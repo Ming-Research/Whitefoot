@@ -142,7 +142,7 @@ theorem firstCase_releaseWalkOrder (env : Env) (m : Machine SourcePt)
     (hr : Reaches firstCaseCode env (Machine.start firstCaseCode) m) :
     (∀ o w, (o, w) ∈ m.walks → ∃ t, w = releaseWalk firstCaseCells t) ∧
     ∀ (st : Strand SourcePt) (f : Frame SourcePt) (fn j : Nat), (firstCaseRun env).runs m st f fn j →
-      ∀ (store : Store) (evs : List RowEvent) (ends : List Root) (rel : List (Place × (Owned → List ObjId)))
+      ∀ (store : Store) (evs : List RowEvent) (ends : List String) (rel : List (Place × (Owned → List ObjId)))
       (n : SourcePt), (firstCaseRun env).result m st f = .ok store evs (.scopeExit ends rel n) →
         ∀ (b : Body String) (node : Node String) (a : AState String), firstCaseBodies[fn]? = some b →
           b.nodes[j]? = some node → (firstCaseRun env).stateAt fn j = some a →

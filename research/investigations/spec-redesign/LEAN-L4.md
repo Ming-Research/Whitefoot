@@ -3214,9 +3214,10 @@ Changing the answer to yes for an exact path would leave block D's part
 a write. Item 1083 leaves that answer unchanged.
 
 Who discharges what the corrections add. `CapturesKept` constrains the
-valuation, which parts L8 and L9 supply, and they discharge it as they do
-`ProvesHolds`, given that the lowering gives each formation its own symbols
-(`recaptureLoop`). It is a conjunct of `RealizesProgram`, not one beside
+valuation. Parts L8 and L9 supply the integers of the identities of loop
+heads and prove what it asks of them ([LEAN-L4/1205.md](LEAN-L4/1205.md)); what
+it asks of the symbols a formation captures needs that the lowering gives
+each formation its own (`recaptureLoop`). It is a conjunct of `RealizesProgram`, not one beside
 `ProvesHolds` in `RunPremises` and `Reached`, so that one definition changes
 and every statement has it, as the cells' premise of item 815, part L3's to
 discharge, is; `StartAgrees` then takes it and does not read it. The
@@ -12259,8 +12260,8 @@ theorems.
 Used as proved: `exitStackOrigins`, `writesUnderRow`, `StackOrder.targetsAt`
 and `refsAt`, `reachableWellFormed` (the store's roots have distinct keys),
 `reached_strands` (an ordinary strand has no `within` set),
-`ExitHistory.frame_ids` and `ExitHistory.endingNames`, and
-`capturesKept_of_realizes`.
+`ExitHistory.frame_ids` and `capturesKept_of_realizes`. A scope exit ends only
+bindings of the running activation, by the definition of the control.
 
 **Structure.**
 
@@ -15268,7 +15269,7 @@ have nothing to do with strands:
    `w %lower@[1], w %upper@[1], w index@[1, 0]` and ends with `goto`.
 2. A return whose scope has releases writes its value to `%ret`, ends with
    `scopeExit [] rel` and returns from a later row (`returnRest`), while
-   `controlMatches` asks a `scopeExit` control to carry the roots its node's
+   `controlMatches` asks a `scopeExit` control to carry the names its node's
    scope exit ends, and a node's return follows its scope exits. By reading.
 3. `set p = e` is one write and `goto`; `Ev.assign` over a live place of a
    type with drop is `Target.displaces`, whose accesses read the old value

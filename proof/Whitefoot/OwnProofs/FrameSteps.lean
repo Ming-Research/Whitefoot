@@ -900,7 +900,7 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
       split
       · exact old.set rfl (Ready.run mode (goes p land))
       · rw [Machine.emit_store, Machine.emit_strands]
-        have k := kept_same rfl (emit_silent (x := m) (by rfl) st.id [.scopeEnd ends] (by simp))
+        have k := kept_same rfl (emit_silent (x := m) (by rfl) st.id [.scopeEnd (ends.map (Root.binding f.act))] (by simp))
           (u := m.store)
         exact (old.keep fun _ _ _ a _ _ => k a).set rfl
           (Ready.run mode ((goes p land).kept fun x _ _ => k x.act))

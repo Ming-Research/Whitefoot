@@ -282,8 +282,8 @@ private theorem decision_ends (h : Held) (wish : Option Owned) : Fine (Ends next
     · row_ends
   · row_ends
 
-private theorem exit_ends (hc : cont) (roots : List Root) (work : List (Place × (Owned → List ObjId))) :
-    Fine (Ends next cont) (.finish (.scopeExit roots work next)) :=
+private theorem exit_ends (hc : cont) (ends : List String) (work : List (Place × (Owned → List ObjId))) :
+    Fine (Ends next cont) (.finish (.scopeExit ends work next)) :=
   .finish _ (.inl ⟨trivial, rfl, fun _ hn => ⟨List.mem_singleton.mp hn, hc⟩⟩)
 
 private theorem clearMap_ends (hc : cont) (a : ActId) (m : Held) (walk : Owned → List ObjId) :
@@ -349,8 +349,8 @@ private theorem window_ends (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty
       · row_ends
     · exact ret_ends _
 
-private theorem freeEmpty_ends (hc : cont) (tc : TypeCells Ty) (t : Ty) (q : Place) :
-    Fine (Ends next cont) (freeEmpty tc t q next) := by
+private theorem freeEmpty_ends (hc : cont) (tc : TypeCells Ty) (t : Ty) (a : ActId) (x : String) :
+    Fine (Ends next cont) (freeEmpty tc t a x next) := by
   unfold freeEmpty
   refine .read _ _ fun _ => ?_
   split
@@ -472,7 +472,7 @@ private theorem window_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {types 
   · split at h
     · split at h
       · obtain rfl := Option.some.inj h
-        exact two_stays one _ _ (fun _ => freeEmpty_ends trivial _ _ _) leave_ends
+        exact two_stays one _ _ (fun _ => freeEmpty_ends trivial _ _ _ _) leave_ends
       · cases h
     · split at h
       · obtain rfl := Option.some.inj h

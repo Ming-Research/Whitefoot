@@ -323,12 +323,16 @@ theorem headerArrival_first {entering : State σ} {h : HeaderInfo} {nexts : List
       KeepsInputs entering v0 v ∧ a.place = a0.place ∧ a.entry = a0.entry ∧
       ConstantsKept σ.toRelSetting a0.store a.store ∧ TookKept entering a0 a := by
   induction ha with
-  | base a v hc hf _ _ _ _ =>
+  | base a v hc hf _ _ _ _ _ _ =>
     exact ⟨a, v, hc, hf, fun _ _ => rfl, rfl, rfl, fun _ _ _ _ => rfl, fun _ _ => rfl⟩
-  | next previous prev a st u v _ _ _ hk hun _ _ ht _ _ ih =>
+  | next previous prev a st u v _ _ _ hk hun _ _ ht _ _ _ _ ih =>
     obtain ⟨a0, v0, h1, h2, h3, h4, h5, h6, h7⟩ := ih
     exact ⟨a0, v0, h1, h2, fun n hn => (h3 n hn).trans (hk n hn), hun.1.trans h4, hun.2.1.trans h5,
       constantsKept_trans h6 hun.2.2.1, fun j hj => (ht j hj).trans (h7 j hj)⟩
+
+theorem headerArrival_folds {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)} {input : State σ}
+    {a : ArrivalAt σ} {v : SValuation} (ha : HeaderArrival σ entering h nexts input a v) : StoresFold a := by
+  cases ha <;> assumption
 
 theorem headerArrival_covers {entering : State σ} {h : HeaderInfo} {nexts : List (State σ)} {input : State σ}
     {a : ArrivalAt σ} {v : SValuation} (ha : HeaderArrival σ entering h nexts input a v) :

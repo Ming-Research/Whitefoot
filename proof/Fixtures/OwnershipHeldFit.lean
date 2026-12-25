@@ -1288,7 +1288,7 @@ def rangeRead (element : Bool) : Lowered :=
       .read (Place.binding oneAct "r") fun h =>
         match h with
         | .range _ (q :: _) => .read q fun v =>
-          .write (Place.binding oneAct "x") v (.finish (.scopeExit [Root.binding oneAct "x"]
+          .write (Place.binding oneAct "x") v (.finish (.scopeExit ["x"]
             [(Place.binding oneAct "x", releaseWalk cells "Range<u64>")] (0, 3)))
         | _ => .outside "an empty range")] }
 

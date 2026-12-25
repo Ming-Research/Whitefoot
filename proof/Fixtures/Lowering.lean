@@ -544,7 +544,7 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
     (rel : List (Place × (Owned → List ObjId))) (ends : List String) (k : Nat) (e : Ev T) : Row Pt :=
   let next := (fn, succAt node 0)
   match e with
-  | .scopeExit _ => .finish (.scopeExit (ends.map (Root.binding act)) rel next)
+  | .scopeExit _ => .finish (.scopeExit ends rel next)
   | .call f args _ dest false =>
     argsRow b act args fun hs => .finish (.call (f, 0) (bindingsOf L.prog[f]? hs) (dest.map (Place.binding act)).toList next)
   | .update p f args _ =>
@@ -723,7 +723,7 @@ scope exit ends that holds a value owning an allocation or a handle is one it
 releases, and no binding of a returning activation holds such a value. -/
 def lostOwners (act : ActId) (here : String) : RowResult Pt → List Finding
   | .ok store _ (.scopeExit ends rel _) =>
-    ends.filterMap fun r =>
+    (ends.map (Root.binding act)).filterMap fun r =>
       match store.root? r with
       | some (.owned v) =>
         if v.releaseWork && !(rel.map (·.1)).contains (⟨r, []⟩ : Place) then

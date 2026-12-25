@@ -477,7 +477,7 @@ theorem goto_inv {n : P} (hinv : HoldInv R m)
   · exact run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' S.rf.point hk S.rf.body
       (lab_edge hinv S.hmem S.hfr S.rf lp hedge) hmode' hpend same
 
-theorem scopeExit_out {es : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
+theorem scopeExit_out {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     (h : applyControl env M1 st f callers (.scopeExit es rs n) accs eff = .next m₂ e) :
     m₂.strands = setL M1.strands
       { st with frames := { f with point := n } :: callers,
@@ -489,7 +489,7 @@ theorem scopeExit_out {es : List Root} {rs : List (Place × (Owned → List ObjI
     | (cases h; done)
     | (cases h; first | rfl | (simp only [setStrand_strands, Machine.emit_strands] <;> rfl))
 
-theorem scopeExit_inv {es : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
+theorem scopeExit_inv {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     {s : StrandId} {es' : List RowEvent} {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m)
     (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es' (.scopeExit es rs n))
