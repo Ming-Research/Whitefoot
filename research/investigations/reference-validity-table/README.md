@@ -42,12 +42,12 @@ judged each program through `check_under`, on the compiler of main `d044fed1f`.
   through the old reference. The active checker accepts it, and AddressSanitizer
   reports a heap-use-after-free in it.
 - A window operation on a window reached through `all` is refused by EFF-5
-  before REF-2 is asked, also where no reference is held: the callee's `last`
-  and `len` of that one window are not told apart. That refuses a harmless
+  before REF-2 is asked, also where the reference is read before the call: the
+  callee's `last` and `len` of that one window are not told apart. That refuses a harmless
   program and accepts none.
-- An element reached through a run of all segments (#2035) and a range clause
-  that reads an ended reference (#2016) were judged by those works and not
-  again here.
+- A whole element replaced beside a reference through `all` (#2035) and a range
+  clause that reads an ended reference (#2016) were judged by those works and
+  not again here.
 - Three `-N` programs were accepted because the expectation was wrong:
   `map-entry-scan-N` writes a key set the entry does not follow,
   `row-range-outside-N` writes a range that excludes the element, and
