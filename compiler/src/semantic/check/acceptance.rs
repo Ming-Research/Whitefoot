@@ -924,9 +924,14 @@ impl<'unit> TypeContext<'unit> {
                     mechanical_fix: super::held::REPAIR.to_owned(),
                 }
             }
-            (SemanticRule::Eff5 | SemanticRule::Op11 | SemanticRule::Share2 | SemanticRule::Ref2, family) => {
-                separation_kind(function, rule, family, residual)?
-            }
+            (
+                SemanticRule::Eff5
+                | SemanticRule::Op11
+                | SemanticRule::Share2
+                | SemanticRule::Ref2
+                | SemanticRule::Own1,
+                family,
+            ) => separation_kind(function, rule, family, residual)?,
             (SemanticRule::Ref4, ObligationFamily::RangeFormation) => {
                 SemanticIssueKind::UndischargedRangeFormationObligation {
                     mechanical_fix: repairs::range_formation(&case),
