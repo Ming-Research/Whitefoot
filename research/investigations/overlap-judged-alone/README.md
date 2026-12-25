@@ -266,8 +266,9 @@ facts of the two are contradictory, and [DER-1] calls the obligation proved. The
 same loop without a certificate is still refused, as before #1972: which places
 surely meet is found first, in a state no fact source has added to. Asking there too
 whether the two are ever both made took the study of Firn, Halo and Snowghost 17
-to 21 in a hundred longer than main's on the same machine, and a test of such
-loops still failed (run 51716274692). Snowghost has three functions with a certificate,
+to 21 in a hundred longer than main's on the same machine (run 51716274692). It
+granted the loop over a range of one value and still refused the one with the
+branch (run 51724213148). Snowghost has three functions with a certificate,
 `cascade_level`, `inherit_level` and `inherit_pseudos`, and all hold; Firn and
 Halo have none (run 51650556899).
 
