@@ -143,7 +143,7 @@ theorem claim_shared {i : ObjId} {e : Event} (hit : claimEvent i e = true) :
     have shared : a.shared = true := by
       simp [Access.shared, of_decide_eq_true root, claim]
     show Effect.shared ∈ (if a.shared = true then [Effect.shared] else [])
-    rw [if_pos shared]
+    rw [ite_eq_left shared]
     exact List.mem_singleton_self _
   | _ => cases hit
 

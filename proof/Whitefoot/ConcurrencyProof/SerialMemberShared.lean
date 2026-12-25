@@ -6,9 +6,9 @@ import Whitefoot.ConcurrencyProof.ReplayMatch
 # What the running member's step leaves shared
 
 `SerialMemberStep.row_lowers` compares the stores of the running member's row
-and of its starter's below. This file adds what `LevelShared` names. A row
-changes no part of it but the claims it counts, which are as many on both sides
-(`row_shared`), and a control's quiet operations change none (`Aside`).
+and of its starter's below. This file adds what `LevelShared` names, as
+`SerialLike.Like` with no root compared. A row changes no part of it but the
+claims it counts, which are as many on both sides (`row_shared`).
 
 The member's saved destinations name no copy, and its bottom frame has none, at
 every machine of its run (`dests`): so the starter reaches the place the
@@ -20,79 +20,10 @@ namespace Kernel.SerialMemberShared
 open SerialSites SerialMember SerialMemberStart SerialMemberTwin SerialMemberStep SerialMemberOwed
 open SerialEffects (claims claimed)
 
-/-! ## Operations that change nothing the levels share -/
-
-section aside
-variable {P : Type} {m n u v : Machine P}
-
-/-- `n` is `m` but for the store, the strands, what each origin has used, the
-objects, the members, and events that are not the host's. -/
-structure Aside (m n : Machine P) : Prop where
-  walks : n.walks = m.walks
-  ended : n.ended = m.ended ∧ n.endedByHost = m.endedByHost
-  taken : n.shared = m.shared ∧ n.hostDone = m.hostDone ∧ n.ends = m.ends
-  record : n.record = m.record
-  history : Kernel.history n.trace = Kernel.history m.trace
-
-theorem Aside.trans (a : Aside m n) (b : Aside n u) : Aside m u :=
-  ⟨b.walks.trans a.walks, ⟨b.ended.1.trans a.ended.1, b.ended.2.trans a.ended.2⟩,
-    ⟨b.taken.1.trans a.taken.1, b.taken.2.1.trans a.taken.2.1, b.taken.2.2.trans a.taken.2.2⟩,
-    b.record.trans a.record, b.history.trans a.history⟩
-
-theorem aside_changed {W : Root → Prop} (h : SerialJoins.Changed W m n) : Aside m n :=
-  ⟨congrArg Machine.walks h.rest, ⟨congrArg Machine.ended h.rest, congrArg Machine.endedByHost h.rest⟩,
-    ⟨congrArg Machine.shared h.rest, congrArg Machine.hostDone h.rest, congrArg Machine.ends h.rest⟩,
-    congrArg Machine.record h.rest, h.history⟩
-
-/-- Events that are not the host's. -/
-theorem aside_emit (m : Machine P) (y : StrandId) {ks : List EvKind}
-    (quiet : ∀ k ∈ ks, SerialJoins.hostKind k = false) : Aside m (m.emit y ks) :=
-  aside_changed (SerialJoins.changed_emit (fun _ => False) m y quiet)
-
-theorem quiet_row (evs : List RowEvent) : ∀ k ∈ evs.map RowEvent.toEvKind, SerialJoins.hostKind k = false := by
-  intro k hk
-  obtain ⟨e, _, rfl⟩ := List.mem_map.mp hk
-  cases e <;> rfl
-
-theorem aside_row (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
-    Aside m (ReplaySteps.rowMachine m s store evs) := by
-  unfold ReplaySteps.rowMachine
-  have first : Aside m ({ m with store } : Machine P) := ⟨rfl, ⟨rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, rfl, rfl⟩
-  refine (first.trans (aside_emit _ s (quiet_row evs))).trans ?_
-  obtain ⟨os, eq⟩ := FrameReads.noteClaims_objects (RowEvent.accesses evs)
-    (({ m with store } : Machine P).emit s (evs.map RowEvent.toEvKind))
-  rw [eq]
-  exact ⟨rfl, ⟨rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, rfl, rfl⟩
-
-/-- Each machine changed aside from what the levels share, with the same objects
-and counts. -/
-theorem shared_aside (shared : m.LevelShared n) (a : Aside m u) (b : Aside n v)
-    (objects : ∀ i, u.obj? i = v.obj? i) (counts : ∀ o, u.counts o = v.counts o) : u.LevelShared v where
-  objects := objects
-  walks := fun i => by
-    have same := shared.walks i
-    unfold Machine.walk? at same ⊢
-    rw [a.walks, b.walks]
-    exact same
-  counts := counts
-  history := by
-    rw [a.history, b.history]
-    exact shared.history
-  ended := ⟨a.ended.1.trans (shared.ended.1.trans b.ended.1.symm),
-    a.ended.2.trans (shared.ended.2.trans b.ended.2.symm)⟩
-  taken := ⟨a.taken.1.trans (shared.taken.1.trans b.taken.1.symm),
-    a.taken.2.1.trans (shared.taken.2.1.trans b.taken.2.1.symm),
-    a.taken.2.2.trans (shared.taken.2.2.trans b.taken.2.2.symm)⟩
-  record := a.record.trans (shared.record.trans b.record.symm)
-
-/-- The same ordered effects committed to both. -/
-theorem shared_commit (shared : m.LevelShared n) (e : List Effect) :
-    (commit m e).LevelShared (commit n e) :=
-  ⟨shared.objects, shared.walks, shared.counts, shared.history, shared.ended,
-    ⟨by simp only [commit, shared.taken.1], by simp only [commit, shared.taken.2.1],
-      by simp only [commit, shared.taken.2.2]⟩, shared.record⟩
-
 /-! ## The claims of a row -/
+
+section claims
+variable {P : Type} {m n : Machine P}
 
 /-- Counting accesses adds to each object's record its claims. -/
 theorem noted (i : ObjId) : ∀ (xs : List Access) (m : Machine P),
@@ -108,11 +39,11 @@ theorem noted (i : ObjId) : ∀ (xs : List Access) (m : Machine P),
     · have hit : claims i x = true := Bool.and_eq_true_iff.mpr ⟨h.1, decide_eq_true h.2⟩
       have count : claimed (x :: xs) i = claimed xs i + 1 := List.countP_cons_of_pos hit
       have sum : ob.claims + 1 + claimed xs i = ob.claims + claimed (x :: xs) i := by omega
-      rw [if_pos h, ← sum]
+      rw [ite_eq_left h, ← sum]
     · have miss : ¬ claims i x = true := fun hit =>
         h ⟨(Bool.and_eq_true_iff.mp hit).1, of_decide_eq_true (Bool.and_eq_true_iff.mp hit).2⟩
       have count : claimed (x :: xs) i = claimed xs i := List.countP_cons_of_neg miss
-      rw [if_neg h, count]
+      rw [ite_eq_right h, count]
 
 theorem row_obj (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) (i : ObjId) :
     (ReplaySteps.rowMachine m s store evs).obj? i =
@@ -120,16 +51,35 @@ theorem row_obj (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEv
   (noted i (RowEvent.accesses evs) _).trans
     (congrArg (Option.map _) (HeldLive.obj?_emit ({ m with store } : Machine P) s (evs.map RowEvent.toEvKind) i))
 
-/-- Two rows that claim each word as often. -/
-theorem shared_row (shared : m.LevelShared n) (s t : StrandId) (below above : Store) {evs evs' : List RowEvent}
-    (same : ∀ i, claimed (RowEvent.accesses evs') i = claimed (RowEvent.accesses evs) i) :
-    (ReplaySteps.rowMachine m s below evs').LevelShared (ReplaySteps.rowMachine n t above evs) := by
-  refine shared_aside shared (aside_row ..) (aside_row ..) (fun i => ?_) fun o => ?_
-  · rw [row_obj, row_obj, shared.objects, same]
-  · rw [ReplaySteps.rowMachine_counts, ReplaySteps.rowMachine_counts]
-    exact shared.counts o
+theorem quiet_row (evs : List RowEvent) : ∀ k ∈ evs.map RowEvent.toEvKind, SerialJoins.hostKind k = false := by
+  intro k hk
+  obtain ⟨e, _, rfl⟩ := List.mem_map.mp hk
+  cases e <;> rfl
 
-end aside
+/-- The rows of two strands that claim each word as often leave alike what the
+levels share, no root compared. -/
+theorem row_like {G : StrandId → Bool} {L : Nat} {S : StrandId}
+    (h : SerialLike.Like (fun _ => False) (fun _ => False) G L S m n) (s t : StrandId) (below above : Store)
+    {evs evs' : List RowEvent}
+    (same : ∀ i, claimed (RowEvent.accesses evs') i = claimed (RowEvent.accesses evs) i) :
+    SerialLike.Like (fun _ => False) (fun _ => False) G L S (ReplaySteps.rowMachine m s below evs')
+      (ReplaySteps.rowMachine n t above evs) := by
+  have first := (h.store (s := below) (t := above) (fun _ no => no.elim) fun _ no => no.elim).quietBoth s t
+    (quiet_row evs') (quiet_row evs)
+  have objects : ∀ i, (ReplaySteps.rowMachine m s below evs').obj? i =
+      (ReplaySteps.rowMachine n t above evs).obj? i := by
+    intro i
+    rw [row_obj, row_obj, h.objects, same]
+  unfold ReplaySteps.rowMachine at objects ⊢
+  obtain ⟨_, eq⟩ := FrameReads.noteClaims_objects (RowEvent.accesses evs')
+    (({ m with store := below } : Machine P).emit s (evs'.map RowEvent.toEvKind))
+  obtain ⟨_, eq'⟩ := FrameReads.noteClaims_objects (RowEvent.accesses evs)
+    (({ n with store := above } : Machine P).emit t (evs.map RowEvent.toEvKind))
+  rw [eq, eq'] at objects ⊢
+  exact ⟨first.recordL, first.recordR, first.ended, first.taken, objects, first.walks, first.counts,
+    first.history, first.roots, first.live, first.strands, first.gone, first.members, first.level, first.here⟩
+
+end claims
 
 /-! ## The destinations of a member's frames -/
 
@@ -155,7 +105,7 @@ theorem born_dests (occ : b.Occurs c env n) (starts : b.Starts z k) (look : b.st
     rw [data.2.2.1] at mem
     rcases JoinWrites.setMem mem with eq | prior
     · exfalso
-      have own : z = b.starter.id := id.symm.trans (congrArg Strand.id eq)
+      have own : z = b.starter.id := id.symm.trans ((congrArg Strand.id eq).trans rfl)
       rw [own, occ.2.1] at absent
       cases absent
     · exact ((JoinWrites.startLog (W := fun _ => True) base b.starter.id b.frame.origin
@@ -236,16 +186,17 @@ theorem claimed_below (h : Runner c env J T L n os o x st k) (mem : o ∈ os) (i
     rw [one]
     exact congrArg (· + if claims i a = true then 1 else 0) rest
 
-/-- The machines the row of the running member's step leaves, above and below,
-share what they did before it. Of the row it takes what
-`SerialMemberStep.row_lowers` gives. -/
-theorem row_shared (h : Runner c env J T L n os o x st k) (mem : o ∈ os) (shared : m.LevelShared n)
-    {evs evs' : List RowEvent} (sites : ∀ a ∈ RowEvent.accesses evs', ReplayKeep.OnSite o.site x.id a.place)
+/-- The row of the running member's step and its starter's leave alike what the
+levels share. Of the rows it takes what `SerialMemberStep.row_lowers` gives. -/
+theorem row_shared (h : Runner c env J T L n os o x st k) (mem : o ∈ os) {G : StrandId → Bool} {S : StrandId}
+    (like : SerialLike.Like (fun _ => False) (fun _ => False) G L S m n) {evs evs' : List RowEvent}
+    (sites : ∀ a ∈ RowEvent.accesses evs', ReplayKeep.OnSite o.site x.id a.place)
     (same : ∀ i, claimed (RowEvent.accesses evs') i = claimed (RowEvent.accesses evs) i) (s t : StrandId)
     (below above : Store) :
-    (ReplaySteps.rowMachine m s below (evs'.map (RowEvent.onStack o.site x.id))).LevelShared
+    SerialLike.Like (fun _ => False) (fun _ => False) G L S
+      (ReplaySteps.rowMachine m s below (evs'.map (RowEvent.onStack o.site x.id)))
       (ReplaySteps.rowMachine n t above evs) :=
-  shared_row shared s t below above fun i => (claimed_below h mem i evs' sites).trans (same i)
+  row_like like s t below above fun i => (claimed_below h mem i evs' sites).trans (same i)
 
 end running
 
