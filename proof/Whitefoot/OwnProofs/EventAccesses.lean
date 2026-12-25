@@ -254,11 +254,21 @@ theorem resolved {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.cont
       acc sa = true) (beside : ¬ KeyByte sa → ∀ g ∈ K, g.covers acc.place = false) :
     There d.context d.store d.f.act (boundSoFar d.f.act d.events) p acc.place ∧
       acc.admitted d.st.reach.holding = true := by
-  obtain ⟨kind, l, hl, conc⟩ := RowOwners.match_loc matched
+  have kind := (RowOwners.match_loc matched).1
+  have locs : ¬ KeyByte sa →
+      RowEdit.lengthPlace d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = true ∨ Stands d left acc.place := by
+    intro byte
+    have named : acc.kind ≠ .read ∨ (∃ p, sa.place = some p) ∨ ∃ x, sa.locs = [bindingLoc x] := by
+      rcases resolve_reads mem byte with ⟨x, locs, _⟩ | ⟨_, _, _, eq, _⟩
+      · exact .inr (.inr ⟨x, locs⟩)
+      · exact .inr (.inl ⟨_, by rw [eq]; rfl⟩)
+    rcases access_stored (c := d.context) matched held named with len | ⟨l, hl, stores⟩
+    · exact .inl len
+    · exact .inr ⟨l, U.operands.reads_placed I.good U.dead U.ready U.no_state U.named.typed
+        (fun x cap => (U.captured x cap).2.1) mem byte hl, _, under l hl, stores⟩
   have there := resolved_there (c := d.context) (rt := d.R.rootTy d.st.frames d.store) (gone := K) (law d)
     (fun byte => ground_at I.transfers I.ordinary I.path₁ I.S I.B U.operands U.dead U.carries U.ready U.captured
-      (beside byte) (U.operands.reads_placed I.good U.dead U.ready U.no_state U.named.typed
-        (fun x cap => (U.captured x cap).2.1) mem byte hl) (under l hl) conc)
+      (beside byte) (locs byte))
     (roots_exist d) U.parts U.named.typed U.named.root
     (fun ls m w eq _ => beside (by rintro ⟨_, _, _, h⟩; rw [eq] at h; cases h)) mem matched held
   exact ⟨there, read_admitted I.ordinary I.path₁ I.S I.B U.carries.refs U.valid there.1
@@ -296,14 +306,18 @@ theorem itself {kind : AccessKind} {mark : Bool} {key : Option KeyRead}
       (∃ w, d.store.get? acc.place = some (.owned w)) ∧
       ((∀ i, p.steps.getLast? ≠ some (.measure i)) → ∀ t, d.b.placeTy d.R.tc p = some t →
         holdsFitExcept d.R.tc d.store t acc.place K = true) := by
-  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched
+  have locs : RowEdit.lengthPlace d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = true ∨
+      Stands d left acc.place := by
+    rcases access_stored (c := d.context) matched held (.inr (.inl ⟨p, rfl⟩)) with len | ⟨l, hl, stores⟩
+    · exact .inl len
+    · exact .inr ⟨l, U.located hl (plain held), _, under l hl, stores⟩
   exact place_itself (c := d.context) (rt := d.R.rootTy d.st.frames d.store) (gone := K) (law d)
     (ground_at I.transfers I.ordinary I.path₁ I.S I.B U.operands U.dead U.carries U.ready U.captured beside
-      (U.located hl (plain held)) (under l hl) conc) beside U.parts U.named.root held
+      locs) (roots_exist d) beside U.parts U.named.root held
 
 /-- The strand may write or consume the place itself, where the row covers it
 and no location of it is a read-only state. -/
-theorem writes {kind : AccessKind} {mark : Bool} {key : Option KeyRead}
+theorem writes {kind : AccessKind} {mark : Bool} {key : Option KeyRead} (nonread : kind ≠ .read)
     (under : ∀ l ∈ resolve (d.after pre) p, underRow d.R.tc (d.R.pr d.fn d.j) d.b.row true l = true)
     (kept : ∀ l ∈ resolve (d.after pre) p, ∀ x, l.root = .state x → d.b.readsOnly d.R.tc x = false)
     {acc : Access} {dests : List Place}
@@ -313,9 +327,10 @@ theorem writes {kind : AccessKind} {mark : Bool} {key : Option KeyRead}
       acc ⟨kind, resolve (d.after pre) p, mark, some p, key⟩ = true)
     (origin : OwnOrigin d.context d.store d.f.act (boundSoFar d.f.act d.events) p acc.place.root) :
     acc.admitted d.st.writes = true := by
-  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched
+  have same : acc.kind = kind := (RowOwners.match_loc matched).1
+  obtain ⟨l, hl, stores⟩ := match_stored matched (by rw [same]; exact nonread)
   exact write_admitted I.ordinary I.path₁ I.S I.B U.carries.refs I.states I.headers
-    (fun x hx => U.valid x (.inl hx)) origin kept (U.located hl (plain held)).2 (under l hl) conc
+    (fun x hx => U.valid x (.inl hx)) origin kept (U.located hl (plain held)).2 (under l hl) stores
 
 /-- A read of the place's resolution goes on. -/
 theorem resolves {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.context (d.after pre) p)
@@ -339,7 +354,7 @@ theorem takes {kind : AccessKind} {mark : Bool} {key : Option KeyRead} (nw : kin
     have write : (kind != .read) = true := by simpa using nr
     have under := I.under inside
     simp only [write] at under
-    exact U.writes under (I.writable inside nr) T.matched T.held origin
+    exact U.writes nr under (I.writable inside nr) T.matched T.held origin
 
 end Usable
 

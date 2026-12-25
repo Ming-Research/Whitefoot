@@ -59,18 +59,18 @@ source. -/
 theorem source_value {s : Src Ty} {vs : List (Option Held)} {v : Held} (typed : srcTyped tc b t s = true)
     (gives : srcGives tc s vs v = true) (size : vs.length = s.leaves.length)
     (leaf : ∀ l, s = .leaf l → ∃ w, v = .owned w ∧ (ReturnWrites.Entry tc t → fitsTy tc t w = true)) :
-    ∃ w, v = .owned w ∧ (ReturnWrites.Entry tc t → ∃ qs, Sparse.pack (some w) = some qs) := by
+    ∃ w, v = .owned w ∧ (ReturnWrites.Entry tc t → ∀ i, ∃ qs, Sparse.pack false i (some w) = some qs) := by
   cases s with
   | leaf l =>
     obtain ⟨w, eq, fit⟩ := leaf l rfl
-    refine ⟨w, eq, fun entry => ?_⟩
+    refine ⟨w, eq, fun entry i => ?_⟩
     obtain ⟨n, absent⟩ := entry.2
     exact ReturnWrites.pack_of_fits entry.1 absent (fit entry)
   | op u ps =>
     obtain rfl : u = t := beq_iff_eq.mp typed
     cases v with
     | owned w =>
-      refine ⟨w, rfl, fun entry => ?_⟩
+      refine ⟨w, rfl, fun entry i => ?_⟩
       obtain ⟨n, absent⟩ := entry.2
       exact ReturnWrites.pack_of_fits entry.1 absent gives
     | ref | range => cases gives
@@ -78,7 +78,7 @@ theorem source_value {s : Src Ty} {vs : List (Option Held)} {v : Held} (typed : 
     simp only [srcGives] at gives
     split at gives
     · rename_i os all
-      refine ⟨_, beq_iff_eq.mp gives, fun entry => ?_⟩
+      refine ⟨_, beq_iff_eq.mp gives, fun entry i => ?_⟩
       obtain ⟨x, l, vars, elem, _⟩ := entry_shape entry
       simp only [srcTyped, elem, vars, Bool.and_eq_true] at typed
       have shape := typed.2
@@ -91,7 +91,7 @@ theorem source_value {s : Src Ty} {vs : List (Option Held)} {v : Held} (typed : 
           have none_ : parts.length = 0 := by simpa using shape
           obtain rfl := List.length_eq_zero_iff.mp (size.trans none_)
           obtain rfl : os = [] := by simpa using all.symm
-          exact ⟨_, rfl⟩
+          exact ⟨none, if_pos rfl⟩
         | 1, shape =>
           have some_ : parts.length = l.length + 1 := by
             have h := shape
@@ -197,14 +197,15 @@ theorem part_entry (I : Inside d pre post e) {p : RPlace Ty}
     (binder : ∀ y, l.known.root = .state y → y ∈ d.b.atomicBinders)
     (plain : holderOf d.context p = none → .deref ∉ p.steps)
     (under : underRow d.R.tc (d.R.pr d.fn d.j) d.b.row true l = true) {W : Place}
-    (conc : concretizesB d.R.tc (d.R.val d.m d.f) (formationStore d.m.store d.store d.f.act l.known.root) d.f.act l
+    (stores : l.stored d.R.tc (d.R.val d.m d.f) (formationStore d.m.store d.store d.f.act l.known.root) d.f.act
       W = true) (origin : OwnOrigin d.context d.store d.f.act (boundSoFar d.f.act d.events) p W.root) {u : Ty}
     (address : RowEdit.addressTy d.R.tc I.s₁ (d.R.rootTy d.st.frames I.s₁) W = some u)
     (full : ∃ w, I.s₁.get? W = some (.owned w)) {m : Sparse} (deep : W.path ≠ [])
-    (parent : I.s₁.get? ⟨W.root, W.path.dropLast⟩ = some (.owned (.keyed m))) : ReturnWrites.Entry d.R.tc u := by
-  refine entry_write (d := d.cut I.path₁) I.S I.B (now := d.store) refs binder under conc
+    (parent : I.s₁.get? ⟨W.root, W.path.dropLast⟩ = some (.owned (.keyed m))) :
+    m.numbers = false ∧ ReturnWrites.Entry d.R.tc u := by
+  refine entry_write (d := d.cut I.path₁) I.S I.B (now := d.store) refs binder under stores
     (fun y root => ?_) (fun o root => ?_) address full deep parent
-  · have known := matched_root (d := d.cut I.path₁) I.S (u := d.store) under conc root
+  · have known := stored_root (d := d.cut I.path₁) I.S (u := d.store) under stores root
     obtain ⟨T, top, _⟩ := Option.bind_eq_some_iff.mp address
     rw [show W.root = .binding d.f.act y from root] at top
     have decl := CutRow.own_of_type (d := d) top
@@ -237,7 +238,7 @@ theorem address (kept : RowEditEvents.Kept d.context (d.after pre) p) {mark : Bo
   have held := T.held
   simp only [accessHeld] at held
   split at held
-  · obtain ⟨_, typed⟩ := Bool.and_eq_true_iff.mp held
+  · have typed := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).2
     have write : acc.kind = .write := kind
     unfold RowEdit.editTyped at typed
     rw [ite_eq_right (by simp [write])] at typed
@@ -257,9 +258,9 @@ theorem place_goes (U : Usable I b gone left' [] p) (plain : ∀ y ∈ left', d.
     (inside : (⟨.write, resolve (d.after pre) p, mark, some p, key⟩ : SAccess Ty) ∈ accs d pre e)
     (T : Tries d acc value ⟨.write, resolve (d.after pre) p, mark, some p, key⟩)
     (fits : ∀ t, d.b.placeTy d.R.tc p = some t → ∀ v, value = some v → ∃ w, v = .owned w ∧
-      (ReturnWrites.Entry d.R.tc t → ∃ qs, Sparse.pack (some w) = some qs)) : GoesOn d acc := by
-  obtain ⟨kind, l, hl, conc⟩ := RowOwners.match_loc T.matched
-  have kind : acc.kind = .write := kind
+      (ReturnWrites.Entry d.R.tc t → ∀ i, ∃ qs, Sparse.pack false i (some w) = some qs)) : GoesOn d acc := by
+  have kind : acc.kind = .write := (RowOwners.match_loc T.matched).1
+  obtain ⟨l, hl, stores⟩ := match_stored T.matched (by simp [kind])
   have under : ∀ l ∈ resolve (d.after pre) p, underRow d.R.tc (d.R.pr d.fn d.j) d.b.row true l = true :=
     I.under inside
   obtain ⟨⟨origin, there, _⟩, full, _⟩ := U.itself (I.under inside) T.matched T.held (by simp)
@@ -268,12 +269,13 @@ theorem place_goes (U : Usable I b gone left' [] p) (plain : ∀ y ∈ left', d.
   refine advance T.starts T.plain there (fun no => absurd kind no) (fun rd => ?_) (fun _ => ?_) fun _ v hv => ?_
   · rw [kind] at rd
     cases rd
-  · exact U.writes under (I.writable inside (by simp)) T.matched T.held origin
+  · exact U.writes (by simp) under (I.writable inside (by simp)) T.matched T.held origin
   obtain ⟨w, rfl, pack⟩ := fits t ty v hv
-  refine ReturnWrites.put_part (Bool.and_eq_true_iff.mp there).2 fun m parent deep => pack ?_
+  refine ReturnWrites.put_part (Bool.and_eq_true_iff.mp there).2 fun m parent deep => ?_
+  refine And.imp_right pack ?_
   have off : Off d left' acc.place.root := by
     intro y mem root
-    refine (U.located hl direct).1 y (matched_root (d := d.cut I.path₁) I.S (u := d.store) (under l hl) conc root) ?_ mem
+    refine (U.located hl direct).1 y (stored_root (d := d.cut I.path₁) I.S (u := d.store) (under l hl) stores root) ?_ mem
     obtain ⟨T, top, _⟩ := Option.bind_eq_some_iff.mp address
     rw [root] at top
     have decl : d.context.body.decl? y = some (T, .own) := CutRow.own_of_type (d := d) top
@@ -281,7 +283,7 @@ theorem place_goes (U : Usable I b gone left' [] p) (plain : ∀ y ∈ left', d.
   have root := same _ off
   have types := types_since plain same
   refine part_entry (m := m) I U.carries.refs (fun x hx => U.valid x (.inl hx))
-    (fun y hy => U.operands.restricts.live y (U.ready.2 y hy)) hl (U.located hl direct).2 direct (under l hl) conc origin
+    (fun y hy => U.operands.restricts.live y (U.ready.2 y hy)) hl (U.located hl direct).2 direct (under l hl) stores origin
     ?_ ?_ deep ?_
   · rw [← address]
     exact RowTail.addressTy_congr root.symm (congrFun types.symm _)

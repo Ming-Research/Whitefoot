@@ -195,7 +195,7 @@ theorem taken_goes (I : Inside d pre post (.update p f args ws)) (take : targetC
   split at held₂
   case h_2 => cases held₂
   rename_i y fresh₂
-  have hT : a.place ∈ y.places := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp held₂).1
+  have hT : a.place ∈ y.places := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held₂).1).1
   have reach : Reaches I p y := reaches_of_fresh (I.recut path₂) same namedp.root validp fresh₂
   have cap : ∀ z, Captured d.context q z → a.place.covers (Place.binding d.f.act z) = false := by
     intro z hz
@@ -238,7 +238,7 @@ theorem taken_goes (I : Inside d pre post (.update p f args ws)) (take : targetC
     split at held
     · rename_i sel fresh
       exact E.place_beside reach hT validp named.root valid apart fresh
-        (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp held).1)
+        (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1)
         fun cover => E.off (U.located hm (Usable.plain T.held)) (I.under mem m hm) conc cover
     · cases held
 

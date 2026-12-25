@@ -562,7 +562,7 @@ theorem placeAt_congr {tc : TypeCells Ty} {s u : Store} {rt rt' : Root → Optio
     (h : RowFormedStep.PlaceAt tc s rt v q) : RowFormedStep.PlaceAt tc u rt' v q := by
   rcases h with ty | ⟨eq, word⟩
   · exact .inl ((RowTail.addressTy_congr root types).trans ty)
-  · refine .inr ⟨eq, (RowEdit.wordPos_congr fun z hz => ?_).trans word⟩
+  · refine .inr ⟨eq, (wordPos_congr fun z hz => ?_).trans word⟩
     exact RowTail.addressTy_congr (by rw [hz]; exact root) (by rw [hz]; exact types)
 
 /-- What the store `u` still holds of what the store `s` held: each reference
@@ -619,6 +619,16 @@ theorem binder_before (S : CutRow.Standing d pre) {y : String} (binder : y ∈ d
   · exact (S.kept.stores.root _ (CutRow.Standing.named_lasting d
       (Guards.binder_not_machine d.reached.1.2.2.2.2.2.2.2.2.1 d.body binder))).trans bound
 
+/-- A write or a consumption is at a place one of its locations could be
+written at. -/
+theorem match_stored {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId} {dests : List Place}
+    {acc : Access} {sa : SAccess Ty} (matched : accessMatches tc val entry now act dests acc sa = true)
+    (nonread : acc.kind ≠ .read) :
+    ∃ l ∈ sa.locs, l.stored tc val (formationStore entry now act l.known.root) act acc.place = true := by
+  simp only [accessMatches, Bool.and_eq_true, List.any_eq_true] at matched
+  obtain ⟨_, l, hl, _, _, stored⟩ := matched
+  exact ⟨l, hl, (Bool.or_eq_true_iff.mp stored).resolve_left (by simpa using nonread)⟩
+
 /-- An access is at a place one of its locations could be written at, or it
 reads the length of selected entries. A read of a map's key says neither. -/
 theorem access_stored {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : Root → Option Ty} {act : ActId}
@@ -641,9 +651,7 @@ theorem access_stored {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : R
       rw [at_binding matched locs]
       simp [Loc.stored, bindingLoc, Loc.known, concretize, rootSel, Sel.places, takesLength, Place.binding,
         formationStore, ov_covers_refl]
-  · simp only [accessMatches, Bool.and_eq_true, List.any_eq_true] at matched
-    obtain ⟨_, l, hl, _, _, stored⟩ := matched
-    exact .inr ⟨l, hl, (Bool.or_eq_true_iff.mp stored).resolve_left (by simpa using read)⟩
+  · exact .inr (match_stored matched read)
 
 /-- At a boundary, each place a valid reference selects above a place an access
 names is on the way there: the location the access matches is under the row, so

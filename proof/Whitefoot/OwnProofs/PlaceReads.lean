@@ -328,7 +328,7 @@ theorem Sound.congr {u : Store} {rt' : Root → Option Ty} {gone : List Place} {
     funext t
     exact RowEdit.route_eq ⟨q.root, []⟩ t q.path same
   have word : RowEdit.wordPos tc u rt' q = RowEdit.wordPos tc s rt q := by
-    refine RowEdit.wordPos_congr fun p hp => ?_
+    refine wordPos_congr fun p hp => ?_
     unfold RowEdit.addressTy
     rw [hp, types]
     congr 1

@@ -188,7 +188,8 @@ inductive SameHead : Option Held → Option Held → Prop
   | same (a) : SameHead a a
   | agg {hp tag} {ps ps' : Parts} (len : ps.length = ps'.length) :
       SameHead (some (.owned (.agg hp tag ps))) (some (.owned (.agg hp tag ps')))
-  | keyed {e e' : Sparse} : SameHead (some (.owned (.keyed e))) (some (.owned (.keyed e')))
+  | keyed {e e' : Sparse} (numbers : e'.numbers = e.numbers) :
+      SameHead (some (.owned (.keyed e))) (some (.owned (.keyed e')))
 
 /-- Two values of one head back a selecting set alike. -/
 theorem SameHead.backed_eq {a b : Option Held} (h : SameHead a b) : selectorBacked b = selectorBacked a := by
@@ -208,7 +209,7 @@ theorem Edit.head (h : Edit s t p) (hn : p.covers q ≠ true) : SameHead (s.get?
       obtain ⟨_, set, _⟩ := edit_keyed he
       obtain ⟨_, rfl, _⟩ := Sparse.set_spec set
       rw [hu, hv]
-      exact .keyed
+      exact .keyed (Sparse.set_numbers set _ rfl)
     obtain ⟨_, _, _, _, _, rfl, rfl, hs, _⟩ := edit_part he (fun e h => hk ⟨e, h⟩)
     rw [hu, hv]
     exact .agg (length_set hs).symm
