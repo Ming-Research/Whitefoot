@@ -273,6 +273,20 @@ def rangeWritten (one : RPlace T) (p : RPlace T) : Lowered :=
     rejectionsOf (rangeWritten (at_ "bytes" [.index "Array<u8>" 0]) (via "view" [.index "Range<u8>" 0]))]
   [["REF-2 at node 4"], ["REF-2 at node 4"], []]
 
+/-- Whether the judgment, told nothing of any offset, may take the run `w` of
+a storage of segments for a proper prefix of `t`. -/
+def segmentsAbove (w t : List (StepR T)) : Bool :=
+  mayProperPrefix segCells (fun _ => false) (.path (at_ "w" w)) (.path (at_ "w" t))
+
+/-- Every segment, one segment, a range in it and an element. -/
+def segmentRuns : List (List (StepR T)) :=
+  [[.segAll "Slots<u64>"], [.segment "Slots<u64>" 0], [.segment "Slots<u64>" 0, .range "Range<u64>" 0 1],
+   [.segment "Slots<u64>" 0, .index "Range<u64>" 0]]
+
+-- Each is above those after it, and none is above itself or one before it.
+#guard (segmentRuns.map fun w => segmentRuns.map (segmentsAbove w)) ==
+  [[false, true, true, true], [false, false, true, true], [false, false, false, true], [false, false, false, false]]
+
 /-! ## Written -/
 
 #eval expectEq "writes through a reference to a length: what the judgment says and the form"

@@ -342,12 +342,6 @@ def StepR.selectsElems : StepR Ty → Bool
   | .keys _ | .range .. | .page .. | .segment .. | .segAll _ | .part .. => true
   | _ => false
 
-/-- Whether a step selects a run of elements, which a path can end at as one
-place [REF-4]: every step that selects elements but a window's named part. -/
-def StepR.isRun : StepR Ty → Bool
-  | .part .. => false
-  | s => s.selectsElems
-
 /-- Whether the subscript cell of the base type a step carries, if it carries
 one, says distinct offsets select distinct slots [TYPE-12]. -/
 def StepR.injectiveIn (tc : TypeCells Ty) (s : StepR Ty) : Bool :=
@@ -582,13 +576,28 @@ place at that depth, or the elements it selects there. -/
 def takeLevels (s : List (StepR Ty)) (n : Nat) : List (StepR Ty) :=
   (((List.range (s.length + 1)).reverse.find? fun k => decide (levelsOf (s.take k) ≤ n)).map s.take).getD []
 
-/-- Whether `s` ends at a run and `t`, as many levels deep, ends at an element
-of one or at the length of one: a run a path ends at lies between its base and
-the base's elements, a difference the levels do not count [REF-4]. So `x[lo..hi]`
-may be a proper prefix of `x[lo..hi][i]` and of `x[k]`, and `m[ks]` of
-`m[ks].len`, while none of these is one of `x[lo..hi]` or `m[ks]`. -/
+/-- One step of `runRank`: where a path that ends at the step stands among
+those of its level, from where the path before it stood. -/
+def rankStep (acc : Nat) : StepR Ty → Nat
+  | .deref => acc
+  | .keys _ | .page .. | .segAll _ => 0
+  | .segment .. => 1
+  | .range .. => if acc == 1 || acc == 2 then 2 else 0
+  | _ => 3
+
+/-- Where the place a path ends at stands among those of its level, the higher
+the lower: 0 for a run of a storage's elements, `x[lo..hi]`, a page, the
+entries `m[ks]` or `s.all`; 1 for a segment `s[i]`, which an index step selects
+below `s.all`; 2 for a range within a segment; and 3 for an element, the length
+of a run and every other place [REF-4]. -/
+def runRank (s : List (StepR Ty)) : Nat := s.foldl rankStep 3
+
+/-- Whether `s` ends at a run that stands above what `t`, as many levels deep,
+ends at (`runRank`), a difference the levels do not count. So `x[lo..hi]` may
+be a proper prefix of `x[lo..hi][i]` and of `x[k]`, `m[ks]` of `m[ks].len`,
+and `s.all` of `s[i]`, and none of them the other way round. -/
 def runAbove (s t : List (StepR Ty)) : Bool :=
-  levelsOf s == levelsOf t && s.getLast?.any StepR.isRun && !t.getLast?.any StepR.isRun
+  levelsOf s == levelsOf t && decide (runRank s < runRank t)
 
 /-- Whether the depth of a place below one root says nothing of its depth
 below the other: two different roots, one of them a reference parameter,
