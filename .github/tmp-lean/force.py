@@ -1,7 +1,7 @@
 """Elaborates every module of PLAN in import order, going on past errors."""
 import os, re, subprocess, sys, threading, time
 from concurrent.futures import ThreadPoolExecutor, FIRST_COMPLETED, wait
-plan, exe = sys.argv[1], sys.argv[2]
+plan, exe = sys.argv[1], sys.argv[2:]
 picked = {}
 for line in open(plan):
     ms, path = line.rstrip("\n").split(" ", 1)
@@ -21,7 +21,7 @@ def run(m):
     if deps[m] & lost: return m, "SKIPPED: an import has no olean", False
     os.makedirs(os.path.dirname(olean(m)), exist_ok=True)
     try:
-        r = subprocess.run([exe, m, paths[m], olean(m)], capture_output=True, text=True, timeout=400)
+        r = subprocess.run(exe + [m, paths[m], olean(m)], capture_output=True, text=True, timeout=400)
         out = (r.stdout + r.stderr).strip()
         return m, out, os.path.exists(olean(m)) and r.returncode == 0
     except subprocess.TimeoutExpired:
