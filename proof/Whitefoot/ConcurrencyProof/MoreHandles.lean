@@ -1,6 +1,6 @@
 import Whitefoot.ConcurrencyProof.CleanupMachines
 import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ForgetProof
+import Whitefoot.StepCongr
 
 /-!
 # A step where some objects are cleaned up already
@@ -16,7 +16,7 @@ before it do. The traces they began with are each followed by the same events.
 
 `StepBesideCleanup` compares a machine with one whose owed cleanups are done
 (`CleanupBeside.lean`). The proof splits the step function as
-`ForgetProof.lean` does, whose operations these follow.
+`StepCongr.lean` does, whose operations these follow.
 -/
 
 namespace Kernel
@@ -26,9 +26,6 @@ variable {C P : Type}
 /-- The store without the roots `gone` names. -/
 def Store.without (s : Store) (gone : Root → Bool) : Store :=
   { s with roots := s.roots.filter fun x => !gone x.1 }
-
-/-- How many handles of `o` have not ended. -/
-def Machine.handlesOf (m : Machine P) (o : ObjId) : Nat := ((m.obj? o).map (·.handles)).getD 0
 
 namespace MoreHandles
 
@@ -475,9 +472,6 @@ end Fewer
 
 /-! ## Objects -/
 
-theorem handlesOf_some {m : Machine P} {o : ObjId} {ob : Obj} (h : m.obj? o = some ob) :
-    m.handlesOf o = ob.handles := by simp [Machine.handlesOf, h]
-
 namespace Fewer
 
 variable {g : Gone} {T V : Array Event} {a b : Machine P}
@@ -513,36 +507,6 @@ theorem claims (h : Fewer g T V a b) (xs : List Access) : Fewer g T V (a.noteCla
     · exact h
 
 end Fewer
-
-theorem handlesOf_claims (m : Machine P) (xs : List Access) (o : ObjId) :
-    (m.noteClaims xs).handlesOf o = m.handlesOf o := by
-  unfold Machine.noteClaims
-  induction xs generalizing m with
-  | nil => rfl
-  | cons x xs ih =>
-    rw [List.foldl_cons, ih]
-    split
-    · rename_i w _ _
-      split
-      · rename_i ob hob
-        unfold Machine.handlesOf
-        rw [ReplayOwed.obj_set]
-        cases h : m.obj? o with
-        | none => rfl
-        | some y =>
-          by_cases e : o = w
-          · subst e
-            rw [hob] at h
-            cases h
-            simp
-          · simp [e]
-      · rfl
-    · rfl
-
-theorem handlesOf_emit (m : Machine P) (s : StrandId) (ks : List EvKind) (o : ObjId) :
-    (m.emit s ks).handlesOf o = m.handlesOf o := by
-  unfold Machine.emit
-  split <;> rfl
 
 /-! ## Operations -/
 
@@ -652,7 +616,7 @@ theorem create (h : Fewer g T V a b) (s : StrandId) (hs : List ObjId) {o : ObjId
     s hs d (.owned (.handle o))
 
 theorem share (h : Fewer g T V a b) (s : StrandId) (hs : List ObjId) (o : ObjId) (d : Place) :
-    Res (0 < a.handlesOf o) (Fewer g T V) (Kernel.share a s hs o d) (Kernel.share b s hs o d) := by
+    Res (0 < a.outstanding o) (Fewer g T V) (Kernel.share a s hs o d) (Kernel.share b s hs o d) := by
   simp only [Kernel.share]
   rcases (h.obj o).out with ⟨ha, hb⟩ | ⟨x, y, ha, hb, l⟩ <;> simp only [ha, hb]
   · exact .error _ _
@@ -660,7 +624,7 @@ theorem share (h : Fewer g T V a b) (s : StrandId) (hs : List ObjId) (o : ObjId)
     by_cases z : x.handles = 0
     · have e : (x.handles != 0) = false := by simp [z]
       simp only [e, Bool.false_eq_true, ↓reduceIte]
-      exact .needs _ _ (by rw [handlesOf_some ha, z]; exact Nat.lt_irrefl 0)
+      exact .needs _ _ (by rw [outstanding_some ha, z]; exact Nat.lt_irrefl 0)
     · have e : (x.handles != 0) = true := by simp [z]
       have e' : (y.handles != 0) = true := by simp [l₃]; omega
       simp only [e, e', ↓reduceIte]
@@ -670,7 +634,7 @@ theorem share (h : Fewer g T V a b) (s : StrandId) (hs : List ObjId) (o : ObjId)
       exact ((set.emit s [.share o]).write _ _ _ _).mono fun _ => trivial
 
 theorem beginAtomic (h : Fewer g T V a b) (s : StrandId) (o : ObjId) :
-    Res (0 < a.handlesOf o) (Fewer g T V) (beginStatement a s o) (beginStatement b s o) := by
+    Res (0 < a.outstanding o) (Fewer g T V) (beginStatement a s o) (beginStatement b s o) := by
   simp only [beginStatement]
   rcases (h.obj o).out with ⟨ha, hb⟩ | ⟨x, y, ha, hb, l⟩ <;> simp only [ha, hb]
   · exact .error _ _
@@ -678,7 +642,7 @@ theorem beginAtomic (h : Fewer g T V a b) (s : StrandId) (o : ObjId) :
     by_cases z : x.handles = 0
     · have e : (x.handles != 0) = false := by simp [z]
       simp only [e, Bool.false_eq_true, ↓reduceIte]
-      exact .needs _ _ (by rw [handlesOf_some ha, z]; exact Nat.lt_irrefl 0)
+      exact .needs _ _ (by rw [outstanding_some ha, z]; exact Nat.lt_irrefl 0)
     · have e : (x.handles != 0) = true := by simp [z]
       have e' : (y.handles != 0) = true := by simp [l₃]; omega
       simp only [e, e', ↓reduceIte]
@@ -688,7 +652,7 @@ theorem beginAtomic (h : Fewer g T V a b) (s : StrandId) (o : ObjId) :
       exact .ok (set.emit s [.atomicBegin o])
 
 theorem endOne (h : Fewer g T V a b) (s : StrandId) (o : ObjId) (r : Option Place) :
-    Res (0 < a.handlesOf o) (Owing g T V) (endHandle a s o r) (endHandle b s o r) := by
+    Res (0 < a.outstanding o) (Owing g T V) (endHandle a s o r) (endHandle b s o r) := by
   simp only [endHandle]
   rcases (h.obj o).out with ⟨ha, hb⟩ | ⟨x, y, ha, hb, l⟩ <;> simp only [ha, hb]
   · exact .error _ _
@@ -699,7 +663,7 @@ theorem endOne (h : Fewer g T V a b) (s : StrandId) (o : ObjId) (r : Option Plac
     by_cases z : xh = 0
     · have e : (xh == 0) = true := by simp [z]
       simp only [e, ↓reduceIte]
-      exact .needs _ _ (by rw [handlesOf_some ha]; exact fun pos => absurd z (Nat.pos_iff_ne_zero.mp pos))
+      exact .needs _ _ (by rw [outstanding_some ha]; exact fun pos => absurd z (Nat.pos_iff_ne_zero.mp pos))
     · have e : (xh == 0) = false := by simp [z]
       have e' : (y.handles == 0) = false := by simp [l₃]; omega
       simp only [e, e', Bool.false_eq_true, ↓reduceIte]
@@ -726,39 +690,12 @@ theorem endOne (h : Fewer g T V a b) (s : StrandId) (o : ObjId) (r : Option Plac
         simp only [kind, Bool.false_eq_true, ↓reduceIte]
         split <;> split <;> exact .ok ⟨next, by simp [hidden]⟩
 
-theorem handles_after {m n : Machine P} {s : StrandId} {o : ObjId} {r : Option Place} {ps : List Pending}
-    (h : endHandle m s o r = .ok (n, ps)) (i : ObjId) :
-    n.handlesOf i + [o].count i = m.handlesOf i := by
-  unfold endHandle at h
-  split at h
-  · cases h
-  · rename_i ob hob
-    split at h
-    · cases h
-    · rename_i z
-      have z : ob.handles ≠ 0 := by simpa using z
-      have after : ((m.setObj o { ob with handles := ob.handles - 1, ended := ob.ended + 1 }).emit s
-          [.handleEnd o]).handlesOf i + [o].count i = m.handlesOf i := by
-        rw [handlesOf_emit]
-        unfold Machine.handlesOf
-        rw [ReplayOwed.obj_set]
-        by_cases e : i = o
-        · subst e
-          rw [hob]
-          simp
-          omega
-        · have c : [o].count i = 0 := List.count_eq_zero.mpr (by simpa using e)
-          rw [c]
-          cases m.obj? i <;> simp [e]
-      dsimp only at h
-      split at h <;> (cases h; exact after)
-
 /-- The first machine has every handle that the ends of `os` need. -/
 def _root_.Kernel.MoreHandles.Enough (m : Machine P) (os : List ObjId) : Prop :=
-  ∀ o, os.count o ≤ m.handlesOf o
+  ∀ o, os.count o ≤ m.outstanding o
 
 theorem _root_.Kernel.MoreHandles.Enough.head {m : Machine P} {o : ObjId} {os : List ObjId}
-    (h : Enough m (o :: os)) : 0 < m.handlesOf o := by
+    (h : Enough m (o :: os)) : 0 < m.outstanding o := by
   have := h o
   rw [List.count_cons_self] at this
   omega
@@ -767,7 +704,7 @@ theorem _root_.Kernel.MoreHandles.Enough.tail {m n : Machine P} {s : StrandId} {
     {ps : List Pending} {os : List ObjId} (h : Enough m (o :: os)) (e : endHandle m s o r = .ok (n, ps)) :
     Enough n os := by
   intro i
-  have one := handles_after e i
+  have one := outstanding_endHandle e i
   have all := h i
   rw [show o :: os = [o] ++ os from rfl, List.count_append] at all
   omega
@@ -800,7 +737,7 @@ theorem complete (h : Fewer g T V a b) (s : StrandId) (os : List ObjId) :
   | nil => exact .ok ⟨h, rfl⟩
   | cons o os ih =>
     have emitted : Enough a (o :: os) → Enough (a.emit s [.atomicEnd o]) (o :: os) := fun e i => by
-      rw [handlesOf_emit]
+      rw [HandleCount.outstanding_emit]
       exact e i
     simp only [completeStatement]
     rcases ((h.emit s [.atomicEnd o]).endOne s o none).out with
@@ -880,14 +817,14 @@ theorem release (h : Fewer g T V a b) (w : Owned → List ObjId) (s : StrandId) 
       | ref => exact .ok ⟨he, rfl⟩
       | range => exact .ok ⟨he, rfl⟩
       | owned v =>
-        have count : ∀ (m : Machine P), (∀ i, m.handlesOf i = a.handlesOf i) →
+        have count : ∀ (m : Machine P), (∀ i, m.outstanding i = a.outstanding i) →
             (∀ v', some (Held.owned v) = some (.owned v') → Enough a (w v')) → Enough m (w v) :=
           fun m same e i => by rw [same]; exact e v rfl i
         simp only [Option.map_some]
         split
-        · exact (he.endMany s (w v)).mono (count _ fun i => handlesOf_emit _ _ _ _)
+        · exact (he.endMany s (w v)).mono (count _ fun i => HandleCount.outstanding_emit _ _ _ _)
         · exact ((he.emit s [.free v.allocations]).endMany s (w v)).mono
-            (count _ fun i => (handlesOf_emit _ _ _ _).trans (handlesOf_emit _ _ _ _))
+            (count _ fun i => (HandleCount.outstanding_emit _ _ _ _).trans (HandleCount.outstanding_emit _ _ _ _))
 
 theorem _root_.Kernel.MoreHandles.Gone.Fits.closes (fits : g.Fits) {p : Place} (gone : g.root p.root = true)
     (m : Machine P) (s : StrandId) (hs : List ObjId) (d : Place) : ∃ e, Kernel.close m s hs p d = .error e := by
@@ -897,7 +834,7 @@ theorem _root_.Kernel.MoreHandles.Gone.Fits.closes (fits : g.Fits) {p : Place} (
   split <;> first | contradiction | exact ⟨_, rfl⟩
 
 theorem close (h : Fewer g T V a b) (s : StrandId) (hs : List ObjId) (p d : Place) :
-    Res (∀ o, b.store.get? p = some (.owned (.handle o)) → 0 < a.handlesOf o) (Owing g T V)
+    Res (∀ o, b.store.get? p = some (.owned (.handle o)) → 0 < a.outstanding o) (Owing g T V)
       (Kernel.close a s hs p d) (Kernel.close b s hs p d) := by
   cases gone : g.root p.root with
   | true =>
@@ -923,7 +860,7 @@ theorem close (h : Fewer g T V a b) (s : StrandId) (hs : List ObjId) (p d : Plac
           | none => exact .error _ _
           | some t =>
             exact (((h.withStore (goneRoots_put gone put)).emit s _).endOne s o (some d)).mono fun e => by
-              rw [handlesOf_emit]
+              rw [HandleCount.outstanding_emit]
               exact e o rfl
         | _ => exact .error _ _
 
@@ -1275,9 +1212,9 @@ theorem store_after (m : Machine P) (t : Store) (s : StrandId) (ks : List EvKind
 handle it ends, and one of the object it takes a further handle of. `t` is
 the second machine's store after the row's accesses, `st` the strand. -/
 def CtlClear (a : Machine P) (t : Store) (st : Strand P) : Control P → Prop
-  | .share o _ _ => 0 < a.handlesOf o
-  | .close p _ _ => ∀ o, t.get? (st.reached p) = some (.owned (.handle o)) → 0 < a.handlesOf o
-  | .atomicBegin o _ _ => 0 < a.handlesOf o
+  | .share o _ _ => 0 < a.outstanding o
+  | .close p _ _ => ∀ o, t.get? (st.reached p) = some (.owned (.handle o)) → 0 < a.outstanding o
+  | .atomicBegin o _ _ => 0 < a.outstanding o
   | .atomicEnd _ => Enough a st.holding
   | _ => True
 
@@ -1333,7 +1270,7 @@ theorem ctlReturn (results : List Owned) :
       (applyControl env b st f fs (.ret results) xs es) := by
   cases fs with
   | nil =>
-    simp only [applyControl, h.held, List.isEmpty_nil, Bool.and_true, ↓reduceIte, ForgetProof.changeSteps_writes]
+    simp only [applyControl, h.held, List.isEmpty_nil, Bool.and_true, ↓reduceIte, StepCongr.changeSteps_writes]
     repeat' split
     all_goals first
       | exact .stops
@@ -1361,7 +1298,7 @@ theorem ctlCall (entry : P) (args : List (String × Held)) (dests : List Place) 
 theorem ctlTail (entry : P) (args : List (String × Held)) (rel : List (Place × (Owned → List ObjId))) :
     Ans g T V clear (applyControl env a { st with steps := k } f fs (.tail entry args rel) xs es)
       (applyControl env b st f fs (.tail entry args rel) xs es) := by
-  simp only [applyControl, h.counts, ForgetProof.changeSteps_writes, ForgetProof.changeSteps_reached]
+  simp only [applyControl, h.counts, StepCongr.changeSteps_writes, StepCongr.changeSteps_reached]
   repeat' split
   all_goals first
     | exact .stops
@@ -1396,7 +1333,7 @@ theorem ctlOverlap (ms : List (P × List (String × Held))) (cs : List Cell) (ne
       (applyControl env b st f fs (.overlap ms cs next) xs es) := by
   let c := b.counts f.origin
   have hc := h.setCounts f.origin { c with sites := c.sites + 1 }
-  simp only [applyControl, h.counts, ForgetProof.changeSteps_reach]
+  simp only [applyControl, h.counts, StepCongr.changeSteps_reach]
   split
   · obtain ⟨hp, hi⟩ := hc.start st.id f.origin c.sites cs st.reach 0 ms
     apply hp.install
@@ -1410,16 +1347,16 @@ theorem ctlCreate (new : ∀ o : ObjId, ¬ o.2 < (b.counts o.1).creations → Un
     (kind : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) (next : P) :
     Ans g T V clear (applyControl env a { st with steps := k } f fs (.create kind w v d next) xs es)
       (applyControl env b st f fs (.create kind w v d next) xs es) := by
-  simp only [applyControl, h.counts, ForgetProof.changeSteps_writes, ForgetProof.changeSteps_reached]
+  simp only [applyControl, h.counts, StepCongr.changeSteps_writes, StepCongr.changeSteps_reached]
   rcases (h.create st.id st.writes (new (f.origin, (b.counts f.origin).creations) (Nat.lt_irrefl _)) kind w v
       (st.reached d)).sure with ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
   · exact .stops
   · exact (he.setCounts _ _).install rfl
 
 theorem ctlShare (o : ObjId) (d : Place) (next : P) :
-    Ans g T V (0 < a.handlesOf o) (applyControl env a { st with steps := k } f fs (.share o d next) xs es)
+    Ans g T V (0 < a.outstanding o) (applyControl env a { st with steps := k } f fs (.share o d next) xs es)
       (applyControl env b st f fs (.share o d next) xs es) := by
-  simp only [applyControl, ForgetProof.changeSteps_writes, ForgetProof.changeSteps_reached]
+  simp only [applyControl, StepCongr.changeSteps_writes, StepCongr.changeSteps_reached]
   rcases (h.share st.id st.writes o (st.reached d)).out with
     ⟨_, _, hl, hr⟩ | ⟨_, hl, no⟩ | ⟨_, _, he, hl, hr⟩
   · simp only [hl, hr]
@@ -1430,10 +1367,10 @@ theorem ctlShare (o : ObjId) (d : Place) (next : P) :
     exact he.install rfl
 
 theorem ctlClose (p d : Place) (next : P) :
-    Ans g T V (∀ o, b.store.get? (st.reached p) = some (.owned (.handle o)) → 0 < a.handlesOf o)
+    Ans g T V (∀ o, b.store.get? (st.reached p) = some (.owned (.handle o)) → 0 < a.outstanding o)
       (applyControl env a { st with steps := k } f fs (.close p d next) xs es)
       (applyControl env b st f fs (.close p d next) xs es) := by
-  simp only [applyControl, ForgetProof.changeSteps_writes, ForgetProof.changeSteps_reached]
+  simp only [applyControl, StepCongr.changeSteps_writes, StepCongr.changeSteps_reached]
   cases gone : g.root (st.reached p).root with
   | true =>
     obtain ⟨_, hl⟩ := h.fits.closes gone a st.id st.writes (st.reached d)
@@ -1454,7 +1391,7 @@ theorem ctlClose (p d : Place) (next : P) :
 theorem ctlScopeExit (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (next : P) :
     Ans g T V clear (applyControl env a { st with steps := k } f fs (.scopeExit ends rel next) xs es)
       (applyControl env b st f fs (.scopeExit ends rel next) xs es) := by
-  simp only [applyControl, ForgetProof.changeSteps_writes, ForgetProof.changeSteps_reached]
+  simp only [applyControl, StepCongr.changeSteps_writes, StepCongr.changeSteps_reached]
   split
   · split
     · exact h.install rfl
@@ -1462,9 +1399,9 @@ theorem ctlScopeExit (ends : List Root) (rel : List (Place × (Owned → List Ob
   · exact .stops
 
 theorem ctlAtomicBegin (o : ObjId) (hd : Atomic) (next : P) :
-    Ans g T V (0 < a.handlesOf o) (applyControl env a { st with steps := k } f fs (.atomicBegin o hd next) xs es)
+    Ans g T V (0 < a.outstanding o) (applyControl env a { st with steps := k } f fs (.atomicBegin o hd next) xs es)
       (applyControl env b st f fs (.atomicBegin o hd next) xs es) := by
-  simp only [applyControl, ForgetProof.changeSteps_reach]
+  simp only [applyControl, StepCongr.changeSteps_reach]
   by_cases ht : (!st.reach.holding.isEmpty) = true
   · erw [ite_eq_left ht, ite_eq_left ht]
     exact .stops
@@ -1503,7 +1440,7 @@ theorem ctlHost (fn : HostFn) (args : List Owned) (waits : Bool) (d : Place) (ws
     · exact .stops
     · exact (hc.emit _ _).install rfl
   | false =>
-    simp only [applyControl, h.counts, ForgetProof.changeSteps_writes, ForgetProof.changeSteps_reached,
+    simp only [applyControl, h.counts, StepCongr.changeSteps_writes, StepCongr.changeSteps_reached,
       Bool.false_eq_true, ↓reduceIte]
     rcases ((hc.emit st.id [.hostNow fn args (b.counts f.origin).hostCalls
           (env.inputs.hostOutcome f.origin (b.counts f.origin).hostCalls)
@@ -1521,15 +1458,15 @@ theorem ctlHost (fn : HostFn) (args : List Owned) (waits : Bool) (d : Place) (ws
 theorem ctlInput (d : Place) (next : P) :
     Ans g T V clear (applyControl env a { st with steps := k } f fs (.input d next) xs es)
       (applyControl env b st f fs (.input d next) xs es) := by
-  simp only [applyControl, h.counts, ForgetProof.changeSteps_writes, ForgetProof.changeSteps_reached]
+  simp only [applyControl, h.counts, StepCongr.changeSteps_writes, StepCongr.changeSteps_reached]
   rcases (h.write st.id st.writes (st.reached d) (env.inputs.inputValue f.origin (b.counts f.origin).inputs)).sure
     with ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
   · exact .stops
   · exact (he.setCounts _ _).install rfl
 
-theorem ctlEnd (fn : HostFn) (args : List Owned) (status : Held) :
-    Ans g T V clear (applyControl env a { st with steps := k } f fs (.endExecution fn args status) xs es)
-      (applyControl env b st f fs (.endExecution fn args status) xs es) := by
+theorem ctlEnd (fn : HostFn) (args : List Owned) (status : Held) (dest : Option Place) :
+    Ans g T V clear (applyControl env a { st with steps := k } f fs (.endExecution fn args status dest) xs es)
+      (applyControl env b st f fs (.endExecution fn args status dest) xs es) := by
   simp only [applyControl, h.counts]
   split
   · exact .stops
@@ -1556,7 +1493,7 @@ theorem control (new : ∀ o : ObjId, ¬ o.2 < (b.counts o.1).creations → Unbo
   | atomicEnd => exact h.ctlAtomicEnd env st k f fs xs es _
   | host => exact h.ctlHost env st k f fs xs es _ _ _ _ _ _
   | input => exact h.ctlInput env st k f fs xs es _ _
-  | endExecution => exact h.ctlEnd env st k f fs xs es _ _ _
+  | endExecution => exact h.ctlEnd env st k f fs xs es _ _ _ _
 
 end
 
@@ -1572,7 +1509,7 @@ def _root_.Kernel.MoreHandles.RowClear [Code C P] (c : C) (g : Gone) (a b : Mach
 theorem stepRow [Code C P] (h : Fewer g T V a b)
     (new : ∀ o : ObjId, ¬ o.2 < (b.counts o.1).creations → Unborn g o) (c : C) (env : Env) (st : Strand P)
     (k : Nat) : Ans g T V (RowClear c g a b st) (rowStep c env a { st with steps := k }) (rowStep c env b st) := by
-  simp only [rowStep, ForgetProof.changeSteps_reach]
+  simp only [rowStep, StepCongr.changeSteps_reach]
   split
   · exact .stops
   · rename_i f fs frames
@@ -1601,8 +1538,8 @@ theorem stepRow [Code C P] (h : Fewer g T V a b)
         (fun o no => new o (by rw [← counted]; exact no)) ctl).mono fun clear => ?_
       have ready := (clear f fs frames t evs ctl right).2
       have same : ∀ o, ((({ a with store := t.without g.root } : Machine P).emit st.id
-          (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)).handlesOf o = a.handlesOf o :=
-        fun o => (handlesOf_claims _ _ _).trans (handlesOf_emit _ _ _ _)
+          (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)).outstanding o = a.outstanding o :=
+        fun o => (outstanding_claims _ _ _).trans (HandleCount.outstanding_emit _ _ _ _)
       rw [store_after]
       cases ctl <;> simp only [CtlClear, Enough, same] at ready ⊢ <;> exact ready
 

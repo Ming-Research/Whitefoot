@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.StorePut
 import Whitefoot.OwnProofs.CountControls
+import Whitefoot.ConcurrencyProof.ReplayEffects
 import Whitefoot.OwnProofs.OtherRoots
 
 /-!
@@ -149,7 +150,7 @@ theorem write_none {M M' : Machine P} {hs held : List ObjId} {d : Place} {v : He
     (ok : lifecycleWrite M s held d v = .ok M') (out : ∀ o ∈ hs, M.outstanding o ≠ 0) (sub : ∀ o ∈ held, o ∈ hs)
     (mine : ∀ a x, d.root = .binding a x → a.1 = s) (bare : v.handleList = [])
     (empty : ∀ o, heldCount o (M.store.get? d) = 0) :
-    Moves s hs [] [] (fun _ => 0) (fun _ => 0) M M' := by
+    Moves s hs [] [] [] (fun _ => 0) (fun _ => 0) M M' := by
   have moved := Moves.write unique ok out sub fun a x root _ => mine a x root
   have before : (fun o => v.handleList.count o) = fun _ => 0 := by
     funext o
@@ -164,7 +165,7 @@ theorem writes_none {hs held : List ObjId} (sub : ∀ o ∈ held, o ∈ hs) :
     ∀ (ws : List (Place × Held)) {M M' : Machine P}, Unique M.store → writePairs M s held ws = .ok M' →
       (∀ o ∈ hs, M.outstanding o ≠ 0) → (∀ w ∈ ws, ∀ a x, w.1.root = .binding a x → a.1 = s) →
       (∀ w ∈ ws, w.2.handleList = []) → (∀ w ∈ ws, ∀ o, heldCount o (M.store.get? w.1) = 0) →
-      Moves s hs [] [] (fun _ => 0) (fun _ => 0) M M'
+      Moves s hs [] [] [] (fun _ => 0) (fun _ => 0) M M'
   | [], M, _, _, ok, _, _, _, _ => by
     simp only [writePairs] at ok
     cases ok
@@ -279,7 +280,7 @@ theorem setL_self {xs : List (Strand P)} (nd : (xs.map Strand.id).Nodup) (mem : 
 theorem input {dest : Place} {n : P} (T : Taken R m st f callers u evs (.input dest n) M1 fn j b node)
     (none_ : (Control.input dest n : Control P).hostHandles R.env f.origin (m.counts f.origin) u = [])
     (hss : applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
-      (.input dest n) accs eff = .next m₂ e) (back : StatementBindings.Back R m m₂) : Count R (fun _ => 0) m₂ := by
+      (.input dest n) accs eff = .next m₂ e) (back : Whole R st.id m m₂) : Count R (fun _ => 0) m₂ := by
   have strands := ctlInput_strands hss
   rw [T.row.hM1s] at strands
   obtain ⟨y, own⟩ := OpenStates.dest_own T.reach T.running T.res rfl dest List.mem_cons_self
@@ -305,7 +306,7 @@ theorem host {name : String} {args : List Owned} {waits : Bool} {dest : Place} {
     (none_ : (Control.host name args waits dest writes n : Control P).hostHandles R.env f.origin
       (m.counts f.origin) u = [])
     (hss : applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
-      (.host name args waits dest writes n) accs eff = .next m₂ e) (back : StatementBindings.Back R m m₂) :
+      (.host name args waits dest writes n) accs eff = .next m₂ e) (back : Whole R st.id m m₂) :
     Count R (fun _ => 0) m₂ := by
   obtain ⟨given, outcome, written, held⟩ := host_bare none_
   obtain ⟨mode, strands, waited⟩ := ctlHost_strands hss
@@ -315,8 +316,8 @@ theorem host {name : String} {args : List Owned} {waits : Bool} {dest : Place} {
     have near := StackOrder.hostPlaces T.reach T.running T.res q hq
     rw [root] at near
     exact near.1.trans T.act
-  have moved : Moves st.id st.holding [] [] (fun _ => 0) (fun _ => 0) m m₂ := by
-    have start : Moves st.id st.holding [] [] (fun _ => 0) (fun _ => 0) m M1 := by
+  have moved : Moves st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m m₂ := by
+    have start : Moves st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m M1 := by
       have base := T.moves
       have carried : (fun o => (Control.host name args waits dest writes n : Control P).carriedHandles.count o) =
           fun _ => 0 := by
@@ -433,7 +434,7 @@ theorem ended {name : String} {args : List Owned} {status : Held} {dest : Option
       (Control.endExecution name args status dest : Control P).hostHandles R.env f.origin (m.counts f.origin) u = [])
     (recording : M1.record = true)
     (hss : applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
-      (.endExecution name args status dest) accs eff = .next m₂ e) (back : StatementBindings.Back R m m₂) :
+      (.endExecution name args status dest) accs eff = .next m₂ e) (back : Whole R st.id m m₂) :
     m₂.ended.isSome = true ∧ HandlesCountedIn m₂ ∧ EndsByHost m₂.trace := by
   obtain ⟨given, bare⟩ := List.append_eq_nil_iff.mp none_
   have store := StackOrder.end_store hss
@@ -446,8 +447,9 @@ theorem ended {name : String} {args : List Owned} {status : Held} {dest : Option
     · show _ + 0 + 0 = _ + 0 + (args.flatMap Owned.handles).count o
       rw [given]
       rfl
-    · obtain ⟨t0, back⟩ := back
-      exact ⟨t0, fun o d h => back o d (StatementBindings.names_congr strands.symm store.symm h)⟩
+    · obtain ⟨t0, names⟩ := back.names
+      exact ⟨⟨t0, fun o d h => names o d (StatementBindings.names_congr strands.symm store.symm h)⟩,
+        fun edge => edge.back T.trace, fun y hy ne owes a ha eq => store ▸ back.stays y hy ne owes a ha eq⟩
   refine ⟨by rw [done]; rfl, fun o ob found live => ?_, traced⟩
   have one := counted.counted o ob (by simpa only [Machine.obj?, objects] using found) live
   rw [one]
@@ -521,7 +523,7 @@ theorem production (premise : HostValuesHoldNoHandle R) (reach : R.Reached m) (r
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   have idle : st.pending = [] := HostCalls.idle reach.1 reach.2.2.1 mem ⟨_, _, _, _, _, mode⟩
   have unique := (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1
-  have start : Moves st.id st.holding [] [] (fun _ => 0) (fun _ => 0) m (m.emit st.id ks) := .emit _ _ _
+  have start : Moves st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m (m.emit st.id ks) := .emit _ _ _
   have wrote' := writes_none (s := st.id) (hs := st.holding)
     (fun o h => ExitSeparate.writeHolding_mem shape.within h) _ (start.unique unique) wrote (count.out mem start)
     (fun w hw => host_mine reach mem mode _ (List.mem_cons_of_mem _ (List.of_mem_zip (a := w.1) (b := w.2) hw).1))
@@ -529,12 +531,20 @@ theorem production (premise : HostValuesHoldNoHandle R) (reach : R.Reached m) (r
     fun w hw o => by
       rw [Machine.emit_store]
       exact empty _ (List.mem_cons_of_mem _ (List.of_mem_zip (a := w.1) (b := w.2) hw).1) o
-  have moved : Moves st.id st.holding [] [] (fun _ => 0) (fun _ => 0) m m' := by
+  have moved : Moves st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m m' := by
     rw [whole]
     refine ((start.trans wrote').trans (Moves.still (m := u) ?_ ?_ ?_ ?_ ?_)).weaken (fun _ h => h) (fun _ h => h)
       fun _ => rfl
     all_goals rfl
-  have back : StatementBindings.Back R m m' := StatementBindings.production_back reach step
+  have back : Whole R st.id m m' := by
+    have inv := FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)
+    have more := (FrameStep.stepAt_rel inv step).trace
+    refine ⟨StatementBindings.production_back reach step, fun edge => edge.back more, fun _ _ _ _ a there _ => ?_⟩
+    have acts : m'.store.acts = m.store.acts := by
+      rw [whole]
+      exact (ReplayEffects.writePairs_moves wrote).1.trans (by rw [Machine.emit_store])
+    rw [acts]
+    exact there
   refine count.same live nd moved mem rfl (by exact rfl) strands rfl rfl ?_ (fun o => ?_) (fun _ h => h) idle idle open_
     (fun g hg => ⟨g, hg, rfl⟩) (fun i hi => by cases hi) back
   · simp [kids, awaited, mode]
@@ -547,7 +557,7 @@ theorem resume (premise : HostValuesHoldNoHandle R) (reach : R.Reached m) (run :
     (open_ : st.completed = false) (more : m.exhausted R.env = false) (idle : st.pending = []) {k : Nat} {dest : Place}
     {writes : List Place} {produced : Option Held} {g : Frame P} {rest : List (Frame P)}
     (frames : st.frames = g :: rest) (mode : st.mode = .host k dest writes g.point produced)
-    (hss : stepStrand R.code R.env m st.id = .next m₂ e) (back : StatementBindings.Back R m m₂) :
+    (hss : stepStrand R.code R.env m st.id = .next m₂ e) (back : Whole R st.id m m₂) :
     Count R (fun _ => 0) m₂ := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
@@ -562,7 +572,7 @@ theorem resume (premise : HostValuesHoldNoHandle R) (reach : R.Reached m) (run :
       exact outcome
   rw [Strand.reached_nil shape.redirect] at wrote
   have unique := (reachableWellFormed C P R.code R.env m reach.2.2.1).2.1
-  have start : Moves st.id st.holding [] [] (fun _ => 0) (fun _ => 0) m (m.emit st.id [.hostResume k]) := .emit _ _ _
+  have start : Moves st.id st.holding [] [] [] (fun _ => 0) (fun _ => 0) m (m.emit st.id [.hostResume k]) := .emit _ _ _
   have put := write_none (start.unique unique) wrote (count.out mem start)
     (fun o h => ExitSeparate.writeHolding_mem shape.within h) (host_mine reach mem mode dest List.mem_cons_self) bare
     (by

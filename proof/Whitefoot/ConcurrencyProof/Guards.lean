@@ -12,8 +12,11 @@ step that adds the event of an atomic statement's effect is the statement's
 point, where the guard was true; a step changes a one-word cell's count of
 claims only by a claim it records; and the record of a strand in an atomic
 statement keeps the frame it began in, and holds a value for each word it has
-read (`Fine`). The second statement also takes `FrameReach.kept`: no step of
-another source ends an activation whose binding the guard's test reads.
+read (`Fine`). The same walk counts handles, for the proofs that exchange
+steps (`stepLog`): an object has the handles a step's events add and end, and
+only a row's share or the beginning of a statement adds one. The second
+statement also takes `FrameReach.kept`: no step of another source ends an
+activation whose binding the guard's test reads.
 -/
 
 namespace Kernel
@@ -25,77 +28,77 @@ variable {C P : Type}
 
 /-! ## What a step records, claims and leaves -/
 
-/-- Whether an event is an atomic statement's effect. -/
-def isPoint : EvKind → Bool
-  | .atomicEffect _ => true
+/-- Whether an event adds a handle to object `w`. -/
+def gains (w : ObjId) : EvKind → Bool
+  | .share o => decide (o = w)
+  | .atomicBegin o => decide (o = w)
   | _ => false
+
+/-- Whether an event ends a handle of object `w`. -/
+def ends (w : ObjId) : EvKind → Bool
+  | .handleEnd o => decide (o = w)
+  | _ => false
+
+/-- Whether an event is an atomic statement's effect or adds a handle. -/
+def loud : EvKind → Bool
+  | .atomicEffect _ | .share _ | .atomicBegin _ => true
+  | _ => false
+
+/-- Whether an event is none of those and neither ends a handle nor is of a
+close or a completion, which end one. -/
+def dull : EvKind → Bool
+  | .atomicEffect _ | .share _ | .atomicBegin _ | .handleEnd _ | .close _ | .atomicEnd _ => false
+  | _ => true
+
+theorem dull_loud {k : EvKind} (h : dull k = true) : loud k = false := by
+  cases k <;> first | rfl | cases h
+
+theorem dull_counts {k : EvKind} (h : dull k = true) (w : ObjId) : ends w k = false ∧ gains w k = false := by
+  cases k <;> first | exact ⟨rfl, rfl⟩ | cases h
+
+/-- Each close and each completion among the events comes with the end of a
+handle of its object. -/
+def Paired (ks : List EvKind) : Prop :=
+  ∀ o, EvKind.close o ∈ ks ∨ EvKind.atomicEnd o ∈ ks → EvKind.handleEnd o ∈ ks
 
 /-- The kinds of the events recorded. -/
 def kinds (m : Machine P) : List EvKind := m.trace.toList.map (·.kind)
 
-/-- A record that, in an atomic statement, has a frame and one value for each
-word of the guard it has read, each a one-word cell's. -/
-def Fine (x : Strand P) : Prop :=
-  ∀ o h seen next, x.mode = .atomic o h seen next →
+/-- A record that holds at most one object and, in an atomic statement, has a
+frame and one value for each word of the guard it has read, each a one-word
+cell's. -/
+structure Fine (x : Strand P) : Prop where
+  held : x.holding.length ≤ 1
+  waits : ∀ o h seen next, x.mode = .atomic o h seen next →
     x.frames ≠ [] ∧ seen.length ≤ h.words.length ∧
       ∀ i p, i < seen.length → h.words[i]? = some p → ∃ w, p.root = .word w
 
-theorem Fine.of {x : Strand P} (h : ∀ o a seen next, x.mode ≠ .atomic o a seen next) : Fine x :=
-  fun o a seen next e => absurd e (h o a seen next)
+theorem Fine.of {x : Strand P} (held : x.holding.length ≤ 1)
+    (h : ∀ o a seen next, x.mode ≠ .atomic o a seen next) : Fine x :=
+  ⟨held, fun o a seen next e => absurd e (h o a seen next)⟩
 
-/-- Each object keeps its count of claims, unless an event of `ks` claims it. -/
+/-- Each object keeps its count of claims, unless an event of `ks` claims it,
+and counts the handles that `ks` adds and those it ends, each of which the
+object had. -/
 def Counted (ks : List EvKind) (m n : Machine P) : Prop :=
   ∀ w ob, m.obj? w = some ob → ∃ ob', n.obj? w = some ob' ∧
-    (ob'.claims = ob.claims ∨ ∃ a : Access, .access a ∈ ks ∧ a.writes = true ∧ a.place.root = .word w)
+    (ob'.claims = ob.claims ∨ ∃ a : Access, EvKind.access a ∈ ks ∧ a.writes = true ∧ a.place.root = .word w) ∧
+      ob'.handles + ks.countP (ends w) = ob.handles + ks.countP (gains w)
 
-/-- What the operations of a step do from `m` to `n`: they add events, none
-of them an atomic statement's effect where `q` holds, count claims by what
-they add, and keep each record `Fine`. -/
-structure Log (q : Bool) (m n : Machine P) : Prop where
+/-- What the operations of a step do from `m` to `n`: they add the events
+`ks`, count claims and handles by them, and keep each record `Fine`. -/
+structure Does (ks : List EvKind) (m n : Machine P) : Prop where
   record : n.record = m.record
   fine : (∀ y ∈ m.strands, Fine y) → ∀ y ∈ n.strands, Fine y
-  log : m.record = true → ∃ ks, kinds n = kinds m ++ ks ∧ (q = true → ∀ k ∈ ks, isPoint k = false) ∧
-    Counted ks m n
+  log : m.record = true → kinds n = kinds m ++ ks
+  count : Counted ks m n
 
-namespace Log
+/-- `Does` of some events, of which each that is an atomic statement's effect
+or adds a handle is one `q` admits. -/
+def Log (q : EvKind → Prop) (m n : Machine P) : Prop :=
+  ∃ ks, Does ks m n ∧ (∀ k ∈ ks, loud k = true → q k) ∧ Paired ks
 
-variable {q : Bool} {m n u : Machine P} {y : StrandId} {hs : List ObjId}
-
-theorem trans (h : Log q m u) (k : Log q u n) : Log q m n := by
-  refine ⟨k.record.trans h.record, fun f => k.fine (h.fine f), fun hr => ?_⟩
-  obtain ⟨ks, e, no, count⟩ := h.log hr
-  obtain ⟨ks', e', no', count'⟩ := k.log (h.record.trans hr)
-  refine ⟨ks ++ ks', by rw [e', e, List.append_assoc], fun hq k hk => ?_, fun w ob look => ?_⟩
-  · rcases List.mem_append.mp hk with old | new
-    · exact no hq k old
-    · exact no' hq k new
-  · obtain ⟨ob₁, look₁, same⟩ := count w ob look
-    obtain ⟨ob₂, look₂, same'⟩ := count' w ob₁ look₁
-    refine ⟨ob₂, look₂, ?_⟩
-    rcases same with e₁ | ⟨a, ha, wr, root⟩
-    · rcases same' with e₂ | ⟨a, ha, wr, root⟩
-      · exact .inl (e₂.trans e₁)
-      · exact .inr ⟨a, List.mem_append_right _ ha, wr, root⟩
-    · exact .inr ⟨a, List.mem_append_left _ ha, wr, root⟩
-
-/-- An operation that touches none of what a log reads. -/
-theorem same (trace : n.trace = m.trace) (record : n.record = m.record) (objects : n.objects = m.objects)
-    (strands : n.strands = m.strands) : Log q m n := by
-  refine ⟨record, fun f => by rw [strands]; exact f, fun _ => ⟨[], ?_, fun _ _ h => (by cases h), fun w ob look => ?_⟩⟩
-  · unfold kinds
-    rw [trace, List.append_nil]
-  · refine ⟨ob, ?_, .inl rfl⟩
-    unfold Machine.obj? at look ⊢
-    rw [objects]
-    exact look
-
-theorem refl : Log q m m := same rfl rfl rfl rfl
-
-theorem emit_objects (m : Machine P) (y : StrandId) (ks : List EvKind) : (m.emit y ks).objects = m.objects := by
-  unfold Machine.emit
-  split <;> rfl
-
-theorem emit_record (m : Machine P) (y : StrandId) (ks : List EvKind) : (m.emit y ks).record = m.record := by
+theorem Log.emit_record (m : Machine P) (y : StrandId) (ks : List EvKind) : (m.emit y ks).record = m.record := by
   unfold Machine.emit
   split <;> rfl
 
@@ -110,21 +113,140 @@ theorem emit_kinds (m : Machine P) (y : StrandId) (ks : List EvKind) (hr : m.rec
   rw [List.map_map]
   exact List.map_id ks
 
-theorem emit (y : StrandId) (ks : List EvKind) (no : q = true → ∀ k ∈ ks, isPoint k = false) :
-    Log q m (m.emit y ks) := by
-  refine ⟨emit_record m y ks, fun f => by rw [Machine.emit_strands]; exact f, fun hr =>
-    ⟨ks, emit_kinds m y ks hr, no, fun w ob look => ⟨ob, ?_, .inl rfl⟩⟩⟩
-  unfold Machine.obj? at look ⊢
-  rw [emit_objects]
-  exact look
+theorem none_counted {p : EvKind → Bool} {ks : List EvKind} (h : ∀ k ∈ ks, p k = false) : ks.countP p = 0 :=
+  List.countP_eq_zero.mpr fun k hk => by rw [h k hk]; simp
 
-/-- One event that is no effect. -/
-theorem one (y : StrandId) (k : EvKind) (no : isPoint k = false) : Log q m (m.emit y [k]) :=
-  emit y [k] fun _ k' hk => by rw [List.mem_singleton.mp hk]; exact no
+/-- How often one event is counted. -/
+theorem one_counted {p : EvKind → Bool} {k : EvKind} (h : p k = true) : [k].countP p = 1 :=
+  List.countP_eq_length.mpr fun x hx => by rw [List.mem_singleton.mp hx]; exact h
+
+theorem one_missed {p : EvKind → Bool} {k : EvKind} (h : p k = false) : [k].countP p = 0 :=
+  none_counted fun x hx => by rw [List.mem_singleton.mp hx]; exact h
+
+theorem self {o : ObjId} : decide (o = o) = true := decide_eq_true rfl
+
+namespace Does
+
+variable {ks ks' : List EvKind} {m n u : Machine P} {y : StrandId}
+
+theorem trans (h : Does ks m u) (k : Does ks' u n) : Does (ks ++ ks') m n := by
+  refine ⟨k.record.trans h.record, fun f => k.fine (h.fine f), fun hr => ?_, fun w ob look => ?_⟩
+  · rw [k.log (h.record.trans hr), h.log hr, List.append_assoc]
+  · obtain ⟨ob₁, look₁, same, bal⟩ := h.count w ob look
+    obtain ⟨ob₂, look₂, same', bal'⟩ := k.count w ob₁ look₁
+    refine ⟨ob₂, look₂, ?_, by rw [List.countP_append, List.countP_append]; omega⟩
+    rcases same with e₁ | ⟨a, ha, wr, root⟩
+    · rcases same' with e₂ | ⟨a, ha, wr, root⟩
+      · exact .inl (e₂.trans e₁)
+      · exact .inr ⟨a, List.mem_append_right _ ha, wr, root⟩
+    · exact .inr ⟨a, List.mem_append_left _ ha, wr, root⟩
+
+/-- An operation that touches none of what is counted or recorded. -/
+theorem same (trace : n.trace = m.trace) (record : n.record = m.record) (objects : n.objects = m.objects)
+    (strands : n.strands = m.strands) : Does [] m n := by
+  refine ⟨record, fun f => by rw [strands]; exact f, fun _ => ?_, fun w ob look => ⟨ob, ?_, .inl rfl, rfl⟩⟩
+  · unfold kinds
+    rw [trace, List.append_nil]
+  · unfold Machine.obj? at look ⊢
+    rw [objects]
+    exact look
+
+theorem emit (y : StrandId) (ks : List EvKind) (no : ∀ k ∈ ks, ∀ w, ends w k = false ∧ gains w k = false) :
+    Does ks m (m.emit y ks) := by
+  refine ⟨Log.emit_record m y ks, fun f => by rw [Machine.emit_strands]; exact f, emit_kinds m y ks,
+    fun w ob look => ⟨ob, (HeldLive.obj?_emit m y ks w).trans look, .inl rfl, ?_⟩⟩
+  rw [none_counted fun k hk => (no k hk w).1, none_counted fun k hk => (no k hk w).2]
+
+/-- Events over another store. -/
+theorem stores (t : Store) (y : StrandId) (ks : List EvKind)
+    (no : ∀ k ∈ ks, ∀ w, ends w k = false ∧ gains w k = false) :
+    Does ks m (({ m with store := t } : Machine P).emit y ks) :=
+  (same (m := m) (n := { m with store := t }) rfl rfl rfl rfl).trans (emit y ks no)
+
+/-- A change of an object that keeps its count of claims, with the events that
+tell it. -/
+theorem tell {o : ObjId} {ob v : Obj} (y : StrandId) (look : m.obj? o = some ob) (keep : v.claims = ob.claims)
+    (balance : v.handles + ks.countP (ends o) = ob.handles + ks.countP (gains o))
+    (others : ∀ w, w ≠ o → ks.countP (ends w) = 0 ∧ ks.countP (gains w) = 0) :
+    Does ks m ((m.setObj o v).emit y ks) := by
+  refine ⟨Log.emit_record _ y ks, fun f => by rw [Machine.emit_strands]; exact f, emit_kinds (m.setObj o v) y ks,
+    fun w ob' look' => ?_⟩
+  rw [HeldLive.obj?_emit]
+  by_cases e : w = o
+  · subst e
+    cases look.symm.trans look'
+    exact ⟨v, by rw [HeldLive.obj?_setObj_self, look]; rfl, .inl keep, balance⟩
+  · refine ⟨ob', by rw [FrameStep.obj?_setObj_other m v e]; exact look', .inl rfl, ?_⟩
+    rw [(others w e).1, (others w e).2]
+
+theorem endOne {o : ObjId} {r : Option Place} {ps : List Pending} (ok : endHandle m y o r = .ok (n, ps)) :
+    Does [.handleEnd o] m n := by
+  simp only [endHandle] at ok
+  split at ok
+  · cases ok
+  · rename_i ob look
+    split at ok
+    · cases ok
+    · rename_i some'
+      have pos : ob.handles ≠ 0 := by simpa using some'
+      have told : Does [.handleEnd o] m
+          ((m.setObj o { ob with handles := ob.handles - 1, ended := ob.ended + 1 }).emit y [.handleEnd o]) := by
+        refine .tell y look rfl ?_ fun w ne => ⟨one_missed (decide_eq_false (Ne.symm ne)), one_missed rfl⟩
+        have one := one_counted (p := ends o) (k := .handleEnd o) self
+        have none' := one_missed (p := gains o) (k := .handleEnd o) rfl
+        show ob.handles - 1 + _ = ob.handles + _
+        omega
+      split at ok <;>
+      · cases ok
+        exact told
+
+end Does
+
+namespace Log
+
+variable {q q' : EvKind → Prop} {m n u : Machine P} {y : StrandId} {hs : List ObjId}
+
+theorem mono (h : Log q m n) (sub : ∀ k, q k → q' k) : Log q' m n := by
+  obtain ⟨ks, d, no, pairs⟩ := h
+  exact ⟨ks, d, fun k hk l => sub k (no k hk l), pairs⟩
+
+theorem trans (h : Log q m u) (k : Log q u n) : Log q m n := by
+  obtain ⟨ks, d, no, pairs⟩ := h
+  obtain ⟨ks', d', no', pairs'⟩ := k
+  refine ⟨ks ++ ks', d.trans d', fun k hk => ?_, fun o h => ?_⟩
+  · rcases List.mem_append.mp hk with old | new
+    · exact no k old
+    · exact no' k new
+  · rcases h with h | h <;> rcases List.mem_append.mp h with h | h
+    · exact List.mem_append_left _ (pairs o (.inl h))
+    · exact List.mem_append_right _ (pairs' o (.inl h))
+    · exact List.mem_append_left _ (pairs o (.inr h))
+    · exact List.mem_append_right _ (pairs' o (.inr h))
+
+/-- Events each of which is dull. -/
+theorem plain {ks : List EvKind} (d : Does ks m n) (no : ∀ k ∈ ks, dull k = true) : Log q m n := by
+  refine ⟨ks, d, fun k hk l => ?_, fun o h => ?_⟩
+  · rw [dull_loud (no k hk)] at l
+    cases l
+  · rcases h with h | h <;> cases no _ h
+
+/-- An operation that touches none of what a log reads. -/
+theorem same (trace : n.trace = m.trace) (record : n.record = m.record) (objects : n.objects = m.objects)
+    (strands : n.strands = m.strands) : Log q m n :=
+  plain (.same trace record objects strands) fun _ h => by cases h
+
+theorem refl : Log q m m := same rfl rfl rfl rfl
+
+theorem emit (y : StrandId) (ks : List EvKind) (no : ∀ k ∈ ks, dull k = true) : Log q m (m.emit y ks) :=
+  plain (.emit y ks fun k hk => dull_counts (no k hk)) no
+
+/-- One dull event. -/
+theorem one (y : StrandId) (k : EvKind) (no : dull k = true) : Log q m (m.emit y [k]) :=
+  emit y [k] fun k' hk => by rw [List.mem_singleton.mp hk]; exact no
 
 theorem set {X : Strand P} (fx : Fine X) : Log q m (m.setStrand X) := by
-  refine ⟨rfl, fun f y hy => ?_, fun _ => ⟨[], (List.append_nil _).symm, fun _ _ h => (by cases h),
-    fun w ob look => ⟨ob, look, .inl rfl⟩⟩⟩
+  refine plain (ks := []) ⟨rfl, fun f y hy => ?_, fun _ => (List.append_nil _).symm,
+    fun w ob look => ⟨ob, look, .inl rfl, rfl⟩⟩ fun _ h => by cases h
   rcases FrameStep.setStrand_mem hy with rfl | old
   · exact fx
   · exact f y old
@@ -134,29 +256,39 @@ theorem put {X : Strand P} (h : Log q m u) (fx : Fine X) : Log q m (u.setStrand 
 
 theorem born {z : Strand P} (trace : n.trace = m.trace) (record : n.record = m.record)
     (objects : n.objects = m.objects) (strands : n.strands = m.strands ++ [z]) (fz : Fine z) : Log q m n := by
-  refine ⟨record, fun f y hy => ?_, (same (q := q) (n := { n with strands := m.strands }) trace record objects rfl).log⟩
+  have rest : Does [] m { n with strands := m.strands } := .same trace record objects rfl
+  refine plain (ks := []) ⟨record, fun f y hy => ?_, rest.log, rest.count⟩ fun _ h => by cases h
   rw [strands] at hy
   rcases List.mem_append.mp hy with old | new
   · exact f y old
   · rw [List.mem_singleton.mp new]
     exact fz
 
-/-- A change of an object that keeps its count of claims. -/
-theorem touch {o : ObjId} {ob v : Obj} (look : m.obj? o = some ob) (keep : v.claims = ob.claims) :
-    Log q m (m.setObj o v) := by
-  refine ⟨rfl, fun f => f, fun _ => ⟨[], (List.append_nil _).symm, fun _ _ h => (by cases h), fun w ob' look' => ?_⟩⟩
-  by_cases e : w = o
-  · subst e
-    cases look.symm.trans look'
-    exact ⟨v, by rw [HeldLive.obj?_setObj_self, look]; rfl, .inl keep⟩
-  · exact ⟨ob', by rw [FrameStep.obj?_setObj_other m v e]; exact look', .inl rfl⟩
+/-- Dull events over another store. -/
+theorem stores (t : Store) (y : StrandId) (ks : List EvKind) (no : ∀ k ∈ ks, dull k = true) :
+    Log q m (({ m with store := t } : Machine P).emit y ks) :=
+  plain (.stores t y ks fun k hk => dull_counts (no k hk)) no
+
+/-- Events of a close or a completion, and then the end of the handle. -/
+theorem ending {ks : List EvKind} {o : ObjId} {r : Option Place} {ps : List Pending} (d : Does ks m u)
+    (ok : endHandle u y o r = .ok (n, ps)) (quiet : ∀ k ∈ ks, loud k = false)
+    (only : ∀ o', EvKind.close o' ∈ ks ∨ EvKind.atomicEnd o' ∈ ks → o' = o) : Log q m n := by
+  refine ⟨ks ++ [.handleEnd o], d.trans (.endOne ok), fun k hk l => ?_, fun o' h => ?_⟩
+  · rcases List.mem_append.mp hk with h | h
+    · rw [quiet k h] at l
+      cases l
+    · rw [List.mem_singleton.mp h] at l
+      cases l
+  · have : EvKind.close o' ∈ ks ∨ EvKind.atomicEnd o' ∈ ks := by simpa using h
+    rw [only o' this]
+    simp
 
 theorem write {p : Place} {v : Held} (ok : lifecycleWrite m y hs p v = .ok n) : Log q m n := by
   simp only [lifecycleWrite] at ok
   split at ok
   · rename_i t _ _
     cases ok
-    refine (same (m := m) (n := { m with store := t }) rfl rfl rfl rfl).trans (emit _ _ fun _ k hk => ?_)
+    refine stores t y _ fun k hk => ?_
     obtain ⟨e, _, rfl⟩ := List.mem_map.mp hk
     cases e <;> rfl
   · cases ok
@@ -175,9 +307,9 @@ theorem pairs : ∀ {ps : List (Place × Held)} {m : Machine P}, writePairs m y 
 theorem create {o : ObjId} {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {p : Place}
     (ok : Kernel.create m y hs o k w v p = .ok n) : Log q m n := by
   simp only [Kernel.create] at ok
-  refine Log.trans (Log.trans ?_ (emit y _ fun _ k' hk => ?_)) (write ok)
-  · refine ⟨rfl, fun f => f, fun _ => ⟨[], (List.append_nil _).symm, fun _ _ h => (by cases h), fun i ob look => ?_⟩⟩
-    refine ⟨ob, ?_, .inl rfl⟩
+  refine Log.trans (Log.trans ?_ (emit y _ fun k' hk => ?_)) (write ok)
+  · refine plain (ks := []) ⟨rfl, fun f => f, fun _ => (List.append_nil _).symm,
+      fun i ob look => ⟨ob, ?_, .inl rfl, rfl⟩⟩ fun _ h => by cases h
     unfold Machine.obj? at look ⊢
     obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp look
     show ((m.objects ++ [_]).find? _).map _ = _
@@ -186,36 +318,63 @@ theorem create {o : ObjId} {k : ObjKind} {w : Owned → List ObjId} {v : Owned} 
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     rcases hk with rfl | rfl <;> rfl
 
-theorem share {o : ObjId} {p : Place} (ok : Kernel.share m y hs o p = .ok n) : Log q m n := by
+theorem share {o : ObjId} {p : Place} (ok : Kernel.share m y hs o p = .ok n) : Log (· = .share o) m n := by
   unfold Kernel.share at ok
   split at ok
   · rename_i ob look
     split at ok
-    · exact ((touch look (by rfl)).trans (one y (.share o) rfl)).trans (write ok)
+    · refine Log.trans ⟨[.share o], .tell (v := { ob with handles := ob.handles + 1 }) y look rfl ?_ fun w ne =>
+        ⟨one_missed rfl, one_missed (decide_eq_false (Ne.symm ne))⟩, fun k hk _ => List.mem_singleton.mp hk,
+        fun o' h => by simp at h⟩ (write ok)
+      have none' := one_missed (p := ends o) (k := .share o) rfl
+      have one := one_counted (p := gains o) (k := .share o) self
+      show ob.handles + 1 + _ = ob.handles + _
+      omega
     · cases ok
   · cases ok
 
-theorem begin {o : ObjId} (ok : beginStatement m y o = .ok n) : Log q m n := by
+theorem begin {o : ObjId} (ok : beginStatement m y o = .ok n) : Log (· = .atomicBegin o) m n := by
   unfold beginStatement at ok
   split at ok
   · rename_i ob look
     split at ok
     · cases ok
-      exact (touch look (by rfl)).trans (one y (.atomicBegin o) rfl)
+      refine ⟨[.atomicBegin o], .tell y look rfl ?_ fun w ne =>
+        ⟨one_missed rfl, one_missed (decide_eq_false (Ne.symm ne))⟩, fun k hk _ => List.mem_singleton.mp hk,
+        fun o' h => by simp at h⟩
+      have none' := one_missed (p := ends o) (k := .atomicBegin o) rfl
+      have one := one_counted (p := gains o) (k := .atomicBegin o) self
+      show ob.handles + 1 + _ = ob.handles + _
+      omega
     · cases ok
   · cases ok
 
+/-- An atomic statement's effect and the reads of its test. -/
+theorem effect (y : StrandId) (o : ObjId) (reads : List Access) :
+    Log (· = .atomicEffect o) m (m.emit y (.atomicEffect o :: reads.map .access)) := by
+  have read : ∀ {k : EvKind}, k ∈ reads.map EvKind.access → ∃ a, k = .access a := fun h => by
+    obtain ⟨a, _, rfl⟩ := List.mem_map.mp h
+    exact ⟨a, rfl⟩
+  refine ⟨_, .emit y _ fun k hk w => ?_, fun k hk l => ?_, fun o' h => ?_⟩
+  · rcases List.mem_cons.mp hk with rfl | h
+    · exact ⟨rfl, rfl⟩
+    · obtain ⟨a, rfl⟩ := read h
+      exact ⟨rfl, rfl⟩
+  · rcases List.mem_cons.mp hk with rfl | h
+    · rfl
+    · obtain ⟨a, rfl⟩ := read h
+      cases l
+  · rcases h with h | h <;> rcases List.mem_cons.mp h with e | h
+    · cases e
+    · obtain ⟨a, e⟩ := read h
+      cases e
+    · cases e
+    · obtain ⟨a, e⟩ := read h
+      cases e
+
 theorem endOne {o : ObjId} {r : Option Place} {ps : List Pending} (ok : endHandle m y o r = .ok (n, ps)) :
-    Log q m n := by
-  simp only [endHandle] at ok
-  split at ok
-  · cases ok
-  · rename_i ob look
-    split at ok
-    · cases ok
-    · split at ok <;>
-      · cases ok
-        exact (touch look (by rfl)).trans (one y (.handleEnd o) rfl)
+    Log q m n :=
+  ending (ks := []) (.same rfl rfl rfl rfl) ok (fun _ h => by cases h) fun _ h => by simp at h
 
 theorem endMany : ∀ {os : List ObjId} {m : Machine P} {ps : List Pending},
     endHandles m y os = .ok (n, ps) → Log q m n
@@ -247,19 +406,23 @@ theorem complete : ∀ {os : List ObjId} {m : Machine P} {ps : List Pending},
       · cases ok
       · rename_i m₂ p₂ rest
         cases ok
-        exact ((one y (.atomicEnd o) rfl).trans (endOne first)).trans (complete rest)
-
-/-- Accesses and other events that are no effect, over another store. -/
-theorem stores (t : Store) (y : StrandId) (ks : List EvKind) (no : ∀ k ∈ ks, isPoint k = false) :
-    Log q m (({ m with store := t } : Machine P).emit y ks) :=
-  (same (m := m) (n := { m with store := t }) rfl rfl rfl rfl).trans (emit y ks fun _ => no)
+        refine Log.trans (ending (.emit y [.atomicEnd o] fun k hk w => ?_) first (fun k hk => ?_) fun o' h => ?_)
+          (complete rest)
+        · rw [List.mem_singleton.mp hk]
+          exact ⟨rfl, rfl⟩
+        · rw [List.mem_singleton.mp hk]
+          rfl
+        · simpa using h
 
 theorem close {h d : Place} {ps : List Pending} (ok : Kernel.close m y hs h d = .ok (n, ps)) : Log q m n := by
   simp only [Kernel.close] at ok
   split at ok
-  · refine (stores _ y _ fun k hk => ?_).trans (endOne ok)
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
-    rcases hk with rfl | rfl <;> rfl
+  · refine ending (.stores _ y _ fun k hk w => ?_) ok (fun k hk => ?_) fun o' h => ?_
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
+      rcases hk with rfl | rfl <;> exact ⟨rfl, rfl⟩
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
+      rcases hk with rfl | rfl <;> rfl
+    · simpa using h
   · cases ok
   · cases ok
 
@@ -286,7 +449,7 @@ theorem life {o : ObjId} {r : Option Place} {ps : List Pending} (ok : endOfLife 
   · cases ok
   · rename_i ob look
     have base : Log q m ((m.setObj o { ob with live := false }).emit y [.endOfLife o r.isSome]) :=
-      (touch look (by rfl)).trans (one y _ rfl)
+      plain (.tell y look rfl rfl fun _ _ => ⟨rfl, rfl⟩) fun k hk => by rw [List.mem_singleton.mp hk]; rfl
     split at ok
     · cases ok
     · split at ok
@@ -306,7 +469,7 @@ theorem life {o : ObjId} {r : Option Place} {ps : List Pending} (ok : endOfLife 
               rcases hk with rfl | rfl <;> rfl
 
 theorem reads {acts : List ActId} {i : Nat} : ∀ k ∈ acts.map fun a =>
-    EvKind.access { kind := .read, place := copyPlace a i }, isPoint k = false := by
+    EvKind.access { kind := .read, place := copyPlace a i }, dull k = true := by
   intro k hk
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
   rfl
@@ -318,15 +481,15 @@ theorem reduceOne {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
   · split at ok
     · split at ok
       · cases ok
-      · refine (emit y _ fun _ k hk => ?_).trans (write ok)
+      · refine (emit y _ fun k hk => ?_).trans (write ok)
         rcases List.mem_cons.mp hk with rfl | later
         · rfl
         · exact reads k later
     · cases ok
   · split at ok
-    · exact (emit y _ fun _ => reads).trans (write ok)
+    · exact (emit y _ reads).trans (write ok)
     · cases ok
-      exact emit y _ fun _ => reads
+      exact emit y _ reads
 
 theorem reduceAll {r : StrandReach} {acts : List ActId} :
     ∀ {cells : List Cell} {m : Machine P} {i : Nat}, reduceCells m y r acts i cells = .ok n → Log q m n
@@ -357,13 +520,13 @@ theorem results {r : StrandReach} : ∀ {ids : List StrandId} {m : Machine P},
       · exact results ok
     · exact results ok
 
-theorem args (act : ActId) (args : List (String × Held)) : ∀ k ∈ bindEvents act args, isPoint k = false := by
+theorem args (act : ActId) (args : List (String × Held)) : ∀ k ∈ bindEvents act args, dull k = true := by
   intro k hk
   obtain ⟨⟨x, v⟩, _, he⟩ := List.mem_filterMap.mp hk
   obtain ⟨ts, _, rfl⟩ := Option.map_eq_some_iff.mp he
   rfl
 
-theorem exit (m : Machine P) (act : ActId) : ∀ k ∈ activationEnd m act, isPoint k = false := by
+theorem exit (m : Machine P) (act : ActId) : ∀ k ∈ activationEnd m act, dull k = true := by
   intro k hk
   obtain ⟨_, rfl⟩ := activationEnd_scope hk
   rfl
@@ -376,8 +539,8 @@ theorem launch (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReac
     rw [startMembers_cons]
     refine Log.trans ?_ (launch s o site cells r rest _ (i + 1))
     unfold startNext
-    refine Log.trans (u := startBase m s o site cells r i entry given) ?_ (emit s _ fun _ k hk => ?_)
-    · exact born rfl rfl rfl rfl (.of fun _ _ _ _ e => by cases e)
+    refine Log.trans (u := startBase m s o site cells r i entry given) ?_ (emit s _ fun k hk => ?_)
+    · exact born rfl rfl rfl rfl (.of (Nat.zero_le _) fun _ _ _ _ e => by cases e)
     · rcases List.mem_cons.mp hk with rfl | later
       · rfl
       · exact args _ _ k later
@@ -480,30 +643,35 @@ theorem noted : ∀ (accs : List Access) (m : Machine P), (m.noteClaims accs).tr
     · exact .inr ⟨x, List.mem_cons_self, cl, root⟩
 
 /-- The accesses of a row and the claims it counts. -/
-theorem rowLog {q : Bool} {m : Machine P} {r : StrandReach} {row : Row P} {t : Store} {evs : List RowEvent}
-    {ctl : Control P} (y : StrandId) (run : execRow r row m.store [] = .ok t evs ctl) :
+theorem rowLog {q : EvKind → Prop} {m : Machine P} {r : StrandReach} {row : Row P} {t : Store}
+    {evs : List RowEvent} {ctl : Control P} (y : StrandId) (run : execRow r row m.store [] = .ok t evs ctl) :
     Log q m (ReplaySteps.rowMachine m y t evs) := by
   unfold ReplaySteps.rowMachine
   obtain ⟨ht, hr, hst, count⟩ := noted (RowEvent.accesses evs)
     (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind))
-  have base : Log q m (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)) :=
-    .stores t y _ fun k hk => by
-      obtain ⟨e, _, rfl⟩ := List.mem_map.mp hk
-      cases e <;> rfl
-  refine ⟨hr.trans base.record, fun f => by rw [hst]; exact base.fine f, fun rec => ?_⟩
-  refine ⟨evs.map RowEvent.toEvKind, ?_, fun _ k hk => ?_, fun w ob look => ?_⟩
-  · unfold kinds
-    rw [ht]
-    exact Log.emit_kinds ({ m with store := t } : Machine P) y _ rec
-  · obtain ⟨e, _, rfl⟩ := List.mem_map.mp hk
+  have dulls : ∀ k ∈ evs.map RowEvent.toEvKind, dull k = true := fun k hk => by
+    obtain ⟨e, _, rfl⟩ := List.mem_map.mp hk
     cases e <;> rfl
-  · have look' : (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)).obj? w = some ob := by
-      unfold Machine.obj? at look ⊢
-      rw [Log.emit_objects]
-      exact look
-    obtain ⟨ob', found, same | ⟨a, ha, cl, root⟩⟩ := count w ob look'
-    · exact ⟨ob', found, .inl same⟩
-    · refine ⟨ob', found, .inr ⟨a, ?_, claim_writes run (fun _ h => by cases h) a ha cl, root⟩⟩
+  have base : Does (evs.map RowEvent.toEvKind) m
+      (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)) :=
+    .stores t y _ fun k hk => dull_counts (dulls k hk)
+  refine Log.plain ⟨hr.trans base.record, fun f => by rw [hst]; exact base.fine f, fun rec => ?_,
+    fun w ob look => ?_⟩ dulls
+  · rw [← base.log rec]
+    unfold kinds
+    rw [ht]
+  · obtain ⟨ob₁, look₁, _, bal⟩ := base.count w ob look
+    have look' : (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)).obj? w = some ob :=
+      (HeldLive.obj?_emit _ y _ w).trans look
+    rw [Option.some.inj (look₁.symm.trans look')] at bal
+    obtain ⟨ob', found, claimed⟩ := count w ob look'
+    have kept := HeldLive.handles_noteClaims (RowEvent.accesses evs)
+      (({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)) w
+    rw [found, look'] at kept
+    refine ⟨ob', found, ?_, by rw [show ob'.handles = ob.handles from Option.some.inj kept]; exact bal⟩
+    rcases claimed with same | ⟨a, ha, cl, root⟩
+    · exact .inl same
+    · refine .inr ⟨a, ?_, claim_writes run (fun _ h => by cases h) a ha cl, root⟩
       obtain ⟨e, he, hk⟩ := List.mem_filterMap.mp ha
       cases e with
       | access x v =>
@@ -513,26 +681,35 @@ theorem rowLog {q : Bool} {m : Machine P} {r : StrandReach} {row : Row P} {t : S
 
 /-! ## A strand's step -/
 
-theorem run_fine {x : Strand P} (h : x.mode = .run) : Fine x :=
-  .of fun _ _ _ _ e => by rw [h] at e; cases e
+theorem run_fine {x : Strand P} (h : x.mode = .run) (held : x.holding.length ≤ 1) : Fine x :=
+  .of held fun _ _ _ _ e => by rw [h] at e; cases e
 
-theorem goto_fine {x : Strand P} (p : P) (h : x.mode = .run) : Fine (x.goto p) :=
-  run_fine ((FrameReach.goto_fields x p).2.2.2.trans h)
+theorem goto_fine {x : Strand P} (p : P) (h : x.mode = .run) (held : x.holding.length ≤ 1) : Fine (x.goto p) :=
+  run_fine ((FrameReach.goto_fields x p).2.2.2.trans h) (by
+    unfold Strand.goto
+    split <;> exact held)
 
 section
 variable {env : Env} {m n : Machine P} {st : Strand P} {e : List Effect}
 
-/-- A control's step adds no effect of an atomic statement. -/
+/-- The event by which a control adds a handle. -/
+def AddsBy (ctl : Control P) (k : EvKind) : Prop :=
+  (∃ o dest next, ctl = .share o dest next ∧ k = .share o) ∨
+    ∃ o h next, ctl = .atomicBegin o h next ∧ k = .atomicBegin o
+
+/-- A control's step adds no effect of an atomic statement, and a handle only
+where the control says so. -/
 theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs : List Access}
-    {eff : List Effect} (run : st.mode = .run) (frames : st.frames = f :: fs)
-    (h : applyControl env m st f fs ctl accs eff = .next n e) : Log true m n := by
+    {eff : List Effect} (run : st.mode = .run) (short : st.holding.length ≤ 1)
+    (frames : st.frames = f :: fs)
+    (h : applyControl env m st f fs ctl accs eff = .next n e) : Log (AddsBy ctl) m n := by
   cases ctl <;> simp only [applyControl] at h
   case goto next =>
     cases h
-    exact .set (run_fine run)
+    exact .set (run_fine run short)
   case call entry args dests resume =>
     cases h
-    refine Log.put ?_ (by exact run_fine run)
+    refine Log.put ?_ (by exact run_fine run short)
     exact (Log.stores _ _ _ (Log.args _ _)).trans (.same rfl rfl rfl rfl)
   case ret results =>
     split at h
@@ -555,15 +732,15 @@ theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs :
             · split at h
               · rename_i hw
                 cases h
-                exact (Log.write hw).trans (.set (run_fine run))
+                exact (Log.write hw).trans (.set (run_fine run short))
               · cases h
             · cases h
           · cases h
       · cases h
-        refine Log.trans (u := m.lastReturn st.id f.act) ?_ (.set (run_fine run))
+        refine Log.trans (u := m.lastReturn st.id f.act) ?_ (.set (run_fine run short))
         rcases Machine.lastReturn_cases m st.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
         · exact .refl
-        · exact (Log.emit _ _ fun _ => Log.exit _ _).trans (.same rfl rfl rfl rfl)
+        · exact (Log.emit _ _ (Log.exit _ _)).trans (.same rfl rfl rfl rfl)
     | cons g rest =>
       simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at h
       split at h
@@ -575,8 +752,8 @@ theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs :
       split at h
       · rename_i hw
         cases h
-        refine Log.put (Log.trans ?_ (.pairs hw)) (by exact run_fine run)
-        exact (Log.emit _ _ fun _ => Log.exit _ _).trans (.same rfl rfl rfl rfl)
+        refine Log.put (Log.trans ?_ (.pairs hw)) (by exact run_fine run short)
+        exact (Log.emit _ _ (Log.exit _ _)).trans (.same rfl rfl rfl rfl)
       · cases h
   case tail entry args rel =>
     split at h
@@ -584,56 +761,56 @@ theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs :
     split at h
     · cases h
     cases h
-    refine Log.put ?_ (by exact run_fine run)
+    refine Log.put ?_ (by exact run_fine run short)
     exact (Log.stores _ _ _ (Log.args _ _)).trans (.same rfl rfl rfl rfl)
   case start entry args dest next walk =>
     cases h
-    refine Log.put (Log.trans ?_ (.emit _ _ fun _ k hk => ?_)) (by exact run_fine run)
-    · exact .born rfl rfl rfl rfl (run_fine rfl)
+    refine Log.put (Log.trans ?_ (.emit _ _ fun k hk => ?_)) (by exact run_fine run short)
+    · exact .born rfl rfl rfl rfl (run_fine rfl (Nat.zero_le _))
     · rcases List.mem_cons.mp hk with rfl | later
       · rfl
       · exact Log.args _ _ k later
   case join next =>
     cases h
-    exact .set (.of fun _ _ _ _ e => by cases e)
+    exact .set (.of short fun _ _ _ _ e => by cases e)
   case joinOne dest next =>
     split at h
     · cases h
-      exact .set (.of fun _ _ _ _ e => by cases e)
+      exact .set (.of short fun _ _ _ _ e => by cases e)
     · cases h
   case overlap members cells next =>
     split at h
     · cases h
       exact Log.trans (Log.trans (.same (n := m.setCounts _ _) rfl rfl rfl rfl) (.launch _ _ _ _ _ _ _ _))
-        (.set (.of fun _ _ _ _ e => by cases e))
+        (.set (.of short fun _ _ _ _ e => by cases e))
     · cases h
       refine Log.trans (Log.trans (Log.trans (.same (n := m.setCounts _ _) rfl rfl rfl rfl)
-        (.inOrder _ _ _ _ _)) (.emit _ _ fun _ k hk => ?_)) (.set (run_fine run))
+        (.inOrder _ _ _ _ _)) (.emit _ _ fun k hk => ?_)) (.set (run_fine run short))
       obtain ⟨⟨g, _, given⟩, _, mem⟩ := List.mem_flatMap.mp hk
       exact Log.args _ _ k mem
   case create kind walk value dest next =>
     split at h
     · rename_i hc
       cases h
-      refine Log.put ?_ (by exact run_fine run)
+      refine Log.put ?_ (by exact run_fine run short)
       exact (Log.create hc).trans (.same rfl rfl rfl rfl)
     · cases h
   case share o dest next =>
     split at h
     · rename_i hc
       cases h
-      exact (Log.share hc).trans (.set (run_fine run))
+      exact ((Log.share hc).mono fun _ e => .inl ⟨_, _, _, rfl, e⟩).trans (.set (run_fine run short))
     · cases h
   case close handle dest next =>
     split at h
     · rename_i hc
       cases h
-      exact (Log.close hc).trans (.set (run_fine run))
+      exact (Log.close hc).trans (.set (run_fine run short))
     · cases h
   case scopeExit ends rel next =>
     split at h
     · cases h
-      refine Log.trans ?_ (.set (run_fine run))
+      refine Log.trans ?_ (.set (run_fine run short))
       split
       · exact .refl
       · exact .one _ _ rfl
@@ -644,8 +821,8 @@ theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs :
     · split at h
       · rename_i hb
         cases h
-        refine (Log.begin hb).trans (.set ?_)
-        intro o a seen next' eq
+        refine ((Log.begin hb).mono fun _ e => .inr ⟨_, _, _, rfl, e⟩).trans (.set ?_)
+        refine ⟨short, fun o a seen next' eq => ?_⟩
         cases eq
         exact ⟨by rw [frames]; simp, Nat.zero_le _, fun i _ lt => absurd lt (Nat.not_lt_zero i)⟩
       · cases h
@@ -653,7 +830,7 @@ theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs :
     split at h
     · rename_i hc
       cases h
-      exact (Log.complete hc).trans (.set (run_fine run))
+      exact (Log.complete hc).trans (.set (run_fine run (Nat.zero_le _)))
     · cases h
   case host fn args waits dest writes next =>
     split at h
@@ -661,21 +838,21 @@ theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs :
       · cases h
       · cases h
         exact Log.trans (Log.trans (.same (n := m.setCounts _ _) rfl rfl rfl rfl) (.one _ _ rfl))
-          (.set (.of fun _ _ _ _ e => by cases e))
+          (.set (.of short fun _ _ _ _ e => by cases e))
     · split at h
       · cases h
       · rename_i hp
         split at h
         · rename_i hw
           cases h
-          refine Log.put (Log.trans (Log.trans ?_ (.pairs hp)) (.write hw)) (by exact run_fine run)
+          refine Log.put (Log.trans (Log.trans ?_ (.pairs hp)) (.write hw)) (by exact run_fine run short)
           exact (Log.same (m := m) (n := m.setCounts _ _) rfl rfl rfl rfl).trans (.one _ _ (by rfl))
         · cases h
   case input dest next =>
     split at h
     · rename_i hw
       cases h
-      refine Log.put ?_ (by exact run_fine run)
+      refine Log.put ?_ (by exact run_fine run short)
       exact (Log.write hw).trans (.same rfl rfl rfl rfl)
     · cases h
   case endExecution fn args status dest =>
@@ -683,42 +860,49 @@ theorem controlLog {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs :
     · cases h
     · cases h
       refine Log.trans (Log.trans (.same (n := { m with ended := some status }) rfl rfl rfl rfl)
-        (.emit _ _ fun _ k hk => ?_)) (.same rfl rfl rfl rfl)
+        (.emit _ _ fun k hk => ?_)) (.same rfl rfl rfl rfl)
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
       rcases hk with rfl | rfl <;> rfl
 
-theorem pendingLog {p : Pending} (fs : Fine st) (h : pendingStep m st p = .next n e) : Log true m n := by
+theorem pendingLog {q : EvKind → Prop} {p : Pending} (fs : Fine st) (h : pendingStep m st p = .next n e) :
+    Log q m n := by
   cases p with
   | release q walk =>
     simp only [pendingStep] at h
     split at h
     · rename_i hr
       cases h
-      exact (Log.release hr).trans (.set fs)
+      exact (Log.release hr).trans (.set ⟨fs.held, fs.waits⟩)
     · cases h
   | endOfLife o r =>
     simp only [pendingStep] at h
     split at h
     · rename_i hr
       cases h
-      exact (Log.life hr).trans (.set fs)
+      exact (Log.life hr).trans (.set ⟨fs.held, fs.waits⟩)
     · cases h
   | drop act =>
     simp only [pendingStep] at h
     split at h
     · cases h
     · cases h
-      refine Log.put ?_ (by exact fs)
-      exact (Log.emit _ _ fun _ => Log.exit _ _).trans (.same rfl rfl rfl rfl)
+      refine Log.put ?_ ⟨fs.held, fs.waits⟩
+      exact (Log.emit _ _ (Log.exit _ _)).trans (.same rfl rfl rfl rfl)
+
+/-- The event by which the step of strand `s` at `m` adds a handle: the control
+of the row it runs says so. -/
+def RowAdds [Code C P] (c : C) (m : Machine P) (s : StrandId) (k : EvKind) : Prop :=
+  ∃ x f fs t evs ctl, m.strand? s = some x ∧ x.pending = [] ∧ x.mode = .run ∧ x.frames = f :: fs ∧
+    execRow x.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl ∧ AddsBy ctl k
 
 /-- A strand's step adds no effect of an atomic statement, or is the point of
 one: its guard was true on the store and on the values read, every word of it
 read. -/
 theorem strandLog [Code C P] {c : C} {s : StrandId} (fine : ∀ y ∈ m.strands, Fine y)
     (h : stepStrand c env m s = .next n e) :
-    Log true m n ∨ (Log false m n ∧ ∃ x o a seen next reads, m.strand? s = some x ∧
+    Log (RowAdds c m s) m n ∨ (∃ x o a seen next reads, m.strand? s = some x ∧
       x.mode = .atomic o a seen next ∧ seen.length = a.words.length ∧
-      evalTest [o] (a.test (seen.map (·.1))) m.store [] = .ok (true, reads) ∧
+      evalTest [o] (a.test (seen.map (·.1))) m.store [] = .ok (true, reads) ∧ Log (· = .atomicEffect o) m n ∧
       (m.record = true → kinds n = kinds m ++ (.atomicEffect o :: reads.map .access))) := by
   obtain ⟨hend, ⟨x, look, live⟩, room⟩ := stepStrand_next_shape h
   have fx : Fine x := fine x (List.mem_of_find?_eq_some look)
@@ -727,7 +911,8 @@ theorem strandLog [Code C P] {c : C} {s : StrandId} (fine : ∀ y ∈ m.strands,
   | cons p ps =>
     rw [hp] at h
     dsimp only at h
-    exact .inl (pendingLog (by exact fx) h)
+    refine .inl (pendingLog ?_ h)
+    exact ⟨fx.held, fx.waits⟩
   | nil =>
     rw [hp] at h
     cases hm : x.mode with
@@ -741,7 +926,9 @@ theorem strandLog [Code C P] {c : C} {s : StrandId} (fine : ∀ y ∈ m.strands,
         split at h
         · cases h
         · rename_i t evs ctl run
-          exact .inl ((rowLog x.id run).trans (controlLog (by first | exact hm | rfl) (by exact frames) h))
+          refine .inl ((rowLog x.id run).trans ((controlLog (by first | exact hm | rfl)
+            (by exact fx.held) (by exact frames) h).mono
+            fun k adds => ⟨x, f, fs, t, evs, ctl, look, hp, hm, frames, run, adds⟩))
     | joining ids cells next =>
       rw [hm] at h
       dsimp only at h
@@ -752,11 +939,11 @@ theorem strandLog [Code C P] {c : C} {s : StrandId} (fine : ∀ y ∈ m.strands,
           split at h
           · rename_i hj
             cases h
-            refine .inl (Log.put ?_ (by exact goto_fine next rfl))
-            refine Log.trans (((Log.emit _ _ fun _ k hk => ?_).trans (.reduceAll hr)).trans (.results hj)) ?_
+            refine .inl (Log.put ?_ (by exact goto_fine next rfl fx.held))
+            refine Log.trans (((Log.emit _ _ fun k hk => ?_).trans (.reduceAll hr)).trans (.results hj)) ?_
             · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
               rfl
-            · refine (Log.emit _ _ fun _ k hk => ?_).trans (.same rfl rfl rfl rfl)
+            · refine (Log.emit _ _ fun k hk => ?_).trans (.same rfl rfl rfl rfl)
               obtain ⟨_, _, mem⟩ := List.mem_flatMap.mp hk
               exact Log.exit _ _ k mem
           · cases h
@@ -769,12 +956,13 @@ theorem strandLog [Code C P] {c : C} {s : StrandId} (fine : ∀ y ∈ m.strands,
       · split at h
         · rename_i hw
           cases h
-          exact .inl (((Log.one _ _ rfl).trans (.write hw)).trans (.set (goto_fine next (by rfl))))
+          exact .inl (((Log.one _ _ rfl).trans (.write hw)).trans
+            (.set (goto_fine next (by rfl) (by exact fx.held))))
         · cases h
     | atomic o a seen next =>
       rw [hm] at h
       dsimp only at h
-      obtain ⟨some', le, words⟩ := fx o a seen next hm
+      obtain ⟨some', le, words⟩ := fx.waits o a seen next hm
       simp only [atomicStep] at h
       split at h
       · rename_i p hw
@@ -782,7 +970,7 @@ theorem strandLog [Code C P] {c : C} {s : StrandId} (fine : ∀ y ∈ m.strands,
         · rename_i w v root _ _
           cases h
           refine .inl ((Log.one _ _ rfl).trans (.set ?_))
-          intro o' a' seen' next' eq
+          refine ⟨by exact fx.held, fun o' a' seen' next' eq => ?_⟩
           cases eq
           refine ⟨some', ?_, fun i p' lt hi => ?_⟩
           · rw [List.length_append]
@@ -806,13 +994,13 @@ theorem strandLog [Code C P] {c : C} {s : StrandId} (fine : ∀ y ∈ m.strands,
           · cases h
           · rename_i reads ok
             cases h
-            refine .inr ⟨(Log.emit _ _ fun no => by cases no).trans (.set (goto_fine next (by rfl))),
-              x, o, a, seen, next, reads, look, hm, all, ok, fun rec => ?_⟩
-            exact Log.emit_kinds m x.id _ rec
+            refine .inr ⟨x, o, a, seen, next, reads, look, hm, all, ok,
+              (Log.effect _ _ _).trans (.set (goto_fine next (by rfl) (Nat.le_refl _))), fun rec => ?_⟩
+            exact emit_kinds m x.id _ rec
           · split at h
             · cases h
               refine .inl (.set ?_)
-              intro o' a' seen' next' eq
+              refine ⟨by exact fx.held, fun o' a' seen' next' eq => ?_⟩
               cases eq
               exact ⟨some', Nat.zero_le _, fun i _ lt => absurd lt (Nat.not_lt_zero i)⟩
             · cases h
@@ -822,31 +1010,33 @@ end
 section
 variable [Code C P] {c : C} {env : Env} {m n : Machine P}
 
-theorem Log.commits {q : Bool} (es : List Effect) : Log q n (commit n es) := .same rfl rfl rfl rfl
+theorem Log.commits {q : EvKind → Prop} (es : List Effect) : Log q n (commit n es) := .same rfl rfl rfl rfl
 
-theorem Log.any {q : Bool} (h : Log q m n) : Log false m n :=
-  ⟨h.record, h.fine, fun rec => by
-    obtain ⟨ks, e, _, count⟩ := h.log rec
-    exact ⟨ks, e, fun no => (by cases no), count⟩⟩
+/-- The event by which a step from `m` takes the effect of an atomic
+statement, one its strand waits at, or adds a handle. -/
+def Loud (c : C) (m : Machine P) (src : StepSource) (k : EvKind) : Prop :=
+  ∃ s, src = .strand s ∧ (RowAdds c m s k ∨
+    ∃ x o a seen next, m.strand? s = some x ∧ x.mode = .atomic o a seen next ∧ k = .atomicEffect o)
 
-/-- A step of any source counts claims by what it records, and keeps each
-record `Fine`. -/
+/-- A step of any source counts claims and handles by what it records, and
+keeps each record `Fine`. -/
 theorem sourceLog (fine : ∀ y ∈ m.strands, Fine y) {src : StepSource} (step : stepAt c env m src = some n) :
-    Log false m n := by
+    Log (Loud c m src) m n := by
   cases src with
   | strand s =>
     simp only [stepAt] at step
     obtain ⟨n', e, raw⟩ := stepBy_next step
     rw [ReplaySteps.commitOf step raw]
     refine Log.trans ?_ (.commits e)
-    rcases strandLog fine raw with all | ⟨all, _⟩
-    · exact all.any
-    · exact all
+    rcases strandLog fine raw with all | ⟨x, o, a, seen, next, _, look, mode, _, _, all, _⟩
+    · exact all.mono fun k adds => ⟨s, rfl, .inl adds⟩
+    · exact all.mono fun k point => ⟨s, rfl, .inr ⟨x, o, a, seen, next, look, mode, point⟩⟩
   | host s =>
     simp only [stepAt] at step
     split at step <;> try contradiction
     unfold produceStep at step
     split at step <;> try contradiction
+    rename_i st look
     split at step <;> try contradiction
     split at step <;> try contradiction
     dsimp only at step
@@ -860,12 +1050,13 @@ theorem sourceLog (fine : ∀ y ∈ m.strands, Fine y) {src : StepSource} (step 
     | ok u =>
       change (Except.ok (u.markHost m.trace.size) : Except String (Machine P)) = .ok b at made
       cases made
-      have base : Log false m u := (Log.one _ _ rfl).trans (.pairs hpairs)
-      refine Log.trans (Log.trans ?_ (.set (.of fun _ _ _ _ e => by cases e))) (.commits _)
-      refine ⟨base.record, base.fine, fun rec => ?_⟩
-      obtain ⟨ks, e, no, count⟩ := base.log rec
-      refine ⟨ks, ?_, no, count⟩
-      rw [← e]
+      have base : Log (Loud c m (.host s)) m u := (Log.one _ _ rfl).trans (.pairs hpairs)
+      refine Log.trans (Log.trans ?_ (.set (.of ?_ fun _ _ _ _ e => by cases e))) (.commits _)
+      rotate_left
+      · exact (fine st (List.mem_of_find?_eq_some look)).held
+      obtain ⟨ks, d, no, pairs⟩ := base
+      refine ⟨ks, ⟨d.record, d.fine, fun rec => ?_, d.count⟩, no, pairs⟩
+      rw [← d.log rec]
       unfold kinds Machine.markHost
       simp only [Array.toList_append, Array.toList_map, List.map_append, List.map_map]
       show List.map (fun e : Event => e.kind) _ ++ List.map (fun e : Event => e.kind) _ = _
@@ -883,15 +1074,15 @@ theorem sourceLog (fine : ∀ y ∈ m.strands, Fine y) {src : StepSource} (step 
     cases step
     rename_i status _ _
     refine Log.trans (n := commit _ _) ?_ (.commits _)
-    refine ⟨rfl, fun f => f, fun rec => ⟨[.hostTermination status], ?_, fun no => (by cases no),
-      fun w ob look => ⟨ob, look, .inl rfl⟩⟩⟩
+    refine Log.plain (ks := [.hostTermination status]) ⟨rfl, fun f => f, fun rec => ?_,
+      fun w ob look => ⟨ob, look, .inl rfl, rfl⟩⟩ fun k hk => by rw [List.mem_singleton.mp hk]; rfl
     unfold kinds
     simp [rec]
 
 theorem fine_start : ∀ y ∈ (Machine.start c : Machine P).strands, Fine y := by
   intro y hy
   rw [List.mem_singleton.mp hy]
-  exact run_fine rfl
+  exact run_fine rfl (Nat.zero_le _)
 
 theorem fine_reaches (reach : Reaches c env (Machine.start c) m) : ∀ y ∈ m.strands, Fine y := by
   suffices ∀ {a b : Machine P}, Reaches c env a b → (∀ y ∈ a.strands, Fine y) → ∀ y ∈ b.strands, Fine y from
@@ -899,7 +1090,9 @@ theorem fine_reaches (reach : Reaches c env (Machine.start c) m) : ∀ y ∈ m.s
   intro a b path
   induction path with
   | refl => exact fun h => h
-  | step _ _ _ _ step _ ih => exact fun h => ih ((sourceLog h step).fine h)
+  | step _ _ _ _ step _ ih => exact fun h => ih (by
+      obtain ⟨_, d, _⟩ := sourceLog h step
+      exact d.fine h)
 
 theorem step_kinds {ks : List EvKind} (e : kinds n = kinds m ++ ks) :
     (stepEvents m n).map (·.kind) = ks := by
@@ -909,6 +1102,18 @@ theorem step_kinds {ks : List EvKind} (e : kinds n = kinds m ++ ks) :
   rw [e, List.drop_append_of_le_length (by unfold kinds; simp)]
   have : (kinds m).drop m.trace.size = [] := List.drop_eq_nil_of_le (by unfold kinds; simp)
   rw [this, List.nil_append]
+
+/-- What a step's events say of the handles: each that takes an atomic
+statement's effect or adds a handle is `Loud`; a close and a completion each
+end a handle; and each object counts the handles added and ended. -/
+theorem stepLog (reach : Reaches c env (Machine.start c) m) {src : StepSource}
+    (step : stepAt c env m src = some n) :
+    (∀ e ∈ stepEvents m n, loud e.kind = true → Loud c m src e.kind) ∧
+      Paired ((stepEvents m n).map (·.kind)) ∧ Counted ((stepEvents m n).map (·.kind)) m n := by
+  obtain ⟨ks, d, no, pairs⟩ := sourceLog (fine_reaches reach) step
+  have eq := step_kinds (d.log (FrameReach.struct_reaches reach).inv.record)
+  rw [eq]
+  exact ⟨fun e he => no _ (by rw [← eq]; exact List.mem_map.mpr ⟨e, he, rfl⟩), pairs, d.count⟩
 
 /-! ## A test on another store -/
 
@@ -981,10 +1186,10 @@ theorem guardHoldsAtEffect : GuardHoldsAtEffect := by
   have kind : EvKind.atomicEffect o ∈ (stepEvents m n).map (·.kind) := by
     rw [ReplaySteps.commitOf step raw] at mem
     exact List.mem_map.mpr ⟨_, mem, rfl⟩
-  rcases strandLog (fine_reaches reach) raw with all | ⟨_, x, o', a, seen, next, reads, look, mode, len, ok, added⟩
-  · obtain ⟨ks, eq, no, _⟩ := all.log recorded
-    rw [step_kinds eq] at kind
-    exact absurd (no rfl _ kind) (by simp [isPoint])
+  rcases strandLog (fine_reaches reach) raw with
+    ⟨ks, d, no, _⟩ | ⟨x, o', a, seen, next, reads, look, mode, len, ok, _, added⟩
+  · rw [step_kinds (d.log recorded)] at kind
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, ⟨_, _, _, _, e⟩ | ⟨_, _, _, _, e⟩⟩ := no _ kind rfl <;> cases e
   · rw [step_kinds (added recorded)] at kind
     rcases List.mem_cons.mp kind with same | read
     · cases same
@@ -1001,7 +1206,7 @@ theorem guardChangesOnlyByWrites : GuardChangesOnlyByWrites := by
   have w := FrameReach.struct_reaches reach
   have w' := FrameReach.struct_reaches (reach.tail step)
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some look
-  obtain ⟨some', _, words⟩ := fine_reaches reach st mem o h seen next mode
+  obtain ⟨some', _, words⟩ := (fine_reaches reach st mem).waits o h seen next mode
   -- The strand's own state.
   have apart : s ≠ t.concerns := by
     cases t with
@@ -1093,11 +1298,10 @@ theorem guardChangesOnlyByWrites : GuardChangesOnlyByWrites := by
     have lt : i < seen.length := (List.getElem?_eq_some_iff.mp hs).1
     obtain ⟨x, root⟩ := words i p lt hp
     obtain ⟨ob, found, claims⟩ := fresh i p x v k hp root hs
-    obtain ⟨ks, eq, _, count⟩ := (sourceLog (fine_reaches reach) step).log w.inv.record
-    obtain ⟨ob', found', eq' | ⟨a, ha, wr, hit⟩⟩ := count x ob found
+    obtain ⟨_, _, count⟩ := stepLog reach step
+    obtain ⟨ob', found', eq' | ⟨a, ha, wr, hit⟩, _⟩ := count x ob found
     · exact ⟨x, ob', root, found', eq'.trans claims⟩
-    · rw [← step_kinds eq] at ha
-      obtain ⟨ev, hev, kind⟩ := List.mem_map.mp ha
+    · obtain ⟨ev, hev, kind⟩ := List.mem_map.mp ha
       exact absurd (hit.trans root.symm) ((quiet ev hev a kind wr).2 p (List.mem_of_getElem? hp))
   rw [at' m' open' look']
   simp only [atomicStep]

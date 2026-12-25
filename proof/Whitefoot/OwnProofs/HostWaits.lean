@@ -20,7 +20,7 @@ namespace Kernel
 namespace HostSites
 
 open HostPlaces HostWrites RowKept WaitingWrites WaitingKept Strands SharesKept
-open Realized (OpenAs StatesFit OpenFit)
+open Realized (OpenAs StatesFit HeaderFit OpenFit)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' m₀ : Machine P} {x X : Strand P}
   {f : Frame P} {callers : List (Frame P)} {b : Body Ty} {a : AState Ty} {k : Nat} {dest : Place}
@@ -235,7 +235,7 @@ theorem level_waiting (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ende
     obtain ⟨younger, older, split⟩ := List.append_of_mem hg
     rw [← frames]
     exact OpenStates.state_type reach mem ((Hold.hold_inv reach).sh x mem) (fun _ h => h) hg split opened ho
-  · have fits := run.fits x mem
+  · have fits := (run.fits x mem).1
     have awaited : x.awaited = [dest] := by
       unfold Strand.awaited
       rw [mode]
@@ -487,12 +487,13 @@ theorem production_shares (reach : R.Reached m) (run : R.AgreedRun m) {s : Stran
 
 theorem production_fits (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId}
     (step : stepAt R.code R.env m (.host s) = some m') : OpenFit R m' := by
-  obtain ⟨x, k, dest, writes, next, N, f, callers, b, a, _, _, id, _, stands, level, store, _, strands, _⟩ :=
+  obtain ⟨x, k, dest, writes, next, N, f, callers, b, a, _, found, id, _, stands, level, store, _, strands, _⟩ :=
     production reach run step
   refine OpenStates.set_awaiting (extra := []) (st := x) run.fits (st' := answered R x k dest writes next)
     (by rw [List.append_nil]; exact strands) rfl (fun _ no => nomatch no) (fun y hy ne o ho => ?_) ?_
   · exact OtherRoots.production_root reach step hy (by rw [← id]; exact ne) (r := .state o) ho fun _ h => nomatch h
-  · show StatesFit R m'.store x.frames x.holding [dest]
+  · refine ⟨?_, (run.fits x (List.mem_of_find?_eq_some found)).2⟩
+    show StatesFit R m'.store x.frames x.holding [dest]
     rw [store, stands.frames]
     exact level.fits
 
@@ -563,7 +564,7 @@ theorem resume_fits {s : StrandId} (from_ : R.StepFrom m s x m') (owes : x.pendi
     OpenFit R m' := by
   obtain ⟨N, f, callers, b, a, stands, level, store, _, strands⟩ := resumed from_ owes waits
   refine OpenStates.set_fit_one (st := x) from_.2.2.2.2.2.1.fits strands rfl (Strand.awaited_run rfl)
-    (others_hold from_ owes) ?_
+    (others_hold from_ owes) ⟨?_, (from_.2.2.2.2.2.1.fits x (List.mem_of_find?_eq_some from_.2.2.1)).2⟩
   show StatesFit R m'.store x.frames x.holding []
   rw [store, stands.frames]
   exact level.fits

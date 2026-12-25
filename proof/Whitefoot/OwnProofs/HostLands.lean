@@ -299,7 +299,7 @@ theorem row_writable (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = tru
   rw [stack] at all
   simp only [FrameSteps.Stack] at all
   have kept : Kept d.R d.m.store d.m.trace d.f callers := all.1.2.2
-  rcases host_source readOnly stack h (kept _ _ _ d.point d.body) mem root with below | ⟨x, label, write⟩
+  rcases host_source readOnly stack h (kept.1 _ _ _ d.point d.body) mem root with below | ⟨x, label, write⟩
   · exact .inr below
   · exact .inl ⟨d.fn, d.j, d.b, x, d.point, d.body, label, write⟩
 

@@ -1,3 +1,4 @@
+import Whitefoot.StatementHeaders
 import Whitefoot.OwnProofs.HostCalls
 import Whitefoot.OwnProofs.Strands
 
@@ -1170,6 +1171,11 @@ def AllShare (R : Realized C P Ty) (m : Machine P) : Prop :=
   m.ended = none → ∀ s st, m.strand? s = some st → ∀ f ∈ st.frames,
     R.SharesAt m st.frames f ∧ R.PreparedAt m.store st.frames f
 
+/-- Frame `g`, of body `b`, is inside the statement that binds `x`. -/
+def OpenIn (R : Realized C P Ty) (g : Frame P) (b : Body Ty) (x : String) : Prop :=
+  ∃ fn j, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.hasAtomic = true ∧
+    (b.opensOnEntry[j]?).bind id = some (some x)
+
 /-- Frame `g` is inside a statement whose binding is declared a reference to
 type `t`. -/
 def OpenAs (R : Realized C P Ty) (g : Frame P) (t : Ty) : Prop :=
@@ -1184,11 +1190,18 @@ def StatesFit (R : Realized C P Ty) (s : Store) (frames : List (Frame P)) (objec
   ∀ younger g older, frames = younger ++ g :: older → ∀ t, OpenAs R g t → ∀ o ∈ objects,
     holdsFitExcept R.tc s t ⟨.state o, []⟩ (holes ++ younger.flatMap (·.dests)) = true
 
+/-- A strand that is read-only is inside statements on read-only handles only,
+where the header each guard takes effect with is its statement's. -/
+def HeaderFit (R : Realized C P Ty) (frames : List (Frame P)) (readOnly : Bool) : Prop :=
+  HeadersReadOnly R → readOnly = true →
+    ∀ g ∈ frames, ∀ b x, OpenIn R g b x → b.readsOnly R.tc x = true
+
 /-- The state of every object a strand holds has its statement's type, but at
 the places the frames called from inside the statement write on their return
-and the place the outcome of a host call the strand waits on goes to. -/
+and the place the outcome of a host call the strand waits on goes to, and the
+strand is read-only only as its statement's handle is. -/
 def OpenFit (R : Realized C P Ty) (m : Machine P) : Prop :=
-  ∀ y ∈ m.strands, StatesFit R m.store y.frames y.holding y.awaited
+  ∀ y ∈ m.strands, StatesFit R m.store y.frames y.holding y.awaited ∧ HeaderFit R y.frames y.readOnly
 
 /-- Both invariants hold of `m` and of every machine a run from the start
 passed on its way to `m`, and the states its strands hold have their
@@ -1216,7 +1229,7 @@ theorem AgreedRun.fits {R : Realized C P Ty} {m : Machine P} (h : R.AgreedRun m)
     intro y hy
     simp only [Machine.start, List.mem_singleton] at hy
     subst hy
-    exact fun _ _ _ _ _ _ _ ho => by cases ho
+    exact ⟨fun _ _ _ _ _ _ _ ho => by cases ho, fun _ set => by cases set⟩
   | step => assumption
 
 /-- A step of strand `s`, which is `st`, from a reached machine at which both

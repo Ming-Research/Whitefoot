@@ -17,7 +17,7 @@ namespace Kernel
 namespace HostSites
 
 open HostPlaces HostWrites RowKept WaitingWrites WaitingKept
-open Realized (OpenAs StatesFit OpenFit)
+open Realized (OpenAs StatesFit HeaderFit OpenFit)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
@@ -163,17 +163,20 @@ end Now
 /-! ## The states the strand holds -/
 
 /-- The states the strand holds fit the calling frame where it goes on as they
-fit it at the call. -/
+fit it at the call, and the strand is read-only as it was. -/
 theorem moved_fit (stack : d.st.frames = d.f :: callers) (ctl : d.ctl = .host name args waits dest writes n) {u : Store}
     {holes : List Place} (fits : StatesFit d.R u (d.f :: callers) d.st.holding holes) :
-    StatesFit d.R u ({ d.f with point := n } :: callers) d.st.holding holes := by
+    StatesFit d.R u ({ d.f with point := n } :: callers) d.st.holding holes ∧
+      HeaderFit d.R ({ d.f with point := n } :: callers) d.st.readOnly := by
   obtain ⟨fn, j, b, node, facts⟩ := Hold.row_facts d.reached d.running d.result
   have goes := facts.edge
   rw [ctl] at goes
   obtain ⟨plain, k, next, edge⟩ := goes
-  exact OpenStates.statesFit_head (f := d.f) (f' := { d.f with point := n }) rfl
-    (OpenStates.openAs_back facts.point next facts.body
-      (Hold.lab_edge (Hold.hold_inv d.reached) (strand d) stack facts plain edge)) fits
+  have back := OpenStates.openIn_back (f' := { d.f with point := n }) facts.point next facts.body
+    (Hold.lab_edge (Hold.hold_inv d.reached) (strand d) stack facts plain edge)
+  have header := (d.history.fits d.st (strand d)).2
+  rw [stack] at header
+  exact ⟨OpenStates.statesFit_head (f := d.f) rfl back fits, OpenStates.headerFit_head back header⟩
 
 /-- The states the other strands hold are as they were. -/
 theorem others_hold {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} (from_ : R.StepFrom m s st m')
