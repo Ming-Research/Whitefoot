@@ -19,10 +19,10 @@ namespace Kernel
 
 variable {Ty : Type}
 
-/-- The function an event calls, by a call, a tail transfer or an in-place
-update [OP-12]. A start is none: the call it starts runs on a strand of its
-own [WAIT-3]. -/
-def Ev.callee? : Ev Ty → Option Nat
+/-- The function an event runs on its own strand, by a call, a tail transfer
+or an in-place update [OP-12]. A start is none, unlike in `Ev.callee?`: the
+call it starts runs on a strand of its own [WAIT-3]. -/
+def Ev.strandCallee? : Ev Ty → Option Nat
   | .update _ f .. | .call f .. | .transfer f _ => some f
   | _ => none
 
@@ -48,13 +48,13 @@ def atomicsWait (waits : Nat → Bool) (prog : OwnProgram Ty) : Bool :=
 [WAIT-1]. -/
 def callsInWaiting (waits : Nat → Bool) (prog : OwnProgram Ty) : Bool :=
   (List.range prog.length).all fun fn => (prog[fn]?).all fun b =>
-    waits fn || b.nodes.all fun node => node.evs.all fun e => (e.callee?).all fun f => !waits f
+    waits fn || b.nodes.all fun node => node.evs.all fun e => (e.strandCallee?).all fun f => !waits f
 
 /-- No call of a function that waits stands where an atomic statement is open
 [SHARE-2]. -/
 def callsOutsideStatements (waits : Nat → Bool) (prog : OwnProgram Ty) : Bool :=
   prog.all fun b => (List.range b.nodes.length).all fun j =>
-    b.closedAt j || (b.nodes[j]?).all fun node => node.evs.all fun e => (e.callee?).all fun f => !waits f
+    b.closedAt j || (b.nodes[j]?).all fun node => node.evs.all fun e => (e.strandCallee?).all fun f => !waits f
 
 /-- The assignment `waits` of the functions that wait fits the program. -/
 structure WaitsFormed (waits : Nat → Bool) (prog : OwnProgram Ty) : Prop where
@@ -84,7 +84,7 @@ theorem WaitsFormed.begin_waits (h : WaitsFormed waits prog) {fn : Nat} {b : Bod
 a node where no statement is open. -/
 theorem WaitsFormed.call_waits (h : WaitsFormed waits prog) {fn j f : Nat} {b : Body Ty} {node : Node Ty}
     {e : Ev Ty} (hb : prog[fn]? = some b) (hn : b.nodes[j]? = some node) (he : e ∈ node.evs)
-    (calls : e.callee? = some f) (hf : waits f = true) : waits fn = true ∧ b.closedAt j = true := by
+    (calls : e.strandCallee? = some f) (hf : waits f = true) : waits fn = true ∧ b.closedAt j = true := by
   constructor
   · have hfn := List.all_eq_true.mp h.callers fn (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hb).1)
     simp only [hb, Option.all_some] at hfn

@@ -107,7 +107,7 @@ private theorem call_event {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeO
     {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId} {entry n : P}
     {args : List (String × Held)} {dests : List Place}
     (h : controlMatches c fn prog nodeOf val st0 evs store act (.call entry args dests n) = true) :
-    ∃ e f, evs.getLast? = some e ∧ e.callee? = some f ∧ nodeOf entry = some (f, 0) := by
+    ∃ e f, evs.getLast? = some e ∧ e.strandCallee? = some f ∧ nodeOf entry = some (f, 0) := by
   unfold controlMatches at h
   generalize nodeReleases c st0 evs = pair at h
   obtain ⟨_, _⟩ := pair
@@ -168,7 +168,7 @@ private theorem caller_closed {waits : Nat → Bool} (formed : WaitsFormed waits
     {callee i : Nat} (enters : R.nodeOf entry = some (callee, i)) (waiting : waits callee = true) :
     (∃ fn j, R.nodeOf f.point = some (fn, j) ∧ waits fn = true) ∧ StateRuns.Closed R { f with point := n } := by
   obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach run res
-  obtain ⟨e, g, last, calls, entry0⟩ : ∃ e g, node.evs.getLast? = some e ∧ e.callee? = some g ∧
+  obtain ⟨e, g, last, calls, entry0⟩ : ∃ e g, node.evs.getLast? = some e ∧ e.strandCallee? = some g ∧
       R.nodeOf entry = some (g, 0) := by
     obtain ⟨fn', j', point, hz⟩ := realizes_at reach.1 run
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (rf.point.symm.trans point))
