@@ -185,7 +185,8 @@ whose declared boundary reaches a one-word cell; and a result type with the drop
 def firstCaseTyping : SourceTyping where
   table := firstCaseTypes
   typeOf := fun t => if t == "u64" then 0 else 2
-  handle := fun _ _ => .shared
+  handle := fun _ _ _ => .shared
+  settles := fun _ _ _ => false
   guardReaches := fun fn _ => if fn == "wait_until_set" then [0] else []
   reachesCell := fun _ => false
   resultDrops := fun _ => true

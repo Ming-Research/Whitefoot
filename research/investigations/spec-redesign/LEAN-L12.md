@@ -56,8 +56,9 @@ a join; part L1's machine did each of these in a narrower form.
   fixture keeps its outcome. Each event records its origin, and the machine
   records each member's site, place and whether the site was taken
   (`Machine.members`), which the statements read.
-- **Atomic statements.** A statement names one object (SHARE-2 line 1); L1's
-  took a list. Its header (`Atomic`) gives whether its handle is read-only,
+- **Atomic statements.** The machine's statement holds one object; L1's
+  took a list. A statement that names cancellation states beside its object
+  [SHARE-2] is judged by `atomicStatement` and has no row yet. Its header (`Atomic`) gives whether its handle is read-only,
   the one-word cells its guard reads (none in a source's statement [SHARE-2])
   and the guard's test. Each word read is
   a step of its own and a shared effect before the point; the point is a step

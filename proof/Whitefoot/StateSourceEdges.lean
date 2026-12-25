@@ -239,7 +239,7 @@ def listedValues (prm : RowParams) (src : Source) (pos : SPos) (scope : List (St
     let phase := if (partMove? scope (.node "return_stmt" [e])).isSome then 20 + 2 * i + 1 else if i = 0 then 0 else 20 + 2 * i
     s!"{pos}.{phase} {if (objectOf prm src e).isSome then "object" else "value"}"
 
--- spec SHARE-2 1e6eadba342a1a2b
+-- spec SHARE-2 68d11f1e3039559a
 /-- The edges of the row of the statement `s` at a point, as `stmtRow` makes
 its steps, its operands read by `rd`. -/
 def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)

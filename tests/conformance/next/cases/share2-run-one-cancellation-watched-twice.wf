@@ -1,12 +1,4 @@
-alias CancelSource = std::time::CancelSource;
-alias Instant = std::time::Instant;
-
-struct Progress {
-  n: u64;
-}
-
-fn timer(source: CancelSource, deadline: Instant) -> result: unit pure waits {
-  doc "Waits for deadline with the deadline wait and then fires source.";
+fn fire_at(source: std::time::CancelSource, deadline: std::time::Instant) -> result: unit pure waits {
   let never = std::time::cancel_never();
   std::time::sleep_until(deadline: deadline, cancel: &never);
   std::time::close_cancel_watch(watch: move never);
@@ -15,27 +7,27 @@ fn timer(source: CancelSource, deadline: Instant) -> result: unit pure waits {
   return unit;
 }
 
+fn all(one: &Bool, two: &Bool, three: &Bool) -> result: Bool reads(one), reads(two), reads(three) {
+  let both = band(one^, two^);
+  return band(both, three^);
+}
+
 fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
-  doc "The rewrite of a guard that waits for a time: a spawned context waits for the deadline and fires a cancellation source whose flag the guard reads through a watch.";
   let std::process::Inputs(cwd: directory, handles: factory, clock: clock, ..) = move inputs;
   let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
   std::fs::close_directory_write(factory: &factory, directory: move directory_write);
   std::fs::close_directory(factory: &factory, directory: move directory_read);
   let start = std::time::now(clock: &clock);
-  let deadline = std::time::instant_after(instant: start, nanoseconds: 1000000_u64);
+  let deadline = std::time::instant_after(instant: start, nanoseconds: 5000000_u64);
   let source = std::time::cancel_source();
   let watch = std::time::cancel_watch(source: &source);
-  let initial = Progress(n: 0_u64);
-  let state = shared_new::<Progress>(value: initial);
-  spawn timer(source: move source, deadline: deadline);
-  atomic g = &state when watch.fired {
-    set g^.n = 7_u64;
+  let stop = std::time::cancel_state(watch: &watch);
+  let again = shared_read_share::<std::time::CancelState>(shared: &stop);
+  let ready = shared_new::<u8>(value: 5_u8);
+  spawn fire_at(source: move source, deadline: deadline);
+  let code = 0_u8;
+  atomic work = &ready, first = &stop, second = &stop, third = &again when all(one: &first^.fired, two: &second^.fired, three: &third^.fired) {
+    set code = work^;
   }
-  std::time::close_cancel_watch(watch: move watch);
-  let reached = 0_u64;
-  atomic g = &state {
-    set reached = g^.n;
-  }
-  let code = cvt.wrap::<u64, u8>(reached);
   return std::process::exit_status(code: code);
 }

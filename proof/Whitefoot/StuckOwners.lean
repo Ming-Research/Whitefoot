@@ -171,7 +171,6 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a break outside its loop",
      .exact "a continue outside its loop",
      .exact "an atomic statement whose block goes nowhere",
-     .exact "an atomic statement naming other than one handle",
      .exact "no row at this point",
      .exact "a call with no callee",
      .exact "an entry place waits for part L4",
@@ -186,6 +185,10 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a run of a base with no subscript",
      .exact "what is left of a binding a part moves out of waits for part L4",
      .exact "whether an atomic statement's handle is read-only waits for part L3",
+     -- A statement that names an object beside states that settle once: the
+     -- machine's statement holds one object. No row makes a handle of such a
+     -- state (#1896).
+     .exact "an atomic statement naming other than one handle",
      .exact "a generic identity waits for part L3",
      .exact "an arm naming a const waits for part L3",
      .exact "a variant arm waits for part L3",

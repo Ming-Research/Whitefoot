@@ -38,7 +38,8 @@ What this merge makes concrete is in the repository, not restated here:
 - A case the new checker stops on as unsupported is counted apart before the
   switch and fails nothing; the count must be zero at C13 (question
   `unsupported-in-compare`, option 1).
-- An atomic statement touches one shared object, and a map may be a field of a
+- An atomic statement touches one shared object, beside any number of
+  cancellation states it only reads, and a map may be a field of a
   shared state. This is the owner's item 111, whose PR 523 was done and green
   on 0624cdfe4 when the freeze of 2026-11-26 stopped it, and 352's conclusion
   places it in chapter 12 and gives its code to C10.
@@ -131,7 +132,7 @@ STATE-1's sentence, which the C2 interface below uses as its meaning:
   the body writes on a path back to the header, and composes a path above
   one from its parts (STATE-5).
 - The state holds no fact about object identity, on two grounds. An atomic
-  statement touches one shared object, so no judgment has to prove two
+  statement writes one shared object, so no judgment has to prove two
   objects apart. And the second rejected line of decision
   `atomic-statement-names-its-targets` records that `shared_share` makes
   handles at run time, so no static rule can tell two handles apart. A
@@ -295,7 +296,8 @@ return std::process::exit_status(code: seen_second +wrap seen_alias);
 | 6 | atomic read | `seen_alias` is 5, read from O1 | `seen_alias ↦ v3`, its type's range | none |
 | 7 | return | exit status 5 | | the `+wrap` row owes none |
 
-- Each atomic statement touches one object, the language's rule.
+- Each atomic statement touches one object, beside any cancellation states it
+  only reads, the language's rule.
 - Lean: L1's interpreter runs the program to exit status 5; L12's statement
   that an atomic statement is atomic on its one object.
 - Divergence, in the machine's run, which L1's interpreter checks: a machine

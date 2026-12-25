@@ -1743,8 +1743,8 @@ def selectArm (prm : RowParams) (src : Source) (arms : List Tree) (v : Owned) : 
 -- spec TABLE.construct ead27dd49f91c53a
 -- spec TABLE.construct 92b7e900bfef04a5
 -- spec TABLE.construct a858c8e65f60ee99
--- spec TABLE.construct 4abeced7991339a0
--- spec TABLE.construct 2fd344c066e51b46
+-- spec TABLE.construct b439079b22d98a5e
+-- spec TABLE.construct 4e8d98d71b6ac307
 -- spec TABLE.construct a1be938cb615c5b0
 -- spec TABLE.construct 356180dc6f2d1859
 -- spec TABLE.construct 2a433c58686fd39b
