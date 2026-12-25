@@ -214,6 +214,7 @@ fn a_row_s_operand_is_the_value_the_body_computes() {
         ("a sum of a sum", "u64", [("sum", "i + 1_u64"), ("whole", "sum + 1_u64")]),
         ("a difference of a multiple", "u64", [("sum", "i * 2_u64"), ("whole", "30_u64 - sum")]),
         ("a product by a computed constant", "u64", [("sum", "1_u64 + 1_u64"), ("whole", "i * sum")]),
+        ("a sum converted within its type", "u64", [("sum", "i + 1_u64"), ("whole", "cvt::<u64, u64>(sum)")]),
     ] {
         let with = |mask: &'static str| sum.iter().copied().chain([("at", mask)]).collect::<Vec<_>>();
         let bounds = "  requires at < rows^.len;\n  requires rows^[at].len == 1_u64;\n";
@@ -221,8 +222,41 @@ fn a_row_s_operand_is_the_value_the_body_computes() {
         programs.push((format!("{name}, masked"), masked("iand(whole, 7_u64)"), Accepted));
         programs.push((format!("{name}, masked otherwise"), masked("iand(whole, 3_u64)"), Rejected("REL-6", "")));
     }
+    // A conversion within one type is a row too, so the mask of its operand
+    // is another value.
+    let same = [("whole", "cvt::<u64, u64>(i)"), ("at", "iand(whole, 7_u64)")];
+    let bounds = "  requires at < rows^.len;\n  requires rows^[at].len == 1_u64;\n";
+    let masked = |computed: &[(&str, &str)]| probe("u64", &same, bounds, computed, "rows^[at].len");
+    programs.push(("a value converted within its type, masked".to_owned(), masked(&same), Accepted));
+    programs.push(("its operand masked".to_owned(), masked(&[("at", "iand(i, 7_u64)")]), Rejected("REL-6", "")));
     let programs = programs.iter().map(|(name, items, expected)| (name.as_str(), items.clone(), *expected)).collect::<Vec<_>>();
     assert_verdicts(&programs);
+}
+
+/// [OP-17, STATE-3] a conversion within a float type has no result fact, so a
+/// contract's is the value of the body's conversion and not of its operand,
+/// under a domain query and in a row's operand alike.
+#[test]
+fn a_float_converted_within_its_type_is_the_body_s_conversion() {
+    let source = |ty: &str, defines: &[(&str, &str)], computed: &[(&str, &str)], last: &str| {
+        let write = |word: &str, lines: &[(&str, &str)]| {
+            lines.iter().map(|(name, value)| format!("  {word} {name} = {value};\n")).collect::<String>()
+        };
+        let named = defines.last().map_or("v", |(name, _)| *name);
+        format!(
+            "fn probe(v: f64) -> r: u8 pure contract {{\n{}  requires cvt.defined::<{ty}, u8>({named});\n}} {{\n{}  let n = cvt::<{ty}, u8>({last});\n  return n;\n}}\n",
+            write("define", defines),
+            write("let", computed)
+        )
+    };
+    let same = ("same", "cvt::<f64, f64>(v)");
+    let near = [same, ("near", "cvt.nearest::<f64, f32>(same)")];
+    assert_verdicts(&[
+        ("the conversion", source("f64", &[same], &[same], "same"), Accepted),
+        ("its operand", source("f64", &[same], &[], "v"), Rejected("OP-17", "")),
+        ("the conversion in an operand", source("f32", &near, &near, "near"), Accepted),
+        ("its operand in an operand", source("f32", &near, &[("near", "cvt.nearest::<f64, f32>(v)")], "near"), Rejected("OP-17", "")),
+    ]);
 }
 
 /// [OP-17] a contract that reads the element at a sum of converted values
