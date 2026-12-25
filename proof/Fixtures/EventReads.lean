@@ -77,7 +77,7 @@ def takenBody : Body T where
     nd [retStatus 0] []]
 
 def taken : Lowered :=
-  { prog := [takenBody], ins := [(0, lit% (analyzeBody cells (fun _ => false) takenBody).pass.ins)] }
+  { prog := [takenBody], ins := [(0, lit% (analyzeBody cells (fun _ _ => false) takenBody).pass.ins)] }
 
 theorem taken_agree : taken.insAgree = true := by decide +kernel
 
