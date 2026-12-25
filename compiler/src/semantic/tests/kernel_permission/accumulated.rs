@@ -192,9 +192,10 @@ fn a_value_a_statement_gives_does_not_accumulate() {
     let items = cases
         .iter()
         .map(|(name, body, _)| {
-            format!("fn {name}(o: One, p: One, start: u64) -> result: u64 pure {{\n  let n = start;\n{body}  let total = n +wrap seen;\n  return total;\n}}\n\n")
+            format!("fn {name}(o: One, p: One, start: u64) -> result: u64 pure {{\n  let n = start;\n{body}  let total = n +wrap seen;\n  return total;\n}}\n")
         })
-        .collect::<String>();
+        .collect::<Vec<_>>()
+        .join("\n");
     let (outcome, groups) = judged(&format!("enum One {{\n  Only();\n}}\n\n{items}{MAIN}"));
     assert_eq!(outcome, "accepted", "the fixture is accepted");
     let functions = concrete_of(groups);
