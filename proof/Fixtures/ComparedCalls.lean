@@ -81,9 +81,9 @@ def answers (below : Bool) : OverlapAt FTy :=
       | .ltLen k base => below && k == symIx "i" && base == ⟨.binding "w", []⟩
       | .ne a b => a == symIx "i" && b == symIx "j"
       | _ => false
-    resolve := fun p => some ⟨p.root, p.steps.map fun s => match s with
+    resolve := fun p => some (.path ⟨p.root, p.steps.map fun s => match s with
       | .measure "len" => .measure Layout.len
-      | s => stepOf s⟩ }
+      | s => stepOf s⟩) }
 
 def realization (below : Bool) (i j : Nat) : Realization FTy Nat where
   site _ := some ("main", 0)

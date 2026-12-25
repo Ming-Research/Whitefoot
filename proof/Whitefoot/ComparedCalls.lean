@@ -11,8 +11,8 @@ store at the step that passes the arguments: the compared places are apart,
 and each row position has the value passed for it.
 `StateProof/ComparedCalls.lean` proves `comparedApart` from it.
 
-It speaks of a selection only where it stands: each subscript and range within
-its base's length and each step of its base's shape. A position past the
+It speaks of a selection only where it stands (`Realization.standsAt`): each
+subscript and range within its base's length and each step of its base's shape. A position past the
 length names no place the callee reads, and through a ring's slot map
 `(head + i) mod cap` it is the slot of another offset. Two offsets of a ring
 of two slots, 0 and 2, are proved distinct and are one slot
@@ -25,18 +25,14 @@ section
 
 variable {T K P : Type}
 
-/-- Whether path `a` meets, at frame `fr` of machine `m` and node `i` of
-function `fn`, the conditions under which OWN-7's judgment speaks of its
-places (`OverlapSound`): it resolves, and its subscripts, ranges and shapes
-are within bounds in the machine's store. -/
-def Realization.standsAt [DecidableEq T] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
-    (i : Nat) (a : CodePath) : Bool :=
-  ((r.states fn i).resolve a).any fun p =>
-    boundsHold (r.states fn i).tc (r.val m fr) m.store fr.act p &&
-      shapedAlong (r.states fn i).tc (r.val m fr) m.store fr.act p
-
 /-- The path that ends after `n` steps of this one. -/
 def CodePath.upTo (p : CodePath) (n : Nat) : CodePath := { p with steps := p.steps.take n }
+
+/-- The last step of a location: of its path, or of a loop-header summary's
+suffix, which holds the steps after the summary. -/
+def Loc.last? : Loc T → Option (StepR T)
+  | .path p => p.steps.getLast?
+  | .cover _ _ suffix _ => suffix.getLast?
 
 /-- Where a step's position is the value the call names `v`, the resolved
 step's symbol stands for `z` [EFF-2]. -/
@@ -73,9 +69,9 @@ structure ArgumentsApart [DecidableEq T] [ContractReads K] (r : Realization T P)
       (bits : Nat) (signed : Bool) (z : Int),
     site.args[k]? = some (.byValue move place offsets v) →
     (args.map (·.2))[k]? = some (.owned (.int bits signed z)) →
-    ∀ e ∈ callAccesses callee site.args ++ footprint callee site.args, ∀ n s p t,
+    ∀ e ∈ callAccesses callee site.args ++ footprint callee site.args, ∀ n s l t,
       (e.access.path.upTo n).steps.getLast? = some s →
-      (r.states fn i).resolve (e.access.path.upTo n) = some p → p.steps.getLast? = some t →
+      (r.states fn i).resolve (e.access.path.upTo n) = some l → l.last? = some t →
       PositionIs (r.val m fr) v z s t
 
 end

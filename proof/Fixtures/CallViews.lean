@@ -121,9 +121,9 @@ def judged (below : Bool) : OverlapAt FTy :=
     pr := fun q => match q with
       | .ltLen k base => below && k == symIx "i" && base == ⟨.binding "w", []⟩
       | _ => false
-    resolve := fun p => some ⟨p.root, p.steps.map fun s => match s with
+    resolve := fun p => some (.path ⟨p.root, p.steps.map fun s => match s with
       | .measure "len" => .measure Layout.len
-      | s => stepOf s⟩ }
+      | s => stepOf s⟩) }
 
 #guard (eff5Check (judged true) (grow false) call).isNone
 #guard (eff5Check (judged false) (grow false) call).isSome

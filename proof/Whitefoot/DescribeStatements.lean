@@ -413,7 +413,7 @@ states before the step. The start of an execution is no step: what its
 arguments meet is the trusted base's. -/
 def ComparedCallsApart (w : Witness R) (src : SourceProgram) (env : Env) (m : Machine SourcePt) : Prop :=
   ∀ (s : StrandId) (st : Strand SourcePt) (fr : Frame SourcePt) (fn : String) (i : Nat) (site : CallSite)
-    (callee : Boundary R.CallTy R.Clause) (store : Store) (evs : List RowEvent) (ctl : Control SourcePt)
+    (callee : Boundary R.BodyTy R.Clause) (store : Store) (evs : List RowEvent) (ctl : Control SourcePt)
     (args : List (String × Held)),
     RunningFrame (R.code src) env m s st fr → (w.realization src).site fr.point = some (fn, i) →
     (∃ f b, (R.functions src).fn? fn = some f ∧ f.body = some b ∧ (b.node i).callSite? = some site) →
@@ -442,7 +442,7 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   calls : CallPremises w src env
   contexts : ContextPremises w src env
   rows : RowPremises (R := R) src env
-  callsRead : ∃ tyOf : R.CallTy → (R.setting src).Ty,
+  callsRead : ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
   compared : RaceFreeRuns (R.code src) env → ∀ m, ComparedCallsApart w src env m
   lengths : LookupLengthsRead (R.source src) (R.functions src) = true

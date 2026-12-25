@@ -173,7 +173,9 @@ read premise of `DerivesSound`.
   group, `piecesDescribe` (`DescribeProof/Compose.lean`) concludes it by
   induction on the execution from the open statements of five pieces, which
   [S5-PREMISES.md](S5-PREMISES.md) lists with their items. The premises at an
-  entry and a return are `EntriesAndReturns` (#1912), whose proof has:
+  entry and a return are `EntriesAndReturns`, which `entriesAndReturns` proves
+  from the open statements of #1992 to #1995
+  ([the record of #1912](LEAN-L8/1912.md)). Their proofs have:
   - the written requirements at an entry: part L7's `OwedInstancesHold`
     (second conjunct), from the call's `owedAtCall` derived in the caller's
     state. The assembly uses `readsDerivation` with the reads of the
@@ -2293,9 +2295,9 @@ the `SymRun`, and with it `writesAlike` and `shownAlike` at each call, under
 every valuation the run admits, `PlaceApart` at the arrival after the
 call, and `rowExecuted` and `rowAgrees` at each call of an operation table
 row. That is the step that connects a concrete program to the model.
-`EntriesAndReturns` (#1912, open) states it of both kinds of call: one that
-runs a body, and one a row makes in place, of an operation table's row for
-one. Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
+`EntriesAndReturns` states it of both kinds of call: one that runs a body
+(#1993 and #1994, open), and one a row makes in place, of an operation table's
+row for one (#1995, open). Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
 its parts are #1998, #1999 and #2000) gives only the evaluation of the call's
 arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
 `SymRun` as given. The arguments below are not proved.
@@ -3035,7 +3037,7 @@ none yet.
 **What an assembly owes.** An assembly that proves `Describes` for a
 program owes two things. The first is `OthersAndAtomic` (#1914, open), which
 also says it of a strand waiting at a guard, and the second is part of
-`EntriesAndReturns` (#1912, open):
+`EntriesAndReturns` (#1993 and #1994, open):
 
 - the interference: that every other source's step leaves the state's read
   places untouched. Its sources are part L12's `StartedStrandIsolated`,
