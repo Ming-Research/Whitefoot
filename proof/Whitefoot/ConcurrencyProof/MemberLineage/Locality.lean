@@ -145,8 +145,17 @@ theorem Roots.drop (h : Roots s) (a : ActId) : Roots (s.dropActivation a) :=
 def Allowed (o : StrandId) (ids : List StrandId) (p : Place) : Prop :=
   Local o p ∨ ∃ i ∈ ids, Local i p
 
+/-- What an event of a step names, where the step runs in origin `o` and joins
+the strands `ids`: an access names a place it may read or write; a reference,
+a binding of an activation of `o` or of a child of it; the end of a scope,
+bindings of activations of `o` or of the strands joined; a start, a child of
+`o`; and a join, a strand of `ids`. -/
 def Kind (o : StrandId) (ids : List StrandId) : EvKind → Prop
   | .access acc => Allowed o ids acc.place
+  | .refBind r _ _ => ∀ (a : ActId) (name : String), r = .binding a name → a.1 = o ∨ ∃ i, a.1 = o ++ [i]
+  | .scopeEnd rs => ∀ r ∈ rs, ∃ (a : ActId) (name : String), r = .binding a name ∧ (a.1 = o ∨ a.1 ∈ ids)
+  | .start x => ∃ i, x = o ++ [i]
+  | .join x => x ∈ ids
   | _ => True
 
 def Trace (o : StrandId) (ids : List StrandId) (m n : Machine P) : Prop :=
@@ -368,7 +377,12 @@ theorem rowQuiet {env : Env} {st : Strand P} {f : Frame P} {evs : List RowEvent}
     intro k hk
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp hk
     cases e with
-    | refBind => trivial
+    | refBind r ts b =>
+      intro a name eq
+      have origin := List.all_eq_true.mp valid _ he
+      subst eq
+      have same : a = f.act := by simpa [RowEvent.validOrigin] using origin
+      exact .inl (by rw [same, frame])
     | access a v =>
       left
       rw [← frame]

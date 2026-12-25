@@ -3888,34 +3888,94 @@ theorem heldAt_of_readsHeld {st : State σ} {a : ArrivalAt σ} {v : SValuation} 
 
 /-! ## Part L7's derivation over part L8's states -/
 
-/-- The derivation part L7's statements read for part L8's: its states pair
-a state with a list of reads, it derives an obligation where `derives` does
-and the list holds each of the obligation's reads of roots, and a pair
-describes each frame its state describes in which each read of the list
-reaches what the frame holds. -/
+theorem listSame_eq {α : Type} {eq : α → α → Bool} (h : ∀ a b, eq a b = true → a = b) :
+    ∀ l l' : List α, State.listSame eq l l' = true → l = l'
+  | [], [], _ => rfl
+  | [], _ :: _, h' => by simp [State.listSame] at h'
+  | _ :: _, [], h' => by simp [State.listSame] at h'
+  | a :: as, b :: bs, h' => by
+    simp only [State.listSame, Bool.and_eq_true] at h'
+    rw [h a b h'.1, listSame_eq h as bs h'.2]
+
+theorem binder_same_eq (a b : Binder) (h : (a.var == b.var && a.lo.beq b.lo && a.hi.beq b.hi) = true) :
+    a = b := by
+  obtain ⟨x, l, u⟩ := a
+  obtain ⟨x', l', u'⟩ := b
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨h1, h2⟩, h3⟩ := h
+  rw [h1, rel_term_beq_eq l l' h2, rel_term_beq_eq u u' h3]
+
+theorem readUse_same_eq (a b : ReadUse) (h : ReadUse.same a b = true) : a = b := by
+  obtain ⟨sc, r, t, sel⟩ := a
+  obtain ⟨sc', r', t', sel'⟩ := b
+  simp only [ReadUse.same, Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+  rw [h1, h2, rel_term_beq_eq t t' h3, listSame_eq binder_same_eq sc sc' h4]
+
+/-- In the point frame of an arrival a state covers, the sources of a batch
+of reads are those `ReadSources` gives. -/
+theorem frameSources_of_covers {st : State σ} {a : ArrivalAt σ} {v : SValuation} {us : List ReadUse}
+    (hc : CoversUnder σ st a v) (h : ReadSources σ st v a us) : FrameSources σ st v (pointFrame σ st v a) us := by
+  obtain ⟨_, hplace, _, hroots, _⟩ := hc
+  refine ⟨fun r hr _ => ?_, fun u hu => ⟨(h u hu).2.1, (h u hu).2.2⟩⟩
+  obtain ⟨p, hp, _⟩ := hroots r hr
+  rw [hplace, hp] <;> rfl
+
+/-- Folded constants in a frame's stores hold in every frame over them. -/
+theorem constantsInStore_stores {τ : RelSetting} {f g : RelFrame τ} (h : ConstantsInStore τ f)
+    (he : g.entry = f.entry) (hn : g.now = f.now) : ConstantsInStore τ g := by
+  intro x ty k hx
+  rw [he, hn]
+  exact h x ty k hx
+
+/-- A store that keeps the constants folds them where the one before did. -/
+theorem storesFold_kept {a a' : ArrivalAt σ} (h : StoresFold a) (he : a'.entry = a.entry)
+    (hk : ConstantsKept σ.toRelSetting a.store a'.store) : StoresFold a' := by
+  intro x ty k hx
+  obtain ⟨h1, h2⟩ := h x ty k hx
+  have hs : a.store.get? ⟨.constant x, []⟩ = a'.store.get? ⟨.constant x, []⟩ :=
+    get?_of_same_root ⟨.constant x, []⟩ (hk x ty k hx)
+  refine ⟨?_, fun z hd hz hg => h2 z hd hz (hs.trans hg)⟩
+  show a'.entry.get? _ = a'.store.get? _
+  rw [he, ← hs]
+  exact h1
+
+/-- The derivation part L7's statements read for part L8's: its states give
+a state with a list of reads and a list of the uses it reads through, it
+derives an obligation where `derives` does and the lists hold each of the
+obligation's reads, and one describes each frame its state describes in which
+each read of the first list reaches what the frame holds and each of the
+second has its source, over stores that hold the constants as folded. -/
 def readsDerivation (σ : StateSetting) (derives : State σ → Obligation → Bool) : Derivation σ.toRelSetting where
-  State := State σ × List Term
-  derives s o := derives s.1 o && o.rootReads.all fun t => s.2.any fun u => Term.beq u t
-  models s f := Models σ s.1 f ∧ frameReads σ f s.2 = true
+  State := State σ × List Term × List ReadUse
+  derives s o := derives s.1 o && (o.rootReads.all fun t => s.2.1.any fun u => Term.beq u t) &&
+    o.readUses.all fun u => s.2.2.any (ReadUse.same u)
+  models s f := ∃ v, ModelsUnder σ s.1 f v ∧ frameReads σ f s.2.1 = true ∧ FrameSources σ s.1 v f s.2.2 ∧
+    ConstantsInStore σ.toRelSetting f
 
 /-- `DerivesSound` gives part L7's `DerivationSound` of `readsDerivation`, so
 part L7's statements apply to part L8's derivation. -/
 theorem derivesSound_derivationSound {derives : State σ → Obligation → Bool} (h : DerivesSound σ derives) :
     DerivationSound σ.toRelSetting (readsDerivation σ derives) := by
   intro s o f hd hm
-  obtain ⟨st, ts⟩ := s
-  have hd' : (derives st o && o.rootReads.all fun t => ts.any fun u => Term.beq u t) = true := hd
-  have hm' : Models σ st f ∧ frameReads σ f ts = true := hm
-  rw [Bool.and_eq_true] at hd'
-  obtain ⟨hder, hall⟩ := hd'
-  obtain ⟨hmod, hreads⟩ := hm'
-  apply h st o f hder hmod
-  unfold frameReads at hreads ⊢
-  rw [List.all_eq_true] at hall hreads ⊢
-  intro t ht
-  obtain ⟨u, hu, hut⟩ := List.any_eq_true.1 (hall t ht)
-  rw [← rel_term_beq_eq u t hut]
-  exact hreads u hu
+  obtain ⟨st, ts, us⟩ := s
+  have hd' : (derives st o && (o.rootReads.all fun t => ts.any fun u => Term.beq u t) &&
+    o.readUses.all fun u => us.any (ReadUse.same u)) = true := hd
+  rw [Bool.and_eq_true, Bool.and_eq_true] at hd'
+  obtain ⟨⟨hder, hall⟩, huses⟩ := hd'
+  have hm' : ∃ v, ModelsUnder σ st f v ∧ frameReads σ f ts = true ∧ FrameSources σ st v f us ∧
+    ConstantsInStore σ.toRelSetting f := hm
+  obtain ⟨v, hmod, hreads, hsrc, hconst⟩ := hm'
+  apply h st o f v hder hmod ?_ ⟨hsrc.1, fun u hu => ?_⟩ hconst
+  · unfold frameReads at hreads ⊢
+    rw [List.all_eq_true] at hall hreads ⊢
+    intro t ht
+    obtain ⟨u, hu, hut⟩ := List.any_eq_true.1 (hall t ht)
+    rw [← rel_term_beq_eq u t hut]
+    exact hreads u hu
+  · obtain ⟨u', hu', hs⟩ := List.any_eq_true.1 (List.all_eq_true.1 huses u hu)
+    rw [readUse_same_eq u u' hs]
+    exact hsrc.2 u' hu'
 
 /-- What a new fact must give a covering valuation: where its condition
 holds, its clause holds in the frame of the state's values wherever its
@@ -4268,11 +4328,13 @@ end StateProof
 /-- STATE-1, second sentence, over the corrected `Models`: the point frame
 of an arrival the state covers is a frame it describes, and a sound
 derivation finds no such state contradictory: the obligation of `0 < 0`
-reads no root, so `DerivesSound` asks no read of the frame. -/
+reads nothing, so `DerivesSound` asks no read of the frame and no source. -/
 theorem contradictoryHasNoArrival : ContradictoryHasNoArrival := by
-  intro σ derives st hsound hc a hcov
-  obtain ⟨f, hm⟩ := StateProof.covers_models hcov
-  have h := hsound st Obligation.falsum f hc hm rfl
+  intro σ derives st hsound hc a hfold hcov
+  obtain ⟨v, hv⟩ := hcov
+  have h := hsound st Obligation.falsum (pointFrame σ st v a) v hc (StateProof.coversUnder_models hv) rfl
+    (StateProof.frameSources_of_covers hv fun u hu => by cases hu)
+    (StateProof.constantsInStore_stores hfold rfl rfl)
   simp [ObligationHolds, Obligation.falsum, Holds, falsumRel, evalRel, evalVal, Cmp.eval] at h
 
 /-- CALL-6's rejection: `call6Rejection` names the first route `findSome?`

@@ -144,8 +144,7 @@ private def arguments : List Case := [
   { what := "function that starts itself with its own argument", decls := downDecl "v", alike := true, body := [] },
   { what := "function that starts itself with a value below its requirement", decls := downDecl "n", alike := true
     rejects := [("[1].0 call", 0)], body := [] },
-  -- The fixtures' stand-in derivation takes a field of a value as an atom of
-  -- its own (`Term.lin`), so the bound comes from a contract that names it.
+  -- The bound of the moved value's field comes from the contract that names it.
   { what := "moved value whose field another call's guarantee bounds", decls := ownDecl ++ stampDecl, alike := true
     body := ["  let token = stamp(first: 6_u64);", "  let q = spawn own(token: move token);"] },
   { what := "moved parameter whose field its function's own requirement bounds", alike := true, body := []

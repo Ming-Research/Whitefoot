@@ -87,21 +87,14 @@ private theorem finishStart {e r : P} {args : List (String × Held)} {dest : Opt
   · exact destList hd p hp
   · exact argPlaces h p hp
 
-private theorem finishExit {ends : List Root} {rel : List (Place × (Owned → List ObjId))} {next : P}
-    (he : ∀ r ∈ ends, ({ root := r, path := [] } : Place).outsideCopies = true)
+private theorem finishExit {ends : List String} {rel : List (Place × (Owned → List ObjId))} {next : P}
     (hr : ∀ e ∈ rel, e.1.outsideCopies = true) : RowPlain (.finish (.scopeExit ends rel next)) := by
   refine .finish ?_ rfl
-  have all : ∀ p ∈ ends.map (fun r => ({ root := r, path := [] } : Place)) ++ rel.map (·.1),
-      p.outsideCopies = true := by
-    intro p hp
-    rcases List.mem_append.mp hp with hp | hp
-    · obtain ⟨r, hr', rfl⟩ := List.mem_map.mp hp
-      exact he r hr'
-    · obtain ⟨e, he', rfl⟩ := List.mem_map.mp hp
-      exact hr e he'
   simp only [Control.outsideCopies, Control.places, Control.passes, List.flatMap_nil, List.append_nil,
     Bool.and_true]
-  exact List.all_eq_true.mpr all
+  refine List.all_eq_true.mpr fun p hp => ?_
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hp
+  exact hr e he
 
 private theorem finishDest {ctl : Control P} {dest : Place} (places : ctl.places = [dest])
     (passes : ctl.passes = []) (kind : ctl.readsInputs = false)
@@ -479,19 +472,13 @@ private theorem same {rel left : List (Place × (Owned → List ObjId))}
 
 private theorem plain_edge (hf : FnNames f) (rd : ReaderNames prm src) {fromPos : SPos} {ph : Nat}
     {established : List String} {target : Option Arrival} {first : List (Place × (Owned → List ObjId))}
-    {own : List String} (est : NamesPlain established) (owes : ∀ e ∈ first, e.1.outsideCopies = true)
-    (ending : NamesPlain own) :
+    {own : List String} (est : NamesPlain established) (owes : ∀ e ∈ first, e.1.outsideCopies = true) :
     RowPlain (edge mk prm posInfo f act fromPos ph established target first own) := by
   unfold edge
   split
   · exact .outside _
   · have gone : ∀ q k, NamesPlain (leavingRootsBy posInfo f fromPos ph q k established) :=
       fun _ _ => leaving_plain hf est
-    have ends : ∀ q k, ∀ r ∈ (own ++ leavingRootsBy posInfo f fromPos ph q k established).map (Root.binding act),
-        ({ root := r, path := [] } : Place).outsideCopies = true := by
-      intro q k r hr
-      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hr
-      exact binding_plain ((List.mem_append.mp hx).elim (ending x) (gone q k x))
     have releases : ∀ pt names, NamesPlain names → ∀ e ∈ first ++ prm.release pt act names,
         e.1.outsideCopies = true :=
       fun _ _ plain e he => (List.mem_append.mp he).elim (owes e) (rd.release _ _ _ plain e)
@@ -499,13 +486,10 @@ private theorem plain_edge (hf : FnNames f) (rd : ReaderNames prm src) {fromPos 
     split
     · exact .finish rfl rfl
     · first
-        | exact finishExit (ends _ _) (releases _ _ (gone _ _))
-        | exact finishExit (ends _ _) (same (releases _ _ (gone _ _)) (by assumption))
+        | exact finishExit (releases _ _ (gone _ _))
+        | exact finishExit (same (releases _ _ (gone _ _)) (by assumption))
 
 private theorem noNames : NamesPlain [] := fun _ mem => by cases mem
-
-private theorem noEnds : ∀ r ∈ ([] : List Root), ({ root := r, path := [] } : Place).outsideCopies = true :=
-  fun _ mem => by cases mem
 
 private theorem displaced_plain : PlainName displacedName := plainName_of (by decide +kernel)
 
@@ -534,18 +518,6 @@ private theorem return_plain (hf : FnNames f) {s : Tree} {pos : SPos} {ph at_ : 
   rcases List.mem_append.mp hx with hx | hx
   · exact takenIf (c := (at_ == 1 || (at_ == 9 && (atomicAround f.body pos).isNone)) = true) x hx
   · exact pointScope_plain hf pos ph x (List.mem_filter.mp hx).1
-
-private theorem endsPlain {names : List String} (h : NamesPlain names) : ∀ r ∈ names.map (Root.binding act),
-    ({ root := r, path := [] } : Place).outsideCopies = true := by
-  intro r hr
-  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hr
-  exact binding_plain (h x hx)
-
-private theorem resultEnds {pos : SPos} : ∀ r ∈ [(Place.binding act (hiddenName "result" pos)).root],
-    ({ root := r, path := [] } : Place).outsideCopies = true := by
-  intro r hr
-  obtain rfl := List.mem_singleton.mp hr
-  exact binding_plain (hidden _ _)
 
 private theorem noReleases : ∀ e ∈ ([] : List (Place × (Owned → List ObjId))), e.1.outsideCopies = true :=
   fun _ mem => by cases mem
@@ -749,8 +721,7 @@ local macro "dests_plain" : tactic => `(tactic|
     | exact resultDests
     | exact listDests (by assumption))
 
-/-- Close that the bindings an edge establishes, or a statement ends, have
-plain names. -/
+/-- Close that the bindings an edge establishes have plain names. -/
 local macro "names_plain" : tactic => `(tactic|
   lightly first
     | exact noNames
@@ -779,7 +750,7 @@ private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : 
     RowPlain (stmtRow mk prm src posInfo pt act f pi) := by
   have fns : Fns src := rd.source
   simp only [stmtRow]
-  refine plain_ite (plain_edge hf rd taken_plain noReleases noNames) ?_
+  refine plain_ite (plain_edge hf rd taken_plain noReleases) ?_
   -- Each alternative first matches the row's head without unfolding, so that
   -- one that does not apply fails at once.
   repeat' first
@@ -787,21 +758,19 @@ private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : 
     | (with_reducible refine finishing ?_
        first
          | with_reducible exact finishRet
-         | with_reducible exact finishExit (endsPlain (return_plain hf)) (rd.release _ _ _ (return_plain hf))
-         | with_reducible exact finishExit noEnds noReleases
+         | with_reducible exact finishExit (rd.release _ _ _ (return_plain hf))
+         | with_reducible exact finishExit noReleases
          | exact finishJoinOne (by place_plain)
          | exact finishStart (by lightly assumption) (by dest_plain)
-         | exact finishExit noEnds (oneRelease (by place_plain))
-         | exact finishExit resultEnds (oneRelease (by place_plain))
-         | exact finishExit (endsPlain (return_plain hf)) (rd.release _ _ _ (return_plain hf))
+         | exact finishExit (oneRelease (by place_plain))
+         | exact finishExit (rd.release _ _ _ (return_plain hf))
          | exact finishBegin rfl
          | exact .finish rfl rfl
          | dsimp only
          | split)
-    | (with_reducible refine plain_edge hf rd ?_ ?_ ?_
+    | (with_reducible refine plain_edge hf rd ?_ ?_
        · names_plain
-       · owed_plain
-       · names_plain)
+       · owed_plain)
     | (with_reducible refine plain_callRow hs ?_ ?_
        · exact call fns (by lightly assumption) (by tree_clean)
        · dests_plain)
@@ -858,7 +827,7 @@ private theorem holdRow_plain (rd : ReaderNames prm src) {pt : SourcePt} {pi : P
     induction held with
     | nil =>
       simp only [holdAll]
-      exact finishExit noEnds places
+      exact finishExit places
     | cons entry _ ih =>
       obtain ⟨x, a⟩ := entry
       simp only [holdAll]

@@ -172,7 +172,7 @@ theorem ret_member {r : List Owned} (member : st.member = true)
 
 /-- A scope exit goes on at its successor, owing the releases it names
 through the strand's redirects. -/
-theorem scopeExit_exact {ends : List Root} {rel : List (Place × (Owned → List ObjId))} {next : P}
+theorem scopeExit_exact {ends : List String} {rel : List (Place × (Owned → List ObjId))} {next : P}
     (h : applyControl env m1 st f callers (.scopeExit ends rel next) accs eff = .next m₂ e) :
     m₂.strands = setL m1.strands { st with
       frames := { f with point := next } :: callers,

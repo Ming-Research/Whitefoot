@@ -284,7 +284,7 @@ theorem control {env : Env} {fs fs₂ : List (Frame P)} {accs accs₂ : List Acc
     case isFalse => cases stepW
     cases stepU
     cases stepW
-    cases he : ends.isEmpty
+    cases he : (ends.map (Root.binding f.act)).isEmpty
     · simp only [Bool.false_eq_true, ↓reduceIte]
       refine noteSet S ?_ _ _
       intro k hk x eq

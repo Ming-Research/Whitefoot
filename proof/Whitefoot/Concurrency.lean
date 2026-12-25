@@ -414,7 +414,7 @@ def Control.places {P : Type} : Control P → List Place
   | .create _ _ _ dest _ => [dest]
   | .share _ dest _ => [dest]
   | .close handle dest _ => [handle, dest]
-  | .scopeExit ends rel _ => ends.map (fun r => ({ root := r, path := [] } : Place)) ++ rel.map (·.1)
+  | .scopeExit _ rel _ => rel.map (·.1)
   | .atomicBegin _ _ _ => []
   | .atomicEnd _ => []
   | .host _ _ _ dest writes _ => dest :: writes
