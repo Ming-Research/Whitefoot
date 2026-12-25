@@ -361,9 +361,10 @@ program execution.
   to rebuild among those of the checked commit's history, or else of main's.
   Fast checks keep their cold or broad builds, a failed one with the modules it
   finished, a stopped one of any size, and a passed one that started from a
-  failed one, and `proof.yml` keeps a passed build of a run on main's ref, the
-  check of a commit to merge included, but not a check before its turn. Formal
-  checks start only from builds `proof.yml` kept.
+  failed one; a newer one deletes those of the same work that it supersedes.
+  `proof.yml` keeps a passed build of a run on main's ref, the check of a commit
+  to merge included, but not a check before its turn. Formal checks start only
+  from builds `proof.yml` kept.
   Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports

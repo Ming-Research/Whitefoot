@@ -1,5 +1,7 @@
 mod acceptance;
 mod behavior;
+#[cfg(test)]
+pub(crate) use behavior::counted as instance_work;
 mod boundary_names;
 mod cleanup;
 mod contract_reads;

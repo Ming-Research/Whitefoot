@@ -330,7 +330,7 @@ The backend tests of indexed marks and fields and the conformance walk's accept 
 - rejected: an agent proposed dropping the explicit verifier calls and relying on clang rejecting invalid IR when it builds the executable; the owner rejected it, because that coverage depends on how the host clang was built and its message is cut from the CI result.
 
 ### decision lean-builds-start-from-the-closest-history
-Lean checks start from their history's kept build, else main's, with least to rebuild; kept: passed formal (not precheck), and cold, wide, stopped or resumed fast; formal checks read only formal ones.
+Lean checks start from history's kept build, else main's, least to rebuild; kept: passed formal (not precheck), each work's newest cold, wide, stopped or resumed fast; formal checks read only formal.
 - replaced: Trying exact main, exact work, the work's newest, then main's newest build in fast checks was on main; the architect changed it for the owner, because a check rebuilt for 1,799 s what main's own build already held (data: `research/investigations/test-economy/lean-build-starts.md`).
 - replaced: Saving no build of the engine's merge check was on main; the architect changed it for the owner, because works that merged main rebuilt the same tree for about an hour until a check of main saved one (data: `research/investigations/test-economy/lean-build-starts.md`).
 - rejected: an agent proposed saving the merge check's build but keeping the fixed order; the architect rejected it for the owner, because a work that merged main would still pick its own older build and rebuild main's changes (data: `research/investigations/test-economy/lean-build-starts.md`).
@@ -340,6 +340,9 @@ Lean checks start from their history's kept build, else main's, with least to re
 - replaced: Keeping one failed build per tree, a small one never, was on main; the architect changed it for the owner, because a second stop on the same sources lost its progress and a stopped build has to resume.
 - replaced: Keeping no small passed fast build, one resumed from a failed build included, was on main; the architect changed it for the owner, because every later check started from the failed one and built the rest again.
 - replaced: Saving Lean builds only from main was on main; the owner changed it, because fast checks rebuilt the same modules when a work changed a common import (data: `research/investigations/test-economy/proof-build-cache.md`).
+- replaced: Keeping every wide fast build until eviction was on main; the architect changed it for the owner, because newer ones of the same work made most useless while they filled a cache held at 30 GB and 5 USD a month (data: `research/investigations/lean-cache-size/README.md`).
+- rejected: an agent proposed keeping no passed fast build, needing no token that deletes; the architect rejected it for the owner, because it rebuilds more and a work returning hours later has no build of its own (data: `research/investigations/lean-cache-size/README.md`).
+- rejected: an agent proposed both deleting superseded builds and keeping no passed fast one; the architect rejected it for the owner, because it loses passed builds too, for fewer saves (data: `research/investigations/lean-cache-size/README.md`).
 
 ### decision fast-lean-build-has-its-own-time-limit
 A Lean build stops at the later of 21 (fast) or 30 minutes and budget plus 5 (40 from nothing with no estimate), by minute 75 of 90; other stages at 15 or 30, by 80; none follows a stopped build.

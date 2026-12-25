@@ -203,7 +203,7 @@ theorem row_events (inv : FrameStep.Inv u) (step : stepBy c env.solo u z = some 
       rw [hfr]
     have R := (FrameStep.frameWalk c env.solo z).controls (FrameStep.Rel.refl relU.now) lookM hfr ctlT tid
       hp rfl originM rfl modeT rfl (fun _ hall => own_execRow_finishes _ hall rowT) active
-      rfl rfl (fun _ => rfl) hp modeT
+      rfl rfl (fun _ => rfl) hp modeT rfl
     rw [eqU]
     exact R.trace
   exact ⟨store, evs, ctl, m₂, e, rowT, ctlT, eqU, ReplayAccess.rowSeen inv.record toEnd⟩
