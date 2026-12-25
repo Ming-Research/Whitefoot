@@ -553,3 +553,25 @@ theorem joinFrozenAgree : JoinFrozenAgree := by
     · exact JoinFrozen.outsideCase roots inputs toStart toAfter hyo hp liveN pre liveU hout
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.JoinFrozen
+export Kernel (stepsAlone_mono)
+export Kernel.ObjectPlaces (mem_stepEvents deadAlong liveBack)
+export Kernel.StorePut (overlaps_root)
+end Kernel.JoinFrozen
+
+theorem Kernel.JoinFrozen.agrees_refl : type_of% @Kernel.PlaceFrame.same := @Kernel.PlaceFrame.same
+
+theorem Kernel.JoinFrozen.eventsSplit :
+    type_of% @Kernel.ObjectPlaces.eventsAppend := @Kernel.ObjectPlaces.eventsAppend
+
+theorem Kernel.JoinFrozen.overlaps_false :
+    type_of% @Kernel.ov_overlaps_of_root := @Kernel.ov_overlaps_of_root
+
+theorem Kernel.JoinFrozen.get_nil : type_of% @Kernel.Store.get?_root := @Kernel.Store.get?_root

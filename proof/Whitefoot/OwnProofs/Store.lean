@@ -272,13 +272,13 @@ theorem ov_covers_iff {p q : Place} : p.covers q = true ↔ q.root = p.root ∧ 
 theorem ov_covers_refl (p : Place) : p.covers p = true :=
   ov_covers_iff.mpr ⟨rfl, ⟨[], List.append_nil _⟩⟩
 
-theorem ov_nodup_map_on {α β : Type} {g : α → β} : ∀ {l : List α}, (∀ a ∈ l, ∀ b ∈ l, g a = g b → a = b) →
+theorem nodup_map_on {α β : Type} {g : α → β} : ∀ {l : List α}, (∀ a ∈ l, ∀ b ∈ l, g a = g b → a = b) →
     l.Nodup → (l.map g).Nodup
   | [], _, _ => List.nodup_nil
   | a :: l, hg, h => by
     obtain ⟨h1, h2⟩ := List.nodup_cons.1 h
     rw [List.map_cons, List.nodup_cons]
-    refine ⟨fun hm => ?_, ov_nodup_map_on (fun x hx y hy => hg x (List.mem_cons_of_mem _ hx) y
+    refine ⟨fun hm => ?_, nodup_map_on (fun x hx y hy => hg x (List.mem_cons_of_mem _ hx) y
       (List.mem_cons_of_mem _ hy)) h2⟩
     obtain ⟨b, hb, e⟩ := List.mem_map.1 hm
     have := hg b (List.mem_cons_of_mem _ hb) a List.mem_cons_self e

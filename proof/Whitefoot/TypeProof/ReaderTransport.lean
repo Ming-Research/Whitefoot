@@ -456,3 +456,12 @@ theorem scopes_fields (fmt : SourceFormat p) (sp : Supply p m) {n : ModId} {f : 
 end Types
 
 end Kernel.L3.ModuleInput
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.L3.ModuleInput.scope_binding :
+    type_of% @Kernel.L3.FullArguments.scopeOf_decl := @Kernel.L3.FullArguments.scopeOf_decl

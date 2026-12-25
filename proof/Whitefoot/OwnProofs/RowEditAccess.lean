@@ -431,3 +431,17 @@ theorem write_primitive {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty
     exact primitive_no_cover prim ha hb'
 
 end Kernel.RowEditAccess
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.RowEditAccess
+theorem invalidate_survives {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (a : AState Ty)
+    (e : InvEv (Loc Ty) String) (why : String) (h : Holder Ty)
+    (valid : h.invalid = none) (kept : h ∈ (a.invalidate c e why).holders) :
+    h ∈ a.holders ∧ ∀ l ∈ h.targets, invalidates (staticRel c) e l = false := by
+  intros; apply @Kernel.Joins.mem_invalidate <;> assumption
+end Kernel.RowEditAccess

@@ -650,3 +650,11 @@ theorem standsHere (reach : Reaches c env (Machine.start c) u) (step : stepAt c 
 
 end MemberOutside
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.MemberOutside.runs : type_of% @Kernel.running_of_stepAt := @Kernel.running_of_stepAt

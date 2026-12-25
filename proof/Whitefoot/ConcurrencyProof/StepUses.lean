@@ -1135,3 +1135,15 @@ theorem eventAt {P : Type} {R : List EvKind → EvKind → Prop} {m n : Machine 
 
 end StepUses
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.StepUses.row_seen :
+    type_of% @Kernel.FrameReads.access_kind := @Kernel.FrameReads.access_kind
+
+theorem Kernel.StepUses.admitted_state :
+    type_of% @Kernel.ObjectPlaces.admittedState := @Kernel.ObjectPlaces.admittedState

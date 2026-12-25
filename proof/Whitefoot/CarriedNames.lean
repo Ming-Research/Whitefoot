@@ -361,3 +361,14 @@ theorem fst_mem_of_mem_zip {α β : Type} {l₁ : List α} {l₂ : List β} {q :
 
 end Carry
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.Carry
+theorem contains_iff {A : List String} {x : String} : A.contains x = true ↔ x ∈ A :=
+  List.contains_iff_mem
+end Kernel.Carry

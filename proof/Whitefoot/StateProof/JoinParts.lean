@@ -997,3 +997,20 @@ theorem joinKeepsCovered_of (hB : JoinBoundsHold) (_ : TransfersExtend) : JoinKe
 
 end StateProof
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+section
+namespace Kernel.StateProof.Parts
+open Bounds Extend
+theorem frame_nodes {σ : StateSetting} {S T : State σ} (h : S.nodes = T.nodes) (v : SValuation)
+    (entry now : Store)
+    (history : σ.History) :
+    frameOf σ S (evalAll σ v S) entry now history = frameOf σ T (evalAll σ v T) entry now history := by
+  intros; apply @Kernel.StateProof.frameOf_of_nodes <;> assumption
+end Kernel.StateProof.Parts
+end

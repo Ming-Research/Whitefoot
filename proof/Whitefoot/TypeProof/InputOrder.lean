@@ -521,3 +521,15 @@ theorem sites_of (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansion
       omega
 
 end Kernel.L3.ModuleInput
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.L3.ModuleInput.nodup_map_inj :
+    type_of% @Kernel.nodup_map_of_inj := @Kernel.nodup_map_of_inj
+
+theorem Kernel.L3.ModuleInput.flatMap_congr' :
+    type_of% @Kernel.EntryChange.flatMap_agree := @Kernel.EntryChange.flatMap_agree

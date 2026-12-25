@@ -1278,3 +1278,27 @@ theorem cert_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (facts : E
     exact ⟨evs, sv, fun sa hs _ => ans sa hs⟩
 
 end Kernel.RowEditEvents
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.RowEditEvents
+export Kernel (AllRead allRead_resolveAccesses)
+end Kernel.RowEditEvents
+
+theorem Kernel.RowEditEvents.isOwn_decl :
+    type_of% @Kernel.RowOwners.own_decl := @Kernel.RowOwners.own_decl
+
+theorem Kernel.RowEditEvents.AllRead.single :
+    type_of% @Kernel.AllRead.single := @Kernel.AllRead.single
+
+theorem Kernel.RowEditEvents.machine_tempName :
+    type_of% @Kernel.machineName_tempName := @Kernel.machineName_tempName
+
+theorem Kernel.RowEditEvents.AllRead.nil : type_of% @Kernel.AllRead.nil := @Kernel.AllRead.nil
+
+theorem Kernel.RowEditEvents.AllRead.append :
+    type_of% @Kernel.AllRead.append := @Kernel.AllRead.append

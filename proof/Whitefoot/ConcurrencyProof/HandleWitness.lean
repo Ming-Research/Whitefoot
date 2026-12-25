@@ -432,3 +432,17 @@ theorem seen_then (uses : StatementUsesOrdered) (t : Turn c env J V den m m' src
 
 end HandleOrder
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.HandleOrder
+export Kernel.StrandLocal (covers_root)
+export Kernel (at_longer)
+end Kernel.HandleOrder
+
+theorem Kernel.HandleOrder.roots_eq :
+    type_of% @Kernel.StorePut.overlaps_root := @Kernel.StorePut.overlaps_root

@@ -1269,3 +1269,12 @@ theorem actsExtend : ActsExtend := by
   exact ⟨h.1.extends, h.2.wellFormed⟩
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.StateProof.Extend.canon_of_free :
+    type_of% @Kernel.StateProof.ValueActs.canon_unaliased := @Kernel.StateProof.ValueActs.canon_unaliased

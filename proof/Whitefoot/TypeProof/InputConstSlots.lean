@@ -832,3 +832,24 @@ theorem moduleConstantReports : ModuleConstantReports :=
       L3.ModuleInput.constants_transport C L E T O hm⟩
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.L3.ModuleInput.idx_mem :
+    type_of% @Kernel.L3.BindingProjection.mem_of_indexed := @Kernel.L3.BindingProjection.mem_of_indexed
+
+theorem Kernel.L3.ModuleInput.indexed_map :
+    type_of% @Kernel.EntryChange.indexedMap := @Kernel.EntryChange.indexedMap
+
+section
+namespace Kernel.L3.ModuleInput
+open Modules (ModId FileId DeclRef DeclView Generic)
+theorem zip_map_right' {α β : Type} (g : α → β) :
+    ∀ (ns : List Nat) (l : List α), ns.zip (l.map g) = (ns.zip l).map fun x => (x.1, g x.2) := by
+  intros; exact List.zip_map_right ..
+end Kernel.L3.ModuleInput
+end

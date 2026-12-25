@@ -285,3 +285,17 @@ theorem ExitOthers.stackAgrees_of_unread {C P Ty : Type} [Code C P] [DecidableEq
     (val_of_kept (R := R) reach.1 reach.2.2.1 step hother hother' hfr) old
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.ExitOthers
+export Kernel.Machine (afterRow_strand? emit_strand?)
+export Kernel (commit_strand?)
+end Kernel.ExitOthers
+
+theorem Kernel.ExitOthers.strand_id :
+    type_of% @Kernel.Machine.strand?_id := @Kernel.Machine.strand?_id

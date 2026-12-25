@@ -1621,3 +1621,31 @@ theorem drops_acts (s : Store) (acts : List ActId) (a : ActId) :
     simp [Store.dropActivation, and_assoc]
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.PlaceFrame
+export Kernel.SelfTransfer.TransferRow (trace_note)
+export Kernel.Store (put_acts)
+end Kernel.PlaceFrame
+
+theorem Kernel.PlaceFrame.counts_ne :
+    type_of% @Kernel.StepWalk.counts_setCounts_other := @Kernel.StepWalk.counts_setCounts_other
+
+theorem Kernel.PlaceFrame.width : type_of% @Kernel.Parts.length_set := @Kernel.Parts.length_set
+
+theorem Kernel.PlaceFrame.snoc_inj : type_of% @Kernel.Lineage.sameEdge := @Kernel.Lineage.sameEdge
+
+theorem Kernel.PlaceFrame.counts_eq :
+    type_of% @Kernel.StepWalk.counts_setCounts := @Kernel.StepWalk.counts_setCounts
+
+theorem Kernel.PlaceFrame.write_mem :
+    type_of% @Kernel.FrameStep.access_mem_ofWrite := @Kernel.FrameStep.access_mem_ofWrite
+
+theorem Kernel.PlaceFrame.bind_acts : type_of% @Kernel.bindArgs_acts := @Kernel.bindArgs_acts
+
+theorem Kernel.PlaceFrame.at?_append : type_of% @Kernel.ov_at?_append := @Kernel.ov_at?_append

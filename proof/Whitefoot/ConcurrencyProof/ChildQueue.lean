@@ -519,3 +519,29 @@ theorem shape_step {env env' : Env} {x x' : Machine P} {s : StrandId} (rec : x.r
 
 end ChildEvents
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.ChildEvents
+export Kernel.PlaceFrame (emit_trace)
+end Kernel.ChildEvents
+
+theorem Kernel.ChildEvents.strand?_emit :
+    type_of% @Kernel.Machine.emit_strand? := @Kernel.Machine.emit_strand?
+
+theorem Kernel.ChildEvents.strand?_setStrand :
+    type_of% @Kernel.strand?_setStrand_found := @Kernel.strand?_setStrand_found
+
+section
+namespace Kernel.ChildEvents
+open ReplaySides
+theorem afterRow_strand? {P : Type} (m : Machine P) (s : StrandId) (store : Store)
+    (evs : List RowEvent) :
+    (m.afterRow s store evs).strand? = m.strand? :=
+  funext fun _ => m.afterRow_strand? s store evs _
+end Kernel.ChildEvents
+end

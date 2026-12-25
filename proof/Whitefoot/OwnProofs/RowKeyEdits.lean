@@ -227,7 +227,7 @@ theorem compare_under (d : RowContext C P Ty) {v : Valuation} (vals : KeyVals (d
     (roots : ∀ name, rootSel now d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name))
     (held : heldWellFormed now d.f.act = true)
     (opened : StatesOpened d.context.body d.m.store now d.f.act) : CompareAt d.context v d.m.store now d.f.act :=
-  rowComparisonSound Ty d.context v d.m.store now d.f.act (RowEditAccess.lawful d.toRowRun) (entry_held d) held roots
+  rowComparisonSound Ty d.context v d.m.store now d.f.act d.toRowRun.lawful (entry_held d) held roots
     (answers_under d vals) (comparisons_under d v now opened)
 
 /-! ## The location of an access names no key set's identity -/
@@ -368,7 +368,7 @@ theorem reads_after (x : RowAccess d.toRowRun) {v : Valuation} {G : TargetMap} {
     rw [RowKept.root_known]
     exact rooted n)
   obtain ⟨holds, typed, below⟩ := RowEdit.selection_kept (w := keySelection q l) (G := G.atKey q)
-    (RowEditAccess.lawful d.toRowRun) wf x.advance (deref_free reads.known) (suffix_resolved reads) rfl root tests
+    d.toRowRun.lawful wf x.advance (deref_free reads.known) (suffix_resolved reads) rfl root tests
     reads.selects reads.typed reads.below classified
   refine ⟨reads.known, reads.suffix, holds, typed, below, ?_⟩
   rw [RowEdit.address_kept x.advance (.inr misses)]
@@ -441,7 +441,7 @@ theorem edit_keeps (events : d.node.evs = pre ++ e :: post)
   have answers := cert l' hl'
   have place := RowEditAccess.answered_place atEvent cert nonread
   obtain ⟨tq, typedQ, _⟩ := reads_typed reads
-  have law := RowEditAccess.lawful d.toRowRun
+  have law := d.toRowRun.lawful
   have apart : ∀ {l0 : Loc Ty} {y0 : Sel} {a : Place}, l0.selectsUnder d.R.tc v x.before d.f.act (G.atKey q) y0 →
       a ∈ y0.places → mayPrefixOrSelf d.R.tc d.context.proves l0 k.selector = false → a.covers q = false :=
     fun h0 ha static => ((compare.2 _ _ _ _ _ h0 key).2.1 static).1 _ ha q (by simp [Sel.places])
@@ -510,7 +510,7 @@ theorem window_apart {p : RPlace Ty} {dest : String} (take : d.toRowRun.TakeAcce
   have named := node_named d.toRowRun _ (show Ev.pop p dest ∈ d.node.evs by rw [events]; simp)
   have plain := SelectorIdentities.resolved (prefix_separate d.toRowRun boundary.1)
     (SelectorIdentities.headName_place named (List.mem_singleton_self p)) l hl
-  have cells := RowEditAccess.lawful d.toRowRun
+  have cells := d.toRowRun.lawful
   have answers := answers_under d vals
   have comp := compare_under d vals roots held (StatesApart.at_boundary d boundary)
   have f : RowComparison.Facts d.R.tc d.context.proves v d.m.store s d.f.act :=
@@ -658,4 +658,14 @@ theorem event_keeps (events : d.node.evs = pre ++ e :: post) (boundary : d.bound
 
 end
 end
+end Kernel.RowKeyEdits
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.RowKeyEdits
+export Kernel.RowShares (operand_place)
 end Kernel.RowKeyEdits

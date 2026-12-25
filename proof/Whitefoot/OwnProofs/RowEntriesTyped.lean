@@ -550,3 +550,15 @@ theorem rowEntriesTyped_of_tails (tails : RowTailSelections) : RowEntriesTyped :
 theorem rowEntriesTyped : RowEntriesTyped := rowEntriesTyped_of_tails rowTailSelections
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.EntriesTyped.occupied :
+    type_of% @Kernel.FirstEvent.owned_fit := @Kernel.FirstEvent.owned_fit
+
+theorem Kernel.EntriesTyped.find_arg :
+    type_of% @Kernel.SelfTransfer.Handoff.arg_index := @Kernel.SelfTransfer.Handoff.arg_index

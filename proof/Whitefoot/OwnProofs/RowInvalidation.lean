@@ -231,7 +231,7 @@ theorem keeps_binding_write {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {
         exact states z hr (Root.binding.inj eq).2
       | binding z => exact trivial
       | constant z => exact trivial
-  have words := (RowEdit.rowEditKnown (RowEditAccess.lawful d.toRowRun) wf x.advance hd binds tests known
+  have words := (RowEdit.rowEditKnown d.toRowRun.lawful wf x.advance hd binds tests known
     (Or.inr (Or.inl whole))).1
   exact ⟨tests, words, RowEditClass.slot_words_kept (Or.inr (Or.inl whole)) proper apart.2⟩
 
@@ -387,4 +387,14 @@ theorem rowInvalidationSound : RowInvalidationSound := by
   · exact keeps_unwritten survives selected read atEvent facts nonread writes
   · exact keeps_written survives free selected read atEvent facts nonread writes
 
+end Kernel.RowInvalidation
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.RowInvalidation
+export Kernel.RowRun (record_access)
 end Kernel.RowInvalidation

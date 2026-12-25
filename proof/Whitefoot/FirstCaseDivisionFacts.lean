@@ -882,3 +882,11 @@ theorem unguardedDivision_standInRejects :
   decide +kernel
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.Val.ofOwned_eq_int : type_of% @Kernel.rel_ofOwned_int := @Kernel.rel_ofOwned_int

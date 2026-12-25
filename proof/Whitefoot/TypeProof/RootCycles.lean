@@ -603,3 +603,14 @@ theorem rootCycleTransfer_of (below : LayoutCyclesBelow) (sources : ModuleReport
     cases staged
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.L3.RootCycles.ty_beq_self : type_of% @Kernel.L3.same_type := @Kernel.L3.same_type
+
+theorem Kernel.L3.RootCycles.ty_beqList_self :
+    type_of% @Kernel.L3.same_types := @Kernel.L3.same_types

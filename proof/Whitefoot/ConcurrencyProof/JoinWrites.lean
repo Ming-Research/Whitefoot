@@ -1209,3 +1209,15 @@ theorem newStrands [Code C P] {c : C} {env : Env} {u v : Machine P} {src : StepS
 
 end JoinWrites
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.JoinWrites.setMem :
+    type_of% @Kernel.StepWalk.setStrand_mem := @Kernel.StepWalk.setStrand_mem
+
+theorem Kernel.JoinWrites.resultsNone :
+    type_of% @Kernel.joinResults_none := @Kernel.joinResults_none

@@ -112,3 +112,11 @@ theorem ev_facts (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
 end Program
 
 end Kernel.RowEditEvents
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.RowEditEvents.node_at : type_of% @Kernel.RowRun.nodeAtRow := @Kernel.RowRun.nodeAtRow

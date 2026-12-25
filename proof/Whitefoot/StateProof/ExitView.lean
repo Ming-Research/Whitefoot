@@ -1732,3 +1732,14 @@ theorem onRoute_models (hl : StateLaws σ) {sig : EntrySig σ} {st : State σ} {
 
 end ExitProof
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.ExitProof.has_of_node? : type_of% @Kernel.has_eq_of_node? := @Kernel.has_eq_of_node?
+
+theorem Kernel.ExitProof.roots_isVer :
+    type_of% @Kernel.StateProof.rootVer_isVer := @Kernel.StateProof.rootVer_isVer

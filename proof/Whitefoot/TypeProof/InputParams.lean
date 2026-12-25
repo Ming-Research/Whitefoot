@@ -298,3 +298,24 @@ theorem input_params {pr : Modules.Params} {l3 : L3Params} (hs : SourceFormat p)
       exact hd'
 
 end Kernel.L3.ModuleInput
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.L3.ModuleInput.paramsInList_eq :
+    type_of% @Kernel.L3.paramsInList_eq := @Kernel.L3.paramsInList_eq
+
+section
+namespace Kernel.L3.ModuleInput
+open Modules (ModId FileId DeclView DeclRef TyW WTok Site)
+open FixedPoint (FieldParams)
+open PartTypes (header_types)
+theorem read_view_decls {p : Modules.Program} (hs : SourceFormat p) (m : ModId) (x : FileId)
+    {d : DeclView}
+    (h : d ∈ ((read p m).program.view x).decls) : d ∈ (p.view x).decls := by
+  intros; apply @Kernel.L3.ModuleInput.view_sub <;> assumption
+end Kernel.L3.ModuleInput
+end

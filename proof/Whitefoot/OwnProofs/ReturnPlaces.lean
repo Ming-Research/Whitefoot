@@ -244,7 +244,7 @@ theorem row_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : Vacant m.s
         cases value
       · cases v with
         | ref | range => rfl
-        | owned v => exact RowOwners.primitive_quiet (RowEditAccess.lawful d.toRowRun) prim (shape v value)
+        | owned v => exact RowOwners.primitive_quiet d.toRowRun.lawful prim (shape v value)
 
 /-- A place in a state that a frame writes on its return is in a state its
 strand holds. -/

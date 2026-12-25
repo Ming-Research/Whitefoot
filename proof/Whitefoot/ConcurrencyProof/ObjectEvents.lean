@@ -206,3 +206,19 @@ theorem liveBack (roots : ObjectRootSteps) {env' : Env} {a x y : Machine P} {o :
 
 end ObjectPlaces
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.ObjectPlaces
+theorem tracePrefix {C P : Type} [Code C P] {c : C} {env env' : Env} {m n : Machine P}
+    (reach : Reaches c env (Machine.start c) m) (path : Reaches c env' m n) :
+    m.trace.toList <+: n.trace.toList := by
+  have law : StepLaw (P := P) c := stepLaw c
+  have ok := (along law (initial (P := P) c (o := ([], 0)) (r := .frozen ([], 0))
+    (Or.inl rfl)) reach).1
+  exact tracePrefixFrom law ok path
+end Kernel.ObjectPlaces

@@ -848,3 +848,12 @@ theorem constantsHeld_reached {Ty : Type} [Code C P] {c : C} {env : Env} {tc : T
   constantsHeld_same (reaches_keeps_constants hr).1 h
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.ConstantsKept.mem_setStrand :
+    type_of% @Kernel.StepWalk.setStrand_mem := @Kernel.StepWalk.setStrand_mem

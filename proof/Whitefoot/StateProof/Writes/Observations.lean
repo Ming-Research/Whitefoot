@@ -1434,3 +1434,17 @@ theorem range_terminal (laws : StateLaws σ) (i : String → Option Int) {ty e :
 end Writes
 end StateProof
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.StateProof.Writes
+theorem words_eq {D D' : List ObservedPart} {m m' : ObservedPart} {R R' : List ObservedPart}
+    (hD : ∀ x ∈ D, x.descriptor = true) (hD' : ∀ x ∈ D', x.descriptor = true)
+    (hm : m.descriptor = false)
+    (hm' : m'.descriptor = false) (h : D ++ m :: R = D' ++ m' :: R') : D = D' ∧ m = m' ∧ R = R' :=
+  split_desc _ _ _ _ _ _ hD hD' hm hm' h
+end Kernel.StateProof.Writes

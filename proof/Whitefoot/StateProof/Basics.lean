@@ -4275,3 +4275,28 @@ theorem call6RejectsContradictoryRoute : Call6RejectsContradictoryRoute := by
     · cases hf
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.StateProof
+export Kernel.Owned (setAt_reads)
+end Kernel.StateProof
+
+theorem Kernel.StateProof.get?_lt : type_of% @Kernel.rel_parts_get?_lt := @Kernel.rel_parts_get?_lt
+
+namespace Kernel.StateProof
+theorem mem_of_lookup {β : Type} {x : String} {b : β} :
+    ∀ (l : List (String × β)), l.lookup x = some b → (x, b) ∈ l := by
+  intros; apply @Kernel.RelSubst.mem_of_lookup <;> assumption
+
+theorem lookup_filter_ne {β : Type} (r x : String) (hx : x ≠ r) :
+    ∀ (l : List (String × β)), (l.filter (·.1 != r)).lookup x = l.lookup x := by
+  intros; apply @Kernel.RelSubst.lookup_filter_ne <;> assumption
+
+theorem mem_of_getElem? {α : Type} : ∀ (l : List α) (k : Nat) (a : α), l[k]? = some a → a ∈ l := by
+  intros; apply List.mem_of_getElem? <;> assumption
+end Kernel.StateProof

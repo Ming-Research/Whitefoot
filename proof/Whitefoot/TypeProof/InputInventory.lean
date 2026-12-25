@@ -268,3 +268,18 @@ theorem type8Faults_eq {t : Ty} (h : Known key t) (position : Option String) (si
   simp only [type8Faults, type8Fault_eq A h, argumentForms_eq A h]
 
 end Kernel.L3.InputInventory
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.L3.InputInventory.find?_congr' :
+    type_of% @Kernel.EntryChange.find?_agree := @Kernel.EntryChange.find?_agree
+
+theorem Kernel.L3.InputInventory.placeSumsList_eq_map :
+    type_of% @Kernel.L3.FixedPoint.placesMap := @Kernel.L3.FixedPoint.placesMap
+
+theorem Kernel.L3.InputInventory.flatMap_congr' :
+    type_of% @Kernel.EntryChange.flatMap_agree := @Kernel.EntryChange.flatMap_agree

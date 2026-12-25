@@ -370,3 +370,15 @@ theorem grammarStrongLL2OfData : GrammarDataLiteral → GrammarStrongLL2 := by
   exact ⟨⟨⟨hf, hl⟩, c.refs⟩, c.no_conflicts hF hL⟩
 
 end Kernel.TablesProof
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.TablesProof
+theorem mem_of_listIndex_lt (m : String) : ∀ names : List String,
+    listIndex m names < names.length → m ∈ names := by
+  intros; apply Kernel.mem_of_listIndex_lt <;> assumption
+end Kernel.TablesProof

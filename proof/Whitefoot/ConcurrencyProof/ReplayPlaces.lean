@@ -288,3 +288,16 @@ theorem stackBack {current s t : Strand P} {rest : List (Frame P)}
 
 end ReplayPlaces
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.ReplayPlaces
+export Kernel.ReplaySteps (checkedControl rootsApart copyRootEq copyOutside)
+end Kernel.ReplayPlaces
+
+theorem Kernel.ReplayPlaces.redirectOf :
+    type_of% @Kernel.Strand.reach_redirect := @Kernel.Strand.reach_redirect

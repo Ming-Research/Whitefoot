@@ -1482,3 +1482,16 @@ theorem append_cons_toArray (h : History) (e : Event) (es : List Event) :
   simp
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.StrandLocal
+export Kernel (any_eq_false_of)
+end Kernel.StrandLocal
+
+theorem Kernel.StrandLocal.mem_of_root? :
+    type_of% @Kernel.mem_roots_of_root? := @Kernel.mem_roots_of_root?

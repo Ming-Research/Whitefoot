@@ -3115,3 +3115,17 @@ theorem derChoiceFree_of (hSet : DerTheorySetMonotone) (hSol : DerSolvedSetMonot
     · rw [undecided_same H e s s' (by rw [hAC e]; exact Bool.eq_false_iff.2 hc)]
 
 end Kernel.Der.Order
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.Der.Order.foldl_keys :
+    type_of% @Kernel.Der.foldl_addTerm_keys := @Kernel.Der.foldl_addTerm_keys
+
+namespace Kernel.Der.Order
+theorem length_filter_le' {α : Type} (p : α → Bool) (l : List α) : (l.filter p).length ≤ l.length :=
+  List.length_filter_le p l
+end Kernel.Der.Order

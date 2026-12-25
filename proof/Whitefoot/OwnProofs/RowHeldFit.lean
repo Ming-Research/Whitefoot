@@ -2053,3 +2053,19 @@ example : RowSelectedOccupied → RowOuterEntryOccupied → RowEntriesTyped → 
 
 end RowHeldFit
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.RowHeldFit.covers_snoc : type_of% @Kernel.cover_one := @Kernel.cover_one
+
+theorem Kernel.RowHeldFit.prefix_snoc :
+    type_of% @Kernel.Lineage.lastChild := @Kernel.Lineage.lastChild
+
+theorem Kernel.RowHeldFit.addressTy_below :
+    type_of% @Kernel.RowEdit.addressTy_below := @Kernel.RowEdit.addressTy_below
+
+theorem Kernel.RowHeldFit.size_get : type_of% @Kernel.Parts.size_get := @Kernel.Parts.size_get

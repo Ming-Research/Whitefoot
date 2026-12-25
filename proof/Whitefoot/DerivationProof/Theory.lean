@@ -1230,3 +1230,23 @@ theorem derContradictionMonotone_of (hS : DerSolveExact) (hfm : DerFMDecidesRati
   exact Der.TheoryProof.theory_lift hS hfm ch ch reads rs ls ms h
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.Der.TheoryProof
+export Kernel.Der.SolveProof (mem_stepDiffs)
+export Kernel.Der (eval_congr)
+end Kernel.Der.TheoryProof
+
+theorem Kernel.Der.TheoryProof.mem_pathAtoms :
+    type_of% @Kernel.Der.sub_mem_pathAtoms := @Kernel.Der.sub_mem_pathAtoms
+
+namespace Kernel.Der.TheoryProof
+theorem terms_congr {v w : Atom → Int} :
+    ∀ (l : List (Atom × Int)), (∀ u ∈ l, v u.1 = w u.1) → Affine.terms v l = Affine.terms w l := by
+  intros; apply @Kernel.Der.terms_congr <;> assumption
+end Kernel.Der.TheoryProof

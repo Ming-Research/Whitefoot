@@ -135,3 +135,12 @@ theorem sourceBoundary {inv : Inventory} {pt : Point} {c : CallW}
   exact lookupBoundary file unique lex admits lookupOk src
 
 end Kernel.L3.RootValues
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.L3.RootValues.lexicalClass :
+    type_of% @Kernel.L3.Scope.function_kind := @Kernel.L3.Scope.function_kind

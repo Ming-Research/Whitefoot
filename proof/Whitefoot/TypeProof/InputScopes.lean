@@ -316,3 +316,23 @@ theorem view_sub (S : SourceFormat p) {f : FileId} {d : DeclView}
     exact h
 
 end Kernel.L3.ModuleInput
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.L3.ModuleInput.sortBy_mem :
+    type_of% @Kernel.L3.Resolution.sortBy_mem := @Kernel.L3.Resolution.sortBy_mem
+
+theorem Kernel.L3.ModuleInput.first_interface :
+    type_of% @Kernel.L3.Resolution.first_interface := @Kernel.L3.Resolution.first_interface
+
+theorem Kernel.L3.ModuleInput.interface_head :
+    type_of% @Kernel.L3.Resolution.interface_head := @Kernel.L3.Resolution.interface_head
+
+theorem Kernel.L3.ModuleInput.insertBy_mem :
+    type_of% @Kernel.L3.Resolution.insertBy_mem := @Kernel.L3.Resolution.insertBy_mem
+
+abbrev Kernel.L3.ModuleInput.Good := @Kernel.L3.ModuleInput.Kept

@@ -280,7 +280,7 @@ theorem dest_above (respects : Respects d k) (hq : q ∈ d.ctl.pendingDest) (out
   obtain ⟨a, mem, rfl, _⟩ := entry_hole d he writes hr []
   have top := ov_covers_trans (ov_covers_below a _) over
   obtain ⟨x, U, coverA, addressX, fit⟩ := target_shape d mem ⟨T, address⟩ (ov_covers_trans top cover)
-  have start := above_parts (RowEditAccess.lawful d.toRowRun) fit addressX (ov_covers_trans coverA top) address cover plain held
+  have start := above_parts d.toRowRun.lawful fit addressX (ov_covers_trans coverA top) address cover plain held
   obtain ⟨v, value, parts⟩ := (final_chain respects).sameHead kept above lt
     (Q := fun h => ∃ v, h = some (.owned v) ∧ slotsPart v = true) (fun same old => by
       cases same with

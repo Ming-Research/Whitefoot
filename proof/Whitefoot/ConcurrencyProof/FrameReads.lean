@@ -1345,3 +1345,16 @@ theorem frameFromEvents : FrameFromEvents := by
   exact ⟨told.objects, fun r no => told.scopes r fun act name e g => no act name e (gone_acts inv g)⟩
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.FrameReads
+export Kernel.Access (defined_exists)
+end Kernel.FrameReads
+
+theorem Kernel.FrameReads.keyedRead_shape :
+    type_of% @Kernel.StorePut.keyedRead_of_shape := @Kernel.StorePut.keyedRead_of_shape

@@ -463,3 +463,16 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
 
 end StepShares
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.StepShares
+export Kernel.RowShares (put_ranges)
+end Kernel.StepShares
+
+theorem Kernel.StepShares.written_fixed :
+    type_of% @Kernel.EntryKeys.write_root := @Kernel.EntryKeys.write_root

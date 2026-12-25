@@ -669,3 +669,28 @@ theorem emit_objects (m : Machine P) (s : StrandId) (ks : List EvKind) :
 
 end ReplaySteps
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.ReplaySteps.rowMachine_store :
+    type_of% @Kernel.Machine.afterRow_store := @Kernel.Machine.afterRow_store
+
+theorem Kernel.ReplaySteps.rowMachine_strands :
+    type_of% @Kernel.Machine.afterRow_strands := @Kernel.Machine.afterRow_strands
+
+theorem Kernel.ReplaySteps.rowMachine_counts :
+    type_of% @Kernel.Machine.afterRow_counts := @Kernel.Machine.afterRow_counts
+
+theorem Kernel.ReplaySteps.foundId :
+    type_of% @Kernel.Machine.strand?_id := @Kernel.Machine.strand?_id
+
+abbrev Kernel.ReplaySteps.rowMachine := @Kernel.Machine.afterRow
+
+theorem Kernel.ReplaySteps.commit_strand : type_of% @Kernel.commit_strand? := @Kernel.commit_strand?
+
+theorem Kernel.ReplaySteps.emitOrigins :
+    type_of% @Kernel.Machine.emit_origins := @Kernel.Machine.emit_origins

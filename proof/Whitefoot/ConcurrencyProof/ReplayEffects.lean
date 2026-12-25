@@ -595,3 +595,14 @@ theorem ret_last {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
 
 end ReplayEffects
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.ReplayEffects
+export Kernel.Machine (setCounts_store setStrand_store setStrand_counts)
+export Kernel.ReplaySteps (emit_objects)
+end Kernel.ReplayEffects

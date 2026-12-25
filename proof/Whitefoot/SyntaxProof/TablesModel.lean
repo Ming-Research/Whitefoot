@@ -731,3 +731,13 @@ theorem rowsMeet_sem {x y : Array Nat} (h : rowsMeet x y = true) :
     exact ⟨a, b, c, d, List.mem_range.1 ha, hb.1, hc.1, hb.2, hc.2, hcd, hyd⟩
 
 end Kernel.TablesProof
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.TablesProof
+export Kernel (eofIndex_lt cat_eps arms_getD firsts_bit union_eps)
+end Kernel.TablesProof

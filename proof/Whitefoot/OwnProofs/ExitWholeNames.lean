@@ -267,3 +267,18 @@ theorem allWhole_event (c : Ctx Ty) (st : AState Ty) (k : Nat) (e : Ev Ty) :
 
 end WholeNames
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.WholeNames
+export Kernel (machineName_tempName)
+end Kernel.WholeNames
+
+abbrev Kernel.WholeNames.AllReads := @Kernel.AllRead
+
+theorem Kernel.WholeNames.allReads_resolve :
+    type_of% @Kernel.allRead_resolveAccesses := @Kernel.allRead_resolveAccesses

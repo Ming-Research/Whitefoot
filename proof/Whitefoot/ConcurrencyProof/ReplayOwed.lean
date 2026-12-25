@@ -633,3 +633,18 @@ theorem ended_recorded {mid n : Machine P} {os : List ObjId}
 
 end ReplayOwed
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.ReplayOwed
+export Kernel.Machine (emit_walks)
+export Kernel.OwnStep (sameId)
+export Kernel.ReplaySteps (emit_objects)
+end Kernel.ReplayOwed
+
+theorem Kernel.ReplayOwed.emit_obj :
+    type_of% @Kernel.HeldLive.obj?_emit := @Kernel.HeldLive.obj?_emit

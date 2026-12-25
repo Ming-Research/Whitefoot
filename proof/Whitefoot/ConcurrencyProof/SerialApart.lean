@@ -1080,3 +1080,40 @@ theorem relatedByRegion : RelatedByRegion := by
         exact (strandOff s off _).mpr (h.strands s hs off)
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+section
+namespace Kernel.SerialSites
+open StrandLocal (SameOn)
+open SerialJoins (Changed changed_cells same_cells same_dropped same_setRoot put_like dropped_other)
+theorem strand_other {P : Type} {s : StrandId} (m : Machine P) (st : Strand P) (h : s ≠ st.id) :
+    (m.setStrand st).strand? s = m.strand? s := by
+  intros; apply @Kernel.FrameStep.strand?_setStrand_other <;> assumption
+end Kernel.SerialSites
+end
+
+section
+namespace Kernel.SerialSites
+open StrandLocal (SameOn)
+open SerialJoins (Changed changed_cells same_cells same_dropped same_setRoot put_like dropped_other)
+theorem strand_self {P : Type} {m : Machine P} {s : StrandId} {st x : Strand P}
+    (look : m.strand? s = some x) (id : st.id = s) :
+    (m.setStrand st).strand? s = some st := by
+  intros; apply @Kernel.FrameStep.strand?_setStrand_self <;> assumption
+end Kernel.SerialSites
+end
+
+section
+namespace Kernel.SerialSites
+open StrandLocal (SameOn)
+open SerialJoins (Changed changed_cells same_cells same_dropped same_setRoot put_like dropped_other)
+theorem nodup_inj {α : Type} {β : Type} {f : α → β} : ∀ {l : List α},
+    (l.map f).Nodup → ∀ a ∈ l, ∀ b ∈ l, f a = f b → a = b := by
+  intros; apply @Kernel.StateProof.eq_of_name <;> assumption
+end Kernel.SerialSites
+end

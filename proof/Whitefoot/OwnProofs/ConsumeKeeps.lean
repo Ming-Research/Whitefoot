@@ -2100,3 +2100,18 @@ theorem endOfLifeKeepsFrames : EndOfLifeKeepsFrames := by
   exact ConsumeKeeps.allAgree_endOfLife hfrom' hp
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.ConsumeKeeps
+export Kernel (append_cons_toArray)
+end Kernel.ConsumeKeeps
+
+theorem Kernel.ConsumeKeeps.rootSel_refParam_bind :
+    type_of% @Kernel.rootSel_refParam := @Kernel.rootSel_refParam
+
+theorem Kernel.ConsumeKeeps.range_wf : type_of% @Kernel.range_roots := @Kernel.range_roots

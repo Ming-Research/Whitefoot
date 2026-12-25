@@ -502,3 +502,22 @@ def GuardReadsDefined : Prop :=
     (h.test (seen.map (·.1))).ReadsDefined [o] m.store
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel
+export Kernel.RowOwners (nodeAccessesFrom_append)
+
+theorem nodeAccesses_at {Ty : Type} [DecidableEq Ty] (kw : KeyWidths) (c : Ctx Ty) : ∀
+    (es : List (Ev Ty)) (k : Nat) (st : AState Ty) (n : Nat) (sa : SAccess Ty),
+    (nodeAccessesFrom kw c k st es)[n]? = some sa →
+    ∃ pre e post left right, es = pre ++ e :: post ∧
+      evAccesses kw c (pre.foldl (fun s e => (evStep c s e).1) st)
+    (k + pre.length) e = left ++ sa :: right ∧
+      n = (nodeAccessesFrom kw c k st pre).length + left.length :=
+  fun es k st n sa h => nodeAccesses_split c es k st n sa h
+end Kernel

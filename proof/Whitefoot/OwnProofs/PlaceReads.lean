@@ -600,3 +600,14 @@ end Reads
 
 end PlaceReads
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.PlaceReads.own_decl :
+    type_of% @Kernel.RowOwners.own_decl := @Kernel.RowOwners.own_decl
+
+theorem Kernel.PlaceReads.at_binding : type_of% @Kernel.place_at_binding := @Kernel.place_at_binding

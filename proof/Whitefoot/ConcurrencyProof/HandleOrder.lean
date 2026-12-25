@@ -889,3 +889,21 @@ theorem frozenWordsOrdered_of (handles : HandlesOrdered) : FrozenWordsOrdered :=
     (classify next faithful.stayLocal hj kj (same ▸ rooti))
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+section
+namespace Kernel.HandleOrder
+open HandlePlaces StepUses StepHistory
+open StrandTrace (inside mem_events)
+open StrandOrder (hb_trans same_hb)
+theorem test_kind {hs : List ObjId} (T : Test) : ∀ {s : Store} {acc : List Access} {b : Bool}
+    {reads : List Access}, evalTest hs T s acc = .ok (b, reads) → (∀ x ∈ acc, x.kind = .read) →
+    ∀ x ∈ reads, x.kind = .read := by
+  intros; apply @Kernel.StepWalk.evalTest_reads <;> assumption
+end Kernel.HandleOrder
+end

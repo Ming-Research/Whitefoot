@@ -78,7 +78,7 @@ private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet 
   rw [RowShares.boundary_types d quiet d.finalBoundary] at old
   have carries : WaitingKept.Carries unedited d.R.tc (d.R.val d.m g) (startTy d) (d.R.rootTy callers d.store) d.store d.store
       tr tr b g.act a L L :=
-    { law := RowEditAccess.lawful d.toRowRun
+    { law := d.toRowRun.lawful
       chain := .refl
       nd
       ranges := (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2
@@ -278,7 +278,7 @@ private theorem result_agrees (stack : d.st.frames = d.f :: g :: fs) (ctl : d.ct
             SavedKeys.RefsFrom.row d.reached d.running d.result ne _ w ts (Store.root?_of_dropActivation root) targets,
             ho⟩ q (by rw [saved]; exact List.mem_cons_self)
       write :=
-        { law := RowEditAccess.lawful d.toRowRun
+        { law := d.toRowRun.lawful
           put, fixed, position, fit
           ranges := RootKept.dropActivation_ranges d.f.act
             (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2

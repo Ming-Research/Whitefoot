@@ -361,7 +361,7 @@ theorem Whole.below {u : Store} {T t : Ty} {Z q : Place} {v : Held} (h : Whole d
     obtain ⟨w, _, hw⟩ := Option.map_eq_some_iff.mp hv
     exact ⟨w, hw.symm⟩
   obtain ⟨w, rfl⟩ := owned
-  obtain ⟨m, hm⟩ := FitEdit.fit_down (RowEditAccess.lawful d.toRowRun) h.1 (h.address cov tq) tq cov hv
+  obtain ⟨m, hm⟩ := FitEdit.fit_down d.toRowRun.lawful h.1 (h.address cov tq) tq cov hv
   exact ⟨w, m, rfl, hm⟩
 
 /-- A whole place above a storage's word is above the storage or is the word. -/
@@ -389,7 +389,7 @@ theorem Whole.put {s u : Store} {T U : Ty} {Z W : Place} {x : Owned} {m : Nat} (
   rotate_left
   · exact h
   by_cases c : Z.covers W = true
-  · obtain ⟨f, a⟩ := FitEdit.put_fit (RowEditAccess.lawful d.toRowRun) put h.1 (h.address c tw) tw occ new safe
+  · obtain ⟨f, a⟩ := FitEdit.put_fit d.toRowRun.lawful put h.1 (h.address c tw) tw occ new safe
     exact ⟨f, .inl a⟩
   by_cases c' : W.covers Z = true
   · have eq := FitEdit.same_of_cover c' (safe c')
@@ -796,8 +796,8 @@ theorem Here.value_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
       exact ⟨w, hw.symm⟩
     obtain ⟨w, rfl⟩ := owned
     obtain ⟨vq, hvq⟩ := EntriesTyped.get_owned_of_below (by simp) hv
-    obtain ⟨m, hm⟩ := FitEdit.fit_down (RowEditAccess.lawful d.toRowRun) whole.1 (whole.address cq tq) tq cq hvq
-    obtain ⟨k, hk⟩ := word_fits (RowEditAccess.lawful d.toRowRun) st hi hvq hm hv
+    obtain ⟨m, hm⟩ := FitEdit.fit_down d.toRowRun.lawful whole.1 (whole.address cq tq) tq cq hvq
+    obtain ⟨k, hk⟩ := word_fits d.toRowRun.lawful st hi hvq hm hv
     exact ⟨w, k, rfl, hk⟩
   by_cases last : ∃ i, p.steps.getLast? = some (.measure i)
   · obtain ⟨i, last⟩ := last
@@ -1033,3 +1033,15 @@ theorem Here.args_step (H : Here d pre e post s prior) :
 end Row
 
 end Kernel.RowShape
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.RowShape.advance_read :
+    type_of% @Kernel.RowAdvance.read_store := @Kernel.RowAdvance.read_store
+
+theorem Kernel.RowShape.safe_of_protected :
+    type_of% @Kernel.RowKept.Protected.no_shorter := @Kernel.RowKept.Protected.no_shorter

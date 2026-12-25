@@ -1015,3 +1015,13 @@ theorem partTypesFromFields_of (ea : ExpandedArguments) (lr : LookupByRoleOnly) 
   · exact fun _ _ _ _ _ _ h hd _ hf => projected_fields ea lr formed h hd hf
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.L3.PartTypes
+export Kernel.L3.FullArguments (typeParts_append)
+end Kernel.L3.PartTypes

@@ -787,3 +787,12 @@ theorem holdsRead_content {T : State σ} (hw : T.WellFormed = true) {v : SValuat
 end Growing
 end StateProof
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.StateProof.Growing.wf_rootVer :
+    type_of% @Kernel.StateProof.rootVer_isVer := @Kernel.StateProof.rootVer_isVer

@@ -531,3 +531,17 @@ theorem bindArgs_exists_other (s : Store) (act : ActId) (args : List (String × 
   | _ => rfl
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.ReplayEdits
+export Kernel.FrameStep (get?_of_root)
+
+theorem agrees_of_root {s t : Store} {p : Place} (h : s.root? p.root = t.root? p.root)
+    (e : s.rootExists p.root = t.rootExists p.root) : PlaceAgrees s t p := by
+  intros; apply @Kernel.PlaceFrame.by_root <;> assumption
+end Kernel.ReplayEdits

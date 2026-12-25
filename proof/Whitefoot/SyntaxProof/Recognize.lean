@@ -822,3 +822,15 @@ theorem grammarUnambiguous_of (hArm : ArmChoiceExact) (hLow : LoweringExact) (hF
   | exact e
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.RecognizeProof
+export Kernel (deriveWith mem_of_listIndex_lt mem_grammarTerms derive_eq_with termsArray_getD
+  listIndex_lt tokSats_complete ext_mem listIndex_eraseDups termIndex_of_getElem? ruleAt_eq
+  termIndex_lt laOverlap_self lhs_mem_ntNames getElem?_listIndex mem_externalIndices)
+end Kernel.RecognizeProof

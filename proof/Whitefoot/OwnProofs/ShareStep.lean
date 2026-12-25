@@ -63,7 +63,7 @@ theorem RowControl.handle_receiver {C P Ty : Type} [Code C P] [DecidableEq Ty] (
   have np : d.R.tc.primitive ty = false := by
     cases eq : d.R.tc.primitive ty with
     | false => rfl
-    | true => exact Bool.noConfusion (handle.symm.trans ((RowEditAccess.lawful d.toRowRun).primitive_not_handle ty eq))
+    | true => exact Bool.noConfusion (handle.symm.trans (d.toRowRun.lawful.primitive_not_handle ty eq))
   obtain ⟨receives, good⟩ := receiver_at d.reached frames d.point d.body d.atNode d.out decl out store
   obtain ⟨u, shape⟩ := out
   refine ⟨receives, fun _ _ => whole_of_paths fun h hm hv l hl => ?_⟩

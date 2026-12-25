@@ -222,3 +222,14 @@ theorem openAfter_last {node : Node Ty} {o out : Option String} {e : Ev Ty}
 
 end Guards
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.Guards
+theorem dropLast_snoc {α : Type} (pre : List α) (a : α) : (pre ++ [a]).dropLast = pre :=
+  List.dropLast_concat
+end Kernel.Guards

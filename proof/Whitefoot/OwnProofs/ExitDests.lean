@@ -188,3 +188,20 @@ theorem dest_avoids {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : N
 
 end Dests
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+abbrev Kernel.Dests.ResultEv := @Kernel.RowOwners.ResultEv
+
+theorem Kernel.Dests.ResultEv.valueWrites :
+    type_of% @Kernel.RowOwners.ResultEv.valueWrites := @Kernel.RowOwners.ResultEv.valueWrites
+
+theorem Kernel.Dests.accessesMatch_partner :
+    type_of% @Kernel.RowOwners.matched_mem := @Kernel.RowOwners.matched_mem
+
+theorem Kernel.Dests.land_update :
+    type_of% @Kernel.RowOwners.land_update := @Kernel.RowOwners.land_update

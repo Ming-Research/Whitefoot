@@ -1403,3 +1403,43 @@ theorem constsTraced_of (sources : ConstApplicationSources) : ConstsTraced := by
     exact op.closed (constant_traced good fmt home rfl hs item top)
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.L3.Traced.scope_decl' :
+    type_of% @Kernel.L3.FullArguments.scopeOf_decl := @Kernel.L3.FullArguments.scopeOf_decl
+
+theorem Kernel.L3.Traced.fn_generic :
+    type_of% @Kernel.L3.Resolution.formal_ok := @Kernel.L3.Resolution.formal_ok
+
+theorem Kernel.L3.Traced.const_generic :
+    type_of% @Kernel.L3.Resolution.generic_const_ok := @Kernel.L3.Resolution.generic_const_ok
+
+section
+namespace Kernel.L3.Traced
+open Modules (DeclView TyW WTok Site)
+theorem band_left {a b : Bool} (h : (a && b) = true) : a = true :=
+  (Bool.and_eq_true_iff.mp h).1
+end Kernel.L3.Traced
+end
+
+section
+namespace Kernel.L3.Traced
+open Modules (DeclView TyW WTok Site)
+theorem band_right {a b : Bool} (h : (a && b) = true) : b = true :=
+  (Bool.and_eq_true_iff.mp h).2
+end Kernel.L3.Traced
+end
+
+section
+namespace Kernel.L3.Traced
+open Modules (DeclView TyW WTok Site)
+theorem take_items : ∀ (ws : List TyW), (∀ w ∈ ws, SourceRecord.arguments 1 w = true) →
+    takeItems (ws.flatten.length + 1) ws.length ws.flatten = some (ws, []) := by
+  intros; apply @Kernel.L3.ArgumentExpansion.Prefix.whole <;> assumption
+end Kernel.L3.Traced
+end

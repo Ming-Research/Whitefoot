@@ -559,3 +559,18 @@ theorem bindingItems_of {sc : NameScope} (v : InRecord sc) (nominals : UseNomina
   exact argOk_of nominals functions interfaces records (.inr (.inl ⟨none, w, written, item⟩))
 
 end Kernel.L3
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.L3
+export Kernel.L3.ApplicationReports (forwards_free)
+end Kernel.L3
+
+theorem Kernel.L3.split_items : type_of% @Kernel.L3.splitExpansion := @Kernel.L3.splitExpansion
+
+theorem Kernel.L3.substList_kinds :
+    type_of% @Kernel.L3.substituteList_kinds := @Kernel.L3.substituteList_kinds

@@ -1562,3 +1562,12 @@ theorem changedPlaceCoversTail : ChangedPlaceCoversTail := by
   exact tail_covered laws hc hn hk hpart
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.StateProof.HeaderPlaces.bind_at_append :
+    type_of% @Kernel.StateProof.CallWrites.at_append := @Kernel.StateProof.CallWrites.at_append

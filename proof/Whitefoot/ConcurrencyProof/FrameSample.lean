@@ -778,3 +778,30 @@ end Start
 
 end FrameSample
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.FrameSample
+export Kernel.Machine (afterRow emit_members afterRow_strands afterRow_counts)
+export Kernel.ChildWrites (originOf_top)
+export Kernel.FrameReads (access_kind)
+end Kernel.FrameSample
+
+theorem Kernel.FrameSample.claims_trace :
+    type_of% @Kernel.SelfTransfer.TransferRow.trace_note := @Kernel.SelfTransfer.TransferRow.trace_note
+
+theorem Kernel.FrameSample.afterRow_strand :
+    type_of% @Kernel.Machine.afterRow_strand? := @Kernel.Machine.afterRow_strand?
+
+section
+namespace Kernel.FrameSample
+open FrameStep FrameReads StorePut
+theorem bindArgs_same {t u : Store} (act : ActId) (args : List (String × Held)) {r : Root}
+    (h : t.root? r = u.root? r) : (bindArgs t act args).root? r = (bindArgs u act args).root? r := by
+  intros; apply @Kernel.ReplaySides.bindArgs_root <;> assumption
+end Kernel.FrameSample
+end

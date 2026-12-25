@@ -275,3 +275,12 @@ theorem lookup_of_unique {β : Type} {k : String} {b : β} :
       · exact lookup_of_unique l h (fun e he => hu e (List.mem_cons_of_mem _ he))
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.StateProof.value?_held :
+    type_of% @Kernel.RelSubst.held_value := @Kernel.RelSubst.held_value

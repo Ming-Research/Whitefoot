@@ -1504,3 +1504,27 @@ theorem traced_head {m : Modules.ModId} {n : String}
   exact List.mem_cons_self
 
 end Kernel.L3.ViewProof
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+section
+namespace Kernel.L3.ViewProof
+open Modules (Params DeclRef Site TyRef substTok substTy foldOperands)
+theorem list_closed {sc : NameScope} (xs : List Argument) (h : fullList sc [] xs = true) :
+    closedArgs xs = true := by
+  intros; apply @Kernel.L3.RootArguments.fullList_closed <;> assumption
+end Kernel.L3.ViewProof
+end
+
+section
+namespace Kernel.L3.ViewProof
+open Modules (Params DeclRef Site TyRef substTok substTy foldOperands)
+theorem full_closed {sc : NameScope} (a : Argument) (h : fullArgument sc [] a = true) :
+    a.closed = true := by
+  intros; apply @Kernel.L3.RootArguments.full_closed <;> assumption
+end Kernel.L3.ViewProof
+end

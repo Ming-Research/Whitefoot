@@ -353,3 +353,15 @@ theorem pendingObjectsEnded [DecidableEq Ty] {R : Realized C P Ty} {m : Machine 
     · cases step
 
 end Kernel.ExitHistory
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.ExitHistory.root_obj_eq :
+    type_of% @Kernel.OwnStep.root_identity := @Kernel.OwnStep.root_identity
+
+theorem Kernel.ExitHistory.root_ne_binding :
+    type_of% @Kernel.FrameStep.root_not_binding := @Kernel.FrameStep.root_not_binding

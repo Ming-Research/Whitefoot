@@ -312,3 +312,15 @@ theorem Move.commit (h : Move m u v x) (eff : List Effect) : Move m u (Kernel.co
     h.members, h.contexts, h.trace, h.acts⟩
 
 end Kernel.Ordinary
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.Ordinary.setCountsAt :
+    type_of% @Kernel.Lineage.countsSet := @Kernel.Lineage.countsSet
+
+theorem Kernel.Ordinary.Known.later :
+    type_of% @Kernel.FrameStep.reservedGrow := @Kernel.FrameStep.reservedGrow

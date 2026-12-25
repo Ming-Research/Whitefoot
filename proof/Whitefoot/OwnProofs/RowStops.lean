@@ -38,7 +38,7 @@ theorem part_goes (boundaries : PartBoundariesHold) (later : LaterAccessesDefine
     | outside why => simpa only [Row.StartsDefined, starts] using d.outside starts
     | access acc value =>
       obtain ⟨_, sa, index, _⟩ := d.next starts
-      obtain ⟨pre, e, post, left, right, split, inside, count⟩ := nodeAccesses_at d.context d.node.evs 0 d.input _ _ index
+      obtain ⟨pre, e, post, left, right, split, inside, count⟩ := nodeAccesses_split d.context d.node.evs 0 d.input _ _ index
       rw [Nat.zero_add] at inside
       change d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length at count
       cases left with

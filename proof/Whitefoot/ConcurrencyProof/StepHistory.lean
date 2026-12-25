@@ -443,3 +443,22 @@ end
 
 end StepHistory
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.StepHistory
+export Kernel.OwnStep (root_identity)
+end Kernel.StepHistory
+
+theorem Kernel.StepHistory.close_queue :
+    type_of% @Kernel.OwnStep.close_ends := @Kernel.OwnStep.close_ends
+
+theorem Kernel.StepHistory.complete_queue :
+    type_of% @Kernel.OwnStep.complete_ends := @Kernel.OwnStep.complete_ends
+
+theorem Kernel.StepHistory.end_queue :
+    type_of% @Kernel.OwnStep.endHandle_ends := @Kernel.OwnStep.endHandle_ends

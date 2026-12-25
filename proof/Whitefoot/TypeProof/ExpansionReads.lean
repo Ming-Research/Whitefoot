@@ -713,3 +713,12 @@ theorem cycles_onto (look : Lookups pr l3 p m) (fmt : SourceFormat p) :
   exact (faults_triples _).trans ((congrArg cyclesOf (triples_of look.own deps)).trans (faults_triples _).symm)
 
 end Kernel.L3.ModuleInput
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.L3.ModuleInput.append_eq :
+    type_of% @Kernel.EntryChange.append_agree := @Kernel.EntryChange.append_agree

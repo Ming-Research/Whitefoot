@@ -643,3 +643,19 @@ theorem renderParseInverse_of (hRL : RenderLexes) (hShaped : LexShaped) (hDet : 
 end RenderInv
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.RenderInv
+export Kernel (modeStepFree_tail)
+
+theorem and_right {a b : Bool} (h : (a && b) = true) : b = true :=
+  (Bool.and_eq_true_iff.mp h).2
+
+theorem and_left {a b : Bool} (h : (a && b) = true) : a = true :=
+  (Bool.and_eq_true_iff.mp h).1
+end Kernel.RenderInv

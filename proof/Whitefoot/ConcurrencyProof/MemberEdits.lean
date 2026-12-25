@@ -175,3 +175,14 @@ theorem admittedRelease {P : Type} {m : Machine P} {p : Place} {walk : Owned →
 
 end MemberEdits
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.MemberEdits
+export Kernel.ReplaySides (bindArgs_root)
+export Kernel (bindArgs_exists_other)
+end Kernel.MemberEdits

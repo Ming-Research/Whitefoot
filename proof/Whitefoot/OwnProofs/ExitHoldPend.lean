@@ -220,3 +220,22 @@ theorem pending_inv (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {s
 
 end Hold
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.Hold.endHandle_pend :
+    type_of% @Kernel.OwnStep.endHandle_ends := @Kernel.OwnStep.endHandle_ends
+
+section
+namespace Kernel.Hold
+open ExitFacts BinderSet Pr Strands
+theorem completeStatement_pend {P : Type} {s : StrandId} : ∀ (os : List ObjId) (m m' : Machine P)
+    (pend : List Pending),
+    completeStatement m s os = .ok (m', pend) → ∀ it ∈ pend, ∃ o' r, it = Pending.endOfLife o' r := by
+  intros; apply @Kernel.OwnStep.complete_ends <;> assumption
+end Kernel.Hold
+end

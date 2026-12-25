@@ -306,7 +306,7 @@ theorem entry_above (d : RowContext C P Ty) {q z : Place} (hz : z ∈ rowHoles d
     ∃ U, typedAt d.R.tc d.m.store (RowKept.startTy d) U z = true ∧
       holdsFitExcept d.R.tc d.m.store U z [] = true := by
   obtain ⟨U, typed, fit⟩ := entry_fit d hz
-  exact ⟨U, typed_above (RowEditAccess.lawful d.toRowRun) typed fit cover ne occ, fit⟩
+  exact ⟨U, typed_above d.toRowRun.lawful typed fit cover ne occ, fit⟩
 
 /-- A target of a parameter the row reaches is an entry target of the row. -/
 theorem target_hole (d : RowContext C P Ty) {name : String} (inRow : d.b.inRow name = true) {q : Place}
@@ -576,3 +576,15 @@ theorem entryInnerFilled {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowCon
       · cases bound
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.EntryOccupancy.cover_two :
+    type_of% @Kernel.RowHeldFit.covers_pair := @Kernel.RowHeldFit.covers_pair
+
+theorem Kernel.EntryOccupancy.storageAt_root :
+    type_of% @Kernel.RowShares.storage_rt := @Kernel.RowShares.storage_rt

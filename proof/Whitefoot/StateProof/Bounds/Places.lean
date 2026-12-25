@@ -441,3 +441,15 @@ theorem measureRead_node {cur : State σ} {name x m : String} {n : SNode σ} (hn
 end Bounds
 end StateProof
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.StateProof.Bounds
+theorem filterMap_length_le {α β : Type} (g : α → Option β) : ∀ l : List α,
+    (l.filterMap g).length ≤ l.length :=
+  fun l => List.length_filterMap_le g l
+end Kernel.StateProof.Bounds

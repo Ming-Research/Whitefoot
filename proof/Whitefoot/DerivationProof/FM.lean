@@ -552,3 +552,25 @@ theorem derFMDecidesRational : DerFMDecidesRational := by
       (List.mem_flatMap.mpr ⟨r, hr, List.mem_map.mpr ⟨t, ht, rfl⟩⟩))
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.Der.FM
+export Kernel.Der (foldl_addTerm_keys)
+
+theorem add_keys (P : Atom → Prop) {p q : Affine} (hp : ∀ u ∈ p.coeffs, P u.1)
+    (hq : ∀ u ∈ q.coeffs, P u.1) : ∀ t ∈ (Affine.add p q).coeffs, P t.1 :=
+  Der.add_keys P p q hp hq
+
+theorem scale_keys (P : Atom → Prop) (k : Int) {p : Affine} (hp : ∀ u ∈ p.coeffs, P u.1) :
+    ∀ t ∈ (Affine.scale k p).coeffs, P t.1 := by
+  intros; apply @Kernel.Der.scale_keys <;> assumption
+
+theorem terms_congr {f g : Atom → Int} (l : List (Atom × Int)) (h : ∀ t ∈ l, f t.1 = g t.1) :
+    Affine.terms f l = Affine.terms g l := by
+  intros; apply @Kernel.Der.terms_congr <;> assumption
+end Kernel.Der.FM

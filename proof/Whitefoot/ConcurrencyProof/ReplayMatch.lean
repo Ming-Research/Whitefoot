@@ -667,3 +667,19 @@ end Given
 
 end ReplayMatch
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+section
+namespace Kernel.ReplayMatch
+open ReplayEdits ReplayRows ReplayKeep
+theorem trace_prefix {P : Type} {a d : Machine P} (h : a.trace.toList <+: d.trace.toList)
+    {i : Nat} {e : Event}
+    (found : a.trace[i]? = some e) : d.trace[i]? = some e :=
+  let ⟨_, eq⟩ := h; trace_old eq.symm found
+end Kernel.ReplayMatch
+end

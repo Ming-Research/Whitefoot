@@ -67,3 +67,14 @@ structure OnPath (c : C) (env : Env) (m : Machine P) : Prop where
     ∀ x ∈ u.members, x ∈ v.members
 
 end Kernel.Ordinary
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.Ordinary.openBefore :
+    type_of% @Kernel.Lineage.openOfReaches := @Kernel.Lineage.openOfReaches
+
+theorem Kernel.Ordinary.appendPath : type_of% @Kernel.Reaches.append := @Kernel.Reaches.append

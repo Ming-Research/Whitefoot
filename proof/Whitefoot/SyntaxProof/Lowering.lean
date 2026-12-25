@@ -735,3 +735,19 @@ theorem loweringExact : LoweringExact := by
   exact h.1 (clean hm).1
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.LoweringProof.lookup_mem :
+    type_of% @Kernel.production?_mem := @Kernel.production?_mem
+
+theorem Kernel.LoweringProof.at_index :
+    type_of% @Kernel.getElem?_listIndex := @Kernel.getElem?_listIndex
+
+theorem Kernel.LoweringProof.rule_index : type_of% @Kernel.ruleAt_eq := @Kernel.ruleAt_eq
+
+theorem Kernel.LoweringProof.lhs_name : type_of% @Kernel.lhs_mem_ntNames := @Kernel.lhs_mem_ntNames

@@ -475,3 +475,22 @@ theorem covered_arrivals : ArrivalsCovered := by
   exact cov ms ex _ (mem_readyArrivals hm ((readyOf_iff nd).mpr (arrivalsAt_ready ex hm ha)))
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.ReadyArrivalsProof
+export Kernel (running_of_stepAt)
+
+theorem setStrand_found {P : Type} {m : Machine P} {X y : Strand P} {t : StrandId}
+    (h : (m.setStrand X).strand? t = some y) (ht : X.id = t) : y = X := by
+  intros; apply @Kernel.strand?_setStrand_found <;> assumption
+
+theorem running_of_step {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P}
+    {t : StrandId}
+    (step : stepBy c env m t = some m') : m.ended = none :=
+  running_of_stepAt (src := .strand t) step
+end Kernel.ReadyArrivalsProof

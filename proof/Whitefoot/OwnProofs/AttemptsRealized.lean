@@ -1306,3 +1306,37 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
           simpa using plain
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.AttemptsRealized
+export Kernel.ReleaseOwners (entry_inj)
+end Kernel.AttemptsRealized
+
+theorem Kernel.AttemptsRealized.count_step : type_of% @Kernel.advance_count := @Kernel.advance_count
+
+namespace Kernel.AttemptsRealized
+theorem binding_place {Ty : Type} {tc : TypeCells Ty} {val : Valuation} {entry now : Store}
+    {act : ActId} {dests : List Place}
+    {u : Access} {sa : SAccess Ty} {y : String} (locs : sa.locs = [bindingLoc y])
+    (h : accessMatches tc val entry now act dests u sa = true) : u.place = Place.binding act y := by
+  simp only [accessMatches, Bool.and_eq_true, locs, List.any_cons, List.any_nil, Bool.or_false] at h
+  exact RowTail.bindingLoc_place h.2.1
+
+theorem record_access {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowRun C P Ty) {q : Root}
+    {ts : List Place} {base : RefSupport}
+    (mem : RowEvent.refBind q ts base ∈ d.events) : ∃ x :
+    RowAccess d, RowEvent.refBind q ts base ∈ x.added := by
+  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store d.store d.events d.ctl
+    d.result
+    (fun _ acc => RowEvent.refBind q ts base ∈ acc → ∃ x : RowAccess d, RowEvent.refBind q ts base ∈ x.added)
+    (fun h => by cases h) ?_ mem
+  intro row s acc a added next t path move rest ih mem
+  rcases List.mem_append.mp mem with h | h
+  · exact ih h
+  · exact ⟨⟨row, s, acc, a, added, next, t, path, move, rest⟩, h⟩
+end Kernel.AttemptsRealized

@@ -2772,3 +2772,12 @@ theorem endWindowRefs_live {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (a : AState
   exact Joins.fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.Joins.filter_eq :
+    type_of% @Kernel.WinFacts.filterMap_congr_mem := @Kernel.WinFacts.filterMap_congr_mem

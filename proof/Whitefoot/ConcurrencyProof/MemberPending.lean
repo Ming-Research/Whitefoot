@@ -722,3 +722,17 @@ theorem memberPendingTransfers : MemberPendingTransfers := by
       result head₂, path₁.trans path₂⟩⟩
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.PendingStep
+theorem nextLook {P : Type} {m : Machine P} {y : StrandId} {st : Strand P} {n' : Machine P}
+    {e : List Effect} {x : Strand P} (look : m.strand? y = some st)
+    (id : x.id = st.id) (h : n'.strands = Strands.setL m.strands x) :
+    (commit n' e).strand? y = some x := by
+  intros; apply @Kernel.ReplaySteps.foundAt <;> assumption
+end Kernel.PendingStep

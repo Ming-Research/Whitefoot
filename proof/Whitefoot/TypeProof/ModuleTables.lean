@@ -850,3 +850,18 @@ theorem moduleTableSources_of (walks : LayoutSearchExact) (reports : LayoutRepor
   exact L3.ModuleTables.tables_of walks reports (inputs pr l3 p u checked m hm looks expand)
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+section
+namespace Kernel.L3.ModuleTables
+open FixedPoint (FieldParams)
+theorem foldl_congr {α β : Type} {f g : α → β → α} {l : List β} (x : α)
+    (h : ∀ acc, ∀ u ∈ l, f acc u = g acc u) : l.foldl f x = l.foldl g x := by
+  intros; apply @Kernel.L3.PartTypes.foldl_congr_mem <;> assumption
+end Kernel.L3.ModuleTables
+end

@@ -146,3 +146,19 @@ theorem originOf_top {P : Type} {m : Machine P} {s : StrandId} {st : Strand P} {
 
 end ChildWrites
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.ChildWrites
+export Kernel (commit_strand?)
+export Kernel.ObjectPlaces (accesses_ofWrite)
+end Kernel.ChildWrites
+
+theorem Kernel.ChildWrites.releaseAt_congr :
+    type_of% @Kernel.objectReleaseAt_congr := @Kernel.objectReleaseAt_congr
+
+theorem Kernel.ChildWrites.strand?_of : type_of% @Kernel.strand?_congr := @Kernel.strand?_congr

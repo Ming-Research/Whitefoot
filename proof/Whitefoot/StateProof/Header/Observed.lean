@@ -1120,3 +1120,21 @@ theorem headerOverlayObserved : HeaderOverlayObserved := by
         (List.map_inj_left.1 h path hpath)
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.StateProof
+theorem flatMap_eq {f g : Nat → List ObservedPart} : ∀ {l : List Nat}, (∀ k ∈ l, f k = g k) →
+    l.flatMap f = l.flatMap g := by
+  intros; apply Kernel.StateProof.flatMap_same <;> assumption
+
+theorem words_divide {D D' R R' : List ObservedPart} {m m' : ObservedPart}
+    (hD : ∀ p ∈ D, p.descriptor = true)
+    (hD' : ∀ p ∈ D', p.descriptor = true) (hm : m.descriptor = false) (hm' : m'.descriptor = false)
+    (h : D ++ m :: R = D' ++ m' :: R') : D = D' ∧ m = m' ∧ R = R' :=
+  split_desc _ _ _ _ _ _ hD hD' hm hm' h
+end Kernel.StateProof

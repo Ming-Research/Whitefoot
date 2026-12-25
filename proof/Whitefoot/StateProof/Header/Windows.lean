@@ -559,3 +559,18 @@ theorem takeFront_changes {tw : σ.Ty} (hσ : MachineWindow σ tw)
 end WindowChanges
 end StateProof
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+section
+namespace Kernel.StateProof.WindowChanges
+open WinFacts
+theorem set?_length {ps ps' : Parts} {i : Nat} {x : Option Owned} (h : ps.set? i x = some ps') :
+    ps.length = ps'.length := by
+  intros; apply @Kernel.StateProof.parts_set_length <;> assumption
+end Kernel.StateProof.WindowChanges
+end

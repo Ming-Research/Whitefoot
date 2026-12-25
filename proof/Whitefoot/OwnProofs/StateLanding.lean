@@ -2194,7 +2194,7 @@ theorem temps_kept (d : RowRun C P Ty) (tin : TrackedIn d) {i : Nat} {x : String
     have emem : Ev.call f args ws dst true ∈ d.node.evs := by
       rw [he]
       exact List.mem_append_right _ List.mem_cons_self
-    obtain ⟨_, typed⟩ := RowTail.call_typed d emem
+    obtain ⟨_, typed⟩ := d.call_typed emem
     obtain ⟨p, hi⟩ := RowPrefixReferencesProof.ref_arg typed hp
     obtain ⟨v, s, get, res, selects⟩ := RowTail.prepared_at held hi
     obtain ⟨heldv, ts, get', ht, sl⟩ := sel
@@ -2651,3 +2651,44 @@ theorem stateOriginsLanding : StateOriginsLanding := by
         exact (binder_not_param reach.1.2.1 body hx ref).elim
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.StateLanding
+export Kernel (edges_of_formed access_valid closed_of_formed)
+export Kernel.ReleaseOwners (last_split)
+export Kernel.RowRun (call_typed binder_user)
+end Kernel.StateLanding
+
+abbrev Kernel.StateLanding.into := @Kernel.Body.labelInto
+
+theorem Kernel.StateLanding.no_prepared :
+    type_of% @Kernel.RowRun.noPreparedRefs_of_noTail := @Kernel.RowRun.noPreparedRefs_of_noTail
+
+theorem Kernel.StateLanding.preds_lt : type_of% @Kernel.Joins.earlier := @Kernel.Joins.earlier
+
+section
+namespace Kernel.StateLanding
+open ExitFacts
+theorem clean_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowRun C P Ty)
+    {pre post : List (Ev Ty)} {e : Ev Ty}
+    (he : d.node.evs = pre ++ e :: post) : (evStep d.context (d.captures pre).input e).2 = [] := by
+  intros; apply @Kernel.RowBinding.event_clean <;> assumption
+end Kernel.StateLanding
+end
+
+section
+namespace Kernel.StateLanding
+open ExitFacts
+theorem tail_at {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) : ∀ (evs : List (Ev Ty)) (s : AState Ty)
+    {st : AState Ty} {args : List (Arg Ty)},
+    tailCallArgs c s evs = some (st, args) →
+      ∃ pre f ws dst post, evs = pre ++ Ev.call f args ws dst true :: post ∧
+        st = pre.foldl (fun s e => (evStep c s e).1) s := by
+  intros; apply @Kernel.RowPrefixReferencesProof.first_tail <;> assumption
+end Kernel.StateLanding
+end

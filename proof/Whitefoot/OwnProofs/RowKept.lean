@@ -1883,3 +1883,18 @@ theorem Parts.size_get : ∀ (ps : Parts) (i : Nat) (w : Owned), ps.get? i = som
     omega
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.RowKept
+export Kernel.Parts (length_set)
+
+theorem fold_none {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (val : Valuation) (st : Store)
+    (xs : List (StepR Ty)) :
+    xs.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) none = none :=
+  foldl_bind_none _ xs
+end Kernel.RowKept

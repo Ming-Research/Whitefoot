@@ -495,3 +495,20 @@ theorem addressed {d : Place} :
       · contradiction
 
 end Kernel.FormedFit
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+section
+namespace Kernel.FormedFit
+open RowHeldFit
+open RowLastBinding (below_below)
+theorem fold_none {Ty : Type} {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {val : Valuation} [DecidableEq Ty] : ∀ ss : List (StepR Ty),
+    ss.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) none = none :=
+  foldl_bind_none _
+end Kernel.FormedFit
+end

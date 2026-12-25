@@ -670,3 +670,12 @@ theorem siblingListed {a n : Machine P} {src : StepSource}
 
 end LaunchAccesses
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.LaunchAccesses.eventsOf :
+    type_of% @Kernel.stepEvents_append := @Kernel.stepEvents_append

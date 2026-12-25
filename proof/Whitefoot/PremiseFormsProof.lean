@@ -929,3 +929,16 @@ theorem rootChoosesAt_key {c : C} {k : StrandId × Nat} {m : Machine P} (h : roo
   exact (rootChoosesAt_site h hst hmode hp hf hrow).1
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.id_of_strand? : type_of% @Kernel.Machine.strand?_id := @Kernel.Machine.strand?_id
+
+namespace Kernel
+theorem prefix_trans {a b d : StrandId} (h₁ : a <+: b) (h₂ : b <+: d) : a <+: d :=
+  h₁.trans h₂
+end Kernel

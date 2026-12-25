@@ -1884,3 +1884,12 @@ theorem Realized.StepFrom.received {fn j : Nat} {cb : Body Ty} {d : Place} {r : 
 end
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.afterRow_state :
+    type_of% @Kernel.ReleaseOwners.after_row := @Kernel.ReleaseOwners.after_row

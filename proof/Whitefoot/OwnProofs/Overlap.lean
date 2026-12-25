@@ -357,7 +357,7 @@ theorem ov_mem_drop_take : ∀ (es : List Place) (lo m : Nat) (x : Place), x ∈
     exact ⟨k + 1, by omega, by omega, by simpa using hx⟩
 
 theorem ov_offsets_nodup (lo hi : Nat) : (offsets lo hi).Nodup :=
-  ov_nodup_map_on (fun _ _ _ _ h => Nat.add_right_cancel h) List.nodup_range
+  nodup_map_on (fun _ _ _ _ h => Nat.add_right_cancel h) List.nodup_range
 
 theorem ov_partOffsets_nodup (w : WinPart) (n c : Nat) : (partOffsets w n c).Nodup := by
   cases w
@@ -1346,7 +1346,7 @@ theorem ov_slotPlaces_nodup {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty}
     (q : Place) (hh c : Nat) {offs : List Nat} (hlt : ∀ k ∈ offs, k < c) (hnd : offs.Nodup) :
     (slotPlaces (tc.subscript t) q hh c offs).Nodup := by
   unfold slotPlaces
-  refine ov_nodup_map_on (fun x hx y hy hxy => ?_) hnd
+  refine nodup_map_on (fun x hx y hy hxy => ?_) hnd
   have hs : (tc.subscript t).slot hh c x = (tc.subscript t).slot hh c y := by
     have := congrArg Place.path hxy
     simpa [Place.below, Layout.slotPath] using this
@@ -3102,4 +3102,21 @@ theorem ovStep_foldl_none {Ty : Type} {tc : TypeCells Ty} {val : Valuation} {st 
   | [] => rfl
   | _ :: ss => ovStep_foldl_none ss
 
+end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.ov_root?_mem : type_of% @Kernel.mem_roots_of_root? := @Kernel.mem_roots_of_root?
+
+namespace Kernel
+theorem ov_prefix_trans {l₁ l₂ l₃ : List Nat} (h₁ : l₁ <+: l₂) (h₂ : l₂ <+: l₃) : l₁ <+: l₃ :=
+  h₁.trans h₂
+
+theorem ov_nodup_map_on {α β : Type} (f : α → β) (l : List α)
+    (hf : ∀ x ∈ l, ∀ y ∈ l, f x = f y → x = y) (hl : l.Nodup) : (l.map f).Nodup :=
+  nodup_map_on hf hl
 end Kernel

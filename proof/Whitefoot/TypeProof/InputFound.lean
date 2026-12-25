@@ -374,3 +374,21 @@ theorem found_key {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups
   | decl k name => exact placed_key C L dom (found_retained C L h cov hl ht)
 
 end Kernel.L3.ModuleInput
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.L3.ModuleInput.decls_file :
+    type_of% @Kernel.L3.ModuleInput.mem_moduleDecls := @Kernel.L3.ModuleInput.mem_moduleDecls
+
+theorem Kernel.L3.ModuleInput.retained_decls :
+    type_of% @Kernel.L3.ModuleInput.retained_decl := @Kernel.L3.ModuleInput.retained_decl
+
+theorem Kernel.L3.ModuleInput.domain_eq :
+    type_of% @Kernel.Modules.domain_eq := @Kernel.Modules.domain_eq
+
+theorem Kernel.L3.ModuleInput.home_registered :
+    type_of% @Kernel.L3.Resolution.home_registered := @Kernel.L3.Resolution.home_registered

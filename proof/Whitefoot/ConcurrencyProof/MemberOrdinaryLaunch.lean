@@ -426,3 +426,17 @@ theorem Current.inOrder (cur : Current m u a) (origin : u.originOf a.id = o) (si
       · exact frames f later
 
 end Kernel.Ordinary
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.Ordinary.lastEdge : type_of% @Kernel.Lineage.sameEdge := @Kernel.Lineage.sameEdge
+
+theorem Kernel.Ordinary.Known.child :
+    type_of% @Kernel.Ordinary.reservedChild := @Kernel.Ordinary.reservedChild
+
+theorem Kernel.Ordinary.Known.fresh :
+    type_of% @Kernel.Ordinary.notReserved := @Kernel.Ordinary.notReserved

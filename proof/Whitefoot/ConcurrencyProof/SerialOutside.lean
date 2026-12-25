@@ -303,3 +303,12 @@ theorem outsideKeepsOpen : OutsideKeepsOpen := by
     (lowerLocal C P Q c env J T L n o above site r low).2.2.2.2 n' same⟩
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.SerialSites.record_kept :
+    type_of% @Kernel.StrandSteps.otherKeeps := @Kernel.StrandSteps.otherKeeps

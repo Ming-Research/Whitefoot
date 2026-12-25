@@ -471,3 +471,16 @@ theorem Current.atomicStep (cur : Current m u a) {o : ObjId} {header : Atomic}
       · cases step
 
 end Kernel.Ordinary
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.Ordinary
+export Kernel.Lineage (ownedPairs)
+end Kernel.Ordinary
+
+theorem Kernel.Ordinary.reachedCopies :
+    type_of% @Kernel.Strand.reach_redirect := @Kernel.Strand.reach_redirect

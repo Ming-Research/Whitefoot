@@ -57,3 +57,15 @@ theorem declared_eq {a b : NameScope} {s : Modules.Site} {w : Modules.TyW}
   cases elabTy a none default w <;> cases elabTy b none default w <;> simp [Except.toOption]
 
 end Kernel.L3.ModuleInput
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.L3.ModuleInput.stdRoot_read :
+    type_of% @Kernel.L3.PartTypes.stdRoot_read := @Kernel.L3.PartTypes.stdRoot_read
+
+theorem Kernel.L3.ModuleInput.single_covered :
+    type_of% @Kernel.L3.PartTypes.single_covered := @Kernel.L3.PartTypes.single_covered

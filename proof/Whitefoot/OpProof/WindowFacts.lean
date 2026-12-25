@@ -1748,3 +1748,15 @@ theorem windowRowFactsSound : WindowRowFactsSound := by
   · exact absurd hr (by simp [winFreeEmpty])
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.WinFacts
+theorem filter_congr_mem {α : Type} {p q : α → Bool} :
+    ∀ (l : List α), (∀ x ∈ l, p x = q x) → l.filter p = l.filter q := by
+  intros; apply List.filter_congr <;> assumption
+end Kernel.WinFacts

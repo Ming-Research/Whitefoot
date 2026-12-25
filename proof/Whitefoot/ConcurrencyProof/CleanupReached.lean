@@ -734,3 +734,16 @@ theorem _root_.Kernel.cleanable_of_reaches [Code C P] {c : C} {env : Env} {m : M
 
 end CleanupReached
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.CleanupReached
+export Kernel.OwnStep (endHandle_ends close_ends complete_ends)
+end Kernel.CleanupReached
+
+theorem Kernel.CleanupReached.mem_set :
+    type_of% @Kernel.Ordinary.replacement := @Kernel.Ordinary.replacement

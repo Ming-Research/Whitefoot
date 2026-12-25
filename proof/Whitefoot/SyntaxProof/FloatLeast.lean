@@ -1193,3 +1193,14 @@ theorem floatCanonicalIsLeast_of_roundBinaryExact : RoundBinaryExact → FloatCa
   exact ⟨candidate, Or.imp_left Eq.symm ((ordered.trans le).prepend (sign b.neg))⟩
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.FloatLeast.take_drop :
+    type_of% @Kernel.takeWhile_append_drop := @Kernel.takeWhile_append_drop
+
+theorem Kernel.FloatLeast.text_chars : type_of% @Kernel.charsText_toList := @Kernel.charsText_toList

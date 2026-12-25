@@ -1462,3 +1462,18 @@ theorem frameWrites : FrameWrites := by
   exact (stepAt_rel (inv_reaches reach (inv_start c)) step).store q hq
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.FrameStep
+export Kernel.Store (put_acts)
+export Kernel.Machine (emit_store)
+export Kernel.StepWalk (setStrand_mem)
+end Kernel.FrameStep
+
+theorem Kernel.FrameStep.counts_ite :
+    type_of% @Kernel.Lineage.countsSet := @Kernel.Lineage.countsSet

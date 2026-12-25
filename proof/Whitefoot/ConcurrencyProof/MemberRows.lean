@@ -482,3 +482,14 @@ theorem memberRowTransfers : MemberRowTransfers := by
   exact MemberRows.transferAt facts empty
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.MemberRows.idle : type_of% @Kernel.Launch.noPending := @Kernel.Launch.noPending
+
+theorem Kernel.MemberRows.originAt :
+    type_of% @Kernel.ChildWrites.originOf_top := @Kernel.ChildWrites.originOf_top

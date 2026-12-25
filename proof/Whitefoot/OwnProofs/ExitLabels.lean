@@ -204,3 +204,13 @@ theorem Node.openAfter_end {node : Node Ty} {o out : Option String} {x : String}
     cases hout
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel
+export Kernel.WinFacts (filterMap_congr_mem)
+end Kernel

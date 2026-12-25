@@ -281,3 +281,21 @@ theorem memberStands : MemberStands := by
     exact control
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.SerialMember.member_start :
+    type_of% @Kernel.ReplaySides.startOf := @Kernel.ReplaySides.startOf
+
+section
+namespace Kernel.SerialMember
+open SerialSites
+theorem stepped_live {C P : Type} [Code C P] {c : C} {env : Env} {v w : Machine P} {z : StrandId}
+    (step : stepAt c env v (.strand z) = some w) : v.ended = none :=
+  running_of_stepAt step
+end Kernel.SerialMember
+end

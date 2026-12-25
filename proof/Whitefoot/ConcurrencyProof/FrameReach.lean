@@ -3032,3 +3032,35 @@ end
 
 end FrameReach
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.FrameReach.Ready.redirected :
+    type_of% @Kernel.Strand.reach_redirect := @Kernel.Strand.reach_redirect
+
+section
+namespace Kernel.FrameReach
+open Lineage (Reserved)
+open FrameStep (Allocated)
+open Strands (setL)
+theorem drops_acts : ∀ (acts : List ActId) (t : Store) (a : ActId),
+    a ∈ (acts.foldl Store.dropActivation t).acts ↔ a ∈ t.acts ∧ a ∉ acts := by
+  intros; apply @Kernel.drops_acts <;> assumption
+end Kernel.FrameReach
+end
+
+section
+namespace Kernel.FrameReach
+open Lineage (Reserved)
+open FrameStep (Allocated)
+open Strands (setL)
+theorem found_unique {P : Type} {m : Machine P} (nd : (m.strands.map (·.id)).Nodup)
+    {y z : Strand P} (hy : y ∈ m.strands)
+    (hz : z ∈ m.strands) (e : y.id = z.id) : y = z :=
+  OwnStep.sameId nd hy hz e
+end Kernel.FrameReach
+end

@@ -446,7 +446,7 @@ theorem counted (d : RowContext C P Ty) {p q : Place} {j : Nat}
   have apart : t ≠ p.below [Layout.slots, j] := by
     rintro rfl
     exact ne (covers_antisymm qe tq)
-  have typed := typed_above (RowEditAccess.lawful d.toRowRun) typed fit (ov_covers_trans tq qe) apart (entry_present d he)
+  have typed := typed_above d.toRowRun.lawful typed fit (ov_covers_trans tq qe) apart (entry_present d he)
   exact filled_of_fit (CallFill.address_of_typed (fun c h => nonconst c (troot.trans h)) typed) fit (by simp)
     (ov_covers_trans tq qe) apart (entry_present d he)
 

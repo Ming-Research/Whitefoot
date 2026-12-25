@@ -66,7 +66,7 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
     (fit : holdsFitExcept d.R.tc d.m.store U z L = true)
     (holes : ∀ q ∈ L, ∃ t, typedAt d.R.tc d.store (startTy d) t q = true) :
     holdsFitExcept d.R.tc d.store U z (d.ctl.pendingDest ++ L) = true := by
-  have law := RowEditAccess.lawful d.toRowRun
+  have law := d.toRowRun.lawful
   by_cases exempt : (exemptUnder z (d.ctl.pendingDest ++ L)).contains [] = true
   · exact holdsFit_of_exempt exempt
   have free : ∀ h ∈ d.ctl.pendingDest ++ L, h.covers z = false := fun h mem =>
@@ -169,7 +169,7 @@ theorem kept_word (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ ro
     (kept : k.kept z) (word : wordTyped d.R.tc d.m.store (startTy d) U z = true)
     (fit : holdsFitExcept d.R.tc d.m.store U z L = true) :
     holdsFitExcept d.R.tc d.store U z (d.ctl.pendingDest ++ L) = true := by
-  have law := RowEditAccess.lawful d.toRowRun
+  have law := d.toRowRun.lawful
   cases ended : (exemptUnder z (d.ctl.pendingDest ++ L)).contains [] with
   | true => exact holdsFit_of_exempt ended
   | false =>
@@ -223,3 +223,13 @@ theorem kept_word (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ ro
 
 end RowEdits
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.RowEdits
+export Kernel.RowRun (lawful)
+end Kernel.RowEdits

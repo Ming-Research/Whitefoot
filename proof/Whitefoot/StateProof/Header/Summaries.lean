@@ -827,3 +827,18 @@ end StateProof
 theorem headerSummariesAgree : HeaderSummariesAgree := StateProof.headerSummariesAgree_of headerExtends
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+section
+namespace Kernel.StateProof.HeaderSummary
+open Growing Extend
+theorem lookup_agreed {β : Type} {x : String} {b : β} : ∀ {l : List (String × β)}, (x, b) ∈ l →
+    (∀ y ∈ l, y.1 = x → y.2 = b) → l.lookup x = some b := by
+  intros; apply @Kernel.lookup_of_unique <;> assumption
+end Kernel.StateProof.HeaderSummary
+end

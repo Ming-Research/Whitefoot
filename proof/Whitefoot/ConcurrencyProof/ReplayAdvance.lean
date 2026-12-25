@@ -623,3 +623,23 @@ theorem memberReplayControl : MemberReplayControl := by
     | true => exact ReplayAdvance.advanceOwed held cleanup given path pos step look active hp keep
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.ReplayAdvance
+export Kernel.ReplaySides (childHeld)
+export Kernel.ReplayControl (starterHeld)
+export Kernel.ReplaySteps (foundAt)
+end Kernel.ReplayAdvance
+
+section
+namespace Kernel.ReplayAdvance
+open Strands (setL)
+theorem notRunning {x : Bool} (h : x = true) (d : x = false) : False := by
+  intros; apply @Kernel.ReplayAdvance.notDone <;> assumption
+end Kernel.ReplayAdvance
+end

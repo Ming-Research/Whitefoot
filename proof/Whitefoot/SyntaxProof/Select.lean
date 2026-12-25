@@ -1834,3 +1834,57 @@ theorem armChoiceExact_of (hs : GrammarStrongLL2) (hb : GrammarTablesBounded) : 
   exact child_admissible h1 h2 k1 k k2 b hwf hsh had hk
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.SelectProof
+export Kernel (single_has cat_eps union_eps cat_two_getD laOverlap_self termIndex_lt endEnd_has)
+export Kernel.TablesProof (getD_modify getD_ofFn getD_toArray ne_zero_of_testBit)
+end Kernel.SelectProof
+
+theorem Kernel.SelectProof.eof_lt : type_of% @Kernel.eofIndex_lt := @Kernel.eofIndex_lt
+
+theorem Kernel.SelectProof.lhs_mem : type_of% @Kernel.lhs_mem_ntNames := @Kernel.lhs_mem_ntNames
+
+theorem Kernel.SelectProof.term_mem : type_of% @Kernel.mem_grammarTerms := @Kernel.mem_grammarTerms
+
+theorem Kernel.SelectProof.termsArray_getD_of :
+    type_of% @Kernel.termsArray_getD := @Kernel.termsArray_getD
+
+theorem Kernel.SelectProof.testBit_firsts : type_of% @Kernel.firsts_bit := @Kernel.firsts_bit
+
+theorem Kernel.SelectProof.leaf_in_tokSats :
+    type_of% @Kernel.tokSats_complete := @Kernel.tokSats_complete
+
+namespace Kernel.SelectProof
+theorem getD_set! {α : Type} (xs : Array α) (i b : Nat) (v d : α) :
+    (xs.set! i v).getD b d = if i = b ∧ b < xs.size then v else xs.getD b d := by
+  intros; apply @Kernel.TablesProof.getD_set! <;> assumption
+
+theorem mem_of_listIndex_lt {α : Type} [BEq α] [LawfulBEq α] (x : α) :
+    ∀ (l : List α), listIndex x l < l.length → x ∈ l := by
+  intros; apply @Kernel.mem_of_listIndex_lt <;> assumption
+
+theorem listIndex_lt {α : Type} [BEq α] [LawfulBEq α] (x : α) :
+    ∀ (l : List α), x ∈ l → listIndex x l < l.length := by
+  intros; apply @Kernel.listIndex_lt <;> assumption
+
+theorem getD_lt {α : Type} (xs : Array α) (i : Nat) (d : α) (h : i < xs.size) : xs.getD i d = xs[i] := by
+  intros; apply @Kernel.TablesProof.getD_of_lt <;> assumption
+
+theorem getD_ge {α : Type} (xs : Array α) (i : Nat) (d : α) (h : xs.size ≤ i) : xs.getD i d = d := by
+  intros; apply @Kernel.TablesProof.getD_of_ge <;> assumption
+
+theorem getElem?_listIndex {α : Type} [BEq α] [LawfulBEq α] (x : α) :
+    ∀ (l : List α), x ∈ l → l[listIndex x l]? = some x := by
+  intros; apply @Kernel.getElem?_listIndex <;> assumption
+
+theorem arms_getD {A : Nat} (hA : A < ntNames.length) :
+    arms.getD A [] = (iRules.toList.filter (fun x => x.1 == A)).map
+    (fun x => (x.2, select2 x.1 x.2)) := by
+  intros; apply @Kernel.arms_getD <;> assumption
+end Kernel.SelectProof

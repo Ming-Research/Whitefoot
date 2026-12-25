@@ -705,3 +705,12 @@ theorem useTypes_of {sc : NameScope} (v : InRecord sc) (params : UseParams sc)
   | function => trivial
 
 end Kernel.L3
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.L3.Subterm.trans :
+    type_of% @Kernel.L3.GeneratedProof.trans := @Kernel.L3.GeneratedProof.trans

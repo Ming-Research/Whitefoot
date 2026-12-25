@@ -386,3 +386,22 @@ theorem onPath (facts : MemberFacts c env J V den T m) (adv : Advances c env m) 
       (facts.faithful.counted a here) (keepsAlong adv (pre.tail step) post (.refl _))
 
 end Kernel.Ordinary
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.Ordinary
+export Kernel.Lineage (Active)
+end Kernel.Ordinary
+
+theorem Kernel.Ordinary.prefixChild :
+    type_of% @Kernel.Lineage.lastChild := @Kernel.Lineage.lastChild
+
+theorem Kernel.Ordinary.idOf : type_of% @Kernel.Machine.strand?_id := @Kernel.Machine.strand?_id
+
+theorem Kernel.Ordinary.prefixSelf : type_of% @Kernel.Lineage.self := @Kernel.Lineage.self
+
+abbrev Kernel.Ordinary.Known := @Kernel.Lineage.Reserved

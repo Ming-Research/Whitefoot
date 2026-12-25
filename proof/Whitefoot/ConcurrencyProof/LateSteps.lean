@@ -962,3 +962,16 @@ theorem lateStepsLeave : LateStepsLeave := by
       exact ((Merge.left_only _).more _).moreLeft _
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.LateSteps.growStep : type_of% @Kernel.StrandTrace.grows := @Kernel.StrandTrace.grows
+
+theorem Kernel.LateSteps.grow : type_of% @Kernel.StrandTrace.growth := @Kernel.StrandTrace.growth
+
+theorem Kernel.LateSteps.goingBefore :
+    type_of% @Kernel.running_of_stepAt := @Kernel.running_of_stepAt

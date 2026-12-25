@@ -380,3 +380,14 @@ def Result (id : StrandId) (st : Strand P) : Prop :=
   (∀ v, st.result = some v → v.targets = none)
 
 end Kernel.Lineage
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.Lineage
+theorem chain {x y z : StrandId} (h : x <+: y) (k : y <+: z) : x <+: z :=
+  h.trans k
+end Kernel.Lineage

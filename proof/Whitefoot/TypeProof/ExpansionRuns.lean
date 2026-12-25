@@ -749,3 +749,12 @@ theorem moduleExpansionSources : ModuleExpansionSources :=
   fun _ _ _ _ hc _ hm look => L3.ModuleInput.expansions look hc.source (L3.ModuleInput.supply hc.source hm)
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.L3.ModuleInput.options_ok :
+    type_of% @Kernel.L3.BindingProjection.mapM_toOption := @Kernel.L3.BindingProjection.mapM_toOption

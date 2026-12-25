@@ -241,7 +241,7 @@ theorem RowContext.tailArgumentPlaced (d : RowContext C P Ty) {pre post : List (
       · simp [RowEdit.selectionTyped, typed]
       exfalso
       have mem : Ev.call fn args writes dest true ∈ d.node.evs := by rw [split]; simp
-      obtain ⟨rfl, _⟩ := RowTail.call_typed d.toRowRun mem
+      obtain ⟨rfl, _⟩ := d.toRowRun.call_typed mem
       have exits := (RowTail.tail_split (post := post) (e := .call d.fn args writes dest true) rfl pre
         (by rw [← split]; exact StateLanding.tail_ends d.toRowRun)).2
       have total := RowTail.tail_total d split exits

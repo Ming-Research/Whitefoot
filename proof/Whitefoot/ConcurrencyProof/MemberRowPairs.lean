@@ -469,3 +469,16 @@ theorem rowsApart (match' : MemberPrefixesMatch) (facts : MemberFacts c env J V 
 
 end MemberRowPairs
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.MemberRowPairs
+export Kernel.PlaceSource (accessMember)
+end Kernel.MemberRowPairs
+
+theorem Kernel.MemberRowPairs.bindSilent :
+    type_of% @Kernel.JoinWrites.bindQuiet := @Kernel.JoinWrites.bindQuiet

@@ -781,3 +781,20 @@ theorem expanded_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : Mod
     raw_covered C.source (mem_moduleDecls (retained_decl h)).2 (hw t ht)
 
 end Kernel.L3.ModuleInput
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+abbrev Kernel.L3.ModuleInput.Base := @Kernel.L3.ModuleInput.InProgram
+
+theorem Kernel.L3.ModuleInput.good_base :
+    type_of% @Kernel.L3.ModuleInput.Kept.prog := @Kernel.L3.ModuleInput.Kept.prog
+
+theorem Kernel.L3.ModuleInput.scope_decl :
+    type_of% @Kernel.L3.FullArguments.scopeOf_decl := @Kernel.L3.FullArguments.scopeOf_decl
+
+theorem Kernel.L3.ModuleInput.mapM_toOption :
+    type_of% @Kernel.L3.BindingProjection.mapM_toOption := @Kernel.L3.BindingProjection.mapM_toOption

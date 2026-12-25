@@ -2228,3 +2228,24 @@ theorem derSolveExact : DerSolveExact := by
     exact hg v hv
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.Der.SolveProof
+export Kernel.Der (scale_keys foldl_sub terms_congr foldl_addTerm_keys add_keys)
+end Kernel.Der.SolveProof
+
+theorem Kernel.Der.SolveProof.mem_of_mem_dedup :
+    type_of% @Kernel.Der.mem_dedup := @Kernel.Der.mem_dedup
+
+theorem Kernel.Der.SolveProof.mem_pathAtoms :
+    type_of% @Kernel.Der.sub_mem_pathAtoms := @Kernel.Der.sub_mem_pathAtoms
+
+namespace Kernel.Der.SolveProof
+theorem mem_of_mem_drop' {α : Type} : ∀ (n : Nat) (l : List α) (a : α), a ∈ l.drop n → a ∈ l :=
+  fun _ _ _ h => List.mem_of_mem_drop h
+end Kernel.Der.SolveProof

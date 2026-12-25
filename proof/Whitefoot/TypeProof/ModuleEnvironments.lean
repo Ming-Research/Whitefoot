@@ -568,3 +568,20 @@ theorem moduleEnvironmentSources : ModuleEnvironmentSources :=
     L3.ModuleInput.environments look hc.source (L3.ModuleInput.supply hc.source hm) inv
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+section
+namespace Kernel.L3.ModuleInput
+open Modules (ModId FileId DeclRef DeclView CVTok)
+theorem iface_decls_own {p : Modules.Program} {n : ModId} {x : FileId × DeclView}
+    (hx : x ∈ interfaceDecls p n) :
+    x ∈ moduleDecls p n := by
+  unfold interfaceDecls Modules.inventory at hx
+  exact (List.mem_filter.mp (List.mem_filter.mp hx).1).1
+end Kernel.L3.ModuleInput
+end

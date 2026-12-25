@@ -1039,3 +1039,14 @@ theorem stepsOfAreOwnedParts : StepsOfAreOwnedParts := by
   | _ => rfl
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.Carry
+theorem mem_of_getElem? {α : Type} : ∀ (l : List α) (k : Nat) (a : α), l[k]? = some a → a ∈ l := by
+  intros; apply List.mem_of_getElem? <;> assumption
+end Kernel.Carry

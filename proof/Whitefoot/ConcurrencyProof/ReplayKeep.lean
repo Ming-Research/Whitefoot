@@ -1032,3 +1032,22 @@ theorem row_life (x : Machine P) (s : StrandId) (store : Store) (evs : List RowE
 
 end ReplayKeep
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.ReplayKeep
+export Kernel.Store (put_root_other)
+end Kernel.ReplayKeep
+
+theorem Kernel.ReplayKeep.overlaps_symm :
+    type_of% @Kernel.RowComparison.flip := @Kernel.RowComparison.flip
+
+theorem Kernel.ReplayKeep.covers_under :
+    type_of% @Kernel.StateProof.covers_append := @Kernel.StateProof.covers_append
+
+theorem Kernel.ReplayKeep.bind_exists :
+    type_of% @Kernel.bindArgs_exists_other := @Kernel.bindArgs_exists_other

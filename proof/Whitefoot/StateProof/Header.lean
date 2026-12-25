@@ -606,3 +606,23 @@ theorem headerCoversEveryIteration_of (hextends : HeaderExtends) (hkept : Header
 
 end StateProof
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.StateProof
+theorem fact_of_sub {σ : StateSetting} {st st' : State σ} (hw : st.WellFormed = true)
+    (hw' : st'.WellFormed = true)
+    (hsub : ∀ n ∈ st.nodes, n ∈ st'.nodes) {v : SValuation} {entry now : Store}
+    {history : σ.History}
+    (h : FactsHold σ st v entry now history) {fact : Fact} (hm : fact ∈ st.facts)
+    (hc : v.holds fact.cond = true) :
+    (fact.Selected (frameOf σ st' (evalAll σ v st') entry now history) →
+      Holds σ.toRelSetting (frameOf σ st' (evalAll σ v st') entry now history) fact.stated) ∧
+    (fact.source = .type → ∀ x ∈ fact.stated.names, st'.isVal x = true →
+      (contentIn (evalAll σ v st') x).isSome = true) :=
+  Growing.fact_grow v hw hw' hsub h hm hc
+end Kernel.StateProof

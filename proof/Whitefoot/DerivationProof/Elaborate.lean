@@ -2896,3 +2896,39 @@ theorem derElaborationSound : DerElaborationSound := by
   exact ⟨J, hG.holds, hA.val, hA.dom, hA.mem⟩
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.Der.Elaborate
+export Kernel.Der (sub_mem_pathAtoms mem_dedup below_val mem_dedup_aux)
+end Kernel.Der.Elaborate
+
+theorem Kernel.Der.Elaborate.mem_foldl_keep :
+    type_of% @Kernel.Der.foldl_keep := @Kernel.Der.foldl_keep
+
+theorem Kernel.Der.Elaborate.foldl_keep : type_of% @Kernel.Der.foldl_inv := @Kernel.Der.foldl_inv
+
+namespace Kernel.Der.Elaborate
+theorem mem_of_getElem? {α : Type} : ∀ (l : List α) (k : Nat) (a : α), l[k]? = some a → a ∈ l := by
+  intros; apply List.mem_of_getElem? <;> assumption
+
+theorem terms_congr {v w : Atom → Int} :
+    ∀ (l : List (Atom × Int)), (∀ t ∈ l, v t.1 = w t.1) → Affine.terms v l = Affine.terms w l := by
+  intros; apply @Kernel.Der.terms_congr <;> assumption
+
+theorem eval_congr {v w : Atom → Int} {e : Affine} (h : ∀ a ∈ e.atoms, v a = w a) :
+    e.eval v = e.eval w := by
+  intros; apply @Kernel.Der.eval_congr <;> assumption
+
+theorem mem_of_mem_drop {α : Type} {a : α} : ∀ (k : Nat) (l : List α), a ∈ l.drop k → a ∈ l :=
+  fun _ _ h => List.mem_of_mem_drop h
+
+theorem ap_foldl_addTerm {P : Atom → Prop} :
+    ∀ (q l : List (Atom × Int)), (∀ u ∈ l, P u.1) → (∀ u ∈ q, P u.1) →
+      ∀ t ∈ q.foldl (fun acc t => Affine.addTerm acc t.1 t.2) l, P t.1 :=
+  fun q => foldl_addTerm_keys P q
+end Kernel.Der.Elaborate

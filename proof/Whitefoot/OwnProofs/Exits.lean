@@ -415,3 +415,13 @@ theorem scopeExitStepAgrees_of_obligations
   · exact other C P Ty R m m' s st f callers store evs es rs n hfrom hp hm hfr hres hend' t x hts hx
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.ScopeExit
+export Kernel.Machine (afterRow_strand?)
+end Kernel.ScopeExit

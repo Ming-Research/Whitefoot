@@ -203,7 +203,7 @@ theorem tail_keys_apart (d : RowContext C P Ty) (tail : d.node.evs.any Ev.isTail
   simp only [tailArgsHeld, ta] at prepared
   obtain ⟨pre, fn, writes, dest, post, events, _⟩ := RowPrefixReferencesProof.first_tail ta
   have mem : Ev.call fn args writes dest true ∈ d.node.evs := by rw [events]; simp
-  obtain ⟨self, typed⟩ := RowTail.call_typed d.toRowRun mem
+  obtain ⟨self, typed⟩ := d.toRowRun.call_typed mem
   subst self
   have noBegin : ∀ e ∈ d.node.evs, ∀ n p guard, e ≠ .atomicBegin n p guard := by
     intro e he n p guard eq

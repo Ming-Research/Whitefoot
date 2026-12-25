@@ -876,3 +876,20 @@ theorem size_bound {start : String} {t : Tree} (h : Shapes (.ref start) [t]) : s
 end DeliveryProof
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.DeliveryProof.inv_plus : type_of% @Kernel.shapes_plus_inv := @Kernel.shapes_plus_inv
+
+theorem Kernel.DeliveryProof.inv_seqNil :
+    type_of% @Kernel.shapes_seq_nil_inv := @Kernel.shapes_seq_nil_inv
+
+theorem Kernel.DeliveryProof.production_mem :
+    type_of% @Kernel.production?_mem := @Kernel.production?_mem
+
+theorem Kernel.DeliveryProof.inv_seqCons :
+    type_of% @Kernel.shapes_seq_cons_inv := @Kernel.shapes_seq_cons_inv

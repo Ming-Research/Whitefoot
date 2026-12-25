@@ -1157,3 +1157,21 @@ theorem machineName_tempName (kind : String) (i : Nat) : machineName (tempName k
   simp [String.toList_append]
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.Creation.argument_name :
+    type_of% @Kernel.SelfTransfer.TransferRow.arg_name := @Kernel.SelfTransfer.TransferRow.arg_name
+
+section
+namespace Kernel.Creation
+open Joins
+theorem last_event {Ty : Type} [DecidableEq Ty] {evs : List (Ev Ty)} {e : Ev Ty}
+    (he : evs.getLast? = some e) : evs = evs.dropLast ++ [e] :=
+  StructuralRow.split_last he
+end Kernel.Creation
+end

@@ -616,3 +616,16 @@ theorem directKinds_of {sc : NameScope} (v : InRecord sc) (pass : ArgumentsPass 
   · exact target.elim
 
 end Kernel.L3
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.L3
+export Kernel.L3.GeneratedProof (constant_mem)
+end Kernel.L3
+
+theorem Kernel.L3.findIdx_lt :
+    type_of% @Kernel.L3.ArgumentExpansion.index_lt := @Kernel.L3.ArgumentExpansion.index_lt

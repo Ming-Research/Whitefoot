@@ -2691,3 +2691,14 @@ theorem memberObjectPlaces : MemberObjectPlaces := by
       (ov_covers_iff.mpr ⟨rfl, List.nil_prefix⟩), retained⟩
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.ObjectPlaces.newEvents :
+    type_of% @Kernel.stepEvents_append := @Kernel.stepEvents_append
+
+theorem Kernel.ObjectPlaces.appendPath : type_of% @Kernel.Reaches.append := @Kernel.Reaches.append

@@ -210,3 +210,16 @@ def Preserves (c : C) (env : Env) (last : Machine P) : Prop :=
     Reaches c env n last → State c env last m → Advance c env last m n src.concerns
 
 end Kernel.Lineage
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.Lineage
+export Kernel.Reaches (append)
+end Kernel.Lineage
+
+theorem Kernel.Lineage.reachRedirect :
+    type_of% @Kernel.Strand.reach_redirect := @Kernel.Strand.reach_redirect

@@ -892,3 +892,25 @@ theorem memberChildLocal : MemberChildLocal := by
     exact ((fok.same x hxr).trans (sameOZ x hxr)).trans (sameA x hxr)
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.ChildLocal
+export Kernel.Machine (emit_members)
+end Kernel.ChildLocal
+
+section
+namespace Kernel.ChildLocal
+open Ordinary
+theorem snoc {C P : Type} [Code C P] {c : C} {env : Env} {y : StrandId} {start u n : Machine P}
+    (prior : StepsAlone c env y (fun _ => True) start u)
+    (step : stepBy c env u y = some n) : StepsAlone c env y (fun _ => True) start n := by
+  induction prior with
+  | refl => exact .step _ _ _ trivial step (.refl _)
+  | step _ _ _ inside first _ ih => exact .step _ _ _ inside first (ih step)
+end Kernel.ChildLocal
+end

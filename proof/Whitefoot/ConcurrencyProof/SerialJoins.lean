@@ -919,3 +919,26 @@ end change
 end SerialJoins
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.SerialJoins
+export Kernel.JoinProtection (preserves)
+end Kernel.SerialJoins
+
+theorem Kernel.SerialJoins.emit_end :
+    type_of% @Kernel.Machine.emit_ended := @Kernel.Machine.emit_ended
+
+section
+namespace Kernel.SerialJoins
+open Strands (setL strandAt)
+open StrandLocal (SameOn)
+theorem any_like {α : Type} {f g : α → Bool} : ∀ (l : List α),
+    (∀ x ∈ l, f x = g x) → l.any f = l.any g := by
+  intros; apply @Kernel.own_any_congr <;> assumption
+end Kernel.SerialJoins
+end

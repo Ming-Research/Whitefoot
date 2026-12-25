@@ -338,3 +338,22 @@ theorem named_const_type (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : E
     rw [elabTy!_declared, elabTy!_declared, (const_ty C L E hret).1]
 
 end Kernel.L3.ModuleInput
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.L3.ModuleInput.lookup_some_mem :
+    type_of% @Kernel.Modules.Selection.lookup_mem := @Kernel.Modules.Selection.lookup_mem
+
+section
+namespace Kernel.L3.ModuleInput
+open Modules (ModId FileId DeclView DeclRef TyW Site RecordView)
+open ModuleTables (Known)
+open InputInventory (known_unit)
+theorem const_accept {k : Modules.DeclKind} (h : (k == .constDecl) = true) : k = .constDecl := by
+  cases k <;> first | rfl | exact absurd h (by decide)
+end Kernel.L3.ModuleInput
+end

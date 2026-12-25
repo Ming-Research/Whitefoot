@@ -1669,3 +1669,20 @@ theorem memberReplayCleanup_of (release : MemberReplayRelease) : MemberReplayCle
 
 end ReplayCleanup
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.ReplayCleanup
+export Kernel.ReplaySides (childHeld)
+export Kernel.ReplayControl (starterHeld)
+end Kernel.ReplayCleanup
+
+theorem Kernel.ReplayCleanup.cleanup_kept :
+    type_of% @Kernel.ChildEvents.cleanup_life := @Kernel.ChildEvents.cleanup_life
+
+theorem Kernel.ReplayCleanup.progressSame :
+    type_of% @Kernel.OtherStep.Progress.refl := @Kernel.OtherStep.Progress.refl

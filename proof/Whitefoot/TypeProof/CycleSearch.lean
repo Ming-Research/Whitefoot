@@ -1505,3 +1505,14 @@ theorem layoutCyclesBelow_of_parts (fields : LayoutFieldsRetained) (reports : La
   layoutCyclesBelow_of fields layoutSearchExact reports
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.L3.LayoutSearch.CycleSearch
+theorem head_mem {α : Type} {l : List α} {a : α} (h : l.head? = some a) : a ∈ l :=
+  List.mem_of_head? h
+end Kernel.L3.LayoutSearch.CycleSearch

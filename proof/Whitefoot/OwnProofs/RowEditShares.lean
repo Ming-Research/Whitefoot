@@ -113,7 +113,7 @@ structure Case (d : RowContext C P Ty) where
   named : h.name ∉ e.boundRefs
   witness : w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G x.before (d.R.rootTy d.st.frames x.before) d.b h
 
-theorem lawful (d : RowRun C P Ty) : LawfulCells d.R.tc := by
+theorem _root_.Kernel.RowRun.lawful (d : RowRun C P Ty) : LawfulCells d.R.tc := by
   have all := d.reached.1
   unfold RealizesProgram at all
   exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
@@ -166,7 +166,7 @@ theorem assemble (walk : RowEditWalk) {d : RowContext C P Ty} (k : Case d)
   obtain ⟨noDeref, suffix⟩ := k.resolved
   have step := walk P Ty d.R.tc (d.R.val d.m d.f) (d.R.rootTy d.st.frames k.x.before) d.b d.f.act d.strand
     (d.m.originOf d.strand) d.st.reach k.x.row k.x.next k.x.before k.x.after k.x.access k.x.added k.h k.w
-    (lawful d.toRowRun) k.ranges k.x.advance noDeref binds tests
+    d.toRowRun.lawful k.ranges k.x.advance noDeref binds tests
   obtain ⟨kept, observed, witness⟩ := step.2 k.G k.witness suffix classified
   have roots : d.R.rootTy d.st.frames k.x.after = d.R.rootTy d.st.frames k.x.before := by
     by_cases read : k.x.access.kind = .read
@@ -634,7 +634,7 @@ theorem keeps_selected (k : Case d) (nr : k.x.access.kind ≠ .read) {w0 : RowSe
   obtain ⟨_, _, _, events, _⟩ := k.atEvent
   rcases k.place_cases cert nr with ⟨t, ad⟩ | ⟨y0, hplace, clause⟩
   · have binds := typed_bindings_kept events k.member known rfl ad
-    have words := (RowEdit.rowEditKnown (lawful d.toRowRun) k.ranges k.x.advance hd binds tests known
+    have words := (RowEdit.rowEditKnown d.toRowRun.lawful k.ranges k.x.advance hd binds tests known
       (Or.inr (Or.inr (Or.inl ⟨t, ad⟩)))).1
     exact ⟨tests, words, RowEditClass.slot_words_kept (Or.inl ⟨t, ad⟩) proper base⟩
   · obtain ⟨hn1, hn2, hn3⟩ := k.binder_ne nr clause
@@ -657,7 +657,7 @@ theorem keeps_selected (k : Case d) (nr : k.x.access.kind ≠ .read) {w0 : RowSe
         | binding x => exact trivial
         | constant x => exact trivial
     have whole : k.x.access.place.path = [] := by rw [hplace]; rfl
-    have words := (RowEdit.rowEditKnown (lawful d.toRowRun) k.ranges k.x.advance hd binds tests known
+    have words := (RowEdit.rowEditKnown d.toRowRun.lawful k.ranges k.x.advance hd binds tests known
       (Or.inr (Or.inl whole))).1
     exact ⟨tests, words, RowEditClass.slot_words_kept (Or.inr (Or.inl whole)) proper base⟩
 
@@ -725,4 +725,19 @@ theorem rowEditShares : RowEditShares := by
     roots beginReads shared member (answers_of_survives events mem popOnly survives valid)
     valid named witness
 
+end Kernel.RowEditAccess
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.RowEditAccess.loc_root_known :
+    type_of% @Kernel.RowKept.root_known := @Kernel.RowKept.root_known
+
+namespace Kernel.RowEditAccess
+theorem lawful {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) :
+    LawfulCells d.R.tc :=
+  d.toRowRun.lawful
 end Kernel.RowEditAccess

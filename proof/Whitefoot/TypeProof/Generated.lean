@@ -681,3 +681,20 @@ theorem generatedFinite_of_parts (hcyc : WrittenCyclesStayInModule) (huses : Wri
     finite_of_layer (fun _ h => (generated_good B h).1)⟩
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.L3.GeneratedProof.substituted_mem :
+    type_of% @Kernel.L3.subst_member := @Kernel.L3.subst_member
+
+section
+namespace Kernel.L3.GeneratedProof
+open Modules (DeclRef ModId Params)
+theorem func_of_beq {k : Modules.DeclKind} (h : (k == .func) = true) : k = .func := by
+  cases k <;> first | rfl | cases h
+end Kernel.L3.GeneratedProof
+end

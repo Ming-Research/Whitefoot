@@ -748,3 +748,44 @@ theorem scopes_position (fmt : SourceFormat p) {n : ModId} {f : FileId} {d : Dec
   exact core
 
 end Kernel.L3.ModuleInput
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.L3.ModuleInput.onto_l3 :
+    type_of% @Kernel.EntryChange.readingL3 := @Kernel.EntryChange.readingL3
+
+theorem Kernel.L3.ModuleInput.onto_pr :
+    type_of% @Kernel.EntryChange.readingPr := @Kernel.EntryChange.readingPr
+
+abbrev Kernel.L3.ModuleInput.onto := @Kernel.EntryChange.reading
+
+theorem Kernel.L3.ModuleInput.readStd :
+    type_of% @Kernel.L3.PartTypes.stdRoot_read := @Kernel.L3.PartTypes.stdRoot_read
+
+theorem Kernel.L3.ModuleInput.onto_d :
+    type_of% @Kernel.EntryChange.readingD := @Kernel.EntryChange.readingD
+
+theorem Kernel.L3.ModuleInput.constSteps_cons :
+    type_of% @Kernel.L3.PartTypes.constSteps_cons := @Kernel.L3.PartTypes.constSteps_cons
+
+theorem Kernel.L3.ModuleInput.onto_p :
+    type_of% @Kernel.EntryChange.readingP := @Kernel.EntryChange.readingP
+
+theorem Kernel.L3.ModuleInput.onto_m :
+    type_of% @Kernel.EntryChange.readingM := @Kernel.EntryChange.readingM
+
+theorem Kernel.L3.ModuleInput.onto_f :
+    type_of% @Kernel.EntryChange.readingF := @Kernel.EntryChange.readingF
+
+section
+namespace Kernel.L3.ModuleInput
+open Modules (ModId FileId DeclRef DeclView Generic)
+theorem single_name_covered {f : FileId} {r : Modules.RecordView} {u : NameUse}
+    (h : u.path.single?.isSome = true) : SourceRecord.roleCovered f r u = true := by
+  intros; apply @Kernel.L3.PartTypes.single_covered <;> assumption
+end Kernel.L3.ModuleInput
+end

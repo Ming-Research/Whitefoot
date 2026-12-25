@@ -769,7 +769,7 @@ theorem dest_left (hq : q ∈ above.dests) {t : Ty}
         rw [show wordTyped d.R.tc d.store (startTy d) t' (Place.binding g.act x) = false from wordTyped_root]
         simp))
     obtain rfl := Option.some.inj (addressO.symm.trans addressQ)
-    have law := RowEditAccess.lawful d.toRowRun
+    have law := d.toRowRun.lawful
     intro v value
     cases v with
     | ref | range => rfl
@@ -877,7 +877,7 @@ theorem known_after (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.sto
   obtain ⟨G, share⟩ := share
   obtain ⟨w, known, _⟩ := RowPop.witness_of_shared share mem valid
   obtain ⟨keptTargets, keptBase⟩ := h.holder_kept mem valid known
-  exact ⟨w, known, WaitingKept.known_after (RowEditAccess.lawful d.toRowRun) (chain d) (fun x ref => h.still (h.ref_dead ref))
+  exact ⟨w, known, WaitingKept.known_after d.toRowRun.lawful (chain d) (fun x ref => h.still (h.ref_dead ref))
     (fun x q _ root => reference_name d.reached d.running h.suf h.waits.point h.waits.body (ts := [q]) root rfl)
     (h.resolved z mem) known keptTargets keptBase⟩
 
@@ -895,7 +895,7 @@ theorem carries (left : ∀ q ∈ L, Left d q)
   obtain ⟨⟨⟨_, own⟩, ⟨rows, _⟩, wf⟩, _⟩ := old
   have holes : ∀ q ∈ L, ∃ t, typedAt d.R.tc d.store (startTy d) t q = true := fun q hq => (left q hq).typed
   exact {
-    law := RowEditAccess.lawful d.toRowRun
+    law := d.toRowRun.lawful
     chain := chain d
     nd
     ranges := (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d)).2
@@ -945,7 +945,7 @@ theorem carries (left : ∀ q ∈ L, Left d q)
           · exact (out y own).elim
           · rw [empty] at value
             cases value
-          · exact RowOwners.primitive_quiet (RowEditAccess.lawful d.toRowRun) prim (shape v value)
+          · exact RowOwners.primitive_quiet d.toRowRun.lawful prim (shape v value)
       · rcases (left q hole).2.2 with apart | quiet
         · rw [(chain d).value apart] at value
           have was := List.all_eq_true.mp (Bool.and_eq_true_iff.mp own).2 q hole

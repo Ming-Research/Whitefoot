@@ -946,3 +946,12 @@ theorem headerInvariantsCovered : HeaderInvariantsCovered := by
     simp [SValuation.supply, hlook x (hkept x hx)]
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.StateProof.HeaderInvariants.root_typed :
+    type_of% @Kernel.StateProof.Extend.version_typed := @Kernel.StateProof.Extend.version_typed

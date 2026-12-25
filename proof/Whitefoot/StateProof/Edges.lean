@@ -2120,3 +2120,16 @@ arrival covered, but for the roots left out. -/
 theorem storeChangeKeepsCovered : StoreChangeKeepsCovered := StateProof.storeChange
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.StateProof.covers_iff : type_of% @Kernel.ov_covers_iff := @Kernel.ov_covers_iff
+
+theorem Kernel.StateProof.covers_self : type_of% @Kernel.ov_covers_refl := @Kernel.ov_covers_refl
+
+theorem Kernel.StateProof.read_ne_entry :
+    type_of% @Kernel.StateProof.Extend.versionReadName_ne_entry := @Kernel.StateProof.Extend.versionReadName_ne_entry

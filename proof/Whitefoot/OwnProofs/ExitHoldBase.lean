@@ -430,3 +430,13 @@ theorem reach_redirect_nil (st : Strand P) (h : st.redirect = []) : st.reach.red
 
 end Hold
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.Hold.edges_of_form : type_of% @Kernel.edges_of_formed := @Kernel.edges_of_formed
+
+theorem Kernel.Hold.closed_of_form : type_of% @Kernel.closed_of_formed := @Kernel.closed_of_formed

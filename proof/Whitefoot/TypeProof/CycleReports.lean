@@ -813,3 +813,16 @@ theorem layoutCyclesBelow_of_fields (fields : LayoutFieldsRetained) : LayoutCycl
   layoutCyclesBelow_of_parts fields layoutReportsExact
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.L3.LayoutReports
+export Kernel.EntryChange (filterMap_agree)
+end Kernel.L3.LayoutReports
+
+theorem Kernel.L3.LayoutReports.step_child :
+    type_of% @Kernel.L3.LayoutSearch.CycleSearch.step_mem := @Kernel.L3.LayoutSearch.CycleSearch.step_mem

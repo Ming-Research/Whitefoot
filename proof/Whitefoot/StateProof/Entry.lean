@@ -1978,3 +1978,13 @@ theorem entryCovered_of (hT : TransfersExtend) (hR : ReadMapMeans) (hV : ValuesF
 
 end StateProof
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.StateProof
+export Kernel (lookup_of_unique)
+end Kernel.StateProof

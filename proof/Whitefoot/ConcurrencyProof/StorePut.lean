@@ -485,3 +485,14 @@ theorem Access.defined_exists {x : Access} {s : Store} {hs : List ObjId} (h : x.
   (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.StorePut.agrees_trans : type_of% @Kernel.PlaceFrame.chain := @Kernel.PlaceFrame.chain
+
+theorem Kernel.StorePut.below :
+    type_of% @Kernel.PlaceFrame.get?_below := @Kernel.PlaceFrame.get?_below

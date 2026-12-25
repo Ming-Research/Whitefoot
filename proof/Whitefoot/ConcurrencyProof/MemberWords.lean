@@ -509,3 +509,19 @@ end
 
 end MemberWords
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+section
+namespace Kernel.MemberWords
+open Lineage HeldLive StrandTrace StrandOrder MemberBeside MemberObjects StepUses
+theorem membersAlong {C P : Type} [Code C P] {c : C} {env : Env} {u n : Machine P}
+    (path : Reaches c env u n) (reach : Reaches c env (Machine.start c) u) :
+    ∀ p ∈ u.members, p ∈ n.members :=
+  JoinProtection.membersKept reach path
+end Kernel.MemberWords
+end

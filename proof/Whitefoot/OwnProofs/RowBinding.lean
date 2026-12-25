@@ -2154,3 +2154,16 @@ theorem rowBindingShares : RowBindingShares := by
 
 end RowBinding
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.RowBinding
+theorem resolution_reads {kw : KeyWidths} {Ty : Type} [DecidableEq Ty] (c : Ctx Ty)
+    (a : AState Ty) (p : RPlace Ty)
+    {access : SAccess Ty} (h : access ∈ resolveAccesses kw c a p) : access.kind = .read := by
+  intros; apply @Kernel.resolveAccesses_read <;> assumption
+end Kernel.RowBinding

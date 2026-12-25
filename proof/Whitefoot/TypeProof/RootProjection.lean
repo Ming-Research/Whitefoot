@@ -241,3 +241,13 @@ theorem Facts.nested (facts : Facts e) (reach : e.reaches i) {parent : NominalDe
   exact .of_requests reach lit parent.request fun d => Requested.nested parent s a b d req used sub
 
 end Kernel.L3.RootValues
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.L3.RootValues
+export Kernel.L3.RootArguments (substitute_exists)
+end Kernel.L3.RootValues

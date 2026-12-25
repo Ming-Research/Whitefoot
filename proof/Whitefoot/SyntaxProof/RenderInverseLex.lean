@@ -944,3 +944,14 @@ theorem shaped_noLF {t : Tok} (h : t.shaped = true) : 10 ∉ bytesOf t.text := b
 end RenderInv
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.RenderInv
+export Kernel (formTokens_cons spanWhile_le utf8Length_ascii asciiText_toList asciiText_length
+  numericRun_cons bytesOf_length shaped_ne_nil)
+end Kernel.RenderInv

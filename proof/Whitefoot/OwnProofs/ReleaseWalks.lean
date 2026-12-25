@@ -198,7 +198,7 @@ private theorem walkF_perm (law : LawfulCells tc) (n : Nat) :
             have below : ∀ i ∈ offsets 0 (filledEnd tc t len.toNat cap.toNat), i < cap.toNat :=
               fun i hi => Nat.lt_of_lt_of_le (mem_offsets.mp hi).2 fill
             refine slots_walk (g := walkF tc n e) (fun i v hv => ih e v (slot_fit hs hv)) ?_ ?_ ?_
-            · exact ov_nodup_map_on (fun i hi k hk eq =>
+            · exact nodup_map_on (fun i hi k hk eq =>
                 law.slot_inj t elem _ _ i k (below i hi) (below k hk) eq) (ov_offsets_nodup _ _)
             · intro i hi
               rw [size]

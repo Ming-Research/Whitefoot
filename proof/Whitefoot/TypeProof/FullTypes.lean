@@ -796,3 +796,19 @@ theorem PartTypes.named_head (read : elabTy sc pt s w = .ok (.named id ts cs fs)
 end Elaboration
 
 end Kernel.L3
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+section
+namespace Kernel.L3.PartTypes
+open Modules (Site TyW DeclRef DeclView)
+theorem candidate_mem (x : Found) (xs acc : List Found)
+    (mem : x ∈ xs.foldl (fun a y => if a.any (·.key == y.key) then a else a ++ [y]) acc) :
+    x ∈ acc ∨ x ∈ xs := by
+  intros; apply @Kernel.from_candidates <;> assumption
+end Kernel.L3.PartTypes
+end

@@ -229,7 +229,7 @@ theorem raw_good {g : RelFrame τ} (hr : ConstantsRead τ g) {bs : List Bounded}
     rw [hterms, List.map_map]
     show (l.terms.map ((Lin.renameAtom (renOf hs)) ∘ (·.1))).Nodup
     rw [← List.map_map]
-    refine ov_nodup_map_on ?_ hd
+    refine nodup_map_on ?_ hd
     intro s hs t ht' e
     obtain ⟨p, hpl, hps⟩ := List.mem_map.1 hs
     obtain ⟨q, hql, hqt⟩ := List.mem_map.1 ht'
@@ -694,3 +694,12 @@ theorem joinBounds_hold {g : RelFrame σ.toRelSetting} {j : String} {fork : Stat
 end Bounds
 end StateProof
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.StateProof.Bounds.nodup_map_on :
+    type_of% @Kernel.nodup_map_on := @Kernel.nodup_map_on

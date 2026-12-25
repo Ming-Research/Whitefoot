@@ -550,3 +550,14 @@ theorem endsOnlyByItsSource : EndsOnlyByItsSource := by
     · cases h
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.EndOf
+export Kernel (lifecycleWrite_ended noteClaims_ended create_ended)
+export Kernel.Machine (setCounts_ended emit_ended)
+end Kernel.EndOf

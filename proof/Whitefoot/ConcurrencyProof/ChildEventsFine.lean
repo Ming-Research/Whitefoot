@@ -254,3 +254,13 @@ theorem rowSplit {env' : Env} {x u : Machine P} {t : Strand P} {e : List Effect}
 
 end ChildEvents
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.ChildEvents
+export Kernel.RowEvent (accesses_append)
+end Kernel.ChildEvents

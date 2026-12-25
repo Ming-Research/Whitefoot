@@ -312,7 +312,7 @@ private theorem in_event_or_rest {α : Type} (xs ys : List α) (i : Nat) (x : α
 
 /-- The event an access of a node belongs to, and its place among the event's
 accesses. -/
-theorem nodeAccesses_at [DecidableEq Ty] (c : Ctx Ty) (es : List (Ev Ty)) (k : Nat) (st : AState Ty)
+theorem nodeAccesses_split [DecidableEq Ty] (c : Ctx Ty) (es : List (Ev Ty)) (k : Nat) (st : AState Ty)
     (i : Nat) (sa : SAccess Ty) (h : (nodeAccessesFrom kw c k st es)[i]? = some sa) :
     ∃ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (left right : List (SAccess Ty)),
       es = pre ++ e :: post ∧
@@ -900,7 +900,7 @@ theorem RowAccess.matched {d : RowRun C P Ty} (x : RowAccess d) : x.Matched := b
   have hb := x.path.storeBefore
   rw [hb, Option.any_some] at hs hh
   obtain ⟨pre, e, post, l, r, hevs, hev, hn⟩ :=
-    nodeAccesses_at (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.node.evs 0 d.input _ sa hi
+    nodeAccesses_split (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.node.evs 0 d.input _ sa hi
   rw [Nat.zero_add] at hev
   exact ⟨pre, e, post, l, sa, r, hevs, hev, hn, hs, hh⟩
 

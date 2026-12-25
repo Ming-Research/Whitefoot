@@ -487,3 +487,20 @@ theorem starterHeld [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} 
 
 end ReplayControl
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.ReplayControl
+export Kernel (strand?_congr soloTurn)
+export Kernel.StepsAlone (snoc)
+end Kernel.ReplayControl
+
+theorem Kernel.ReplayControl.reachesAppend :
+    type_of% @Kernel.Reaches.append := @Kernel.Reaches.append
+
+theorem Kernel.ReplayControl.weaken :
+    type_of% @Kernel.ReplaySteps.loosen := @Kernel.ReplaySteps.loosen

@@ -608,3 +608,14 @@ theorem expansionBoundsPrelude : ExpansionBoundsPrelude := by
     · exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨b, hb, eq⟩)
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.L3.ExpansionLimit
+export Kernel.L3 (substituteList_kinds)
+export Kernel.L3.Selection (substitute_kind actual_image)
+end Kernel.L3.ExpansionLimit

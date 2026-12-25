@@ -934,3 +934,27 @@ theorem rootFieldsConcrete_of (ea : ExpandedArguments) (lr : LookupByRoleOnly)
     once traced checks evals literals
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.L3.RootFields
+export Kernel.L3.RootArguments (formal_exists)
+end Kernel.L3.RootFields
+
+theorem Kernel.L3.RootFields.record_of :
+    type_of% @Kernel.L3.ModuleInput.mem_moduleDecls := @Kernel.L3.ModuleInput.mem_moduleDecls
+
+section
+namespace Kernel.L3.RootFields
+open Modules (DeclView FieldView FileId ModId Site TyW WTok DeclRef)
+open PartTypes
+theorem substitute_exists {sc : NameScope} {xs : List Argument}
+    (kinds : xs.map Argument.kind = header sc) (a : Argument) (proj : Projectable sc a) :
+    ∃ b, substitute xs a = some b := by
+  intros; apply @Kernel.L3.RootArguments.substitute_exists <;> assumption
+end Kernel.L3.RootFields
+end

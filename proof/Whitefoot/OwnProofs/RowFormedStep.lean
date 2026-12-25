@@ -459,7 +459,7 @@ that holds a value fits its address type. -/
 theorem restart_outside (F : Before d pre s) (r : Root) :
     Restart d.R.tc s (d.R.rootTy d.st.frames s) r (rowEntryTargets d.m.store d.b d.f.act d.j) := by
   intro q u _ pq held tq ex
-  have law := RowEditAccess.lawful d.toRowRun
+  have law := d.toRowRun.lawful
   obtain ⟨l, hl, cov⟩ := covers_of_exempt ex
   by_cases hc : ∃ c, q.root = .constant c
   · obtain ⟨c, hcq⟩ := hc
@@ -576,7 +576,7 @@ theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
       s.placeExists q = true ∧ (outsideAct d.f.act q = true →
         holdsFitExcept d.R.tc s u q (rowEntryTargets d.m.store d.b d.f.act d.j) = true) := by
   intro q hq u tq
-  have law := RowEditAccess.lawful d.toRowRun
+  have law := d.toRowRun.lawful
   have he : e ∈ d.node.evs := by simp [split]
   obtain ⟨ready, noPart⟩ := RowOccupied.formed_ready (RowBinding.event_clean (d := d.toRowRun) split) bound place
   have typed : evTyped d.context.tc d.R.prog d.fn d.context.body e = true :=

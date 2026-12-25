@@ -329,7 +329,7 @@ theorem dest_quiet {dest : Place} (hd : dest ∈ d.ctl.pendingDest) :
   · cases w with
     | owned v =>
       have quiet : v.releaseWork = false :=
-        RowOwners.primitive_quiet (RowEditAccess.lawful d.toRowRun) primitive (fits v value)
+        RowOwners.primitive_quiet d.toRowRun.lawful primitive (fits v value)
       have work : v.releaseWork = true := work
       rw [quiet] at work
       cases work

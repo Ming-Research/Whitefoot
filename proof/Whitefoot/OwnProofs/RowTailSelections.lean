@@ -894,7 +894,7 @@ theorem moved_place {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)
     p ∈ (Ev.call fn args writes dest tl).places :=
   List.mem_append_right writes (List.mem_filterMap.mpr ⟨_, mem, rfl⟩)
 
-theorem call_typed (d : RowRun C P Ty) {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)}
+theorem _root_.Kernel.RowRun.call_typed (d : RowRun C P Ty) {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)}
     {dest : Option String} (he : Ev.call fn args writes dest true ∈ d.node.evs) :
     fn = d.fn ∧ argsTyped d.R.tc d.b d.b args 0 = true := by
   have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
@@ -1281,7 +1281,7 @@ theorem rowTailSelections : RowTailSelections := by
   have callMem : Ev.call fn args writes dest true ∈ d.node.evs := by
     rw [hsplit]
     exact List.mem_append_right _ List.mem_cons_self
-  obtain ⟨fnEq, typedArgs⟩ := call_typed d.toRowRun callMem
+  obtain ⟨fnEq, typedArgs⟩ := d.toRowRun.call_typed callMem
   subst fnEq
   obtain ⟨p, hp⟩ := RowPrefixReferencesProof.ref_arg typedArgs param
   have hmem : Arg.ref p ∈ args := List.mem_of_getElem? hp
@@ -1361,3 +1361,52 @@ theorem RowRun.noPreparedRefs_of_noTail {C P Ty : Type} [Code C P] [DecidableEq 
   exact h
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.RowTail
+export Kernel.RowPrefixReferencesProof (ref_arg)
+export Kernel (bindingLoc_place)
+end Kernel.RowTail
+
+theorem Kernel.RowTail.fresh_noDeref :
+    type_of% @Kernel.RowBinding.fresh_suffix := @Kernel.RowBinding.fresh_suffix
+
+theorem Kernel.RowTail.findSome_congr :
+    type_of% @Kernel.StateProof.listFindSome?_congr := @Kernel.StateProof.listFindSome?_congr
+
+theorem Kernel.RowTail.get_congr :
+    type_of% @Kernel.FrameStep.get?_of_root := @Kernel.FrameStep.get?_of_root
+
+theorem Kernel.RowTail.find_congr :
+    type_of% @Kernel.StateProof.listFind?_congr := @Kernel.StateProof.listFind?_congr
+
+theorem Kernel.RowTail.selects_sel :
+    type_of% @Kernel.Held.sel?_of_selects := @Kernel.Held.sel?_of_selects
+
+theorem Kernel.RowTail.tail_stop :
+    type_of% @Kernel.RowRun.accesses_event := @Kernel.RowRun.accesses_event
+
+namespace Kernel
+theorem RowContext.noPreparedRefs_of_noTail {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    (d : RowContext C P Ty) (none : d.node.evs.any Ev.isTailCall = false) :
+    noPreparedRefs d.store d.f.act = true :=
+  d.toRowRun.noPreparedRefs_of_noTail none
+end Kernel
+
+namespace Kernel.RowTail
+theorem foldl_none {Ty : Type} [DecidableEq Ty] (step : Sel → StepR Ty → Option Sel)
+    (steps : List (StepR Ty)) :
+    steps.foldl (fun (acc : Option Sel) a => acc.bind fun sel => step sel a) none = none :=
+  foldl_bind_none step steps
+
+theorem call_typed {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) {fn : Nat}
+    {args : List (Arg Ty)} {writes : List (RPlace Ty)}
+    {dest : Option String} (he : Ev.call fn args writes dest true ∈ d.node.evs) :
+    fn = d.fn ∧ argsTyped d.R.tc d.b d.b args 0 = true :=
+  d.toRowRun.call_typed he
+end Kernel.RowTail

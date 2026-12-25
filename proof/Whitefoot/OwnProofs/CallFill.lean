@@ -666,3 +666,14 @@ theorem binding {w : Owned} {a : ActId} {x : String} (edit : Edit s u d)
     exact congrArg (fun r => (⟨r, []⟩ : Place)) same
 
 end Kernel.CallFill
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.CallFill.below : type_of% @Kernel.ov_get_path := @Kernel.ov_get_path
+
+theorem Kernel.CallFill.descend :
+    type_of% @Kernel.RowEdit.addressTy_below := @Kernel.RowEdit.addressTy_below

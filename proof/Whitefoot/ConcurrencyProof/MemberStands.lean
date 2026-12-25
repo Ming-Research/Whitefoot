@@ -529,3 +529,12 @@ end InTurn
 
 end MemberStands
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.MemberStands.endHandles_store :
+    type_of% @Kernel.RootsExist.handles := @Kernel.RootsExist.handles

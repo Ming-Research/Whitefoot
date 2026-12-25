@@ -671,3 +671,26 @@ theorem interfaceGroupsQuiet : InterfaceGroupsQuiet := by
 
 end L3
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.L3
+export Kernel.Modules (visible_inventory)
+end Kernel.L3
+
+theorem Kernel.L3.kind_of_beq : type_of% @Kernel.L3.declKind_eq := @Kernel.L3.declKind_eq
+
+theorem Kernel.L3.domain_of_contains :
+    type_of% @Kernel.L3.ModuleInput.single_contains := @Kernel.L3.ModuleInput.single_contains
+
+theorem Kernel.L3.domain_of_beq : type_of% @Kernel.Modules.domain_eq := @Kernel.Modules.domain_eq
+
+theorem Kernel.L3.redeclared_none :
+    type_of% @Kernel.TypingState.noRedeclaration := @Kernel.TypingState.noRedeclaration
+
+theorem Kernel.L3.aliasDecl_lookup :
+    type_of% @Kernel.L3.ModuleInput.aliasDecl_lookupIn := @Kernel.L3.ModuleInput.aliasDecl_lookupIn

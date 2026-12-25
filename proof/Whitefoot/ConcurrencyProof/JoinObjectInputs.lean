@@ -239,3 +239,16 @@ theorem joinObjectInputsHold : JoinObjectInputsHold := by
       exact agreesRoot (Or.inl hfrozen) (by rw [hfrozen]; exact hq)
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.JoinObjects
+export Kernel.ObjectPlaces (liveBack)
+end Kernel.JoinObjects
+
+theorem Kernel.JoinObjects.deadFwd :
+    type_of% @Kernel.ObjectPlaces.deadAlong := @Kernel.ObjectPlaces.deadAlong

@@ -1870,7 +1870,7 @@ theorem compare_at (d : RowContext C P Ty) {x : RowAccess d.toRowRun} {sa : SAcc
   have entryHeld := d.agrees
   simp only [frameAgrees, Bool.and_eq_true] at entryHeld
   exact rowComparisonSound Ty d.context (d.R.val d.m d.f) d.m.store x.before d.f.act
-    (RowEditAccess.lawful d.toRowRun) entryHeld.1.2.2 held roots
+    d.toRowRun.lawful entryHeld.1.2.2 held roots
     (d.reached.2.1 d.m d.strand d.st d.f d.fn d.j d.running d.point _ (KeyVals.refl _)) grounds
 
 /-- An access that is neither a read nor an atomic begin's keeps the
@@ -2559,4 +2559,52 @@ theorem operand_place {Ty : Type} {e : Ev Ty} {p : RPlace Ty} {mode : Spell} (h 
     exact List.mem_singleton_self p
   | _ => simp [Ev.operands] at h
 
+end Kernel.RowShares
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.RowShares
+export Kernel.RowRun (accesses_event)
+export Kernel.RowPop (witness_of_shared)
+end Kernel.RowShares
+
+theorem Kernel.RowShares.shared_of_witnesses :
+    type_of% @Kernel.RowLastBinding.targetsShared_of_witnesses := @Kernel.RowLastBinding.targetsShared_of_witnesses
+
+theorem Kernel.RowShares.stuck_fold :
+    type_of% @Kernel.ovStep_foldl_none := @Kernel.ovStep_foldl_none
+
+theorem Kernel.RowShares.held_valid : type_of% @Kernel.access_valid := @Kernel.access_valid
+
+namespace Kernel.RowShares
+theorem clean_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
+    {pre post : List (Ev Ty)} {e : Ev Ty} (events : d.node.evs = pre ++ e :: post) :
+    (evStep d.context (d.captures pre).input e).2 = [] :=
+  RowBinding.event_clean events
+
+theorem binder_user {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowRun C P Ty} {n : String}
+    {p : RPlace Ty} {guard : List (RPlace Ty)}
+    (only : d.node.evs = [.atomicBegin n p guard]) : machineName n = false := by
+  obtain ⟨h, member, named⟩ := (begin_holder d.context d.input n p guard).2
+  have out : d.output = (evStep d.context d.input (.atomicBegin n p guard)).1 := by
+    rw [d.output_after, only]
+    rfl
+  rw [← out] at member
+  rw [← named]
+  exact d.output_user member
+
+theorem binding_selects {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
+    {now : Store} {act : ActId}
+    {G : TargetMap} (y : String) :
+    (bindingLoc (Ty := Ty) y).selectsUnder tc val now act G (.one (Place.binding act y)) := by
+  intros; apply @Kernel.RowEditClass.bindingLoc_selects <;> assumption
+
+theorem tests_of_read {Ty : Type} [DecidableEq Ty] {a : Access} (read : a.kind = .read)
+    (strand origin : StrandId)
+    (w : RowSelection Ty) : keepsPathTests strand origin a w = true := by
+  intros; apply @Kernel.RowEditAccess.keeps_read <;> assumption
 end Kernel.RowShares

@@ -1815,3 +1815,18 @@ theorem typeDeclEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) :
   rfl
 
 end Kernel.L3.InputTyping
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.L3.InputTyping
+export Kernel.EntryChange (stepMap post postBind sameBind bindPost)
+export Kernel.L3.Scope (returnsIf mapM_mem opTypes)
+export Kernel.TypingState (call_iff)
+end Kernel.L3.InputTyping
+
+theorem Kernel.L3.InputTyping.filterMap_congr_mem :
+    type_of% @Kernel.EntryChange.filterMap_agree := @Kernel.EntryChange.filterMap_agree

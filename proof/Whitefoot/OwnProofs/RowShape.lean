@@ -51,7 +51,7 @@ slot. -/
 theorem Whole.occupied {u : Store} {T t : Ty} {Z q : Place} (h : Whole d u T Z) (cov : Z.covers q = true)
     (tq : RowEdit.addressTy d.R.tc u (RowKept.startTy d) q = some t) (ex : u.placeExists q = true)
     (filled : slotFilled d.R.tc u (RowKept.startTy d) q = true) : ∃ w, u.get? q = some (.owned w) :=
-  FirstEvent.owned_fit (project (RowEditAccess.lawful d.toRowRun) h.1 (h.address cov tq) tq cov (ancestors ex)
+  FirstEvent.owned_fit (project d.toRowRun.lawful h.1 (h.address cov tq) tq cov (ancestors ex)
     (.inr filled))
 
 /-- A place a valid reference selects at the boundary holds a value or is a
@@ -886,7 +886,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
   obtain ⟨w1, rfl⟩ := owned
   obtain ⟨vq, hvq⟩ := EntriesTyped.get_owned_of_below (by simp) hv1
   have own : ∃ m v, s.get? q = some (.owned v) ∧ fitsF d.R.tc m t v [] = true := by
-    obtain ⟨m, hm⟩ := FitEdit.fit_down (RowEditAccess.lawful d.toRowRun) whole.1 (whole.address cq tq) tq cq hvq
+    obtain ⟨m, hm⟩ := FitEdit.fit_down d.toRowRun.lawful whole.1 (whole.address cq tq) tq cq hvq
     exact ⟨m, vq, hvq, hm⟩
   -- the length read is an integer, and the write leaves one less
   rw [found1, hv1] at val5
@@ -930,7 +930,7 @@ theorem Here.pop {p : RPlace Ty} {dest : String} (H : Here d pre (.pop p dest) p
         · obtain ⟨_, o, rfl, _⟩ := RowFormedStep.open_at H.before hO
           exact (FitEdit.same_of_cover cqz (Nat.zero_le _)).symm
     by_cases above : Z.covers q = true
-    · obtain ⟨f, ta⟩ := FitEdit.take_fit (RowEditAccess.lawful d.toRowRun) put4 put5 hv1 desc pos storage isWindow own wh.1
+    · obtain ⟨f, ta⟩ := FitEdit.take_fit d.toRowRun.lawful put4 put5 hv1 desc pos storage isWindow own wh.1
         (wh.address above tq) outer
       exact ⟨f, .inl ta⟩
     · have a : Z.covers q = false := Bool.eq_false_iff.mpr above
@@ -1096,3 +1096,20 @@ theorem rowShapeStep : RowShapeStep := by
     exact Here.step ⟨split, cut, RowFormedStep.before_at split cut noBegin shaped, selected, occupied⟩ next cut'
 
 end Kernel.RowShape
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+section
+namespace Kernel.RowShape
+open RowHeldFit
+theorem fit_value {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty} {u : Store}
+    {T : Ty} {q : Place} (h : holdsFitExcept d.R.tc u T q [] = true) :
+    ∃ w, u.get? q = some (.owned w) := by
+  obtain ⟨v, hv, _⟩ := holdsFit_get h (by simp [exemptUnder])
+  exact ⟨v, hv⟩
+end Kernel.RowShape
+end

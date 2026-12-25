@@ -1482,3 +1482,23 @@ theorem reached_shape {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c : 
     simp [Ev.concurrent] at this
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.Strands
+export Kernel.OwnStep (reduceCell_strands setCounts_strands)
+
+theorem reduceCells_strands {P : Type} {s : StrandId} {r : StrandReach} {acts : List ActId} :
+    ∀ (cs : List Cell) (i : Nat) (m₁ m₂ : Machine P),
+      reduceCells m₁ s r acts i cs = .ok m₂ → m₂.strands = m₁.strands := by
+  intros; apply @Kernel.OwnStep.reduceCells_strands <;> assumption
+
+theorem joinResults_strands {P : Type} {s : StrandId} {r : StrandReach} :
+    ∀ (ids : List StrandId)
+    (m₁ m₂ : Machine P), joinResults m₁ s r ids = .ok m₂ → m₂.strands = m₁.strands := by
+  intros; apply @Kernel.OwnStep.joinResults_strands <;> assumption
+end Kernel.Strands

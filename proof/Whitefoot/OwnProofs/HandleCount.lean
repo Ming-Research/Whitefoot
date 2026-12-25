@@ -650,3 +650,12 @@ theorem drop_handles {s : Store} {a : ActId} (h : (s.held a []).any Held.release
 
 end HandleCount
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.HandleCount.no_handles :
+    type_of% @Kernel.Owned.handles_nil_of_releaseWork := @Kernel.Owned.handles_nil_of_releaseWork

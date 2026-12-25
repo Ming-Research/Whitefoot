@@ -1123,3 +1123,26 @@ end Frames
 end Frozen
 end StateProof
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.StateProof.Frozen.read_const :
+    type_of% @Kernel.ReadMapProof.readAt_free := @Kernel.ReadMapProof.readAt_free
+
+theorem Kernel.StateProof.Frozen.read_root :
+    type_of% @Kernel.RelSubst.readAt_root := @Kernel.RelSubst.readAt_root
+
+abbrev Kernel.StateProof.Frozen.posE := @Kernel.ReadMapProof.posOf
+
+section
+namespace Kernel.StateProof.Frozen
+open ReadMapProof RelSubst
+theorem posE_term {σ : StateSetting} {E : RelFrame σ.toRelSetting} (t : Term) : TermStep
+    (posE E t) = true := by
+  intros; apply @Kernel.ReadMapProof.posOf_step <;> assumption
+end Kernel.StateProof.Frozen
+end

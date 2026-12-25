@@ -165,3 +165,15 @@ end Composition
 
 end RowFormed
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.RowFormed.bound_user :
+    type_of% @Kernel.RowRun.source_name_written := @Kernel.RowRun.source_name_written
+
+theorem Kernel.RowFormed.boundRef_name :
+    type_of% @Kernel.Ev.boundRefs_named := @Kernel.Ev.boundRefs_named

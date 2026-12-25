@@ -351,3 +351,21 @@ theorem suffixJudgmentSound : SuffixJudgmentSound := by
   exact suffixJudgmentAtAccess Ty tc pr val st st
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel
+theorem ov_none {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (val : Valuation) (st : Store)
+    (ss : List (StepR Ty)) :
+    ss.foldl (ovStep tc val st) none = none :=
+  ovStep_foldl_none ss
+
+theorem ov_formation_none {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (val : Valuation)
+    (st : Store) (ss : List (StepR Ty)) :
+    ss.foldl (fun o a => o.bind fun z => formationStep tc val st z a) (none : Option Sel) = none :=
+  foldl_bind_none _ ss
+end Kernel

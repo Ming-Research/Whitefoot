@@ -4832,3 +4832,24 @@ end Around
 
 end StateProof
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+section
+namespace Kernel.StateProof
+open Growing
+theorem observe_field {σ : StateSetting} (i : String → Option Int) (f : String)
+    (o : ObservationPath) (base : Path)
+    (ty el : σ.Ty) (k : Nat) (w : Option Owned) (h : σ.field ty f = some (k, el)) :
+    observePath σ i (.field f :: o) base ty w false =
+      if w.isSome then observePath σ i o (base ++ [k]) el (w.bind fun x => x.at? [k]) false
+      else [absentPart base] := by
+  rw [observePath]
+  simp only [h]
+  rfl
+end Kernel.StateProof
+end

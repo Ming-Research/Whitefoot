@@ -4051,3 +4051,46 @@ theorem Realized.StepFrom.control {rest : List (Frame P)} {ctl : Control P}
 end
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.bindArgs_other :
+    type_of% @Kernel.PlaceFrame.bind_root := @Kernel.PlaceFrame.bind_root
+
+theorem Kernel.entryWrite :
+    type_of% @Kernel.WriteSource.entry_place := @Kernel.WriteSource.entry_place
+
+theorem Kernel.history_cons : type_of% @Kernel.append_cons_toArray := @Kernel.append_cons_toArray
+
+theorem Kernel.rangeElem_eq :
+    type_of% @Kernel.EntriesTyped.elem_of_rangeElem := @Kernel.EntriesTyped.elem_of_rangeElem
+
+section
+namespace Kernel
+open CallAccess (callActuals earlierAccesses argumentStart)
+open StructuralRow (param_decl split_last single_not_range)
+theorem bindArgs_lookup (s : Store) (act : ActId) (args : List (String × Held)) {x : String}
+    {v : Held}
+    (hd : (args.map Prod.fst).Nodup) (hv : (x, v) ∈ args) :
+    (bindArgs s act args).root? (.binding act x) = some v := by
+  intros; apply @Kernel.bindArgs_root <;> assumption
+end Kernel
+end
+
+section
+namespace Kernel
+open CallAccess (callActuals earlierAccesses argumentStart)
+open StructuralRow (param_decl split_last single_not_range)
+theorem localSelectionRoot {Ty : Type} {tc : TypeCells Ty} {val : Valuation} {st : Store}
+    [DecidableEq Ty] {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option Place}
+    {x : Place} {name : String} (hd : Joins.Resolved l)
+    (hit : locHolds tc val st act l ts base = true) (hx : x ∈ ts)
+    (passed : passedRefsOutside st act = true) (root : x.root = .binding act name) :
+    l.root = .binding name := by
+  intros; apply @Kernel.RowHeldFit.local_root <;> assumption
+end Kernel
+end

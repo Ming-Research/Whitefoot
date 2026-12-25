@@ -519,3 +519,18 @@ theorem owed_reaches [Code C P] {c : C} {env : Env} (reach : Reaches c env (Mach
 
 end OwedEnds
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.OwedEnds.mem_setStrand :
+    type_of% @Kernel.Ordinary.untouched := @Kernel.Ordinary.untouched
+
+namespace Kernel.OwedEnds
+theorem self_setStrand {P : Type} {m : Machine P} {x st : Strand P} (h : x ∈ m.strands)
+    (id : x.id = st.id) : st ∈ (m.setStrand st).strands :=
+  List.mem_map.mpr ⟨x, h, by simp [id]⟩
+end Kernel.OwedEnds

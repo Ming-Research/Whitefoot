@@ -932,3 +932,12 @@ theorem writeKeepsCovered : WriteKeepsCovered :=
     StateProof.Writes.through_covers laws hw hc⟩
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.StateProof.Writes.version_typed :
+    type_of% @Kernel.StateProof.Extend.version_typed := @Kernel.StateProof.Extend.version_typed

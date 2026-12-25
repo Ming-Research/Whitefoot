@@ -856,3 +856,21 @@ theorem advances (facts : MemberFacts c env J V den T last) (running : last.ende
   advancesLocal facts.values facts.faithful.stayLocal running
 
 end Kernel.Ordinary
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.Ordinary.RowStart.emitKeepsEnded :
+    type_of% @Kernel.Machine.emit_ended := @Kernel.Machine.emit_ended
+
+theorem Kernel.Ordinary.RowStart.setCountsEnded :
+    type_of% @Kernel.Machine.setCounts_ended := @Kernel.Machine.setCounts_ended
+
+theorem Kernel.Ordinary.RowStart.firstOwned :
+    type_of% @Kernel.Lineage.firstOwned := @Kernel.Lineage.firstOwned
+
+theorem Kernel.Ordinary.RowStart.firstOwnedIf :
+    type_of% @Kernel.Lineage.firstOwnedIf := @Kernel.Lineage.firstOwnedIf

@@ -539,3 +539,22 @@ theorem starts_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansio
   · rw [ite_eq_right h, ite_eq_right h]
 
 end Kernel.L3.ModuleInput
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.L3.ModuleInput.filterMap_congr' :
+    type_of% @Kernel.EntryChange.filterMap_agree := @Kernel.EntryChange.filterMap_agree
+
+section
+namespace Kernel.L3.ModuleInput
+open Modules (ModId FileId DeclView)
+open ModuleTables (Known)
+theorem filter_flatMap' {α β : Type} (L : List α) (G : α → List β) (P : β → Bool) :
+    (L.flatMap G).filter P = L.flatMap fun a => (G a).filter P :=
+  List.filter_flatMap ..
+end Kernel.L3.ModuleInput
+end

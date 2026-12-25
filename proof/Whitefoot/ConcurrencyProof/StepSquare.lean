@@ -997,3 +997,11 @@ theorem commute (frame : FrameRepeats) (stay : EventsStayWithTheirStrand)
       al.ended, al.shared, al.hostDone, al.ends, al.events⟩⟩
 
 end Kernel.StepSquare
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.StepSquare.going : type_of% @Kernel.running_of_stepAt := @Kernel.running_of_stepAt

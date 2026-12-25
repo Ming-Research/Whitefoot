@@ -2625,3 +2625,25 @@ example (verdicts : ModuleVerdictSources) (written : WrittenConstsEvaluate) : En
   entryConstChecks_of constApplicationSources verdicts inventoryConditionsGiveOnce written
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.L3.ConstReceivers.replayed :
+    type_of% @Kernel.L3.ArgumentExpansion.replay_at := @Kernel.L3.ArgumentExpansion.replay_at
+
+section
+namespace Kernel.L3.ConstReceivers
+open Modules (Params ModId FileId DeclView Program DeclRef Target Site TyW WTok)
+open ArgumentExpansion (Slice)
+open ArgumentExpansion.Prefix (children)
+open ApplicationReports (InRecord)
+theorem present {p : Program} (src : SourceFormat p) (n : ModId) {a : DeclView}
+    (reg : p.isRegistered n = true)
+    (mem : a ∈ (p.view n.interfaceFile).decls) : n.interfaceFile ∈ p.recordsOf n := by
+  intros; apply @Kernel.L3.ModuleInput.interface_recorded <;> assumption
+end Kernel.L3.ConstReceivers
+end
