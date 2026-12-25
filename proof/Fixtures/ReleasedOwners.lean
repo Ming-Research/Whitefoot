@@ -142,16 +142,63 @@ def parted : String := program purseDecl ["  let s = make_purse(first: 6_u64);",
 #guard stepsOf (releasing ["b", "c"]) released ==
   [some { placed := true, moment := true, withoutOwed := false, partWay := [(true, true), (true, false)] }]
 -- The row that takes `s.token` out leaves the release of the rest of `s`.
-#eval stepsOf DeclaredPlaces.params parted
 def sFirst : String := program purseDecl ["  let s = make_purse(first: 6_u64);", "  let r = &s;",
   "  let Token(number: n, mark: m) = move s.token;", "  let x = n;"]
-#eval stepsOf DeclaredPlaces.params sFirst
 def apart : String := program purseDecl ["  let c = 1_u64;", "  let s = make_purse(first: 6_u64);", "  let r = &c;",
   "  let Token(number: n, mark: m) = move s.token;", "  let x = n;"]
-#eval stepsOf DeclaredPlaces.params apart
-#eval DeclaredPlaces.problems "parted" parted
-#eval (treeOf parted).isSome
-#eval (treeOf parted).toList.map fun t => ((machines { source := readSource t, params := DeclaredPlaces.params }).map
-  fun m => (readyOf m).map fun (_, f) => (f.point.fn, f.point.pos, f.point.phase))
+def diagOf (prm : RowParams) (text : String) : List String :=
+  (treeOf text).toList.flatMap fun tree =>
+    let σ := tracedOf (typeDeclsOf tree)
+    let src := readSource tree
+    let code : SourceCode := { source := src, params := prm }
+    let sym : SrcCode σ := Kernel.srcCode prm (tracedParams tree) src
+    let derives : State σ → Obligation → Bool := IntervalTheory.derives σ
+    let F : FactsSpec σ := { src, sym, derives, hist := fun t => t, referent := referentBinding }
+    let carried : List FactsCarry := match machines code with
+      | [] => []
+      | m :: rest => (rest.foldl (init := [factsStart F m]) fun ks m =>
+          match ks with
+          | k :: _ =>
+            let arrivals := stepArrivals k.prev m
+            factsFrom F k.records (withReturns code sym k arrivals) k.problems arrivals m :: ks
+          | [] => []).reverse
+    let ks := carried.filter fun k => (StatementInstances.atPoint k.prev).isSome
+    let read := fun (k : FactsCarry) (f : Frame SourcePt) =>
+      arrivalRead σ F.hist F.referent (some k.records) [] f k.prev
+    let value := fun (k : FactsCarry) (f : Frame SourcePt) =>
+      witnessValuation src (read k f) f.act f.point ((k.wits.lookup f.act).getD { last := f.point })
+    (ks.zip ks.tail).filterMap fun (k, k') => do
+      let f ← StatementInstances.atPoint k.prev
+      let f' ← StatementInstances.atPoint k'.prev
+      let strand ← k.prev.strand? []
+      let .ok store events (.scopeExit gone rel _) :=
+        execRow strand.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
+      let owed := owedConsumes strand.reach gone rel
+      guard (!owed.isEmpty && f.act == f'.act)
+      return Id.run do
+        let head := s!"{f.point.pos} {f.point.phase} -> {f'.point.pos} {f'.point.phase} accesses {(RowEvent.accesses (events ++ owed)).length} owed {owed.length}"
+        let .step from_ acts := SymCode.into sym (SPt.of f'.point) | return head ++ " no into"
+        let some st := stateAt sym derives from_ | return head ++ " no state"
+        let some to_ := stateAt sym derives (SPt.of f'.point) | return head ++ " no state to"
+        let traceWith := fun (es : List RowEvent) => (k.prev.afterRow [] store (events ++ es)).trace
+        let taken := fun (acts : List (Act σ)) =>
+          StatementInstances.takeActsWith (recorded f.act) (value k' f') st acts (read k f) (value k f)
+        let kinds := acts.map fun act => match act with
+          | .write root _ .consumed _ => s!"consume {root}"
+          | .write root _ _ _ => s!"write {root}"
+          | .declare x root _ _ => s!"declare {x} {root}"
+          | _ => "other"
+        let upto := (List.range (acts.length + 1)).map fun i => (taken (acts.take i)).isSome
+        let from' := toString (from_ == SPt.of f.point)
+        let some (b, _) := taken acts | return s!"{head} from {from'} {kinds} taken {upto}"
+        let vals := [traceWith owed, traceWith []].map fun t => Reader.validAt to_ f.act t gone b
+        return s!"{head} from {from'} {kinds} taken {upto} vals {vals}"
+
+run_cmd do
+  let texts := [parted, sFirst, apart].map fun t => (stepsOf DeclaredPlaces.params t |> repr |> toString) ++ "\n" ++ "\n".intercalate (diagOf DeclaredPlaces.params t)
+  let pts := (treeOf parted).toList.map fun t => ((machines { source := readSource t, params := DeclaredPlaces.params }).map
+    fun m => (readyOf m).map fun (_, f) => (f.point.fn, f.point.pos, f.point.phase))
+  let msg : String := "\n----\n".intercalate (texts ++ [toString (DeclaredPlaces.problems "parted" parted), toString pts])
+  throwError msg
 
 end ReleasedOwners
