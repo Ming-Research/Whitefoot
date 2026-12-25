@@ -301,7 +301,7 @@ theorem row_event {x : Strand P} {f : Frame P} {fs : List (Frame P)} {store : St
     rw [frames]
   have grown := (FrameStep.frameWalk c env x.id).controls (FrameStep.Rel.refl rel.now) lookM frames run rfl
     pending rfl originM rfl mode rfl (fun _ hall => own_execRow_finishes _ hall row) active rfl rfl
-    (fun _ => rfl) pending mode
+    (fun _ => rfl) pending mode rfl
   exact ReplayAccess.rowSeen inv.record (by rw [eq]; exact grown.trace)
 
 end StarterPlaces

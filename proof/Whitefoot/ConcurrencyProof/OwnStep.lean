@@ -267,7 +267,7 @@ theorem keptWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
   set := fun h hs hid _ fr _ adv _ _ => h.set (h.rel.set hs hid fr) hs hid adv
   emit := fun h q still => h.keep ((frameWalk c env s).emit h.rel q still) (Machine.emit_strands _ _ _)
   ended := fun h => h.keep ((frameWalk c env s).ended h.rel) rfl
-  drop := fun h owed => h.keep ((frameWalk c env s).drop h.rel owed) rfl
+  drop := fun h owed left => h.keep ((frameWalk c env s).drop h.rel owed left) rfl
   write := fun h ok own => h.keep ((frameWalk c env s).write h.rel ok own) (lifecycleWrite_strands ok)
   counts := fun h ho ha hs hc => h.keep ((frameWalk c env s).counts h.rel ho ha hs hc) rfl
   call := fun h ho hx => h.keep ((frameWalk c env s).call h.rel ho hx)

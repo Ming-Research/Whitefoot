@@ -394,7 +394,7 @@ theorem writesWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   emit := fun h _ still => h.wrote (Machine.emit_strands _ _ _)
     (Wrote.emit _ _ _ (stillWritesTo still))
   ended := fun h => h.keep rfl Log.refl
-  drop := fun h _ => h.keep rfl Log.refl
+  drop := fun h _ _ => h.keep rfl Log.refl
   write := by
     intro a m n y hs p v h ok own
     obtain ⟨x, hsx, rfl⟩ := own

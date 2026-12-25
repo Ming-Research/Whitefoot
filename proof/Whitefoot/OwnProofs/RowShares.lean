@@ -273,7 +273,7 @@ private theorem typed_binder (d : RowRun C P Ty) {s : Store} {g : Frame P} {b : 
 
 /-- A typed address that is a whole root is no binder of an atomic statement
 of any frame. -/
-private theorem typed_apart (d : RowRun C P Ty) {s : Store} {q : Place} {t : Ty}
+theorem typed_apart (d : RowRun C P Ty) {s : Store} {q : Place} {t : Ty}
     (typed : RowEdit.addressTy d.R.tc s (d.R.rootTy d.st.frames s) q = some t) :
     q.path = [] → ∀ g ∈ d.st.frames, ∀ b, ((d.R.nodeOf g.point).bind fun (fn, _) => d.R.prog[fn]?) = some b →
       ∀ n ∈ b.atomicBinders, q.root ≠ .binding g.act n := by
@@ -434,7 +434,7 @@ private theorem unheld_resolution {c : Ctx Ty} {p : RPlace Ty} (hh : holderOf c 
   | _ => rfl
 
 omit [DecidableEq Ty] in
-private theorem direct_location {a : AState Ty} {p : RPlace Ty} (nd : .deref ∉ p.steps) :
+theorem direct_location {a : AState Ty} {p : RPlace Ty} (nd : .deref ∉ p.steps) :
     resolve a p = [.path p] := by
   rcases p with ⟨root, steps⟩
   cases root with
@@ -451,7 +451,7 @@ theorem binding_selects {tc : TypeCells Ty} {val : Valuation} {now : Store} {act
   RowComparison.selects_of_selected (RowComparison.direct (G := G) (p := ⟨.binding y, []⟩) (by simp) rfl) trivial
 
 /-- The location a witness names selects what its reference holds. -/
-private theorem holder_selected {tc : TypeCells Ty} {val : Valuation} {now : Store} {rt : Root → Option Ty}
+theorem holder_selected {tc : TypeCells Ty} {val : Valuation} {now : Store} {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} {G : TargetMap} {a : AState Ty} {h : Holder Ty} {w : RowSelection Ty}
     (good : Joins.Good (fun _ => True) a) (member : h ∈ a.holders) (hw : w.Witness tc val act G now rt b h) :
     ∃ old ks, now.root? (.binding act h.name) = some (old.capture ks) ∧ (old.capture ks).sel? = some old ∧
@@ -877,7 +877,7 @@ theorem swap_second_checked {c : Ctx Ty} {a : AState Ty} {p q : RPlace Ty}
     | none => rfl
     | some r => simp [evStep, hp, hq] at clean
 
-private theorem nodeArgs_split (c : Ctx Ty) : ∀ (pre : List (Ev Ty)) (st : AState Ty) (e : Ev Ty)
+theorem nodeArgs_split (c : Ctx Ty) : ∀ (pre : List (Ev Ty)) (st : AState Ty) (e : Ev Ty)
     (post : List (Ev Ty)), nodeArgsApart c st (pre ++ e :: post) = true →
       argumentsApart c (pre.foldl (fun a d => (evStep c a d).1) st) e = true
   | [], st, e, post, h => by

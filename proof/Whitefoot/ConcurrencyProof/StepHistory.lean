@@ -186,7 +186,7 @@ theorem queuedWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
     exact h.put fun p w mem => .inr (.inl (admitted p w mem).2)
   emit := fun h _ _ => h.keep (Machine.emit_strands _ _ _)
   ended := fun h => h.keep rfl
-  drop := fun h _ => h.keep rfl
+  drop := fun h _ _ => h.keep rfl
   write := fun h ok _ => h.keep (lifecycleWrite_strands ok)
   counts := fun h _ _ _ _ => h.keep rfl
   call := fun h _ _ => h.keep (by rw [Strands.setCounts_strands, Machine.emit_strands] <;> rfl)
