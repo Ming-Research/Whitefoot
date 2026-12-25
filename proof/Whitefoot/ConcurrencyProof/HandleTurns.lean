@@ -1,6 +1,7 @@
 import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.HandleStores
 import Whitefoot.ConcurrencyProof.StepKeeps
+import Whitefoot.ConcurrencyProof.StrandSteps
 
 /-! # Where a step puts and takes the handles of places and results (#1949)
 
@@ -660,19 +661,6 @@ theorem joined_places (reach : Reaches c env (Machine.start c) m) (step : stepAt
 
 /-! ## Statements -/
 
-/-- A step leaves the record of each strand but the one it concerns. -/
-theorem others_stay (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
-    {s : StrandId} (ne : s ≠ src.concerns) {y : Strand P} (look : m.strand? s = some y) :
-    n.strand? s = some y := by
-  have w := struct_reaches reach
-  rcases taken w.inv w.nd w.org step with ⟨hs, _⟩ | ⟨x, X, new, gone, B, lookx, moved, _⟩
-  · simp only [Machine.strand?, hs]
-    exact look
-  · have id := StepWalk.found_id look
-    have stays := moved.rest y (List.mem_of_find?_eq_some look) fun e =>
-      ne (id.symm.trans (e.trans (StepWalk.found_id lookx)))
-    exact id ▸ strand?_of_nodup (strandIds_nodup (reach.tail step)) stays
-
 theorem statement_iff {s : StrandId} : m.heldAt o (.statement s) = true ↔
     ∃ y, m.strand? s = some y ∧ HeldLive.Holds y o := by
   simp only [Machine.heldAt, HeldLive.Holds]
@@ -738,7 +726,7 @@ theorem statements_lose (reach : Reaches c env (Machine.start c) m) (step : step
     rcases k.marks o holds with still | ended
     · exact .inl (statement_iff.mpr ⟨X, lookX, still⟩)
     · exact .inr ⟨e, ended⟩
-  · exact .inl (statement_iff.mpr ⟨y, others_stay reach step e look, holds⟩)
+  · exact .inl (statement_iff.mpr ⟨y, StrandSteps.otherKeeps reach step look e, holds⟩)
 
 end
 

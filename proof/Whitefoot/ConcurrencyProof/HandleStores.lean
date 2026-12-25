@@ -239,10 +239,6 @@ theorem In.work {t : Store} {p : Place} {o : ObjId} (h : In t p o) :
     rw [HandleCount.no_held_handles r] at has
     cases has
 
-theorem ofWrite_has (a : Access) (p : Place) (v : Held) : EvKind.access a ∈ EvKind.ofWrite a p v := by
-  unfold EvKind.ofWrite RowEvent.ofWrite
-  split <;> simp [RowEvent.toEvKind]
-
 theorem ofWrite_only {a b : Access} {p : Place} {v : Held} (h : EvKind.access b ∈ EvKind.ofWrite a p v) :
     b = a := by
   rcases ReplaySides.ofWrite_kinds _ h with e | ⟨_, _, _, e⟩
@@ -287,7 +283,7 @@ theorem row_edit {P : Type} {o : ObjId} {F G : Place → Prop} {r : StrandReach}
       obtain ⟨new, eq, e⟩ := ih _ _ _ _ _ ok
       refine ⟨_, eq.trans (List.append_assoc _ _ _), ?_⟩
       rw [List.map_append]
-      exact Edit.trans (Edit.wrote put ⟨_, ofWrite_has _ _ _, rfl, rfl⟩ fun _ mem _ => by
+      exact Edit.trans (Edit.wrote put ⟨_, access_mem_ofWrite _ _ _, rfl, rfl⟩ fun _ mem _ => by
         rw [ofWrite_only mem]) e
     · cases ok
   | claim p update k ih =>
@@ -376,7 +372,7 @@ theorem write {v : Held} (ok : lifecycleWrite m y hs p v = .ok n) : Went o F G m
   rename_i t _ put
   cases ok
   exact emits (u := { m with store := t })
-    (Edit.wrote put ⟨_, ofWrite_has _ _ _, rfl, rfl⟩ fun _ mem _ => by rw [ofWrite_only mem]) rfl rfl
+    (Edit.wrote put ⟨_, access_mem_ofWrite _ _ _, rfl, rfl⟩ fun _ mem _ => by rw [ofWrite_only mem]) rfl rfl
 
 theorem writes : ∀ {ps : List (Place × Held)} {m : Machine P}, writePairs m y hs ps = .ok n → Went o F G m n
   | [], m, ok => by

@@ -2,6 +2,7 @@ import Whitefoot.ConcurrencyProof.EndingSteps
 import Whitefoot.ConcurrencyProof.HandleHolders
 import Whitefoot.ConcurrencyProof.HandleTurns
 import Whitefoot.ConcurrencyProof.IndependentReads
+import Whitefoot.ConcurrencyProof.StepSquare
 
 /-! # How a step moves handles (#1949)
 
@@ -33,16 +34,8 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {src : St
 theorem countable (reach : Reaches c env (Machine.start c) m) : Countable m :=
   ⟨FrameReads.roots_nodup reach, strandIds_nodup reach⟩
 
-theorem step_running (step : stepAt c env m src = some n) : m.ended = none := by
-  cases h : m.ended with
-  | none => rfl
-  | some v =>
-    have none := endedTakesNoStep C P c env m src (by rw [h]; rfl)
-    rw [step] at none
-    cases none
-
 theorem no_status (step : stepAt c env m src = some n) : m.heldAt o .status = false := by
-  simp [Machine.heldAt, step_running step]
+  simp [Machine.heldAt, StepSquare.going step]
 
 /-- An object's record after a step, from the step's events. -/
 theorem recorded (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n) {ob : Obj}

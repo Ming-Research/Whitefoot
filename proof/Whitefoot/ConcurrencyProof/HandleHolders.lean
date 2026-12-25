@@ -1,7 +1,6 @@
+import Whitefoot.ConcurrencyProof.HandleCells
 import Whitefoot.ConcurrencyProof.HandleStores
-import Whitefoot.ConcurrencyProof.HandlePlaces
 import Whitefoot.ConcurrencyProof.StorePut
-import Whitefoot.OwnProofs.FirstAccess
 import Whitefoot.OwnProofs.StrandCount
 
 /-! # Comparing how many handles two machines hold (#1949)
@@ -99,32 +98,7 @@ end
 /-! ## The places of two stores -/
 
 section
-variable {t t' a b : Store} {o : ObjId} {p q : Place}
-
-theorem in_pos (h : In t p o) : 0 < (storeHandles t).count o := by
-  obtain ⟨w, mem, has⟩ := Store.handleAtRoot h (o := o) (by simp [Held.handleList, Owned.handles])
-  exact List.count_pos_iff.mpr (List.mem_flatMap.mpr ⟨_, mem, has⟩)
-
-/-- A store that counts a handle has a place that holds one. -/
-theorem in_of_count (unique : Unique t) (h : (storeHandles t).count o ≠ 0) : ∃ p, In t p o := by
-  obtain ⟨⟨r, w⟩, mem, has⟩ := List.mem_flatMap.mp (List.count_pos_iff.mp (Nat.pos_of_ne_zero h))
-  have root := Store.root?_of_mem unique mem
-  cases w with
-  | owned v =>
-    obtain ⟨d, found⟩ := HandlePlaces.owned_path v has
-    have e := StorePut.get?_append t ⟨r, []⟩ d
-    rw [show t.get? ⟨r, []⟩ = some (.owned v) from root] at e
-    refine ⟨⟨r, d⟩, Eq.trans e ?_⟩
-    cases d with
-    | nil =>
-      obtain rfl : v = .handle o := by simpa [Owned.at?] using found
-      rfl
-    | cons i d =>
-      show (v.at? (i :: d)).map Held.owned = _
-      rw [found]
-      rfl
-  | ref _ _ => exact absurd has List.not_mem_nil
-  | range _ _ _ => exact absurd has List.not_mem_nil
+variable {t a b : Store} {o : ObjId} {p q : Place}
 
 /-- Under a place that is a handle no other place holds a value. -/
 theorem in_leaf (h : In t p o) (h' : In t q o) (c : p.covers q = true) : q = p := by
@@ -143,41 +117,25 @@ theorem in_leaf (h : In t p o) (h' : In t q o) (c : p.covers q = true) : q = p :
     rfl
   | cons i d => cases h'
 
-theorem put_unique {w : Option Held} (unique : Unique t) (put : t.put q w = some t') : Unique t' := by
-  obtain ⟨h, rfl, _⟩ := Occupancy.put_root put
-  exact unique_set unique _ _
-
 /-- A store that holds a handle at each place another does counts as many, and
 more where it holds one at a further place. -/
 theorem stores : ∀ (k : Nat) (a b : Store), (storeHandles a).count o = k → Unique a → Unique b →
     (∀ p, In a p o → In b p o) →
       k ≤ (storeHandles b).count o ∧ ((∃ p, In b p o ∧ ¬ In a p o) → k < (storeHandles b).count o)
-  | 0, _, _, _, _, _, _ => ⟨Nat.zero_le _, fun ⟨_, h, _⟩ => in_pos h⟩
+  | 0, _, _, _, _, _, _ => ⟨Nat.zero_le _, fun ⟨_, h, _⟩ =>
+      HandleCells.count_pos (h := .owned (.handle o)) h (by simp [Held.handleList, Owned.handles])⟩
   | k + 1, a, b, count, ua, ub, sub => by
-    obtain ⟨p, h⟩ := in_of_count (o := o) ua (by omega)
+    obtain ⟨p, at_⟩ := HandleCells.storeAt (o := o) ua (List.count_pos_iff.mp (by omega))
+    have h : In a p o := at_
     have h' := sub p h
-    have ga : a.get? p = some (.owned (.handle o)) := h
-    have gb : b.get? p = some (.owned (.handle o)) := h'
-    obtain ⟨a', pa⟩ : ∃ s, a.put p none = some s :=
-      FirstAccess.put_none (by simp [Store.holds, ga])
-    obtain ⟨b', pb⟩ : ∃ s, b.put p none = some s :=
-      FirstAccess.put_none (by simp [Store.holds, gb])
-    have one : heldCount o (some (.owned (.handle o))) = 1 := by
-      simp [heldCount, Held.handleList, Owned.handles]
-    have ca := put_count ua pa o
-    have cb := put_count ub pb o
-    rw [ga, one] at ca
-    rw [gb, one] at cb
-    have zero : heldCount o none = 0 := rfl
-    rw [zero] at ca cb
-    have none' := StateProof.get?_put_self pa
-    have away : ∀ q, In a' q o → p.covers q ≠ true := fun q i c => Edit.none_under none' c i
-    obtain ⟨le, lt⟩ := stores k a' b' (by omega) (put_unique ua pa) (put_unique ub pb) fun q i =>
-        (Edit.apart pb (away q i)).mpr (sub q ((Edit.apart pa (away q i)).mp i))
+    obtain ⟨a', ua', ca, ia⟩ := HandleCells.taken (o := o) ua h
+    obtain ⟨b', ub', cb, ib⟩ := HandleCells.taken (o := o) ub h'
+    obtain ⟨le, lt⟩ := stores k a' b' (by omega) ua' ub' fun q i =>
+      (ib q).mpr ⟨sub q ((ia q).mp i).1, ((ia q).mp i).2⟩
     refine ⟨by omega, ?_⟩
     rintro ⟨q, i, no⟩
-    have apart : p.covers q ≠ true := fun c => no (in_leaf h' i c ▸ h)
-    have := lt ⟨q, (Edit.apart pb apart).mpr i, fun j => no ((Edit.apart pa apart).mp j)⟩
+    have apart : p.covers q = false := Bool.eq_false_iff.mpr fun c => no (in_leaf h' i c ▸ h)
+    have := lt ⟨q, (ib q).mpr ⟨i, apart⟩, fun j => no ((ia q).mp j).1⟩
     omega
 
 end
