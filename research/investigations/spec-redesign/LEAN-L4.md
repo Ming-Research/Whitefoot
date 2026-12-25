@@ -2124,8 +2124,8 @@ and nothing reaches `r` afterwards. The analysis ends `r` at the assignment:
 two reference parameters' targets lie at depths of a caller's storage the
 body does not know, so below two different roots one of which is a reference
 parameter a write may be a proper prefix of every place it is not judged
-disjoint from (`depthsUnknown`, `mayProperPrefix`, `mayPrefixOrSelf`), the
-conservative judgment [REF-2] asks for. `ContentWriteKeepsValidity` speaks of
+disjoint from (`depthsUnknown`, `mayProperPrefix`, `mayPrefixOrSelf`), unless
+the row shows otherwise (`reachedApart`). `ContentWriteKeepsValidity` speaks of
 a write and a reference on one root.
 
 The overlap judgment's question `Query.apart p q` and `judge`'s case for two
@@ -2231,7 +2231,8 @@ conjuncts 1 and 4.
   of a selected place ends the holder [REF-2]: a move or release of an
   ancestor, a structural write of a proper ancestor, a window operation that
   destroys the selection, and, below another reference parameter, every write
-  not judged disjoint (`depthsUnknown`).
+  not judged disjoint (`depthsUnknown`) nor shown by the row to be above no
+  place of the target (`reachedApart`).
 - Content writes at or below the target write values of the target's type,
   which is block D's, through `fitsAfter` and the writes' own typing.
 
@@ -2657,7 +2658,7 @@ its entry.
 | `rebindParam`: a callee forms `s = &r^.0`, then rebinds `r = &local` | `FramesAgree`: every step realized its node, and the frames that did not agree were the callee's after the rebinding and, by the argument clause, the caller's | `rootSel` read `.refParam r` from `r`'s current binding | each reference parameter keeps its entry target in `$in r` (`entryName`), which `rootSel` reads; a call binds it, a self transfer writes it, and `entryHeld` checks the transfer |
 | `paramUnderParam`: `f(&w, &w[1])`, where `f` writes `p^` and never reaches `r` | `FramesAgree`, by `fitsAfter`: the assignment's step was not realized, since `r`'s target held no value | the parameter conjunct spoke of every valid reference parameter, while EFF-5 compares only the paths the row names | the conjunct speaks of the parameters the row reaches (`Body.row`, `Body.inRow`); `rowsCover`, `writesFromRows` and `refArgsApart` are premises |
 | `exchangeTransfer`: `step(more, src, dst)` transfers to `step(false, &dst^, &src^)` | `FramesAgree`, by `argsHeld`: `main`'s frame did not hold what it passed after the transfer | the clause asked for parameter `k`'s reference under argument `k` | the reference is under some reference argument of the call |
-| `paramUnderParam`, after the row's correction | `StaticValidityIsRefValid` and `FramesAgree`: after the assignment the analysis held `r` valid, which the trace had ended | `mayProperPrefix` compared the depths of `p^` and `r^` below their own roots, which say nothing of where a caller's two targets lie | below two different roots one of which is a reference parameter, a write may be a proper prefix of every place it is not judged disjoint from (`depthsUnknown`) [REF-2]; `ContentWriteKeepsValidity` takes one root |
+| `paramUnderParam`, after the row's correction | `StaticValidityIsRefValid` and `FramesAgree`: after the assignment the analysis held `r` valid, which the trace had ended | `mayProperPrefix` compared the depths of `p^` and `r^` below their own roots, which say nothing of where a caller's two targets lie | below two different roots one of which is a reference parameter, a write may be a proper prefix of every place it is not judged disjoint from (`depthsUnknown`), unless the row shows otherwise (`reachedApart`); `ContentWriteKeepsValidity` takes one root |
 | `slotsAsArray`: `f(&s)` with `s: Slots<u64>` of length 1 and capacity 2, and `f(a: &Array<u64>)` | `FramesAgree`, through `CallEntryAgrees`: the call's step realized its node, and at `f`'s entry `a` selected a window `Array<u64>` does not take | `callsTyped` (`tyAgrees`) compared element types for every reference argument | element types are compared only for an argument that forms a range [TYPE-8] |
 
 Checks of the new clauses and premises, not instances: `crossedEntry`
@@ -2678,19 +2679,24 @@ The conservative judgment compares a write below one reference parameter with
 the whole target of another parameter's holder, `.refParam r` with no steps,
 not with the parts of it the row names. `rowApart` answers `.apart` only for
 places under compared paths, and a whole target lies under no entry
-`reads(r^.0)`. So a body that writes structurally below one parameter (an
-aggregate or window assignment, a call whose written path is no primitive, an
-update's commit) and then reads another, whose row names only parts of it, is
-refused [REF-2], as the draft states REF-2 (`spec/next/kernel-spec.md`, REF-2:
-a proper prefix of the selected path, judged by OWN-7 conservatively).
+`reads(r^.0)`. The draft's REF-2 says that a write through one reference
+parameter writes no prefix of a path below another, so such a write ends no
+reference below another parameter. The model reaches that verdict where the
+row shows it: a write apart from a place that an entry of the row names at or
+below the target is above no place of that target, since it would then be above
+the entry's place too (`reachedApart`, read by `mayProperPrefixAt`).
 `narrowRowRead` is its check: `writeThenRead` with `f`'s row
-`writes(p^), reads(r^.0)` and the pair that row gives meets every premise and
-is refused at `f`'s node 1. Its row must name the parameter's whole referent
-for the read to be accepted. Whether REF-2 should instead keep `r` valid when
-every row entry of its parameter at or below its target is apart from the
-write is a rule of the draft, handed to item 494, which owns `rowApart` and
-its reading by part L4, and to part L6, beside the calls the cut rows leave
-out. If it is so decided, `narrowRowRead`'s guard becomes an accepted run.
+`writes(p^), reads(r^.0)` and the pair that row gives meets every premise, is
+accepted and runs clean.
+
+The model stays stricter than the draft for a target that no entry of the row
+reaches, also where the row names another place of the same parameter
+(`otherFieldRow`; the conformance case is
+`ref2-pos-reference-below-an-unnamed-path-outlives-a-write`). The draft accepts
+the program, whose body may only pass such a reference on to a callee that
+never reads it. The model refuses it at the use: its invariant holds that a
+valid reference selects storage that exists, and a caller may pass storage
+that the write releases. It refuses more and admits nothing the draft refuses.
 
 ### Block C's corrections: the header summaries and the releases of a node
 

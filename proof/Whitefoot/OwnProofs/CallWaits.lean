@@ -2774,7 +2774,7 @@ theorem rowCallApart : RowCallApart := by
   subst p'
   have value : v' = v := (Prod.mk.inj (Option.some.inj (bound'.symm.trans bound))).2
   subst v'
-  obtain ⟨G, u, prior, _, cut, good, shared, facts, _⟩ :=
+  obtain ⟨G, u, prior, _, cut, good, shared, facts, roots⟩ :=
     d.sharedBeforeLast last
   have atBoundary := call.rowBefore (d := d) last callee body cut r i p v row
   obtain ⟨l, hl, y, hy, left⟩ := row.operand call good shared atBoundary hq
@@ -2790,7 +2790,7 @@ theorem rowCallApart : RowCallApart := by
       last callee cut (by rw [root]; exact sel)
     have eq : z = z' := Option.some.inj (now.symm.trans earlier)
     subst z'
-    have apart := (RowComparison.compare facts left right).1 (tests l hl t ht)
+    have apart := RowComparison.noProper_at facts (d.grounded · ·) roots left right (tests l hl t ht)
     have same : held.targets.getD [] = z.places ∧ held.base = z.base? := by
       cases held with
       | owned => cases sel
@@ -3719,7 +3719,7 @@ theorem Realized.StepFrom.callProtect (h : R.StepFrom m s st m')
       g.invalid = none → ∀ w, store.root? (.binding f.act g.name) = some w →
       ((b.placeTy R.tc (d.path.subst p)).map R.tc.primitive).getD false = false →
       (∀ l' ∈ resolve (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) p, ∀ t ∈ g.targets,
-        mayProperPrefix R.tc (ctxAt R.tc (R.pr fn) b j).proves
+        mayProperPrefixAt (ctxAt R.tc (R.pr fn) b j)
           (l'.extend (d.path.steps.map RowStep.toStepR)) t = false) →
       ∀ q ∈ heldRowPlaces d.path (some v),
         (∀ y ∈ w.targets.getD [], machineRel.properPrefix q y = false) ∧
@@ -3814,7 +3814,7 @@ theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty}
       ∀ w, store.root? (.binding f.act g.name) = some w →
       ((b.placeTy R.tc (d.path.subst p)).map R.tc.primitive).getD false = false →
       (∀ l' ∈ resolve before p, ∀ t ∈ g.targets,
-        mayProperPrefix R.tc c.proves (l'.extend (d.path.steps.map RowStep.toStepR)) t = false) →
+        mayProperPrefixAt c (l'.extend (d.path.steps.map RowStep.toStepR)) t = false) →
       ∀ q ∈ heldRowPlaces d.path (some v),
         (∀ y ∈ w.targets.getD [], machineRel.properPrefix q y = false) ∧
         ∀ y ∈ w.base, q.covers y = false) →

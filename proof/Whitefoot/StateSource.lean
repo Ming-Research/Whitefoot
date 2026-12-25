@@ -131,6 +131,10 @@ def exactRowFacts : String → List Term → Term → List Rel
   | "-", [a, b], r => [.cmp .eq r (.sub a b)]
   | _, _, _ => []
 
+/-- The row whose two operands may stand in either order for its results to be
+one value: the exact multiplication [STATE-3] (`tableOperation_mul_comm`). -/
+def exactRowCommutes (r : String) : Bool := r == "*"
+
 /-! ## Acts -/
 
 /-- The place a reference refers to: a root and the static path below it, a

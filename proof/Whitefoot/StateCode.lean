@@ -1565,6 +1565,7 @@ structure StateLaws (σ : StateSetting) : Prop where
     σ.apply r ws = some z → args.mapM (fun t => evalVal σ.toRelSetting f t) = some (ws.map Val.ofOwned) →
     evalVal σ.toRelSetting f res = some (Val.ofOwned z) →
     ∀ rel ∈ σ.rowFacts r args res, evalRel σ.toRelSetting f rel = some true
+  row_commutes : ∀ (r : String) (x y : Owned), σ.commutes r = true → σ.apply r [y, x] = σ.apply r [x, y]
   row_cmp : ∀ (r : String) (op : Cmp) (x y z : Owned) (a b : Term) (f : RelFrame σ.toRelSetting),
     σ.rowCmp r = some op → σ.apply r [x, y] = some z →
     evalVal σ.toRelSetting f a = some (Val.ofOwned x) → evalVal σ.toRelSetting f b = some (Val.ofOwned y) →
