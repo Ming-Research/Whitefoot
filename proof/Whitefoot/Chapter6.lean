@@ -279,11 +279,11 @@ def supplyingArgument (inv : Inventory) (S : PlaceTable) (args : List (Ty × Sit
   guard (!part.paramsIn.isEmpty)
   let openPart := placeSumIn inv S part s
   guard openPart.refused.isNone
-  let fault ← (placeSumIn inv S u s).refused
+  let fault ← misplacedIn inv S u s
   openPart.needs.findSome? fun n => do
     let (actual, atSite) ← args[n / siteCount]?
     let dest ← ValuePlace.all[n % siteCount]?
-    guard ((placeSumIn inv S actual dest).refused == some fault)
+    guard (misplacedIn inv S actual dest == some fault)
     return atSite
 
 def resultSite (inv : Inventory) (S : PlaceTable) (site : Site) (args : List (Ty × Site))

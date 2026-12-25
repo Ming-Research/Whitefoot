@@ -541,6 +541,9 @@ impl State<'_> {
                 let IrInstruction::Analysis(instruction) = &form.blocks[block].instructions[index] else {
                     return Err(StateFailure(format!("content {} is no analysis result", content.0)));
                 };
+                if self.reaches_states_held_together(root, instruction) {
+                    return Ok(Looked::Value(self.fresh(content, path)?));
+                }
                 match instruction {
                     IrAnalysisInstruction::EntryContent { root, .. } => {
                         let path = self.element_path(path)?;
@@ -564,6 +567,22 @@ impl State<'_> {
                 }
             }
         }
+    }
+
+    /// Whether `instruction` writes `root`, a state an atomic statement
+    /// holds, and may write another state that statement holds: two targets
+    /// of one statement may name one object, so a write through one target
+    /// may change what the other's root holds.
+    pub(super) fn reaches_states_held_together(&self, root: IrRootId, instruction: &IrAnalysisInstruction) -> bool {
+        if !matches!(instruction, IrAnalysisInstruction::Write { .. } | IrAnalysisInstruction::Call { .. }) {
+            return false;
+        }
+        self.held_in.get(&root).is_some_and(|statement| {
+            instruction
+                .new_contents()
+                .iter()
+                .any(|write| write.root != root && self.held_in.get(&write.root) == Some(statement))
+        })
     }
 
     /// A write's new content at `path`.
@@ -1697,7 +1716,7 @@ impl State<'_> {
 
     /// The places an instruction of `header`'s loop changes through an access
     /// that may reach `root`, their subscripts unspecified; `None` where one
-    /// is not known.
+    /// is not known or may write the root's object as another atomic target's.
     pub(super) fn loop_writes(&mut self, header: usize, root: IrRootId) -> Result<Option<Vec<PlaceId>>, StateFailure> {
         if let Some(writes) = self.loop_written.get(&(header, root)) {
             return Ok(writes.clone());
@@ -1737,6 +1756,11 @@ impl State<'_> {
                     }
                     _ => None,
                 };
+                // The write may be of this root's object through the other
+                // target, at a place no access of this root names.
+                if self.reaches_states_held_together(root, instruction) {
+                    return Ok(None);
+                }
                 let slot = self.unspecified();
                 let changed = row.and_then(|row| row.changes(slot)).unwrap_or_else(|| vec![Vec::new()]);
                 let mut reached = false;

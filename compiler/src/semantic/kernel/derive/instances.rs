@@ -435,7 +435,8 @@ pub(crate) trait Reads {
 
 impl Problem {
     /// The problem's size against DER-2: its atoms, each distinct exclusion
-    /// counting one atom for each distinct member of its set. A join's
+    /// counting its expression atom and one atom for each distinct member of
+    /// its set. A join's
     /// inclusion of its selector in some inputs' numbers is no exclusion,
     /// and its members are integers.
     pub(crate) fn size(&self) -> usize {
@@ -450,6 +451,6 @@ impl Problem {
                 _ => None,
             })
             .collect();
-        self.atoms.len() + exclusions.iter().map(|(_, set)| set.len()).sum::<usize>()
+        self.atoms.len() + exclusions.iter().map(|(_, set)| set.len() + 1).sum::<usize>()
     }
 }

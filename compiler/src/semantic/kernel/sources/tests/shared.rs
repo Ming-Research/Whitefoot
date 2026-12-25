@@ -18,7 +18,7 @@ use crate::semantic::kernel::relation::{
     DomainSide, Formed, RangeClause, Read, Relation, Root, Shared, Step as ReadStep, Sum, Version,
     compare,
 };
-use crate::semantic::kernel::state::facts::Fact;
+use crate::semantic::kernel::state::facts::{ClauseName, Fact};
 use crate::semantic::kernel::tallies::{Counting, Tally};
 
 const LINKS: usize = 10;
@@ -208,7 +208,7 @@ fn a_range_clause_over_a_chain_of_subscripts_is_formed_once_per_link() {
                     conclusion_reads: vec![Vec::new()],
                 };
                 let fact = Fact::Clause {
-                    lexical: None,
+                    name: ClauseName::Unnamed,
                     clause,
                     at,
                     roots: Vec::new(),
