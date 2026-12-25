@@ -352,10 +352,23 @@ impl<'unit> Checker<'_, 'unit> {
         };
         let tree = &self.types.declarations.tree;
         // A value read through a reference the take reached is judged by that
-        // reference's use, which begins where the read does.
+        // reference's use, which begins where the read does. A reference that
+        // may also name a place above the target stays valid there, and the
+        // read below it may still reach the target.
+        let comparison = Comparison::prefix(Known::OneState);
         let mut read_through = Vec::new();
-        for (_, node) in &uses {
-            read_through.push(tree.coordinate(*node)?.start());
+        for (declaration, node) in &uses {
+            let above = bindings
+                .get(declaration)
+                .and_then(|local| local.reference.as_ref())
+                .is_some_and(|reference| {
+                    reference
+                        .paths
+                        .any(&place, &comparison, |meeting| meeting.may_be_prefix(false))
+                });
+            if !above {
+                read_through.push(tree.coordinate(*node)?.start());
+            }
         }
         let mut questioned = Vec::new();
         for (declaration, node) in uses {
