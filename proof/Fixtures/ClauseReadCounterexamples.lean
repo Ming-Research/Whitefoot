@@ -27,7 +27,7 @@ namespace ClauseReadCounterexamples
 namespace AtReturn
 
 open Kernel RelProbe StateProbe StateCounter
-open StateCounter.UnselectedRoute (arrPost arrInfo arrHeld arrA arrArg)
+open StateCounter.ReturnReads.UnselectedRoute (arrPost arrInfo arrHeld arrA arrArg)
 
 /-- What `ReadsThere.returns` took of a return, `n` being the store and the
 history of any machine of the execution. -/
