@@ -310,6 +310,7 @@ theorem located {l : Loc Ty} (hl : l ∈ resolve (d.after pre) p) (plain : holde
     Placed d.context left l :=
   U.operands.placed I.good U.dead U.ready U.no_state plain rfl rfl hl
 
+omit U in
 /-- An access of the place itself goes through a referent step only from a
 reference variable. -/
 theorem plain {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option KeyRead} {acc : Access}
@@ -338,7 +339,7 @@ theorem itself {kind : AccessKind} {mark : Bool} {key : Option KeyRead}
   obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched
   exact place_itself (c := d.context) (rt := d.R.rootTy d.st.frames d.store) (gone := K) (law d)
     (ground_at I.transfers I.ordinary I.path₁ I.S I.B U.operands U.dead U.carries U.ready U.captured beside
-      (U.located hl (U.plain held)) (under l hl) conc) beside U.parts U.named.root held
+      (U.located hl (plain held)) (under l hl) conc) beside U.parts U.named.root held
 
 /-- The strand may write or consume the place itself, where the row covers it
 and no location of it is a read-only state. -/
@@ -354,7 +355,7 @@ theorem writes {kind : AccessKind} {mark : Bool} {key : Option KeyRead}
     acc.admitted d.st.writes = true := by
   obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched
   exact write_admitted I.ordinary I.path₁ I.S I.B U.carries.refs I.states I.headers
-    (fun x hx => U.valid x (.inl hx)) origin kept (U.located hl (U.plain held)).2 (under l hl) conc
+    (fun x hx => U.valid x (.inl hx)) origin kept (U.located hl (plain held)).2 (under l hl) conc
 
 /-- A read of the place's resolution goes on. -/
 theorem resolves {sa : SAccess Ty} (mem : sa ∈ resolveAccesses d.widths d.context (d.after pre) p)
