@@ -266,7 +266,7 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   statement read through points where the state records (`ReadSources`,
   `ClauseReadsAvailable`, #2001), and each that an exit's clauses read through
   (`ExitSources`, #1912); that each write leaves a value (`WriteGives`, #1998
-  and #2000 for a row's writes and #1912 about a call); and that each value whose measure
+  and #2025 for a row's writes and #1912 about a call); and that each value whose measure
   a relation of the state reads has its type (`MeasuresTyped`, #1967).
 - `inOrder`: those that reach one and take no permission, whose members run
   in activations of their own at points whose states are the caller's

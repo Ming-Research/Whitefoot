@@ -104,16 +104,17 @@ theorem way_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)} (rea
     exact ih rfl (.along _ p q a b before here traced step run) settles
 
 /-- An arrival reached from a run at a point is a run's, whose versions
-follow the store. -/
+follow the store and whose hidden slots hold what it names. -/
 theorem reached_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads : ReadsThere R src m prior)
     (joins : JoinsTake R src m prior) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {start : SPt} (h : R.ReachedFrom src m prior s f start) :
     ∃ inputs, R.Traced src s f.act (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
-      VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs := by
-  obtain ⟨a0, from0, last, to_, traced, way, settles, follow⟩ := h
+      VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+      R.SlotsHold src f (R.reading src m prior s f) inputs := by
+  obtain ⟨a0, from0, last, to_, traced, way, settles, follow, slots⟩ := h
   have took := joins.took s f ready arrives start a0 from0 last to_ traced way settles
   exact ⟨to_, .settles m prior f last to_ (way_traced reads joins ready arrives way rfl traced settles) ready rfl
-    settles took, follow⟩
+    settles took, follow, slots⟩
 
 /-! ## The newest machine -/
 
@@ -169,9 +170,9 @@ theorem newest_described {m : Machine SourcePt} {prior : List (Machine SourcePt)
   refine ⟨fun s f ready => ?_, pieces.objects⟩
   rcases same_or_arrives so.execution ready with ⟨m0, before, eq, ready0, same⟩ | arrives
   · have described : R.Described src env (m0 :: before) := so.before _ (by rw [eq]; exact List.suffix_refl _)
-    obtain ⟨inputs, traced, follow⟩ := described.1 s f ready0
-    obtain ⟨settles, took, keeps⟩ := pieces.others.others m0 before eq s f ready same inputs traced
-    refine ⟨inputs, .settles m prior f _ inputs ?_ ready rfl settles took, keeps follow⟩
+    obtain ⟨inputs, traced, follow, slots⟩ := described.1 s f ready0
+    obtain ⟨settles, took, keeps, held⟩ := pieces.others.others m0 before eq s f ready same inputs traced
+    refine ⟨inputs, .settles m prior f _ inputs ?_ ready rfl settles took, keeps follow, held slots⟩
     rw [eq]
     exact .later m (m0 :: before) _ _ inputs traced
   · cases point : R.lastPoint src prior s f with
@@ -309,7 +310,7 @@ theorem piecesDescribe : PiecesDescribe := by
   have formed_ := formed R src h.accepts h.reads
   have pieces : RaceFreeRuns (R.code src) env → ∀ m prior, DescribedSoFar (R := R) src env m prior →
       PiecesAt R src env m prior := fun free m prior so =>
-    { others := others R w permits src env h free m prior so
+    { others := others covered formed R w permits src env h free m prior so
       rows := rows covered formed others R w permits src env h free m prior so
       objects := objects covered formed others rows R w permits src env h free m prior so
       reads := reads covered formed R w permits src env h free m prior so

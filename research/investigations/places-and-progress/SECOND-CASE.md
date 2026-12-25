@@ -56,7 +56,7 @@ Read from the source unless marked.
    on a `bool` binding set to a literal, or through a patched row
    (`Fixtures/OwnershipTesting.lean:760-772`).
    `lake exe runs` compares a transcription's verdict with the manifest, not
-   its bodies with the source (`Runs.lean`, `checkOwnershipCases`).
+   its bodies with the source (`RunChecks/Ownership.lean`, `checkOwnershipCases`).
 5. **No code is proved to realize a program.** No theorem on main states
    `RealizesProgram` of a concrete code (grep of `proof/`). Item #1224 is
    proving it, in progress, for `OwnFixture.firstAtomic`, the first case

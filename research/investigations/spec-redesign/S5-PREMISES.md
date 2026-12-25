@@ -15,6 +15,29 @@ the views that the reader of item 762 gives (`Reader`, `Safety.lean`). Until
 then the safety of an accepted program is not proved; no premise here is a
 condition of acceptance.
 
+## Where changes are written
+
+This file is not edited any more; it is deleted, with the directory
+`S5-PREMISES/`, when item 516 merges. An item writes the rows and the text it
+changes or adds in a file of its own, `S5-PREMISES/<item>.md`.
+
+- A row goes in a table with the columns of the table it belongs to (`Premise`,
+  `What it says or what gives it`, `Owner`; or `Item`, `Owns`, `Leaves to`),
+  under `New rows` or `Changed rows`. It begins with the premise or item as
+  this file spells it.
+- Text goes in a section of the same file that names the heading and the first
+  words of the paragraph it replaces, or says that it is new.
+- What an item's file gives overrides this file. The current row or paragraph
+  is the one that no other file supersedes.
+- After merging main, an item searches this file and `S5-PREMISES/` for each
+  premise, item and paragraph its own file names. Where another item's file,
+  or an edit of this file newer than its own file, changed one, its file gives
+  the whole current row or paragraph and links the other. Two files that give
+  one row, neither linking the other, are not reconciled; the next item that
+  changes the row reconciles them.
+- To find who owes a premise, read the `Owner` column here, then that item's
+  file, then search `S5-PREMISES/` for the premise's name.
+
 ## How the work is divided
 
 One item lists what gives each premise, in this record, and corrects the
@@ -44,10 +67,6 @@ what a step of another strand keeps, and #2021 and #2011 have the rest, so
 that work that needs only that does not wait for them.
 
 ## The premises
-
-[S5-PREMISES/1205.md](S5-PREMISES/1205.md) has the current rows of the premises
-#1205 proved, added or gave another owner. Where it names a premise of a table
-below, its row replaces the one here.
 
 ### Chapter 7: `OwnershipPremises`
 
@@ -186,7 +205,7 @@ piece that uses `holds` should say at which machines, so that the induction can
 give it there.
 
 #1205 adds premises to the statements of part L8 that a sound derivation
-needs ([its file](S5-PREMISES/1205.md) has the current rows). Each goes to the item whose statement or proof has what gives it.
+needs. Each goes to the item whose statement or proof has what gives it.
 
 | Premise of #1205 | What gives it | Owner |
 | --- | --- | --- |
