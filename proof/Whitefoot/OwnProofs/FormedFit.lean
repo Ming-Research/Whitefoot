@@ -7,10 +7,10 @@ import Whitefoot.OwnProofs.SlotFilled
 A freshly written step reads the value or the descriptor at the place it
 starts from (`RowEdit.freshStep`), so where that place fits its address type
 the part or slot the step selects exists and fits too. `walk` carries this
-over the steps of a written place, for the selected places of one root: from a
-start whose places of that root exist and fit but under the holes `K`, each
-place of it the steps select that has an address type exists and fits but
-under `K`. A step reads a place under a hole as well, and
+over the steps of a written place, for the selected places `F` holds of, such as
+those of one root or those above a given place: from a start whose places of
+`F` exist and fit but under the holes `K`, each place of `F` the steps select
+that has an address type exists and fits but under `K`. A step reads a place under a hole as well, and
 there it needs the place's fit without the hole: `Restart` states that
 premise, which a row gives at an event boundary.
 -/
@@ -44,11 +44,11 @@ theorem good_at {K : List Place} {q : Place} {u : Ty} (h : Good tc s rt K q)
   · exact h.word word
 
 
-/-- A place of root `r` at or under a hole of `K` that holds a value or is a
+/-- A place `F` holds of, at or under a hole of `K`, that holds a value or is a
 filled slot fits its address type with no hole. -/
-def Restart (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (r : Root) (K : List Place) :
+def Restart (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (F : Place → Prop) (K : List Place) :
     Prop :=
-  ∀ q u, q.root = r → s.placeExists q = true → (s.holds q = true ∨ slotFilled tc s rt q = true) →
+  ∀ q u, F q → s.placeExists q = true → (s.holds q = true ∨ slotFilled tc s rt q = true) →
     RowEdit.addressTy tc s rt q = some u → (exemptUnder q K).contains [] = true →
     holdsFitExcept tc s u q [] = true
 
@@ -318,29 +318,31 @@ theorem child {q d : Place} {a : StepR Ty} {z : Sel}
 omit [DecidableEq Ty] in
 /-- A place that fits but under the holes `K`, or restarts there, fits but
 under holes that leave it to be read. -/
-theorem clear {r0 : Root} {K : List Place} (again : Restart tc s rt r0 K) {q : Place} {t : Ty}
-    (r : q.root = r0) (pq : s.placeExists q = true) (held : s.holds q = true ∨ slotFilled tc s rt q = true)
+theorem clear {F : Place → Prop} {K : List Place} (again : Restart tc s rt F K) {q : Place} {t : Ty}
+    (r : F q) (pq : s.placeExists q = true) (held : s.holds q = true ∨ slotFilled tc s rt q = true)
     (ta : RowEdit.addressTy tc s rt q = some t) (fit : holdsFitExcept tc s t q K = true) :
     ∃ L, (∀ y ∈ L, y ∈ K) ∧ (exemptUnder q L).contains [] = false ∧ holdsFitExcept tc s t q L = true := by
   cases ex : (exemptUnder q K).contains [] with
   | false => exact ⟨K, fun _ h => h, ex, fit⟩
   | true => exact ⟨[], by simp, by simp [exemptUnder], again q t r pq held ta ex⟩
 
-/-- A place of root `r0` a freshly written step selects exists and fits where
-the place it steps from does. `R` is what the start knows of the root `r0`,
-which a restart there may need. -/
-theorem next (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place} (again : R → Restart tc s rt r0 K)
-    {q : Place} {a : StepR Ty} {z : Sel} (start : q.root = r0 → R ∧ Good tc s rt K q)
+/-- A place of `F` a freshly written step selects exists and fits where the
+place it steps from does. `F` holds of a place where it holds of one below it.
+`R` is what the start knows of the places of `F`, which a restart there may
+need. -/
+theorem next (law : LawfulCells tc) {F : Place → Prop} (up : ∀ q p, F (q.below p) → F q) {R : Prop}
+    {K : List Place} (again : R → Restart tc s rt F K)
+    {q : Place} {a : StepR Ty} {z : Sel} (start : F q → R ∧ Good tc s rt K q)
     (parent : RowEdit.parentFits tc s rt (.one q) a = true)
     (bound : (Sel.one q).stepBound tc val s a = true)
     (shape : (Sel.one q).stepShaped tc val s a = true)
     (sel : selStep tc val s (.one q) a = some z) (part : ∀ t w, a ≠ .part t w) :
-    ∀ d ∈ z.places, d.root = r0 → R ∧ Good tc s rt K d := by
+    ∀ d ∈ z.places, F d → R ∧ Good tc s rt K d := by
   intro d hd hr
   have filled := SlotFilled.single parent bound shape sel hd part
   rcases child parent shape sel hd part with ⟨i, t, v, rfl, ta, hg, el, pt, _⟩ | ⟨i, t, _, rfl, base⟩ |
     ⟨j, t, rfl, base, held⟩
-  · have r : q.root = r0 := hr
+  · have r : F q := up _ _ hr
     obtain ⟨known, good⟩ := start r
     refine ⟨known, ⟨fun u tu => ?_, fun word => ?_, .inr filled⟩⟩
     rotate_left
@@ -355,7 +357,7 @@ theorem next (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place} (aga
     obtain ⟨L, sub, no, fit'⟩ := clear (again known) r pq (.inl (by simp [Store.holds, hg])) ta fit
     have pd := field_exists pq fit' no hg el pt
     exact ⟨pd, holdsFit_mono sub (project law fit' ta tu (ov_covers_below _ _) (ancestors pd) (.inr filled))⟩
-  · have r : q.root = r0 := hr
+  · have r : F q := up _ _ hr
     obtain ⟨known, good⟩ := start r
     refine ⟨known, ⟨fun u tu => ?_, fun word => ?_, .inr filled⟩⟩
     · rw [RowEdit.component_untyped i base] at tu
@@ -371,7 +373,7 @@ theorem next (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place} (aga
       obtain ⟨L, _, no, fit'⟩ := clear (again known) r pq good.occ ta fit
       obtain ⟨_, _, _, _, hg, inside, _⟩ := word_value law base lt fit' no
       exact ⟨child_exists pq hg inside, word_fit law base lt fit⟩
-  · have r : q.root = r0 := hr
+  · have r : F q := up _ _ hr
     obtain ⟨known, good⟩ := start r
     refine ⟨known, ⟨fun u tu => ?_, fun word => ?_, .inr filled⟩⟩
     rotate_left
@@ -393,14 +395,16 @@ theorem fold_none : ∀ ss : List (StepR Ty),
   | [] => rfl
   | _ :: ss => fold_none ss
 
-/-- The steps of a written place keep what holds of each place selected with
-the root `r0`. -/
-theorem walk (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place}
-    (again : R → Restart tc s rt r0 K) :
+/-- What one freshly written step hands from a place to each place it selects
+there, the steps of a written place hand from the places they start from to
+those they select. -/
+theorem steps {G : Place → Prop}
+    (one : ∀ {q : Place} {a : StepR Ty} {z : Sel}, RowEdit.parentFits tc s rt (.one q) a = true →
+      (Sel.one q).stepBound tc val s a = true → (Sel.one q).stepShaped tc val s a = true →
+      selStep tc val s (.one q) a = some z → (∀ t w, a ≠ .part t w) → G q → ∀ d ∈ z.places, G d) :
     ∀ (ss : List (StepR Ty)) (x : Sel) {z : Sel},
       ss.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) (some x) = some z →
-      (∀ t w, StepR.part t w ∉ ss) → (∀ d ∈ x.places, d.root = r0 → R ∧ Good tc s rt K d) →
-      ∀ d ∈ z.places, d.root = r0 → R ∧ Good tc s rt K d
+      (∀ t w, StepR.part t w ∉ ss) → (∀ d ∈ x.places, G d) → ∀ d ∈ z.places, G d
   | [], x, z, h, _, start => by
     obtain rfl := Option.some.inj h
     exact start
@@ -412,7 +416,7 @@ theorem walk (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place}
       cases h
     | some y =>
       rw [hy] at h
-      refine walk law again ss y h (fun t w m => part t w (List.mem_cons_of_mem _ m)) ?_
+      refine steps one ss y h (fun t w m => part t w (List.mem_cons_of_mem _ m)) ?_
       have no : ∀ t w, a ≠ .part t w := by
         rintro t w rfl
         exact part t w List.mem_cons_self
@@ -423,11 +427,10 @@ theorem walk (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place}
         · rename_i check
           obtain ⟨bound, shape⟩ := Bool.and_eq_true_iff.mp check
           cases x with
-          | one q =>
-            exact next law again (start q (List.mem_singleton_self q)) parent bound shape hy no
+          | one q => exact one parent bound shape hy no (start q (List.mem_singleton_self q))
           | elems b es =>
-            intro d member hr
-            refine start d ?_ hr
+            intro d member
+            refine start d ?_
             cases a <;> simp only [RowEdit.parentFits, selStep] at parent hy <;> try contradiction
             case index t j =>
               obtain ⟨w, get, eq⟩ := Option.map_eq_some_iff.mp hy
@@ -440,6 +443,16 @@ theorem walk (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place}
               exact List.mem_of_getElem? get
         · contradiction
       · contradiction
+
+/-- The steps of a written place keep what holds of each selected place of
+`F`. -/
+theorem walk (law : LawfulCells tc) {F : Place → Prop} (up : ∀ q p, F (q.below p) → F q) {R : Prop}
+    {K : List Place} (again : R → Restart tc s rt F K) (ss : List (StepR Ty)) (x : Sel) {z : Sel}
+    (h : ss.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) (some x) = some z)
+    (part : ∀ t w, StepR.part t w ∉ ss) (start : ∀ d ∈ x.places, F d → R ∧ Good tc s rt K d) :
+    ∀ d ∈ z.places, F d → R ∧ Good tc s rt K d :=
+  steps (G := fun d => F d → R ∧ Good tc s rt K d)
+    (fun parent bound shape sel no start => next law up again start parent bound shape sel no) ss x h part start
 
 /-- A place that freshly written steps select has an address type where the
 places above it that they start from do. No step of them names a measure,

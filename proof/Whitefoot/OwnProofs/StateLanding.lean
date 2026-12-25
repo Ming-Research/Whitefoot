@@ -335,7 +335,7 @@ section Row
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- What the input of the row keeps. -/
-abbrev TrackedIn (d : RowWhole C P Ty) : Prop :=
+abbrev TrackedIn (d : RowRun C P Ty) : Prop :=
   trackedAt d.m.store d.m.trace d.st.holding d.f.act d.b d.j d.input
 
 /-- The trace after the row's events. -/
@@ -346,12 +346,12 @@ abbrev after (d : RowWhole C P Ty) : History :=
 entry target's last record, or the open statement's object, held by the
 strand and reached through a target of the holder, or a key set it depends
 on, rooted at the statement's binding. -/
-abbrev Src (d : RowWhole C P Ty) (ts : List (Loc Ty)) (ds : List (SelectionDep Ty)) (o : ObjId) : Prop :=
+abbrev Src (d : RowRun C P Ty) (ts : List (Loc Ty)) (ds : List (SelectionDep Ty)) (o : ObjId) : Prop :=
   entryRecords d.m.trace d.f.act d.b o ∨
     ∃ x, labelAt d.b d.j = some (some x) ∧ o ∈ d.st.holding ∧
       (Joins.Has (fun l => l.root = .state x) ts ∨ Joins.HasSet (fun l => l.root = .state x) ds)
 
-theorem src_mono (d : RowWhole C P Ty) {ts ts' : List (Loc Ty)} {ds ds' : List (SelectionDep Ty)}
+theorem src_mono (d : RowRun C P Ty) {ts ts' : List (Loc Ty)} {ds ds' : List (SelectionDep Ty)}
     {o : ObjId} (ht : ∀ P, Joins.Has P ts → Joins.Has P ts')
     (hd : ∀ P, Joins.HasSet P ds → Joins.HasSet P ds') (h : Src d ts ds o) : Src d ts' ds' o := by
   rcases h with en | ⟨x, hl, ho, has | has⟩
@@ -360,13 +360,13 @@ theorem src_mono (d : RowWhole C P Ty) {ts ts' : List (Loc Ty)} {ds ds' : List (
   · exact Or.inr ⟨x, hl, ho, .inr (hd _ has)⟩
 
 /-- An origin through targets alone. -/
-theorem src_wide (d : RowWhole C P Ty) {ts : List (Loc Ty)} {ds : List (SelectionDep Ty)} {o : ObjId}
+theorem src_wide (d : RowRun C P Ty) {ts : List (Loc Ty)} {ds : List (SelectionDep Ty)} {o : ObjId}
     (h : Src d ts [] o) : Src d ts ds o :=
   src_mono d (fun _ has => has) (fun _ has => by obtain ⟨_, hd, _⟩ := has; cases hd) h
 
 /-- What a holder's binding holds as the row starts, read with the record the
 trace keeps of it. -/
-theorem held_start (d : RowWhole C P Ty) {name : String} {o : ObjId}
+theorem held_start (d : RowRun C P Ty) {name : String} {o : ObjId}
     (h : holdsState d.m.store d.f.act name o) : selectsTarget d.m.store d.m.trace d.f.act name o := by
   obtain ⟨held, ts, get, ht, sl⟩ := h
   obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt d.reached _ held ts get ht
@@ -537,7 +537,7 @@ theorem entry_logged (d : RowWhole C P Ty) {x : String} {o : ObjId}
   exact ⟨x, i, ts, held.support, last, sl⟩
 
 /-- The same, in the store the row starts with. -/
-theorem entry_logged_start (d : RowWhole C P Ty) {x : String} {o : ObjId}
+theorem entry_logged_start (d : RowRun C P Ty) {x : String} {o : ObjId}
     (h : selectsState d.m.store d.f.act (entryName x) o) : entryRecords d.m.trace d.f.act d.b o := by
   obtain ⟨held, ts, get, ht, sl⟩ := h
   obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt d.reached _ held ts get ht
@@ -1202,7 +1202,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 state its newest capture selects has an origin (`Src`) through the holder's
 own targets, and every state a key set of that capture lies in has one through
 its targets and key sets. -/
-def CapturesKept (d : RowWhole C P Ty) (s : CaptureState Ty) : Prop :=
+def CapturesKept (d : RowRun C P Ty) (s : CaptureState Ty) : Prop :=
   Joins.Good (fun _ => True) s.input ∧
     ∀ g ∈ s.input.holders, g.invalid = none → ∀ b, s.rev.find? (·.name == g.name) = some b →
       (∀ now sel reads, b.formed = some (now, sel, reads) → ∀ o, SelUses sel o →
@@ -1210,7 +1210,7 @@ def CapturesKept (d : RowWhole C P Ty) (s : CaptureState Ty) : Prop :=
       ∀ q ∈ b.selectors, ∀ o, q.root = .state o → Src d g.targets g.dependencies o
 
 /-- An origin through a holder is one through a place read through it. -/
-theorem src_resolve (d : RowWhole C P Ty) {a : AState Ty} {p : RPlace Ty} {r : String} {g : Holder Ty}
+theorem src_resolve (d : RowRun C P Ty) {a : AState Ty} {p : RPlace Ty} {r : String} {g : Holder Ty}
     (hh : holderOf d.context p = some r) (hf : a.holders.find? (·.name == r) = some g) {o : ObjId}
     (h : Src d g.targets g.dependencies o) : Src d (resolve a p) (dependenciesOf a p) o := by
   rcases h with en | ⟨y, hl, ho, has | has⟩
@@ -1219,7 +1219,7 @@ theorem src_resolve (d : RowWhole C P Ty) {a : AState Ty} {p : RPlace Ty} {r : S
   · exact Or.inr ⟨y, hl, ho, .inr (hasSet_deps hh hf has)⟩
 
 /-- The same of an origin through targets alone. -/
-theorem src_through (d : RowWhole C P Ty) {a : AState Ty} {p : RPlace Ty} {r : String} {g : Holder Ty}
+theorem src_through (d : RowRun C P Ty) {a : AState Ty} {p : RPlace Ty} {r : String} {g : Holder Ty}
     (hh : holderOf d.context p = some r) (hf : a.holders.find? (·.name == r) = some g) {o : ObjId}
     (h : Src d g.targets [] o) : Src d (resolve a p) [] o := by
   rcases h with en | ⟨y, hl, ho, has | ⟨_, hd, _⟩⟩
@@ -1237,7 +1237,7 @@ theorem fold_rev_mem (c : Ctx Ty) (val : Valuation) (act : ActId) (before : Nat 
 
 /-- Every capture of the node is matched with a record, so it is formed and
 has a static target. -/
-theorem capture_matched (d : RowWhole C P Ty) {pre : List (Ev Ty)} (hp : pre <+: d.node.evs)
+theorem capture_matched (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+: d.node.evs)
     {b : RefCapture Ty} (hb : b ∈ (d.captures pre).rev) :
     (∃ t, t ∈ b.targets) ∧ ∃ data, b.formed = some data := by
   obtain ⟨rest, eq⟩ := hp
@@ -1246,9 +1246,7 @@ theorem capture_matched (d : RowWhole C P Ty) {pre : List (Ev Ty)} (hp : pre <+:
     simp only [nodeCaptures, List.mem_reverse]
     rw [← eq]
     simpa [RowRun.captures, capturesThrough, List.foldl_append] using more
-  have h := (stepLeaves_parts d.stepChecks.2).refBindsMatch
-  simp only [refBindsMatch, Bool.and_eq_true] at h
-  obtain ⟨ts, sup, m⟩ := matchRefRecords_each _ _ h.2 b mem
+  obtain ⟨ts, sup, m⟩ := matchRefRecords_each _ _ d.records.2 b mem
   exact targets_of_match m
 
 theorem captures_snoc (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) :
@@ -1264,9 +1262,9 @@ theorem event_formed (d : RowRun C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) :
   rw [d.atWhole, Option.getD_some] at formed
   exact formed e (d.mem_whole he)
 
-theorem kept_nil (d : RowWhole C P Ty) : CapturesKept d (d.captures []) := by
+theorem kept_nil (d : RowRun C P Ty) : CapturesKept d (d.captures []) := by
   obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
-  have lt := (List.getElem?_eq_some_iff.mp d.atNode).1
+  have lt := (List.getElem?_eq_some_iff.mp d.atWhole).1
   have start := (pass.goodAt lt).1
   have eqi := Option.some.inj (Option.some.inj
     ((pass.atNode lt).before.symm.trans (Realized.ins_of_stateAt d.body d.state)))
@@ -1275,7 +1273,7 @@ theorem kept_nil (d : RowWhole C P Ty) : CapturesKept d (d.captures []) := by
   intro g _ _ b found
   simp [RowRun.captures, capturesThrough] at found
 
-theorem bound_found (d : RowWhole C P Ty) {pre : List (Ev Ty)} {name : String}
+theorem bound_found (d : RowRun C P Ty) {pre : List (Ev Ty)} {name : String}
     (h : name ∈ pre.flatMap Ev.boundRefs) :
     ∃ b, (d.captures pre).rev.find? (·.name == name) = some b := by
   have names := fold_names d.context (d.R.val d.m d.f) d.f.act d.snapshot pre ⟨d.input, 0, 0, []⟩
@@ -1293,7 +1291,7 @@ theorem bound_found (d : RowWhole C P Ty) {pre : List (Ev Ty)} {name : String}
     simp [eq] at absent
 
 /-- A name the node's events before `pre`'s end bound has a capture there. -/
-theorem lookup_bound (d : RowWhole C P Ty) {pre : List (Ev Ty)} {name : String}
+theorem lookup_bound (d : RowRun C P Ty) {pre : List (Ev Ty)} {name : String}
     (h : name ∈ pre.flatMap Ev.boundRefs) (miss : (d.captures pre).refs.lookup name = none) : False := by
   obtain ⟨b, found⟩ := bound_found d h
   unfold CaptureState.refs at miss
@@ -1317,7 +1315,7 @@ theorem lookup_ne_none {V : Type} (r : String) (v : V) :
 
 /-- A reference variable the node has not bound yet holds, at an event
 boundary, the binding it held when the row started. -/
-theorem snapshot_binding (d : RowWhole C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem snapshot_binding (d : RowRun C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     (he : d.node.evs = pre ++ e :: post) {source : String} (hs : source ∈ e.boundRefs)
     {r : String} (user : machineName r = false) (miss : (d.captures pre).refs.lookup r = none)
     {now : Store} (snap : d.snapshot (d.captures pre).accesses = some now)
@@ -1398,13 +1396,13 @@ theorem event_found (c : Ctx Ty) (val : Valuation) (act : ActId) (before : Nat �
       (List.mem_reverse.mpr (List.mem_map.mpr ⟨name, mem, rfl⟩))
     simp [nameF] at absent
 
-theorem clean_at (d : RowWhole C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem clean_at (d : RowRun C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     (he : d.node.evs = pre ++ e :: post) : (evStep d.context (d.captures pre).input e).2 = [] := by
   rw [(d.capturePositions pre).2.2.1]
   exact event_not_rejected d.reached.1.1 d.nodeAtRow pre e _ (d.whole_split he)
 
 /-- A capture's start is an earlier capture of the node. -/
-theorem earlier_src (d : RowWhole C P Ty) {pre : List (Ev Ty)} (h : CapturesKept d (d.captures pre))
+theorem earlier_src (d : RowRun C P Ty) {pre : List (Ev Ty)} (h : CapturesKept d (d.captures pre))
     {r : String} {g : Holder Ty} (hf : (d.captures pre).input.holders.find? (·.name == r) = some g)
     (valid : g.invalid = none) {b : RefCapture Ty}
     (fb : (d.captures pre).rev.find? (·.name == r) = some b) :
@@ -1416,7 +1414,7 @@ theorem earlier_src (d : RowWhole C P Ty) {pre : List (Ev Ty)} (h : CapturesKept
 
 /-- A reference variable the node has not bound yet has the holder it had on
 entry to the node, and holds what it held as the row started. -/
-theorem unbound_input (d : RowWhole C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem unbound_input (d : RowRun C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     (he : d.node.evs = pre ++ e :: post) {x : String} (hx : x ∈ e.boundRefs) {p : RPlace Ty}
     {r : String} (hh : holderOf d.context p = some r) {g' : Holder Ty}
     (hf : (d.captures pre).input.holders.find? (·.name == r) = some g') (valid' : g'.invalid = none)
@@ -1428,7 +1426,7 @@ theorem unbound_input (d : RowWhole C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty
   have gname : g'.name = r := by simpa using List.find?_some hf
   obtain ⟨_, _, isRef⟩ := RowBinding.holder_shape hh
   obtain ⟨_, decl⟩ := RowTail.isRef_decl isRef
-  have user : machineName r = false := RowTail.decl_not_machine d.toRowRun decl
+  have user : machineName r = false := RowTail.decl_not_machine d decl
   have free : g'.name ∉ pre.flatMap refWrites := by
     intro mem
     obtain ⟨e0, he0, hw⟩ := List.mem_flatMap.mp mem
@@ -1444,7 +1442,7 @@ theorem unbound_input (d : RowWhole C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty
   exact ⟨prev, fun held ts get ht => by rw [gname]; exact snapshot_binding d he hx user look snap get ht⟩
 
 /-- A capture's start is a reference variable the node has not bound yet. -/
-theorem unbound_src (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem unbound_src (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
     (he : d.node.evs = pre ++ e :: post) {x : String} (hx : x ∈ e.boundRefs) {p : RPlace Ty}
     {r : String} (hh : holderOf d.context p = some r) {g' : Holder Ty}
     (hf : (d.captures pre).input.holders.find? (·.name == r) = some g') (valid' : g'.invalid = none)
@@ -1456,7 +1454,7 @@ theorem unbound_src (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (
   exact tin.1 g' prev valid' o ⟨held, ts, same held ts get ht, ht, sl⟩
 
 /-- The same of a state the variable's targets lie in. -/
-theorem unbound_target (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem unbound_target (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
     (he : d.node.evs = pre ++ e :: post) {x : String} (hx : x ∈ e.boundRefs) {p : RPlace Ty}
     {r : String} (hh : holderOf d.context p = some r) {g' : Holder Ty}
     (hf : (d.captures pre).input.holders.find? (·.name == r) = some g') (valid' : g'.invalid = none)
@@ -1472,7 +1470,7 @@ theorem unbound_target (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : Lis
 
 /-- A capture's start is an entry target, whose binding the row started
 with. -/
-theorem entry_start (d : RowWhole C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem entry_start (d : RowRun C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     (he : d.node.evs = pre ++ e :: post) {x : String} (hx : x ∈ e.boundRefs) {now : Store}
     (snap : d.snapshot (d.captures pre).accesses = some now) {z : String} {o : ObjId}
     (sst : selectsState now d.f.act (entryName z) o) : entryRecords d.m.trace d.f.act d.b o := by
@@ -1490,7 +1488,7 @@ theorem entry_start (d : RowWhole C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
 
 /-- A selection a node's formation resolves uses only states with an origin
 through the place's locations. -/
-theorem start_src (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem start_src (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
     (he : d.node.evs = pre ++ e :: post) (h : CapturesKept d (d.captures pre)) {x : String}
     (hx : x ∈ e.boundRefs) {now : Store} (snap : d.snapshot (d.captures pre).accesses = some now)
     {p : RPlace Ty} (nd : .deref ∉ (writtenSteps d.context p).2)
@@ -1514,11 +1512,11 @@ theorem start_src (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev
     exact src_through d hh hf (unbound_target d tin he hx hh hf valid' look snap sst)
   · exact Or.inl (entry_start d he hx snap sst.uses)
   · obtain ⟨q, hq, qr⟩ := named
-    exact absurd (qr.trans root) (RowTail.place_not_state d.toRowRun emem hq z)
+    exact absurd (qr.trans root) (RowTail.place_not_state d emem hq z)
 
 /-- A key set a capture inherits through its place's start has an origin
 through the place's locations and key sets. -/
-theorem inherited_src (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem inherited_src (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
     (he : d.node.evs = pre ++ e :: post) (h : CapturesKept d (d.captures pre)) {x : String}
     (hx : x ∈ e.boundRefs) {now : Store} (snap : d.snapshot (d.captures pre).accesses = some now)
     {p : RPlace Ty} (nd : .deref ∉ (writtenSteps d.context p).2)
@@ -1556,7 +1554,7 @@ theorem inherited_src (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List
 
 /-- What an entries formation's selecting set uses is reached through a key
 set of the reference it binds. -/
-theorem keys_src (d : RowWhole C P Ty) {a : AState Ty} {y : String} {m keys : RPlace Ty} {i : Sym}
+theorem keys_src (d : RowRun C P Ty) {a : AState Ty} {y : String} {m keys : RPlace Ty} {i : Sym}
     {g : Holder Ty} (clean : (evStep d.context a (.formEntries y m keys i)).2 = [])
     (hg : g ∈ (evStep d.context a (.formEntries y m keys i)).1.holders) (hy : g.name = y)
     (nonempty : ∃ t, t ∈ g.targets) {o : ObjId}
@@ -1568,7 +1566,7 @@ theorem keys_src (d : RowWhole C P Ty) {a : AState Ty} {y : String} {m keys : RP
   · exact Or.inr ⟨x, hl, ho, .inr (keys_deps clean hg hy ht (.inr has))⟩
 
 /-- The capture an event makes keeps its origin. -/
-theorem fresh_src (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem fresh_src (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
     (he : d.node.evs = pre ++ e :: post) (h : CapturesKept d (d.captures pre)) {g : Holder Ty}
     (hg : g ∈ (evStep d.context (d.captures pre).input e).1.holders) (hx : g.name ∈ e.boundRefs)
     (nonempty : ∃ t, t ∈ g.targets) {now : Store} {sel : Sel} {reads : List (Nat × Place)}
@@ -1579,9 +1577,9 @@ theorem fresh_src (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev
           (d.snapshot (d.captures pre).accesses) e g.name, ∀ o, q.root = .state o →
         Src d g.targets g.dependencies o := by
   have emem : e ∈ d.node.evs := by rw [he]; exact List.mem_append_right _ List.mem_cons_self
-  have formed := event_formed d.toRowRun emem
+  have formed := event_formed d emem
   have clean := clean_at d he
-  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) emem).1
+  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole emem)).1
   obtain ⟨snap, p, hp, res⟩ := captureSelection_parts form
   obtain ⟨targets, deps, nd⟩ := formed_source (c := d.context) (a := (d.captures pre).input)
     typed formed.1 clean hg hx hp
@@ -1611,7 +1609,7 @@ theorem fresh_src (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev
         ⟨keys, by simp [Ev.places], rfl⟩ hk root))
 
 /-- One event keeps the captures' origins. -/
-theorem kept_step (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem kept_step (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
     (he : d.node.evs = pre ++ e :: post) (h : CapturesKept d (d.captures pre)) :
     CapturesKept d (d.captures (pre ++ [e])) := by
   have matched : ∀ b ∈ (d.captures (pre ++ [e])).rev,
@@ -1619,7 +1617,7 @@ theorem kept_step (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev
     fun b hb => capture_matched d ⟨post, by rw [he]; simp⟩ hb
   rw [captures_snoc] at matched ⊢
   have emem : e ∈ d.node.evs := by rw [he]; exact List.mem_append_right _ List.mem_cons_self
-  have good := h.1.event _ e (event_formed d.toRowRun emem)
+  have good := h.1.event _ e (event_formed d emem)
   refine ⟨good, ?_⟩
   intro g hg valid b found
   have hg' : g ∈ (evStep d.context (d.captures pre).input e).1.holders := hg
@@ -1656,7 +1654,7 @@ theorem kept_step (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev
       EntryHolder.earlier_of_unbound d.context [e] freeW valid hg'
     exact h.2 g prev valid b older
 
-theorem kept_aux (d : RowWhole C P Ty) (tin : TrackedIn d) :
+theorem kept_aux (d : RowRun C P Ty) (tin : TrackedIn d) :
     ∀ (xs acc post : List (Ev Ty)), d.node.evs = acc ++ xs ++ post → CapturesKept d (d.captures acc) →
       CapturesKept d (d.captures (acc ++ xs))
   | [], acc, _, _, h => by simpa using h
@@ -1666,10 +1664,58 @@ theorem kept_aux (d : RowWhole C P Ty) (tin : TrackedIn d) :
     have more := kept_aux d tin xs (acc ++ [e]) post (by rw [he]; simp) next
     simpa using more
 
-theorem kept_at (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)}
+theorem kept_at (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)}
     (he : d.node.evs = pre ++ post) : CapturesKept d (d.captures pre) := by
   have := kept_aux d tin pre [] post (by simpa using he) (kept_nil d)
   simpa using this
+
+/-- A valid holder of the state after the events made has, for each state its
+targets lie in at the cut, an origin through its own targets. The node may go
+on after the cut. -/
+theorem boundary_src (d : RowRun C P Ty) (tin : TrackedIn d) {g : Holder Ty}
+    (hg : g ∈ (d.captures d.node.evs).input.holders) (valid : g.invalid = none) (user : machineName g.name = false)
+    (notBinder : ∀ p gs, Ev.atomicBegin g.name p gs ∉ d.node.evs) {o : ObjId}
+    (here : holdsState d.store d.f.act g.name o) : Src d g.targets [] o := by
+  obtain ⟨held, ts, get, ht, sl⟩ := here
+  by_cases bound : g.name ∈ d.node.evs.flatMap Ev.boundRefs
+  · have kept := kept_at d tin (List.append_nil d.node.evs).symm
+    obtain ⟨b, found⟩ := bound_found d bound
+    obtain ⟨_, ⟨now, sel, reads⟩, form⟩ :=
+      capture_matched d (List.prefix_refl _) (List.mem_of_find?_eq_some found)
+    have look := d.written_lookup d.finalBoundary bound user
+    unfold CaptureState.refs at look
+    rw [lookup_of_find _ g.name b found, form] at look
+    have look : (boundSoFar d.f.act d.events).lookup g.name = some (some sel) := look
+    have claims := d.cut_claims d.finalBoundary
+    obtain ⟨_, _, row, path, _⟩ := d.finalBoundary
+    refine (kept.2 g hg valid b found).1 now sel reads form o (selects_uses (held := held) ?_ ht sl)
+    cases held with
+    | owned v => cases ht
+    | ref q ks =>
+      rcases RowBinding.prefix_newest path claims d.f.act g.name (sel := .one q) (ks := ks) get with none_ | some_
+      · rw [look] at none_
+        cases none_
+      · obtain rfl : sel = .one q := by simpa [look] using some_
+        simp [Held.selects]
+    | range q es ks =>
+      rcases RowBinding.prefix_newest path claims d.f.act g.name (sel := .elems q es) (ks := ks) get with none_ | some_
+      · rw [look] at none_
+        cases none_
+      · obtain rfl : sel = .elems q es := by simpa [look] using some_
+        simp [Held.selects]
+  · have free : g.name ∉ d.node.evs.flatMap refWrites := by
+      intro mem
+      obtain ⟨e0, he0, hw⟩ := List.mem_flatMap.mp mem
+      rcases refWrites_mem hw with b0 | ⟨p0, gs0, rfl⟩
+      · exact bound (List.mem_flatMap.mpr ⟨e0, he0, b0⟩)
+      · exact notBinder p0 gs0 he0
+    have prev : g ∈ d.input.holders := EntryHolder.earlier_of_unbound d.context d.node.evs free valid
+      (by rw [← (d.capturePositions d.node.evs).2.2.1]; exact hg)
+    have before := ExitHistory.inherited_held d (a := d.f.act) (name := g.name) (fun _ => ⟨free, user⟩)
+    rcases tin.2.2.2 g prev valid o (held_start d ⟨held, ts, before held ts get ht, ht, sl⟩) with
+      en | ⟨y, hl, ho, has⟩
+    · exact Or.inl en
+    · exact Or.inr ⟨y, hl, ho, .inl has⟩
 
 omit [DecidableEq Ty] in
 theorem last_selects {tc : TypeCells Ty} {val : Valuation} {u v : Store} {act : ActId} {name : String}
@@ -1710,16 +1756,16 @@ theorem last_selects {tc : TypeCells Ty} {val : Valuation} {u v : Store} {act : 
 not bind, uses in the store the row leaves only states with an origin through
 its own targets and key sets, and what its targets select has one through its
 targets. -/
-theorem store_src (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)}
+theorem store_src (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre post : List (Ev Ty)}
     (he : d.node.evs = pre ++ post) (quiet : ∀ y ∈ post, refWrites y = [])
     {g : Holder Ty} (hg : g ∈ (d.captures pre).input.holders) (valid : g.invalid = none)
     (user : machineName g.name = false) (notBinder : ∀ p gs, Ev.atomicBegin g.name p gs ∉ d.node.evs)
     {o : ObjId} :
-    (selectsState d.store d.f.act g.name o → Src d g.targets g.dependencies o) ∧
-      (holdsState d.store d.f.act g.name o → Src d g.targets [] o) := by
+    (selectsState d.store d.f.act g.name o → Src d.toRowRun g.targets g.dependencies o) ∧
+      (holdsState d.store d.f.act g.name o → Src d.toRowRun g.targets [] o) := by
   by_cases bound : g.name ∈ pre.flatMap Ev.boundRefs
-  · have kept := kept_at d tin he
-    obtain ⟨b, found⟩ := bound_found d bound
+  · have kept := kept_at d.toRowRun tin he
+    obtain ⟨b, found⟩ := bound_found d.toRowRun bound
     have same : (d.captures d.node.evs).rev = (d.captures pre).rev := by
       simp only [RowRun.captures, capturesThrough, he, List.foldl_append]
       apply fold_quiet
@@ -1731,14 +1777,14 @@ theorem store_src (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev
         (d.captures d.node.evs).rev := by
       simp [nodeCaptures, RowRun.captures]
     have kb := kept.2 g hg valid b found
-    have targeted : holdsState d.store d.f.act g.name o → Src d g.targets [] o := by
+    have targeted : holdsState d.store d.f.act g.name o → Src d.toRowRun g.targets [] o := by
       rintro ⟨held, ts, get, ht, sl⟩
       obtain ⟨now, s', reads, form, selects, _⟩ := last_selects
         (stepLeaves_parts d.stepChecks.2).boundRefsHeld (by rw [bs, same]; exact found) get
       exact kb.1 now s' reads form o (selects_uses selects ht sl)
     refine ⟨?_, targeted⟩
     rintro ⟨held, ts, get, ht, sl | ⟨q, hq, root⟩⟩
-    · exact src_wide d (targeted ⟨held, ts, get, ht, sl⟩)
+    · exact src_wide d.toRowRun (targeted ⟨held, ts, get, ht, sl⟩)
     · obtain ⟨_, _, _, _, _, sels⟩ := last_selects
         (stepLeaves_parts d.stepChecks.2).boundRefsHeld (by rw [bs, same]; exact found) get
       exact kb.2 q (by rw [← sels]; exact hq) o root
@@ -1761,12 +1807,12 @@ theorem store_src (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev
       exact List.mem_append_left _ mem
     have prev : g ∈ d.input.holders := EntryHolder.earlier_of_unbound d.context pre freePre valid
       (by rw [← (d.capturePositions pre).2.2.1]; exact hg)
-    have before := ExitHistory.inherited_held d (a := d.f.act) (name := g.name) (fun _ => ⟨free, user⟩)
+    have before := ExitHistory.inherited_held d.toRowRun (a := d.f.act) (name := g.name) (fun _ => ⟨free, user⟩)
     refine ⟨?_, ?_⟩
     · rintro ⟨held, ts, get, ht, sl⟩
       exact tin.1 g prev valid o ⟨held, ts, before held ts get ht, ht, sl⟩
     · rintro ⟨held, ts, get, ht, sl⟩
-      rcases tin.2.2.2 g prev valid o (held_start d ⟨held, ts, before held ts get ht, ht, sl⟩) with
+      rcases tin.2.2.2 g prev valid o (held_start d.toRowRun ⟨held, ts, before held ts get ht, ht, sl⟩) with
         en | ⟨y, hl, ho, has⟩
       · exact Or.inl en
       · exact Or.inr ⟨y, hl, ho, .inl has⟩
@@ -2104,14 +2150,14 @@ theorem arg_valid (d : RowWhole C P Ty) {pre : List (Ev Ty)} {args : List (Arg T
 /-- A valid holder of the state before `e`, which neither `e` nor a later
 event binds, uses in the store the row leaves only states with an origin
 through its own targets and key sets (`store_src`). -/
-theorem named_src (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem named_src (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre post : List (Ev Ty)} {e : Ev Ty}
     (he : d.node.evs = pre ++ e :: post) (quiet : ∀ y ∈ e :: post, refWrites y = [])
     {p : RPlace Ty} {r : String} (hh : holderOf d.context p = some r)
     (valid : (holderOf d.context p).all (fun r =>
       ((d.captures pre).input.holders.find? (·.name == r)).any (·.invalid.isNone)) = true) (o : ObjId) :
     ∃ g, (d.captures pre).input.holders.find? (·.name == r) = some g ∧
-      (selectsState d.store d.f.act r o → Src d g.targets g.dependencies o) ∧
-      (holdsState d.store d.f.act r o → Src d g.targets [] o) := by
+      (selectsState d.store d.f.act r o → Src d.toRowRun g.targets g.dependencies o) ∧
+      (holdsState d.store d.f.act r o → Src d.toRowRun g.targets [] o) := by
   have emem : e ∈ d.node.evs := by rw [he]; exact List.mem_append_right _ List.mem_cons_self
   rw [hh] at valid
   obtain ⟨g, hf, gvalid⟩ := found_valid valid
@@ -2133,7 +2179,7 @@ theorem named_src (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev
   exact ⟨g, hf, src⟩
 
 /-- The same, as an origin at the node. -/
-theorem named_origin (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem named_origin (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre post : List (Ev Ty)} {e : Ev Ty}
     (he : d.node.evs = pre ++ e :: post) (quiet : ∀ y ∈ e :: post, refWrites y = [])
     {p : RPlace Ty} {r : String} (hh : holderOf d.context p = some r)
     (valid : (holderOf d.context p).all (fun r =>
@@ -2148,7 +2194,7 @@ theorem named_origin (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List 
 /-- A place an event names, resolved in the store the row leaves by steps
 that select what `selStep` does, selects only states with an origin, when no
 later event of the node binds a reference. -/
-theorem place_origin (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem place_origin (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre post : List (Ev Ty)} {e : Ev Ty}
     (he : d.node.evs = pre ++ e :: post) (quiet : ∀ y ∈ e :: post, refWrites y = [])
     {step : Sel → StepR Ty → Option Sel}
     (as : ∀ z a y, step z a = some y → selStep d.R.tc (d.R.val d.m d.f) d.store z a = some y)
@@ -2167,7 +2213,7 @@ theorem place_origin (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List 
 
 /-- A state such a place selects is an entry target's, or one of the place's
 locations is rooted at the binding of the statement open at the node. -/
-theorem place_targets (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem place_targets (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre post : List (Ev Ty)} {e : Ev Ty}
     (he : d.node.evs = pre ++ e :: post) (quiet : ∀ y ∈ e :: post, refWrites y = [])
     {step : Sel → StepR Ty → Option Sel}
     (as : ∀ z a y, step z a = some y → selStep d.R.tc (d.R.val d.m d.f) d.store z a = some y)
@@ -2183,7 +2229,7 @@ theorem place_targets (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List
       ⟨z, _, _, sst⟩ | ⟨z, _, root, _⟩
   · simp [List.lookup] at look
   · obtain ⟨g, hf, _, src⟩ := named_src d tin he quiet hh valid o
-    rcases src_through d hh hf (src sst) with en | ⟨x, hl, _, has | ⟨_, hd, _⟩⟩
+    rcases src_through d.toRowRun hh hf (src sst) with en | ⟨x, hl, _, has | ⟨_, hd, _⟩⟩
     · exact Or.inl (entry_kept d en)
     · exact Or.inr ⟨x, hl, has⟩
     · cases hd
@@ -2192,7 +2238,7 @@ theorem place_targets (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List
 
 /-- A key set a reference argument's place inherits in the store the row
 leaves lies only in states with an origin. -/
-theorem selector_origin (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem selector_origin (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre post : List (Ev Ty)} {e : Ev Ty}
     (he : d.node.evs = pre ++ e :: post) (quiet : ∀ y ∈ e :: post, refWrites y = [])
     {p : RPlace Ty} (nd : .deref ∉ (writtenSteps d.context p).2)
     (valid : (holderOf d.context p).all (fun r =>
@@ -2209,7 +2255,7 @@ theorem selector_origin (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : Li
 
 /-- A reference argument's place, resolved in the store the row leaves,
 selects only states with an origin. -/
-theorem ref_origin (d : RowWhole C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem ref_origin (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre post : List (Ev Ty)} {e : Ev Ty}
     (he : d.node.evs = pre ++ e :: post) (quiet : ∀ y ∈ e :: post, refWrites y = [])
     {p : RPlace Ty} (nd : .deref ∉ (writtenSteps d.context p).2) (hp : p ∈ e.places)
     (valid : (holderOf d.context p).all (fun r =>
@@ -2238,7 +2284,7 @@ theorem taken_origin (d : RowWhole C P Ty) {sa : AState Ty} {tys : List Ty} {ear
   · exact sels p hp q (by rw [← wsel]; exact hq) o root
 
 /-- The reference arguments of a node's last event, a call or an update. -/
-theorem last_refs (d : RowWhole C P Ty) (tin : TrackedIn d) {pre : List (Ev Ty)} {e : Ev Ty}
+theorem last_refs (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {pre : List (Ev Ty)} {e : Ev Ty}
     (he : d.node.evs = pre ++ [e]) (quiet : refWrites e = []) {eargs : List (Arg Ty)}
     (clean : (RowEditEvents.argsFrom d.context eargs (d.captures pre).input []).2 = [])
     (nd : ∀ p, Arg.ref p ∈ eargs → .deref ∉ (writtenSteps d.context p).2)
@@ -2258,7 +2304,7 @@ theorem last_refs (d : RowWhole C P Ty) (tin : TrackedIn d) {pre : List (Ev Ty)}
       selector_origin d tin he quiet' (nd p mem) (arg_valid d clean mem) hq root⟩
 
 /-- The values a call passes have origins. -/
-theorem call_args_origin (d : RowWhole C P Ty) (tin : TrackedIn d) {entry : P}
+theorem call_args_origin (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {entry : P}
     {args : List (String × Held)} {dests : List Place} {n : P}
     (ctl : d.ctl = .call entry args dests n) :
     ∀ y v, (y, v) ∈ args → ∀ ts o, v.targets = some ts → UsesState ts v.support o →
@@ -2348,7 +2394,7 @@ theorem start_args_origin (d : RowWhole C P Ty) {entry : P} {args : List (String
 
 /-- A frame waiting at its own node after a row whose events write no
 reference of a valid holder keeps its origins there. -/
-theorem origins_here (d : RowWhole C P Ty) (tin : TrackedIn d) (held : List ObjId)
+theorem origins_here (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) (held : List ObjId)
     (keep : ∀ x o, labelAt d.b d.j = some (some x) → o ∈ d.st.holding → o ∈ held)
     (free : ∀ g ∈ d.input.holders, g.invalid = none → g.name ∉ d.node.evs.flatMap refWrites)
     (np : d.node.evs.any Ev.isTailCall = false) :
@@ -2363,7 +2409,7 @@ theorem origins_here (d : RowWhole C P Ty) (tin : TrackedIn d) (held : List ObjI
   · exact absurd s (temp_empty (no_prepared d np) i o)
 
 /-- An argument temporary selects only states with an origin. -/
-theorem temps_kept (d : RowWhole C P Ty) (tin : TrackedIn d) {i : Nat} {x : String} {t : Ty}
+theorem temps_kept (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun) {i : Nat} {x : String} {t : Ty}
     (hp : d.b.params[i]? = some (x, t, .ref)) {o : ObjId}
     (sel : selectsState d.store d.f.act (tempName "arg" i) o) :
     stateOrigin d.st.holding (after d) d.f.act d.b d.j o := by
@@ -2402,7 +2448,7 @@ theorem temps_kept (d : RowWhole C P Ty) (tin : TrackedIn d) {i : Nat} {x : Stri
         (by rw [← sels]; exact hq) root
 
 /-- What a node that neither begins nor ends a statement leaves. -/
-theorem plain_kept (d : RowWhole C P Ty) (tin : TrackedIn d)
+theorem plain_kept (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun)
     (nb : ∀ y p gs, Ev.atomicBegin y p gs ∉ d.node.evs) (_ne : ∀ y, Ev.atomicEnd y ∉ d.node.evs) :
     OutKept d (after d) d.st.holding (fun x => labelAt d.b d.j = some (some x)) := by
   have outEq : d.output = (d.captures d.node.evs).input := by
@@ -2436,7 +2482,7 @@ theorem plain_kept (d : RowWhole C P Ty) (tin : TrackedIn d)
 
 /-- A node that neither begins nor ends a statement keeps the origins at
 each next point of its control. -/
-theorem plain_landing (d : RowWhole C P Ty) (tin : TrackedIn d)
+theorem plain_landing (d : RowWhole C P Ty) (tin : TrackedIn d.toRowRun)
     (nb : ∀ y p gs, Ev.atomicBegin y p gs ∉ d.node.evs) (ne : ∀ y, Ev.atomicEnd y ∉ d.node.evs) :
     originLanding d.R d.store (after d) d.st.holding d.f d.b d.j d.input d.ctl := by
   have follow := OutKept.frame d (plain_kept d tin nb ne) (fun k edge x hl => label_step d edge hl nb ne)
@@ -2547,7 +2593,7 @@ theorem alone_labels (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : 
 /-- A statement's begin: the holder of its binding selects the state the
 control names, which the strand holds at the next point. -/
 theorem begin_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : List (Frame P)}
-    (frames : d.st.frames = d.f :: callers) (tin : TrackedIn d) {x : String} {q : RPlace Ty}
+    (frames : d.st.frames = d.f :: callers) (tin : TrackedIn d.toRowRun) {x : String} {q : RPlace Ty}
     {gs : List (RPlace Ty)} (mem : Ev.atomicBegin x q gs ∈ d.node.evs) :
     originLanding d.R d.store (after d) d.st.holding d.f d.b d.j d.input d.ctl := by
   have only := alone d mem rfl
@@ -2636,7 +2682,7 @@ theorem begin_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers :
 /-- A statement's end: every holder reached through its binding becomes
 invalid, so what stays valid has an entry target's origin. -/
 theorem end_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : List (Frame P)}
-    (frames : d.st.frames = d.f :: callers) (tin : TrackedIn d) {x : String}
+    (frames : d.st.frames = d.f :: callers) (tin : TrackedIn d.toRowRun) {x : String}
     (mem : Ev.atomicEnd x ∈ d.node.evs) :
     originLanding d.R d.store (after d) d.st.holding d.f d.b d.j d.input d.ctl := by
   have only := alone d mem rfl
@@ -2710,7 +2756,7 @@ theorem end_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : L
 
 /-- A row of a node with no self transfer. -/
 theorem ordinary_landing (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : List (Frame P)}
-    (frames : d.st.frames = d.f :: callers) (tin : TrackedIn d) :
+    (frames : d.st.frames = d.f :: callers) (tin : TrackedIn d.toRowRun) :
     originLanding d.R d.store (after d) d.st.holding d.f d.b d.j d.input d.ctl := by
   by_cases hb : ∃ x q gs, Ev.atomicBegin x q gs ∈ d.node.evs
   · obtain ⟨x, q, gs, mem⟩ := hb
