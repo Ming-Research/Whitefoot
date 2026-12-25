@@ -57,11 +57,12 @@ fn a_sum_of_joined_lengths_is_bounded_where_each_arm_s_is() {
 }
 
 /// A joined length is a place only where an input's fact names a length the
-/// join takes, as a window's length is.
+/// join takes, as a window's length is. The joined reference itself is one
+/// place either way.
 #[test]
 fn a_joined_length_no_fact_names_gets_no_bound() {
     for delivered in [false, true] {
-        for (contract, places) in [(BOTH, 1), ("", 0)] {
+        for (contract, places) in [(BOTH, 2), ("", 1)] {
             let (kept, _) = checked(&program(1, delivered, contract, "0_u64 <= v"), "probe");
             let mut state = kept.state().expect("the state forms");
             walk(&kept, &mut state, Shortcuts::On);
