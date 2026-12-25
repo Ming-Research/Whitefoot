@@ -55,6 +55,12 @@ def Realization.selAt [DecidableEq T] (r : Realization T P) (m : Machine P) (fr 
     (i : Nat) (p : RPlace T) : List Place :=
   selPlaces (r.states fn i).tc (r.val m fr) m.store fr.act p
 
+/-- What path `a` selects at frame `fr` of machine `m`, at node `i` of function
+`fn` (`OverlapAt.selected`), a range with the base it starts from. -/
+def Realization.selectedAt [DecidableEq T] (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String)
+    (i : Nat) (a : CodePath) : Option Sel :=
+  (r.states fn i).selected (r.val m fr) m.store fr.act (r.targets m fr) a
+
 /-- The machine places path `a` names at frame `fr` of machine `m`, at node
 `i` of function `fn`: the places of its resolution at the node
 (`OverlapAt.places`), none for a path with no resolution. It is read at each
@@ -689,8 +695,8 @@ def ChildrenJoinedBeforeLeave [Code C P] (c : C) (env : Env) : Prop :=
 
 /-- OWN-7's judgment read through chapter 9's view, at one machine: where it
 proves two paths disjoint at a node over the state's own answers
-(`Realization.states`), no place one names at a running frame there overlaps
-a place the other names, for paths that meet the conditions of part L4's
+(`Realization.states`), what one selects at a running frame there shares no
+storage with what the other does (`Sel.beside`), for paths that meet the conditions of part L4's
 `OverlapSound` in the machine's store (`Realization.standsAt`). A subscript
 past its base's length may select, through a ring's slot map, the slot of
 another offset, so the verdict says nothing of a path without them. The
@@ -710,7 +716,7 @@ def ResolvedOverlapSoundAt [DecidableEq T] [Code C P] (c : C) (env : Env) (r : R
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (a b : CodePath),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → (r.states fn i).disjoint a b = true →
     r.standsAt m fr fn i a = true → r.standsAt m fr fn i b = true →
-    ∀ p ∈ r.placesAt m fr fn i a, ∀ q ∈ r.placesAt m fr fn i b, p.overlaps q = false
+    ∀ x y, r.selectedAt m fr fn i a = some x → r.selectedAt m fr fn i b = some y → x.beside y
 
 /-- `ResolvedOverlapSoundAt` of every machine of an execution. -/
 def ResolvedOverlapSound [DecidableEq T] [Code C P] (c : C) (env : Env) (r : Realization T P) : Prop :=

@@ -652,6 +652,7 @@ import Whitefoot.OwnProofs.KeySetHeads
 import Whitefoot.OwnProofs.RowKeyEdits
 import Whitefoot.OwnProofs.RowKeySets
 import Whitefoot.OwnProofs.RowComparison
+import Whitefoot.OwnProofs.RowCuts
 import Whitefoot.OwnProofs.RowPopComparison
 import Whitefoot.OwnProofs.RowPop
 import Whitefoot.OwnProofs.RowLastBinding

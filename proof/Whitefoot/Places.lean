@@ -177,6 +177,11 @@ inductive Query (Ty : Type) where
   | apart (p q : RPlace Ty)
   deriving DecidableEq, Repr
 
+/-- Whether a question is whether two places are apart. -/
+def Query.isApart {Ty : Type} : Query Ty → Bool
+  | .apart .. => true
+  | _ => false
+
 /-- What the judgment says of two places: one place, disjoint, equal or
 disjoint [OWN-7, line 11], or overlapping. -/
 inductive PathVerdict where
@@ -759,6 +764,26 @@ applies to. -/
 def Sel.base? : Sel → Option Place
   | .one _ => none
   | .elems b _ => some b
+
+/-- The place from which the selection's next step takes a part or a slot. -/
+def Sel.storage : Sel → Place
+  | .one q | .elems q _ => q
+
+/-- No place of the first selection covers the base of the second. -/
+def Sel.missesBase (x y : Sel) : Prop :=
+  ∀ w ∈ x.places, ∀ b ∈ y.base?, w.covers b = false
+
+/-- Two selections share no storage: no place of one overlaps a place of the
+other or covers the base its range starts from, which a range without
+elements still names. -/
+def Sel.beside (x y : Sel) : Prop :=
+  (∀ w ∈ x.places, ∀ z ∈ y.places, w.overlaps z = false) ∧ x.missesBase y ∧ y.missesBase x
+
+/-- No place of the first selection covers the storage a step from the second
+starts at: its one place, or the base of its range. The elements of a range
+are not asked of: they are places its own path selects. -/
+def Sel.clears (x y : Sel) : Prop :=
+  ∀ w ∈ x.places, w.covers y.storage = false
 
 /-- Whether a step selects a page from a paged window. -/
 def StepR.isPage : StepR Ty → Bool

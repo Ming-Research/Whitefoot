@@ -47,9 +47,12 @@ the step passes.
 
 - `apart`: two compared effects of which one writes name places that do not
   overlap, where both stand.
-- `around`: a write that stands covers no place above one it is compared with.
-  A lookup that fails shows the value it was made in and nothing of its
-  element, so the element's path need not stand.
+- `around`: a write that stands covers no storage a standing part of a path it
+  is compared with ends at: its one place, or the base of its range
+  (`Sel.clears`). A lookup that fails shows the value it was made in and
+  nothing of its element, so the element's path need not stand. The elements
+  of a range that a part ends at are not asked of: one range passed for two
+  parameters may be read at one element and written at another.
 - `positions`: a position of a compared path that is a by-value argument is
   the integer passed for it. -/
 structure ArgumentsApart [DecidableEq T] [ContractReads K] (r : Realization T P) (m : Machine P) (fr : Frame P)
@@ -62,9 +65,9 @@ structure ArgumentsApart [DecidableEq T] [ContractReads K] (r : Realization T P)
         (keySetReads site) ∨
       (y, x) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site)) →
     y.access.write = true → r.standsAt m fr fn i y.access.path = true →
-    ∀ n, r.standsAt m fr fn i (x.access.path.upTo n) = true →
-    ∀ p ∈ r.placesAt m fr fn i (x.access.path.upTo n), ∀ q ∈ r.placesAt m fr fn i y.access.path,
-      q.covers p = false
+    ∀ n z, r.standsAt m fr fn i (x.access.path.upTo n) = true →
+    r.selectedAt m fr fn i (x.access.path.upTo n) = some z → ∀ q ∈ r.placesAt m fr fn i y.access.path,
+      q.covers z.storage = false
   positions : ∀ (k : Nat) (move : Bool) (place : Option CodePath) (offsets : List CodePath) (v : String)
       (bits : Nat) (signed : Bool) (z : Int),
     site.args[k]? = some (.byValue move place offsets v) →

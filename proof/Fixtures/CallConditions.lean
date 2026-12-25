@@ -186,9 +186,9 @@ end NoResult
 /-! ## EFF-5: one range reference passed for two parameters
 
 The row is `reads(a[i]), writes(b[j])`, and one reference to three elements of
-`w` is passed for both parameters. The elements are proved apart, and the
-elements the reference names are the places its path selects, so the write
-covers one of them. -/
+`w` is passed for both parameters. The elements are proved apart. The write
+covers one of the elements the reference selects and nothing of the window
+they start from, so the judgment of the store holds. -/
 namespace OneRange
 
 open Probe.Calls ComparedCalls
@@ -208,9 +208,31 @@ def filled : Held := held 3 0 [some 7, some 8, some 9]
 #guard (eff5Check (answers true) (callee Ring.row) site).isNone
 #guard reading.standsAt (machine filled) frame "main" 0 (loc "w" [.range "lo" "hi", .index "i"])
 #guard reading.standsAt (machine filled) frame "main" 0 (loc "w" [.range "lo" "hi", .index "j"])
-#guard pairsApart false reading (machine filled) site (callee Ring.row)
-#guard positionsHold reading (machine filled) site (callee Ring.row) (args 0 1)
-#guard !aroundHolds reading (machine filled) site (callee Ring.row)
+#guard (reading.placesAt (machine filled) frame "main" 0 (loc "w" [.range "lo" "hi", .index "j"])).any
+  (reading.placesAt (machine filled) frame "main" 0 run).contains
+
+theorem judged : ArgumentsApart reading (machine filled) frame "main" 0 site (callee Ring.row) (args 0 1) :=
+  argumentsApart_of (by decide +kernel)
+
+/-- A range of no element, a parameter's referent, beside the window it starts
+from, which the call writes whole. The range has no place to compare, and the
+lookup of its element fails in the window the write covers. -/
+def fromEmpty : CallSite := { site with args := [.ref [⟨.refParam "r", []⟩], .ref [loc "w"],
+  .byValue false none [] "i", .byValue false none [] "j"] }
+
+def emptied : Machine Nat :=
+  { store := storeOf [("w", filled), (entryName "r", .range (pl "w") [] [])] }
+
+def whole : EffRow := [ent .reads "a" [.index "i"], ent .writes "b" []]
+
+#guard reading.standsAt emptied frame "main" 0 ⟨.refParam "r", []⟩
+#guard (reading.placesAt emptied frame "main" 0 ⟨.refParam "r", []⟩).isEmpty
+#guard !reading.standsAt emptied frame "main" 0 ⟨.refParam "r", [.index "i"]⟩
+#guard pairsApart false reading emptied fromEmpty (callee whole)
+#guard positionsHold reading emptied fromEmpty (callee whole) (args 0 1)
+
+theorem refused : ¬ ArgumentsApart reading emptied frame "main" 0 fromEmpty (callee whole) (args 0 1) :=
+  fun h => absurd (around_decided h) (by decide +kernel)
 
 end OneRange
 

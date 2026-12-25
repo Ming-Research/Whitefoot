@@ -1,5 +1,5 @@
 import Whitefoot.Realize
-import Whitefoot.OwnProofs.RowComparison
+import Whitefoot.OwnProofs.RowCuts
 
 /-!
 # OWN-7's judgment at the paths chapter 9 names
@@ -9,7 +9,8 @@ from the cell laws, the truth of the state's answers and the form of the
 references the running frames hold. An exact pair is part L4's comparison of
 two paths. Two summaries of one target are two walks from the one selection
 the target is; any other pair with a summary is separated in the known
-prefixes, which enclose what the locations select.
+prefixes, which enclose what the locations select. `cutClears` is the same for
+a path that ends sooner than one of the two.
 -/
 
 namespace Kernel
@@ -89,73 +90,268 @@ theorem cut_of_held {l : Loc T} {x : Sel} (h : l.heldAt tc val st act targets = 
   refine ⟨.cover l.known (0, "") [] false, noDeref held.1.1, ?_, rfl, List.take_prefix _ _⟩
   exact Bool.and_eq_true_iff.mpr ⟨cover_iff.mpr enc, Bool.and_eq_true_iff.mpr ⟨held.1.2, held.2⟩⟩
 
+omit [DecidableEq T] in
+theorem take_whole (p : RPlace T) : p.take p.steps.length = p := by
+  simp [RPlace.take]
+
+omit [DecidableEq T] in
+theorem take_shorter (p : RPlace T) {k n : Nat} (h : k ≤ n) : (p.take n).take k = p.take k := by
+  simp [RPlace.take, List.take_take, Nat.min_eq_left h]
+
+theorem separated_judge {a b : RPlace T} (h : separatedBefore tc pr a b = true) :
+    ∃ n, judge tc pr (a.take n) (b.take n) = .disjoint :=
+  ⟨_, beq_iff_eq.mp (Bool.and_eq_true_iff.mp h).2⟩
+
+theorem separated_of {a b : RPlace T} {v w : PathVerdict} (hw : w ≠ .disjoint)
+    (h : (if separatedBefore tc pr a b then v else w) = .disjoint) : separatedBefore tc pr a b = true := by
+  by_cases s : separatedBefore tc pr a b = true
+  · exact s
+  · rw [ite_eq_right s] at h
+    exact absurd h hw
+
+/-- Two summaries of one target are two walks from the selection the target
+is. -/
+structure FromTarget (tc : TypeCells T) (val : Valuation) (now : Store) (targets : Nat × String → Option Sel)
+    (t : Nat × String) (s : List (StepR T)) (sel x : Sel) : Prop where
+  target : targets t = some sel
+  formed : sel.wellFormed = true
+  noDeref : StepR.deref ∉ s
+  walk : s.foldl (ovStep tc val now) (some sel) = some x
+  ok : OkFrom tc val now (some sel) s
+
+theorem fromTarget {a : RPlace T} {t : Nat × String} {s : List (StepR T)} {crossed : Bool} {x : Sel}
+    (h : (Loc.cover a t s crossed).heldAt tc val st act targets = true)
+    (ht : (Loc.cover a t s crossed).targetHeld tc val st act targets = true)
+    (hx : (Loc.cover a t s crossed).select tc val st act targets = some x) :
+    ∃ sel, FromTarget tc val st targets t s sel x := by
+  cases e : targets t with
+  | none => simp [Loc.targetHeld, e] at ht
+  | some sel =>
+    simp only [Loc.targetHeld, e, Option.any_some, Bool.and_eq_true] at ht
+    simp only [Loc.heldAt, e, Option.all_some, Bool.and_eq_true, Bool.not_eq_true'] at h
+    simp only [Loc.select, e] at hx
+    have ex := stepsFrom_of_held h.2 hx
+    obtain ⟨walk, ok⟩ := ov_stepsFrom ex (shaped ex)
+    refine ⟨sel, e, ht.1, fun mem => ?_, walk, ok⟩
+    rw [List.contains_iff_mem.mpr mem] at h
+    exact absurd h.1.2 (by simp)
+
+omit [DecidableEq T] in
+theorem formed_sibs {sel : Sel} (h : sel.wellFormed = true) : SibsO (some sel) ∧ NodupO (some sel) := by
+  cases sel with
+  | one => exact ⟨trivial, trivial⟩
+  | elems c es => exact ov_range_ok (r := c.root) (keys := []) h
+
 /-- OWN-7 for two locations that meet their conditions: where the judgment
-separates them, what they select does not overlap. -/
-theorem locationsApart (cells : LawfulCells tc)
-    (answers : ∀ q, pr q = true → q.holds tc val st act = true) (held : heldWellFormed st act = true)
+separates them, what they select shares no storage. The state's answers are
+those of the store `entry`, in which they were given. -/
+theorem locationsApart {entry : Store} (facts : RowFacts tc pr val entry st act)
     {l r : Loc T} (hj : judgeLoc tc pr l r = .disjoint)
     (hl : l.heldAt tc val st act targets = true) (hr : r.heldAt tc val st act targets = true)
     (tl : l.targetHeld tc val st act targets = true) (tr : r.targetHeld tc val st act targets = true)
     {x y : Sel} (hx : l.select tc val st act targets = some x) (hy : r.select tc val st act targets = some y) :
-    ∀ p ∈ x.places, ∀ q ∈ y.places, p.overlaps q = false := by
-  have facts : Facts tc pr val st st act := Facts.sameStore cells held answers
-  have whole (n : Loc T) : n.known.take n.known.steps.length = n.known := by
-    simp [RPlace.take]
+    x.beside y := by
   have before (h : separatedBefore tc pr l.known r.known = true) : x.beside y :=
     facts.disjoint (cut_of_held hl tl hx _) (cut_of_held hr tr hy _)
       (beq_iff_eq.mp (Bool.and_eq_true_iff.mp h).2)
-  have before' (h : separatedBefore tc pr r.known l.known = true) : y.beside x :=
-    facts.disjoint (cut_of_held hr tr hy _) (cut_of_held hl tl hx _)
-      (beq_iff_eq.mp (Bool.and_eq_true_iff.mp h).2)
+  have before' (h : separatedBefore tc pr r.known l.known = true) : x.beside y :=
+    swap (facts.disjoint (cut_of_held hr tr hy _) (cut_of_held hl tl hx _)
+      (beq_iff_eq.mp (Bool.and_eq_true_iff.mp h).2))
   cases l with
   | path p =>
     cases r with
     | path q =>
       have a := cut_of_held hl tl hx p.steps.length
       have b := cut_of_held hr tr hy q.steps.length
-      rw [show (Loc.path p).known.take p.steps.length = p from whole (.path p)] at a
-      rw [show (Loc.path q).known.take q.steps.length = q from whole (.path q)] at b
-      exact (facts.disjoint a b hj).1
-    | cover b u s' _ =>
-      have sep : separatedBefore tc pr b p = true := by
-        by_cases h : separatedBefore tc pr b p = true
-        · exact h
-        · simp [judgeLoc, h] at hj
-      exact fun p hp q hq => flip ((before' sep).1 q hq p hp)
+      rw [show (Loc.path p).known.take p.steps.length = p from take_whole p] at a
+      rw [show (Loc.path q).known.take q.steps.length = q from take_whole q] at b
+      exact facts.disjoint a b hj
+    | cover b u s' _ => exact before' (separated_of (by simp) hj)
   | cover a t s _ =>
     cases r with
-    | path q =>
-      have sep : separatedBefore tc pr a q = true := by
-        by_cases h : separatedBefore tc pr a q = true
-        · exact h
-        · simp [judgeLoc, h] at hj
-      exact (before sep).1
+    | path q => exact before (separated_of (by simp) hj)
     | cover b u s' _ =>
       by_cases eq : t = u
       · subst u
         simp only [judgeLoc, beq_self_eq_true, ite_true] at hj
-        cases e : targets t with
-        | none => simp [Loc.targetHeld, e] at tl
-        | some sel =>
-          simp only [Loc.targetHeld, e, Option.any_some, Bool.and_eq_true] at tl
-          simp only [Loc.heldAt, e, Option.all_some, Bool.and_eq_true] at hl hr
-          simp only [Loc.select, e] at hx hy
-          have start : SibsO (some sel) ∧ NodupO (some sel) := by
+        obtain ⟨sel, fx⟩ := fromTarget hl tl hx
+        obtain ⟨sel', fy⟩ := fromTarget hr tr hy
+        obtain rfl := Option.some.inj (fx.target.symm.trans fy.target)
+        obtain ⟨sibs, nodup⟩ := formed_sibs fx.formed
+        rw [← noApart_steps] at hj
+        have apart := ov_besideFrom facts.cells facts.below.answers facts.ranges hj sibs (fun _ => nodup) fx.ok fy.ok
+        rw [fx.walk, fy.walk] at apart
+        exact beside_of_walk apart
+      · simp only [judgeLoc, beq_iff_eq, eq, ite_false] at hj
+        exact before (separated_of (by simp) hj)
+
+/-- A path that ends where the known prefix of a location does, or sooner,
+against a location separated from that one before either ends. -/
+theorem known_clears {entry : Store} (facts : RowFacts tc pr val entry st act) (rows : RowsClear tc pr val st act)
+    {a p b : RPlace T} {n : Nat}
+    (hj : judge tc pr (a.take n) (b.take n) = .disjoint ∨ judge tc pr (b.take n) (a.take n) = .disjoint)
+    (root : p.root = a.root) (steps : p.steps <+: a.steps) {z y : Sel}
+    (hz : concretize tc val st act p = some z) (cz : ∀ m, Cut tc val st act (p.take m) z)
+    (cy : Cut tc val st act (b.take n) y) : y.clears z := by
+  have eq : p = a.take p.steps.length := by
+    cases p
+    cases a
+    simp only [RPlace.take, RPlace.mk.injEq]
+    exact ⟨root, List.prefix_iff_eq_take.mp steps⟩
+  rcases Nat.le_total p.steps.length n with le | le
+  · have cut : (a.take n).take p.steps.length = p := (take_shorter a le).trans eq.symm
+    refine facts.cut_clears rows (p := a.take n) (q := b.take n) (k := p.steps.length) ?_ ?_ cy hj
+    · rw [cut]
+      exact hz
+    · rw [cut]
+      have whole := cz p.steps.length
+      rwa [take_whole] at whole
+  · have cut : p.take n = a.take n := by
+      rw [eq, take_shorter a le]
+    have c := cz n
+    rw [cut] at c
+    exact clears_of_beside (swap (facts.either c cy hj))
+
+/-- A path that ends sooner than one of two locations the judgment separates
+selects storage the other does not cover: neither its one place nor the base
+of its range. The longer path need select nothing. -/
+theorem cutClears {entry : Store} (facts : RowFacts tc pr val entry st act) (rows : RowsClear tc pr val st act)
+    {l r c : Loc T}
+    (hj : judgeLoc tc pr l r = .disjoint ∨ judgeLoc tc pr r l = .disjoint) (cut : c.CutOf l)
+    (resolved : l.known.hasDeref = false) (tl : l.targetHeld tc val st act targets = true)
+    (hc : c.heldAt tc val st act targets = true) (tc' : c.targetHeld tc val st act targets = true)
+    (hr : r.heldAt tc val st act targets = true) (tr : r.targetHeld tc val st act targets = true)
+    {z y : Sel} (hz : c.select tc val st act targets = some z) (hy : r.select tc val st act targets = some y) :
+    y.clears z := by
+  have cy := cut_of_held hr tr hy
+  have cz := cut_of_held hc tc' hz
+  have whole {p : RPlace T} (h : ∀ n, Cut tc val st act (p.take n) y) : Cut tc val st act p y := by
+    have := h p.steps.length
+    rwa [take_whole] at this
+  -- Two locations separated before either ends.
+  have known : (separatedBefore tc pr l.known r.known = true ∨ separatedBefore tc pr r.known l.known = true) →
+      y.clears z := by
+    intro sep
+    have hj' : ∃ n, judge tc pr (l.known.take n) (r.known.take n) = .disjoint ∨
+        judge tc pr (r.known.take n) (l.known.take n) = .disjoint := by
+      rcases sep with h | h
+      · obtain ⟨n, h⟩ := separated_judge h
+        exact ⟨n, .inl h⟩
+      · obtain ⟨n, h⟩ := separated_judge h
+        exact ⟨n, .inr h⟩
+    obtain ⟨n, hj'⟩ := hj'
+    cases c with
+    | path p =>
+      cases l with
+      | path _ => exact known_clears facts rows hj' cut.1 cut.2 hz cz (cy n)
+      | cover _ _ _ _ => exact known_clears facts rows hj' cut.1 cut.2 hz cz (cy n)
+    | cover a' t' s' _ =>
+      cases l with
+      | path _ => exact cut.elim
+      | cover a t s _ =>
+        obtain ⟨rfl, _, _⟩ := cut
+        exact clears_of_beside (swap (facts.either (cz n) (cy n) hj'))
+  cases l with
+  | path p =>
+    cases r with
+    | path q =>
+      cases c with
+      | cover => exact cut.elim
+      | path p' =>
+        have eq : p.take p'.steps.length = p' := by
+          cases p
+          cases p'
+          simp only [RPlace.take, RPlace.mk.injEq]
+          exact ⟨cut.1.symm, (List.prefix_iff_eq_take.mp cut.2).symm⟩
+        refine facts.cut_clears rows (p := p) (k := p'.steps.length) ?_ ?_ (whole cy) hj
+        · rw [eq]
+          exact hz
+        · rw [eq]
+          have := cz p'.steps.length
+          rwa [show (Loc.path p').known.take p'.steps.length = p' from take_whole p'] at this
+    | cover b u s' _ => exact known (.inr (hj.elim (separated_of (by simp)) (separated_of (by simp))))
+  | cover a t s _ =>
+    cases r with
+    | path q => exact known (.inl (hj.elim (separated_of (by simp)) (separated_of (by simp))))
+    | cover b u s' _ =>
+      by_cases eq : t = u
+      · subst u
+        simp only [judgeLoc, beq_self_eq_true, ite_true] at hj
+        obtain ⟨sel, fy⟩ := fromTarget hr tr hy
+        obtain ⟨sibs, nodup⟩ := formed_sibs fy.formed
+        obtain ⟨sy, m, hm, ly⟩ := ov_suffixDepth facts.ranges sibs fy.noDeref fy.walk
+        cases c with
+        | cover a' t' s₀ _ =>
+          obtain ⟨rfl, rfl, pre⟩ := cut
+          obtain ⟨sel', fz⟩ := fromTarget hc tc' hz
+          obtain rfl := Option.some.inj (fy.target.symm.trans fz.target)
+          have eq : s₀ = s.take s₀.length := List.prefix_iff_eq_take.mp pre
+          have down : judgeSteps tc pr a' s₀ s' true = .disjoint ∨ judgeSteps tc pr b s' s₀ true = .disjoint ∨
+              ∀ e, EndsAbove e s₀ s' := by
+            rw [eq]
+            rcases hj with h | h
+            · exact (cut_depth s s' _ true _ h).imp id .inr
+            · exact .inr (cut_depth' s s' _ true _ h)
+          rcases down with h | h | h
+          · rw [← noApart_steps] at h
+            have apart := ov_besideFrom facts.cells facts.below.answers facts.ranges h sibs (fun _ => nodup) fz.ok fy.ok
+            rw [fz.walk, fy.walk] at apart
+            exact clears_of_beside (swap (beside_of_walk apart))
+          · rw [← noApart_steps] at h
+            have apart := ov_besideFrom facts.cells facts.below.answers facts.ranges h sibs (fun _ => nodup) fy.ok fz.ok
+            rw [fz.walk, fy.walk] at apart
+            exact clears_of_beside (beside_of_walk apart)
+          · exact clears_of_ends facts.ranges sibs fz.noDeref fy.noDeref fz.walk fy.walk (h _)
+        | path p =>
+          -- The path ends above the target, from which the other goes on.
+          have deep : sel.storage.path.length < y.pathDepth := by
+            rw [ly]
             cases sel with
-            | one => exact ⟨trivial, trivial⟩
-            | elems c es => exact ov_range_ok (r := c.root) (keys := []) tl.1
-          have ex := stepsFrom_of_held hl.2 hx
-          have ey := stepsFrom_of_held hr.2 hy
-          obtain ⟨ax, ox⟩ := ov_stepsFrom ex (shaped ex)
-          obtain ⟨ay, oy⟩ := ov_stepsFrom ey (shaped ey)
-          have apart := ov_walkFrom cells answers facts.ranges hj start.1 (fun _ => start.2) ox oy
-          rw [ax, ay] at apart
-          exact apart.1
-      · have sep : separatedBefore tc pr a b = true := by
-          by_cases h : separatedBefore tc pr a b = true
-          · exact h
-          · simp [judgeLoc, eq, h] at hj
-        exact (before sep).1
+            | elems c es =>
+              change c.path.length < c.path.length + 2 + m
+              omega
+            | one q =>
+              change q.path.length < q.path.length + m
+              have pos : 0 < m := by
+                cases s' with
+                | nil =>
+                  rcases hj with h | h
+                  · cases s <;> simp [judgeSteps] at h
+                  · cases s <;> simp [judgeSteps] at h
+                | cons e es => exact depth_below hm rfl
+              omega
+          have under : Encloses (concretize tc val st act a) sel.places sel.base? := by
+            simp only [Loc.targetHeld, fy.target, Option.any_some, Bool.and_eq_true] at tl
+            exact cover_iff.mp tl.2
+          obtain ⟨rest, split⟩ := cut.2
+          have none_ := noDeref resolved
+          have enc : Encloses (concretize tc val st act p) sel.places sel.base? := by
+            refine enclose_prefix (tc := tc) (v := val) (st := st) rest _
+              (fun e he => none_ e ?_) ?_
+            · show e ∈ a.steps
+              rw [← split]
+              exact List.mem_append_right _ he
+            · rw [ov_conc_fold] at under ⊢
+              rw [← List.foldl_append, split, cut.1]
+              exact under
+          have hz' : concretize tc val st act p = some z := hz
+          rw [hz'] at enc
+          have sz : SibsO (some z) := by
+            rw [ov_conc_fold] at hz'
+            have start := (ov_root_sibs (act := act) facts.ranges p.root).1
+            cases hu : rootSel st act p.root with
+            | none => rw [hu, ov_none] at hz'; cases hz'
+            | some u =>
+              rw [hu] at hz' start
+              refine (ov_suffixDepth facts.ranges start (fun mem => ?_) hz').1
+              have : StepR.deref ∈ a.steps := by
+                rw [← split]
+                exact List.mem_append_left _ mem
+              exact none_ _ this rfl
+          exact clears_below sibs sy sz enc deep
+      · have ne : ¬ u = t := fun e => eq e.symm
+        simp only [judgeLoc, beq_iff_eq, eq, ne, ite_false] at hj
+        exact known (hj.imp (separated_of (by simp)) (separated_of (by simp)))
 
 variable {K C P : Type} [Code C P]
 
@@ -171,10 +367,10 @@ references. -/
 theorem resolvedOverlapAt {c : C} {env : Env} {r : Realization T P} {m : Machine P}
     (cells : ∀ fn i, LawfulCells (r.states fn i).tc) (answers : AnswersHoldAt c env r m)
     (held : ReferencesHeldAt c env m) : ResolvedOverlapSoundAt c env r m := by
-  intro s st fr fn i a b run site hj ha hb p hp q hq
+  intro s st fr fn i a b run site hj ha hb x y hx hy
   unfold OverlapAt.disjoint at hj
   unfold Realization.standsAt at ha hb
-  unfold Realization.placesAt OverlapAt.places at hp hq
+  unfold Realization.selectedAt OverlapAt.selected at hx hy
   cases ea : (r.states fn i).resolve a with
   | none => simp [ea] at hj
   | some la =>
@@ -184,12 +380,10 @@ theorem resolvedOverlapAt {c : C} {env : Env} {r : Realization T P} {m : Machine
       simp only [ea, eb, beq_iff_eq] at hj
       simp only [ea, Option.any_some, Bool.and_eq_true] at ha
       simp only [eb, Option.any_some, Bool.and_eq_true] at hb
-      simp only [ea, Option.bind_some] at hp
-      simp only [eb, Option.bind_some] at hq
-      obtain ⟨x, hx, px⟩ := mem_places hp
-      obtain ⟨y, hy, qy⟩ := mem_places hq
-      exact locationsApart (cells fn i) (fun q hq => answers s st fr fn i q run site hq) (held s st fr run)
-        hj ha.1 hb.1 ha.2 hb.2 hx hy p px q qy
+      simp only [ea, Option.bind_some] at hx
+      simp only [eb, Option.bind_some] at hy
+      have truth (q : Query T) (h : (r.states fn i).pr q = true) := answers s st fr fn i q run site h
+      exact locationsApart (Facts.sameStore (cells fn i) (held s st fr run) truth).rows hj ha.1 hb.1 ha.2 hb.2 hx hy
 
 end ViewsProof
 end Kernel
