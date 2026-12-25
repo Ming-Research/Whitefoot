@@ -1,0 +1,132 @@
+# Temporary (#1917): finds the kept declaration for each name main has and this branch lacks.
+# Removed before the full check.
+name: tmp-old-names
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  old:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: fde560586c26f41aeb0bff2ab6711440aa3da4d2
+
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+
+      - name: Restore the kept module timings
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-none
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+
+      - name: Choose the kept build to start from
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl .github/proof-sources.pl select "$CONFIG" fast
+
+      - name: Restore the kept Lake build directory
+        if: ${{ steps.start.outputs.key != '' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+
+      - name: Build the draft model
+        working-directory: proof
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 3600
+        run: perl ../.github/run-check.pl tmp-duplicate-build lake build +Whitefoot
+
+      - name: Print the declarations
+        working-directory: proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WHITEFOOT_CHECK_TIMEOUT: 600
+        run: |
+          curl -sSfL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github.raw" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/.github/tmp-old-names.lean?ref=$GITHUB_SHA" -o ../names.lean
+          printf '#eval Duplicates.dump\n' >> ../names.lean
+          perl ../.github/run-check.pl tmp-old-dump sh -c 'lake env lean ../names.lean > ../old.tsv' || { head -50 ../old.tsv; exit 1; }
+          wc -l ../old.tsv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: old
+          path: old.tsv
+
+  new:
+    needs: old
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+
+      - name: Restore the kept module timings
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-none
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+
+      - name: Choose the kept build to start from
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl .github/proof-sources.pl select "$CONFIG" fast
+
+      - name: Restore the kept Lake build directory
+        if: ${{ steps.start.outputs.key != '' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+
+      - name: Build the draft model
+        working-directory: proof
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 3600
+        run: perl ../.github/run-check.pl tmp-duplicate-build lake build +Whitefoot
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: old
+      - name: Compare the declarations
+        working-directory: proof
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 600
+        run: |
+          printf '#eval Duplicates.compare "../old.tsv"\n' >> ../.github/tmp-old-names.lean
+          perl ../.github/run-check.pl tmp-old-compare lake env lean ../.github/tmp-old-names.lean
+
