@@ -24,7 +24,7 @@ built anything built a mean of 4263 module seconds.
 A profile of each alone (`lake lean <file> -- --profile
 -Dtrace.profiler=true`, Intel Xeon Platinum 8573C, run 51746760352, base
 d3c7ec04c). Seconds include the profiler. The case walks of the atomic
-realization (ranks 11 to 15 and 21) are no longer on main, and the walk of
+realization (ranks 11 to 15 and 20) are no longer on main, and the walk of
 `FirstCaseWalk` and the closure of `DivisionClosure` are now checked in parts
 on main.
 
