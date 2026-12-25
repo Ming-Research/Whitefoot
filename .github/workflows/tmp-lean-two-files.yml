@@ -45,20 +45,33 @@ jobs:
         working-directory: proof
         run: |
           perl ../.github/run-check.pl two-build lake build Fixtures.OwnershipCounterexamples Fixtures.StateCounterexamples
-      - name: Each file alone, profiled
+      - name: Timings of all modules, in path order, tenths of a second, part 1
+        run: sort -k2 proof/whitefoot-times | awk '{printf "%d ", ($1+50)/100; if (NR%40==0) print ""} NR==760 {exit}'; echo
+      - name: Timings part 2
+        run: sort -k2 proof/whitefoot-times | awk 'NR>760 {printf "%d ", ($1+50)/100; if (NR%40==0) print ""}'; echo
+      - name: Each file with the command Lake uses, profiled
         working-directory: proof
         run: |
           for m in OwnershipCounterexamples StateCounterexamples; do
-            echo "== $m, as built"
-            perl ../.github/run-check.pl "$m-alone" lake env lean Fixtures/$m.lean -o "$RUNNER_TEMP/$m.olean" -c "$RUNNER_TEMP/$m.c"
-            echo "== $m, elaboration in sequence, commands over 200 ms"
-            perl ../.github/run-check.pl "$m-serial" lake env lean -DElab.async=false -Dtrace.profiler=true -Dtrace.profiler.threshold=200 -Dtrace.profiler.output.pp=false Fixtures/$m.lean -Dprofiler=true -Dprofiler.threshold=200 > "$RUNNER_TEMP/$m.log" 2>&1 || true
-            tail -40 "$RUNNER_TEMP/$m.log"
-            grep -E '^\[Elab\.(command|async)\] \[' "$RUNNER_TEMP/$m.log" | head -80 || true
+            python3 -I - "$m" > "$RUNNER_TEMP/$m.sh" <<'PY'
+          import json, sys, re
+          t = json.load(open(".lake/build/lib/lean/Fixtures/%s.trace" % sys.argv[1]))
+          for e in t["log"]:
+              msg = e["message"]
+              if "/bin/lean " in msg:
+                  print(msg.lstrip(".> "))
+          PY
+            test -s "$RUNNER_TEMP/$m.sh"
+            echo "== $m plugins and dynlibs: $(grep -o -- '--plugin\|--load-dynlib' "$RUNNER_TEMP/$m.sh" | wc -l)"
+            sed -e "s#-o [^ ]*#-o $RUNNER_TEMP/$m.olean#" -e "s#-i [^ ]*#-i $RUNNER_TEMP/$m.ilean#" -e "s#-c [^ ]*#-c $RUNNER_TEMP/$m.c#" "$RUNNER_TEMP/$m.sh" > "$RUNNER_TEMP/$m-run.sh"
+            perl ../.github/run-check.pl "$m-native" bash "$RUNNER_TEMP/$m-run.sh"
+            sed 's#$# -Dprofiler=true -Dprofiler.threshold=100000#' "$RUNNER_TEMP/$m-run.sh" > "$RUNNER_TEMP/$m-prof.sh"
+            perl ../.github/run-check.pl "$m-native-profile" bash "$RUNNER_TEMP/$m-prof.sh" 2>&1 | grep -v '^\s*$' | tail -30
             ls -l "$RUNNER_TEMP/$m.c"
           done
-      - name: Rebuild the two files from their sources
+      - name: Object code and shared library of the two files
         working-directory: proof
         run: |
-          rm -f .lake/build/lib/lean/Fixtures/{Ownership,State}Counterexamples.* .lake/build/ir/Fixtures/{Ownership,State}Counterexamples.* .lake/build/lib/lean/*Fixtures_{Ownership,State}Counterexamples.so*
-          perl ../.github/run-check.pl two-rebuild lake build -v Fixtures.OwnershipCounterexamples Fixtures.StateCounterexamples 2>&1 | grep -E 'Counterexamples|wall|elapsed|two-rebuild' | cut -c1-200 | head -40
+          for m in OwnershipCounterexamples StateCounterexamples; do
+            perl ../.github/run-check.pl "$m-dynlib" lake build -v "Fixtures.$m:dynlib" 2>&1 | grep -E 'Built|Replayed Fixtures|== END' | cut -c1-120 | grep -E 'Counterexamples|== END'
+          done
