@@ -1,4 +1,4 @@
-fn pick(part: &[u64], whole: &Paged<u64>) -> at: u64 reads(part) contract {
+fn pick(part: &[u64], whole: &Paged<u64>) -> at: u64 pure contract {
   requires 0_u64 < part^.len;
   ensures at < part^.len;
 } {

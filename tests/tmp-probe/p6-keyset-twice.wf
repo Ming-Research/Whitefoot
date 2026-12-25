@@ -6,9 +6,6 @@ fn f(root: &Root, keys: &KeySet) -> r: u64 reads(root), reads(keys) contract {
   requires 1_u64 <= keys^.len;
 } {
   let first = &root^.near[keys^];
-  if first^.len == 0_u64 {
-    return 0_u64;
-  }
   match first^[0_u64] {
     Some(value: one) => {
       if one^ != 2_u64 {
@@ -20,9 +17,6 @@ fn f(root: &Root, keys: &KeySet) -> r: u64 reads(root), reads(keys) contract {
     }
   }
   let again = &root^.near[keys^];
-  if again^.len == 0_u64 {
-    return 0_u64;
-  }
   match again^[0_u64] {
     Some(value: found) => {
       return 10_u64 / found^;

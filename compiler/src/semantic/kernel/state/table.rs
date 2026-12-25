@@ -1792,8 +1792,18 @@ impl State<'_> {
             Raw::Payload { variant, field } => Step::Payload { variant, field },
             Raw::Deref => Step::Deref,
             Raw::Index(offset) => {
-                let value = self.subscript(offset, subscripts)?;
+                #[allow(unused_mut)]
+                let mut value = self.subscript(offset, subscripts)?;
                 if self.types.is_map(at) {
+                    #[cfg(test)]
+                    if crate::semantic::kernel::derive::join::trial::KEY_CONTENT.load(std::sync::atomic::Ordering::Relaxed)
+                        && let (Subscripts::Classes, Offset::Ir(key)) = (subscripts, offset)
+                        && let Some(Def::Instruction { block, index }) = self.graph.defs.get(key.index()).copied().flatten()
+                        && let Some(naming) = self.naming_of(key)?
+                        && let Some(content) = self.held(naming, Point::at(block, index)?, &[])?
+                    {
+                        value = content;
+                    }
                     named = match offset {
                         Offset::Ir(offset) => self.value_type(offset).map(Named::Value),
                         Offset::Value(offset) => self.values.named(offset),

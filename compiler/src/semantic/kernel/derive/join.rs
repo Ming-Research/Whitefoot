@@ -57,6 +57,10 @@ pub(crate) mod trial {
     use std::sync::atomic::{AtomicBool, AtomicUsize};
     pub(crate) static BOUND_LENGTHS: AtomicBool = AtomicBool::new(false);
     pub(crate) static ADDED: AtomicUsize = AtomicUsize::new(0);
+    /// A map's key offset is the content of the bytes it names.
+    pub(crate) static KEY_CONTENT: AtomicBool = AtomicBool::new(false);
+    /// Two `all` runs of one base are one step.
+    pub(crate) static ALL_SAME: AtomicBool = AtomicBool::new(false);
 }
 
 use std::collections::{BTreeSet, HashMap, HashSet};

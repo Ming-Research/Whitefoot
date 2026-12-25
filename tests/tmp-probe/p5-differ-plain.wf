@@ -1,0 +1,31 @@
+fn left(a: &Array<u64, 4>) -> r: u64 reads(a) contract {
+  ensures a^[0_u64] <= 3_u64;
+} {
+  return left(a: a);
+}
+
+fn right(a: &Array<u64, 4>) -> r: u64 reads(a) contract {
+  ensures a^[0_u64] <= 7_u64;
+} {
+  return right(a: a);
+}
+
+fn f(a: &Array<u64, 4>, c: Bool) -> r: u64 reads(a) {
+  let t = 0_u64;
+  if c {
+    set t = left(a: a);
+  } else {
+    set t = right(a: a);
+  }
+  let sum = a^[0_u64];
+  let more = a^[1_u64];
+  if more == 0_u64 {
+    invariant bounded: sum <= 7_u64;
+    return sum;
+  }
+  return t;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

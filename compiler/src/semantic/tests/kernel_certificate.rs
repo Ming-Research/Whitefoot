@@ -1119,3 +1119,4 @@ fn every_certificate_rejection_carries_a_repair() {
         assert!(!contradictory(&mut state, point).expect("decided").0, "{kind}");
     }
 }
+mod tmp_1974;

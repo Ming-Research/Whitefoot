@@ -2,7 +2,7 @@ struct Root {
   near: ConcurrentHashMap<u64>;
 }
 
-fn f(root: &Root, key: &[u8]) -> r: u64 writes(root), reads(key) {
+fn f(root: &Root, key: &[u8]) -> r: u64 reads(key), writes(root) {
   match root^.near[key] {
     Some(value: first) => {
       if first^ != 2_u64 {

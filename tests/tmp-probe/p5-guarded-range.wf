@@ -1,34 +1,19 @@
-fn need(a: &Array<u64, 4>, w: u64) -> r: unit reads(a) contract {
-  ensures forall small(k in 0_u64..1_u64): a^[k] <= w;
+fn check(a: &Array<u64, 4>) -> r: u64 reads(a) contract {
+  ensures forall low(k in 0_u64..4_u64): a^[k] <= 3_u64;
 } {
-  if a^[0_u64] <= w {
-    return unit;
-  }
-  return need(a: a, w: w);
+  return check(a: a);
 }
 
-fn low(v: u64) -> r: unit pure contract {
-  ensures v <= 3_u64;
-} {
-  if v <= 3_u64 {
-    return unit;
-  }
-  return low(v: v);
-}
-
-fn f(a: &Array<u64, 4>, v: u64, w: u64, c: Bool) -> r: unit reads(a) {
-  if v >= 5_u64 {
-  } else {
-    need(a: a, w: w);
-  }
+fn f(a: &Array<u64, 4>, c: Bool) -> r: u64 reads(a) {
+  let t = 0_u64;
   if c {
-    low(v: v);
+    set t = check(a: a);
   } else {
-    low(v: v);
+    set t = check(a: a);
   }
   let first = a^[0_u64];
-  invariant bounded: first <= w;
-  return unit;
+  invariant bounded: first <= 3_u64;
+  return t;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
