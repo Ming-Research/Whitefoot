@@ -23,8 +23,10 @@
 
 pub(crate) mod accesses;
 pub(crate) mod compare;
+pub(crate) mod conditions;
 pub(crate) mod constants;
 mod dependencies;
+pub(crate) mod fact_chain;
 pub(crate) mod facts;
 mod graph;
 pub(crate) mod loops;
@@ -45,8 +47,10 @@ mod unread;
 mod validate;
 pub(crate) mod values;
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 pub(crate) use point::{Below, Evaluated, ReadBase};
 #[cfg(test)]
@@ -203,9 +207,11 @@ pub(crate) struct State<'f> {
     /// Each block's facts where it begins, formed for the first blocks of
     /// the reverse postorder, and the bounds each join recorded.
     cache: facts::Cache,
+    /// The conditions the facts of joins are under, which copies share.
+    conditions: Rc<RefCell<conditions::Conditions>>,
     /// The facts later sources added in each block, each with the index of
     /// the instruction it holds before.
-    added: Vec<Vec<(usize, Fact)>>,
+    added: Vec<Vec<(usize, Arc<Fact>)>>,
     /// Where the facts that flow into a point are others than those the
     /// code before it gives (`facts::Bridge`), by block, in the order they
     /// apply.
@@ -213,7 +219,7 @@ pub(crate) struct State<'f> {
     /// The blocks whose entry facts are formed, where not every block's are.
     formed_within: Option<HashSet<usize>>,
     /// The facts later sources added on each edge.
-    edge_added: HashMap<EdgeId, Vec<Fact>>,
+    edge_added: HashMap<EdgeId, Vec<Arc<Fact>>>,
     /// How often what holds at a point may have changed [`State::revision`].
     revision: usize,
     /// What the derivation formed of the facts at the point last judged.
@@ -327,6 +333,7 @@ impl<'f> State<'f> {
             looking: HashSet::new(),
             parts: 0,
             cache: facts::Cache::default(),
+            conditions: Rc::default(),
             added: vec![Vec::new(); blocks],
             bridges: vec![Vec::new(); blocks],
             formed_within: None,

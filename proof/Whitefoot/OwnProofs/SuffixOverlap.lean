@@ -168,6 +168,24 @@ private theorem depth_one {q : Place} {a : StepR Ty} (ha : a ≠ .deref)
       subst x
       simp [Sel.base?, Sel.pathDepth, StepR.selectsElems, StepR.isSlot, Place.below, Place.run]
 
+/-- Which steps select elements does not depend on the store. -/
+theorem ov_step_kind {z : Sel} {a : StepR Ty} (ha : a ≠ .deref) (he : selStep tc val st z a = some x) :
+    x.base?.isSome = a.selectsElems := by
+  cases z with
+  | one => exact (depth_one ha he).1
+  | elems b es =>
+    cases a with
+    | deref => contradiction
+    | index u i =>
+      rw [ov_sel_elems_index] at he
+      obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp he
+      rfl
+    | range u lo hi =>
+      rw [ov_sel_elems_range] at he
+      cases he
+      rfl
+    | _ => cases he
+
 omit [DecidableEq Ty] in
 theorem ov_none (tc : TypeCells Ty) (val : Valuation) (st : Store) (ss : List (StepR Ty)) :
     ss.foldl (ovStep tc val st) none = none := by

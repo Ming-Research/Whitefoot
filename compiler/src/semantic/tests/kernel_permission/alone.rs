@@ -50,6 +50,20 @@ const BOUND: &str = "fn alone(value: u64, flag: Bool, other: Bool, cells: &[u64]
 }
 ";
 
+/// The bound of the join before both statements proves the second's write.
+const BOUND_BEFORE: &str = "fn alone(value: u64, flag: Bool, cells: &[u64]) -> result: u64 writes(cells) contract {
+  requires cells^.len == 4_u64;
+} {
+  let at = 0_u64;
+  if flag {
+    set at = 3_u64;
+  }
+  let one = settled(value: value);
+  set cells^[at] = 1_u64;
+  return one;
+}
+";
+
 /// The join inside the second statement leaves an arm out by the first's.
 const LEFT_OUT: &str = "fn alone(value: u64, flag: Bool, other: Bool, cells: &[u64]) -> result: u64 writes(cells) contract {
   requires cells^.len == 4_u64;
@@ -843,6 +857,26 @@ fn a_run_s_work_grows_at_most_five_fold_when_its_statements_double() {
         )
     };
     grows_at_most_five_fold("a run", [4, 8, 16], sized, |count| [count - 1, 1, 0]);
+}
+
+/// [PAR-1, PAR-2] a statement judged alone begins with what holds at the first
+/// of those it is overlapped with, and no fact is copied for it: the record of
+/// the judgment counts what joins went through, what blocks added and what was
+/// copied, of the facts of points, blocks and edges and of the joins' bounds.
+#[test]
+fn a_statement_judged_alone_copies_no_fact() {
+    for (name, source) in [
+        ("a run", format!("{SETTLED}{BOUND}")),
+        ("a run after a join", format!("{SETTLED}{BOUND_BEFORE}")),
+        ("loops in runs", in_runs(PROVED_TWICE)),
+    ] {
+        let functions = concrete(&source);
+        let (record, _) = function(&functions, "alone");
+        let shown = report(&functions, "alone");
+        let counts = record.counts;
+        assert!(counts.values > 0 && counts.joined > 0 && counts.placed > 0, "{name}: {shown}");
+        assert_eq!(counts.copied, 0, "{name}: {shown}");
+    }
 }
 
 /// [PAR-1] pairs one inside the other: each call is overlapped with the

@@ -436,7 +436,8 @@ theorem entry_mem {n : String} {x : Sel} (hs : rootSel d.m.store d.f.act (.refPa
 /-- At or under a reached entry target or the open statement's state, a place
 that holds a value fits its address type. -/
 theorem restart_outside (F : Before d pre s) (r : Root) :
-    Restart d.R.tc s (d.R.rootTy d.st.frames s) r (rowEntryTargets d.m.store d.b d.f.act d.j) := by
+    Restart d.R.tc s (d.R.rootTy d.st.frames s) (fun q => q.root = r)
+      (rowEntryTargets d.m.store d.b d.f.act d.j) := by
   intro q u _ pq held tq ex
   have law := RowEditAccess.lawful d
   obtain ⟨l, hl, cov⟩ := covers_of_exempt ex
@@ -633,7 +634,8 @@ theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
     have ta : RowEdit.addressTy d.R.tc s (d.R.rootTy d.st.frames s) (Place.binding d.f.act n) = some T := by
       simp [RowEdit.addressTy, Place.binding, hT, RowEdit.route]
     have again : n ∈ (d.captures pre).input.live →
-        Restart d.R.tc s (d.R.rootTy d.st.frames s) (.binding d.f.act n) [⟨.binding d.f.act n, []⟩] :=
+        Restart d.R.tc s (d.R.rootTy d.st.frames s) (fun q => q.root = .binding d.f.act n)
+          [⟨.binding d.f.act n, []⟩] :=
       fun live q' u' hr pq held tq' _ =>
         project law (whole live) ta tq' (ov_covers_iff.mpr ⟨hr, List.nil_prefix⟩) (ancestors pq) held
     have begin0 : ∀ z ∈ x0.places, z.root = .binding d.f.act n → n ∈ (d.captures pre).input.live ∧
@@ -679,7 +681,8 @@ theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
         have inside : outsideAct d.f.act z = false := by simp [outsideAct, hr]
         exact ⟨live, .of_both (.inr (filled g gm valid hx z hz (.inl inside)))
           fun v' => ⟨List.all_eq_true.mp chosen.existsAt z hz', ex v'⟩⟩
-    have good := (walk law again ss x0 fold part (fun z hz hr => .inl (begin0 z hz hr)) q hq hroot).elim (·.2) there
+    have good := (walk (F := fun q => q.root = .binding d.f.act n) law (fun _ _ h => h) again ss x0 fold part
+      begin0 q hq hroot).elim (·.2) there
     exact ⟨(FormedFit.good_at good tq).1, fun h => by cases h⟩
   | true =>
     have begin0 : ∀ z ∈ x0.places, z.root = q.root → True ∧
@@ -745,8 +748,8 @@ theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
             rw [ov_covers_refl] at none
             cases none
           · exact both
-    have good := (walk (R := True) law (fun _ => restart_outside F q.root) ss x0 fold part
-      (fun z hz hr => .inl (begin0 z hz hr)) q hq rfl).elim (·.2) there
+    have good := (walk (F := fun z => z.root = q.root) (R := True) law (fun _ _ h => h)
+      (fun _ => restart_outside F q.root) ss x0 fold part begin0 q hq rfl).elim (·.2) there
     exact ⟨(FormedFit.good_at good tq).1, fun _ => (FormedFit.good_at good tq).2⟩
 
 /-! ## The store before the record -/

@@ -128,6 +128,34 @@ theorem entry_of_slot {s : Sparse} {j : Nat} : ∀ (l : Path) {n : Nat} {t : Ty}
       | keyed m => simp only [fitsF, top, Bool.false_eq_true, ↓reduceIte] at fit
       | _ => simp [Owned.at?] at read
 
+/-- What a map's element type is: that of an entry, which the entry of an
+absent key fits. -/
+def Entry (tc : TypeCells Ty) (u : Ty) : Prop :=
+  tc.entryType u = true ∧ ∃ n, fitsF tc n u (.agg false 0 .nil) [] = true
+
+/-- A map a place names a part of holds entries, and the part has an entry's
+type, where a place above the map fits its type but at places that do not cover
+the map. -/
+theorem entry_of_walk {s : Store} {Z : Place} {T : Ty} {ex : List Place} {l : Path} {j : Nat} {m : Sparse}
+    (fit : holdsFitExcept tc s T Z ex = true) (free : ∀ h ∈ ex, h.covers (Z.below l) = false)
+    (walk : RowKept.walk tc s Z T (l ++ [j]) = some t) (parent : s.get? (Z.below l) = some (.owned (.keyed m))) :
+    m.numbers = false ∧ Entry tc t := by
+  have clear : ∀ p ∈ exemptUnder Z ex, ¬ p <+: l := by
+    intro p mem pre
+    obtain ⟨h, hh, cover⟩ := EntryOccupancy.exempt_covers mem pre
+    rw [free h hh] at cover
+    cases cover
+  unfold holdsFitExcept at fit
+  rcases Bool.or_eq_true_iff.mp fit with whole | fit
+  · exact (clear [] (List.contains_iff_mem.mp whole) ⟨_, rfl⟩).elim
+  split at fit
+  · rename_i a base
+    rw [RowKept.walk_owned base] at walk
+    have read := CallFill.below base l
+    rw [parent] at read
+    exact entry_of_slot l fit clear walk (by simpa using read.symm)
+  · cases fit
+
 /-- A value that fits an entry's type can be stored as one. -/
 theorem pack_of_fits {k i : Nat} (entry : tc.entryType u = true) (absent : fitsF tc n u (.agg false 0 .nil) [] = true)
     (fit : fitsF tc k u w [] = true) : ∃ qs, Sparse.pack false i (some w) = some qs := by
@@ -173,21 +201,17 @@ theorem pack_of_fits {k i : Nat} (entry : tc.entryType u = true) (absent : fitsF
     | (simp [fitsF] at fit; simp [fit] at prim; done)
     | (simp [fitsF] at fit; simp [fit] at handle; done)
 
-/-- A place a waiting call can install its result at takes one of its type,
-where the value the place lies in fits its root's type but at the place and at
-places apart from it. -/
-theorem put_ready [DecidableEq Ty] {s : Store} {rt : Root → Option Ty} {q : Place} {T : Ty} {L : List Place}
-    (fixed : ∀ c, q.root ≠ .constant c) (position : pendingPosition tc s rt t q = true)
-    (top : rt q.root = some T) (fit : holdsFitExcept tc s T ⟨q.root, []⟩ (q :: L) = true)
-    (apart : ∀ p ∈ L, q.overlaps p = false) (value : fitsTy tc t v = true) :
+/-- A write of a part the value above it has succeeds, where that value is no
+map or is a map's table of entries and the value written can be an entry's. -/
+theorem put_part {s : Store} {q : Place} (last : lastPart s q = true)
+    (entry : ∀ m, s.get? ⟨q.root, q.path.dropLast⟩ = some (.owned (.keyed m)) → q.path ≠ [] →
+      m.numbers = false ∧ ∀ i, ∃ qs, Sparse.pack false i (some v) = some qs) :
     ∃ s', s.put q (some (.owned v)) = some s' := by
   obtain ⟨r, path⟩ := q
   rcases rel_nil_or_snoc path with rfl | ⟨l, j, rfl⟩
   · exact ⟨_, rfl⟩
-  have last : lastPart s ⟨r, l ++ [j]⟩ = true :=
-    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp position).2).2
   rw [RowKept.last_eq (rel_snoc_last l j).1] at last
-  simp only [(rel_snoc_last l j).2] at last
+  simp only [(rel_snoc_last l j).2] at last entry
   obtain ⟨w, parent⟩ : ∃ w, s.get? ⟨r, l⟩ = some (.owned w) := by
     generalize s.get? ⟨r, l⟩ = y at last ⊢
     cases y with
@@ -207,36 +231,40 @@ theorem put_ready [DecidableEq Ty] {s : Store} {rt : Root → Option Ty} {q : Pl
   cases w
   case agg heap tag ps => exact StateProof.setAt_lt (c := .agg heap tag ps) (of_decide_eq_true last) _
   case keyed m =>
-    obtain ⟨U, declared, walk⟩ := RowKept.typed_walk (Bool.and_eq_true_iff.mp position).1 fixed
-    obtain rfl := Option.some.inj (top.symm.trans declared)
-    have base : s.get? ⟨r, []⟩ = some (.owned a) := root
-    have walk : RowKept.walk tc s ⟨r, []⟩ T (l ++ [j]) = some t := walk
-    rw [RowKept.walk_owned base] at walk
-    have free : ∀ p ∈ exemptUnder ⟨r, []⟩ (⟨r, l ++ [j]⟩ :: L), ¬ p <+: l := by
-      intro p mem pre
-      obtain ⟨h, hh, cover⟩ := EntryOccupancy.exempt_covers mem pre
-      have cover : h.covers ⟨r, l⟩ = true := cover
-      rcases List.mem_cons.mp hh with rfl | hh
-      · have len := (ov_covers_iff.mp cover).2.length_le
-        simp only [List.length_append, List.length_cons, List.length_nil] at len
-        omega
-      · have over : h.covers ⟨r, l ++ [j]⟩ = true :=
-          ov_covers_trans cover (ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩)
-        have no := apart h hh
-        simp [Place.overlaps, over] at no
-    have fit : fitsF tc (a.size + 1) T a (exemptUnder ⟨r, []⟩ (⟨r, l ++ [j]⟩ :: L)) = true := by
-      unfold holdsFitExcept at fit
-      rcases Bool.or_eq_true_iff.mp fit with whole | fit
-      · exact (free [] (List.contains_iff_mem.mp whole) ⟨_, rfl⟩).elim
-      · have fit : (match s.get? ⟨r, []⟩ with
-          | some (.owned v) => fitsTyExcept tc T v (exemptUnder ⟨r, []⟩ (⟨r, l ++ [j]⟩ :: L))
-          | _ => false) = true := fit
-        rw [base] at fit
-        exact fit
-    obtain ⟨numbers, entry, n, absent⟩ := entry_of_slot l fit free walk read
-    obtain ⟨qs, packed⟩ := pack_of_fits (i := j) entry absent value
+    obtain ⟨numbers, packs⟩ := entry m parent (by simp)
+    obtain ⟨qs, packed⟩ := packs j
     simp [Owned.setAt, Sparse.set?, numbers, packed]
   all_goals simp [RowKept.inBounds] at last
+
+/-- A place a waiting call can install its result at takes one of its type,
+where the value the place lies in fits its root's type but at the place and at
+places apart from it. -/
+theorem put_ready [DecidableEq Ty] {s : Store} {rt : Root → Option Ty} {q : Place} {T : Ty} {L : List Place}
+    (fixed : ∀ c, q.root ≠ .constant c) (position : pendingPosition tc s rt t q = true)
+    (top : rt q.root = some T) (fit : holdsFitExcept tc s T ⟨q.root, []⟩ (q :: L) = true)
+    (apart : ∀ p ∈ L, q.overlaps p = false) (value : fitsTy tc t v = true) :
+    ∃ s', s.put q (some (.owned v)) = some s' := by
+  refine put_part (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp position).2).2 fun m parent deep => ?_
+  obtain ⟨r, path⟩ := q
+  rcases rel_nil_or_snoc path with rfl | ⟨l, j, rfl⟩
+  · exact (deep rfl).elim
+  simp only [(rel_snoc_last l j).2] at parent
+  obtain ⟨U, declared, walk⟩ := RowKept.typed_walk (Bool.and_eq_true_iff.mp position).1 fixed
+  obtain rfl := Option.some.inj (top.symm.trans declared)
+  have free : ∀ h ∈ (⟨r, l ++ [j]⟩ :: L : List Place), h.covers ((⟨r, []⟩ : Place).below l) = false := by
+    intro h hh
+    refine Bool.eq_false_iff.mpr fun cover => ?_
+    have cover : h.covers ⟨r, l⟩ = true := cover
+    rcases List.mem_cons.mp hh with rfl | hh
+    · have len := (ov_covers_iff.mp cover).2.length_le
+      simp only [List.length_append, List.length_cons, List.length_nil] at len
+      omega
+    · have over : h.covers ⟨r, l ++ [j]⟩ = true :=
+        ov_covers_trans cover (ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩)
+      have no := apart h hh
+      simp [Place.overlaps, over] at no
+  obtain ⟨numbers, entry, n, absent⟩ := entry_of_walk (Z := ⟨r, []⟩) fit free walk parent
+  exact ⟨numbers, fun _ => pack_of_fits entry absent value⟩
 
 end Values
 

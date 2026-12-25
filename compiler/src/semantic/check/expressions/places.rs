@@ -675,15 +675,7 @@ impl<'unit> Checker<'_, 'unit> {
             .get(&declaration)
             .cloned()
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        if !local.live {
-            return self.types.declarations.issue_node(
-                SemanticRule::Own1,
-                node,
-                SemanticIssueKind::UseAfterMove {
-                    mechanical_fix: "introduce a new `let` binding before reuse",
-                },
-            );
-        }
+        self.types.declarations.require_live(&local, node)?;
         let place = self.local_place(carrier, &local)?;
         self.elaborate_place_members(check_context, carrier, suffixes, place, bindings)
     }
