@@ -1,4 +1,5 @@
 import Whitefoot.ObligationProblem.LeafProof
+import Whitefoot.ObligationProblem.Translate
 import Whitefoot.StateProof.Header.Places
 
 /-!
@@ -314,14 +315,14 @@ theorem hit_step (laws : StateLaws σ) {o : Owned} {ty el : σ.Ty} {S : SPath} {
     · cases ht
   cases h with
   | here => exact absurd (touches_here ty _) hn
-  | word hm =>
-    refine apart ((Writes.step_apart laws ht).2.1 (.measure _) p ?_)
+  | @word _ _ m _ hm =>
+    refine apart ((Writes.step_apart laws ht).2.1 (.measure m) p ?_)
     unfold layoutPaths
     exact List.mem_append_left _ (by simp only [hm, Option.toList_some, List.mem_singleton])
   | room hm =>
     obtain ⟨x, hx⟩ := (Writes.step_apart laws ht).2.2 (laws.measure_elements _ _ _ _ hm)
     obtain ⟨k, rfl, _⟩ := slot x hx
-    refine ⟨fun h => by cases h, fun o' p' _ he => ?_⟩
+    refine ⟨fun h => (by cases h), fun o' p' _ he => ?_⟩
     have hl := congrArg List.length he
     simp only [List.length_append, List.length_cons, List.length_nil] at hl
     omega
@@ -613,7 +614,8 @@ theorem parts_hit (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {c : ChangedPla
       have hne := steps_slots laws (HeaderPlaces.wildParts_steps _ _ _ _ y hy) hs (by rw [he]; rfl)
       have h1 := wild_hit (S2 := [.index x]) (w := none) (r := false) (p := σ.slotsPath y.2)
         (fun e => absurd e hne) c.path.dropLast o ty y hy fun _ _ => .slots he
-      rw [hp', List.dropLast_append_getLast? _ hl] at h1
+      obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.1 hl
+      rw [hp', hys, List.dropLast_concat, ← hys] at h1
       exact h1
     · have hl : ∀ x, c.path.getLast? ≠ some (.index x) := fun x hx => hl ⟨x, hx⟩
       rw [HeaderPlaces.partsFrom_path hw hl] at h
