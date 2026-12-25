@@ -1,7 +1,7 @@
 #!/usr/bin/env perl
 # What the Lean check knows of the sources a kept build was made from: the
-# record of them, the modules a build has to make again, and which kept build
-# is the closest start, and how a large build is divided over several machines.
+# record of them, the modules a build has to make again, which kept build is
+# the closest start, and how a large build is divided over several machines.
 # .github/proof-check.sh, proof.yml and fast.yml run it from the root of the
 # checkout they check, over that checkout's `proof/`.
 #
@@ -120,8 +120,7 @@ my %arguments = (record => 0, classify => 1, cold => 1, partial => 4, joined => 
 my $mode = shift @ARGV // '';
 defined $arguments{$mode} && @ARGV == $arguments{$mode}
     or die "usage: proof-sources.pl record | classify PLAN | cold PLAN | partial CHECK BUILD PLAN LOG | joined PLAN"
-        . " | select CONFIG USE | split KEY MACHINES SECONDS | keep LOGS CONFIG USE KEPT MATCHED"
-        . " | supersede KEY COMMIT\n";
+        . " | select CONFIG USE | split KEY MACHINES SECONDS | keep LOGS CONFIG USE KEPT MATCHED | supersede KEY COMMIT\n";
 
 my %sha;
 sub read_sources {

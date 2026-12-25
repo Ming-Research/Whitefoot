@@ -155,6 +155,11 @@ first built the whole precompiled library that they import, 812 products
 against 166 to 428 on the other machines. The division now leaves to the last job every
 module that the three roots of the shared library do not import.
 
+With the same change and the same kept build, the parts then built for 311 to
+537 s ([run 51794628289](https://github.com/Ming-Research/Whitefoot/actions/runs/51794628289)),
+and the check took 805 s from the start of the first job to the end of the last
+Lean job, against 1,482 s before.
+
 ## Limits
 
 The build stops at the later of 30 minutes and 300 s past its budget, or at the
