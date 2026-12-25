@@ -198,7 +198,7 @@ theorem Left.places {x : Strand P} (h : Left o m n st) (old : Places m) (here : 
 theorem Left.trace (h : Left o m n st) : ∃ ids, Trace o ids m n ∧ ∀ x ∈ ids, ∃ q, x = o ++ [q] := by
   cases h with
   | goes _ _ ids _ _ _ trace edges => exact ⟨ids, trace, edges⟩
-  | ends _ _ trace => exact ⟨[], trace, fun _ h => by cases h⟩
+  | ends _ _ trace => exact ⟨[], trace, fun _ h => (by cases h)⟩
 
 /-- A step that only replaces its strand's record. -/
 theorem settle (here : Present m st.id) (roots : Roots m.store) {eff : List Effect}
@@ -298,6 +298,22 @@ theorem waits (r : Row env m u st f fs ctl) {md : Mode P} {xs : List StrandId}
       · exact List.mem_append_right _ gone
     · exact List.mem_append_left _ (List.mem_append_right _ other)
 
+/-- A step after which the strand waits in its row. -/
+theorem holds (r : Row env m u st f fs ctl) {md : Mode P} (eq : n = commit (v.setStrand { st with mode := md }) eff)
+    (soft : Soft f.origin [] u v) (fits : Fits f.origin st.frames md) : Left f.origin m n st := by
+  refine r.leave eq soft rfl ⟨r.ok.result, r.ok.redirects, r.ok.frames, ?_, ?_⟩ (fun i hi => ?_)
+    (fun h => r.open_ h)
+  · show Queue st.origin [] st.pending
+    rw [r.pending]
+    exact none_owed
+  · show Fits st.origin st.frames md
+    rw [r.origin]
+    exact fits
+  · refine List.mem_append_left _ ?_
+    show i ∈ st.frames.flatMap Frame.children
+    rw [r.frames]
+    exact hi
+
 theorem noPending (r : Row env m u st f fs ctl) : Queue f.origin [] st.pending := by
   rw [r.pending]
   exact none_owed
@@ -308,11 +324,11 @@ theorem call {entry pt : P} {args : List (String × Held)} {dests : List Place}
   have eq := run
   simp only [applyControl, Yields] at eq
   have args_ : Args f.origin args := fun d hd => r.ops.args _ (List.mem_map.mpr ⟨d, hd, rfl⟩)
-  refine r.leave eq (((Soft.binds u (f.origin, (u.counts f.origin).acts) args_).trans (.names _ _ _ _ rfl)).trans
+  refine r.leave eq (((Soft.binds u (f.origin, (u.counts f.origin).acts) args_).trans (.names _ st.id (f.origin, _) args rfl)).trans
     (.counts _ _ _)) rfl ⟨r.ok.result, r.ok.redirects, ?_, r.noPending, ?_⟩ (fun i hi => ?_) (fun h => r.open_ h)
   · intro g hg
     rcases List.mem_cons.mp hg with rfl | later
-    · exact ⟨r.fit.under, rfl, r.ops.places, fun _ h => by cases h⟩
+    · exact ⟨r.fit.under, rfl, r.ops.places, fun _ h => (by cases h)⟩
     · exact r.moved pt g later
   · show Fits _ _ st.mode
     rw [r.mode]
@@ -334,11 +350,11 @@ theorem tail {entry : P} {args : List (String × Held)} {rel : List (Place × (O
   · cases eq
   simp only [Yields] at eq
   have args_ : Args f.origin args := fun d hd => r.ops.args _ (List.mem_map.mpr ⟨d, hd, rfl⟩)
-  refine r.leave eq (((Soft.binds u (f.origin, (u.counts f.origin).acts) args_).trans (.names _ _ _ _ rfl)).trans
+  refine r.leave eq (((Soft.binds u (f.origin, (u.counts f.origin).acts) args_).trans (.names _ st.id (f.origin, _) args rfl)).trans
     (.counts _ _ _)) rfl ⟨r.ok.result, r.ok.redirects, ?_, ?_, ?_⟩ (fun i hi => ?_) (fun h => r.open_ h)
   · intro g hg
     rcases List.mem_cons.mp hg with rfl | later
-    · exact ⟨r.fit.under, rfl, r.fit.dests, fun _ h => by cases h⟩
+    · exact ⟨r.fit.under, rfl, r.fit.dests, fun _ h => (by cases h)⟩
     · exact r.ok.tail r.frames g later
   · refine owes_append (owes_append r.noPending ?_) ?_
     · intro p hp
@@ -505,13 +521,13 @@ theorem start {entry pt : P} {args : List (String × Held)} {dest : Option Place
   have fresh : Fresh f.origin (m.counts f.origin).started 1 x :=
     ⟨0, by decide, by simp [x, r.quiet.count]⟩
   have childOk : Above child := by
-    refine ⟨⟨?_, fun _ h => by cases h⟩, fun _ h => (by cases h), ?_, none_owed, trivial⟩
+    refine ⟨⟨?_, fun _ h => (by cases h)⟩, fun _ h => (by cases h), ?_, none_owed, trivial⟩
     · intro p hp
       change dest = some p at hp
       exact (r.ops.places p (by simp [Control.places, hp])).extend sub
     · intro g hg
       obtain rfl := List.mem_singleton.mp hg
-      exact ⟨self _, rfl, fun _ h => by cases h, fun _ h => by cases h⟩
+      exact ⟨self _, rfl, fun _ h => (by cases h), fun _ h => (by cases h)⟩
   refine .goes parent [child] [] ⟨?_, r.here, ?_⟩ rfl ?_ ?_ (fun _ h => by cases h)
     ⟨r.ok.result, r.ok.redirects, ?_, r.noPending, ?_⟩ ?_ (fun i hi => .inl ?_) (fun h => r.open_ h)
   · rw [run]
@@ -548,7 +564,7 @@ theorem start {entry pt : P} {args : List (String × Held)} {dest : Option Place
 theorem overlap {entries : List (P × List (String × Held))} {cells : List Cell} {pt : P}
     (r : Row env m u st f fs (.overlap entries cells pt))
     (run : Yields n (applyControl env u st f fs (.overlap entries cells pt) accs eff)) : Left f.origin m n st := by
-  have inputs : Inputs f.origin entries := fun e he d hd =>
+  have inputs : Lineage.Inputs f.origin entries := fun e he d hd =>
     r.ops.args _ (List.mem_flatMap.mpr ⟨e, he, List.mem_map.mpr ⟨d, hd, rfl⟩⟩)
   have base : ((siteStep u f.origin).counts f.origin).started = (m.counts f.origin).started := by
     simp [siteCounts, r.quiet.count]
@@ -598,7 +614,7 @@ theorem overlap {entries : List (P × List (String × Held))} {cells : List Cell
           exact (List.mem_append.mp hd).elim (copies_local _ _ d) (r.safe.extend sub d)
         · intro g hg
           obtain rfl := List.mem_singleton.mp hg
-          exact ⟨self _, rfl, fun _ h => by cases h, fun _ h => by cases h⟩
+          exact ⟨self _, rfl, fun _ h => (by cases h), fun _ h => (by cases h)⟩
       · rw [r.owned] at hi
         refine List.mem_append_left _ ?_
         show i ∈ st.frames.flatMap Frame.children
@@ -627,8 +643,8 @@ theorem overlap {entries : List (P × List (String × Held))} {cells : List Cell
         rcases List.mem_append.mp hg with new | old
         · obtain ⟨⟨act, dests, kids⟩, fresh⟩ := all g new
           obtain ⟨i, id⟩ := fresh.child
-          exact ⟨chain r.fit.under ⟨[i], id.symm⟩, by rw [act], by rw [dests]; exact fun _ h => by cases h,
-            by rw [kids]; exact fun _ h => by cases h⟩
+          exact ⟨chain r.fit.under ⟨[i], id.symm⟩, by rw [act], by rw [dests]; exact fun _ h => (by cases h),
+            by rw [kids]; exact fun _ h => (by cases h)⟩
         · exact r.moved pt g old
       · show Queue _ [] st.pending
         rw [r.pending]
@@ -648,14 +664,17 @@ theorem host {fn : HostFn} {args : List Owned} {waits : Bool} {dest : Place} {wr
   let k := (u.counts f.origin).hostCalls
   have counted : Soft f.origin [] u (u.setCounts f.origin { u.counts f.origin with hostCalls := k + 1 }) :=
     .counts _ _ _
-  simp only [applyControl] at run
-  split at run
-  · split at run
+  cases waits with
+  | true =>
+    simp only [applyControl, ↓reduceIte] at run
+    split at run
     · cases run
-    · refine r.waits (xs := f.children) run (counted.trans (.quiet (.emit _ _ _ (by simp [Kind]))))
-        ⟨by simp, r.ops.places _ List.mem_cons_self, fun p hp => r.ops.places _ (List.mem_cons_of_mem _ hp),
-          fun _ h => by cases h⟩ (fun _ h => h) (fun _ h => .inl h)
-  · split at run
+    · exact r.holds run (counted.trans (.quiet (.emit _ st.id [.hostCall fn args k] (by simp [Kind]))))
+        ⟨by simp [r.frames], r.ops.places _ List.mem_cons_self,
+          fun p hp => r.ops.places _ (List.mem_cons_of_mem _ hp), fun _ h => (by cases h)⟩
+  | false =>
+    simp only [applyControl, Bool.false_eq_true, ↓reduceIte] at run
+    split at run
     · cases run
     · rename_i b hw
       split at run
@@ -679,14 +698,14 @@ theorem control (r : Row env m u st f fs ctl) (run : Yields n (applyControl env 
   | start => exact r.start run
   | overlap => exact r.overlap run
   | join pt =>
-    exact r.waits (xs := []) run .refl ⟨by simp, r.fit.kids, fun _ h => by cases h⟩ (fun _ h => by cases h)
+    exact r.waits (xs := []) run .refl ⟨by simp, r.fit.kids, fun _ h => (by cases h)⟩ (fun _ h => by cases h)
       (fun _ h => .inr h)
   | joinOne dest pt =>
     simp only [applyControl] at run
     split at run
     · rename_i x found
       have child := List.mem_of_find?_eq_some found
-      refine r.waits run .refl ⟨by simp, fun y hy => ?_, fun _ h => by cases h⟩
+      refine r.waits run .refl ⟨by simp, fun y hy => ?_, fun _ h => (by cases h)⟩
         (fun _ h => (List.mem_filter.mp h).1) (fun y hy => ?_)
       · rw [List.mem_singleton.mp hy]
         exact r.fit.kids x child
@@ -739,8 +758,7 @@ theorem control (r : Row env m u st f fs ctl) (run : Yields n (applyControl env 
     · cases run
     · split at run
       · rename_i w begin
-        exact r.waits (xs := f.children) run (.quiet (.beginAtomic begin)) ⟨by simp, by simp⟩ (fun _ h => h)
-          (fun _ h => .inl h)
+        exact r.holds run (.quiet (.beginAtomic begin)) ⟨by simp [r.frames], by simp⟩
       · cases run
   | atomicEnd pt =>
     simp only [applyControl] at run
@@ -791,7 +809,7 @@ theorem owed (here : Present m st.id) (roots : Roots m.store) (active : st.compl
       n = commit (u.setStrand { st with pending := qs }) eff → Soft st.origin [] m u →
       Queue st.origin [] qs → Left st.origin m n st := by
     intro u qs eff eq soft safe
-    exact settle here roots eq soft (fun _ h => by cases h) rfl
+    exact settle (ids := []) here roots eq soft (fun _ h => by cases h) rfl
       ⟨ok.result, ok.redirects, ok.frames, safe, ok.mode⟩ (fun _ h => .inl h)
       (fun h => by rw [show st.completed = true from h] at active; cases active)
   cases p with
@@ -813,7 +831,7 @@ theorem owed (here : Present m st.id) (roots : Roots m.store) (active : st.compl
     simp only [pendingStep] at run
     split at run
     · cases run
-    · refine settle here roots run (.leaves _ _ _ head.1) (fun _ h => by cases h) rfl
+    · refine settle (ids := []) here roots run (.leaves _ _ _ head.1) (fun _ h => by cases h) rfl
         ⟨ok.result, ok.redirects, ok.frames, tail, ok.mode⟩ (fun _ h => .inl h) (fun h => ?_)
       have h : (st.completed || (st.frames.isEmpty && ps.isEmpty)) = true := h
       rw [active, Bool.false_or, Bool.and_eq_true, List.isEmpty_iff] at h
@@ -893,7 +911,7 @@ theorem atomic (rows : RowsStayLocalIn c env last) {x : Strand P} (get : m.stran
       n = commit (u.setStrand { st with mode := .atomic o h seen' next }) eff → Soft st.origin [] m u →
       seen'.length ≤ h.words.length → Left st.origin m n st := by
     intro u seen' eff eq soft le
-    refine settle here old.roots eq soft (fun _ h => by cases h) rfl
+    refine settle (ids := []) here old.roots eq soft (fun _ h => by cases h) rfl
       ⟨ok.result, ok.redirects, ok.frames, ok.pending, fits.1, le⟩ (fun i hi => .inl ?_)
       (fun h => by rw [show st.completed = true from h] at active; cases active)
     rw [mode] at hi
@@ -919,7 +937,7 @@ theorem atomic (rows : RowsStayLocalIn c env last) {x : Strand P} (get : m.stran
         have selected := (rows.2.2.2 m x f fs o h seen next true reads path
           (List.mem_of_find?_eq_some get) (same.2.1.trans mode) (same.2.2.1.trans frames) len test).2
         have origin : st.origin = f.origin := by rw [Strand.origin, frames]
-        refine resumes here old.roots active ok frames pending run
+        refine resumes (ids := []) here old.roots active ok frames pending run
           (.quiet (.emit m st.id (.atomicEffect o :: reads.map EvKind.access) ?_)) (fun _ h => by cases h)
           (fun i hi => by rw [mode] at hi; cases hi)
         intro k hk
@@ -1006,7 +1024,7 @@ theorem strandStep (rows : RowsStayLocalIn c env last) (old : Places m) {x : Str
     split at run
     · rename_i a write
       obtain ⟨f, fs, frames⟩ := waiting_frames ok mode fun h => h.1
-      exact resumes here old.roots active ok frames pending (hs := st.holding) (ro := st.readOnly) run
+      exact resumes (ids := []) here old.roots active ok frames pending (hs := st.holding) (ro := st.readOnly) run
         ((Soft.quiet (.emit m st.id [.hostResume k] (by simp [Kind]))).trans
           (.quiet (.write (.inl (fits.2.1.redirect ok.safe)) (fits.2.2.2 v rfl) write)))
         (fun _ h => by cases h) (fun i hi => by rw [show st.mode = _ from mode] at hi; cases hi)
@@ -1044,7 +1062,6 @@ theorem produced (rows : RowsStayLocalIn c env last) (old : Places m) {x : Stran
     unfold Machine.originOf
     rw [get]
   rw [origin]
-  dsimp only at run
   split at run <;> try contradiction
   rename_i b made
   unfold produce at made
@@ -1056,7 +1073,7 @@ theorem produced (rows : RowsStayLocalIn c env last) (old : Places m) {x : Stran
     cases made
     have wrote := Quiet.hostWrites (st := x) (fun p hp => (fits.2.2.1 p hp).redirect ok.safe) values hw
     have q : Quiet x.origin [] m u := .trans (.emit _ _ _ (by simp [Kind])) wrote
-    refine settle ⟨x, get⟩ old.roots (Option.some.inj run).symm (.quiet q.mark) (fun _ h => by cases h) rfl
+    refine settle (ids := []) ⟨x, get⟩ old.roots (Option.some.inj run).symm (.quiet q.mark) (fun _ h => by cases h) rfl
       ⟨ok.result, ok.redirects, ok.frames, ok.pending, fits.1, fits.2.1, fits.2.2.1, ?_⟩ (fun i hi => .inl ?_)
       (fun h => by rw [show x.completed = true from h] at live; cases live)
     · intro z hz
@@ -1079,7 +1096,7 @@ theorem one (rows : RowsStayLocalIn c env last) {src : StepSource} (reach : Reac
     obtain ⟨_, _, raw⟩ := stepBy_next step
     obtain ⟨_, ⟨x, get, active⟩, _⟩ := stepStrand_next_shape raw
     have left := strandStep rows old reach get step after
-    exact ⟨left.places old get (foundId get) rfl active tended, left.trace⟩
+    exact ⟨left.places old get (show x.id = s from foundId get) rfl active tended, left.trace⟩
   | host s =>
     cases get : m.strand? s with
     | none =>
@@ -1090,7 +1107,7 @@ theorem one (rows : RowsStayLocalIn c env last) {src : StepSource} (reach : Reac
       cases step
     | some x =>
       obtain ⟨active, left⟩ := produced rows old reach get step after
-      exact ⟨left.places old get (foundId get) rfl active tended, left.trace⟩
+      exact ⟨left.places old get (show x.id = s from foundId get) rfl active tended, left.trace⟩
   | terminate =>
     have run := step
     simp only [stepAt] at run
@@ -1104,7 +1121,7 @@ theorem one (rows : RowsStayLocalIn c env last) {src : StepSource} (reach : Reac
       cases run
       exact ⟨rfl, rfl⟩
     refine ⟨unmoved same.2 (by rw [same.1]; exact old.roots) old tended, [], ⟨_, trace, fun e he => ?_⟩,
-      fun _ h => by cases h⟩
+      fun _ h => (by cases h)⟩
     cases List.mem_singleton.mp he
     trivial
 
@@ -1139,7 +1156,7 @@ theorem atStart (c : C) : Places (Machine.start c : Machine P) ∧ Tended (Machi
     refine ⟨⟨fun _ h => (by cases h), fun _ h => (by cases h)⟩, fun _ h => (by cases h), ?_, none_owed, trivial⟩
     intro g hg
     obtain rfl := List.mem_singleton.mp hg
-    exact ⟨self _, rfl, fun _ h => by cases h, fun _ h => by cases h⟩
+    exact ⟨self _, rfl, fun _ h => (by cases h), fun _ h => (by cases h)⟩
   · obtain ⟨_, rfl⟩ := only x st h
     cases done
 
