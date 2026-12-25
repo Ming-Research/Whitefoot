@@ -53,6 +53,7 @@ paths = [
   ":(glob)compiler/tests/**",
   ":(glob)tests/conformance/cases/**",
   "tests/conformance/manifest.jsonl",
+  "tests/conformance/annotations.jsonl",
   ":(glob)tests/conformance/next/**",
   "tests/conformance/test_runner.py",
   ":(glob)tests/codegen/**",
@@ -68,6 +69,7 @@ paths = [
 # ledger (AGENTS.md, "Specification and test integrity").
 expected = [
   "tests/conformance/manifest.jsonl",
+  "tests/conformance/annotations.jsonl",
   ":(glob)tests/conformance/next/ledger/**",
 ]
 

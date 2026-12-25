@@ -1189,7 +1189,7 @@ theorem originsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   set := fun h _ hid _ _ _ _ _ _ => h.set hid
   emit := fun h _ _ => h.same (Machine.emit_strands _ _ _)
   ended := fun h => h.same rfl
-  drop := fun h _ => h.same rfl
+  drop := fun h _ _ => h.same rfl
   write := fun h ok _ => h.same (lifecycleWrite_strands ok)
   counts := fun h _ _ _ _ => h.same rfl
   call := fun h _ _ => h.same (by rw [OwnStep.setCounts_strands, Machine.emit_strands] <;> rfl)
