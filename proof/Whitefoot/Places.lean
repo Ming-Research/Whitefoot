@@ -1274,13 +1274,23 @@ theorem Sparse.fits_get {fit : Owned → List Path → Bool}
       | vacant | full => exact ⟨_, rfl, h.1⟩
     · exact Sparse.fits_get d tail (start + gap + 1) _ h.2
 
+/-- Whether a type is that of a keyed storage's entries [MAP-1]: an enum of an
+empty variant and one with a payload, the values an entry can store
+(`Sparse.pack`). -/
+def TypeCells.entryType (tc : TypeCells Ty) (e : Ty) : Bool :=
+  match tc.variants e with
+  | [[], _ :: _] => true
+  | _ => false
+
 /-- Whether a value has the shape of type `t`, over the parts the derived
 walk visits, but at the machine paths `ps` under it, which may hold anything
 or nothing: a primitive holds a scalar, a type that names an object a handle,
 a storage a window of [WIN-1]'s shape (`windowShapedExcept`) whose
 initialized slots fit its element type, an enum the payload fields of the
-variant its discriminant selects, and a struct its fields, each part present
-and fitting its type. Within a storage only a slot's path, or a path under
+variant its discriminant selects, in place, since only a box is an allocation
+of its own [STOR-8], and a struct its fields, each part present and fitting
+its type. A map's element type is an entry's (`TypeCells.entryType`), so every
+value that fits it can be stored as one. Within a storage only a slot's path, or a path under
 a slot, exempts: a path at the slots component or at a descriptor word
 exempts nothing, neither being a typed position (`typeAtPath`), while a
 place's fit (`exemptUnder`) exempts every place under a hole. The fuel is
@@ -1295,7 +1305,7 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
     | .unit => tc.primitive t
     | .handle _ => tc.handle t
     | .keyed _ => false
-    | .agg _ tag parts =>
+    | .agg heap tag parts =>
       !tc.primitive t && !tc.handle t && (tc.entryView t).isNone &&
       (match tc.elem t with
        | some e =>
@@ -1303,7 +1313,7 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
          if tc.keyed t then
            match parts with
            | .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed s) .nil))) =>
-             decide (0 ≤ cap) && fitsF tc n e (.agg false 0 .nil) [] &&
+             decide (0 ≤ cap) && tc.entryType e && fitsF tc n e (.agg false 0 .nil) [] &&
                Sparse.fits (fitsF tc n e) sl s 0
            | _ => false
          else windowShapedExcept tc t v (fun j => (pathsUnder sl j).contains []) &&
@@ -1317,7 +1327,7 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
              parts.wordsOnly && (Prelude.KeySet.ofOwned v).isSome
            else partsFitF (fitsF tc n) ps 0 (tc.fields t) parts
          | vs =>
-           match vs[tag]? with
+           !heap && match vs[tag]? with
            | some fs => partsFitF (fitsF tc n) ps 0 fs parts
            | none => false)
 

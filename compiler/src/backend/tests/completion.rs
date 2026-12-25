@@ -912,4 +912,18 @@ fn frame_record_sizes_are_the_runtime_s_own() {
         defined("WF_SHARED_STATE_OFFSET"),
         crate::backend::SHARED_STATE_OFFSET
     );
+    for (name, flag) in [
+        ("WF_TABLE_READS", crate::backend::TABLE_READS),
+        ("WF_TABLE_STAYS_ABSENT", crate::backend::TABLE_STAYS_ABSENT),
+        ("WF_TABLE_PRESENT_ONLY", crate::backend::TABLE_PRESENT_ONLY),
+        ("WF_TABLE_FIRST", crate::backend::TABLE_FIRST),
+    ] {
+        let defined = format!("{name} = {flag}");
+        assert!(
+            crate::COMPLETION_BRIDGE_HEADER
+                .lines()
+                .any(|line| line.trim().trim_end_matches(',') == defined),
+            "bridge.h defines {defined}"
+        );
+    }
 }

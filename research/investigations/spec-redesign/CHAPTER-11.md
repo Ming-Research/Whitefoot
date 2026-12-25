@@ -92,6 +92,13 @@ How chapter 11 gives each row, in the rows' order:
 
 ## The map's ambiguous ids
 
+ENT-5, ENT-6 and MSR-4 retire in part and their other lines merge into OP-17,
+so the check counts them as ambiguous too (`spec/next/README.md`): a case that
+cites one names OP-17 only where it exercises an operation row. RANGE-3 is
+split by its counted lines: the owed sites to REL-3, the derivation to DER-1,
+the fixed steps and the two ceilings to DER-2, and the rejection of a fact not
+established to REL-6.
+
 Chapter 11 split DIAG-2 lines 22 to 24 between CALL-6 and STATE-5, and
 INV-1's header lines between STATE-5 and STATE-2, so DIAG-2, INV-1, FN-8,
 FN-9, TYPE-11 and RANGE-1 each have several destinations, and a case that
@@ -111,6 +118,9 @@ cites one needs a ledger entry whose `rules` names the ids it exercises
 | a postcondition at a call, a recursive component, a contradictory contract | CALL-6 |
 | a certificate's steps, their fold and their count | PRF-1 |
 | a named instance in a certificate | PRF-2 |
+| the bounds, value or relation an operation's result has | OP-17 |
+| where an instance is owed or assumed | REL-3 |
+| a fact not derived where it is owed | REL-6 |
 | an invariant a part carries | INV-2 |
 
 ## The grammar for S2
@@ -125,59 +135,69 @@ of CONST-1 in chapter 6. The construct table's
 ## Sources that use the retired step forms
 
 Chapter 11 retires a decimal multiplicity (`use 2 times (...)`), a bare name
-premise (`use length_lo;`) and a multiplied name (`use n times name(...)`).
-These sources use them, and change with the switch's verdicts, most by
-deleting the step or by a lemma `use (...)` before it:
+premise (`use length_lo;`) and a multiplied name (`use n times name(...)`). A
+step in the new forms is needed only where the basis [DER-3] does not decide
+the target without it, since a certificate with steps is redundant otherwise
+[PRF-1]. The new steps below are read from the draft; the switch confirms each
+by running it. This command finds the sources, outside the conformance cases,
+the archived and the frozen records:
 
-- `lib/std/collections/priority_queue/priority-queue.wf` line 145;
-- `lib/std/collections/vector/grow-vector.wf` lines 133 and 135;
-- `tests/programs/compute/bfs.wf` lines 40 and 121;
-- `tests/programs/compute/radix_scatter.wf` lines 106, 110, 175, 197, 198,
-  201, 202 and 215;
-- 34 conformance cases with 53 such steps: `gram4-neg-multiplied-use-relation-bare`
-  and `gram4-neg-typed-multiplicity` (T8), six `inv1-*` and nineteen `prf1-*`
-  (T3), five `msr4-*` (T1) and two `op5-*` (T5), found by `grep -E '\buse ([0-9]+ times|[a-z_][a-z0-9_]*;|[a-z_0-9]+ times [a-z_][a-z0-9_]*)'`
-  over `tests/conformance/cases`.
+```sh
+git grep -nP '\buse ([0-9]+ times|[a-z_][a-z0-9_]*;|[a-z_0-9]+ times [a-z_][a-z0-9_]*)' -- \
+  lib tests/programs docs compiler spec/next
+```
 
-Two later cases, `wait3-neg-pending-target-before-step` and
-`wait3-neg-joined-target-before-step`, use `use 0 times (...)` to distinguish
-target formation from step formation. Under the active grammar the first
-fails at the pending read (INV-1), the second at the step (PRF-1). The
-draft's GRAM-4 rejects both at the decimal before either semantic judgment.
-The syntax comparison reads GRAM-4 among INV-1's destinations in
-`spec/next/rules/10.tsv` for the first case. Only the second needs a line
-in `proof/Whitefoot/waiting.txt` because PRF-1 maps to PRF-1 alone.
-At the switch, use a step the draft parses with a semantic
-formation error to preserve the order check.
+| Place | Today | At the switch |
+| --- | --- | --- |
+| `lib/std/collections/vector/grow-vector.wf` 132 to 136, `pair` | `use length_lo;`, `use (2_u64 * half <= removed);`, `use 2 times (offset < half);` | no steps: the header's bound, the binder's range and the `/` row's `2 * half <= removed` [OP-17] are linear facts of the state |
+| `lib/std/collections/priority_queue/priority-queue.wf` 143 to 146, `children` | `use (2_u64 * parents <= count);`, `use 2 times (at < parents);` | no steps, for the same reason |
+| `tests/programs/compute/bfs.wf` 39 to 41 and 120 to 122, `row_end` | `use 4 times (vertex + 1_u64 <= count);` | no steps: `end` and `covered` are linear in `vertex` and `count` |
+| `tests/programs/compute/radix_scatter.wf` 105 to 108, `low_room` | `use 256 times (first + 1_u64 <= blocks);` and a comparison | no steps: linear in the requirement and `first < blocks` |
+| the same, 109 to 112, `high_room` | the same | no steps |
+| the same, 174 to 176, `block_start` | `use 256 times (block <= full_blocks);` | no steps |
+| the same, 196 to 199, `low_capacity` | `use low_bound;`, `use 256 times (block <= blocks);` | no steps |
+| the same, 200 to 203, `high_capacity` | `use high_bound;`, `use 256 times (block <= blocks);` | no steps |
+| the same, 214 to 216, `chunks_fit_capacity` | `use 256 times (chunks.inner.len <= blocks);` | no steps |
+| `docs/guide/language-tour.md` 748 to 752 and the sentence at 757 | `use 2 times base_p;`, `use 3 times base_q;`, `use 4 times base_r;` | an example whose target the basis does not decide, since this one is linear in the requirements; the sentence then explains a comparison step |
+| `compiler/src/driver/draft_rules/tests/contract_subscript_corners.rs` 420 | `use 2 times (0_u64 <= {read});` | `use (0_u64 <= {read});` |
+| `compiler/src/driver/draft_rules/tests/contract_subscript_corners.rs` 421 | `use low;` | `use (0_u64 <= {read});` |
+| `compiler/src/driver/draft_rules/tests/nested_subscripts.rs` 228 | `use low;` | the row goes: the comparison step it would become is the row above it |
+| `compiler/src/driver/draft_rules/tests/relation_subscripts.rs` 119 | `use 2 times (p < k);` | stays: it asks that the draft judges the retired step |
+| `compiler/src/driver/pinned_repairs/kind_coverage.rs` 1899 | `use 3 times pair_bound;` | no steps, since the basis decides the target [DER-3]; the rejection it repairs, a factor of one, goes with the decimal |
+| `compiler/src/driver/pinned_repairs/selector_scope.rs` 70 | `use 3 times first;` | goes with the rejection it shows, a header invariant named after its loop, which PRF-2 now gives of a range invariant |
+| `compiler/src/driver/pinned_repairs/selector_scope.rs` 97 | `use 3 times (a <= b);` | no steps, since the basis decides the target [DER-3] |
+| `compiler/src/driver/tests.rs` 1801 | `use missing;` | `use missing(value);`, reject PRF-2 |
+| `compiler/src/resolution/tests.rs` 1136 | `use 3 times {spelling};` | goes: no step names a scalar invariant |
+| `compiler/src/resolution/tests.rs` 1577 | `use ceiling;` | goes: no step names a scalar invariant, and PRF-2 gives a range invariant's scope |
+| `compiler/src/resolution/tests.rs` 1581 | `use repeated;` | goes: no step names a scalar invariant, and PRF-2 gives a range invariant's scope |
+| `compiler/src/resolution/tests.rs` 1644 | `use same;` | goes: no step names a scalar invariant, and PRF-2 gives a range invariant's scope |
+| `compiler/src/resolution/tests.rs` 1737 | `use ceiling;` | goes: no step names a scalar invariant, and PRF-2 gives a range invariant's scope |
+| `compiler/src/resolution/tests.rs` 1750 | `use stable;` | goes: no step names a scalar invariant, and PRF-2 gives a range invariant's scope |
+| `compiler/src/semantic/kernel/certificate/recording.rs` 79 | `use 2 times (..);` | the comment goes with the variant it describes |
+| `compiler/src/semantic/tests/kernel_certificate.rs` 930 | `use 2 times (p < k);` | stays while the recording keeps the variant, then goes with it |
+| `compiler/src/semantic/tests/kernel_derive/redundancy.rs` 438 | `use 2 times (value <= limit);` | `use (value <= limit);` |
+| `compiler/src/semantic/tests/kernel_permission.rs` 2216 | `use 3 times (first + second <= first_limit + second_limit);` | `use (first + second <= first_limit + second_limit);` |
+| `compiler/src/semantic/tests/loop_permission.rs` 1003 | `use 4 times (limit <= spare);` | `use (limit <= spare);` |
+| `compiler/src/semantic/tests/permission/spawns.rs` 222 | `use 0 times (pending^.len >= 0_u64);` | `use (pending^.len >= 0_u64);` |
+| `compiler/src/semantic/tests/range_ordinary.rs` 217 | `use 2 times valid(i);` | goes with the active checker; GRAM-4 refuses a multiplied name |
+| `compiler/src/syntax/parser/finalize/tests/canonical.rs` 641 | `use 2 times (left <= right);`, `use earlier;` | `use (left <= right);` and `use earlier(left);` |
+| `compiler/src/syntax/parser/finalize/tests/canonical.rs` 643 | `use 2 times ( left <= right );`, `use earlier;` | the same steps, laid out loosely |
+| `compiler/src/syntax/parser/tests.rs` 715 | `use limit;` | `use prefix(first);` |
+| `compiler/src/syntax/parser/tests.rs` 722 | `use 2 times (0_i32 <= 0_i32);` | `use two times (0_i32 <= 0_i32);` |
+| `compiler/src/syntax/parser/tests.rs` 891 | `use 2 times (left <= right);`, `use prior_order;` | `use (left <= right);` and `use prior_order(left);` |
+| `compiler/src/semantic/tests/source_proofs.rs` 153, 938, 939, 940, 1201, 1211, 1250, 1319, 1498, 1509, 1568, 1569, 1613, 1656, 1668, 1702 | decimal multiplicities and bare names | they go with the active checker's proof walk, whose tests these are |
 
-`histogram.wf`, `prefix.wf` and `stencil.wf` multiply by a named value, a form
-that stays.
+Left as they are: `docs/articles/proofs-by-hand.md` 256, whose article names
+the compiler revision its programs were checked with, and the prose matches in
+`compiler/src/semantic/entailment/state.rs` and
+`compiler/src/semantic/check/acceptance.rs`. `histogram.wf`, `prefix.wf` and
+`stencil.wf` multiply by a named value, a form that stays.
 
-The same `grep` over the rest of the repository finds three further kinds of
-source:
-
-- `docs/guide/language-tour.md` lines 749 to 751 (`use 2 times base_p;`,
-  `use 3 times base_q;`, `use 4 times base_r;`) and the sentence at line 757
-  that explains them. The corpus group of `make check` compiles the guide's
-  examples, so the guide changes with the switch. Reading DER-1 and DER-3,
-  the example's target `2 * p + 3 * q + 4 * r <= ...` is decided by the basis
-  from the three requirements, so its certificate would be redundant; the
-  example needs a target the basis does not decide, not only the new
-  spelling.
-- `docs/articles/proofs-by-hand.md` line 256 (`use 3 times pair;`). The
-  article names the compiler revision its programs were checked with
-  (line 296, commit `da368080f`), so it stays as written.
-- nine test files of the compiler embed sources with these forms, 33 lines in
-  all: `compiler/src/semantic/tests/source_proofs.rs`,
-  `compiler/src/resolution/tests.rs`, `compiler/src/syntax/parser/tests.rs`,
-  `compiler/src/syntax/parser/finalize/tests/canonical.rs`,
-  `compiler/src/driver/pinned_repairs/selector_scope.rs`,
-  `compiler/src/driver/pinned_repairs/kind_coverage.rs`,
-  `compiler/src/driver/tests.rs`,
-  `compiler/src/semantic/tests/loop_permission.rs` and
-  `compiler/src/semantic/tests/range_ordinary.rs`. They change with the
-  parser (S2's grammar) and the checker they test; the grep's two other
-  compiler matches are prose, a comment and a repair message.
+The same pattern finds 38 conformance case sources, `gram4-neg-*` among them, which
+reject at GRAM-4 already. Each of the others has a line in
+`tests/conformance/next/`, and `T3-TARGETS.md` (section 9) says what each asks
+and what replaces it. The new cases in `tests/conformance/next/cases/` write
+none.
 
 ## For C12
 

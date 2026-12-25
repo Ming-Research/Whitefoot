@@ -21,6 +21,11 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2026-12-23 a context's next step no longer depends on every block ending
+
+Rules: changed WAIT-2
+
+Summary: WAIT-2 promised both a context's next step and a begun atomic statement's effect only while every guard and block ends, so one block that loops for ever withdrew the promise from every context, those that share nothing with it included. The promise is now two sentences. While at most as many contexts as the runtime has drivers never reach their completion or a wait, each context that does not wait, or whose wait has been answered, takes its next step whether or not every block ends. A begun atomic statement whose guard is absent or true from some point on takes effect while, in addition, every guard and block ends, as before. No verdict changes. Selection ground: a statement that waits for a map's entries, a whole map or a later object now gives its thread back, so an endless block no longer uses up the threads of contexts that do not wait for it; the statements' half keeps its premise, which a later rule that every loop in an atomic block is proved to end would discharge (#1887). The draft in `spec/next/` states the same split.
 ## 2026-12-23 forming a segment reference reads the length it captures
 
 Rules: changed REF-4, OP-4, EFF-2
