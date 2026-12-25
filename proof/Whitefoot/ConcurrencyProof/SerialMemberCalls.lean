@@ -620,6 +620,10 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     exact inv
   have invM := FrameStep.inv_reaches run.pair.inside.reaches (FrameStep.inv_start c)
   have invN := FrameStep.inv_reaches h.stage.reach (FrameStep.inv_start c)
+  have rowInvM : FrameStep.Inv (ReplaySteps.rowMachine m y.id below (evs'.map (RowEvent.onStack o.site x.id))) :=
+    (FrameStep.Rel.row (FrameStep.Rel.refl (s := y.id) invM) rowM).now
+  have rowInvV : FrameStep.Inv (ReplaySteps.rowMachine o.varied v.id alone evs') :=
+    (FrameStep.Rel.row (FrameStep.Rel.refl (s := v.id) invV) rowV).now
   have fresh : (f.origin, (n.counts f.origin).acts) ≠ (x.id, 0) := fun eq =>
     (FrameStep.Rel.refl (s := x.id) invN).freshCall f.origin (by rw [eq]; exact first_live h)
   have acts : (fun a => a ∈ x.activations ∨
@@ -649,9 +653,7 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     rw [ReplaySteps.rowMachine_store, ReplaySteps.rowMachine_store]
     exact beside
   obtain ⟨log', logs, stores⟩ := turned_beside (t := { y with steps := y.steps + 1 })
-    (t' := { v with steps := v.steps + 1 }) (near h) (FrameStep.Rel.row (FrameStep.Rel.refl (s := y.id) invM) rowM).now
-    (FrameStep.Rel.row (FrameStep.Rel.refl (s := v.id) invV) rowV).now
-    beside' sites
+    (t' := { v with steps := v.steps + 1 }) (near h) rowInvM rowInvV beside' sites
     ((countsM _ _ _).trans (countsV _ _ _).symm) origin (by rw [countsV]; exact fresh)
     (by rw [activations_held, frames]; exact List.mem_append_left _ List.mem_cons_self) (over_first h frames)
     (fun d hd => ((reached d (dests d hd)).trans (congrArg (o.site.onStack x.id) (reachedV d).symm)).symm)
