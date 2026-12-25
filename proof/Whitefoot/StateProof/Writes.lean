@@ -236,7 +236,7 @@ theorem write_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {roo
     ∃ u, CoversUnder σ (st.perform (.write root place w ver)) a' u ∧ ActOutput st (.write root place w ver) v u := by
   have wf := wellFormed_iff.1 hw
   have hS := (perform_addsWF laws wf _ hf).2
-  obtain ⟨p, c, _, hp, hg, hput, hsame, hattr, hapart, htyped⟩ := hact
+  obtain ⟨p, c, _, hp, hg, hput, hsame, hattr, hapart, htyped, _⟩ := hact
   simp only [Act.formedIn, Bool.and_eq_true] at hf
   obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, _⟩, hrooted⟩ := hf
   have hn := fresh_name h1
@@ -801,7 +801,7 @@ theorem through_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {r
     ∃ u, CoversUnder σ (st.perform (.through ref place w ver)) a' u ∧
       ActOutput st (.through ref place w ver) v u := by
   have wf := wellFormed_iff.1 hw
-  obtain ⟨t, p, c, htm, hsel, hone, _, hp, hg, hput, hsame, hattr, hapart, htyped⟩ := hact
+  obtain ⟨t, p, c, htm, hsel, hone, _, hp, hg, hput, hsame, hattr, hapart, htyped, _⟩ := hact
   simp only [Act.formedIn, Bool.and_eq_true] at hf
   obtain ⟨⟨⟨⟨⟨⟨h1, _⟩, h3⟩, h4⟩, h5⟩, hrooted⟩, _⟩ := hf
   have hrefh : st.has (st.canon ref) = true := has_of_isVal h1

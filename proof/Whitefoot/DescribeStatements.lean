@@ -1,5 +1,6 @@
 import Whitefoot.SafetyPremises
 import Whitefoot.StateReading
+import Whitefoot.RowPrefix
 
 /-!
 # The pieces that say symbolic execution describes real execution (part L8)
@@ -18,7 +19,7 @@ what each takes and who proves it.
    of its edge, a stop for a reason of an operation's is a run up to a site
    that is undefined, which acceptance excludes, each live reference has one
    selected target, and what the clauses read is there. `RowActsStatements.lean`
-   divides the first and the third into parts (#1998 to #2001), and the last
+   divides the first and the third into parts (#1998, #2000, #2001, #2009, #2010), and the last
    is #2002.
 3. `EntriesAndReturns` (#1912): an activation begins, and goes on after a
    call, as the entry and the continuation say.
@@ -34,7 +35,9 @@ header. `SymChain` is that way, and `Settles` what separates its last arrival
 from the machine's, which other strands and the releases of a scope's end
 change. Each piece speaks of every way between two points that ends at the
 machine's arrival (`OnTheWay`), so that the pieces need not name one between
-them.
+them. No machine holds the arrivals on it, so the way names the trace whose
+references they count as valid (`Moment`): the ends and releases of a scope a
+row leaves come after them.
 
 Where a piece needs what another concludes, it takes that piece's statement,
 and none states the condition again.
@@ -88,9 +91,10 @@ inductive SymStep (c : C) (derives : State σ → Obligation → Bool) :
       SymStep c derives p a prior q a' (FromInput (st.applyAll acts) a' out)
 
 /-- A call's return, from the point that makes the call to its continuation:
-what `SymRun.continuation` asks beside the run at the call. -/
+what `SymRun.continuation` asks beside the run at the call. `ended` is the
+history the call ended with, before the acts that take its result. -/
 inductive SymReturn (c : C) (derives : State σ → Obligation → Bool) :
-    P → ArrivalAt σ → (SValuation → Prop) → P → ArrivalAt σ → (SValuation → Prop) → Prop
+    P → ArrivalAt σ → (SValuation → Prop) → σ.History → P → ArrivalAt σ → (SValuation → Prop) → Prop
   | mk (q p : P) (before after : List (Act σ)) (info : CallInfo σ) (st : State σ) (a a1 a2 a' : ArrivalAt σ)
       (prior args out : SValuation → Prop) (params : List (RootEntry σ.toRelSetting))
       (result : RootEntry σ.toRelSetting) :
@@ -103,15 +107,24 @@ inductive SymReturn (c : C) (derives : State σ → Obligation → Bool) :
       InvariantsAtReturn σ info (returnFrame σ params result a1.store a2.store a2.history) →
       ActsTaken σ (callContinuation σ (st.applyAll before) info) after a2 a'
         (FromCall (st.applyAll before) info a1 a2 result.held args) out →
-      SymReturn c derives p a prior q a' out
+      SymReturn c derives p a prior a2.history q a' out
 
-/-- The transfers from one point to another, none or several. -/
-inductive SymChain (c : C) (derives : State σ → Obligation → Bool) :
+/-- The transfers from one point to another, none or several, `passes` holding
+of each point after the first and the arrival there. -/
+inductive SymChain (c : C) (derives : State σ → Obligation → Bool) (passes : P → ArrivalAt σ → Prop) :
     P → ArrivalAt σ → (SValuation → Prop) → P → ArrivalAt σ → (SValuation → Prop) → Prop
-  | nil (p : P) (a : ArrivalAt σ) (inputs : SValuation → Prop) : SymChain c derives p a inputs p a inputs
+  | nil (p : P) (a : ArrivalAt σ) (inputs : SValuation → Prop) : SymChain c derives passes p a inputs p a inputs
   | cons (p q r : P) (a b d : ArrivalAt σ) (before here after : SValuation → Prop) :
-      SymStep c derives p a before q b here → SymChain c derives q b here r d after →
-      SymChain c derives p a before r d after
+      SymStep c derives p a before q b here → passes q b → SymChain c derives passes q b here r d after →
+      SymChain c derives passes p a before r d after
+
+theorem SymChain.mono {c : C} {derives : State σ → Obligation → Bool} {ok ok' : P → ArrivalAt σ → Prop}
+    (weaker : ∀ p a, ok p a → ok' p a) {p q : P} {a b : ArrivalAt σ} {before after : SValuation → Prop}
+    (way : SymChain c derives ok p a before q b after) : SymChain c derives ok' p a before q b after := by
+  induction way with
+  | nil p a inputs => exact .nil p a inputs
+  | cons p q r a b d before here after step holds _ ih =>
+    exact .cons p q r a b d before here after step (weaker q b holds) ih
 
 /-- The arrival `a'` at a point is the arrival `a` there, but for what other
 sources and the releases of a scope's end changed since: the entry store and
@@ -260,7 +273,7 @@ abbrev Run (src : SourceProgram) (p : SPt) (a : ArrivalAt (R.setting src)) (inpu
 /-- The transfers of the program's symbolic code from one point to another. -/
 abbrev Way (src : SourceProgram) (p : SPt) (a : ArrivalAt (R.setting src)) (before : SValuation → Prop)
     (q : SPt) (b : ArrivalAt (R.setting src)) (after : SValuation → Prop) : Prop :=
-  SymChain (R.symbolic src) (R.derives src) p a before q b after
+  SymChain (R.symbolic src) (R.derives src) (fun _ _ => True) p a before q b after
 
 /-- The records of the arrivals of an execution, up to its newest machine. -/
 def recordsOf (src : SourceProgram) (ms : List (Machine SourcePt)) : Option (ArrivalState SourcePt) :=
@@ -290,9 +303,94 @@ def AtMachine (src : SourceProgram) (ms : List (Machine SourcePt)) (act : ActId)
   ∃ n ∈ ms, a.store = n.store ∧ a.history = R.history src n.trace ∧
     a.place = placesAt a.entry [] act referentBinding
 
+end Reader
+
+/-! ### The machine in which a call ended -/
+
+/-- The row by which activation `act` of strand `s` left the machine `made`
+for a call: the last machine before the newest at which the activation
+executed a row next, and what that row ended with, `c` its control. -/
+structure CallRow (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+    (act : ActId) (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt)
+    (strand : Strand SourcePt) (store : Store) (events : List RowEvent) (c : Control SourcePt) : Prop where
+  before : (made :: earlier) <:+ prior
+  ready : Ready made s g
+  own : g.act = act
+  last : ∀ n later, (n :: later) <:+ prior → earlier.length < later.length → ∀ g', g'.act = act → ¬ Ready n s g'
+  running : made.strand? s = some strand
+  row : execRow strand.reach (Code.rowAt (R.code src) g.point g.act) made.store [] = .ok store events c
+
+/-- Frame `h` returned `rs` from strand `s`, `under` being the strand then:
+its last row was executed at the machine `n`, with `later` before it. `atEnd` is
+the machine after that row's events (`Machine.afterRow`): what the row itself
+did is in it, as of a row that returns what a call it makes in place gives, and
+the end of the activation's bindings, which its control makes next, is not. -/
+structure FrameReturns (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+    (under : Strand SourcePt) (n : Machine SourcePt) (later : List (Machine SourcePt)) (h : Frame SourcePt)
+    (rs : List Owned) (atEnd : Machine SourcePt) : Prop where
+  before : (n :: later) <:+ prior
+  ready : Ready n s h
+  running : n.strand? s = some under
+  row : ∃ store events,
+    execRow under.reach (Code.rowAt (R.code src) h.point h.act) n.store [] = .ok store events (.ret rs) ∧
+      atEnd = n.afterRow s store events
+
+/-- The callee of a call that ran a body in the strand `s` of its caller, at
+its end (`FrameReturns`): it returns to the activation `caller`, after the call,
+which `earlier` has before it. -/
+structure CalleeEnds (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+    (caller : ActId) (earlier : List (Machine SourcePt)) (h : Frame SourcePt) (rs : List Owned)
+    (atEnd : Machine SourcePt) : Prop where
+  returns : ∃ under n later below callers, FrameReturns R src prior s under n later h rs atEnd ∧
+    earlier.length < later.length ∧ under.frames = h :: below :: callers ∧ below.act = caller
+
+/-- Each reference parameter of a return's frame is at the binding that keeps
+what its callee was passed (`entryName`), so a postcondition reads that
+reference though the body assigned the parameter another [MSR-3]. -/
+def ParametersAtEntry {σ : RelSetting} (act : ActId) (params : List (RootEntry σ)) : Prop :=
+  ∀ e ∈ params, (∀ w, e.held ≠ .owned w) → e.root = .binding act (entryName e.name)
+
+/-- `atEnd` is the machine in which the call that a row ended with control `c`
+made has ended, whose history the return has and whose store its clauses read
+through the parameters `params`.
+
+- `body`: the callee ran in the caller's strand, and its last row was executed.
+- `joined`: the call was started [WAIT-3], and the row joins it by its
+  destination: the last row of the strand it ran in was executed.
+- `inPlace`: the row carried the call out, and its own events were made. -/
+inductive CallEnds (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+    (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
+    (events : List RowEvent) (params : List (RootEntry (R.setting src).toRelSetting)) (atEnd : Machine SourcePt) :
+    Control SourcePt → Prop
+  | body (entry : SourcePt) (passed : List (String × Held)) (dests : List Place) (resume : SourcePt)
+      (h : Frame SourcePt) (rs : List Owned) :
+      CalleeEnds R src prior s g.act earlier h rs atEnd → ParametersAtEntry h.act params →
+      CallEnds R src prior s made earlier g store events params atEnd (.call entry passed dests resume)
+  | joined (dest : Place) (next : SourcePt) (t : StrandId) (under : Strand SourcePt) (n : Machine SourcePt)
+      (later : List (Machine SourcePt)) (h : Frame SourcePt) (rs : List Owned) :
+      t ∈ g.children → FrameReturns R src prior t under n later h rs atEnd → under.frames = [h] →
+      under.resultTo = some dest → ParametersAtEntry h.act params →
+      CallEnds R src prior s made earlier g store events params atEnd (.joinOne dest next)
+  | inPlace (c : Control SourcePt) :
+      (∀ entry passed dests resume, c ≠ .call entry passed dests resume) → (∀ dest next, c ≠ .joinOne dest next) →
+      atEnd = made.afterRow s store events →
+      CallEnds R src prior s made earlier g store events params atEnd c
+
+namespace Reader
+
+variable (R : Reader)
+
+/-- A call that activation `act` of strand `s` made at the point `p` ended with
+the history `ended`: that of the machine in which it ended (`CallEnds`). -/
+def CallEnded (src : SourceProgram) (s : StrandId) (act : ActId) (ms : List (Machine SourcePt)) (p : SPt)
+    (ended : (R.setting src).History) : Prop :=
+  ∃ prior made earlier g strand store events c atEnd,
+    prior <:+ ms ∧ CallRow R src prior s act made earlier g strand store events c ∧ SPt.of g.point = p ∧
+    CallEnds R src prior s made earlier g store events [] atEnd c ∧ ended = R.history src atEnd.trace
+
 /-- A symbolic run of activation `act` of strand `s` that reads the execution
 `ms`: it begins at an activation's entry in one of its machines, goes on by
-transfers and returns, each reaching a run (`Run`), and changes by other
+transfers and returns (`CallEnded`), each reaching a run (`Run`), and changes by other
 sources (`SymRun.others`) only to the reading of a machine at which the strand
 executes the activation's row next. A run in general may change to any
 arrival its state reads alike, one no machine holds among them; this one
@@ -308,8 +406,9 @@ inductive Traced (src : SourceProgram) (s : StrandId) (act : ActId) :
       Traced src s act ms p a before → SymStep (R.symbolic src) (R.derives src) p a before q b after →
       R.Run src q b after → Traced src s act ms q b after
   | returned (ms : List (Machine SourcePt)) (p q : SPt) (a b : ArrivalAt (R.setting src))
-      (before after : SValuation → Prop) :
-      Traced src s act ms p a before → SymReturn (R.symbolic src) (R.derives src) p a before q b after →
+      (before after : SValuation → Prop) (ended : (R.setting src).History) :
+      Traced src s act ms p a before → SymReturn (R.symbolic src) (R.derives src) p a before ended q b after →
+      R.CallEnded src s act ms p ended →
       Traced src s act ms q b after
   | later (m : Machine SourcePt) (ms : List (Machine SourcePt)) (p : SPt) (a : ArrivalAt (R.setting src))
       (inputs : SValuation → Prop) :
@@ -371,22 +470,69 @@ def Described (src : SourceProgram) (env : Env) : List (Machine SourcePt) → Pr
 def DescribedBefore (src : SourceProgram) (env : Env) (prior : List (Machine SourcePt)) : Prop :=
   ∀ ms, ms <:+ prior → R.Described src env ms
 
+/-- Strand `s` runs in activation `act` at a machine, whatever it still owes. -/
+def RunsIn (m : Machine SourcePt) (s : StrandId) (act : ActId) : Prop :=
+  ∃ st g callers, m.strand? s = some st ∧ st.mode = .run ∧ st.frames = g :: callers ∧ g.act = act
+
+/-- The trace `t` the arrivals on the way to frame `f` read, and the bindings
+`ends` that leave scope on that way: what the row the activation left its last
+point by did is in the trace, with the end of a call or a wait that followed;
+and the end of the scopes that it leaves is not. A way may pass an invariant
+between the ends of two blocks, which reads the bindings of the outer one
+[REL-6], so each arrival adds the end of those already left (`ValidIn`).
+`CallRow` names that row, whether or not it makes a call.
+
+- An activation that executed no row yet arrives at its entry, in the newest
+  machine.
+- Of a row that ends a scope it is the trace after the row's own events.
+- Of any other row it is the trace of the first machine after it at which the
+  strand runs in the activation again. -/
+def Moment (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
+    (f : Frame SourcePt) (t : Array Event) (ends : List Root) : Prop :=
+  ((∀ n earlier, (n :: earlier) <:+ prior → ∀ g, g.act = f.act → ¬ Ready n s g) ∧ t = m.trace ∧ ends = []) ∨
+  ∃ n earlier g strand store events c, CallRow R src prior s f.act n earlier g strand store events c ∧
+    match c with
+    | .scopeExit gone _ _ => t = (n.afterRow s store events).trace ∧ ends = gone
+    | _ => ends = [] ∧ ∃ n' later, (n' :: later) <:+ (m :: prior) ∧ earlier.length < later.length ∧ RunsIn n' s f.act ∧
+        (∀ x between, (x :: between) <:+ (m :: prior) → earlier.length < between.length →
+          between.length < later.length → ¬ RunsIn x s f.act) ∧ t = n'.trace
+
+/-- An arrival of activation `act` at a point counts the references of the
+state's roots as valid where the trace `t` does once the bindings of `ends`
+that the state there has no more have left scope. -/
+def ValidIn (src : SourceProgram) (act : ActId) (t : Array Event) (ends : List Root) (p : SPt)
+    (a : ArrivalAt (R.setting src)) : Prop :=
+  ∀ st, R.stateAt src p = some st → ∀ r ∈ st.roots,
+    (R.setting src).refValid a.history (.binding act r.1) =
+      Kernel.refValid (t.push ⟨[], .scopeEnd (ends.filter fun e => st.roots.all fun x => e != .binding act x.1), [], false⟩)
+        (.binding act r.1)
+
+/-- A way whose arrivals read the trace `t` and the ends of `ends`
+(`ValidIn`). -/
+abbrev WayIn (src : SourceProgram) (act : ActId) (t : Array Event) (ends : List Root) (p : SPt)
+    (a : ArrivalAt (R.setting src)) (before : SValuation → Prop) (q : SPt) (b : ArrivalAt (R.setting src))
+    (after : SValuation → Prop) : Prop :=
+  SymChain (R.symbolic src) (R.derives src) (R.ValidIn src act t ends) p a before q b after
+
 /-- A run of the activation stands at `p` on the way to a machine's arrival:
 the transfer from there to `q` and more reach the point of frame `f`, where
-the last arrival settles into the machine's. -/
+the last arrival settles into the machine's. The arrivals from `q` on count
+the references valid that the trace of that moment does (`Moment`). -/
 def OnTheWay (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
     (f : Frame SourcePt) (p : SPt) (a : ArrivalAt (R.setting src)) (before : SValuation → Prop)
     (q : SPt) (b : ArrivalAt (R.setting src)) (after : SValuation → Prop) : Prop :=
   R.Traced src s f.act (m :: prior) p a before ∧
-    ∃ last to_, R.Way src q b after (SPt.of f.point) last to_ ∧
+    ∃ t ends, R.Moment src m prior s f t ends ∧ R.ValidIn src f.act t ends q b ∧
+    ∃ last to_, R.WayIn src f.act t ends q b after (SPt.of f.point) last to_ ∧
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f)
 
-/-- A frame's arrival is reached from a run of its activation at `start`, and
-the versions there follow the store. -/
+/-- A frame's arrival is reached from a run of its activation at `start`, by a
+way that reads the trace of its moment (`Moment`), and the versions there
+follow the store. -/
 def ReachedFrom (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
     (f : Frame SourcePt) (start : SPt) : Prop :=
   ∃ a0 from0 last to_, R.Traced src s f.act (m :: prior) start a0 from0 ∧
-    R.Way src start a0 from0 (SPt.of f.point) last to_ ∧
+    (∃ t ends, R.Moment src m prior s f t ends ∧ R.WayIn src f.act t ends start a0 from0 (SPt.of f.point) last to_) ∧
     Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f) ∧
     VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) to_
 
@@ -418,13 +564,15 @@ variable {R : Reader}
 /-- What each piece takes of a program, and the composition with them: that
 it is accepted, by a reading that is true of its records and under a trusted
 base that is correct; the laws of the setting and the soundness of the
-derivation; and what the other chapters' statements take. -/
+derivation; that the setting reads the validity of references of the trace
+(`validity`); and what the other chapters' statements take. -/
 structure DescribePremises (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env) : Prop where
   accepts : R.Accepts src
   reads : R.Reads src
   base : R.TrustedBase permits src env {}
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)
+  validity : ReadsTrace (R.setting src) (R.history src)
   ownership : OwnershipPremises w src env
   calls : CallPremises w src env
   contexts : ContextPremises w src env
@@ -587,7 +735,8 @@ def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine 
       (referenceValid (st.applyAll pre) a1 v ref = true ∨ st.has ((st.applyAll pre).canon ref) = false) →
       SelectedSource (R.setting src) (st.applyAll pre) v a1.store ref h ty
 
-/-- #1999. -/
+/-- #2009. It is to be proved from what an act leaves of the history
+(`historyAfter`) and `DescribePremises.validity`. -/
 def ReferencesSelect : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed SelectsReferences
 

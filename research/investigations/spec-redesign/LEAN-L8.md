@@ -186,7 +186,7 @@ read premise of `DerivesSound`.
     (`callRejections`) and the second at each end (`exitRejections`);
   - the reads of an entry's clauses, available in the entry frame
     (`ReadUse.available`, in `EntryArrival`): `ClauseReadsAvailable` states
-    it (open; #2001, with `ReferencesSelect` of #1999). It includes that a
+    it (open; #2001, with `ReferencesSelect` of #2009). It includes that a
     passed range has no more elements than its length's type counts ("The reads of the entry's clauses");
   - the written postconditions at a return from a function whose body the
     program gives: L8's `ExitDerivedGivesReturn`, from `owedAtExit` derived
@@ -2294,7 +2294,7 @@ row. That is the step that connects a concrete program to the model.
 `EntriesAndReturns` (#1912, open) states it of both kinds of call: one that
 runs a body, and one a row makes in place, of an operation table's row for
 one. Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
-its parts are #1998, #1999 and #2000) gives only the evaluation of the call's
+its parts are #1998, #2000, #2009 and #2010) gives only the evaluation of the call's
 arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
 `SymRun` as given. The arguments below are not proved.
 
@@ -3104,7 +3104,8 @@ new version holding what the store holds there, the store unchanged under
 every other root, the invariants holding) with the branch's
 `ConstantsKept`, `NewNodesTaken` and `StoreTyped`. Its decidable
 `AtomicPlacement` requires the new root's place and `StoreRootApart`.
-`.leave` changes nothing.
+`.leave` changes only which references the history counts as valid: it ends
+those into the root's binding (`historyLeft`, [1999.md](LEAN-L8/1999.md)).
 
 `StoreRootApart` asks that no root of the state reads under the object's
 store root: none is placed there, and no formal's capture selects a place
