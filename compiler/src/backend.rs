@@ -48,6 +48,13 @@ pub(crate) const FROZEN_HEADER_BYTES: u64 = 16;
 /// (compiler/waiting-contexts/state-locks).
 pub(crate) const TABLE_ENTRY_SIZE: u64 = 40;
 
+/// What a statement's take of a map's parts asks, one bit each; equal to
+/// `WF_TABLE_READS` and its neighbours in `completion/bridge.h`.
+pub(crate) const TABLE_READS: u32 = 1;
+pub(crate) const TABLE_STAYS_ABSENT: u32 = 2;
+pub(crate) const TABLE_PRESENT_ONLY: u32 = 4;
+pub(crate) const TABLE_FIRST: u32 = 8;
+
 /// Bytes of the record a hold of a table's entries keeps in the frame;
 /// equals `WF_TABLE_HOLD_SIZE` in `completion/bridge.h`.
 pub(crate) const TABLE_HOLD_SIZE: u64 = 304;
