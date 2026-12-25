@@ -329,11 +329,13 @@ pub(super) fn problem_over(stream: &mut Stream, atoms: Vec<AtomKind>, domains: b
     let rules = (0..stream.next(2))
         .map(|_| Rule {
             condition: Vec::new(),
+            under: None,
             guards: vec![literal(stream, count, domains)],
             conclusions: vec![literal(stream, count, domains)],
         })
         .collect();
     Problem {
+        conditions: Vec::new(),
         atoms,
         given,
         choices,
@@ -370,6 +372,7 @@ fn the_decision_does_not_depend_on_the_order_of_the_problem() {
         for _ in 0..2 {
             let renaming = Renaming::shuffled(&mut stream, problem.atoms.len());
             let mut other = Problem {
+                conditions: Vec::new(),
                 atoms: renaming.atoms(&problem.atoms),
                 given: problem
                     .given
@@ -400,6 +403,7 @@ fn the_decision_does_not_depend_on_the_order_of_the_problem() {
                     .iter()
                     .map(|rule| Rule {
                         condition: rule.condition.clone(),
+                        under: rule.under,
                         guards: rule.guards.iter().map(|literal| renaming.literal(literal)).collect(),
                         conclusions: rule.conclusions.iter().map(|literal| renaming.literal(literal)).collect(),
                     })
@@ -451,6 +455,7 @@ fn the_decision_is_not_contradictory_where_a_valuation_satisfies_the_problem() {
 fn an_open_outcome_names_a_join_only_a_trial_decides() {
     let (a, j, selector, b) = (0, 1, 2, 3);
     let problem = Problem {
+        conditions: Vec::new(),
         atoms: plain(4),
         given: vec![Given {
             literal: Literal::at_most(&c(2), &x(a)),
@@ -481,6 +486,46 @@ fn an_open_outcome_names_a_join_only_a_trial_decides() {
         named: Vec::new(),
     };
     assert_eq!(problem.decide().0, Verdict::Open { undecided: vec![7] });
+}
+
+/// Two to ten reads of two versions at one or two subscripts over atoms 0 to
+/// 2, with literals that hold some of the subscripts equal or unequal.
+fn with_reads(stream: &mut Stream) -> Problem {
+    let mut atoms = plain(3);
+    for _ in 0..2 + stream.next(9) {
+        let base = stream.next(2) as u32;
+        let subscripts = (0..=base)
+            .map(|_| Lin::of([(stream.next(3) as AtomId, n(i128::from(stream.next(3).min(1))))], n(stream.small(2))))
+            .collect();
+        atoms.push(AtomKind::Read { base, subscripts });
+    }
+    let given = literals(stream, 3, false, 4)
+        .into_iter()
+        .map(|literal| Given { literal, reaches: false })
+        .collect();
+    Problem {
+        atoms,
+        given,
+        ..Problem::default()
+    }
+}
+
+/// [DER-1] the search for one partner of each read finds the reads that all
+/// the open pairs name, and no other.
+#[test]
+fn the_reads_found_open_are_those_the_open_pairs_name() {
+    let mut stream = Stream(0x1853);
+    let (mut some, mut not_all) = (0, 0);
+    for round in 0..3000 {
+        let problem = with_reads(&mut stream);
+        let Some([found, paired]) = problem.open_reads_and_paired() else {
+            continue;
+        };
+        assert_eq!(found, paired, "round {round}: {problem:?}");
+        some += usize::from(!paired.is_empty());
+        not_all += usize::from(!paired.is_empty() && paired.len() + 3 < problem.atoms.len());
+    }
+    assert!(some > 500 && not_all > 200, "{some} with open reads, {not_all} with others beside them");
 }
 
 /// `literal` over atoms `offset` on.
