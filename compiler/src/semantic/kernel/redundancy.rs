@@ -1,19 +1,25 @@
 //! The redundancy judgments of the new checker [OP-5, PRF-1, EFF-1, EFF-2]:
-//! a branch condition is redundant when its basis [DER-3] decides it. A
-//! certificate's redundancy is the certificate check's judgment
+//! a branch condition is rejected when its basis [DER-3] decides it, as
+//! redundant where deleting its test alone does what the program did and as
+//! decided where it does not. A certificate's redundancy is the certificate check's judgment
 //! ([`super::certificate`]), made in PRF-1's order, and an effect-row
 //! entry's, covered by another entry or exhibited by no access, the
 //! structural checker's; this module only turns each into the same deletion.
 //!
-//! Each redundant form is one [`Redundant`] with the disposition redundant
-//! [DIAG-1] and a [`Repair`]: the one structured deletion the request that
-//! deletes redundant source carries out [DIAG-3], and the statements the
-//! deletion leaves unreachable [FN-11], which the repair's words direct
-//! deleting too and the request lists for a person. A condition's carries
-//! the facts that decide it, spelled as source.
+//! Each such form is one [`Redundant`] with a [`Repair`]: the one structured
+//! deletion the request that deletes redundant source carries out [DIAG-3],
+//! the statements the deletion leaves unreachable [FN-11], which the
+//! repair's words direct deleting too and the request lists for a person,
+//! and whether the deletion loses a call or delays a release or a join, which makes a
+//! condition decided. Whether the kept branch leaves a form its binding can
+//! take, and whether a name it declares competes where its statements would
+//! stand, is read off the source where the deletion is carried out. A
+//! condition's carries the facts that decide it, spelled as source.
 //!
 //! The compiler's tests supply the relation each branch edge publishes
 //! [STATE-2] through the stand-in's implementation of [`EdgeRelations`].
+
+use std::collections::BTreeSet;
 
 use super::certificate::Outcome as Certificate;
 use super::certificate::recording::NotPosed as CertificateNotPosed;
@@ -22,11 +28,11 @@ use super::derive::{basis, basis_with};
 use super::relation::{Atom, CompareOp, Relation};
 use super::state::facts::{Fact, Selected};
 use super::state::values::{Node, ValueId};
-use super::state::{Point, State, StateFailure};
+use super::state::{Point, State, StateFailure, successors};
 use crate::NodePath;
 use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrConstant, IrEnumType, IrFunction, IrInstruction, IrOperation, IrProof,
-    IrRegion, IrRegionKind, IrRootKey, IrTerminator,
+    IrRegion, IrRegionKind, IrRootKey, IrTerminator, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::model::{CheckedFunction, CheckedType};
@@ -90,6 +96,8 @@ pub(crate) struct Condition {
     pub(crate) site: NodePath,
     /// The block whose match the condition ends.
     pub(crate) block: IrBlockId,
+    /// The truth value the match reads.
+    pub(crate) scrutinee: IrValueId,
     /// The link: the `if` statement or value `if` the condition opens.
     pub(crate) link: NodePath,
     /// Whether the link is the first link of a value `if` chain, which binds
@@ -113,7 +121,7 @@ pub(crate) enum Decided {
     Entry { covering: Option<String> },
 }
 
-/// One rejection whose disposition is redundant [DIAG-1].
+/// One rejection whose disposition is redundant or decided [DIAG-1].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Redundant<S> {
     pub(crate) rule: &'static str,
@@ -135,6 +143,32 @@ pub(crate) struct Repair<S> {
     /// order: the repair's words direct deleting them, and the request lists
     /// them and deletes none.
     pub(crate) then_unreachable: Vec<S>,
+    /// Everything the deletion would lose or delay, in the order the repair's
+    /// steps make up for it. Where there is any, the condition is decided and
+    /// not redundant [OP-5]: the request carries nothing out and lists the
+    /// test.
+    pub(crate) changes: Vec<Change>,
+    /// Whether the condition stands in a function that starts a call under a
+    /// binding, where deleting one test can make another decided: two tests
+    /// may each keep a strand's join in place only while the other stands. A
+    /// round carries out one such deletion [DIAG-3].
+    pub(crate) one_a_round: bool,
+}
+
+/// What deleting a decided test alone would change in what the program does
+/// [OP-5].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Change {
+    /// The condition calls a function, whose effects, waits and published
+    /// facts go with the test.
+    LostCall,
+    /// Delays a release or a join at the kept branch's end:
+    /// a release that does work, or the join of a strand the kept branch's
+    /// block started, which that block makes at its end or on delivery.
+    BlockEnd,
+    /// Delays the join of a strand started before the statement that holds the
+    /// test.
+    EarlierJoin,
 }
 
 /// The one deletion a redundant rejection's repair makes.
@@ -172,6 +206,8 @@ impl<S> Repair<S> {
                 Deletion::RemoveRowEntry { entry } => Deletion::RemoveRowEntry { entry: site(entry) },
             },
             then_unreachable: self.then_unreachable.into_iter().map(site).collect(),
+            changes: self.changes,
+            one_a_round: self.one_a_round,
         }
     }
 }
@@ -184,8 +220,8 @@ pub(crate) fn conditions(form: &IrFunction, function: &CheckedFunction) -> Vec<C
     for (block, body) in form.blocks.iter().enumerate() {
         let IrTerminator::Match {
             enum_type: IrEnumType::Bool,
+            scrutinee,
             targets,
-            ..
         } = &body.terminator
         else {
             continue;
@@ -212,6 +248,7 @@ pub(crate) fn conditions(form: &IrFunction, function: &CheckedFunction) -> Vec<C
         found.push(Condition {
             site,
             block: IrBlockId(u32::try_from(block).unwrap_or(u32::MAX)),
+            scrutinee: *scrutinee,
             link: form.analysis.nodes[node.index()].clone(),
             value: matches!(link.kind, IrRegionKind::Initializer(_)),
             region,
@@ -273,6 +310,8 @@ pub(crate) fn condition(
                 repair: Repair {
                     deletion,
                     then_unreachable: then_unreachable(form, at, keep),
+                    changes: changes(state, form, function, at, keep)?,
+                    one_a_round: !function.waiting.context_awaits.is_empty(),
                 },
             })));
         }
@@ -309,6 +348,8 @@ pub(crate) fn certificate(
                     invariant: invariant.clone(),
                 },
                 then_unreachable: Vec::new(),
+                changes: Vec::new(),
+                one_a_round: false,
             },
         })),
         Certificate::Rejected(Rejection::Prf1(Prf1 {
@@ -335,6 +376,8 @@ pub(crate) fn entry_deletion<S: Clone>(entry: S, covering: Option<String>) -> Re
         repair: Repair {
             deletion: Deletion::RemoveRowEntry { entry },
             then_unreachable: Vec::new(),
+            changes: Vec::new(),
+            one_a_round: false,
         },
     }
 }
@@ -358,57 +401,181 @@ fn deciding(state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -
 }
 
 /// [FN-11] the statements a deletion that keeps the `keep` branch of the
-/// condition leaves unreachable: where the kept arm never completes
-/// normally, each later statement of the block the whole statement stands
-/// in. A later link of a chain stands for the whole chain where every
-/// earlier link's selected branch never completes either; the whole chain
-/// of a value `if` is its `let` statement.
+/// condition leaves unreachable, outermost only and in source order: those the
+/// body's entry reaches today, and not with the edge to the dead branch gone.
+/// They follow a kept branch that never completes, or an enclosing statement
+/// only the dead branch let complete, as a loop its `break` alone left.
 pub(crate) fn then_unreachable(form: &IrFunction, at: &Condition, keep: bool) -> Vec<NodePath> {
+    let IrTerminator::Match { targets, .. } = &form.blocks[at.block.index()].terminator else {
+        return Vec::new();
+    };
+    let dead = targets
+        .iter()
+        .find(|target| target.tag != u32::from(keep))
+        .map(|target| (at.block, target.block));
+    let (before, after) = (reached(form, None), reached(form, dead));
+    let gone = |region: &IrRegion| before.contains(&region.entry.0) && !after.contains(&region.entry.0);
     let regions = &form.analysis.regions;
-    let Some(kept) = arm_of(form, at.block, u32::from(keep)) else {
-        return Vec::new();
-    };
-    if completes(form, at.region, kept) {
-        return Vec::new();
-    }
-    let mut statement = at.region;
-    while let Some(arm) = regions[statement].parent.map(|parent| parent.index())
-        && regions[arm].kind == IrRegionKind::Arm
-        && let Some(outer) = regions[arm].parent.map(|outer| outer.index())
-        && matches!(regions[outer].kind, IrRegionKind::Branch | IrRegionKind::Initializer(_))
-        && let Some(fork) = fork_of(form, regions[arm].entry)
-        && matches!(
-            &form.blocks[fork.index()].terminator,
-            IrTerminator::Match {
-                enum_type: IrEnumType::Bool,
-                ..
-            }
-        )
-        && arm_of(form, fork, 0) == Some(arm)
-        && regions
-            .iter()
-            .enumerate()
-            .all(|(index, region)| region.parent.map(|parent| parent.index()) != Some(arm) || index == statement)
-        && arm_of(form, fork, 1).is_some_and(|then| !completes(form, outer, then))
-    {
-        statement = outer;
-    }
-    let Some(parent) = regions[statement].parent else {
-        return Vec::new();
-    };
-    let mut later = Vec::new();
+    let dead_arm = arm_of(form, at.block, u32::from(!keep));
+    let mut found = Vec::new();
     for (index, region) in regions.iter().enumerate() {
-        if index > statement
-            && region.parent == Some(parent)
-            && let Some(node) = region.node
-        {
+        let inside = region.parent.is_some_and(|parent| gone(&regions[parent.index()]));
+        if Some(index) == dead_arm || inside || !gone(region) {
+            continue;
+        }
+        if let Some(node) = region.node {
             let node = &form.analysis.nodes[node.index()];
-            if !later.contains(node) {
-                later.push(node.clone());
+            if !found.contains(node) {
+                found.push(node.clone());
             }
         }
     }
-    later
+    found
+}
+
+/// The blocks the body's entry reaches without the edge `cut`.
+fn reached(form: &IrFunction, cut: Option<(IrBlockId, IrBlockId)>) -> BTreeSet<u32> {
+    let mut found = BTreeSet::from([0]);
+    let mut open = vec![IrBlockId(0)];
+    while let Some(block) = open.pop() {
+        for next in successors(form, block) {
+            if cut != Some((block, next)) && found.insert(next.0) {
+                open.push(next);
+            }
+        }
+    }
+    found
+}
+
+/// The link before `link` in its chain, with the block its condition ends,
+/// where `link` is a later link: the whole of an earlier link's else branch.
+fn earlier_link(form: &IrFunction, link: usize) -> Option<(usize, IrBlockId)> {
+    let regions = &form.analysis.regions;
+    let arm = regions[link].parent?.index();
+    if regions[arm].kind != IrRegionKind::Arm {
+        return None;
+    }
+    let outer = regions[arm].parent?.index();
+    let fork = fork_of(form, regions[arm].entry)?;
+    let bool_match = matches!(
+        &form.blocks[fork.index()].terminator,
+        IrTerminator::Match {
+            enum_type: IrEnumType::Bool,
+            ..
+        }
+    );
+    let alone = regions
+        .iter()
+        .enumerate()
+        .all(|(index, region)| region.parent.map(|parent| parent.index()) != Some(arm) || index == link);
+    (matches!(regions[outer].kind, IrRegionKind::Branch | IrRegionKind::Initializer(_))
+        && bool_match
+        && arm_of(form, fork, 0) == Some(arm)
+        && alone)
+        .then_some((outer, fork))
+}
+
+/// [OP-5, STOR-3, TYPE-12, WAIT-3] what deleting the test of the condition
+/// and keeping its `keep` branch changes: it loses a call the condition makes,
+/// or delays a join the checker's join plan says it moves
+/// ([`crate::semantic::model::CheckedMovedJoin`]), or
+/// a release that does work, where the deletion leaves the branch's
+/// statements in the enclosing block and an edge from the branch to what
+/// follows the whole statement releases a binding the branch's own block
+/// declares. A later link keeps its branch as a block of its chain, and a
+/// branch that returns, or leaves for a loop, releases where it does today. A
+/// condition that calls a function delays a join also where its call, left as
+/// a statement in front of the kept branch's, would run before the join.
+pub(crate) fn changes(
+    state: &mut State<'_>,
+    form: &IrFunction,
+    function: &CheckedFunction,
+    at: &Condition,
+    keep: bool,
+) -> Result<Vec<Change>, StateFailure> {
+    let calls = calls(form, at);
+    let moved = |earlier: bool| {
+        function.waiting.moved_joins.iter().any(|moved| {
+            moved.link == at.link
+                && moved.keep == keep
+                && moved.earlier == earlier
+                && moved.condition_stays == calls
+        })
+    };
+    let mut changes = Vec::new();
+    if moved(true) {
+        changes.push(Change::EarlierJoin);
+    }
+    if calls {
+        changes.push(Change::LostCall);
+    }
+    if moved(false) || delays_release(state, form, at, keep)? {
+        changes.push(Change::BlockEnd);
+    }
+    Ok(changes)
+}
+
+/// Whether evaluating the condition calls a function: an instruction of its
+/// block that stands in the condition's expression is a call.
+fn calls(form: &IrFunction, at: &Condition) -> bool {
+    let block = &form.blocks[at.block.index()];
+    block.instructions.iter().zip(&block.origins).any(|(instruction, origin)| {
+        matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Call { .. }))
+            && form.analysis.nodes[origin.node.index()]
+                .components()
+                .starts_with(at.site.components())
+    })
+}
+
+fn delays_release(state: &mut State<'_>, form: &IrFunction, at: &Condition, keep: bool) -> Result<bool, StateFailure> {
+    let Some(kept) = arm_of(form, at.block, u32::from(keep)) else {
+        return Ok(false);
+    };
+    if earlier_link(form, at.region).is_some() {
+        return Ok(false);
+    }
+    // The bindings a statement of the kept block itself declares.
+    let mut declared = Vec::new();
+    for (instruction, origin) in form
+        .blocks
+        .iter()
+        .flat_map(|block| block.instructions.iter().zip(&block.origins))
+    {
+        let root = match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Rebind {
+                root, declares: true, ..
+            }) => *root,
+            IrInstruction::Analysis(IrAnalysisInstruction::Write {
+                place, declares: true, ..
+            }) => form.analysis.places[place.index()].base,
+            _ => continue,
+        };
+        if form.analysis.regions[origin.statement.index()].parent.map(|parent| parent.index()) == Some(kept) {
+            declared.push(root);
+        }
+    }
+    for block in continuing(form, at.region, kept) {
+        for (index, instruction) in form.blocks[block.index()].instructions.iter().enumerate() {
+            let IrInstruction::Analysis(IrAnalysisInstruction::Release { place }) = instruction else {
+                continue;
+            };
+            let released = &form.analysis.places[place.index()];
+            if !declared.contains(&released.base) {
+                continue;
+            }
+            let whole = released.steps.len();
+            // A type the state does not give is taken to do work: the test
+            // is then listed and nothing is deleted.
+            let works = match state.place_type(Point { block, index }, *place, whole)? {
+                Some(ty) => state.release_does_work(ty)?,
+                None => true,
+            };
+            if works {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// The arm region the edge of `block`'s match that selects `tag` enters.
@@ -430,31 +597,41 @@ fn fork_of(form: &IrFunction, entry: IrBlockId) -> Option<IrBlockId> {
     .and_then(IrBlockId::from_index)
 }
 
-/// Whether the arm region `arm` of the link region `link` completes
-/// normally: one of its blocks jumps to the link's join.
-fn completes(form: &IrFunction, link: usize, arm: usize) -> bool {
+/// The blocks of the arm region `arm` of the link region `link` that jump to
+/// the link's join.
+fn continuing(form: &IrFunction, link: usize, arm: usize) -> Vec<IrBlockId> {
+    let joins = joins(form, link);
+    region_blocks(&form.analysis.regions[arm])
+        .into_iter()
+        .filter(|block| {
+            matches!(
+                &form.blocks[*block as usize].terminator,
+                IrTerminator::Jump { target, .. } if joins.contains(&target.0)
+            )
+        })
+        .map(IrBlockId)
+        .collect()
+}
+
+/// The blocks a region's instructions may stand in.
+fn region_blocks(region: &IrRegion) -> BTreeSet<u32> {
+    std::iter::once(region.entry.0).chain(region.blocks.clone()).collect()
+}
+
+/// The blocks of the link region `link` that lie in none of its arms: the
+/// ones its completing arms jump to.
+fn joins(form: &IrFunction, link: usize) -> BTreeSet<u32> {
     let regions = &form.analysis.regions;
-    let blocks = |region: &IrRegion| {
-        std::iter::once(region.entry.0)
-            .chain(region.blocks.clone())
-            .collect::<std::collections::BTreeSet<_>>()
-    };
     let in_arms = regions
         .iter()
         .filter(|region| region.kind == IrRegionKind::Arm && region.parent.map(|parent| parent.index()) == Some(link))
-        .flat_map(blocks)
-        .collect::<std::collections::BTreeSet<_>>();
-    let joins = regions[link]
+        .flat_map(region_blocks)
+        .collect::<BTreeSet<_>>();
+    regions[link]
         .blocks
         .clone()
         .filter(|block| !in_arms.contains(block))
-        .collect::<std::collections::BTreeSet<_>>();
-    blocks(&regions[arm]).iter().any(|block| {
-        matches!(
-            &form.blocks[*block as usize].terminator,
-            IrTerminator::Jump { target, .. } if joins.contains(&target.0)
-        )
-    })
+        .collect()
 }
 
 /// One fact spelled as the writer would write it [DIAG-1]: a relation over
@@ -536,6 +713,13 @@ fn spell_relation(state: &State<'_>, form: &IrFunction, function: &CheckedFuncti
             parts
                 .iter()
                 .map(|part| spell_relation(state, form, function, part))
+                .collect(),
+        ),
+        Relation::Xor(sides) => truth_row(
+            "bxor",
+            sides
+                .iter()
+                .map(|side| spell_relation(state, form, function, side))
                 .collect(),
         ),
         Relation::Atom(Atom::Compare(atom)) => {

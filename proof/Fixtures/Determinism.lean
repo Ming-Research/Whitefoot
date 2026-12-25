@@ -16,7 +16,10 @@ exists only while its activation does, and a share is defined only while its
 object has a handle that has not ended. Section 5 tests, on the scripts of
 `Examples.lean` and `Orders.lean`, the statement's conclusion and the two
 statements it rests on that are hardest to prove, `StepsCommute` and
-`EndIsKept`, at every state of every interleaving; its controls fail them. A
+`EndIsKept`, at every state of every interleaving; its controls fail them.
+Section 7 tests `SameRespectsSteps` on two pairs of machines that a comparison
+of list orders, or one that leaves an object's walk out, would get wrong, and
+section 8 shows two scripts of which the statement does not hold yet. A
 change of the machine that breaks one of them fails the build here.
 
 Each test below is a `Bool` and says in its comment which `Prop` of the
@@ -346,15 +349,33 @@ def countsSame (a b : Counts) : Bool :=
   a.acts == b.acts && a.started == b.started && a.creations == b.creations &&
     a.inputs == b.inputs && a.hostCalls == b.hostCalls && a.sites == b.sites
 
+/-- Two lists of events alike (`EventsAlike`): the same events in the same order, the roots of
+a scope end in any order. -/
+def eventsAlike : List Event → List Event → Bool :=
+  listSame fun e e' =>
+    match e.kind, e'.kind with
+    | .scopeEnd rs, .scopeEnd rs' => rs.isPerm rs' && { e with kind := e'.kind } == e'
+    | _, _ => e == e'
+
+/-- Whether two machines give an object the same walk of the value it holds in
+the first: a walk is a function, compared by the handles it gives there. An
+object that holds no value has nothing left to walk. -/
+def walkSame (m n : Machine P) (o : ObjId) (ob : Obj) : Bool :=
+  match m.store.get? ⟨ob.kind.root o, []⟩, m.walk? o, n.walk? o with
+  | some (.owned x), some w, some w' => w x == w' x
+  | some _, w, w' => w.isSome == w'.isSome
+  | none, _, _ => true
+
 /-- Tests `Machine.Same`: the same value at each root, the same activations
-that exist, the same objects and strands, the same counts of each origin and
+that exist, the same bindings ended, the same objects with their walks
+(`walkSame`) and strands, the same counts of each origin and
 the same members of overlap sites, whatever the order of their lists;
 the same `record`, end and counts of ordered effects; the same external
-history; and the same events of each strand, compared for every strand that
-has an event in either trace, the other strands having none in both. A root,
-an object and a strand are looked up by identity, which no two entries of
-one list share. A cell of a join holds a function, which no test compares:
-the cells of two modes are compared by their number. -/
+history; and alike events of each strand (`eventsAlike`), compared for every
+strand that has an event in either trace, the other strands having none in
+both. A root, an object and a strand are looked up by identity, which no two
+entries of one list share. A cell of a join holds a function, which no test
+compares: the cells of two modes are compared by their number. -/
 def same (m n : Machine P) : Bool :=
   let within (a b : Store) : Bool := a.roots.all fun (r, h) =>
     match b.root? r with
@@ -367,7 +388,9 @@ def same (m n : Machine P) : Bool :=
   within m.store n.store && within n.store m.store &&
     m.store.acts.all (fun a => n.store.acts.contains a) &&
     n.store.acts.all (fun a => m.store.acts.contains a) &&
-    m.objects.all (fun (o, ob) => n.obj? o == some ob) &&
+    m.endedBindings.all (fun r => n.endedBindings.contains r) &&
+    n.endedBindings.all (fun r => m.endedBindings.contains r) &&
+    m.objects.all (fun (o, ob) => n.obj? o == some ob && walkSame m n o ob) &&
     n.objects.all (fun (o, ob) => m.obj? o == some ob) &&
     strandsIn m n && strandsIn n m &&
     m.origins.all (fun (o, k) => countsSame (n.counts o) k) &&
@@ -377,7 +400,7 @@ def same (m n : Machine P) : Bool :=
     m.shared == n.shared && m.hostDone == n.hostDone && m.ends == n.ends &&
     history m.trace == history n.trace &&
     ((m.trace.toList ++ n.trace.toList).map (·.strand)).all fun s =>
-      strandEvents m.trace s == strandEvents n.trace s
+      eventsAlike (strandEvents m.trace s) (strandEvents n.trace s)
 
 /-- The inputs whose orders are those a trace took: the origin of each shared
 effect, of each host effect, of each end of a handle of each object and of
@@ -479,17 +502,18 @@ def completedIn (m : Machine P) (s : StrandId) : Bool :=
 that are final, that the orders cover and that meet no exhaustion: each two
 have the same observable behavior, and of each context's events those of one
 are a prefix of those of the other, and the same where the context completed
-in both. There is at least one such machine. -/
+in both, up to the order of the roots of a scope end (`eventsAlike`). There
+is at least one such machine. -/
 def agree (c : C) (env : Env) (ms : List (Machine P)) : Bool :=
   let fs := ms.filter fun m => isFinal c env m && covers env m && !meetsExhaustion env m
   !fs.isEmpty && fs.all fun m => fs.all fun n =>
     history m.trace == history n.trace && optHeldSame m.ended n.ended &&
       ((m.strands ++ n.strands).map (·.id)).all fun s =>
         !(isContext m s || isContext n s) ||
-          (((strandEvents m.trace s).isPrefixOf (strandEvents n.trace s) ||
-              (strandEvents n.trace s).isPrefixOf (strandEvents m.trace s)) &&
-            (!(completedIn m s && completedIn n s) ||
-              strandEvents m.trace s == strandEvents n.trace s))
+          let (l, l') := (strandEvents m.trace s, strandEvents n.trace s)
+          let k := min l.length l'.length
+          eventsAlike (l.take k) (l'.take k) &&
+            (!(completedIn m s && completedIn n s) || l.length == l'.length)
 
 /-- The states of every interleaving under `env`, when `fuel` steps reach the
 end of each. -/
@@ -615,4 +639,210 @@ def rootEndsHandle : Env :=
   anyStuck shareBesideLastEnd rootEndsHandle m
 #guard !safe shareBesideLastEnd rootEndsHandle.unordered 10
 
+/-! ## 7. Two orders the state keeps that no rule gives a meaning
+
+A store lists an activation's roots in the order their last whole writes were
+made, so two members that each write a binding of their starter leave the two
+in either order, and the end of the starter's activation lists the roots it
+ends in that order. No rule reads the order, so `Machine.Same` compares the
+roots of a scope end in any order. The walk that an object's creation gives
+is state: the end of the object's life reads it, and no event records it, so
+`Machine.Same` compares it. -/
+
+/-- Tests `SameRespectsSteps` along `sched`: wherever the two machines hold
+the same state, a step of the next strand from both leaves them so. -/
+def respectsAlong (c : C) (env : Env) : List StrandId → Machine P → Machine P → Bool
+  | [], _, _ => true
+  | s :: rest, m, m' =>
+    match stepBy c env m s, stepBy c env m' s with
+    | some n, some n' => (!same m m' || same n n') && respectsAlong c env rest n n'
+    | none, none => true
+    | _, _ => !same m m'
+
+/-- The root context calls a function that writes `x` and `y` and reaches an
+overlap site whose two members each write one of them through a reference;
+the function then returns, both bindings ending with its activation. -/
+def membersWriteBindings : Script := ⟨[
+  [ fun _ => .finish (.call (1, 0) [] [] (0, 1)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .write (v a "x") (.owned (u8 0)) (.write (v a "y") (.owned (u8 0)) (.finish (.goto (1, 1)))),
+    fun a => .finish (.overlap
+      [((2, 0), [("r", .ref (v a "x"))]), ((2, 0), [("r", .ref (v a "y"))])] [] (1, 2)),
+    fun _ => .finish (.ret []) ],
+  [ fun a => .read (v a "r") fun r =>
+      match r with
+      | .ref p _ => .write p (.owned (u8 1)) (.finish (.goto (2, 1)))
+      | _ => .outside "not a reference",
+    fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The root's return takes the one place of the order of host effects and of
+the order of ends. -/
+def rootReturns : Env :=
+  { inputs := { hostOrder := [[]], firstEnd := [[]] }, overlap := fun _ _ => true }
+
+/-- The machines after the two members, the first before the second and the
+second before the first, each at the root's step after the join. -/
+def writtenBindings : Option (Machine Pt × Machine Pt) := do
+  let m ← after membersWriteBindings rootReturns [[], [], [], [0], [0], [1], [1], []]
+  let m' ← after membersWriteBindings rootReturns [[], [], [], [1], [1], [0], [0], []]
+  return (m, m')
+
+/-- The machine after two more steps of the root, the returns. -/
+def returned (m : Machine Pt) : Option (Machine Pt) :=
+  ([[], []] : List StrandId).foldlM (fun m s => stepBy membersWriteBindings rootReturns m s) m
+
+#guard safe membersWriteBindings rootReturns.unordered 16
+#guard writtenBindings.any fun (m, m') => same m m'
+#guard writtenBindings.any fun (m, m') =>
+  respectsAlong membersWriteBindings rootReturns [[], []] m m'
+-- `confluent` keeps one of the states `same` relates, so it does not see two
+-- schedules that part later: the two final machines are compared here.
+#guard writtenBindings.any fun (m, m') =>
+  match returned m, returned m' with
+  | some n, some n' => isFinal membersWriteBindings rootReturns n &&
+      isFinal membersWriteBindings rootReturns n' && agree membersWriteBindings rootReturns [n, n']
+  | _, _ => false
+
+/-- The machine with the roots of each scope end of its trace changed. -/
+def endsChanged (f : List Root → List Root) (m : Machine Pt) : Machine Pt :=
+  { m with trace := m.trace.map fun e =>
+      match e.kind with
+      | .scopeEnd rs => { e with kind := .scopeEnd (f rs) }
+      | _ => e }
+
+-- `same` ignores the order of the roots of a scope end alone, not the roots.
+#guard (writtenBindings.bind fun (m, _) => returned m).any fun n =>
+  same n (endsChanged List.reverse n) && !same n (endsChanged List.tail n) &&
+    !same n (endsChanged (fun rs => rs ++ rs.take 1) n)
+
+/-- The root context creates a one-word cell and two frozen objects, starts
+context `[0]`, which claims the cell, and reads the cell; the value it read
+chooses the walk its creation of a third object gives, the two handles that
+object's value holds in one order or the other. -/
+def walkByWord : Script := ⟨[
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
+    fun a => .finish (.create .frozen Owned.handles (u8 1) (v a "a") (0, 2)),
+    fun a => .finish (.create .frozen Owned.handles (u8 2) (v a "b") (0, 3)),
+    fun _ => .finish (.start (1, 0) [] none (0, 4)),
+    fun a => .read ⟨.word firstObject, []⟩ fun x =>
+      .consume (v a "a") fun h => .consume (v a "b") fun k =>
+        match x, h, k with
+        | .owned (.int _ _ n), .owned h, .owned k =>
+          .finish (.create .frozen (if n == 0 then Owned.handles else fun w => w.handles.reverse)
+            (Owned.agg false 0 (.full h (.full k .nil))) (v a "f") (0, 5))
+        | _, _, _ => .outside "not two handles",
+    fun _ => .finish (.join (0, 6)),
+    fun a => .finish (.scopeExit [] [(v a "f", Owned.handles)] (0, 7)),
+    fun a => .finish (.scopeExit [] [(v a "w", Owned.handles)] (0, 8)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun _ => .claim ⟨.word firstObject, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1)),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The machines after the root reads the cell before `[0]`'s claim, and
+after it, each at the root's step after the join. -/
+def walkMachines : Option (Machine Pt × Machine Pt) := do
+  let m ← after walkByWord (Env.unordered {}) [[], [], [], [], [], [0], [0], [], []]
+  let m' ← after walkByWord (Env.unordered {}) [[], [], [], [], [0], [0], [], [], []]
+  return (m, m')
+
+#guard safe walkByWord (Env.unordered {}) 20
+-- Each execution takes the root's exit, the release of `f`, the end of its
+-- life and the release of the value it held.
+#guard walkMachines.any fun (m, m') =>
+  let ends := fun m => ([[], [], [], []] : List StrandId).foldlM
+    (fun m s => stepBy walkByWord (Env.unordered {}) m s) m
+  match ends m, ends m' with
+  | some n, some n' => strandEvents n.trace [] != strandEvents n'.trace []
+  | _, _ => false
+-- So the two machines, which differ in that walk alone, are not the same.
+#guard walkMachines.any fun (m, m') => !same m m'
+#guard walkMachines.any fun (m, m') =>
+  respectsAlong walkByWord (Env.unordered {}) [[], [], [], []] m m'
+
+/-! ## 8. Two executions whose events part by more than an order of roots
+
+Under the same inputs, which cover both, two final executions of safe code
+differ here even where the roots of a scope end are compared in any order, so
+`InputsDetermineContexts` does not hold of either script. In the first a
+scope exit names a binding of another strand's activation. In the second a
+guard that tested false reads its words again, by a step that no input
+orders. The guards below state what the machine does now; #779, which proves
+`StepsCommute`, has both to correct. -/
+
+/-- The machine after `sched` and then, `fuel` times at most, a step of the
+first source that has one. -/
+def finishedAfter (c : C) (env : Env) (sched : List StrandId) (fuel : Nat) : Option (Machine P) :=
+  (after c env sched).map fun m =>
+    (List.range fuel).foldl (fun m _ => ((sources m).findSome? fun a => stepAt c env m a).getD m) m
+
+/-- Whether two executions under `env` end, are covered by its orders, and do
+not agree even up to the order of the roots of a scope end. -/
+def part (c : C) (env : Env) (m m' : Option (Machine P)) : Bool :=
+  match m, m' with
+  | some m, some m' => [m, m'].all (fun m => isFinal c env m && covers env m && m.ended.isSome) &&
+      !agree c env [m, m']
+  | _, _ => false
+
+/-- The root ends the scope of a binding of the activation that the started
+context's call runs. -/
+def foreignScopeEnd : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [] none (0, 1)),
+    fun _ => .finish (.scopeExit [.binding ([0], 1) "x"] [] (0, 2)),
+    fun _ => .finish (.join (0, 3)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun _ => .finish (.call (2, 0) [("x", .owned (u8 1))] [] (1, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+#guard safe foreignScopeEnd rootReturns.unordered 14
+-- The root's exit comes before the call's return, or after it.
+#guard part foreignScopeEnd rootReturns
+  (finishedAfter foreignScopeEnd rootReturns [[], [0], []] 12)
+  (finishedAfter foreignScopeEnd rootReturns [[], [0], [0], []] 12)
+
+/-- The root waits at a statement on `s` until the word `w` it read is 1 or
+the state is 1. The started context claims the word, making it 1, and then
+executes a statement on `s` that makes the state 1. -/
+def guardReadsAgain : Script := ⟨[
+  [ fun a => .finish (.create .word Owned.handles (u8 0) (v a "w") (0, 1)),
+    fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (0, 2)),
+    fun a => .read (v a "w") (handleOf fun o => .finish (.share o (v a "w2") (0, 3))),
+    fun a => .read (v a "s") (handleOf fun o => .finish (.share o (v a "s2") (0, 4))),
+    fun a => .consume (v a "w2") fun h => .consume (v a "s2") fun g =>
+      .finish (.start (1, 0) [("w", h), ("s", g)] none (0, 5)),
+    fun a => .read (v a "s") (handleOf fun o => .read (v a "w") (handleOf fun wo =>
+      .finish (.atomicBegin o
+        { words := [⟨.word wo, []⟩],
+          test := fun vs => match vs with
+            | [.owned (.int _ _ 1)] => .result true
+            | _ => .read ⟨.state o, []⟩ fun x => .result (heldSame x (.owned (u8 1))) } (0, 6)))),
+    fun _ => .finish (.atomicEnd (0, 7)),
+    fun _ => .finish (.join (0, 8)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .read (v a "w") (handleOf fun o =>
+      .claim ⟨.word o, []⟩ (claimWith 1) fun _ => .finish (.goto (1, 1))),
+    fun a => .read (v a "s") (handleOf fun o => .finish (.atomicBegin o {} (1, 2))),
+    fun a => .read (v a "s") (handleOf fun o =>
+      .write ⟨.state o, []⟩ (.owned (u8 1)) (.finish (.atomicEnd (1, 3)))),
+    fun a => .finish (.scopeExit [] [(v a "w", Owned.handles), (v a "s", Owned.handles)] (1, 4)),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The orders of the execution in which, after `[0]`'s claim, the root tests
+the guard, finds it false and goes back to the word, which it reads again
+after `[0]`'s statement. -/
+def guardOrder : Env :=
+  ordersOf (((finishedAfter guardReadsAgain (Env.unordered {})
+    (List.replicate 7 [] ++ [[0], [], [0], [0], [0]]) 24).map (·.trace)).getD #[])
+
+#guard guardOrder.inputs.sharedOrder == [[], [0], [0], [], []]
+#guard safe guardReadsAgain (Env.unordered {}) 24
+-- Under those orders the root may also test first after `[0]`'s statement: the
+-- test is true, and it takes effect without a second read.
+#guard part guardReadsAgain guardOrder
+  (finishedAfter guardReadsAgain guardOrder (List.replicate 7 [] ++ [[0], []]) 24)
+  (finishedAfter guardReadsAgain guardOrder (List.replicate 7 [] ++ [[0], [0], [0], [0]]) 24)
 end Probe.Determinism

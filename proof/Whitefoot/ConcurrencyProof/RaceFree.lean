@@ -1,15 +1,123 @@
-import Whitefoot.ConcurrencyLemmas
+import Whitefoot.RaceByEvents
+import Whitefoot.ConcurrencyProof.MemberRestrict
 
 /-!
-# Block R2 of part L12's proofs (#831)
+# Race freedom from the orders of one step (#831)
 
-Proves `ChapterTwelveRaceFree`, each as `x_of (h₁ : S₁) … : X` with `X` left
-open in `theorems.txt`. May take as premises: `StartedStrandIsolated`,
-`PermissionSeparates`, `AtomicExclusive`, the invariants,
-`ReachableWellFormed`; `HappensBeforeStrict` is proved, and so is
-`FrozenNeverChanges`, in `MemberObjectPlaces.lean`
-(`research/investigations/spec-redesign/LEAN-L12-PROOF.md`, section 7). Its
-proof takes the shared statements of `ConcurrencyLemmas.lean` as premises and
-splits no step function by cases; the host's two steps come to it
-as cases of an induction over `Reaches` (`StepSource`).
+Proves `ChapterTwelveRaceFree` from four statements of one step, by induction
+on the execution (`chapterTwelveRaceFree_of`). A conflict's two places have
+one root, and each statement orders the conflicts under a class of roots. The
+induction carries, beside the absence of a race, that each object's uses lie
+between its creation and its end (`HandlesInOrder`), which the statements
+assume of the machine before the step.
+
+Each statement's own proof may take as premises only what this table names, so
+that no chain of premises leads back to its start:
+
+| Statement | Item and file | May take as premises |
+| --- | --- | --- |
+| `StrandsOrdered` | #1930, `StrandOrder.lean` | nothing; proved |
+| `ActivationsOrdered` | #1930, `StrandOrder.lean` | nothing; proved |
+| `BindingsOrdered` | #1930, `StrandOrder.lean` | nothing; proved |
+| `StatementUsesOrdered` | #1932, `StateAccesses.lean` | nothing; proved |
+| `StatesOrdered` | #1932, `StateAccesses.lean` | nothing; proved |
+| `HandlesMove` | #1949, `HandleMoves.lean` | nothing |
+| `HoldersKeepOrder` | #1950, `HolderOrder.lean` | `StatementUsesOrdered`, `HandlesMove` |
+| `HandlesOrdered` | #1931, `HandleOrder.lean` | `StatementUsesOrdered`, `HandlesMove`, `HoldersKeepOrder` |
+| `FrozenWordsOrdered` | #1931, `HandleOrder.lean` | `HandlesOrdered` |
+
+Every statement the theorem check reports as proved may be used as well,
+`StartedStrandIsolated`, `PermissionSeparates` (both in `Separation.lean`) and
+`AtomicExclusive` (`Holding.lean`) among them. What each statement gives the
+others' arguments is in
+`research/investigations/spec-redesign/LEAN-L12-PROOF.md`, section 7.
 -/
+
+namespace Kernel
+
+variable {C P : Type} [Code C P] {c : C} {env : Env}
+
+/-! ## The order of handles along an execution -/
+
+/-- An execution starts with no event, so with every object's uses in order. -/
+theorem handlesInOrder_start (c : C) : HandlesInOrder (Machine.start c : Machine P) := by
+  intro o i j e e' _ hi _
+  simp [Machine.start] at hi
+
+/-- The uses of each object are in order at every machine passed on the way to
+one at which they are. -/
+theorem handlesInOrder_of_reaches {m n : Machine P} (start : Reaches c env (Machine.start c) m)
+    (path : Reaches c env m n) (h : HandlesInOrder n) : HandlesInOrder m := by
+  have pre := prefix_of_reaches start path
+  intro o i j e e' hij hi hj
+  have ltj : j < m.trace.size := (Array.getElem?_eq_some_iff.mp hj).1
+  have lti : i < m.trace.size := Nat.lt_trans hij ltj
+  have back : HappensBefore n.trace i j → HappensBefore m.trace i j := fun w =>
+    (hb_iff_transGen _ i j).mpr (transGen_of_prefix pre ((hb_iff_transGen _ i j).mp w) ltj)
+  have w := h o i j e e' hij ((getElem?_of_prefix pre lti).trans hi) ((getElem?_of_prefix pre ltj).trans hj)
+  exact ⟨fun a b => back (w.1 a b), fun a b => back (w.2 a b)⟩
+
+/-! ## The composition -/
+
+/-- A step leaves no race where it orders the conflicts under each class of
+roots and the trace before it has none. -/
+theorem raceFree_step {m m' : Machine P} (pre : m.trace.toList <+: m'.trace.toList)
+    (free : ¬ Race m.trace) (bindings : ConflictsOrdered Root.ofNoObject m m')
+    (states : ConflictsOrdered Root.ofState m m')
+    (frozenWords : ConflictsOrdered Root.ofFrozenOrWord m m') : ¬ Race m'.trace := by
+  intro race
+  obtain ⟨i, j, hij, hj, hc, hn⟩ := races_elim race
+  by_cases old : j < m.trace.size
+  · have lti : i < m.trace.size := Nat.lt_trans hij old
+    have same : conflict m'.trace i j = conflict m.trace i j :=
+      conflict_congr (getElem?_of_prefix pre lti) (getElem?_of_prefix pre old)
+    exact free (races_intro hij old (same.symm.trans hc) fun w => hn (transGen_of_extension pre w))
+  · have new : m.trace.size ≤ j := Nat.le_of_not_lt old
+    have ordered : HappensBefore m'.trace i j → False := fun w => hn ((hb_iff_transGen _ i j).mp w)
+    obtain ⟨e, hi⟩ : ∃ e, m'.trace[i]? = some e :=
+      ⟨_, Array.getElem?_eq_getElem (Nat.lt_trans hij hj)⟩
+    obtain ⟨e', hj'⟩ : ∃ e', m'.trace[j]? = some e' := ⟨_, Array.getElem?_eq_getElem hj⟩
+    obtain ⟨a, ha⟩ : ∃ a, e.kind = .access a := by
+      have w := (conflict_eq_conflictE hi hj').symm.trans hc
+      unfold conflictE at w
+      split at w
+      · exact ⟨_, by assumption⟩
+      · cases w
+    cases hr : a.place.root with
+    | binding act name => exact ordered (bindings i j e a hij new hi ha (by simp [hr, Root.ofNoObject]) hc)
+    | constant name => exact ordered (bindings i j e a hij new hi ha (by simp [hr, Root.ofNoObject]) hc)
+    | state o => exact ordered (states i j e a hij new hi ha (by simp [hr, Root.ofState]) hc)
+    | frozen o => exact ordered (frozenWords i j e a hij new hi ha (by simp [hr, Root.ofFrozenOrWord]) hc)
+    | word o => exact ordered (frozenWords i j e a hij new hi ha (by simp [hr, Root.ofFrozenOrWord]) hc)
+
+open MemberRestriction in
+/-- An execution whose steps each order the conflicts under every class of
+roots, and keep each object's uses between its creation and its end, has no
+race. -/
+theorem chapterTwelveRaceFree_of (bindings : BindingsOrdered) (states : StatesOrdered)
+    (handles : HandlesOrdered) (frozenWords : FrozenWordsOrdered) : ChapterTwelveRaceFree := by
+  intro C P Q _ c env J V den m sound permitted values reach whole
+  have key : ∀ {u n : Machine P}, Reaches c env u n → Reaches c env (Machine.start c) u →
+      StepsFaithful c env J V den n → ¬ Race u.trace ∧ HandlesInOrder u →
+      ¬ Race n.trace ∧ HandlesInOrder n := by
+    intro u n path
+    induction path with
+    | refl => intro _ _ h; exact h
+    | step u w n src first rest ih =>
+      intro start faith h
+      have next : Reaches c env (Machine.start c) w := start.tail first
+      have here : StepsFaithful c env J V den w := faithful ⟨next, rest⟩ faith
+      have pre : u.trace.toList <+: w.trace.toList :=
+        prefix_of_reaches start (.step u w w src first (.refl w))
+      exact ih next faith
+        ⟨raceFree_step pre h.1
+            (bindings C P Q c env J V den u w src sound permitted values start first here h.1 h.2)
+            (states C P Q c env J V den u w src sound permitted values start first here h.1 h.2)
+            (frozenWords C P Q c env J V den u w src sound permitted values start first here h.1 h.2),
+          handles C P Q c env J V den u w src sound permitted values start first here h.1 h.2⟩
+  refine (key reach (.refl _) whole ⟨?_, handlesInOrder_start c⟩).1
+  intro race
+  obtain ⟨i, j, _, hj, _, _⟩ := races_elim race
+  simp [Machine.start] at hj
+
+end Kernel

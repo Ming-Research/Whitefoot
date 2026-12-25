@@ -357,7 +357,7 @@ theorem cells (ctx : JoinOrderInputs c env J V den T m y k st b ids n start afte
       exact List.mem_append_left _ key
     rw [place]
     exact Ordinary.redirectedAway mem
-      (Ordinary.originalCell ctx.facts ctx.ready.wait.launch cl hcl) names
+      (Ordinary.originalCell ctx.facts.faithful.names ctx.ready.wait.launch cl hcl) names
   · exact (notOwn (by rw [place]; exact ChildWalk.ownCreated kind mine)).elim
 
 end ChildRun

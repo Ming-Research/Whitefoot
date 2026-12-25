@@ -1,0 +1,16 @@
+struct Row<const n: u64> {
+  cells: Array<u64, n>;
+  invariant(it): forall low(k in 0_u64..n): it^.cells[k] <= n;
+}
+
+fn form() -> result: unit pure {
+  let few = array_filled::<u64, 2>(value: 3_u64);
+  let small = Row<2>(cells: few);
+  let many = array_filled::<u64, 4>(value: 4_u64);
+  let large = Row<4>(cells: many);
+  return unit;
+}
+
+fn main() -> code: i32 pure {
+  return 0_i32;
+}

@@ -182,11 +182,12 @@ Conformance has only the `runnable` manifest status and pass or fail outcomes; a
 - rejected: an agent proposed failing the verdict ledger's check on each unsupported stop under the draft's rules; the owner rejected it, because the walk still fails every manifest case on one, and a check red on each case the draft's rules cannot yet judge could not be in the gate.
 
 ### decision the-ledger-holds-only-targets-the-draft-reaches
-The verdict ledger holds an entry only where the draft front end reaches its target; a target it cannot yet reach waits as a ready line in a research record.
+The verdict ledger holds an entry only where the draft front end reaches its target; a target it cannot yet reach waits as a checked ready line in `tests/conformance/next/ready/`.
+- replaced: Keeping ready lines in the research records was on main; the architect changed it for the owner, because no check read them, and stale lines and lines that contradicted each other were found.
 - rejected: an agent proposed holding every target in the ledger and listing, not failing, each entry whose draft verdict differs from its target, as unsupported stops are listed; the owner rejected it, because that adds a pending state beside decision conformance-cases-are-only-runnable.
 
 ### decision a-reached-target-keeps-its-entry-beside-a-ready-line
-Where the draft front end reaches a verdict the redesigned rules do not give, the ledger keeps the reached target with an obligation pair, and the redesigned target waits as a ready line.
+Where the draft front end reaches another verdict than the redesigned rules give, the ledger keeps it, paired with the obligation that differs where one exists, beside a ready line with their target.
 - rejected: an agent proposed having the draft front end judge that case by the new checker, so that the ledger holds the redesigned target; the owner rejected it, because it does part of the new checker's wiring early for one case.
 - rejected: an agent proposed deleting the entry and listing the known difference in the comparison test; the owner rejected it, because a list of known exceptions in a test is not allowed, and the difference would leave the ledger.
 
@@ -214,7 +215,7 @@ Linux jobs that install the pinned LLVM take it from apt.llvm.org without recomm
 - rejected: an agent proposed writing the sanitizer's install command in its own workflow file; the owner rejected it, because the version logic would then be written in two places, and the self-test would not cover the sanitizer install command.
 
 ### decision gate-runs-where-a-merge-is-decided
-Gate and I/O hosts check ready pull request openings, reopenings and branch pushes, ready events and manual runs, and follow decision main-pushes-reuse-verified-batch-checks on main pushes.
+Gate and I/O hosts check a ready pull request's openings, reopenings and pushes, ready events and manual runs, never trial pushes; main pushes follow decision main-pushes-reuse-verified-batch-checks.
 - replaced: Running the gate for every push was on main; the owner changed it, because about a third of the gate runs for branch pushes were for a branch with no open pull request, whose results nobody uses (data: `research/investigations/test-economy/time-budgets.md`).
 - replaced: Running the gate for every push of a draft pull request was on main; the owner changed it, because pushes to a draft check revisions the author is still changing, up to 10 runs on one branch (data: `research/investigations/test-economy/time-budgets.md`).
 - rejected: an agent proposed skipping branches by name, such as `research/`; the owner rejected it, because research and code work share `claude/` branch names, and a research branch with an open pull request still needs its gate.
@@ -333,10 +334,11 @@ Lean checks start from the kept build in their history, else main's, with least 
 - replaced: Saving Lean builds only from main was on main; the owner changed it, because fast checks rebuilt the same modules when a work changed a common import (data: `research/investigations/test-economy/proof-build-cache.md`).
 
 ### decision fast-lean-build-has-its-own-time-limit
-A Lean build stops at the later of 21 minutes (fast check) or 30 (`proof.yml`) and 5 minutes past its budget, in a job of 90; the other Lean commands stop at 15 minutes and 30.
+A Lean build stops at the later of 21 minutes (fast), 30 (`proof.yml`) or budget plus 5, at least 40 with no build or estimate to start from, in a job of 90; other Lean commands stop at 15 and 30.
 - replaced: One 15-minute limit for every Lean command in a 20-minute job was on main; the owner changed it, because a broad rebuild was stopped at 900 s with no module failing on AMD EPYC 7763 hosts and took 617 to 801 s on others (data: `research/investigations/test-economy/proof-build-cache.md`).
 - replaced: A fixed 21-minute stop for the fast check's build in a job of 24 was on main; the architect changed it for the owner, because budgets reach 2,850 s and a build within its budget ran 33 s short of the stop (data: `research/investigations/test-economy/proof-build-cache.md`).
 - rejected: an agent proposed a fixed 50-minute stop instead; the architect rejected it for the owner, because budgets would pass it after about 5% more model and false stops would return (data: `research/investigations/test-economy/proof-build-cache.md`).
+- replaced: Stopping a fast build with nothing to restore and no estimate at 21 minutes was on main; the architect changed it for the owner, because one was stopped at 1260 s (data: `research/investigations/test-economy/ci-check-reporting.md`).
 
 ### decision lean-build-budget-follows-rebuild-size
 Restored builds and cold builds with main's kept timings have scaled rows, budgeted at the cell times their estimate plus 30 s over 100 s; builds with no estimate have a row of seconds.

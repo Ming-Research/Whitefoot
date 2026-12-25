@@ -1,0 +1,40 @@
+fn probe(lo: u64, hi: u64, c: Bool, d: Bool) -> r: unit pure contract {
+  requires lo <= hi;
+  requires hi <= 1000_u64;
+} {
+  let a = lo;
+  let b = lo;
+  let e = hi;
+  let f = hi;
+  if c {
+    set e = e + 1_u64;
+    set f = f + 2_u64;
+    let next_a = a + 3_u64;
+    if next_a <= e {
+      set a = next_a;
+    }
+    let next_b = b + 4_u64;
+    if next_b <= f {
+      set b = next_b;
+    }
+  }
+  invariant between: b <= f;
+  if d {
+    set e = e + 1_u64;
+    set f = f + 2_u64;
+    let next_a = a + 3_u64;
+    if next_a <= e {
+      set a = next_a;
+    }
+    let next_b = b + 4_u64;
+    if next_b <= f {
+      set b = next_b;
+    }
+  }
+  invariant cross: b <= f;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

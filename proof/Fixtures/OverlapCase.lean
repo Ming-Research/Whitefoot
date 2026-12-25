@@ -104,6 +104,29 @@ def passedReference (argument row : String) : Source :=
 #guard sitesOf overlapCaseParams (passedReference "&right" "pure") ==
   [{ fn := "main", first := [3], count := 2 }]
 
+/-! ## A call that writes a shared handle is no member -/
+
+/-- Two adjacent calls that write two bindings through a parameter of the
+reference type to `held`. -/
+def writesThrough (held : String) : Source :=
+  readSource (.node "program" (judgedItems (linesBytes [
+    "fn renew(slot: &" ++ held ++ ") -> result: unit writes(slot) {",
+    "  return unit;",
+    "}",
+    "",
+    "fn main() -> status: std::process::ExitStatus pure {",
+    "  let left = 0_u64;",
+    "  let right = 0_u64;",
+    "  renew(slot: &left);",
+    "  renew(slot: &right);",
+    "  return std::process::exit_status(code: 0_u8);",
+    "}"])))
+
+-- The writes are of two bindings, so only the type of what they write
+-- refuses the second source's calls [PAR-1].
+#guard sitesOf overlapCaseParams (writesThrough "u64") == [{ fn := "main", first := [2], count := 2 }]
+#guard sitesOf overlapCaseParams (writesThrough "Shared<u64>") == []
+
 /-! ## A site forced onto a control gives another result -/
 
 /-- A control's code with the run of its two calls forced into a site, which

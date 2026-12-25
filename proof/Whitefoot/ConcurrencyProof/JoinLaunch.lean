@@ -1273,7 +1273,7 @@ structure StepFacts (c : C) (env : Env) (m n : Machine P) (s : StrandId) : Prop 
     ∀ last, Reaches c env (Machine.start c) m → Reaches c env n last →
     z ≠ [] ∧ ∃ b : MemberSite P, b.Occurs c env last ∧
       key.origin = b.frame.origin ∧ key.site = (b.before.counts b.frame.origin).sites ∧
-      key.index < b.entries.length
+      key.index < b.entries.length ∧ b.before = m ∧ b.start = n
   live : s ≠ [] → ∀ source, SoloRow c source m s → n.ended = m.ended
 
 private theorem Keeps.step (h : Keeps m n) : StepFacts c env m (commit n e) s := by
@@ -1337,7 +1337,7 @@ private theorem fromRow (ok : Valid m) (lookup : m.strand? s = some t)
           facts.birth z key mem (by rw [before.members]; exact absent) taken
         rw [Machine.afterRow_counts] at chosen site
         let b : MemberSite P := ⟨m, t, f, entries, cells, next, store, commit n e⟩
-        refine ⟨ne, b, ?_, origin, site, index⟩
+        refine ⟨ne, b, ?_, origin, site, index, rfl, rfl⟩
         exact ⟨reached, by change m.strand? t.id = _; rw [id]; exact lookup,
           mode, empty, ⟨fs, frames⟩, ⟨evs, row⟩, chosen,
           by change stepBy c env m t.id = _; rw [id]; exact step, suffix⟩
@@ -1508,7 +1508,7 @@ theorem fromBirth (facts : MemberFacts c env J V den T m)
       Valid n ∧ n.ended = none := by
   obtain ⟨before, s, reached, step, suffix, absent, mem, taken⟩ := id birth
   have born := progress (path (initial c) reached).1 step
-  obtain ⟨ne, b, launch, origin, site, index⟩ :=
+  obtain ⟨ne, b, launch, origin, site, index, _⟩ :=
     born.birth y key mem absent taken m reached suffix
   have free := MemberSite.unbarred launch facts.faithful.sites facts.permitted index
   simp [Member.barred] at free

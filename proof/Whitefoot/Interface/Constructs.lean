@@ -19,10 +19,12 @@ of what `edgeReleasesFor` gives, are every binding of the scopes, which the
 rows name themselves from the source. The rows read through a reference
 variable by `derefStep`, a plain reference's one place or a range
 reference's element at a subscript's offset, as `resolvePlace` does, and a
-field step by `RowParams.step`. What reads a body and its analysis points off
-L2's derivation tree, naming each binding as the rows name its root, neither
-part has written: until it is, the rows run under the provisional
-parameters of `Fixtures/Provisional.lean`, which release nothing.
+field step by `RowParams.step`, which finds a field by where the source
+selects it and so by the type it is taken of. What reads a body and its
+analysis points off L2's derivation tree, naming each binding as the rows name
+its root, neither part has written: until it is, the rows run under the
+provisional parameters (`params`, `Fixtures/FragmentRelations.lean`), which
+release nothing.
 -/
 
 namespace Kernel
@@ -42,8 +44,10 @@ def edgeReleasesFor (tc : TypeCells Ty) (b : Body Ty) (st : AState Ty) (scopes :
 point `pt` that leaves the bindings `gone`, the releases `edgeReleasesFor`
 derives [STOR-3]. `edge` gives, for the point and those bindings, the body of
 the point's function, the analysis state at the point and the scopes the
-edge leaves, innermost first, each in declaration order, which is what
-reading a body off the derivation tree gives. -/
+edge leaves. A body read off the derivation tree gives each binding a scope
+of its own, the last declared first, as the rows' controls list the bindings
+that leave scope. The releases and their order are those of one scope per
+block with its bindings in declaration order (`edgeReleases`). -/
 def releaseParam (tc : TypeCells Ty)
     (edge : SourcePt → List String → Body Ty × AState Ty × List (List String)) :
     SourcePt → ActId → List String → List (Place × (Owned → List ObjId)) :=

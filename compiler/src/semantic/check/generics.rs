@@ -24,6 +24,7 @@ use super::super::model::{
     CheckedConst, CheckedGenericRequirement, CheckedNominalKind, CheckedType, IntegerType,
     NominalId,
 };
+use super::super::places::CapturedTerm;
 use super::{
     CheckStop, CheckedFunctionInventory, Checker, FunctionSignature, FunctionTemplate, PreludeType,
 };
@@ -196,6 +197,19 @@ impl GenericSubstitution {
                 GenericArgument::Const(value) => Some(*value),
                 GenericArgument::Type(_) | GenericArgument::Function(_) => None,
             })
+    }
+
+    /// [FN-2, MSR-6] the value a position written as the const generic
+    /// `declaration` has at this instance: the argument's value, or the
+    /// caller's own const parameter where that was the argument. A const
+    /// generic with no argument here, and one whose argument is an operation
+    /// over symbolic consts, stays the declaration, as a read of it does.
+    pub(super) fn captured_const(&self, declaration: DeclarationId) -> CapturedTerm {
+        match self.const_argument(declaration) {
+            Some(CheckedConst::Value(value)) => CapturedTerm::Literal(value),
+            Some(CheckedConst::Parameter(supplied)) => CapturedTerm::Const(supplied),
+            Some(CheckedConst::Derived(_)) | None => CapturedTerm::Const(declaration),
+        }
     }
 
     /// Whether this is the symbolic validation substitution of its own
@@ -1355,6 +1369,7 @@ impl<'unit> Checker<'_, 'unit> {
                     });
             }
         }
+        self.form_generic_invariants(check_context)?;
         self.install_call_requirements(check_context, &mut phase_a)?;
         self.types.form_obligation_records(&mut phase_a)?;
         let callees = self.types.entailment_callees(&phase_a)?;

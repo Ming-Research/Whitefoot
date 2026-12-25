@@ -1,14 +1,10 @@
 //! A counted loop as the overlap permission judges two of its iterations
 //! [PAR-2]: its header, its binder's header value, the values its endpoints
 //! gave, and the content each other root enters the loop with, read from the
-//! analysis phase's loop region.
-//!
-//! Where no backedge returns to a loop's test, as where its body always
-//! leaves or never completes, the analysis phase binds the binder to the
-//! value the entry gives, since in order only the first iteration runs; two
-//! iterations are judged in a state that frees that binder
-//! [`State::free_binder`], where it is one iteration's value as a header's
-//! binder is.
+//! analysis phase's loop region. The binder holds a value of its own at the
+//! header whether or not a backedge returns to it [STATE-5], so two
+//! iterations of a loop whose body always leaves or never completes are
+//! judged as any other's.
 
 use std::collections::HashMap;
 
@@ -51,10 +47,6 @@ pub(crate) enum Iterations {
     /// Another region, or a loop whose test no path reaches: no iteration of
     /// it runs to be judged.
     Unreached,
-    /// A loop whose test no backedge returns to, in a state that has not
-    /// freed its binder: the binder is the value the entry gives, with no
-    /// value of its own in each of two iterations.
-    Once,
     Counted(CountedLoop),
 }
 
@@ -70,8 +62,8 @@ impl State<'_> {
     /// The iterations of `region`'s counted loop. The header is the block
     /// whose test is the loop's own `<` of its binder and upper endpoint,
     /// whether or not a backedge returns to it. A loop region with no such
-    /// test, a header entered by more than one edge, or a header a backedge
-    /// returns to that carries no binder, is a failure.
+    /// test, a header entered by more than one edge, or one that carries no
+    /// binder, is a failure.
     pub(crate) fn counted_loop(&mut self, region: IrRegionId) -> Result<Iterations, StateFailure> {
         let Some(Test { header, upper, binder }) = self.test(region)? else {
             return Ok(Iterations::Unreached);
@@ -88,29 +80,6 @@ impl State<'_> {
         let entry = Point::at(entering.from, form.blocks[entering.from].instructions.len())?;
         let header_id = IrBlockId(u32::try_from(header).map_err(|_| StateFailure("too many blocks".to_owned()))?);
         let upper = self.class(upper)?;
-        // Without a backedge, the analysis phase passes the entry's contents
-        // straight to the body, and the header carries no binder.
-        if !self.graph.is_header(header) {
-            let content = self.content_at(binder, Point::at(header, 0)?);
-            let Some(counter_content) = content.filter(|content| self.freed_binder == Some(*content)) else {
-                return Ok(Iterations::Once);
-            };
-            let lower = self.bound(counter_content)?;
-            let counter = self.leaf(counter_content, Vec::new())?;
-            let names = self.name_iterations(counter)?;
-            return Ok(Iterations::Counted(CountedLoop {
-                region,
-                header: header_id,
-                binder,
-                counter_content,
-                counter,
-                names,
-                entered: HashMap::new(),
-                lower,
-                upper,
-                entry,
-            }));
-        }
         let mut entered = HashMap::new();
         let mut counter = None;
         for (slot, (parameter, _)) in block.parameters.iter().enumerate() {
@@ -161,32 +130,8 @@ impl State<'_> {
             }
         }
         self.iteration_names = Some(names);
+        self.revision += 1;
         Ok(names)
-    }
-
-    /// Frees the binder of `region`'s counted loop, which no backedge
-    /// returns to: this state names it, where the loop's test reads it, as
-    /// one iteration's value [PAR-2], and [`State::counted_loop`] then gives
-    /// the loop's two iterations. A state frees a binder before it forms any
-    /// value, so no value it gives names the binder as the entry's value.
-    pub(crate) fn free_binder(&mut self, region: IrRegionId) -> Result<(), StateFailure> {
-        if !self.leaves.is_empty() || !self.classes.is_empty() || self.freed_binder.is_some() {
-            return Err(StateFailure(format!(
-                "the binder of region {} is freed in a state that has formed values",
-                region.0
-            )));
-        }
-        let Some(Test { header, binder, .. }) = self.test(region)? else {
-            return Err(StateFailure(format!("the counted loop of region {} is not reached", region.0)));
-        };
-        if self.graph.is_header(header) {
-            return Err(StateFailure(format!("a backedge returns to the test of region {}", region.0)));
-        }
-        let content = self
-            .content_at(binder, Point::at(header, 0)?)
-            .ok_or_else(|| StateFailure(format!("the binder of region {} has no content at its test", region.0)))?;
-        self.freed_binder = Some(content);
-        Ok(())
     }
 
     /// The test of `region`'s counted loop: none where the region is no
@@ -251,21 +196,6 @@ impl State<'_> {
     /// The header of `region`'s counted loop, where a path reaches it.
     pub(crate) fn counted_header(&self, region: IrRegionId) -> Result<Option<IrBlockId>, StateFailure> {
         Ok(self.test(region)?.and_then(|test| u32::try_from(test.header).ok()).map(IrBlockId))
-    }
-
-    /// The value the entry binds a freed binder's content to: the value its
-    /// declaring write writes.
-    fn bound(&mut self, content: IrValueId) -> Result<ValueId, StateFailure> {
-        let form = self.form;
-        let (block, index) = match self.graph.defs.get(content.index()).copied().flatten() {
-            Some(super::graph::Def::Instruction { block, index }) => (block, index),
-            _ => return Err(StateFailure(format!("the freed binder's content {} is no write's", content.0))),
-        };
-        let IrInstruction::Analysis(IrAnalysisInstruction::Write { value, .. }) = &form.blocks[block].instructions[index]
-        else {
-            return Err(StateFailure(format!("the freed binder's content {} is no write's", content.0)));
-        };
-        self.class(*value)
     }
 
     /// Whether `block` lies in `counted`: its header dominates it.

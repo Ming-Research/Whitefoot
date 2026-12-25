@@ -10,7 +10,7 @@ use crate::semantic::kernel::state::Trial;
 
 use super::invariants::walk;
 use super::only_value;
-use super::read_values::OVER;
+use super::read_values::{OVER, is_over};
 use super::reads::{Posed, formed_with_work};
 
 /// How each level of a chain takes its value from one of two fields of the
@@ -154,4 +154,28 @@ fn a_joined_value_past_the_ceiling_keeps_the_bound_its_join_records() {
     let within = |most: i128| (Some((Some(Num::from(0)), Some(Num::from(most)))), true);
     assert_eq!(found[0], [within(10), within(100)], "within the ceiling");
     assert_eq!(found[1], [within(10), within(100)], "past the ceiling");
+}
+
+/// [STATE-4, OP-18, DER-3] the same of a field of a joined structure: the
+/// parts of a value whose join stopped are found from its inputs as any
+/// other's are.
+#[test]
+fn a_part_past_the_ceiling_keeps_the_bound_its_join_records() {
+    let rest = "  if v1.a > 10_u64 {\n    set v1.a = 10_u64;\n  }\n  let x = v1.a;\n  invariant bounded: x <= 10_u64;\n  let y = x *wrap x;\n  invariant product: y <= 100_u64;\n";
+    let posed = Posed::of(&chain(5, Taking::Branch, rest), "probe");
+    let found = [4096, 8].map(|ceiling| {
+        let mut state = posed.kept.state().expect("the state forms").tried(ceiling, Trial::default());
+        walk(&posed.kept, &mut state, Shortcuts::On);
+        let (_, goal) = posed.goal(&mut state, "bounded");
+        let over = is_over(&state, only_value(&goal));
+        let ranges = ["bounded", "product"].map(|name| {
+            let (point, goal) = posed.goal(&mut state, name);
+            let range = interval(&mut state, point, only_value(&goal)).expect("an interval");
+            (range, basis(&mut state, point, Some(&goal)).expect("the basis"))
+        });
+        (over, ranges)
+    });
+    let within = |most: i128| (Some((Some(Num::from(0)), Some(Num::from(most)))), true);
+    assert_eq!(found[0], (false, [within(10), within(100)]), "within the ceiling");
+    assert_eq!(found[1], (true, [within(10), within(100)]), "past the ceiling");
 }

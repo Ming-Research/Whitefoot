@@ -36,7 +36,9 @@ name: sanitizers
 run-name: ${{ inputs.call && format('sanitizers {0} on {1}', inputs.call, inputs.runner) || '' }}
 
 on:
+  # The engine's trial branches run only the workflows written for a trial.
   push:
+    branches-ignore: ['wf-try/**']
   pull_request:
     types: [opened, reopened, ready_for_review]
   # weekly.yml calls this workflow on main's head, once a week.
@@ -112,13 +114,13 @@ jobs:
       why: ${{ steps.scope.outputs.why }}
     steps:
       # The deciding scripts, from this workflow's own revision.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: .github
           persist-credentials: false
       # The revision checked, with the history of every branch, for its change
       # from main.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
           path: checked
@@ -176,7 +178,7 @@ jobs:
         sanitizer: [asan, tsan]
         part: [1, 2, 3, programs]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
 
@@ -266,11 +268,11 @@ jobs:
           JOB: ${{ matrix.sanitizer }} ${{ matrix.part == 'programs' && matrix.part || format('conformance {0} of 3', matrix.part) }}
           UNIT: ${{ matrix.sanitizer }} ${{ matrix.part == 'programs' && matrix.part || format('conformance {0}/3', matrix.part) }}
         run: |
-          python3 -B .github/junit.py stages --command sanitizers --job "$JOB" --unit "$UNIT" \
+          python3 -B .github/junit.py stages --command sanitizers --job "$JOB" --unit="$UNIT" \
             --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
             --record "$WHITEFOOT_TIME_BUDGET_RECORD"
           echo "artifact=stages-sanitizers-$(printf '%s' "$UNIT" | tr -c 'A-Za-z0-9._-' '-')" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && inputs.call && steps.stages.outcome == 'success' }}
         with:
           name: ${{ steps.stages.outputs.artifact }}
@@ -304,10 +306,12 @@ jobs:
               out.append(f'  <testsuite name={quoteattr(key)} tests="0" failures="0" errors="{int(failed)}" skipped="0">')
               if failed:
                   text = f"the job {key} ended in {result}; the run's list of jobs says which step"
-                  note = ((value or {}).get("outputs") or {}).get("note")
+                  outputs = (value or {}).get("outputs") or {}
+                  note = outputs.get("note")
                   if note:
                       text = f"{note}\n{text}"
-                  out.append(f"    <error message={quoteattr(text)}>{escape(text)}</error>")
+                  kind = ' type="recurs"' if result == "failure" and outputs.get("recurs") == "true" else ""
+                  out.append(f"    <error{kind} message={quoteattr(text)}>{escape(text)}</error>")
               out.append("  </testsuite>")
           out.append("</testsuites>")
           path = os.path.join(os.environ["RUNNER_TEMP"], "junit", "Test results.xml")
@@ -412,13 +416,13 @@ jobs:
             echo "The stage files are incomplete after a wait of $delay s."
           done
           exit 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: test-results
           path: ${{ runner.temp }}/junit
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ inputs.batch_manifest != '' }}
         with:
           name: lot-check-${{ github.run_attempt }}

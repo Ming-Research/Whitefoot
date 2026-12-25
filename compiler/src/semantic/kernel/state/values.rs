@@ -31,9 +31,14 @@ pub(crate) enum Step {
     Deref,
     /// An element at an integer offset.
     Index(ValueId),
-    /// The entry a shared map's key selects, or the run of entries its key
-    /// set selects [SHARE-1, SHARE-2]: a subscript that is no integer.
+    /// The entry a shared map's key selects [TYPE-12]: a subscript that is no
+    /// integer.
     Key(ValueId),
+    /// The run of a shared map's entries one formation of `&m^[ks]` selects
+    /// [SHARE-2], by the value of the borrow of the key set it was formed
+    /// with: each formation evaluates its own, so two of them are two runs,
+    /// which may share entries at any two positions [REF-1, OWN-7].
+    Entries(ValueId),
     Page(ValueId),
     Range { start: ValueId, end: ValueId },
     /// Every element of a `Segments` run.
@@ -59,7 +64,9 @@ impl Step {
     /// The values the step names.
     pub(crate) fn values(&self) -> Vec<ValueId> {
         match *self {
-            Self::Index(value) | Self::Key(value) | Self::Page(value) | Self::Tail(value) => vec![value],
+            Self::Index(value) | Self::Key(value) | Self::Entries(value) | Self::Page(value) | Self::Tail(value) => {
+                vec![value]
+            }
             Self::Range { start, end } => vec![start, end],
             Self::Part { length, .. } => length.into_iter().collect(),
             Self::Field(_) | Self::Payload { .. } | Self::Deref | Self::All | Self::Measure(_) | Self::Tag => Vec::new(),
@@ -148,6 +155,9 @@ pub(crate) enum TargetPart {
         kinds: Vec<StepKind>,
         endpoint: usize,
     },
+    /// The same of the key sets the reference follows [SHARE-2], which have a
+    /// description of their own.
+    KeySet(Box<Self>),
 }
 
 /// A read of the place a reference names, where it may be one of several
@@ -306,7 +316,7 @@ pub(crate) enum Node {
 }
 
 /// The interned values of one state.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Values {
     nodes: Vec<Node>,
     ids: HashMap<Node, ValueId>,

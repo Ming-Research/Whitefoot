@@ -13,9 +13,11 @@
 //! relations is assumed for it [REL-3, REL-4, REL-6].
 //!
 //! In an iteration judged alone [PAR-1] the loop's own invariants are no
-//! facts, and one of a loop inside it is a fact only where it and its bounds
-//! are derived there as well at each input: the walk lists each it added and
-//! did not derive at a next-header input, and is made again without them.
+//! facts of its body, and each the walk is told of is one again on the edge
+//! that ends the loop, which every iteration has then completed. One of a
+//! loop inside a member judged alone is a fact only where it and its bounds are derived there as
+//! well at each input: the walk lists each it added and did not derive at a
+//! next-header input, and is made again without them.
 //!
 //! The base batch is judged as the walk enters the header, every entering
 //! arm's block walked before it. Once the last next input has been
@@ -39,11 +41,11 @@ use super::super::sources::contracts::Binder;
 use super::super::sources::derivation::Derivation;
 use super::super::sources::obligations::{self, DraftKind, Formed, RecordKind};
 use super::super::sources::{Answer, Claim, Goal, Slot, Unsupported, Walk, payloads};
-use super::super::state::facts::Fact;
+use super::super::state::facts::{ClauseName, Fact};
 use super::super::state::{EdgeId, Point, State, StateFailure};
 use crate::NodePath;
 use crate::semantic::RelationPlace;
-use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrProof};
+use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrProof, IrTerminator};
 use crate::semantic::model::CheckedLoopId;
 
 /// One member of a loop's batch: its record, where the active checker
@@ -64,7 +66,7 @@ pub(crate) struct Batch<'c> {
     members: Vec<Member<'c>>,
     inputs: Vec<EdgeId>,
     binder: Option<BindingId>,
-    /// Whether the loop is inside an iteration judged alone.
+    /// Whether the loop is inside a member judged alone.
     alone: bool,
 }
 
@@ -102,12 +104,13 @@ fn members<'c>(walk: &mut Walk<'c>, state: &State<'_>, header: IrBlockId, id: Ch
             },
         }
     }
+    let at = Point { block: header, index: 0 };
     let ranges = function.range_facts.loops.get(&id);
     for clause in ranges.into_iter().flat_map(|range| &range.invariants) {
         match contracts.header_invariant(function.id, &clause.node) {
-            None => walk.sources.unformed.push(Unsupported::NoContract),
+            None => walk.open(at, Unsupported::NoContract),
             Some(contract) => match &contract.formed {
-                Err(why) => walk.sources.unformed.push(Unsupported::Unformed(why.clone())),
+                Err(why) => walk.open(at, Unsupported::Unformed(why.clone())),
                 Ok(relation) => members.push(Member {
                     record: None,
                     site: &clause.node,
@@ -120,6 +123,53 @@ fn members<'c>(walk: &mut Walk<'c>, state: &State<'_>, header: IrBlockId, id: Ch
     }
     members.sort_by(|left, right| left.site.components().cmp(right.site.components()));
     members
+}
+
+/// The facts `members` are of the values at the start of `header`; a relation
+/// the walk cannot form is listed as unformed.
+fn facts(walk: &mut Walk<'_>, state: &mut State<'_>, header: IrBlockId, members: &[Member<'_>]) -> Result<Vec<Fact>, StateFailure> {
+    let at = Point { block: header, index: 0 };
+    let mut facts = Vec::new();
+    for member in members {
+        match member.relation {
+            FormedRelation::Plain(relation) => match (Binder::Body { at, results: None }).instance(state, relation)? {
+                Ok(instance) => facts.push(Fact::Relation(instance)),
+                Err(unsupported) => walk.sources.unformed.push(unsupported),
+            },
+            FormedRelation::Forall(clause) => facts.push(Fact::Clause {
+                name: ClauseName::Lexical(member.site.clone()),
+                clause: clause.clone(),
+                at,
+                roots: Vec::new(),
+            }),
+        }
+    }
+    Ok(facts)
+}
+
+/// Adds the invariants of the loop `id`, whose iterations are judged alone,
+/// that hold after it on the edge of its header that ends it [PAR-1].
+fn after<'c>(
+    walk: &mut Walk<'c>,
+    state: &mut State<'_>,
+    header: IrBlockId,
+    id: CheckedLoopId,
+    kept: &[NodePath],
+) -> Result<(), StateFailure> {
+    if kept.is_empty() {
+        return Ok(());
+    }
+    let mut members = members(walk, state, header, id);
+    members.retain(|member| kept.contains(member.site));
+    let ends = state.form().blocks.get(header.index()).and_then(|block| match &block.terminator {
+        IrTerminator::Match { targets, .. } => targets.iter().position(|target| target.tag == 0),
+        _ => None,
+    });
+    let Some(slot) = ends else {
+        return Err(StateFailure(format!("the counted loop's header {} has no edge that ends it", header.0)));
+    };
+    let facts = facts(walk, state, header, &members)?;
+    Walk::publish_on_edge(state, EdgeId { from: header, slot }, facts)
 }
 
 /// The goal of `member` on the input whose state is the one at `point`,
@@ -223,7 +273,7 @@ fn judge_input(
             Err(unsupported) => {
                 match member.record {
                     Some(record) => walk.stop(record, unsupported),
-                    None => walk.sources.unformed.push(unsupported),
+                    None => walk.open(point, unsupported),
                 }
                 proved.push(false);
                 continue;
@@ -240,6 +290,7 @@ fn judge_input(
             clause: Some(member.contract.spelling.clone()),
             relation: Some(member.site.clone()),
             drafts: Vec::new(),
+            stated: None,
         };
         let Some(record) = member.record else {
             let outcome = walk.draft(state, derivation, point, DraftKind::RangeHeaderInvariant, formed)?;
@@ -257,7 +308,7 @@ fn judge_input(
 
 /// [STATE-5] the base batch of the header `header`, judged on each input
 /// that enters the loop; once every member is derived there, each is a
-/// fact of the header's values. Inside an iteration judged alone each member
+/// fact of the header's values. Inside a member judged alone each of the batch
 /// derived there is one by itself, and the others are left out.
 pub(crate) fn base(
     walk: &mut Walk<'_>,
@@ -267,9 +318,9 @@ pub(crate) fn base(
     plan: &LoopInputs,
 ) -> Result<(), StateFailure> {
     let context = walk.context;
-    let alone = context.judged_alone(state, header);
-    if context.alone.as_ref().is_some_and(|judged| judged.header == header) {
-        return Ok(());
+    let alone = context.judged_alone(state, Point { block: header, index: 0 });
+    if let Some(judged) = context.alone.as_ref().filter(|judged| judged.headers.contains(&header)) {
+        return after(walk, state, header, plan.id, &judged.kept_after);
     }
     let mut members = members(walk, state, header, plan.id);
     if let Some(judged) = &context.alone {
@@ -291,25 +342,8 @@ pub(crate) fn base(
         members.retain(|_| each.next().copied().unwrap_or(false));
     }
     if alone || derived.iter().all(|derived| *derived) {
-        let at = Point { block: header, index: 0 };
-        let mut facts = Vec::new();
-        for member in &members {
-            match member.relation {
-                FormedRelation::Plain(relation) => {
-                    match (Binder::Body { at, results: None }).instance(state, relation)? {
-                        Ok(instance) => facts.push(Fact::Relation(instance)),
-                        Err(unsupported) => walk.sources.unformed.push(unsupported),
-                    }
-                }
-                FormedRelation::Forall(clause) => facts.push(Fact::Clause {
-                    lexical: Some(member.site.clone()),
-                    clause: clause.clone(),
-                    at,
-                    roots: Vec::new(),
-                }),
-            }
-        }
-        Walk::publish(state, at, facts);
+        let facts = facts(walk, state, header, &members)?;
+        Walk::publish(state, Point { block: header, index: 0 }, facts);
     }
     let inputs = plan.next.iter()
         .filter(|(from, _)| state.reachable(*from))

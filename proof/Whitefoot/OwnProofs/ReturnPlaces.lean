@@ -93,7 +93,7 @@ theorem caller_of {s : Store} {frames : List (Frame P)} (h : Vacant s frames) {k
 
 /-- No write of the row overlaps a place in a state that a frame of the stack
 writes on its return. -/
-theorem state_apart (d : RowContext C P Ty) {callers younger rest : List (Frame P)} {above g : Frame P}
+theorem state_apart (d : RowDone C P Ty) {callers younger rest : List (Frame P)} {above g : Frame P}
     (stack : d.st.frames = d.f :: callers) (split : d.st.frames = younger ++ above :: g :: rest) {q : Place}
     (hq : q ∈ above.dests) {o : ObjId} (root : q.root = .state o) : (WaitingKept.limits d).apart q := by
   have waiting := (OpenStates.running_agrees d.history d.running stack).2
@@ -118,7 +118,7 @@ theorem state_apart (d : RowContext C P Ty) {callers younger rest : List (Frame 
 
 /-- The place a call returns to is apart from a place in a state that no write
 of its row overlaps. -/
-theorem call_apart (d : RowContext C P Ty) {entry resume : P} {args : List (String × Held)} {dests : List Place}
+theorem call_apart (d : RowDone C P Ty) {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (ctl : d.ctl = .call entry args dests resume) {q z : Place} (hq : q ∈ dests)
     (away : (WaitingKept.limits d).apart z) {o : ObjId} (state : z.root = .state o) : q.overlaps z = false := by
   by_cases same : q.root = z.root
@@ -139,7 +139,7 @@ theorem call_apart (d : RowContext C P Ty) {entry resume : P} {args : List (Stri
     unfold underRow at h
     simpa using (Bool.and_eq_true_iff.mp h).1
   have kept : CallScope.EntriesFrom d.m.store d.store d.f.act :=
-    CallScope.EntriesFrom.calls d.reached d.running (by rw [← ctl]; exact d.result)
+    CallScope.EntriesFrom.calls d.reached d.running (by rw [← ctl]; exact d.ran)
   have entries : ∀ name, l.known.root = .refParam name →
       rootSel d.store d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
     intro name root
@@ -214,7 +214,7 @@ theorem row_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : Vacant m.s
     rw [rf.body] at body
     obtain rfl := Option.some.inj body
     have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-    let d : RowContext C P Ty :=
+    let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
         atNode := rf.hn, ordinary := kind, state
@@ -244,7 +244,7 @@ theorem row_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : Vacant m.s
         cases value
       · cases v with
         | ref | range => rfl
-        | owned v => exact RowOwners.primitive_quiet (RowEdits.lawful d.toRowRun) prim (shape v value)
+        | owned v => exact RowOwners.primitive_quiet (RowEdits.lawful d.toRowWhole) prim (shape v value)
 
 /-- A place in a state that a frame writes on its return is in a state its
 strand holds. -/
@@ -304,6 +304,7 @@ theorem set_vacant_one {st' : Strand P} (reach : R.Reached m) (live : m.ended = 
     (own : Vacant m₂.store st'.frames) : AllVacant m₂ :=
   set_vacant (extra := []) reach live old (by rw [List.append_nil]; exact hs) id (fun _ h => by cases h) others own
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A return leaves the places older frames wait for quiet: it writes apart
 from them. -/
 theorem return_vacant {g : Frame P} {rest : List (Frame P)} {r : List Owned}
@@ -510,7 +511,7 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
               fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
           exact control_vacant reach run old running hfr res S hss
     · have same := joining_states reach hend hs hcomp hexh hp hmode hjoin hss
-      obtain ⟨st', strands, id, _, _, _, frames⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
+      obtain ⟨st', strands, id, _, _, _, frames, _⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
       have own := mine fun _ _ o _ => same o
       rw [hfr] at own
       exact still strands id (fun _ _ o _ => same o)
@@ -528,7 +529,7 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
 
 /-- At every machine of an agreed run the places in a state that frames write
 on their return are quiet and apart from those of the frames above. -/
-theorem returnPlaces {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun m) : AllVacant m := by
+theorem returnPlaces (reach : R.Reached m) (run : R.AgreedRun m) : AllVacant m := by
   induction run with
   | start _ _ =>
     intro y hy
@@ -540,7 +541,7 @@ theorem returnPlaces {m₀ : Machine P} (reach : R.Reached m₀) (run : R.Agreed
     · obtain rfl := Option.some.inj last
       rfl
   | @step m m' src run step _ _ old =>
-    have here : R.Reached m := ⟨reach.1, reach.2.1, reaches_of_agreed run, reach.2.2.2⟩
+    have here : R.Reached m := reach.before (reaches_of_agreed run) step
     have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → AllVacant x → AllVacant y := by
       intro x y hs ht all z hz
       rw [hs] at hz
@@ -558,11 +559,11 @@ theorem returnPlaces {m₀ : Machine P} (reach : R.Reached m₀) (run : R.Agreed
         · exact (Option.some.inj next).symm
         · cases next
       rw [eq]
-      exact carry (x := u) rfl rfl (step_vacant here run old hu)
+      exact carry (x := u) rfl rfl (step_vacant here run (old here) hu)
     | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
     | terminate =>
       obtain ⟨_, _, _, hs, _, _, ht, _⟩ := stepAt_terminate step
-      exact carry hs ht old
+      exact carry hs ht (old here)
 
 /-- After the row of a return the places of the frame in a state hold nothing
 the return's write would lose. -/

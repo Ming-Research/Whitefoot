@@ -1,5 +1,7 @@
 import Lean
+import Whitefoot.OwnLiterals
 import Whitefoot.OwnProofs.Interface
+import Whitefoot.Prelude.MapRows
 import Whitefoot.Walk
 
 /-!
@@ -32,22 +34,6 @@ the strands (`shapeFindings`, `Strands.StrandsShape`).
 namespace OwnFixture
 
 open Kernel
-
-deriving instance Lean.ToExpr for SRoot
-deriving instance Lean.ToExpr for WinPart
-deriving instance Lean.ToExpr for StepTag
-deriving instance Lean.ToExpr for Sym
-deriving instance Lean.ToExpr for StepR
-deriving instance Lean.ToExpr for RPlace
-deriving instance Lean.ToExpr for Loc
-deriving instance Lean.ToExpr for SelectionDep
-deriving instance Lean.ToExpr for Holder
-deriving instance Lean.ToExpr for BoundCapture
-deriving instance Lean.ToExpr for BoundOperand
-deriving instance Lean.ToExpr for CapturedLength
-deriving instance Lean.ToExpr for RefSubjects
-deriving instance Lean.ToExpr for BoundWrite
-deriving instance Lean.ToExpr for AState
 
 /-- The fixtures' types, named. -/
 abbrev T := String
@@ -91,6 +77,8 @@ structure TRow where
   primitive : Bool := false
   releaseAction : Bool := false
   state : Option String := none
+  keyed : Bool := false
+  readOnly : Bool := false
 
 /-- The types the fixtures name, each the type of a case it transcribes. -/
 def rows : List TRow := [
@@ -100,6 +88,7 @@ def rows : List TRow := [
   { name := "bool", copy := true, variants := [[], []] },
   { name := "Status", copy := true, fields := ["u8"] },
   { name := "Shared", handle := true, releaseAction := true, state := some "u64" },
+  { name := "SharedRead", handle := true, releaseAction := true, state := some "u64", readOnly := true },
   { name := "Shared<u8>", handle := true, releaseAction := true, state := some "u8" },
   { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
   { name := "Shared<Outer>", handle := true, releaseAction := true, state := some "Outer" },
@@ -169,6 +158,13 @@ def rows : List TRow := [
   { name := "WindowRecord", fields := ["u64", "u64", "u64", "Cell"] },
   { name := "Shared<WindowRecord>", handle := true, releaseAction := true, state := some "WindowRecord" },
   { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
+  { name := "Option<u8>", copy := true, variants := [[], ["u8"]] },
+  { name := "Map<u8>", elem := some "Option<u8>", keyed := true, releaseAction := true },
+  { name := "Option<Three>", variants := [[], ["Box<u64>"], ["Box<u64>"]] },
+  { name := "Map<Three>", elem := some "Option<Three>", keyed := true, releaseAction := true },
+  { name := "Shared<Map<u8>>", handle := true, releaseAction := true, state := some "Map<u8>" },
+  { name := "Option<Box<u64>>", variants := [[], ["Box<u64>"]] },
+  { name := "Map<Box<u64>>", elem := some "Option<Box<u64>>", keyed := true, releaseAction := true },
   { name := "WinNode", fields := ["Slots<WinNode>"] },
   { name := "Slots<WinNode>", elem := some "WinNode", window := true, rangeKind := some .contiguous }]
 
@@ -200,6 +196,8 @@ def cells : TypeCells T where
   releaseAction t := (row t).releaseAction
   word := "u64"
   state t := (row t).state
+  keyed t := (row t).keyed
+  readOnly t := (row t).readOnly
 
 /-! ## Values -/
 
@@ -352,6 +350,14 @@ def stepRow (b : Body T) (act : ActId) (sel : Sel) (s : StepR T) (k : Sel → Ro
     withSym b act p fun n => withWords q [Layout.len] fun lens =>
       let bsz := cells.pageSize t
       withShape t q fun h c => k (.elems q (slotsAt t q h c (offsets (n * bsz) (min ((n + 1) * bsz) (lens.getD 0 0)))))
+  | .one q, .key i =>
+    match b.syms.find? (·.1 == i) with
+    | some (_, x) =>
+      .read (Place.binding act x) fun bytes => .mapEntry (.ref q) bytes fun entry =>
+        match entry with
+        | .ref e _ => k (.one e)
+        | _ => .outside "a key that names no entry"
+    | none => .outside "a key captured from no reference"
   | _, _ => .outside "a step this lowering does not resolve"
 
 /-- The steps of a place resolved at run time. -/
@@ -682,9 +688,18 @@ def valOf (vals : Vals) (act : ActId) (s : Sym) : Nat :=
 def nodeSyms (node : Node T) : List Sym :=
   (node.evs.flatMap Ev.places).flatMap fun p =>
     p.steps.flatMap fun
-      | .index _ i | .segment _ i | .page _ i => [i]
+      | .index _ i | .key i | .segment _ i | .page _ i => [i]
       | .range _ lo hi => [lo, hi]
       | _ => []
+
+/-- The value of a symbol captured from a binding that holds `h`: a number's
+own value, or the code of the bytes a key's reference names [OP-4]. -/
+def symValue (s : Store) : Held → Nat
+  | .range _ ps _ => Sparse.index (ps.filterMap fun p =>
+      match s.get? p with
+      | some (.owned v) => Prelude.KeySet.byte (some v)
+      | _ => none)
+  | h => natOf h
 
 /-- The values of the symbols the step of a frame at node `j` reads now. -/
 def readSyms (L : Lowered) (m : Machine Pt) (vals : Vals) (act : ActId) (fn j : Nat) : Vals :=
@@ -694,7 +709,7 @@ def readSyms (L : Lowered) (m : Machine Pt) (vals : Vals) (act : ActId) (fn j : 
       match b.syms.find? (·.1 == s) with
       | some (_, x) =>
         match m.store.get? (Place.binding act x) with
-        | some h => ((act, s), natOf h) :: vs.filter (·.1 != (act, s))
+        | some h => ((act, s), symValue m.store h) :: vs.filter (·.1 != (act, s))
         | none => vs
       | none => vs) vals
   | _, _ => vals
@@ -893,8 +908,9 @@ def rowEstablishedFindings (cells : TypeCells T) (L : Lowered) (st : Strand Pt) 
 selects, for each reference parameter, what `RowTailSelections` states: no
 pending destination; a reference argument, with no referent step among its
 written steps and its holder valid before the call; and one selection, the
-temporary's in the store the row leaves `store`, typed there, that the
-argument resolves to at the event's boundary, freshly at its operand with the
+temporary's in the store the row leaves `store`, a part of the parameter's
+type there or a descriptor word (`RowEdit.selectionPlaced`), that the argument
+resolves to at the event's boundary, freshly at its operand with the
 node's earlier bindings, and after the operands, where the temporary is
 written with the value it keeps. The analysis's state on entry is `input`. -/
 def tailSelectionsHold (cells : TypeCells T) (L : Lowered) (val : Valuation) (m : Machine Pt) (st : Strand Pt)
@@ -909,8 +925,8 @@ def tailSelectionsHold (cells : TypeCells T) (L : Lowered) (val : Valuation) (m 
       let pre := evs.take k
       let a := capturesThrough c val f.act before input pre
       let offset := fun (xs : List (Arg T)) => a.accesses + (xs.flatMap fun
-        | .own l => leafAccesses c a.input l
-        | .ref p => resolveAccesses c a.input p).length
+        | .own l => leafAccesses (keyWidths val) c a.input l
+        | .ref p => resolveAccesses (keyWidths val) c a.input p).length
       let stop := (capturesThrough c val f.act before input (pre ++ [.call g args ws dest true])).accesses
       ctl.pendingDest.isEmpty &&
       (List.range b.params.length).all fun i =>
@@ -922,7 +938,7 @@ def tailSelectionsHold (cells : TypeCells T) (L : Lowered) (val : Valuation) (m 
           | some (.ref p), some v, some s, some now, some source, some prepared =>
             (match v.sel? with
              | some x =>
-               RowEdit.selectionTyped cells store (rt store) t x &&
+               RowEdit.selectionPlaced cells store (rt store) t x &&
                  (resolveFormation c val s f.act [] p).any v.selects &&
                  (RowEdit.fresh c val m.store now (rt now) f.act a.refs p).any v.selects &&
                  (resolveFormation c val source f.act [] p).any v.selects
@@ -1034,7 +1050,7 @@ entry target outside the activation is a filled slot in the row's entry store
 and is not one there. The store at the boundary after `n` events
 is the one before the access those events end at (`rowAccesses`), or the
 row's last store after its last access. -/
-def boundaryFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) :
+def boundaryFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) :
     List Finding :=
   let (fn, j) := f.point
   match L.prog[fn]? with
@@ -1052,7 +1068,7 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : 
       (List.range (node.evs.length + 1)).flatMap fun n =>
         let pre := node.evs.take n
         let holes := if n == node.evs.length then ctl.pendingDest else []
-        let k := (nodeAccesses c input pre).length
+        let k := (nodeAccesses (keyWidths (valOf vals f.act)) c input pre).length
         let cut : Option Store := if k == total then some store else (steps[k]?).map (·.before)
         match cut with
         | none => [("BoundaryShaped", s!"{here}: no store at boundary {n}")]
@@ -1149,7 +1165,7 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
       let here := s!"function {fn} node {j}"
       let selected := fun (h : Holder T) (s : Store) (es : List RowEvent) (w : RowSelection T) =>
         selectedIn cells val s (m.afterRow st.id s es).trace (rootTy s) b f.act (holes h.name) h w &&
-          w.held.qualified cells s (rootTy s) b h.name && w.loc.knownTyped cells val s (rootTy s) f.act
+          w.held.qualified cells s (rootTy s) b h && w.loc.knownTyped cells val s (rootTy s) f.act
       let selections := fun (h : Holder T) (s : Store) (es : List RowEvent) =>
         match s.root? (Root.binding f.act h.name) with
         | some held =>
@@ -1196,7 +1212,7 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
       let interior : List (AState T × Store × List RowEvent × Nat) :=
         (List.range node.evs.length).filterMap fun i =>
           let pre := node.evs.take i
-          let k := (nodeAccesses c input pre).length
+          let k := (nodeAccesses (keyWidths (valOf vals f.act)) c input pre).length
           match execRow st.reach (Row.beforeAccess f.point k row) m.store [] with
           | .ok s es _ => some (pre.foldl (fun a e => (evStep c a e).1) input, s, es, k)
           | .stuck _ => none
@@ -1205,7 +1221,7 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
       let atEnd := windowFindings store ++ (valid out).flatMap fun h => selectionFindings h store evs
       let inside := interior.flatMap fun (a, s, es, k) =>
         windowFindings s ++ (valid a).flatMap fun h => accessFindings h k ++ selectionFindings h s es
-      boundaryFindings cells L m st f ++ formedFindingsOf here (rowFormedJudged cells L m st f) ++
+      boundaryFindings cells L vals m st f ++ formedFindingsOf here (rowFormedJudged cells L m st f) ++
       rowEstablishedFindings cells L st f b input out store evs ctl ++
         (if tailSelectionsHold cells L val m st f b input store ctl then [] else [("RowTailSelections", here)]) ++
         final ++ ((atEnd ++ inside).filter fun x => !final.contains x).eraseDups
@@ -1282,7 +1298,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
         let before := rowStoreBefore L m st f
         let reason :=
           if !stepActs c fn L.prog some st.frames val m.store f.act before st0 node store evs ctl then here
-          else if !writesMatchSources c before (RowEvent.accesses evs) st0 node.evs ctl then s!"{here}: what it writes"
+          else if !writesMatchSources (keyWidths val) c before (RowEvent.accesses evs) st0 node.evs ctl then s!"{here}: what it writes"
           else if !openStateFit c m.store store f.act node ctl then s!"{here}: open state"
           else if !stepLeaves c L.prog val m.store f.act before st0 node store evs ctl then s!"{here}: what it leaves"
           else if !rowSources c L.prog val m.store (stackRootTy L.prog some st.frames) f.act before

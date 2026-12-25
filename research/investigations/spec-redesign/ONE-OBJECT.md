@@ -122,7 +122,8 @@ leaving edge"). Main's walk has none of it: `judge_atomic_exit` in
 The owner split the work in four (question `c10-parts`, option 1): part 1, item
 477, puts the draft's shared-state rules in the front end; part 2 brings the
 lock units within one object to lowering, the emitter and the runtime; part 3
-lets a guard or block read a watch's cancellation flag; part 4 removes the
+lets a guard or block read a cancellation flag, by another form than the
+branch's ([part 3 on main](#part-3-on-main)); part 4 removes the
 statement of several objects after the switch. Part 1 adds a rule set to the
 front end, `RuleSet` in `compiler/src/spec.rs`. The active rules are the
 acceptance path, the command line's and the build caches' rules; the draft's
@@ -130,8 +131,8 @@ are reached only by the compiler's tests and the conformance adapter's ledger
 test, and no check under them reads or writes a cache. Under the draft's
 rules:
 
-- an atomic statement names one target, a handle place alone: a second
-  target, an entry target and a key-set target are each refused citing SHARE-2
+- an atomic statement names one target, a handle place alone, and since part 3
+  any targets on cancellation states beside it: another second target, an entry target and a key-set target are each refused citing SHARE-2
   in structural checking (`compiler/src/semantic/check/control/atomic.rs`);
 - a `ConcurrentHashMap<V>` is placed as any affine value [TYPE-9], made by
   `map_new`, which the draft's prelude has where the active one has
@@ -262,7 +263,8 @@ Under part 1's draft rules a case that reads `fired` is refused TYPE-5 or
 EFF-1, and a case that passes a map to `release_map_reserve` is refused TYPE-5,
 or accepted where it passes the handle the active record takes. Run b lists
 the 16 such cases of the branch: a ledger entry for one cannot pass before
-part 3 (the flag) or part 2 (the record). Item 1778 made the record of part 2:
+part 2 (the record), and one that reads `fired` of a watch cannot pass at all,
+since part 3 did not take that form. Item 1778 made the record of part 2:
 the draft's appendix B and the library records the compiler forms under the
 draft's rules give `release_map_reserve` the map itself, and the ledger holds
 its cases.
@@ -280,7 +282,10 @@ draft, read at the cited place of the case's source:
 - 88 cases call `shared_map_new`, which the draft's prelude does not have:
   each is refused OP-1 (`UnresolvedUse`) at the first call.
 - 64 cases name a second target: each is refused SHARE-2
-  (`AtomicTargetNotShared`) at the second target.
+  (`AtomicTargetNotShared`) at the second target. Part 3 gives back their
+  manifest verdict to the four whose further targets are all cancellation
+  states: the three `cancel-guard-run-*` and
+  `share-run-guard-deadline-through-a-cancel-watch`.
 - 2 cases place a map where the active TYPE-9 refuses it:
   `type9-neg-map-field` (manifest: reject TYPE-9) is accepted, and
   `type9-neg-map-box-content` (manifest: reject TYPE-9) is refused EFF-2
@@ -395,7 +400,7 @@ there is nothing to pin, and the pair goes with the active forms in part 4.
 | `call-separation-entries-run-payload.wf` | `shared_map_new` unresolved | the same repair in the draft's forms: `draft-call-separation-entries-run-payload.wf` |
 | `call-separation-atomic-entries-binder.wf` | `shared_map_new` unresolved, and its key-set target is a form the draft refuses | the same repair with the entries borrowed in the block: `draft-call-separation-atomic-entries-borrow.wf` |
 | `snapshot-neg-shared.wf` | its two targets are refused SHARE-2 | the same repair with one state: `draft-snapshot-neg-shared.wf` |
-| `atomic-guard-reads-wall-clock.wf` | its second program holds a cancellation state as a second target, refused SHARE-2 | part 3, where the draft's repair reads the watch's `fired` in the guard |
+| `atomic-guard-reads-wall-clock.wf` | its second program holds a cancellation state as a second target, refused SHARE-2 | the same repair, which the draft accepts since part 3: `draft-atomic-guard-reads-wall-clock.wf` |
 | `map-mixed-entry-and-whole.wf` | `shared_map_new` unresolved; entry and whole targets together | no rejection under the draft: part 4 |
 | `share-neg-map-key-reads-a-target.wf` | `shared_map_new` unresolved; an entry target's key | no rejection under the draft: part 4 |
 | `share-neg-map-key-not-bytes.wf` | `shared_map_new` unresolved; an entry target's key | no rejection under the draft: part 4 |
@@ -445,14 +450,59 @@ compares its exit code. It differs from the stopped branch in five ways.
   lock for that use.
 
 `cancellation.wf` is the one program of the branch for this part that is left
-out: it reads a watch's `fired`, which part 3 brings.
+out: it reads a watch's `fired`, a form part 3 did not take.
 
-### Repairs left to parts 2 and 3
+### Part 3 on main
+
+Item 1823. The owner chose the active rules' spelling (question
+`cancel_flag_form`, option 1): a statement names at most one object whose
+state may change more than once, and beside it any number of cancellation
+states, each through the read-only handle `cancel_state` returns.
+
+```
+let stop = std::time::cancel_state(watch: &watch);
+atomic work = &ready, state = &stop when bor(work^, state^.fired) {
+  set correct = bnot(state^.fired);
+}
+```
+
+- **The rule reads a property, not a name.** The type property table has a
+  column, Settles once [TYPE-12], and SHARE-2 counts the handles whose state's
+  cell does not hold `yes`. A host module's table gives a struct its cell
+  [PRE-2]; today `CancelState` alone has `yes`. A type parameter, and a type
+  that contains a cancellation state, has `no`.
+- **Why the state settles.** `cancel_fire` alone changes it, once. The draft
+  makes `CancelState` `nocopy`: while it was a copy type, a program could copy
+  the state out of a statement, put it in an object of its own and write it
+  there, and both such programs were accepted (run 51549901924).
+- **One point.** The flag and the object are read and written at the
+  statement's one point [SHARE-3], so a relation the guard states about the
+  flag holds in the block, and a firing wakes a waiting guard as any write of a
+  named state does.
+- **No relation between the places.** The settled states are only read, so two
+  handles may name one of them and no two handle places are compared.
+- **Lowering.** The statement of several objects serves the form. An object
+  whose state holds maps gives one lock for each part also when a cancellation
+  state stands beside it; lowering had taken such a statement by its targets
+  alone and left the maps without a lock. So the runtime's hold of several
+  objects stays in use after the switch, and part 4 removes the other forms.
+
+The branch's form, a flag read through the watch and not held, was not taken:
+two reads in one statement may differ, and no fact about the flag carries from
+the guard into the block. The branch's `cancel-guard-*-flag-*` cases test that
+form and have no counterpart here.
+
+The Lean model judges the form in SHARE-2 and in the property table. Its
+execution model runs no statement of several objects and makes no cancellation
+state, so such a statement stops at a reason `StuckOwners.lean` lists as not
+modeled.
+
+### Repairs of parts 2 and 3
 
 - Part 3: the guard that reads a clock (`SHARE2_WAIT_FOR_THE_TIME_OUTSIDE_THE_GUARD`
-  in `compiler/src/semantic/check/control/atomic.rs`), whose draft wording on
-  the branch reads a watch's `fired` in the guard, with the pair
-  `atomic-guard-reads-wall-clock.wf`.
+  in `compiler/src/semantic/check/control/atomic.rs`) keeps one wording for
+  both rule sets, pinned under the draft by
+  `draft-atomic-guard-reads-wall-clock.wf`.
 - Part 2: none. It refuses nothing.
 
 ### The rebinding rule switched off

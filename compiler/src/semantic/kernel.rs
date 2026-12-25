@@ -3,11 +3,11 @@
 //! acceptance path until one merge makes the new specification active.
 //!
 //! Under [`crate::RuleSet::Draft`] the new relation formation judges the
-//! unit. The front end uses only some of the walk's answers to decide
-//! functions, those with range clauses among them. For functions with type
-//! invariants it uses only the answer that no exit selects a postcondition
-//! [REL-5], and otherwise keeps the active verdict even when the walk answers
-//! all their records.
+//! unit, and the walk's answers decide each function whose goals it all
+//! answers, those with range clauses and those that owe type invariants among
+//! them, unless a loop has a separation certificate. The active checker
+//! decides the others. `check/draft_acceptance.rs` states the exact
+//! conditions.
 
 #[cfg_attr(
     not(test),
@@ -16,6 +16,7 @@
 pub(crate) mod certificate;
 pub(crate) mod derive;
 pub(crate) mod invariant;
+pub(crate) mod meeting;
 pub(crate) mod number;
 #[cfg_attr(
     not(test),

@@ -6,7 +6,7 @@ import Whitefoot.OwnProofs.Store
 
 `HostStepsAgree` and `HostStepsShare` of every program (`hostStepsAgree`,
 `hostStepsShare`), each a theorem of namespace `Kernel` whose type is the
-statement, listed in `Whitefoot/theorems.txt` under this file. Every strand of
+statement. Every strand of
 a machine any realized run reaches runs rows or waits at a join or at an atomic
 statement (`reached_strands`), so the host produces no outcome in it
 (`produceStep` needs a strand that waits on the host), and its termination

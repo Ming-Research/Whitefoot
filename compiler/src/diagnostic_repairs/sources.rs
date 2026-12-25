@@ -14,6 +14,29 @@ pub(crate) fn change_what_reaches(construct: &str, goal: &str) -> String {
     )
 }
 
+/// A type invariant of the state an atomic statement holds that its block
+/// leaves broken: the block's writes change. `leaves` is the statement that
+/// leaves the block, where it is left before its end, and `rebound` says that
+/// the binding the goal is written with names another object there.
+pub(crate) fn restore_state(leaves: Option<&str>, goal: &str, rebound: bool) -> String {
+    let left = leaves.map_or_else(|| "the block ends".to_owned(), |leaves| format!("`{leaves}` leaves the block"));
+    let reached = if rebound {
+        ", and before the block rebinds that name, since a later write through it does not reach the state"
+    } else {
+        ""
+    };
+    format!(
+        "change what the block writes to the state it holds, so that `{goal}` holds again before {left}{reached}, or change the invariant"
+    )
+}
+
+/// A carried invariant of a value with no name to test it by.
+pub(crate) fn name_the_value(construct: &str, goal: &str) -> String {
+    format!(
+        "bind each value that `{construct}` computes in place to a name with a `let` before it, so that an `if` on that name can establish `{goal}` there"
+    )
+}
+
 /// An unproved goal over the parameters' entry values: a requirement.
 pub(crate) fn add_requirement(goal: &str) -> String {
     format!("add `requires {goal};` to the function, so that each caller establishes it")
@@ -102,5 +125,14 @@ pub(crate) fn add_range_loop(construct: &str, clause: &str) -> String {
 pub(crate) fn move_computation_out(construct: &str, goal: &str) -> String {
     format!(
         "move the computation whose values reach `{construct}` into a function of its own whose `ensures` gives only what `{goal}` reads of its result, and call that function in its place, so that fewer facts reach the goal"
+    )
+}
+
+/// An unproved goal that names an integer or a length a join gives no bound
+/// because it comes after the `parts` of the joined value's type that a join
+/// bounds [STATE-4]: a binding of its own, whose integer every join bounds.
+pub(crate) fn bind_before_join(part: &str, construct: &str, parts: usize) -> String {
+    format!(
+        "bind `{part}` on its own before the branches join, give that binding its value in each branch and use it in place of `{part}` in `{construct}`, since `{part}` comes after the first {parts} integers and lengths of the value the branches join and the join gives it no bound"
     )
 }

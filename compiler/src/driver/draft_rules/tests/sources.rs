@@ -1,13 +1,14 @@
 //! [OP-17, REL-6, PRF-1] The draft front end can use the new checker's
 //! answers for operation domains, subscript bounds, range formations,
 //! written call requirements and postconditions, loop header and local
-//! invariants, range clauses and local certificates. Functions with a type
-//! invariant's requirement or a carried record keep the active verdict even
-//! when the walk answers them, unless no exit selects a postcondition
-//! [REL-5], which `variants` judges.
+//! invariants, range clauses, local certificates and the invariants a type
+//! carries. A function the new checker does not judge whole keeps the active
+//! verdict, or stops as unsupported where it owes an invariant that verdict
+//! does not judge. A postcondition no exit selects [REL-5] is judged in
+//! `variants`.
 
 use super::{MAIN, assert_accepted, cited_span, judge, rejected, span};
-use crate::RuleSet;
+use crate::{CompilationFailureKind, RuleSet};
 use crate::semantic::DraftKept as Kept;
 use crate::semantic::draft_decisions::{Decision, decisions};
 
@@ -26,8 +27,7 @@ fn of<'d>(decisions: &'d [(String, Decision)], name: &str) -> Vec<&'d Decision> 
         .collect()
 }
 
-/// The ready lines of the T5 and T1 records: the active checker rejects
-/// each, and under the draft's rules the new checker decides the function
+/// Cases the draft's rules accept: the active checker rejects each, and under the draft's rules the new checker decides the function
 /// that owes the obligation and accepts it. Every function that keeps the
 /// active verdict is printed with the record that kept it.
 #[test]
@@ -329,16 +329,11 @@ fn a_function_with_a_local_invariant_is_decided_by_the_new_checker_under_the_dra
 }
 
 /// [FN-9, REL-6] The new checker judges the postcondition on the returned
-/// call's value. A parameter's type invariant keeps the function's active
-/// verdict, including the rejection of a return with no admitted datum.
+/// call's value. A loop with a separation certificate keeps the function's
+/// active verdict, including the rejection of a return with no admitted datum.
 #[test]
 fn a_returned_call_the_new_checker_does_not_judge_keeps_the_active_rejection() {
-    let source = "struct Small {
-  v: u64;
-  invariant capped(small): small.v <= 9_u64;
-}
-
-fn bounded(n: u64) -> r: u64 pure contract {
+    let source = "fn bounded(n: u64) -> r: u64 pure contract {
   ensures r <= 5_u64;
 } {
   if n <= 5_u64 {
@@ -347,10 +342,19 @@ fn bounded(n: u64) -> r: u64 pure contract {
   return 5_u64;
 }
 
-fn forward(n: u64, small: Small) -> r: u64 pure contract {
+fn forward(n: u64, out: &[u64]) -> r: u64 writes(out) contract {
   requires n <= 9_u64;
   ensures r <= 5_u64;
 } {
+  for (
+    k in 0_u64..n,
+    apart(i, j) {
+    }
+  ) {
+    if k < out^.len {
+      set out^[k] = k;
+    }
+  }
   return bounded(n: n);
 }
 "
@@ -363,7 +367,7 @@ fn forward(n: u64, small: Small) -> r: u64 pure contract {
     assert_eq!(draft.kind_name(), Some("InvalidPostconditionReturn"), "{draft}");
     assert_eq!(cited, active_cited, "{draft}");
     assert!(
-        matches!(of(&decisions, "forward")[..], [Decision::Kept { why: Kept::TypeInvariant(_), .. }]),
+        matches!(of(&decisions, "forward")[..], [Decision::Kept { why: Kept::Apart, .. }]),
         "{decisions:?}"
     );
 }
@@ -491,10 +495,10 @@ fn a_refuted_certificate_step_rejects_as_refuted_under_the_draft_rules() {
     assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
 }
 
-/// A function with a range clause is decided by the new checker, and one with
-/// a parameter's type invariant keeps the active verdict.
+/// A function with a range clause and one with a parameter's type invariant are
+/// decided by the new checker.
 #[test]
-fn a_range_clause_is_decided_and_a_type_invariant_keeps_the_active_verdict() {
+fn a_range_clause_and_a_type_invariant_are_decided() {
     let ranged = format!(
         "fn probe(a: &Array<u64, 8>, i: u64) -> r: u64 reads(a) contract {{
   requires i < 8_u64;
@@ -522,10 +526,160 @@ fn probe(leaf: Leaf) -> r: u64 pure {{
     let (_, decisions) = decided(&ranged);
     assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: true }], "{decisions:?}");
     let (_, decisions) = decided(&typed);
+    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: true }], "{decisions:?}");
+}
+
+/// A function with a loop whose separation certificate the new checker does
+/// not judge [PAR-3], so it keeps the active verdict, with `parameters` and
+/// `before` its other parameters and the statements before the loop.
+fn separated(parameters: &str, row: &str, before: &str) -> String {
+    format!(
+        "fn separated({parameters}, out: &[u64], count: u64) -> result: unit {row} {{
+{before}  for (
+    k in 0_u64..count,
+    apart(i, j) {{
+    }}
+  ) {{
+    if k < out^.len {{
+      set out^[k] = k;
+    }}
+  }}
+  return unit;
+}}
+"
+    )
+}
+
+/// [REL-3, INV-2] A function that keeps the active verdict and owes an
+/// invariant no checker judges stops as unsupported: a type hands on a part
+/// that the function broke, or a generic struct's own value. One that owes an
+/// invariant the active checker records, or none, keeps its verdict.
+#[test]
+fn an_invariant_neither_checker_judges_stops_as_unsupported() {
+    let leaf = "struct Leaf {
+  v: u64;
+  invariant small(leaf): leaf.v <= 9_u64;
+}
+
+struct Pair {
+  leaf: Leaf;
+}
+
+struct Below<T> {
+  value: T;
+  v: u64;
+  invariant small(below): below.v <= 9_u64;
+}
+
+fn take(pair: Pair) -> result: unit pure {
+  return unit;
+}
+
+fn take_below(below: Below<u8>) -> result: unit pure {
+  return unit;
+}
+
+fn take_leaf(leaf: Leaf) -> result: unit pure {
+  return unit;
+}
+
+";
+    let judged = |function: String| judge(&format!("{leaf}{function}{MAIN}"), RuleSet::Draft);
+    for (name, function) in [
+        (
+            "a part broken before a call",
+            separated("pair: Pair", "writes(out)", "  set pair.leaf.v = 99_u64;\n  take(pair: pair);\n"),
+        ),
+        ("a part whole at a call", separated("pair: Pair", "writes(out)", "  take(pair: pair);\n")),
+        (
+            "a generic struct's own",
+            separated("below: Below<u8>", "writes(out)", "  set below.v = 99_u64;\n  take_below(below: below);\n"),
+        ),
+        ("a written part at the exit", separated("cell: &Pair", "writes(cell), writes(out)", "  set cell^.leaf.v = 99_u64;\n")),
+    ] {
+        let (verdict, decisions) = decisions(|| judged(function));
+        let failure = verdict.expect_err(name);
+        assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{name}: {failure}");
+        assert!(failure.to_string().contains("UnjudgedTypeInvariant"), "{name}: {failure}");
+        assert!(
+            matches!(of(&decisions, "separated")[..], [Decision::Kept { why: Kept::Apart, .. }]),
+            "{name}: {decisions:?}"
+        );
+    }
+    for (name, function) in [
+        ("no invariant", separated("n: u64", "writes(out)", "")),
+        ("a recorded invariant", separated("leaf: Leaf", "writes(out)", "  take_leaf(leaf: leaf);\n")),
+    ] {
+        if let Err(failure) = judged(function) {
+            panic!("{name}: {failure}");
+        }
+    }
+    let broken = separated("leaf: Leaf", "writes(out)", "  set leaf.v = 99_u64;\n  take_leaf(leaf: leaf);\n");
+    let failure = judged(broken).expect_err("the active checker rejects it");
+    assert_eq!(failure.kind(), CompilationFailureKind::Source, "{failure}");
+}
+
+/// [REL-3] A type invariant inactive at a concrete instance is owed nowhere:
+/// a function that keeps the active verdict and hands on such a value keeps
+/// it, and a constant of the instance is judged without it.
+#[test]
+fn an_inactive_type_invariant_stops_no_function_and_no_constant() {
+    let pair = "struct Pair<T> {
+  first: T;
+  second: T;
+  invariant ordered(pair): pair.first <= pair.second;
+}
+
+";
+    let taken = "fn take(pair: Pair<Bool>) -> result: unit pure {
+  return unit;
+}
+
+";
+    let function = separated("pair: Pair<Bool>", "writes(out)", "  take(pair: pair);\n");
+    let (verdict, decisions) = decisions(|| judge(&format!("{pair}{taken}{function}{MAIN}"), RuleSet::Draft));
+    assert!(verdict.is_ok(), "{verdict:?}");
     assert!(
-        matches!(of(&decisions, "probe")[..], [Decision::Kept { why: Kept::TypeInvariant(_), .. }]),
+        matches!(of(&decisions, "separated")[..], [Decision::Kept { why: Kept::Apart, .. }]),
         "{decisions:?}"
     );
+    let constant = "const turned: Pair<f32> = Pair<f32>(first: 2.0_f32, second: 1.0_f32);\n";
+    let verdict = judge(&format!("{pair}{constant}{MAIN}"), RuleSet::Draft);
+    assert!(verdict.is_ok(), "{verdict:?}");
+}
+
+/// [INV-2, CONST-2] The new checker judges no constant, so a constant whose
+/// type declares an invariant that only the new checker forms stops as
+/// unsupported, with that reason, whether or not its value breaks the
+/// invariant. One whose invariant the active checker forms is judged.
+#[test]
+fn a_constant_of_an_invariant_only_the_new_checker_judges_stops_as_unsupported() {
+    let below = |value: u64| {
+        format!(
+            "struct Below<T> {{
+  value: T;
+  v: u64;
+  invariant small(below): below.v <= 9_u64;
+}}
+
+const low: Below<u8> = Below<u8>(value: 1_u8, v: {value}_u64);
+{MAIN}"
+        )
+    };
+    for value in [3, 99] {
+        let failure = judge(&below(value), RuleSet::Draft).expect_err("no checker judges the constant");
+        assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{value}: {failure}");
+        let text = failure.to_string();
+        assert!(text.contains("UnjudgedConstantInvariant"), "{value}: {text}");
+        assert!(
+            text.contains("a constant whose type declares an invariant that only the new checker judges"),
+            "{value}: {text}"
+        );
+    }
+    let plain = |value: u64| below(value).replace("Below<T>", "Below").replace("Below<u8>", "Below").replace("value: T;", "value: u8;");
+    assert_accepted(&plain(3), RuleSet::Draft);
+    let (failure, _) = rejected(&plain(99), RuleSet::Draft);
+    assert_eq!(failure.kind(), CompilationFailureKind::Source, "{failure}");
 }
 
 /// [REL-3, REL-6] A range clause of the function's own contract that the

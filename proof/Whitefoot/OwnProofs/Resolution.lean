@@ -99,7 +99,8 @@ theorem no_owner (hh : holderOf c p ≠ none) : ownRoot c p = none := by
   simp [ownRoot]
 
 theorem access (h : accessRejection c a p = none) : Ready c a p := by
-  unfold accessRejection at h
+  replace h := access_placed h
+  unfold placeRejection at h
   split at h
   · contradiction
   cases hh : holderOf c p with
@@ -324,7 +325,7 @@ theorem assigned {src : Src Ty} (h : (evStep c a (.assign p src)).2 = []) :
     (useLeaves c a src.leaves).2 = [] ∧ placeReady c a p := by
   let s := (useLeaves c a src.leaves).1
   have hs : Restricts a s := (leaves c a src.leaves).1
-  have hok : (if (holderOf c p).isSome then accessRejection c s p else none) = none ∧
+  have hok : (if (holderOf c p).isSome then accessRejection c s p else keyRejection c s p) = none ∧
       (∀ r, targetJudgment c s p ≠ .rejected r) ∧ (useLeaves c a src.leaves).2 = [] := by
     simp only [evStep] at h
     unfold s
@@ -882,7 +883,7 @@ theorem extend_selection {held : Held} {ts : List Place} {x : String} {l : Loc T
       rw [hc]
       exact hz
     simp [Loc.extend, concretizesB, full, pre.places_subset hq]
-  | cover anchor tag suf =>
+  | cover anchor tag suf _ =>
     have hs : ovPlaces held.sel? = ts := by cases held <;> cases ht <;> rfl
     have hu := covered_fold tc v store ts (owned_targets hf ht) rest held.sel? hs
     rw [hr] at hu

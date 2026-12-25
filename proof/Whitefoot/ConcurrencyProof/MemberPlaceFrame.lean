@@ -1545,12 +1545,12 @@ theorem Progress.pending (h : Progress m m) {owed : Pending}
 /-- The invariant is closed under every operation a strand's step composes. -/
 theorem stepWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Progress (P := P)) where
   pending := fun h _ ok _ _ _ _ _ _ => h.pending ok
-  row := fun h exec => h.row _ exec
-  set := fun h _ _ _ _ _ _ _ => h.strand _
-  emit := fun h _ => h.emit _ _
+  row := fun h exec _ => h.row _ exec
+  set := fun h _ _ _ _ _ _ _ _ => h.strand _
+  emit := fun h _ _ => h.emit _ _
   ended := fun h => h.keep rfl rfl rfl rfl
   drop := fun h _ => h.drop _
-  write := fun h ok => h.lifecycle ok
+  write := fun h ok _ => h.lifecycle ok
   counts := fun h _ ha hs _ => h.count (Nat.le_of_eq ha.symm) (Nat.le_of_eq hs.symm)
   call := by
     intro a m y o args h _ _
@@ -1569,16 +1569,16 @@ theorem stepWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Progress
   launch := fun h _ _ => h.launch _ _ _ _ _ _ _
   inOrder := fun h _ _ => h.inOrder _ _ _ _
   create := by
-    intro a m n y hs o k w v p h _ ok _
+    intro a m n y hs o k w v p h _ ok _ _ _
     obtain ⟨hn, eq⟩ := h.createObj ok
     exact hn.countFrom eq (o := o) (d := { m.counts o with creations := (m.counts o).creations + 1 })
       rfl rfl
-  share := fun h ok => h.shareObj ok
-  close := fun h ok _ _ _ _ _ _ _ => (h.closeObj ok).strand _
-  begin := fun h ok => h.beginAtomic ok
-  complete := fun h ok _ _ _ _ _ _ _ => (h.complete ok).strand _
-  reduce := fun h ok => h.reductions ok
-  results := fun h ok => h.results ok
+  share := fun h ok _ _ => h.shareObj ok
+  close := fun h ok _ _ _ _ _ _ _ _ _ _ => (h.closeObj ok).strand _
+  begin := fun h ok _ => h.beginAtomic ok
+  complete := fun h ok _ _ _ _ _ _ _ _ => (h.complete ok).strand _
+  reduce := fun h ok _ => h.reductions ok
+  results := fun h ok _ => h.results ok
   commit := fun h => h.keep rfl rfl rfl rfl
 
 /-- The invariant is closed under what the host's two steps add. -/
