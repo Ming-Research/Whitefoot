@@ -487,9 +487,9 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
   clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
     startEdge edge apart site listed discarding
   by_cases leaving : leavePhase 0 ≤ pt.phase
-  · rw [if_pos leaving]
+  · rw [ite_eq_left leaving]
     exact fine_of_one (hEdge _ _ _ _ _ (goes_test hNext))
-  rw [if_neg leaving]
+  rw [ite_eq_right leaving]
   clear leaving
   generalize dispatched : (testKind? s).getD s.prod = d
   generalize pt.phase = phase
