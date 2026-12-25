@@ -47,42 +47,51 @@ wf_cmap *wf_cmap_create_entries(uint64_t slot_size, uint64_t slot_align, uint64_
  * at a time; a runtime numbers its threads and never leaves. */
 wf_cmap_user *wf_cmap_user_at(wf_cmap *map, unsigned index);
 
-/* What a locked entry's unlock needs. */
+/* A statement's record of one entry, which it keeps in its frame until the
+ * unlock. `stage` is zero before the statement asks for the entry. A take
+ * that waits too long answers NULL: the statement then suspends with
+ * `frame`, holding what it held before, and calls again with the same record
+ * when it resumes, on whichever thread, with that thread's user. */
 typedef struct {
+    uint32_t stage;
+    uint8_t fresh;
+    uint8_t upgraded; /* the statement holds the whole map to lock it */
+    uint8_t reads;    /* the statement only reads it, beside other readers */
     void *cell;
     void *table;
-    uint32_t fresh;
-    uint32_t upgraded; /* the statement holds the whole map to lock it */
+    wf_cmap_user *marked; /* the user it entered the map as, or NULL */
 } wf_cmap_entry;
 
 /* Locks key's entry, creating it when absent, and returns its slot's address;
  * entry->fresh is 1 when the entry was created, its slot filled with zeros.
  * With held set, the caller holds the whole map. */
 void *wf_cmap_lock_entry(wf_cmap_user *user, const unsigned char *key, uint64_t length, int held,
-                         wf_cmap_entry *entry);
+                         wf_cmap_entry *entry, void *frame);
 /* Locks only a present key. An absent key returns the immutable shared None
  * slot and records cell == NULL; unlock must receive present == 0 then.
  * stable_absence holds the map whole and rechecks an absence until release.
  * held has the same contract as wf_cmap_lock_entry. */
 void *wf_cmap_lock_present_entry(wf_cmap_user *user, const unsigned char *key, uint64_t length, int held,
-                                 int stable_absence, wf_cmap_entry *entry);
+                                 int stable_absence, wf_cmap_entry *entry, void *frame);
 /* Unlocks the entry: kept when present, else removed with its slot, which
  * then holds nothing to release. */
-void wf_cmap_unlock_entry(wf_cmap_user *user, wf_cmap_entry *entry, int held, int present);
+void wf_cmap_unlock_entry(wf_cmap_user *user, wf_cmap_entry *entry, int present);
 /* For a keyed statement whose block only reads its entry: the slot of key's
  * entry, read beside other such statements and no writer, or a slot of
  * zeros no statement writes when the key is absent; wf_cmap_unread_entry
  * ends the read. */
 const void *wf_cmap_read_entry(wf_cmap_user *user, const unsigned char *key, uint64_t length, int held,
-                               wf_cmap_entry *entry);
-void wf_cmap_unread_entry(wf_cmap_user *user, wf_cmap_entry *entry, int held);
+                               int stable_absence, wf_cmap_entry *entry, void *frame);
+void wf_cmap_unread_entry(wf_cmap_user *user, wf_cmap_entry *entry);
 /* Holds every entry of the map, waiting out keyed statements under way;
- * statements over the whole map hold it in the order they asked. While a
- * user holds it, wf_cmap_holds_whole answers nonzero, and that user's statement
- * locks the entries it names as one holding the whole map does. */
-void wf_cmap_hold(wf_cmap_user *user);
+ * statements over the whole map hold it in the order they asked. Answers 0
+ * once it holds the map, and 1 when the statement is to suspend and to call
+ * again; *stage is zero before the first call. While a statement holds it,
+ * wf_cmap_holds_whole answers nonzero to it, and it locks the entries it
+ * names as one holding the whole map does. */
+int wf_cmap_hold(wf_cmap_user *user, uint32_t *stage, void *frame);
 void wf_cmap_unhold(wf_cmap_user *user);
-int wf_cmap_holds_whole(const wf_cmap_user *user);
+int wf_cmap_holds_whole(const wf_cmap *map);
 
 /* A key set: distinct byte-string keys in the order each was first
  * inserted. `len` is the number of keys; `store` is the set's memory, NULL
@@ -143,7 +152,8 @@ typedef struct {
 
 typedef struct wf_cmap_holding {
     wf_cmap *map;
-    /* The user that took it, NULL until it is taken. */
+    /* The user that took it, NULL until it is taken: the one it entered the
+     * map as when it holds entries alone. */
     wf_cmap_user *user;
     /* The added keys: NULL while they fit in inline_keys, else host memory
      * of room keys, given back at the release. */
@@ -165,7 +175,9 @@ typedef struct wf_cmap_holding {
     /* A merged target forwards its positions into the primary hold. */
     struct wf_cmap_holding *primary;
     uint64_t first;
-    uint64_t read;
+    uint32_t read;
+    /* How far its take has come, zero before and after. */
+    uint32_t stage;
     wf_cmap_held inline_keys[WF_CMAP_HOLD_INLINE];
 } wf_cmap_holding;
 
@@ -194,9 +206,11 @@ uint64_t wf_cmap_hold_keys(wf_cmap_holding *hold, const wf_key_set *set);
  * it would wait past its patience, meets a cell it holds itself, which two
  * of its keys of one hash make it do, or finds the table full, it gives
  * everything back and holds the whole map instead, as wf_cmap_hold does,
- * setting hold->whole; when user already holds the whole map, it locks the
- * entries under that hold. */
-void wf_cmap_hold_take(wf_cmap_user *user, wf_cmap_holding *hold);
+ * setting hold->whole; when the statement already holds the whole map, it
+ * locks the entries under that hold. Answers 0 once taken, and 1 when the
+ * statement is to suspend, holding nothing of this map but perhaps its
+ * closed gate, and to call again. */
+int wf_cmap_hold_take(wf_cmap_user *user, wf_cmap_holding *hold, void *frame);
 /* The slot of the key added at position, below the count added. */
 void *wf_cmap_hold_slot(const wf_cmap_holding *hold, uint64_t position);
 /* Releases what wf_cmap_hold_take holds: each entry kept when its slot's
@@ -207,7 +221,8 @@ void *wf_cmap_hold_slot(const wf_cmap_holding *hold, uint64_t position);
  * went with the other map and are left as they are. Whether the statement
  * wrote the map is its caller's to know: the hold does not see a write
  * below an entry it only looked up. */
-void wf_cmap_hold_release(wf_cmap_holding *hold, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag);
+void wf_cmap_hold_release(wf_cmap_user *user, wf_cmap_holding *hold, uint64_t tag_offset, uint32_t tag_width,
+                          uint64_t none_tag);
 
 /* Says where in a slot its tag lies, `width` bytes at `offset` (1, 2, 4 or
  * 8), and which value is None, as the exclusive operations below read it. */
@@ -237,7 +252,7 @@ wf_cmap *wf_cmap_take_contents(wf_cmap *map);
 
 /* Exchanges the entries of two maps of one slot layout, with their counts,
  * tables and memory, while each map keeps its identity: its gate, its whole
- * holds' line, its users and their marks, and the includer's members. No
+ * holds' lock, its users and their marks, and the includer's members. No
  * other statement may be inside either map: the caller holds a's whole
  * map, or neither map is shared. A hold holding either map whole has its
  * entries settled first, each slot's tag read as wf_cmap_hold_release reads

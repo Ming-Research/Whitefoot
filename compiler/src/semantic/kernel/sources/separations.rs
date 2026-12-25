@@ -646,6 +646,18 @@ pub(crate) fn unresolved(sources: &Sources) -> Option<&NodePath> {
     })
 }
 
+/// Whether `walk`, which need not be over, proves each judgment of the
+/// separation `record`, one no rule of the draft judges never.
+pub(crate) fn proved(walk: &Walk<'_>, record: &ObligationRecord) -> bool {
+    judgments(walk.context.function, record).is_some_and(|judgments| {
+        !judgments.is_empty()
+            && judgments.iter().all(|judgment| {
+                let settled = walk.separations.get(*judgment as usize).and_then(Option::as_ref);
+                matches!(settled, Some(Ok(settled)) if settled.answer.outcome == Outcome::Proved)
+            })
+    })
+}
+
 /// Gives each record of a judgment the judgment's answer, or lists why it
 /// has none.
 pub(crate) fn answer_records(walk: &mut Walk<'_>) -> Result<(), StateFailure> {

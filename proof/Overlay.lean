@@ -5,7 +5,7 @@ import Lean.Data.Json
 
 The table `.github/check-spec-next.py --overlay FILE` writes: one JSON line
 for each case of the redesigned language's verdict table, the manifest with
-the draft's ledger laid over it (`spec/next/README.md`, "The overlay"). The
+the draft's ledger and ready lines laid over it (`spec/next/README.md`, "The overlay"). The
 script defines the table; `lake exe syntax` and `lake exe runs` have it
 written and read it here (`load`), and keep no map or ledger logic of their
 own.
@@ -15,7 +15,7 @@ namespace Overlay
 
 /-- One case of the table: its id, its source relative to the repository, the
 kind its expectation names, the exit status a run case's expectation names,
-whether it still owes a ledger entry, and for each rejection its expectation
+whether it still owes a ledger or ready line, and for each rejection its expectation
 names the ids that rejection's rule may become. -/
 structure Case where
   id : String
@@ -55,7 +55,7 @@ def readFile (path : System.FilePath) : IO (Except String (List Case)) := do
 def writer : String := "../.github/check-spec-next.py"
 
 /-- The table as the checkout's script writes it now, from the checkout's
-manifest and ledger, or why there is none. -/
+manifest, ledger and ready lines, or why there is none. -/
 def load : IO (Except String (List Case)) := do
   let (_, path) ← IO.FS.createTempFile
   let out ← IO.Process.output { cmd := "python3", args := #["-B", writer, "--overlay", path.toString] }
