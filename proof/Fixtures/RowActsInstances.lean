@@ -52,7 +52,7 @@ theorem pastRun_sound {st : State σ} {v : SValuation} {act : Act σ} (h : pastR
     obtain ⟨es, run, h⟩ := h
     split at h
     · rename_i z offset
-      exact .inr (.inl ⟨p, i, rest, es, z, hp, path, run, offset, of_decide_eq_true h⟩)
+      exact .inr (.inl ⟨_, p, i, rest, es, z, hp, path, rfl, run, offset, of_decide_eq_true h⟩)
     · cases h
   · cases h
 
@@ -151,8 +151,8 @@ def past : String := "a subscript past the elements of a range reference"
 -- With `i` in the run both find one place, and nothing is undefined.
 #guard walked 0 1 == some { covered := true, row := "found", taken := true, readsB := true, undefined := [false, false] }
 -- Where `k` is past `b` too, the row stops at `i` all the same, and the acts
--- are not taken: that `b[k]` is there comes from acceptance alone, which
--- derived the bound in the state before it.
+-- are not all taken. The walk asks only for those up to the value of `i`
+-- (`UnreachedReads.lean`).
 #guard walked 5 9 == some { covered := true, row := past, taken := false, readsB := true, undefined := [true, true] }
 
 end Subscripts
