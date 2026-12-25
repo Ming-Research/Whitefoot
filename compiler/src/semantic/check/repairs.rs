@@ -132,13 +132,6 @@ pub(crate) const fn executable_caller_repair() -> &'static str {
 /// [PAR-3] a separation certificate whose two iterations are derived to
 /// reach one place at the two accesses named: that is false wherever the
 /// loop stands, so the repair changes what reaches it, one of the accesses.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the new checker's permission, which words this repair, has no consumer outside the compiler's tests until the checker that reads it is built"
-    )
-)]
 pub(crate) fn apart_overlap_repair(first: &str, second: &str) -> String {
     format!(
         "two iterations reach the same place at {first} and {second}: change one of the two accesses so that each iteration reaches places no other iteration reaches, such as an element at the loop's own index"
