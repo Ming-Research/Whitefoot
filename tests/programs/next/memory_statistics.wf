@@ -8,10 +8,16 @@ struct ReleasePair {
   right: Box<Slots<u8>>;
 }
 
+fn seen_at_run(value: u64) -> result: u64 pure {
+  doc "Returns the value and promises nothing of it, so that a test of the result stays open.";
+  return value;
+}
+
 fn measure_box(meter: &MemoryMeter) -> result: u64 writes(meter) {
   let cell = box_new::<u64>(value: 73_u64);
   let observed = std::process::heap_in_use(meter: meter);
-  if cell.inner == 73_u64 {
+  let held = seen_at_run(value: cell.inner);
+  if held == 73_u64 {
     return observed;
   } else {
     return 0_u64;
@@ -112,7 +118,8 @@ fn measure_grow(meter: &MemoryMeter) -> result: u64 writes(meter) {
   } else {
     return 1_u64;
   }
-  let observed = take_back(window: &cell.inner);
+  let taken = take_back(window: &cell.inner);
+  let observed = seen_at_run(value: taken);
   if observed != 73_u64 {
     return 1_u64;
   }
@@ -326,7 +333,8 @@ fn measure_key_set(meter: &MemoryMeter) -> result: u8 writes(meter) waits {
       }
       match outcome {
         Next(next: end) => {
-          if retained_growth > limit {
+          let allowed = seen_at_run(value: limit);
+          if retained_growth > allowed {
             return 34_u8;
           }
           if retained_growth > 0_u64 {

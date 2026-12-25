@@ -154,6 +154,10 @@ each with its pair: three `ent5-pos-replacement-length-*`,
   `shared-read-run-map-selections-one-object`: one insertion into a new key set
   gives it one key [PRE-1]. Both now read the count through a function that
   promises nothing of it, and keep their targets.
+  The same holds of `tests/programs/next`, which
+  `compiler/tests/programs/draft_maps.rs` compiles and runs under the draft's
+  rules (run 51711176886). `map_range_elements` loses its decided test, and
+  `memory_statistics` passes the values of its three through such a function.
 
 ## What waits for the switch (#480)
 
