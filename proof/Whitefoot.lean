@@ -319,11 +319,13 @@ import Whitefoot.ConcurrencyProof.SerialMemberPlaces
 import Whitefoot.ConcurrencyProof.SerialMemberTwin
 import Whitefoot.ConcurrencyProof.SerialMemberStep
 import Whitefoot.ConcurrencyProof.SerialMemberOwed
+import Whitefoot.ConcurrencyProof.SerialMemberShared
 import Whitefoot.ConcurrencyProof.SerialEffects
 import Whitefoot.ConcurrencyProof.SerialMemberEffect
 import Whitefoot.ConcurrencyProof.SerialMemberRuns
 import Whitefoot.ConcurrencyProof.SerialMemberRebuilt
 import Whitefoot.ConcurrencyProof.SerialAbove
+import Whitefoot.ConcurrencyProof.SerialMemberClose
 import Whitefoot.ConcurrencyProof.SerialRows
 import Whitefoot.ConcurrencyProof.SerialCalls
 import Whitefoot.ConcurrencyProof.SerialPending
