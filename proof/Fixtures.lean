@@ -198,6 +198,7 @@ import Fixtures.MemberOrigins
 import Fixtures.RaceParts
 import Fixtures.RacePartCases
 import Fixtures.NestingLevels
+import Fixtures.SerialCalls
 import Fixtures.SerialOwed
 import Fixtures.SerialShared
 import Fixtures.MemberTransfer
