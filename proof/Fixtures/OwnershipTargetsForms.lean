@@ -355,6 +355,8 @@ def coversIn (tc : TypeCells T) (L : Lowered) : Nat × Nat :=
         (((an.pass.ins[j]?).bind id).map fun a => a.holders.flatMap fun h => coverIds h.targets).getD []
   (all.length, (all.filter fun e => !e.2.isEmpty).length)
 
+/-- A run's rejections, the premises it misses, its first step that realizes
+no node, and its exit. -/
 def runVerdict (L : Lowered) : List String × List String × Option String × Option Nat :=
   (rejectionsOf L, premisesMissed L, firstUnrealized L, (checkRun L).exit)
 

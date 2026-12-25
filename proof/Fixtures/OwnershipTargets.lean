@@ -203,8 +203,6 @@ def ringArgument : Lowered :=
         nd [retUnit] []] }],
     facts := [(0, .ne 0 1)] }
 
-/-- A run's rejections, the premises it misses, its first step that realizes
-no node, and its exit. -/
 /-- Programs whose bodies carry a reference around a loop, each with the
 cells it is judged under. -/
 def cursorPrograms : List (String × TypeCells T × Lowered) :=
