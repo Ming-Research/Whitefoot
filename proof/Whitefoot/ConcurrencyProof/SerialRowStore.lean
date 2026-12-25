@@ -135,7 +135,8 @@ theorem control_wrote {env : Env} {st : Strand P} {f : Frame P} {fs : List (Fram
     simp only [applyControl] at h
     split at h
     · cases h
-      have first : Wrote m (if ends.isEmpty then m else m.emit st.id [.scopeEnd ends]) [] := by
+      have first : Wrote m (if (ends.map (Root.binding f.act)).isEmpty then m
+          else m.emit st.id [.scopeEnd (ends.map (Root.binding f.act))]) [] := by
         split
         · exact wrote_keep rfl rfl rfl
         · exact wrote_silent _ record fun a no => by cases List.mem_singleton.mp no

@@ -223,7 +223,8 @@ theorem control_does {env : Env} {st : Strand P} {f : Frame P} {fs : List (Frame
     simp only [applyControl] at h
     split at h
     · cases h
-      refine ⟨if ends.isEmpty then m else m.emit st.id [.scopeEnd ends], ?_, ?_, fun _ no => by cases no⟩
+      refine ⟨if (ends.map (Root.binding f.act)).isEmpty then m
+        else m.emit st.id [.scopeEnd (ends.map (Root.binding f.act))], ?_, ?_, fun _ no => by cases no⟩
       · (simp only [List.map_map]) <;> rfl
       · show Same m _
         split
