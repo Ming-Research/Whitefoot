@@ -479,11 +479,11 @@ fn a_relation_s_read_of_a_measure_states_its_bound() {
             "  within(w: w);\n",
         )
     };
-    let subscript = |length: &str| {
+    let subscript = |length: &str, earlier: &str| {
         chosen(
-            &format!("fn within(w: &Slots<u64, 8>, t: &Array<u64, {length}>) -> result: unit pure contract {{\n  requires w^.len < {length}_u64;\n  requires t^[w^.len] < 4_u64;\n}} {{\n  return unit;\n}}\n\n"),
+            &format!("fn within(w: &Slots<u64, 8>, t: &Array<Slots<u64, 8>, {length}>) -> result: unit pure contract {{\n{earlier}  requires t^[w^.len].len <= 8_u64;\n}} {{\n  return unit;\n}}\n\n"),
             "Slots<u64, 8>",
-            &format!(", t: &Array<u64, {length}>) -> result: unit pure contract {{\n  requires forall low(k in 0_u64..{length}_u64): t^[k] < 4_u64;\n}}"),
+            &format!(", t: &Array<Slots<u64, 8>, {length}>) -> result: unit pure"),
             "  within(w: w, t: t);\n",
         )
     };
@@ -498,8 +498,8 @@ fn a_relation_s_read_of_a_measure_states_its_bound() {
         ("a loop's invariant, one less", header("7_u64"), false),
         ("the end of a range", range("8_u64"), true),
         ("the end of a range, one less", range("7_u64"), false),
-        ("a subscript", subscript("9"), true),
-        ("a subscript, one less", subscript("8"), false),
+        ("a subscript", subscript("9", ""), true),
+        ("a subscript, one less", subscript("8", "  requires w^.len < 8_u64;\n"), false),
     ]);
 }
 
