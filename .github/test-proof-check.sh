@@ -1233,8 +1233,8 @@ many_key=$(sed -n '/^key<</{n;p;}' output)
 #   root (main) -- a1 -- a2 ------ a3 (merges b1) -- trial (merges; no trailer)
 #             \                  /
 #              \-- b1 ----------/       d1 (no change to proof/) -- d2, from b1
-#             \ \-- c1
-#              \-- e1 (no change to proof/) -- e2
+#               \-- c1
+#                \-- e1 (no change to proof/) -- e2
 #
 # Work W1 made a1 to a3, W2 b1, W3 c1, W4 d1 and d2 and W5 e1 and e2.
 over=$work/supersede
