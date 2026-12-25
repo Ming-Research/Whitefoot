@@ -129,13 +129,14 @@ own and those of controls the relation does not admit are proved excluded.
 
 `PiecesDescribe` (`proof/Whitefoot/DescribeStatements.lean`, proved as
 `piecesDescribe`) concludes `SymCode.Ordered` and `DescribedKind NoMember`. It
-takes the nine statements and the fields of `DescribePremises` that follow,
+takes the ten statements and the fields of `DescribePremises` that follow,
 and nothing else.
 
 | Premise | What it says or what gives it | Owner |
 | --- | --- | --- |
 | `StepStaysCovered` | the state of the next point covers an arrival a step reaches (L8, open) | #893 |
 | `AcceptedCodeFormed` | the symbolic code of an accepted program is formed (proved, `acceptedCodeFormed` in `DescribeProof/Formed.lean`): `srcCode` orders its points, and acceptance asks that each transfer is formed | #1910 |
+| `SourceRootsTyped` | in each state on an edge, the version of a binding's root, of a reference's referent and of a part move's held slot has the type the source gives it (`proof/Whitefoot/SourceRootTypes.lean`, open). It is of the symbolic code alone; `RowTakesActs`, `ObjectStatesKept`, `EntriesAndReturns` and `JoinsAndHeaders` take it, for `ExpressionsTakeActs` | the item the architect opens for it |
 | `RowTakesActs` | a row executed is a symbolic run over the acts of its edge, each write apart from what another root reads (`PlaceApart`); a row that returns is at an end that names its value; a strand stuck for a reason of an operation's reached a site that is undefined; and the arguments of a call are evaluated by the acts before it (`CallsTake`) (open). `rowTakesActs_of_parts` proves it from `ExpressionsTakeActs`, `WritesTakeActs`, `FormsTakeActs` and `ReferencesSelect` | #1998, #2000, #2009, #2010: the parts |
 | `ClauseReadsAvailable` | what the clauses of an entry, a return, a header and an invariant statement read is there (`ReadUse.available`, `ReadsHeld`), and each reference the clauses of a header, in both batches, and of an invariant statement read through points where the state records (`ReadSources`) (open). `clauseReadsAvailable_of_parts` proves it from `ReferencesSelect` and `SelectedReadsAvailable` | #2009, #2001: the parts |
 | `AcceptedOperationsDefined` | acceptance excludes every site that is undefined (open) | #2002 |
@@ -270,7 +271,7 @@ owners read their conclusions, and they take these.
 | #1881 | the statements of the five pieces and the proof that they give the order of the symbolic code's points, the description and the exclusion of `.operations` stops for executions that reach no parallel group (`piecesDescribe`); the judgments of the states acceptance reads; the conditions a true reading meets (`StateReading`) | #1910 to #1914: the pieces; #1915: groups run in order; #893: overlapped groups and `StepStaysCovered`; #762: the conditions of every source, and the reads of a type invariant |
 | #1910 | `AcceptedCodeFormed`, proved with the order of `srcCode`'s points (`SymCode.Ordered`), and `accepted_states` | none |
 | #1911 | `RowTakesActs` and `ClauseReadsAvailable` from their parts ([its record](LEAN-L8/1911.md)); the statement of `AcceptedOperationsDefined` | #1998, #2000, #2001, #2009, #2010: the parts; #2002: `AcceptedOperationsDefined`; #1914: what they take of other sources |
-| #1998 | `ExpressionsTakeActs`, which gives `RowsTake.calls`; that the row reaches a write inside a walk (`RowWrites`), for `WritesTake.takes` | #2009, #2010, #1914 |
+| #1998 | `ExpressionsTakeActs`, which gives `RowsTake.calls`; the statement `SourceRootsTyped`; that the row reaches a write inside a walk (`RowWrites`), for `WritesTake.takes` | #2009, #2010, #1914 |
 | #1999 | the corrected statements on the validity of references ([its record](LEAN-L8/1999.md)): `ReadsTrace`, `historyAfter`, `historyLeft`, `Moment`, `ValidIn`, `CallEnded`, `InRow`, `RowWrites`, `RowReleases`, `KeepsComplete` and `FollowsAfter` | #762: the choice of `Reader.history`; #1880: `ReadsTrace` of the concrete settings; the parts below: the proofs |
 | #2000 | `FormsTakeActs`; in its proof that a row comes to a walk (`RowPrefix`) in a store whose complete values the arrival has (`KeepsComplete`), and to a write of its own (`RowWrites`) or left the release of an owner that stays in scope (`RowReleases`), the condition of `InRow` on validity, the moment of an arrival (`Moment`, `ValidIn`), and `FollowsAfter` for each act but a write, a write through a reference and a declaration | #1998, #2009, #2010, #1914 |
 | #2001 | `SelectedReadsAvailable` | #2009: `ReferencesSelect` |

@@ -307,16 +307,16 @@ open DescribeProof in
 /-- The five pieces give what part L8 owes of the executions that reach no
 parallel group. -/
 theorem piecesDescribe : PiecesDescribe := by
-  intro covered formed rows objects reads defined enters joins others R w permits src env h
+  intro covered formed typed rows objects reads defined enters joins others R w permits src env h
   have formed_ := formed R src h.accepts h.reads
   have pieces : RaceFreeRuns (R.code src) env → ∀ m prior, DescribedSoFar (R := R) src env m prior →
       PiecesAt R src env m prior := fun free m prior so =>
     { others := others R w permits src env h free m prior so
-      rows := rows covered formed others R w permits src env h free m prior so
-      objects := objects covered formed others rows R w permits src env h free m prior so
+      rows := rows covered formed typed others R w permits src env h free m prior so
+      objects := objects covered formed typed others rows R w permits src env h free m prior so
       reads := reads covered formed R w permits src env h free m prior so
-      enters := enters others rows reads R w permits src env h free m prior so
-      joins := joins covered formed others rows R w permits src env h free m prior so }
+      enters := enters typed others rows reads R w permits src env h free m prior so
+      joins := joins covered formed typed others rows R w permits src env h free m prior so }
   refine ⟨formed_.1, { describes := ?_, stops := ?_ }⟩
   · intro free m prior ex none_
     exact arrivals_described ex (all_described (pieces free) prior m ex none_)

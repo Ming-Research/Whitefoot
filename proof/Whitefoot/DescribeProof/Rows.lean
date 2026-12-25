@@ -11,10 +11,10 @@ namespace Kernel
 
 theorem rowTakesActs_of_parts (references : ReferencesSelect) (writes : WritesTakeActs)
     (expressions : ExpressionsTakeActs) (forms : FormsTakeActs) : RowTakesActs := by
-  intro covered formed others R w permits src env h free m prior so
+  intro covered formed typed others R w permits src env h free m prior so
   exact {
-    toFormsTake := forms covered formed references writes expressions others R w permits src env h free m prior so
-    calls := (expressions covered formed references writes others R w permits src env h free m prior so).calls }
+    toFormsTake := forms covered formed typed references writes expressions others R w permits src env h free m prior so
+    calls := (expressions covered formed typed references writes others R w permits src env h free m prior so).calls }
 
 theorem clauseReadsAvailable_of_parts (references : ReferencesSelect) (reads : SelectedReadsAvailable) :
     ClauseReadsAvailable :=

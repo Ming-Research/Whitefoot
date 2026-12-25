@@ -1,0 +1,237 @@
+import Fixtures.RowActsInstances
+import Whitefoot.DescribeProof.Expressions.Listed
+import Whitefoot.SecondCaseBodies
+
+/-!
+# The types the walks of a row are said to give (#1998)
+
+`ExpressionsTake` speaks of the expressions and places the reading types, each
+at the position it types them at, and says that the node of a value has the
+type of its expression. The instances here show what that takes of the
+statements.
+
+- `SameRow`: two results of one row over the same operands are one value only
+  at one type. A model that gave the second name the older value whatever its
+  type would give an expression's name a node of another type.
+- `Guard`, `HeaderPlace`: a guard is typed in its block and not at its
+  statement, and what a header invariant reads is not typed at all.
+- `Outside`: the places a row evaluates outside an expression are all among
+  those the statements speak of: written ones as typed trees, and those the
+  rows build as bare places (`barePlace`).
+- `Roots`: the roots of the states of both whole programs, and of programs
+  that move a part and match through a reference, have the source's types
+  after every prefix of the acts of every edge (`SourceRootsTyped`).
+-/
+
+namespace TypedWalks
+
+open Kernel Fixture
+
+/-! ## One row applied again -/
+
+namespace SameRow
+
+abbrev cx : StateSetting := StateCounter.cx
+
+/-- The value that the second name stands for, and whether its type is `ty`,
+where a row is applied twice to the same operands, at `u64` and then at `ty`. -/
+def again (ty : cx.Ty) : String × Bool :=
+  let acts : List (Act cx) := [.lit "a" (u64V 1) RelProbe.u64, .lit "b" (u64V 2) RelProbe.u64,
+    .row "x" "sum" ["a", "b"] RelProbe.u64, .row "y" "sum" ["a", "b"] ty]
+  let st := ({} : State cx).applyAll acts
+  (st.canon "y", (st.tyOf (st.canon "y")).any fun t => cx.sameTy t ty)
+
+#guard again RelProbe.u64 == ("x", true)
+-- One value at two types would leave `y` a node of type `u64`.
+#guard again RelProbe.T.bool == ("y", true)
+
+end SameRow
+
+/-! ## What the statements speak of -/
+
+/-- Whether the reading types a tree at a position. -/
+def typed (f : SourceFn) (q : SPos) (e : Tree) : Bool := (typedExprs f).any fun x => x.1 == q && x.2.same e
+
+/-- The condition of `ExpressionsTake.places` on a place. -/
+def admitted (f : SourceFn) (q : SPos) (written : Tree → Tree) (p : Tree) : Bool :=
+  typed f q (written (placeExpr p)) || barePlace p
+
+namespace Guard
+
+/-- For each reading of the atomic statement of the first whole program: where
+its types are read, and whether the guard is typed there. -/
+def readings : List (SPos × Bool) :=
+  ((firstCaseSource.fn? "wait_until_set").bind fun f => do
+    let g ← atomicGuard? (← stmtAt f.body [0])
+    return (rowReads firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) firstCaseSource f
+      { fn := f.name, pos := [0], phase := 0 }).map fun (_, _, _, q, w) => (q, typed f q (w g))).getD []
+
+#guard readings == [([0], false), ([0, 0, 0], true)]
+
+/-- Where the reading gives a guard the truth type, as it does in its block,
+the acts give its value a node of that type. -/
+theorem truth {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (takes : ExpressionsTake R src env m prior) {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
+    {callers : List (Frame SourcePt)} {o header seen next} (here : m.strand? s = some strand)
+    (idle : strand.pending = []) (waits : strand.mode = .atomic o header seen next)
+    (runs : strand.frames = f :: callers) {fn : SourceFn} (found : (R.source src).fn? f.point.fn = some fn)
+    {tree rd fuel q w}
+    (reads : (tree, rd, fuel, q, w) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+    {g : Tree} (guard : atomicGuard? tree = some g) (listed : (q, w g) ∈ typedExprs fn)
+    (condition : rd.exprTy g = some (R.setting src).truth) {name acts x}
+    (given : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name g =
+      some (acts, x)) {st a held} (row : InRow R src m prior s f [] acts st a held) :
+    (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some (R.setting src).truth :=
+  (takes.guards s f strand callers o header seen next here idle waits runs fn found tree rd fuel q w reads g guard listed
+    name acts x given st a held row).1 _ condition
+
+end Guard
+
+/-- The function `main` of a program, with its statement at a position. -/
+def mainAt (text : String) (pos : SPos) : Option (SourceFn × Tree) := do
+  let f ← (readSource (← DeclaredPlaces.treeOf text)).fn? "main"
+  return (f, (← stmtAt f.body pos).stmt)
+
+namespace HeaderPlace
+
+/-- A field read in a loop's header invariant. -/
+def text : String := DeclaredPlaces.program DeclaredPlaces.pairDecl
+  ["  let s = make_pair(first: 1_u64);", "  loop (", "    invariant one: s.left <= 1_u64", "  ) {", "  }"]
+
+/-- The places with a step among the loop's own nodes, and how many of them
+the statements speak of. -/
+def places : Option (Nat × Nat) :=
+  (mainAt text [1]).map fun (f, s) =>
+    let ps := s.own.filter fun p => p.prod == "place" && p.kids.length > 1
+    (ps.length, (ps.filter (admitted f [1] id)).length)
+
+#guard places == some (1, 0)
+
+end HeaderPlace
+
+namespace Outside
+
+/-- The places a row of the statement evaluates outside an expression: that of
+a `set` or of a destructuring, those an atomic statement borrows, the one a
+`match` reads through, and those an exchange refers to. -/
+def places (s : Tree) : List Tree :=
+  s.kids.filter (·.prod == "place") ++ (atomicTargets s).map (·.2) ++
+    (s.kids.filter (·.prod == "expr")).filterMap scrutineeThrough? ++
+    ((s.kids.filter (·.prod == "call")).filterMap fun c => exchangedPlaces c.kids).flatMap fun (p, q) => [p, q]
+
+/-- At a phase of a statement of `main`, for each reading that has places
+outside an expression: whether each is typed, and whether the statements speak
+of it. -/
+def found (text : String) (pos : SPos) (phase : Nat) : List (Bool × Bool) :=
+  ((DeclaredPlaces.treeOf text).bind fun tree => do
+    let src := readSource tree
+    let f ← src.fn? "main"
+    let reads := rowReads DeclaredPlaces.params (DeclaredPlaces.declaredParams tree none) src f
+      { fn := f.name, pos, phase }
+    return reads.flatMap fun (t, _, _, q, w) => (places t).map fun p => (typed f q (w (placeExpr p)), admitted f q w p)).getD []
+
+open DeclaredPlaces in
+def program (body : List String) : String := DeclaredPlaces.program (choiceDecl ++ pairDecl ++ purseDecl) body
+
+-- The part `s.token` and the slot `%held0` its second row takes apart.
+#guard found (program ["  let s = make_purse(first: 6_u64);",
+  "  let Token(number: n, mark: m) = move s.token;"]) [1] afterPartMove == [(true, true), (false, true)]
+#guard found (program ["  let s = make_pair(first: 6_u64);", "  let Pair(left: n, right: m) = s;"]) [1] 0 == [(true, true)]
+#guard found (program ["  let s = make_pair(first: 6_u64);", "  set s.left = 1_u64;"]) [1] 0 == [(true, true)]
+#guard found (program ["  let c = choose(count: 6_u64);", "  let r = &c;", "  match r^ {", "    Missing() => {", "    }",
+  "    Taken(amount: a, spare: b) => {", "    }", "  }"]) [2] 0 == [(true, true)]
+-- An exchange of two references: neither referent is written.
+#guard found (program ["  let c = 1_u64;", "  let d = 2_u64;", "  let first = &c;", "  let second = &d;",
+  "  swap(first: first, second: second);"]) [4] 0 == [(false, true), (false, true)]
+-- The object the first whole program takes, under both readings.
+#guard ((firstCaseSource.fn? "wait_until_set").bind fun f => (stmtAt f.body [0]).map fun s =>
+  (places s.stmt).map fun p => typed f [0] (placeExpr p)) == some [true]
+
+end Outside
+
+/-! ## The types of a state's roots -/
+
+namespace Roots
+
+section Comparing
+
+variable {σ : StateSetting}
+
+def same : Option σ.Ty → Option σ.Ty → Bool
+  | some a, some b => σ.sameTy a b
+  | none, none => true
+  | _, _ => false
+
+/-- The type the source gives each binding: a parameter's, or what the
+statement that introduces it does. -/
+def rootTypes (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) : List (String × σ.Ty) :=
+  (((sp.entry f).map (·.params)).getD []).map (fun (x, ty, _) => (x, ty)) ++
+    ((statementsOf f).flatMap fun (pos, s) => introduced prm sp src f pos s).filterMap fun (b, ty) => ty.map (b, ·)
+
+/-- The roots of a state that have not the source's type, by the clause of
+`RootsTyped` they are of, with the number of roots compared. -/
+def wrongIn (sp : SourceStateParams σ) (f : SourceFn) (roots : List String) (held : List (String × Tree))
+    (rootTy : String → Option σ.Ty) (pos : SPos) (st : State σ) : Nat × List (String × String) :=
+  let compare := fun (clause root : String) (ty : Option σ.Ty) => (st.rootVer root).map fun ver =>
+    if same (st.tyOf ver) ty then none else some (clause, root)
+  let found := roots.filterMap (fun b => compare "binding" b (rootTy b)) ++
+    (roots.flatMap fun b => (referentName b :: (referentAt f pos b).toList).filterMap fun r =>
+      compare "referent" r ((rootTy b).bind σ.referent)) ++
+    held.filterMap fun (x, a) => compare "held" (binderName x pos) (operandTy sp f pos (heldAtom a))
+  (found.length, found.filterMap id)
+
+/-- The same over every prefix of the acts of every edge of a function, with
+whether the map of binding types meets the source's equations. -/
+def wrong (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ)
+    (derives : State σ → Obligation → Bool) (rootTy : SourceFn → String → Option σ.Ty) :
+    List (Bool × Bool × List (String × String)) :=
+  let all := c.transfers derives
+  src.fns.map fun f =>
+    let roots := bindingRoots f
+    let found := (all.filter (·.1.fn == f.name)).flatMap fun (p, st, acts) =>
+      match st with
+      | none => []
+      | some st =>
+        let held := ((heldMoves prm src f p.pos p.phase).flatMap (·.held)).filter fun x =>
+          typed f p.pos (atomExpr (heldAtom x.2))
+        (List.range (acts.length + 1)).map fun n =>
+          wrongIn sp f roots held (rootTy f) p.pos (st.applyAll (acts.take n))
+    ((typeEquations prm sp src f (rootTy f) fun _ => none).all fun (a, b) => a.isSome && same a b,
+      (found.map (·.1)).sum > 0, (found.flatMap (·.2)).eraseDups)
+
+/-- Each binding's type as `rootTypes` gives it. -/
+def given (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (b : String) : Option σ.Ty :=
+  List.lookup b (rootTypes prm sp src f)
+
+end Comparing
+
+def first := wrong firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) firstCaseSource firstCaseSym
+  firstCaseDerives
+def second := wrong secondCaseParams (secondCaseStateParams secondCaseSource) secondCaseSource secondCaseSym
+  secondCaseDerives
+
+#guard (first (given firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) firstCaseSource)).all
+  (· == (true, true, []))
+#guard (second (given secondCaseParams (secondCaseStateParams secondCaseSource) secondCaseSource)).all
+  (· == (true, true, []))
+-- A map that types no binding meets neither.
+#guard (first fun _ _ => none).all fun (meets, _, bad) => !meets && !bad.isEmpty
+
+/-- The comparison over a program that declares its types. -/
+def declared (body : List String) : List (Bool × Bool × List (String × String)) :=
+  ((DeclaredPlaces.treeOf (Outside.program body)).map fun tree =>
+    let sp := DeclaredPlaces.declaredParams tree none
+    let src := readSource tree
+    wrong DeclaredPlaces.params sp src (DeclaredPlaces.symOf tree) srcDerives (given DeclaredPlaces.params sp src)).getD []
+
+-- A part held and then taken apart.
+#guard (declared ["  let s = make_purse(first: 6_u64);", "  let Token(number: n, mark: m) = move s.token;",
+  "  let x = n;"]).map (·.2) == List.replicate 4 (true, [])
+-- A binder that refers to a payload, and a write through a reference.
+#guard (declared ["  let c = choose(count: 6_u64);", "  let r = &c;", "  let k = 0_u64;", "  match r^ {",
+  "    Missing() => {", "    }", "    Taken(amount: a, spare: b) => {", "      set k = a^;", "      set b^ = k;",
+  "    }", "  }"]).map (·.2) == List.replicate 4 (true, [])
+
+end Roots
+
+end TypedWalks

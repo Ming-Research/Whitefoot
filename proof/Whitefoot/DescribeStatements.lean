@@ -1,6 +1,7 @@
 import Whitefoot.SafetyPremises
 import Whitefoot.StateReading
 import Whitefoot.RowPrefix
+import Whitefoot.SourceRootTypes
 
 /-!
 # The pieces that say symbolic execution describes real execution (part L8)
@@ -39,6 +40,10 @@ them. No machine holds the arrivals on it, so the way names the trace whose
 references they count as valid (`Moment`): the ends of the scopes a row leaves
 come after the first of them, and the releases of owners that stay in scope
 before it, as the acts of the row's edge make them.
+
+The types of the values a row's walks give are the source's by the types of
+the state's roots (`SourceRootsTyped`, `SourceRootTypes.lean`). `RowTakesActs`
+takes that statement, and so does each piece that takes `RowTakesActs`.
 
 Where a piece needs what another concludes, it takes that piece's statement,
 and none states the condition again.
@@ -748,7 +753,7 @@ structure RowsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine S
 reads and give an atomic statement's state a place of its own. The state at
 each point covers the arrivals there, so what acceptance derived in it holds. -/
 def RowTakesActs : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → EveryDescribed RowsTake
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → EveryDescribed RowsTake
 
 /-- Along a run of an activation, each live reference whose target the state
 reads has exactly one selected target, and it resolves to the place the
@@ -779,7 +784,7 @@ one that does, since acceptance derived both (#1914). It takes from
 `RowTakesActs` that the value a row makes an object with, and the state an
 atomic statement leaves, are what the row's acts give. -/
 def ObjectStatesKept : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → RowTakesActs →
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed fun R src env m prior => R.ObjectStatesHold src env (m :: prior)
 
 /-- Acceptance excludes every site that is undefined: it derived each
@@ -898,7 +903,7 @@ structure EntersAndReturns (R : Reader) (src : SourceProgram) (env : Env) (m : M
 says, other sources keep what a state reads, and the clauses' reads are
 available. -/
 def EntriesAndReturns : Prop :=
-  OthersAndAtomic → RowTakesActs → ClauseReadsAvailable → EveryDescribed EntersAndReturns
+  SourceRootsTyped → OthersAndAtomic → RowTakesActs → ClauseReadsAvailable → EveryDescribed EntersAndReturns
 
 /-! ## Piece 4: joins and headers (#1913) -/
 
@@ -950,7 +955,7 @@ structure JoinsTake (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
 /-- Joins and headers, where the code is formed, other sources keep what a
 state reads and the rows of a loop's body take the acts of their edges. -/
 def JoinsAndHeaders : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → RowTakesActs →
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs →
     EveryDescribed fun R src _ m prior => JoinsTake R src m prior
 
 /-! ## The composition -/
@@ -960,7 +965,7 @@ parallel group: the symbolic code's points are ordered, it describes them, and n
 of theirs is stuck for a reason of an operation's. Proved in
 `DescribeProof/Compose.lean`. -/
 def PiecesDescribe : Prop :=
-  StepStaysCovered → AcceptedCodeFormed → RowTakesActs → ObjectStatesKept → ClauseReadsAvailable →
+  StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → RowTakesActs → ObjectStatesKept → ClauseReadsAvailable →
     AcceptedOperationsDefined → EntriesAndReturns → JoinsAndHeaders → OthersAndAtomic →
   ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env),
     DescribePremises w permits src env →

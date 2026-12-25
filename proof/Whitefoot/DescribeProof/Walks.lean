@@ -88,10 +88,12 @@ theorem ActsTaken.append {st : State σ} {xs ys : List (Act σ)} {a b c : Arriva
 after them. Where the undefined act is the one that uses the place the walk was
 to find, `WalkTaken.used` gives it. -/
 theorem WalkTaken.stops_append {α : Type} {st : State σ} {xs : List (Act σ)} {a : ArrivalAt σ}
-    {held : SValuation → Prop} {says : ArrivalAt σ → SValuation → α → Prop} {why : String}
-    (first : WalkTaken st xs a held says [] (.stops why)) (ys : List (Act σ)) {β : Type}
-    (says' : ArrivalAt σ → SValuation → β → Prop) (target : List ActPath) :
-    WalkTaken st (xs ++ ys) a held says' target (.stops why) := by
+    {held : SValuation → Prop} {leaves : List RowEvent → ArrivalAt σ → Prop}
+    {says : ArrivalAt σ → SValuation → α → Prop} {why : String}
+    (first : WalkTaken st xs a held leaves says [] (.stops why)) (ys : List (Act σ)) {β : Type}
+    (leaves' : List RowEvent → ArrivalAt σ → Prop) (says' : ArrivalAt σ → SValuation → β → Prop)
+    (target : List ActPath) :
+    WalkTaken st (xs ++ ys) a held leaves' says' target (.stops why) := by
   intro owner
   rcases first owner with ⟨pre, rest, act, post, a1, out, rfl, taken, undefined⟩ | ⟨_, _, _, _, _, _, none, _⟩
   · exact .inl ⟨pre, rest, act, post ++ ys, a1, out, by simp, taken, undefined⟩
@@ -99,26 +101,30 @@ theorem WalkTaken.stops_append {α : Type} {st : State σ} {xs : List (Act σ)} 
 
 /-- A place's walk that stops, with the act that uses the place next. -/
 theorem WalkTaken.used {α β : Type} {st : State σ} {xs ys : List (Act σ)} {a : ArrivalAt σ}
-    {held : SValuation → Prop} {says : ArrivalAt σ → SValuation → α → Prop} {target : List ActPath} {why : String}
-    (walk : WalkTaken st xs a held says target (.stops why)) {act : Act σ} {p : ActPath} (uses : act.place? = some p)
-    (at_ : p ∈ target) (says' : ArrivalAt σ → SValuation → β → Prop) (other : List ActPath) :
-    WalkTaken st (xs ++ act :: ys) a held says' other (.stops why) := by
+    {held : SValuation → Prop} {leaves : List RowEvent → ArrivalAt σ → Prop}
+    {says : ArrivalAt σ → SValuation → α → Prop} {target : List ActPath} {why : String}
+    (walk : WalkTaken st xs a held leaves says target (.stops why)) {act : Act σ} {p : ActPath} (uses : act.place? = some p)
+    (at_ : p ∈ target) (leaves' : List RowEvent → ArrivalAt σ → Prop)
+    (says' : ArrivalAt σ → SValuation → β → Prop) (other : List ActPath) :
+    WalkTaken st (xs ++ act :: ys) a held leaves' says' other (.stops why) := by
   intro owner
   rcases walk owner with ⟨pre, rest, bad, post, a1, out, rfl, taken, undefined⟩ |
     ⟨pre, rest, a1, out, rfl, taken, _, undefined⟩
   · exact .inl ⟨pre, rest, bad, post ++ act :: ys, a1, out, by simp, taken, undefined⟩
   · exact .inl ⟨pre, rest, act, ys, a1, out, rfl, taken, fun v hv covers => undefined v hv covers act p at_ uses⟩
 
-/-- A walk after one that gave its value. -/
+/-- A walk after one that gave its value with the events `evs`. What it leaves
+is said of the events of both. -/
 theorem WalkTaken.after {β : Type} {st : State σ} {xs ys : List (Act σ)} {a a1 : ArrivalAt σ}
-    {held mid : SValuation → Prop} {says : ArrivalAt σ → SValuation → β → Prop} {target : List ActPath}
+    {held mid : SValuation → Prop} {leaves : List RowEvent → ArrivalAt σ → Prop}
+    {says : ArrivalAt σ → SValuation → β → Prop} {target : List ActPath}
     {e : WalkEnd β} (evs : List RowEvent) (first : ActsTaken σ st xs a a1 held mid)
-    (second : WalkTaken (st.applyAll xs) ys a1 mid says target e) :
-    WalkTaken st (xs ++ ys) a held says target (e.after evs) := by
+    (second : WalkTaken (st.applyAll xs) ys a1 mid (fun es a2 => leaves (evs ++ es) a2) says target e) :
+    WalkTaken st (xs ++ ys) a held leaves says target (e.after evs) := by
   cases e with
   | gives t es y =>
-    obtain ⟨a2, out, taken, store, value⟩ := second
-    refine ⟨a2, out, first.append taken, store, fun v hv covers => ?_⟩
+    obtain ⟨a2, out, taken, store, left, value⟩ := second
+    refine ⟨a2, out, first.append taken, store, left, fun v hv covers => ?_⟩
     rw [State.applyAll_append] at covers
     exact value v hv covers
   | stops why =>

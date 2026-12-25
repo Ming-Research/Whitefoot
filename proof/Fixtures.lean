@@ -253,6 +253,7 @@ import Fixtures.ReferenceCounterexamples
 import Fixtures.ReleasedOwners
 import Fixtures.RowActsInstances
 import Fixtures.UnreachedReads
+import Fixtures.TypedWalks
 import Fixtures.RowPrefixes
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
