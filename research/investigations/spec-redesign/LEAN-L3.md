@@ -386,7 +386,7 @@ The shared files imported by `Interface.lean` divide the remaining work.
 - `Domains.lean` separates the declaration, application, scope and
   storage conditions. `InventorySources` supplies unique lookup from
   the selected module verdicts. `TypedViewSources` supplies `Formed` and
-  `PassesFN6` (#1269). Under the external result condition it gives
+  `PassesFN6` (#1269). From `ModulesPass` alone it gives
   `ScopeTypes` (#1270) and `ViewOf` (#1271), and with `EntrySuccess`
   for the whole selected entry it gives `SuccessfulRoots` (part 7).
   The capability and placement decisions can still reject an argument.
@@ -1320,14 +1320,14 @@ which suffices for `PartTypesFinite` and readback even on a failing entry.
 
 The scope premise became visible at the application in `root_domain` on
 `e2052e6b6` ([proof 49694382744](https://github.com/Ming-Research/Whitefoot/actions/runs/49694382744)).
-`UsesRows` fixes only the two heap columns. It says nothing about the
-types supplied by operations or by prelude signatures. The out-of-scope
-parameter and incomplete `Option` in #1270 refute the unrestricted type
-claim. Neither example establishes a nonterminating walk. At a reachable
-definition, `reached_scope` identifies its declaration in the unit.
-The interface conditions reach `RootWalksDecide` and the sufficient-fuel implications in
-`AcceptedClosureEnds` and `ActualEntryChecks` through `heap_bound` and
-`all_end`. The proof of coverage at a completed
+`UsesRows` fixes only the two heap columns. At that revision nothing
+fixed the types supplied by operations or by prelude signatures, and the
+out-of-scope parameter and incomplete `Option` in #1270 refuted the
+unrestricted type claim. Neither example established a nonterminating
+walk. The statements then took conditions on those types, which #1043
+removed ([Composition](LEAN-L3/1043.md)): the operation table and the fixed
+prelude signatures give what they supplied. At a reachable definition,
+`reached_scope` identifies its declaration in the unit. The proof of coverage at a completed
 fuel and the proof that acceptance requires completed walks use neither
 of those bounds.
 
@@ -3057,8 +3057,10 @@ Part 4b proved `ModuleReportSources` by transferring the verdicts of
 any checked program to its erased records, then recovering the original
 program from the typed records by `SourceFormat.unfilled`. Since #1063
 the proof goes through each module's restricted input
-([Restricted module checks](#restricted-module-checks-1555)). Parts 4c and
-4d and the unconditional `ModuleVerdictSources` stay open. The syntax
+([Restricted module checks](#restricted-module-checks-1555)).
+`moduleResolutionSources` and `moduleFieldSources` in `Composition.lean`
+prove parts 4c and 4d, and `moduleVerdictSources` joins the four without
+a premise ([Composition](LEAN-L3/1043.md)). The syntax
 projection must separately establish `L3.SourceFormat`.
 
 For arbitrary records, `check_accept_walks_end` extracts `RawModulesPass`
@@ -3449,7 +3451,7 @@ The audit of what typing reads, against the premises of
 | Inventory rows, declarations, fields, elements and summaries | `Tables`, at types whose nominals are in `key`. |
 | `key` of a nominal another module declares | Its first clause, that the found module is the target or a request, is `Lookups.reached` (#1556) for a declaration. For a variant, `InputFound.variant_reached` follows #1556's `found_reached` with the variant's resolution: the scope's module may name the enum's module, and in a bundle's own records the bound unit holds it. The records alone cannot give the clause: `ModId.interfaceFile` gives two packages' modules one interface record when one package's directory is the other's module directory. The second clause needs the supplier's TYPE-6 uniqueness from `Checked.modules`, read on the supplier's own records in its own restricted input, which equal the original's by #1556's `view_read`. Only the target module's `Lookups` is a premise, so this equality is proved here. |
 | A named constant of another module | `constantScope` reads `Modules.inventory`, which differs between the programs for a supplier. The supplier's TYPE-6 uniqueness selects its interface declaration. |
-| Operation results | Only `Operations.origin`; `L3Params.readResult` is never unfolded. |
+| Operation results | `Operations.rows` gives equal rows of `opRowType` at operand types whose nominals are in `key`, and `Operations.origin` puts the result's nominals there. Before #1043 typing read a supplied result here ([Composition](LEAN-L3/1043.md)). |
 | Argument, slot and TYPE-9 reports | They rerun atoms, expressions and calls at the final context, whose locals the walk proves known. `ModuleDeclarationReports` states them. |
 
 #### What the declaration reports read beyond the premises (#1645 research)
@@ -3670,8 +3672,8 @@ transports the lookup to each recorded site. The path checks for
 qualified names still cover type arguments, function actuals and binding
 entries. A binding also recovers the scope of its interface.
 `moduleResolutionSources_of_inventory` takes only
-`InventoryConditionsGiveOnce` from piece 10. The unconditional row
-remains open until that premise is proved.
+`InventoryConditionsGiveOnce` from piece 10, which is proved, and
+`moduleResolutionSources` in `Composition.lean` applies it to that proof.
 
 **A source variant alias after lookup.** MOD-4 preserves the target's
 identity. The case `tests/conformance/cases/mod4-pos-aliases/main.wf`
@@ -3822,7 +3824,8 @@ a wrong type.
   The prelude signature now has its own scope under FN-1 and TYPE-6.
   Actual arguments keep the caller's scope. After #1272 merged,
   `resultTemplates` and `preludeResults` still read prelude results in
-  the caller's scope. They now use `preludeScope` too. The guards in
+  the caller's scope. Both were changed to use `preludeScope` too (#1043
+later removed `preludeResults`). The guards in
   `Fixtures/Roots.lean` for a caller that declares `T` failed with only
   that change reverted at `a91fe207c` ([proof 50482333562](https://github.com/Ming-Research/Whitefoot/actions/runs/50482333562))
   and passed at `6e9a76df6` ([proof 50482334174](https://github.com/Ming-Research/Whitefoot/actions/runs/50482334174)).
@@ -4050,8 +4053,9 @@ module inputs alone.
 `scopeTypeSources_of` applies `Scope.ofReports` in `TypeProof/ScopeTypes.lean`
 with `ExpandedArguments`, `LookupUnique`, `LookupByRoleOnly`,
 `LookupExtendsResolve`, `PlacementDecides`, `ConstArgumentSources`,
-`InventorySources`, `ModuleReportSources` and `ModuleVerdictSources`.
-The statement stays open for the final composition.
+`InventorySources`, `ModuleReportSources`, `ModuleVerdictSources` and
+`PreludeSignatureTypes`. All are proved, and `scopeTypeSources` in
+`Composition.lean` applies it to them.
 
 Since #1272, `type9Questions` asks in source order about the header's
 owned parameters and results, the raw exchanges of the declaration,
@@ -4123,11 +4127,11 @@ cannot cover PRE-1's own forms.
 The last two cases test a different boundary. OP-17's conversions name
 two numeric types (`spec/next/kernel-spec.md`, lines 1465–1471).
 `Fixtures/Modules.lean` gives the last written type for a conversion.
-`L3Params.opResult` in `Names.lean` permits an arbitrary result, which
-`callTy` and the infix branch of `exprTy` take as owned (since #1559
-through `L3Params.readResult`, which withholds a result naming a program
-type its operands and type arguments do not name). Neither example
-establishes that an actual OP-17 row gives such a result.
+When these cases were run, the model took an operation's result from a
+parameter that permitted an arbitrary one. Neither example established
+that an actual OP-17 row gives such a result. Since #1043 `callTy` and
+the infix branch of `exprTy` read the row, `opRowType`, and the parameter
+is gone ([Composition](LEAN-L3/1043.md)).
 
 **Layout controls.** In the same run, the field `Box<R<B, B>>` in
 `R<A, B>` and the field `Box<R<N + 0>>` in `R<const N: u64>` were
@@ -4381,8 +4385,9 @@ uses the silent checks from item 2 with the current literal arguments
 to apply item 3. Item 5 then discharges the premise of the placement conclusion
 of item 2. Pair that place with the descendant result of item 6 to
 obtain `Stored`, then add the root result of item 5 and the exclusion
-from item 7. Only this implication is proved in #1272. Keep the six
-statements open for their respective proofs and the eventual L3 join.
+from item 7. #1272 proved only this implication. Its own items then
+proved the six statements, and `successfulRootsHold` in `Composition.lean`
+joins them.
 
 **Proof routes for the six items.** These are proposed arguments.
 
@@ -4773,9 +4778,9 @@ from `ConstApplicationSources` alone. Its other inputs are proved:
 source format `ModulesPass` carries. An example in
 `TypeProof/BoundaryTypes.lean` composes it with `rootArgumentsLiteral_of`
 and `boundaryConstsQuiet` (#1658), so `RootArgumentsLiteral` rests on
-`ConstApplicationSources`, now proved (#1385, #1307), and
-`ModuleVerdictSources`. `ConstsTraced` stays open in the theorem table
-until the final composition applies `constsTraced_of`.
+`ConstApplicationSources` (#1385, #1307) and `ModuleVerdictSources`.
+Both are proved, and `constsTraced` and `rootArgumentsLiteral` in
+`Composition.lean` have no premise.
 
 **Route.** A const subterm is a top const, below nominal and function
 arguments, or an operand of one (`split_subterm`). An induction over
@@ -6415,8 +6420,8 @@ request that fixed the receiver's arguments (`Requested.nested`).
 The induction asks for an operation's result only where the walk typed
 every operand. `Extends` in
 `TypeProof/TypingPrefix.lean` carries those operand types to the final
-context, where `opRowType` gives the same row. A prelude call's results are checked by `preludeResults`
-in the prelude's scope. `TypeProof/RootRows.lean` shows that a scalar
+context, where `opRowType` gives the same row. A prelude call's results are read
+in the prelude's scope, from PRE-1's fixed signatures. `TypeProof/RootRows.lean` shows that a scalar
 row returns an input or a fixed template, and that a prelude result
 template introduces only fixed heads. The statement order of the records does not
 enter, so the `loopFirst` control keeps its meaning.
@@ -7668,16 +7673,15 @@ also covers the missing-signature control.
 Main `59404adc8` contains #1272. Its merge here keeps
 `L3.inventoryScope` in `Declarations.lean`, beside the construction
 header that reads it, and #1272's `boundaryScope` and `instanceScope`
-in `Chapter6.lean`. `externalAt` in `TypeProof/Sources.lean` now
-compares the supplier with the operation row at the list `callTy`
-passes, the result of `operationTypes` on a complete expansion. Where
-that list is absent, `callTy` asks the supplier nothing, so the premise
-has nothing to check. The filtered list could name types `callTy` never
-passes: for `cvt::<u8, Missing>` it kept `[u8]`, while `callTy` passes
-no list. The guards after `conversionRow` in
-`Fixtures/ConstSources.lean` check both directions: a supplier wrong
-only at the list a binding supplies to `cvt::<B>` fails the premise,
-and one wrong only at that surviving `[u8]` passes it. The exchange's TYPE-9 placement question now comes from
+in `Chapter6.lean`. After that merge `externalAt` compared the supplier
+with the operation row at the list `callTy` passes, the result of
+`operationTypes` on a complete expansion, and no longer at the filtered
+list: for `cvt::<u8, Missing>` the filter kept `[u8]`, while `callTy`
+passes no list. #1043 removed the supplier, `externalAt` and the guards
+that varied the supplier ([Composition](LEAN-L3/1043.md)). `callTy` now reads
+`opRowType` at that list, and the guards on `conversionRow` in
+`Fixtures/ConstSources.lean` check that `cvt` gets its row whether its
+two types are written or come from one binding. The exchange's TYPE-9 placement question now comes from
 `intermediateQuestions` in `Chapter6.lean`. It is still asked when
 OP-10 rejects written arguments on a direct `swap`, as a separate
 question about the operand's type. The example after
