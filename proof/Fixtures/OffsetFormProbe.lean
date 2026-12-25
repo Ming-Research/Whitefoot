@@ -4,7 +4,7 @@ import Whitefoot.Modules.View
 
 namespace OffsetFormProbe
 
-open Kernel
+open Kernel Kernel.Modules
 
 namespace ByList
 mutual
