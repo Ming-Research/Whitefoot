@@ -35,7 +35,7 @@ inductive L6Fail (T : Type) where
 -- spec FN-11 21ab60044be41602
 -- spec FN-10 21ab60044be41602
 -- spec WAIT-1 21ab60044be41602
--- spec EFF-1 21ab60044be41602
+-- spec EFF-1 b04bcdbb403e73cf
 -- spec EFF-2 21ab60044be41602
 -- spec EFF-5 21ab60044be41602
 -- spec ERR-2 21ab60044be41602

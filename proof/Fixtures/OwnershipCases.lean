@@ -405,11 +405,11 @@ def fieldMove : Case where
       nd [retStatus 42] []] }] }
 
 /-- A write of `a[1]` keeps a reference to `a[1]` valid, and it reads the new
-content [REF-2]; SKELETON's F5, first half. -/
+content [REF-2]; SKELETON's F5, first half. The case is the ledger's, whose
+manifest twin also tests a value the basis decides [OP-5]. -/
 def contentWrite : Case where
-  id := some "ref2-pos-content-write-keeps-validity"
+  id := some "ref2-pos-content-write-keeps-validity-test-deleted"
   kind := "accept"
-  oldRules := ["REF-2", "REF-1", "SET-1"]
   modelRule := none
   low := { prog := [{
     locals := [("a", "Array<u64>", .own), ("p", "u64", .ref), ("seen", "u64", .own)],

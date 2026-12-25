@@ -116,7 +116,7 @@ structure Total (E : ObjId → Bool) (m n : Machine P) (g : MoreHandles.Gone) : 
   entry : g.entry = cleansUp E
   /-- The handles gone are those the gone roots hold at `m`. -/
   less : ∀ o, g.less o = (g.kept.flatMap fun x => x.2.handleList).count o
-  zero : ∀ r o, g.root r = true → IsRoot r o → n.handlesOf o = 0
+  zero : ∀ r o, g.root r = true → IsRoot r o → n.outstanding o = 0
   born : ∀ o, ¬ MoreHandles.Unborn g o → m.unshared o = true
   path : ∃ os, Confluence.Path View.step (view m) os (view n)
   same : m.SameBesideCleanup n
@@ -473,7 +473,7 @@ theorem Total.clean (h : Total E m q g) (good : m.Cleanable) (names : Names E m)
         obtain ⟨rfl, _⟩ := isRoot_kind root
         refine k.handles_zero ?_
         have found : q.obj? o = some ob := at'.obj
-        rw [MoreHandles.handlesOf_some found]
+        rw [outstanding_some found]
         exact at'.zero
 
 /-! ## Whole cleanups -/
