@@ -387,7 +387,7 @@ impl Basis {
     pub(crate) fn new(
         state: &mut State<'_>,
         point: Point,
-        facts: &[Fact],
+        facts: &[&Fact],
         asked: &[Asked<'_>],
         constants: &mut Constants<'_>,
     ) -> Result<Option<(Self, Vec<TermId>)>, StateFailure> {
