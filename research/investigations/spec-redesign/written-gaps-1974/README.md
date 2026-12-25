@@ -75,16 +75,15 @@ it was given is decided too. Two cases of the active corpus test one:
 `own7-pos-two-row-ranges-separate` and `share-pos-key-set-read-key`. The draft
 refuses them at OP-5, and each has a pair, `<case>-test-undecided`, that runs.
 
-The work of the draft's checker over the corpus, on main at `f7ebb7c35` and
-with the change, over the same cases:
+The work of the draft's checker over the corpus, with the compiler of main at
+`4361da7d2` and with the change's, over the same cases (run 51865877693):
 
 | count | before | after |
 |---|---|---|
-| theory calls | 614,880 | 615,314 |
-| literals handed to them | 8,717,634 | 8,720,460 |
-| probes, trials | 299,954, 24,454 | 299,954, 24,454 |
-| obligations the shortcut proves | 39,134 | 39,134 |
-| bounds at block entries | 7,968 | 7,967 |
+| theory calls | 789,196 | 788,894 |
+| literals handed to them | 11,553,452 | 11,545,379 |
+| probes, trials | 397,094, 35,416 | 396,574, 35,416 |
+| obligations the shortcut proves | 53,580 | 53,600 |
 
 The Lean state model bounds the same lengths (`lengthPlace` in
 `proof/Whitefoot/StateJoin.lean`). Its proofs hold with no statement changed,
