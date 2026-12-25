@@ -327,7 +327,8 @@ def shownOf (prm : RowParams) (text : String) : List (Except String (List Shown)
         let reads := fun (a : ArrivalAt σ) => (entryUses σ sig).all (availableB (entryFrame σ sig a))
         if (entryUses σ sig).isEmpty then none else
         return .ok [{ text := s!"{head}, entry", through := readThrough (entryClauses σ sig)
-                      covered := sig.formed && (sig.contract.requires.all (decideStated σ.toRelSetting (entryFrame σ sig a)))
+                      covered := sig.formed &&
+                        sig.contract.requires.all (decideStated σ.toRelSetting (entryFrame σ sig a))
                       holds := [reads a], wrong := [reads (ended a), reads (emptied a)] }]
       | some (k, f) => return (do
         let some (after, c) := rowAt k f | .error s!"{head}: the row does not complete"
