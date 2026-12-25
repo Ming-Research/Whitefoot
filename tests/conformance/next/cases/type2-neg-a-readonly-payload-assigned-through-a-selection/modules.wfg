@@ -1,0 +1,4 @@
+pkg::items: [];
+pkg: [pkg::items, std::process];
+
+entry main = pkg::main;

@@ -638,7 +638,7 @@ def composeEntries {α : Type} (pr : Params) (fuel : Nat) (sel : Select) (others
       | none => .accept
     else .unfinished
 
--- spec MOD-8 59fa0e4e137f95da
+-- spec MOD-8 eb6834e8e0fa61d2
 -- spec MOD-8 21ab60044be41602
 -- spec MOD-17 21ab60044be41602
 -- spec MOD-9 0845ba02273d2bbb
@@ -653,7 +653,7 @@ def composes {α : Type} (pr : Params) (fuel : Nat) (sel : Select) (others : Lis
     (p : Program) (u : BoundUnit) (e : EntryDecl) : Verdict :=
   composeEntries pr fuel sel others instanceCheck supplied p u [e]
 
--- spec MOD-8 d7594ec68c130e72
+-- spec MOD-8 0dd9a3c7af40811c
 /-- A program's check: graph formation; then the verdict of every module of
 its own package and of every package it binds, in the bound unit's module
 order (`unitVerdicts`), each named entry's function judged with them in the

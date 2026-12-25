@@ -7,7 +7,10 @@ A container receives hash, equality and comparison as explicit function-kind arg
 - rejected: an agent proposed runtime dictionaries or callable values for container behavior; the owner rejected it, because the map and the queue need calls specialized to the selected behavior, with no runtime storage or dispatch.
 
 ### decision formal-member-sets-the-boundary
-A formal member's row and contract are the callable boundary; an actual may refine it with a subset row, a weaker `requires` and each `ensures` met by its frame or its own stronger `ensures`.
+A formal member's row and contract are the callable boundary; an actual may refine it with a subset row, a weaker `requires` and a stronger `ensures` that read only places the formal names.
+- replaced: accepting a refining clause that reads any place was on main; the overseer changed it for the owner, because calls compare only what the formal names, so an actual's clause could state a fact that a run made false.
+- rejected: an agent proposed refusing only such postconditions; the overseer rejected it for the owner, because the rule would treat the two kinds of clause apart and the Lean soundness statement would need another premise for requirements.
+- rejected: an agent proposed accepting both kinds with an exception in the safety statement; the overseer rejected it for the owner, because the exception is hard to read and its harmlessness needs a proof over two runs that Lean lacks.
 - rejected: an agent proposed requiring the actual's row to equal the formal's; the owner rejected it, because an actual that touches only a declared subfield fits the caller's contract with no dummy reads or runtime adapter.
 - rejected: an agent proposed deriving the caller's boundary from the selected body; the owner rejected it, because a generic caller must keep one written boundary it can read without knowing which implementation was selected.
 - rejected: an agent proposed an implication solver or search to decide that an actual's `requires` is weaker and its `ensures` stronger; the owner rejected it, because a refinement admitted at a binding must be decided by a fixed finite check, not a search whose success selects acceptance.

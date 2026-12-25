@@ -36,6 +36,7 @@ def factSetting (inv : Inventory) (ctx : List Bound) (lay : Layouts) : RelSettin
   sameTy := Ty.beq
   named := primNamed
   int := Ty.int
+  float w := some (.float w)
   isInteger t :=
     match t with
     | .int .. => true

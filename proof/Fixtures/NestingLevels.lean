@@ -59,6 +59,7 @@ def positionB (n u : Machine P) (z : Strand P) : Bool :=
       z.completed == t.completed && z.redirect == t.redirect &&
       Probe.Determinism.listSame Probe.Determinism.pendingSame
         (z.pending.filter (Pending.programPlace n)) (t.pending.filter (Pending.programPlace u)) &&
+      t.pending.head?.all (Pending.programPlace u) &&
       n.origins.all fun (o, k) => !z.id.isPrefixOf o || Probe.Determinism.countsSame k (u.counts o)
   | none => false
 
@@ -555,10 +556,10 @@ def partView : Member Path' :=
 
 def partSites : Sites := oneSite [partView, partView]
 
-/-- The first member's run alone from the launch after two steps of the root,
-its copy holding `x`: what it shows, whether it returned, and its copy. -/
-def contributed (c : Script) (x : Owned) : Option (List Event × Bool × Option String) :=
-  (afterSteps c takeAll [[], []]).map fun m =>
+/-- The first member's run alone from the launch after `steps` steps of the
+root, its copy holding `x`: what it shows, whether it returned, and its copy. -/
+def contributed (c : Script) (x : Owned) (steps : Nat := 2) : Option (List Event × Bool × Option String) :=
+  (afterSteps c takeAll (List.replicate steps [])).map fun m =>
     let start := { m with store := m.store.setRoot (copyPlace ([0], 0) 0).root (some (.owned x)) }
     let last := runStrand c takeAll.solo [0] 20 start
     (last.trace.toList, (last.strand? [0]).any (·.completed),
