@@ -1492,6 +1492,10 @@ def Pending.programPlace (m : Machine P) : Pending → Bool
   | .release p _ => (m.cleanupObject? p).isNone
   | .drop _ => true
 
+/-- Whether strand `z` owes a step of an object's cleanup next. -/
+def Machine.OwesCleanup (n : Machine P) (z : StrandId) : Prop :=
+  ∃ t owed rest, n.strand? z = some t ∧ t.pending = owed :: rest ∧ owed.programPlace n = false
+
 /-- The running control, including the program releases still owed.
 Advance the solo side past any leading object cleanup. The actual
 side can still owe such steps when it ended the last handle. -/

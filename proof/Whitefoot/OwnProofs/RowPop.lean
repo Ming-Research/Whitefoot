@@ -95,7 +95,7 @@ theorem window_noProper (k : d.toRowRun.TakeAccesses pre p dest s prior)
   have entryHeld := d.agrees
   simp only [frameAgrees, Bool.and_eq_true] at entryHeld
   have comp := rowComparisonSound Ty d.context (d.R.val d.m d.f) d.m.store s d.f.act
-    cells entryHeld.1.2.2 held roots answers grounds
+    cells entryHeld.1.2.2 held roots answers (d.grounded · ·) grounds
   have f : Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store s d.f.act :=
     ⟨cells, held, answers, fun _ _ _ _ ha hx hy => comp.1 _ _ _ _ ha (hx.comparedAt roots) (hy.comparedAt roots)⟩
   have test := RowEditAccess.pop_survives d.context (d.captures pre).input p dest h k.windowTy valid

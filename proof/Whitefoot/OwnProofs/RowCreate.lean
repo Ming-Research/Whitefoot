@@ -399,6 +399,11 @@ theorem survives {l : Loc Ty} (hr : Joins.Resolved l) (hn : l.known.root = .bind
         hz, decide_eq_true pos, Bool.true_or, Bool.true_and] at hs
       exact Bool.noConfusion ((hj _).symm.trans hs)
 
+/-- The row excludes nothing of a write of a whole binding. -/
+theorem reachedApart_binding {l : Loc Ty} :
+    reachedApart c (.path (wholeOf name)) l = false := by
+  cases l <;> rfl
+
 theorem valid_after_write {st : AState Ty} {h : Holder Ty} {l : Loc Ty}
     (hd : c.body.decl? name = some (ty, .own)) (hn : c.tc.primitive ty = false)
     (hm : h ∈ (writeEffect c st (wholeOf name)).holders) (hv : h.invalid = none)
@@ -416,7 +421,7 @@ theorem valid_after_write {st : AState Ty} {h : Holder Ty} {l : Loc Ty}
       simpa [hv, wholeOf] using no
     unfold Holder.endedBy at kept
     have hno := (Bool.or_eq_false_iff.mp kept).1
-    simpa [invalidates, staticRel] using List.any_eq_false.mp hno l hl
+    simpa [invalidates, staticRel, mayProperPrefixAt, reachedApart_binding] using List.any_eq_false.mp hno l hl
 
 /-- The whole binding that receives a control's owned result. -/
 structure Receiver (rootTy : Root → Option Ty) (b : Body Ty)

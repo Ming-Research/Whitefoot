@@ -62,13 +62,6 @@ theorem cut_enclosed {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {
     · cases h
       exact .inl rfl
 
-private theorem covered_prefix {c : Ctx Ty} {name : String} {w : Bool}
-    {p : RPlace Ty} {e : RowEntry} (cover : entryCovers c.tc c.proves name w p e = true) :
-    e.path.place = p.take (e.path.place (Ty := Ty)).steps.length ∧
-      (e.path.place (Ty := Ty)).steps.length ≤ p.steps.length := by
-  simp only [entryCovers, Bool.and_eq_true, decide_eq_true_eq] at cover
-  exact ⟨ov_judge_same (beq_iff_eq.mp cover.2), cover.1.2⟩
-
 private theorem param_selection {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}
     {name : String} {p : RPlace Ty} {x outer : Sel} {e : RowEntry} {w : Bool}
     (root : p.root = .refParam name) (mem : e ∈ c.body.row)
@@ -76,7 +69,7 @@ private theorem param_selection {c : Ctx Ty} {val : Valuation} {entry now : Stor
     (cut : AtComparedCut c.tc val entry now act p x)
     (selected : concretize c.tc val entry act e.path.place = some outer) :
     CoveringSelection c val entry now act p x e.path.place w outer := by
-  obtain ⟨path, len⟩ := covered_prefix cover
+  obtain ⟨path, len⟩ := RowComparison.covered_prefix cover
   obtain ⟨l, resolved, holds, choice⟩ := cut
   have nowSelected : concretize c.tc val (formationStore entry now act (e.path.place (Ty := Ty)).root)
       act e.path.place = some outer := by
@@ -128,39 +121,6 @@ private theorem constant_selection {c : Ctx Ty} {val : Valuation} {entry now : S
   rw [root]
   exact ⟨rfl, rfl⟩
 
-omit [DecidableEq Ty] in
-private theorem compared_places {tc : TypeCells Ty} {val : Valuation} {entry : Store}
-    {act : ActId} {r s : RPlace Ty} (h : coveringPathsApart tc val entry act r s = true) :
-    ∃ u v, concretize tc val entry act r = some u ∧ concretize tc val entry act s = some v ∧
-      (Query.apart r s).holds tc val entry act = true ∧
-      clearOfLength tc val entry act r s = true ∧ clearOfLength tc val entry act s r = true := by
-  simp only [coveringPathsApart, Bool.and_eq_true] at h
-  cases hr : concretize tc val entry act r with
-  | none => simp [hr] at h
-  | some u =>
-    cases hs : concretize tc val entry act s with
-    | none => simp [hs] at h
-    | some v => exact ⟨u, v, rfl, rfl, h.1.2, h.2⟩
-
-/-- An entry's path that takes the length of selected elements a reference
-parameter was passed, `es` among them. -/
-def LengthEntry (entry : Store) (act : ActId) (r : RPlace Ty) (es : List Place) : Prop :=
-  ∃ b full m ss, rootSel entry act r.root = some (.elems b full) ∧ r.steps = .measure m :: ss ∧
-    ∀ z ∈ es, z ∈ full
-
-omit [DecidableEq Ty] in
-private theorem clear_length {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
-    {r s : RPlace Ty} {u : Sel} {es : List Place} (clear : clearOfLength tc val entry act r s = true)
-    (hu : concretize tc val entry act r = some u) (len : LengthEntry entry act s es) :
-    ∀ w ∈ u.reach, ∀ z ∈ es, machineRel.properPrefix w z = false := by
-  obtain ⟨b, full, m, ss, root, steps, sub⟩ := len
-  intro w hw z hz
-  unfold clearOfLength at clear
-  rw [root, steps, hu] at clear
-  have one := List.all_eq_true.mp (List.all_eq_true.mp
-    (show (u.reach.all fun w => full.all fun z => !machineRel.properPrefix w z) = true from clear) w hw) z (sub z hz)
-  simpa using one
-
 /-- A comparison can use a shorter right cut if every covering entry that
 actually selects in the entry store already covers the cut, or takes the
 length of the elements the cut selects. This lets a caller omit the suffix on
@@ -170,7 +130,8 @@ theorem groundedLength {c : Ctx Ty} {val : Valuation} {entry now : Store} {act :
     (checked : apartGround c.tc c.proves c.body val entry act p (q.extend extra) = true)
     (short : ∀ name write e v, entryCovers c.tc c.proves name write (q.extend extra) e = true →
       concretize c.tc val entry act e.path.place = some v →
-      entryCovers c.tc c.proves name write q e = true ∨ (L ∧ LengthEntry entry act (e.path.place (Ty := Ty)) y.places))
+      entryCovers c.tc c.proves name write q e = true ∨
+        (L ∧ RowComparison.LengthEntry entry act (e.path.place (Ty := Ty)) y.places))
     (px : AtComparedCut c.tc val entry now act p x) (qy : AtComparedCut c.tc val entry now act q y) :
     p.root ≠ q.root ∧
       ((∃ r s a b u v, CoveringSelection c val entry now act p x r a u ∧
@@ -195,7 +156,7 @@ theorem groundedLength {c : Ctx Ty} {val : Valuation} {entry now : Store} {act :
     obtain ⟨f, hf, fOk⟩ := List.any_eq_true.mp others
     obtain ⟨fCovers, apart⟩ := Bool.and_eq_true_iff.mp fOk
     obtain ⟨coverQ, writes⟩ := Bool.and_eq_true_iff.mp fCovers
-    obtain ⟨u, v, hu, hv, apart, clear, _⟩ := compared_places apart
+    obtain ⟨u, v, hu, hv, apart, clear, _⟩ := RowComparison.compared_places apart
     have left := param_selection (w := e.cat == .writes) hp he
       (by cases hc : e.cat <;> simpa [entryCovers, hc] using coverP) px hu
     refine ⟨?_, ?_⟩
@@ -205,21 +166,21 @@ theorem groundedLength {c : Ctx Ty} {val : Valuation} {entry now : Store} {act :
       · exact .inl ⟨e.path.place, f.path.place, e.cat == .writes, f.cat == .writes, u, v, left,
           param_selection hq hf (by cases hc : f.cat <;> simpa [entryCovers, hc] using cover) qy hv,
           Bool.or_eq_true_iff.mp writes, apart⟩
-      · exact .inr (.inr ⟨given, e.path.place, _, u, left, clear_length clear hu len⟩)
+      · exact .inr (.inr ⟨given, e.path.place, _, u, left, RowComparison.clear_length clear hu len⟩)
   · obtain ⟨e, he, ok⟩ := List.any_eq_true.mp checked.2
     obtain ⟨cover, apart⟩ := Bool.and_eq_true_iff.mp ok
-    obtain ⟨u, v, hu, hv, apart, _⟩ := compared_places apart
+    obtain ⟨u, v, hu, hv, apart, _⟩ := RowComparison.compared_places apart
     exact ⟨by simp, .inl ⟨e.path.place, _, true, false, u, v,
       param_selection hp he cover px hu, constant_selection hq qy hv, .inl rfl, apart⟩⟩
   · obtain ⟨e, he, ok⟩ := List.any_eq_true.mp checked.2
     obtain ⟨cover, apart⟩ := Bool.and_eq_true_iff.mp ok
-    obtain ⟨u, v, hu, hv, apart, _, clear⟩ := compared_places apart
+    obtain ⟨u, v, hu, hv, apart, _, clear⟩ := RowComparison.compared_places apart
     have left := constant_selection hp px hv
     refine ⟨by simp, ?_⟩
     rcases short _ _ _ _ cover hu with cover | ⟨given, len⟩
     · exact .inl ⟨_, e.path.place, false, true, v, u, left, param_selection hq he cover qy hu, .inr rfl,
         RowComparison.query_of_apart hv hu (RowComparison.query_apart apart hu hv).swap⟩
-    · exact .inr (.inr ⟨given, _, _, v, left, clear_length clear hv len⟩)
+    · exact .inr (.inr ⟨given, _, _, v, left, RowComparison.clear_length clear hv len⟩)
 
 /-- The comparison where every covering entry covers the cut itself. -/
 theorem groundedComparison {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}

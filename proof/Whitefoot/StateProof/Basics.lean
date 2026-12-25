@@ -3750,8 +3750,10 @@ theorem typeFacts_of_inTypeRange (hl : StateLaws σ) {f : RelFrame σ.toRelSetti
         rw [hct] at hc
         exact hc
 
-/-- In the frame of a well-formed state's values every clause of the type
-facts of each value node holds, under `StateLaws.range_ordered` and
+-- spec STATE-1 05d452202c647548
+/-- STATE-1's "each value lies in its type's range": in the frame of a
+well-formed state's values every clause of the type facts of each value node
+holds, under `StateLaws.range_ordered` and
 `StateLaws.variants_distinct`: its content lies in its type's range
 (`evalNode`), and a value with none is bound to the least value of the range
 or the first variant (`frameEntry`). -/
