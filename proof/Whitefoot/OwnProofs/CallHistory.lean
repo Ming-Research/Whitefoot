@@ -1630,7 +1630,8 @@ theorem RowDone.entrySlot (d : RowDone C P Ty)
       rw [(Bool.or_eq_false_iff.mp outer).1] at hp
       cases hp
   obtain ⟨t1, _, ty, fit, clear⟩ :=
-    writtenRoot d.reached all d.history d.running d.point d.body start parts holds write cover
+    writtenRoot (z := base.below [Layout.slots, j]) d.reached all d.history d.running d.point d.body start parts
+      holds write cover
   exact rootSlot ty storage value fit clear
 
 /-- A reached entry target holds a value where the row starts: the frame
