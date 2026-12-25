@@ -24,7 +24,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-- Wherever a row is cut, what it does next is defined, given the three
 statements on rows. -/
 theorem part_goes (boundaries : PartBoundariesHold) (later : LaterAccessesDefined)
-    (transfer : TransferAccessesDefined) (d : RowPart C P Ty)
+    (transfer : TransferAccessesDefined) (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
     (transfers : transfersFollowTailCalls d.R.prog = true)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) : d.row.StartsDefined d.st.reach d.store := by
@@ -50,7 +50,7 @@ theorem part_goes (boundaries : PartBoundariesHold) (later : LaterAccessesDefine
         rw [show evAccesses d.widths d.context (d.after pre) pre.length e = _ from inside] at none_
         cases none_
       | cons x left =>
-        refine later C P Ty d pre post e transfers named states kind hold split ?_ ?_
+        refine later C P Ty d pre post e headers transfers named states kind hold split ?_ ?_
         · rw [count, List.length_cons]
           omega
         · rw [count]
@@ -105,7 +105,7 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
         have goes : ∀ row u acc, RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row u acc →
             row.StartsDefined st.reach u := fun row u acc path =>
           part_goes boundaries later transfer
-            (RowPart.ofPrefix reach attempt run point body atNode state path) transfers named states
+            (RowPart.ofPrefix reach attempt run point body atNode state path) headers transfers named states
         simp only [hm, hf] at hsite
         simp only [hm, rowStep, hf] at step
         cases hr : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with

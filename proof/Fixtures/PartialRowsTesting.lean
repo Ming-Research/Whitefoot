@@ -597,7 +597,7 @@ def anyStop (L : Lowered) : Nat → Machine Pt → Option String
 /-- The premises of `missed` that `LaterAccessesDefined` does not take. A
 premise added to that statement is removed here. -/
 def notTakenLater : List String :=
-  ["HeadersMatchTheirStatements", "resultsReceived", "programReleasesOwners", "releaseInputsFormed", "RowsKeepHandles",
+  ["resultsReceived", "programReleasesOwners", "releaseInputsFormed", "RowsKeepHandles",
     "ExitsWalkTheirType", "StartsWalkTheirType"]
 
 /-- Where a run is stuck for a reason of chapter 7's at an access of an event
