@@ -731,7 +731,7 @@ private theorem good_in (hr : R.Reached m) (hb : R.prog[fn]? = some b) (hj : b.n
   rw [(pass.atNode lt).before] at hi
   exact Option.some.inj (Option.some.inj hi) ▸ (pass.goodAt lt).1
 
-private theorem good_before (hr : R.Reached m) (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node)
+private theorem good_before {K : Machine P → Prop} (hr : R.ReachedWith K m) (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node)
     (ha : R.stateAt fn j = some a) {pre post : List (Ev Ty)} (he : node.evs = pre ++ post) :
     Joins.Good (Joins.Allowed Written) (afterEvents (ctxAt R.tc (R.pr fn) b j) a pre) := by
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := hr.1
