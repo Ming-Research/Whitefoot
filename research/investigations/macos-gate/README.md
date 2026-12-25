@@ -49,3 +49,24 @@ and `WF_IO_NO_NATIVE_RING` say (`wf_driver_select_count` in
 `compiler/src/backend/completion/bridge.c`), so the two "drivers" rows of each
 load above are repeated measurements of one configuration, and the test's three
 configurations are one there.
+
+With the changed test (runs 51823138031), five runs of the whole corpus test
+binary on `macos-15` gave medians of about 20 ms and no run over 29 ms. With
+the service pass after a fairness yield removed from `bridge.c`, all 24 runs
+read 250 and the test failed on the median.
+
+## The check wrapper's process group
+
+One static run (run 51832055992) stopped before its first test with `create
+check process group: Operation not permitted`. `run-check.pl` sets a command's
+process group from both the wrapper and the command. A probe that does the same
+beside four spinning processes (run 51837582374) had the command's call
+refused 244 times in 200,000, and each time the command was already in its own
+group. The wrapper now accepts that state; `test-run-check.sh` refuses the call
+on purpose to check both sides. 3000 short runs of the unchanged wrapper on the
+same job met no refusal.
+
+The first trial of the final static group (run 51823138031) also failed, in the
+CI tool self-tests, without printing which one; two later runs passed. Those
+self-tests start the wrapper many times, so the same refusal is a guess at its
+cause.
