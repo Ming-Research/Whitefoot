@@ -619,10 +619,10 @@ private theorem relWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
         · simp [record.completed, nonempty]
         · exact writes
   row := by
-    intro a r code t evs ctl y h _
+    intro a r code t evs ctl y h _ _
     exact ((h.store t).emit _ _).calm (calm_claims _ _)
   set := by
-    intro a m x st h _ _ owes _ admitted _ _
+    intro a m x st h _ _ owes _ admitted _ _ _
     refine h.install ?_
     intro q hq
     cases q with
@@ -632,7 +632,7 @@ private theorem relWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
   emit := fun h _ _ => h.emit _ _
   ended := fun h => h.same rfl rfl
   drop := fun h _ => h.same rfl rfl
-  write := fun h ok => h.calm (calm_write ok)
+  write := fun h ok _ => h.calm (calm_write ok)
   counts := fun h _ _ _ _ => h.counts _ _
   call := fun h _ _ => ((h.store _).emit _ _).counts _ _
   start := by
@@ -643,10 +643,10 @@ private theorem relWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
     rfl
   launch := fun h _ _ => h.launch _ _ _ _ _ _ _
   inOrder := fun h _ _ => h.inOrder _ _ _ _
-  create := fun h _ ok _ => (h.calm (calm_create ok)).counts _ _
-  share := fun h ok => h.calm (calm_share ok)
+  create := fun h _ ok _ _ _ => (h.calm (calm_create ok)).counts _ _
+  share := fun h ok _ => h.calm (calm_share ok)
   close := by
-    intro a m n y hs h d pend x st hm ok _ _ hp _ _ _ _
+    intro a m n y hs h d pend x st hm ok _ _ hp _ _ _ _ _ _ _
     obtain ⟨calm, ends⟩ := calm_close ok
     refine (hm.calm calm).install ?_
     intro q hq
@@ -654,14 +654,14 @@ private theorem relWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
     exact ends st q hq
   begin := fun h ok => h.calm (calm_begin ok)
   complete := by
-    intro a m n y os pend x st hm ok _ _ hp _ _ _ _
+    intro a m n y os pend x st hm ok _ _ hp _ _ _ _ _
     obtain ⟨calm, ends⟩ := calm_complete ok
     refine (hm.calm calm).install ?_
     intro q hq
     rw [hp] at hq
     exact ends st q hq
-  reduce := fun h ok => h.calm (calm_reduces ok)
-  results := fun h ok => h.calm (calm_results ok)
+  reduce := fun h ok _ => h.calm (calm_reduces ok)
+  results := fun h ok _ => h.calm (calm_results ok)
   commit := fun h => h.same rfl rfl
 
 /-- `Rel` is closed under what the host's steps compose. -/
@@ -1137,10 +1137,10 @@ private theorem entriesWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env 
             have eq : ((a.emit st.id (activationEnd a act)).dropActivation act).strands = a.strands :=
               Machine.emit_strands _ _ _
             exact eq ▸ ht)) rel fun q' hq => .inl (old _ hq)
-  row := fun h ok => h.keep ((relWalk c env s).row h.rel ok) (by rw [Machine.noteClaims_strands, Machine.emit_strands])
+  row := fun h ok own => h.keep ((relWalk c env s).row h.rel ok own) (by rw [Machine.noteClaims_strands, Machine.emit_strands])
   set := by
-    intro a m x st h hs hid life frames admitted advances fns
-    refine Entries.put h.queue ((relWalk c env s).set h.rel hs hid life frames admitted advances fns) fun q hq => ?_
+    intro a m x st h hs hid life frames admitted advances fns takes
+    refine Entries.put h.queue ((relWalk c env s).set h.rel hs hid life frames admitted advances fns takes) fun q hq => ?_
     cases q with
     | release p w => exact .inr (.inl (admitted p w hq))
     | endOfLife o r => exact absurd hq (life o r)
@@ -1148,7 +1148,7 @@ private theorem entriesWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env 
   emit := fun h a b => h.keep ((relWalk c env s).emit h.rel a b) (Machine.emit_strands _ _ _)
   ended := fun h => h.keep ((relWalk c env s).ended h.rel) rfl
   drop := fun h d => h.keep ((relWalk c env s).drop h.rel d) rfl
-  write := fun h ok => h.keep ((relWalk c env s).write h.rel ok) (calm_write ok).strands
+  write := fun h ok own => h.keep ((relWalk c env s).write h.rel ok own) (calm_write ok).strands
   counts := fun h a b d e => h.keep ((relWalk c env s).counts h.rel a b d e) rfl
   call := fun h a b => h.keep ((relWalk c env s).call h.rel a b)
     (Machine.emit_strands _ _ _)
@@ -1164,21 +1164,21 @@ private theorem entriesWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env 
   launch := fun h eq look => ⟨(relWalk c env s).launch h.rel eq look, queue_launch h.queue _ _ _ _ _ _ _⟩
   inOrder := fun h eq look => h.keep ((relWalk c env s).inOrder h.rel eq look)
     (inOrder_strands _ _ _ _ _)
-  create := fun h eq ok from' => h.keep ((relWalk c env s).create h.rel eq ok from') (calm_create ok).strands
-  share := fun h ok => h.keep ((relWalk c env s).share h.rel ok) (calm_share ok).strands
+  create := fun h eq ok from' own counted => h.keep ((relWalk c env s).create h.rel eq ok from' own counted) (calm_create ok).strands
+  share := fun h ok own => h.keep ((relWalk c env s).share h.rel ok own) (calm_share ok).strands
   close := by
-    intro a m n y hs h d pend x st hm ok look hid hp frames advances mode result
+    intro a m n y hs h d pend x st hm ok look hid hp frames advances mode result own reach takes
     refine Entries.put (fun t ht => hm.queue t ((calm_close ok).1.strands ▸ ht))
-      ((relWalk c env s).close hm.rel ok look hid hp frames advances mode result) ?_
+      ((relWalk c env s).close hm.rel ok look hid hp frames advances mode result own reach takes) ?_
     exact .lasts (by rw [hp]; exact close_lasts ok) hm.rel.life
   begin := fun h ok => h.keep ((relWalk c env s).begin h.rel ok) (calm_begin ok).strands
   complete := by
-    intro a m n y os pend x st hm ok look hid hp frames advances mode result
+    intro a m n y os pend x st hm ok look hid hp frames advances mode result takes
     refine Entries.put (fun t ht => hm.queue t ((calm_complete ok).1.strands ▸ ht))
-      ((relWalk c env s).complete hm.rel ok look hid hp frames advances mode result) ?_
+      ((relWalk c env s).complete hm.rel ok look hid hp frames advances mode result takes) ?_
     exact .lasts (by rw [hp]; exact complete_lasts ok) hm.rel.life
-  reduce := fun h ok => h.keep ((relWalk c env s).reduce h.rel ok) (calm_reduces ok).strands
-  results := fun h ok => h.keep ((relWalk c env s).results h.rel ok) (calm_results ok).strands
+  reduce := fun h ok own => h.keep ((relWalk c env s).reduce h.rel ok own) (calm_reduces ok).strands
+  results := fun h ok own => h.keep ((relWalk c env s).results h.rel ok own) (calm_results ok).strands
   commit := fun h => h.keep ((relWalk c env s).commit h.rel) rfl
 
 private theorem entriesHost (s : StrandId) : HostWalk s (Entries (P := P)) where
