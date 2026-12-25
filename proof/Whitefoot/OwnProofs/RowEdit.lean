@@ -174,10 +174,10 @@ theorem bounds_untyped {rt : Root → Option Ty} {q : Place} {t : Ty} {i : Nat} 
     (_ : tc.boundsPart t i = true) : addressTy tc s rt (q.below [i]) = none :=
   part_untyped i base
 
-/-- The boundaries of a run of segments are no descriptor word. -/
-theorem bounds_no_word {rt : Root → Option Ty} {q : Place} {t : Ty} {i : Nat} (base : storageAt tc s rt q = some t)
-    (part : tc.boundsPart t i = true) : wordPos tc s rt (q.below [i]) = false := by
-  obtain rfl := bounds_index part
+/-- A part of a storage that is no word of its own, its slots among them, is no
+descriptor word. -/
+theorem part_no_word {rt : Root → Option Ty} {q : Place} {t : Ty} {i : Nat} (base : storageAt tc s rt q = some t)
+    (past : Layout.slots ≤ i) : wordPos tc s rt (q.below [i]) = false := by
   obtain ⟨ta, _, e, el⟩ := storage_facts base
   refine Bool.eq_false_iff.mpr fun word => ?_
   obtain ⟨z, ws, u, eq, path, tu⟩ := wordPos_iff.mp word
@@ -185,7 +185,7 @@ theorem bounds_no_word {rt : Root → Option Ty} {q : Place} {t : Ty} {i : Nat} 
   · obtain ⟨rfl, rfl⟩ := below_one_inj eq
     obtain rfl := Option.some.inj (ta.symm.trans tu)
     rcases how with ⟨_, lt⟩ | ⟨no, _⟩
-    · exact absurd lt (by decide)
+    · exact absurd lt (Nat.not_lt.mpr past)
     · rw [el] at no
       cases no
   · rw [below_two] at eq
@@ -194,6 +194,11 @@ theorem bounds_no_word {rt : Root → Option Ty} {q : Place} {t : Ty} {i : Nat} 
       ⟨[n], rfl⟩ (by simp) []
     rw [List.append_nil, ta] at none
     cases none
+
+/-- The boundaries of a run of segments are no descriptor word. -/
+theorem bounds_no_word {rt : Root → Option Ty} {q : Place} {t : Ty} {i : Nat} (base : storageAt tc s rt q = some t)
+    (part : tc.boundsPart t i = true) : wordPos tc s rt (q.below [i]) = false :=
+  part_no_word base (by rw [bounds_index part]; decide)
 
 /-- What a checked measure step leads to has no address type. -/
 theorem measure_untyped [DecidableEq Ty] {rt : Root → Option Ty} {q : Place} {i : Nat}
