@@ -217,7 +217,7 @@ built yet.
 * `basis p q`: whether the basis of that obligation decides it [DER-3], with
   the facts of the problem of `separate`, before any step's relation is
   added [PRF-1]: the derivation's theory step alone, with no instance formed,
-  no definition opened, no join probed and no case split (part L9).
+  no definition opened, no join probed and no case tried (part L9).
 * `identity cell row`: whether the row has an accumulation identity at the
   cell's type [OP-17] (part L3).
 * `body f`: what callee `f`'s body does with a reference parameter's

@@ -265,9 +265,9 @@ Deciding these functions with no other change broke 36 green entries. What each 
 | `share2-pos-binding-named-only-in-inactive-range-use-one-object` | target corrected to reject PRF-1: the basis decides the invariant, so its certificate is redundant. `-one-object-without-certificate` is accepted, and `share2-pos-binding-named-only-in-needed-inactive-range-use-one-object` keeps the point where the certificate is needed |
 | `type11-neg-range-construction` | rejects, target kept |
 
-Two more entries changed. `range5-pos-children-fresh-values` rejects at [REL-6]: its loop invariant
-is a guarded range fact over a write one arm makes, which DER-1 step 4 does not derive, and its run target waits for item
-1749 (T2-TARGETS.md, group G). `range1-pos-generic-unformed-postcondition` rejects at [REL-5]: no exit selects its range
+Two more entries changed. `range5-pos-children-fresh-values` rejected at [REL-6]: its loop invariant
+is a guarded range fact over a write one arm makes, which DER-1 step 4 did not derive until item 1749 made an
+undecided guard a case to try; it runs since. `range1-pos-generic-unformed-postcondition` rejects at [REL-5]: no exit selects its range
 postcondition at the symbolic instance, which FN-2 judges like any other instance, as an ordinary postcondition's is.
 
 70 ready lines reached their targets and moved to the ledger, 66 of T2 and 4 of T3, `inv1-neg-false-target-with-range-fact`
@@ -296,7 +296,6 @@ before item 1825 (run 51525747808), are accepted. The lines that wait, with the 
 | `range2-neg-call-formal-row-not-narrowed`, `range3-neg-unrelated-formal-index-write`, `-range-write`, and the three `fn4-*` lines of O434 | a function formal's contract: the active verdict stays, or RANGE-1 refuses the formal's clause | the switch |
 | `range1-neg-unchanged-*` of T8, `msr3-neg-entry-range-type-invariant` of T1 | the active formation refuses the relation at RANGE-1 or MSR-3 | the switch |
 | `gram9-neg-range-binder-call` and `range1-neg-bool-guard-*` (4) of LEAN-L2.md | the active grammar refuses the form at GRAM-9 or GRAM-5 | the switch |
-| `range5-pos-children-fresh-values` and `der1-pos-a-guarded-range-fact-after-one-arm-writes` of T2 group G | DER-1 step 4 has no case for an undecided guard: REL-6 | item 1749 |
 
 The checks behind it: O375's argument forms (a whole array, a slice, a slice of a slice, each named or formed in the
 argument) read the base's elements, since a read through a slice is a read of its base [REF-4]; each has a control that

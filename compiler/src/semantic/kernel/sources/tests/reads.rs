@@ -57,8 +57,8 @@ impl Derivation for Declining {
         self.ranges.judge(state, point, goal)
     }
 
-    fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
-        self.ranges.contradictory_with_no_split(state, point)
+    fn contradictory_with_no_case(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
+        self.ranges.contradictory_with_no_case(state, point)
     }
 
     fn contradictory(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {

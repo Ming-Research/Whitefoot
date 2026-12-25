@@ -36,13 +36,9 @@ the case's reject rule is not among its mapped rules. The other 24 map
 without ambiguity and keep their verdict, so `spec/next/README.md` gives them
 no entry (section 1.1).
 
-Of the 236 cases whose first rule is a RANGE rule today, one has both an entry
-and a ready line. The ledger
-entry of `range5-pos-children-fresh-values` holds the rejection the draft
-compiler reaches, [REL-6], and its ready line (section 5, group G) the case's
-own target, a run, which needs a derivation DER-1 does not give yet; the ledger holds only targets
-the draft compiler reaches (decision
-the-ledger-holds-only-targets-the-draft-reaches). The entries of
+Of the 239 cases whose first rule is a RANGE rule today, none has both an entry
+and a ready line; the ledger holds only targets the draft compiler reaches
+(decision the-ledger-holds-only-targets-the-draft-reaches). The entries of
 `range5-neg-nested-access-outer-element` and
 `range5-neg-order-changed-old-inverse` hold the acceptance the redesigned rules
 give, since the new checker judges the `apart` certificates of a function it
@@ -51,12 +47,12 @@ other verdict. The sets:
 
 | Set | Cases | Where |
 | --- | --- | --- |
-| entry, reached by the draft compiler | 221, the one among them | `tests/conformance/next/ledger/t2.jsonl`, two of them in `t3.jsonl` |
-| ready line, a target the draft compiler does not reach | 15, the one among them | `tests/conformance/next/ready/t2.jsonl` |
+| entry, reached by the draft compiler | 224 | `tests/conformance/next/ledger/t2.jsonl`, two of them in `t3.jsonl` and three in `t6.jsonl` |
+| ready line, a target the draft compiler does not reach | 14 | `tests/conformance/next/ready/t2.jsonl` |
 | not owed, unchanged | 1 | neither |
 
-`t2.jsonl` holds 65 new cases besides, and `ready/t2.jsonl` 3 new cases whose
-verdict the draft compiler does not reach: 284 entries and 18 ready lines in all.
+`t2.jsonl` holds 74 new cases besides, and `ready/t2.jsonl` 2 new cases whose
+verdict the draft compiler does not reach: 293 entries and 16 ready lines in all.
 Item 1664, which let the new
 checker decide a function with range clauses, moved 66 ready lines into the
 file, and `range2-neg-free-empty-requirement` rejects at [REL-6], the rule item
@@ -292,20 +288,6 @@ follows; each line's verdict and cause are those of run 51188427275.
 | B, reject at [REL-5] | 5 | the active formation refuses the entry former at [MSR-3] | the switch |
 | C, verdict changes | 6 | the active formation refuses five at RANGE-1, and the active operation rule refuses `range2-neg-ordinary-variable-product` at [OP-17] | the switch |
 | E, new cases | 2 | the active formation refuses the guard's field read at RANGE-1 | the switch |
-| G, a derivation DER-1 does not give | 2 | an instance of a range fact whose guard no literal settles asserts nothing, and DER-1 step 4 does not try its cases | item 1749, which replaces the full case split of that step by bounded probing; its ledger entry is replaced, not added |
-
-### Group G: a derivation DER-1 does not give (2)
-
-A loop appends a fresh index in one arm of an `if`, and its invariant says that
-each element other than `absent` is below the binder. At the next input of the
-header the join of the two arms is undecided: refuting its old arm needs the
-entry fact's instance, whose guard is settled only within that arm, and a probe
-tries the theory step alone. Splitting on the guard proves it (run
-51168148868, a trial of that split), at a cost that multiplies with the number
-of such instances. The case's ledger entry holds the reached [REL-6] until item
-1749's probing gives the derivation.
-`der1-pos-a-guarded-range-fact-after-one-arm-writes`
-is the same gap in one call, a new case; its control is in the ledger.
 
 ## 6. `range4-neg-own-loop-invariant`
 
