@@ -31,7 +31,6 @@ mod relation_subscripts;
 mod requirement_subscripts;
 mod self_containment;
 mod sources;
-mod tmp_probe;
 mod type_invariants;
 mod variants;
 mod window_measures;
