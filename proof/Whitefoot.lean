@@ -833,6 +833,8 @@ import Whitefoot.Renaming
 import Whitefoot.CallStatements
 import Whitefoot.Problem
 import Whitefoot.Theory
+import Whitefoot.Completion
+import Whitefoot.Naming
 import Whitefoot.Derivation
 import Whitefoot.DerivationStatements
 import Whitefoot.DerivationProof.Affine
@@ -840,6 +842,7 @@ import Whitefoot.DerivationProof.Solve
 import Whitefoot.DerivationProof.FM
 import Whitefoot.DerivationProof.Theory
 import Whitefoot.DerivationProof.Elaborate
+import Whitefoot.DerivationProof.Names
 import Whitefoot.DerivationProof.Decide
 import Whitefoot.DerivationProof.Choice
 import Whitefoot.DerivationProof.Setwise
