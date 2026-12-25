@@ -135,6 +135,7 @@ pub(crate) struct Conclusion {
 pub(crate) struct Clause {
     /// What the joins the fact is under must have taken.
     pub(crate) condition: Vec<Literal>,
+    pub(crate) under: Option<usize>,
     pub(crate) ranges: Vec<(Template, Template)>,
     pub(crate) guards: Vec<TemplateLiteral>,
     /// Reads lost to cancellation still select tuples and count as reads
@@ -357,6 +358,7 @@ pub(crate) trait Reads {
                     if !over {
                         self.problem().rules.extend(equalities.into_iter().map(|equality| Rule {
                             condition: rule.condition.clone(),
+                            under: rule.under,
                             guards: rule.guards.clone(),
                             conclusions: vec![equality],
                         }));
@@ -398,6 +400,7 @@ pub(crate) trait Reads {
             let literal = self.instance_literal(&conclusion.literal, tuple, formed)?;
             rules.push(Rule {
                 condition: clause.condition.clone(),
+                under: clause.under,
                 guards,
                 conclusions: vec![literal],
             });
