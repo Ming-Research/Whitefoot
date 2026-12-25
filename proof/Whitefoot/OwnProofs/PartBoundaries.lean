@@ -264,37 +264,6 @@ private theorem unprepared {i : Nat} {ts : List Place} {support : RefSupport}
   rw [same, Creation.argument_machine] at user
   cases user
 
-/-- A state the frame's entry bindings name is one no statement of its function
-opens: no frame above one with an open statement holds a reference in a
-statement's binding (`OpenBelow.binder_unnamed`). -/
-private theorem apart {x : String} {v : Held} {q : Place} {o : ObjId}
-    (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v)
-    (uses : (q ∈ v.targets.getD [] ∨ v.basePlace = some q) ∨ q ∈ v.selectors) (root : q.root = .state o) :
-    d.b.stateApart d.f.act d.m.store o = true := by
-  obtain ⟨ts, targets⟩ : ∃ ts, v.targets = some ts := by
-    cases v with
-    | owned w => simp [Held.targets, Held.base, Held.selectors] at uses
-    | ref p ks => exact ⟨_, rfl⟩
-    | range b es ks => exact ⟨_, rfl⟩
-  have used : ExitFacts.UsesState ts v.support o := by
-    rw [targets, Option.getD_some] at uses
-    rcases uses with (mem | base) | key
-    · exact .inl (.inl ⟨q, mem, root⟩)
-    · obtain ⟨b, based, rfl⟩ := Option.map_eq_some_iff.mp base
-      exact .inl (.inr ⟨b, based, root⟩)
-    · exact .inr ⟨q, key, root⟩
-  obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAt d.reached _ v ts saved targets
-  have named : StateHeld.Names d.m.trace d.f o := .inl ⟨x, k, ts, v.support, last, used⟩
-  unfold Body.stateApart
-  refine List.all_eq_true.mpr fun y binder => ?_
-  split
-  · rename_i o' ks held
-    refine bne_iff_ne.mpr fun eq => ?_
-    subst eq
-    exact OpenBelow.binder_unnamed d.reached d.running d.point d.body binder
-      ⟨_, _, held, rfl, .inl (.inl ⟨_, List.mem_singleton.mpr rfl, rfl⟩)⟩ named
-  · rfl
-
 include h in
 theorem begins_nothing : ({ d.node with evs := pre } : Node Ty).beginsAtomic = false := by
   refine List.any_eq_false.mpr fun x mem begins => ?_
@@ -342,7 +311,8 @@ theorem begins_nothing : ({ d.node with evs := pre } : Node Ty).beginsAtomic = f
     · rfl
   claims := fun a v mem claim => by rw [h.claimless mem] at claim; cases claim
   prepared := fun _ _ _ mem => (h.unprepared mem).elim
-  apart := fun _ _ _ _ _ _ _ saved uses root => Standing.apart saved (uses.imp (·.2) id) root
+  apart := fun _ _ _ _ _ _ _ saved uses root =>
+    OpenBelow.entry_apart d.reached d.running d.point d.body saved (uses.imp (·.2) id) root
   begun := fun begins => by rw [h.begins_nothing] at begins; cases begins
   agrees := d.agrees
   shared := d.shared

@@ -25,7 +25,7 @@ does not change:
   (`StatesApart.at_access`);
 * a stack binding's or a constant's declared type does not read the store.
   A state's does, through statement bindings. A row that reaches an entry's
-  state begins no statement (`RowRun.no_begin_of_state`), and such a row writes no
+  state begins no statement (`RowContext.no_begin_of_state`), and such a row writes no
   statement binding of any frame (`RowShares.access_types`), so the types
   are the entry's at each event boundary.
 
@@ -335,7 +335,7 @@ theorem rootTy_step (d : RowContext C P Ty) (a : RowAccess d.toRowRun) {x : Stri
   cases hr : z.root with
   | state o =>
     obtain ⟨t, param⟩ := row_param d row
-    have noBegin := d.toRowRun.no_begin_of_state param saved (.inl (.inl hz)) hr
+    have noBegin := d.no_begin_of_state param saved (.inl (.inl hz)) hr
     exact congrFun (RowShares.access_types d noBegin a) _
   | binding a n => rfl
   | constant c => rfl

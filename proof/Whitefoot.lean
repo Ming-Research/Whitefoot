@@ -611,6 +611,7 @@ import Whitefoot.References
 import Whitefoot.Release
 import Whitefoot.Realizes
 import Whitefoot.WalkRealizes
+import Whitefoot.WaitingForm
 import Whitefoot.FirstCaseBodies
 import Whitefoot.Interface.Deref
 import Whitefoot.Interface.Relations
@@ -794,6 +795,7 @@ import Whitefoot.OwnProofs.StateRuns
 import Whitefoot.OwnProofs.StateHeld
 import Whitefoot.OwnProofs.ReferenceNames
 import Whitefoot.OwnProofs.OpenBelow
+import Whitefoot.OwnProofs.WaitingAbove
 import Whitefoot.OwnProofs.WritableStates
 import Whitefoot.OwnProofs.WaitingWrites
 import Whitefoot.OwnProofs.WaitingKept

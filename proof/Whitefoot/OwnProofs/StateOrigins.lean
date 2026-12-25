@@ -173,9 +173,9 @@ temporaries, apart from the entry copies, the saved destinations and the
 waiting frames' resume points. -/
 def FrameStateOrigins : Prop :=
   AtomicStackHolds →
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) {K : Machine P → Prop}
     (m : Machine P) (s : StrandId) (st : Strand P),
-    R.Reached m → m.ended = none → m.strand? s = some st →
+    R.ReachedWith K m → m.ended = none → m.strand? s = some st →
     ∀ f ∈ st.frames, ∀ fn j b a, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
       R.stateAt fn j = some a → ExitFacts.originsAt m.store m.trace st.holding f.act b j a
 
@@ -184,11 +184,11 @@ tracked, leaves the origins its control needs at the next point. The row's
 store and trace are those after its events, before the control takes effect. -/
 def StateOriginsLanding : Prop :=
   AtomicStackHolds →
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) {K : Machine P → Prop}
     (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P))
     (fn j : Nat) (b : Body Ty) (a : AState Ty) (store : Store) (evs : List RowEvent)
     (ctl : Control P),
-    R.Reached m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
+    R.ReachedWith K m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
     R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → R.stateAt fn j = some a →
     ExitFacts.trackedAt m.store m.trace st.holding f.act b j a →
     R.result m st f = .ok store evs ctl →

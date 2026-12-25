@@ -59,7 +59,7 @@ theorem entry_missed (apart : entryKeysApart d.m.store d.b d.f.act)
       have start := WriteSource.binder_start d.toRowRun binder (fun p g mem => noBegin _ mem _ _ _ rfl)
         d.finalBoundary bound
       obtain ⟨param, hparam, held, get, mem⟩ := entry
-      have sources := stepRealizes_atomicSelectors d.toRowWhole.stepRealized d.toRowWhole.nodeAtNode
+      have sources := (d.toRowWhole.outside_state d.reached).2
       simp only [atomicSelectors, Bool.and_eq_true] at sources
       have ok := List.all_eq_true.mp sources.2 param hparam
       rw [get] at ok
