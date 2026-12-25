@@ -1067,9 +1067,9 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
             rw [hx] at start
             have plain : .deref ∉ p.steps := by rwa [written_none through] at plain
             obtain rfl : Sel.one (Place.binding d.f.act x) = z := Option.some.inj start
-            intro q hq
+            intro q hq _
             rw [List.mem_singleton.mp hq]
-            refine ⟨rfl, root_good rfl fun u ty => ?_⟩
+            refine ⟨rfl, .inl (root_good rfl fun u ty => ?_)⟩
             have ty : d.R.rootTy d.st.frames d.store (.binding d.f.act x) = some u := ty
             obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
             rw [stack] at ty
@@ -1084,9 +1084,9 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
           · have start := start_root through start
             rw [hx] at start
             obtain rfl : Sel.one ⟨.constant x, []⟩ = z := Option.some.inj start
-            intro q hq
+            intro q hq _
             rw [List.mem_singleton.mp hq]
-            refine ⟨rfl, root_good rfl fun u ty => ?_⟩
+            refine ⟨rfl, .inl (root_good rfl fun u ty => ?_)⟩
             have ty : d.R.rootTy d.st.frames d.store (.constant x) = some u := ty
             exact ⟨rfl, d.constant_fit ty⟩
       · cases held
