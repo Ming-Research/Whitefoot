@@ -391,6 +391,62 @@ private theorem cleanEmit {st r} : Clean (emit st r) False := by
   change s.staged ++ [(st, r)] = [] at h
   simp at h
 
+private theorem cleanExpect {e : Modules.ExprW} {m n : MT} :
+    Clean (expect e m n) ((m.subst [] [] []).agrees (n.subst [] [] []) = true) := by
+  unfold expect
+  dsimp only
+  split
+  · rename_i same
+    exact ⟨fun _ _ => same⟩
+  · exact ⟨fun s empty => (cleanEmit.run s empty).elim⟩
+
+private theorem cleanAfter {m : TM α} {f : α → TM β} {P : α → Prop} (h : ∀ a, Clean (f a) (P a)) (s : TState)
+    (empty : ((m >>= f).run s).2.staged = []) : P (m.run s).1 :=
+  (h (m.run s).1).run (m.run s).2 empty
+
+set_option maxHeartbeats 1200000 in
+/-- Where a call's arguments are judged with no report, each argument that has
+a mode and type has its parameter's [TYPE-5]. -/
+theorem checkArgs_agrees {cx : TCtx} {pt : Point} {formals : List (String × MT)} {row : List Modules.STok}
+    {args : List (String × Modules.AtomW)} {s : TState}
+    (empty : ((checkArgs cx pt formals row args).run s).2.staged = []) :
+    ∀ x ∈ formals.zip args, ∀ actual, ((atomTy cx pt x.2.2).run {}).1 = some actual →
+      (x.1.2.subst [] [] []).agrees (actual.subst [] [] []) = true := by
+  suffices h : Clean (checkArgs cx pt formals row args) (∀ x ∈ formals.zip args, ∀ actual,
+      ((atomTy cx pt x.2.2).run {}).1 = some actual →
+        (x.1.2.subst [] [] []).agrees (actual.subst [] [] []) = true) from h.run s empty
+  unfold checkArgs
+  first
+  | refine cleanLoop ?_ ?_ ?_
+  | refine cleanLeft (cleanLoop ?_ ?_ ?_) (fun _ => growsPure _)
+  · intro x y
+    repeat' first
+      | with_reducible exact growsAtom
+      | with_reducible exact growsExpect
+      | with_reducible exact growsPlace
+      | grow_step
+  · intro x y
+    repeat' first
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | with_reducible exact returnsPure ⟨_, rfl⟩
+      | dsimp only
+      | split
+  · intro x y
+    constructor
+    intro s empty actual read
+    have here : ((atomTy cx pt x.2.2).run s).1 = some actual := (growsAtom.result s {}).trans read
+    refine cleanAfter (P := fun r => r = some actual →
+      (x.1.2.subst [] [] []).agrees (actual.subst [] [] []) = true) ?_ s empty here
+    rintro (_ | found)
+    · exact ⟨fun _ _ no => nomatch no⟩
+    · constructor
+      intro s empty same
+      cases same
+      refine (cleanLeft cleanExpect fun _ => ?_).run s empty
+      repeat' first
+        | with_reducible exact growsPlace
+        | grow_step
+
 /-- A reference parameter exempts its outer form alone. -/
 theorem arguments_of_type8 {inv : Inventory} {pos : Option String} {site : Modules.Site} {t : Ty}
     (eq : type8Faults inv pos site t = []) : argumentForms inv t = [] := by
