@@ -1375,9 +1375,10 @@ declarations removing the old record from type lookup made no difference.
 With the ring declaration it changed the result from `u64` to
 `Ring<Shared>` and restored the typed position. Only this run reported
 `RowLastBinding` there. Neither run has a reached parameter into that
-state. These examples distinguish lookup from holding. General evidence
-that a lowered program satisfies the source restriction, including for
-closed scopes and transfers, remains due from #1225.
+state. These examples distinguish lookup from holding. #1943 derives the
+source restriction from the waiting rules for any code that realizes its
+program, closed scopes and transfers included (`outsideState_of_unheld`).
+Its remaining premise on the source, `WaitsFormed`, is due from #762.
 
 **Use in the proofs.** The shared `atomicSources` of parts 4d and 6c2a
 checks both boundaries with `Held.allStates` and `Body.stateApart`.
@@ -4979,8 +4980,10 @@ isolation. Removing the parameter from the output must not suppress
 a conflict at the saved empty range's base. Adding it only in the
 output must not create a conflict. Distinguish the object, activation,
 whole-state path and row membership. These variations are unit tests
-of the clause. They are not executions. #1225 must justify the shared
-premise from the full rules, including the status of stored bindings.
+of the clause. They are not executions. #1943 derives the shared premise
+from the waiting rules, the status of stored bindings included
+(`outsideState_of_unheld`); its remaining premise on the source,
+`WaitsFormed`, is due from #762.
 Neither the timing of a state's fit nor `RowHeldFit` is a conclusion
 of this trial.
 
