@@ -979,15 +979,22 @@ fn a_chain_of_joins_that_leave_an_input_out_grows_at_most_five_fold_when_it_doub
     assert_eq!(state.left_out_late, 0, "{source}");
 }
 
-/// `k` sums inside an arm, each of the two before it.
-fn sums(k: usize) -> (String, usize) {
+/// `k` sums, each of the two before it, the last passed by an arm: computed in
+/// the arm, or before the fork, which then names each of them.
+fn sums(k: usize, before: bool) -> (String, usize) {
     let mut probe = Probe::new("a: u64, b: u64, c: Bool", &["a <= 8_u64".to_owned(), "b <= 8_u64".to_owned()]);
     probe.line(1, "let y = a;");
-    probe.line(1, "if c {");
-    probe.line(2, "let x0 = y;");
-    probe.line(2, "let x1 = y + b;");
+    let level = if before { 1 } else { 2 };
+    if !before {
+        probe.line(1, "if c {");
+    }
+    probe.line(level, "let x0 = y;");
+    probe.line(level, "let x1 = y + b;");
     for i in 2..=k {
-        probe.line(2, &format!("let x{i} = x{} + x{};", i - 1, i - 2));
+        probe.line(level, &format!("let x{i} = x{} + x{};", i - 1, i - 2));
+    }
+    if before {
+        probe.line(1, "if c {");
     }
     probe.line(2, &format!("set y = x{k};"));
     probe.line(1, "}");
@@ -995,26 +1002,38 @@ fn sums(k: usize) -> (String, usize) {
     probe.finish()
 }
 
+/// How many values' terms the join after `k` sums computes.
+fn terms_computed(k: usize, before: bool) -> usize {
+    let (source, _) = sums(k, before);
+    let (kept, _) = checked(&source, "probe");
+    let mut state = kept.state().expect("the state forms");
+    // Checking the program walks it too, on this thread or a worker's.
+    AFFINE_COMPUTED.with(|computed| computed.set(0));
+    let walked = walk(&kept, &mut state, Shortcuts::Off);
+    assert!(
+        walked.invariants.iter().all(|(_, outcome)| *outcome == Outcome::Proved) && !walked.invariants.is_empty(),
+        "at {k}: {:?}",
+        walked.invariants
+    );
+    AFFINE_COMPUTED.with(std::cell::Cell::get)
+}
+
 /// [STATE-4] a join reads each value of an input's sum once, however many
 /// later sums share it: four times the sums computes at most five times the
 /// values, where reading every use again took 242,786 at 24.
 #[test]
 fn a_join_computes_the_terms_of_each_shared_sum_once() {
-    let computed = [6, 24].map(|k| {
-        let (source, _) = sums(k);
-        let (kept, _) = checked(&source, "probe");
-        let mut state = kept.state().expect("the state forms");
-        // Checking the program walks it too, on this thread or a worker's.
-        AFFINE_COMPUTED.with(|computed| computed.set(0));
-        let walked = walk(&kept, &mut state, Shortcuts::Off);
-        assert!(
-            walked.invariants.iter().all(|(_, outcome)| *outcome == Outcome::Proved) && !walked.invariants.is_empty(),
-            "at {k}: {:?}",
-            walked.invariants
-        );
-        AFFINE_COMPUTED.with(std::cell::Cell::get)
-    });
+    let computed = [6, 24].map(|k| terms_computed(k, false));
     assert!(computed[0] > 0 && computed[1] <= 5 * computed[0], "terms computed at 6 and 24 sums: {computed:?}");
+}
+
+/// [STATE-4] a join opens sums its fork names down to the value a place held,
+/// each once: at least the six sums, and at most five times as many for four
+/// times the sums.
+#[test]
+fn a_join_opens_each_shared_sum_its_fork_names_once() {
+    let computed = [6, 24].map(|k| terms_computed(k, true));
+    assert!(computed[0] >= 6 && computed[1] <= 5 * computed[0], "terms computed at 6 and 24 sums: {computed:?}");
 }
 
 /// Whether a value computed from entry values is spelled depends on its

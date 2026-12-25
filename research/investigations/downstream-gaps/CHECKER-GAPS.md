@@ -10,7 +10,8 @@ of main at that day (runs 51557220581 and 51559333361).
 
 | Gap | Before | Now | Witness |
 |---|---|---|---|
-| 1. A join's change that names a part an earlier join chose | the change is not recorded where a range fact reads through it; REL-6 | accepted, STATE-4 | `state4-*-a-change-by-a-part-an-earlier-join-chose*` |
+| 1. A join's change that names a part an earlier join chose | the change is not recorded, so a later choice among such values has no bound; REL-6 | accepted, STATE-4 | `state4-*-a-choice-of-changes-by-a-part-an-earlier-join-chose*` |
+| 1b. A join's change written as a sum that its fork already names | the change is not recorded, whoever chose the values; REL-6 | accepted, STATE-4 | `state4-*-a-choice-of-three-changes-by-one-sum*` |
 | 2. A step with a run-time multiplicity in `apart` | RANGE-4 | the certificate holds and the loop is permitted, PAR-3 and PRF-1 changed | `driver/draft_rules/tests/permissions.rs` |
 | 3. An element of a slice that partly overlaps a written one | its fact is lost | unchanged: the draft stays; a read from the array keeps the fact | `own7-*-an-element-past-a-written-slice-*` |
 | 4. The length of a slice a join chose | no bound; a range requirement of the slice needed an invariant that states the length | the join still gives no bound (STATE-4 unchanged); the DER-1 that main has since PR 1362 tries the requirement's premises, so the program is accepted without the invariant | `der1-*-a-range-requirement-of-a-slice-a-join-chose*` |
@@ -20,13 +21,28 @@ of main at that day (runs 51557220581 and 51559333361).
 | 8. `+wrap` and ten like operators in a definition | accepted | REL-1 | `rel1-*-definition-*` |
 | 9. A proof that names the first statement's fact though it needs none | not a fault of the new checker | no change | below |
 | 10. Key sets derived in two places | a loop refused beside a write of another key set | one derivation, and the loop is permitted | `entries_a_loop_selects_below_a_cursor_depend_on_their_own_key_set` |
-| 11. The capacity bound of a length with cases | not given | given at the read, and only there | `state2-*` |
+| 11. The capacity bound of a length with cases | not given, so a later choice between such lengths has no bound; REL-6 | given at the read, and only there | `state2-*` |
 | 12. The order of two reads of one value | one outcome in every order | no change; a test keeps it | `a_value_read_from_two_versions_gives_one_outcome_in_every_order` |
 | 13. A write below a reference rebound deeper | every field below the root is renewed | the steps after the unknown part are compared, STATE-5 | `state5-*` |
 | 14. A write of one variant's payload | another variant's facts are lost | they are kept, STATE-3 changed; validity and permission still overlap | `state3-*-a-write-of-*`, `ref2-*-variants-*` |
 
 A linear state that holds its own handle inside a map was already refused, by
 PROV-6; two cases keep it.
+
+### Gaps 1 and 11 under main's derivation
+
+The programs these gaps were reported with, a range fact read through one join,
+have been accepted by main since PR 1362, whose DER-1 tries a range fact's premises
+as cases: with either change disabled, all cases written for them still passed (run
+51747332630). A join's choice is still probed and never split. So where a last join
+chooses among values that earlier joins chose, only the bounds those joins recorded,
+or that the reads gave, refute its inputs. The cases named above are of that shape,
+and each accepted one is rejected with only its change disabled.
+
+Gap 1b was found while looking for them (run 51751293469). Of three branches one
+after the other that write `x + n`, only the first join recorded `x' - x - n <= 0`.
+At the later forks the sum was one value already, and its name hid `x`. The sum is
+now read as its operands there.
 
 ### Gap 9
 
