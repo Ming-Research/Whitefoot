@@ -47,7 +47,7 @@ theorem order_frames : ∀ (es : List (P × List (String × Held))) (i : Nat) (u
     (inOrderMembers u o site i es).2 = Launch.column (Launch.childFrame o) (u.counts o).started es
   | [], _, _ => rfl
   | (_, args) :: es, i, u => by
-    have rest := order_frames (site := site) es (i + 1) (inOrderNext u o site i args)
+    have rest := order_frames es (i + 1) (inOrderNext u o site i args)
     have count : ((inOrderNext u o site i args).counts o).started = (u.counts o).started + 1 := by
       simp only [inOrderNext, StepWalk.counts_setCounts]
     rw [count] at rest
@@ -92,13 +92,15 @@ theorem launched_self (id : t.id = z) (look : u.strand? z = some t₀) :
     (launched u t f fs es next).strand? z =
       some { t with frames := Launch.column (Launch.childFrame f.origin) (u.counts f.origin).started es ++
         { f with point := next } :: fs } := by
-  refine (FrameStep.strand?_setStrand_self (st := { t with frames := (inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).2 ++
+  refine (FrameStep.strand?_setStrand_self (st := { t with
+    frames := (inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).2 ++
       { f with point := next } :: fs })
     _ id ((launched_strands (f := f) (es := es) u t z).trans look)).trans ?_
   rw [site_frames]
 
 theorem launched_other (ne : z ≠ t.id) : (launched u t f fs es next).strand? z = u.strand? z :=
-  (FrameStep.strand?_setStrand_other (st := { t with frames := (inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).2 ++
+  (FrameStep.strand?_setStrand_other (st := { t with
+    frames := (inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).2 ++
       { f with point := next } :: fs })
     _ ne).trans (launched_strands (f := f) (es := es) u t z)
 
@@ -316,7 +318,7 @@ theorem beside_order (under : z <+: o) : ∀ (es : List (P × List (String × He
         (bindArgs w.store (o ++ [(w.counts o).started], 0) args)
       rw [← count]
       exact begun
-    have rest := beside_order under (site := site) es (i + 1) _ _ _ counts near' sites (fun j name le => by
+    have rest := beside_order under es (i + 1) _ _ _ counts near' sites (fun j name le => by
       rw [started] at le
       have old := fresh j name (Nat.le_of_succ_le le)
       have ne : ∀ (k : Nat) (x : String), k < j → Root.binding (o ++ [j], 0) name ≠ .binding (o ++ [k], 0) x := by
@@ -616,7 +618,11 @@ theorem member_launch (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     rw [launched_store, launched_store, counts]
     refine beside_iff (fun act => ?_) (fun r => ⟨False.elim, ?_⟩) placed
     · rw [site_frames, counts]
-      exact pushed_activations frames pushed rfl rfl act
+      exact pushed_activations (g := { f with point := next' }) (x' := { x with
+        steps := x.steps + 1
+        frames := Launch.column (Launch.childFrame f.origin)
+          ((rowMachine n x.id above evs).counts f.origin).started es ++
+            { f with point := next } :: fs }) frames pushed rfl rfl act
     · rintro ⟨_, _, _, _, owes, _⟩
       rw [empty] at owes
       cases owes
