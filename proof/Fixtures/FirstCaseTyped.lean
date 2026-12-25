@@ -205,12 +205,10 @@ theorem typed_at {pt : SourcePt} {fn j : Nat} {c : Ctx String} {a : AState Strin
   subst is
   have one : typedAt act kw p fn j = true := one
   obtain rfl : p = pt := eq_of_beq same
+  have look := (nodeAtIns_eq ins_eq fn j).trans there
   unfold typedAt at one
-  rw [nodeAtIns_eq ins_eq] at one
-  dsimp only at one
-  rw [there] at one
-  dsimp only at one
-  obtain ⟨row, guard⟩ := Bool.and_eq_true_iff.mp one
+  rw [look] at one
+  obtain ⟨row, guard⟩ := Bool.and_eq_true_iff.mp (show (_ && _) = true from one)
   refine ⟨row, fun begins => ?_⟩
   rw [begins] at guard
   exact guard

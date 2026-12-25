@@ -18,7 +18,7 @@ namespace Probe.EventReads
 open Kernel Kernel.ReadsTyped
 
 section
-variable {C P T : Type} [Code C P] [DecidableEq T]
+variable {C P T : Type} [Code C P]
 
 /-- Whether the reference variables of a strand's innermost frame are plain,
 in the machine's store and, where the strand runs a row, after each access of
