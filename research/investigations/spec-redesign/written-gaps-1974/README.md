@@ -30,6 +30,12 @@ it.
 | `p8-two-maybe-one`, `p8-all-and-segment` | EFF-5 | EFF-5 | EFF-5 |
 | `p8-range-user` | accepted | accepted | |
 
+The key content trial also gave a key set's selection the set's content, so it
+accepted `p6-keyset-twice`. The draft refuses that program by design: each
+formation of `&m^[ks]` captures a selection of its own (PRE-1, decision
+`positions-separate-entries-of-one-selection`). Only the results for byte-run
+keys support a change.
+
 ## The lengths of joined references
 
 A reference variable takes `ps` or `qs` in the arms of each branch, whose
