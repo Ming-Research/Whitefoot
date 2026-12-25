@@ -265,8 +265,8 @@ private def loopedRules (first next target : RPlace Ty) : List String :=
   let caller : Body Ty :=
     { params := [("nest", nestTy, .own), ("other", nestTy, .own)]
       locals := [("k", groupTy, .ref)]
-      nodes := [{ evs := [.formRef "k" first], succ := [1] },
-        { evs := [.update target 1 [itself] [], .formRef "k" next], succ := [1, 2] },
+      nodes := [{ evs := [.formRef "k" first], succ := [1] }, { evs := [], succ := [2, 3] },
+        { evs := [.update target 1 [itself] [], .formRef "k" next], succ := [], back := some 1 },
         { evs := [.ret none none], succ := [] }] }
   (checkOwnership nestCells (fun _ _ _ => false) [caller, {}]).map (·.rule)
 
