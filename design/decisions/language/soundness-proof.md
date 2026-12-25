@@ -500,7 +500,7 @@ Lean references carry their targets and selecting key sets through aliases, proj
 ### decision update-target-is-marked-on-the-access
 An update's take is marked on its access, which realization matches to the destination and first argument; the trace reads it as a write, the later arguments' analysis as a consumption.
 - rejected: an agent proposed a separate execution event for the take and its destination; the architect rejected it for the owner, because every proof by cases on events would gain a branch and the common logic of a consumption would need reorganizing.
-- replaced: judging the update's later arguments as after a write was on main; an agent changed it, because the analysis then held a reference to the taken target valid where the specification and both checkers refuse it.
+- replaced: judging the update's later arguments as after a write was on main; the architect changed it for the owner, because the analysis then held a reference to the taken target valid where the specification and both checkers refuse it.
 
 ### decision l4-calls-protect-the-update-destination
 L4's shared call checks compare a copied target with each substituted write and match the first read, value and destination, with separation required from entry through the wait.
