@@ -1555,6 +1555,7 @@ fn captured_range(start: ValueId, end: ValueId) -> CapturedRange {
     CapturedRange {
         start: captured(start),
         end: captured(end),
+        all: false,
     }
 }
 
