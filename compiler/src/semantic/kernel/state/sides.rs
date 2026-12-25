@@ -90,6 +90,9 @@ enum Reached {
     Subscripts,
     /// Those and the ones it, or a key among its subscripts, borrows.
     Borrowed,
+    /// Those the subscripts and range endpoints of what it borrows are read
+    /// from, and not the borrowed places.
+    Offsets,
 }
 
 /// `placed` as one side, where each of its places is known.
@@ -155,6 +158,16 @@ impl State<'_> {
         with_subscripts: bool,
     ) -> Result<Option<Side>, StateFailure> {
         let reached = if with_subscripts { Reached::Subscripts } else { Reached::Read };
+        self.reads_side(value, reached)
+    }
+
+    /// Every place the offsets of the reference argument `value` are read
+    /// from; `None` where there is none or one is not known.
+    pub(crate) fn offset_reads_side(&mut self, value: IrValueId) -> Result<Option<Side>, StateFailure> {
+        self.reads_side(value, Reached::Offsets)
+    }
+
+    fn reads_side(&mut self, value: IrValueId, reached: Reached) -> Result<Option<Side>, StateFailure> {
         let (mut nodes, mut pages) = (Vec::new(), Pages::default());
         for (place, at) in self.value_accesses(value, reached)? {
             let Some((node, _)) = whole(self.resolve_place(place, at, Subscripts::Classes)?) else {
@@ -230,8 +243,12 @@ impl State<'_> {
                         pending.extend(form.analysis.places[place.index()].operands());
                     }
                 }
-                IrInstruction::Analysis(IrAnalysisInstruction::Borrow { place, .. }) if reached == Reached::Borrowed => {
-                    accesses.push((*place, Point::at(block, index)?));
+                IrInstruction::Analysis(IrAnalysisInstruction::Borrow { place, .. })
+                    if matches!(reached, Reached::Borrowed | Reached::Offsets) =>
+                {
+                    if reached == Reached::Borrowed {
+                        accesses.push((*place, Point::at(block, index)?));
+                    }
                     pending.extend(form.analysis.places[place.index()].operands());
                 }
                 IrInstruction::Define { operation, .. } if reached != Reached::Read => pending.extend(operation.operands()),

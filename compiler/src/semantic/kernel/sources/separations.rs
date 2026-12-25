@@ -335,7 +335,8 @@ fn posed(
 }
 
 /// The places the reference `holder` holds at `point` names, and the key sets
-/// it follows, if any; `None` where one is not known.
+/// it follows, if any, or the places offsets read; `None` where one is not
+/// known.
 fn held(
     state: &mut State<'_>,
     point: Point,
@@ -358,6 +359,13 @@ fn held(
             let made = next_call(state, point)?;
             let access = CheckedCallAccess::KeyBytes { argument: position };
             (accessed(state, &made, &access, true)?.flatten(), Some(None))
+        }
+        CheckedReferenceHolder::Offsets(position) => {
+            let made = next_call(state, point)?;
+            let Some(argument) = made.call.arguments.get(position as usize) else {
+                return Err(StateFailure(format!("the call has no argument {position}")));
+            };
+            (state.offset_reads_side(argument.value)?, Some(None))
         }
     };
     Ok(named.zip(sets))

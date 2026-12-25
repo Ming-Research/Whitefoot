@@ -322,7 +322,7 @@ impl<'unit> Checker<'_, 'unit> {
         {
             return Err(stop);
         }
-        self.check_commit_places_live(&place.resolved.members, use_node)?;
+        self.check_commit_read(&place.resolved.members, use_node)?;
         // [OP-15, MSR-1] a measure is a read-only `own u64` member of the
         // measured place: it reads that place's descriptor storage and
         // nothing below it, so it is neither a copy nor an affine use of the

@@ -143,7 +143,8 @@ pub(super) struct Preservation {
     pub(super) site: NodePath,
     pub(super) happened: CheckedReferenceEvent,
     /// What held the reference when the event reached it: a variable is not
-    /// the one used where the reference was copied since.
+    /// the one used where the reference was copied since. The values an
+    /// argument's offsets read are asked about in the same way.
     pub(super) holder: CheckedReferenceHolder,
     pub(super) event: &'static str,
     /// What makes a use the event leaves unproved valid again.
@@ -523,6 +524,7 @@ impl TypeContext<'_> {
                         site: preservation.site.clone(),
                         reference_use: Some(CheckedReferencePreservationUse {
                             site: used.clone(),
+                            value: matches!(preservation.holder, CheckedReferenceHolder::Offsets(_)),
                             binder: binder.clone(),
                             event,
                             repair: preservation.repair,

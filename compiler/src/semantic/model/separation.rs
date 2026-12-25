@@ -87,7 +87,8 @@ pub(crate) enum CheckedSeparationJudgment {
     AtomicTargets,
 }
 
-/// What holds a reference whose validity is judged.
+/// What holds a reference whose validity is judged, or reads a value whose
+/// storage an event may have taken.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum CheckedReferenceHolder {
     Variable(BindingId),
@@ -96,6 +97,9 @@ pub(crate) enum CheckedReferenceHolder {
     /// A map subscript of the call's argument at this position, whose key is
     /// the reference [OP-4].
     Key(u32),
+    /// The offsets of the call's reference argument at this position, which
+    /// hold no reference: the values they read [OWN-1, OP-12].
+    Offsets(u32),
 }
 
 /// What a rendered place reads of a binding.
@@ -203,6 +207,9 @@ pub(crate) enum CheckedSeparationOccasion {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedReferencePreservationUse {
     pub(crate) site: NodePath,
+    /// The use reads a value where it stands, which [OWN-1] refuses, and is
+    /// not of a reference [REF-2].
+    pub(crate) value: bool,
     pub(crate) binder: String,
     pub(crate) event: &'static str,
     pub(crate) repair: &'static str,

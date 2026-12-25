@@ -606,7 +606,7 @@ impl<'unit> Checker<'_, 'unit> {
             let mut effects = range.offsets.effects;
             let mut accesses = range.offsets.accesses;
             let places = range.resolved.members;
-            self.check_commit_places_live(&places, use_node)?;
+            self.check_commit_read(&places, use_node)?;
             for path in self.effect_paths_for_descriptor(&places, bindings, measure) {
                 effects.add_read(path);
             }
@@ -701,7 +701,7 @@ impl<'unit> Checker<'_, 'unit> {
                 for step in element.path.iter().map(CheckedPlaceStep::place_step) {
                     resolved.append_step(step);
                 }
-                self.check_commit_places_live(&resolved.members, use_node)?;
+                self.check_commit_read(&resolved.members, use_node)?;
                 let mut effects = range.offsets.effects.union(carried.effects);
                 for path in self.effect_paths_for_descriptor(&resolved.members, bindings, measure) {
                     effects.add_read(path);
@@ -814,7 +814,7 @@ impl<'unit> Checker<'_, 'unit> {
             );
         }
         let places = container.resolved.members;
-        self.check_commit_places_live(&places, use_node)?;
+        self.check_commit_read(&places, use_node)?;
         let mut effects = container.offsets.effects;
         for path in self.effect_paths_for_descriptor(&places, bindings, measure) {
             effects.add_read(path);
@@ -928,7 +928,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .reject_shared_read_write(source_place, &member, bindings)?;
             }
         }
-        let liveness = self.check_commit_places_live(&place.resolved.members, node);
+        let liveness = self.check_commit_read(&place.resolved.members, node);
         let copy = self.types.is_copy_type(check_context, place.root.ty)?;
         let read_out = liveness.is_ok()
             && options.explicit_move

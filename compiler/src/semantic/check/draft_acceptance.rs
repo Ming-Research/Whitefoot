@@ -49,6 +49,7 @@
 use std::collections::HashMap;
 use std::sync::PoisonError;
 
+use super::acceptance::unpreserved_use;
 use super::references::InvalidationEvent;
 use super::{CheckStop, TypeContext, repairs};
 use crate::{NodePath, Production};
@@ -557,11 +558,8 @@ impl TypeContext<'_> {
                     .get(query as usize)
                     .and_then(|question| question.reference_use.as_ref())
                     .ok_or(missing)?;
-                SemanticIssueKind::InvalidReferenceUse {
-                    binder: used.binder.clone(),
-                    event: if open.key_sets { InvalidationEvent::KeySetEnded.phrase() } else { happened },
-                    mechanical_fix: used.repair.to_owned(),
-                }
+                let event = if open.key_sets { InvalidationEvent::KeySetEnded.phrase() } else { happened };
+                unpreserved_use(used, event)
             }
             CheckedSeparationJudgment::Held | CheckedSeparationJudgment::AtomicTargets => return Err(missing.into()),
         };

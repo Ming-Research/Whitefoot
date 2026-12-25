@@ -77,17 +77,24 @@ struct TakenTarget {
     reached: HashMap<DeclarationId, (Option<InvalidationEvent>, Vec<Rc<Preservation>>)>,
     /// The uses the later arguments made of them, in order.
     uses: Vec<(DeclarationId, NodeId)>,
-    /// The references the later arguments formed, in order.
-    formed: Vec<FormedReference>,
+    /// The values read since the last argument, each at its place.
+    reads: Vec<(NodeId, Places)>,
+    /// The places the later arguments named, in order.
+    named: Vec<NamedPlaces>,
 }
 
-/// A reference a later argument of an update names without a variable.
-struct FormedReference {
+/// The places of a reference a later argument of an update names without a
+/// variable, or of a value the offsets of a reference argument read.
+struct NamedPlaces {
     holder: CheckedReferenceHolder,
-    argument: NodeId,
+    /// The argument, or where the value is read.
+    node: NodeId,
     paths: Places,
     anchors: Places,
 }
+
+/// [DIAG-1] the repair of a use of what an earlier use moved out [OWN-1].
+const BIND_BEFORE_REUSE: &str = "introduce a new `let` binding before reuse";
 
 impl<'unit> Checker<'_, 'unit> {
     /// Where the first of `places` that a read-out of this statement spent
@@ -120,9 +127,30 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticRule::Own1,
                 node,
                 SemanticIssueKind::UseAfterMove {
-                    mechanical_fix: "introduce a new `let` binding before reuse",
+                    mechanical_fix: BIND_BEFORE_REUSE,
                 },
             );
+        }
+        Ok(())
+    }
+
+    /// [`Self::check_commit_places_live`] of a value read at `node`, which is
+    /// kept while an update's target is taken: whether the value lies in the
+    /// target may be a proof's question [OWN-7].
+    pub(in crate::semantic::check) fn check_commit_read(
+        &mut self,
+        places: &Places,
+        node: NodeId,
+    ) -> Result<(), CheckStop> {
+        self.check_commit_places_live(places, node)?;
+        if let [
+            CommitReadOut {
+                taken: Some(taken), ..
+            },
+        ] = &mut self.body.commit_read_outs[..]
+            && !taken.reads.iter().any(|(read, _)| *read == node)
+        {
+            taken.reads.push((node, places.clone()));
         }
         Ok(())
     }
@@ -229,16 +257,17 @@ impl<'unit> Checker<'_, 'unit> {
                 place: taken,
                 reached,
                 uses: Vec::new(),
-                formed: Vec::new(),
+                reads: Vec::new(),
+                named: Vec::new(),
             });
         }
         Ok(())
     }
 
-    /// Records the references the later argument at `position` of an update
-    /// names without a variable: the one it forms itself, and, where it is a
-    /// reference, the keys of its map subscripts. [EFF-5] compares the key
-    /// bytes a by-value argument reads.
+    /// Records what the later argument at `position` of an update names
+    /// without a reference variable: the reference it forms itself, and, where
+    /// it is a reference, the keys of its map subscripts and the values its
+    /// offsets read. [EFF-5] compares what a by-value argument reads.
     pub(in crate::semantic::check) fn note_update_formed_references(
         &mut self,
         position: u32,
@@ -253,6 +282,7 @@ impl<'unit> Checker<'_, 'unit> {
         else {
             return Ok(());
         };
+        let reads = std::mem::take(&mut taken.reads);
         let Some(reference) = &checked.reference else {
             return Ok(());
         };
@@ -261,9 +291,9 @@ impl<'unit> Checker<'_, 'unit> {
             .first_child_with(argument, Production::BorrowExpr)?
             .is_some()
         {
-            taken.formed.push(FormedReference {
+            taken.named.push(NamedPlaces {
                 holder: CheckedReferenceHolder::Argument(position),
-                argument,
+                node: argument,
                 paths: reference.paths.clone(),
                 anchors: reference.anchors.clone(),
             });
@@ -276,20 +306,29 @@ impl<'unit> Checker<'_, 'unit> {
                 .map(|access| access.place.clone()),
         );
         if !keys.is_empty() {
-            taken.formed.push(FormedReference {
+            taken.named.push(NamedPlaces {
                 holder: CheckedReferenceHolder::Key(position),
-                argument,
+                node: argument,
                 paths: keys,
                 anchors: Places::default(),
             });
         }
+        taken
+            .named
+            .extend(reads.into_iter().map(|(node, paths)| NamedPlaces {
+                holder: CheckedReferenceHolder::Offsets(position),
+                node,
+                paths,
+                anchors: Places::default(),
+            }));
         Ok(())
     }
 
     /// [REF-2] judges the uses the later arguments of an update made of
-    /// references its take reached, and the references they formed where only
-    /// a proof can tell their places from the target; one known to lie in the
-    /// target is refused where it is formed. The call asks this after its row
+    /// references its take reached, and the references they formed and the
+    /// values their offsets read [OWN-1] where only a proof can tell the
+    /// places from the target; a place known to lie in the target is refused
+    /// where it is formed or read. The call asks this after its row
     /// is judged against the target [OP-12] and before its accesses are
     /// compared [EFF-5]. Gives the places of the references held by variables
     /// it asked a proof about: that question is the one [EFF-5] would ask of
@@ -307,11 +346,19 @@ impl<'unit> Checker<'_, 'unit> {
             place,
             reached,
             uses,
-            formed,
+            reads: _,
+            named,
         }) = taken
         else {
             return Ok(Vec::new());
         };
+        let tree = &self.types.declarations.tree;
+        // A value read through a reference the take reached is judged by that
+        // reference's use, which begins where the read does.
+        let mut read_through = Vec::new();
+        for (_, node) in &uses {
+            read_through.push(tree.coordinate(*node)?.start());
+        }
         let mut questioned = Vec::new();
         for (declaration, node) in uses {
             let Some((ended, asked)) = reached.get(&declaration) else {
@@ -336,25 +383,32 @@ impl<'unit> Checker<'_, 'unit> {
                     .map(|reference| reference.paths.clone()),
             );
         }
-        for reference in formed {
-            if !questioned.contains(&reference.paths) {
-                self.judge_update_formed_reference(call, &place, reference, bindings)?;
+        for named in named {
+            let judged = if matches!(named.holder, CheckedReferenceHolder::Offsets(_)) {
+                let start = self.types.declarations.tree.coordinate(named.node)?.start();
+                read_through.contains(&start)
+            } else {
+                questioned.contains(&named.paths)
+            };
+            if !judged {
+                self.judge_update_named_places(call, &place, named, bindings)?;
             }
         }
         Ok(questioned)
     }
 
     /// [REF-2] a reference formed after the take of `taken` names a place that
-    /// exists only where it is told from `taken` [OWN-7].
-    fn judge_update_formed_reference(
+    /// exists only where it is told from `taken` [OWN-7], and so for a value
+    /// read then [OWN-1].
+    fn judge_update_named_places(
         &mut self,
         call: &crate::NodePath,
         taken: &Places,
-        formed: FormedReference,
+        named: NamedPlaces,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<(), CheckStop> {
         let comparison = Comparison::prefix(Known::OneState);
-        let met = [&formed.anchors, &formed.paths]
+        let met = [&named.anchors, &named.paths]
             .into_iter()
             .flat_map(|places| taken.ends(places, &comparison))
             .filter(|meeting| meeting.may_be_prefix(true))
@@ -362,44 +416,55 @@ impl<'unit> Checker<'_, 'unit> {
         if met.is_empty() {
             return Ok(());
         }
+        let value = matches!(named.holder, CheckedReferenceHolder::Offsets(_));
         let event = InvalidationEvent::TargetTaken;
+        let repair = if value { BIND_BEFORE_REUSE } else { event.repair() };
         let binder = self
             .types
             .declarations
             .tree
-            .source_spelling(formed.argument)?;
+            .source_spelling(named.node)?;
         if met.iter().any(|meeting| !meeting.admitted()) {
-            return self.types.declarations.issue_node(
-                SemanticRule::Ref2,
-                formed.argument,
-                SemanticIssueKind::InvalidReferenceUse {
-                    binder,
-                    event: event.phrase(),
-                    mechanical_fix: event.repair().to_owned(),
-                },
-            );
+            let (rule, kind) = if value {
+                (
+                    SemanticRule::Own1,
+                    SemanticIssueKind::UseAfterMove {
+                        mechanical_fix: repair,
+                    },
+                )
+            } else {
+                (
+                    SemanticRule::Ref2,
+                    SemanticIssueKind::InvalidReferenceUse {
+                        binder,
+                        event: event.phrase(),
+                        mechanical_fix: repair.to_owned(),
+                    },
+                )
+            };
+            return self.types.declarations.issue_node(rule, named.node, kind);
         }
         let names = self
             .types
-            .event_names([taken, &formed.paths, &formed.anchors], bindings);
-        let used = self.types.declarations.tree.path(formed.argument)?.clone();
+            .event_names([taken, &named.paths, &named.anchors], bindings);
+        let used = self.types.declarations.tree.path(named.node)?.clone();
         self.body.open_pairs.push(OpenPairs {
             site: call.clone(),
             rule: OpenRule::Preserved {
                 preservation: Rc::new(Preservation {
                     site: call.clone(),
                     happened: CheckedReferenceEvent::Call(CheckedCallAccess::Value { argument: 0 }),
-                    holder: formed.holder,
+                    holder: named.holder,
                     event: event.phrase(),
-                    repair: event.repair(),
+                    repair,
                     rule: PreservationRule::Prefix {
                         include_equal: true,
                         superseded: Vec::new(),
                         event: taken.clone(),
                     },
                     written: taken.clone(),
-                    reference: formed.paths,
-                    anchors: formed.anchors,
+                    reference: named.paths,
+                    anchors: named.anchors,
                     names,
                 }),
                 used,

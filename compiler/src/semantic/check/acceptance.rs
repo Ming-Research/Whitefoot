@@ -20,7 +20,9 @@ use super::super::entailment::{
     RangeEndpointReading, SourceProofCertificateFailure, TermRead, separation_form,
 };
 use super::super::goal::{GoalExpression, GoalOperation};
-use super::super::model::{CheckedFunction, CheckedNumericType, FunctionId};
+use super::super::model::{
+    CheckedFunction, CheckedNumericType, CheckedReferencePreservationUse, FunctionId,
+};
 use super::super::obligations::{ObligationRecord, RecordAnswer};
 use super::control::SHARE2_PROVE_THE_HANDLE_PLACES_APART;
 use super::{CheckStop, repairs};
@@ -1299,18 +1301,30 @@ fn separation_kind(
                 mechanical_fix: SHARE2_PROVE_THE_HANDLE_PLACES_APART.to_owned(),
             }
         }
-        (SemanticRule::Ref2, ObligationFamily::ReferencePreservation(query)) => {
+        (SemanticRule::Ref2 | SemanticRule::Own1, ObligationFamily::ReferencePreservation(query)) => {
             let use_site = function
                 .call_separations
                 .get(query as usize)
                 .and_then(|query| query.reference_use.as_ref())
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            SemanticIssueKind::InvalidReferenceUse {
-                binder: use_site.binder.clone(),
-                event: use_site.event,
-                mechanical_fix: use_site.repair.to_owned(),
-            }
+            unpreserved_use(use_site, use_site.event)
         }
         _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),
     })
+}
+
+/// The rejection of a use an event leaves unproved: of a reference [REF-2],
+/// or of a value read where the event may have moved it out [OWN-1].
+pub(super) fn unpreserved_use(used: &CheckedReferencePreservationUse, event: &'static str) -> SemanticIssueKind {
+    if used.value {
+        SemanticIssueKind::UseAfterMove {
+            mechanical_fix: used.repair,
+        }
+    } else {
+        SemanticIssueKind::InvalidReferenceUse {
+            binder: used.binder.clone(),
+            event,
+            mechanical_fix: used.repair.to_owned(),
+        }
+    }
 }
