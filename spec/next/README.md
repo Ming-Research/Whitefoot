@@ -416,7 +416,8 @@ two specifications share cannot be told apart by this report.
 
 No entry restates today's verdict: the manifest holds it. Laid over the
 manifest the ledger gives the complete verdict table of the redesigned
-language, and the switch writes it into the manifest:
+language, and the switch writes it into the manifest and its annotations into
+`tests/conformance/annotations.jsonl`:
 
 - A case's line is its ready line when it has one, since that gives the verdict
   of the draft's text, and otherwise its entry.
@@ -433,8 +434,9 @@ per case, and the Lean model reads it through `proof/Overlay.lean` alone.
 The check validates each line's overlaid case with the runner's own
 `expectation_errors`, over the ids defined in the two files or reserved in the
 map, and prints how many manifest cases have only a ready line where they need
-an entry. At the switch the written-back manifest goes through the runner's
-ordinary validation against the then active specification, which needs each of those lines to be reached.
+an entry. At the switch the written-back manifest and annotations go through the
+runner's ordinary validation against the then active specification, which needs
+each of those lines to be reached.
 
 The self-test of `.github/check-spec-next.py` holds one fixture for each row:
 

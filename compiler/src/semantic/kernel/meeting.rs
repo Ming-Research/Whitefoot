@@ -20,6 +20,7 @@ use crate::diagnostic_repairs::SeparationForm;
 use crate::ir::IrRootId;
 use crate::semantic::place_graph::{self, Inquiry, Passed, PlaceGraph, PlaceId, Position};
 use crate::semantic::places::WindowPart;
+use crate::semantic::storage_depth::Selected;
 
 /// A condition with the iterations its operand groups are of, and the points
 /// of the two iterations' accesses [PAR-2]; both groups of iteration 0, and
@@ -199,10 +200,11 @@ struct Standing {
     /// Every pair of steps does, or is two elements of one run.
     exchange: bool,
     /// The right path's storage depth less the left's, in half levels, each
-    /// without a range or page step it ends at.
+    /// without what a run it ends at adds.
     depth: i32,
-    left_run: bool,
-    right_run: bool,
+    /// What each path selects so far.
+    left_selects: Selected,
+    right_selects: Selected,
     /// The depth of one says nothing of the other's: one goes through the
     /// unknown steps of a loop-carried reference, or the two start at states
     /// whose steps do not align.
@@ -223,8 +225,8 @@ impl Standing {
         same: true,
         exchange: true,
         depth: 0,
-        left_run: false,
-        right_run: false,
+        left_selects: Selected::Place,
+        right_selects: Selected::Place,
         cover: false,
         longer: Longer::Neither,
         past: false,
@@ -243,8 +245,8 @@ impl Standing {
                     let left_contains = self.same && self.longer != Longer::Left;
                     return !right_contains || include_equal && left_contains;
                 }
-                let depth =
-                    self.depth + i32::from(self.right_run) - i32::from(self.left_run) + if key_sets { 2 } else { 0 };
+                let ends = self.right_selects.at_end() - self.left_selects.at_end();
+                let depth = self.depth + ends + if key_sets { 2 } else { 0 };
                 if include_equal { depth >= 0 } else { depth > 0 }
             }
             Question::WindowBound { .. } => self.past,
@@ -252,12 +254,12 @@ impl Standing {
     }
 }
 
-/// Half levels a step adds once another follows it, and whether it is a run
-/// that adds one where the path ends at it.
-const fn storage(step: Step) -> (i32, bool) {
+/// What `step` selects, as its depth counts it.
+const fn selects(step: Step) -> Selected {
     match step {
-        Step::Range { .. } | Step::Page(_) | Step::All | Step::Entries(_) => (0, true),
-        _ => (2, false),
+        Step::All => Selected::SegmentsRun,
+        Step::Range { .. } | Step::Page(_) | Step::Entries(_) => Selected::Run,
+        _ => Selected::Place,
     }
 }
 
@@ -379,10 +381,11 @@ impl Inquiry for Walked<'_, '_, '_> {
                     );
             }
             Question::Prefix { .. } => {
-                let ((left_depth, left_run), (right_depth, right_run)) = (storage(one), storage(other));
+                let (left_depth, left_selects) = standing.left_selects.then(selects(one));
+                let (right_depth, right_selects) = standing.right_selects.then(selects(other));
                 standing.same &= same;
                 standing.depth += right_depth - left_depth;
-                (standing.left_run, standing.right_run) = (left_run, right_run);
+                (standing.left_selects, standing.right_selects) = (left_selects, right_selects);
                 standing.cover |= matches!(one, Step::Tail(_)) || matches!(other, Step::Tail(_));
             }
             Question::WindowBound { .. } => {}
@@ -397,10 +400,10 @@ impl Inquiry for Walked<'_, '_, '_> {
             Question::Overlap => {}
             Question::Exchange => standing.longer = Longer::Left,
             Question::Prefix { .. } => {
-                let (depth, run) = storage(step);
+                let (depth, selected) = standing.left_selects.then(selects(step));
                 standing.longer = Longer::Left;
                 standing.depth -= depth;
-                standing.left_run = run;
+                standing.left_selects = selected;
                 standing.cover |= matches!(step, Step::Tail(_));
             }
             // What lies above the window selects nothing of it.
@@ -416,10 +419,10 @@ impl Inquiry for Walked<'_, '_, '_> {
             Question::Overlap => {}
             Question::Exchange => standing.longer = Longer::Right,
             Question::Prefix { .. } => {
-                let (depth, run) = storage(step);
+                let (depth, selected) = standing.right_selects.then(selects(step));
                 standing.longer = Longer::Right;
                 standing.depth += depth;
-                standing.right_run = run;
+                standing.right_selects = selected;
                 standing.cover |= matches!(step, Step::Tail(_));
             }
             Question::WindowBound { length } => {

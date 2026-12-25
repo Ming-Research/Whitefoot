@@ -25,8 +25,8 @@ raises the count before it builds any record, and a record with no frame
 gives one with none; and that each release the new record owes is admitted
 under that record's own writes, the record not having completed
 (`ReleasesAdmitted`). It tells the end of an activation which one the step
-drops (`Drops`), and events that they change no object's record
-(`EvKind.touchesObject`), since an operation that changes one is whole. A step
+drops (`Drops`) and what a return checked of it (`DropChecked`), and events
+that they change no object's record (`EvKind.touchesObject`), since an operation that changes one is whole. A step
 the strand owes runs from a record that keeps the strand's reach, what it
 holds and the release of its result (`PendingRecord`).
 
@@ -103,6 +103,16 @@ def Drops (a : Machine P) (s : StrandId) (act : ActId) : Prop :=
     ((∃ rest, x.pending = .drop act :: rest) ∨
      (x.pending = [] ∧ ∃ ids cells next, x.mode = .joining ids cells next ∧ ∃ t ∈ ids, act = (t, 0)) ∨
      (x.pending = [] ∧ x.mode = .run ∧ ∃ f rest, x.frames = f :: rest ∧ act = f.act))
+
+/-- What a step of strand `s` at `a` that owes nothing checks of an activation
+`act` it drops at a machine whose store is `t`. A return, which runs a row,
+never drops the strand's first one as its last frame's, and none of the
+activation's bindings but the copies the strand accumulates into holds a
+value whose release does work. -/
+def DropChecked (a : Machine P) (s : StrandId) (t : Store) (act : ActId) : Prop :=
+  ∀ x, a.strand? s = some x → x.pending = [] ∧ (x.mode = .run →
+    (∀ f, x.frames = [f] → act ≠ (s, 0)) ∧
+      (t.held act (x.redirect.map (·.2))).any Held.releaseWork = false)
 
 /-- Steps owed that hold no end of life. -/
 def NoLifeOwed (ps : List Pending) : Prop := ∀ o r, Pending.endOfLife o r ∉ ps
@@ -287,7 +297,8 @@ structure ControlWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   /-- The end of the execution. -/
   ended : ∀ {a m : Machine P} {v : Held}, R a m → R a { m with ended := some v }
   /-- The end of an activation the step drops. -/
-  drop : ∀ {a m : Machine P} {act : ActId}, R a m → Drops a s act → R a (m.dropActivation act)
+  drop : ∀ {a m : Machine P} {act : ActId}, R a m → Drops a s act → DropChecked a s m.store act →
+    R a (m.dropActivation act)
   /-- A lifecycle write under the strand's write holdings. -/
   write : ∀ {a m n : Machine P} {y : StrandId} {hs : List ObjId} {p : Place} {v : Held},
     R a m → lifecycleWrite m y hs p v = .ok n → (∃ x, a.strand? s = some x ∧ hs = x.writes) → R a n
@@ -675,18 +686,20 @@ variable [Code C P] {c : C} {env : Env} {s : StrandId} {R Q : Machine P → Mach
   {a m n : Machine P} {st x : Strand P} {es : List Effect}
 
 theorem dropAll (w : ControlWalk c env s R Q) (h : R a m) (acts : List ActId)
-    (owed : ∀ act ∈ acts, Drops a s act) : R a (m.dropActivations acts) := by
+    (owed : ∀ act ∈ acts, Drops a s act) (left : ∀ t act, DropChecked a s t act) :
+    R a (m.dropActivations acts) := by
   induction acts generalizing m with
   | nil => exact h
   | cons act rest ih =>
-    exact ih (w.drop h (owed act List.mem_cons_self)) fun x hx => owed x (List.mem_cons_of_mem _ hx)
+    exact ih (w.drop h (owed act List.mem_cons_self) (left _ _)) fun x hx => owed x (List.mem_cons_of_mem _ hx)
 
 /-- A last return, which ends at most its replaced activation. -/
 theorem lastReturn (w : ControlWalk c env s R Q) (h : R a m) (y : StrandId) (act : ActId)
-    (owed : Drops a s act) : R a (m.lastReturn y act) := by
-  rcases Machine.lastReturn_cases m y act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+    (owed : Drops a s act) (left : act ≠ (y, 0) → DropChecked a s m.store act) : R a (m.lastReturn y act) := by
+  rcases Machine.lastReturn_cases m y act with ⟨_, eq⟩ | ⟨ne, eq⟩ <;> rw [eq]
   · exact h
   · exact w.drop (w.emit (y := y) (ks := activationEnd m act) h (fixedExit _ _) (stillExit _ _)) owed
+      (by rw [Machine.emit_store]; exact left ne)
 
 /-- The lifecycle writes of places in order (`writePairs`). -/
 theorem writes (w : ControlWalk c env s R Q) (h : R a m) {y : StrandId} {hs : List ObjId}
@@ -724,12 +737,23 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
     (running : st.mode = .run) (same : st.resultRelease = x.resultRelease) (source : FromRow c f ctl)
     (live : st.completed = false) (hr : st.reach = x.reach) (hh : st.holding = x.holding)
     (counted : ∀ y, m.counts y = a.counts y)
-    (owed : x.pending = []) (before : x.mode = .run) : Q a n := by
+    (owed : x.pending = []) (before : x.mode = .run)
+    (redirect : st.redirect = x.redirect) : Q a n := by
   have leave : Drops a s f.act := ⟨x, hs, .inr (.inr ⟨owed, before, f, callers, e, rfl⟩)⟩
   have writes : st.writes = x.writes := by unfold Strand.writes; rw [hr]
   have own : ∃ x, a.strand? s = some x ∧ st.writes = x.writes := ⟨x, hs, writes⟩
   have take : ∀ {st' : Strand P}, st'.holding = st.holding → Takes a s x st' :=
     fun e' o ho => .inl (by rw [← hh, ← e']; exact ho)
+  have checked (first : callers = [] → f.act ≠ (s, 0))
+      (held : ¬ (m.store.held f.act (st.redirect.map (·.2))).any Held.releaseWork = true) :
+      DropChecked a s m.store f.act := by
+    intro x' hx
+    obtain rfl : x = x' := Option.some.inj (hs.symm.trans hx)
+    refine ⟨owed, fun _ => ⟨fun g hg => first ?_, ?_⟩⟩
+    · rw [e] at hg
+      exact (List.cons.inj hg).2
+    · rw [← redirect]
+      exact Bool.eq_false_iff.mpr held
   have owesNone : NoLifeOwed st.pending := noLife_of_nil hp
   have admitted : ∀ {st' : Strand P}, st'.pending = st.pending → ReleasesAdmitted st' :=
     fun e' => admitted_of_nil (e'.trans hp)
@@ -760,11 +784,14 @@ theorem controls (w : ControlWalk c env s R Q) (h : R a m) (hs : a.strand? s = s
            simp only [List.mem_cons, List.mem_nil_iff, or_false, reduceCtorEq] at mem
            cases mem
            exact .inr (same.symm.trans (by assumption)))
-      | (cases ok; exact w.set (w.lastReturn h _ _ leave) hs hid owesNone .nil (admitted rfl) (adv rfl)
+      | (cases ok; exact w.set (w.lastReturn h _ _ leave fun ne => checked (fun _ => hid ▸ ne) (by assumption))
+          hs hid owesNone .nil (admitted rfl) (adv rfl)
           (.run running hp same) (take rfl))
       | (cases ok; exact w.set h hs hid owesNone .nil
           (admitted rfl) (adv rfl) (.run running hp same) (take rfl))
-      | (rename_i _ hw; have out := w.writes (w.drop exit leave) hw own; cases ok
+      | (rename_i _ hw; have out := w.writes (w.drop exit leave (by
+           rw [Machine.emit_store]
+           exact checked (fun none => by first | (cases none; done) | simp_all) (by assumption))) hw own; cases ok
          first
            | exact w.set out hs hid owesNone (.tail e)
                (admitted rfl) (adv rfl) (.run running hp same) (take rfl)
@@ -1011,9 +1038,14 @@ theorem modes (w : ControlWalk c env s R Q) (h : R m m) (hs : m.strand? s = some
           cases ok
           refine w.set ?_ hs ?_ ?_ ?_ ?_ (by apply Advances.goto; exact Advances.of_frames rfl rfl) ?_
             (fun o ho => .inl (by rw [goto_holding] at ho; exact ho))
-          · refine w.dropAll (w.emit (w.results g hj ⟨x, hs, rfl⟩) (fixedExits _ _) (stillExits _ _)) _ fun act ha => ?_
-            obtain ⟨t, ht, rfl⟩ := List.mem_map.mp ha
-            exact ⟨x, hs, .inr (.inl ⟨hp, ids, cells, next, mode, t, ht, rfl⟩)⟩
+          · refine w.dropAll (w.emit (w.results g hj ⟨x, hs, rfl⟩) (fixedExits _ _) (stillExits _ _)) _ (fun act ha => ?_)
+              fun _ _ x' hx => ?_
+            · obtain ⟨t, ht, rfl⟩ := List.mem_map.mp ha
+              exact ⟨x, hs, .inr (.inl ⟨hp, ids, cells, next, mode, t, ht, rfl⟩)⟩
+            · obtain rfl : x = x' := Option.some.inj (hs.symm.trans hx)
+              refine ⟨hp, fun run => ?_⟩
+              rw [mode] at run
+              cases run
           · rw [goto_id]; exact hid
           · rw [goto_pending]; exact noLife_of_nil (by simp)
           · exact FramesFrom.goto (.of_eq rfl) _
@@ -1057,7 +1089,7 @@ theorem rows (w : StepWalk c env s R Q) (h : R a a) (ok : rowStep c env a st = .
     (hfr : st.frames = x.frames) (hsteps : st.steps = x.steps + 1) (running : st.mode = .run)
     (same : st.resultRelease = x.resultRelease) (live : st.completed = false)
     (hr : st.reach = x.reach) (hh : st.holding = x.holding)
-    (owed : x.pending = []) (before : x.mode = .run) : Q a n := by
+    (owed : x.pending = []) (before : x.mode = .run) (redirect : st.redirect = x.redirect) : Q a n := by
   unfold rowStep at ok
   split at ok
   · cases ok
@@ -1070,7 +1102,7 @@ theorem rows (w : StepWalk c env s R Q) (h : R a a) (ok : rowStep c env a st = .
         simp only [Machine.originOf, hs, Strand.origin, e]
       exact w.controls (w.row h hrow ⟨x, hs, hr⟩) hs e ok hid hp hfr ho hsteps running same
         (fun _ hall => own_execRow_finishes _ hall hrow) live hr hh
-        (fun y => by rw [Strands.noteClaims_counts, counts_emit] <;> rfl) owed before
+        (fun y => by rw [Strands.noteClaims_counts, counts_emit] <;> rfl) owed before redirect
 
 theorem strandStep (w : StepWalk c env s R Q) (h : R m m) (ok : stepStrand c env m s = .next n es) : Q m n := by
   obtain ⟨live, ⟨x, hs, active⟩, room⟩ := stepStrand_next_shape ok
@@ -1084,7 +1116,7 @@ theorem strandStep (w : StepWalk c env s R Q) (h : R m m) (ok : stepStrand c env
     by_cases mode : x.mode = .run
     · simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte] at ok
       simp only [hp, mode] at ok
-      exact w.rows h ok hid (by simp) hs rfl rfl rfl rfl rfl rfl rfl hp mode
+      exact w.rows h ok hid (by simp) hs rfl rfl rfl rfl rfl rfl rfl hp mode rfl
     · exact w.modes h hs hp mode ok
 
 /-- A step of `s` from `m` ends in a machine `Q m` relates to, where `R m m`
