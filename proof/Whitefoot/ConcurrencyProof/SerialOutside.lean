@@ -123,7 +123,7 @@ theorem Waiter.covers (all : Everywhere (P := P) c env J T) (reach : Reaches c e
 above one of the two and not above the other. -/
 theorem Covers.unwritten (ord : Ordinary.State u u) (alive : HeldLive.All u) (counted : HandlesCountedIn u)
     (g : Covers o u st) (gy : u.strand? y.id = some y) (ly : y.completed = false)
-    (apart : ¬ Ordinary.Same u st.id y.id) {p : Place} (issued : Ordinary.Issued u u y p) :
+    (apart : ¬ Ordinary.Same u st.id y.id) {p : Place} (issued : Ordinary.Issuable u u y p) :
     ¬ o.region p.root := by
   intro inside
   have inBinding : ∀ a name, p.root = .binding a name → Ordinary.Same u st.id a.1 := by
@@ -172,7 +172,7 @@ theorem Covers.writes (all : Everywhere (P := P) c env J T) (reach : Reaches c e
   rw [kind] at ok
   exact g.unwritten (all.ordinary reach live) (HeldLive.All.passed facts.faithful.counted ⟨reach, .refl _⟩)
     (facts.faithful.counted u ⟨reach, .refl _⟩) (by rw [id]; exact look) ly (by rw [id]; exact apart)
-    (ok.2 writes)
+    (Ordinary.Issued.issuable (ok.2 writes))
 
 /-- A step of a strand a context tells apart from the region's own changes
 nothing in the region. -/
@@ -239,9 +239,9 @@ theorem Covers.kept (all : Everywhere (P := P) c env J T) (reach : Reaches c env
       refine ⟨fun r hr => ?_, fun a _ => by rw [acts]⟩
       refine Classical.byContradiction fun ne => ?_
       obtain ⟨a, value, he, writes, over⟩ := changed ⟨r, []⟩ ne
-      have ok : Ordinary.Local u y.id a.place ∧ (a.writes = true → Ordinary.Writable u u y a.place) :=
+      have ok : Ordinary.Local u y.id a.place ∧ (a.writes = true → Ordinary.Granted u u y a.place) :=
         checks _ (List.mem_map.mpr ⟨_, he, rfl⟩)
-      refine free a.place (.inl (ok.2 writes)) ?_
+      refine free a.place (.inl (ok.2 writes).1) ?_
       rw [JoinFrozen.overlaps_root over]
       exact hr
 

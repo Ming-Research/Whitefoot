@@ -1620,8 +1620,14 @@ def StartedStrandIsolated : Prop :=
       x ≠ [] → IsContext m x → e ∈ m.trace.toList → e.kind = .access a →
       a.place.root = .binding (y, n) name → (x <+: e.strand ↔ x <+: y)
 
--- spec SHARE-3 277f656123a3f1c4
--- spec SHARE-3 c8584a74286c051b
+/-! `AtomicExclusive`, `GuardHoldsAtEffect`, `GuardChangesOnlyByWrites` and
+`ReadOnlyNeverWrites` speak of the machine's atomic statement, which holds one
+object. A statement that also names states that settle once [SHARE-2] has no
+row, so a program that runs one meets a reason of `StopOwner.unmodeled` and
+none of the four covers it. -/
+
+-- spec SHARE-3 e21f139e01feccd2
+-- spec SHARE-3 58ab9b2c85edb0e3
 /-- [SHARE-3]: no two strands hold one object at once, so a statement's guard
 and block execute with exclusive access to its object's state; and two
 strands that have not completed reach that state only within one statement:
@@ -1639,7 +1645,7 @@ def AtomicExclusive : Prop :=
 def stepEvents {P : Type} (m m' : Machine P) : List Event :=
   m'.trace.toList.drop m.trace.size
 
--- spec SHARE-3 277f656123a3f1c4
+-- spec SHARE-3 e21f139e01feccd2
 /-- [SHARE-3]: a statement takes effect at a step at which its guard is true,
 on its object's state then and on the value each of its reads of a one-word
 cell observed, every read made before; a source's guard reads no such cell
@@ -1652,7 +1658,7 @@ def GuardHoldsAtEffect : Prop :=
       m.strand? s = some st ∧ st.mode = .atomic o h seen next ∧ seen.length = h.words.length ∧
       evalTest [o] (h.test (seen.map (·.1))) m.store [] = .ok (true, reads)
 
--- spec SHARE-3 59f67006ee97ef9e
+-- spec SHARE-3 5a52cd7654cdbef6
 /-- [SHARE-3]: a strand that waits at a false guard, every word its guard
 read having the claims it had when read, keeps waiting across a step of
 another source, another strand or the host, that writes no place its guard's
@@ -1680,7 +1686,7 @@ def GuardChangesOnlyByWrites : Prop :=
     stepStrand c env m' s = .stop (.waits (.atomic o))
 
 -- spec SHARE-1 00eb04b496506146
--- spec SHARE-2 0949f363800acf0b
+-- spec SHARE-2 18ef00b7a68701b6
 /-- [SHARE-1, SHARE-2]: a strand executing a statement on a read-only handle,
 or a member of a site in such a statement's block, makes no step that writes,
 replaces, exchanges or consumes its object's state while the object lives: a

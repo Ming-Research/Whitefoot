@@ -34,11 +34,12 @@ pub(super) fn returned(leaves: &str, ordinal: u32) -> Option<String> {
     path(value.strip_prefix("move ").unwrap_or(value)).filter(|path| path != "unit")
 }
 
-/// The state the atomic statement `written` holds, by its one binding
-/// [SHARE-2]; `None` for a later target, which only the active rules admit.
+/// The state the atomic statement `written` holds by its target `target`, by
+/// that target's binding [SHARE-2].
 pub(super) fn held(written: &str, target: u32) -> Option<String> {
-    let (name, _) = written.strip_prefix("atomic ")?.split_once(" = ")?;
-    (target == 0).then(|| format!("{name}^"))
+    let targets = range_text::items(written.strip_prefix("atomic ")?);
+    let (name, _) = targets.get(target as usize)?.split_once(" = ")?;
+    path(name).map(|name| format!("{name}^"))
 }
 
 fn path(text: &str) -> Option<String> {
@@ -243,6 +244,9 @@ mod tests {
         assert_eq!(returned("return Index(value: 1_u64);", 0), None);
         assert_eq!(returned("break;", 0), None);
         assert_eq!(held("atomic s = &rows[i] {\n  set s^ = x;\n}", 0).as_deref(), Some("s^"));
-        assert_eq!(held("atomic s = &rows[i], t = &x {\n}", 1), None);
+        let two = "atomic s = &rows[i], t = &x when same(a: s^, b: t^) {\n  f(a: s^, b: t^);\n}";
+        assert_eq!(held(two, 0).as_deref(), Some("s^"));
+        assert_eq!(held(two, 1).as_deref(), Some("t^"));
+        assert_eq!(held(two, 2), None);
     }
 }
