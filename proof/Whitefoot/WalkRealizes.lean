@@ -405,7 +405,7 @@ theorem capturesKept_const {env : Env} (h : noReboundHolders tc pr prog = true) 
         fun _ => ⟨fun _ _ _ _ => rfl, fun _ _ _ _ _ => rfl⟩⟩
     · intro g hg hinv hr
       exact absurd hr (not_rebound_of_noReboundHolders h hb ha hg hinv)
-  intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+  intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
   exact ⟨fun _ _ fn j b a _ hb ha => key fn j b a hb ha _ _ _,
     fun _ _ _ _ _ _ fn j b a _ hb ha => key fn j b a hb ha _ _ _,
     fun _ _ _ _ _ _ _ _ => rfl⟩
