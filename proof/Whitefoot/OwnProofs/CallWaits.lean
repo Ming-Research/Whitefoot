@@ -2793,10 +2793,10 @@ theorem RowDone.calledApart (d : RowDone C P Ty) {e : Ev Ty} {fa i : Nat} {cb : 
     (before : h ∈ (stateBeforeLast d.context d.input d.node.evs).holders) (valid : h.invalid = none)
     (root : d.store.root? (.binding d.f.act h.name) = some held)
     (tests : ∀ l ∈ resolve (stateBeforeLast d.context d.input d.node.evs) p, ∀ t ∈ h.targets,
-      mayProperPrefix d.R.tc d.context.proves (l.extend (r.path.steps.map RowStep.toStepR)) t = false)
+      mayProperPrefixAt d.context (l.extend (r.path.steps.map RowStep.toStepR)) t = false)
     (hq : q ∈ heldRowPlaces r.path (some v)) :
     (∀ y ∈ held.targets.getD [], machineRel.properPrefix q y = false) ∧ ∀ y ∈ held.base, q.covers y = false := by
-  obtain ⟨G, u, prior, _, cut, good, shared, facts, _⟩ :=
+  obtain ⟨G, u, prior, _, cut, good, shared, facts, roots⟩ :=
     d.sharedBeforeLast last
   have atBoundary := call.rowBefore (d := d) last callee body cut r i p v row
   obtain ⟨l, hl, y, hy, left⟩ := row.operand call good shared atBoundary hq
@@ -2812,7 +2812,7 @@ theorem RowDone.calledApart (d : RowDone C P Ty) {e : Ev Ty} {fa i : Nat} {cb : 
       last callee cut (by rw [root]; exact sel)
     have eq : z = z' := Option.some.inj (now.symm.trans earlier)
     subst z'
-    have apart := (RowComparison.compare facts left right).1 (tests l hl t ht)
+    have apart := RowComparison.noProper_at facts (d.grounded · ·) roots left right (tests l hl t ht)
     have same : held.targets.getD [] = z.places ∧ held.base = z.base? := by
       cases held with
       | owned => cases sel

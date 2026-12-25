@@ -35,6 +35,7 @@ use crate::{DeclarationId, NodePath};
 use super::with_semantics;
 
 mod adversarial;
+mod held_facts;
 mod named;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
@@ -137,8 +138,21 @@ impl Fixture {
     /// redundancy and repeated steps are judged at the generic body, and not
     /// here [FN-2].
     fn judge_at(&self, invariant: &str, at_template: bool, edit: impl FnOnce(&mut Vec<Step>)) -> (Outcome, Target) {
+        self.judge_with(invariant, at_template, |_, _| (), edit)
+    }
+
+    /// [`Self::judge_at`] in the walk's state as `prepare` leaves it at the
+    /// invariant's point.
+    fn judge_with(
+        &self,
+        invariant: &str,
+        at_template: bool,
+        prepare: impl FnOnce(&mut State<'_>, Point),
+        edit: impl FnOnce(&mut Vec<Step>),
+    ) -> (Outcome, Target) {
         let (mut state, _) = self.walked();
         let (point, node) = invariant_point(&self.kept, invariant);
+        prepare(&mut state, point);
         let target = self.target(&mut state, point, &node);
         let mut steps = self.steps(&node).expect("the steps are posed");
         edit(&mut steps);
@@ -760,19 +774,28 @@ fn a_product_folds_only_to_a_multiplication_on_every_path() {
     assert_eq!(payload.repair.first().map(Alternative::kind), Some("replace-or-delete-step"));
 }
 
-/// [PRF-1, STATE-3] `n * p` and `p * n`, both applied on every path to the
-/// step, are two values to the state, their operands being in two orders,
-/// and PRF-1 folds a product to an application in either order without
-/// saying which of two: the certificate stops as unsupported, never as an
-/// internal failure or a verdict the rules do not give.
+/// The function of `scaled` with both orders of the product applied and the
+/// target `target`.
+fn both_orders(target: &str) -> String {
+    format!(
+        "fn inner(p: u64, k: u64, j: u64, n: u64) -> at: u64 pure contract {{\n  requires n <= 1000_u64;\n  requires k <= 1000_u64;\n  requires p < k;\n  requires j < n;\n}} {{\n  let span = n * k;\n  let base = n * p;\n  let other = p * n;\n  invariant fits: {target} {{\n    use n times (p < k);\n    use (j < n);\n  }}\n  return other;\n}}\n"
+    )
+}
+
+/// [STATE-3, PRF-1] `n * p` and `p * n` are one value: a certificate whose
+/// step scales by `n` proves a target over either of them, and over the value
+/// of a join whose arms compute one order each. A false target over them
+/// stays unproved.
 #[test]
-fn a_product_applied_in_both_orders_is_not_folded() {
-    let items = "fn inner(p: u64, k: u64, j: u64, n: u64) -> at: u64 pure contract {\n  requires n <= 1000_u64;\n  requires k <= 1000_u64;\n  requires p < k;\n  requires j < n;\n} {\n  let span = n * k;\n  let base = n * p;\n  let other = p * n;\n  invariant fits: base + j < span {\n    use n times (p < k);\n    use (j < n);\n  }\n  return other;\n}\n";
-    let outcome = verdict(items);
-    assert!(
-        matches!(&outcome, Outcome::Unsupported(why) if why.contains("one in each order")),
-        "{outcome:?}"
-    );
+fn a_product_is_one_value_in_both_orders() {
+    for target in ["base + j < span", "other + j < span"] {
+        let outcome = verdict(&both_orders(target));
+        assert_eq!(outcome, Outcome::Holds, "{target}");
+    }
+    let arms = "fn inner(p: u64, k: u64, n: u64, flag: Bool) -> at: u64 pure contract {\n  requires n <= 1000_u64;\n  requires k <= 1000_u64;\n  requires p < k;\n} {\n  let span = n * k;\n  let base = 0_u64;\n  if flag {\n    set base = n * p;\n  } else {\n    set base = p * n;\n  }\n  invariant fits: base <= span {\n    use n times (p < k);\n  }\n  return base;\n}\n";
+    assert_eq!(verdict(arms), Outcome::Holds);
+    let outcome = verdict(&both_orders("span < other + j"));
+    assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "{outcome:?}");
 }
 
 /// [PRF-1] an unproved step rejects with the repair that establishes it

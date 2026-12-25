@@ -850,7 +850,7 @@ store, and a step that reads the store selects from what it reads (part L4's
 value, a referent step from a stored reference. Where an activation writes
 what a cover's step reads, the cover selects other places later than at the
 call, and the premise is false of correct code: `two(v: &Slots<u8, 4>)`,
-whose row is `writes(v.next), writes(v.len)`, calls `place_back(window: v, …)`
+whose row is `writes(v.len), writes(v.next)`, calls `place_back(window: v, …)`
 twice, and at the second call node `v.next` selects slot n + 1 where the
 caller's `a.next` selected slot n at the call. The premise is stated over
 every reachable machine, so `RowApartSound` says nothing of a program in

@@ -168,11 +168,11 @@ theorem RowDone.updateClear (d : RowDone C P Ty)
   | false =>
     rw [out] at hz
     obtain ⟨live, passed⟩ := survivesUpdate ok hz hv
-    obtain ⟨G, s, prior, _, cut, good, shared, facts, _⟩ := d.sharedBeforeLast last
+    obtain ⟨G, s, prior, _, cut, good, shared, facts, roots⟩ := d.sharedBeforeLast last
     obtain ⟨l, hl, left, mem, chosen⟩ := CallAccess.selectedTarget (d := d.toRowContext)
       (split_last last) cut good shared (updateReady ok) pending selected matched
     obtain ⟨r, hr, right, held, other⟩ := RowComparison.holder good shared live hv
-    have test := (RowComparison.compare facts chosen other).1 ((passed (by
+    have test := RowComparison.noProper_at facts (d.grounded · ·) roots chosen other ((passed (by
       change ((d.b.placeTy d.R.tc p).map d.R.tc.primitive).getD false = false
       simp [ty, prim]) l hl).1 r hr)
     have callee : (Ev.update p fa actuals writes).callee = some (fa, writes) := rfl

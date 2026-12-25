@@ -279,6 +279,33 @@ def placeSumAt (inv : Inventory) (t : Ty) (s : ValuePlace) : PlaceSum :=
 def decidePlacement (inv : Inventory) (t : Ty) (s : ValuePlace) : Bool :=
   (placeSumAt inv t s).refused.isNone
 
+-- spec TYPE-9 64126a5817638ae9
+/-- The first type of a list, each at its place, whose Placement cell refuses
+the place, each type's parts taken in declared order before the next of the
+list. A type met before gives nothing new, since its parts take the same
+places wherever it stands; this ends the walk of a recursive type. The first
+argument bounds the steps. -/
+def firstRefusedPart (inv : Inventory) : Nat → List (Ty × ValuePlace) → List Ty → Option (Ty × ValuePlace)
+  | 0, _, _ => none
+  | _ + 1, [], _ => none
+  | n + 1, (t, s) :: rest, seen =>
+    if (rowOf inv t).placement.admits s then
+      if seen.contains t then firstRefusedPart inv n rest seen
+      else firstRefusedPart inv n (placeStepTys inv t ++ rest) (t :: seen)
+    else some (t, s)
+
+/-- What a rejection of a type at a place reports: the type itself or its
+first refused part, with the place it would take. The summaries decide whether
+one is refused; they keep the refusal the fewest rounds reach, which need not
+be the first, so the walk names it. Where the walk's steps run out the
+summaries' own refusal is named. `S` is the inventory's `placeSummaries`. -/
+def misplacedIn (inv : Inventory) (S : PlaceTable) (t : Ty) (s : ValuePlace) : Option (Ty × ValuePlace) :=
+  (placeSumIn inv S t s).refused.map fun found => (firstRefusedPart inv (2 ^ 24) [(t, s)] []).getD found
+
+/-- `misplacedIn` under the placement summaries. -/
+def misplacedAt (inv : Inventory) (t : Ty) (s : ValuePlace) : Option (Ty × ValuePlace) :=
+  misplacedIn inv (placeSummaries inv) t s
+
 -- spec TYPE-9 5cc920af2ad11b35
 /-- What takes a place: a value of a type, or a reference, which takes no
 place [TYPE-8] and so may name a referent of any type. -/
@@ -341,7 +368,7 @@ def Type9At.text : Type9At → String
 -- spec TYPE-9 998e88cee4269034
 /-- TYPE-9 over a program's questions, in the semantic stage: the first
 question whose type refuses its place, or a type below it refuses the place
-its step gives, is rejected at its site, with the refused type `placeSumIn`
+its step gives, is rejected at its site, with the refused type `misplacedIn`
 gives (`PlaceFaultReached`), the place it would take and the places its
 Placement cell admits, and with a repair. `S` is the inventory's
 `placeSummaries`. -/
@@ -350,11 +377,11 @@ def judgeType9In (inv : Inventory) (S : PlaceTable) (qs : List PlaceQuestion) : 
     match q.placed with
     | .reference _ => .accept
     | .value t =>
-      match (placeSumIn inv S t q.site).refused with
+      match misplacedIn inv S t q.site with
       | none => .accept
-      | some (u, s) =>
+      | some found =>
         .reject "TYPE-9" .semantic q.at_.text
-          (.placement u s (ValuePlace.all.filter (rowOf inv u).placement.admits)) (some .given))
+          (.placement found.1 found.2 (ValuePlace.all.filter (rowOf inv found.1).placement.admits)) (some .given))
 
 /-- `judgeType9In` under the placement summaries. -/
 def judgeType9 (inv : Inventory) (qs : List PlaceQuestion) : Verdict :=

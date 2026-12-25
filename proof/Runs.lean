@@ -291,7 +291,8 @@ def probeProblems (cases : List Overlay.Case) (pr : Fixtures.Probe) : IO (List S
     | some p =>
       match p.main with
       | .bundle [f] =>
-        unless f.1 == [] && f.2 == s!"{pr.id}.wf" && o.source == s!"tests/conformance/cases/{f.2}" do
+        unless f.1 == [] && f.2 == s!"{pr.id}.wf" &&
+            (o.source == s!"tests/conformance/cases/{f.2}" || o.source == s!"tests/conformance/next/cases/{f.2}") do
           ps := ps ++ [s!"{pr.id}: the transcribed bundle {fileKey f} is not the case's {o.source}"]
       | .bundle _ => ps := ps ++ [s!"{pr.id}: a transcribed bundle of several records"]
       | .graph _ =>
@@ -1935,7 +1936,7 @@ records the monitor's own output, so it changes only where the fragment's
 cases, the model's rules or the step limit `budget` do; the problem the check
 reports then gives the new totals. -/
 def fragmentMonitorTotals : List Nat :=
-  [91, 10000493, 9999993, 247, 519, 62, 0, 3, 210, 136, 4874, 0, 44, 326, 0, 0, 147, 0, 0, 0, 148, 93, 0, 6]
+  [91, 10000493, 9999993, 247, 519, 62, 0, 3, 210, 136, 4874, 0, 44, 326, 0, 0, 147, 0, 0, 0, 148, 93, 0, 0]
 
 def main : IO UInt32 := do
   let manifest ← IO.FS.readFile "../tests/conformance/manifest.jsonl"

@@ -2488,14 +2488,14 @@ each test. -/
 theorem survivesWrite {g : Holder Ty} {p : RPlace Ty}
     (hg : g ∈ (writeEffect c sa p).holders) (hv : g.invalid = none)
     (structural : ((c.body.placeTy c.tc p).map c.tc.primitive).getD false = false) :
-    ∀ w ∈ resolve sa p, (∀ l ∈ g.targets, mayProperPrefix c.tc c.proves w l = false) ∧
+    ∀ w ∈ resolve sa p, (∀ l ∈ g.targets, mayProperPrefixAt c w l = false) ∧
       ∀ k ∈ g.dependencies, mayPrefixOrSelf c.tc c.proves w k.selector = false := by
   simp only [writeEffect, structural, Bool.false_eq_true, ↓reduceIte] at hg
   let step := fun (s : AState Ty) w =>
     s.invalidate c (.write w) "a write of a proper prefix of its path"
   refine (Joins.fold_back (f := step) (init := sa) (xs := resolve sa p)
     (fun s => g ∈ s.holders)
-    (fun w => (∀ l ∈ g.targets, mayProperPrefix c.tc c.proves w l = false) ∧
+    (fun w => (∀ l ∈ g.targets, mayProperPrefixAt c w l = false) ∧
       ∀ k ∈ g.dependencies, mayPrefixOrSelf c.tc c.proves w k.selector = false) ?_ hg).2
   intro s w mem
   simp only [step, AState.invalidate] at mem
@@ -2516,7 +2516,7 @@ theorem survivesWrite {g : Holder Ty} {p : RPlace Ty}
 write when reading the caller's validity test. -/
 private def PassedWrite (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (g : Holder Ty) : Prop :=
   ((c.body.placeTy c.tc p).map c.tc.primitive).getD false = false →
-    ∀ w ∈ resolve a p, (∀ l ∈ g.targets, mayProperPrefix c.tc c.proves w l = false) ∧
+    ∀ w ∈ resolve a p, (∀ l ∈ g.targets, mayProperPrefixAt c w l = false) ∧
       ∀ k ∈ g.dependencies, mayPrefixOrSelf c.tc c.proves w k.selector = false
 
 private abbrev callWindow (c : Ctx Ty) : AState Ty → RPlace Ty × Ty × WindowChange → AState Ty :=
