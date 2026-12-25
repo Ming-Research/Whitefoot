@@ -71,6 +71,12 @@ each program below, so #2035 refuses nothing in them that main accepts.
 | Halo, 16 module graphs | `6be1efed8` | 15 accepted; `halo-coroutines/witnesses` refused by FN-9 and MOD-5 | 51749962886 |
 | Snowghost, `renderer/modules.wfg` | `906f23487` | accepted | 51749962886 |
 
+The compiler with #2035, #2044 and #2016 merged was then compared with main
+`8d1aee757` on the same commits of the three programs and the standard library
+(run 51758536084): both print the same for every graph. So none of the three
+works, nor this one, which changes no judgment, refuses a program there that
+main accepts.
+
 Two research graphs name directories that do not exist, so neither compiler
 judged them: Firn's `hash-map-release` and Snowghost's `incremental/x12`.
 
@@ -89,11 +95,67 @@ written place to the reference's path is written more than once:
 | the event is applied later than the evaluation order says | #2044 | both |
 | a read does not pass the validity check | #2016 | both |
 
+## The table that is kept
+
+`tests/conformance/reference-table.jsonl` names the refused and the accepted
+case of each cell, and its head comment defines the lines. It is not the
+product of statements and reference paths that was probed here. The defects
+found were cells of other pairs: a window named directly beside a reference
+through a range, and an operand evaluated after its own statement's take. The
+product also repeats itself, because a statement hands each place it changes to
+one function for that kind of event, and that function does not see the
+statement:
+
+| Relation | Applied by, for both checkers | Decided by |
+|---|---|---|
+| prefix: a write or a take | `invalidate_references_with_separation` | `places/compare.rs` and `check/separations.rs`; `kernel/meeting.rs` in the new checker |
+| window bound: a moved boundary | `invalidate_window_references`, `preserve_window_references` | the same |
+| scope root: a scope exit | `invalidate_references_leaving_scope` | the binding alone |
+
+If a statement stops using these functions, or a relation or a kind of event is
+added, the whole product must be judged again. No check notices that. A
+selector that the draft adds only in its prose is noticed when the new checker
+gains its step, not before.
+
+| Cells | Count | Of them no program can be written |
+|---|---|---|
+| `path`: the spelling of the event against that of the reference | 117 | 16 |
+| `step`: each kind of step, with the event above it and the reference below it | 34 | 1 |
+| `order`: a construct's own take or write against its later operands | 45 | 12 |
+| `event`: each form of event once | 52 | 0 |
+| `use`: each form of use once | 39 | 0 |
+| all | 287 | 29 |
+
+The 29 are: a window operation on a window named through `all` or a range of it
+(16, refused by EFF-5 at the call); a write below a frozen object's handle (1,
+nothing writes one); references, range endpoints and key sets in a construction
+or a `return` (8, no field and no result is a reference); and the same in the
+offsets of an assignment's target (4, they are values). Each cell states its
+reason.
+
+The cells the probes had not judged (pairs of `Segments` spellings under a
+write, rings, references through a page, interface and formal calls) showed no
+further defect. The whole corpus and the whole ledger were judged with the
+three sister works merged in run 51758536084. All 3904 corpus cases had their
+verdict there. The ledger missed three entries, all by EFF-1 for the order of an
+effect row and none by REF-2; the three rows were then put in the draft's order.
+
 ## Lean
 
-By reading `proof/Whitefoot/References.lean` (`evStep`, `accessRejection`,
-`invalidates`) against the same pairs, the analysis accepts more than REF-2 in
-one event: an update judges its later arguments before the take, which #2044
-changes. Reads in invariants are #2028. Places through `segment` and `segAll`
-have one depth in `levelsOf`, so the defect of #2035 is not repeated there. No
-Lean program was run for this comparison.
+`proof/Fixtures/ReferenceTable.lean` judges the same cells by the ownership
+analysis (`evStep` in `proof/Whitefoot/References.lean`): every pair of
+spellings of one element under a write, under a take from the window's end and
+under a call that removes or inserts slots, and every form of event and of use
+that the model has. Each refusal has an accepted neighbour. The analysis accepts
+nothing there that REF-2 refuses.
+
+Beyond the fixture, it accepts more than REF-2 in one event: an update judges
+its later arguments before the take, which #2044 changes. Reads in invariants
+are #2028. The model has no event for:
+
+- the uses in invariants, `use` steps, `apart` steps and range clauses, since
+  its events are a body's and not its proofs';
+- each prelude function by name. It states an end take as `pop`, and every
+  other window or map operation as a call with the paths its row writes;
+- `break`, `continue`, `give` and the end of a round. It states them as scope
+  exits, assignments and transfers between nodes.
