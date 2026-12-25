@@ -265,7 +265,7 @@ more. With the 8 s of 51766063050 that is within the 30 s allowed.
 
 ## Result
 
-All nineteen pairs of the four groups, of fifteen commits from twelve works,
+All nineteen pairs of the four groups, of fifteen commits from thirteen works,
 take 33,432 s on one machine and 24,096 s divided, 28% less, against the 20%
-required. The first two groups and the third ran before the last changes of the
+required. The first three groups ran before the last changes of the
 deadline and of the record after the joining; the fourth ran the code as it is.
