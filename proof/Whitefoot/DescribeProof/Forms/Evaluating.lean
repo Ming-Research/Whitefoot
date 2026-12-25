@@ -151,10 +151,10 @@ theorem walks_rootless (rd : ActReads σ) : ∀ fuel, WalksRootless rd fuel
       dsimp only
       split
       · exact gives_bind (Q := Rootless) (gives_some (rootless_one rfl)) fun form h' => gives_some (all form h')
-      · refine gives_bind (Q := Rootless) ?_ fun form h' => gives_some (all form h')
-        split
-        · exact gives_some (rootless_one rfl)
-        · exact gives_map (gives_any _) fun _ _ => rootless_cons rfl (rootless_one rfl)
+      · split
+        · exact gives_bind (Q := Rootless) (gives_some (rootless_one rfl)) fun form h' => gives_some (all form h')
+        · exact gives_bind (Q := Rootless)
+            (gives_map (gives_any _) fun _ _ => rootless_cons rfl (rootless_one rfl)) fun form h' => gives_some (all form h')
       · exact gives_bind (Q := Rootless) gives_none fun form h' => gives_some (all form h')
     · cases how with
       | elements =>
