@@ -22,7 +22,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-- Each write or consumption of a row is of a whole binding of the running
 activation that an event of the node writes whole, or of a root the stack
 types. -/
-theorem root_class {d : RowRun C P Ty} (x : RowAccess d) (nr : x.access.kind ≠ .read) :
+theorem root_class {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read) :
     (∃ e ∈ d.node.evs, ∃ y, x.access.place = Place.binding d.f.act y ∧
       WholeNames.Ev.WholeName d.b e y) ∨
     d.R.rootTy d.st.frames x.before x.access.place.root ≠ none := by
@@ -73,17 +73,17 @@ theorem root_class {d : RowRun C P Ty} (x : RowAccess d) (nr : x.access.kind ≠
 
 /-- A row keeps a root that no event of its node writes whole and that the
 stack gives no type. -/
-theorem root_same (d : RowRun C P Ty) (r0 : Root)
+theorem root_same (d : RowWhole C P Ty) (r0 : Root)
     (hwhole : ∀ e ∈ d.node.evs, ∀ y, WholeNames.Ev.WholeName d.b e y →
       r0 ≠ Root.binding d.f.act y)
     (hty : ∀ s, d.R.rootTy d.st.frames s r0 = none) : RootKept.Same r0 d.m.store d.store := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+  refine execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result (fun s _ => RootKept.Same r0 d.m.store s)
     (RootKept.Same.refl _ _) ?_
   intro row s acc a added next t pre move run ih
   rcases move.storeEffect with ⟨rfl, _⟩ | ⟨v, hput, nr, _⟩
   · exact ih
-  · let x : RowAccess d := ⟨row, s, acc, a, added, next, t, pre, move, run⟩
+  · let x : RowAccess d.toRowRun := ⟨row, s, acc, a, added, next, t, pre, move, run⟩
     have hne : a.place.root ≠ r0 := by
       intro h
       rcases root_class x nr with ⟨e, he, y, hpl, hy⟩ | hty'
