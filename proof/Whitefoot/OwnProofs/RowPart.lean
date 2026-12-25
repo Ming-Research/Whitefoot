@@ -36,10 +36,6 @@ section
 variable {P : Type} {r : StrandReach} {start row next : Row P} {initial s t : Store} {acc added : List RowEvent}
   {a : Access}
 
-theorem RowEvent.accesses_append (xs ys : List RowEvent) :
-    RowEvent.accesses (xs ++ ys) = RowEvent.accesses xs ++ RowEvent.accesses ys := by
-  simp only [RowEvent.accesses, List.filterMap_append]
-
 /-- A row runs as what is left of it does after its first access. -/
 theorem RowAdvance.runs (h : RowAdvance r row s a added next t) (acc : List RowEvent) :
     execRow r row s acc = execRow r next t (acc ++ added) := by
