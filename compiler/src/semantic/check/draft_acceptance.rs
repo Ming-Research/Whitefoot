@@ -1302,8 +1302,9 @@ mod tests {
         assert_eq!(reported(&[holds()], &[], None, None), "accepted");
         for verdict in [unproved(), gap(), None] {
             assert_eq!(reported(&[holds(), verdict.clone()], &[], None, None), "unjudged [1]", "{verdict:?}");
-            assert_eq!(reported(&[verdict.clone()], &[], Some((3, "goal")), None), "goal", "{verdict:?}");
-            assert_eq!(reported(&[verdict.clone()], &[], None, Some("exit")), "exit", "{verdict:?}");
+            let alone = std::slice::from_ref(&verdict);
+            assert_eq!(reported(alone, &[], Some((3, "goal")), None), "goal", "{verdict:?}");
+            assert_eq!(reported(alone, &[], None, Some("exit")), "exit", "{verdict:?}");
             assert_eq!(reported(&[verdict.clone(), Some(rejects(1))], &[0, 1], None, None), "overlapping [1]", "{verdict:?}");
         }
         assert_eq!(reported(&[gap(), unproved()], &[], None, None), "unjudged [0]");
