@@ -325,6 +325,7 @@ import Whitefoot.ConcurrencyProof.SerialMemberEffect
 import Whitefoot.ConcurrencyProof.SerialMemberRuns
 import Whitefoot.ConcurrencyProof.SerialMemberRebuilt
 import Whitefoot.ConcurrencyProof.SerialAbove
+import Whitefoot.ConcurrencyProof.SerialMemberClose
 import Whitefoot.ConcurrencyProof.SerialRows
 import Whitefoot.ConcurrencyProof.SerialCalls
 import Whitefoot.ConcurrencyProof.SerialPending
