@@ -1192,6 +1192,9 @@ pub(super) fn propagated_postcondition(disposition: Disposition) -> &'static str
     }
 }
 
+/// [OWN-1] a use of a binding a consuming use ended.
+pub(super) const REBIND_BEFORE_REUSE: &str = "introduce a new `let` binding before reuse";
+
 /// [FN-9] a clause whose route no normal return selects.
 pub(super) const NO_SELECTED_EXIT: &str = "no `return` of this function delivers a value this clause's route selects: return such a value on some path, or delete the clause";
 

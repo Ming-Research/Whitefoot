@@ -332,7 +332,7 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticRule::Own1,
                 node,
                 SemanticIssueKind::UseAfterMove {
-                    mechanical_fix: "introduce a new `let` binding before reuse",
+                    mechanical_fix: super::repairs::REBIND_BEFORE_REUSE,
                 },
             );
         }
@@ -966,15 +966,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .get(&declaration)
                     .cloned()
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                if !local.live {
-                    return self.types.declarations.issue_node(
-                        SemanticRule::Own1,
-                        use_node,
-                        SemanticIssueKind::UseAfterMove {
-                            mechanical_fix: "introduce a new `let` binding before reuse",
-                        },
-                    );
-                }
+                self.types.declarations.require_live(&local, use_node)?;
                 // [REF-1, TYPE-7] a bare reference variable denotes the
                 // reference itself, and the storage it names is reached only
                 // through `^`, so a suffix chain written directly on one
