@@ -50,7 +50,8 @@ theorem target_source (d : RowWhole C P Ty) {p : RPlace Ty} {fa : Nat} {args : L
     rcases res with ⟨_, _, _, h⟩ | ⟨_, _, h⟩ | ⟨_, h⟩ | h | ⟨_, h⟩ <;> cases h
   rw [last] at last'
   obtain ⟨rfl, rfl, rfl, rfl⟩ := Ev.update.inj (Option.some.inj last')
-  obtain ⟨l, hl, here⟩ := List.any_eq_true.mp hit
+  obtain ⟨l, hl, both⟩ := List.any_eq_true.mp hit
+  have stored := (Bool.and_eq_true_iff.mp both).2
   obtain ⟨accepted, _, _, _, _, covered, _⟩ := d.reached.1
   have all := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp covered).2 d.body d.atNode
     (Realized.ins_of_stateAt d.body d.state) (StructuralRow.split_last last)
@@ -60,8 +61,8 @@ theorem target_source (d : RowWhole C P Ty) {p : RPlace Ty} {fa : Nat} {args : L
     have h := under
     unfold underRow at h
     simpa using (Bool.and_eq_true_iff.mp h).1
-  have entries := WritableStates.entry_selection d kept nd here
-  rcases WriteSource.location_source d.toRowRun under here entries with
+  have entries := WritableStates.entry_selection d kept nd stored
+  rcases WriteSource.location_source d.toRowRun under stored entries with
     ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, known, root⟩ | ⟨y, o, known, root, ks, bound⟩
   · exact .inl ⟨e, mem, writes, z, hz, cover⟩
   · refine .inr (.inl ⟨y, root, fun own => ?_⟩)
@@ -142,7 +143,7 @@ theorem site_source {g site : Frame P} {prev : Machine P} (before : R.Reached pr
   obtain rfl := Option.some.inj atNode'
   let d : RowWhole C P Ty := StepRow.whole
     { R, m := prev, strand := sid, st := caller, f := site, fn := fi, j := k, b, node, input, output
-      store := post, events, ctl := .call entry actual [q] g.point, reached := before, running := run, point, body
+      store := post, events, ctl := .call entry actual [q] g.point, runs := before.bare, running := run, point, body
       atNode, ordinary, state := start, out, result := res }
   have source := row_source d last (resume := g.point) rfl
   change Source b site.act _ (StateHeld.Opened R g) prev.store q at source

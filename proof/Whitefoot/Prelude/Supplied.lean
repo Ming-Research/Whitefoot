@@ -202,7 +202,7 @@ def clearMap (a : ActId) (map : Held) (walk : Owned → List ObjId) (next : P) :
     match h with
     | .owned (.agg true 0 ps) =>
       match ps with
-      | .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed _) .nil))) =>
+      | .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed _) (.full (.keyed _) .nil)))) =>
         .write p (.owned (.emptyMap cap.toNat))
           (.write (resultPlace a) (.owned (.agg false 0 ps))
             (.finish (.scopeExit [(resultPlace a).root] [(resultPlace a, walk)] next)))

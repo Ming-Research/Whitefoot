@@ -349,7 +349,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
 open Strands in
 /-- A strand waiting at an atomic statement's begin holds no object. -/
-theorem atomicModeHoldsNothing {m : Machine P} (hr : R.Reached m) {st : Strand P} (hst : st ∈ m.strands)
+theorem atomicModeHoldsNothing {m : Machine P} {K : Machine P → Prop} (hr : R.ReachedWith K m) {st : Strand P} (hst : st ∈ m.strands)
     {o : ObjId} {h : Atomic} {seen : List (Held × Nat)} {next : P}
     (hm : st.mode = .atomic o h seen next) : st.holding = [] := by
   have hshape := ((reached_inv1 hr.1 hr.2.2.1).1.2.2 st hst).mode
@@ -365,7 +365,7 @@ theorem atomicModeHoldsNothing {m : Machine P} (hr : R.Reached m) {st : Strand P
 
 open Strands in
 /-- The objects held by two strands of different identities are disjoint. -/
-theorem holdingsDisjoint {m : Machine P} (hr : R.Reached m) {s t : StrandId} {st other : Strand P}
+theorem holdingsDisjoint {m : Machine P} {K : Machine P → Prop} (hr : R.ReachedWith K m) {s t : StrandId} {st other : Strand P}
     (hne : t ≠ s) (hs : m.strand? s = some st) (ht : m.strand? t = some other) :
     ∀ o ∈ st.holding, o ∉ other.holding := by
   have h1 := strandAt_some (xs := m.strands) hs

@@ -271,36 +271,6 @@ private theorem unprepared {i : Nat} {ts : List Place} {support : RefSupport}
   rw [same, Creation.argument_machine] at user
   cases user
 
-/-- A state the frame's entry bindings name is one no statement of its function
-opens: no frame above one with an open statement holds a reference in a
-statement's binding (`OpenBelow.binder_unnamed`). -/
-private theorem apart {x : String} {v : Held} {q : Place} {o : ObjId}
-    (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v)
-    (uses : (q ∈ v.targets.getD [] ∨ v.base = some q) ∨ q ∈ v.selectors) (root : q.root = .state o) :
-    d.b.stateApart d.f.act d.m.store o = true := by
-  obtain ⟨ts, targets⟩ : ∃ ts, v.targets = some ts := by
-    cases v with
-    | owned w => simp [Held.targets, Held.base, Held.selectors] at uses
-    | ref p ks => exact ⟨_, rfl⟩
-    | range b es ks => exact ⟨_, rfl⟩
-  have used : ExitFacts.UsesState ts v.support o := by
-    rw [targets, Option.getD_some] at uses
-    rcases uses with (mem | base) | key
-    · exact .inl (.inl ⟨q, mem, root⟩)
-    · exact .inl (.inr ⟨q, base, root⟩)
-    · exact .inr ⟨q, key, root⟩
-  obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAt d.reached _ v ts saved targets
-  have named : StateHeld.Names d.m.trace d.f o := .inl ⟨x, k, ts, v.support, last, used⟩
-  unfold Body.stateApart
-  refine List.all_eq_true.mpr fun y binder => ?_
-  split
-  · rename_i o' ks held
-    refine bne_iff_ne.mpr fun eq => ?_
-    subst eq
-    exact OpenBelow.binder_unnamed d.reached d.running d.point d.body binder
-      ⟨_, _, held, rfl, .inl (.inl ⟨_, List.mem_singleton.mpr rfl, rfl⟩)⟩ named
-  · rfl
-
 include h in
 theorem begins_nothing : ({ d.node with evs := pre } : Node Ty).beginsAtomic = false := by
   refine List.any_eq_false.mpr fun x mem begins => ?_
@@ -348,7 +318,8 @@ theorem begins_nothing : ({ d.node with evs := pre } : Node Ty).beginsAtomic = f
     · rfl
   claims := fun a v mem claim => by rw [h.claimless mem] at claim; cases claim
   prepared := fun _ _ _ mem => (h.unprepared mem).elim
-  apart := fun _ _ _ _ _ _ _ saved uses root => Standing.apart saved (uses.imp (·.2) id) root
+  apart := fun _ _ _ _ _ _ _ saved uses root =>
+    OpenBelow.entry_apart d.reached d.running d.point d.body saved (uses.imp (·.2) id) root
   begun := fun begins => by rw [h.begins_nothing] at begins; cases begins
   agrees := d.agrees
   shared := d.shared
@@ -650,7 +621,7 @@ activation together: a range's elements are its base's. -/
 theorem all_outside {tc : TypeCells Ty} {u : Store} {rt : Root → Option Ty} {b : Body Ty} {act : ActId}
     {g : Holder Ty} {held : Held} {ts : List Place} {q : Place} (targets : held.targets = some ts)
     (qualified : held.qualified tc u rt b g = true) (mem : q ∈ ts) (out : outsideAct act q = true) :
-    (ts.all (outsideAct act) && held.base.all (outsideAct act)) = true := by
+    (ts.all (outsideAct act) && held.base.all (fun b => outsideAct act b.toPlace)) = true := by
   cases held with
   | owned v => cases targets
   | ref p ks =>
@@ -670,7 +641,7 @@ theorem all_outside {tc : TypeCells Ty} {u : Store} {rt : Root → Option Ty} {b
       intro y z eq
       unfold outsideAct
       rw [eq]
-    have outBase : outsideAct act base = true := (same (root q mem)).symm.trans out
+    have outBase : outsideAct act base.toPlace = true := (same (root q mem)).symm.trans out
     simp only [Held.base, Option.all_some, outBase, Bool.and_true, List.all_eq_true]
     exact fun y hy => (same (root y hy)).trans outBase
 
@@ -767,21 +738,24 @@ theorem holds_value (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after p
     · exact value (RowHeldFit.project law fit ta tq cover above (.inr filled))
     -- a descriptor word is a part of the value its storage holds
     have atWord := word
-    obtain ⟨z, i, t, rfl, lt, base⟩ := wordPos_iff.mp word
+    obtain ⟨z, ws, t, rfl, path, base⟩ := wordPos_iff.mp word
     have cover' : a.covers z = true := by
-      rcases cover_one cover with over | rfl
+      rcases RowEdit.word_over path base (.inl ⟨T, ta⟩) cover with over | rfl
       · exact over
       · have none := RowHeldFit.word_covers_none atWord ta
         rw [ov_covers_refl] at none
         cases none
     have upTo : ∀ n, n ≤ z.path.length → d.store.holds ⟨z.root, z.path.take n⟩ = true := by
       intro n le
-      have held := above n (by simp only [Place.below, List.length_append, List.length_singleton]; omega)
-      rwa [show (z.below [i]).path.take n = z.path.take n from List.take_append_of_le_length le] at held
+      have held := above n (by
+        have := List.length_pos_iff.mpr (wordPath_ne path)
+        simp only [Place.below, List.length_append]
+        omega)
+      rwa [show (z.below ws).path.take n = z.path.take n from List.take_append_of_le_length le] at held
     have here : d.store.holds z = true := by
       have held := upTo z.path.length (Nat.le_refl _)
       rwa [List.take_length] at held
-    exact value (RowHeldFit.word_fit law base lt (RowHeldFit.project law fit ta (RowEdit.storage_facts base).1 cover'
+    exact value (RowHeldFit.word_fit law path (RowHeldFit.project law fit ta base cover'
       (fun n lt => upTo n (Nat.le_of_lt lt)) (.inl here)))
   have whole : ∀ {r : Root} {T : Ty}, d.R.rootTy d.st.frames d.store r = some T →
       RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) ⟨r, []⟩ = some T := by
@@ -853,9 +827,9 @@ theorem holds_value (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after p
         rcases placed with ⟨u, tq⟩ | below
         · rw [RowHeldFit.word_covers_none atWord tq] at cover
           cases cover
-        · obtain ⟨z, i, t', rfl, _, base⟩ := wordPos_iff.mp below
-          rcases cover_one cover with over | same
-          · rw [RowHeldFit.word_covers_none atWord (RowEdit.storage_facts base).1] at over
+        · obtain ⟨z, ws, t', rfl, path, base⟩ := wordPos_iff.mp below
+          rcases RowEdit.word_over path base (.inr atWord) cover with over | same
+          · rw [RowHeldFit.word_covers_none atWord base] at over
             cases over
           · exact eq same
       · obtain ⟨t, o, rfl, ty, fit⟩ := h.open_at opened

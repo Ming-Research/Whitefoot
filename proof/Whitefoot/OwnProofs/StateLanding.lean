@@ -2805,7 +2805,7 @@ end StateLanding
 open StateLanding ExitFacts in
 /-- `StateOriginsLanding` holds. -/
 theorem stateOriginsLanding : StateOriginsLanding := by
-  intro hasl C P Ty _ _ R m s st f callers fn j b a store evs ctl reach run frames point body state tin res
+  intro hasl C P Ty _ _ R _ m s st f callers fn j b a store evs ctl reach run frames point body state tin res
   obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
   rw [point] at point'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
@@ -2825,7 +2825,7 @@ theorem stateOriginsLanding : StateOriginsLanding := by
     have lt := (List.getElem?_eq_some_iff.mp hn).1
     let d : RowWhole C P Ty := StepRow.whole
       { R, m, strand := s, st, f, fn, j, b, node, input := a', output := _
-        store, events := evs, ctl, reached := reach, running := run, point, body
+        store, events := evs, ctl, runs := reach.bare, running := run, point, body
         atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
         out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
     exact ordinary_landing d hasl frames tin

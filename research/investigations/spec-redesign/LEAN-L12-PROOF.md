@@ -350,6 +350,9 @@ give the count in the store. [Block H](LEAN-L4.md#block-hs-parts) proves
 assuming race freedom. It takes reachable machine and frame agreement facts
 with the second invariant (`Realized.AgreedRun`) at every reached machine,
 and L2's `RowsKeepHandles`, `ExitsWalkTheirType` and `StartsWalkTheirType`.
+A reachable machine there is one with the facts of the machines passed
+(`Realized.Reached`), which `reached_of_realizes` gives together with the count,
+from which functions wait and the fit of the states' contents besides.
 
 **Separation at a certified loop.** Part L10 merged after this note was
 first written (PR693): `SeparationSound` now takes the views and admits the

@@ -135,7 +135,9 @@ import Fixtures.WindowVectors
 import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
 import Fixtures.MeasureReferences
+import Fixtures.MapMeasuresTesting
 import Fixtures.MeasureReferencesTesting
+import Fixtures.MapMeasures
 import Fixtures.TailSelections
 import Fixtures.OwnershipHeldFit
 import Fixtures.WrittenValuesTesting
@@ -158,6 +160,11 @@ import Fixtures.RowsAgainstRealization
 import Fixtures.RealizationControls
 import Fixtures.SecondCaseRows
 import Fixtures.OwnershipAtomicRealizes
+import Fixtures.TwoStateTypes
+import Fixtures.TwoStateTypesWalk1
+import Fixtures.TwoStateTypesWalk2
+import Fixtures.TwoStateTypesRealizes
+import Fixtures.WaitingForm
 import Fixtures.ScopeExitResearch
 import Fixtures.OpenBinderDeadPredecessor
 import Fixtures.OpenBinderWriteThroughParam

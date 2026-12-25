@@ -28,9 +28,9 @@ variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
 /-- The analysis's state after a node of a reached run's function keeps
 every location of a reference variable resolved, and none is the state an
 atomic statement opened under the name of an own-mode binding. -/
-private theorem Realized.Reached.goodOut {fn j : Nat} {b : Body Ty} {node : Node Ty} {o : AState Ty}
+private theorem Realized.ReachedWith.goodOut {fn j : Nat} {b : Body Ty} {node : Node Ty} {o : AState Ty}
     {name : String} {t : Ty}
-    (h : R.Reached m) (hb : R.prog[fn]? = some b) (decl : b.decl? name = some (t, .own))
+    {K : Machine P → Prop} (h : R.ReachedWith K m) (hb : R.prog[fn]? = some b) (decl : b.decl? name = some (t, .own))
     (hn : b.nodes[j]? = some node) (ho : R.outAt fn j = some o) :
     Joins.Good (· ≠ SRoot.state name) o := by
   have real := h.1
@@ -539,10 +539,10 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
   have all : R.AllAgree m := h.2.1
   obtain ⟨initial, position, mid, snapshot, read, posT, slotB⟩ := CheckedCall.firstUpdate (d := ctx) call
     row he cut good shared facts.held ok type layout tags pend sel matched fit
-    (ctx.entryUpdateSlot all selected he cut good shared ok pend sel matched)
+    (ctx.entryUpdateSlot all selected he cut pend)
     (ctx.holderUpdateSlot all selected he cut pend)
   have nc : ∀ c, dest.root ≠ .constant c := fun _ root =>
-    ctx.updateNotConstant all he cut good shared ok pend sel matched root
+    ctx.updateNotConstant all pend root
   have posB : pendingPosition R.tc before (ctx.R.rootTy ctx.st.frames before) t dest = true := by
     rcases read.first with ⟨_, put, addrB⟩ | ⟨_, rfl⟩
     · exact Bool.and_eq_true_iff.mpr ⟨EntriesTyped.typed_of_address addrB ⟨_, read.read⟩,

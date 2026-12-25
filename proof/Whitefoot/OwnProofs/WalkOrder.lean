@@ -323,7 +323,7 @@ theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
       ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m o t ∧ w = releaseWalk R.tc t := by
   have creates : CreationsWalkTheirType R.code R.env R.tc R.prog R.nodeOf := by
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := hreal
-    exact h.1.1
+    exact h.1
   refine reaches_invariant (fun m => ∀ o w, (o, w) ∈ m.walks →
       ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m o t ∧ w = releaseWalk R.tc t)
     (by simp [Machine.start]) ?_ hr

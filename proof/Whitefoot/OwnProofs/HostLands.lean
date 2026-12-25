@@ -1,8 +1,8 @@
 import Whitefoot.ConcurrencyProof.StepActs
-import Whitefoot.OwnProofs.EntryPacks
 import Whitefoot.OwnProofs.HostWaits
 import Whitefoot.OwnProofs.ReadOnlyStrands
 import Whitefoot.OwnProofs.ReturnStep
+import Whitefoot.OwnProofs.ReturnWrites
 import Whitefoot.OwnProofs.RowFormedStep
 import Whitefoot.OwnProofs.SharesReached
 
@@ -13,7 +13,7 @@ import Whitefoot.OwnProofs.SharesReached
 says that the write is defined. A place that takes a value (`Lands`) is a part
 of the value above it, so it exists where its root does. The root fits its type
 but at places beside the one written (`root_fits`), so the place stores each
-value of its type, a map's entry too (`EntryPacks.packs_at`). And it admits the
+value of its type, a map's entry too (`takes_at`). And it admits the
 write: a binding does, and a state does where the strand holds its object under
 a handle that is not read-only (`Enters`).
 
@@ -153,15 +153,55 @@ theorem root_fits (at' : Level R T N L) (place : Lands R T N.store q ty)
 
 /-! ## A write -/
 
+omit [DecidableEq Ty] in
+/-- A place whose root fits its type but at places that do not cover it takes
+each value of the place's type, a map's entry too [PRE-1, MAP-1]. -/
+theorem takes_at {tc : TypeCells Ty} {st : Store} {u : Ty} {holes : List Place}
+    (type : walk tc st ⟨q.root, []⟩ u q.path = some ty)
+    (fits : holdsFitExcept tc st u ⟨q.root, []⟩ holes = true) (off : ∀ p ∈ holes, p.covers q = true → p = q)
+    (fit : fitsTy tc ty v = true) : st.takesAt q v = true := by
+  obtain ⟨r, path⟩ := q
+  rcases rel_nil_or_snoc path with rfl | ⟨l, j, rfl⟩
+  · simp [Store.takesAt, Store.selectsEntry]
+  by_cases keyed : ∃ m, st.get? ⟨r, l⟩ = some (.owned (.keyed m))
+  case neg =>
+    have away : keyedRead (st.get? ⟨r, l⟩) = none := by
+      unfold keyedRead
+      split
+      · rename_i m eq
+        exact (keyed ⟨m, eq⟩).elim
+      · rfl
+    simp [Store.takesAt, Store.selectsEntry, away]
+  obtain ⟨m, parent⟩ := keyed
+  obtain ⟨w, root, read⟩ := rel_get?_owned parent
+  have whole : st.get? ⟨r, []⟩ = some (.owned w) := rel_get?_of_root root (by simp [Owned.at?])
+  have free : ∀ p ∈ exemptUnder ⟨r, []⟩ holes, ¬ p <+: l := by
+    intro p mem pre
+    obtain ⟨h, hh, cover⟩ := EntryOccupancy.exempt_covers mem pre
+    have cover : h.covers ⟨r, l⟩ = true := cover
+    have same := off h hh (ov_covers_trans cover (ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩))
+    rw [same] at cover
+    have len := (ov_covers_iff.mp cover).2.length_le
+    simp only [List.length_append, List.length_cons, List.length_nil] at len
+    omega
+  simp only [holdsFitExcept, whole] at fits
+  rcases Bool.or_eq_true_iff.mp fits with top | fits
+  · exact (free [] (List.contains_iff_mem.mp top) List.nil_prefix).elim
+  · unfold fitsTyExcept at fits
+    obtain ⟨numbers, entry, _, absent⟩ :=
+      ReturnWrites.entry_of_slot l fits free ((RowKept.walk_owned whole tc u _).symm.trans type) read
+    obtain ⟨qs, packed⟩ := ReturnWrites.pack_of_fits (i := j) entry absent fit
+    simp [Store.takesAt, Store.selectsEntry, keyedRead, parent, numbers, packed]
+
 omit [Code C P] in
 /-- A write to a place that exists, admits it and stores the value. -/
 theorem write_defined (live : N.store.placeExists q = true)
     (admits : ({ kind := .write, place := q } : Access).admitted hs = true)
-    (packs : N.store.selectsEntry q = true → ∃ e, Sparse.pack (some v) = some e) :
+    (takes : N.store.takesAt q v = true) :
     ∃ N', lifecycleWrite N s hs q (.owned v) = .ok N' ∧ N'.store.acts = N.store.acts := by
-  obtain ⟨t, put⟩ := StorePut.putDefined (x := some v) live fun w eq entry => by
+  obtain ⟨t, put⟩ := StorePut.putDefined (x := some v) live fun w eq => by
     cases eq
-    exact packs entry
+    exact takes
   have put : N.store.put q (some (.owned v)) = some t := put
   have defined : ({ kind := .write, place := q } : Access).defined N.store hs = true := by
     simp [Access.defined, live, admits]
@@ -177,7 +217,7 @@ theorem write_binding {act : ActId} {x : String} (alive : act ∈ N.store.acts) 
     ∃ N', lifecycleWrite N s hs (Place.binding act x) (.owned v) = .ok N' := by
   obtain ⟨N', ok, _⟩ := write_defined (N := N) (s := s) (hs := hs) (v := v) (q := Place.binding act x)
     (CallFill.exists_of_last (by simpa [Place.binding, Store.rootExists] using alive) rfl)
-    (by simp [Access.admitted, Place.binding]) fun entry => by simp [Store.selectsEntry, Place.binding] at entry
+    (by simp [Access.admitted, Place.binding]) (by simp [Store.takesAt, Store.selectsEntry, Place.binding])
   exact ⟨N', ok⟩
 
 omit [Code C P] in
@@ -187,7 +227,7 @@ theorem write_lands (at' : Level R T N L) (place : Lands R T N.store q ty) (fit 
     ∃ N', lifecycleWrite N s hs q (.owned v) = .ok N' ∧ N'.store.acts = N.store.acts := by
   obtain ⟨u, holes, type, fits, beside, root, admits⟩ := root_fits at' place acts enters
   have last := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp place.position).2).2
-  refine write_defined (CallFill.exists_of_last root last) admits (EntryPacks.packs_at type fits (fun p hp cover => ?_) fit)
+  refine write_defined (CallFill.exists_of_last root last) admits (takes_at type fits (fun p hp cover => ?_) fit)
   have apart : UpdateReturn.Aside R.tc ty q p → p = q := by
     rintro (no | ⟨same, _⟩)
     · simp [Place.overlaps, cover] at no
@@ -267,7 +307,7 @@ theorem host_source (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true
       exact res
   · rw [h.written] at written
     obtain ⟨y, hy, rfl⟩ := List.mem_map.mp written
-    obtain ⟨r, i, p, w, _, inRow, cat, actual, place, _⟩ := h.entry hy
+    obtain ⟨r, i, p, w, _, inRow, cat, actual, place, param, _⟩ := h.entry hy
     obtain ⟨ts, l, targets, hl, holds⟩ := actual.selection.location
     have sub := actual.substituted inRow
     rw [cat] at sub
@@ -286,7 +326,8 @@ theorem host_source (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true
       exact absurd chosen ov_mem_none
     | some z =>
       exact argument_source d.toRowWhole readOnly stack same plain input h.last h.callee h.called sub arg targets hl
-        holds sel (actual.selection.formed.trans sel) _ chosen o root
+        holds (d.passedStorage h.last h.callee h.body actual.actual param
+          (List.any_eq_true.mpr ⟨r, inRow, by simp [cat]⟩) hl) sel (actual.selection.formed.trans sel) _ chosen o root
 
 /-- So a frame of the strand has a statement open whose handle is not
 read-only. -/

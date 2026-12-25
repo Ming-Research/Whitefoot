@@ -62,8 +62,7 @@ def RealizesRest {C P T : Type} [Code C P] [DecidableEq T] (c : C) (env : Env) (
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
       joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true) ∧
   CutEntriesApart c env tc pr bodies nodeOf val ∧
-  ((CreationsWalkTheirType c env tc bodies nodeOf ∧ HostValuesFit c env tc pr bodies nodeOf val) ∧
-    SharedStates c env tc bodies nodeOf) ∧
+  (CreationsWalkTheirType c env tc bodies nodeOf ∧ HostValuesFit c env tc pr bodies nodeOf val) ∧
   CapturesKept c env tc pr bodies nodeOf val ∧ LawfulCells tc
 
 /-- Code that realizes the rest realizes an accepted program whose two views

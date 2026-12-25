@@ -589,7 +589,7 @@ Part L4's self-tail call captures each reference argument and hands it to its pa
 - rejected: an agent proposed checking the trace for matching new bindings after each transfer; the architect rejected it for the owner, because ordinary writes already record them and a separate check would need its own proof relating the trace to writes and validity.
 
 ### decision l4-atomic-entry-excludes-live-state-references
-L4 excludes an atomic begin while any frame of its strand holds a typed reference into state, and a begin or local state access when any reference parameter names state.
+L4 proves from which functions wait that a strand beginning an atomic statement holds no object, so no frame of the strand has a usable reference into state and no reference parameter names one there.
 - rejected: an agent proposed tracking each handle's origin and state type through the run; the architect rejected it for the owner, because that must cover moves, aggregates and calls and still permits nested statements with matching declarations.
 - rejected: an agent proposed checking only the frame that begins and giving the statement that waiting frames keep agreement its own premise; the architect rejected it for the owner, because that statement is false under the shared premises and every proof reading it would pass the premise on.
 
@@ -597,8 +597,9 @@ L4 excludes an atomic begin while any frame of its strand holds a typed referenc
 Part L4 checks that every atomic begin records the binding of its state reference, even on reentry with the same target.
 - rejected: an agent proposed forbidding claims at the atomic binding and deriving the record from the write; the architect rejected it for the owner, because the proof would also have to trace the write to its destination and show that it records a binding.
 
-### decision l4-shared-state-evidence-is-a-realization-premise
-L4 takes agreement with the creation at begin and state fit at guard evaluation and row exit as premises, allowing a consumed update destination only until its result arrives.
+### decision l4-shared-state-evidence-is-a-fact-of-machines-passed
+L4 takes a begin's agreement with the creation and the state's fit at guards and row ends as facts of the machines passed, but for a consumed update destination until its result arrives.
+- replaced: a premise of the realization over every machine an execution reaches was on main; the architect changed it for the owner, because proving it step by step would then assume later machines.
 - rejected: an agent proposed proving preservation through creation, calls, moves, edits and handback before the binding proofs; the architect rejected it for the owner, because those proofs can proceed with explicit premises that each instance checks while the general derivation remains separate.
 
 ### decision l4-checks-release-temporary-types-at-node-formation
@@ -698,13 +699,19 @@ L4's facts at a machine take from the machines passed up to it that objects atom
 - replaced: a conjunct of the realization that these objects live at every machine an execution reaches was on main; the architect changed it for the owner, because it asked for later machines before the next step was proved, so the count and this fact could not be proved in one induction.
 
 ### decision l4-row-paths-select-held-storage
-L4 compares the storage each effect path selects, so a captured length selects no place and a write through another parameter must still miss strict ancestors of the range's elements.
+L4 compares the storage each effect path selects, so an ordinary range's length selects no place and a write through another parameter must still miss strict ancestors of the range's elements.
 - replaced: Appending row steps to every target was on main; the architect changed it for the owner, because a captured length then overlapped a write to an element (data: `research/investigations/spec-redesign/LEAN-L4.md`).
 - rejected: an agent proposed requiring every effect path to select storage; the architect rejected it for the owner, because that excludes reading a captured length even when the write targets an independent binding.
 - rejected: an agent proposed a separate storage location for each captured length; the architect rejected it for the owner, because that extends the common model of places, overlap and validity and changes the parallel proofs.
+- replaced: leaving the length of selected map entries without a place as well was on main; the architect changed it for the owner, because programs the draft accepts would stay outside the safety proof.
+
+### decision lean-maps-hold-the-numbers-of-selected-entries
+The Lean model's map holds a fixed table whose place n holds the number n, and a selection of n entries has its length there, at the entries' depth.
+- rejected: an agent proposed pointing the length at the selecting key set's own `len`; the architect rejected it for the owner, because a function passed the entries has no name for that set, so the ownership check and the overlap proofs would change widely.
+- rejected: an agent proposed covering only a key set's `len` and `bytes`; the architect rejected it for the owner, because programs the draft accepts would stay outside the safety proof.
 
 ### decision l4-overlap-judgment-overlaps-unformed-places
-Part L4's overlap judgment overlaps places a resolution never forms: a referent step across roots, a measure at the slots' word, and slot steps of mixed types or of a non-injective cell.
+L4's overlap judgment overlaps places a resolution never forms: a referent step across roots, a measure at the slots' word or a map's number table, slot steps of mixed types or a non-injective cell.
 - rejected: an agent proposed keeping the judgment and giving its soundness statements a premise that their places hold no such step; the owner rejected it, because every block applying them would have to prove it of the places the checker compares, a proof no block had in scope.
 
 ### decision l4-cover-prefix-tests-check-both-starting-shapes

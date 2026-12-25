@@ -477,7 +477,7 @@ theorem sparse_mono {fit : Owned → List Path → Bool} {ps ps' : List Path}
     (mono : ∀ v qs qs', (∀ y ∈ qs, y ∈ qs') → fit v qs = true → fit v qs' = true)
     (hps : ∀ y ∈ ps, y ∈ ps') : ∀ (s : Sparse) (start : Nat),
     Sparse.fits fit ps s start = true → Sparse.fits fit ps' s start = true
-  | .nil, _, _ => rfl
+  | .nil _, _, h => h
   | .cell k parts tail, start, h => by
     simp only [Sparse.fits, Bool.and_eq_true] at h ⊢
     refine ⟨?_, sparse_mono mono hps tail (start + k + 1) h.2⟩
@@ -911,11 +911,28 @@ theorem RowWhole.stepRealized (d : RowWhole C P Ty) :
   rw [d.snapshot_eq]
   exact real
 
-/-- The state-source check uses the input and output stores of the same row. -/
-theorem RowWhole.atomic_sources (d : RowWhole C P Ty) :
+/-- Where the frames of the strand may name state, at a machine whose facts
+are known (`MachineFacts.outsideState`). The state-source check uses the input
+and output stores of the same row. -/
+theorem RowWhole.outside_state (d : RowWhole C P Ty) (reach : d.R.Reached d.m) :
     atomicSources d.context d.m.store d.store d.f.act d.input d.node
-      (callersOutsideState (nodeAt? d.R.tc d.R.prog d.R.pr) d.R.nodeOf (d.st.frames.drop 1) d.m.store) = true :=
-  stepRealizes_atomicSources d.stepRealized d.nodeAtNode
+      (callersOutsideState (nodeAt? d.R.tc d.R.prog d.R.pr) d.R.nodeOf (d.st.frames.drop 1) d.m.store) = true ∧
+    atomicSelectors d.context d.m.store d.f.act d.input d.node = true := by
+  have ok := d.ran
+  unfold Realized.result at ok
+  have h := reach.known.outsideState _ _ _ _ _ d.running d.point
+  rw [d.nodeAtNode, ok] at h
+  simpa only [rowOutsideState, Bool.and_eq_true] using h
+
+/-- The state the frame's statement has open after the row, at a machine whose
+facts are known (`ContentsFit.openFit`). -/
+theorem RowWhole.open_state (d : RowWhole C P Ty) (reach : d.R.Reached d.m) :
+    openStateFit d.context d.m.store d.store d.f.act d.node d.ctl = true := by
+  have ok := d.ran
+  unfold Realized.result at ok
+  have h := reach.known.contents.openFit _ _ _ _ _ d.running d.point
+  rw [d.nodeAtNode, ok] at h
+  simpa only [rowStateFit] using h
 
 /-- The action and result checks with the context and input of this row. -/
 theorem RowWhole.stepChecks (d : RowWhole C P Ty) :
@@ -949,27 +966,26 @@ theorem RowWhole.out (d : RowWhole C P Ty) : d.R.outAt d.fn d.j = some d.output 
 
 /-- A row whose activation was passed a place in a state, a range's base or a
 key set included, begins no statement. -/
-theorem RowRun.no_begin_of_state (d : RowRun C P Ty) {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
+theorem RowContext.no_begin_of_state (d : RowContext C P Ty) {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
     (param : (x, t, .ref) ∈ d.b.params) (saved : d.m.store.root? (.binding d.f.act (entryName x)) = some v)
-    (mem : (q ∈ v.targets.getD [] ∨ v.base = some q) ∨ q ∈ v.selectors) (root : q.root = .state o) :
+    (mem : (q ∈ v.targets.getD [] ∨ v.basePlace = some q) ∨ q ∈ v.selectors) (root : q.root = .state o) :
     d.node.beginsAtomic = false := by
   cases begins : d.node.beginsAtomic with
   | false => rfl
   | true =>
-    let w := d.asWhole begins
+    obtain ⟨targets, sources⟩ := (d.toRowRun.asWhole begins).outside_state d.reached
     rcases mem with target | key
-    · exact begins.symm.trans (atomicSources_noLocalState (kw := oneRead) w.atomic_sources param saved target root).1
-    · have sources := stepRealizes_atomicSelectors w.stepRealized w.nodeAtNode
-      simp only [atomicSelectors, Bool.and_eq_true] at sources
+    · exact begins.symm.trans (atomicSources_noBegin targets param saved target root)
+    · simp only [atomicSelectors, Bool.and_eq_true] at sources
       have ok := List.all_eq_true.mp sources.2 _ param
       rw [saved] at ok
       have each := List.all_eq_true.mp (show v.selectors.all _ = true from ok) q key
-      simp only [root, Bool.and_eq_true, Node.noLocalState, Bool.not_eq_true'] at each
-      exact begins.symm.trans each.1.1
+      simp only [root, Bool.and_eq_true, Bool.not_eq_true'] at each
+      exact begins.symm.trans each.1
 
 /-- A state a reference parameter was passed is one no statement binding of
 the activation names, and the row begins no statement. -/
-theorem RowRun.entry_state (d : RowRun C P Ty) {q : Place} {o : ObjId}
+theorem RowContext.entry_state (d : RowContext C P Ty) {q : Place} {o : ObjId}
     (mem : q ∈ rowHoles d.m.store d.b d.f.act []) (root : q.root = .state o) :
     d.b.stateApart d.f.act d.m.store o = true ∧ d.node.beginsAtomic = false := by
   simp only [rowHoles, List.nil_append, List.mem_flatMap] at mem
@@ -1061,21 +1077,6 @@ private theorem StepRow.claims (a : Access) (value : Option Held) (mem : RowEven
   simp only [claim, Bool.not_true, Bool.false_or, Bool.and_eq_true] at all
   exact all.1
 
-private theorem StepRow.apart (x : String) (t : Ty) (mode : BindMode) (v : Held) (q : Place) (o : ObjId)
-    (param : (x, t, mode) ∈ s.b.params)
-    (saved : s.m.store.root? (.binding s.f.act (entryName x)) = some v)
-    (mem : (mode = .ref ∧ (q ∈ v.targets.getD [] ∨ v.base = some q)) ∨ q ∈ v.selectors) (root : q.root = .state o) :
-    s.b.stateApart s.f.act s.m.store o = true := by
-  rcases mem with ⟨rfl, target⟩ | key
-  · exact (atomicSources_entry (stepRealizes_atomicSources s.realized s.nodeAtRow) param saved target root).1
-  · have sources := stepRealizes_atomicSelectors s.realized s.nodeAtRow
-    simp only [atomicSelectors, Bool.and_eq_true] at sources
-    have ok := List.all_eq_true.mp sources.2 _ param
-    rw [saved] at ok
-    have each := List.all_eq_true.mp (show v.selectors.all _ = true from ok) q key
-    simp only [root, Bool.and_eq_true] at each
-    exact each.2
-
 /-- A step's row is a whole one: the accesses it made are all its node's. -/
 @[reducible] def StepRow.whole : RowWhole C P Ty where
   R := s.R
@@ -1094,7 +1095,7 @@ private theorem StepRow.apart (x : String) (t : Ty) (mode : BindMode) (v : Held)
   store := s.store
   events := s.events
   ctl := s.ctl
-  reached := s.reached
+  runs := s.runs
   running := s.running
   point := s.point
   body := s.body
@@ -1108,16 +1109,36 @@ private theorem StepRow.apart (x : String) (t : Ty) (mode : BindMode) (v : Held)
   records := s.records
   claims := s.claims
   prepared := fun _ _ _ _ => (stepLeaves_parts s.checks.2).eventSelections
-  apart := s.apart
   begun := fun _ => ⟨rfl, rfl⟩
   full := rfl
   starts := rfl
 
 end
 
-/-- `StepRow.whole` with the frame's agreement and sharing. -/
+/-- No statement binding of a step's activation names a state one of its
+parameters was passed (`MachineFacts.outsideState`). -/
+private theorem StepRowContext.apart (s : StepRowContext C P Ty) (x : String) (t : Ty) (mode : BindMode) (v : Held)
+    (q : Place) (o : ObjId) (param : (x, t, mode) ∈ s.b.params)
+    (saved : s.m.store.root? (.binding s.f.act (entryName x)) = some v)
+    (mem : (mode = .ref ∧ (q ∈ v.targets.getD [] ∨ v.basePlace = some q)) ∨ q ∈ v.selectors) (root : q.root = .state o) :
+    s.b.stateApart s.f.act s.m.store o = true := by
+  have facts := s.toStepRow.whole.outside_state s.reached
+  rcases mem with ⟨rfl, target⟩ | key
+  · exact (atomicSources_entry facts.1 param saved target root).1
+  · have sources := facts.2
+    simp only [atomicSelectors, Bool.and_eq_true] at sources
+    have ok := List.all_eq_true.mp sources.2 _ param
+    rw [saved] at ok
+    have each := List.all_eq_true.mp (show v.selectors.all _ = true from ok) q key
+    simp only [root, Bool.and_eq_true] at each
+    exact each.2
+
+/-- `StepRow.whole` with the facts of the machines passed and the frame's
+agreement and sharing. -/
 @[reducible] def StepRowContext.done (s : StepRowContext C P Ty) : RowDone C P Ty where
-  toRowContext := { toRowRun := s.toStepRow.whole.toRowRun, agrees := s.agrees, shared := s.shared, history := s.history }
+  toRowContext := {
+    toRowRun := s.toStepRow.whole.toRowRun, reached := s.reached, apart := s.apart, agrees := s.agrees,
+    shared := s.shared, history := s.history }
   full := rfl
   starts := rfl
 
@@ -1287,8 +1308,8 @@ theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTar
   intro C P Ty _ _ R m s st f fn j b node a o store evs ctl
     hr hrun hp hb hn ht ha ho hag hsh hist hok
   let given : StepRowContext C P Ty :=
-    ⟨⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr, hrun, hp, hb, hn, ht, ha, ho, hok⟩, hag,
-      hsh, hist⟩
+    ⟨⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr.bare, hrun, hp, hb, hn, ht, ha, ho, hok⟩, hr,
+      hag, hsh, hist⟩
   let d : RowDone C P Ty := given.done
   have fit : fitsIn R.tc store b f.act ctl.pendingDest o = true := by
     simp only [fitsIn, Bool.and_eq_true]

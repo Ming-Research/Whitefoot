@@ -47,9 +47,8 @@ theorem waitingCall_walk :
 theorem waitingCall_realizes :
     RealizesProgram waitingCall nine cells waitingCall.pr waitingCall.prog (fun p => some p)
       (fun _ _ => Sym.own) := by
-  refine realizes_of_walk_under (types := fun _ => waitingCall.prog.creationTypes) (by decide +kernel) rfl
-    (lowering_creationsWalkTheirType waitingCall rfl nine) cells_lawful (fun _ _ _ created => created.declared)
-    (by decide +kernel) (insOf_eq waitingCall (by decide +kernel)) waitingCall_walk ?_ ?_
+  refine realizes_of_walk_under (by decide +kernel) rfl (lowering_creationsWalkTheirType waitingCall rfl nine)
+    cells_lawful (by decide +kernel) (insOf_eq waitingCall (by decide +kernel)) waitingCall_walk ?_ ?_
   · intro m h
     exact Bool.and_eq_true_iff.mp h
   -- The program has no positive answer, at any node.

@@ -1,4 +1,5 @@
 import Whitefoot.Attempts
+import Whitefoot.WaitingForm
 
 /-!
 # Why no strand is stuck for a reason of chapter 7's (part L4)
@@ -307,6 +308,15 @@ def UnadmittedStopsExcluded : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (why : String), R.premises m → ¬ StopsAt R.code R.env m s why .unadmitted
 
+/-- At every machine an execution of the code reaches, the states of the
+shared objects fit the types they were created with where a statement is about
+to read them or hands them back (`ContentsFit`) [SHARE-2, SHARE-3]. A premise
+of every theorem about whole runs until it is proved: #1952 owes `beginType`,
+#1953 `guardFit` and `openFit`. -/
+def StateContentsFit {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) : Prop :=
+  ∀ m : Machine P, Reaches R.code R.env (Machine.start R.code) m →
+    ContentsFit R.code R.env R.tc R.pr R.prog R.nodeOf m
+
 /-- Chapter 7 excludes its own stuck steps: in a race-free execution of code
 that realizes an accepted program, given what the other parts owe, no strand
 is stuck for a reason chapter 7's judgments exclude. This is the form the
@@ -323,6 +333,7 @@ def OwnershipStepsProgress : Prop :=
     resultsReceived R.tc R.prog = true → RowsKeepHandles R → HostValuesHoldNoHandle R →
     ExitsWalkTheirType R → StartsWalkTheirType R → EdgeInputs R →
     programReleasesOwners R.tc R.pr R.prog = true →
+    (∃ waits, WaitsFormed waits R.prog) → StateContentsFit R →
     StopsExcluded R.code R.env .ownership
 
 end Kernel

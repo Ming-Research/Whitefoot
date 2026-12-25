@@ -253,7 +253,8 @@ theorem known (share : ∃ G, targetsShared d.R.tc (d.R.val d.m g) d.m.store (st
     refine k.types (h.outside (foot x.root ?_))
     rcases hx with target | base
     · exact .inl ⟨x, target, rfl⟩
-    · exact .inr ⟨x, base, rfl⟩
+    · obtain ⟨b, hb, rfl⟩ := Option.map_eq_some_iff.mp base
+      exact .inr ⟨b, hb, rfl⟩
   · intro x typed
     refine k.root fun n eq => ?_
     rw [eq, k.untyped n] at typed

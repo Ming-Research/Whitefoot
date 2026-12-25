@@ -24,11 +24,6 @@ namespace Kernel
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- The event passes `args` to the body `cb`, from its parameter `off` on. -/
-def PassesArgs (prog : OwnProgram Ty) (e : Ev Ty) (cb : Body Ty) (args : List (Arg Ty)) (off : Nat) : Prop :=
-  (∃ f ws dest tail, e = .call f args ws dest tail ∧ off = 0 ∧ prog[f]? = some cb) ∨
-    ∃ q f ws, e = .update q f args ws ∧ off = 1 ∧ prog[f]? = some cb
-
 omit [DecidableEq Ty] in
 theorem PassesArgs.calledRow {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args : List (Arg Ty)} {off : Nat}
     (h : PassesArgs prog e cb args off) : ∃ ws, e.calledRow prog = some (substRow cb args off, ws) := by
@@ -57,28 +52,6 @@ theorem PassesArgs.direct {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} 
   cases mode with
   | own => simp [actual, param] at one
   | ref => cases steps <;> simp [actual, param, argumentReferentTyped] at one
-
-omit [DecidableEq Ty] in
-/-- An argument for a parameter the callee's row writes crosses no measure
-[TYPE-2]. -/
-theorem PassesArgs.noMeasure {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat}
-    {a : AState Ty} {p : RPlace Ty} {x : String} {t : Ty} {mode : BindMode}
-    (h : PassesArgs prog e cb args off) (clean : writesMeasure prog a e = false) (actual : args[i]? = some (.ref p))
-    (param : cb.params[i + off]? = some (x, t, mode)) (written : cb.writesParam x = true) :
-    (resolve a p).any Loc.throughMeasure = false := by
-  have idx : i < args.length := (List.getElem?_eq_some_iff.mp actual).1
-  cases through : (resolve a p).any Loc.throughMeasure with
-  | false => rfl
-  | true =>
-    exfalso
-    rcases h with ⟨f, ws, dest, tail, rfl, rfl, body⟩ | ⟨q, f, ws, rfl, rfl, body⟩
-    · simp only [Nat.add_zero] at param
-      simp only [writesMeasure, List.any_eq_false, List.mem_range] at clean
-      have here := clean i idx
-      simp [actual, body, param, written, through] at here
-    · simp only [writesMeasure, Bool.or_eq_false_iff] at clean
-      have here := List.any_eq_false.mp clean.2 i (List.mem_range.mpr idx)
-      simp [actual, body, param, written, through] at here
 
 /-- A location at a reference parameter that a row covers for a write is at a
 parameter the row writes. -/
@@ -158,9 +131,8 @@ omit [DecidableEq Ty] in
 /-- A place whose root holds and is declared the same in two stores is a word
 position in both or in neither. -/
 theorem wordPos_root {tc : TypeCells Ty} {s u : Store} {rt : Root → Option Ty} {q : Place}
-    (h : s.root? q.root = u.root? q.root) : RowEdit.wordPos tc s rt q = RowEdit.wordPos tc u rt q := by
-  simp only [RowEdit.wordPos, RowTail.storageAt_congr (tc := tc) (s := s) (u := u) (rt := rt) (rt' := rt)
-    (q := ⟨q.root, q.path.dropLast⟩) h rfl]
+    (h : s.root? q.root = u.root? q.root) : RowEdit.wordPos tc s rt q = RowEdit.wordPos tc u rt q :=
+  wordPos_congr fun _ root => RowTail.addressTy_congr (by rw [root]; exact h) rfl
 
 /-- An argument for a written parameter selects no descriptor word: its steps
 are checked in the store `now`, and in the store `s` at the start of its event,

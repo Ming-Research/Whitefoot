@@ -31,7 +31,7 @@ open ExitFacts
 variable {C P Ty : Type} {act : ActId} {a o : AState Ty} {u v : Store}
 
 /-- A range selects its base even if there are no elements to select. -/
-def Selects (ts : List Place) (base : Option Place) (r : Root) : Prop :=
+def Selects (ts : List Place) (base : Option RunBase) (r : Root) : Prop :=
   (∃ q ∈ ts, q.root = r) ∨ ∃ q, base = some q ∧ q.root = r
 
 /-- The reference held at `name` selects a place of binding `x`, or
@@ -116,23 +116,29 @@ theorem Tracks.away (h : Tracks u act a) {g : Holder Ty} (hg : g ∈ a.holders)
     · exact miss l hl eq
     · exact missKeys d hd eq
   refine ⟨fun q hq eq => no (Or.inl (Or.inl ⟨q, hq, eq⟩)), fun q hq eq => ?_⟩
-  have hq' : q ∈ held.base.toList ++ held.selectors := hq
+  have hq' : q ∈ held.base.toList.map (·.toPlace) ++ held.selectors := hq
   rcases List.mem_append.mp hq' with hb | hk
-  · exact no (Or.inl (Or.inr ⟨q, by simpa using hb, eq⟩))
+  · obtain ⟨b, hm, rfl⟩ := List.mem_map.mp hb
+    exact no (Or.inl (Or.inr ⟨b, Option.mem_toList.mp hm, eq⟩))
   · exact no (Or.inr ⟨q, hk, eq⟩)
 
 /-! ## The root selected at formation -/
 
 section
 
-variable {ts : List Place} {base : Option Place}
+variable {ts : List Place} {base : Option RunBase}
 
 private theorem selected_root {r : SRoot} {q : Place} (outside : passedRefsOutside u act = true)
+    (sel : Joins.Under (rootSel (formationStore u v act r) act r) q) : RootOK act r q.root := by
+  obtain ⟨p, hp, cover⟩ := sel.reach
+  rw [(ov_covers_iff.mp cover).1]
+  exact RowOwners.root_ok_formation outside r p hp
+
+private theorem selected_base {r : SRoot} {q : RunBase} (outside : passedRefsOutside u act = true)
     (sel : Joins.UnderBase (rootSel (formationStore u v act r) act r) q) :
     RootOK act r q.root := by
-  rcases sel with ⟨p, hp, cover⟩ | ⟨es, elems⟩
-  · rw [(ov_covers_iff.mp cover).1]
-    exact RowOwners.root_ok_formation outside r p hp
+  rcases sel with under | ⟨es, elems⟩
+  · exact selected_root (v := v) outside under
   cases r with
   | binding | constant => cases elems
   | state => simp only [rootSel] at elems; split at elems <;> cases elems
@@ -203,9 +209,9 @@ private theorem selection_root {l : Loc Ty} {tc : TypeCells Ty} {val : Valuation
   have ok : RootOK act l.known.root r := by
     rcases sel with ⟨q, hq, eq⟩ | ⟨q, hq, eq⟩
     · rw [← eq]
-      exact selected_root (v := v) outside (.inl (atRoot.1 q hq))
+      exact selected_root (v := v) outside (atRoot.1 q hq)
     · rw [← eq]
-      exact selected_root (v := v) outside (atRoot.2 q hq)
+      exact selected_base (v := v) outside (atRoot.2 q hq)
   rwa [Joins.known_root] at ok
 
 /-- A key set a dependency location selects lies under a root compatible
@@ -221,7 +227,7 @@ private theorem selector_root {l : Loc Ty} {tc : TypeCells Ty} {val : Valuation}
     intro s hs he
     subst s
     simp [RPlace.hasDeref] at plain
-    exact plain hs
+    exact plain.1 hs
   exact selection_root outside resolved holds (Or.inl ⟨q, List.mem_singleton_self q, root⟩)
 
 end
@@ -275,7 +281,7 @@ private theorem misses_scope (c : Ctx Ty) (a : AState Ty) (scopes : List (List S
     have miss := List.any_eq_false.mp (keys d hd) x hx
     simp [staticRel, eq] at miss
 
-variable {ts : List Place} {base : Option Place}
+variable {ts : List Place} {base : Option RunBase}
 
 /-! ## The last capture of a valid holder -/
 
@@ -453,7 +459,7 @@ private theorem from_capture (d : RowWhole C P Ty) {g : Holder Ty} (hg : g ∈ d
 
 omit [Code C P] [DecidableEq Ty] in
 theorem Selects.not_outside {x : String} (sel : Selects ts base (.binding act x))
-    (places : ts.all (outsideAct act) = true) (bottom : base.all (outsideAct act) = true) : False := by
+    (places : ts.all (outsideAct act) = true) (bottom : base.all (fun b => outsideAct act b.toPlace) = true) : False := by
   rcases sel with ⟨q, hq, eq⟩ | ⟨q, hq, eq⟩
   · have hit := List.all_eq_true.mp places q hq
     simp [outsideAct, eq] at hit
@@ -466,11 +472,11 @@ theorem Points.not_outside {x : String} {held : Held}
     (sel : Selects ts held.base (.binding act x) ∨ ∃ q ∈ held.selectors, q.root = .binding act x)
     (places : ts.all (outsideAct act) = true)
     (support : held.support.places.all (outsideAct act) = true) : False := by
-  have mem : ∀ q, q ∈ held.base.toList ∨ q ∈ held.selectors → q ∈ held.support.places := by
+  have mem : ∀ q, q ∈ held.base.toList.map (·.toPlace) ∨ q ∈ held.selectors → q ∈ held.support.places := by
     intro q hq
     exact List.mem_append.mpr hq
   rcases sel with sel | ⟨q, hq, root⟩
-  · have bottom : held.base.all (outsideAct act) = true := by
+  · have bottom : held.base.all (fun b => outsideAct act b.toPlace) = true := by
       cases hb : held.base with
       | none => rfl
       | some q =>

@@ -44,7 +44,7 @@ private theorem lands {t : History} {h : List ObjId} {callers : List (Frame P)} 
 variable [Code C P]
 
 /-- Root tracking as a fact of the induction over a run. -/
-def rootTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
+def rootTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tracking R K where
   At u _ _ g _ := RootAligned R u g
   Wait _ _ _ _ _ := True
   Closed _ := True
@@ -69,8 +69,8 @@ def rootTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
     obtain ⟨land, passed⟩ := row_landing reach run res input
     exact Entry.aligned land.2 reach (fun z hz ts ht => by rw [passed z hz] at ht; cases ht)
 
-private theorem frames_of {fs : List (Frame P)} {s : StrandId} {t : History} {h : List ObjId}
-    (k : FrameSteps.Stack (rootTracking R) u t h s fs) : Frames R u s fs := by
+private theorem frames_of {K : Machine P → Prop} {fs : List (Frame P)} {s : StrandId} {t : History} {h : List ObjId}
+    (k : FrameSteps.Stack (rootTracking (K := K) R) u t h s fs) : Frames R u s fs := by
   induction fs with
   | nil => intro _ hg; cases hg
   | cons g rest ih =>
@@ -80,7 +80,8 @@ private theorem frames_of {fs : List (Frame P)} {s : StrandId} {t : History} {h 
     · exact k.1
     · exact ih k.2 x hx
 
-private theorem ready_of {t : History} (k : FrameSteps.Ready (rootTracking R) u t st) : Ready R u st := by
+private theorem ready_of {K : Machine P → Prop} {t : History}
+    (k : FrameSteps.Ready (rootTracking (K := K) R) u t st) : Ready R u st := by
   unfold FrameSteps.Ready at k
   unfold Ready
   cases mode : st.mode with
@@ -97,13 +98,13 @@ private theorem ready_of {t : History} (k : FrameSteps.Ready (rootTracking R) u 
     simp only [mode] at k ⊢
     exact ⟨k.1, frames_of k.2⟩
 
-private theorem ready_at (reach : R.Reached m) (live : m.ended = none) (mem : st ∈ m.strands) :
-    FrameSteps.Ready (rootTracking R) m.store m.trace st :=
+private theorem ready_at {K : Machine P → Prop} (reach : R.ReachedWith K m) (live : m.ended = none) (mem : st ∈ m.strands) :
+    FrameSteps.Ready (rootTracking (K := K) R) m.store m.trace st :=
   FrameSteps.ready (rootTracking R) reach live mem
 
 /-- At every machine that has run, a strand that goes on is tracked at the
 point where it goes on, for every root its valid references select. -/
-theorem rootAligned_ready (reach : R.Reached m) (live : m.ended = none) (mem : st ∈ m.strands) :
+theorem rootAligned_ready {K : Machine P → Prop} (reach : R.ReachedWith K m) (live : m.ended = none) (mem : st ∈ m.strands) :
     Ready R m.store st :=
   ready_of (ready_at reach live mem)
 
@@ -130,7 +131,7 @@ theorem aligned_pending (reach : R.Reached m) (live : m.ended = none)
 
 /-- Every frame of a strand of a machine a realized run reaches is an
 activation of that strand. -/
-theorem frame_ids (reach : R.Reached m) (live : m.ended = none) (mem : st ∈ m.strands) :
+theorem frame_ids {K : Machine P → Prop} (reach : R.ReachedWith K m) (live : m.ended = none) (mem : st ∈ m.strands) :
     ∀ g ∈ st.frames, g.act.1 = st.id :=
   (ready_at reach live mem).ids
 

@@ -55,7 +55,7 @@ private theorem empty_skip {n : Nat} {s : Sparse} (he : EmptySparse s) : EmptySp
 
 private theorem empty_put {w : Option Parts} (hw : ∀ ps, w = some ps → EmptyParts ps) :
     ∀ {s : Sparse} {i : Nat}, EmptySparse s → EmptySparse (s.put i w)
-  | .nil, i, he => by
+  | .nil _, i, he => by
     simp only [Sparse.put]
     cases w with
     | none => exact he
@@ -842,17 +842,10 @@ private theorem no_deref {p : RPlace Ty} (h : p.hasDeref = false) : StepR.deref 
   rw [hc] at h'
   cases h'
 
-omit [DecidableEq Ty] in
-private theorem known_covers {s : Store} {l : Loc Ty} {p : Place} (h : concretizesB tc val s act l p = true) :
-    ∃ q ∈ selPlaces tc val s act l.known, q.covers p = true := by
-  cases l with
-  | path path => exact ⟨p, List.contains_iff_mem.mp h, ov_covers_refl p⟩
-  | cover anchor _ _ _ => exact List.any_eq_true.mp h
-
 /-- The root a location's root selects in its formation store: a reference
 parameter's root is its entry target, outside the activation. -/
 theorem root_ok_formation {now : Store} (hpass : passedRefsOutside entry act = true) (r : SRoot) :
-    ∀ x ∈ ovPlaces (rootSel (formationStore entry now act r) act r), RootOK act r x.root := by
+    ∀ x ∈ ovReach (rootSel (formationStore entry now act r) act r), RootOK act r x.root := by
   cases r with
   | refParam n =>
     have same : rootSel (formationStore entry now act (.refParam n)) act (.refParam n) =
@@ -862,21 +855,21 @@ theorem root_ok_formation {now : Store} (hpass : passedRefsOutside entry act = t
     exact ov_root_ok hpass _
   | binding n =>
     intro x hx
-    rw [ov_mem_one.mp hx]
+    rw [ov_reach_one.mp hx]
     exact rfl
   | constant n =>
     intro x hx
-    rw [ov_mem_one.mp hx]
+    rw [ov_reach_one.mp hx]
     exact rfl
   | state n =>
     intro x hx
-    change x ∈ ovPlaces (rootSel now act (.state n)) at hx
+    change x ∈ ovReach (rootSel now act (.state n)) at hx
     simp only [rootSel] at hx
     split at hx
     · rename_i o _ _
-      rw [ov_mem_one.mp hx]
+      rw [ov_reach_one.mp hx]
       exact ⟨o, rfl⟩
-    · exact absurd hx ov_mem_none
+    · exact absurd hx ov_reach_none
 
 /-- A location with no referent step left selects a place of this
 activation's binding only when it is rooted at that binding. -/
@@ -884,15 +877,9 @@ private theorem binding_of_conc {now : Store} (hpass : passedRefsOutside entry a
     {q : Place} {x : String}
     (hc : concretizesB tc val (formationStore entry now act l.known.root) act l q = true)
     (hq : q.root = .binding act x) (hnd : l.known.hasDeref = false) : l.root = .binding x := by
-  obtain ⟨q', hq', hcov⟩ := known_covers hc
-  have hnd' : ∀ st ∈ l.known.steps, st ≠ .deref := by
-    intro st hst he
-    subst he
-    exact no_deref hnd hst
-  rw [ov_selPlaces, ov_conc_fold] at hq'
-  obtain ⟨r, hr, hrq⟩ := ov_fold_covers_nd l.known.steps hnd' _ q' hq'
+  obtain ⟨r, hr, cover⟩ := rootCovers hnd hc
   have hok := root_ok_formation (now := now) hpass l.known.root r hr
-  have hroot : q.root = r.root := (ov_covers_iff.mp (ov_covers_trans hrq hcov)).1
+  have hroot : q.root = r.root := (ov_covers_iff.mp cover).1
   rw [hq] at hroot
   have hl : l.root = l.known.root := by cases l <;> rfl
   rw [hl]
@@ -2183,7 +2170,8 @@ theorem pending_shape {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     (hq : q ∈ ctl.pendingDest) :
     (∃ e y, evs.getLast? = some e ∧ ResultEv e y ∧ q = Place.binding act y) ∨
     (∃ p f args ws, evs.getLast? = some (.update p f args ws) ∧ ctl.pendingDest = [q] ∧
-      (resolve (stateBeforeLast c st0 evs) p).any (fun l => concretizesB c.tc val store act l q) = true) := by
+      (resolve (stateBeforeLast c st0 evs) p).any (fun l =>
+        concretizesB c.tc val store act l q && l.stored c.tc val store act q) = true) := by
   cases ctl
   case input dest n =>
     simp only [Control.pendingDest, List.mem_singleton] at hq

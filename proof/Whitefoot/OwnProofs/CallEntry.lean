@@ -743,8 +743,8 @@ private theorem EntryBindings.wellFormed (h : EntryBindings b store act args)
           rcases List.mem_append.mp hq with hq | hq
           · cases w with
             | range base es ks =>
-              obtain rfl : q = base := by simpa [Held.support, Held.base] using hq
-              exact hb y t hp q es ks hw'
+              obtain rfl : q = base.toPlace := List.mem_singleton.mp hq
+              exact hb y t hp base es ks hw'
             | _ => simp [Held.support, Held.base] at hq
           · obtain ⟨z, hz⟩ := key_held (hv.selectors y t hp w hw') hq
             have ho := held_outside h.fresh hz
@@ -865,7 +865,7 @@ variable [DecidableEq Ty] {c : Ctx Ty} {val : Valuation} {st store : Store}
 
 /-- A location a reference argument or a transfer takes has no referent step. -/
 theorem argLocHolds_parts {tc : TypeCells Ty} {val : Valuation} {store : Store}
-    {l : Loc Ty} {ts : List Place} {base : Option Place}
+    {l : Loc Ty} {ts : List Place} {base : Option RunBase}
     {act : ActId} (h : argLocHolds tc val store act l ts base = true) :
     Joins.Resolved l ∧ locHolds tc val store act l ts base = true := by
   simp only [argLocHolds, Bool.and_eq_true, Bool.not_eq_true'] at h
@@ -882,8 +882,8 @@ structure ArgumentWalk (c : Ctx Ty) (val : Valuation) (store : Store)
   concrete : ∃ sel, v.sel? = some sel ∧ concretize c.tc val store act p = some sel
 
 omit [DecidableEq Ty] in
-private theorem ArgumentWalk.of_checked {p : RPlace Ty} {v : Held} {x : Sel}
-    (checked : CallReplay.Checked c.tc val store act p x) (held : v.sel? = some x) :
+private theorem ArgumentWalk.of_checked {p : RPlace Ty} {v : Held} {x : Sel} {rt : Root → Option Ty}
+    (checked : CallReplay.Checked c.tc val store rt act p x) (held : v.sel? = some x) :
     ArgumentWalk c val store act p v :=
   ⟨checked.bounds, checked.variants, x, held, checked.concrete⟩
 
@@ -1262,7 +1262,7 @@ private theorem SelectionAt.slots {tc : TypeCells Ty} {rt : Root → Option Ty}
     (hl : LawfulSubscripts tc) (hinj : (tc.subscript t).injective = true)
     (he : tc.elem t = some e) (hb : ∀ k ∈ offs, k < cap) (hn : offs.Nodup)
     (ht : ∀ k ∈ offs, TargetAt tc store rt e (q.below [Layout.slots, (tc.subscript t).slot head cap k])) :
-    SelectionAt tc store rt t (.elems q (slotPlaces (tc.subscript t) q head cap offs)) := by
+    SelectionAt tc store rt t (.elems q.run (slotPlaces (tc.subscript t) q head cap offs)) := by
   refine ⟨?_, e, he, ?_⟩
   · simp only [rangeHeldOk, Bool.and_eq_true]
     refine ⟨List.all_eq_true.mpr ?_,
@@ -1280,7 +1280,7 @@ private theorem SelectionAt.slots {tc : TypeCells Ty} {rt : Root → Option Ty}
 
 /-- A subscript of a captured range uses the element at that offset.
 No second application of a storage's slot map is involved. -/
-private theorem SelectionAt.offset {rt : Root → Option Ty} {base : Place} {es : List Place}
+private theorem SelectionAt.offset {rt : Root → Option Ty} {base : RunBase} {es : List Place}
     {tc : TypeCells Ty} {t u w : Ty} {i : Sym} {sel : Sel}
     (h : SelectionAt tc store rt t (.elems base es))
     (ht : stepTy tc t (.index u i) = some w)
@@ -1293,7 +1293,7 @@ private theorem SelectionAt.offset {rt : Root → Option Ty} {base : Place} {es 
   obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.mp hs
   exact hall q (List.mem_of_getElem? hq)
 
-private theorem SelectionAt.slice {rt : Root → Option Ty} {base : Place} {es : List Place}
+private theorem SelectionAt.slice {rt : Root → Option Ty} {base : RunBase} {es : List Place}
     {tc : TypeCells Ty} {t : Ty} (h : SelectionAt tc store rt t (.elems base es))
     (lo hi : Nat) :
     SelectionAt tc store rt t (.elems base ((es.drop lo).take (hi - lo))) := by
@@ -1677,7 +1677,7 @@ private theorem TargetAt.interval {len head cap lo hi : Nat} (h : TargetAt tc st
     (hl : LawfulCells tc) (hinj : (tc.subscript t).injective = true)
     (he : tc.elem t = some e) (hd : descriptor store q = some (len, head, cap))
     (hb : hi ≤ filledEnd tc t len cap) :
-    SelectionAt tc store rt t (.elems q (slotPlaces (tc.subscript t) q head cap (offsets lo hi))) := by
+    SelectionAt tc store rt t (.elems q.run (slotPlaces (tc.subscript t) q head cap (offsets lo hi))) := by
   obtain ⟨v, hg, hw, _⟩ := h.storage he hd
   have bound (k) (hk : k ∈ offsets lo hi) : k < filledEnd tc t len cap :=
     Nat.lt_of_lt_of_le (mem_offsets.mp hk).2 hb
@@ -1879,25 +1879,30 @@ section
 variable {rt : Root → Option Ty} {p : RPlace Ty} {t u w : Ty} {v : Held}
   {n : Nat} {sel sel' : Sel} {sa' : AState Ty}
 
-/-- A measure of a storage that is an argument's part is one of its
-descriptor words, which holds a value of the word's type [MSR-1]. -/
+/-- Each measure `p` takes of selected entries is at a place that holds a
+value of the word's type. -/
+def LengthsPlaced (c : Ctx Ty) (val : Valuation) (store : Store) (rt : Root → Option Ty) (act : ActId)
+    (p : RPlace Ty) : Prop :=
+  ∀ (n i : Nat) b es, p.steps[n]? = some (.measure i) →
+    concretize c.tc val store act (p.take n) = some (.elems b es) →
+    PlacedAt c.tc store rt c.tc.word (.one (b.below [Layout.lengths, es.length]))
+
+/-- A measure of an argument's part is one of its descriptor words, which
+holds a value of the word's type [MSR-1]. -/
 private theorem TypedArgument.measureAt {q : Place} {i : Nat} (ht : TypedArgument c t p) (hl : LawfulCells c.tc)
     (hs : p.steps[n]? = some (.measure i)) (hp : ArgumentPoint c val store act (p.take n) u (.one q))
     (h : TargetAt c.tc store rt u q) : PlacedAt c.tc store rt c.tc.word (.one (q.below [i])) := by
   have hm := List.all_eq_true.mp ht.measures n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
-  simp only [hs, hp.type, Option.any_some, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hm
-  obtain ⟨⟨⟨⟨el, hpr⟩, hh⟩, lt⟩, _⟩ := hm
-  obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp el
-  have plain : (c.tc.primitive u || c.tc.handle u) = false := by simp [hpr, hh]
-  obtain ⟨_, _, _, _, get, inside, value, fits⟩ := RowHeldFit.word_value_of hl plain he lt h.fits rfl
-  have there := FormedFit.child_exists h.present get inside
+  simp only [hs, hp.type, Option.any_some, Bool.and_eq_true] at hm
+  obtain ⟨_, get, fits⟩ := RowHeldFit.word_value hl hm.1 h.fits rfl
+  have there := RowHeldFit.below_there h.present get
   have holds : holdsFitExcept c.tc store c.tc.word (q.below [i]) [] = true :=
-    RowHeldFit.holdsFit_mk value (fits _)
+    RowHeldFit.holdsFit_mk get (fits _)
   by_cases const : ∃ k, q.root = .constant k
   · obtain ⟨k, root⟩ := const
     exact Or.inl ⟨there, holds, by simp [typedAt, Place.below, root]⟩
   · exact Or.inr ⟨_, rfl, there, holds,
-      wordTyped_of_storage lt h.typed (fun k root => const ⟨k, root⟩) plain el⟩
+      wordTyped_of_storage hm.1 h.typed (fun k root => const ⟨k, root⟩)⟩
 
 /-- No step leaves a descriptor word, whose type has no parts [TYPE-2]. -/
 private theorem TypedArgument.wordEnd {q : Place} {s : StepR Ty} (ht : TypedArgument c t p)
@@ -1914,7 +1919,7 @@ private theorem TypedArgument.wordEnd {q : Place} {s : StepR Ty} (ht : TypedArgu
   | payload tag i => exact no (hp.payload ht.layout arg.variants hs hw).1
   | measure i =>
     have hm := List.all_eq_true.mp ht.measures n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
-    simp [hs, hp.type, prim] at hm
+    simp [hs, hp.type, prim, wordPath] at hm
   | _ => exact no (hp.elemBase ht.layout hs rfl).1
 
 /-- Follow one step other than a measure below the argument's own root or
@@ -1976,9 +1981,11 @@ private theorem TypedArgument.advance {s : StepR Ty} (ht : TypedArgument c t p)
     cases sel with
     | one q => exact ht.rangeAt arg hl hr hs hp hx h
     | elems b es =>
-      have eq : Sel.elems b ((es.drop (val lo)).take (val hi - val lo)) = sel' := Option.some.inj hx
-      subst sel'
-      exact SelectionAt.slice h (val lo) (val hi)
+      simp only [selStep] at hx
+      split at hx
+      · cases hx
+      · obtain rfl := Option.some.inj hx
+        exact SelectionAt.slice h (val lo) (val hi)
   | segment a k =>
     have ew : u = w := Option.some.inj hw
     subst w
@@ -2022,7 +2029,8 @@ private theorem TypedArgument.advance {s : StepR Ty} (ht : TypedArgument c t p)
         subst sel'
         exact TargetAt.interval h hl hinj he hd (by simp [filledEnd, htseg])
 
-/-- Follow one step of an argument, a measure included. -/
+/-- Follow one step of an argument, a measure included. The length of
+selected entries is where `lengths` finds it. -/
 private theorem TypedArgument.follow {s : StepR Ty} (ht : TypedArgument c t p)
     (arg : ArgumentWalk c val store act p v) (hl : LawfulCells c.tc)
     (hnp : namesPart p = false) (hr : rangeRejection c sa' p = none)
@@ -2030,6 +2038,7 @@ private theorem TypedArgument.follow {s : StepR Ty} (ht : TypedArgument c t p)
     (hp : ArgumentPoint c val store act (p.take n) u sel)
     (hw : stepTy c.tc u s = some w)
     (hx : selStep c.tc val store sel s = some sel')
+    (lengths : LengthsPlaced c val store rt act p)
     (h : PlacedAt c.tc store rt u sel) : PlacedAt c.tc store rt w sel' := by
   rcases h with h | ⟨q, rfl, word⟩
   · by_cases measure : ∃ i, s = .measure i
@@ -2037,14 +2046,18 @@ private theorem TypedArgument.follow {s : StepR Ty} (ht : TypedArgument c t p)
       have ty : c.tc.word = w := Option.some.inj hw
       subst w
       cases sel with
-      | elems _ _ => cases hx
+      | elems b es =>
+        simp only [selStep] at hx
+        split at hx
+        · obtain rfl := Option.some.inj hx
+          exact lengths n i b es hs hp.selection
+        · cases hx
       | one q =>
         have eq : Sel.one (q.below [i]) = sel' := Option.some.inj hx
         subst sel'
         exact ht.measureAt hl hs hp h
     · exact Or.inl (ht.advance arg hl (fun i eq => measure ⟨i, eq⟩) hnp hr hsel hs hnd hp hw hx h)
-  · obtain ⟨_, _, _, _, _, _, ty, _⟩ := wordTyped_iff.mp word.word
-    subst ty
+  · obtain rfl := wordTyped_ty word.word
     exact (ht.wordEnd arg hl hs hnd hp hw).elim
 
 omit [DecidableEq Ty] in
@@ -2089,7 +2102,8 @@ prefixes are typed in the same store in which the call takes its arguments. -/
 private theorem TypedArgument.fromBase (ht : TypedArgument c t p)
     (arg : ArgumentWalk c val store act p v) (hl : LawfulCells c.tc)
     (hnp : namesPart p = false) (hr : rangeRejection c sa' p = none)
-    (hsel : selectorRejection c p = none) (start : Nat) (hlen : start ≤ p.steps.length)
+    (hsel : selectorRejection c p = none) (lengths : LengthsPlaced c val store rt act p)
+    (start : Nat) (hlen : start ≤ p.steps.length)
     (hbase : ∀ u sel, ArgumentPoint c val store act (p.take start) u sel →
       PlacedAt c.tc store rt u sel)
     (hnd : ∀ n s, start ≤ n → p.steps[n]? = some s → s ≠ .deref) :
@@ -2099,7 +2113,7 @@ private theorem TypedArgument.fromBase (ht : TypedArgument c t p)
   have finish : ArgumentPoint c val store act p u sel := ⟨htype, hs⟩
   have result := finish.propagate (PlacedAt c.tc store rt) start hlen hbase
     (fun lo step point ty pick prev =>
-      ht.follow arg hl hnp hr hsel step (hnd _ _ lo step) point ty pick prev)
+      ht.follow arg hl hnp hr hsel step (hnd _ _ lo step) point ty pick lengths prev)
   exact ReferenceAt.forParameter (result.reference hv) arg ha
 
 /-- A copy retains the old value at its destination. For the type
@@ -2144,7 +2158,7 @@ private theorem CopyAt.slot {tc : TypeCells Ty} (read : store.get? d = some (.ow
   exact CallFill.typed_below (atBase (ov_covers_trans (ov_covers_below _ _) under)) get
     (by simp [typeAtPath, steps.1, steps.2, el])
 
-private theorem CopyAt.slots {tc : TypeCells Ty} {es : List Place}
+private theorem CopyAt.slots {tc : TypeCells Ty} {q : RunBase} {es : List Place}
     (read : store.get? d = some (.owned old)) (atBase : CopyAt tc store rt d u (.one q))
     (slots : SlotsOf q es) (steps : tc.primitive u = false ∧ tc.handle u = false) :
     CopyAt tc store rt d u (.elems q es) := by
@@ -2259,11 +2273,13 @@ private theorem CopyAt.advance {s : StepR Ty}
     subst w
     cases sel with
     | elems b es =>
-      have eq : Sel.elems b ((es.drop (val lo)).take (val hi - val lo)) = sel' := Option.some.inj hx
-      subst sel'
-      have sub : ((es.drop (val lo)).take (val hi - val lo)).Sublist es :=
-        (List.take_sublist _ _).trans (List.drop_sublist _ _)
-      exact fun x mem => h x (sub.subset mem)
+      simp only [selStep] at hx
+      split at hx
+      · cases hx
+      · obtain rfl := Option.some.inj hx
+        have sub : ((es.drop (val lo)).take (val hi - val lo)).Sublist es :=
+          (List.take_sublist _ _).trans (List.drop_sublist _ _)
+        exact fun x mem => h x (sub.subset mem)
     | one q =>
       cases hd : descriptor store q with
       | none => simp [selStep, hd] at hx
@@ -2753,11 +2769,11 @@ theorem ArgumentOrigin.replay [Code C P] {d : RowDone C P Ty}
     (fresh : RowEdit.fresh d.context val d.m.store now rt d.f.act (d.captures pre).refs p = some z)
     (arg : SelectedArgument d.context val store d.f.act sa p v) :
     v.sel? = some z ∧ resolveFormation d.context val s d.f.act [] p = v.sel? ∧
-      ArgumentWalk d.context val s d.f.act p v := by
+      ArgumentWalk d.context val s d.f.act p v ∧ CallReplay.LengthsHeld d.R.tc val s rt d.f.act p := by
   obtain ⟨y, held, _⟩ := arg.walk.concrete
   have last := arg.formed.trans held
   have result : z = y ∧ resolveFormation d.context val s d.f.act [] p = some y ∧
-      CallReplay.Checked d.R.tc val s d.f.act p y := by
+      CallReplay.Checked d.R.tc val s rt d.f.act p y := by
     cases origin with
     | own x _ xs _ _ nd =>
       exact eval.direct (p := ⟨.binding x, xs⟩) (x := .one (Place.binding d.f.act x))
@@ -2768,7 +2784,7 @@ theorem ArgumentOrigin.replay [Code C P] {d : RowDone C P Ty}
     | holder g _ xs hd _ _ nd _ =>
       exact eval.through (name := g.name) law cut (by simp [Body.isRef, hd]) nd fresh last
   obtain ⟨rfl, formed, checked⟩ := result
-  exact ⟨held, formed.trans held.symm, ArgumentWalk.of_checked checked held⟩
+  exact ⟨held, formed.trans held.symm, ArgumentWalk.of_checked checked held, checked.lengths⟩
 
 private theorem no_referent {xs : List (StepR Ty)} (hn : (!xs.contains .deref) = true) :
     .deref ∉ xs := by
@@ -3030,12 +3046,12 @@ theorem CheckedCall.reference {rt : Root → Option Ty} {before : Store}
     {i : Nat} {p : RPlace Ty} {t : Ty} {v : Held}
     (hi : written[i]? = some (.ref p)) (ht : TypedArgument c t p)
     (arg : SelectedArgument c val store act sa p v)
-    (replayed : ArgumentWalk c val before act p v) :
+    (replayed : ArgumentWalk c val before act p v) (lengths : LengthsPlaced c val before rt act p) :
     ReferenceAt c.tc before rt t v := by
   obtain ⟨hnp, _, hr, hsel⟩ := h.formation hi
   cases h.origin hi ht arg with
   | own x u xs hd live hn =>
-    refine ht.fromBase replayed hl hnp hr hsel 0 (Nat.zero_le _) ?_ ?_
+    refine ht.fromBase replayed hl hnp hr hsel lengths 0 (Nat.zero_le _) ?_ ?_
     · intro w sel hp
       have eq : u = w := by simpa [Body.placeTy, RPlace.take, hd, stepsTy] using hp.type
       have es : Sel.one (Place.binding act x) = sel := Option.some.inj hp.selection
@@ -3045,7 +3061,7 @@ theorem CheckedCall.reference {rt : Root → Option Ty} {before : Store}
       subst s
       exact hn (List.mem_of_getElem? hs)
   | constant x u xs hd hn =>
-    refine ht.fromBase replayed hl hnp hr hsel 0 (Nat.zero_le _) ?_ ?_
+    refine ht.fromBase replayed hl hnp hr hsel lengths 0 (Nat.zero_le _) ?_ ?_
     · intro w sel hp
       have eq : u = w := by simpa [Body.placeTy, RPlace.take, hd, stepsTy] using hp.type
       have es : Sel.one ⟨.constant x, []⟩ = sel := Option.some.inj hp.selection
@@ -3060,7 +3076,7 @@ theorem CheckedCall.reference {rt : Root → Option Ty} {before : Store}
       subst s
       exact hn (List.mem_of_getElem? hs)
   | holder g u xs hd hg hv hn _ =>
-    refine ht.fromBase replayed hl hnp hr hsel 1 (by simp) ?_ ?_
+    refine ht.fromBase replayed hl hnp hr hsel lengths 1 (by simp) ?_ ?_
     · intro w sel hp
       have eq : u = w := by
         simpa [Body.placeTy, RPlace.take, hd, stepsTy, stepTy] using hp.type
@@ -3194,14 +3210,19 @@ structure CallRowSelection (c : Ctx Ty) (val : Valuation) (st store : Store) (ac
     (e : RowEntry) (i : Nat) (p : RPlace Ty) (v : Held) (l : Loc Ty) : Prop
     extends RowActual c val st store act sa b written off e i p v where
   resolved : l ∈ resolve sa p
-  holds : locHolds c.tc val store act l (v.targets.getD []) v.base = true
+  checks : argLocHolds c.tc val store act l (v.targets.getD []) v.base = true
+
+theorem CallRowSelection.holds {e : RowEntry} {i : Nat} {p : RPlace Ty} {v : Held} {l : Loc Ty}
+    (h : CallRowSelection c val st store act sa b written off e i p v l) :
+    locHolds c.tc val store act l (v.targets.getD []) v.base = true :=
+  (argLocHolds_parts h.checks).2
 
 theorem RowActual.pick {e : RowEntry} {i : Nat} {p : RPlace Ty} {v : Held}
     (h : RowActual c val st store act sa b written off e i p v) :
     ∃ l, CallRowSelection c val st store act sa b written off e i p v l ∧
       l.extend (e.path.steps.map RowStep.toStepR) ∈ resolve sa (e.path.subst p) := by
   obtain ⟨ts, l, ht, hl, holds⟩ := h.selection.location
-  refine ⟨l, ⟨h, hl, by simpa only [ht, Option.getD_some] using (argLocHolds_parts holds).2⟩, ?_⟩
+  refine ⟨l, ⟨h, hl, by simpa only [ht, Option.getD_some] using holds⟩, ?_⟩
   rw [RowComparison.resolve_row_subst]
   exact List.mem_map_of_mem hl
 
@@ -3324,7 +3345,7 @@ theorem RowActual.operand {e : RowEntry} {i : Nat} {p : RPlace Ty} {v : Held}
   cases hy : rowSels e.path.steps (some x) with
   | none => simp [hy] at hq
   | some y =>
-    refine ⟨l, hl, y, by simpa [hy] using hq, sel.extend ?_ ((RowComparison.stepsFrom_row _ _ _ _ _).trans hy)⟩
+    refine ⟨l, hl, y, by simpa [hy] using hq, sel.extend ?_ ((RowComparison.stepsFrom_row _ _ _ _ _).trans (rowReach_of_sels hy))⟩
     intro mem
     obtain ⟨a, _, ha⟩ := List.mem_map.mp mem
     cases a <;> cases ha
@@ -3932,55 +3953,15 @@ private theorem selectedRoot {act : ActId} {l : Loc Ty} {x : Place}
     | path p =>
       have mem : x ∈ selPlaces tc val st act p := List.contains_iff_mem.mp hit
       rw [ov_selPlaces] at mem
-      exact ⟨x, mem, ov_covers_refl x⟩
+      exact .of_mem mem (ov_covers_refl x)
     | cover => exact Joins.under_iff.mp hit
-  obtain ⟨y, hy, cover⟩ := under
+  obtain ⟨y, hy, cover⟩ := under.reach
   rw [ov_conc_fold] at hy
   obtain ⟨r, hr, ry⟩ := ov_fold_covers_nd l.known.steps nd _ y hy
   rw [(ov_covers_iff.mp (ov_covers_trans ry cover)).1, ← Joins.known_root l]
   exact ov_root_ok passed _ r hr
 
-/-- A successful projection gives a place of the extended location.
-An exact page capture may be shorter than the current page. In that
-case only the empty suffix projects storage and the captured elements
-are already selected by the path. A cover keeps its anchor. -/
-theorem writeSelection {act : ActId} {l : Loc Ty} {v : Held} {q : Place} {d : RowPath}
-    (hit : locHolds tc val st act l (v.targets.getD []) v.base = true)
-    (hq : q ∈ heldRowPlaces d (some v)) :
-    concretizesB tc val st act (l.extend (d.steps.map RowStep.toStepR)) q = true := by
-  cases l with
-  | cover a t tail _ =>
-    obtain ⟨x, hx, rfl⟩ := heldRowPlaces_target hq
-    obtain ⟨y, hy, cov⟩ := Joins.under_iff.mp (locHolds_concretizesB hit x hx)
-    exact Joins.under_iff.mpr ⟨y, hy, ov_covers_trans cov (ov_covers_below x _)⟩
-  | path p =>
-    cases v with
-    | owned => simp at hq
-    | ref x =>
-      have one : concretize tc val st act p = (Held.ref x).sel? := by
-        have hc := (Bool.and_eq_true_iff.mp hit).1
-        cases he : concretize tc val st act p with
-        | none => simp [locSelects, he] at hc
-        | some w =>
-          have pref : (Sel.one x).IsPrefix w :=
-            Sel.matchesCapture_prefix (x := .one x) (walk := w) (steps := p.steps)
-              (by simpa only [locSelects, he, Held.targets, Held.base, Option.getD_some,
-                Sel.places, Sel.base?] using hc)
-          cases w with
-          | elems => exact False.elim pref
-          | one y => exact congrArg (fun z => some (Sel.one z)) (Eq.symm (show x = y from pref))
-      change (selPlaces tc val st act (d.subst p)).contains q = true
-      rw [selPlaces_subst d p one]
-      exact List.contains_iff_mem.mpr hq
-    | range b es =>
-      rw [heldRowPlaces_range] at hq
-      cases hd : d.steps with
-      | cons => simp [hd] at hq
-      | nil =>
-        have hx : q ∈ es := by simpa [hd] using hq
-        simpa [Loc.extend, RPlace.extend, hd] using locHolds_concretizesB hit q hx
-
-theorem localSelectionRoot {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option Place}
+theorem localSelectionRoot {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option RunBase}
     {x : Place} {name : String} (hd : Joins.Resolved l)
     (hit : locHolds tc val st act l ts base = true) (hx : x ∈ ts)
     (passed : passedRefsOutside st act = true) (root : x.root = .binding act name) :
@@ -3999,7 +3980,7 @@ theorem localSelectionRoot {act : ActId} {l : Loc Ty} {ts : List Place} {base : 
 
 /-- An entry reference points outside this activation. A local
 write therefore comes from a location with that same binding root. -/
-theorem localWriteRoot {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option Place}
+theorem localWriteRoot {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option RunBase}
     {x : Place} {pr : Query Ty → Bool} {row : List RowEntry} {d : RowPath} {name : String}
     (hit : locHolds tc val st act l ts base = true) (hx : x ∈ ts)
     (under : underRow tc pr row true (l.extend (d.steps.map RowStep.toStepR)) = true)

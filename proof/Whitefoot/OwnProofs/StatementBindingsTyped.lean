@@ -19,7 +19,7 @@ does not begin (`BinderSet.row_keeps`); a return, creation, further handle,
 release, end of life or join writes only values that hold no reference
 (`StackOrder.Plain`); a call or a start binds its arguments in an activation
 no frame had, whose statement bindings are no arguments. A begin writes its
-statement's binding, and `SharedStates` checks there every binding of the
+statement's binding, and `ContentsFit.beginType` checks there every binding of the
 strand that names the object against a type the object was created at
 (`beginAtType`): a type of a binding that already named the object, or of the
 object's creation.
@@ -402,7 +402,7 @@ theorem begin_walk (reach : R.Reached m) {frames : List (Frame P)} {f : Frame P}
       rw [walk]
 
 /-- The control a row ends with keeps the records of statement bindings, but a begin, whose
-new records `SharedStates` types. -/
+new records `ContentsFit.beginType` types. -/
 theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {u : Store} {evs : List RowEvent} {ctl : Control P}
     {fn j : Nat} {b : Body Ty} {node : Node Ty} {M1 m₂ : Machine P} {env : Env} {accs : List Access}
@@ -562,8 +562,7 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
       unfold beginCapture
       rw [run.2.2.2.1, run.2.2.2.2.1, hfr]
       simp only [hex]
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨_, states⟩, _⟩ := reach.1
-    obtain ⟨walks, typed⟩ := (states m reach.2.2.1 run.2.1 st hmem).2 f u ob capture
+    obtain ⟨walks, typed⟩ := reach.known.contents.beginType run.2.1 st hmem f u ob capture
     have pick : ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m ob t ∧
         ∀ d', BinderNames R m ob d' → d' = some (t, .ref) := by
       by_cases ex : ∃ d0, BinderNames R m ob d0

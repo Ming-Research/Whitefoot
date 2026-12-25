@@ -25,10 +25,9 @@ premise until all of it merged; and two further items, one for ownership,
 calls, syntax and types and one for facts and concurrency, where unrelated
 parts would still queue within each and each review would be larger.
 
-The stuck reasons of chapter 7 are six statements: the machine's and the
-unadmitted controls' are proved with their composition, the host's with the
-relation that admits the host's steps (#1876), and the rows, the handles and
-the releases are an item each. Proving every group in one item was
+The stuck reasons of chapter 7 are five statements: the machine's and the
+unadmitted controls' are proved with their composition, and the rows, the
+handles and the releases are an item each. Proving every group in one item was
 not taken: the three groups could only be proved one after another, and the new
 premises would reach main last, so that other work built on the old ones would
 be redone.
@@ -83,15 +82,17 @@ chapter 7's relation, whose bodies name at most one result (#1891).
 | `realizes`, `callsTyped` | `viewsRealize` (proved), from GRAM-8's argument count, L3's typing, L5's `judgeOp12`, L6's `returnCheck` and `fn10Check` for calls, updates, starts, transfers and returns, where the calls are read as `CallsRead` says; `otherEventsTyped` is the rest | #1877, proved; #762: `CallsRead` and `otherEventsTyped`, but for its three conditions on formed places, #508 |
 | `realizes`, `nodeOf` of the entry | the map between the code's points and chapter 7's nodes | #1225 |
 | `realizes`, `entryTakesNothing` | the composition's entry takes nothing; an entry with parameters is #1824's | #1824 |
-| `realizes`, a site and `stepRealizes` at each running frame | the construct table's rows. `controlMatches` admits none of the controls `.overlap`, `.tail`, `.close`, `.create .frozen` and `.create .word` (below) | #1889 for `.tail`, #1890 for `.overlap`; #1899 for `.close`, `.create .frozen` and `.create .word`; #1225 for the rows |
+| `realizes`, a site and `stepRealizes` at each running frame | the construct table's rows. `controlMatches` admits none of the controls `.overlap`, `.tail`, `.host`, `.input`, `.endExecution`, `.close`, `.create .frozen` and `.create .word` (below) | #1876 for `.host`, `.input` and `.endExecution`, #1889 for `.tail`, #1890 for `.overlap`; #1899 for `.close`, `.create .frozen` and `.create .word`; #1225 for the rows |
 | `realizes`, `joinsTakeUnboundStarts` | the rows of a join | #1225 |
 | `realizes`, `apartGround`, that a covering pair of entries was compared | `viewsRealize` (proved), from the function's row where it holds the two places apart without its contract (`RowAloneSeparates`) | #1877, proved up to that limit; #1891 beyond it |
 | `realizes`, `apartGround`, that the two paths' places do not overlap (`coveringPathsApart`) | `rowsApartHeld` of #814; #1877 takes this and the next row as one named premise, `CutEntriesApart` | #814 |
 | `realizes`, `apartGround`, that both paths select a place and neither covers the other's range base (`coveringPathsApart`) | no statement | #1891 |
-| `realizes`, `HostValuesFit`, that each outcome, write and input is of its declared type's shape | `HostMeets` (`Safety.lean`), what the host promises | #1225 |
-| `realizes`, `CreationsWalkTheirType`, `SharedStates`, `CapturesKept` | the rows of a creation, an atomic statement and a formation | #1225 |
-| the objects atomic statements hold live (`StatementObjectsLiveTo` in `RunPremises`), which no field states | `reached_of_realizes` (proved), from `realizes`, `holds`, `constants`, `handles`, `quiet`, `walks` and `starts` | those fields |
-| `realizes`, `LawfulCells` | L3's type property table; no statement of the model gives them | #1225 |
+| `realizes`, `CreationsWalkTheirType`, `CapturesKept` | the rows of a creation and a formation | #1225 |
+| the objects atomic statements hold live, and a statement begins where its strand names no state (`MachineFacts.statementsLive` and `.outsideState` in `RunPremises`), which no field states | `reached_of_realizes` (proved), from `realizes`, `holds`, `constants`, `handles`, `walks`, `starts`, `waits` and `contents` | those fields |
+| `waits` | `WaitsFormed` of the declarations that a function waits: the judgments of WAIT-1 and SHARE-2, read on the bodies the reader gives. | #762 |
+| `contents`, `beginType` | that a handle names an object created at its type, kept along the run | #1952, with #1225 for the handles in an operation's result |
+| `contents`, `guardFit` and `openFit` | that the state of an object no strand holds fits its creation type, and the row's end | #1953 |
+| `realizes`, `LawfulCells` | `actualCells_lawful` (proved) for L3's type property table; that the reader's cells are that table's is left | #762 |
 | `realizes`, that each value written has its type's shape (`fitsF`) | the construct table's rows: an enum's value carries no heap flag. A map's value has a shape only where its element type is an entry's (`TypeCells.entryType`), which `PropertyTable.lean` gives as `Option`; `LawfulCells` does not ask it | #1225 |
 | `holds` | `ProvesHoldsOfCover` (L8, proved) from its three premises: `RunningCovered`, `LocalDerivationSound` and `QueryAgrees` (below) | #1880 |
 | `constants` | L3's folded constants | #762 |
@@ -99,13 +100,12 @@ chapter 7's relation, whose bodies name at most one result (#1891).
 | `headers` | `HeadersMatchTheirStatements`: an atomic statement's header is read-only as its handle is, and its guard's reads are the statement's; `controlMatches` compares neither | #1225 |
 | `transfers`, `named`, `states`, `results`, `owners` | `transfersFollowTailCalls`, `programPlacesNamed`, `readOnlyStatesKept`, `resultsReceived` and `programReleasesOwners`, each decided on the bodies the reader gives; `states` also needs SHARE-2's judgment (`AtomicStmt.readOnlyWrites`) read on these bodies. `results` is false of a program whose expression statement drops a result of a type that is not primitive: the `expr_stmt` row of `Rows.lean` gives the call's results bindings and releases them where the parameter `RowParams.discarded` gives the releases, and gives the call no destination where it does not | #762, which also gives `discarded`; #1872 for results whose release does work |
 | `handles`, `walks`, `starts`, `edges` | `RowsKeepHandles`, `ExitsWalkTheirType`, `StartsWalkTheirType` and `EdgeInputs`: the rows | #1225 |
-| `quiet`, no value that passes between the program and the host holds a handle | the declarations of the host functions a program calls; false of one that calls a cancellation function of `std::time` | #1225; #1896 for those functions |
 
 `OwnershipStepsProgress` (open) concludes from these that no strand is stuck
 for a reason of chapter 7's. `ownershipStepsProgress_of` gives it from
 `RowStopsExcluded` (#1934), which is open; the reasons of handles
-(`HandleStopsExcluded`), of releases (`ReleaseStopsExcluded`), of the values
-the host gives (`HostStopsExcluded`), the machine's own and those of controls the relation does not admit are proved excluded.
+(`HandleStopsExcluded`), of releases (`ReleaseStopsExcluded`), the machine's
+own and those of controls the relation does not admit are proved excluded.
 
 ### Chapter 9: `CallPremises`
 
@@ -174,7 +174,7 @@ chapters names `ordered` or `noMember`, but what gives a field may.
   `DescribePremises`, whose field `ownership` contains `holds`.
 - `holds` is stated where no execution has a race. `racesExcluded` proves that
   from `ContextPremises.faithful`, whose part `counted` `reached_of_realizes`
-  gives from `holds`.
+  gives from `holds`, and from `contents`, which is stated in the same way.
 
 Each says of a whole execution what the other needs only of the machines
 before it. So both have to be given together, machine by machine, by one
@@ -224,7 +224,7 @@ Three boundaries go with these statements.
 | `faithful`, `covered` | `CoveredIn`: `EffectCover` (L4, proved) for the writes, the map between the views, and the read half | #1882, from #508's read half |
 | `faithful`, `sites` | `SitesFaithfulIn`: the rows of an overlapped run and their sites | #1882 |
 | `faithful`, `stayLocal` | `RowsStayLocalIn`: no row names a place its frame may not name | #1882 |
-| `faithful`, `counted` | `HandlesCountedIn` at each machine passed. `reached_of_realizes` (`OwnProofs/CountedRuns.lean`) proves it for every realized program, with the agreement of the machines its run reaches, from the rows' `RowsKeepHandles`, `ExitsWalkTheirType` and `StartsWalkTheirType` | proved; #1225: the three premises on rows |
+| `faithful`, `counted` | `HandlesCountedIn` at each machine passed. `reached_of_realizes` (`OwnProofs/CountedRuns.lean`) proves it for every realized program, with the agreement of the machines its run reaches, from the rows' `RowsKeepHandles`, `ExitsWalkTheirType` and `StartsWalkTheirType`, which functions wait (`WaitsFormed`) and the fit of the states' contents (`StateContentsFit`), beside the realization, `ProvesHolds` and the constants | proved; #1225: the three premises on rows; #762: `WaitsFormed`; #1952 and #1953: `StateContentsFit` |
 | `faithful`, `firstFrame` | `FirstFrameTailsIn`: PAR-1 lets no member with a tail transfer overlap | #1882 |
 | `faithful`, `names` | `CopiesUnnamedIn`: no step names a member's copy of a cell. The source's names come from the construct table [GRAM-13], and the names of the copies are reserved to the machine (`machineName`, `Realizes.lean`) | #1882 |
 | `stops`, a member whose step waits | `MembersNeverWait` (L12, proved) excludes it, from `permitted`, `sites` and `stayLocal`; the composition uses it | none |
@@ -243,7 +243,7 @@ execution gives the in-order result take them (`HandlesFaithful`,
 | `MembersEndNoOutsideShared` | `MemberHandlesFollow` (proved), from `MemberFacts`, `ViewsTellHandles`, `LaunchValuesCovered`, `HandlesNotMade` and `CreationsListHandles` | the premises below |
 | `HandlesFaithful` | `HandlesFaithfulFollows` (proved), from `HandleViewsFaithful`, `HandlesNotMade` and `CreationsListHandles` | the premises below |
 | `HandlesNotMade`, the rows | `KeptRowsMakeNoHandle` (proved) gives it from `RowsKeepHandles` at every control but `.overlap` and `.tail`, whose arguments `Control.carriedHandles` does not list | #1225 for `RowsKeepHandles`; #1976 for the arguments of `.overlap` and `.tail` |
-| `HandlesNotMade`, the inputs and what the host gives | `HostValuesHoldNoHandle` (`quiet` above) says that these values hold no handle, of a realized program; no theorem gives this premise from it yet. `HostMeets` gives that each value is owned and of its declared type (`typedHeld`), and a handle is such a value at a handle type. What is missing is that no declared type of an input, an outcome or a host write holds a handle | #1225, which derives from `HostMeets` that a host value holds no handle of the program's, or adds it there; #1976 once #1896 adds host functions whose results do hold handles, which this premise excludes |
+| `HandlesNotMade`, the inputs and what the host gives | no statement. `HostMeets` gives that each value is owned and of its declared type (`typedHeld`), and a handle is such a value at a handle type. What is missing is that no declared type of an input, an outcome or a host write holds a handle | #1225, which derives from `HostMeets` that a host value holds no handle of the program's, or adds it there; #1976 once #1896 adds host functions whose results do hold handles, which this premise excludes |
 | `HandlesNotMade`, the cells a site accumulates | no site of a `SiteCode` lists a cell | none while that is so |
 | `CreationsListHandles`, the walks | `DerivedWalksListHandles` (proved) gives them of the derived walk: at a value that fits its type under `LawfulCells`, and of a word at every value | #1225, that a creation carries the derived walk (`CreationsWalkTheirType`); #1899, that the realization admits `.create .frozen` and `.create .word`, of a value that fits |
 | `CreationsListHandles`, that a frozen value holds no handle of a shared object | SHARE-1 and TYPE-12 on the value's type, and that a handle's type says which kind of object it names | #1976 |
@@ -294,7 +294,7 @@ owners read their conclusions, and they take these.
 
 | Item | Owns | Leaves to |
 | --- | --- | --- |
-| #1876 | `RealizesProgram` admits `.host`, `.input` and `.endExecution`, and the proved theorems of chapter 7 still follow (done) | #1889: `.tail`; #1890: `.overlap`; #1896: host functions that create, share or end a handle; #1225: that the rows meet the relation. #1899: `.close`, `.create .frozen` and `.create .word` |
+| #1876 | `RealizesProgram` admits `.host`, `.input` and `.endExecution`, and the proved theorems of chapter 7 still follow | #1889: `.tail`; #1890: `.overlap`; #1896: host functions that create, share or end a handle; #1225: that the rows meet the relation. #1899: `.close`, `.create .frozen` and `.create .word` |
 | #1877 | the condition that chapter 7's and chapter 9's views describe one program (`ViewsAgree`), with the map between their nodes, and the premises the tables say it proves from that condition | #762: the views themselves and that they agree; #508: the reads; #1891: calls that chapter 7's coarser row does not separate, functions of several results, and that the paths `apartGround` compares select places and miss each other's range bases; #814: that those places do not overlap; #1880: one valuation for both chapters, `RunningCovered` and `QueryAgrees`; #1225: the entry's node and `ParametersMissOpenedStates` |
 | #1934 | `RowStopsExcluded`, open, which `OwnershipStepsProgress` follows from with the next row's. `rowStopsExcluded_of` gives it from four statements alone, of which all but #1936's are proved ([the boundary facts](LEAN-L4/1935.md)), without `FramesAgree`, so it does not wait for #814 | #1936: the last of the four ([L4's table](LEAN-L4.md#the-rows-stops-in-four-parts-1934)); #1225: that the rows meet `attempts` and `headers` |
 | #1895 | `ReleaseStopsExcluded`, proved | #1225: that the rows meet `attempts` and `headers` |
@@ -325,7 +325,7 @@ to the item whose other work it needs.
 
 ## Two answers the items need
 
-**Chapter 7's realization excludes five controls.** `controlMatches`
+**Chapter 7's realization excludes eight controls.** `controlMatches`
 (`proof/Whitefoot/Realizes.lean`) ends in a default case that is false. No
 case names the controls below, and its one case for a creation is
 `.create .shared`. `RealizesProgram` asks every running frame to be at a node
@@ -335,13 +335,14 @@ the rows are.
 
 | Control | What reaches it | Owner |
 | --- | --- | --- |
+| `.host`, `.input`, `.endExecution` | a host call, an input of the host, an end of the execution | #1876 |
 | `.tail` | a self-tail transfer | #1889 |
 | `.overlap` | an overlapped run | #1890 |
 | `.create .frozen` | a call of `frozen_new`, which the construct table's own row makes (`Prelude.objectOp`, `ObjectOp.apply`) | #1899 |
 | `.create .word` | the supplied definition of `decision_cell_new` (`Prelude/Supplied.lean`) | #1899 |
 | `.close` | the supplied definition of `shared_close` (`Prelude/Supplied.lean`) | #1899 |
 
-#1888 covers the first two lines only; #814 and #1225 come after it.
+#1888 covers the first three lines only; #814 and #1225 come after it.
 `realizes` stays unproved of the programs that reach the last three until
 #1899 is done too.
 
