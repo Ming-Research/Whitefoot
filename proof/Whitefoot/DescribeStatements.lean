@@ -26,8 +26,9 @@ what each takes and who proves it.
    and a loop's header is reached as its invariants' batches assume.
 5. `OthersAndAtomic` (#2021) and `ObjectStatesKept` (#2011): other sources
    leave what a state reads as it was, and an unheld object's state satisfies
-   the invariants of its type. `DescribeProof/Others.lean` proves the first
-   where each root of the state is placed within what the strand can read.
+   the invariants of its type. `DescribeProof/Others.lean` proves the
+   clause `others` of the first where each root of the state is placed within
+   what the strand can read.
 
 A machine's step from one point to the next passes symbolic points at which no
 machine stands: a call's continuation, invariant statements and a loop's
