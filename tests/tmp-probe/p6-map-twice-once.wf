@@ -1,0 +1,19 @@
+fn f(root: &Shared<ConcurrentHashMap<u64>>, key: &[u8]) -> r: u64 reads(root), reads(key) waits {
+  let out = 0_u64;
+  atomic t = &root^ {
+    match t^[key] {
+      Some(value: first) => {
+        if first^ == 2_u64 {
+          set out = 10_u64 / first^;
+        }
+      }
+      None() => {
+      }
+    }
+  }
+  return out;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

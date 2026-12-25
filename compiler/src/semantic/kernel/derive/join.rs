@@ -50,6 +50,15 @@
 
 mod parts;
 
+/// Trial (#1974): whether joins bound the lengths of reference variables, and
+/// the lengths they then took that a join made.
+#[cfg(test)]
+pub(crate) mod trial {
+    use std::sync::atomic::{AtomicBool, AtomicUsize};
+    pub(crate) static BOUND_LENGTHS: AtomicBool = AtomicBool::new(false);
+    pub(crate) static ADDED: AtomicUsize = AtomicUsize::new(0);
+}
+
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -735,6 +744,22 @@ fn bounded(state: &mut State<'_>, inputs: &Inputs<'_>) -> Result<Bounded, StateF
             if let Some(measured) = state.value_at(entry, root, &path)? {
                 named.extend(x0);
                 joined.push((measured, x0, Some(value), Some((root, path.to_vec()))));
+            }
+        }
+    }
+    #[cfg(test)]
+    if trial::BOUND_LENGTHS.load(std::sync::atomic::Ordering::Relaxed) {
+        for root in state.holder_roots() {
+            let x0 = match fork_end {
+                Some(end) => state.held_length(root, end)?,
+                None => None,
+            };
+            named.extend(x0);
+            if let Some(length) = state.held_length(root, entry)? {
+                if state.joined_inputs(length)?.is_some_and(|(selected, _)| selected == join) {
+                    trial::ADDED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+                joined.push((length, x0, Some(length), Some((root, vec![Step::Measure(crate::semantic::model::CheckedMeasure::Length)]))));
             }
         }
     }

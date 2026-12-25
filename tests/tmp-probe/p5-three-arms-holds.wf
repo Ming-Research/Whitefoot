@@ -1,0 +1,28 @@
+enum Way {
+  One();
+  Two();
+  Three();
+}
+
+fn f(way: Way) -> r: unit pure {
+  let x = 0_u64;
+  let y = 3_u64;
+  match way {
+    One() => {
+    }
+    Two() => {
+      set x = 3_u64;
+      set y = 0_u64;
+    }
+    Three() => {
+      set x = 2_u64;
+      set y = 2_u64;
+    }
+  }
+  invariant sum: x + 2_u64 * y <= 6_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

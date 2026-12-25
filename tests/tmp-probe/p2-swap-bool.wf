@@ -1,0 +1,13 @@
+fn f(a: Bool, b: Bool, x: u64, y: u64) -> r: unit pure contract {
+  requires a == b;
+} {
+  invariant done: x <= y {
+    use (a == b);
+    use (b == a);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

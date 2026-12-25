@@ -1,0 +1,13 @@
+fn f(a: u64, b: u64, x: u64, y: u64) -> r: unit pure contract {
+  requires a == b + 1_u64;
+} {
+  invariant done: x <= y {
+    use (a == b + 1_u64);
+    use (b == a - 1_u64);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

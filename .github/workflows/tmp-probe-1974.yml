@@ -1,0 +1,32 @@
+# Temporary (#1974): prints the verdicts of tests/tmp-probe under both rule
+# sets and the work of the trial that bounds reference lengths at joins.
+name: tmp-probe-1974
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      WHITEFOOT_BUDGET_REPORT_ONLY: probe-1974,probe-1974-lengths,probe-1974-cases
+      CARGO_PROFILE_GATE_LTO: "off"
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Verdicts of the probes
+        run: |
+          set -o pipefail
+          perl .github/run-check.pl probe-1974 cargo test --manifest-path compiler/Cargo.toml --locked --offline --profile gate --lib driver::tests::tmp_probe::verdicts -- --exact --nocapture 2>&1 | tail -150
+      - name: Work of the lengths
+        if: always()
+        run: |
+          set -o pipefail
+          perl .github/run-check.pl probe-1974-lengths cargo test --manifest-path compiler/Cargo.toml --locked --offline --profile gate --lib semantic::tests::kernel_derive::tmp_1974 -- --nocapture 2>&1 | tail -120
+      - name: Lengths over the cases
+        if: always()
+        run: |
+          set -o pipefail
+          perl .github/run-check.pl probe-1974-cases cargo test --manifest-path compiler/Cargo.toml --locked --offline --profile gate --lib driver::tests::tmp_probe::lengths_over_the_cases -- --exact --nocapture 2>&1 | tail -40

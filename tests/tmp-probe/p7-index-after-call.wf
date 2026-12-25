@@ -1,0 +1,21 @@
+fn pick(part: &[u64], whole: &Paged<u64>) -> at: u64 reads(part) contract {
+  requires 0_u64 < part^.len;
+  ensures at < part^.len;
+} {
+  return 0_u64;
+}
+
+fn f(p: &Paged<u64>) -> r: u64 reads(p) contract {
+  requires 0_u64 < p^.pages.len;
+  requires 0_u64 < p^.pages[0_u64].len;
+} {
+  let old = p^.pages[0_u64].len;
+  let part = &p^.pages[0_u64];
+  let at = pick(part: part, whole: p);
+  invariant within: at < old;
+  return at;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
