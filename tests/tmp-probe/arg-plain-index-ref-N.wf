@@ -1,0 +1,32 @@
+struct Cell {
+  f: Option<Box<u64>>;
+  n: u64;
+}
+
+fn cell(v: u64) -> result: Cell pure {
+  let made = box_new::<u64>(value: v);
+  let some = Some<Box<u64>>(value: move made);
+  return Cell(f: move some, n: 0_u64);
+}
+
+fn plainn(old: Cell, seen: u64) -> result: u64 pure {
+  release::<Cell>(value: move old);
+  return seen;
+}
+
+fn probe() -> result: u64 pure {
+  let w = cell(v: 3_u64);
+  let r = &w.n;
+  let a = array_filled::<u64, 4>(value: 5_u64);
+  if 4_u64 <= r^ {
+    return 1_u64;
+  }
+  let out = plainn(old: move w, seen: a[r^]);
+  return out;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let got = probe();
+  let code = cvt.wrap::<u64, u8>(got);
+  return std::process::exit_status(code: code);
+}

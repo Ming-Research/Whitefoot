@@ -1,0 +1,35 @@
+struct Cell {
+  f: Option<Box<u64>>;
+  n: u64;
+}
+
+fn cell(v: u64) -> result: Cell pure {
+  let made = box_new::<u64>(value: v);
+  let some = Some<Box<u64>>(value: move made);
+  return Cell(f: move some, n: 0_u64);
+}
+
+fn probe() -> result: u64 pure waits {
+  let c0 = cell(v: 3_u64);
+  let h = shared_new::<Cell>(value: move c0);
+  let h2 = shared_share::<Cell>(shared: &h);
+  let seen = 0_u64;
+  atomic s = &h {
+    match &s^.f {
+      Some(value: kept) => {
+        let z = cell(v: 8_u64);
+        swap(first: s, second: &z);
+        set seen = kept^.inner;
+      }
+      None() => {
+      }
+    }
+  }
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let got = probe();
+  let code = cvt.wrap::<u64, u8>(got);
+  return std::process::exit_status(code: code);
+}

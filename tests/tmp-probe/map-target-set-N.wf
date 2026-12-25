@@ -1,0 +1,38 @@
+fn some(v: u64) -> result: Option<Box<u64>> pure {
+  let made = box_new::<u64>(value: v);
+  return Some<Box<u64>>(value: move made);
+}
+
+fn probe() -> result: u64 pure waits {
+  let h = shared_map_new::<Box<u64>>(capacity: 4_u64);
+  let h2 = shared_share::<ConcurrentHashMap<Box<u64>>>(shared: &h);
+  let keys = array_filled::<u8, 2>(value: 1_u8);
+  let k = &keys[0_u64..1_u64];
+  let k2 = &keys[1_u64..2_u64];
+  let v0 = some(v: 3_u64);
+  let seen = 0_u64;
+  let ks = key_set_new(capacity: 1_u64);
+  key_set_insert(keys: &ks, key: k);
+  atomic f = &h[k] {
+    set f^ = move v0;
+  }
+  atomic e = &h[k], es = &h2[ks] {
+    match &e^ {
+      Some(value: kept) => {
+        if 0_u64 < es^.len {
+          set es^[0_u64] = None<Box<u64>>();
+        }
+        set seen = kept^.inner;
+      }
+      None() => {
+      }
+    }
+  }
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let got = probe();
+  let code = cvt.wrap::<u64, u8>(got);
+  return std::process::exit_status(code: code);
+}

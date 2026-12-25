@@ -1,0 +1,21 @@
+struct Hold<T: drop> {
+  x: T;
+  n: u64;
+}
+
+fn look<T: drop>(old: Hold<T>, fresh: Hold<T>) -> result: u64 pure {
+  let r = &old.n;
+  let n = r^;
+  set old = move fresh;
+  return n;
+}
+
+fn probe() -> result: u64 pure {
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let got = probe();
+  let code = cvt.wrap::<u64, u8>(got);
+  return std::process::exit_status(code: code);
+}

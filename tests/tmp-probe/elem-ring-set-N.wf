@@ -1,0 +1,28 @@
+fn some(v: u64) -> result: Option<Box<u64>> pure {
+  let made = box_new::<u64>(value: v);
+  return Some<Box<u64>>(value: move made);
+}
+
+fn probe() -> result: u64 pure {
+  let w = ring_new::<Option<Box<u64>>, 4>();
+  let e0 = some(v: 3_u64);
+  place_back(window: &w, value: move e0);
+  let e1 = some(v: 4_u64);
+  place_back(window: &w, value: move e1);
+  let seen = 0_u64;
+  match &w[0_u64] {
+    Some(value: kept) => {
+      set w[0_u64] = None<Box<u64>>();
+      set seen = kept^.inner;
+    }
+    None() => {
+    }
+  }
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let got = probe();
+  let code = cvt.wrap::<u64, u8>(got);
+  return std::process::exit_status(code: code);
+}

@@ -1,0 +1,49 @@
+# Temporary (#2046): judges the probes of tests/tmp-probe under both rule sets
+# and runs the accepted ones, also under AddressSanitizer.
+name: tmp-probe-2046
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  verdicts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      WHITEFOOT_BUDGET_REPORT_ONLY: probe-draft
+      CARGO_PROFILE_GATE_LTO: "off"
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Judge under both rule sets
+        run: perl .github/run-check.pl probe-draft cargo test --manifest-path compiler/Cargo.toml --locked --offline --profile gate --lib driver::tests::tmp_probe::verdicts -- --exact --nocapture 2>&1 | grep -E 'PROBE|error|test result|warning: unused' -A3
+  runs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      WHITEFOOT_BUDGET_REPORT_ONLY: probe-build
+      CARGO_PROFILE_GATE_LTO: "off"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prepare
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          sh .github/host-toolchain.sh start
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+      - name: Build the compiler
+        run: perl .github/run-check.pl probe-build cargo build --manifest-path compiler/Cargo.toml --locked --profile gate --bin whitefootc
+      - name: Run the accepted programs that should be refused
+        run: |
+          sh .github/host-toolchain.sh wait
+          bin=$(find "$PWD/compiler/target" -name whitefootc -type f | head -1)
+          for f in tests/tmp-probe/*-N.wf; do
+            n=$(basename "$f" .wf)
+            "$bin" --check "$f" > /dev/null 2>&1 || continue
+            for mode in "" "--sanitize address"; do
+              if "$bin" $mode -o ./prog "$f" > out.txt 2>&1; then
+                code=0; timeout 20 ./prog > run.txt 2>&1 || code=$?
+                echo "RUN $n [$mode] exit $code"; head -6 run.txt
+              else echo "RUN $n [$mode] not built"; head -5 out.txt; fi
+            done
+          done
