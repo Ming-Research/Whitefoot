@@ -8,7 +8,8 @@ The runtime keeps one concurrent hash index in C, with 16-byte cells probed line
 - rejected: an agent proposed writing the index in Whitefoot source; the owner rejected it, because a lock-free index needs compare-and-swap and deferred reclamation, which Whitefoot could express only through the atomic fields and lock-free cells the shared-object design refuses.
 
 ### decision a-map-table-moves-cooperatively-when-half-full
-A table moves once half its cells are used: one writer makes the next table, writers that meet the move copy blocks into it, and the mover only reads the old table.
+A table moves once half its cells are used, writers that meet the move copying blocks; past a bounded wait for a held cell a mover lists the block's rest, which the map's next exclusive user moves.
+- replaced: Waiting in place for a held cell was on main; the overseer changed it for the owner, because a statement whose block had ended then waited for another's block before its context could go on.
 - rejected: an agent proposed a move that marks every cell it has moved; the owner rejected it, because a mover that only reads the old table took single-thread `grow` from about 9.5 to 12.6 million a second (data: `research/investigations/concurrent-map/DESIGN.md`).
 - rejected: an agent proposed that every writer crossing the threshold allocate its own next table; the owner rejected it, because at four threads each writer then cleared a fresh 128 MiB table, 1.4 to 2.3 s each (data: `research/investigations/concurrent-map/DESIGN.md`).
 
@@ -26,20 +27,16 @@ A writer that may make an absent entry present claims the first removed cell its
 - rejected: an agent proposed keeping an emptied key's cell and node as an entry with an empty slot until the next move; the owner rejected it, because the mover rather than the cell's lock would then free nodes, and every distinct missed key would hold a node until the next move.
 
 ### decision map-users-are-numbered-by-thread
-A table's users are the threads that run contexts, numbered by thread, and a statement keeps what it holds of a table in a record of its own frame.
+A table's users are the threads that run contexts; a statement's record in its frame keeps what it holds of a table and the user it entered as, which counts it until it leaves, on whatever thread.
 - replaced: A user per driver was on main; the owner changed it, because a displaced thread can still be inside a statement when its driver's role passes to a spare thread, so two threads would act as one user.
 - replaced: The one entry a driver thread kept for its running statement was on main; the owner changed it, because one statement may hold entries of several tables, or under several of its bindings, at once.
-- rejected: an agent proposed a user per context; the owner rejected it, because a statement holding entries never suspends, so it ends on the thread it began on.
+- rejected: an agent proposed a user per context; the owner rejected it, because a statement holding entries then never suspended, so it ended on the thread it began on.
 
 ### decision a-statement-out-of-patience-holds-the-whole-table
-A statement waiting for a held entry spins without parking; past 2^16 pauses it gives back any claim, holds the whole table, then locks its entry; whole-table holds go by ticket.
+A statement waiting for a held entry spins; past 2^16 pauses it gives back any claim, parks at the map's own lock to hold the whole table, then locks its entry; that lock grants in order.
+- replaced: Spinning at the whole table's turn, with holds served by ticket, was on main; the overseer changed it for the owner, because a block that never ends then used up the threads of every other context (data: `research/investigations/driver-handoff/DESIGN.md`).
 - rejected: an agent proposed a waiter mark beside an entry's cell, the unlocker handing the cell to a marked waiter; the owner rejected it, because a move gives that cell back and sends the waiter to compete in the next table, so a waiter's place does not survive the moves [WAIT-2] allows.
 - rejected: an agent proposed a writer that yields the processor while its key is locked; the owner rejected it, because one-key `update` at four threads stayed at 6 to 16 million a second, against about 24 with a doubling pause count (data: `research/investigations/concurrent-map/DESIGN.md`).
-
-### decision a-statement-holding-entries-borrows-a-handed-object
-A statement holding a table's entries that takes a shared object spins for it, and borrows a hold an unlock handed a parked context, giving it back when it ends.
-- rejected: an agent proposed parking inside the block; the owner rejected it, because the entry would stay held while other contexts on its driver spin for it.
-- rejected: an agent proposed that a context owed the object after a take-back reserve it when it next runs; the owner rejected it, because ordinary statements could still take the object before the owed context ran, and every hand-off had to stop while any context was owed.
 
 ### decision map-cell-arrays-come-from-the-host-on-huge-pages
 The index takes small blocks from the runtime's pool, and maps cell arrays of 2 MiB or more and entry chunks from the host, advising huge pages.
@@ -65,7 +62,7 @@ Under the draft, a write to a map owned, under its object's lock or held whole f
 
 ### decision a-map-scan-step-reads-only-the-current-table
 A `map_scan` step reads only the current table, keeps the keys whose position lies in its range and whose slot is not `None`, and writes nothing of the map.
-- rejected: an agent proposed a step that reads both tables or helps a move; the owner rejected it, because no move is under way when a step begins, reading the old table too would insert copied keys twice, and a reader may not help a move.
+- rejected: an agent proposed a step that reads both tables or helps a move; the owner rejected it, because no move was then under way when a step began, reading the old table too would insert copied keys twice, and a reader may not help a move.
 
 ### decision a-map-scan-step-sizes-its-work-by-fullness
 A `map_scan` step ends at once on a map with no `Some` entry, and otherwise passes about count keys or count times ten times the cells per live entry.
