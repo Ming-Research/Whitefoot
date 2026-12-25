@@ -390,42 +390,7 @@ fn judge_group(group: Group) -> GroupRecord {
     };
     let mut functions = Vec::new();
     let (mut summaries, mut summaries_again) = (Summaries::new(&program), Summaries::new(&program));
-    // Temporary (#1853): the seconds of each function named.
-    let probed = std::env::var("WF_GROWTH_ONLY").ok();
     for (id, body) in &group.bodies {
-        if let Some(only) = &probed {
-            let name = &body.function.name;
-            if only.split(',').any(|one| one == "all" || name == one || name.ends_with(&format!("::{one}"))) {
-                super::alone::counted::take();
-                super::super::derive::theory::counted::take();
-                facts::counted::take();
-                let began = std::time::Instant::now();
-                let judged = permissions(&program, body, &mut summaries);
-                let took = began.elapsed();
-                let verdicts = format!("{judged:?}");
-                println!("GROWTH permission {name} facts joined, placed, copied {:?}", facts::counted::take());
-                println!(
-                    "GROWTH permission {name} {:?} pairs {:?} walked and copied {:?} theory {:?}",
-                    took,
-                    judged.map(|judged| (judged.pairs.len(), judged.loops.len())).map_err(|failure| failure.0),
-                    super::alone::counted::take(),
-                    super::super::derive::theory::counted::take(),
-                );
-                #[cfg(test)]
-                println!(
-                    "GROWTH permission {name} reads compared {}",
-                    super::super::derive::search::take_pairs_compared()
-                );
-                #[cfg(test)]
-                println!("GROWTH permission {name} verdicts {:x}", {
-                    use std::hash::{Hash, Hasher};
-                    let mut hasher = std::hash::DefaultHasher::new();
-                    verdicts.hash(&mut hasher);
-                    hasher.finish()
-                });
-            }
-            continue;
-        }
         let before = Counts::so_far();
         let first = permissions(&program, body, &mut summaries);
         let counts = Counts::so_far().since(before);

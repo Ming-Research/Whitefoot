@@ -1,8 +1,8 @@
 //! Facts: what holds of values at each point. A match edge's selection, and
 //! each fact a source adds on an edge, holds wherever the edge dominates; at
 //! a join, a fact some arms end with enters once, under the arms that hold it
-//! ([`super::conditions`]); a loop header takes only what holds where the loop is entered, so
-//! no fact of a value one iteration computed reaches the next.
+//! ([`super::conditions`]); a loop header takes only what holds where the loop
+//! is entered, so no fact of a value one iteration computed reaches the next.
 //!
 //! Each block's entry facts are formed on demand in reverse postorder, up to
 //! the block asked for; a fact added in a block drops only the entries of the
@@ -679,40 +679,6 @@ impl State<'_> {
             self.cache.builds += 1;
         }
         Ok(())
-    }
-
-    /// Temporary (#1853): how many facts the entries hold, and how often the
-    /// largest repeats one fact under other guards.
-    #[cfg(test)]
-    pub(crate) fn fact_shape(&self) -> String {
-        fn under(fact: &Fact) -> (&Fact, usize) {
-            let (mut fact, mut depth) = (fact, 0);
-            while let Fact::Guarded { fact: inner, .. } = fact {
-                (fact, depth) = (inner.as_ref(), depth + 1);
-            }
-            (fact, depth)
-        }
-        let entries = &self.cache.entries;
-        let largest = entries.iter().max_by_key(|facts| facts.len()).map_or_else(Vec::new, FactChain::to_vec);
-        let mut kinds: BTreeMap<String, usize> = Default::default();
-        let mut bases: HashMap<&Fact, usize> = HashMap::new();
-        for fact in &largest {
-            let (base, _) = under(fact);
-            *bases.entry(base).or_default() += 1;
-            let text = format!("{base:?}");
-            *kinds.entry(text.split([' ', '(']).next().unwrap_or_default().to_owned()).or_default() += 1;
-        }
-        format!(
-            "facts blocks {} joins {} builds {} total {} largest {} of {} under guards, most repeats {}, deepest guard {}, {kinds:?}",
-            entries.len(),
-            self.cache.bounds.len(),
-            self.cache.builds,
-            entries.iter().map(FactChain::len).sum::<usize>(),
-            largest.len(),
-            bases.len(),
-            bases.values().max().unwrap_or(&0),
-            largest.iter().map(|fact| under(fact).1).max().unwrap_or(0),
-        )
     }
 
     /// Forms the facts where `block` begins, and so finds the arms its join

@@ -34,3 +34,7 @@ In the new checker, a read through the reference just written is defined as the 
 ### decision reference-places-have-no-ceiling
 The new checker puts no limit of its own on how many places a reference may name.
 - rejected: an agent proposed a ceiling past which a reference's places count as unknown; the architect rejected it for the owner, because it would refuse programs the draft accepts, and growth belongs to a language rule, not the checker.
+
+### decision points-share-one-chain-of-facts
+In the new checker, the facts at a point are a chain that continues another point's, so a join shares what its arms have in common and a copy of a state copies no fact.
+- rejected: an agent proposed keeping a whole list at each point and comparing lists by hash; the architect rejected it for the owner, because each join would still go through every fact and each added fact would copy its list (data: `research/investigations/checking-growth/README.md`).
