@@ -1,0 +1,40 @@
+name: tmp-lean-split
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  uses:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Lean
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+          echo "TREE=$(git rev-parse HEAD:proof)" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-Linux-${{ env.TREE }}
+          restore-keys: proof-times-Linux-
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: proof-lake-v2-Linux-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ env.TREE }}
+          restore-keys: proof-lake-v2-Linux-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Print the module times
+        run: |
+          echo "BEGIN times"; gzip -9c proof/whitefoot-times | base64 -w 4000; echo "END times"
+      - name: Print the declaration uses
+        working-directory: proof
+        run: |
+          time lake env lean --run ../research/investigations/test-economy/lean-declaration-uses.lean \
+            Whitefoot.OwnProofs.Interface Whitefoot.StateStatements Whitefoot.StateSources Whitefoot.Concurrency \
+            Whitefoot.Realizes Whitefoot.ConcurrencyLemmas Whitefoot.Rows Whitefoot.References Whitefoot.Interpreter \
+            Whitefoot.StateJoin Whitefoot.OwnProofs.Common > "$RUNNER_TEMP/uses"
+          wc "$RUNNER_TEMP/uses"
+          echo "BEGIN uses"; gzip -9c "$RUNNER_TEMP/uses" | base64 -w 4000; echo "END uses"
