@@ -113,7 +113,7 @@ does. Chapter 7's rows state no contract. #1891 removes it. -/
 def RowAloneSeparates [DecidableEq T] [ContractReads K] (prog : Prog T K) (states : String → Nat → OverlapAt T) :
     Prop :=
   ∀ f ∈ prog, ∀ i p q, rowApart f.boundary (states f.name i) p q = true →
-    rowApart { f.boundary with requires := [], ensures := [] } (states f.name i) p q = true
+    rowApart ({ f.boundary with requires := [], ensures := [] } : Boundary T K) (states f.name i) p q = true
 
 /-! ## The two views of a path -/
 

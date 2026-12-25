@@ -63,7 +63,7 @@ theorem entry_over (rows : rowsAgree bodies prog states vm = true) {fn j : Nat} 
 
 /-- A function's covers with its contract left out are its row's. -/
 theorem row_covers {self : Boundary T K} {o : OverlapAt T} {r : RPlace T} {write : Bool}
-    (h : ((comparedCovers { self with requires := [], ensures := [] }).any fun (w, c) =>
+    (h : ((comparedCovers ({ self with requires := [], ensures := [] } : Boundary T K)).any fun (w, c) =>
       (!write || w) && o.covers c r) = true) :
     ∃ e ∈ self.row, (write = true → e.cat = .writes) ∧ o.covers ⟨.refParam e.root, e.steps⟩ r = true := by
   obtain ⟨⟨w, c⟩, hc, says⟩ := List.any_eq_true.mp h
@@ -96,12 +96,12 @@ theorem apartGround_of_views (va : ViewsAgree tc pr bodies prog states vm) (alon
   have row := alone f listed (vm.node fn j) p q (by rw [name]; exact says)
   rw [name] at row
   have over : ∀ {r : RPlace T} {write : Bool} {x : String}, r.root = .refParam x →
-      ((comparedCovers { f.boundary with requires := [], ensures := [] }).any fun (w, c) =>
+      ((comparedCovers ({ f.boundary with requires := [], ensures := [] } : Boundary T K)).any fun (w, c) =>
         (!write || w) && (states (vm.name fn) (vm.node fn j)).covers c r) = true →
       ∃ e ∈ b.row, (write = true → e.cat = .writes) ∧
         ∀ w, (w = true → e.cat = .writes) → entryCovers tc (pr fn j) x w r e = true := by
     intro r write x root h
-    obtain ⟨e, he, cat, covers⟩ := row_covers h
+    obtain ⟨e, he, cat, covers⟩ := row_covers (self := f.boundary) h
     obtain ⟨root', y, hy, param, cat', steps⟩ := entry_over cl.rows hb hn hf he covers
     have eq : e.root = x := by
       rw [root] at root'
@@ -113,7 +113,7 @@ theorem apartGround_of_views (va : ViewsAgree tc pr bodies prog states vm) (alon
   unfold apartGround
   dsimp only
   refine Bool.and_eq_true_iff.mpr ⟨resolved, ?_⟩
-  have opened : ∀ x s, besideOpened { f.boundary with requires := [], ensures := [] }
+  have opened : ∀ x s, besideOpened ({ f.boundary with requires := [], ensures := [] } : Boundary T K)
       (states (vm.name fn) (vm.node fn j)) ⟨.refParam x, []⟩ ⟨.state s, []⟩ = true → (b.isRefParam x && b.atomicBinders.contains s) = true := by
     intro x s h
     unfold besideOpened at h
