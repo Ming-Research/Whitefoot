@@ -949,14 +949,16 @@ import Whitefoot.TypeProof.ArgumentProjection
 import Whitefoot.TypeProof.EntryRows
 import Whitefoot.TypeProof.EntryVisits
 import Whitefoot.TypeProof.EntryReports
-import Whitefoot.TypeProof.EntryComposition
+import Whitefoot.TypeProof.ActualCells
+import Whitefoot.TypeProof.Composition
+import Whitefoot.TypeProof.ScopeCongruence
 import Whitefoot.TypeProof.RequestCoverage
 import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
 import Whitefoot.TypeProof.Typing
 import Whitefoot.TypeProof.Roots
 import Whitefoot.TypeProof.RootBoundary
-import Whitefoot.TypeProof.RootReceivers
+import Whitefoot.TypeProof.IntegerReceivers
 import Whitefoot.TypeProof.RootProjection
 import Whitefoot.TypeProof.RootRows
 import Whitefoot.TypeProof.ValueSources
@@ -1098,6 +1100,7 @@ import Whitefoot.TypeProof.BoundaryScopes
 import Whitefoot.TypeProof.BoundarySlots
 import Whitefoot.TypeProof.BoundaryTypes
 import Whitefoot.TypeProof.ViewSources
+import Whitefoot.TypeProof.CallArguments
 import Whitefoot.TypeProof.SourceTokens
 import Whitefoot.TypeProof.ConstNames
 import Whitefoot.StuckOwners
