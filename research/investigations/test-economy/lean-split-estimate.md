@@ -1,0 +1,86 @@
+# Would splitting the most edited Lean files shorten the builds? (2026-12-24, item 2040)
+
+Since 2026-12-23 six files of `proof/Whitefoot/` were changed by up to 17
+merges each: `OwnProofs/Interface`, `StateStatements`, `StateSources`,
+`Concurrency`, `Realizes` and `ConcurrencyLemmas`. Each has 463 to 1,011 of
+the 1,436 modules behind it. This record estimates what moving their
+declarations into smaller files would save. It is exploratory: no criterion
+was written before the readings.
+
+**Result.** A split into two files each saves 2.7% to 5.4% of the module
+seconds the merges rebuild, and 2.1% to 3.1% when merges that landed together
+are counted as one build. One file for every declaration, which nobody would
+keep, saves 5.5% to 9.6%. The files are not split.
+
+## Method
+
+The replay takes the 117 merges to main from 2026-12-23 to `700caefa6` that
+change `proof/`, applies the set of modules each changed to the import graph
+of `700caefa6`, and follows the reverse imports. Each reached module counts
+the seconds of main's kept timings for that tree (7,509 s in all, each module
+at least 1 s). The rebuilds of today's graph are therefore larger than the
+ones that happened. The sum over four processors agrees with the clock: the
+median merge rebuilds 4,048 module seconds, about 1,010 s, and the formal
+builds of those days mostly took 700 to 1,500 s.
+
+The declarations each module uses come from the elaborated terms in main's
+kept build ([run 51738841495](https://github.com/Ming-Research/Whitefoot/actions/runs/51738841495),
+whose probe is in commit `19e450833`). A declaration that a tactic only
+unfolds leaves no trace in a term, so this misses uses and gives the upper
+end of each saving. The lower end also counts a use wherever a module's
+source has the last part of a declaration's name, over six letters long,
+which finds some that are not there. A merge changed a declaration when its
+text, comments aside, differs between the merge and its first parent.
+
+In the split graphs a module imports the parts whose declarations it uses,
+and the files' own imports. "Two files" puts the declarations that more than
+450 modules reach, and all they use, in one file and the rest in another.
+Cuts at 300 and 600 save about the same or less. The [data](lean-split-estimate-2026-12-24.tsv)
+has a row for each merge, with the seconds of each graph (`terms` is the upper
+end, `names` the lower).
+
+## Savings
+
+| Graph | Module seconds | Saved | Median merge (s) |
+| --- | ---: | ---: | ---: |
+| As it is | 485,641 | | 4,048 |
+| The six files' changes cost nothing | 436,394 | 10.1% | 3,945 |
+| One file for every declaration of the six | 439,071 to 459,135 | 5.5% to 9.6% | 3,940 to 3,968 |
+| Two files for each of the six | 459,332 to 472,418 | 2.7% to 5.4% | 3,940 to 4,029 |
+| Two files for `Concurrency` and `ConcurrencyLemmas` alone | | 1.0% to 3.6% | 3,945 to 4,035 |
+
+Four to 14 of the 117 merges would save over 1,000 module seconds with two
+files each, nearly all of them edits of the two concurrency files. Splitting
+`StateStatements` and `StateSources` saves 0.1% each at best, `Realizes` 1.2%
+and `Interface` 1.6% or 1.7%.
+
+Merges within four minutes of the one before are one lot of the engine or
+near it. The 117 make 71 such groups, whose joint rebuilds come to 354,417
+module seconds against 485,638 one by one. Two files each (cut at 300) save
+2.1% to 3.1% of that.
+
+## Why so little
+
+The six files' changes seldom are what makes a merge's rebuild wide. 63 of
+the 117 merges change one of them, and most of these also change a definition
+that as many modules import, such as `Interpreter` (1,220 modules behind it),
+`Modules.View` (1,341), `PropertyTable` (1,238), `Contract` (1,201) or
+`References` (1,014). And what a merge changes in the six is mostly what the
+others are built on: of `Concurrency`'s and `ConcurrencyLemmas`'s
+declarations, the ones the ownership proofs reach are also edited.
+
+## Imports nothing uses
+
+435 of the 5,307 imports supply no declaration that the importing module
+uses. Dropping them all and importing directly what modules below then lack
+would save 5.0% at best, and with one file for every declaration of the six
+9.4% to 14.3%. Dropping only the widest one near these files, that of
+`ConcurrencyLemmas` in `ConcurrencyProof/MemberLineage/Locality`, saves
+nothing, since modules below it use `ConcurrencyLemmas` through other
+imports. This was not tried in a build either.
+
+## Limits
+
+No split was built. The estimate covers three days of proof work and says
+nothing of edits of another kind. The C objects and the shared library that a
+changed definition relinks are left out of every row.
