@@ -413,8 +413,28 @@ theorem way_step (law : LawfulCells tc) {gone : List Place} {W q d : Place} (bes
         exact Nat.lt_irrefl _ lt
     · exact same h.symm
 
+omit [DecidableEq Ty] in
+/-- A part of a root holds an owned value where it holds one. -/
+theorem owned_part {q : Place} {i : Nat} (full : s.holds (q.below [i]) = true) :
+    ∃ w, s.get? (q.below [i]) = some (.owned w) := by
+  obtain ⟨r, path⟩ := q
+  obtain ⟨j, rest, eq⟩ : ∃ j rest, path ++ [i] = j :: rest := by cases path <;> exact ⟨_, _, rfl⟩
+  have at_ : (⟨r, path⟩ : Place).below [i] = ⟨r, j :: rest⟩ := by rw [← eq]; rfl
+  rw [at_] at full ⊢
+  obtain ⟨v, get⟩ := Option.isSome_iff_exists.mp full
+  cases root : s.root? r with
+  | none => simp [Store.get?, root] at get
+  | some h =>
+    cases h with
+    | ref | range => simp [Store.get?, root] at get
+    | owned a =>
+      have get' := get
+      simp only [Store.get?, root] at get'
+      obtain ⟨w, _, eq⟩ := Option.map_eq_some_iff.mp get'
+      exact ⟨w, get.trans (congrArg some eq.symm)⟩
+
 /-- A place resolved, at the type written or at a descriptor word, from a
-selection whose places are on the way to it exists and holds a value, where it
+selection whose places are on the way to it exists and holds an owned value, where it
 is at or under no place of `gone`, and it is under a root of theirs: what `K`
 says of their roots it says of its root. At the type written it fits that
 type. -/
@@ -425,7 +445,7 @@ theorem place_there (law : LawfulCells tc) {c : Ctx Ty} (cells : c.tc = tc) {act
       .deref ∉ (writtenSteps c p).2 → ∀ d ∈ z.places, d.covers W = true → K d.root ∧ OnWay tc s rt gone W d)
     (fresh : RowEdit.fresh c val entry s rt act refs p = some sel) (mem : W ∈ sel.places)
     (typed : RowEdit.editTyped c s rt acc p = true) :
-    K W.root ∧ s.placeExists W = true ∧ s.holds W = true ∧
+    K W.root ∧ s.placeExists W = true ∧ s.holds W = true ∧ (∃ w, s.get? W = some (.owned w)) ∧
       ((∀ i, p.steps.getLast? ≠ some (.measure i)) → ∀ t, c.body.placeTy c.tc p = some t →
         holdsFitExcept c.tc s t W gone = true) := by
   subst cells
@@ -489,11 +509,12 @@ theorem place_there (law : LawfulCells tc) {c : Ctx Ty} (cells : c.tc = tc) {act
             obtain ⟨under, way⟩ := goods ⟨T, hT⟩ q (List.mem_singleton_self q) above
             rcases way with good | ⟨Z, v, placed, good, over, ne, low⟩
             · have there := word_there good (free above) hS known
-              exact ⟨under, there.1, there.2, fun nm => (nm i last).elim⟩
+              exact ⟨under, there.1, there.2, owned_part there.2, fun nm => (nm i last).elim⟩
             · rcases cover_one low with back | rfl
               · exact (ne (covers_antisymm over back)).elim
               · obtain ⟨there, fit⟩ := FormedFit.good_at good placed
-                exact ⟨under, there, RowHeldFit.holds_of_fit fit (free low), fun nm => (nm i last).elim⟩
+                have full := RowHeldFit.holds_of_fit fit (free low)
+                exact ⟨under, there, full, owned_part full, fun nm => (nm i last).elim⟩
           | elems b es => simp [selStep] at one
         · cases one
       · cases one
@@ -515,7 +536,8 @@ theorem place_there (law : LawfulCells tc) {c : Ctx Ty} (cells : c.tc = tc) {act
         · exact good
         · exact (ne (covers_antisymm over low)).elim
       obtain ⟨there, fit⟩ := FormedFit.good_at good ta
-      refine ⟨under, there, RowHeldFit.holds_of_fit fit (free (ov_covers_refl W)), fun _ t' ht' => ?_⟩
+      obtain ⟨w, get, _⟩ := holdsFit_get fit (free (ov_covers_refl W))
+      refine ⟨under, there, RowHeldFit.holds_of_fit fit (free (ov_covers_refl W)), ⟨w, get⟩, fun _ t' ht' => ?_⟩
       obtain rfl := Option.some.inj (ht.symm.trans ht')
       exact fit
 
@@ -847,8 +869,8 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : KeyWidths} {val : Valuatio
         rcases inside with h | h | h <;> exact word rfl _ _ h
       | _ => simp [hs] at inside
 
-/-- The access of a written place itself is at a place that exists and holds a
-value, where it is at or under no place of `gone`, and the value fits the type
+/-- The access of a written place itself is at a place that exists and holds an
+owned value, where it is at or under no place of `gone`, and the value fits the type
 written. -/
 theorem place_itself (law : LawfulCells c.tc) {val : Valuation} {entry : Store} {acc : Access} {prior : List RowEvent}
     (ground : Ground c s rt act (boundSoFar act prior) gone acc.place p)
@@ -857,7 +879,7 @@ theorem place_itself (law : LawfulCells c.tc) {val : Valuation} {entry : Store} 
     {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option KeyRead}
     (held : accessHeld c val entry s rt act prior acc ⟨kind, locs, mark, some p, key⟩ = true) :
     (OwnOrigin c s act (boundSoFar act prior) p acc.place.root ∧ s.placeExists acc.place = true ∧
-      s.holds acc.place = true) ∧
+      s.holds acc.place = true) ∧ (∃ w, s.get? acc.place = some (.owned w)) ∧
       ((∀ i, p.steps.getLast? ≠ some (.measure i)) → ∀ t, c.body.placeTy c.tc p = some t →
         holdsFitExcept c.tc s t acc.place gone = true) := by
   simp only [accessHeld] at held

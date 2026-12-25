@@ -1121,6 +1121,8 @@ import Whitefoot.OwnProofs.EventCut
 import Whitefoot.OwnProofs.AccessAdmission
 import Whitefoot.OwnProofs.EntryWrites
 import Whitefoot.OwnProofs.EventAccesses
+import Whitefoot.OwnProofs.BindingEvents
+import Whitefoot.OwnProofs.PlaceWrites
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops
 import Whitefoot.OwnProofs.RowStops

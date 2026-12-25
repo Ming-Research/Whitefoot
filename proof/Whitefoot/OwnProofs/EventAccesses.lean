@@ -323,8 +323,8 @@ theorem plain {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Op
     rwa [written_none through] at this
   · cases held
 
-/-- An access of the place itself is of a place that is there, whose value fits
-the type written. -/
+/-- An access of the place itself is of a place that is there, whose value is
+an owned one and fits the type written. -/
 theorem itself {kind : AccessKind} {mark : Bool} {key : Option KeyRead}
     (under : ∀ l ∈ resolve (d.after pre) p, underRow d.R.tc (d.R.pr d.fn d.j) d.b.row (kind != .read) l = true)
     {acc : Access} {dests : List Place}
@@ -334,6 +334,7 @@ theorem itself {kind : AccessKind} {mark : Bool} {key : Option KeyRead}
       acc ⟨kind, resolve (d.after pre) p, mark, some p, key⟩ = true) (beside : ∀ g ∈ K, g.covers acc.place = false) :
     (OwnOrigin d.context d.store d.f.act (boundSoFar d.f.act d.events) p acc.place.root ∧
       d.store.placeExists acc.place = true ∧ d.store.holds acc.place = true) ∧
+      (∃ w, d.store.get? acc.place = some (.owned w)) ∧
       ((∀ i, p.steps.getLast? ≠ some (.measure i)) → ∀ t, d.b.placeTy d.R.tc p = some t →
         holdsFitExcept d.R.tc d.store t acc.place K = true) := by
   obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched
@@ -468,6 +469,25 @@ theorem operand_ready {b : AState Ty} {x : Arg Ty} (clean : (FirstEvent.argStep 
 
 end Operand
 
+/-- What an operand takes, one of its accesses consumes. -/
+theorem taken_access {kw : KeyWidths} {c : Ctx Ty} {a : AState Ty} {l : List (Arg Ty)} {y : String}
+    (taken : y ∈ l.flatMap (takes c)) : ∃ sa ∈ l.flatMap (RowTail.argAccesses kw c a), sa.kind = .consume ∧
+      Strikes sa y := by
+  obtain ⟨z, hz, taken⟩ := List.mem_flatMap.mp taken
+  cases z with
+  | ref q => cases taken
+  | own u =>
+    cases u with
+    | lit v => cases taken
+    | use q m =>
+      cases m with
+      | bare => cases taken
+      | move =>
+        have own : ownRoot c q = some y := by simpa [takes] using taken
+        obtain ⟨root, _, plain⟩ := RowTail.ownRoot_some own
+        exact ⟨⟨.consume, resolve a q, false, some q, none⟩, List.mem_flatMap.mpr ⟨_, hz,
+          List.mem_append_right _ (List.mem_singleton_self _)⟩, rfl, q, RowEditEvents.resolve_own own, root, plain⟩
+
 /-- An operand judged after others is as the boundary left it, but for the
 bindings those took. -/
 theorem operand_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : KeyWidths → Nat → List (SAccess Ty)}
@@ -512,8 +532,7 @@ theorem operand_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Ke
     parts, fun y cap => ⟨?_, fun taken => ?_, by simp⟩⟩
   · obtain ⟨s, hs, i, hi, z, found, rfl⟩ := cap
     exact named.syms s hs i hi z found
-  · obtain ⟨z, hz, taken⟩ := List.mem_flatMap.mp taken
-    have one : (evAccesses oneRead d.context (d.after pre) 0 e) =
+  · have one : (evAccesses oneRead d.context (d.after pre) 0 e) =
         l.flatMap (RowTail.argAccesses oneRead d.context (d.after pre)) ++
           ((x :: r).flatMap (RowTail.argAccesses oneRead d.context (d.after pre)) ++ rest oneRead 0) := by
       rw [made, hx, List.flatMap_append, List.append_assoc]
@@ -531,23 +550,8 @@ theorem operand_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Ke
         | use q m =>
           obtain rfl := Option.some.inj hp
           cases m <;> exact List.mem_append_left _ hsb
-    cases z with
-    | ref q => cases taken
-    | own u =>
-      cases u with
-      | lit v => cases taken
-      | use q m =>
-        cases m with
-        | bare => cases taken
-        | move =>
-          have own : ownRoot d.context q = some y := by simpa [takes] using taken
-          have sits : (⟨.consume, resolve (d.after pre) q, false, some q, none⟩ : SAccess Ty) ∈
-              RowTail.argAccesses oneRead d.context (d.after pre) (.own (.use q .move)) :=
-            List.mem_append_right _ (List.mem_singleton_self _)
-          have strikes : Strikes (⟨.consume, resolve (d.after pre) q, false, some q, none⟩ : SAccess Ty) y := by
-            obtain ⟨root, _, plain⟩ := RowTail.ownRoot_some own
-            exact ⟨q, RowEditEvents.resolve_own own, root, plain⟩
-          exact I.captured one mem later (List.mem_flatMap.mpr ⟨_, hz, sits⟩) rfl strikes.hit cap
+    obtain ⟨sb, sits, consumes, strikes⟩ := taken_access (kw := oneRead) (a := d.after pre) taken
+    exact I.captured one mem later sits consumes strikes.hit cap
 
 /-- Each access of an event's operands goes on. -/
 theorem operands_go (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : KeyWidths → Nat → List (SAccess Ty)}

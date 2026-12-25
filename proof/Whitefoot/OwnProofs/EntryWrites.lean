@@ -198,12 +198,13 @@ theorem state_open (S : CutRow.Standing d pre) {o : ObjId} {ts : List (Loc Ty)} 
     exact List.mem_singleton_self _
 
 /-- At a boundary, a part of a map that a location under the row names for a
-write has an entry's type. -/
-theorem entry_write (S : CutRow.Standing d pre) (B : d.Boundary pre) {l : Loc Ty}
+write has an entry's type. The write is matched in a store `now` after the
+boundary, which still binds what the boundary bound to a reference variable. -/
+theorem entry_write (S : CutRow.Standing d pre) (B : d.Boundary pre) {now : Store}
+    (refs : ∀ x, d.b.isRef x = true → now.root? (.binding d.f.act x) = d.store.root? (.binding d.f.act x)) {l : Loc Ty}
     (binder : ∀ y, l.known.root = .state y → y ∈ d.b.atomicBinders)
     (under : underRow d.R.tc (d.R.pr d.fn d.j) d.b.row true l = true) {W : Place}
-    (conc : concretizesB d.R.tc (d.R.val d.m d.f) (formationStore d.m.store d.store d.f.act l.known.root) d.f.act l W =
-      true)
+    (conc : concretizesB d.R.tc (d.R.val d.m d.f) (formationStore d.m.store now d.f.act l.known.root) d.f.act l W = true)
     (live : ∀ y, W.root = .binding d.f.act y → y ∈ (d.after pre).live)
     (src : ∀ o, W.root = .state o → ∃ ts, StateLanding.Src S.row.toRowRun ts [] o) {u : Ty}
     (address : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) W = some u)
@@ -211,7 +212,7 @@ theorem entry_write (S : CutRow.Standing d pre) (B : d.Boundary pre) {l : Loc Ty
     (parent : d.store.get? ⟨W.root, W.path.dropLast⟩ = some (.owned (.keyed m))) : ReturnWrites.Entry d.R.tc u := by
   have part := EntriesTyped.typed_of_address address full
   rcases WriteSource.location_source S.row.toRowRun
-    (st := formationStore d.m.store d.store d.f.act l.known.root) under conc
+    (st := formationStore d.m.store now d.f.act l.known.root) under conc
     (fun name eq => by rw [eq]; exact RowTail.rootSel_formationStore _ _ _ _) with
     ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, _, root⟩ | ⟨y, o, known, root, ks, bound⟩
   · have write := WriteSource.entry_place mem writes hz
@@ -231,8 +232,10 @@ theorem entry_write (S : CutRow.Standing d pre) (B : d.Boundary pre) {l : Loc Ty
     rw [root]
     exact live_fit B.live (live y root) own
   · rw [known] at bound
+    have bound : now.root? (.binding d.f.act y) = some (.ref ⟨.state o, []⟩ ks) := bound
     obtain ⟨_, src⟩ := src o root
-    have opened := state_open S src (binder y known) (binder_before S (binder y known) bound)
+    have opened := state_open S src (binder y known)
+      (binder_before S (binder y known) ((refs y (binder_ref d (binder y known))).symm.trans bound))
     obtain ⟨T, _, _, top, fit⟩ := S.open_at opened
     refine root_entry (fun c eq => by rw [root] at eq; cases eq) (by rw [root]; exact top) ?_ part deep parent
     rw [root]
