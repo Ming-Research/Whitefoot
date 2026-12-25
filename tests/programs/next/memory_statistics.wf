@@ -16,8 +16,8 @@ fn seen_at_run(value: u64) -> result: u64 pure {
 fn measure_box(meter: &MemoryMeter) -> result: u64 writes(meter) {
   let cell = box_new::<u64>(value: 73_u64);
   let observed = std::process::heap_in_use(meter: meter);
-  let held = seen_at_run(value: cell.inner);
-  if held == 73_u64 {
+  let content = seen_at_run(value: cell.inner);
+  if content == 73_u64 {
     return observed;
   } else {
     return 0_u64;
