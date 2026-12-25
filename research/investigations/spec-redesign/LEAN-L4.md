@@ -2383,14 +2383,15 @@ statements read of code:
   - after the step the activation's values fit their types as conjuncts 1, 3
     and 4 of the invariant say (`fitsAfter`, `fitsIn`), but at the place the
     step's control writes later (`Control.pendingDest`);
-  - a return carries a value exactly where its node's return has one
-    (`controlMatches`), and the value fits the function's declared result
-    type (`Body.result`, `retFits`);
+  - a return carries one value for each source its node's return has
+    (`controlMatches`), and each value fits the declared result of its place
+    in the list (`Body.results`, `retFits`);
 - every creation carries the derived walk of its type as a function
   (`CreationsWalkTheirType`), which the fixtures' lowering is proved to meet
   (`lowering_creationsWalkTheirType` in `proof/Fixtures/LoweringWalks.lean`,
   through `RowFinishes`: every control a row can finish with);
-- the entry takes no parameter (`entryTakesNothing`);
+- the entry takes no parameter (`entryTakesNothing`) and has at most one
+  result (`entryReturnsOne`);
 - each step carries the captured symbols of a frame's valid references
   (`CapturesKept`). A frame waiting throughout keeps every symbol. For a
   first frame or a caller newly waiting, `CapturesCarried` relates the
@@ -16024,9 +16025,10 @@ in a step of its own (`discardPhase`), where the parameters give the releases
   (REF-1), so after one the parameter's own binding no longer gives the target
   the first two rules speak of.
 - **Several results.** The rows give one value for each declared result, as
-  chapter 9 asks. Chapter 7's bodies name at most one result and
-  `controlMatches` compares a return's values with it, so a function with
-  several results realizes no body. #1891 owns this.
+  chapter 9 asks. Chapter 7's bodies list the results, and `controlMatches`
+  compares a return's values and a call's destinations with them in order
+  ([#1891](LEAN-L4/1891.md)). The entry has at most one (`entryReturnsOne`,
+  #2017).
 
 **What stays open.** Every other program (#1225), the constructs
 `controlMatches` does not admit (#1876, #1889, #1890), and bodies read off

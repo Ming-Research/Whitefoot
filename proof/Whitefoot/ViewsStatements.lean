@@ -22,7 +22,7 @@ condition of acceptance.
 
 - `agree`: the views describe one program. The reading of a program (#762)
   proves it of the two views it gives.
-- `calls` and `rows`: the program is within the limit #1891 removes.
+- `calls` and `rows`: the program is within the limit #2018 and #2047 remove.
 - `read`: each call is a written one chapters 4, 6 and 8 accept (#762).
 - `events`: every other event is typed (#762), and the places a formation or
   a selection through a reference selects are formed (#508).
@@ -49,7 +49,7 @@ structure ViewPremises {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K
 
 /-- The conjuncts of `RealizesProgram` that no judgment of the two views
 gives: the bodies' form and names, the entry, each step of a running frame,
-what the store owes to two places held apart (`CutEntriesApart`, #1891 and
+what the store owes to two places held apart (`CutEntriesApart`, #2018 and
 #814), what the host gives (`HostValuesFit`), and what a run keeps. #1225 owes the entry's node with the steps. -/
 def RealizesRest {C P T : Type} [Code C P] [DecidableEq T] (c : C) (env : Env) (tc : TypeCells T)
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))

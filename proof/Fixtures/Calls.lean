@@ -94,7 +94,7 @@ theorem returnsHeld_retAll {P : Type} (rs : List Held) : ReturnsHeld rs (retAll 
 /-- The fixture's types. `record` is a record that supplies every step but
 an unknown descendant, each of which selects another such record, the type of
 the probes' reference parameters, whose rows name steps of every kind. The
-last four carry invariants (`FTy.invariants`). -/
+last five carry invariants (`FTy.invariants`). -/
 inductive FTy where
   | u8
   | u64
@@ -105,17 +105,19 @@ inductive FTy where
   | record
   | mark
   | marks
+  | holder
   | headed
   | cursor
   deriving DecidableEq, Repr
 
 /-- The invariants the fixture's types carry: `mark` declares
 `m.value == 0` of its value `m`; `marks`, a run of `mark`, carries it of each
-element; `headed` declares `m.items[0].value == 0`; and `cursor` declares
+element, and `holder` of its field `first`; `headed` declares `m.items[0].value == 0`; and `cursor` declares
 `m.items[m.at].value == 0`. -/
 def FTy.invariants : FTy → List (Lifted FTy)
   | .mark => [⟨[], .mark, 0, declared (.name "m")⟩]
   | .marks => [⟨[(0, .index .mark)], .mark, 0, declared (.name "m")⟩]
+  | .holder => [⟨[(0, .field "first" .mark)], .mark, 0, declared (.name "m")⟩]
   | .headed => [⟨[], .headed, 0, declared (.index (.field (.name "m") "items") (.lit 64 false 0))⟩]
   | .cursor => [⟨[], .cursor, 0, declared (.index (.field (.name "m") "items") (.field (.name "m") "at"))⟩]
   | _ => []
@@ -645,6 +647,10 @@ def besideCall (callee : Boundary FTy Clause) (first second : CodePath) (facts :
 -- The invariant a parameter's own type declares, which reads `value` alone.
 #guard !besideCall (besideInvariant .mark .mark) (loc "x") (loc "x")
 #guard besideCall (besideInvariant .mark .record [ent .writes "other" [.field "count"]]) (loc "x") (loc "x")
+-- The invariant of a part of the referent reads `first.value`, and nothing
+-- of another part.
+#guard !besideCall (besideInvariant .holder .mark) (loc "x") (loc "x" [.field "first"])
+#guard besideCall (besideInvariant .holder .mark) (loc "x") (loc "x" [.field "left"])
 -- What a result's type carries is read through no reference parameter.
 #guard besideCall (besideInvariant .record .record (results := [.mark])) (loc "x") (loc "x")
 #guard (footprint (besideInvariant .record .record (results := [.mark, .marks])) [par "a", par "b"]).isEmpty

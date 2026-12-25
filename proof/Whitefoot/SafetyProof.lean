@@ -23,7 +23,8 @@ records (#762). Three things stand between them.
    relation itself admits no overlapped run (#1890), no self-tail transfer
    (#1889), no start of a host function (#1896), and no closing of a shared
    handle and no creation of a frozen object or a one-word cell (#1899). The
-   witness takes only a program within the limit of `ViewPremises` (#1891).
+   witness takes only a program within the limit of `ViewPremises` (#2018,
+   #2047).
 2. The rows give no step for the forms `StopOwner.unmodeled` lists, with the
    item that owes each. Whole programs need two that #1848 owes. No row makes
    a tail transfer for `return musttail f(..)`. None calls a function whose

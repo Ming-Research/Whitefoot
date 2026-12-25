@@ -710,7 +710,9 @@ or disjoint. The first is the part of
 a write [EXEC-3], that a run needs: an argument consuming a place another
 argument reads or names leaves that argument, or the callee through it, a
 place that holds no value, an update's target included, whose old value its
-first argument takes [OP-12]. The second is [OP-11]'s exclusion of a possible
+first argument takes [OP-12]. It also compares a reference argument whose
+parameter the callee's row does not name, which EFF-5 does not; #2047 takes
+that out. The second is [OP-11]'s exclusion of a possible
 ancestor exchanged with its descendant: a first write above the second target
 would remove the place the second write goes to. It is a premise of `RealizesProgram`. Where
 chapter 9's view describes the same program (`ViewsAgree`), the first follows
@@ -1645,8 +1647,8 @@ of a realized step (`parameterStateApart`). L4's
 `RowStep` stops before positions and window parts. L6's `comparedCovers`
 also includes requirement reads and finer paths, so `apartGround_of_views`
 takes that the row alone holds the two places apart (`RowAloneSeparates`,
-#1891) and what the store owes to the covering entries (`CutEntriesApart`,
-#1891 and #814). -/
+#2018) and what the store owes to the covering entries (`CutEntriesApart`,
+#2018 and #814). -/
 def apartGround (tc : TypeCells Ty) (pr : Query Ty → Bool) (b : Body Ty)
     (val : Valuation) (st : Store) (act : ActId) (p q : RPlace Ty) : Bool :=
   let row := b.row

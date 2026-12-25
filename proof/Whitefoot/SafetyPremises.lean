@@ -101,7 +101,7 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   field: `reached_of_realizes` proves it with the count of handles, from the
   rebuilt `RealizesProgram`, `holds`, `constants`, `handles`, `quiet`, `walks`
   and `starts`. In `CutEntriesApart`, #814 owes that the compared paths' places
-  do not overlap, and #1891 that both select and neither covers the other's
+  do not overlap, and #2018 that both select and neither covers the other's
   range base. The relation admits no overlapped run (#1890), self-tail transfer
   (#1889) or start of a host function (#1896), and no closing of a shared
   handle and no creation of a frozen object or a one-word cell (#1899), so it

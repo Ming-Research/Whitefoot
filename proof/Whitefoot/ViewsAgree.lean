@@ -19,9 +19,9 @@ its premises on a call's arguments compare a reference argument whole where
 the callee's row does not name it. So two judgments of a call are asked of
 coarser boundaries besides chapter 9's own (`coarseCallsOk`), and a program
 that passes chapter 9 and not these is outside what is proved.
-`Fixtures/TwoViews.lean` shows such calls. #1891 gives chapter 7's rows
-positions, after which neither limit is needed. A program with a function of
-several results is outside too (`signaturesAgree`), until #1891.
+`Fixtures/TwoViews.lean` shows such calls. #2018 gives chapter 7's rows
+positions, and #2047 takes the parameters a row does not name out of the
+comparison; after both, neither boundary is needed.
 -/
 
 namespace Kernel
@@ -104,7 +104,8 @@ def callsAll [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K) (st
 under the two coarser boundaries as well. An array passed twice whose callee
 writes one element and reads another, and a value moved beside a reference
 into it that the callee's row does not name, pass chapter 9 and fail this
-(`Fixtures/TwoViews.lean`). #1891 removes it. -/
+(`Fixtures/TwoViews.lean`). #2018 removes `cutCallOk`, and #2047
+`wholeCallOk`. -/
 def coarseCallsOk [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K) (states : String → Nat → OverlapAt T) :
     Bool :=
   callsAll prog states fun callee o kept site => cutCallOk callee o kept site && wholeCallOk callee o site
@@ -112,7 +113,7 @@ def coarseCallsOk [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K
 /-- The limit of what is proved of a function's reference parameters: where a
 function's row and contract hold two places apart (`rowApart`), its row alone
 does. Chapter 7's rows state no requirement and no invariant of a parameter's
-type. #1891 removes it. -/
+type. #2018 removes it. -/
 def RowAloneSeparates [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K) (states : String → Nat → OverlapAt T) :
     Prop :=
   ∀ f ∈ prog, ∀ i p q, rowApart f.boundary (states f.name i) p q = true →
@@ -485,7 +486,7 @@ answers hold apart: wherever two entries of chapter 7's row cover them, one a
 `writes` entry, or one covers the first and the second is a constant, both
 paths select and select nothing in common, not even the base of a range
 (`coveringPathsApart`). An entry of chapter 7's row ends before a position, so
-#1891 owes that both select and that neither selects the base of a range the
+#2018 owes that both select and that neither selects the base of a range the
 other selects; #814 owes that their places do not overlap, from part L4's
 `rowsApartHeld`. -/
 def EntriesApartAt (tc : TypeCells T) (pr : Query T → Bool) (b : Body T) (val : Valuation) (st : Store) (act : ActId)

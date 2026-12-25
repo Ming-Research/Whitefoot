@@ -7,7 +7,8 @@ import Whitefoot.Judgments
 Each altered pair of views is refused by the clauses of `viewsAgree` that
 speak of the alteration, and by no other. Each program of the second part agrees in both
 views and passes chapter 9, and is outside the limit (`coarseCallsOk`,
-`RowAloneSeparates`), which #1891 removes.
+`RowAloneSeparates`), which #2018 removes for rows with positions and for
+requirements, and #2047 for a parameter the callee's row does not name.
 -/
 
 namespace ViewsFixture
