@@ -225,12 +225,12 @@ private theorem read_keeps {r : StrandReach} {row next : Row P} {before after : 
 /-- Each cut in the read block has the incoming store and reference lookup. -/
 theorem read_prefix (d : RowRun C P Ty) {row : Row P} {s : Store}
     {origin : List RowEvent} (start : RowPrefix d.st.reach
-      (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s origin)
+      d.start d.m.store row s origin)
     (n : Nat) (reads : ∀ i < n, ∃ sa,
       (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses origin).length + i]? = some sa ∧
       sa.kind = .read) :
     ∀ k ≤ n, ∃ row' records, RowPrefix d.st.reach
-      (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row' s records ∧
+      d.start d.m.store row' s records ∧
       (RowEvent.accesses records).length = (RowEvent.accesses origin).length + k ∧
       boundSoFar d.f.act records = boundSoFar d.f.act origin := by
   intro k
@@ -502,8 +502,8 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
   let resultType := d.b.placeTy d.R.tc p
   have typed := d.reached.1
   unfold RealizesProgram at typed
-  have typeCheck := callsTyped_at typed.2.2.2.1 d.body (List.mem_of_getElem? d.atNode)
-    (show .pop p dest ∈ d.node.evs by rw [events]; simp)
+  have typeCheck := callsTyped_at typed.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole)
+    (d.mem_whole (show .pop p dest ∈ d.node.evs by rw [events]; simp))
   have someType : ∃ t, resultType = some t := by
     cases ht : resultType with
     | none => simpa [evTyped, ← show resultType = d.b.placeTy d.R.tc p from rfl, ht] using typeCheck.1
@@ -699,7 +699,7 @@ theorem rowPrefixWindows : RowPrefixWindows := by
     · intro name write e v cover _
       simpa [RPlace.extend] using cover
   exact ⟨fun pre s prior boundary p dest post events => take_agrees d.toRowRun pre p dest post events s prior boundary,
-    fun x => current x.before (StatesApart.at_access d x), current d.store (StatesApart.at_end d.toRowRun)⟩
+    fun x => current x.before (StatesApart.at_access d x), current d.store (StatesApart.at_boundary d d.finalBoundary)⟩
 
 end
 

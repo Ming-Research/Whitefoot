@@ -1598,7 +1598,7 @@ theorem passes_of {pre : List (Ev Ty)} {e : Ev Ty} {left right : List (SAccess T
 
 theorem clean_at {pre post : List (Ev Ty)} {e : Ev Ty} (events : d.node.evs = pre ++ e :: post) :
     (evStep d.context (d.captures pre).input e).2 = [] := by
-  have ok := event_not_rejected d.reached.1.1 (RowEditEvents.node_at d.toRowRun) pre e post events
+  have ok := event_not_rejected d.reached.1.1 d.nodeAtRow pre e _ (d.whole_split events)
   rw [← (d.capturePositions pre).2.2.1] at ok
   exact ok
 
@@ -1608,15 +1608,15 @@ theorem args_apart_at {pre post : List (Ev Ty)} {e : Ev Ty} (events : d.node.evs
   have args := d.reached.1.2.2.1
   unfold programArgsApart at args
   have hfn := (List.getElem?_eq_some_iff.mp d.body).1
-  have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
+  have hj := (List.getElem?_eq_some_iff.mp d.atWhole).1
   have af := List.all_eq_true.mp args d.fn (List.mem_range.mpr hfn)
   simp only [d.body] at af
   have aj := List.all_eq_true.mp af d.j (List.mem_range.mpr hj)
-  simp only [Realized.ins_of_stateAt d.body d.state, d.atNode, Option.bind_some, id] at aj
-  change nodeArgsApart d.context d.input d.node.evs = true at aj
-  rw [events] at aj
+  simp only [Realized.ins_of_stateAt d.body d.state, d.atWhole, Option.bind_some, id] at aj
+  change nodeArgsApart d.context d.input d.whole.evs = true at aj
+  rw [d.whole_split events] at aj
   rw [(d.capturePositions pre).2.2.1]
-  exact nodeArgs_split d.context pre d.input e post aj
+  exact nodeArgs_split d.context pre d.input e _ aj
 
 /-- OP-11's premise at an exchange: no possible pair of its targets overlaps
 (`exchangeTargetsApart`). -/
@@ -1637,13 +1637,7 @@ theorem access_claims (x : RowAccess d.toRowRun) :
     ∀ a value, RowEvent.access a value ∈ x.prior → a.claim = true →
       (value.bind Held.targets).isNone = true := by
   obtain ⟨tail, hm⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
-  have acts := d.toRowRun.stepChecks.1
-  simp only [stepActs, Bool.and_eq_true] at acts
-  intro a value mem hc
-  have all := List.all_eq_true.mp acts.1.1.1 _
-    (hm ▸ List.mem_append.mpr (.inl (List.mem_append.mpr (.inl mem))))
-  simp only [hc, Bool.not_true, Bool.false_or, Bool.and_eq_true] at all
-  exact all.1
+  exact fun a value mem => d.claims a value (hm ▸ List.mem_append.mpr (.inl (List.mem_append.mpr (.inl mem))))
 
 /-- The accesses of an event lie among those of the row. -/
 theorem event_accesses_le {pre post : List (Ev Ty)} {e : Ev Ty} (events : d.node.evs = pre ++ e :: post) :
@@ -1959,10 +1953,10 @@ theorem compare_at (d : RowContext C P Ty) {x : RowAccess d.toRowRun} {sa : SAcc
 /-- The row's final event boundary is the end of the row. -/
 private theorem final_boundary (d : RowContext C P Ty) : d.boundary d.node.evs d.store d.events := by
   refine ⟨List.prefix_refl _, d.toRowRun.access_count, ?_⟩
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+  refine execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result
     (fun u prior => ∃ row,
-      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u prior ∧
+      RowPrefix d.st.reach d.start d.m.store row u prior ∧
         execRow d.st.reach row u prior = .ok d.store d.events d.ctl)
     ⟨_, .entry, d.result⟩ ?_
   intro row u prior a added next t path move rest _
@@ -2157,7 +2151,7 @@ theorem boundaries_of (ob : Obligations d G)
       have hs := pf.2.2.2.1
       rw [count] at hs
       have start : d.snapshot 0 = some d.m.store :=
-        (RowPrefix.entry (r := d.st.reach) (start := Code.rowAt d.R.code d.f.point d.f.act)
+        (RowPrefix.entry (r := d.st.reach) (start := d.start)
           (initial := d.m.store)).storeBefore
       obtain rfl : s = d.m.store := Option.some.inj (hs.symm.trans start)
       have input : (d.captures []).input = d.input := (d.capturePositions []).2.2.1
@@ -2375,8 +2369,8 @@ theorem begin_alone {d : RowRun C P Ty} {pre post : List (Ev Ty)} {n : String} {
 theorem binder_mem {d : RowRun C P Ty} {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
     (only : d.node.evs = [.atomicBegin n p guard]) : n ∈ d.b.atomicBinders := by
   unfold Body.atomicBinders
-  exact List.mem_flatMap.mpr ⟨d.node, List.mem_of_getElem? d.atNode,
-    List.mem_filterMap.mpr ⟨.atomicBegin n p guard, by rw [only]; simp, rfl⟩⟩
+  exact List.mem_flatMap.mpr ⟨d.whole, List.mem_of_getElem? d.atWhole,
+    List.mem_filterMap.mpr ⟨.atomicBegin n p guard, d.mem_whole (by rw [only]; simp), rfl⟩⟩
 
 /-- The holder an atomic begin binds goes through its statement's root. -/
 theorem begin_holder (c : Ctx Ty) (a : AState Ty) (n : String) (p : RPlace Ty) (guard : List (RPlace Ty)) :
@@ -2473,7 +2467,7 @@ theorem begin_write (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {guard 
     simpa [bindingLoc, concretizesB, concretize, formationStore, rootSel, Sel.places, Loc.known] using conc
   · intro r
     have begin0 : d.snapshot 0 = some d.m.store :=
-      (RowPrefix.entry (r := d.st.reach) (start := Code.rowAt d.R.code d.f.point d.f.act)
+      (RowPrefix.entry (r := d.st.reach) (start := d.start)
         (initial := d.m.store)).storeBefore
     have within : 0 + (RowEvent.accesses x.prior).length ≤ (RowEvent.accesses d.events).length := by
       rw [d.toRowRun.access_count, shape]
@@ -2492,7 +2486,8 @@ theorem begin_state_type (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {g
     (only : d.node.evs = [.atomicBegin n p guard]) :
     ∃ o t, d.store.root? (.binding d.f.act n) = some (.ref ⟨.state o, []⟩) ∧
       d.b.decl? n = some (t, .ref) ∧ d.R.rootTy d.st.frames d.store (.state o) = some t := by
-  have acts := d.toRowRun.stepChecks.1
+  have begins : d.node.beginsAtomic = true := by simp [Node.beginsAtomic, only]
+  have acts := (d.toRowRun.asWhole begins).stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   obtain ⟨o, waiting, stored⟩ := atomic_control acts.2 only
   have shape : ∃ hdr nx, d.ctl = .atomicBegin o hdr nx := by
@@ -2508,7 +2503,7 @@ theorem begin_state_type (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {g
   obtain ⟨rest, frames⟩ := d.running.2.2.2.2.2
   have capture : beginCapture d.R.code d.m d.st = some (d.f, d.store, o) := by
     have r : execRow d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store [] =
-        .ok d.store d.events d.ctl := d.result
+        .ok d.store d.events d.ctl := (d.toRowRun.asWhole begins).ran
     unfold beginCapture
     rw [d.running.2.2.2.1, d.running.2.2.2.2.1, frames]
     simp only [r, hctl]
@@ -2519,7 +2514,7 @@ theorem begin_state_type (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {g
   obtain ⟨t, created, _⟩ := WalkOrder.objects d.reached.1 d.reached.2.2.1 o walk (same ▸ mem)
   have check := typed t created
   have stmt : statementAt d.R.prog d.R.nodeOf d.f = some (d.b, n, p) := by
-    simp [statementAt, d.point, d.body, d.atNode, only]
+    simp [statementAt, d.point, d.body, (d.toRowRun.asWhole begins).atNode, only]
   unfold beginAtType at check
   rw [stmt] at check
   simp only [Bool.and_eq_true, beq_iff_eq] at check
@@ -2563,7 +2558,8 @@ theorem begin_obligations (d : RowContext C P Ty) (G : TargetMap) : Obligations 
     have binders := binder_mem (d := d.toRowRun) only
     refine ⟨w, witness_moved hw paths.known paths.suffix wf ?_ ?_ ?_ (binder_untyped binders x.after) ?_ ?_⟩
     · intro q hq o
-      exact atomicSources_holder d.toRowRun.atomic_sources (by simp [Node.beginsAtomic, only]) member valid
+      have begins : d.node.beginsAtomic = true := by simp [Node.beginsAtomic, only]
+      exact atomicSources_holder (d.toRowRun.asWhole begins).atomic_sources begins member valid
         ((roots _).symm.trans hw.1.1) hq o
     · intro r hr
       exact rootTy_off_state d.R d.st.frames x.before x.after hr

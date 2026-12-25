@@ -240,8 +240,8 @@ theorem node_named (d : RowRun C P Ty) : ∀ e ∈ d.node.evs, SelectorIdentitie
   have formed := d.reached.1
   unfold RealizesProgram at formed
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := formed
-  exact (SelectorIdentities.bodyNamed names (List.mem_of_getElem? d.body)).events d.node
-    (List.mem_of_getElem? d.atNode)
+  exact fun e he => (SelectorIdentities.bodyNamed names (List.mem_of_getElem? d.body)).events d.whole
+    (List.mem_of_getElem? d.atWhole) e (d.mem_whole he)
 
 /-- The state before an event of the row keeps the identities of key sets
 apart from those of targets. -/
