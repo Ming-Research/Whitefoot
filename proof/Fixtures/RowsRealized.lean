@@ -2,6 +2,7 @@ import Lean
 import Std.Data.HashMap.Lemmas
 import Fixtures.Dedup
 import Fixtures.Provisional
+import Whitefoot.TypingWalk
 
 /-!
 # Part L2's own rows meet chapter 9's realization
