@@ -972,7 +972,7 @@ fn a_range_requirement_of_a_slice_follows_the_elements_a_row_moves() {
         probe(
             "d: &Slots<u64, 8>, s: &Slots<u64, 8>",
             "writes(d), writes(s)",
-            &format!("  requires d^.len == 3_u64;\n  requires s^.len == 2_u64;\n  requires forall low(k in 0_u64..{known}): d^[k] < 4_u64;"),
+            &format!("  requires d^.len == 3_u64;\n  requires s^.len <= 2_u64;\n  requires forall low(k in 0_u64..{known}): d^[k] < 4_u64;"),
             &format!("  append(destination: d, source: s);\n  let n = d^.len;\n  if {most} <= n {{\n    need(v: &d^[{slice}]);\n  }}"),
         )
     };

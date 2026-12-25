@@ -508,6 +508,13 @@ impl<'f> State<'f> {
         self.graph.innermost_loop(block.index())
     }
 
+    /// Whether `value` is the variant number of a value of a type with two
+    /// variants, as `Bool` is, so that it is one of them where it is not the
+    /// other.
+    pub(crate) fn tags_two(&self, value: ValueId) -> bool {
+        self.values.named(value) == Some(types::Named::Tag(2))
+    }
+
     /// The checked type a value is read at, where the table records one.
     pub(crate) fn type_of(&self, value: ValueId) -> Option<CheckedType> {
         self.values.ty(value)

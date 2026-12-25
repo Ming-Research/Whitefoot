@@ -14,6 +14,8 @@
 //!   as it is written.
 //! - [`points`] keeps integer points that answer for the theory step.
 //! - [`join`] records each join's bounds [STATE-4].
+//! - [`mod@basis`] is the weaker judgment that makes a condition decided and a
+//!   certificate redundant [DER-3]: the theory step alone, with no case.
 //! - [`shortcut`] is the decision on the part of a problem connected to its
 //!   goal, tried before the search of the whole problem; it changes which
 //!   work answers proved, never the outcome.
@@ -21,6 +23,7 @@
 //! A problem's two structural ceilings [DER-2] are the only bounds; nothing
 //! counts the derivation's work to select an outcome.
 
+pub(crate) mod basis;
 #[cfg(test)]
 pub(crate) mod census;
 pub(crate) mod instances;
@@ -48,13 +51,14 @@ use super::state::loops::CountedLoop;
 use super::state::values::{Condition, ValueId};
 use super::state::{Point, State, StateFailure};
 use crate::ir::IrBlockId;
+use basis::{Asked, Basis};
 use instances::{ATOMS, Ceiling, Clause, Reads};
 use literal::{Lin, Literal};
 use super::number::Num;
 use problem::{AtomKey, Former, Forming};
 use search::{Problem, Work};
 pub(crate) use shortcut::Shortcuts;
-use theory::{Theory, TheoryWork, Unit};
+use theory::{Tags, Theory, TheoryWork, Unit};
 
 /// The facts at one point of a state as the derivation forms them, shared by
 /// the obligations judged there one after another: each starts its problem
@@ -882,6 +886,59 @@ pub(crate) fn interval(
     Ok(theory.bounds(&units, &form, &mut TheoryWork::default()))
 }
 
+/// The one integer in `range` that `value` can be by its [`interval`], where
+/// `facts` hold but those numbered `out`, with the numbers of the facts that
+/// bound it so; `None` where it can be another or none.
+pub(crate) fn constant_with(
+    state: &mut State<'_>,
+    point: Point,
+    facts: &[Fact],
+    out: &Tags,
+    value: ValueId,
+    range: (i128, i128),
+) -> Result<Option<(Num, Tags)>, StateFailure> {
+    let mut former = Former::new(state, point).with_no_truths();
+    let form = former.lin(AtomKey::Value(value))?;
+    let mut owners = Vec::new();
+    for (number, fact) in facts.iter().enumerate().filter(|(number, _)| !out.contains(*number)) {
+        former.fact(fact)?;
+        owners.resize(former.problem.given.len(), Some(number));
+    }
+    former.open()?;
+    let mut units = units(&former.problem);
+    for (unit, owner) in units.iter_mut().zip(owners) {
+        unit.tags = owner.map(Tags::single).unwrap_or_default();
+    }
+    let at = |bound: &Num| Lin::constant(bound.clone());
+    units.push(Unit::given(Literal::at_most(&at(&Num::from(range.0)), &form)));
+    units.push(Unit::given(Literal::at_most(&form, &at(&Num::from(range.1)))));
+    let theory = Theory {
+        atoms: &former.problem.atoms,
+    };
+    let mut work = TheoryWork::default();
+    let Some((Some(low), Some(high))) = theory.bounds(&units, &form, &mut work) else {
+        return Ok(None);
+    };
+    if low != high {
+        return Ok(None);
+    }
+    // Each side rests on what refutes the values past it.
+    let one = Num::from(1);
+    let mut rests = Tags::default();
+    for past in [
+        Literal::at_most(&form, &at(&low.minus(&one))),
+        Literal::at_most(&at(&high.plus(&one)), &form),
+    ] {
+        let mut set = units.clone();
+        set.push(Unit::given(past));
+        let Some(side) = theory.contradiction(&set, &mut work) else {
+            return Err(StateFailure("a value past its interval is not refuted".to_owned()));
+        };
+        rests.union(&side);
+    }
+    Ok(Some((low, rests)))
+}
+
 /// Whether the facts that hold at `point` are contradictory by the theory
 /// step with no case tried [OP-18], over the problem an interval is read
 /// from, with the theory step's work: where they are, no interval is read
@@ -898,11 +955,9 @@ pub(crate) fn contradictory_with_no_case(state: &mut State<'_>, point: Point) ->
     Ok((contradictory, work))
 }
 
-/// Whether the basis at `point` decides `relation` [DER-3]: the theory step
-/// finds its negation contradictory with the facts that hold there with no
-/// case and the type ranges of the values they name, no definition opened.
-/// With no relation, whether the basis finds the state contradictory.
-#[cfg_attr(not(test), expect(dead_code, reason = "the redundancy judgments and the derivation's tests read the basis; the checker reads it through the fact sources' adapter"))]
+/// Whether the basis at `point` decides `relation` [DER-3], or with no
+/// relation, whether it finds the state contradictory.
+#[cfg(test)]
 pub(crate) fn basis(state: &mut State<'_>, point: Point, relation: Option<&Relation<ValueId>>) -> Result<bool, StateFailure> {
     let facts = state.facts(point)?;
     Ok(basis_with(state, point, &facts, relation)?.0)
@@ -910,34 +965,22 @@ pub(crate) fn basis(state: &mut State<'_>, point: Point, relation: Option<&Relat
 
 /// Whether the basis at `point`, these facts holding there, decides
 /// `relation` [DER-3], or with none finds the facts contradictory, with the
-/// theory step's work. The facts that decide a redundant judgment are a part
-/// of those at its point [DIAG-1].
+/// theory step's work.
 pub(crate) fn basis_with(
     state: &mut State<'_>,
     point: Point,
     facts: &[Fact],
     relation: Option<&Relation<ValueId>>,
 ) -> Result<(bool, TheoryWork), StateFailure> {
-    let mut former = Former::new(state, point);
-    for fact in facts {
-        former.fact(fact)?;
-    }
-    let negated = match relation {
-        Some(relation) => former.ways(relation, false)?,
-        None => vec![Vec::new()],
+    let asked = relation.map(Asked::Relation);
+    let Some((mut basis, ids)) = Basis::new(state, point, facts, asked.as_slice(), &mut |_, _, _| Ok(None))? else {
+        return Ok((false, TheoryWork::default()));
     };
-    former.ranges()?;
-    let given = units(&former.problem);
-    let theory = Theory {
-        atoms: &former.problem.atoms,
+    let decided = match ids.as_slice() {
+        [id] => basis.decides(*id),
+        _ => basis.contradictory(),
     };
-    let mut work = TheoryWork::default();
-    let decided = negated.into_iter().all(|alternative| {
-        let mut set = given.clone();
-        set.extend(alternative.into_iter().map(Unit::given));
-        theory.contradiction(&set, &mut work).is_some()
-    });
-    Ok((decided, work))
+    Ok((decided, basis.work))
 }
 
 /// What posed a goal, from its description: the variant of the relation or

@@ -210,7 +210,7 @@ fn certified(
             (judged.outcome, payload)
         }
         Ok(Certificate::Rejected(_)) => (Outcome::Open { undecided: Vec::new() }, None),
-        Ok(Certificate::Unsupported(why)) => return stop(walk, why),
+        Ok(Certificate::Unsupported { stage, why }) => return stop(walk, format!("{why}, {}", stage.words())),
         Err(NotPosed::Retired(retired)) => {
             return stop(walk, format!("a step written {retired:?}, which the draft's grammar does not admit"));
         }

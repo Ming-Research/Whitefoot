@@ -149,7 +149,7 @@ pub(crate) fn settled(
 ) -> Apart {
     if let Some(unformed) = unformed {
         return match outcome {
-            certificate::Outcome::Unsupported(why) => Apart::Gap(why),
+            certificate::Outcome::Unsupported { why, .. } => Apart::Gap(why),
             certificate::Outcome::Rejected(rejection) if fact_free(&rejection) => Apart::Rejected(rejection),
             _ => Apart::Unproved(unformed),
         };
@@ -157,7 +157,7 @@ pub(crate) fn settled(
     match outcome {
         certificate::Outcome::Holds => Apart::Holds,
         certificate::Outcome::Rejected(rejection) => Apart::Rejected(rejection),
-        certificate::Outcome::Unsupported(why) => Apart::Gap(why),
+        certificate::Outcome::Unsupported { why, .. } => Apart::Gap(why),
         certificate::Outcome::TargetNotDerived(_) => match first {
             Some(overlapping) => Apart::Rejects {
                 at: node.clone(),
