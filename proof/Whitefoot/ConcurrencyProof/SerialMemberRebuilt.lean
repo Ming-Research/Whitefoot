@@ -54,21 +54,22 @@ theorem root_none (same : s.observe ⟨r, []⟩ = t.observe ⟨r, []⟩) (none_ 
     rw [found] at shape
     cases shape
 
-/-- What a map's entry holds is a value of an entry. -/
-theorem entry_packs {w : Owned} (get : s.get? p = some (.owned w)) (entry : s.selectsEntry p = true) :
-    ∃ e, Sparse.pack (some w) = some e := by
+/-- A place takes the value it holds. -/
+theorem held_takes {w : Owned} (get : s.get? p = some (.owned w)) : s.takesAt p w = true := by
   obtain ⟨r, path⟩ := p
   rcases rel_nil_or_snoc path with h | ⟨q, i, h⟩
   · subst path
-    simp [Store.selectsEntry] at entry
+    simp [Store.takesAt, Store.selectsEntry]
   · subst path
-    simp only [Store.selectsEntry, (rel_snoc_last q i).2, Bool.and_eq_true] at entry
-    obtain ⟨entries, parent⟩ : ∃ e, s.get? ⟨r, q⟩ = some (.owned (.keyed e)) := by
-      have keyed := entry.2
-      unfold keyedRead at keyed
-      split at keyed
-      · exact ⟨_, by assumption⟩
-      · contradiction
+    by_cases keyed : ∃ e, s.get? ⟨r, q⟩ = some (.owned (.keyed e))
+    case neg =>
+      have none : keyedRead (s.get? ⟨r, q⟩) = none := by
+        unfold keyedRead
+        split
+        · exact (keyed ⟨_, by assumption⟩).elim
+        · rfl
+      simp [Store.takesAt, Store.selectsEntry, none]
+    obtain ⟨entries, parent⟩ := keyed
     obtain ⟨old, root, above⟩ := rel_get?_owned parent
     obtain ⟨old', root', here⟩ := rel_get?_owned get
     obtain rfl : old = old' := by simpa using root.symm.trans root'
@@ -80,22 +81,10 @@ theorem entry_packs {w : Owned} (get : s.get? p = some (.owned w)) (entry : s.se
       · rename_i w' eq
         rw [eq, part]
       · cases part
-    unfold Sparse.get at read
-    cases found : entries.find? i with
-    | none =>
-      rw [found] at read
-      obtain rfl := Option.some.inj read
-      exact ⟨_, rfl⟩
-    | some ps =>
-      rw [found] at read
-      cases ps with
-      | nil => simp [Sparse.unpack] at read
-      | vacant rest =>
-        obtain rfl := Option.some.inj read
-        exact ⟨_, rfl⟩
-      | full u rest =>
-        obtain rfl := Option.some.inj read
-        exact ⟨_, rfl⟩
+    have packs : (Sparse.pack entries.numbers i (some w)).isSome = true := by
+      rw [← read, Sparse.get, Sparse.pack_unpack]
+      rfl
+    simp [Store.takesAt, Store.selectsEntry, parent, keyedRead, packs]
 
 /-- What one store holds at a place can be put there in another, where the
 place exists and both tell alike whether it is a map's entry. -/
@@ -115,9 +104,10 @@ theorem put_held (live : s.placeExists p = true) (entry : s.selectsEntry p = t.s
         | owned v => exact ⟨v.at? (i :: l), by simp [Store.get?, root]⟩
         | _ => exact ⟨none, by simp [Store.get?, root]⟩
     rw [get]
-    obtain ⟨_, put⟩ := StorePut.putDefined (x := y) live fun w here sel => by
+    obtain ⟨_, put⟩ := StorePut.putDefined (x := y) live fun w here => by
       rw [here] at get
-      exact entry_packs get (entry.symm.trans sel)
+      simp only [Store.takesAt, entry]
+      exact held_takes get
     rw [put]
     rfl
 

@@ -310,7 +310,7 @@ def storeRootApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r : R
   st.roots.all fun (x, _) =>
     (a.place x).all (·.root != r) &&
       (st.formal? x).all fun d => (a.capture d).all fun h =>
-        (h.targets.getD [] ++ h.base.toList).all (·.root != r)
+        (h.targets.getD [] ++ (h.base.map RunBase.toPlace).toList).all (·.root != r)
 
 abbrev StoreRootApart {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (r : Root) : Prop :=
   storeRootApart st a r = true
