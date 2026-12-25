@@ -617,9 +617,10 @@ def HandsTyped [DecidableEq T] (tc : TypeCells T) (t : T) (ev : (Option Place ×
   (∃ q v, Passes ev reach store (q, .owned v) ∧ fitsTy tc t v = true) ∨
   ∃ why, ¬ L6Stuck why ∧ ∀ k, execRow reach (ev k) store [] = .stuck why
 
-/-- Owed by part L3 [TYPE rules]: in every execution, the value the
-evaluation at a match or at the forwarding construct gives its dispatch is a
-value of its operand's type, as chapter 7 judges a type's values (`fitsTy`).
+/-- Owed by part L3 [TYPE rules]: in every execution, where a strand runs its
+row next, the value the evaluation at a match or at the forwarding construct
+gives its dispatch is a value of its operand's type, as chapter 7 judges a
+type's values (`fitsTy`).
 The evaluation is the realization's (`Realization.operand`), which
 `NodeRealized` ties to the node's row. A premise over every reading of the
 row as an evaluation and a dispatch would be false wherever a run reaches
@@ -628,7 +629,8 @@ own (`Fixtures/DispatchValues.lean`). -/
 def ValuesWellTyped [DecidableEq T] [Code C P] (tc : TypeCells T) (c : C) (prog : Prog T K) (r : Realization T P)
     (env : Env) : Prop :=
   ∀ (m : Machine P) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T) (t : T),
-    Reaches c env (Machine.start c) m → st ∈ m.strands → st.frames.head? = some fr →
+    Reaches c env (Machine.start c) m → st ∈ m.strands → st.completed = false → st.pending = [] →
+    st.mode = .run → st.frames.head? = some fr →
     r.site fr.point = some (fn, i) → prog.fn? fn = some f → f.body = some b →
     i ≠ b.normalExit → i ≠ b.returnSink → operandType (b.node i) = some t →
     HandsTyped tc t (r.operand fr.point fr.act) st.reach m.store

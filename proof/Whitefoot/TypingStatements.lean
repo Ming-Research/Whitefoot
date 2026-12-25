@@ -1,4 +1,5 @@
 import Whitefoot.TypingWalk
+import Whitefoot.RowPoints
 import Whitefoot.Front
 
 /-!
@@ -67,6 +68,29 @@ inductive Hands {α : Type} (tc : TypeCells T) (ok : α → Prop) : Tape T → (
   | outside (tape : Tape T) (why : String) :
       stuckOwner why ≠ some .typing → Hands tc ok tape fun _ => .outside why
 
+/-- What a row's reads and consumptions give where it executes in a store is
+of the kinds of a tape, in order. -/
+def RowAnswers (tc : TypeCells T) (r : StrandReach) : Row P → Tape T → Store → Prop
+  | .read p k, κ :: tape, s =>
+    ∀ h, Access.defined { kind := .read, place := p.redirectBy r.redirect } s r.holding = true →
+      s.get? (p.redirectBy r.redirect) = some h → Kind.admitsAt tc κ h ∧ RowAnswers tc r (k h) tape s
+  | .consume p k u, κ :: tape, s =>
+    ∀ h s', Access.defined { kind := .consume, place := p.redirectBy r.redirect, updateTarget := u } s
+        r.writeHolding = true →
+      s.get? (p.redirectBy r.redirect) = some h → s.put (p.redirectBy r.redirect) none = some s' →
+      Kind.admitsAt tc κ h ∧ RowAnswers tc r (k h) tape s'
+  | .write p v n, tape, s =>
+    ∀ s', Access.defined { kind := .write, place := p.redirectBy r.redirect } s r.writeHolding = true →
+      s.put (p.redirectBy r.redirect) (some v) = some s' → RowAnswers tc r n tape s'
+  | _, _, _ => True
+
+/-- `RowAnswers` of a guard's test, for a statement that holds `holding`. -/
+def TestAnswers (tc : TypeCells T) (holding : List ObjId) : Test → Tape T → Store → Prop
+  | .read p k, κ :: tape, s =>
+    ∀ h, Access.defined { kind := .read, place := p } s holding = true → s.get? p = some h →
+      Kind.admitsAt tc κ h ∧ TestAnswers tc holding (k h) tape s
+  | _, _, _ => True
+
 /-- A walk over a tape finds no typing fault. -/
 def Walk.sound {α : Type} (w : Walk T α) (tape : Tape T) : Bool :=
   match StateT.run w tape with
@@ -74,16 +98,6 @@ def Walk.sound {α : Type} (w : Walk T α) (tape : Tape T) : Bool :=
   | _ => true
 
 end
-
-/-- A row can finish with a control, for some values of its reads. -/
-inductive Row.MayFinish {P : Type} (ctl : Control P) : Row P → Prop where
-  | read (p : Place) (k : Held → Row P) (h : Held) : MayFinish ctl (k h) → MayFinish ctl (.read p k)
-  | consume (p : Place) {mark : Bool} (k : Held → Row P) (h : Held) :
-      MayFinish ctl (k h) → MayFinish ctl (.consume p k mark)
-  | write (p : Place) (v : Held) (n : Row P) : MayFinish ctl n → MayFinish ctl (.write p v n)
-  | claim (p : Place) (u : Held → Option Held) (k : Held → Row P) (h : Held) :
-      MayFinish ctl (k h) → MayFinish ctl (.claim p u k)
-  | finish : MayFinish ctl (.finish ctl)
 
 /-! ## The types of rows -/
 
@@ -132,23 +146,23 @@ def TypedRowsEnd : Prop :=
         | .error e => e = .stops) →
       Hands tc (fun a => κ.admits tc a.2) tape (sourceOperand code pt act)
 
+/-- Every read of a reached row, and of the guard a strand waits at, gives a
+value of the kind chapter 7's view gives its place. `EventReadsTyped` (#1925)
+owes it. -/
+def ReadsTyped {T C P : Type} [DecidableEq T] [Code C P] (c : C) (env : Env) (tc : TypeCells T)
+    (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))
+    (runs : Nat → String → Bool) : Prop :=
+  ∀ (m : Machine P) (x : Strand P) (f : Frame P) (fs : List (Frame P)),
+    Reaches c env (Machine.start c) m → x ∈ m.strands → x.completed = false → x.pending = [] →
+    x.frames = f :: fs →
+    (x.mode = .run → ∃ fn j cx a node kw, nodeOf f.point = some (fn, j) ∧
+      nodeAt? tc bodies pr fn j = some (cx, a, node) ∧
+      RowAnswers tc x.reach (Code.rowAt c f.point f.act) (nodeTape kw cx (runs fn) a node) m.store) ∧
+    ∀ o h seen next, x.mode = .atomic o h seen next → h.words.length ≤ seen.length →
+      ∃ fn j cx a node kw, nodeOf f.point = some (fn, j) ∧ nodeAt? tc bodies pr fn j = some (cx, a, node) ∧
+        TestAnswers tc [o] (h.test (seen.map (·.1))) (guardTape kw cx (runs fn) a node) m.store
+
 /-! ## The form of rows -/
-
-/-- The points control reaches directly from a control: where its activation
-goes on, and the entry of each function, strand or member it enters. A
-return goes to the point its call gave. -/
-def Control.reaches {P : Type} : Control P → List P
-  | .call e _ _ next => [e, next]
-  | .tail e _ _ => [e]
-  | .start e _ _ next _ => [e, next]
-  | ctl => ctl.continuations ++ ctl.memberEntries
-
-/-- The points of a source's code its rows lead to from its entry, for some
-values of their reads. -/
-inductive SiteCode.Arrives (code : SiteCode) : SourcePt → Prop where
-  | entry : code.Arrives code.base.source.entryPt
-  | next (pt : SourcePt) (act : ActId) (ctl : Control SourcePt) (n : SourcePt) :
-      code.Arrives pt → (code.rowAt pt act).MayFinish ctl → n ∈ ctl.reaches → code.Arrives n
 
 /-- Whether a statement at a position is one its rows know beyond what the
 grammar derives: a delivery stands in a value initializer [GIVE-1]; a break
@@ -205,7 +219,7 @@ to is stuck for a reason of its form, nor is the guard of an atomic statement
 such a row begins. -/
 def FormedRowsEnd : Prop :=
   ∀ (code : SiteCode) (pt : SourcePt) (act : ActId),
-    SourceFormed code.base.params code.base.source → code.Arrives pt →
+    SourceFormed code.base.params code.base.source → Arrives code pt →
     RowEnds (fun _ => True) (fun why => stuckOwner why ≠ some .form) (code.rowAt pt act) ∧
     ∀ (o : ObjId) (h : Atomic) (n : SourcePt) (seen : List Held),
       (code.rowAt pt act).MayFinish (.atomicBegin o h n) →

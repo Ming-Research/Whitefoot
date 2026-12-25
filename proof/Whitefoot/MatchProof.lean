@@ -1,4 +1,5 @@
 import Whitefoot.CallStatements
+import Whitefoot.RowStops
 
 /-!
 # A covered match selects each value once (ERR-2), and what a typed dispatch excludes
@@ -300,56 +301,10 @@ theorem matchSelectsExactlyOne : MatchSelectsExactlyOne := by
 
 /-- A row each of whose ends that is not defined has a reason `out` admits
 is stuck for such a reason, or for one of the machine's own accesses. -/
-private theorem ends_stuck {ctl : Control P → Prop} {out : String → Prop} {row : Row P} (h : RowEnds ctl out row) :
-    ∀ {reach : StrandReach} {s : Store} {acc : List RowEvent} {why : String},
-      execRow reach row s acc = .stuck why → out why ∨ ¬ L6Stuck why := by
-  induction h with
-  | read p k _ ih =>
-    intro reach s acc why stuck
-    unfold execRow at stuck
-    simp only at stuck
-    split at stuck
-    · exact ih _ stuck
-    · cases stuck
-      exact Or.inr (by unfold L6Stuck; decide)
-  | consume p k _ ih =>
-    intro reach s acc why stuck
-    unfold execRow at stuck
-    simp only at stuck
-    split at stuck
-    · exact ih _ stuck
-    · cases stuck
-      exact Or.inr (by unfold L6Stuck; decide)
-  | write p v n _ ih =>
-    intro reach s acc why stuck
-    unfold execRow at stuck
-    simp only at stuck
-    split at stuck
-    · exact ih stuck
-    · cases stuck
-      exact Or.inr (by unfold L6Stuck; decide)
-  | claim p u k _ ih =>
-    intro reach s acc why stuck
-    unfold execRow at stuck
-    simp only at stuck
-    split at stuck
-    · split at stuck
-      · exact ih _ stuck
-      · split at stuck
-        · exact ih _ stuck
-        · cases stuck
-          exact Or.inr (by unfold L6Stuck; decide)
-    · cases stuck
-      exact Or.inr (by unfold L6Stuck; decide)
-  | outside why hw =>
-    intro reach s acc why' stuck
-    unfold execRow at stuck
-    cases stuck
-    exact Or.inl hw
-  | finish c hc =>
-    intro reach s acc why stuck
-    unfold execRow at stuck
-    cases stuck
+private theorem ends_stuck {ctl : Control P → Prop} {out : String → Prop} {row : Row P} (h : RowEnds ctl out row)
+    {reach : StrandReach} {s : Store} {acc : List RowEvent} {why : String}
+    (stuck : execRow reach row s acc = .stuck why) : out why ∨ ¬ L6Stuck why :=
+  (h.stuck stuck).imp_right ownership_not_l6
 
 variable {K C : Type} [Code C P] {c : C} {store : Store} {reach : StrandReach}
 

@@ -176,7 +176,7 @@ theorem at_match {i : Nat} {t : Cell} (h : operandType (body.node i) = some t) :
 
 /-- The premise, of every machine the program reaches. -/
 theorem valuesWellTyped : ValuesWellTyped cells code prog real {} := by
-  intro m st fr fn i f b t reached strand head site named hasBody _ _ operand
+  intro m st fr fn i f b t reached strand _ _ _ head site named hasBody _ _ operand
   have there := walk_reaches walked reached
   have site : (if fr.point.1 = 0 then some ("main", fr.point.2) else none) = some (fn, i) := site
   split at site
@@ -192,12 +192,15 @@ theorem valuesWellTyped : ValuesWellTyped cells code prog real {} := by
     exact handsByte_typed here
   · cases site
 
-/-- The run reaches the match, so the premise is not empty there. -/
+/-- The run reaches the match with the row to run next, so the premise is not
+empty there. -/
 theorem reached : ∃ (m : Machine Pt) (st : Strand Pt) (fr : Frame Pt), Reaches code {} (Machine.start code) m ∧
-    st ∈ m.strands ∧ st.frames.head? = some fr ∧ fr.point = (0, 1) := by
+    st ∈ m.strands ∧ st.frames.head? = some fr ∧ fr.point = (0, 1) ∧
+    st.completed = false ∧ st.pending = [] ∧ st.mode = .run := by
   have h : (match stepAt code {} (Machine.start code) (.strand []) with
       | some m => m.strands.any fun st => match st.frames.head? with
-        | some fr => decide (fr.point = (0, 1))
+        | some fr => decide (fr.point = (0, 1)) && !st.completed && st.pending.isEmpty &&
+          (match st.mode with | .run => true | _ => false)
         | none => false
       | none => false) = true := by decide +kernel
   split at h
@@ -205,13 +208,18 @@ theorem reached : ∃ (m : Machine Pt) (st : Strand Pt) (fr : Frame Pt), Reaches
     obtain ⟨st, mem, at_⟩ := List.any_eq_true.mp h
     split at at_
     · rename_i fr head
-      exact ⟨m, st, fr, Reaches.step _ m m _ step (Reaches.refl m), mem, head, of_decide_eq_true at_⟩
+      simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, List.isEmpty_iff] at at_
+      obtain ⟨⟨⟨point, live⟩, none'⟩, run⟩ := at_
+      refine ⟨m, st, fr, Reaches.step _ m m _ step (Reaches.refl m), mem, head, point, live, none', ?_⟩
+      split at run
+      · assumption
+      · cases run
     · cases at_
   · cases h
 
 theorem beforeFalse (values : Cell → Owned → Prop) : ¬ Before values code prog real {} := by
   intro h
-  obtain ⟨m, st, fr, run, mem, head, point⟩ := reached
+  obtain ⟨m, st, fr, run, mem, head, point, _⟩ := reached
   exact no_dispatch_reached h run mem head (fn := "main") (i := 1) (by simp [real, point]) main_named rfl rfl
 
 private theorem fits_cell {t : Cell} {x : Owned} : fitsTy cells t x = cells.scalar t x ∨ fitsTy cells t x = false := by
