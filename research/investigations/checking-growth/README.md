@@ -15,7 +15,11 @@ processors, so seconds give an order of magnitude and no comparison between
 runs. "Before" is main at `d044fed1f`; the runs are A 51742704012
 (`91a8572d3`), B 51743504120 (`4e0d66df1`), C 51744916265 (`790408dfa`),
 D 51746554771 (`21bd36185`) and, after the changes, E 51754556699
-(`1785e49f5`) and FINALRUN. The probe that made them is not on main. Its
+(`1785e49f5`) and F 51756892913
+(`250c9cb26`, with main at `8d1aee757`). E and F also run the program before
+the changes on the same runner, as "base", and compare the answers and the
+permission verdicts of every function of Firn, Halo and Snowghost: none
+differs. The probe that made them is not on main. Its
 programs are small; those a test keeps are generated there.
 
 ## Outcome

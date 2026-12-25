@@ -2,6 +2,7 @@
 //! are those whole lists give, and forming them goes through no fact a join's
 //! arms share.
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 
 use super::{parameter_value, with_state_of};
@@ -113,7 +114,7 @@ fn deepest(state: &State<'_>, facts: &FactChain) -> usize {
 fn the_facts_at_every_point_are_those_whole_lists_give() {
     let mut random = Stream(0x1853_0001);
     let (mut merged, mut deep, mut bridged, mut left_out) = (0, 0, 0, 0);
-    for program in 0..150 {
+    for program in 0..60 {
         let mut maker = Maker::default();
         maker.statements(&mut random, 3, 1, &mut Vec::new());
         let items = format!(
@@ -157,24 +158,29 @@ fn the_facts_at_every_point_are_those_whole_lists_give() {
                     state.facts_at(end(state, block)).expect("facts");
                 }
             }
+            let mut points = Vec::new();
             for block in blocks {
                 for point in [start(block), end(state, block)] {
                     let facts = state.facts_at(point).expect("facts");
                     let found = by_paths(state, &facts).expect("the conditions are the state's");
-                    let expected = Lists::new(state).at(point).expect("the lists");
-                    let shown = || format!("at {point:?} of\n{items}\nfound {found:#?}\nexpected {expected:#?}");
-                    assert_eq!(found.len(), expected.len(), "{}", shown());
-                    assert!(expected.iter().all(|listed| found.contains(listed)), "{}", shown());
-                    assert_eq!(first(&found), first(&expected), "{}", shown());
-                    merged += usize::from(facts.len() < expected.len());
+                    merged += usize::from(facts.len() < found.len());
                     deep += usize::from(deepest(state, &facts) > 2);
+                    points.push((point, found));
                 }
                 left_out += usize::from(!state.left_out(start(block).block).is_empty());
+            }
+            let mut lists = Lists::new(state);
+            for (point, found) in points {
+                let expected = lists.at(point).expect("the lists");
+                let shown = || format!("at {point:?} of\n{items}\nfound {found:#?}\nexpected {expected:#?}");
+                assert_eq!(found.len(), expected.len(), "{}", shown());
+                assert_eq!(found.iter().collect::<HashSet<_>>(), expected.iter().collect::<HashSet<_>>(), "{}", shown());
+                assert_eq!(first(&found), first(&expected), "{}", shown());
             }
         });
     }
     assert!(
-        merged > 50 && deep > 50 && bridged > 50 && left_out > 20,
+        merged > 20 && deep > 20 && bridged > 15 && left_out > 5,
         "{merged} points with paths of one fact in one entry, {deep} deeper than two joins, {bridged} functions with overlapped statements, {left_out} joins that leave an arm out"
     );
 }

@@ -54,7 +54,7 @@ fn descent(depth: usize, signature: &str, body: &str) -> String {
         let below = level - 1;
         let _ = write!(out, "struct S{level} {{\n  a: S{below};\n  b: S{below};\n}}\n\n");
     }
-    let _ = write!(out, "fn probe(s: &S{depth}, {signature} {{\n");
+    let _ = writeln!(out, "fn probe(s: &S{depth}, {signature} {{");
     for level in 1..=depth {
         let from = if level == 1 { "s".to_owned() } else { format!("p{}", level - 1) };
         let _ = write!(out, "  let p{level} = &{from}^.a;\n  if n > {level}_u64 {{\n    set p{level} = &{from}^.b;\n  }}\n");

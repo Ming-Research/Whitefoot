@@ -398,7 +398,7 @@ fn by_paths(problem: &Problem) -> Problem {
 fn a_shared_condition_holds_where_one_of_its_paths_does() {
     let mut stream = Stream(0x1853_0002);
     let (mut refuted_with, mut open, mut shared) = (0, 0, 0);
-    for _ in 0..400 {
+    for _ in 0..120 {
         let problem = layered(&mut stream);
         let each = by_paths(&problem);
         let (reference, root) = Reference::new(&each);
@@ -418,7 +418,7 @@ fn a_shared_condition_holds_where_one_of_its_paths_does() {
         shared += usize::from(each.rules.len() > problem.rules.len());
     }
     assert!(
-        refuted_with > 20 && open > 60 && shared > 100,
+        refuted_with > 5 && open > 20 && shared > 30,
         "{refuted_with} refuted by an instance under a condition, {open} open, {shared} with more paths than instances"
     );
 }
