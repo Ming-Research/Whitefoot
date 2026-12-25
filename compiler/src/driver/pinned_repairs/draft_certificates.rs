@@ -74,7 +74,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "RANGE-5",
         sentences: &[
             "]: UndischargedApart\n",
-            "\n  pair: the read `set cells^.inner[k] = cells^.inner[0_u64];` (line 8) and the write `set cells^.inner[k] = cells^.inner[0_u64];` (line 8) of another iteration\n",
+            "\n  pair: the read `cells^.inner[0_u64]` (line 8) and the write `set cells^.inner[k] = cells^.inner[0_u64];` (line 8) of another iteration\n",
             "\n  disposition: Unproved\n",
         ],
         // A control: the same loop reading its own element.
@@ -119,8 +119,8 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "PRF-1",
         sentences: &[
-            "]: UnprovedObligation\n",
-            "\n  disposition: Redundant\n",
+            "]: RejectedCertificate\n",
+            "\n  condition: the certificate is redundant\n  goal: the separation of the accesses of two iterations\n  disposition: Redundant\n",
             "\n  mechanical_fix: delete the certificate's steps, and a local invariant's braces with them, ending the invariant with `;`: the entering state decides the target without them\n",
         ],
         repaired: &[br#"fn fill(out: &[u64]) -> result: unit writes(out) contract {

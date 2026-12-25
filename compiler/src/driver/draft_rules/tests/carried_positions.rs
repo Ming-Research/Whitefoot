@@ -95,9 +95,7 @@ fn each(programs: &[(&str, &str, Want)]) {
 const KEPT: &str = "  let left = array_filled::<u8, 4097>(value: 0_u8);
   let right = array_filled::<u8, 4097>(value: 1_u8);
   let same = left == right;
-  for (
-    k in 0_u64..count
-  ) {
+  for (k in 0_u64..count) {
     if k < out^.len {
       set out^[k] = k;
     }

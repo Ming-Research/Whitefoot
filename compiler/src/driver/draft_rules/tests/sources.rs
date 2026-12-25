@@ -362,8 +362,11 @@ fn forward(n: u64, out: &[u64]) -> r: u64 writes(out) contract {
     .to_owned()
         + MAIN;
     let source = certified
-        .replacen("    k in 0_u64..n,\n    apart(i, j) {\n    }\n", "    k in 0_u64..n\n", 1)
-        .replacen("  for (\n", &format!("{UNLISTED}  for (\n"), 1);
+        .replacen(
+            "  for (\n    k in 0_u64..n,\n    apart(i, j) {\n    }\n  ) {\n",
+            &format!("{UNLISTED}  for (k in 0_u64..n) {{\n"),
+            1,
+        );
     assert!(!source.contains("apart"), "{source}");
     let (active, active_cited) = rejected(&source, RuleSet::Active);
     assert_eq!(active.kind_name(), Some("InvalidPostconditionReturn"), "{active}");
@@ -470,9 +473,9 @@ fn a_redundant_certificate_rejects_at_prf_1_under_the_draft_rules() {
     );
     let ((failure, _), decisions) = decisions(|| rejected(source, RuleSet::Draft));
     assert_eq!(failure.rule_id(), Some("PRF-1"), "{failure}");
-    assert_eq!(failure.kind_name(), Some("UnprovedObligation"), "{failure}");
+    assert_eq!(failure.kind_name(), Some("RejectedCertificate"), "{failure}");
     let text = format!("{failure}");
-    for field in ["[PRF-1]", "condition: ", "\n  disposition: Redundant\n"] {
+    for field in ["\n  condition: the certificate is redundant\n", "\n  goal: ", "\n  disposition: Redundant\n"] {
         assert!(text.contains(field), "{field:?} in {text}");
     }
     assert!(!text.contains("repair: "), "the repair is the mechanical fix alone: {text}");
@@ -588,9 +591,7 @@ const UNLISTED: &str = "  let left = array_filled::<u8, 4097>(value: 0_u8);
 fn kept(parameters: &str, row: &str, before: &str) -> String {
     format!(
         "fn kept({parameters}, out: &[u64], count: u64) -> result: unit {row} {{
-{before}{UNLISTED}  for (
-    k in 0_u64..count
-  ) {{
+{before}{UNLISTED}  for (k in 0_u64..count) {{
     if k < out^.len {{
       set out^[k] = k;
     }}
@@ -1366,16 +1367,16 @@ fn a_target_its_certificate_does_not_reach_rejects_at_rel_6_under_the_draft_rule
 fn a_rejected_certificate_is_ordered_among_the_other_failures() {
     let redundant = "  invariant small: i <= 9_u64 {\n    use (i <= 9_u64);\n  }\n";
     let subscript = "  let read = a^[i];\n";
-    for (body, rule) in [
-        (format!("{redundant}{subscript}"), "PRF-1"),
-        (format!("{subscript}{redundant}"), "OP-4"),
+    for (body, rule, kind) in [
+        (format!("{redundant}{subscript}"), "PRF-1", "RejectedCertificate"),
+        (format!("{subscript}{redundant}"), "OP-4", "UnprovedObligation"),
     ] {
         let source = format!(
             "fn probe(a: &Array<u8, 4>, i: u64) -> r: u8 reads(a) contract {{\n  requires i <= 9_u64;\n}} {{\n{body}  return read;\n}}\n{MAIN}"
         );
         let ((failure, _), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
         assert_eq!(failure.rule_id(), Some(rule), "{failure}");
-        assert_eq!(failure.kind_name(), Some("UnprovedObligation"), "{failure}");
+        assert_eq!(failure.kind_name(), Some(kind), "{failure}");
         assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
     }
 }

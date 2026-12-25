@@ -46,8 +46,8 @@ jobs:
           status=0
           perl .github/run-check.pl tmp-build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline $(echo "${{ matrix.args }}" | cut -d' ' -f1-$([ "${{ matrix.part }}" = ledger ] && echo 2 || echo 1)) --no-run
           sh .github/host-toolchain.sh wait || true
-          perl .github/run-check.pl tmp-test cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline ${{ matrix.args }} > "$RUNNER_TEMP/out" 2>&1 || status=$?
-          grep -E '^test .*FAILED|^test result|finished in' "$RUNNER_TEMP/out" || true
+          perl .github/run-check.pl tmp-test cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline ${{ matrix.args }} -- --nocapture > "$RUNNER_TEMP/out" 2>&1 || status=$?
+          grep -E '^test .*FAILED|^test result|finished in|^verdict ledger|unsupported$' "$RUNNER_TEMP/out" | cut -c1-600 || true
           sed -n '/^failures:/,$p' "$RUNNER_TEMP/out" | cut -c1-1500 | head -400
           exit $status
   before:
@@ -84,7 +84,7 @@ jobs:
             sed -n '/^failures:/,$p' "$RUNNER_TEMP/out" | cut -c1-700 | head -120
           done
           run tmp-test --test corpus conformance::adapter::ledger -- --nocapture > "$RUNNER_TEMP/out" 2>&1 || true
-          echo "== ledger"; grep -E 'FAILED|test result' "$RUNNER_TEMP/out" || true
+          echo "== ledger"; grep -E 'FAILED|test result|^verdict ledger|unsupported$' "$RUNNER_TEMP/out" | cut -c1-600 || true
           sed -n '/panicked/,$p' "$RUNNER_TEMP/out" | cut -c1-700 | head -120
   compare:
     needs: lint
@@ -155,7 +155,7 @@ jobs:
             (cd $side && perl .github/run-check.pl tmp-build cargo test --manifest-path compiler/Cargo.toml "${args[@]}" --locked --offline --lib --no-run)
             (cd $side && perl .github/run-check.pl tmp-compare cargo test --manifest-path compiler/Cargo.toml "${args[@]}" --locked --offline --lib "$test" -- "${flags[@]}") > "$RUNNER_TEMP/out" 2>&1 || status=$?
             echo "== $side"
-            grep -E 'TRIAL|the old and the new permission|(pairs|runs|loops):|test result|panicked|exit [0-9]' "$RUNNER_TEMP/out" | grep -v $'\t.*active: ' | cut -c1-1500 | head -150 || true
+            grep -E 'TRIAL|PAR-[12] old|the old and the new permission|(pairs|runs|loops):|test result|panicked|exit [0-9]' "$RUNNER_TEMP/out" | grep -v $'\t.*active: ' | cut -c1-1500 | head -150 || true
             grep -E $'(pair|loop): active|run of|run: |TRIAL certificate' "$RUNNER_TEMP/out" | sort > "$RUNNER_TEMP/$side.lines" || true
             wc -l "$RUNNER_TEMP/$side.lines"
           done

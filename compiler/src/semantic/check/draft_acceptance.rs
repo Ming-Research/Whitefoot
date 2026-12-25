@@ -517,7 +517,7 @@ impl TypeContext<'_> {
             location,
             kind: SemanticIssueKind::UnprovedObligation {
                 obligation: payload.obligation.clone(),
-                disposition: Some(disposition),
+                disposition,
                 mechanical_fix,
             },
             request: None,
@@ -684,11 +684,25 @@ impl TypeContext<'_> {
     /// PRF-2].
     fn certificate_issue(&self, rejection: &Rejection) -> Result<SemanticIssue, CheckStop> {
         let (rule, node) = certificate_rule(rejection);
+        let step = match rejection {
+            Rejection::Prf1(payload) => Some(payload),
+            Rejection::Prf2(_) => None,
+        };
+        let pending = step.and_then(|payload| payload.condition.pending());
+        let derivation = step.and_then(|payload| payload.derivation.as_ref());
         Ok(SemanticIssue {
             rule,
             location: self.declarations.node_location(node)?,
-            kind: SemanticIssueKind::UnprovedObligation {
-                obligation: rejection.payload(),
+            kind: SemanticIssueKind::RejectedCertificate {
+                step: step.and_then(|payload| payload.step.clone()),
+                condition: rejection.condition(),
+                binding: pending.map(|read| read.binding.clone()),
+                declared_at: pending.map(|read| read.declaration_text.clone()),
+                join: pending.map(|read| read.join_text.clone()),
+                goal: derivation.map(|derivation| derivation.goal.clone()),
+                residual: derivation
+                    .map(|derivation| derivation.residual.join(", "))
+                    .filter(|residual| !residual.is_empty()),
                 disposition: certificate_disposition(rejection),
                 mechanical_fix: rejection
                     .repair()

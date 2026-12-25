@@ -1411,13 +1411,35 @@ pub enum SemanticIssueKind {
         mechanical_fix: Option<String>,
     },
     /// An operation's domain [OP-17], a subscript's bounds [OP-4] or a
-    /// range formation's conjunct [REF-4] the new checker does not derive, or
-    /// a local invariant's certificate it rejects [PRF-1, PRF-2], cited only under the draft's rules [`crate::RuleSet::Draft`].
+    /// range formation's conjunct [REF-4] the new checker does not derive,
+    /// cited only under the draft's rules [`crate::RuleSet::Draft`].
     UnprovedObligation {
-        /// The obligation, spelled; a certificate's payload [PRF-1, PRF-2].
+        /// The obligation, spelled.
         obligation: String,
-        /// What the derivation found; none where a certificate fails a
-        /// condition that derives nothing, such as its count of steps.
+        /// What the derivation found.
+        disposition: DerivedDisposition,
+        /// The repair [DIAG-5].
+        mechanical_fix: String,
+    },
+    /// The certificate of a local invariant or of a counted loop's separation
+    /// the new checker rejects at its steps or as a whole [PRF-1, PRF-2],
+    /// cited only under the draft's rules [`crate::RuleSet::Draft`].
+    RejectedCertificate {
+        /// The step as written; none for the certificate as a whole and for a
+        /// step's name [PRF-2].
+        step: Option<String>,
+        /// The condition that fails.
+        condition: String,
+        /// The result a step reads before its join, its declaration and the
+        /// join, as written [REL-3].
+        binding: Option<String>,
+        declared_at: Option<String>,
+        join: Option<String>,
+        /// The goal of the derivation the condition asks for, and what is
+        /// left of it; none where the condition derives nothing.
+        goal: Option<String>,
+        residual: Option<String>,
+        /// What that derivation found.
         disposition: Option<DerivedDisposition>,
         /// The repair [DIAG-5].
         mechanical_fix: String,

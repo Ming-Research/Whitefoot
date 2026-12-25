@@ -15,29 +15,29 @@ program (a corpus case, or `firn`, `halo`, `snowghost` at the commits
 `.github/measure-programs.pin` names), its file where it has several, the
 function, the difference, the line of each statement (of a run, its first) and
 the cause. Rows equal in all of these are other instances or other places on one
-line. The counts below are of CI runs 51589615590 (corpus) and 51589615683 (the
-three programs) with main at `36f5d16e3`; the rows leave out a corpus judgment
+line. The counts below are of CI run 51706634388 with main at `9b3946593` and the
+rules of #1972 (last section); the rows leave out a corpus judgment
 repeated for another instance, so the corpus counts are a little larger.
 
 | | Both grant | Only the active | Only the new |
 |---|---:|---:|---:|
-| Corpus, pairs | 3,629 | 45 | 396 |
-| Corpus, loops | 192 | 3 | 38 |
-| Firn, pairs | 6,399 | 11 | 711 |
+| Corpus, pairs | 3,667 | 5 | 406 |
+| Corpus, loops | 195 | 2 | 38 |
+| Firn, pairs | 6,408 | 2 | 712 |
 | Firn, loops | 43 | 0 | 24 |
 | Halo, pairs | 3,077 | 0 | 296 |
 | Halo, loops | 19 | 0 | 10 |
-| Snowghost, pairs | 12,036 | 87 | 1,210 |
+| Snowghost, pairs | 12,120 | 3 | 1,213 |
 | Snowghost, loops | 223 | 0 | 32 |
 
 A run is counted where it is not inside one run of the other checker:
 
 | | Active's runs inside | Active's not inside | New's inside | New's not inside |
 |---|---:|---:|---:|---:|
-| Corpus | 2,500 | 78 | 2,473 | 359 |
-| Firn | 3,924 | 44 | 3,827 | 592 |
+| Corpus | 2,537 | 39 | 2,490 | 353 |
+| Firn | 3,935 | 33 | 3,831 | 587 |
 | Halo | 1,805 | 10 | 1,752 | 262 |
-| Snowghost | 6,879 | 133 | 6,686 | 1,020 |
+| Snowghost | 6,960 | 52 | 6,756 | 952 |
 
 ## Permissions only the active checker gives
 
@@ -47,32 +47,14 @@ verdict ledger; the corpus test
 
 | Cause | Pairs and loops | Belongs to |
 |---|---:|---|
-| `later-local-invariant`: the second statement is a local `invariant` whose proof needs what the first gives | 133 pairs | #1972, see below |
 | `needs-the-local-invariant-before`: the second needs the relation the first, a local `invariant`, states | 4 pairs | right to refuse: it is the second's obligation |
 | `outer-certificate`: the outer loop's separation rests on the first statement, so the outer loop is overlapped and the pair is not | 1 pair | right to refuse (`nested-layers-share-no-earlier-fact`) |
 | `key-set`: references into a map's entries across rounds, and Firn's `run_rename` and `run_copy` | 4 pairs | #1839 |
 | `formal-contract`: the fact is a formal contract's, which the new checker's sources do not form | 1 pair | #480 |
 | `two-operations`: [PAR-4] of the draft refuses it | 2 loops, corpus | paired in the ledger |
-| `two-accumulating-paths`: `overlapping_maps` adds to `cells[i]` and to `cells[i + 1]`; the new checker takes each path as a cell of its own | 1 loop, corpus | #1972 |
 
-The active checker judges a pair with the proofs erased, so a local `invariant`
-has nothing to refuse. The draft's [PAR-1] counts what each member owes, and an
-`invariant` owes its proof. Such a statement runs no instruction. In
-
-```
-let end = start + width;
-invariant bounded: end <= cells {
-  use width times (i + 1_u64 <= 3_u64);
-}
-let row = &values.inner[start..end];
-```
-
-both pairs are refused, and the run is cut in two. The new checker follows the
-draft; what passing over a proof would give is under "Proofs that run nothing"
-below.
-
-Causes of runs only the active checker gives: `later-local-invariant`,
-`key-set` and `formal-contract` as above for a pair inside the run;
+Causes of runs only the active checker gives: `key-set` and `formal-contract` as
+above for a pair inside the run;
 `rests-on-a-statement-further-back`, each adjacent pair is granted and a later
 statement needs a fact of one before those; `other-run-begins-earlier`, runs are
 formed greedily, and the new checker's begins earlier and ends elsewhere.
@@ -239,24 +221,57 @@ subscripts is granted; another row at one, an addend that reads the other cell a
 a plain write at one stay refused (run 51656391506).
 
 The draft's verdict on certificates, where it is not the one the draft front end
-gives while a function with a certificate keeps the active verdict (run
+gave while a function with a certificate kept the active verdict (run
 51653637678; no ordinary obligation of these functions fails):
 
-| Program | Now | Judged by the draft |
+| Program | Before #1972 | Judged by the draft |
 |---|---|---|
 | `par3-pos-certificate-over-ordered-runs`, `par3-pos-an-inner-invariant-separates-outer-iterations`, `share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object`, `range5-neg-nested-access-outer-element`, `range5-neg-order-changed-old-inverse` | rejected | accepted |
 | `par3-neg-each-iteration-rebinds-an-outer-reference` | accepted | rejected, [PAR-3] |
 | `share2-pos-binding-named-only-in-inactive-apart-use-one-object` | accepted | rejected, [PRF-1], redundant |
 | `08-scatter-slices` of `downstream-gaps` | unsupported | rejected, [PAR-3] |
 
-Each is the target a ready line of `../spec-redesign/T2-TARGETS.md` or
-`T7-TARGETS.md` records, but the last. That program separates `g^[r][c]` by row
+Each but the last is the target `../spec-redesign/T2-TARGETS.md` or
+`T7-TARGETS.md` recorded, and the verdict ledger now holds it. The last separates `g^[r][c]` by row
 and column together, which [OWN-7] does not do
 (`../shared-reference-targets/README.md`). The same loop holds its certificate
 with a condition on the row alone or on the column alone, and over one array at
 `8_u64 * r + c`. Snowghost has three functions with a certificate,
 `cascade_level`, `inherit_level` and `inherit_pseudos`, and all hold; Firn and
 Halo have none (run 51650556899).
+
+### What was settled, for #757
+
+The owner chose "local" on 2026-12-24. The draft, the new checker and the Lean
+model follow it, and the new checker judges every certificate. The rules a writer
+of `--par` code needs, all of the draft and none in force before the switch
+(#480):
+
+1. A local `invariant` in a statement or an iteration never keeps it from
+   overlapping, whatever its proof needs. What it states helps to prove a later
+   step safe only where it is proved with nothing an overlapped member before
+   gives. So `invariant small: x < 10_u64;` after the call that ensures it costs
+   nothing, and `set cells^[x]` that needs it waits for the call.
+2. Everything the statement executes must be proved safe without the members
+   before it, as before; so must the header invariants of the loops inside it and
+   their `apart` certificates.
+3. Where only a local `invariant` separates the iterations of an inner loop and
+   its proof needs the statement before that loop, the two statements overlap and
+   the inner loop's iterations do not.
+4. One iteration may add to two places of one array that may be the same cell, by
+   one operation. The two operations must be the same, neither addend may read the
+   other place, and neither write may be a plain one.
+5. A certificate that does not hold rejects the program. Two accesses are apart
+   only where one subscript of their paths alone is proved distinct: "row and
+   column are never both equal" proves nothing for `g^[r][c]`. One array at
+   `8_u64 * r + c` states the same table with one subscript.
+6. A certificate whose steps are not needed is rejected; delete the steps.
+
+Against main at `9b3946593` (run 51706634388) the new checker grants 51 more
+pairs and one more loop of the corpus, 10 more pairs of Firn, 87 of Snowghost and
+none of Halo. Every one of the pairs has a local `invariant` as a member or inside
+one, the loop is `overlapping_maps`, and no pair or loop it granted there is lost.
+Neighbouring statements that both execute are the row "local" of the table above.
 
 ## Reproduce
 

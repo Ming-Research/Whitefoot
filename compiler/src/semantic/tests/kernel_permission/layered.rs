@@ -242,7 +242,7 @@ fn a_local_invariant_the_call_before_proves_blocks_only_what_needs_it() {
         let shown = report(&functions, "alone");
         assert_eq!(pair(&functions, ("let one", second)) == "granted", expected, "{shown}");
         if !expected {
-            assert!(shown.contains("the bound of a subscript `cells^[x]`"), "{shown}");
+            assert!(shown.contains("the bound of a subscript `[x]`"), "{shown}");
         }
     }
 }

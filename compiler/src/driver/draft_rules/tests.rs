@@ -46,9 +46,7 @@ use crate::{
 const KEPT: &str = "  let left = array_filled::<u8, 4097>(value: 0_u8);
   let right = array_filled::<u8, 4097>(value: 1_u8);
   let same = left == right;
-  for (
-    spot in 0_u64..2_u64
-  ) {
+  for (spot in 0_u64..2_u64) {
     if spot < out^.len {
       set out^[spot] = spot;
     }

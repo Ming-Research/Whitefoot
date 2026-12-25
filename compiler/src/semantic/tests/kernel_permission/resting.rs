@@ -521,7 +521,7 @@ fn a_loop_whose_obligation_rests_on_its_header_invariant_is_not_granted() {
         ("      let v = data^[at];\n", "the bound of a subscript"),
         ("      let v = at + 1_u64;\n", "the domain of an operation"),
         ("      let v = need(at: at, most: data^.len);\n", "a requirement of a call"),
-        ("      invariant mid: at < data^.len;\n      let v = data^[at];\n", "the bound of a subscript `data^[at]`"),
+        ("      invariant mid: at < data^.len;\n      let v = data^[at];\n", "the bound of a subscript `[at]`"),
     ] {
         assert_rests(&looked(goal), "looked", reason);
     }
