@@ -111,7 +111,7 @@ theorem historyAfter_of_trace {hist : Array Event → σ.History} (reads : Reads
       refine .inr ?_
       have now := others q held act x same whole root last
       rw [root] at now ⊢
-      rw [before, after, (reads t act x).1, (reads t' act x).1, now]
+      rw [before, after, (reads t (.binding act x)).1, (reads t' (.binding act x)).1, now]
   · cases path : p.path.isEmpty with
     | false => exact .inl rfl
     | true =>
@@ -122,7 +122,7 @@ theorem historyAfter_of_trace {hist : Array Event → σ.History} (reads : Reads
         obtain ⟨⟨act, x, root⟩, valid⟩ := here held is owned (List.isEmpty_iff.mp path)
         refine .inr ?_
         rw [root] at valid ⊢
-        rw [after, (reads t' act x).1, valid]
+        rw [after, (reads t' (.binding act x)).1, valid]
 
 /-- The trace after a write of `v` at `p`, by a strand. -/
 theorem historyAfter_write {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) {st : State σ}
@@ -197,7 +197,7 @@ theorem historyLeft_of_trace {hist : Array Event → σ.History} (reads : ReadsT
     have now := valid_after_change last kind (fun _ _ _ h => nomatch h)
       (by simp [ArrivalAt.leaving, place]; first | exact other | exact fun e => other e.symm)
     rw [at_] at now ⊢
-    rw [before, after, (reads t act' y).1, (reads _ act' y).1, now]
+    rw [before, after, (reads t (.binding act' y)).1, (reads _ (.binding act' y)).1, now]
 
 end DescribeProof
 end Kernel

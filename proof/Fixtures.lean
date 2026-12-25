@@ -176,6 +176,7 @@ import Fixtures.ConcurrencyLemmas
 import Fixtures.CleanupTransfer
 import Fixtures.HandlePremises
 import Fixtures.DrainedSteps
+import Fixtures.DrainedStepsForms
 import Fixtures.DrainedStepsMore
 import Fixtures.CleanupMachines
 import Fixtures.ExchangeCounts
@@ -258,10 +259,10 @@ import Fixtures.DescribeCounterexamples
 import Fixtures.ReferenceCounterexamples
 import Fixtures.ArrivalMoments
 import Fixtures.RowActsInstances
-import Fixtures.RowPrefixes
 import Fixtures.UnreachedReads
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
+import Fixtures.RowPrefixes
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
 import Fixtures.ViewsCases

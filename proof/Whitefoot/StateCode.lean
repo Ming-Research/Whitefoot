@@ -39,9 +39,9 @@ binding recorded, as `withOwnership` reads both. Where part L4 gives the
 window-selection invalidations of [OP-10], this and `StaticValidityIsRefValid`
 are to name the same ones. -/
 def ReadsTrace (σ : StateSetting) (hist : Array Event → σ.History) : Prop :=
-  ∀ (t : Array Event) (act : ActId) (x : String),
-    σ.refValid (hist t) (.binding act x) = Kernel.refValid t (.binding act x) ∧
-      σ.rangeBinding (hist t) (.binding act x) = σ.withOwnership.rangeBinding t (.binding act x)
+  ∀ (t : Array Event) (r : Root),
+    σ.refValid (hist t) r = Kernel.refValid t r ∧
+      σ.rangeBinding (hist t) r = σ.withOwnership.rangeBinding t r
 
 /-- How the state at a point arises. -/
 inductive Into (σ : StateSetting) (P : Type) where

@@ -592,6 +592,16 @@ def DescribedBefore (src : SourceProgram) (env : Env) (prior : List (Machine Sou
 def RunsIn (m : Machine SourcePt) (s : StrandId) (act : ActId) : Prop :=
   ∃ st g callers, m.strand? s = some st ∧ st.mode = .run ∧ st.frames = g :: callers ∧ g.act = act
 
+/-- The trace after a row of strand `s` that ends the scopes of `gone` and
+leaves the releases `rel`, on the way to frame `f`: with the row's own events
+and the consumptions the strand owes of owners the state at the frame's point
+still has. -/
+def leftTrace (src : SourceProgram) (n : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) (r : StrandReach)
+    (store : Store) (events : List RowEvent) (gone : List Root) (rel : List (Place × (Owned → List ObjId))) :
+    Array Event :=
+  let left := (R.stateAt src (SPt.of f.point)).elim gone (endedIn · f.act gone)
+  (n.afterRow s store (events ++ owedConsumes r left rel)).trace
+
 /-- The trace `t` the arrivals on the way to frame `f` read, and the bindings
 `ends` that leave scope on that way: what the row the activation left its last
 point by did is in the trace, with the end of a call or a wait that followed;
@@ -613,9 +623,7 @@ def Moment (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine S
   ((∀ n earlier, (n :: earlier) <:+ prior → ∀ g, g.act = f.act → ¬ Ready n s g) ∧ t = m.trace ∧ ends = []) ∨
   ∃ n earlier g strand store events c, CallRow R src prior s f.act n earlier g strand store events c ∧
     match c with
-    | .scopeExit gone rel _ =>
-      let left := (R.stateAt src (SPt.of f.point)).elim gone (endedIn · f.act gone)
-      t = (n.afterRow s store (events ++ owedConsumes strand.reach left rel)).trace ∧ ends = gone
+    | .scopeExit gone rel _ => t = R.leftTrace src n s f strand.reach store events gone rel ∧ ends = gone
     | _ => ends = [] ∧ ∃ n' later, (n' :: later) <:+ (m :: prior) ∧ earlier.length < later.length ∧ RunsIn n' s f.act ∧
         (∀ x between, (x :: between) <:+ (m :: prior) → earlier.length < between.length →
           between.length < later.length → ¬ RunsIn x s f.act) ∧ t = n'.trace
@@ -655,7 +663,7 @@ def OnTheWay (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f)
 
 /-- A frame's arrival is reached from a run of its activation at `start`, by a
-way that reads the trace of its moment (`Moment`), the versions there follow
+way that reads the trace of its moment (`Moment`); the versions there follow
 the store, and the hidden slots hold what the run names. -/
 def ReachedFrom (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
     (f : Frame SourcePt) (start : SPt) : Prop :=
@@ -718,8 +726,8 @@ def ComparedCallsApart (w : Witness R) (src : SourceProgram) (env : Env) (m : Ma
 it is accepted, by a reading that is true of its records and under a trusted
 base that is correct; the laws of the setting and the soundness of the
 derivation; that the setting reads the validity of references of the trace
-(`validity`); and what the other chapters' statements take. `callsRead` says that
-chapter 9's boundaries are those of the source, one map giving each of its
+(`validity`); and what the other chapters' statements take. `callsRead` says
+that chapter 9's boundaries are those of the source, one map giving each of its
 types the setting's: without it EFF-5's judgment says nothing of the calls the
 symbolic code compares. `compared` is EFF-5's judgment in the store of each
 call (`ComparedCallsApart`) of an execution that reached no parallel group.

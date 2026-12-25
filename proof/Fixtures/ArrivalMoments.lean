@@ -151,11 +151,16 @@ structure Releases where
   deriving BEq, Repr
 
 /-- A step of an activation, from one of its points to the next, with the
-arrivals on the way, the last first. -/
+arrivals on the way, the last first. `leaving` has the arrivals `LeavesIn`
+speaks of, which are on no point: that after the edge's acts up to the roots
+that leave scope at its end, and that after each root. Of each it says whether
+the arrival counts the same references valid as the moment's trace does with
+the ends so far, and as it does without the ends. -/
 structure Step where
   text : String
   seen : List Seen
   releases : Option Releases
+  leaving : List (Bool × Bool)
 
 /-- Whether the one strand runs in an activation. -/
 def runsIn (m : Machine SourcePt) (act : ActId) : Bool :=
@@ -236,7 +241,22 @@ def stepsOf (prm : RowParams) (text : String) : List (Except String Step) :=
           let owedPlaces : List Place := (RowEvent.accesses owed).map (·.place)
           let placed := owedPlaces == consumed.map fun (root, _) => Place.binding f.act root
           .ok (some { placed, partWay })
-        return ({ text := head, seen, releases } : Step) : Except String Step).mapError fun e => s!"{head}: {e}"
+        let leaving : List (Bool × Bool) ← match (src.fn? f.point.fn).bind fun fn =>
+            (symEdgesOf prm (tracedParams tree) src fn f.point).find? fun (e : SymEdge σ) =>
+              e.dst == f'.point && e.call.isNone && e.exit.isNone with
+          | none => .ok []
+          | some e => do
+            let some st := stateAt sym derives (SPt.of f.point) | .error "no state before the edge"
+            let made := (e.acts.takeWhile fun | .leave _ => false | _ => true).length
+            (List.range (e.acts.length + 1 - made)).mapM fun i =>
+              let acts := e.acts.take (made + i)
+              match takeActsWith recorded (value k' f') st acts (read k f) (value k f) with
+              | some (b, _) =>
+                let valid := fun (ends : List Root) => Reader.validAt (st.applyAll acts) f.act trace ends b
+                Except.ok (valid ends, valid [])
+              | none => .error "an act of the edge is not taken"
+        return ({ text := head, seen, releases, leaving } : Step) : Except String Step).mapError
+          fun e => s!"{head}: {e}"
 
 /-- The arrivals of a run for which a comparison fails, and the steps that
 cannot be checked. -/
@@ -294,6 +314,18 @@ references valid that the moment's trace does. -/
 #guard [steppedSteps, loopedSteps, betweenSteps, releasedSteps, partedSteps].flatMap (failing (·.moment)) == []
 -- The loop's header is passed as the loop is entered and twice going round.
 #guard (loopedSteps.flatMap fun | .ok s => s.seen.map (·.tag) | .error _ => []).count "header" == 3
+
+def leavingOf (steps : List (Except String Step)) : List (List (Bool × Bool)) :=
+  steps.filterMap fun
+    | .ok s => some s.leaving
+    | .error _ => none
+
+-- Each edge's arrivals between the roots that leave at its end do too.
+#guard [steppedSteps, loopedSteps, betweenSteps, releasedSteps, partedSteps].all fun steps =>
+  (leavingOf steps).all (·.all (·.1))
+-- One edge ends two blocks. Without the ends the arrival after the first, whose
+-- end `p` does not outlive, does not.
+#guard (leavingOf betweenSteps).any fun arrivals => arrivals.length ≥ 3 && arrivals.any (!·.2)
 
 /-! ## Traces that leave out a part of it -/
 

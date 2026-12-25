@@ -52,19 +52,18 @@ theorem soFar_before {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     noMember := noMember_suffix prior m n later so.execution so.noMember (sub.trans (List.suffix_cons _ _))
     before := fun ms shorter => so.before ms ((shorter.trans (List.suffix_cons _ _)).trans sub) }
 
-/-- The end of a call, without what is said of the parameters its clauses
-read through. -/
-theorem ends_unread {prior earlier : List (Machine SourcePt)} {s : StrandId} {made atEnd : Machine SourcePt}
-    {g : Frame SourcePt} {store : Store} {events : List RowEvent}
+/-- The machine a call ended in, without its parameters. -/
+theorem callEnds_bare {prior : List (Machine SourcePt)} {s : StrandId} {made atEnd : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {store : Store} {events : List RowEvent}
     {params : List (RootEntry (R.setting src).toRelSetting)} {c : Control SourcePt}
-    (ended : CallEnds R src prior s made earlier g store events params atEnd c) :
+    (h : CallEnds R src prior s made earlier g store events params atEnd c) :
     CallEnds R src prior s made earlier g store events [] atEnd c := by
-  cases ended with
-  | body entry passed dests resume h rs callee _ =>
-    exact .body entry passed dests resume h rs callee (by intro _ mem; cases mem)
+  have none_ : ∀ act, ParametersAtEntry (σ := (R.setting src).toRelSetting) act [] := fun _ _ h => by cases h
+  cases h with
+  | body entry passed dests resume h rs ends _ => exact .body entry passed dests resume h rs ends (none_ _)
   | joined dest next t under n later h rs child returns alone to_ _ =>
-    exact .joined dest next t under n later h rs child returns alone to_ (by intro _ mem; cases mem)
-  | inPlace _ body join same => exact .inPlace _ body join same
+    exact .joined dest next t under n later h rs child returns alone to_ (none_ _)
+  | inPlace c noCall noJoin eq => exact .inPlace c noCall noJoin eq
 
 /-- The run at a call goes on after it, by the arrival after the call that a
 part gives, to the caller's arrival in the newest machine. -/
@@ -99,8 +98,8 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
       inputs args params result v at_.into at_.state traced at_.taken hv covers given goes.typed kept.same.2.2.2
       ⟨atEnd, kept.ended, kept.history, kept.reads⟩ goes.posts
   have ended : R.CallEnded src s f.act (m :: prior) (SPt.of g.point) a2.history :=
-    ⟨prior, made, earlier, g, strand, store, events, c, atEnd, List.suffix_cons _ _, row, rfl, ends_unread kept.ended,
-      kept.history⟩
+    ⟨prior, made, earlier, g, strand, store, events, c, atEnd, List.suffix_cons _ _, row, rfl,
+      callEnds_bare kept.ended, kept.history⟩
   refine ⟨b, out, last, to_, .returned _ _ _ _ _ _ _ _ traced back ended, way, ⟨?_, ?_, untouched⟩, follow, slots⟩
   · rw [places.2, entry, kept.same.1, at_.entry]
   · rw [places.1, place, kept.same.2.1, at_.place]
