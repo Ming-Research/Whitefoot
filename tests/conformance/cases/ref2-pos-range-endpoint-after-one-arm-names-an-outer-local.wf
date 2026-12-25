@@ -1,0 +1,19 @@
+fn probe(pick: Bool) -> result: unit pure {
+  doc "One arm sets the reference to a local declared outside it, so after the join the reference is valid on both paths where the header's range endpoint reads an element through it.";
+  let first = array_filled::<u64, 2>(value: 1_u64);
+  let other = array_filled::<u64, 2>(value: 2_u64);
+  let r = &first;
+  if pick {
+    set r = &other;
+  }
+  loop (
+    invariant forall kept(k in 0_u64..r^[0_u64]): 0_u64 <= k
+  ) {
+    break;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
