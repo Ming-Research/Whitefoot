@@ -850,14 +850,14 @@ theorem holder_fit (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after pr
     by_cases reached : ∃ l ∈ rowEntryTargets d.m.store d.b d.f.act d.j, l.covers q = true
     · obtain ⟨l, among, cover⟩ := reached
       rcases List.mem_append.mp among with entry | opened
-      · obtain ⟨t, fit, typed⟩ := h.entry_at entry
+      · obtain ⟨t, whole_, typed⟩ := h.entry_at entry
         have free : ∀ c, l.root ≠ .constant c := fun c hc => const ⟨c, (ov_covers_iff.mp cover).1.trans hc⟩
         rcases RowShape.placeAt_of_typed free typed with part | ⟨eq, atWord⟩
-        · exact inside (under fit part cover occ)
+        · exact inside (under whole_ part cover occ)
         -- nothing a reference selects lies below a descriptor word
         by_cases same : l = q
         · subst same
-          exact inside ⟨t, .inr ⟨eq, atWord⟩, fit⟩
+          exact inside ⟨t, .inr ⟨eq, atWord⟩, whole_⟩
         exfalso
         rcases placed with ⟨u, tq⟩ | below
         · rw [RowHeldFit.word_covers_none atWord tq] at cover
