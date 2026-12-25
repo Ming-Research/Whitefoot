@@ -210,7 +210,7 @@ def project (valueParams : List String) (a : PathAccess) : Option PathAccess :=
   | .refParam r => some { a with path := { root := .refParam r, steps := staticPrefix valueParams a.path.steps } }
   | _ => none
 
--- spec EFF-5 b858938a0ecd698d
+-- spec EFF-5 da3cafe29efe97fa
 -- spec EFF-2 64dc28044f2138c6
 /-- A position name of the callee's row takes the value its own argument
 supplies, evaluated once at the call; the substitution reads no callee body

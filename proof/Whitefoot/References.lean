@@ -46,14 +46,34 @@ def invalidates {α ρ : Type} (rel : PlaceRel α ρ) : InvEv α ρ → α → B
 
 variable {Ty : Type} [DecidableEq Ty]
 
--- spec REF-2 cea591d5ef173726
+/-- Whether the enclosing row shows that a write of `w` is above no place `t`
+selects, the two rooted at two reference parameters: an entry of the row
+names a place at or below `t`, and the caller compared `w` with it [EFF-5].
+A place above `t` would be above that place too. The row says nothing of a
+path no entry reaches, where the model ends more references than [REF-2]
+does; a cover is left to `mayProperPrefix`. -/
+def reachedApart (c : Ctx Ty) : Loc Ty → Loc Ty → Bool
+  | .path w, .path t =>
+    (match w.root with
+     | .refParam x => t.root != .refParam x
+     | _ => false) &&
+      c.body.row.any fun e => t.root == .refParam e.path.param &&
+        t.steps.isPrefixOf (e.path.place (Ty := Ty)).steps && c.proves (.apart w e.path.place)
+  | _, _ => false
+
+/-- Whether a write of `w` may be above a place `t` selects, in the body `c`
+judges: `mayProperPrefix`, unless the row's entries exclude it. -/
+def mayProperPrefixAt (c : Ctx Ty) (w t : Loc Ty) : Bool :=
+  mayProperPrefix c.tc c.proves w t && !reachedApart c w t
+
+-- spec REF-2 0e55d6ddd158e1a6
 /-- REF-2's relations over static locations, judged by [OWN-7] in the state
 at the node: two index positions on one storage overlap unless proved
 distinct, and an unknown tail proves no absence of a destructive prefix. A
 location rooted at an object's state is rooted at the atomic statement's
 binding that names the state, whose root leaves scope with it [SHARE-2]. -/
 def staticRel (c : Ctx Ty) : PlaceRel (Loc Ty) String where
-  properPrefix := mayProperPrefix c.tc c.proves
+  properPrefix := mayProperPrefixAt c
   prefixOrSelf := mayPrefixOrSelf c.tc c.proves
   rootIs l x :=
     match l.root with
@@ -184,7 +204,7 @@ def AState.recordWrite (st : AState Ty) (targets : List (Loc Ty)) : AState Ty :=
 /-- A write of a written place: a structural write invalidates every
 reference that it may be a proper prefix of, a summarized location's witness
 included unless the write is proved at or below its captured target or
-disjoint from its cover (`mayProperPrefix`). An ordinary store to a primitive
+disjoint from its cover (`mayProperPrefixAt`). An ordinary store to a primitive
 leaf cannot remove a selected path, so it preserves every witness; a read
 through it afterwards reads the write's new version, and facts about the old
 contents stay facts about the old values [STATE-3]. -/
@@ -631,7 +651,7 @@ prefix of it. A reference `x` cannot be a proper prefix of stays valid
 does not reach, since two places of one root at one depth are one place or
 disjoint [OWN-7], whether or not their indices are proved equal. -/
 def intoWindow (c : Ctx Ty) (w : Ty) (x t : Loc Ty) : Bool :=
-  overlapsLoc c.tc c.proves t (x.extend [.part w .filled]) && mayProperPrefix c.tc c.proves x t
+  overlapsLoc c.tc c.proves t (x.extend [.part w .filled]) && mayProperPrefixAt c x t
 
 -- spec OP-10 a7dbd24cf201b6ba
 /-- The bounds a reference into the window at `x` was formed under. Its
