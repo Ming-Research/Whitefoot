@@ -258,7 +258,7 @@ theorem second_goes (I : Inside d pre post (.swap p q))
   obtain ⟨kind₂, l₂, hl₂, _⟩ := RowOwners.match_loc T₂.matched
   have nmp := RowEditEvents.nonmeasure_of_kept keptp hl₂
   have address₂ : RowEdit.addressTy d.R.tc s₂ (d.R.rootTy d.st.frames s₂) a.place = some t :=
-    access_address (d := d.cut path₂) nmp typ T₂.held
+    access_address (d := d.cut path₂) (fun r => by rw [kind₂] at r; cases r) nmp typ T₂.held
   obtain ⟨X, hX, hP⟩ := access_chosen (I.recut path₂) entry same₂ namedp validp nmp typ T₂.held
   have hX : Chosen I G p X := hX
   obtain ⟨v₂, some₂, put⟩ := wrote kind₂ plain₂
@@ -322,7 +322,7 @@ theorem second_goes (I : Inside d pre post (.swap p q))
       exact way above onway (not_above sibs below (exchange_chosen I hX hY) hP hQ mem)) placed under conc
   obtain ⟨⟨origin, there, _⟩, ⟨w', get⟩, _⟩ := place_itself (c := d.context) (rt := d.R.rootTy d.st.frames d.store)
     (gone := []) (law d) ground (by simp) partsq namedq.root T.held
-  have address := access_address (RowEditEvents.nonmeasure_of_kept keptq hl) tyq T.held
+  have address := access_address (fun r => by rw [kind] at r; cases r) (RowEditEvents.nonmeasure_of_kept keptq hl) tyq T.held
   refine advance T.starts T.plain there (fun no => absurd kind no) (fun rd => ?_) (fun _ => ?_) fun _ v hv => ?_
   · rw [kind] at rd
     cases rd

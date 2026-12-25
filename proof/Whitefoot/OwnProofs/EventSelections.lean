@@ -163,7 +163,7 @@ theorem fresh_chosen (I : Inside d pre post e) {G : TargetMap}
     obtain ⟨old, ks, stored, oldSel, selected, _⟩ := RowShares.holder_selected good mem hw
     obtain ⟨ref, root, steps, shape⟩ := RowTail.holder_some through
     obtain ⟨t, decl⟩ := RowTail.isRef_decl ref
-    have user : machineName h.name = false := Creation.declared_name (CutRow.names_formed (d := d)) d.body decl
+    have user : machineName h.name = false := RowTail.decl_not_machine I.S.row.toRowRun decl
     have here : I.s₁.root? (.binding d.f.act h.name) = some (old.capture ks) :=
       (I.S.kept.stores.root _ (CutRow.Standing.named_lasting d user)).symm.trans stored
     cases start : RowTail.startSel d.context (formationStore d.m.store d.store d.f.act p.root) d.f.act
@@ -192,15 +192,23 @@ theorem fresh_chosen (I : Inside d pre post e) {G : TargetMap}
       · obtain rfl := Option.some.inj eq
         exact ⟨_, z, here, oldSel, sibs, RowComparison.encloses_steps plain walk (RowComparison.encloses_self _)⟩
 
-/-- The type at the address of an access at a place itself. -/
-theorem access_address {p : RPlace Ty} (nm : ∀ i, p.steps.getLast? ≠ some (.measure i)) {t : Ty}
+/-- The type at the address of a write or a consumption of a place itself. -/
+theorem access_address {p : RPlace Ty} (nonread : acc.kind ≠ .read) (nm : ∀ i, p.steps.getLast? ≠ some (.measure i)) {t : Ty}
     (ty : d.b.placeTy d.R.tc p = some t) {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option KeyRead}
     (held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
       acc ⟨kind, locs, mark, some p, key⟩ = true) :
     RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = some t := by
   simp only [accessHeld] at held
   split at held
-  · exact RowShape.edit_placed (Bool.and_eq_true_iff.mp held).2 nm ty
+  · have typed := (Bool.and_eq_true_iff.mp held).2
+    unfold RowEdit.editTyped at typed
+    rw [ite_eq_right (by simp [nonread])] at typed
+    split at typed
+    · rename_i i last
+      exact absurd last (nm i)
+    · obtain ⟨u, tu, at_⟩ := any_witness typed
+      obtain rfl := Option.some.inj (tu.symm.trans ty)
+      exact beq_iff_eq.mp at_
   · cases held
 
 /-- The selection an access at a place itself is in, where the store holds at
@@ -214,13 +222,12 @@ theorem access_chosen (I : Inside d pre post e) {G : TargetMap}
     {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option KeyRead}
     (held : accessHeld d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act d.events
       acc ⟨kind, locs, mark, some p, key⟩ = true) : ∃ x, Chosen I G p x ∧ acc.place ∈ x.places := by
-  have address := access_address nm ty held
   simp only [accessHeld] at held
   split at held
   · rename_i x fresh
     have within : acc.place ∈ x.places := List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp held).1
+    obtain ⟨T, top⟩ := (RowShape.edit_placed (Bool.and_eq_true_iff.mp held).2 nm ty).rooted
     refine ⟨x, fresh_chosen I entry same named valid fresh within ?_, within⟩
-    obtain ⟨T, top, _⟩ := Option.bind_eq_some_iff.mp address
     have types := types_since (d := d) (gone := []) (by simp) fun R _ => same R
     rw [← types, top]
     rfl
