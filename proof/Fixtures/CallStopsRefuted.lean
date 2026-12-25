@@ -119,16 +119,7 @@ theorem exit_realizes (env : Env) : RealizesCalls exitMember env (plainProg 1) e
     simp only [exitLayout, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at mem
     rcases mem with ⟨rfl, _, rfl⟩ | ⟨rfl, _, rfl⟩ | ⟨rfl, _, rfl⟩
     · exact node_other (by decide) (by decide) rfl (RowEnds.finish _ trivial)
-    · refine node_ret (by decide) (by decide) rfl (fun k => k [.owned (statusOwned 0)])
-        (fun rs : List Held => match rs with
-          | [Held.owned x] => .finish (.ret [x])
-          | _ => retAll rs) rfl
-        (fun _ => ReachesWith.here [.owned (statusOwned 0)] rfl) ?_
-      intro rs _
-      refine .inl ?_
-      split
-      · exact returnsHeld_one (.owned _)
-      · exact returnsHeld_retAll rs
+    · exact node_retValue (by decide) (by decide) rfl (statusOwned 0) rfl rfl
     · show NodeRealized _ _ _ _ _ _ _ 3
       unfold NodeRealized
       rfl
