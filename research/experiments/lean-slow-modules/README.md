@@ -14,8 +14,7 @@ seconds are taken while four processes build at once, so they are larger than
 a module built alone. `modules.tsv` holds the 60 modules with the largest
 total, `runs.tsv` each run. The first 20 modules hold 43852 of 217386 module
 seconds (20%), the first 100 hold 44%, and `Fixtures` 36%. The 51 runs that
-built anything built a mean of 4263 module seconds. The `estimate` and `whole`
-columns of `runs.tsv` were not matched and are empty.
+built anything built a mean of 4263 module seconds.
 
 A profile of the first 22, one at a time (`lake lean <file> -- --profile
 -Dtrace.profiler=true`, AMD EPYC 9V45, run 51744370160), shows three kinds of

@@ -39,16 +39,24 @@ jobs:
         run: |
           git worktree add ../base 8d1aee757796998c3aa08603e2535ca1b3fae388
           if [ -d proof/.lake ]; then cp -a proof/.lake ../base/proof/.lake; fi
+          changed='Fixtures/ConcurrencyLemmas Fixtures/DrainedSteps Fixtures/DrainedStepsForms Fixtures/OwnershipTargets Fixtures/OwnershipAtomic Fixtures/OwnershipStrands Whitefoot/Prelude/ReadProof Whitefoot/TypeProof/InputQuestionInventory'
           for side in . ../base; do
             (cd "$side/proof" && perl "$GITHUB_WORKSPACE/.github/run-check.pl" tmp-lean-build lake build Whitefoot > "$RUNNER_TEMP/build.log" 2>&1) || { grep -B5 -A20 error "$RUNNER_TEMP/build.log" | head -n 80; exit 1; }
+            # Build the changed modules again in both sides, for Lake's seconds of their native parts.
+            for m in $changed; do
+              find "$side/proof/.lake/build" \( -name "${m##*/}.*" -path "*/${m%/*}/*" -o -name "*_$(echo "$m" | tr / _).so" \) -delete
+            done
+            (cd "$side/proof" && lake build Whitefoot > "$RUNNER_TEMP/build.log" 2>&1) || { grep -B5 -A20 error "$RUNNER_TEMP/build.log" | head -n 80; exit 1; }
             echo "=== side $side"
-            grep -E 'END tmp-lean-build|warning:|Built .*(Drained|OwnershipTargets|OwnershipAtomic |OwnershipAtomic:|OwnershipStrands|ReadProof|InputQuestionInventory|ConcurrencyLemmas)' "$RUNNER_TEMP/build.log" | head -n 60
+            for m in $changed; do
+              grep -E "Built $(echo "$m" | tr / .)(:[a-z.]+)? \(" "$RUNNER_TEMP/build.log" || true
+            done
           done
       - name: Time base against candidate
         run: |
           grep -m1 'model name' /proc/cpuinfo
           for round in warm-up 1 2 3; do
-            for m in Whitefoot/TypeProof/InputQuestionInventory Fixtures/DrainedSteps Fixtures/DrainedStepsForms Fixtures/DrainedStepsMore Fixtures/OwnershipTargets Fixtures/OwnershipTargetsForms Fixtures/KeyReadsTesting Fixtures/OwnershipPayloadWrites Fixtures/OwnershipAtomic Fixtures/OwnershipStrands; do
+            for m in Fixtures/ConcurrencyLemmas Fixtures/CleanupTransfer Fixtures/CleanupCutByOrder Fixtures/DrainedSteps Fixtures/DrainedStepsForms Fixtures/DrainedStepsMore Fixtures/OwnershipTargets Fixtures/OwnershipAtomic Fixtures/OwnershipStrands Whitefoot/Prelude/ReadProof Whitefoot/TypeProof/InputQuestionInventory; do
               for side in ../base .; do
                 [ -f "$side/proof/$m.lean" ] || continue
                 (cd "$side/proof" && /usr/bin/time -o "$RUNNER_TEMP/t" -f "wall %es rss %MkB" lake lean "$m.lean" > "$RUNNER_TEMP/p.log" 2>&1) || { echo "exit $?"; grep -A8 error "$RUNNER_TEMP/p.log" | head -n 20; }
@@ -56,3 +64,7 @@ jobs:
               done
             done
           done
+      - name: Read which of these modules the recorded runs built
+        run: |
+          python3 -B research/experiments/lean-slow-modules/collect.py "$RUNNER_TEMP/rebuilt.tsv" research/experiments/lean-slow-modules/runs.tsv Fixtures.ConcurrencyLemmas Fixtures.CleanupTransfer Fixtures.CleanupCutByOrder Fixtures.DrainedSteps Fixtures.DrainedStepsMore Fixtures.OwnershipTargets Fixtures.OwnershipAtomic Fixtures.OwnershipStrands Whitefoot.Prelude.ReadProof Whitefoot.TypeProof.InputQuestionInventory
+          cat "$RUNNER_TEMP/rebuilt.tsv"
