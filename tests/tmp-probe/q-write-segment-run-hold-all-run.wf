@@ -1,0 +1,27 @@
+fn put(run: &[u64]) -> result: unit writes(run) {
+  if run^.len > 0_u64 {
+    set run^[0_u64] = 7_u64;
+  }
+  return unit;
+}
+
+fn probe(s: &Segments<u64>) -> result: u64 writes(s) {
+  if s^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &s^.all;
+  let one = &s^[0_u64];
+  if all^.len < 2_u64 {
+    return 0_u64;
+  }
+  if one^.len < 2_u64 {
+    return 0_u64;
+  }
+  let held = all;
+  put(run: one);
+  return held^[0_u64];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

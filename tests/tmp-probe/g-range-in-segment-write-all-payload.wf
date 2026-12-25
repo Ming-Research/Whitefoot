@@ -1,0 +1,49 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+struct Slot {
+  at: u64;
+  invariant bound(v): v.at < 8_u64;
+}
+
+enum Cell {
+  Inside(slot: Slot);
+  Outside(value: u64);
+}
+
+fn probe(s: &Segments<Cell>, table: &Array<u64, 8>) -> result: u64 writes(s), reads(table) {
+  if s^.len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &s^.all;
+  let one = &s^[0_u64];
+  if all^.len < 2_u64 {
+    return 0_u64;
+  }
+  if one^.len < 2_u64 {
+    return 0_u64;
+  }
+  match all^[0_u64] {
+    Inside(slot: slot) => {
+      let part = &one^[0_u64..1_u64];
+      set part^[0_u64] = Cell::Outside(value: 4000000000000_u64);
+      return table^[slot^.at];
+    }
+    Outside(..) => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: ExitStatus pure {
+  let lengths = box_array_filled::<u64>(count: 2_u64, value: 2_u64);
+  let table = array_filled::<u64, 8>(value: 5_u64);
+  let slot = Slot(at: 3_u64);
+  let first = Cell::Inside(slot: slot);
+  let cells = box_segments_filled::<Cell>(lengths: &lengths.inner[0_u64..2_u64], value: first);
+  let got = probe(s: &cells.inner, table: &table);
+  if got == 5_u64 {
+    return exit_status(code: 5_u8);
+  }
+  return exit_status(code: 9_u8);
+}
