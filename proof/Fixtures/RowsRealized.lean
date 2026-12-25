@@ -263,7 +263,7 @@ def innerExpr : Tree := (innerStmt.kids.find? (·.prod == "expr")).getD default
 def resultSlot (pos : SPos) (act : ActId) : Place := Place.binding act (hiddenName "result" pos)
 
 /-- The source as a site code with no site, as the safety theorem takes it. -/
-def siteCode : SiteCode := ⟨code, []⟩
+def siteCode : SiteCode := ⟨{ source := src, params := prm }, []⟩
 
 /-- The variant a value of `Res` is, by its tag. -/
 def resVariant : FTy → Owned → Option String
