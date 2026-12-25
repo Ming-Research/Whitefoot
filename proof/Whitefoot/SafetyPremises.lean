@@ -19,8 +19,10 @@ from them for one program.
 
 Each field also names the item that owes it.
 `research/investigations/spec-redesign/S5-PREMISES.md` lists them conjunct by
-conjunct, with the statement that gives each where there is one. #762 owes
-every view the reader gives.
+conjunct, with the statement that gives each where there is one;
+`S5-PREMISES/1915.md` beside it has the rows of `StatePremises` that parallel
+groups concern, and holds where the two differ. #762 owes every view the
+reader gives.
 
 These are conditions of the proof and none of acceptance: a program that
 meets no premise here is accepted all the same, and its safety is then not

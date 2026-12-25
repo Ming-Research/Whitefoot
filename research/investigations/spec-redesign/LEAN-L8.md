@@ -173,7 +173,9 @@ read premise of `DerivesSound`.
   every real entry and return. For the executions that take no parallel
   group's permission, `piecesDescribe` (`DescribeProof/Compose.lean`) concludes it by
   induction on the execution from the open statements of six pieces, which
-  [S5-PREMISES.md](S5-PREMISES.md) lists with their items. The premises at an
+  [S5-PREMISES.md](S5-PREMISES.md) lists with their items, but for what
+  parallel groups add: [S5-PREMISES/1915.md](S5-PREMISES/1915.md) has the sixth
+  piece and the rows that hold in place of that table's. The premises at an
   entry and a return are `EntriesAndReturns` (#1912), whose proof has:
   - the written requirements at an entry: part L7's `OwedInstancesHold`
     (second conjunct), from the call's `owedAtCall` derived in the caller's
