@@ -444,7 +444,9 @@ jobs:
       # time and nothing else: its modules are built here. The plan is what the
       # restored build leaves to rebuild, so that the record written after the
       # files are in place leaves out the modules no part finished
-      # (`partial` of .github/proof-sources.pl).
+      # (`partial` of .github/proof-sources.pl). Where every part passed from
+      # the start they were divided for, only the last machine's own are left
+      # (`joined`).
       - name: Put the parts' products together
         if: ${{ needs.scope.outputs.parts != '[]' }}
         env:
@@ -452,6 +454,7 @@ jobs:
           PARTS: ${{ needs.scope.outputs.parts }}
           BEGAN: ${{ needs.scope.outputs.began }}
           PLANNED: ${{ steps.lake-cache.outputs.cache-matched-key != '' && 'classify' || 'cold' }}
+          START: ${{ steps.lake-cache.outputs.cache-matched-key == needs.scope.outputs.key && 'chosen' || 'other' }}
         run: |
           cat > "$RUNNER_TEMP/parts.jq" <<'JQ'
           [$artifacts[][].artifacts[] | select(.expired | not)] as $made
@@ -491,7 +494,11 @@ jobs:
             [ -d "$part" ] || continue
             tar -xf "$part/part.tar.zst" -I zstd -C proof
           done
-          echo "Modules left, and their seconds: $(perl "$RUNNER_TEMP/proof-start.pl" partial "$BEGAN" "$RUNNER_TEMP/parts.plan")"
+          finished=(partial "$BEGAN")
+          if [ "$START" = chosen ] && [ -z "$waited" ] && ! grep -qv ' success ' "$RUNNER_TEMP/parts.txt"; then
+            finished=(joined)
+          fi
+          echo "Modules left, and their seconds: $(perl "$RUNNER_TEMP/proof-start.pl" "${finished[@]}" "$RUNNER_TEMP/parts.plan")"
           echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
 
       # The six stages, in .github/proof-check.sh: the sentence coverage check,

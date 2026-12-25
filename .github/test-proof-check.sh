@@ -1319,7 +1319,7 @@ STANDIN
         rm -rf "$FAKE_JOIN/last"; mkdir "$FAKE_JOIN/last"
         cp "$sources" "$FAKE_JOIN/last/proof-start.pl"
         RUNNER_TEMP=$FAKE_JOIN/last GITHUB_ENV=$work/join-env GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=1 PARTS='[0,1]' \
-            BEGAN=1800000000 PLANNED=$2 bash -e "$work/proof-join.sh" > "$work/join.txt" 2>&1 || fail "$1: $(cat "$work/join.txt")"
+            BEGAN=1800000000 PLANNED=$2 START=${FAKE_START:-chosen} bash -e "$work/proof-join.sh" > "$work/join.txt" 2>&1 || fail "$1: $(cat "$work/join.txt")"
         grep -qx 'WHITEFOOT_PROOF_CACHE=restored' "$work/join-env" || fail "$1: the joined build is not said to be restored"
         [ "$(tr '\n' ' ' < "$FAKE_JOIN/sleeps")" = "$4 " ] || fail "$1: waited $(tr '\n' ' ' < "$FAKE_JOIN/sleeps"), not $4: $(cat "$work/join.txt")"
         got=$(find proof -name '*.lean' | sed 's|^proof/||' | LC_ALL=C sort | grep -vxF -f <(cut -d' ' -f2 proof/.lake/whitefoot-sources) | tr '\n' ' ') || true
@@ -1371,6 +1371,19 @@ STANDIN
     sed 's/"id":70,/&"early":1,/' <(jq -c . "$FAKE_JOIN/artifacts") | jq '.[0].artifacts |= map(if .early then .created_at = "2027-01-15T07:00:00Z" else . end)' > "$FAKE_JOIN/early"
     mv "$FAKE_JOIN/early" "$FAKE_JOIN/artifacts"
     expect_join "an earlier attempt's artifact" classify 'Sub/Right.lean Whitefoot.lean ' '0 5 10 20 40'
+
+    # Lake finds a module up to date where what it imports came out the same, so
+    # a part that passed has no new files of it: it is not left. Parts that
+    # started from another build than the division's may not have covered it.
+    new_join unchanged
+    restored_far
+    part_made 0 success Mid Sub/Right
+    part_made 1 success Mid
+    listed 0 1
+    expect_join 'a module that a part found up to date' classify 'Whitefoot.lean ' 0
+    rm -rf proof/.lake
+    restored_far
+    FAKE_START=other expect_join 'parts from another start' classify 'Sub/Left.lean Whitefoot.lean ' 0
 
     # A part stopped before it packed anything: nothing is waited for, and Mid,
     # which the other part built too, is not left.

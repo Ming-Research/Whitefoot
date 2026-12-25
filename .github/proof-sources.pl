@@ -27,6 +27,11 @@
 #                       build's messages. Over a directory into which the
 #                       products of several machines were unpacked it does the
 #                       same for what they finished since START.
+#   joined PLAN         The same after every machine of a divided build passed
+#                       from the start the division was made for, over the
+#                       directory with all their products: leaves out only what
+#                       is left to the last machine. A module of PLAN that Lake
+#                       found up to date has no new trace, and is not left out.
 #   select CONFIG USE   Chooses the entries of the repository's cache to start
 #                       from and writes `key`, `restore_keys` and `kept` to
 #                       $GITHUB_OUTPUT. `kept` says whether the cache holds a
@@ -74,10 +79,10 @@ use Time::HiRes ();
 
 my $record = 'proof/.lake/whitefoot-sources';
 my $times = 'proof/whitefoot-times';
-my %arguments = (record => 0, classify => 1, cold => 1, partial => 2, select => 2, split => 3, keep => 5);
+my %arguments = (record => 0, classify => 1, cold => 1, partial => 2, joined => 1, select => 2, split => 3, keep => 5);
 my $mode = shift @ARGV // '';
 defined $arguments{$mode} && @ARGV == $arguments{$mode}
-    or die "usage: proof-sources.pl record | classify PLAN | cold PLAN | partial START PLAN"
+    or die "usage: proof-sources.pl record | classify PLAN | cold PLAN | partial START PLAN | joined PLAN"
         . " | select CONFIG USE | split KEY MACHINES SECONDS | keep LOGS CONFIG USE KEPT MATCHED\n";
 
 my %sha;
@@ -336,15 +341,22 @@ sub classify {
         $processors, $known_count, $module_count, $reason;
 }
 
-sub partial {
-    my ($start, $plan) = @_;
-    read_sources();
+# The modules a build may have to make, with the milliseconds they last took.
+sub read_plan {
+    my ($plan) = @_;
     my %planned;
     open my $in, '<', $plan or die "read $plan: $!\n";
     while (my $line = <$in>) {
         $line =~ /^([0-9]+) (.+)$/ or die "$plan has the line $line";
         $planned{$2} = $1;
     }
+    return %planned;
+}
+
+sub partial {
+    my ($start, $plan) = @_;
+    read_sources();
+    my %planned = read_plan($plan);
     my (@done, @unfinished);
     for my $name (keys %sha) {
         my ($setup, $trace) = stamps($name);
@@ -593,6 +605,15 @@ sub divide {
     return @machine;
 }
 
+sub joined {
+    my ($plan) = @_;
+    read_sources();
+    my %planned = read_plan($plan);
+    my @left = grep { $root{$_} } keys %planned;
+    write_record(grep { !($root{$_} && exists $planned{$_}) } keys %sha);
+    printf "%d %.0f\n", scalar @left, sum0(@planned{@left}) / 1000;
+}
+
 sub split_build {
     my ($key, $machines, $seconds) = @_;
     $machines =~ /\A[1-9][0-9]*\z/ && $seconds =~ /\A[0-9]+\z/
@@ -691,6 +712,8 @@ if ($mode eq 'record') {
     classify(@ARGV);
 } elsif ($mode eq 'partial') {
     partial(@ARGV);
+} elsif ($mode eq 'joined') {
+    joined(@ARGV);
 } elsif ($mode eq 'select') {
     choose(@ARGV);
 } elsif ($mode eq 'split') {
