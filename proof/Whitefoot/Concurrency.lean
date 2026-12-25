@@ -33,10 +33,6 @@ that showed each one needed.
 
 namespace Kernel
 
-/-- Two stores hold the same value at every root. -/
-def SameStore (s s' : Store) : Prop :=
-  ∀ r, s.root? r = s'.root? r
-
 /-- The environment that overlaps nothing, with everything else of `env`. -/
 def Env.inOrder (env : Env) : Env :=
   { env with overlap := fun _ _ => false }
