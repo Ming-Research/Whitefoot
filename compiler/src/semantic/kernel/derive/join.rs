@@ -1001,9 +1001,13 @@ fn candidates(
     // Arm forms: each comparison other than a disequality that a fact of a
     // remaining input the fork's state does not hold states over values that
     // all exist at the fork.
+    #[cfg(test)]
+    let at_fork_facts = super::phases::trial().then(|| fork_facts.iter().collect::<HashSet<_>>());
+    #[cfg(not(test))]
+    let at_fork_facts = None::<HashSet<&Fact>>;
     for arm in remaining {
         for fact in &inputs.facts[*arm] {
-            if fork_facts.contains(fact) {
+            if at_fork_facts.as_ref().map_or_else(|| fork_facts.contains(fact), |held| held.contains(fact)) {
                 continue;
             }
             for (terms, _) in stated(fact) {

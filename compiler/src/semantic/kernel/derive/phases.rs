@@ -12,6 +12,10 @@ use std::time::{Duration, Instant};
 #[cfg(test)]
 pub(crate) static EXPANSIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+/// Temporary (#1853): the pairs of reads compared at the start of a search.
+#[cfg(test)]
+pub(crate) static COMPARED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// Temporary (#1853): whether the tried changes are on.
 #[cfg(test)]
 pub(crate) fn trial() -> bool {

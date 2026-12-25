@@ -98,24 +98,23 @@ jobs:
           case "${{ matrix.part }}" in
             new-checker)
               export WF_GROWTH_ONLY=probe
-              {
-                for n in 2 3 4 5 6 7 8 9; do echo pair $n p; done
-                for n in 4 6 8 10 11 12; do echo readfact $n p; echo readfact $n s; done
-                for n in 2 4 6 8 10 12; do echo exits $n s; echo exits $n a; done
-                for n in 9 10 11 12; do echo window $n s; done
-              } | xargs -P 3 -L 1 bash -c 'run "$@"' _
-              profile pair 8 p permission::judge::permissions
-              profile exits 8 s judge_state
+              for trial in off on; do
+                [ $trial = off ] || export WF_GROWTH_TRIAL=1
+                echo "TRIAL $trial"
+                for n in 4 6 7 8 9 10 11 12 13 14; do echo "SIZE pair $n"; run pair $n p; done
+                {
+                  for n in 10 12 13 14 16; do echo readfact $n s; echo plain $n s; done
+                  for n in 2 4 6 8 10 12; do echo exits $n s; echo exits $n a; done
+                  for n in 8 12; do echo window $n s; done
+                } | xargs -P 3 -L 1 bash -c 'run "$@"' _
+              done
+              profile exits 10 s judge_state
+              profile pair 9 p permission::judge::permissions
               ;;
             active-checker)
-              export WF_GROWTH_ONLY=probe
-              for n in 5 6 7; do echo shared $n d; done | xargs -P 3 -L 1 bash -c 'run "$@"' _
-              for n in 3 4 5; do echo mixed $n d; done | xargs -P 3 -L 1 bash -c 'run "$@"' _
-              for n in 7 8 9 10; do echo loops $n d; done | xargs -P 3 -L 1 bash -c 'run "$@"' _
-              profile shared 7 d ''
-              profile loops 9 d ''
-              export WF_GROWTH_TRIAL=1
-              for n in 2 4 8 12 16 20 40; do echo bindings $n ad; done | xargs -P 3 -L 1 bash -c 'run "$@"' _
+              export WF_GROWTH_ONLY=probe WF_GROWTH_TRIAL=1
+              for n in 4 8 12 16 20 40; do echo bindings $n ad; done | xargs -P 3 -L 1 bash -c 'run "$@"' _
+              profile bindings 20 a ''
               ;;
             *)
               for trial in off on; do

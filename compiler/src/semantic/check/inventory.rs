@@ -192,7 +192,11 @@ impl TypeContext<'_> {
         &mut self,
         substitution: &GenericSubstitution,
     ) -> Result<(), CheckStop> {
+        let mut seen = std::collections::HashSet::new();
         for (_, argument) in substitution.entries() {
+            if !seen.insert(*argument) {
+                continue;
+            }
             match argument {
                 GenericArgument::Type(ty) => self.activate_type(*ty)?,
                 GenericArgument::Function(super::behavior::FunctionArgument::Source {

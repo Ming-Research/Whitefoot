@@ -517,6 +517,13 @@ impl<'p> Run<'p> {
         if !self.paired {
             return;
         }
+        #[cfg(test)]
+        let pairs = if super::phases::trial() && self.closed.is_none() {
+            self.open_reads(root)
+        } else {
+            self.open_pairs(root, false)
+        };
+        #[cfg(not(test))]
         let pairs = self.open_pairs(root, false);
         if let Some(closed) = &mut self.closed {
             closed.clone_from(&pairs);
@@ -973,6 +980,81 @@ impl<'p> Run<'p> {
             cases,
             tags,
         })
+    }
+
+    /// Temporary (#1853): pairs among [`Self::open_pairs`]'s that name each
+    /// read one of them names.
+    #[cfg(test)]
+    fn open_reads(&self, branch: &Branch<'p>) -> Vec<(AtomId, AtomId)> {
+        let solved = branch.held.solved();
+        // Two tuples of one variable part differ by constants alone, so they
+        // are held apart: only tuples of two groups are compared.
+        type Groups = BTreeMap<Vec<Lin>, BTreeMap<Vec<Lin>, AtomId>>;
+        let mut by_base: BTreeMap<u32, Groups> = BTreeMap::new();
+        for (index, kind) in self.problem.atoms.iter().enumerate() {
+            let AtomKind::Read { base, subscripts } = kind else {
+                continue;
+            };
+            let reduced = subscripts.iter().map(|subscript| solved.substituted(subscript).0).collect::<Vec<_>>();
+            let parts = reduced
+                .iter()
+                .map(|subscript| Lin { terms: subscript.terms.clone(), constant: Num::default() })
+                .collect::<Vec<_>>();
+            by_base
+                .entry(*base)
+                .or_default()
+                .entry(parts)
+                .or_default()
+                .entry(reduced)
+                .or_insert(AtomId::try_from(index).unwrap_or(AtomId::MAX));
+        }
+        let mut pairs = Vec::new();
+        if by_base.values().all(|groups| groups.len() < 2) {
+            return pairs;
+        }
+        let separated = branch
+            .held
+            .exclusions()
+            .filter(|exclusion| exclusion.literal.rel == Rel::Ne)
+            .map(|exclusion| exclusion.solved.up_to_sign())
+            .chain(
+                branch
+                    .held
+                    .bounds()
+                    .map(|bound| solved.substituted(&bound.plus_constant(&Num::from(-1_i128))).0.up_to_sign()),
+            )
+            .collect::<BTreeSet<_>>();
+        let mut compared = 0;
+        for groups in by_base.values() {
+            let groups = groups.values().collect::<Vec<_>>();
+            let mut named = BTreeSet::new();
+            for (position, group) in groups.iter().enumerate() {
+                for (left, left_read) in *group {
+                    if named.contains(left_read) {
+                        continue;
+                    }
+                    let partner = groups
+                        .iter()
+                        .enumerate()
+                        .filter(|(other, _)| *other != position)
+                        .flat_map(|(_, other)| other.iter())
+                        .find(|(right, _)| {
+                            compared += 1;
+                            left.len() == right.len()
+                                && !left.iter().zip(*right).any(|(left, right)| {
+                                    let difference = left.minus(right);
+                                    left != right && (difference.is_constant() || separated.contains(&difference.up_to_sign()))
+                                })
+                        });
+                    if let Some((_, right_read)) = partner {
+                        named.extend([*left_read, *right_read]);
+                        pairs.push((*left_read, *right_read));
+                    }
+                }
+            }
+        }
+        super::phases::COMPARED.fetch_add(compared, std::sync::atomic::Ordering::Relaxed);
+        pairs
     }
 
     /// Each two reads of one version whose solved subscripts differ and are

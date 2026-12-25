@@ -110,6 +110,9 @@ pub(super) struct BehaviorInventory {
     pub(super) formals: HashMap<DeclarationId, FormalGroup>,
     pub(super) actuals: HashMap<DeclarationId, ActualGroup>,
     references: RefCell<Vec<FunctionReference>>,
+    /// Temporary (#1853): the text that stands for each function reference.
+    #[cfg(test)]
+    pub(super) identities: RefCell<HashMap<FunctionReferenceId, String>>,
     /// Temporary (#1853): the arguments each binding group gives.
     #[cfg(test)]
     expanded: HashMap<DeclarationId, Vec<GenericArgument>>,

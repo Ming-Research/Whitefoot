@@ -368,6 +368,11 @@ fn judge_group(group: Group) -> GroupRecord {
                     super::super::derive::theory::counted::take(),
                 );
                 #[cfg(test)]
+                println!(
+                    "GROWTH permission {name} reads compared {}",
+                    super::super::derive::phases::COMPARED.swap(0, std::sync::atomic::Ordering::Relaxed)
+                );
+                #[cfg(test)]
                 println!("GROWTH permission {name} verdicts {:x}", {
                     use std::hash::{Hash, Hasher};
                     let mut hasher = std::hash::DefaultHasher::new();

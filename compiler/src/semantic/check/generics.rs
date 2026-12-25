@@ -2270,6 +2270,18 @@ impl<'unit> TypeContext<'unit> {
                     reference,
                     ..
                 }) => {
+                    #[cfg(test)]
+                    let id = *reference;
+                    #[cfg(test)]
+                    if crate::semantic::kernel::derive::phases::trial() {
+                        let known = self.behavior.identities.borrow().get(&id).cloned();
+                        if let Some(known) = known {
+                            out.push_str(&known);
+                            continue;
+                        }
+                    }
+                    #[cfg(test)]
+                    let from = out.len();
                     let reference = self.function_reference(*reference)?;
                     let spelling = self
                         .declarations
@@ -2286,6 +2298,16 @@ impl<'unit> TypeContext<'unit> {
                         false,
                         visiting,
                     )?;
+                    #[cfg(test)]
+                    if crate::semantic::kernel::derive::phases::trial() {
+                        let mut text = "fn ".to_owned();
+                        for byte in crate::spec::sha256::digest(out[from..].as_bytes()) {
+                            let _ = write!(text, "{byte:02x}");
+                        }
+                        out.truncate(from);
+                        out.push_str(&text);
+                        self.behavior.identities.borrow_mut().insert(id, text);
+                    }
                 }
                 GenericArgument::Function(super::behavior::FunctionArgument::Parameter(_)) => {
                     return Err(SemanticCompilerFailure::InvalidResolution.into());

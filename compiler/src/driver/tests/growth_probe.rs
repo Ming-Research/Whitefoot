@@ -187,14 +187,16 @@ fn bindings(depth: usize) -> String {
 /// A fact that holds where `depth` nested loops are left, each from every
 /// loop inside it.
 fn exits(depth: usize) -> String {
-    let mut body = "  if m >= 5_u64 {\n    return unit;\n  }\n".to_owned();
+    let pad = |level: usize| "  ".repeat(depth - level + 1);
+    let mut body = format!("{0}if m >= 5_u64 {{\n{0}  return unit;\n{0}}}\n", pad(0));
     let mut condition = 0;
     for level in 1..=depth {
+        let inner = pad(level - 1);
         for outer in level..=depth {
             condition += 1;
-            let _ = write!(body, "  if n == {condition}_u64 {{\n    break @e{outer};\n  }}\n");
+            let _ = write!(body, "{inner}if n == {condition}_u64 {{\n{inner}  break @e{outer};\n{inner}}}\n");
         }
-        body = format!("  loop @e{level} {{\n{body}  break @e{level};\n  }}\n");
+        body = format!("{0}loop @e{level} {{\n{body}{inner}break @e{level};\n{0}}}\n", pad(level));
     }
     format!("fn probe(n: u64, m: u64) -> result: unit pure {{\n{body}  invariant small: m <= 4_u64;\n  return unit;\n}}\n")
 }
@@ -223,6 +225,7 @@ fn judge(label: &str, function: &CheckedFunction, form: &IrFunction, inputs: &An
     let began = Instant::now();
     let judged = sources::judge_state(&mut state, &context, Shortcuts::On);
     let took = began.elapsed();
+    println!("GROWTH {label} reads compared {}", phases::COMPARED.swap(0, Ordering::Relaxed));
     let (phases, theory) = (phases::take(), theory::counted::take());
     println!("GROWTH {label} {} {}", function.name, state.fact_shape());
     if let Ok((sources, _)) = &judged {
