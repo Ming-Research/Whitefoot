@@ -1,5 +1,5 @@
-import Whitefoot.DescribeProof.Forms.Acts
 import Whitefoot.DescribeProof.Forms.Held
+import Whitefoot.DescribeProof.Forms.Points
 import Whitefoot.DescribeProof.Forms.Stores
 
 /-!
@@ -9,8 +9,8 @@ A row ends by going to a point, with the roots that leave scope on the way
 (`edge`), and the edge ends with the same roots leaving the state (`mkEdge`).
 `Went` says that a row went on by one of the edges of its point: that edge's
 acts are taken, into a store that holds what the row's does. Its rule
-`does_edge` ends the derivation of a form. The forms that evaluate nothing
-follow, and an expression evaluated for its effects.
+`does_edge` ends the derivation of a form. `AtRow` is what a form is read by,
+and `jump_takes` the form of a row that only goes on.
 -/
 
 namespace Kernel
@@ -77,21 +77,32 @@ theorem does_edge {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : Source
     · exact does_finish (went _ (.inl rfl))
     · exact does_finish (went _ (.inr ⟨_, _, rfl⟩))
 
-/-- An edge of the point begins with the acts it was made of. -/
+variable (R src f st0) in
+/-- The code has a transfer from the frame's point, whose acts begin as the
+edge's do. -/
+def EdgeListed (e : SymEdge (R.setting src)) : Prop :=
+  ∃ acts, DescribeProof.Formed.Begins e acts ∧
+    (SPt.of f.point, some st0, acts) ∈ (R.symbolic src).transfers (R.derives src)
+
+/-- An edge of the point begins with the acts it was made of, none of which
+lets a root leave. -/
 theorem onEdge_of_made {fn : SourceFn} {pt : SourcePt} {established : List String} {k : Nat} {target : Option Arrival}
     {acts : List (Act (R.setting src))} {owns : List (String × String)}
-    (coded : ∀ e ∈ mkEdge fn pt established k target acts none owns, e.call = none → OnEdge R src f st0 e.acts)
-    (some_ : mkEdge fn pt established k target acts none owns ≠ []) : OnEdge R src f st0 acts := by
-  unfold mkEdge at coded some_
+    (listed : ∀ e ∈ mkEdge fn pt established k target acts none owns, EdgeListed R src f st0 e)
+    (some_ : mkEdge fn pt established k target acts none owns ≠ [])
+    (plain : DescribeProof.Formed.Plain acts) : OnEdge R src f st0 acts := by
+  unfold mkEdge at listed some_
   cases h : target.map (throughCompletion fn.body pt.pos pt.phase) with
   | none =>
     rw [h] at some_
     exact absurd rfl some_
   | some q =>
-    rw [h] at coded
-    exact OnEdge.before (coded _ (List.mem_singleton.2 rfl) rfl)
+    rw [h] at listed
+    obtain ⟨acts', begins, mem⟩ := listed _ (List.mem_singleton.2 rfl)
+    obtain ⟨after, eq⟩ := begins.1 acts _ rfl plain
+    exact ⟨after, eq ▸ mem⟩
 
-/-! ## The forms of a statement that evaluate nothing -/
+/-! ## What a form is read by -/
 
 section Forms
 
@@ -114,8 +125,8 @@ structure AtRow (R : Reader) (src : SourceProgram) (env : Env) (m : Machine Sour
   scope : pi.scope = rd.names
   fuels : pi.fuel = fuel
   next : pi.next = followingWith fn.body pt.pos
-  coded : ∀ e ∈ stmtEdges (R.params src) (R.stateParams src) (R.source src) fn pt pi.stmt rd fuel, e.call = none →
-    OnEdge R src f st0 e.acts
+  listed : ∀ e ∈ stmtEdges (R.params src) (R.stateParams src) (R.source src) fn pt pi.stmt rd fuel,
+    EdgeListed R src f st0 e
   some_ : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn pt pi.stmt rd fuel ≠ []
 
 variable (R src m prior s f st0 inputs strand fn pt pi rd fuel) in
@@ -128,74 +139,18 @@ abbrev Takes (t : Store) : Prop :=
     (R.SiteReached src)
     (stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo pt f.act fn pi) t
 
-theorem loop_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel) (kind : pi.stmt.prod = "loop_stmt")
-    (phase : pt.phase = 0) (begun : Along R src m prior s f st0 inputs [] a held) :
-    Takes R src m prior s f st0 inputs strand fn pt pi rd fuel a.store := by
-  obtain ⟨name, pos, ph, caller⟩ := pt
-  dsimp only at phase
-  subst phase
-  have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
-  have edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, 0, caller⟩ pi.stmt rd fuel =
-      mkEdge fn ⟨name, pos, 0, caller⟩ [] 0 (enterWith fn.body pos 0) [] none [] := by
-    simp only [stmtEdges, test, kind, Option.getD_none]
-  unfold Takes
-  rw [edges]
-  simp only [stmtRow, kind]
-  exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named begun (.refl _) fun _ mem => mem
-
-theorem invariant_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel)
-    (kind : pi.stmt.prod = "invariant_stmt") (phase : pt.phase = 0)
+/-- A row that only goes on, by the one edge of its point, which has no acts
+but the roots that leave. -/
+theorem jump_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel) {target : Option Arrival}
+    (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn pt pi.stmt rd fuel =
+      mkEdge fn pt [] 0 target [] none [])
+    (steps : stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo pt f.act fn pi =
+      edge (fun q _ => q) (R.params src) posInfo fn f.act pt.pos pt.phase [] target)
     (begun : Along R src m prior s f st0 inputs [] a held) :
     Takes R src m prior s f st0 inputs strand fn pt pi rd fuel a.store := by
-  obtain ⟨name, pos, ph, caller⟩ := pt
-  dsimp only at phase
-  subst phase
-  have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
-  have next : pi.next = followingWith fn.body pos := row.next
-  have edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, 0, caller⟩ pi.stmt rd fuel =
-      mkEdge fn ⟨name, pos, 0, caller⟩ [] 0 (followingWith fn.body pos) [] none [] := by
-    simp only [stmtEdges, test, kind, Option.getD_none]
   unfold Takes
-  rw [edges]
-  simp only [stmtRow, kind, next]
-  exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named begun (.refl _) fun _ mem => mem
-
-/-! ## An expression evaluated for its effects -/
-
-theorem expr_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel) (kind : pi.stmt.prod = "expr_stmt")
-    (phase : pt.phase = 0) {c : Tree} {rest : List Tree} (kids : pi.stmt.kids = c :: rest)
-    (inside : WalkedIn pi.stmt (.node "expr" [c]))
-    (call : callOf (R.params src) (R.source src) (.node "expr" [c]) = none)
-    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) (.node "expr" [c]) = none)
-    (spawn : spawnOf (R.params src) (R.source src) (.node "expr" [c]) = none)
-    (object : objectOf (R.params src) (R.source src) (.node "expr" [c]) = none)
-    (begun : Along R src m prior s f st0 inputs [] a held) :
-    Takes R src m prior s f st0 inputs strand fn pt pi rd fuel a.store := by
-  obtain ⟨name, pos, ph, caller⟩ := pt
-  dsimp only at phase
-  subst phase
-  have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
-  have next : pi.next = followingWith fn.body pos := row.next
-  cases gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel
-      s!"{pos}.{0} {"value"}" (.node "expr" [c]) with
-  | none =>
-    refine absurd ?_ row.some_
-    simp only [stmtEdges, test, kind, kids, declared, spawn, object, gives, Option.getD_none, Option.isSome_none,
-      Bool.false_eq_true, ↓reduceIte]
-  | some found =>
-    obtain ⟨acts, x⟩ := found
-    have edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, 0, caller⟩ pi.stmt rd
-        fuel = mkEdge fn ⟨name, pos, 0, caller⟩ [] 0 (followingWith fn.body pos) acts none [] := by
-      simp only [stmtEdges, test, kind, kids, declared, spawn, object, gives, Option.getD_none, Option.isSome_none,
-        Bool.false_eq_true, ↓reduceIte]
-    have edge_ : OnEdge R src f st0 acts :=
-      onEdge_of_made (fun e mem => row.coded e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_)
-    unfold Takes
-    rw [edges]
-    simp only [stmtRow, kind, kids, call, spawn, object, next, row.scope, row.fuels]
-    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun edge_ ?_
-    intro h b out along _
-    exact does_edge (pt := ⟨name, pos, 0, caller⟩) row.named along (.refl _) fun _ mem => mem
+  rw [edges, steps]
+  exact does_edge row.named begun (.refl _) fun _ mem => mem
 
 end Forms
 

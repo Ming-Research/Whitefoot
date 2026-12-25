@@ -108,13 +108,13 @@ theorem Along.inRow (h : Along R src m prior s f st0 inputs done a held) {acts :
   exact ⟨st0, done, after, inputs, edge, h.state, rfl, h.stands, h.taken⟩
 
 /-- An act of the edge that no store admits after those taken is a site the
-program reaches. -/
-theorem Along.site (h : Along R src m prior s f st0 inputs done a held) {act : Act (R.setting src)}
-    (edge : OnEdge R src f st0 (done ++ [act]))
+program reaches, whatever the acts `rest` between them are. -/
+theorem Along.site (h : Along R src m prior s f st0 inputs done a held) {rest : List (Act (R.setting src))}
+    {act : Act (R.setting src)} (edge : OnEdge R src f st0 (done ++ rest ++ [act]))
     (undefined : ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
-      SiteUndefined (R.setting src) (st0.applyAll done) v act) : R.SiteReached src := by
+      UndefinedBefore (R.setting src) (st0.applyAll done) v rest act) : R.SiteReached src := by
   obtain ⟨after, edge⟩ := edge
-  exact ⟨SPt.of f.point, st0, _, done, after, act, R.reading src m prior s f, a, inputs, held, edge, h.state,
+  exact ⟨SPt.of f.point, st0, _, done, rest, after, act, R.reading src m prior s f, a, inputs, held, edge, h.state,
     standing_run h.stands, by simp, h.taken, undefined⟩
 
 /-! ## What the rest of a row comes to -/
@@ -191,11 +191,12 @@ theorem walked {α : Type} {says : ArrivalAt (R.setting src) → SValuation → 
     obtain ⟨b, out, taken, store, value⟩ := took
     exact ⟨b, out, along.step taken, store, by rw [applyAll_append]; exact value⟩
   · subst eq
-    rcases took owner with ⟨pre, act, post, b, out, rfl, taken, undefined⟩ | ⟨b, out, taken, ne, undefined⟩
-    · refine (along.step taken).site (act := act) ?_ (by rw [applyAll_append]; exact undefined)
+    rcases took owner with ⟨pre, rest, act, post, b, out, rfl, taken, undefined⟩ |
+        ⟨pre, rest, b, out, rfl, taken, ne, undefined⟩
+    · refine (along.step taken).site (rest := rest) (act := act) ?_ (by rw [applyAll_append]; exact undefined)
       exact OnEdge.before (ys := post) (by simpa using edge)
     · obtain ⟨act, p, mem, place, used⟩ := uses ne
-      refine (along.step taken).site used ?_
+      refine (along.step taken).site (rest := rest) (act := act) (by simpa using used) ?_
       rw [applyAll_append]
       exact fun v holds covers => undefined v holds covers act p mem place
 

@@ -1,4 +1,5 @@
-import Whitefoot.DescribeProof.Forms.Taken
+import Whitefoot.DescribeProof.Forms.Acts
+import Whitefoot.DescribeProof.Forms.Evaluating
 import Whitefoot.StateProof.Edges
 import Whitefoot.StateProof.Extend
 import Whitefoot.StateProof.Values
@@ -12,7 +13,8 @@ import Whitefoot.StateProof.Writes
 arrival is of use where there is one. Each act formed in its state leaves one
 where there was one before it (`acts_covered`). The arrival then has the entry
 store, the joins and, but for the roots the acts place, the places it began
-with (`acts_keep`).
+with (`acts_keep`, and `acts_back` from an arrival a run admits a valuation
+at).
 -/
 
 namespace Kernel
@@ -95,6 +97,29 @@ theorem acts_keep (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} {
       formed.2 ⟨w, ⟨v, batch, holds, covers, fresh, one, output⟩, covered⟩
     exact ⟨entry'.trans entry, took'.trans took, fun r off => (place' r fun x mem => off x (List.mem_cons_of_mem _ mem)).trans
       (place r (off act List.mem_cons_self))⟩
+
+/-- Where a run admits a valuation after the acts it admitted one before them,
+and the arrival has kept its entry, its joins and the places the acts do not
+give. -/
+theorem acts_back {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ} {prior out : SValuation → Prop}
+    (taken : ActsTaken σ st acts a b prior out) (some_ : ∃ v, out v ∧ CoversUnder σ (st.applyAll acts) b v) :
+    (∃ v, prior v ∧ CoversUnder σ st a v) ∧ b.entry = a.entry ∧ b.took = a.took ∧
+      ∀ r, (∀ act ∈ acts, placed act ≠ some r) → b.place r = a.place r := by
+  induction taken with
+  | nil => exact ⟨some_, rfl, rfl, fun _ _ => rfl⟩
+  | cons st act acts a a' a'' prior out here rest ih =>
+    obtain ⟨⟨w, from_, _⟩, entry', took', place'⟩ := ih some_
+    obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_
+    obtain ⟨batch, _, one⟩ := here v holds covers
+    obtain ⟨entry, took, place⟩ := act_keeps one
+    exact ⟨⟨v, holds, covers⟩, entry'.trans entry, took'.trans took, fun r off =>
+      (place' r fun x mem => off x (List.mem_cons_of_mem _ mem)).trans (place r (off act List.mem_cons_self))⟩
+
+theorem unplaced {acts : List (Act σ)} (h : DescribeProof.Formed.Rootless acts) (r : String) :
+    ∀ act ∈ acts, placed act ≠ some r := by
+  intro act mem eq
+  have := h act mem
+  cases act <;> first | cases eq | exact absurd this (by simp [DescribeProof.Formed.rooting])
 
 end FormsProof
 
