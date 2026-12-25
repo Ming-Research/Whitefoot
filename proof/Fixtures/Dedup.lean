@@ -386,12 +386,14 @@ def sameUpTo (r : Renaming) (o o' : Outcome Pt) : Bool :=
 
 /-- What `ControlCellsStructural` asks of a control at node `i` of `fn`'s
 body `b`: each point it goes on at is placed at a successor of `i` in `fn`
-and each member entry of an overlapped run at a node of `fn`, or it is where
+and each member entry of an overlapped run at a node of `fn` its entry
+reaches, or it is where
 a member of `fn` ends. -/
 abbrev StructuralCtl {T P : Type} (r : Realization T P) (fn : String) (b : BodyView T) (i : Nat)
     (ctl : Control P) : Prop :=
   (∀ n ∈ ctl.continuations, (∃ j, r.site n = some (fn, j) ∧ j ∈ b.succ i) ∨ r.memberEnd n = some fn) ∧
-    ∀ n ∈ ctl.memberEntries, (∃ j, r.site n = some (fn, j)) ∨ r.memberEnd n = some fn
+    ∀ n ∈ ctl.memberEntries,
+      (∃ j, r.site n = some (fn, j) ∧ j ∈ reachableVertices b) ∨ r.memberEnd n = some fn
 
 /-- A control that goes on at one point, placed at a successor. -/
 theorem structural_next {T P : Type} {r : Realization T P} {fn : String} {b : BodyView T} {i : Nat}

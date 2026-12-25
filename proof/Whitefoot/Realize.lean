@@ -127,6 +127,13 @@ def armSelects (variant : Option String) (int : Option Int) (arms : List (List L
     (hasElse : Bool) : Bool :=
   arms.any (fun ls => ls.any fun l => l.selects variant int) || hasElse
 
+/-- Every way a guard's test can stop at a point where it is not defined
+satisfies `out`, whatever values its reads give. -/
+inductive TestEnds (out : String → Prop) : Test → Prop where
+  | read (p : Place) (k : Held → Test) : (∀ h, TestEnds out (k h)) → TestEnds out (.read p k)
+  | result (b : Bool) : TestEnds out (.result b)
+  | outside (why : String) : out why → TestEnds out (.outside why)
+
 /-- The controls a node kind of its own owns: a call, a start, a host call
 and the end of the execution by a host call, which a call node owns; a
 return, which a return node, the forwarding construct's failure continuation
@@ -134,7 +141,10 @@ and the return sink own; and a self-tail transfer, which a tail node owns.
 `NodeRealized` admits each only at a node of its kind, so the call nodes of
 the bodies a call reaches bound every call, start and host call it makes,
 and a return or a transfer stands only where FN-1, ERR-3 or FN-10 judges
-it. -/
+it. An atomic statement's begin is owned by none, and the guard the statement
+evaluates at its point is judged with the row that begins it, since the test
+is a part of the same statement that runs at a later step [SHARE-2]: it is
+not defined only for a reason chapter 9's judgments do not exclude. -/
 def ownedByNoKind : Control P → Prop
   | .call .. => False
   | .start .. => False
@@ -142,6 +152,7 @@ def ownedByNoKind : Control P → Prop
   | .endExecution .. => False
   | .ret .. => False
   | .tail .. => False
+  | .atomicBegin _ h _ => ∀ seen, TestEnds (fun why => ¬ L6Stuck why) (h.test seen)
   | _ => True
 
 /-- An evaluation that reaches its continuation `k`: every way the row goes,
@@ -268,6 +279,14 @@ def ForwardingRow [Code C P] (c : C) (r : Realization T P) (f : Fn T K) (b : Bod
     RowEnds ownedByNoKind (fun why => ¬ L6Stuck why) rest) ∧
   ∃ ret : List Held → Row P, (∀ h, onErr h = ret [h]) ∧ ReturnsWith c r f b act ret
 
+/-- What a match's selection of held value `h` may be not defined for: that no
+arm selects the value, only where it is an owned value none selects, however
+much of the selection ran before, or a reason other parts' judgments exclude [ERR-2]. -/
+def NoArmFor (r : Realization T P) (t : T) (arms : List (List Label)) (hasElse : Bool) (h : Held)
+    (why : String) : Prop :=
+  (why = whyNoArm ∧ ∃ v, h = .owned v ∧ armSelects (r.variantOf t v) v.intValue arms hasElse = false) ∨
+    ¬ L6Stuck why
+
 /-- What the row at node `i` of function `f`'s body does, for an activation
 `act`. At a call, what `hostCallEnds` or `sourceCallEnds` says for its
 callee. At a return, an evaluation of the returned values (`Evaluates`), one
@@ -279,9 +298,9 @@ goes on in a row that ends in no control another node kind owns, and whose
 failure continuation returns the failure through a return continuation. At
 the body's return sink, the taking of the places a return continuation
 wrote, one for each declared result, and their return. At a match, an
-evaluation of its scrutinee handed to a selection that is not defined at a
-value no arm selects, and otherwise steps to an arm in no control another
-node kind owns, not defined only for reasons other parts' judgments exclude.
+evaluation of its scrutinee handed to a selection that steps to an arm in no
+control another node kind owns, or is not defined as `NoArmFor` admits: at a
+value no arm selects, or for reasons other parts' judgments exclude.
 At a marked self-tail call, a transfer to the function's own entry. At the
 body's normal exit, no defined step. Every other row ends in no control
 another node kind owns (`ownedByNoKind`) and is not defined only for reasons
@@ -315,9 +334,7 @@ def NodeRealized [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (f :
       ∃ ev onOk onErr, ForwardingRow c r f b pt act ev onOk onErr
     | .matchOn t arms hasElse =>
       ∃ (ev : (Held → Row P) → Row P) (sel : Held → Row P), row = ev sel ∧ Evaluates (fun _ => True) ev ∧
-        (∀ v : Owned, sel (.owned v) = .outside whyNoArm →
-          armSelects (r.variantOf t v) v.intValue arms hasElse = false) ∧
-        ∀ h, RowEnds ownedByNoKind (fun why => why = whyNoArm ∨ ¬ L6Stuck why) (sel h)
+        ∀ h, RowEnds ownedByNoKind (NoArmFor r t arms hasElse h) (sel h)
     | .other => RowEnds ownedByNoKind notL6 row
 
 /-- Where a call's results go [FN-1, OP-12, WAIT-3]: at a node that
@@ -500,8 +517,9 @@ program with a body; each such function's entry point is at its body's
 entry; every point a row at a node's point goes on at is at one of that
 node's successors in the same function, or where a member of the function
 ends; and every member entry of an overlapped run is at a node of the same
-function, since a member is a statement of a run or an iteration of a counted
-loop of the body [WAIT-2, PAR-1, PAR-2], or where such a member ends, since a
+function that the body's entry reaches, since a member is a statement of a run
+or an iteration of a counted loop of the body [WAIT-2, PAR-1, PAR-2], which
+the body executes in order too, or where such a member ends, since a
 member with nothing to execute ends where it starts. `MembersRealized` says
 which rows go on at a member's end. A return
 continuation that queues releases goes on at a point placed at the body's
@@ -523,7 +541,8 @@ def ControlCellsStructural [Code C P] (c : C) (prog : Prog T K) (r : Realization
     RowEnds (fun ctl =>
         (∀ n ∈ ctl.continuations,
           (∃ j, r.site n = some (fn, j) ∧ j ∈ b.succ i) ∨ r.memberEnd n = some fn) ∧
-        ∀ n ∈ ctl.memberEntries, (∃ j, r.site n = some (fn, j)) ∨ r.memberEnd n = some fn)
+        ∀ n ∈ ctl.memberEntries,
+          (∃ j, r.site n = some (fn, j) ∧ j ∈ reachableVertices b) ∨ r.memberEnd n = some fn)
       (fun _ => True) (Code.rowAt c pt act)) ∧
   ∀ (fn : String) (f : Fn T K) (b : BodyView T), prog.fn? fn = some f → f.body = some b →
     b.numbered = true

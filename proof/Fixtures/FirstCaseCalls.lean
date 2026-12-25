@@ -203,6 +203,17 @@ theorem node_end {f : Fn String Unit} {b : BodyView String} {pt : SourcePt} {act
 abbrev Plain (f : Fn String Unit) (b : BodyView String) (pt : SourcePt) (i : Nat) : Prop :=
   ∀ act, NodeRealized firstCaseCode prog real f b pt act i
 
+/-- The guard's comparison fails for no reason chapter 9's judgments exclude. -/
+theorem compare_error {targs : List String} {vs : List Owned} {why : String}
+    (h : firstCaseParams.operation "!=" targs vs = .error why) : ¬ L6Stuck why := by
+  have h : tableOperation "!=" targs vs = .error why := h
+  unfold tableOperation at h
+  repeat' split at h
+  all_goals first
+    | contradiction
+    | (cases h; unfold L6Stuck; decide)
+    | (cases h; unfold L6Stuck; decide +kernel)
+
 theorem main_0 : Plain fnMain bodyMain (atMain [0] 0) 0 := fun _ =>
   node_other (by decide) (by decide) rfl (by first_row)
 theorem main_1 : Plain fnMain bodyMain (atMain [1] 0) 1 := fun _ =>
@@ -239,8 +250,18 @@ theorem main_1_0_2_8 : Plain fnMain bodyMain (atMain [1, 0, 2] 8) 11 := fun _ =>
   node_other (by decide) (by decide) rfl (by first_row)
 theorem main_1_0_2_0_0 : Plain fnMain bodyMain (atMain [1, 0, 2, 0, 0] 0) 12 := fun _ =>
   node_other (by decide) (by decide) rfl (by first_row)
+/-- The row that begins the statement, whose guard compares the state with
+zero. -/
 theorem wait_0 : Plain fnWait bodyWait (atWait [0] 0) 0 := fun _ =>
-  node_other (by decide) (by decide) rfl (by first_row)
+  node_other (by decide) (by decide) rfl (by
+    rw [row_eq]
+    unfold sourceRowOf sourceRowWith
+    (repeat' row_step) <;> first
+      | (refine fun _ => Probe.RowsRealized.rowTest_ends ?_
+         (repeat' row_step) <;> first
+          | exact compare_error ‹_›
+          | row_close)
+      | row_close)
 theorem wait_0_0_0 : Plain fnWait bodyWait (atWait [0, 0, 0] 0) 1 := fun _ =>
   node_other (by decide) (by decide) rfl (by first_row)
 theorem wait_0_7 : Plain fnWait bodyWait (atWait [0] 7) 2 := fun _ =>
