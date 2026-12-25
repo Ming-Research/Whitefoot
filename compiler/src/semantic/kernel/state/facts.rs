@@ -316,6 +316,14 @@ fn new_facts<'a>(held: &[Fact], added: impl IntoIterator<Item = &'a (usize, Fact
         .collect()
 }
 
+/// A reference that the inputs of a block pass to it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PassedReference {
+    pub(crate) value: IrValueId,
+    /// The root of the variable that holds it, `None` for a delivered value.
+    pub(crate) variable: Option<IrRootId>,
+}
+
 impl State<'_> {
     /// The facts that hold before instruction `point.index` of its block.
     pub(crate) fn facts(&mut self, point: Point) -> Result<Vec<Fact>, StateFailure> {
@@ -727,9 +735,9 @@ impl State<'_> {
         parameters.into_iter().map(|value| self.class(value)).collect()
     }
 
-    /// Whether each parameter of `block` is a reference: the content of a
+    /// Each parameter of `block` that is a reference: the content of a
     /// reference variable, or a delivered value formed as one.
-    pub(crate) fn parameter_references(&mut self, block: IrBlockId) -> Result<Vec<bool>, StateFailure> {
+    pub(crate) fn parameter_references(&mut self, block: IrBlockId) -> Result<Vec<Option<PassedReference>>, StateFailure> {
         let form = self.form;
         let Some(body) = form.blocks.get(block.index()) else {
             return Ok(Vec::new());
@@ -739,9 +747,12 @@ impl State<'_> {
         for ((value, _), role) in body.parameters.iter().zip(&body.parameter_roles) {
             references.push(match role.of {
                 IrParameterOf::Content(root) => {
-                    matches!(form.analysis.roots.get(root.index()).map(|root| root.key), Some(IrRootKey::Holder(_)))
+                    let holder = matches!(form.analysis.roots.get(root.index()).map(|root| root.key), Some(IrRootKey::Holder(_)));
+                    holder.then_some(PassedReference { value: *value, variable: Some(root) })
                 }
-                IrParameterOf::Delivered => self.reference_named(*value, &mut found)?.is_some(),
+                IrParameterOf::Delivered => self
+                    .reference_named(*value, &mut found)?
+                    .map(|_| PassedReference { value: *value, variable: None }),
             });
         }
         Ok(references)

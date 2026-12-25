@@ -744,10 +744,10 @@ impl State<'_> {
         }
     }
 
-    /// `steps` with each subscript its class.
+    /// `steps` with each subscript the value it captures.
     fn by_classes(&mut self, steps: &[Raw]) -> Result<RawPath, StateFailure> {
         let mut class = |offset| match offset {
-            Offset::Ir(value) => self.class(value).map(Offset::Value),
+            Offset::Ir(value) => self.captured(value).map(Offset::Value),
             Offset::Value(_) => Ok(offset),
         };
         steps
@@ -1134,7 +1134,9 @@ impl State<'_> {
             for raw in &naming.below {
                 match raw {
                     Raw::Index(Offset::Ir(key)) => keys.push(*key),
-                    Raw::Index(Offset::Value(key)) if matches!(self.values.ty(*key), None | Some(CheckedType::KeySet)) => {
+                    Raw::Index(Offset::Value(key))
+                        if matches!(self.values.named(*key), None | Some(Named::Value(CheckedType::KeySet))) =>
+                    {
                         return Ok(None);
                     }
                     _ => {}

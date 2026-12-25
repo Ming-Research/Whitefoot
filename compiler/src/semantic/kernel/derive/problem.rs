@@ -637,13 +637,13 @@ impl<'s, 'f> Former<'s, 'f> {
             return Ok(());
         };
         let condition = self.join_premises(&guards)?;
-        let named = conclusions.iter().flat_map(Literal::atoms).collect::<Vec<_>>();
-        self.name_at_joins(&guards, &named);
         // A fact under one join's condition is a case of that join's choice
         // [DER-1]; under several it is asserted where its conditions are
         // entailed.
         if let [(join, excluded)] = guards.as_slice() {
             let copy = self.copy_of(self.copy, AtomKey::Selector(*join));
+            let named = conclusions.iter().flat_map(Literal::atoms).collect::<Vec<_>>();
+            self.join_names.entry((copy, *join)).or_default().extend(named);
             self.joins
                 .entry((copy, join.0))
                 .or_default()
@@ -705,12 +705,17 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(premises)
     }
 
-    /// Notes that the facts under the joins of `guards` name `named`, for the
-    /// nearness of each join's choice [DER-1].
-    fn name_at_joins(&mut self, guards: &[(IrBlockId, Vec<usize>)], named: &[AtomId]) {
-        for (join, _) in guards {
-            let copy = self.copy_of(self.copy, AtomKey::Selector(*join));
-            self.join_names.entry((copy, *join)).or_default().extend(named.iter().copied());
+    /// Notes that the facts asserted under joins' conditions, a range fact's
+    /// instances among them, name what their guards and conclusions do, for
+    /// the nearness of each such join's choice [DER-1].
+    fn name_at_joins(&mut self) {
+        for rule in &self.problem.rules {
+            for selector in rule.condition.iter().flat_map(Literal::atoms) {
+                if let (copy, AtomKey::Selector(join)) = self.atom_keys[selector as usize] {
+                    let named = rule.guards.iter().chain(&rule.conclusions).flat_map(Literal::atoms);
+                    self.join_names.entry((copy, join)).or_default().extend(named);
+                }
+            }
         }
     }
 
@@ -721,12 +726,6 @@ impl<'s, 'f> Former<'s, 'f> {
             return Ok(());
         };
         let condition = self.join_premises(guards)?;
-        let named = premises
-            .iter()
-            .chain(&conclusions)
-            .flat_map(Literal::atoms)
-            .collect::<Vec<_>>();
-        self.name_at_joins(guards, &named);
         self.problem.rules.push(Rule {
             condition,
             guards: premises,
@@ -800,8 +799,6 @@ impl<'s, 'f> Former<'s, 'f> {
             for j in compared {
                 let premise = Literal::at_most(&self.family_lin(&when, &j)?, &Lin::default());
                 let conclusion = Literal::at_most(&self.family_lin(&then, &j)?, &Lin::default());
-                let named = premise.atoms().chain(conclusion.atoms()).collect::<Vec<_>>();
-                self.name_at_joins(&guards, &named);
                 self.problem.rules.push(Rule {
                     condition: condition.clone(),
                     guards: vec![premise],
@@ -1305,6 +1302,7 @@ impl<'s, 'f> Former<'s, 'f> {
     /// bypassed, bypassed that earlier join; taking another input, it did
     /// not.
     pub(crate) fn bypasses(&mut self) -> Result<(), StateFailure> {
+        self.name_at_joins();
         for ((copy, join), cases) in std::mem::take(&mut self.joins) {
             let join = IrBlockId(join);
             let arms = self.state.arm_sources(join).len();

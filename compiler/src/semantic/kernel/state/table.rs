@@ -1823,10 +1823,27 @@ impl State<'_> {
 
     fn subscript(&mut self, offset: Offset, subscripts: Subscripts) -> Result<ValueId, StateFailure> {
         match (subscripts, offset) {
-            (Subscripts::Classes, Offset::Ir(value)) => self.class(value),
+            (Subscripts::Classes, Offset::Ir(value)) => self.captured(value),
             (Subscripts::Classes, Offset::Value(value)) => Ok(value),
             (Subscripts::Unspecified, _) => Ok(self.unspecified()),
         }
+    }
+
+    /// The value the subscript `offset` captures [OP-4]: of a map's
+    /// byte-run key, the value of the bytes it names, over their whole run,
+    /// where it was evaluated, so that two keys over one content are one;
+    /// of every other subscript, its class. A key set's selection is one of
+    /// its own for each formation [PRE-1].
+    pub(super) fn captured(&mut self, offset: IrValueId) -> Result<ValueId, StateFailure> {
+        if self.is_key(offset)
+            && self.value_type(offset) != Some(CheckedType::KeySet)
+            && let Some(Def::Instruction { block, index }) = self.graph.defs.get(offset.index()).copied().flatten()
+            && let Some(naming) = self.naming_of(offset)?
+            && let Some(bytes) = self.held(naming, Point::at(block, index)?, &[])?
+        {
+            return Ok(bytes);
+        }
+        self.class(offset)
     }
 
     /// The value at `path` below `value`: at a measure its type's cell
