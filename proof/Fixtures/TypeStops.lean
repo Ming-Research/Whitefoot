@@ -1,5 +1,6 @@
 import Whitefoot.TypingStatements
 import Whitefoot.OpFit
+import Whitefoot.Prelude.Boundary
 import Fixtures.FragmentRelations
 
 /-!
@@ -49,6 +50,8 @@ def stopOf (src : Source) : Option (SourcePt × String) :=
   | _ => none
 
 /-! ## The types the walks read -/
+
+local instance : DecidableEq Ty := Ty.decEq
 
 def inventory : Inventory := Inventory.of []
 def cells : TypeCells Ty := L3.actualCells inventory fun _ => none

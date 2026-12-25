@@ -168,13 +168,13 @@ end
 
 /-- How a walk ends early: at a text of chapter 6's, a typing fault, or at
 another part's, which that part excludes. -/
-inductive WalkEnd where
+inductive TypeWalkEnd where
   | fault
   | stops
   deriving DecidableEq, Repr
 
 /-- A walk over what the reads still to come give. -/
-abbrev Walk (T α : Type) := StateT (Tape T) (Except WalkEnd) α
+abbrev Walk (T α : Type) := StateT (Tape T) (Except TypeWalkEnd) α
 
 namespace Walk
 variable {T : Type} [DecidableEq T]

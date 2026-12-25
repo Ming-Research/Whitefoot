@@ -17,7 +17,16 @@ import Fixtures.Calls
 import Fixtures.CallsTesting
 import Fixtures.DispatchValues
 import Fixtures.ExactFit
-import Fixtures.TypedRows
+import Fixtures.RowPrograms
+import Fixtures.TmpRowsA
+import Fixtures.TmpRowsB
+import Fixtures.TmpRowsC
+import Fixtures.TmpRowsD
+import Fixtures.TmpRowsE
+import Fixtures.TmpRowsF
+import Fixtures.TmpRowsG
+import Fixtures.TmpRowsI
+import Fixtures.TmpRowsH
 import Fixtures.TypeStops
 import Fixtures.Dedup
 import Fixtures.MemberEnds
