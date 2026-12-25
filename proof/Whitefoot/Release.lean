@@ -19,15 +19,18 @@ variable {Ty : Type} [DecidableEq Ty]
 -- spec STOR-3 23314ad5ed997657
 -- spec STOR-3 dee45fdeda2c6593
 -- spec STOR-3 31f9e0268faa8117
--- spec STOR-3 658104893ad18535
--- spec LIV-1 3e48cc248e7c28a1
+-- spec STOR-3 e128bc0bce065bf5
+-- spec LIV-1 b006e4516d86ff13
 -- spec LIV-1 1ea3c178512a006d
 -- spec PROV-6 f79159d0554d8069
 /-- The releases an edge that leaves scopes carries, derived from the checked
-program and fixed by it: the scopes are listed innermost first, each with its
-bindings in declaration order, and each own-mode binding live on the edge
-takes its derived release, innermost scope first and in reverse declaration
-order within a scope; a dead binding takes none. Liveness agrees at every
+program and fixed by it: the scopes are listed innermost first, and each
+own-mode binding live on the edge takes its derived release, innermost scope
+first and in reverse of the listed order within a scope; a dead binding takes
+none. A body read off the derivation tree lists one scope for each binding,
+the last declared first (`releaseParam`), and one written by hand may list a
+block's bindings as one scope in declaration order. Both give the releases in
+reverse declaration order. Liveness agrees at every
 join, so whether a release runs is no runtime state. The edges are the
 structural graph's: a guaranteed self-tail transfer's edge is the scope exit
 its node holds after capturing its arguments, so its releases run before the
@@ -51,17 +54,17 @@ def walkParts (walk : Ty → Owned → List ObjId) (tys : List Ty) (ps : Parts) 
     | some (some w), some u => walk u w
     | _, _ => []
 
--- spec PRE-1 ceeb7ea59a9e33a2
-/-- Walk each stored payload once in logical key order, independently of
-the scan positions chosen for this execution. -/
-def Sparse.walk (visit : Owned → List ObjId) : Sparse → List ObjId
-  | .nil => []
-  | .cell _ ps rest =>
-    (match ps with
-     | .nil => []
-     | _ => visit (.agg false 1 ps)) ++ walk visit rest
+-- spec PRE-1 55d6688b3ba9e87f
+/-- Walk the value of each `Some` entry once, one after another in the order
+that is an input of the execution. No order of the keys and no scan position
+fixes it. -/
+def Sparse.walk (order : EntryOrder) (visit : Owned → List ObjId) (s : Sparse) : List ObjId :=
+  (order.arrange (s.cells 0)).flatMap fun c =>
+    match c.2 with
+    | .nil => []
+    | _ => visit (.agg false 1 c.2)
 
--- spec STOR-3 3bbd9a09b9534812
+-- spec STOR-3 d8db2d81a33da410
 -- spec STOR-3 6f9399a8ee8c6304
 -- spec STOR-3 9ce3a15e7a0554d6
 -- spec OWN-15 2f5c611e69e2dbfc
@@ -70,8 +73,9 @@ it ends the handles the value holds: one walk over the value's owned parts,
 the fields of a struct in declaration order, the payload fields of an enum's
 active variant selected by its discriminant, and a storage's initialized
 slots, or every slot of a type with no window or of a run of segments
-(`filledEnd`), in ascending logical index order, each part released before the value that holds it. The walk never
-enters the object a handle names: a handle's release is its own row's action,
+(`filledEnd`), in ascending logical index order, and the value of each entry
+of a map in the order its declaration states (`Sparse.walk`), each part
+released before the value that holds it. The walk never enters the object a handle names: a handle's release is its own row's action,
 the end of that handle. A full storage needs no emptiness premise. The fuel
 is the value's size, which every step down consumes. -/
 def walkF (tc : TypeCells Ty) : Nat → Ty → Owned → List ObjId
@@ -84,7 +88,7 @@ def walkF (tc : TypeCells Ty) : Nat → Ty → Owned → List ObjId
       | some e =>
         match ps with
         | .full .unit (.full (.int 64 false _) (.full .unit (.full (.keyed s) .nil))) =>
-          Sparse.walk (walkF tc n e) s
+          Sparse.walk tc.entryOrder (walkF tc n e) s
         | .full (.int _ _ len) (.full (.int _ _ cap) (.full (.int _ _ head) (.full (.agg _ _ slots) _))) =>
           let sub := tc.subscript t
           (offsets 0 (filledEnd tc t len.toNat cap.toNat)).flatMap fun i =>
@@ -129,7 +133,7 @@ def traversalFuel (tc : TypeCells Ty) (univ : List Ty) : Nat :=
   univ.length + (univ.map fun u => (ownedPartTypes tc u).length).foldl (· + ·) 0 + 1
 
 -- spec STOR-3 fc2c847b1a6eea62
--- spec STOR-3 30761e0076fd47a0
+-- spec STOR-3 85007c098fe49c61
 /-- Whether the derived release of a type does work: the type itself or a
 part its values can hold has a release action. The traversal omits an
 element where a value cannot hold one [TYPE-12]. The action is the type's

@@ -1,0 +1,18 @@
+fn stale(cell: &Box<Slots<u64>>, capacity: u64, rounds: u64) -> result: unit writes(cell) contract {
+  requires cell^.inner.cap == 4_u64;
+  requires capacity >= 4_u64;
+} {
+  doc "A growth changes its cell's capacity, so the header of a loop that grows the cell gives the capacity a value of its own, and what the first requirement says of the old one is not known of it.";
+  for (
+    round in 0_u64..rounds,
+    invariant admitted: capacity >= cell^.inner.cap
+  ) {
+    grow(cell: cell, capacity: capacity);
+  }
+  invariant old: cell^.inner.cap == 4_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

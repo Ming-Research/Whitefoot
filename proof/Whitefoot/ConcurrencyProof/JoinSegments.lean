@@ -203,7 +203,7 @@ theorem dropAt {α : Type} {l : List α} {k : Nat} {x : α} (h : l[k]? = some x)
 theorem atLength {α : Type} (l : List α) (x : α) (r : List α) : (l ++ x :: r)[l.length]? = some x := by
   induction l with
   | nil => simp
-  | cons a l ih => simpa using ih
+  | cons a l ih => simp
 
 theorem if_prefix {α : Type} {z o : StrandId} {x y : α} (h : z <+: o) :
     (if z.isPrefixOf o then x else y) = x := by

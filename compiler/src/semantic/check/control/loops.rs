@@ -3,6 +3,7 @@ use crate::semantic::check::FunctionContext;
 use crate::semantic::check::TypeContext;
 use crate::semantic::check::{BodyChecker, DeclarationInventory};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use crate::semantic::tree::ConditionalAlternative;
 use crate::syntax::NodeId;
@@ -13,14 +14,15 @@ use crate::{
 
 use super::super::super::model::{
     BindingId, CheckedExpression, CheckedLoopId, CheckedLoopInvariant, CheckedMode,
-    CheckedStatement, CheckedType, IntegerType, SubscriptedTerm,
+    CheckedStatement, CheckedType, IntegerType,
 };
-use super::super::super::places::CaptureId;
+use super::super::super::places::{CaptureId, PlaceStep};
 use super::super::references::{
     InvalidationEvent, LoopReferenceToken, ReferenceValidity, RequiredReferent,
 };
 use super::super::super::kernel::relation::recording::Site;
 use super::super::relation_shadow::{RelationSite, recorded, recorded_optional};
+use super::super::separations::Preservation;
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding, TypedExpression};
 use super::proofs::AffineProofOwner;
 use super::{ControlCounters, ControlScope, StatementResult};
@@ -99,7 +101,7 @@ struct LoopReferenceEquation {
     token: LoopReferenceToken,
     entry_validity: ReferenceValidity,
     entry_dependencies: Vec<LoopReferenceToken>,
-    entry_preservations: Vec<super::super::super::model::CheckedCallSeparation>,
+    entry_preservations: Vec<Rc<Preservation>>,
 }
 
 /// The header [`Checker::enter_loop_reference_header`] forms: its reference
@@ -116,7 +118,7 @@ struct LoopReferenceHeader {
 struct LoopReferenceResolution {
     invalid: Option<InvalidationEvent>,
     dependencies: Vec<LoopReferenceToken>,
-    preservations: Vec<super::super::super::model::CheckedCallSeparation>,
+    preservations: Vec<Rc<Preservation>>,
 }
 
 impl<'unit> Checker<'_, 'unit> {
@@ -142,11 +144,11 @@ impl<'unit> Checker<'_, 'unit> {
         if let Some(killed) = self.body.loop_invalidated_refinements.get(&id) {
             for local in bindings.values_mut() {
                 for witness in &mut local.refinement_witnesses {
-                    if killed
+                    if let Some(recorded) = killed
                         .iter()
-                        .any(|recorded| recorded.same_occurrence(witness))
+                        .find(|recorded| recorded.same_occurrence(witness))
                     {
-                        witness.valid = false;
+                        witness.meet(Some(recorded));
                     }
                 }
             }
@@ -188,9 +190,9 @@ impl<'unit> Checker<'_, 'unit> {
                     .get_mut(&declaration)
                     .and_then(|local| local.reference.as_mut())
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                reference.paths.clone_from(&described);
+                reference.paths = described;
                 reference.anchors = anchors;
-                self.body.record_reference_origins(token.owner, &described);
+                self.body.record_reference(token.owner, reference);
             }
         }
         // [REF-1] a write the backedge carries reaches this header again, so
@@ -205,22 +207,30 @@ impl<'unit> Checker<'_, 'unit> {
             .get(&id)
             .cloned()
             .unwrap_or_default();
+        let terms = superseded
+            .iter()
+            .map(|term| (None, *term))
+            .collect::<Vec<_>>();
         let mut spelled = HashSet::new();
         for reference in bindings
             .values_mut()
             .filter_map(|local| local.reference.as_mut())
         {
-            for path in reference.paths.iter_mut().chain(&mut reference.anchors) {
-                for binding in &superseded {
-                    path.supersede_term(*binding);
-                }
-                spelled.extend(path.spelled_indices());
+            for places in [&mut reference.paths, &mut reference.anchors] {
+                *places = places.superseding(&terms);
+                spelled.extend(
+                    places
+                        .steps()
+                        .into_iter()
+                        .filter_map(PlaceStep::spelled_index),
+                );
             }
         }
         for local in bindings.values_mut() {
             if superseded.contains(&crate::semantic::places::CapturedTerm::Binding(
                 local.binding,
-            )) {
+            )) || local.mode.is_reference()
+            {
                 local.call_value = false;
             }
         }
@@ -917,6 +927,16 @@ impl<'unit> Checker<'_, 'unit> {
             loop_depth,
             AffineProofOwner::InvariantTarget,
         )?;
+        if relation.reads_a_computed_place() {
+            // Only the draft's checker has a value for such a measure.
+            if self.types.declarations.rule_set() == crate::RuleSet::Active {
+                return self
+                    .types
+                    .declarations
+                    .unsupported(crate::UnsupportedSemanticFeature::CompositeValues, node);
+            }
+            self.body.computed_invariants.insert(declaration.id());
+        }
 
         Ok(CheckedLoopInvariant {
             loop_id,
@@ -1259,27 +1279,29 @@ impl BodyChecker {
         let mut changed = false;
         for (declaration, local) in header {
             for witness in &local.refinement_witnesses {
-                if !witness.valid
-                    || killed
-                        .iter()
-                        .any(|recorded| recorded.same_occurrence(witness))
-                {
+                if !witness.valid {
                     continue;
                 }
-                let survives = backedges.iter().all(|edge| {
-                    edge.get(declaration).is_some_and(|local| {
+                let mut survives = witness.clone();
+                for edge in backedges {
+                    survives.meet(edge.get(declaration).and_then(|local| {
                         local
                             .refinement_witnesses
                             .iter()
-                            .any(|candidate| candidate.same_occurrence(witness) && candidate.valid)
-                    })
-                });
-                if !survives {
-                    let mut invalidated = witness.clone();
-                    invalidated.valid = false;
-                    killed.push(invalidated);
-                    changed = true;
+                            .find(|candidate| candidate.same_occurrence(witness))
+                    }));
                 }
+                if survives == *witness {
+                    continue;
+                }
+                match killed
+                    .iter_mut()
+                    .find(|recorded| recorded.same_occurrence(witness))
+                {
+                    Some(recorded) => recorded.meet(Some(&survives)),
+                    None => killed.push(survives),
+                }
+                changed = true;
             }
         }
         if changed {
@@ -1319,8 +1341,8 @@ impl BodyChecker {
             let Some(reference) = local.reference.as_ref() else {
                 continue;
             };
-            for path in reference.paths.iter().chain(&reference.anchors) {
-                for (capture, binding) in path.superseded_indices() {
+            for places in [&reference.paths, &reference.anchors] {
+                for (capture, binding) in places.superseded_captures() {
                     if spelled.contains(&(capture, binding)) {
                         grown |= recorded.insert(binding);
                     }
@@ -1640,40 +1662,23 @@ impl<'unit> TypeContext<'unit> {
         node: NodeId,
         endpoint: &CheckedExpression,
     ) -> Result<bool, CheckStop> {
-        let term = match endpoint {
-            CheckedExpression::ArrayMeasure { .. } | CheckedExpression::RangeMeasure { .. } => {
-                Some(SubscriptedTerm::Represented)
-            }
-            CheckedExpression::BufferMeasure { root, .. } => root.subscripted_term(),
-            CheckedExpression::ContainerMeasure { root, .. } => root.subscripted_term(),
-            CheckedExpression::RangeElementMeasure { place, .. } => place.subscripted_term(),
-            CheckedExpression::ReadStorage { root, .. } => root.readonly_field_term(&self.nominals),
-            CheckedExpression::RangeIndex { place, .. } => {
-                place.readonly_field_term(&self.nominals)
-            }
-            _ => None,
-        };
-        match term {
-            Some(SubscriptedTerm::Represented) => return Ok(true),
-            // A tracked-place offset with projections is admitted by ENT-2
-            // but names no captured value in this compiler: the place is not
-            // rejected, it is not represented [DIAG-1].
-            Some(SubscriptedTerm::Unrepresented) => {
-                return self
-                    .declarations
-                    .unsupported(UnsupportedSemanticFeature::CompositeValues, node);
-            }
-            // A measure over a place with any other offset is no term.
-            None if matches!(
-                endpoint,
-                CheckedExpression::BufferMeasure { .. }
-                    | CheckedExpression::ContainerMeasure { .. }
-                    | CheckedExpression::RangeElementMeasure { .. }
-            ) =>
+        match endpoint {
+            CheckedExpression::ArrayMeasure { .. }
+            | CheckedExpression::RangeMeasure { .. }
+            | CheckedExpression::BufferMeasure { .. }
+            | CheckedExpression::ContainerMeasure { .. }
+            | CheckedExpression::RangeElementMeasure { .. } => return Ok(endpoint.measures_a_term()),
+            CheckedExpression::ReadStorage { root, .. }
+                if root.readonly_field_term(&self.nominals) =>
             {
-                return Ok(false);
+                return Ok(true);
             }
-            None => {}
+            CheckedExpression::RangeIndex { place, .. }
+                if place.readonly_field_term(&self.nominals) =>
+            {
+                return Ok(true);
+            }
+            _ => {}
         }
         let Some(place) = self
             .declarations

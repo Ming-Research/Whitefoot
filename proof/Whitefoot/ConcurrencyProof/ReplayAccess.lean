@@ -45,7 +45,7 @@ theorem rowSeen {u d : Machine P} {s : StrandId} {store : Store} {evs : List Row
         ({ strand := s, kind := k, origin := ({ u with store } : Machine P).originOf s } : Event) := by
     unfold ReplaySteps.rowMachine
     rw [PlaceFrame.trace_note]
-    exact ChildWrites.emit_trace ({ u with store } : Machine P) s (evs.map RowEvent.toEvKind) record
+    exact ChildEvents.emit_trace ({ u with store } : Machine P) s (evs.map RowEvent.toEvKind) record
   obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp ((log_row evs x).mp mem)
   have found : (ReplaySteps.rowMachine u s store evs).trace[u.trace.size + j]? =
       some ({ strand := s, kind := .access x, origin := ({ u with store } : Machine P).originOf s } : Event) := by
@@ -90,7 +90,7 @@ theorem memberReplayAccess : MemberReplayAccess := by
     rw [h', hfr, List.cons_append]
   have pre : z.isPrefixOf f.origin = true := List.isPrefixOf_iff_prefix.mpr top.1
   have sameCount : w.counts f.origin = u.counts f.origin := by
-    rw [pos.counts, if_pos pre]
+    rw [pos.counts, ite_eq_left pre]
   have reachS : s.reach = current.reach := ReplayCleanup.starterReach hs₀ holdC roC
   have holding : t.reach.holding = current.reach.holding := by rw [← holdS₀, reachS]
   -- The facts of the two runs.
@@ -120,7 +120,7 @@ theorem memberReplayAccess : MemberReplayAccess := by
     (((given.facts.sites b given.ready.wait.launch).2 z key starts.2.2.2.2.2.2 notBefore).2.2
       varied b.start.store given.input.legal
       ((given.facts.sites b given.ready.wait.launch).2 z key starts.2.2.2.2.2.2 notBefore).2.1
-      u pos.begun).1 t f fs store evs ctl look modeT hp hfr rowT
+      u pos.begun).1.1 t f fs store evs ctl look modeT hp hfr rowT
   obtain ⟨now, sources, _, notEnd⟩ := Fw.rows s f (fs ++ rest) store₂ evs₂ ctl₂ lookS modeS idle framesS rowS
   have redirectS : s.redirect = b.starter.reach.redirect := by
     have h := ReplayAdvance.starterRedirect given hs₀
@@ -151,7 +151,8 @@ theorem memberReplayAccess : MemberReplayAccess := by
       unfold Strand.origin
       rw [hfr]
     have R := (FrameStep.frameWalk c env.solo z).controls (FrameStep.Rel.refl relU.now) lookM hfr ctlT tid
-      hp rfl originM rfl modeT rfl (fun _ hall => own_execRow_finishes _ hall rowT) active
+      hp rfl originM rfl modeT rfl (fun _ hall => own_execRow_finishes _ hall rowT) active rfl rfl
+      (fun _ => rfl) hp modeT rfl
     rw [eqU]
     exact R.trace
   obtain ⟨sameCtl, stores, accesses, words⟩ := rowMatched frk given path pos step invU.record rowT checked

@@ -8,7 +8,8 @@ The runtime keeps one concurrent hash index in C, with 16-byte cells probed line
 - rejected: an agent proposed writing the index in Whitefoot source; the owner rejected it, because a lock-free index needs compare-and-swap and deferred reclamation, which Whitefoot could express only through the atomic fields and lock-free cells the shared-object design refuses.
 
 ### decision a-map-table-moves-cooperatively-when-half-full
-A table moves once half its cells are used: one writer makes the next table, writers that meet the move copy blocks into it, and the mover only reads the old table.
+A table moves once half its cells are used, writers that meet the move copying blocks; past a bounded wait for a held cell a mover lists the block's rest, which the map's next exclusive user moves.
+- replaced: Waiting in place for a held cell was on main; the overseer changed it for the owner, because a statement whose block had ended then waited for another's block before its context could go on.
 - rejected: an agent proposed a move that marks every cell it has moved; the owner rejected it, because a mover that only reads the old table took single-thread `grow` from about 9.5 to 12.6 million a second (data: `research/investigations/concurrent-map/DESIGN.md`).
 - rejected: an agent proposed that every writer crossing the threshold allocate its own next table; the owner rejected it, because at four threads each writer then cleared a fresh 128 MiB table, 1.4 to 2.3 s each (data: `research/investigations/concurrent-map/DESIGN.md`).
 
@@ -26,20 +27,16 @@ A writer that may make an absent entry present claims the first removed cell its
 - rejected: an agent proposed keeping an emptied key's cell and node as an entry with an empty slot until the next move; the owner rejected it, because the mover rather than the cell's lock would then free nodes, and every distinct missed key would hold a node until the next move.
 
 ### decision map-users-are-numbered-by-thread
-A table's users are the threads that run contexts, numbered by thread, and a statement keeps what it holds of a table in a record of its own frame.
+A table's users are the threads that run contexts; a statement's record in its frame keeps what it holds of a table and the user it entered as, which counts it until it leaves, on whatever thread.
 - replaced: A user per driver was on main; the owner changed it, because a displaced thread can still be inside a statement when its driver's role passes to a spare thread, so two threads would act as one user.
 - replaced: The one entry a driver thread kept for its running statement was on main; the owner changed it, because one statement may hold entries of several tables, or under several of its bindings, at once.
-- rejected: an agent proposed a user per context; the owner rejected it, because a statement holding entries never suspends, so it ends on the thread it began on.
+- rejected: an agent proposed a user per context; the owner rejected it, because a statement holding entries then never suspended, so it ended on the thread it began on.
 
 ### decision a-statement-out-of-patience-holds-the-whole-table
-A statement waiting for a held entry spins without parking; past 2^16 pauses it gives back any claim, holds the whole table, then locks its entry; whole-table holds go by ticket.
+A statement waiting for a held entry spins; past 2^16 pauses it gives back any claim, parks at the map's own lock to hold the whole table, then locks its entry; that lock grants in order.
+- replaced: Spinning at the whole table's turn, with holds served by ticket, was on main; the overseer changed it for the owner, because a block that never ends then used up the threads of every other context (data: `research/investigations/driver-handoff/DESIGN.md`).
 - rejected: an agent proposed a waiter mark beside an entry's cell, the unlocker handing the cell to a marked waiter; the owner rejected it, because a move gives that cell back and sends the waiter to compete in the next table, so a waiter's place does not survive the moves [WAIT-2] allows.
 - rejected: an agent proposed a writer that yields the processor while its key is locked; the owner rejected it, because one-key `update` at four threads stayed at 6 to 16 million a second, against about 24 with a doubling pause count (data: `research/investigations/concurrent-map/DESIGN.md`).
-
-### decision a-statement-holding-entries-borrows-a-handed-object
-A statement holding a table's entries that takes a shared object spins for it, and borrows a hold an unlock handed a parked context, giving it back when it ends.
-- rejected: an agent proposed parking inside the block; the owner rejected it, because the entry would stay held while other contexts on its driver spin for it.
-- rejected: an agent proposed that a context owed the object after a take-back reserve it when it next runs; the owner rejected it, because ordinary statements could still take the object before the owed context ran, and every hand-off had to stop while any context was owed.
 
 ### decision map-cell-arrays-come-from-the-host-on-huge-pages
 The index takes small blocks from the runtime's pool, and maps cell arrays of 2 MiB or more and entry chunks from the host, advising huge pages.
@@ -56,19 +53,23 @@ A statement holding a set of keys' entries locks their cells in increasing order
 - replaced: Locking in the increasing order of the keys' bytes was on main; the owner changed it, because it made a key set keep byte order for its reader and called `memcmp` at every step of the sort, where tags compare integers (data: `research/investigations/shared-state/DESIGN.md`).
 
 ### decision a-whole-hold-counts-its-own-entries
-A count under a hold of the whole table counts the hold's own entries as they stand, read by their tags, and the users' counts for the rest.
+A count under a hold of the whole table counts the hold's own entries as they stand and the users' counts for the rest; the draft's leaves out its listed entries that are `None`.
 - rejected: an agent proposed forbidding a count after writes under a whole hold; the owner rejected it, because that would be a language rule for a container's detail.
+
+### decision a-map-with-one-user-is-written-without-key-records
+Under the draft, a write to a map owned, under its object's lock or held whole finds its entry directly and lists only entries that may be `None`, removed once no reference names them.
+- rejected: an agent proposed keeping a record of written keys on a map from its first write, as a whole hold does; the architect rejected it for the owner, because N distinct keys then take about N² comparisons and removed entries keep their memory until the map is handed on or released.
 
 ### decision a-map-scan-step-reads-only-the-current-table
 A `map_scan` step reads only the current table, keeps the keys whose position lies in its range and whose slot is not `None`, and writes nothing of the map.
-- rejected: an agent proposed a step that reads both tables or helps a move; the owner rejected it, because no move is under way when a step begins, reading the old table too would insert copied keys twice, and a reader may not help a move.
+- rejected: an agent proposed a step that reads both tables or helps a move; the owner rejected it, because no move was then under way when a step began, reading the old table too would insert copied keys twice, and a reader may not help a move.
 
 ### decision a-map-scan-step-sizes-its-work-by-fullness
 A `map_scan` step ends at once on a map with no `Some` entry, and otherwise passes about count keys or count times ten times the cells per live entry.
 - rejected: an agent proposed a fixed budget of ten cells per requested key; the owner rejected it, because a server presizes its map, so an empty 2^19-cell map took 5,243 steps at Redis's default count of 10, where Redis ends at once (data: `research/investigations/map-enumeration/DESIGN.md`).
 
 ### decision a-map-clear-releases-values-after-the-hold
-A clear exchanges the map's entries with a new empty map's under the whole hold, and the release runs each value's drop helper after giving the hold up.
+A clear exchanges the map's entries with a new empty map's, and their values are released after the map's whole hold; under the draft, after the statement has given up all its locks.
 - rejected: an agent proposed draining and releasing every value under the hold; the owner rejected it, because releasing them after the hold costs other statements no wait.
 
 ### decision a-map-user-protects-a-table-only-while-active
@@ -84,10 +85,11 @@ A request to select an entry for write, by one key, a set of keys or a set of no
 - rejected: an agent proposed unlocking the cells a read-only hold recorded at its release; the owner rejected it, because a plain per-key read legitimately records cells with their readers counted, where a writer may already be waiting.
 
 ### decision a-map-reserve-release-never-waits
-A release of a map's reserve only tries the map's short lock, answering zero when busy; holding it, it frees the spare cells and the retired tables no user is in.
+A release of a map's reserve only tries the map's short lock, zero when busy, and frees spare cells and retired tables no user is in; a draft statement's direct call takes no lock for it.
 - replaced: Releasing only the spare cells, relying on the caller asking again, was on main; the owner changed it, because a finished statement's publication could pin a retired table for ever, and asking again only retried the short lock, so firn kept getting zero over its memory limit.
 - rejected: an agent proposed waiting for the short lock; the owner rejected it, because firn asks again on its next command, so a wait would add a move's or a reclaim's duration to a command's latency.
 - rejected: an agent proposed a release only inside a statement holding the whole map; the owner rejected it, because each release would then wait for every entry statement under way, while the release needs no such exclusion.
+- rejected: an agent proposed that the draft's release lock the whole map by the general rule, with no host function named; the owner rejected it, because each release would wait for the entry statements under way and new ones would wait for it.
 
 ### decision a-bounded-scan-admits-positions-before-allocating
 A bounded scan checks whole positions against its byte limit without allocating, and allocates its exact sort workspace only after admitting a prefix.

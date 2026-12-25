@@ -6,14 +6,15 @@ import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 import Whitefoot.OwnProofs.Strands
 import Whitefoot.OwnProofs.RowNext
 
-/-! # Writes of the strands below a launch's children (#1128)
+/-! # Accesses of the strands below a launch's children (#1128, #830)
 
-Between a nested launch and its join, a strand below one of the children
-writes a place its own code names through its redirects, a root of its
-child's branch, or a place under no target of the launch. A row's places
-and a control's operands name no copy, and the strand's records keep the
-destinations, cells and releases they saved in that form. The identities a
-step adds are children of its running origin.
+After a launch, a strand below one of the children accesses a place its own
+code names through its redirects, a root of its child's branch, or the root
+of an object whose life it ended, of which the caller says what it knows
+(`R`): until the launch's join, that the root is under no target of the
+launch. A row's places and a control's operands name no copy, and the
+strand's records keep the destinations, cells and releases they saved in that
+form. The identities a step adds are children of its running origin.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
@@ -45,24 +46,25 @@ def Released (b : MemberSite P) (p : Place) : Prop :=
   Apart b p ∧ ∃ (kind : ObjKind) (o : ObjId), p = ⟨kind.root o, []⟩ ∧
     (kind = .shared → o ∉ b.starter.reach.holding)
 
-/-- What a strand below child `z`, reaching `r`, may write. -/
-def Fits (b : MemberSite P) (z : StrandId) (r : StrandReach) (p : Place) : Prop :=
-  Named r p ∨ OwnRoot z p.root ∨ Released b p
+/-- What a strand below child `z`, reaching `r`, may access, where it ends the
+lives of objects whose roots `R` admits. -/
+def Fits (R : Place → Prop) (z : StrandId) (r : StrandReach) (p : Place) : Prop :=
+  Named r p ∨ OwnRoot z p.root ∨ R p
 
-theorem Fits.move {b : MemberSite P} {z : StrandId} {r r' : StrandReach} {p : Place}
-    (h : Fits b z r p) (e : r.redirect = r'.redirect) : Fits b z r' p :=
+theorem Fits.move {R : Place → Prop} {z : StrandId} {r r' : StrandReach} {p : Place}
+    (h : Fits R z r p) (e : r.redirect = r'.redirect) : Fits R z r' p :=
   Or.imp (fun n => n.move e) id h
 
-/-- An event that writes only where `W` holds. -/
+/-- An event that accesses only places where `W` holds. -/
 def Checks (W : Place → Prop) : EvKind → Prop
-  | .access a => a.writes = true → W a.place
+  | .access a => W a.place
   | _ => True
 
 theorem Checks.mono {W W' : Place → Prop} (h : ∀ p, W p → W' p) {k : EvKind}
     (c : Checks W k) : Checks W' k := by
-  cases k <;> first | exact fun w => h _ (c w) | trivial
+  cases k <;> first | exact h _ c | trivial
 
-/-- The trace grows by events that write only where `W` holds. -/
+/-- The trace grows by events that access only places where `W` holds. -/
 def Log (W : Place → Prop) (l r : Array Event) : Prop :=
   ∃ more, r.toList = l.toList ++ more ∧ ∀ e ∈ more, Checks W e.kind
 
@@ -143,13 +145,13 @@ theorem endQuiet (m : Machine P) (act : ActId) : ∀ a, EvKind.access a ∉ acti
   cases e
 
 theorem readsChecks {ks : List EvKind}
-    (h : ∀ k ∈ ks, ∃ p, k = .access { kind := .read, place := p }) : ∀ k ∈ ks, Checks W k := by
+    (h : ∀ k ∈ ks, ∃ p, W p ∧ k = .access { kind := .read, place := p }) :
+    ∀ k ∈ ks, Checks W k := by
   intro k hk
-  obtain ⟨p, rfl⟩ := h k hk
-  intro w
-  simp [Access.writes] at w
+  obtain ⟨p, fits, rfl⟩ := h k hk
+  exact fits
 
-theorem ofWriteChecks (a : Access) (p : Place) (v : Held) (fits : a.writes = true → W a.place) :
+theorem ofWriteChecks (a : Access) (p : Place) (v : Held) (fits : W a.place) :
     ∀ k ∈ EvKind.ofWrite a p v, Checks W k := by
   intro k hk
   unfold EvKind.ofWrite RowEvent.ofWrite at hk
@@ -161,13 +163,25 @@ theorem ofWriteChecks (a : Access) (p : Place) (v : Held) (fits : a.writes = tru
   · subst hk
     exact fits
 
+/-- A lifecycle write that is defined is admitted under the holdings it is
+given. -/
+theorem writeAdmitted {m n : Machine P} {s : StrandId} {hs : List ObjId} {p : Place} {v : Held}
+    (h : lifecycleWrite m s hs p v = .ok n) :
+    ({ kind := .write, place := p } : Access).admitted hs = true := by
+  unfold lifecycleWrite at h
+  dsimp only at h
+  split at h
+  · rename_i _ defined _
+    exact (Bool.and_eq_true_iff.mp defined).2
+  · cases h
+
 theorem writeLog {m n : Machine P} {s : StrandId} {hs : List ObjId} {p : Place} {v : Held}
     (h : lifecycleWrite m s hs p v = .ok n) (fits : W p) :
     Log W m.trace n.trace ∧ n.strands = m.strands := by
   unfold lifecycleWrite at h
   dsimp only at h
   split at h <;> cases h
-  exact ⟨Log.emit (by rfl) _ _ (ofWriteChecks { kind := .write, place := p } p v fun _ => fits),
+  exact ⟨Log.emit (by rfl) _ _ (ofWriteChecks { kind := .write, place := p } p v fits),
     Machine.emit_strands _ _ _⟩
 
 theorem pairsLog {s : StrandId} {hs : List ObjId} {ws : List (Place × Held)} {m n : Machine P}
@@ -200,7 +214,7 @@ theorem createLog {m n : Machine P} {s : StrandId} {hs : List ObjId} {o : ObjId}
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
   rcases hk with rfl | rfl
   · trivial
-  · exact fun _ => root
+  · exact root
 
 theorem shareLog {m n : Machine P} {s : StrandId} {hs : List ObjId} {o : ObjId} {dest : Place}
     (h : share m s hs o dest = .ok n) (fits : W dest) :
@@ -215,7 +229,8 @@ theorem shareLog {m n : Machine P} {s : StrandId} {hs : List ObjId} {o : ObjId} 
 
 theorem endHandleLog {m n : Machine P} {s : StrandId} {o : ObjId} {r : Option Place}
     {qs : List Pending} (h : endHandle m s o r = .ok (n, qs)) :
-    Log W m.trace n.trace ∧ n.strands = m.strands ∧ ∀ q ∈ qs, ∃ o' r', q = .endOfLife o' r' := by
+    Log W m.trace n.trace ∧ n.strands = m.strands ∧
+      ∀ q ∈ qs, ∃ o' r', q = .endOfLife o' r' ∧ (r = none → r' = none) := by
   unfold endHandle at h
   split at h
   · contradiction
@@ -226,14 +241,17 @@ theorem endHandleLog {m n : Machine P} {s : StrandId} {o : ObjId} {r : Option Pl
       · simp only [Except.ok.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
         exact ⟨Log.emit (by rfl) _ _ (quiet (by simp)), Machine.emit_strands _ _ _,
-          fun q hq => ⟨_, _, List.mem_singleton.mp hq⟩⟩
+          fun q hq => ⟨_, _, List.mem_singleton.mp hq, by
+            intro none
+            subst none
+            split <;> rfl⟩⟩
       · simp only [Except.ok.injEq, Prod.mk.injEq] at h
         obtain ⟨rfl, rfl⟩ := h
         exact ⟨Log.emit (by rfl) _ _ (quiet (by simp)), Machine.emit_strands _ _ _, by simp⟩
 
 theorem endHandlesLog {s : StrandId} {os : List ObjId} {m n : Machine P} {qs : List Pending}
     (h : endHandles m s os = .ok (n, qs)) :
-    Log W m.trace n.trace ∧ n.strands = m.strands ∧ ∀ q ∈ qs, ∃ o r, q = .endOfLife o r := by
+    Log W m.trace n.trace ∧ n.strands = m.strands ∧ ∀ q ∈ qs, ∃ o, q = .endOfLife o none := by
   induction os generalizing m n qs with
   | nil =>
     simp only [endHandles, Except.ok.injEq, Prod.mk.injEq] at h
@@ -250,11 +268,14 @@ theorem endHandlesLog {s : StrandId} {os : List ObjId} {m n : Machine P} {qs : L
         cases h
         obtain ⟨l1, s1, e1⟩ := endHandleLog (W := W) e
         obtain ⟨l2, s2, e2⟩ := ih f
-        exact ⟨l1.trans l2, s2.trans s1, fun x hx => (List.mem_append.mp hx).elim (e1 x) (e2 x)⟩
+        refine ⟨l1.trans l2, s2.trans s1, fun x hx => (List.mem_append.mp hx).elim (fun h => ?_) (e2 x)⟩
+        obtain ⟨o', r', eq, none⟩ := e1 x h
+        rw [none rfl] at eq
+        exact ⟨o', eq⟩
 
 theorem releaseLog {w : Owned → List ObjId} {m n : Machine P} {s : StrandId} {p : Place}
     {qs : List Pending} (h : release w m s p = .ok (n, qs)) (fits : W p) :
-    Log W m.trace n.trace ∧ n.strands = m.strands ∧ ∀ q ∈ qs, ∃ o r, q = .endOfLife o r := by
+    Log W m.trace n.trace ∧ n.strands = m.strands ∧ ∀ q ∈ qs, ∃ o, q = .endOfLife o none := by
   unfold release at h
   split at h
   · next value store _ _ =>
@@ -264,7 +285,7 @@ theorem releaseLog {w : Owned → List ObjId} {m n : Machine P} {s : StrandId} {
       intro k hk
       simp only [List.mem_singleton] at hk
       subst hk
-      exact fun _ => fits
+      exact fits
     cases value with
     | ref =>
       cases h
@@ -302,34 +323,41 @@ theorem lifeLog {m n : Machine P} {s : StrandId} {o : ObjId} {qs : List Pending}
         exact ⟨Log.emit (by rfl) _ _ (quiet (by simp)), Machine.emit_strands _ _ _, ob, walk, hob, rfl⟩
       · contradiction
 
+/-- A join writes a cell only where the cell's place admits the write; a
+marked cell no member marked it does not write. -/
 theorem reduceLog {m n : Machine P} {s : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat}
-    {cl : Cell} (h : reduceCell m s r acts i cl = .ok n) (fits : W (cl.cell.redirectBy r.redirect)) :
+    {cl : Cell} (h : reduceCell m s r acts i cl = .ok n)
+    (fits : ({ kind := .write, place := cl.cell.redirectBy r.redirect } : Access).admitted
+      r.writeHolding = true → W (cl.cell.redirectBy r.redirect))
+    (copies : ∀ a ∈ acts, W (copyPlace a i)) :
     Log W m.trace n.trace ∧ n.strands = m.strands := by
   have reads : ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := copyPlace a i }),
-      ∃ p, k = .access { kind := .read, place := p } := by
+      ∃ p, W p ∧ k = .access { kind := .read, place := p } := by
     intro k hk
-    obtain ⟨a, _, rfl⟩ := List.mem_map.mp hk
-    exact ⟨_, rfl⟩
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hk
+    exact ⟨_, copies a ha, rfl⟩
   unfold reduceCell at h
   dsimp only at h
   split at h
   · split at h <;> try contradiction
     split at h <;> try contradiction
-    obtain ⟨l, st⟩ := writeLog h fits
+    obtain ⟨l, st⟩ := writeLog h (fits (writeAdmitted h))
     refine ⟨(Log.emit (by rfl) _ _ (readsChecks ?_)).trans l, st.trans (Machine.emit_strands _ _ _)⟩
     intro k hk
     rcases List.mem_cons.mp hk with rfl | hk
-    · exact ⟨_, rfl⟩
+    · exact ⟨_, fits (writeAdmitted h), rfl⟩
     · exact reads k hk
   · split at h
-    · obtain ⟨l, st⟩ := writeLog h fits
+    · obtain ⟨l, st⟩ := writeLog h (fits (writeAdmitted h))
       exact ⟨(Log.emit (by rfl) _ _ (readsChecks reads)).trans l, st.trans (Machine.emit_strands _ _ _)⟩
     · cases h
       exact ⟨Log.emit (by rfl) _ _ (readsChecks reads), Machine.emit_strands _ _ _⟩
 
 theorem reducesLog {s : StrandId} {r : StrandReach} {acts : List ActId} {cells : List Cell} {i : Nat}
     {m n : Machine P} (h : reduceCells m s r acts i cells = .ok n)
-    (fits : ∀ cl ∈ cells, W (cl.cell.redirectBy r.redirect)) :
+    (fits : ∀ cl ∈ cells, ({ kind := .write, place := cl.cell.redirectBy r.redirect } : Access).admitted
+      r.writeHolding = true → W (cl.cell.redirectBy r.redirect))
+    (copies : ∀ a ∈ acts, ∀ i, W (copyPlace a i)) :
     Log W m.trace n.trace ∧ n.strands = m.strands := by
   induction cells generalizing m i with
   | nil =>
@@ -340,10 +368,29 @@ theorem reducesLog {s : StrandId} {r : StrandReach} {acts : List ActId} {cells :
     rw [reduceCells] at h
     split at h
     · next v a =>
-      obtain ⟨l1, s1⟩ := reduceLog a (fits cl List.mem_cons_self)
+      obtain ⟨l1, s1⟩ := reduceLog a (fits cl List.mem_cons_self) (fun a ha => copies a ha _)
       obtain ⟨l2, s2⟩ := ih h (fun d hd => fits d (List.mem_cons_of_mem _ hd))
       exact ⟨l1.trans l2, s2.trans s1⟩
     · contradiction
+
+/-- The results a join writes, each at a place that admits the write. -/
+theorem resultsLog {s : StrandId} {r : StrandReach} {ids : List StrandId} {m n : Machine P}
+    (h : joinResults m s r ids = .ok n)
+    (fits : ∀ p, ({ kind := .write, place := p } : Access).admitted r.writeHolding = true → W p) :
+    Log W m.trace n.trace := by
+  induction ids generalizing m with
+  | nil =>
+    rw [joinResults] at h
+    cases h
+    exact Log.refl
+  | cons i ids ih =>
+    rw [joinResults] at h
+    repeat' split at h
+    all_goals first
+      | contradiction
+      | exact ih h
+      | (rename_i hw
+         exact (writeLog hw (fits _ (writeAdmitted hw))).1.trans (ih h))
 
 /-- A join whose strands deliver no result writes nothing. -/
 theorem resultsNone {s : StrandId} {r : StrandReach} {ids : List StrandId} {m n : Machine P}
@@ -368,52 +415,70 @@ end
 
 /-! ## The records of the strands below a child -/
 
-/-- A new strand of a launch: its one frame saves no destination, and it
-runs, owes nothing and delivers no result. -/
+/-- A new strand of a launch: a member whose one frame saves no destination,
+which runs, holds no object, owes nothing and delivers no result. -/
 def Blank (x : Strand P) : Prop :=
-  (∀ f ∈ x.frames, f.dests = []) ∧ x.mode = .run ∧ x.pending = [] ∧ x.resultTo = none
+  (∀ f ∈ x.frames, f.dests = []) ∧ x.mode = .run ∧ x.pending = [] ∧ x.resultTo = none ∧
+    x.member = true ∧ x.holding = []
+
+/-- What a strand below child `z` may owe: a release that fits, an end of life
+no close receives, or the end of an activation. -/
+def Due (R : Place → Prop) (z : StrandId) (r : StrandReach) : Pending → Prop
+  | .release p _ => Fits R z r p
+  | .endOfLife _ to => to = none
+  | .drop _ => True
 
 /-- The record of a strand below child `z`: its saved destinations and the
-cells it joins name no copy, its queued releases fit, and it delivers no
-result to a binding. -/
-structure Good (b : MemberSite P) (z : StrandId) (t : Strand P) : Prop where
+cells it joins name no copy, it joins strands below `z`, what it owes fits,
+and it is a member that holds no object and delivers no result to a
+binding. -/
+structure Good (R : Place → Prop) (z : StrandId) (t : Strand P) : Prop where
   dests : ∀ f ∈ t.frames, ∀ d ∈ f.dests, d.outsideCopies = true
   mode : t.mode = .run ∨ ∃ js cells next, t.mode = .joining js cells next ∧
-    ∀ cl ∈ cells, cl.cell.outsideCopies = true
-  queue : ∀ p w, Pending.release p w ∈ t.pending → Fits b z t.reach p
+    (∀ i ∈ js, z <+: i) ∧ ∀ cl ∈ cells, cl.cell.outsideCopies = true
+  queue : ∀ q ∈ t.pending, Due R z t.reach q
   result : t.resultTo = none
+  member : t.member = true
+  holding : t.holding = []
 
 /-- Every strand below one of the children has a `Good` record. -/
-def Goods (b : MemberSite P) (ids : List StrandId) (u : Machine P) : Prop :=
-  ∀ x ∈ u.strands, ∀ z ∈ ids, z <+: x.id → Good b z x
+def Goods (R : Place → Prop) (ids : List StrandId) (u : Machine P) : Prop :=
+  ∀ x ∈ u.strands, ∀ z ∈ ids, z <+: x.id → Good R z x
 
 section
-variable {b : MemberSite P} {z : StrandId}
+variable {R : Place → Prop} {z : StrandId}
 
-theorem Blank.good {x : Strand P} (h : Blank x) : Good b z x := by
-  obtain ⟨frames, mode, pending, result⟩ := h
-  refine ⟨fun f hf d hd => ?_, Or.inl mode, fun p w hp => ?_, result⟩
+theorem Due.move {r r' : StrandReach} {q : Pending} (h : Due R z r q) (e : r.redirect = r'.redirect) :
+    Due R z r' q := by
+  cases q with
+  | release => exact Fits.move h e
+  | endOfLife => exact h
+  | drop => trivial
+
+theorem Blank.good {x : Strand P} (h : Blank x) : Good R z x := by
+  obtain ⟨frames, mode, pending, result, member, holding⟩ := h
+  refine ⟨fun f hf d hd => ?_, Or.inl mode, fun q hq => ?_, result, member, holding⟩
   · rw [frames f hf] at hd
     cases hd
-  · rw [pending] at hp
-    cases hp
+  · rw [pending] at hq
+    cases hq
 
-theorem Good.steps {t : Strand P} (g : Good b z t) (n : Nat) : Good b z { t with steps := n } :=
-  ⟨g.dests, g.mode, g.queue, g.result⟩
+theorem Good.steps {t : Strand P} (g : Good R z t) (n : Nat) : Good R z { t with steps := n } :=
+  ⟨g.dests, g.mode, g.queue, g.result, g.member, g.holding⟩
 
 theorem setMem {m : Machine P} {st x : Strand P} (h : x ∈ (m.setStrand st).strands) :
     x = st ∨ x ∈ m.strands :=
   FrameStep.setStrand_mem h
 
-theorem finish {m v : Machine P} {new : Strand P} (same : v.strands = m.strands) (good : Good b z new) :
-    ∀ x ∈ (v.setStrand new).strands, x ∈ m.strands ∨ Good b z x := by
+theorem finish {m v : Machine P} {new : Strand P} (same : v.strands = m.strands) (good : Good R z new) :
+    ∀ x ∈ (v.setStrand new).strands, x ∈ m.strands ∨ Good R z x := by
   intro x hx
   rcases setMem hx with rfl | old
   · exact Or.inr good
   · rw [same] at old
     exact Or.inl old
 
-theorem Good.here {st : Strand P} {f : Frame P} {fs : List (Frame P)} (h : Good b z st)
+theorem Good.here {st : Strand P} {f : Frame P} {fs : List (Frame P)} (h : Good R z st)
     (stack : st.frames = f :: fs) (pt : P) :
     ∀ g ∈ ({ f with point := pt } :: fs), ∀ d ∈ g.dests, d.outsideCopies = true := by
   intro g hg d hd
@@ -432,12 +497,28 @@ theorem gotoDests {t : Strand P} (h : ∀ f ∈ t.frames, ∀ d ∈ f.dests, d.o
     · exact h f (by rw [eq]; exact List.mem_cons_of_mem _ hf) d hd
   · exact h
 
-/-- The new strands of a launch whose permission is taken. -/
+/-- The strands a launch starts are children of its origin. -/
+theorem startIds (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach) :
+    ∀ (entries : List (P × List (String × Held))) (m : Machine P) (k : Nat),
+      ∀ i ∈ (startMembers m s o site cells r k entries).2, o <+: i
+  | [], _, _, _, h => by cases h
+  | (entry, args) :: rest, m, k, i, h => by
+    have ids : (startMembers m s o site cells r k ((entry, args) :: rest)).2 =
+        (o ++ [(m.counts o).started]) ::
+          (startMembers (startNext m s o site cells r k entry args) s o site cells r (k + 1) rest).2 := rfl
+    rw [ids] at h
+    rcases List.mem_cons.mp h with rfl | h
+    · exact ⟨_, rfl⟩
+    · exact startIds s o site cells r rest _ (k + 1) i h
+
+/-- The new strands of a launch whose permission is taken: each redirects
+the launch's cells. -/
 theorem startLog {W : Place → Prop} (m : Machine P) (s o : StrandId) (site : Nat) (cells : List Cell)
     (r : StrandReach) (k : Nat) (entries : List (P × List (String × Held))) :
     Log W m.trace (startMembers m s o site cells r k entries).1.trace ∧
       ∀ x ∈ (startMembers m s o site cells r k entries).1.strands,
-        x ∈ m.strands ∨ (Blank x ∧ x.reach.holding = r.holding) := by
+        x ∈ m.strands ∨ (Blank x ∧ x.reach.holding = r.holding ∧
+          ∀ cl ∈ cells, ∃ copy, (cl.cell, copy) ∈ x.redirect) := by
   induction entries generalizing m k with
   | nil => exact ⟨Log.refl, fun x hx => Or.inl hx⟩
   | cons e rest ih =>
@@ -460,7 +541,11 @@ theorem startLog {W : Place → Prop} (m : Machine P) (s o : StrandId) (site : N
       rcases List.mem_append.mp old with old | added
       · exact Or.inl old
       · obtain rfl := List.mem_singleton.mp added
-        exact Or.inr ⟨⟨by simp, rfl, rfl, rfl⟩, rfl⟩
+        refine Or.inr ⟨⟨by simp, rfl, rfl, rfl, rfl, rfl⟩, rfl, ?_⟩
+        intro cl hc
+        obtain ⟨i, hi, eq⟩ := List.mem_iff_getElem.mp hc
+        refine ⟨copyPlace (o ++ [(m.counts o).started], 0) i, List.mem_append_left _
+          (List.mem_map.mpr ⟨(i, cl), List.mem_iff_getElem.mpr ⟨i, by simp [hi], by simp [eq]⟩, rfl⟩)⟩
     · exact Or.inr new
 
 theorem inOrderSame (m : Machine P) (o : StrandId) (site k : Nat)
@@ -513,7 +598,7 @@ theorem checkedControl (r : Row P) :
     · exact .finish _ (by assumption)
     · exact .outside _
 
-/-- Each write of a checked row names its place through the redirects. -/
+/-- Each access of a checked row names its place through the redirects. -/
 theorem rowNamed (r : StrandReach) (row : Row P) {s t : Store} {acc evs : List RowEvent}
     {ctl : Control P} (run : execRow r row.checkCopyNames s acc = .ok t evs ctl)
     (prior : ∀ k ∈ acc.map RowEvent.toEvKind, Checks (Named r) k) :
@@ -528,6 +613,7 @@ theorem rowNamed (r : StrandReach) (row : Row P) {s t : Store} {acc evs : List R
   | read q k ih =>
     rw [Row.checkCopyNames] at run
     split at run <;> rw [execRow] at run <;> try contradiction
+    rename_i plain
     split at run <;> try contradiction
     refine ih _ run ?_
     intro e he
@@ -535,8 +621,7 @@ theorem rowNamed (r : StrandReach) (row : Row P) {s t : Store} {acc evs : List R
       List.mem_singleton, RowEvent.toEvKind] at he
     rcases he with old | rfl
     · exact prior e old
-    · intro w
-      simp [Access.writes] at w
+    · exact ⟨q, plain, rfl⟩
   | consume q k mark ih =>
     rw [Row.checkCopyNames] at run
     split at run <;> rw [execRow] at run <;> try contradiction
@@ -549,7 +634,7 @@ theorem rowNamed (r : StrandReach) (row : Row P) {s t : Store} {acc evs : List R
       List.mem_singleton, RowEvent.toEvKind] at he
     rcases he with old | rfl
     · exact prior e old
-    · exact fun _ => ⟨q, plain, rfl⟩
+    · exact ⟨q, plain, rfl⟩
   | write q v next ih =>
     rw [Row.checkCopyNames] at run
     split at run <;> rw [execRow] at run <;> try contradiction
@@ -561,7 +646,6 @@ theorem rowNamed (r : StrandReach) (row : Row P) {s t : Store} {acc evs : List R
     rcases he with old | new
     · exact prior e old
     · refine ofWriteChecks _ _ _ ?_ e new
-      intro _
       exact ⟨q, (Bool.and_eq_true_iff.mp plain).1, rfl⟩
   | claim q update k ih =>
     rw [Row.checkCopyNames] at run
@@ -577,43 +661,41 @@ theorem rowNamed (r : StrandReach) (row : Row P) {s t : Store} {acc evs : List R
         List.mem_singleton, RowEvent.toEvKind] at he
       rcases he with old | rfl
       · exact prior e old
-      · exact fun _ => ⟨q, plain, rfl⟩
+      · exact ⟨q, plain, rfl⟩
     split at run
     · exact ih old run (added none)
     · split at run <;> try contradiction
       exact ih old run (added _)
 
 /-- What the stepping strand and its row give its control. -/
-structure Running (b : MemberSite P) (z : StrandId) (st : Strand P) (f : Frame P)
+structure Running (R : Place → Prop) (z : StrandId) (st : Strand P) (f : Frame P)
     (fs : List (Frame P)) (ctl : Control P) : Prop where
-  good : Good b z st
+  good : Good R z st
   stack : st.frames = f :: fs
   empty : st.pending = []
-  member : st.member = true
-  holding : st.holding = []
   origin : z <+: f.origin
   act : f.act.1 = f.origin
   names : ctl.outsideCopies = true
   now : ctl.waits = false
 
 theorem Running.place {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : Control P}
-    (h : Running b z st f fs ctl) {p : Place} (mem : p ∈ ctl.places) : p.outsideCopies = true :=
+    (h : Running R z st f fs ctl) {p : Place} (mem : p ∈ ctl.places) : p.outsideCopies = true :=
   List.all_eq_true.mp (Bool.and_eq_true_iff.mp h.names).1 p (List.mem_append_left _ mem)
 
 theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P}
     {fs : List (Frame P)} {ctl : Control P} {as : List Access} {eff out : List Effect}
-    (h : Running b z st f fs ctl) (step : applyControl env m1 st f fs ctl as eff = .next w out) :
-    Log (Fits b z st.reach) m1.trace w.trace ∧ ∀ x ∈ w.strands, x ∈ m1.strands ∨ Good b z x := by
-  have named : ∀ p ∈ ctl.places, Fits b z st.reach (st.reached p) :=
+    (h : Running R z st f fs ctl) (step : applyControl env m1 st f fs ctl as eff = .next w out) :
+    Log (Fits R z st.reach) m1.trace w.trace ∧ ∀ x ∈ w.strands, x ∈ m1.strands ∨ Good R z x := by
+  have named : ∀ p ∈ ctl.places, Fits R z st.reach (st.reached p) :=
     fun p mem => Or.inl ⟨p, h.place mem, rfl⟩
-  have cont : ∀ (pt : P) (v : Machine P), Log (Fits b z st.reach) m1.trace v.trace →
+  have cont : ∀ (pt : P) (v : Machine P), Log (Fits R z st.reach) m1.trace v.trace →
       v.strands = m1.strands →
-      Log (Fits b z st.reach) m1.trace
+      Log (Fits R z st.reach) m1.trace
           (v.setStrand { st with frames := { f with point := pt } :: fs }).trace ∧
         ∀ x ∈ (v.setStrand { st with frames := { f with point := pt } :: fs }).strands,
-          x ∈ m1.strands ∨ Good b z x :=
+          x ∈ m1.strands ∨ Good R z x :=
     fun pt _ log same => ⟨log.setStrand _, finish same
-      ⟨h.good.here h.stack pt, h.good.mode, h.good.queue, h.good.result⟩⟩
+      ⟨h.good.here h.stack pt, h.good.mode, h.good.queue, h.good.result, h.good.member, h.good.holding⟩⟩
   have ownAct : OwnRoot z (discardedResultPlace f.act).root := by
     show z.isPrefixOf f.act.1 = true
     rw [h.act]
@@ -627,7 +709,7 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
     simp only [applyControl] at step
     cases step
     refine ⟨?_, finish (by (rw [Strands.setCounts_strands, Machine.emit_strands]) <;> rfl)
-      ⟨?_, h.good.mode, h.good.queue, h.good.result⟩⟩
+      ⟨?_, h.good.mode, h.good.queue, h.good.result, h.good.member, h.good.holding⟩⟩
     · apply Log.setStrand
       apply Log.setCounts
       exact Log.emit (by rfl) _ _ (quiet (bindQuiet _ _))
@@ -647,25 +729,25 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
              fun x hx => Or.inl (by rw [Machine.emit_strands] at hx; exact hx)⟩)
         | (rename_i hw
            cases step
-           obtain ⟨l, same⟩ := writeLog (W := Fits b z st.reach) hw (Or.inr (Or.inl ownAct))
-           refine ⟨l.setStrand _, finish same ⟨by simp, h.good.mode, ?_, h.good.result⟩⟩
-           intro p w hp
-           simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
-           rcases hp with hp | hp
-           · cases hp
-             exact Or.inr (Or.inl ownAct)
-           · cases hp)
+           obtain ⟨l, same⟩ := writeLog (W := Fits R z st.reach) hw (Or.inr (Or.inl ownAct))
+           refine ⟨l.setStrand _, finish same ⟨by simp, h.good.mode, ?_, h.good.result,
+             h.good.member, h.good.holding⟩⟩
+           intro q hq
+           simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
+           rcases hq with rfl | rfl
+           · exact Or.inr (Or.inl ownAct)
+           · trivial)
         | (cases step
            exact ⟨Log.refl, finish rfl ⟨by simp, h.good.mode,
-             fun p w hp => by simp [h.empty] at hp, h.good.result⟩⟩)
+             fun q hq => by simp [h.empty] at hq, h.good.result, h.good.member, h.good.holding⟩⟩)
         | (cases step
-           have last : Log (Fits b z st.reach) m1.trace (m1.lastReturn st.id f.act).trace := by
+           have last : Log (Fits R z st.reach) m1.trace (m1.lastReturn st.id f.act).trace := by
              rcases Machine.lastReturn_cases m1 st.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
              · exact Log.refl
              · apply Log.drop
                exact Log.emit (by rfl) _ _ (quiet (endQuiet _ _))
            exact ⟨last.setStrand _, finish (Machine.lastReturn_strands _ _ _) ⟨by simp, h.good.mode,
-             fun p w hp => by simp [h.empty] at hp, h.good.result⟩⟩)
+             fun q hq => by simp [h.empty] at hq, h.good.result, h.good.member, h.good.holding⟩⟩)
     | cons g rest =>
       simp only [List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at step
       generalize hw : writePairs _ _ _ _ = wr at step
@@ -682,7 +764,7 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
             | (cases step; done)
             | (cases step; rfl)
         subst eq
-        obtain ⟨l, same⟩ := pairsLog (W := Fits b z st.reach) hw (by
+        obtain ⟨l, same⟩ := pairsLog (W := Fits R z st.reach) hw (by
           intro x hx
           split at hx
           · obtain ⟨d, hd, eq⟩ := List.mem_map.mp (List.of_mem_zip hx).1
@@ -690,7 +772,7 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
             exact Or.inl ⟨d, h.good.dests f (by rw [h.stack]; exact List.mem_cons_self) d hd, rfl⟩
           · cases hx)
         refine ⟨?_, finish (by rw [same, Machine.dropActivation_strands, Machine.emit_strands])
-          ⟨?_, h.good.mode, h.good.queue, h.good.result⟩⟩
+          ⟨?_, h.good.mode, h.good.queue, h.good.result, h.good.member, h.good.holding⟩⟩
         · apply Log.setStrand
           refine Log.trans ?_ l
           apply Log.drop
@@ -705,7 +787,7 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
     · contradiction
     cases step
     refine ⟨?_, finish (by (rw [Strands.setCounts_strands, Machine.emit_strands]) <;> rfl)
-      ⟨?_, h.good.mode, ?_, h.good.result⟩⟩
+      ⟨?_, h.good.mode, ?_, h.good.result, h.good.member, h.good.holding⟩⟩
     · apply Log.setStrand
       apply Log.setCounts
       exact Log.emit (by rfl) _ _ (quiet (bindQuiet _ _))
@@ -713,13 +795,12 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
       rcases List.mem_cons.mp hg with rfl | hg
       · exact h.good.dests f (by rw [h.stack]; exact List.mem_cons_self) d hd
       · exact h.good.dests g (by rw [h.stack]; exact List.mem_cons_of_mem _ hg) d hd
-    · intro p w hp
+    · intro q hq
       simp only [h.empty, List.nil_append, List.mem_append, List.mem_map,
-        List.mem_singleton] at hp
-      rcases hp with ⟨_, ⟨x, hx, rfl⟩, eq⟩ | eq
-      · cases eq
-        exact Or.inl ⟨x.1, h.place (List.mem_map.mpr ⟨x, hx, rfl⟩), rfl⟩
-      · cases eq
+        List.mem_singleton] at hq
+      rcases hq with ⟨_, ⟨x, hx, rfl⟩, rfl⟩ | rfl
+      · exact Or.inl ⟨x.1, h.place (List.mem_map.mpr ⟨x, hx, rfl⟩), rfl⟩
+      · trivial
   case start => exact absurd h.now (by simp [Control.waits])
   case join => exact absurd h.now (by simp [Control.waits])
   case joinOne => exact absurd h.now (by simp [Control.waits])
@@ -730,13 +811,14 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
     simp only [applyControl] at step
     split at step
     · cases step
-      obtain ⟨l, news⟩ := startLog (W := Fits b z st.reach) (m1.setCounts f.origin
+      obtain ⟨l, news⟩ := startLog (W := Fits R z st.reach) (m1.setCounts f.origin
         { m1.counts f.origin with sites := (m1.counts f.origin).sites + 1 }) st.id f.origin
         (m1.counts f.origin).sites cells st.reach 0 ms
       refine ⟨l.setStrand _, fun x hx => ?_⟩
       rcases setMem hx with rfl | old
       · exact Or.inr ⟨h.good.dests, Or.inr ⟨_, cells, next, rfl,
-          fun cl hc => h.place (List.mem_map.mpr ⟨cl, hc, rfl⟩)⟩, h.good.queue, h.good.result⟩
+          fun i hi => h.origin.trans (startIds _ _ _ _ _ _ _ _ i hi),
+          fun cl hc => h.place (List.mem_map.mpr ⟨cl, hc, rfl⟩)⟩, h.good.queue, h.good.result, h.good.member, h.good.holding⟩
       · rcases news x old with old | blank
         · exact Or.inl old
         · exact Or.inr blank.1.good
@@ -745,7 +827,7 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
         { m1.counts f.origin with sites := (m1.counts f.origin).sites + 1 }) f.origin
         (m1.counts f.origin).sites 0 ms
       refine ⟨?_, finish ((Machine.emit_strands _ _ _).trans sm)
-        ⟨?_, h.good.mode, h.good.queue, h.good.result⟩⟩
+        ⟨?_, h.good.mode, h.good.queue, h.good.result, h.good.member, h.good.holding⟩⟩
       · apply Log.setStrand
         exact Log.emit tr _ _ (quiet (flatQuiet fun x => by
           obtain ⟨g, _, args⟩ := x
@@ -762,7 +844,7 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
       cases step
       have own : OwnRoot z (kind.root (f.origin, (m1.counts f.origin).creations)) := by
         cases kind <;> exact List.isPrefixOf_iff_prefix.mpr h.origin
-      obtain ⟨l, same⟩ := createLog (W := Fits b z st.reach) e (Or.inr (Or.inl own))
+      obtain ⟨l, same⟩ := createLog (W := Fits R z st.reach) e (Or.inr (Or.inl own))
         (named dest List.mem_cons_self)
       exact cont next _ (l.setCounts _ _) ((Strands.setCounts_strands _ _ _).trans same)
     · cases step
@@ -771,14 +853,15 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
     split at step
     · next v e =>
       cases step
-      obtain ⟨l, same⟩ := shareLog (W := Fits b z st.reach) e (named dest List.mem_cons_self)
+      obtain ⟨l, same⟩ := shareLog (W := Fits R z st.reach) e (named dest List.mem_cons_self)
       exact cont next v l same
     · cases step
   case scopeExit ends rel next =>
     simp only [applyControl] at step
     split at step
     · cases step
-      refine ⟨?_, finish ?_ ⟨h.good.here h.stack next, h.good.mode, ?_, h.good.result⟩⟩
+      refine ⟨?_, finish ?_ ⟨h.good.here h.stack next, h.good.mode, ?_, h.good.result,
+        h.good.member, h.good.holding⟩⟩
       · apply Log.setStrand
         split
         · exact Log.refl
@@ -786,10 +869,9 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
       · split
         · rfl
         · exact Machine.emit_strands _ _ _
-      · intro p w hp
-        simp only [h.empty, List.nil_append, List.mem_map] at hp
-        obtain ⟨_, ⟨x, hx, rfl⟩, eq⟩ := hp
-        cases eq
+      · intro q hq
+        simp only [h.empty, List.nil_append, List.mem_map] at hq
+        obtain ⟨_, ⟨x, hx, rfl⟩, rfl⟩ := hq
         exact Or.inl ⟨x.1, h.place (List.mem_append_right _ (List.mem_map.mpr ⟨x, hx, rfl⟩)), rfl⟩
     · cases step
   case atomicEnd next =>
@@ -797,13 +879,14 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
     split at step
     · next v pend e =>
       cases step
-      rw [h.holding] at e
+      rw [h.good.holding] at e
       simp only [completeStatement, Except.ok.injEq, Prod.mk.injEq] at e
       obtain ⟨rfl, rfl⟩ := e
-      refine ⟨Log.refl, finish rfl ⟨h.good.here h.stack next, h.good.mode, ?_, h.good.result⟩⟩
-      intro p w hp
-      simp only [List.nil_append] at hp
-      exact (h.good.queue p w hp).move (by simp only [Lineage.reachRedirect])
+      refine ⟨Log.refl, finish rfl ⟨h.good.here h.stack next, h.good.mode, ?_, h.good.result,
+        h.good.member, rfl⟩⟩
+      intro q hq
+      simp only [List.nil_append] at hq
+      exact (h.good.queue q hq).move (by simp only [Lineage.reachRedirect])
     · cases step
   case host fn args waits dest writes next =>
     have nw : waits = false := h.now
@@ -816,12 +899,12 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
         split at step
         · next v' e' =>
           cases step
-          obtain ⟨l1, s1⟩ := pairsLog (W := Fits b z st.reach) e (by
+          obtain ⟨l1, s1⟩ := pairsLog (W := Fits R z st.reach) e (by
             intro x hx
             obtain ⟨q, hq, eq⟩ := List.mem_map.mp (List.of_mem_zip hx).1
             rw [← eq]
             exact named q (List.mem_cons_of_mem _ hq))
-          obtain ⟨l2, s2⟩ := writeLog (W := Fits b z st.reach) e' (named dest List.mem_cons_self)
+          obtain ⟨l2, s2⟩ := writeLog (W := Fits R z st.reach) e' (named dest List.mem_cons_self)
           exact cont next v' (((Log.emit (by rfl) _ _ (quiet (by simp))).trans l1).trans l2)
             (s2.trans (s1.trans (Machine.emit_strands _ _ _)))
         · cases step
@@ -830,56 +913,51 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
     split at step
     · next v e =>
       cases step
-      obtain ⟨l, same⟩ := writeLog (W := Fits b z st.reach) e (named dest List.mem_cons_self)
+      obtain ⟨l, same⟩ := writeLog (W := Fits R z st.reach) e (named dest List.mem_cons_self)
       exact cont next _ (l.setCounts _ _) ((Strands.setCounts_strands _ _ _).trans same)
     · cases step
 
 /-- A step the strand owes. A queued release fits; an end of life of an
-object no target lies in queues the release of its root. -/
+object whose root `R` admits queues the release of its root. -/
 theorem pendingMoves {u w : Machine P} {t : Strand P} {p : Pending} {rest : List Pending} {n : Nat}
-    {e : List Effect} (good : Good b z t) (pending : t.pending = p :: rest)
-    (life : ∀ o r, p = .endOfLife o r →
-      r = none ∧ ∃ ob, u.obj? o = some ob ∧ ob.live = true ∧ ob.handles = 0)
-    (zero : ∀ o ob, u.obj? o = some ob → ob.live = true → ob.handles = 0 →
-      Released b ⟨ob.kind.root o, []⟩)
+    {e : List Effect} (good : Good R z t) (pending : t.pending = p :: rest)
+    (zero : ∀ o to ob, p = .endOfLife o to → u.obj? o = some ob → R ⟨ob.kind.root o, []⟩)
     (step : pendingStep u { t with steps := n, pending := rest } p = .next w e) :
-    Log (Fits b z t.reach) u.trace w.trace ∧ ∀ x ∈ w.strands, x ∈ u.strands ∨ Good b z x := by
-  have kept : ∀ q w', Pending.release q w' ∈ rest → Fits b z t.reach q :=
-    fun q w' hq => good.queue q w' (by rw [pending]; exact List.mem_cons_of_mem _ hq)
+    Log (Fits R z t.reach) u.trace w.trace ∧ ∀ x ∈ w.strands, x ∈ u.strands ∨ Good R z x := by
+  have kept : ∀ q ∈ rest, Due R z t.reach q :=
+    fun q hq => good.queue q (by rw [pending]; exact List.mem_cons_of_mem _ hq)
+  have head := good.queue p (by rw [pending]; exact List.mem_cons_self)
   have done : ∀ (v : Machine P) (qs : List Pending), v.strands = u.strands →
-      (∀ q w', Pending.release q w' ∈ qs → Fits b z t.reach q) →
+      (∀ q ∈ qs, Due R z t.reach q) →
       ∀ x ∈ (v.setStrand { t with steps := n, pending := qs ++ rest }).strands,
-        x ∈ u.strands ∨ Good b z x := by
+        x ∈ u.strands ∨ Good R z x := by
     intro v qs same ok
-    refine finish same ⟨good.dests, good.mode, ?_, good.result⟩
-    intro q w' hq
-    exact (List.mem_append.mp hq).elim (ok q w') (kept q w')
+    refine finish same ⟨good.dests, good.mode, ?_, good.result, good.member, good.holding⟩
+    intro q hq
+    exact (List.mem_append.mp hq).elim (ok q) (kept q)
   cases p with
   | release q walk =>
     simp only [pendingStep] at step
     split at step
     · next v qs rel =>
       cases step
-      obtain ⟨l, same, ends⟩ := releaseLog (W := Fits b z t.reach) rel
-        (good.queue q walk (by rw [pending]; exact List.mem_cons_self))
+      obtain ⟨l, same, ends⟩ := releaseLog (W := Fits R z t.reach) rel head
       refine ⟨l.setStrand _, done v qs same ?_⟩
-      intro q' w' hq
-      obtain ⟨_, _, eq⟩ := ends _ hq
-      cases eq
+      intro q' hq
+      obtain ⟨_, rfl⟩ := ends _ hq
+      exact (rfl : (none : Option Place) = none)
     · cases step
-  | endOfLife o r =>
-    obtain ⟨rfl, ob', look, alive, empty⟩ := life o r rfl
+  | endOfLife o to =>
+    obtain rfl : to = none := head
     simp only [pendingStep] at step
     split at step
     · next v qs ends =>
       cases step
-      obtain ⟨l, same, ob, walk, hob, rfl⟩ := lifeLog (W := Fits b z t.reach) ends
-      obtain rfl := Option.some.inj (look.symm.trans hob)
+      obtain ⟨l, same, ob, walk, hob, rfl⟩ := lifeLog (W := Fits R z t.reach) ends
       refine ⟨l.setStrand _, done v _ same ?_⟩
-      intro q' w' hq
-      simp only [List.mem_singleton, Pending.release.injEq] at hq
-      obtain ⟨rfl, rfl⟩ := hq
-      exact Or.inr (Or.inr (zero o _ look alive empty))
+      intro q' hq
+      obtain rfl := List.mem_singleton.mp hq
+      exact Or.inr (Or.inr (zero o none ob rfl hob))
     · cases step
   | drop act =>
     simp only [pendingStep] at step
@@ -887,42 +965,38 @@ theorem pendingMoves {u w : Machine P} {t : Strand P} {p : Pending} {rest : List
     · cases step
     · cases step
       refine ⟨?_, finish (by rw [Machine.dropActivation_strands, Machine.emit_strands])
-        ⟨good.dests, good.mode, fun q w' hq => kept q w' hq, good.result⟩⟩
+        ⟨good.dests, good.mode, kept, good.result, good.member, good.holding⟩⟩
       apply Log.setStrand
       apply Log.drop
       exact Log.emit (by rfl) _ _ (quiet (endQuiet _ _))
 
 /-- The facts a step of a strand below child `z` needs. -/
-structure Stepping [Code C P] (c : C) (b : MemberSite P) (z : StrandId) (u : Machine P)
+structure Stepping [Code C P] (c : C) (R : Place → Prop) (z : StrandId) (u : Machine P)
     (t : Strand P) : Prop where
-  good : Good b z t
-  member : t.member = true
-  holding : t.holding = []
+  good : Good R z t
   frames : ∀ f ∈ t.frames, z <+: f.origin ∧ f.act.1 = f.origin
   rows : ∀ f fs store evs ctl, t.mode = .run → t.pending = [] → t.frames = f :: fs →
     execRow t.reach (Code.rowAt c f.point f.act) u.store [] = .ok store evs ctl →
     execRow t.reach (Code.rowAt c f.point f.act).checkCopyNames u.store [] = .ok store evs ctl ∧
       ctl.waits = false
-  life : ∀ o r rest, t.pending = .endOfLife o r :: rest →
-    r = none ∧ ∃ ob, u.obj? o = some ob ∧ ob.live = true ∧ ob.handles = 0
-  zero : ∀ o ob, u.obj? o = some ob → ob.live = true → ob.handles = 0 →
-    Released b ⟨ob.kind.root o, []⟩
+  zero : ∀ o to rest ob, t.pending = .endOfLife o to :: rest → u.obj? o = some ob →
+    R ⟨ob.kind.root o, []⟩
   joined : ∀ js cells next, t.mode = .joining js cells next →
     ∀ i ∈ js, ∀ x, u.strand? i = some x → x.resultTo = none
 
-/-- One step of a strand below a child: its writes fit, and every record it
+/-- One step of a strand below a child: its accesses fit, and every record it
 sets or adds is `Good`. -/
 theorem stepMoves [Code C P] {c : C} {env : Env} {u v : Machine P} {s : StrandId} {t : Strand P}
     (get : u.strand? s = some t) (hend : u.ended = none) (hc : t.completed = false)
-    (hx : u.exhausted env = false) (facts : Stepping c b z u t)
+    (hx : u.exhausted env = false) (facts : Stepping c R z u t)
     (step : stepBy c env u s = some v) :
-    Log (Fits b z t.reach) u.trace v.trace ∧ ∀ x ∈ v.strands, x ∈ u.strands ∨ Good b z x := by
+    Log (Fits R z t.reach) u.trace v.trace ∧ ∀ x ∈ v.strands, x ∈ u.strands ∨ Good R z x := by
   unfold stepBy at step
   split at step
   · next w e raw =>
     split at step
     · cases step
-      show Log (Fits b z t.reach) u.trace w.trace ∧ ∀ x ∈ w.strands, x ∈ u.strands ∨ Good b z x
+      show Log (Fits R z t.reach) u.trace w.trace ∧ ∀ x ∈ w.strands, x ∈ u.strands ∨ Good R z x
       cases hp : t.pending with
       | cons p rest =>
         -- Simplifying the goal rewrites both records alike, so neither
@@ -931,8 +1005,8 @@ theorem stepMoves [Code C P] {c : C} {env : Env} {u v : Machine P} {s : StrandId
             pendingStep u { t with steps := t.steps + 1, pending := rest } p := by
           simp only [stepStrand, hend, get, hc, hx, hp, Bool.false_eq_true, ↓reduceIte]
         rw [eqs] at raw
-        exact pendingMoves facts.good hp (fun o r eq => facts.life o r rest (by rw [hp, eq]))
-          facts.zero raw
+        exact pendingMoves facts.good hp
+          (fun o to ob eq look => facts.zero o to rest ob (by rw [hp, eq]) look) raw
       | nil =>
         cases hm : t.mode with
         | run =>
@@ -948,7 +1022,7 @@ theorem stepMoves [Code C P] {c : C} {env : Env} {u v : Machine P} {s : StrandId
             · cases raw
             · next store evs ctl row =>
               obtain ⟨checked, now⟩ := facts.rows f fs store evs ctl hm hp stack' row
-              have log : Log (Fits b z t.reach) u.trace
+              have log : Log (Fits R z t.reach) u.trace
                   ((({ u with store } : Machine P).emit t.id
                     (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)).trace := by
                 apply Log.claims
@@ -957,7 +1031,7 @@ theorem stepMoves [Code C P] {c : C} {env : Env} {u v : Machine P} {s : StrandId
                 exact (rowNamed _ _ checked (by simp) k hk).mono (fun _ n => Or.inl n)
               have top := facts.frames f (by rw [stack']; exact List.mem_cons_self)
               obtain ⟨l, rest⟩ := controlMoves (st := { t with steps := t.steps + 1 })
-                ⟨facts.good.steps _, stack', hp, facts.member, facts.holding, top.1, top.2,
+                ⟨facts.good.steps _, stack', hp, top.1, top.2,
                   own_execRow_finishes _ (checkedControl _) checked, now⟩ raw
               refine ⟨log.trans l, fun x hx => ?_⟩
               rcases rest x hx with old | g
@@ -967,7 +1041,8 @@ theorem stepMoves [Code C P] {c : C} {env : Env} {u v : Machine P} {s : StrandId
               · exact Or.inr g
         | joining js cells next =>
           simp only [stepStrand, hend, get, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at raw
-          have cellsNamed : ∀ cl ∈ cells, cl.cell.outsideCopies = true := by
+          obtain ⟨below, cellsNamed⟩ : (∀ i ∈ js, z <+: i) ∧
+              ∀ cl ∈ cells, cl.cell.outsideCopies = true := by
             rcases facts.good.mode with run | ⟨js', cells', next', mode', names⟩
             · rw [hm] at run
               cases run
@@ -981,8 +1056,13 @@ theorem stepMoves [Code C P] {c : C} {env : Env} {u v : Machine P} {s : StrandId
               split at raw
               · next m₄ joined =>
                 cases raw
-                obtain ⟨l, same⟩ := reducesLog (W := Fits b z t.reach) reduced
-                  (fun cl hc => Or.inl ⟨cl.cell, cellsNamed cl hc, rfl⟩)
+                obtain ⟨l, same⟩ := reducesLog (W := Fits R z t.reach) reduced
+                  (fun cl hc _ => Or.inl ⟨cl.cell, cellsNamed cl hc, rfl⟩) (by
+                    intro a ha i
+                    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp ha
+                    refine Or.inr (Or.inl ?_)
+                    show z.isPrefixOf j = true
+                    exact List.isPrefixOf_iff_prefix.mpr (below j hj))
                 have eq := resultsNone (fun i hi x hx => by
                   have e1 := OwnStep.reduceCells_strands cells reduced
                   rw [Machine.emit_strands] at e1
@@ -999,16 +1079,20 @@ theorem stepMoves [Code C P] {c : C} {env : Env} {u v : Machine P} {s : StrandId
                     (Log.emit (by rfl) _ _ (quiet (flatQuiet fun a => endQuiet _ a)))
                   exact (Log.emit (by rfl) _ _ (quiet (by simp))).trans l
                 · rcases setMem hx with rfl | old
-                  · refine Or.inr ⟨?_, Or.inl ?_, ?_, ?_⟩
+                  · refine Or.inr ⟨?_, Or.inl ?_, ?_, ?_, ?_, ?_⟩
                     · apply gotoDests
                       exact facts.good.dests
                     · unfold Strand.goto
                       split <;> rfl
-                    · intro q w' hq
+                    · intro q hq
                       rw [StepWalk.goto_pending] at hq
                       simp at hq
                     · unfold Strand.goto
                       split <;> exact facts.good.result
+                    · unfold Strand.goto
+                      split <;> exact facts.good.member
+                    · unfold Strand.goto
+                      split <;> exact facts.good.holding
                   · left
                     rw [dropsStrands, Machine.emit_strands, same, Machine.emit_strands] at old
                     exact old
@@ -1101,12 +1185,12 @@ theorem originsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       · cases ok
       · cases ok
         exact (h.same (by rw [Machine.dropActivation_strands, Machine.emit_strands])).set hid
-  row := fun h _ => h.same (by rw [Machine.noteClaims_strands, Machine.emit_strands])
-  set := fun h _ hid _ _ _ _ _ => h.set hid
-  emit := fun h _ => h.same (Machine.emit_strands _ _ _)
+  row := fun h _ _ => h.same (by rw [Machine.noteClaims_strands, Machine.emit_strands])
+  set := fun h _ hid _ _ _ _ _ _ => h.set hid
+  emit := fun h _ _ => h.same (Machine.emit_strands _ _ _)
   ended := fun h => h.same rfl
-  drop := fun h => h.same rfl
-  write := fun h ok => h.same (lifecycleWrite_strands ok)
+  drop := fun h _ _ => h.same rfl
+  write := fun h ok _ => h.same (lifecycleWrite_strands ok)
   counts := fun h _ _ _ _ => h.same rfl
   call := fun h _ _ => h.same (by rw [OwnStep.setCounts_strands, Machine.emit_strands] <;> rfl)
   start := by
@@ -1119,13 +1203,13 @@ theorem originsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     rw [Machine.emit_strands, OwnStep.setCounts_strands] <;> rfl
   launch := fun h ho _ => Origins.launch ho _ _ _ _ _ _ h
   inOrder := fun h _ _ => h.same (OwnStep.inOrderMembers_strands _ _ _ _ _)
-  create := fun h _ ok _ => h.same (by rw [OwnStep.setCounts_strands, create_strands ok])
-  share := fun h ok => h.same (OwnStep.share_strands ok)
-  close := fun h ok _ hid _ _ _ _ _ => (h.same (OwnStep.close_strands ok)).set hid
-  begin := fun h ok => h.same (OwnStep.begin_strands ok)
-  complete := fun h ok _ hid _ _ _ _ _ => (h.same (OwnStep.complete_strands _ ok)).set hid
-  reduce := fun h ok => h.same (OwnStep.reduceCells_strands _ ok)
-  results := fun h ok => h.same (OwnStep.joinResults_strands _ ok)
+  create := fun h _ ok _ _ _ => h.same (by rw [OwnStep.setCounts_strands, create_strands ok])
+  share := fun h ok _ _ => h.same (OwnStep.share_strands ok)
+  close := fun h ok _ hid _ _ _ _ _ _ _ _ => (h.same (OwnStep.close_strands ok)).set hid
+  begin := fun h ok _ => h.same (OwnStep.begin_strands ok)
+  complete := fun h ok _ hid _ _ _ _ _ _ => (h.same (OwnStep.complete_strands _ ok)).set hid
+  reduce := fun h ok _ => h.same (OwnStep.reduceCells_strands _ ok)
+  results := fun h ok _ => h.same (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.same rfl
 
 theorem originsHost (s : StrandId) : HostWalk s (Origins (P := P) s) where

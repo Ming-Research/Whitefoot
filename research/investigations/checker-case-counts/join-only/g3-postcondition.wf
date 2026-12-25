@@ -1,0 +1,25 @@
+fn add(log: &Box<Slots<u8>>) -> r: unit writes(log) contract {
+  ensures log^.inner.len >= entry(log)^.inner.len;
+} {
+  if log^.inner.len < log^.inner.cap {
+    place_back(window: &log^.inner, value: 0_u8);
+  }
+  return unit;
+}
+
+fn probe(log: &Box<Slots<u8>>, a: Bool, b: Bool) -> r: unit writes(log) contract {
+  ensures log^.inner.len >= entry(log)^.inner.len;
+} {
+  if a {
+    add(log: log);
+  }
+  add(log: log);
+  if b {
+    add(log: log);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

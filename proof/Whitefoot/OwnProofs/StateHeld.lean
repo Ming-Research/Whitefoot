@@ -53,6 +53,7 @@ variable [Code C P] [DecidableEq Ty]
 def Opened (R : Realized C P Ty) (g : Frame P) : Prop :=
   ∃ fn j b x, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ labelAt b j = some (some x)
 
+omit [Code C P] [DecidableEq Ty] in
 theorem closed_opened {R : Realized C P Ty} {g : Frame P} (closed : StateRuns.Closed R g) : ¬ Opened R g :=
   fun ⟨fn, j, b, x, point, body, label⟩ => closed fn j b x point body label
 
@@ -65,19 +66,19 @@ def NamesHeld (R : Realized C P Ty) (t : History) (h : List ObjId) (g : Frame P)
 
 section Target
 
-variable (d : RowRun C P Ty) {pre post : List (Ev Ty)} {p : RPlace Ty} {fn : Nat} {args : List (Arg Ty)}
+variable (d : RowWhole C P Ty) {pre post : List (Ev Ty)} {p : RPlace Ty} {fn : Nat} {args : List (Arg Ty)}
   {ws : List (RPlace Ty)}
 
 /-- The access of the target resolves it afresh, so it has no referent step
 below its reference variable. -/
-private theorem target_noDeref (mem : Ev.update p fn args ws ∈ d.node.evs) :
+theorem target_noDeref (mem : Ev.update p fn args ws ∈ d.node.evs) :
     .deref ∉ (writtenSteps d.context p).2 := by
   obtain ⟨k', st', hk⟩ := Dests.nodeAccessesFrom_mem_of d.context d.node.evs 0 d.input _ mem
   have static := hk ⟨if targetConsumed d.context p then .consume else .read, resolve st' p,
-      targetConsumed d.context p, some p⟩
+      targetConsumed d.context p, some p, none⟩
     (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self))
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp static
-  obtain ⟨x, _, _, facts⟩ := access_at_static d hi
+  obtain ⟨x, _, _, facts⟩ := access_at_static d.toRowRun hi
   obtain ⟨_, _, held, _⟩ := facts
   simp only [accessHeld] at held
   split at held
@@ -87,13 +88,13 @@ private theorem target_noDeref (mem : Ev.update p fn args ws ∈ d.node.evs) :
 
 /-- The holder the target is reached through is valid where the update is
 judged. -/
-private theorem target_valid (he : d.node.evs = pre ++ .update p fn args ws :: post) :
+theorem target_valid (he : d.node.evs = pre ++ .update p fn args ws :: post) :
     (holderOf d.context p).all (fun r =>
       ((d.captures pre).input.holders.find? (·.name == r)).any (·.invalid.isNone)) = true := by
   rw [(d.capturePositions pre).2.2.1]
   let st := pre.foldl (fun s e => (evStep d.context s e).1) d.input
   have clean : (evStep d.context st (.update p fn args ws)).2 = [] :=
-    event_not_rejected d.reached.1.1 d.nodeAtRow pre _ post he
+    event_not_rejected d.reached.1.1 d.nodeAtRow pre _ _ (d.whole_split he)
   simp only [evStep] at clean
   cases hh : holderOf d.context p with
   | none => rfl
@@ -110,7 +111,7 @@ private theorem target_valid (he : d.node.evs = pre ++ .update p fn args ws :: p
 
 /-- The place an update's target selects, which its call saves as the
 destination of the result, is in a state only with an origin. -/
-private theorem target_origin (tin : TrackedIn d) (last : d.node.evs.getLast? = some (.update p fn args ws))
+private theorem target_origin (tin : TrackedIn d.toRowRun) (last : d.node.evs.getLast? = some (.update p fn args ws))
     {sel : Sel} (res : resolvePlace d.R.tc d.b (d.R.val d.m d.f) d.store d.f.act p = some sel)
     {o : ObjId} (u : SelUses sel o) : stateOrigin d.st.holding (after d) d.f.act d.b d.j o := by
   obtain ⟨pre, split⟩ := last_split last
@@ -134,8 +135,13 @@ structure RowLeaves (R : Realized C P Ty) (m : Machine P) (s : StrandId) (st : S
   names : ∀ o, Names (m.afterRow s u es).trace f o → Names m.trace f o
   /-- A statement ends in the only frame with an open one. -/
   ends : ∀ n, ctl = .atomicEnd n → ∀ g ∈ callers, StateRuns.Closed R g
-  /-- What a call passes and saves is in a state the frame's own open
-  statement holds or the frame names. -/
+  /-- What a call passes and saves is in a state that the statement open at
+  the call holds or the frame names. -/
+  uses : ∀ entry args dests n, ctl = .call entry args dests n → ∀ o,
+    ((∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ UsesState ts v.support o) ∨
+      ∃ q ∈ dests, q.root = .state o) →
+    (o ∈ st.holding ∧ Opened R f) ∨ Names m.trace f o
+  /-- The same with the statement open where the caller resumes. -/
   calls : ∀ entry args dests n, ctl = .call entry args dests n → ∀ o,
     ((∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ UsesState ts v.support o) ∨
       ∃ q ∈ dests, q.root = .state o) →
@@ -146,9 +152,9 @@ structure RowLeaves (R : Realized C P Ty) (m : Machine P) (s : StrandId) (st : S
 
 section Ordinary
 
-variable (d : RowRun C P Ty)
+variable (d : RowWhole C P Ty)
 
-private theorem ordinary_names {o : ObjId} (named : Names (after d) d.f o) : Names d.m.trace d.f o := by
+theorem ordinary_names {o : ObjId} (named : Names (after d) d.f o) : Names d.m.trace d.f o := by
   rcases named with ⟨x, k, ts, base, last, sel⟩ | saved
   · change lastBind (d.m.afterRow d.strand d.store d.events).trace _ = _ at last
     rw [RowKept.trace_after _ (recording d.reached)] at last
@@ -164,7 +170,7 @@ private theorem ordinary_names {o : ObjId} (named : Names (after d) d.f o) : Nam
     · exact .inl ⟨x, k, ts, base, old, sel⟩
   · exact .inr saved
 
-private theorem ordinary_control : controlMatches d.context d.fn d.R.prog d.R.nodeOf (d.R.val d.m d.f)
+theorem ordinary_control : controlMatches d.context d.fn d.R.prog d.R.nodeOf (d.R.val d.m d.f)
     d.input d.node.evs d.store d.f.act d.ctl = true := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
@@ -208,7 +214,7 @@ private theorem ordinary_ends (H : AtomicStackHolds) {callers : List (Frame P)}
 
 /-- A call's node goes on to the caller's resumption, and neither begins nor
 ends a statement. -/
-private theorem call_edge {entry n : P} {args : List (String × Held)} {dests : List Place}
+theorem call_edge {entry n : P} {args : List (String × Held)} {dests : List Place}
     (ctl : d.ctl = .call entry args dests n) :
     (∃ k, d.R.nodeOf n = some (d.fn, k) ∧ (k ∈ d.node.succ ∨ d.node.back = some k)) ∧
       ∀ e ∈ d.node.evs, e.standsAlone = false := by
@@ -252,20 +258,15 @@ private theorem call_edge {entry n : P} {args : List (String × Held)} {dests : 
     exact ⟨follow last.1.2, others heq rfl⟩
   · contradiction
 
-private theorem ordinary_calls (tin : TrackedIn d) {entry n : P} {args : List (String × Held)}
+private theorem ordinary_uses (tin : TrackedIn d.toRowRun) {entry n : P} {args : List (String × Held)}
     {dests : List Place} (ctl : d.ctl = .call entry args dests n) {o : ObjId}
     (used : (∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ UsesState ts v.support o) ∨
       ∃ q ∈ dests, q.root = .state o) :
-    (o ∈ d.st.holding ∧ Opened d.R { d.f with point := n }) ∨ Names d.m.trace d.f o := by
-  obtain ⟨⟨k, point, edge⟩, plain⟩ := call_edge d ctl
+    (o ∈ d.st.holding ∧ Opened d.R d.f) ∨ Names d.m.trace d.f o := by
   have lift : stateOrigin d.st.holding (after d) d.f.act d.b d.j o →
-      (o ∈ d.st.holding ∧ Opened d.R { d.f with point := n }) ∨ Names d.m.trace d.f o := by
+      (o ∈ d.st.holding ∧ Opened d.R d.f) ∨ Names d.m.trace d.f o := by
     rintro (⟨x, label, held⟩ | records)
-    · refine .inl ⟨held, d.fn, k, d.b, x, point, d.body, label_step d edge label ?_ ?_⟩
-      · intro y p gs mem
-        cases plain _ mem
-      · intro y mem
-        cases plain _ mem
+    · exact .inl ⟨held, d.fn, d.j, d.b, x, d.point, d.body, label⟩
     · exact .inr (ordinary_names d (.inl records))
   apply lift
   rcases used with ⟨y, v, ts, mem, ht, sel⟩ | ⟨q, mem, root⟩
@@ -291,11 +292,28 @@ private theorem ordinary_calls (tin : TrackedIn d) {entry n : P} {args : List (S
         · contradiction
       · contradiction
 
+private theorem ordinary_calls (tin : TrackedIn d.toRowRun) {entry n : P} {args : List (String × Held)}
+    {dests : List Place} (ctl : d.ctl = .call entry args dests n) {o : ObjId}
+    (used : (∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ UsesState ts v.support o) ∨
+      ∃ q ∈ dests, q.root = .state o) :
+    (o ∈ d.st.holding ∧ Opened d.R { d.f with point := n }) ∨ Names d.m.trace d.f o := by
+  obtain ⟨⟨k, point, edge⟩, plain⟩ := call_edge d ctl
+  rcases ordinary_uses d tin ctl used with ⟨held, fn, j, b, x, here, body, label⟩ | named
+  · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (here.symm.trans d.point))
+    obtain rfl := Option.some.inj (body.symm.trans d.body)
+    refine .inl ⟨held, d.fn, k, d.b, x, point, d.body, label_step d edge label ?_ ?_⟩
+    · intro y p gs mem
+      cases plain _ mem
+    · intro y mem
+      cases plain _ mem
+  · exact .inr named
+
 private theorem ordinary_leaves (H : AtomicStackHolds) {callers : List (Frame P)}
-    (frames : d.st.frames = d.f :: callers) (tin : TrackedIn d) :
+    (frames : d.st.frames = d.f :: callers) (tin : TrackedIn d.toRowRun) :
     RowLeaves d.R d.m d.strand d.st d.f callers d.store d.events d.ctl where
   names _ named := ordinary_names d named
   ends _ ctl := ordinary_ends d H frames ctl
+  uses _ _ _ _ ctl _ used := ordinary_uses d tin ctl used
   calls _ _ _ _ ctl _ used := ordinary_calls d tin ctl used
   starts _ _ _ _ _ ctl := by
     have passed := StackOrder.arguments d
@@ -343,7 +361,8 @@ end Transfer
 variable {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
   {callers : List (Frame P)} {u : Store} {es : List RowEvent} {ctl : Control P}
 
-private theorem tracked_in (H : AtomicStackHolds) (reach : R.Reached m)
+/-- Where the states the running frame uses come from, at the start of its row. -/
+theorem tracked_in (H : AtomicStackHolds) (reach : R.Reached m)
     (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers) :
     trackedFrame R m.store m.trace st.holding f := by
   have ready := FrameSteps.ready (stateTracking H stateOriginsLanding R) reach run.2.1
@@ -367,7 +386,7 @@ theorem row_leaves (H : AtomicStackHolds) (reach : R.Reached m) (run : RunningFr
   | false =>
     obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
     have lt := (List.getElem?_eq_some_iff.mp hn).1
-    let d : RowRun C P Ty :=
+    let d : RowWhole C P Ty := StepRow.whole
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store := u, events := es, ctl, reached := reach, running := run, point, body
         atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
@@ -385,7 +404,7 @@ theorem row_leaves (H : AtomicStackHolds) (reach : R.Reached m) (run : RunningFr
     case create kind walk value dest n => cases kind <;> simp at control
     case scopeExit => simp [Ev.goesOn, Ev.endsStep] at control
     case goto n =>
-      refine ⟨?_, ?_, ?_, ?_⟩
+      refine ⟨?_, ?_, ?_, ?_, ?_⟩
       · intro o named
         rcases named with ⟨y, k, ts, base, last, sel⟩ | saved
         · have recorded := last
@@ -420,6 +439,8 @@ theorem row_leaves (H : AtomicStackHolds) (reach : R.Reached m) (run : RunningFr
         cases eq
       · intro _ _ _ _ eq
         cases eq
+      · intro _ _ _ _ eq
+        cases eq
       · intro _ _ _ _ _ eq
         cases eq
 
@@ -431,7 +452,7 @@ def heldTracking (H : AtomicStackHolds) (R : Realized C P Ty) : FrameSteps.Track
   At _ t h g rest := NamesHeld R t h g rest
   Wait _ t h g rest := NamesHeld R t h g rest
   Closed := StateRuns.Closed R
-  keep hk k := fun o named => k o (named.earlier (hk _ List.mem_cons_self).2)
+  keep hk _ k := fun o named => k o (named.earlier (hk _ List.mem_cons_self).2)
   keepWait hk k := fun o named => k o (named.earlier (hk _ List.mem_cons_self).2)
   children _ k := k
   childrenWait _ k := k
@@ -487,39 +508,6 @@ def heldTracking (H : AtomicStackHolds) (R : Realized C P Ty) : FrameSteps.Track
       cases ht
     · exact absurd mem List.not_mem_nil
 
-/-- No statement is open in a program with no concurrent event. -/
-theorem sequential_closed (seq : R.prog.sequential = true) (g : Frame P) : ¬ Opened R g := by
-  rintro ⟨fn, j, b, x, _, body, label⟩
-  refine label_closed (b := b) ?_ j x label
-  have plain := List.all_eq_true.mp seq b (List.mem_of_getElem? body)
-  cases atomic : b.hasAtomic with
-  | false => rfl
-  | true =>
-    unfold Body.hasAtomic at atomic
-    obtain ⟨node, hn, some_event⟩ := List.any_eq_true.mp atomic
-    obtain ⟨e, he, kind⟩ := List.any_eq_true.mp some_event
-    have none_of := List.all_eq_true.mp plain node hn
-    rw [Bool.not_eq_true', List.any_eq_false] at none_of
-    have no := none_of e he
-    cases e <;> simp [Ev.concurrent] at kind no
-
-/-- A call of a sequential program passes no reference into the state of an
-object: a statement of the caller, or of a frame below it, would be open. -/
-theorem call_stateless (seq : R.prog.sequential = true) (reach : R.Reached m)
-    (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
-    {entry n : P} {args : List (String × Held)} {dests : List Place}
-    (res : R.result m st f = .ok u es (.call entry args dests n)) {y : String} {v : Held} {ts : List Place}
-    (mem : (y, v) ∈ args) (ht : v.targets = some ts) : ∀ q ∈ ts, ∀ o, q.root ≠ .state o := by
-  intro q hq o root
-  rcases (row_leaves atomicStackHolds reach run stack res).calls entry args dests n rfl o
-      (.inl ⟨y, v, ts, mem, ht, .inl (.inl ⟨q, hq, root⟩)⟩) with ⟨_, opened⟩ | named
-  · exact sequential_closed seq _ opened
-  · have ready := FrameSteps.ready (heldTracking atomicStackHolds R) reach run.2.1
-      (List.mem_of_find?_eq_some run.2.2.1)
-    obtain ⟨_, k⟩ := (ready.running run.2.2.2.2.1).mem f (by rw [stack]; exact List.mem_cons_self)
-    obtain ⟨_, x, _, opened⟩ := (show NamesHeld R _ _ _ _ from k) o named
-    exact sequential_closed seq x opened
-
 /-- Every frame of a strand names only states the strand holds. -/
 theorem named_held (H : AtomicStackHolds) (reach : R.Reached m) (live : m.ended = none)
     (hs : m.strand? s = some st) : ∀ g ∈ st.frames, ∀ o, Names m.trace g o → o ∈ st.holding := by
@@ -563,6 +551,19 @@ namespace Kernel
 
 open ExitFacts ExitHistory StateHeld
 
+private theorem uses_held {ts : List Place} {support : RefSupport} {holding : List ObjId}
+    (sel : ∀ o, UsesState ts support o → o ∈ holding) : rootsOf ts support (stateHeld holding) := by
+  refine ⟨fun q hq => ?_, fun q hq => ?_⟩
+  · cases root : q.root with
+    | state o => exact sel o (.inl (.inl ⟨q, hq, root⟩))
+    | _ => exact True.intro
+  · cases root : q.root with
+    | state o =>
+      rcases List.mem_append.mp hq with base | selector
+      · exact sel o (.inl (.inr ⟨q, Option.mem_toList.mp base, root⟩))
+      · exact sel o (.inr ⟨q, selector, root⟩)
+    | _ => exact True.intro
+
 /-- Block L4 (#1625): each running or waiting frame uses only its strand's
 held states, from what each strand's holding is accounted for by. -/
 theorem stateRootsHeld_of_holding : AtomicStackHolds → StateRootsHeld := by
@@ -579,28 +580,40 @@ theorem stateRootsHeld_of_holding : AtomicStackHolds → StateRootsHeld := by
     rintro o (⟨_, _, held⟩ | records)
     · exact held
     · exact named o (.inl records)
-  have roots : ∀ (ts : List Place) (support : RefSupport),
-      (∀ o, UsesState ts support o → o ∈ st.holding) →
-        rootsOf ts support (stateHeld st.holding) := by
-    intro ts support sel
-    refine ⟨fun q hq => ?_, fun q hq => ?_⟩
-    · cases root : q.root with
-      | state o => exact sel o (.inl (.inl ⟨q, hq, root⟩))
-      | _ => exact True.intro
-    · cases root : q.root with
-      | state o =>
-        rcases List.mem_append.mp hq with base | selector
-        · exact sel o (.inl (.inr ⟨q, Option.mem_toList.mp base, root⟩))
-        · exact sel o (.inr ⟨q, selector, root⟩)
-      | _ => exact True.intro
   refine ⟨?_, ?_⟩
   · intro h hh valid held ts get ht
-    exact roots _ _ fun o sel => from_origin o (origins o (.inl ⟨h, hh, valid, held, ts, get, ht, sel⟩))
+    exact uses_held fun o sel => from_origin o (origins o (.inl ⟨h, hh, valid, held, ts, get, ht, sel⟩))
   · intro i x t param
     refine ⟨fun _ held ts get ht => ?_, fun held ts get ht => ?_⟩
     · obtain ⟨k, _, last, _⟩ := recordedAt reach _ held ts get ht
-      exact roots _ _ fun o sel => named o (.inl ⟨x, k, ts, held.support, last, sel⟩)
-    · exact roots _ _ fun o sel => from_origin o (origins o (.inr ⟨i, x, t, param, held, ts, get, ht, sel⟩))
+      exact uses_held fun o sel => named o (.inl ⟨x, k, ts, held.support, last, sel⟩)
+    · exact uses_held fun o sel => from_origin o (origins o (.inr ⟨i, x, t, param, held, ts, get, ht, sel⟩))
+
+/-- After the row of a node that begins and ends no atomic statement, the
+running frame still uses only its strand's held states, now for the valid
+references of the state after the node. -/
+theorem output_states_held {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowWhole C P Ty)
+    {callers : List (Frame P)} (frames : d.st.frames = d.f :: callers)
+    (nb : ∀ y p gs, Ev.atomicBegin y p gs ∉ d.node.evs) (ne : ∀ y, Ev.atomicEnd y ∉ d.node.evs) :
+    frameStatesHeld d.store d.st.holding d.f.act d.b d.output := by
+  have H := atomicStackHolds
+  have out := StateLanding.plain_kept d
+    (tracked_in H d.reached d.running frames _ _ _ _ d.point d.body d.state) nb ne
+  have named : ∀ o, entryRecords (StateLanding.after d) d.f.act d.b o → o ∈ d.st.holding := by
+    rintro o ⟨x, k, ts, support, last, sel⟩
+    exact named_held H d.reached d.running.2.1 d.running.2.2.1 d.f
+      (by rw [frames]; exact List.mem_cons_self) o
+      ((row_leaves H d.reached d.running frames d.ran).names o (.inl ⟨x, k, ts, support, last, sel⟩))
+  refine ⟨fun h hh valid held ts get ht => uses_held fun o sel => ?_, fun i x t param =>
+    ⟨fun _ held ts get ht => ?_, fun held ts get ht => uses_held fun o sel => ?_⟩⟩
+  · rcases out.holders h hh valid o ⟨held, ts, get, ht, sel⟩ with entry | ⟨_, _, here, _⟩
+    · exact named o entry
+    · exact here
+  · obtain ⟨k, _, last, _⟩ := recordedAfter d.reached d.running d.ran _ held ts get ht
+    exact uses_held fun o sel => named o ⟨x, k, ts, held.support, last, sel⟩
+  · rcases out.temps i x t param o ⟨held, ts, get, ht, sel⟩ with ⟨_, _, here⟩ | entry
+    · exact here
+    · exact named o entry
 
 /-- Block L4 (#1625): each running or waiting frame uses only its strand's
 held states for its valid references, entry and argument selections and

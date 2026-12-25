@@ -233,7 +233,7 @@ private theorem name_unmarked {n : String} (h : SourceRecord.token [.typeid, .id
     · rename_i t form
       obtain ⟨text, role⟩ := Bool.and_eq_true_iff.mp h
       simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.or_eq_true] at role
-      simp only [form, text, List.any_cons, List.any_nil, Bool.or_false, Bool.true_and]
+      simp only [text, List.any_cons, List.any_nil, Bool.or_false, Bool.true_and]
       exact role
     · cases h
   rcases parts with t | t
@@ -632,12 +632,13 @@ theorem Side.tags (S : Side pr l3 p m f d) : ∀ e ∈ headerTags d.header.gener
 
 /-- Conditions 3 and 5 of TYPE-6 on a declaration's local name: no prelude
 name and no declaration of the module competes with it. -/
-theorem Side.free (S : Side pr l3 p m f d) {l : LocalDecl} (mem : l ∈ localsOf d) (sort : l.sort ≠ .result) :
+theorem local_free (inventory : type6Inventory pr l3 p m = []) (listed : (f, d) ∈ moduleDecls p m)
+    {l : LocalDecl} (mem : l ∈ localsOf d) (sort : l.sort ≠ .result) :
     preludeConflicts pr l3 l.name [l.cls] = [] ∧
       ∀ e ∈ (Modules.inventory p m).map (·.2), e.name = l.name →
         ∀ c ∈ kindClasses e.kind, competes c l.cls false = false := by
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp mem
-  have ok := local_faults_nil S.inventory S.listed
+  have ok := local_faults_nil inventory listed
   have cond : localCondition pr l3 d.stmts ((Modules.inventory p m).map (·.2)) (localsOf d) k l = none := by
     have := List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ok).2 (k, l) (indexed_iff.mpr hk)
     simpa using this
@@ -687,7 +688,8 @@ theorem Side.binder_inventory (S : Side pr l3 p m f d) {n : String} (hn : n ∈ 
   intro dom
   obtain ⟨l, hl, b⟩ := local_of_tag ((typeBinders_tag S.shape S.func).mp hn)
   obtain ⟨g, inv⟩ := visible_inventory S.record vis
-  have none := (S.free hl b.sort).2 e (List.mem_map.mpr ⟨_, inv, rfl⟩) (name.trans b.name.symm)
+  have none := (local_free S.inventory S.listed hl b.sort).2 e (List.mem_map.mpr ⟨_, inv, rfl⟩)
+    (name.trans b.name.symm)
   rw [b.cls] at none
   revert none dom
   cases e.kind <;> decide
@@ -697,7 +699,7 @@ theorem Side.binder_prelude (S : Side pr l3 p m f d) {n : String} (hn : n ∈ ty
     DeclClass.nominalType ∉ prelClasses pr l3 n := by
   intro mem
   obtain ⟨l, hl, b⟩ := local_of_tag ((typeBinders_tag S.shape S.func).mp hn)
-  have none := preludeConflicts_nil (S.free hl b.sort).1 l.cls List.mem_cons_self .nominalType
+  have none := preludeConflicts_nil (local_free S.inventory S.listed hl b.sort).1 l.cls List.mem_cons_self .nominalType
     (by rw [b.name]; exact mem)
   rw [b.cls] at none
   exact absurd none (by decide)
@@ -1177,8 +1179,6 @@ end Resolution
 
 theorem typeStreamNames_gens (s : Modules.Sig) : (typeStreamNames s).gens = typeGens s := rfl
 
-theorem typeStreamNames_atoms (s : Modules.Sig) : (typeStreamNames s).atoms = [] := rfl
-
 /-- A type name or a group's name whose lookup finds something at `pt`. -/
 def TypeRead (sc : NameScope) (pt : Point) (q : Modules.Path) : Prop :=
   SourceRecord.typePath q = true ∧
@@ -1353,7 +1353,7 @@ theorem Side.typeImage (S : Side pr l3 p m f d) {pt : Point}
         simp [Modules.nameTok, Modules.Path.single?, mem]
       have img : Modules.ntok (Modules.identity pr p m f) (typeStreamNames d.header) (.binder n) =
           .bound (Modules.indexOf n (typeGens d.header)) := by
-        simp [Modules.ntok, Modules.ntok0, typeStreamNames_atoms, typeStreamNames_gens, mem]
+        simp [Modules.ntok, typeStreamNames_gens, mem]
       rw [tok, img]
       exact .binder n rfl hn rfl
     | succ k =>
@@ -1421,7 +1421,7 @@ theorem Side.constImage (S : Side pr l3 p m f d) {pt : Point}
     have inNames : n' ∈ typeGens d.header := tag_name tag
     have img : Modules.ntok (Modules.identity pr p m f) (typeStreamNames d.header) (termStok (typeGens d.header) (.name n')) =
         .bound (Modules.indexOf n' (typeGens d.header)) := by
-      simp [termStok, Modules.ntok, Modules.ntok0, typeStreamNames_atoms, typeStreamNames_gens, inNames]
+      simp [termStok, Modules.ntok, typeStreamNames_gens, inNames]
     rw [img]
     exact .binder (constBinders_tag.mpr tag) (fun s' => ⟨l, get' s'⟩)
   | target t c =>
@@ -1644,7 +1644,7 @@ theorem ntok_of_stokRel {res₁ res₂ : Modules.Path → String} {s₁ s₂ : M
   cases h with
   | lit s => rfl
   | binder ha hb e =>
-    rw [ntok_binder (typeStreamNames_atoms s₁) ha, ntok_binder (typeStreamNames_atoms s₂) hb]
+    rw [ntok_binder ha, ntok_binder hb]
     exact congrArg NTok.bound e
   | path e => exact congrArg NTok.ident e
 

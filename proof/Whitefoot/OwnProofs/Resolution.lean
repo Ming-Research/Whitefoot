@@ -99,7 +99,8 @@ theorem no_owner (hh : holderOf c p ≠ none) : ownRoot c p = none := by
   simp [ownRoot]
 
 theorem access (h : accessRejection c a p = none) : Ready c a p := by
-  unfold accessRejection at h
+  replace h := access_placed h
+  unfold placeRejection at h
   split at h
   · contradiction
   cases hh : holderOf c p with
@@ -324,7 +325,7 @@ theorem assigned {src : Src Ty} (h : (evStep c a (.assign p src)).2 = []) :
     (useLeaves c a src.leaves).2 = [] ∧ placeReady c a p := by
   let s := (useLeaves c a src.leaves).1
   have hs : Restricts a s := (leaves c a src.leaves).1
-  have hok : (if (holderOf c p).isSome then accessRejection c s p else none) = none ∧
+  have hok : (if (holderOf c p).isSome then accessRejection c s p else keyRejection c s p) = none ∧
       (∀ r, targetJudgment c s p ≠ .rejected r) ∧ (useLeaves c a src.leaves).2 = [] := by
     simp only [evStep] at h
     unfold s
@@ -683,11 +684,18 @@ theorem DeclaredNames.atHeader {xs : List (Holder Ty)} (hx : DeclaredNames b xs)
   rw [Holder.atHeader_name]
   exact hx g hg
 
-theorem DeclaredNames.covers {xs : List (Holder Ty)} (hx : DeclaredNames b xs) (k : Nat)
-    (rb : List String) : DeclaredNames b (xs.map (Holder.joinCovers k rb)) := by
+theorem DeclaredNames.entering {xs : List (Holder Ty)} (hx : DeclaredNames b xs) (k : Nat)
+    (rb : List String) : DeclaredNames b (xs.map (Holder.joinEntering k rb)) := by
   intro h hm
   obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hm
-  rw [Holder.joinCovers_name]
+  rw [Holder.joinEntering_name]
+  exact hx g hg
+
+theorem DeclaredNames.keys {xs : List (Holder Ty)} (hx : DeclaredNames b xs) (k : Nat)
+    (rb : List String) : DeclaredNames b (xs.map (Holder.joinKeySets k rb)) := by
+  intro h hm
+  obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hm
+  rw [Holder.joinKeySets_name]
   exact hx g hg
 
 theorem input {c : Ctx Ty} {ps : List (AState Ty)} (hn : c.body.boundNames.Nodup)
@@ -704,9 +712,9 @@ theorem input {c : Ctx Ty} {ps : List (AState Ty)} (hn : c.body.boundNames.Nodup
       exact ha.join (hs t (List.mem_cons_of_mem _ ht))
   unfold passInput
   split
-  · exact DeclaredNames.enter ((DeclaredNames.atHeader (entry hn) _ _).covers _ _) _ _
+  · exact (DeclaredNames.enter ((DeclaredNames.atHeader (entry hn) _ _).entering _ _) _ _).keys _ _
   · simp only [Declared]
-    split <;> first | exact ((hj.atHeader _ _).covers _ _).enter _ _ | exact hj
+    split <;> first | exact (((hj.atHeader _ _).entering _ _).enter _ _).keys _ _ | exact hj
 
 theorem declared_at {prog : OwnProgram Ty} {tc : TypeCells Ty} {pr : Nat → Query Ty → Bool} {fn j : Nat}
     (hn : namesFormed prog = true) (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
@@ -875,7 +883,7 @@ theorem extend_selection {held : Held} {ts : List Place} {x : String} {l : Loc T
       rw [hc]
       exact hz
     simp [Loc.extend, concretizesB, full, pre.places_subset hq]
-  | cover anchor tag suf =>
+  | cover anchor tag suf _ =>
     have hs : ovPlaces held.sel? = ts := by cases held <;> cases ht <;> rfl
     have hu := covered_fold tc v store ts (owned_targets hf ht) rest held.sel? hs
     rw [hr] at hu

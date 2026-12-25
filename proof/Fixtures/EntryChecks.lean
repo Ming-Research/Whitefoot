@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.Composition
 import Whitefoot.TypeProof.EntryConsts
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.EntryRows
@@ -39,33 +40,35 @@ private def agrees (p : Program) (i : Kernel.L3.Instance) (k : Inst) : Bool :=
 private def intParam (x : String) : Generic :=
   { name := x, kind := "const", ty := tyP "i64" }
 
--- CONST-1 condition 4. f supplies a failing argument to g. In g the
--- separate argument k is zero at the call to h.
+-- CONST-1 condition 4. f supplies a failing argument to g, whose terms
+-- lie in u64 and whose value does not. In g the separate argument k is
+-- zero at the call to h.
 private def mixedWith (arg : TyW) : Program :=
-  constructed [constNamed "neg" "i64" [.num (-1) "i64"] 10,
-    unitGeneric "h" [intParam "z"] 100,
+  constructed [unitGeneric "h" [intParam "z"] 100,
     unitGeneric "g" [intParam "m", intParam "k"] 200
       [callStmt "h" [arg] 205],
     unitGeneric "f" [intParam "n"] 300
-      [callStmt "g" [cOp (.name "neg") "+" (.name "n"), cTerm (.num 0)] 305],
+      [callStmt "g" [cOp (.name "n") "-" (.num 2), cTerm (.num 0)] 305],
     mainWith [callStmt "f" [cTerm (.num 1)] 800]]
 
 private def mixed := mixedWith (cOp (.name "k") "-" (.num 1))
 
+private def short : CArg := .op "-" (.lit 1) (.lit 2)
+-- A failing argument that holds a const below zero by its name.
 private def bad : CArg := .op "+" (.named "neg") (.lit 1)
 private def g : DeclRef := .decl bundleModule "g"
-private def gKey : Inst := ⟨g, [bad.toTyRef 0, [.const 0]], []⟩
-private def gActual : Kernel.L3.Instance := ⟨g, [.constant bad, .constant (.lit 0)]⟩
+private def gKey : Inst := ⟨g, [short.toTyRef 0, [.const 0]], []⟩
+private def gActual : Kernel.L3.Instance := ⟨g, [.constant short, .constant (.lit 0)]⟩
 
 #guard cleanModules mixed
-#guard bad.closed && !bad.isValue
+#guard short.closed && short.isValue && bad.closed && !bad.isValue
 #guard reached mixed (.decl bundleModule "main") gKey
 #guard agrees mixed (root (.decl bundleModule "main")) ⟨.decl bundleModule "main", [], []⟩
 #guard match definitionOf mixed g with
   | some (m, f, d) =>
     let sc := NameScope.of fixtureParams l3Fixture mixed m f d
     let inv := Inventory.ofProgram fixtureParams l3Fixture mixed
-    instanceArgs inv 0 gKey.tys == some ([], [bad, .lit 0]) &&
+    instanceArgs inv 0 gKey.tys == some ([], [short, .lit 0]) &&
       questionsAt sc inv gActual == [condRej "CONST-1" 4 (cat 205 210) ["k - 1", "-1", "u64"]]
   | none => false
 #guard agrees mixed gActual gKey
@@ -146,15 +149,17 @@ private def swapFault : Rejection :=
 
 private def originalFault (typed : Program) : Bool :=
   chapter6InstanceCheck fixtureParams l3Fixture typed ⟨.decl bundleModule "f", [[.const 1]], []⟩ ==
-    [condRej "CONST-1" 4 (cat 305 310) ["neg + n", "-1", "u64"]]
+    [condRej "CONST-1" 4 (cat 305 310) ["n - 2", "-1", "u64"]]
 
 #guard originalFault (mixed.typed fixtureParams l3Fixture)
 
--- Each operand must fit in u64 even when the product is zero.
+-- Each operand must fit in u64 even when the product is zero. The module
+-- already refuses one that does not, where g writes it.
 private def productAtZero (n : Nat) (expected : List Rejection) : Bool :=
   let p := mixedWith (cOp (.name "k") "*" (.num n))
   let typed := p.typed fixtureParams l3Fixture
-  cleanModules p && reached p (.decl bundleModule "main") gKey && originalFault typed &&
+  moduleReports fixtureParams l3Fixture p bundleModule == expected.map (Stage.semantic, ·) &&
+    cleanModules p == expected.isEmpty && reached p (.decl bundleModule "main") gKey && originalFault typed &&
     agrees p gActual gKey && chapter6InstanceCheck fixtureParams l3Fixture typed gKey == expected
 
 #guard productAtZero 18446744073709551615 []
@@ -166,7 +171,9 @@ private def productAtZero (n : Nat) (expected : List Rejection) : Bool :=
 #guard (CArg.op "*" (.lit (2 ^ 64)) (.param 1)).subst [bad, .lit 0] == .op "*" (.lit (2 ^ 64)) (.lit 0)
 
 -- MOD-4. Only f's file names low as neg. In g's file either the name
--- is absent or it means a different constant. Neither may supply m.
+-- is absent or it means a different constant. Neither may supply m. The
+-- module is refused where f writes neg, and the instance checks still keep
+-- the two files' names apart.
 private def separate (shadow : Bool) : Program :=
   let other : FileId := ([], "other.wf")
   let call := callW (here "g") ⟨other, 50, 60⟩ [] [cOp (.name "neg") "+" (.name "n")]
@@ -211,7 +218,8 @@ private def forwarded (p : Program) (localValue : Option Int) : Bool :=
 
 #guard [false, true].all fun shadow =>
   let p := separate shadow
-  cleanModules p && caller p &&
+  moduleReports fixtureParams l3Fixture p rootMod ==
+      [(.semantic, condRej "CONST-1" 4 ⟨([], "other.wf"), 50, 60⟩ ["neg + n", "-1", "u64"])] && caller p &&
     reached p (.decl rootMod "main") ⟨.decl rootMod "g", [bad.toTyRef 0], []⟩
 #guard forwarded (separate false) none
 #guard forwarded (separate true) (some (-2))
@@ -343,7 +351,7 @@ private def observed (src : Program) (sameTypes : Bool) : Bool :=
 -- a different type in each callee [FN-2].
 private def withHolder : Program :=
   let d : DeclView := {
-    kind := .struct, name := "Holder", generic := true, site := cat 40 50,
+    kind := .struct, name := "Holder", site := cat 40 50,
     header := { generics := [{ name := "action", kind := "fn", fnSig := some unitSig }] } }
   let c := { callW (here "Holder") (cat 205 215) with bare := [[.fnArg (here "work") 0]] }
   atOneSite [.decl d] [letCall "h" c (cat 202 216)]
@@ -719,5 +727,82 @@ private def graph := moduleProgram [[]] [] (mainGraph "main" false) []
       decide (trace (inspectedNominals seen) = wanted) &&
       (inspectedNominals seen).all fun x => (namedEntries x.2.scope.p).length == 1
   | _, _ => false
+
+
+/-! ## The whole report list of an entry
+
+A report keeps the template's rule and place. A nominal's report adds
+the nominal, the requesting function and the request's place. Below the
+root each report then names the first caller and its call [MOD-8]. The
+expected lists are written from the programs. -/
+
+private def fnText (name : String) : String := (DeclRef.decl bundleModule name).text
+
+/-- The ordered reports once both walks have ended. -/
+private def entryReports (p : Program) : Option (List Rejection) :=
+  let typed := p.typed fixtureParams l3Fixture
+  let r := DeclRef.decl bundleModule "main"
+  let checks := entryChecks actualVisits fixtureParams l3Fixture p
+  if cleanModules p && (checks.schedule probeFuel typed (closure fixtureParams probeFuel typed r)).2 then
+    some (runEntry fixtureParams probeFuel checks typed r).reports
+  else none
+
+private def belowZero (term : String) (site : Site) (requested : List String) : Rejection :=
+  condRej "CONST-1" 4 site ([term, "-1", "u64"] ++ requested)
+
+private def calledFrom (name : String) (site : Site) : List String := [fnText name, reprStr site]
+
+private def holderFault (requested : List String) : Rejection :=
+  belowZero "n - 1" (cat 122 134) ([bundleModule.text, "Holder"] ++ requested)
+
+-- The root requests both failing nominals. Neither report has a caller.
+#guard entryReports both == some
+  [holderFault (calledFrom "main" (cat 800 805)), holderFault (calledFrom "main" (cat 820 825))]
+
+-- One function fails below the root.
+#guard entryReports ordered == some
+  [belowZero "n - 1" (cat 205 210) (calledFrom "main" (cat 810 815))]
+
+-- Two functions on one path fail, each requested by its own caller.
+#guard entryReports mixed == some
+  [belowZero "n - 2" (cat 305 310) (calledFrom "main" (cat 800 805)),
+   belowZero "k - 1" (cat 205 210) (calledFrom "f" (cat 305 310))]
+
+-- g::<0> is called by f and twice by main. The first caller in
+-- breadth-first order is main, and its first call of g is reported.
+private def shared : Program :=
+  constructed [unitGeneric "h" [intParam "z"] 100,
+    unitGeneric "g" [intParam "n"] 200 [callStmt "h" [cOp (.name "n") "-" (.num 1)] 205],
+    unitGeneric "f" [] 300 [callStmt "g" [cTerm (.num 0)] 305],
+    mainWith [callStmt "f" [] 800, callStmt "g" [cTerm (.num 0)] 820,
+      callStmt "g" [cTerm (.num 0)] 840]]
+
+#guard entryReports shared == some
+  [belowZero "n - 1" (cat 205 210) (calledFrom "main" (cat 820 825))]
+
+-- A nominal requested below the root names its request, then the call
+-- of the function that requested it.
+private def relayed : Program :=
+  constructed [.decl { kind := .struct, name := "Left", site := cat 4 8 },
+    .decl { kind := .struct, name := "Inner", site := cat 16 27,
+            header := { generics := [{ name := "job", kind := "fn", fnSig := some unitSig }] } },
+    .decl holder, unitGeneric "act" [{ name := "T" }] 200,
+    unitGeneric "take" [{ name := "U" }] 300,
+    unitGeneric "f" [] 400
+      [callStmt "take" [tyN "Holder" [[.fnArg (here "act") 1] ++ tyN "Left", cTerm (.num 0)]] 405],
+    mainWith [callStmt "f" [] 800]]
+
+#guard entryReports relayed == some
+  [holderFault (calledFrom "f" (cat 405 410) ++ calledFrom "main" (cat 800 805))]
+
+-- Entries whose functions and nominals all pass.
+#guard entryReports withHolder == some []
+#guard entryReports siblings == some []
+
+example : EntryChecksExact := entryChecksExact
+example : EntryReportsExact := entryReportsExact
+
+#print axioms Kernel.entryReportsExact
+#print axioms Kernel.entryChecksExact
 
 end Kernel.Modules.Fixtures.EntryChecks

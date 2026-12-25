@@ -76,6 +76,17 @@
 //! statement, which is the fail-closed reading of a sentence the rule no
 //! longer carries.
 //!
+//! # Shared handles
+//!
+//! Releasing or closing a handle of a shared object ends it, and the last
+//! handle to end decides which context's close receives the object's state
+//! [SHARE-1]. Another context can see that order, and a release contributes
+//! no path [STOR-8], so no comparison of paths would keep it. A statement
+//! that writes or consumes a place outside the storage it creates whose type
+//! is or holds a `Shared` or `SharedRead` handle therefore has no permission
+//! [PAR-1]. The condition reads the place's type alone: whether that write
+//! ends a handle is not asked.
+//!
 //! # Proof statements
 //!
 //! Every source proof statement has already been checked against its
@@ -97,25 +108,48 @@
 //! statement's proofs and each planned separation's proof rest on; this
 //! judgment reads only that record, through [`BlockReliance`].
 //!
+//! # Layers that lie in one another
+//!
+//! The same holds across layers: where a loop overlaps its iterations, or a
+//! run its members, what lies inside may run before an earlier iteration or
+//! member completes. So the loops are judged first, then the blocks from the
+//! outermost in. A pair inside a permitted loop or a member of a run is not
+//! separated by a proof that rests on another iteration of that loop or on an
+//! earlier member of that run. The other way round, a permitted loop's
+//! certificate may need what a layer inside it establishes: the certificate
+//! is judged again without those facts, and the layer inside that it needs
+//! keeps its source order ([`layers`]).
+//!
 //! **Invariant.** This judgment consults typing, declared effect rows,
-//! resolved places [REF-1, OWN-7], and statement-graph exit edges. It cannot
+//! resolved places [REF-1, OWN-7], statement-graph exit edges, and what the
+//! range judgment answers for a certificate. It cannot
 //! turn an accepted program into a rejected one or move a required check.
 
 use std::collections::{BTreeMap, HashMap};
 
 use super::entailment::Reliance;
-use super::loop_permission::LoopPermission;
+use super::loop_permission::{LoopPermission, encloses};
 use super::model::{
     BindingId, CheckedArrayRoot, CheckedEffects, CheckedExpression, CheckedFunction,
-    CheckedMeasure, CheckedMode, CheckedPlaceStep, CheckedSetTarget, CheckedStatePath,
-    CheckedStatement, FunctionId, expression_children,
+    CheckedMeasure, CheckedMode, CheckedPlaceStep, CheckedRangeSource, CheckedSegmentSource,
+    CheckedSetTarget, CheckedStatePath, CheckedStatement, CheckedType, FunctionId,
+    expression_children,
 };
 use super::places::{
-    CaptureId, CapturedRange, CapturedValue, NamingForm, PlaceMap, PlaceRoot, PlaceStep,
+    CaptureId, CapturedRange, CapturedValue, Listing, NamingForm, PlaceMap, PlaceRoot, PlaceStep,
     ResolvedPlace, SeparationOracle, UnprovedSeparations, named_place, places_overlap,
     range_separation_candidate,
 };
 use crate::NodePath;
+
+mod layers;
+#[cfg(test)]
+pub(crate) mod own_footprints;
+
+pub(crate) use layers::AskCertificates;
+#[cfg(test)]
+pub(crate) use layers::JUDGMENTS;
+use layers::{Layers, OverlappedRun};
 
 /// The declared effect row of one concrete function, as P reads it. This is
 /// the callable boundary only: no body fact enters.
@@ -275,6 +309,9 @@ pub(crate) enum Denial {
     WaitingCall { side: PairSide, call: NodePath },
     /// A call can observe or decide an independently ordered cell [SHARE-3].
     DecisionCell { side: PairSide, call: NodePath },
+    /// A statement writes or consumes an outside place whose type holds a
+    /// shared handle, so it may end one [PAR-1, SHARE-1].
+    SharedHandle { side: PairSide, write: HandleWrite },
     /// A proof the second statement needs rests on a fact the first
     /// establishes, which holds only once the first has completed [PAR-1].
     RestsOnFirst {
@@ -283,6 +320,33 @@ pub(crate) enum Denial {
         /// The node inside the first statement that establishes the fact,
         /// where the flow names one.
         fact: Option<NodePath>,
+    },
+    /// The ranges the two statements access are separated only by a proof
+    /// that uses a fact another iteration of a permitted loop around them
+    /// establishes [PAR-1].
+    SeparationRestsOnIteration {
+        /// The second statement.
+        obligation: NodePath,
+        /// The node stating the fact, where the flow names one.
+        fact: Option<NodePath>,
+    },
+    /// The ranges are separated only by a proof that uses a fact of a
+    /// statement the one around the pair may overlap with [PAR-1].
+    SeparationRestsOnMember {
+        /// The second statement.
+        obligation: NodePath,
+        /// The statement whose fact it is, or the node inside it that
+        /// establishes the fact, where the flow names one.
+        fact: NodePath,
+    },
+    /// The certificate of a permitted loop around the pair uses, or may use,
+    /// what a call before the second statement ensures. Both cannot overlap,
+    /// and the loop does [PAR-1].
+    SeparatesOuterIterations {
+        /// The loop's `apart` clause.
+        certificate: NodePath,
+        /// Whether a judgment showed that it uses it.
+        judged: bool,
     },
 }
 
@@ -295,8 +359,11 @@ impl Denial {
             | Self::UnresolvedFootprint { .. }
             | Self::UnclassifiedForm { .. } => 1,
             Self::SkippingExit { .. } => 2,
-            Self::WaitingCall { .. } | Self::DecisionCell { .. } => 3,
-            Self::RestsOnFirst { .. } => 4,
+            Self::WaitingCall { .. } | Self::DecisionCell { .. } | Self::SharedHandle { .. } => 3,
+            Self::RestsOnFirst { .. }
+            | Self::SeparationRestsOnIteration { .. }
+            | Self::SeparationRestsOnMember { .. }
+            | Self::SeparatesOuterIterations { .. } => 4,
         }
     }
 }
@@ -453,6 +520,10 @@ pub(crate) struct FunctionPermissions {
     /// The [PAR-2] verdict of every counted loop of this function, in source
     /// order.
     pub(crate) loops: Vec<LoopPermission>,
+    /// The verdicts that `pairs` leaves out, by the pair's first statement,
+    /// where a test records permissions.
+    #[cfg(test)]
+    pub(crate) unreported: Vec<(NodePath, PermissionVerdict)>,
 }
 
 /// The whole-program permission table, dense by [`FunctionId`].
@@ -477,20 +548,44 @@ impl PermissionMetadata {
     }
 }
 
-/// Runs P over every concrete function of one checked program.
+/// What the permission asks of the program's types [PAR-1].
+pub(crate) trait SharedHandles {
+    /// The part of a value that is a `Shared` or `SharedRead` handle, by its
+    /// path from the type's name, for the value at `path` below storage of
+    /// type `root`; `None` where the value holds none. A type or a step that
+    /// is not known is answered for the last type that is, whose value the
+    /// place lies in.
+    fn handle_at(&self, root: CheckedType, path: &[PlaceStep]) -> Option<String>;
+}
+
+/// Answers that no type holds a handle, for a caller that plans questions or
+/// reads footprints and takes no verdict.
+pub(crate) struct NoHandles;
+
+impl SharedHandles for NoHandles {
+    fn handle_at(&self, _root: CheckedType, _path: &[PlaceStep]) -> Option<String> {
+        None
+    }
+}
+
+/// Runs P over every concrete function of one checked program. `ask` judges a
+/// function's certificates again with facts withheld; it can only take
+/// permission away.
 pub(crate) fn analyze_permission(
     functions: &[CheckedFunction],
     signatures: &[PermissionSignature],
+    handles: &dyn SharedHandles,
     selected: &[bool],
+    ask: AskCertificates<'_>,
 ) -> PermissionMetadata {
-    let program = Program::new(functions, signatures);
+    let program = Program::new(functions, signatures, handles);
     PermissionMetadata {
         functions: functions
             .iter()
             .enumerate()
             .map(|(index, function)| {
                 if selected[index] {
-                    program.analyze_function(function)
+                    program.analyze_function(function, ask)
                 } else {
                     FunctionPermissions::default()
                 }
@@ -507,13 +602,15 @@ pub(crate) fn plan_permission_separations(
     function: &CheckedFunction,
     signatures: &[PermissionSignature],
 ) -> Vec<PermissionSeparationQuery> {
-    let program = Program::new(&[], signatures);
+    let program = Program::new(&[], signatures, &NoHandles);
     program.plan_function_separations(function)
 }
 
 pub(super) struct Program<'check> {
     pub(super) indexed_summaries: super::loop_permission::IndexedSummaries<'check>,
+    functions: &'check [CheckedFunction],
     signatures: &'check [PermissionSignature],
+    handles: &'check dyn SharedHandles,
 }
 
 /// One call occurrence, reduced to what the [EFF-5] substitution reads.
@@ -665,9 +762,12 @@ impl<'check> Program<'check> {
     pub(super) fn new(
         functions: &'check [CheckedFunction],
         signatures: &'check [PermissionSignature],
+        handles: &'check dyn SharedHandles,
     ) -> Self {
         Self {
+            functions,
             signatures,
+            handles,
             indexed_summaries: super::loop_permission::IndexedSummaries::new(functions),
         }
     }
@@ -762,43 +862,126 @@ impl<'check> Program<'check> {
         queries
     }
 
-    fn analyze_function(&self, function: &'check CheckedFunction) -> FunctionPermissions {
+    fn analyze_function(
+        &self,
+        function: &'check CheckedFunction,
+        ask: AskCertificates<'_>,
+    ) -> FunctionPermissions {
         let places = PlaceMap::for_function(function);
+        // The loops are settled first: what separates two statements of a
+        // body, and which of its layers a certificate holds beside, depend on
+        // which loops overlap.
+        let mut loops = super::loop_permission::judge_loops(self, &places, function);
+        let mut layers = Layers::settle_loops(function, ask, &mut loops);
+        let mut permissions = loop {
+            let (permissions, runs) = self.analyze_blocks(&places, function, &loops, &layers);
+            // A statement that begins a run of its own may take in later ones
+            // no run held before, so the runs are asked about until none is
+            // new to its certificates.
+            if !layers.settle_runs(&runs) {
+                break permissions;
+            }
+        };
+        let eligible = permissions
+            .pairs
+            .iter()
+            .filter(|pair| pair.verdict.is_eligible())
+            .map(|pair| pair.first.statement.clone())
+            .collect::<Vec<_>>();
+        super::loop_permission::withdraw_split_advice(&mut loops, &eligible);
+        permissions.loops = loops;
+        permissions
+    }
+
+    /// Judges the pairs and runs of every block, given the loops that overlap
+    /// and what their certificates hold beside.
+    fn analyze_blocks(
+        &self,
+        places: &PlaceMap,
+        function: &'check CheckedFunction,
+        loops: &[LoopPermission],
+        layers: &Layers<'_>,
+    ) -> (FunctionPermissions, Vec<OverlappedRun>) {
         let mut permissions = FunctionPermissions {
             function: function.name.clone(),
             pairs: Vec::new(),
             runs: Vec::new(),
             storage_pairs: Vec::new(),
             loops: Vec::new(),
+            #[cfg(test)]
+            unreported: Vec::new(),
         };
         // [PAR-1] the planned pair range separations the analysis proved,
         // each with what its proof rests on.
         let evidence = &function.entailment.permission_evidence;
-        let proved = function
+        let mut proved = function
             .permission_separation_queries
             .iter()
             .zip(&evidence.separations)
             .enumerate()
             .filter(|(_, (_, proved))| **proved)
-            .map(|(index, (query, _))| ProvedSeparation {
-                query,
-                rests_on: match evidence.separation_reliance.get(index) {
-                    Some(Some(reliance)) => Rests::On(reliance),
-                    Some(None) => Rests::Nothing,
-                    None => Rests::Unknown,
-                },
+            .map(|(index, (query, _))| {
+                let iterations = evidence.separation_iterations.get(index);
+                let barred = iterations.into_iter().flatten().find_map(|(node, rests)| {
+                    loops
+                        .iter()
+                        .any(|judged| judged.verdict.is_permitted() && judged.statement == *node)
+                        .then(|| Denial::SeparationRestsOnIteration {
+                            obligation: rests.obligation.clone(),
+                            fact: rests.fact.clone(),
+                        })
+                });
+                ProvedSeparation {
+                    query,
+                    rests_on: match evidence.separation_reliance.get(index) {
+                        Some(Some(reliance)) => Rests::On(reliance),
+                        Some(None) => Rests::Nothing,
+                        None => Rests::Unknown,
+                    },
+                    around: evidence
+                        .separation_enclosing
+                        .get(index)
+                        .map_or(&[][..], Vec::as_slice),
+                    barred,
+                }
             })
             .collect::<Vec<_>>();
+        let mut runs = Vec::new();
         let mut blocks = vec![function.body.as_deref().unwrap_or_default()];
         while let Some(block) = blocks.pop() {
+            let before = runs.len();
             self.analyze_block(
-                &places,
+                places,
                 &function.waiting.calls,
                 block,
                 &evidence.members,
                 &proved,
+                layers,
                 &mut permissions,
+                &mut runs,
             );
+            // The blocks inside a member are judged after the run it is in.
+            for proof in proved.iter_mut().filter(|proof| proof.barred.is_none()) {
+                proof.barred = proof
+                    .around
+                    .iter()
+                    .find(|reliance| {
+                        runs[before..].iter().any(|run: &OverlappedRun| {
+                            run.members.contains(&reliance.statement)
+                                && run
+                                    .members
+                                    .iter()
+                                    .any(|member| encloses(member, &proof.query.first))
+                        })
+                    })
+                    .map(|reliance| Denial::SeparationRestsOnMember {
+                        obligation: reliance.obligation.clone(),
+                        fact: reliance
+                            .fact
+                            .clone()
+                            .unwrap_or_else(|| reliance.statement.clone()),
+                    });
+            }
             for statement in block {
                 push_nested_blocks(statement, &mut blocks);
             }
@@ -815,18 +998,14 @@ impl<'check> Program<'check> {
                 .components()
                 .cmp(right.sites[0].statement.components())
         });
-        // The loop judgment runs last and reads the finished verdicts, so a
-        // loop that already holds an eligible adjacency is never additionally
-        // told to become one. Its own verdict does not read them: [PAR-2] is
-        // a judgment of the loop, not of what a writer could put inside it.
-        let eligible = permissions
-            .pairs
-            .iter()
-            .filter(|pair| pair.verdict.is_eligible())
-            .map(|pair| pair.first.statement.clone())
-            .collect::<Vec<_>>();
-        permissions.loops = super::loop_permission::judge_loops(self, &places, function, &eligible);
-        permissions
+        (permissions, runs)
+    }
+
+    /// Whether a call in `statement` tells what it ensures.
+    fn ensures(&self, statement: &CheckedStatement) -> bool {
+        super::range_judgment::ensures_something(statement, |callee| {
+            self.functions.get(callee.0 as usize)
+        })
     }
 
     /// Judges every adjacent pair of one block and collects its runs.
@@ -834,6 +1013,7 @@ impl<'check> Program<'check> {
     /// Every statement is classified and every footprint projected a single
     /// time per block, because a block of n statements is read n-1 times as
     /// an adjacency and once more by the run walk.
+    #[allow(clippy::too_many_arguments)]
     fn analyze_block(
         &self,
         places: &PlaceMap,
@@ -841,7 +1021,9 @@ impl<'check> Program<'check> {
         block: &'check [CheckedStatement],
         members: &BTreeMap<NodePath, Reliance>,
         proved: &[ProvedSeparation<'_>],
+        layers: &Layers<'_>,
         permissions: &mut FunctionPermissions,
+        overlapped: &mut Vec<OverlappedRun>,
     ) {
         if block.len() < 2 {
             return;
@@ -851,10 +1033,18 @@ impl<'check> Program<'check> {
             .map(|statement| self.classify_waiting(places, waiting, statement))
             .collect::<Vec<_>>();
         let reliance = BlockReliance::of(block, &classified, members);
+        let mut paired = Vec::new();
         for (index, window) in classified.windows(2).enumerate() {
             let [first, second] = window else {
                 continue;
             };
+            #[cfg(test)]
+            if super::kernel::permission::recording::active()
+                && !matches!((&first.site, &second.site), (Some(one), Some(two)) if one.call.is_some() || two.call.is_some())
+            {
+                let verdict = self.judge(&reliance, index, first, second, proved, layers);
+                permissions.unreported.push((block[index].statement_path().clone(), verdict));
+            }
             // The ledger reports adjacencies a writer can act on. A pair of
             // two statements neither of which holds a call has no hand-out to
             // gain and would bury the lines that do, so it is judged for the
@@ -865,13 +1055,38 @@ impl<'check> Program<'check> {
             if first_site.call.is_none() && second_site.call.is_none() {
                 continue;
             }
+            let verdict = self.judge(&reliance, index, first, second, proved, layers);
+            if verdict.is_eligible() {
+                paired.push(index);
+            }
             permissions.pairs.push(PermissionPair {
                 first: first_site.clone(),
                 second: second_site.clone(),
-                verdict: self.judge(&reliance, index, first, second, proved),
+                verdict,
             });
         }
-        let starts = self.collect_runs(&reliance, &classified, proved, permissions);
+        let starts = self.collect_runs(
+            &reliance,
+            &classified,
+            proved,
+            layers,
+            permissions,
+            overlapped,
+        );
+        // Lowering also groups a permitted pair that lies across the boundary
+        // of two runs, so it is a layer as a run is.
+        for index in paired {
+            if starts[index] != starts[index + 1] {
+                overlapped.push(OverlappedRun {
+                    members: block[index..=index + 1]
+                        .iter()
+                        .map(|member| member.statement_path().clone())
+                        .collect(),
+                    ensures: self.ensures(&block[index]),
+                    pair: true,
+                });
+            }
+        }
         // Group calls need not be adjacent. Retain an answer for each call
         // and every later statement: non-call statements run on the owning
         // thread inside the window and can also form borrowed arguments.
@@ -906,6 +1121,7 @@ impl<'check> Program<'check> {
                         reliance: &reliance,
                         start,
                         before_second,
+                        barred: false,
                     };
                     first_site
                         .storage_effects
@@ -936,6 +1152,7 @@ impl<'check> Program<'check> {
         first: &Classified,
         second: &Classified,
         proved: &[ProvedSeparation<'_>],
+        layers: &Layers<'_>,
     ) -> PermissionVerdict {
         for (side, classified) in [(PairSide::First, first), (PairSide::Second, second)] {
             match &classified.footprint {
@@ -956,6 +1173,12 @@ impl<'check> Program<'check> {
                         return PermissionVerdict::Denied(Denial::DecisionCell {
                             side,
                             call: call.clone(),
+                        });
+                    }
+                    if let Some(write) = footprint.handles.first() {
+                        return PermissionVerdict::Denied(Denial::SharedHandle {
+                            side,
+                            write: write.clone(),
                         });
                     }
                     if let Some(argument) = &footprint.unresolved {
@@ -985,23 +1208,41 @@ impl<'check> Program<'check> {
                 form: "a statement form this judgment does not compute",
             });
         };
-        let oracle = PairSeparationOracle {
+        let mut oracle = PairSeparationOracle {
             first: &first_site.statement,
             second: &second_site.statement,
             proved,
             reliance,
             start: index,
             before_second: vec![left],
+            barred: false,
         };
         if let Some(denial) = footprint_conflict(&oracle, left, right) {
-            return PermissionVerdict::Denied(denial);
+            // Where a layer around the pair is all that keeps a proved
+            // separation from holding, the denial says so.
+            oracle.barred = true;
+            let barred = footprint_conflict(&oracle, left, right)
+                .is_none()
+                .then(|| oracle.barred_by())
+                .flatten();
+            return PermissionVerdict::Denied(barred.unwrap_or(denial));
         }
         match reliance.member(index + 1, index) {
             Some(rests) => PermissionVerdict::Denied(Denial::RestsOnFirst {
                 obligation: rests.obligation.clone(),
                 fact: rests.fact.clone(),
             }),
-            None => PermissionVerdict::PermittedEligible,
+            None => match reliance.block.get(index..=index + 1) {
+                Some(both @ [earlier, later]) => layers
+                    .begins(&both[..1], later.statement_path(), || self.ensures(earlier))
+                    .map_or(PermissionVerdict::PermittedEligible, |needed| {
+                        PermissionVerdict::Denied(Denial::SeparatesOuterIterations {
+                            certificate: needed.certificate,
+                            judged: needed.judged,
+                        })
+                    }),
+                _ => PermissionVerdict::PermittedEligible,
+            },
         }
     }
 
@@ -1016,12 +1257,17 @@ impl<'check> Program<'check> {
     /// establishes does not join it, and a separation joins a pair only when
     /// its proof rests on no member of the run [PAR-1]. The answer is, for
     /// each statement, the index of the first member of its run.
+    ///
+    /// Nor does one that a certificate around it needs the facts of an earlier
+    /// member for [`Layers::begins`].
     fn collect_runs(
         &self,
         reliance: &BlockReliance<'_>,
         classified: &[Classified],
         proved: &[ProvedSeparation<'_>],
+        layers: &Layers<'_>,
         permissions: &mut FunctionPermissions,
+        overlapped: &mut Vec<OverlappedRun>,
     ) -> Vec<usize> {
         let mut starts = (0..classified.len()).collect::<Vec<_>>();
         let mut run: Vec<usize> = Vec::new();
@@ -1035,6 +1281,17 @@ impl<'check> Program<'check> {
             // it so that a form which later loses its node cannot shorten a
             // run behind the judgment's back.
             if sites.len() >= 2 && sites.len() == run.len() {
+                let statements = &reliance.block[run[0]..=run[run.len() - 1]];
+                overlapped.push(OverlappedRun {
+                    members: statements
+                        .iter()
+                        .map(|member| member.statement_path().clone())
+                        .collect(),
+                    ensures: statements[..statements.len() - 1]
+                        .iter()
+                        .any(|member| self.ensures(member)),
+                    pair: false,
+                });
                 permissions.runs.push(PermissionRun { sites });
             }
             run.clear();
@@ -1047,7 +1304,7 @@ impl<'check> Program<'check> {
                 flush(&mut run);
                 continue;
             };
-            if footprint.unresolved.is_some() {
+            if footprint.unresolved.is_some() || !footprint.handles.is_empty() {
                 flush(&mut run);
                 continue;
             }
@@ -1056,7 +1313,14 @@ impl<'check> Program<'check> {
                 continue;
             }
             let start = run[0];
-            let conflicts = reliance.member(index, start).is_some()
+            let earlier = &reliance.block[start..index];
+            let node = reliance.block[index].statement_path();
+            let begins = layers.begins(earlier, node, || {
+                earlier.iter().any(|member| self.ensures(member))
+            });
+            let conflicts = begins.is_some()
+                || layers.keeps_run(earlier, node)
+                || reliance.member(index, start).is_some()
                 || run.iter().any(|earlier| {
                     let first = &classified[*earlier];
                     let (Some(first_site), Some(second_site), Ok(first_footprint)) =
@@ -1076,6 +1340,7 @@ impl<'check> Program<'check> {
                             .iter()
                             .filter_map(|member| member.footprint.as_ref().ok())
                             .collect(),
+                        barred: false,
                     };
                     footprint_conflict(&oracle, first_footprint, footprint).is_some()
                 });
@@ -1162,7 +1427,7 @@ impl<'check> Program<'check> {
                 storage_effects = effects;
                 let footprint = footprint.map(|mut footprint| {
                     let target_start = footprint.writes.len();
-                    set_target_place(places, target, node_path, &mut footprint);
+                    self.set_target(places, target, node_path, &mut footprint);
                     if *releases_displaced_storage {
                         // Replacing an owner releases its old storage even
                         // when the RHS contains no call. Keep that storage
@@ -1222,6 +1487,20 @@ impl<'check> Program<'check> {
                 let (footprint, effects) =
                     self.match_effects(places, value, call, arms.iter().flat_map(|arm| &arm.body));
                 storage_effects = effects;
+                // What an arm binds is storage this statement creates.
+                let footprint = footprint.map(|mut footprint| {
+                    if !footprint.handles.is_empty() {
+                        let mut own = Vec::new();
+                        super::loop_permission::collect_introduced(
+                            std::slice::from_ref(statement),
+                            &mut own,
+                        );
+                        footprint.handles.retain(|write| {
+                            !matches!(write.place.root, PlaceRoot::Binding(root) if own.contains(&root))
+                        });
+                    }
+                    footprint
+                });
                 (
                     Some(call),
                     None,
@@ -1504,6 +1783,15 @@ impl<'check> Program<'check> {
                 | CheckedExpression::BorrowSegment { .. }
                 | CheckedExpression::RangeOf { .. } => {
                     extend_storage_places(&mut effects.borrowed, places, Some(expression), source);
+                    // Selecting an entry to write may free another, so it
+                    // stays apart from every use of the map [SHARE-2].
+                    effects
+                        .released
+                        .extend(entered_maps(expression).into_iter().map(|map| StoragePlace {
+                            place: Some(map),
+                            source: source.clone(),
+                            owner: false,
+                        }));
                     if let Some(named) = named_place(expression) {
                         let mut prefix = Vec::new();
                         for step in named.steps.iter().chain(&named.suffix) {
@@ -1559,9 +1847,98 @@ impl<'check> Program<'check> {
             self.call_footprint(places, &projection, &mut footprint);
             return footprint;
         }
-        collect_consumed_places(places, value, node, &mut footprint);
+        self.consumed(places, value, node, &mut footprint);
         collect_operand_reads(places, value, node, &mut footprint);
         footprint
+    }
+
+    /// The places one expression consumes [`collect_consumed_places`], with
+    /// each that holds a shared handle.
+    pub(super) fn consumed(
+        &self,
+        places: &PlaceMap,
+        expression: &CheckedExpression,
+        node: &NodePath,
+        footprint: &mut Footprint,
+    ) {
+        collect_consumed_places(places, expression, node, footprint);
+        let mut pending = vec![expression];
+        while let Some(expression) = pending.pop() {
+            self.consumed_handle(places, expression, node, footprint);
+            pending.extend(expression_children(expression));
+        }
+    }
+
+    /// The place one `set` writes [`set_target_place`], with its shared
+    /// handle where it holds one. A reference variable that is rebound stores
+    /// a path and no value of its referent's type [REF-1], and a `set` that
+    /// declares its binding creates the storage it writes.
+    pub(super) fn set_target(
+        &self,
+        places: &PlaceMap,
+        target: &CheckedSetTarget,
+        node: &NodePath,
+        footprint: &mut Footprint,
+    ) {
+        let first = footprint.writes.len();
+        set_target_place(places, target, node, footprint);
+        if matches!(target, CheckedSetTarget::Place(target)
+            if target.fields.is_empty() && (target.declares || places.is_reference(target.binding)))
+        {
+            return;
+        }
+        for index in first..footprint.writes.len() {
+            let place = footprint.writes[index].place.clone();
+            self.handle_write(places, place, node, footprint);
+        }
+    }
+
+    /// The shared handle of the owner `expression` consumes, where it
+    /// consumes one. A move out of a field consumes the whole owner and
+    /// releases what it leaves [WIN-3], so the owner is asked about and not
+    /// the part moved.
+    fn consumed_handle(
+        &self,
+        places: &PlaceMap,
+        expression: &CheckedExpression,
+        node: &NodePath,
+        footprint: &mut Footprint,
+    ) {
+        if !consumes_root(expression) {
+            return;
+        }
+        let Some(binding) = named_binding(expression) else {
+            return;
+        };
+        for place in places.resolve(PlaceRoot::Binding(binding), &[]) {
+            self.handle_write(places, place, node, footprint);
+        }
+    }
+
+    /// Records a write or consumption of `place` where its type is or holds
+    /// a shared handle [PAR-1].
+    fn handle_write(
+        &self,
+        places: &PlaceMap,
+        place: ResolvedPlace,
+        node: &NodePath,
+        footprint: &mut Footprint,
+    ) {
+        // Nothing writes a named const [CONST-2].
+        let PlaceRoot::Binding(root) = place.root else {
+            return;
+        };
+        let part = match places.summary(root).and_then(|summary| summary.ty) {
+            Some(ty) => self.handles.handle_at(ty, &place.path),
+            None => Some("a value of unknown type".to_owned()),
+        };
+        if let Some(part) = part {
+            footprint.handles.push(HandleWrite {
+                place,
+                argument: node.clone(),
+                part,
+            });
+        }
     }
 
     /// The written and read footprints of one call, by [EFF-5] substitution
@@ -1604,6 +1981,7 @@ impl<'check> Program<'check> {
             if !consumes_root(argument) {
                 continue;
             }
+            self.consumed_handle(places, argument, node, footprint);
             match argument_places(places, argument) {
                 Some(places) => footprint
                     .writes
@@ -1645,6 +2023,7 @@ impl<'check> Program<'check> {
                         argument: node.clone(),
                     };
                     if written {
+                        self.handle_write(places, access.place.clone(), node, footprint);
                         footprint.writes.push(access);
                     } else {
                         footprint.reads.push(access);
@@ -1741,11 +2120,23 @@ fn substituted_steps(path: &CheckedStatePath) -> Vec<PlaceStep> {
             super::model::CheckedEffectStep::Range { .. } => PlaceStep::Range(CapturedRange {
                 start: CapturedValue::unknown(),
                 end: CapturedValue::unknown(),
+                all: false,
             }),
             super::model::CheckedEffectStep::Part(part) => PlaceStep::Part(*part),
             super::model::CheckedEffectStep::Measure(measure) => PlaceStep::Measure(*measure),
         })
         .collect()
+}
+
+/// A write or consumption of a place whose type is or holds a shared handle
+/// [PAR-1].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct HandleWrite {
+    pub(crate) place: ResolvedPlace,
+    /// The actual or statement node the write is cited at.
+    pub(crate) argument: NodePath,
+    /// The part that is the handle, by its path from the type's name.
+    pub(crate) part: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1763,6 +2154,9 @@ pub(super) struct Footprint {
     /// Independently ordered effects also close consumers that only inspect
     /// unresolved footprints; this witness gives the precise denial reason.
     pub(super) decision_cell: Option<NodePath>,
+    /// The writes and consumptions of places that hold a shared handle. Any
+    /// of one the statement does not create denies [PAR-1].
+    pub(super) handles: Vec<HandleWrite>,
 }
 
 impl Footprint {
@@ -1771,6 +2165,7 @@ impl Footprint {
         if let Some(call) = &other.decision_cell {
             self.decision_cell.get_or_insert_with(|| call.clone());
         }
+        self.handles.extend(other.handles.iter().cloned());
         self.writes.extend(other.writes.iter().cloned());
         self.reads.extend(other.reads.iter().cloned());
         self.operand_reads
@@ -1967,10 +2362,15 @@ enum Rests<'proof> {
 }
 
 /// One planned pair range separation the flow proved [PAR-1].
-#[derive(Clone, Copy)]
 struct ProvedSeparation<'proof> {
     query: &'proof PermissionSeparationQuery,
     rests_on: Rests<'proof>,
+    /// What it rests on in the blocks around the pair's: the latest statement
+    /// before the one the pair lies in, for each.
+    around: &'proof [Reliance],
+    /// Why the pair may not use it: a layer around the pair that overlaps
+    /// may run it before what it rests on holds [PAR-1].
+    barred: Option<Denial>,
 }
 
 /// [PAR-1] where, in one block, the statements' proofs and the proved
@@ -2052,6 +2452,18 @@ struct PairSeparationOracle<'proof> {
     /// the two: what runs from the state both paths are interpreted in up to
     /// the second statement's own entry [PAR-1].
     before_second: Vec<&'proof Footprint>,
+    /// Whether a barred separation counts, to tell what barring it costs.
+    barred: bool,
+}
+
+impl PairSeparationOracle<'_> {
+    /// Why the first barred separation of the pair may not be used.
+    fn barred_by(&self) -> Option<Denial> {
+        self.proved
+            .iter()
+            .filter(|proof| proof.query.first == *self.first && proof.query.second == *self.second)
+            .find_map(|proof| proof.barred.clone())
+    }
 }
 
 impl SeparationOracle for PairSeparationOracle<'_> {
@@ -2088,6 +2500,7 @@ impl SeparationOracle for PairSeparationOracle<'_> {
                 && query.second == *self.second
                 && query.left == left
                 && query.right == right
+                && (self.barred || proof.barred.is_none())
                 && self.reliance.usable(proof, self.start)
         })
     }
@@ -2183,7 +2596,7 @@ pub(super) fn set_target_place(
                 argument: node.clone(),
             });
         } else {
-            push_reference_holder_read(places, binding, node, footprint);
+            push_reference_reads(places, binding, node, footprint);
         }
     }
     let resolved = match target {
@@ -2215,6 +2628,9 @@ pub(super) fn set_target_place(
             places.resolve(target.root, &container_steps(target))
         }
     };
+    for offset in target_offsets(target) {
+        collect_key_reads(places, offset, node, footprint);
+    }
     if resolved.is_empty() {
         footprint.unresolved.get_or_insert(node.clone());
     }
@@ -2349,7 +2765,7 @@ pub(super) fn visit_read_bindings(
 ///
 /// The match is exhaustive so that a new expression form decides whether it
 /// names a binding.
-fn named_binding(expression: &CheckedExpression) -> Option<BindingId> {
+pub(super) fn named_binding(expression: &CheckedExpression) -> Option<BindingId> {
     match expression {
         CheckedExpression::Binding { binding, .. }
         | CheckedExpression::Project { binding, .. }
@@ -2390,8 +2806,9 @@ fn named_binding(expression: &CheckedExpression) -> Option<BindingId> {
 /// [PAR-1] a `let`'s defined binding is a write path, and a statement that
 /// uses a local reference variable reads that binding, which holds what the
 /// reference's formation captured; the path the reference names is read or
-/// written separately, as the use requires [REF-1].
-fn push_reference_holder_read(
+/// written separately, as the use requires [REF-1]. It also reads each key
+/// set the reference depends on, by which its entries are found [SHARE-2].
+fn push_reference_reads(
     places: &PlaceMap,
     binding: BindingId,
     node: &NodePath,
@@ -2403,6 +2820,12 @@ fn push_reference_holder_read(
             argument: node.clone(),
         });
     }
+    footprint
+        .operand_reads
+        .extend(places.reference_key_sets(binding).iter().map(|place| Access {
+            place: place.clone(),
+            argument: node.clone(),
+        }));
 }
 
 /// Every caller place one operand expression reads on the calling thread,
@@ -2411,12 +2834,14 @@ fn push_reference_holder_read(
 /// This is the storage the *caller* touches while building an actual: a value
 /// read out of a binding, a field, a `^` [TYPE-7], a subscript. Forming a
 /// reference names a path and reads no content beyond its own index and
-/// endpoint atoms [REF-1, REF-4], except that forming a Paged page also reads
-/// its length word. Other formation contributes nothing here — the
+/// endpoint atoms [REF-1], except for the length that selecting a Paged page
+/// or forming a reference to a segment or to `all` reads [REF-4]. Other
+/// formation contributes nothing here — the
 /// callee's declared row already covers whatever it reaches through that
 /// reference. Naming a local reference variable, to pass it, read through
 /// it or form a range from it, reads that variable's own binding as well,
-/// which the `let` that formed it or a `set` that rebinds it writes [PAR-1].
+/// which the `let` that formed it or a `set` that rebinds it writes, and the
+/// key sets the reference depends on [PAR-1, SHARE-2].
 ///
 /// The match is exhaustive on purpose. A future expression form that reads
 /// caller storage must be classified here rather than silently contributing
@@ -2441,7 +2866,7 @@ pub(super) fn collect_operand_reads(
             }));
     };
     if let Some(binding) = named_binding(expression) {
-        push_reference_holder_read(places, binding, node, footprint);
+        push_reference_reads(places, binding, node, footprint);
     }
     match expression {
         // Reads no caller storage of its own.
@@ -2460,10 +2885,15 @@ pub(super) fn collect_operand_reads(
         // index and endpoint atoms, which are this expression's own children
         // and are walked below [REF-1, REF-4].
         CheckedExpression::BorrowAddressed { .. } => {}
-        CheckedExpression::BorrowSegment { root, segment, .. } => {
-            if matches!(segment, super::CheckedSegmentSelect::Page(_)) {
+        CheckedExpression::BorrowSegment {
+            root,
+            segment,
+            forms_reference,
+            ..
+        } => {
+            if let Some(length) = segment.length_read(*forms_reference) {
                 let (root, mut path) = root.place();
-                path.push(PlaceStep::Measure(CheckedMeasure::Length));
+                path.extend(length);
                 read(footprint, places.resolve(root, &path));
             }
         }
@@ -2545,6 +2975,116 @@ pub(super) fn collect_operand_reads(
     for child in expression_children(expression) {
         collect_operand_reads(places, child, node, footprint);
     }
+    for offset in place_offsets(expression) {
+        collect_key_reads(places, offset, node, footprint);
+    }
+}
+
+/// The subscripts of the path `expression` forms or reads: every one a shared
+/// map's key can stand at. The match is exhaustive, because a form left out
+/// would leave a key's read out and widen permission.
+pub(super) fn place_offsets(expression: &CheckedExpression) -> Vec<&CheckedExpression> {
+    match expression {
+        CheckedExpression::BorrowAddressed { root, .. }
+        | CheckedExpression::ContainerMeasure { root, .. }
+        | CheckedExpression::ReadStorage { root, .. }
+        | CheckedExpression::BorrowSegment {
+            root: CheckedSegmentSource::Storage(root),
+            ..
+        }
+        | CheckedExpression::RangeOf {
+            source: CheckedRangeSource::Storage(root),
+            ..
+        } => path_offsets(&root.path),
+        CheckedExpression::BorrowSegment {
+            root: CheckedSegmentSource::Element(place),
+            ..
+        }
+        | CheckedExpression::RangeOf {
+            source: CheckedRangeSource::Element(place),
+            ..
+        } => path_offsets(&place.path),
+        CheckedExpression::RangeElementMeasure { place, .. }
+        | CheckedExpression::RangeIndex { place, .. }
+        | CheckedExpression::BorrowRangeIndex { place, .. } => path_offsets(&place.path),
+        // A range's own path is formed where the range is, and these select
+        // an element of an array or a run by an integer.
+        CheckedExpression::RangeOf {
+            source: CheckedRangeSource::Range(_),
+            ..
+        }
+        | CheckedExpression::RangeMeasure { .. }
+        | CheckedExpression::ArrayIndex { .. }
+        | CheckedExpression::BufferIndex { .. } => Vec::new(),
+        // These write no subscript of their own.
+        CheckedExpression::Constant(_)
+        | CheckedExpression::NamedConstant { .. }
+        | CheckedExpression::Binding { .. }
+        | CheckedExpression::DerefAddressed { .. }
+        | CheckedExpression::Project { .. }
+        | CheckedExpression::ProjectValue { .. }
+        | CheckedExpression::ArrayMeasure { .. }
+        | CheckedExpression::BufferMeasure { .. }
+        | CheckedExpression::BoxDeref { .. }
+        | CheckedExpression::BoxTake { .. }
+        | CheckedExpression::UserCall { .. }
+        | CheckedExpression::IntegerOperation { .. }
+        | CheckedExpression::FloatOperation { .. }
+        | CheckedExpression::NumericConversion { .. }
+        | CheckedExpression::Reinterpret { .. }
+        | CheckedExpression::BooleanOperation { .. }
+        | CheckedExpression::ValueEquality { .. }
+        | CheckedExpression::ConstructStruct { .. }
+        | CheckedExpression::ConstructEnum { .. } => Vec::new(),
+    }
+}
+
+/// The subscripts of the place `target` writes, as [`place_offsets`] gives
+/// those of an expression.
+pub(super) fn target_offsets(target: &CheckedSetTarget) -> Vec<&CheckedExpression> {
+    match target {
+        CheckedSetTarget::Place(_) => Vec::new(),
+        CheckedSetTarget::RangeIndex(target) => path_offsets(&target.path),
+        CheckedSetTarget::Storage(target) => path_offsets(&target.path),
+    }
+}
+
+fn path_offsets(path: &[CheckedPlaceStep]) -> Vec<&CheckedExpression> {
+    path.iter()
+        .filter_map(|step| match step {
+            CheckedPlaceStep::Subscript(index) => Some(&index.offset),
+            CheckedPlaceStep::Field(_)
+            | CheckedPlaceStep::Payload { .. }
+            | CheckedPlaceStep::BoxReferent(_)
+            | CheckedPlaceStep::Measure(_) => None,
+        })
+        .collect()
+}
+
+/// The bytes or the key set the subscript `offset` names, where it is a
+/// reference; `None` for an integer. Only a shared map takes a reference, and
+/// it finds its entries by reading what the reference names [OP-4], where
+/// forming or naming a reference anywhere else reads no content [REF-1].
+pub(super) fn key_places(places: &PlaceMap, offset: &CheckedExpression) -> Option<Vec<ResolvedPlace>> {
+    let named = named_place(offset)?;
+    match named.form {
+        NamingForm::Borrow | NamingForm::Range => Some(named.resolve(places, false)),
+        NamingForm::Binding(binding) if places.is_reference(binding) => Some(named.resolve(places, false)),
+        _ => None,
+    }
+}
+
+fn collect_key_reads(places: &PlaceMap, offset: &CheckedExpression, node: &NodePath, footprint: &mut Footprint) {
+    let Some(named) = key_places(places, offset) else {
+        return;
+    };
+    if named.is_empty() {
+        footprint.unresolved.get_or_insert(node.clone());
+    }
+    footprint.operand_reads.extend(named.into_iter().map(|place| Access {
+        place,
+        argument: node.clone(),
+    }));
 }
 
 /// The referents whose tags a borrowed dispatch observes [EFF-2, OWN-13].
@@ -2643,6 +3183,35 @@ fn resolve_storage_places(
     } else {
         into.push(None);
     }
+}
+
+/// The maps in which forming the reference `expression`, which may be written
+/// through, may add an entry and free an emptied one: no other access of such
+/// a map may run beside it. A path selects entries of a map only by its last
+/// subscript [OP-4].
+pub(super) fn entered_maps(expression: &CheckedExpression) -> Vec<ResolvedPlace> {
+    let (last, entries) = match expression {
+        CheckedExpression::BorrowAddressed {
+            root,
+            writable: true,
+            write_places,
+            ..
+        } => (root.path.last(), write_places),
+        CheckedExpression::BorrowRangeIndex {
+            place,
+            writable: true,
+            write_places,
+            ..
+        } => (place.path.last(), write_places),
+        _ => return Vec::new(),
+    };
+    // Of the bases a subscript has, only a map is a nominal type.
+    if !matches!(last, Some(CheckedPlaceStep::Subscript(index)) if matches!(index.base_type, CheckedType::Nominal(_))) {
+        return Vec::new();
+    }
+    entries
+        .above_last(|step| matches!(step, PlaceStep::Index(_) | PlaceStep::Entries(_)))
+        .list(Listing::HandOver)
 }
 
 /// The caller places one actual names [REF-1].

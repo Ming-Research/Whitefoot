@@ -24,11 +24,16 @@ use std::collections::{BTreeMap, HashMap};
 
 use super::super::model::{CheckedExpression, CheckedFunction, CheckedLoopId, CheckedStatement};
 use super::super::obligations::{ObligationRecord, RecordAnswer};
+use super::super::range_facts::CheckedRangeLoop;
 use super::state::{DerivationId, DerivationLedger, DerivationNode, FlowEventId, FlowEventKind};
 use super::{
     CallGoalDisposition, FunctionEntailment, IterationReliance, Reliance, SourceAffineFactRef,
 };
 use crate::NodePath;
+
+mod withheld;
+
+pub(super) use withheld::{WalkSoFar, Withheld};
 
 /// Where one statement's walk began.
 pub(super) struct StatementMark {
@@ -56,6 +61,8 @@ pub(super) struct Walk {
     /// Calls whose callee's range requirements the range judgment proves
     /// after the walk [RANGE-3].
     pub(super) range_calls: Vec<NodePath>,
+    /// Constructions whose range type invariants it proves then [TYPE-11].
+    pub(super) range_constructions: Vec<NodePath>,
 }
 
 /// The node [PAR-1]'s planned separation queries name a statement by, where
@@ -82,24 +89,45 @@ pub(super) fn permission_site(statement: &CheckedStatement) -> Option<&NodePath>
 
 type Members = BTreeMap<NodePath, Reliance>;
 type Iterations = BTreeMap<NodePath, IterationReliance>;
+/// The members' reliance, each separation's in its pair's block and in the
+/// blocks around it, each loop's, and each separation's by loop.
+type Evidence = (
+    Members,
+    Vec<Option<Reliance>>,
+    Vec<Vec<Reliance>>,
+    Iterations,
+    Vec<Iterations>,
+);
 
 /// Records in `entailment`'s permission evidence what each member's
 /// obligations, each planned separation and each counted loop's body rest on.
 pub(super) fn record(function: &CheckedFunction, walk: &Walk, entailment: &mut FunctionEntailment) {
-    let body = Body::of(function.body.as_deref().unwrap_or_default());
+    let body = Body::of(
+        function.body.as_deref().unwrap_or_default(),
+        &function.range_facts.loops,
+    );
     let judged =
         Judgment::new(walk, entailment, &function.obligations, &body).map(|mut judgment| {
             let roots = judgment.roots(walk);
             let members = judgment.members(&roots);
             let separations = judgment.separations();
-            let iterations = judgment.iterations(&roots);
-            (members, separations, iterations)
+            let enclosing = judgment.separations_enclosing();
+            let (iterations, separation_iterations) = judgment.iterations(&roots);
+            (
+                members,
+                separations,
+                enclosing,
+                iterations,
+                separation_iterations,
+            )
         });
-    let (members, separations, iterations) =
+    let (members, separations, enclosing, iterations, separation_iterations) =
         judged.unwrap_or_else(|| body.refuse_all(&entailment.permission_separations));
     entailment.permission_evidence.members = members;
     entailment.permission_evidence.separation_reliance = separations;
+    entailment.permission_evidence.separation_enclosing = enclosing;
     entailment.permission_evidence.iterations = iterations;
+    entailment.permission_evidence.separation_iterations = separation_iterations;
 }
 
 /// The body's blocks, each statement found by its node.
@@ -119,15 +147,26 @@ struct LoopEntry<'f> {
     path: &'f NodePath,
     /// A counted loop, whose iterations [PAR-2] judges.
     counted: bool,
-    /// The loop has a written invariant: the only fact the walk carries from
-    /// one iteration to the next, since it walks the body once and keeps at
-    /// its header only what holds before the loop, the binder's range and
-    /// the written invariants.
+    /// The loop has a written invariant, affine or range: the only fact
+    /// either judgment carries from one iteration to the next, since each
+    /// walks the body once and keeps at its header only what holds before
+    /// the loop, the binder's range and the written invariants.
     carries: bool,
+    /// The loop's certificate [RANGE-5], a proof this walk cannot look into.
+    certificate: Option<&'f NodePath>,
 }
 
 impl<'f> Body<'f> {
-    fn of(statements: &'f [CheckedStatement]) -> Self {
+    fn of(
+        statements: &'f [CheckedStatement],
+        ranges: &'f BTreeMap<CheckedLoopId, CheckedRangeLoop>,
+    ) -> Self {
+        let carries = |id: &CheckedLoopId, affine: bool| {
+            affine
+                || ranges
+                    .get(id)
+                    .is_some_and(|range| !range.invariants.is_empty())
+        };
         let mut body = Self {
             blocks: Vec::new(),
             index: HashMap::new(),
@@ -153,7 +192,11 @@ impl<'f> Body<'f> {
                         id: *id,
                         path: node_path,
                         counted: true,
-                        carries: !invariants.is_empty(),
+                        carries: carries(id, !invariants.is_empty()),
+                        certificate: ranges
+                            .get(id)
+                            .and_then(|range| range.apart.as_ref())
+                            .map(|apart| &apart.node),
                     }),
                     CheckedStatement::Loop {
                         id,
@@ -164,7 +207,8 @@ impl<'f> Body<'f> {
                         id: *id,
                         path: node_path,
                         counted: false,
-                        carries: !invariants.is_empty(),
+                        carries: carries(id, !invariants.is_empty()),
+                        certificate: None,
                     }),
                     _ => {}
                 }
@@ -188,7 +232,7 @@ impl<'f> Body<'f> {
     fn refuse_all(
         &self,
         separations: &[super::super::permission::PermissionSeparationProof],
-    ) -> (Members, Vec<Option<Reliance>>, Iterations) {
+    ) -> Evidence {
         let mut members = BTreeMap::new();
         for block in &self.blocks {
             for pair in block.windows(2) {
@@ -219,6 +263,20 @@ impl<'f> Body<'f> {
                 )
             })
             .collect();
+        let separation_iterations = vec![Iterations::new(); separations.len()];
+        let enclosing = separations
+            .iter()
+            .map(|proof| {
+                self.around(&proof.query.first)
+                    .into_iter()
+                    .map(|(block, index)| Reliance {
+                        statement: self.blocks[block][index - 1].statement_path().clone(),
+                        obligation: proof.query.second.clone(),
+                        fact: None,
+                    })
+                    .collect()
+            })
+            .collect();
         // Each separation rests on everything before its pair.
         let separations = separations
             .iter()
@@ -230,7 +288,41 @@ impl<'f> Body<'f> {
                 })
             })
             .collect();
-        (members, separations, iterations)
+        (
+            members,
+            separations,
+            enclosing,
+            iterations,
+            separation_iterations,
+        )
+    }
+
+    /// The statements around the pair whose first statement `site` names that
+    /// can be members of a run [PAR-1] with one before them, by block and
+    /// index. Only a match holds a block and can overlap another statement, so
+    /// they end at the first other form around the pair.
+    fn around(&self, site: &NodePath) -> Vec<(usize, usize)> {
+        let enclosing = self.enclosing(site);
+        let pair = self
+            .sites
+            .get(site)
+            .copied()
+            .or_else(|| {
+                let (block, index) = *enclosing.last()?;
+                Some(self.blocks[block][index])
+            })
+            .map(|statement| statement.statement_path().components());
+        enclosing
+            .into_iter()
+            .rev()
+            .map(|(block, index)| (block, index, self.blocks[block][index]))
+            .skip_while(|(.., statement)| {
+                pair.is_some_and(|pair| statement.statement_path().components().len() >= pair.len())
+            })
+            .take_while(|(.., statement)| matches!(statement, CheckedStatement::Match { .. }))
+            .filter(|(_, index, _)| *index > 0)
+            .map(|(block, index, _)| (block, index))
+            .collect()
     }
 }
 
@@ -432,8 +524,9 @@ impl<'a> Judgment<'a> {
     /// Every proof a statement of the body needs: each discharged outcome's
     /// derivation with the range partition proofs it retains and each
     /// discharged call requirement's, and, standing for proofs the walk
-    /// cannot look into, each record no derivation of this walk discharged
-    /// and each call whose callee's range requirements are proved later.
+    /// cannot look into, each record no derivation of this walk discharged,
+    /// each call whose callee's range requirements are proved later and each
+    /// construction whose range type invariants are.
     fn roots(&self, walk: &'a Walk) -> Vec<Root<'a>> {
         let entailment = self.entailment;
         let mut roots = Vec::new();
@@ -485,11 +578,8 @@ impl<'a> Judgment<'a> {
                 });
             }
         }
-        for call in &walk.range_calls {
-            roots.push(Root {
-                site: call,
-                proofs: None,
-            });
+        for site in walk.range_calls.iter().chain(&walk.range_constructions) {
+            roots.push(Root { site, proofs: None });
         }
         roots
     }
@@ -645,11 +735,58 @@ impl<'a> Judgment<'a> {
         found
     }
 
-    /// [PAR-2] for each counted loop, the first body obligation whose proof
-    /// uses a fact another iteration establishes.
-    fn iterations(&mut self, roots: &[Root<'a>]) -> Iterations {
-        let mut iterations = Iterations::new();
+    /// [PAR-1] for each planned separation query the flow proved, what its
+    /// proof uses in each block around the pair's: a match member overlaps
+    /// what comes before it together with the pairs its arms hold.
+    fn separations_enclosing(&mut self) -> Vec<Vec<Reliance>> {
+        let entailment = self.entailment;
         let body = self.body;
+        let mut memos: HashMap<(usize, usize), HashMap<u32, Option<Hit>>> = HashMap::new();
+        entailment
+            .permission_separations
+            .iter()
+            .map(|proof| {
+                if !proof.discharged {
+                    return Vec::new();
+                }
+                let proofs =
+                    (!proof.derivations.is_empty()).then_some(proof.derivations.as_slice());
+                body.around(&proof.query.first)
+                    .into_iter()
+                    .filter_map(|at| {
+                        let (earlier, fact) =
+                            self.rests_on(at, proofs, memos.entry(at).or_default())?;
+                        Some(Reliance {
+                            statement: body.blocks[at.0][earlier].statement_path().clone(),
+                            obligation: proof.query.second.clone(),
+                            fact,
+                        })
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// [PAR-2] for each counted loop, the first body obligation or
+    /// certificate of a loop inside [RANGE-5] whose proof uses a fact another
+    /// iteration establishes; and, for each planned separation the flow
+    /// proved, the counted loops around its pair whose other iterations its
+    /// proof rests on, which matter where the pair may overlap [PAR-1].
+    fn iterations(&self, roots: &[Root<'a>]) -> (Iterations, Vec<Iterations>) {
+        let mut iterations = Iterations::new();
+        let entailment = self.entailment;
+        let mut separations = vec![Iterations::new(); entailment.permission_separations.len()];
+        let body = self.body;
+        let certificates = body
+            .loops
+            .iter()
+            .filter_map(|inner| {
+                Some(Root {
+                    site: inner.certificate?,
+                    proofs: None,
+                })
+            })
+            .collect::<Vec<_>>();
         for entry in body.loops.iter().filter(|entry| entry.counted) {
             // A loop the walk never reached follows a statement that does
             // not continue, and no iteration of it runs.
@@ -662,37 +799,68 @@ impl<'a> Judgment<'a> {
                 carries: entry.carries,
             };
             let path = entry.path;
-            let floor = self.marks[position as usize - 1].nodes;
+            let inside = |node: &NodePath| node.components().starts_with(path.components());
             let mut memo = HashMap::new();
             let mut sorted = roots
                 .iter()
-                .filter(|root| root.site.components().starts_with(path.components()))
+                .chain(
+                    certificates
+                        .iter()
+                        .filter(|root| entry.certificate != Some(root.site)),
+                )
+                .filter(|root| inside(root.site))
                 .collect::<Vec<_>>();
             sorted.sort_by(|left, right| left.site.components().cmp(right.site.components()));
-            for root in sorted {
-                let fact = match &root.proofs {
-                    // A proof the walk cannot look into may use anything the
-                    // state holds at its site, which holds a fact of another
-                    // iteration only through the loop's written invariant.
-                    None => judged.carries.then_some(None),
-                    Some(proofs) => proofs
-                        .iter()
-                        .find_map(|proof| self.another_iteration(*proof, judged, floor, &mut memo)),
-                };
-                if let Some(fact) = fact {
-                    iterations.insert(
-                        path.clone(),
-                        IterationReliance {
-                            obligation: root.site.clone(),
-                            fact: fact
-                                .filter(|fact| fact.components().starts_with(path.components())),
-                        },
-                    );
-                    break;
+            let first = sorted.into_iter().find_map(|root| {
+                self.iteration_reliance(root.site, root.proofs.as_deref(), path, judged, &mut memo)
+            });
+            if let Some(first) = first {
+                iterations.insert(path.clone(), first);
+            }
+            for (proof, found) in entailment
+                .permission_separations
+                .iter()
+                .zip(&mut separations)
+            {
+                if !proof.discharged || !inside(&proof.query.second) {
+                    continue;
+                }
+                let proofs =
+                    (!proof.derivations.is_empty()).then_some(proof.derivations.as_slice());
+                let rests =
+                    self.iteration_reliance(&proof.query.second, proofs, path, judged, &mut memo);
+                if let Some(rests) = rests {
+                    found.insert(path.clone(), rests);
                 }
             }
         }
-        iterations
+        (iterations, separations)
+    }
+
+    /// What the proof at `site` rests on that another iteration of the loop
+    /// at `path` establishes. No proofs stands for a proof the walk cannot
+    /// look into, which may use anything the state holds at its site; that
+    /// holds a fact of another iteration only through the loop's written
+    /// invariant.
+    fn iteration_reliance(
+        &self,
+        site: &NodePath,
+        proofs: Option<&[DerivationId]>,
+        path: &NodePath,
+        judged: Iterated,
+        memo: &mut HashMap<u32, Option<Option<NodePath>>>,
+    ) -> Option<IterationReliance> {
+        let floor = self.marks[judged.position as usize - 1].nodes;
+        let fact = match proofs {
+            None => judged.carries.then_some(None),
+            Some(proofs) => proofs
+                .iter()
+                .find_map(|proof| self.another_iteration(*proof, judged, floor, memo)),
+        }?;
+        Some(IterationReliance {
+            obligation: site.clone(),
+            fact: fact.filter(|fact| fact.components().starts_with(path.components())),
+        })
     }
 
     /// Whether the proof `root` of an obligation in the body of the loop
@@ -1055,6 +1223,22 @@ impl<'a> Judgment<'a> {
     }
 
     fn items_of(&self, id: DerivationId) -> (Vec<Item<'a>>, Vec<DerivationId>) {
+        Sources {
+            ledger: self.ledger,
+            invariants: &self.invariants,
+        }
+        .items_of(id)
+    }
+}
+
+/// What a derivation node says of where its facts come from.
+struct Sources<'l, 'i> {
+    ledger: &'l DerivationLedger,
+    invariants: &'i HashMap<FlowEventId, InvariantSource>,
+}
+
+impl<'l> Sources<'l, '_> {
+    fn items_of(&self, id: DerivationId) -> (Vec<Item<'l>>, Vec<DerivationId>) {
         let mut items = Vec::new();
         let mut references = Vec::new();
         self.node_items(id, &mut |item| items.push(item), &mut |reference| {
@@ -1069,7 +1253,7 @@ impl<'a> Judgment<'a> {
     fn node_items(
         &self,
         id: DerivationId,
-        item: &mut dyn FnMut(Item<'a>),
+        item: &mut dyn FnMut(Item<'l>),
         reference: &mut dyn FnMut(DerivationId),
     ) {
         let ledger = self.ledger;
@@ -1184,7 +1368,7 @@ impl<'a> Judgment<'a> {
 
     /// The item one event stands for. The match is exhaustive over the
     /// event kinds.
-    fn event_item(&self, event: FlowEventId, item: &mut dyn FnMut(Item<'a>)) {
+    fn event_item(&self, event: FlowEventId, item: &mut dyn FnMut(Item<'l>)) {
         let Some(kind) = self.event_kind(event) else {
             item(Item::Invariant(None, event));
             return;

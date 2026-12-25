@@ -1,0 +1,25 @@
+struct Holder {
+  outcome: Result<u8, NarrowError>;
+}
+
+fn probe(xs: &[u64], start: u64) -> result: u64 reads(xs) contract {
+  requires start <= xs^.len;
+} {
+  let index = start;
+  let outcome = cvt.checked::<u64, u8>(index);
+  let kept = Holder(outcome: outcome);
+  set index = 0_u64;
+  match kept.outcome {
+    Ok(value: small) => {
+      let wide = cvt::<u8, u64>(small);
+      return xs^[wide];
+    }
+    Err(..) => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

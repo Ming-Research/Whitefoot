@@ -98,6 +98,75 @@ fn receipt_batch_retries_in_order_when_a_case_needs_to_publish() {
     assert_eq!(counts(&cache), counts(&control));
 }
 
+/// A call through a reference borrowed again from one that takes one of two
+/// fields at each of `levels` levels, `other` the last one's second.
+fn joined_borrow(levels: usize, other: &str) -> String {
+    let types = (1..=levels)
+        .map(|level| {
+            let below = if level == 1 {
+                "u64".to_owned()
+            } else {
+                format!("T{}", level - 1)
+            };
+            format!("struct T{level} {{\n  a: {below};\n  b: {below};\n  c: {below};\n}}\n\n")
+        })
+        .collect::<String>();
+    let steps = (0..levels)
+        .rev()
+        .map(|level| {
+            let above = level + 1;
+            let field = if level == 0 { other } else { "b" };
+            format!("  let q{level} = &q{above}^.a;\n  if n > {level}_u64 {{\n    set q{level} = &q{above}^.{field};\n  }}\n")
+        })
+        .collect::<String>();
+    format!(
+        "{types}fn put(value: &u64) -> result: unit writes(value) {{\n  set value^ = 1_u64;\n  return unit;\n}}\n\nfn descents(root: &T{levels}, n: u64) -> result: unit writes(root) {{\n  let q{levels} = root;\n{steps}  put(value: &q0^);\n  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+    )
+}
+
+/// [MOD-8, REF-1] the places a borrow through a joined reference names are
+/// part of its function's key by what they are, not by the order the graph
+/// took them in: every analysis builds a key, a warm check runs none afresh,
+/// and another place on one arm is another key. The key grows with the graph
+/// and not with the paths.
+#[test]
+fn a_borrow_of_joined_places_is_keyed_by_the_places() {
+    use crate::semantic::counted;
+
+    let limits = CompilerLimits::default();
+    let mut before = None;
+    for levels in [4, 6, 8] {
+        let directory = CacheDirectory::new(&format!("joined-borrow-receipts-{levels}"));
+        let cache = directory.open();
+        let check = |source: &str| {
+            let input = SourceInput::from_host_path("main.wf", "main.wf", source.as_bytes());
+            driver::check_with_cache(&[input], limits, &cache)
+                .unwrap_or_else(|failure| panic!("the borrow is accepted: {failure}"));
+            cache.receipt_misses()
+        };
+        counted::take();
+        let source = joined_borrow(levels, "b");
+        let (missed, keyless) = check(&source);
+        let key = counted::take().key;
+        assert!(missed > 0, "the first check analyzes afresh");
+        assert_eq!(keyless, 0, "every analysis builds a key");
+        assert_eq!(check(&source), (missed, 0), "the second analyzes nothing");
+        assert_eq!(
+            check(&joined_borrow(levels, "c")),
+            (missed + 1, 0),
+            "another field on one arm is another key"
+        );
+        assert!(key > 0);
+        if let Some(before) = before {
+            assert!(
+                2 * key <= 5 * before,
+                "{levels} levels: {key} after {before}"
+            );
+        }
+        before = Some(key);
+    }
+}
+
 /// [MOD-8, ENT-2] a function whose proof reads a projected integer offset
 /// keys its receipt by the place the offset stands for, not by the order the
 /// compilation interned places in: every analysis builds a key, a warm check
@@ -363,7 +432,9 @@ fn an_overlap_lowering_takes_its_permission_evidence_from_receipts() {
 /// requirement rests on `check`'s return, the two stamps are apart only
 /// because `check` returned with `n < 10`, and `spans`' subtraction rests on
 /// its loop's invariant, which holds because `guard_at` returned in the
-/// iteration before.
+/// iteration before. The certificates of `rows` and `cells` hold only by the
+/// inner loop's invariant and by what `settled` ensures, and the two stamps
+/// in `split`'s arm are apart only because `ordered` returned (#1827).
 const RESTING_ON_EARLIER_MEMBERS: &str = r#"fn check(n: u64) -> result: u64 pure contract {
   ensures result == n;
   ensures result < 10_u64;
@@ -433,6 +504,109 @@ fn spans(n: u64, k: u64) -> result: u64 pure contract {
   return 0_u64;
 }
 
+fn rows(count: u64, steps: u64, out: &[u64]) -> result: u64 writes(out) contract {
+  requires count <= 1000_u64;
+} {
+  for (
+    k in 0_u64..count,
+    apart(a, b) {
+    }
+  ) {
+    let base = k * 4_u64;
+    if base < out^.len {
+      set out^[base] = k;
+    }
+    for (
+      j in 0_u64..steps,
+      invariant few: j <= 3_u64
+    ) {
+      let p = base +wrap j;
+      if p < out^.len {
+        let v = out^[p];
+      }
+      if 3_u64 <= j {
+        loop @spin {
+          let idle = 0_u64;
+        }
+      }
+    }
+  }
+  return 0_u64;
+}
+
+fn settled(value: u64) -> result: u64 pure contract {
+  ensures result == value;
+  ensures result < 4_u64;
+} {
+  if value < 4_u64 {
+    return value;
+  }
+  loop @spin {
+    let idle = 0_u64;
+  }
+}
+
+fn peek(cell: &u64) -> result: u64 reads(cell) {
+  return cell^;
+}
+
+fn cells(count: u64, at: u64, out: &[u64]) -> result: u64 writes(out) contract {
+  requires count <= 1000_u64;
+  requires at < 4000_u64;
+} {
+  for (
+    k in 0_u64..count,
+    apart(a, b) {
+    }
+  ) {
+    let base = k * 4_u64;
+    if base < out^.len {
+      set out^[base] = k;
+    }
+    let p = base + at;
+    if p < out^.len {
+      let one = settled(value: at);
+      invariant small: at < 4_u64;
+      let two = peek(cell: &out^[p]);
+    }
+  }
+  return 0_u64;
+}
+
+fn ordered(low: u64, high: u64) -> result: u64 pure contract {
+  ensures result == low;
+  ensures result <= high;
+} {
+  if low <= high {
+    return low;
+  }
+  loop @spin {
+    let idle = 0_u64;
+  }
+}
+
+fn sort_n(n: u64) -> result: Result<u64, u64> pure {
+  return Ok<u64, u64>(value: n);
+}
+
+fn split(a: u64, b: u64, end: u64, part: &[u64]) -> result: u64 writes(part) contract {
+  requires end <= part^.len;
+  requires a <= end;
+  requires b <= end;
+} {
+  let first = ordered(low: a, high: b);
+  match sort_n(n: a) {
+    Ok(value: good) => {
+      stamp(part: &part^[0_u64..a]);
+      stamp(part: &part^[b..end]);
+    }
+    Err(error: bad) => {
+      let none = bad;
+    }
+  }
+  return first;
+}
+
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
@@ -442,7 +616,9 @@ fn main() -> status: std::process::ExitStatus pure {
 /// proofs rest on reaches an overlap lowering from a receipt. A compile
 /// without a cache refuses the pair whose second member rests on the first's
 /// return, forms no run that holds `check` and both stamps, and refuses the
-/// loop whose body rests on its invariant; a cold and then a warm compile
+/// loop whose body rests on its invariant, and it refuses each layer whose
+/// overlap a certificate or a statement around it rules out; a cold and then a
+/// warm compile
 /// through one cache emit the same module and ledger, and the warm compile
 /// analyzes nothing afresh. A receipt that lost what the proofs rest on would
 /// grant in the warm compile what the fresh one refuses.
@@ -475,6 +651,13 @@ fn an_overlap_lowering_takes_what_its_proofs_rest_on_from_receipts() {
         "{:#?}",
         fresh.1
     );
+    for reason in [
+        "apart(a, b) of a permitted loop around it is not proved without what this loop's header",
+        "apart(a, b) of a permitted loop around them is not proved without what a statement before s2 ensures",
+        "only once a statement that may overlap the one around them completes",
+    ] {
+        assert!(refused(reason), "{reason}: {:#?}", fresh.1);
+    }
     assert!(
         !fresh.1.iter().any(|line| line.starts_with("PAR chain")
             && line.contains("check")

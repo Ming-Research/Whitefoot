@@ -27,7 +27,12 @@ use super::super::permission::PermissionMetadata;
 use super::{with_semantics, with_semantics_dark};
 
 mod dispatch;
+mod entries;
 mod fields;
+pub(super) mod key_set_corners;
+pub(super) mod key_sets;
+pub(super) mod keys;
+mod segments;
 mod split_advice;
 mod split_advice_corners;
 
@@ -3840,7 +3845,7 @@ fn indexed_summary_cache_reuses_successes_and_cycle_denials_per_parameter() {
                     writes: function.declared_state_writes.clone(),
                 })
                 .collect::<Vec<_>>();
-            let program = Program::new(functions, &signatures);
+            let program = Program::new(functions, &signatures, &super::super::permission::NoHandles);
             let function = functions
                 .iter()
                 .find(|f| f.name == if recursive { "mark" } else { "forward" })

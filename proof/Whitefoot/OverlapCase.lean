@@ -135,9 +135,11 @@ def sameBindingSource : Source := readSource (.node "program" (CTree.toTreeList 
 def operandReadSource : Source := readSource (.node "program" (CTree.toTreeList operandReadItems))
 
 /-- The parameters the rows and the judgment of the case read: the first
-concurrent case's, each standing in for the part that will give it. The case
-releases no value: its bindings hold `u64`s and `unit`. -/
-def overlapCaseParams : Params := firstCaseParams
+concurrent case's, each standing in for the part that will give it. Every
+binding of the case holds a `u64` or `unit`, whose release has no other effect
+[EXEC-6], so an edge lists none: with them listed the walks of the choice that
+takes the site pass 40 328 machines. -/
+def overlapCaseParams : RowParams := { firstCaseParams with release := fun _ _ _ => [] }
 
 /-- The case's code with no site: the construct table's rows over its
 source, its statements executed in order. -/
@@ -145,7 +147,7 @@ def overlapCasePlainCode : SourceCodeK := { source := overlapCaseSource, params 
 
 /-- The site the judgment derives for the case: the run of its two calls,
 the statements at index 2 and 3 of `main`'s body. -/
-def overlapCaseSites : List Site := [{ fn := "main", first := [2], count := 2 }]
+def overlapCaseSites : List SourceSite := [{ fn := "main", first := [2], count := 2 }]
 
 /-- The case's code with its site. -/
 def overlapCaseCode : SiteCode := ⟨overlapCasePlainCode, overlapCaseSites⟩
@@ -185,7 +187,7 @@ a call statement, and the judgment permits the run of their views, each
 reading what its statement reads and writes, its arguments' evaluations and
 its callee's effect row at its actuals included. -/
 def OverlapCasePermitted : Prop :=
-  ∃ ms, Site.members overlapCaseParams overlapCaseSource { fn := "main", first := [2], count := 2 } = some ms ∧
+  ∃ ms, SourceSite.members overlapCaseParams overlapCaseSource { fn := "main", first := [2], count := 2 } = some ms ∧
     (SiteView.run (ms.map (·.1))).permits (judgesOf ms) = true
 
 /-- The judgment derives no site for the first control, whose calls write

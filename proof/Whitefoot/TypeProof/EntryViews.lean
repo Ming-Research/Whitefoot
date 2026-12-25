@@ -139,7 +139,14 @@ private theorem typedEq (pr : Modules.Params) (l3 : L3Params)
     (hi : Inventory.ofProgram pr l3 (withEntries p es) = Inventory.ofProgram pr l3 p) :
     (withEntries p es).typed pr l3 = withEntries (p.typed pr l3) es := by
   have records : ((withEntries p es).typed pr l3).records = (p.typed pr l3).records := by
-    simp only [Program.typed, recordsEq, hu, hi, (sameData p es).recordsOfEq, typedDeclEq]
+    have fill (f : FileId) (ms : List Modules.ModId) :
+        fillDecl pr l3 (Inventory.ofProgram pr l3 p) (withEntries p es) f ms =
+          fillDecl pr l3 (Inventory.ofProgram pr l3 p) p f ms := by
+      funext d
+      simp only [fillDecl, typedDeclEq]
+    simp only [Program.typed, typedRecord, Program.readers, recordsEq, hu, hi,
+      (sameData p es).recordsOfEq, fill]
+    rfl
   change { (withEntries p es) with records := ((withEntries p es).typed pr l3).records } = _
   rw [records]
   exact updateRecords p es _

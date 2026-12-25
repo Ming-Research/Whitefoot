@@ -1,4 +1,5 @@
 //! Call effects, entry-version frames and selected exit obligations [RANGE-2, RANGE-3].
+use super::super::super::goal::CheckedRequirement;
 use super::*;
 
 /// A framed clause has already captured its arguments' values, read
@@ -65,6 +66,7 @@ impl Walker<'_> {
             result,
             formal_effects,
             formal_contract,
+            routed_requirements,
             ..
         } = expression
         else {
@@ -144,6 +146,35 @@ impl Walker<'_> {
                 self.require(state, clause, &frame, call, "a call");
             }
         }
+        // [RANGE-2] the four calls whose effect on a window the walk names.
+        let window = (formal.is_none() && self.prelude.contains(&callee.declaration))
+            .then_some(callee.name.as_str())
+            .filter(|name| matches!(*name, "place_back" | "take_back" | "grow" | "grow_paged"));
+        // [RANGE-5] what the call ensures, and the effect named for a window,
+        // is a fact of one execution of a certified loop's body only where
+        // that execution proves what the call requires. A requirement owed
+        // under a route is no clause this judgment can be asked.
+        // [PAR-1] What a call of an earlier member of an overlapped run
+        // ensures is no fact of a later one.
+        let established = match self.alone {
+            _ if self.together.silent => false,
+            Alone::No => true,
+            Alone::Nothing => false,
+            Alone::Proved => {
+                (window.is_none()
+                    && (matches!(publication, Publication::Discard)
+                        || callee.range_facts.postconditions.is_empty()))
+                    || self.requirements_hold(
+                        state,
+                        call,
+                        callee,
+                        requirements,
+                        routed_requirements.is_empty(),
+                        &values,
+                        &argument_reads,
+                    )
+            }
+        };
         // [RANGE-2] Entry roots refer to the argument storage before effects,
         // including prelude writes and descriptor changes. Framing now also
         // registers every named container with the ordinary forgetting walk.
@@ -160,14 +191,14 @@ impl Walker<'_> {
                 })
             })
             .collect();
-        let window_result = (formal.is_none()
-            && self.prelude.contains(&callee.declaration)
-            && matches!(callee.name.as_str(), "place_back" | "take_back"))
-        .then(|| self.place_window_call(state, call, &callee.name, &values, result))
-        .flatten();
-        let relocated_window = formal.is_none()
-            && self.prelude.contains(&callee.declaration)
-            && matches!(callee.name.as_str(), "grow" | "grow_paged")
+        if window.is_some() && self.alone == Alone::Proved && !established {
+            self.again.operations.insert(call.clone());
+        }
+        let window = window.filter(|_| established);
+        let window_result = window
+            .filter(|name| matches!(*name, "place_back" | "take_back"))
+            .and_then(|name| self.place_window_call(state, call, name, &values, result));
+        let relocated_window = window.is_some_and(|name| matches!(name, "grow" | "grow_paged"))
             && self.relocate_window_call(state, call, &values);
         // Resolve every row entry in the call-entry state: a descriptor
         // write must not change the index selected by another `.next` entry.
@@ -238,14 +269,73 @@ impl Walker<'_> {
                 &argument_reads,
                 &value,
                 &entry_frames,
+                established,
                 publication,
             );
         }
         value
     }
 
+    /// [RANGE-5] whether this execution proves every requirement of a call,
+    /// in the state before the call's effects.
+    #[allow(clippy::too_many_arguments)]
+    fn requirements_hold(
+        &mut self,
+        state: &State,
+        call: &NodePath,
+        callee: &CheckedFunction,
+        requirements: &[CheckedRequirement],
+        unrouted: bool,
+        arguments: &[Value],
+        argument_reads: &[Vec<facts::ReadProvenance>],
+    ) -> bool {
+        let position = |root: CheckedRangeRoot| match root {
+            CheckedRangeRoot::Binding(binding) => callee
+                .parameters
+                .iter()
+                .position(|parameter| parameter.binding == binding),
+            _ => None,
+        };
+        let held = unrouted
+            && requirements.iter().all(|requirement| {
+                let mut scratch = state.clone();
+                let goal = self.goal_comparisons_with(
+                    &mut scratch,
+                    &requirement.template.root,
+                    callee,
+                    arguments,
+                    argument_reads,
+                );
+                let goals = goal
+                    .as_ref()
+                    .map(|goal| goal.literals.as_slice())
+                    .map_err(|failure| *failure);
+                self.goals_hold(call, &scratch, goals, &[])
+            })
+            && callee.range_facts.requirements.iter().all(|clause| {
+                let mut scratch = state.clone();
+                let frame = self.frame(
+                    &mut scratch,
+                    clause,
+                    &|root| position(root).and_then(|at| arguments.get(at).cloned()),
+                    &|root| {
+                        position(root)
+                            .and_then(|at| argument_reads.get(at).cloned())
+                            .unwrap_or_default()
+                    },
+                );
+                self.framed_holds(call, state, clause, &frame)
+            });
+        if !held {
+            self.again.calls.insert(call.clone());
+        }
+        held
+    }
+
     /// [RANGE-2, CALL-6] Resolve places once, before the caller can rebind
     /// an actual. A routed clause still needs its variant after delivery.
+    /// Framing registers each place with the walk even where the clauses are
+    /// not `established` and none is published.
     #[allow(clippy::too_many_arguments)]
     fn frame_postconditions(
         &mut self,
@@ -255,6 +345,7 @@ impl Walker<'_> {
         argument_reads: &[Vec<facts::ReadProvenance>],
         result: &Value,
         entry_frames: &[BTreeMap<CheckedRangePlace, PlaceView>],
+        established: bool,
         mut publication: Publication<'_>,
     ) {
         let parameters: Vec<BindingId> = callee
@@ -299,6 +390,9 @@ impl Walker<'_> {
                 _ => Vec::new(),
             });
             frame.places.extend(entry_frame.clone());
+            if !established {
+                continue;
+            }
             let id = self.add_fact(post.clause.clone(), frame);
             let clause = Clause { id, route: routed };
             match &mut publication {

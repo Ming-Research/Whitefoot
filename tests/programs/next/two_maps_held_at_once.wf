@@ -1,0 +1,88 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+struct Pair {
+  left: ConcurrentHashMap<u64>;
+  right: ConcurrentHashMap<u64>;
+}
+
+struct Outcome {
+  finished: u64;
+  met: u64;
+}
+
+fn decided(cell: &DecisionCell) -> result: Bool reads(cell) {
+  let verdict = decision_cell_read(cell: cell);
+  let open = Open();
+  return verdict != open;
+}
+
+fn first(pair: Shared<Pair>, inside: DecisionCell, answer: DecisionCell, outcome: Shared<Outcome>) -> result: unit pure waits {
+  doc "Inside its statement on the first map, says that it is inside and then looks for the other statement's answer, which can come only from inside that one.";
+  let a = &names[0_u64..1_u64];
+  let met = 0_u64;
+  atomic p = &pair {
+    set p^.left[a] = Some<u64>(value: 1_u64);
+    claim_written(cell: &inside);
+    for @look (turn in 0_u64..300000000_u64) {
+      let seen = decided(cell: &answer);
+      if seen {
+        set met = 1_u64;
+        break @look;
+      }
+    }
+  }
+  atomic o = &outcome {
+    set o^.finished = o^.finished +wrap 1_u64;
+    set o^.met = met;
+  }
+  return unit;
+}
+
+fn second(pair: Shared<Pair>, inside: DecisionCell, answer: DecisionCell, outcome: Shared<Outcome>) -> result: unit pure waits {
+  doc "Waits outside every statement until the other context is inside its own, then answers from inside a statement on the second map.";
+  let b = &names[1_u64..2_u64];
+  loop @wait {
+    let seen = decided(cell: &inside);
+    if seen {
+      break @wait;
+    }
+  }
+  atomic p = &pair {
+    set p^.right[b] = Some<u64>(value: 2_u64);
+    claim_written(cell: &answer);
+  }
+  atomic o = &outcome {
+    set o^.finished = o^.finished +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure waits {
+  doc "Two contexts each run one statement on a map of its own in one object. The first statement ends well only when the second runs while it is still inside its block. The status is 0, or 1 when the first statement gave up looking.";
+  let left = map_new::<u64>(capacity: 1_u64);
+  let right = map_new::<u64>(capacity: 1_u64);
+  let state = Pair(left: move left, right: move right);
+  let pair = shared_new::<Pair>(value: move state);
+  let start = Outcome(finished: 0_u64, met: 0_u64);
+  let outcome = shared_new::<Outcome>(value: start);
+  let inside = decision_cell_new();
+  let answer = decision_cell_new();
+  let other_pair = shared_share::<Pair>(shared: &pair);
+  let other_inside = decision_cell_share(cell: &inside);
+  let other_answer = decision_cell_share(cell: &answer);
+  let other_outcome = shared_share::<Outcome>(shared: &outcome);
+  let last_outcome = shared_share::<Outcome>(shared: &outcome);
+  spawn first(pair: move other_pair, inside: move other_inside, answer: move other_answer, outcome: move other_outcome);
+  spawn second(pair: move pair, inside: move inside, answer: move answer, outcome: move last_outcome);
+  let met = 0_u64;
+  atomic o = &outcome when o^.finished == 2_u64 {
+    set met = o^.met;
+  }
+  if met != 1_u64 {
+    return exit_status(code: 1_u8);
+  }
+  return exit_status(code: 0_u8);
+}

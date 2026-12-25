@@ -1,8 +1,7 @@
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.OwnProofs.Overlap
-import Whitefoot.OpProof.WindowFacts
-import Whitefoot.RelProofs
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+import Whitefoot.ConcurrencyProof.StorePut
 
 /-! # Reduction, removal of child activations and resumption (#1129)
 
@@ -17,340 +16,23 @@ namespace JoinReduce
 /-! ## Writing one target
 
 Two targets can share a root. A write changes the values of their common
-ancestors, but keeps each such aggregate occupied and of the same length,
-and each keyed component keyed. These are exactly the observations of
-ancestors made by placeExists and selectsEntry.
+ancestors, but keeps what a later write to the other target needs
+(`StorePut.Agrees`).
 -/
 
-private def inBounds (i : Nat) : Option Held → Bool
-  | some (.owned (.agg _ _ ps)) => decide (i < ps.length)
-  | some (.owned (.keyed _)) => true
-  | _ => false
+open StorePut (Agrees)
 
-private def SameShape (a b : Option Held) : Prop :=
-  a.isSome = b.isSome ∧ (∀ i, inBounds i a = inBounds i b) ∧ keyedRead a = keyedRead b
-
-private theorem same (a : Option Held) : SameShape a a := ⟨rfl, fun _ => rfl, rfl⟩
-
-/-- The place agrees, and so does whether it is an entry of a keyed
-component, which a later write to it needs. -/
-private def Agrees (s t : Store) (p : Place) : Prop :=
-  PlaceAgrees s t p ∧ s.selectsEntry p = t.selectsEntry p
-
-private theorem sameExistence {s t : Store} {r : Root} {path : Path}
-    (root : s.rootExists r = t.rootExists r)
-    (shape : ∀ q : Path, q <+: path → SameShape (s.get? ⟨r, q⟩) (t.get? ⟨r, q⟩)) :
-    s.placeExists ⟨r, path⟩ = t.placeExists ⟨r, path⟩ := by
-  have pre : (fun n => s.holds ⟨r, path.take n⟩) = (fun n => t.holds ⟨r, path.take n⟩) := by
-    funext n
-    exact (shape _ ⟨path.drop n, List.take_append_drop n path⟩).1
-  simp only [Store.placeExists, root, pre]
-  rcases rel_nil_or_snoc path with h | ⟨q, i, h⟩
-  · subst path
-    rfl
-  · subst path
-    simp only [(rel_snoc_last q i).1, (rel_snoc_last q i).2]
-    exact congrArg (fun b => _ && b) ((shape q ⟨[i], rfl⟩).2.1 i)
-
-private theorem dropLast_prefix (q : Path) : q.dropLast <+: q := by
-  rcases rel_nil_or_snoc q with h | ⟨q', k, h⟩
-  · subst h
-    exact ⟨[], rfl⟩
-  · subst h
-    rw [(rel_snoc_last q' k).2]
-    exact ⟨[k], rfl⟩
-
-private theorem fromRoot {s t : Store} {p : Place} (live : s.rootExists p.root = t.rootExists p.root)
-    (eq : s.root? p.root = t.root? p.root) : Agrees s t p := by
-  have read : ∀ l, s.get? ⟨p.root, l⟩ = t.get? ⟨p.root, l⟩ := by
-    intro l
-    unfold Store.get?
-    rw [eq]
-  refine ⟨⟨?_, ?_⟩, ?_⟩
-  · apply sameExistence live
-    intro l _
-    rw [read]
-    exact same _
-  · rintro ⟨r, l⟩ h
-    have hr : r = p.root := (ov_covers_iff.mp h).1
-    subst r
-    exact read l
-  · simp only [Store.selectsEntry, read]
-
-private theorem setPart (ps : Parts) (i : Nat) (x : Owned) (bound : i < ps.length) :
-    ∃ qs, ps.set? i (some x) = some qs ∧ qs.length = ps.length := by
-  induction i generalizing ps with
-  | zero =>
-    cases ps with
-    | nil => simp [Parts.length] at bound
-    | vacant _ | full _ _ => exact ⟨_, rfl, rfl⟩
-  | succ i ih =>
-    cases ps with
-    | nil => simp [Parts.length] at bound
-    | vacant ps | full _ ps =>
-      obtain ⟨qs, hs, len⟩ := ih ps (by simpa [Parts.length] using bound)
-      simp [Parts.set?, hs, Parts.length, len]
-
-/-- A part update leaves parts, never an empty list. -/
-private theorem setShape {ps : Parts} {i : Nat} {w : Option Owned} {qs : Parts}
-    (h : ps.set? i w = some qs) : ps ≠ .nil ∧ ((∃ r, qs = .vacant r) ∨ ∃ v r, qs = .full v r) := by
-  cases ps with
-  | nil => simp [Parts.set?] at h
-  | vacant r =>
-    refine ⟨by simp, ?_⟩
-    cases i with
-    | zero =>
-      cases w with
-      | none => exact .inl ⟨r, (Option.some.inj h).symm⟩
-      | some v => exact .inr ⟨v, r, (Option.some.inj h).symm⟩
-    | succ n =>
-      obtain ⟨r', _, rfl⟩ := WinFacts.map_some h
-      exact .inl ⟨r', rfl⟩
-  | full v r =>
-    refine ⟨by simp, ?_⟩
-    cases i with
-    | zero =>
-      cases w with
-      | none => exact .inl ⟨r, (Option.some.inj h).symm⟩
-      | some u => exact .inr ⟨u, r, (Option.some.inj h).symm⟩
-    | succ n =>
-      obtain ⟨r', _, rfl⟩ := WinFacts.map_some h
-      exact .inr ⟨v, r', rfl⟩
-
-/-- An aggregate stays an aggregate with the same tag below any write. -/
-private theorem setAt_agg {h : Bool} {t : Nat} {ps : Parts} {k : Nat} {rest : Path}
-    {w : Option Owned} {b : Owned} (set : (Owned.agg h t ps).setAt (k :: rest) w = some b) :
-    ∃ qs, b = .agg h t qs ∧ ps ≠ .nil ∧ ((∃ r, qs = .vacant r) ∨ ∃ v r, qs = .full v r) := by
-  simp only [Owned.setAt] at set
-  split at set
-  · obtain ⟨qs, hq, rfl⟩ := WinFacts.map_some set
-    exact ⟨qs, rfl, setShape hq⟩
-  · split at set
-    · split at set
-      · obtain ⟨qs, hq, rfl⟩ := WinFacts.map_some set
-        exact ⟨qs, rfl, setShape hq⟩
-      · cases set
-    · cases set
-
-/-- An entry is absent (`None`) or an aggregate of tag 1 [PRE-1]. -/
-private theorem entryForm {s : Sparse} {j : Nat} {a : Owned} (hg : s.get j = some a) :
-    a = .agg false 0 .nil ∨ ∃ ps, a = .agg false 1 ps := by
-  unfold Sparse.get at hg
-  cases hf : s.find? j with
-  | none =>
-    rw [hf] at hg
-    exact .inl (Option.some.inj hg).symm
-  | some ps =>
-    rw [hf] at hg
-    cases ps with
-    | nil => cases hg
-    | vacant r => exact .inr ⟨_, (Option.some.inj hg).symm⟩
-    | full v r => exact .inr ⟨_, (Option.some.inj hg).symm⟩
-
-/-- A write below an entry leaves an entry. -/
-private theorem entryPack {s : Sparse} {j k : Nat} {a b : Owned} {rest : Path} {w : Option Owned}
-    (hg : s.get j = some a) (hb : a.setAt (k :: rest) w = some b) :
-    ∃ e, Sparse.pack (some b) = some e := by
-  rcases entryForm hg with rfl | ⟨ps, rfl⟩
-  · obtain ⟨_, _, nonempty, _⟩ := setAt_agg hb
-    exact absurd rfl nonempty
-  · obtain ⟨qs, rfl, _, shape⟩ := setAt_agg hb
-    rcases shape with ⟨r, rfl⟩ | ⟨v, r, rfl⟩ <;> exact ⟨_, rfl⟩
-
-private structure Updated (v w : Owned) (path : Path) (x : Owned) : Prop where
-  read : w.at? path = some x
-  outside : ∀ q : Path, ¬ path <+: q →
-    SameShape ((v.at? q).map Held.owned) ((w.at? q).map Held.owned) ∧
-    (¬ q <+: path → v.at? q = w.at? q)
-
-private theorem updatePart {h : Bool} {tag i : Nat} {ps qs : Parts} {b x : Owned} {rest : Path}
-    (set : ps.set? i (some b) = some qs) (len : qs.length = ps.length)
-    (read : b.at? rest = some x)
-    (inner : rest ≠ [] → ∃ a, ps.get? i = some (some a) ∧ Updated a b rest x) :
-    Updated (.agg h tag ps) (.agg h tag qs) (i :: rest) x := by
-  have self := WinFacts.get?_set?_self _ _ _ _ set
-  refine ⟨by simp [Owned.at?, self, read], ?_⟩
-  intro q outside
-  cases q with
-  | nil =>
-    refine ⟨⟨rfl, fun j => ?_, rfl⟩, fun hn => False.elim (hn ⟨_, rfl⟩)⟩
-    simp [Owned.at?, inBounds, len]
-  | cons j tail =>
-    by_cases e : j = i
-    · subst j
-      have apart : ¬ rest <+: tail := by
-        rintro ⟨suffix, rfl⟩
-        exact outside ⟨suffix, rfl⟩
-      obtain ⟨a, old, sub⟩ := inner (by rintro rfl; exact apart ⟨tail, rfl⟩)
-      simp only [Owned.at?, old, self]
-      obtain ⟨shape, kept⟩ := sub.outside tail apart
-      refine ⟨shape, fun hn => kept ?_⟩
-      rintro ⟨suffix, he⟩
-      exact hn ⟨suffix, by rw [List.cons_append, he]⟩
-    · have other := WinFacts.get?_set?_ne _ _ _ _ _ set e
-      simp only [Owned.at?, other]
-      exact ⟨same _, fun _ => trivial⟩
-
-/-- The keyed counterpart of `updatePart`. Every other entry keeps its
-value. The written entry may be absent before the write. -/
-private theorem updateEntry {s s' : Sparse} {j : Nat} {b x : Owned} {rest : Path}
-    (entries : ∀ k, s'.get k = if k = j then some b else s.get k)
-    (read : b.at? rest = some x)
-    (inner : rest ≠ [] → ∃ a, s.get j = some a ∧ Updated a b rest x) :
-    Updated (.keyed s) (.keyed s') (j :: rest) x := by
-  refine ⟨by simp [Owned.at?, entries, read], ?_⟩
-  intro q outside
-  cases q with
-  | nil => exact ⟨⟨rfl, fun _ => rfl, rfl⟩, fun hn => False.elim (hn ⟨_, rfl⟩)⟩
-  | cons k tail =>
-    by_cases e : k = j
-    · subst k
-      have apart : ¬ rest <+: tail := by
-        rintro ⟨suffix, rfl⟩
-        exact outside ⟨suffix, rfl⟩
-      obtain ⟨a, old, sub⟩ := inner (by rintro rfl; exact apart ⟨tail, rfl⟩)
-      simp only [Owned.at?, entries, old, ↓reduceIte]
-      obtain ⟨shape, kept⟩ := sub.outside tail apart
-      refine ⟨shape, fun hn => kept ?_⟩
-      rintro ⟨suffix, he⟩
-      exact hn ⟨suffix, by rw [List.cons_append, he]⟩
-    · simp only [Owned.at?, entries, ite_eq_right e]
-      exact ⟨same _, fun _ => trivial⟩
-
-/-- The parent of a written slot: an aggregate with the slot in bounds,
-or a keyed component, which takes only entries. -/
-private def Slot (u : Owned) (i : Nat) (x : Owned) : Prop :=
-  (∃ h t ps, u = .agg h t ps ∧ i < ps.length) ∨
-    (∃ s, u = .keyed s) ∧ ∃ e, Sparse.pack (some x) = some e
-
-private theorem setLast {u : Owned} {i : Nat} {x : Owned} (slot : Slot u i x) :
-    ∃ w, u.setAt [i] (some x) = some w ∧ Updated u w [i] x := by
-  rcases slot with ⟨h, tag, ps, rfl, bound⟩ | ⟨⟨s, rfl⟩, e, packed⟩
-  · obtain ⟨qs, set, len⟩ := setPart ps i x bound
-    exact ⟨.agg h tag qs, by simp [Owned.setAt, set], updatePart set len rfl (by simp)⟩
-  · have set : s.set? i (some x) = some (.keyed (s.put i e)) := by simp [Sparse.set?, packed]
-    obtain ⟨s', same, entries⟩ := Sparse.set_spec set
-    cases same
-    exact ⟨.keyed (s.put i e), by simp [Owned.setAt, set], updateEntry entries rfl (by simp)⟩
-
-/-- Only the parent needs to hold the slot. Its last slot can be vacant,
-and an entry absent. -/
-private theorem updateAt {v u : Owned} {i : Nat}
-    (q : Path) (x : Owned) (parent : v.at? q = some u) (slot : Slot u i x) :
-    ∃ w, v.setAt (q ++ [i]) (some x) = some w ∧ Updated v w (q ++ [i]) x := by
-  induction q generalizing v with
-  | nil =>
-    simp only [Owned.at?, Option.some.injEq] at parent
-    subst v
-    exact setLast slot
-  | cons j rest ih =>
-    cases v with
-    | agg heap t parts =>
-      cases hp : parts.get? j with
-      | none => simp [Owned.at?, hp] at parent
-      | some held =>
-        cases held with
-        | none => simp [Owned.at?, hp] at parent
-        | some a =>
-          simp only [Owned.at?, hp] at parent
-          obtain ⟨b, hb, sub⟩ := ih parent
-          obtain ⟨qs, set, len⟩ := setPart parts j b (rel_parts_get?_lt _ _ _ hp)
-          refine ⟨.agg heap t qs, ?_, updatePart set len sub.read (fun _ => ⟨a, hp, sub⟩)⟩
-          cases rest <;> simp only [List.cons_append, List.nil_append] at hb ⊢ <;>
-            rw [Owned.setAt, hp] <;> simp [hb, set]
-    | keyed s =>
-      cases hg : s.get j with
-      | none => simp [Owned.at?, hg] at parent
-      | some a =>
-        simp only [Owned.at?, hg] at parent
-        obtain ⟨b, hb, sub⟩ := ih parent
-        obtain ⟨k, tail, cons⟩ : ∃ k tail, rest ++ [i] = k :: tail := by
-          cases rest with
-          | nil => exact ⟨i, [], rfl⟩
-          | cons k tail => exact ⟨k, tail ++ [i], rfl⟩
-        have hb' := hb
-        rw [cons] at hb'
-        obtain ⟨e, packed⟩ := entryPack hg hb'
-        have set : s.set? j (some b) = some (.keyed (s.put j e)) := by simp [Sparse.set?, packed]
-        obtain ⟨s', same, entries⟩ := Sparse.set_spec set
-        cases same
-        refine ⟨.keyed (s.put j e), ?_, updateEntry entries sub.read (fun _ => ⟨a, hg, sub⟩)⟩
-        cases rest <;> simp only [List.cons_append, List.nil_append] at hb ⊢ <;>
-          rw [Owned.setAt, hg] <;> simp [hb, set]
-    | _ => simp [Owned.at?] at parent
-
-private theorem rootRead {s : Store} {r : Root} {v : Owned}
-    (hr : s.root? r = some (.owned v)) (q : Path) :
-    s.get? ⟨r, q⟩ = (v.at? q).map Held.owned := by
-  cases q <;> simp [Store.get?, hr, Owned.at?]
-
-private theorem apartUpdate {s t : Store} {r : Root} {path : Path} {v w x : Owned}
-    (live : s.rootExists r = t.rootExists r)
-    (old : s.root? r = some (.owned v)) (new : t.root? r = some (.owned w))
-    (update : Updated v w path x) {q : Path} (apart : (Place.mk r q).overlaps ⟨r, path⟩ = false) :
-    Agrees s t ⟨r, q⟩ := by
-  have sep : ¬ q <+: path ∧ ¬ path <+: q := by
-    constructor
-    · intro h
-      have hit : (Place.mk r q).covers ⟨r, path⟩ = true := ov_covers_iff.mpr ⟨rfl, h⟩
-      simp [Place.overlaps, hit] at apart
-    · intro h
-      have hit : (Place.mk r path).covers ⟨r, q⟩ = true := ov_covers_iff.mpr ⟨rfl, h⟩
-      simp [Place.overlaps, hit] at apart
-  refine ⟨⟨?_, ?_⟩, ?_⟩
-  · apply sameExistence live
-    intro l pre
-    rw [rootRead old, rootRead new]
-    exact (update.outside l (fun h => sep.2 (h.trans pre))).1
-  · rintro ⟨r', l⟩ h
-    obtain ⟨hr, pre⟩ := ov_covers_iff.mp h
-    change r' = r at hr
-    subst r'
-    have n : ¬ path <+: l := fun hl => (ov_prefix_total q path l pre hl).elim sep.1 sep.2
-    have e := (update.outside l n).2 (fun hl => sep.1 (pre.trans hl))
-    rw [rootRead old, rootRead new, e]
-  · have shape := (update.outside q.dropLast (fun h => sep.2 (h.trans (dropLast_prefix q)))).1
-    simp only [Store.selectsEntry]
-    rw [rootRead old, rootRead new, shape.2.2]
+private theorem flipApart {p q : Place} (h : p.overlaps q = false) : q.overlaps p = false := by
+  simpa only [Place.overlaps, Bool.or_comm] using h
 
 private theorem ownWrite {s : Store} {p : Place} (existsP : s.placeExists p = true) (x : Owned)
     (fits : s.selectsEntry p = true → ∃ e, Sparse.pack (some x) = some e) :
     ∃ t, s.put p (some (.owned x)) = some t ∧ t.get? p = some (.owned x) ∧ t.acts = s.acts ∧
       ∀ q : Place, q.overlaps p = false → Agrees s t q := by
-  obtain ⟨r, path⟩ := p
-  rcases rel_nil_or_snoc path with h | ⟨q, i, h⟩
-  · subst path
-    refine ⟨s.setRoot r (some (.owned x)), rfl, Store.root?_setRoot_self _ _ _, rfl, ?_⟩
-    intro p apart
-    have ne : p.root ≠ r := by
-      intro e
-      have h : (Place.mk r []).covers p = true := ov_covers_iff.mpr ⟨e, ⟨p.path, rfl⟩⟩
-      simp [Place.overlaps, h] at apart
-    exact fromRoot (by cases p.root <;> rfl) (Store.root?_setRoot_other _ _ ne).symm
-  · subst path
-    simp only [Store.placeExists, (rel_snoc_last q i).1, (rel_snoc_last q i).2,
-      Bool.and_eq_true] at existsP
-    have slot := existsP.2
-    obtain ⟨u, parent, room⟩ : ∃ u, s.get? ⟨r, q⟩ = some (.owned u) ∧ Slot u i x := by
-      split at slot
-      · rename_i hp tag ps eq
-        exact ⟨_, eq, .inl ⟨hp, tag, ps, rfl, of_decide_eq_true slot⟩⟩
-      · rename_i entries eq
-        refine ⟨_, eq, .inr ⟨⟨entries, rfl⟩, fits ?_⟩⟩
-        simp [Store.selectsEntry, keyedRead, eq]
-      · contradiction
-    obtain ⟨v, old, hv⟩ := rel_get?_owned parent
-    obtain ⟨w, set, upd⟩ := updateAt q x hv room
-    let t := s.setRoot r (some (.owned w))
-    have new : t.root? r = some (.owned w) := Store.root?_setRoot_self _ _ _
-    refine ⟨t, ?_, rel_get?_of_root new upd.read, rfl, ?_⟩
-    · cases q <;> simp only [List.cons_append, List.nil_append] at set ⊢ <;>
-        simp [Store.put, old, set, t]
-    · rintro ⟨r', l⟩ apart
-      by_cases eq : r' = r
-      · subst r'
-        exact apartUpdate (by cases r <;> rfl) old new upd apart
-      · exact fromRoot (by cases r' <;> rfl) (Store.root?_setRoot_other _ _ eq).symm
+  obtain ⟨t, put⟩ := StorePut.putDefined (x := some x) existsP
+    (fun v eq entry => Option.some.inj eq ▸ fits entry)
+  exact ⟨t, put, StateProof.get?_put_self put, PlaceFrame.put_acts put,
+    fun _ apart => Agrees.apart put (flipApart apart)⟩
 
 /-! ## One column of returned copies -/
 
@@ -583,10 +265,6 @@ private theorem compose {s t u : Store} {p : Place} (a : PlaceAgrees s t p)
     (b : PlaceAgrees t u p) : PlaceAgrees s u p :=
   ⟨a.1.trans b.1, fun q h => (a.2 q h).trans (b.2 q h)⟩
 
-private theorem Agrees.compose {s t u : Store} {p : Place} (a : Agrees s t p)
-    (b : Agrees t u p) : Agrees s u p :=
-  ⟨JoinReduce.compose a.1 b.1, a.2.trans b.2⟩
-
 private theorem Available.move {s t : Store} (a : Available T st ids s i cl)
     (target : Agrees s t (st.reached cl.cell))
     (col : returnedCopies s ids i = returnedCopies t ids i) : Available T st ids t i cl := by
@@ -598,9 +276,6 @@ private theorem Available.move {s t : Store} (a : Available T st ids s i cl)
     exact h
   · rw [← col]
     exact a.copies
-
-private theorem flipApart {p q : Place} (h : p.overlaps q = false) : q.overlaps p = false := by
-  simpa only [Place.overlaps, Bool.or_comm] using h
 
 private theorem suffix (m : Machine P) (y : StrandId) (st : Strand P) (ids : List StrandId)
     (i : Nat) (cs : List Cell)
@@ -614,7 +289,7 @@ private theorem suffix (m : Machine P) (y : StrandId) (st : Strand P) (ids : Lis
         m.store.observe p = n.store.observe p := by
   induction cs generalizing m i with
   | nil =>
-    exact ⟨m, rfl, .refl m, by simp, fun _ _ => ⟨⟨rfl, fun _ _ => rfl⟩, rfl⟩, fun _ _ => rfl⟩
+    exact ⟨m, rfl, .refl m, by simp, fun p _ => .refl _ p, fun _ _ => rfl⟩
   | cons head tail ih =>
     obtain ⟨separate, pair⟩ := List.pairwise_cons.mp apart
     have first : Available T st ids m.store i head := inputs 0 head rfl
@@ -726,7 +401,8 @@ private theorem dropApart (s : Store) (ids : List StrandId) (p : Place)
       have ne : b ≠ (z, 0) := fun he => sep z hz name (by rw [he])
       simp [keep, ne]
     | _ => rfl
-  refine (fromRoot (s := s) (t := (actsOf ids).foldl Store.dropActivation s) (p := ⟨r, path⟩) ?_ ?_).1
+  refine PlaceFrame.by_root (s := s) (t := (actsOf ids).foldl Store.dropActivation s)
+    (p := ⟨r, path⟩) ?_ ?_
   · cases r with
     | binding b name =>
       have ne : b ∉ actsOf ids := by

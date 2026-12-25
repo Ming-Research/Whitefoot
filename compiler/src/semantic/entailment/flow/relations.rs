@@ -353,7 +353,7 @@ impl Reasoning<'_, '_, '_> {
                             proofs,
                         )?;
                     }
-                    base.path.push(PlaceStep::Index(subscript.captured));
+                    base.path.push(subscript.place_step());
                 }
             }
         }

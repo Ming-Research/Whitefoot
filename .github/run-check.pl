@@ -4,7 +4,7 @@
 use strict;
 use warnings;
 use Cwd qw(getcwd);
-use Errno qw(ENOENT);
+use Errno qw(EEXIST ENOENT);
 use Fcntl qw(O_CREAT O_EXCL O_WRONLY);
 use File::Basename qw(dirname);
 use POSIX qw(WNOHANG setpgid);
@@ -58,7 +58,7 @@ END {
         if ($owns_lock) {
             rmdir "$stage_groups/$_" for registered_stage_groups();
             rmdir $stage_groups;
-            unlink "$lock/pid", "$lock/command";
+            unlink "$lock/pid", "$lock/command", "$lock/stop";
             rmdir $lock;
         }
     }
@@ -68,6 +68,17 @@ sub registered_stage_groups {
     my @groups = grep { /^[1-9][0-9]*$/ } readdir $groups;
     closedir $groups;
     return @groups;
+}
+# The first stage that reaches its deadline leaves its label for the owner; a
+# later one finds the record and leaves it, since the owner stops only once.
+sub record_stage_deadline {
+    my ($label) = @_;
+    if (sysopen my $stop, "$lock/stop", O_CREAT | O_EXCL | O_WRONLY, 0600) {
+        print {$stop} "$label\n";
+        close $stop or warn "close $lock/stop: $!\n";
+    } elsif (!$!{EEXIST}) {
+        warn "record the stage's deadline in $lock/stop: $!\n";
+    }
 }
 my $owns_group = $owns_lock || $stage_group;
 $ENV{WHITEFOOT_CHECK_LOCK_DIR} = $lock;
@@ -115,6 +126,14 @@ if (defined $over_budget) {
     if (!defined $problem && defined $budget && $budget ne '-' && $budget + $over_budget > $limit) {
         $limit = $budget + $over_budget;
     }
+}
+# WHITEFOOT_CHECK_TIMEOUT_CAP, the seconds left before a deadline of the
+# caller's, bounds the limit however it was reached, the margin over the budget
+# included.
+my $cap = delete $ENV{WHITEFOOT_CHECK_TIMEOUT_CAP};
+if (defined $cap) {
+    $cap =~ /^\d+$/ && $cap > 0 or die "WHITEFOOT_CHECK_TIMEOUT_CAP must be positive seconds\n";
+    $limit = $cap if $cap < $limit;
 }
 # How long a stopped group has between TERM and KILL. The fast workflow gives
 # a test stopped for time 10 seconds, as the wf-agents engine's projects do.
@@ -186,11 +205,21 @@ while (1) {
     $cancelled //= 124 if $now - $started >= $limit;
     if (defined $cancelled && !defined $stopping) {
         $stopping = $now;
+        if ($owns_lock) {
+            # A stage that reached its deadline left its label in the lock. Its
+            # own stop line goes through its output pipe, which this stop may
+            # cut, so the owner prints the line on its own output.
+            chomp(my $stage = read_file("$lock/stop"));
+            warn "== STOP $stage: deadline exceeded ==\n" if length $stage;
+        }
         warn "== STOP $label: ", ($cancelled == 124 ? 'deadline exceeded' : 'interrupted'), " ==\n";
         # Deadlines and external interrupts stop the entire owned command.
         # A parallel stage's leftover children fail only that stage.
         $SIG{TERM} = 'IGNORE';
-        kill 'TERM', $ENV{WHITEFOOT_CHECK_OWNER} if !$owns_lock && !$left_children;
+        if (!$owns_lock && !$left_children) {
+            record_stage_deadline($label) if $cancelled == 124;
+            kill 'TERM', $ENV{WHITEFOOT_CHECK_OWNER};
+        }
         signal_group('TERM');
     }
     if (defined $stopping && $now - $stopping >= $kill_after) {
@@ -265,7 +294,10 @@ sub check_budget {
         printf "== BUDGET %s: %.1f s of %d s (%s) ==\n", $label, $elapsed, $budget, $host;
         return;
     }
-    warn "== OVER BUDGET: " . lc($kind) . ": $verdict ==\n";
+    # No overrun fails a job, so the line says `report-only` of every one; the
+    # record keeps the entry's type, which the verdict reads.
+    my $word = $kind eq 'ENFORCED' ? 'report-only' : lc($kind);
+    warn "== OVER BUDGET: $word: $verdict ==\n";
     record_budget($kind, $verdict);
 }
 
@@ -423,6 +455,14 @@ sub budget_verdict {
             push @record_faults, $@;
         }
         push @record_faults, pending_budget_records($record);
+    }
+    # A verdict over records that name no stage has held nothing to a budget,
+    # and saying that every stage was within it would pass a job that timed
+    # none.
+    if (!@entries && !@record_faults && !grep { -s "$_.stages" } @_) {
+        print "== STAGE TIMING COLLECTION FAILED ==\n";
+        print "@_: no stage was recorded\n";
+        exit 1;
     }
     if (!@entries && !@record_faults) {
         print "time budgets: every recorded stage finished within its budget\n";

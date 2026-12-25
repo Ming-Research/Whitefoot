@@ -363,9 +363,18 @@ void *wf__context_operation(void);
 int wf__context_wait(void *operation, void *frame);
 
 /* [WAIT-2] a host operation its start answered: answers 1 when the running
- * context has yielded to another ready context and its frame suspends, and 0
- * when it continues. */
+ * context yields, because the runtime asked its run to or moved its driver
+ * to another thread, and its frame suspends, and 0 when it continues. */
 int wf__context_pass(void *frame);
+/* The service word of the driver whose role the running context's thread
+ * departed with, a word that never moves before a first departure, and what
+ * the word was then. While they agree wf__context_pass answers 0, so a wait
+ * that is asked for often looks here before it makes the call. */
+extern _Thread_local const uint64_t *wf__run_word;
+extern _Thread_local uint64_t wf__run_departed;
+static inline int wf__run_word_moved(void) {
+    return __atomic_load_n(wf__run_word, __ATOMIC_RELAXED) != wf__run_departed;
+}
 
 /* [WAIT-3] a context start: `wf__context_prepare` makes the context and
  * returns an argument block of `bytes` from its arena, and
@@ -431,16 +440,38 @@ void wf__shared_unlock(void *object, uint32_t write);
 void wf__shared_unlock_unwritten(void *object, uint32_t write);
 int wf__shared_watch(void *object, uint32_t write, void *frame, const void *test,
                      const char *site);
-/* The acquire of a statement that already holds a keyed table's entries,
- * which keeps its driver and never suspends: it returns once the running
- * context holds the object. */
-void wf__shared_take(void *object, uint32_t write);
+/* The acquire of a statement that already holds a map's entries or an
+ * earlier object, answering as `wf__shared_acquire` does. The statement
+ * keeps its place among those that wait for the object, and is handed it
+ * while it is suspended, so the call its resumed frame makes answers zero. */
+int wf__shared_take(void *object, uint32_t write, void *frame);
+/* Takes the object if it is free, and answers whether it did. Only the
+ * runtime's tests call it, and no statement does: a test's thread that is no
+ * context has no frame to suspend, so it cannot wait as a statement does. */
+int wf__shared_try_take(void *object, uint32_t write);
+
+/* The host of a map's locks and waits (keyed_table.c). A lock is WF_LOCK_SIZE
+ * bytes, all zero when free, held by one writer or by readers; its take
+ * answers and queues as `wf__shared_take` does. `wf__hold_park` arms the
+ * suspension of `frame` and answers the name `wf__hold_wake` makes its
+ * context ready by; the caller then publishes that name and suspends, or
+ * takes the parking back with `wf__hold_unpark` if no one has the name.
+ * `wf__hold_resumed` begins the call a woken frame makes.
+ * `wf__running_context` names the running context, NULL outside one. */
+#define WF_LOCK_SIZE 64u
+#define WF_LOCK_ALIGN 8u
+int wf__lock_take(void *lock, uint32_t write, void *frame);
+void wf__lock_give(void *lock, uint32_t write);
+void *wf__hold_park(void *frame);
+void wf__hold_unpark(void);
+void wf__hold_resumed(void);
+void wf__hold_wake(void *context);
+void *wf__running_context(void);
 /* The moments the shared-object runtime's test observes, which it defines
  * this function to see (shared_object_test.c): an unlock hands a parked
- * context the object, a statement that cannot park borrows that hold, the
- * context resumes holding it and has taken the object's lock, and an unlock
- * wakes a parked context to try again. */
-enum { WF_SHARED_HANDED = 1, WF_SHARED_LENT, WF_SHARED_RESUMED, WF_SHARED_WOKEN };
+ * context the object, the context resumes holding it and has taken the
+ * object's lock, and an unlock wakes a parked context to try again. */
+enum { WF_SHARED_HANDED = 1, WF_SHARED_RESUMED, WF_SHARED_WOKEN };
 void wf__shared_seen(unsigned moment);
 
 /* Keyed tables and key sets [SHARE-1, SHARE-2], defined in keyed_table.c
@@ -512,9 +543,46 @@ void wf__keyed_table_clear(void *table, uint64_t tag_offset, uint32_t tag_width,
  * move, and needs no hold [SHARE-1]. */
 uint64_t wf__keyed_table_release_reserve(void *table);
 
-/* One key: locks the entry, or reads it beside other readers when `read`
- * is nonzero, and returns its `Option<V>` slot, filled with zeros, `None`,
- * when the entry was absent; the unlock keeps the entry when `present`. The
+/* Maps as ordinary values. A map is one pointer to a table that knows where
+ * a slot's tag lies and which value is None. The `own` operations write a
+ * table no other context reaches meanwhile, or one the caller's statement
+ * holds whole for writing (concurrent_map.h, wf_cmap_own_entry, which says
+ * what `access` holds); `wf__map_own_entries` makes the entries of a set's
+ * keys, each then found by `wf__table_entries_slot` at WF_TABLE_READ_FIRST.
+ * `wf__map_settle` removes the entries such writes left None, before
+ * statements may reach the table; `wf__map_take_contents` answers a new
+ * table with the table's entries and leaves it empty in its place.
+ * `wf__map_clear` empties a table: `release`, its drop helper, runs on the
+ * table that takes the old entries, at once, or when the running statement
+ * ends if it is between `wf__statement_begin`, once it holds a unit of its
+ * object, and `wf__statement_end`, once it has given up every one. The
+ * statement keeps `cleared`, one pointer, in its frame between the two. */
+void *wf__map_new(uint64_t slot_size, uint64_t slot_align, uint64_t capacity, uint64_t tag_offset,
+                  uint32_t tag_width, uint64_t none_tag);
+void *wf__map_own_entry(void *table, const unsigned char *key, uint64_t length, uint32_t access);
+void wf__map_own_entries(void *table, const struct wf_key_set *set, uint32_t access);
+void wf__map_settle(void *table);
+void *wf__map_take_contents(void *table);
+void wf__map_clear(void *table, void (*release)(void *));
+void wf__statement_begin(void **cleared);
+void wf__statement_end(void **cleared);
+
+/* What a statement's take of a map's parts asks besides its record, in the
+ * `flags` of `wf__table_lock_entry` and `wf__table_hold_take`: to read the
+ * entry beside other readers, to keep an absent key absent until the unlock,
+ * to lock a present key only, and that the statement holds nothing yet. */
+enum {
+    WF_TABLE_READS = 1,
+    WF_TABLE_STAYS_ABSENT = 2,
+    WF_TABLE_PRESENT_ONLY = 4,
+    WF_TABLE_FIRST = 8
+};
+
+/* One key: locks the entry as `flags` say and returns its `Option<V>` slot,
+ * filled with zeros, `None`, when the entry was absent, or answers NULL when
+ * the statement waits, after which the frame suspends and calls again with
+ * the same record. The record's first 32-bit word is zero before the first
+ * call. The unlock keeps the entry when `present`. The
  * unlock wakes the table's watches unless it held no cell; a statement that
  * writes nothing through the entry, as one whose guard alone reads it, uses
  * the unwritten one, which wakes none. */
@@ -522,8 +590,9 @@ void *wf__table_lock_entry(
     void *table,
     const unsigned char *key,
     uint64_t length,
-    uint32_t read,
-    struct wf_table_entry *entry
+    uint32_t flags,
+    struct wf_table_entry *entry,
+    void *frame
 );
 void wf__table_unlock_entry(struct wf_table_entry *entry, uint32_t present);
 void wf__table_unlock_entry_unwritten(struct wf_table_entry *entry, uint32_t present);
@@ -539,15 +608,17 @@ void wf__table_unlock_entry_unwritten(struct wf_table_entry *entry, uint32_t pre
  * waits out every statement holding its entries and keeps new ones out
  * until the release.  A released hold is empty; one begun and never taken
  * is released too, which gives back its memory. */
-void wf__atomic_group_take(void *record, uint64_t count);
+int wf__atomic_group_take(void *record, uint64_t count, void *frame);
 /* The same take for a statement's first group, which holds nothing yet: it
- * acquires the group's first object as `wf__shared_acquire` does, answering
- * nonzero, with nothing held, when the frame must suspend and call again,
- * and zero once it holds every target. */
+ * acquires the group's first object as `wf__shared_acquire` does. Both
+ * answer zero once the statement holds every target, and nonzero when it
+ * waits, holding the targets it has already taken; the frame then suspends
+ * and calls again with the same record. */
 int wf__atomic_group_acquire(void *record, uint64_t count, void *frame);
 /* Each group has one entry layout; object-only groups consume no metadata.
- * A record's target is its object, its table hold or null, and a 32-bit
- * flag saying whether the statement may write that object or map; the
+ * A record's target is its object, its table hold or null, a 32-bit
+ * flag saying whether the statement may write that object or map, and a
+ * 32-bit word that is zero before the take and says how far it has come; the
  * release gives up an object no target may write as
  * `wf__shared_unlock_unwritten` does, and a map as `wf__table_hold_release`
  * does. */
@@ -572,7 +643,10 @@ void wf__table_hold_begin(void *hold, void *table);
 void wf__table_hold_whole(void *hold);
 uint64_t wf__table_hold_key(void *hold, const unsigned char *key, uint64_t length);
 uint64_t wf__table_hold_keys(void *hold, const struct wf_key_set *set);
-void wf__table_hold_take(void *hold);
+/* Answers zero once the hold is taken and nonzero when the statement waits,
+ * after which the frame suspends and calls again. `flags` is WF_TABLE_FIRST
+ * or zero. */
+int wf__table_hold_take(void *hold, uint32_t flags, void *frame);
 void *wf__table_hold_slot(void *hold, uint64_t position);
 /* Gives up a hold and wakes no watch: its statement wrote nothing. */
 void wf__table_hold_release(void *hold, uint64_t tag_offset, uint32_t tag_width, uint64_t none_tag);
@@ -693,6 +767,8 @@ void wf__guard_measure_next_acquire(void);
 /* Tests may replace the guard-age clock; production reads the platform's
  * monotonic clock only for registration and object notification sweeps. */
 uint64_t wf__guard_clock_ns(void);
+/* The handoff monitor's clock, which a test may replace. */
+uint64_t wf__monitor_clock_ns(void);
 
 /* Emitted heap storage uses the optional heap.c unit; accounting and reads
  * are always available without allocator references. Resident observation

@@ -1,4 +1,5 @@
 import Whitefoot.OpMeaning
+import Whitefoot.Places
 
 /-!
 # The judgments of chapter 8 (OP-17, OP-18, OP-7, OP-4, OP-5, OP-15, OP-10 to
@@ -37,6 +38,7 @@ structure Occurrence where
 
 -- spec OP-17 78a2458a55974ee2
 -- spec OP-17 d37ddd7e3d13193e
+-- spec ERR-4 d527f0d024ccb63f
 /-- The obligation an occurrence owes: a row with a domain predicate owes its
 positive domain atom, that predicate with the row's selected type arguments
 and its operand values in order [REL-1]; a row with no domain predicate owes
@@ -162,7 +164,7 @@ def occurrenceStands (bounds : List Bound) (derive : Rel → DerivedAs) (hasFact
 
 -- spec OP-17 458b0a45f7a04a49
 -- spec OP-17 21ab60044be41602
--- spec OP-17 e6f4083f60b72019
+-- spec OP-17 68822fe8001d4f96
 /-- OP-17 at an occurrence, in the semantic stage: its obligation is derived
 in the state before the step by the one derivation, never from the row's own
 result facts, which `derive` and `hasFact` read; one refuted or unproved is
@@ -193,10 +195,10 @@ def searchMax (p : Int → Bool) : Nat → Int → Int → Int
       let mid := lo + ((hi - lo + 1).toNat / 2 : Nat)
       if p mid then searchMax p fuel mid hi else searchMax p fuel lo (mid - 1)
 
--- spec OP-18 33101c6bda8a43ba
+-- spec OP-18 dffc836a03b17c5e
 /-- lo, the greatest integer c for which the facts together with v <= c - 1
-are contradictory by the theory step of the one derivation with no branch
-split (`refutes`, part L9). -/
+are contradictory by the theory step of the one derivation with no case
+tried (`refutes`, part L9). -/
 def IsIntervalLo (refutes : List Rel → Bool) (facts : List Rel) (v : Term) (lo : Int) : Prop :=
   refutes (facts ++ [rLe v (tK (lo - 1))]) = true ∧
     ∀ c, lo < c → refutes (facts ++ [rLe v (tK (c - 1))]) = false
@@ -207,13 +209,13 @@ def IsIntervalHi (refutes : List Rel → Bool) (facts : List Rel) (v : Term) (hi
   refutes (facts ++ [rLe (tK (hi + 1)) v]) = true ∧
     ∀ c, c < hi → refutes (facts ++ [rLe (tK (c + 1)) v]) = false
 
--- spec OP-18 33101c6bda8a43ba
+-- spec OP-18 dffc836a03b17c5e
 -- spec OP-18 2181d2a5ae66f9cb
--- spec OP-18 b292938165f34717
+-- spec OP-18 e2203bad0448c273
 /-- The interval of an integer value v of type t at a point whose facts are
 `facts`, searched over t's range [m, M]: the range is among the facts
 [STATE-2], so lo and hi lie in it. At a point whose facts are contradictory
-with no split no interval is read. `IntervalSound` states that this is the
+with no case tried no interval is read. `IntervalSound` states that this is the
 interval where `refutes` is monotone and refutes a bound just outside the
 range but not one at its ends. -/
 def intervalOf (refutes : List Rel → Bool) (facts : List Rel) (v : Term) (t : IntTy) : Option Itv :=
@@ -334,8 +336,10 @@ def reservedIn (role : NameRole) (name : String) : Bool := role.covered && reser
 
 /-! ## OP-4: subscripts -/
 
-/-- How a run selector is used. -/
-inductive RunUse where
+/-- How the place a subscript selects is used: as the complete place of a
+borrow, as the base of its length measure, as the base of a further subscript,
+or otherwise. -/
+inductive SubscriptUse where
   | borrowPlace
   | lengthBase
   | subscriptBase
@@ -343,9 +347,8 @@ inductive RunUse where
   deriving DecidableEq, Repr
 
 /-- A subscript: the base place's type, the offset's type and whether its value
-mode is exact, whether the offset is a place written as the complete place of
-a borrow, whether it selects a run, how a run selector is used, the offset's
-and the base's terms for the bounds obligation, the term its type fixes for the
+mode is exact, whether it selects a run, how the place it selects is used, the
+offset's and the base's terms for the bounds obligation, the term its type fixes for the
 base's length where its state setting gives one, and whether it is an
 assignment target, whose place it forms without reading its value. A
 reference offset has its referent's type, so a byte-run reference `&[u8]` has
@@ -355,9 +358,8 @@ structure SubscriptSite where
   base : Ty
   offset : Ty
   exact : Bool := true
-  offsetBorrowed : Bool := false
   run : Bool := false
-  use : RunUse := .other
+  use : SubscriptUse := .other
   offsetTerm : Term
   baseTerm : Term
   /-- The length a type fixes for every value of it (part L8's `fixedLen`),
@@ -373,6 +375,59 @@ def subscriptBase (inv : Inventory) (t : Ty) : Ty :=
   | true, .named _ (c :: _) _ _ => c
   | _, _ => t
 
+/-- The run a byte-run reference `&[u8]` names. -/
+def byteRunTy : Ty := .run false Ty.u8
+
+-- spec OP-4 8a25a4d6f250f9db
+-- spec OP-4 8a72aca0541d9ae8
+-- spec OP-4 338848a7866c96ea
+/-- What a subscript's types require: the types its base's Subscript cell
+[TYPE-12] admits for the offset, or none where the cell admits no subscript.
+A base that a cell holds is the cell's content, never the cell. A key cell
+takes the byte-run reference `&[u8]`, here by the run it names, or a key-set
+place [OP-4]; every other cell takes `u64`. Typing judges the offset's mode
+and type by it (`subscriptFault`), and `judgeOp4` a site. -/
+def offsetTypes (inv : Inventory) (t : Ty) : Option (List Ty) :=
+  let cells := (rowOf inv t).subscript
+  if cells.all (· == .noSubscript) then none
+  else if cells.contains .key then some [byteRunTy, keySetTy]
+  else some [Ty.u64]
+
+/-- Whether a subscript of a base of the type is a run selector [REF-4]: one
+that selects a segment, or a page where the page selector precedes the
+subscript (`page`). -/
+def subscriptSelectsRun (inv : Inventory) (page : Bool) (t : Ty) : Bool :=
+  page || (rowOf inv t).subscript.contains .segmentOffset
+
+-- spec OP-4 7e48e39d79f30bd8
+-- spec OP-4 338848a7866c96ea
+/-- OP-4's conditions on a subscript's position, with where the failure is and
+what it is: a run selector (`run`) used otherwise than as a borrow's complete
+place, its length's base or a further subscript's base fails at the selector,
+and a key-set offset (`keySet`) whose subscript is not a borrow's complete
+place at the offset. Typing judges a program's places by it
+(`subscriptFault`), and `judgeOp4` a site. -/
+def positionFault (types : List Ty) (run keySet : Bool) (use : SubscriptUse) :
+    Option (String × SubscriptFailure) :=
+  if run && use == .other then some ("selector", .runSelectorUse)
+  else if keySet && use != .borrowPlace then some ("offset", .offset types)
+  else none
+
+-- spec TYPE-12 94d32252d4fa6652
+/-- The type of the place a subscript selects [OP-4]: under a key the entry
+`Option<V>`, and under a key-set place (`keySet`) the entries `Entries<V>`
+[PRE-1]; at an entry offset the entry `Option<V>`; a run of the elements of one
+segment or page [REF-4]; and the element otherwise. -/
+def subscriptType (inv : Inventory) (page keySet : Bool) (t : Ty) : Ty :=
+  let cells := (rowOf inv t).subscript
+  let element := (elementType inv t).getD .unit
+  if subscriptSelectsRun inv page t then .run false element
+  else if cells.contains .key || cells.contains .entryOffset then
+    match t with
+    | .named _ (v :: _) _ _ => if keySet then Ty.entries v else Ty.option v
+    | _ => .unit
+  else element
+
 -- spec OP-4 1c0cac0e07344a56
 -- spec OP-4 98885602a15b9de6
 -- spec OP-4 f370190adba446e8
@@ -387,21 +442,10 @@ def boundsObligation (cells : List SubscriptCell) (s : SubscriptSite) : Rel :=
   if s.run && cells.contains .page then rLt s.offsetTerm (.measure s.baseTerm MeasureCell.pageCount.name)
   else rLt s.offsetTerm (s.lenTerm.getD (.measure s.baseTerm "len"))
 
-/-- The run a byte-run reference `&[u8]` names. -/
-def byteRunTy : Ty := .run false Ty.u8
-
-/-- Whether a key subscript's offset is one its cell names [TYPE-12]: a
-byte-run reference, or a key-set place written as the complete place of a
-borrow [SHARE-2]. -/
-def keyOffsetAdmitted (s : SubscriptSite) : Bool :=
-  s.offset == byteRunTy || (s.offset == keySetTy && s.offsetBorrowed)
-
--- spec OP-4 8a25a4d6f250f9db
 -- spec OP-4 1dc188f6a7405639
--- spec OP-4 8a72aca0541d9ae8
 -- spec OP-4 7e48e39d79f30bd8
--- spec OP-4 7edcf0623f014c2a
--- spec OP-4 56c44935148e2c27
+-- spec OP-4 e76b1d35fbf6bcd0
+-- spec OP-4 df12ec22157d6592
 -- spec OP-4 072ad8df9353bf66
 -- spec OP-4 c8813c9266860483
 -- spec OP-4 21ab60044be41602
@@ -422,28 +466,65 @@ the same in an assignment target; one not derived is refused with its
 disposition. Every rejection carries a repair. The selected place has the
 cell's element type. -/
 def judgeOp4 (inv : Inventory) (derive : Rel → DerivedAs) (s : SubscriptSite) : Verdict :=
-  let base := subscriptBase inv s.base
-  let cells := (rowOf inv base).subscript
+  let cells := (rowOf inv (subscriptBase inv s.base)).subscript
   let reject (at_ : String) (f : SubscriptFailure) : Verdict :=
     .reject "OP-4" .semantic at_ (.subscript f) (some .given)
-  if cells.all (· == .noSubscript) || cells.isEmpty then reject "selector" (.noSubscript base)
-  else if s.run && s.use == .other then reject "selector" .runSelectorUse
-  else if cells.contains .key then
-    if keyOffsetAdmitted s then .accept else reject "offset" (.offset [byteRunTy, keySetTy])
-  else if !(s.offset == Ty.u64) || !s.exact then reject "offset" (.offset [Ty.u64])
-  else
-    match derive (boundsObligation cells s) with
-    | .derived => .accept
-    | .refuted => reject "offset" (.bounds .refuted)
-    | .unproved => reject "offset" (.bounds .unproved)
+  match offsetTypes inv (subscriptBase inv s.base) with
+  | none => reject "selector" (.noSubscript (subscriptBase inv s.base))
+  | some types =>
+    match positionFault types s.run (s.offset == keySetTy) s.use with
+    | some (at_, failure) => reject at_ failure
+    | none =>
+      if !types.contains s.offset then reject "offset" (.offset types)
+      else if cells.contains .key then .accept
+      else if !s.exact then reject "offset" (.offset types)
+      else match derive (boundsObligation cells s) with
+        | .derived => .accept
+        | .refuted => reject "offset" (.bounds .refuted)
+        | .unproved => reject "offset" (.bounds .unproved)
 
 /-! ## OP-5: branch conditions -/
+
+/-- What deleting a decided test and its dead branch leaves of the selected
+branch. `inEnclosing` says that it leaves the branch's statements in the
+enclosing block, and not a block or a link of the chain; `binds` that a value
+is bound to what the chain delivers; `delivers` that the selected branch
+delivers; `lastAlone` that only its last statement does, and that this
+statement is a delivery or a form the binding can take [GIVE-1, GRAM-7];
+`workingRelease` that some binding of the branch's block is released at the
+block's end by a release that does work [TYPE-12, STOR-3]; `competes` that a
+name the branch's block declares competes with the binding its delivery gives a
+value to, or with a declaration of a reachable later statement of the enclosing
+block [TYPE-6]; and `delaysJoin`
+that some started strand joined before an executable statement the deletion
+leaves is not joined before it any more [WAIT-3], whichever block started the
+strand. -/
+structure KeptBranch where
+  inEnclosing : Bool := false
+  binds : Bool := false
+  delivers : Bool := false
+  lastAlone : Bool := false
+  workingRelease : Bool := false
+  competes : Bool := false
+  delaysJoin : Bool := false
+
+-- spec OP-5 859ce869bd0c66a7
+/-- Whether the deletion alone, with nothing written in its place, leaves an
+admitted form that does what the program did: it delays no join, and it leaves
+a block or a link of the chain, or statements that deliver what the binding
+needs without delaying a release that does work or declaring a name twice where
+it is visible. The statements it leaves unreachable [FN-11] are deleted too
+before the form is judged admitted, so none of them counts against it. -/
+def KeptBranch.deletes (k : KeptBranch) : Bool :=
+  !k.delaysJoin &&
+    (!k.inEnclosing || ((!k.binds || !k.delivers || k.lastAlone) && !k.workingRelease && !k.competes))
 
 /-- A branch condition: its type and whether its value mode is exact, whether
 it is the use of a reference binding where its referent's value is required,
 and, at its query point, whether the basis finds the state contradictory and
 which relations it decides (DER-3, part L9), with the relations its true and
-false edges publish [STATE-2]. -/
+false edges publish [STATE-2], whether it calls a function and what its deletion leaves of the branch each
+truth selects. -/
 structure Condition where
   ty : Ty
   exact : Bool := true
@@ -452,17 +533,19 @@ structure Condition where
   decides : Rel → Bool
   trueEdge : Rel
   falseEdge : Rel
+  callsFunction : Bool := false
+  kept : Bool → KeptBranch := fun _ => {}
 
--- spec OP-5 3fa01acf32f73ab4
+-- spec OP-5 2660066bd8a2b8a9
 -- spec OP-5 51ef10dbf847549c
 -- spec OP-5 5cfa757965a7ac62
 -- spec OP-5 6d3cf9938310d9d5
 -- spec OP-5 dfdf614cc7f1c10f
 -- spec OP-5 dffae64d09190fe9
--- spec OP-5 79062ba81c73004a
+-- spec OP-5 408b40a6bb01eacf
 -- spec OP-5 c886478740935348
 -- spec OP-5 21ab60044be41602
--- spec OP-5 37060ae6fef0c48e
+-- spec OP-5 8e5bba0a30ce3115
 /-- OP-5 at the condition of a branch statement or branch value, each further
 conditional link included, in the semantic stage. The condition has exact
 own value mode and `Bool`, the comparison rows' Result type, with no
@@ -471,20 +554,23 @@ required is TYPE-7's, for which this rule forms no candidate. Its basis is
 read at the query point, after the condition's own evaluation, obligations,
 effects and facts and before its edges' facts, at a nongeneric body's own
 instance or once at a generic body's symbolic instance. In a contradictory
-state the condition is admitted; otherwise it is redundant when the basis
+state the condition is admitted; otherwise it is rejected when the basis
 decides the relation its true edge publishes, tried first, or its false
-edge's, with no certificate and publishing nothing, and the repair removes
-the test and its dead branch and keeps the selected branch. The judgment
-adds no runtime check or effect. -/
+edge's, with no certificate and publishing nothing: as redundant where the
+condition calls no function and the deletion alone does what the program did
+(`KeptBranch.deletes`), and as decided where it does not. The repair removes the test, its dead branch and what that
+leaves unreachable, and keeps the selected branch. The judgment adds no runtime check or effect. -/
 def judgeOp5 (c : Condition) : Verdict :=
+  let failure (truth : Bool) : ConditionFailure :=
+    if !c.callsFunction && (c.kept truth).deletes then .redundant truth else .decided truth
   if c.implicitRead then .accept
   else if !c.exact || !(c.ty == Ty.bool) then
     .reject "OP-5" .semantic "expression" (.condition (.modeAndType c.exact c.ty)) none
   else if c.contradictory then .accept
   else if c.decides c.trueEdge then
-    .reject "OP-5" .semantic "expression" (.condition (.redundant true)) (some (.removeTest true))
+    .reject "OP-5" .semantic "expression" (.condition (failure true)) (some (.removeTest true))
   else if c.decides c.falseEdge then
-    .reject "OP-5" .semantic "expression" (.condition (.redundant false)) (some (.removeTest false))
+    .reject "OP-5" .semantic "expression" (.condition (failure false)) (some (.removeTest false))
   else .accept
 
 /-! ## OP-15: measure reads -/
@@ -567,7 +653,7 @@ def judgeOp14 (arg : Ty) : Verdict :=
   if freeEmptyAdmits arg then .accept
   else
     .reject "OP-14" .semantic "call"
-      (.shape arg ["Slots<T, n>", "Slots<T>", "Ring<T, n>", "Ring<T>", "Box<Slots<T>>", "Box<Ring<T>>",
+      (.shape arg ["Slots<T, n>", "Ring<T, n>", "Box<Slots<T>>", "Box<Ring<T>>",
         "Box<Paged<T>>"]) (some .given)
 
 /-! ## OP-11: exchange -/
@@ -608,32 +694,19 @@ theorem execExchange {P : Type} (r : StrandReach) (p q : Place) (s : Store)
   · simp only [Row.exchange, execRow, rp, rq, wp, wq, ha, hb, hp, hq]
     exact ⟨_, rfl⟩
 
-/-- A step of a place's path as the equality allowance reads it: a field, or
-an index by a term. -/
-inductive PathStep where
-  | field (i : Nat)
-  | index (t : String)
-  deriving DecidableEq, Repr
+/-- One possible pair of an exchange's targets: how each is written in a
+report, and OWN-7's verdict on the two (`exchangeVerdict`). -/
+structure ExchangePair where
+  first : String
+  second : String
+  verdict : PathVerdict
 
-/-- Two containing paths identical step for step or differing only in index
-steps. -/
-def sameUpToIndices : List PathStep → List PathStep → Bool
-  | [], [] => true
-  | .field i :: p, .field j :: q => i == j && sameUpToIndices p q
-  | .index _ :: p, .index _ :: q => sameUpToIndices p q
-  | _, _ => false
-
-/-- An exchange: its two operands' type, whether that type is a copy type at
-its written bound, its two targets' paths, whether they are equal captured
-targets, and whether OWN-7 (part L4) shows every possible pair of them equal
-or disjoint, neither a proper ancestor of the other. -/
+/-- An exchange: whether its operands' type is a copy type at its written
+bound, and every possible pair of its two targets, judged by OWN-7. -/
 structure Exchange where
-  ty : Ty
   copy : Bool
-  first : List PathStep
-  second : List PathStep
-  sameCapture : Bool := false
-  disjoint : Bool := false
+  first : String
+  pairs : List ExchangePair
 
 -- spec OP-11 350e37930c620a1f
 -- spec OP-11 2f24688545b828aa
@@ -647,11 +720,11 @@ under paths identical step for step or differing only in index steps meet,
 and equal descendant covers alone do not. The exclusion unproved is refused
 at the exchange with its two targets, with a repair. -/
 def judgeOp11 (x : Exchange) : Verdict :=
-  if x.copy then .reject "OP-11" .semantic "first operand" (.exchange [] true) (some .given)
-  else if x.sameCapture || x.disjoint || sameUpToIndices x.first x.second then .accept
+  if x.copy then .reject "OP-11" .semantic "first operand" (.exchange [x.first] true) (some .given)
   else
-    .reject "OP-11" .semantic "exchange"
-      (.exchange [toString (repr x.first), toString (repr x.second)] false) (some .given)
+    match x.pairs.find? (·.verdict == .overlap) with
+    | none => .accept
+    | some b => .reject "OP-11" .semantic "exchange" (.exchange [b.first, b.second] false) (some .given)
 
 /-! ## OP-12: in-place update -/
 
@@ -726,7 +799,7 @@ def construct (lay : Layouts) (t : Ty) (template : Owned) (count : Nat) (elems :
     pure { windows := [w], result := w, allocates := [count] }
   else none
 
--- spec OP-13 7f211be17d20c185
+-- spec OP-13 f18f18adfe4b46b3
 /-- The construction of segments from a list of lengths: segment k holds as
 many copies of the supplied value as the list's k-th length, and the block
 holds one more boundary than the list has lengths. -/

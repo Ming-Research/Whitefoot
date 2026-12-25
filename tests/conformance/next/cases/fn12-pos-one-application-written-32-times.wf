@@ -1,0 +1,47 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn leaf<L: drop>() -> result: u8 pure {
+  return 0_u8;
+}
+
+fn repeat<T: drop>() -> result: u8 pure {
+  let part0 = leaf::<Option<T>>();
+  let part1 = leaf::<Option<T>>();
+  let part2 = leaf::<Option<T>>();
+  let part3 = leaf::<Option<T>>();
+  let part4 = leaf::<Option<T>>();
+  let part5 = leaf::<Option<T>>();
+  let part6 = leaf::<Option<T>>();
+  let part7 = leaf::<Option<T>>();
+  let part8 = leaf::<Option<T>>();
+  let part9 = leaf::<Option<T>>();
+  let part10 = leaf::<Option<T>>();
+  let part11 = leaf::<Option<T>>();
+  let part12 = leaf::<Option<T>>();
+  let part13 = leaf::<Option<T>>();
+  let part14 = leaf::<Option<T>>();
+  let part15 = leaf::<Option<T>>();
+  let part16 = leaf::<Option<T>>();
+  let part17 = leaf::<Option<T>>();
+  let part18 = leaf::<Option<T>>();
+  let part19 = leaf::<Option<T>>();
+  let part20 = leaf::<Option<T>>();
+  let part21 = leaf::<Option<T>>();
+  let part22 = leaf::<Option<T>>();
+  let part23 = leaf::<Option<T>>();
+  let part24 = leaf::<Option<T>>();
+  let part25 = leaf::<Option<T>>();
+  let part26 = leaf::<Option<T>>();
+  let part27 = leaf::<Option<T>>();
+  let part28 = leaf::<Option<T>>();
+  let part29 = leaf::<Option<T>>();
+  let part30 = leaf::<Option<T>>();
+  let part31 = leaf::<Option<T>>();
+  return 0_u8;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "Thirty-two repeats of one application carry one argument list.";
+  return exit_status(code: 0_u8);
+}

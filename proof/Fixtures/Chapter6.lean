@@ -773,7 +773,7 @@ def constGenericWindow : Probe :=
   let slots := tyN "Slots" [tyP "u64", [.const { left := .num 2 }]]
   aliasedCase "const2-neg-generic-struct-window" .reject (some "CONST-2")
     ⟨f, 0, 44⟩ ⟨f, 45, 91⟩
-    [{ kind := .struct, name := "Cell", generic := true, header := { generics := [{ name := "T" }] },
+    [{ kind := .struct, name := "Cell", header := { generics := [{ name := "T" }] },
        fields := [{ name := "value", ty := tyN "T", site := ⟨f, 112, 121⟩ }], site := ⟨f, 93, 109⟩ },
      constItem "cell" (tyN "Cell" [slots])
        [.construct (here "Cell") [slots] none ["value"], .list 2, .num 3 "u64", .num 5 "u64"]
@@ -798,7 +798,7 @@ def constShortVector : Probe :=
     ⟨f, 0, 44⟩ ⟨f, 45, 91⟩
     [constItem "table" (tyN "Array" [tyP "u8", [.const { left := .num 4 }]]) [.list 2, .num 10 "u8", .num 20 "u8"]
        ⟨f, 93, 135⟩]
-    [stmt (.letE "v" (.atom (rd "table" ⟨f, 375, 387⟩ [.index (.lit 0)]))) ⟨f, 367, 388⟩]
+    [stmt (.letE "v" (.atom (rd "table" ⟨f, 375, 387⟩ [.index (.lit 0 "u64" ⟨f, 381, 386⟩)]))) ⟨f, 367, 388⟩]
     ⟨f, 137, 173⟩ ⟨f, 391, 422⟩
 
 -- tests/conformance/cases/const2-neg-string-utf8-length.wf
@@ -824,7 +824,7 @@ def constGenericInstance : Probe :=
   let f := caseFile "const2-neg-generic-struct-instance"
   aliasedCase "const2-neg-generic-struct-instance" .reject (some "CONST-2")
     ⟨f, 0, 44⟩ ⟨f, 45, 91⟩
-    [{ kind := .struct, name := "Marker", generic := true,
+    [{ kind := .struct, name := "Marker",
        header := { generics := [{ name := "T" }, { name := "n", kind := "const", ty := tyP "u64" }] },
        site := ⟨f, 93, 125⟩ },
      constItem "marker" (tyN "Marker" [tyP "u8", [.const { left := .num 2 }]])
@@ -863,28 +863,40 @@ def constStruct : Probe :=
        stmt (.ret [.call (callW (here "exit_status") ⟨f, 900, 923⟩ [("code", rd "code" ⟨f, 912, 922⟩)])])
          ⟨f, 893, 924⟩] ⟨f, 201, 237⟩)])
 
--- tests/conformance/cases/const2-pos-string-utf8-encoding.wf
+-- tests/conformance/next/cases/const2-pos-string-utf8-encoding-test-undecided.wf
 def constUtf8Encoding : Probe :=
-  let f := caseFile "const2-pos-string-utf8-encoding"
-  let check (x : String) (k : Nat) (byte : String) (code : String) (s1 s2 s3 s4 : Site) (b : Nat) : List StmtW :=
-    [stmt (.letE x (.atom (rd "word" s1 [.index (.lit k)]))) s2,
-     stmt (.ifS (.infix "==" (rd x s3) (lit byte "u8" s3) s3) b (b + 1)) s3,
-     exitWith code s4 [b + 1]]
-  aliasedCase "const2-pos-string-utf8-encoding" .accept none
+  let f := caseFile "const2-pos-string-utf8-encoding-test-undecided"
+  let check (n : Nat) (x : String) (k : Nat) (byte : String) (word read is tested call seen cond ret : Site) : List StmtW :=
+    [stmt (.letE x (.atom (rd "word" word [.index (.lit k "u64" { word with start := word.start + 5, stop := word.stop - 1 })]))) read,
+     stmt (.letE s!"tested_{n}" (.infix "==" (rd x is) (lit byte "u8" is) is)) tested,
+     stmt (.letE s!"outcome_{n}" (.call (callW (here "seen_at_run") call [("value", rd s!"tested_{n}" call)]))) seen,
+     stmt (.ifS (.atom (rd s!"outcome_{n}" cond)) (2 * n - 2) (2 * n - 1)) cond,
+     exitWith (toString n) ret [2 * n - 1]]
+  aliasedCase "const2-pos-string-utf8-encoding-test-undecided" .accept none
     ⟨f, 0, 44⟩ ⟨f, 45, 91⟩
     [constItem "word" (tyN "Array" [tyP "u8", [.const { left := .num 10 }]]) [.str cafeText]
-       ⟨f, 93, 147⟩]
-    (check "lead" 3 "195" "1" ⟨f, 352, 363⟩ ⟨f, 341, 364⟩ ⟨f, 370, 384⟩
-       ⟨f, 402, 433⟩ 0 ++
-     check "trail" 4 "169" "2" ⟨f, 452, 463⟩ ⟨f, 440, 464⟩ ⟨f, 470, 485⟩
-       ⟨f, 503, 534⟩ 2 ++
-     check "four" 5 "240" "3" ⟨f, 552, 563⟩ ⟨f, 541, 564⟩ ⟨f, 570, 584⟩
-       ⟨f, 602, 633⟩ 4 ++
-     check "end" 8 "128" "4" ⟨f, 650, 661⟩ ⟨f, 640, 662⟩ ⟨f, 668, 681⟩
-       ⟨f, 699, 730⟩ 6 ++
-     check "zero" 9 "0" "5" ⟨f, 748, 759⟩ ⟨f, 737, 760⟩ ⟨f, 766, 778⟩
-       ⟨f, 796, 827⟩ 8)
-    ⟨f, 149, 185⟩ ⟨f, 834, 865⟩
+       ⟨f, 93, 147⟩,
+     fnView "seen_at_run"
+       { params := [{ name := "value", ty := tyN "Bool" }], results := [{ name := "result", ty := tyN "Bool" }],
+         row := [.lit "pure"] }
+       [stmt (.ret [.atom (rd "value" ⟨f, 257, 270⟩)]) ⟨f, 257, 270⟩]
+       ⟨f, 149, 197⟩]
+    (check 1 "lead" 3 "195"
+       ⟨f, 477, 488⟩ ⟨f, 466, 489⟩ ⟨f, 507, 521⟩ ⟨f, 492, 522⟩
+       ⟨f, 541, 569⟩ ⟨f, 525, 570⟩ ⟨f, 573, 585⟩ ⟨f, 603, 634⟩ ++
+     check 2 "trail" 4 "169"
+       ⟨f, 653, 664⟩ ⟨f, 641, 665⟩ ⟨f, 683, 698⟩ ⟨f, 668, 699⟩
+       ⟨f, 718, 746⟩ ⟨f, 702, 747⟩ ⟨f, 750, 762⟩ ⟨f, 780, 811⟩ ++
+     check 3 "four" 5 "240"
+       ⟨f, 829, 840⟩ ⟨f, 818, 841⟩ ⟨f, 859, 873⟩ ⟨f, 844, 874⟩
+       ⟨f, 893, 921⟩ ⟨f, 877, 922⟩ ⟨f, 925, 937⟩ ⟨f, 955, 986⟩ ++
+     check 4 "end" 8 "128"
+       ⟨f, 1003, 1014⟩ ⟨f, 993, 1015⟩ ⟨f, 1033, 1046⟩ ⟨f, 1018, 1047⟩
+       ⟨f, 1066, 1094⟩ ⟨f, 1050, 1095⟩ ⟨f, 1098, 1110⟩ ⟨f, 1128, 1159⟩ ++
+     check 5 "zero" 9 "0"
+       ⟨f, 1177, 1188⟩ ⟨f, 1166, 1189⟩ ⟨f, 1207, 1219⟩ ⟨f, 1192, 1220⟩
+       ⟨f, 1239, 1267⟩ ⟨f, 1223, 1268⟩ ⟨f, 1271, 1283⟩ ⟨f, 1301, 1332⟩)
+    ⟨f, 274, 310⟩ ⟨f, 1339, 1370⟩
 
 -- tests/conformance/cases/const2-pos-linear-struct-field-read.wf
 def constNodropField : Probe :=
@@ -1052,20 +1064,20 @@ def pageCountReference : Probe :=
        stmt (.letE "observed" (.atom (rd "count" ⟨f, 160, 167⟩ [.referent]))) ⟨f, 145, 167⟩]
       ⟨f, 0, 50⟩ ⟨f, 170, 215⟩]
 
--- tests/conformance/cases/msr1-pos-declared-ring-measure-borrows.wf
+-- tests/conformance/next/cases/msr1-pos-declared-ring-measure-borrows-in-order.wf
 def ringMeasureBorrows : Probe :=
-  let f := caseFile "msr1-pos-declared-ring-measure-borrows"
+  let f := caseFile "msr1-pos-declared-ring-measure-borrows-in-order"
   let ringRef : Param := { name := "window", kind := "&", ty := tyN "Ring" [tyP "u8", [.const { left := .num 2 }]] }
   let u64Result (n : String) : Param := { name := n, ty := tyP "u64" }
   let borrowOf (x m : String) (s b : Site) : StmtW :=
     stmt (.letE x (.atom (.borrow (place "window" b [.referent, .field m])))) s
   let differs (x v code : String) (b : Nat) (cond ret : Site) : List StmtW :=
     [stmt (.ifS (.infix "!=" (rd x cond) (lit v "u64" cond) cond) b (b + 1)) cond, stdExitWith code ret [b]]
-  accepts "msr1-pos-declared-ring-measure-borrows"
+  accepts "msr1-pos-declared-ring-measure-borrows-in-order"
     [.decl (fnView "measures"
       { params := [ringRef], results := [u64Result "length", u64Result "capacity", u64Result "origin"],
-        row := [.lit "reads", .binder "window", .lit ".len", .lit "reads", .binder "window", .lit ".cap",
-                .lit "reads", .binder "window", .lit ".head"] }
+        row := [.lit "reads", .binder "window", .lit ".cap", .lit "reads", .binder "window", .lit ".head",
+                .lit "reads", .binder "window", .lit ".len"] }
       [borrowOf "length_ref" "len" ⟨f, 140, 170⟩ ⟨f, 157, 169⟩,
        borrowOf "capacity_ref" "cap" ⟨f, 173, 205⟩ ⟨f, 192, 204⟩,
        borrowOf "origin_ref" "head" ⟨f, 208, 239⟩ ⟨f, 225, 238⟩,
@@ -1479,13 +1491,13 @@ def twoPoints : Program :=
     (fun d => d == .program rootMod "Point" || d == .program dataMod "Point") ==
   [.program dataMod "Point", .program rootMod "Point"]
 #guard [[.head (DeclRef.decl rootMod "Point").text 0], [.head (DeclRef.decl dataMod "Point").text 0]].all
-  (derivedTypes twoPoints rootMain "main").contains
+  (derivedTypes twoPoints rootMod rootMain "main").contains
 
 /-- `struct P<T> { x: T; }` and `struct S { p: P<S>; }`: `S` holds `P<S>`,
 which holds `S`. -/
 def layoutCycle : Program :=
   constructed
-    [.decl { kind := .struct, name := "P", generic := true, header := { generics := [{ name := "T" }] },
+    [.decl { kind := .struct, name := "P", header := { generics := [{ name := "T" }] },
              site := cat 10 20, fields := [{ name := "x", ty := tyN "T", site := cat 21 26 }] },
      .decl { kind := .struct, name := "S", site := cat 30 40,
              fields := [{ name := "p", ty := tyN "P" [tyN "S"], site := cat 41 49 }] },
@@ -2279,10 +2291,16 @@ private def fixedSlots := tyN "Slots" [tyP "u8", [.const { left := .num 2 }]]
 private def clearFormal : FnSigW :=
   { unitSigW with
     params := [{ name := "w", kind := "&", ty := fixedSlots }]
-    row := [.lit "writes", .binder "w", .lit ".filled", .lit "writes", .binder "w", .lit ".len"] }
+    row := [.lit "writes", .binder "w", .lit ".filled", .lit "writes", .binder "w", .lit ".len"],
+    clauses := [.ensures [.binder "w", .lit "^", .lit ".cap", .lit "==", .lit "entry", .lit "(", .binder "w",
+      .lit ")", .lit "^", .lit ".cap"]] }
 
 #guard suppliedArgument true "clear" [fixedSlots, tyP "u8"] clearFormal == []
 #guard suppliedArgument true "clear" [fixedSlots, tyP "u64"] clearFormal == [("OP-10", cat 62 64)]
+-- clear's contract reads the capacity, so a formal that does not name it is
+-- refused at condition 4.
+#guard suppliedArgument true "clear" [fixedSlots, tyP "u8"] { clearFormal with clauses := [] } ==
+  [("FN-4", cat 62 64)]
 #guard suppliedArgument false "free_empty" [tyP "u8"]
   { unitSigW with params := [{ name := "x", ty := tyP "u8" }] } == [("OP-14", cat 62 64)]
 

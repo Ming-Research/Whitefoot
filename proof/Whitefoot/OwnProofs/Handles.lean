@@ -17,6 +17,13 @@ def FreesFollowConsumes (t : List Event) : Prop :=
     ∃ (d : Event) (a : Access), 0 < i ∧ t[i - 1]? = some d ∧ d.strand = e.strand ∧
       d.kind = .access a ∧ a.kind = .consume
 
+/-- At the root's return with a handle-free status every handle has ended.
+`HandlesEndedOrKept` gives this where no state leads back to its own object. -/
+def AllHandlesEnded {P : Type} (m : Machine P) : Prop :=
+  m.ended.isSome = true → (∀ v, m.ended = some (.owned v) → v.handles = []) →
+    (∀ e ∈ m.trace.toList, ∀ status, e.kind ≠ .hostTermination status) →
+    ∀ o, handlesEnded m.trace o = handlesGiven m.trace o
+
 /-- Outstanding handles, including zero for an identity never created. -/
 def Machine.outstanding {P : Type} (m : Machine P) (o : ObjId) : Nat :=
   ((m.obj? o).map Obj.handles).getD 0
@@ -52,6 +59,7 @@ private theorem no_free {xs : List Event} (h : ∀ e ∈ xs, ∀ n, e.kind ≠ .
 /-- Events other than issuance, handle ends and frees. -/
 private def quiet : EvKind → Prop
   | .access _ | .refBind .. | .scopeEnd _ | .ended | .endOfLife .. => True
+  | .start _ | .join _ | .atomicEffect _ | .atomicEnd _ => True
   | _ => False
 
 private theorem emit_quiet (hm : ReleaseTrace m) (s : StrandId) (ks : List EvKind)
@@ -259,6 +267,58 @@ private theorem ended_one (hm : ReleaseTrace m) {o : ObjId} {ob : Obj} (ho : m.o
     apply no_free
     simp
 
+/-- A share and the begin of an atomic statement each give one handle, which
+the object's count and the trace both take. -/
+private theorem given_one (hm : ReleaseTrace m) {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob)
+    (s : StrandId) {k : EvKind} (hk : k = .share o ∨ k = .atomicBegin o) :
+    ReleaseTrace ((m.setObj o {ob with handles := ob.handles + 1}).emit s [k]) := by
+  let v := {ob with handles := ob.handles + 1}
+  have hx : (m.setObj o v).record = true := hm.1
+  change ReleaseTrace ((m.setObj o v).emit s [k])
+  simp only [Machine.emit, hx, ite_true]
+  refine ⟨rfl, fun q => ?_, ?_⟩
+  · change handlesEnded _ q + (m.setObj o v).outstanding q = handlesGiven _ q
+    rw [outstanding_set ho]
+    have eq := hm.2.1 q
+    have ht : (m.setObj o v).trace = m.trace := rfl
+    by_cases he : q = o
+    · subst q
+      have hcount : m.outstanding o = ob.handles := by simp [Machine.outstanding, ho]
+      rw [hcount] at eq
+      rcases hk with rfl | rfl
+      · simp [handlesEnded, handlesGiven, ht, v] at eq ⊢
+        omega
+      · simp [handlesEnded, handlesGiven, ht, v] at eq ⊢
+        omega
+    · rcases hk with rfl | rfl
+      · simpa [handlesEnded, handlesGiven, List.filter_cons, ht, he, Ne.symm he] using eq
+      · simpa [handlesEnded, handlesGiven, List.filter_cons, ht, he, Ne.symm he] using eq
+  · simp only [Array.toList_append]
+    apply append_frees hm.2.2
+    apply no_free
+    rcases hk with rfl | rfl <;> simp
+
+private theorem share_ok (hm : ReleaseTrace m) {s : StrandId} {hs : List ObjId} {o : ObjId} {d : Place}
+    (h : share m s hs o d = .ok m') : ReleaseTrace m' := by
+  simp only [share] at h
+  split at h
+  · rename_i ob ho
+    split at h
+    · exact write_ok (given_one hm ho s (.inl rfl)) h
+    · cases h
+  · cases h
+
+private theorem begin_ok (hm : ReleaseTrace m) {s : StrandId} {o : ObjId}
+    (h : beginStatement m s o = .ok m') : ReleaseTrace m' := by
+  simp only [beginStatement] at h
+  split at h
+  · rename_i ob ho
+    split at h
+    · cases h
+      exact given_one hm ho s (.inr rfl)
+    · cases h
+  · cases h
+
 private theorem end_one (hm : ReleaseTrace m) {s : StrandId} {o : ObjId} {p : List Pending}
     (h : endHandle m s o none = .ok (m', p)) : ReleaseTrace m' := by
   simp only [endHandle] at h
@@ -287,6 +347,31 @@ private theorem end_many (hm : ReleaseTrace m) {s : StrandId} {os : List ObjId} 
         simp only [endHandles, h1, h2] at h
         cases h
         exact ih (end_one hm h1) h2
+
+private theorem complete_ok {s : StrandId} : ∀ (os : List ObjId) {m m' : Machine P} {p : List Pending},
+    ReleaseTrace m → completeStatement m s os = .ok (m', p) → ReleaseTrace m'
+  | [], _, _, _, hm, h => by cases h; exact hm
+  | o :: os, m, m', p, hm, h => by
+    simp only [completeStatement] at h
+    split at h
+    · cases h
+    · rename_i m1 p1 h1
+      split at h
+      · cases h
+      · rename_i m2 p2 h2
+        cases h
+        exact complete_ok os (end_one (emit_quiet hm s [.atomicEnd o] (by simp [quiet])) h1) h2
+
+private theorem results_ok {s : StrandId} {r : StrandReach} : ∀ (ids : List StrandId) {m m' : Machine P},
+    ReleaseTrace m → joinResults m s r ids = .ok m' → ReleaseTrace m'
+  | [], _, _, hm, h => by simp only [joinResults] at h; cases h; exact hm
+  | i :: ids, m, m', hm, h => by
+    simp only [joinResults] at h
+    repeat' split at h
+    all_goals first
+      | (cases h; done)
+      | exact results_ok ids hm h
+      | (rename_i hw; exact results_ok ids (write_ok hm hw) h)
 
 private theorem consume_free (hm : ReleaseTrace m) (s : StrandId) (p : Place) (n : Nat) :
     ReleaseTrace ((m.emit s [.access {kind := .consume, place := p}]).emit s [.free n]) := by
@@ -366,9 +451,12 @@ private theorem bind_quiet (act : ActId) (args : List (String × Held)) :
   obtain ⟨⟨x, v⟩, _, he⟩ := List.mem_filterMap.mp hk
   cases v <;> simp [Held.targets] at he <;> subst k <;> trivial
 
+private theorem set_ok (hm : ReleaseTrace m) (st : Strand P) : ReleaseTrace (m.setStrand st) := hm
+
+/-- A step a realized row ends with, concurrent or not, keeps the balance. -/
 private theorem control_ok (hm : ReleaseTrace m) (hb : bounded m) {env : Env} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {ctl : Control P} {accs : List Access}
-    {eff e : List Effect} (hc : ctl.realizable = true)
+    {eff e : List Effect} (hc : (ctl.realizable || ctl.concurrent) = true)
     (h : applyControl env m st f callers ctl accs eff = .next m' e) : ReleaseTrace m' := by
   cases ctl
   case goto =>
@@ -416,7 +504,107 @@ private theorem control_ok (hm : ReleaseTrace m) (hb : bounded m) {env : Env} {s
       cases h
       exact create_ok (m' := m2) hm hf hr
     · cases h
-  all_goals cases hc
+  case start entry args dest n walk =>
+    simp only [applyControl] at h
+    cases h
+    refine set_ok (emit_quiet ?_ _ _ ?_) _
+    · exact hm
+    · intro k hk
+      rcases List.mem_cons.mp hk with rfl | hk
+      · trivial
+      · exact bind_quiet _ _ k hk
+  case join n =>
+    simp only [applyControl] at h
+    cases h
+    exact hm
+  case joinOne dest n =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+      exact hm
+    · cases h
+  case share o dest n =>
+    simp only [applyControl] at h
+    split at h
+    · rename_i m2 hr
+      cases h
+      exact share_ok (m' := m2) hm hr
+    · cases h
+  case atomicBegin o hd n =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    · split at h
+      · rename_i m2 hr
+        cases h
+        exact begin_ok (m' := m2) hm hr
+      · cases h
+  case atomicEnd n =>
+    simp only [applyControl] at h
+    split at h
+    · rename_i m2 pend hr
+      cases h
+      exact complete_ok (m' := m2) _ hm hr
+    · cases h
+  all_goals simp [Control.realizable, Control.concurrent] at hc
+
+/-- The joining step of a strand emits the joins, writes the results and ends
+the joined activations. -/
+private theorem joining_ok (hm : ReleaseTrace m) {C : Type} [Code C P] {c : C} {env : Env} {s : StrandId}
+    {st : Strand P} {e : List Effect} {ids : List StrandId} {next : P} (hend : m.ended = none)
+    (hs : m.strand? s = some st) (hc : st.completed = false) (hx : m.exhausted env = false)
+    (hp : st.pending = []) (hmode : st.mode = .joining ids [] next)
+    (h : stepStrand c env m s = .next m' e) : ReleaseTrace m' := by
+  simp only [stepStrand, hend, hs, hc, hx, hp, hmode, Bool.false_eq_true, ↓reduceIte] at h
+  split at h
+  · cases h
+  split at h
+  · rename_i m₃ h₃
+    simp only [reduceCells] at h₃
+    cases h₃
+    split at h
+    · rename_i m₄ h₄
+      cases h
+      have ht := results_ok ids (emit_quiet hm s (ids.map EvKind.join) (by
+        intro k hk
+        obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
+        trivial)) h₄
+      have last : ReleaseTrace (m₄.emit s ((ids.map fun i => ((i, 0) : ActId)).flatMap (activationEnd m₄))) := by
+        refine emit_quiet ht s _ ?_
+        intro k hk
+        obtain ⟨a, _, ha⟩ := List.mem_flatMap.mp hk
+        obtain ⟨_, rfl⟩ := activationEnd_scope ha
+        trivial
+      exact last
+    · cases h
+  · cases h
+
+/-- A step of a waiting atomic statement reads a word, tries its guard again
+or takes effect: it gives and ends no handle. -/
+private theorem atomic_ok (hm : ReleaseTrace m) {st : Strand P} {o : ObjId} {hd : Atomic}
+    {seen : List (Held × Nat)} {next : P} {e : List Effect}
+    (h : atomicStep m st o hd seen next = .next m' e) : ReleaseTrace m' := by
+  simp only [atomicStep] at h
+  split at h
+  · split at h
+    · cases h
+      exact set_ok (emit_quiet hm _ _ (by simp [quiet])) _
+    · cases h
+  · split at h
+    · cases h
+    · split at h
+      · cases h
+      · cases h
+        refine set_ok (emit_quiet hm _ _ ?_) _
+        intro k hk
+        rcases List.mem_cons.mp hk with rfl | hk
+        · trivial
+        · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
+          trivial
+      · split at h
+        · cases h
+          exact hm
+        · cases h
 
 private theorem after_row (hm : ReleaseTrace m) (hb : bounded m) (s : StrandId) (store : Store)
     (evs : List RowEvent) : ReleaseTrace (m.afterRow s store evs) ∧ bounded (m.afterRow s store evs) := by
@@ -425,11 +613,11 @@ private theorem after_row (hm : ReleaseTrace m) (hb : bounded m) (s : StrandId) 
   unfold Machine.emit
   split <;> exact hb
 
-/-- Every prefix of a realized execution of a program that starts and joins
-no strand has the balance and the free predecessor property.
+/-- Every prefix of a realized execution, of any interleaving of its strands,
+has the balance and the free predecessor property.
 Well-formedness supplies freshness at creation. -/
 theorem of_reaches (hWF : ReachableWellFormed) {C Ty : Type} [Code C P] [DecidableEq Ty]
-    {R : Realized C P Ty} (hseq : R.prog.sequential = true)
+    {R : Realized C P Ty}
     (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (hr : Reaches R.code R.env (Machine.start R.code) m) : ReleaseTrace m := by
   refine reaches_invariant ReleaseTrace ?_ ?_ hr
@@ -437,9 +625,9 @@ theorem of_reaches (hWF : ReachableWellFormed) {C Ty : Type} [Code C P] [Decidab
     apply no_free
     simp [Machine.start]
   · intro m m' src hrm hm hstep
-    obtain ⟨x, hsts, hxm, _⟩ := reached_shape hseq hreal hrm
+    have shape := reached_strands hreal hrm
     cases src with
-    | host s => exact (RunShape.no_production hsts hxm hstep).elim
+    | host s => exact (Strands.StrandsShape.no_production shape hstep).elim
     | terminate =>
       obtain ⟨status, _, hrec, _, hobjs, _, _, ht⟩ := stepAt_terminate hstep
       refine ⟨hrec.trans hm.1, fun o => ?_, ?_⟩
@@ -463,30 +651,33 @@ theorem of_reaches (hWF : ReachableWellFormed) {C Ty : Type} [Code C P] [Decidab
       subst hm'
       change ReleaseTrace m''
       obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
-      have hstx := RunShape.strand_eq hsts hs
-      subst hstx
+      have hshape := shape.2.2 st (List.mem_of_find?_eq_some hs)
       cases hp : st.pending with
       | cons p rest =>
         rw [stepStrand_pending hend hs hcomp hexh hp] at hss
         exact pending_ok hm hss
       | nil =>
-        rw [stepStrand_row hend hs hcomp hexh hp hxm] at hss
-        have hreach : ({st with steps := st.steps + 1} : Strand P).reach = st.reach := rfl
-        unfold rowStep at hss
-        rw [hreach] at hss
-        cases hfr : st.frames with
-        | nil => simp [hfr] at hss
-        | cons f callers =>
-          have hrun : RunningFrame R.code R.env m s st f := ⟨hrm, hend, hs, hp, hxm, callers, hfr⟩
-          obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
-          cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
-          | stuck why => simp [hfr, hex] at hss
-          | ok store evs ctl =>
-            rw [hex] at hrz
-            simp only [hfr, hex] at hss
-            have hb : bounded m := (hWF C P R.code R.env m hrm).2.2.2.2.1
-            obtain ⟨ht, hb'⟩ := after_row hm hb st.id store evs
-            exact control_ok ht hb' (stepRealizes_realizable hseq hrz) hss
+        rcases hshape.mode with hxm | ⟨_, _, _, _, _, hmode, _⟩ | ⟨_, _, _, _, _, _, _, hmode, _, _⟩
+        · rw [stepStrand_row hend hs hcomp hexh hp hxm] at hss
+          have hreach : ({st with steps := st.steps + 1} : Strand P).reach = st.reach := rfl
+          unfold rowStep at hss
+          rw [hreach] at hss
+          cases hfr : st.frames with
+          | nil => simp [hfr] at hss
+          | cons f callers =>
+            have hrun : RunningFrame R.code R.env m s st f := ⟨hrm, hend, hs, hp, hxm, callers, hfr⟩
+            obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
+            cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
+            | stuck why => simp [hfr, hex] at hss
+            | ok store evs ctl =>
+              rw [hex] at hrz
+              simp only [hfr, hex] at hss
+              have hb : bounded m := (hWF C P R.code R.env m hrm).2.2.2.2.1
+              obtain ⟨ht, hb'⟩ := after_row hm hb st.id store evs
+              exact control_ok ht hb' (stepRealizes_controls hrz) hss
+        · exact joining_ok hm hend hs hcomp hexh hp hmode hss
+        · simp only [stepStrand, hend, hs, hcomp, hexh, hp, hmode, Bool.false_eq_true, ↓reduceIte] at hss
+          exact atomic_ok hm hss
 
 /-- Clause 1 holds even before the release walk and pending work finish. -/
 theorem ended_le (h : ReleaseTrace m) (o : ObjId) : handlesEnded m.trace o ≤ handlesGiven m.trace o :=
@@ -511,10 +702,9 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
 at every prefix before the concurrency proof uses the handle count. -/
 def ReachableFrames : Prop := ∀ m, R.Reached m → R.AllAgree m
 
-/-- The scope and return part proves both clauses on the row result, of a
-sequential program. -/
+/-- The scope and return part proves both clauses on the row result. -/
 def ScopeAndReturn : Prop :=
-  R.prog.sequential = true → ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
+  ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
   RowsKeepHandles R → ExitsWalkTheirType R → programReleasesOwners R.tc R.pr R.prog = true →
   ∀ m, R.premises m → R.OwnersReleasedAtRows m
 
@@ -522,48 +712,21 @@ def ScopeAndReturn : Prop :=
 handle premises. The proof can use agreement at each passed machine via
 the first conjunct of `PassesThrough`, without assuming race freedom. -/
 def CountHandles : Prop :=
-  R.prog.sequential = true → ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
-  RowsKeepHandles R → ExitsWalkTheirType R → ∀ m, R.Reached m →
+  ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
+  RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R → ∀ m, R.Reached m →
     ∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀
 
-/-- The terminal part can use the row result before a return and the
-count throughout the run. The balance gives equality once no handle is
-outstanding, including for objects whose lifetime has ended. -/
+/-- The terminal part can use the row result before a return and the count
+throughout the run. The balance gives equality for an object no state holds a
+handle of, including one whose lifetime has ended. -/
 def TerminalHandles : Prop :=
-  R.prog.sequential = true → ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
-  RowsKeepHandles R → ExitsWalkTheirType R → programReleasesOwners R.tc R.pr R.prog = true →
+  ReachableWellFormed → RowEventsAgree → EdgeKeepsAgreement → R.ReachableFrames →
+  RowsKeepHandles R → ExitsWalkTheirType R → StartsWalkTheirType R →
+  programReleasesOwners R.tc R.pr R.prog = true →
   (∀ m, R.premises m → R.OwnersReleasedAtRows m) →
   ∀ m, R.premises m → ReleaseTrace m →
-    (∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀) → AllHandlesEnded m
+    (∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀) → HandlesEndedOrKept m
 
 end Realized
-
-/-- `ReleasedExactlyOnce` for one sequential program:
-the trace proof joined to the three remaining obligations. Block Z can
-supply the frame hypothesis, and `RowEventsAgree` by `rowEventsAgree_of_shared`,
-by applying `allAgree_of_reached` to the same step obligations used for
-`FramesAgree`. The trace proof and the three
-obligations read the run's one strand (`OwnProgram.sequential`), so of a
-program that is not sequential the statement stays open. -/
-theorem releasedExactlyOnce_of_obligations
-    (hWF : ReachableWellFormed) (hRow : RowEventsAgree) (hEdge : EdgeKeepsAgreement)
-    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (hseq : R.prog.sequential = true)
-    (hFrames : R.ReachableFrames) (hScope : R.ScopeAndReturn) (hCount : R.CountHandles)
-    (hEnd : R.TerminalHandles) (m : Machine P) :
-    R.premises m → RowsKeepHandles R → ExitsWalkTheirType R → programReleasesOwners R.tc R.pr R.prog = true →
-    (∀ o, handlesEnded m.trace o ≤ handlesGiven m.trace o) ∧
-    AllHandlesEnded m ∧
-    (∀ (i n : Nat) (e : Event), m.trace[i]? = some e → e.kind = .free n →
-      ∃ (d : Event) (a : Access), 0 < i ∧ m.trace[i - 1]? = some d ∧ d.strand = e.strand ∧
-        d.kind = .access a ∧ a.kind = .consume) ∧
-    R.OwnersReleasedAtRows m := by
-  intro hm hr he hg
-  have hp := Realized.reached_of_premises hm
-  have trace := ReleaseTrace.of_reaches (R := R) hWF hseq hp.1 hp.2.2.1
-  have owners := hScope hseq hWF hRow hEdge hFrames hr he hg
-  have counted : ∀ m₀, PassesThrough R.code R.env m m₀ → HandlesCountedIn m₀ :=
-    hCount hseq hWF hRow hEdge hFrames hr he m hp
-  exact ⟨trace.ended_le, hEnd hseq hWF hRow hEdge hFrames hr he hg owners m hm trace counted,
-    trace.free, owners m hm⟩
 
 end Kernel

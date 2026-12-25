@@ -2,8 +2,15 @@ use crate::semantic::check::CheckContext;
 use crate::semantic::check::{DeclarationInventory, TypeContext};
 use std::collections::{HashMap, HashSet};
 
+mod expansion_limit;
 mod finiteness;
 mod operands;
+mod written_uses;
+
+#[cfg(test)]
+pub(in crate::semantic::check) use expansion_limit::count_instance;
+#[cfg(test)]
+pub(crate) use expansion_limit::take_expansion_work;
 
 use crate::syntax::NodeId;
 use crate::{
@@ -17,6 +24,7 @@ use super::super::model::{
     CheckedConst, CheckedGenericRequirement, CheckedNominalKind, CheckedType, IntegerType,
     NominalId,
 };
+use super::super::places::CapturedTerm;
 use super::{
     CheckStop, CheckedFunctionInventory, Checker, FunctionSignature, FunctionTemplate, PreludeType,
 };
@@ -189,6 +197,19 @@ impl GenericSubstitution {
                 GenericArgument::Const(value) => Some(*value),
                 GenericArgument::Type(_) | GenericArgument::Function(_) => None,
             })
+    }
+
+    /// [FN-2, MSR-6] the value a position written as the const generic
+    /// `declaration` has at this instance: the argument's value, or the
+    /// caller's own const parameter where that was the argument. A const
+    /// generic with no argument here, and one whose argument is an operation
+    /// over symbolic consts, stays the declaration, as a read of it does.
+    pub(super) fn captured_const(&self, declaration: DeclarationId) -> CapturedTerm {
+        match self.const_argument(declaration) {
+            Some(CheckedConst::Value(value)) => CapturedTerm::Literal(value),
+            Some(CheckedConst::Parameter(supplied)) => CapturedTerm::Const(supplied),
+            Some(CheckedConst::Derived(_)) | None => CapturedTerm::Const(declaration),
+        }
     }
 
     /// Whether this is the symbolic validation substitution of its own
@@ -1181,7 +1202,9 @@ impl<'unit> Checker<'_, 'unit> {
         {
             return Err(SemanticCompilerFailure::UnsupportedGenericHostAbi.into());
         }
-        let symbol = if template.generic_parameters.is_empty() || host {
+        let symbol = if host {
+            crate::library::host_symbol(base, self.types.declarations.rule_set())
+        } else if template.generic_parameters.is_empty() {
             base
         } else {
             // An instance's symbol names its template and a digest of its
@@ -1346,6 +1369,7 @@ impl<'unit> Checker<'_, 'unit> {
                     });
             }
         }
+        self.form_generic_invariants(check_context)?;
         self.install_call_requirements(check_context, &mut phase_a)?;
         self.types.form_obligation_records(&mut phase_a)?;
         let callees = self.types.entailment_callees(&phase_a)?;
@@ -1422,7 +1446,7 @@ impl<'unit> Checker<'_, 'unit> {
             .iter()
             .map(|checked| &checked.function)
             .collect::<Vec<_>>();
-        let ranges = super::super::range_judgment::judge_program(
+        let mut ranges = super::super::range_judgment::judge_program(
             &range_functions,
             &self.types.nominals,
             &self.types.elements,
@@ -1431,6 +1455,7 @@ impl<'unit> Checker<'_, 'unit> {
             super::super::range_judgment::JudgmentScope::Symbolic,
             self.types.declarations.resolved,
         );
+        self.types.drop_decided_range_issues(&range_functions, &mut ranges);
         for (index, declaration) in canonical {
             let checked = functions
                 .get(*index)
@@ -1439,8 +1464,8 @@ impl<'unit> Checker<'_, 'unit> {
             self.types
                 .entailment_rejection_after_range(
                     &checked.function,
-                    &ranges[*index].discharged,
-                    &ranges[*index].inconclusive,
+                    &range_functions,
+                    &ranges[*index],
                 )
                 .map_err(|stop| {
                     self.types.explain_unavailable_summary(

@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.ArgumentItems
+import Whitefoot.TypeProof.Arguments
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleInputCompose
@@ -524,7 +525,7 @@ theorem field_single {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
 
 /-- Each written field's expansion holds an argument whose type is the
 field's type. -/
-theorem field_arg {enc : Encoding} (lr : LookupByRoleOnly) (faithful : EncodingFaithful enc)
+theorem field_arg {enc : Encoding} (_lr : LookupByRoleOnly) (faithful : EncodingFaithful enc)
     (reports : ModuleReports pr l3 p m) (source : SourceFormat p) {file : FileId} {d : DeclView}
     (hd : (file, d) ∈ moduleDecls p m)
     {x : FieldView} (hx : x ∈ d.fields) {ys : List Argument}
@@ -554,11 +555,11 @@ theorem field_arg {enc : Encoding} (lr : LookupByRoleOnly) (faithful : EncodingF
 
 /-! ## Substitution at the declaration's header -/
 
-theorem formal_exists (ea : ExpandedArguments) {ks : List Kind} {xs : List Argument}
+theorem formal_exists {ks : List Kind} {xs : List Argument}
     (kinds : xs.map Argument.kind = ks) (k : Kind) (j : Nat) (pos : (ordinal? ks k j).isSome = true) :
     ∃ b, substitute xs (.formal k j) = some b := by
   obtain ⟨i, hi⟩ := Option.isSome_iff_exists.mp pos
-  have num := ea.2.1 ks
+  have num := argumentNumbering ks
   have index := (num.2.2.1 i k j).mp hi
   have bound := (List.getElem?_eq_some_iff.mp index).1
   rw [num.1, ← kinds, List.length_map] at bound
@@ -566,7 +567,7 @@ theorem formal_exists (ea : ExpandedArguments) {ks : List Kind} {xs : List Argum
 
 /-- An argument projectable at a declaration has a substitution at every
 argument list of that declaration's header. -/
-theorem substitute_exists (ea : ExpandedArguments) {sc : NameScope} {xs : List Argument}
+theorem substitute_exists {sc : NameScope} {xs : List Argument}
     (kinds : xs.map Argument.kind = header sc) (a : Argument) (proj : Projectable sc a) :
     ∃ b, substitute xs a = some b := by
   refine @Argument.rec
@@ -574,9 +575,9 @@ theorem substitute_exists (ea : ExpandedArguments) {sc : NameScope} {xs : List A
     (fun ys => (∀ x ∈ ys, Projectable sc x) → ∃ zs, substituteList xs ys = some zs)
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ a proj
   · intro j h
-    exact formal_exists ea kinds .ty j (h _ (.self _))
+    exact formal_exists kinds .ty j (h _ (.self _))
   · intro j h
-    exact formal_exists ea kinds .fn j (h _ (.self _))
+    exact formal_exists kinds .fn j (h _ (.self _))
   · exact fun _ _ => ⟨_, rfl⟩
   · exact fun _ _ _ => ⟨_, rfl⟩
   · exact fun _ _ => ⟨_, rfl⟩
@@ -927,34 +928,43 @@ end Kernel.L3.RootFields
 namespace Kernel
 open L3
 
-/-- The first half of `RootFieldsConcrete`: each field of a program
-nominal is the projection of its written use, and substitution at the
-declaration's arguments commutes with that projection. -/
-theorem fieldProjection_of (ea : ExpandedArguments) (lr : LookupByRoleOnly)
-    (verdicts : ModuleVerdictSources) :
-    ∀ pr l3 sel p u, ModulesPass pr l3 sel p u → FieldProjection pr l3 p := by
-  intro pr l3 sel p u pass m file d hn
+/-- Each field of a program nominal of one accepted program is the projection
+of its written use, and substitution at the declaration's arguments commutes
+with that projection. -/
+theorem L3.RootFields.projection {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
+    {sel : Modules.Select} {u : Modules.BoundUnit} (lr : LookupByRoleOnly)
+    (pass : ModulesPass pr l3 sel p u) (args : ArgumentsPass pr l3 p)
+    (applications : UnitApplications pr l3 p) : FieldProjection pr l3 p := by
+  intro m file d hn
   dsimp only
   intro xs kinds f hf
   obtain ⟨hm, hd, -⟩ := PartTypes.nominal_source.mp hn
   have reports := (moduleReportSources pr l3 sel p u pass m hm).2
-  have formed := (verdicts pr l3 sel p u pass).1
-  have checks := (ea.1 pr l3 p m hm reports.inventory).2 file d hd
-  obtain ⟨_, faithful⟩ := ea.2.2.2.2.2
+  have checks := applications m hm file d hd
+  obtain ⟨_, faithful⟩ := argumentEncoding
   obtain ⟨x, hx, item, eq⟩ := PartTypes.written_field (sc := NameScope.of pr l3 p m file d) hf
-  obtain ⟨ys, hy, -⟩ := (checks.complete formed.arguments pass.source.shape).1 none x.site x.ty item
+  obtain ⟨ys, hy, -⟩ := (checks.complete args pass.source.shape).1 none x.site x.ty item
   obtain ⟨a, ha, part⟩ := RootFields.field_arg lr faithful reports pass.source hd hx hy
   have use : ArgumentUse (NameScope.of pr l3 p m file d) x.site a :=
     .inr (.inl ⟨none, x.ty, item, ys, hy, ha⟩)
   have valid := pass.source.genericParams (sc := NameScope.of pr l3 p m file d) hd
-  have projected := (checks.kinds formed.arguments).uses.projection _ _ use
+  have projected := (checks.kinds args).uses.projection _ _ use
     (pass.source.useBindings (sc := NameScope.of pr l3 p m file d) valid x.site a)
-  obtain ⟨b, hb⟩ := RootFields.substitute_exists ea kinds a projected
+  obtain ⟨b, hb⟩ := RootFields.substitute_exists kinds a projected
   refine ⟨x, hx, a, b, eq, ⟨ys, hy, ha⟩, .inr use, ?_, hb, ?_⟩
   · rw [eq]
     exact part
-  · rw [(ea.2.2.2.1 xs a b hb).2, part, eq]
+  · rw [(argumentSubstitution xs a b hb).2, part, eq]
     all_goals rfl
+
+/-- The first half of `RootFieldsConcrete`. -/
+theorem fieldProjection_of (ea : ExpandedArguments) (lr : LookupByRoleOnly)
+    (verdicts : ModuleVerdictSources) :
+    ∀ pr l3 sel p u, ModulesPass pr l3 sel p u → FieldProjection pr l3 p := by
+  intro pr l3 sel p u pass
+  exact L3.RootFields.projection lr pass (verdicts pr l3 sel p u pass).1.arguments
+    fun m hm file d hd => (ea.1 pr l3 p m hm
+      (moduleReportSources pr l3 sel p u pass m hm).2.inventory).2 file d hd
 
 /-- Field projection holds at open arguments. At a successful entry every
 layout descendant of a concrete root stays concrete and carries the

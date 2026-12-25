@@ -73,7 +73,8 @@ private theorem preserves (facts : MemberFacts c env J V den T m) (openEnd : m.e
     Lineage.Preserves c env m := by
   apply Lineage.preservesOfRows facts.faithful.stayLocal openEnd
   intro u v t turn mode pending run
-  exact turn.row facts (Lineage.controls c env openEnd) mode pending run
+  exact turn.row facts.faithful.stayLocal facts.faithful.sites facts.permitted
+    (Lineage.controls c env openEnd) mode pending run
 
 /-- An entry's strand of the launch is new at it: no member of the machine
 before the launch has that strand, whatever its key. The strand names the
@@ -268,12 +269,13 @@ theorem walkOf (ctx : JoinOrderInputs c env J V den T m y k st b ids n start aft
   have redirect : ch.reach.redirect = A ++ b.starter.reach.redirect := by
     simp [Strand.reach, chHolding, chRedirect]
   have names : Ordinary.CopyNames ch.reach := fun e mem => ((st0.strands ch chMem).copies e mem).2
+  have held := HeldLive.All.passed ctx.facts.faithful.counted ⟨pre, suffix⟩
   have walk := ChildWalk.runWalk (r := ch.reach) ctx.facts ctx.ready.wait.launch launch live states
     (fun t found => by
       rw [hch] at found
       cases found
       exact ⟨rfl, chMember, chPending⟩)
-    (ChildWalk.liveAt st0 chMem chDone) position.alone
+    held (ChildWalk.liveAt st0 held chMem chDone) position.alone
   exact ⟨ch, holding, ⟨A, redirect, copies, keys⟩, names, walk⟩
 
 /-- `ChildSources.own`: an access at a place the child's redirects give is
@@ -355,7 +357,7 @@ theorem cells (ctx : JoinOrderInputs c env J V den T m y k st b ids n start afte
       exact List.mem_append_left _ key
     rw [place]
     exact Ordinary.redirectedAway mem
-      (Ordinary.originalCell ctx.facts ctx.ready.wait.launch cl hcl) names
+      (Ordinary.originalCell ctx.facts.faithful.names ctx.ready.wait.launch cl hcl) names
   · exact (notOwn (by rw [place]; exact ChildWalk.ownCreated kind mine)).elim
 
 end ChildRun

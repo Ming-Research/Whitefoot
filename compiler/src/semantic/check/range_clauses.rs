@@ -200,6 +200,7 @@ impl Checker<'_, '_> {
             guards,
             conclusions,
             contract_reads: names.contract_reads.into_inner(),
+            carried: false,
         }))
     }
 
@@ -349,6 +350,7 @@ impl Checker<'_, '_> {
             guards: Vec::new(),
             conclusions: relation,
             contract_reads: names.contract_reads.into_inner(),
+            carried: false,
         }))
     }
 
@@ -672,15 +674,40 @@ impl Checker<'_, '_> {
                         write,
                         other,
                         other_write,
-                    } => (
-                        format!(
+                        unproved,
+                        steps,
+                    } => {
+                        let mut pair = format!(
                             "the write {} and the {} {} of another iteration",
                             spell(write),
                             if *other_write { "write" } else { "read" },
                             spell(other)
-                        ),
-                        "add `use` steps whose instances separate the two accesses, or remove `apart` to leave the loop sequential",
-                    ),
+                        );
+                        if unproved.is_empty() && steps.is_empty() {
+                            (
+                                pair,
+                                "add `use` steps whose instances separate the two accesses, or remove `apart` to leave the loop sequential",
+                            )
+                        } else {
+                            let named = unproved
+                                .iter()
+                                .map(spell)
+                                .chain(
+                                    steps
+                                        .iter()
+                                        .map(|step| format!("what {} requires", spell(step))),
+                                )
+                                .collect::<Vec<_>>();
+                            pair.push_str("; one iteration by itself does not prove ");
+                            pair.push_str(&named.join(", nor "));
+                            let repair = if steps.is_empty() {
+                                super::repairs::APART_UNPROVED_INVARIANT
+                            } else {
+                                super::repairs::APART_UNPROVED_REQUIREMENT
+                            };
+                            (pair, repair)
+                        }
+                    }
                     ApartFailure::Unplaced { access } => (
                         format!(
                             "{} reaches storage another iteration writes, at no one element",
@@ -703,6 +730,13 @@ impl Checker<'_, '_> {
                             spell(other)
                         ),
                         "give the certificate fewer accesses to separate: hoist reads that do not depend on the iteration out of the loop",
+                    ),
+                    ApartFailure::BodyCapacity { fact, ceiling } => (
+                        format!(
+                            "the proof of {} in one iteration by itself reached {ceiling}",
+                            spell(fact)
+                        ),
+                        super::repairs::APART_BODY_CAPACITY,
                     ),
                 };
                 (

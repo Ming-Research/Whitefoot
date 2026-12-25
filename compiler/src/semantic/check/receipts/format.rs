@@ -44,9 +44,16 @@ pub(in crate::semantic::check) struct ReceiptEvidence {
     pub(in crate::semantic::check) members: BTreeMap<ReceiptNodePath, ReceiptReliance>,
     /// [PAR-1] each planned separation's, in plan order.
     pub(in crate::semantic::check) separation_reliance: Vec<Option<ReceiptReliance>>,
+    /// [PAR-1] each planned separation's in the blocks around its pair's, in
+    /// plan order.
+    pub(in crate::semantic::check) separation_enclosing: Vec<Vec<ReceiptReliance>>,
     /// [PAR-2] each counted loop's body obligation that rests on another
     /// iteration.
     pub(in crate::semantic::check) iterations: BTreeMap<ReceiptNodePath, ReceiptIteration>,
+    /// [PAR-2] each planned separation's, by the loop whose iterations it
+    /// rests on, in plan order.
+    pub(in crate::semantic::check) separation_iterations:
+        Vec<BTreeMap<ReceiptNodePath, ReceiptIteration>>,
 }
 
 /// What one proof rests on in an earlier statement [PAR-1].
@@ -118,7 +125,7 @@ impl ReceiptCapture {
 }
 
 impl ProofReceipt {
-    pub(in crate::semantic::check) const HEADER: &'static [u8] = b"proof-receipt 5\n";
+    pub(in crate::semantic::check) const HEADER: &'static [u8] = b"proof-receipt 7\n";
 
     /// Every node path the receipt names.
     fn paths(&self) -> impl Iterator<Item = &ReceiptNodePath> {
@@ -128,7 +135,9 @@ impl ProofReceipt {
             separations: _,
             members,
             separation_reliance,
+            separation_enclosing,
             iterations,
+            separation_iterations,
         } = &self.evidence;
         self.operation_intervals
             .keys()
@@ -149,10 +158,22 @@ impl ProofReceipt {
                     .flatten()
                     .flat_map(ReceiptReliance::paths),
             )
-            .chain(iterations.keys())
-            .chain(iterations.values().flat_map(|iteration| {
-                std::iter::once(&iteration.obligation).chain(iteration.fact.as_ref())
-            }))
+            .chain(
+                separation_enclosing
+                    .iter()
+                    .flatten()
+                    .flat_map(ReceiptReliance::paths),
+            )
+            .chain(
+                std::iter::once(iterations)
+                    .chain(separation_iterations)
+                    .flatten()
+                    .flat_map(|(path, iteration)| {
+                        [path, &iteration.obligation]
+                            .into_iter()
+                            .chain(iteration.fact.as_ref())
+                    }),
+            )
     }
 
     pub(in crate::semantic::check) fn encode(&self) -> Option<Vec<u8>> {
@@ -166,7 +187,9 @@ impl ProofReceipt {
                     separations,
                     members,
                     separation_reliance,
+                    separation_enclosing,
                     iterations,
+                    separation_iterations,
                 },
         } = self;
         let spellings = self
@@ -258,11 +281,17 @@ impl ProofReceipt {
                 }
             }
         }
-        output.count(iterations.len())?;
-        for (path, ReceiptIteration { obligation, fact }) in iterations {
-            output.path(path)?;
-            output.path(obligation)?;
-            output.optional_path(fact.as_ref())?;
+        output.count(separation_enclosing.len())?;
+        for around in separation_enclosing {
+            output.count(around.len())?;
+            for reliance in around {
+                output.reliance(reliance)?;
+            }
+        }
+        output.iterations(iterations)?;
+        output.count(separation_iterations.len())?;
+        for iterations in separation_iterations {
+            output.iterations(iterations)?;
         }
         Some(output.bytes)
     }
@@ -357,16 +386,18 @@ impl ProofReceipt {
                 None
             });
         }
-        let mut iterations = BTreeMap::new();
+        let mut separation_enclosing = Vec::new();
         for _ in 0..input.u32()? {
-            let path = input.path()?;
-            let iteration = ReceiptIteration {
-                obligation: input.path()?,
-                fact: input.optional_path()?,
-            };
-            if iterations.insert(path, iteration).is_some() {
-                return None;
+            let mut around = Vec::new();
+            for _ in 0..input.u32()? {
+                around.push(input.reliance()?);
             }
+            separation_enclosing.push(around);
+        }
+        let iterations = input.iterations()?;
+        let mut separation_iterations = Vec::new();
+        for _ in 0..input.u32()? {
+            separation_iterations.push(input.iterations()?);
         }
         if !input.bytes.is_empty() {
             return None;
@@ -380,7 +411,9 @@ impl ProofReceipt {
                 separations,
                 members,
                 separation_reliance,
+                separation_enclosing,
                 iterations,
+                separation_iterations,
             },
         })
     }
@@ -431,6 +464,19 @@ impl ReceiptWriter {
         self.path(&reliance.statement)?;
         self.path(&reliance.obligation)?;
         self.optional_path(reliance.fact.as_ref())
+    }
+
+    fn iterations(
+        &mut self,
+        iterations: &BTreeMap<ReceiptNodePath, ReceiptIteration>,
+    ) -> Option<()> {
+        self.count(iterations.len())?;
+        for (path, ReceiptIteration { obligation, fact }) in iterations {
+            self.path(path)?;
+            self.path(obligation)?;
+            self.optional_path(fact.as_ref())?;
+        }
+        Some(())
     }
 
     fn capture(&mut self, capture: &ReceiptCapture) -> Option<()> {
@@ -531,6 +577,21 @@ impl<'a> ReceiptReader<'a> {
             obligation: self.path()?,
             fact: self.optional_path()?,
         })
+    }
+
+    fn iterations(&mut self) -> Option<BTreeMap<ReceiptNodePath, ReceiptIteration>> {
+        let mut iterations = BTreeMap::new();
+        for _ in 0..self.u32()? {
+            let path = self.path()?;
+            let iteration = ReceiptIteration {
+                obligation: self.path()?,
+                fact: self.optional_path()?,
+            };
+            if iterations.insert(path, iteration).is_some() {
+                return None;
+            }
+        }
+        Some(iterations)
     }
 
     fn capture(&mut self) -> Option<ReceiptCapture> {
@@ -659,6 +720,14 @@ mod tests {
                         fact: None,
                     }),
                 ],
+                separation_enclosing: vec![
+                    vec![ReceiptReliance {
+                        statement: path("operation item", &[1]),
+                        obligation: path("partition item", &[2]),
+                        fact: Some(path("operation item", &[1, 3])),
+                    }],
+                    Vec::new(),
+                ],
                 iterations: BTreeMap::from([(
                     path("loop item", &[3]),
                     ReceiptIteration {
@@ -666,6 +735,16 @@ mod tests {
                         fact: Some(path("loop item", &[3, 1])),
                     },
                 )]),
+                separation_iterations: vec![
+                    BTreeMap::from([(
+                        path("loop item", &[3]),
+                        ReceiptIteration {
+                            obligation: path("operation item", &[3, 5]),
+                            fact: None,
+                        },
+                    )]),
+                    BTreeMap::new(),
+                ],
             },
         }
     }
@@ -689,7 +768,7 @@ mod tests {
                 "{spelling} is written once"
             );
         }
-        assert!(ProofReceipt::decode(b"proof-receipt 4\n\0\0\0\0\0").is_none());
+        assert!(ProofReceipt::decode(b"proof-receipt 6\n\0\0\0\0\0").is_none());
         for end in 0..bytes.len() {
             assert!(ProofReceipt::decode(&bytes[..end]).is_none());
         }

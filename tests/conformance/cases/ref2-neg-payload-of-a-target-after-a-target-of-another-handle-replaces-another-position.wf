@@ -1,0 +1,22 @@
+fn call(one: &Shared<ConcurrentHashMap<Box<u64>>>, two: &Shared<ConcurrentHashMap<Box<u64>>>, first: &KeySet, second: &KeySet) -> result: u64 reads(first), reads(second), reads(one), reads(two) waits {
+  let seen = 0_u64;
+  atomic left = &one^[first^], right = &two^[second^] {
+    if 0_u64 < left^.len {
+      match left^[0_u64] {
+        Some(value: kept) => {
+          if 1_u64 < right^.len {
+            set right^[1_u64] = None<Box<u64>>();
+          }
+          set seen = kept^.inner;
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

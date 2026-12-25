@@ -41,7 +41,7 @@ A caller's failed proof names the callee, its withheld summary and its own faile
 - rejected: an agent proposed naming the callee only where no replay is needed, when its result is returned or bound by a `let`; the owner rejected it, because Firn's two real cases fail elsewhere, and a discarded replay that adds one hypothesis is not the re-run [DIAG-2] forbids.
 
 ### decision lost-subscript-facts-name-the-writing-call
-When a subscript bound lost its facts to calls on paths to it and putting the removed cells back on a copy discharges it, the repair names each call and offers the callee's `ensures` and its row.
+When putting back the cells that calls removed discharges a subscript bound, the repair names each call and offers the callee's `ensures`, and its row unless one entry stands for many joined paths.
 - replaced: Offering only the ordinary routes, with no call named, was on main; the owner changed it, because writers then guarded such accesses; in Snowghost's layout nine guards were needed only because a call's row removed the fact (data: `research/investigations/layout-friction/DESIGN.md`).
 - rejected: an agent proposed naming every earlier call whose row covers the measure, found from the source; the owner rejected it, because the bound may never have held before the call, as when the index is read from storage, so narrowing that row would change nothing.
 - rejected: an agent proposed walking the function again with the calls' kills of the measure suppressed; the owner rejected it, because putting the removed cells back on a copy of the failing state asks the same question at the one failing site without a second walk.

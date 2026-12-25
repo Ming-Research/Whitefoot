@@ -43,7 +43,11 @@ theorem resolveFnEq (pr : Params) (m : ModId) (f : FileId) (q : Modules.Path) :
 
 theorem callsOfEq (pr : Params) (i : Inst) :
     Modules.callsOf pr (withEntries p es) i = Modules.callsOf pr p i := by
-  simp only [Modules.callsOf, definitionOfEq, resolveFnEq]
+  have step (m : ModId) (f : FileId) :
+      Modules.stepOf pr (withEntries p es) m f i = Modules.stepOf pr p m f i := by
+    funext c
+    simp only [Modules.stepOf, resolveFnEq]
+  simp only [Modules.callsOf, definitionOfEq, step]
 
 theorem succsOfEq (pr : Params) (i : Inst) :
     Modules.succsOf pr (withEntries p es) i = Modules.succsOf pr p i := by
@@ -332,7 +336,7 @@ theorem instanceCheckEq (p : Program) (pr : Params) (l3 : L3Params)
   simp only [chapter6InstanceCheck, untypedEntries, instanceScopeEq, hi]
   cases L3.instanceScope pr l3 p.untyped i.fn with
   | none => rfl
-  | some src => simp only [Option.map_some, scDecl, constQuestionsEq, functionQuestionsAt]
+  | some src => simp only [Option.map_some, scDecl, constQuestionsEq, declarationQuestionsAt]
 
 /-! ## Nominal requests -/
 

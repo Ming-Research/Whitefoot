@@ -17,7 +17,7 @@ puts one conclusion of a statement to the machine.
 
 `lake exe runs` checks each case's record, its kind and the rule the model
 gives, against its case in the overlay `check-spec-next.py --overlay` writes
-(`Runs.lean`); the `#guard`s here check that the model gives each case the
+(`RunChecks/Ownership.lean`); the `#guard`s here check that the model gives each case the
 verdict its record states, that the header summaries of each case's bodies
 settle, and that the lowered code of each runs as the record says.
 -/
@@ -389,7 +389,7 @@ def setReleasesOld : Case where
 /-- `move holder.bytes` consumes the owner and leaves no part [WIN-3,
 PROV-7]. -/
 def fieldMove : Case where
-  id := some "type10-pos-owned-bytes-field"
+  id := some "type10-pos-owned-bytes-field-test-undecided"
   kind := "accept"
   oldRules := ["TYPE-10", "WIN-3"]
   modelRule := none
@@ -405,11 +405,11 @@ def fieldMove : Case where
       nd [retStatus 42] []] }] }
 
 /-- A write of `a[1]` keeps a reference to `a[1]` valid, and it reads the new
-content [REF-2]; SKELETON's F5, first half. -/
+content [REF-2]; SKELETON's F5, first half. The case is the ledger's, whose
+manifest twin also tests a value the basis decides [OP-5]. -/
 def contentWrite : Case where
-  id := some "ref2-pos-content-write-keeps-validity"
+  id := some "ref2-pos-content-write-keeps-validity-test-deleted"
   kind := "accept"
-  oldRules := ["REF-2", "REF-1", "SET-1"]
   modelRule := none
   low := { prog := [{
     locals := [("a", "Array<u64>", .own), ("p", "u64", .ref), ("seen", "u64", .own)],
@@ -1088,15 +1088,15 @@ def earlyExitProg : OwnProgram T := [{
 /-! ## Calls whose arguments are apart
 
 `RealizesProgram` requires every call and update to keep an argument that
-consumes its place apart from its other arguments, and every exchange to keep
-valid the reference its second operand goes through (`programArgsApart`, the
-parts of EFF-5's comparison and of OP-11's exclusion a run needs). Chapter 7
+consumes its place apart from its other arguments, the part of EFF-5's
+comparison a run needs, and every possible pair of an exchange's targets to be
+equal or disjoint, as OP-11 does (`programArgsApart`). Chapter 7
 alone accepts the two programs below, and EFF-5 refuses them; their runs read
 a place an argument consumed. `probeAncestorExchange` (`OwnershipProbes.lean`)
 is an exchange chapter 7 alone accepts and OP-11 refuses. -/
 
 /-- The accepted cases whose calls do not keep a consumed argument apart, or
-whose exchanges end the reference of their second operand. -/
+whose exchanges have a target that may be a proper ancestor of the other. -/
 def unapart : List String :=
   (cases.filter fun c => c.kind == "accept" && !programArgsApart cells c.low.pr c.low.prog).map
     fun c => c.id.getD "probe"
@@ -1190,15 +1190,12 @@ of their own activation (`tailArgsFromParams`), rows that cover what the
 bodies reach (`rowsCover`), calls that record their callees' substituted
 `writes` entries (`writesFromRows`), written entries kept apart from another
 parameter's (`refArgsApart`), distinct call bindings and no machine name
-declared or named (`namesFormed`), no descriptor word written by an assignment, an
-update or an exchange, nor bound to a reference variable or passed as a reference
-argument (`measuresKept`), and the named constants held
+declared or named (`namesFormed`), and the named constants held
 by the store the execution starts with (`constantsHeld`). -/
 def dischargedPremises (L : Lowered) (cells : TypeCells T := OwnFixture.cells) : List (String × Bool) :=
   [("callsTyped", callsTyped cells L.prog), ("tailArgsFromParams", tailArgsFromParams cells L.pr L.prog),
    ("rowsCover", rowsCover cells L.pr L.prog), ("writesFromRows", writesFromRows L.prog),
    ("refArgsApart", refArgsApart cells L.pr L.prog), ("namesFormed", namesFormed L.prog),
-   ("measuresKept", measuresKept cells L.pr L.prog),
    ("constantsHeld", constantsHeld cells L.prog (Machine.start L).store)]
 
 /-- The premises of `dischargedPremises` program `L` misses. -/

@@ -4,18 +4,16 @@ import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.RowSteps
 
 /-!
-# What a scope exit step writes (#1586)
+# What a row writes, for the other strands (#1586)
 
-A step of strand `s` that leaves scope executes the running frame's row and
-then emits the scope's end. The row writes only places under bindings of
-activations of `s` and under the state of objects `s` holds: a write to a
-binding of another activation lies under a place a `writes` entry selects
-below a reference parameter's entry target (`WritesUnderRow`), and the roots
-that target selects are the activation's accessible roots; a write to a
-shared object's state is admitted only for an object the strand holds
-[SHARE-2, SHARE-3]. So the store and the trace after the step differ from
-those before it only at roots another strand `t` reads (`StrandLocal.Readable`)
-where `t` holds none of what `s` holds.
+A row of strand `s` writes only places under bindings of activations of `s`
+and under the state of objects `s` holds: a write to a binding of another
+activation lies under a place a `writes` entry selects below a reference
+parameter's entry target (`WritesUnderRow`), and the roots that target selects
+are the activation's accessible roots; a write to a shared object's state is
+admitted only for an object the strand holds [SHARE-2, SHARE-3]. So the row
+changes the store and the trace only at roots that another strand `t`, which
+holds none of what `s` holds, does not read (`StrandLocal.Readable`).
 -/
 
 namespace Kernel
@@ -25,41 +23,7 @@ open StrandLocal
 
 variable {P : Type}
 
-theorem accesses_append (xs ys : List RowEvent) :
-    RowEvent.accesses (xs ++ ys) = RowEvent.accesses xs ++ RowEvent.accesses ys := by
-  simp [RowEvent.accesses]
-
-/-! ## Every write a row makes is admitted -/
-
-theorem row_admitted {r : StrandReach} {row : Row P} {initial final : Store} {evs : List RowEvent}
-    {ctl : Control P} (ok : execRow r row initial [] = .ok final evs ctl) :
-    ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → a.admitted r.writeHolding = true := by
-  refine execRow_induction r row initial final evs ctl ok
-    (fun _ acc => ∀ a ∈ RowEvent.accesses acc, a.kind ≠ .read → a.admitted r.writeHolding = true)
-    ?_ ?_
-  · intro a ha
-    simp [RowEvent.accesses] at ha
-  · intro row' s acc a added next t _ adv _ q0
-    intro a' ha' hk
-    rw [accesses_append, adv.one_access] at ha'
-    rcases List.mem_append.mp ha' with h | h
-    · exact q0 a' h hk
-    · have e : a' = a := List.mem_singleton.mp h
-      rw [e] at hk ⊢
-      cases adv with
-      | read ha _ _ => exact absurd (by rw [ha]) hk
-      | consume ha hd _ _ =>
-        unfold Access.defined at hd
-        simp only [Bool.and_eq_true] at hd
-        exact hd.2
-      | write ha hd _ =>
-        unfold Access.defined at hd
-        simp only [Bool.and_eq_true] at hd
-        exact hd.2
-      | claim ha hd _ _ _ =>
-        unfold Access.defined at hd
-        simp only [Bool.and_eq_true] at hd
-        exact hd.2
+/-! ## What a strand's write holdings are -/
 
 theorem writeHolding_mem {st : Strand P} (hw : st.within = []) {o : ObjId}
     (h : o ∈ st.reach.writeHolding) : o ∈ st.holding := by
@@ -149,7 +113,7 @@ theorem row_apart {r : StrandReach} {row : Row P} {initial final : Store} {evs :
   intro row' s acc a added next t _ adv exec q0
   obtain ⟨more, hm⟩ := own_execRow_extends r next t (acc ++ added) final evs ctl exec
   have hacc : a ∈ RowEvent.accesses evs := by
-    rw [hm, accesses_append, accesses_append, adv.one_access]
+    rw [hm, RowEvent.accesses_append, RowEvent.accesses_append, adv.one_access]
     exact List.mem_append.mpr (.inl (List.mem_append.mpr (.inr (List.mem_singleton_self a))))
   have hz : a.kind ≠ .read → ¬ Z a.place.root := hall a hacc
   have hstore : SameOn Z s t := by
@@ -165,7 +129,7 @@ theorem row_apart {r : StrandReach} {row : Row P} {initial final : Store} {evs :
     · exact hz
     · exact hz hk
 
-/-! ## The step of a scope exit -/
+/-! ## The events a row adds, and the roots it writes -/
 
 theorem noteClaims_trace : ∀ (accs : List Access) (m : Machine P), (m.noteClaims accs).trace = m.trace
   | [], _ => rfl
@@ -196,65 +160,7 @@ theorem afterRow_new (m : Machine P) (y : StrandId) (store : Store) (evs : List 
     obtain ⟨ev, hev, hk⟩ := List.mem_map.mp (h2 e he)
     exact ⟨ev, hev, hk.symm⟩
 
-theorem afterRow_record (m : Machine P) (y : StrandId) (store : Store) (evs : List RowEvent)
-    (hr : m.record = true) : (m.afterRow y store evs).record = true := by
-  unfold Machine.afterRow
-  rw [Machine.noteClaims_record, Machine.emit_record]
-  exact hr
-
-/-- The machine after a scope exit step: the store the row left, the trace the row's
-events and the scope's end extend, and the other strands as they were. -/
-theorem exit_step {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {s : StrandId}
-    {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
-    {es : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
-    (hend : m.ended = none) (hs : m.strand? s = some st) (hp : st.pending = [])
-    (hmode : st.mode = .run) (hfr : st.frames = f :: callers) (hrec : m.record = true)
-    (res : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.scopeExit es rs n))
-    (step : stepBy c env m s = some m') :
-    m'.store = store ∧ ∃ new : List Event,
-      m'.trace = (m.afterRow st.id store evs).trace ++ new.toArray ∧ ∀ e ∈ new, e.kind = .scopeEnd es := by
-  obtain ⟨u, e, hu⟩ := stepBy_next step
-  have eq : m' = commit u e := by
-    unfold stepBy at step
-    simp only [hu] at step
-    split at step
-    · exact (Option.some.inj step).symm
-    · cases step
-  subst eq
-  obtain ⟨_, ⟨st0, hs0, hc⟩, hex⟩ := stepStrand_next_shape hu
-  have e0 : st = st0 := Option.some.inj (hs.symm.trans hs0)
-  subst e0
-  rw [stepStrand_row hend hs hc hex hp hmode] at hu
-  unfold rowStep at hu
-  have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
-  rw [hreach] at hu
-  simp only [hfr, res] at hu
-  simp only [applyControl] at hu
-  split at hu
-  · cases hu
-    have hrec1 := afterRow_record m st.id store evs hrec
-    split
-    · refine ⟨?_, [], ?_, fun e he => by cases he⟩
-      · simp only [commit, Machine.setStrand]
-        rw [Machine.noteClaims_store, Machine.emit_store]
-      · simp only [commit, Machine.setStrand]
-        change (m.afterRow st.id store evs).trace = (m.afterRow st.id store evs).trace ++ #[]
-        simp
-    · obtain ⟨new, h1, h2⟩ := emit_new (m.afterRow st.id store evs) st.id [.scopeEnd es] hrec1
-      refine ⟨?_, new, ?_, fun e he => ?_⟩
-      · simp only [commit, Machine.setStrand]
-        change (Machine.emit (m.afterRow st.id store evs) st.id [.scopeEnd es]).store = store
-        rw [Machine.emit_store]
-        unfold Machine.afterRow
-        rw [Machine.noteClaims_store, Machine.emit_store]
-      · simp only [commit, Machine.setStrand]
-        exact h1
-      · have := h2 e he
-        simpa using this
-  · cases hu
-
-
-/-- Every write the row of a scope exit step makes lies outside the roots another
+/-- Every write a row makes lies outside the roots another
 strand `t`, which holds none of the objects the stepping strand holds, reads. -/
 theorem exit_writes_apart {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}

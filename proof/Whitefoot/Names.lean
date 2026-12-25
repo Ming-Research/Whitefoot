@@ -17,12 +17,13 @@ among the record's aliases, the module's inventory and the prelude; a
 qualified path goes to L13's `resolvePath`. A missing or inaccessible
 target is L13's, an accessible target of the wrong class the role's.
 The key that orders events is
-DIAG-4's (part L14), for which `Select` stands.
+DIAG-4's, which changes no verdict and for which `Select` stands.
 
 The PRE-1 records supply the constructors, built-in bounds and callable
-signatures for every module. `L3Params` supplies the operation names,
-results and heap classifications (part L5) and the effect-row subset
-judgment (EFF-2, part L6).
+signatures for every module. `L3Params` supplies the operation names and
+heap classifications (part L5) and the effect-row subset judgment (EFF-2,
+part L6). Typing takes an operation's result from the operation table
+(`opRowType`).
 -/
 
 namespace Kernel
@@ -187,10 +188,6 @@ structure L3Params where
   /-- The distinct dotless identifier spellings of the operation table's
   families, in the order of their first occurrence (OP-17, part L5). -/
   opNames : List String
-  /-- The result type of the operation row that an operation's spelling, its
-  written type arguments and its operands' types select (OP-7, OP-17, part
-  L5). -/
-  opResult : String → List Ty → List Ty → Option Ty := fun _ _ _ => none
   /-- The kind of the operation a prelude callable's spelling names, when it
   is a construction record [OP-13] or a row that grows a window [OP-10]
   (part L5): its calls are operations to part L13's heap judgment. -/
@@ -685,7 +682,7 @@ directly contains its carrier; one class; its role ordinal, its place among
 its owner's roles ordered by their carriers' coordinates and, at one
 coordinate, by class; and its subtoken ordinal, zero for a complete carrier
 and from one for the suffix that names T in a generic numeric literal,
-whose coordinate is the suffix's bytes. Its key is DIAG-4's (part L14),
+whose coordinate is the suffix's bytes. Its key is DIAG-4's event key,
 read from these; part L2's derivation gives the owner and the coordinate,
 which the view carries as the site of what a role is written in. -/
 structure RoleEvent where

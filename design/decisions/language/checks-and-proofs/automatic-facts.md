@@ -13,6 +13,7 @@ Every integer operation row but a conversion gives the value it binds the interv
 - rejected: an agent proposed closed intervals without relations to the operands; the owner rejected it, because five sweep idioms bound a result by another term, such as a clamp to a runtime length (data: `research/investigations/automatic-operation-facts/DESIGN.md`).
 - rejected: an agent proposed the difference interval of every result against every operand; the owner rejected it, because no idiom needs a relation beyond order and offset, and each further relation adds closure work.
 - rejected: an agent proposed exact affine images for wrap forms that cannot wrap, saturating forms that cannot saturate and shifts that lose no bits; the owner rejected it, because the exact row already states that identity, and only it says that no overflow occurs.
+- rejected: an agent proposed letting an operand's interval read facts about every element; the overseer rejected it for the owner, because every interval takes longer to compute and the rule grows, while an `invariant` for each factor is accepted.
 
 ### decision range-endpoints-through-contracts
 A range endpoint reaches the caller only through the callee's ordinary requires and ensures, for Whitefoot bodies and linked definitions alike, by the same contract formation and result routes.
@@ -80,6 +81,10 @@ Each outcome's conditional numeric facts use the existing weakest-bound join and
 - rejected: an agent proposed exact-template intersection, or identical written bounds required at a conditional-value join; the owner rejected it, because the existing difference-bound join already keeps the weakest common bound without a new inference family.
 - rejected: an agent proposed branch-history enumeration, or a work budget that selects acceptance; the owner rejected it, because the finite rules keep common weaker consequences without correlating independent guards or equating different iterations.
 
+### decision type-ranges-give-joins-no-form
+In the draft, the range of a value's type gives a join no candidate bound, so the join keeps the tighter bound its arms prove.
+- replaced: the Lean model taking a type's range as a fact of the fork was on main; the overseer changed it for the owner, because the join then kept `x <= 255` and lost the tighter `x <= 7` its arms proved.
+
 ### decision offset-disequalities-in-l0
 L0 stores an offset disequality between two terms and tightens a bound at its excluded constant in either direction, with the same support, snapshot and join rules as a zero-offset one.
 - replaced: keeping constant disequalities outside L0 was on main; the owner changed it, because the false edge of an equality sentinel test then cannot tighten the loop's upper bound, which its increment needs.
@@ -119,3 +124,17 @@ Growing a boxed Slots or Paged window keeps facts supported by its length and fi
 - rejected: an agent proposed per-element equality postconditions for growth; the owner rejected it, because element types that cannot be compared and enum payload fields still need their facts kept.
 - rejected: an agent proposed an effect row for growth that writes only the capacity; the owner rejected it, because parallel element reads could then overlap the relocation that frees their block.
 - rejected: an agent proposed proving filled-element facts again in a loop after growth; the owner rejected it, because it hides the language gap and adds writer work for values that did not change.
+
+### decision unchanged-places-survive-row-calls
+In the draft, a step changes the places it writes, except those whose value an operation table row's cells give as unchanged, and a loop header keeps every other place as straight-line code does.
+- rejected: an agent proposed a loop header rule for growth alone; the overseer rejected it for the owner, because it is a special case for two functions and leaves the same gap at a ring's front rows.
+
+### decision table-calls-give-their-rows-values
+In the draft, a table row's call gives its written places and result what its cells give, an exchange gives each place the other's old value, and the rest is unknown unless a construction gives it.
+- replaced: giving every place a table call writes, and its result, an unknown value, in the draft, was on main; the overseer changed it for the owner, because programs whose moved value keeps its known facts would be refused, against the draft's expected verdicts.
+- rejected: an agent proposed naming only whole moved values: an exchange's two, a placed argument and a taken element; the overseer rejected it for the owner, because shifted and appended elements would stay unknown and the rule would read as special cases for a few operations.
+
+### decision a-type-with-no-variant-gives-no-range-fact
+In the draft, an enum may declare no variant, and a value of such a type gives no range fact, so an equality of two such values proves nothing.
+- rejected: an agent proposed refusing the declaration, so that every enum has a variant; the overseer rejected it for the owner, because both grammars, the compiler, the Lean model and the manual would change, and `Result<u64, Never>` could not be written.
+- rejected: an agent proposed an empty range that proves everything where such a value is held; the overseer rejected it for the owner, because the Lean model would have to prove that no such value can be made, and the active compiler's verdict differs.

@@ -20,9 +20,10 @@ def readKeyBytes : List Place → (Prelude.MapKey → Row P) → Row P
       | none => .outside "a key element must be a byte"
     | _ => .outside "a key element must be owned"
 
--- spec PRE-1 ceeb7ea59a9e33a2
-/-- A byte-key subscript captures the key's value. A later change to
-the byte source leaves the reference at its original place. -/
+-- spec PRE-1 55d6688b3ba9e87f
+-- spec OP-4 793310626ac4556f
+/-- A byte-key subscript reads the key's bytes and captures their value. A
+later change to the byte source leaves the reference at its original place. -/
 def mapEntry (map bytes : Held) (k : Held → Row P) : Row P :=
   match map, bytes with
   | .ref p deps, .range _ ps _ =>
@@ -38,8 +39,9 @@ def readKeySet (q : Place) (k : Prelude.KeySet → Row P) : Row P :=
       | none => .outside "the selecting key set is malformed"
     | _ => .outside "the selector must name a key set"
 
--- spec PRE-1 ceeb7ea59a9e33a2
-/-- The second operand names the resolved selecting set. Capture that
+-- spec PRE-1 55d6688b3ba9e87f
+-- spec OP-4 793310626ac4556f
+/-- The second operand names the resolved selecting set, which is read. Capture that
 place even for an empty selection, including dependencies of both paths. -/
 def mapEntries (map selector : Held) (k : Held → Row P) : Row P :=
   match map, selector with
@@ -70,7 +72,7 @@ def keySetInsert (input : Prelude.MapInputs) (target bytes : Held) (k : Nat → 
       | none => .outside "invalid storage report for insertion"
   | _, _ => .outside "insertion needs a key set and a byte range"
 
-private def writeBytes : List Place → Prelude.MapKey → Row P → Row P
+def writeBytes : List Place → Prelude.MapKey → Row P → Row P
   | _, [], next => next
   | p :: ps, b :: bs, next =>
     .write p (.owned (.int 8 false (Int.ofNat b.val))) (writeBytes ps bs next)

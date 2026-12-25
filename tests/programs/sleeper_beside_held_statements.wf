@@ -1,0 +1,250 @@
+alias Clock = std::time::Clock;
+alias ExitStatus = std::process::ExitStatus;
+alias Inputs = std::process::Inputs;
+alias Instant = std::time::Instant;
+alias exit_status = std::process::exit_status;
+alias instant_after = std::time::instant_after;
+alias instant_reached = std::time::instant_reached;
+alias nanoseconds_from = std::time::nanoseconds_from;
+alias now = std::time::now;
+
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+struct Wake {
+  late: u64;
+  woken: u64;
+}
+
+fn compute(clock: &Clock, stop: &DecisionCell, limit: Instant) -> result: unit reads(stop), writes(clock) {
+  doc "Computes without waiting until stop is decided or limit has passed.";
+  let open = Open();
+  let state = 1_u64;
+  loop @run {
+    for @batch (turn in 0_u64..65536_u64) {
+      let scaled = state *wrap 6364136223846793005_u64;
+      set state = scaled +wrap 1442695040888963407_u64;
+    }
+    let verdict = decision_cell_read(cell: stop);
+    if verdict != open {
+      break @run;
+    }
+    let at = now(clock: clock);
+    if instant_reached(deadline: limit, instant: at) {
+      break @run;
+    }
+  }
+  return unit;
+}
+
+fn hold_entry(map: Shared<ConcurrentHashMap<u64>>, clock: Clock, begun: DecisionCell, stop: DecisionCell, limit: Instant) -> result: unit pure waits {
+  doc "Computes inside a statement on one map entry, which it writes before and after.";
+  let key = &names[0_u64..1_u64];
+  atomic slot = &map[key] {
+    set slot^ = Some<u64>(value: 1_u64);
+    let entered = claim_written(cell: &begun);
+    compute(clock: &clock, stop: &stop, limit: limit);
+    set slot^ = Some<u64>(value: 2_u64);
+  }
+  return unit;
+}
+
+fn hold_object(target: Shared<u64>, clock: Clock, begun: DecisionCell, stop: DecisionCell, limit: Instant) -> result: unit pure waits {
+  doc "Computes inside a statement on one object, which it writes before and after.";
+  atomic count = &target {
+    set count^ = count^ +wrap 1_u64;
+    let entered = claim_written(cell: &begun);
+    compute(clock: &clock, stop: &stop, limit: limit);
+    set count^ = count^ +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn add_entry(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  let key = &names[0_u64..1_u64];
+  atomic slot = &map[key] {
+    set slot^ = Some<u64>(value: 3_u64);
+  }
+  return unit;
+}
+
+fn add_others(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  doc "Adds 64 keys that no computing block holds, one statement each, so that the map's table must move.";
+  let bytes = array_filled::<u8, 65>(value: 0_u8);
+  for @fill (at in 1_u64..65_u64) {
+    let key = &bytes[0_u64..at];
+    atomic slot = &map[key] {
+      set slot^ = Some<u64>(value: at);
+    }
+  }
+  return unit;
+}
+
+fn add_entries(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  let free = &names[1_u64..2_u64];
+  let taken = &names[0_u64..1_u64];
+  let keys = key_set_new(capacity: 2_u64);
+  key_set_insert(keys: &keys, key: free);
+  key_set_insert(keys: &keys, key: taken);
+  atomic slots = &map[keys] {
+    for @each (index in 0_u64..slots^.len) {
+      set slots^[index] = Some<u64>(value: 3_u64);
+    }
+  }
+  return unit;
+}
+
+fn count_entries(map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  let count = 0_u64;
+  atomic all = &map {
+    set count = map_count::<u64>(map: all);
+  }
+  return unit;
+}
+
+fn add_object(target: Shared<u64>) -> result: unit pure waits {
+  atomic count = &target {
+    set count^ = count^ +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn add_pair(first: Shared<u64>, second: Shared<u64>) -> result: unit pure waits {
+  atomic left = &first, right = &second {
+    set left^ = left^ +wrap 1_u64;
+    set right^ = right^ +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn sleep_and_record(clock: Clock, due: Instant, wake: Shared<Wake>, stop: DecisionCell) -> result: unit pure waits {
+  doc "Sleeps until due, records how many nanoseconds late its first step after that is, and decides stop so that the computation ends.";
+  let never = std::time::cancel_never();
+  let slept = std::time::sleep_until(deadline: due, cancel: &never);
+  std::time::close_cancel_watch(watch: move never);
+  let first = now(clock: &clock);
+  let late = nanoseconds_from(earlier: due, later: first);
+  atomic record = &wake {
+    set record^.late = late;
+    set record^.woken = 1_u64;
+  }
+  let winner = claim_written(cell: &stop);
+  return unit;
+}
+
+fn run(shape: u64, drivers: u64, clock: &Clock, wake: &Shared<Wake>) -> result: u64 reads(wake), writes(clock) waits {
+  doc "Starts one context that computes for up to two seconds inside a statement. Once that statement has begun, starts a sleeper due in 50 ms and then more contexts than the runtime has threads for, each of which begins a statement that needs what the computing one holds, or in shape 5 adds other keys to the map whose entry it holds. Returns once every one of them has completed: 0, or 1 when the computing statement had not begun in time.";
+  let stop = decision_cell_new();
+  let begun = decision_cell_new();
+  let low = shared_new::<u64>(value: 0_u64);
+  let target = shared_new::<u64>(value: 0_u64);
+  let high = shared_new::<u64>(value: 0_u64);
+  let map = shared_map_new::<u64>(capacity: 4_u64);
+  let origin = now(clock: clock);
+  let limit = instant_after(instant: origin, nanoseconds: 2000000000_u64);
+  let holder_clock = std::time::clock_share(clock: clock);
+  let holder_begun = decision_cell_share(cell: &begun);
+  let holder_stop = decision_cell_share(cell: &stop);
+  let entry_held = shape != 1_u64;
+  if shape == 2_u64 {
+    set entry_held = False();
+  }
+  if entry_held {
+    let holder_map = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
+    spawn hold_entry(map: move holder_map, clock: move holder_clock, begun: move holder_begun, stop: move holder_stop, limit: limit);
+  } else {
+    let holder_object = shared_share::<u64>(shared: &target);
+    spawn hold_object(target: move holder_object, clock: move holder_clock, begun: move holder_begun, stop: move holder_stop, limit: limit);
+  }
+  let settled = instant_after(instant: origin, nanoseconds: 50000000_u64);
+  let never = std::time::cancel_never();
+  let slept = std::time::sleep_until(deadline: settled, cancel: &never);
+  std::time::close_cancel_watch(watch: move never);
+  let written = Written();
+  let entered = decision_cell_read(cell: &begun);
+  if entered != written {
+    let abandoned = claim_written(cell: &stop);
+    return 1_u64;
+  }
+  let started = now(clock: clock);
+  let due = instant_after(instant: started, nanoseconds: 50000000_u64);
+  let sleeper_clock = std::time::clock_share(clock: clock);
+  let sleeper_wake = shared_share::<Wake>(shared: wake);
+  let sleeper_stop = decision_cell_share(cell: &stop);
+  spawn sleep_and_record(clock: move sleeper_clock, due: due, wake: move sleeper_wake, stop: move sleeper_stop);
+  for @waiters (index in 0_u64..drivers) {
+    for @each (turn in 0_u64..2_u64) {
+      if shape == 0_u64 {
+        let first_map = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
+        spawn add_entry(map: move first_map);
+        let second_map = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
+        spawn add_entry(map: move second_map);
+      } else if shape == 1_u64 {
+        let first_low = shared_share::<u64>(shared: &low);
+        let first_held = shared_share::<u64>(shared: &target);
+        spawn add_pair(first: move first_low, second: move first_held);
+        let second_held = shared_share::<u64>(shared: &target);
+        let second_high = shared_share::<u64>(shared: &high);
+        spawn add_pair(first: move second_held, second: move second_high);
+      } else if shape == 3_u64 {
+        let first_set = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
+        spawn add_entries(map: move first_set);
+        let second_set = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
+        spawn add_entries(map: move second_set);
+      } else if shape == 4_u64 {
+        let first_whole = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
+        spawn count_entries(map: move first_whole);
+        let second_whole = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
+        spawn count_entries(map: move second_whole);
+      } else if shape == 5_u64 {
+        let first_others = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
+        spawn add_others(map: move first_others);
+        let second_others = shared_share::<ConcurrentHashMap<u64>>(shared: &map);
+        spawn add_others(map: move second_others);
+      } else {
+        let first_only = shared_share::<u64>(shared: &target);
+        spawn add_object(target: move first_only);
+        let second_only = shared_share::<u64>(shared: &target);
+        spawn add_object(target: move second_only);
+      }
+    }
+  }
+  return 0_u64;
+}
+
+fn main(inputs: Inputs) -> status: ExitStatus pure waits {
+  doc "Runs one shape, chosen by the number of arguments: a held map entry with none, a held object that other statements need beside another object with one, a held object alone with two, a held map entry that other statements need among a key set's with three or with the whole map with four, and a held map entry beside statements that add other keys to its map with five. The exit status is the sleeper's lateness in milliseconds, 250 for 250 ms or more, and 251 for a run whose computing statement had not begun in time. One context computes and the others wait at their statements or for the clock, so the sleeper is on time at every driver count where each waiting statement gives its thread back.";
+  let Inputs(args: args, drivers: drivers, cwd: cwd_directory, handles: handles, clock: clock, ..) = move inputs;
+  let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
+  std::fs::close_directory_write(factory: &handles, directory: move cwd_write);
+  std::fs::close_directory(factory: &handles, directory: move cwd);
+  let arguments = std::text::args_count(args: &args);
+  let shape = arguments -wrap 1_u64;
+  let start = Wake(late: 0_u64, woken: 0_u64);
+  let wake = shared_new::<Wake>(value: start);
+  let problem = run(shape: shape, drivers: drivers, clock: &clock, wake: &wake);
+  if problem != 0_u64 {
+    return exit_status(code: 251_u8);
+  }
+  let woken = 0_u64;
+  let late = 0_u64;
+  atomic record = &wake {
+    set woken = record^.woken;
+    set late = record^.late;
+  }
+  if woken == 0_u64 {
+    return exit_status(code: 250_u8);
+  }
+  let millis = late / 1000000_u64;
+  if millis >= 250_u64 {
+    return exit_status(code: 250_u8);
+  }
+  let narrowed = cvt.checked::<u64, u8>(millis);
+  match narrowed {
+    Ok(value: small) => {
+      return exit_status(code: small);
+    }
+    Err(error: overflowed) => {
+      return exit_status(code: 250_u8);
+    }
+  }
+}

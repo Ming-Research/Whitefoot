@@ -19,6 +19,10 @@ the change was merged (item 806).
   repository's cache, which has a cap of 10 GB and evicts the least recently used entry, so the entry the others
   restore from would be evicted by the churn. A saving rule of one entry per change of `main` keeps the set small, and
   a run rebuilds its own difference from `main`.
+- The rule above has since changed. The keep step `Name the build to keep` in `.github/workflows/proof.yml` no longer
+  tests whether an engine request started the run: a run on `main` whose formal build passed keeps its build under its
+  tree's key (`.github/proof-sources.pl`, `keep`), unless the restored entry already holds that tree's passed build. The
+  step runs only where `github.ref == 'refs/heads/main'`, so every other run still restores and never saves.
 - The build stage runs under the label `proof-build-cached` when a directory was restored and `proof-build` when not
   (`WHITEFOOT_PROOF_CACHE`, `.github/proof-check.sh`), each with its own row in `.github/time-budgets.txt`.
 - A run that restored a directory first deletes the built files of every module that has no source file any more, so
@@ -835,6 +839,22 @@ Both builds passed. The baseline build relinked 221 module plugins. The
 candidate spent 1.230 s more on cleanup and 2.410 s less on the build. The sum
 of the three phases fell by 1.280 s in this run. The sample covers an exact
 cache hit on one runner, with the baseline run first.
+
+## The present policy (item 1820, 2026-12-23)
+
+[Where a Lean check starts](lean-build-starts.md) has the comparison this rests
+on. An entry is named by the runner's system, the hash of the toolchain and
+lakefile and the Git tree of `proof/`, so that it can be found from any commit.
+A check starts from the entry of its commit's history whose modules to rebuild
+last took the least time, or from one of main's history where it has none.
+`proof.yml` keeps each passed build of a run on main's ref, the engine's check
+before a merge included. `fast.yml` keeps its cold and wide builds, and of a
+failed one the modules it finished. Formal checks start only from builds of
+`proof.yml`. The repository's cache limit is 30 GB, raised from GitHub's free
+10 GB on 2026-12-23. It needs a budget for the space above 10 GB, since GitHub
+makes the cache read-only once the budget is spent. The organization's Actions
+budget is 5 USD a month and stops use beyond it. The policies in the sections above and below are the
+earlier ones.
 
 ## A fast build shared within one work
 

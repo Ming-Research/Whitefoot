@@ -1,0 +1,25 @@
+fn call(store: &Shared<ConcurrentHashMap<Box<u64>>>, first: &KeySet, second: &KeySet) -> result: u64 reads(store), reads(first), reads(second) waits {
+  doc "Two key sets select entries of the one map a statement holds, and may hold one key at different indices.";
+  let seen = 0_u64;
+  atomic t = &store^ {
+    let left = &t^[first^];
+    let right = &t^[second^];
+    if 0_u64 < left^.len {
+      match left^[0_u64] {
+        Some(value: kept) => {
+          if 1_u64 < right^.len {
+            set right^[1_u64] = None<Box<u64>>();
+          }
+          set seen = kept^.inner;
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

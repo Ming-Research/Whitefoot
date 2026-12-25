@@ -1,0 +1,13 @@
+fn probe(source: &Slots<u64, 8>, table: &[u64]) -> result: u64 reads(source), reads(table) contract {
+  requires 1_u64 <= source^.len;
+  requires source^.len <= table^.len;
+} {
+  let n = source^.len;
+  let part = &table^[0_u64..n];
+  let last = n - 1_u64;
+  return part^[last];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

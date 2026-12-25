@@ -67,6 +67,7 @@ def firstCaseRelSetting : RelSetting where
   sameTy := MT.agrees
   named s := (intSuffixes.find? (·.1 == s)).map fun (_, bits, signed) => MT.owned (.int bits signed)
   int b s := MT.owned (.int b s)
+  float w := some (MT.owned (.float w))
   isInteger t :=
     match t with
     | .owned (.int ..) => true
@@ -108,7 +109,7 @@ def firstCaseRelSetting : RelSetting where
   rowQuery := opRowQuery
   rowValue r targs tys vs :=
     match targs.mapM MT.ownedTy?, tys.mapM MT.ownedTy? with
-    | some ts, some us => opRowValue NanRule.canonical r ts us vs
+    | some ts, some us => opRowValue r ts us vs
     | _, _ => none
   constant _ := none
   Carried := Unit
@@ -123,6 +124,7 @@ def firstCaseStateSetting : StateSetting :=
     rowCmp := cmpOfRow
     rowTruth := truthOfRow
     rowFacts := exactRowFacts
+    commutes := exactRowCommutes
     apply := fun r ws =>
       let (row, targs) := rowKeyParts r
       (firstCaseParams.operation row targs ws).toOption
@@ -133,7 +135,10 @@ def firstCaseStateSetting : StateSetting :=
     component := fun f => [f]
     carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
     theoryContra := fun _ => false
-    theorySup := fun _ _ => none }
+    theorySup := fun _ _ => none
+    -- No type of the first case has a field, a payload field or a `Box`'s content.
+    partSteps := fun _ => []
+    partDepth := 0 }
 
 /-- The integer a term of a state is where it is a constant: a literal, a
 value that is one, or a name the source reads, or a root, whose version
@@ -206,13 +211,16 @@ def firstCaseParamTys (src : Source) (name : String) : List (String × MT × Boo
       | _ => none
   | none => []
 
-/-- A function's result: its binder and type. -/
+/-- The one result of a function: its binder and type. A function of several
+results has none, as a call of it gives a list, which is no type here. -/
 def firstCaseResult (src : Source) (name : String) : Option (String × Ty) :=
   (firstCaseDecl src name).bind fun d =>
-    ((d.kids.filter (·.prod == "result_binding")).filterMap fun r =>
+    match d.kids.filter (·.prod == "result_binding") with
+    | [r] =>
       match r.kids with
       | .leaf x :: rest => (firstCaseTypeAmong rest).map (x.text, ·)
-      | _ => none).head?
+      | _ => none
+    | _ => none
 
 /-- The type of a literal's value. -/
 def firstCaseLitTy : Owned → Option MT
@@ -269,7 +277,7 @@ def firstCaseAtomTy (env : List (String × MT)) (a : Tree) : Option MT :=
 
 /-- The type of an expression of a source, given the bindings in scope by
 source name; calls resolve under the rows' parameters `prm`. -/
-def firstCaseExprTyIn (prm : Params) (src : Source) (env : List (String × MT)) (e : Tree) : Option MT :=
+def firstCaseExprTyIn (prm : RowParams) (src : Source) (env : List (String × MT)) (e : Tree) : Option MT :=
   match e.kids with
   | [a, .node "infix_tail" [op, _]] =>
     if op.prod == "compare_op" then some (MT.owned Ty.bool) else firstCaseAtomTy env a
@@ -308,10 +316,11 @@ def firstCaseRefOf : MT → Option MT
   | .ref _ | .unread _ => none
 
 /-- The type of each binding of a function, by its root: its parameters,
-then, statement by statement, each `let`'s initializer's type, a counted
+then, statement by statement, each `let`'s initializer's type, or that of the
+first expression delivered to it, a counted
 loop's binder and captures the lower endpoint's, and an atomic statement's
 binding a reference to its handle's state. -/
-def firstCaseBindings (prm : Params) (src : Source) (f : SourceFn) : List (String × MT) :=
+def firstCaseBindings (prm : RowParams) (src : Source) (f : SourceFn) : List (String × MT) :=
   let params := (firstCaseParamTys src f.name).map fun (x, t, _) => (x, t)
   let depth := (f.body.map (·.tokens.length)).sum + 1
   (positionsIn depth f.body []).foldl (init := params) fun acc pos =>
@@ -326,13 +335,17 @@ def firstCaseBindings (prm : Params) (src : Source) (f : SourceFn) : List (Strin
           | some t => (binderName x.text pos, t) :: acc
           | none => acc
         | _, _ => acc
+      else if s.prod == "give_stmt" then
+        match enclosingInit f.body pos, (s.kids.find? (·.prod == "expr")).bind (firstCaseExprTyIn prm src env) with
+        | some (q, x), some t => if (List.lookup (binderName x q) acc).isSome then acc else (binderName x q, t) :: acc
+        | _, _ => acc
       else if s.prod == "for_stmt" then
         match (s.kids.find? (·.prod == "for_binding")).map fun (b : Tree) => b.kids.filter (·.prod == "atom") with
         | some (lo :: _) =>
           match firstCaseAtomTy env lo with
           | some t =>
             (bindsIn s 0).map (fun x => (binderName x (pos ++ [0]), t)) ++
-              [(binderName "%lower" pos, t), (binderName "%upper" pos, t)] ++ acc
+              [(hiddenName "lower" pos, t), (hiddenName "upper" pos, t)] ++ acc
           | none => acc
         | _ => acc
       else if s.prod == "atomic_stmt" then
@@ -346,14 +359,14 @@ def firstCaseBindings (prm : Params) (src : Source) (f : SourceFn) : List (Strin
     | none => acc
 
 /-- The type of an expression at a position of a function of a source. -/
-def firstCaseExprTy (prm : Params) (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
+def firstCaseExprTy (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
   let tys := firstCaseBindings prm src f
   firstCaseExprTyIn prm src ((scopeAt f pos).filterMap fun (n, b) => (List.lookup b tys).map (n, ·)) e
 
 /-- What the symbolic code of a source of the first case's kind reads of
 typing and of its declarations, its calls resolving under the rows'
 parameters `prm`: the first case's and each of its division variants'. -/
-def stateParamsOf (prm : Params) (src : Source) : SourceStateParams firstCaseStateSetting where
+def stateParamsOf (prm : RowParams) (src : Source) : SourceStateParams firstCaseStateSetting where
   entry f := some { fn := f.name, params := firstCaseParamTys src f.name,
                     contract := { params := f.params, result := ((firstCaseResult src f.name).map Prod.fst).getD "",
                                   requires := [], ensures := [] },
@@ -365,6 +378,7 @@ def stateParamsOf (prm : Params) (src : Source) : SourceStateParams firstCaseSta
   stateOf := firstCaseStateOf
   headerInvariants _ _ := []
   localInvariant _ _ := none
+  rowReading st r args := (readOccurrence MT.ownedTy? st r args).map (.occurrence (Inventory.of []) [])
 
 /-- The first case's symbolic code: part L8's code of its source under the
 rows' parameters. -/

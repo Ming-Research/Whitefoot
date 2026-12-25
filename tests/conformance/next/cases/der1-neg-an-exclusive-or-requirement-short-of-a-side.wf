@@ -1,0 +1,37 @@
+fn need_left(a: u64, b: u64, c: u64) -> result: unit pure contract {
+  define one = a == 1_u64;
+  define two = b == 1_u64;
+  define three = c == 1_u64;
+  define pair = bxor(one, two);
+  define all = bxor(pair, three);
+  requires all;
+} {
+  return unit;
+}
+
+fn need_right(a: u64, b: u64, c: u64) -> result: unit pure contract {
+  define one = a == 1_u64;
+  define two = b == 1_u64;
+  define three = c == 1_u64;
+  define pair = bxor(two, three);
+  define all = bxor(one, pair);
+  requires all;
+} {
+  return unit;
+}
+
+fn probe(a: u64, b: u64, c: u64) -> result: unit pure contract {
+  define one = a == 1_u64;
+  define two = b == 1_u64;
+  define three = c == 1_u64;
+  requires bxor(one, two);
+} {
+  doc "Only two of the three sides are related.";
+  need_left(a: a, b: b, c: c);
+  need_right(a: a, b: b, c: c);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

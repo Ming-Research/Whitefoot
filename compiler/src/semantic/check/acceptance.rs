@@ -12,12 +12,12 @@ use crate::semantic::check::TypeContext;
 use crate::syntax::NodeId;
 use crate::{
     NodePath, Production, SemanticCompilerFailure, SemanticIssue, SemanticIssueKind,
-    SemanticLocation, SemanticRule, StaticObligationDisposition,
+    SemanticLocation, SemanticRule, StaticObligationDisposition, UnsupportedSemanticFeature,
 };
 
 use super::super::entailment::{
     CallGoalDisposition, FunctionEntailment, ObligationFamily, PostconditionDisposition,
-    RangeEndpointReading, SourceProofCertificateFailure, TermRead,
+    RangeEndpointReading, SourceProofCertificateFailure, TermRead, separation_form,
 };
 use super::super::goal::{GoalExpression, GoalOperation};
 use super::super::model::{CheckedFunction, CheckedNumericType, FunctionId};
@@ -218,6 +218,7 @@ impl<'unit> DeclarationInventory<'unit> {
             kind: SemanticIssueKind::RedundantCondition {
                 residual: outcome.residual.clone(),
                 decided: if decided { "True" } else { "False" }.to_owned(),
+                disposition: None,
                 facts: outcome.facts.clone(),
                 mechanical_fix: format!("{repair}{facts}"),
             },
@@ -459,9 +460,10 @@ impl<'unit> TypeContext<'unit> {
     /// their rule's rank; the relations of FN-9, decided at the exits, follow
     /// in source order. A record left unanswered while another is answered
     /// undischarged is that failure's consequence: the engine stops judging
-    /// what a failed obligation guards. Unanswered records alone, or a
-    /// judgment answering none, are the checker and the engine disagreeing,
-    /// and the function is not accepted.
+    /// what a failed obligation guards. Where the range walk then proved that
+    /// obligation, a record it guards is an unsupported form. Unanswered
+    /// records alone, or a judgment answering none, are the checker and the
+    /// engine disagreeing, and the function is not accepted.
     ///
     /// This is the active checker's verdict under either rule set: a bodyless
     /// [FN-4] query and the replay of a callee's rejection read it.
@@ -470,20 +472,20 @@ impl<'unit> TypeContext<'unit> {
     }
 
     /// The verdict of a function the analysis judged, after the range walk
-    /// judged `discharged` and `inconclusive`: under the draft's rules the
+    /// gave `range`, `functions` being the program's by id: under the draft's rules the
     /// new checker's where it decides the function, and otherwise the
     /// active checker's [`Self::entailment_rejection`], to which the new
     /// checker adds a postcondition it finds no exit selects [REL-5].
     pub(super) fn entailment_rejection_after_range(
         &self,
         function: &CheckedFunction,
-        discharged: &[usize],
-        inconclusive: &[usize],
+        functions: &[&CheckedFunction],
+        range: &crate::semantic::range_judgment::RangeJudgment,
     ) -> Result<(), CheckStop> {
-        if let Some(verdict) = self.draft_verdict(function, discharged, inconclusive) {
+        if let Some(verdict) = self.draft_verdict(function, functions, range) {
             return verdict;
         }
-        self.active_rejection(function, discharged, inconclusive)
+        self.active_rejection(function, &range.discharged, &range.inconclusive)
     }
 
     /// [`Self::entailment_rejection`], with the records the range walk judged
@@ -559,10 +561,29 @@ impl<'unit> TypeContext<'unit> {
         }
         #[cfg(test)]
         super::super::kernel::state::recording::answered(function, None);
-        if inconclusive.is_empty() && entailment.answers.iter().any(Option::is_none) {
+        if !inconclusive.is_empty() {
+            return Ok(());
+        }
+        let Some((record, _)) = function
+            .obligations
+            .iter()
+            .zip(&entailment.answers)
+            .find(|(_, answer)| answer.is_none())
+        else {
+            return Ok(());
+        };
+        if discharged.is_empty() {
             return Err(SemanticCompilerFailure::ObligationContract.into());
         }
-        Ok(())
+        // The flow judges nothing a bound it left unproved guards, and the
+        // range walk then proved that bound.
+        let node = self
+            .declarations
+            .tree
+            .node_with_path(&record.site)
+            .ok_or(SemanticCompilerFailure::ObligationContract)?;
+        self.declarations
+            .unsupported(UnsupportedSemanticFeature::RangeOrdinaryGoal, node)
     }
     /// The issue one undischarged record reports: its rule selects the kind,
     /// and the record with the judgment that answered it fill it in.
@@ -677,7 +698,7 @@ impl<'unit> TypeContext<'unit> {
                 written: note.written.clone(),
                 exhibited_row: note
                     .narrowable
-                    .then(|| self.exhibited_rows.get(&callee_id).cloned())
+                    .then(|| self.exhibited_row(callee_id))
                     .flatten(),
             });
         }
@@ -901,43 +922,8 @@ impl<'unit> TypeContext<'unit> {
                     mechanical_fix: super::held::REPAIR.to_owned(),
                 }
             }
-            (SemanticRule::Eff5, ObligationFamily::CallSeparation(query)) => {
-                let separation = function
-                    .call_separations
-                    .get(query as usize)
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                let mechanical_fix = repairs::call_separation(
-                    separation.positions.first().copied(),
-                    separation.one_argument,
-                );
-                SemanticIssueKind::UndischargedCallSeparation {
-                    residual,
-                    mechanical_fix: mechanical_fix.to_owned(),
-                }
-            }
-            (SemanticRule::Op11, ObligationFamily::ExchangeSeparation(_)) => {
-                SemanticIssueKind::UndischargedCallSeparation {
-                    residual,
-                    mechanical_fix: "prove before the `swap` that the two positions are distinct, or exchange places that are equal or disjoint without an ancestor relation".to_owned(),
-                }
-            }
-            (SemanticRule::Share2, ObligationFamily::AtomicTargetSeparation(_)) => {
-                SemanticIssueKind::UndischargedCallSeparation {
-                    residual,
-                    mechanical_fix: SHARE2_PROVE_THE_HANDLE_PLACES_APART.to_owned(),
-                }
-            }
-            (SemanticRule::Ref2, ObligationFamily::ReferencePreservation(query)) => {
-                let use_site = function
-                    .call_separations
-                    .get(query as usize)
-                    .and_then(|query| query.reference_use.as_ref())
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                SemanticIssueKind::InvalidReferenceUse {
-                    binder: use_site.binder.clone(),
-                    event: use_site.event,
-                    mechanical_fix: references::REF2_FORM_AGAIN.to_owned(),
-                }
+            (SemanticRule::Eff5 | SemanticRule::Op11 | SemanticRule::Share2 | SemanticRule::Ref2, family) => {
+                separation_kind(function, rule, family, residual)?
             }
             (SemanticRule::Ref4, ObligationFamily::RangeFormation) => {
                 SemanticIssueKind::UndischargedRangeFormationObligation {
@@ -1033,29 +1019,6 @@ impl<'unit> TypeContext<'unit> {
             } else {
                 repairs::atomic_exit_invariant(&case)
             };
-            // [REL-6] under the draft's rules, the state's invariant a block
-            // that rebinds its binding leaves unproved is an instance of the
-            // type invariant's relation owed at the edge leaving the block
-            // and not derived; the relation is one comparison, so its first
-            // atom not derived is the instance.
-            if rebound.is_some() && self.declarations.rule_set() == crate::RuleSet::Draft {
-                return Ok(SemanticIssue {
-                    rule: SemanticRule::Rel6,
-                    location,
-                    kind: SemanticIssueKind::UndischargedRelation {
-                        place: crate::RelationPlace::TypeInvariant,
-                        clause: requires_clause,
-                        instance: outcome.rendered_goal.clone(),
-                        atom: outcome.rendered_goal.clone(),
-                        disposition: match disposition {
-                            crate::CallRequirementDisposition::Refuted => crate::DerivedDisposition::Refuted,
-                            crate::CallRequirementDisposition::Unproved => crate::DerivedDisposition::Unproved,
-                        },
-                        mechanical_fix,
-                    },
-                    request: None,
-                });
-            }
             return Ok(SemanticIssue {
                 rule,
                 location,
@@ -1300,4 +1263,55 @@ impl<'unit> TypeContext<'unit> {
         }
         Ok(editable)
     }
+}
+
+/// What a question about two places left unproved reports, `residual` being
+/// what of it is not proved.
+fn separation_kind(
+    function: &CheckedFunction,
+    rule: SemanticRule,
+    family: ObligationFamily,
+    residual: String,
+) -> Result<SemanticIssueKind, CheckStop> {
+    Ok(match (rule, family) {
+        (SemanticRule::Eff5, ObligationFamily::CallSeparation(query)) => {
+            let separation = function
+                .call_separations
+                .get(query as usize)
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+            let mechanical_fix = repairs::call_separation(
+                separation_form(separation),
+                separation.one_argument,
+            );
+            SemanticIssueKind::UndischargedCallSeparation {
+                residual,
+                mechanical_fix: mechanical_fix.to_owned(),
+            }
+        }
+        (SemanticRule::Op11, ObligationFamily::ExchangeSeparation(_)) => {
+            SemanticIssueKind::UndischargedCallSeparation {
+                residual,
+                mechanical_fix: repairs::EXCHANGE_SEPARATION.to_owned(),
+            }
+        }
+        (SemanticRule::Share2, ObligationFamily::AtomicTargetSeparation(_)) => {
+            SemanticIssueKind::UndischargedCallSeparation {
+                residual,
+                mechanical_fix: SHARE2_PROVE_THE_HANDLE_PLACES_APART.to_owned(),
+            }
+        }
+        (SemanticRule::Ref2, ObligationFamily::ReferencePreservation(query)) => {
+            let use_site = function
+                .call_separations
+                .get(query as usize)
+                .and_then(|query| query.reference_use.as_ref())
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+            SemanticIssueKind::InvalidReferenceUse {
+                binder: use_site.binder.clone(),
+                event: use_site.event,
+                mechanical_fix: references::REF2_FORM_AGAIN.to_owned(),
+            }
+        }
+        _ => return Err(SemanticCompilerFailure::InvalidResolution.into()),
+    })
 }

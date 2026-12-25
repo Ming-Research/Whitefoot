@@ -353,7 +353,7 @@ impl Input<'_, '_> {
             // are not all captured terms or constants names no one element,
             // so it has no goal identity either.
             CheckedExpression::ContainerMeasure { measure, root }
-                if root.subscripted_term() == Some(SubscriptedTerm::Represented) =>
+                if root.has_term_offsets() =>
             {
                 let measured = root.measured()?;
                 let argument = self.goal_container_place(root)?;
@@ -373,10 +373,7 @@ impl Input<'_, '_> {
             CheckedExpression::ReadStorage { root, .. } if admitted_partial => {
                 let Some((CheckedPlaceStep::Subscript(index), prefix)) = root.path.split_last()
                 else {
-                    if root
-                        .place_path()
-                        .contains(&PlaceStep::Index(CapturedValue::unknown()))
-                    {
+                    if !root.has_term_offsets() {
                         return None;
                     }
                     return self.goal_container_place(root);
@@ -410,7 +407,7 @@ impl Input<'_, '_> {
                 )
             }
             CheckedExpression::BufferMeasure { measure, root }
-                if root.subscripted_term() == Some(SubscriptedTerm::Represented) =>
+                if root.has_term_offsets() =>
             {
                 let argument = self.goal_place_datum(
                     &root.proof_place(),
@@ -449,7 +446,7 @@ impl Input<'_, '_> {
                 )
             }
             CheckedExpression::RangeElementMeasure { measure, place, .. }
-                if place.subscripted_term() == Some(SubscriptedTerm::Represented) =>
+                if place.has_term_offsets() =>
             {
                 let measured = place.measured()?;
                 let argument = self.goal_place_datum(&place.proof_place(), place.ty)?;
@@ -1832,6 +1829,7 @@ pub(super) fn goal_projection_of_step(step: &PlaceStep) -> Option<GoalProjection
         // [ENT-2] retain the supplied page identity: borrowed pages carry
         // their formation capture; direct selectors are already canonical.
         PlaceStep::Page(offset) => Some(GoalProjection::Page(*offset)),
+        PlaceStep::Entries(selection) => Some(GoalProjection::Entries(*selection)),
         // [REF-4] a range step's endpoint captures identify the formation
         // whose immutable affine image gives the anonymous range its length.
         // Canonicalizing those captures by endpoint spelling would merge two
@@ -2026,6 +2024,7 @@ pub(super) fn substituted_steps(
             Step::Range { start, end } => PlaceStep::Range(CapturedRange {
                 start: offset(start),
                 end: offset(end),
+                all: false,
             }),
             Step::Part(part) => PlaceStep::Part(*part),
             Step::Measure(measure) => PlaceStep::Measure(*measure),

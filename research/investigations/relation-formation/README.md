@@ -340,13 +340,13 @@ gives:
 | Cases | Target | Where the line is |
 | --- | --- | --- |
 | `range1-neg-unchanged-loop-invariant`, `-requirement`, `-type-invariant`, `-result-rooted`, `-readonly-parameter` | REL-5, condition 2 | ledger |
-| `msr3-neg-entry-bare-type-invariant`, `-ordinary-type-invariant`, `-range-type-invariant` | REL-5, condition 2, at the entry former | `research/investigations/spec-redesign/T1-TARGETS.md`, section 4: the active checker's MSR-3 judgment of a type invariant stops the unit before the formation forms it |
+| `msr3-neg-entry-bare-type-invariant`, `-ordinary-type-invariant`, `-range-type-invariant` | REL-5, condition 2, at the entry former | `tests/conformance/next/ready/t1.jsonl`: the active checker's MSR-3 judgment of a type invariant stops the unit before the formation forms it |
 | `range1-neg-variant-integer-operand`, `range1-neg-variant-undeclared` | REL-5, condition 2 | ledger |
 | `range2-neg-bool-guard-undefined-payload` | REL-5, condition 5 | ledger |
 | `ent3-neg-integer-earlier-arm-equality`, `ent3-neg-integer-value-fact-in-else`, `range3-neg-integer-selection-after-write`, `range3-neg-variant-wrong-variant` | REL-6 (the active checker cites INV-1, whose rows include REL-6) | ledger |
-| the 14 `range3-neg-*` of DER-1 and the two `share1-neg-frozen-range-*` | REL-6 | `research/investigations/spec-redesign/T8-LEDGER-PENDING.md` and `T7-TARGETS.md`: the active derivation cites RANGE-3, whose one row maps it to DER-1 |
-| `range1-neg-unchanged-guard`, `-ordinary-relation`, `-whole-window` | REL-6 | `T8-LEDGER-PENDING.md`: REL-5 forms them, the instance is not derived, and the active checker's RANGE-1 still stops them |
-| `range1-neg-unchanged-entry-rooted`, `-measure` | accept | `T8-LEDGER-PENDING.md`: REL-5 forms them and the instance is derived |
+| the 14 `range3-neg-*` of DER-1 and the two `share1-neg-frozen-range-*` | REL-6, but accept for `range3-neg-unchanged-copied-window`, whose copy gives each element its content back [MSR-3] | ledger since item 1664, but for `range3-neg-helper-length-only` and `share1-neg-frozen-range-type-invariant`, which owe a type invariant with a range clause (item 1103): `tests/conformance/next/ready/t8.jsonl` and `t7.jsonl` |
+| `range1-neg-unchanged-guard`, `-ordinary-relation`, `-whole-window` | REL-6 | `tests/conformance/next/ready/t8.jsonl`: REL-5 forms them, the instance is not derived, and the active checker's RANGE-1 still stops them |
+| `range1-neg-unchanged-entry-rooted`, `-measure` | accept | `tests/conformance/next/ready/t8.jsonl`: REL-5 forms them and the instance is derived |
 
 Printing REL-5 under the draft's rules met one more target whose rule judges
 no requirement: `op5-neg-unused-formal-formation-3` (`t5.jsonl`) writes
@@ -398,8 +398,8 @@ None of these commits but `4b711f185` is on the branch.
 Each note is an observation of what the formation does; whether the language
 keeps it is the chapter's decision.
 
-1. REL-1 says "Rejection: none"; REL-5 states the rejection, and each reason
-   of the formation now cites it with its condition (section "Rejections
+1. REL-1 rejects only a relation its grammar does not derive [GRAM-1]; REL-5
+   states the rejection of a derived one, and each reason of the formation cites it with its condition (section "Rejections
    under the draft's rules").
 2. Every comparison is built by one constructor that merges terms, divides by
    the coefficients' greatest common divisor (rounding a bound toward the

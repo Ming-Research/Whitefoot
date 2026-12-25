@@ -130,6 +130,21 @@ impl FunctionEmitter<'_, '_> {
                 .map_err(|_| BackendFailure::TextEmission)
             }
             IrFloatOperation::CopySign | IrFloatOperation::Minimum | IrFloatOperation::Maximum => {
+                let second = if operation == IrFloatOperation::CopySign {
+                    // [OP-8] The one NaN counts as positive, whatever sign
+                    // bit the arithmetic that made it left.
+                    let nan = self.next_temporary()?;
+                    let sign = self.next_temporary()?;
+                    let operand = &rendered_arguments[1];
+                    writeln!(
+                        self.output,
+                        "  %{nan} = fcmp uno {llvm_ty} {operand}, {operand}\n  %{sign} = select i1 %{nan}, {llvm_ty} 0.0, {llvm_ty} {operand}"
+                    )
+                    .map_err(|_| BackendFailure::TextEmission)?;
+                    format!("%{sign}")
+                } else {
+                    rendered_arguments[1].clone()
+                };
                 let intrinsic = match operation {
                     IrFloatOperation::CopySign => "copysign",
                     IrFloatOperation::Minimum => "minimum",
@@ -145,10 +160,9 @@ impl FunctionEmitter<'_, '_> {
                     self.output.symbol(name.to_string());
                     writeln!(
                         self.output,
-                        "  {} = call {llvm_ty} @{name}({llvm_ty} {}, {llvm_ty} {})",
+                        "  {} = call {llvm_ty} @{name}({llvm_ty} {}, {llvm_ty} {second})",
                         self.value_name(result),
-                        rendered_arguments[0],
-                        rendered_arguments[1]
+                        rendered_arguments[0]
                     )
                 }
                 .map_err(|_| BackendFailure::TextEmission)
@@ -175,9 +189,8 @@ impl FunctionEmitter<'_, '_> {
             IrFloatOperation::Infinity | IrFloatOperation::Nan => {
                 let bits = match (width, operation) {
                     (32, IrFloatOperation::Infinity) => 0x7f80_0000,
-                    (32, IrFloatOperation::Nan) => 0x7fc0_0000,
                     (64, IrFloatOperation::Infinity) => 0x7ff0_0000_0000_0000,
-                    (64, IrFloatOperation::Nan) => 0x7ff8_0000_0000_0000,
+                    (_, IrFloatOperation::Nan) => canonical_nan_bits(width)?,
                     _ => return Err(BackendFailure::InvalidIr),
                 };
                 let constant = constant_operand(
@@ -195,6 +208,15 @@ impl FunctionEmitter<'_, '_> {
                 .map_err(|_| BackendFailure::TextEmission)
             }
         }
+    }
+}
+
+/// The bits a program reads of the one NaN of a float format [OP-8].
+pub(super) const fn canonical_nan_bits(width: u8) -> Result<u64, BackendFailure> {
+    match width {
+        32 => Ok(0x7fc0_0000),
+        64 => Ok(0x7ff8_0000_0000_0000),
+        _ => Err(BackendFailure::InvalidIr),
     }
 }
 

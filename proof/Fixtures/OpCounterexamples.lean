@@ -219,6 +219,11 @@ def winContent (len cap head : Nat) (slots : List (Option Owned)) : Owned :=
   .agg false 0 (.full (u64V len) (.full (u64V cap) (.full (u64V head)
     (.full (.agg false 0 (Parts.ofList slots)) .nil))))
 
+/-! At capacity zero a ring's head is zero: a head of 5 is above the capacity,
+which TYPE-12 gives as its bound in every state. -/
+#guard ((WindowLayout.machine true).view (winContent 0 0 0 [])).isSome
+#guard ((WindowLayout.machine true).view (winContent 0 0 5 [])).isNone
+
 /-- What the machine's layout stores in a content of four parts whose last is
 an aggregate. -/
 theorem machine_store_content (ring : Bool) (a b c : Owned) (heap : Bool) (tag : Nat) (ss : Parts)
@@ -292,8 +297,8 @@ theorem front_eval : winPlaceFront.eval Layouts.machine [winSlotsTy, .int 32 fal
 
 /-- There `0 <= head(w')` has no value: a `Slots` window has no head. -/
 theorem front_head_none :
-    evalRel (factSetting winInv [] .canonical Layouts.machine)
-      (factFrame winInv [] .canonical Layouts.machine
+    evalRel (factSetting winInv [] Layouts.machine)
+      (factFrame winInv [] Layouts.machine
         (winEnv winPlaceFront [winSlotsTy, .int 32 false] [frontW, .int 32 false 7]
           { windows := [twoContent], result := .unit }))
       (rLe (tK 0) (tM "w'" "head")) = none := by
@@ -303,7 +308,7 @@ theorem front_head_none :
       { windows := [twoContent], result := .unit }) = some (twoContent, winSlotsTy) := by
     rw [henv, WinFacts.lookup_ne (x := "w'") (y := "w") _ _ (by first | decide | simp),
       WinFacts.lookup_ne (x := "w'") (y := "v") _ _ (by first | decide | simp), WinFacts.lookup_self]
-  have hv := WinFacts.evalVal_tM_none (inv := winInv) (ctx := []) (n := NanRule.canonical) lw' machine_slots
+  have hv := WinFacts.evalVal_tM_none (inv := winInv) (ctx := []) lw' machine_slots
     (WinFacts.measure_head_none machine_false_head)
   exact WinFacts.evalRel_cmp_none_right hv
 
@@ -311,7 +316,7 @@ theorem front_head_none :
 def WindowRowFactsSoundAsFirstWritten : Prop :=
   ∀ (inv : Inventory) (lay : Layouts) (row : WindowRow) (tys : List Ty) (vs : List Owned) (res : WinResult),
     Layouts.HeadsFollowShapes lay → row ∈ windowRows → row.eval lay tys vs = some res →
-      ∀ r ∈ row.facts tys, relHolds inv [] NanRule.canonical lay (winEnv row tys vs res) r
+      ∀ r ∈ row.facts tys, relHolds inv [] lay (winEnv row tys vs res) r
 
 theorem windowRowFactsSoundAsFirstWritten_fails : ¬ WindowRowFactsSoundAsFirstWritten := by
   intro h
@@ -335,7 +340,7 @@ def WindowRowFactsSoundAdmitted : Prop :=
   ∀ (inv : Inventory) (lay : Layouts) (row : WindowRow) (tys : List Ty) (vs : List Owned) (res : WinResult),
     Layouts.HeadsFollowShapes lay → row ∈ windowRows → (row.admits tys).isSome = true →
       row.eval lay tys vs = some res →
-        ∀ r ∈ row.facts tys, relHolds inv [] NanRule.canonical lay (winEnv row tys vs res) r
+        ∀ r ∈ row.facts tys, relHolds inv [] lay (winEnv row tys vs res) r
 
 /-- A layout whose length and capacity are one word. -/
 def oneWord : WindowLayout := { len := [0], cap := .path [0], head := none, slots := [3] }
@@ -397,8 +402,8 @@ theorem full_eval :
 /-- There `len(w') + 1 == len(w)` has no value: `oneWord` reads no window
 from what it stored. -/
 theorem full_len_none :
-    evalRel (factSetting winInv [] .canonical oneWordLays)
-      (factFrame winInv [] .canonical oneWordLays
+    evalRel (factSetting winInv [] oneWordLays)
+      (factFrame winInv [] oneWordLays
         (winEnv winTakeBack [winSlotsTy] [fullW] { windows := [emptiedW], result := .int 32 false 5 }))
       (rEq (.add (tM "w'" "len") (tK 1)) (tM "w" "len")) = none := by
   have henv := WinFacts.env_w winTakeBack winSlotsTy fullW emptiedW
@@ -406,7 +411,7 @@ theorem full_len_none :
   have lw' : List.lookup "w'" (winEnv winTakeBack [winSlotsTy] [fullW]
       { windows := [emptiedW], result := .int 32 false 5 }) = some (emptiedW, winSlotsTy) := by
     rw [henv, WinFacts.lookup_ne (x := "w'") (y := "w") _ _ (by first | decide | simp), WinFacts.lookup_self]
-  have hv := WinFacts.evalVal_tM_none (inv := winInv) (ctx := []) (n := NanRule.canonical) lw' oneWord_slots
+  have hv := WinFacts.evalVal_tM_none (inv := winInv) (ctx := []) lw' oneWord_slots
     (WinFacts.measure_none_of_view emptiedW_view "len")
   exact WinFacts.evalRel_cmp_none_left (WinFacts.evalVal_add_none_left hv)
 
@@ -458,15 +463,15 @@ theorem back_premises :
 /-- There the restated statement gives every fact. -/
 theorem back_facts :
     ∀ r ∈ winPlaceBack.facts [winSlotsTy, .int 32 false],
-      relHolds winInv [] NanRule.canonical Layouts.machine
+      relHolds winInv [] Layouts.machine
         (winEnv winPlaceBack [winSlotsTy, .int 32 false] [frontW, .int 32 false 7]
           { windows := [twoContent], result := .unit }) r :=
   windowRowFactsSound winInv Layouts.machine winPlaceBack _ _ _ machine_headsFollowShapes machine_readsBack
     (by simp [windowRows]) back_admitted back_eval
 
 -- Evaluating the length fact there agrees with `back_facts`.
-#guard evalRel (factSetting winInv [] .canonical Layouts.machine)
-    (factFrame winInv [] .canonical Layouts.machine
+#guard evalRel (factSetting winInv [] Layouts.machine)
+    (factFrame winInv [] Layouts.machine
       (winEnv winPlaceBack [winSlotsTy, .int 32 false] [frontW, .int 32 false 7]
         { windows := [twoContent], result := .unit }))
     (rEq (tM "w'" "len") (.add (tM "w" "len") (tK 1))) == some true
@@ -546,10 +551,10 @@ is typed. -/
 
 /-- `ResultsInResultType` as first written. -/
 def ResultsInResultTypeAsFirstWritten : Prop :=
-  ∀ (inv : Inventory) (o : Op) (targs tys : List Ty) (row : ScalarRow) (rt : Ty) (n : NanRule)
+  ∀ (inv : Inventory) (o : Op) (targs tys : List Ty) (row : ScalarRow) (rt : Ty)
     (vs : List Owned) (v : Owned),
     o.select? inv [] targs tys = some (row, rt) → OperandsTyped inv tys vs →
-      row.eval n o targs vs = some v → HasType inv rt v
+      row.eval o targs vs = some v → HasType inv rt v
 
 /-- `<` on two `u8` selects `rowOrder` with the Result type `Bool` at every
 inventory: its Operand types cell does not read the inventory. -/
@@ -572,12 +577,12 @@ theorem lt_u8_operands (inv : Inventory) :
   · exact HasType.int 8 false 1 (by decide)
 
 theorem lt_u8_eval :
-    rowOrder.eval NanRule.canonical .lt [] [.int 8 false 0, .int 8 false 1] = some (Owned.bool true) :=
+    rowOrder.eval .lt [] [.int 8 false 0, .int 8 false 1] = some (Owned.bool true) :=
   rfl
 
 theorem resultsInResultTypeAsFirstWritten_fails : ¬ ResultsInResultTypeAsFirstWritten := fun h =>
   emptyInv_no_bool
-    (h emptyInv .lt [] [Ty.u8, Ty.u8] rowOrder Ty.bool NanRule.canonical
+    (h emptyInv .lt [] [Ty.u8, Ty.u8] rowOrder Ty.bool
       [.int 8 false 0, .int 8 false 1] (Owned.bool true) (lt_u8_selects _) (lt_u8_operands _) lt_u8_eval)
     rfl
 
@@ -586,8 +591,8 @@ of the same `<`, and its value `True()` is a value of `Bool`. -/
 theorem lt_u8_typed_at_program :
     Op.lt.select? (Inventory.of []) [] [] [Ty.u8, Ty.u8] = some (rowOrder, Ty.bool) ∧
       OperandsTyped (Inventory.of []) [Ty.u8, Ty.u8] [.int 8 false 0, .int 8 false 1] ∧
-      rowOrder.eval NanRule.canonical .lt [] [.int 8 false 0, .int 8 false 1] = some (Owned.bool true) ∧
+      rowOrder.eval .lt [] [.int 8 false 0, .int 8 false 1] = some (Owned.bool true) ∧
       HasType (Inventory.of []) Ty.bool (Owned.bool true) :=
-  ⟨lt_u8_selects _, lt_u8_operands _, lt_u8_eval, Values.hasType_bool [] true⟩
+  ⟨lt_u8_selects _, lt_u8_operands _, lt_u8_eval, hasType_bool [] true⟩
 
 end OpCounter

@@ -75,8 +75,6 @@ theorem step_of (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env 
     Step R m m' s st f callers store evs v d (f.origin, (m.counts f.origin).creations) n := by
   have sid : st.id = s := ExitOthers.strand_id hfrom.2.2.1
   have reach := hfrom.1
-  have next : Reaches R.code R.env (Machine.start R.code) m' :=
-    Reaches.tail (s := StepSource.strand s) reach.2.2.1 hfrom.2.2.2.1
   obtain ⟨mc, e, hmc, he⟩ := create_machine hfrom run.2.2.2.1 run.2.2.2.2.1 hfr hres
   have straight : st.redirect = [] := (exitStackOrigins C P Ty R m s st reach run.2.1 hfrom.2.2.1).1
   rw [Strand.reached_nil straight, Machine.afterRow_counts, sid] at hmc
@@ -88,7 +86,7 @@ theorem step_of (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env 
     unfold Machine.strand?
     rw [create_strands hmc]
     exact (ExitOthers.afterRow_strand? m s store evs s).trans hfrom.2.2.1
-  refine ⟨⟨reach.1, reach.2.1, next, reach.2.2.2⟩, ?_, ?_, ?_, ?_⟩
+  refine ⟨hfrom.next_reached, ?_, ?_, ?_, ?_⟩
   · rw [he]
     change mc.ended = none
     rw [create_ended hmc]
@@ -102,19 +100,6 @@ theorem step_of (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env 
   · have written := Creation.creation_trace recOn hmc
     rw [he]
     exact written
-
-/-- The object a creation makes is none its strand holds: those exist, and
-their identities are below the origin's count. -/
-theorem unheld (reach : R.Reached m) (hs : m.strand? s = some st) (z : StrandId) :
-    (z, (m.counts z).creations) ∉ st.holding := by
-  intro held
-  obtain ⟨ob, found, _⟩ := statementObjectsLive_of_realizes reach.1 m reach.2.2.1 st
-    (List.mem_of_find?_eq_some hs) _ (.inl held)
-  obtain ⟨⟨q, ob'⟩, hq, _⟩ := Option.map_eq_some_iff.mp found
-  have same : q = (z, (m.counts z).creations) := by simpa using List.find?_some hq
-  subst same
-  have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
-  exact Nat.lt_irrefl _ (wf.2.2.2.2.1 _ ob' (List.mem_of_find?_eq_some hq))
 
 /-- The handle goes to a declared own-mode binding of the running frame. -/
 theorem destination (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
@@ -175,6 +160,35 @@ theorem state_apart {o : ObjId} {holding : List ObjId} (fresh : o ∉ holding) (
     · intro _ eq
       cases eq
 
+/-- What the state write leaves of what a strand's frames read, and of the
+shape of the store. -/
+structure StateWrite (x : Store) (o : ObjId) (v : Owned) (s : StrandId) (holding : List ObjId) : Prop where
+  same : SameOn (Readable s holding) x (x.setRoot (.state o) (some (.owned v)))
+  unique : (x.roots.map (·.1)).Nodup
+  uniqueAfter : ((x.setRoot (.state o) (some (.owned v))).roots.map (·.1)).Nodup
+  ranges : rangesWellFormed x = true
+  rangesAfter : rangesWellFormed (x.setRoot (.state o) (some (.owned v))) = true
+  walk : WalkFacts (Readable s holding) x
+
+theorem state_write {o : ObjId} {ctl : Control P} (reach : R.Reached m)
+    (run : RunningFrame R.code R.env m s st f) (hres : R.result m st f = .ok store evs ctl)
+    (fresh : o ∉ st.holding) (ranges : rangesWellFormed store = true) :
+    StateWrite store o v s st.holding := by
+  have clean : Reachability.Clean store := by
+    have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
+    have exec := hres
+    unfold Realized.result at exec
+    exact Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup reach.2.2.1⟩ exec
+  refine ⟨state_same fresh s, clean.1, HandleCount.unique_set clean.1 _ _, ranges, ?_,
+    walkFacts_of_refs ?_ s st.holding ranges⟩
+  · apply List.all_eq_true.mpr
+    intro z hz
+    rcases List.mem_cons.mp hz with rfl | hz
+    · rfl
+    · exact List.all_eq_true.mp ranges z (List.mem_filter.mp hz).1
+  · intro r x ts hr ht
+    exact StackOrder.refsAfterRow reach run hres (ov_root?_mem hr) ht
+
 theorem below_of_accessible {a : ActId} {k : Nat} {r : Root} (h : ExitFacts.accessible a r)
     (lt : a.2 < k) : RootBelow k r := by
   cases r with
@@ -204,32 +218,17 @@ theorem after_state {o : ObjId} (hfrom : R.StepFrom m s st m')
   rw [hfr] at order
   have older : ∀ g ∈ callers, g.act.2 < f.act.2 := fun g hg => ((List.pairwise_cons.mp order).1 g hg).2
   have rowStore : (m.afterRow s store evs).store = store := Machine.afterRow_store m s store evs
+  have write := state_write (v := v) reach run hres fresh ranges
+  rw [← rowStore] at write
   have same : SameOn (Readable s st.holding) (m.afterRow s store evs).store
-      (stateWritten (m.afterRow s store evs) s a o v).store := state_same fresh s
-  have clean : Reachability.Clean store := by
-    have wf := reachableWellFormed C P R.code R.env m reach.2.2.1
-    have exec := hres
-    unfold Realized.result at exec
-    exact Reachability.Clean.row _ ⟨wf.2.1, activationIds_nodup reach.2.2.1⟩ exec
-  have nd : ((m.afterRow s store evs).store.roots.map (·.1)).Nodup := by
-    rw [rowStore]
-    exact clean.1
+      (stateWritten (m.afterRow s store evs) s a o v).store := write.same
+  have nd : ((m.afterRow s store evs).store.roots.map (·.1)).Nodup := write.unique
   have nd' : ((stateWritten (m.afterRow s store evs) s a o v).store.roots.map (·.1)).Nodup :=
-    HandleCount.unique_set nd _ _
-  have rangesRow : rangesWellFormed (m.afterRow s store evs).store = true := by
-    rw [rowStore]
-    exact ranges
-  have rangesNew : rangesWellFormed (stateWritten (m.afterRow s store evs) s a o v).store = true := by
-    apply List.all_eq_true.mpr
-    intro z hz
-    rcases List.mem_cons.mp hz with rfl | hz
-    · rfl
-    · exact List.all_eq_true.mp rangesRow z (List.mem_filter.mp hz).1
-  have walk : WalkFacts (Readable s st.holding) (m.afterRow s store evs).store := by
-    refine walkFacts_of_refs ?_ s st.holding rangesRow
-    intro r x ts hr ht
-    rw [rowStore] at hr
-    exact StackOrder.refsAfterRow reach run hres (ov_root?_mem hr) ht
+    write.uniqueAfter
+  have rangesRow : rangesWellFormed (m.afterRow s store evs).store = true := write.ranges
+  have rangesNew : rangesWellFormed (stateWritten (m.afterRow s store evs) s a o v).store = true :=
+    write.rangesAfter
+  have walk : WalkFacts (Readable s st.holding) (m.afterRow s store evs).store := write.walk
   -- a waiting frame's bindings hold after the step what they held after the row
   have kept : ∀ g ∈ callers, ∀ x, m'.store.root? (.binding g.act x) = store.root? (.binding g.act x) := by
     intro g hg x
@@ -284,6 +283,96 @@ theorem after_state {o : ObjId} (hfrom : R.StepFrom m s st m')
   · exact fun g hg above ha rest holes hm => ExitOthers.pendingHeld_local (R := R.valuedAt m) same ids dests
       g (sub g hg) above ha rest holes fun x hx => sub x (hm x hx)
 
+/-- The first write leaves the running frame's agreement as it was too, read at
+the state after its node: the frame uses only states its strand holds, and the
+new object is none of them. -/
+theorem running_state {o : ObjId} {fn j : Nat} {b : Body Ty} {node : Node Ty} {input out : AState Ty}
+    {holes : List Place} {name : String} {src : Src Ty} {ty : Ty}
+    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) (hfr : st.frames = f :: callers)
+    (hres : R.result m st f = .ok store evs (.create .shared w v d n)) (fresh : o ∉ st.holding)
+    (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
+    (atNode : b.nodes[j]? = some node) (ordinary : node.transfers = false)
+    (last : node.evs.getLast? = some (.share name src ty))
+    (state : R.stateAt fn j = some input) (after : R.outAt fn j = some out) (a : StrandId)
+    (old : frameAgrees R.tc (R.val m f) store (m.afterRow s store evs).trace
+      (R.rootTy st.frames store) b f.act holes [] out = true) :
+    frameAgrees R.tc (R.val m f) (store.setRoot (.state o) (some (.owned v)))
+      (stateWritten (m.afterRow s store evs) s a o v).trace
+      (R.rootTy st.frames (store.setRoot (.state o) (some (.owned v)))) b f.act holes [] out = true := by
+  let r : RowWhole C P Ty := StepRow.whole
+    { R, m, strand := s, st, f, fn, j, b, node, input, output := out, store, events := evs
+      ctl := .create .shared w v d n, reached := reach, running := run, point, body, atNode, ordinary
+      state, out := after, result := hres }
+  have states : ExitFacts.frameStatesHeld store st.holding f.act b out := by
+    refine output_states_held r hfr ?_ ?_
+    · intro y p gs mem
+      have only := StateLanding.alone r mem rfl
+      change node.evs = _ at only
+      rw [only] at last
+      simp at last
+    · intro y mem
+      have only := StateLanding.alone r mem rfl
+      change node.evs = _ at only
+      rw [only] at last
+      simp at last
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
+  have ids : ∀ g ∈ st.frames, g.act.1 = s :=
+    fun g hg => (ExitHistory.frame_ids reach run.2.1 mem g hg).trans (ExitOthers.strand_id run.2.2.1)
+  have id : f.act.1 = s := ids f (by rw [hfr]; exact List.mem_cons_self)
+  have within := readable_of_accessible (holding := st.holding) id
+  have write := state_write (v := v) reach run hres fresh (ExitOthers.rangesWellFormed_of_frameAgrees old)
+  have roots : ∀ y held ts, store.root? (.binding f.act y) = some held → held.targets = some ts →
+      ExitFacts.rootsOf ts held.support (ExitFacts.accessible f.act) :=
+    fun _ _ _ hr ht => StackOrder.targetsAfterRow reach run hres hr ht
+  have named : ∀ y, ExitFacts.selectionHeld store st.holding f.act y →
+      NamedIn (Readable s st.holding) store f.act y := fun y h => namedIn_of within (roots y) h
+  have holders : ∀ g ∈ out.holders, g.invalid = none → NamedIn (Readable s st.holding) store f.act g.name :=
+    fun g hg valid => named _ (states.1 g hg valid)
+  have types : R.rootTy st.frames (store.setRoot (.state o) (some (.owned v))) = R.rootTy st.frames store :=
+    stackRootTy_congr (prog := R.prog) (nodeOf := R.nodeOf) write.same st.frames
+      (fun g hg => .of_all fun _ => ids g hg)
+  rw [types]
+  refine frameAgrees_local write.same write.unique write.uniqueAfter (fun _ => id) ?_
+    (fun i x t hi => named _ (states.2 i x t hi).2) holders (write.rangesAfter.trans write.ranges.symm)
+    (hloc_of_eq write.walk write.same (fun _ => id) holders) ?_ old
+  · intro x t mem row
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
+    exact named _ ((states.2 i x t hi).1 row)
+  · intro g hg valid held ts hr ht kept
+    obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAfter reach run hres _ _ _ hr ht
+    have read := rootsOf_and (roots _ _ _ hr ht) (states.1 g hg valid held ts hr ht) within
+    have extended := (valid_extend read.1 read.2 (r := .binding f.act g.name) id
+      [⟨s, .create o, a, false⟩, ⟨s, Creation.written ⟨.state o, []⟩, a, false⟩] bound kept
+      (state_apart fresh s s a)).2
+    exact extended
+
+/-- An owned result lands in an own-mode binding, and an atomic statement binds
+a reference, so the write keeps the declared types of the stack's roots. -/
+theorem landed_types {u u' : Store} {h : Held} {name : String} {fn j : Nat} {b : Body Ty}
+    (reach : R.Reached m) (mem : st ∈ m.strands) (hfr : st.frames = f :: callers)
+    (hd : d = Place.binding f.act name) (point : R.nodeOf f.point = some (fn, j))
+    (body : R.prog[fn]? = some b) (own : b.isOwn name = true) (put : u.put d (some h) = some u') :
+    R.rootTy st.frames u' = R.rootTy st.frames u := by
+  have order := StackOrder.activationOrder reach mem
+  rw [hfr] at order
+  refine RowShares.stackRootTy_put put ?_
+  intro _ g hg c hc x hx same
+  rw [hd] at same
+  obtain ⟨act, eq⟩ := Root.binding.inj same
+  subst eq
+  have running : g = f := by
+    rw [hfr] at hg
+    rcases List.mem_cons.mp hg with h | h
+    · exact h
+    · have lt := ((List.pairwise_cons.mp order).1 g h).2
+      exact absurd lt (by rw [← act]; exact Nat.lt_irrefl _)
+  subst running
+  rw [point, Option.bind_some] at hc
+  obtain rfl := Option.some.inj (body.symm.trans hc)
+  obtain ⟨t, decl⟩ := Guards.binder_ref reach.1.2.2.2.1 body hx
+  rw [Guards.not_own_of_ref decl] at own
+  cases own
+
 end WaitingCreate
 
 open WaitingCreate in
@@ -309,15 +398,16 @@ theorem createKeepsSuspended : CreateKeepsSuspended := by
       exact ExitOthers.rangesWellFormed_of_frameAgrees agree
   have step := step_of hfrom run hfr hres
   obtain ⟨name, fn, j, b, hd, user, point, body, own⟩ := destination reach run hres
-  have fresh := unheld reach hfrom.2.2.1 f.origin
+  have fresh := Hold.unheld reach hfrom.2.2.1 f.origin
   have written := after_state hfrom run hfr hres step ⟨name, hd⟩ fresh ranges
     ((m.afterRow s store evs).originOf s) old
   have order := StackOrder.activationOrder reach mem
   rw [hfr] at order
   have older : ∀ g ∈ callers, g.act.2 < f.act.2 := fun g hg => ((List.pairwise_cons.mp order).1 g hg).2
   have stored := step.stored
-  refine localWriteBelow (R := R) (s := s) (a := (m.afterRow s store evs).originOf s) (name := name) (v := .handle (f.origin, (m.counts f.origin).creations))
-    (d := d) (by rw [hd]; rfl) user ?_ ?_ ?_ ?_ ?_ ?_ ?_ older written
+  refine localWriteBelow (R := R) (s := s) (a := (m.afterRow s store evs).originOf s) (name := name)
+    (v := .handle (f.origin, (m.counts f.origin).creations)) (d := d) (fun _ h => List.mem_singleton.mp h)
+    (by rw [hd]; rfl) user ?_ ?_ ?_ ?_ ?_ ?_ ?_ older written
   · rw [hd, Place.binding, Store.put_root] at stored
     rw [stateWritten_store, Machine.afterRow_store]
     exact (Option.some.inj stored).symm
@@ -361,22 +451,6 @@ theorem createKeepsSuspended : CreateKeepsSuspended := by
           (some (.owned (.handle (f.origin, (m.counts f.origin).creations)))) = some m'.store := by
       rw [stateWritten_store, Machine.afterRow_store]
       exact stored
-    refine RowShares.stackRootTy_put put ?_
-    -- the handle's binding is own-mode, and an atomic statement binds a reference
-    intro _ g hg c hc x hx same
-    rw [hd] at same
-    obtain ⟨act, eq⟩ := Root.binding.inj same
-    subst eq
-    have running : g = f := by
-      rw [hfr] at hg
-      rcases List.mem_cons.mp hg with h | h
-      · exact h
-      · exact absurd (older g h) (by rw [← act]; exact Nat.lt_irrefl _)
-    subst running
-    rw [point, Option.bind_some] at hc
-    obtain rfl := Option.some.inj (body.symm.trans hc)
-    obtain ⟨t, decl⟩ := Guards.binder_ref reach.1.2.2.2.1 body hx
-    rw [Guards.not_own_of_ref decl] at own
-    cases own
+    exact landed_types reach mem hfr hd point body own put
 
 end Kernel

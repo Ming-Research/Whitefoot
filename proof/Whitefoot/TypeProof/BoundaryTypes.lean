@@ -9,9 +9,9 @@ Under MOD-15 a defined function's interface declaration asks no failed const
 question where its definition asks none (`boundaryConstsQuiet`), and at each
 position the two have a const parameter of one integer type or neither has a
 const parameter of an integer type (`boundaryConstTypes`). An integer type is
-one primitive token, which reads alike in every scope. Any other type could
-name a const below zero, whose written name `elabCTerm` keeps, and the two
-headers may write different aliases of one const. -/
+one primitive token, which reads alike in every scope. No other type is
+compared here, since a supplied argument admits only an integer type
+[CONST-1]. -/
 
 namespace Kernel
 namespace L3
@@ -260,16 +260,43 @@ theorem boundaryConstTypes : BoundaryConstTypes := by
       ⟨pass, hm, memD, memB, kind, body, kindB, named, graph, bodyless, headers⟩
     exact (L3.receivers_same both.params j int).symm
 
-/-- `RootArgumentsLiteral` from the premises still open: the application
-sources (#1379) and the module verdicts. -/
+/-- The kinds of related parameters agree position by position. -/
+private theorem L3.kinds_same {ps qs : List XParam} (rel : L3.Pointwise L3.ParamRel ps qs) :
+    ps.map L3.kindOf = qs.map L3.kindOf := by
+  induction rel with
+  | nil => rfl
+  | cons head _ ih =>
+    rw [List.map_cons, List.map_cons, ih]
+    cases head <;> rfl
+
+/-- Under MOD-15 a defined function's interface declaration has the header of
+its definition. -/
+theorem L3.boundaryHeaders {pr : Modules.Params} {l3 : L3Params} {sel : Modules.Select}
+    {p : Modules.Program} {u : Modules.BoundUnit} (pass : L3.ModulesPass pr l3 sel p u)
+    (clean : ∀ m ∈ p.unitModules, Modules.mod15 pr p m = []) {r : Modules.DeclRef} {sc sb : NameScope}
+    (scope : L3.ScopeOf pr l3 p r sc) (defined : L3.Defined pr l3 p r sc)
+    (hb : L3.boundaryScope pr l3 p r = some sb) : L3.header sb = L3.header sc := by
+  obtain ⟨m, hm, f, d, fi, dI, rfl, rfl, memD, memB, kind, body, kindB, named, pair⟩ :=
+    L3.boundaryPair pass clean scope defined hb
+  rcases pair with same | ⟨rfl, graph, bodyless, headers⟩
+  · simp only [Prod.mk.injEq] at same
+    obtain ⟨rfl, rfl⟩ := same
+    rfl
+  · have both : L3.InterfacePair pr l3 sel p u m f d dI :=
+      ⟨pass, hm, memD, memB, kind, body, kindB, named, graph, bodyless, headers⟩
+    rw [L3.header_eq, L3.header_eq]
+    exact L3.kinds_same both.params
+
+/-- `RootArgumentsLiteral` from the application sources and the module
+verdicts. -/
 example (sources : ConstApplicationSources) (verdicts : ModuleVerdictSources) : RootArgumentsLiteral :=
   rootArgumentsLiteral_of (constsTraced_of sources) boundaryConstsQuiet verdicts inventoryConditionsGiveOnce
 
-/-- `RootValuesConcrete` with both boundary statements supplied. -/
+/-- `RootValuesConcrete` with the boundary statement supplied. -/
 example (sources : ConstApplicationSources) (verdicts : ModuleVerdictSources) (ea : ExpandedArguments)
     (projection : ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.FieldProjection pr l3 p) :
     RootValuesConcrete :=
-  rootValuesConcrete_of (constsTraced_of sources) boundaryConstsQuiet boundaryConstTypes sources verdicts ea
+  rootValuesConcrete_of (constsTraced_of sources) boundaryConstsQuiet verdicts ea
     projection
 
 end Kernel

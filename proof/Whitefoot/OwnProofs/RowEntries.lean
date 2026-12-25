@@ -39,8 +39,8 @@ theorem rowBoundaries_of_induction (induct : RowSharingInduction) (pop : RowPopS
 
 /-- Repack the individual witnesses for one boundary under the original
 map, including the known and relative selections of the same location. -/
-theorem RowContext.sharedAtBoundary {C P Ty : Type} [Code C P] [DecidableEq Ty]
-    (d : RowContext C P Ty) (boundaries : RowBoundaryWitnesses)
+theorem RowDone.sharedAtBoundary {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    (d : RowDone C P Ty) (boundaries : RowBoundaryWitnesses)
     {G : TargetMap} (entry : targetsShared d.R.tc (d.R.val d.m d.f) d.m.store
       (d.R.rootTy d.st.frames d.m.store) d.b d.f.act G d.input = true)
     {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} (cut : d.boundary pre s prior) :
@@ -96,20 +96,20 @@ theorem rowApartFrom_protected {w edit z : Place} {v : Held} {path : RowPath}
         exact Nat.le_trans len (ov_covers_iff.mp below).2.length_le
 
 section
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
     {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)}
     {dest : Option String} {s : Store} {prior : List RowEvent}
 
 /-- The address type and shape refer to the same final store. The fit
 checks every temporary with no hole for a pending destination. -/
-theorem RowContext.tailTypingInput (tails : RowTailSelections)
+theorem RowDone.tailTypingInput (tails : RowTailSelections)
     (call : d.node.evs = pre ++ .call fn args writes dest true :: post)
     (cut : d.boundary pre s prior) :
     temporariesFit d.R.tc d.store d.b d.f.act [] = true ∧
     ∀ (i : Nat) name t, d.b.params[i]? = some (name, t, .ref) →
       ∃ (v : Held) (x : Sel), d.store.root? (.binding d.f.act (tempName "arg" i)) = some v ∧
         v.sel? = some x ∧
-        RowEdit.selectionTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) t x = true := by
+        RowEdit.selectionPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) t x = true := by
   obtain ⟨empty, selected⟩ := tails C P Ty d pre fn args writes dest post s prior call cut
   refine ⟨by simpa only [empty] using rowTemporariesFit C P Ty d, ?_⟩
   intro i name t param
@@ -118,7 +118,7 @@ theorem RowContext.tailTypingInput (tails : RowTailSelections)
 
 /-- Pick the map before picking either argument. Keep the resolved suffix
 of the same path used for substitution, even for a projected range. -/
-theorem RowContext.tailComparisonInput (tails : RowTailSelections) (boundaries : RowBoundaryWitnesses)
+theorem RowDone.tailComparisonInput (tails : RowTailSelections) (boundaries : RowBoundaryWitnesses)
     (call : d.node.evs = pre ++ .call fn args writes dest true :: post)
     (cut : d.boundary pre s prior) :
     ∃ G : TargetMap, ∀ (i : Nat) (e : RowEntry) t, e ∈ d.b.row →

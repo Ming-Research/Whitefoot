@@ -169,7 +169,7 @@ theorem Holds.enter {S : List BindingKey} {s : BindingMemo} (h : Holds S s) (k :
   have h' := h.push (k := k) (v := none) (fun _ e => by cases e)
   refine ⟨fun j hj => ?_, h'.plain⟩
   rcases List.mem_cons.mp hj with rfl | hj
-  · rw [lookup_push, if_pos rfl]
+  · rw [lookup_push, ite_eq_left rfl]
     simp
   · exact h'.busy j hj
 
@@ -390,13 +390,13 @@ theorem item_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply
             (if (a == 0) = true then Pure.pure (Except.ok [XArg.raw q items]) else Pure.pure (Except.error none))
             (if (a == 0) = true then Pure.pure (Except.ok [XArg.raw q items]) else Pure.pure (Except.error none)) := by
           by_cases ha : (a == 0) = true
-          · simp only [if_pos ha]
+          · simp only [ite_eq_left ha]
             refine Twin.ret _ fun xs e => ?_
             cases e
             intro q' items' mem
             cases List.mem_singleton.mp mem
             exact ⟨fcov, icov⟩
-          · simp only [if_neg ha]
+          · simp only [ite_eq_right ha]
             exact Twin.ret _ fun _ e => by cases e
         dsimp only
         cases ht : fnArgTarget sc q pt site qualifier with
@@ -406,9 +406,9 @@ theorem item_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply
           | formal k =>
             dsimp only
             by_cases hn : (n != 0) = true
-            · simp only [if_pos hn]
+            · simp only [ite_eq_left hn]
               exact Twin.ret _ fun _ e => by cases e
-            · simp only [if_neg hn]
+            · simp only [ite_eq_right hn]
               refine Twin.ret _ fun xs e => ?_
               cases e
               intro q' items' mem
@@ -429,9 +429,9 @@ theorem item_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply
         have reach := groupTarget_binding look h gcov hg
         dsimp only
         by_cases hk : (k != 0) = true
-        · simp only [if_pos hk]
+        · simp only [ite_eq_left hk]
           exact Twin.ret _ fun _ e => by cases e
-        · simp only [if_neg hk]
+        · simp only [ite_eq_right hk]
           refine Twin.next (A S sc h hQ hP r b reach) fun o ho => ?_
           cases o with
           | none => exact Twin.ret _ fun _ e => by cases e
@@ -511,9 +511,9 @@ theorem fn_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p
         | ok target =>
           dsimp only
           by_cases hc : (!target.takesArguments sc && !items.isEmpty) = true
-          · simp only [if_pos hc]
+          · simp only [ite_eq_left hc]
             exact Twin.ret _ fun _ e => by cases e
-          · simp only [if_neg hc]
+          · simp only [ite_eq_right hc]
             cases target with
             | member r b j =>
               have hg : fnArgGroup sc q pt site = some (.binding r b) := fnArgTarget_origin ht
@@ -780,6 +780,9 @@ theorem expansions (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Suppl
     · exact args_agree look fmt sp kb none c.site (init_cov fmt kb hc)
   shapes := fun n f d h pt w s hx => shape_onto look fmt (sc := NameScope.of pr l3 p n f d)
     ⟨n, f, d, h, rfl⟩ pt s (kept_items fmt (sc := NameScope.of pr l3 p n f d) ⟨n, f, d, h, rfl⟩ pt w s hx)
+  suffixes := fun n f d h pt w s hx j => args_onto look fmt (sc := NameScope.of pr l3 p n f d)
+    ⟨n, f, d, h, rfl⟩ pt s false 1 fun t ht =>
+      kept_items fmt (sc := NameScope.of pr l3 p n f d) ⟨n, f, d, h, rfl⟩ pt w s hx t (List.mem_of_mem_drop ht)
 
 end Kernel.L3.ModuleInput
 

@@ -1,0 +1,21 @@
+struct Two {
+  a: u64;
+  b: Box<Array<u64, 4>>;
+}
+
+fn touch(part: &[u64]) -> result: unit pure {
+  return unit;
+}
+
+fn form(r: &Two) -> result: unit pure {
+  touch(part: &r^.b.inner[0_u64..2_u64]);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let filled = array_filled::<u64, 4>(value: 1_u64);
+  let first = box_new::<Array<u64, 4>>(value: filled);
+  let two = Two(a: 3_u64, b: move first);
+  form(r: &two);
+  return std::process::exit_status(code: 0_u8);
+}

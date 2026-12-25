@@ -149,18 +149,45 @@ def pathJudges (separated : List (Path' × Path') := []) (identities : List Stri
     (unproved : Member Path' → Bool := fun _ => false) : Judges Path' :=
   let sep : Path' → Path' → Derived := fun p q =>
     if separated.contains (p, q) then .proved
-    else if p.isPrefixOf q || q.isPrefixOf p then .notProved else .proved
-  { separate := sep, obligations := fun m => if unproved m then .notProved else .proved,
+    else if p.isPrefixOf q || q.isPrefixOf p then .unproved else .proved
+  { separate := sep, obligations := fun m => if unproved m then .unproved else .proved,
     separateWith := fun _ => sep, steps := fun _ => holdingSteps,
     basis := fun p q => !(p.isPrefixOf q || q.isPrefixOf p),
     identity := fun _ row => identities.contains row,
-    body := fun _ => [], callees := [], next := fun _ => [], oneWord := fun _ => false, nodes := [] }
+    body := fun _ => [], callees := [], next := fun _ => [], oneWord := fun _ => false, nodes := [],
+    holdsHandle := fun _ => false }
 
 /-- A write of a path. -/
 def wr (p : Path') : FootAccess Path' := { use := .write, place := some p }
 
 /-- A read of a path. -/
 def rd (p : Path') : FootAccess Path' := { use := .read, place := some p }
+
+/-! ### What a callee's body leaves a cell (PAR-4) -/
+
+/-- Judges whose callee `mark` writes one mark, reads the old value and reads
+a measure, which `reached` says its writes may change, and whose `forward`
+passes the referent on to `mark`. -/
+def markingJudges (reached : Bool) (second : String := "k") : Judges Path' :=
+  { (pathJudges) with
+    body := fun
+      | "mark" => [.measureRead reached, .oldRead true, .mark "k" true]
+      | "forward" => [.call "mark"]
+      | "both" => [.mark second true, .call "mark"]
+      | _ => [.other],
+    callees := ["mark", "forward", "both"] }
+
+/-- An iteration that passes the one cell to `callee`. -/
+def callsOn (callee : String) : Member Path' :=
+  { accesses := [{ use := .cellRead 0 true, place := some ["C"] }, { use := .callWrite 0 callee, place := some ["C"] }] }
+
+#guard (markingJudges false).loopPermits (callsOn "mark")
+#guard (markingJudges false).loopPermits (callsOn "forward")
+#guard (markingJudges false).loopPermits (callsOn "both")
+-- A write that may change the measure read, and two marks of one cell.
+#guard !(markingJudges true).loopPermits (callsOn "mark")
+#guard !(markingJudges true).loopPermits (callsOn "forward")
+#guard !(markingJudges false "j").loopPermits (callsOn "both")
 
 /-- Two `u8` codes as an aggregate of two parts. -/
 def pair (p q : Int) : Owned := Owned.agg false 0 (.full (u8 p) (.full (u8 q) .nil))
@@ -568,6 +595,37 @@ def outcomeOne : Env := { inputs := { hostOutcome := fun _ _ => .owned (u8 1) } 
 #guard (finals waitingMember { outcomeOne with overlap := fun _ _ => true }).map (·.ended) == [none]
 #guard (pathJudges).runPermits [{ accesses := [wr ["A", "0"]] }, { accesses := [wr ["A", "1"]] }]
 #guard !(pathJudges).runPermits [{ accesses := [wr ["A", "0"]], mayWait := true }, { accesses := [wr ["A", "1"]] }]
+
+/-- Judges under which the paths below `H` hold a shared handle, and a place
+that is not resolved may. -/
+def handleJudges : Judges Path' :=
+  { pathJudges with holdsHandle := fun p => p.all fun q => q.head? == some "H" }
+
+/-- The write of a binding its member defines. -/
+def defining (p : Path') : FootAccess Path' := { wr p with defines := true }
+
+-- A member that writes or consumes an outside place that holds a shared
+-- handle has no permission, whatever its sibling does and in a loop whose
+-- iterations are apart too [PAR-1, PAR-2].
+#guard !(handleJudges).runPermits [{ accesses := [wr ["H", "0"]] }, { accesses := [] }]
+#guard !(handleJudges).runPermits [{ accesses := [] }, { accesses := [{ use := .consume, place := some ["H"] }] }]
+#guard !(handleJudges).loopPermits { accesses := [wr ["H", "0"]] }
+
+-- A write or consumption whose place is not resolved may be of such a place,
+-- and has no pair with a sibling that accesses nothing; a read ends no handle.
+#guard !(handleJudges).runPermits [{ accesses := [] }, { accesses := [{ use := .consume, place := none }] }]
+#guard !(handleJudges).runPermits [{ accesses := [{ use := .write, place := none }] }, { accesses := [] }]
+#guard (handleJudges).runPermits [{ accesses := [] }, { accesses := [{ use := .read, place := none }] }]
+
+-- What a member reads, or creates and ends itself, leaves it its permission.
+#guard (handleJudges).runPermits [{ accesses := [rd ["H"]] }, { accesses := [rd ["H"], wr ["A"]] }]
+#guard (handleJudges).loopPermits { accesses := [{ wr ["H", "0"] with own := true }] }
+
+-- A member that defines a binding holding a handle keeps its permission
+-- beside a member that leaves the binding alone, and the write still meets a
+-- member that reads it.
+#guard (handleJudges).runPermits [{ accesses := [defining ["H", "0"]] }, { accesses := [defining ["H", "1"]] }]
+#guard !(handleJudges).runPermits [{ accesses := [defining ["H", "0"]] }, { accesses := [rd ["H", "0"]] }]
 
 /-- Two members put 3 and 4 into `C`, which starts at `start`, each by
 `body`, at a site that lists `C` as a cell of `addCodes`. -/

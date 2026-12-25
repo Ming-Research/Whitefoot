@@ -199,9 +199,9 @@ impl TargetLayout {
     }
 
     /// The stack-probe attributes of every generated definition
-    /// (`emit_module` adds `uwtable` to them). The Darwin fallback states the
-    /// 4 KiB stride explicitly; other targets retain their existing attributes
-    /// independently of the Darwin capability.
+    /// (`emit_module` adds `inlinehint` and `uwtable` to them). The Darwin
+    /// fallback states the 4 KiB stride explicitly; other targets retain their
+    /// existing attributes independently of the Darwin capability.
     pub(crate) fn stack_probe_attributes(self, darwin_helper: bool) -> &'static str {
         match self.stack_probe() {
             "__chkstk_darwin" if darwin_helper => "\"probe-stack\"=\"__chkstk_darwin\"",
@@ -776,15 +776,13 @@ pub(crate) fn is_union_enum(
 
 /// Whether a value of `ty` holds a union-laid-out enum inline: the enum
 /// itself, or a struct, enum payload, inline array or inline window that
-/// contains one. Such a value is memory-only in the backend
-/// (compiler/payload-enum-layout): it lives in storage, moves through bounded
-/// transfers or memmove, and
-/// is never loaded, stored or passed as one LLVM first-class value, because
-/// LLVM has no union type to carry it. A `Box` and a runtime-capacity block
-/// hold their content behind a pointer, and a zero-length array or
-/// zero-capacity window holds no element at all, so none of them is
-/// memory-only.
-pub(crate) fn is_memory_only(
+/// contains one (compiler/payload-enum-layout). LLVM has no union type to
+/// carry such a value, so the backend holds it as memory-only; which other
+/// values it holds so is decided in `backend/emitter/memory_only.rs`. A `Box`
+/// and a runtime-capacity block hold their content behind a pointer, and a
+/// zero-length array or zero-capacity window holds no element at all, so none
+/// of them holds one inline.
+pub(crate) fn holds_union_inline(
     nominals: &[IrNominal],
     elements: &[IrType],
     ty: IrType,
@@ -877,9 +875,8 @@ const RETURN_INTEGER_WORDS: u64 = 3;
 
 /// The floating leaves one returned value can occupy on every admitted
 /// target: XMM0 and XMM1 on x86-64, and D0 to D7 on AArch64. A third
-/// floating leaf on x86-64 returns in the x87 register ST0 through a stack
-/// store and `fld`, which quiets a signaling NaN, so this bound also keeps
-/// returned floats bit-exact.
+/// floating leaf on x86-64 returns in the x87 register ST0, through a stack
+/// store and load on each side of the call.
 const RETURN_FLOATING_LEAVES: u64 = 2;
 
 /// Whether every scalar leaf of `ty`'s LLVM representation gets its own
@@ -1362,7 +1359,7 @@ fn validate_located_allocation(
             IrOperation::SharedNew { .. } | IrOperation::DecisionCellNew { .. } => {
                 crate::backend::SHARED_STATE_OFFSET
             }
-            IrOperation::ConcurrentHashMapNew { .. } => 16,
+            IrOperation::ConcurrentHashMapNew { .. } | IrOperation::MapNew { .. } => 16,
             _ => layouts.target.runtime_allocation_alignment(),
         };
         let ceiling = match operation {
@@ -1422,7 +1419,21 @@ fn validate_located_allocation(
     })
 }
 
+/// The `Option<V>` a map nominal's entries hold.
+fn map_entry(program: &IrProgram, nominal: crate::IrNominalId) -> Option<IrType> {
+    match program.nominal(nominal)?.kind() {
+        IrNominalKind::Shared {
+            shape: IrShared::Map { entry },
+            ..
+        } => Some(*entry),
+        _ => None,
+    }
+}
+
 fn allocation_payload(program: &IrProgram, operation: &IrOperation) -> Option<IrType> {
+    if let IrOperation::MapNew { nominal, .. } = operation {
+        return map_entry(program, *nominal);
+    }
     let nominal = match operation {
         IrOperation::BoxNew { nominal, .. }
         | IrOperation::SegmentsFill { nominal, .. }
@@ -1642,32 +1653,24 @@ fn validate_target_obligation(
         }
         // [SHARE-1] a table keeps each entry's `Option<V>` in a slot of a
         // node the runtime carves, aligned to at most 16 bytes.
-        IrOperation::ConcurrentHashMapNew { nominal, .. } => {
+        IrOperation::ConcurrentHashMapNew { nominal, .. } | IrOperation::MapNew { nominal, .. } => {
             if result_type != IrType::Nominal(*nominal) {
                 return Err(TargetLayoutFailure::InvalidIr);
             }
-            let IrNominalKind::Shared {
-                state: IrType::Nominal(map),
-                shape: IrShared::Object,
-            } = program
-                .nominal(*nominal)
-                .ok_or(TargetLayoutFailure::InvalidIr)?
-                .kind()
-            else {
-                return Err(TargetLayoutFailure::InvalidIr);
+            let map = match (operation, program.nominal(*nominal).map(crate::IrNominal::kind)) {
+                (IrOperation::MapNew { .. }, _) => *nominal,
+                (
+                    _,
+                    Some(IrNominalKind::Shared {
+                        state: IrType::Nominal(map),
+                        shape: IrShared::Object,
+                    }),
+                ) => *map,
+                _ => return Err(TargetLayoutFailure::InvalidIr),
             };
-            let IrNominalKind::Shared {
-                shape: IrShared::Map { entry },
-                ..
-            } = program
-                .nominal(*map)
-                .ok_or(TargetLayoutFailure::InvalidIr)?
-                .kind()
-            else {
-                return Err(TargetLayoutFailure::InvalidIr);
-            };
+            let entry = map_entry(program, map).ok_or(TargetLayoutFailure::InvalidIr)?;
             let slot = layouts
-                .layout(*entry)
+                .layout(entry)
                 .map_err(|failure| as_object(failure, TargetObject::RuntimeSizedAllocation))?;
             if slot.size > layouts.target.runtime_allocation_max() || slot.align > 16 {
                 return Err(TargetLayoutFailure::Unrepresentable(

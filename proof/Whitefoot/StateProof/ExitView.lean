@@ -136,9 +136,12 @@ theorem nodeContent_view (st T : State σ) (v : SValuation) (memo : List (String
   cases kind with
   | val sv =>
     cases sv with
+    | refRead reads selection =>
+      exact refRead_place (v := v) (v' := viewValuation st T v) rfl nm ty reads selection memo tyOf fun r hr src hs =>
+        hP src.root (List.mem_flatMap.2 ⟨r, hr, by simp [hs]⟩)
     | slot ver src path =>
       have h := hP src.root (by simp [SNode.placeRoots])
-      simp only [nodeContent, h] <;> rfl
+      simp only [nodeContent, RangeSource.read, h] <;> rfl
     | projection ver src =>
       have h := hP src.root (by simp [SNode.placeRoots])
       simp only [nodeContent, h] <;> rfl
@@ -152,6 +155,11 @@ theorem nodeContent_view (st T : State σ) (v : SValuation) (memo : List (String
           simp only [SNode.placeRoots]
           exact List.mem_map.2 ⟨t, List.mem_of_find?_eq_some hfind, rfl⟩)
         simp only [nodeContent, hf, hfind, h] <;> rfl
+    | handed call =>
+      have h := tableGives_congr (σ := σ) (v := viewValuation st T v) (v' := v) (memo := memo) (memo' := memo)
+        (tyOf := tyOf) (tyOf' := tyOf) call (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+        (fun t ht => hP t.src.root (List.mem_map.2 ⟨t, ht, rfl⟩))
+      simp only [nodeContent, h] <;> rfl
     | _ => rfl
   | ver vr =>
     cases vr with
@@ -161,6 +169,12 @@ theorem nodeContent_view (st T : State σ) (v : SValuation) (memo : List (String
     | region old before src row =>
       have h := hP src.root (by simp [SNode.placeRoots])
       simp only [nodeContent, h] <;> rfl
+    | stored old call k t =>
+      have h := tablePuts_congr (σ := σ) (v := viewValuation st T v) (v' := v) (memo := memo) (memo' := memo)
+        (tyOf := tyOf) (tyOf' := tyOf) call k t (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+        (fun t ht => hP t.src.root (List.mem_cons_of_mem _ (List.mem_map.2 ⟨t, ht, rfl⟩)))
+        (fun _ _ => rfl) rfl (hP t.src.root List.mem_cons_self)
+      simp only [nodeContent, h]
     | _ => rfl
 
 theorem evalNode_view (st T : State σ) (v : SValuation) (memo : List (String × Option Held))

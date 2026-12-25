@@ -8,7 +8,10 @@
 # Run it from the root of a checkout; each stage runs in `proof/` under
 # .github/run-check.pl with its own label, which names its row of
 # .github/time-budgets.txt. A stage that fails does not stop the ones after
-# it, so that one run shows every failure. Each stage's output is printed and
+# it, so that one run shows every failure, except a build stopped at its time
+# limit: the later stages need the whole model and would each spend a limit of
+# its own on what the build did not finish, so none of them starts, and the
+# check's end names the stages that did not run. Each stage's output is printed and
 # also kept in LOGDIR/LABEL.log, and LOGDIR/stages lists each stage with its
 # exit status in the order it ran. When any stage failed, the script prints
 # one last line naming the failed stages and exits 1; the whole output of the
@@ -60,6 +63,25 @@
 # than 300 s past its budget: a build that is slow is reported by its budget
 # before it is stopped, however large the rebuild.
 #
+# WHITEFOOT_PROOF_DEADLINE, where set, is the second since 1970 by which every
+# stage ends, whatever its own limit, so that the job that runs the check keeps
+# time to save the build directory and report before its own limit stops it.
+# The build ends 300 s before it, which leaves that for the later stages. A
+# stage with no time left does not start and is named among those that did not
+# run; a build cut by the deadline is a stopped build like any other.
+#
+# After a build that was stopped, the check prints the modules Lake was
+# elaborating, those with a setup file and no trace of this build, and how long
+# before the stop each began.
+#
+# The build stage is `lake build --wfail`: a warning of any module fails it,
+# a module not rebuilt included, since Lake replays the log it kept for one.
+# No linter is turned off for it.
+#
+# A build with nothing restored and no estimate may take as long as a whole
+# model takes, so its stage is given at least 2400 s whatever the workflow's
+# limit (research/investigations/test-economy/ci-check-reporting.md).
+#
 # The build stage's label, and the row of the budget table it is held to,
 # follow what the build starts from; how much of the model a restored build
 # rebuilds sets its budget and a class, `narrow` or `wide`, that LOGDIR/build-class
@@ -96,13 +118,17 @@
 #
 # How much a restored build rebuilds is counted before it runs, from the
 # record `proof/.lake/whitefoot-sources` that the build which made the
-# directory left in it: one line `SHA1 PATH` for every module file, written
-# after a build stage that passed and deleted after one that failed. The
+# directory left in it: one line `SHA1 PATH` for every module file. After a
+# build stage that failed it leaves out the modules that build had to make and
+# did not finish, and LOGDIR/unfinished holds the seconds they last took, so
+# that the fast workflow can keep a failed build too. A module the record leaves
+# out counts as changed, and Lake checks its proof again. The
 # modules to rebuild, k of the n module files, are those whose source differs
 # from the record or is not in it, with every module that imports one of them,
 # directly or not, read from the module headers. The time estimate uses the
 # last build's interval between Lake's setup and trace files for each module,
-# and the median of the known intervals for modules without one. The estimate
+# the time proof/whitefoot-times gives where a failed build left no interval,
+# and the median of the known ones for modules without either. The estimate
 # is the larger of the total divided by available processors and the longest
 # import chain. The class is wide when more than a third of the modules, or more
 # than a third of the whole model's estimate, rebuild or the estimate passes
@@ -115,7 +141,8 @@
 # A build from nothing has no stamps to read, so a passing build also writes
 # `proof/whitefoot-times`, one line `MILLISECONDS PATH` for every module with an
 # interval, which the workflows keep beside the Lake directory (proof.yml saves
-# it on main in an entry of its own, small enough to outlast the directory). A
+# it on main in an entry of its own, small enough to outlast the directory, and
+# both workflows restore it before they choose the directory to start from). A
 # build that restored it estimates the whole model from it as it estimates a
 # rebuild from the stamps, with every module to build, and prints the same
 # `estimated rebuild Y s of Y s` line. The timings are those of main's last
@@ -124,16 +151,30 @@
 # parallelism that got slower (research/investigations/test-economy/
 # lean-stage-budgets.md, "Budgets for builds from nothing").
 #
-# The fast workflow copies this driver from the checked commit or takes main's
-# for a commit older than the script. The cache
-# helpers come from the checkout, or beside the driver when it came from main.
+# .github/proof-sources.pl holds the reading of sources, imports and timings,
+# and the workflows' choice of the kept directory.
+#
+# The fast workflow copies this driver and its helpers from the checked commit
+# or takes main's for a commit older than the script. A helper that is not
+# beside the driver comes from the checkout.
 set -u
 set -o pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd)
 logs=${1:-$(mktemp -d "${TMPDIR:-/tmp}/proof-check.XXXXXX")}
 mkdir -p "$logs"
 : > "$logs/stages"
-rm -f "$logs/memory"
+rm -f "$logs/memory" "$logs/unfinished" "$logs/finished" "$logs/compiling"
+now() {
+    perl -MTime::HiRes=time -e 'printf "%.6f", time'
+}
+check_start=$(now)
+deadline=${WHITEFOOT_PROOF_DEADLINE:-}
+case $deadline in
+*[!0-9]*)
+    echo "proof-check: WHITEFOOT_PROOF_DEADLINE must be whole seconds since 1970, not '$deadline'" >&2
+    exit 1
+    ;;
+esac
 cpuinfo=${WHITEFOOT_CPUINFO:-/proc/cpuinfo}
 [ -r "$cpuinfo" ] && grep -m 1 'model name' "$cpuinfo"
 
@@ -172,246 +213,21 @@ else
     echo "proof-check: no memory limit: $memory_reason"
 fi
 
-# The modes run from the root of the checkout: `record` writes the source
-# hashes and the module timings, and `classify` and `cold` print
-# `K C N CLASS ESTIMATE` (the estimate of the rebuild in seconds, `-` where
-# there is none) followed by the diagnostic, or `unknown` without a valid source
-# record (`classify`, a restored directory) or without kept module timings
-# (`cold`, a build from nothing: every module is to build).
-read -r -d '' sources_tool <<'PERL' || true
-use strict;
-use warnings;
-use Digest::SHA;
-use Encode qw(decode_utf8 encode_utf8);
-use File::Find;
-use List::Util qw(max);
-use Time::HiRes ();
-my $mode = shift @ARGV;
-my $record = 'proof/.lake/whitefoot-sources';
-my $times = 'proof/whitefoot-times';
-my %sha;
-find({
-    wanted => sub {
-        return if !-f $_ || !/\.lean$/;
-        my $path = substr($File::Find::name, length('proof/'));
-        return if $path eq 'lakefile.lean';
-        open my $file, '<:raw', $_ or die "read $File::Find::name: $!\n";
-        $sha{$path} = Digest::SHA->new(1)->addfile($file)->hexdigest;
-    },
-    preprocess => sub { grep { $_ ne '.lake' && $_ ne '.' && $_ ne '..' } @_ },
-    no_chdir => 0,
-}, 'proof');
-
-# The interval of each module between Lake's setup and trace files, in
-# milliseconds, of the build that made the directory.
-sub stamp_intervals {
-    my %interval;
-    for my $name (keys %sha) {
-        (my $stem = $name) =~ s/\.lean$//;
-        my $setup = (Time::HiRes::stat("proof/.lake/build/ir/$stem.setup.json"))[9];
-        my $trace = (Time::HiRes::stat("proof/.lake/build/lib/lean/$stem.trace"))[9];
-        next unless defined $setup && defined $trace && $trace > $setup;
-        $interval{$name} = int(($trace - $setup) * 1000 + 0.5);
-    }
-    return %interval;
-}
-
-# The intervals a passing build wrote to `proof/whitefoot-times`, for the
-# modules the tree has.
-sub kept_intervals {
-    my %interval;
-    open my $in, '<', $times or return %interval;
-    while (my $line = <$in>) {
-        $interval{$2} = $1 if $line =~ /^([1-9][0-9]*) (.+)$/ && exists $sha{$2};
-    }
-    return %interval;
-}
-
-if ($mode eq 'record') {
-    -d 'proof/.lake' or mkdir 'proof/.lake' or die "make proof/.lake: $!\n";
-    open my $out, '>', $record or die "write $record: $!\n";
-    print {$out} "$sha{$_} $_\n" for sort keys %sha;
-    close $out or die "write $record: $!\n";
-    my %interval = stamp_intervals();
-    if (%interval) {
-        open my $timings, '>', $times or die "write $times: $!\n";
-        print {$timings} "$interval{$_} $_\n" for sort keys %interval;
-        close $timings or die "write $times: $!\n";
-    } else {
-        unlink $times;
-    }
-    exit 0;
-}
-$mode eq 'classify' || $mode eq 'cold' or die "unknown mode $mode\n";
-# A build from nothing builds every module, so nothing is kept and nothing
-# is read from a record of sources; it needs the module timings.
-my %kept;
-if ($mode eq 'cold') {
-    my %known = kept_intervals();
-    do { print "unknown\n"; exit 0 } unless %known;
-} else {
-    open my $in, '<', $record or do { print "unknown\n"; exit 0 };
-    while (my $line = <$in>) {
-        $line =~ /^([0-9a-f]{40}) (.+)$/ or do { print "unknown\n"; exit 0 };
-        $kept{$2} = $1;
-    }
-}
-
-# Identifier ranges from Lean 4.35.0's Init/Meta/Defs.lean.
-# Copyright (c) 2019 Microsoft Corporation. All rights reserved.
-# Released under Apache 2.0 license as described in the file LICENSE.
-# https://github.com/leanprover/lean4/blob/v4.35.0/src/Init/Meta/Defs.lean#L89-L130
-my $letter_like = join '', qw(
-    \x{c0}-\x{d6}\x{d8}-\x{f6}\x{f8}-\x{17f}
-    \x{391}-\x{39f}\x{3a1}-\x{3a2}\x{3a4}-\x{3a9}
-    \x{3b1}-\x{3ba}\x{3bc}-\x{3fb}\x{1f00}-\x{1ffe}
-    \x{2100}-\x{214f}\x{1d49c}-\x{1d59f}
-);
-my $subscript = '\x{2080}-\x{2089}\x{2090}-\x{209c}\x{1d62}-\x{1d6a}\x{2c7c}';
-my $id_first = qr/[A-Za-z_$letter_like]/;
-my $id_rest = qr/[A-Za-z_0-9'!?$letter_like$subscript]/;
-my $name_dot = qr/\.(?=$id_first|\x{ab})/;
-
-sub skip_header_space {
-    my ($source) = @_;
-    while (1) {
-        next if $$source =~ /\G(?:\s+|--[^\n]*)/gc;
-        # Lean treats documentation openers as tokens. Ordinary comments
-        # can nest, including ones between the tokens of an import.
-        last unless $$source =~ m{\G/-(?![-!])}gc;
-        my $depth = 1;
-        while ($depth && $$source =~ m{/-|-/}gc) {
-            $depth += $& eq '/-' ? 1 : -1;
-        }
-        pos($$source) = length($$source) if $depth;
-    }
-}
-
-sub header_keyword {
-    my ($source, $keyword) = @_;
-    # Lake's Lean.parseImports' matches keyword prefixes before reading the
-    # module name, so `import all℘` puts an edge to ℘ in Lake's build graph.
-    return 0 unless $$source =~ /\G\Q$keyword\E/gc;
-    skip_header_space($source);
-    return 1;
-}
-
-sub header_imports {
-    my ($path) = @_;
-    open my $file, '<:raw', $path or die "read $path: $!\n";
-    local $/;
-    my $source = decode_utf8(<$file> // '');
-    my @paths;
-    skip_header_space(\$source);
-    header_keyword(\$source, 'module');
-    header_keyword(\$source, 'prelude');
-    while (1) {
-        header_keyword(\$source, 'public');
-        header_keyword(\$source, 'meta');
-        last unless header_keyword(\$source, 'import');
-        header_keyword(\$source, 'all');
-        my @parts;
-        while ($source =~ /\G(?:\x{ab}([^\x{bb}]*)\x{bb}|($id_first$id_rest*))/gc) {
-            push @parts, $1 // $2;
-            last unless $source =~ /\G$name_dot/gc;
-        }
-        last unless @parts;
-        push @paths, encode_utf8(join('/', @parts) . '.lean');
-        skip_header_space(\$source);
-    }
-    return @paths;
-}
-
-my (%imports, %importers);
-for my $path (keys %sha) {
-    for my $imported (header_imports("proof/$path")) {
-        next unless exists $sha{$imported};
-        $imports{$path}{$imported} = 1;
-        $importers{$imported}{$path} = 1;
-    }
-}
-my @changed = grep { !defined $kept{$_} || $kept{$_} ne $sha{$_} } keys %sha;
-my %rebuilt = map { $_ => 1 } @changed;
-my @queue = keys %rebuilt;
-while (defined(my $name = shift @queue)) {
-    for my $importer (keys %{ $importers{$name} // {} }) {
-        next if $rebuilt{$importer};
-        $rebuilt{$importer} = 1;
-        push @queue, $importer;
-    }
-}
-
-sub estimate {
-    my %interval = $mode eq 'cold' ? kept_intervals() : stamp_intervals();
-    my @known = sort { $a <=> $b } values %interval;
-    return 'no positive previous module timings' unless @known;
-    my $middle = int(@known / 2);
-    my $median = int(($known[$middle] + $known[int($#known / 2)]) / 2);
-
-    my $processors = qx(nproc 2>/dev/null);
-    chomp $processors;
-    return 'could not determine the available processor count'
-        if $? != 0 || $processors !~ /\A[1-9][0-9]*\z/;
-
-    my %pending = map { $_ => scalar keys %{ $imports{$_} // {} } } keys %sha;
-    my @ready = grep { !$pending{$_} } keys %sha;
-    my (%chain, %rebuild_chain);
-    my ($work, $rebuild_work, $longest, $rebuild_longest, $visited) = (0, 0, 0, 0, 0);
-    while (defined(my $name = shift @ready)) {
-        my $weight = max(1000, $interval{$name} // $median);
-        my $rebuild_weight = $rebuilt{$name} ? $weight : 0;
-        my @parents = keys %{ $imports{$name} // {} };
-        $work += $weight;
-        $rebuild_work += $rebuild_weight;
-        $chain{$name} = $weight + max(0, @chain{@parents});
-        $rebuild_chain{$name} = $rebuild_weight + max(0, @rebuild_chain{@parents});
-        $longest = max($longest, $chain{$name});
-        $rebuild_longest = max($rebuild_longest, $rebuild_chain{$name});
-        ++$visited;
-        for my $importer (keys %{ $importers{$name} // {} }) {
-            push @ready, $importer if --$pending{$importer} == 0;
-        }
-    }
-    return 'the import graph has a cycle' if $visited != keys %sha;
-
-    # Compare the estimates scaled by the processor count to keep the exact
-    # one-third boundary in integer arithmetic.
-    my $full_score = max($work, $processors * $longest);
-    my $rebuild_score = max($rebuild_work, $processors * $rebuild_longest);
-    return (undef, $rebuild_score, $full_score, $processors, scalar @known);
-}
-
-my $module_count = keys %sha;
-my $rebuild_count = keys %rebuilt;
-my $wide_by_count = 3 * $rebuild_count > $module_count;
-my ($unavailable, $rebuild_score, $full_score, $processors, $known_count) = estimate();
-my $wide_by_time = !defined $unavailable && 3 * $rebuild_score > $full_score;
-my $wide_by_limit = !defined $unavailable && $rebuild_score > 125_000 * $processors;
-printf "%d %d %d %s %s\n", $rebuild_count, scalar(@changed), $module_count,
-    $wide_by_count || $wide_by_time || $wide_by_limit ? 'wide' : 'narrow',
-    defined $unavailable ? '-' : sprintf('%.3f', $rebuild_score / ($processors * 1000));
-if (defined $unavailable) {
-    print "using module count only; $unavailable\n";
-} else {
-    my $reason = $mode eq 'cold' ? 'every module to build'
-        : $wide_by_count ? 'wide by module count'
-        : $wide_by_time ? 'wide by estimated time'
-        : $wide_by_limit ? 'wide by estimated time over 125 s' : 'narrow by count and estimated time';
-    printf "estimated rebuild %.3f s of %.3f s (%d processors, %d of %d previous module timings); %s\n",
-        $rebuild_score / ($processors * 1000), $full_score / ($processors * 1000),
-        $processors, $known_count, $module_count, $reason;
-}
-PERL
+# The driver's own copy of the tool where it has one, as the pruner's.
+sources=$here/proof-sources.pl
+[ -f "$sources" ] || sources=$PWD/.github/proof-sources.pl
 
 build_label=proof-build
 build_class=cold
 build_estimate=
+# The least seconds the build stage is given, where the start has one.
+build_floor=
 if [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
     pruner=$here/proof-cache.pl
     [ -f "$pruner" ] || pruner=$PWD/.github/proof-cache.pl
     removed=$(cd proof && perl "$pruner") || { echo "proof-check: pruning the restored cache failed" >&2; exit 1; }
     echo "proof-check: deleted $removed built files of modules with no source"
-    classified=$(perl -e "$sources_tool" classify) || { echo "proof-check: classifying the modules to rebuild failed" >&2; exit 1; }
+    classified=$(perl "$sources" classify "$logs/plan") || { echo "proof-check: classifying the modules to rebuild failed" >&2; exit 1; }
     if [ "$classified" = unknown ]; then
         build_label=proof-build-unestimated
         build_class=wide
@@ -430,11 +246,12 @@ if [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
         echo "proof-check: ${classified#*$'\n'}"
     fi
 else
-    cold=$(perl -e "$sources_tool" cold) || { echo "proof-check: estimating the build from nothing failed" >&2; exit 1; }
+    cold=$(perl "$sources" cold "$logs/plan") || { echo "proof-check: estimating the build from nothing failed" >&2; exit 1; }
     cold_estimate=-
     [ "$cold" = unknown ] || read -r _ _ _ _ cold_estimate <<< "${cold%%$'\n'*}"
     if [ "$cold_estimate" = - ]; then
         build_label=proof-build-unestimated
+        build_floor=2400
         echo "proof-check: nothing restored and no usable module timings kept; the build runs as $build_label"
         [ "$cold" = unknown ] || echo "proof-check: ${cold#*$'\n'}"
     else
@@ -446,7 +263,7 @@ fi
 echo "$build_class" > "$logs/build-class"
 stages=(
     "proof-coverage lake exe coverage"
-    "$build_label lake build"
+    "$build_label lake build --wfail"
     "proof-theorems lake exe theorems"
     "proof-conformance lake exe conformance"
     "proof-runs lake exe runs"
@@ -460,17 +277,37 @@ unbuilt_stages=
 # `--no-build` for the stages after a `lake build` that finished with failures.
 # Lake keeps no record of a failed module, so each `lake exe` would elaborate it
 # again; with the flag a stage that needs it fails at once and one whose targets
-# are built runs as before. After a build that was stopped, or never ran, the
+# are built runs as before. After a build that was stopped at its limit, or that
+# the deadline left no time to start, no later stage starts (`build_stopped`).
+# After a build that could not run for another reason, or that was killed, the
 # later stages still build what they need.
 no_build=
+build_stopped=
+not_run=
 for stage in "${stages[@]}"; do
     read -r -a words <<< "$stage"
     label=${words[0]}
+    cap_option=()
+    if [ -n "$deadline" ]; then
+        remaining=$(( deadline - $(date +%s) ))
+        [ "$label" != "$build_label" ] || remaining=$(( remaining - 300 ))
+        cap_option=(env "WHITEFOOT_CHECK_TIMEOUT_CAP=$remaining")
+    fi
+    if [ -n "$build_stopped" ] || { [ -n "$deadline" ] && [ "$remaining" -le 0 ]; }; then
+        not_run="$not_run${not_run:+, }$label"
+        [ "$label" != "$build_label" ] || build_stopped=1
+        failed=1
+        continue
+    fi
     limit_option=()
     if [ "$label" = "$build_label" ]; then
+        build_start=$(now)
         limit_option=(env WHITEFOOT_CHECK_TIMEOUT_OVER_BUDGET=300)
-        [ -z "${WHITEFOOT_PROOF_BUILD_TIMEOUT:-}" ] \
-            || limit_option+=("WHITEFOOT_CHECK_TIMEOUT=$WHITEFOOT_PROOF_BUILD_TIMEOUT")
+        build_limit=${WHITEFOOT_PROOF_BUILD_TIMEOUT:-}
+        if [ -n "$build_floor" ]; then
+            [ "${build_limit:-${WHITEFOOT_CHECK_TIMEOUT:-1800}}" -ge "$build_floor" ] || build_limit=$build_floor
+        fi
+        [ -z "$build_limit" ] || limit_option+=("WHITEFOOT_CHECK_TIMEOUT=$build_limit")
     fi
     [ -z "$no_build" ] || unbuilt_stages="$unbuilt_stages $label"
     # The build's estimate scales the budget of a scaled row (run-check.pl).
@@ -494,7 +331,7 @@ for stage in "${stages[@]}"; do
         fi
     fi
     if [ "$status" -eq 0 ]; then
-        (cd proof && ${enter[@]+"${enter[@]}"} ${limit_option[@]+"${limit_option[@]}"} ${estimate_option[@]+"${estimate_option[@]}"} perl ../.github/run-check.pl "$label" "${words[1]}" ${no_build:+"$no_build"} "${words[@]:2}") 2>&1 | tee "$logs/$label.log" || status=$?
+        (cd proof && ${enter[@]+"${enter[@]}"} ${limit_option[@]+"${limit_option[@]}"} ${cap_option[@]+"${cap_option[@]}"} ${estimate_option[@]+"${estimate_option[@]}"} perl ../.github/run-check.pl "$label" "${words[1]}" ${no_build:+"$no_build"} "${words[@]:2}") 2>&1 | tee "$logs/$label.log" || status=$?
         # Lake exits 1 when it has tried every target and some failed. The status
         # run-check.pl prints for it says Lake ran: a stage that could not enter
         # its memory limit also ends with 1.
@@ -525,15 +362,43 @@ for stage in "${stages[@]}"; do
         # What the directory was built from, and how long each module took,
         # for the next restore of it and for a build from nothing.
         if [ "$status" -eq 0 ]; then
-            perl -e "$sources_tool" record || { echo "proof-check: writing the record of the sources failed" >&2; failed=1; }
+            perl "$sources" record || { echo "proof-check: writing the record of the sources failed" >&2; failed=1; }
         else
             rm -f proof/.lake/whitefoot-sources proof/whitefoot-times
+            if partial=$(perl "$sources" partial "$check_start" "$build_start" "$logs/plan" "$logs/$label.log"); then
+                read -r unfinished seconds finished <<< "${partial%%$'\n'*}"
+                echo "$seconds" > "$logs/unfinished"
+                echo "$finished" > "$logs/finished"
+                echo "proof-check: the build did not finish $unfinished modules ($seconds s at their last times); the record of the kept sources leaves them out"
+            else
+                partial=
+                echo "proof-check: writing the record of what the build finished failed" >&2
+            fi
+            # A build stopped at its limit (run-check.pl's status).
+            if [ "$status" -eq 124 ]; then
+                build_stopped=1
+                if [ -n "$partial" ]; then
+                    {
+                        if [[ $partial == *$'\n'* ]]; then
+                            while read -r module seconds; do
+                                echo "proof-check: compiling when the build was stopped: $module (begun $seconds s before)"
+                            done <<< "${partial#*$'\n'}"
+                        else
+                            echo "proof-check: no module was being elaborated when the build was stopped"
+                        fi
+                    } > "$logs/compiling"
+                    tee -a "$logs/$label.log" < "$logs/compiling"
+                fi
+            fi
         fi
     fi
 done
 if [ "$failed" -ne 0 ]; then
+    # Said again at the end, after the output of the stages in between.
+    [ ! -s "$logs/compiling" ] || cat "$logs/compiling"
     failed_stages=$(awk '$2 != 0 { printf "%s%s (exit %s)", sep, $1, $2; sep = ", " }' "$logs/stages")
     [ -z "$failed_stages" ] || echo "proof check failed in: $failed_stages"
+    [ -z "$not_run" ] || echo "proof check did not run: $not_run"
     if [ -n "$memory_stages" ]; then
         # The stages with an error that is not from memory: a stopped stage
         # whose log has an `error:` line of Lake's other than a stopped

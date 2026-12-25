@@ -175,7 +175,7 @@ private theorem sourceMember {r : DeclRef} {u : NameUse} {cls}
         have yes : (sc.p.view n.interfaceFile).decls.any
             (fun x => x.name == name && decide (x = d)) = true :=
           List.any_eq_true.mpr ⟨d, there, by simp [same]⟩
-        simp only [records, List.find?_cons, yes, ↓reduceIte, Option.some.injEq] at chosen
+        simp only [records, List.find?_cons, yes, Option.some.injEq] at chosen
         subst g
         rfl
 

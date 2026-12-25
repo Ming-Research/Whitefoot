@@ -132,11 +132,10 @@ takes, and its correspondence to the L12 premises remain open.
   `earlyJoin_false_guard_check` shows that the child in the witness has a
   false guard and that no strand holds the object at that point.
 - `relayWaitingChildMet` proves that one execution reaches a restoring
-  step with the child in `consume` above `relay`. For the all-interleavings
-  preservation claim the Lean implication `relayWaitingChildKept_of_walk`
-  takes a true walk as its premise. The fixture evaluates the walk natively
-  and the universal entry remains open in the theorem table. See
-  [the relay evidence](FIRST-CASE.md#the-relay-program-what-the-probe-gave).
+  step with the child in `consume` above `relay`. `relayWaitingChildKept`
+  proves preservation over all interleavings, from a kernel check of the
+  program's distinct machines. See
+  [the relay evidence](FIRST-CASE.md#the-relay-program-distinct-states-item-1209).
 
 ## Correspondence still to prove
 

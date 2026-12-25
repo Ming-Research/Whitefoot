@@ -124,6 +124,25 @@ fn a_segments_handed_on_whole_owes_its_elements_invariant() {
     });
 }
 
+/// [INV-2, STATE-3, DER-1] a `Segments` one of whose elements was written
+/// still owes its element's invariant at every segment and offset when it is
+/// handed on whole: it is derived where the written element holds it and not
+/// where the write broke it.
+#[test]
+fn a_segments_with_a_written_element_owes_its_elements_invariant() {
+    for (value, broken) in [("0_u64", false), ("99_u64", true)] {
+        let items = format!(
+            "{LEAVES}fn take(parts: &Box<Segments<Leaf>>) -> r: unit pure {{\n  return unit;\n}}\n\nfn hand_on(parts: Box<Segments<Leaf>>) -> r: unit pure {{\n  if 1_u64 < parts.inner.len {{\n    if 1_u64 < parts.inner[1_u64].len {{\n      set parts.inner[1_u64][1_u64].v = {value};\n    }}\n  }}\n  take(parts: &parts);\n  return unit;\n}}\n"
+        );
+        with_sources_of(&items, "hand_on", &mut One::new(Shortcuts::On), |_, _, sources| {
+            assert_eq!(sources.unformed, [], "{value}: every obligation has a goal");
+            let found = open(sources).iter().map(|carried| carried.key.role.clone()).collect::<Vec<_>>();
+            let expected = if broken { vec!["carried-requires:take:0:f0/i/i".to_owned()] } else { Vec::new() };
+            assert_eq!(found, expected, "{value}");
+        });
+    }
+}
+
 /// [DIAG-2, REL-3] what a function owes at its exits is owed for its result
 /// and for a referent it writes, known by each one's node in the signature;
 /// each return answers both under the same two keys, so an answer names the
@@ -197,8 +216,8 @@ fn an_exits_carried_obligation_names_the_propagation_it_is_open_at() {
 }
 
 /// [DIAG-2, REL-3] a formation's obligations are the forming construct's: the
-/// record of the struct's own invariant has the empty path, and the goal of
-/// its part's, which no record owes, the part's.
+/// record of the struct's own invariant has the empty path, and the goals are
+/// that one, which answers the record, and its part's, which has no record.
 #[test]
 fn a_formations_carried_obligations_are_the_constructs() {
     let items = format!("{LEAVES}{BUILD}");
@@ -225,7 +244,7 @@ fn a_formations_carried_obligations_are_the_constructs() {
             .filter(|carried| carried.exit.is_none())
             .map(|carried| spelled(&carried.key))
             .collect::<Vec<_>>();
-        assert_eq!(drafted, [(node, "carried-formation:f1".to_owned(), 0)]);
+        assert_eq!(drafted, [(node.clone(), "carried-formation:-".to_owned(), 0), (node, "carried-formation:f1".to_owned(), 0)]);
     });
 }
 
@@ -258,6 +277,36 @@ fn an_atomic_statements_carried_obligation_has_one_key_at_every_leaving_edge() {
         let key = |n: u32| (path_text(statement), "carried-atomic:1:-".to_owned(), n);
         assert_eq!(keys, [key(0), key(1), key(0), key(1)]);
     });
+}
+
+/// [DIAG-2] the obligations of an atomic statement keep a derivation for each
+/// leaving edge, told apart by the statement that leaves there. The control
+/// drops one edge's answer, and the audit misses it.
+#[test]
+fn each_leaving_edge_of_an_atomic_statement_has_its_own_answer() {
+    let forms = forms_of(&format!("{LEAVES}{PARTS}\n{SETTLE}"), &["settle"]);
+    let form = kept(&forms, "settle");
+    let mut state = form.state().expect("the state forms");
+    let mut sources = form
+        .sources(&mut state, &mut Scripted::all(Outcome::Proved))
+        .expect("the sources form");
+    let sites = records_of(form, RecordKind::AtomicExit)
+        .into_iter()
+        .map(|record| Some(form.function.obligations[record as usize].site.clone()))
+        .collect::<Vec<_>>();
+    // The walk judges the edges in the order it reaches their blocks.
+    let sorted = |mut edges: Vec<Option<NodePath>>| {
+        edges.sort_by(|left, right| left.as_ref().map(NodePath::components).cmp(&right.as_ref().map(NodePath::components)));
+        edges
+    };
+    let exits = drafts(&sources).into_iter().map(|carried| carried.exit.clone()).collect();
+    assert_eq!(sorted(exits), sorted(sites.clone()), "two invariants at each of two edges");
+    assert_ne!(sites[0], sites[2], "two edges");
+    let mut defects = |sources: &Sources| audit(&mut state, &form.function, sources).expect("the audit runs").defects;
+    assert_eq!(defects(&sources), Vec::<String>::new());
+    sources.draft_only.remove(0);
+    let found = defects(&sources);
+    assert!(found.iter().any(|defect| defect.contains("no goal of its identity")), "{found:?}");
 }
 
 /// [DIAG-2, FN-9] a read a postcondition forms is owed at each return that
@@ -336,11 +385,11 @@ fn the_audit_reports_a_key_two_obligations_share() {
         let goal = sources.draft_only.iter_mut().filter_map(|goal| goal.carried.as_mut()).nth(1);
         goal.expect("a second goal").key = first;
     };
-    assert!(shared(found(&drafted, &form.function)), "two goals no record owes");
+    assert!(shared(found(&drafted, &form.function)), "two goals");
     let mixed = |sources: &mut Sources| {
         let record = sources.keys[first].clone();
-        let goal = sources.draft_only.iter_mut().find_map(|goal| goal.carried.as_mut());
+        let goal = sources.draft_only.iter_mut().rev().find_map(|goal| goal.carried.as_mut());
         goal.expect("a goal").key = record;
     };
-    assert!(shared(found(&mixed, &form.function)), "a record and a goal no record owes");
+    assert!(shared(found(&mixed, &form.function)), "a record's own goal and another");
 }

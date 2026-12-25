@@ -17,10 +17,12 @@ The second pass is the model of the redesigned specification in `spec/next/`
 `Whitefoot/coverage.txt` and whose marks are in the source files under
 `Whitefoot/`. Every block, each rule, the data rows of the construct table
 and of the operation table, and the lines under a heading before its first
-rule (`leadBlocks`), has exactly one `rule`, `skip` or `pending` entry, so
-what remains to model shows in the list; every line of a `rule` block is
-marked or listed outside. `Whitefoot.lean` imports every source file
-under `Whitefoot/`, and `Fixtures.lean` every one under `Fixtures/`.
+rule (`leadBlocks`), has exactly one `rule` entry, and every line of it is
+marked or listed outside with its reason; the pass refuses a block left out
+as a whole or put off (`skip`, `pending`). `Whitefoot.lean` imports every
+source file under `Whitefoot/`, and `Fixtures.lean` every one under
+`Fixtures/`.
+`Whitefoot.lean` holds only its import lines and its short header.
 `Whitefoot/coverage.txt` gives that list's format.
 
 `lake exe coverage --show <ID>` prints each line of a rule of the active
@@ -53,9 +55,9 @@ inductive Entry where
   | outside (id hash : String)
   /-- `-- spec ID HASH` in a model source file: the line is formalized there. -/
   | mark (id hash : String)
-  /-- `pending ID Lk`: a block of the draft not modeled yet, which part `Lk`
-  of the model owns. -/
-  | pending (id part : String)
+  /-- `pending ID Lk`: a block put off to part `Lk` of the model, which
+  neither list may hold. It is parsed so that the check can say so. -/
+  | pending (id : String)
 
 /-- The entries of a coverage list, with a problem for each line that is none. -/
 def parseList (file text : String) : Array (String × Entry) × Array String := Id.run do
@@ -71,7 +73,7 @@ def parseList (file text : String) : Array (String × Entry) × Array String := 
     | ["rule", id] => entries := entries.push (place, .rule id)
     | "skip" :: id :: _ :: _ => entries := entries.push (place, .skip id)
     | "outside" :: id :: hash :: _ :: _ => entries := entries.push (place, .outside id hash)
-    | ["pending", id, part] => entries := entries.push (place, .pending id part)
+    | ["pending", id, _] => entries := entries.push (place, .pending id)
     | w :: _ =>
       if !w.startsWith "#" then
         problems := problems.push s!"{place}: not an entry: {line}"
@@ -108,6 +110,18 @@ def unimported (rootFile root : String) (files : Array System.FilePath) (why : S
     else
       none
 
+/-- A problem where `Whitefoot.lean` holds more lines than its header beside
+its imports. The root merges by union, which keeps both sides' lines without
+a conflict, so a branch that edited a long description removed from the root
+would bring all of it back. -/
+def rootProse (root : String) : Array String :=
+  let other := (root.splitOn "\n").filter fun line =>
+    !(words line).isEmpty && (words line).head? != some "import"
+  if other.length ≤ 7 then #[]
+  else #[s!"Whitefoot.lean holds {other.length} lines other than imports, over the 7 of its header: " ++
+    "it only imports its modules (#1802). A merge by union brings back a description " ++
+    "removed from it: restore the header and put your text in the named module's header"]
+
 /-- Why a model's root imports every module in its inventory: the build
 and the axiom check both reach the model through that root. -/
 def modelUnimported : String :=
@@ -143,8 +157,8 @@ def check (rules : Array RuleText) (entries : Array (String × Entry)) : Array S
     | .rule id | .skip id =>
       if !known.contains id then
         problems := problems.push s!"{place}: the specification has no rule {id}"
-    | .pending _ _ =>
-      problems := problems.push s!"{place}: `pending` belongs to the list of the draft's model"
+    | .pending _ =>
+      problems := problems.push s!"{place}: `pending` is no entry of this list"
     | .outside id hash | .mark id hash =>
       match rules.find? (·.id == id) with
       | none => problems := problems.push s!"{place}: the specification has no rule {id}"
@@ -193,15 +207,6 @@ def tableOfHeading (line : String) : Option String :=
   match line with
   | "### Construct table" => some "TABLE.construct"
   | "### Operation table" => some "TABLE.operation"
-  | _ => none
-
-/-- The part of the model that a table block belongs to while it is pending:
-the grammar's part for the construct table, the operations' part for the
-operation table. -/
-def tablePart (id : String) : Option String :=
-  match id with
-  | "TABLE.construct" => some "L2"
-  | "TABLE.operation" => some "L5"
   | _ => none
 
 /-- The draft with the first table under each table heading taken out, its
@@ -288,16 +293,6 @@ def leadBlocks (text : String) : Array RuleText := Id.run do
       blocks := blocks.push { id, lines := rows }
   return blocks
 
-/-- Whether a part names one of the model's fourteen parts, `L1` to `L14`. -/
-def validPart (part : String) : Bool :=
-  (List.range 14).any fun k => part == s!"L{k + 1}"
-
-/-- The entry to add for a block that has none. -/
-def suggestion (id : String) : String :=
-  match tablePart id with
-  | some part => s!"pending {id} {part}"
-  | none => s!"pending {id} L<k>, k being the part of SKELETON.md's table that models it,"
-
 /-- Every coverage problem of the draft's model, each a line of explanation. -/
 def checkNext (blocks : Array RuleText) (entries : Array (String × Entry)) : Array String := Id.run do
   let mut problems := #[]
@@ -310,14 +305,13 @@ def checkNext (blocks : Array RuleText) (entries : Array (String × Entry)) : Ar
     | .family p =>
       problems := problems.push
         s!"{place}: `family {p}` is not used here: every block has an entry of its own"
-    | .rule id | .skip id =>
+    | .rule id =>
       if !known.contains id then
         problems := problems.push s!"{place}: the draft has no block {id}"
-    | .pending id part =>
-      if !known.contains id then
-        problems := problems.push s!"{place}: the draft has no block {id}"
-      if !validPart part then
-        problems := problems.push s!"{place}: {part} is not a part of the model, L1 to L14"
+    | .skip id | .pending id =>
+      problems := problems.push
+        (s!"{place}: {id} is left out as a whole, which this list does not allow: write `rule {id}`, " ++
+          "mark the lines the model formalizes and list each other line outside with its reason")
     | .outside id hash | .mark id hash =>
       match blocks.find? (·.id == id) with
       | none => problems := problems.push s!"{place}: the draft has no block {id}"
@@ -338,16 +332,14 @@ def checkNext (blocks : Array RuleText) (entries : Array (String × Entry)) : Ar
           "so that each block has one entry")
     let named := entries.filter fun
       | (_, .rule id) => id == b.id
-      | (_, .skip id) => id == b.id
-      | (_, .pending id _) => id == b.id
       | _ => false
     if named.isEmpty then
       problems := problems.push
-        s!"{b.id} has no entry: add `{suggestion b.id}` to Whitefoot/coverage.txt"
+        s!"{b.id} has no entry: add `rule {b.id}` to Whitefoot/coverage.txt"
     else if named.size > 1 then
       problems := problems.push
         (s!"{b.id} has {named.size} entries, at " ++ ", ".intercalate (named.map (·.1)).toList ++
-          "; a block has exactly one `rule`, `skip` or `pending` entry")
+          "; a block has exactly one `rule` entry")
     if covered.contains b.id then
       for l in b.lines do
         let hash := hex16 (lineHash l)
@@ -403,6 +395,7 @@ def main (args : List String) : IO UInt32 := do
         modelUnimported ++
       check rules entries ++ nextListProblems ++
       unimported "Whitefoot.lean" (← IO.FS.readFile "Whitefoot.lean") nextFiles modelUnimported ++
+      rootProse (← IO.FS.readFile "Whitefoot.lean") ++
       unimported "Fixtures.lean" (← IO.FS.readFile "Fixtures.lean") fixtureFiles
         fixtureUnimported ++
       checkNext blocks nextEntries
@@ -410,9 +403,6 @@ def main (args : List String) : IO UInt32 := do
       for (name, es) in [("the active specification", entries), ("the draft", nextEntries)] do
         let covered := es.filter fun
           | (_, .rule _) => true
-          | _ => false
-        let pending := es.filter fun
-          | (_, .pending _ _) => true
           | _ => false
         let markList := es.filterMap fun
           | (_, .mark id h) => some (id, h)
@@ -422,7 +412,7 @@ def main (args : List String) : IO UInt32 := do
         let outside := es.filter fun
           | (_, .outside _ _) => true
           | _ => false
-        IO.println (s!"coverage of {name}: {covered.size} blocks covered, {pending.size} pending, " ++
+        IO.println (s!"coverage of {name}: {covered.size} blocks covered, " ++
           s!"{marked.size} lines marked as modeled by {markList.size} marks, {outside.size} listed outside")
       return 0
     else

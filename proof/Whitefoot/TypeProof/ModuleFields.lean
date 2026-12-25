@@ -295,7 +295,7 @@ private theorem field_item {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
           all_goals rfl
 
 private theorem written_type {sc : NameScope} {enc : Encoding} (faithful : EncodingFaithful enc)
-    (lr : LookupByRoleOnly) (locals : sc.locals = localsOf sc.d)
+    (_lr : LookupByRoleOnly) (locals : sc.locals = localsOf sc.d)
     (valid : ∀ g ∈ sc.d.header.generics, SourceRecord.genericParam g = true)
     (typed : DeclarationReports sc) (checks : ApplicationChecks sc)
     (source : SourceFormat sc.p) (args : ArgumentsPass sc.pr sc.l3 sc.p) {x : FieldView} (hx : x ∈ sc.d.fields)
@@ -365,12 +365,18 @@ end Kernel.L3.ModuleFields
 namespace Kernel
 open L3
 
-/-- The original reports supply the field check before formation.
-Only expansion at the declaration and its type projection are needed
-from ExpandedArguments. -/
-theorem moduleFieldSources_of (ea : ExpandedArguments) (lr : LookupByRoleOnly) :
-    ModuleFieldSources := by
-  intro pr l3 sel p u passed original args inv id d hd f hf
+/-- The field facts of one accepted program. The original reports supply the
+field check before formation. The expansion checks are those of the
+declaration that writes the field. -/
+theorem moduleFields_of {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
+    (encoding : ArgumentEncoding) (lr : LookupByRoleOnly) (source : SourceFormat p)
+    (original : ∀ m ∈ p.unitModules, ModuleReports pr l3 p m) (args : ArgumentsPass pr l3 p)
+    (applications : UnitApplications pr l3 p) :
+    let inv := Inventory.ofProgram pr l3 p
+    ∀ id d, (id, d) ∈ inv.decls → ∀ f ∈ d.allFields,
+      Applied inv f.ty ∧ Scoped d.tparams.length d.cparams f.ty ∧
+        ∀ k ∈ f.ty.fnParams, k < d.fparams := by
+  intro inv id d hd f hf
   change (id, d) ∈ (Inventory.ofProgram pr l3 p).decls at hd
   unfold Inventory.ofProgram Inventory.ofNominals at hd
   rcases List.mem_append.mp hd with fixed | own
@@ -379,10 +385,14 @@ theorem moduleFieldSources_of (ea : ExpandedArguments) (lr : LookupByRoleOnly) :
   dsimp only at eq
   split at eq <;> cases eq
   obtain ⟨hm, mem, kind⟩ := PartTypes.nominal_source.mp src
-  have reports := (original m hm).2
-  have checks := (ea.1 pr l3 p m hm reports.inventory).2 file view mem
-  obtain ⟨_, faithful⟩ := ea.2.2.2.2.2
-  exact ModuleFields.source_field faithful lr passed.source args mem kind
-    (reports.declarations file view mem) checks f hf
+  obtain ⟨_, faithful⟩ := encoding
+  exact ModuleFields.source_field faithful lr source args mem kind
+    ((original m hm).declarations file view mem) (applications m hm file view mem) f hf
+
+theorem moduleFieldSources_of (ea : ExpandedArguments) (lr : LookupByRoleOnly) :
+    ModuleFieldSources := by
+  intro pr l3 sel p u passed original args
+  exact moduleFields_of ea.2.2.2.2.2 lr passed.source (fun m hm => (original m hm).2) args
+    fun m hm => (ea.1 pr l3 p m hm (original m hm).2.inventory).2
 
 end Kernel

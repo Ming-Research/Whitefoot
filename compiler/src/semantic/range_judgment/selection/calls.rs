@@ -251,6 +251,7 @@ impl<'a> Terms<'a> {
                 }
                 GoalProjection::Range(_)
                 | GoalProjection::Page(_)
+                | GoalProjection::Entries(_)
                 | GoalProjection::FormalPage { .. }
                 | GoalProjection::FormalPlaceSubscript { .. }
                 | GoalProjection::FormalPlacePage { .. } => return None,

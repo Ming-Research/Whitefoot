@@ -243,7 +243,7 @@ private def holderFor (t : TyW) (params : List Generic) : ItemView :=
     { params := refs, results := [unitResult]
       row := [.lit "writes", .binder "first", .lit "writes", .binder "second"] }
   let g : Generic := { name := "exchange", kind := "fn", fnSig := some sig }
-  .decl { kind := .struct, name := "Holder", generic := true, header := { generics := params ++ [g] }, site := cat 5 75 }
+  .decl { kind := .struct, name := "Holder", header := { generics := params ++ [g] }, site := cat 5 75 }
 
 private def holder := holderFor arrayW []
 private def holding := tyN "Holder" [.fnArg (here "swap") 1 :: arrayW]
@@ -279,7 +279,7 @@ private def fieldExchange (first : Bool) : Program :=
 private def pairDecl : DeclView :=
   let t := tyN "T"
   let field := tyN "Holder" [t, .fnArg (here "swap") 1 :: t]
-  { kind := .struct, name := "Pair", generic := true, site := cat 100 201
+  { kind := .struct, name := "Pair", site := cat 100 201
     header := { generics := [{ name := "T" }] }
     fields := [{ name := "h", ty := field, site := cat 108 148 }]
     rawArgSites := [(0, cat 117 145)] }
@@ -344,7 +344,7 @@ private def memberGroups : List Generic :=
    introGroup "U" "m", introGroup "V" "k"]
 
 private def memberHost : DeclView :=
-  { kind := .struct, name := "Hosted", generic := true, site := cat 260 295
+  { kind := .struct, name := "Hosted", site := cat 260 295
     header := { generics := memberGroups } }
 
 private def memberProgram : Program :=
@@ -395,7 +395,7 @@ private def memberOrder (nominal : Bool) (t u v : Ty) (forward : Bool := false) 
   let intro (a n : String) (s : Option Site) : Generic :=
     { name := "I", kind := "interface", group := some (here "I"), binders := [a, n], groupSite := s }
   let pack : DeclView :=
-    { kind := .struct, name := "Pack", generic := true, site := cat 435 490
+    { kind := .struct, name := "Pack", site := cat 435 490
       header := { generics := [intro "X" "y" (some (cat 459 460))] } }
   let forwarded := tyN "Pack" [tyN "I" [tyN "U", cTerm (.name "m")]]
   let between :=
@@ -413,7 +413,7 @@ private def memberOrder (nominal : Bool) (t u v : Ty) (forward : Bool := false) 
     else [(0, cat 712 735), (1, cat 745 767), (2, cat 571 599), (3, cat 610 647)]
   let d : DeclView :=
     { kind := if nominal then .struct else .func, name := if nominal then "Ordered" else "ordered"
-      generic := true, header := { generics := gs, params }, site := cat 500 775
+      header := { generics := gs, params }, site := cat 500 775
       rawArgSites := rawSites
       clientNames := if nominal then paths.map (·, none) else [] }
   let r := memberProgram.view constructedFile
@@ -446,7 +446,7 @@ private def otherArray := Ty.prelude "Array" [.int 16 false]
 independently, including the caller and call site on the reported error. -/
 
 private def makeDecl (g : Generic) (t : TyW) : DeclView :=
-  { kind := .func, name := "make", isPublic := true, doc := true, generic := true,
+  { kind := .func, name := "make", isPublic := true, doc := true,
     site := ⟨dataIface, 141, 216⟩,
     header := { generics := [g], results := [{ name := "result", ty := t }], row := [.lit "pure"] } }
 
@@ -496,8 +496,7 @@ private def makeT := makeDecl { name := "T" } (tyN "T")
 #guard inspect (caller makeT arrayW) (arrayU8.toTyRef 0) [refused makeT.site .result]
 #guard inspect (caller makeT boxedW) (boxed.toTyRef 0) []
 
-/-! OP-17 is an input to typing, and PRE-1 is the prelude's one record.
-Change only the supplier of an operation's result. The template cannot
+/-! PRE-1 is the prelude's one record. The template of its result cannot
 mention Hidden, even below a fixed head. The caller can supply it for T. -/
 
 private def hidden : ItemView :=
@@ -505,50 +504,16 @@ private def hidden : ItemView :=
           fields := [{ name := "x", ty := tyP "u8", site := cat 21 25 }] }
 
 private def hiddenTy := Ty.named (.program bundleModule "Hidden") [] [] []
-private def inputs := externalResults fixtureParams
-private def scalar (infixForm : Bool) : Program :=
-  let a := lit "1" "u8" (cat 807 811)
-  let b := lit "2" "u8" (cat 813 817)
-  let s := cat 800 825
-  let k := if infixForm then StmtKind.letE "x" (.infix "+" a b s)
-           else .call (callW (here "imin") s [("", a), ("", b)])
-  constructed [hidden, mainWith [stmt k (cat 800 826)]]
-
-private def opGiving (t : Ty) : L3Params :=
-  { l3Fixture with opResult := fun _ _ _ => some t }
-
-#guard inputs l3Fixture (scalar false) && inputs l3Fixture (scalar true)
-#guard !(inputs (opGiving Ty.u64) (scalar true))
-#guard !(inputs (opGiving (.param 0)) (scalar false))
-#guard !(inputs (opGiving hiddenTy) (scalar false))
-#guard !(inputs (opGiving (.run false Ty.u8)) (scalar false))
-#guard !(inputs (opGiving (Ty.prelude "Slots" [Ty.u8] [.op "/" (.lit 1) (.lit 0)])) (scalar true))
-
 private def slotsProgram (t : TyW) :=
   constructed [hidden, mainWith [callStmt "slots_new" [t, cTerm (.num 4)] 800]]
 
-#guard inputs l3Fixture (slotsProgram (tyP "u8"))
-#guard inputs l3Fixture (slotsProgram (tyN "Hidden"))
 #guard retained (slotsProgram (tyN "Hidden")) (Ty.prelude "Slots" [hiddenTy] [.lit 4])
 #guard runProbe (slotsProgram (tyN "Hidden")) == .accept
 
-/-- The result check of main's call of slots_new, on the record's
-signature with its result written as `t`. No program selects another
-prelude, so a wrong result goes to the check itself. -/
-private def slotsResults (t : Option TyW) : Bool :=
-  let p := slotsProgram (tyP "u8")
-  let inv := Inventory.ofProgram fixtureParams l3Fixture p
-  ((moduleDecls p bundleModule).filter (·.2.name == "main")).any fun (f, d) =>
-    let cx := (typeDecl (NameScope.of fixtureParams l3Fixture p bundleModule f d) inv).2
-    (l3Fixture.prelSig "slots_new").any fun sig =>
-      let sig := match t with
-        | some t => { sig with results := [{ name := "result", ty := t }] }
-        | none => sig
-      preludeResults cx "slots_new" sig
-
-#guard slotsResults none
-#guard !(slotsResults (some (tyN "Hidden")))
-#guard !(slotsResults (some (tyN "Option" [tyN "Hidden"])))
+#guard
+  let inv := Inventory.ofProgram fixtureParams l3Fixture (slotsProgram (tyP "u8"))
+  resultTemplate inv 1 1 (Ty.prelude "Option" [.param 0]) &&
+    !resultTemplate inv 1 1 hiddenTy && !resultTemplate inv 1 1 (Ty.prelude "Option" [hiddenTy])
 
 -- CONST-1 reads the receiver of the written 4 from slots_new's record,
 -- whose const parameter is a u64.
@@ -560,7 +525,7 @@ private def slotsResults (t : Option TyW) : Bool :=
 
 -- PRE-1 reads a prelude signature in its own scope, as callTy does. The
 -- caller's struct T is not the signature's binder T, so the result of
--- box_new::<u8> keeps its template Box<T> and its input check.
+-- box_new::<u8> keeps its template Box<T>.
 private def boxCall : CallW :=
   callW (here "box_new") (cat 810 830) [("value", lit "1" "u8" (cat 821 824))] [tyP "u8"]
 
@@ -574,8 +539,7 @@ private def templatesOf (p : Program) : List (List Ty) :=
     let cx := (typeDecl (NameScope.of fixtureParams l3Fixture p bundleModule f d) inv).2
     some (resultTemplates cx (some (.prelude "box_new")))
 
-#guard inputs l3Fixture (boxCaller "S")
-#guard inputs l3Fixture (boxCaller "T")
+#guard runProbe (boxCaller "S") == .accept && runProbe (boxCaller "T") == .accept
 #guard templatesOf (boxCaller "S") == [[Ty.prelude "Box" [.param 0]]]
 #guard templatesOf (boxCaller "T") == [[Ty.prelude "Box" [.param 0]]]
 

@@ -31,22 +31,22 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The frame below `above` waits as `Here` asks, shares its targets and agrees
 with its state but at the places the frames above it save for their returns. -/
-theorem level (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers)
+theorem level (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers)
     {above g : Frame P} {rest : List (Frame P)} {holes : List Place}
     (suffix : (above :: g :: rest) <:+ d.st.frames)
     (apart : ∀ p, RowEdits.Entry d p → WaitingWrites.Apart d.R d.m id above (g :: rest) p)
     (structural : ∀ p, RowEdits.Structural d p → WaitingWrites.Apart d.R d.m (parts d.R) above (g :: rest) p)
     (old : d.R.SuspendedAgree d.m d.st.frames holes above (g :: rest)) :
     ∃ fn r b a, Here d callers above g rest fn r b a ∧
-      (∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a) ∧
-      frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d) b g.act (holes ++ above.dests) [] a = true := by
+      (∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a) ∧
+      frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext) b g.act (holes ++ above.dests) [] a = true := by
   simp only [Realized.SuspendedAgree] at old
   obtain ⟨agree, waiting, _, _⟩ := old
   obtain ⟨fn, r, b, a, waits⟩ := waits_of d.reached waiting
   refine ⟨fn, r, b, a, ⟨stack, suffix, waits, apart, structural⟩, ?_, ?_⟩
   · obtain ⟨fn', r', b', a', G, point, body, state, held⟩ :=
-      d.history.share d.running.2.1 d.strand d.st d.running.2.2.1 g
-        (suffix.subset (List.mem_cons_of_mem _ List.mem_cons_self))
+      (d.history.share d.running.2.1 d.strand d.st d.running.2.2.1 g
+        (suffix.subset (List.mem_cons_of_mem _ List.mem_cons_self))).1
     rw [waits.point] at point
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
     rw [waits.body] at body
@@ -64,15 +64,15 @@ theorem level (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.st.f
     exact held
 
 /-- `level` at each pair of frames below `top`. -/
-theorem here_at (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers)
+theorem here_at (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers)
     {above g : Frame P} {rest : List (Frame P)} :
     ∀ (low : List (Frame P)) (holes : List Place) (top : Frame P), (top :: low) <:+ d.st.frames →
       (∀ p, RowEdits.Entry d p → WaitingWrites.Apart d.R d.m id top low p) →
       (∀ p, RowEdits.Structural d p → WaitingWrites.Apart d.R d.m (parts d.R) top low p) →
       d.R.SuspendedAgree d.m d.st.frames holes top low → (above :: g :: rest) <:+ (top :: low) →
       ∃ fn r b a, Here d callers above g rest fn r b a ∧
-        (∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d) b g.act G a) ∧
-        ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d) b g.act L [] a = true
+        (∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a) ∧
+        ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext) b g.act L [] a = true
   | [], _, _, _, _, _, _, sub => absurd sub.length_le (by simp)
   | z :: low, holes, top, suffix, apart, structural, old, sub => by
     obtain ⟨fn, r, b, a, here, share, agree⟩ := level d stack suffix apart structural old
@@ -89,7 +89,7 @@ theorem here_at (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.st
 /-- The frames below `above` keep their agreement across an ordinary row,
 where each place an entry of the row covers is under one `above` may write or
 in no root they name, and so for the structural entries of the two. -/
-theorem ordinary (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers)
+theorem ordinary (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.frames = d.f :: callers)
     (nd : (d.store.roots.map (·.1)).Nodup) :
     ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame P), (above :: rest) <:+ d.st.frames →
       (∀ p, RowEdits.Entry d p → WaitingWrites.Apart d.R d.m id above rest p) →
@@ -115,7 +115,7 @@ theorem ordinary (d : RowContext C P Ty) {callers : List (Frame P)} (stack : d.s
     · refine ⟨fn, r, b, a, waits.point, waits.body, waits.state, ?_⟩
       rw [Machine.afterRow_store, List.append_assoc]
       exact here.agrees left' share nd held
-    · refine waitsAt_kept d.reached d.running d.result (suffix.subset List.mem_cons_self) here.machine nd ?_ waiting
+    · refine waitsAt_kept d.reached d.running d.ran (suffix.subset List.mem_cons_self) here.machine nd ?_ waiting
       intro fn' r' b' a' waits' z member valid
       have point := waits'.point
       rw [waits.point] at point
@@ -329,7 +329,7 @@ theorem suspendedFramesAgree : SuspendedFramesAgree := by
     exact Suspended.transfer reach run stack res point body atNode kind
       (ExitOthers.rangesWellFormed_of_frameAgrees agrees) wf.2.1 nd' old
   | false =>
-    let d : RowContext C P Ty :=
+    let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := s, st, f, fn, j, b, node := b.nodes[j], input := a, output := _
         store, events := evs, ctl, reached := reach, running := run, point, body
         atNode, ordinary := kind, state

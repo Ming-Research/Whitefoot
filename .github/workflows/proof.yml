@@ -5,8 +5,9 @@
 # draft has no entry in its list; the build fails when a proof does not check,
 # when any declaration of either model depends on an axiom beyond Lean's
 # standard three, or when a `#guard` of the scripts that drive the draft's
-# machine fails; the theorem table check fails when the draft model's
-# statements and `proof/Whitefoot/theorems.txt` disagree; the conformance
+# machine fails; the theorem check fails when a statement of
+# the draft model is neither proved nor listed under `proof/Whitefoot/open/`,
+# or is both; the conformance
 # comparison fails when the active model disagrees with a conformance case
 # written in its fragment; the run of the draft's machine fails when it does
 # not take a case of that fragment to its expected exit or takes an accepted
@@ -16,25 +17,28 @@
 # grammar rules and GIVE-1 disagrees with the case's verdict in the overlay
 # that .github/check-spec-next.py writes. The stages are in
 # .github/proof-check.sh, which the fast workflow's check `proof` runs too (an
-# agent names it to `run_tests` while it writes). A pull request that changes
+# agent names it to `run_tests` while it writes). The regression of the kept
+# build's cleanup, .github/test-proof-cache.sh, runs in a job of its own beside
+# the stages, so that the build does not wait for it. A pull request that changes
 # the specification, its draft, the models, the conformance cases, the script
 # that writes the overlay, this workflow or its scripts runs it on every
 # push, drafts included, so a covered rule or a compared case cannot change
 # without the model changing in the same work; a push to main with such a
 # change runs it again.
 #
-# The Lake build directory, `proof/.lake`, is kept between runs: a run restores
-# the newest one that a run of this workflow on main saved for the same Lean
-# toolchain and lakefile, and the build then compiles only the modules whose
-# source or imports changed, and the whole model when none is restored. Only a
-# run on main that no engine request started saves one, and the build stage of a
-# run that restored one runs as `proof-build-cached`, whose budget follows the
+# The Lake build directory, `proof/.lake`, is kept between runs under a name
+# that holds the Lean toolchain and lakefile and the Git tree of `proof/`. A run
+# starts from the kept build of this workflow that leaves the least to rebuild
+# (.github/proof-sources.pl), and builds the whole model when there is none. A
+# passed build of a run on main, the engine's check of a commit to merge
+# included, is kept where none is of its sources. The build stage of a run that
+# restored one runs as `proof-build-cached`, whose budget follows the
 # estimated time of the modules it rebuilds, or as `proof-build-unestimated`
-# when the cache has no source record or there is no estimate
-# (.github/proof-check.sh). The time each module took is kept in an entry of its
-# own, `proof-times-`, saved on main the same way and restored only when no
-# Lake directory is, so that a build from nothing runs as `proof-build`, held to
-# a budget that follows the estimated time of the whole model.
+# when there is no estimate (.github/proof-check.sh). The time each module took
+# is kept in an entry of its own, `proof-times-`, under the same rule: the
+# choice of the start needs it, and with it a build from nothing runs as
+# `proof-build`, held to a budget that follows the estimated time of the whole
+# model.
 # The log names the CPU model.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
@@ -62,6 +66,7 @@ on:
       - .github/check-spec-next.py
       - .github/workflows/proof.yml
       - .github/proof-check.sh
+      - .github/proof-sources.pl
       - .github/proof-cache.pl
       - .github/proof-cache-modules.lean
       - .github/test-proof-cache.sh
@@ -76,6 +81,7 @@ on:
       - .github/check-spec-next.py
       - .github/workflows/proof.yml
       - .github/proof-check.sh
+      - .github/proof-sources.pl
       - .github/proof-cache.pl
       - .github/proof-cache-modules.lean
       - .github/test-proof-cache.sh
@@ -123,11 +129,15 @@ jobs:
       run: ${{ steps.scope.outputs.run }}
       lot: ${{ steps.scope.outputs.lot }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit }}
           fetch-depth: 0
           persist-credentials: false
+          # The bases need the history of commits and directories and only
+          # these scripts: a sparse checkout clones without file contents, so
+          # the comparison below reads none (`git diff` would).
+          sparse-checkout: .github
       - name: Choose whether to check
         id: scope
         run: |
@@ -136,12 +146,12 @@ jobs:
             echo "lot=$lot" >> "$GITHUB_OUTPUT"
             base=$(python3 -B .github/lot_manifest.py base)
           else
-            base=$(git merge-base refs/remotes/origin/main HEAD)
+            base=$(sh .github/merge-base.sh)
           fi
-          if git diff --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance \
+          if git diff-tree -r --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance \
               tests/programs/bound_context_block_end.wf \
               .github/check-spec-next.py .github/workflows/proof.yml .github/proof-check.sh \
-              .github/proof-cache.pl .github/proof-cache-modules.lean .github/test-proof-cache.sh; then
+              .github/proof-sources.pl .github/proof-cache.pl .github/proof-cache-modules.lean .github/test-proof-cache.sh; then
             echo "The change from $base touches none of the model's paths."
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
@@ -158,14 +168,28 @@ jobs:
     if: ${{ !cancelled() && (needs.scope.result == 'skipped' || needs.scope.outputs.run == 'true') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'work-')) }}
     runs-on: ubuntu-24.04
     # The build is stopped by its own limit, the later of 30 minutes and 5
-    # minutes past its budget (.github/proof-check.sh); this is above both.
+    # minutes past its budget, and by the deadline the first step sets, which
+    # ends every stage before this limit (.github/proof-check.sh).
     timeout-minutes: 90
     # Set where a stage was stopped for memory; the job `Test results` says it.
+    # `recurs` is set where Lean rejected the code, which a second run would
+    # reject again (.github/junit.py recurs).
     outputs:
       note: ${{ steps.memory.outputs.note }}
+      recurs: ${{ steps.recurs.outputs.recurs }}
+    # Listing the cache's entries needs the read scope.
+    permissions:
+      contents: read
+      actions: read
     steps:
+      # The job's 90 minutes: the build ends by minute 75 and the later stages
+      # by minute 80, which leaves 10 to save the build directory and report
+      # (.github/proof-check.sh).
+      - name: Set the stages' deadline
+        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 80 * 60 ))" >> "$GITHUB_ENV"
+
       # The pull request's head, the revision a merge would take.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
 
@@ -181,55 +205,66 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
 
-      - name: Check cache cleanup with Lake artifacts
+      # The script that chooses the kept build is this workflow's, so that an
+      # older commit's check starts by the same rule.
+      - name: Take the script that chooses the kept build
+        id: scripts
         run: |
-          if [ -f .github/test-proof-cache.sh ]; then
-            bash .github/test-proof-cache.sh
-          fi
+          echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/proof-sources.pl" > "$RUNNER_TEMP/proof-start.pl"
 
-      # The Lake build directory that the runs of proof.yml on main kept: the
-      # newest one of this toolchain and lakefile restores by the prefix of
-      # the key, and the build then compiles only the modules whose source,
-      # or whose imports, changed since (Lake compares content hashes). With
-      # none restored the build starts from nothing, as it did before, and
-      # its stage keeps the row `proof-build`; with one it runs as
-      # `proof-build-cached`, held to a budget that follows the estimated time of
-      # what it rebuilds, or as `proof-build-unestimated` when the cache has no
-      # source record or there is no estimate (.github/proof-check.sh).
-      - name: Restore the kept Lake build directory
-        id: lake-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: proof/.lake
-          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
-          restore-keys: |
-            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
-
-      - name: Name the kept build directory
-        if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
-        run: echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
-
-      # How long each module took in the last passing build of main, a few
-      # tens of kilobytes. A build from nothing estimates the whole model from
-      # it (.github/proof-check.sh); a build with a directory restored reads
-      # the stamps in the directory and needs no such entry.
+      # How long each module took in main's last passing build, a few tens of
+      # kilobytes that only proof.yml on main saves. The choice below, a build
+      # from nothing and one from a failed build's directory estimate from it.
       - name: Restore the kept module timings
         id: times-cache
-        if: ${{ steps.lake-cache.outputs.cache-matched-key == '' }}
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: proof/whitefoot-times
-          key: proof-times-${{ runner.os }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
           restore-keys: |
             proof-times-${{ runner.os }}-
 
+      # The build of this workflow that leaves the least to rebuild, among
+      # those of these sources' history or else of main's, with the next ones
+      # after it (.github/proof-sources.pl). The build then compiles only the
+      # modules whose source or imports changed (Lake compares content hashes),
+      # as `proof-build-cached`. With none it starts from nothing.
+      - name: Choose the kept build to start from
+        id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl "$RUNNER_TEMP/proof-start.pl" select "$CONFIG" formal
+
+      - name: Restore the kept Lake build directory
+        id: lake-cache
+        if: ${{ steps.start.outputs.key != '' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+
+      - name: Name the kept build directory
+        if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
+        env:
+          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
+        run: |
+          echo "Restored $MATCHED"
+          echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
+
       # The six stages, in .github/proof-check.sh: the sentence coverage check,
-      # the proofs, the draft model's theorem table, the conformance comparison,
+      # the proofs, the draft model's theorem check, the conformance comparison,
       # the run of the draft's machine and the draft's syntax check. Each runs
-      # under run-check.pl with its own label, a failed one does not stop the
-      # others, and the step ends with a summary of the failures. The fast
-      # workflow's check `proof` runs the same script.
+      # under run-check.pl with its own label. A failed one does not stop the
+      # others, except that after a build stopped at its time limit no later
+      # stage starts, and none starts once the deadline leaves it no time. The
+      # step ends with a summary of the failures and of the stages that did not
+      # run. The fast workflow's check `proof` runs the same script.
       - name: Lean models and proofs
+        id: models
         run: bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
 
       - name: Say what was stopped for memory
@@ -240,27 +275,38 @@ jobs:
             echo "note=$(paste -sd' ' "$RUNNER_TEMP/proof-logs/memory")" >> "$GITHUB_OUTPUT"
           fi
 
-      # Only a run on main that no engine request started keeps the build
-      # directory (a push to main, or a run started by hand on main), so that
-      # the runs of works and pull requests, which differ from main in their
-      # own files only, restore main's and never fill the repository's cache
-      # with an entry of their own each. An exact hit has nothing new to keep.
+      - name: Say whether Lean rejected the code
+        id: recurs
+        if: ${{ !cancelled() && inputs.call && steps.models.outcome == 'failure' }}
+        run: |
+          python3 -B .github/junit.py recurs --log "$RUNNER_TEMP"/proof-logs/proof-build*.log >> "$GITHUB_OUTPUT"
+
+      # A run on main's file keeps its build where the build stage passed and
+      # none is kept of these sources. The engine's check of a commit to merge
+      # is such a run, so main's next checks start from it as soon as it is
+      # merged. A run on another ref keeps nothing: only that ref could read it.
+      - name: Name the build to keep
+        id: keep
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (steps.models.outcome == 'success' || steps.models.outcome == 'failure') }}
+        env:
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+          KEPT: ${{ steps.start.outputs.kept }}
+          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
+        run: perl "$RUNNER_TEMP/proof-start.pl" keep "$RUNNER_TEMP/proof-logs" "$CONFIG" formal "$KEPT" "$MATCHED"
+
       - name: Keep the Lake build directory
-        if: ${{ !cancelled() && steps.lake-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && !inputs.call }}
-        uses: actions/cache/save@v4
+        if: ${{ !cancelled() && steps.keep.outputs.key != '' }}
+        uses: ./.github/actions/cache-save
         with:
           path: proof/.lake
-          key: ${{ steps.lake-cache.outputs.cache-primary-key }}
+          key: ${{ steps.keep.outputs.key }}
 
-      # The module timings a passing build left, kept under the same rule as the
-      # directory: only a run on main that no engine request started saves them,
-      # and not when the entry for these sources exists.
       - name: Keep the module timings
-        if: ${{ !cancelled() && steps.times-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main' && !inputs.call && hashFiles('proof/whitefoot-times') != '' }}
-        uses: actions/cache/save@v4
+        if: ${{ !cancelled() && steps.keep.outputs.passed == 'true' && steps.times-cache.outputs.cache-hit != 'true' && hashFiles('proof/whitefoot-times') != '' }}
+        uses: ./.github/actions/cache-save
         with:
           path: proof/whitefoot-times
-          key: proof-times-${{ runner.os }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
 
       # run-check.pl appended every stage over its budget in
       # .github/time-budgets.txt, or without one, to this record.
@@ -279,16 +325,47 @@ jobs:
         env:
           UNIT: proof
         run: |
-          python3 -B .github/junit.py stages --command proof --job "Lean model and proofs" --unit "$UNIT" \
+          python3 -B .github/junit.py stages --command proof --job "Lean model and proofs" --unit="$UNIT" \
             --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
             --record "$WHITEFOOT_TIME_BUDGET_RECORD"
           echo "artifact=stages-proof-$(printf '%s' "$UNIT" | tr -c 'A-Za-z0-9._-' '-')" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && inputs.call && steps.stages.outcome == 'success' }}
         with:
           name: ${{ steps.stages.outputs.artifact }}
           path: ${{ runner.temp }}/stages
           if-no-files-found: error
+
+  # The regression of the kept build's cleanup, beside the job above and under
+  # its condition. The commit checked may lack the script.
+  cache:
+    name: Cache cleanup self-test
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result == 'skipped' || needs.scope.outputs.run == 'true') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'work-')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # It runs the checked commit's scripts: its token may only read.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
+
+      # elan installs the release `proof/lean-toolchain` pins.
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+
+      - name: Check cache cleanup with Lake artifacts
+        run: |
+          if [ -f .github/test-proof-cache.sh ]; then
+            bash .github/test-proof-cache.sh
+          fi
 
   # Only in a run the engine asked for: how each other job ended, as JUnit XML
   # in the artifact `test-results`, which the engine reads.
@@ -297,7 +374,7 @@ jobs:
   # reach it stalls the job to its time limit with no other job failed.
   results:
     name: Test results
-    needs: [scope, proof]
+    needs: [scope, proof, cache]
     if: ${{ !cancelled() && inputs.call }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -321,10 +398,12 @@ jobs:
               out.append(f'  <testsuite name={quoteattr(key)} tests="0" failures="0" errors="{int(failed)}" skipped="0">')
               if failed:
                   text = f"the job {key} ended in {result}; the run's list of jobs says which step"
-                  note = ((value or {}).get("outputs") or {}).get("note")
+                  outputs = (value or {}).get("outputs") or {}
+                  note = outputs.get("note")
                   if note:
                       text = f"{note}\n{text}"
-                  out.append(f"    <error message={quoteattr(text)}>{escape(text)}</error>")
+                  kind = ' type="recurs"' if result == "failure" and outputs.get("recurs") == "true" else ""
+                  out.append(f"    <error{kind} message={quoteattr(text)}>{escape(text)}</error>")
               out.append("  </testsuite>")
           out.append("</testsuites>")
           path = os.path.join(os.environ["RUNNER_TEMP"], "junit", "Test results.xml")
@@ -400,13 +479,13 @@ jobs:
             echo "The stage files are incomplete after a wait of $delay s."
           done
           exit 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: test-results
           path: ${{ runner.temp }}/junit
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ inputs.batch_manifest != '' }}
         with:
           name: lot-check-${{ github.run_attempt }}

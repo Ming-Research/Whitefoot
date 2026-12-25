@@ -5,31 +5,29 @@ import Fixtures.Calls
 # Probes of EFF-3's licence to deduplicate an equal call
 
 EFF-3's sentence on deduplicating a licensed call with an equal one; no
-conformance case runs a deduplicated program. Each of three programs runs by
-the machine as code `c` and as the code `c'` that deduplicates one of its
-calls, and the `#guard`s check `PureLicenceSound`'s conclusion on the pair:
-under inputs that differ from `c`'s only where a count the deduplication
-shifts keys them, `c'` ends as `c` does, with the same history once the
-events of the host functions the callee reaches (`hostReach`) are left out
-of both and each context's remaining host calls renumbered. The `example`s
-make each pair a case of the statement: both codes realize their program's
-calls (`RealizesCalls`), `c'` the program whose deduplicated node copies the
-results, follow their bodies' structural graphs (`ControlCellsStructural`)
-and run no supplied definition (`SuppliedCodeConfined`); `c'` is `c`
-deduplicated (`DedupedAt`); the two calls receive equal arguments
-(`ArgsUnchangedBetween`), and the first call's results are kept until the
-second (`ResultsKeptBetween`), which a run of the machine shows, every
-machine an execution reaches being one of the root context's run; no row of
-a function the callee may run creates an object or makes a shared effect
-(`LicensedCreatesNone`, `LicensedSharesNone`); and the two inputs differ
-only where the statement lets them (`OnlyCountedInputsDiffer`).
+conformance case runs a deduplicated program. Each program runs by the
+machine as code `c` and as the code `c'` that deduplicates one of its calls.
 
-- (a) `h(); h(); exit_now`, `h` a host function with an empty row that does
-  not wait;
-- (b) `f(); f(); g(); exit_now`, `f` holding `h(); h()`, so the deduplicated
-  node runs twice;
-- (c) `g(); g(); k(); exit_now`, `g` a function with a definition whose body
-  is `return h()`, under inputs that exhaust the context after `k`'s call.
+- (a) A loop whose body calls `g` twice, then a host function: the
+  deduplicated node runs once in each iteration, and both codes make the same
+  host calls under the same inputs.
+- (b) `g` reaches an overlap site, and the caller then reaches one of its own
+  and starts a context: the deduplicated code names the later strands
+  otherwise, and is observed the same under the renaming that says so.
+- (c) `stamp(clock)` reads the clock it is given, so EFF-3 gives no licence
+  [EXEC-7], and the deduplicated code ends otherwise.
+- (d) A row that returns the number of its activation, which no program's row
+  does: the reason `PureLicenceSound` takes `RowsFollowRenaming`.
+
+The `#guard`s check the conclusion of `PureLicenceSound` on (a) and (b)
+(`SameObserved` under `Inputs.rename`), and that it fails where a condition
+does. The `example`s make (a) a case of the statement: they prove each premise
+of the calls and of the callee's code, `RealizesCalls`,
+`ControlCellsStructural`, `SuppliedCodeConfined`, `RowsFollowRenaming` and
+`DedupedAt` among them, and for (b) the callee's four conditions,
+`RealizesCalls` and `DedupedAt`. They do not prove what the other parts owe of
+every program: `Accepted`, `RowCoverHyp`, `SafeRuns` and the two of the
+overlap cells.
 -/
 
 namespace Probe.Dedup
@@ -376,33 +374,24 @@ theorem rowEnds_copyRow {ctl : Control Pt → Prop} {out : String → Prop} (nex
   | [], _ => RowEnds.finish _ h
   | _ :: _, [] => RowEnds.finish _ h
 
-theorem callEnd_host (fn : String) (args : List Owned) (w : Bool) (d : Place) (ws : List Place)
-    (n : Pt) : callEnd fn true (.host fn args w d ws n) = some ⟨args.map Held.owned, [d], n⟩ := by
-  first
-    | simp [callEnd]
-    | (unfold callEnd; simp)
+theorem callEnd_call (e : Pt) (args : List (String × Held)) (ds : List Place) (n : Pt) :
+    callEnd (.call e args ds n) = some ⟨args.map (·.2), ds, n⟩ := rfl
 
-theorem callEnd_call (callee : String) (e : Pt) (args : List (String × Held)) (ds : List Place)
-    (n : Pt) : callEnd callee false (.call e args ds n) = some ⟨args.map (·.2), ds, n⟩ := rfl
-
-/-- The observable comparison of `PureLicenceSound` for a deduplicated call
-of `callee`: the two histories with the events of the host functions it
-reaches left out and each context's host calls renumbered, and the two
-ends. -/
-def sameUpToDedup (prog : Prog FTy Clause) (callee : String) (o o' : Outcome Pt) : Bool :=
-  normalizeHost (dropCalls (hostReach prog callee) [] (history (traceOf o'))) ==
-      normalizeHost (dropCalls (hostReach prog callee) [] (history (traceOf o))) &&
-    (machineOf o').ended == (machineOf o).ended
+/-- The comparison of `PureLicenceSound` on two runs: the second is observed
+as the first under the renaming `r`. -/
+def sameUpTo (r : Renaming) (o o' : Outcome Pt) : Bool :=
+  decide (SameObserved r (traceOf o) (traceOf o') (machineOf o).ended (machineOf o').ended)
 
 /-! ## The structural premises over a layout -/
 
 /-- What `ControlCellsStructural` asks of a control at node `i` of `fn`'s
-body `b`: each point it goes on at is placed at a successor of `i` in `fn`,
-and each member entry of an overlapped run at a node of `fn`. -/
+body `b`: each point it goes on at is placed at a successor of `i` in `fn`
+and each member entry of an overlapped run at a node of `fn`, or it is where
+a member of `fn` ends. -/
 abbrev StructuralCtl {T P : Type} (r : Realization T P) (fn : String) (b : BodyView T) (i : Nat)
     (ctl : Control P) : Prop :=
-  (∀ n ∈ ctl.continuations, ∃ j, r.site n = some (fn, j) ∧ j ∈ b.succ i) ∧
-    ∀ n ∈ ctl.memberEntries, ∃ j, r.site n = some (fn, j)
+  (∀ n ∈ ctl.continuations, (∃ j, r.site n = some (fn, j) ∧ j ∈ b.succ i) ∨ r.memberEnd n = some fn) ∧
+    ∀ n ∈ ctl.memberEntries, (∃ j, r.site n = some (fn, j)) ∨ r.memberEnd n = some fn
 
 /-- A control that goes on at one point, placed at a successor. -/
 theorem structural_next {T P : Type} {r : Realization T P} {fn : String} {b : BodyView T} {i : Nat}
@@ -413,7 +402,7 @@ theorem structural_next {T P : Type} {r : Realization T P} {fn : String} {b : Bo
   · intro x hx
     rw [hc, List.mem_singleton] at hx
     rw [hx]
-    exact ⟨j, hs, hj⟩
+    exact .inl ⟨j, hs, hj⟩
   · intro x hx
     rw [hm] at hx
     cases hx
@@ -487,31 +476,175 @@ theorem noSupplied (c : Rows) (prog : Prog FTy Clause) (l : List (Pt × String �
   have hall := List.all_eq_true.mp hp f hmem
   simp [hb, hh] at hall
 
-/-- No row at a point a layout lists, of a function the callee may run,
-creates an object. -/
-theorem licensedCreates_of (c : Rows) (prog : Prog FTy Clause) (l : List (Pt × String × Nat))
-    (e : String → Option Pt) (callee : String)
-    (h : EachSite (fun pt g _ => g ∈ fnReach prog callee →
-      ∀ act, RowEnds createsNone (fun _ => True) (Code.rowAt c pt act)) l) :
-    LicensedCreatesNone c prog (realOf l e) callee := by
+/-- What each row at a point a layout lists, of a function the callee may
+run, meets, the row at every point of such a function meets: the form of the
+licence's conditions on the callee's code. -/
+theorem calleeRows_of {prog : Prog FTy Clause} {l : List (Pt × String × Nat)}
+    {e : String → Option Pt} {callee : String} (Q : Row Pt → Prop) (c : Rows)
+    (h : EachSite (fun pt g _ => g ∈ fnReach prog callee → ∀ act, Q (Code.rowAt c pt act)) l) :
+    ∀ (pt : Pt) (act : ActId), CalleePoint prog (realOf l e) callee pt → Q (Code.rowAt c pt act) := by
   intro pt act hc
   obtain ⟨g, hg, hpt⟩ := hc
   rcases hpt with ⟨i, hi⟩ | hs
   · exact eachSite_mem _ pt g i l h (siteIn_mem l pt (g, i) hi) hg act
   · cases hs
 
-/-- No row at a point a layout lists, of a function the callee may run,
-makes a shared effect. -/
-theorem licensedShares_of (c : Rows) (prog : Prog FTy Clause) (l : List (Pt × String × Nat))
-    (e : String → Option Pt) (callee : String)
-    (h : EachSite (fun pt g _ => g ∈ fnReach prog callee →
-      ∀ act, RowSharesNone (Code.rowAt c pt act)) l) :
-    LicensedSharesNone c prog (realOf l e) callee := by
-  intro pt act hc
-  obtain ⟨g, hg, hpt⟩ := hc
-  rcases hpt with ⟨i, hi⟩ | hs
-  · exact eachSite_mem _ pt g i l h (siteIn_mem l pt (g, i) hi) hg act
-  · cases hs
+/-! ## Rows that follow a renaming -/
+
+/-- A row function gives a renamed activation the renamed row. -/
+def Follows (row : ActId → Row Pt) : Prop :=
+  ∀ (r : Renaming) (act : ActId), row (r.act.to act) = (row act).rename r
+
+/-- Every row of a function's list meets `Q`. -/
+def EachRow (Q : (ActId → Row Pt) → Prop) : List (ActId → Row Pt) → Prop
+  | [] => True
+  | row :: rows => Q row ∧ EachRow Q rows
+
+/-- Every row of every function meets `Q`. -/
+def EachFn (Q : (ActId → Row Pt) → Prop) : List (List (ActId → Row Pt)) → Prop
+  | [] => True
+  | rows :: fns => EachRow Q rows ∧ EachFn Q fns
+
+theorem eachRow_mem {Q : (ActId → Row Pt) → Prop} {row : ActId → Row Pt} :
+    ∀ {rows : List (ActId → Row Pt)}, EachRow Q rows → row ∈ rows → Q row
+  | [], _, hm => by cases hm
+  | _ :: _, h, hm => by
+    rcases List.mem_cons.mp hm with rfl | hm
+    · exact h.1
+    · exact eachRow_mem h.2 hm
+
+theorem eachFn_mem {Q : (ActId → Row Pt) → Prop} {rows : List (ActId → Row Pt)} :
+    ∀ {fns : List (List (ActId → Row Pt))}, EachFn Q fns → rows ∈ fns → EachRow Q rows
+  | [], _, hm => by cases hm
+  | _ :: _, h, hm => by
+    rcases List.mem_cons.mp hm with rfl | hm
+    · exact h.1
+    · exact eachFn_mem h.2 hm
+
+/-- The row of a script at a point is one of its rows, or not defined for a
+reason that names no activation. -/
+theorem rowOf_cases (fns : List (List (ActId → Row Pt))) (pt : Pt) :
+    (∃ rows ∈ fns, ∃ row ∈ rows, ∀ act, (⟨fns⟩ : Script).rowOf pt act = row act) ∨
+      ∃ why, ∀ act, (⟨fns⟩ : Script).rowOf pt act = .outside why := by
+  cases hf : fns[pt.1]? with
+  | none => exact Or.inr ⟨_, fun act => by simp only [Script.rowOf, hf]; rfl⟩
+  | some rows =>
+    cases hr : rows[pt.2]? with
+    | none => exact Or.inr ⟨"no row at this point", fun act => by simp [Script.rowOf, hf, hr]⟩
+    | some row =>
+      exact Or.inl ⟨rows, List.mem_of_getElem? hf, row, List.mem_of_getElem? hr,
+        fun act => by simp [Script.rowOf, hf, hr]⟩
+
+theorem rowsFollow_ofFns (fns : List (List (ActId → Row Pt))) (h : EachFn Follows fns) :
+    RowsFollowRenaming (Rows.ofFns fns) := by
+  intro r pt act
+  show (⟨fns⟩ : Script).rowOf pt (r.act.to act) = ((⟨fns⟩ : Script).rowOf pt act).rename r
+  rcases rowOf_cases fns pt with ⟨rows, hrows, row, hrow, heq⟩ | ⟨why, heq⟩
+  · rw [heq, heq]
+    exact eachRow_mem (eachFn_mem h hrows) hrow r act
+  · rw [heq, heq]
+    rfl
+
+/-- A row whose accesses and control name bindings and values that hold no
+handle follows a renaming by computation. -/
+macro "row_names" : tactic =>
+  `(tactic| (intro _ _; first | rfl | (simp [Row.rename, Control.rename, renameArgs, Held.rename,
+      Owned.rename, Owned.renameStrands, v, u8, Place.binding, Place.rename, Root.rename]; done)))
+
+/-- A read follows a renaming when what follows it does, from each value
+under its old names. -/
+theorem follows_read (x : String) (k : ActId → Held → Row Pt)
+    (hk : ∀ (r : Renaming) (act : ActId) (h : Held),
+      k (r.act.to act) h = (k act (h.rename r.symm)).rename r) :
+    Follows fun a => .read (v a x) (k a) := by
+  intro r act
+  show Row.read (v (r.act.to act) x) (k (r.act.to act)) =
+    Row.read (v (r.act.to act) x) fun h => (k act (h.rename r.symm)).rename r
+  exact congrArg (Row.read (v (r.act.to act) x)) (funext fun h => hk r act h)
+
+theorem exitArgs_rename (r : Renaming) (h : Held) :
+    (exitArgs (h.rename r.symm)).map (Owned.rename r) = exitArgs h := by
+  cases h with
+  | owned o =>
+    show [((o.rename r.symm).rename r)] = [o]
+    rw [Owned.rename_symm]
+  | ref _ _ => rfl
+  | range _ _ _ => rfl
+
+theorem exitStatus_rename (r : Renaming) (h : Held) :
+    (exitStatus (h.rename r.symm)).rename r = exitStatus h := by
+  cases h with
+  | owned o =>
+    show Held.owned (.agg false 0 (.full ((o.rename r.symm).rename r) .nil)) = _
+    rw [Owned.rename_symm]
+    rfl
+  | ref p ks => exact Held.rename_symm r (.ref p ks)
+  | range b es ks => exact Held.rename_symm r (.range b es ks)
+
+theorem follows_exitWith (x : String) : Follows fun a => exitWith (v a x) := by
+  refine follows_read x (fun _ h => .finish (.endExecution "exit_now" (exitArgs h) (exitStatus h))) ?_
+  intro r _ h
+  show Row.finish (.endExecution "exit_now" (exitArgs h) (exitStatus h)) =
+    Row.finish (.endExecution "exit_now" ((exitArgs (h.rename r.symm)).map (Owned.rename r))
+      ((exitStatus (h.rename r.symm)).rename r))
+  rw [exitArgs_rename, exitStatus_rename]
+
+/-! ## Reading a layout back -/
+
+/-- The entry point a list gives a function. -/
+def entryIn : List (String × Pt) → String → Option Pt
+  | [], _ => none
+  | (n, e) :: l, fn => if n = fn then some e else entryIn l fn
+
+theorem entryIn_mem (l : List (String × Pt)) (fn : String) (e : Pt) (h : entryIn l fn = some e) :
+    (fn, e) ∈ l := by
+  induction l with
+  | nil => simp [entryIn] at h
+  | cons x l ih =>
+    obtain ⟨n, e'⟩ := x
+    unfold entryIn at h
+    by_cases hn : n = fn
+    · rw [ite_eq_left hn] at h
+      cases h
+      cases hn
+      exact List.Mem.head _
+    · rw [ite_eq_right hn] at h
+      exact List.Mem.tail _ (ih h)
+
+/-- Each function a list gives an entry point has it at its body's entry,
+when a check of the list says so. -/
+theorem entries_of {prog : Prog FTy Clause} {l : List (Pt × String × Nat)} {es : List (String × Pt)}
+    (h : (es.all fun x => (prog.fn? x.1).all fun f => f.body.all fun b =>
+      decide (siteIn l x.2 = some (x.1, b.entry))) = true) :
+    ∀ (fn : String) (f : Fn FTy Clause) (b : BodyView FTy) (e : Pt),
+      prog.fn? fn = some f → f.body = some b → (realOf l (entryIn es)).entry fn = some e →
+      (realOf l (entryIn es)).site e = some (fn, b.entry) := by
+  intro fn f b e hf hb he
+  show siteIn l e = some (fn, b.entry)
+  have h1 := List.all_eq_true.mp h (fn, e) (entryIn_mem es fn e he)
+  simpa [hf, hb] using h1
+
+/-- The one point a layout places at a node. -/
+theorem site_eq {l : List (Pt × String × Nat)} {pt pt₀ : Pt} {x : String × Nat}
+    (h : siteIn l pt = some x) (hu : (l.all fun e => decide (e.2 = x → e.1 = pt₀)) = true) : pt = pt₀ :=
+  of_decide_eq_true (List.all_eq_true.mp hu _ (siteIn_mem l pt x h)) rfl
+
+/-- A return node whose row returns the value `x` at once, in a function with
+one result. -/
+theorem node_retValue {T K C P : Type} [Code C P] {c : C} {prog : Prog T K} {r : Realization T P}
+    {f : Fn T K} {b : BodyView T} {pt : P} {act : ActId} {i : Nat} {w : List (PassMode × T)}
+    (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .ret w) (x : Owned)
+    (hrow : Code.rowAt c pt act = .finish (.ret [x])) (hone : f.boundary.results.length = 1) :
+    NodeRealized c prog r f b pt act i :=
+  node_ret hi hr hn (fun k => k [Held.owned x]) (fun rs => retOne (rs.headD (.owned .unit))) hrow
+    (fun _ => ReachesWith.here [Held.owned x] hone.symm)
+    (fun rs hrs => Or.inl (by
+      obtain ⟨y, rfl⟩ := single_of_length rs (hrs.trans hone)
+      exact returnsHeld_one y))
+
+/-- A body whose node `k` has the edges `edges` gives at `k`. -/
+def bodyWith (nodes : List (NodeView FTy)) (edges : List (List Nat)) : BodyView FTy :=
+  { bodyOf nodes with succ := fun k => edges.getD k [] }
 
 /-! ## Runs of the root context alone
 
@@ -682,14 +815,14 @@ def keptAfter (m : Machine Pt) (start : Nat) (dests : List Place) : Bool :=
     | _ => true
 
 /-- Whether strand `s`'s running frame at `m₀` is in activation `a` at node
-`i` of `fn`, whose row ends in a call of `callee`; its running frame at `m₁`
+`i` of `fn`, whose row ends in a call; its running frame at `m₁`
 is back in `a` at the point the call resumes at; and no access between `m₁`
 and `m` writes a place that overlaps one of the call's destinations. -/
-def keptFrom {T K : Type} (c : C) (r : Realization T Pt) (prog : Prog T K) (fn callee : String)
-    (i : Nat) (s : StrandId) (a : ActId) (m m₀ m₁ : Machine Pt) : Bool :=
+def keptFrom {T : Type} (c : C) (r : Realization T Pt) (fn : String) (i : Nat)
+    (s : StrandId) (a : ActId) (m m₀ m₁ : Machine Pt) : Bool :=
   (m₀.strand? s).any fun st₀ => st₀.frames.head?.any fun fr₀ =>
     (rowCtl (execRow st₀.reach (Code.rowAt c fr₀.point fr₀.act) m₀.store [])).any fun ctl =>
-      (callEnd callee (prog.isHost callee) ctl).any fun ce =>
+      (callEnd ctl).any fun ce =>
         (m₁.strand? s).any fun st₁ => st₁.frames.head?.any fun fr₁ =>
           decide (r.site fr₀.point = some (fn, i)) && decide (fr₀.act = a) &&
             decide (fr₁.point = ce.next) && decide (fr₁.act = a) &&
@@ -698,13 +831,12 @@ def keptFrom {T K : Type} (c : C) (r : Realization T Pt) (prog : Prog T K) (fn c
 /-- Whether, at each of the first `n + 1` machines of the root context's run,
 every strand whose running frame is at node `j` of `fn` has its call at node
 `i` kept until then (`keptFrom`) from two earlier machines of the run. -/
-def keptRun {T K : Type} (c : C) (r : Realization T Pt) (env : Env) (prog : Prog T K)
-    (fn callee : String) (i j n : Nat) : Bool :=
+def keptRun {T : Type} (c : C) (r : Realization T Pt) (env : Env) (fn : String) (i j n : Nat) : Bool :=
   (List.range (n + 1)).all fun k =>
     (nthRoot c env k).strands.all fun st => st.frames.head?.all fun fr =>
       if r.site fr.point = some (fn, j) then
         (List.range (k + 1)).any fun b => (List.range (b + 1)).any fun a =>
-          keptFrom c r prog fn callee i st.id fr.act (nthRoot c env k) (nthRoot c env a)
+          keptFrom c r fn i st.id fr.act (nthRoot c env k) (nthRoot c env a)
             (nthRoot c env b)
       else true
 
@@ -733,15 +865,15 @@ theorem keptAfter_sound {m : Machine Pt} {start : Nat} {dests : List Place}
     | exact h1 d hd
     | simpa using h1 d hd
 
-theorem keptFrom_sound {T K : Type} {c : C} {r : Realization T Pt} {prog : Prog T K}
-    {fn callee : String} {i : Nat} {s : StrandId} {a : ActId} {m m₀ m₁ : Machine Pt}
-    (h : keptFrom c r prog fn callee i s a m m₀ m₁ = true) :
+theorem keptFrom_sound {T : Type} {c : C} {r : Realization T Pt} {fn : String} {i : Nat}
+    {s : StrandId} {a : ActId} {m m₀ m₁ : Machine Pt}
+    (h : keptFrom c r fn i s a m m₀ m₁ = true) :
     ∃ (st₀ st₁ : Strand Pt) (fr₀ fr₁ : Frame Pt) (store : Store) (accs : List RowEvent)
       (ctl : Control Pt) (ce : CallEnd Pt),
       m₀.strand? s = some st₀ ∧ st₀.frames.head? = some fr₀ ∧ r.site fr₀.point = some (fn, i) ∧
       fr₀.act = a ∧
       execRow st₀.reach (Code.rowAt c fr₀.point fr₀.act) m₀.store [] = .ok store accs ctl ∧
-      callEnd callee (prog.isHost callee) ctl = some ce ∧
+      callEnd ctl = some ce ∧
       m₁.strand? s = some st₁ ∧ st₁.frames.head? = some fr₁ ∧ fr₁.point = ce.next ∧ fr₁.act = a ∧
       ∀ e ∈ m.trace.toList.drop m₁.trace.size, ∀ x : Access, e.kind = .access x → x.writes = true →
         ∀ d ∈ ce.dests, x.place.overlaps d = false := by
@@ -760,10 +892,10 @@ theorem keptFrom_sound {T K : Type} {c : C} {r : Realization T Pt} {prog : Prog 
 
 /-- `ResultsKeptBetween` holds of code whose run is the root context's alone
 when the run's machines show it (`keptRun`). -/
-theorem resultsKept_of_run {T K : Type} (c : C) (r : Realization T Pt) (env : Env)
-    (prog : Prog T K) (fn callee : String) (i j n : Nat) (hrun : rootRun c env n = true)
-    (hkept : keptRun c r env prog fn callee i j n = true) :
-    ResultsKeptBetween c r env prog fn callee i j := by
+theorem resultsKept_of_run {T : Type} (c : C) (r : Realization T Pt) (env : Env)
+    (fn : String) (i j n : Nat) (hrun : rootRun c env n = true)
+    (hkept : keptRun c r env fn i j n = true) :
+    ResultsKeptBetween c r env fn i j := by
   intro m s st fr hm hs hfr hsite
   obtain ⟨k, hk, rfl⟩ := reaches_nthRoot hrun hm 0 (Nat.zero_le n) rfl
   have hs' : (nthRoot c env k).strands.find? (fun x => x.id == s) = some st := hs
@@ -785,744 +917,575 @@ theorem resultsKept_of_run {T K : Type} (c : C) (r : Realization T Pt) (env : En
 
 end Runs
 
-/-! ## (a) `h(); h(); exit_now` -/
+/-! ## (a) A deduplicated call in a loop -/
 
-/-- A host where every host call's outcome is 7. -/
-def hGives7 : Env := { inputs := { hostOutcome := fun _ _ => .owned (u8 7) } }
+/-- Whether a held value is the integer 0. -/
+def isZero : Held → Bool
+  | .owned (.int _ _ i) => i == 0
+  | _ => false
 
-/-- (a): the second call's result is the status. -/
-def twoH : Rows := Rows.ofFns [[
-  fun a => .finish (.host "h" [] false (v a "x1") [] (0, 1)),
-  fun a => .finish (.host "h" [] false (v a "x2") [] (0, 2)),
-  fun a => exitWith (v a "x2") ]]
+theorem isZero_rename (r : Renaming) (h : Held) : isZero (h.rename r) = isZero h := by
+  cases h with
+  | owned o => cases o <;> rfl
+  | ref _ _ => rfl
+  | range _ _ _ => rfl
 
-/-- (a) deduplicated: the second call copies the first call's result. -/
-def twoHDeduped : Rows := twoH.put (0, 1) fun a => copyRow [v a "x1"] [v a "x2"] (0, 2)
+/-- A call of host function `k` with the value of `x`, its outcome to `y`. -/
+def callK (x y : String) (next : Pt) : ActId → Row Pt := fun a =>
+  .read (v a x) fun h => .finish (.host "k" (exitArgs h) false (v a y) [] next)
 
-def mainA : Fn FTy Clause := srcFn "main" (bodyOf [callOf "h", callOf "h", callOf "exit_now"])
-def mainA' : Fn FTy Clause := srcFn "main" (bodyOf [callOf "h", .other, callOf "exit_now"])
-def progA : Prog FTy Clause := [mainA, hostFn "h", exitFn]
-def progA' : Prog FTy Clause := [mainA', hostFn "h", exitFn]
-def layoutA : List (Pt × String × Nat) := [((0, 0), "main", 0), ((0, 1), "main", 1), ((0, 2), "main", 2)]
-def realA : Realization FTy Pt := realOf layoutA fun n => if n = "main" then some (0, 0) else none
+/-- The loop's test: `i` is 0 in the first iteration, which makes it 1. -/
+def again (body exit : Pt) : ActId → Row Pt := fun a =>
+  .read (v a "i") fun h =>
+    if isZero h then .write (v a "i") (.owned (u8 1)) (.finish (.goto body)) else .finish (.goto exit)
 
-theorem fnA_main : progA.fn? "main" = some mainA := by
-  first | rfl | (simp [Prog.fn?, List.find?, progA, mainA, srcFn, hostFn, exitFn]; done)
-theorem fnA_h : progA.fn? "h" = some (hostFn "h") := by
-  first | rfl | (simp [Prog.fn?, List.find?, progA, mainA, srcFn, hostFn, exitFn]; done)
-theorem fnA_exit : progA.fn? "exit_now" = some exitFn := by
-  first | rfl | (simp [Prog.fn?, List.find?, progA, mainA, srcFn, hostFn, exitFn]; done)
-theorem fnA'_main : progA'.fn? "main" = some mainA' := by
-  first | rfl | (simp [Prog.fn?, List.find?, progA', mainA', srcFn, hostFn, exitFn]; done)
-theorem fnA'_h : progA'.fn? "h" = some (hostFn "h") := by
-  first | rfl | (simp [Prog.fn?, List.find?, progA', mainA', srcFn, hostFn, exitFn]; done)
-theorem fnA'_exit : progA'.fn? "exit_now" = some exitFn := by
-  first | rfl | (simp [Prog.fn?, List.find?, progA', mainA', srcFn, hostFn, exitFn]; done)
-theorem hostA_h : progA.isHost "h" = true := by
-  first | rfl | ((rw [Prog.isHost, fnA_h]) <;> rfl) | (simp [Prog.isHost, fnA_h, hostFn]; done)
+/-- (a): `main` runs a loop twice; each iteration calls `g` twice, then the
+host function `k` with the second call's result. The status is `k`'s last
+outcome. `g` returns 9. -/
+def loopFns : List (List (ActId → Row Pt)) := [
+  [ fun a => .write (v a "i") (.owned (u8 0)) (.finish (.goto (0, 1))),
+    fun a => .finish (.call (1, 0) [] [v a "r1"] (0, 2)),
+    fun a => .finish (.call (1, 0) [] [v a "r2"] (0, 3)),
+    callK "r2" "y" (0, 4),
+    again (0, 1) (0, 5),
+    fun a => exitWith (v a "y") ],
+  [ fun _ => .finish (.ret [u8 9]) ]
+]
+def loopTwice : Rows := Rows.ofFns loopFns
 
-theorem entryA_main : realA.entry "main" = some (0, 0) := by
-  first | rfl | decide | (simp [realA, realOf]; done)
-theorem reachA : fnReach progA "h" = ["h"] := by
-  first | rfl | decide
+/-- (a) deduplicated: in each iteration the second call copies the first
+call's result. -/
+def loopDeduped : Rows := loopTwice.put (0, 2) fun a => copyRow [v a "r1"] [v a "r2"] (0, 3)
 
-/-- The entry points of `realA`, in a program whose `main` has a body that
-starts at node 0. -/
-theorem entriesA {prog : Prog FTy Clause} {f₀ : Fn FTy Clause} {b₀ : BodyView FTy}
-    (hf₀ : prog.fn? "main" = some f₀) (hb₀ : f₀.body = some b₀) (he₀ : b₀.entry = 0) :
-    ∀ (fn : String) (f : Fn FTy Clause) (b : BodyView FTy) (e : Pt),
-      prog.fn? fn = some f → f.body = some b → realA.entry fn = some e →
-      realA.site e = some (fn, b.entry) := by
-  intro fn f b e hf hb he
-  by_cases hm : fn = "main"
-  · subst hm
-    rw [entryA_main] at he
-    cases he
-    rw [hf₀] at hf
-    cases hf
-    rw [hb₀] at hb
-    cases hb
-    rw [he₀]
-    first | rfl | decide
-  · have hn : realA.entry fn = none := by simp [realA, realOf, hm]
-    rw [hn] at he
-    cases he
+def loopEdges : List (List Nat) := [[1], [2], [3], [4], [1, 5], [6]]
+def mainL : Fn FTy Clause :=
+  srcFn "main" (bodyWith [.other, callOf "g", callOf "g", callOf "k", .other, callOf "exit_now"] loopEdges)
+def mainL' : Fn FTy Clause :=
+  srcFn "main" (bodyWith [.other, callOf "g", .other, callOf "k", .other, callOf "exit_now"] loopEdges)
+def gL : Fn FTy Clause := srcFn "g" (bodyOf [retU8])
+def progL : Prog FTy Clause := [mainL, gL, hostFn "k", exitFn]
+def progL' : Prog FTy Clause := [mainL', gL, hostFn "k", exitFn]
+def layoutL : List (Pt × String × Nat) :=
+  [((0, 0), "main", 0), ((0, 1), "main", 1), ((0, 2), "main", 2), ((0, 3), "main", 3),
+   ((0, 4), "main", 4), ((0, 5), "main", 5), ((1, 0), "g", 0)]
+def realL : Realization FTy Pt := realOf layoutL (entryIn [("main", (0, 0)), ("g", (1, 0))])
 
-theorem siteA_0 {pt : Pt} (h : realA.site pt = some ("main", 0)) : pt = (0, 0) := by
-  have hm := siteIn_mem layoutA pt _ h
-  first
-    | simpa [layoutA] using hm
-    | (simp (config := { decide := true }) [layoutA] at hm; exact hm)
-theorem siteA_1 {pt : Pt} (h : realA.site pt = some ("main", 1)) : pt = (0, 1) := by
-  have hm := siteIn_mem layoutA pt _ h
-  first
-    | simpa [layoutA] using hm
-    | (simp (config := { decide := true }) [layoutA] at hm; exact hm)
+theorem fnL_main : progL.fn? "main" = some mainL := by
+  first | rfl | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
+theorem fnL_g : progL.fn? "g" = some gL := by
+  first | rfl | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
+theorem fnL_k : progL.fn? "k" = some (hostFn "k") := by
+  first | rfl | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
+theorem fnL_exit : progL.fn? "exit_now" = some exitFn := by
+  first | rfl | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
+theorem fnL'_main : progL'.fn? "main" = some mainL' := by
+  first | rfl | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
+theorem fnL'_g : progL'.fn? "g" = some gL := by
+  first | rfl | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
+theorem fnL'_k : progL'.fn? "k" = some (hostFn "k") := by
+  first | rfl | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
+theorem fnL'_exit : progL'.fn? "exit_now" = some exitFn := by
+  first | rfl | (simp [Prog.fn?, List.find?, progL, progL', mainL, mainL', gL, srcFn, hostFn, exitFn]; done)
+theorem entryL_g : realL.entry "g" = some (1, 0) := by
+  first | rfl | decide | (simp [realL, realOf, entryIn]; done)
+theorem hostL_g : progL.isHost "g" = false := by
+  first | rfl | (simp [Prog.isHost, fnL_g, gL, srcFn]; done)
+theorem reachL : fnReach progL "g" = ["g"] := by first | rfl | decide
+theorem rowsL : ∀ n g, progL.fn? n = some g → g.boundary.row = [] := rows_empty (by rfl)
+theorem rowsL' : ∀ n g, progL'.fn? n = some g → g.boundary.row = [] := rows_empty (by rfl)
+theorem siteL_1 {pt : Pt} (h : realL.site pt = some ("main", 1)) : pt = (0, 1) :=
+  site_eq (l := layoutL) h (by decide)
+theorem siteL_2 {pt : Pt} (h : realL.site pt = some ("main", 2)) : pt = (0, 2) :=
+  site_eq (l := layoutL) h (by decide)
 
--- (a): both sides end with `exit_now(7)`, and the histories agree once `h`'s
--- events are left out and the counts renumbered.
-theorem rowsA : ∀ n g, progA.fn? n = some g → g.boundary.row = [] := rows_empty (by rfl)
-theorem rowsA' : ∀ n g, progA'.fn? n = some g → g.boundary.row = [] := rows_empty (by rfl)
+/-- The host gives `k` 5 at the context's first host call and 6 later. -/
+def envL : Env := { inputs := { hostOutcome := fun _ k => .owned (u8 (if k == 0 then 5 else 6)) } }
 
-#guard hostReach progA "h" == ["h"]
-#guard exitOf (run twoH hGives7) == some 7
-#guard exitOf (run twoHDeduped hGives7) == some 7
-#guard normalizeHost (dropCalls (hostReach progA "h") [] (history (traceOf (run twoH hGives7)))) ==
-  [Event.mk [] (.hostCall "exit_now" [u8 7] 0) [] false, Event.mk [] .ended [] false]
-#guard sameUpToDedup progA "h" (run twoH hGives7) (run twoHDeduped hGives7)
+/-- The inputs of `envL`, no strand renamed, as the statement gives them to
+the deduplicated code. -/
+def envL' : Env := { inputs := envL.inputs.rename Renaming.refl }
 
-example : OnlyCountedInputsDiffer hGives7 hGives7 := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+-- The deduplicated code makes the same two host calls, with the copied 9, and
+-- receives the same outcomes at the same counts. A copy from another place is
+-- told apart.
+#guard exitOf (run loopTwice envL) == some 6
+#guard exitOf (run loopDeduped envL') == some 6
+#guard (history (traceOf (run loopDeduped envL'))).map (Event.hostRename Renaming.refl) ==
+  [ Event.mk [] (.hostNow "k" [u8 9] 0 (.owned (u8 5)) [] []) [] false,
+    Event.mk [] (.hostNow "k" [u8 9] 1 (.owned (u8 6)) [] []) [] false,
+    Event.mk [] (.hostCall "exit_now" [u8 6] 2) [] false, Event.mk [] .ended [] false ]
+#guard sameUpTo Renaming.refl (run loopTwice envL) (run loopDeduped envL')
+#guard !sameUpTo Renaming.refl (run loopTwice envL)
+  (run (loopTwice.put (0, 2) fun a => copyRow [v a "i"] [v a "r2"] (0, 3)) envL')
 
-example (env : Env) : RealizesCalls twoH env progA realA := by
-  refine realizesCalls_of twoH env progA realA layoutA (fun _ => rfl)
-    ⟨?_, ?_, ?_, trivial⟩
-    (destinations_of twoH env progA realA layoutA (fun _ => rfl) ⟨?_, ?_, ?_, trivial⟩)
-  · exact site_at fnA_main rfl fun _ => node_host (by decide) (by decide) rfl fnA_h rfl
-      (RowEnds.finish _ (hostCallEnds_host "h" [] _ _ _))
-  · exact site_at fnA_main rfl fun _ => node_host (by decide) (by decide) rfl fnA_h rfl
-      (RowEnds.finish _ (hostCallEnds_host "h" [] _ _ _))
-  · exact site_at fnA_main rfl fun act => node_host (by decide) (by decide) rfl fnA_exit rfl
-      (exitWith_ends (v act "x2"))
-  · exact dest_at fnA_main rfl fun _ _ => RowEnds.finish _ (dest_host rowsA)
-  · exact dest_at fnA_main rfl fun _ _ => RowEnds.finish _ (dest_host rowsA)
-  · exact dest_at fnA_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial)
+-- Exhaustion is keyed by a strand's count of steps, which the copy lowers by
+-- one: the original stops before `k`'s first call, and the deduplicated code
+-- does under the exhaustion one step earlier, not under the original's.
+#guard sameUpTo Renaming.refl (run loopTwice { envL with exhaust := fun _ n => n == 5 })
+  (run loopDeduped { envL' with exhaust := fun _ n => n == 4 })
+#guard !sameUpTo Renaming.refl (run loopTwice { envL with exhaust := fun _ n => n == 5 })
+  (run loopDeduped { envL' with exhaust := fun _ n => n == 5 })
 
-example (env : Env) : RealizesCalls twoHDeduped env progA' realA := by
-  refine realizesCalls_of twoHDeduped env progA' realA layoutA (fun _ => rfl)
-    ⟨?_, ?_, ?_, trivial⟩
-    (destinations_of twoHDeduped env progA' realA layoutA (fun _ => rfl) ⟨?_, ?_, ?_, trivial⟩)
-  · exact site_at fnA'_main rfl fun _ => node_host (by decide) (by decide) rfl fnA'_h rfl
-      (RowEnds.finish _ (hostCallEnds_host "h" [] _ _ _))
-  · exact site_at fnA'_main rfl fun act => node_other (by decide) (by decide) rfl
-      (rowEnds_copyRow (ctl := ownedByNoKind) (0, 2) trivial [v act "x1"] [v act "x2"])
-  · exact site_at fnA'_main rfl fun act => node_host (by decide) (by decide) rfl fnA'_exit rfl
-      (exitWith_ends (v act "x2"))
-  · exact dest_at fnA'_main rfl fun _ _ => RowEnds.finish _ (dest_host rowsA')
-  · exact dest_at fnA'_main rfl fun act _ => rowEnds_copyRow (0, 2) (by exact trivial) [v act "x1"] [v act "x2"]
-  · exact dest_at fnA'_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial)
+theorem again_ends {ctl : Control Pt → Prop} {out : String → Prop} (act : ActId) (body exit : Pt)
+    (hb : ctl (.goto body)) (he : ctl (.goto exit)) : RowEnds ctl out (again body exit act) := by
+  refine RowEnds.read _ _ fun h => ?_
+  cases isZero h
+  · exact RowEnds.finish _ he
+  · exact RowEnds.write _ _ _ (RowEnds.finish _ hb)
 
-example : DedupedAt twoH twoHDeduped realA progA "main" "h" 0 1 := by
-  refine ⟨fun pt act hne => Rows.put_other _ _ _ _ _ fun heq => hne (by subst heq; first | rfl | decide), ?_⟩
+example (env : Env) : RealizesCalls loopTwice env progL realL := by
+  refine realizesCalls_of loopTwice env progL realL layoutL (fun _ => rfl)
+    ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+    (destinations_of loopTwice env progL realL layoutL (fun _ => rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩)
+  · exact site_at fnL_main rfl fun _ => node_other (by decide) (by decide) rfl
+      (RowEnds.write _ _ _ (RowEnds.finish _ (by exact trivial)))
+  · exact site_at fnL_main rfl fun act => node_source (by decide) (by decide) rfl fnL_g rfl
+      (RowEnds.finish _ (sourceCallEnds_call realL _ _ (1, 0) [] [v act "r1"] (0, 2) entryL_g rfl rfl))
+  · exact site_at fnL_main rfl fun act => node_source (by decide) (by decide) rfl fnL_g rfl
+      (RowEnds.finish _ (sourceCallEnds_call realL _ _ (1, 0) [] [v act "r2"] (0, 3) entryL_g rfl rfl))
+  · exact site_at fnL_main rfl fun _ => node_host (by decide) (by decide) rfl fnL_k rfl
+      (RowEnds.read _ _ fun _ => RowEnds.finish _ (hostCallEnds_host "k" _ _ _ _))
+  · exact site_at fnL_main rfl fun act => node_other (by decide) (by decide) rfl
+      (again_ends act (0, 1) (0, 5) (by exact trivial) (by exact trivial))
+  · exact site_at fnL_main rfl fun act => node_host (by decide) (by decide) rfl fnL_exit rfl
+      (exitWith_ends (v act "y"))
+  · exact site_at fnL_g rfl fun _ => node_retValue (by decide) (by decide) rfl (u8 9) rfl rfl
+  · exact dest_at fnL_main rfl fun _ _ => RowEnds.write _ _ _ (RowEnds.finish _ (by exact trivial))
+  · exact dest_at fnL_main rfl fun _ _ => RowEnds.finish _ (dest_call (by rfl))
+  · exact dest_at fnL_main rfl fun _ _ => RowEnds.finish _ (dest_call (by rfl))
+  · exact dest_at fnL_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (dest_host rowsL)
+  · exact dest_at fnL_main rfl fun act _ => again_ends act (0, 1) (0, 5) (by exact trivial) (by exact trivial)
+  · exact dest_at fnL_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial)
+  · exact dest_at fnL_g rfl fun _ _ => RowEnds.finish _ (by exact trivial)
+
+example (env : Env) : RealizesCalls loopDeduped env progL' realL := by
+  refine realizesCalls_of loopDeduped env progL' realL layoutL (fun _ => rfl)
+    ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+    (destinations_of loopDeduped env progL' realL layoutL (fun _ => rfl)
+      ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩)
+  · exact site_at fnL'_main rfl fun _ => node_other (by decide) (by decide) rfl
+      (RowEnds.write _ _ _ (RowEnds.finish _ (by exact trivial)))
+  · exact site_at fnL'_main rfl fun act => node_source (by decide) (by decide) rfl fnL'_g rfl
+      (RowEnds.finish _ (sourceCallEnds_call realL _ _ (1, 0) [] [v act "r1"] (0, 2) entryL_g rfl rfl))
+  · exact site_at fnL'_main rfl fun act => node_other (by decide) (by decide) rfl
+      (rowEnds_copyRow (ctl := ownedByNoKind) (0, 3) trivial [v act "r1"] [v act "r2"])
+  · exact site_at fnL'_main rfl fun _ => node_host (by decide) (by decide) rfl fnL'_k rfl
+      (RowEnds.read _ _ fun _ => RowEnds.finish _ (hostCallEnds_host "k" _ _ _ _))
+  · exact site_at fnL'_main rfl fun act => node_other (by decide) (by decide) rfl
+      (again_ends act (0, 1) (0, 5) (by exact trivial) (by exact trivial))
+  · exact site_at fnL'_main rfl fun act => node_host (by decide) (by decide) rfl fnL'_exit rfl
+      (exitWith_ends (v act "y"))
+  · exact site_at fnL'_g rfl fun _ => node_retValue (by decide) (by decide) rfl (u8 9) rfl rfl
+  · exact dest_at fnL'_main rfl fun _ _ => RowEnds.write _ _ _ (RowEnds.finish _ (by exact trivial))
+  · exact dest_at fnL'_main rfl fun _ _ => RowEnds.finish _ (dest_call (by rfl))
+  · exact dest_at fnL'_main rfl fun act _ => rowEnds_copyRow (0, 3) (by exact trivial) [v act "r1"] [v act "r2"]
+  · exact dest_at fnL'_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (dest_host rowsL')
+  · exact dest_at fnL'_main rfl fun act _ => again_ends act (0, 1) (0, 5) (by exact trivial) (by exact trivial)
+  · exact dest_at fnL'_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial)
+  · exact dest_at fnL'_g rfl fun _ _ => RowEnds.finish _ (by exact trivial)
+
+example : ControlCellsStructural loopTwice progL realL := by
+  refine structural_of loopTwice progL realL layoutL (fun _ => rfl)
+    ⟨"main", mainL, _, fnL_main, rfl,
+      by first | rfl | decide | (simp [realL, realOf, entryIn]; done), by first | rfl | decide⟩
+    (entries_of (by first | rfl | decide | decide +kernel)) ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩ (by decide)
+  · exact structural_at fnL_main rfl fun _ => RowEnds.write _ _ _ (RowEnds.finish _
+      (structural_next (0, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl)))
+  · exact structural_at fnL_main rfl fun _ => RowEnds.finish _
+      (structural_next (0, 2) 2 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnL_main rfl fun _ => RowEnds.finish _
+      (structural_next (0, 3) 3 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnL_main rfl fun _ => RowEnds.read _ _ fun _ => RowEnds.finish _
+      (structural_next (0, 4) 4 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnL_main rfl fun act => again_ends act (0, 1) (0, 5)
+      (structural_next (0, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+      (structural_next (0, 5) 5 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
+  · exact structural_at fnL_main rfl fun _ =>
+      RowEnds.read _ _ fun _ => RowEnds.finish _ (structural_end rfl rfl)
+  · exact structural_at fnL_g rfl fun _ => RowEnds.finish _ (structural_end rfl rfl)
+
+example : SuppliedCodeConfined loopTwice progL realL :=
+  noSupplied loopTwice progL layoutL _ (by first | rfl | decide)
+
+example : RowsFollowRenaming loopTwice := by
+  refine rowsFollow_ofFns loopFns ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩, ⟨?_, trivial⟩, trivial⟩
+  · row_names
+  · row_names
+  · row_names
+  · refine follows_read "r2" (fun a h => .finish (.host "k" (exitArgs h) false (v a "y") [] (0, 4))) ?_
+    intro r act h
+    show Row.finish (.host "k" (exitArgs h) false (v (r.act.to act) "y") [] (0, 4)) =
+      Row.finish (.host "k" ((exitArgs (h.rename r.symm)).map (Owned.rename r)) false
+        (v (r.act.to act) "y") [] (0, 4))
+    rw [exitArgs_rename]
+  · refine follows_read "i" (fun a h =>
+      if isZero h then .write (v a "i") (.owned (u8 1)) (.finish (.goto (0, 1)))
+      else .finish (.goto (0, 5))) ?_
+    intro r act h
+    rw [isZero_rename]
+    cases isZero h <;> rfl
+  · exact follows_exitWith "y"
+  · row_names
+
+example : DedupedAt loopTwice loopDeduped realL "main" 1 2 := by
+  refine ⟨rfl, rfl,
+    fun pt act hne => Rows.put_other _ _ _ _ _ fun heq => hne (by subst heq; first | rfl | decide), ?_⟩
   intro pt act hs
-  obtain rfl := siteA_1 hs
-  refine ⟨[v act "x1"], [v act "x2"], (0, 2), rfl, Rows.put_same _ _ _ _, ?_, ?_⟩
+  obtain rfl := siteL_2 hs
+  refine ⟨[v act "r1"], [v act "r2"], (0, 3), rfl, Rows.put_same _ _ _ _, ?_, ?_⟩
   · intro pt' hs'
-    obtain rfl := siteA_0 hs'
-    exact RowEnds.finish _
-      ⟨⟨[], [v act "x1"], (0, 1)⟩, by rw [hostA_h]; exact callEnd_host _ _ _ _ _ _, rfl⟩
-  · exact RowEnds.finish _
-      ⟨⟨[], [v act "x2"], (0, 2)⟩, by rw [hostA_h]; exact callEnd_host _ _ _ _ _ _, rfl, rfl⟩
+    obtain rfl := siteL_1 hs'
+    exact RowEnds.finish _ ⟨⟨[], [v act "r1"], (0, 2)⟩, callEnd_call _ _ _ _, rfl⟩
+  · exact RowEnds.finish _ ⟨⟨[], [v act "r2"], (0, 3)⟩, callEnd_call _ _ _ _, rfl, rfl⟩
 
-example : ArgsUnchangedBetween twoH realA hGives7 progA "main" "h" 0 1 := by
+example (env : Env) : ArgsUnchangedBetween loopTwice realL env "main" 1 2 := by
   intro m m' s s' st st' fr fr' store store' accs accs' ctl ctl' ce ce' _ _ _ _ hs _ _ hs' _ hx hx'
     hc hc'
-  rw [siteA_0 hs] at hx
-  rw [siteA_1 hs'] at hx'
+  rw [siteL_1 hs] at hx
+  rw [siteL_2 hs'] at hx'
   obtain ⟨-, -, rfl⟩ := RowResult.ok.inj hx
   obtain ⟨-, -, rfl⟩ := RowResult.ok.inj hx'
-  rw [hostA_h, callEnd_host] at hc
-  rw [hostA_h, callEnd_host] at hc'
+  rw [callEnd_call] at hc hc'
   obtain rfl := Option.some.inj hc
   obtain rfl := Option.some.inj hc'
   rfl
 
-example : ControlCellsStructural twoH progA realA := by
-  refine structural_of twoH progA realA layoutA (fun _ => rfl)
-    ⟨"main", mainA, _, fnA_main, rfl, entryA_main, by first | rfl | decide⟩ (entriesA fnA_main rfl rfl)
-    ⟨?_, ?_, ?_, trivial⟩ (by decide)
-  · exact structural_at fnA_main rfl fun _ => RowEnds.finish _
-      (structural_next (0, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-  · exact structural_at fnA_main rfl fun _ => RowEnds.finish _
-      (structural_next (0, 2) 2 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-  · exact structural_at fnA_main rfl fun _ =>
-      RowEnds.read _ _ fun _ => RowEnds.finish _ (structural_end rfl rfl)
-
-example : ControlCellsStructural twoHDeduped progA' realA := by
-  refine structural_of twoHDeduped progA' realA layoutA (fun _ => rfl)
-    ⟨"main", mainA', _, fnA'_main, rfl, entryA_main, by first | rfl | decide⟩
-    (entriesA fnA'_main rfl rfl) ⟨?_, ?_, ?_, trivial⟩ (by decide)
-  · exact structural_at fnA'_main rfl fun _ => RowEnds.finish _
-      (structural_next (0, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-  · exact structural_at fnA'_main rfl fun act =>
-      rowEnds_copyRow (ctl := StructuralCtl realA "main" _ 1) (0, 2)
-        (structural_next (0, 2) 2 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-        [v act "x1"] [v act "x2"]
-  · exact structural_at fnA'_main rfl fun _ =>
-      RowEnds.read _ _ fun _ => RowEnds.finish _ (structural_end rfl rfl)
-
-example : SuppliedCodeConfined twoH progA realA :=
-  noSupplied twoH progA layoutA _ (by first | rfl | decide)
-
-example : SuppliedCodeConfined twoHDeduped progA' realA :=
-  noSupplied twoHDeduped progA' layoutA _ (by first | rfl | decide)
-
--- The machines an execution of `twoH` reaches are its root context's run,
--- and the first call's result is kept until the second call's node.
-example : ResultsKeptBetween twoH realA hGives7 progA "main" "h" 0 1 :=
-  resultsKept_of_run twoH realA hGives7 progA "main" "h" 0 1 6 (by decide +kernel)
-    (by decide +kernel)
-
-example : LicensedCreatesNone twoH progA realA "h" := by
-  refine licensedCreates_of twoH progA layoutA _ "h" ⟨?_, ?_, ?_, trivial⟩ <;>
-    exact fun hg => absurd hg (by rw [reachA]; decide)
-
-example : LicensedSharesNone twoH progA realA "h" := by
-  refine licensedShares_of twoH progA layoutA _ "h" ⟨?_, ?_, ?_, trivial⟩ <;>
-    exact fun hg => absurd hg (by rw [reachA]; decide)
-
-/-! ## (b) `f(); f(); g(); exit_now`, `f` holding `h(); h()` -/
-
-/-- (b): `f` returns the second result of `h`; the entry runs `f` twice,
-then the host function `g`, whose outcome is keyed by its count, and
-`exit_now` with `g`'s result. -/
-def fTwice : Rows := Rows.ofFns [
-  [ fun a => .finish (.call (1, 0) [] [v a "r1"] (0, 1)),
-    fun a => .finish (.call (1, 0) [] [v a "r2"] (0, 2)),
-    fun a => .finish (.host "g" [] false (v a "y") [] (0, 3)),
-    fun a => exitWith (v a "y") ],
-  [ fun a => .finish (.host "h" [] false (v a "x1") [] (1, 1)),
-    fun a => .finish (.host "h" [] false (v a "x2") [] (1, 2)),
-    fun a => .consume (v a "x2") retOne ]
-]
-
-/-- (b) deduplicated: in each activation of `f` the second call copies the
-first call's result, so the node runs twice and leaves out the counts 1 and 3
-of the context's host calls. -/
-def fTwiceDeduped : Rows := fTwice.put (1, 1) fun a => copyRow [v a "x1"] [v a "x2"] (1, 2)
-
-def mainB : Fn FTy Clause :=
-  srcFn "main" (bodyOf [callOf "f", callOf "f", callOf "g", callOf "exit_now"])
-def fB : Fn FTy Clause := srcFn "f" (bodyOf [callOf "h", callOf "h", retU8])
-def fB' : Fn FTy Clause := srcFn "f" (bodyOf [callOf "h", .other, retU8])
-def progB : Prog FTy Clause := [mainB, fB, hostFn "h", hostFn "g", exitFn]
-def progB' : Prog FTy Clause := [mainB, fB', hostFn "h", hostFn "g", exitFn]
-def layoutB : List (Pt × String × Nat) :=
-  [((0, 0), "main", 0), ((0, 1), "main", 1), ((0, 2), "main", 2), ((0, 3), "main", 3),
-   ((1, 0), "f", 0), ((1, 1), "f", 1), ((1, 2), "f", 2)]
-def realB : Realization FTy Pt :=
-  realOf layoutB fun n => if n = "main" then some (0, 0) else if n = "f" then some (1, 0) else none
-
-theorem fnB_main : progB.fn? "main" = some mainB := by
-  first | rfl | (simp [Prog.fn?, List.find?, progB, mainB, fB, srcFn, hostFn, exitFn]; done)
-theorem fnB_f : progB.fn? "f" = some fB := by
-  first | rfl | (simp [Prog.fn?, List.find?, progB, mainB, fB, srcFn, hostFn, exitFn]; done)
-theorem fnB_h : progB.fn? "h" = some (hostFn "h") := by
-  first | rfl | (simp [Prog.fn?, List.find?, progB, mainB, fB, srcFn, hostFn, exitFn]; done)
-theorem fnB_g : progB.fn? "g" = some (hostFn "g") := by
-  first | rfl | (simp [Prog.fn?, List.find?, progB, mainB, fB, srcFn, hostFn, exitFn]; done)
-theorem fnB_exit : progB.fn? "exit_now" = some exitFn := by
-  first | rfl | (simp [Prog.fn?, List.find?, progB, mainB, fB, srcFn, hostFn, exitFn]; done)
-theorem fnB'_main : progB'.fn? "main" = some mainB := by
-  first | rfl | (simp [Prog.fn?, List.find?, progB', mainB, fB', srcFn, hostFn, exitFn]; done)
-theorem fnB'_f : progB'.fn? "f" = some fB' := by
-  first | rfl | (simp [Prog.fn?, List.find?, progB', mainB, fB', srcFn, hostFn, exitFn]; done)
-theorem fnB'_h : progB'.fn? "h" = some (hostFn "h") := by
-  first | rfl | (simp [Prog.fn?, List.find?, progB', mainB, fB', srcFn, hostFn, exitFn]; done)
-theorem fnB'_g : progB'.fn? "g" = some (hostFn "g") := by
-  first | rfl | (simp [Prog.fn?, List.find?, progB', mainB, fB', srcFn, hostFn, exitFn]; done)
-theorem fnB'_exit : progB'.fn? "exit_now" = some exitFn := by
-  first | rfl | (simp [Prog.fn?, List.find?, progB', mainB, fB', srcFn, hostFn, exitFn]; done)
-theorem hostB_h : progB.isHost "h" = true := by
-  first | rfl | ((rw [Prog.isHost, fnB_h]) <;> rfl) | (simp [Prog.isHost, fnB_h, hostFn]; done)
-theorem entryB_f : realB.entry "f" = some (1, 0) := by
-  first | rfl | decide | (simp [realB, realOf]; done)
-theorem entryB_main : realB.entry "main" = some (0, 0) := by
-  first | rfl | decide | (simp [realB, realOf]; done)
-theorem reachB : fnReach progB "h" = ["h"] := by
-  first | rfl | decide
-
-/-- The entry points of `realB`, in a program whose `main` and `f` have
-bodies that start at node 0. -/
-theorem entriesB {prog : Prog FTy Clause} {f₀ f₁ : Fn FTy Clause} {b₀ b₁ : BodyView FTy}
-    (hf₀ : prog.fn? "main" = some f₀) (hb₀ : f₀.body = some b₀) (he₀ : b₀.entry = 0)
-    (hf₁ : prog.fn? "f" = some f₁) (hb₁ : f₁.body = some b₁) (he₁ : b₁.entry = 0) :
-    ∀ (fn : String) (f : Fn FTy Clause) (b : BodyView FTy) (e : Pt),
-      prog.fn? fn = some f → f.body = some b → realB.entry fn = some e →
-      realB.site e = some (fn, b.entry) := by
-  intro fn f b e hf hb he
-  by_cases hm : fn = "main"
-  · subst hm
-    rw [entryB_main] at he
-    cases he
-    rw [hf₀] at hf
-    cases hf
-    rw [hb₀] at hb
-    cases hb
-    rw [he₀]
-    first | rfl | decide
-  · by_cases hg : fn = "f"
-    · subst hg
-      rw [entryB_f] at he
-      cases he
-      rw [hf₁] at hf
-      cases hf
-      rw [hb₁] at hb
-      cases hb
-      rw [he₁]
-      first | rfl | decide
-    · have hn : realB.entry fn = none := by simp [realB, realOf, hm, hg]
-      rw [hn] at he
-      cases he
-
-theorem siteB_f0 {pt : Pt} (h : realB.site pt = some ("f", 0)) : pt = (1, 0) := by
-  have hm := siteIn_mem layoutB pt _ h
-  first
-    | simpa [layoutB] using hm
-    | (simp (config := { decide := true }) [layoutB] at hm; exact hm)
-theorem siteB_f1 {pt : Pt} (h : realB.site pt = some ("f", 1)) : pt = (1, 1) := by
-  have hm := siteIn_mem layoutB pt _ h
-  first
-    | simpa [layoutB] using hm
-    | (simp (config := { decide := true }) [layoutB] at hm; exact hm)
-
-/-- The host of `fTwice`: `h` gives 7, and `g`, the context's fifth host call
-(count 4), gives 5. -/
-def gAtFour : Env :=
-  { inputs := { hostOutcome := fun _ k => .owned (u8 (if k == 4 then 5 else 7)) } }
-
-/-- The inputs `fTwiceDeduped` runs under: the same host, with `g` now the
-context's third host call (count 2). -/
-def gAtTwo : Env :=
-  { inputs := { hostOutcome := fun _ k => .owned (u8 (if k == 2 then 5 else 7)) } }
-
--- (b): `g` produces 5 on both sides and the execution ends with 5; the
--- histories agree once `h`'s events are left out of both and each context's
--- remaining calls renumbered. A form that leaves out one run of counts,
--- shifting the later ones by its length, gives `g` the count 3 on one side
--- and 2 on the other, since the deduplicated runs are the counts 1 and 3.
-theorem rowsB : ∀ n g, progB.fn? n = some g → g.boundary.row = [] := rows_empty (by rfl)
-theorem rowsB' : ∀ n g, progB'.fn? n = some g → g.boundary.row = [] := rows_empty (by rfl)
-
-#guard hostReach progB "h" == ["h"]
-#guard exitOf (run fTwice gAtFour) == some 5
-#guard exitOf (run fTwiceDeduped gAtTwo) == some 5
-#guard normalizeHost (dropCalls (hostReach progB "h") [] (history (traceOf (run fTwice gAtFour)))) ==
-  [ Event.mk [] (.hostNow "g" [] 0 (.owned (u8 5)) [] []) [] false, Event.mk [] (.hostCall "exit_now" [u8 5] 1) [] false,
-    Event.mk [] .ended [] false ]
-#guard sameUpToDedup progB "h" (run fTwice gAtFour) (run fTwiceDeduped gAtTwo)
-
-example : OnlyCountedInputsDiffer gAtFour gAtTwo := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-example (env : Env) : RealizesCalls fTwice env progB realB := by
-  refine realizesCalls_of fTwice env progB realB layoutB (fun _ => rfl)
-    ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
-    (destinations_of fTwice env progB realB layoutB (fun _ => rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩)
-  · exact site_at fnB_main rfl fun act => node_source (by decide) (by decide) rfl fnB_f rfl
-      (RowEnds.finish _ (sourceCallEnds_call realB _ _ (1, 0) [] [v act "r1"] (0, 1) entryB_f rfl rfl))
-  · exact site_at fnB_main rfl fun act => node_source (by decide) (by decide) rfl fnB_f rfl
-      (RowEnds.finish _ (sourceCallEnds_call realB _ _ (1, 0) [] [v act "r2"] (0, 2) entryB_f rfl rfl))
-  · exact site_at fnB_main rfl fun _ => node_host (by decide) (by decide) rfl fnB_g rfl
-      (RowEnds.finish _ (hostCallEnds_host "g" [] _ _ _))
-  · exact site_at fnB_main rfl fun act => node_host (by decide) (by decide) rfl fnB_exit rfl
-      (exitWith_ends (v act "y"))
-  · exact site_at fnB_f rfl fun _ => node_host (by decide) (by decide) rfl fnB_h rfl
-      (RowEnds.finish _ (hostCallEnds_host "h" [] _ _ _))
-  · exact site_at fnB_f rfl fun _ => node_host (by decide) (by decide) rfl fnB_h rfl
-      (RowEnds.finish _ (hostCallEnds_host "h" [] _ _ _))
-  · exact site_at fnB_f rfl fun act => node_retConsumed (by decide) (by decide) rfl _ rfl rfl
-  · exact dest_at fnB_main rfl fun _ _ => RowEnds.finish _ (dest_call (by rfl))
-  · exact dest_at fnB_main rfl fun _ _ => RowEnds.finish _ (dest_call (by rfl))
-  · exact dest_at fnB_main rfl fun _ _ => RowEnds.finish _ (dest_host rowsB)
-  · exact dest_at fnB_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial)
-  · exact dest_at fnB_f rfl fun _ _ => RowEnds.finish _ (dest_host rowsB)
-  · exact dest_at fnB_f rfl fun _ _ => RowEnds.finish _ (dest_host rowsB)
-  · exact dest_at fnB_f rfl fun _ _ => RowEnds.consume _ _ fun h =>
-      rowEnds_retOne h (fun _ => by exact trivial) (by exact trivial)
-
-example (env : Env) : RealizesCalls fTwiceDeduped env progB' realB := by
-  refine realizesCalls_of fTwiceDeduped env progB' realB layoutB (fun _ => rfl)
-    ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
-    (destinations_of fTwiceDeduped env progB' realB layoutB (fun _ => rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩)
-  · exact site_at fnB'_main rfl fun act => node_source (by decide) (by decide) rfl fnB'_f rfl
-      (RowEnds.finish _ (sourceCallEnds_call realB _ _ (1, 0) [] [v act "r1"] (0, 1) entryB_f rfl rfl))
-  · exact site_at fnB'_main rfl fun act => node_source (by decide) (by decide) rfl fnB'_f rfl
-      (RowEnds.finish _ (sourceCallEnds_call realB _ _ (1, 0) [] [v act "r2"] (0, 2) entryB_f rfl rfl))
-  · exact site_at fnB'_main rfl fun _ => node_host (by decide) (by decide) rfl fnB'_g rfl
-      (RowEnds.finish _ (hostCallEnds_host "g" [] _ _ _))
-  · exact site_at fnB'_main rfl fun act => node_host (by decide) (by decide) rfl fnB'_exit rfl
-      (exitWith_ends (v act "y"))
-  · exact site_at fnB'_f rfl fun _ => node_host (by decide) (by decide) rfl fnB'_h rfl
-      (RowEnds.finish _ (hostCallEnds_host "h" [] _ _ _))
-  · exact site_at fnB'_f rfl fun act => node_other (by decide) (by decide) rfl
-      (rowEnds_copyRow (ctl := ownedByNoKind) (1, 2) trivial [v act "x1"] [v act "x2"])
-  · exact site_at fnB'_f rfl fun act => node_retConsumed (by decide) (by decide) rfl _ rfl rfl
-  · exact dest_at fnB'_main rfl fun _ _ => RowEnds.finish _ (dest_call (by rfl))
-  · exact dest_at fnB'_main rfl fun _ _ => RowEnds.finish _ (dest_call (by rfl))
-  · exact dest_at fnB'_main rfl fun _ _ => RowEnds.finish _ (dest_host rowsB')
-  · exact dest_at fnB'_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial)
-  · exact dest_at fnB'_f rfl fun _ _ => RowEnds.finish _ (dest_host rowsB')
-  · exact dest_at fnB'_f rfl fun act _ => rowEnds_copyRow (1, 2) (by exact trivial) [v act "x1"] [v act "x2"]
-  · exact dest_at fnB'_f rfl fun _ _ => RowEnds.consume _ _ fun h =>
-      rowEnds_retOne h (fun _ => by exact trivial) (by exact trivial)
-
-example : DedupedAt fTwice fTwiceDeduped realB progB "f" "h" 0 1 := by
-  refine ⟨fun pt act hne => Rows.put_other _ _ _ _ _ fun heq => hne (by subst heq; first | rfl | decide), ?_⟩
-  intro pt act hs
-  obtain rfl := siteB_f1 hs
-  refine ⟨[v act "x1"], [v act "x2"], (1, 2), rfl, Rows.put_same _ _ _ _, ?_, ?_⟩
-  · intro pt' hs'
-    obtain rfl := siteB_f0 hs'
-    exact RowEnds.finish _
-      ⟨⟨[], [v act "x1"], (1, 1)⟩, by rw [hostB_h]; exact callEnd_host _ _ _ _ _ _, rfl⟩
-  · exact RowEnds.finish _
-      ⟨⟨[], [v act "x2"], (1, 2)⟩, by rw [hostB_h]; exact callEnd_host _ _ _ _ _ _, rfl, rfl⟩
-
-example : ArgsUnchangedBetween fTwice realB gAtFour progB "f" "h" 0 1 := by
-  intro m m' s s' st st' fr fr' store store' accs accs' ctl ctl' ce ce' _ _ _ _ hs _ _ hs' _ hx hx'
-    hc hc'
-  rw [siteB_f0 hs] at hx
-  rw [siteB_f1 hs'] at hx'
-  obtain ⟨-, -, rfl⟩ := RowResult.ok.inj hx
-  obtain ⟨-, -, rfl⟩ := RowResult.ok.inj hx'
-  rw [hostB_h, callEnd_host] at hc
-  rw [hostB_h, callEnd_host] at hc'
+example (env : Env) : CallTakesNothing loopTwice realL env "main" 2 := by
+  intro m s st fr store evs ctl ce _ _ _ hs hx hc
+  rw [siteL_2 hs] at hx
+  obtain ⟨-, rfl, rfl⟩ := RowResult.ok.inj hx
+  rw [callEnd_call] at hc
   obtain rfl := Option.some.inj hc
-  obtain rfl := Option.some.inj hc'
-  rfl
+  refine ⟨fun a ha => ?_, fun h hh => ?_⟩
+  · have ha' : a ∈ ([] : List Access) := ha
+    cases ha'
+  · have hh' : h ∈ ([] : List Held) := hh
+    cases hh'
 
-example : ControlCellsStructural fTwice progB realB := by
-  refine structural_of fTwice progB realB layoutB (fun _ => rfl)
-    ⟨"main", mainB, _, fnB_main, rfl, entryB_main, by first | rfl | decide⟩
-    (entriesB fnB_main rfl rfl fnB_f rfl rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩ (by decide)
-  · exact structural_at fnB_main rfl fun _ => RowEnds.finish _
-      (structural_next (0, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-  · exact structural_at fnB_main rfl fun _ => RowEnds.finish _
-      (structural_next (0, 2) 2 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-  · exact structural_at fnB_main rfl fun _ => RowEnds.finish _
-      (structural_next (0, 3) 3 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-  · exact structural_at fnB_main rfl fun _ =>
-      RowEnds.read _ _ fun _ => RowEnds.finish _ (structural_end rfl rfl)
-  · exact structural_at fnB_f rfl fun _ => RowEnds.finish _
-      (structural_next (1, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-  · exact structural_at fnB_f rfl fun _ => RowEnds.finish _
-      (structural_next (1, 2) 2 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-  · exact structural_at fnB_f rfl fun _ =>
-      RowEnds.consume _ _ fun h =>
-        rowEnds_retOne h (fun _ => by exact structural_end rfl rfl) (by exact trivial)
+-- The machines an execution of `loopTwice` reaches are its root context's
+-- run, and in each iteration the first call's result is kept until the second
+-- call's node.
+example : ResultsKeptBetween loopTwice realL envL "main" 1 2 :=
+  resultsKept_of_run loopTwice realL envL "main" 1 2 15 (by decide +kernel) (by decide +kernel)
 
-example : ControlCellsStructural fTwiceDeduped progB' realB := by
-  refine structural_of fTwiceDeduped progB' realB layoutB (fun _ => rfl)
-    ⟨"main", mainB, _, fnB'_main, rfl, entryB_main, by first | rfl | decide⟩
-    (entriesB fnB'_main rfl rfl fnB'_f rfl rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩ (by decide)
-  · exact structural_at fnB'_main rfl fun _ => RowEnds.finish _
-      (structural_next (0, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-  · exact structural_at fnB'_main rfl fun _ => RowEnds.finish _
-      (structural_next (0, 2) 2 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-  · exact structural_at fnB'_main rfl fun _ => RowEnds.finish _
-      (structural_next (0, 3) 3 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-  · exact structural_at fnB'_main rfl fun _ =>
-      RowEnds.read _ _ fun _ => RowEnds.finish _ (structural_end rfl rfl)
-  · exact structural_at fnB'_f rfl fun _ => RowEnds.finish _
-      (structural_next (1, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-  · exact structural_at fnB'_f rfl fun act =>
-      rowEnds_copyRow (ctl := StructuralCtl realB "f" _ 1) (1, 2)
-        (structural_next (1, 2) 2 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-        [v act "x1"] [v act "x2"]
-  · exact structural_at fnB'_f rfl fun _ =>
-      RowEnds.consume _ _ fun h =>
-        rowEnds_retOne h (fun _ => by exact structural_end rfl rfl) (by exact trivial)
+/-- A point of `main` is none of a function a call of `g` may run. -/
+theorem notReachedL {Q : Prop} (h : "main" ∈ fnReach progL "g") : Q :=
+  absurd h (by rw [reachL]; decide)
 
-example : SuppliedCodeConfined fTwice progB realB :=
-  noSupplied fTwice progB layoutB _ (by first | rfl | decide)
+example : LicensedCreatesNone loopTwice progL realL "g" :=
+  calleeRows_of (l := layoutL) (RowEnds createsNone fun _ => True) loopTwice
+    ⟨notReachedL, notReachedL, notReachedL, notReachedL, notReachedL, notReachedL,
+      fun _ _ => RowEnds.finish _ (by exact trivial), trivial⟩
 
-example : SuppliedCodeConfined fTwiceDeduped progB' realB :=
-  noSupplied fTwiceDeduped progB' layoutB _ (by first | rfl | decide)
+example : LicensedSharesNone loopTwice progL realL "g" :=
+  calleeRows_of (l := layoutL) RowSharesNone loopTwice
+    ⟨notReachedL, notReachedL, notReachedL, notReachedL, notReachedL, notReachedL,
+      fun _ _ => RowSharesNone.finish _ (by exact trivial), trivial⟩
 
--- In each of `f`'s two activations, the first call's result is kept until
--- the second call's node.
-example : ResultsKeptBetween fTwice realB gAtFour progB "f" "h" 0 1 :=
-  resultsKept_of_run fTwice realB gAtFour progB "f" "h" 0 1 14 (by decide +kernel)
-    (by decide +kernel)
+example : LicensedReadsNone loopTwice progL realL "g" :=
+  ⟨hostL_g, calleeRows_of (l := layoutL) (RowEnds takesNoInput fun _ => True) loopTwice
+    ⟨notReachedL, notReachedL, notReachedL, notReachedL, notReachedL, notReachedL,
+      fun _ _ => RowEnds.finish _ (by exact trivial), trivial⟩⟩
 
-example : LicensedCreatesNone fTwice progB realB "h" := by
-  refine licensedCreates_of fTwice progB layoutB _ "h" ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩ <;>
-    exact fun hg => absurd hg (by rw [reachB]; decide)
+example : LicensedStartsNone loopTwice progL realL "g" :=
+  calleeRows_of (l := layoutL) (RowEnds startsNoContext fun _ => True) loopTwice
+    ⟨notReachedL, notReachedL, notReachedL, notReachedL, notReachedL, notReachedL,
+      fun _ _ => RowEnds.finish _ (by exact trivial), trivial⟩
 
-example : LicensedSharesNone fTwice progB realB "h" := by
-  refine licensedShares_of fTwice progB layoutB _ "h" ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩ <;>
-    exact fun hg => absurd hg (by rw [reachB]; decide)
+/-! ## (b) A deduplicated callee with an overlap site -/
 
-/-! ## (c) `g(); g(); k(); exit_now`, `g` a function whose body is `return h()` -/
-
-/-- (c): `g`, a function with a definition and an empty row, returns the
-outcome of the host function `h`; the entry calls `g` twice, then the host
-function `k`, which `g` does not reach, then `exit_now` with `k`'s
-result. -/
-def gTwice : Rows := Rows.ofFns [
+/-- (b): `g` reaches an overlap site of one member and returns 9. `main`
+calls `g` twice, reaches an overlap site whose member calls the host function
+`m`, starts a context that calls the host function `k`, joins it and exits
+with its result. -/
+def overlapCode : Rows := Rows.ofFns [
   [ fun a => .finish (.call (1, 0) [] [v a "r1"] (0, 1)),
     fun a => .finish (.call (1, 0) [] [v a "r2"] (0, 2)),
-    fun a => .finish (.host "k" [] false (v a "y") [] (0, 3)),
-    fun a => exitWith (v a "y") ],
-  [ fun a => .finish (.host "h" [] false (v a "x") [] (1, 1)),
-    fun a => .consume (v a "x") retOne ]
+    fun _ => .finish (.overlap [((0, 6), [])] [] (0, 3)),
+    fun a => .finish (.start (2, 0) [] (some (v a "c")) (0, 4)),
+    fun _ => .finish (.join (0, 5)),
+    fun a => exitWith (v a "c"),
+    fun a => .finish (.host "m" [] false (v a "z") [] (0, 7)),
+    fun _ => .finish (.ret [u8 0]) ],
+  [ fun _ => .finish (.overlap [((1, 2), [])] [] (1, 1)),
+    fun _ => .finish (.ret [u8 9]),
+    fun _ => .finish (.ret [u8 0]) ],
+  [ fun a => .finish (.host "k" [] false (v a "q") [] (2, 1)),
+    fun a => .consume (v a "q") retOne ]
 ]
 
-/-- (c) deduplicated: the second call of `g` copies the first call's result,
-one step where the call took three, and makes no host call. -/
-def gTwiceDeduped : Rows := gTwice.put (0, 1) fun a => copyRow [v a "r1"] [v a "r2"] (0, 2)
+/-- (b) deduplicated: the second call of `g` copies the first call's result
+and reaches no overlap site. -/
+def overlapDeduped : Rows := overlapCode.put (0, 1) fun a => copyRow [v a "r1"] [v a "r2"] (0, 2)
 
-def mainC : Fn FTy Clause :=
-  srcFn "main" (bodyOf [callOf "g", callOf "g", callOf "k", callOf "exit_now"])
-def mainC' : Fn FTy Clause :=
-  srcFn "main" (bodyOf [callOf "g", .other, callOf "k", callOf "exit_now"])
-def gC : Fn FTy Clause := srcFn "g" (bodyOf [callOf "h", retU8])
-def progC : Prog FTy Clause := [mainC, gC, hostFn "h", hostFn "k", exitFn]
-def progC' : Prog FTy Clause := [mainC', gC, hostFn "h", hostFn "k", exitFn]
-def layoutC : List (Pt × String × Nat) :=
+/-- The implementation takes the permission of `main`'s own site, the third
+the root context reaches; `m`, called by its member, gives 4, and `k`, called
+by the context started after it, gives 5. -/
+def envO : Env :=
+  { inputs := { hostOutcome := fun s _ => .owned (u8 (if s == [2] then 4 else if s == [3] then 5 else 0)) },
+    overlap := fun _ n => n == 2 }
+
+/-- The strands of `overlapCode` under their names in `overlapDeduped`. The
+second call of `g` gave its site's member the name `[1]`; without it `main`'s
+member is `[1]` and the context `[2]`. The name `[3]` is left for the member
+that no longer is. -/
+def shiftStrands : Permutation StrandId where
+  to
+    | 1 :: s => 3 :: s
+    | 2 :: s => 1 :: s
+    | 3 :: s => 2 :: s
+    | s => s
+  inv
+    | 3 :: s => 1 :: s
+    | 1 :: s => 2 :: s
+    | 2 :: s => 3 :: s
+    | s => s
+  inv_to
+    | [] => rfl
+    | 0 :: _ => rfl
+    | 1 :: _ => rfl
+    | 2 :: _ => rfl
+    | 3 :: _ => rfl
+    | (_ + 4) :: _ => rfl
+  to_inv
+    | [] => rfl
+    | 0 :: _ => rfl
+    | 1 :: _ => rfl
+    | 2 :: _ => rfl
+    | 3 :: _ => rfl
+    | (_ + 4) :: _ => rfl
+
+def shift : Renaming := ⟨shiftStrands, Permutation.refl _⟩
+
+/-- The same inputs under the new names, with the permission taken at the
+same site of `main`, now the second the root context reaches. -/
+def envO' : Env := { inputs := envO.inputs.rename shift, overlap := fun _ n => n == 1 }
+
+-- The two are observed the same under `shift` and under no lesser change: not
+-- with the old names, nor with the old choice at a count that now names no
+-- site, which leaves `m`'s call to the root context.
+#guard exitOf (run overlapCode envO) == some 5
+#guard exitOf (run overlapDeduped envO') == some 5
+#guard ((history (traceOf (run overlapCode envO))).map Event.strand) == [[2], [3], [], []]
+#guard ((history (traceOf (run overlapDeduped envO'))).map Event.strand) == [[1], [2], [], []]
+#guard sameUpTo shift (run overlapCode envO) (run overlapDeduped envO')
+#guard !sameUpTo Renaming.refl (run overlapCode envO) (run overlapDeduped envO')
+#guard !sameUpTo Renaming.refl (run overlapCode envO) (run overlapDeduped envO)
+#guard !sameUpTo shift (run overlapCode envO) (run overlapDeduped { envO' with overlap := envO.overlap })
+
+-- Taking the permission at the callee's sites too changes no name.
+#guard sameUpTo shift (run overlapCode { envO with overlap := fun _ _ => true })
+  (run overlapDeduped { envO' with overlap := fun _ _ => true })
+
+def startW : NodeView FTy := .call { callee := "w", args := [], starts := true } 1
+def mainO : Fn FTy Clause :=
+  srcFn "main" (bodyWith
+    [callOf "g", callOf "g", .other, startW, .other, callOf "exit_now", callOf "m", retU8]
+    [[1], [2], [3], [4], [5], [8], [7], [8]])
+def gO : Fn FTy Clause := srcFn "g" (bodyWith [.other, retU8, retU8] [[1], [3], [3]])
+def wO : Fn FTy Clause := srcFn "w" (bodyOf [callOf "k", retU8])
+def progO : Prog FTy Clause := [mainO, gO, wO, hostFn "m", hostFn "k", exitFn]
+def layoutO : List (Pt × String × Nat) :=
   [((0, 0), "main", 0), ((0, 1), "main", 1), ((0, 2), "main", 2), ((0, 3), "main", 3),
-   ((1, 0), "g", 0), ((1, 1), "g", 1)]
-def realC : Realization FTy Pt :=
-  realOf layoutC fun n => if n = "main" then some (0, 0) else if n = "g" then some (1, 0) else none
+   ((0, 4), "main", 4), ((0, 5), "main", 5), ((0, 6), "main", 6), ((0, 7), "main", 7),
+   ((1, 0), "g", 0), ((1, 1), "g", 1), ((1, 2), "g", 2), ((2, 0), "w", 0), ((2, 1), "w", 1)]
+def realO : Realization FTy Pt :=
+  realOf layoutO (entryIn [("main", (0, 0)), ("g", (1, 0)), ("w", (2, 0))])
 
-theorem fnC_main : progC.fn? "main" = some mainC := by
-  first | rfl | (simp [Prog.fn?, List.find?, progC, mainC, gC, srcFn, hostFn, exitFn]; done)
-theorem fnC_g : progC.fn? "g" = some gC := by
-  first | rfl | (simp [Prog.fn?, List.find?, progC, mainC, gC, srcFn, hostFn, exitFn]; done)
-theorem fnC_h : progC.fn? "h" = some (hostFn "h") := by
-  first | rfl | (simp [Prog.fn?, List.find?, progC, mainC, gC, srcFn, hostFn, exitFn]; done)
-theorem fnC_k : progC.fn? "k" = some (hostFn "k") := by
-  first | rfl | (simp [Prog.fn?, List.find?, progC, mainC, gC, srcFn, hostFn, exitFn]; done)
-theorem fnC_exit : progC.fn? "exit_now" = some exitFn := by
-  first | rfl | (simp [Prog.fn?, List.find?, progC, mainC, gC, srcFn, hostFn, exitFn]; done)
-theorem fnC'_main : progC'.fn? "main" = some mainC' := by
-  first | rfl | (simp [Prog.fn?, List.find?, progC', mainC', gC, srcFn, hostFn, exitFn]; done)
-theorem fnC'_g : progC'.fn? "g" = some gC := by
-  first | rfl | (simp [Prog.fn?, List.find?, progC', mainC', gC, srcFn, hostFn, exitFn]; done)
-theorem fnC'_h : progC'.fn? "h" = some (hostFn "h") := by
-  first | rfl | (simp [Prog.fn?, List.find?, progC', mainC', gC, srcFn, hostFn, exitFn]; done)
-theorem fnC'_k : progC'.fn? "k" = some (hostFn "k") := by
-  first | rfl | (simp [Prog.fn?, List.find?, progC', mainC', gC, srcFn, hostFn, exitFn]; done)
-theorem fnC'_exit : progC'.fn? "exit_now" = some exitFn := by
-  first | rfl | (simp [Prog.fn?, List.find?, progC', mainC', gC, srcFn, hostFn, exitFn]; done)
-theorem hostC_g : progC.isHost "g" = false := by
-  first | rfl | ((rw [Prog.isHost, fnC_g]) <;> rfl) | (simp [Prog.isHost, fnC_g, gC, srcFn]; done)
-theorem entryC_g : realC.entry "g" = some (1, 0) := by
-  first | rfl | decide | (simp [realC, realOf]; done)
-theorem entryC_main : realC.entry "main" = some (0, 0) := by
-  first | rfl | decide | (simp [realC, realOf]; done)
-theorem reachC : fnReach progC "g" = ["g", "h"] := by
-  first | rfl | decide
+theorem fnO_main : progO.fn? "main" = some mainO := by
+  first | rfl | (simp [Prog.fn?, List.find?, progO, mainO, gO, wO, srcFn, hostFn, exitFn]; done)
+theorem fnO_g : progO.fn? "g" = some gO := by
+  first | rfl | (simp [Prog.fn?, List.find?, progO, mainO, gO, wO, srcFn, hostFn, exitFn]; done)
+theorem fnO_w : progO.fn? "w" = some wO := by
+  first | rfl | (simp [Prog.fn?, List.find?, progO, mainO, gO, wO, srcFn, hostFn, exitFn]; done)
+theorem fnO_m : progO.fn? "m" = some (hostFn "m") := by
+  first | rfl | (simp [Prog.fn?, List.find?, progO, mainO, gO, wO, srcFn, hostFn, exitFn]; done)
+theorem fnO_k : progO.fn? "k" = some (hostFn "k") := by
+  first | rfl | (simp [Prog.fn?, List.find?, progO, mainO, gO, wO, srcFn, hostFn, exitFn]; done)
+theorem fnO_exit : progO.fn? "exit_now" = some exitFn := by
+  first | rfl | (simp [Prog.fn?, List.find?, progO, mainO, gO, wO, srcFn, hostFn, exitFn]; done)
+theorem entryO_g : realO.entry "g" = some (1, 0) := by
+  first | rfl | decide | (simp [realO, realOf, entryIn]; done)
+theorem entryO_w : realO.entry "w" = some (2, 0) := by
+  first | rfl | decide | (simp [realO, realOf, entryIn]; done)
+theorem hostO_g : progO.isHost "g" = false := by
+  first | rfl | (simp [Prog.isHost, fnO_g, gO, srcFn]; done)
+theorem reachO : fnReach progO "g" = ["g"] := by first | rfl | decide
+theorem rowsO : ∀ n g, progO.fn? n = some g → g.boundary.row = [] := rows_empty (by rfl)
 
-/-- The entry points of `realC`, in a program whose `main` and `g` have
-bodies that start at node 0. -/
-theorem entriesC {prog : Prog FTy Clause} {f₀ f₁ : Fn FTy Clause} {b₀ b₁ : BodyView FTy}
-    (hf₀ : prog.fn? "main" = some f₀) (hb₀ : f₀.body = some b₀) (he₀ : b₀.entry = 0)
-    (hf₁ : prog.fn? "g" = some f₁) (hb₁ : f₁.body = some b₁) (he₁ : b₁.entry = 0) :
-    ∀ (fn : String) (f : Fn FTy Clause) (b : BodyView FTy) (e : Pt),
-      prog.fn? fn = some f → f.body = some b → realC.entry fn = some e →
-      realC.site e = some (fn, b.entry) := by
-  intro fn f b e hf hb he
-  by_cases hm : fn = "main"
-  · subst hm
-    rw [entryC_main] at he
-    cases he
-    rw [hf₀] at hf
-    cases hf
-    rw [hb₀] at hb
-    cases hb
-    rw [he₀]
-    first | rfl | decide
-  · by_cases hg : fn = "g"
-    · subst hg
-      rw [entryC_g] at he
-      cases he
-      rw [hf₁] at hf
-      cases hf
-      rw [hb₁] at hb
-      cases hb
-      rw [he₁]
-      first | rfl | decide
-    · have hn : realC.entry fn = none := by simp [realC, realOf, hm, hg]
-      rw [hn] at he
-      cases he
-
-theorem siteC_0 {pt : Pt} (h : realC.site pt = some ("main", 0)) : pt = (0, 0) := by
-  have hm := siteIn_mem layoutC pt _ h
-  first
-    | simpa [layoutC] using hm
-    | (simp (config := { decide := true }) [layoutC] at hm; exact hm)
-theorem siteC_1 {pt : Pt} (h : realC.site pt = some ("main", 1)) : pt = (0, 1) := by
-  have hm := siteIn_mem layoutC pt _ h
-  first
-    | simpa [layoutC] using hm
-    | (simp (config := { decide := true }) [layoutC] at hm; exact hm)
-
-/-- The inputs of `gTwice`: `h` gives 7; `k`, the context's third host call
-(count 2), gives 5; and the trusted base exhausts the context once it has
-taken seven steps, the last of them `k`'s call, before `exit_now`. -/
-def envC : Env :=
-  { inputs := { hostOutcome := fun _ k => .owned (u8 (if k == 2 then 5 else 7)) },
-    exhaust := fun s n => s == [] && n == 7 }
-
-/-- The inputs `gTwiceDeduped` runs under: `k` is now the context's second
-host call (count 1), and its call the context's fifth step, since the copy
-takes one step where the call of `g` took three. -/
-def envC' : Env :=
-  { inputs := { hostOutcome := fun _ k => .owned (u8 (if k == 1 then 5 else 7)) },
-    exhaust := fun s n => s == [] && n == 5 }
-
--- (c): `g` reaches `h`, so `h`'s events are the ones left out, and `k`'s
--- stay. The original ends exhausted after `k`'s call, and so does the
--- deduplicated code under inputs whose exhaustion comes two steps earlier;
--- under the original's own inputs it goes on to `exit_now`, so exhaustion
--- is among the inputs the deduplication shifts. Leaving out the events of
--- the callee `g` alone, which makes no host call itself, keeps `h`'s, and
--- the two histories differ.
-theorem rowsC : ∀ n g, progC.fn? n = some g → g.boundary.row = [] := rows_empty (by rfl)
-theorem rowsC' : ∀ n g, progC'.fn? n = some g → g.boundary.row = [] := rows_empty (by rfl)
-
-#guard hostReach progC "g" == ["h"]
-#guard (match run gTwice envC with
-  | .stopped ss _ => ss == [([], Stop.exhausted)]
-  | _ => false)
-#guard normalizeHost (dropCalls (hostReach progC "g") [] (history (traceOf (run gTwice envC)))) ==
-  [ Event.mk [] (.hostNow "k" [] 0 (.owned (u8 5)) [] []) [] false ]
-#guard sameUpToDedup progC "g" (run gTwice envC) (run gTwiceDeduped envC')
-#guard exitOf (run gTwiceDeduped envC) == some 7
-#guard !sameUpToDedup progC "g" (run gTwice envC) (run gTwiceDeduped envC)
-
-example : OnlyCountedInputsDiffer envC envC' := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-example (env : Env) : RealizesCalls gTwice env progC realC := by
-  refine realizesCalls_of gTwice env progC realC layoutC (fun _ => rfl)
-    ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
-    (destinations_of gTwice env progC realC layoutC (fun _ => rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩)
-  · exact site_at fnC_main rfl fun act => node_source (by decide) (by decide) rfl fnC_g rfl
-      (RowEnds.finish _ (sourceCallEnds_call realC _ _ (1, 0) [] [v act "r1"] (0, 1) entryC_g rfl rfl))
-  · exact site_at fnC_main rfl fun act => node_source (by decide) (by decide) rfl fnC_g rfl
-      (RowEnds.finish _ (sourceCallEnds_call realC _ _ (1, 0) [] [v act "r2"] (0, 2) entryC_g rfl rfl))
-  · exact site_at fnC_main rfl fun _ => node_host (by decide) (by decide) rfl fnC_k rfl
+example (env : Env) : RealizesCalls overlapCode env progO realO := by
+  refine realizesCalls_of overlapCode env progO realO layoutO (fun _ => rfl)
+    ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+    (destinations_of overlapCode env progO realO layoutO (fun _ => rfl)
+      ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩)
+  · exact site_at fnO_main rfl fun act => node_source (by decide) (by decide) rfl fnO_g rfl
+      (RowEnds.finish _ (sourceCallEnds_call realO _ _ (1, 0) [] [v act "r1"] (0, 1) entryO_g rfl rfl))
+  · exact site_at fnO_main rfl fun act => node_source (by decide) (by decide) rfl fnO_g rfl
+      (RowEnds.finish _ (sourceCallEnds_call realO _ _ (1, 0) [] [v act "r2"] (0, 2) entryO_g rfl rfl))
+  · exact site_at fnO_main rfl fun _ => node_other (by decide) (by decide) rfl
+      (RowEnds.finish _ (by exact trivial))
+  · exact site_at fnO_main rfl fun act => node_source (by decide) (by decide) rfl fnO_w rfl
+      (RowEnds.finish _ ⟨(2, 0), [], entryO_w,
+        Or.inr ⟨rfl, some (v act "c"), (0, 4), none, rfl, by first | rfl | simp⟩⟩)
+  · exact site_at fnO_main rfl fun _ => node_other (by decide) (by decide) rfl
+      (RowEnds.finish _ (by exact trivial))
+  · exact site_at fnO_main rfl fun act => node_host (by decide) (by decide) rfl fnO_exit rfl
+      (exitWith_ends (v act "c"))
+  · exact site_at fnO_main rfl fun _ => node_host (by decide) (by decide) rfl fnO_m rfl
+      (RowEnds.finish _ (hostCallEnds_host "m" [] _ _ _))
+  · exact site_at fnO_main rfl fun _ => node_retValue (by decide) (by decide) rfl (u8 0) rfl rfl
+  · exact site_at fnO_g rfl fun _ => node_other (by decide) (by decide) rfl
+      (RowEnds.finish _ (by exact trivial))
+  · exact site_at fnO_g rfl fun _ => node_retValue (by decide) (by decide) rfl (u8 9) rfl rfl
+  · exact site_at fnO_g rfl fun _ => node_retValue (by decide) (by decide) rfl (u8 0) rfl rfl
+  · exact site_at fnO_w rfl fun _ => node_host (by decide) (by decide) rfl fnO_k rfl
       (RowEnds.finish _ (hostCallEnds_host "k" [] _ _ _))
-  · exact site_at fnC_main rfl fun act => node_host (by decide) (by decide) rfl fnC_exit rfl
-      (exitWith_ends (v act "y"))
-  · exact site_at fnC_g rfl fun _ => node_host (by decide) (by decide) rfl fnC_h rfl
-      (RowEnds.finish _ (hostCallEnds_host "h" [] _ _ _))
-  · exact site_at fnC_g rfl fun act => node_retConsumed (by decide) (by decide) rfl _ rfl rfl
-  · exact dest_at fnC_main rfl fun _ _ => RowEnds.finish _ (dest_call (by rfl))
-  · exact dest_at fnC_main rfl fun _ _ => RowEnds.finish _ (dest_call (by rfl))
-  · exact dest_at fnC_main rfl fun _ _ => RowEnds.finish _ (dest_host rowsC)
-  · exact dest_at fnC_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial)
-  · exact dest_at fnC_g rfl fun _ _ => RowEnds.finish _ (dest_host rowsC)
-  · exact dest_at fnC_g rfl fun _ _ => RowEnds.consume _ _ fun h =>
+  · exact site_at fnO_w rfl fun _ => node_retConsumed (by decide) (by decide) rfl _ rfl rfl
+  · exact dest_at fnO_main rfl fun _ _ => RowEnds.finish _ (dest_call (by rfl))
+  · exact dest_at fnO_main rfl fun _ _ => RowEnds.finish _ (dest_call (by rfl))
+  · exact dest_at fnO_main rfl fun _ _ => RowEnds.finish _ (by exact trivial)
+  · exact dest_at fnO_main rfl fun _ _ => RowEnds.finish _
+      (And.intro (resultsTo_nil fun _ hd => ⟨"c", List.eq_of_mem_singleton hd⟩) (refArgs_nil rfl))
+  · exact dest_at fnO_main rfl fun _ _ => RowEnds.finish _ (by exact trivial)
+  · exact dest_at fnO_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial)
+  · exact dest_at fnO_main rfl fun _ _ => RowEnds.finish _ (dest_host rowsO)
+  · exact dest_at fnO_main rfl fun _ _ => RowEnds.finish _ (by exact trivial)
+  · exact dest_at fnO_g rfl fun _ _ => RowEnds.finish _ (by exact trivial)
+  · exact dest_at fnO_g rfl fun _ _ => RowEnds.finish _ (by exact trivial)
+  · exact dest_at fnO_g rfl fun _ _ => RowEnds.finish _ (by exact trivial)
+  · exact dest_at fnO_w rfl fun _ _ => RowEnds.finish _ (dest_host rowsO)
+  · exact dest_at fnO_w rfl fun _ _ => RowEnds.consume _ _ fun h =>
       rowEnds_retOne h (fun _ => by exact trivial) (by exact trivial)
 
-example (env : Env) : RealizesCalls gTwiceDeduped env progC' realC := by
-  refine realizesCalls_of gTwiceDeduped env progC' realC layoutC (fun _ => rfl)
-    ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
-    (destinations_of gTwiceDeduped env progC' realC layoutC (fun _ => rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩)
-  · exact site_at fnC'_main rfl fun act => node_source (by decide) (by decide) rfl fnC'_g rfl
-      (RowEnds.finish _ (sourceCallEnds_call realC _ _ (1, 0) [] [v act "r1"] (0, 1) entryC_g rfl rfl))
-  · exact site_at fnC'_main rfl fun act => node_other (by decide) (by decide) rfl
-      (rowEnds_copyRow (ctl := ownedByNoKind) (0, 2) trivial [v act "r1"] [v act "r2"])
-  · exact site_at fnC'_main rfl fun _ => node_host (by decide) (by decide) rfl fnC'_k rfl
-      (RowEnds.finish _ (hostCallEnds_host "k" [] _ _ _))
-  · exact site_at fnC'_main rfl fun act => node_host (by decide) (by decide) rfl fnC'_exit rfl
-      (exitWith_ends (v act "y"))
-  · exact site_at fnC'_g rfl fun _ => node_host (by decide) (by decide) rfl fnC'_h rfl
-      (RowEnds.finish _ (hostCallEnds_host "h" [] _ _ _))
-  · exact site_at fnC'_g rfl fun act => node_retConsumed (by decide) (by decide) rfl _ rfl rfl
-  · exact dest_at fnC'_main rfl fun _ _ => RowEnds.finish _ (dest_call (by rfl))
-  · exact dest_at fnC'_main rfl fun act _ => rowEnds_copyRow (0, 2) (by exact trivial) [v act "r1"] [v act "r2"]
-  · exact dest_at fnC'_main rfl fun _ _ => RowEnds.finish _ (dest_host rowsC')
-  · exact dest_at fnC'_main rfl fun _ _ => RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial)
-  · exact dest_at fnC'_g rfl fun _ _ => RowEnds.finish _ (dest_host rowsC')
-  · exact dest_at fnC'_g rfl fun _ _ => RowEnds.consume _ _ fun h =>
-      rowEnds_retOne h (fun _ => by exact trivial) (by exact trivial)
-
-example : DedupedAt gTwice gTwiceDeduped realC progC "main" "g" 0 1 := by
-  refine ⟨fun pt act hne => Rows.put_other _ _ _ _ _ fun heq => hne (by subst heq; first | rfl | decide), ?_⟩
+example : DedupedAt overlapCode overlapDeduped realO "main" 0 1 := by
+  refine ⟨rfl, rfl,
+    fun pt act hne => Rows.put_other _ _ _ _ _ fun heq => hne (by subst heq; first | rfl | decide), ?_⟩
   intro pt act hs
-  obtain rfl := siteC_1 hs
+  obtain rfl := site_eq (l := layoutO) (pt₀ := (0, 1)) hs (by decide)
   refine ⟨[v act "r1"], [v act "r2"], (0, 2), rfl, Rows.put_same _ _ _ _, ?_, ?_⟩
   · intro pt' hs'
-    obtain rfl := siteC_0 hs'
-    exact RowEnds.finish _
-      ⟨⟨[], [v act "r1"], (0, 1)⟩, by rw [hostC_g]; exact callEnd_call _ _ _ _ _, rfl⟩
-  · exact RowEnds.finish _
-      ⟨⟨[], [v act "r2"], (0, 2)⟩, by rw [hostC_g]; exact callEnd_call _ _ _ _ _, rfl, rfl⟩
+    obtain rfl := site_eq (l := layoutO) (pt₀ := (0, 0)) hs' (by decide)
+    exact RowEnds.finish _ ⟨⟨[], [v act "r1"], (0, 1)⟩, callEnd_call _ _ _ _, rfl⟩
+  · exact RowEnds.finish _ ⟨⟨[], [v act "r2"], (0, 2)⟩, callEnd_call _ _ _ _, rfl, rfl⟩
 
-example : ArgsUnchangedBetween gTwice realC envC progC "main" "g" 0 1 := by
-  intro m m' s s' st st' fr fr' store store' accs accs' ctl ctl' ce ce' _ _ _ _ hs _ _ hs' _ hx hx'
-    hc hc'
-  rw [siteC_0 hs] at hx
-  rw [siteC_1 hs'] at hx'
-  obtain ⟨-, -, rfl⟩ := RowResult.ok.inj hx
-  obtain ⟨-, -, rfl⟩ := RowResult.ok.inj hx'
-  rw [hostC_g, callEnd_call] at hc
-  rw [hostC_g, callEnd_call] at hc'
-  obtain rfl := Option.some.inj hc
-  obtain rfl := Option.some.inj hc'
-  rfl
+/-- A point of a function that `g` does not reach is none a call of it may
+run. -/
+theorem notReachedO {Q : Prop} {n : String} (hn : n ∉ ["g"]) (h : n ∈ fnReach progO "g") : Q :=
+  absurd h (by rw [reachO]; exact hn)
 
-example : ControlCellsStructural gTwice progC realC := by
-  refine structural_of gTwice progC realC layoutC (fun _ => rfl)
-    ⟨"main", mainC, _, fnC_main, rfl, entryC_main, by first | rfl | decide⟩
-    (entriesC fnC_main rfl rfl fnC_g rfl rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩ (by decide)
-  · exact structural_at fnC_main rfl fun _ => RowEnds.finish _
-      (structural_next (0, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-  · exact structural_at fnC_main rfl fun _ => RowEnds.finish _
-      (structural_next (0, 2) 2 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-  · exact structural_at fnC_main rfl fun _ => RowEnds.finish _
-      (structural_next (0, 3) 3 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-  · exact structural_at fnC_main rfl fun _ =>
-      RowEnds.read _ _ fun _ => RowEnds.finish _ (structural_end rfl rfl)
-  · exact structural_at fnC_g rfl fun _ => RowEnds.finish _
-      (structural_next (1, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-  · exact structural_at fnC_g rfl fun _ =>
-      RowEnds.consume _ _ fun h =>
-        rowEnds_retOne h (fun _ => by exact structural_end rfl rfl) (by exact trivial)
+/-- `g`'s rows end in an overlap site and in returns, so they meet each of the
+licence's conditions that those controls do. -/
+theorem licensedO (ctl : Control Pt → Prop) (hs : ctl (.overlap [((1, 2), [])] [] (1, 1)))
+    (hr : ∀ vs, ctl (.ret vs)) :
+    ∀ (pt : Pt) (act : ActId), CalleePoint progO realO "g" pt →
+      RowEnds ctl (fun _ => True) (Code.rowAt overlapCode pt act) :=
+  calleeRows_of (l := layoutO) (RowEnds ctl fun _ => True) overlapCode
+    ⟨notReachedO (by decide), notReachedO (by decide), notReachedO (by decide), notReachedO (by decide),
+      notReachedO (by decide), notReachedO (by decide), notReachedO (by decide), notReachedO (by decide),
+      fun _ _ => RowEnds.finish _ hs, fun _ _ => RowEnds.finish _ (hr _),
+      fun _ _ => RowEnds.finish _ (hr _), notReachedO (by decide), notReachedO (by decide), trivial⟩
 
-example : ControlCellsStructural gTwiceDeduped progC' realC := by
-  refine structural_of gTwiceDeduped progC' realC layoutC (fun _ => rfl)
-    ⟨"main", mainC', _, fnC'_main, rfl, entryC_main, by first | rfl | decide⟩
-    (entriesC fnC'_main rfl rfl fnC'_g rfl rfl) ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩ (by decide)
-  · exact structural_at fnC'_main rfl fun _ => RowEnds.finish _
-      (structural_next (0, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-  · exact structural_at fnC'_main rfl fun act =>
-      rowEnds_copyRow (ctl := StructuralCtl realC "main" _ 1) (0, 2)
-        (structural_next (0, 2) 2 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-        [v act "r1"] [v act "r2"]
-  · exact structural_at fnC'_main rfl fun _ => RowEnds.finish _
-      (structural_next (0, 3) 3 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-  · exact structural_at fnC'_main rfl fun _ =>
-      RowEnds.read _ _ fun _ => RowEnds.finish _ (structural_end rfl rfl)
-  · exact structural_at fnC'_g rfl fun _ => RowEnds.finish _
-      (structural_next (1, 1) 1 rfl rfl (by first | rfl | decide) (by first | decide | rfl))
-  · exact structural_at fnC'_g rfl fun _ =>
-      RowEnds.consume _ _ fun h =>
-        rowEnds_retOne h (fun _ => by exact structural_end rfl rfl) (by exact trivial)
+example : LicensedCreatesNone overlapCode progO realO "g" :=
+  licensedO createsNone (by exact trivial) fun _ => by exact trivial
+example : LicensedReadsNone overlapCode progO realO "g" :=
+  ⟨hostO_g, licensedO takesNoInput (by exact trivial) fun _ => by exact trivial⟩
+example : LicensedStartsNone overlapCode progO realO "g" :=
+  licensedO startsNoContext (by exact trivial) fun _ => by exact trivial
+example : LicensedSharesNone overlapCode progO realO "g" :=
+  calleeRows_of (l := layoutO) RowSharesNone overlapCode
+    ⟨notReachedO (by decide), notReachedO (by decide), notReachedO (by decide), notReachedO (by decide),
+      notReachedO (by decide), notReachedO (by decide), notReachedO (by decide), notReachedO (by decide),
+      fun _ _ => RowSharesNone.finish _ (by exact trivial),
+      fun _ _ => RowSharesNone.finish _ (by exact trivial),
+      fun _ _ => RowSharesNone.finish _ (by exact trivial), notReachedO (by decide),
+      notReachedO (by decide), trivial⟩
 
-example : SuppliedCodeConfined gTwice progC realC :=
-  noSupplied gTwice progC layoutC _ (by first | rfl | decide)
+/-! ## (c) A callee that reads a clock -/
 
-example : SuppliedCodeConfined gTwiceDeduped progC' realC :=
-  noSupplied gTwiceDeduped progC' layoutC _ (by first | rfl | decide)
+/-- (c): `stamp` takes a clock by value and returns what the host function
+`now`, whose row writes the clock, gives. `stamp`'s own row is empty, since
+the clock is its own. -/
+def stampTwice : Rows := Rows.ofFns [
+  [ fun a => .finish (.call (1, 0) [("clock", .owned .unit)] [v a "r1"] (0, 1)),
+    fun a => .finish (.call (1, 0) [("clock", .owned .unit)] [v a "r2"] (0, 2)),
+    fun a => exitWith (v a "r2") ],
+  [ fun a => .finish (.host "now" [] false (v a "t") [v a "clock"] (1, 1)),
+    fun a => .consume (v a "t") retOne ]
+]
+def stampDeduped : Rows := stampTwice.put (0, 1) fun a => copyRow [v a "r1"] [v a "r2"] (0, 2)
 
--- `g`'s first result is kept in `r1` until the second call's node, across
--- the steps of `g`'s first activation.
-example : ResultsKeptBetween gTwice realC envC progC "main" "g" 0 1 :=
-  resultsKept_of_run gTwice realC envC progC "main" "g" 0 1 10 (by decide +kernel)
-    (by decide +kernel)
+def stampC : Fn FTy Clause :=
+  { name := "stamp", boundary := bnd [valP "clock"] [] (results := [.u8]),
+    body := some (bodyOf [callOf "now", retU8]) }
+def nowC : Fn FTy Clause :=
+  { name := "now", boundary := bnd [refP "clock"] [ent .writes "clock" []] (results := [.u8]), body := none,
+    host := true }
+def progC : Prog FTy Clause :=
+  [srcFn "main" (bodyOf [callOf "stamp", callOf "stamp", callOf "exit_now"]), stampC, nowC, exitFn]
+def realC : Realization FTy Pt :=
+  realOf [((0, 0), "main", 0), ((0, 1), "main", 1), ((0, 2), "main", 2), ((1, 0), "stamp", 0),
+      ((1, 1), "stamp", 1)]
+    (entryIn [("main", (0, 0)), ("stamp", (1, 0))])
 
--- `g` and `h` are the functions a call of `g` may run, and `g`'s rows create
--- nothing and make no shared effect.
-example : LicensedCreatesNone gTwice progC realC "g" := by
-  refine licensedCreates_of gTwice progC layoutC _ "g" ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
-  · exact fun hg => absurd hg (by rw [reachC]; decide)
-  · exact fun hg => absurd hg (by rw [reachC]; decide)
-  · exact fun hg => absurd hg (by rw [reachC]; decide)
-  · exact fun hg => absurd hg (by rw [reachC]; decide)
-  · exact fun _ _ => RowEnds.finish _ trivial
-  · exact fun _ _ => RowEnds.consume _ _ fun h =>
-      rowEnds_retOne h (fun _ => by exact trivial) (by exact trivial)
+/-- The clock reads 7 and then 8. -/
+def envC : Env := { inputs := { hostOutcome := fun _ k => .owned (u8 (if k == 0 then 7 else 8)) } }
 
-example : LicensedSharesNone gTwice progC realC "g" := by
-  refine licensedShares_of gTwice progC layoutC _ "g" ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
-  · exact fun hg => absurd hg (by rw [reachC]; decide)
-  · exact fun hg => absurd hg (by rw [reachC]; decide)
-  · exact fun hg => absurd hg (by rw [reachC]; decide)
-  · exact fun hg => absurd hg (by rw [reachC]; decide)
-  · exact fun _ _ => RowSharesNone.finish _ trivial
-  · exact fun _ _ => RowSharesNone.consume _ _ fun h => rowSharesNone_retOne h
+-- The boundary meets the licence's conditions on it, and the deduplicated
+-- code exits with the first reading where the original exits with the second.
+#guard licensed stampC.boundary false false
+#guard exitOf (run stampTwice envC) == some 8
+#guard exitOf (run stampDeduped { inputs := envC.inputs.rename Renaming.refl }) == some 7
+
+-- `LicensedReadsNone` refuses it, for the host call its body makes.
+example : ¬ LicensedReadsNone stampTwice progC realC "stamp" := by
+  intro h
+  have hr : RowEnds takesNoInput (fun _ => True)
+      (.finish (.host "now" [] false (v ([], 1) "t") [v ([], 1) "clock"] (1, 1)) : Row Pt) :=
+    h.2 (1, 0) ([], 1) ⟨"stamp", by first | decide | decide +kernel, Or.inl ⟨0, by first | rfl | decide⟩⟩
+  cases hr with
+  | finish _ hc => exact hc
+
+/-! ## (d) A row that computes with its activation's number -/
+
+/-- (d): `g` returns the number of its own activation. -/
+def numberCode : Rows := Rows.ofFns [
+  [ fun a => .finish (.call (1, 0) [] [v a "r1"] (0, 1)),
+    fun a => .finish (.call (1, 0) [] [v a "r2"] (0, 2)),
+    fun a => .finish (.call (1, 0) [] [v a "r3"] (0, 3)),
+    fun a => exitWith (v a "r3") ],
+  [ fun a => .finish (.ret [u8 a.2]) ]
+]
+
+-- Deduplicating the second call renumbers the third activation, which the
+-- status then shows.
+#guard exitOf (run numberCode) == some 3
+#guard exitOf (run (numberCode.put (0, 1) fun a => copyRow [v a "r1"] [v a "r2"] (0, 2))) == some 2
+
+/-- Activations 1 and 2 of each strand exchanged. -/
+def swapActs : Permutation ActId where
+  to
+    | (s, 1) => (s, 2)
+    | (s, 2) => (s, 1)
+    | a => a
+  inv
+    | (s, 1) => (s, 2)
+    | (s, 2) => (s, 1)
+    | a => a
+  inv_to
+    | (_, 0) => rfl
+    | (_, 1) => rfl
+    | (_, 2) => rfl
+    | (_, _ + 3) => rfl
+  to_inv
+    | (_, 0) => rfl
+    | (_, 1) => rfl
+    | (_, 2) => rfl
+    | (_, _ + 3) => rfl
+
+example : ¬ RowsFollowRenaming numberCode := by
+  intro h
+  have he : (Row.finish (.ret [u8 2]) : Row Pt) = Row.finish (.ret [u8 1]) :=
+    h ⟨Permutation.refl _, swapActs⟩ (1, 0) ([], 1)
+  simp [u8] at he
 
 end Probe.Dedup

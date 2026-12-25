@@ -1,6 +1,6 @@
 //! Joins: block parameters where incoming contents differ, and the removal
 //! of every parameter whose incoming arguments other than itself are one
-//! definition.
+//! definition, a counted loop's binder at its header apart.
 
 use std::collections::HashSet;
 
@@ -117,7 +117,7 @@ impl Builder<'_> {
 
     /// A loop header carrying every root in scope, entered from the current
     /// block. The final pass removes the parameters of roots no backedge
-    /// changes. A reference variable `body` never gives another path keeps
+    /// changes, and keeps a counted loop's binder [STATE-5]. A reference variable `body` never gives another path keeps
     /// naming what it named on entry.
     pub(super) fn loop_header(
         &mut self,
@@ -203,8 +203,11 @@ impl Builder<'_> {
 
 /// Removes every block parameter whose incoming arguments other than itself
 /// are one definition, and its arguments, until none is left; every use of a
-/// removed parameter then reads that definition.
-pub(super) fn remove_parameters_of_one_definition(function: &mut IrFunction) {
+/// removed parameter then reads that definition. A counted loop's binder
+/// keeps its parameter at the loop's header: it holds a value of its own
+/// there [STATE-5], also where no backedge returns, and the header's entering
+/// edge alone passes the lower endpoint's.
+pub(crate) fn remove_parameters_of_one_definition(function: &mut IrFunction) {
     let mut replacement: Vec<Option<IrValueId>> = vec![None; function.values.len()];
     // A chain is at most as long as the table; the bound keeps a cycle of
     // parameters only each other reach from looping here, and the validator
@@ -236,9 +239,13 @@ pub(super) fn remove_parameters_of_one_definition(function: &mut IrFunction) {
         }
         let mut keep: Vec<Vec<bool>> = Vec::with_capacity(function.blocks.len());
         let mut removed = false;
-        for (block, arguments) in function.blocks.iter().zip(&incoming) {
+        for (index, (block, arguments)) in function.blocks.iter().zip(&incoming).enumerate() {
             let mut kept = Vec::with_capacity(block.parameters.len());
-            for ((parameter, _), arguments) in block.parameters.iter().zip(arguments) {
+            for (((parameter, _), role), arguments) in block.parameters.iter().zip(&block.parameter_roles).zip(arguments) {
+                if function.analysis.counted_binder(index, role) {
+                    kept.push(true);
+                    continue;
+                }
                 let mut others = arguments.iter().filter(|argument| *argument != parameter);
                 let single = others
                     .next()

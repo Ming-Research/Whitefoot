@@ -8,6 +8,7 @@ use super::types::Named;
 use crate::IrOperation;
 use crate::ir::{IrBlockId, IrRootId, IrValueId};
 use crate::DeclarationId;
+use super::super::number::Num;
 use crate::semantic::model::{CheckedConstantId, CheckedMeasure, CheckedType, DerivedConstId, NominalId};
 use crate::semantic::places::WindowPart;
 
@@ -30,9 +31,14 @@ pub(crate) enum Step {
     Deref,
     /// An element at an integer offset.
     Index(ValueId),
-    /// The entry a shared map's key selects, or the run of entries its key
-    /// set selects [SHARE-1, SHARE-2]: a subscript that is no integer.
+    /// The entry a shared map's key selects [TYPE-12]: a subscript that is no
+    /// integer.
     Key(ValueId),
+    /// The run of a shared map's entries one formation of `&m^[ks]` selects
+    /// [SHARE-2], by the value of the borrow of the key set it was formed
+    /// with: each formation evaluates its own, so two of them are two runs,
+    /// which may share entries at any two positions [REF-1, OWN-7].
+    Entries(ValueId),
     Page(ValueId),
     Range { start: ValueId, end: ValueId },
     /// Every element of a `Segments` run.
@@ -58,7 +64,9 @@ impl Step {
     /// The values the step names.
     pub(crate) fn values(&self) -> Vec<ValueId> {
         match *self {
-            Self::Index(value) | Self::Key(value) | Self::Page(value) | Self::Tail(value) => vec![value],
+            Self::Index(value) | Self::Key(value) | Self::Entries(value) | Self::Page(value) | Self::Tail(value) => {
+                vec![value]
+            }
             Self::Range { start, end } => vec![start, end],
             Self::Part { length, .. } => length.into_iter().collect(),
             Self::Field(_) | Self::Payload { .. } | Self::Deref | Self::All | Self::Measure(_) | Self::Tag => Vec::new(),
@@ -128,6 +136,7 @@ pub(crate) enum StepKind {
     All,
     Measure(CheckedMeasure),
     Part(WindowPart),
+    Tag,
     Tail,
 }
 
@@ -146,6 +155,70 @@ pub(crate) enum TargetPart {
         kinds: Vec<StepKind>,
         endpoint: usize,
     },
+    /// The same of the key sets the reference follows [SHARE-2], which have a
+    /// description of their own.
+    KeySet(Box<Self>),
+}
+
+/// A read of the place a reference names, where it may be one of several
+/// [STATE-3]: what decides the value it gives.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct Reading {
+    /// The value of the reference that selects the place, a join's or a loop
+    /// header's.
+    pub(crate) reference: ValueId,
+    /// The steps below the place the reference names.
+    pub(crate) path: Path,
+    /// The content read of each root the place may lie in, in root order: the
+    /// newest one that may hold another value there than the one before it.
+    pub(crate) contents: Vec<(IrRootId, IrValueId)>,
+}
+
+/// Which element a storage row takes from its window.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum Taken {
+    First,
+    Last,
+    At(ValueId),
+}
+
+/// A value whose definition names more values than a problem holds atoms
+/// [DER-2].
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum Unread {
+    Place(Reading),
+    /// The part at `below` of the element a storage row takes from the
+    /// window read.
+    Element { window: Reading, taken: Taken, below: Path },
+    /// What a content holds at a path.
+    Leaf { content: IrValueId, path: Path },
+    /// The part of a joined or conditional value at a path, or of a join
+    /// that stopped: every arm of it at that path.
+    Below { value: ValueId, path: Path },
+    /// What a join gives whose inputs are named `arms`, numbered as
+    /// `Graph::arms` orders the join's arms (`unread`).
+    Joined { join: IrBlockId, arms: Vec<ValueId> },
+}
+
+impl Unread {
+    /// The paths whose subscripts decide which value it is.
+    pub(crate) fn paths(&self) -> Vec<&[Step]> {
+        match self {
+            Self::Place(read) => vec![&read.path],
+            Self::Element { window, below, .. } => vec![&window.path, below],
+            Self::Leaf { path, .. } | Self::Below { path, .. } => vec![path],
+            Self::Joined { .. } => Vec::new(),
+        }
+    }
+
+    /// The values it is a part of or joins, which decide it too.
+    pub(crate) fn values(&self) -> &[ValueId] {
+        match self {
+            Self::Place(_) | Self::Element { .. } | Self::Leaf { .. } => &[],
+            Self::Below { value, .. } => std::slice::from_ref(value),
+            Self::Joined { arms, .. } => arms,
+        }
+    }
 }
 
 /// What one state value is.
@@ -187,9 +260,30 @@ pub(crate) enum Node {
     /// The value the arm a join was reached by gives, one per arm, numbered
     /// as `Graph::arms` orders the join's arms.
     Select { join: IrBlockId, arms: Vec<ValueId> },
-    /// A value plus a small constant, as a storage row's Result value cell
-    /// states: the last slot below a length, or an index a shift moves.
-    Offset { value: ValueId, by: i64 },
+    /// What a read finds that the last write of the place it reads wrote
+    /// through the same reference, whichever place that is: a value of its
+    /// own, defined as equal to `written`. A judgment that opens no
+    /// definition reads the two as different values. So does a rule that reads
+    /// an interval, for a row's result fact or for the domain of `*` [OP-17,
+    /// OP-18]: it sees nothing of what bounds the written value, or a read
+    /// that would be one with this one if every place were read by itself,
+    /// and an ordinary product may stay unproved. The value is one more atom
+    /// of a problem that opens it [DER-2], beside the written value.
+    ReadBack { read: Reading, written: ValueId },
+    /// A value whose definition would put every problem that opens it over
+    /// the atoms' ceiling [DER-2], so none is formed. Such a value is counted
+    /// before equal values become one, so it may stand where a definition
+    /// formed in full would have been within the ceiling, and two of them
+    /// may be one value with nothing saying so.
+    OverCeiling(Unread),
+    /// The integer `constant + sum coefficient * value`, exact whatever its
+    /// size: an element's slot in the base of a slice [REF-4], the slot a
+    /// storage row's Result value cell names, or a range clause's subscript.
+    /// It is no value of the program, so nothing is owed for it and no type
+    /// bounds it. [`super::State::sum`] alone builds one: its terms are
+    /// sorted, none is a sum or an integer constant, and a sum that is one
+    /// value or one constant is that value.
+    Sum { terms: Vec<(ValueId, Num)>, constant: Num },
     /// An integer constant a storage row's Result value cell names.
     Constant(i128),
     /// The symbolic constant a const generic is at the symbolic instance,
@@ -212,10 +306,17 @@ pub(crate) enum Node {
     /// problem over two iterations reads it as the loop's binder in that
     /// iteration.
     Iteration(u8),
+    /// What `value` is in iteration `copy`, 1 or 2, of a problem over two
+    /// iterations: a range clause read at another iteration's subscript.
+    InIteration { copy: u8, value: ValueId },
+    /// An arbitrary integer: a bound variable of the range clause a problem
+    /// is formed to derive, or a subscript whose place in the path a range
+    /// clause's read selects is looked for.
+    Binder(u32),
 }
 
 /// The interned values of one state.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Values {
     nodes: Vec<Node>,
     ids: HashMap<Node, ValueId>,

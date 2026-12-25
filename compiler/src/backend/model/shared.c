@@ -1,6 +1,6 @@
 /* The runtime's shared objects under GenMC: the production source
  * (completion/bridge.c) with one hand-made driver and context per thread,
- * as shared_take_witness.c makes them. Each CASE is one small client. The
+ * as completion/shared_take_witness.c makes them. Each CASE is one small client. The
  * object's plain word counts the statements, so two holders at once race; a
  * parked context whose wake is lost spins for ever on its run queue, which
  * --check-liveness reports. run.sh holds the cases, their flags and what
@@ -12,8 +12,7 @@
  *         so its notification reserves the object; without it, none is. */
 #include <genmc.h>
 #define __builtin_ia32_pause() __VERIFIER_assume(0)
-#define WF_SHARED_TAKE_WITNESS 1
-#define WF_SHARED_SPINS 0u /* a statement that misses parks at once */
+#define WF_SHARED_SPINS 0u /* a statement that misses, or has queued its claim, parks at once */
 #define WF_CONTEXT_RECORD_BUCKETS 1u
 /* GenMC's pthread.h and stdio.h lack what other parts of the unit name. */
 #define _BITS_PTHREADTYPES_COMMON_H 1
@@ -41,12 +40,7 @@ static int model_test_and_set(atomic_flag *flag) {
 /* What the runtime's waits call, inlined: GenMC sees a loop as a wait, which
  * it need not turn again, only when the loop calls nothing. */
 #define INLINED __attribute__((always_inline))
-typedef struct wf_shared wf_shared;
-typedef struct wf_shared_take_claim wf_shared_take_claim;
 INLINED void wf_prim_yield(void);
-INLINED static void wf_shared_spin(unsigned *spins);
-INLINED static int wf_shared_lendable(wf_shared *shared, int exact);
-INLINED static void wf_shared_take_witness_missed(void *object, wf_shared_take_claim *claim);
 #include "completion/bridge.c"
 #include <assert.h>
 #include <pthread.h>
@@ -66,23 +60,15 @@ uint64_t wf_file_monotonic_ns(void) { return registering ? 1u : 5u * WF_GUARD_TU
 uint64_t wf_file_monotonic_ns(void) { return 1u; }
 #endif
 void wf_prim_yield(void) {}
+/* No statement here clears a map. */
+void **wf__par_statement(void) { return NULL; }
+void wf__par_set_statement(void **statement) { (void)statement; }
 
 typedef struct { wf_driver driver; wf_context context; int frame; } agent;
 static agent agents[3];
 static _Alignas(64) uint64_t storage[(WF_SHARED_STATE_OFFSET + 8) / 8];
 #define OBJECT ((void *)storage)
 #define COUNT (storage[WF_SHARED_STATE_OFFSET / 8])
-
-/* A queued take's loop looks again at its grant and at the hint for a hold it
- * may borrow until one of them holds. Waiting for that here, where nothing is
- * written, leaves out only rounds that change nothing and lets GenMC see the
- * loop as a wait. */
-static void wf_shared_take_witness_missed(void *object, wf_shared_take_claim *claim) {
-    wf_shared *shared = object;
-    while (atomic_load_explicit(&claim->granted, memory_order_acquire) == 0u
-           && !wf_shared_lendable(shared, 0))
-        ;
-}
 
 static void bind_agent(agent *a) {
     wf_executor_index = (unsigned)(a - agents);
@@ -99,7 +85,6 @@ static void suspend(agent *a) {
         ;
     wf_context *ready = wf_run_take(&a->driver);
     assert(ready == &a->context);
-    ready->passes = 0u;
     wf_context_parked_away = 0;
     wf_context_current = ready;
 }
@@ -117,12 +102,24 @@ static void *park(void *arg) { /* a statement that may park */
     wf__shared_unlock(OBJECT, 1u);
     return NULL;
 }
+static void claim(agent *a, uint32_t write) {
+    while (wf__shared_take(OBJECT, write, &a->frame))
+        suspend(a);
+}
 static void *take(void *arg) { /* a statement that holds something already */
     agent *a = arg;
     bind_agent(a);
-    wf__shared_take(OBJECT, 1u);
+    claim(a, 1u);
     COUNT += 1;
     wf__shared_unlock(OBJECT, 1u);
+    return NULL;
+}
+static void *take_read(void *arg) { /* the same, which only reads the object */
+    agent *a = arg;
+    bind_agent(a);
+    claim(a, 0u);
+    assert(COUNT <= 2);
+    wf__shared_unlock(OBJECT, 0u);
     return NULL;
 }
 static void *take_twice(void *arg) {
@@ -185,6 +182,12 @@ static void *guarded_unwritten(void *arg) { /* its block writes nothing */
 #elif CASE == 13
 #define THREADS guarded_unwritten, guarded_unwritten, park
 #define WRITES 1
+#elif CASE == 14
+#define THREADS take, take_read, take_read
+#define WRITES 1
+#elif CASE == 15
+#define THREADS take, take, take_read
+#define WRITES 2
 #else
 #error "no such CASE"
 #endif

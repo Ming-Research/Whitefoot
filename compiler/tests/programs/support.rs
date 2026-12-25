@@ -21,7 +21,10 @@ use crate::support::{
     append_runtime_objects_with_guard_counters, clang_link, load_module_program, require_sanitized,
     sanitized,
 };
-pub(super) use crate::support::{ProgramChild, output_within, run_command};
+// Only unix test modules take `output_within` from here.
+#[cfg(unix)]
+pub(super) use crate::support::output_within;
+pub(super) use crate::support::{ProgramChild, run_command};
 
 static NEXT_EXECUTION: AtomicU64 = AtomicU64::new(0);
 
@@ -282,6 +285,23 @@ pub fn nominal_type(spelling: &str) -> String {
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
     format!("%wf.t.{hex}")
+}
+
+/// Compiles `next/<name>` of the program corpus, a program of the redesigned
+/// language, under the draft's rules.
+#[cfg(unix)]
+pub fn compile_draft_program(name: &str, overlap: OverlapLowering) -> whitefoot::LlvmModule {
+    let path = format!("next/{name}");
+    let source = read_program(&path);
+    sanitized(crate::support::timed("whitefoot-compile", || {
+        whitefoot::compile_with_overlap_under(
+            &[SourceInput::new(&path, &source)],
+            CompilerLimits::default(),
+            overlap,
+            whitefoot::RuleSet::Draft,
+        )
+        .unwrap_or_else(|failure| panic!("{path} must compile under the draft's rules: {failure}"))
+    }))
 }
 
 pub fn compile_program(name: &str) -> whitefoot::LlvmModule {
@@ -578,6 +598,14 @@ impl CompiledProgram {
         &self.executable
     }
 
+    /// The program's own build directory, where a case started with a
+    /// command of its own keeps a file it hands the program, such as the
+    /// busy-ring witness's placement trace.
+    #[cfg(target_os = "linux")]
+    pub(super) fn working_directory(&self) -> &Path {
+        &self.directory
+    }
+
     /// Runs the program in `working_directory` with `arguments` as argv[1..].
     ///
     /// Arguments are raw bytes, because the program reads them through the
@@ -824,6 +852,20 @@ impl CompiledProgram {
         native_ring: bool,
         settings: &[(&str, &str)],
     ) -> Output {
+        self.run_with_input_after_output(bytes, 1, delay, native_ring, settings)
+    }
+
+    /// Runs the program with `bytes` written to its standard input `delay`
+    /// after the program has written `written` bytes to its standard output,
+    /// each a point of its progress it reports.
+    pub fn run_with_input_after_output(
+        &self,
+        bytes: &[u8],
+        written: usize,
+        delay: std::time::Duration,
+        native_ring: bool,
+        settings: &[(&str, &str)],
+    ) -> Output {
         let (reader, mut writer) = std::io::pipe().expect("create the input pipe");
         let mut command = Command::new(&self.executable);
         command
@@ -835,7 +877,7 @@ impl CompiledProgram {
         for (name, value) in settings {
             command.env(name, value);
         }
-        let (child, started) = ProgramChild::spawn_signalling_first_output(&mut command)
+        let (child, started) = ProgramChild::spawn_signalling_output(&mut command, written)
             .expect("spawn compiled program");
         let bytes = bytes.to_vec();
         let writer = std::thread::spawn(move || {

@@ -17,8 +17,9 @@ The accepted programs: F1 starts a function, binds its result, joins it and
 uses the result; F2 starts two calls as whole statements and joins them at
 the return; F3's started function calls another function in a loop; F4 closes
 the scope of a bound start's binding before its join; F5 makes a self
-transfer with a bound start unjoined and joins it after the transfer. Each
-keeps a started function, and the starter's stretch between a start and its
+transfer with a bound start unjoined and joins it after the transfer; F6 joins
+onto a live binding a reference names; F7 starts a function whose entry node is
+a loop's head. Each keeps a started function, and the starter's stretch between a start and its
 join, to a few steps: the walk follows a tree of interleavings.
 
 The refused programs, each by what must refuse it: R1, a lowering whose join
@@ -137,8 +138,35 @@ def f5 : Lowered := { prog := [
       nd [.ret (some (.leaf (bare (B "x")))) none] []] },
   echo] }
 
+/-- F6: `x` is live and `r` references it when the join binds it again: the
+join writes the whole binding, so `r` stays valid and reads the result. -/
+def f6 : Lowered := { prog := [
+  { locals := [("x", "u64", .own), ("r", "u64", .ref), ("y", "u64", .own)],
+    nodes := [
+      nd [.init "x" (.leaf (lit (u 1)))] [1],
+      nd [.formRef "r" (B "x")] [2],
+      nd [.start 1 [lit (u 3)] (some "x")] [3],
+      nd [.joinOne "x"] [4],
+      nd [.init "y" (.leaf (bare (via "r")))] [5],
+      nd [.scopeExit [["x", "r", "y"]]] [6],
+      nd [retStatus 0] []] },
+  echo] }
+
+/-- F7: the started function's entry node is a loop's head. -/
+def f7 : Lowered := { prog := [
+  { nodes := [
+      nd [.start 1 [lit (u 0), lit (bool true)] none] [1],
+      nd [.join] [2],
+      nd [retStatus 0] []] },
+  { params := [("i", "u64", .own), ("more", "bool", .own)], result := some "u64",
+    nodes := [
+      nd [.branch (B "more")] [1, 2] none (some "i"),
+      nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 0),
+      nd [.ret (some (.leaf (bare (B "i")))) none] []] }] }
+
 /-- The accepted programs. -/
-def acceptedStrands : List (String × Lowered) := [("F1", f1), ("F2", f2), ("F3", f3), ("F4", f4), ("F5", f5)]
+def acceptedStrands : List (String × Lowered) := [("F1", f1), ("F2", f2), ("F3", f3), ("F4", f4), ("F5", f5),
+  ("F6", f6), ("F7", f7)]
 
 /-- An accepted program is accepted and has the form and typing the relation
 takes, and every interleaving ends with status 0 and has no finding. -/

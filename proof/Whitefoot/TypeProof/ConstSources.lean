@@ -28,7 +28,7 @@ private theorem module_report {pr : Params} {l3 : L3Params} {p : Program} {m : M
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
     (List.mem_append_left _ (List.mem_flatMap.mpr ⟨(sc, d, typeDeclState sc inv), ?_, ?_⟩))))
   · exact List.mem_map.mpr ⟨(sc, d), List.mem_map.mpr ⟨(f, d), hd, rfl⟩, rfl⟩
-  · refine List.mem_append_left _ (List.mem_append.mpr ?_)
+  · refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append.mpr ?_))
     rcases h with name | slot
     · exact .inl (List.mem_append_right _ name)
     · exact .inr slot
@@ -399,6 +399,34 @@ private theorem first_mapped {α β γ : Type} {xs : List α} {f : α → Option
     · exact ih
     · rfl
 
+/-- The checker's fault of a term is its value outside `u64`. -/
+private theorem ctermFault_outside (a : ConstSlot) (t : Modules.CTerm) :
+    ctermFault a.source a.point a.sites.argument t = (outsideTerm a t).map (.outside · Ty.u64) := by
+  unfold ctermFault outsideTerm
+  cases ctermInt a.source a.point a.sites.argument t with
+  | none => rfl
+  | some v =>
+    simp only [Option.bind_some, inU64, Bool.and_eq_true, decide_eq_true_eq]
+    by_cases fits : 0 ≤ v ∧ v < 2 ^ 64
+    · simp only [ite_eq_left fits]
+      rfl
+    · simp only [ite_eq_right fits]
+      rfl
+
+private theorem constTermFault_first (a : ConstSlot) :
+    constTermFault a.source a.point a.sites.argument a.value =
+      ((a.value.left :: (a.value.op.map (·.2.2)).toList).findSome? (outsideTerm a)).map fun v =>
+        condRej "CONST-1" 4 a.sites.argument [a.value.spelling, toString v, Ty.u64.text] := by
+  unfold constTermFault
+  generalize a.value.left :: (a.value.op.map (·.2.2)).toList = terms
+  induction terms with
+  | nil => rfl
+  | cons t rest ih =>
+    simp only [List.findSome?_cons, ctermFault_outside]
+    cases outsideTerm a t with
+    | none => exact ih
+    | some v => rfl
+
 private theorem typed_reports {a : ConstSlot} {ty : Ty} {errors : List Staged}
     (incl : ∀ bad ∈ a.faults, bad ∈ errors) (recv : a.receiver = some ty) :
     WrittenReports a ty errors := by
@@ -418,11 +446,14 @@ private theorem typed_reports {a : ConstSlot} {ty : Ty} {errors : List Staged}
       rw [first_mapped report hm] at incl
       · first
         | exact incl _ List.mem_cons_self
-        | intro arg fault elaborated closed failed
-          have fixed := (const_facts elaborated).2 closed
-          apply incl
-          simp only [fixed, Bool.false_eq_true, ↓reduceIte, elaborated]
-          simp [const4Fault, failed]
+        | refine ⟨fun arg fault elaborated closed failed => ?_, fun v symbolic outside => ?_⟩
+          · have fixed := (const_facts elaborated).2 closed
+            apply incl
+            simp only [fixed, Bool.false_eq_true, ↓reduceIte, elaborated]
+            simp [const4Fault, failed]
+          · apply incl
+            simp only [symbolic, ↓reduceIte, constTermFault_first, outside]
+            simp
       intro t
       cases t with
       | num _ => rfl
@@ -436,7 +467,7 @@ private theorem typed_reports {a : ConstSlot} {ty : Ty} {errors : List Staged}
 
 private def key (a : ConstSlot) := (a.root, a.head, a.position)
 
-private theorem indices_unique {α : Type} (xs : List α) :
+theorem indices_unique {α : Type} (xs : List α) :
     ((indexed xs).map Prod.fst).Nodup := by
   have proj : ∀ (ns : List Nat) (ys : List α), ns.length = ys.length →
       (ns.zip ys).map Prod.fst = ns := by
@@ -704,7 +735,7 @@ private theorem application_mem (app : ConstApplication sc root head pt s dom q 
       · simp [slotsAt, take, paramsAt, noGroup, show (Modules.Domain.typeName == .typeName) = true from rfl]
 
 -- A slot's root and head fix the entire application, including its domain.
-private theorem application_unique {pt' : Point} {s' : Site} {dom' : Modules.Domain}
+theorem application_unique {pt' : Point} {s' : Site} {dom' : Modules.Domain}
     {q' : Modules.Path} {items' : List TyW}
     (app : ConstApplication sc root head pt s dom q items)
     (other : ConstApplication sc root head pt' s' dom' q' items') :
@@ -1562,7 +1593,7 @@ private theorem binding_trace {src : NameScope} {target : Modules.Path} {args : 
       | some (.direct k c) => some (src, k, c)
       | some (.binding _ next k) => bindingConstFrom n (FullArguments.key src :: seen) next k
       | _ => none := by
-    rw [bindingConstFrom, if_neg fresh, written]
+    rw [bindingConstFrom, ite_eq_right fresh, written]
     rfl
   generalize (constSteps src none 1 args)[j]? = next at step ⊢
   constructor
@@ -1690,10 +1721,10 @@ private theorem filter_shorter {ds : List FullArguments.Key} {k : FullArguments.
   | cons x xs ih =>
     by_cases h : x = k
     · subst h
-      have drop : (x :: xs).filter (· ≠ x) = xs.filter (· ≠ x) := by simp [List.filter_cons]
+      have drop : (x :: xs).filter (· ≠ x) = xs.filter (· ≠ x) := by simp
       rw [drop, List.length_cons]
       exact Nat.lt_succ_of_le (List.length_filter_le _ _)
-    · have keep : (x :: xs).filter (· ≠ k) = x :: xs.filter (· ≠ k) := by simp [List.filter_cons, h]
+    · have keep : (x :: xs).filter (· ≠ k) = x :: xs.filter (· ≠ k) := by simp [h]
       rcases List.mem_cons.mp mem with e | t
       · exact (h e.symm).elim
       · rw [keep, List.length_cons, List.length_cons]

@@ -83,7 +83,8 @@ private theorem term_symbolic {sc : NameScope} {pt : Point} {s : Site} {t : CTer
           | some v => dsimp only; split <;> rfl
         | _ => cases h; rfl
 
-private theorem symbolic {sc : NameScope} {pt : Point} {s : Site} {c : ConstW} {a : CArg}
+/-- An elaborated argument is symbolic exactly when a written term is. -/
+theorem elabConst_symbolic {sc : NameScope} {pt : Point} {s : Site} {c : ConstW} {a : CArg}
     (h : elabConst sc pt s c = .ok a) :
     (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic sc pt s) = true ↔ a.closed = false := by
   unfold elabConst at h
@@ -130,7 +131,7 @@ theorem constQuestions_nil (sc : NameScope) (h : sc.d.header.generics = []) :
     cases elaborated : elabConst slot.source slot.point slot.sites.argument slot.value with
     | error => simp [Except.toOption]
     | ok a =>
-      have ready := inputsReady_nil ((symbolic elaborated).mp sym)
+      have ready := inputsReady_nil ((elabConst_symbolic elaborated).mp sym)
       simp [Except.toOption, ready]
   next => rfl
 
@@ -216,7 +217,7 @@ theorem local_failure {src : NameScope} {errors : List Staged}
         simp only [elaborated, Except.toOption, Option.bind_some] at report
         split at report
         next ready =>
-          have openArg := (symbolic elaborated).mp sym
+          have openArg := (elabConst_symbolic elaborated).mp sym
           obtain ⟨ty, written⟩ := written_of_slot coverage facts mem elaborated
           obtain ⟨fault, eval, eq⟩ := (fault_iff slot ty (a.subst σ) bad written.1).mp report
           exact ⟨slot, ty, written, a, fault, elaborated, openArg, (inputsReady_iff σ a).mp ready, eval, eq⟩
@@ -225,7 +226,7 @@ theorem local_failure {src : NameScope} {errors : List Staged}
   · rintro ⟨slot, ty, written, a, fault, elaborated, sym, inputs, eval, eq⟩
     refine ⟨slot, slot_of_written coverage facts written elaborated, ?_⟩
     dsimp only
-    simp only [(symbolic elaborated).mpr sym, ↓reduceIte, elaborated, Except.toOption, Option.bind_some,
+    simp only [(elabConst_symbolic elaborated).mpr sym, ↓reduceIte, elaborated, Except.toOption, Option.bind_some,
       (inputsReady_iff σ a).mpr inputs]
     exact (fault_iff slot ty (a.subst σ) bad written.1).mpr ⟨fault, eval, eq⟩
 
@@ -443,13 +444,13 @@ theorem entryConstSuccess (e : EntryCase) (checks : ConstChecksAt e)
 end L3
 open L3
 
-/-- Apply written evaluation to this entry's program and external results. -/
+/-- Apply written evaluation to this entry's program. -/
 theorem entryConstChecks_of (sources : ConstApplicationSources) (verdicts : ModuleVerdictSources)
     (once : InventoryConditionsGiveOnce) (written : WrittenConstsEvaluate) :
     EntryConstChecks := by
-  intro e inputs
+  intro e
   obtain ⟨sel, u, passed⟩ := e.modules
   have applications := sources e.pr e.l3 sel e.p u passed
-  exact entryConstChecksAt verdicts once e applications (written e.pr e.l3 sel e.p u passed inputs)
+  exact entryConstChecksAt verdicts once e applications (written e.pr e.l3 sel e.p u passed)
 
 end Kernel

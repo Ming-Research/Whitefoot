@@ -27,6 +27,20 @@ private def wordsTy (n : Nat) := MT.owned (arrayTy (.int 64 false) n)
   [.index "i"]).map Prod.fst == some [Layout.slots, 1]
 #guard !secondCaseTyped (.agg false 0 (Parts.ofList (List.replicate 4 (some (u64V 0))))) (wordsTy 4)
 
+/-- Whether a name holding a truth value is a variant of `Bool` in the
+case's relation setting. -/
+private def flagIs (b : Bool) (variant : String) : Option Bool :=
+  let fr : RelFrame secondCaseRelSetting :=
+    { entry := {}, now := {}, history := (),
+      roots := [{ name := "flag", root := .binding ([], 0) "flag", held := .owned (Owned.bool b),
+                  ty := MT.owned Ty.bool }] }
+  evalRel secondCaseRelSetting fr (.isV (.name "flag") false variant)
+
+#guard flagIs true "True" == some true
+#guard flagIs true "False" == some false
+#guard flagIs false "True" == some false
+#guard flagIs false "False" == some true
+
 /-- The machines of the program's one execution under the empty
 environment, from its start. -/
 def secondMachines : List (Machine SourcePt) :=
@@ -393,10 +407,10 @@ private def bareWrite := replaceFill [
         (stateAt c secondCaseDerives p).any fun st =>
           let here := st.applyAll before
           let a := binderName "a" [1]
-          let edges := c.arrive { fn := p.fn, pos := p.pos } { fn := p.fn, pos := [4, 0, 1] }
+          let edges := c.arrive { fn := p.fn, pos := p.pos } { fn := p.fn, pos := p.pos, phase := discardPhase }
           info.argumentsFormed here && (callWrites secondCaseStateSetting info here.canon).length == 1 &&
             (callContinuation secondCaseStateSetting here info).rootVer a != here.rootVer a &&
-            edges.any fun e => e.owns.contains (State.writtenVersion (info.writeName 0) 0, a)
+            edges.any fun e => e.writes.any (·.1 == info.writeName 0)
     | _ => false
 #guard bareWrite.any fun t =>
   match callRejections (secondCaseSymOf (readSource t)) secondCaseDerives with
@@ -431,8 +445,8 @@ private def aliasSite : SPt := { fn := "main", pos := [4] }
         let here := st.applyAll before
         let a := binderName "a" [1]
         info.argumentsFormed here && (callContinuation secondCaseStateSetting here info).rootVer a != here.rootVer a &&
-          (c.arrive { fn := "main", pos := [4] } { fn := "main", pos := [5] }).any fun e =>
-            e.owns.contains (State.writtenVersion (info.writeName 0) 0, a)
+          (c.arrive { fn := "main", pos := [4] } { fn := "main", pos := [4], phase := discardPhase }).any fun e =>
+            e.writes.any (·.1 == info.writeName 0)
     | _ => false
 -- Keep the argument and continuation intact, removing only the witness
 -- for the array. A missing write must block the call judgment.
@@ -440,15 +454,22 @@ private def aliasSite : SPt := { fn := "main", pos := [4] }
   let c := secondCaseSymOf (readSource t)
   let broken := { c with arrivals := c.arrivals.map fun (key, arrivals) =>
     (key, if SPt.of key.1 == aliasSite then
-      arrivals.map fun e => { e with owns := e.owns.filter (·.2 != binderName "a" [1]) }
+      arrivals.map fun e => { e with writes := [] }
     else arrivals) }
   unformedCalls broken (statesOf broken secondCaseDerives) == [(aliasSite, "fill")]
 
--- A reassignment prevents a static choice of the written root.
-#guard (replaceFill ["  let a = array_filled::<u64, 4>(value: 0_u64);", "  let p = &a;",
-  "  set p = &values;", "  fill(values: p, count: 1_u64, base: 5_u64);"]).any fun t =>
+-- A reassignment leaves the written root to the reference's value, whose
+-- paths the arrival reads. Without its record the call is not usable.
+private def reboundWrite := replaceFill ["  let a = array_filled::<u64, 4>(value: 0_u64);", "  let p = &a;",
+  "  set p = &values;", "  fill(values: p, count: 1_u64, base: 5_u64);"]
+#guard reboundWrite.any fun t =>
   let d := checkTree t
-  !d.accepts && d.unformedCalls == [(aliasSite, "fill")]
+  d.unformedCalls.isEmpty && d.missingCalls.isEmpty && d.incompleteFlow.isEmpty
+#guard reboundWrite.any fun t =>
+  let c := secondCaseSymOf (readSource t)
+  let broken := { c with arrivals := c.arrivals.map fun (key, arrivals) =>
+    (key, arrivals.map fun e => if SPt.of key.1 == aliasSite then { e with writes := [] } else e) }
+  unformedCalls broken (statesOf broken secondCaseDerives) == [(aliasSite, "fill")]
 
 -- Only a call on a path to another iteration changes the header [STATE-5].
 private def loopWrite (leaves : Bool) := replaceFill ([
@@ -462,7 +483,7 @@ private def loopWrites (t : Tree) : Option (List (String × SPath)) := do
   let c := secondCaseSymOf (readSource t)
   let pt : SPt := { fn := "main", pos := [4, 0, 0], tag := "header" }
   let .header _ _ h := SymCode.into c pt | none
-  return h.writes
+  h.writes.mapM fun (r, c) => if c.word.isNone then some (r, c.path) else none
 
 #guard (loopWrite true).bind loopWrites == some []
 #guard (loopWrite false).bind loopWrites == some [(binderName "a" [1], [])]
@@ -493,7 +514,7 @@ private def countVersionKept (t : Tree) : Option Bool := do
   let atHead ← (← states.lookup h).rootVer n
   let atCall ← (← states.lookup { fn := "main", pos := [4, 0, 0] }).rootVer n
   guard (atCall == atHead)
-  guard (atHead == if info.writes.contains (n, []) then info.name ++ " " ++ n else before)
+  guard (atHead == if info.writes.contains (n, { path := [] }) then info.name ++ " " ++ n else before)
   return atHead == before
 
 #guard (aliasLoop true).bind countVersionKept == some true
@@ -514,7 +535,7 @@ private def headerWritesAt (lines : List String) (loopPos : SPos) : Option (List
   let t ← replaceFill (["  let m = 0_u64;", "  let k = 0_u64;"] ++ lines)
   let c := secondCaseSymOf (readSource t)
   let .header _ _ h := SymCode.into c { fn := "main", pos := loopPos, tag := "header" } | none
-  return h.writes
+  h.writes.mapM fun (r, c) => if c.word.isNone then some (r, c.path) else none
 
 private def sameWrites (got? : Option (List (String × SPath))) (want : List (String × SPath)) : Bool :=
   got?.any fun got => got.length == want.length && want.all got.contains
@@ -870,7 +891,7 @@ structure Visit where
 A missing activation or a missing state fails the whole traversal. -/
 def visits? : Option (List Visit) := do
   let r := secondCaseReading (P := Pt)
-  let records := arrivalRecords r.joinOf r.preds loweredMachines
+  let records := arrivalRecords r.joinOf r.preds r.opens loweredMachines
   let visits ← loweredMachines.zipIdx.mapM fun (m, i) => do
     let w ← records[i]?
     (readyOf m).mapM fun (s, f) => do
@@ -888,7 +909,7 @@ named frame, after applying the transcription's hidden-name mapping. -/
 def Visit.hasValue (v : Visit) (st : State secondCaseStateSetting) (x binding : String) (n : Nat) : Bool :=
   st.names.lookup x == some binding &&
   ((v.arrival.frameOf st).lookup x).map (·.held) == some (.owned (cU64 n)) &&
-  v.arrival.store.get? (Place.binding v.frame.act (localName binding)) == some (.owned (cU64 n))
+  v.arrival.store.get? (Place.binding v.frame.act binding) == some (.owned (cU64 n))
 
 /-- The phase and entry values at every visit to a counted-loop node.
 The two tests of the same header share each new iteration's binder and sum. -/
@@ -912,7 +933,7 @@ def returnAligned (pt : Pt) (ended : List String) (cleanup : Bool) : Bool :=
   match (secondCasePointOf pt).bind (fun p => secondCaseStates.lookup p), secondCaseStateAt pt.1 pt.2 with
   | some before, some after =>
     let st := if cleanup then after else before
-    let retained := fun r => !ended.contains (localName r)
+    let retained := fun r => !ended.contains r
     let vs := visitsTo pt
     st.roots == before.roots.filter (fun e => retained e.1) &&
     st.names == before.names.filter (fun e => retained e.2) &&
@@ -1053,7 +1074,8 @@ def noAnswerDecision : SecondCaseJudgment := secondCaseChecks secondCaseTree noA
 #guard noAnswerDecision.onlyUnprovedAt [(1, 3, true), (2, 3, false)]
 
 -- (3) Passing the count 5, the call's requirement is not derived, and the
--- rows' run stops at `fill`'s subscript, its fifth offset past the end.
+-- rows' run stops at `fill`'s subscript, its fifth offset past the end, as the
+-- assignment reads the value its target holds.
 #guard match callRejections (secondCaseSymOf secondCaseOverSource) secondCaseDerives with
   | [⟨site, .holds .requirement 0 (.rel (.cmp .le (.lit 64 false 5) (.lit 64 false 4))) none, .semantic⟩] =>
     site == "[1].0 call"
@@ -1068,7 +1090,7 @@ def overMachines : List (Machine SourcePt) :=
       !noneStuck secondCaseOverCode ({} : Env).unordered m &&
       f.point == FirstCaseProbe.sp "fill" [0, 0, 1] &&
       m.store.get? (Place.binding f.act iF) == some (.owned (cU64 4)) &&
-      why == whyWriteUndefined
+      why == "a read of a place that does not exist, holds no value or does not admit it"
     | _, _ => false
   | none => false
 

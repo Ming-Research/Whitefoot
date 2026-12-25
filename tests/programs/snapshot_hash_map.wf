@@ -15,6 +15,11 @@ struct Keys {
   seed: u64;
 }
 
+struct Reading {
+  narrow: f32;
+  wide: f64;
+}
+
 fn key_hash(env: &Keys, key: &u64) -> result: u64 reads(key) {
   return key^;
 }
@@ -28,9 +33,9 @@ binding Key : HashMapKey<u64, Keys> {
   equal = key_equal;
 }
 
-fn capture(reserve: std::snapshot::Reserve, table: &Shared<ConcurrentHashMap<HashMap<u64, u64, ceiling>>>, journal: &Shared<u64>) -> result: Result<Job, std::snapshot::CreateError> reads(table), reads(journal) waits {
+fn capture(reserve: std::snapshot::Reserve, table: &Shared<ConcurrentHashMap<HashMap<u64, Reading, ceiling>>>, journal: &Shared<u64>) -> result: Result<Job, std::snapshot::CreateError> reads(table), reads(journal) waits {
   atomic map = &table^, cut = &journal^ {
-    return std::snapshot::capture_export::<HashMap<u64, u64, ceiling>>(reserve: move reserve, map: map, cut: cut);
+    return std::snapshot::capture_export::<HashMap<u64, Reading, ceiling>>(reserve: move reserve, map: map, cut: cut);
   }
 }
 
@@ -128,15 +133,32 @@ fn collect(job: Job, factory: &HandleFactory, output: &OutputStream) -> result: 
 }
 
 fn main(inputs: Inputs) -> status: ExitStatus pure waits {
+  let argument_count = std::text::args_count(args: &inputs.args);
   let Inputs(cwd: directory, stdout: output, handles: factory, ..) = move inputs;
   let std::fs::Directory(read: reader, write: writer) = move directory;
   std::fs::close_directory_write(factory: &factory, directory: move writer);
   std::fs::close_directory(factory: &factory, directory: move reader);
   let keys = Keys(seed: 0_u64);
-  let pairs = hash_map_new::<u64, u64, ceiling>(capacity: 8_u64);
+  let count_wide = cvt.nearest::<u64, f64>(argument_count);
+  let infinity = fdiv.strict(count_wide, 0.0_f64);
+  let nan = fsub.strict(infinity, infinity);
+  let turned = fneg(nan);
+  let converted = cvt.nearest::<f64, f32>(turned);
+  let turned_narrow = fneg(converted);
+  let pairs = hash_map_new::<u64, Reading, ceiling>(capacity: 8_u64);
   for (key in 1_u64..6_u64) {
-    let value = key +wrap 100_u64;
-    let outcome = hash_map_put::<Key, u64, ceiling>(map: &pairs, key: key, value: value, env: &keys);
+    let number = key +wrap 100_u64;
+    let narrow = cvt.nearest::<u64, f32>(number);
+    let wide = cvt.nearest::<u64, f64>(number);
+    if key == 2_u64 {
+      set wide = nan;
+    }
+    if key == 4_u64 {
+      set narrow = turned_narrow;
+      set wide = turned;
+    }
+    let value = Reading(narrow: narrow, wide: wide);
+    let outcome = hash_map_put::<Key, Reading, ceiling>(map: &pairs, key: key, value: value, env: &keys);
     match outcome {
       HashMapInserted() => {
       }
@@ -146,7 +168,7 @@ fn main(inputs: Inputs) -> status: ExitStatus pure waits {
     }
   }
   let probe = 3_u64;
-  let removed = hash_map_remove::<Key, u64, ceiling>(map: &pairs, key: &probe, env: &keys);
+  let removed = hash_map_remove::<Key, Reading, ceiling>(map: &pairs, key: &probe, env: &keys);
   match removed {
     Some(value: gone) => {
     }
@@ -154,12 +176,12 @@ fn main(inputs: Inputs) -> status: ExitStatus pure waits {
       return std::process::exit_status(code: 21_u8);
     }
   }
-  let table = shared_map_new::<HashMap<u64, u64, ceiling>>(capacity: 1_u64);
+  let table = shared_map_new::<HashMap<u64, Reading, ceiling>>(capacity: 1_u64);
   let journal = shared_new::<u64>(value: 7_u64);
   let name_bytes = array_filled::<u8, 1>(value: 109_u8);
   let name = &name_bytes[0_u64..1_u64];
   atomic slot = &table[name] {
-    set slot^ = Some<HashMap<u64, u64, ceiling>>(value: move pairs);
+    set slot^ = Some<HashMap<u64, Reading, ceiling>>(value: move pairs);
   }
   let prepared = std::snapshot::prepare(scratch_bytes: 65536_u64, output_bytes: 4096_u64);
   match move prepared {

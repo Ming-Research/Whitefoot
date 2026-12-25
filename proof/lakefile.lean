@@ -16,13 +16,17 @@ lean_lib Whitefoot where
   precompileModules := true
 
 -- Building `StandardAxioms` fails when any declaration of either model
--- depends on an axiom beyond Lean's standard three.
+-- or of `Fixtures` depends on an axiom beyond Lean's standard three.
 @[default_target]
 lean_lib StandardAxioms
 
 -- The reader of the specifications' rule blocks that `coverage` and `runs`
 -- share.
 lean_lib SpecText
+
+-- The groups of checks of `lake exe runs` that have modules of their own.
+lean_lib RunChecks where
+  globs := #[.submodules `RunChecks]
 
 -- The overlaid verdict table, which `.github/check-spec-next.py --overlay`
 -- writes, as `syntax` and `runs` both have it written and read it.
@@ -41,8 +45,8 @@ lean_exe coverage where
 lean_exe conformance where
   root := `Conformance
 
--- `lake exe theorems` checks the theorem table of the model of `spec/next/`,
--- `Whitefoot/theorems.txt`, against the declarations under `Whitefoot`.
+-- `lake exe theorems` checks that each statement of the model of `spec/next/`
+-- is proved or has its file under `Whitefoot/open/`.
 @[default_target]
 lean_exe theorems where
   root := `Theorems

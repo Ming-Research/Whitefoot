@@ -21,7 +21,7 @@
 //! helpers below therefore name the two members of the adjacency under test
 //! rather than assuming a function has exactly one pair.
 
-use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
+use crate::{SemanticOutcome, SemanticRule};
 
 use super::super::entailment::{DerivationNode, RangeSeparationOrdering};
 use super::super::permission::{
@@ -31,7 +31,9 @@ use super::super::permission::{
 use super::super::places::ResolvedPlace;
 use super::{assert_rule_kind, with_semantics};
 
+pub(super) mod key_sets;
 mod reliance;
+mod spawns;
 
 /// Read/read footprints cannot reorder two control verdicts, including a
 /// helper whose signature carries the cell inside an aggregate. Before the
@@ -316,9 +318,35 @@ fn main() -> status: std::process::ExitStatus pure {
     }
 }
 
+/// The signatures of `functions` as written, none releasing storage.
+pub(super) fn signatures_of(
+    functions: &[super::super::model::CheckedFunction],
+) -> Vec<super::super::permission::PermissionSignature> {
+    functions
+        .iter()
+        .map(|function| super::super::permission::PermissionSignature {
+            name: function.name.clone(),
+            decision_cell: false,
+            parameter_declarations: function
+                .parameters
+                .iter()
+                .map(|parameter| parameter.declaration)
+                .collect(),
+            parameter_modes: function
+                .parameters
+                .iter()
+                .map(|parameter| parameter.mode)
+                .collect(),
+            parameter_releases: vec![false; function.parameters.len()],
+            reads: function.declared_state_reads.clone(),
+            writes: function.declared_state_writes.clone(),
+        })
+        .collect()
+}
+
 #[test]
 fn borrowed_conditional_dispatch_conflicts_with_a_write_to_its_guard() {
-    use super::super::permission::{PermissionSignature, analyze_permission};
+    use super::super::permission::{NoHandles, analyze_permission};
     use crate::semantic::{CheckedExpression, CheckedStatement};
 
     let source = br#"fn write_flag(flag: &Bool) -> result: unit writes(flag) {
@@ -374,23 +402,15 @@ fn main() -> status: std::process::ExitStatus pure {
             // GRAM-6 admits only an own Bool condition. Exercise the borrowed
             // checked-dispatch footprint without inventing invalid WF syntax.
             *scrutinee = guard;
-            let signatures = functions
-                .iter()
-                .map(|function| PermissionSignature {
-                    name: function.name.clone(),
-                    decision_cell: false,
-                    parameter_declarations: function
-                        .parameters
-                        .iter()
-                        .map(|p| p.declaration)
-                        .collect(),
-                    parameter_modes: function.parameters.iter().map(|p| p.mode).collect(),
-                    parameter_releases: vec![false; function.parameters.len()],
-                    reads: function.declared_state_reads.clone(),
-                    writes: function.declared_state_writes.clone(),
-                })
-                .collect::<Vec<_>>();
-            let table = analyze_permission(functions, &signatures, &vec![true; functions.len()]);
+            let signatures = signatures_of(functions);
+            // No loop here is certified, so nothing is asked.
+            let table = analyze_permission(
+                functions,
+                &signatures,
+                &NoHandles,
+                &vec![true; functions.len()],
+                &|_, _| std::collections::BTreeMap::new(),
+            );
             let formation = pair_of(&table, "both", "a let statement", "write_flag");
             assert!(formation.verdict.is_eligible(), "{formation:?}");
             let pair = pair_of(&table, "both", "write_flag", "a conditional call");
@@ -556,7 +576,7 @@ fn main() -> status: std::process::ExitStatus pure {
 // with the permission marker on `output`.
 const MARKER: &str = "fn write_marker(output: &u64, source: &[u8], start: u64, end: u64) -> result: Result<u64, std::io::IoError> reads(source), writes(output) {\n  let previous = output^;\n  let length = source^.len;\n  set output^ = previous +wrap start;\n  return Ok<u64, std::io::IoError>(value: end);\n}\n\n";
 
-fn permission_of(source: &[u8]) -> PermissionMetadata {
+pub(super) fn permission_of(source: &[u8]) -> PermissionMetadata {
     permission_of_with_discharged_query(source, &[])
 }
 
@@ -2480,6 +2500,286 @@ fn a_rebinding_set_writes_the_reference_it_rebinds() {
     );
 }
 
+/// A `set` that rebinds a reference variable and the next statement that
+/// writes or reads through it stay ordered, in either order: the use reads
+/// the variable the rebinding writes [REF-1, PAR-1].
+#[test]
+fn a_rebinding_set_and_a_use_through_the_reference_stay_ordered() {
+    let source = br#"fn bump(x: &u64) -> result: unit writes(x) {
+  set x^ = 1_u64;
+  return unit;
+}
+
+fn called(a: &u64, b: &u64) -> result: unit writes(a), writes(b) {
+  let p = &a^;
+  bump(x: p);
+  set p = &b^;
+  bump(x: p);
+  return unit;
+}
+
+fn written(b: &u64, c: &u64) -> result: unit writes(b), writes(c) {
+  let first = 0_u64;
+  let p = &first;
+  set p = &b^;
+  set p^ = 1_u64;
+  bump(x: c);
+  return unit;
+}
+"#;
+    let table = permission_of(source);
+    let called = function_table(&table, "called");
+    assert!(called.pairs.len() >= 3, "{:?}", called.pairs);
+    assert!(
+        called.pairs.iter().all(|pair| !pair.verdict.is_eligible()),
+        "no use of the variable moves past a write of it: {:?}",
+        called.pairs
+    );
+    let written = function_table(&table, "written");
+    assert!(
+        !written.runs.iter().any(|run| {
+            run.sites
+                .iter()
+                .filter(|site| site.callee_name == "a set statement")
+                .count()
+                > 1
+        }),
+        "the rebinding and the write through it must stay ordered: {:?}",
+        written.runs
+    );
+}
+
+/// Forming a map's entries under a key set reads the set, and finding an
+/// entry reads its key's bytes, though both are written as borrows: neither
+/// moves past the call that writes them. A call that writes another set
+/// does move [OP-4, PAR-1].
+#[test]
+fn a_maps_entries_read_the_key_set_and_the_bytes_that_select_them() {
+    let source = br#"const names: Array<u8, 2> =[97_u8, 98_u8];
+
+fn stamp(bytes: &[u8]) -> result: unit writes(bytes) contract {
+  requires 0_u64 < bytes^.len;
+} {
+  set bytes^[0_u64] = 1_u8;
+  return unit;
+}
+
+fn entries(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), writes(keys), writes(other) {
+  key_set_insert(keys: keys, key: &names[0_u64..1_u64]);
+  let same = &m^[keys^];
+  let count = same^.len;
+  key_set_insert(keys: other, key: &names[1_u64..2_u64]);
+  let beside = &m^[keys^];
+  return count +wrap beside^.len;
+}
+
+fn stamped(m: &ConcurrentHashMap<u8>, bytes: &[u8]) -> result: unit writes(m), writes(bytes) contract {
+  requires 2_u64 <= bytes^.len;
+} {
+  stamp(bytes: bytes);
+  set m^[&bytes^[0_u64..2_u64]] = Some<u8>(value: 1_u8);
+  return unit;
+}
+"#;
+    let table = permission_of(source);
+    let eligible = |function: &str| {
+        function_table(&table, function)
+            .pairs
+            .iter()
+            .filter(|pair| pair.second.call.is_none() && pair.second.callee_name != "a return statement")
+            .map(|pair| pair.verdict.is_eligible())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(eligible("entries"), [false, true]);
+    assert_eq!(eligible("stamped"), [false]);
+}
+
+/// Calls that select a shared map's entries beside calls that write the key
+/// bytes or the key set, before and after, and one that writes another set.
+pub(super) const KEYED_CALLS: &str = r#"const letters: Array<u8, 2> =[97_u8, 98_u8];
+
+fn spell(out: &Array<u8, 2>) -> result: unit writes(out) {
+  set out^[0_u64] = 98_u8;
+  return unit;
+}
+
+fn fill(keys: &KeySet) -> result: unit writes(keys) {
+  key_set_insert(keys: keys, key: &letters[0_u64..1_u64]);
+  return unit;
+}
+
+fn seen(slot: &Option<u8>) -> result: u64 reads(slot) {
+  match slot^ {
+    Some(value: byte) => {
+      return 1_u64;
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
+  return entries^.len;
+}
+
+fn bytes_first(m: &ConcurrentHashMap<u8>, name: &Array<u8, 2>) -> result: u64 reads(m), writes(name) {
+  spell(out: name);
+  let count = seen(slot: &m^[&name^[0_u64..1_u64]]);
+  return count;
+}
+
+fn bytes_after(m: &ConcurrentHashMap<u8>, name: &Array<u8, 2>) -> result: u64 reads(m), writes(name) {
+  let count = seen(slot: &m^[&name^[0_u64..1_u64]]);
+  spell(out: name);
+  return count;
+}
+
+fn set_first(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  fill(keys: keys);
+  let count = total(entries: &m^[keys^]);
+  return count;
+}
+
+fn set_after(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let count = total(entries: &m^[keys^]);
+  fill(keys: keys);
+  return count;
+}
+
+fn other_set(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), reads(keys), writes(other) {
+  fill(keys: other);
+  let count = total(entries: &m^[keys^]);
+  return count;
+}
+"#;
+
+/// [PAR-1, OP-4] a call handed a map's entries reads, as its argument is
+/// formed, what selects them. Overlapping it with a call that writes the key
+/// bytes gave wrong results at run time (#1755).
+#[test]
+fn a_call_that_selects_entries_keeps_its_order_with_a_write_of_their_keys() {
+    let table = permission_of(KEYED_CALLS.as_bytes());
+    for (function, first, second, eligible) in [
+        ("bytes_first", "spell", "seen", false),
+        ("bytes_after", "seen", "spell", false),
+        ("set_first", "fill", "total", false),
+        ("set_after", "total", "fill", false),
+        ("other_set", "fill", "total", true),
+    ] {
+        let pairs = &function_table(&table, function).pairs;
+        let pair = pairs
+            .iter()
+            .find(|pair| pair.first.callee_name == first && pair.second.callee_name == second)
+            .unwrap_or_else(|| panic!("{function} has the pair: {pairs:?}"));
+        assert_eq!(pair.verdict.is_eligible(), eligible, "{function}: {pair:?}");
+    }
+}
+
+/// Statements that select a shared map's entry by a key they reach another way
+/// than [`KEYED_CALLS`] do: through a reference variable that was moved, and
+/// through a struct's key set; and stores to an entry, which read the key too.
+pub(super) const KEYED_STATEMENTS: &str = r#"const letters: Array<u8, 2> =[97_u8, 98_u8];
+
+struct Request {
+  keys: KeySet;
+  count: u64;
+}
+
+fn spell(out: &Array<u8, 2>) -> result: unit writes(out) {
+  set out^[0_u64] = 98_u8;
+  return unit;
+}
+
+fn fill(keys: &KeySet) -> result: unit writes(keys) {
+  key_set_insert(keys: keys, key: &letters[0_u64..1_u64]);
+  return unit;
+}
+
+fn bump(x: &u64) -> result: unit writes(x) {
+  set x^ = 1_u64;
+  return unit;
+}
+
+fn poke(out: &u8) -> result: unit writes(out) {
+  set out^ = 98_u8;
+  return unit;
+}
+
+fn moved_key(m: &ConcurrentHashMap<u8>, a: &[u8], b: &[u8]) -> result: unit reads(a), writes(m), writes(b) contract {
+  requires 1_u64 <= a^.len;
+  requires 1_u64 <= b^.len;
+} {
+  let first = a^[0_u64];
+  let key = &a^[0_u64..1_u64];
+  set key = &b^[0_u64..1_u64];
+  poke(out: &b^[0_u64]);
+  set m^[key] = None<u8>();
+  return unit;
+}
+
+fn beside_key(m: &ConcurrentHashMap<u8>, a: &[u8], b: &[u8]) -> result: unit reads(a), writes(m), writes(b) contract {
+  requires 1_u64 <= a^.len;
+  requires 1_u64 <= b^.len;
+} {
+  let key = &a^[0_u64..1_u64];
+  poke(out: &b^[0_u64]);
+  set m^[key] = None<u8>();
+  return unit;
+}
+
+fn store_first(m: &ConcurrentHashMap<u8>, name: &Array<u8, 2>) -> result: unit writes(m), writes(name) {
+  set m^[&name^[0_u64..1_u64]] = None<u8>();
+  spell(out: name);
+  return unit;
+}
+
+fn own_keys(m: &ConcurrentHashMap<u8>, r: &Request) -> result: u64 reads(m), writes(r) {
+  fill(keys: &r^.keys);
+  let found = &m^[r^.keys];
+  return found^.len;
+}
+
+fn own_count(m: &ConcurrentHashMap<u8>, r: &Request) -> result: u64 reads(m), writes(r) {
+  bump(x: &r^.count);
+  let found = &m^[r^.keys];
+  return found^.len;
+}
+"#;
+
+/// Whether the two statements of each function of [`KEYED_STATEMENTS`] may
+/// overlap, by how each begins, under both checkers.
+pub(super) const KEYED_STATEMENT_VERDICTS: [(&str, &str, &str, bool); 5] = [
+    ("moved_key", "poke(", "set m^", false),
+    ("beside_key", "poke(", "set m^", true),
+    ("store_first", "set m^", "spell(", false),
+    ("own_keys", "fill(", "let found", false),
+    ("own_count", "bump(", "let found", true),
+];
+
+/// [PAR-1, OP-4] a statement that finds an entry reads the key's bytes or the
+/// key set through any name for them, a store as a read does.
+#[test]
+fn a_statement_reads_the_key_of_its_entry_through_every_name() {
+    let table = permission_of(KEYED_STATEMENTS.as_bytes());
+    let label = |text: &'static str| match text {
+        "set m^" => "a set statement",
+        "let found" => "a let statement",
+        call => call.trim_end_matches('('),
+    };
+    let verdicts = KEYED_STATEMENT_VERDICTS.map(|(function, first, second, _)| {
+        let pairs = &function_table(&table, function).pairs;
+        let pair = pairs
+            .iter()
+            .find(|pair| {
+                pair.first.callee_name == label(first) && pair.second.callee_name == label(second)
+            })
+            .unwrap_or_else(|| panic!("{function} has the pair: {pairs:?}"));
+        (function, first, second, pair.verdict.is_eligible())
+    });
+    assert_eq!(verdicts, KEYED_STATEMENT_VERDICTS);
+}
+
 /// [PAR-1] a run means every source-ordered pair, including nonadjacent
 /// members. The benign scalar statement reaches neither range, so the two
 /// calls and that statement form one run only when the first/third captured
@@ -3011,472 +3311,230 @@ fn a_scrutinee_call_written_first_with_independent_arms_forms_a_pair() {
     );
 }
 
-/// [WAIT-3] where the one bound spawn of `main` is joined: how many
-/// statements after it, or `None` for its block's end. The fixture binds
-/// `bound`, then runs `body` before `main` returns.
-fn bound_await(body: &str) -> Option<u32> {
-    let source = format!(
-        "fn observe(value: &u64) -> result: u64 reads(value) {{\n  return value^;\n}}\n\n\
-         fn weigh(factory: std::io::HandleFactory, directory: std::fs::DirectoryRead, weight: u64) -> result: u64 pure waits {{\n  \
-         std::fs::close_directory(factory: &factory, directory: move directory);\n  return weight;\n}}\n\n\
-         fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {{\n  \
-         let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: handles, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;\n  \
-         let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;\n  \
-         std::fs::close_directory_write(factory: &handles, directory: move cwd_write);\n  \
-         let factory = std::io::factory_share(factory: &handles);\n  \
-         let bound = spawn weigh(factory: move factory, directory: move cwd, weight: 7_u64);\n\
-         {body}\n  return std::process::exit_status(code: 0_u8);\n}}\n"
-    );
-    with_semantics(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("bound await fixture must check: {outcome:?}");
-        };
-        let main = program
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "main")
-            .expect("main");
-        let [planned] = main.waiting.context_awaits.as_slice() else {
-            panic!("one bound spawn: {:?}", main.waiting.context_awaits);
-        };
-        assert!(main.waiting.context_starts.contains(&planned.statement));
-        planned.before
-    })
+/// Statements beside a write of the key set or key bytes their references
+/// were formed under [SHARE-2], and the pairs that stay apart.
+pub(super) const KEY_SET_STATEMENTS: &str = r#"const letters: Array<u8, 2> =[97_u8, 98_u8];
+
+fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
+  return entries^.len;
 }
 
-#[test]
-fn a_bound_context_is_joined_before_the_first_statement_that_reads_it() {
-    assert_eq!(
-        bound_await("  let other = 5_u64;\n  let total = bound +wrap other;"),
-        Some(2)
-    );
-    assert_eq!(bound_await("  let copied = bound;"), Some(1));
+fn fill(keys: &KeySet) -> result: unit writes(keys) {
+  key_set_insert(keys: keys, key: &letters[0_u64..1_u64]);
+  return unit;
 }
 
-#[test]
-fn a_bound_context_is_joined_before_a_borrow_of_its_binding() {
-    assert_eq!(
-        bound_await("  let other = 5_u64;\n  let seen = observe(value: &bound);"),
-        Some(2)
-    );
+fn size(keys: &KeySet) -> result: u64 reads(keys) {
+  return keys^.len;
 }
 
-#[test]
-fn a_bound_context_is_joined_before_a_write_of_its_binding() {
-    assert_eq!(
-        bound_await("  let other = 5_u64;\n  set bound = other;"),
-        Some(2)
-    );
-}
-
-#[test]
-fn a_bound_context_is_joined_before_a_statement_that_may_leave_its_block() {
-    // The trailing `return` is the first statement after an unused binding.
-    assert_eq!(bound_await("  let other = 5_u64;"), Some(2));
-    // A loop whose body may return leaves the block on that path, so the join
-    // precedes the whole loop.
-    assert_eq!(
-        bound_await(
-            "  let other = std::text::args_count(args: &unused_args);\n  loop @spin {\n    if other > 3_u64 {\n      return std::process::exit_status(code: 1_u8);\n    }\n    break @spin;\n  }\n  let total = bound +wrap other;"
-        ),
-        Some(2)
-    );
-}
-
-#[test]
-fn a_bound_context_runs_on_through_a_compound_statement_that_names_nothing_it_holds() {
-    // [SHARE-3] the starter waits only where [WAIT-2] requires the call to
-    // have completed: a loop that neither names the binding nor leaves the
-    // block, its `break` ending the loop itself, runs alongside the context.
-    assert_eq!(
-        bound_await(
-            "  let other = 5_u64;\n  loop @spin {\n    break @spin;\n  }\n  let total = bound +wrap other;"
-        ),
-        Some(3)
-    );
-    // A statement whose footprint is not resolved, a read through a Box
-    // here, is no reason to wait when it names nothing the context holds.
-    assert_eq!(
-        bound_await(
-            "  let other = 5_u64;\n  let observed = box_new::<u64>(value: 3_u64);\n  let inner = observed.inner;\n  let total = bound +wrap inner;"
-        ),
-        Some(4)
-    );
-    // A loop whose body names the binding is joined before it.
-    assert_eq!(
-        bound_await(
-            "  let other = 5_u64;\n  loop @spin {\n    let copied = bound;\n    break @spin;\n  }"
-        ),
-        Some(2)
-    );
-}
-
-/// [WAIT-3] where the one bound spawn of `main` is joined, for a `main` body
-/// written whole: `weigh` waits and returns its argument, `guarded` waits on
-/// an atomic statement's guard, and `pair` returns two results.
-fn started_await(body: &str) -> Option<u32> {
-    let source = format!(
-        "fn weigh(weight: u64) -> result: u64 pure waits {{\n  return weight;\n}}\n\n\
-         fn guarded(cell: Shared<u64>) -> result: u64 pure waits {{\n  let seen = 0_u64;\n  \
-         atomic value = &cell when value^ != 0_u64 {{\n    set seen = value^;\n  }}\n  return seen;\n}}\n\n\
-         fn pair(value: u64) -> (low: u64, high: u64) pure {{\n  return value, value;\n}}\n\n\
-         fn main() -> status: std::process::ExitStatus pure waits {{\n{body}\n  \
-         return std::process::exit_status(code: 0_u8);\n}}\n"
-    );
-    with_semantics(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("started await fixture must check: {outcome:?}");
-        };
-        let main = program
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "main")
-            .expect("main");
-        let [planned] = main.waiting.context_awaits.as_slice() else {
-            panic!("one started let: {:?}", main.waiting.context_awaits);
-        };
-        assert!(main.waiting.context_starts.contains(&planned.statement));
-        planned.before
-    })
-}
-
-#[test]
-fn branch_end_wait_reports_point_to_their_own_closing_braces() {
-    let source = br#"fn worker() -> out: u8 pure waits {
-  return 3_u8;
-}
-
-fn choose(flag: Bool) -> out: u8 pure waits {
-  if flag {
-    let first = spawn worker();
-    invariant left: first >= 0_u8;
-  } else {
-    let second = spawn worker();
-    invariant right: second >= 0_u8;
-  }
-  return 0_u8;
-}
-
-fn main() -> status: std::process::ExitStatus pure waits {
-  let flag = True();
-  let value = choose(flag: flag);
-  return std::process::exit_status(code: value);
-}
-"#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("both trailing proofs follow their joins: {outcome:?}");
-        };
-        let choose = program
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "choose")
-            .expect("choose");
-        let plans = &choose.waiting.context_awaits;
-        assert_eq!(plans.len(), 2);
-        for (plan, end) in plans.iter().zip([9, 12]) {
-            assert_eq!(plan.before, None);
-            let report = program.data.wait_report_sources[&plan.statement].to_string();
-            assert!(
-                report.starts_with(&format!("waits at test.wf:{end}:3 ")),
-                "{report}"
-            );
-        }
-    });
-}
-
-#[test]
-fn pending_read_diagnostics_point_to_their_own_branch_end() {
-    for in_then in [true, false] {
-        let read = "    let pending = spawn worker();\n    invariant early: pending >= 0_u8;\n    let other = 1_u8;\n";
-        let sibling = "    let unrelated = 2_u8;\n";
-        let (left, right) = if in_then {
-            (read, sibling)
-        } else {
-            (sibling, read)
-        };
-        let source = format!(
-            "fn worker() -> out: u8 pure waits {{\n  return 3_u8;\n}}\n\n\
-             fn choose(flag: Bool) -> out: u8 pure waits {{\n  if flag {{\n{left}  }} else {{\n{right}  }}\n  return 0_u8;\n}}\n\n\
-             fn main() -> status: std::process::ExitStatus pure waits {{\n  let flag = True();\n  let value = choose(flag: flag);\n  return std::process::exit_status(code: value);\n}}\n"
-        );
-        with_semantics(source.as_bytes(), |outcome| {
-            let SemanticOutcome::SourceIssue { issue, .. } = outcome else {
-                panic!("expected a premature read: {outcome:?}");
-            };
-            assert_eq!(issue.rule(), SemanticRule::Inv1);
-            let SemanticIssueKind::PendingSpawnResult { binding, join, .. } = issue.kind() else {
-                panic!("expected a pending binding: {issue:?}");
-            };
-            assert_eq!(binding, "pending");
-            let end = source.find(&format!("{read}  }}")).expect("branch end") + read.len() + 2;
-            assert_eq!(join.coordinate().start().value(), end as u64);
-            assert_eq!(join.coordinate().end().value(), end as u64 + 1);
-        });
+fn seen_byte(slot: &Option<u8>) -> result: u64 reads(slot) {
+  match slot^ {
+    Some(value: byte) => {
+      return 1_u64;
     }
-}
-
-const PENDING_REFERENT: &str = r#"fn worker() -> out: u8 pure waits {
-  return 3_u8;
-}
-
-fn main() -> status: std::process::ExitStatus pure waits {
-  let pending = spawn worker();
-  invariant ready: pending >= 0_u8 {
-    use 0 times (pending^.len >= 0_u64);
+    None() => {
+      return 0_u64;
+    }
   }
-  let other = 1_u8;
-  let seen = pending;
-  return std::process::exit_status(code: seen);
+}
+
+fn spell(out: &Array<u8, 2>) -> result: unit writes(out) {
+  set out^[0_u64] = 98_u8;
+  return unit;
+}
+
+fn through_alias(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  let other = entries;
+  let count = total(entries: other);
+  fill(keys: keys);
+  return count;
+}
+
+fn read_then_write(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  let count = total(entries: entries);
+  fill(keys: keys);
+  return count;
+}
+
+fn write_then_form(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  fill(keys: keys);
+  let count = total(entries: &m^[keys^]);
+  return count;
+}
+
+fn key_bytes(m: &ConcurrentHashMap<u8>, name: &Array<u8, 2>) -> result: u64 reads(m), writes(name) {
+  spell(out: name);
+  let count = seen_byte(slot: &m^[&name^[0_u64..1_u64]]);
+  return count;
+}
+
+fn both_read(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), reads(keys) {
+  let entries = &m^[keys^];
+  let count = total(entries: entries);
+  let length = size(keys: keys);
+  return count +wrap length;
+}
+
+fn other_set(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), reads(keys), writes(other) {
+  let entries = &m^[keys^];
+  let count = total(entries: entries);
+  fill(keys: other);
+  return count;
+}
+
+fn count_of(length: &u64) -> result: u64 reads(length) {
+  return length^;
+}
+
+fn first_byte(entries: &Entries<u8>) -> result: u64 reads(entries) {
+  if 0_u64 < entries^.len {
+    return seen_byte(slot: &entries^[0_u64]);
+  }
+  return 0_u64;
+}
+
+fn callee_selects(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  let count = first_byte(entries: entries);
+  fill(keys: keys);
+  return count;
+}
+
+fn one_entry(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  if 0_u64 < entries^.len {
+    let slot = &entries^[0_u64];
+    let count = seen_byte(slot: slot);
+    fill(keys: keys);
+    return count;
+  }
+  return 0_u64;
+}
+
+fn length_only(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  let count = count_of(length: &entries^.len);
+  fill(keys: keys);
+  return count;
+}
+
+fn joined(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet, pick: Bool) -> result: u64 reads(m), reads(keys), writes(other) {
+  let entries = &m^[keys^];
+  if pick {
+    set entries = &m^[other^];
+  }
+  let count = total(entries: entries);
+  fill(keys: other);
+  return count;
+}
+
+fn joined_third(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet, third: &KeySet, pick: Bool) -> result: u64 reads(m), reads(keys), reads(other), writes(third) {
+  let entries = &m^[keys^];
+  if pick {
+    set entries = &m^[other^];
+  }
+  let count = total(entries: entries);
+  fill(keys: third);
+  return count;
+}
+
+fn rebound(m: &ConcurrentHashMap<u8>, keys: &KeySet, other: &KeySet) -> result: u64 reads(m), reads(keys), writes(other) {
+  let entries = &m^[keys^];
+  for (i in 0_u64..2_u64) {
+    set entries = &m^[other^];
+  }
+  let count = total(entries: entries);
+  fill(keys: other);
+  return count;
+}
+
+fn atomic_target(store: Shared<ConcurrentHashMap<u8>>) -> result: u64 pure waits {
+  let keys = key_set_new(capacity: 2_u64);
+  let count = 0_u64;
+  atomic entries = &store[keys] {
+    set count = total(entries: entries);
+    fill(keys: &keys);
+  }
+  return count;
 }
 "#;
 
-#[test]
-fn a_pending_referent_in_a_step_cannot_preempt_target_formation() {
-    super::assert_rule_at(PENDING_REFERENT.as_bytes(), SemanticRule::Inv1, "pending");
-}
+/// Each function of [`KEY_SET_STATEMENTS`]: what its two calls spell, their
+/// callees, and whether the two may overlap.
+pub(super) const KEY_SET_PAIRS: [(&str, &str, &str, &str, &str, bool); 13] = [
+    ("through_alias", "total(", "fill(", "total", "fill", false),
+    ("read_then_write", "total(", "fill(", "total", "fill", false),
+    ("write_then_form", "fill(", "total(", "fill", "total", false),
+    ("key_bytes", "spell(", "seen_byte(", "spell", "seen_byte", false),
+    ("callee_selects", "first_byte(", "fill(", "first_byte", "fill", false),
+    ("one_entry", "seen_byte(", "fill(", "seen_byte", "fill", false),
+    ("length_only", "count_of(", "fill(", "count_of", "fill", false),
+    ("joined", "total(", "fill(", "total", "fill", false),
+    ("rebound", "total(", "fill(", "total", "fill", false),
+    ("atomic_target", "total(", "fill(", "a set statement", "fill", false),
+    ("both_read", "total(", "size(", "total", "size", true),
+    ("joined_third", "total(", "fill(", "total", "fill", true),
+    ("other_set", "total(", "fill(", "total", "fill", true),
+];
 
+/// [PAR-1, SHARE-2] an entries reference names keys its key set holds, and a
+/// map key's bytes are read where its entry is selected: a statement that
+/// uses either conflicts with a neighbour that writes them.
 #[test]
-fn a_pending_referent_in_a_step_is_checked_after_its_multiplier() {
-    let available = PENDING_REFERENT.replace("ready: pending", "ready: 1_u8");
-    assert_rule_kind(available.as_bytes(), SemanticRule::Prf1, |kind| {
-        matches!(
-            kind,
-            SemanticIssueKind::InvalidSourceProof {
-                reason: "a use multiplier is zero",
-                ..
-            }
-        )
-    });
-    let premise = available.replace("0 times ", "");
-    assert_rule_kind(premise.as_bytes(), SemanticRule::Prf1, |kind| {
-        matches!(kind, SemanticIssueKind::PendingSpawnResult { .. })
-    });
-}
-
-#[test]
-fn a_bound_context_is_joined_before_a_break_that_leaves_its_block() {
-    // A break to the loop around the `let` leaves the block. The inner
-    // loop has no local break, so it has no following sibling [FN-1].
-    assert_eq!(
-        started_await(
-            "  loop @outer {\n    let bound = spawn weigh(weight: 7_u64);\n    loop @spin {\n      \
-             break @outer;\n    }\n  }"
-        ),
-        Some(1)
-    );
-    // A break to the loop it ends does not leave the binding's block.
-    assert_eq!(
-        started_await(
-            "  loop @outer {\n    let bound = spawn weigh(weight: 7_u64);\n    loop @spin {\n      \
-             break @spin;\n    }\n    let total = bound +wrap 1_u64;\n    break @outer;\n  }"
-        ),
-        Some(2)
-    );
-}
-
-#[test]
-fn a_bound_context_is_joined_before_a_give_that_leaves_its_block() {
-    // A `give` inside a value construct delivers to that construct.
-    assert_eq!(
-        started_await(
-            "  let bound = spawn weigh(weight: 7_u64);\n  let (low, high) = pair(value: 5_u64);\n  \
-             let picked = if low > 3_u64 {\n    give 1_u64;\n  } else {\n    give 2_u64;\n  }\n  \
-             let total = bound +wrap picked;"
-        ),
-        Some(3)
-    );
-    // A `give` of the arm the `let` stands in leaves its block.
-    assert_eq!(
-        started_await(
-            "  let (low, high) = pair(value: 5_u64);\n  let picked = if low > 3_u64 {\n    \
-             let bound = spawn weigh(weight: 7_u64);\n    let other = 2_u64;\n    give other;\n  \
-             } else {\n    give 2_u64;\n  }\n  let total = picked +wrap 1_u64;"
-        ),
-        Some(2)
-    );
-}
-
-#[test]
-fn a_bound_context_is_joined_before_an_atomic_statement_or_match_that_names_it() {
-    let prefix = "  let cell = shared_new::<u64>(value: 0_u64);\n  \
-                  let bound = spawn weigh(weight: 7_u64);\n";
-    // The block names the binding.
-    assert_eq!(
-        started_await(&format!(
-            "{prefix}  atomic value = &cell {{\n    set value^ = bound;\n  }}"
-        )),
-        Some(1)
-    );
-    // The guard names it.
-    assert_eq!(
-        started_await(&format!(
-            "{prefix}  atomic value = &cell when value^ < bound {{\n    set value^ = 3_u64;\n  }}"
-        )),
-        Some(1)
-    );
-    // Neither does: the statement proceeds alongside the context.
-    assert_eq!(
-        started_await(&format!(
-            "{prefix}  atomic value = &cell {{\n    set value^ = 3_u64;\n  }}\n  let total = bound +wrap 1_u64;"
-        )),
-        Some(2)
-    );
-    // A match arm's body names it.
-    assert_eq!(
-        started_await(&format!(
-            "{prefix}  let (low, high) = pair(value: 5_u64);\n  if low > 3_u64 {{\n    let copied = bound;\n  }}"
-        )),
-        Some(2)
-    );
-    // A match arm's body that does not name it proceeds alongside.
-    assert_eq!(
-        started_await(&format!(
-            "{prefix}  let (low, high) = pair(value: 5_u64);\n  if low > 3_u64 {{\n    let copied = low;\n  }}\n  \
-             let total = bound +wrap 1_u64;"
-        )),
-        Some(3)
-    );
-}
-
-#[test]
-fn a_bound_context_is_joined_before_a_loop_bound_or_scrutinee_that_names_it() {
-    let prefix = "  let bound = spawn weigh(weight: 7_u64);\n  let limit = 5_u64;\n";
-    // A `for` bound names the binding.
-    assert_eq!(
-        started_await(&format!(
-            "{prefix}  for @count (index in 0_u64..bound) {{\n    let copied = index;\n  }}"
-        )),
-        Some(2)
-    );
-    // A `for` whose bounds and body do not name it proceeds alongside.
-    assert_eq!(
-        started_await(&format!(
-            "{prefix}  for @count (index in 0_u64..limit) {{\n    let copied = index;\n  }}\n  \
-             let total = bound +wrap 1_u64;"
-        )),
-        Some(3)
-    );
-    // A value `if` whose condition names it.
-    assert_eq!(
-        started_await(&format!(
-            "{prefix}  let picked = if bound > 3_u64 {{\n    give 1_u64;\n  }} else {{\n    give 2_u64;\n  }}"
-        )),
-        Some(2)
-    );
-}
-
-#[test]
-fn a_bound_spawn_that_waits_for_a_guard_is_joined_at_first_use() {
-    assert_eq!(
-        started_await(
-            "  let cell = shared_new::<u64>(value: 0_u64);\n  \
-             let other = shared_share::<u64>(shared: &cell);\n  let seen = spawn guarded(cell: move other);\n  \
-             atomic value = &cell {\n    set value^ = 3_u64;\n  }\n  let total = seen +wrap 1_u64;"
-        ),
-        Some(2)
-    );
-}
-
-#[test]
-fn a_bound_spawn_runs_on_through_a_destructuring_let_that_names_nothing() {
-    // The permission judgment does not classify a statement that binds a
-    // result list, and the plan once joined before one whatever it named.
-    assert_eq!(
-        started_await(
-            "  let bound = spawn weigh(weight: 7_u64);\n  let (low, high) = pair(value: 3_u64);\n  \
-             let total = bound +wrap low;"
-        ),
-        Some(2)
-    );
-    assert_eq!(
-        started_await(
-            "  let bound = spawn weigh(weight: 7_u64);\n  let (low, high) = pair(value: bound);\n  \
-             let total = low +wrap high;"
-        ),
-        Some(1)
-    );
-}
-
-/// [WAIT-2] how many statements of `main` and of `relay` start a context
-/// when neither spawns, given the atomic statement `worker` holds.
-fn unspawned_starts(atomic: &str) -> usize {
-    let source = format!(
-        "fn worker(cell: Shared<u8>) -> result: unit pure waits {{\n  let seen = 0_u8;\n  {atomic}\n  return unit;\n}}\n\n\
-         fn relay(cell: Shared<u8>) -> result: unit pure waits {{\n  worker(cell: move cell);\n  return unit;\n}}\n\n\
-         fn main() -> status: std::process::ExitStatus pure waits {{\n  \
-         let cell = shared_new::<u8>(value: 1_u8);\n  \
-         let other = shared_share::<u8>(shared: &cell);\n  \
-         relay(cell: move other);\n  \
-         return std::process::exit_status(code: 0_u8);\n}}\n"
-    );
-    with_semantics(source.as_bytes(), |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("unspawned fixture must check: {outcome:?}");
+fn a_statement_reads_the_key_sets_and_key_bytes_its_references_need() {
+    let table = permission_of(KEY_SET_STATEMENTS.as_bytes());
+    let verdicts = KEY_SET_PAIRS.map(|(function, _, _, first, second, _)| {
+        let verdict = match &pair_of(&table, function, first, second).verdict {
+            PermissionVerdict::PermittedEligible => "granted",
+            PermissionVerdict::Denied(Denial::Footprint { .. }) => "overlaps",
+            _ => "denied otherwise",
         };
-        program
-            .data
-            .functions
-            .iter()
-            .filter(|function| function.name == "main" || function.name == "relay")
-            .map(|function| function.waiting.context_starts.len())
-            .sum()
-    })
+        (function, verdict)
+    });
+    let expected = KEY_SET_PAIRS.map(|(function, .., granted)| (function, if granted { "granted" } else { "overlaps" }));
+    assert_eq!(verdicts, expected);
 }
 
+/// [PAR-1, OWN-7, SHARE-2] two key sets may hold one key at different
+/// positions, so positions separate entries only within one selection.
 #[test]
-fn a_call_that_is_not_spawned_starts_no_context_whatever_its_callee_holds() {
-    // A call that is not spawned executes in its caller's context [WAIT-2],
-    // even when its callee reaches an atomic statement that waits for a
-    // guard; an earlier compiler started such a call as a context.
-    assert_eq!(
-        unspawned_starts("atomic value = &cell when value^ != 0_u8 {\n    set seen = value^;\n  }"),
-        0
-    );
-    assert_eq!(
-        unspawned_starts("atomic value = &cell {\n    set seen = value^;\n  }"),
-        0
-    );
+fn positions_separate_the_entries_of_one_key_set_selection_only() {
+    let source = br#"fn put(slot: &Option<u8>) -> result: unit writes(slot) {
+  set slot^ = Some<u8>(value: 1_u8);
+  return unit;
 }
 
-#[test]
-fn a_bound_context_unused_in_its_block_is_joined_at_the_block_end() {
-    let source = br#"fn weigh(factory: std::io::HandleFactory, directory: std::fs::DirectoryRead, weight: u64) -> result: u64 pure waits {
-  std::fs::close_directory(factory: &factory, directory: move directory);
-  return weight;
-}
-
-fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
-  let std::process::Inputs(args: unused_args, drivers: unused_driver_count, cwd: cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: handles, stdin: unused_stdin, clock: unused_clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
-  let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
-  std::fs::close_directory_write(factory: &handles, directory: move cwd_write);
-  let factory = std::io::factory_share(factory: &handles);
-  let flag = std::text::args_count(args: &unused_args);
-  if flag == 1_u64 {
-    let bound = spawn weigh(factory: move factory, directory: move cwd, weight: 7_u64);
-    let other = 5_u64;
-  } else {
-    let unspawned = weigh(factory: move factory, directory: move cwd, weight: 1_u64);
+fn two_sets(m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet) -> result: unit reads(first), reads(second), writes(m) {
+  let left = &m^[first^];
+  let right = &m^[second^];
+  if 0_u64 < left^.len {
+    if 1_u64 < right^.len {
+      put(slot: &left^[0_u64]);
+      put(slot: &right^[1_u64]);
+    }
   }
-  return std::process::exit_status(code: 0_u8);
+  return unit;
+}
+
+fn one_set(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: unit reads(keys), writes(m) {
+  let entries = &m^[keys^];
+  if 1_u64 < entries^.len {
+    put(slot: &entries^[0_u64]);
+    put(slot: &entries^[1_u64]);
+  }
+  return unit;
 }
 "#;
-    with_semantics(source, |outcome| {
-        let SemanticOutcome::Complete(program) = outcome else {
-            panic!("fixture must check: {outcome:?}");
-        };
-        let main = program
-            .data
-            .functions
-            .iter()
-            .find(|function| function.name == "main")
-            .expect("main");
-        let [planned] = main.waiting.context_awaits.as_slice() else {
-            panic!("one bound spawn: {:?}", main.waiting.context_awaits);
-        };
-        assert_eq!(planned.before, None);
-    });
+    let table = permission_of(source);
+    assert_eq!(
+        pair_of(&table, "one_set", "put", "put").verdict,
+        PermissionVerdict::PermittedEligible
+    );
+    assert!(matches!(
+        denial(pair_of(&table, "two_sets", "put", "put"), 1),
+        Denial::Footprint { .. }
+    ));
 }

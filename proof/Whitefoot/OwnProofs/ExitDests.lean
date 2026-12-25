@@ -15,6 +15,8 @@ at the end of the row.
 -/
 
 namespace Kernel
+
+variable {kw : KeyWidths}
 namespace Dests
 
 open BinderSet
@@ -27,6 +29,7 @@ def ResultEv (e : Ev Ty) (y : String) : Prop :=
   (∃ f args ws, e = .call f args ws (some y) false) ∨ (∃ src t, e = .share y src t) ∨
     (∃ g, e = .handle y g) ∨ e = .joinOne y
 
+omit [DecidableEq Ty] in
 theorem ResultEv.valueWrites {e : Ev Ty} {y : String} (he : ResultEv e y) : y ∈ e.valueWrites := by
   rcases he with ⟨f, args, ws, rfl⟩ | ⟨src, t, rfl⟩ | ⟨g, rfl⟩ | rfl <;> simp [Ev.valueWrites]
 
@@ -101,6 +104,7 @@ theorem dest_shape {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     · contradiction
   all_goals simp [Control.pendingDest] at hq
 
+omit [DecidableEq Ty] in
 /-- A node whose last event is no transfer and whose other events end no step makes
 no self transfer. -/
 theorem not_transfers_of_last {node : Node Ty} {e : Ev Ty}
@@ -128,7 +132,7 @@ theorem not_transfers_of_last {node : Node Ty} {e : Ev Ty}
 
 theorem nodeAccessesFrom_mem_of (c : Ctx Ty) :
     ∀ (evs : List (Ev Ty)) (k : Nat) (st : AState Ty) (e : Ev Ty), e ∈ evs →
-      ∃ k' st', ∀ sa ∈ evAccesses c st' k' e, sa ∈ nodeAccessesFrom c k st evs
+      ∃ k' st', ∀ sa ∈ evAccesses kw c st' k' e, sa ∈ nodeAccessesFrom kw c k st evs
   | [], _, _, _, h => by cases h
   | e' :: es, k, st, e, h => by
     rcases List.mem_cons.mp h with rfl | h
@@ -143,11 +147,12 @@ update's. -/
 theorem take_access (c : Ctx Ty) (a0 : AState Ty) {evs : List (Ev Ty)} {p : RPlace Ty} {g : Nat}
     {actual : List (Arg Ty)} {ws : List (RPlace Ty)}
     (hl : evs.getLast? = some (.update p g actual ws)) (htc : targetConsumed c p = true) :
-    ∃ sa ∈ nodeAccesses c a0 evs, sa.updateTarget = true ∧ sa.kind = .consume := by
+    ∃ sa ∈ nodeAccesses kw c a0 evs, sa.updateTarget = true ∧ sa.kind = .consume := by
   obtain ⟨k', st', hk⟩ := nodeAccessesFrom_mem_of c evs 0 a0 _ (Ev.mem_of_getLast? hl)
-  refine ⟨⟨.consume, resolve st' p, true, some p⟩, hk _ ?_, rfl, rfl⟩
+  refine ⟨⟨.consume, resolve st' p, true, some p, none⟩, hk _ ?_, rfl, rfl⟩
   simp [evAccesses, htc]
 
+omit [DecidableEq Ty] in
 theorem accessesMatch_partner {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
     {dests : List Place} {as : List Access} :
     ∀ {ss : List (SAccess Ty)} {before : Nat → Option Store},

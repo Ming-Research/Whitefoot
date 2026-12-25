@@ -36,7 +36,7 @@ open Kernel
 /-- The views of the run of a source's two calls of `main`, at index 2 and 3
 of its body. -/
 def callViews (src : Source) : Option (List (Member SitePlace × Bool)) :=
-  Site.members overlapCaseParams src { fn := "main", first := [2], count := 2 }
+  SourceSite.members overlapCaseParams src { fn := "main", first := [2], count := 2 }
 
 /-- A binding of `main` by its source name and the index of its `let`. -/
 def boundAt (x : String) (i : Nat) : Option SitePlace := some ⟨.binding (binderName x [i]), []⟩
@@ -72,6 +72,60 @@ def operandReadViews : List (List (FootAccess SitePlace) × Bool) :=
 -- scalar.
 #guard (callViews overlapCaseSource).all fun ms =>
   ms.all fun (x, _) => !x.mayWait && !x.leaves && x.calls.isEmpty
+
+/-! ## A reference passed on may depend on key sets -/
+
+/-- A call that passes the reference `argument` to a function whose effect
+row is `row`, beside a call that writes `left`. -/
+def passedReference (argument row : String) : Source :=
+  readSource (.node "program" (judgedItems (linesBytes [
+    "fn peek(slot: &u64) -> result: unit " ++ row ++ " {",
+    "  return unit;",
+    "}",
+    "",
+    "fn store(slot: &u64, value: u64) -> result: unit writes(slot) {",
+    "  set slot^ = value;",
+    "  return unit;",
+    "}",
+    "",
+    "fn main() -> status: std::process::ExitStatus pure {",
+    "  let left = 0_u64;",
+    "  let right = 0_u64;",
+    "  let named = &right;",
+    "  peek(slot: " ++ argument ++ ");",
+    "  store(slot: &left, value: 5_u64);",
+    "  return std::process::exit_status(code: 0_u8);",
+    "}"])))
+
+-- The callee declares no access, so only the read of what the reference may
+-- depend on refuses the overlap [PAR-1]; a borrow of a binding with no step
+-- depends on no key set, and its pair is a site.
+#guard sitesOf overlapCaseParams (passedReference "named" "pure") == []
+#guard sitesOf overlapCaseParams (passedReference "&right" "pure") ==
+  [{ fn := "main", first := [3], count := 2 }]
+
+/-! ## A call that writes a shared handle is no member -/
+
+/-- Two adjacent calls that write two bindings through a parameter of the
+reference type to `held`. -/
+def writesThrough (held : String) : Source :=
+  readSource (.node "program" (judgedItems (linesBytes [
+    "fn renew(slot: &" ++ held ++ ") -> result: unit writes(slot) {",
+    "  return unit;",
+    "}",
+    "",
+    "fn main() -> status: std::process::ExitStatus pure {",
+    "  let left = 0_u64;",
+    "  let right = 0_u64;",
+    "  renew(slot: &left);",
+    "  renew(slot: &right);",
+    "  return std::process::exit_status(code: 0_u8);",
+    "}"])))
+
+-- The writes are of two bindings, so only the type of what they write
+-- refuses the second source's calls [PAR-1].
+#guard sitesOf overlapCaseParams (writesThrough "u64") == [{ fn := "main", first := [2], count := 2 }]
+#guard sitesOf overlapCaseParams (writesThrough "Shared<u64>") == []
 
 /-! ## A site forced onto a control gives another result -/
 

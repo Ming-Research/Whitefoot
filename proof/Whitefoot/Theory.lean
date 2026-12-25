@@ -7,8 +7,9 @@ Whether a set of literals is contradictory: its equalities solved over the
 integers and written one to one over free integer parameters, two reads of
 one version along one path whose subscripts agree at every solution made one
 value (and, by an unchanged atom [MSR-3], two reads below its two sides along
-one rest of the path), and six contradiction tests, the last by
-Fourier-Motzkin elimination of the inequalities tightened over the integers.
+one rest of the path), and seven contradiction tests, the last by
+Fourier-Motzkin elimination of the inequalities tightened over the integers
+and made strict where their end values are excluded.
 
 Every order the step could choose is a parameter (`TheoryChoice`): which
 equality, or which pair of reads ready to be made one value, is solved next,
@@ -112,7 +113,7 @@ def Sol.params (s : Sol) (as : List Atom) : List Atom :=
 def Affine.divExact (p : Affine) (g : Int) : Affine :=
   ⟨Int.ediv p.const g, p.coeffs.map (fun t => (t.1, Int.ediv t.2 g))⟩
 
--- spec DER-1 55ec96b00ee54fdb
+-- spec DER-1 5e8acc99c4cddf36
 /-- Solves one equality `e == 0`, written over the parameters, over the
 integers: none when it has no integer solution. With its coefficients
 divided by their greatest common divisor, which must divide its constant, an
@@ -201,7 +202,7 @@ def underRead (v : Nat) (p : List Step) (r : Read) : Option (List Step × List A
     some (r.path.drop p.length, stepDiffs (r.path.take p.length) p)
   else none
 
--- spec DER-1 0d84e0db94317d13
+-- spec DER-1 c739f5fbe79293de
 /-- The links an unchanged atom makes [MSR-3]: the read of `v` along `p` and
 the read of `v'` along `p'` are equal as whole values, so a read below the
 one and a read below the other along the same rest of the path are one
@@ -227,7 +228,7 @@ not one value yet. -/
 def Link.ready (sol : Sol) (l : Link) : Bool :=
   l.diffs.all (fun d => sol.apply d == 0) && !(sol.apply l.eq == 0)
 
--- spec DER-1 55ec96b00ee54fdb
+-- spec DER-1 5e8acc99c4cddf36
 /-- Solves the equalities and makes the reads of each ready link one value,
 an equality solved with the others, one at a time in the order `ch` picks
 among the equalities left and the links ready, until none is left; none when
@@ -274,7 +275,7 @@ def solve (ch : TheoryChoice) (reads : List Read) (ls : List Lit) : Option Sol :
 
 /-! ## Fourier-Motzkin elimination -/
 
--- spec DER-1 55ec96b00ee54fdb
+-- spec DER-1 5e8acc99c4cddf36
 /-- An inequality `e <= 0` tightened over the integers: its coefficients
 divided by their greatest common divisor `g` and its bound rounded down,
 `Σ (c/g)·x <= ⌊-const/g⌋`. -/
@@ -284,9 +285,51 @@ def tighten (e : Affine) : Affine :=
     let g : Int := (e.gcdCoeffs : Int)
     ⟨- Int.ediv (- e.const) g, e.coeffs.map (fun t => (t.1, Int.ediv t.2 g))⟩
 
+/-- The expression with `k` added to its constant. -/
+def Affine.up (p : Affine) (k : Int) : Affine := ⟨p.const + k, p.coeffs⟩
+
+/-- Whether `q` is a nonzero multiple of `r`, which names an atom. Where the
+coefficients of `r` have no common divisor, as those of a tightened bound
+have none, this is so exactly where the greatest common divisor of the
+coefficients of `q` divides its constant and `q` divided by it is `r` or
+`-r`. -/
+def Affine.multipleOf (r q : Affine) : Bool :=
+  match r.coeffs with
+  | [] => false
+  | (x, c) :: _ =>
+    let m := Int.ediv (q.coeff x) c
+    m != 0 && q == Affine.scale m r
+
+/-- The expressions the literals say are not zero, written over the
+parameters: a disequality's, and an excluded expression less each member of
+its set. -/
+def apartFrom (sol : Sol) (ls : List Lit) : List Affine :=
+  ls.flatMap (fun l => match l with
+    | .ne e => [sol.apply e]
+    | .excl e s => s.map (fun m => sol.apply e - Affine.ofConst m)
+    | _ => [])
+
+-- spec DER-1 5e8acc99c4cddf36
+/-- A tightened bound `r <= 0` made strict, as `r + 1 <= 0`, for as long as
+one of `ns`, none of which is zero, is a multiple of `r`. One that made it
+strict once is no multiple of a later bound, so each is taken at most
+once. -/
+def strictEnd (ns : List Affine) (r : Affine) : Affine :=
+  match takeNthWhere (Affine.multipleOf r) 0 ns with
+  | none => r
+  | some (_, ⟨rest, _h⟩) => strictEnd rest (r.up 1)
+termination_by ns.length
+
+-- spec DER-1 5e8acc99c4cddf36
+/-- The row of a bound `e <= 0`: written over the parameters, tightened, and
+made strict where the value it ends at is excluded. -/
+def strictRow (sol : Sol) (ls : List Lit) (e : Affine) : Affine :=
+  strictEnd (apartFrom sol ls) (tighten (sol.apply e))
+
 /-- The rows `e <= 0` with `x` eliminated: each pair of a row with a positive
 and a row with a negative coefficient of `x` combined by positive integer
-multiples so that `x` cancels. What it derives is not tightened again. -/
+multiples so that `x` cancels. What it derives is neither tightened nor made strict
+again. -/
 def elimRows (x : Atom) (rows : List Affine) : List Affine :=
   let pos := rows.filter (fun r => decide (r.coeff x > 0))
   let negs := rows.filter (fun r => decide (r.coeff x < 0))
@@ -294,7 +337,7 @@ def elimRows (x : Atom) (rows : List Affine) : List Affine :=
   dedup (rest ++ pos.foldl (fun acc p =>
     acc ++ negs.map (fun n => Affine.scale (-(n.coeff x)) p + Affine.scale (p.coeff x) n)) [])
 
--- spec DER-1 55ec96b00ee54fdb
+-- spec DER-1 5e8acc99c4cddf36
 /-- Whether the rows `e <= 0` have no rational solution: each atom of `vars`
 eliminated in the order `ch` picks, until a row says `c <= 0` with `c > 0`
 or no atom is left. -/
@@ -328,7 +371,7 @@ read at every solution. -/
 def sameRead (sol : Sol) (v : Nat) (p : List Step) (w : Nat) (q : List Step) : Bool :=
   v == w && stepsShape p q && (stepDiffs p q).all (fun d => sol.apply d == 0)
 
--- spec DER-1 0d84e0db94317d13
+-- spec DER-1 c739f5fbe79293de
 /-- Whether an unchanged atom is negated where its two reads are one read,
 or where the atom over the same two reads, in either order, is a literal. -/
 def sameClash (sol : Sol) (ls : List Lit) : Bool :=
@@ -341,15 +384,16 @@ def sameClash (sol : Sol) (ls : List Lit) : Bool :=
         | _ => false)
     | _ => false)
 
--- spec DER-1 55ec96b00ee54fdb
+-- spec DER-1 5e8acc99c4cddf36
 /-- DER-1 step 3: whether the literals are contradictory, given the reads
 of the problem. They are when the equalities and the reads made one value
 have no integer solution, the two sides of a disequality agree at every
 solution, an excluded expression is fixed by every solution to a member of
-its set, a domain atom occurs in both polarities, an unchanged atom is
-negated over two reads it holds of, or the inequalities have no rational
-solution once each is written over the parameters and tightened. A
-combination is no literal of this step: its ways are cases of step 4. -/
+its set, the expression of an exclusion's negation to a number outside it, a
+domain atom occurs in both polarities, an unchanged atom is negated over two
+reads it holds of, or the inequalities have no rational solution once each is
+written over the parameters, tightened, and made strict where its end value
+is excluded. A truth row is no literal of this step: step 2 names it. -/
 def theory (ch : TheoryChoice) (reads : List Read) (ls : List Lit) : Bool :=
   match solve ch reads ls with
   | none => true
@@ -358,9 +402,10 @@ def theory (ch : TheoryChoice) (reads : List Read) (ls : List Lit) : Bool :=
     ls.any (fun l => match l with
       | .ne e => sol.apply e == 0
       | .excl e s => (sol.apply e).isConst && s.contains (sol.apply e).const
+      | .inSet e s => (sol.apply e).isConst && !s.contains (sol.apply e).const
       | _ => false) ||
     fm ch (ls.filterMap (fun l => match l with
-      | .le e => some (tighten (sol.apply e))
+      | .le e => some (strictRow sol ls e)
       | _ => none))
 
 /-- The theory step with the first of each choice. -/

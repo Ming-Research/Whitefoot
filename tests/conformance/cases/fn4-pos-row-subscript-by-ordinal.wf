@@ -1,0 +1,28 @@
+fn clear_one(xs: &[u64], spare: u64, at: u64) -> result: unit writes(xs[at]) contract {
+  requires at < xs^.len;
+  requires spare < xs^.len;
+} {
+  set xs^[at] = 0_u64;
+  return unit;
+}
+
+fn apply<fn act(items: &[u64], other: u64, slot: u64) -> result: unit writes(items[slot]) contract {
+  requires slot < items^.len;
+  requires other < items^.len;
+}>(items: &[u64]) -> result: unit writes(items) contract {
+  requires 2_u64 <= items^.len;
+} {
+  act(items: items, other: 0_u64, slot: 1_u64);
+  return unit;
+}
+
+fn probe(xs: &[u64]) -> result: unit writes(xs) contract {
+  requires 2_u64 <= xs^.len;
+} {
+  apply::<fn clear_one>(items: xs);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

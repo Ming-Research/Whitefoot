@@ -170,7 +170,7 @@ theorem hit_eq {p : Modules.Program} (hs : SourceFormat p) (f : FileId) : hit p 
 theorem own_records (p : Modules.Program) (m : ModId) :
     (ownProgram p m).records = (p.recordsOf m).filterMap fun f => (hit p f).map (f, ·) := by
   simp only [ownProgram, ofView, ownView_of, ownOf, ScopeView.of, List.filterMap_map, List.map_map,
-    Function.comp_def, hit, List.filterMap_nil, List.append_nil]
+    Function.comp_def, erased_projection, hit, List.filterMap_nil, List.append_nil]
 
 /-- The restricted program stores the own records, then the interface
 record of each request, each the first hit of the source program erased. -/
@@ -181,7 +181,7 @@ theorem records_read (p : Modules.Program) (m : ModId) :
   rw [requested]
   unfold read
   simp only [ofView, readView, ownView_of, ownOf, ScopeView.of, List.filterMap_map, List.map_map,
-    Function.comp_def, hit]
+    Function.comp_def, erased_projection, hit]
 
 theorem entries_hit (p : Modules.Program) (m : ModId) :
     ∀ e ∈ (read p m).program.records, hit p e.1 = some e.2 := by
@@ -667,7 +667,7 @@ theorem alias_module {p : Modules.Program} {m n : ModId} {f : FileId} {a : Modul
   exact List.mem_append_left _ (List.mem_filterMap.mpr ⟨a, ha, by simp only [hh, Option.map_some]⟩)
 
 theorem ref_module {p : Modules.Program} {m n : ModId} {f : FileId} {q : Modules.Path}
-    (hq : q ∈ (p.view f).references)
+    (hq : q ∈ (p.view f).references m)
     (hx : Modules.prefixModule p m f q.root q.comps.dropLast = .module n) : n ∈ recordModules p m f := by
   unfold Modules.recordModules
   exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨q, hq, by simp only [hx]⟩)
@@ -679,9 +679,9 @@ private theorem single_none {q : Modules.Path} (hr : q.root ≠ .here) : q.singl
   | _ => rfl
 
 /-- A covered qualified use with a module domain writes its path. -/
-theorem covered_ref {f : FileId} {r : RecordView} {u : NameUse}
+theorem covered_ref {m : ModId} {f : FileId} {r : RecordView} {u : NameUse}
     (hu : SourceRecord.roleCovered f r u = true) (hr : u.path.root ≠ .here)
-    (hq : u.domain.qualifiedDomains u.admits ≠ []) : u.path ∈ r.references := by
+    (hq : u.domain.qualifiedDomains u.admits ≠ []) : u.path ∈ r.references m := by
   obtain ⟨dom, rest, he⟩ : ∃ dom rest, u.domain.qualifiedDomains u.admits = dom :: rest := by
     cases h : u.domain.qualifiedDomains u.admits with
     | nil => exact absurd h hq
@@ -1036,9 +1036,9 @@ theorem supply {p : Modules.Program} (hs : SourceFormat p) {m : ModId} (hm : m �
 
 /-- A covered lookup that succeeds is of a path written alone or of one the
 record lists. -/
-theorem covered_listed {sc : NameScope} {f : FileId} {r : RecordView} {u : NameUse} {b : Found}
+theorem covered_listed {m : ModId} {sc : NameScope} {f : FileId} {r : RecordView} {u : NameUse} {b : Found}
     (hcov : SourceRecord.roleCovered f r u = true) (hl : lookup sc u = .ok b) :
-    u.path.root = .here ∨ u.path ∈ r.references := by
+    u.path.root = .here ∨ u.path ∈ r.references m := by
   by_cases hroot : u.path.root = .here
   · exact .inl hroot
   · refine .inr (covered_ref hcov hroot fun hnil => ?_)
@@ -1051,7 +1051,7 @@ record's alias or written path names its module. -/
 theorem bundle_found_ref {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
     {v : BoundUnit} (hu : boundUnit p = .ok v) (hm : m ∈ v.modules) {f : FileId}
     (hf : f ∈ p.recordsOf m) {d : DeclView} {u : NameUse}
-    (hq : u.path.root = .here ∨ u.path ∈ (p.view f).references) {k : ModId} {name : String}
+    (hq : u.path.root = .here ∨ u.path ∈ (p.view f).references m) {k : ModId} {name : String}
     {d' : DeclView} {c : DeclClass}
     (hl : lookup (NameScope.of pr l3 p m f d) u = .ok (.target (.decl (.decl k name) d') c)) :
     k ∈ v.modules := by
@@ -1070,7 +1070,7 @@ it. -/
 theorem found_reached_ref {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
     (hs : SourceFormat p) {m : ModId} (hm : m ∈ p.unitModules) (sp : Supply p m)
     {n : ModId} {f : FileId} {d : DeclView} (hret : retained p m n f d) {u : NameUse}
-    (hq : u.path.root = .here ∨ u.path ∈ (p.view f).references) {k : ModId} {name : String}
+    (hq : u.path.root = .here ∨ u.path ∈ (p.view f).references n) {k : ModId} {name : String}
     {d' : DeclView} {c : DeclClass}
     (hl : lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl (.decl k name) d') c)) :
     k = m ∨ k ∈ (read p m).interfaces := by
@@ -1081,7 +1081,7 @@ theorem found_reached_ref {pr : Modules.Params} {l3 : L3Params} {p : Modules.Pro
     · exact .inr (hk ▸ hn)
   · have hd : k ∈ p.deps n := dep_of hmay (beq_eq_false_iff_ne.mpr hk)
     rcases hret with ⟨he, hfd⟩ | ⟨hn, _⟩
-    · rw [he] at hd hk hl
+    · rw [he] at hd hk hl hq
       right
       cases hb : p.isBundleModule m
       · exact req_plain hb (deps_reach p hd) hk
@@ -1248,7 +1248,7 @@ does. -/
 theorem path_reached {pr : Modules.Params} {p : Modules.Program}
     (hs : SourceFormat p) {m : ModId} (hm : m ∈ p.unitModules) (sp : Supply p m)
     {n : ModId} {f : FileId} {d : DeclView} (hret : retained p m n f d) {md : Modules.Domain}
-    {q : Modules.Path} (hq : q.root = .here ∨ q ∈ (p.view f).references) {k : ModId} {name : String}
+    {q : Modules.Path} (hq : q.root = .here ∨ q ∈ (p.view f).references n) {k : ModId} {name : String}
     {a : DeclView} (hp : Modules.resolvePath pr p n f md q = some (.decl (.decl k name) a)) :
     k = m ∨ k ∈ (read p m).interfaces := by
   obtain ⟨k', e, loc⟩ := Resolution.path_located hp
@@ -1260,7 +1260,7 @@ theorem path_reached {pr : Modules.Params} {p : Modules.Program}
     · exact .inr hn
   · have hd := dep_of hmay (beq_eq_false_iff_ne.mpr hk)
     rcases hret with ⟨he, hfd⟩ | ⟨hn, _⟩
-    · rw [he] at hd hk hp
+    · rw [he] at hd hk hp hq
       right
       cases hb : p.isBundleModule m
       · exact req_plain hb (deps_reach p hd) hk
@@ -1319,7 +1319,7 @@ theorem group_kept {pr : Modules.Params} {p : Modules.Program}
   refine ⟨(retained_path_reads hs sp hret).resolvePathEq (group_reads hs sp hret cov) pr .typeName,
     fun r i hp => located_kept hs sp hret (Resolution.path_located hp) fun k name e => ?_⟩
   subst e
-  have hq : path.root = .here ∨ path ∈ (p.view f).references := by
+  have hq : path.root = .here ∨ path ∈ (p.view f).references n := by
     by_cases hr : path.root = .here
     · exact .inl hr
     · exact .inr (covered_ref cov hr (group_qualified path none default))

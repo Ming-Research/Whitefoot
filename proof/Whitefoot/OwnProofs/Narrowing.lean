@@ -50,9 +50,11 @@ inductive Part (tc : TypeCells Ty) (b : Body Ty) : Body Ty → Prop
   | whole : Part tc b b
   | structural : Part tc b (b.structuralRow tc)
 
+omit [DecidableEq Ty] in
 theorem Part.params {tc : TypeCells Ty} {b part : Body Ty} (h : Part tc b part) : part.params = b.params := by
   cases h <;> rfl
 
+omit [DecidableEq Ty] in
 theorem Part.rows {tc : TypeCells Ty} {b part : Body Ty} (h : Part tc b part) {e : RowEntry}
     (he : e ∈ part.row) : e ∈ b.row := by
   cases h with
@@ -64,7 +66,7 @@ private theorem sels_none (steps : List RowStep) : rowSels steps none = none := 
   | nil => rfl
   | cons _ _ ih => exact ih
 
-private theorem has_targets {steps : List RowStep} {h : Held} {q : Place}
+theorem has_targets {steps : List RowStep} {h : Held} {q : Place}
     (hq : q ∈ ovPlaces (rowSels steps h.sel?)) : ∃ ts, h.targets = some ts := by
   cases h with
   | owned => simp [Held.sel?, sels_none, ovPlaces] at hq
@@ -87,7 +89,7 @@ theorem Within.entry (h : Within chosen b act s) (tc : TypeCells Ty) (v : Valuat
 omit [DecidableEq Ty] in
 /-- Resolution replaces only an initial dereference. Appending the row
 steps therefore extends the resolved path or the suffix of its cover. -/
-private theorem resolve_subst {a : AState Ty} {p : RPlace Ty} {l : Loc Ty}
+theorem resolve_subst {a : AState Ty} {p : RPlace Ty} {l : Loc Ty}
     (hl : l ∈ resolve a p) (path : RowPath) :
     l.extend (path.steps.map RowStep.toStepR) ∈ resolve a (path.subst p) := by
   obtain ⟨root, steps⟩ := p
@@ -112,7 +114,7 @@ private theorem resolve_subst {a : AState Ty} {p : RPlace Ty} {l : Loc Ty}
 
 /-- A captured prefix suffices for an exact path. For a cover the anchor
 stays fixed and the row steps can only descend from a captured target. -/
-private theorem extend_selection {tc : TypeCells Ty} {v : Valuation} {l : Loc Ty} {held : Held}
+theorem extend_selection {tc : TypeCells Ty} {v : Valuation} {l : Loc Ty} {held : Held}
     {ts : List Place} {steps : List RowStep} {q : Place} (ht : held.targets = some ts)
     (hl : locHolds tc v s act l ts held.base = true)
     (hq : q ∈ ovPlaces (rowSels steps held.sel?)) :
@@ -133,7 +135,7 @@ private theorem extend_selection {tc : TypeCells Ty} {v : Valuation} {l : Loc Ty
       unfold RPlace.extend
       rw [ov_conc_append, hc, hz]
       exact pre.places_subset hq
-  | cover anchor tag suf =>
+  | cover anchor tag suf _ =>
     have nd : ∀ k ∈ steps.map (RowStep.toStepR (Ty := Ty)), k ≠ .deref := by
       intro k hk
       obtain ⟨r, _, rfl⟩ := List.mem_map.mp hk
@@ -146,7 +148,7 @@ private theorem extend_selection {tc : TypeCells Ty} {v : Valuation} {l : Loc Ty
     obtain ⟨z, hz, hzy⟩ := hm
     exact ⟨z, hz, ov_covers_trans hzy hyq⟩
 
-variable {d : RowRun C P Ty}
+variable {d : RowWhole C P Ty}
 
 /-- A structural entry stays structural when a self-tail call substitutes the
 argument its parameter's temporary was prepared from. -/
@@ -225,7 +227,7 @@ private theorem prepared {part : Body Ty} (of : Part d.R.tc d.b part) (old : Wit
       have fromEntry := List.all_eq_true.mp (Bool.and_eq_true_iff.mp app).1 l member
       have fromParam : ∃ y, l.known.root = .refParam y := by
         cases l with
-        | path path | cover path _ _ => cases path with
+        | path path | cover path _ _ _ => cases path with
           | mk r steps => cases r <;> simp [Loc.fromRefParam, Loc.known] at fromEntry ⊢
       have subst := substRow_mem (cb := d.b) (off := 0) arg param (of.rows he) rfl
       rw [hw] at subst
@@ -265,7 +267,7 @@ private theorem prepared {part : Body Ty} (of : Part d.R.tc d.b part) (old : Wit
 /-- At an ordinary node a reference recorded for a reserved name was prepared
 as a self-tail argument: a source binding and an atomic statement's binding
 have source names. -/
-private theorem reserved_record (d : RowRun C P Ty) {x : String} {ts : List Place} {support : RefSupport}
+private theorem reserved_record (d : RowWhole C P Ty) {x : String} {ts : List Place} {support : RefSupport}
     (reserved : machineName x = true)
     (bind : RowEvent.refBind (.binding d.f.act x) ts support ∈ d.events) :
     transferBindMatches d.context (d.R.val d.m d.f) d.m.store d.store d.f.act d.input
@@ -287,7 +289,7 @@ private theorem reserved_record (d : RowRun C P Ty) {x : String} {ts : List Plac
 
 /-- An ordinary node prepares arguments and forms source references, so it
 records no reference for an entry name. -/
-private theorem entry_kept (d : RowRun C P Ty) (x : String) {ts : List Place} {support : RefSupport}
+private theorem entry_kept (d : RowWhole C P Ty) (x : String) {ts : List Place} {support : RefSupport}
     (bind : RowEvent.refBind (.binding d.f.act (entryName x)) ts support ∈ d.events) : False := by
   have record := reserved_record d (Creation.entry_machine x) bind
   simp only [transferBindMatches, d.last_not_transfer, Bool.false_and, Bool.or_false, beq_self_eq_true,
@@ -296,7 +298,7 @@ private theorem entry_kept (d : RowRun C P Ty) (x : String) {ts : List Place} {s
   obtain ⟨i, _, both⟩ := List.any_eq_true.mp record
   exact entry_ne_argument _ _ (beq_iff_eq.mp (Bool.and_eq_true_iff.mp both).1)
 
-private theorem ordinary (d : RowRun C P Ty) {part : Body Ty} (of : Part d.R.tc d.b part)
+private theorem ordinary (d : RowWhole C P Ty) {part : Body Ty} (of : Part d.R.tc d.b part)
     (old : Within chosen part d.f.act d.m.store) {e : RowEntry} (he : e ∈ part.row) (hw : e.cat = .writes)
     {x : String} (slot : Slot part e x) {held : Held} {ts : List Place}
     (ht : held.targets = some ts) (root : d.store.root? (.binding d.f.act x) = some held)
@@ -412,13 +414,13 @@ theorem Within.row {part : Body Ty} (of : Part R.tc b part) (old : Within chosen
   | false =>
     obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 hb
     obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hnd
-    exact ordinary
+    exact ordinary (StepRow.whole
       { R := R, m := m, strand := sid, st := st, f := f, fn := g, j := j, b := b
         node := node, input := input, output := _, store := t, events := evs, ctl := ctl
         reached := reach, running := run, point := hn, body := hb, atNode := hnd, ordinary := htr
         state := Realized.stateAt_of hb hi
         out := Realized.outAt_of (R := R) hb (pass.atNode lt).after
-        result := res } of old he hw slot ht hr bind hq
+        result := res }) of old he hw slot ht hr bind hq
   | true =>
     have formed := nodeFormed_of_programFormed reach.1.2.1 hat
     have single := SelfTransfer.singleton reach.1.2.2.2.1 hb hnd formed htr
@@ -520,14 +522,14 @@ theorem EntriesFrom.calls (reach : R.Reached m) (run : RunningFrame R.code R.env
       simp at control
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 hb
   obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hnd
-  exact (entry_kept
+  exact (entry_kept (StepRow.whole
     { R := R, m := m, strand := sid, st := st, f := f, fn := g, j := j, b := body
       node := node, input := input, output := _, store := t, events := evs
       ctl := .call entry args dests resume
       reached := reach, running := run, point := hn, body := hb, atNode := hnd, ordinary := ordinary
       state := Realized.stateAt_of hb hi
       out := Realized.outAt_of (R := R) hb (pass.atNode lt).after
-      result := res } x bind).elim
+      result := res }) x bind).elim
 
 /-! ## The frame above the original caller -/
 

@@ -245,6 +245,7 @@ difference or product of integers is a mathematical integer; its type is its
 left side's, which no rule reads beyond being an integer. -/
 def typeOf (σ : RelSetting) (tyOf : String → Option σ.Ty) : Term → Option σ.Ty
   | .lit b s _ => some (σ.int b s)
+  | .flt w _ => σ.float w
   | .name x => tyOf x
   | .entry t => typeOf σ tyOf t
   | .field t fl => (typeOf σ tyOf t).bind fun ty => (σ.field ty fl).map (·.2)
@@ -270,11 +271,11 @@ def typesOf (σ : RelSetting) (tyOf : String → Option σ.Ty) : Terms → Optio
     | _, _ => none
 end
 
--- spec REL-2 fee7e61072dbcb5d
+-- spec REL-2 b931245dc786543e
 -- spec REL-2 dcf96ead427a1ba8
 -- spec REL-2 0ec33feae4a8f0c7
 -- spec REL-2 b170446c0ce6d27a
--- spec MSR-3 3c4ed22c0a4ef3ad
+-- spec MSR-3 dec83c7aabca3485
 mutual
 /-- A read's cursor, type, and whether the entry former is on its spine.
 `atEntry` says the former encloses it. The steps inside the former apply
@@ -310,6 +311,7 @@ entry former inside an entry former is one former, as formation's form
 reads it (`Term.normAt`) [MSR-3]. -/
 def evalVal (σ : RelSetting) (f : RelFrame σ) : Term → Option Val
   | .lit _ _ z => some (.int z)
+  | .flt w b => some (.other (.float w b))
   | .name x =>
     match List.lookup x f.bound with
     | some z => some (.int z)
@@ -407,18 +409,38 @@ def evalQuery (σ : RelSetting) (f : RelFrame σ) (q : String) (tys : List σ.Ty
     | _ => none
   | _, _ => none
 
--- spec REL-1 cea59ddd6f7fbd13
+/-- The value a variant atom tests, with its type: a row's result at values,
+or what a read reads. -/
+def variantOperand (σ : RelSetting) (f : RelFrame σ) (t : Term) : Option (σ.Ty × Owned) :=
+  if t.isRow then
+    match typeOf σ f.tyOf t, evalVal σ f t with
+    | some ty, some (.other w) => some (ty, w)
+    | _, _ => none
+  else (readAt σ f false t).bind fun (c, ty, _) => c.value?.map fun w => (ty, w)
+
+/-- Whether a value holds the variant `v` of its type, by its tag, or with
+`neg` does not. -/
+def holdsVariant (σ : RelSetting) (neg : Bool) (v : String) (r : σ.Ty × Owned) : Option Bool :=
+  match σ.variants r.1 with
+  | some vs =>
+    match indexIn v vs, r.2.tag? with
+    | some n, some tag => some (if neg then tag != n else tag == n)
+    | _, _ => none
+  | none => none
+
+-- spec REL-1 e8ad10d4c785378c
 -- spec REL-1 034d5d52dedbc631
 -- spec REL-1 ae7240528ba677f2
 -- spec REL-2 c3523784ecd87684
 -- spec MSR-3 40c25f7548a22d8f
+-- spec MSR-3 f3419f87f4271e28
 /-- A relation's truth value in a frame, or `none` where a read it forms is
 not defined. A comparison compares the mathematical values of two
 integers, or, for `==` and `!=` of two values that are not integers, makes
 REL-1's value equality. A domain atom is its domain query row's value at the
 operands, the infix spelling's type argument being its left operand's type,
 and `bnot` of it is the atom of negative polarity. A variant atom compares
-the tag with V's number. `P unchanged` compares the value P selects at the
+the tag of a read's value or of a row's result with V's number. `P unchanged` compares the value P selects at the
 exit, the point's store, with the value the same selection held at entry,
 each subscript read as written. The truth rows combine truth values. The
 relation evaluates nothing: this is a function of the frame, with no store
@@ -453,16 +475,7 @@ def evalRel (σ : RelSetting) (f : RelFrame σ) : Rel → Option Bool
     match typeOf σ f.tyOf a with
     | some ty => evalQuery σ f q [ty] (.cons a (.cons b .nil))
     | none => none
-  | .isV t neg v =>
-    match readAt σ f false t with
-    | some (c, ty, _) =>
-      match σ.variants ty, c.value? with
-      | some vs, some w =>
-        match indexIn v vs, w.tag? with
-        | some n, some tag => some (if neg then tag != n else tag == n)
-        | _, _ => none
-      | _, _ => none
-    | none => none
+  | .isV t neg v => (variantOperand σ f t).bind (holdsVariant σ neg v)
   | .paired a b =>
     -- evalVal preserves every non-integer tree. Both measures and
     -- integer leaves compare by mathematical value in Owned.same, and an
@@ -492,7 +505,7 @@ def evalRel (σ : RelSetting) (f : RelFrame σ) : Rel → Option Bool
       | none => none
     | _ => none
 
--- spec REL-1 cea59ddd6f7fbd13
+-- spec REL-1 e8ad10d4c785378c
 /-- The domain atom a relation is, with its polarity: one infix `defined`
 row, or one domain query row applied to values, positive as written and
 negative under `bnot`. -/

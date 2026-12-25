@@ -275,8 +275,9 @@ program execution.
   of a ready pull request, the event of marking one ready and a manual run;
   any other push, a draft pull request's included, skips their checks, and
   marking a pull request ready reuses a successful manual run of the same
-  workflow for its head. The gate also requires the same merge base with
-  main. `gate.yml` runs the selected groups
+  workflow for its head. A push to one of the engine's trial branches
+  (`wf-try/**`) starts none of the three. The gate also requires the same
+  merge base with main. `gate.yml` runs the selected groups
   on Linux only while macOS is off (wf-gate-no-macos), and on macOS as well in
   a manual run started with `-f macos=true`, which a compiler release requires
   of its commit. Author dispatches, checked main pushes, the weekly run and releases
@@ -330,7 +331,7 @@ program execution.
   `.github/check-spec-next.py`, that workflow or its scripts for proof checking
   and cache cleanup, drafts included,
   and on such a push to `main` (both Lean models' sentence coverage, their
-  proofs, the draft model's theorem table, each model's run over the
+  proofs, the draft model's theorem check, each model's run over the
   conformance cases in its fragment, and the draft model's grammar data
   against the draft's fences and its lexical, grammar and GIVE-1 judgment of
   every case against the overlay, and the restored-cache regression with Lake
@@ -345,10 +346,10 @@ program execution.
   `measure/<name>`, and a compiler it builds is kept by
   `.github/measure-build-cache.sh`), and
   `io-bench.yml`,
-  `compute-bench.yml` and `par-default-accept.yml` on request, which are
-  experiments and never a gate. The runs of the last three on the 14900K
-  (`par-suite`, `par-default-accept`, the competitor and echo sweeps) take the
-  whole machine and start only with the owner's nod.
+  `compute-bench.yml` and `par-default-accept.yml` on request, on hosted
+  machines, which are experiments and never a gate; their seconds carry the
+  runner's noise. A comparison of a change against its base is a measurement
+  the engine runs on the NUC. Nothing is timed on the 14900K.
 - The wf-agents engine (`wf-agents.toml`) starts `fast.yml` by hand to run
   the Rust tests and conformance cases an agent names, and the `static` and
   `runtime` groups and the Lean check `proof` (the stages of `proof.yml`, run
@@ -356,17 +357,24 @@ program execution.
   line and column) when named; a request names the commit to check, so an
   earlier commit of a branch is checked by a request of its own. GitHub restores
   separate test and lint builds that `fast-state.yml` saves on each push to `main`.
-  Fast Lean checks keep successful cold or broad builds per work, Lean
-  configuration and source tree. They prefer an exact main build, then an
-  exact work build, then the newest compatible work build and finally a
-  compatible main build. Formal checks use only main's cache.
+  A Lean check, fast or formal, starts from the kept build with the least left
+  to rebuild among those of the checked commit's history, or else of main's.
+  Fast checks keep their cold or broad builds, a failed one with the modules it
+  finished, a stopped one of any size, and a passed one that started from a
+  failed one, and `proof.yml` keeps a passed build of a run on main's ref, the
+  check of a commit to merge included. Formal checks start only from builds
+  `proof.yml` kept.
   Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports
   its results as JUnit XML; each file's header says how. It also starts
   `fast.yml` with the check `static` on that commit beside them
   (`first_checks` of `[ci.full]`), and a failure of that check cancels the
-  runs still going.
+  runs still going. The engine may also start `proof.yml` early on the next
+  queued lot's commit while the lot before it is checked; that run is never a
+  pass. The lot's own check waits for it only when it was made on the same main
+  tree and on works and heads that begin what is checked, and can then start
+  from the build it kept; other early runs are cancelled.
 - Compiler releases: `compiler-release.yml`, dispatched when a downstream
   project needs a main commit that has a successful gate run with macOS jobs
   (started by `gh workflow run gate.yml --ref <branch whose tip is the commit>
@@ -394,6 +402,10 @@ on:
     branches: ['wf-try/**']
 ```
 
+A temporary workflow that runs compiled programs on Linux first runs
+`sudo sysctl -w kernel.core_pattern=core`, as the gate does: the runner's
+image pipes core dumps, which a core file limit of zero does not stop.
+
 Name the file in `run_tests`, for example `{"workflows":["tmp-example.yml"]}`.
 GitHub starts matching workflows when the engine pushes the commit to a
 trial branch covered by the filter above. The request names which results
@@ -416,7 +428,8 @@ every 30 seconds and when the command ends, with the command's user and system
 time on Linux and macOS, and stops a command after 30 minutes unless
 `WHITEFOOT_CHECK_TIMEOUT` gives another limit in seconds, and where
 `WHITEFOOT_CHECK_TIMEOUT_OVER_BUDGET` is set, as for the Lean build, no
-earlier than that many seconds past the stage's budget. It compares each
+earlier than that many seconds past the stage's budget, unless the Lean job's
+deadline comes first (`.github/proof-check.sh`). It compares each
 labeled stage with its budget in `.github/time-budgets.txt` without changing
 the command's status. For each Linux stage and CPU model, count only runs of
 that stage on that model that ended with `exit 0`. Once at least 20 such runs

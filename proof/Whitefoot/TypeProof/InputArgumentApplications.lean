@@ -67,7 +67,7 @@ theorem named_key (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m s
         by_cases hr : nm' = "Run"
         · subst hr
           simp [namedTy] at e
-        · simp [namedTy, hr] at e
+        · simp [namedTy] at e
       | _ => cases e
   | _ => trivial
 

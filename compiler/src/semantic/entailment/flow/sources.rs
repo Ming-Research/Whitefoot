@@ -16,7 +16,7 @@ use super::super::super::model::{
     BindingId, CheckedArrayRoot, CheckedConst, CheckedConversionMode, CheckedEnumType,
     CheckedExpression, CheckedIntegerOperation, CheckedMeasure, CheckedNominalKind,
     CheckedNumericType, CheckedPlaceStep, CheckedSetTarget, CheckedType, CheckedValue, IntegerType,
-    MeasuredKind, NominalId, SubscriptedTerm,
+    MeasuredKind, NominalId,
 };
 use super::super::super::places::CapturedTerm;
 use super::super::fragment_type;
@@ -1364,7 +1364,6 @@ impl Reasoning<'_, '_, '_> {
     /// or constants is no term: its identity could not tell two elements
     /// apart.
     pub(super) fn measure_operand(&mut self, value: &CheckedExpression) -> Option<TermId> {
-        let represented = |term| term == Some(SubscriptedTerm::Represented);
         let (measure, place, measured, array_length) = match value {
             CheckedExpression::ArrayMeasure {
                 measure,
@@ -1377,7 +1376,7 @@ impl Reasoning<'_, '_, '_> {
                 Some(*length),
             ),
             CheckedExpression::BufferMeasure { measure, root }
-                if represented(root.subscripted_term()) =>
+                if root.has_term_offsets() =>
             {
                 (
                     *measure,
@@ -1395,7 +1394,7 @@ impl Reasoning<'_, '_, '_> {
             // same [ENT-2] term the clause and the invariant name, so a `let`
             // over one is the ordinary [ENT-3.S6] equality a buffer's is.
             CheckedExpression::ContainerMeasure { measure, root }
-                if represented(root.subscripted_term()) =>
+                if root.has_term_offsets() =>
             {
                 return Some(self.place_measure_term(
                     *measure,
@@ -1405,7 +1404,7 @@ impl Reasoning<'_, '_, '_> {
                 ));
             }
             CheckedExpression::RangeElementMeasure { measure, place, .. }
-                if represented(place.subscripted_term()) =>
+                if place.has_term_offsets() =>
             {
                 return Some(self.place_measure_term(
                     *measure,

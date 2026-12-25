@@ -1,6 +1,7 @@
-//! The context runtime's part of [WAIT-2]'s progress promise: while every
-//! context keeps reaching a wait, a context whose wait has ended proceeds, and
-//! a program that can take no further step is stopped with a report. Cases
+//! The context runtime's part of [WAIT-2]'s progress promise: while at most as
+//! many contexts as drivers compute without reaching a wait and every atomic
+//! block ends, a context whose wait has ended proceeds, and a program that can take no further step is
+//! stopped with a report. Cases
 //! identify the prior failure they distinguish or the additional coverage
 //! they provide; the original progress witnesses are recorded in
 //! `research/investigations/io-model/CONCURRENCY-MODEL.md`, section 10.4.
@@ -116,10 +117,15 @@ fn a_context_polling_an_object_lets_the_producer_run_on_one_driver() {
 /// A reader sleeps 1 ms sixteen times and then reads a byte that arrives 20 ms
 /// after it starts reading, beside a writer that loops on atomic statements and
 /// reaches no other wait. The exit status is the largest lateness in
-/// milliseconds, and each run holds it within 4 ms plus a 40 ms allowance for
-/// a hosted runner, in three configurations (io_uring at one driver, the
-/// adapter route at one driver, and io_uring at two drivers, where the
-/// placement is whatever the run takes), eight runs each.
+/// milliseconds, and each run holds it within two handoff cycles (4 ms) plus a
+/// 40 ms allowance for a hosted runner, in three configurations (io_uring at
+/// one driver, the adapter route at one driver, and io_uring at two drivers,
+/// where the placement is whatever the run takes). At one driver the monitor
+/// asks the writer to yield after 1 ms, its next atomic statement suspends,
+/// and the driver serves its timers and its ring before it resumes anyone. A
+/// driver that served nothing after a yield would make every sleep about 64
+/// yields late, so eight runs a configuration find it;
+/// `driver_service_test.c` isolates that service pass.
 #[test]
 fn a_periodic_sleeping_reader_progresses_beside_one_busy_writer() {
     const LIMIT_MS: i32 = 4 + 40;

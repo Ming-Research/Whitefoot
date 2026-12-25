@@ -5,8 +5,7 @@ import Whitefoot.Sparse
 # The statements of part L5
 
 What the operation table's model claims of itself, each a closed `Prop`
-listed in `theorems.txt` with part L5, which marks each statement proved or
-open. A statement with no proof here belongs to a file under `OpProof/`, of
+of part L5; `lake exe theorems` says which are proved. A statement with no proof here belongs to a file under `OpProof/`, of
 the item `research/investigations/spec-redesign/LEAN-L5.md` names with the
 statements that item may take as premises. The lemmas before the proofs
 compute which rows a family has (`Op.rows`), by evaluation.
@@ -19,19 +18,19 @@ namespace Kernel
 /-- The exact error that reaches the machine for a false Domain. In
 particular, a spelling or operands that select no row give a different error. -/
 def TableDomainFailure : Prop :=
-  ∀ n sp targs vs, tableOperation n sp targs vs = .error (domainFailureText sp) ↔
+  ∀ sp targs vs, tableOperation sp targs vs = .error (domainFailureText sp) ↔
     ∃ (o : Op) (ts : List Ty), OpFamily.ofSpelling? sp = some (.op o) ∧
-      targs.mapM numTyNamed? = some ts ∧ o.apply n ts vs = none ∧ o.domainAt ts vs = some false
+      targs.mapM numTyNamed? = some ts ∧ o.apply ts vs = none ∧ o.domainAt ts vs = some false
 
 /-- Every value row is defined exactly on its Domain: at operand values of its
 Operand types its value is defined where its Domain holds and not where it
 fails, and at other values it gives none [OP-17]. -/
 def RowsDefinedOnDomain : Prop :=
-  ∀ row ∈ scalarRows, ∀ (n : NanRule) (o : Op) (targs : List Ty) (vs : List Owned),
+  ∀ row ∈ scalarRows, ∀ (o : Op) (targs : List Ty) (vs : List Owned),
     (∀ d, row.decode o targs vs = some d →
-      (row.domain o d = true → row.eval n o targs vs = some (row.valueAt n o d)) ∧
-      (row.domain o d = false → row.eval n o targs vs = none)) ∧
-    (row.decode o targs vs = none → row.eval n o targs vs = none)
+      (row.domain o d = true → row.eval o targs vs = some (row.value o d)) ∧
+      (row.domain o d = false → row.eval o targs vs = none)) ∧
+    (row.decode o targs vs = none → row.eval o targs vs = none)
 
 /-- The values of a step's operands lie in the type of each operand. -/
 def OperandsTyped (inv : Inventory) (tys : List Ty) (vs : List Owned) : Prop :=
@@ -43,10 +42,10 @@ program's own declarations (`Inventory.of`), among them the prelude's `Bool`
 and `Result`, whose values the comparisons, the domain queries and the
 checked rows give. -/
 def ResultsInResultType : Prop :=
-  ∀ (own : List (String × Decl)) (o : Op) (targs tys : List Ty) (row : ScalarRow) (rt : Ty) (n : NanRule)
+  ∀ (own : List (String × Decl)) (o : Op) (targs tys : List Ty) (row : ScalarRow) (rt : Ty)
     (vs : List Owned) (v : Owned),
     o.select? (Inventory.of own) [] targs tys = some (row, rt) → OperandsTyped (Inventory.of own) tys vs →
-      row.eval n o targs vs = some v → HasType (Inventory.of own) rt v
+      row.eval o targs vs = some v → HasType (Inventory.of own) rt v
 
 /-- The intervals a step reads contain its operands' values. -/
 def FactCtx.Admits (c : FactCtx) (vs : List Owned) : Prop :=
@@ -56,11 +55,11 @@ def FactCtx.Admits (c : FactCtx) (vs : List Owned) : Prop :=
 the application it publishes it for, at operand values in the step's intervals where the Domain holds
 [OP-17]. -/
 def ResultFactsSound : Prop :=
-  ∀ (inv : Inventory) (o : Op) (targs tys : List Ty) (row : ScalarRow) (rt : Ty) (n : NanRule)
+  ∀ (inv : Inventory) (o : Op) (targs tys : List Ty) (row : ScalarRow) (rt : Ty)
     (lay : Layouts) (c : FactCtx) (vs : List Owned) (v : Owned),
     o.select? inv [] targs tys = some (row, rt) → c.tys = tys → c.targs = targs → c.Admits vs →
-      OperandsTyped inv tys vs → row.eval n o targs vs = some v →
-        ∀ f ∈ row.stepFacts o c, f.Holds inv [] n lay (appEnv tys vs rt v)
+      OperandsTyped inv tys vs → row.eval o targs vs = some v →
+        ∀ f ∈ row.stepFacts o c, f.Holds inv [] lay (appEnv tys vs rt v)
 
 /-- Whether a list of integers takes each operand's value from that operand's
 parts. -/
@@ -105,22 +104,22 @@ def ShiftPowerBounds : Prop :=
 /-- A domain query's value is `True()` exactly where the Domain of the row it
 names holds [OP-17]. -/
 def DomainQueriesAgree : Prop :=
-  ∀ (n : NanRule) (q : Op) (targs : List Ty) (vs : List Owned), q.isQuery = true →
-    q.apply n targs vs = (q.exactOf.domainAt targs vs).map Owned.bool
+  ∀ (q : Op) (targs : List Ty) (vs : List Owned), q.isQuery = true →
+    q.apply targs vs = (q.exactOf.domainAt targs vs).map Owned.bool
 
 /-- A checked row gives `Ok(value: z)` where its exact row gives z, and an
 `Err` where that row's Domain fails [OP-17]. -/
 def CheckedRowsAgree : Prop :=
-  ∀ (n : NanRule) (q : Op) (targs : List Ty) (vs : List Owned), q.isChecked = true →
-    (∀ z, q.exactOf.apply n targs vs = some z → q.apply n targs vs = some (okValue z)) ∧
-    (q.exactOf.domainAt targs vs = some false → (q.apply n targs vs).map isErrValue = some true)
+  ∀ (q : Op) (targs : List Ty) (vs : List Owned), q.isChecked = true →
+    (∀ z, q.exactOf.apply targs vs = some z → q.apply targs vs = some (okValue z)) ∧
+    (q.exactOf.domainAt targs vs = some false → (q.apply targs vs).map isErrValue = some true)
 
 /-- `cvt.nearest` gives `cvt`'s value wherever `cvt` is defined, at a float
 Dst. -/
 def NearestAgreesWithExact : Prop :=
-  ∀ (n : NanRule) (targs : List Ty) (vs : List Owned) (s d : NumTy) (a z : Owned),
+  ∀ (targs : List Ty) (vs : List Owned) (s d : NumTy) (a z : Owned),
     decodeConv targs vs = some (s, d, a) → d.isInt = false →
-      Op.apply n .cvt targs vs = some z → Op.apply n .cvtNearest targs vs = some z
+      Op.apply .cvt targs vs = some z → Op.apply .cvtNearest targs vs = some z
 
 /-- `roundBits` computes the rounding of a finite nonzero value to the
 format, nearest with ties to even [OP-17]. -/
@@ -143,26 +142,6 @@ def FloatConversionOutsideDomainFinite : Prop :=
   ∀ (s : NumTy) (f : FloatFmt) (a : Owned), isValueOf s a = true → cvtDomain s (.float f) a = false →
     s.isInt = true ∨
       ∃ b, s = .float .f64 ∧ f = .f32 ∧ a = FloatFmt.f64.val b ∧ isNonFinite .f64 b = false
-
-/-- A row that takes the NaN rule gives, under two rules, one result or two
-NaNs of one format: the rule picks only the bits of a NaN. -/
-def NanRuleAffectsOnlyNanBits : Prop :=
-  ∀ row ∈ scalarRows, ∀ (n n' : NanRule) (o : Op) (targs : List Ty) (vs : List Owned),
-    row.eval n o targs vs = row.eval n' o targs vs ∨
-    ∃ (f : FloatFmt) (x y : Nat), row.eval n o targs vs = some (f.val x) ∧
-      row.eval n' o targs vs = some (f.val y) ∧ isNaNBits f x = true ∧ isNaNBits f y = true
-
-/-- Exactly the strict arithmetic, `fmin` and `fmax`, the four integral
-roundings and `frem` take the NaN rule, and every other value row gives the
-same result under any two rules. A window row's value takes no rule at all
-(`WindowRow.eval`). -/
-def TableFixedNanBits : Prop :=
-  (scalarRows.filter (·.readsNanRule)).map (·.ops) =
-      [[.fadd, .fsub, .fmul, .fdiv], [.fsqrt], [.ffma], [.fmin, .fmax],
-       [.ffloor, .fceil, .ftrunc, .froundeven], [.frem]] ∧
-    ∀ row ∈ scalarRows, row.readsNanRule = false →
-      ∀ (n n' : NanRule) (o : Op) (targs : List Ty) (vs : List Owned),
-        row.eval n o targs vs = row.eval n' o targs vs
 
 /-- A conversion judged at every pair its endpoints stand for: a domain atom
 the judgment derives over a constant operand holds at every such pair, and
@@ -200,7 +179,7 @@ associative and commutative, with the identity on both sides, of the type
 def IdentityLaws (inv : Inventory) (o : Op) (t : Ty) : Prop :=
   ∃ e comb, Family.ofRow inv o t = some (.op e comb) ∧ HasType inv t e ∧
     ∀ x y z, HasType inv t x → HasType inv t y → HasType inv t z →
-      (o.apply NanRule.canonical [] [x, y]).isSome = true ∧ HasType inv t (comb x y) ∧
+      (o.apply [] [x, y]).isSome = true ∧ HasType inv t (comb x y) ∧
       comb e x = x ∧ comb x e = x ∧ comb x y = comb y x ∧ comb (comb x y) z = comb x (comb y z)
 
 /-- `band`, `bor` and `bxor` at `Bool`, at a program's inventory, the
@@ -234,13 +213,13 @@ def Layouts.HeadsFollowShapes (lay : Layouts) : Prop :=
   ∀ (t : Ty) (L : WindowLayout), lay t = some L → L.head.isSome = isRingTy t
 
 /-- Whether a layout reads back each window it stores into a content it reads:
-a window whose length is at most its capacity, whose head is below a positive
-capacity, and whose head is 0 where the layout has none, stored into a
+a window whose length is at most its capacity, whose head is zero or below
+the capacity, and whose head is 0 where the layout has none, stored into a
 well-formed content, is the window the new content holds [WIN-1]. The
 machine's layout does (`machine_readsBack`). -/
 def Layouts.ReadsBack (lay : Layouts) : Prop :=
   ∀ (t : Ty) (L : WindowLayout) (w w' : Owned) (v0 v : View), lay t = some L → L.view w = some v0 →
-    v.len ≤ v.cap → (v.cap = 0 ∨ v.head < v.cap) → (L.head = none → v.head = 0) →
+    v.len ≤ v.cap → (v.head = 0 ∨ v.head < v.cap) → (L.head = none → v.head = 0) →
       L.store w v = some w' → L.view w' = some v
 
 /-- The facts of a window row hold of the windows before and after an
@@ -250,7 +229,7 @@ def WindowRowFactsSound : Prop :=
   ∀ (inv : Inventory) (lay : Layouts) (row : WindowRow) (tys : List Ty) (vs : List Owned) (res : WinResult),
     Layouts.HeadsFollowShapes lay → Layouts.ReadsBack lay → row ∈ windowRows → (row.admits tys).isSome = true →
       row.eval lay tys vs = some res →
-        ∀ r ∈ row.facts tys, relHolds inv [] NanRule.canonical lay (winEnv row tys vs res) r
+        ∀ r ∈ row.facts tys, relHolds inv [] lay (winEnv row tys vs res) r
 
 -- spec OP-11 dcabcda3d92b3b12
 /-- An exchange of a place with itself leaves every root's content unchanged,
@@ -276,6 +255,21 @@ def SubscriptInBoundsSelectsFilled : Prop :=
   ∀ (L : WindowLayout) (w : Owned) (v : View) (i : Nat), L.view w = some v → i < v.len →
     ∃ x, v.get? i = some x ∧ (v.slots[(v.head + i) % v.cap]?).join = some x
 
+/-- In every well-formed window the length and the head have the bounds their
+Measures cells state [TYPE-12, WIN-1]: each is at most the capacity, which at
+capacity zero makes the head zero. -/
+def WindowMeasuresBounded : Prop :=
+  ∀ (L : WindowLayout) (w : Owned) (v : View), L.view w = some v →
+    MeasureCell.Bounds (some v.cap) v.len v.len .lenExact ∧
+    MeasureCell.Bounds (some v.cap) v.len v.head .headBounded
+
+/-- Distinct offsets below the length of the entries a key set selects select
+the entries under distinct keys [TYPE-12, PRE-1]. Every key set the machine
+reads is valid (`KeySet.ofOwned`), so its keys are distinct. -/
+def EntryOffsetsInjective : Prop :=
+  ∀ (m : Place) (ks : Prelude.KeySet), ks.valid = true → ∀ (i j : Nat) (p : Place),
+    (Sel.entries m ks).places[i]? = some p → (Sel.entries m ks).places[j]? = some p → i = j
+
 /-- The measures a window's layout reads are its view's [OP-15]. -/
 def LayoutMeasuresAgree : Prop :=
   ∀ (L : WindowLayout) (w : Owned) (v : View), L.view w = some v →
@@ -292,8 +286,8 @@ def FreeEmptyReleasesNoElement : Prop :=
   ∀ (lay : Layouts) (tys : List Ty) (vs : List Owned) (res : WinResult),
     winFreeEmpty.eval lay tys vs = some res → res.released = []
 
--- spec OP-5 6613ebffcc03d600
-/-- Removing a test OP-5 finds redundant keeps the branch whose edge relation
+-- spec OP-5 0ac13e560b507a82
+/-- Removing a test OP-5 finds decided keeps the branch whose edge relation
 the basis decides [OP-5]. -/
 def DecidedTestRemovalKeepsFacts : Prop :=
   ∀ (c : Condition) (st : Modules.Stage) (site : String) (p : Payload) (keeps : Bool),
@@ -336,8 +330,8 @@ theorem rows_cvtNearest : Op.rows .cvtNearest = [rowCvtNearest] := rfl
 
 /-! ## Applying a family -/
 
-theorem Op.apply_single {o : Op} {row : ScalarRow} (h : o.rows = [row]) (n : NanRule) (targs : List Ty)
-    (vs : List Owned) : o.apply n targs vs = row.eval n o targs vs := by
+theorem Op.apply_single {o : Op} {row : ScalarRow} (h : o.rows = [row]) (targs : List Ty)
+    (vs : List Owned) : o.apply targs vs = row.eval o targs vs := by
   unfold Op.apply
   rw [h]
   cases hd : row.decode o targs vs <;> simp [List.find?, hd, ScalarRow.eval]
@@ -350,8 +344,8 @@ theorem Op.domainAt_single {o : Op} {row : ScalarRow} (h : o.rows = [row]) (targ
 
 /-- `cvt` at operands: the one of its six rows that the written pair's class
 selects. -/
-theorem Op.apply_cvt (n : NanRule) (targs : List Ty) (vs : List Owned) :
-    Op.apply n .cvt targs vs =
+theorem Op.apply_cvt (targs : List Ty) (vs : List Owned) :
+    Op.apply .cvt targs vs =
       (decodeConv targs vs).bind fun x =>
         if cvtDomain x.1 x.2.1 x.2.2 then some (cvtValue x.1 x.2.1 x.2.2) else none := by
   unfold Op.apply
@@ -363,7 +357,7 @@ theorem Op.apply_cvt (n : NanRule) (targs : List Ty) (vs : List Owned) :
   | some x =>
     obtain ⟨s, d, a⟩ := x
     cases hc : convClass s d <;>
-      simp [List.find?, ScalarRow.eval, ScalarRow.valueAt, rowCvtSame, rowCvtIntInt, rowCvtIntFloat,
+      simp [List.find?, ScalarRow.eval, rowCvtSame, rowCvtIntInt, rowCvtIntFloat,
         rowCvtFloatInt, rowCvtF32F64, rowCvtF64F32, cvtRow, h, hc]
 
 /-- `cvt`'s Domain at operands. -/
@@ -384,19 +378,11 @@ theorem Op.domainAt_cvt (targs : List Ty) (vs : List Owned) :
 /-! ## The proofs -/
 
 theorem rowsDefinedOnDomain : RowsDefinedOnDomain := by
-  intro row _ n o targs vs
+  intro row _ o targs vs
   refine ⟨fun d hd => ⟨fun hdom => ?_, fun hdom => ?_⟩, fun hd => ?_⟩
   · simp [ScalarRow.eval, hd, hdom]
   · simp [ScalarRow.eval, hd, hdom]
   · simp [ScalarRow.eval, hd]
-
-theorem tableFixedNanBits : TableFixedNanBits := by
-  refine ⟨by first | decide +kernel | rfl, ?_⟩
-  intro row _ h n n' o targs vs
-  unfold ScalarRow.eval ScalarRow.valueAt
-  cases hv : row.value with
-  | fixed f => rfl
-  | nanRule f => simp [ScalarRow.readsNanRule, hv] at h
 
 theorem shiftPowerBounds : ShiftPowerBounds := by
   intro t
@@ -419,97 +405,97 @@ theorem resolutionUnique : ResolutionUnique := by
           Op.mode, Op.base, Op.symbolic, ModeWord.text, WinOp.spelling]
 
 theorem domainQueriesAgree : DomainQueriesAgree := by
-  intro n q targs vs hq
+  intro q targs vs hq
   cases q <;> first | exact absurd hq (by decide) | skip
   case addDefined =>
-    show Op.apply n .addDefined targs vs = (Op.domainAt .add targs vs).map Owned.bool
+    show Op.apply .addDefined targs vs = (Op.domainAt .add targs vs).map Owned.bool
     rw [Op.apply_single rows_addDefined, Op.domainAt_single rows_add]
-    simp only [ScalarRow.eval, ScalarRow.domainAt, ScalarRow.valueAt, rowDefined2, rowAdd]
+    simp only [ScalarRow.eval, ScalarRow.domainAt, rowDefined2, rowAdd]
     cases int2? vs <;> simp [Op.exactOf]
   case subDefined =>
-    show Op.apply n .subDefined targs vs = (Op.domainAt .sub targs vs).map Owned.bool
+    show Op.apply .subDefined targs vs = (Op.domainAt .sub targs vs).map Owned.bool
     rw [Op.apply_single rows_subDefined, Op.domainAt_single rows_sub]
-    simp only [ScalarRow.eval, ScalarRow.domainAt, ScalarRow.valueAt, rowDefined2, rowSub]
+    simp only [ScalarRow.eval, ScalarRow.domainAt, rowDefined2, rowSub]
     cases int2? vs <;> simp [Op.exactOf]
   case mulDefined =>
-    show Op.apply n .mulDefined targs vs = (Op.domainAt .mul targs vs).map Owned.bool
+    show Op.apply .mulDefined targs vs = (Op.domainAt .mul targs vs).map Owned.bool
     rw [Op.apply_single rows_mulDefined, Op.domainAt_single rows_mul]
-    simp only [ScalarRow.eval, ScalarRow.domainAt, ScalarRow.valueAt, rowDefined2, rowMul]
+    simp only [ScalarRow.eval, ScalarRow.domainAt, rowDefined2, rowMul]
     cases int2? vs <;> simp [Op.exactOf]
   case divDefined =>
-    show Op.apply n .divDefined targs vs = (Op.domainAt .div targs vs).map Owned.bool
+    show Op.apply .divDefined targs vs = (Op.domainAt .div targs vs).map Owned.bool
     rw [Op.apply_single rows_divDefined, Op.domainAt_single rows_div]
-    simp only [ScalarRow.eval, ScalarRow.domainAt, ScalarRow.valueAt, rowDefined2, rowDiv]
+    simp only [ScalarRow.eval, ScalarRow.domainAt, rowDefined2, rowDiv]
     cases int2? vs <;> simp [Op.exactOf]
   case remDefined =>
-    show Op.apply n .remDefined targs vs = (Op.domainAt .rem targs vs).map Owned.bool
+    show Op.apply .remDefined targs vs = (Op.domainAt .rem targs vs).map Owned.bool
     rw [Op.apply_single rows_remDefined, Op.domainAt_single rows_rem]
-    simp only [ScalarRow.eval, ScalarRow.domainAt, ScalarRow.valueAt, rowDefined2, rowRem]
+    simp only [ScalarRow.eval, ScalarRow.domainAt, rowDefined2, rowRem]
     cases int2? vs <;> simp [Op.exactOf]
   case inegDefined =>
-    show Op.apply n .inegDefined targs vs = (Op.domainAt .ineg targs vs).map Owned.bool
+    show Op.apply .inegDefined targs vs = (Op.domainAt .ineg targs vs).map Owned.bool
     rw [Op.apply_single rows_inegDefined, Op.domainAt_single rows_ineg]
-    simp only [ScalarRow.eval, ScalarRow.domainAt, ScalarRow.valueAt, rowDefined1, rowIneg]
+    simp only [ScalarRow.eval, ScalarRow.domainAt, rowDefined1, rowIneg]
     cases sint1? vs <;> simp
   case iabsDefined =>
-    show Op.apply n .iabsDefined targs vs = (Op.domainAt .iabs targs vs).map Owned.bool
+    show Op.apply .iabsDefined targs vs = (Op.domainAt .iabs targs vs).map Owned.bool
     rw [Op.apply_single rows_iabsDefined, Op.domainAt_single rows_iabs]
-    simp only [ScalarRow.eval, ScalarRow.domainAt, ScalarRow.valueAt, rowDefined1, rowIabs]
+    simp only [ScalarRow.eval, ScalarRow.domainAt, rowDefined1, rowIabs]
     cases sint1? vs <;> simp
   case ishlDefined =>
-    show Op.apply n .ishlDefined targs vs = (Op.domainAt .ishl targs vs).map Owned.bool
+    show Op.apply .ishlDefined targs vs = (Op.domainAt .ishl targs vs).map Owned.bool
     rw [Op.apply_single rows_ishlDefined, Op.domainAt_single rows_ishl]
-    simp only [ScalarRow.eval, ScalarRow.domainAt, ScalarRow.valueAt, rowDefinedShift, rowIshl]
+    simp only [ScalarRow.eval, ScalarRow.domainAt, rowDefinedShift, rowIshl]
     cases intShift? vs <;> simp
   case ishrDefined =>
-    show Op.apply n .ishrDefined targs vs = (Op.domainAt .ishr targs vs).map Owned.bool
+    show Op.apply .ishrDefined targs vs = (Op.domainAt .ishr targs vs).map Owned.bool
     rw [Op.apply_single rows_ishrDefined, Op.domainAt_single rows_ishr]
-    simp only [ScalarRow.eval, ScalarRow.domainAt, ScalarRow.valueAt, rowDefinedShift, rowIshr]
+    simp only [ScalarRow.eval, ScalarRow.domainAt, rowDefinedShift, rowIshr]
     cases intShift? vs <;> simp
   case cvtDefined =>
-    show Op.apply n .cvtDefined targs vs = (Op.domainAt .cvt targs vs).map Owned.bool
+    show Op.apply .cvtDefined targs vs = (Op.domainAt .cvt targs vs).map Owned.bool
     rw [Op.apply_single rows_cvtDefined, Op.domainAt_cvt]
-    simp only [ScalarRow.eval, ScalarRow.valueAt, rowCvtDefined]
+    simp only [ScalarRow.eval, rowCvtDefined]
     cases decodeConv targs vs <;> simp
 
 theorem checkedRowsAgree : CheckedRowsAgree := by
-  intro n q targs vs hq
+  intro q targs vs hq
   cases q <;> first | exact absurd hq (by decide) | skip
   case addChecked =>
-    show (∀ z, Op.apply n .add targs vs = some z → Op.apply n .addChecked targs vs = some (okValue z)) ∧
-      (Op.domainAt .add targs vs = some false → (Op.apply n .addChecked targs vs).map isErrValue = some true)
+    show (∀ z, Op.apply .add targs vs = some z → Op.apply .addChecked targs vs = some (okValue z)) ∧
+      (Op.domainAt .add targs vs = some false → (Op.apply .addChecked targs vs).map isErrValue = some true)
     rw [Op.apply_single rows_addChecked, Op.apply_single rows_add, Op.domainAt_single rows_add]
-    simp only [ScalarRow.eval, ScalarRow.domainAt, ScalarRow.valueAt, rowChecked3, rowAdd]
+    simp only [ScalarRow.eval, ScalarRow.domainAt, rowChecked3, rowAdd]
     cases int2? vs with
     | none => simp
     | some d =>
       by_cases h : exactDomain .add d.1 d.2.1 d.2.2 = true <;>
         simp [Op.exactOf, h, isErrValue, errValue, okValue]
   case subChecked =>
-    show (∀ z, Op.apply n .sub targs vs = some z → Op.apply n .subChecked targs vs = some (okValue z)) ∧
-      (Op.domainAt .sub targs vs = some false → (Op.apply n .subChecked targs vs).map isErrValue = some true)
+    show (∀ z, Op.apply .sub targs vs = some z → Op.apply .subChecked targs vs = some (okValue z)) ∧
+      (Op.domainAt .sub targs vs = some false → (Op.apply .subChecked targs vs).map isErrValue = some true)
     rw [Op.apply_single rows_subChecked, Op.apply_single rows_sub, Op.domainAt_single rows_sub]
-    simp only [ScalarRow.eval, ScalarRow.domainAt, ScalarRow.valueAt, rowChecked3, rowSub]
+    simp only [ScalarRow.eval, ScalarRow.domainAt, rowChecked3, rowSub]
     cases int2? vs with
     | none => simp
     | some d =>
       by_cases h : exactDomain .sub d.1 d.2.1 d.2.2 = true <;>
         simp [Op.exactOf, h, isErrValue, errValue, okValue]
   case mulChecked =>
-    show (∀ z, Op.apply n .mul targs vs = some z → Op.apply n .mulChecked targs vs = some (okValue z)) ∧
-      (Op.domainAt .mul targs vs = some false → (Op.apply n .mulChecked targs vs).map isErrValue = some true)
+    show (∀ z, Op.apply .mul targs vs = some z → Op.apply .mulChecked targs vs = some (okValue z)) ∧
+      (Op.domainAt .mul targs vs = some false → (Op.apply .mulChecked targs vs).map isErrValue = some true)
     rw [Op.apply_single rows_mulChecked, Op.apply_single rows_mul, Op.domainAt_single rows_mul]
-    simp only [ScalarRow.eval, ScalarRow.domainAt, ScalarRow.valueAt, rowChecked3, rowMul]
+    simp only [ScalarRow.eval, ScalarRow.domainAt, rowChecked3, rowMul]
     cases int2? vs with
     | none => simp
     | some d =>
       by_cases h : exactDomain .mul d.1 d.2.1 d.2.2 = true <;>
         simp [Op.exactOf, h, isErrValue, errValue, okValue]
   case divChecked =>
-    show (∀ z, Op.apply n .div targs vs = some z → Op.apply n .divChecked targs vs = some (okValue z)) ∧
-      (Op.domainAt .div targs vs = some false → (Op.apply n .divChecked targs vs).map isErrValue = some true)
+    show (∀ z, Op.apply .div targs vs = some z → Op.apply .divChecked targs vs = some (okValue z)) ∧
+      (Op.domainAt .div targs vs = some false → (Op.apply .divChecked targs vs).map isErrValue = some true)
     rw [Op.apply_single rows_divChecked, Op.apply_single rows_div, Op.domainAt_single rows_div]
-    simp only [ScalarRow.eval, ScalarRow.domainAt, ScalarRow.valueAt, rowCheckedDiv, rowDiv]
+    simp only [ScalarRow.eval, ScalarRow.domainAt, rowCheckedDiv, rowDiv]
     cases int2? vs with
     | none => simp
     | some d =>
@@ -522,10 +508,10 @@ theorem checkedRowsAgree : CheckedRowsAgree := by
         · simp [hb, isErrValue, errValue, exactDomain, divDomain]
         · simp [Op.exactOf, h, hb, isErrValue, errValue]
   case remChecked =>
-    show (∀ z, Op.apply n .rem targs vs = some z → Op.apply n .remChecked targs vs = some (okValue z)) ∧
-      (Op.domainAt .rem targs vs = some false → (Op.apply n .remChecked targs vs).map isErrValue = some true)
+    show (∀ z, Op.apply .rem targs vs = some z → Op.apply .remChecked targs vs = some (okValue z)) ∧
+      (Op.domainAt .rem targs vs = some false → (Op.apply .remChecked targs vs).map isErrValue = some true)
     rw [Op.apply_single rows_remChecked, Op.apply_single rows_rem, Op.domainAt_single rows_rem]
-    simp only [ScalarRow.eval, ScalarRow.domainAt, ScalarRow.valueAt, rowCheckedDiv, rowRem]
+    simp only [ScalarRow.eval, ScalarRow.domainAt, rowCheckedDiv, rowRem]
     cases int2? vs with
     | none => simp
     | some d =>
@@ -538,38 +524,38 @@ theorem checkedRowsAgree : CheckedRowsAgree := by
         · simp [hb, isErrValue, errValue, exactDomain, divDomain]
         · simp [Op.exactOf, h, hb, isErrValue, errValue]
   case inegChecked =>
-    show (∀ z, Op.apply n .ineg targs vs = some z → Op.apply n .inegChecked targs vs = some (okValue z)) ∧
-      (Op.domainAt .ineg targs vs = some false → (Op.apply n .inegChecked targs vs).map isErrValue = some true)
+    show (∀ z, Op.apply .ineg targs vs = some z → Op.apply .inegChecked targs vs = some (okValue z)) ∧
+      (Op.domainAt .ineg targs vs = some false → (Op.apply .inegChecked targs vs).map isErrValue = some true)
     rw [Op.apply_single rows_inegChecked, Op.apply_single rows_ineg, Op.domainAt_single rows_ineg]
-    simp only [ScalarRow.eval, ScalarRow.domainAt, ScalarRow.valueAt, rowChecked1, rowIneg]
+    simp only [ScalarRow.eval, ScalarRow.domainAt, rowChecked1, rowIneg]
     cases sint1? vs with
     | none => simp
     | some d =>
       by_cases h : unaryDomain d.1 d.2 = true <;> simp [Op.exactOf, h, isErrValue, errValue, okValue]
   case iabsChecked =>
-    show (∀ z, Op.apply n .iabs targs vs = some z → Op.apply n .iabsChecked targs vs = some (okValue z)) ∧
-      (Op.domainAt .iabs targs vs = some false → (Op.apply n .iabsChecked targs vs).map isErrValue = some true)
+    show (∀ z, Op.apply .iabs targs vs = some z → Op.apply .iabsChecked targs vs = some (okValue z)) ∧
+      (Op.domainAt .iabs targs vs = some false → (Op.apply .iabsChecked targs vs).map isErrValue = some true)
     rw [Op.apply_single rows_iabsChecked, Op.apply_single rows_iabs, Op.domainAt_single rows_iabs]
-    simp only [ScalarRow.eval, ScalarRow.domainAt, ScalarRow.valueAt, rowChecked1, rowIabs]
+    simp only [ScalarRow.eval, ScalarRow.domainAt, rowChecked1, rowIabs]
     cases sint1? vs with
     | none => simp
     | some d =>
       by_cases h : unaryDomain d.1 d.2 = true <;> simp [Op.exactOf, h, isErrValue, errValue, okValue]
   case cvtChecked =>
-    show (∀ z, Op.apply n .cvt targs vs = some z → Op.apply n .cvtChecked targs vs = some (okValue z)) ∧
-      (Op.domainAt .cvt targs vs = some false → (Op.apply n .cvtChecked targs vs).map isErrValue = some true)
+    show (∀ z, Op.apply .cvt targs vs = some z → Op.apply .cvtChecked targs vs = some (okValue z)) ∧
+      (Op.domainAt .cvt targs vs = some false → (Op.apply .cvtChecked targs vs).map isErrValue = some true)
     rw [Op.apply_cvt, Op.domainAt_cvt, Op.apply_single rows_cvtChecked]
-    simp only [ScalarRow.eval, ScalarRow.valueAt, rowCvtChecked]
+    simp only [ScalarRow.eval, rowCvtChecked]
     cases decodeConv targs vs with
     | none => simp
     | some x =>
       by_cases h : cvtDomain x.1 x.2.1 x.2.2 = true <;> simp [h, isErrValue, errValue, okValue]
 
 theorem nearestAgreesWithExact : NearestAgreesWithExact := by
-  intro n targs vs s d a z hd hf hz
+  intro targs vs s d a z hd hf hz
   rw [Op.apply_cvt, hd] at hz
   rw [Op.apply_single rows_cvtNearest]
-  simp only [ScalarRow.eval, ScalarRow.valueAt, rowCvtNearest, hd, hf, nearestValue]
+  simp only [ScalarRow.eval, rowCvtNearest, hd, hf, nearestValue]
   by_cases hc : cvtDomain s d a = true <;> simp_all
 
 /-! ## The exchange of a place with itself -/
@@ -607,7 +593,9 @@ theorem Owned.setAt_of_at? : ∀ (rest : Path) (v : Owned) (i : Nat) (x : Owned)
           simp [Owned.setAt, Parts.set?_of_get? ps i c hg]
     case keyed s =>
       have e : s.get i = some x := by
-        cases hg : s.get i <;> simpa [Owned.at?, hg] using hx
+        cases hg : s.get i with
+        | none => simp [Owned.at?, hg] at hx
+        | some _ => simpa [Owned.at?, hg] using hx
       rw [Owned.setAt, ← e]
       exact s.set_get i
     all_goals simp [Owned.at?] at hx

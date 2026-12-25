@@ -6,6 +6,11 @@ Effect rows: what a function declares it reads and writes, how exact that declar
 An effect row is exact in both directions: an effect the body shows but the row does not declare, and one the row declares but the body does not show, are both errors.
 - rejected: an agent proposed rows as upper bounds that a padded declaration may overstate; the owner rejected it, because a row a caller cannot read exactly is not a boundary, and entries the body does not show are a place to smuggle effects.
 
+### decision segment-formation-reads-the-length-it-captures
+Forming `&s[i]` reads the segment's length `s[i].len` and forming `&s.all` reads `s.len`, in effect rows and in the overlap judgment; a direct access `s[i][j]` reads no length.
+- rejected: an agent proposed that both forms read `s.len`, as selecting a page reads `p.len`; the overseer rejected it for the owner, because a function with `writes(s[i])` that forms `&s[i]` would also have to declare `reads(s.len)`.
+- rejected: an agent proposed counting the read for overlap only and leaving it out of effect rows; the overseer rejected it for the owner, because a caller would not see the read of a callee, and a wrong permission would remain across a call.
+
 ### decision rows-only-on-reference-parameters
 An effect row is declared only on reference parameters and holds only `reads` and `writes`; a by-value argument's consumption or copy is recorded at the call from its own place.
 - rejected: an agent proposed rows over owned parameters; the owner rejected it, because a row exists to tell a caller which of its storage a callee may reach, and the fate of an owned argument is already visible where it is written.
@@ -25,6 +30,11 @@ A row lists no entry that another of its entries covers, and a covered entry is 
 - rejected: an agent proposed refusing only the same-path pair `reads(p), writes(p)`; the owner rejected it, because `reads(p.x)` and `writes(p.x)` beside `writes(p)` are just as redundant, and once a call no longer compares one argument's always-overlapping entries nothing else refuses them.
 - rejected: an agent proposed placing the rejection at the covering entry or at the whole row; the owner rejected it, because the covered entry is the one the writer deletes, so its own position with the entry that covers it locates the repair in one step.
 
+### decision row-entries-have-one-order
+In the draft `spec/next/`, a row's read entries come before its write entries, and each category's entries are in parameter order and then in the byte order of their paths.
+- rejected: an agent proposed no order within a category; the overseer rejected it for the owner, because one set of entries would have several spellings, against principle one-meaning-one-spelling.
+- rejected: an agent proposed parameter order alone, with one parameter's entries in any order; the overseer rejected it for the owner, because those entries would still have several spellings.
+
 ### decision proofs-add-no-effects
 Contracts and invariants are erased proof syntax and add no effect to a row.
 - rejected: an agent proposed letting proof statements contribute effects; the owner rejected it, because a proof-only statement that changed a row would be observable.
@@ -33,10 +43,12 @@ Contracts and invariants are erased proof syntax and add no effect to a row.
 `pure` says that a function has no state effects and promises nothing about termination.
 - rejected: an agent proposed `pure` as a promise of totality; the owner rejected it, because the language has no termination checker, and a promise the checker cannot verify would be a trusted theorem.
 
-### decision pure-licence-excludes-waiting-calls
-A `pure` call's licence to be merged with or reordered past an equal call does not cover a waiting call.
+### decision pure-licence-covers-only-repeatable-calls
+The licence to merge a `pure` call with an equal call, or reorder it past one, excludes a waiting call and, in the draft, one that reads an input of the execution or executes a starting call.
 - rejected: an agent proposed redefining `pure` to cover only state the caller can reach; the owner rejected it, because that needs a judgment of what a caller can reach, which no row expresses.
 - rejected: an agent proposed excluding waiting calls only in the backend; the owner rejected it, because the specification would then contradict itself.
+- rejected: an agent proposed also promising that a host function with an empty row gives equal results for equal arguments, so its calls stay licensed; the overseer rejected it for the owner, because every such host function must keep the promise and the Lean proof must treat it apart.
+- rejected: an agent proposed only that promise for host functions, with no condition on what a call executes; the overseer rejected it for the owner, because a function that reads a clock it takes by value could then still be merged.
 
 ### decision allocation-has-no-effect-entry
 Allocation and release carry no effect entry, no provider parameter and no effect category of their own.

@@ -6,8 +6,7 @@ import Whitefoot.OwnProofs.Store
 
 The proofs of `OverlapSound`, `SameOrDisjointSound`, `CoverSound`,
 `ContentWriteKeepsValidity` and `WindowPartsSound`, each a theorem of
-namespace `Kernel` whose type is the statement, listed in
-`Whitefoot/theorems.txt` under this file. They are facts of the judgment and
+namespace `Kernel` whose type is the statement. They are facts of the judgment and
 of concretization at one machine, and read no other block's statement.
 `OverlapSound` reads lawful subscript cells from `RealizesProgram`
 (`LawfulCells`), the state's answers from `ProvesHolds`, the references the
@@ -79,7 +78,7 @@ theorem separatedBefore_of_prefix (tc : TypeCells Ty) (pr : Query Ty → Bool) {
 on either side of the judgment, since the two are not separated before the
 shorter ends. -/
 theorem coverSound : CoverSound := by
-  intro Ty _ tc pr a t s q hroot hpre
+  intro Ty _ tc pr a t s _ q hroot hpre
   have hsep := separatedBefore_of_prefix tc pr hroot hpre
   simp [judgeLoc, hsep]
 
@@ -2259,9 +2258,9 @@ theorem ov_sep_gp (hL : LawfulSubscripts tc) {base : RPlace Ty} {o : Option Sel}
   omega
 
 theorem ov_sep_ms {o : Option Sel} {m : Nat} {b : StepR Ty}
-    (h : (if b.isSlot && decide (m < Layout.slots) then PosV.separates else PosV.overlaps) = PosV.separates) :
+    (h : (if b.isSlot && decide (m ≠ Layout.slots) then PosV.separates else PosV.overlaps) = PosV.separates) :
     ApartO (ovStep tc val st o (.measure m)) (ovStep tc val st o b) := by
-  have hc : (b.isSlot && decide (m < Layout.slots)) = true := by
+  have hc : (b.isSlot && decide (m ≠ Layout.slots)) = true := by
     split at h
     · assumption
     · cases h
@@ -2278,12 +2277,12 @@ theorem ov_sep_ms {o : Option Sel} {m : Nat} {b : StepR Ty}
       have hx' : x = q.below [m] := ov_mem_one.mp hx
       obtain ⟨k, hk⟩ := ov_one_slot_below hb hy
       rw [hx', hk]
-      exact ov_below_apart q [] [] [k] (Nat.ne_of_lt hm)
+      exact ov_below_apart q [] [] [k] hm
 
 theorem ov_sep_sm {o : Option Sel} {m : Nat} {a : StepR Ty}
-    (h : (if a.isSlot && decide (m < Layout.slots) then PosV.separates else PosV.overlaps) = PosV.separates) :
+    (h : (if a.isSlot && decide (m ≠ Layout.slots) then PosV.separates else PosV.overlaps) = PosV.separates) :
     ApartO (ovStep tc val st o a) (ovStep tc val st o (.measure m)) := by
-  have hc : (a.isSlot && decide (m < Layout.slots)) = true := by
+  have hc : (a.isSlot && decide (m ≠ Layout.slots)) = true := by
     split at h
     · assumption
     · cases h
@@ -2300,7 +2299,7 @@ theorem ov_sep_sm {o : Option Sel} {m : Nat} {a : StepR Ty}
       have hy' : y = q.below [m] := ov_mem_one.mp hy
       obtain ⟨k, hk⟩ := ov_one_slot_below ha hx
       rw [hy', hk]
-      exact ov_below_apart q [] [k] [] (Nat.ne_of_lt hm).symm
+      exact ov_below_apart q [] [k] [] (Ne.symm hm)
 
 /-- A position the judgment separates selects, from one selection whose
 elements are slots and distinct where the place is, places of which none
@@ -2793,46 +2792,148 @@ theorem ov_inv2_transparent {o₁ o₂ : Option Sel} (h : Inv2 o₁ o₂) {a b :
       exact .inl ⟨rfl, trivial⟩
   · exact .inr (.inr ⟨ov_apart_fold ha hd₁ hd₂ [a] [b], ov_step_deep hd₁ a, ov_step_deep hd₂ b⟩)
 
-/-- The judgment's walk of two step lists where it says equal or disjoint:
-each pair of machine places the two folds select is one place or does not
-overlap. -/
-theorem ov_walk2 (hwf : rangesWellFormed st = true) (r : SRoot) :
-    ∀ (as bs pa pb : List (StepR Ty)) (same : Bool),
-      judgeSteps tc pr ⟨r, pa⟩ as bs same = .sameOrDisjoint →
-      Inv2 (concretize tc val st act ⟨r, pa⟩) (concretize tc val st act ⟨r, pb⟩) →
-      EqOrApart (concretize tc val st act ⟨r, pa ++ as⟩) (concretize tc val st act ⟨r, pb ++ bs⟩) := by
+/-- Two subscripts of a map by keys, or two by key sets: from one map each
+selects slots of that map, and below a run of elements nothing. -/
+theorem ov_inv2_keyed {o₁ o₂ : Option Sel} (h : Inv2 o₁ o₂) {a b : StepR Ty} {i j : Sym}
+    (hab : (a = .key i ∧ b = .key j) ∨ (a = .keys i ∧ b = .keys j)) :
+    Inv2 (ovStep tc val st o₁ a) (ovStep tc val st o₂ b) := by
+  have key (q : Place) (k : Sym) : OneSlot q (selStep tc val st (.one q) (.key k)) := by
+    rcases ov_sel_key (tc := tc) (val := val) (st := st) q k with e | e
+    · rw [e]
+      trivial
+    · rw [e]
+      exact ⟨_, rfl⟩
+  have keys (q : Place) (k : Sym) : SlotsUnder q (selStep tc val st (.one q) (.keys k)) := by
+    rcases ov_sel_keys (tc := tc) (val := val) (st := st) q k with e | ⟨es, e, slots, _⟩
+    · rw [e]
+      trivial
+    · rw [e]
+      exact slots
+  rcases h with ⟨he, _⟩ | ⟨q₀, h₁, h₂⟩ | ⟨ha, hd₁, hd₂⟩
+  · rw [← he]
+    cases o₁ with
+    | none => exact .inl ⟨rfl, trivial⟩
+    | some s =>
+      rw [ov_step_some, ov_step_some]
+      cases s with
+      | elems b es => rcases hab with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> exact .inl ⟨rfl, trivial⟩
+      | one q =>
+        rcases hab with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · exact ov_inv2_ones (key q i) (key q j)
+        · exact .inr (.inl ⟨q, keys q i, keys q j⟩)
+  · rcases hab with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · rw [ov_under_none (a := StepR.key i) h₁ (fun _ _ => rfl),
+        ov_under_none (a := StepR.key j) h₂ (fun _ _ => rfl)]
+      exact .inl ⟨rfl, trivial⟩
+    · rw [ov_under_none (a := StepR.keys i) h₁ (fun _ _ => rfl),
+        ov_under_none (a := StepR.keys j) h₂ (fun _ _ => rfl)]
+      exact .inl ⟨rfl, trivial⟩
+  · exact .inr (.inr ⟨ov_apart_fold ha hd₁ hd₂ [a] [b], ov_step_deep hd₁ a, ov_step_deep hd₂ b⟩)
+
+/-- Two steps `sameOrIndex` admits are one step, or two index steps of one
+type or of one map. -/
+theorem ov_sameOrIndex {a b : StepR Ty} (h : a.sameOrIndex b = true) :
+    a = b ∨ (∃ t i j, (a = .index t i ∧ b = .index t j) ∨ (a = .segment t i ∧ b = .segment t j)) ∨
+      ∃ i j, (a = .key i ∧ b = .key j) ∨ (a = .keys i ∧ b = .keys j) := by
+  by_cases e : a = b
+  · exact .inl e
+  · right
+    have ne : (a == b) = false := beq_eq_false_iff_ne.mpr e
+    unfold StepR.sameOrIndex at h
+    rw [ne, Bool.false_or] at h
+    cases a with
+    | index t i =>
+      cases b with
+      | index u j =>
+        have same : (t == u) = true := h
+        have eq : t = u := beq_iff_eq.mp same
+        subst eq
+        exact .inl ⟨t, i, j, .inl ⟨rfl, rfl⟩⟩
+      | _ => exact absurd (show false = true from h) (by decide)
+    | segment t i =>
+      cases b with
+      | segment u j =>
+        have same : (t == u) = true := h
+        have eq : t = u := beq_iff_eq.mp same
+        subst eq
+        exact .inl ⟨t, i, j, .inr ⟨rfl, rfl⟩⟩
+      | _ => exact absurd (show false = true from h) (by decide)
+    | key i =>
+      cases b with
+      | key j => exact .inr ⟨i, j, .inl ⟨rfl, rfl⟩⟩
+      | _ => exact absurd (show false = true from h) (by decide)
+    | keys i =>
+      cases b with
+      | keys j => exact .inr ⟨i, j, .inr ⟨rfl, rfl⟩⟩
+      | _ => exact absurd (show false = true from h) (by decide)
+    | _ => cases b <;> exact absurd (show false = true from h) (by decide)
+
+/-- Two step lists of one length whose positions are identical or both index
+steps, from two starts `Inv2` relates: each pair of machine places the two
+folds select is one place or does not overlap. -/
+theorem ov_walk_equalFrom (hwf : rangesWellFormed st = true) :
+    ∀ (as bs : List (StepR Ty)) (o₁ o₂ : Option Sel), sameOrIndexSteps as bs = true → Inv2 o₁ o₂ →
+      EqOrApart (as.foldl (ovStep tc val st) o₁) (bs.foldl (ovStep tc val st) o₂) := by
   intro as
   induction as with
   | nil =>
-    intro bs pa pb same hj hinv
+    intro bs o₁ o₂ hs hinv
     cases bs with
-    | nil =>
-      simp only [List.append_nil]
-      exact ov_inv2_final hinv
-    | cons b bs => simp [judgeSteps] at hj
+    | nil => exact ov_inv2_final hinv
+    | cons b bs => simp [sameOrIndexSteps] at hs
   | cons a as ih =>
-    intro bs pa pb same hj hinv
+    intro bs o₁ o₂ hs hinv
     cases bs with
-    | nil => simp [judgeSteps] at hj
+    | nil => simp [sameOrIndexSteps] at hs
     | cons b bs =>
-      have ea : pa ++ a :: as = pa ++ [a] ++ as := by simp
-      have eb : pb ++ b :: bs = pb ++ [b] ++ bs := by simp
-      rw [ea, eb]
-      cases hsj : stepJudge tc pr ⟨r, pa⟩ a b with
-      | identical =>
-        have hab := ov_identical hsj
-        simp only [judgeSteps, hsj] at hj
-        refine ih bs (pa ++ [a]) (pb ++ [b]) same hj ?_
-        rw [ov_conc_snoc, ov_conc_snoc, ← hab]
+      rw [List.foldl_cons, List.foldl_cons]
+      simp only [sameOrIndexSteps, Bool.and_eq_true] at hs
+      refine ih bs _ _ hs.2 ?_
+      rcases ov_sameOrIndex hs.1 with hab | ⟨t, i, j, hshape⟩ | ⟨i, j, hshape⟩
+      · rw [← hab]
         exact ov_inv2_identical hwf hinv a
+      · exact ov_inv2_transparent hinv hshape
+      · exact ov_inv2_keyed hinv hshape
+
+/-- `ov_walk_equalFrom` for two paths of one root. -/
+theorem ov_walk_equal (hwf : rangesWellFormed st = true) (r : SRoot)
+    (as bs pa pb : List (StepR Ty)) (hs : sameOrIndexSteps as bs = true)
+    (hinv : Inv2 (concretize tc val st act ⟨r, pa⟩) (concretize tc val st act ⟨r, pb⟩)) :
+    EqOrApart (concretize tc val st act ⟨r, pa ++ as⟩) (concretize tc val st act ⟨r, pb ++ bs⟩) := by
+  rw [ov_conc_append, ov_conc_append]
+  exact ov_walk_equalFrom hwf as bs _ _ hs hinv
+
+/-- Where the judgment's walk says one place, or equal or disjoint, each
+position holds one step or two index steps. -/
+theorem ov_transparent_steps : ∀ (as bs : List (StepR Ty)) (base : RPlace Ty) (same : Bool),
+    (judgeSteps tc pr base as bs same = .same ∨ judgeSteps tc pr base as bs same = .sameOrDisjoint) →
+      sameOrIndexSteps as bs = true := by
+  intro as
+  induction as with
+  | nil =>
+    intro bs base same h
+    cases bs with
+    | nil => rfl
+    | cons b bs => simp [judgeSteps] at h
+  | cons a as ih =>
+    intro bs base same h
+    cases bs with
+    | nil => simp [judgeSteps] at h
+    | cons b bs =>
+      simp only [sameOrIndexSteps, Bool.and_eq_true]
+      cases hsj : stepJudge tc pr base a b with
+      | identical =>
+        simp only [judgeSteps, hsj] at h
+        refine ⟨?_, ih bs _ same h⟩
+        rw [← ov_identical hsj]
+        simp [StepR.sameOrIndex]
       | transparent =>
+        simp only [judgeSteps, hsj] at h
+        refine ⟨?_, ih bs _ false h⟩
         obtain ⟨t, i, j, hshape, _, _⟩ := ov_transparent hsj
-        simp only [judgeSteps, hsj] at hj
-        refine ih bs (pa ++ [a]) (pb ++ [b]) false hj ?_
-        rw [ov_conc_snoc, ov_conc_snoc]
-        exact ov_inv2_transparent hinv hshape
-      | separates => simp [judgeSteps, hsj] at hj
-      | overlaps => simp [judgeSteps, hsj] at hj
+        rcases hshape with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simp [StepR.sameOrIndex]
+      | separates => simp [judgeSteps, hsj] at h
+      | overlaps => simp [judgeSteps, hsj] at h
 
 theorem ov_same_steps : ∀ (as bs : List (StepR Ty)) (base : RPlace Ty) (same : Bool),
     judgeSteps tc pr base as bs same = .same → same = true ∧ as = bs := by
@@ -2956,7 +3057,7 @@ theorem ov_premises {C P : Type} [Code C P] {R : Realized C P Ty} {m : Machine P
     {f : Frame P} {fn j : Nat} (hr : R.runs m sr f fn j) :
     LawfulCells R.tc ∧ ∀ x, R.pr fn j x = true → x.holds R.tc (R.val m f) m.store f.act = true := by
   obtain ⟨⟨hreal, hprov, _⟩, ⟨s, hrun⟩, hnode⟩ := hr
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hcells⟩ := hreal
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hcells⟩ := hreal
   exact ⟨hcells, fun x hx => hprov m s sr f fn j hrun hnode _ (KeyVals.refl _) x hx⟩
 
 /-- The path judgment at a single frame [OWN-7]. The only facts it needs
@@ -3009,23 +3110,29 @@ theorem sameOrDisjointSound : SameOrDisjointSound := by
   intro C P Ty _ _ R m sr f fn j _ hheld p q
   simp only [heldWellFormed, Bool.and_eq_true] at hheld
   obtain ⟨_, hwf⟩ := hheld
-  constructor
+  have key : p.root = q.root → sameOrIndexSteps p.steps q.steps = true →
+      ∀ a ∈ R.places m f p, ∀ b ∈ R.places m f q, a = b ∨ a.overlaps b = false := by
+    intro hr hs a ha b hb
+    have hw := ov_walk_equal (tc := R.tc) (val := R.val m f) (act := f.act) hwf p.root
+      p.steps q.steps [] [] hs (.inl ⟨rfl, (ov_root_sibs hwf p.root).1⟩)
+    have e₁ : (⟨p.root, [] ++ p.steps⟩ : RPlace Ty) = p := rfl
+    have e₂ : (⟨p.root, [] ++ q.steps⟩ : RPlace Ty) = q := by rw [hr] <;> rfl
+    rw [e₁, e₂] at hw
+    simp only [Realized.places, ov_selPlaces] at ha hb
+    exact hw a ha b hb
+  refine ⟨?_, ?_, ?_⟩
   · intro hj
     rw [ov_judge_same hj]
-  · intro hj a ha b hb
+  · intro hj
     unfold judge at hj
     split at hj
     · rename_i hroot
-      have hr' : p.root = q.root := beq_iff_eq.mp hroot
-      have hw := ov_walk2 (val := R.val m f) (act := f.act) hwf p.root p.steps q.steps [] [] true hj
-        (.inl ⟨rfl, (ov_root_sibs hwf p.root).1⟩)
-      have e₁ : (⟨p.root, [] ++ p.steps⟩ : RPlace Ty) = p := rfl
-      have e₂ : (⟨p.root, [] ++ q.steps⟩ : RPlace Ty) = q := by rw [hr'] <;> rfl
-      rw [e₁, e₂] at hw
-      simp only [Realized.places, ov_selPlaces] at ha hb
-      exact hw a ha b hb
+      exact key (beq_iff_eq.mp hroot) (ov_transparent_steps _ _ _ _ (.inr hj))
     · split at hj
       · cases hj
       · split at hj <;> cases hj
+  · intro he
+    simp only [equalOrDisjoint, Bool.and_eq_true] at he
+    exact key (beq_iff_eq.mp he.1) he.2
 
 end Kernel

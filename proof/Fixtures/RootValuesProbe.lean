@@ -7,11 +7,9 @@ import Fixtures.Chapter6Testing
 
 /-! # Operation results at every operand, and value binders after their block (#1320)
 
-`bodyTy` types each statement with the locals bound so far, while
-`ExternalResults` checks the supplied operation results with the final
-context. An operation call therefore asks the table only when every
-written operand types as an owned value, the list OP-7 selects a row by;
-then both read the same list. A value initializer's binder is visible
+`bodyTy` types each statement with the locals bound so far. An operation
+call asks the operation table only when every written operand types as an
+owned value, the list OP-7 selects a row by. A value initializer's binder is visible
 only after its complete statement, block included [TYPE-6].
 -/
 
@@ -93,19 +91,6 @@ def refOperand : Program :=
     [stmt (.letE "a" (.atom (lit "1" "u8" (cat 804 808)))) (cat 800 809),
      stmt (.letE "z" (.call refCall)) (cat 810 841)]]
 
-/-- Agree with the operation table at the two-operand lists the final
-context gives. Supply `t` only for a one-operand list. -/
-def badAt (t : Kernel.Ty) : Kernel.L3Params :=
-  { l3Fixture with opResult := fun op targs tys =>
-    if op == "imin" then
-      if tys == [Kernel.Ty.u8] then some t
-      else if tys == [Kernel.Ty.u8, Kernel.Ty.u8] then some Kernel.Ty.u8
-      else none
-    else l3Fixture.opResult op targs tys }
-
-def unscoped : Kernel.Ty := .param 0
-def folded : Kernel.Ty := Kernel.Ty.prelude "Slots" [Kernel.Ty.u8] [.op "/" (.lit 1) (.lit 0)]
-
 -- The table has no row for a one-operand list of `imin`.
 #guard Kernel.opRowType (Kernel.Inventory.ofProgram fixtureParams l3Fixture selfDelivery) []
   "imin" [] [Kernel.Ty.u8] == none
@@ -122,16 +107,12 @@ def folded : Kernel.Ty := Kernel.Ty.prelude "Slots" [Kernel.Ty.u8] [.op "/" (.li
       r.payload.take 3 == ["condition 2", "v", "place base"]
   | _ => false
 #guard unbound selfDelivery ("v", some 0, .block [])
-#guard !hasValue (badAt unscoped) selfDelivery unscoped
-#guard !hasValue (badAt folded) selfDelivery folded
 
 -- A loop's binder is visible only after the statement that opens its
 -- block [TYPE-6], wherever the record places the block's statements, so
 -- a body statement recorded before the loop does not find `x`. The read
 -- is TYPE-5's condition 2, a failed lookup, and the call has no operand
--- list in either context. The program is rejected for that lookup, so
--- neither bad table is judged by acceptance here: the call takes no
--- result from either, and ExternalResults asks neither.
+-- list in either context and so no result.
 #guard !visibleAt loopFirst "x" 0
 #guard match runProbe loopFirst with
   | .reject r => r.rule == "TYPE-5" && r.site == cat 806 807 &&
@@ -141,26 +122,20 @@ def folded : Kernel.Ty := Kernel.Ty.prelude "Slots" [Kernel.Ty.u8] [.op "/" (.li
 #guard operandsFirst loopFirst 0 loopCall == some none
 #guard operandsLast loopFirst 0 loopCall == some none
 #guard unbound loopFirst ("z", some 0, .block [0])
-#guard externalResults fixtureParams (badAt unscoped) loopFirst
-#guard !hasValue (badAt unscoped) loopFirst unscoped
-#guard externalResults fixtureParams (badAt folded) loopFirst
-#guard !hasValue (badAt folded) loopFirst folded
 
 -- A borrowed operand types as a reference, so the call has no operand
 -- list and no result, although `a` is visible: no result comes from an
 -- incomplete operand list, apart from any failed lookup.
 #guard visibleAt refOperand "a" 1
+#guard match runProbe refOperand with
+  | .reject r => r.rule == "TYPE-5" && r.site == cat 823 824
+  | _ => false
 #guard operandsLast refOperand 1 refCall == some none
 #guard unbound refOperand ("z", some 1, .block [])
 #guard !boundTo l3Fixture refOperand ("z", some 1, .block []) Kernel.Ty.u8
-#guard externalResults fixtureParams (badAt unscoped) refOperand
-#guard !hasValue (badAt unscoped) refOperand unscoped
-#guard externalResults fixtureParams (badAt folded) refOperand
-#guard !hasValue (badAt folded) refOperand folded
 
--- Controls: with every operand an owned value, the call has its list and
--- the table's result, and a supplier giving either bad result at that list
--- fails ExternalResults.
+-- Control: with every operand an owned value, the call has its list and
+-- the table's result.
 def valueCall : CallW := imin (cat 818 840) (rd "a" (cat 823 824))
 
 def valueOperand : Program :=
@@ -170,14 +145,6 @@ def valueOperand : Program :=
 
 #guard operandsLast valueOperand 1 valueCall == some (some [Kernel.Ty.u8, Kernel.Ty.u8])
 #guard boundTo l3Fixture valueOperand ("z", some 1, .block []) Kernel.Ty.u8
-#guard externalResults fixtureParams l3Fixture valueOperand
-#guard !externalResults fixtureParams
-  { l3Fixture with opResult := fun op targs tys =>
-    if op == "imin" then some unscoped else l3Fixture.opResult op targs tys } valueOperand
-#guard !externalResults fixtureParams
-  { l3Fixture with opResult := fun op targs tys =>
-    if op == "imin" then some folded else l3Fixture.opResult op targs tys } valueOperand
-
 /-! ## Reading a named constant as a whole value
 
 CONST-2 allows the bare read of a copy struct. CONST-1 evaluates the
@@ -215,7 +182,7 @@ private def whole (arg : TyW) (bind : Bool := false) (args : List TyW := []) : P
   let gs : List Generic := if args.isEmpty then [] else [{ name := "k", kind := "const", ty := tyP "u64" }]
   let formal := if args.isEmpty then fourArg else cTerm (.name "k")
   constructed
-    [.decl { kind := .struct, name := "Marker", generic := true,
+    [.decl { kind := .struct, name := "Marker",
              header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] },
              fields := [{ name := "size", ty := tyP "u8", site := cat 16 20 }], site := cat 10 15 },
      .decl (constItem "item" (tyN "Marker" [arg])
@@ -262,7 +229,7 @@ private def mismatch (arg : TyW) (actual : Kernel.Ty) (args : List TyW := [])
 -- CONST-1 keeps symbolic terms in order. A failed operation never
 -- supplies the type of a successful constant value.
 private def disagrees (x y : Kernel.CArg) : Bool :=
-  match (Id.run ((Kernel.expect itemSite (.owned (markerTy x)) (.owned (markerTy y))).run {})).2.staged with
+  match (Id.run ((Kernel.expect (.atom (rd "item" itemSite)) (.owned (markerTy x)) (.owned (markerTy y))).run {})).2.staged with
   | [(.semantic, r)] => r.rule == "TYPE-5" && r.site == itemSite &&
       r.payload.head? == some "condition 4"
   | _ => false
@@ -281,10 +248,18 @@ private def disagrees (x y : Kernel.CArg) : Bool :=
     let cx := (Kernel.typeDecl sc (Kernel.Inventory.ofProgram fixtureParams l3Fixture p)).2
     let vs := Kernel.valueTypes cx
     let roots := vs.map (AtInstance (root key.fn))
-    runProbe p == .accept && externalResults fixtureParams l3Fixture p &&
+    runProbe p == .accept &&
       (Kernel.constantScope sc bundleModule "item").any (fun src =>
         Kernel.elabTy! src none src.d.constTy == sumTy) &&
       roots.contains fourTy && !roots.contains sumTy
+
+-- The record keeps the same evaluated type. No request is made at the sum.
+#guard
+  let p := whole sumArg true
+  let held := typesOf (p.typed fixtureParams l3Fixture) key
+  hasValue l3Fixture p fourTy && !held.contains (sumTy.toTyRef 0) &&
+    (Discovery.direct FullArguments.read fixtureParams l3Fixture p (root key.fn)).any fun d =>
+      typePart d.term == some fourTy
 
 -- The declaration has no generic parameters. Its value is read at the
 -- empty substitution, including when no formal type constrains the read.
@@ -322,9 +297,9 @@ private def boundaryCase (n : Nat) (capacity : Kernel.CArg) (quiet : Bool) : Boo
   let c := callW (here "reserve") ⟨rootMain, 91, 104⟩ [] [cTerm (.num n)]
   let p := moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "main" false)
     [(rootIface, { items := (rootInterface rootIface).items ++
-       [.decl { kind := .func, name := "reserve", generic := true, header := reserveSig,
+       [.decl { kind := .func, name := "reserve", header := reserveSig,
                 isPublic := true, doc := true, site := ⟨rootIface, 120, 200⟩ }] }),
-     (rootMain, { items := [.decl { fnDef "reserve" rootMain 1 65 [] reserveSig with generic := true },
+     (rootMain, { items := [.decl (fnDef "reserve" rootMain 1 65 [] reserveSig),
        .decl (mainDef rootMain 70 80 [stmt (.letE "x" (.call c)) ⟨rootMain, 81, 105⟩])] })]
   let r := DeclRef.decl rootMod "reserve"
   match boundaryScope fixtureParams l3Fixture p r, instanceScope fixtureParams l3Fixture p r,
@@ -368,11 +343,10 @@ private def sigOf (group : String) (binders : List String) : Sig :=
 
 private def program (group : String) (declared defined : List String) : Program :=
   let declaration : DeclView :=
-    { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+    { kind := .func, name := "f", isPublic := true, doc := true,
       header := sigOf group declared, site := ⟨rootIface, 0, 30⟩ }
   let implementation : DeclView :=
-    { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sigOf group defined) with
-      generic := true }
+    fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sigOf group defined)
   { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
     graphs := [([], { rows := [Kernel.Modules.Fixtures.row [] []] })], main := .graph [],
     records := [(rootIface, { items := [.decl declaration, .decl iface, .decl bind] }),

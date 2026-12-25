@@ -19,6 +19,8 @@ only event that writes it whole is the begin of its statement.
 -/
 
 namespace Kernel
+
+variable {kw : KeyWidths}
 namespace BinderSet
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
@@ -51,6 +53,7 @@ theorem rootTy_none (reach : R.Reached m) {r : Root} (hr : BR R m r) {st : Stran
 
 /-! ## The binders of a body and its labels -/
 
+omit [DecidableEq Ty] in
 theorem foldlM_binder : ∀ (es : List (Ev Ty)) (o : Option String) (x : String),
     es.foldlM (fun o e => Ev.openAfter o e) o = some (some x) →
     o = some x ∨ ∃ e ∈ es, ∃ h g, e = Ev.atomicBegin x h g
@@ -94,6 +97,7 @@ theorem foldlM_binder : ∀ (es : List (Ev Ty)) (o : Option String) (x : String)
             exact Or.inl (e1.symm.trans h1)
       · exact Or.inr ⟨e', List.mem_cons_of_mem _ he', hh⟩
 
+omit [DecidableEq Ty] in
 /-- A node whose label names an open statement names a binder of the body. -/
 theorem label_binder {b : Body Ty} : ∀ (j : Nat), j < b.nodes.length → ∀ x : String,
     (b.opensOnEntry[j]?).bind id = some (some x) → x ∈ b.atomicBinders := by
@@ -136,6 +140,7 @@ theorem label_binder {b : Body Ty} : ∀ (j : Nat), j < b.nodes.length → ∀ x
 
 /-! ## What the accesses of a transfer name -/
 
+omit [DecidableEq Ty] in
 theorem accessesMatch_mem {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
     {dests : List Place} {as : List Access} :
     ∀ {ss : List (SAccess Ty)} {before : Nat → Option Store},
@@ -156,8 +161,8 @@ theorem accessesMatch_mem {tc : TypeCells Ty} {val : Valuation} {entry : Store} 
         exact ⟨sa, List.mem_cons_of_mem _ hsa, now, hm⟩
 
 theorem mem_nodeAccessesFrom (c : Ctx Ty) : ∀ (evs : List (Ev Ty)) (k : Nat) (st : AState Ty)
-    (sa : SAccess Ty), sa ∈ nodeAccessesFrom c k st evs →
-    ∃ e ∈ evs, ∃ k' st', sa ∈ evAccesses c st' k' e
+    (sa : SAccess Ty), sa ∈ nodeAccessesFrom kw c k st evs →
+    ∃ e ∈ evs, ∃ k' st', sa ∈ evAccesses kw c st' k' e
   | [], k, st, sa, h => by simp [nodeAccessesFrom] at h
   | e :: es, k, st, sa, h => by
     simp only [nodeAccessesFrom, List.mem_append] at h
@@ -168,7 +173,7 @@ theorem mem_nodeAccessesFrom (c : Ctx Ty) : ∀ (evs : List (Ev Ty)) (k : Nat) (
 
 /-- Every static access of a self transfer names whole bindings. -/
 theorem transfer_place (c : Ctx Ty) (st : AState Ty) (k fn n : Nat) :
-    ∀ sa ∈ evAccesses c st k (Ev.transfer fn n), sa.place = none := by
+    ∀ sa ∈ evAccesses kw c st k (Ev.transfer fn n), sa.place = none := by
   intro sa hsa
   simp only [evAccesses, List.mem_flatMap, List.mem_range] at hsa
   obtain ⟨i, _, hsa⟩ := hsa
@@ -177,6 +182,7 @@ theorem transfer_place (c : Ctx Ty) (st : AState Ty) (k fn n : Nat) :
   · split at hsa <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at hsa <;>
       first | (subst hsa; rfl) | (rcases hsa with rfl | rfl <;> rfl)
 
+omit [DecidableEq Ty] in
 /-- A machine access that writes or consumes and matches a static access that
 names a whole binding is at that binding of the activation. -/
 theorem whole_of_match {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}
@@ -312,7 +318,7 @@ theorem row_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat
     have fm := Guards.atomicsFormed_of_form reach.1.2.1 body
     obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
     have lt := (List.getElem?_eq_some_iff.mp hn).1
-    let d : RowRun C P Ty :=
+    let d : RowWhole C P Ty := StepRow.whole
       { R, m, strand := s, st, f, fn, j, b, node, input := a0, output := _
         store := u, events := es, ctl, reached := reach, running := run, point, body
         atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi

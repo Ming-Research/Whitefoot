@@ -137,6 +137,7 @@ root of a read it makes. -/
 theorem uses_root (bs : List Binder) : ∀ (t w : Term) (x : String), x ∈ Frames.occ t →
     (bs.any fun b => b.var == x) = false → ∃ u ∈ Term.usesIn bs w t, u.root = x
   | .lit .., _, _, h, _ => nomatch h
+  | .flt .., _, _, h, _ => nomatch h
   | .name y, w, x, h, hb => by
     have hy : x = y := List.mem_singleton.1 h
     subst hy
@@ -271,6 +272,7 @@ theorem positionsKept_congr {t : State σ} (hn : t.names = st.names) (hr : t.roo
         (!u.keepPosition σ d req i || (i.readUses u.scope).all fun dep => DepKept st d dep))
     rw [ih, funext hd]
   | .lit .. => rfl
+  | .flt .. => rfl
   | .name _ => rfl
   | .entry _ => rfl
   | .deref _ => rfl
@@ -513,6 +515,7 @@ theorem outer_steps (hl : StateLaws σ) (hw : st.WellFormed = true) (hc : Covers
           cases h4
           exact .index z .nil
   | .lit .., _ => .lost
+  | .flt .., _ => .lost
   | .name _, _ => .lost
   | .entry _, _ => .lost
   | .row .., _ => .lost
@@ -722,7 +725,7 @@ the clauses ask for, with its positions kept. -/
 theorem known_own {t : State σ} {m : ReadMap} {x ref tv : String} {tg : RefTarget} {d : FormalReads}
     {us : List ReadUse} (hf : t.formal? tg.root = some d) (hreq : m.requests = some us)
     (hvr : t.versionRead tg.root tg.path = false) (h : t.knownSelection m x ref tg false true tv = true) :
-    d.capture = t.canon ref ∧ ∀ u ∈ reqs us x false, ∃ (req : Bool) (b : ReadUse),
+    d.capture = t.canon ref ∧ (tg.capture == .plain || tg.capture.isRun) = true ∧ ∀ u ∈ reqs us x false, ∃ (req : Bool) (b : ReadUse),
       b ∈ (if req = true then d.requirements else d.postconditions) ∧ u.same b = true ∧
         t.positionsKept d req u u.term = true := by
   unfold State.knownSelection at h
@@ -737,7 +740,9 @@ theorem known_own {t : State σ} {m : ReadMap} {x ref tv : String} {tg : RefTarg
       have hcap : d.capture = t.canon ref := by
         have h2 := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 h1).1).2
         exact beq_iff_eq.1 h2
-      refine ⟨hcap, fun u hu => ?_⟩
+      have hkind := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1
+        h1).1).1).1).1
+      refine ⟨hcap, hkind, fun u hu => ?_⟩
       have h3 := List.all_eq_true.1 (show (reqs us x false).all _ = true from hall) u hu
       rcases Bool.or_eq_true_iff.1 h3 with h4 | h4
       · obtain ⟨b, hb, h5⟩ := List.any_eq_true.1 h4
@@ -778,7 +783,7 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder 
   cases hf : t.formal? tg.root with
   | none => rw [versionRead_none _ hf] at hvr; cases hvr
   | some d =>
-  obtain ⟨hcapture, hlisted⟩ := known_own hf hreq hvr hks
+  obtain ⟨hcapture, hkind, hlisted⟩ := known_own hf hreq hvr hks
   have hf0 : st.formal? tg.root = some d := (hst.kept.formal? _).symm.trans hf
   have hfs : s.formal? tg.root = some d := (hts.kept.formal? _).trans hf
   have hbs : s.tyOf tv = some baseTy := (C.tyOf C.grow (Grow.refl s) (has_of_tyOf hb)).trans hb
@@ -826,7 +831,14 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder 
   cases h with
   | owned _ => unfold captureTyped at hcapt; cases hcapt
   | ref q =>
-    obtain ⟨hplaincap, ⟨ty1, hpt, hsty⟩, _⟩ := hSA
+    have hSA : tg.capture = .plain ∧ ∃ ty', pathTy σ baseTy tg.path = some ty' ∧ σ.sameTy target ty' = true := by
+      have hrun := hSA.ref_kind
+      rw [hrun, Bool.or_false, beq_iff_eq] at hkind
+      rcases hSA with ⟨h1, h2, _⟩ | ⟨h1, _⟩ | ⟨_, _, _, _, h1, _⟩
+      · exact ⟨h1, h2⟩
+      · rw [hkind] at h1; cases h1
+      · rw [hkind] at h1; cases h1
+    obtain ⟨hplaincap, ty1, hpt, hsty⟩ := hSA
     rw [hpath] at hpt
     have hty1 : baseTy = ty1 := Option.some.inj hpt
     subst hty1
@@ -852,7 +864,7 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder 
         rw [Option.isNone_iff_eq_none.1 hcapt.1.1]
         rfl
       rw [hmode] at hsame
-      refine ⟨V, fun u hu W1 hW1 => ?_, fun _ => ⟨?_, ?_⟩, fun hne => absurd hplaincap hne⟩
+      refine ⟨V, fun u hu W1 hW1 => ?_, fun _ => ⟨?_, ?_⟩, fun hne => by rw [hplaincap] at hne; cases hne⟩
       · rw [hW] at hW1
         cases hW1
         exact ⟨observe htb hsame u hu, fun _ _ _ h => nomatch h⟩
@@ -876,7 +888,7 @@ theorem own_ok (hl : StateLaws σ) (C : AroundPoint st s v a) (hc : CoversUnder 
     rw [hv, hmode] at hsame
     have hW0 : W = projectRange a.store es := (Option.some.inj hW).symm
     subst hW0
-    refine ⟨.agg false 0 (shell V es.length), fun u hu W1 hW1 => ?_, fun hp => absurd hp hnotplain, fun _ => ?_⟩
+    refine ⟨.agg false 0 (shell V es.length), fun u hu W1 hW1 => ?_, fun hp => (by rw [hnotplain] at hp; cases hp), fun _ => ?_⟩
     · have hW1' : W1 = projectRange a.store es := (Option.some.inj hW1).symm
       subst hW1'
       refine ⟨observe htb (fun u hu l hlk => ?_) u hu, fun b' es' ks' he => ?_⟩

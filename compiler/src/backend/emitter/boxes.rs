@@ -73,7 +73,7 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             return self.copy_into_result(result, ty, &self.value_name(value));
         }
         {
-            let emitted_type_1 = self.output.type_name(self.program, ty)?;
+            let emitted_type_1 = self.first_class_type_name(ty)?;
             writeln!(
                 self.output,
                 "  {} = load {}, ptr {}{}",

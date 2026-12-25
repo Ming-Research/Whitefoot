@@ -3,6 +3,20 @@
 
 use super::*;
 
+/// The key set a borrow of entries names [SHARE-2], as the terms over it are
+/// stated, or `None` where an offset on the way to it is no [ENT-2] term.
+fn key_set_place(set: &CheckedExpression) -> Option<ResolvedPlace> {
+    match set {
+        CheckedExpression::BorrowAddressed { root, .. } => {
+            root.has_term_offsets().then(|| container_root_path(root))
+        }
+        CheckedExpression::BorrowRangeIndex { place, .. } => {
+            place.has_term_offsets().then(|| place.proof_place())
+        }
+        _ => None,
+    }
+}
+
 impl Reasoning<'_, '_, '_> {
     /// A relation over exclusive exit state needs no result destination.
     /// It is established after the call's effects; enclosing commits and
@@ -881,10 +895,10 @@ impl Analyzer<'_, '_> {
                         );
                     }
                     if let CheckedExpression::BorrowAddressed { root, .. } = value
-                        && matches!(root.ty, CheckedType::Entries { .. })
                         && let Some(crate::semantic::CheckedPlaceStep::Subscript(index)) =
                             root.path.last()
-                        && let CheckedExpression::BorrowAddressed { root: keys, .. } = &index.offset
+                        && index.selects_entries()
+                        && let Some(keys) = key_set_place(&index.offset)
                     {
                         let left = self.reasoning().place_measure_term(
                             CheckedMeasure::Length,
@@ -894,7 +908,7 @@ impl Analyzer<'_, '_> {
                         );
                         let right = self.reasoning().place_measure_term(
                             CheckedMeasure::Length,
-                            container_root_path(keys),
+                            keys,
                             MeasuredKind::KeySet,
                             None,
                         );
@@ -1693,8 +1707,7 @@ impl Analyzer<'_, '_> {
                     else {
                         continue;
                     };
-                    let CheckedExpression::BorrowAddressed { root: set_root, .. } = set.as_ref()
-                    else {
+                    let Some(keys) = key_set_place(set) else {
                         continue;
                     };
                     let targets_root = CheckedContainerRoot {
@@ -1711,7 +1724,7 @@ impl Analyzer<'_, '_> {
                     );
                     let right = self.reasoning().place_measure_term(
                         CheckedMeasure::Length,
-                        container_root_path(set_root),
+                        keys,
                         MeasuredKind::KeySet,
                         None,
                     );
@@ -1767,8 +1780,11 @@ impl Analyzer<'_, '_> {
                     );
                 }
                 // [TYPE-11, ENT-2] the rebinding the checker found under the
-                // draft's rules, whose one target is the statement's.
-                let rebound = targets.iter().find_map(|target| {
+                // draft's rules, of the target whose state carries the
+                // invariants. A state that settles once carries none, so
+                // rebinding its binding leaves nothing unproved.
+                let mut carrying = targets.iter().filter(|target| !target.invariants.is_empty());
+                let rebound = carrying.find_map(|target| {
                     target.rebound.as_ref().map(|rebinding| ReboundBinding {
                         name: self.input.binding_name(target.binding),
                         rebinding: rebinding.clone(),
@@ -2159,28 +2175,28 @@ impl Analyzer<'_, '_> {
                     .all(|batch| batch.disposition == TargetDisposition::Proved);
 
                 let mut kills = LoopKills::default();
-                let body_reaches_head = self.input.collect_continuing_loop_kills(
+                self.input.collect_continuing_loop_kills(
                     body,
                     true,
                     &mut LoopReachability::for_loop(*id),
                     &mut kills,
                 );
-                if body_reaches_head {
-                    // The hidden update is a continuing write exactly when
-                    // normal body fallthrough can reach it.
-                    kills.push_event_group(vec![KillEvent::Write {
-                        place: ResolvedPlace {
-                            atomic_aliases: Vec::new(),
-                            root: PlaceRoot::Binding(*binder),
-                            path: Vec::new(),
-                        },
-                        element: false,
-                        source: node_path.clone(),
-                        relocation: false,
-                        narrowed: None,
-                    }]);
-                    kills.set_bindings.insert(*binder);
-                }
+                // [ENT-5] the header's binder is any value of its range,
+                // whether or not a path of the body reaches the hidden
+                // update: iterations that overlap [PAR-2] each start with
+                // their own.
+                kills.push_event_group(vec![KillEvent::Write {
+                    place: ResolvedPlace {
+                        atomic_aliases: Vec::new(),
+                        root: PlaceRoot::Binding(*binder),
+                        path: Vec::new(),
+                    },
+                    element: false,
+                    source: node_path.clone(),
+                    relocation: false,
+                    narrowed: None,
+                }]);
+                kills.set_bindings.insert(*binder);
                 self.reasoning()
                     .apply_loop_kills(state, &kills, Some(snapshot));
 

@@ -28,7 +28,7 @@ theorem clean_cleanup {m : Machine P} {p : Place} (h : OtherStep.Clean m p) :
   obtain ⟨i, a, ha, da, za, rfl⟩ := h
   refine ⟨i, ?_, ?_⟩
   · cases hk : a.kind <;> simp [Machine.cleanupObject?, ObjKind.root, ha, da, za, hk]
-  · cases hk : a.kind <;> simp [ObjKind.root, hk]
+  · cases hk : a.kind <;> simp [ObjKind.root]
 
 theorem cleanup_clean {m : Machine P} {p : Place} {o : ObjId} (h : m.cleanupObject? p = some o) :
     OtherStep.Clean m p := by
@@ -112,12 +112,12 @@ theorem objectReleaseAt_cases {m : Machine P} {i : Nat} (h : m.objectReleaseAt i
       exact ⟨s, place, origin, o, rfl, hc, by simpa using h⟩
 
 /-- A consumption flagged as an object's release stays flagged. -/
-theorem flag_step {env' : Env} {x x' : Machine P} {s : StrandId} {i : Nat}
-    (inv : OtherStep.Inv x) (fi : FrameStep.Inv x) (step : stepBy c env' x s = some x')
+theorem flag_step {env' : Env} {x x' : Machine P} {src : StepSource} {i : Nat}
+    (inv : OtherStep.Inv x) (fi : FrameStep.Inv x) (step : stepAt c env' x src = some x')
     (h : x.objectReleaseAt i = true) : x'.objectReleaseAt i = true := by
   obtain ⟨s', p, origin, o, hev, hc, hf⟩ := objectReleaseAt_cases h
-  have rel := OtherStep.Inv.step (c := c) (src := .strand s) inv step
-  have fr := FrameStep.stepAt_rel (c := c) (src := .strand s) fi step
+  have rel := OtherStep.Inv.step (c := c) inv step
+  have fr := FrameStep.stepAt_rel (c := c) fi step
   obtain ⟨more, tr⟩ := fr.trace
   have lt : i < x.trace.size := (Array.getElem?_eq_some_iff.mp hev).1
   have le : i ≤ x.trace.toList.length := by simpa using Nat.le_of_lt lt
@@ -183,13 +183,10 @@ theorem stepClass {z : StrandId} {env env' : Env} {x x' : Machine P} (valid : La
     · omega
     · exact (each e mem a o kind hroot).2
   rcases branch with ⟨p, rest, hp, raw⟩ | ⟨hp, raw⟩
-  · cases p with
-    | release q w =>
-      simp only [pendingStep] at raw
-      split at raw <;> try contradiction
-      rename_i m' qs run
-      cases raw
-      obtain ⟨es, tr, nonacc⟩ := release_shape valid.record run
+  · rcases pendingRun valid.record (shx.noReceiver hp) raw with
+      ⟨q, w, m', qs, es, rfl, tr, nonacc, _⟩ | ⟨o', m', ob, w, rfl, tr, _, _, _⟩ |
+      ⟨act, m', completed, rfl, adds⟩
+    · try dsimp only at tr
       have len : x.trace.toList.length = x.trace.size := by simp
       have seen' : m'.trace[i]? = some e := seen
       have at_i : (x.trace.toList ++ (⟨t.id, EvKind.access ⟨.consume, q, false, false⟩,
@@ -229,20 +226,11 @@ theorem stepClass {z : StrandId} {env env' : Env} {x x' : Machine P} (valid : La
           rw [take_eq]
           exact hlast
       · exact Or.inl ((nonacc _ hmem a kind).elim)
-    | endOfLife o' r =>
-      have noRecv : ∀ o r', Pending.endOfLife o' r = Pending.endOfLife o r' → r' = none := by
-        intro o2 r2 h
-        cases h
-        cases r with
-        | none => rfl
-        | some r0 => exact absurd (by rw [hp]; exact List.mem_cons_self) (shx.noRecv o' r0)
-      have adds := pendingFine (z := t.id) noRecv (by intro p w h; cases h) raw
-      obtain ⟨es, tr, each⟩ := adds
-      exact Or.inl (finish tr each)
-    | drop act =>
-      have adds := pendingFine (z := t.id) (by intro o r h; cases h) (by intro p w h; cases h) raw
-      obtain ⟨es, tr, each⟩ := adds
-      exact Or.inl (finish tr each)
+    · refine Or.inl (finish tr fun e he => ?_)
+      obtain rfl := List.mem_singleton.mp he
+      exact Fine.of_nonAcc fun _ h => nomatch h
+    · obtain ⟨es, tr, each⟩ := adds
+      exact Or.inl (finish tr fun e he => Fine.of_nonAcc (each e he))
   · obtain ⟨f, fs, store, evs, ctl, frames, row, control⟩ := rowSplit (c := c) raw
     obtain ⟨calm, src, words, notEnd⟩ :=
       rows t f fs store evs ctl found (mode t found) hp frames row
@@ -330,7 +318,7 @@ theorem childClass (facts : MemberFacts c env J V den T m) (occ : b.Occurs c env
     · rcases cls i e acc o le old kind hroot with hA | ⟨hr, hroot', xi, p1, hl⟩ | hf
       · exact .inl hA
       · exact .inr (.inl ⟨hr, hroot', xi, p1, hl⟩)
-      · exact .inr (.inr (flag_step here.inv here.frame move hf))
+      · exact .inr (.inr (flag_step (src := .strand _) here.inv here.frame move hf))
     · rcases news i e acc o ge seen kind hroot with hA | ⟨hr, hroot', ob, hob, hlive⟩ | hf
       · exact .inl hA
       · exact .inr (.inl ⟨hr, hroot', a, past, ob, hob, hlive⟩)

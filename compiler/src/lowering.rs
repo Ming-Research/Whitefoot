@@ -317,11 +317,6 @@ pub enum LoweringFailure {
     /// module that names a symbol nothing defines. It is never a source
     /// verdict, so the driver reports it as the unsupported capability it is.
     UnimplementedPreludeRow(&'static str),
-    /// Capability stop: a map placed where the draft's rules form it as an
-    /// ordinary value ([`crate::RuleSet::Draft`]), named by its shape. This
-    /// lowering builds a map only as a shared object's whole state and a
-    /// reference's referent, the places the active rules admit [TYPE-9].
-    MapValue(&'static str),
     /// A rewrite step stopped on a physical function for a reason of its
     /// own: a construct the rewrites do not handle, which is a capability
     /// stop, or a defect of the compiler. Never a source verdict.
@@ -347,7 +342,8 @@ impl From<crate::target::TargetLayoutFailure> for LoweringFailure {
 /// `swap` [OP-11], `free_empty` [OP-14], the mutable/read-only shared-handle rows
 /// `shared_new`, `shared_share`, `shared_close`, `shared_read`, `shared_read_share`,
 /// `frozen_new` and `frozen_share`,
-/// the map's five functions `shared_map_new`, `map_count`, `map_scan`, `map_scan_within`
+/// the map's five functions `shared_map_new`, which is `map_new` under the
+/// draft's rules, `map_count`, `map_scan`, `map_scan_within`
 /// and `map_clear`, and the key set's four [SHARE-1].
 ///
 /// The host functions [PRE-2] are deliberately absent: those are body-less
@@ -356,7 +352,7 @@ impl From<crate::target::TargetLayoutFailure> for LoweringFailure {
 /// build reaches [`LoweringFailure::UnimplementedPreludeRow`], so a row this
 /// version has not built can never become a module that names a symbol
 /// nothing defines.
-pub(crate) const COMPILER_OWNED_PRELUDE_ROWS: [&str; 46] = [
+pub(crate) const COMPILER_OWNED_PRELUDE_ROWS: [&str; 47] = [
     // [OP-13] construction and storage conversion functions.
     "box_new",
     "array_filled",
@@ -395,6 +391,7 @@ pub(crate) const COMPILER_OWNED_PRELUDE_ROWS: [&str; 46] = [
     "frozen_new",
     "frozen_share",
     "shared_map_new",
+    "map_new",
     "map_count",
     "map_scan",
     "map_scan_within",
@@ -425,6 +422,7 @@ pub(crate) use rewrite::RewriteStop;
 #[cfg(test)]
 pub(crate) use rewrite::RewriteFailure;
 #[cfg(test)]
-pub(crate) use rewrite::{WaitSite, WaitSiteKind, wait_sites};
+pub(crate) use rewrite::WaitSite;
+pub(crate) use rewrite::{WaitSiteKind, wait_sites};
 #[cfg(test)]
 pub(crate) use builder::lower_checked_with_layout;

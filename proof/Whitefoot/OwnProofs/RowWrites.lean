@@ -11,6 +11,8 @@ realized row meets the check of every event at the event's place in the row
 -/
 
 namespace Kernel
+
+variable {kw : KeyWidths}
 namespace RowWrites
 
 open RowOwners (NoWrites noWrites_append noWrites_flatMap noWrites_resolve noWrites_leaf noWrites_args)
@@ -18,7 +20,7 @@ open RowOwners (NoWrites noWrites_append noWrites_flatMap noWrites_resolve noWri
 variable {Ty : Type}
 
 theorem noWrites_leaves [DecidableEq Ty] (c : Ctx Ty) (st : AState Ty) (ls : List (Leaf Ty)) :
-    NoWrites (ls.flatMap (leafAccesses c st)) :=
+    NoWrites (ls.flatMap (leafAccesses kw c st)) :=
   noWrites_flatMap.mpr fun l _ => noWrites_leaf c st l
 
 theorem filter_none {xs : List (SAccess Ty)} (h : NoWrites xs) :
@@ -53,54 +55,55 @@ variable [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
 private theorem args_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs : List Access) :
-    ∀ (args : List (Arg Ty)) (n : Nat), (argWrites c st before accs n args).length = args.length
+    ∀ (args : List (Arg Ty)) (n : Nat), (argWrites kw c st before accs n args).length = args.length
   | [], _ => rfl
   | .own _ :: as, _ => congrArg Nat.succ (args_length c st before accs as _)
   | .ref _ :: as, _ => congrArg Nat.succ (args_length c st before accs as _)
 
+omit [DecidableEq Ty] in
 private theorem transfer_length (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access) :
     ∀ (is : List Nat) (n : Nat), (transferWrites c before accs n is).length =
       ((is.flatMap fun i =>
-        (⟨.consume, [bindingLoc (tempName "arg" i)], false, none⟩ : SAccess Ty) ::
+        (⟨.consume, [bindingLoc (tempName "arg" i)], false, none, none⟩ : SAccess Ty) ::
           match c.body.params[i]? with
           | some (x, _, .ref) =>
-            [⟨.write, [bindingLoc x], false, none⟩, ⟨.write, [bindingLoc (entryName x)], false, none⟩]
-          | some (x, _, _) => [⟨.write, [bindingLoc x], false, none⟩]
-          | none => [⟨.write, [], false, none⟩]).filter fun a => a.kind == .write).length
+            [⟨.write, [bindingLoc x], false, none, none⟩, ⟨.write, [bindingLoc (entryName x)], false, none, none⟩]
+          | some (x, _, _) => [⟨.write, [bindingLoc x], false, none, none⟩]
+          | none => [⟨.write, [], false, none, none⟩]).filter fun a => a.kind == .write).length
   | [], _ => rfl
   | i :: is, n => by
     rw [List.flatMap_cons, List.filter_append, List.length_append, transferWrites]
     rcases hp : c.body.params[i]? with _ | ⟨x, t, m⟩
     · simp only [List.length_cons, transfer_length c before accs is]
-      simp [List.filter_cons, Nat.add_comm]
+      simp [Nat.add_comm]
     · cases m with
       | own =>
         simp only [List.length_cons, transfer_length c before accs is]
-        simp [List.filter_cons, Nat.add_comm]
+        simp [Nat.add_comm]
       | ref =>
         simp only [List.length_cons, transfer_length c before accs is]
-        simp [List.filter_cons]
+        simp
         omega
 
 /-- `evWrites` has one entry for each access of the event that writes. -/
 theorem evWrites_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs : List Access)
     (k n : Nat) (e : Ev Ty) :
-    (evWrites c st before accs k n e).length =
-      ((evAccesses c st k e).filter fun a => a.kind == .write).length := by
+    (evWrites kw c st before accs k n e).length =
+      ((evAccesses kw c st k e).filter fun a => a.kind == .write).length := by
   have leaves : ∀ ls : List (Leaf Ty),
-      (ls.flatMap (leafAccesses c st)).filter (fun a => a.kind == .write) = [] :=
+      (ls.flatMap (leafAccesses kw c st)).filter (fun a => a.kind == .write) = [] :=
     fun ls => filter_none (noWrites_leaves c st ls)
-  have leaf : ∀ l : Leaf Ty, (leafAccesses c st l).filter (fun a => a.kind == .write) = [] :=
+  have leaf : ∀ l : Leaf Ty, (leafAccesses kw c st l).filter (fun a => a.kind == .write) = [] :=
     fun l => filter_none (noWrites_leaf c st l)
   have resolve : ∀ (a : AState Ty) (p : RPlace Ty),
-      (resolveAccesses c a p).filter (fun a => a.kind == .write) = [] :=
+      (resolveAccesses kw c a p).filter (fun a => a.kind == .write) = [] :=
     fun a p => filter_none (noWrites_resolve c a p)
   have args : ∀ as : List (Arg Ty), (as.flatMap fun
-      | Arg.own l => leafAccesses c st l
-      | Arg.ref p => resolveAccesses c st p).filter (fun a : SAccess Ty => a.kind == .write) = [] :=
+      | Arg.own l => leafAccesses kw c st l
+      | Arg.ref p => resolveAccesses kw c st p).filter (fun a : SAccess Ty => a.kind == .write) = [] :=
     fun as => filter_none (noWrites_args c st as)
   have binds : ∀ (α : Type) (f : α → String) (xs : List α),
-      ((xs.map fun x => (⟨.write, [bindingLoc (f x)], false, none⟩ : SAccess Ty)).filter
+      ((xs.map fun x => (⟨.write, [bindingLoc (f x)], false, none, none⟩ : SAccess Ty)).filter
         fun a => a.kind == .write).length = xs.length := by
     intro α f xs
     induction xs with
@@ -111,9 +114,9 @@ theorem evWrites_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option S
   | assign p s =>
     simp only [evWrites, evAccesses]
     cases targetJudgment c (useLeaves c st s.leaves).1 p <;>
-      simp [leaves, resolve, List.filter_cons]
-  | swap p q => simp [evWrites, evAccesses, resolve, List.filter_cons]
-  | pop b x => simp [evWrites, evAccesses, resolve, wordRead, List.filter_cons]
+      simp [leaves, resolve]
+  | swap p q => simp [evWrites, evAccesses, resolve]
+  | pop b x => simp [evWrites, evAccesses, resolve, wordRead]
   | select l v bs cov =>
     simp only [evWrites, evAccesses, List.filter_append, leaf, List.nil_append, List.length_append,
       List.length_map, binds _ Prod.fst bs]
@@ -129,36 +132,36 @@ theorem evWrites_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option S
   | call f as ws d tail =>
     cases tail with
     | true =>
-      show (argWrites c st before accs n as).length = (((as.flatMap fun
-        | Arg.own l => leafAccesses c st l
-        | Arg.ref p => resolveAccesses c st p) ++ (List.range as.length).map fun i =>
-          (⟨.write, [bindingLoc (tempName "arg" i)], false, none⟩ : SAccess Ty)).filter
+      show (argWrites kw c st before accs n as).length = (((as.flatMap fun
+        | Arg.own l => leafAccesses kw c st l
+        | Arg.ref p => resolveAccesses kw c st p) ++ (List.range as.length).map fun i =>
+          (⟨.write, [bindingLoc (tempName "arg" i)], false, none, none⟩ : SAccess Ty)).filter
             fun a : SAccess Ty => a.kind == .write).length
       rw [List.filter_append, args, List.nil_append, args_length, binds _ (tempName "arg"), List.length_range]
     | false =>
       have none : ((as.flatMap fun
-        | Arg.own l => leafAccesses c st l
-        | Arg.ref p => resolveAccesses c st p) ++ ([] : List (SAccess Ty))).filter
+        | Arg.own l => leafAccesses kw c st l
+        | Arg.ref p => resolveAccesses kw c st p) ++ ([] : List (SAccess Ty))).filter
           (fun a : SAccess Ty => a.kind == AccessKind.write) = [] := by
         rw [List.append_nil]
         exact args as
       exact (congrArg List.length none).symm
   | transfer f m => exact transfer_length c before accs (List.range m) n
   | formRef r p => simp [evWrites, evAccesses, resolve]
-  | formEntries r m ks i => simp [evWrites, evAccesses, resolve, List.filter_cons]
+  | formEntries r m ks i => simp [evWrites, evAccesses, resolve]
   | formRange r b lo hi =>
     simp only [evWrites, evAccesses]
     cases c.body.placeTy c.tc b <;> simp [resolve]
   | selectRef p v bs =>
     simp only [evWrites, evAccesses, List.filter_append, resolve, List.nil_append, List.length_map,
       binds _ Prod.fst bs]
-  | atomicBegin x h g => simp [evWrites, evAccesses, resolve, List.filter_cons]
+  | atomicBegin x h g => simp [evWrites, evAccesses, resolve]
   | update p f as ws =>
-    show 0 = ((resolveAccesses c st p ++
-      [(⟨if targetConsumed c p then .consume else .read, Kernel.resolve st p, targetConsumed c p, some p⟩ :
+    show 0 = ((resolveAccesses kw c st p ++
+      [(⟨if targetConsumed c p then .consume else .read, Kernel.resolve st p, targetConsumed c p, some p, none⟩ :
         SAccess Ty)] ++ as.flatMap fun
-          | Arg.own l => leafAccesses c st l
-          | Arg.ref p => resolveAccesses c st p).filter fun a : SAccess Ty => a.kind == .write).length
+          | Arg.own l => leafAccesses kw c st l
+          | Arg.ref p => resolveAccesses kw c st p).filter fun a : SAccess Ty => a.kind == .write).length
     rw [List.filter_append, List.filter_append, resolve, args]
     cases targetConsumed c p <;> rfl
   | read p => simp [evWrites, evAccesses, resolve]
@@ -177,10 +180,10 @@ theorem evWrites_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option S
 /-- What the check says of a node's first event, and of the rest. -/
 theorem matches_cons {P : Type} {c : Ctx Ty} {before : Nat → Option Store} {accs : List Access}
     {ctl : Control P} {k n : Nat} {st : AState Ty} {e : Ev Ty} {es : List (Ev Ty)}
-    (h : writesMatchSourcesFrom c before accs ctl k n st (e :: es) = true) :
-    variantHeld c st before accs n e = true ∧
-      writesHeld c.tc before accs n (evAccesses c st k e) (evWrites c st before accs k n e) = true ∧
-      writesMatchSourcesFrom c before accs ctl (k + 1) (n + (evAccesses c st k e).length) (evStep c st e).1 es =
+    (h : writesMatchSourcesFrom kw c before accs ctl k n st (e :: es) = true) :
+    variantHeld kw c st before accs n e = true ∧
+      writesHeld c.tc before accs n (evAccesses kw c st k e) (evWrites kw c st before accs k n e) = true ∧
+      writesMatchSourcesFrom kw c before accs ctl (k + 1) (n + (evAccesses kw c st k e).length) (evStep c st e).1 es =
         true := by
   rw [writesMatchSourcesFrom.eq_def] at h
   dsimp only at h
@@ -192,11 +195,11 @@ theorem matches_cons {P : Type} {c : Ctx Ty} {before : Nat → Option Store} {ac
 theorem matches_at {P : Type} (c : Ctx Ty) (val : Valuation) (act : ActId) (before : Nat → Option Store)
     (accs : List Access) (ctl : Control P) (e : Ev Ty) (post : List (Ev Ty)) :
     ∀ (pre : List (Ev Ty)) (s : CaptureState Ty),
-      writesMatchSourcesFrom c before accs ctl s.index s.accesses s.input (pre ++ e :: post) = true →
+      writesMatchSourcesFrom (keyWidths val) c before accs ctl s.index s.accesses s.input (pre ++ e :: post) = true →
       let a := pre.foldl (captureEvent c val act before) s
-      variantHeld c a.input before accs a.accesses e = true ∧
-        writesHeld c.tc before accs a.accesses (evAccesses c a.input a.index e)
-          (evWrites c a.input before accs a.index a.accesses e) = true
+      variantHeld (keyWidths val) c a.input before accs a.accesses e = true ∧
+        writesHeld c.tc before accs a.accesses (evAccesses (keyWidths val) c a.input a.index e)
+          (evWrites (keyWidths val) c a.input before accs a.index a.accesses e) = true
   | [], _, h => ⟨(matches_cons h).1, (matches_cons h).2.1⟩
   | f :: pre, s, h =>
     matches_at c val act before accs ctl e post pre (captureEvent c val act before s f) (matches_cons h).2.2
@@ -212,10 +215,12 @@ theorem RowRun.event_writes (d : RowRun C P Ty) {pre : List (Ev Ty)} {e : Ev Ty}
     (events : d.node.evs = pre ++ e :: post) :
     let a := d.captures pre
     let accs := RowEvent.accesses d.events
-    variantHeld d.context a.input d.snapshot accs a.accesses e = true ∧
-      writesHeld d.R.tc d.snapshot accs a.accesses (evAccesses d.context a.input a.index e)
-        (evWrites d.context a.input d.snapshot accs a.index a.accesses e) = true := by
-  have check := (stepLeaves_parts d.stepChecks.2).writesMatchSources
+    variantHeld d.widths d.context a.input d.snapshot accs a.accesses e = true ∧
+      writesHeld d.R.tc d.snapshot accs a.accesses (evAccesses d.widths d.context a.input a.index e)
+        (evWrites d.widths d.context a.input d.snapshot accs a.index a.accesses e) = true := by
+  have checked := d.compared
+  simp only [rowCompared, Bool.and_eq_true] at checked
+  have check := checked.2
   unfold writesMatchSources at check
   rw [events] at check
   exact RowWrites.matches_at d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)

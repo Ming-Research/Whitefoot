@@ -1,0 +1,38 @@
+fn trail(count: u64, order: &[u64], out: &[u64]) -> result: u64 reads(order), writes(out) contract {
+  requires count <= order^.len;
+} {
+  let done = 0_u64;
+  for (
+    k in 0_u64..count,
+    invariant counted: done == k,
+    apart(i, j) {
+    }
+  ) {
+    let y = 0_u64;
+    for (r in 0_u64..2_u64) {
+      if 0_u64 < y {
+        let at = order^[k];
+        if at < out^.len {
+          set out^[at] = k;
+        }
+      }
+      set y = k;
+    }
+    set done = done +wrap 1_u64;
+  }
+  return done;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let n = 2000000_u64;
+  let order = box_array_filled::<u64>(count: n, value: 7_u64);
+  let out = box_array_filled::<u64>(count: 16_u64, value: 0_u64);
+  for (pass in 0_u64..50_u64) {
+    let seen = trail(count: n, order: &order.inner[0_u64..n], out: &out.inner[0_u64..16_u64]);
+    let last = out.inner[7_u64];
+    if last != 1999999_u64 {
+      return std::process::exit_status(code: 1_u8);
+    }
+  }
+  return std::process::exit_status(code: 0_u8);
+}

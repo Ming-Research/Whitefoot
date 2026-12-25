@@ -1,0 +1,28 @@
+fn move_slot(stack: &Slots<u64, 16>, slot: u64) -> result: unit writes(stack) contract {
+  requires slot < 65536_u64;
+  ensures stack^.len == entry(stack)^.len;
+} {
+  if slot < stack^.len {
+    set stack^[slot] = 0_u64;
+  }
+  return unit;
+}
+
+fn run(codes: &[u64], stack: &Slots<u64, 16>, n: u64) -> result: unit reads(codes), writes(stack) contract {
+  requires forall small(k in 0_u64..codes^.len): codes^[k] < 65537_u64;
+  requires n <= codes^.len;
+} {
+  let depth = stack^.len;
+  for (
+    i in 0_u64..n,
+    invariant kept: stack^.len == depth
+  ) {
+    let si = codes^[i];
+    move_slot(stack: stack, slot: si);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

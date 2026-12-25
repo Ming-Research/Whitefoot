@@ -104,6 +104,18 @@ commit `122c98e51` (run 49541640341), printed
 The criterion is met with a wide margin, so the statements can be kernel
 theorems.
 
+**On the corrected rows (#1942).** The rows now give a call's `unit` result a
+binding and a release, and hold a return's result while the edge releases.
+The walk that takes the site passes 1934 machines with 252 ends, its longest
+execution 17 steps. The one that overlaps nothing passes 18, and the code
+without a site 17. `overlapCaseParams` lists no release on an edge that leaves
+a scope: every binding of the case holds a `u64` or `unit`, whose release has
+no other effect. With those releases listed, the walk that takes the site
+passes 40 328 machines, over the criterion's 20 000 (both counts by a
+temporary probe, commit `9889cc9b3`, run 51506434873). So these statements
+are not about code that lists every release the realization asks for;
+realizing overlapped calls is #1890's.
+
 ## Findings
 
 These findings describe the original probe, before the
@@ -420,8 +432,7 @@ the derivation of sites from the judgment
 (`reaches_choice` and `walk_safe_choice` of
 `proof/Whitefoot/WalkChoice.lean`), with its use on a hand-written code with a site
 (`twoWrites_never_stuck`, `proof/Fixtures/Walk.lean`); and the statements
-(`proof/Whitefoot/OverlapCase.lean`), each a row `L14 open` of
-`proof/Whitefoot/theorems.txt` with a run of its own in
+(`proof/Whitefoot/OverlapCase.lean`), each registered as open, with a run of its own in
 `proof/Fixtures/OverlapCase.lean`. A run of a statement about executions
 walks every interleaving of the code with its site natively, to 20 steps,
 under the choice that takes the site and under the one that overlaps
@@ -577,7 +588,7 @@ that source. The compiler test and the Lean literal spell the lines
 separately. A native guard checks the literal tree against the syntax
 judgment on the Lean lines.
 
-| Statement in `proof/Whitefoot/theorems.txt` | Row | Theorem | What it proves |
+| Statement | Row when written | Theorem | What it proves |
 | --- | --- | --- | --- |
 | `StepsIgnoreTraceAndCounts` | L1 proved | `stepsIgnoreTraceAndCounts` | For any code, machine and strand, without exhaustion, forgetting before a step preserves its stop or effects and its result after forgetting. |
 | `OverlapStallSites` | L14 proved | `overlapStallSites_derived` | PAR-1 derives the one site of the two calls in `main`. |
@@ -606,11 +617,12 @@ checks. No host effect has occurred and the machine records the trace.
 The kernel checks both closures. The native guards in
 `proof/Fixtures/OverlapStall.lean` originally counted 6 machines in order
 and 14 taking the site. With the member call and return rows they check
-7 and 52 respectively. Fuel bounds the gathering alone. The witness for
+7 and 52, and with the release of the value an assignment displaces 9
+and 117. Fuel bounds the gathering alone. The witness for
 the later member uses the original machine. The root initializes the two
 bindings and starts the members. The first calls `spin`, enters the loop
-and writes once. The second calls `store`, writes and returns from both
-frames (`stallSchedule`, `stepsAlong_reaches`).
+and writes once. The second calls `store`, writes, releases the value it
+displaced and returns from both frames (`stallSchedule`, `stepsAlong_reaches`).
 
 The returning case supplies a control under both choices. The root reaches
 the sum before the execution ends. The closure with `starterHeld` fails
@@ -631,9 +643,9 @@ terminated the prefix, as the returning case's statements of its ends do
 takes the site and a host that terminates after no host effect with status
 7, some prefix the host ended has that status and a taken member not
 completed. `NonCompletingIteration` in
-`proof/Whitefoot/Concurrency.lean` requires a final machine with an
-incomplete member. The looping variant has a final machine only where the
-host terminated it.
+`proof/Whitefoot/Concurrency.lean` requires a final machine that the host
+did not terminate and that is not settled (`Machine.Settled`). The looping
+variant has a final machine only where the host terminated it.
 
 ## The general statements on the case (#1230): research
 
@@ -734,7 +746,7 @@ also reach finals with incomplete members.
 | #918 | `LateStepsLeave` | vacuously: no step is late, since every final has every member completed (`OverlapCaseMembersReturn`) | `piecesHold` (empty late part) |
 | #918 | `PermissionKeepsInOrder` | yes | `piecesHold`, `inOrderMatched` |
 | #918 | `HostEffectsFollowSharedState` | yes, thinly: one host event, the end (finding 2) | `piecesHold` |
-| #918 | `NonCompletingIteration` | No final has an incomplete member. [The looping variant](#the-statements-of-1229) has no final. | none |
+| #918 | `NonCompletingIteration` | No: every final that the host did not terminate is settled (`overlapCaseSettled`). [The looping variant](#the-statements-of-1229) has a final only where the host terminated it. | none |
 | #1031 | `MemberPlaceFrame` | yes | `placeFrameAt` |
 | #1031 | `MemberLineage`, `MemberObjectPlaces`, `MemberFactsRestrict` | proved for every code | none needed |
 | #1031 | `MemberPlaceSources`, `MemberOrdinaryPlaces` (first conjunct), `MemberPlacesStable` (first conjunct) | yes: a member needs its frame's bindings and its next step's places, all bindings | `membersMatched` decides the agreement they compose to, at the places `needsOf` samples, not each part |
@@ -755,8 +767,10 @@ also reach finals with incomplete members.
 | `NoExhaustion` | an environment whose trusted base reports none, the default | by definition |
 | `Final`, `MembersComplete` at finals | executions the host did not terminate | With every order open, `overlapCaseEnds` and `overlapCaseMembersReturn` (#1228) prove status 0 and completion. With any orders and no exhaustion, `overlapCaseTakenFinals` and `overlapCaseInOrderFinals` (#1259) prove the corresponding completion and return clauses. |
 | `OrdersCover` | no final under orders all open: the end is a host effect, which an empty order does not name; finals under `endsIn` | proved under orders that name one host effect and one end (#1259: `overlapCaseOrdersCover`) |
-| `StepsFaithful` (`CoveredIn`, `SitesFaithfulIn`, `RowsStayLocalIn`, `HandlesCountedIn`), `¬ Race` | every reached machine | `overlapCaseStepsFaithful` and `overlapCaseSafe` supply these facts to `overlapCaseTakenFaithful`, which also requires `NoExhaustion`, `OrdersCover` and `¬ HostTerminated`. |
-| `ObligationsSound`, `MemberFacts` (`names`, `sites`, `resources`) | run at every machine and every isolated run from a taken member's start | proved under every environment (#1259: `overlapCaseObligationsSound`, `overlapCaseMemberFacts`), with no walk of a member's runs alone |
+| `StepsFaithful` (`CoveredIn`, `SitesFaithfulIn`, `RowsStayLocalIn`, `HandlesCountedIn`, `FirstFrameTailsIn`, `CopiesUnnamedIn`), `¬ Race` | every reached machine | `overlapCaseStepsFaithful` and `overlapCaseSafe` supply these facts to `overlapCaseTakenFaithful`, which also requires `NoExhaustion`, `OrdersCover` and `¬ HostTerminated`. |
+| `ChoiceFaithful` | every execution under a choice that takes no more sites, whatever its orders | proved with `NoExhaustion` (`overlapCaseChoiceFaithful`): the members' facts from `overlapCaseMemberFacts`, and that no strand is stuck from `overlapCaseSafe` by `safeRunsUnderEnv`; both hold under every such environment |
+| `Machine.Settled` | every final the host did not terminate | proved with `NoExhaustion` (`overlapCaseSettled`) |
+| `ObligationsSound`, `MemberFacts` (`sites`, `resources`) | run at every machine and every isolated run from a taken member's start | proved under every environment (#1259: `overlapCaseObligationsSound`, `overlapCaseMemberFacts`), with no walk of a member's runs alone |
 | `CellsLawfulIn`, `CellsAccumulate` | no site lists a cell | proved for every `SiteCode` by `siteCode_cellsLawfulIn` and `siteCode_cellsAccumulate` in [SourceRowsProof.lean](../../../proof/Whitefoot/SourceRowsProof.lean). Only [`siteRow`](../../../proof/Whitefoot/SourceSites.lean) produces an overlap control. `siteRow_finishes` proves that its cell list is empty. |
 | `StartArgsAreValues` | no row of the case starts a call | proved for every `SiteCode` by `siteCode_startArgsAreValues`, including programs with `spawn`. The starting row checks that each argument is an owned value [WAIT-3]. The proof covers all points and stores, including those outside the walks. |
 | `Rearranged`, `MemberHistory`, `MemberPosition` and the other interface premises | decided above | each is another statement's conclusion; proving it on the case is proving that statement there |
@@ -833,7 +847,9 @@ the build, and no other did.
 #1259 proves the premise table's per-machine rows on the case: eight closed
 statements of part L14 in `proof/Whitefoot/OverlapCasePremises.lean`, each
 over every environment, and part L1's `OpenOrdersAllowEveryStep`, which the
-route needs (`proof/Whitefoot/OpenOrders.lean`).
+route needs (`proof/Whitefoot/OpenOrders.lean`). Item 833 added
+`OverlapCaseChoiceFaithful` and `OverlapCaseSettled` when it corrected the
+statements that compare results.
 
 | Statement | What it says of the case |
 | --- | --- |
@@ -844,6 +860,8 @@ route needs (`proof/Whitefoot/OpenOrders.lean`).
 | `OverlapCaseTakenFinals` | with no exhaustion, a final machine under any orders that the host did not terminate has every taken member completed and every member returned |
 | `OverlapCaseOrdersCover` | orders naming one host effect and one end cover every reached machine |
 | `OverlapCaseMemberFacts` | `MemberFacts` at every reached machine, with no exhaustion |
+| `OverlapCaseChoiceFaithful` | `ChoiceFaithful` under every environment with no exhaustion |
+| `OverlapCaseSettled` | with no exhaustion, a final machine under any orders that the host did not terminate is past the join of every taken site and leaves no strand owing a step |
 | `OverlapCaseTakenFaithful` | `TakenFaithful` at every reached machine its orders cover and the host did not terminate, with no exhaustion |
 
 `proof/Whitefoot/OverlapCaseTrees.lean` applies `PermissionKeepsInOrder` and
@@ -878,7 +896,8 @@ hypotheses.
   member's runs, was not needed.
 - A final machine under orders that block a step is handled by
   `doneOrInnerStepB`. At each machine either every taken member has
-  completed and every member returned, or some strand has a step whose
+  completed, no strand still waits to join one (`sitesJoinedB`) and every
+  member returned, or some strand has a step whose
   effects are all inner. No order blocks such a step, so under no
   environment without exhaustion is that machine final (`stepBy_some_of_inner`,
   `not_final_of_inner`). Every machine of both walks passes it: the case has

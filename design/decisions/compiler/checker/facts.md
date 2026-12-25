@@ -24,7 +24,7 @@ Projected offsets use `CapturedPlaceId` for root-and-step proof paths and `Forma
 - rejected: an agent proposed separate identity and support tables for each consumer; the owner rejected it, because one shared table gives every consumer the same identity and complete support.
 
 ### decision reference-preservation-is-judged-at-the-use
-Destructive writes add finite preservation questions to the reference-validity lattice, and only a use of the reference submits them to the flow ledger at their write sites.
+Destructive writes add preservation questions to the reference-validity lattice; only a use of the reference submits them, and the flow and the new checker each judge them at their write sites.
 - rejected: an agent proposed demanding separation at every write that could invalidate a reference; the owner rejected it, because a reference may legally become invalid when no later use depends on it.
 - rejected: an agent proposed a separation cache for the whole function; the owner rejected it, because a proof about immutable captures holds only in the flow context that made it, which a sibling arm or a zero-trip loop cannot inherit.
 - rejected: an agent proposed checking every structural body again after entailment; the owner rejected it, because ordinary functions need no replay, and the existing replay ends before the whole function inventory is analyzed.
@@ -37,7 +37,7 @@ The typed structural walk grows finite loop-header path summaries and restarts o
 - rejected: an agent proposed a pass budget on acceptance; the owner rejected it, because finite roots with shortening prefixes bound convergence.
 
 ### decision the-structural-checker-publishes-reference-origins
-The structural checker publishes the paths it resolved for each reference holder in its final traversal as a function-wide origin inventory, which place summaries read.
+The structural checker publishes the places it resolved for each reference holder in its final traversal, as nodes of the shared graph, as a function-wide origin inventory that place summaries read.
 - rejected: an agent proposed rebuilding origins from the spellings of checked expressions; the owner rejected it, because an incoming parameter root names entry storage even after the parameter is rebound.
 - rejected: an agent proposed a depth limit on reference expansion; the owner rejected it, because replaying assignments as path equations can invent unbounded recursive descent, while the walk's resolved paths are finite.
 
@@ -65,7 +65,7 @@ A range has its own checked formation and length data and a typed element place 
 - rejected: an agent proposed treating a range as an owned Array; the owner rejected it, because a pointer-and-count reference has no owned container descriptor.
 
 ### decision call-overlap-questions-go-to-the-flow
-The structural checker owns effect covering, actual-path substitution and call-site overlap questions, and the flow proves each index or range question in the call's state.
+The structural checker owns effect covering, path substitution and call-site overlap questions; the flow and the new checker each prove the index and range questions in the call's state.
 - rejected: an agent proposed judging the substituted rows again in the flow; the owner rejected it, because the checker has the source modes and reference validity, while the flow has the arithmetic facts.
 - rejected: an agent proposed a function-wide memo of separation proofs; the owner rejected it, because a proof about immutable captures holds only in the flow context that made it, which a sibling arm or a zero-trip loop cannot inherit.
 

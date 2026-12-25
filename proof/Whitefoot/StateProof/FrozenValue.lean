@@ -274,10 +274,10 @@ theorem rl_index {z : Int} {rest : ObservationPath} {o1 o2 : Option (ReadSoFar �
         cases hg : (s.get? q).isSome with
         | false =>
           refine Or.inl ?_
-          rw [Bool.and_false, if_neg Bool.false_ne_true]
+          rw [Bool.and_false, ite_eq_right Bool.false_ne_true]
           exact gone_none
         | true =>
-          rw [Bool.and_true, decide_eq_true h0, if_pos rfl, if_pos rfl]
+          rw [Bool.and_true, decide_eq_true h0, ite_eq_left rfl, ite_eq_left rfl]
           cases hw : ownedAt s q with
           | none => exact Or.inl (gone_place hw el e1)
           | some w =>
@@ -294,7 +294,7 @@ theorem rl_index {z : Int} {rest : ObservationPath} {o1 o2 : Option (ReadSoFar �
             rw [cvo_place, cvo_place]
             exact hp
       · refine Or.inl ?_
-        rw [decide_eq_false h0, Bool.false_and, if_neg Bool.false_ne_true]
+        rw [decide_eq_false h0, Bool.false_and, ite_eq_right Bool.false_ne_true]
         exact gone_none
   · obtain ⟨s, b, es, ks, ty, e1, e2, rfl, rfl⟩ := h
     rw [Option.bind_some, Option.bind_some]
@@ -309,10 +309,10 @@ theorem rl_index {z : Int} {rest : ObservationPath} {o1 o2 : Option (ReadSoFar �
       | some q =>
         rw [Option.bind_some, Option.bind_some]
         by_cases hc : (decide (0 ≤ z) && (s.get? q).isSome) = true
-        · rw [if_pos hc, if_pos hc]
+        · rw [ite_eq_left hc, ite_eq_left hc]
           exact Or.inr (Or.inl (Or.inr ⟨_, _, el, e1, e2, rfl, rfl, rfl, partless_place s q,
             partless_place s q, place_noThrough s q, place_noThrough s q⟩))
-        · rw [if_neg hc]
+        · rw [ite_eq_right hc]
           exact Or.inl gone_none
 
 theorem rl_measure {m : String} {rest : ObservationPath} {o1 o2 : Option (ReadSoFar σ.toRelSetting)}
@@ -466,6 +466,7 @@ theorem read_noHeld {τ : RelSetting} (G : RelFrame τ) (a : Bool) :
       · rw [stepIndex_plain z c0 ty0 e0 fun s hd h => hc ⟨s, hd, h⟩, plainIndex_eq] at h3
         exact partStep_noHeld (o := some (c0, ty0, e0)) h3
   | lit b s z => rw [rel_readAt_lit] at h; cases h
+  | flt b p => rw [rel_readAt_flt] at h; cases h
   | measure t m => rw [rel_readAt_measure] at h; cases h
   | row r tys args => rw [rel_readAt_row] at h; cases h
   | add x y => rw [rel_readAt_add] at h; cases h
@@ -552,6 +553,7 @@ theorem obs_steps (pos : Term → ObservationStep) (hpos : ∀ t, TermStep (pos 
     · exact obs_steps pos hpos t s hs
     · rw [List.mem_singleton.1 hs]; rfl
   | .lit .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
+  | .flt .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
   | .name _, s, hs => by rw [List.mem_singleton.1 hs]; rfl
   | .entry _, s, hs => by rw [List.mem_singleton.1 hs]; rfl
   | .row .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
@@ -579,6 +581,7 @@ theorem obs_plain (pos : Term → ObservationStep) (hpos : ∀ t, Plain (pos t) 
     · exact obs_plain pos hpos t s hs
     · rw [List.mem_singleton.1 hs]; rfl
   | .lit .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
+  | .flt .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
   | .name _, s, hs => by rw [List.mem_singleton.1 hs]; rfl
   | .entry _, s, hs => by rw [List.mem_singleton.1 hs]; rfl
   | .row .., s, hs => by rw [List.mem_singleton.1 hs]; rfl
@@ -721,9 +724,9 @@ theorem deref_rel (laws : StateLaws σ) (S : Stores E F) {u : ReadUse} (hx : Nam
             (relDerefAt E.entry e.held).map fun c => (c, ty, false) := by
           have h3 := rel_stepDeref_valid (σ := frz σ) (f := F) (a := false) (rt := r) (hd := e.held)
             (ty := e.ty) (ty' := ty) (e := false) hty' rfl
-          rw [Bool.or_false, if_neg Bool.false_ne_true, S.now] at h3
+          rw [Bool.or_false, ite_eq_right Bool.false_ne_true, S.now] at h3
           exact h3
-        rw [hF1, Option.bind_some, hF2, rel_stepDeref_valid hty hv, Bool.or_false, if_neg Bool.false_ne_true]
+        rw [hF1, Option.bind_some, hF2, rel_stepDeref_valid hty hv, Bool.or_false, ite_eq_right Bool.false_ne_true]
         obtain ⟨k, i, hplain, hrange⟩ := hr e ty h1 hty
         have hP := obs_plain (posR F k) (posR_plain k) u.term
         cases hh : e.held with
@@ -788,9 +791,9 @@ theorem deref_entry_rel (S : Stores E F) {y : String} (hx : NameGood E F y) (res
             (relDerefAt E.entry e.held).map fun c => (c, ty, true) := by
           have h3 := rel_stepDeref_valid (σ := frz σ) (f := F) (a := false) (rt := r) (hd := e.held)
             (ty := e.ty) (ty' := ty) (e := true) hty' rfl
-          rw [Bool.or_true, if_pos rfl, S.entry] at h3
+          rw [Bool.or_true, ite_eq_left rfl, S.entry] at h3
           exact h3
-        rw [hF2, rel_stepDeref_valid hty hv, Bool.or_true, if_pos rfl]
+        rw [hF2, rel_stepDeref_valid hty hv, Bool.or_true, ite_eq_left rfl]
         cases hh : e.held with
         | owned w => exact Or.inl gone_none
         | ref p =>
@@ -846,6 +849,7 @@ theorem steps_le {bs : List Binder} {n : Nat} (H : Kept E F bs n) (k : Term → 
       · exact .index z .nil
       · exact .every z .nil
   | .lit .., _, _ => .lost
+  | .flt .., _, _ => .lost
   | .name _, _, _ => .lost
   | .entry _, _, _ => .lost
   | .row .., _, _ => .lost
@@ -935,6 +939,7 @@ theorem read_rel (laws : StateLaws σ) (S : Stores E F) {bs : List Binder} {n : 
       rw [rel_readAt_deref, deref_noHeld E false (read_noHeld E false _ (by intro x h; cases h) (by intro x h; cases h))]
       exact gone_none
   | .lit .., _, _, _, _ => Or.inl (by rw [rel_readAt_lit]; exact gone_none)
+  | .flt .., _, _, _, _ => Or.inl (by rw [rel_readAt_flt]; exact gone_none)
   | .measure .., _, _, _, _ => Or.inl (by rw [rel_readAt_measure]; exact gone_none)
   | .row .., _, _, _, _ => Or.inl (by rw [rel_readAt_row]; exact gone_none)
   | .add .., _, _, _, _ => Or.inl (by rw [rel_readAt_add]; exact gone_none)
@@ -947,6 +952,7 @@ mutual
 theorem typeOf_frz (T : String → Option σ.Ty) : ∀ t : Term,
     (typeOf (frz σ) T t : Option σ.Ty) = typeOf σ.toRelSetting T t
   | .lit .. => rfl
+  | .flt .. => rfl
   | .name _ => rfl
   | .entry t => typeOf_frz T t
   | .field t f =>
@@ -964,16 +970,16 @@ theorem typeOf_frz (T : String → Option σ.Ty) : ∀ t : Term,
     cases h1 : tys.mapM σ.named with
     | none =>
       have h1' : tys.mapM (frz σ).named = none := h1
-      simp only [typeOf, h1, h1'] <;> rfl
+      simp only [typeOf, h1] <;> rfl
     | some ts =>
       have h1' : tys.mapM (frz σ).named = some ts := h1
       cases h2 : typesOf σ.toRelSetting T args with
       | none =>
         have h2' : typesOf (frz σ) T args = none := h.trans h2
-        simp only [typeOf, h1, h1', h2, h2'] <;> rfl
+        simp only [typeOf, h1, h2, h2'] <;> rfl
       | some ats =>
         have h2' : typesOf (frz σ) T args = some ats := h.trans h2
-        simp only [typeOf, h1, h1', h2, h2'] <;> rfl
+        simp only [typeOf, h1, h2, h2'] <;> rfl
   | .add a _ => typeOf_frz T a
   | .sub a _ => typeOf_frz T a
   | .mul a _ => typeOf_frz T a
@@ -1049,7 +1055,7 @@ theorem sides_kept {bs : List Binder} {n : Nat} (H : Kept E F bs n) {a b : Term}
       rw [h3, h4]
       exact h
 
-theorem Good.sides {bs : List Binder} {w a b : Term} {l : List ReadUse}
+theorem Good.sides {bs : List Binder} {a b : Term} {l : List ReadUse}
     (hl : l = Term.usesIn bs a a ++ Term.usesIn bs b b) (hn : EntryNormal a ∧ EntryNormal b)
     (hx : ∀ x ∈ Frames.occ a ++ Frames.occ b, NameGood E F x)
     (hu : ∀ u ∈ l, u.selection = some false → RefGood E F u) : Good E F bs a a ∧ Good E F bs b b := by
@@ -1064,6 +1070,7 @@ theorem kept_succ (laws : StateLaws σ) (S : Stores E F) {bs : List Binder} {n :
   have hread := read_rel laws S H hs' hg t [] hs' hg (List.append_nil _).symm
   cases t with
   | lit b s z => exact hv
+  | flt b p => exact hv
   | name x => rw [← name_value S (hg.2.1 x List.mem_cons_self)]; exact hv
   | entry t =>
     obtain ⟨x, rfl⟩ : ∃ x, t = .name x := hg.1
@@ -1106,17 +1113,17 @@ theorem kept_succ (laws : StateLaws σ) (S : Stores E F) {bs : List Binder} {n :
           exact hv
   | add a b =>
     simp only [Term.add.sizeOf_spec] at hs'
-    obtain ⟨ga, gb⟩ := Good.sides (w := a) (bs := bs) (a := a) (b := b) rfl hg.1 hg.2.1 hg.2.2
+    obtain ⟨ga, gb⟩ := Good.sides (bs := bs) (a := a) (b := b) rfl hg.1 hg.2.1 hg.2.2
     simp only [evalVal] at hv ⊢
     exact sides_kept H (by omega) (by omega) ga gb (· + ·) hv
   | sub a b =>
     simp only [Term.sub.sizeOf_spec] at hs'
-    obtain ⟨ga, gb⟩ := Good.sides (w := a) (bs := bs) (a := a) (b := b) rfl hg.1 hg.2.1 hg.2.2
+    obtain ⟨ga, gb⟩ := Good.sides (bs := bs) (a := a) (b := b) rfl hg.1 hg.2.1 hg.2.2
     simp only [evalVal] at hv ⊢
     exact sides_kept H (by omega) (by omega) ga gb (· - ·) hv
   | mul a b =>
     simp only [Term.mul.sizeOf_spec] at hs'
-    obtain ⟨ga, gb⟩ := Good.sides (w := a) (bs := bs) (a := a) (b := b) rfl hg.1 hg.2.1 hg.2.2
+    obtain ⟨ga, gb⟩ := Good.sides (bs := bs) (a := a) (b := b) rfl hg.1 hg.2.1 hg.2.2
     simp only [evalVal] at hv ⊢
     exact sides_kept H (by omega) (by omega) ga gb (· * ·) hv
 

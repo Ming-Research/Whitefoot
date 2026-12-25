@@ -21,8 +21,8 @@ structure InUnit (u : BoundUnit) (sc : NameScope) : Prop where
   decl : sc.d ∈ (sc.p.view sc.f).decls
 
 theorem InUnit.reference (v : InUnit u sc) (h : q ∈ sc.d.paths) :
-    q ∈ (sc.p.view sc.f).references :=
-  List.mem_append.mpr (Or.inr (List.mem_flatMap.mpr ⟨_, v.decl, h⟩))
+    q ∈ (sc.p.view sc.f).references sc.m :=
+  List.mem_append.mpr (Or.inr (List.mem_flatMap.mpr ⟨_, v.decl, List.mem_append_right _ h⟩))
 
 theorem InUnit.path (v : InUnit u sc) {dom : Modules.Domain} {t : Target}
     (hq : q ∈ sc.d.paths) (h : Modules.resolvePath sc.pr sc.p sc.m sc.f dom q = some t) :
@@ -108,29 +108,39 @@ theorem InUnit.member (v : InUnit u sc) {g : Modules.Generic} {src : NameScope}
 private theorem inventory_member {name : String} {accept : Modules.DeclKind → Bool}
     {pr : Params} {l3 : L3Params} {src : NameScope}
     (hu : Modules.boundUnit p = .ok u) (hm : m ∈ u.modules)
-    (h : inventoryScope pr l3 p m name accept = some src) : InUnit u src := by
+    (h : inventoryScope pr l3 p m name accept = some src) :
+    InUnit u src ∧ accept src.d.kind = true ∧
+      src = NameScope.of pr l3 p src.m src.f src.d := by
   cases he : (Modules.inventory p m).find? (fun x => x.2.name == name && accept x.2.kind) with
   | none => simp [inventoryScope, he] at h
   | some pair =>
     rcases pair with ⟨file, decl⟩
     simp [inventoryScope, he] at h
     subst src
+    have test := List.find?_some he
+    have kind := (Bool.and_eq_true_iff.mp test).2
     have mem := List.mem_of_find?_eq_some he
     unfold Modules.inventory at mem
     obtain ⟨g, hg, hmap⟩ := List.mem_flatMap.mp (List.mem_filter.mp mem).1
     obtain ⟨d', hd, eq⟩ := List.mem_map.mp hmap
     cases eq
-    exact ⟨hu, hm, hg, hd⟩
+    exact ⟨⟨hu, hm, hg, hd⟩, kind, rfl⟩
 
-theorem InUnit.constant (v : InUnit u sc) {src : NameScope}
-    (h : (s, src) ∈ constantSources sc) : InUnit u src := by
+theorem InUnit.constant_decl (v : InUnit u sc) {src : NameScope}
+    (h : (s, src) ∈ constantSources sc) :
+    InUnit u src ∧ (src.d.kind == .constDecl) = true ∧
+      src = NameScope.of sc.pr sc.l3 sc.p src.m src.f src.d := by
   obtain ⟨⟨i, st⟩, _, hr⟩ := List.mem_flatMap.mp h
   obtain ⟨pl, _, he⟩ := List.mem_filterMap.mp hr
   split at he
   next m name d hl =>
     obtain ⟨a, ha, eq⟩ := Option.map_eq_some_iff.mp he
     cases eq
-    exact inventory_member v.formed (v.look (Or.inl rfl) hl) ha
+    exact inventory_member (accept := (· == .constDecl)) v.formed (v.look (Or.inl rfl) hl) ha
   · contradiction
+
+theorem InUnit.constant (v : InUnit u sc) {src : NameScope}
+    (h : (s, src) ∈ constantSources sc) : InUnit u src :=
+  (v.constant_decl h).1
 
 end Kernel.L3.Selection

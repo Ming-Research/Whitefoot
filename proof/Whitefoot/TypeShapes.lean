@@ -376,8 +376,9 @@ def typeNameUse (q : Modules.Path) (pt : Point) (site : Site) : NameUse :=
 /-- A const argument's term: a bare decimal literal read as a `u64`, or a
 name: a const generic's parameter, or the value CONST-2 gives a named const
 (`namedConstInt`). A named const that CONST-2 gives no value, or a value
-below zero, which no literal argument holds, stays its name, for CONST-1 to
-judge. -/
+below zero, which no literal argument holds, stays its name. CONST-2 refuses
+the first and CONST-1 the second where it is written, so no type of a module
+that passes holds such a name (`L3.written_noName`). -/
 def elabCTerm (sc : NameScope) (pt : Point) (site : Site) : CTerm → Except (Option Rejection) CArg
   | .num n => .ok (.lit n)
   | .name s =>

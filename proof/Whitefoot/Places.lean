@@ -23,7 +23,7 @@ inductive WinPart where
   | free
   deriving DecidableEq, Repr
 
--- spec OWN-7 e489f4b2654d140f
+-- spec OWN-7 4fe08c5f9642b395
 /-- The root of a place: a binding of the body, a reference parameter's
 target as the callee sees it, a named constant, or the state of the object an
 atomic statement holds, named by the statement's binding, whose path is that
@@ -124,16 +124,32 @@ structure RPlace (Ty : Type) where
 
 /-- A location a reference may name: a path, or the description `R.**` of
 [REF-1]'s loop-header summary, a known prefix `anchor` followed by an unknown
-descendant cover, with the identity of its current selected target and the
-finite suffix a checked projection retains below that target. -/
+descendant cover, with the identity of its current selected target, the
+finite suffix a checked projection retains below that target, and whether a
+location the cover stands for crossed a measure (`Loc.throughMeasure`): a
+summarized description retains every readonly restriction crossed at
+formation [REF-1], and the steps below its prefix are gone. -/
 inductive Loc (Ty : Type) where
   | path (p : RPlace Ty)
   | cover (anchor : RPlace Ty) (target : Nat × String) (suffix : List (StepR Ty))
+    (measured : Bool)
+  deriving DecidableEq, Repr
+
+/-- What of a page a reference selects, as far as the filled window must reach
+to hold it [OP-10]: the element at an offset of the page, the elements of the
+page up to an offset, or the whole extent the page's formation captured, where
+the reference held at a place is one to that page [REF-4]. A variable that may
+name several pages owes each page only what a reference to it captured. -/
+inductive PagePart (Ty : Type) where
+  | index (i : Sym)
+  | upto (hi : Sym)
+  | whole (held : RPlace Ty)
   deriving DecidableEq, Repr
 
 /-- A question the overlap judgment asks of the state at the point it judges:
 two captured values are distinct, one is below another or at most another, a
-captured value is below or at most a base's `len` or below its page count, the enum at a place holds a
+captured value is below or at most a base's `len` or below its page count, a
+part of a base's page lies below its `len`, the enum at a place holds a
 variant, or two places with different roots that no root separates select
 disjoint storage, and neither covers the base of a range the other selects
 (`Query.holds`). The state and the one derivation answer the questions about values
@@ -156,6 +172,7 @@ inductive Query (Ty : Type) where
   | ltLen (i : Sym) (base : RPlace Ty)
   | leLen (i : Sym) (base : RPlace Ty)
   | ltPageCount (t : Ty) (i : Sym) (base : RPlace Ty)
+  | pageFilled (t : Ty) (k : Sym) (part : PagePart Ty) (base : RPlace Ty)
   | variant (p : RPlace Ty) (v : Nat)
   | apart (p q : RPlace Ty)
   deriving DecidableEq, Repr
@@ -194,19 +211,32 @@ namespace Loc
 /-- The location's root. -/
 def root : Loc Ty → SRoot
   | .path p => p.root
-  | .cover a _ _ => a.root
+  | .cover a _ _ _ => a.root
 
 /-- The location with steps appended. -/
 def extend : Loc Ty → List (StepR Ty) → Loc Ty
   | .path p, s => .path (p.extend s)
-  | .cover a t suf, s => .cover a t (suf ++ s)
+  | .cover a t suf measured, s => .cover a t (suf ++ s) measured
 
 /-- The known prefix of the location: its path, or its anchor. -/
 def known : Loc Ty → RPlace Ty
   | .path p => p
-  | .cover a _ _ => a
+  | .cover a _ _ _ => a
 
 end Loc
+
+/-- Whether a step names a measure: a storage's descriptor word. -/
+def StepR.isMeasure : StepR Ty → Bool
+  | .measure _ => true
+  | _ => false
+
+-- spec REF-1 21d4358c077a9688
+/-- Whether a location may name a place through a descriptor word: a path, or
+a cover's anchor or suffix, with a `measure` step, or a cover of a location
+that crossed one. -/
+def Loc.throughMeasure : Loc Ty → Bool
+  | .path p => p.steps.any StepR.isMeasure
+  | .cover a _ suf measured => measured || (a.steps ++ suf).any StepR.isMeasure
 
 /-- Whether a step selects slots of a storage: an index, segment, range,
 selector `all`, page or window part step. -/
@@ -272,7 +302,7 @@ def partPage (w : WinPart) : PosV :=
   | .free => .separates
   | _ => .overlaps
 
--- spec REF-4 2052a12aafd414e3
+-- spec REF-4 5d122c11425c4d49
 /-- Two index steps, or two segment indices `&s[i]`, which are separated
 exactly as two elements are: transparent on a base whose
 subscript is injective, separating where the state proves their offsets
@@ -336,8 +366,9 @@ below a step that selected elements over such a type (`elemsDistinct`): their
 offsets do not tell their slots apart, and every row that admits a range, a
 page, a segment, `all` or a window's parts has an injective cell [TYPE-12,
 REF-4]. A measure overlaps the slots
-unless it names a word before them (`Layout.slots`), as a descriptor word
-does. -/
+only if it names the part that holds them (`Layout.slots`): a descriptor word
+and the boundaries of a run of segments (`Layout.bounds`) are other parts of
+the storage. -/
 def stepJudge (tc : TypeCells Ty) (pr : Query Ty → Bool) (base : RPlace Ty) (a b : StepR Ty) :
     PosV :=
   if a == b then .identical else
@@ -360,8 +391,8 @@ def stepJudge (tc : TypeCells Ty) (pr : Query Ty → Bool) (base : RPlace Ty) (a
   | .range _ lo hi, .part _ w => partRange pr base w lo hi
   | .part _ w, .page .. => partPage w
   | .page .., .part _ w => partPage w
-  | .measure m, b => if b.isSlot && decide (m < Layout.slots) then .separates else .overlaps
-  | a, .measure m => if a.isSlot && decide (m < Layout.slots) then .separates else .overlaps
+  | .measure m, b => if b.isSlot && decide (m ≠ Layout.slots) then .separates else .overlaps
+  | a, .measure m => if a.isSlot && decide (m ≠ Layout.slots) then .separates else .overlaps
   | _, _ => .overlaps
 
 -- spec OWN-7 f2510f5e31821558
@@ -412,14 +443,14 @@ storage. -/
 def rootsApartFor (p q : RPlace Ty) : Bool := rootsApart p.root q.root && !p.hasDeref && !q.hasDeref
 
 -- spec OWN-7 ac82a01eafe85cfe
--- spec OWN-7 02d878ace106abd6
 /-- The judgment of two resolved places. It is over complete paths: with
 `k < l` proved, `rows^[a][k]` and `rows^[b][l]` are disjoint whatever `a` and
 `b` are; with only `k <= l` proved they are equal or disjoint, so they
 overlap; and `grid[k]` against `grid[i][j]` is decided at `k` against `i`. Two
-places of one length whose every position is transparent are equal or
-disjoint (`sameOrDisjoint`), which the exchange reads [OP-11]. Two places
-with different roots that `rootsApart` does not separate, such as the
+places of one length whose every position is transparent are one place or
+separate storages, which the judgment does not tell apart (`sameOrDisjoint`).
+The exchange reads `equalOrDisjoint` besides (`exchangeVerdict`). Two places with different roots
+that `rootsApart` does not separate, such as the
 referents of two reference parameters, are disjoint where the state answers
 that they are apart (`Query.apart`): the referent of each reference parameter
 [STATE-6] and the state an atomic statement opens [STATE-3] are each a root of
@@ -431,6 +462,34 @@ def judge (tc : TypeCells Ty) (pr : Query Ty → Bool) (p q : RPlace Ty) : PathV
   if p.root == q.root then judgeSteps tc pr ⟨p.root, []⟩ p.steps q.steps true
   else if rootsApartFor p q then .disjoint
   else if pr (.apart p q) then .disjoint else .overlap
+
+/-- Whether two steps at one position are identical or both index steps. A
+subscript of segments, one of a map by a key and one by a key set are index
+steps too, and two index steps below one base carry the base's one type. The
+entry under a key beside the entries under a key set is left out: the two
+begin places of different kinds, which no exchange takes [OP-11]. -/
+def StepR.sameOrIndex (a b : StepR Ty) : Bool :=
+  a == b || match a, b with
+    | .index t _, .index u _ => t == u
+    | .segment t _, .segment u _ => t == u
+    | .key _, .key _ | .keys _, .keys _ => true
+    | _, _ => false
+
+/-- Whether two step lists have one length and `sameOrIndex` holds at every
+position. -/
+def sameOrIndexSteps : List (StepR Ty) → List (StepR Ty) → Bool
+  | [], [] => true
+  | a :: as, b :: bs => a.sameOrIndex b && sameOrIndexSteps as bs
+  | _, _ => false
+
+-- spec OWN-7 03d558ae4f516e43
+/-- Whether two places are equal or disjoint, whatever their offsets are,
+which the exchange reads [OP-11]: they have one root and one length, and at
+every position their steps are identical or both index steps. No property of
+the subscript enters: two index steps of one base select one slot or two. It
+separates no pair, so `judge` does not read it. -/
+def equalOrDisjoint (p q : RPlace Ty) : Bool :=
+  p.root == q.root && sameOrIndexSteps p.steps q.steps
 
 -- spec OWN-7 b21a9cd8a7e30d38
 /-- Two resolved places overlap exactly when the judgment does not separate
@@ -456,11 +515,27 @@ the judgment above; different suffixes below unrelated targets in one cover
 separate nothing. -/
 def judgeLoc (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Loc Ty → PathVerdict
   | .path p, .path q => judge tc pr p q
-  | .cover a t s, .cover b u s' =>
+  | .cover a t s _, .cover b u s' _ =>
     if t == u then judgeSteps tc pr a s s' true
     else if separatedBefore tc pr a b then .disjoint else .overlap
-  | .cover a _ _, .path q => if separatedBefore tc pr a q then .disjoint else .overlap
-  | .path q, .cover a _ _ => if separatedBefore tc pr a q then .disjoint else .overlap
+  | .cover a _ _ _, .path q => if separatedBefore tc pr a q then .disjoint else .overlap
+  | .path q, .cover a _ _ _ => if separatedBefore tc pr a q then .disjoint else .overlap
+
+/-- `equalOrDisjoint` for two locations. Two covers of one captured current
+target compare their finite relative suffixes, as in `judgeLoc`; of any other
+pair with a cover, nothing shows the two equal or disjoint. -/
+def equalOrDisjointLoc : Loc Ty → Loc Ty → Bool
+  | .path p, .path q => equalOrDisjoint p q
+  | .cover _ t s _, .cover _ u s' _ => t == u && sameOrIndexSteps s s'
+  | _, _ => false
+
+/-- OWN-7's verdict on a possible pair of an exchange's targets [OP-11]: the
+judgment's own, and equal or disjoint where only the steps show it, as for two
+entries of one map, which no offsets separate. -/
+def exchangeVerdict (tc : TypeCells Ty) (pr : Query Ty → Bool) (l m : Loc Ty) : PathVerdict :=
+  match judgeLoc tc pr l m with
+  | .overlap => if equalOrDisjointLoc l m then .sameOrDisjoint else .overlap
+  | v => v
 
 -- spec OWN-7 244898c52d92d4fd
 /-- Whether two locations overlap: a pair the judgment does not separate
@@ -550,14 +625,14 @@ def mayProperPrefix (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Lo
       (decide (levelsOf w.steps < levelsOf t.steps) ||
         (!t.steps.isPrefixOf w.steps && pathDepthMayReach (fun m n => decide (m < n)) w.root w.steps t.steps)) &&
         judge tc pr w { t with steps := takeLevels t.steps (levelsOf w.steps) } != .disjoint
-  | .cover _ t s, .cover _ u s' =>
+  | .cover _ t s _, .cover _ u s' _ =>
     if t == u then
       suffixMayReach (fun m n => decide (m < n)) s s' &&
         judgeSteps tc pr ⟨.binding "", []⟩ s (takeLevels s' (levelsOf s)) true != .disjoint
     else true
-  | .cover a u s, .path t =>
+  | .cover a u s m, .path t =>
     !(a.root == t.root && t.steps.isPrefixOf a.steps) &&
-      (judgeLoc tc pr (.cover a u s) (.path t) != .disjoint)
+      (judgeLoc tc pr (.cover a u s m) (.path t) != .disjoint)
   | w, t => judgeLoc tc pr w t != .disjoint
 
 /-- Whether `c` may be `t` or a prefix of it, a consumption's or a release's
@@ -573,16 +648,16 @@ def mayPrefixOrSelf (tc : TypeCells Ty) (pr : Query Ty → Bool) : Loc Ty → Lo
       (decide (levelsOf c.steps ≤ levelsOf t.steps) ||
         pathDepthMayReach (fun m n => decide (m ≤ n)) c.root c.steps t.steps) &&
         judge tc pr c { t with steps := takeLevels t.steps (levelsOf c.steps) } != .disjoint
-  | .cover _ t s, .cover _ u s' =>
+  | .cover _ t s _, .cover _ u s' _ =>
     if t == u then
       suffixMayReach (fun m n => decide (m ≤ n)) s s' &&
         judgeSteps tc pr ⟨.binding "", []⟩ s (takeLevels s' (levelsOf s)) true != .disjoint
     else true
-  | .cover a u s, .path t =>
+  | .cover a u s m, .path t =>
     !(a.root == t.root && t.steps.isPrefixOf a.steps && !a.hasDeref &&
         decide (levelsOf t.steps < levelsOf a.steps) &&
         !pathDepthMayReach (fun m n => decide (m ≤ n)) a.root a.steps t.steps) &&
-      (judgeLoc tc pr (.cover a u s) (.path t) != .disjoint)
+      (judgeLoc tc pr (.cover a u s m) (.path t) != .disjoint)
   | c, t => judgeLoc tc pr c t != .disjoint
 
 /-! ## Concretization -/
@@ -614,7 +689,7 @@ inductive Sel where
   | one (p : Place)
   | elems (base : Place) (es : List Place)
 
--- spec PRE-1 ceeb7ea59a9e33a2
+-- spec PRE-1 55d6688b3ba9e87f
 /-- A map subscript uses the bytes themselves, independently of a scan
 position, capacity or the presence of any other key. -/
 def Place.entry (p : Place) (key : Prelude.MapKey) : Place :=
@@ -763,7 +838,7 @@ def descriptor (st : Store) (q : Place) : Option (Nat × Nat × Nat) :=
 
 -- spec WIN-1 08ea06c4ed762eff
 -- spec WIN-2 eb711f57bdc99c4e
--- spec REF-4 570895ebd6543f08
+-- spec REF-4 7eab24e2fdbcf082
 /-- What one step selects from a selection. A subscript selects the element
 at its logical offset, at the slot the type's subscript cell gives from the
 stored `head` and `cap`, or the element of a range at that offset; a range its
@@ -885,7 +960,7 @@ def concretizesB (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId
     (q : Place) : Bool :=
   match l with
   | .path p => (((concretize tc val st act p).map Sel.places).getD []).contains q
-  | .cover a _ _ => (((concretize tc val st act a).map Sel.places).getD []).any (·.covers q)
+  | .cover a _ _ _ => (((concretize tc val st act a).map Sel.places).getD []).any (·.covers q)
 
 /-- A machine place is a concretization of a location. -/
 def Concretizes (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (l : Loc Ty)
@@ -932,6 +1007,18 @@ def Query.holds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
     | some n => decide (val i ≤ n)
     | none => false
   | .ltPageCount t i b => (concretize tc val st act b).any (Sel.pageBound tc st t (val i))
+  | .pageFilled t k part b =>
+    let first := val k * tc.pageSize t
+    match part with
+    | .index i => (lenOf tc val st act b).any fun n => decide (first + val i < n)
+    | .upto hi => (lenOf tc val st act b).any fun n => decide (first + val hi ≤ n)
+    | .whole held =>
+      match concretize tc val st act b, concretize tc val st act held with
+      | some (.one q), some (.elems base es) =>
+        (descriptor st q).any fun (n, h, c) =>
+          let page := slotPlaces (tc.subscript t) q h c (offsets first (first + tc.pageSize t))
+          !(base == q && !es.isEmpty && es.isPrefixOf page) || decide (first + es.length ≤ n)
+      | _, _ => false
   | .variant p v =>
     match concretize tc val st act p with
     | some (.one q) =>
@@ -1055,7 +1142,7 @@ def StepR.syms : StepR Ty → List Sym
 symbols and those of the projections from its selected target. -/
 def Loc.syms : Loc Ty → List Sym
   | .path p => p.steps.flatMap StepR.syms
-  | .cover a _ suf => a.steps.flatMap StepR.syms ++ suf.flatMap StepR.syms
+  | .cover a _ suf _ => a.steps.flatMap StepR.syms ++ suf.flatMap StepR.syms
 
 /-- Whether parts hold only integer words. -/
 def Parts.wordsOnly : Parts → Bool
@@ -1178,13 +1265,23 @@ theorem Sparse.fits_get {fit : Owned → List Path → Bool}
       | vacant | full => exact ⟨_, rfl, h.1⟩
     · exact Sparse.fits_get d tail (start + gap + 1) _ h.2
 
+/-- Whether a type is that of a keyed storage's entries [MAP-1]: an enum of an
+empty variant and one with a payload, the values an entry can store
+(`Sparse.pack`). -/
+def TypeCells.entryType (tc : TypeCells Ty) (e : Ty) : Bool :=
+  match tc.variants e with
+  | [[], _ :: _] => true
+  | _ => false
+
 /-- Whether a value has the shape of type `t`, over the parts the derived
 walk visits, but at the machine paths `ps` under it, which may hold anything
 or nothing: a primitive holds a scalar, a type that names an object a handle,
 a storage a window of [WIN-1]'s shape (`windowShapedExcept`) whose
 initialized slots fit its element type, an enum the payload fields of the
-variant its discriminant selects, and a struct its fields, each part present
-and fitting its type. Within a storage only a slot's path, or a path under
+variant its discriminant selects, in place, since only a box is an allocation
+of its own [STOR-8], and a struct its fields, each part present and fitting
+its type. A map's element type is an entry's (`TypeCells.entryType`), so every
+value that fits it can be stored as one. Within a storage only a slot's path, or a path under
 a slot, exempts: a path at the slots component or at a descriptor word
 exempts nothing, neither being a typed position (`typeAtPath`), while a
 place's fit (`exemptUnder`) exempts every place under a hole. The fuel is
@@ -1199,7 +1296,7 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
     | .unit => tc.primitive t
     | .handle _ => tc.handle t
     | .keyed _ => false
-    | .agg _ tag parts =>
+    | .agg heap tag parts =>
       !tc.primitive t && !tc.handle t && (tc.entryView t).isNone &&
       (match tc.elem t with
        | some e =>
@@ -1207,7 +1304,7 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
          if tc.keyed t then
            match parts with
            | .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed s) .nil))) =>
-             decide (0 ≤ cap) && fitsF tc n e (.agg false 0 .nil) [] &&
+             decide (0 ≤ cap) && tc.entryType e && fitsF tc n e (.agg false 0 .nil) [] &&
                Sparse.fits (fitsF tc n e) sl s 0
            | _ => false
          else windowShapedExcept tc t v (fun j => (pathsUnder sl j).contains []) &&
@@ -1221,7 +1318,7 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
              parts.wordsOnly && (Prelude.KeySet.ofOwned v).isSome
            else partsFitF (fitsF tc n) ps 0 (tc.fields t) parts
          | vs =>
-           match vs[tag]? with
+           !heap && match vs[tag]? with
            | some fs => partsFitF (fitsF tc n) ps 0 fs parts
            | none => false)
 
@@ -1256,9 +1353,10 @@ def partTy (tc : TypeCells Ty) (t : Ty) (v : Owned) (i : Nat) : Option Ty :=
 /-- The type of the part at machine path `s` of a value `v` of type `t`: a
 field's type, a payload field's of the variant `v` holds (`partTy`), and a
 storage's element type through its slots; none where `v` has no such part.
-A storage's descriptor words have none: a reference to one is outside the
-model (`measuresKept`), and a typed position must tell a part of a value from
-a word of the same type. A primitive has no parts and a handle's are reached
+A storage's descriptor words have none, for a typed position must tell a part
+of a value, which a row may write, from a word of the same type, which it may
+only read [TYPE-2]: a reference to a word is typed as one (`wordTyped`). A
+primitive has no parts and a handle's are reached
 through its object, never by a place path [TYPE-12], so no step leaves a
 primitive or a handle type, as no physical route does (`RowEdit.route`). -/
 def typeAtPath (tc : TypeCells Ty) : Ty → Owned → Path → Option Ty
@@ -1294,7 +1392,7 @@ theorem fitsTy_agg_steps {tc : TypeCells Ty} {t : Ty} {heap : Bool} {tag : Nat} 
   have hp := h.1.1
   have hh := h.1.2
   simp only [Bool.not_eq_true'] at hp hh
-  simp [hp, hh]
+  simp [hp]
 
 /-- The type a step selects from a place of type `t`: a field's, a payload
 field's, an element's for an index or a part, the base's own for a range, a

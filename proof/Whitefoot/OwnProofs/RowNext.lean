@@ -10,15 +10,12 @@ import Std.Data.String.ToNat
 /-!
 # Part L4, block D, part 3: steps within a function and data shared with creation
 
-Lemmas both block D's proof of `GotoStepAgrees` and its proof of
-`CreateStepAgrees` read: the machine a realized row step leaves, in terms of
-the machine just after its row (`Machine.afterRow`), after a step that goes
-on at a node (`goto_machine`) and after a creation (`create_machine`,
-`create_ok_store`), with its store, trace, record and, in a run of a
-sequential program, its one strand (`strands_after`, `goto_after`,
-`create_after`); that no strand of such a run redirects a place, so a
-creation's handle lands on the binding its node names (`reached_noRedirect`,
-`Strand.reached_nil`); the analysis's state at a
+Lemmas that block D's proofs of `GotoStepAgrees` and of `CreateStepAgrees`
+(`OwnProofs/RowStepsAgree.lean`) read: the machine a realized row step leaves,
+in terms of the machine just after its row (`Machine.afterRow`), after a step
+that goes on at a node (`goto_machine`) and after a creation
+(`create_machine`, `create_ok_store`); that a strand without redirections
+reaches each place itself (`Strand.reached_nil`); the analysis's state at a
 running frame's node (`stateAt_running`); that the declared types of a
 stack's roots, a waiting frame's hold on what the frame above writes and the
 waiting frames' agreement do not change when the running frame moves within
@@ -26,15 +23,16 @@ its function (`stackRootTy_point`, `waitsHeldAt_point`,
 `suspendedAgree_point`); and the valuations of the running and the waiting
 frames across the step (`frameAgreesAt_of_valued`, `suspendedAgree_after`).
 
-The proof of `gotoStepAgrees_of_obligations` combines row, edge and
-suspended-frame agreement. A self transfer instead binds the parameters
-anew at node zero. The row's accesses and binding records establish the
-entry invariant from the captured arguments. The same induction that
-rules out redirection proves that each populated root exists, so that
-reading a value at a reference target also establishes its existence.
+A self transfer binds the parameters anew at node zero. The row's accesses
+and binding records establish the entry invariant from the captured arguments
+(`SelfTransfer.Handoff.agrees`). A populated root's activation exists
+(`RootsExist`), so reading a value at a reference target also establishes
+that the target exists.
 -/
 
 namespace Kernel
+
+variable {kw : KeyWidths}
 
 section
 variable {P : Type}
@@ -92,46 +90,11 @@ theorem Machine.afterRow_record (m : Machine P) (s : StrandId) (store : Store) (
     (m.afterRow s store evs).record = m.record := by
   simp only [Machine.afterRow, Machine.noteClaims_record, Machine.emit_record]
 
-/-- Replacing the one strand of a machine by a strand of its identity leaves
-that strand alone. -/
-theorem setStrand_one {m : Machine P} {x y : Strand P} (h : m.strands = [x]) (hid : y.id = x.id) :
-    (m.setStrand y).strands = [y] := by
-  simp [Machine.setStrand, h, hid]
-
 /-- The strand a machine finds by an identity has that identity. -/
 theorem strand?_id {m : Machine P} {s : StrandId} {st : Strand P} (h : m.strand? s = some st) : st.id = s := by
   have h₁ : m.strands.find? (·.id == s) = some st := h
   have h₂ := List.find?_some h₁
   simpa using h₂
-
-/-- A machine whose one strand is `y` finds `y` by its identity, and finds no
-other strand. -/
-theorem strand?_one {m : Machine P} {y : Strand P} (h : m.strands = [y]) :
-    m.strand? y.id = some y ∧ ∀ t x, m.strand? t = some x → x = y := by
-  refine ⟨by simp [Machine.strand?, h], ?_⟩
-  intro t x hx
-  have hmem := List.mem_of_find?_eq_some hx
-  rw [h, List.mem_singleton] at hmem
-  exact hmem
-
-/-! ## No strand of a realized run redirects a place -/
-
-/-- Every strand of a machine redirects no place: only an overlap site's
-members redirect the cells they accumulate. -/
-def NoRedirect (m : Machine P) : Prop := ∀ x ∈ m.strands, x.redirect = []
-
-theorem NoRedirect.of_strands {m m' : Machine P} (h : m'.strands = m.strands) (hm : NoRedirect m) :
-    NoRedirect m' :=
-  fun x hx => hm x (h ▸ hx)
-
-theorem NoRedirect.setStrand {m : Machine P} {y : Strand P} (h : NoRedirect m) (hy : y.redirect = []) :
-    NoRedirect (m.setStrand y) := by
-  intro z hz
-  simp only [Machine.setStrand, List.mem_map] at hz
-  obtain ⟨a, ha, rfl⟩ := hz
-  split
-  · exact hy
-  · exact h a ha
 
 /-- A strand that redirects nothing reaches each place itself. -/
 theorem Strand.reached_nil {st : Strand P} (h : st.redirect = []) (p : Place) : st.reached p = p := by
@@ -143,93 +106,6 @@ theorem Strand.reached_nil {st : Strand P} (h : st.redirect = []) (p : Place) : 
   all_goals first
     | rfl
     | simp [Place.redirectBy]
-
-/-- A step a strand owes keeps every strand from redirecting. -/
-theorem noRedirect_pendingStep {m m'' : Machine P} {st : Strand P} {p : Pending} {e : List Effect}
-    (h : pendingStep m st p = .next m'' e) (hm : NoRedirect m) (hst : st.redirect = []) : NoRedirect m'' := by
-  cases p with
-  | release q walk =>
-    cases hr : release walk m st.id q with
-    | error err => simp [pendingStep, hr] at h
-    | ok res =>
-      obtain ⟨m2, pend⟩ := res
-      simp only [pendingStep, hr] at h
-      cases h
-      exact NoRedirect.setStrand (NoRedirect.of_strands (release_strands hr) hm) hst
-  | endOfLife o recv =>
-    cases hr : endOfLife m st.id o recv with
-    | error err => simp [pendingStep, hr] at h
-    | ok res =>
-      obtain ⟨m2, pend⟩ := res
-      simp only [pendingStep, hr] at h
-      cases h
-      exact NoRedirect.setStrand (NoRedirect.of_strands (endOfLife_strands hr) hm) hst
-  | drop act =>
-    simp only [pendingStep] at h
-    split at h
-    · cases h
-    · cases h
-      exact NoRedirect.setStrand (NoRedirect.of_strands
-        (by simp only [Machine.dropActivation_strands, Machine.emit_strands]) hm) hst
-
-/-- A control that goes on at points of nodes keeps every strand from
-redirecting: it replaces the running strand by one of its own redirection,
-or ends the execution. -/
-theorem noRedirect_applyControl {nodeOf : P → Option (Nat × Nat)} {env : Env} {m m'' : Machine P}
-    {st : Strand P} {f : Frame P} {callers : List (Frame P)} {ctl : Control P} {accs : List Access}
-    {eff e : List Effect} (h : applyControl env m st f callers ctl accs eff = .next m'' e)
-    (hm : NoRedirect m) (hst : st.redirect = []) (hgo : ControlGoesOn nodeOf ctl) : NoRedirect m'' := by
-  have hset : ∀ (m0 : Machine P) (y : Strand P), m0.strands = m.strands → y.redirect = [] →
-      NoRedirect (m0.setStrand y) :=
-    fun m0 y h0 hy => NoRedirect.setStrand (NoRedirect.of_strands h0 hm) hy
-  have hsame : ∀ m0 : Machine P, m0.strands = m.strands → NoRedirect m0 :=
-    fun m0 h0 => NoRedirect.of_strands h0 hm
-  cases ctl
-  case goto n =>
-    simp only [applyControl] at h
-    cases h
-    exact hset _ _ rfl hst
-  case call entry args dest resume =>
-    simp only [applyControl] at h
-    cases h
-    exact hset _ _ (by simp [Machine.setCounts, Machine.emit_strands]) hst
-  case ret r =>
-    cases callers with
-    | nil =>
-      simp only [applyControl] at h
-      repeat' split at h
-      all_goals first
-        | (cases h; done)
-        | (cases h; exact hsame _ (by simp [Machine.emit_strands]))
-        | (rename_i hw; have same := lifecycleWrite_strands hw; cases h; exact hset _ _ same hst)
-        | (cases h; exact hset _ _ rfl hst)
-        | (cases h; exact hset _ _ (Machine.lastReturn_strands _ _ _) hst)
-    | cons g rest =>
-      simp only [applyControl] at h
-      repeat' split at h
-      all_goals first
-        | (cases h; done)
-        | (cases h; refine hset _ _ ?_ hst; rw [writePairs_strands (by assumption)]
-           simp only [Machine.dropActivation_strands, Machine.emit_strands])
-        | (cases h; refine hset _ _ ?_ hst; (try simp [Machine.emit_strands]); done)
-        | (cases h; refine hsame _ ?_; (try simp [Machine.emit_strands]); done)
-  case scopeExit es rs n =>
-    simp only [applyControl] at h
-    repeat' split at h
-    all_goals first
-      | (cases h; done)
-      | (cases h; exact hset _ _ (by first | simp [Machine.emit_strands] | (split <;> simp [Machine.emit_strands]))
-          hst)
-  case create k w v d n =>
-    cases k
-    case shared =>
-      simp only [applyControl] at h
-      repeat' split at h
-      all_goals first
-        | (cases h; done)
-        | (cases h; exact hset _ _ (by simp only [Machine.setCounts]; rw [create_strands (by assumption)]) hst)
-    all_goals exact False.elim hgo
-  all_goals exact False.elim hgo
 
 /-! ## A populated binding belongs to an activation that still exists -/
 
@@ -310,33 +186,6 @@ theorem drop (hs : RootsExist s) (a : ActId) : RootsExist (s.dropActivation a) :
     simp [Store.rootExists, Store.dropActivation, h, hne]
   | _ => rfl
 
-theorem lifecycle {holding : List ObjId} {v : Held}
-    (hs : RootsExist m.store) (h : lifecycleWrite m id holding p v = .ok m') : RootsExist m'.store := by
-  simp only [lifecycleWrite] at h
-  split at h
-  · rename_i t hd hp
-    cases h
-    rw [Machine.emit_store]
-    exact hs.of_access hd hp
-  · cases h
-
-/-- Each returned value is installed by the usual checked write. -/
-theorem writes {holding : List ObjId} {pairs : List (Place × Held)}
-    (hs : RootsExist m.store) (h : writePairs m id holding pairs = .ok m') :
-    RootsExist m'.store := by
-  induction pairs generalizing m with
-  | nil =>
-    simp only [writePairs] at h
-    cases h
-    exact hs
-  | cons pair rest ih =>
-    obtain ⟨p, v⟩ := pair
-    simp only [writePairs] at h
-    split at h
-    · rename_i hw
-      exact ih (hs.lifecycle hw) h
-    · cases h
-
 theorem handles {os : List ObjId} (h : endHandles m id os = .ok (m', pend)) :
     m'.store = m.store := by
   induction os generalizing m m' pend with
@@ -356,111 +205,11 @@ theorem handles {os : List ObjId} (h : endHandles m id os = .ok (m', pend)) :
         cases h
         exact (ih h2).trans e
 
-theorem released {walk : Owned → List ObjId} (hs : RootsExist m.store)
-    (h : release walk m id p = .ok (m', pend)) : RootsExist m'.store := by
-  unfold release at h
-  split at h
-  · rename_i v t hg hp
-    have hr : m.store.rootExists p.root = true := by
-      cases he : m.store.root? p.root with
-      | some x => exact hs _ _ (ov_root?_mem he)
-      | none => cases hpath : p.path <;> simp [Store.get?, hpath, he] at hg
-    have ht := hs.put hr hp
-    repeat' split at h
-    all_goals first
-      | (rw [handles h]; simp only [Machine.emit_store]; exact ht)
-      | (cases h; rw [Machine.emit_store]; exact ht)
-  · cases h
-
 theorem put_after_removal {q : Root} (hs : RootsExist s) (he : s.rootExists p.root = true)
     (hp : (s.setRoot q none).put p w = some t) : RootsExist t := by
   apply RootsExist.put _ _ hp
   · exact hs.set (fun _ h => by cases h)
   · exact he
-
-theorem life {o : ObjId} {recv : Option Place} (hs : RootsExist m.store)
-    (h : endOfLife m id o recv = .ok (m', pend)) : RootsExist m'.store := by
-  simp only [endOfLife, Machine.emit_store, Machine.setObj] at h
-  split at h
-  · cases h
-  · split at h
-    · cases h
-    · split at h
-      · split at h
-        · cases h; rw [Machine.emit_store]; exact hs
-        · cases h
-      · split at h
-        · cases h
-        · rename_i hex
-          simp [Store.placeExists] at hex
-          split at h
-          · cases h
-          · split at h
-            · cases h
-            · rename_i hp
-              cases h
-              rw [Machine.emit_store]
-              apply hs.put_after_removal _ hp
-              exact hex.1.1
-
-theorem pending {st : Strand P} {owed : Pending} {e : List Effect}
-    (hs : RootsExist m.store) (h : pendingStep m st owed = .next m' e) : RootsExist m'.store := by
-  cases owed <;> simp only [pendingStep] at h <;> split at h
-  all_goals first
-    | (cases h; done)
-    | (rename_i he; cases h; simp only [Machine.setStrand]; exact hs.released he)
-    | (rename_i he; cases h; simp only [Machine.setStrand]; exact hs.life he)
-    | (cases h; simp only [Machine.setStrand, Machine.dropActivation_store, Machine.emit_store]
-       exact hs.drop _)
-
-theorem control {nodeOf : P → Option (Nat × Nat)} {env : Env} {st : Strand P}
-    {f : Frame P} {callers : List (Frame P)} {ctl : Control P} {accs : List Access}
-    {eff e : List Effect} (hs : RootsExist m.store) (hgo : ControlGoesOn nodeOf ctl)
-    (h : applyControl env m st f callers ctl accs eff = .next m' e) : RootsExist m'.store := by
-  cases ctl
-  case goto => simp only [applyControl] at h; cases h; exact hs
-  case call =>
-    simp only [applyControl] at h
-    cases h
-    simp only [Machine.setStrand, Machine.setCounts, Machine.emit_store]
-    exact hs.bind _ _
-  case ret =>
-    simp only [applyControl] at h
-    repeat' split at h
-    all_goals first
-      | (cases h; done)
-      | (cases h; exact hs)
-      | (cases h; simp only [Machine.setStrand, Machine.emit_store]; exact hs)
-      | (cases h; simp only [Machine.setStrand]; exact hs.drop _)
-      | (cases h
-         simp only [Machine.setStrand, Machine.lastReturn_store]
-         split
-         · exact hs
-         · exact hs.drop _)
-      | (rename_i hw; have roots := RootsExist.lifecycle hs hw; cases h
-         simpa only [Machine.setStrand] using roots)
-      | (rename_i hw; cases h; apply RootsExist.writes _ hw
-         simp only [Machine.dropActivation_store, Machine.emit_store]; exact hs.drop _)
-  case scopeExit =>
-    simp only [applyControl] at h
-    repeat' split at h
-    all_goals first
-      | (cases h; done)
-      | (cases h; simp only [Machine.setStrand, Machine.emit_store]; exact hs)
-  case create k _ _ _ _ =>
-    cases k
-    case shared =>
-      simp only [applyControl] at h
-      split at h
-      · rename_i hc
-        cases h
-        simp only [create] at hc
-        apply RootsExist.lifecycle _ hc
-        rw [Machine.emit_store]
-        exact hs.set (fun _ _ => rfl)
-      · cases h
-    all_goals exact False.elim hgo
-  all_goals exact False.elim hgo
 
 end RootsExist
 
@@ -468,88 +217,6 @@ end
 
 section
 variable {Ty : Type} [DecidableEq Ty]
-
-/-- No strand of a machine a realized run of a program that starts and joins
-no strand reaches redirects a place: the run starts with one strand that
-redirects nothing, a step it owes keeps that, and a realized row step of such
-a program ends with a control that goes on at points of nodes
-(`controlMatches_goesOn`), which starts no member of an overlap site.
-The single running strand cannot receive a host production. Host
-termination preserves both the strands and the store, so it also keeps
-the invariant that each populated binding has a live activation. -/
-theorem reached_noRedirect_roots {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
-    {val : Machine P → Frame P → Valuation} (hseq : prog.sequential = true)
-    (hreal : RealizesProgram c env tc pr prog nodeOf val)
-    {m : Machine P} (hr : Reaches c env (Machine.start c) m) : NoRedirect m ∧ RootsExist m.store := by
-  refine reaches_invariant (fun u => NoRedirect u ∧ RootsExist u.store) ?_ ?_ hr
-  · refine ⟨?_, by
-      unfold RootsExist
-      intro r h hm
-      obtain ⟨_, _, _, rfl, _⟩ := Machine.start_root_mem hm
-      rfl⟩
-    intro x hx
-    simp only [Machine.start, List.mem_singleton] at hx
-    subst hx
-    rfl
-  · rintro m m' src hrm ⟨hnr, roots⟩ hstep
-    cases src with
-    | host s =>
-      obtain ⟨x, hsts, hxm, _⟩ := reached_shape hseq hreal hrm
-      exact (RunShape.no_production hsts hxm hstep).elim
-    | terminate =>
-      obtain ⟨_, _, _, hs, _, _, store, _⟩ := stepAt_terminate hstep
-      exact ⟨NoRedirect.of_strands hs hnr, store.symm ▸ roots⟩
-    | strand s =>
-      have hstep : stepBy c env m s = some m' := hstep
-      obtain ⟨m'', e, hss⟩ := stepBy_next hstep
-      have hm' : m' = commit m'' e := by
-        unfold stepBy at hstep
-        simp only [hss] at hstep
-        split at hstep
-        · exact (Option.some.inj hstep).symm
-        · cases hstep
-      subst hm'
-      change NoRedirect m'' ∧ RootsExist m''.store
-      obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
-      have hst : st.redirect = [] := hnr st (List.mem_of_find?_eq_some hs)
-      cases hp : st.pending with
-      | cons p rest =>
-        rw [stepStrand_pending hend hs hcomp hexh hp] at hss
-        exact ⟨noRedirect_pendingStep hss hnr hst, roots.pending hss⟩
-      | nil =>
-        obtain ⟨x, hsts, hxm, _⟩ := reached_shape hseq hreal hrm
-        have hstx := RunShape.strand_eq hsts hs
-        subst hstx
-        rw [stepStrand_row hend hs hcomp hexh hp hxm] at hss
-        have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
-        unfold rowStep at hss
-        rw [hreach] at hss
-        cases hfr : st.frames with
-        | nil => simp [hfr] at hss
-        | cons f callers =>
-          have hrun : RunningFrame c env m s st f := ⟨hrm, hend, hs, hp, hxm, callers, hfr⟩
-          obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
-          cases hex : execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
-          | stuck why => simp [hfr, hex] at hss
-          | ok store evs ctl =>
-            rw [hex] at hrz
-            obtain ⟨cx, s0, node, _, hacts, _⟩ := stepRealizes_ok hrz
-            unfold stepActs at hacts
-            simp only [Bool.and_eq_true] at hacts
-            have hgo := controlMatches_goesOn (stepRealizes_realizable hseq hrz) hacts.2
-            simp only [hfr, hex] at hss
-            refine ⟨noRedirect_applyControl hss ?_ hst hgo, RootsExist.control ?_ hgo hss⟩
-            · exact NoRedirect.of_strands (by simp only [Machine.noteClaims_strands, Machine.emit_strands]) hnr
-            · simp only [Machine.noteClaims_store, Machine.emit_store]
-              exact roots.row hex
-
-theorem reached_noRedirect {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
-    {val : Machine P → Frame P → Valuation} (hseq : prog.sequential = true)
-    (hreal : RealizesProgram c env tc pr prog nodeOf val)
-    {m : Machine P} (hr : Reaches c env (Machine.start c) m) : NoRedirect m :=
-  (reached_noRedirect_roots hseq hreal hr).1
 
 /-- The object a creation makes holds the value it receives at its root, and
 the handle it gives is written to its destination: the store of the machine
@@ -566,40 +233,10 @@ theorem create_ok_store {P : Type} {m mc : Machine P} {s : StrandId} {holding : 
     assumption
   · cases h
 
-/-- A creation keeps whether the machine records its events. -/
-theorem create_ok_record {P : Type} {m mc : Machine P} {s : StrandId} {holding : List ObjId} {o : ObjId}
-    {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {dest : Place}
-    (h : create m s holding o kind walk value dest = .ok mc) : mc.record = m.record := by
-  simp only [create, lifecycleWrite] at h
-  split at h
-  · cases h
-    simp only [Machine.emit_record]
-  · cases h
-
 /-! ## The machine after a step that goes on at a node, and after a creation -/
 
 section
 variable {C P : Type} [Code C P]
-
-/-- The strand a step of a realized run of a sequential program starts from is the machine's one strand, of the step's identity. -/
-theorem stepFrom_strands {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
-    (hseq : R.prog.sequential = true)
-    (hfrom : R.StepFrom m s st m') : m.strands = [st] ∧ st.id = s := by
-  unfold Realized.StepFrom Realized.Reached at hfrom
-  obtain ⟨⟨hreal, _, hreach, _⟩, _, hs, _⟩ := hfrom
-  obtain ⟨x, hsts, _, _⟩ := reached_shape hseq hreal hreach
-  refine ⟨?_, strand?_id hs⟩
-  rw [hsts, RunShape.strand_eq hsts hs]
-
-/-- The machine a step of a realized run of a program that starts and joins
-no strand reaches is one the run reaches, and every strand of it redirects no
-place. -/
-theorem stepFrom_reaches {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
-    (hseq : R.prog.sequential = true)
-    (hfrom : R.StepFrom m s st m') : Reaches R.code R.env (Machine.start R.code) m' ∧ NoRedirect m := by
-  unfold Realized.StepFrom Realized.Reached at hfrom
-  obtain ⟨⟨hreal, _, hreach, _⟩, _, _, hstep, _⟩ := hfrom
-  exact ⟨hreach.tail (s := .strand s) hstep, reached_noRedirect hseq hreal hreach⟩
 
 /-- A row step of a strand of a realized run that owes no step and runs rows:
 `stepBy` commits what `applyControl` makes of the machine just after the row
@@ -635,6 +272,25 @@ theorem rowStep_of_stepFrom {R : Realized C P Ty} {m m' : Machine P} {s : Strand
   rw [← hid]
   exact hss
 
+/-- A strand that runs rows and owes no step has a frame, whose row is
+defined, wherever it steps. -/
+theorem row_of_stepFrom {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) :
+    ∃ f callers store evs ctl, st.frames = f :: callers ∧ R.result m st f = .ok store evs ctl := by
+  obtain ⟨m'', e, hss⟩ := stepBy_next hfrom.2.2.2.1
+  obtain ⟨hend, ⟨st', hst', hcomp⟩, hexh⟩ := stepStrand_next_shape hss
+  obtain rfl := Option.some.inj (hfrom.2.2.1.symm.trans hst')
+  rw [stepStrand_row hend hst' hcomp hexh hp hm] at hss
+  have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
+  unfold rowStep at hss
+  rw [hreach] at hss
+  cases hfr : st.frames with
+  | nil => simp [hfr] at hss
+  | cons f callers =>
+    cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
+    | stuck why => simp [hfr, hex] at hss
+    | ok store evs ctl => exact ⟨f, callers, store, evs, ctl, rfl, hex⟩
+
 /-- The machine a realized row step that goes on at `n` leaves: the machine
 just after its row, its strand's running frame at `n`, committed. -/
 theorem goto_machine {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
@@ -668,72 +324,6 @@ theorem create_machine {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {
     cases hac
     exact ⟨mc, _, hmc, hm'⟩
   · cases hac
-
-/-- A machine a step of a realized run leaves by replacing the strand of a
-machine of the run's strands with a strand `z` of its identity has the one
-strand `z`, found by the step's identity and no other, and is one the run
-reaches. -/
-theorem strands_after {R : Realized C P Ty} {m m' M : Machine P} {s : StrandId} {st z : Strand P}
-    {e : List Effect} (hseq : R.prog.sequential = true) (hfrom : R.StepFrom m s st m')
-    (hm' : m' = commit (M.setStrand z) e)
-    (hM : M.strands = m.strands) (hid : z.id = st.id) :
-    m'.strands = [z] ∧ m'.strand? s = some z ∧ (∀ t x, m'.strand? t = some x → x = z) := by
-  obtain ⟨hsts, hs⟩ := stepFrom_strands hseq hfrom
-  have h : m'.strands = [z] := by
-    subst hm'
-    show (M.setStrand z).strands = [z]
-    exact setStrand_one (x := st) (hM.trans hsts) hid
-  obtain ⟨h₁, h₂⟩ := strand?_one h
-  refine ⟨h, ?_, h₂⟩
-  rw [← hs, ← hid]
-  exact h₁
-
-/-- The store, the trace and the record of the machine a realized row step
-that goes on at `n` leaves are those of the machine just after its row, and
-it has the one strand of the step, its running frame at `n`. -/
-theorem goto_after {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
-    {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {n : P}
-    (hseq : R.prog.sequential = true) (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
-    (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs (.goto n)) :
-    m'.store = store ∧ m'.trace = (m.afterRow s store evs).trace ∧ m'.record = m.record ∧
-      m'.strand? s = some { st with steps := st.steps + 1, frames := { f with point := n } :: callers } ∧
-      (∀ t x, m'.strand? t = some x →
-        x = { st with steps := st.steps + 1, frames := { f with point := n } :: callers }) := by
-  obtain ⟨e, he⟩ := goto_machine hfrom hp hm hfr hres
-  obtain ⟨_, h₁, h₂⟩ := strands_after hseq hfrom he (Machine.afterRow_strands m s store evs) rfl
-  subst he
-  exact ⟨Machine.afterRow_store m s store evs, rfl, Machine.afterRow_record m s store evs, h₁, h₂⟩
-
-/-- The machine a realized row step that creates a shared object leaves:
-its store is the row's with the object's state root set to the value the
-creation receives and the handle written to the binding its node names, the
-destination not redirected; its record is the machine's; and it has the one
-strand of the step, its running frame at `n`. The object is the origin's next
-creation. -/
-theorem create_after {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
-    {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
-    {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P}
-    (hseq : R.prog.sequential = true) (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
-    (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs (.create .shared w v d n)) :
-    (store.setRoot (.state (f.origin, (m.counts f.origin).creations)) (some (.owned v))).put d
-        (some (.owned (.handle (f.origin, (m.counts f.origin).creations)))) = some m'.store ∧
-      m'.record = m.record ∧
-      m'.strand? s = some { st with steps := st.steps + 1, frames := { f with point := n } :: callers } ∧
-      (∀ t x, m'.strand? t = some x →
-        x = { st with steps := st.steps + 1, frames := { f with point := n } :: callers }) := by
-  obtain ⟨mc, e, hmc, he⟩ := create_machine hfrom hp hm hfr hres
-  have hst : st.redirect = [] :=
-    (stepFrom_reaches hseq hfrom).2 st (by rw [(stepFrom_strands hseq hfrom).1]; simp)
-  have hM : ((mc.setCounts f.origin { (m.afterRow s store evs).counts f.origin with
-      creations := ((m.afterRow s store evs).counts f.origin).creations + 1 }).strands) = m.strands := by
-    show mc.strands = m.strands
-    rw [create_strands hmc, Machine.afterRow_strands]
-  obtain ⟨_, h₁, h₂⟩ := strands_after hseq hfrom he hM rfl
-  have hstore := create_ok_store hmc
-  rw [Machine.afterRow_store, Strand.reached_nil hst, Machine.afterRow_counts] at hstore
-  have hrec := (create_ok_record hmc).trans (Machine.afterRow_record m s store evs)
-  subst he
-  exact ⟨hstore, hrec, h₁, h₂⟩
 
 end
 
@@ -901,7 +491,7 @@ structure TransferRow (P Ty : Type) [DecidableEq Ty] where
   names : ∀ x t mode, (x, t, mode) ∈ c.body.params → machineName x = false
   run : execRow reach row m.store [] = .ok store es (.goto next)
   matchesRow : accessesMatch c.tc val m.store stores act [] (RowEvent.accesses es)
-    (evAccesses c a 0 (.transfer fn c.body.params.length)) = true
+    (evAccesses (keyWidths val) c a 0 (.transfer fn c.body.params.length)) = true
   binds : ∀ x t, (x, t, .ref) ∈ c.body.params → ∀ u v, RowEvent.access u v ∈ es →
     u.place = Place.binding act x → u.claim = false
   entry : entryHeld c store act [.transfer fn c.body.params.length] = true
@@ -1178,7 +768,7 @@ private theorem matched {tc : TypeCells Ty} {val : Valuation} {st : Store} {bf :
 omit [DecidableEq Ty] in
 private theorem at_binding {tc : TypeCells Ty} {val : Valuation} {st now : Store} {act : ActId}
     {u : Access} {k : AccessKind} {y : String}
-    (h : accessMatches tc val st now act [] u ⟨k, [bindingLoc y], false, none⟩ = true) :
+    (h : accessMatches tc val st now act [] u ⟨k, [bindingLoc y], false, none, none⟩ = true) :
     u.kind = k ∧ u.place = Place.binding act y := by
   simp only [accessMatches, Bool.and_eq_true, List.any_cons, List.any_nil, Bool.or_false] at h
   exact ⟨beq_iff_eq.mp h.1.1.1,
@@ -1219,8 +809,8 @@ theorem shape {u : Access} (hu : u ∈ RowEvent.accesses d.es) :
 
 private theorem consumes (hi : i < d.c.body.params.length) :
     ∃ u ∈ RowEvent.accesses d.es, u.place = Place.binding d.act (tempName "arg" i) := by
-  have hm : (⟨.consume, [bindingLoc (tempName "arg" i)], false, none⟩ : SAccess Ty) ∈
-      evAccesses d.c d.a 0 (.transfer d.fn d.c.body.params.length) :=
+  have hm : (⟨.consume, [bindingLoc (tempName "arg" i)], false, none, none⟩ : SAccess Ty) ∈
+      evAccesses (keyWidths d.val) d.c d.a 0 (.transfer d.fn d.c.body.params.length) :=
     List.mem_flatMap.mpr ⟨i, List.mem_range.mpr hi, List.mem_cons_self⟩
   obtain ⟨u, hu, _, ok⟩ := (matched d.matchesRow).2 _ hm
   exact ⟨u, hu, (at_binding ok).2⟩
@@ -1228,8 +818,8 @@ private theorem consumes (hi : i < d.c.body.params.length) :
 private theorem writes (hp : (x, t, .ref) ∈ d.c.body.params) :
     ∃ u ∈ RowEvent.accesses d.es, u.place = Place.binding d.act x := by
   obtain ⟨_, j, _, hj⟩ := d.param hp
-  have hm : (⟨.write, [bindingLoc x], false, none⟩ : SAccess Ty) ∈
-      evAccesses d.c d.a 0 (.transfer d.fn d.c.body.params.length) := by
+  have hm : (⟨.write, [bindingLoc x], false, none, none⟩ : SAccess Ty) ∈
+      evAccesses (keyWidths d.val) d.c d.a 0 (.transfer d.fn d.c.body.params.length) := by
     simp only [evAccesses]
     refine List.mem_flatMap.mpr ⟨j, List.mem_range.mpr (List.getElem?_eq_some_iff.mp hj).1, ?_⟩
     rw [hj]
@@ -1410,7 +1000,8 @@ private theorem arg_not_bound (j : Nat) : tempName "arg" j ∉ d.c.body.boundNam
     rw [← he, ov_isEntryName] at other
     cases other
 
-private theorem cleared (hi : i < d.c.body.params.length) :
+/-- The row takes what each argument temporary held. -/
+theorem cleared (hi : i < d.c.body.params.length) :
     d.store.root? (.binding d.act (tempName "arg" i)) = none := by
   rcases (d.effects (.binding d.act (tempName "arg" i))).2 with ⟨_, no⟩ | ⟨empty, _⟩ | ⟨y, hy, eq, _⟩
   · obtain ⟨u, hu, he⟩ := d.consumes hi
@@ -1428,6 +1019,7 @@ private theorem logged (hp : (x, t, .ref) ∈ d.c.body.params) {h : Held}
   · cases eq
     exact log t hp h hh ts ht
 
+/-- A root outside the activation keeps what it held. -/
 theorem outside_root {q : Place} (ho : outsideAct d.act q = true) :
     d.store.root? q.root = d.m.store.root? q.root := by
   rcases (d.effects q.root).2 with ⟨eq, _⟩ | ⟨_, j, eq⟩ | ⟨y, _, eq, _⟩
@@ -1695,13 +1287,24 @@ of the argument, including those of parameters the row does not reach. -/
 private theorem typed_copy (hi : d.c.body.params[i]? = some (x, t, .ref)) {h : Held}
     (hh : d.m.store.root? (.binding d.act (tempName "arg" i)) = some h) {y : String}
     (hy : d.store.root? (.binding d.act y) = some h) :
-    bindingTyped d.c.tc d.store d.rt d.act t y = true := by
+    argTyped d.c.tc d.store d.rt d.c.body d.act x t y = true := by
   have hb := d.before
   simp only [frameAgrees, refsTyped, Bool.and_eq_true] at hb
   have old := List.all_eq_true.mp hb.1.2.1.2.1 i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
   rw [hi] at old
   have typed := (Bool.and_eq_true_iff.mp old).2
   have outside := (d.argument_outside hh).1
+  unfold argTyped at typed ⊢
+  rcases Bool.or_eq_true_iff.mp typed with typed | word
+  rotate_left
+  · obtain ⟨free, word⟩ := Bool.and_eq_true_iff.mp word
+    refine Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨free, ?_⟩))
+    rw [bindingWord_moved hh hy]
+    · exact word
+    rintro p ks rfl
+    have ho : outsideAct d.act p = true := by simpa [Held.targets] using outside
+    exact ⟨rfl, by simp only [Store.get?_root, d.toTransferRow.outside_root ho]⟩
+  refine Bool.or_eq_true_iff.mpr (.inl ?_)
   unfold bindingTyped at typed ⊢
   rw [hh] at typed
   rw [hy]
@@ -1732,15 +1335,16 @@ private theorem typed : refsTyped d.c.tc d.store d.rt d.c.body d.act (entryState
     | ref =>
       obtain ⟨_, hh, _, he, _⟩ := d.toTransferRow.reference hi
       exact Bool.and_eq_true_iff.mpr ⟨Bool.or_eq_true_iff.mpr (.inr (d.typed_copy hi hh he)),
-        by simp [bindingTyped, d.toTransferRow.cleared lt]⟩
+        by simp [argTyped, bindingTyped, d.toTransferRow.cleared lt]⟩
   · intro holder hm
-    obtain ⟨_, hp, _⟩ := entry_holder _ _ hm
+    obtain ⟨_, hp, targets⟩ := entry_holder _ _ hm
     obtain ⟨decl, j, _, hj⟩ := d.toTransferRow.param hp
     obtain ⟨_, hh, hy, _, _⟩ := d.toTransferRow.reference hj
     apply Bool.or_eq_true_iff.mpr
     right
-    rw [holderTyped, decl]
-    exact d.typed_copy hj hh hy
+    have copied := d.typed_copy hj hh hy
+    rw [holderTyped, decl, targets]
+    simpa [argTyped, Loc.mayWord, Loc.throughMeasure, Loc.known] using copied
 
 /-- A read of a target outside this activation still finds the same
 owned value. Existence also requires the root fact of the reached store. -/
@@ -1830,7 +1434,7 @@ private theorem selection (hi : d.c.body.params[i]? = some (x, t, .ref)) {h : He
     have eq : es = ts := Option.some.inj ht
     subst ts
     cases he : d.c.tc.rangeElem? t with
-    | none => simp [TransferRow.arg_name, index, hh, hi, Held.sel?, selFitsExcept, he] at fit
+    | none => simp [Held.sel?, selFitsExcept, he] at fit
     | some u =>
       have old : (es.all fun q => holdsFitExcept d.c.tc d.m.store u q []) = true := by
         simpa [TransferRow.arg_name, index, hh, hi, Held.sel?, selFitsExcept, he] using fit
@@ -1959,7 +1563,7 @@ private theorem avoids {u : Access} {v : Option Held} (hu : RowEvent.access u v 
       apply List.any_eq_false.mpr
       intro b h
       have diff := ne b (List.all_eq_true.mp hb b h)
-      rcases he with rfl | rfl <;> simp [rangePathEnds, invalidates, rangePathRel, Place.covers, diff, Ne.symm diff]
+      rcases he with rfl | rfl <;> simp [rangePathEnds, invalidates, rangePathRel, Place.covers, diff]
     rcases he with rfl | rfl <;> exact clear
 
 /-- Even an unchanged parameter gets a binding in this row. Its selection
@@ -1997,7 +1601,7 @@ namespace Handoff
 
 variable [DecidableEq Ty] (d : Handoff P Ty) {x : String} {t : Ty} {mode : BindMode} {i : Nat}
 
-private theorem agrees : frameAgrees d.c.tc d.val d.store (d.m.afterRow d.s d.store d.es).trace
+theorem agrees : frameAgrees d.c.tc d.val d.store (d.m.afterRow d.s d.store d.es).trace
     d.rt d.c.body d.act [] [] (entryState d.c.body) = true := by
   simp only [frameAgrees, Bool.and_eq_true]
   refine ⟨⟨⟨d.fits, d.owners⟩, ⟨⟨d.rows_apart, d.typed⟩, d.well_formed⟩⟩, List.all_eq_true.mpr ?_⟩
@@ -2017,165 +1621,5 @@ private theorem agrees : frameAgrees d.c.tc d.val d.store (d.m.afterRow d.s d.st
 end Handoff
 
 end SelfTransfer
-
-section
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
-
-omit [Code C P] in
-private theorem suspended_same_roots {R : Realized C P Ty} {m : Machine P}
-    {xs ys : List (Frame P)} (eq : R.rootTy xs = R.rootTy ys)
-    (holes : List Place) (f : Frame P) (rest : List (Frame P)) :
-    R.SuspendedAgree m xs holes f rest → R.SuspendedAgree m ys holes f rest := by
-  induction rest generalizing holes f with
-  | nil => exact fun h => h
-  | cons g rest ih =>
-    simp only [Realized.SuspendedAgree, Realized.FrameAgreesAt, eq]
-    exact fun h => ⟨h.1, h.2.1, h.2.2.1, ih _ _ h.2.2.2⟩
-
-/-- While a transfer binds the parameters, its old state has no live
-own-mode binding beyond primitives. This follows from scope closure
-because the abstract transfer event leaves that state unchanged. -/
-private theorem transfer_live {R : Realized C P Ty} {fn j : Nat} {b : Body Ty}
-    {node : Node Ty} {a : AState Ty}
-    (hc : accepted R.tc R.pr R.prog = true) (hf : programFormed R.tc R.pr R.prog = true)
-    (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
-    (he : node.evs = [.transfer fn b.params.length]) :
-    ∀ x ∈ a.live, ∀ t, b.decl? x = some (t, .own) → R.tc.primitive t = true := by
-  obtain ⟨hj, _⟩ := List.getElem?_eq_some_iff.mp hn
-  obtain ⟨hfn, _⟩ := List.getElem?_eq_some_iff.mp hb
-  obtain ⟨extra, pass⟩ := Joins.final_pass hc hf hb
-  have recd := pass.atNode hj
-  have hi := Realized.ins_of_stateAt hb ha
-  rw [recd.before] at hi
-  have ho := recd.after
-  simp only [Joins.output, hn, Option.getD_some, he, passEvents, List.foldl_cons, List.foldl_nil,
-    evStep, Option.some.inj (Option.some.inj hi)] at ho
-  simp only [programFormed, Bool.and_eq_true] at hf
-  have h := List.all_eq_true.mp hf.1.1.2 fn (List.mem_range.mpr hfn)
-  simp only [hb, List.all_eq_true, List.mem_range] at h
-  have tx := h j hj
-  simp only [hn, ho, Option.bind_some, id, Node.transfers, he, List.any_cons, Ev.isTransfer,
-    Bool.true_or, Bool.not_true, Bool.false_or, Bool.and_eq_true] at tx
-  intro x hx t hdecl
-  simpa [hdecl] using List.all_eq_true.mp tx.2 x hx
-
-end
-
-/-- `GotoStepAgrees` for one sequential program: the
-step to the next node of this function, including a self transfer to its
-entry [FN-10]. Both paths retain the waiting frames. The run's one strand
-(`reached_shape`) is what the proof reads, so of a program that is not sequential the statement stays open. -/
-theorem gotoStepAgrees_of_obligations
-    (row : RowEventsAgreeShared) (edge : EdgeKeepsAgreement) (waiting : SuspendedFramesAgree)
-    {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (hseq : R.prog.sequential = true)
-    (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P))
-    (store : Store) (evs : List RowEvent) (n : P) :
-    R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
-    R.result m st f = .ok store evs (.goto n) → R.AllAgree m' := by
-  intro hfrom hp hm hfr hres
-  obtain ⟨hs, ht, hr, hnew, only⟩ := goto_after hseq hfrom hp hm hfr hres
-  have real := hfrom.1.1
-  have reach := hfrom.1.2.2.1
-  have step := hfrom.2.2.2.1
-  have hst := hfrom.2.2.1
-  have hag := hfrom.2.1
-  obtain ⟨_, _, hss⟩ := stepBy_next step
-  have hend := (stepStrand_next_shape hss).1
-  have run : RunningFrame R.code R.env m s st f := ⟨reach, hend, hst, hp, hm, callers, hfr⟩
-  have stack := hag.2 hend s st hst
-  rw [hp] at stack
-  have both : R.FrameAgreesAt m st.frames f [] [] ∧ R.SuspendedAgree m st.frames [] f callers := by
-    rw [hfr] at stack ⊢
-    exact stack
-  have hw := waiting C P Ty R m s st f callers store evs (.goto n) hfrom.1 run hfr both.1 both.2 hfrom.2.2.2.2.2 hres
-  obtain ⟨fn, j, b, a, hj, hb, ha, before⟩ := both.1
-  obtain ⟨g, i, hg, hz⟩ := realizes_at real run
-  rw [hj] at hg
-  obtain ⟨eg, ei⟩ := Prod.mk.inj (Option.some.inj hg)
-  subst g i
-  have res := hres
-  unfold Realized.result at res
-  rw [res] at hz
-  obtain ⟨c, input, node, hat, acts, leaves⟩ := stepRealizes_ok hz
-  have formed := nodeFormed_of_programFormed real.2.1 hat
-  obtain ⟨b', hb', hi, hn, rfl⟩ := nodeAt?_some hat
-  rw [hb] at hb'
-  cases hb'
-  rw [Realized.ins_of_stateAt hb ha] at hi
-  cases hi
-  have single := SelfTransfer.singleton real.2.2.2.1 hb hn formed
-  have checked := acts
-  simp only [stepActs, Bool.and_eq_true] at acts
-  obtain ⟨k, hk, kind⟩ := SelfTransfer.target (tc := R.tc) (pr := R.pr fn) hn acts.2 single
-  refine ⟨hr.trans hag.1, ?_⟩
-  intro hend' t x hx
-  have reaches := (stepFrom_reaches hseq hfrom).1
-  let f' := { f with point := n }
-  let st' := { st with steps := st.steps + 1, frames := f' :: callers }
-  have run' : RunningFrame R.code R.env m' s st' f' :=
-    ⟨reaches, hend', hnew, hp, hm, callers, rfl⟩
-  obtain ⟨fn', k', body, a', nd, hn', hbody, ha', hnd⟩ := stateAt_running real run'
-  change R.nodeOf n = _ at hn'
-  rw [hk] at hn'
-  obtain ⟨ef, ek⟩ := Prod.mk.inj (Option.some.inj hn')
-  subst fn' k'
-  rw [hb] at hbody
-  cases hbody
-  have rt : R.rootTy st'.frames = R.rootTy st.frames := by
-    rw [hfr]
-    exact stackRootTy_point hj hk
-  have carried : CapturesCarried R.tc (reboundAt b k) a' (R.val m f) (R.val m' f') store f.act := by
-    have hc := (capturesKept_of_realizes real m m' s s s st st' f f' reach step hst
-      (by rw [hfr]; exact List.mem_cons_self) hnew rfl).1 callers rfl fn k b a' hk hb
-      (Realized.ins_of_stateAt hb ha')
-    rw [hs] at hc
-    exact hc.1
-  have runAgrees : frameAgrees R.tc (R.val m' f') store (m.afterRow s store evs).trace
-      (R.rootTy st.frames store) b f.act [] [] a' = true := by
-    rcases kind with ⟨ordinary, he⟩ | ⟨transfers, rfl⟩
-    · obtain ⟨_, pass⟩ := Joins.final_pass real.1 real.2.1 hb
-      obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hn
-      have ho := Realized.outAt_of (R := R) hb (pass.atNode lt).after
-      exact edge C P Ty R fn j k b node _ a' _ _ _ _ _ _ [] [] real.1 real.2.1 hb hn he ho ha' carried
-        (row C P Ty R m s st f fn j b node a _ store evs (.goto n) hfrom.1 run hj hb hn ordinary
-          ha ho before (Realized.shares_of_running hfrom.2.2.2.2.1 run hj hb ha) hfrom.2.2.2.2.2 hres)
-    · have he := single transfers
-      have live := transfer_live (R := R) real.1 real.2.1 hb hn ha he
-      have fit := (stepLeaves_parts leaves).fitsAfter
-      rw [he] at fit
-      have wf := real.2.1
-      simp only [programFormed, Bool.and_eq_true] at wf
-      have roots := (reached_noRedirect_roots hseq real reaches).2
-      rw [hs] at roots
-      obtain ⟨ne, _⟩ := List.getElem?_eq_some_iff.mp hnd
-      have enter := Joins.entry_transfer ne (Realized.ins_of_stateAt hb ha')
-      apply enter.agrees (Joins.entry_good (allow := fun _ => True) b (fun _ => trivial)) carried
-      rw [Realized.rootTy_store hseq st.frames store m.store]
-      refine SelfTransfer.Handoff.agrees (P := P) (Ty := Ty) {
-        toTransferRow := SelfTransfer.TransferRow.ofStep R s j real hag.1 hb transfers he hres checked leaves
-        rt := R.rootTy st.frames m.store, roots, cells := ?_, rows := ?_, oldLive := live, before, fit }
-      · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, cells⟩ := real
-        exact cells
-      · intro e hmemb
-        have hrow := List.all_eq_true.mp wf.2.1 b (List.mem_of_getElem? hb)
-        obtain ⟨⟨x, ty, mode⟩, mem, eq⟩ := List.any_eq_true.mp (List.all_eq_true.mp hrow e hmemb)
-        simp only [Bool.and_eq_true, beq_iff_eq] at eq
-        exact ⟨ty, by rw [← eq.1, ← eq.2]; exact mem⟩
-  rw [only t x hx]
-  change R.StackAgrees m' (pendingPlaces st.pending) st'.frames
-  rw [hp]
-  change R.FrameAgreesAt m' st'.frames f' [] [] ∧ R.SuspendedAgree m' st'.frames [] f' callers
-  constructor
-  · refine ⟨fn, k, b, a', hk, hb, ha', ?_⟩
-    rw [hs, ht, rt]
-    exact runAgrees
-  · apply (suspendedAgree_after real reach step hst hfr hnew (f' := f') rfl st'.frames [] ).mp
-    apply (suspendedAgree_point (R := R.valuedAt m) (m := m') (frames := st'.frames)
-      (f := f) (n := n) hj hk [] callers).mpr
-    apply suspended_same_roots (R := R.valuedAt m) (xs := st.frames) (ys := st'.frames) rt.symm
-    have hw' := (Realized.suspendedAgree_valuedAt (R := R.valuedAt m) (m := m)
-      (x := m.afterRow s store evs) (y := m') (frames := st.frames)
-      (hs.trans (Machine.afterRow_store m s store evs).symm) ht [] f callers (fun _ _ => rfl)).mp
-    exact hw' hw
 
 end Kernel

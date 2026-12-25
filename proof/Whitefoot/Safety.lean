@@ -1,0 +1,525 @@
+import Whitefoot.StateJudgments
+import Whitefoot.StateStatements
+import Whitefoot.StatementsL3
+import Whitefoot.SourceSites
+import Whitefoot.SourceViews
+import Whitefoot.Realize
+import Whitefoot.Modules.Composition
+import Whitefoot.Interface.Constructs
+import Whitefoot.Judge
+import Whitefoot.Host
+import Whitefoot.ReadyArrivals
+import Whitefoot.RelStatements
+import Whitefoot.Render
+import Whitefoot.Delivery
+import Whitefoot.Front
+
+/-!
+# The safety statement (chapter 1, part L14)
+
+The three theorems of chapter 1, for every program: no execution of an
+accepted program reaches a stuck state [SAFE-1] (`Reader.NeverStuck`), every
+fact recorded at a point holds at every arrival there [SAFE-2]
+(`Reader.FactsHold`), and no execution has a race [SAFE-3]
+(`Reader.RaceFree`).
+
+The judgments of the chapters read views of a program: chapter 7 a body of
+ownership events, chapter 8 and 11 a symbolic code, chapter 9 a program of
+boundaries and nodes, chapter 12 the sites of overlap. A `Reader` gives those
+views as functions of the program's records, and nothing else: what a proof
+of the statements needs beyond them, a map between two views or a valuation
+of a run, is no part of it, so the statements ask for no such thing and
+`Accepts` says only that the judgments accept. The machine's code is no part
+of it either: it is the construct table's rows (`Rows.lean`) over the
+source, with the rows of the overlap sites (`SourceSites.lean`).
+
+The statements hold on the condition that the trusted base is correct
+[SCOPE-3], which `TrustedBase` spells out. They say nothing of a reader that
+misreads the records: each takes the reader as a parameter, and the safety
+statement is their instance at the reader that reads every view from the
+records as chapters 3 to 12 state it. A reader whose judgments accept
+everything makes them false, as `SafetyControls.lean` shows.
+-/
+
+namespace Kernel
+
+/-! ## A program and how it is read -/
+
+-- spec BUILD-1 c95d2e58110e0e0b
+/-- A program as the build receives it: the directory tree the host gives,
+the standard library's directory, what the build checks, and the bytes of
+each record with its kind [PROG-1, BUILD-1]. -/
+structure SourceProgram where
+  host : Modules.Host := {}
+  stdRoot : Modules.DirId
+  main : Modules.Main
+  records : List (Modules.FileId × RecordKind × Bytes)
+
+-- spec BUILD-1 0d17d90242bd1d37
+-- spec BUILD-1 cc5c603b45192f80
+/-- Whether a source bundle's records bind into one unit [BUILD-1]: there is
+one, each logical path is made of path components, compared byte for byte,
+and no two are the same. A bundle whose records do not bind is a failure of
+the input and is neither accepted nor rejected. The conditions on a module's
+directory and a package's root are `Modules.moduleRecords`' and
+`Modules.graphFormation`'s, which `Modules.check` reads. -/
+def SourceProgram.binds (p : SourceProgram) : Bool :=
+  match p.main with
+  | .bundle rs => !rs.isEmpty && rs.all (fun f => (f.1 ++ [f.2]).all Modules.isComponent) &&
+      rs.eraseDups.length == rs.length
+  | .graph _ => true
+
+/-- Where the points of a code stand: the function and node of a point of a
+body, the point a function's call enters, and the function whose definition
+the build supplies a point belongs to [HOST-3]. -/
+structure PointLayout (P : Type) where
+  site : P → Option (String × Nat)
+  entry : String → Option P
+  supplied : P → Option String := fun _ => none
+
+/-- What acceptance and execution read of a program, each a function of its
+records. Each group names the chapters whose views it gives. -/
+structure Reader where
+  /-- The source the rows run, every name of the program resolved to one
+  function of it, whose entry is named `main` [PROG-3]. -/
+  source : SourceProgram → Source
+  /-- What the rows read of the operation table, name resolution, release,
+  places and typing. -/
+  params : SourceProgram → RowParams
+  /-- The overlap sites of the source [PAR-1, PAR-2]. -/
+  sites : SourceProgram → List SourceSite
+  /-- Chapter 5: the views of the records. -/
+  modules : SourceProgram → Modules.Program
+  moduleParams : Modules.Params
+  /-- How far the module walks are followed. A walk that does not end within
+  it gives no verdict. -/
+  fuel : SourceProgram → Nat
+  select : Modules.Select
+  /-- The judgments of chapters 3, 4, 6 and 10 on a module's records. -/
+  judgments : List Modules.ModuleJudgment
+  /-- What identifies one request for a concrete instance [FN-2, FN-6]. -/
+  Request : Type
+  instances : Modules.InstanceChecks Request
+  suppliedDecl : Modules.DeclRef → Bool
+  /-- Chapter 12: the typing its views read, and the judges and views of the
+  overlap sites. -/
+  typing : SourceProgram → SourceTyping
+  OverlapPlace : Type
+  judges : SourceProgram → Judges OverlapPlace
+  views : SourceProgram → Views OverlapPlace
+  certified : SourceProgram → List (CertifiedLoop OverlapPlace)
+  /-- Chapters 8, 10 and 11: the setting of the states, what the symbolic
+  code and the judgments of its states read of typing, calls, relations and
+  the operation table, the one derivation, and the history a reference's
+  validity reads. -/
+  setting : SourceProgram → StateSetting
+  stateParams : (p : SourceProgram) → SourceStateParams (setting p)
+  derives : (p : SourceProgram) → State (setting p) → Obligation → Bool
+  history : (p : SourceProgram) → Array Event → (setting p).History
+  /-- The types the views of chapters 7 and 9 give a body's places, values
+  and declarations. -/
+  BodyTy : Type
+  bodyTyEq : DecidableEq BodyTy
+  /-- Chapter 7: the type cells, the ownership bodies and the derivation's
+  answers at each function's nodes. -/
+  cells : SourceProgram → TypeCells BodyTy
+  bodies : SourceProgram → OwnProgram BodyTy
+  answers : SourceProgram → Nat → Nat → Query BodyTy → Bool
+  /-- Chapter 9: the functions with their boundaries and nodes, and what
+  OWN-7's judgment reads at each node. -/
+  bodyTypes : TypeSys BodyTy
+  Clause : Type
+  clauseReads : ContractReads Clause
+  functions : SourceProgram → Prog BodyTy Clause
+  nodeStates : SourceProgram → String → Nat → OverlapAt BodyTy
+  layout : SourceProgram → PointLayout SourcePt
+  /-- The declaration of each function whose definition the build supplies,
+  as its caller reads it, with its result's type and the type of each place
+  its row writes, in the row's order. -/
+  declaration : (p : SourceProgram) → String → Option (EntrySig (setting p) × (setting p).Ty × List (setting p).Ty)
+  /-- What the parameters of the host function called at a point hold, read
+  in the store at the call. -/
+  hostArguments : (p : SourceProgram) → SourcePt → ActId → Store → List (RootEntry (setting p).toRelSetting)
+  /-- The type of the value a row at a point receives as an input of the
+  execution [EXEC-7]. -/
+  inputTy : (p : SourceProgram) → SourcePt → Option (setting p).Ty
+
+attribute [instance] Reader.bodyTyEq Reader.bodyTypes Reader.clauseReads
+
+namespace Reader
+
+variable (R : Reader)
+
+/-- The code of a program: the construct table's rows over its source, with
+the rows of its overlap sites. -/
+def code (src : SourceProgram) : SiteCode :=
+  { base := { source := R.source src, params := R.params src }, sites := R.sites src }
+
+/-- The symbolic code of a program [STATE-1], which part L8 reads from the
+same source. -/
+def symbolic (src : SourceProgram) : SrcCode (R.setting src) :=
+  srcCode (R.params src) (R.stateParams src) (R.source src)
+
+/-- The state the checker records at a point. -/
+def stateAt (src : SourceProgram) (pt : SPt) : Option (State (R.setting src)) :=
+  Kernel.stateAt (R.symbolic src) (R.derives src) pt
+
+/-! ## Acceptance -/
+
+-- spec SCOPE-2 fcc2572857fa96ce
+-- spec SCOPE-2 97f41e8214be68fc
+-- spec SCOPE-2 89a1e275b3b8bbe6
+-- spec ERR-4 2dfbfc6bfeaeb4d0
+-- spec DIAG-4 6702c8d93c2ac6aa
+/-- The judgments of chapters 3 to 12 accept a program [SCOPE-2]: each
+record derives by the canonical grammar, is its own canonical rendering and
+delivers its values where GIVE-1 asks; the modules' check, which holds the
+judgments of chapters 3 to 6 and 10 on the records, accepts; and each judgment
+that reads a view of the bodies rejects nothing. An obligation the
+derivation does not derive is among the rejections, so nothing is accepted
+unproved. A projection that leaves out a reachable point or a call, has a
+step its states do not follow, or does not tell a join's inputs apart, gives
+no verdict, so it accepts nothing (`complete`); the theorems over accepted
+programs then say nothing of a program whose steps these definitions cannot
+yet express, though the draft may accept it. A call that `spawn` starts owes
+its callee's requirements at its start, as every other call does where it is
+made (`requirements`). Every other obligation the states decide, of an
+operation, a subscript, a run, an end, an invariant and an entry, is derived
+or refused, and one that cannot be read is refused (`states`). An obligation of a function, an operation, a bound, a reference or
+a separation is one of these judgments' [ERR-4]; an expected failure is a
+value of its operation and enters none. A program is accepted only when every
+one succeeds, so nothing holds of a program part of which is judged [DIAG-4].
+
+The rules' stages and the choice of the rejection reported among several
+[DIAG-4] do not enter: a program is accepted exactly when no judgment
+rejects it. -/
+structure Accepts (src : SourceProgram) : Prop where
+  binds : src.binds = true
+  records : ∀ r ∈ src.records, ∃ tree toks, judgeRecord r.2.1 r.2.2 = .derived tree toks ∧
+    canonical tree r.2.2 = true ∧ giveFailures tree = []
+  modules : Modules.check R.moduleParams (R.fuel src) R.select R.judgments R.instances R.suppliedDecl
+    (R.modules src) = .accept
+  ownership : accepted (R.cells src) (R.answers src) (R.bodies src) = true
+  calls : Accepted (R.functions src) (R.nodeStates src)
+  complete : incompleteFlow (R.params src) (R.source src) (R.symbolic src)
+      (statesOf (R.symbolic src) (R.derives src)) = [] ∧
+    missingCalls (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) = [] ∧
+    unformedCalls (R.symbolic src) (statesOf (R.symbolic src) (R.derives src)) = [] ∧
+    unformedSteps (R.symbolic src) (R.derives src) (statesOf (R.symbolic src) (R.derives src)) = [] ∧
+    sharedInputs (R.symbolic src) = []
+  headers : HeadersAccepted (R.setting src) (R.symbolic src) (R.derives src)
+  requirements : callRejections (R.symbolic src) (R.derives src) = []
+  states : stateRejections (R.stateParams src) (R.source src) (R.symbolic src) (R.derives src) = []
+  contexts : sourceRejections (R.params src) (R.source src) (R.typing src) = []
+  certificates : ∀ l ∈ R.certified src, (R.judges src).certificate l = none
+
+end Reader
+
+/-! ## The start of an execution -/
+
+/-- What the call of the entry brings to an execution [PROG-3]: the value of
+each argument, by its parameter's name; the storage outside the program's
+activations that a reference argument selects, with the activations it
+belongs to; the objects the arguments' handles name, with the walk of each
+one's state; and the counts by which that storage was named, so that no
+activation or object of the execution takes the same name. -/
+structure EntryStart where
+  args : List (String × Held) := []
+  roots : List (Root × Held) := []
+  acts : List ActId := []
+  objects : List (ObjId × Obj) := []
+  walks : List (ObjId × (Owned → List ObjId)) := []
+  origins : List (StrandId × Counts) := []
+
+section Start
+
+variable {C P : Type} [Code C P]
+
+/-- The machine at the start of an execution whose entry receives `start`:
+the start of `Machine.start`, with each argument bound to its parameter in
+the entry's activation and the storage the arguments reach. -/
+def startWith (c : C) (start : EntryStart) : Machine P :=
+  { (Machine.start c : Machine P) with
+    store := {
+      roots := start.args.map (fun x => (Root.binding ([], 0) x.1, x.2)) ++ (start.roots ++
+        (Machine.start c : Machine P).store.roots)
+      acts := start.acts ++ (Machine.start c : Machine P).store.acts }
+    objects := start.objects
+    walks := start.walks
+    origins := start.origins }
+
+/-- An entry that takes nothing starts at the machine's start. -/
+theorem startWith_empty (c : C) : (startWith c {} : Machine P) = Machine.start c := rfl
+
+/-- The machines of an execution from machine `start`, newest first, as
+`Execution` lists those from the machine's start. -/
+def ExecutionFrom (c : C) (env : Env) (start : Machine P) : List (Machine P) → Prop
+  | [] => False
+  | [m] => m = start
+  | m' :: m :: rest => (∃ src, stepAt c env m src = some m') ∧ ExecutionFrom c env start (m :: rest)
+
+theorem executionFrom_start {c : C} {env : Env} :
+    ∀ ms : List (Machine P), ExecutionFrom c env (Machine.start c) ms ↔ Execution c env ms
+  | [] => Iff.rfl
+  | [_] => Iff.rfl
+  | _ :: m :: rest => and_congr Iff.rfl (executionFrom_start (m :: rest))
+
+/-- Strand `s` runs the row of its frame `f` at machine `m` of an execution
+from `start`, as `RunningFrame` says from the machine's start. -/
+def RunningFrom (c : C) (env : Env) (start m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) : Prop :=
+  Reaches c env start m ∧ m.ended = none ∧ m.strand? s = some st ∧ st.pending = [] ∧
+    st.mode = .run ∧ ∃ rest, st.frames = f :: rest
+
+end Start
+
+/-! ## The trusted base -/
+
+/-- The conditions a call establishes before it enters its callee, read at
+the callee's entry [PROG-3, FN-1, REL-6]: each parameter holds a value of its
+declared type, an owned value where it is passed by value and a valid
+reference to a value of the referent's type where it is not; the places the
+row and the contract reach through two arguments are apart where one writes
+[EFF-5]; and the requirements hold, those REL-3 gives by type invariants
+among them. -/
+def EntryMeets (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
+  (∀ x ty isRef, (x, ty, isRef) ∈ sig.params → ∃ p h, a.place x = some p ∧ a.store.get? p = some h ∧
+    typedHeld σ h ty = true ∧
+    (isRef = false → ∃ w, h = .owned w) ∧
+    (isRef = true → σ.refValid a.history p.root = true ∧
+      ∃ q rty, a.place (referentName x) = some q ∧ σ.referent ty = some rty ∧
+        captureTyped σ rty (sig.ranges.lookup x) a.entry q h = true)) ∧
+  comparedApart σ sig a.entry (entryFrame σ sig a).roots = true ∧
+  (∀ s ∈ sig.contract.requires, Holds σ.toRelSetting (entryFrame σ sig a) s) ∧
+  InvariantsAtEntry σ sig a
+
+/-- What a declaration says of its result [FN-1, REL-1, CALL-6]: the value is
+an owned value of the result's type and holds no reference, and the written
+postconditions hold of it between the store before the call and the store
+after it. -/
+def ResultMeets (σ : StateSetting) (sig : EntrySig σ) (ty : σ.Ty) (params : List (RootEntry σ.toRelSetting))
+    (root : Root) (before after : Store) (history : σ.History) (h : Held) : Prop :=
+  (∃ w, h = .owned w) ∧ typedHeld σ h ty = true ∧
+  ∀ e ∈ sig.contract.ensures,
+    ExitHolds σ.toRelSetting
+      (returnFrame σ params { name := sig.contract.result, root, held := h, ty } before after history)
+      sig.contract.result (e.atResult sig.contract.result)
+
+/-- The store after the host has written through a call's arguments. -/
+def hostWritten (store : Store) (writes : List (Place × Held)) : Store :=
+  writes.foldl (fun s x => (s.put x.1 (some x.2)).getD s) store
+
+section Conditions
+
+variable {C P : Type} [Code C P]
+
+/-- The points of the definitions the build supplies are its own: each is at
+no node of a body; the entry of a function whose definition the build
+supplies and no host module declares is one of its points; and each row at
+one of those ends in a control that no node kind owns, that is no overlapped
+run and whose continuations are its points, or returns one value for each
+declared result, and is not defined only for a reason chapter 9's judgments
+do not exclude. -/
+def SuppliedConfined {T K : Type} (c : C) (prog : Prog T K) (l : PointLayout P) : Prop :=
+  (∀ pt : P, l.supplied pt ≠ none → l.site pt = none) ∧
+  ∀ (fn : String) (f : Fn T K), prog.fn? fn = some f → f.body = none → f.host = false →
+    (∀ e : P, l.entry fn = some e → l.supplied e = some fn) ∧
+    ∀ (pt : P) (act : ActId), l.supplied pt = some fn →
+      RowEnds (fun ctl =>
+          (ownedByNoKind ctl ∧ ctl.memberEntries = [] ∧
+            ∀ n ∈ ctl.continuations, l.supplied n = some fn) ∨
+          ∃ rs : List Owned, ctl = .ret rs ∧ rs.length = f.boundary.results.length)
+        (fun why => ¬ L6Stuck why) (Code.rowAt c pt act)
+
+-- spec SCOPE-3 23af8107e29430d1
+/-- A definition the build supplies does what its declaration says, as a body
+of the language would [SCOPE-3]: in an activation entered with the
+declaration's conditions met (`EntryMeets`), each step is defined, each
+access outside the activation lies at a place its row names, a write at a
+place its row writes, and the value it returns meets the declaration
+(`ResultMeets`). -/
+def SuppliedMeets (σ : StateSetting) (hist : Array Event → σ.History)
+    (declaration : String → Option (EntrySig σ × σ.Ty × List σ.Ty)) (l : PointLayout P) (c : C) (env : Env)
+    (start : Machine P) : Prop :=
+  ∀ (m₀ m : Machine P) (s₀ s : StrandId) (st₀ st : Strand P) (f₀ f : Frame P) (fn : String)
+    (sig : EntrySig σ) (ty : σ.Ty) (written : List σ.Ty),
+    RunningFrom c env start m₀ s₀ st₀ f₀ → l.entry fn = some f₀.point → l.supplied f₀.point = some fn →
+    Reaches c env m₀ m → RunningFrom c env start m s st f → f.act = f₀.act → l.supplied f.point = some fn →
+    declaration fn = some (sig, ty, written) →
+    EntryMeets σ sig (arrivalRead σ hist referentBinding none s₀ f₀ m₀) →
+    let params := (entryFrame σ sig (arrivalRead σ hist referentBinding none s₀ f₀ m₀)).roots
+    (∀ why, stepStrand c env m s ≠ .stop (.stuck why)) ∧
+    ∀ (store : Store) (evs : List RowEvent) (ctl : Control P),
+      execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
+      (∀ a ∈ RowEvent.accesses evs, OutsideActivation f.act a.place →
+        ∃ parts, comparisonParts σ sig m₀.store params = some parts ∧
+          ∃ p ∈ parts, (a.writes = true → p.writes = true) ∧ p.place.covers a.place = true) ∧
+      ∀ rs, ctl = .ret rs → ∃ v, rs = [v] ∧
+        ResultMeets σ sig ty params (.binding f.act sig.contract.result) m₀.store store (hist m.trace) (.owned v)
+
+/-- The host keeps to appendix B [HOST-2, HOST-3]: its history is one the
+appendix permits (`permits`); the outcome of each host call and each value it
+writes through the call's arguments is an owned value of its declared type,
+holding no reference, and the outcome meets the postconditions; and each
+other input value is of the type the row that receives it declares. The
+status a termination carries is an owned value. -/
+structure HostMeets (permits : HostPermits) (σ : StateSetting) (hist : Array Event → σ.History)
+    (declaration : String → Option (EntrySig σ × σ.Ty × List σ.Ty))
+    (arguments : P → ActId → Store → List (RootEntry σ.toRelSetting)) (inputTy : P → Option σ.Ty)
+    (c : C) (env : Env) (start : Machine P) : Prop where
+  histories : ∀ m : Machine P, Reaches c env start m → permits (Kernel.history m.trace)
+  outcomes : ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store)
+    (evs : List RowEvent) (fn : HostFn) (args : List Owned) (waits : Bool) (dest : Place)
+    (writes : List Place) (next : P) (sig : EntrySig σ) (ty : σ.Ty) (written : List σ.Ty),
+    RunningFrom c env start m s st f →
+    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.host fn args waits dest writes next) →
+    declaration fn = some (sig, ty, written) →
+    let call := (m.counts f.origin).hostCalls
+    let values := env.inputs.hostWrites f.origin call
+    (∀ x ∈ values.zip written, (∃ w, x.1 = .owned w) ∧ typedHeld σ x.1 x.2 = true) ∧
+      ResultMeets σ sig ty (arguments f.point f.act store) (.binding f.act sig.contract.result) store
+        (hostWritten store ((writes.map st.reached).zip values)) (hist m.trace)
+        (env.inputs.hostOutcome f.origin call)
+  inputs : ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store)
+    (evs : List RowEvent) (dest : Place) (next : P) (ty : σ.Ty),
+    RunningFrom c env start m s st f →
+    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.input dest next) →
+    inputTy f.point = some ty →
+    let h := env.inputs.inputValue f.origin (m.counts f.origin).inputs
+    (∃ w, h = .owned w) ∧ typedHeld σ h ty = true
+  status : ∀ n h, env.inputs.termination = some (n, h) → ∃ w, h = .owned w
+
+/-- The machine starts with what the entry's caller owns [PROG-3, EXEC-2]:
+no two of its roots, activations and objects share a name, and none has the
+name a later one will take; each object is live and each of its handles is
+held once; and each object's state is of the type its handles name. -/
+structure StartFormed (T : TypeTable) (m : Machine P) : Prop where
+  roots : (m.store.roots.map (·.1)).Nodup
+  acts : m.store.acts.Nodup ∧ ∀ a ∈ m.store.acts, a.2 < (m.counts a.1).acts
+  objects : (m.objects.map (·.1)).Nodup ∧ ∀ x ∈ m.objects, x.1.2 < (m.counts x.1.1).creations
+  live : ∀ x ∈ m.objects, x.2.live = true
+  counted : HandlesCountedIn m
+  typed : ∃ ty : ObjId → Nat, StatesTyped T ty m
+
+end Conditions
+
+namespace Reader
+
+variable (R : Reader)
+
+/-- The frame an execution of a program starts in. -/
+def entryFrame (src : SourceProgram) : Frame SourcePt :=
+  { point := Code.entry (R.code src), act := ([], 0), origin := [] }
+
+/-- The start of an execution of a program whose entry receives `start`. -/
+def startOf (src : SourceProgram) (start : EntryStart) : Machine SourcePt := startWith (R.code src) start
+
+/-- What the entry function's signature gives its entry. -/
+def entrySig (src : SourceProgram) : Option (EntrySig (R.setting src)) :=
+  ((R.source src).fn? "main").bind (R.stateParams src).entry
+
+-- spec SCOPE-3 b9816a8784617113
+-- spec SCOPE-3 816758ad4dad899a
+/-- The condition the safety statement holds on: the trusted base is correct
+[SCOPE-3]. Each field is one of its parts, with the sentence that makes it
+one.
+
+- `entry`: the implementation establishes the entry's arguments, their
+  declared types, their ownership and the entry's requirements, before the
+  call [PROG-3].
+- `host`: the host's execution histories meet appendix B, and the outcomes it
+  produces its declarations [HOST-2, HOST-3]. The construct table's rows
+  make no host call, receive no host input and end no execution yet, so it
+  constrains no step of `Reader.code` beyond the history.
+- `supplied` and `definitions`: each definition the build supplies implements
+  its declaration [HOST-3, SCOPE-3]. The code links none of the definitions
+  of `Prelude/Supplied.lean` yet: a call of one stops at a reason of
+  `StopOwner.unmodeled`.
+- `choice`: the compiler overlaps only what the judgment permits [PAR-1].
+
+What else the trusted base holds correct, the rest of the compiler and the
+runtime, the allocator, the operating system and the target machine, is that
+an execution is one of the machine's (`Reaches`): the machine is what they
+implement, so there is nothing of them to state about it. The availability of
+resources is not a condition: the statements hold for every trusted base's
+exhaustion (`Env.exhaust`), which stops an execution [EXEC-8]. -/
+structure TrustedBase (permits : HostPermits) (src : SourceProgram) (env : Env) (start : EntryStart) : Prop where
+  entry : (∃ sig, R.entrySig src = some sig ∧ start.args.map (·.1) = sig.params.map (·.1) ∧
+      EntryMeets (R.setting src) sig
+        (arrivalRead (R.setting src) (R.history src) referentBinding none [] (R.entryFrame src)
+          (R.startOf src start))) ∧
+    StartFormed (R.typing src).table (R.startOf src start)
+  host : HostMeets permits (R.setting src) (R.history src) (R.declaration src) (R.hostArguments src)
+    (R.inputTy src) (R.code src) env (R.startOf src start)
+  supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src)
+  definitions : SuppliedMeets (R.setting src) (R.history src) (R.declaration src) (R.layout src) (R.code src) env
+    (R.startOf src start)
+  choice : PermittedChoice (R.judges src) (R.views src) env
+
+/-! ## The three statements -/
+
+/-- No machine the program's execution reaches from `start` under `env` has a
+stuck strand. -/
+def NeverStuckAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
+  ∀ m, Reaches (R.code src) env (R.startOf src start) m →
+    ∀ s why, stepStrand (R.code src) env m s ≠ .stop (.stuck why)
+
+/-- Every arrival of every execution of the program from `start` under `env`
+is at a point with a recorded state, and that state covers it: under the
+valuation STATE-1 gives the arrival, each root's version is what the store
+holds and each fact whose condition holds is true (`Covers`). -/
+def FactsHoldAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
+  ∀ ms, ExecutionFrom (R.code src) env (R.startOf src start) ms →
+    ∀ x ∈ arrivalsOf (R.setting src) (R.history src) (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens
+        referentBinding (fromStart ms),
+      ∃ st, R.stateAt src (SPt.of x.1) = some st ∧ Covers (R.setting src) st x.2
+
+/-- No machine the program's execution reaches from `start` under `env` has a
+trace with a race. -/
+def RaceFreeAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
+  ∀ m, Reaches (R.code src) env (R.startOf src start) m → ¬ Race m.trace
+
+-- spec SAFE-1 8fad4386bed601d2
+-- spec SAFE-1 f2993489237d8bce
+/-- The first theorem of the safety statement [SAFE-1]: no execution of an
+accepted program reaches a stuck state, for every input of the execution,
+every host whose histories meet appendix B, every exhaustion of resources and
+every start of the entry the trusted base may make. A strand that has not
+completed and takes no further step is then in one of the three other stops
+(`stops_legally`). -/
+def NeverStuck : Prop :=
+  ∀ src, R.Accepts src → ∀ permits env start, R.TrustedBase permits src env start → R.NeverStuckAt src env start
+
+-- spec SAFE-2 9b42689014c6b053
+-- spec SAFE-2 f2993489237d8bce
+/-- The second theorem of the safety statement [SAFE-2]: every fact the
+checker records at a point of an accepted program holds at every arrival of
+an execution there. -/
+def FactsHold : Prop :=
+  ∀ src, R.Accepts src → ∀ permits env start, R.TrustedBase permits src env start → R.FactsHoldAt src env start
+
+-- spec SAFE-3 b931d9b92afe92b0
+-- spec SAFE-3 83b5500d3a3125ac
+-- spec SAFE-3 f2993489237d8bce
+/-- The third theorem of the safety statement [SAFE-3]: no execution of an
+accepted program has a race. The order in which atomic statements take effect
+is an input of the execution (`Inputs.sharedOrder`), over which the statement
+quantifies, so it excludes no order of theirs. -/
+def RaceFree : Prop :=
+  ∀ src, R.Accepts src → ∀ permits env start, R.TrustedBase permits src env start → R.RaceFreeAt src env start
+
+/-- Where no strand is stuck, a strand that has not completed and takes no
+further step waits legally, has met resource exhaustion, or belongs to an
+execution that has ended [SAFE-1, EXEC-8]. -/
+theorem stops_legally {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    (h : R.NeverStuckAt src env start) {m : Machine SourcePt} (hr : Reaches (R.code src) env (R.startOf src start) m)
+    {s : StrandId} {x : Stop} (hx : stepStrand (R.code src) env m s = .stop x) :
+    (∃ w, x = .waits w) ∨ x = .exhausted ∨ x = .ended := by
+  cases x with
+  | waits w => exact .inl ⟨w, rfl⟩
+  | exhausted => exact .inr (.inl rfl)
+  | ended => exact .inr (.inr rfl)
+  | stuck why => exact absurd hx (h m hr s why)
+
+end Reader
+
+end Kernel

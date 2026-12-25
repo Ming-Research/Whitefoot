@@ -456,6 +456,19 @@ private theorem report (pr : Params) (p : Modules.Program) (fuel : Nat)
 
 end ClosureWalk
 
+/-- An ended walk of any program's calls holds each instance once and every
+instance that one of them calls, and MOD-17's report reads those calls. -/
+theorem closureWalk_closed (pr : Params) (p : Modules.Program) (r : DeclRef) (fuel : Nat)
+    (ended : Modules.closureEnds pr fuel p r = true) :
+    let vs := Modules.closure pr fuel p r
+    (vs.map Prod.fst).Nodup ∧
+      (∀ i ∈ vs.map Prod.fst, ∀ j ∈ Modules.succsOf pr p i, j ∈ vs.map Prod.fst) ∧
+      Modules.noHeapReport pr fuel p r = heapReport pr fuel p vs := by
+  obtain ⟨c, inv, stop, _⟩ := ClosureWalk.run pr p r fuel
+  obtain ⟨len, _⟩ := stop ended
+  subst c
+  exact ⟨inv.unique, inv.closed, ClosureWalk.report pr p fuel inv.closed⟩
+
 theorem closureWalkExact : ClosureWalkExact := by
   intro pr l3 p r entry view
   obtain ⟨enc, faith, hv⟩ := view

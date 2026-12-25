@@ -4,7 +4,9 @@ This directory holds investigations and experiments that expose language or
 compiler needs and test possible solutions. Treat agent authorship as a
 changed design condition: identify what a candidate restriction or capability
 should buy, compare plausible alternatives, and retain the observed limits. An
-investigation exists to decide something. Attribute a performance loss with a
+investigation exists to decide something. A record that several works write
+gets one file for each work's part, so that concurrent works do not edit the
+same lines. Attribute a performance loss with a
 same-source comparison before and after the change and a falsifier; profile
 proof cost by formation, automatic derivation, certificate checking and fact
 propagation before attributing it to `use`. An agent writer trial keeps four
@@ -35,6 +37,8 @@ the work-branch and merge boundary.
 - [Decision workflow investigation](investigations/decision-workflow/DESIGN.md):
   external practices, the constitutional reassessment and index migration,
   and the evidence still needed to assess the selected workflow.
+- [Merge conflicts between concurrent works](investigations/merge-conflicts/README.md):
+  which files conflict when main is merged into a work, and which layouts avoid it.
 - [Places and progress](investigations/places-and-progress/DESIGN.md)
   [plans a Lean proof from one concurrent program to reusable rules](investigations/places-and-progress/PROOF.md)
   and [predicts that program's behaviour from the draft alone](investigations/places-and-progress/PREDICTION.md).
@@ -80,6 +84,9 @@ the work-branch and merge boundary.
 - [Range type invariants](investigations/range-type-invariants/DESIGN.md):
   a struct's range fact over its own stores, kept by its module's writers and
   assumed by every function that receives the struct.
+- [Bounded trials](investigations/bounded-case-trials/README.md): what DER-1's
+  case split costs, how many nested levels of trials existing programs need,
+  and where the new checker's slow cases spend their time.
 - [Carried invariants](investigations/carried-invariants/README.md):
   how much work a boundary creates through distinct owned paths to the
   same declaration, and which limits preserve the required combinations.
@@ -194,7 +201,9 @@ the work-branch and merge boundary.
 - [Wide-match checking cost](investigations/check-time/DESIGN.md): the Q140
   attribution, Q155 comparison of join reduction, affine-index reuse and
   backward proof queries, the lazy-index differentials, historical M5 reuse results, and the
-  manual base/twin/head timing panel on the CI 14900K runner.
+  manual base/twin/head timing panel run on the i9-14900K CI runner in December
+  2026. Nothing is timed on that machine now, and a reading taken on it is not
+  compared directly with a reading from the NUC.
 - [SHARE-1 object judgments judged again](investigations/object-judgment-repeats/README.md):
   how often the shared-state and frozen-content judgments ran in Firn's
   rebuild after a one-line change, and the processor seconds and output of
@@ -259,6 +268,25 @@ the work-branch and merge boundary.
   derivation's time goes per obligation over the corpus and `tests/programs`
   with stand-in facts, and what cheaper procedures prove of the same
   problems.
+- [How the new checker names the lengths the storage rows leave](investigations/storage-row-lengths/README.md):
+  the values one read forms after rounds of `append` and `split_off`, with
+  each length a new value or the sum its row gives.
+- [What the new checker does not prove downstream](investigations/downstream-gaps/README.md):
+  each obligation and loop permission of Firn, Halo and Snowghost that only
+  the active checker grants, with its cause, a minimal program and the form to
+  write instead where the draft drops the old one.
+- [Facts one iteration of a loop does not have](investigations/apart-iteration-facts/README.md):
+  the programs whose permitted loops raced or read out of bounds because a
+  proof used what earlier iterations establish, the cause, and the downstream
+  ledgers before and after.
+- [Overlapped members judged alone](investigations/overlap-judged-alone/README.md):
+  every pair, run and loop of the corpus, Firn, Halo and Snowghost whose
+  permission differs between the two checkers, with its cause, and the work of
+  judging each member without what those before it establish.
+- [How many cases, levels and paths the new checker meets](investigations/checker-case-counts/README.md):
+  the case splits, the depth of case trials each proof needs, the sizes of the
+  problems and the paths references hold, over the corpus, the downstream
+  programs and the growth shapes, for the bounds of #1749 and #1750.
 
 Open research questions and evidence links are in [ideas](../docs/ideas.md);
 known compiler defects and implementation costs are on the

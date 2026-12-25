@@ -59,7 +59,7 @@ theorem name_selected (hu : boundUnit p = .ok u) (hm : m ∈ u.modules) (hf : f 
       · contradiction
 
 theorem path_selected (hu : boundUnit p = .ok u) (hm : m ∈ u.modules) (hf : f ∈ p.recordsOf m)
-    {q : Path} (hq : q.root = Root.here ∨ q ∈ (p.view f).references)
+    {q : Path} (hq : q.root = Root.here ∨ q ∈ (p.view f).references m)
     (h : resolvePath pr p m f dom q = some t) : t.inUnit u.modules := by
   unfold resolvePath at h
   split at h

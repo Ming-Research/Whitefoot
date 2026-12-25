@@ -1,0 +1,23 @@
+struct Row {
+  values: Box<Segments<u64>>;
+}
+
+fn fill(part: &[u64]) -> result: unit writes(part) {
+  for (k in 0_u64..part^.len) {
+    set part^[k] = 9_u64;
+  }
+  return unit;
+}
+
+fn probe(rows: &[Row]) -> result: unit writes(rows) contract {
+  requires 1_u64 <= rows^.len;
+  requires 1_u64 <= rows^[0_u64].values.inner.len;
+} {
+  let segment = &rows^[0_u64].values.inner[0_u64];
+  fill(part: &segment^[1_u64..2_u64]);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

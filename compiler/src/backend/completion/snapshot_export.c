@@ -149,6 +149,24 @@ void wf_snapshot_atomic_end(void) {
         (long)&snap_saved_mask, 0, sizeof(uint64_t), 0, 0);
 }
 
+/* The jobs stay prepared and unstarted across the suspension: the statement
+ * still holds what their children captured. */
+void wf_snapshot_atomic_pause(void **pending) {
+    if (snap_atomic_depth == 0) abort();
+    *pending = snap_pending;
+    snap_pending = NULL;
+    snap_atomic_depth = 0;
+    (void)wf_fork_capsule_raw(SYS_rt_sigprocmask, SIG_SETMASK,
+        (long)&snap_saved_mask, 0, sizeof(uint64_t), 0, 0);
+}
+
+void wf_snapshot_atomic_resume(void **pending) {
+    if (snap_atomic_depth != 0) return;
+    wf_snapshot_atomic_begin();
+    snap_pending = *pending;
+    *pending = NULL;
+}
+
 typedef struct snap_writer {
     wf_snapshot_owner *owner;
     int output, error;
@@ -198,6 +216,29 @@ static void snap_body_word(snap_writer *writer, uint64_t n, unsigned width) {
     unsigned char bytes[8];
     for (unsigned i = 0; i < width; ++i) bytes[i] = (unsigned char)(n >> (8u * i));
     snap_body(writer, bytes, width);
+}
+
+/* A scalar's stored bytes. A float type has one NaN, whatever bits its stored
+ * encoding has, so every NaN is written as 0x7fc00000 or 0x7ff8000000000000
+ * [SNAP-2]. The bits are tested as an integer: no float is loaded here. */
+static void snap_scalar(snap_writer *writer, const wf_snapshot_type *type,
+                        const unsigned char *data) {
+    if (type->tag == 9) {
+        uint32_t bits;
+        memcpy(&bits, data, sizeof(bits));
+        if ((bits & UINT32_C(0x7fffffff)) > UINT32_C(0x7f800000)) {
+            snap_body_word(writer, UINT32_C(0x7fc00000), 4);
+            return;
+        }
+    } else if (type->tag == 10) {
+        uint64_t bits;
+        memcpy(&bits, data, sizeof(bits));
+        if ((bits & UINT64_C(0x7fffffffffffffff)) > UINT64_C(0x7ff0000000000000)) {
+            snap_body_word(writer, UINT64_C(0x7ff8000000000000), 8);
+            return;
+        }
+    }
+    snap_body(writer, data, type->width);
 }
 
 static const unsigned char *snap_element(const wf_snapshot_type *type,
@@ -340,7 +381,7 @@ static void snap_encode(snap_writer *writer, const wf_snapshot_type *root,
             frame->state = 1;
             switch (type->shape) {
             case WF_SNAPSHOT_SCALAR:
-                snap_body(writer, frame->data, type->width);
+                snap_scalar(writer, type, frame->data);
                 --depth;
                 continue;
             case WF_SNAPSHOT_BOX:
@@ -849,6 +890,8 @@ void wf_snapshot_take_outcome(wf_snapshot_owner *owner, wf_snapshot_outcome *res
  * different route or fabricate success. */
 void wf_snapshot_atomic_begin(void) {}
 void wf_snapshot_atomic_end(void) {}
+void wf_snapshot_atomic_pause(void **pending) { (void)pending; }
+void wf_snapshot_atomic_resume(void **pending) { (void)pending; }
 wf_snapshot_owner *wf_snapshot_prepare(uint64_t a, uint64_t b, uint32_t *c) {
     (void)a; (void)b; (void)c; abort();
 }

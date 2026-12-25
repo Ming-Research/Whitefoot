@@ -1,0 +1,28 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+interface Reader<A: drop> {
+  fn read(from: Node<Option<A>>) -> result: u8 pure;
+}
+
+struct Holder<interface Reader<H>> {
+  own: H;
+}
+
+struct Node<N: drop> {
+  item: N;
+  rest: Option<Box<Holder<Bytes>>>;
+}
+
+binding Bytes : Reader<u8> {
+  read = read_bytes;
+}
+
+fn read_bytes(from: Node<Option<u8>>) -> result: u8 pure {
+  return 0_u8;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "Holder's introduced member reads Node<Option<H>>, and Node holds a Holder, so H changes on a cycle.";
+  return exit_status(code: 0_u8);
+}

@@ -1,0 +1,15 @@
+fn refill(window: &Slots<Slots<u64, 4>, 8>, row: Slots<u64, 4>) -> result: unit writes(window.filled), writes(window.len), writes(window.next) contract {
+  requires window^.len == 2_u64;
+  requires window^[1_u64].len == 3_u64;
+  requires row.len == 1_u64;
+} {
+  doc "The clearing row leaves no element, so after one placement row 1 is not filled and nothing the requirement said of it holds.";
+  clear(window: window);
+  place_back(window: window, value: move row);
+  invariant stale: window^[1_u64].len == 3_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

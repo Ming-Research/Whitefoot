@@ -6,8 +6,8 @@ import Whitefoot.TypeProof.Execution
 The consequences chapter 6 of the draft states of its name resolution,
 declarations, generics, typing and assignment, and the agreement of each
 computed judgment with its definition, each written as a closed `Prop`.
-`theorems.txt` lists each with its part, L3, and whether it is proved;
-`lake exe theorems` checks the list against this library.
+`lake exe theorems`
+says which are proved.
 -/
 
 namespace Kernel
@@ -206,18 +206,17 @@ def PartTypesFromFields : Prop :=
 
 /-- The same schedule gives MOD-9 independence and covers every reachable
 instance, including rejected instances. With no entries L13 checks only
-the unit's own modules and asks for no closure. With the external results
-that give the typed view, completed walks of a program that passes module
-checks give coverage at every fuel. With L3's rows and well-typed external
-interfaces, some fuel ends them all. An accepting check read only walks
+the unit's own modules and asks for no closure. Completed walks of a
+program that passes module checks give coverage at every fuel. With L3's
+rows, some fuel ends them all. An accepting check read only walks
 that ended. This last implication needs no evidence that the input records
 came from syntax. -/
 def AcceptedClosureEnds : Prop :=
   ∃ visit : L3.NominalVisits,
     (∀ pr fuel l3 p, L3.EntryChecksIndependent visit pr fuel l3 p) ∧
     ∀ pr l3 sel supplied p,
-      (∀ u, L3.ModulesPass pr l3 sel p u → L3.ExternalResults pr l3 p →
-        (L3.UsesRows pr (Inventory.ofProgram pr l3 p) → L3.RowsInDomain l3 →
+      (∀ u, L3.ModulesPass pr l3 sel p u →
+        (L3.UsesRows pr (Inventory.ofProgram pr l3 p) →
           ∃ n, ∀ fuel, n ≤ fuel → ∀ e, L3.Selected pr l3 p e →
             Modules.entryWalksEnd pr fuel (L3.entryChecks visit pr l3 p) (p.typed pr l3) e = true) ∧
         ∀ fuel, L3.EntryCoverage visit pr fuel l3 supplied p u) ∧
@@ -267,9 +266,29 @@ def TypingFillsView : Prop :=
   ∀ (pr : Modules.Params) (l3 : L3Params) (inv : Inventory) (p : Program) (m : ModId) (f : FileId) (d : DeclView),
     d.kind = .func →
     let sc := NameScope.of pr l3 p m f d
-    (typedDecl pr l3 inv p m f d).1.calls = d.writtenCalls.filterMap fun (i, c) =>
+    (typedDecl pr l3 inv p m f d).calls = d.writtenCalls.filterMap fun (i, c) =>
       (calleeView sc (typeBinders d.header.generics).length i c).map fun ce =>
         ({ callee := ce, site := c.site } : Modules.CallView)
+
+/-- FN-2, FN-3: every function that an argument of an accepted program's call
+names, at any depth, is one the unit declares. This is the premise that part
+L13's `ComposedClosureDefined` takes of a typed program. -/
+def CallArgumentsTyped : Prop :=
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
+    Modules.CallArgumentsDeclared (p.typed pr l3) u.modules
+
+/-- MOD-8, line 4, for an accepted program: every function of a composed
+entry's execution closure has a definition, one the build supplies, or is the
+prelude's. No premise about the entry or the calls remains. -/
+def AcceptedClosureDefined : Prop :=
+  ∀ (α : Type) (pr : Modules.Params) (fuel : Nat) (l3 : L3Params) (sel : Modules.Select)
+    (others : List Modules.ModuleJudgment) (checks : Modules.InstanceChecks α) (supplied : DeclRef → Bool)
+    (p : Program) (u : Modules.BoundUnit) (e : Modules.EntryDecl),
+    L3.ModulesPass pr l3 sel p u → L3.Selected pr l3 p e →
+    Modules.composes pr fuel sel others checks supplied (p.typed pr l3) u e = .accept →
+    ∀ x ∈ Modules.closure pr fuel (p.typed pr l3) (Modules.entryFunction (p.typed pr l3).ownRoot e),
+      (Modules.definitionOf (p.typed pr l3) x.1.fn).isSome = true ∨ supplied x.1.fn = true ∨
+        ∃ n, x.1.fn = .prel n
 
 /-! ## What a module's verdict reads -/
 

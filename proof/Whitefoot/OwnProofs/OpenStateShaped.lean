@@ -1,9 +1,10 @@
+import Whitefoot.Attempts
 import Whitefoot.OwnProofs.ExitHolding
 import Whitefoot.OwnProofs.ExitSeparate
 import Whitefoot.OwnProofs.OpenStateRootTyped
 import Whitefoot.OwnProofs.RowShape
+import Whitefoot.OwnProofs.StepSharesWaits
 import Whitefoot.OwnProofs.Suspended
-import Whitefoot.OwnProofs.WaitingCreate
 
 /-!
 # The state of an open statement on entry to a row
@@ -22,6 +23,12 @@ agreed run (`openFit`), by induction on the run:
 * a return fills the place its frame was called for (`CallFill.fill`);
 * no other step writes the state of an object a strand holds.
 
+The same induction keeps that a strand is read-only only inside a statement on
+a read-only handle (`HeaderFit`), where the header a guard takes effect with is
+its statement's (`HeadersMatchTheirStatements`): the guard sets both, the end of
+the statement clears the flag, and no other step changes the flag or opens a
+statement.
+
 On entry to a row of the frame the statement is open in no frame is above it,
 so no place is left out: `openStateShapedOnEntry`. With it the first boundary
 of every row is shaped (`rowShapeStart`).
@@ -35,6 +42,11 @@ open ExitFacts BinderSet Pr Strands ControlSame Hold
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
 
 /-! ## The shape of the states a stack holds -/
+
+/-- Frame `g`, of body `b`, is inside the statement that binds `x`. -/
+def OpenIn (R : Realized C P Ty) (g : Frame P) (b : Body Ty) (x : String) : Prop :=
+  ∃ fn j, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.hasAtomic = true ∧
+    (b.opensOnEntry[j]?).bind id = some (some x)
 
 /-- Frame `g` is inside a statement whose binding is declared a reference to
 type `t`. -/
@@ -50,11 +62,45 @@ def StatesFit (R : Realized C P Ty) (s : Store) (frames : List (Frame P)) (objec
   ∀ younger g older, frames = younger ++ g :: older → ∀ t, OpenAs R g t → ∀ o ∈ objects,
     holdsFitExcept R.tc s t ⟨.state o, []⟩ (holes ++ younger.flatMap (·.dests)) = true
 
-/-- The state of every object a strand holds has its statement's type, but at
-the places the frames called from inside the statement write on their return. -/
-def OpenFit (R : Realized C P Ty) (m : Machine P) : Prop :=
-  ∀ y ∈ m.strands, StatesFit R m.store y.frames y.holding []
+/-- A strand that is read-only is inside statements on read-only handles only,
+where the header each guard takes effect with is its statement's. -/
+def HeaderFit (R : Realized C P Ty) (frames : List (Frame P)) (readOnly : Bool) : Prop :=
+  HeadersMatchTheirStatements R → readOnly = true →
+    ∀ g ∈ frames, ∀ b x, OpenIn R g b x → b.readsOnly R.tc x = true
 
+/-- The state of every object a strand holds has its statement's type, but at
+the places the frames called from inside the statement write on their return,
+and the strand is read-only only as its statement's handle is. -/
+def OpenFit (R : Realized C P Ty) (m : Machine P) : Prop :=
+  ∀ y ∈ m.strands, StatesFit R m.store y.frames y.holding [] ∧ HeaderFit R y.frames y.readOnly
+
+omit [Code C P] [DecidableEq Ty] in
+theorem openAs_of {f f' : Frame P} (back : ∀ b x, OpenIn R f' b x → OpenIn R f b x) (t : Ty)
+    (h : OpenAs R f' t) : OpenAs R f t := by
+  obtain ⟨fn, j, b, x, point, body, atomic, label, decl⟩ := h
+  obtain ⟨fn', j', point', body', atomic', label'⟩ := back b x ⟨fn, j, point, body, atomic, label⟩
+  exact ⟨fn', j', b, x, point', body', atomic', label', decl⟩
+
+/-- Another frame for the head, inside a statement only where the head was. -/
+theorem headerFit_head {f f' : Frame P} {callers : List (Frame P)} {ro : Bool}
+    (back : ∀ b x, OpenIn R f' b x → OpenIn R f b x) (h : HeaderFit R (f :: callers) ro) :
+    HeaderFit R (f' :: callers) ro := by
+  intro headers set g mem b x opened
+  rcases List.mem_cons.mp mem with rfl | mem
+  · exact h headers set f List.mem_cons_self b x (back b x opened)
+  · exact h headers set g (List.mem_cons_of_mem _ mem) b x opened
+
+/-- A new frame that is inside no statement. -/
+theorem headerFit_push {c : Frame P} {frames : List (Frame P)} {ro : Bool}
+    (closed : ∀ b x, ¬ OpenIn R c b x) (h : HeaderFit R frames ro) : HeaderFit R (c :: frames) ro := by
+  intro headers set g mem b x opened
+  rcases List.mem_cons.mp mem with rfl | mem
+  · exact (closed b x opened).elim
+  · exact h headers set g mem b x opened
+
+theorem headerFit_nil {ro : Bool} : HeaderFit R [] ro := fun _ _ _ mem => by cases mem
+
+omit [DecidableEq Ty] in
 theorem fit_same {tc : TypeCells Ty} {s s' : Store} {t : Ty} {o : ObjId} {L : List Place}
     (same : RootKept.Same (.state o) s s') (h : holdsFitExcept tc s t ⟨.state o, []⟩ L = true) :
     holdsFitExcept tc s' t ⟨.state o, []⟩ L = true := by
@@ -63,6 +109,7 @@ theorem fit_same {tc : TypeCells Ty} {s s' : Store} {t : Ty} {o : ObjId} {L : Li
   rw [read]
   exact h
 
+omit [DecidableEq Ty] in
 /-- Places at other roots leave nothing of a state out. -/
 theorem fit_drop {tc : TypeCells Ty} {s : Store} {t : Ty} {o : ObjId} {E L : List Place}
     (off : ∀ q ∈ E, q.root ≠ .state o) (h : holdsFitExcept tc s t ⟨.state o, []⟩ (E ++ L) = true) :
@@ -76,67 +123,76 @@ theorem fit_drop {tc : TypeCells Ty} {s : Store} {t : Ty} {o : ObjId} {E L : Lis
   rw [eq] at h
   exact h
 
+omit [Code C P] [DecidableEq Ty] in
 theorem statesFit_none {s : Store} {frames : List (Frame P)} {holes : List Place} :
     StatesFit R s frames [] holes := fun _ _ _ _ _ _ o ho => by cases ho
 
+omit [Code C P] [DecidableEq Ty] in
 theorem statesFit_same {s s' : Store} {frames : List (Frame P)} {objects : List ObjId} {holes : List Place}
     (same : ∀ o ∈ objects, RootKept.Same (.state o) s s') (h : StatesFit R s frames objects holes) :
     StatesFit R s' frames objects holes :=
   fun younger g older eq t opened o ho => fit_same (same o ho) (h younger g older eq t opened o ho)
 
+omit [Code C P] [DecidableEq Ty] in
 theorem statesFit_drop {s : Store} {frames : List (Frame P)} {objects : List ObjId} {holes : List Place}
     (off : ∀ q ∈ holes, ∀ o, q.root ≠ .state o) (h : StatesFit R s frames objects holes) :
     StatesFit R s frames objects [] := fun younger g older eq t opened o ho => by
   have fit := fit_drop (fun q hq => off q hq o) (h younger g older eq t opened o ho)
   exact fit
 
+omit [Code C P] [DecidableEq Ty] in
 /-- Another frame for the head, of the same saved places and inside a
 statement only where the head was. -/
 theorem statesFit_head {s : Store} {f f' : Frame P} {callers : List (Frame P)} {objects : List ObjId}
-    {holes : List Place} (dests : f'.dests = f.dests) (back : ∀ t, OpenAs R f' t → OpenAs R f t)
+    {holes : List Place} (dests : f'.dests = f.dests) (back : ∀ b x, OpenIn R f' b x → OpenIn R f b x)
     (h : StatesFit R s (f :: callers) objects holes) : StatesFit R s (f' :: callers) objects holes := by
   intro younger g older eq t opened o ho
   cases younger with
   | nil =>
     obtain ⟨rfl, rfl⟩ := List.cons.inj eq
-    exact h [] f _ rfl t (back t opened) o ho
+    exact h [] f _ rfl t (openAs_of back t opened) o ho
   | cons y younger =>
     obtain ⟨rfl, rfl⟩ := List.cons.inj eq
     have fit := h (f :: younger) g older rfl t opened o ho
     simpa only [List.flatMap_cons, dests] using fit
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A new frame at the first node of its function is inside no statement: the
 places its call left out are now the ones it writes on its return. -/
 theorem statesFit_push {s : Store} {c : Frame P} {frames : List (Frame P)} {objects : List ObjId}
-    (closed : ∀ t, ¬ OpenAs R c t) (h : StatesFit R s frames objects c.dests) :
+    (closed : ∀ b x, ¬ OpenIn R c b x) (h : StatesFit R s frames objects c.dests) :
     StatesFit R s (c :: frames) objects [] := by
   intro younger g older eq t opened o ho
   cases younger with
   | nil =>
     obtain ⟨rfl, _⟩ := List.cons.inj eq
-    exact (closed t opened).elim
+    obtain ⟨fn, j, b, x, point, body, atomic, label, _⟩ := opened
+    exact (closed b x ⟨fn, j, point, body, atomic, label⟩).elim
   | cons y younger =>
     obtain ⟨rfl, tail⟩ := List.cons.inj eq
     have fit := h younger g older tail t opened o ho
     simpa only [List.flatMap_cons, List.nil_append] using fit
 
-theorem openAs_back {f f' : Frame P} {fn j k : Nat} {b : Body Ty}
+omit [Code C P] [DecidableEq Ty] in
+theorem openIn_back {f f' : Frame P} {fn j k : Nat} {b : Body Ty}
     (h1 : R.nodeOf f.point = some (fn, j)) (h1' : R.nodeOf f'.point = some (fn, k))
     (hb : R.prog[fn]? = some b)
-    (hlab : b.hasAtomic = true → (b.opensOnEntry[k]?).bind id = (b.opensOnEntry[j]?).bind id) (t : Ty)
-    (h : OpenAs R f' t) : OpenAs R f t := by
-  obtain ⟨fn', j', b', x, point, body, atomic, label, decl⟩ := h
+    (hlab : b.hasAtomic = true → (b.opensOnEntry[k]?).bind id = (b.opensOnEntry[j]?).bind id) (b' : Body Ty)
+    (x : String) (h : OpenIn R f' b' x) : OpenIn R f b' x := by
+  obtain ⟨fn', j', point, body, atomic, label⟩ := h
   rw [h1'] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
   rw [hb] at body
   obtain rfl := Option.some.inj body
-  exact ⟨fn, j, b, x, h1, hb, atomic, (hlab atomic).symm.trans label, decl⟩
+  exact ⟨fn, j, h1, hb, atomic, (hlab atomic).symm.trans label⟩
 
-theorem not_openAs_zero {c : Frame P} {fn : Nat} {b : Body Ty} (hc : R.nodeOf c.point = some (fn, 0))
-    (hb : R.prog[fn]? = some b) (t : Ty) : ¬ OpenAs R c t :=
-  fun ⟨fn', j', b', x, point, body, atomic, label, _⟩ =>
+omit [Code C P] [DecidableEq Ty] in
+theorem not_openIn_zero {c : Frame P} {fn : Nat} {b : Body Ty} (hc : R.nodeOf c.point = some (fn, 0))
+    (hb : R.prog[fn]? = some b) (b' : Body Ty) (x : String) : ¬ OpenIn R c b' x :=
+  fun ⟨fn', j', point, body, atomic, label⟩ =>
     not_open_zero hc hb (x := x) ⟨fn', j', b', point, body, atomic, label⟩
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A frame inside a statement holds the one object of its strand, its
 binding names that object, and no frame above it is inside a statement. -/
 theorem holding_split {store : Store} : ∀ (younger : List (Frame P)) {g : Frame P} {older : List (Frame P)}
@@ -197,6 +253,7 @@ theorem state_type (reach : R.Reached m) {st : Strand P} (mem : st ∈ m.strands
         named, rfl⟩ own
       simp [hf, eq] at gives
 
+omit [Code C P] in
 /-- Each frame of a stack whose frames wait in agreement has a result type
 for the places it writes on its return, and they are ready for it. -/
 theorem pending_of_suspended {x : Machine P} {frames : List (Frame P)} :
@@ -261,7 +318,7 @@ theorem row_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
   unfold Realized.result at exec
   obtain ⟨agrees, waiting⟩ := running_agrees run running stack
   intro younger g older split t opened o ho
-  have before := old st mem younger g older split t opened o ho
+  have before := (old st mem).1 younger g older split t opened o ho
   cases kind : node.transfers with
   | true =>
     obtain ⟨whole, empty⟩ := BinderSet.transfer_whole reach running res rf.point rf.body rf.hn kind
@@ -277,7 +334,7 @@ theorem row_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
     rw [rf.body] at body
     obtain rfl := Option.some.inj body
     have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-    let d : RowContext C P Ty :=
+    let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
         atNode := rf.hn, ordinary := kind, state
@@ -486,34 +543,36 @@ theorem control_apart (reach : R.Reached m) (S : Hold.RowStep R m st f callers u
       refine create_ctl_same hss ?_ S.hred (.other (off dest List.mem_cons_self fun _ _ _ _ h => nomatch h))
       intro same
       have nd := (reached_inv1 reach.1 reach.2.2.1).1.1
-      have fresh := WaitingCreate.unheld reach (strand?_of_nodup nd hy) f.origin
+      have fresh := Hold.unheld reach (strand?_of_nodup nd hy) f.origin
       have eq : o = (f.origin, (M1.counts f.origin).creations) := Root.state.inj same
       rw [S.hM1c] at eq
       exact fresh (eq ▸ ho)
     | _ => exact False.elim S.rf.edge
   | _ => exact False.elim S.rf.edge
 
-/-- Replacing a strand, and perhaps adding strands that hold nothing, where no
-state another strand holds is written, keeps the fit of the held states if the
+/-- Replacing a strand, and perhaps adding strands that hold nothing and are
+inside no statement, where no state another strand holds is written, keeps the fit of the held states if the
 strand's own fit. -/
 theorem set_fit {st' : Strand P} {extra : List (Strand P)} (old : OpenFit R m)
     (hs : m₂.strands = setL (m.strands ++ extra) st') (id : st'.id = st.id)
-    (empty : ∀ y ∈ extra, y.holding = [])
+    (empty : ∀ y ∈ extra, y.holding = [] ∧ ∀ g ∈ y.frames, ∀ b x, ¬ OpenIn R g b x)
     (others : ∀ y ∈ m.strands, y.id ≠ st.id → ∀ o ∈ y.holding, RootKept.Same (.state o) m.store m₂.store)
-    (own : StatesFit R m₂.store st'.frames st'.holding []) : OpenFit R m₂ := by
+    (own : StatesFit R m₂.store st'.frames st'.holding [] ∧ HeaderFit R st'.frames st'.readOnly) :
+    OpenFit R m₂ := by
   intro y hy
   rw [hs] at hy
   rcases mem_setL hy with ⟨rfl, _⟩ | ⟨hy', ne⟩
   · exact own
   · rcases List.mem_append.mp hy' with h | h
-    · exact statesFit_same (others y h (by rw [← id]; exact ne)) (old y h)
-    · rw [empty y h]
-      exact statesFit_none
+    · exact ⟨statesFit_same (others y h (by rw [← id]; exact ne)) (old y h).1, (old y h).2⟩
+    · obtain ⟨none_, closed⟩ := empty y h
+      rw [none_]
+      exact ⟨statesFit_none, fun _ _ g hg b x opened => (closed g hg b x opened).elim⟩
 
 theorem set_fit_one {st' : Strand P} (old : OpenFit R m) (hs : m₂.strands = setL m.strands st')
     (id : st'.id = st.id)
     (others : ∀ y ∈ m.strands, y.id ≠ st.id → ∀ o ∈ y.holding, RootKept.Same (.state o) m.store m₂.store)
-    (own : StatesFit R m₂.store st'.frames st'.holding []) : OpenFit R m₂ :=
+    (own : StatesFit R m₂.store st'.frames st'.holding [] ∧ HeaderFit R st'.frames st'.readOnly) : OpenFit R m₂ :=
   set_fit (extra := []) old (by rw [List.append_nil]; exact hs) id (fun _ h => by cases h) others own
 
 /-- A return to a caller fills the place the frame was called for. -/
@@ -619,6 +678,8 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
   have hinv := hold_inv reach
   have base := row_fit reach run old running stack res
   rw [stack] at base
+  have header := (old st S.hmem).2
+  rw [stack] at header
   have own := dest_own (ctl := ctl) reach running res
   have top : f ∈ st.frames := by
     rw [stack]
@@ -637,10 +698,11 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
   have kept : (∀ r, ctl ≠ .ret r) → ∀ o ∈ st.holding, RootKept.Same (.state o) u m₂.store :=
     fun other o ho => control_apart reach S hss own S.hmem ho fun r eq => (other r eq).elim
   have moved : (∀ r, ctl ≠ .ret r) → (∀ entry args dests n, ctl ≠ .call entry args dests n) →
-      ∀ f' : Frame P, f'.dests = f.dests → (∀ t, OpenAs R f' t → OpenAs R f t) →
-      StatesFit R m₂.store (f' :: callers) st.holding [] := by
+      ∀ f' : Frame P, f'.dests = f.dests → (∀ b x, OpenIn R f' b x → OpenIn R f b x) →
+      StatesFit R m₂.store (f' :: callers) st.holding [] ∧ HeaderFit R (f' :: callers) st.readOnly := by
     intro noRet noCall f' dests back
-    refine statesFit_head dests back (statesFit_same (kept noRet) (statesFit_drop ?_ base))
+    refine ⟨statesFit_head dests back (statesFit_same (kept noRet) (statesFit_drop ?_ base)),
+      headerFit_head back header⟩
     intro q hq o root
     obtain ⟨x, rfl⟩ := own noCall q hq
     cases root
@@ -652,15 +714,15 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
     obtain ⟨lp, hedge⟩ := S.rf.edge
     refine moved (fun _ h => nomatch h) (fun _ _ _ _ h => nomatch h) { f with point := n } rfl ?_
     rcases hedge with ⟨_, _, _, zero⟩ | ⟨k, hk, hedge⟩
-    · exact fun t opened => (not_openAs_zero (c := { f with point := n }) zero S.rf.body t opened).elim
-    · exact openAs_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge)
+    · exact fun b' x opened => (not_openIn_zero (c := { f with point := n }) zero S.rf.body b' x opened).elim
+    · exact openIn_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge)
   | scopeExit es rs n =>
     have h2 := scopeExit_out hss
     rw [S.hM1s] at h2
     refine set_fit_one (st := st) old h2 rfl others ?_
     obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
     exact moved (fun _ h => nomatch h) (fun _ _ _ _ h => nomatch h) { f with point := n } rfl
-      (openAs_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge))
+      (openIn_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge))
   | create kind w v dest n =>
     cases kind with
     | shared =>
@@ -669,7 +731,7 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
       refine set_fit_one (st := st) old h2 rfl others ?_
       obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
       exact moved (fun _ h => nomatch h) (fun _ _ _ _ h => nomatch h) { f with point := n } rfl
-        (openAs_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge))
+        (openIn_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge))
     | _ => exact False.elim S.rf.edge
   | share o dest n =>
     have h2 := ctlShare_strands hss
@@ -677,50 +739,56 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
     refine set_fit_one (st := st) old h2 rfl others ?_
     obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
     exact moved (fun _ h => nomatch h) (fun _ _ _ _ h => nomatch h) { f with point := n } rfl
-      (openAs_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge))
+      (openIn_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge))
   | join n =>
     have h2 := join_strands hss
     rw [S.hM1s] at h2
     refine set_fit_one (st := st) old h2 rfl others ?_
     exact moved (fun _ h => nomatch h) (fun _ _ _ _ h => nomatch h) { f with children := [] } rfl
-      (openAs_back S.rf.point S.rf.point S.rf.body fun _ => rfl)
+      (openIn_back S.rf.point S.rf.point S.rf.body fun _ => rfl)
   | joinOne dest n =>
     obtain ⟨i, _, _, _, _, h2⟩ := joinOne_strands hss
     rw [S.hM1s] at h2
     refine set_fit_one (st := st) old h2 rfl others ?_
     exact moved (fun _ h => nomatch h) (fun _ _ _ _ h => nomatch h)
       { f with children := f.children.filter (· != i) } rfl
-      (openAs_back S.rf.point S.rf.point S.rf.body fun _ => rfl)
+      (openIn_back S.rf.point S.rf.point S.rf.body fun _ => rfl)
   | atomicBegin o hd n =>
     obtain ⟨_, h2⟩ := ctlAtomicBegin_strands hss
     rw [S.hM1s] at h2
     refine set_fit_one (st := st) old h2 rfl others ?_
-    exact moved (fun _ h => nomatch h) (fun _ _ _ _ h => nomatch h) f rfl fun _ h => h
+    exact moved (fun _ h => nomatch h) (fun _ _ _ _ h => nomatch h) f rfl fun _ _ h => h
   | atomicEnd n =>
     obtain ⟨_, _, h2⟩ := atomicEnd_out hss
     rw [S.hM1s] at h2
-    exact set_fit_one (st := st) old h2 rfl others statesFit_none
+    exact set_fit_one (st := st) old h2 rfl others ⟨statesFit_none, fun _ set => by cases set⟩
   | start entry args dest n walk =>
-    obtain ⟨started, h2, _, _, _, _, empty⟩ := start_out hss
+    obtain ⟨started, h2, _, frames, _, _, empty⟩ := start_out hss
     rw [S.hM1s] at h2
-    refine set_fit (st := st) (extra := [started]) old h2 rfl
-      (fun y hy => by rw [List.mem_singleton.mp hy]; exact empty) others ?_
+    obtain ⟨_, cb, hentry, hcb⟩ := S.rf.start entry args dest n walk rfl
+    refine set_fit (st := st) (extra := [started]) old h2 rfl (fun y hy => ?_) others ?_
+    · rw [List.mem_singleton.mp hy, frames]
+      refine ⟨empty, fun g hg => ?_⟩
+      rw [List.mem_singleton.mp hg]
+      exact not_openIn_zero hentry hcb
     obtain ⟨lp, _, k, hk, hedge⟩ := S.rf.edge
     exact moved (fun _ h => nomatch h) (fun _ _ _ _ h => nomatch h)
       { f with point := n, children := f.children ++ [started.id] } rfl
-      (openAs_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge))
+      (openIn_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge))
   | call entry args dests resume =>
     have h2 := call_strands hss
     rw [S.hM1s] at h2
     refine set_fit_one (st := st) old h2 rfl others ?_
     obtain ⟨fn', cb, hentry, hcb⟩ := S.rf.call entry args dests resume rfl
     obtain ⟨lp, _, k, hk, hedge⟩ := S.rf.edge
-    refine statesFit_push
-      (c := { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := dests, origin := f.origin })
-      (not_openAs_zero hentry hcb) ?_
-    exact statesFit_head (f := f) (f' := { f with point := resume }) rfl
-      (openAs_back S.rf.point hk S.rf.body (lab_edge hinv S.hmem stack S.rf lp hedge))
-      (statesFit_same (kept fun _ h => nomatch h) base)
+    have back := openIn_back (f' := { f with point := resume }) S.rf.point hk S.rf.body
+      (lab_edge hinv S.hmem stack S.rf lp hedge)
+    let c : Frame P :=
+      { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := dests, origin := f.origin }
+    exact ⟨statesFit_push (c := c) (not_openIn_zero hentry hcb)
+      (statesFit_head (f := f) (f' := { f with point := resume }) rfl back
+        (statesFit_same (kept fun _ h => nomatch h) base)),
+      headerFit_push (c := c) (not_openIn_zero hentry hcb) (headerFit_head back header)⟩
   | ret r =>
     obtain ⟨_, s0, r0, last⟩ := S.rf.edge
     have closed : ∀ x, ¬ OpenAt R f x := by
@@ -737,17 +805,18 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
         intro y hy
         rw [h2] at hy
         by_cases same : y.id = st.id
-        · rw [strand_eq_of_id reach hy S.hmem same, none_]
+        · refine ⟨?_, (old y hy).2⟩
+          rw [strand_eq_of_id reach hy S.hmem same, none_]
           exact statesFit_none
-        · exact statesFit_same (others y hy same) (old y hy)
+        · exact ⟨statesFit_same (others y hy same) (old y hy).1, (old y hy).2⟩
       · rw [S.hM1s] at h2
         refine set_fit_one (st := st) old h2 rfl others ?_
         rw [none_]
-        exact statesFit_none
+        exact ⟨statesFit_none, headerFit_nil⟩
       · rw [S.hM1s] at h2
         refine set_fit_one (st := st) old h2 rfl others ?_
         rw [none_]
-        exact statesFit_none
+        exact ⟨statesFit_none, headerFit_nil⟩
       · cases eq
     | cons g rest =>
       obtain ⟨y, wrote, eq, _⟩ := applyControl_ret_cons hss
@@ -755,7 +824,8 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
       rw [setStrand_strands, writePairs_strands wrote, Machine.dropActivation_strands, Machine.emit_strands,
         S.hM1s] at h2
       exact set_fit_one (st := st) old h2 rfl others
-        (return_fit (st := st) reach run from_ running stack res S hss base)
+        ⟨return_fit (st := st) reach run from_ running stack res S hss base,
+          fun headers set k hk => header headers set k (List.mem_cons_of_mem _ hk)⟩
   | _ => exact False.elim S.rf.edge
 
 end Controls
@@ -770,18 +840,21 @@ variable {s : StrandId} {st : Strand P} {m₂ : Machine P} {e : List Effect}
 its frames and what it holds keeps the fit. -/
 theorem still_fit {st' : Strand P} (old : OpenFit R m) (mem : st ∈ m.strands)
     (hs : m₂.strands = setL m.strands st') (id : st'.id = st.id) (frames : st'.frames = st.frames)
-    (holding : st'.holding = st.holding)
+    (holding : st'.holding = st.holding) (readOnly : st'.readOnly = st.readOnly)
     (same : ∀ y ∈ m.strands, ∀ o ∈ y.holding, RootKept.Same (.state o) m.store m₂.store) : OpenFit R m₂ := by
   refine set_fit_one old hs id (fun y hy _ => same y hy) ?_
-  rw [frames, holding]
-  exact statesFit_same (same st mem) (old st mem)
+  rw [frames, holding, readOnly]
+  exact ⟨statesFit_same (same st mem) (old st mem).1, (old st mem).2⟩
 
-/-- A step a strand owes writes no state a strand holds: an object whose end
-of life released its state is live no longer. -/
-theorem pending_fit (reach : R.Reached m) (old : OpenFit R m) (live : m.ended = none)
+/-- A step a strand owes leaves its frames and what it holds, and writes no
+state a strand holds: an object whose end of life released its state is live no
+longer. -/
+theorem pending_states (reach : R.Reached m) (live : m.ended = none)
     {p : Pending} {rest : List Pending} (hs : m.strand? s = some st) (hp : st.pending = p :: rest)
     (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } p = .next m₂ e) :
-    OpenFit R m₂ := by
+    (∃ st' : Strand P, m₂.strands = setL m.strands st' ∧ st'.id = st.id ∧ st'.frames = st.frames ∧
+      st'.holding = st.holding ∧ st'.readOnly = st.readOnly) ∧
+    ∀ y ∈ m.strands, ∀ o ∈ y.holding, RootKept.Same (.state o) m.store m₂.store := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have origin := pendingHeadOrigin C P Ty R m s st p rest reach live hs hp
   cases p with
@@ -794,7 +867,7 @@ theorem pending_fit (reach : R.Reached m) (old : OpenFit R m) (live : m.ended = 
       cases hss
       have h2 := setStrand_strands m₃ { st with steps := st.steps + 1, pending := pend ++ rest }
       rw [release_strands hr] at h2
-      refine still_fit (st := st) old mem h2 rfl rfl rfl ?_
+      refine ⟨⟨_, h2, rfl, rfl, rfl, rfl⟩, ?_⟩
       intro y hy o ho
       show RootKept.Same (.state o) m.store m₃.store
       refine StoreSame.release_same hr (.other fun root => ?_)
@@ -805,7 +878,7 @@ theorem pending_fit (reach : R.Reached m) (old : OpenFit R m) (live : m.ended = 
           obtain ⟨ob, found, dead⟩ := ExitHistory.pendingObjectsEnded reach st mem
             (⟨ObjKind.root .shared o', []⟩ : Place) walk .shared o' (by rw [hp]; exact List.mem_cons_self) rfl
           obtain ⟨ob', found', alive⟩ :=
-            statementObjectsLive_of_realizes reach.1 m reach.2.2.1 y hy o' (.inl ho)
+            reach.statementsLive y hy o' (.inl ho)
           rw [found] at found'
           obtain rfl := Option.some.inj found'
           rw [dead] at alive
@@ -825,7 +898,7 @@ theorem pending_fit (reach : R.Reached m) (old : OpenFit R m) (live : m.ended = 
       cases hss
       have h2 := setStrand_strands m₃ { st with steps := st.steps + 1, pending := pend ++ rest }
       rw [endOfLife_strands hr] at h2
-      refine still_fit (st := st) old mem h2 rfl rfl rfl ?_
+      refine ⟨⟨_, h2, rfl, rfl, rfl, rfl⟩, ?_⟩
       intro _ _ o' _
       show RootKept.Same (.state o') m.store m₃.store
       exact .of_eq (StoreSame.endOfLife_none_store hr)
@@ -838,12 +911,50 @@ theorem pending_fit (reach : R.Reached m) (old : OpenFit R m) (live : m.ended = 
         { st with steps := st.steps + 1, pending := rest,
                   completed := st.completed || (st.frames.isEmpty && rest.isEmpty) }
       rw [Machine.dropActivation_strands, Machine.emit_strands] at h2
-      refine still_fit (st := st) old mem h2 rfl rfl rfl ?_
+      refine ⟨⟨_, h2, rfl, rfl, rfl, rfl⟩, ?_⟩
       intro _ _ o _
       rw [setStrand_store, Machine.dropActivation_store, Machine.emit_store]
       exact RootKept.dropActivation_same _ _ fun _ h => nomatch h
 
-/-- A join writes the joined strands' results to bindings. -/
+/-- A step a strand owes keeps the fit of the states strands hold. -/
+theorem pending_fit (reach : R.Reached m) (old : OpenFit R m) (live : m.ended = none)
+    {p : Pending} {rest : List Pending} (hs : m.strand? s = some st) (hp : st.pending = p :: rest)
+    (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } p = .next m₂ e) :
+    OpenFit R m₂ := by
+  obtain ⟨⟨_, strands, id, frames, holding, readOnly⟩, same⟩ := pending_states reach live hs hp hss
+  exact still_fit (st := st) old (List.mem_of_find?_eq_some hs) strands id frames holding readOnly same
+
+/-- A join writes the joined strands' results to bindings, so no state. -/
+theorem joining_states (reach : R.Reached m) {ids : List StrandId} {next : P} {g : Frame P}
+    (hend : m.ended = none) (hs : m.strand? s = some st)
+    (hc : st.completed = false) (hx : m.exhausted R.env = false) (hp : st.pending = [])
+    (hm : st.mode = .joining ids [] next)
+    (hj : Joining R.tc R.prog R.nodeOf m.strands g ids next)
+    (h : stepStrand R.code R.env m s = .next m₂ e) (o : ObjId) :
+    RootKept.Same (.state o) m.store m₂.store := by
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
+  have shape := (reached_inv1 reach.1 reach.2.2.1).1
+  have red : st.redirect = [] := (shape.2.2 st mem).redirect
+  obtain ⟨fn, j, b, node, hn1, hb, hnode, _, results, _⟩ := hj
+  refine joining_same hend hs hc hx hp hm red ?_ (fun _ _ _ h => nomatch h) h
+  intro i hi x hx' hxi d hd
+  refine .other fun root => ?_
+  have hsa : strandAt m.strands i = some x := by
+    rw [← hxi]
+    exact strand?_of_nodup shape.1 hx'
+  rcases results with ⟨_, none_⟩ | ⟨name, i0, y, _, hids, hy, hres⟩
+  · have hn := none_ i hi
+    rw [hsa] at hn
+    simp [hd] at hn
+  · obtain rfl : i = i0 := by
+      rw [hids] at hi
+      exact List.mem_singleton.mp hi
+    obtain rfl := Option.some.inj (hsa.symm.trans hy)
+    rw [hres] at hd
+    rw [← Option.some.inj hd] at root
+    cases root
+
+/-- A join keeps the fit of the states strands hold. -/
 theorem joining_fit (reach : R.Reached m) (old : OpenFit R m) {ids : List StrandId} {next : P} {g : Frame P}
     {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
     (hc : st.completed = false) (hx : m.exhausted R.env = false) (hp : st.pending = [])
@@ -852,40 +963,72 @@ theorem joining_fit (reach : R.Reached m) (old : OpenFit R m) {ids : List Strand
     (h : stepStrand R.code R.env m s = .next m₂ e) : OpenFit R m₂ := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have hinv := hold_inv reach
-  have shape := (reached_inv1 reach.1 reach.2.2.1).1
-  have red : st.redirect = [] := (shape.2.2 st mem).redirect
-  obtain ⟨st', hstr, hid, _, hhold, _, hfr'⟩ := joining_out hend hs hc hx hp hm hfr h
-  obtain ⟨fn, j, b, node, hn1, hb, hnode, ⟨k, hn2, _⟩, results, _⟩ := hj
-  have same : ∀ o, RootKept.Same (.state o) m.store m₂.store := by
-    intro o
-    refine joining_same hend hs hc hx hp hm red ?_ (fun _ _ _ h => nomatch h) h
-    intro i hi x hx' hxi d hd
-    refine .other fun root => ?_
-    have hsa : strandAt m.strands i = some x := by
-      rw [← hxi]
-      exact strand?_of_nodup shape.1 hx'
-    rcases results with ⟨_, none_⟩ | ⟨name, i0, y, _, hids, hy, hres⟩
-    · have hn := none_ i hi
-      rw [hsa] at hn
-      simp [hd] at hn
-    · obtain rfl : i = i0 := by
-        rw [hids] at hi
-        exact List.mem_singleton.mp hi
-      obtain rfl := Option.some.inj (hsa.symm.trans hy)
-      rw [hres] at hd
-      rw [← Option.some.inj hd] at root
-      cases root
+  have same := joining_states reach hend hs hc hx hp hm hj h
+  obtain ⟨st', hstr, hid, _, hhold, _, hfr', readOnly⟩ := joining_out hend hs hc hx hp hm hfr h
+  obtain ⟨fn, j, b, node, hn1, hb, hnode, ⟨k, hn2, _⟩, _⟩ := hj
   refine set_fit_one old hstr hid (fun _ _ _ o _ => same o) ?_
-  rw [hfr', hhold]
-  have own := statesFit_same (fun o _ => same o) (old st mem)
-  rw [hfr] at own
-  exact statesFit_head (f := g) (f' := { g with point := next }) rfl
-    (openAs_back hn1 hn2 hb ((hinv.wl st mem).1 ids next g rest hm hfr fn j k b hn1 hn2 hb)) own
+  rw [hfr', hhold, readOnly]
+  have own := statesFit_same (fun o _ => same o) (old st mem).1
+  have header := (old st mem).2
+  rw [hfr] at own header
+  have back := openIn_back (f' := { g with point := next }) hn1 hn2 hb
+    ((hinv.wl st mem).1 ids next g rest hm hfr fn j k b hn1 hn2 hb)
+  exact ⟨statesFit_head (f := g) rfl back own, headerFit_head back header⟩
+
+/-- A strand whose guard takes effect is read-only as the header is, which is
+the handle of its statement, and no frame below is inside a statement: the
+strand held no object. -/
+theorem atomic_header (reach : R.Reached m) (run : R.AgreedRun m) {o : ObjId} {hd : Atomic}
+    {seen : List (Held × Nat)} {next : P} {g : Frame P} {rest : List (Frame P)} (hend : m.ended = none)
+    (hs : m.strand? s = some st) (hp : st.pending = []) (hm : st.mode = .atomic o hd seen next)
+    (hfr : st.frames = g :: rest) (hh0 : st.holding = []) (hwait : AtomicWait R.prog R.nodeOf g next)
+    (words : hd.words[seen.length]? = none)
+    (free : m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false) :
+    HeaderFit R ({ g with point := next } :: rest) hd.readOnly := by
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
+  have hinv := hold_inv reach
+  intro headers set k hk b x opened
+  obtain ⟨fn', j', point, body, atomic, label⟩ := opened
+  rcases List.mem_cons.mp hk with rfl | hk
+  · obtain ⟨fn, j, b', node, hn1, hb, hnode, ⟨n, hn2, _⟩, x', hh', gd, last⟩ := hwait
+    have begins : BeginAt R g x' := ⟨fn, j, b', node, hn1, hb, hnode, hh', gd, last⟩
+    have label' := ((hinv.wl st mem).2 o hd seen next g rest hm hfr fn j n b' x' hn1 hn2 hb
+      (hasAtomic_of_begin hnode last) begins).2
+    have point' : R.nodeOf next = some (fn', j') := point
+    rw [hn2] at point'
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
+    rw [hb] at body
+    obtain rfl := Option.some.inj body
+    obtain rfl : x' = x := Option.some.inj (Option.some.inj (label'.symm.trans label))
+    have all := run.agree.2 hend s st hs
+    rw [hp, hfr] at all
+    obtain ⟨⟨fn'', j'', b'', a, here, body', state, _⟩, _⟩ := all
+    rw [hn1] at here
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj here)
+    rw [hb] at body'
+    obtain rfl := Option.some.inj body'
+    have only := StepShares.single_of (StepShares.out_of reach hb hnode state).2 last rfl
+    have lookup : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b' j, a, node) := by
+      simp [nodeAt?, hb, Realized.ins_of_stateAt hb state, hnode, ctxAt]
+    have same := (headers m s st g rest o hd seen next fn j _ a node reach.2.2.1 hend hs hp hm words free hfr hn1
+      lookup).1
+    rw [set] at same
+    simp only [readOnlyStatement, only] at same
+    refine List.any_eq_true.mpr ⟨node, List.mem_of_getElem? hnode, List.any_eq_true.mpr
+      ⟨.atomicBegin x' hh' gd, by rw [only]; exact List.mem_singleton_self _, ?_⟩⟩
+    simp only [beq_self_eq_true, Bool.true_and]
+    exact same.symm
+  · exfalso
+    obtain ⟨younger, older, split⟩ := List.append_of_mem hk
+    have holds := hinv.sh st mem
+    rw [hfr, hh0, split] at holds
+    obtain ⟨_, eq, _⟩ := holding_split (g :: younger) holds ⟨fn', j', b, point, body, atomic, label⟩
+    cases eq
 
 /-- A guard takes effect on a whole state of the type its statement's binding
 declares: no other strand holds the object, and the guard has read its words
-(`guardStateFit`). -/
-theorem atomic_fit (reach : R.Reached m) (old : OpenFit R m) {o : ObjId} {hd : Atomic}
+(`guardStateFit`). The strand is then read-only as the statement's handle is. -/
+theorem atomic_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m) {o : ObjId} {hd : Atomic}
     {seen : List (Held × Nat)} {next : P} {g : Frame P} {rest : List (Frame P)} (hend : m.ended = none)
     (hs : m.strand? s = some st) (hc : st.completed = false) (hx : m.exhausted R.env = false)
     (hp : st.pending = []) (hm : st.mode = .atomic o hd seen next) (hfr : st.frames = g :: rest)
@@ -895,10 +1038,11 @@ theorem atomic_fit (reach : R.Reached m) (old : OpenFit R m) {o : ObjId} {hd : A
   have hinv := hold_inv reach
   have store : m₂.store = m.store := StackOrder.atomic_store hend hs hc hx hp hm h
   obtain ⟨st', hstr, hid, _, hcase⟩ := atomic_out hend hs hc hx hp hm hfr h
-  rcases hcase with ⟨hhold, hfr', _⟩ | ⟨hhold, _, hfr', words, free⟩
-  · exact still_fit old mem hstr hid hfr' hhold fun _ _ _ _ => .of_eq store
+  rcases hcase with ⟨hhold, hfr', _, _, readOnly⟩ | ⟨hhold, _, hfr', words, free, readOnly⟩
+  · exact still_fit old mem hstr hid hfr' hhold readOnly fun _ _ _ _ => .of_eq store
   refine set_fit_one old hstr hid (fun _ _ _ _ _ => .of_eq store) ?_
-  rw [hfr', hhold, store]
+  rw [hfr', hhold, store, readOnly]
+  refine ⟨?_, atomic_header reach run hend hs hp hm hfr hh0 hwait words free⟩
   intro younger k older split t opened o' ho
   obtain rfl := List.mem_singleton.mp ho
   cases younger with
@@ -923,7 +1067,7 @@ theorem atomic_fit (reach : R.Reached m) (old : OpenFit R m) {o : ObjId} {hd : A
     rw [hb] at body
     obtain rfl := Option.some.inj body
     obtain rfl : x = x' := Option.some.inj (Option.some.inj (label.symm.trans label'))
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, ⟨_, states⟩, _⟩ := reach.1
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨_, states⟩, _⟩ := reach.1
     have fit := (states m reach.2.2.1 hend st mem).1
     have statement : statementAt R.prog R.nodeOf g = some (b, x, hh') := by
       simp [statementAt, hn1, hb, hnode, last]
@@ -938,7 +1082,7 @@ end Waits
 
 /-- A step of a strand keeps the fit of the states strands hold. -/
 theorem step_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m) {s : StrandId}
-    {m' m₂ : Machine P} {e : List Effect} (step : stepBy R.code R.env m s = some m')
+    {m' m₂ : Machine P} {e : List Effect} (step : stepBy R.code R.env m s = some m') (after : R.Reached m')
     (hss : stepStrand R.code R.env m s = .next m₂ e) : OpenFit R m₂ := by
   obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
@@ -976,9 +1120,9 @@ theorem step_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
           have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=
             ⟨mem, hfr, hmode, shape.redirect, hp, rf,
               fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
-          exact control_fit reach run old ⟨reach, run.agree, hs, step, run.share, run⟩ running hfr res S hss
+          exact control_fit reach run old ⟨reach, run.agree, hs, step, run.share, run, after.2.2.2.2⟩ running hfr res S hss
     · exact joining_fit reach old hend hs hcomp hexh hp hmode hfr hjoin hss
-    · exact atomic_fit reach old hend hs hcomp hexh hp hmode hfr hh0 hwait hss
+    · exact atomic_fit reach run old hend hs hcomp hexh hp hmode hfr hh0 hwait hss
 
 theorem reaches_of_agreed (run : R.AgreedRun m) : Reaches R.code R.env (Machine.start R.code) m := by
   induction run with
@@ -988,15 +1132,15 @@ theorem reaches_of_agreed (run : R.AgreedRun m) : Reaches R.code R.env (Machine.
 /-- At every machine of an agreed run the state of each object a strand holds
 has its statement's type, but at the places the frames called from inside the
 statement write on their return. -/
-theorem openFit {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun m) : OpenFit R m := by
+theorem openFit (reach : R.Reached m) (run : R.AgreedRun m) : OpenFit R m := by
   induction run with
   | start _ _ =>
     intro y hy
     simp only [Machine.start, List.mem_singleton] at hy
     subst hy
-    exact statesFit_none
+    exact ⟨statesFit_none, fun _ set => by cases set⟩
   | @step m m' src run step _ _ old =>
-    have here : R.Reached m := ⟨reach.1, reach.2.1, reaches_of_agreed run, reach.2.2.2⟩
+    have here : R.Reached m := reach.before (reaches_of_agreed run) step
     have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → OpenFit R x → OpenFit R y := by
       intro x y hs ht fit z hz
       rw [hs] at hz
@@ -1014,11 +1158,18 @@ theorem openFit {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun m
         · exact (Option.some.inj next).symm
         · cases next
       rw [eq]
-      exact carry (x := u) rfl rfl (step_fit here run old taken hu)
+      exact carry (x := u) rfl rfl (step_fit here run (old here) taken reach hu)
     | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
     | terminate =>
       obtain ⟨_, _, _, hs, _, _, ht, _⟩ := stepAt_terminate step
-      exact carry hs ht old
+      exact carry hs ht (old here)
+
+/-- A strand that is read-only is inside statements on read-only handles only
+[SHARE-2]. -/
+theorem openReadOnly (headers : HeadersMatchTheirStatements R) (reach : R.Reached m) (run : R.AgreedRun m)
+    {st : Strand P} (mem : st ∈ m.strands) (set : st.readOnly = true) {g : Frame P} (hg : g ∈ st.frames)
+    {b : Body Ty} {x : String} (opened : OpenIn R g b x) : b.readsOnly R.tc x = true :=
+  (openFit reach run st mem).2 headers set g hg b x opened
 
 end OpenStates
 
@@ -1043,7 +1194,7 @@ theorem openStateShapedOnEntry : OpenStateShapedOnEntry := by
     holding_split [] holds ⟨d.fn, d.j, d.b, d.point, d.body, atomic, label⟩
   rw [saved] at saved'
   obtain rfl : o = o' := Root.state.inj (congrArg Place.root (Held.ref.inj (Option.some.inj saved')).1)
-  exact openFit d.reached d.history d.st mem [] d.f callers stack t
+  exact (openFit d.reached d.history d.st mem).1 [] d.f callers stack t
     ⟨d.fn, d.j, d.b, x, d.point, d.body, atomic, label, decl⟩ o (by rw [objects]; exact List.mem_singleton_self _)
 
 /-- The first boundary of every row is shaped. -/

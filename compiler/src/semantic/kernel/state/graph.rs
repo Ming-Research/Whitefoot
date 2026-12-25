@@ -2,11 +2,12 @@
 //! defined, the edges into each block, dominators, natural loops, and the
 //! content each root holds where a block begins.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
-use super::StateFailure;
+use super::{Point, StateFailure};
 use super::facts::Selected;
-use crate::ir::{IrEnumType, IrFunction, IrInstruction, IrParameterOf, IrRootId, IrTerminator, IrValueId};
+use crate::ir::{IrAnalysisInstruction, IrEnumType, IrFunction, IrInstruction, IrParameterOf, IrRootId, IrTerminator, IrValueId};
 
 /// Where one value is defined, by block and position.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -30,6 +31,7 @@ pub(super) struct Edge {
     pub(super) slot: usize,
 }
 
+#[derive(Clone)]
 pub(super) struct Graph {
     pub(super) defs: Vec<Option<Def>>,
     /// The edges into each block, by source block and then terminator order.
@@ -43,12 +45,27 @@ pub(super) struct Graph {
     pub(super) bodies: Vec<Vec<usize>>,
     /// The root each content value is a content of.
     pub(super) content_roots: HashMap<IrValueId, IrRootId>,
+    /// The binder's content at each counted loop's header, a value of its own
+    /// there whether or not a backedge returns to the header [STATE-5].
+    pub(super) binders: HashSet<IrValueId>,
+    /// The key or the key set an atomic statement selected each root it
+    /// holds by, for a target with one [SHARE-2].
+    pub(super) held_keys: HashMap<IrRootId, IrValueId>,
     /// The content a root held just before a write, call, rebinding or hold
     /// gave it this one.
     pub(super) previous: HashMap<IrValueId, IrValueId>,
-    /// The content of each root where each block begins.
-    entry: Vec<Vec<Option<IrValueId>>>,
+    /// The content of each root where each block begins, every statement
+    /// completed in order.
+    entry: Rc<Vec<Contents>>,
+    /// The blocks of overlapped members that begin with others.
+    resumed_entry: HashMap<usize, Contents>,
+    /// Where an overlapped member begins in a block, in order, with the
+    /// contents it begins with.
+    resumed: HashMap<usize, Vec<(usize, Contents)>>,
 }
+
+/// The content of each root at a point, none for one with no content yet.
+type Contents = Vec<Option<IrValueId>>;
 
 pub(super) fn successors(terminator: &IrTerminator) -> Vec<usize> {
     match terminator {
@@ -187,8 +204,12 @@ impl Graph {
             idom,
             bodies: vec![Vec::new(); count],
             content_roots: HashMap::new(),
+            binders: HashSet::new(),
+            held_keys: HashMap::new(),
             previous: HashMap::new(),
-            entry: vec![Vec::new(); count],
+            entry: Rc::default(),
+            resumed_entry: HashMap::new(),
+            resumed: HashMap::new(),
         };
         graph.mark_loops();
         graph.contents(form)?;
@@ -244,6 +265,13 @@ impl Graph {
         self.bodies.iter().any(|body| body.contains(&block))
     }
 
+    /// The blocks of the innermost loop `block` is in, none where it is in
+    /// no loop.
+    pub(super) fn innermost_loop(&self, block: usize) -> &[usize] {
+        let around = self.bodies.iter().filter(|body| body.contains(&block));
+        around.min_by_key(|body| body.len()).map_or(&[], Vec::as_slice)
+    }
+
     /// The edges into `block` that are not backedges, from reachable blocks,
     /// in the order of `block`'s incoming edges: the arms of a join, or a
     /// loop's entries. An arm's number, in a selection and in a guarded
@@ -295,7 +323,8 @@ impl Graph {
     fn contents(&mut self, form: &IrFunction) -> Result<(), StateFailure> {
         let roots = form.analysis.roots.len();
         let count = form.blocks.len();
-        let mut ends: Vec<Vec<Option<IrValueId>>> = vec![Vec::new(); count];
+        let mut entries: Vec<Contents> = vec![Vec::new(); count];
+        let mut ends: Vec<Contents> = vec![Vec::new(); count];
         for position in 0..self.order.len() {
             let block = self.order[position];
             let mut running = match self.idom[block] {
@@ -313,13 +342,19 @@ impl Graph {
                         .ok_or_else(|| StateFailure(format!("root {} is outside the table", root.0)))?;
                     *entry = Some(*value);
                     self.content_roots.insert(*value, root);
+                    if form.analysis.counted_binder(block, role) {
+                        self.binders.insert(*value);
+                    }
                 }
             }
-            self.entry[block] = running.clone();
+            entries[block].clone_from(&running);
             for instruction in &body.instructions {
                 let IrInstruction::Analysis(analysis) = instruction else {
                     continue;
                 };
+                if let IrAnalysisInstruction::Hold { root, key: Some(key), .. } = analysis {
+                    self.held_keys.insert(*root, *key);
+                }
                 for write in analysis.new_contents() {
                     let entry = running.get_mut(write.root.index()).ok_or_else(|| {
                         StateFailure(format!("root {} is outside the table", write.root.0))
@@ -333,7 +368,110 @@ impl Graph {
             }
             ends[block] = running;
         }
+        self.entry = Rc::new(entries);
         Ok(())
+    }
+
+    /// Gives the overlapped member that begins at `begins`, whose blocks are
+    /// `blocks`, the contents at `start`, where the first member begins, in
+    /// place of those the members before it leave [PAR-1]. `anew` says which
+    /// roots have a content of their own there where they have none at
+    /// `start`: such a content has no definition, and nothing is known of it.
+    ///
+    /// The members before are then in no chain of contents that a later one
+    /// ends with, so nothing after the last is to be read.
+    pub(super) fn resume(
+        &mut self,
+        form: &IrFunction,
+        (start, begins): (Point, Point),
+        blocks: &HashSet<usize>,
+        anew: impl Fn(IrRootId) -> bool,
+    ) {
+        let own = begins.block.index();
+        let mut contents = self.contents_at(form, start, true);
+        let ended = self.contents_at(form, begins, false);
+        let mut instead = HashMap::new();
+        for (index, (before, after)) in contents.iter_mut().zip(ended).enumerate() {
+            let (Some(after), Some(root)) = (after, IrRootId::from_index(index)) else {
+                continue;
+            };
+            if before.is_none() && anew(root) {
+                *before = IrValueId::from_index(self.defs.len());
+                self.defs.push(None);
+                self.content_roots.extend(before.map(|content| (content, root)));
+            }
+            let before = *before.get_or_insert(after);
+            if before != after {
+                instead.insert(after, before);
+            }
+        }
+        if instead.is_empty() {
+            return;
+        }
+        for block in blocks.iter().copied().filter(|block| *block != own) {
+            let entry = self.resumed_entry.entry(block).or_insert_with(|| self.entry[block].clone());
+            for content in entry.iter_mut().flatten() {
+                *content = instead.get(content).copied().unwrap_or(*content);
+            }
+            // An edge into the block the member begins in is not its own.
+            for edge in self.incoming[block].iter_mut().filter(|edge| blocks.contains(&edge.from)) {
+                for argument in &mut edge.arguments {
+                    *argument = instead.get(argument).copied().unwrap_or(*argument);
+                }
+            }
+        }
+        for block in blocks {
+            let from = if *block == own { begins.index } else { 0 };
+            for instruction in form.blocks[*block].instructions.iter().skip(from) {
+                let IrInstruction::Analysis(analysis) = instruction else {
+                    continue;
+                };
+                for write in analysis.new_contents() {
+                    if let Some(previous) = self.previous.get_mut(&write.content) {
+                        *previous = instead.get(previous).copied().unwrap_or(*previous);
+                    }
+                }
+            }
+        }
+        let resumed = self.resumed.entry(own).or_default();
+        let place = resumed.iter().take_while(|(index, _)| *index <= begins.index).count();
+        resumed.insert(place, (begins.index, contents));
+    }
+
+    /// Each root's content at `point`: what the state reads there where
+    /// `resumed`, and otherwise what every statement completed in order
+    /// leaves there.
+    fn contents_at(&self, form: &IrFunction, point: Point, resumed: bool) -> Contents {
+        let block = point.block.index();
+        let (from, mut contents) = if resumed {
+            let (from, contents) = self.begun(block, point.index);
+            (from, contents.to_vec())
+        } else {
+            (0, self.entry[block].clone())
+        };
+        for instruction in form.blocks[block].instructions.iter().take(point.index).skip(from) {
+            if let IrInstruction::Analysis(analysis) = instruction {
+                for write in analysis.new_contents() {
+                    if let Some(content) = contents.get_mut(write.root.index()) {
+                        *content = Some(write.content);
+                    }
+                }
+            }
+        }
+        contents
+    }
+
+    /// The last place at or before `index` of `block` where contents are
+    /// given, and those.
+    fn begun(&self, block: usize, index: usize) -> (usize, &[Option<IrValueId>]) {
+        let resumed = self.resumed.get(&block).into_iter().flatten().rev().find(|(from, _)| *from <= index);
+        match resumed {
+            Some((from, contents)) => (*from, contents.as_slice()),
+            None => {
+                let entry = self.resumed_entry.get(&block).or_else(|| self.entry.get(block));
+                (0, entry.map_or(&[], Vec::as_slice))
+            }
+        }
     }
 
     /// The content `root` holds before instruction `index` of `block`.
@@ -344,8 +482,9 @@ impl Graph {
         block: usize,
         index: usize,
     ) -> Option<IrValueId> {
-        let mut content = self.entry.get(block)?.get(root.index()).copied().flatten();
-        for instruction in form.blocks.get(block)?.instructions.iter().take(index) {
+        let (from, contents) = self.begun(block, index);
+        let mut content = contents.get(root.index()).copied().flatten();
+        for instruction in form.blocks.get(block)?.instructions.iter().take(index).skip(from) {
             if let IrInstruction::Analysis(analysis) = instruction {
                 for write in analysis.new_contents() {
                     if write.root == root {

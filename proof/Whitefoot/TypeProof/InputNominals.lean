@@ -85,10 +85,10 @@ theorem filter_filterMap' {α β : Type} {F : α → Option β} {g : β → Bool
     have ih := filter_filterMap' (l := xs) fun z hz => h z (List.mem_cons_of_mem _ hz)
     cases e : F x with
     | none =>
-      cases hp : P x <;> simp [List.filterMap_cons, List.filter_cons, e, hp, ih]
+      cases hp : P x <;> simp [e, hp, ih]
     | some y =>
       have hg := h x List.mem_cons_self y e
-      cases hp : P x <;> simp [List.filterMap_cons, List.filter_cons, e, hp, hg, ih]
+      cases hp : P x <;> simp [e, hp, hg, ih]
 
 /-- A partial map ignores the inputs it sends nowhere. -/
 theorem filterMap_filter_self {α β : Type} {F : α → Option β} {P : α → Bool}
@@ -96,8 +96,8 @@ theorem filterMap_filter_self {α β : Type} {F : α → Option β} {P : α → 
   | [] => rfl
   | x :: xs => by
     cases hp : P x
-    · simp [List.filterMap_cons, List.filter_cons, hp, h x hp, filterMap_filter_self h xs]
-    · simp [List.filterMap_cons, List.filter_cons, hp, filterMap_filter_self h xs]
+    · simp [hp, h x hp, filterMap_filter_self h xs]
+    · simp [List.filterMap_cons, hp, filterMap_filter_self h xs]
 
 /-- A list whose elements share one image under an injective-on-it map
 has at most one element. -/
@@ -132,10 +132,10 @@ theorem nominalsFrom_filter {ms : List ModId} {decls : ModId → List (FileId ×
     rw [List.filter_map, List.map_eq_nil_iff]
     apply List.filter_eq_nil_iff.mpr
     intro y _
-    simp [Function.comp_def, ne]
+    simp [ne]
   · try dsimp only
     rw [List.filter_map]
-    exact congrArg (List.map _) (List.filter_congr fun y _ => by simp [Function.comp_def])
+    exact congrArg (List.map _) (List.filter_congr fun y _ => by simp)
 
 theorem nominals_at {ms : List ModId} {decls : ModId → List (FileId × DeclView)} {n : ModId}
     (hn : n ∈ ms) (k : String) :
@@ -446,8 +446,8 @@ private theorem find?_filter {l : List (DeclId × Decl)} (i : DeclId) :
   | nil => rfl
   | cons x xs ih =>
     by_cases e : x.1 = i
-    · simp [List.find?_cons, List.filter_cons, e]
-    · simpa [List.find?_cons, List.filter_cons, e] using ih
+    · simp [e]
+    · simp [e]
 
 theorem find_eq {a b : Inventory} {i : DeclId} (h : a.decls.filter (·.1 == i) = b.decls.filter (·.1 == i)) :
     a.find? i = b.find? i := by

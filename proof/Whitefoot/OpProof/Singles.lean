@@ -5,7 +5,7 @@ import Whitefoot.OpProof.FactsExact
 
 Where every operand's interval is one value, the operands are those values, so
 the row's integer result is its value at them (`ScalarRow.singleFacts`). The
-proof reads no row: it holds of any row whose value does not read the NaN rule.
+proof reads no row: it holds of any row.
 -/
 
 namespace Kernel
@@ -72,23 +72,10 @@ theorem singlesFrom_eq {inv : Inventory} {c : FactCtx} (tys : List Ty) :
         · cases h
       | _ => simp [FactCtx.singlesFrom] at h
 
-/-- A row whose value does not read the NaN rule has one value under all of
-them. -/
-theorem ScalarRow.eval_fixed {row : ScalarRow} (h : row.readsNanRule = false) (n m : NanRule) (o : Op)
-    (targs : List Ty) (vs : List Owned) : row.eval n o targs vs = row.eval m o targs vs := by
-  have value : ∀ d, row.valueAt n o d = row.valueAt m o d := by
-    intro d
-    unfold ScalarRow.readsNanRule at h
-    unfold ScalarRow.valueAt
-    split at h
-    · rfl
-    · cases h
-  simp only [ScalarRow.eval, value]
-
-variable {inv : Inventory} {n : NanRule} {lay : Layouts}
+variable {inv : Inventory} {lay : Layouts}
 
 theorem valueFacts_hold {env : FactEnv} {w : Owned} (hr : envInt env "r" = (Val.ofOwned w).asInt) :
-    ∀ f ∈ valueFacts w, f.Holds inv [] n lay env := by
+    ∀ f ∈ valueFacts w, f.Holds inv [] lay env := by
   intro f hf
   unfold valueFacts at hf
   split at hf
@@ -101,7 +88,7 @@ theorem valueFacts_hold {env : FactEnv} {w : Owned} (hr : envInt env "r" = (Val.
   · cases hf
 
 theorem resultFacts_hold (tys : List Ty) (vs : List Owned) (rt : Ty) (v : Owned) :
-    ∀ f ∈ resultFacts v, f.Holds inv [] n lay (appEnv tys vs rt v) := by
+    ∀ f ∈ resultFacts v, f.Holds inv [] lay (appEnv tys vs rt v) := by
   intro f hf
   unfold resultFacts at hf
   split at hf
@@ -118,13 +105,10 @@ theorem resultFacts_hold (tys : List Ty) (vs : List Owned) (rt : Ty) (v : Owned)
 there. -/
 theorem singleFacts_sound (row : ScalarRow) {o : Op} {targs tys : List Ty} {rt : Ty} {c : FactCtx}
     {vs : List Owned} {v : Owned} (ht : c.tys = tys) (hg : c.targs = targs) (ha : c.Admits vs)
-    (hv : OperandsTyped inv tys vs) (he : row.eval n o targs vs = some v) :
-    ∀ f ∈ row.singleFacts o c, f.Holds inv [] n lay (appEnv tys vs rt v) := by
+    (hv : OperandsTyped inv tys vs) (he : row.eval o targs vs = some v) :
+    ∀ f ∈ row.singleFacts o c, f.Holds inv [] lay (appEnv tys vs rt v) := by
   intro f hf
   unfold ScalarRow.singleFacts at hf
-  split at hf
-  · cases hf
-  rename_i fixed
   split at hf
   · rename_i ws hw
     rw [ht] at hw
@@ -132,7 +116,7 @@ theorem singleFacts_sound (row : ScalarRow) {o : Op} {targs tys : List Ty} {rt :
       intro j b s z hj
       rw [Nat.zero_add]
       exact ha j b s z hj)
-    rw [eq, hg, ScalarRow.eval_fixed (by simpa using fixed) .canonical n, he] at hf
+    rw [eq, hg, he] at hf
     exact resultFacts_hold tys vs rt v f hf
   · cases hf
 

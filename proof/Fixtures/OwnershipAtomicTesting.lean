@@ -8,9 +8,9 @@ draft's rules and the construct table, not against the model's own output.
 
 - A program that meets the relation's decidable premises (`accepted`,
   `programFormed`, `callsTyped`) has a walk with no finding that ends with
-  status 0 on every interleaving, the property the open rows
-  `AtomicBeginStepAgrees` and `AtomicEndStepAgrees` and their invariant's rows
-  state for every reached machine (`premisesWalkClean`). Two programs, each
+  status 0 on every interleaving, the property the statements
+  `AtomicBeginStepAgrees` and `AtomicEndStepAgrees` and their invariant's
+  statements state for every reached machine (`premisesWalkClean`). Two programs, each
   accepted and typed, have walks that are not clean, and the form refuses
   them because a path does not close the statement it begins
   (`Body.atomicsClosed`, `refusedByClosing`):
@@ -24,9 +24,8 @@ draft's rules and the construct table, not against the model's own output.
     the object's life.
   - A return out of a begun statement with no end: [SHARE-2] ends the
     binding's scope when the block ends by any edge, and the statement
-    completes on that edge [SHARE-3]; the construct table gives no code for
-    such an edge (`leavingAtomic`), so no program of the table's form leaves a
-    statement open past its function's return.
+    completes on that edge [SHARE-3], so no program of the table's form leaves
+    a statement open past its function's return.
   Each other part of that closing refuses a body of its own: a statement
   begun inside another, an arm that ends the statement joining one that does
   not, and a backedge that leaves a statement open at its loop's head. A
@@ -35,11 +34,14 @@ draft's rules and the construct table, not against the model's own output.
 - Accepted with no finding (`walksClean`): a callee that writes the state
   through a reference parameter it is passed inside the block, typed by the
   caller's statement binding [SHARE-2, REF-1]; a callee's statement on a
-  handle it is passed by reference; a statement run twice by a loop.
+  handle it is passed by reference; a statement run twice by a loop; a
+  statement whose block a `break` and a `return` leave, each through an end
+  and a scope exit of its own; an update of the whole state while another strand waits for the object.
 - Refused by the premise named: a further handle written over a live handle
   (`resultsLandDead`); a further handle and a begin on a moved handle (the
   analysis); a further handle of another handle type, and a statement binding
-  declared own (`callsTyped`); a statement binding that is a parameter, two
+  declared own (`callsTyped`); a return straight after the end, whose
+  statement's binding no scope exit ends; a statement binding that is a parameter, two
   statements with one binding, and an end on a backedge (`atomicsFormed`).
 -/
 
@@ -229,6 +231,43 @@ def statementInLoop : Lowered := { prog := [
     let r := checkWalk statementInLoop
     problem (r.atomic && r.holding) s!"the walk meets no begun or holding statement: {r.text}")
 
+/-- A callee one arm of whose block returns, and which then leaves the block
+of a statement in a loop's body by a `break`, so that the loop never returns
+to its head: each edge has its own end and its own exit of the binding, the
+`break`'s with the loop body's scope around it. In `straight` the return goes
+on from the end with no scope exit of the binding. -/
+def leavesBlock (straight : Bool := false) : Lowered := { prog := [
+  { locals := [("h", "Shared", .own), ("yes", "bool", .own), ("no", "bool", .own)],
+    nodes := [
+      nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+      nd [.init "yes" (.leaf (lit (bool true))), .init "no" (.leaf (lit (bool false)))] [2],
+      nd [.call 1 [.ref (B "h"), .own (bare (B "yes"))] [] none false] [3],
+      nd [.call 1 [.ref (B "h"), .own (bare (B "no"))] [] none false] [4],
+      nd [.scopeExit [["h", "yes", "no"]]] [5],
+      nd [retStatus 0] []] },
+  { params := [("p", "Shared", .ref), ("early", "bool", .own)],
+    locals := [("v", "u64", .ref), ("step", "u64", .own), ("w", "u64", .ref)], row := [rowReads "p"],
+    nodes := [
+      nd [.atomicBegin "v" (via "p") []] [1],
+      nd [.branch (B "early")] [2, 5],
+      nd [.atomicEnd "v"] [if straight then 4 else 3],
+      nd [.scopeExit [["v"]]] [4],
+      nd [.scopeExit [["early"]]] [13],
+      nd [.assign (via "v") (.leaf (lit (u 1))), .scopeExit []] [6],
+      nd [.atomicEnd "v"] [7],
+      nd [.scopeExit [["v"]]] [8],
+      nd [.init "step" (.leaf (lit (u 2)))] [9],
+      nd [.atomicBegin "w" (via "p") []] [10],
+      nd [.atomicEnd "w"] [11],
+      nd [.scopeExit [["w"], ["step"]]] [12],
+      nd [.scopeExit [["early"]]] [13],
+      nd [retUnit] []] }] }
+
+#eval expectNone "a block left by a return and by a break"
+  (walksClean "a block left early" leavesBlock ++
+    problem (!programFormed cells (leavesBlock true).pr (leavesBlock true).prog)
+      "a return straight after the end is formed")
+
 /-- A block with a branch whose arms both write the state and rejoin in the
 block, then a loop inside the block, run once. -/
 def branchAndLoopInBlock : Lowered := { prog := [
@@ -249,6 +288,39 @@ def branchAndLoopInBlock : Lowered := { prog := [
 
 #eval expectNone "a branch and a loop inside a block"
   (walksClean "branch and loop in a block" branchAndLoopInBlock)
+
+/-- The starter updates the whole state in place, `set v^ = keep(move v^)`,
+between the begin and the effect of the started strand's statement on the same
+object in some interleavings [OP-12, SHARE-3]: the taking of the update's first
+argument is a write of the state, so the waiting statement's binding stays
+valid. -/
+def updateWhileWaiting : Lowered := { prog := [
+  { locals := [("h", "Shared<Outer>", .own), ("g", "Shared<Outer>", .own), ("v", "Outer", .ref)],
+    nodes := [
+      nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
+      nd [.handle "g" (B "h")] [2],
+      nd [.start 1 [mv (B "g")] none] [3],
+      nd [.atomicBegin "v" (B "h") []] [4],
+      nd [.update (via "v") 2 [] []] [5],
+      nd [.atomicEnd "v"] [6],
+      nd [.scopeExit [["v"]]] [7],
+      nd [.join] [8],
+      nd [.scopeExit [["h", "g"]]] [9],
+      nd [retStatus 0] []] },
+  { params := [("h", "Shared<Outer>", .own)], locals := [("v", "Outer", .ref)], result := some "unit",
+    nodes := [
+      nd [.atomicBegin "v" (B "h") []] [1],
+      nd [.atomicEnd "v"] [2],
+      nd [.scopeExit [["v"]]] [3],
+      nd [.scopeExit [["h"]]] [4],
+      nd [retUnit] []] },
+  { params := [("old", "Outer", .own)], result := some "Outer",
+    nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+
+#eval expectNone "an update of the whole state while a strand waits"
+  (walksClean "update while waiting" updateWhileWaiting ++
+    let r := checkWalk updateWhileWaiting
+    problem (r.atomic && r.holding && r.twoLive && decide (1 < r.paths)) s!"the walk meets no wait: {r.text}")
 
 /-! ## Refused -/
 

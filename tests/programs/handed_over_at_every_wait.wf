@@ -1,0 +1,139 @@
+alias Clock = std::time::Clock;
+alias ExitStatus = std::process::ExitStatus;
+alias Inputs = std::process::Inputs;
+alias exit_status = std::process::exit_status;
+alias instant_after = std::time::instant_after;
+alias instant_reached = std::time::instant_reached;
+alias now = std::time::now;
+
+const names: Array<u8, 1> =[97_u8];
+
+struct Tally {
+  turn: u64;
+  turns: u64;
+  plain: u64;
+  slept: u64;
+}
+
+fn compute(clock: &Clock) -> result: unit writes(clock) {
+  doc "Computes for 3 ms without waiting, longer than a run may keep its driver beside other contexts.";
+  let begun = now(clock: clock);
+  let limit = instant_after(instant: begun, nanoseconds: 3000000_u64);
+  loop @run {
+    let at = now(clock: clock);
+    if instant_reached(deadline: limit, instant: at) {
+      break @run;
+    }
+  }
+  return unit;
+}
+
+fn sleep_and_count(clock: Clock, tally: Shared<Tally>) -> result: unit pure waits {
+  let begun = now(clock: &clock);
+  let due = instant_after(instant: begun, nanoseconds: 1000000_u64);
+  let never = std::time::cancel_never();
+  let slept = std::time::sleep_until(deadline: due, cancel: &never);
+  std::time::close_cancel_watch(watch: move never);
+  compute(clock: &clock);
+  atomic all = &tally {
+    set all^.slept = all^.slept +wrap 1_u64;
+  }
+  return unit;
+}
+
+fn step(me: u64, clock: &Clock, tally: &Shared<Tally>, map: &Shared<ConcurrentHashMap<u64>>) -> result: unit reads(tally), reads(map), writes(clock) waits {
+  doc "Reaches a start, an atomic statement on an object, one on a map entry, a guard that waits for this context's turn, and a join, each after a computation.";
+  compute(clock: clock);
+  let child_clock = std::time::clock_share(clock: clock);
+  let child_tally = shared_share::<Tally>(shared: tally);
+  spawn sleep_and_count(clock: move child_clock, tally: move child_tally);
+  compute(clock: clock);
+  atomic all = &tally^ {
+    set all^.plain = all^.plain +wrap 1_u64;
+  }
+  compute(clock: clock);
+  let key = &names[0_u64..1_u64];
+  atomic slot = &map^[key] {
+    match slot^ {
+      Some(value: seen) => {
+        let next = seen^ +wrap 1_u64;
+        set slot^ = Some<u64>(value: next);
+      }
+      None() => {
+        set slot^ = Some<u64>(value: 1_u64);
+      }
+    }
+  }
+  compute(clock: clock);
+  atomic all = &tally^ when all^.turn == me {
+    set all^.turns = all^.turns +wrap 1_u64;
+    if me == 5_u64 {
+      set all^.turn = 0_u64;
+    } else {
+      set all^.turn = me +wrap 1_u64;
+    }
+  }
+  compute(clock: clock);
+  return unit;
+}
+
+fn work(me: u64, clock: Clock, tally: Shared<Tally>, map: Shared<ConcurrentHashMap<u64>>) -> result: unit pure waits {
+  for @rounds (round in 0_u64..4_u64) {
+    step(me: me, clock: &clock, tally: &tally, map: &map);
+  }
+  return unit;
+}
+
+fn run(clock: &Clock, tally: &Shared<Tally>, map: &Shared<ConcurrentHashMap<u64>>) -> result: unit reads(clock), reads(tally), reads(map) waits {
+  for @start (index in 0_u64..6_u64) {
+    let own_clock = std::time::clock_share(clock: clock);
+    let own_tally = shared_share::<Tally>(shared: tally);
+    let own_map = shared_share::<ConcurrentHashMap<u64>>(shared: map);
+    spawn work(me: index, clock: move own_clock, tally: move own_tally, map: move own_map);
+  }
+  return unit;
+}
+
+fn main(inputs: Inputs) -> status: ExitStatus pure waits {
+  doc "Six contexts take four rounds each, every wait after a computation long enough for the runtime to have moved the context's driver to another thread. The exit status is 0 when every statement took effect exactly once: 24 turns in order, 24 plain additions, 24 additions to a map entry and 24 by started contexts that slept.";
+  let Inputs(cwd: cwd_directory, handles: handles, clock: clock, ..) = move inputs;
+  let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
+  std::fs::close_directory_write(factory: &handles, directory: move cwd_write);
+  std::fs::close_directory(factory: &handles, directory: move cwd);
+  let start = Tally(turn: 0_u64, turns: 0_u64, plain: 0_u64, slept: 0_u64);
+  let tally = shared_new::<Tally>(value: start);
+  let map = shared_map_new::<u64>(capacity: 4_u64);
+  run(clock: &clock, tally: &tally, map: &map);
+  let turns = 0_u64;
+  let plain = 0_u64;
+  let slept = 0_u64;
+  atomic all = &tally {
+    set turns = all^.turns;
+    set plain = all^.plain;
+    set slept = all^.slept;
+  }
+  let stored = 0_u64;
+  let key = &names[0_u64..1_u64];
+  atomic slot = &map[key] {
+    match slot^ {
+      Some(value: seen) => {
+        set stored = seen^;
+      }
+      None() => {
+      }
+    }
+  }
+  if turns != 24_u64 {
+    return exit_status(code: 1_u8);
+  }
+  if plain != 24_u64 {
+    return exit_status(code: 2_u8);
+  }
+  if slept != 24_u64 {
+    return exit_status(code: 3_u8);
+  }
+  if stored != 24_u64 {
+    return exit_status(code: 4_u8);
+  }
+  return exit_status(code: 0_u8);
+}

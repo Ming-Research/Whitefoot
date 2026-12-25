@@ -153,7 +153,7 @@ theorem joinObjectInputsHold : JoinObjectInputsHold := by
   obtain ⟨_, key', _, born, freshKey, _⟩ := ctx.ready.wait.children z hz
   have starts : b.Starts z key' := JoinProtection.startsAt ctx.ready.wait born freshKey
   have empty0 : ∀ t', b.start.strand? z = some t' → t'.pending = [] :=
-    fun t' h => Launch.childEmpty ctx.ready.wait ctx.paused hz h
+    fun t' h => (Launch.childStart ctx.ready.wait ctx.paused hz h).2
   have events := ChildEvents.childObjectEvents ctx.facts occ starts live empty0 position.alone
     i e a o le he kind hrel hroot
   have occ2 := occ

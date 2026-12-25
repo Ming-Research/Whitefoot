@@ -20,10 +20,18 @@ structure Projects (as : List XArg) (xs : List Argument) : Prop where
 def Resolved (as : List XArg) : Prop :=
   ∀ a ∈ as, ∀ q ws, a ≠ .raw q ws
 
-structure Done (as : List XArg) (xs : List Argument) : Prop extends Projects as xs where
-  resolved : Resolved as
+/-- The checker's result for an expansion, with each function argument's own
+list related in the same way. `O` holds what is known of the argument at an
+entry a binding marked: the marked entry stands for exactly that argument. -/
+inductive Done (O : EntryId → Argument → Prop) : List XArg → List Argument → Prop where
+  | nil : Done O [] []
+  | consTy {t a as xs} : typePart a = some t → Done O as xs → Done O (.ty t :: as) (a :: xs)
+  | consConst {c as xs} : Done O as xs → Done O (.c c :: as) (.constant c :: xs)
+  | consFormal {j as xs} : Done O as xs → Done O (.formal j :: as) (.fnParam j :: xs)
+  | consEntry {r origin bs ys as xs} : (∀ k, origin = some k → O k (.function r ys)) →
+      Done O bs ys → Done O as xs → Done O (.entry r bs origin :: as) (.function r ys :: xs)
 
-variable {sc src : NameScope} {stack : List BindingKey} {m : BindingMemo}
+variable {O : EntryId → Argument → Prop} {sc src : NameScope} {stack : List BindingKey} {m : BindingMemo}
   {r : DeclRef} {b : DeclView} {k : BindingKey} {d : Nat}
   {ws : List TyW} {xs ys : List Argument} {as bs : List XArg}
 
@@ -42,12 +50,55 @@ theorem Projects.append (a : Projects as xs) (b : Projects bs ys) :
     rw [List.filterMap_append, List.filterMap_append, ca, cb]
   · rw [List.map_append, List.map_append, ka, kb]
 
-theorem Done.append (a : Done as xs) (b : Done bs ys) : Done (as ++ bs) (xs ++ ys) := by
-  refine ⟨a.toProjects.append b.toProjects, ?_⟩
-  intro x mem
-  exact (List.mem_append.mp mem).elim (a.resolved x) (b.resolved x)
+private theorem Projects.cons {x : XArg} {a : Argument} (one : Projects [x] [a]) (h : Projects as xs) :
+    Projects (x :: as) (a :: xs) := one.append h
 
-theorem Done.nil : Done [] [] := ⟨⟨rfl, rfl, rfl⟩, fun _ h => nomatch h⟩
+theorem Done.toProjects (h : Done O as xs) : Projects as xs := by
+  induction h with
+  | nil => exact ⟨rfl, rfl, rfl⟩
+  | @consTy t a as xs part _ ih =>
+    refine Projects.cons ?_ ih
+    cases a <;> simp [typePart] at part <;> subst t <;> exact ⟨rfl, rfl, rfl⟩
+  | consConst _ ih | consFormal _ ih | consEntry _ _ _ _ ih => exact Projects.cons ⟨rfl, rfl, rfl⟩ ih
+
+theorem Done.resolved (h : Done O as xs) : Resolved as := by
+  induction h with
+  | nil => exact fun _ h => nomatch h
+  | consTy _ _ ih | consConst _ ih | consFormal _ ih | consEntry _ _ _ _ ih =>
+    intro x mem q ws
+    rcases List.mem_cons.mp mem with rfl | rest
+    · intro eq; cases eq
+    · exact ih x rest q ws
+
+theorem Done.append (a : Done O as xs) (b : Done O bs ys) : Done O (as ++ bs) (xs ++ ys) := by
+  induction a with
+  | nil => exact b
+  | consTy part _ ih => exact .consTy part ih
+  | consConst _ ih => exact .consConst ih
+  | consFormal _ ih => exact .consFormal ih
+  | consEntry origin inner _ _ ih => exact .consEntry origin inner ih
+
+/-- The result at a position stands for the argument at that position. -/
+theorem Done.get {i : Nat} {a : Argument} (h : Done O as xs) (hit : xs[i]? = some a) :
+    ∃ x, as[i]? = some x ∧ Done O [x] [a] := by
+  induction h generalizing i with
+  | nil => simp at hit
+  | consTy part _ ih =>
+    cases i with
+    | zero => cases Option.some.inj hit; exact ⟨_, rfl, .consTy part .nil⟩
+    | succ i => exact ih hit
+  | consConst _ ih =>
+    cases i with
+    | zero => cases Option.some.inj hit; exact ⟨_, rfl, .consConst .nil⟩
+    | succ i => exact ih hit
+  | consFormal _ ih =>
+    cases i with
+    | zero => cases Option.some.inj hit; exact ⟨_, rfl, .consFormal .nil⟩
+    | succ i => exact ih hit
+  | consEntry origin inner _ _ ih =>
+    cases i with
+    | zero => cases Option.some.inj hit; exact ⟨_, rfl, .consEntry origin inner .nil⟩
+    | succ i => exact ih hit
 
 /-- Identifying the two lists a binding supplies does not need any
 assumption about the surrounding inventory. -/
@@ -312,17 +363,17 @@ theorem Expands.avoids (h : Expands sc pt site ws xs) : Avoids [] sc pt site ws 
 
 /-! ## The newest record for each key -/
 
-structure Good (sc : NameScope) (stack : List BindingKey) (m : BindingMemo) : Prop where
+structure Good (O : EntryId → Argument → Prop) (sc : NameScope) (stack : List BindingKey) (m : BindingMemo) : Prop where
   busy : ∀ k, m.lookup k = some none ↔ k ∈ stack
-  known : ∀ k as, m.lookup k = some (some as) → ∀ xs, Body sc k xs → Done as xs
+  known : ∀ k as, m.lookup k = some (some as) → ∀ xs, Body sc k xs → Done O as xs
 
-theorem Good.empty (sc : NameScope) : Good sc [] [] := by
+theorem Good.empty (sc : NameScope) : Good O sc [] [] := by
   constructor
   · intro k; simp
   · intro k as h; cases h
 
-theorem Good.enter (h : Good sc stack m) (loc : scopeOf sc r b = some src) :
-    Good src (⟨r, b⟩ :: stack) ((⟨r, b⟩, none) :: m) := by
+theorem Good.enter (h : Good O sc stack m) (loc : scopeOf sc r b = some src) :
+    Good O src (⟨r, b⟩ :: stack) ((⟨r, b⟩, none) :: m) := by
   obtain ⟨⟨u, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp loc
   constructor
   · intro j
@@ -337,9 +388,9 @@ theorem Good.enter (h : Good sc stack m) (loc : scopeOf sc r b = some src) :
       rw [List.lookup_cons, miss] at hit
       exact h.known _ _ hit _ visit
 
-theorem Good.leave (h : Good src (⟨r, b⟩ :: stack) m) (loc : scopeOf sc r b = some src)
-    (fresh : BindingKey.mk r b ∉ stack) (body : Body sc ⟨r, b⟩ xs) (done : Done as xs) :
-    Good sc stack ((⟨r, b⟩, some as) :: m) := by
+theorem Good.leave (h : Good O src (⟨r, b⟩ :: stack) m) (loc : scopeOf sc r b = some src)
+    (fresh : BindingKey.mk r b ∉ stack) (body : Body sc ⟨r, b⟩ xs) (done : Done O as xs) :
+    Good O sc stack ((⟨r, b⟩, some as) :: m) := by
   obtain ⟨⟨u, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp loc
   constructor
   · intro j
@@ -357,5 +408,27 @@ theorem Good.leave (h : Good src (⟨r, b⟩ :: stack) m) (loc : scopeOf sc r b 
     · have miss : (j == BindingKey.mk r b) = false := by simp [eq]
       rw [List.lookup_cons, miss] at hit
       exact h.known _ _ hit _ visit
+
+/-! ## What the reader knows of the names it reads -/
+
+/-- `H` holds of a scope and the items read in it, and passes to every list
+an expansion reads: the rest of a list, a function's own arguments, the
+binding before a member, and a binding's entries. Entering a binding
+establishes `O` for each argument its entries supply. -/
+structure Marks (O : EntryId → Argument → Prop) (H : NameScope → List TyW → Prop) : Prop where
+  split : ∀ {sc w ws}, H sc (w :: ws) → H sc [w] ∧ H sc ws
+  nested : ∀ {sc} {q : Modules.Path} {n : Nat} {rest : TyW} {items},
+    takeItems (rest.length + 1) n rest = some (items, []) → H sc [.fnArg q n :: rest] → H sc items
+  member : ∀ {sc} {q : Modules.Path}, 2 ≤ q.comps.length → H sc [[.fnArg q 0]] →
+    H sc [[.name { q with comps := q.comps.dropLast } 0]]
+  enter : ∀ {sc src pt s q r b es}, groupTarget sc pt s q = some (.binding r b) →
+    scopeOf sc r b = some src → H sc [[.name q 0]] →
+    Expands src none b.site (b.entries.map entryItem) es →
+    H src (b.entries.map entryItem) ∧ ∀ (j : Nat) a, es[j]? = some a → O (r, j) a
+
+/-- A reader that keeps nothing. -/
+theorem Marks.none : Marks (fun _ _ => True) (fun _ _ => True) :=
+  ⟨fun _ => ⟨trivial, trivial⟩, fun _ _ => trivial, fun _ _ => trivial,
+    fun _ _ _ _ => ⟨trivial, fun _ _ _ => trivial⟩⟩
 
 end Kernel.L3.ExpansionMemo

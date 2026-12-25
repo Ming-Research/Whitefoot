@@ -12,17 +12,20 @@ STATE-1 at every arrival of the runs of its cases. What the library reads of
 typing, declarations and relations comes from the fragment's readers:
 `FnInfo`'s types, `exprTy`, and `fnRelations` for each function's contract,
 its loops' header invariants and its invariant statements. The declared
-functions are the source's functions of one result and the host function
-`std::process::exit_status`.
+functions are the source's functions and the host function
+`std::process::exit_status`. What a call of a function of several results
+gives has a struct type with the results as its fields (`callTy`).
 
 The setting extends part L7's `fragmentSetting` with what chapter 11 reads:
 the ranges of the fragment's integer types, the provisional rows'
 (`Provisional.lean`) values as the rows' Result values, the exact `+` and
 `-` rows' result facts, the comparison rows, the truth rows, and the stand-in
 theory step and derivation of `Whitefoot/IntervalTheory.lean`. The fragment's cases have
-one strand and no references, so no version here is written through a reference
-or by a call's effect row, and no header has a binder; `Runs.lean` reports
-such kinds as zero.
+one strand and no references, so none of their versions is written through a reference
+or by a call's effect row, and none of their headers has a binder; `Runs.lean` reports
+such kinds as zero. The setting has references, to a run of elements among
+them, for the programs of `DeclaredPlaces.lean` and `PartEdges.lean`, and
+handles of shared objects for `LeavingAtomic.lean`.
 -/
 
 namespace Fixture
@@ -47,7 +50,7 @@ private def integerTyped (t : Whitefoot.IntTy) : Owned → Bool
   | _ => false
 
 /-- An array has the declared length and a value of its element type in every
-slot; a declared struct or enum a value of its type for each field of the
+slot; a run a value of it in every part; a `Shared` is a handle; a declared struct or enum a value of its type for each field of the
 struct or of the variant its tag names. `fuel` bounds the nesting. -/
 def srcTypedIn (d : TypeDecls) : Nat → Owned → Whitefoot.Ty → Bool
   | 0, _, _ => false
@@ -61,6 +64,12 @@ def srcTypedIn (d : TypeDecls) : Nat → Owned → Whitefoot.Ty → Bool
     | .unit, .unit => true
     | w, .array t n => w.arraySlots.any fun ps =>
       ps.length == n && ps.toList.all fun p => p.any (integerTyped t)
+    | w, .named ["[]", e] =>
+      match w, List.lookup e intTyNames with
+      | .agg false 0 ps, some t => ps.toList.all fun p => p.any (integerTyped t)
+      | _, _ => false
+    | .handle _, .named ["Shared", e] => (List.lookup e intTyNames).isSome
+    | _, .named ["Shared", _] => false
     | w, .named [n] =>
       match d.structs.lookup n, d.enums.lookup n with
       | some fs, _ => tagOf w == some 0 && holds fs
@@ -83,25 +92,50 @@ def rowApply (r : String) (ws : List Owned) : Option Owned :=
   let (row, targs) := rowKeyParts r
   (operation row targs ws).toOption
 
+/-- The cells by which a run of an array's elements is formed [REF-4]: the
+elements in the order of their offsets, one slot each. -/
+def arrayCells : TypeCells Whitefoot.Ty where
+  copy _ := false
+  dropStatus _ := .unavailable
+  fields _ := []
+  variants _ := []
+  elem ty := (elementTy ty).map Whitefoot.Ty.int
+  window _ := false
+  subscript _ := directSubscript
+  rangeKind ty := (elementTy ty).map fun _ => .contiguous
+  pageSize _ := 0
+  segmentExtent _ _ _ := none
+  segmented _ := false
+  handle _ := false
+  primitive _ := false
+  releaseAction _ := false
+  word := .int .u64
+
 /-- What chapter 11 reads of the fragment and of the types a source declares,
 beside part L7's `fragmentSettingOf`. -/
 def sourceStateSettingOf (d : TypeDecls) : StateSetting :=
   { toRelSetting := fragmentSettingOf d
     truth := Whitefoot.Ty.bool
+    rangeCells := some arrayCells
     typed := fun w ty => srcTyped w ty d
     range := srcRange
     rowCmp := cmpOfRow
     rowTruth := truthOfRow
     rowFacts := exactRowFacts
+    commutes := exactRowCommutes
     apply := rowApply
     measureFacts := srcMeasureFacts
     constBounds := fun _ => none
-    rowPaths := fun f x => if ((d.reads.lookup f).getD []).contains x then [{ path := [] }] else []
-    rowWrites := fun f => ((d.writes.lookup f).getD []).map fun x => (x, { path := [] })
+    rowPaths := fun f x => (((d.reads.lookup f).getD []).filter (·.1 == x)).map fun (_, p, m) =>
+      { path := p.map SStep.field, selection := (m.map SRowSelection.measure).getD .whole }
+    rowWrites := fun f => ((d.writes.lookup f).getD []).map fun (x, p) => (x, { path := p.map SStep.field })
     component := fun f => [f]
-    carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
+    carriedClause := fun (k : Nat) => ((d.invariants[k]?).map (·.2)).getD ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
     theoryContra := IntervalTheory.contra (fragmentSettingOf d)
-    theorySup := IntervalTheory.sup (fragmentSettingOf d) }
+    theorySup := IntervalTheory.sup (fragmentSettingOf d)
+    partSteps := d.partSteps
+    -- The nesting `srcTyped` admits.
+    partDepth := 16 }
 
 /-- The setting of the fragment's cases. -/
 abbrev sourceStateSetting : StateSetting := sourceStateSettingOf {}
@@ -120,20 +154,29 @@ def litTy : Owned → Option Whitefoot.Ty
   | .unit => some .unit
   | _ => none
 
-/-- Each single-result function of the source with its result's type. -/
+/-- Each function of the source with the type of what a call of it gives. -/
 def resultsOf (fis : List FnInfo) : List (String × Whitefoot.Ty) :=
-  fis.filterMap fun fi =>
-    match fi.results with
-    | [(_, ty)] => some (fi.fn.name, ty)
-    | _ => none
+  fis.filterMap fun fi => (callTy fi.fn.name fi.results).map (fi.fn.name, ·)
+
+/-- The name a contract gives what a call returns: the function's one
+result's, or for a list a name no source writes. -/
+def resultName (fi : FnInfo) : String :=
+  match fi.fn.results with
+  | [r] => r
+  | _ => "(results)"
 
 /-- A function's contract as a call reads it: its requirements and its
-postconditions with their measures read, a routed postcondition left out. -/
+postconditions with their measures read, a routed postcondition left out. A
+postcondition of a function of several results reads each as a field of what
+the call returns. -/
 def contractOf (fi : FnInfo) (ws : List Written) : Contract :=
-  { params := fi.fn.params, result := fi.fn.results.headD "",
+  let inList : List (String × Term) := match fi.fn.results with
+    | [] | [_] => []
+    | rs => rs.map fun r => (r, .field (.name (resultName fi)) r)
+  { params := fi.fn.params, result := resultName fi,
     requires := (ws.filter fun w => w.place == PlaceKind.requirement).filterMap (·.resolved),
     ensures := (ws.filter fun w => w.place == PlaceKind.postcondition).filterMap fun w =>
-      w.resolved.map fun s => ({ route := none, body := s } : Ensures) }
+      w.resolved.map fun s => ({ route := none, body := s.substMany inList } : Ensures) }
 
 /-- A loop's header invariants, their measures read. -/
 def headerInvs (rels : List Written) (q : SPos) : List HeaderInvariant :=
@@ -152,14 +195,15 @@ def localInv (rels : List Written) (pos : SPos) : Option LocalInvariant :=
 
 /-- What the library's symbolic code reads of a fragment source, each
 function's relations read once: its entry, its declared functions, typing
-by `FnInfo`'s binding types and `exprTy`, and its relations. The fragment has
-no shared objects, and its cases no references. -/
+by `FnInfo`'s binding types and `exprTy`, and its relations. The fragment's
+cases have no shared objects and no references. -/
 def sourceParams (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) :
     SourceStateParams (sourceStateSettingOf d) :=
   let rels : List (String × FnInfo × List Written) := fis.map fun fi => (fi.fn.name, fi, fnRelations fi)
   let relsOf := fun (f : SourceFn) => ((rels.lookup f.name).map (·.2)).getD []
   let entry := fun (f : SourceFn) => (rels.lookup f.name).map fun (fi, ws) =>
     ({ fn := fi.fn.name, params := fi.params.map (fun (x, ty) => (x, ty, (referentTy ty).isSome)), contract := contractOf fi ws,
+       ranges := fi.params.filterMap fun (x, ty) => ((referentTy ty).bind runElement).map fun _ => (x, .contiguous),
        ctx := {} } : EntrySig (sourceStateSettingOf d))
   let statusTy := Whitefoot.Ty.named ["std", "process", "ExitStatus"]
   let exitStatus : DeclaredFn (sourceStateSettingOf d) :=
@@ -168,22 +212,42 @@ def sourceParams (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) :
   let declared := fun (name : String) =>
     if name == "std::process::exit_status" then some exitStatus
     else
-      (rels.lookup name).bind fun (fi, ws) =>
-        match fi.results with
-        | [(_, ty)] =>
-          some ({ params := fi.fn.params, contract := contractOf fi ws, resultTy := ty,
-                  ctx := { params := fi.params, results := fi.results } } : DeclaredFn (sourceStateSettingOf d))
-        | _ => none
+      (rels.lookup name).bind fun (fi, ws) => (callTy fi.fn.name fi.results).map fun ty =>
+        ({ params := fi.fn.params, contract := contractOf fi ws, resultTy := ty,
+           ctx := { params := fi.params, results := [(resultName fi, ty)] } } : DeclaredFn (sourceStateSettingOf d))
   { entry, declared, litTy,
     exprTy := fun f pos e => (rels.lookup f.name).bind fun (fi, _) => exprTy src (resultsOf fis) (fi.scopeTys pos) e d,
     refOf := refTy,
-    stateOf := fun _ => none,
+    stateOf := sharedState,
     headerInvariants := fun f q => headerInvs (relsOf f) q,
-    localInvariant := fun f pos => localInv (relsOf f) pos }
+    localInvariant := fun f pos => localInv (relsOf f) pos,
+    rowReading := fun st r args =>
+      if (rowKeyParts r).1 == "array_filled" then some .always
+      else (readOccurrence kernelTy? st r args).map (.occurrence (Inventory.of []) []) }
 
 /-- The symbolic code of a source, its functions read by `fnInfos`. -/
 def srcCode (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) : SrcCode (sourceStateSettingOf d) :=
   Kernel.srcCode params (sourceParams src fis d) src
+
+/-- What fails of the headers' summaries in the final states [REF-1]: each
+holder of a header whose reference, in the entering input or a next-header
+input that is not contradictory, has no location, or one that would change
+the header's. The locations below a header's own reference are those the
+headers of its function give. A function whose headers' summaries did not
+settle is reported too. -/
+def summaryGaps {σ : StateSetting} (c : SrcCode σ) (states : SPt → Option (State σ)) : List String :=
+  let headers := c.table.filterMap fun (q, i) => match i with
+    | .header e acts h => some (q, (e, acts), h)
+    | _ => none
+  c.unsettled.map (s!"{·}: its headers' summaries do not settle") ++ headers.flatMap fun (q, entering, h) =>
+    let known := fun choice => headers.findSome? fun (p, _, g) => if p.fn == q.fn then g.locOf choice else none
+    let inputs := (entering :: (c.nexts.lookup q).getD []).filterMap fun (p, acts) =>
+      (states p).map (·.applyAll acts)
+    (inputs.filter fun st => !basisContradictory σ st).flatMap fun st =>
+      h.summaries.filterMap fun (r, ls) =>
+        let given := (st.rootVer r).toList.flatMap (st.locations known)
+        if !given.isEmpty && given.foldl joinLoc ls == ls then none
+        else some s!"{q.fn} at {q.pos}: the header does not describe an input's {r}"
 
 instance : Hashable SourcePt := ⟨fun p => hash (SPt.of p)⟩
 
@@ -204,13 +268,13 @@ def kindOf {σ : StateSetting} (st : State σ) (ver : String) : String :=
     | .base => "entry"
     | .value x =>
       match st.node? x with
-      | some ⟨_, .val .own, _⟩ => "call"
+      | some ⟨_, .val .own, _⟩ | some ⟨_, .val (.handed _), _⟩ => "call"
       | _ => if ver.endsWith " written" then "write" else "binding"
     | .write _ _ (.value x) | .slots _ _ _ (.value x) =>
       match st.node? x with
-      | some ⟨_, .val .own, _⟩ => "call"
+      | some ⟨_, .val .own, _⟩ | some ⟨_, .val (.handed _), _⟩ => "call"
       | _ => "write"
-    | .write _ _ .effect | .slots _ _ _ .effect | .region .. => "call"
+    | .write _ _ .effect | .slots _ _ _ .effect | .region .. | .stored .. => "call"
     | .write _ _ _ | .slots .. => "write"
     | .cond .. => "write through a reference"
     | .joined _ _ => "join"

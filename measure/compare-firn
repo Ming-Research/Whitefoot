@@ -1,50 +1,62 @@
 # research-boundary: manual-only
 # The measurement `compare-firn`: Firn, the Redis-compatible server, the
 # `firn-test` of Firn-wf at the commit `.github/measure-programs.pin` names,
-# built by each side's compiler, against redis-benchmark
-# (research/experiments/io-completion-bench/redis-bench.sh, mode compare). Every
-# side builds the same source, so a difference between two images comes from
-# the compilers. The twin's compiler is the base's, so its image is the base's
-# and its ratio to the base is this run's noise. The sides run one after the other on the machine the
-# engine has emptied, and the server and the client use the CPUs `place` of
-# placement.sh gives them: the server's on distinct physical cores other than
-# CPU 0's, the client's four on the rest. Where the rest leave the client fewer
-# than four CPUs it gets CPU 0's core's too (PLACE_CLIENT_CPU0), so a run uses
-# the server's CPUs and four more (six at most, which the declaration's `cores`
-# says).
+# built by each side's compiler, under redis-benchmark
+# (research/experiments/io-completion-bench/redis-bench.sh, mode compare) or, for
+# some pieces, redis-load.c beside it. Every side builds the same source, so a
+# difference between two images comes from the compilers. The twin's compiler is
+# the base's, so its image is the base's and its ratio to the base is this run's
+# noise. The sides run one after the other on the machine the engine has emptied,
+# and the server and the client use the CPUs `place` of placement.sh gives them:
+# the server's on distinct physical cores other than CPU 0's, the client's four
+# on the rest. Where the rest leave the client fewer than four CPUs it gets CPU
+# 0's core's too (PLACE_CLIENT_CPU0), so a run uses the server's CPUs and four
+# more (six at most, which the declaration's `cores` says).
 #
 # The pieces are `TEST-dDEPTH-cCPUS`: a redis-benchmark test at a pipeline depth
 # against a server on that many CPUs. A launch starts a fresh server pinned to
 # its CPUs, answers a short untimed run of the same test, then times one run, one
-# redis-benchmark process per client CPU. A reading at depth 1 is one launch of
-# 400,000 requests; at depth 16 it is five launches of 600,000, added together:
+# client process per client CPU with three connections. A reading at depth 1 is
+# one launch of 400,000 requests; at depth 16 it is five launches of 600,000,
+# added together (a range test sends fewer, its replies being long):
 # a launch at depth 16 runs at one of two rates about 8 in a hundred apart, so
 # a reading of one launch would be either (research/experiments/compare-firn-nuc).
 # The metrics are `rps`, the requests per second over the timed runs' wall time,
 # `us_per_request`, the server's CPU microseconds per request, and
-# `client_busy`, the CPU time of the busiest client's redis-benchmark over its
-# wall time, 1 when it never waits. The share of the server's CPUs that is busy is
+# `client_busy`, the CPU time of the busiest client over its wall time, 1 when it
+# never waits. The share of the server's CPUs that is busy is
 # `rps * us_per_request / (CPUS * 1e6)`. redis-benchmark's own rate is not used:
 # its clock ticks every 250 ms. The profile of `perf record` and the comparison
 # against the other servers (redis-bench.sh scale) are not carried.
 #
+# GET, SET and MSET at depth 1 are driven by redis-load, which sends the same
+# commands and checks every reply at less CPU a request; every other piece by
+# redis-benchmark. On the NUC redis-benchmark is busy before two server CPUs are,
+# and judging by `us_per_request` instead does not serve: under a busy client it
+# shows only a third to two thirds of a change in the server's cost, where `rps`
+# under redis-load shows it (research/experiments/compare-firn-nuc). The two
+# clients' numbers are not to be set beside each other.
+#
 # What a host cannot measure is left out. A host where a server has no four
 # client CPUs even with CPU 0's core measures no piece on that many CPUs. Where
-# the client needs CPU 0's core for two server CPUs, the client bounds the rate
-# at depth 1, so those pieces are not measured; comparing them takes a larger
-# host, such as the i9-14900K, with its owner's approval. There the clients of
-# GET and SET at depth 16 on two server CPUs are busy 99 to 100 in a hundred of
-# the time too: a slower server still shows, but a faster one may read less
-# than its gain. MSET's clients have room (51 to 67 in a hundred busy). SET
-# and GET at depth 1 on one server CPU run with clients near their limit too (96
-# to 97 in a hundred busy), so a speed-up there may read small; read
-# `client_busy` beside it.
+# the client needs CPU 0's core for two server CPUs, only GET, SET and MSET are
+# measured at depth 1 on them; another test there is refused. There the clients
+# of GET and SET at depth 16 on two server CPUs are busy 99 to 100 in a hundred
+# of the time: a slower server still shows, but a faster one may read less than
+# its gain. MSET's clients have room (51 to 67 in a hundred busy). A
+# redis-benchmark test at depth 1 on one server CPU may run with clients near
+# their limit too; read `client_busy` beside it.
 #
-# What the request may say (`arguments`): `tests=a,b` (default mset,set,get),
-# `depths=16,1` (default 16,1) and `cpus=1,2` (how many server CPUs, 1 or 2 or
-# both; default 1,2). A request that names neither `depths=` nor `cpus=` gets
-# every piece the host can measure; one that names either gets every combination
-# of its words and the defaults, or is refused before anything is built.
+# What the request may say (`arguments`): `tests=a,b` (default mset,set,get; the
+# others are ping_inline, ping_mbulk, incr, lpush, rpush, lpop, rpop, sadd, hset,
+# spop, zadd, zpopmin, lrange_100, lrange_300, lrange_500 and lrange_600, the rest
+# of redis-benchmark's default suite; a test that takes elements away or reads a
+# list runs over elements put there before the timed span), `depths=16,1` (default
+# 16,1) and `cpus=1,2` (how many server CPUs, 1 or 2 or both; default 1,2). A
+# request that names neither `depths=` nor `cpus=` gets every piece the host can
+# measure except depth 1 on two server CPUs, whose pieces do not fit with the
+# others in the request's hour; one that names either gets every combination of
+# its words and the defaults, or is refused before anything is built.
 set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
 
@@ -72,16 +84,33 @@ for n in ${cpus//,/ }; do
       ;;
   esac
 done
+for test in ${tests//,/ }; do
+  case "$test" in
+    ping_inline | ping_mbulk | set | get | incr | lpush | rpush | lpop | rpop | sadd | hset | spop | zadd | zpopmin | \
+      lrange_100 | lrange_300 | lrange_500 | lrange_600 | mset) ;;
+    *)
+      echo "compare-firn: tests= names tests of redis-benchmark's default suite, not $test" >&2
+      exit 1
+      ;;
+  esac
+done
 for list in "$tests" "$depths" "$cpus"; do
   case "$list" in
-    *[!a-z0-9,]* | ,* | *, | *,,*)
+    *[!a-z0-9_,]* | ,* | *, | *,,*)
       echo "compare-firn: $list is not a comma-separated list of words or numbers" >&2
       exit 1
       ;;
   esac
 done
 
-# Why this host cannot measure depth $2 on $1 server CPUs, empty where it can.
+# Whether redis-load drives test $1 at depth $2.
+loaded() {
+  [ "$2" = 1 ] || return 1
+  case "$1" in get | set | mset) return 0 ;; *) return 1 ;; esac
+}
+
+# Why this host cannot measure test $3 at depth $2 on $1 server CPUs, empty
+# where it can.
 unmeasurable() {
   local status=0
   CLIENT_THREADS=
@@ -92,8 +121,8 @@ unmeasurable() {
   PLACE_CLIENT_CPU0=1 place "$1" 4 > /dev/null || status=$?
   if [ "$status" -ne 0 ] || [ "$CLIENT_THREADS" != 4 ]; then
     echo "the machine has too few physical cores for $1 server CPUs and four client CPUs"
-  elif [ "$1" = 2 ] && [ "$2" = 1 ]; then
-    echo "at depth 1 on $1 server CPUs the client, which needs CPU 0's core here, bounds the rate"
+  elif [ "$1" = 2 ] && [ "$2" = 1 ] && ! loaded "$3" "$2"; then
+    echo "at depth 1 on $1 server CPUs, where the client needs CPU 0's core, only get, set and mset can be measured, not $3"
   fi
 }
 
@@ -105,13 +134,17 @@ case "$MEASURE_PHASE" in
     refused=
     for n in ${cpus//,/ }; do
       for depth in ${depths//,/ }; do
-        why=$(unmeasurable "$n" "$depth")
-        if [ -n "$why" ]; then
-          echo "compare-firn: no piece at depth $depth on $n server CPUs: $why" >&2
-          refused=1
+        if [ -z "$named" ] && [ "$n" = 2 ] && [ "$depth" = 1 ]; then
+          echo "compare-firn: depth 1 on 2 server CPUs is measured only where the request names depths= or cpus=" >&2
           continue
         fi
         for test in ${tests//,/ }; do
+          why=$(unmeasurable "$n" "$depth" "$test")
+          if [ -n "$why" ]; then
+            echo "compare-firn: no piece $test-d$depth-c$n: $why" >&2
+            refused=1
+            continue
+          fi
           echo "$test-d$depth-c$n" >> "$MEASURE_ROWS"
         done
       done
@@ -121,7 +154,7 @@ case "$MEASURE_PHASE" in
       for n in 1 2; do
         fit=
         for depth in 16 1; do
-          if [ -z "$(unmeasurable "$n" "$depth")" ]; then fit=$fit${fit:+,}$depth; fi
+          if [ -z "$(unmeasurable "$n" "$depth" get)" ]; then fit=$fit${fit:+,}$depth; fi
         done
         if [ -n "$fit" ]; then possible="$possible cpus=$n depths=$fit;"; fi
       done
@@ -143,6 +176,9 @@ case "$MEASURE_PHASE" in
     tree=$(measure_tree "$(git rev-parse HEAD)")
     measure_log_compiler "$MEASURE_SIDE" "$tree"
     mkdir -p "$MEASURE_SCRATCH/images"
+    # The candidate's client for every side, so that only the server differs.
+    /usr/bin/clang -O2 -Wall -Wextra -Werror -o "$MEASURE_SCRATCH/redis-load" \
+      "$MEASURE_CANDIDATE/research/experiments/io-completion-bench/redis-load.c"
     src=$(python3 "$MEASURE_CANDIDATE/.github/measure-firn.py" source firn-test)
     "$tree/compiler/target/gate/whitefootc" --full-lto --graph "$src/firn/modules.wfg" --entry firn \
       -o "$MEASURE_SCRATCH/images/firn"
@@ -159,6 +195,28 @@ case "$MEASURE_PHASE" in
     depth=${rest%%-c*}
     n=${rest#*-c}
     if [ "$depth" = 1 ]; then launches=1 requests=400000; else launches=5 requests=600000; fi
+    # What the client sends, and what fills the key first: a pop test takes one
+    # element per request, of a set or a sorted set whose members are drawn from
+    # a range so wide that few repeat, and a range test reads a list of 100,000.
+    # A range's replies are long, so a reading asks for at most 60,000,000
+    # elements over its launches.
+    send="-t $test"
+    fill="" fill_keys=100000
+    # The untimed run and the timed one, and the members drawn twice.
+    filled=$((requests * 5 / 4))
+    case "$test" in
+      lpop) fill=lpush ;;
+      rpop) fill=rpush ;;
+      spop) fill=sadd fill_keys=1000000000 ;;
+      zpopmin) fill=zadd fill_keys=1000000000 ;;
+      lrange_*)
+        fill=lpush filled=100000
+        elements=${test#lrange_}
+        send="LRANGE mylist 0 $((elements - 1))"
+        most=$((60000000 / elements / launches))
+        if [ "$requests" -gt "$most" ]; then requests=$most; fi
+        ;;
+    esac
 
     # The server's CPUs and the client's, by the rule the comparison uses.
     status=0
@@ -172,23 +230,29 @@ case "$MEASURE_PHASE" in
     client_threads=$CLIENT_THREADS
     server=
     trap 'kill "$server" 2> /dev/null || true; wait "$server" 2> /dev/null || true' EXIT
-    # One redis-benchmark process per client CPU, three connections each, as the
-    # comparison runs them; prints its requests. Each process's user, system and
-    # wall seconds go to client-N.time.
+    # One client process per client CPU, three connections each, as the
+    # comparison runs them. Each process's user, system and wall seconds go to
+    # client-N.time.
     run_client() {
       local count=$1 index=0 pids=
       for cpu in ${CLIENT_CPUS//,/ }; do
         {
           LC_NUMERIC=C TIMEFORMAT='%U %S %R'
-          time taskset -c "$cpu" redis-benchmark -p "$port" -c 3 -n $((count / client_threads)) \
-            -r 100000 -d 3 -P "$depth" -t "$test" --csv > /dev/null 2> "$MEASURE_SCRATCH/client-$index.err"
+          if loaded "$test" "$depth"; then
+            time taskset -c "$cpu" "$MEASURE_SCRATCH/redis-load" "$port" "$test" 3 $((count / client_threads)) \
+              > /dev/null 2> "$MEASURE_SCRATCH/client-$index.err"
+          else
+            # shellcheck disable=SC2086 # `send` is one or more words
+            time taskset -c "$cpu" redis-benchmark -p "$port" -c 3 -n $((count / client_threads)) \
+              -r 100000 -d 3 -P "$depth" --csv $send > /dev/null 2> "$MEASURE_SCRATCH/client-$index.err"
+          fi
         } 2> "$MEASURE_SCRATCH/client-$index.time" &
         pids="$pids $!"
         index=$((index + 1))
       done
       for pid in $pids; do
         wait "$pid" || {
-          echo "compare-firn: a redis-benchmark client failed:" >&2
+          echo "compare-firn: a client failed:" >&2
           tail -n 5 "$MEASURE_SCRATCH"/client-*.err >&2
           exit 1
         }
@@ -220,6 +284,13 @@ case "$MEASURE_PHASE" in
       # The keys the test reads exist, as in the comparison's one server, where
       # the sets come before the gets.
       taskset -c "${CLIENT_CPUS%%,*}" redis-benchmark -p "$port" -c 3 -n 300000 -r 100000 -d 3 -P 16 -t set --csv > /dev/null 2>&1
+      # redis-load fails on a missing key, and random sets leave some unset.
+      if loaded "$test" "$depth"; then
+        "$MEASURE_SCRATCH/redis-load" "$port" fill 16 100000 > /dev/null
+      fi
+      if [ -n "$fill" ]; then
+        taskset -c "${CLIENT_CPUS%%,*}" redis-benchmark -p "$port" -c 3 -n "$filled" -r "$fill_keys" -d 3 -P 16 -t "$fill" --csv > /dev/null 2>&1
+      fi
       run_client $((requests / 5))
       ticks_before=$(sed 's/^.*) //' "/proc/$server/stat" | awk '{print $12 + $13}')
       began=$(date +%s%N)

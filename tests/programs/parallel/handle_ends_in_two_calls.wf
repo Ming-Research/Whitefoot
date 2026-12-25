@@ -1,0 +1,71 @@
+alias Clock = std::time::Clock;
+alias ExitStatus = std::process::ExitStatus;
+alias Inputs = std::process::Inputs;
+alias exit_status = std::process::exit_status;
+
+fn spin(rounds: u64) -> result: u64 pure {
+  doc "Computes about a million dependent steps for each round.";
+  let state = 1_u64;
+  for (round in 0_u64..rounds) {
+    for (turn in 0_u64..1000000_u64) {
+      let scaled = state *wrap 6364136223846793005_u64;
+      set state = scaled +wrap 1442695040888963407_u64;
+    }
+  }
+  return state;
+}
+
+fn closed_last(found: Option<u8>) -> result: Bool pure {
+  match found {
+    Some(value: state) => {
+      return True();
+    }
+    None() => {
+      return False();
+    }
+  }
+}
+
+fn watch(clock: Clock, first: Shared<u8>, second: Shared<u8>) -> result: u8 pure waits {
+  doc "Closes the first object's handle and then the second's, a fifth of a second after it starts: 1 for the first object's state plus 2 for the second's.";
+  let begun = std::time::now(clock: &clock);
+  let wake = std::time::instant_after(instant: begun, nanoseconds: 200000000_u64);
+  let never = std::time::cancel_never();
+  let slept = std::time::sleep_until(deadline: wake, cancel: &never);
+  std::time::close_cancel_watch(watch: move never);
+  let one = shared_close::<u8>(shared: move first);
+  let two = shared_close::<u8>(shared: move second);
+  let seen = 0_u8;
+  if closed_last(found: one) {
+    set seen = 1_u8;
+  }
+  if closed_last(found: two) {
+    set seen = seen +wrap 2_u8;
+  }
+  return seen;
+}
+
+fn end_after(handle: Shared<u8>, rounds: u64) -> result: u64 pure {
+  doc "Computes and then ends the handle.";
+  return spin(rounds: rounds);
+}
+
+fn main(inputs: Inputs) -> status: ExitStatus pure waits {
+  doc "Two adjacent calls each end a handle: the first, long one the second object's, the second, short one the first object's. In order the second object's handle ends first, so a context that closes the first object and then the second never receives the first object's state alone, status 1 [PAR-1, SHARE-1].";
+  let Inputs(args: unused_args, drivers: unused_drivers, cwd: cwd_directory, stdout: unused_stdout, stderr: unused_stderr, handles: handles, stdin: unused_stdin, clock: clock, wall_clock: unused_wall_clock, stops: unused_stops, memory_meter: unused_memory_meter, host_paths: unused_host_paths, process_id: unused_process_id, exit: unused_exit) = move inputs;
+  let std::fs::Directory(read: cwd, write: cwd_write) = move cwd_directory;
+  std::fs::close_directory_write(factory: &handles, directory: move cwd_write);
+  std::fs::close_directory(factory: &handles, directory: move cwd);
+  let first = shared_new::<u8>(value: 1_u8);
+  let second = shared_new::<u8>(value: 2_u8);
+  let watched_first = shared_share::<u8>(shared: &first);
+  let watched_second = shared_share::<u8>(shared: &second);
+  let watch_clock = std::time::clock_share(clock: &clock);
+  let seen = spawn watch(clock: move watch_clock, first: move watched_first, second: move watched_second);
+  let long = end_after(handle: move second, rounds: 6000_u64);
+  let short = end_after(handle: move first, rounds: 10_u64);
+  if long == short {
+    return exit_status(code: 9_u8);
+  }
+  return exit_status(code: seen);
+}

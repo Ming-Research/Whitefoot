@@ -291,6 +291,104 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ```
 
+同一个元素换一种写法，还是同一个元素：`Segments` 的 `s.all` 把各段的元素接成一段，经它取的 `&all^[0].value` 和 `s^[0][0]` 指着同一个元素时，写整个 `s^[0][0]` 也让它失效。编译器证明不了两者不同，就按可能相同处理。
+
+能过：先读，再换掉整个元素。
+
+```whitefoot
+struct Cell {
+  value: u64;
+}
+
+fn probe(s: &Segments<Cell>) -> result: u64 writes(s) {
+  if s^.len == 0_u64 {
+    return 0_u64;
+  }
+  if s^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &s^.all;
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &all^[0_u64].value;
+  let seen = kept^;
+  set s^[0_u64][0_u64] = Cell(value: 5_u64);
+  return seen;
+}
+```
+
+被拒：先换掉整个元素，再读。
+
+```whitefoot reject REF-2
+struct Cell {
+  value: u64;
+}
+
+fn probe(s: &Segments<Cell>) -> result: u64 writes(s) {
+  if s^.len == 0_u64 {
+    return 0_u64;
+  }
+  if s^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &s^.all;
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &all^[0_u64].value;
+  set s^[0_u64][0_u64] = Cell(value: 5_u64);
+  let seen = kept^;
+  return seen;
+}
+```
+
+## 并发表按键集取的条目，只有同一次取出来的才能靠下标分开
+
+一个键集里的键互不相同，所以同一个 `&m^[keys^]` 下，下标不同就是不同的条目：换掉 `[1]`，从 `[0]` 取的载荷引用还能用。分两次取就不行：两个键集可能含同一个键，位置却不同，所以不管下标是多少，都算可能是同一个条目。同一个键集取两次，也按两次算。要同时用几个位置，就只取一次，再起别名。
+
+能过：`other` 是 `entries` 的别名，是同一次取出来的。
+
+```whitefoot
+fn keep(m: &ConcurrentHashMap<Box<u64>>, keys: &KeySet) -> result: u64 reads(keys), writes(m) {
+  let entries = &m^[keys^];
+  let other = entries;
+  if 1_u64 < entries^.len {
+    match entries^[0_u64] {
+      Some(value: kept) => {
+        set other^[1_u64] = None<Box<u64>>();
+        return kept^.inner;
+      }
+      None() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 0_u64;
+}
+```
+
+被拒：`other` 是另取的一次。
+
+```whitefoot reject REF-2
+fn keep(m: &ConcurrentHashMap<Box<u64>>, keys: &KeySet) -> result: u64 reads(keys), writes(m) {
+  let entries = &m^[keys^];
+  let other = &m^[keys^];
+  if 1_u64 < entries^.len {
+    match entries^[0_u64] {
+      Some(value: kept) => {
+        set other^[1_u64] = None<Box<u64>>();
+        return kept^.inner;
+      }
+      None() => {
+        return 0_u64;
+      }
+    }
+  }
+  return 0_u64;
+}
+```
+
 ## 所有者移走以后，老引用不会跟着搬家
 
 `let w = move v;` 之后，从 `v` 取的引用全部失效，不会改指 `w`；要用，从 `w` 重新取。

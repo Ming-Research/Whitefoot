@@ -37,12 +37,17 @@ use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType, IntegerType
 use crate::semantic::obligations::ObligationSubject;
 use crate::semantic::tests::with_semantics;
 
+mod binders;
 mod clauses;
 mod constants;
 mod edges;
+mod exits;
 mod invariants;
 mod one;
+mod ranges;
 mod reads;
+mod separations;
+mod shared;
 mod soundness;
 mod spawn;
 mod truths;
@@ -103,7 +108,7 @@ type Residual = Box<dyn FnMut(&Goal) -> Option<Vec<Relation<ValueId>>>>;
 /// A derivation whose intervals, outcomes, residuals and contradictions a
 /// test writes, keeping each goal it judged: `contradictory` answers both
 /// questions of contradiction, and `no_split`, where it is given, the
-/// theory step's with no split alone.
+/// theory step's alone, no case tried.
 struct Scripted {
     outcome: Box<dyn FnMut(&Goal) -> Outcome>,
     residual: Residual,
@@ -154,7 +159,7 @@ impl Derivation for Scripted {
         Ok(Some(judged))
     }
 
-    fn contradictory_with_no_split(
+    fn contradictory_with_no_case(
         &mut self,
         _: &mut State<'_>,
         _: Point,
@@ -215,7 +220,7 @@ impl Derivation for Narrowing {
         Ok(Some(Judged::whole(Outcome::Proved, goal)))
     }
 
-    fn contradictory_with_no_split(
+    fn contradictory_with_no_case(
         &mut self,
         _: &mut State<'_>,
         _: Point,
@@ -263,7 +268,7 @@ impl Derivation for Reading {
         Ok(Some(Judged::whole(Outcome::Proved, goal)))
     }
 
-    fn contradictory_with_no_split(
+    fn contradictory_with_no_case(
         &mut self,
         state: &mut State<'_>,
         point: Point,
@@ -709,7 +714,7 @@ fn remainder_by_a_constant_and_reinterpret_publish_exact_relations() {
 
 /// [OP-17] a fact whose computation does not fit i128 is not published, and
 /// a row publishes nothing at a point whose facts the theory step finds
-/// contradictory with no split, and publishes where only the whole state is
+/// contradictory with no case tried, and publishes where only the whole state is
 /// contradictory [STATE-1]; a branch's facts, which are no row's, are
 /// published on its edges at a point contradictory either way [STATE-2].
 #[test]
@@ -860,7 +865,7 @@ fn a_constant_operand_is_one_valued_interval() {
 /// [MSR-1] a constant array's `len` is its length where it is read. A
 /// window's length at most its capacity is no fact of the read: the
 /// derivation gives it at every read of a length, a contract's included
-/// (`a_length_has_a_capacity_beside_it_only_in_a_window`), so the source
+/// (`a_measure_has_the_measure_that_bounds_it_beside_it`), so the source
 /// states it once.
 #[test]
 fn measure_reads_state_their_cells() {
@@ -1634,6 +1639,7 @@ fn payloads_spell_values_as_written() {
             function: &form.function,
             contracts: &form.contracts,
             names: &form.names,
+            taken: None,
             vacuity: super::Vacuity::Unasked,
             alone: None,
         };
@@ -1696,6 +1702,7 @@ fn payloads_spell_values_as_written() {
         function: &form.function,
         contracts: &form.contracts,
         names: &form.names,
+        taken: None,
         vacuity: super::Vacuity::Unasked,
         alone: None,
     };
@@ -1907,21 +1914,10 @@ fn row_values_named_by_facts_are_the_programs_values() {
     });
 }
 
-/// [STATE-2] a record the walk forms no goal of, as a subscript a
-/// postcondition reads, is listed as an unsupported stop, never passed
-/// over; and a const generic is a value [MSR-6], so a postcondition owed at
-/// the exits and a call requirement owed once that read one are answered.
+/// [MSR-6] a const generic is a value, so a postcondition owed at the exits
+/// and a call requirement owed once that read one are answered.
 #[test]
-fn a_record_no_instruction_guards_is_listed_as_unsupported() {
-    let items = "fn probe(index: u64, rows: &Array<Slots<u8, 8>, 4>) -> r: u64 pure contract {\n  requires index <= 3_u64;\n  ensures r <= rows^[index].len;\n} {\n  return 0_u64;\n}\n";
-    with_sources_of(items, "probe", &mut proved(), |_, _, sources| {
-        assert_eq!(
-            sources.unanswered.iter().map(|(_, why)| why).collect::<Vec<_>>(),
-            [&Unsupported::NoInstruction],
-            "the postcondition's subscript: {:?}",
-            sources.unanswered
-        );
-    });
+fn a_record_that_reads_a_const_generic_is_answered() {
     let items = "fn under<const n: u64>() -> r: u64 pure contract {\n  ensures r == n;\n} {\n  return n;\n}\n\nfn over<const n: u64>(i: u64) -> r: u64 pure contract {\n  requires i < n;\n} {\n  return i;\n}\n\nfn caller<const n: u64>(i: u64) -> r: u64 pure contract {\n  requires i < n;\n} {\n  let got = over::<n>(i: i);\n  return got;\n}\n";
     let forms = forms_of(items, &["under", "caller"]);
     for (name, kind) in [("under", RecordKind::Postcondition), ("caller", RecordKind::CallRequirement)] {
@@ -1940,7 +1936,7 @@ fn a_record_no_instruction_guards_is_listed_as_unsupported() {
             Slot::Exits(exits) => exits
                 .iter()
                 .all(|exit| matches!(exit, ExitAnswer::Judged { answer, .. } if answer.outcome == Outcome::Proved)),
-            Slot::Inputs(_) | Slot::Certified | Slot::Unanswered | Slot::Other => false,
+            Slot::Inputs(_) | Slot::Certified | Slot::Unowed | Slot::Unanswered | Slot::Condition(_) => false,
         };
         assert!(proved, "{name}: {:?}", sources.answers[record]);
     }

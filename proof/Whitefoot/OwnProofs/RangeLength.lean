@@ -143,6 +143,62 @@ private theorem page_length {refs : List (String × Option Sel)} {p : RPlace Ty}
         subst sel
         exact ⟨_, _, n, held_elems hs, rfl, (ov_desc_words hd).1, by simp [slotPlaces, offsets]⟩
 
+/-- Slots selected up to an earlier offset start those up to a later one. -/
+private theorem slotPlaces_prefix (sub : Subscript) (q : Place) (head cap lo : Nat) {hi hi' : Nat} (h : hi ≤ hi') :
+    slotPlaces sub q head cap (offsets lo hi) <+: slotPlaces sub q head cap (offsets lo hi') := by
+  obtain ⟨d, hd⟩ := Nat.le.dest (show hi - lo ≤ hi' - lo by omega)
+  unfold slotPlaces offsets
+  rw [← hd, List.range_add, List.map_append, List.map_append]
+  exact List.prefix_append _ _
+
+/-- The question that keeps a page reference after a call (`Query.pageFilled`)
+is enough. Let `held` hold the nonempty extent that page `k` had in `st`, and
+let the question hold in a later store `st'` whose storage has the same `head`
+and `cap`. Then `k` is still below the page count, and the captured elements
+start the page selected there [REF-4, OP-10]. -/
+theorem page_stays_filled [DecidableEq Ty] {tc : TypeCells Ty} {st' : Store} {t : Ty} {k : Sym}
+    {held b : RPlace Ty} {q : Place} {es : List Place} {n n' head cap : Nat}
+    (captured : selStep tc v st (.one q) (.page t k) = some (.elems q es)) (ne : es ≠ [])
+    (before : descriptor st q = some (n, head, cap)) (after : descriptor st' q = some (n', head, cap))
+    (window : concretize tc v st' act b = some (.one q))
+    (holds : concretize tc v st' act held = some (.elems q es))
+    (filled : (Query.pageFilled t k (.whole held) b).holds tc v st' act = true) :
+    Sel.pageBound tc st' t (v k) (.one q) = true ∧
+      ∃ now, selStep tc v st' (.one q) (.page t k) = some (.elems q now) ∧ es <+: now := by
+  simp only [selStep, before, Option.map_some, Option.some.injEq, Sel.elems.injEq, true_and] at captured
+  have next : (v k + 1) * tc.pageSize t = v k * tc.pageSize t + tc.pageSize t := Nat.succ_mul _ _
+  have len : es.length = min ((v k + 1) * tc.pageSize t) n - v k * tc.pageSize t := by
+    simp [← captured, slotPlaces, offsets]
+  have pos : 0 < es.length := List.length_pos_iff.mpr ne
+  have page : es.isPrefixOf (slotPlaces (tc.subscript t) q head cap
+      (offsets (v k * tc.pageSize t) (v k * tc.pageSize t + tc.pageSize t))) = true := by
+    rw [List.isPrefixOf_iff_prefix, ← captured]
+    exact slotPlaces_prefix _ _ _ _ _ (by omega)
+  have nonempty : es.isEmpty = false := by simpa using ne
+  have reach : v k * tc.pageSize t + es.length ≤ n' := by
+    simpa [Query.holds, window, holds, after, page, nonempty] using filled
+  constructor
+  · have size : 0 < tc.pageSize t := by omega
+    have count : v k < pageCount (tc.pageSize t) n' := by
+      unfold pageCount
+      apply (Nat.le_div_iff_mul_le size).mpr
+      change (v k + 1) * tc.pageSize t ≤ n' + tc.pageSize t - 1
+      omega
+    simp [Sel.pageBound, (ov_desc_words after).1, size, count]
+  · refine ⟨slotPlaces (tc.subscript t) q head cap
+      (offsets (v k * tc.pageSize t) (min ((v k + 1) * tc.pageSize t) n')),
+      by simp only [selStep, after, Option.map_some], ?_⟩
+    have short : es = slotPlaces (tc.subscript t) q head cap
+        (offsets (v k * tc.pageSize t) (v k * tc.pageSize t + es.length)) := by
+      have stop : offsets (v k * tc.pageSize t) (min ((v k + 1) * tc.pageSize t) n) =
+          offsets (v k * tc.pageSize t) (v k * tc.pageSize t + es.length) := by
+        unfold offsets
+        rw [len, Nat.add_sub_cancel_left]
+      rw [← stop]
+      exact captured.symm
+    rw [short]
+    exact slotPlaces_prefix _ _ _ _ _ (by omega)
+
 end
 
 /-- REF-4, lines 3 and 5, for the final formation of a realized row. -/
