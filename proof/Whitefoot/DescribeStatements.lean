@@ -36,8 +36,9 @@ from the machine's, which other strands and the releases of a scope's end
 change. Each piece speaks of every way between two points that ends at the
 machine's arrival (`OnTheWay`), so that the pieces need not name one between
 them. No machine holds the arrivals on it, so the way names the trace whose
-references they count as valid (`Moment`): the ends and releases of a scope a
-row leaves come after them.
+references they count as valid (`Moment`): the ends of the scopes a row leaves
+come after the first of them, and the releases of owners that stay in scope
+before it, as the acts of the row's edge make them.
 
 Where a piece needs what another concludes, it takes that piece's statement,
 and none states the condition again.
@@ -289,6 +290,29 @@ def AtMachine (src : SourceProgram) (ms : List (Machine SourcePt)) (act : ActId)
 
 end Reader
 
+/-! ### What a strand owes after its row -/
+
+/-- The records of the consumptions a strand still makes after a row that
+ended the bindings `gone` and left the releases `rel`: of each released place
+whose binding stays in scope. A return releases the owners in scope before it
+ends them, and a statement that moves a part releases what is left of its
+owner. The edge of such a row makes each by an act of its own, in this order
+(`PlacesRead.releases`, `PlacesRead.remains`), and no scope's end says which
+references they end. A place whose binding ended needs none: the end of its
+scope ends every reference into it. -/
+def owedConsumes (r : StrandReach) (gone : List Root) (rel : List (Place × (Owned → List ObjId))) : List RowEvent :=
+  (rel.filter fun x => !gone.contains x.1.root).map fun x =>
+    .access { kind := .consume, place := x.1.redirectBy r.redirect } none
+
+/-- The row `start`, executed from the store `initial`, completed and left the
+release of the place `p` to its strand, `acc` being the row's records and the
+consumptions the strand owes before that one. The row itself makes no access
+there. -/
+def RowReleases {P : Type} (r : StrandReach) (start : Row P) (initial : Store) (acc : List RowEvent) (p : Place) :
+    Prop :=
+  ∃ store events gone rel next before after, execRow r start initial [] = .ok store events (.scopeExit gone rel next) ∧
+    owedConsumes r gone rel = before ++ .access { kind := .consume, place := p } none :: after ∧ acc = events ++ before
+
 /-! ### The machine in which a call ended -/
 
 /-- The row by which activation `act` of strand `s` left the machine `made`
@@ -461,14 +485,17 @@ def RunsIn (m : Machine SourcePt) (s : StrandId) (act : ActId) : Prop :=
 /-- The trace `t` the arrivals on the way to frame `f` read, and the bindings
 `ends` that leave scope on that way: what the row the activation left its last
 point by did is in the trace, with the end of a call or a wait that followed;
-and the end of the scopes that it leaves is not. A way may pass an invariant
-between the ends of two blocks, which reads the bindings of the outer one
-[REL-6], so each arrival adds the end of those already left (`ValidIn`).
+so are the consumptions the strand owes of owners that stay in scope, which the
+row's edge makes by acts (`owedConsumes`); and the end of the scopes that it
+leaves is not. A way may pass an invariant between the ends of two blocks,
+which reads the bindings of the outer one [REL-6], so each arrival adds the
+end of those already left (`ValidIn`).
 `CallRow` names that row, whether or not it makes a call.
 
 - An activation that executed no row yet arrives at its entry, in the newest
   machine.
-- Of a row that ends a scope it is the trace after the row's own events.
+- Of a row that ends scopes or leaves releases it is the trace after the row's
+  own events and those consumptions.
 - Of any other row it is the trace of the first machine after it at which the
   strand runs in the activation again. -/
 def Moment (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
@@ -476,20 +503,26 @@ def Moment (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine S
   ((∀ n earlier, (n :: earlier) <:+ prior → ∀ g, g.act = f.act → ¬ Ready n s g) ∧ t = m.trace ∧ ends = []) ∨
   ∃ n earlier g strand store events c, CallRow R src prior s f.act n earlier g strand store events c ∧
     match c with
-    | .scopeExit gone _ _ => t = (n.afterRow s store events).trace ∧ ends = gone
+    | .scopeExit gone rel _ =>
+      t = (n.afterRow s store (events ++ owedConsumes strand.reach gone rel)).trace ∧ ends = gone
     | _ => ends = [] ∧ ∃ n' later, (n' :: later) <:+ (m :: prior) ∧ earlier.length < later.length ∧ RunsIn n' s f.act ∧
         (∀ x between, (x :: between) <:+ (m :: prior) → earlier.length < between.length →
           between.length < later.length → ¬ RunsIn x s f.act) ∧ t = n'.trace
 
-/-- An arrival of activation `act` at a point counts the references of the
-state's roots as valid where the trace `t` does once the bindings of `ends`
-that the state there has no more have left scope. -/
+/-- Whether an arrival counts the references of the roots of the state `st` as
+valid where the trace `t` does once the bindings of `ends` that the state has no
+more have left scope. -/
+def validAt {σ : StateSetting} (st : State σ) (act : ActId) (t : Array Event) (ends : List Root) (a : ArrivalAt σ) :
+    Bool :=
+  st.roots.all fun r => σ.refValid a.history (.binding act r.1) ==
+    Kernel.refValid (t.push ⟨[], .scopeEnd (ends.filter fun e => st.roots.all fun x => e != .binding act x.1), [], false⟩)
+      (.binding act r.1)
+
+/-- An arrival of activation `act` at a point counts references as valid as
+the trace `t` does with the ends so far (`validAt`). -/
 def ValidIn (src : SourceProgram) (act : ActId) (t : Array Event) (ends : List Root) (p : SPt)
     (a : ArrivalAt (R.setting src)) : Prop :=
-  ∀ st, R.stateAt src p = some st → ∀ r ∈ st.roots,
-    (R.setting src).refValid a.history (.binding act r.1) =
-      Kernel.refValid (t.push ⟨[], .scopeEnd (ends.filter fun e => st.roots.all fun x => e != .binding act x.1), [], false⟩)
-        (.binding act r.1)
+  ∀ st, R.stateAt src p = some st → validAt st act t ends a = true
 
 /-- A way whose arrivals read the trace `t` and the ends of `ends`
 (`ValidIn`). -/
