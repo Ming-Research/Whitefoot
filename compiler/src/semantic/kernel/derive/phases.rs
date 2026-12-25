@@ -8,6 +8,10 @@ use std::cell::Cell;
 #[cfg(test)]
 use std::time::{Duration, Instant};
 
+/// Temporary (#1853): the bindings of function members parsed.
+#[cfg(test)]
+pub(crate) static EXPANSIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// A part of one obligation's derivation. The decision on the connected part
 /// is timed apart, by [`time_decision`].
 #[derive(Clone, Copy, Debug)]

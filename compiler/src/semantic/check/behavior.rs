@@ -379,6 +379,8 @@ impl<'unit> Checker<'_, 'unit> {
         node: NodeId,
         caller: &GenericSubstitution,
     ) -> Result<FunctionArgument, CheckStop> {
+        #[cfg(test)]
+        crate::semantic::kernel::derive::phases::EXPANSIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let callee = self
             .types
             .declarations

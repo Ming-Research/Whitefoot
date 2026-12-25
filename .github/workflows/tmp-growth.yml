@@ -1,0 +1,184 @@
+# Temporary (#1853): the work and the profile of the programs whose check was
+# reported to grow too fast; removed before the merge.
+name: tmp-growth
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  RUSTFLAGS: -C force-frame-pointers=yes
+  RUST_MIN_STACK: 268435456
+jobs:
+  growth:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [new-checker, active-checker, firn, halo]
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          sudo sysctl -w kernel.core_pattern=core kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          sudo apt-get update -qq && sudo apt-get install -y -qq linux-tools-common "linux-tools-$(uname -r)" > /dev/null
+          grep -m1 'model name' /proc/cpuinfo
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Build
+        run: |
+          perl .github/run-check.pl growth-build cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib --no-run --message-format=json > "$RUNNER_TEMP/build.json"
+          bin=$(jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable != null) | .executable' "$RUNNER_TEMP/build.json" | tail -1)
+          echo "PROBE=$bin" >> "$GITHUB_ENV"
+      - name: Pinned source
+        if: matrix.part == 'firn' || matrix.part == 'halo'
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/growth-sources
+        run: |
+          pin=firn-test; graph=firn/modules.wfg
+          if [ "${{ matrix.part }}" = halo ]; then pin=halo-e2e; graph=tests/halo-e2e/modules.wfg; fi
+          echo "WF_GROWTH_GRAPH=$(python3 -B .github/measure-firn.py source "$pin")/$graph" >> "$GITHUB_ENV"
+      - name: Run
+        run: |
+          set +e
+          cat > "$RUNNER_TEMP/inclusive.py" <<'P'
+          """The share of the samples under ROOT that each function holds, itself and with what it calls."""
+          import collections, re, sys
+          root = sys.argv[1]
+          total = 0
+          inclusive, own = collections.Counter(), collections.Counter()
+          def record(stack):
+              global total
+              ends = [at for at, name in enumerate(stack) if root in name]
+              if root and not ends:
+                  return
+              stack = stack[:ends[-1] + 1] if root else stack
+              if not stack:
+                  return
+              total += 1
+              own[stack[0]] += 1
+              inclusive.update(set(stack))
+          stack = []
+          for line in sys.stdin:
+              line = line.strip()
+              if not line:
+                  record(stack)
+                  stack = []
+              elif re.match(r"^[0-9a-f]+ ", line):
+                  name = line.split(" ", 1)[1]
+                  stack.append(re.sub(r"::h[0-9a-f]{16}$", "", name))
+          record(stack)
+          print(f"PROFILE under {root or 'everything'}: {total} samples")
+          for title, counts, most in (("with calls", inclusive, 45), ("itself", own, 15)):
+              for name, count in counts.most_common(most):
+                  print(f"PROFILE {title} {100 * count / max(total, 1):5.1f}% {name[:170]}")
+          P
+          run() { # program size stages
+            local out="$RUNNER_TEMP/$1-$2-$3.out"
+            WF_GROWTH_PROGRAM=$1 WF_GROWTH_SIZE=$2 WF_GROWTH_STAGES=$3 WHITEFOOT_CHECK_WORK="$out.tsv" \
+              timeout "${4:-100}" "$PROBE" driver::tests::growth_probe::growth_probe --exact --ignored --nocapture > "$out" 2>&1
+            local status=$?
+            { grep -aE '^GROWTH|panicked|overflow|memory' "$out" | cut -c1-1200; [ $status = 0 ] || echo "GROWTH $1 $2 $3 ended with $status"; } > "$out.lines"
+            cat "$out.lines"
+          }
+          profile() { # program size stages root
+            WF_GROWTH_PROGRAM=$1 WF_GROWTH_SIZE=$2 WF_GROWTH_STAGES=$3 timeout 150 \
+              perf record -q -e cpu-clock -F 199 --call-graph fp -o "$RUNNER_TEMP/$1.perf" \
+              "$PROBE" driver::tests::growth_probe::growth_probe --exact --ignored --nocapture > /dev/null 2>&1
+            echo "PROFILE of $1 $2 $3"
+            perf script -i "$RUNNER_TEMP/$1.perf" -F ip,sym 2> /dev/null | python3 -I "$RUNNER_TEMP/inclusive.py" "$4"
+          }
+          export -f run profile
+          export RUNNER_TEMP PROBE
+          case "${{ matrix.part }}" in
+            new-checker)
+              {
+                for n in 3 4 5 6 7 8; do echo window $n asp; done
+                for n in 2 3 4 5 6 7 8; do echo readfact $n asp; echo readplain $n asp; done
+                for n in 6 7 8 9 10; do echo plain $n asp; done
+                for n in 2 3 4 5 6 7; do echo pair $n asp; echo pairplain $n asp; done
+                echo at 0 a; echo at 0 s; echo at 0 d; echo past 0 a; echo past 0 s; echo past 0 d; echo at 0 p; echo past 0 p
+                echo at 0 v
+              } | xargs -P 3 -L 1 bash -c 'run "$@"' _
+              profile window 7 s judge_state
+              profile readfact 7 s judge_state
+              profile pair 6 p permission::judge::permissions
+              profile at 0 s judge_state
+              ;;
+            active-checker)
+              {
+                for n in 3 4 5 6 7 8; do echo shared $n as; done
+                for n in 3 4 5; do echo mixed $n as; done
+                for n in 6 7 8 9 10 11; do echo loops $n asp; done
+                for n in 2 4 6 8 10 12 14 16 18; do echo bindings $n ad; done
+              } | xargs -P 3 -L 1 bash -c 'run "$@"' _
+              for f in shared-6-as shared-7-as mixed-4-as loops-8-asp loops-9-asp; do
+                echo "WORK $f"; head -c 3000 "$RUNNER_TEMP/$f.out.tsv" || true
+              done
+              profile shared 7 a ''
+              profile mixed 4 a ''
+              profile loops 9 a ''
+              profile bindings 16 a ''
+              ;;
+            *)
+              export WF_GROWTH_ONLY=next,eval
+              run "${{ matrix.part }}" 0 s 900
+              run "${{ matrix.part }}" 0 p 900
+              export WF_GROWTH_ONLY=next
+              profile "${{ matrix.part }}" 0 s judge_state
+              profile "${{ matrix.part }}" 0 p permission::judge::permissions
+              ;;
+          esac
+  eval:
+    name: eval at ${{ matrix.commit }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        commit: [1cc362bde, 0d21db038, fc8fe4b94, afd2dcac3, 03c37abe3]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: |
+          git checkout --detach ${{ matrix.commit }}
+          python3 -I - <<'P'
+          path = "compiler/src/driver/tests/shortcut_study.rs"
+          text = open(path).read()
+          mark = "    let [on, off] = SETTINGS.map(|(_, shortcuts)| run(function, form, inputs, &names, shortcuts, vacuity, false));\n"
+          assert text.count(mark) == 1
+          probe = """    if function.name != "eval" && !function.name.ends_with("::eval") {
+                  return;
+              }
+          """ + mark + """    for (setting, judged) in [("on", &on), ("off", &off)] {
+                  if let Ok(judged) = judged {
+                      let mut tallied = BTreeMap::new();
+                      let _ = tally(function, &judged.sources, &mut tallied);
+                      println!("GROWTH eval {setting} {:?} {:?} records {} {tallied:?}", judged.judge, judged.work, judged.sources.answers.len());
+                  }
+              }
+          """
+          open(path, "w").write(text.replace(mark, probe))
+          P
+          grep -n 'derive' compiler/src/semantic/kernel/derive/search.rs | grep -n struct || true
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Run
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/growth-sources
+          WHITEFOOT_SHORTCUT_PROGRAM: firn
+          WHITEFOOT_SHORTCUT_MODE: time
+          WHITEFOOT_SHORTCUT_ROUNDS: 1
+          WHITEFOOT_SHORTCUT_REPORT: ${{ runner.temp }}/rows.tsv
+        run: |
+          WHITEFOOT_SHORTCUT_SOURCE=$(python3 -B .github/measure-firn.py source firn-test)
+          export WHITEFOOT_SHORTCUT_SOURCE
+          status=0
+          perl .github/run-check.pl growth-eval cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture > "$RUNNER_TEMP/out" 2>&1 || status=$?
+          grep -aE '^(GROWTH|error|test result)|panicked' -A6 "$RUNNER_TEMP/out" | cut -c1-3000 | head -80
+          exit $status
