@@ -220,7 +220,7 @@ theorem freshWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   set := fun h hs hid _ _ _ _ _ _ => h.set hs hid
   emit := fun h _ _ => h.keep (Machine.emit_strands _ _ _)
   ended := fun h => h.keep rfl
-  drop := fun h _ => h.keep rfl
+  drop := fun h _ _ => h.keep rfl
   write := fun h ok _ => h.keep (lifecycleWrite_strands ok)
   counts := fun h _ _ _ _ => h.keep rfl
   call := fun h _ _ => h.keep (by rw [OwnStep.setCounts_strands, Machine.emit_strands] <;> rfl)

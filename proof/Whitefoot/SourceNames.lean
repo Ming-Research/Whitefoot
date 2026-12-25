@@ -284,7 +284,7 @@ theorem bindsIn {s : Tree} (h : s.Clean) (k : Nat) : NamesPlain (Kernel.bindsIn 
 
 theorem binder {s : Tree} (h : s.Clean) (k : Nat) : PlainName ((Kernel.bindsIn s k).headD "") := by
   cases e : Kernel.bindsIn s k with
-  | nil => exact plain_of (by decide +kernel)
+  | nil => exact plainName_of (by decide +kernel)
   | cons x xs => exact bindsIn h k x (by rw [e]; exact List.mem_cons_self)
 
 theorem boundIn {s : Tree} (h : s.Clean) (k : Nat) (blk : SPos) : ScopePlain (Kernel.boundIn s k blk) := by
@@ -304,7 +304,7 @@ theorem letName {s : Tree} (h : s.Clean) :
   split
   · rename_i eq
     exact leaf (kid h (by rw [eq]; simp))
-  · exact plain_of (by decide +kernel)
+  · exact plainName_of (by decide +kernel)
 
 theorem spawned {s : Tree} {x : String} {ck : List Tree} (h : s.Clean) (e : spawnBinding? s = some (x, ck)) :
     PlainName x := by
@@ -377,12 +377,12 @@ theorem scopeAt (hf : FnNames f) (pos : SPos) : ScopePlain (Kernel.scopeAt f pos
 
 /-- A binding the construct table makes for itself has a plain name. -/
 theorem hidden (x : String) (pos : SPos) : PlainName (hiddenName x pos) :=
-  binder_plain (plain_append (w := "#") (by decide +kernel) (by decide +kernel) x) pos
+  binder_plain (plainName_append (w := "#") (by decide +kernel) (by decide +kernel) x) pos
 
 /-- So has the binding that keeps the target a parameter was passed. -/
 theorem entry (x : String) : PlainName (entryName x) := by
   show PlainName ("$in" ++ x)
-  exact plain_append (by decide +kernel) (by decide +kernel) x
+  exact plainName_append (by decide +kernel) (by decide +kernel) x
 
 private theorem captures (pos : SPos) : NamesPlain (countedCaptures pos) := by
   intro x hx
@@ -686,7 +686,7 @@ private theorem withOperands {e : Tree} {ops : List Tree} (h : e.Clean) (ho : �
 
 private theorem word {w : String} (h : PlainName w) : (wordLeaf w).Clean := of_leaf h
 
-private theorem moveWord : PlainName "move" := plain_of (by decide +kernel)
+private theorem moveWord : PlainName "move" := plainName_of (by decide +kernel)
 
 private theorem rowExprs {s : Tree} (h : s.Clean) : ∀ e ∈ Kernel.rowExprs s, e.Clean := by
   intro e he
@@ -742,7 +742,7 @@ private def Holds (held : List (String × Tree)) : Prop := ∀ e ∈ held, Plain
 
 private theorem heldName (n : Nat) : PlainName s!"#held{n}" := by
   show PlainName ("#held" ++ toString n)
-  exact plain_append (by decide +kernel) (by decide +kernel) _
+  exact plainName_append (by decide +kernel) (by decide +kernel) _
 
 private theorem moveOf {x : String} (h : PlainName x) : (Kernel.moveOf x).Clean := by
   refine node fun y hy => ?_

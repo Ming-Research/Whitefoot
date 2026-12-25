@@ -224,7 +224,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) (ctl : Control P)
   set := fun h _ _ _ _ _ _ _ _ => h.keep (.of rfl)
   emit := fun h _ _ => h.keep (.emit _ _ _)
   ended := fun h => h.keep (.of rfl)
-  drop := fun h _ => h.keep (.of rfl)
+  drop := fun h _ _ => h.keep (.of rfl)
   write := fun h ok _ => h.keep (.write ok)
   counts := fun h _ _ _ _ => h.keep (.of rfl)
   call := fun h _ _ => h.keep (Less.counts (by exact .of ((ReplayOwed.emit_objects _ _ _).trans rfl)))
@@ -261,6 +261,7 @@ theorem control {env : Env} {f : Frame P} {callers : List (Frame P)} {x st : Str
   let c : RootChanges.OneRow P := ⟨f.point, .finish ctl⟩
   refine (walk (o := o) c env s ctl ?_).controls (.inl (.refl a)) look frames ok
     (show x.id = s from StepWalk.found_id look) owed rfl ?_ rfl mode rfl ?_ live rfl rfl (fun _ => rfl) owed mode
+    rfl
   · intro f' ctl' row adds
     exact row (fun q => Adds o q → Adds o ctl) (.finish _ id) adds
   · simp only [Machine.originOf, look, Strand.origin, frames]

@@ -20,7 +20,7 @@ namespace Kernel
 /-- A name that does not start as the machine's copies do. -/
 abbrev PlainName (x : String) : Prop := x.startsWith copyPrefix = false
 
-theorem plain_of {w : String} (h : ¬ copyPrefix.toList <+: w.toList) : PlainName w :=
+theorem plainName_of {w : String} (h : ¬ copyPrefix.toList <+: w.toList) : PlainName w :=
   Bool.eq_false_iff.mpr fun e => h (String.startsWith_string_iff.1 e)
 
 theorem PlainName.apart {w : String} (h : PlainName w) : ¬ copyPrefix.toList <+: w.toList := fun p =>
@@ -28,9 +28,9 @@ theorem PlainName.apart {w : String} (h : PlainName w) : ¬ copyPrefix.toList <+
 
 /-- A name that differs from the reserved start within its own first bytes
 stays plain however it goes on. -/
-theorem plain_append {w : String} (h : ¬ copyPrefix.toList <+: w.toList) (k : ¬ w.toList <+: copyPrefix.toList)
+theorem plainName_append {w : String} (h : ¬ copyPrefix.toList <+: w.toList) (k : ¬ w.toList <+: copyPrefix.toList)
     (s : String) : PlainName (w ++ s) := by
-  refine plain_of fun p => ?_
+  refine plainName_of fun p => ?_
   rw [String.toList_append] at p
   rcases List.prefix_or_prefix_of_prefix p (List.prefix_append w.toList s.toList) with a | a
   · exact h a
@@ -38,7 +38,7 @@ theorem plain_append {w : String} (h : ¬ copyPrefix.toList <+: w.toList) (k : �
 
 /-- The binding a plain name stands for at a position has a plain name. -/
 theorem binder_plain {x : String} (h : PlainName x) (pos : SPos) : PlainName (binderName x pos) := by
-  refine plain_of fun p => ?_
+  refine plainName_of fun p => ?_
   have parts : (binderName x pos).toList = (x.toList ++ ['@']) ++ (toString pos).toList := by
     rw [binderName, String.toList_append, String.toList_append, show "@".toList = ['@'] by decide +kernel]
   have no : '@' ∉ copyPrefix.toList := by

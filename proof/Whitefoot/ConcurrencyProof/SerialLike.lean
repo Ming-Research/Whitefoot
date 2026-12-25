@@ -174,11 +174,11 @@ theorem trace {s t : Array Event} {a b : List Root}
   ⟨h.recordL, h.recordR, h.ended, h.taken, h.objects, h.walks, h.counts, same, h.roots, h.live, h.strands, h.gone,
     h.members, h.level, h.here⟩
 
-theorem emitted {ks ks' : List EvKind}
+theorem emitted {y' : StrandId} {ks ks' : List EvKind}
     (same : ((FrameStep.emitted m y ks).filter Event.host).map Event.proj =
-      ((FrameStep.emitted n y ks').filter Event.host).map Event.proj) :
-    Like Z K G L S (m.emit y ks) (n.emit y ks') := by
-  rw [FrameStep.emit_eq m y ks h.recordL, FrameStep.emit_eq n y ks' h.recordR]
+      ((FrameStep.emitted n y' ks').filter Event.host).map Event.proj) :
+    Like Z K G L S (m.emit y ks) (n.emit y' ks') := by
+  rw [FrameStep.emit_eq m y ks h.recordL, FrameStep.emit_eq n y' ks' h.recordR]
   refine h.trace ?_
   have old := h.history
   unfold Kernel.history at old ⊢
@@ -189,10 +189,15 @@ theorem emitted {ks ks' : List EvKind}
 theorem emit (k : K y) (ks : List EvKind) : Like Z K G L S (m.emit y ks) (n.emit y ks) :=
   h.emitted (by unfold FrameStep.emitted; rw [h.origin k])
 
-/-- Events that are not the host's, which the two may emit differently. -/
+/-- Events that are not the host's, which the two may emit differently and of
+different strands. -/
+theorem quietBoth (y y' : StrandId) {ks ks' : List EvKind} (q : ∀ k ∈ ks, hostKind k = false)
+    (q' : ∀ k ∈ ks', hostKind k = false) : Like Z K G L S (m.emit y ks) (n.emit y' ks') :=
+  h.emitted (by rw [none_host q, none_host q'])
+
 theorem quiet (y : StrandId) {ks ks' : List EvKind} (q : ∀ k ∈ ks, hostKind k = false)
     (q' : ∀ k ∈ ks', hostKind k = false) : Like Z K G L S (m.emit y ks) (n.emit y ks') :=
-  h.emitted (by rw [none_host q, none_host q'])
+  h.quietBoth y y q q'
 
 theorem store {s t : Store} (roots : ∀ x, Z x → s.root? x = t.root? x)
     (live : ∀ x, Z x → s.rootExists x = t.rootExists x) :
@@ -449,20 +454,24 @@ theorem begin (x : ObjId) : Both Z K G L S (beginStatement m y x) (beginStatemen
     · exact .error _ _
   · exact .error _ _
 
-theorem endOne (x : ObjId) (r : Option Place) : Work Z K G L S (endHandle m y x r) (endHandle n y x r) := by
+theorem endOne {y' : StrandId} (x : ObjId) (r : Option Place) :
+    Work Z K G L S (endHandle m y x r) (endHandle n y' x r) := by
   simp only [endHandle, h.objects]
   split
   · exact .error _ _
   · split
     · exact .error _ _
-    · split <;> exact .ok ((h.setObj _ _).quiet y (quiet_one rfl) (quiet_one rfl)) _
+    · split <;> exact .ok ((h.setObj _ _).quietBoth y y' (quiet_one rfl) (quiet_one rfl)) _
 
-theorem endMany (xs : List ObjId) : Work Z K G L S (endHandles m y xs) (endHandles n y xs) := by
+/-- Two strands that end the same handles leave the machines alike and owe the
+same ends of life. -/
+theorem endMany {y' : StrandId} (xs : List ObjId) :
+    Work Z K G L S (endHandles m y xs) (endHandles n y' xs) := by
   induction xs generalizing m n with
   | nil => exact .ok h []
   | cons x xs ih =>
     simp only [endHandles]
-    rcases (h.endOne (y := y) x none).out with ⟨_, er⟩ | ⟨_, _, _, he, hl, hr⟩
+    rcases (h.endOne (y := y) (y' := y') x none).out with ⟨_, er⟩ | ⟨_, _, _, he, hl, hr⟩
     · simp only [er]
       exact .error _ _
     · simp only [hl, hr]
@@ -478,7 +487,7 @@ theorem complete (xs : List ObjId) : Work Z K G L S (completeStatement m y xs) (
   | cons x xs ih =>
     simp only [completeStatement]
     rcases ((h.quiet y (quiet_one (k := .atomicEnd x) rfl) (quiet_one (k := .atomicEnd x) rfl)).endOne
-      (y := y) x none).out with ⟨_, er⟩ | ⟨_, _, _, he, hl, hr⟩
+      (y := y) (y' := y) x none).out with ⟨_, er⟩ | ⟨_, _, _, he, hl, hr⟩
     · simp only [er]
       exact .error _ _
     · simp only [hl, hr]
@@ -510,18 +519,19 @@ theorem release {p : Place} (z : Z p.root) (w : Owned → List ObjId) :
         · exact after.endMany _
         · exact (after.quiet y (quiet_one rfl) (quiet_one rfl)).endMany _
 
-theorem life {x : ObjId} {r : Option Place}
-    (z : ∀ ob, n.obj? x = some ob → Z (ob.kind.root x)) (z' : ∀ p, r = some p → Z p.root) :
-    Work Z K G L S (endOfLife m y x r) (endOfLife n y x r) := by
+/-- An end of life reads the object's root only for a receiver. -/
+theorem life {y' : StrandId} {x : ObjId} {r : Option Place}
+    (z : r.isSome = true → ∀ ob, n.obj? x = some ob → Z (ob.kind.root x)) (z' : ∀ p, r = some p → Z p.root) :
+    Work Z K G L S (endOfLife m y x r) (endOfLife n y' x r) := by
   simp only [endOfLife, h.objects]
   cases found : n.obj? x with
   | none => exact .error _ _
   | some ob =>
-    have he := (h.setObj x { ob with live := false }).quiet y (quiet_one (k := .endOfLife x r.isSome) rfl)
+    have he := (h.setObj x { ob with live := false }).quietBoth y y' (quiet_one (k := .endOfLife x r.isSome) rfl)
       (quiet_one (k := .endOfLife x r.isSome) rfl)
     dsimp only
     generalize (m.setObj x { ob with live := false }).emit y [.endOfLife x r.isSome] = m₁ at he ⊢
-    generalize (n.setObj x { ob with live := false }).emit y [.endOfLife x r.isSome] = n₁ at he ⊢
+    generalize (n.setObj x { ob with live := false }).emit y' [.endOfLife x r.isSome] = n₁ at he ⊢
     split
     · exact .error _ _
     · cases r with
@@ -534,7 +544,7 @@ theorem life {x : ObjId} {r : Option Place}
       | some p =>
         dsimp only
         have at_ := z' p rfl
-        rw [(he.reads at_).exist.symm, he.get (p := ⟨ob.kind.root x, []⟩) (z ob found)]
+        rw [(he.reads at_).exist.symm, he.get (p := ⟨ob.kind.root x, []⟩) (z rfl ob found)]
         split
         · exact .error _ _
         · split
@@ -546,7 +556,7 @@ theorem life {x : ObjId} {r : Option Place}
               obtain ⟨s, below, like⟩ := (he.setRoot (ob.kind.root x) none).put at_ put
               have below' : (m₁.store.setRoot (ob.kind.root x) none).put p (some state) = some s := below
               simp only [below']
-              exact .ok (like.quiet y (quiet_two rfl rfl) (quiet_two rfl rfl)) _
+              exact .ok (like.quietBoth y y' (quiet_two rfl rfl) (quiet_two rfl rfl)) _
 
 theorem close {p d : Place}
     (z : ({ kind := .consume, place := p } : Access).admitted hs = true → Z p.root) :

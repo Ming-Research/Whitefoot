@@ -97,7 +97,7 @@ theorem fnNames_of {f : SourceFn} (h : namesPlain f = true) : FnNames f := by
   have plain : ∀ x ∈ f.params ++ (f.body.flatMap Tree.tokens).map (·.text), PlainName x := by
     intro x hx
     have free : (!copyPrefix.toList.isPrefixOf x.toList) = true := List.all_eq_true.mp h x hx
-    refine plain_of fun p => ?_
+    refine plainName_of fun p => ?_
     rw [List.isPrefixOf_iff_prefix.mpr p] at free
     cases free
   exact

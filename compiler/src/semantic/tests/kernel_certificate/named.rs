@@ -528,7 +528,7 @@ fn a_named_header_fact_requires_the_entire_batch() {
 ";
     assert_eq!(verdict(items), Outcome::Holds);
     let failed = items.replace("10_u64\n  )", "10_u64,\n    invariant zero: i == 0_u64\n  )");
-    assert!(matches!(verdict(&failed), Outcome::Unsupported(_)));
+    assert!(matches!(verdict(&failed), Outcome::Unsupported { .. }));
 }
 
 /// [PRF-2] The argument is the element itself at a constant index.

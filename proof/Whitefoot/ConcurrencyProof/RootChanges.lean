@@ -506,7 +506,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId)
   set := fun h _ _ quiet _ adm _ _ _ => h.keep (.queued (fair_admitted quiet adm))
   emit := fun h _ _ => h.keep (.emit _ _ _)
   ended := fun h => h.keep (.of (fun _ _ => rfl) rfl rfl (Nat.le_refl _) fun _ g => .inl g)
-  drop := fun h _ => h.keep (.of (fun _ t => ObjectPlaces.dropRoot (.inl t) _ _) rfl rfl (Nat.le_refl _)
+  drop := fun h _ _ => h.keep (.of (fun _ t => ObjectPlaces.dropRoot (.inl t) _ _) rfl rfl (Nat.le_refl _)
     fun _ g => .inl g)
   write := fun h ok _ => h.keep (.write ok)
   counts := fun h _ _ _ le => h.keep (.counts le)
@@ -563,7 +563,7 @@ theorem control {env : Env} {f : Frame P} {callers : List (Frame P)} {x st : Str
   subst eq
   let c : OneRow P := ⟨f.point, .finish ctl⟩
   refine (walk (o := o) c env s ?_).controls h look frames ok (show x.id = s from StepWalk.found_id look) owed rfl ?_ rfl mode rfl
-    ?_ live rfl rfl (fun _ => rfl) owed mode
+    ?_ live rfl rfl (fun _ => rfl) owed mode rfl
   · intro f k w v dest next row
     exact made k w v dest next (row (fun q => ctl = q) (.finish _ rfl))
   · simp only [Machine.originOf, look, Strand.origin, frames]

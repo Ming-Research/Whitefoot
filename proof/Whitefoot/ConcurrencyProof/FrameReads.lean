@@ -1272,7 +1272,7 @@ theorem toldWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   emit := fun h quiet _ => ⟨h.1.emit _ _, h.2.emit _ quiet⟩
   ended := fun h => ⟨(frameWalk c env s).ended h.1,
     h.2.same (fun _ => Nat.le_refl _) rfl rfl rfl rfl rfl fun _ ha => .inl ha⟩
-  drop := fun h d => ⟨h.1.drop _, h.2.drop d⟩
+  drop := fun h d _ => ⟨h.1.drop _, h.2.drop d⟩
   write := fun h ok _ => ⟨h.1.write ok, h.2.write ok⟩
   counts := fun h ho ha hs hc =>
     ⟨h.1.setCounts ho _ (Nat.le_of_eq ha.symm) (Nat.le_of_eq hs.symm), h.2.setCounts hc⟩

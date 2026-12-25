@@ -544,7 +544,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
   set := fun h _ _ _ _ _ _ _ _ _ _ => (h.setStrand _).plain
   emit := fun h touch still => h.emit _ (fine_quiet touch still)
   ended := fun h => h.same rfl rfl
-  drop := fun h _ => h.same rfl rfl
+  drop := fun h _ _ => h.same rfl rfl
   write := fun h ok _ => h.write ok
   counts := fun h _ _ _ _ => h.setCounts _ _
   call := fun h _ _ => ((h.store _).emit _ (fine_args _ _)).setCounts _ _

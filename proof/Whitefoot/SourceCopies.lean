@@ -365,7 +365,7 @@ theorem plain_withExprs (hs : ScopePlain scope) {es : List Tree} {k : List Held 
     exact plain_withExpr hs fun h hh => ih fun vs hvs => hk (h :: vs) (consValues hh hvs)
 
 private theorem listSlot_plain {i : Nat} : (listSlot act i).outsideCopies = true :=
-  binding_plain (plain_append (w := "#list") (by decide +kernel) (by decide +kernel) (toString i))
+  binding_plain (plainName_append (w := "#list") (by decide +kernel) (by decide +kernel) (toString i))
 
 private theorem plain_takeList {n i : Nat} {k : List Held → Row P}
     (hk : ∀ hs : List Held, (∀ v ∈ hs, v.Plain) → RowPlain (k hs)) : RowPlain (takeList act n i k) := by
@@ -507,7 +507,7 @@ private theorem noNames : NamesPlain [] := fun _ mem => by cases mem
 private theorem noEnds : ∀ r ∈ ([] : List Root), ({ root := r, path := [] } : Place).outsideCopies = true :=
   fun _ mem => by cases mem
 
-private theorem displaced_plain : PlainName displacedName := plain_of (by decide +kernel)
+private theorem displaced_plain : PlainName displacedName := plainName_of (by decide +kernel)
 
 /-- The binding a statement's value came through. -/
 private theorem taken_plain {s : Tree} {pos : SPos} : NamesPlain (takenNames prm src s pos) := by
@@ -989,7 +989,7 @@ private theorem memberArgs {pi : PosInfo} (hs : ScopePlain pi.scope) (caller : A
   intro a ha
   unfold memberBindings at ha
   obtain ⟨n, hn, rfl⟩ := List.mem_map.mp ha
-  refine ⟨plain_append (by decide +kernel) (by decide +kernel) n, ref_plain (binding_plain ?_)⟩
+  refine ⟨plainName_append (by decide +kernel) (by decide +kernel) n, ref_plain (binding_plain ?_)⟩
   obtain ⟨t, _, e⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp hn)
   try dsimp only at e
   split at e

@@ -258,7 +258,7 @@ theorem stepWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   set := fun h _ _ _ _ _ _ _ _ => h.keep rfl rfl
   emit := fun h _ _ => h.emit _ _
   ended := fun h => h.keep rfl rfl
-  drop := fun h _ => h.keep rfl rfl
+  drop := fun h _ _ => h.keep rfl rfl
   note := fun h => h.keep rfl rfl
   write := fun h ok _ => h.write ok
   counts := fun h _ _ _ _ => h.keep rfl rfl

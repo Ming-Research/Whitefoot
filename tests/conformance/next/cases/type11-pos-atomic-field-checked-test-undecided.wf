@@ -1,0 +1,33 @@
+struct Index {
+  value: u64;
+  invariant bounded(index): index.value < 16_u64;
+}
+
+struct State {
+  items: Array<Index, 4>;
+  single: Index;
+}
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
+fn lookup(index: &Index) -> result: u64 reads(index) {
+  let got = index^.value;
+  return got;
+}
+
+fn peek(state: Shared<State>, at: u64) -> result: u64 pure waits contract {
+  requires at < 4_u64;
+} {
+  let got = 0_u64;
+  atomic s = &state {
+    let tested_1 = s^.single.value < 16_u64;
+    let outcome_1 = seen_at_run(value: tested_1);
+    if outcome_1 {
+      set got = lookup(index: &s^.single);
+    }
+  }
+  return got;
+}
