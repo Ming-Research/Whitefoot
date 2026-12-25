@@ -171,12 +171,6 @@ inductive Callee where
   | object (op : ObjectOp)
   | unresolved (why : String)
 
-/-- A selection step of a place whose path step a type gives: a field, or a
-variant's payload field. -/
-inductive FieldStep where
-  | field (name : String)
-  | payload (variant field : String)
-
 /-- A statement's position in its function's body: the path of indices that
 reaches it. The statement at index `i` of a block at `b` is at `b ++ [i]`;
 the body is the block at `[]`, and block `k` of the statement at `q` is at
@@ -246,8 +240,14 @@ structure RowParams where
   /-- The derived release walk of a whole-statement start's result, from
   the callee's result type at the call [WAIT-3, STOR-3]. -/
   resultRelease : SourcePt → SourceFn → Option (Owned → List ObjId) := fun _ _ => none
-  /-- Part L4, places: the path step of a field or payload selection. -/
-  step : Source → FieldStep → Option Nat
+  /-- Part L4, places: the path step of the field or payload field this source
+  step selects, by the type of the place it is taken of. One name may stand at
+  different places of two types. -/
+  step : Source → Tree → Option Nat
+  /-- Part L3, matches [TYPE-6, GRAM-12]: the tag and the payload fields, in
+  declared order, of the variant this arm of a source's `match` names, in the
+  enum its scrutinee has. Two enums may declare a variant of one name. -/
+  arm : Source → Tree → Option (Nat × List String) := fun _ _ => none
   /-- Part L4's subscript cell for the base type at this source step.
   Without the cell the row cannot determine which places to read. -/
   subscript : Source → Tree → Option Subscript := fun _ _ => none
@@ -674,11 +674,17 @@ def startsWhole (body : List Tree) : Bool :=
     | some s => (spawnStatement? s).isSome
     | none => false
 
+/-- The phase of the point an ordinary loop's body that runs no statement
+has, at the loop's position: entering the loop passes its header to that
+point, and each iteration comes back to it. The loop's own point is where
+control is before the loop, so the two are apart. -/
+def emptyBodyPhase : Nat := 1
+
 -- spec GRAM-13 4157197529794437
 -- spec WAIT-3 9dd439ed7b3159fa
 /-- Where control goes from index `i` of the block at `b`: the first statement
 to run there; at the end of an ordinary loop's body, its body entry, or the
-loop itself when the body is empty; at the end of a counted loop's body, its
+body's own point (`emptyBodyPhase`) when the body is empty; at the end of a counted loop's body, its
 update; at the end of an atomic statement's block, the statement's end
 (phase 7); at the end of a block of a conditional or match statement, what
 follows that statement; at the end of the body or of a value initializer's
@@ -716,7 +722,8 @@ def resumeCore (body : List Tree) : Nat → Bool → SPos → Nat → Option Arr
             let q := b.dropLast
             match (stmtAt body q).map (·.stmt.prod) with
             | some "loop_stmt" =>
-              if (firstRunnable ss 0).isSome then after (resumeCore body fuel true b 0) else some ((q, 0), passed)
+              if (firstRunnable ss 0).isSome then after (resumeCore body fuel true b 0)
+              else some ((q, emptyBodyPhase), passed)
             | some "for_stmt" => some ((q, 3), passed)
             | some "atomic_stmt" => some ((q, 7), passed)
             | some "if_stmt" | some "match_stmt" =>
@@ -1347,12 +1354,12 @@ def withSteps {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope :
   | _ + 1, p, [], k => k p
   | fuel + 1, p, s :: rest, k =>
     match s.kids with
-    | [.leaf _, .leaf f] =>
-      match prm.step src (.field f.text) with
+    | [.leaf _, .leaf _] =>
+      match prm.step src s with
       | some i => withSteps prm src act scope fuel { p with path := p.path ++ [i] } rest k
       | none => .outside "a field place waits for part L4"
-    | [.leaf _, .leaf v, .leaf _, .leaf f] =>
-      match prm.step src (.payload v.text f.text) with
+    | [.leaf _, .leaf _, .leaf _, .leaf _] =>
+      match prm.step src s with
       | some i => withSteps prm src act scope fuel { p with path := p.path ++ [i] } rest k
       | none => .outside "a payload field place waits for part L4"
     | [.leaf _] =>
@@ -1710,19 +1717,20 @@ theorem atomicHeaderBy_words (info : PosLookup) (prm : RowParams) (src : Source)
 /-- The lookup used by the code the kernel runs directly from a source. -/
 abbrev atomicHeaderAt := atomicHeaderBy posInfo
 
-/-- The arm a scrutinee's value selects: the variant arm of its tag, the
-arm of its integer, written as a literal or as the name of a const with that
-value (`RowParams.constant`), or the final else arm when no value arm has it
-[GRAM-12]. -/
+/-- The arm a scrutinee's value selects: the variant arm of its tag
+(`RowParams.arm`), the arm of its integer, written as a literal or as the name
+of a const with that value (`RowParams.constant`), or the final else arm when
+no value arm has it [GRAM-12]. -/
 def selectArm (prm : RowParams) (src : Source) (arms : List Tree) (v : Owned) : Except String Nat :=
   let headed := (List.range arms.length).zip arms
   let hit : Option (Except String Nat) := headed.findSome? fun (i, a) =>
     match a.kids with
     | .leaf t :: _ =>
       if t.shape == .upper then
-        match prm.callee src [t.text], tagOf v with
-        | .construction tag _, some vt => if tag == vt then some (Except.ok i) else none
-        | _, _ => none
+        match prm.arm src a, tagOf v with
+        | some (tag, _), some vt => if tag == vt then some (Except.ok i) else none
+        | some _, none => none
+        | none, _ => some (.error "a variant arm waits for part L3")
       else if t.text == "else" then none
       else if t.shape == .lower then
         match prm.constant src t.text, intOf v with
@@ -1849,9 +1857,9 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
       | .error why => .outside why
       | .ok k =>
         let binders : List (Place × Held) := match arms[k]?, (arms[k]?.bind fun a => firstLeaf? a.kids) with
-          | some a, some t =>
-            match prm.callee src [t.text] with
-            | .construction _ fields =>
+          | some a, some _ =>
+            match prm.arm src a with
+            | some (_, fields) =>
               (armBinders a).filterMap fun (fld, b) =>
                 (fields.findIdx? (· == fld)).bind fun i =>
                   ((partsOf v)[i]?.bind id).map fun pv =>
