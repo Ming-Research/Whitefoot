@@ -41,9 +41,10 @@ def first (c : Bool := true) : List (Ev T) :=
    .init "more" (.leaf (lit (bool true))), .init "again" (.leaf (lit (bool true))),
    .init "bytes" (.leaf (lit (full [.int 8 false 7, .int 8 false 97])))]
 
+/-- A node of a statement, which ends with its releases unless a call does. -/
 def stmt (evs : List (Ev T)) (next : Nat) : Node T :=
   match evs.getLast? with
-  | some (.call ..) => nd evs [next]
+  | some (.call ..) | some (.update ..) => nd evs [next]
   | _ => nd (evs ++ [.scopeExit []]) [next]
 
 /-- `first`, then `steps`, a node each from node 1. -/
@@ -124,7 +125,7 @@ def fillPicked : List (Ev T) := [.call 1 [.ref (via "picked")] [via "picked"] no
 
 -- The substituted write is of `table[keys]`, a proper prefix of the path
 -- `table[keys].len` of `r`, which it ends [REF-2, EFF-5 clause 3]. The
--- compiler orders the two so too (`CheckedPlace::storage_depth`).
+-- compiler orders the two so too (`storage_depth` in `compiler/src/semantic/places.rs`).
 #eval expectEq "a length after a call whose row writes the selected entries"
   (misjudged [("fill(picked)", across fillPicked [fill], ["REF-2 at node 4"])]) []
 
@@ -137,11 +138,34 @@ def fillParam : Lowered :=
           nd [store (via "r")] [3], nd [.scopeExit [["r"], ["n"]]] [4], nd [retUnit] []] },
       fill] }
 
--- The controls: the same call where the entries are a parameter, a write of
--- the whole map (`share-neg-map-clear-invalidates-entries`), a move of the key
--- set, and its scope's end (`ref2-neg-entries-length-after-its-key-set-leaves-scope`).
+/-- `es` names entries of one map of a pair before a loop and of the other in
+it. After the loop `r = &es^.len`, then `fill(es)`, then `n = r^`: a cover
+describes both references. -/
+def fillCovered : Lowered :=
+  { prog := [{
+      locals := [("pair", "MapPair", .own), ("keys", "KeySet", .own), ("es", entriesTy, .ref),
+        ("more", "bool", .own), ("r", "u64", .ref), ("n", "u64", .own)],
+      syms := [(8, "keys"), (9, "keys")],
+      nodes := [
+        nd [.init "pair" (.leaf (lit (strct [.emptyMap 0, .emptyMap 0]))), .init "keys" (.leaf (lit twoKeys.owned)),
+          .init "more" (.leaf (lit (bool true)))] [1],
+        nd [.formEntries "es" (at_ "pair" [.field 0]) (B "keys") 9] [2],
+        nd [.branch (B "more")] [3, 5],
+        nd [.formEntries "es" (at_ "pair" [.field 1]) (B "keys") 8] [4],
+        nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 2),
+        nd [borrow (lenOf "es")] [6],
+        nd [.call 1 [.ref (via "es")] [via "es"] none false] [7],
+        nd [store (via "r")] [8],
+        nd [.scopeExit [["pair", "keys", "es", "more", "r", "n"]]] [9],
+        nd [retStatus 0] []] }, fill] }
+
+-- The controls: the same call where a cover describes the entries and where
+-- they are a parameter, a write of the whole map
+-- (`share-neg-map-clear-invalidates-entries`), a move of the key set, and its
+-- scope's end (`ref2-neg-entries-length-after-its-key-set-leaves-scope`).
 #eval expectEq "events that end a length"
   (misjudged [("fill(es) of a parameter", fillParam, ["REF-2 at node 2"]),
+    ("fill(es) under a cover", fillCovered, ["REF-2 at node 7"]),
     ("clear(&table)", across [.call 1 [.ref (B "table")] [B "table"] none false] [clear], ["REF-2 at node 4"]),
     ("move keys", across [.init "taken" (.leaf (mv (B "keys")))], ["REF-2 at node 4"]),
     ("keys leave scope", across [.scopeExit [["keys"]]] [] ((names.map (·.1)).filter (· != "keys")),
@@ -269,7 +293,9 @@ def readsThrough (x : String) (t : T) (row : List RowEntry) : Lowered :=
 
 /-- `r` is `&x` or `&picked^.len` by `c`, then `e`, then `n = r^`. -/
 def joined (c : Bool) (e : List (Ev T)) : Lowered :=
-  { prog := [{ locals := names, syms := [(9, "keys")],
+  { prog := [{
+      locals := names,
+      syms := [(9, "keys")],
       nodes := [
         nd (first c) [1], nd [pick] [2], nd [.branch (B "c")] [3, 4],
         nd [borrow (B "x")] [5], nd [borrow (lenOf "picked")] [5],
@@ -279,7 +305,9 @@ def joined (c : Bool) (e : List (Ev T)) : Lowered :=
 /-- `r = &x`, then two rounds of `e`, a selection and `r = &picked^.len`; then
 `after` and `n = r^`. -/
 def looped (e after : List (Ev T)) : Lowered :=
-  { prog := [{ locals := names, syms := [(9, "keys")],
+  { prog := [{
+      locals := names,
+      syms := [(9, "keys")],
       nodes := [
         nd first [1], nd [borrow (B "x")] [2], nd [.branch (B "more")] [3, 7],
         stmt e 4, nd [pick] [5], nd [borrow (lenOf "picked")] [6],
@@ -295,8 +323,8 @@ def look : List (Ev T) := [.read (via "r")]
     ("chosen, across a written entry", joined false [.assign (entryOf "picked") some7], 7, 2),
     ("carried by a loop", looped look look, 9, 2)]) []
 
--- The last three are `ref2-neg-entries-length-after-its-key-set-is-written-in-the-next-round`,
--- `...-is-moved-after-the-loop` and TYPE-2 through a loop's description.
+-- The last three: `ref2-neg-entries-length-after-its-key-set-is-written-in-the-next-round`,
+-- `...-is-moved-after-the-loop`, and TYPE-2 through a loop's description.
 #eval expectEq "a length joined with an ordinary number and ended or written"
   (misjudged [("chosen, written", joined true [writeR], ["TYPE-2 at node 5"]),
     ("chosen, the key set written", joined true [writeSet "keys"], ["REF-2 at node 6"]),
