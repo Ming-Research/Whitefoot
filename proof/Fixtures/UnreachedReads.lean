@@ -78,10 +78,10 @@ def before (ended : Bool) (q : String) : List (Act nested) :=
 
 /-- The references valid after an act of these: `q` from its binding to the
 write of the array it refers into [REF-2]. -/
-def validAfter (q : String) : Act nested → List Root → List Root
-  | .declare _ root .., valid => valid ++ [.binding act root]
-  | .write "b" .., valid => valid.filter fun r => !decide (r = .binding act q)
-  | _, valid => valid
+def validAfter (q : String) : StatementInstances.HistoryOf nested
+  | .declare _ root .., _, _, valid => List.append valid [.binding act root]
+  | .write "b" .., _, _, valid => List.filter (fun r => !decide (r = .binding act q)) valid
+  | _, _, _, valid => valid
 
 /-- What a walk and its acts come to: whether the state before it covers the
 arrival, how the row ends there, how it ends with no `q` in the store at all,
