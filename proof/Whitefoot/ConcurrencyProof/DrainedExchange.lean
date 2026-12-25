@@ -5,11 +5,11 @@ import Whitefoot.ConcurrencyProof.DrainedSquare
 /-! # Two drained steps in either order (#1964)
 
 `drainedStepsExchange_of` and `drainedStepsPass_of` give `DrainedStepsExchange`
-and `DrainedStepsPass` from the statements that are not proved yet: the frame
-of reads from a machine with other handle counts (`FrameRepeatsRecounted`),
+and `DrainedStepsPass` from three statements: the frame of reads from a machine with other handle counts (`FrameRepeatsRecounted`),
 that a step leaves the events of other strands (`EventsStayWithTheirStrand`),
 and that equivalent drained machines take the same steps
-(`DrainedStepsRespect`).
+(`DrainedStepsRespect`). `EquivalentSteps.lean` proves the last, which needs
+`ready` of this file, and applies the two theorems.
 
 A drained machine is equivalent to the drained form of a machine an execution
 reaches, and there the two strands may first do the cleanups they owe next
