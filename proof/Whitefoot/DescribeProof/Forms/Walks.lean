@@ -268,23 +268,19 @@ theorem TestUpTo.operands : OperandRelation (TestUpTo holding k mark) where
         ∃ h, (∀ f : Held → Row Bool, ∀ acc, evalTest holding (rowTest (.read p f)) s acc =
             evalTest holding (rowTest (f h)) s (acc ++ [{ kind := .read, place := p }])) ∧
           ∀ g : Held → Row Bool, guardEnd holding (.read p g) s = guardEnd holding (g h) s := by
-      have refused : ∀ why : String,
-          (∀ f : Held → Row Bool, ∀ acc, evalTest holding (rowTest (.read p f)) s acc = .error why) →
-          (∀ g : Held → Row Bool, guardEnd holding (.read p g) s = .error why) → _ :=
-        fun why one two => Or.inl ⟨why, one, two⟩
       cases hr : p.root with
       | word w =>
-        refine refused "a guard's test reads a one-word cell at the point" ?_ ?_ <;> intros <;>
+        refine .inl ⟨"a guard's test reads a one-word cell at the point", ?_, ?_⟩ <;> intros <;>
           simp only [rowTest, evalTest, guardEnd, hr]
       | _ =>
         cases hd : ({ kind := .read, place := p } : Access).defined s holding with
         | false =>
-          refine refused "a guard reads a place that does not exist, holds no value or does not admit it" ?_ ?_ <;>
+          refine .inl ⟨"a guard reads a place that does not exist, holds no value or does not admit it", ?_, ?_⟩ <;>
             intros <;> simp only [rowTest, evalTest, guardEnd, hr, hd]
         | true =>
           cases hg : s.get? p with
           | none =>
-            refine refused "a guard reads a place that does not exist, holds no value or does not admit it" ?_ ?_ <;>
+            refine .inl ⟨"a guard reads a place that does not exist, holds no value or does not admit it", ?_, ?_⟩ <;>
               intros <;> simp only [rowTest, evalTest, guardEnd, hr, hd, hg]
           | some h =>
             refine .inr ⟨h, ?_, ?_⟩ <;> intros <;> simp only [rowTest, evalTest, guardEnd, hr, hd, hg]
