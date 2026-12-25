@@ -229,7 +229,8 @@ impl<'unit> Checker<'_, 'unit> {
         for local in bindings.values_mut() {
             if superseded.contains(&crate::semantic::places::CapturedTerm::Binding(
                 local.binding,
-            )) {
+            )) || local.mode.is_reference()
+            {
                 local.call_value = false;
             }
         }

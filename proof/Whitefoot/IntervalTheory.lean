@@ -277,10 +277,13 @@ def partRels {σ : StateSetting} (st : State σ) (rs : List Rel) : List Rel :=
     let written ← readTerm st (path ++ below) [] none (fun _ => none) st.nodes.length ver
     return .cmp .eq t written
 
-/-- Whether the stand-in derives a goal with premises in a state. -/
-def goal (σ : StateSetting) (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
+/-- Whether the stand-in derives a goal with premises in a state. A state has
+no version of a root's entry content to give a read at entry, so such a read
+has no value and the goal is not derived; `entryVers` lets a fixture name one. -/
+def goal (σ : StateSetting) (st : State σ) (ps : List Stated) (g : Stated)
+    (entryVers : String → Option String := fun _ => none) : Bool :=
   let names := (g.names ++ ps.flatMap Stated.names).eraseDups
-  let (st', m) := st.valuesFor names (requests := some ((g :: ps).flatMap Stated.readUses))
+  let (st', m) := st.valuesFor names (entryVers := entryVers) (requests := some ((g :: ps).flatMap Stated.readUses))
   match relsOf σ m ps, g.checkedValues σ m with
   | some premises, some (.rel r) =>
     -- Independent inputs have DER-1 type ranges, even when no
