@@ -538,7 +538,7 @@ theorem typedAt_of_address {tc : TypeCells Ty} {s : Store} {rt : Root → Option
 theorem wordTyped_of_pos {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q : Place}
     (word : RowEdit.wordPos tc s rt q = true) (ex : s.placeExists q = true) :
     wordTyped tc s rt tc.word q = true := by
-  obtain ⟨⟨r, p⟩, i, t, rfl, lt, base⟩ := wordPos_iff.mp word
+  obtain ⟨⟨r, p⟩, i, t, rfl, lt, base, dense⟩ := wordPos_iff.mp word
   obtain ⟨ty, plain, e, el⟩ := RowEdit.storage_facts base
   unfold RowEdit.addressTy at ty
   cases h0 : rt r with
@@ -552,7 +552,7 @@ theorem wordTyped_of_pos {tc : TypeCells Ty} {s : Store} {rt : Root → Option T
         rw [List.take_append_of_le_length (Nat.le_of_lt hk)] at here
         simpa [below_nil, Place.below] using here)
     exact wordTyped_iff.mpr ⟨⟨r, p⟩, i, t0, t, rfl, lt, rfl, h0,
-      (RowKept.walk_root tc s ⟨r, p⟩ t0).trans w, plain, by simp [el]⟩
+      (RowKept.walk_root tc s ⟨r, p⟩ t0).trans w, plain, by simp [el], dense⟩
 
 /-- A reference to a placed selection which exists is typed there, as a part of its root's type
 or as a word. -/

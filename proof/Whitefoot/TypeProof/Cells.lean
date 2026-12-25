@@ -186,7 +186,7 @@ theorem rowCellsLawful_of_bounds (slots : SlotMapInjective) (bounds : ExtentBoun
     RowCellsLawful := by
   intro inv page lengths rest
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, rfl,
-    fun t ht => (rowOf_selectors inv t).2.2.2 ht⟩
+    fun t ht => (rowOf_selectors inv t).2.2.2 ht, fun _ => rfl⟩
   · intro t _ h c n hn
     exact slotCell_injective slots (rowOf inv t) h c n hn
   · intro t _ h c

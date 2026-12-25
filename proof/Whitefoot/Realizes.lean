@@ -875,9 +875,10 @@ def fieldStepTyped (tc : TypeCells Ty) (t : Ty) (s : StepR Ty) : Bool :=
     | _ => false
 
 /-- A measure step at a place of type `t`: one of the storage's descriptor
-words, `len`, `cap` or `head`, and the place's last step [TYPE-2]. -/
+words, `len`, `cap` or `head`, and the place's last step [TYPE-2]. A map's
+row gives it no measure [TYPE-12]. -/
 def measureStepTyped (tc : TypeCells Ty) (t : Ty) (m : Nat) (last : Bool) : Bool :=
-  (tc.elem t).isSome && decide (m < Layout.slots) && last
+  (!tc.keyed t && (tc.elem t).isSome) && decide (m < Layout.slots) && last
 
 /-- The step at offset `n` in a path selecting slots [OP-4, TYPE-12].
 A page, segment or window part needs its own storage descriptor
@@ -923,7 +924,7 @@ def argumentMeasuresTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bo
     match p.steps[n]? with
     | some (.measure i) =>
       (b.placeTy tc (p.take n)).any fun t =>
-        (tc.elem t).isSome && !tc.primitive t && !tc.handle t &&
+        (!tc.keyed t && (tc.elem t).isSome) && !tc.primitive t && !tc.handle t &&
           decide (i < Layout.slots) && tc.primitive tc.word
     | _ => true
 
@@ -1046,7 +1047,7 @@ def Leaf.lit? : Leaf Ty → Option Owned
 element type `e` give a value of `t`'s shape [WIN-1]. The model writes such
 an aggregate where a source program calls a window's constructor, which the
 specification gives no syntax: literal descriptor words `len`, `cap` and
-`head`, at most `cap` filled offsets (`filledEnd`), literal parts after the
+`head` of the word's type (`wordsFit`), at most `cap` filled offsets (`filledEnd`), literal parts after the
 slots of `t`'s kind (`afterSlots`), and slots that are either one literal,
 the whole value then of `t`'s shape (`fitsTy`), or a struct of `cap` fields
 of type `e`, every one of its `cap` slots then holding a value, so the
@@ -1056,7 +1057,8 @@ def storagePartsTyped (tc : TypeCells Ty) (b : Body Ty) (t e : Ty) : List (Leaf 
     let after := rest.filterMap Leaf.lit?
     let filled := (offsets 0 (filledEnd tc t len.toNat cap.toNat)).map
       ((tc.subscript t).slot head.toNat cap.toNat)
-    after.length == rest.length && afterSlots tc t len cap (Parts.ofList (after.map some)) &&
+    after.length == rest.length && wordsFit tc (Parts.ofList ([.int w₁ s₁ len, .int w₂ s₂ cap, .int w₃ s₃ head].map some)) &&
+      afterSlots tc t len cap (Parts.ofList (after.map some)) &&
       decide (filledEnd tc t len.toNat cap.toNat ≤ cap.toNat) &&
       match sl with
       | .lit v =>
@@ -2207,12 +2209,13 @@ def selectionTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (wa
       rangeHeldOk (q.root, .range q es)
 
 /-- Whether a place is a descriptor word of a storage: its last step is
-`len`, `cap` or `head`, and what it steps from is a storage. No part of a
+`len`, `cap` or `head`, and what it steps from is a storage that has
+measures, so no map [TYPE-12]. No part of a
 type is a word (`addressTy`), so only a read reaches one, directly or through
 a reference to it [TYPE-2]. -/
 def wordPos (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Place) : Bool :=
   q.path.getLast?.any (fun i => decide (i < Layout.slots)) &&
-    (storageAt tc s rt ⟨q.root, q.path.dropLast⟩).isSome
+    (storageAt tc s rt ⟨q.root, q.path.dropLast⟩).any fun t => !tc.keyed t
 
 /-- What a reference to `want` may select: a part of that type, or a
 descriptor word where `want` is the type of a word [REF-1, WIN-1]. -/
@@ -3760,8 +3763,9 @@ No primitive type is a handle [TYPE-1], so a primitive value owns
 nothing where a binding stays live or is overwritten (`scopesClosed`,
 `resultsLandDead`), and none is a key set [PRE-1], so an ordinary store to a
 primitive leaf writes no key set. A descriptor word's type is primitive
-[WIN-1], so the integer a read of a storage's `len` finds is of the read's
-type. A window's slot map is injective and a window is no run of segments
+[WIN-1] and its values are the `u64`s, so the integer a read of a storage's
+`len` finds is of the read's type, and one less than a positive `len` is a
+length. A window's slot map is injective and a window is no run of segments
 [WIN-1], so taking the last element empties exactly the slot that lowering
 `len` gives up. Part L3, which models the table, discharges these facts. -/
 def LawfulCells (tc : TypeCells Ty) : Prop :=
@@ -3778,7 +3782,8 @@ def LawfulCells (tc : TypeCells Ty) : Prop :=
     OrderedExtents (tc.segmentExtent t)) ∧
   (∀ t, tc.primitive t = true → tc.handle t = false ∧ tc.keySet t = false) ∧
   tc.primitive tc.word = true ∧
-  (∀ t, tc.window t = true → (tc.subscript t).injective = true ∧ tc.segmented t = false)
+  (∀ t, tc.window t = true → (tc.subscript t).injective = true ∧ tc.segmented t = false) ∧
+  ∀ v, tc.scalar tc.word v = v.isInt 64 false
 
 omit [DecidableEq Ty] in
 /-- A slot edit preserves both the extent of each segment and which indices have one. -/
@@ -3843,7 +3848,12 @@ omit [DecidableEq Ty] in
 [WIN-1]. -/
 theorem LawfulCells.window_slots {tc : TypeCells Ty} (h : LawfulCells tc) (t : Ty)
     (ht : tc.window t = true) : (tc.subscript t).injective = true ∧ tc.segmented t = false :=
-  h.2.2.2.2.2.2.2 t ht
+  h.2.2.2.2.2.2.2.1 t ht
+
+omit [DecidableEq Ty] in
+/-- The values of a descriptor word's type are the `u64`s [WIN-1]. -/
+theorem LawfulCells.word_scalar {tc : TypeCells Ty} (h : LawfulCells tc) (v : Owned) :
+    tc.scalar tc.word v = v.isInt 64 false := h.2.2.2.2.2.2.2.2 v
 
 /-- At one machine, every object a strand's atomic statement holds or has
 begun on lives: the statement counts as one of its object's handles until it

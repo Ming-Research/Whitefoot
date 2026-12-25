@@ -1886,10 +1886,10 @@ private theorem TypedArgument.measureAt {q : Place} {i : Nat} (ht : TypedArgumen
     (h : TargetAt c.tc store rt u q) : PlacedAt c.tc store rt c.tc.word (.one (q.below [i])) := by
   have hm := List.all_eq_true.mp ht.measures n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
   simp only [hs, hp.type, Option.any_some, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hm
-  obtain ⟨⟨⟨⟨el, hpr⟩, hh⟩, lt⟩, _⟩ := hm
+  obtain ⟨⟨⟨⟨⟨dense, el⟩, hpr⟩, hh⟩, lt⟩, _⟩ := hm
   obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp el
   have plain : (c.tc.primitive u || c.tc.handle u) = false := by simp [hpr, hh]
-  obtain ⟨_, _, _, _, get, inside, value, fits⟩ := RowHeldFit.word_value_of hl plain he lt h.fits rfl
+  obtain ⟨_, _, _, _, get, inside, value, fits⟩ := RowHeldFit.word_value_of hl plain he dense lt h.fits rfl
   have there := FormedFit.child_exists h.present get inside
   have holds : holdsFitExcept c.tc store c.tc.word (q.below [i]) [] = true :=
     RowHeldFit.holdsFit_mk value (fits _)
@@ -1897,7 +1897,7 @@ private theorem TypedArgument.measureAt {q : Place} {i : Nat} (ht : TypedArgumen
   · obtain ⟨k, root⟩ := const
     exact Or.inl ⟨there, holds, by simp [typedAt, Place.below, root]⟩
   · exact Or.inr ⟨_, rfl, there, holds,
-      wordTyped_of_storage lt h.typed (fun k root => const ⟨k, root⟩) plain el⟩
+      wordTyped_of_storage lt h.typed (fun k root => const ⟨k, root⟩) plain el dense⟩
 
 /-- No step leaves a descriptor word, whose type has no parts [TYPE-2]. -/
 private theorem TypedArgument.wordEnd {q : Place} {s : StepR Ty} (ht : TypedArgument c t p)

@@ -75,6 +75,15 @@ def rowPrimitive : Ty → Bool
   | .int .. | .float _ | .unit => true
   | _ => false
 
+/-- The values of a primitive type [TYPE-1], decided: those `HasType` gives it
+(`scalarOf_iff`, `TypeProof/Scalars.lean`). -/
+def scalarOf : Ty → Owned → Bool
+  | .int bits signed, v => v.isInt bits signed
+  | .float bits, .float b x =>
+    b == bits && [FloatFmt.f32, FloatFmt.f64].any fun f => f.width == bits && isFloatValue f x
+  | .unit, v => v.isUnit
+  | _, _ => false
+
 def rowHandle (inv : Inventory) (t : Ty) : Bool :=
   (rowOf inv t).release == .handle
 
@@ -94,6 +103,7 @@ def rowCells (inv : Inventory) (page : Ty → Nat) (lengths : Owned → Option (
     (rest : TypeCells Ty) : TypeCells Ty :=
   { rest with
     primitive := rowPrimitive
+    scalar := scalarOf
     keySet := fun t => (rowOf inv t).measures.contains .bytesBounded
     handle := rowHandle inv
     word := Ty.u64
@@ -171,6 +181,7 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     state := stateType inv
     readOnly := readOnlyHandle
     primitive := rowPrimitive
+    scalar := scalarOf
     releaseAction := releaseAction inv []
     word := Ty.u64
     subscript := fun t => slotCell (rowOf inv t)

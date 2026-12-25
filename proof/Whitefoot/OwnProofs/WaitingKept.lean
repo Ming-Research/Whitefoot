@@ -615,7 +615,7 @@ theorem holder_kept {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.invalid =
     have shape : Shaped d q := by
       rcases types q hq with address | word
       · exact .inl address
-      · obtain ⟨c, i, t, eq, _, storage⟩ := wordPos_iff.mp word
+      · obtain ⟨c, i, t, eq, _, storage, _⟩ := wordPos_iff.mp word
         exact .inr (.inl ⟨c, i, t, eq, storage⟩)
     refine ⟨h.outside named, .inr ⟨shape, fun p entry _ x cover lt hit => ?_⟩⟩
     rcases h.structural p entry with ⟨o, ho, top⟩ | off
@@ -1007,7 +1007,7 @@ theorem selects_no_dest {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.inval
       rw [same, path]
     rcases types x hx with address | word
     case inr =>
-      obtain ⟨c, i, T, rfl, _, storage⟩ := wordPos_iff.mp word
+      obtain ⟨c, i, T, rfl, _, storage, _⟩ := wordPos_iff.mp word
       obtain ⟨address, plain, _⟩ := RowEdit.storage_facts storage
       exact dest_above (respects d) hq (outside _ cover (.inl ⟨_, hx, rfl⟩)) (keptTargets _ hx) cover lt address
         ((cover_one cover).resolve_right (fun eq => ne eq.symm)) (.inl plain)

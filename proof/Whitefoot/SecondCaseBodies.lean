@@ -158,6 +158,10 @@ def secondCaseCells : TypeCells String where
   segmented _ := false
   handle _ := false
   primitive t := t == "u64" || t == "u8" || t == "unit"
+  scalar t v :=
+    if t == "u64" then v.isInt 64 false
+    else if t == "u8" then v.isInt 8 false
+    else t == "unit" && v.isUnit
   releaseAction _ := false
   word := "u64"
 

@@ -447,9 +447,9 @@ theorem Protected.above {l : Path} (safe : Protected p (q.below l)) : Protected 
 /-- A descriptor word stays one under an edit of no proper prefix of it. -/
 theorem Edit.word [DecidableEq Ty] (h : Edit s t p) (safe : Protected p q) (old : wordTyped tc s rt ty q = true) :
     wordTyped tc t rt ty q = true := by
-  obtain ⟨z, i, T, u, rfl, lt, word, root, under, plain, elem⟩ := wordTyped_iff.mp old
+  obtain ⟨z, i, T, u, rfl, lt, word, root, under, plain, elem, dense⟩ := wordTyped_iff.mp old
   exact wordTyped_iff.mpr ⟨z, i, T, u, rfl, lt, word, root,
-    (h.under safe.above tc T).symm.trans under, plain, elem⟩
+    (h.under safe.above tc T).symm.trans under, plain, elem, dense⟩
 
 theorem Edit.place [DecidableEq Ty] (h : Edit s t p) (safe : Protected p q) (old : placeTyped tc s rt ty q = true) :
     placeTyped tc t rt ty q = true := by
@@ -1072,7 +1072,7 @@ theorem transport (tc : TypeCells Ty) (n : Nat) : Transport tc n := by
           · rename_i keyed
             rw [ite_eq_right keyed]
             simp only [Bool.and_eq_true] at body ⊢
-            have slots := body.2
+            have slots := body.2.1
             split at slots
             · rename_i a b c sh st xs rest
               obtain ⟨ys, hy, len, children⟩ :=
@@ -1080,7 +1080,7 @@ theorem transport (tc : TypeCells Ty) (n : Nat) : Transport tc n := by
                   (st := st) (xs := xs) (rest := rest) rel no he
               unfold storage at hy
               cases hy
-              refine ⟨storage_shape len children body.1, ?_⟩
+              refine ⟨storage_shape len children body.1, ?_, body.2.2⟩
               have size : ys.size ≤ k := by simp only [Owned.size, Parts.size] at fuel; omega
               exact slots_fit ih _ 0 e _ _ len (by simpa using children) slots size
             · contradiction
@@ -1341,7 +1341,7 @@ theorem exempt {a : Place} {xs : List Place} (mem : a ∈ xs) (cover : a.covers 
 /-- No part of a type lies at or below a descriptor word. -/
 theorem word_apart {a : Place} {e : Ty} (nc : ∀ c, q.root ≠ .constant c) (word : wordTyped tc s rt ty q = true)
     (typed : typedAt tc s rt e a = true) (below : q.covers a = true) : False := by
-  obtain ⟨z, i, T, u, rfl, lt, _, root, under, _, elem⟩ := wordTyped_iff.mp word
+  obtain ⟨z, i, T, u, rfl, lt, _, root, under, _, elem, _⟩ := wordTyped_iff.mp word
   obtain ⟨same, l, eq⟩ := ov_covers_iff.mp below
   change a.root = z.root at same
   change (z.path ++ [i]) ++ l = a.path at eq

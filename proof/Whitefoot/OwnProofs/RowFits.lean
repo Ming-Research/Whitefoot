@@ -197,7 +197,7 @@ theorem kept_word (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ ro
   · obtain ⟨e, mem, cover⟩ := above
     obtain ⟨t, fitE, typedE⟩ := entry_end d mem
     have ncE : ∀ c, e.root ≠ .constant c := fun c root => nc c ((ov_covers_iff.mp cover).1.trans root)
-    obtain ⟨c, i, T, rfl, lt, start⟩ := wordPos_iff.mp (wordPos_of_typed nc word)
+    obtain ⟨c, i, T, rfl, lt, start, dense⟩ := wordPos_iff.mp (wordPos_of_typed nc word)
     have base : RowEdit.storageAt d.R.tc d.store (startTy d) c = some T := (chain.storage (l := []) kept).trans start
     refine holdsFit_mono (L := d.ctl.pendingDest) (fun h mem => List.mem_append_left _ mem) ?_
     rcases cover_one cover with over | rfl
@@ -210,7 +210,7 @@ theorem kept_word (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ ro
         apply holds_of_below (r := l)
         rw [← EntryOccupancy.place_below root path.symm]
         simp [Store.holds, value]
-      exact word_fit law base lt (project law fitE (address_of_placed ncE typedE addressC over) addressC over
+      exact word_fit law base dense lt (project law fitE (address_of_placed ncE typedE addressC over) addressC over
         (fun n _ => holds _ (ov_covers_iff.mpr ⟨rfl, List.take_prefix _ _⟩)) (.inl (holds c (ov_covers_refl c))))
     · rcases Bool.or_eq_true_iff.mp typedE with typed | wordE
       · have address := CallFill.address_of_typed ncE typed

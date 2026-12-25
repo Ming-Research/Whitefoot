@@ -104,7 +104,7 @@ theorem window_noProper (k : d.toRowRun.TakeAccesses pre p dest s prior)
     rcases typed.1 z mem with ⟨zt, addr⟩ | isWord
     · rw [RowEditAccess.word_apart storage hi addr] at covers
       contradiction
-    · obtain ⟨c, j, u, rfl, lt, base'⟩ := wordPos_iff.mp isWord
+    · obtain ⟨c, j, u, rfl, lt, base', _⟩ := wordPos_iff.mp isWord
       rcases cover_one covers with above | same
       · rw [RowEditAccess.word_apart storage hi (RowEdit.storage_facts base').1] at above
         contradiction

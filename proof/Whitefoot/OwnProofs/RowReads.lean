@@ -148,7 +148,7 @@ theorem fresh_measure {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : R
     {refs : List (String × Option Sel)} {p : RPlace Ty} {sel : Sel} {i : Nat} {W : Place}
     (last : p.steps.getLast? = some (.measure i))
     (fresh : RowEdit.fresh c val entry now rt act refs p = some sel) (mem : W ∈ sel.places) :
-    ∃ q S, W = q.below [i] ∧ RowEdit.storageAt c.tc now rt q = some S := by
+    ∃ q S, W = q.below [i] ∧ RowEdit.storageAt c.tc now rt q = some S ∧ c.tc.keyed S = false := by
   unfold RowEdit.fresh at fresh
   rw [RowTail.resolve_split] at fresh
   obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp (measure_written (c := c) last)
@@ -162,10 +162,10 @@ theorem fresh_measure {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : R
     split at hz
     · cases z with
       | one q =>
-        obtain ⟨S, hS, _⟩ := any_witness parent
+        obtain ⟨S, hS, beside⟩ := any_witness parent
         simp only [selStep, Option.some.injEq] at hz
         subst hz
-        exact ⟨q, S, List.mem_singleton.mp mem, hS⟩
+        exact ⟨q, S, List.mem_singleton.mp mem, hS, by simpa using (Bool.and_eq_true_iff.mp beside).1⟩
       | elems b es => simp [selStep] at hz
     · cases hz
   · cases hz
@@ -246,7 +246,7 @@ variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root
 omit [DecidableEq Ty] in
 /-- A word a fitting storage holds before its slots fits the word's type. -/
 theorem word_fits (law : LawfulCells tc) {q : Place} {S : Ty} {i m : Nat} {v w : Owned}
-    (st : RowEdit.storageAt tc s rt q = some S) (hi : i < Layout.slots) (hv : s.get? q = some (.owned v))
+    (st : RowEdit.storageAt tc s rt q = some S) (hk : tc.keyed S = false) (hi : i < Layout.slots) (hv : s.get? q = some (.owned v))
     (fit : fitsF tc m S v [] = true) (hw : s.get? (q.below [i]) = some (.owned w)) :
     ∃ k, fitsF tc k tc.word w [] = true := by
   obtain ⟨_, plain, e, he⟩ := RowEdit.storage_facts st
@@ -261,31 +261,17 @@ theorem word_fits (law : LawfulCells tc) {q : Place} {S : Ty} {i m : Nat} {v w :
     simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
       Bool.and_eq_true, he] at fit
     have body := fit.2
-    cases hk : tc.keyed S with
-    | true =>
-      -- a map's descriptor: no value but the capacity
-      simp only [hk, ↓reduceIte] at body
-      have words : ∃ cap s, ps = .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed s) .nil))) := by
-        split at body
-        · exact ⟨_, _, rfl⟩
-        · cases body
-      obtain ⟨cap, s, rfl⟩ := words
-      have hat := hw
-      rw [ov_get_path hv] at hat
-      rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2) with rfl | rfl | rfl <;>
-        · simp only [Owned.at?, Parts.get?, Option.map_some, Option.some.injEq, Held.owned.injEq] at hat
-          subst hat
-          simp [fitsF, prim]
-    | false =>
     simp only [hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, pathsUnder, List.filterMap_nil] at body
     obtain ⟨hp', tag', b1, s1, len, b2, s2, cap, b3, s3, head, sh, st', xs, rest, eq⟩ := window_form body.1
-    rw [eq] at hv
+    have words := body.2.2
+    cases eq
+    simp only [wordsFit, Bool.and_eq_true] at words
     have hat := hw
     rw [ov_get_path hv] at hat
     rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2) with rfl | rfl | rfl <;>
       · simp only [Owned.at?, Parts.get?, Option.map_some, Option.some.injEq, Held.owned.injEq] at hat
         subst hat
-        simp [fitsF, prim]
+        simp [fitsF, prim, words]
 
 end Words
 
@@ -334,8 +320,8 @@ theorem _root_.Kernel.RowFormedStep.PlaceAt.put {tc : TypeCells Ty} {s u : Store
     rw [RowEdit.addressTy_put put safe]
     exact ty
   · refine .inr ⟨eq, ?_⟩
-    obtain ⟨z, i, t, rfl, lt, base⟩ := wordPos_iff.mp word
-    refine wordPos_iff.mpr ⟨z, i, t, rfl, lt, ?_⟩
+    obtain ⟨z, i, t, rfl, lt, base, dense⟩ := wordPos_iff.mp word
+    refine wordPos_iff.mpr ⟨z, i, t, rfl, lt, ?_, dense⟩
     rw [RowEdit.storageAt_put put fun c => ?_]
     · exact base
     · have le := safe (ov_covers_trans c (ov_covers_below z [i]))
@@ -788,9 +774,9 @@ theorem Here.value_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
   rw [types_at H.before.noBegin x, bef] at fresh edit
   -- a value found at a word of a storage
   have atWord : ∀ {q : Place} {S : Ty} {i : Nat}, x.access.place = q.below [i] →
-      RowEdit.storageAt d.R.tc u (RowKept.startTy d) q = some S → i < Layout.slots →
+      RowEdit.storageAt d.R.tc u (RowKept.startTy d) q = some S → d.R.tc.keyed S = false → i < Layout.slots →
       ∃ w m, v = .owned w ∧ fitsF d.R.tc m d.R.tc.word w [] = true := by
-    intro q S i eq st hi
+    intro q S i eq st dense hi
     have tq := (RowEdit.storage_facts st).1
     obtain ⟨R0, hR0⟩ := root_typed tq
     obtain ⟨T, Z, cov, whole, _⟩ := H.cover_at M bef ev hp ready noPart noState locs (T0 := R0)
@@ -809,19 +795,19 @@ theorem Here.value_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
     obtain ⟨w, rfl⟩ := owned
     obtain ⟨vq, hvq⟩ := EntriesTyped.get_owned_of_below (by simp) hv
     obtain ⟨m, hm⟩ := FitEdit.fit_down (RowEditAccess.lawful d) whole.1 (whole.address cq tq) tq cq hvq
-    obtain ⟨k, hk⟩ := word_fits (RowEditAccess.lawful d) st hi hvq hm hv
+    obtain ⟨k, hk⟩ := word_fits (RowEditAccess.lawful d) st dense hi hvq hm hv
     exact ⟨w, k, rfl, hk⟩
   by_cases last : ∃ i, p.steps.getLast? = some (.measure i)
   · obtain ⟨i, last⟩ := last
-    obtain ⟨q, S, eq, st⟩ := fresh_measure last fresh mem
+    obtain ⟨q, S, eq, st, dense⟩ := fresh_measure last fresh mem
     have hi := measure_bound last ty lay
     rw [measure_ty last ty]
-    exact atWord eq st hi
+    exact atWord eq st dense hi
   · rcases edit_placed edit (fun i h => last ⟨i, h⟩) ty with addr | ⟨eq, word⟩
     case inr =>
-      obtain ⟨q, i, S, here, hi, st⟩ := wordPos_iff.mp word
+      obtain ⟨q, i, S, here, hi, st, dense⟩ := wordPos_iff.mp word
       rw [eq]
-      exact atWord here st hi
+      exact atWord here st dense hi
     obtain ⟨R0, hR0⟩ := root_typed addr
     obtain ⟨T, Z, cov, whole, _⟩ := H.cover_at M bef ev hp ready noPart noState locs hR0
     exact whole.below cov addr hv

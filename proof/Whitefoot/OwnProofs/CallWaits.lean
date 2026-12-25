@@ -2013,11 +2013,11 @@ private theorem PlacedAt.of_word {tc : TypeCells Ty} {rt : Root → Option Ty} {
   by_cases const : ∃ c, q.root = .constant c
   · obtain ⟨c, root⟩ := const
     exact Or.inl ⟨there, fit, by simp [typedAt, root]⟩
-  obtain ⟨z, i, T, rfl, lt, base⟩ := wordPos_iff.mp word
+  obtain ⟨z, i, T, rfl, lt, base, dense⟩ := wordPos_iff.mp word
   obtain ⟨addr, plain, e, el⟩ := RowEdit.storage_facts base
   obtain ⟨v, value, _⟩ := copiedParent (q := z) (path := [i]) get (ov_covers_refl _)
   exact Or.inr ⟨_, rfl, there, fit, wordTyped_of_storage lt (EntriesTyped.typed_of_address addr ⟨_, value⟩)
-    (fun c root => const ⟨c, root⟩) plain (by simp [el])⟩
+    (fun c root => const ⟨c, root⟩) plain (by simp [el]) dense⟩
 
 omit [DecidableEq Ty] in
 /-- The parents of a place that exists hold values. -/
@@ -2189,17 +2189,17 @@ theorem CheckedCall.argumentRoots {G : TargetMap}
       subst ty
       obtain ⟨there, outer⟩ := (values q List.mem_cons_self).2 word
       refine PlacedAt.of_word word there ?_
-      obtain ⟨z, i, T, rfl, lt, base⟩ := wordPos_iff.mp word
+      obtain ⟨z, i, T, rfl, lt, base, dense⟩ := wordPos_iff.mp word
       have addr := (RowEdit.storage_facts base).1
       have ready : SlotsReady d.R.tc before (d.R.rootTy d.st.frames before) z := slotsReady_parent there
       cases constant : z.root.isConstant with
       | true =>
-        exact RowHeldFit.word_fit facts.cells base lt
+        exact RowHeldFit.word_fit facts.cells base dense lt
           (RowContext.constantTarget (d := d) cut facts.cells constant addr ready).1.fits
       | false =>
         by_cases out : outsideAct d.f.act z = true
         · exact outer out constant
-        · exact RowHeldFit.word_fit facts.cells base lt
+        · exact RowHeldFit.word_fit facts.cells base dense lt
             (h.localHolder (d := d) last callee cut initial output row good live facts
               passed mem valid hl chosen (q := z) List.mem_cons_self rfl addr out ready)
 
@@ -3482,12 +3482,12 @@ theorem RowContext.passedReady (d : RowContext C P Ty)
     · obtain ⟨E, hole, cover⟩ := cov
       have rootE : q.root = E.root := (ov_covers_iff.mp cover).1
       obtain ⟨tE, typedE, fitE⟩ := entries E hole ((outsideAct_of_root rootE).symm.trans hout)
-      obtain ⟨z, i, T, rfl, lt, base⟩ := wordPos_iff.mp word
+      obtain ⟨z, i, T, rfl, lt, base, dense⟩ := wordPos_iff.mp word
       have addrZ := (RowEdit.storage_facts base).1
       rcases cover_one cover with over | same
       · have addrE := RowHeldFit.address_of_placed (fun c eq => ncq c (rootE.trans eq)) typedE addrZ over
         have full := TargetAt.of_fit bound addrE fitE
-        exact RowHeldFit.word_fit law base lt
+        exact RowHeldFit.word_fit law base dense lt
           (full.follow law addrE over addrZ (slotsReady_parent present)).1.fits
       · subst same
         rcases Bool.or_eq_true_iff.mp typedE with typed | isWord

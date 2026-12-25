@@ -115,7 +115,7 @@ private theorem subscriptOf_slot_inj (t : T) {h c i k : Nat} (hi : i < c) (hk : 
 /-- The fixtures' cells are lawful [TYPE-12]. -/
 theorem cells_lawful : LawfulCells cells := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, by decide,
-    fun t _ => ⟨subscriptOf_injective t, row_segmented t⟩⟩
+    fun t _ => ⟨subscriptOf_injective t, row_segmented t⟩, fun _ => rfl⟩
   · intro t _ h c n hn i k hi hk heq
     exact subscriptOf_slot_inj t (by omega) (by omega) heq
   · intro t _ h c

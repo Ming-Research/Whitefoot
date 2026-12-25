@@ -230,7 +230,7 @@ private theorem entry_selWord {tc : TypeCells Ty} {s : Store} {rt : Root → Opt
 theorem word_of_occupied {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q : Place}
     (word : RowEdit.wordPos tc s rt q = true) (occ : ∃ v, s.get? q = some (.owned v)) :
     wordTyped tc s rt tc.word q = true := by
-  obtain ⟨z, i, t, rfl, lt, base⟩ := wordPos_iff.mp word
+  obtain ⟨z, i, t, rfl, lt, base, dense⟩ := wordPos_iff.mp word
   obtain ⟨addr, plain, e, el⟩ := RowEdit.storage_facts base
   obtain ⟨v, here⟩ := occ
   have above : ∃ w, s.get? z = some (.owned w) := get_owned_of_below (by simp) here
@@ -239,7 +239,7 @@ theorem word_of_occupied {tc : TypeCells Ty} {s : Store} {rt : Root → Option T
   have eq : (⟨z.root, []⟩ : Place).below z.path = z := by cases z; simp [Place.below]
   have walk := route_walk z.path ⟨z.root, []⟩ T t route (by rw [eq]; exact above)
   exact wordTyped_iff.mpr ⟨z, i, T, t, rfl, lt, rfl, root, by rw [RowKept.walk_root]; exact walk,
-    plain, by simp [el]⟩
+    plain, by simp [el], dense⟩
 
 /-- A prepared temporary of a reference parameter whose selection is one the
 parameter may receive is typed, its fit giving the values on the way. -/

@@ -161,7 +161,7 @@ theorem above_parts (law : LawfulCells tc) {a q w : Place} {U T : Ty} (fit : hol
       · exact ⟨_, get_part value (i := Layout.slots) rfl, rfl⟩
       · contradiction
     · rw [ite_eq_right keyed] at slots
-      have slots := (Bool.and_eq_true_iff.mp slots).2
+      have slots := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp slots).2).1
       split at slots
       · exact ⟨_, get_part value (i := Layout.slots) rfl, rfl⟩
       · contradiction

@@ -1,4 +1,5 @@
 import Whitefoot.Value
+import Whitefoot.Scalars
 import Whitefoot.Sparse
 import Whitefoot.Prelude.Maps
 import Whitefoot.Prelude.MapRows

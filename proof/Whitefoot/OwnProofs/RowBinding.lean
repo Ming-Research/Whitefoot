@@ -2096,7 +2096,7 @@ private theorem selection_roots_typed {tc : TypeCells Ty} {s : Store} {rt : Root
       cases h : rt p.root with
       | none => simp [h] at typed
       | some _ => rfl
-    · obtain ⟨z, i, u, rfl, _, base⟩ := wordPos_iff.mp word
+    · obtain ⟨z, i, u, rfl, _, base, _⟩ := wordPos_iff.mp word
       have typed := (RowEdit.storage_facts base).1
       unfold RowEdit.addressTy at typed
       show (rt z.root).isSome = true

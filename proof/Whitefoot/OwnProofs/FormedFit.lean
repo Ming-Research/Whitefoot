@@ -157,9 +157,9 @@ theorem slot_exists (law : LawfulCells tc) {q : Place} {t : Ty} {L : List Place}
   obtain ⟨v, hg, hf⟩ := holdsFit_get fit no
   simp only [fitsF, no, Bool.false_eq_true, ↓reduceIte] at hf
   cases v with
-  | int _ _ _ => have f : tc.primitive t = true := hf; simp [f] at np
-  | float _ _ => have f : tc.primitive t = true := hf; simp [f] at np
-  | unit => have f : tc.primitive t = true := hf; simp [f] at np
+  | int _ _ _ => have f : tc.primitive t = true := (Bool.and_eq_true_iff.mp hf).1; simp [f] at np
+  | float _ _ => have f : tc.primitive t = true := (Bool.and_eq_true_iff.mp hf).1; simp [f] at np
+  | unit => have f : tc.primitive t = true := (Bool.and_eq_true_iff.mp hf).1; simp [f] at np
   | handle _ => have f : tc.handle t = true := hf; simp [f] at np
   | keyed _ => cases (show false = true from hf)
   | agg heap tag parts =>
@@ -344,7 +344,7 @@ theorem next (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place} (aga
     obtain ⟨known, good⟩ := start r
     refine ⟨known, ⟨fun u tu => ?_, fun word => ?_, .inr filled⟩⟩
     rotate_left
-    · obtain ⟨z', _, t', same, _, base⟩ := wordPos_iff.mp word
+    · obtain ⟨z', _, t', same, _, base, _⟩ := wordPos_iff.mp word
       obtain ⟨rfl, _⟩ := below_one_inj same
       obtain ⟨ta', _, e, el'⟩ := RowEdit.storage_facts base
       rw [ta] at ta'
@@ -361,21 +361,22 @@ theorem next (law : LawfulCells tc) {r0 : Root} {R : Prop} {K : List Place} (aga
     · rw [RowEdit.component_untyped i base] at tu
       cases tu
     · -- the boundaries of a run of segments are no descriptor word
-      have lt : i < Layout.slots := by
-        obtain ⟨_, _, _, same, lt, _⟩ := wordPos_iff.mp word
-        obtain ⟨_, eq⟩ := below_one_inj same
-        rw [eq]
-        exact lt
+      obtain ⟨lt, dense⟩ : i < Layout.slots ∧ tc.keyed t = false := by
+        obtain ⟨_, _, _, same, lt, at', dense⟩ := wordPos_iff.mp word
+        obtain ⟨rfl, rfl⟩ := below_one_inj same
+        rw [base] at at'
+        cases at'
+        exact ⟨lt, dense⟩
       have ta := (RowEdit.storage_facts base).1
       obtain ⟨pq, fit⟩ := good.part t ta
       obtain ⟨L, _, no, fit'⟩ := clear (again known) r pq good.occ ta fit
-      obtain ⟨_, _, _, _, hg, inside, _⟩ := word_value law base lt fit' no
-      exact ⟨child_exists pq hg inside, word_fit law base lt fit⟩
+      obtain ⟨_, _, _, _, hg, inside, _⟩ := word_value law base dense lt fit' no
+      exact ⟨child_exists pq hg inside, word_fit law base dense lt fit⟩
   · have r : q.root = r0 := hr
     obtain ⟨known, good⟩ := start r
     refine ⟨known, ⟨fun u tu => ?_, fun word => ?_, .inr filled⟩⟩
     rotate_left
-    · obtain ⟨z', _, t', same, _, inner⟩ := wordPos_iff.mp word
+    · obtain ⟨z', _, t', same, _, inner, _⟩ := wordPos_iff.mp word
       rw [below_two] at same
       obtain ⟨rfl, _⟩ := below_one_inj same
       have ta' := (RowEdit.storage_facts inner).1

@@ -164,6 +164,7 @@ def hcells : TypeCells T where
   segmented t := (hrow t).segmented
   handle t := (hrow t).handle
   primitive t := (hrow t).primitive
+  scalar := scalarOf
   releaseAction t := (hrow t).releaseAction
   word := "u64"
 

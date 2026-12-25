@@ -1,4 +1,5 @@
 import Whitefoot.Statements
+import Whitefoot.Scalars
 
 /-!
 # The cells of the type property table that chapter 7 reads (TYPE-12)
@@ -79,6 +80,10 @@ structure TypeCells (Ty : Type) where
   segmented : Ty → Bool
   handle : Ty → Bool
   primitive : Ty → Bool
+  /-- Whether a scalar is a value of a primitive type: an integer of its
+  width, signedness and range, a float of its format, or `unit` [TYPE-1]. It
+  has no default, so a table cannot leave the check out. -/
+  scalar : Ty → Owned → Bool
   releaseAction : Ty → Bool
   word : Ty
   state : Ty → Option Ty := fun _ => none
@@ -107,10 +112,10 @@ theorem TypeCells.declaredNodrop_excludes_drop {Ty : Type} (tc : TypeCells Ty) (
   cases tc.dropStatus t <;> decide
 
 /-- Whether a storage of type `t` has part `i` beside its slots: a descriptor
-word, or the boundaries of a run of segments [OP-13], which a map's storage
-never has. -/
+word, or the boundaries of a run of segments [OP-13]. A map's storage has
+none: its row gives it no measure [TYPE-12]. -/
 def TypeCells.partBeside {Ty : Type} (tc : TypeCells Ty) (t : Ty) (i : Nat) : Bool :=
-  decide (i < Layout.slots) || (tc.segmented t && !tc.keyed t && i == Layout.bounds)
+  !tc.keyed t && (decide (i < Layout.slots) || (tc.segmented t && i == Layout.bounds))
 
 /-- The element total of a run of segments: its `cap` word, part 1, which
 counts the elements of its run apart from the segment count its `len` holds

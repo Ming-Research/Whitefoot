@@ -140,14 +140,14 @@ theorem component_untyped {rt : Root → Option Ty} {q : Place} {t : Ty} (i : Na
 /-- A descriptor word is no part of a type. -/
 theorem wordPos_untyped {rt : Root → Option Ty} {q : Place} (word : wordPos tc s rt q = true) :
     addressTy tc s rt q = none := by
-  obtain ⟨z, i, t, rfl, _, base⟩ := wordPos_iff.mp word
+  obtain ⟨z, i, t, rfl, _, base, _⟩ := wordPos_iff.mp word
   exact component_untyped i base
 
 /-- A slot of a storage is no descriptor word. -/
 theorem wordPos_slot {rt : Root → Option Ty} {q : Place} {t : Ty} (base : storageAt tc s rt q = some t)
     (i k : Nat) : wordPos tc s rt (q.below [i, k]) = false := by
   refine Bool.eq_false_iff.mpr fun word => ?_
-  obtain ⟨z, j, u, eq, _, inner⟩ := wordPos_iff.mp word
+  obtain ⟨z, j, u, eq, _, inner, _⟩ := wordPos_iff.mp word
   rw [below_two] at eq
   obtain ⟨rfl, _⟩ := below_one_inj eq
   have ty := (storage_facts inner).1
@@ -158,7 +158,7 @@ theorem wordPos_slot {rt : Root → Option Ty} {q : Place} {t : Ty} (base : stor
 theorem wordPos_field {rt : Root → Option Ty} {q : Place} {t : Ty} (ty : addressTy tc s rt q = some t)
     (el : tc.elem t = none) (i : Nat) : wordPos tc s rt (q.below [i]) = false := by
   refine Bool.eq_false_iff.mpr fun word => ?_
-  obtain ⟨z, j, u, eq, _, inner⟩ := wordPos_iff.mp word
+  obtain ⟨z, j, u, eq, _, inner, _⟩ := wordPos_iff.mp word
   obtain ⟨rfl, _⟩ := below_one_inj eq
   obtain ⟨ty', _, e, el'⟩ := storage_facts inner
   obtain rfl := Option.some.inj (ty.symm.trans ty')

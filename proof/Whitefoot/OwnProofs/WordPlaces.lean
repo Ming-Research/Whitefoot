@@ -54,7 +54,8 @@ private theorem last_step {i : Nat} (h : q.path.getLast? = some i) :
 
 /-- A word position is `len`, `cap` or `head` of a storage. -/
 theorem wordPos_iff : RowEdit.wordPos tc s rt q = true ↔
-    ∃ z i t, q = Place.below z [i] ∧ i < Layout.slots ∧ RowEdit.storageAt tc s rt z = some t := by
+    ∃ z i t, q = Place.below z [i] ∧ i < Layout.slots ∧ RowEdit.storageAt tc s rt z = some t ∧
+      tc.keyed t = false := by
   constructor
   · intro h
     unfold RowEdit.wordPos at h
@@ -64,10 +65,10 @@ theorem wordPos_iff : RowEdit.wordPos tc s rt q = true ↔
     | some i =>
       obtain ⟨lt, base⟩ := h
       simp only [last, Option.any_some, decide_eq_true_eq] at lt
-      obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp base
-      exact ⟨_, i, t, last_step last, lt, ht⟩
-  · rintro ⟨⟨r, path⟩, i, t, rfl, lt, base⟩
-    simp [RowEdit.wordPos, Place.below, lt, base]
+      obtain ⟨t, ht, dense⟩ := Option.any_eq_true.mp base
+      exact ⟨_, i, t, last_step last, lt, ht, by simpa using dense⟩
+  · rintro ⟨⟨r, path⟩, i, t, rfl, lt, base, dense⟩
+    simp [RowEdit.wordPos, Place.below, lt, base, dense]
 
 variable [DecidableEq Ty] {want : Ty}
 
@@ -96,7 +97,7 @@ theorem placed_of_source {b : Body Ty} {p : RPlace Ty} {sel : Sel}
 theorem wordTyped_iff : wordTyped tc s rt want q = true ↔
     ∃ z i T t, q = Place.below z [i] ∧ i < Layout.slots ∧ want = tc.word ∧ rt z.root = some T ∧
       typeUnder tc s T ⟨z.root, []⟩ z = some t ∧ (tc.primitive t || tc.handle t) = false ∧
-        (tc.elem t).isSome = true := by
+        (tc.elem t).isSome = true ∧ tc.keyed t = false := by
   constructor
   · intro h
     unfold wordTyped at h
@@ -114,27 +115,28 @@ theorem wordTyped_iff : wordTyped tc s rt want q = true ↔
         | none => simp [under] at base
         | some t =>
           simp only [under, Option.any_some, Bool.and_eq_true, Bool.not_eq_true'] at base
-          exact ⟨_, i, T, t, last_step last, lt, by simpa using word, root, under, base.1, base.2⟩
-  · rintro ⟨⟨r, path⟩, i, T, t, rfl, lt, rfl, root, under, plain, elem⟩
+          exact ⟨_, i, T, t, last_step last, lt, by simpa using word, root, under, base.1.1, base.1.2, base.2⟩
+  · rintro ⟨⟨r, path⟩, i, T, t, rfl, lt, rfl, root, under, plain, elem, dense⟩
     simp only [wordTyped, Place.below, List.getLast?_append, List.getLast?_singleton, Option.some_or,
       Option.any_some, List.dropLast_concat, lt, decide_true, beq_self_eq_true, Bool.and_self,
       Bool.true_and]
-    simp only [root, Option.any_some, under, plain, elem, Bool.not_false, Bool.and_self]
+    simp only [root, Option.any_some, under, plain, elem, dense, Bool.not_false, Bool.and_self]
 
 /-- The storage of a word is a typed position. -/
 theorem wordTyped_storage (h : wordTyped tc s rt want q = true) :
     ∃ z i t, q = Place.below z [i] ∧ i < Layout.slots ∧ want = tc.word ∧ typedAt tc s rt t z = true ∧
-      (rt z.root).isSome = true ∧ (tc.primitive t || tc.handle t) = false ∧ (tc.elem t).isSome = true := by
-  obtain ⟨z, i, T, t, eq, lt, word, root, under, plain, elem⟩ := wordTyped_iff.mp h
-  refine ⟨z, i, t, eq, lt, word, ?_, by simp [root], plain, elem⟩
+      (rt z.root).isSome = true ∧ (tc.primitive t || tc.handle t) = false ∧ (tc.elem t).isSome = true ∧
+        tc.keyed t = false := by
+  obtain ⟨z, i, T, t, eq, lt, word, root, under, plain, elem, dense⟩ := wordTyped_iff.mp h
+  refine ⟨z, i, t, eq, lt, word, ?_, by simp [root], plain, elem, dense⟩
   unfold typedAt
   cases r : z.root <;> simp only <;> rw [r] at root under <;> simp only [root, under, beq_self_eq_true]
 
 /-- A typed storage has its words. -/
 theorem wordTyped_of_storage {z : Place} {i : Nat} {t : Ty} (lt : i < Layout.slots)
     (typed : typedAt tc s rt t z = true) (nc : ∀ c, z.root ≠ .constant c)
-    (plain : (tc.primitive t || tc.handle t) = false) (elem : (tc.elem t).isSome = true) :
-    wordTyped tc s rt tc.word (z.below [i]) = true := by
+    (plain : (tc.primitive t || tc.handle t) = false) (elem : (tc.elem t).isSome = true)
+    (dense : tc.keyed t = false) : wordTyped tc s rt tc.word (z.below [i]) = true := by
   have here : ∃ T, rt z.root = some T ∧ typeUnder tc s T ⟨z.root, []⟩ z = some t := by
     unfold typedAt at typed
     cases r : z.root with
@@ -146,7 +148,7 @@ theorem wordTyped_of_storage {z : Place} {i : Nat} {t : Ty} (lt : i < Layout.slo
       · exact ⟨_, by assumption, by simpa using typed⟩
       · cases typed
   obtain ⟨T, root, under⟩ := here
-  exact wordTyped_iff.mpr ⟨z, i, T, t, rfl, lt, rfl, root, under, plain, elem⟩
+  exact wordTyped_iff.mpr ⟨z, i, T, t, rfl, lt, rfl, root, under, plain, elem, dense⟩
 
 /-- Where a word lies depends on its root's type and value only. -/
 theorem wordTyped_congr (root : rt' q.root = rt q.root) (value : u.get? ⟨q.root, []⟩ = s.get? ⟨q.root, []⟩) :
@@ -182,7 +184,7 @@ theorem Placed.rooted (h : Placed tc s rt q) : ∃ T, rt q.root = some T := by
     exact ⟨T, eq⟩
   rcases h with ⟨t, ty⟩ | word
   · exact root ty
-  · obtain ⟨z, i, t, rfl, _, base⟩ := wordPos_iff.mp word
+  · obtain ⟨z, i, t, rfl, _, base, _⟩ := wordPos_iff.mp word
     unfold storageAt at base
     obtain ⟨u, ty, _⟩ := Option.bind_eq_some_iff.mp base
     exact root (z := z) ty

@@ -165,33 +165,22 @@ theorem word_there {q : Place} {S : Ty} {i : Nat} (good : FormedFit.Good tc s rt
     · exact ⟨w2, rfl⟩
   simp only [TypeCells.partBeside, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq,
     Bool.not_eq_true', beq_iff_eq] at beside
+  obtain ⟨hk, beside⟩ := beside
   have part : ∃ w, ps.get? i = some (some w) := by
     simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
       Bool.and_eq_true, he] at hf
     have body := hf.2
-    cases hk : tc.keyed S with
-    | true =>
-      have lt : i < Layout.slots := by
-        rcases beside with lt | ⟨⟨_, no⟩, _⟩
-        · exact lt
-        · rw [hk] at no
-          cases no
-      simp only [hk, ↓reduceIte] at body
-      split at body
-      · exact early lt
-      · cases body
-    | false =>
-      simp only [hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at body
-      have shape := body.1
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rest, eq⟩ := window_form shape
-      cases eq
-      rcases beside with lt | ⟨⟨seg, _⟩, rfl⟩
-      · exact early lt
-      · obtain ⟨⟨_, _, after⟩, _⟩ := window_iff.mp shape
-        cases rest with
-        | nil => simp [afterSlots, seg] at after
-        | vacant r => simp [afterSlots] at after
-        | full b r => exact ⟨b, rfl⟩
+    simp only [hk, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at body
+    have shape := body.1
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, rest, eq⟩ := window_form shape
+    cases eq
+    rcases beside with lt | ⟨seg, rfl⟩
+    · exact early lt
+    · obtain ⟨⟨_, _, after⟩, _⟩ := window_iff.mp shape
+      cases rest with
+      | nil => simp [afterSlots, seg] at after
+      | vacant r => simp [afterSlots] at after
+      | full b r => exact ⟨b, rfl⟩
   obtain ⟨w, hw⟩ := part
   refine ⟨FormedFit.child_exists pq hg (StateProof.get?_lt _ _ _ hw), ?_⟩
   simp [Store.holds, RowHeldFit.get_part hg hw]

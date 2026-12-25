@@ -402,7 +402,7 @@ theorem primitive_no_placed {tc : TypeCells Ty} {s : Store} {rt : Root → Optio
     machineRel.properPrefix a q = false := by
   rcases hq with ⟨tq, hq⟩ | word
   · exact primitive_no_proper prim ha hq
-  obtain ⟨z, i, u, rfl, _, base⟩ := wordPos_iff.mp word
+  obtain ⟨z, i, u, rfl, _, base, _⟩ := wordPos_iff.mp word
   cases hpp : machineRel.properPrefix a (z.below [i]) with
   | false => rfl
   | true =>
