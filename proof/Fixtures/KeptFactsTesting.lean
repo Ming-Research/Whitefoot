@@ -110,11 +110,14 @@ def afterFork : St := callContinuation stSetting forked (call "bump" "p" "re" .p
 #guard !derived afterFork (.rel (eq (lo (at_ "ws" "i")) (lit 6)))
 
 /-- `let r = &ws[i]; loop invariant ws[j].lo == 6, ws[i].lo == 6 { bump(p: r); }`:
-a header version lies between. The second invariant is not kept by the body. -/
+a header version lies between. The second invariant is not kept by the body. The
+bounds are invariants too, since a header version's length is one of its own
+here (#1939). -/
 def head : St := header stSetting ObligationProblem.derives before
   { name := "L", writes := [("ws", { path := [.index "*", .field "lo"] })],
     invariants := [.rel "other" (eq (lo (at_ "ws" "j")) (lit 6)), .rel "own" (eq (lo (at_ "ws" "i")) (lit 6)),
-      .rel "field" (eq (hi (at_ "ws" "i")) (lit 7))] }
+      .rel "field" (eq (hi (at_ "ws" "i")) (lit 7)), .rel "i" (lt (n "i") (len (n "ws"))),
+      .rel "j" (lt (n "j") (len (n "ws")))] }
 #guard derived head (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
 def inLoop : St := callContinuation stSetting head (call "bump" "p" "re" .pair)
 #guard derived inLoop (.rel (eq (lo (at_ "ws" "j")) (lit 6)))
