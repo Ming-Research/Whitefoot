@@ -382,7 +382,7 @@ outside FN-1 4e589a0bf2f241b6 a function parameter's formation is FN-3's and an 
 outside FN-1 6364ccf9f49254e0 the visibility of a signature is TYPE-6's table (part L3)
 outside FN-1 7f0caa5ccc3add6e a reference used where its referent's value is required is TYPE-7's (part L3), a returned reference REF-3's (part L4)
 outside FN-7 53e87809fe712882 Rejection: none. states no behavior of the machine
-outside EFF-1 b4724801160b5d71 a source that derives no tree is refused by the derivation, whose grammar chapter 4's part judges (part L2); this line only attributes that rejection
+outside EFF-1 0da98fa2f389cbda a source that derives no tree is refused by the derivation, whose grammar chapter 4's part judges (part L2); this line only attributes that rejection
 outside EFF-2 9ae29c646d01beeb where a write is admitted is SET-1's (part L4); an effect path grants no permission
 outside EFF-3 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside EFF-5 c69a4722f43c6bb7 the invalidation of live references by a call's substituted writes is REF-2's (part L4)
@@ -742,7 +742,7 @@ outside PRE-2 46428818683f9738 declaration text of a host module's interface rec
 outside PRE-2 26f265e9db56de0f declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 b64ba94abc518da6 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 e00a74813e424319 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
-outside PRE-2 c532e4cc90abde51 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 1cad302bcc741a67 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 95a5611bd0030970 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 11b5d0f1bcae4855 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 6e36e829657d67b4 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
@@ -989,10 +989,10 @@ outside PRE-2 78a151c1b89a836c declaration text of a host module's interface rec
 outside PRE-2 a48c16cc8ca7b98d declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 7fb8cf50b4be4019 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 dfe4cc341c6c9462 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
-outside PRE-2 0a1d329930f7064e declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 2ab8f8dbdc7159d2 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 12b846c23124e734 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 1ac57fd0c7d0b863 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
-outside PRE-2 bdfc7eb4025deb35 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
+outside PRE-2 4e7dd3ea482a836f declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 2c679a2d382250c5 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 2cdfbec178c56117 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)
 outside PRE-2 9fcd74291f068cb4 declaration text of a host module's interface record, read by the grammar, type and module rules of parts L2, L3 and L13; the owner chose the host call layer alone (pre2-coverage, option 1)

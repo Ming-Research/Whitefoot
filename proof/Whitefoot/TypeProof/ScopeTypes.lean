@@ -2051,9 +2051,7 @@ theorem placements (decides : PlacementDecides) (decls : Declarations inv) {sc :
   refine ⟨v, ((decides inv decls).2 u q.site v.1).mp ?_⟩
   cases e : (placeSumIn inv (placeSummaries inv) u q.site).refused with
   | none => simp [decidePlacement, placeSumAt, e]
-  | some w =>
-    obtain ⟨x, site⟩ := w
-    simp [judgeType9, judgeType9In, firstReject, eq, e, Verdict.toRejection] at ok
+  | some w => simp [judgeType9, judgeType9In, firstReject, eq, misplacedIn, e, Verdict.toRejection] at ok
 
 /-! ## The two parameter numberings -/
 
