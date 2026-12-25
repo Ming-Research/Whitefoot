@@ -15,13 +15,14 @@ program (a corpus case, or `firn`, `halo`, `snowghost` at the commits
 `.github/measure-programs.pin` names), its file where it has several, the
 function, the difference, the line of each statement (of a run, its first) and
 the cause. Rows equal in all of these are other instances or other places on one
-line. The counts below are of CI run 51759360236 with main at `8d1aee757` and the
-rules of #1972 (last section); the rows leave out a corpus judgment
-repeated for another instance, so the corpus counts are a little larger.
+line. The counts below have the rules of #1972 (last section): the corpus's are of
+CI run 51770267986 with main at `f7ebb7c35`, the programs' of run 51759360236 with
+main at `8d1aee757`. The rows leave out a corpus judgment repeated for another
+instance, so the corpus counts are a little larger.
 
 | | Both grant | Only the active | Only the new |
 |---|---:|---:|---:|
-| Corpus, pairs | 3,667 | 5 | 391 |
+| Corpus, pairs | 3,684 | 5 | 393 |
 | Corpus, loops | 195 | 2 | 38 |
 | Firn, pairs | 6,408 | 2 | 716 |
 | Firn, loops | 43 | 0 | 25 |
@@ -34,7 +35,7 @@ A run is counted where it is not inside one run of the other checker:
 
 | | Active's runs inside | Active's not inside | New's inside | New's not inside |
 |---|---:|---:|---:|---:|
-| Corpus | 2,537 | 39 | 2,490 | 339 |
+| Corpus | 2,552 | 39 | 2,505 | 341 |
 | Firn | 3,935 | 33 | 3,831 | 589 |
 | Halo | 1,805 | 10 | 1,752 | 262 |
 | Snowghost | 6,960 | 52 | 6,756 | 952 |
@@ -308,13 +309,14 @@ pairs and one loop of Snowghost and none of Halo. The loops are
 counter in a row, and every other pair has a local `invariant` as a member or
 inside one. No pair or loop it granted there is lost. The changes are the
 same against main at `d044fed1f`, whose derivation tries cases two deep (run
-51741955630), and at `8d1aee757` (run 51759360236). That last main refuses 15 more
+51741955630), at `8d1aee757` (run 51759360236) and, for the corpus, at `f7ebb7c35`
+(run 51770267986). Main refuses since `8d1aee757` 15 more
 pairs of the corpus, all inside atomic statements with several targets: two
 targets may name one object [SHARE-2], so a write through one may reach the other's
 state. Two updates by one row through two targets stay granted, for they
 accumulate one cell if the objects are one. Neighbouring statements that both
-execute are the row "local" of the table above, with four more in Firn and, since
-those refusals, 4,227 in the corpus where the active checker has 3,312.
+execute are the row "local" of the table above, with four more in Firn and, at
+`f7ebb7c35`, 4,244 in the corpus where the active checker has 3,327.
 
 ## Reproduce
 

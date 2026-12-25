@@ -86,6 +86,10 @@ eff5-pos-contract-nested-index-separate.wf		caller	pair: active refused, new gra
 eff5-pos-contract-nested-index-separate.wf		caller	run of 2: new, in none of the other's	16	active: RestsOnFirst
 eff5-pos-contract-range-invariant-separate.wf		caller	pair: active refused, new granted	15-16	active: RestsOnFirst
 eff5-pos-contract-range-invariant-separate.wf		caller	run of 2: new, in none of the other's	15	active: RestsOnFirst
+eff5-pos-contract-read-at-a-field-beside-a-written-field.wf		outer	pair: active refused, new granted	18-19	active: Footprint
+eff5-pos-contract-read-at-a-field-beside-a-written-field.wf		outer	run of 2: new, in none of the other's	18	active: Footprint
+eff5-pos-contract-read-the-row-names.wf		outer	pair: active refused, new granted	15-16	active: Footprint
+eff5-pos-contract-read-the-row-names.wf		outer	run of 2: new, in none of the other's	15	active: Footprint
 eff5-pos-contract-row-index-length-one-argument.wf		touch	pair: active refused, new granted	9-10	active: Footprint
 eff5-pos-contract-row-index-length-one-argument.wf		touch	run of 2: new, in none of the other's	9	active: Footprint
 eff5-pos-index-endpoint-substitution.wf		main	pair: active refused, new granted	16-17	active: RestsOnFirst
