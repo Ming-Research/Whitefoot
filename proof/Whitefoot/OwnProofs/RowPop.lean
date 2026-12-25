@@ -112,9 +112,8 @@ theorem window_noProper (k : d.toRowRun.TakeAccesses pre p dest s prior)
     · rw [RowEditAccess.word_apart storage (Nat.ne_of_lt hi) addr] at covers
       contradiction
     · obtain ⟨c, ws, u, rfl, path, base'⟩ := wordPos_iff.mp isWord
-      obtain ⟨at', step⟩ := RowEdit.storage_word storage hi
-      rcases RowEdit.word_over path base' (.inr (wordPos_iff.mpr ⟨_, _, _, rfl, step, at'⟩)) covers with above | same
-      · rw [RowEditAccess.word_apart storage (Nat.ne_of_lt hi) base'] at above
+      rcases cover_one covers with above | same
+      · rw [RowEditAccess.path_apart path base' (RowEdit.storage_facts storage).1] at above
         contradiction
       · exact word ⟨i, hi, by rw [same]⟩
   | elems b es =>

@@ -373,9 +373,13 @@ private def beginReport (l : Lowered) (p : Pt) :
      some (true, true, false, ["function 0 node 6: creation type"],
        [("RowLastBinding", "function 0 node 6: v"), ("RowBoundarySelected", "function 0 node 6: v")])])
 
+/-- The fixtures' cells with the values of `u64` at every primitive type, so
+that a value cannot tell `u8` from `u64` and only the declarations can. -/
+private def oneScalarCells : TypeCells T := { cells with scalar := fun _ => cells.scalar "u64" }
+
 /-- Compare the state check alone with the whole walk's check at the
-second begin. Keep the creation of a word fixed. Both scalar types fit
-the stored integer and have the same empty walk. -/
+second begin. Keep the creation of a word fixed. Under `oneScalarCells` both
+scalar types fit the stored integer and have the same empty walk. -/
 private def declarationInputs : Option (List (Bool × Bool)) := do
   let l := stateReopen false
   let (m, f, .ok s _ (.atomicBegin o _ _)) ← OwnCounter.stepAt l (0, 6) | none
@@ -385,10 +389,11 @@ private def declarationInputs : Option (List (Bool × Bool)) := do
   let .owned v ← s.root? (.state o) | none
   let q : Place := ⟨.state o, []⟩
   guard (key == o && ["v", "earlier"].all (fun x => s.root? (.binding f.act x) == some (.ref q)) &&
-    ["u64", "u8"].all (fun t => fitsTy cells t v && (releaseWalk cells t v).isEmpty))
+    ["u64", "u8"].all (fun t => fitsTy oneScalarCells t v && (releaseWalk oneScalarCells t v).isEmpty))
   let check := fun (candidate : Lowered) (now : Machine Pt) =>
-    (strandStatesB candidate cells candidate.prog some now st &&
-      beginsTyped candidate cells candidate.prog some (createdAt ["u64"] now) now, realized candidate now)
+    (strandStatesB candidate oneScalarCells candidate.prog some now st &&
+      beginsTyped candidate oneScalarCells candidate.prog some (createdAt ["u64"] now) now,
+      realizedAt candidate oneScalarCells candidate.prog candidate.pr some Sym.own candidate.insOf now)
   let vary := fun (old handle binder : T) =>
     let locals := b.locals.map fun (x, t, mode) =>
       (x, if x == "earlier" then old else if x == "k" then handle else if x == "v" then binder else t, mode)

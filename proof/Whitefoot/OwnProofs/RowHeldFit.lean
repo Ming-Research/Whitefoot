@@ -640,9 +640,9 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
             exact absurd (RowKept.exempt hl (ov_covers_trans hcov
               (covers_app c [Layout.slots, j] tail))) ex
           cases v with
-          | int _ _ _ => have f : tc.primitive t = true := fit; simp [f] at np'
-          | float _ _ => have f : tc.primitive t = true := fit; simp [f] at np'
-          | unit => have f : tc.primitive t = true := fit; simp [f] at np'
+          | int _ _ _ => have f : tc.primitive t = true := (Bool.and_eq_true_iff.mp fit).1; simp [f] at np'
+          | float _ _ => have f : tc.primitive t = true := (Bool.and_eq_true_iff.mp fit).1; simp [f] at np'
+          | unit => have f : tc.primitive t = true := (Bool.and_eq_true_iff.mp fit).1; simp [f] at np'
           | handle _ => have f : tc.handle t = true := fit; simp [f] at np'
           | keyed _ => cases (show false = true from fit)
           | agg heap tag parts =>
@@ -671,7 +671,7 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
             · contradiction
           have hkey' : tc.keyed t = false := Bool.eq_false_iff.mpr hkey
           simp only [Bool.and_eq_true, el, hkey', Bool.false_eq_true, ↓reduceIte] at fit
-          obtain ⟨_, hw, hs⟩ := fit
+          obtain ⟨_, hw, hs, -⟩ := fit
           split at hs
           · rename_i a b cc sh st xs rest0
             obtain ⟨hp0, tag0, b1, s1, len, b2, s2, cap, b3, s3, head, sh0, st0, xs0, rest1, hv⟩ :=
@@ -1057,13 +1057,13 @@ theorem restore_core (law : LawfulCells tc)
         · contradiction
       have hkey' : tc.keyed t = false := Bool.eq_false_iff.mpr hkey
       simp only [el, hkey', Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at body ⊢
-      obtain ⟨hw, hs⟩ := body
+      obtain ⟨hw, hs, words⟩ := body
       split at hs
       · rename_i a b cc sh st xs rest0
         obtain ⟨hp0, tag0, b1, s1, len, b2, s2, cap, b3, s3, head, sh0, st0, xs0, rest1, hv⟩ :=
           window_form hw
         cases hv
-        refine ⟨?_, ?_⟩
+        refine ⟨?_, ?_, words⟩
         · rw [window_iff] at hw ⊢
           refine ⟨hw.1, fun j hj => ?_⟩
           have old := hw.2 j hj
@@ -1258,50 +1258,47 @@ theorem word_at (law : LawfulCells tc) {t : Ty} {ws : Path} (word : wordPath tc 
   obtain ⟨plain, path⟩ := wordPath_shape word
   obtain ⟨np, nh⟩ := Bool.or_eq_false_iff.mp plain
   have prim : tc.primitive tc.word = true := law.word_primitive
-  have int : ∀ b sg x holes, fitsF tc 1 tc.word (.int b sg x) holes = true := by
-    intro b sg x holes
-    simp [fitsF, prim]
-  have unit : ∀ holes, fitsF tc 1 tc.word .unit holes = true := by
-    intro holes
-    simp [fitsF, prim]
+  have int : ∀ {b sg x}, tc.scalar tc.word (.int b sg x) = true →
+      ∀ holes, fitsF tc 1 tc.word (.int b sg x) holes = true := by
+    intro b sg x scalar holes
+    simp [fitsF, prim, scalar]
   cases n with
   | zero => simp [fitsF] at fits
   | succ n =>
   simp only [fitsF, no, Bool.false_eq_true, ↓reduceIte] at fits
   cases v with
-  | int _ _ _ => have f : tc.primitive t = true := fits; simp [f] at np
-  | float _ _ => have f : tc.primitive t = true := fits; simp [f] at np
-  | unit => have f : tc.primitive t = true := fits; simp [f] at np
+  | int _ _ _ => have f : tc.primitive t = true := (Bool.and_eq_true_iff.mp fits).1; simp [f] at np
+  | float _ _ => have f : tc.primitive t = true := (Bool.and_eq_true_iff.mp fits).1; simp [f] at np
+  | unit => have f : tc.primitive t = true := (Bool.and_eq_true_iff.mp fits).1; simp [f] at np
   | handle _ => have f : tc.handle t = true := fits; simp [f] at nh
   | keyed _ => cases (show false = true from fits)
   | agg heap tag parts =>
-    rcases path with ⟨i, rfl, ⟨⟨e, el⟩, lt⟩ | ⟨el, keys, fields, variants, lt⟩⟩ | ⟨j, e, rfl, el, keyed⟩
+    rcases path with ⟨i, rfl, ⟨⟨e, el, dense⟩, lt⟩ | ⟨el, keys, fields, variants, lt⟩⟩ | ⟨j, e, rfl, el, keyed, bound⟩
     · have three : i = 0 ∨ i = 1 ∨ i = 2 := by
         have : i < 3 := lt
         omega
-      by_cases keyed : tc.keyed t = true
-      · simp only [Bool.and_eq_true, el, keyed, ↓reduceIte] at fits
-        obtain ⟨_, body⟩ := fits
-        split at body
-        · rcases three with rfl | rfl | rfl <;>
-            first
-              | exact ⟨_, rfl, unit⟩
-              | exact ⟨_, rfl, int _ _ _⟩
-        · cases body
-      · simp only [Bool.and_eq_true, el, Bool.eq_false_iff.mpr keyed, Bool.false_eq_true, ↓reduceIte] at fits
-        obtain ⟨_, shaped, _⟩ := fits
-        obtain ⟨hp0, tag0, b1, s1, len, b2, s2, cap, b3, s3, head, sh, st, xs, rest, eq⟩ := window_form shaped
-        cases eq
-        rcases three with rfl | rfl | rfl <;> exact ⟨_, rfl, int _ _ _⟩
+      simp only [Bool.and_eq_true, el, dense, Bool.false_eq_true, ↓reduceIte] at fits
+      obtain ⟨_, shaped, _, words⟩ := fits
+      obtain ⟨hp0, tag0, b1, s1, len, b2, s2, cap, b3, s3, head, sh, st, xs, rest, eq⟩ := window_form shaped
+      cases eq
+      simp only [wordsFit, Bool.and_eq_true] at words
+      rcases three with rfl | rfl | rfl
+      · exact ⟨_, rfl, int words.1.1⟩
+      · exact ⟨_, rfl, int words.1.2⟩
+      · exact ⟨_, rfl, int words.2⟩
     · simp only [Bool.and_eq_true, el, keys, fields, variants, List.isEmpty_nil, Bool.and_self,
         ↓reduceIte] at fits
-      obtain ⟨_, _, _, _, eq⟩ := keySet_form fits.2.2
+      obtain ⟨_, _, keySet, words⟩ := fits
+      obtain ⟨_, _, _, _, eq⟩ := keySet_form keySet
       cases eq
-      rcases (by omega : i = 0 ∨ i = 1) with rfl | rfl <;> exact ⟨_, rfl, int _ _ _⟩
+      simp only [wordsFit, Bool.and_eq_true] at words
+      rcases (by omega : i = 0 ∨ i = 1) with rfl | rfl
+      · exact ⟨_, rfl, int words.1.1⟩
+      · exact ⟨_, rfl, int words.1.2⟩
     · simp only [Bool.and_eq_true, el, keyed, ↓reduceIte] at fits
       obtain ⟨_, body⟩ := fits
       split at body
-      · exact ⟨.int 64 false j, rfl, int _ _ _⟩
+      · exact ⟨.int 64 false j, rfl, number_fits law bound⟩
       · cases body
 
 /-- `word_at` at a place. -/
@@ -1355,7 +1352,7 @@ theorem word_fit_any (law : LawfulCells tc) {s : Store} {q : Place} {K : List Pl
   cases v with
   | agg | keyed => simp [prim] at fits
   | handle => simp [law.primitive_not_handle _ prim] at fits
-  | _ => simp [fitsF, prim]
+  | _ => simp [fitsF, prim, (Bool.and_eq_true_iff.mp fits).2]
 
 /-- A place of a valid reference's selection that lies in its activation is
 under a location rooted at the binding it lies in: a reference parameter's

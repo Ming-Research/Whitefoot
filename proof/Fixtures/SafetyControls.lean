@@ -36,7 +36,6 @@ open ReadyArrivalsProof
 
 /-- Chapter 9 reads no type here, since no function is given to it. -/
 local instance : TypeSys String where
-  values _ _ := True
   intRange _ := none
   variants _ := none
   resultParts _ := none
@@ -119,7 +118,7 @@ def reader (c : SourceCodeK)
   cells _ := secondCaseCells
   bodies _ := []
   answers _ _ _ _ := false
-  bodyTypes := inferInstance
+  bodyTypes _ := inferInstance
   Clause := Unit
   clauseReads := inferInstance
   functions _ := []

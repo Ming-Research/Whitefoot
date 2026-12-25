@@ -2,6 +2,8 @@ import Whitefoot.Safety
 import Whitefoot.StuckOwners
 import Whitefoot.CallStatements
 import Whitefoot.StopStatements
+import Whitefoot.TypingStatements
+import Whitefoot.EventReads
 import Whitefoot.StateStatements
 import Whitefoot.ViewsStatements
 
@@ -43,8 +45,10 @@ nodes each of chapter 7's is (`ViewMap`); the function whose overlapped
 members execute at each point and the one whose member ends there [WAIT-2];
 the values of the symbols each of the two judgments captured, at each frame;
 what the target of each loop-header summary is at each frame, in both views
-(`Loc.cover`); how a value of a type shows its variant; and the places each
-view of an overlap site stands for. -/
+(`Loc.cover`); how a value of a type shows its variant; the types typing gives
+what the rows form of their own, a literal, an operation's result and a
+construction (`SourceTypes`); and the places each view of an overlap site
+stands for. -/
 structure Witness (R : Reader) where
   nodeOf : SourcePt → Option (Nat × Nat)
   views : ViewMap
@@ -56,15 +60,18 @@ structure Witness (R : Reader) where
   variantOf : R.BodyTy → Owned → Option String
   okTag : Nat
   errTag : Nat
+  types : SourceTypes R.BodyTy
   denotes : Denotes R.OverlapPlace
 
-/-- Chapter 9's realization of the reader's layout under a witness. -/
+/-- Chapter 9's realization of the reader's layout under a witness. The
+operand a node dispatches on is the one the source's own rows evaluate. -/
 def Witness.realization {R : Reader} (w : Witness R) (src : SourceProgram) : Realization R.BodyTy SourcePt where
   site := (R.layout src).site
   entry := (R.layout src).entry
   supplied := (R.layout src).supplied
   inMember := w.inMember
   memberEnd := w.memberEnd
+  operand := sourceOperand (R.code src)
   states := R.nodeStates src
   val := w.callVal
   targets := w.targets
@@ -189,16 +196,16 @@ and the other chapters give (part L6).
   point of the code (#762): a point where a member executes carries its
   caller (`SourcePt.caller`), and the phase says where a member ends
   (`memberReturnPhase`).
-- `values` and `exact`: values are of their types and a type's values are
-  its integers and variants (part L3, #1879). -/
+- `cells`: the type cells, the types' integers, variants and results, and the
+  witness's reading of a variant and of the two tags agree
+  (`CellsMatchTypes`; #762). `actualCellsMatch` proves it of the cells read
+  from a program's declarations. -/
 structure CallPremises : Prop where
   realizes : RaceFreeRuns (R.code src) env →
     RealizesCalls (R.code src) env (R.functions src) (w.realization src)
   structural : ControlCellsStructural (R.code src) (R.functions src) (w.realization src)
   members : MembersRealized (R.code src) (R.functions src) (w.realization src)
-  values : RaceFreeRuns (R.code src) env →
-    ValuesWellTyped (R.code src) (R.functions src) (w.realization src) env
-  exact : TypeValuesExact (w.realization src)
+  cells : letI := R.bodyTypes src; CellsMatchTypes (R.cells src) w.variantOf w.okTag w.errTag
 
 /-! ## Chapters 8, 10 and 11 -/
 
@@ -312,9 +319,17 @@ structure ContextPremises : Prop where
 
 /-- What excludes the reasons that no statement about runs speaks of.
 
-- `form`: each row reads a tree of the grammar and names the resolver gave
-  (parts L2 and L13, #1879).
-- `typing`: each operand has its declared type (part L3, #1879).
+- `formed`: the source is one the grammar derives and chapter 4 places
+  (`SourceFormed`; parts L2 and L13, #762). `FormedRowsEnd` excludes the
+  reasons of a row's form from it.
+- `typed`: typing accepts each row over the kinds chapter 7's view gives its
+  accesses (`SourceTyped`; part L3, #762 of the source and #1225 of the
+  rows' parameters).
+- `references`: a reference variable holds a run of elements exactly where it
+  is declared to, and a map's selected entries exactly where it is declared to
+  hold these (`ReferencesKinded`; part L4, #1925). `EventReadsTyped` and
+  the ownership premises then give each read a value of such a kind
+  (`readsTyped_of`), and `TypedRowsEnd` excludes chapter 6's reasons.
 - `modeled`: the program reaches no row the construct table's code leaves
   out (`StopOwner.unmodeled`). It is false of an accepted program that uses
   one of those forms, and goes away as each row is written; no part excludes
@@ -324,8 +339,10 @@ structure ContextPremises : Prop where
   table (`Fixtures/StuckOwners.lean`); an operation or a forwarding outcome
   the reader supplies may give a text of its own (`RowParams`, #762). -/
 structure RowPremises : Prop where
-  form : StopsExcluded (R.code src) env .form
-  typing : RaceFreeRuns (R.code src) env → StopsExcluded (R.code src) env .typing
+  formed : SourceFormed (R.code src).base.params (R.code src).base.source
+  typed : SourceTyped w.types (R.code src) (R.cells src) (R.answers src) (R.bodies src) w.nodeOf
+    (R.functions src) (R.layout src).site
+  references : RaceFreeRuns (R.code src) env → ReferencesKinded (w.realized src env) w.types.runs
   modeled : StopsExcluded (R.code src) env .unmodeled
   named : ∀ (m : Machine SourcePt) (s : StrandId) (why : String),
     Reaches (R.code src) env (Machine.start (R.code src)) m →
@@ -338,6 +355,6 @@ structure ChapterPremises : Prop where
   calls : CallPremises w src env
   states : StatePremises (R := R) src env
   contexts : ContextPremises w src env
-  rows : RowPremises (R := R) src env
+  rows : RowPremises w src env
 
 end Kernel

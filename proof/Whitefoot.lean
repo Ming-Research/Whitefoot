@@ -1,4 +1,5 @@
 import Whitefoot.Value
+import Whitefoot.Scalars
 import Whitefoot.Sparse
 import Whitefoot.Prelude.Maps
 import Whitefoot.Prelude.MapRows
@@ -865,6 +866,9 @@ import Whitefoot.Host
 import Whitefoot.Realize
 import Whitefoot.Renaming
 import Whitefoot.CallStatements
+import Whitefoot.MatchProof
+import Whitefoot.CellTypes
+import Whitefoot.OpFit
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Completion
@@ -1140,6 +1144,12 @@ import Whitefoot.TypeProof.ConstNames
 import Whitefoot.StuckOwners
 import Whitefoot.Attempts
 import Whitefoot.StopStatements
+import Whitefoot.RowStops
+import Whitefoot.RowPoints
+import Whitefoot.TypingWalk
+import Whitefoot.TypingStatements
+import Whitefoot.EventReads
+import Whitefoot.TypingProof
 import Whitefoot.OwnProofs.AttemptsRealized
 import Whitefoot.OwnProofs.TransferArguments
 import Whitefoot.OwnProofs.RowPart
@@ -1163,6 +1173,7 @@ import Whitefoot.OwnProofs.ExchangeEvents
 import Whitefoot.OwnProofs.PopEvents
 import Whitefoot.OwnProofs.UpdateEvents
 import Whitefoot.OwnProofs.LaterAccesses
+import Whitefoot.OwnProofs.ReadsTyped
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops
 import Whitefoot.OwnProofs.ReadOnlyStrands
