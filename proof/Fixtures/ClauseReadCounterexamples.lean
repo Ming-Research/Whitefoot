@@ -18,6 +18,9 @@ what its statement needs to say so:
   was moved [OWN-17]. What a state then lacks is in `StateCounterexamples.ConsumedInvariant` and
   `StateCounterexamples.ConsumedHeader`: the obligations of the invariant are
   derived, and what it reads holds no value.
+- `Listing`: the premise that the body lists those reads. It fails of the body
+  that lists none.
+- `Counts`: the premise that a range's count is a `u64`.
 -/
 
 namespace ClauseReadCounterexamples
@@ -310,5 +313,77 @@ def ok (L : Lowered) : Bool := accepted cells L.pr L.prog && rules L == []
 #guard rules (listing afterCall 5 [{ place := via "r" }]) == [("REF-2", 5)]
 
 end InBody
+
+/-! ## The premise that a body lists the reads -/
+
+namespace Listing
+
+open Kernel StateCounter OwnFixture
+
+def start : SourcePt := { fn := "f", pos := [1] }
+def next : SourcePt := { fn := "f", pos := [3] }
+
+/-- The state in which the invariant is read names `r`. -/
+def named : Cx := { names := [("r", "r")] }
+
+/-- The read `r^` in `r^ == r^`. -/
+def through : ReadUse := ⟨[], "r", .deref (.name "r"), some false⟩
+
+/-- An edge that passes the invariant `r^ == r^` of `InBody.ended`. -/
+def edge : Arrive cx :=
+  { src := start, choice := none,
+    reads := [{ input := (SPt.of start, []),
+                clauses := [.rel (.cmp .eq (.deref (.name "r")) (.deref (.name "r")))] }] }
+
+def code : SrcCode cx := { table := [], nexts := [], order := [], arrivals := [((start, next), [edge])] }
+
+def nodeOf (p : SourcePt) : Option (Nat × Nat) := some (0, p.pos.headD 0)
+
+theorem fails_unlisted :
+    ¬ InvariantReadsListed code (fun _ => some named) [] nodeOf InBody.ended.prog := by
+  intro h
+  have at_ := (h.1 _ (List.mem_singleton.2 rfl) edge (List.mem_singleton.2 rfl)).1 0 _ rfl named rfl _
+    (List.mem_singleton.2 rfl) through (List.mem_cons_self) (by intro b hb; cases hb) "r" rfl (by intro e; cases e)
+  rcases at_ with ⟨i, j, b, node, hat, hb, hn, mem⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -⟩
+  · cases hat; cases hb; cases hn; cases mem
+  · cases hat; cases hb; cases hn; cases mem
+
+theorem holds_listed :
+    InvariantReadsListed code (fun _ => some named) [] nodeOf
+      (InBody.listing InBody.ended 3 [{ place := via "r" }]).prog := by
+  refine ⟨fun e he a ha => ?_, fun f hf => by cases hf⟩
+  obtain rfl := List.mem_singleton.1 he
+  obtain rfl := List.mem_singleton.1 ha
+  refine ⟨fun i r hr => ?_, fun r hr => by cases hr⟩
+  match i with
+  | i + 1 => cases hr
+  | 0 =>
+    cases hr
+    intro st hst s hs u hu _ x hx _
+    cases hst
+    obtain rfl := List.mem_singleton.1 hs
+    have hu' : u ∈ [through, through] := hu
+    have : u = through := by simpa using hu'
+    subst this
+    cases hx
+    exact Or.inl ⟨0, 3, _, _, rfl, rfl, rfl, List.mem_singleton.2 rfl⟩
+
+end Listing
+
+/-! ## The premise on the count of a range -/
+
+namespace Counts
+
+open Kernel
+
+/-- A range of as many elements as a length above `u64`'s values counts is
+excluded. -/
+theorem beyond_u64 (b : Place) (es : List Place) (n : Nat) (len : es.length = n) (big : 2 ^ 64 ≤ n) :
+    ¬ (Held.range b es).counted := by
+  intro h
+  have h' : es.length < 2 ^ 64 := h
+  omega
+
+end Counts
 
 end ClauseReadCounterexamples

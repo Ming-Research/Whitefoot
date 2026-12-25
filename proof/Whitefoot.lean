@@ -1075,6 +1075,7 @@ import Whitefoot.OwnProofs.ReleaseStops
 import Whitefoot.TargetLayout
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
+import Whitefoot.InvariantReads
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyProof
 import Whitefoot.ViewsProof.Overlap

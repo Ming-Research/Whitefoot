@@ -22,16 +22,6 @@ A passed range also has to have no more elements than a `u64` counts
 
 namespace Kernel
 
-/-- A range's element count is a `u64`. -/
-def Held.counted : Held → Prop
-  | .range _ es _ => es.length < 2 ^ 64
-  | _ => True
-
-/-- Every range a machine of the code's executions holds has a count that is a
-`u64`. -/
-def RangesCounted {C P : Type} [Code C P] (c : C) (env : Env) : Prop :=
-  ∀ m : Machine P, Reaches c env (Machine.start c) m → ∀ p h, m.store.get? p = some h → h.counted
-
 namespace ClauseReads
 
 open StateProof ClauseRoots RelSubst ReadMapProof
