@@ -444,26 +444,58 @@ def factsClosure (F : FactsSpec σ) (c : C) (env : Env) (fix : Machine SourcePt 
     (same : Machine SourcePt → Machine SourcePt → Bool) (fuel : Nat) : FactsGathered :=
   gatherKeys F c env fix same fuel [startKey F (Machine.start c)] [startKey F (Machine.start c)]
 
-/-- Whether the keys `factsClosure` gathers within `fuel` pass
-`closedFacts`. -/
-def factsCloses (F : FactsSpec σ) (c : C) (env : Env) (node : Machine SourcePt → Bool)
-    (fix : Machine SourcePt → Machine SourcePt) (same : Machine SourcePt → Machine SourcePt → Bool)
-    (fuel : Nat) : Bool :=
-  match factsClosure F c env fix same fuel with
-  | .closed S => closedFacts F c env node fix same S
-  | .outOfFuel => false
+/-! ## The keys listed as a tree
 
-/-- The part `k` of the `n` that `factsCloses` splits into: the checks at the
-gathered keys whose place in the list leaves `k` when divided by `n`, and that
-the start's key is among the gathered ones. -/
-def factsClosesPart (F : FactsSpec σ) (c : C) (env : Env) (node : Machine SourcePt → Bool)
+A check split in parts reads its keys from a tree, so that no part gathers
+them: each entry names an earlier key and which of that key's steps reaches the
+next one. `closedFacts` judges whatever list the tree gives, so how the tree
+was found is not part of any proof. -/
+
+/-- Append the key that step `p.2` of key `p.1` of `S` reaches, if there is
+one. -/
+def keyStep (F : FactsSpec σ) (c : C) (env : Env) (fix : Machine SourcePt → Machine SourcePt)
+    (S : List FactsKey) (p : Nat × Nat) : List FactsKey :=
+  match S[p.1]? with
+  | none => S
+  | some e =>
+    match (strandSteps c env (fix e.m))[p.2]? with
+    | none => S
+    | some sx => S ++ [edgeKey F e (fix e.m) sx.2]
+
+/-- The keys of a tree: the start's key, then one for each entry. -/
+def keysAlong (F : FactsSpec σ) (c : C) (env : Env) (fix : Machine SourcePt → Machine SourcePt)
+    (tree : List (Nat × Nat)) : List FactsKey :=
+  tree.foldl (keyStep F c env fix) [startKey F (Machine.start c)]
+
+/-- The tree of the keys met from the `i`-th of `S` on, stepping from at most
+`fuel` of them. -/
+def keyTreeFrom (F : FactsSpec σ) (c : C) (env : Env) (fix : Machine SourcePt → Machine SourcePt)
+    (same : Machine SourcePt → Machine SourcePt → Bool) :
+    Nat → Nat → List FactsKey → List (Nat × Nat) → List (Nat × Nat)
+  | 0, _, _, tree => tree
+  | n + 1, i, S, tree =>
+    match S[i]? with
+    | none => tree
+    | some e =>
+      let next := (strandSteps c env (fix e.m)).zipIdx.foldl (fun st sx =>
+        let k := edgeKey F e (fix e.m) sx.1.2
+        if FactsKey.memIn same st.1 k then st else (st.1 ++ [k], st.2 ++ [(i, sx.2)])) (S, tree)
+      keyTreeFrom F c env fix same n (i + 1) next.1 next.2
+
+/-- The tree of the keys the strands' steps reach from the start of `c`, in the
+order `factsClosure` meets them. -/
+def keyTree (F : FactsSpec σ) (c : C) (env : Env) (fix : Machine SourcePt → Machine SourcePt)
+    (same : Machine SourcePt → Machine SourcePt → Bool) (fuel : Nat) : List (Nat × Nat) :=
+  keyTreeFrom F c env fix same fuel 0 [startKey F (Machine.start c)] []
+
+/-- The part `k` of the `n` that `closedFacts` splits into: the checks at the
+keys of `S` whose place in the list leaves `k` when divided by `n`, and that
+the start's key is among them. -/
+def closedFactsPart (F : FactsSpec σ) (c : C) (env : Env) (node : Machine SourcePt → Bool)
     (fix : Machine SourcePt → Machine SourcePt) (same : Machine SourcePt → Machine SourcePt → Bool)
-    (fuel n k : Nat) : Bool :=
-  match factsClosure F c env fix same fuel with
-  | .closed S =>
-    (S.zipIdx.all fun e => if e.2 % n = k then keyChecks F c env node fix same S e.1 else true) &&
-      FactsKey.memIn same S (startKey F (Machine.start c))
-  | .outOfFuel => false
+    (S : List FactsKey) (n k : Nat) : Bool :=
+  (S.zipIdx.all fun e => if e.2 % n = k then keyChecks F c env node fix same S e.1 else true) &&
+    FactsKey.memIn same S (startKey F (Machine.start c))
 
 /-- A node check that reads no environment and finds no strand with copies. -/
 def envFreeNoCopies (c : C) (m : Machine SourcePt) : Bool :=
@@ -502,31 +534,17 @@ variable {σ : StateSetting} {C : Type} [Code C SourcePt] {F : FactsSpec σ} {c 
   {node : Machine SourcePt → Bool} {fix : Machine SourcePt → Machine SourcePt}
   {same : Machine SourcePt → Machine SourcePt → Bool} {S : List FactsKey}
 
-theorem closedFacts_of_closes {fuel : Nat} (h : factsCloses F c env node fix same fuel = true) :
-    ∃ S, closedFacts F c env node fix same S = true := by
-  unfold factsCloses at h
-  split at h
-  · exact ⟨_, h⟩
-  · contradiction
-
-/-- The gathered keys pass every check where each part does. Each part
-gathers the keys again and checks its own once. -/
-theorem factsCloses_of_parts {fuel n : Nat} (pos : 0 < n)
-    (h : ∀ k, k < n → factsClosesPart F c env node fix same fuel n k = true) :
-    factsCloses F c env node fix same fuel = true := by
-  unfold factsClosesPart at h
-  unfold factsCloses
-  split
-  · rename_i S gathered
-    simp only [gathered, Bool.and_eq_true] at h
-    refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr fun e he => ?_, (h 0 pos).2⟩
-    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
-    have at_ := List.all_eq_true.mp (h (i % n) (Nat.mod_lt _ pos)).1 (e, i)
-      (List.mk_mem_zipIdx_iff_getElem?.mpr hi)
-    simpa using at_
-  · rename_i gathered
-    simp only [gathered] at h
-    exact h 0 pos
+/-- A list of keys passes every check where each part does. -/
+theorem closedFacts_of_parts {n : Nat} (pos : 0 < n)
+    (h : ∀ k, k < n → closedFactsPart F c env node fix same S n k = true) :
+    closedFacts F c env node fix same S = true := by
+  unfold closedFactsPart at h
+  simp only [Bool.and_eq_true] at h
+  refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr fun e he => ?_, (h 0 pos).2⟩
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
+  have at_ := List.all_eq_true.mp (h (i % n) (Nat.mod_lt _ pos)).1 (e, i)
+    (List.mk_mem_zipIdx_iff_getElem?.mpr hi)
+  simpa using at_
 
 theorem memIn_spec (h1 : ∀ m n, same m n = true → fix m = fix n) {k : FactsKey}
     (h : FactsKey.memIn same S k = true) :
