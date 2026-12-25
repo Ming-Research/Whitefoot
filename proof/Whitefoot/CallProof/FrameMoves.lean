@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.HostWaits
 import Whitefoot.ConcurrencyProof.ReplaySteps
+import Whitefoot.Realize
 
 /-!
 # What one step does to a strand's frames and mode
@@ -101,7 +102,7 @@ theorem members_born (y o : StrandId) (site : Nat) (cells : List Cell) (r : Stra
   | [], _, _ => fun _ h => .inl h
   | (entry, args) :: rest, m, i => by
     intro t ht
-    rw [StepWalk.startMembers_cons] at ht
+    rw [startMembers_cons] at ht
     rcases members_born y o site cells r rest _ _ t ht with old | ⟨mode, to, g, e, d, mem⟩
     · have old : t ∈ (startNext m y o site cells r i entry args).strands := old
       unfold startNext at old
@@ -119,7 +120,7 @@ theorem inOrder_points (o : StrandId) (site : Nat) :
   | [], _, _ => by simp [inOrderMembers]
   | (entry, args) :: rest, m, i => by
     intro g hg
-    rw [StepWalk.inOrderMembers_cons] at hg
+    rw [inOrderMembers_cons] at hg
     rcases List.mem_cons.mp hg with rfl | later
     · exact ⟨List.mem_cons_self, rfl⟩
     · obtain ⟨mem, d⟩ := inOrder_points o site rest _ _ g later
@@ -295,7 +296,8 @@ theorem strand_moves {x : Strand P} {es : List Effect} (here : a.strand? s = som
         split at ok
         · cases ok
         · rename_i store evs ctl ran
-          have base := control_moves (c := c) frames rfl ⟨_, _, _, _, ran⟩ ok
+          have base := control_moves (c := c)
+            (st := { x with steps := x.steps + 1, completed := false, pending := [], mode := .run }) frames rfl ⟨_, _, _, _, ran⟩ ok
           intro t ht
           rcases base t ht with old | moved
           · rw [Machine.noteClaims_strands, Machine.emit_strands] at old
@@ -386,7 +388,6 @@ theorem step_moves {src : StepSource} (step : stepAt c env a src = some n) :
     rcases CleanupReached.mem_set ht with rfl | ⟨old, _⟩
     · refine .inr ⟨x, List.mem_of_find?_eq_some here, .inl ⟨.still ?_ ?_, rfl⟩⟩
       · rw [mode']
-        rfl
       · rw [mode']
         rfl
     · rw [same] at old

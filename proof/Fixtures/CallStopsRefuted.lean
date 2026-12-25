@@ -4,11 +4,10 @@ import Whitefoot.ConcurrencyProof.StepQueue
 /-!
 # `CompletesByReturn` and `CallStepsProgress` refuted under the present premises
 
-Two codes that meet every premise of the statements. In the first an
-overlapped member starts at its body's normal exit, which no premise forbids:
+A code that meets every premise of the statements and whose overlapped member
+starts at its body's normal exit, which no premise forbids:
 `ControlCellsStructural` asks of a member's entry only that it is at some node
-of the function. In the second the guard of an atomic statement is not defined
-for `whyNoArm`.
+of the function.
 -/
 
 namespace Probe.CallStops
@@ -121,8 +120,8 @@ theorem exit_realizes (env : Env) : RealizesCalls exitMember env (plainProg 1) e
     rcases mem with ⟨rfl, _, rfl⟩ | ⟨rfl, _, rfl⟩ | ⟨rfl, _, rfl⟩
     · exact node_other (by decide) (by decide) rfl (RowEnds.finish _ trivial)
     · refine node_ret (by decide) (by decide) rfl (fun k => k [.owned (statusOwned 0)])
-        (fun rs => match rs with
-          | [.owned x] => .finish (.ret [x])
+        (fun rs : List Held => match rs with
+          | [Held.owned x] => .finish (.ret [x])
           | _ => retAll rs) rfl
         (fun _ => ReachesWith.here [.owned (statusOwned 0)] rfl) ?_
       intro rs _
@@ -226,7 +225,7 @@ theorem only_root {c : Rows} {m n : Machine Pt} {src : StepSource} {st : Strand 
     show m.strands.find? (·.id == s) = none
     rw [one]
     simp only [List.find?_cons, id, List.find?_nil]
-    have : (([] : StrandId) == s) = false := by simpa using fun h => ne h.symm
+    have : (([] : StrandId) == s) = false := by simpa using fun h => ne h
     rw [this]
   cases src with
   | strand s =>
@@ -275,7 +274,7 @@ theorem lone_stop {c : Rows} {m : Machine Pt} {s : StrandId} {why : String} {st 
       show m.strands.find? (·.id == s) = none
       rw [one]
       simp only [List.find?_cons, id, List.find?_nil]
-      have : (([] : StrandId) == s) = false := by simpa using fun h => e h.symm
+      have : (([] : StrandId) == s) = false := by simpa using fun h => e h
       rw [this]
     simp [stepStrand, ended, none_] at h
 
@@ -318,165 +317,5 @@ theorem progress_refuted : ¬ CallStepsProgress := by
   · intro m s reach
     refine ⟨fun e => ?_, fun e => ?_⟩ <;>
       exact absurd (exit_stops reach e) (by decide)
-
-/-! ## A guard not defined for `whyNoArm` -/
-
-def guardLayout : List (Pt × String × Nat) :=
-  [((0, 0), "main", 0), ((0, 1), "main", 1), ((0, 2), "main", 2), ((0, 3), "main", 3)]
-def guardReal : Realization One Pt := plainReal guardLayout []
-def badGuard : Rows := guarded (.outside whyNoArm)
-
-def guard0 : Machine Pt := Machine.start badGuard
-def guard1 : Machine Pt := after badGuard guard0
-def guard2 : Machine Pt := after badGuard guard1
-
-theorem guard2_stuck : stepStrand badGuard {} guard2 [] = .stop (.stuck whyNoArm) := rfl
-
-theorem guard_reached {m : Machine Pt} (h : Reaches badGuard {} (Machine.start badGuard) m) :
-    m = guard0 ∨ m = guard1 ∨ m = guard2 := by
-  refine reaches_invariant (fun m => m = guard0 ∨ m = guard1 ∨ m = guard2) (.inl rfl) ?_ h
-  rintro m n src _ (rfl | rfl | rfl) step
-  · obtain rfl := only_root (m := guard0) (st := _) rfl rfl (fun _ _ _ _ _ h => by cases h) step
-    exact .inr (.inl (by show n = after badGuard guard0; unfold after; rw [step]; rfl))
-  · obtain rfl := only_root (m := guard1) (st := _) rfl rfl (fun _ _ _ _ _ h => by cases h) step
-    exact .inr (.inr (by show n = after badGuard guard1; unfold after; rw [step]; rfl))
-  · obtain rfl := only_root (m := guard2) (st := _) rfl rfl (fun _ _ _ _ _ h => by cases h) step
-    have none_ : stepAt badGuard {} guard2 (.strand []) = none := rfl
-    rw [none_] at step
-    cases step
-
-theorem guard_stops {m : Machine Pt} {s : StrandId} {why : String}
-    (reach : Reaches badGuard {} (Machine.start badGuard) m)
-    (h : stepStrand badGuard {} m s = .stop (.stuck why)) : why = whyNoArm := by
-  rcases guard_reached reach with rfl | rfl | rfl
-  · obtain rfl := lone_stop (m := guard0) rfl rfl rfl h
-    obtain ⟨_, _, next⟩ : ∃ n e, stepStrand badGuard {} guard0 [] = .next n e := ⟨_, _, rfl⟩
-    rw [next] at h
-    cases h
-  · obtain rfl := lone_stop (m := guard1) rfl rfl rfl h
-    obtain ⟨_, _, next⟩ : ∃ n e, stepStrand badGuard {} guard1 [] = .next n e := ⟨_, _, rfl⟩
-    rw [next] at h
-    cases h
-  · obtain rfl := lone_stop (m := guard2) rfl rfl rfl h
-    rw [guard2_stuck] at h
-    cases h
-    rfl
-
-theorem handle_ends {ctl : Control Pt → Prop} {out : String → Prop} {k : ObjId → Row Pt}
-    (hk : ∀ o, RowEnds ctl out (k o)) (ho : out "not a handle") (h : Held) :
-    RowEnds ctl out (handleOf k h) := by
-  unfold handleOf
-  split
-  · exact hk _
-  · exact RowEnds.outside _ ho
-
-theorem notL6_handle : ¬ L6Stuck "not a handle" := by unfold L6Stuck; decide
-
-theorem guard_rows {ctl : Nat → Control Pt → Prop} {out : String → Prop} (ho : out "not a handle") (act : ActId)
-    (create : ctl 0 (.create .shared Owned.handles (u8 0) (v act "s") (0, 1)))
-    (begin_ : ∀ o, ctl 1 (.atomicBegin o { test := fun _ => .outside whyNoArm } (0, 2)))
-    (end_ : ctl 2 (.atomicEnd (0, 3))) (ret : ctl 3 (.ret [statusOwned 0])) {pt : Pt} {fn : String} {i : Nat}
-    (mem : (pt, fn, i) ∈ guardLayout) : RowEnds (ctl i) out (Code.rowAt badGuard pt act) := by
-  simp only [guardLayout, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at mem
-  rcases mem with ⟨rfl, _, rfl⟩ | ⟨rfl, _, rfl⟩ | ⟨rfl, _, rfl⟩ | ⟨rfl, _, rfl⟩
-  · exact RowEnds.finish _ create
-  · exact RowEnds.read _ _ fun h => handle_ends (fun o => RowEnds.finish _ (begin_ o)) ho h
-  · exact RowEnds.finish _ end_
-  · exact RowEnds.finish _ ret
-
-theorem guard_realizes (env : Env) : RealizesCalls badGuard env (plainProg 3) guardReal := by
-  refine ⟨?_, destinationsRealized_of ?_⟩
-  · intro pt act fn i f b hs hf hb
-    obtain ⟨rfl, _⟩ := plain_fn hf
-    obtain rfl : plainBody 3 = b := Option.some.inj hb
-    have mem := plain_site hs
-    simp only [guardLayout, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at mem
-    rcases mem with ⟨rfl, _, rfl⟩ | ⟨rfl, _, rfl⟩ | ⟨rfl, _, rfl⟩ | ⟨rfl, _, rfl⟩
-    · exact node_other (by decide) (by decide) rfl (RowEnds.finish _ trivial)
-    · exact node_other (by decide) (by decide) rfl
-        (RowEnds.read _ _ fun h => handle_ends (fun _ => RowEnds.finish _ trivial) notL6_handle h)
-    · exact node_other (by decide) (by decide) rfl (RowEnds.finish _ trivial)
-    · refine node_ret (by decide) (by decide) rfl (fun k => k [.owned (statusOwned 0)])
-        (fun rs => match rs with
-          | [.owned x] => .finish (.ret [x])
-          | _ => retAll rs) rfl
-        (fun _ => ReachesWith.here [.owned (statusOwned 0)] rfl) ?_
-      intro rs _
-      refine .inl ?_
-      split
-      · exact returnsHeld_one (.owned _)
-      · exact returnsHeld_retAll rs
-  · intro pt act fn i f b hs hf hb places
-    obtain ⟨rfl, _⟩ := plain_fn hf
-    obtain rfl : plainBody 3 = b := Option.some.inj hb
-    have mem := plain_site hs
-    simp only [guardLayout, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at mem
-    rcases mem with ⟨rfl, _, rfl⟩ | ⟨rfl, _, rfl⟩ | ⟨rfl, _, rfl⟩ | ⟨rfl, _, rfl⟩
-    · exact RowEnds.finish _ trivial
-    · exact RowEnds.read _ _ fun h => handle_ends (fun _ => RowEnds.finish _ trivial) trivial h
-    · exact RowEnds.finish _ trivial
-    · exact RowEnds.finish _ trivial
-
-theorem guard_structural : ControlCellsStructural badGuard (plainProg 3) guardReal := by
-  refine ⟨⟨"main", plainMain 3, _, rfl, rfl, rfl, rfl⟩, ?_, ?_, plain_numbered (.inr rfl)⟩
-  · intro fn f b e hf hb he
-    obtain ⟨rfl, rfl⟩ := plain_fn hf
-    obtain rfl : plainBody 3 = b := Option.some.inj hb
-    obtain rfl : (0, 0) = e := Option.some.inj he
-    rfl
-  · intro pt act fn i f b hs hf hb
-    obtain ⟨rfl, rfl⟩ := plain_fn hf
-    obtain rfl : plainBody 3 = b := Option.some.inj hb
-    exact guard_rows (ctl := fun i => StructuralCtl guardReal "main" (plainBody 3) i) trivial act
-      (structural_next (0, 1) 1 rfl rfl rfl (by decide)) (fun _ => structural_next (0, 2) 2 rfl rfl rfl (by decide))
-      (structural_next (0, 3) 3 rfl rfl rfl (by decide)) (structural_end rfl rfl) (plain_site hs)
-
-/-- What `MembersRealized` asks of a control at point `pt` of `fn`. -/
-abbrev GuardCtl (fn : String) (pt : Pt) (ctl : Control Pt) : Prop :=
-  (∀ n ∈ ctl.memberEntries, guardReal.memberPoint fn n) ∧
-    (guardReal.inMember pt = some fn → ctl.leaves = false ∧ ∀ n ∈ ctl.continuations, guardReal.memberPoint fn n) ∧
-    (guardReal.inMember pt = none → ∀ n ∈ ctl.continuations,
-      guardReal.inMember n = none ∧ guardReal.memberEnd n = none)
-
-theorem guard_members : MembersRealized badGuard (plainProg 3) guardReal := by
-  refine ⟨fun _ _ h => (by cases h), ?_, ?_, ?_⟩
-  · intro pt fn h
-    obtain ⟨mem, _⟩ := MemberEnds.classIn_mem h
-    cases mem
-  · intro fn e _
-    refine ⟨?_, rfl⟩
-    show MemberEnds.classIn "main" [] e = none
-    unfold MemberEnds.classIn
-    simp
-  · intro pt act fn i f b hs hf hb
-    have out : ∀ p : Pt, guardReal.inMember p = none := by
-      intro p
-      show MemberEnds.classIn "main" [] p = none
-      unfold MemberEnds.classIn
-      simp
-    refine guard_rows (ctl := fun _ => GuardCtl fn pt) trivial act ?_ ?_ ?_ ?_ (plain_site hs)
-    all_goals
-      first
-        | exact ⟨fun _ h => (by cases h), fun h => (by rw [out] at h; cases h), fun _ n _ => ⟨out n, rfl⟩⟩
-        | exact fun _ =>
-            ⟨fun _ h => (by cases h), fun h => (by rw [out] at h; cases h), fun _ n _ => ⟨out n, rfl⟩⟩
-
-/-- `CallStepsProgress` is false under the present premises for a guard too. -/
-theorem guard_refuted : ¬ CallStepsProgress := by
-  intro h
-  refine h One Clause Rows Pt (plainProg 3) badGuard guardReal {} guard2 [] whyNoArm
-    (exit_accepted 3 (.inr rfl) _) (guard_realizes _) guard_structural guard_members (plain_supplied _ _ _ _)
-    (plain_values _ _ _ _ _ (by decide)) (plain_exact _ _) ?_ ?_ ?_
-    (.step _ guard1 _ (.strand []) rfl (.step _ guard2 _ (.strand []) rfl (.refl _))) guard2_stuck
-    (by unfold L6Stuck; decide)
-  · intro m s reach
-    refine ⟨fun e => ?_, fun e => ?_, fun e => ?_⟩ <;>
-      exact absurd (guard_stops reach e) (by decide)
-  · intro m s why reach e
-    rw [guard_stops reach e]
-    decide
-  · intro m s reach
-    refine ⟨fun e => ?_, fun e => ?_⟩ <;>
-      exact absurd (guard_stops reach e) (by decide)
 
 end Probe.CallStops
