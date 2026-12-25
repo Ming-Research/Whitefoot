@@ -120,7 +120,7 @@ theorem memberReplayAccess : MemberReplayAccess := by
     (((given.facts.sites b given.ready.wait.launch).2 z key starts.2.2.2.2.2.2 notBefore).2.2
       varied b.start.store given.input.legal
       ((given.facts.sites b given.ready.wait.launch).2 z key starts.2.2.2.2.2.2 notBefore).2.1
-      u pos.begun).1 t f fs store evs ctl look modeT hp hfr rowT
+      u pos.begun).1.1 t f fs store evs ctl look modeT hp hfr rowT
   obtain ⟨now, sources, _, notEnd⟩ := Fw.rows s f (fs ++ rest) store₂ evs₂ ctl₂ lookS modeS idle framesS rowS
   have redirectS : s.redirect = b.starter.reach.redirect := by
     have h := ReplayAdvance.starterRedirect given hs₀

@@ -122,6 +122,39 @@ theorem misfilled_not_reading (bound : List (String × Owned)) :
     decide +kernel
   · exact absurd h (by simp)
 
+/-! ## Conditions -/
+
+/-- The items of a program whose condition is a `u64`, as a literal. Nothing is
+passed on in it but the condition and the returned value. -/
+def numberedItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes [
+  "fn main() -> status: std::process::ExitStatus pure {",
+  "  let x = 1_u64;",
+  "  if x {",
+  "    let y = 2_u64;",
+  "  }",
+  "  return std::process::exit_status(code: 0_u8);",
+  "}"]))
+
+/-- Its source. -/
+def numbered : Source := readSource (.node "program" (CTree.toTreeList numberedItems))
+
+/-- Each other value the program passes on has the type of where it goes, by
+its own reading. -/
+theorem numbered_rest : (numbered.fns.all fun f =>
+    fixesB ((passedEquations firstCaseParams (stateParamsOf firstCaseParams numbered) numbered f).filter
+      fun x => decide (x.1 ≠ some firstCaseStateSetting.truth))) = true := by
+  decide +kernel
+
+/-- A reading whose condition is no `Bool` is not true. The machine tests the
+form of the value alone, so another enum of two variants without payloads
+would enter a block over an edge whose act takes a `Bool`. -/
+theorem numbered_not_reading (bound : List (String × Owned)) :
+    ¬ StateReading numbered firstCaseParams (stateParamsOf firstCaseParams numbered) bound := by
+  intro reading
+  have all := passed_of_reading reading
+  revert all
+  decide +kernel
+
 /-! ## Borrows and places -/
 
 /-- The lines of a program that borrows a binding and does not use the

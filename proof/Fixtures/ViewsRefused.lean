@@ -170,7 +170,8 @@ def required : Both where
 /-- `g`'s answers and boundary, at the node that passes `v` and `w` on. -/
 def requiredApart (whole : Bool) : Bool :=
   match required.prog[1]? with
-  | some g => rowApart (if whole then g.boundary else { g.boundary with requires := [] }) (required.states g.name 0)
+  | some g => rowApart (if whole then g.boundary else ({ g.boundary with requires := [], ensures := [] } : Boundary T Clause))
+      (required.states g.name 0)
       ⟨.refParam "v", []⟩ ⟨.refParam "w", [.field 0]⟩
   | none => false
 

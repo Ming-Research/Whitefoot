@@ -54,6 +54,8 @@ import Fixtures.WaitingChild
 import Fixtures.RaceByEvents
 import Fixtures.Relations
 import Fixtures.States
+import Fixtures.ActualPostcondition
+import Fixtures.ContractPlaces
 import Fixtures.SourceStates
 import Fixtures.ArrayLayout
 import Fixtures.SpawnJoins
@@ -250,6 +252,9 @@ import Fixtures.StateJudgmentsTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.DescribeCounterexamples
 import Fixtures.RowActsInstances
+import Fixtures.UnreachedReads
+import Fixtures.HiddenSlots
+import Fixtures.EdgesTaken
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
 import Fixtures.ViewsCases

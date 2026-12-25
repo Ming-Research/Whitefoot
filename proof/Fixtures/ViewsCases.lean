@@ -191,17 +191,20 @@ def morePositives : List (String × Both) :=
 
 #eval expectNone "views that should agree" (morePositives.flatMap fun (n, x) => x.failures.map fun f => s!"{n}: {f}")
 
-/-- A program whose functions require nothing is within the limit on
-parameters: there is no requirement for the row to stand without. -/
-theorem rowAlone (x : Both) (h : (x.prog.all fun f => f.boundary.requires.isEmpty) = true) :
+/-- A program whose functions have no contract is within the limit on
+parameters: there is no clause for the row to stand without. -/
+theorem rowAlone (x : Both)
+    (h : (x.prog.all fun f => f.boundary.requires.isEmpty && f.boundary.ensures.isEmpty) = true) :
     RowAloneSeparates x.prog x.states := by
   intro f hf i p q apart
-  have none : f.boundary.requires = [] := List.isEmpty_iff.mp (List.all_eq_true.mp h f hf)
-  have same : ({ f.boundary with requires := [] } : Boundary T Clause) = f.boundary := by
+  obtain ⟨needs, gives⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp h f hf)
+  have needs : f.boundary.requires = [] := List.isEmpty_iff.mp needs
+  have gives : f.boundary.ensures = [] := List.isEmpty_iff.mp gives
+  have same : ({ f.boundary with requires := [], ensures := [] } : Boundary T Clause) = f.boundary := by
     cases hb : f.boundary
-    rw [hb] at none
-    dsimp only at none
-    subst none
+    rw [hb] at needs gives
+    dsimp only at needs gives
+    subst needs gives
     rfl
   rw [same]
   exact apart
@@ -209,7 +212,7 @@ theorem rowAlone (x : Both) (h : (x.prog.all fun f => f.boundary.requires.isEmpt
 theorem positives_within : ∀ x ∈ positives ++ morePositives, RowAloneSeparates x.2.prog x.2.states := by
   intro x hx
   have all : ((positives ++ morePositives).all fun x =>
-      x.2.prog.all fun f => f.boundary.requires.isEmpty) = true := by decide
+      x.2.prog.all fun f => f.boundary.requires.isEmpty && f.boundary.ensures.isEmpty) = true := by decide
   exact rowAlone x.2 (List.all_eq_true.mp all x hx)
 
 -- The loop's reference is known only below `t^` where the body writes it.

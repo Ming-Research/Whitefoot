@@ -34,9 +34,7 @@ fn write(maps: &[ConcurrentHashMap<u64>], at: u64) -> result: unit writes(maps) 
   let keys = key_set_new(capacity: 1_u64);
   key_set_insert(keys: &keys, key: d);
   let entries = &maps^[at][keys];
-  if 0_u64 < entries^.len {
-    set entries^[0_u64] = Some<u64>(value: 4_u64);
-  }
+  set entries^[0_u64] = Some<u64>(value: 4_u64);
   return unit;
 }
 
