@@ -1034,7 +1034,7 @@ theorem other_reads_kept (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
     SameOn (Readable t other.holding) m.store m'.store := by
   obtain ⟨reach, _, found, step, _⟩ := id hfrom
   by_cases pending : st.pending = []
-  · exact same_of_quiet reach.2.2.1 step (step_quiet hfrom pending ne hother busy)
+  · exact same_of_quiet (src := .strand s) reach.2.2.1 step (step_quiet hfrom pending ne hother busy)
   obtain ⟨_, _, next, _⟩ := ConsumeKeeps.stepBy_commit step
   have live := (stepStrand_next_shape next).1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
