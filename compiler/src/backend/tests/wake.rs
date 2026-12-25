@@ -590,7 +590,7 @@ fn group_record_flags(llvm: &str) -> Vec<(String, String)> {
         .filter_map(|pair| {
             let (name, gep) = pair[0]
                 .trim()
-                .split_once(" = getelementptr [2 x { ptr, ptr, i32 }], ptr ")?;
+                .split_once(" = getelementptr [2 x { ptr, ptr, i32, i32 }], ptr ")?;
             let index = gep.strip_suffix(", i32 2")?.rsplit_once(", i32 ")?.1;
             let stored = pair[1].trim().strip_prefix("store i32 ")?;
             let (value, place) = stored.split_once(", ptr ")?;
