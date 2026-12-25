@@ -11,9 +11,15 @@ out, want = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 60
 line = re.compile(r"Built (\S+?)(:[\w.]+)? \((\d+(?:\.\d+)?)(ms|s|m)\)")
 scale = {"ms": 0.001, "s": 1, "m": 60}
 
+failures, seen = 0, collections.Counter()
+
 def api(path, raw=False):
     r = subprocess.run(["gh", "api", path], capture_output=True)
     if r.returncode:
+        global failures
+        failures += 1
+        if failures <= 8:
+            print("gh api", path, r.returncode, r.stderr.decode("utf-8", "replace")[:300], file=sys.stderr)
         return None
     return r.stdout.decode("utf-8", "replace") if raw else json.loads(r.stdout)
 
@@ -30,6 +36,9 @@ while len(runs) < want and page <= 10:
         jobs = api(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=50")
         job = next((j for j in (jobs or {}).get("jobs", [])
                     if j["name"] == "Lean model and proofs" and j["conclusion"] in ("success", "failure")), None)
+        seen["listed"] += 1
+        for j in (jobs or {}).get("jobs", []):
+            seen[(j["name"], j["conclusion"])] += 1
         if job is None:
             continue
         log = api(f"repos/{repo}/actions/jobs/{job['id']}/logs", raw=True)
@@ -51,6 +60,7 @@ seconds = collections.defaultdict(list)
 for r in runs:
     for name, s in r[4].items():
         seconds[name].append(s)
+print("seen", seen.most_common(12), "failures", failures, file=sys.stderr)
 os.makedirs(out, exist_ok=True)
 with open(f"{out}/runs.tsv", "w") as f:
     f.write("run\tcreated\tevent\tconclusion\tbuilt\tmodule_seconds\testimate\twhole\tcpu\n")
