@@ -101,6 +101,7 @@ private def Trial.params (t : Trial) : RowParams :=
       | c => c
     outcome := Fixture.outcome
     step := Fixture.params.step
+    arm := Fixture.params.arm
     remaining := Fixture.params.remaining
     release := fun pt act gone =>
       (gone.filter fun b =>

@@ -192,6 +192,7 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "whether an atomic statement's handle is read-only waits for part L3",
      .exact "a generic identity waits for part L3",
      .exact "an arm naming a const waits for part L3",
+     .exact "a variant arm waits for part L3",
      .around "a type argument of " " that is no numeric type",
      .around "the name " " is not in scope",
      .exact "array_filled's type arguments are outside the provisional rows",

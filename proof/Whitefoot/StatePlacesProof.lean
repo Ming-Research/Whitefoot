@@ -17,16 +17,16 @@ section Facts
 variable {σ : StateSetting}
 
 /-- Whether each step of a place is a subscript of a type that `subscripted`
-holds of. -/
+holds of, and none selects a page. -/
 def stepsRead (σ : StateSetting) (subscripted : σ.Ty → Bool) : σ.Ty → List Tree → Bool
   | _, [] => true
-  | t, s :: rest => !hasNode s.kids "range_tail" && (subscripted t && (rest.isEmpty ||
+  | t, s :: rest => !pageStep σ t s && (!hasNode s.kids "range_tail" && (subscripted t && (rest.isEmpty ||
       match wildStep s with
       | some step =>
         match pathTy σ t [step] with
         | some u => stepsRead σ subscripted u rest
         | none => false
-      | none => true))
+      | none => true)))
 
 /-- What `PlaceSelects` asks of a place in such a program, decided. -/
 def placeRead (subscripted : σ.Ty → Bool) (f : SourceFn) (rootTy : String → Option σ.Ty) (pos : SPos) (p : Tree) : Bool :=
@@ -72,12 +72,14 @@ theorem stepsSelect_of_read {src : Source} {prm : RowParams} {subscripted : σ.T
   | [], _, _ => trivial
   | s :: rest, t, h => by
     unfold stepsRead at h
+    obtain ⟨plain, h⟩ := Bool.and_eq_true_iff.mp h
     obtain ⟨range, h⟩ := Bool.and_eq_true_iff.mp h
     obtain ⟨known, h⟩ := Bool.and_eq_true_iff.mp h
     have range : hasNode s.kids "range_tail" = false := by
       cases e : hasNode s.kids "range_tail" with
       | false => rfl
       | true => rw [e] at range; exact absurd range (by decide)
+    rw [stepsSelect_cons (by simpa using plain)]
     refine ⟨?_, fun e => absurd (range.symm.trans e) (by decide), fun _ more step hs => ?_⟩
     · unfold StepSelects
       split
@@ -143,27 +145,24 @@ theorem releases_whole {prm : RowParams} {pt : SourcePt} {gone : List String}
   rw [e, h, List.map_map, List.map_map]
   rfl
 
-/-- What the kernel decides, and what holds of the rows and the setting at
-every step and type, make them select the same places. -/
-theorem PlacesRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
-    {rootTy : SourceFn → String → Option σ.Ty} {subscripted : σ.Ty → Bool} (facts : PlaceFacts src prm rootTy subscripted)
-    (types : ∀ f ∈ src.fns, AllGiven (typeEquations prm sp src f (rootTy f)))
-    (fields : ∀ s, prm.step src s = none) (measures : ∀ s, prm.measure src s = none)
-    (slots : ∀ t s sub, subscripted t = true → prm.subscript src s = some sub → SlotSelects σ t sub)
+/-- A program that constructs, matches and destructures no value and propagates
+nothing asks of its places alone. -/
+theorem PlacesRead.of_places {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    {rootTy : SourceFn → String → Option σ.Ty} {pageTy : σ.Ty → Option σ.Ty} (pages : PageTypes pageTy)
+    (types : ∀ f ∈ src.fns, AllGiven (typeEquations prm sp src f (rootTy f) pageTy))
+    (places : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → PlaceSelects prm src f (rootTy f) x.1 p)
+    (noConstruction : (src.fns.all fun f => (typedExprs f).all fun x => !constructs prm src x.2) = true)
+    (noParts : (src.fns.all fun f => (statementsOf f).all fun x =>
+      (armsOf x.2).isEmpty && !hasNode x.2.stmt.kids "fieldbind_list" && (propagated? x.2.stmt).isNone) = true)
+    (single : (src.fns.all fun f => decide (f.results.length = 1)) = true)
     (releases : ∀ (pt : SourcePt) (act : ActId) (gone : List String),
       (prm.release pt act gone).map (·.1) = (releasedRoots prm pt gone).map (Place.binding act))
     (remains : ∀ (pt : SourcePt) (act : ActId) (ended : List String), prm.remaining pt act ended = none) :
     PlacesRead src prm sp where
-  places := by
-    intro f hf
-    refine ⟨rootTy f, types f hf, fun x hx p hp => ?_⟩
-    have h := List.all_eq_true.mp (List.all_eq_true.mp facts.places f hf) x hx
-    unfold exprPlaceRead at h
-    rw [hp] at h
-    exact placeSelects_of_read fields measures slots h
+  places f hf := ⟨rootTy f, pageTy, pages, types f hf, places f hf⟩
   constructions := by
     intro f hf x hx ck tag names t hk hr
-    have h := List.all_eq_true.mp (List.all_eq_true.mp facts.noConstruction f hf) x hx
+    have h := List.all_eq_true.mp (List.all_eq_true.mp noConstruction f hf) x hx
     have made : constructs prm src x.2 = true := by
       unfold constructs
       rw [hk]
@@ -175,20 +174,20 @@ theorem PlacesRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStatePa
     exact absurd h (by decide)
   arms := by
     intro f hf x hx arm ha
-    have h := List.all_eq_true.mp (List.all_eq_true.mp facts.noParts f hf) x hx
+    have h := List.all_eq_true.mp (List.all_eq_true.mp noParts f hf) x hx
     have none_ := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
     rw [List.isEmpty_iff.mp none_] at ha
     exact absurd ha List.not_mem_nil
   destructured := by
     intro f hf x hx hn
-    have h := List.all_eq_true.mp (List.all_eq_true.mp facts.noParts f hf) x hx
+    have h := List.all_eq_true.mp (List.all_eq_true.mp noParts f hf) x hx
     have none_ := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).2
     rw [hn] at none_
     exact absurd none_ (by decide)
-  lists := fun f hf several => absurd (of_decide_eq_true (List.all_eq_true.mp facts.single f hf)) several
+  lists := fun f hf several => absurd (of_decide_eq_true (List.all_eq_true.mp single f hf)) several
   outcomes := by
     intro f hf x hx e t he
-    have h := List.all_eq_true.mp (List.all_eq_true.mp facts.noParts f hf) x hx
+    have h := List.all_eq_true.mp (List.all_eq_true.mp noParts f hf) x hx
     have none_ := (Bool.and_eq_true_iff.mp h).2
     rw [he] at none_
     exact absurd none_ (by simp)
@@ -197,6 +196,24 @@ theorem PlacesRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStatePa
     intro pt act ended left h
     rw [remains] at h
     exact absurd h (by simp)
+
+/-- What the kernel decides, and what holds of the rows and the setting at
+every step and type, make them select the same places. -/
+theorem PlacesRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    {rootTy : SourceFn → String → Option σ.Ty} {subscripted : σ.Ty → Bool} (facts : PlaceFacts src prm rootTy subscripted)
+    (types : ∀ f ∈ src.fns, AllGiven (typeEquations prm sp src f (rootTy f) fun _ => none))
+    (fields : ∀ s, prm.step src s = none) (measures : ∀ s, prm.measure src s = none)
+    (slots : ∀ t s sub, subscripted t = true → prm.subscript src s = some sub → SlotSelects σ t sub)
+    (releases : ∀ (pt : SourcePt) (act : ActId) (gone : List String),
+      (prm.release pt act gone).map (·.1) = (releasedRoots prm pt gone).map (Place.binding act))
+    (remains : ∀ (pt : SourcePt) (act : ActId) (ended : List String), prm.remaining pt act ended = none) :
+    PlacesRead src prm sp := by
+  refine PlacesRead.of_places PageTypes.none types (fun f hf x hx p hp => ?_) facts.noConstruction facts.noParts
+    facts.single releases remains
+  have h := List.all_eq_true.mp (List.all_eq_true.mp facts.places f hf) x hx
+  unfold exprPlaceRead at h
+  rw [hp] at h
+  exact placeSelects_of_read fields measures slots h
 
 end Facts
 

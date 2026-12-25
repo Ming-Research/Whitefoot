@@ -411,6 +411,10 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
       let key := siteKey ss (joinSiteOf f.body b ss (pt.pos.getLast?.getD 0) x)
       some (x, ck, joinsAt f.body b ss key, key, ss)
     | _, _ => none
+  -- A call whose results the statement releases returns to the row that
+  -- releases them.
+  let discarding : Tree → Option Arrival := fun c => (callOf prm src (.node "expr" [c])).bind fun (g, _) =>
+    (prm.discarded pt g).bind fun _ => next.map fun _ => ((pt.pos, discardPhase), [])
   let form := (valueForm? s).getD s
   if leavePhase 0 ≤ pt.phase then edge 0 (testEdge f.body pt.pos s next (pt.phase - leavePhase 0)) [] none []
   else match (testKind? s).getD s.prod, pt.phase with
@@ -573,12 +577,8 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
   | "expr_stmt", 0 =>
     match s.kids with
     | c :: _ =>
-      -- A call whose results the statement releases returns to the row that
-      -- releases them.
-      let discarding : Option Arrival := (callOf prm src (.node "expr" [c])).bind fun (g, _) =>
-        (prm.discarded pt g).bind fun _ => next.map fun _ => ((pt.pos, discardPhase), [])
       match declaredCall? prm sp src (.node "expr" [c]), spawnOf prm src (.node "expr" [c]) with
-      | some dc, _ => callEdge 0 (if dc.enters then discarding.orElse fun _ => resume else next) dc [] none
+      | some dc, _ => callEdge 0 (if dc.enters then (discarding c).orElse fun _ => resume else next) dc [] none
       | none, some _ => startEdge resume (.node "expr" [c])
       | none, none =>
         if (objectOf prm src (.node "expr" [c])).isSome then
@@ -656,7 +656,8 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
         | none => []
     | none => []
   | "match_stmt", 1 => armEdges [] [] (nm0 "result") (some (.value held (nm0 "result")))
-  | "loop_stmt", 0 => edge 0 (enterWith f.body pt.pos 0) [] none []
+  -- Phase 1 is `emptyBodyPhase`.
+  | "loop_stmt", 0 | "loop_stmt", 1 => edge 0 (enterWith f.body pt.pos 0) [] none []
   | "for_stmt", 0 =>
     -- The preheader evaluates both endpoints into the hidden captures and
     -- sets the binder, then enters the header.

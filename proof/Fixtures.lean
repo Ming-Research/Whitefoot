@@ -88,6 +88,10 @@ import Fixtures.DerivationOrderTesting
 import Fixtures.Select
 import Fixtures.GraphReader
 import Fixtures.MissingStepsTesting
+import Fixtures.OwnedFieldsTesting
+import Fixtures.PageSelectors
+import Fixtures.PageStepsTesting
+import Fixtures.SharedNamesTesting
 import Fixtures.UnboundHandlesTesting
 import Fixtures.Modules
 import Fixtures.ModuleStatements
@@ -177,6 +181,8 @@ import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
 import Fixtures.ReturnedOperations
 import Fixtures.SharedInputs
+import Fixtures.EmptyLoopOrder
+import Fixtures.EmptyLoopPlaces
 import Fixtures.PremiseForms
 import Fixtures.MemberSteps
 import Fixtures.ReplayQueues

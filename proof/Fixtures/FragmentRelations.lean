@@ -371,7 +371,12 @@ def exprTy (src : Source) (results : List (String × Whitefoot.Ty)) (env : List 
         | .function name => List.lookup name results
         | .construction _ _ =>
           if path == ["True"] || path == ["False"] then some .bool
-          else (path.getLast?.bind d.constructed).map fun n => .named [n]
+          else
+            -- A path of two names writes the variant's enum itself [TYPE-6].
+            let named := match path with
+              | [e, _] => if (d.enums.lookup e).isSome then some e else path.getLast?.bind d.constructed
+              | _ => path.getLast?.bind d.constructed
+            named.map fun n => .named [n]
         | .operation "std::process::exit_status" => some (.named ["std", "process", "ExitStatus"])
         | .operation "array_filled" =>
           match callTargs k.kids with
@@ -485,24 +490,89 @@ def fnInfos (tree : Tree) (src : Source) (d : TypeDecls := {}) : List FnInfo :=
 /-- The byte at which a node begins. -/
 def startOf (t : Tree) : Option Nat := t.tokens.head?.map (·.start)
 
-/-- How the measure a place's step names is read [TYPE-12, OP-15], from the
-type of the place the step is taken of: an array's length is the constant its
-type gives, a run's the number of its elements. A source's steps are told
-apart by the byte each begins at. -/
-def measureIn (src : Source) (step : Tree) : Option MeasureRead :=
+/-- What `at?` finds first among the statements of a source's functions, given
+the source's declared types, its functions, the function and the statement's
+position. -/
+def amongStatements {α : Type} (src : Source)
+    (at? : TypeDecls → List FnInfo → FnInfo → SPos → Tree → Option α) : Option α :=
   let tree : Tree := .node "program" (src.decls.map fun d => .node "item" [d])
   let d := typeDeclsOf tree
-  (fnInfos tree src d).findSome? fun fi =>
+  let fis := fnInfos tree src d
+  fis.findSome? fun fi =>
     let depth := (fi.fn.body.map (·.tokens.length)).sum + 1
-    (positionsIn depth fi.fn.body []).findSome? fun pos => do
-      let s ← stmtAt fi.fn.body pos
-      (ownNodes true (s.tokens.length * 4 + 8) s).findSome? fun p => do
-        guard (p.prod == "place")
-        let i ← p.kids.findIdx? (startOf · == startOf step)
-        guard (0 < i)
-        match ← atomTy (fi.scopeTys pos) (.node "atom" [.node "place" (p.kids.take i)]) d with
-        | .array _ n => some (.constant n)
-        | ty => (runElement ty).map fun _ => .elements
+    (positionsIn depth fi.fn.body []).findSome? fun pos => (stmtAt fi.fn.body pos).bind (at? d fis fi pos)
+
+/-- The type of the place a source's step is taken of. A source's steps are
+told apart by the byte each begins at. -/
+def stepBase (src : Source) (step : Tree) : Option (TypeDecls × Whitefoot.Ty) :=
+  amongStatements src fun d _ fi pos s =>
+    (ownNodes true (s.tokens.length * 4 + 8) s).findSome? fun p => do
+      guard (p.prod == "place")
+      let i ← p.kids.findIdx? (startOf · == startOf step)
+      guard (0 < i)
+      return (d, ← atomTy (fi.scopeTys pos) (.node "atom" [.node "place" (p.kids.take i)]) d)
+
+/-- How the measure a place's step names is read [TYPE-12, OP-15], from the
+type of the place the step is taken of: an array's length is the constant its
+type gives, a run's the number of its elements. -/
+def measureIn (src : Source) (step : Tree) : Option MeasureRead := do
+  match (← stepBase src step).2 with
+  | .array _ n => some (.constant n)
+  | ty => (runElement ty).map fun _ => .elements
+
+/-- The path step of a field or payload field, by the type of the place it is
+taken of. -/
+def stepIn (src : Source) (step : Tree) : Option Nat := do
+  let (d, ty) ← stepBase src step
+  match step.kids with
+  | [.leaf _, .leaf f] => (d.field ty f.text).map (·.1)
+  | [.leaf _, .leaf v, .leaf _, .leaf f] => (d.payloadField ty v.text f.text).map (·.1)
+  | _ => none
+
+/-- The tag and the fields of the variant an arm names, in the enum its
+scrutinee has: one the source declares, or else the prelude's. Where the
+scrutinee has no type here, a variant some enum of the source has too gets no
+answer. A source's arms are told apart by the byte each begins at. -/
+def armIn (src : Source) (arm : Tree) : Option (Nat × List String) := do
+  let v ← firstLeaf? arm.kids
+  let among := fun (vs : List (String × List (String × Whitefoot.Ty))) =>
+    vs.zipIdx.findSome? fun ((w, fs), i) => if w == v.text then some (i, fs.map (·.1)) else none
+  amongStatements src fun d fis fi pos s => do
+    guard ((armsOf s).any (startOf · == startOf arm))
+    let e ← ((valueForm? s.stmt).getD s.stmt).kids.find? (·.prod == "expr")
+    let results := fis.filterMap fun g => (callTy g.fn.name g.results).map (g.fn.name, ·)
+    let ty := exprTy src results (fi.scopeTys pos) (dispatchedExpr e) d
+    let declared := ty.bind fun
+      | .named [n] => d.enums.lookup n
+      | _ => none
+    match declared with
+    | some vs => among vs
+    | none =>
+      guard (ty.isSome || !d.enums.any fun (_, vs) => (among vs).isSome)
+      preludeVariant v.text
+
+/-- The provisional parameters. A field, a payload field and an arm's variant
+are found by the type of what they are taken of. -/
+def params : RowParams where
+  operation := operation
+  callee := callee
+  release := fun _ _ _ => []
+  -- What an assignment's target holds waits for the reading of #762. No type
+  -- of these cases holds a handle, so the value an assignment displaces is
+  -- overwritten here.
+  displaced := fun _ _ _ => some .vacant
+  copyResult := copyResult
+  -- No type of these cases holds a handle, so nothing in what is left ends one.
+  remaining := fun _ act ended => some (ended.map fun r => (Place.binding act r, fun _ => []))
+  step := stepIn
+  arm := armIn
+  -- The fragment uses only direct offsets into array storage.
+  subscript := fun _ _ => some directSubscript
+  outcome := outcome
+  constant := integerConst
+
+/-- The code of a source under the provisional parameters. -/
+def codeOf (src : Source) : SourceCode := { source := src, params }
 
 /-- The provisional parameters with the measures of the fragment's types. -/
 def measuring : RowParams :=
