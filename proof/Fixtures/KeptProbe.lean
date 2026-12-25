@@ -12,8 +12,8 @@ def on (reqs : List Stated) : St := stateAtEntry stSetting (sig [("v", .ref (.ar
 def upv (z : Int) : Stated := all "k" (lit 4) (le (at' "v") (lit z))
 def four : Stated := .rel (ge (len (deref "v")) (lit 4))
 /-- `derivesStated`, where a premise that a read equals itself says that the read is defined. -/
-def said (p : Problem) : Problem := { p with schemas := p.schemas.map fun s =>
-  { s with concls := s.concls.flatMap fun c => if c.1 = Lit.top then c.2.map (·, []) else [c] } }
+def said (p : Der.Problem) : Der.Problem := { p with schemas := p.schemas.map fun s =>
+  { s with concls := s.concls.flatMap fun c => if c.1 = Der.Lit.top then c.2.map (·, []) else [c] } }
 def ask (st : St) (ps : List Stated) (g : Stated) (trick := true) : String :=
   let us := (ps ++ [g]).flatMap Stated.readUses
   let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
