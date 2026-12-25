@@ -1,0 +1,31 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+nocopy struct Node {
+  bytes: Slots<u8, 2>;
+  kids: Slots<Box<Node>, 2>;
+}
+
+fn keeps(old: Box<Node>, seen: &[u8]) -> result: Box<Node> pure {
+  return move old;
+}
+
+fn turn(root: Node, c: Bool, i: u64, j: u64, k: u64) -> result: unit pure contract {
+  requires i < root.kids.len;
+  requires j < root.kids.len;
+} {
+  if i != j {
+    let r = if c {
+      give &root;
+    } else {
+      give &root.kids[j].inner;
+    }
+    if k < r^.kids.len {
+      set root.kids[i] = keeps(old: move root.kids[i], seen: &names[0_u64..r^.kids[k].inner.bytes.len]);
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
