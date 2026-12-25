@@ -32,6 +32,7 @@ mod fields;
 pub(super) mod key_set_corners;
 pub(super) mod key_sets;
 pub(super) mod keys;
+mod segments;
 mod split_advice;
 mod split_advice_corners;
 

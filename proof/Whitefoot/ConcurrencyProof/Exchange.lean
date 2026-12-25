@@ -50,7 +50,7 @@ theorem StepLabel.Independent.symm {x y : StepLabel} (h : x.Independent y) : y.I
   exact (places e' he' e he b a k' k back).symm
 
 /-- A step counts the host effects among its events. -/
-private theorem hostDone_step {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {src : StepSource}
+theorem hostDone_step {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {src : StepSource}
     (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n) :
     n.hostDone = m.hostDone + ((stepEvents m n).filter Event.host).length := by
   rw [← List.countP_eq_length_filter]
@@ -66,8 +66,10 @@ theorem stepsExchangeDiamond_of (frame : FrameRepeats) (stay : EventsStayWithThe
       i < ((stepEvents m ma).filter Event.host).length + ((stepEvents m mb).filter Event.host).length →
       terminatesBy env.unordered (m.hostDone + i) = false := turn
   refine StepSquare.commute frame stay reach ha hb ind
-    (IndependentReads.independentReads ⟨reach, hb, .inl ⟨rfl, rfl⟩, ha, ind⟩ fun i hi => ?_)
-    (IndependentReads.independentReads ⟨reach, ha, .inl ⟨rfl, rfl⟩, hb, ind.symm⟩ fun i hi => ?_)
+    (IndependentReads.independentReads (.of_independent reach hb (.inl ⟨rfl, rfl⟩) ha ind) ind.2.2.1
+      fun i hi => ?_)
+    (IndependentReads.independentReads (.of_independent reach ha (.inl ⟨rfl, rfl⟩) hb ind.symm) ind.symm.2.2.1
+      fun i hi => ?_)
   · rw [turn i (by omega), db, Nat.add_assoc,
       turn (((stepEvents m mb).filter Event.host).length + i) (by omega)]
   · rw [turn i (by omega), da, Nat.add_assoc,
@@ -77,13 +79,13 @@ theorem stepsExchangeDiamond_of (frame : FrameRepeats) (stay : EventsStayWithThe
 theorem stepsExchange_of (frame : FrameRepeats) (stay : EventsStayWithTheirStrand) : StepsExchange := by
   intro C P _ c env m m₁ m₂ a b reach ha hb ind
   have beside : IndependentReads.Beside c env.unordered b a m m₁ m₁ m₂ m :=
-    ⟨reach, ha, .inr ⟨rfl, rfl⟩, hb, ind.symm⟩
+    .of_independent reach ha (.inr ⟨rfl, rfl⟩) hb ind.symm
   have done₁ := hostDone_step reach ha
   have later : ∀ i, i < ((stepEvents m₁ m₂).filter Event.host).length →
       terminatesBy env.unordered (m₁.hostDone + i) = false :=
     fun _ hi => IndependentReads.hostOpen (reach.tail ha) hb beside.lives.1 hi
   obtain ⟨m₁', B⟩ := StepSquare.side frame (reach.tail ha) reach hb
-    (IndependentReads.independentReads beside fun i hi => by
+    (IndependentReads.independentReads beside ind.symm.2.2.1 fun i hi => by
       rw [later i hi]
       exact IndependentReads.terminates_mono (by omega) (later i hi))
   have same : ((stepEvents m m₁').filter Event.host).length = ((stepEvents m₁ m₂).filter Event.host).length := by

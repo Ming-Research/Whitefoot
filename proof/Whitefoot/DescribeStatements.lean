@@ -13,10 +13,13 @@ what each takes and who proves it.
 
 1. `AcceptedCodeFormed` (#1910): the symbolic code of an accepted program is
    formed.
-2. `RowTakesActs`, `ClauseReadsAvailable` and `AcceptedOperationsDefined`
-   (#1911): a row executed is a symbolic run over the acts of its edge, a stop
-   for a reason of an operation's is a run up to a site that is undefined,
-   which acceptance excludes, and what the clauses read is there.
+2. `RowTakesActs`, `ReferencesSelect`, `ClauseReadsAvailable` and
+   `AcceptedOperationsDefined`: a row executed is a symbolic run over the acts
+   of its edge, a stop for a reason of an operation's is a run up to a site
+   that is undefined, which acceptance excludes, each live reference has one
+   selected target, and what the clauses read is there. `RowActsStatements.lean`
+   divides the first and the third into parts (#1998 to #2001), and the last
+   is #2002.
 3. `EntriesAndReturns` (#1912): an activation begins, and goes on after a
    call, as the entry and the continuation say.
 4. `JoinsAndHeaders` (#1913): the machine's record keeps the edge a join took,
@@ -245,7 +248,7 @@ abbrev Way (src : SourceProgram) (p : SPt) (a : ArrivalAt (R.setting src)) (befo
 
 /-- The records of the arrivals of an execution, up to its newest machine. -/
 def recordsOf (src : SourceProgram) (ms : List (Machine SourcePt)) : Option (ArrivalState SourcePt) :=
-  (arrivalRecords (R.symbolic src).joinOf (R.symbolic src).preds (fromStart ms))[ms.length - 1]?
+  (arrivalRecords (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens (fromStart ms))[ms.length - 1]?
 
 /-- A frame of a strand of an execution's newest machine, read as an arrival
 (`arrivalRead`). -/
@@ -269,7 +272,7 @@ history and where the activation's roots are there. -/
 def AtMachine (src : SourceProgram) (ms : List (Machine SourcePt)) (act : ActId) (a : ArrivalAt (R.setting src)) :
     Prop :=
   ∃ n ∈ ms, a.store = n.store ∧ a.history = R.history src n.trace ∧
-    a.place = placesAt a.entry n.store act referentBinding
+    a.place = placesAt a.entry [] act referentBinding
 
 /-- A symbolic run of activation `act` of strand `s` that reads the execution
 `ms`: it begins at an activation's entry in one of its machines, goes on by
@@ -301,6 +304,16 @@ inductive Traced (src : SourceProgram) (s : StrandId) (act : ActId) :
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs a (R.reading src m prior s f) →
       (R.reading src m prior s f).took = a.took →
       Traced src s act (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs
+
+/-- A run of activation `act` stands at `a` in the execution's newest machine:
+one that reads the execution (`Traced`), or, while the strand waits at the
+guard of an atomic statement whose row began in an earlier machine, one that
+settles into what the newest holds. -/
+def Standing (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
+    (act : ActId) (p : SPt) (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) : Prop :=
+  ∃ a0, R.Traced src s act (m :: prior) p a0 inputs ∧
+    (a = a0 ∨ ∃ f, f.act = act ∧ SPt.of f.point = p ∧ a = R.reading src m prior s f ∧ a.took = a0.took ∧
+      Settles (R.symbolic src) (R.derives src) p inputs a0 a)
 
 /-- An object of the execution was made by the row at a point: before the
 step it was not, after it it is, and the strand that stepped executed that
@@ -460,9 +473,50 @@ structure OthersKeep (R : Reader) (src : SourceProgram) (env : Env) (m : Machine
 
 def OthersAndAtomic : Prop := EveryDescribed OthersKeep
 
-/-! ## Piece 2: a row and the acts of its edge (#1911) -/
+/-! ## Piece 2: a row and the acts of its edge -/
 
-/-- What a row executed is of its edge.
+/-- What the evaluation of a call's arguments gives, of a row at a point that
+makes a call: from the row's arrival the acts before the call are taken, and
+the values the call is given are the row's.
+
+`store`, `events` and `c` are what the row ended with. The store after the
+acts, `a1`'s, is that one but where the row wrote a result after them, which
+only a call made in place does, and at the call's destinations: an in-place
+update takes its target's value, which the acts read, and leaves it to the
+return to put one there [OP-12]. Where the row enters a body, its activation's
+arguments are the values; where it carries the call out in place, the
+operation it ran had them as operands. A join of a started call evaluates no
+arguments, so nothing is said of it. -/
+def ArgumentsTaken (R : Reader) (src : SourceProgram) (st : State (R.setting src))
+    (before : List (Act (R.setting src))) (info : CallInfo (R.setting src)) (a : ArrivalAt (R.setting src))
+    (inputs : SValuation → Prop) (store : Store) (events : List RowEvent) (c : Control SourcePt) : Prop :=
+  let dests := match c with | .call _ _ ds _ => ds | _ => []
+  ∃ a1 values, ActsTaken (R.setting src) st before a a1 inputs values ∧
+    (∀ q : Place, (∀ x ∈ RowEvent.accesses events, x.kind = .write → x.place.overlaps q = false) →
+      (∀ d ∈ dests, d.overlaps q = false) → a1.store.get? q = store.get? q) ∧
+    ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
+        match c with
+        | .call _ args _ _ => ∀ e ∈ params, (e.name, e.held) ∈ args
+        | _ => ∃ targs ws r, params.map (·.held) = ws.map Held.owned ∧
+            (R.params src).operation info.callee targs ws = .ok r
+
+/-- A row at a point that makes a call takes the acts that evaluate its
+arguments (`ArgumentsTaken`). What the call then gives is
+`EntriesAndReturns`'. -/
+def CallsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop :=
+  R.Described src env (m :: prior) → ∀ s f strand, Ready m s f → m.strand? s = some strand →
+    ∀ q before info after st inputs,
+      SymCode.into (R.symbolic src) q = .continuation (SPt.of f.point) before info after →
+      R.stateAt src (SPt.of f.point) = some st →
+      R.Traced src s f.act (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs →
+    ∀ store events c,
+      execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c →
+      (∀ d next, c ≠ .joinOne d next) →
+      ArgumentsTaken R src st before info (R.reading src m prior s f) inputs store events c
+
+/-- What each form of a statement's row is of its edge, but for a call.
 
 - `arrives`: where the activation arrived before at a point that makes no
   call, its arrival is reached from a run there: the row's edge is the way,
@@ -473,7 +527,7 @@ def OthersAndAtomic : Prop := EveryDescribed OthersKeep
   names what it returns.
 - `stops`: a strand that is stuck for a reason of an operation's reached a site
   that is undefined, at a row or in the guard of an atomic statement. -/
-structure RowsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
+structure FormsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
   arrives : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ p, R.lastPoint src prior s f = some p →
     ¬ PassesCall (R.symbolic src) (SPt.of p) → R.ReachedFrom src m prior s f (SPt.of p)
@@ -485,9 +539,41 @@ structure RowsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine S
   stops : R.Described src env (m :: prior) → ∀ s why, stepStrand (R.code src) env m s = .stop (.stuck why) →
     stuckOwner why = some .operations → R.SiteReached src
 
+/-- What a row executed is of its edge: what its form is, and that a call's
+arguments are taken. -/
+structure RowsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop extends FormsTake R src env m prior where
+  calls : CallsTake R src env m prior
+
 /-- A row takes the acts of its edge, where other sources keep what a state
-reads and give an atomic statement's state a place of its own. -/
-def RowTakesActs : Prop := OthersAndAtomic → EveryDescribed RowsTake
+reads and give an atomic statement's state a place of its own. The state at
+each point covers the arrivals there, so what acceptance derived in it holds:
+a run's subscript that stops does so after others the row has not reached,
+whose bounds only that state gives. -/
+def RowTakesActs : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → EveryDescribed RowsTake
+
+/-- Along a run of an activation, each live reference whose target the state
+reads has exactly one selected target, and it resolves to the place the
+reference holds (`SelectedSource`): at a point, and after some of the acts of
+one of its edges. A reference is live where a valid binding holds it
+(`referenceValid`), or where those acts formed it and none holds it yet. -/
+def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop :=
+  ∀ s act p (a : ArrivalAt (R.setting src)) inputs, R.Standing src m prior s act p a inputs →
+    ∀ st acts pre post, (p, some st, acts) ∈ (R.symbolic src).transfers (R.derives src) →
+      R.stateAt src p = some st → acts = pre ++ post →
+    ∀ a1 out, ActsTaken (R.setting src) st pre a a1 inputs out →
+    ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
+    ∀ ref h t ty, contentIn (evalAll (R.setting src) v (st.applyAll pre)) ((st.applyAll pre).canon ref) = some h →
+      (st.applyAll pre).tyOf ((st.applyAll pre).canon ref) = some t → (R.setting src).referent t = some ty →
+      (st.applyAll pre).readsTarget ref = true →
+      (referenceValid (st.applyAll pre) a1 v ref = true ∨ st.has ((st.applyAll pre).canon ref) = false) →
+      SelectedSource (R.setting src) (st.applyAll pre) v a1.store ref h ty
+
+/-- #1999. -/
+def ReferencesSelect : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → EveryDescribed SelectsReferences
 
 /-- The states of the objects no strand holds satisfy their invariants still:
 each object is made with a value that does, and each atomic statement leaves
@@ -495,12 +581,13 @@ one that does, since acceptance derived both (#1914). It takes from
 `RowTakesActs` that the value a row makes an object with, and the state an
 atomic statement leaves, are what the row's acts give. -/
 def ObjectStatesKept : Prop :=
-  OthersAndAtomic → RowTakesActs → EveryDescribed fun R src env m prior => R.ObjectStatesHold src env (m :: prior)
+  StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → RowTakesActs →
+    EveryDescribed fun R src env m prior => R.ObjectStatesHold src env (m :: prior)
 
 /-- Acceptance excludes every site that is undefined: it derived each
 operation's Domain, each subscript's bound and each run's endpoints in the
 state before it, and a run's arrivals are covered by the states
-(`StepStaysCovered`). -/
+(`StepStaysCovered`). #2002. -/
 def AcceptedOperationsDefined : Prop :=
   StepStaysCovered → AcceptedCodeFormed → ∀ (R : Reader) (src : SourceProgram), R.Accepts src → R.Reads src →
     StateLaws (R.setting src) → DerivesSound (R.setting src) (R.derives src) → ¬ R.SiteReached src
@@ -568,14 +655,19 @@ structure ReadsThere (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     ReadsAvailable (R.setting src) (st.applyAll acts) a' [.rel inv.rel] out ∧
       ReadsHeld (R.setting src) (st.applyAll acts) a' ((st.applyAll acts).readsFor [.rel inv.rel])
 
-def ClauseReadsAvailable : Prop := EveryDescribed fun R src _ m prior => ReadsThere R src m prior
+/-- Each clause is read where its state covers the arrival, and what bounds a
+subscript in it is a fact of that state (#2001). -/
+def ClauseReadsAvailable : Prop :=
+  StepStaysCovered → AcceptedCodeFormed → EveryDescribed fun R src _ m prior => ReadsThere R src m prior
 
 /-! ## Piece 3: entries and returns (#1912) -/
 
 /-- What an activation's first arrival and a call's return are of the symbolic
 code. A call is one that runs a body or one a row makes in place, of an
-operation table's row for one: each has a continuation, so `RowsTake` speaks
-of neither.
+operation table's row for one. Each has a continuation. `RowsTake` gives there
+only the evaluation of the call's arguments (`calls`), and its other fields
+speak of points that make no call. This structure says what the call then
+gives.
 
 - `enters`: the first arrival of an activation is reached from a run at its
   function's entry, whose arrival meets `EntryArrival`.
@@ -660,7 +752,7 @@ structure JoinsTake (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
 /-- Joins and headers, where the code is formed, other sources keep what a
 state reads and the rows of a loop's body take the acts of their edges. -/
 def JoinsAndHeaders : Prop :=
-  AcceptedCodeFormed → OthersAndAtomic → RowTakesActs →
+  StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → RowTakesActs →
     EveryDescribed fun R src _ m prior => JoinsTake R src m prior
 
 /-! ## The composition -/

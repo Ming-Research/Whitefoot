@@ -2,6 +2,7 @@ import Whitefoot.OverlapCase
 import Whitefoot.FirstCaseState
 import Whitefoot.FirstCaseSchedules
 import Whitefoot.ReadyArrivals
+import Whitefoot.RootPlaces
 
 /-!
 # The states of a program with an overlap site, executed in order
@@ -33,7 +34,7 @@ def machines {C : Type} [Code C SourcePt] (c : C) : Nat → List (Machine Source
 
 /-- The arrivals of that run, as `ArrivalsCoveredIn` reads them. -/
 def arrivals {C : Type} [Code C SourcePt] (c : C) : List (SourcePt × ArrivalAt firstCaseStateSetting) :=
-  readyArrivals firstCaseStateSetting (fun _ => ()) sym.joinOf sym.preds referentBinding
+  readyArrivals firstCaseStateSetting (fun _ => ()) sym.joinOf sym.preds sym.opens referentBinding
     (fromStart (machines c 60 [Machine.start c]))
 
 /-- Each arrival at a point with no state, and each root whose content the

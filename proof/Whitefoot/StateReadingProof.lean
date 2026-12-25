@@ -116,6 +116,9 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
       OpFamily.ofSpelling? row = some (.op o) → prm.operation row targs ws = tableOperation row targs ws)
     (operation : ∀ (r : String) (ws : List Owned),
       σ.apply r ws = (prm.operation (rowKeyParts r).1 (rowKeyParts r).2 ws).toOption)
+    (total : ∀ (path : List String) (row : String), prm.callee (readSource tree) path = .operation row →
+      (sp.declared row).isSome = true → ∀ (targs : List String) (ws : List Owned) (why : String),
+        prm.operation row targs ws = .error why → stuckOwner why ≠ some .operations)
     (occurrence : ∃ ownTy : σ.Ty → Option Ty,
       (∀ (t : σ.Ty) (bits : Nat) (signed : Bool) (w : Owned), ownTy t = some (.int bits signed) →
         σ.typed w t = true → ∃ z, w = .int bits signed z) ∧
@@ -138,6 +141,7 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     StateReading (readSource tree) prm sp bound where
   table := table
   operation := operation
+  total := total
   occurrence := occurrence
   always := always
   derived := by
@@ -269,7 +273,50 @@ theorem firstCaseStateOf_handle {t u : MT} (h : firstCaseStateOf t = some u) {w 
   · exact mtTyped_shared hw
   · exact absurd h (by simp)
 
+/-! ## The operations a call of either program resolves to -/
+
+/-- The operation table gives the host function no row, so an application of
+it that the host's own row does not take stops for a name of no row. -/
+theorem exitStatus_total {targs : List String} {ws : List Owned} {why : String}
+    (h : tableOperation "std::process::exit_status" targs ws = .error why) : stuckOwner why ≠ some .operations := by
+  have e : tableOperation "std::process::exit_status" targs ws =
+      .error s!"{"std::process::exit_status"} names no row of the operation table" := by
+    unfold tableOperation
+    rw [spelled_exit]
+  rw [e] at h
+  injection h with h
+  subst h
+  decide +kernel
+
+theorem arrayFilled_total {targs : List String} {ws : List Owned} {why : String}
+    (h : arrayFilledRow targs ws = .error why) : stuckOwner why ≠ some .operations := by
+  unfold arrayFilledRow at h
+  split at h
+  · split at h
+    · split at h
+      · cases h
+      · injection h with h; subst h; decide +kernel
+    · injection h with h; subst h; decide +kernel
+  · injection h with h; subst h; decide +kernel
+
 /-! ## The first case -/
+
+private theorem firstCase_total (path : List String) (row : String)
+    (hc : firstCaseParams.callee firstCaseSource path = .operation row) (targs : List String) (ws : List Owned)
+    (why : String) (h : firstCaseParams.operation row targs ws = .error why) : stuckOwner why ≠ some .operations := by
+  have hr : row = "std::process::exit_status" := by
+    unfold firstCaseParams at hc
+    dsimp only at hc
+    split at hc
+    · split at hc
+      · cases hc
+      · split at hc <;> cases hc
+    · cases hc; rfl
+    · cases hc
+  subst hr
+  unfold firstCaseParams at h
+  dsimp only at h
+  split at h <;> first | exact exitStatus_total h | cases h
 
 theorem firstCaseReadingFacts :
     ReadingFacts firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) where
@@ -296,7 +343,7 @@ private theorem firstCase_noHostName : ∀ f ∈ firstCaseSource.fns, f.name ≠
 theorem firstCaseReading (bound : List (String × Owned)) :
     StateReading firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) bound := by
   refine StateReading.of_facts (tree := firstCaseTree) firstCaseReadingFacts ?_ firstCase_table (fun _ _ => rfl)
-    ?_ ?_ ?_ ?_ firstCaseTypes_read firstCasePlaces_read firstCaseRows_read ?_ ?_
+    (fun path row hc _ => firstCase_total path row hc) ?_ ?_ ?_ ?_ firstCaseTypes_read firstCasePlaces_read firstCaseRows_read ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
   · obtain ⟨toks, h⟩ := firstCaseParses
     exact ⟨_, _, toks, h⟩
@@ -338,6 +385,26 @@ theorem firstCaseReading (bound : List (String × Owned)) :
 
 /-! ## The second case -/
 
+private theorem secondCase_total (path : List String) (row : String)
+    (hc : secondCaseParams.callee secondCaseSource path = .operation row) (targs : List String) (ws : List Owned)
+    (why : String) (h : secondCaseParams.operation row targs ws = .error why) : stuckOwner why ≠ some .operations := by
+  have hr : row = "std::process::exit_status" ∨ row = "array_filled" := by
+    unfold secondCaseParams at hc
+    dsimp only at hc
+    split at hc
+    · split at hc
+      · cases hc
+      · split at hc
+        · cases hc; exact Or.inr rfl
+        · cases hc
+    · cases hc; exact Or.inl rfl
+    · cases hc
+  rcases hr with rfl | rfl
+  · unfold secondCaseParams at h
+    dsimp only at h
+    split at h <;> first | exact exitStatus_total h | exact arrayFilled_total h | cases h
+  · exact arrayFilled_total h
+
 theorem secondCaseReadingFacts :
     ReadingFacts secondCaseSource secondCaseParams (secondCaseStateParams secondCaseSource) where
   names := by decide +kernel
@@ -372,7 +439,7 @@ private theorem secondCase_entryContract (f : SourceFn) :
 theorem secondCaseReadingTrue (bound : List (String × Owned)) :
     StateReading secondCaseSource secondCaseParams (secondCaseStateParams secondCaseSource) bound := by
   refine StateReading.of_facts (tree := secondCaseTree) secondCaseReadingFacts ?_ secondCase_table
-    (fun _ _ => rfl) ?_ ?_ ?_ ?_ secondCaseTypes_read secondCasePlaces_read secondCaseRows_read ?_ ?_
+    (fun _ _ => rfl) (fun path row hc _ => secondCase_total path row hc) ?_ ?_ ?_ ?_ secondCaseTypes_read secondCasePlaces_read secondCaseRows_read ?_ ?_
     (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
   · obtain ⟨toks, h⟩ := secondCaseParses
     exact ⟨_, _, toks, h⟩
