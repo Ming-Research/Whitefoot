@@ -1,56 +1,49 @@
-# Temporary: the runtime model over the changed map source, and the
-# growing-map witness's lateness under load before and after the change.
+# Temporary: the writer half of bounded_waits_keep_their_thread fails when the
+# writer's wait alone yields, and the map's sanitizers pass on the change.
 name: tmp-bounded-wait
 on:
   push:
     branches: ['wf-try/**']
 jobs:
-  model:
-    uses: ./.github/workflows/runtime-model.yml
-  lateness:
+  writer-red:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: Set up
+      - name: The map test with a writer that yields
         run: |
-          sh .github/host-toolchain.sh start
-          rustup show active-toolchain
-          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
-          nproc
-          grep -m 1 'model name' /proc/cpuinfo
-          sh .github/host-toolchain.sh wait >/dev/null
-      - name: Build the witness before and after the change
+          sudo sysctl -w kernel.core_pattern=core
+          export WHITEFOOT_SCRATCH_ROOT="$RUNNER_TEMP/whitefoot"
+          sed -i 's/unsigned pauses = wait_for_cell(&round);/unsigned pauses = back_off(\&round);/' compiler/src/backend/concurrent_map.c
+          git diff --stat
+          git diff compiler/src/backend/concurrent_map.c
+          status=0
+          perl .github/run-check.pl writer-red make -C compiler concurrent-map-test > "$RUNNER_TEMP/red.log" 2>&1 || status=$?
+          tail -n 20 "$RUNNER_TEMP/red.log"
+          echo "make exit $status"
+          test "$status" -ne 0
+          grep 'a writer yielded its thread while it waited for a reader' "$RUNNER_TEMP/red.log"
+  sanitizers:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      CC: clang
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: AddressSanitizer and UndefinedBehaviorSanitizer
         run: |
-          build() {
-            cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc
-            wfc=$(find compiler/target -type f -name whitefootc -path '*gate*' | head -1)
-            "$wfc" -o "$RUNNER_TEMP/held-$1" tests/programs/sleeper_beside_held_statements.wf
-          }
-          build fixed
-          git show 4361da7d22ede0f8501db51ad34206c4a1aa1fa0:compiler/src/backend/concurrent_map.c > compiler/src/backend/concurrent_map.c
-          build base
-          git checkout -q compiler/src/backend
-      - name: Lateness under load
+          if [ "$(uname)" = Linux ]; then sudo sysctl -w kernel.core_pattern=core; fi
+          export WHITEFOOT_SCRATCH_ROOT="$RUNNER_TEMP/whitefoot"
+          perl .github/run-check.pl map-asan make -C compiler concurrent-map-test-sanitized
+      - name: ThreadSanitizer
         run: |
-          cat > "$RUNNER_TEMP/drive.py" <<'P'
-          import os, subprocess, collections
-          tmp = os.environ["RUNNER_TEMP"]
-          for load in (4, 12):
-              hogs = [subprocess.Popen(["sh", "-c", "while :; do :; done"]) for _ in range(load)]
-              runs = collections.defaultdict(list)
-              for i in range(300):
-                  for drivers in ("1", "2"):
-                      for v in ("base", "fixed"):
-                          env = dict(os.environ, WF_DRIVERS=drivers)
-                          p = subprocess.run([f"{tmp}/held-{v}", *"abcde"], env=env)
-                          runs[(v, drivers)].append(p.returncode)
-              for h in hogs: h.kill(); h.wait()
-              for (v, drivers), r in runs.items():
-                  s = sorted(r); n = len(s)
-                  print(f"load={load} {v} drivers={drivers} n={n} p50={s[n//2]} p99={s[n*99//100]} max={s[-1]} over44={sum(x>44 for x in s)}")
-          P
-          python3 -I "$RUNNER_TEMP/drive.py"
+          export WHITEFOOT_SCRATCH_ROOT="$RUNNER_TEMP/whitefoot"
+          perl .github/run-check.pl map-tsan make -C compiler concurrent-map-test-tsan
