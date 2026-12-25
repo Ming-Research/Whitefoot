@@ -1735,21 +1735,6 @@ private theorem control {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fra
 
 /-! ## Steps outside a row -/
 
-private theorem guardReads {hs : List ObjId} {test : Test} {store : Store}
-    {acc reads : List Access} {b : Bool} (prior : ∀ a ∈ acc, a.kind = .read)
-    (run : evalTest hs test store acc = .ok (b, reads)) : ∀ a ∈ reads, a.kind = .read := by
-  induction test generalizing acc with
-  | outside => simp [evalTest] at run
-  | result => rw [evalTest] at run; cases run; exact prior
-  | read p k ih =>
-    rw [evalTest] at run
-    split at run <;> try contradiction
-    refine ih _ ?_ run
-    intro a ha
-    rcases List.mem_append.mp ha with prev | last
-    · exact prior _ prev
-    · rw [List.mem_singleton.mp last]
-
 private theorem atomic {t : Strand P} {i : ObjId} {header : Atomic} {seen : List (Held × Nat)}
     {next : P} {e : List Effect} (good : Thread r (life m o) t)
     (mode : t.mode = .atomic i header seen next)
@@ -1782,7 +1767,7 @@ private theorem atomic {t : Strand P} {i : ObjId} {header : Atomic} {seen : List
       rcases List.mem_cons.mp hk with rfl | access
       · simp [NoWrite]
       obtain ⟨a, ha, rfl⟩ := List.mem_map.mp access
-      have read := guardReads (by simp) test a ha
+      have read := StepWalk.evalTest_reads test (by simp) a ha
       simp [NoWrite, read]
     · split at move <;> try contradiction
       cases move

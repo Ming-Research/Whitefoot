@@ -100,8 +100,8 @@ theorem place_avoids (reach : R.Reached m) {y : Strand P} (hy : y ∈ m.strands)
   rw [root] at within
   obtain ⟨z, hz, g, hg, act, opened⟩ := hpr
   have acts := reached_inv1 reach.1 reach.2.2.1
-  have o1 := acts.2.2 z hz g hg
-  have o2 := acts.2.2 y hy f (by rw [frames]; exact List.mem_cons_self)
+  have o1 := acts.2 z hz g hg
+  have o2 := acts.2 y hy f (by rw [frames]; exact List.mem_cons_self)
   have same : z = y := strand_eq_of_id reach hz hy (by rw [← o1.1, act, within.1, o2.1])
   subst same
   exact own k dest writes next produced mode q hq whole a x ⟨g, hg, act, opened⟩ root

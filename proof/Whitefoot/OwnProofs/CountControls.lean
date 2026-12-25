@@ -71,7 +71,7 @@ theorem act_of (T : Taken R m st f callers u evs ctl M1 fn j b node) {r : Root} 
   exact T.act
 
 theorem origin (T : Taken R m st f callers u evs ctl M1 fn j b node) : f.origin = st.id :=
-  ((reached_inv1 T.reach.1 T.reach.2.2.1).2.2 st T.row.hmem f T.top).2
+  ((reached_inv1 T.reach.1 T.reach.2.2.1).2 st T.row.hmem f T.top).2
 
 theorem result (T : Taken R m st f callers u evs ctl M1 fn j b node) : st.result = none :=
   T.joins.unfinished st T.row.hmem T.going

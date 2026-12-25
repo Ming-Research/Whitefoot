@@ -378,7 +378,7 @@ theorem awaits_waiting (reach : R.Reached m) (run : R.AgreedRun m) (mem : x ∈ 
     obtain ⟨bare, last, ready⟩ := old k d ws n p mode f callers b a stands
     have own : ∀ g ∈ f :: callers, ∀ y, m'.store.root? (.binding g.act y) = m.store.root? (.binding g.act y) :=
       fun g hg y => same (.binding g.act y)
-        ((reached_inv1 here.1 here.2.2.1).2.2 x before g (by rw [stands.frames]; exact hg)).1
+        ((reached_inv1 here.1 here.2.2.1).2 x before g (by rw [stands.frames]; exact hg)).1
     have move : ∀ q ∈ d :: ws, ∀ ty, Lands R (framesAt R m x f callers b a) m.store q ty →
         Lands R (framesAt R m' x f callers b a) m'.store q ty := fun q hq ty lands => by
       refine lands.move (rootTy_same own) (same q.root (OtherRoots.host_readable here before mode q hq))

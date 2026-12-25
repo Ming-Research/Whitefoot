@@ -726,7 +726,7 @@ theorem waiting_off {m : Machine P} (reach : R.Reached m) (run : R.AgreedRun m) 
     · exact off p hp g (by rw [made.frames]; exact List.mem_cons_of_mem _ low) q
         (key.back (came g (List.mem_cons_of_mem _ low)))
   · intro m m' x here _ hx _ _ same old k' dest' writes' next' p' eq p hp g hg q key
-    have own := ((reached_inv1 here.1 here.2.2.1).2.2 x hx g hg).1
+    have own := ((reached_inv1 here.1 here.2.2.1).2 x hx g hg).1
     refine old _ _ _ _ _ eq p hp g hg q (key.back fun y w ts saved _ => ?_)
     exact (same (.binding g.act (entryName y)) own).symm.trans saved
   · intro m m' x k dest writes next here _ step hx mode old k' dest' writes' next' p' eq p hp g hg q key

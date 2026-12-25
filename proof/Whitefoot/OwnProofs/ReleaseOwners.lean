@@ -3129,7 +3129,7 @@ private theorem valid_waits (row : RowEventsAgree) (frames : R.ReachableFrames)
     cases at_
   intro y y' src reached _ ⟨ih, waits⟩ step
   have hy := reached.2.2.1
-  obtain ⟨shape, _, own⟩ := reached_inv1 hr.1 hy
+  obtain ⟨shape, own⟩ := reached_inv1 hr.1 hy
   have inv := FrameStep.inv_reaches hy (FrameStep.inv_start R.code)
   cases src
   case host s =>

@@ -55,7 +55,7 @@ theorem host_readable (reach : R.Reached m) (hy : y ∈ m.strands) {k : Nat} {de
   obtain ⟨g, rest, frames, within⟩ := StackOrder.waitingPlaces reach hy mode
   intro q hq
   exact readable_of (within q hq) (StateHeld.waiting_held atomicStackHolds reach hy mode q hq)
-    ((reached_inv1 reach.1 reach.2.2.1).2.2 y hy g (by rw [frames]; exact List.mem_cons_self)).1
+    ((reached_inv1 reach.1 reach.2.2.1).2 y hy g (by rw [frames]; exact List.mem_cons_self)).1
 
 omit [DecidableEq Ty] in
 /-- A host call that waits leaves the store of its row. -/
@@ -205,7 +205,7 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
           exact List.mem_cons_self
         have ids := ExitHistory.frame_ids reach hend mem f top
         have fid : f.act.1 = s := ids.trans id
-        have origin : f.origin = s := (((reached_inv1 reach.1 reach.2.2.1).2.2 st mem f top).2).trans id
+        have origin : f.origin = s := (((reached_inv1 reach.1 reach.2.2.1).2 st mem f top).2).trans id
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
