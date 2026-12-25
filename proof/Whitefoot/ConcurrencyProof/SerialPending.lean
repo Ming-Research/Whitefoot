@@ -39,10 +39,6 @@ variable {P : Type} {m n u v m₁ n₁ : Machine P} {G : StrandId → Bool} {L :
 abbrev Alike (G : StrandId → Bool) (L : Nat) (S : StrandId) (m n : Machine P) : Prop :=
   SerialLike.Like (fun _ => False) (fun _ => False) G L S m n
 
-theorem emit_nil (m : Machine P) (s : StrandId) : m.emit s [] = m := by
-  unfold Machine.emit
-  split <;> simp [Machine.noteBindings]
-
 /-- A release empties its place and ends the handles its walk names, after
 events that are not the host's. -/
 theorem release_ends {r : Machine P × List Pending} (ok : Kernel.release walk m s p = .ok r) :
@@ -96,9 +92,9 @@ theorem release_alike (h : Alike G L S m n) (below : Kernel.release walk m s p =
     rcases mid with rfl | ⟨k, rfl⟩ <;> rcases mid' with rfl | ⟨k', rfl⟩
     · exact first
     · have more := first.quietBoth s s' none (SerialLike.quiet_one (k := .free k') rfl)
-      rwa [emit_nil] at more
+      rwa [FrameReads.emit_nil] at more
     · have more := first.quietBoth s s' (SerialLike.quiet_one (k := .free k) rfl) none
-      rwa [emit_nil] at more
+      rwa [FrameReads.emit_nil] at more
     · exact first.quietBoth s s' (SerialLike.quiet_one rfl) (SerialLike.quiet_one rfl)
   rw [← names] at ends'
   rcases (both.endMany (y := s) (y' := s') (ReplayOwed.walked walk held)).out with
@@ -110,19 +106,6 @@ theorem release_alike (h : Alike G L S m n) (below : Kernel.release walk m s p =
     cases hl
     cases hr
     exact ⟨rfl, like⟩
-
-theorem release_next (h : pendingStep m t (.release p walk) = .next n e) :
-    ∃ u pend, Kernel.release walk m t.id p = .ok (u, pend) ∧
-      n = u.setStrand { t with pending := pend ++ t.pending } := by
-  simp only [pendingStep] at h
-  cases rel : Kernel.release walk m t.id p with
-  | error _ =>
-    rw [rel] at h
-    cases h
-  | ok res =>
-    rw [rel] at h
-    injection h with eq _
-    exact ⟨res.1, res.2, rfl, eq.symm⟩
 
 theorem life_next {d : ObjId} (h : pendingStep m t (.endOfLife d none) = .next n e) :
     ∃ u pend, endOfLife m t.id d none = .ok (u, pend) ∧
@@ -165,8 +148,8 @@ theorem owed_alike {b : MemberSite P} {z : StrandId} {q : Pending} (h : Alike G 
   have same := (SerialEffects.effects_owed below).symm.trans (SerialEffects.effects_owed above)
   cases q with
   | release p walk =>
-    obtain ⟨u, qs, relU, eqU⟩ := release_next (p := b.onStack z p) (walk := walk) below
-    obtain ⟨v, ps, relV, eqV⟩ := release_next above
+    obtain ⟨u, qs, relU, eqU⟩ := ReplayRelease.releaseNext (p := b.onStack z p) (walk := walk) below
+    obtain ⟨v, ps, relV, eqV⟩ := ReplayRelease.releaseNext above
     obtain ⟨rfl, like⟩ := release_alike h relU relV same
     obtain ⟨strandsV, ends⟩ := release_strands relV
     refine ⟨u, v, qs, like, eqU, eqV, (release_strands relU).1, strandsV, fun q hq => ?_⟩
