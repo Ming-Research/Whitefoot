@@ -412,7 +412,7 @@ theorem live_listed {sig : EntrySig σ} (entry : sp.entry f = some sig)
             exact absurd (this.symm.trans untagged) (by decide)
         · have same := (Prod.mk.inj (List.mem_singleton.1 mem)).1
           have same := of_inj dcaller e0caller (dfn.trans e0fn.symm) same
-          exact entry_later rfl good.2 later same
+          exact entry_later (g := f) rfl good.2 later same
       · -- The points of the chains.
         exfalso
         obtain ⟨c, hc, mem⟩ := List.mem_flatMap.1 mem
