@@ -396,7 +396,7 @@ theorem leaf_used (z : FirstEvent.Acc Ty) (l : Leaf Ty) : FirstEvent.Restricts z
 theorem leaves_used {ls : List (Leaf Ty)} (h : (useLeaves c a ls).2 = []) : ∀ l ∈ ls, Used c a l :=
   (operands (Used c) (fun r => Used.back r) (FirstEvent.leafStep c) leaf_used ls (a, []) h).2
 
-theorem args_used {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : Option String}
+theorem args_used {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : List String}
     (h : (callStep c a args ws d).2 = []) : ∀ x ∈ args, UsedArg c a x := by
   refine (operands (UsedArg c) (fun r => UsedArg.back r) (FirstEvent.argStep c) ?_ args (a, []) ?_).2
   · intro z x
@@ -409,7 +409,7 @@ theorem args_used {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : Option Str
         simpa using (List.append_eq_nil_iff.mp h).2
       exact ⟨clean, ready p rfl, (RowPrefixReferencesProof.formation_checks none_).1⟩
   · unfold callStep at h
-    cases d <;> exact (List.append_eq_nil_iff.mp h).1
+    exact (List.append_eq_nil_iff.mp h).1
 
 /-- What a program's form gives of each place an event names
 (`programPlacesNamed`, `callsTyped`). -/
@@ -671,15 +671,11 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty} (move : e
       · exact writes_first (g := tempName "arg") (List.mem_of_mem_head? (by simpa using h))
       · cases h
   | ret s r =>
-    cases s with
-    | none => simp [evAccesses] at h
-    | some s =>
-      refine source (ls := s.leaves) (fun p sp mem => ?_) ?_ (by simpa [evAccesses] using h)
-      · simp only [Ev.places, Option.map_some, Option.getD_some, List.mem_append]
-        exact .inl (inSource mem)
-      · cases r with
-        | none => exact clean
-        | some r => simp [evStep] at clean
+    refine source (ls := s.flatMap Src.leaves) (fun p sp mem => ?_) ?_ (by simpa only [evAccesses] using h)
+    · exact List.mem_append_left _ (Src.mem_places.mpr (List.mem_filterMap.mpr ⟨_, mem, rfl⟩))
+    · cases r with
+      | none => exact clean
+      | some r => simp [evStep] at clean
   | pop b x =>
     have ok : accessRejection c a b = none := by
       simp only [evStep, popStep] at clean

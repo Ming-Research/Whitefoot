@@ -40,28 +40,28 @@ def giving (v : Owned) : Env := { inputs := { nine.inputs with hostOutcome := fu
 
 /-- `fn read(target: &u64) -> u64 writes(target)`, a host function. -/
 def reads (waits : Bool) : Body T :=
-  { params := [("target", "u64", .ref)], row := [rowWrites "target"], result := some "u64",
+  { params := [("target", "u64", .ref)], row := [rowWrites "target"], results := ["u64"],
     host := some ⟨"read", waits⟩ }
 
 /-- `fn instant_after(at: u64, n: u64) -> u64`, a host function. -/
 def after (waits : Bool) : Body T :=
-  { params := [("at", "u64", .own), ("n", "u64", .own)], result := some "u64", host := some ⟨"after", waits⟩ }
+  { params := [("at", "u64", .own), ("n", "u64", .own)], results := ["u64"], host := some ⟨"after", waits⟩ }
 
 /-- `fn exit_now(code: u8) -> unit`, which waits, a host function. -/
 def exits (waits : Bool := true) : Body T :=
-  { params := [("code", "u8", .own)], result := some "unit", host := some ⟨"exit_now", waits⟩ }
+  { params := [("code", "u8", .own)], results := ["unit"], host := some ⟨"exit_now", waits⟩ }
 
 /-! ## Accepted programs -/
 
 /-- `let got = read(&out);`, where `got` and `other` hold values before it. -/
 def calls (waits : Bool) : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("out", "u64", .own), ("got", "u64", .own), ("other", "u64", .own)],
     nodes := [
       nd [.init "out" (.leaf (lit (u 0)))] [1],
       nd [.init "got" (.leaf (lit (u 0)))] [2],
       nd [.init "other" (.leaf (lit (u 0)))] [3],
-      nd [.call 1 [.ref (B "out")] [B "out"] (some "got") false] [4],
+      nd [.call 1 [.ref (B "out")] [B "out"] ["got"] false] [4],
       nd [.scopeExit [["out", "got", "other"]]] [5],
       nd [retStatus 0] []] },
   reads waits] }
@@ -70,27 +70,27 @@ def calls (waits : Bool) : Lowered := { prog := [
 step calls the host too, and the interpreter takes the steps with an effect in
 the order of the contexts, so the root context is waiting by then. -/
 def callsBeside : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("out", "u64", .own), ("got", "u64", .own)],
     nodes := [
       nd [.init "out" (.leaf (lit (u 0)))] [1],
       nd [.start 2 [lit (u 1)] none] [2],
-      nd [.call 1 [.ref (B "out")] [B "out"] (some "got") false] [3],
+      nd [.call 1 [.ref (B "out")] [B "out"] ["got"] false] [3],
       nd [.scopeExit [["out", "got"]]] [4],
       nd [.join] [5],
       nd [retStatus 0] []] },
   reads true,
-  { params := [("n", "u64", .own)], locals := [("a", "u64", .own), ("b", "u64", .own)], result := some "u64",
+  { params := [("n", "u64", .own)], locals := [("a", "u64", .own), ("b", "u64", .own)], results := ["u64"],
     nodes := [
-      nd [.call 3 [.own (lit (u 1)), .own (lit (u 2))] [] (some "a") false] [1],
+      nd [.call 3 [.own (lit (u 1)), .own (lit (u 2))] [] ["a"] false] [1],
       nd [.init "b" (.leaf (bare (B "a")))] [2],
       nd [.scopeExit [["a", "b"]]] [3],
-      nd [.ret (some (.leaf (bare (B "n")))) none] []] },
+      nd [.ret [.leaf (bare (B "n"))] none] []] },
   after false] }
 
 /-- A host call in the body of a loop, which runs twice. -/
 def callsInLoop (waits : Bool) : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("out", "u64", .own), ("i", "u64", .own), ("more", "bool", .own), ("again", "bool", .own),
       ("got", "u64", .own)],
     nodes := [
@@ -99,7 +99,7 @@ def callsInLoop (waits : Bool) : Lowered := { prog := [
       nd [.init "more" (.leaf (lit (bool true)))] [3],
       nd [.init "again" (.leaf (lit (bool true)))] [4],
       nd [.branch (B "more")] [5, 7] none (some "i"),
-      nd [.call 1 [.ref (B "out")] [B "out"] (some "got") false] [6],
+      nd [.call 1 [.ref (B "out")] [B "out"] ["got"] false] [6],
       nd [.assign (B "more") (.leaf (bare (B "again"))), .assign (B "again") (.leaf (lit (bool false))),
         .scopeExit [["got"]]] [] (some 4),
       nd [.scopeExit [["out", "i", "more", "again"]]] [8],
@@ -108,7 +108,7 @@ def callsInLoop (waits : Bool) : Lowered := { prog := [
 
 /-- `set t = after(t, 1);` -/
 def updates (waits : Bool) : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("t", "u64", .own), ("other", "u64", .own)],
     nodes := [
       nd [.init "t" (.leaf (lit (u 7)))] [1],
@@ -121,20 +121,20 @@ def updates (waits : Bool) : Lowered := { prog := [
 /-- The same through a reference parameter, whose referent the caller
 owns. -/
 def updatesThrough (waits : Bool) : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("t", "u64", .own)],
     nodes := [
       nd [.init "t" (.leaf (lit (u 7)))] [1],
-      nd [.call 1 [.ref (B "t")] [B "t"] none false] [2],
+      nd [.call 1 [.ref (B "t")] [B "t"] [] false] [2],
       nd [.scopeExit [["t"]]] [3],
       nd [retStatus 0] []] },
-  { params := [("p", "u64", .ref)], row := [rowWrites "p"], result := some "unit",
+  { params := [("p", "u64", .ref)], row := [rowWrites "p"], results := ["unit"],
     nodes := [nd [.update (via "p") 2 [.own (lit (u 1))] []] [1], nd [retUnit] []] },
   after waits] }
 
 /-- An update by a host function that also writes another place. -/
 def updatesBeside (waits : Bool) : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("t", "u64", .own), ("out", "u64", .own)],
     nodes := [
       nd [.init "t" (.leaf (lit (u 7)))] [1],
@@ -142,24 +142,24 @@ def updatesBeside (waits : Bool) : Lowered := { prog := [
       nd [.update (B "t") 1 [.ref (B "out")] [B "out"]] [3],
       nd [.scopeExit [["t", "out"]]] [4],
       nd [retStatus 0] []] },
-  { params := [("at", "u64", .own), ("target", "u64", .ref)], row := [rowWrites "target"], result := some "u64",
+  { params := [("at", "u64", .own), ("target", "u64", .ref)], row := [rowWrites "target"], results := ["u64"],
     host := some ⟨"after", waits⟩ }] }
 
 /-- A host call whose outcome owns an allocation, which the scope exit
 frees. -/
 def callsForBox (waits : Bool) : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("got", "Box<u64>", .own)],
     nodes := [
-      nd [.call 1 [] [] (some "got") false] [1],
+      nd [.call 1 [] [] ["got"] false] [1],
       nd [.scopeExit [["got"]]] [2],
       nd [retStatus 0] []] },
-  { result := some "Box<u64>", host := some ⟨"make", waits⟩ }] }
+  { results := ["Box<u64>"], host := some ⟨"make", waits⟩ }] }
 
 /-- An input, then a read of its binding, of type `t`, which holds a value
 before the input where `held` gives one. -/
 def takesInput (t : T := "u64") (held : Option Owned := none) : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("w", "u64", .own), ("x", t, .own)],
     nodes := [
       (match held with
@@ -175,7 +175,7 @@ def takesHeld : Lowered := takesInput "u64" (some (u 1))
 
 /-- An input whose value the next statement reads. -/
 def usesInput : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("x", "u64", .own), ("y", "u64", .own)],
     nodes := [
       nd [.input "x" "u64"] [1],
@@ -186,21 +186,21 @@ def usesInput : Lowered := { prog := [
 /-- A host call ends the execution with status 4 while a binding holds a
 handle. -/
 def ends (waits : Bool := true) : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("h", "Shared", .own)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
-      nd [.call 1 [.own (lit (.int 8 false 4))] [] none false] [2],
+      nd [.call 1 [.own (lit (.int 8 false 4))] [] [] false] [2],
       nd [.scopeExit [["h"]]] [3],
       nd [retStatus 0] []] },
   exits waits] }
 
 /-- `let done = exit_now(4);`, whose binding the next statement reads. -/
 def endsBound : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("done", "unit", .own), ("again", "unit", .own)],
     nodes := [
-      nd [.call 1 [.own (lit (.int 8 false 4))] [] (some "done") false] [1],
+      nd [.call 1 [.own (lit (.int 8 false 4))] [] ["done"] false] [1],
       nd [.init "again" (.leaf (bare (B "done")))] [2],
       nd [.scopeExit [["done", "again"]]] [3],
       nd [retStatus 0] []] },
@@ -366,7 +366,7 @@ def called : Control Pt → Control Pt
 /-- `calls` with a body in place of the host function. -/
 def ordinary : Lowered :=
   { prog := (calls true).prog.take 1 ++
-      [{ reads true with host := none, nodes := [nd [.ret (some (.leaf (lit (u 3)))) none] []] }] }
+      [{ reads true with host := none, nodes := [nd [.ret [.leaf (lit (u 3))] none] []] }] }
 
 /-- Each wrong step with the environment it runs under and the checks that
 refuse it. A step's place for the result is read by `controlMatches`, and an
@@ -421,10 +421,10 @@ def formMissed (L : Lowered) : List String :=
 /-- A start of `after`, which does not wait and takes values alone. The draft
 admits it [WAIT-3]; the machine has no step for it. -/
 def startsHost (host : Bool) : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     nodes := [nd [.start 1 [lit (u 1), lit (u 2)] none] [1], nd [.join] [2], nd [retStatus 0] []] },
   if host then after false else
-    { after false with host := none, nodes := [nd [.ret (some (.leaf (bare (B "n")))) none] []] }] }
+    { after false with host := none, nodes := [nd [.ret [.leaf (bare (B "n"))] none] []] }] }
 
 /-- `calls` with the host function's declaration changed. -/
 def declaring (g : Body T → Body T) : Lowered := { prog := (calls true).prog.take 1 ++ [g (reads true)] }
@@ -432,7 +432,7 @@ def declaring (g : Body T → Body T) : Lowered := { prog := (calls true).prog.t
 #eval expectEq "the forms refused"
   [formMissed (takesInput "Box<u64>" (some (boxed (u 1)))), formMissed (takesInput "Box<u64>"),
    formMissed (startsHost true), formMissed (startsHost false),
-   formMissed (declaring fun b => { b with nodes := [nd [.ret (some (.leaf (lit (u 3)))) none] []] }),
+   formMissed (declaring fun b => { b with nodes := [nd [.ret [.leaf (lit (u 3))] none] []] }),
    formMissed (declaring id)]
   [["results"], [], ["hosts"], [], ["hosts"], []]
 
@@ -441,25 +441,25 @@ def declaring (g : Body T → Body T) : Lowered := { prog := (calls true).prog.t
 /-- A host call whose outcome is a handle, beside a binding that holds a
 handle of the same object. -/
 def takesHandle : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("h", "Shared", .own), ("got", "Shared", .own)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
-      nd [.call 1 [] [] (some "got") false] [2],
+      nd [.call 1 [] [] ["got"] false] [2],
       nd [.scopeExit [["h", "got"]]] [3],
       nd [retStatus 0] []] },
-  { result := some "Shared", host := some ⟨"watch", true⟩ }] }
+  { results := ["Shared"], host := some ⟨"watch", true⟩ }] }
 
 /-- A host call that keeps the handle it is passed. -/
 def givesHandle : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("h", "Shared", .own), ("got", "u64", .own)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
-      nd [.call 1 [.own (mv (B "h"))] [] (some "got") false] [2],
+      nd [.call 1 [.own (mv (B "h"))] [] ["got"] false] [2],
       nd [.scopeExit [["h", "got"]]] [3],
       nd [retStatus 0] []] },
-  { params := [("h", "Shared", .own)], result := some "u64", host := some ⟨"close", true⟩ }] }
+  { params := [("h", "Shared", .own)], results := ["u64"], host := some ⟨"close", true⟩ }] }
 
 /-- Why the strands of a run's last machine take no further step: the reason
 one is stuck for, or that its host call has no outcome. -/

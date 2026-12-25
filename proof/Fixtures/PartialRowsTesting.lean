@@ -208,7 +208,7 @@ def oneNode (locals : List (String × T × BindMode)) (setup evs : List (Ev T)) 
     (patch : Row Pt → Row Pt := id) : Lowered :=
   let n := setup.length
   { prog := [
-      { result := some "Status", locals,
+      { results := ["Status"], locals,
         nodes := ((List.range n).zip setup).map (fun (i, e) => nd [e] [i + 1]) ++
           [nd (evs ++ [.scopeExit []]) [n + 1], nd [.scopeExit [locals.map (·.1)]] [n + 2], nd [retStatus 0] []] }],
     facts, patch := [((0, n), patch)] }
@@ -237,13 +237,13 @@ def computes : Lowered :=
 /-- A callee that writes a field of its parameter's target and reads it. -/
 def calleeEdits : Lowered :=
   { prog := [
-      { result := some "Status", locals := [("p", "Pair", .own)],
+      { results := ["Status"], locals := [("p", "Pair", .own)],
         nodes := [
           nd [pair "p"] [1],
-          nd [.call 1 [.ref (B "p")] [B "p"] none false] [2],
+          nd [.call 1 [.ref (B "p")] [B "p"] [] false] [2],
           nd [.scopeExit [["p"]]] [3],
           nd [retStatus 0] []] },
-      { params := [("q", "Pair", .ref)], locals := [("x", "u64", .own)], row := [rowWrites "q"], result := some "unit",
+      { params := [("q", "Pair", .ref)], locals := [("x", "u64", .own)], row := [rowWrites "q"], results := ["unit"],
         nodes := [
           nd [.assign (via "q" [.field 0]) (.leaf (lit (u 7))), .init "x" (.leaf (bare (via "q" [.field 0]))),
             .scopeExit [["x"]]] [1],
@@ -337,19 +337,19 @@ and begins a statement of its own on a second handle to the same object, then
 writes through the reference. -/
 def beginsWithin (inner : Bool) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("h", "Shared", .own), ("k", "Shared", .own), ("v", "u64", .ref)],
         nodes := [
           nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
           nd [.handle "k" (B "h")] [2],
           nd [.atomicBegin "v" (B "h") []] [3],
-          nd [.call 1 [.ref (via "v"), .own (mv (B "k"))] [via "v"] none false] [4],
+          nd [.call 1 [.ref (via "v"), .own (mv (B "k"))] [via "v"] [] false] [4],
           nd [.atomicEnd "v"] [5],
           nd [.scopeExit [["v"]]] [6],
           nd [.scopeExit [["h", "k"]]] [7],
           nd [retStatus 0] []] },
       { params := [("p", "u64", .ref), ("k", "Shared", .own)], locals := [("y", "u64", .ref)], row := [rowWrites "p"],
-        result := some "unit",
+        results := ["unit"],
         nodes := (if inner then
             [nd [.atomicBegin "y" (B "k") []] [1], nd [.atomicEnd "y"] [2], nd [.scopeExit [["y"]]] [3]]
           else [nd [.scopeExit []] [1], nd [.scopeExit []] [2], nd [.scopeExit []] [3]]) ++
@@ -364,20 +364,20 @@ def tailPasses (change : Held → Held) : Lowered :=
 
 /-- A state passed on through two callees, the second writing it. -/
 def passesTwice (readOnly : Bool) (handle : T) : Lowered :=
-  inStatement readOnly [.call 1 [.ref (via "v")] [via "v"] none false]
-    [{ params := [("p", "u64", .ref)], result := some "unit", row := [rowWrites "p"],
-       nodes := [nd [.call 2 [.ref (via "p")] [via "p"] none false] [1], nd [retUnit] []] },
-     { params := [("q", "u64", .ref)], result := some "unit", row := [rowWrites "q"],
+  inStatement readOnly [.call 1 [.ref (via "v")] [via "v"] [] false]
+    [{ params := [("p", "u64", .ref)], results := ["unit"], row := [rowWrites "p"],
+       nodes := [nd [.call 2 [.ref (via "p")] [via "p"] [] false] [1], nd [retUnit] []] },
+     { params := [("q", "u64", .ref)], results := ["unit"], row := [rowWrites "q"],
        nodes := [nd [.assign (via "q") (.leaf (lit (u 2))), .scopeExit []] [1], nd [retUnit] []] }] handle
 
 /-- A callee writes through a reference to a named constant. -/
 def writesConstant : Lowered :=
   { prog := [
-      { result := some "Status", consts := [("K", "u64")],
+      { results := ["Status"], consts := [("K", "u64")],
         nodes := [
-          nd [.call 1 [.ref ⟨.constant "K", []⟩] [⟨.constant "K", []⟩] none false] [1],
+          nd [.call 1 [.ref ⟨.constant "K", []⟩] [⟨.constant "K", []⟩] [] false] [1],
           nd [retStatus 0] []] },
-      { params := [("p", "u64", .ref)], result := some "unit", row := [rowWrites "p"],
+      { params := [("p", "u64", .ref)], results := ["unit"], row := [rowWrites "p"],
         nodes := [nd [.assign (via "p") (.leaf (lit (u 2))), .scopeExit []] [1], nd [retUnit] []] }],
     consts := [("K", u 1)] }
 
@@ -386,13 +386,13 @@ the binding `i` names, which holds `n`. -/
 def guardSlot (n : Nat) : Lowered :=
   let L := guardSubscript true
   { L with prog := L.prog.map fun b =>
-      { b with result := some "Status", nodes := nd [.init "i" (.leaf (lit (u n)))] [1] :: b.nodes.drop 1 } }
+      { b with results := ["Status"], nodes := nd [.init "i" (.leaf (lit (u n)))] [1] :: b.nodes.drop 1 } }
 
 /-- An atomic statement whose guard reads the local binding `w`, initialized
 or not. -/
 def guardLocal (live : Bool) : Lowered :=
   { prog := [{
-      result := some "Status",
+      results := ["Status"],
       locals := [("h", "Shared", .own), ("v", "u64", .ref), ("w", "u64", .own), ("x", "u64", .own)],
       nodes := [
         nd [.init (if live then "w" else "x") (.leaf (lit (u 1)))] [1],
@@ -414,7 +414,7 @@ def guardLocal (live : Bool) : Lowered :=
 does not hold. -/
 def guardPayload : Lowered :=
   { prog := [{
-      result := some "Status",
+      results := ["Status"],
       locals := [("h", "Shared<Link>", .own), ("v", "Link", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (.agg false 0 .nil))) "Link"] [1],

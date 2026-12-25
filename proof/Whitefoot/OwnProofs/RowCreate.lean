@@ -416,6 +416,53 @@ theorem valid_after_write {st : AState Ty} {h : Holder Ty} {l : Loc Ty}
     have hno := (Bool.or_eq_false_iff.mp kept).1
     simpa [invalidates, staticRel] using List.any_eq_false.mp hno l hl
 
+omit [DecidableEq Ty] in
+theorem bind_live_self (st : AState Ty) (x : String) : x ∈ (st.bind x).live := by
+  simp only [AState.bind]
+  split
+  · rename_i yes
+    simpa using yes
+  · simp
+
+omit [DecidableEq Ty] in
+theorem bind_live_keeps {st : AState Ty} {y : String} (h : y ∈ st.live) (x : String) : y ∈ (st.bind x).live := by
+  simp only [AState.bind]
+  split
+  · exact h
+  · exact List.mem_append_left _ h
+
+/-- A write ends no binding, and a holder valid after it was so before it. -/
+theorem write_earlier (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : (writeEffect c st p).live = st.live ∧
+    ∀ z ∈ (writeEffect c st p).holders, z.invalid = none → z ∈ st.holders := by
+  unfold writeEffect
+  split
+  · exact ⟨rfl, fun _ mem _ => mem⟩
+  refine Joins.fold_inv (fun s : AState Ty => s.live = st.live ∧ ∀ z ∈ s.holders, z.invalid = none → z ∈ st.holders)
+    ⟨rfl, fun _ mem _ => mem⟩ (fun s kept w _ => ⟨kept.1, fun z mem valid => ?_⟩)
+  obtain ⟨g, hg, eq⟩ := List.mem_map.mp mem
+  split at eq
+  · subst eq
+    cases valid
+  · subst eq
+    exact kept.2 _ hg valid
+
+/-- Binding a call's results in order leaves each name live, and each holder
+still valid was so after the write of that name. -/
+theorem results_bound (c : Ctx Ty) {names : List String} (mem : name ∈ names) (st : AState Ty) : ∃ u,
+    name ∈ (names.foldl (fun s x => (writeEffect c s (wholeOf x)).bind x) st).live ∧
+      ∀ z ∈ (names.foldl (fun s x => (writeEffect c s (wholeOf x)).bind x) st).holders, z.invalid = none →
+        z ∈ (writeEffect c u (wholeOf name)).holders := by
+  obtain ⟨pre, post, rfl⟩ := List.append_of_mem mem
+  rw [List.foldl_append, List.foldl_cons]
+  refine ⟨pre.foldl (fun s x => (writeEffect c s (wholeOf x)).bind x) st, ?_⟩
+  generalize pre.foldl (fun s x => (writeEffect c s (wholeOf x)).bind x) st = u
+  refine Joins.fold_inv (fun s : AState Ty => name ∈ s.live ∧
+    ∀ z ∈ s.holders, z.invalid = none → z ∈ (writeEffect c u (wholeOf name)).holders)
+    ⟨bind_live_self _ _, fun _ mem _ => mem⟩ (fun s kept x _ => ⟨bind_live_keeps ?_ x, fun z mem valid => ?_⟩)
+  · rw [(write_earlier c s (wholeOf x)).1]
+    exact kept.1
+  · exact kept.2 z ((write_earlier c s (wholeOf x)).2 z mem valid) valid
+
 /-- The whole binding that receives a control's owned result. -/
 structure Receiver (rootTy : Root → Option Ty) (b : Body Ty)
     (out : AState Ty) (act : ActId) (name : String) (ty : Ty) : Prop where

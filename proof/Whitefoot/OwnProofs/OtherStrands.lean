@@ -793,8 +793,8 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code
     | cons g rest =>
       have stack := agree.2 live s st found
       rw [Strand.awaited_run run.2.2.2.2.1, frames] at stack
-      obtain ⟨_, _, _, ⟨_, ready⟩, _⟩ := stack
-      obtain ⟨_, _, _, _, _, _, _, position⟩ := ready d hd
+      obtain ⟨_, _, _, waiting, _⟩ := stack
+      obtain ⟨_, _, _, _, _, _, _, position⟩ := waiting.ready d hd
       rcases typedAt_stack_root (Bool.and_eq_true_iff.mp position).1 with
         ⟨k, hk, x, root⟩ | ⟨c, root⟩ | ⟨o, root⟩
       · rw [root]

@@ -214,7 +214,7 @@ private theorem same_access_places {accs : List Access} {i j : Nat}
   exact ⟨read, write, hr, hw, beq_iff_eq.mp ok⟩
 
 theorem RowRun.preparation_positions (d : RowRun C P Ty) (pre : List (Ev Ty))
-    (fn : Nat) (args : List (Arg Ty)) (writes : List (RPlace Ty)) (dest : Option String)
+    (fn : Nat) (args : List (Arg Ty)) (writes : List (RPlace Ty)) (dest : List String)
     (post : List (Ev Ty)) (events : d.node.evs = pre ++ .call fn args writes dest true :: post) :
     d.preparedAt pre fn args writes dest := by
   let a := d.captures pre

@@ -184,7 +184,7 @@ def Description.body (d : Description) : Body Ty :=
     syms := (List.range d.indices.length).map fun i => (.at (100 + i), d.indices.getD i "")
     row := d.row.map fun (x, path) => ⟨.writes, ⟨x, path.map .field⟩⟩
     nodes := [{ evs := [.swap (d.place d.first) (d.place d.second), .scopeExit []], succ := [1] },
-      { evs := [.ret (some (.leaf (.lit .unit))) none] }] }
+      { evs := [.ret [.leaf (.lit .unit)] none] }] }
 
 /-- The answers at `f`'s nodes: an index is below its window's length, two
 parameters are apart where `f`'s row says so (`rowApart`), and nothing else is

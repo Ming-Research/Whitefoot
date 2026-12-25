@@ -53,11 +53,11 @@ namespace Kernel
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The decidable premises of `RealizesProgram` that judge the program
-alone, with `entryTakesNothing`. -/
+alone, with `entryTakesNothing` and `entryReturnsOne`. -/
 def staticPremises (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   accepted tc pr prog && programFormed tc pr prog && programArgsApart tc pr prog && callsTyped tc prog &&
     tailArgsFromParams tc pr prog && rowsCover tc pr prog && writesFromRows prog && refArgsApart tc pr prog &&
-    namesFormed prog && entryTakesNothing prog
+    namesFormed prog && (entryTakesNothing prog && entryReturnsOne prog)
 
 /-- `nodeAt?` with the states on entry to a function's nodes read from
 `ins` in place of the analysis: where `ins` gives the analysis's states

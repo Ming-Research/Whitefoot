@@ -105,7 +105,7 @@ structure HostCall (d : RowContext C P Ty) (dest : Place) (writes : List Place) 
     y.2 = some t ∧ d.store.get? y.1 = some (.owned v) ∧ fitsTy d.R.tc t v = true
   apart : writes.Pairwise fun q r => q.overlaps r = false
   typed : hostWritesTyped d.R.tc cb d.store hs = true
-  kind : (∃ eargs x, e = .call f eargs ws (some x) false ∧ dest = Place.binding d.f.act x) ∨
+  kind : (∃ eargs x, e = .call f eargs ws [x] false ∧ dest = Place.binding d.f.act x) ∨
     ∃ p eargs v, e = .update p f eargs ws ∧
       resolvePlace d.R.tc d.b (d.R.val d.m d.f) d.store d.f.act p = some (.one dest) ∧
       updateMatches d.context (d.R.val d.m d.f) d.store d.f.act d.input
@@ -216,10 +216,10 @@ theorem host_call (d : RowContext C P Ty) {name : String} {args : List Owned} {w
 
 /-- A call binds the name it gives its result, and leaves it live. -/
 theorem call_live {c : Ctx Ty} {a : AState Ty} {fa : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
-    {name : String} : name ∈ (evStep c a (.call fa args ws (some name) false)).1.live := by
-  obtain ⟨u, eq⟩ : ∃ u, (evStep c a (.call fa args ws (some name) false)).1 =
+    {name : String} : name ∈ (evStep c a (.call fa args ws [name] false)).1.live := by
+  obtain ⟨u, eq⟩ : ∃ u, (evStep c a (.call fa args ws [name] false)).1 =
       (writeEffect c u (wholeOf name)).bind name := by
-    show ∃ u, (callStep c a args ws (some name)).1 = (writeEffect c u (wholeOf name)).bind name
+    show ∃ u, (callStep c a args ws [name]).1 = (writeEffect c u (wholeOf name)).bind name
     unfold callStep
     generalize args.foldl _ (a, ([] : List OwnRejection)) = z
     cases z

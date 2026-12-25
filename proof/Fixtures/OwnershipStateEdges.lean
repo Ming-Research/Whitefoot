@@ -17,8 +17,8 @@ open Kernel OwnFixture
 
 /-- An identity callee for an update of a place of type `t`. -/
 private def identity (t : T) : Body T :=
-  { params := [("old", t, .own)], result := some t,
-    nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }
+  { params := [("old", t, .own)], results := [t],
+    nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }
 
 /-- One statement over an object of state type `ty` whose block is one
 update of the place `p`, followed by the handback. Node 2 is the update
@@ -160,7 +160,7 @@ private def startedHandle (bad : Bool) : Lowered :=
         nd [.joinOne "pending"] [3],
         nd [.scopeExit [["h", "pending"]]] [4],
         nd [retStatus 0] []] },
-    { params := [("h", handle, .own)], locals := [("w", ty, .ref)], result := some "unit",
+    { params := [("h", handle, .own)], locals := [("w", ty, .ref)], results := ["unit"],
       nodes := [
         nd [.atomicBegin "w" (B "h") []] [1],
         nd [.atomicEnd "w"] [2],

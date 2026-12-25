@@ -94,6 +94,9 @@ structure RowFacts (R : Realized C P Ty) (f : Frame P) (u : Store) (ctl : Contro
     ∃ fn' cb, R.nodeOf entry = some (fn', 0) ∧ R.prog[fn']? = some cb
   start : ∀ entry args dest n walk, ctl = .start entry args dest n walk →
     ∃ fn' cb, R.nodeOf entry = some (fn', 0) ∧ R.prog[fn']? = some cb
+  /-- A started function has at most one result [WAIT-3]. -/
+  startOne : ∀ entry args dest n walk, ctl = .start entry args dest n walk → ∀ fn' cb,
+    R.nodeOf entry = some (fn', 0) → R.prog[fn']? = some cb → cb.results.length ≤ 1
 
 theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
     {ctl : Control P} (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
@@ -118,7 +121,7 @@ theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
   refine ⟨fn, j, b, node, ⟨point, hb, hnd, Guards.steps_of_formed formed, edge,
     fun lp => plain_of_formed formed lp,
     fun x hl => Guards.open_label closed hnd hl formed, ?_, closed, edges_of_form reach.1.2.1 hb,
-    ?_, ?_⟩⟩
+    ?_, ?_, ?_⟩⟩
   · intro o hd n hctl
     subst hctl
     exact begin_ctl hcm
@@ -132,6 +135,31 @@ theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
     obtain ⟨_, ⟨fn', e0, hl, hf, hn0⟩, _⟩ := edge
     obtain ⟨cb, hcb⟩ := entry_body ct hb (List.mem_of_getElem? hnd) hl hf
     exact ⟨fn', cb, hn0, hcb⟩
+  · intro entry args dest n walk hctl fn' cb point' hcb
+    subst hctl
+    unfold controlMatches at hcm
+    generalize nodeReleases _ a0 node.evs = pair at hcm
+    obtain ⟨rels, ends⟩ := pair
+    have hk := (Bool.and_eq_true_iff.mp hcm).2
+    simp only [Bool.and_eq_true] at hk
+    have kind := hk.2
+    split at kind
+    · rename_i g eargs d hl
+      simp only [Bool.and_eq_true, beq_iff_eq] at kind
+      have same : some (fn', 0) = some (g, 0) := by
+        rw [← point']
+        first | exact kind.1 | exact kind.1.1 | exact kind.1.1.1 | exact kind.1.1.1.1
+      obtain rfl : fn' = g := (Prod.mk.inj (Option.some.inj same)).1
+      have hty := (callsTyped_at ct hb (List.mem_of_getElem? hnd) (Ev.mem_of_getLast? hl)).1
+      simp only [evTyped, hcb, Bool.and_eq_true] at hty
+      match hr : cb.results with
+      | [] => simp
+      | [_] => simp
+      | _ :: _ :: _ =>
+        have two := hty.2
+        rw [hr] at two
+        cases d <;> simp at two
+    · cases kind
 
 /-! ## Where a frame is -/
 

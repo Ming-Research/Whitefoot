@@ -741,10 +741,10 @@ postconditions or a split's result facts included, as `insert_at`'s are; where
 the call applies another window row itself that removes elements, every
 reference into the window ends, as at an end take (`popStep`); a row that only
 places elements at the end keeps it [OP-10]. `callKeeps` decides this for a
-reference that may lie in the window's slots (`intoWindow`). The result binds
-`dest`, a write of the whole binding. -/
+reference that may lie in the window's slots (`intoWindow`). Each result, in
+order, binds its binding of `dests`, a write of the whole binding. -/
 def callStep (c : Ctx Ty) (st : AState Ty) (args : List (Arg Ty)) (writes : List (RPlace Ty))
-    (dest : Option String) : AState Ty × List OwnRejection :=
+    (dests : List String) : AState Ty × List OwnRejection :=
   let (st, rs) := args.foldl (fun (s, rs) a =>
     match a with
     | .own l => let (s', rs') := useLeaf c s l; (s', rs ++ rs')
@@ -753,9 +753,7 @@ def callStep (c : Ctx Ty) (st : AState Ty) (args : List (Arg Ty)) (writes : List
   let st := writes.foldl (writeEffect c) st
   let st := (windowChanges c writes).foldl (fun s (x, w, k) =>
     endWindowRefs c s x w fun xl t => callKeeps c s k xl t) st
-  match dest with
-  | some x => ((writeEffect c st (wholeOf x)).bind x, rs)
-  | none => (st, rs)
+  (dests.foldl (fun s x => (writeEffect c s (wholeOf x)).bind x) st, rs)
 
 -- spec REF-4 f43cf7e603628def
 /-- A window operation that removes the last element of `b` into `x`, an end
@@ -861,9 +859,9 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
     let fieldTys := ((leafTy c l).map c.tc.fields).getD []
     let rs := rs ++ (if l.consumes then (coveredRejection c fieldTys cov).toList else [])
     (bs.foldl (fun s (x, _) => (writeEffect c s (wholeOf x)).bind x) st, rs)
-  | .call _ args writes dest _ => callStep c st args writes dest
-  | .ret s r =>
-    let (st, rs) := useLeaves c st ((s.map Src.leaves).getD [])
+  | .call _ args writes dests _ => callStep c st args writes dests
+  | .ret ss r =>
+    let (st, rs) := useLeaves c st (ss.flatMap Src.leaves)
     match r with
     | some _ => (st, rs ++ [escapeRejection c "the result" "returned"])
     | none => (st, rs)
@@ -1350,12 +1348,27 @@ def Ev.places : Ev Ty → List (RPlace Ty)
   | .select (.use p _) _ _ _ => [p]
   | .destructure (.use p _) _ _ => [p]
   | .call _ args ws _ _ => ws ++ args.filterMap fun | .ref p => some p | .own (.use p _) => some p | _ => none
-  | .ret s r => (s.map Src.places).getD [] ++ r.toList
+  | .ret ss r => ss.flatMap Src.places ++ r.toList
   | .pop p _ => [p]
   | .branch p => [p]
   | .start _ args _ => args.filterMap fun | .use p _ => some p | .lit _ => none
   | .handle _ h | .atomicBegin _ h _ => [h]
   | _ => []
+
+omit [DecidableEq Ty] in
+/-- The places of a list of values are those of their operands. -/
+theorem Src.mem_places {ss : List (Src Ty)} {p : RPlace Ty} :
+    p ∈ ss.flatMap Src.places ↔
+      p ∈ (ss.flatMap Src.leaves).filterMap (fun | .use p _ => some p | .lit _ => none) := by
+  constructor
+  · intro h
+    obtain ⟨s, hs, h⟩ := List.mem_flatMap.mp h
+    obtain ⟨l, hl, he⟩ := List.mem_filterMap.mp h
+    exact List.mem_filterMap.mpr ⟨l, List.mem_flatMap.mpr ⟨s, hs, hl⟩, he⟩
+  · intro h
+    obtain ⟨l, hl, he⟩ := List.mem_filterMap.mp h
+    obtain ⟨s, hs, hl⟩ := List.mem_flatMap.mp hl
+    exact List.mem_flatMap.mpr ⟨s, hs, List.mem_filterMap.mpr ⟨l, hl, he⟩⟩
 
 /-- The reference variables an event can bind, the root its locations can
 have besides those of the variables it reads through, and the most steps by

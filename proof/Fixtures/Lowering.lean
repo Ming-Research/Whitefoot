@@ -443,6 +443,15 @@ def srcValue : Src T → List Held → Held
   | .op _ _, hs => .owned (.agg false 0 (Parts.ofList (hs.map fun h => some (ownedOf h))))
   | _, _ => .owned .unit
 
+/-- The values a return gives, one for each source in order, from the values
+`hs` its operands hold; none where a source is a reference. -/
+def returned : List (Src T) → List Held → Option (List Owned)
+  | [], _ => some []
+  | s :: ss, hs =>
+    match srcValue s (hs.take s.leaves.length), returned ss (hs.drop s.leaves.length) with
+    | .owned v, some vs => some (v :: vs)
+    | _, _ => none
+
 /-- A call's arguments: an owned operand's value, or the reference a place
 forms. -/
 def argsRow (b : Body T) (act : ActId) : List (Arg T) → (List Held → Row Pt) → Row Pt
@@ -581,19 +590,18 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
   let next := (fn, succAt node 0)
   match e with
   | .scopeExit _ => .finish (.scopeExit (ends.map (Root.binding act)) rel next)
-  | .call f args _ dest false =>
-    argsRow b act args fun hs => .finish (callControl L f hs (dest.map (Place.binding act)).toList next)
+  | .call f args _ dests false =>
+    argsRow b act args fun hs => .finish (callControl L f hs (dests.map (Place.binding act)) next)
   | .update p f args _ =>
     resolveRow b act p fun sel => onePlace sel fun q =>
       let rest := fun (h : Held) => argsRow b act args fun hs =>
         .finish (callControl L f (h :: hs) [q] next)
       if targetConsumed c p then .consume q rest true else .read q rest
-  | .ret s _ =>
-    leavesRow b act ((s.map Src.leaves).getD []) fun hs =>
-      match s.map fun s => srcValue s hs with
-      | some (.owned v) => .finish (.ret [v])
-      | none => .finish (.ret [])
-      | some _ => .outside whyReturnRef
+  | .ret ss _ =>
+    leavesRow b act (ss.flatMap Src.leaves) fun hs =>
+      match returned ss hs with
+      | some vs => .finish (.ret vs)
+      | none => .outside whyReturnRef
   | .transfer f n =>
     let params := ((L.prog[f]?).map (·.params)).getD []
     let rec moves : List Nat → Row Pt
@@ -781,14 +789,14 @@ def sameHandles (a b : List ObjId) : Bool :=
   (a ++ b).all fun o => a.count o == b.count o
 
 /-- Whether the walk a started context carries for its result ends, at the
-value its last return gives, the handles the walk of the function's result
-type `result` ends. -/
-def resultWalked (cells : TypeCells T) (m : Machine Pt) (f : Frame Pt) (result : Option T) (ctl : Control Pt) :
+value its last return gives, the handles the walk of the function's one
+result type ends. -/
+def resultWalked (cells : TypeCells T) (m : Machine Pt) (f : Frame Pt) (results : List T) (ctl : Control Pt) :
     Bool :=
   match ctl with
   | .ret [v] =>
-    match (m.strands.find? (·.id == f.act.1)).bind (·.resultRelease), result with
-    | some w, some t => w v == releaseWalk cells t v
+    match (m.strands.find? (·.id == f.act.1)).bind (·.resultRelease), results with
+    | some w, [t] => w v == releaseWalk cells t v
     | _, _ => true
   | _ => true
 
@@ -832,7 +840,7 @@ def premiseFindings (cells : TypeCells T) (env : Env) (L : Lowered) (vals : Vals
       | _ => true
     (if kept && tempsFit then [] else [("RowsKeepHandles", here)]) ++
       (if walks then [] else [("ExitsWalkTheirType", here)]) ++
-      (if resultWalked cells m f c.body.result ctl then [] else [("StartsWalkTheirType", here)]) ++
+      (if resultWalked cells m f c.body.results ctl then [] else [("StartsWalkTheirType", here)]) ++
       (if (ctl.hostHandles env f.origin (m.counts f.origin) store).isEmpty then [] else
         [("HostValuesHoldNoHandle", here)]) ++
       (if controlValuesFit env c (valOf vals f.act) L.prog node store m f ctl then [] else [("HostValuesFit", here)])
@@ -965,13 +973,13 @@ def tailSelectionsHold (cells : TypeCells T) (L : Lowered) (val : Valuation) (m 
   let rt := stackRootTy L.prog (fun p => some p) st.frames
   (List.range evs.length).all fun k =>
     match evs[k]? with
-    | some (.call g args ws dest true) =>
+    | some (.call g args ws dests true) =>
       let pre := evs.take k
       let a := capturesThrough c val f.act before input pre
       let offset := fun (xs : List (Arg T)) => a.accesses + (xs.flatMap fun
         | .own l => leafAccesses (keyWidths val) c a.input l
         | .ref p => resolveAccesses (keyWidths val) c a.input p).length
-      let stop := (capturesThrough c val f.act before input (pre ++ [.call g args ws dest true])).accesses
+      let stop := (capturesThrough c val f.act before input (pre ++ [.call g args ws dests true])).accesses
       ctl.pendingDest.isEmpty &&
       (List.range b.params.length).all fun i =>
         match b.params[i]? with
@@ -1625,11 +1633,11 @@ def checkRunUntil (L : Lowered) (stop : Pt → Bool) (fuel : Nat := 400) (env : 
 def firstFn (fs : List (Frame Pt)) : Option Nat := fs.getLast?.map (·.point.1)
 
 /-- `Strands.ResultFits` for the lowering's points: while strand `y` has not
-completed, the activation it began with runs a function whose result type is
-`t`, and a result it holds is an owned value of `t`'s shape. -/
+completed, the activation it began with runs a function whose one result is of
+type `t`, and a result it holds is an owned value of `t`'s shape. -/
 def resultFitsB (cells : TypeCells T) (prog : OwnProgram T) (y : Strand Pt) (t : T) : Bool :=
   (y.completed || (match firstFn y.frames with
-    | some fn => ((prog[fn]?).bind (·.result)) == some t
+    | some fn => (prog[fn]?).map (·.results) == some [t]
     | none => false)) &&
   match y.result with
   | some (.owned v) => fitsTy cells t v

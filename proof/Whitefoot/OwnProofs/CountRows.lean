@@ -11,8 +11,8 @@ A row of a running frame takes from the store the handles its control carries
 write loses no handle: a creation's, a further handle's or a joined result's
 binding (`dest_quiet`), and the places a return writes (`return_dest_quiet`).
 The rest reads from the realization of the step what the control needs: the
-names a call binds are distinct, a return has at most one result, of the
-function's result type, a creation gives its state's walk, and the releases of
+names a call binds are distinct, a return has one value for each result of
+its function and of its type, a creation gives its state's walk, and the releases of
 a scope exit meet the values their walks fit.
 -/
 
@@ -187,41 +187,53 @@ theorem argument_names (reach : R.Reached m) (running : RunningFrame R.code R.en
       exact names _
     · contradiction
 
-/-- A return has at most one result. -/
-theorem return_length {r : List Owned} (reach : R.Reached m) (running : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok store evs (.ret r)) : r = [] ∨ ∃ v, r = [v] := by
-  obtain ⟨fn, j, b, node, a, J⟩ := judged reach running res
+/-- A return has one value for each result of its function, and at most one
+where the function declares none. -/
+theorem return_length {r : List Owned} {fn : Nat} {b : Body Ty} (reach : R.Reached m)
+    (running : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok store evs (.ret r))
+    (point : (R.nodeOf f.point).map Prod.fst = some fn) (body : R.prog[fn]? = some b) :
+    r.length = b.results.length ∨ (b.results = [] ∧ r.length ≤ 1) := by
+  obtain ⟨fn', j, b', node, a, J⟩ := judged reach running res
+  rw [J.point] at point
+  obtain rfl := Option.some.inj point
+  obtain rfl := Option.some.inj (J.body.symm.trans body)
   have hc := J.control
   unfold controlMatches at hc
   generalize nodeReleases _ a node.evs = pair at hc
   obtain ⟨rels, ends⟩ := pair
   have hk := (Bool.and_eq_true_iff.mp hc).2
-  have le : r.length ≤ 1 := by
-    split at hk
-    · rw [beq_iff_eq.mp hk]
-      exact (show ∀ {α : Type} (src : Option α), src.toList.length ≤ 1 by
-        intro α src
-        cases src <;> simp) _
-    · contradiction
-  match r, le with
-  | [], _ => exact .inl rfl
-  | [v], _ => exact .inr ⟨v, rfl⟩
-  | _ :: _ :: _, le => simp at le
+  split at hk
+  · rename_i ss _ last
+    have len : r.length = ss.length := beq_iff_eq.mp hk
+    have typed := (callsTyped_at reach.1.2.2.2.1 J.body (List.mem_of_getElem? J.atNode) (Ev.mem_of_getLast? last)).1
+    simp only [evTyped, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, decide_eq_true_eq] at typed
+    rw [len]
+    exact typed.elim .inr fun h => .inl h.1
+  · contradiction
 
-/-- A return's result fits the result type of the function that returns. -/
-theorem return_fits {v : Owned} {fn : Nat} {b : Body Ty} {t : Ty} (reach : R.Reached m)
+/-- Each value a return carries fits the result it is returned for. -/
+theorem return_fits {r : List Owned} {fn : Nat} {b : Body Ty} (reach : R.Reached m)
     (running : RunningFrame R.code R.env m s st f)
-    (res : R.result m st f = .ok store evs (.ret [v])) (point : (R.nodeOf f.point).map Prod.fst = some fn)
-    (body : R.prog[fn]? = some b) (result : b.result = some t) : fitsTy R.tc t v = true := by
+    (res : R.result m st f = .ok store evs (.ret r)) (point : (R.nodeOf f.point).map Prod.fst = some fn)
+    (body : R.prog[fn]? = some b) : ∀ x ∈ r.zip b.results, fitsTy R.tc x.2 x.1 = true := by
   obtain ⟨fn', j, b', node, a, J⟩ := judged reach running res
   rw [J.point] at point
   obtain rfl := Option.some.inj point
   obtain rfl := Option.some.inj (J.body.symm.trans body)
-  have fits := J.returns
-  unfold retFits at fits
-  have same : (ctxAt R.tc (R.pr fn') b' j).body.result = some t := result
-  simp only [same] at fits
-  exact fits
+  exact fun x mem => List.all_eq_true.mp J.returns x mem
+
+/-- The one value of a function with one result. -/
+theorem return_one {r : List Owned} {fn : Nat} {b : Body Ty} {t : Ty} (reach : R.Reached m)
+    (running : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store evs (.ret r)) (point : (R.nodeOf f.point).map Prod.fst = some fn)
+    (body : R.prog[fn]? = some b) (result : b.results = [t]) : ∃ v, r = [v] ∧ fitsTy R.tc t v = true := by
+  have len := return_length reach running res point body
+  have fits := return_fits reach running res point body
+  rw [result] at len fits
+  match r, len, fits with
+  | [v], _, fits => exact ⟨v, rfl, fits (v, t) (by simp)⟩
+  | [], len, _ => simp at len
+  | _ :: _ :: _, len, _ => simp at len
 
 theorem quiet_count {t : Store} {d : Place} (h : Quiet t d) (o : ObjId) : heldCount o (t.get? d) = 0 := by
   cases hv : t.get? d with

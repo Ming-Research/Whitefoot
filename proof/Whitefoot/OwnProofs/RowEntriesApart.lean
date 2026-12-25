@@ -173,7 +173,7 @@ private theorem temps_unprepared (d : RowContext C P Ty)
 boundary before the call, which the call's comparison keeps apart. -/
 private theorem temps_at_tail (tails : RowTailSelections) (boundaries : RowBoundaryWitnesses)
     (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
-    {writes : List (RPlace Ty)} {dest : Option String}
+    {writes : List (RPlace Ty)} {dest : List String}
     (events : d.node.evs = pre ++ .call fn args writes dest true :: post)
     {e e' : RowEntry} (he : e ∈ d.b.row) (hw : e.cat = .writes) (he' : e' ∈ d.b.row)
     (hn : e'.path.param ≠ e.path.param) {i j : Nat}

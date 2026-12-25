@@ -1320,15 +1320,15 @@ theorem pendingHeld_release {R : Realized C P Ty} {m m' : Machine P} {d : Root}
     (hg : ∀ n, Root.binding g.act n ≠ d) (hdest : ∀ q ∈ above.dests, q.root ≠ d)
     (hp : (R.valuedAt m).PendingHeld m g rest holes above) :
     (R.valuedAt m).PendingHeld m' g rest holes above := by
-  obtain ⟨⟨fn, j, b, a, h1, h2, h3, held⟩, dests⟩ := hp
-  refine ⟨⟨fn, j, b, a, h1, h2, h3, fun z hz hv x hx => held z hz hv x ?_⟩, fun q hq => ?_⟩
+  obtain ⟨⟨fn, j, b, a, h1, h2, h3, held⟩, dests, distinct⟩ := hp
+  refine ⟨⟨fn, j, b, a, h1, h2, h3, fun z hz hv x hx => held z hz hv x ?_⟩, fun i q hq => ?_, distinct⟩
   · rw [← h.root _ (hg z.name)]
     exact hx
-  · obtain ⟨fa, ja, b', t, p1, p2, p3, pos⟩ := dests q hq
+  · obtain ⟨fa, ja, b', t, p1, p2, p3, pos⟩ := dests i q hq
     refine ⟨fa, ja, b', t, p1, p2, p3, ?_⟩
     have hrt : (R.valuedAt m).rootTy (g :: rest) m'.store = (R.valuedAt m).rootTy (g :: rest) m.store :=
       StrandLocal.stackRootTy_congr h.sameOn _ (fun g' _ => h.bindRead hnr g'.act)
-    rw [hrt, (CallFill.position_root (h.root _ (hdest q hq))).2]
+    rw [hrt, (CallFill.position_root (h.root _ (hdest q (List.mem_of_getElem? hq)))).2]
     exact pos
 
 omit [Code C P] in

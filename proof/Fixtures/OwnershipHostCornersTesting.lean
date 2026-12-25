@@ -37,18 +37,18 @@ def gives (out : Owned) (ws : List Owned := []) : Env :=
 
 /-- `fn fill(into: &[u8]) -> u64 writes(into)` -/
 def fill (waits : Bool) : Body T :=
-  { params := [("into", "Range<u8>", .ref)], row := [rowWrites "into"], result := some "u64",
+  { params := [("into", "Range<u8>", .ref)], row := [rowWrites "into"], results := ["u64"],
     host := some ⟨"fill", waits⟩ }
 
 /-- `let got = fill(&values[lo..hi]);` over four zero bytes. -/
 def fills (lo hi : Nat) (waits : Bool) : Lowered :=
   let r := at_ "values" [.range "Array<u8>" lo hi]
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("values", "Array<u8>", .own), ("got", "u64", .own)],
         nodes := [
           nd [.init "values" (.leaf (lit (full (List.replicate 4 (byte 0)))))] [1],
-          nd [.call 1 [.ref r] [r] (some "got") false] [2],
+          nd [.call 1 [.ref r] [r] ["got"] false] [2],
           nd [.scopeExit [["values", "got"]]] [3],
           nd [retStatus 0] []] },
       fill waits],
@@ -57,12 +57,12 @@ def fills (lo hi : Nat) (waits : Bool) : Lowered :=
 /-- The same through a reference variable that holds the slice. -/
 def fillsView (waits : Bool) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("values", "Array<u8>", .own), ("part", "Range<u8>", .ref), ("got", "u64", .own)],
         nodes := [
           nd [.init "values" (.leaf (lit (full (List.replicate 4 (byte 0)))))] [1],
           nd [.formRange "part" (B "values") 1 3] [2],
-          nd [.call 1 [.ref (via "part")] [via "part"] (some "got") false] [3],
+          nd [.call 1 [.ref (via "part")] [via "part"] ["got"] false] [3],
           nd [.scopeExit [["values", "part", "got"]]] [4],
           nd [retStatus 0] []] },
       fill waits],
@@ -73,32 +73,32 @@ caller waits below it. -/
 def fillsThrough (waits : Bool) : Lowered :=
   let r := at_ "values" [.range "Array<u8>" 1 3]
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("values", "Array<u8>", .own), ("got", "u64", .own)],
         nodes := [
           nd [.init "values" (.leaf (lit (full (List.replicate 4 (byte 0)))))] [1],
-          nd [.call 1 [.ref r] [r] (some "got") false] [2],
+          nd [.call 1 [.ref r] [r] ["got"] false] [2],
           nd [.scopeExit [["values", "got"]]] [3],
           nd [retStatus 0] []] },
-      { params := [("bytes", "Range<u8>", .ref)], locals := [("n", "u64", .own)], result := some "u64",
+      { params := [("bytes", "Range<u8>", .ref)], locals := [("n", "u64", .own)], results := ["u64"],
         row := [rowWrites "bytes"],
         nodes := [
-          nd [.call 2 [.ref (via "bytes")] [via "bytes"] (some "n") false] [1],
-          nd [.ret (some (.leaf (bare (B "n")))) none] []] },
+          nd [.call 2 [.ref (via "bytes")] [via "bytes"] ["n"] false] [1],
+          nd [.ret [.leaf (bare (B "n"))] none] []] },
       fill waits],
     facts := [(0, .le 1 3), (0, .leLen 3 (B "values"))] }
 
 /-- `let got = both(&pair.0, &pair.1);`, which writes both fields. -/
 def writesFields (waits : Bool) : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("pair", "Pair", .own), ("got", "u64", .own)],
     nodes := [
       nd [.init "pair" (.leaf (lit (strct [u 0, u 0])))] [1],
       nd [.call 1 [.ref (at_ "pair" [.field 0]), .ref (at_ "pair" [.field 1])]
-        [at_ "pair" [.field 0], at_ "pair" [.field 1]] (some "got") false] [2],
+        [at_ "pair" [.field 0], at_ "pair" [.field 1]] ["got"] false] [2],
       nd [.scopeExit [["pair", "got"]]] [3],
       nd [retStatus 0] []] },
-  { params := [("p", "u64", .ref), ("q", "u64", .ref)], row := [rowWrites "p", rowWrites "q"], result := some "u64",
+  { params := [("p", "u64", .ref), ("q", "u64", .ref)], row := [rowWrites "p", rowWrites "q"], results := ["u64"],
     host := some ⟨"both", waits⟩ }] }
 
 /-- `read_next(factory: &HandleFactory, input: &InputStream,
@@ -108,7 +108,7 @@ writes(destination)`: owned arguments stand between references. -/
 def readsNext (waits : Bool) : Lowered :=
   let r := at_ "values" [.range "Array<u8>" 0 2]
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("factory", "HandleFactory", .own), ("input", "InputStream", .own), ("cancel", "CancelWatch", .own),
           ("values", "Array<u8>", .own), ("got", "Opt<u64>", .own)],
         nodes := [
@@ -116,25 +116,25 @@ def readsNext (waits : Bool) : Lowered :=
             .init "cancel" (.leaf (lit opaqueValue)), .init "values" (.leaf (lit (full (List.replicate 2 (byte 0)))))]
             [1],
           nd [.call 1 [.ref (B "factory"), .ref (B "input"), .ref r, .own (lit (u 0)), .own (lit none64),
-            .ref (B "cancel")] [B "factory", B "input", r] (some "got") false] [2],
+            .ref (B "cancel")] [B "factory", B "input", r] ["got"] false] [2],
           nd [.scopeExit [["factory", "input", "cancel", "values", "got"]]] [3],
           nd [retStatus 0] []] },
       { params := [("factory", "HandleFactory", .ref), ("input", "InputStream", .ref),
           ("destination", "Range<u8>", .ref), ("start", "u64", .own), ("deadline", "Opt<u64>", .own),
           ("cancel", "CancelWatch", .ref)],
         row := [rowReads "cancel", rowWrites "factory", rowWrites "input", rowWrites "destination"],
-        result := some "Opt<u64>", host := some ⟨"read_next", waits⟩ }],
+        results := ["Opt<u64>"], host := some ⟨"read_next", waits⟩ }],
     facts := [(0, .le 0 2), (0, .leLen 2 (B "values"))] }
 
 /-! ## In-place updates -/
 
 /-- `fn swap_box(old: Box<u64>) -> Box<u64>` -/
 def swapsBox (waits : Bool) : Body T :=
-  { params := [("old", "Box<u64>", .own)], result := some "Box<u64>", host := some ⟨"swap_box", waits⟩ }
+  { params := [("old", "Box<u64>", .own)], results := ["Box<u64>"], host := some ⟨"swap_box", waits⟩ }
 
 /-- `set t = swap_box(move t);`, which consumes its target. -/
 def updatesBox (waits : Bool) : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("t", "Box<u64>", .own)],
     nodes := [
       nd [.init "t" (.leaf (lit (boxed (u 7))))] [1],
@@ -146,21 +146,21 @@ def updatesBox (waits : Bool) : Lowered := { prog := [
 /-- The same through a reference parameter: the hole lies in the caller's
 binding while the host call waits. -/
 def updatesBoxThrough (waits : Bool) : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("t", "Box<u64>", .own)],
     nodes := [
       nd [.init "t" (.leaf (lit (boxed (u 7))))] [1],
-      nd [.call 1 [.ref (B "t")] [B "t"] none false] [2],
+      nd [.call 1 [.ref (B "t")] [B "t"] [] false] [2],
       nd [.scopeExit [["t"]]] [3],
       nd [retStatus 0] []] },
-  { params := [("p", "Box<u64>", .ref)], row := [rowWrites "p"], result := some "unit",
+  { params := [("p", "Box<u64>", .ref)], row := [rowWrites "p"], results := ["unit"],
     nodes := [nd [.update (via "p") 2 [] []] [1], nd [retUnit] []] },
   swapsBox waits] }
 
 /-- `set w[0] = swap_box(move w[0]);` -/
 def updatesSlotBox (waits : Bool) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("w", "Slots<Box<u64>>", .own)],
         nodes := [
           nd [.init "w" (.leaf (lit (full [boxed (u 4), boxed (u 6)])))] [1],
@@ -173,7 +173,7 @@ def updatesSlotBox (waits : Bool) : Lowered :=
 /-- `set a[1] = after(a[1], 1);` -/
 def updatesElement (waits : Bool) : Lowered :=
   { prog := [
-      { result := some "Status",
+      { results := ["Status"],
         locals := [("a", "Array<u64>", .own)],
         nodes := [
           nd [.init "a" (.leaf (lit (full [u 4, u 6])))] [1],
@@ -187,12 +187,12 @@ def updatesElement (waits : Bool) : Lowered :=
 
 /-- `atomic v = h { let x = read(v); }`, where `read` does not wait. -/
 def callsInAtomic : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("h", "Shared", .own), ("v", "u64", .ref), ("x", "u64", .own)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
       nd [.atomicBegin "v" (B "h") []] [2],
-      nd [.call 1 [.ref (via "v")] [via "v"] (some "x") false] [3],
+      nd [.call 1 [.ref (via "v")] [via "v"] ["x"] false] [3],
       nd [.scopeExit [["x"]]] [4],
       nd [.atomicEnd "v"] [5],
       nd [.scopeExit [["v"]]] [6],
@@ -206,7 +206,7 @@ def updatesInAtomic : Lowered :=
 
 /-- The same of a state the update consumes. -/
 def consumesInAtomic : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("h", "Shared<Slots<u64>>", .own), ("v", "Slots<u64>", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (full [u 1]))) "Slots<u64>"] [1],
@@ -216,14 +216,14 @@ def consumesInAtomic : Lowered := { prog := [
       nd [.scopeExit [["v"]]] [5],
       nd [.scopeExit [["h"]]] [6],
       nd [retStatus 0] []] },
-  { params := [("old", "Slots<u64>", .own)], result := some "Slots<u64>", host := some ⟨"refill", false⟩ }] }
+  { params := [("old", "Slots<u64>", .own)], results := ["Slots<u64>"], host := some ⟨"refill", false⟩ }] }
 
 /-! ## Loops and contexts -/
 
 /-- A loop whose body ends with `e`, so that the frame goes on, or waits, at
 the loop's head; `r` is `&b` from the first round on. -/
 def loops (e : Ev T) (functions : OwnProgram T) : Lowered := { prog :=
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("a", "u64", .own), ("b", "u64", .own), ("got", "u64", .own), ("more", "bool", .own),
       ("again", "bool", .own), ("r", "u64", .ref)],
     nodes := [
@@ -238,65 +238,65 @@ def loops (e : Ev T) (functions : OwnProgram T) : Lowered := { prog :=
       nd [retStatus 0] []] } :: functions }
 
 def callsAtBackedge (waits : Bool) : Lowered :=
-  loops (.call 1 [.ref (via "r")] [via "r"] (some "got") false) [reads waits]
+  loops (.call 1 [.ref (via "r")] [via "r"] ["got"] false) [reads waits]
 
 def inputsAtBackedge : Lowered := loops (.input "got" "u64") []
 
 /-- Two contexts that both call a waiting host function. -/
 def bothCall : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("out", "u64", .own), ("got", "u64", .own)],
     nodes := [
       nd [.init "out" (.leaf (lit (u 0)))] [1],
       nd [.start 2 [lit (u 1)] none] [2],
-      nd [.call 1 [.ref (B "out")] [B "out"] (some "got") false] [3],
+      nd [.call 1 [.ref (B "out")] [B "out"] ["got"] false] [3],
       nd [.scopeExit [["out", "got"]]] [4],
       nd [.join] [5],
       nd [retStatus 0] []] },
   reads true,
-  { params := [("n", "u64", .own)], locals := [("got", "u64", .own)], result := some "u64",
+  { params := [("n", "u64", .own)], locals := [("got", "u64", .own)], results := ["u64"],
     nodes := [
-      nd [.call 1 [.ref (B "n")] [B "n"] (some "got") false] [1],
+      nd [.call 1 [.ref (B "n")] [B "n"] ["got"] false] [1],
       nd [.scopeExit [["got"]]] [2],
-      nd [.ret (some (.leaf (bare (B "n")))) none] []] }] }
+      nd [.ret [.leaf (bare (B "n"))] none] []] }] }
 
 /-! ## Ends -/
 
 /-- `fn exit_now(exit: &ProcessExit, code: u8) -> unit writes(exit) waits` -/
 def exitsBy : Body T :=
-  { params := [("exit", "ProcessExit", .ref), ("code", "u8", .own)], row := [rowWrites "exit"], result := some "unit",
+  { params := [("exit", "ProcessExit", .ref), ("code", "u8", .own)], row := [rowWrites "exit"], results := ["unit"],
     host := some ⟨"exit_now", true⟩ }
 
 /-- `exit_now(exit: &by, code: 4);` -/
 def endsBy : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("by", "ProcessExit", .own)],
     nodes := [
       nd [.init "by" (.leaf (lit opaqueValue))] [1],
-      nd [.call 1 [.ref (B "by"), .own (lit (byte 4))] [B "by"] none false] [2],
+      nd [.call 1 [.ref (B "by"), .own (lit (byte 4))] [B "by"] [] false] [2],
       nd [.scopeExit [["by"]]] [3],
       nd [retStatus 0] []] },
   exitsBy] }
 
 /-- The same in a callee, while its caller waits for it with a box. -/
 def endsInCallee : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("by", "ProcessExit", .own), ("t", "Box<u64>", .own)],
     nodes := [
       nd [.init "by" (.leaf (lit opaqueValue)), .init "t" (.leaf (lit (boxed (u 1))))] [1],
-      nd [.call 1 [.ref (B "by")] [B "by"] none false] [2],
+      nd [.call 1 [.ref (B "by")] [B "by"] [] false] [2],
       nd [.scopeExit [["by", "t"]]] [3],
       nd [retStatus 0] []] },
-  { params := [("by", "ProcessExit", .ref)], row := [rowWrites "by"], result := some "unit",
+  { params := [("by", "ProcessExit", .ref)], row := [rowWrites "by"], results := ["unit"],
     nodes := [
-      nd [.call 2 [.ref (via "by"), .own (lit (byte 4))] [via "by"] none false] [1],
+      nd [.call 2 [.ref (via "by"), .own (lit (byte 4))] [via "by"] [] false] [1],
       nd [retUnit] []] },
   exitsBy] }
 
 /-- The same in a started context, while the root context, which holds a
 handle, waits to join it [EXEC-8]. -/
 def endsInContext : Lowered := { prog := [
-  { result := some "Status",
+  { results := ["Status"],
     locals := [("h", "Shared", .own), ("by", "ProcessExit", .own)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
@@ -305,9 +305,9 @@ def endsInContext : Lowered := { prog := [
       nd [.join] [4],
       nd [.scopeExit [["h", "by"]]] [5],
       nd [retStatus 0] []] },
-  { params := [("by", "ProcessExit", .own)], result := some "unit",
+  { params := [("by", "ProcessExit", .own)], results := ["unit"],
     nodes := [
-      nd [.call 2 [.ref (B "by"), .own (lit (byte 4))] [B "by"] none false] [1],
+      nd [.call 2 [.ref (B "by"), .own (lit (byte 4))] [B "by"] [] false] [1],
       nd [.scopeExit [["by"]]] [2],
       nd [retUnit] []] },
   exitsBy] }
@@ -346,7 +346,7 @@ def asOrdinary (L : Lowered) (out : Owned) : Lowered :=
   { L with prog := L.prog.map fun b =>
       if b.host.isNone then b else
         let owned := b.params.filterMap fun (x, _, mode) => if mode == .own then some x else none
-        let last := nd [.ret (some (.leaf (lit out))) none] []
+        let last := nd [.ret [.leaf (lit out)] none] []
         { b with host := none, nodes := if owned.isEmpty then [last] else [nd [.scopeExit [owned]] [1], last] } }
 
 /-- The outcome of an environment's first call. -/

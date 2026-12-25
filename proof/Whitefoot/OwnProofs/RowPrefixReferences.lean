@@ -600,7 +600,7 @@ private theorem source_record {x : RowAccess d.toRowRun} {pre post : List (Ev Ty
 
 /-- The arguments of a self-tail call are typed as the parameters are. -/
 theorem tail_args_typed {d : RowRun C P Ty} {fn : Nat} {args : List (Arg Ty)}
-    {writes : List (RPlace Ty)} {dest : Option String}
+    {writes : List (RPlace Ty)} {dest : List String}
     (mem : Ev.call fn args writes dest true ∈ d.node.evs) : argsTyped d.R.tc d.b d.b args 0 = true := by
   obtain ⟨_, _, _, typed, _⟩ := d.reached.1
   have check := (callsTyped_at typed d.body (List.mem_of_getElem? d.atNode) mem).1
@@ -787,7 +787,7 @@ private def useArgument (c : Ctx Ty) (s : AState Ty × List OwnRejection) (arg :
   | .ref p => (s.1, s.2 ++ (formationRejection c s.1 p).toList)
 
 private theorem clean_argument {c : Ctx Ty} {a : AState Ty} {args : List (Arg Ty)}
-    {writes : List (RPlace Ty)} {dest : Option String} {p : RPlace Ty}
+    {writes : List (RPlace Ty)} {dest : List String} {p : RPlace Ty}
     (clean : (callStep c a args writes dest).2 = []) (mem : Arg.ref p ∈ args) :
     ∃ st, formationRejection c st p = none := by
   have noRejections : (args.foldl (useArgument c) (a, [])).2 = [] := by
@@ -799,8 +799,8 @@ private theorem clean_argument {c : Ctx Ty} {a : AState Ty} {args : List (Arg Ty
         let out := writes.foldl (writeEffect c) st;
         let out := (windowChanges c writes).foldl (fun s (x, w, k) => endWindowRefs c s x w fun xl t =>
           callKeeps c s k xl t) out;
-        match dest with | some x => ((writeEffect c out (wholeOf x)).bind x, errors) | none => (out, errors)).2 = _
-      cases pair <;> cases dest <;> rfl
+        (dest.foldl (fun s x => (writeEffect c s (wholeOf x)).bind x) out, errors)).2 = _
+      cases pair <;> rfl
     rw [counted] at clean
     exact (List.append_eq_nil_iff.mp clean).1
   have suffix (last : List (Arg Ty)) (init : AState Ty × List OwnRejection)
@@ -827,7 +827,7 @@ private def prepStart (d : RowContext C P Ty) (pre : List (Ev Ty)) (args : List 
 private def argWrite (i : Nat) : SAccess Ty := ⟨.write, [bindingLoc (tempName "arg" i)], false, none, none⟩
 
 private theorem tail_accesses {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
-    {writes : List (RPlace Ty)} {dest : Option String}
+    {writes : List (RPlace Ty)} {dest : List String}
     (events : d.node.evs = pre ++ .call fn args writes dest true :: post) :
     nodeAccesses d.widths d.context d.input d.node.evs =
       (nodeAccesses d.widths d.context d.input pre ++ operands d pre args) ++ ((List.range args.length).map argWrite ++
@@ -838,7 +838,7 @@ private theorem tail_accesses {pre post : List (Ev Ty)} {fn : Nat} {args : List 
   rfl
 
 private theorem tail_place {x : RowAccess d.toRowRun} {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
-    {writes : List (RPlace Ty)} {dest : Option String} {i : Nat}
+    {writes : List (RPlace Ty)} {dest : List String} {i : Nat}
     (events : d.node.evs = pre ++ .call fn args writes dest true :: post) (lt : i < args.length)
     (count : (RowEvent.accesses x.prior).length = prepStart d pre args + i) :
     x.access.place = Place.binding d.f.act (tempName "arg" i) := by
@@ -861,7 +861,7 @@ private theorem tail_place {x : RowAccess d.toRowRun} {pre post : List (Ev Ty)} 
   simpa [concretizesB, bindingLoc, concretize, rootSel, Sel.places] using selected
 
 private theorem tail_same_temp {x : RowAccess d.toRowRun} {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
-    {writes : List (RPlace Ty)} {dest : Option String} {i : Nat} {s : Store}
+    {writes : List (RPlace Ty)} {dest : List String} {i : Nat} {s : Store}
     (events : d.node.evs = pre ++ .call fn args writes dest true :: post)
     (count : (RowEvent.accesses x.prior).length = prepStart d pre args + i)
     (lt : i < args.length) (stop : d.snapshot (prepStart d pre args + args.length) = some s) :

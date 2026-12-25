@@ -1058,8 +1058,8 @@ theorem pending {holes : List Place}
     (old : d.R.PendingHeld d.m g rest (holes ++ above.dests) above) :
     (d.R.valuedAt d.m).PendingHeld (d.m.afterRow d.strand d.store d.events) g rest
       (d.ctl.pendingDest ++ holes ++ above.dests) above := by
-  obtain ⟨inner, ready⟩ := old
-  constructor
+  obtain ⟨inner, ready, distinct⟩ := old
+  refine ⟨?_, ?_, distinct⟩
   · refine ⟨fn, r, b, a, h.waits.point, h.waits.body, h.waits.state, fun z mem valid v root => ?_⟩
     rw [Machine.afterRow_store] at root
     obtain ⟨fn', r', b', a', point, body, state, all⟩ := inner
@@ -1079,11 +1079,11 @@ theorem pending {holes : List Place}
       rw [h.selects_no_dest mem valid known later]
       rfl
     · exact List.all_eq_true.mp (all z mem valid v root) q hole
-  · intro q hq
-    obtain ⟨fa, ja, ba, t, point, body, result, position⟩ := ready q hq
+  · intro i q hq
+    obtain ⟨fa, ja, ba, t, point, body, result, position⟩ := ready i q hq
     refine ⟨fa, ja, ba, t, point, body, result, ?_⟩
     rw [Machine.afterRow_store]
-    exact h.position hq position
+    exact h.position (List.mem_of_getElem? hq) position
 
 end Here
 

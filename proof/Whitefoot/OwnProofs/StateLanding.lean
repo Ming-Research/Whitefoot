@@ -2021,7 +2021,7 @@ theorem OutKept.frame (d : RowRun C P Ty) {trace : History} {held : List ObjId} 
 /-! ### A node's argument references -/
 
 theorem call_typed (d : RowRun C P Ty) {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)}
-    {dest : Option String} (he : Ev.call fn args writes dest true ∈ d.node.evs) :
+    {dest : List String} (he : Ev.call fn args writes dest true ∈ d.node.evs) :
     fn = d.fn ∧ argsTyped d.R.tc d.b d.b args 0 = true := by
   have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
   simp only [evTyped] at typed
@@ -2040,7 +2040,7 @@ theorem tail_held (d : RowRun C P Ty) :
   (stepLeaves_parts d.stepChecks.2).tailArgsHeld
 
 theorem call_clean (d : RowRun C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
-    {ws : List (RPlace Ty)} {dest : Option String} {tl : Bool}
+    {ws : List (RPlace Ty)} {dest : List String} {tl : Bool}
     (he : d.node.evs = pre ++ .call fn args ws dest tl :: post) :
     (RowEditEvents.argsFrom d.context args (d.captures pre).input []).2 = [] := by
   rw [(d.capturePositions pre).2.2.1]
@@ -2050,8 +2050,8 @@ theorem call_clean (d : RowRun C P Ty) {pre post : List (Ev Ty)} {fn : Nat} {arg
   have rs : (callStep d.context st args ws dest).2 =
       (RowEditEvents.argsFrom d.context args st []).2 ++
         (countedRejection d.context d.context.counted
-          ((ws.flatMap (resolve (RowEditEvents.argsFrom d.context args st []).1)).map Loc.root)).toList := by
-    cases dest <;> rfl
+          ((ws.flatMap (resolve (RowEditEvents.argsFrom d.context args st []).1)).map Loc.root)).toList :=
+    rfl
   rw [rs] at clean
   exact (List.append_eq_nil_iff.mp clean).1
 
@@ -2063,21 +2063,21 @@ theorem update_clean (d : RowRun C P Ty) {pre post : List (Ev Ty)} {q : RPlace T
   let st := pre.foldl (fun s e => (evStep d.context s e).1) d.input
   have clean : (evStep d.context st (.update q fn args ws)).2 = [] :=
     event_not_rejected d.reached.1.1 d.nodeAtRow pre _ post he
-  have call : (callStep d.context st args ws none).2 = [] := by
+  have call : (callStep d.context st args ws []).2 = [] := by
     simp only [evStep] at clean
     cases ha : accessRejection d.context st q with
     | some r => rw [ha] at clean; simp at clean
     | none =>
       rw [ha] at clean
       revert clean
-      cases callStep d.context st args ws none with
+      cases callStep d.context st args ws [] with
       | mk s2 rs =>
         intro clean
         show rs = []
         cases hb : accessRejection d.context s2 q with
         | some r => simp [hb] at clean
         | none => simpa [hb] using clean
-  have rs : (callStep d.context st args ws none).2 =
+  have rs : (callStep d.context st args ws []).2 =
       (RowEditEvents.argsFrom d.context args st []).2 ++
         (countedRejection d.context d.context.counted
           ((ws.flatMap (resolve (RowEditEvents.argsFrom d.context args st []).1)).map Loc.root)).toList :=

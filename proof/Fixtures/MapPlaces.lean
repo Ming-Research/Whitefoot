@@ -212,7 +212,7 @@ private def aliasMatches (v : Held) : Bool :=
 private def passingSelector (q : Place) :=
   let s := incoming.setRoot (.binding act "argument") (some (element q))
   let support := (element q).support
-  let prep : Ev Ty := .call 0 [.ref viaArg] [] none true
+  let prep : Ev Ty := .call 0 [.ref viaArg] [] [] true
   let input := entryState body
   (argsMatch ctx (fun _ => 0) s act input [item] [.ref viaArg] [element q],
    transferBindMatches ctx (fun _ => 0) s s act input [prep] []
@@ -233,7 +233,7 @@ private def repeatedPreparation (early : Held) : Bool :=
     | 2 | 3 => some middle
     | 4 => some last
     | _ => none
-  let prepare : Ev Ty := .call 0 [.ref viaArg] [] none true
+  let prepare : Ev Ty := .call 0 [.ref viaArg] [] [] true
   eventSelectionsMatch ctx (fun _ => 0) act before [] (entryState body) 0 0 [prepare, prepare]
 
 #guard repeatedPreparation (element first)
@@ -380,7 +380,7 @@ private def missedBy (prog : OwnProgram Ty) : List String :=
 private def measureUse (t : Ty) (evs : List (Ev Ty)) : OwnProgram Ty :=
   [{ params := [("keys", t, .own)], locals := [("n", Ty.u64, .ref)],
      nodes := [{ evs, succ := [1] }, { evs := [.scopeExit [["n"], ["keys"]]], succ := [2] },
-       { evs := [.ret none none], succ := [] }] }]
+       { evs := [.ret [] none], succ := [] }] }]
 
 private def measureOf (i : Nat) : RPlace Ty := ⟨.binding "keys", [.measure i]⟩
 private def borrowed (i : Nat) : List (Ev Ty) := [.formRef "n" (measureOf i), .read ⟨.binding "n", [.deref]⟩]

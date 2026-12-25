@@ -87,7 +87,7 @@ def firstMain (handle : String := handleM) : Body T :=
 `value^`, its block, its end, its binding's scope exit, the release of
 `cell`, and the return. -/
 def firstWait : Body T :=
-  { params := [("cell", "Shared", .own)], locals := [(valueW, "u64", .ref)], result := some "unit",
+  { params := [("cell", "Shared", .own)], locals := [(valueW, "u64", .ref)], results := ["unit"],
     nodes := [
       nd [.atomicBegin valueW (B "cell") [via valueW]] [1],
       nd [.assign (via valueW) (.leaf (lit (u 2))), .scopeExit []] [2],
@@ -275,7 +275,7 @@ def atomicG : Lowered := { prog := [
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.atomicBegin "v" (B "h") []] [2],
-      nd [.call 1 [.own (mv (B "h"))] [] none false] [3],
+      nd [.call 1 [.own (mv (B "h"))] [] [] false] [3],
       nd [.assign (via "v") (.leaf (lit (u 1))), .scopeExit []] [4],
       nd [.atomicEnd "v"] [5],
       nd [.scopeExit [["v"]]] [6],

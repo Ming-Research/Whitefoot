@@ -384,10 +384,10 @@ The argument comparison preserves occupancy, and the result-landing
 rule makes the live binding primitive, so `pendingFit` checks its shape.
 This applies to a reference passed through a holder too. -/
 private theorem callResultArgumentFit (d : RowContext C P Ty)
-    {fa : Nat} {actuals : List (Arg Ty)} {writes : List (RPlace Ty)} {name : String}
+    {fa : Nat} {actuals : List (Arg Ty)} {writes : List (RPlace Ty)} {names : List String} {name : String}
     {t : Ty} {p : RPlace Ty} {l : Loc Ty}
-    (last : d.node.evs.getLast? = some (.call fa actuals writes (some name) false))
-    (pending : Place.binding d.f.act name ∈ d.ctl.pendingDest)
+    (last : d.node.evs.getLast? = some (.call fa actuals writes names false))
+    (pending : d.ctl.pendingDest = names.map (Place.binding d.f.act)) (mem : name ∈ names)
     (decl : d.b.decl? name = some (t, .own))
     (live : name ∈ (stateBeforeLast d.context d.input d.node.evs).live)
     (passed : Arg.ref p ∈ actuals)
@@ -407,13 +407,15 @@ private theorem callResultArgumentFit (d : RowContext C P Ty)
   have alive := List.contains_iff_mem.mpr live
   have prim : d.R.tc.primitive t = true := by
     change name ∈ (stateBeforeLast (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.input d.node.evs).live at live
-    simpa [live, decl] using site
+    simpa [live, decl] using List.all_eq_true.mp site name mem
   have checked := (stepLeaves_parts d.toRowRun.stepChecks.2).pendingFit
   have hd : d.context.body.decl? name = some (t, .own) := decl
   have hp : d.context.tc.primitive t = true := prim
-  simp only [pendingFit, last, alive, Bool.not_true, Bool.false_or, hd, Option.any, hp,
-    List.all_eq_true] at checked
-  have fit := checked _ pending
+  rw [show d.toRowRun.ctl.pendingDest = _ from pending] at checked
+  simp only [pendingFit, last] at checked
+  have one := List.all_eq_true.mp checked _ (mem_zip_map (Place.binding d.f.act) mem)
+  simp only [alive, Bool.not_true, Bool.false_or, hd, Option.any, hp, List.all_eq_true] at one
+  have fit := one _ (List.mem_singleton_self _)
   cases hg : d.store.get? (Place.binding d.f.act name) with
   | none => simp [Store.holds, hg] at present
   | some x =>
@@ -553,30 +555,27 @@ private theorem waitsAtCall {fn j k fa : Nat} {b cb : Body Ty} {node : Node Ty}
       · rw [Bool.not_eq_true']
         exact List.any_eq_false.mpr fun p hp => by simp [keys p hp]
 
-/-- An ordinary result goes to a whole owned binding. A place written there
+/-- An ordinary call's result goes to a whole owned binding. A place written there
 would make that binding live before the call, so the result-landing check
 permits it only for a primitive. -/
 theorem Realized.Reached.landApart (h : R.Reached m) {fn j fa : Nat} {b cb : Body Ty} {node : Node Ty}
-    {a : AState Ty} {actuals : List (Arg Ty)} {writes : List (RPlace Ty)} {name : String} {act : ActId}
+    {a : AState Ty} {actuals : List (Arg Ty)} {writes : List (RPlace Ty)} {names : List String} {name : String}
+    {act : ActId}
     (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
-    (he : node.evs.getLast? = some (.call fa actuals writes (some name) false))
+    (he : node.evs.getLast? = some (.call fa actuals writes names false)) (mem : name ∈ names)
     (hcb : R.prog[fa]? = some cb) {q : Place}
     (live : ∀ x, q.root = .binding act x →
       x ∈ (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs).live) :
     apartFromDest (protectedDest R.tc b act [Place.binding act name]) q = true := by
   have typed := typed_last_event h.1.2.2.2.1 hb hn he
   obtain ⟨t, decl⟩ : ∃ t, b.decl? name = some (t, .own) := by
-    cases de : b.decl? name with
-    | none => simp [evTyped, hcb, de] at typed
-    | some pair =>
-      obtain ⟨ty, mode⟩ := pair
-      cases mode with
-      | ref => simp [evTyped, hcb, de] at typed
-      | own => exact ⟨ty, rfl⟩
+    obtain ⟨i, hi⟩ := List.getElem?_of_mem mem
+    obtain ⟨t, _, decl⟩ := evTyped_dest_at typed hcb hi
+    exact ⟨t, decl⟩
   have land : resultsLandDead R.tc R.pr R.prog = true :=
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h.1.2.1).1).2
   unfold resultsLandDead at land
-  have site := atLastEvent (R := R) land hb hn ha he
+  have site := List.all_eq_true.mp (atLastEvent (R := R) land hb hn ha he) name mem
   cases prim : R.tc.primitive t with
   | true => simp [protectedDest, Place.binding, decl, prim, apartFromDest]
   | false =>
@@ -621,16 +620,12 @@ private theorem Realized.StepFrom.callDestination {fn j fa : Nat} {b cb : Body T
       subst i
       simp only [he, Bool.and_eq_true] at ctrl
       have hd := beq_iff_eq.mp ctrl.2.1.2
-      cases name with
-      | none =>
-        simp only [Option.map_none, Option.toList_none] at hd
-        subst hd
-        exact List.all_eq_true.mpr fun _ _ => rfl
-      | some name =>
-        simp only [Option.map_some, Option.toList_some] at hd
-        subst hd
-        exact List.all_eq_true.mpr fun q hq =>
-          h.1.landApart hb hn ha he hcb (fun x root => live q hq x root)
+      subst hd
+      refine List.all_eq_true.mpr fun q hq => List.all_eq_true.mpr fun x hx => ?_
+      obtain ⟨mem, kept⟩ := List.mem_filter.mp hx
+      obtain ⟨y, hy, rfl⟩ := List.mem_map.mp mem
+      exact List.all_eq_true.mp (h.1.landApart hb hn ha he hy hcb (fun x root => live q hq x root)) _
+        (List.mem_filter.mpr ⟨List.mem_singleton_self _, kept⟩)
   | update target i actuals writes =>
     have eq : i = fa := (Prod.mk.inj (Option.some.inj hc)).1
     subst i
@@ -1358,12 +1353,12 @@ private theorem UpdateRead.bindingFit {tc : TypeCells Ty} {rt : Root → Option 
   rw [holdsFitExcept, unchanged] at after
   simpa [holdsFitExcept, exemptUnder, Place.covers, Place.binding, same, Ne.symm same] using after
 
-/-- The ordinary call saves an optional result binding. The update
+/-- The ordinary call saves its result bindings. The update
 takes or reads its first argument before evaluating its written list.
 Only the position and the old value are needed to restore fit. -/
 inductive FirstOperand (d : RowContext C P Ty) (before : Store) : Ev Ty → Prop where
-  | call {fn : Nat} {xs : List (Arg Ty)} {writes : List (RPlace Ty)} {name : Option String}
-      (pending : d.ctl.pendingDest = (name.map (Place.binding d.f.act)).toList) :
+  | call {fn : Nat} {xs : List (Arg Ty)} {writes : List (RPlace Ty)} {name : List String}
+      (pending : d.ctl.pendingDest = name.map (Place.binding d.f.act)) :
       FirstOperand d before (.call fn xs writes name false)
   | update {p : RPlace Ty} {fn : Nat} {xs : List (Arg Ty)} {writes : List (RPlace Ty)}
       {now : Store} {dest : Place} {ty : Ty} {old : Owned}
@@ -1853,13 +1848,15 @@ private theorem CheckedCall.localArgument
       have same := keep before (d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1
       have fit : holdsFitExcept d.R.tc d.store a (Place.binding d.f.act x) [] = true := by
         rw [pending] at after
-        cases name with
-        | none => exact after
-        | some y =>
-          by_cases eq : y = x
-          · subst y
-            exact callResultArgumentFit d last (by simp [pending]) decl live passed loc root
-          · simpa [holdsFitExcept, exemptUnder, Place.covers, Place.binding, eq, Ne.symm eq] using after
+        by_cases mem : x ∈ name
+        · exact callResultArgumentFit d last pending mem decl live passed loc root
+        · have none_ : exemptUnder (Place.binding d.f.act x) (name.map (Place.binding d.f.act)) = [] := by
+            refine List.filterMap_eq_nil_iff.mpr fun q hq => ?_
+            obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hq
+            have ne : y ≠ x := fun eq => mem (eq ▸ hy)
+            simp [Place.covers, Place.binding, ne, Ne.symm ne]
+          simp only [holdsFitExcept, none_] at after
+          simpa [holdsFitExcept, exemptUnder] using after
       simpa only [holdsFitExcept, same] using fit
     | update pending snapshot read pos fit =>
       apply read.bindingFit pos fit rt

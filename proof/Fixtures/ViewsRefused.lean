@@ -43,7 +43,7 @@ def altered : List (String × Both × List String) :=
     ("a written path left out",
       { twoArrays with low := { twoArrays.low with prog := twoArrays.low.prog.modify 0 fun b =>
         { b with nodes := b.nodes.modify 2 fun n =>
-          { n with evs := [.call 1 [.ref (B "a"), .ref (B "b"), .own (lit (u 0)), .own (lit (u 1))] [] none false] } } } },
+          { n with evs := [.call 1 [.ref (B "a"), .ref (B "b"), .own (lit (u 0)), .own (lit (u 1))] [] [] false] } } } },
       ["writes"])]
 
 #eval expectNone "clauses that refuse an altered view" (altered.flatMap fun (n, x, clauses) =>
@@ -90,7 +90,7 @@ def oneArray : Both where
       locals := [("a", "Array<u64>", .own)],
       nodes := [
         nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
-        nd [.call 1 [.ref (B "a"), .ref (B "a"), .own (lit (u 0)), .own (lit (u 1))] [B "a"] none false] [2],
+        nd [.call 1 [.ref (B "a"), .ref (B "a"), .own (lit (u 0)), .own (lit (u 1))] [B "a"] [] false] [2],
         nd [.scopeExit [["a"]]] [3],
         nd [retStatus 0] []] }, elementBody],
            facts := (0, .ne (.at 103) (.at 104)) :: twoArrays.low.facts }
@@ -108,11 +108,11 @@ def forwarded : Both where
       nodes := [
         nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
         nd [.init "b" (.leaf (lit (full [u 3, u 4])))] [2],
-        nd [.call 2 [.ref (B "a"), .ref (B "b"), .own (lit (u 0)), .own (lit (u 1))] [B "a"] none false] [3],
+        nd [.call 2 [.ref (B "a"), .ref (B "b"), .own (lit (u 0)), .own (lit (u 1))] [B "a"] [] false] [3],
         nd [.scopeExit [["a", "b"]]] [4],
         nd [retStatus 0] []] }, elementBody,
       { elementBody with nodes := [
-          nd [.call 1 [.ref (via "v"), .ref (via "w"), .own (bare (B "i")), .own (bare (B "j"))] [via "v"] none false]
+          nd [.call 1 [.ref (via "v"), .ref (via "w"), .own (bare (B "i")), .own (bare (B "j"))] [via "v"] [] false]
             [1],
           nd [.scopeExit [["i", "j"]]] [2],
           nd [retUnit] []] }],
@@ -143,11 +143,11 @@ def required : Both where
       nodes := [
         nd [.init "x" (.agg false 0 [lit (u 1), lit (u 2)])] [1],
         nd [.init "y" (.agg false 0 [lit (u 3), lit (u 4)])] [2],
-        nd [.call 1 [.ref (B "x"), .ref (B "y")] [B "x"] none false] [3],
+        nd [.call 1 [.ref (B "x"), .ref (B "y")] [B "x"] [] false] [3],
         nd [.scopeExit [["x", "y"]]] [4],
         nd [retStatus 0] []] },
       { params := [("v", "Pair", .ref), ("w", "Pair", .ref)], row := [rowWrites "v"],
-        nodes := [nd [.call 2 [.ref (via "v"), .ref (via "w")] [via "v"] none false] [1], nd [retUnit] []] },
+        nodes := [nd [.call 2 [.ref (via "v"), .ref (via "w")] [via "v"] [] false] [1], nd [retUnit] []] },
       { params := [("v", "Pair", .ref), ("w", "Pair", .ref)], row := [rowWrites "v"],
         nodes := [nd [.assign (via "v" [.field 0]) (.leaf (lit (u 5)))] [1], nd [retUnit] []] }] }
   prog :=

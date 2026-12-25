@@ -85,7 +85,7 @@ private def tailProgram (localSet : Bool) : OwnProgram Ty :=
      locals := [("tmp", keySetTy, .own), ("alias", keySetTy, .ref), ("picked", viewTy, .ref)]
      nodes := [{ evs := [.init "tmp" (.leaf (.lit (Prelude.KeySet.owned {}))),
                          .formRef "alias" source, .formEntries "picked" (via "m") (via "alias") 0,
-                         .call 0 args [] none true] }] }]
+                         .call 0 args [] [] true] }] }]
 
 private def tailRoots (localSet : Bool) :=
   tailArgsFromParams table (fun _ _ _ => false) (tailProgram localSet)
@@ -114,7 +114,7 @@ private def es : String × Ty × BindMode := ("es", Ty.prelude "Entries" [keySet
 
 -- The call writes `keys` through its second reference argument, or reads it.
 private def besideSet (cat : RowCat) (set : RPlace Ty) :=
-  argSets set (.call 1 [.ref picked, .ref keys] (if cat == .writes then [keys] else []) none false)
+  argSets set (.call 1 [.ref picked, .ref keys] (if cat == .writes then [keys] else []) [] false)
     [es, ("ks", keySetTy, .ref)] [⟨.reads, ⟨"es", []⟩⟩, ⟨cat, ⟨"ks", []⟩⟩]
 #guard !besideSet .writes keys
 #guard besideSet .writes other
@@ -123,13 +123,13 @@ private def besideSet (cat : RowCat) (set : RPlace Ty) :=
 -- The call writes the selected entries through its one argument, and an
 -- entry of the map may hold the selecting set.
 private def ownWrite (set : RPlace Ty) :=
-  argSets set (.call 1 [.ref picked] [picked] none false) [es] [⟨.writes, ⟨"es", []⟩⟩]
+  argSets set (.call 1 [.ref picked] [picked] [] false) [es] [⟨.writes, ⟨"es", []⟩⟩]
 #guard !ownWrite ⟨.binding "map", [.key 0, .payload 1 0]⟩
 #guard ownWrite keys
 
 -- The call consumes `keys` as an owned argument.
 private def besideMove (set : RPlace Ty) :=
-  argSets set (.call 1 [.ref picked, .own (.use keys .move)] [] none false)
+  argSets set (.call 1 [.ref picked, .own (.use keys .move)] [] [] false)
     [es, ("ks", keySetTy, .own)] [⟨.reads, ⟨"es", []⟩⟩]
 #guard !besideMove keys
 #guard besideMove other

@@ -155,7 +155,7 @@ theorem ordered_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
   cases e with
   | init | share | start => exact flat _ _ leaf
   | call _ xs _ _ _ | update _ _ xs _ => exact args xs rfl
-  | ret src _ => cases src <;> first | exact .empty | exact flat _ _ leaf
+  | ret => exact flat _ _ leaf
   | assign p s =>
     simp only [evTempReleases]
     split
@@ -999,7 +999,7 @@ private theorem typed_event {prog : OwnProgram Ty} (ht : callsTyped tc prog = tr
   (callsTyped_at ht hb (List.mem_of_getElem? hj) he).1
 
 private theorem tail_length {prog : OwnProgram Ty} (hb : prog[fn]? = some b)
-    {g : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : Option String}
+    {g : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : List String}
     (ht : evTyped tc prog fn b (.call g args ws d true) = true) :
     args.length = b.params.length := by
   simp only [evTyped] at ht
@@ -1275,7 +1275,7 @@ theorem ordinary_write_names {C P : Type} [Code C P] (d : RowContext C P Ty)
 
 /-- Only the final suffix of a self-tail event writes arguments, in argument order. -/
 theorem tail_write_index (c : Ctx Ty) (a : AState Ty) (k fn : Nat) (args : List (Arg Ty))
-    (writes : List (RPlace Ty)) (dest : Option String) {offset i : Nat} {sa : SAccess Ty} {l : Loc Ty}
+    (writes : List (RPlace Ty)) (dest : List String) {offset i : Nat} {sa : SAccess Ty} {l : Loc Ty}
     (atAccess : (evAccesses kw c a k (.call fn args writes dest true))[offset]? = some sa)
     (write : sa.kind = .write) (loc : l ∈ sa.locs) (binding : l.root = .binding (tempName "arg" i)) :
     let operands := args.flatMap fun | .own v => leafAccesses kw c a v | .ref p => resolveAccesses kw c a p
@@ -1361,7 +1361,7 @@ private theorem event_consumes (good : Joins.Good (Joins.Allowed Written) a) (k 
     simp only [evAccesses, targets_append, h, true_and]
     split <;> simp
   | ret s r =>
-    simpa only [evAccesses] using leaves ((s.map Src.leaves).getD []) (fun y hy => List.mem_append.mpr (.inl hy))
+    simpa only [evAccesses] using leaves (s.flatMap Src.leaves) (fun y hy => List.mem_append.mpr (.inl hy))
   | select l _ _ _ | destructure l _ _ =>
     have h := consumes_leaf (kw := kw) (c := c) good l fun x hx => names x (by simp [Ev.names, hx])
     simp only [evAccesses, targets_append, h, true_and]

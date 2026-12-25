@@ -98,14 +98,14 @@ def secondCaseProg : OwnProgram String := [
   { locals := [(valuesM, "Array<u64>", .own), (sumM, "u64", .own), (testM, "bool", .own)],
     nodes := [
       cNode [.init valuesM (.leaf (.lit cZeros))] [1],
-      cNode [.call 1 [.ref (cWhole valuesM), .own (.lit (cU64 4)), .own (.lit (cU64 3))] [cWhole valuesM] none false] [2],
-      cNode [.call 2 [.ref (cWhole valuesM)] [] (some sumM) false] [3],
+      cNode [.call 1 [.ref (cWhole valuesM), .own (.lit (cU64 4)), .own (.lit (cU64 3))] [cWhole valuesM] [] false] [2],
+      cNode [.call 2 [.ref (cWhole valuesM)] [] [sumM] false] [3],
       cNode [.init testM (.op "bool" [cUse sumM, .lit (cU64 18)])] [4],
       cNode [.branch (cWhole testM)] [5, 7],
       cNode [.scopeExit [[valuesM, sumM, testM]]] [6],
-      cNode [.ret (some (.leaf (.lit (exitStatusValue 0)))) none] [],
+      cNode [.ret [.leaf (.lit (exitStatusValue 0))] none] [],
       cNode [.scopeExit [[valuesM, sumM, testM]]] [8],
-      cNode [.ret (some (.leaf (.lit (exitStatusValue 1)))) none] []] },
+      cNode [.ret [.leaf (.lit (exitStatusValue 1))] none] []] },
   { params := [("values", "Array<u64>", .ref), ("count", "u64", .own), ("base", "u64", .own)],
     locals := [(lowerF, "u64", .own), (upperF, "u64", .own), (iF, "u64", .own), (moreF, "bool", .own),
       (vF, "u64", .own)],
@@ -120,12 +120,12 @@ def secondCaseProg : OwnProgram String := [
       cNode [.assign (cWhole iF) (.op "u64" [cUse iF]), .scopeExit []] [5],
       cNode [.assign (cWhole moreF) (.op "bool" [cUse iF, cUse upperF]), .scopeExit [[vF]]] [] (some 1),
       cNode [.scopeExit [[lowerF, upperF, iF, moreF, "count", "base"]]] [7],
-      cNode [.ret (some (.leaf (.lit .unit))) none] []] },
+      cNode [.ret [.leaf (.lit .unit)] none] []] },
   { params := [("values", "Array<u64>", .ref)],
     locals := [(sumT, "u64", .own), (lowerT, "u64", .own), (upperT, "u64", .own), (iT, "u64", .own),
       (moreT, "bool", .own), (vT, "u64", .own)],
     syms := [(iSymT, iT)],
-    result := some "u64",
+    results := ["u64"],
     row := [⟨.reads, ⟨"values", []⟩⟩],
     nodes := [
       cNode [.init sumT (.leaf (.lit (cU64 0)))] [1],
@@ -137,7 +137,7 @@ def secondCaseProg : OwnProgram String := [
       cNode [.assign (cWhole iT) (.op "u64" [cUse iT]), .scopeExit []] [6],
       cNode [.assign (cWhole moreT) (.op "bool" [cUse iT, cUse upperT]), .scopeExit [[vT]]] [] (some 2),
       cNode [.scopeExit [[lowerT, upperT, iT, moreT]]] [8],
-      cNode [.ret (some (.leaf (cUse sumT))) none] []] }]
+      cNode [.ret [.leaf (cUse sumT)] none] []] }]
 
 /-- The cells chapter 7 reads of the program's types, standing for chapter
 6's (L3, #762), with the values the fixtures' table gives these types: the

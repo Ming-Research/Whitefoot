@@ -221,7 +221,7 @@ theorem RowContext.argument_strict (d : RowContext C P Ty) {pre post : List (Ev 
 /-- What a self-call passes for a parameter is what the parameter may receive
 in the store the row leaves. -/
 theorem RowContext.tailArgumentPlaced (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat}
-    {args : List (Arg Ty)} {writes : List (RPlace Ty)} {dest : Option String} {s : Store}
+    {args : List (Arg Ty)} {writes : List (RPlace Ty)} {dest : List String} {s : Store}
     {prior : List RowEvent} (split : d.node.evs = pre ++ .call fn args writes dest true :: post)
     (cut : d.boundary pre s prior) {i : Nat} {x : String} {t : Ty} (param : d.b.params[i]? = some (x, t, .ref)) :
     ∃ v sel, d.store.root? (.binding d.f.act (tempName "arg" i)) = some v ∧ v.sel? = some sel ∧

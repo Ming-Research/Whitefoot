@@ -26,7 +26,7 @@ def positions : Lowered := { prog := [{
     locals := [("a", "Array<u64>", .own)],
     nodes := [
       nd [.init "a" (.leaf (lit (full [u 1, u 2, u 3, u 4])))] [1],
-      nd [.call 1 [.ref (B "a"), .ref (B "a"), .own (lit (u 0)), .own (lit (u 1))] [B "a"] none false] [2],
+      nd [.call 1 [.ref (B "a"), .ref (B "a"), .own (lit (u 0)), .own (lit (u 1))] [B "a"] [] false] [2],
       nd [.scopeExit [["a"]]] [3],
       nd [retStatus 0] []] },
   { params := [("v", "Array<u64>", .ref), ("w", "Array<u64>", .ref), ("i", "u64", .own), ("j", "u64", .own)],
@@ -136,20 +136,6 @@ def rowOfCover : Option Eff1Fail :=
 -- An access below a target contributes the known prefix [EFF-2].
 #guard project [] ⟨true, ⟨.refParam "a", [.field "value", .below 0 "p", .field "count"]⟩⟩ ==
   some ⟨true, ⟨.refParam "a", [.field "value"]⟩⟩
-
-/-! ## Several results
-
-`fn split(n: u64) -> (kept: u64, spare: u64)`: chapter 9's boundary has both
-results [FN-1], chapter 7's body records at most one, so no body agrees with
-the boundary and `signaturesAgree` holds of no program that has the
-function. -/
-
-/-- The boundary of `split`. -/
-def splitCallee : Boundary Probe.Calls.FTy Probe.Calls.Clause :=
-  Probe.Calls.bnd [Probe.Calls.valP "n"] [] (results := [.u64, .u64])
-
-theorem noBodyOfSplit (b : Body Probe.Calls.FTy) : splitCallee.results ≠ b.result.toList := by
-  cases b.result <;> simp [splitCallee, Probe.Calls.bnd]
 
 /-! ## The invariants a parameter's type carries
 

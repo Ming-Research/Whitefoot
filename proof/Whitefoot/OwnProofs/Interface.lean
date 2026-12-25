@@ -1054,17 +1054,32 @@ def WaitsHeldAt (R : Realized C P Ty) (m : Machine P) (g above : Frame P) : Prop
 /-- Frame `g` of `m`, with the frames `rest` below it, waits below frames
 that write the places `holes` on their return: no reference its state holds
 valid selects anything strictly inside one of them (`Held.selectsInside`), and
-each place the frame `above` it writes has that function's result type and,
-for a slot, belongs to its current window. The check uses the declarations
+each place the frame `above` it writes has the type of that function's result
+at its position [FN-1] and, for a slot, belongs to its current window. The check uses the declarations
 of `g` and the frames below it (`pendingPosition`) [OP-12, FN-3, WIN-1].
-The call that saves a place gives both facts and the return uses both. -/
+The places are at distinct roots, so a value written at one leaves the others
+ready. The call that saves the places gives these facts and the return uses
+them. -/
 def PendingHeld (R : Realized C P Ty) (m : Machine P) (g : Frame P) (rest : List (Frame P))
     (holes : List Place) (above : Frame P) : Prop :=
   (∃ fn j b a, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
     ∀ z ∈ a.holders, z.invalid = none → ∀ x, m.store.root? (.binding g.act z.name) = some x →
       holes.all (fun d => !x.selectsInside d) = true) ∧
-  ∀ d ∈ above.dests, ∃ fa ja b t, R.nodeOf above.point = some (fa, ja) ∧ R.prog[fa]? = some b ∧
-    b.result = some t ∧ pendingPosition R.tc m.store (R.rootTy (g :: rest) m.store) t d = true
+  (∀ (i : Nat) d, above.dests[i]? = some d → ∃ fa ja b t, R.nodeOf above.point = some (fa, ja) ∧
+      R.prog[fa]? = some b ∧ b.results[i]? = some t ∧
+        pendingPosition R.tc m.store (R.rootTy (g :: rest) m.store) t d = true) ∧
+  above.dests.Pairwise fun p q => p.root ≠ q.root
+
+/-- Each place the frame above writes on its return is ready for one of its
+function's results. -/
+theorem PendingHeld.ready {R : Realized C P Ty} {m : Machine P} {g above : Frame P} {rest : List (Frame P)}
+    {holes : List Place} (h : R.PendingHeld m g rest holes above) : ∀ q ∈ above.dests,
+      ∃ fa ja b t, R.nodeOf above.point = some (fa, ja) ∧ R.prog[fa]? = some b ∧ t ∈ b.results ∧
+        pendingPosition R.tc m.store (R.rootTy (g :: rest) m.store) t q = true := by
+  intro q hq
+  obtain ⟨i, hi⟩ := List.getElem?_of_mem hq
+  obtain ⟨fa, ja, b, t, point, body, result, position⟩ := h.2.1 i q hi
+  exact ⟨fa, ja, b, t, point, body, List.mem_of_getElem? result, position⟩
 
 /-- The frames of the stack `frames` below `above` wait on calls and agree,
 each but at the places `holes` the frames above it write on their return, and
@@ -2303,7 +2318,7 @@ def RowAccess.positionFacts {d : RowRun C P Ty} (x : RowAccess d) (sa : SAccess 
 /-- Operand evaluation ends at `start`. Exactly the argument writes
 separate the two snapshots of this preparation [FN-10]. -/
 def RowRun.preparedAt (d : RowRun C P Ty) (pre : List (Ev Ty)) (fn : Nat)
-    (args : List (Arg Ty)) (writes : List (RPlace Ty)) (dest : Option String) : Prop :=
+    (args : List (Arg Ty)) (writes : List (RPlace Ty)) (dest : List String) : Prop :=
   let a := d.captures pre
   let operands := args.flatMap fun
     | .own l => leafAccesses d.widths d.context a.input l
@@ -2354,7 +2369,7 @@ the preparation [REF-1, REF-4, FN-10]. -/
 def RowTailSelections : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (fn : Nat) (args : List (Arg Ty)) (writes : List (RPlace Ty))
-    (dest : Option String) (post : List (Ev Ty)) (s : Store) (prior : List RowEvent),
+    (dest : List String) (post : List (Ev Ty)) (s : Store) (prior : List RowEvent),
     let a := d.captures pre
     let val := d.R.val d.m d.f
     let rt := d.R.rootTy d.st.frames

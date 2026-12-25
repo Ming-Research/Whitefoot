@@ -47,7 +47,7 @@ def copiedElement : Both where
       nodes := [
         nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
         nd [.call 1 [.ref (B "a"), .own (bare (at_ "a" [.index "Array<u64>" (.at 104)])), .own (lit (u 0))] [B "a"]
-          none false] [2],
+          [] false] [2],
         nd [.scopeExit [["a"]]] [3],
         nd [retStatus 0] []] },
       { params := [("v", "Array<u64>", .ref), ("x", "u64", .own), ("i", "u64", .own)],
@@ -74,7 +74,7 @@ def carried : Both where
       locals := [("t", "OuterPair", .own)],
       nodes := [
         nd [.init "t" (.leaf (lit (strct [strct [strct [u 1], u 2], strct [strct [u 3], u 4]])))] [1],
-        nd [.call 1 [.ref (B "t")] [B "t"] none false] [2],
+        nd [.call 1 [.ref (B "t")] [B "t"] [] false] [2],
         nd [.scopeExit [["t"]]] [3],
         nd [retStatus 0] []] },
       { params := [("t", "OuterPair", .ref)], row := [rowWrites "t"],
@@ -86,7 +86,7 @@ def carried : Both where
           nd [.formRef "cur" (via "t" [.field 1])] [4],
           nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 2),
           nd [.assign (via "cur" [.field 1]) (.leaf (lit (u 7)))] [6],
-          nd [.call 2 [.ref (via "cur" [.field 0])] [via "cur" [.field 0, .field 0]] none false] [7],
+          nd [.call 2 [.ref (via "cur" [.field 0])] [via "cur" [.field 0, .field 0]] [] false] [7],
           nd [.scopeExit [["more", "cur", "t"]]] [8],
           nd [retUnit] []] },
       { params := [("r", "Inner", .ref)], row := [rowWrites "r" [.field 0]],
@@ -110,8 +110,8 @@ def measuresWith (crossed : List (Nat × String)) : Both where
       locals := [("w", "Ring<u64>", .own)],
       nodes := [
         nd [.init "w" (.leaf (lit (storage 2 2 1 [some (u 1), some (u 2)])))] [1],
-        nd [.call 1 [.ref (B "w")] [] none false] [2],
-        nd [.call 2 [.ref (at_ "w" [.measure Layout.len])] [] none false] [3],
+        nd [.call 1 [.ref (B "w")] [] [] false] [2],
+        nd [.call 2 [.ref (at_ "w" [.measure Layout.len])] [] [] false] [3],
         nd [.scopeExit [["w"]]] [4],
         nd [retStatus 0] []] },
       { params := [("p", "Ring<u64>", .ref)], row := [rowReads "p"],
@@ -150,11 +150,11 @@ def constantRead : Both where
   low := { prog := [{
       consts := [("C", "Pair")], locals := [("x", "u64", .own)],
       nodes := [
-        nd [.call 1 [.ref ⟨.constant "C", []⟩] [] (some "x") false] [1],
+        nd [.call 1 [.ref ⟨.constant "C", []⟩] [] ["x"] false] [1],
         nd [.scopeExit [["x"]]] [2],
         nd [retStatus 0] []] },
-      { params := [("r", "Pair", .ref)], result := some "u64", row := [rowReads "r" [.field 0]],
-        nodes := [nd [.ret (some (.leaf (bare (via "r" [.field 0])))) none] []] }],
+      { params := [("r", "Pair", .ref)], results := ["u64"], row := [rowReads "r" [.field 0]],
+        nodes := [nd [.ret [.leaf (bare (via "r" [.field 0]))] none] []] }],
            consts := [("C", strct [u 1, u 2])] }
   prog := [
     fn 0 (bnd [] []) [(callTo 1 [.ref [⟨.constant "C", []⟩]] 1, [1], []), step 2, done],
@@ -170,7 +170,7 @@ def twoFields : Both where
       nodes := [
         nd [.init "o" (.leaf (lit (strct [strct [strct [u 1], u 2], strct [strct [u 3], u 4]])))] [1],
         nd [.call 1 [.ref (at_ "o" [.field 0]), .ref (at_ "o" [.field 1])]
-          [at_ "o" [.field 0], at_ "o" [.field 1]] none false] [2],
+          [at_ "o" [.field 0], at_ "o" [.field 1]] [] false] [2],
         nd [.scopeExit [["o"]]] [3],
         nd [retStatus 0] []] },
       { params := [("a", "Outer", .ref), ("b", "Outer", .ref)], row := [rowWrites "a", rowWrites "b"],
