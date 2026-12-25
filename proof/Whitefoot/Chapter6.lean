@@ -1032,7 +1032,7 @@ theorem constReports_nil {inv : Inventory} {ds : List (FileId × DeclView)}
   dsimp only
   cases judgeConst2 inv cp <;> simp
 
--- spec CONST-1 e97b1487941f3353
+-- spec CONST-1 e97b2787941f539c
 /-- CONST-1's condition 5 on the const parameters a declaration writes: each
 is declared with an integer type. A type that does not read is no integer
 type; one whose reading already has a report keeps that report alone. -/
