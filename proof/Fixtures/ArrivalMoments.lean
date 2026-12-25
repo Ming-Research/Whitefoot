@@ -319,4 +319,14 @@ references valid that the moment's trace does. -/
 -- The row that takes `s.token` out leaves the release of the rest of `s`.
 #guard releasesOf partedSteps == [{ placed := true, partWay := [(true, true)] }]
 
+run_cmd do
+  let runs := [("stepped", steppedSteps), ("looped", loopedSteps), ("between", betweenSteps),
+    ("released", releasedSteps), ("parted", partedSteps)]
+  let lines := runs.flatMap fun (name, steps) =>
+    [s!"{name}: {steps.length} steps, {repr (releasesOf steps)}",
+     s!"  all {steps.map fun | .ok s => s.text | .error e => "ERROR " ++ e}",
+     s!"  moment {failing (·.moment) steps}", s!"  before {failing (·.before) steps}", s!"  row {failing (·.row) steps}",
+     s!"  noEnds {failing (·.noEnds) steps}", s!"  allEnds {failing (·.allEnds) steps}"]
+  Lean.logError (Lean.MessageData.ofFormat (Std.Format.text ("\n".intercalate lines)))
+
 end ArrivalMoments
