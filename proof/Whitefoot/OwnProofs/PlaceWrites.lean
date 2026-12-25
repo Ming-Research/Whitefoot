@@ -89,8 +89,7 @@ theorem source_value {s : Src Ty} {vs : List (Option Held)} {v : Held} (typed : 
         match tag, shape with
         | 0, shape =>
           have none_ : parts.length = 0 := by simpa using shape
-          rw [none_] at size
-          obtain rfl := List.length_eq_zero_iff.mp size
+          obtain rfl := List.length_eq_zero_iff.mp (size.trans none_)
           obtain rfl : os = [] := by simpa using all.symm
           exact ⟨_, rfl⟩
         | 1, shape =>
@@ -124,6 +123,7 @@ theorem measure_type {p : RPlace Ty} {i : Nat} (last : p.steps.getLast? = some (
   obtain ⟨_, _, ty⟩ := Option.bind_eq_some_iff.mp ty
   exact (Option.some.inj ty).symm
 
+omit [DecidableEq Ty] in
 /-- A place resolves alike in states whose variables name the same locations. -/
 theorem resolve_same {kw : KeyWidths} {c : Ctx Ty} {a a' : AState Ty} (same : ∀ q, resolve a' q = resolve a q)
     (p : RPlace Ty) : resolveAccesses kw c a' p = resolveAccesses kw c a p := by
@@ -287,7 +287,7 @@ theorem place_goes (U : Usable I b gone left' [] p) (plain : ∀ y ∈ left', d.
     simp [Body.isOwn, decl]
   have root := same _ off
   have types := types_since plain same
-  refine U.entry hl direct (under l hl) conc origin ?_ ?_ deep ?_
+  refine U.entry (m := m) hl direct (under l hl) conc origin ?_ ?_ deep ?_
   · rw [← address]
     exact RowTail.addressTy_congr root.symm (congrFun types.symm _)
   · obtain ⟨w, get⟩ := full
@@ -446,7 +446,7 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
               ⟨.write, resolve (d.after pre) p, false, some p, none⟩]) := by
       intro kw k
       simp only [evAccesses, judged, same, resolve_same same, List.append_assoc, List.cons_append, List.nil_append]
-    rcases leaves_split I s.leaves _ made ok places eq count T with go | ⟨l, before, rest⟩
+    rcases leaves_split I s.leaves _ made ok places eq count T with go | ⟨l, before, tail⟩
     · exact go
     have made' : ∀ kw k, evAccesses kw d.context (d.after pre) k (.assign p s) =
         (s.leaves.map Arg.own).flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++
@@ -467,7 +467,7 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
     have mem : sa ∈ accs d pre (.assign p s) := by rw [eq]; simp
     have reads : ∀ x ∈ resolveAccesses d.widths d.context (d.after pre) p, x.kind = .read :=
       fun x hx => resolveAccesses_read hx
-    rcases split_append _ _ rest with ⟨r, inside⟩ | ⟨l', rfl, rest⟩
+    rcases split_append _ _ tail with ⟨r, inside⟩ | ⟨l', rfl, rest⟩
     · have U := (usable (more := []) (fun s hs nr => absurd (reads s (by rw [inside]; exact List.mem_append_left _ hs)) nr)
         (by simp)).1
       exact U.resolves (by rw [inside]; simp) mem T fun _ => by simp
