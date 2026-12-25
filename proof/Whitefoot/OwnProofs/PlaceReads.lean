@@ -295,6 +295,36 @@ theorem Sound.after {u : Store} {W q : Place} {U : Ty} (put : s.put W none = som
     exact kept _ (.inr word) (good.word word)
 
 omit [DecidableEq Ty] in
+/-- Writing at a place `W` a value of its type over a value keeps each place `W`
+is not strictly above sound. -/
+theorem Sound.put (law : LawfulCells tc) {u : Store} {W q : Place} {U : Ty} {x : Owned} {m : Nat}
+    (put : s.put W (some (.owned x)) = some u) (typed : RowEdit.addressTy tc s rt W = some U)
+    (occ : ∃ w, s.get? W = some (.owned w)) (new : fitsF tc m U x [] = true)
+    (safe : W.covers q = true → q.path.length ≤ W.path.length) (good : Sound tc s rt [] q) : Sound tc u rt [] q := by
+  intro rooted _
+  obtain ⟨full, good⟩ := good rooted (by simp)
+  have edit : RowKept.Edit s u W := .inr ⟨_, put⟩
+  have holds : u.holds q = true := by
+    by_cases above : W.covers q = true
+    · obtain rfl := FitEdit.same_of_cover above (safe above)
+      simp [Store.holds, StateProof.get?_put_self put]
+    · exact ((edit.head (q := q) above).present).symm.trans full
+  refine ⟨holds, fun v hv => ?_, fun word => ?_, .inl holds⟩
+  · rw [RowEdit.addressTy_put put safe] at hv
+    obtain ⟨there, fit⟩ := good.part v hv
+    exact ⟨edit.existsAt (RowKept.protect safe) there, (FitEdit.put_fit law put fit hv typed occ new safe).1⟩
+  · rw [RowEdit.wordPos_put put safe] at word
+    obtain ⟨there, fit⟩ := good.word word
+    have off := RowHeldFit.word_covers_none word typed
+    have above : W.covers q = false := by
+      refine Bool.eq_false_iff.mpr fun above => ?_
+      obtain rfl := FitEdit.same_of_cover above (safe above)
+      rw [ov_covers_refl] at off
+      cases off
+    exact ⟨edit.existsAt (RowKept.protect safe) there,
+      FitEdit.fit_of_same (StateProof.get?_put_apart put (by simp [Place.overlaps, off, above])) fit⟩
+
+omit [DecidableEq Ty] in
 /-- A place whose root holds the same in another store, with the same type, is
 as sound there. -/
 theorem Sound.congr {u : Store} {rt' : Root → Option Ty} {gone : List Place} {q : Place}
@@ -374,6 +404,36 @@ theorem comparable {a b W : Place} (ha : a.covers W = true) (hb : b.covers W = t
   · exact .inl (ov_covers_iff.mpr ⟨rb.symm.trans ra, h⟩)
   · exact .inr (ov_covers_iff.mpr ⟨ra.symm.trans rb, h⟩)
 
+omit [DecidableEq Ty] in
+/-- Writing at a place `P` a value of its type over a value keeps a place that
+`P` is not strictly above on the way to `W`. Where `P` lies between the two,
+the value written is what is whole on the way. -/
+theorem OnWay.put (law : LawfulCells tc) {u : Store} {P W d : Place} {U : Ty} {x : Owned} {m : Nat}
+    (put : s.put P (some (.owned x)) = some u) (typed : RowEdit.addressTy tc s rt P = some U)
+    (occ : ∃ w, s.get? P = some (.owned w)) (there : s.placeExists P = true) (new : fitsF tc m U x [] = true)
+    (safe : P.covers d = true → d.path.length ≤ P.path.length) (way : OnWay tc s rt [] W d) :
+    OnWay tc u rt [] W d := by
+  rcases way with good | ⟨Z, v, at_, good, over, ne, under⟩
+  · exact .inl (good.put law put typed occ new safe)
+  by_cases above : P.covers Z = true
+  · have edit : RowKept.Edit s u P := .inr ⟨_, put⟩
+    have self : ∀ {t : Ty}, RowEdit.addressTy tc u rt P = some t ↔ RowEdit.addressTy tc s rt P = some t := by
+      intro t
+      rw [RowEdit.addressTy_put put fun _ => Nat.le_refl _]
+    have goodP : Sound tc u rt [] P := good_of_placed (.inl (self.mpr typed))
+      (edit.existsAt (RowKept.protect fun _ => Nat.le_refl _) there)
+      (FitEdit.fit_of_get (StateProof.get?_put_self put) new)
+    by_cases same : d = P
+    · exact .inl (same ▸ goodP)
+    rcases comparable above over with pd | dp
+    · exact (same (FitEdit.same_of_cover pd (safe pd)).symm).elim
+    · exact .inr ⟨P, U, .inl (self.mpr typed), goodP, dp, same, ov_covers_trans above under⟩
+  · have safeZ : P.covers Z = true → Z.path.length ≤ P.path.length := fun h => absurd h above
+    refine .inr ⟨Z, v, ?_, good.put law put typed occ new safeZ, over, ne, under⟩
+    rcases at_ with ty | ⟨eq, word⟩
+    · exact .inl ((RowEdit.addressTy_put put safeZ).trans ty)
+    · exact .inr ⟨eq, (RowEdit.wordPos_put put safeZ).trans word⟩
+
 /-- A freshly written step from a place on the way to `W` selects places on the
 way to `W`. -/
 theorem way_step (law : LawfulCells tc) {gone : List Place} {W q d : Place} (beside : ∀ g ∈ gone, g.covers W = false)
@@ -433,6 +493,26 @@ theorem owned_part {q : Place} {i : Nat} (full : s.holds (q.below [i]) = true) :
       obtain ⟨w, _, eq⟩ := Option.map_eq_some_iff.mp get'
       exact ⟨w, get.trans (congrArg some eq.symm)⟩
 
+/-- Freshly written steps from a selection whose places above `W` are on the way
+to it select such places; what `K` says of the roots of the first it says of
+the root of `W`. -/
+theorem walk_way (law : LawfulCells tc) {W : Place} {K : Root → Prop} {gone : List Place}
+    (beside : ∀ g ∈ gone, g.covers W = false) (ss : List (StepR Ty)) {z0 z : Sel} (no : ∀ t w, StepR.part t w ∉ ss)
+    (goods : ∀ d ∈ z0.places, d.covers W = true → K d.root ∧ OnWay tc s rt gone W d)
+    (h : ss.foldl (fun o a => o.bind fun x => RowEdit.freshStep tc val s rt x a) (some z0) = some z)
+    (rooted : ∃ T, rt W.root = some T) : ∀ d ∈ z.places, d.covers W = true → K W.root ∧ Way tc s rt gone W d := by
+  refine FormedFit.steps (G := fun d => d.covers W = true → K W.root ∧ Way tc s rt gone W d)
+    (fun {q a z} parent bound shape sel no way d hd above => ?_) ss z0 h no ?_
+  · have cover : q.covers d = true := by
+      rcases FormedFit.child parent shape sel hd no with ⟨_, _, _, rfl, _⟩ | ⟨_, _, _, rfl, _⟩ | ⟨_, _, rfl, _⟩ <;>
+        exact ov_covers_below _ _
+    exact ⟨(way (ov_covers_trans cover above)).1,
+      way_step law beside parent bound shape sel no hd above fun h => (way h).2⟩
+  · intro d hd above
+    have same : W.root = d.root := (ov_covers_iff.mp above).1
+    obtain ⟨known, good⟩ := goods d hd above
+    exact ⟨same ▸ known, good.way beside above (same ▸ rooted)⟩
+
 /-- A place resolved, at the type written or at a descriptor word, from a
 selection whose places are on the way to it exists and holds an owned value, where it
 is at or under no place of `gone`, and it is under a root of theirs: what `K`
@@ -473,19 +553,8 @@ theorem place_there (law : LawfulCells tc) {c : Ctx Ty} (cells : c.tc = tc) {act
       cases this
     have walk : ∀ (ss : List (StepR Ty)) {z : Sel}, (∀ x ∈ ss, x ∈ (writtenSteps c p).2) →
         ss.foldl (fun o a => o.bind fun x => RowEdit.freshStep c.tc val s rt x a) (some z0) = some z →
-        (∃ T, rt W.root = some T) → ∀ d ∈ z.places, d.covers W = true → K W.root ∧ Way c.tc s rt gone W d := by
-      intro ss z sub h rooted
-      refine FormedFit.steps (G := fun d => d.covers W = true → K W.root ∧ Way c.tc s rt gone W d)
-        (fun {q a z} parent bound shape sel no way d hd above => ?_) ss z0 h (fun t w m => no t w (sub _ m)) ?_
-      · have cover : q.covers d = true := by
-          rcases FormedFit.child parent shape sel hd no with ⟨_, _, _, rfl, _⟩ | ⟨_, _, _, rfl, _⟩ | ⟨_, _, rfl, _⟩ <;>
-            exact ov_covers_below _ _
-        exact ⟨(way (ov_covers_trans cover above)).1,
-          way_step law beside parent bound shape sel no hd above fun h => (way h).2⟩
-      · intro d hd above
-        have same : W.root = d.root := (ov_covers_iff.mp above).1
-        obtain ⟨known, good⟩ := goods d hd above
-        exact ⟨same ▸ known, good.way beside above (same ▸ rooted)⟩
+        (∃ T, rt W.root = some T) → ∀ d ∈ z.places, d.covers W = true → K W.root ∧ Way c.tc s rt gone W d :=
+      fun ss _ sub h rooted => walk_way law beside ss (fun t w m => no t w (sub _ m)) goods h rooted
     by_cases last : ∃ i, p.steps.getLast? = some (.measure i)
     · obtain ⟨i, last⟩ := last
       obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp (RowShape.measure_written (c := c) last)
