@@ -67,7 +67,7 @@ example (prog : Prog FTy Clause) (r : Realization FTy Pt) (f : Fn FTy Clause) (b
       ∀ h, RowEnds ownedByNoKind (fun why => why = whyNoArm ∨ ¬ L6Stuck why) (sel h) :=
     ⟨fun k => .read (v act "x") k, lateNoArm (v act "x"), rfl,
       fun _ => ReachesWith.read _ _ fun h => ReachesWith.here h trivial,
-      fun _ h => by cases h, fun _ => RowEnds.read _ _ fun _ => RowEnds.outside _ (Or.inl rfl)⟩
+      fun _ h => (by cases h), fun _ => RowEnds.read _ _ fun _ => RowEnds.outside _ (Or.inl rfl)⟩
   unfold NodeRealized
   simp only [ite_eq_right hi, ite_eq_right hr, hn]
   exact hx
