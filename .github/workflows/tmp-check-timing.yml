@@ -1,0 +1,118 @@
+# Temporary: attribute the slowdown of static-group stages (item 2075). Not for merge.
+name: tmp-check-timing
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  parts:
+    name: invariant parts and lint growth (linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: true
+      - name: Prepare
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/whitefoot"
+          sh .github/host-toolchain.sh start
+          sh .github/host-toolchain.sh wait
+          rustup component add clippy
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          git worktree add "$RUNNER_TEMP/before" f7ebb7c35
+          git worktree add "$RUNNER_TEMP/dec21" 6e17281e4
+          grep -m1 'model name' /proc/cpuinfo
+      - name: Each command of repository-invariants, before and now
+        run: |
+          cat > "$RUNNER_TEMP/parts.sh" <<'PARTS'
+          t() { s=$(date +%s.%N); "$@" > "$RUNNER_TEMP/part.log" 2>&1; r=$?; e=$(date +%s.%N); echo "$TREE round=$ROUND exit=$r $(echo "$e - $s" | bc) s : $*"; }
+          t sh .github/test-run-check.sh
+          t sh .github/host-toolchain.sh --self-test
+          t bash .github/test-proof-check.sh
+          t bash .github/test-measure-build-cache.sh
+          t python3 .github/test-measure-lock.py
+          t python3 .github/check-research-inputs.py --self-test
+          t python3 .github/check-research-inputs.py
+          t python3 .github/check-measure-declaration.py --self-test
+          t python3 .github/check-measure-declaration.py
+          t bash .github/test-measurement-details.sh
+          t python3 .github/measure-firn.py --self-test
+          t python3 .github/recompute-time-budgets.py --self-test
+          t perl .github/shard-tests.pl --self-test
+          t sh .github/test-gate-matrix.sh
+          t env WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/merge-base.sh --self-test
+          t env WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/test-merge-base.sh
+          t sh .github/test-gate-scope.sh
+          t sh .github/test-completion-scratch.sh
+          t sh .github/test-gate-both-platforms.sh
+          t sh .github/test-compiler-release-retention.sh
+          t bash .github/test-check-runtime-frames.sh
+          t python3 .github/toolchain/corpus-windows.py --self-test
+          t python3 .github/junit.py --self-test
+          t perl .github/check-english.pl
+          t make --no-print-directory repository-invariants
+          PARTS
+          for ROUND in 1 2; do
+            for TREE in before now; do
+              dir=$GITHUB_WORKSPACE; [ $TREE = before ] && dir=$RUNNER_TEMP/before
+              (cd "$dir" && TREE=$TREE ROUND=$ROUND bash "$RUNNER_TEMP/parts.sh")
+            done
+          done
+      - name: Where test-proof-check spends its time now
+        run: |
+          PS4='+ ${EPOCHREALTIME} ${LINENO} ' BASH_XTRACEFD=9 bash -x .github/test-proof-check.sh 9> "$RUNNER_TEMP/trace" > /dev/null 2>&1 || echo "exit $?"
+          awk '/^\++ [0-9]+\.[0-9]+ [0-9]+ /{ if (p != "") { d = $2 - p; sum[l] += d; n[l]++; c[l] = text } p = $2; l = $3; text = substr($0, 1, 200) }
+               END { for (i in sum) if (sum[i] > 0.15) printf "%.2f s line %s x%d %s\n", sum[i], i, n[i], c[i] }' "$RUNNER_TEMP/trace" | sort -rn | head -60
+      - name: Clippy on the Dec 10, Dec 21 and present compiler, same machine
+        run: |
+          git worktree add "$RUNNER_TEMP/dec10" d94da2aff
+          for round in 1 2; do
+            for tree in dec10 dec21 now; do
+              dir=$GITHUB_WORKSPACE; [ $tree = now ] || dir=$RUNNER_TEMP/$tree
+              rm -rf "$dir/compiler/target"
+              s=$(date +%s.%N)
+              (cd "$dir" && make -C compiler lint > "$RUNNER_TEMP/lint.log" 2>&1); r=$?
+              e=$(date +%s.%N)
+              echo "lint $tree round=$round exit=$r $(echo "$e - $s" | bc) s, $(cd "$dir" && git ls-files 'compiler/*.rs' | xargs cat | wc -l) Rust lines"
+              [ $r = 0 ] || tail -20 "$RUNNER_TEMP/lint.log"
+            done
+          done
+  macos:
+    name: static group (macos-15) sample ${{ matrix.sample }}
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: true
+      - name: Prepare
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+          sh .github/host-toolchain.sh start
+          rustup component add clippy rustfmt
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sysctl -n hw.ncpu machdep.cpu.brand_string
+      - name: The static group as gate.yml runs it
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 2100
+          TOOLCHAIN_READY: sh .github/host-toolchain.sh wait
+        run: make check-group GROUP=static SHARD=all
+      - name: Clippy on the Dec 10 compiler and the present one
+        run: |
+          git worktree add "$RUNNER_TEMP/dec10" d94da2aff
+          for tree in dec10 now; do
+            dir=$GITHUB_WORKSPACE; [ $tree = now ] || dir=$RUNNER_TEMP/$tree
+            rm -rf "$dir/compiler/target"
+            s=$(python3 -c 'import time; print(time.time())')
+            (cd "$dir" && make -C compiler lint > "$RUNNER_TEMP/lint.log" 2>&1); r=$?
+            python3 -c "import time; print('lint $tree exit=$r', round(time.time() - $s, 1), 's')"
+          done
