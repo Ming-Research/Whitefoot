@@ -405,9 +405,13 @@ inductive LeavesIn {σ : StateSetting} (act : ActId) (t : Array Event) (ends : L
 /-- Strand `s`, whose record a step leaves as `st1` in the machine `m1`, took an
 edge from the point of its frame `f` to that of `g`: the acts of an edge that
 makes no call are taken from the reading of the machine `m` before the step.
-The acts before the first by which a root leaves scope leave the validity of
-the trace `t`, and each arrival from there on has it with the ends of `ends` so
-far (`LeavesIn`).
+The edge ends with the acts `gone`, by which roots leave scope. Those before
+them leave the validity of the trace `t`, and each arrival from there on has it
+with the ends of `ends` so far (`LeavesIn`). `gone` is every such act at the
+edge's end, since the way may pass an invariant statement between any two of
+them. An earlier one is among `made`: a failed propagation ends the root that
+holds its outcome before it constructs what it returns and consumes the owners
+the return releases, and no statement stands between those acts.
 
 What they leave, `b`, has each root where that reading has it, but for the
 state of an atomic statement the edge enters, which is the state of the object
@@ -424,7 +428,7 @@ def Reader.EdgeTaken (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (
     e.dst = g.point ∧ e.call = none ∧ e.exit = none ∧
     R.stateAt src (SPt.of f.point) = some st0 ∧
     R.Standing src m prior s f.act (SPt.of f.point) (R.reading src m prior s f) inputs ∧
-    e.acts = made ++ gone ∧ (∀ root, Act.leave root ∉ made) ∧
+    e.acts = made ++ gone ∧ (∀ root, made.getLast? ≠ some (.leave root)) ∧
     ActsTaken (R.setting src) st0 made (R.reading src m prior s f) a inputs mid ∧
     LeavesIn g.act t ends (st0.applyAll made) gone a mid b out ∧
     (∀ r, e.opens.any (·.1 == r) = false → b.place r = (R.reading src m prior s f).place r) ∧

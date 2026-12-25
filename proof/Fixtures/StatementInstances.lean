@@ -186,7 +186,12 @@ def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : S
               (frameOf σ (st.perform (.atomic root ver ty site))
                 (evalAll σ v (st.perform (.atomic root ver ty site))) a.entry a.store a.history) fact.stated
       then some { a with place := fun r => if r = root then some p else a.place r } else none
-  | .constant .. | .formRange .. | .slice .. | .arm .. | .measureAt .. | .measureThrough .. | .lengthOf .. => none
+  | .arm s arms k site =>
+    if (st.perform (.arm s arms k site)).facts.all fun fact =>
+        !(st.facts.all (·.id != fact.id)) ||
+          decideStated σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history) fact.stated
+    then some a else none
+  | .constant .. | .formRange .. | .slice .. | .measureAt .. | .measureThrough .. | .lengthOf .. => none
   | .lit n x t => if newNodesB st v (.lit n x t) then some a else none
   | .row n r xs t => if newNodesB st v (.row n r xs t) then some a else none
   | .construct n k fs t => if newNodesB st v (.construct n k fs t) then some a else none
@@ -312,7 +317,17 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Histo
         exact decideStated_holds d
       · exact historyKept_same rfl
     · cases h
-  | constant | formRange | slice | arm | measureAt | measureThrough | lengthOf => simp [takeAct] at h
+  | arm s arms k site =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i e
+      cases h
+      refine ⟨rfl, fun fact hf new => ?_⟩
+      have d := List.all_eq_true.mp e fact hf
+      simp only [new, Bool.not_true, Bool.false_or] at d
+      exact decideStated_holds d
+    · cases h
+  | constant | formRange | slice | measureAt | measureThrough | lengthOf => simp [takeAct] at h
   | leave root =>
     simp only [takeAct] at h
     split at h
