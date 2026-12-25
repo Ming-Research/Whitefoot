@@ -611,8 +611,8 @@ def stuckLater (L : Lowered) : List (Pt × Nat × Nat) :=
       if stuckOwner why != some .ownership || x.node.transfers || !(x.broken false x.row).all (·.endsWith why) then [] else
       let made := (x.cutsOf x.row).length - 1
       (List.range x.node.evs.length).filterMap fun n =>
-        let k := (nodeAccesses x.ctx x.input (x.node.evs.take n)).length
-        if k < made && made < (nodeAccesses x.ctx x.input (x.node.evs.take (n + 1))).length then
+        let k := (nodeAccesses (keyWidths x.val) x.ctx x.input (x.node.evs.take n)).length
+        if k < made && made < (nodeAccesses (keyWidths x.val) x.ctx x.input (x.node.evs.take (n + 1))).length then
           some (x.frame.point, n, made - k) else none
 
 def allSuspects : List (String × Lowered) := suspects ++ moreSuspects.map fun (n, L, _) => (n, L)
