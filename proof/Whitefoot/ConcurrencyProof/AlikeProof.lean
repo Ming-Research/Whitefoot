@@ -175,7 +175,7 @@ structure Like (ok : Nat → Nat → Prop) (ta tb : List Event) (a b : Machine P
   walks : ∀ o, a.walk? o = b.walk? o
   counts : ∀ o, a.counts o = b.counts o
   order : (a.strands.map Strand.untimed).Perm (b.strands.map Strand.untimed)
-  strands : ∀ x, Lookup ok (a.strand? x) (b.strand? x)
+  strands : ∀ x, StepCongr.Lookup ok (a.strand? x) (b.strand? x)
   members : ∀ x, x ∈ a.members ↔ x ∈ b.members
   record : a.record = b.record
   ended : a.ended = b.ended
@@ -224,7 +224,9 @@ theorem untimed_set (m : Machine P) {x y : Strand P} (same : x.untimed = y.untim
   show (m.strands.map _).map _ = _
   rw [List.map_map, List.map_map]
   refine List.map_congr_left fun z _ => ?_
-  have id : x.id = y.id := congrArg Strand.id same
+  have id : x.id = y.id := by
+    have h := congrArg Strand.id same
+    exact h
   show Strand.untimed (if z.id == x.id then x else z) = if z.id == y.id then y.untimed else z.untimed
   rw [id]
   cases z.id == y.id with
@@ -310,7 +312,8 @@ theorem Like.set (h : Like ok ta tb a b) {x y : Strand P} (hs : Steps ok x y) :
       · rw [ha, hb]
         exact .absent
       · rw [ha, hb]
-        show Lookup ok (some (if st.id == y.id then ({ y with steps := k } : Strand P) else { st with steps := j }))
+        show StepCongr.Lookup ok
+          (some (if st.id == y.id then ({ y with steps := k } : Strand P) else { st with steps := j }))
           (some (if st.id == y.id then y else st))
         cases st.id == y.id with
         | true => exact .found y k hk
@@ -365,11 +368,11 @@ theorem likeCongr (w : Counting ok) (s : StrandId) : Congr (P := P) s (Like ok t
         rw [List.map_append, List.map_append]
         exact h.order.append_right _
       strands := fun x => by
-        show Lookup ok ((a.strands ++ [st]).find? _) ((b.strands ++ [st]).find? _)
+        show StepCongr.Lookup ok ((a.strands ++ [st]).find? _) ((b.strands ++ [st]).find? _)
         rw [List.find?_append, List.find?_append]
         rcases (h.strands x).out with ⟨ha, hb⟩ | ⟨y, k, hk, ha, hb⟩
         · rw [show a.strands.find? (·.id == x) = none from ha, show b.strands.find? (·.id == x) = none from hb]
-          show Lookup ok ([st].find? _) ([st].find? _)
+          show StepCongr.Lookup ok ([st].find? _) ([st].find? _)
           cases [st].find? fun y => y.id == x with
           | none => exact .absent
           | some u => exact .found u u.steps (w.refl _)
@@ -504,13 +507,13 @@ theorem perm_strands {l l' : List (Strand P)} (hl : (l.map (·.id)).Nodup) (hl' 
     ⟨fun hx => List.mem_of_find?_eq_some ((same x.id).symm.trans (OwnStep.find?_of_nodup hl hx)),
       fun hx => List.mem_of_find?_eq_some ((same x.id).trans (OwnStep.find?_of_nodup hl' hx))⟩
 
-theorem lookup_same {x y : Option (Strand P)} (h : x = y) : Lookup (fun j k => j = k) x y := by
+theorem lookup_same {x y : Option (Strand P)} (h : x = y) : StepCongr.Lookup (fun j k => j = k) x y := by
   subst h
   cases x with
   | none => exact .absent
   | some st => exact .found st st.steps rfl
 
-theorem lookup_eq {x y : Option (Strand P)} (h : Lookup (fun j k => j = k) x y) : x = y := by
+theorem lookup_eq {x y : Option (Strand P)} (h : StepCongr.Lookup (fun j k => j = k) x y) : x = y := by
   rcases h.out with ⟨rfl, rfl⟩ | ⟨st, _, rfl, rfl, rfl⟩ <;> rfl
 
 theorem _root_.Kernel.Machine.Alike.like (h : Machine.Alike m n) (hm : m.Distinct) (hn : n.Distinct) :

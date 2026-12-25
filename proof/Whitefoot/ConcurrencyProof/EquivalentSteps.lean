@@ -102,7 +102,7 @@ theorem lives_alike (h : Machine.AlikeButCleanup d x) (lives : Lives x) : Lives 
 /-! ## The two machines -/
 
 theorem lookup_untimed {u v : Option (Strand P)} (h : u.map Strand.untimed = v.map Strand.untimed) :
-    Lookup (fun _ _ => True) u v := by
+    StepCongr.Lookup (fun _ _ => True) u v := by
   cases u with
   | none =>
     cases v with
@@ -112,8 +112,9 @@ theorem lookup_untimed {u v : Option (Strand P)} (h : u.map Strand.untimed = v.m
     cases v with
     | none => cases h
     | some t =>
-      have same : s = { t with steps := s.steps } :=
-        congrArg (fun u : Strand P => ({ u with steps := s.steps } : Strand P)) (Option.some.inj h)
+      have same : s = { t with steps := s.steps } := by
+        have h := congrArg (fun u : Strand P => ({ u with steps := s.steps } : Strand P)) (Option.some.inj h)
+        exact h
       rw [same]
       exact .found t s.steps trivial
 
@@ -148,7 +149,8 @@ theorem like (h : Machine.AlikeButCleanup a b) (da : a.Distinct) (db : b.Distinc
 theorem mate (h : Like ok ta tb a b) {t : Strand P} (ht : t ∈ a.strands) :
     ∃ u ∈ b.strands, t = { u with steps := t.steps } := by
   obtain ⟨u, hu, same⟩ := List.mem_map.mp (h.order.mem_iff.mp (List.mem_map_of_mem ht))
-  exact ⟨u, hu, congrArg (fun u : Strand P => ({ u with steps := t.steps } : Strand P)) same.symm⟩
+  have eq := congrArg (fun u : Strand P => ({ u with steps := t.steps } : Strand P)) same.symm
+  exact ⟨u, hu, eq⟩
 
 theorem owed_same (h : Like ok ta tb a b) : (owedAll a).Perm (owedAll b) := by
   have p := h.order.flatMap_right (fun u : Strand P => u.pending)
