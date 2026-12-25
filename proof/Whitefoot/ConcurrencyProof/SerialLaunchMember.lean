@@ -47,11 +47,11 @@ theorem order_frames : ∀ (es : List (P × List (String × Held))) (i : Nat) (u
     (inOrderMembers u o site i es).2 = Launch.column (Launch.childFrame o) (u.counts o).started es
   | [], _, _ => rfl
   | (_, args) :: es, i, u => by
-    have rest := order_frames (site := site) es (i + 1) (StepWalk.inOrderNext u o site i args)
-    have count : ((StepWalk.inOrderNext u o site i args).counts o).started = (u.counts o).started + 1 := by
-      simp only [StepWalk.inOrderNext, StepWalk.counts_setCounts]
+    have rest := order_frames (site := site) es (i + 1) (inOrderNext u o site i args)
+    have count : ((inOrderNext u o site i args).counts o).started = (u.counts o).started + 1 := by
+      simp only [inOrderNext, StepWalk.counts_setCounts]
     rw [count] at rest
-    rw [StepWalk.inOrderMembers_cons]
+    rw [inOrderMembers_cons]
     exact congrArg (_ :: ·) rest
 
 theorem site_frames (u : Machine P) (o : StrandId) (es : List (P × List (String × Held))) :
@@ -62,7 +62,7 @@ theorem site_frames (u : Machine P) (o : StrandId) (es : List (P × List (String
 theorem order_quiet : ∀ (es : List (P × List (String × Held))) (i : Nat) (u : Machine P),
     (inOrderMembers u o site i es).1.trace = u.trace ∧ (inOrderMembers u o site i es).1.record = u.record
   | [], _, _ => ⟨rfl, rfl⟩
-  | (_, args) :: es, i, u => order_quiet es (i + 1) (StepWalk.inOrderNext u o site i args)
+  | (_, args) :: es, i, u => order_quiet es (i + 1) (inOrderNext u o site i args)
 
 theorem quiet_bindings (fs : List (Frame P)) (es : List (P × List (String × Held))) :
     ∀ k ∈ bindings fs es, SerialJoins.hostKind k = false := by
@@ -92,11 +92,15 @@ theorem launched_self (id : t.id = z) (look : u.strand? z = some t₀) :
     (launched u t f fs es next).strand? z =
       some { t with frames := Launch.column (Launch.childFrame f.origin) (u.counts f.origin).started es ++
         { f with point := next } :: fs } := by
-  refine (FrameStep.strand?_setStrand_self _ id ((launched_strands u t z).trans look)).trans ?_
+  refine (FrameStep.strand?_setStrand_self (st := { t with frames := (inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).2 ++
+      { f with point := next } :: fs })
+    _ id ((launched_strands (f := f) (es := es) u t z).trans look)).trans ?_
   rw [site_frames]
 
 theorem launched_other (ne : z ≠ t.id) : (launched u t f fs es next).strand? z = u.strand? z :=
-  (FrameStep.strand?_setStrand_other _ ne).trans (launched_strands u t z)
+  (FrameStep.strand?_setStrand_other (st := { t with frames := (inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).2 ++
+      { f with point := next } :: fs })
+    _ ne).trans (launched_strands (f := f) (es := es) u t z)
 
 /-! ## The accesses a launch's step makes -/
 
@@ -301,13 +305,13 @@ theorem beside_order (under : z <+: o) : ∀ (es : List (P × List (String × He
       fun name => fresh _ name (Nat.le_refl _)
     have near' : SerialBeside.Near b z fun a => acts a ∨ a = (o ++ [(u.counts o).started], 0) :=
       ⟨near.apart, near.cells, fun a ha => ha.elim (near.under a) fun eq => by rw [eq]; exact below⟩
-    have started : ((StepWalk.inOrderNext u o site i args).counts o).started = (u.counts o).started + 1 := by
-      simp only [StepWalk.inOrderNext, StepWalk.counts_setCounts]
-    have counts : (StepWalk.inOrderNext u o site i args).counts o =
-        (StepWalk.inOrderNext w o site i args).counts o := by
-      simp only [StepWalk.inOrderNext, StepWalk.counts_setCounts, count]
+    have started : ((inOrderNext u o site i args).counts o).started = (u.counts o).started + 1 := by
+      simp only [inOrderNext, StepWalk.counts_setCounts]
+    have counts : (inOrderNext u o site i args).counts o =
+        (inOrderNext w o site i args).counts o := by
+      simp only [inOrderNext, StepWalk.counts_setCounts, count]
     have stores : b.Beside z base (fun a => acts a ∨ a = (o ++ [(u.counts o).started], 0)) log freed
-        (StepWalk.inOrderNext u o site i args).store (StepWalk.inOrderNext w o site i args).store := by
+        (inOrderNext u o site i args).store (inOrderNext w o site i args).store := by
       show b.Beside z base _ log freed (bindArgs u.store (o ++ [(u.counts o).started], 0) args)
         (bindArgs w.store (o ++ [(w.counts o).started], 0) args)
       rw [← count]
@@ -324,7 +328,7 @@ theorem beside_order (under : z <+: o) : ∀ (es : List (P × List (String × He
           fun x => ne _ x (by rw [← count]; exact le)).trans old.1,
         (PlaceFrame.bind_root u.store (o ++ [(u.counts o).started], 0) args _ fun x => ne _ x le).trans old.2⟩)
       stores
-    rw [StepWalk.inOrderMembers_cons, StepWalk.inOrderMembers_cons]
+    rw [inOrderMembers_cons, inOrderMembers_cons]
     refine beside_iff (fun a => ?_) (fun _ => Iff.rfl) rest
     constructor
     · rintro ((h | h) | ⟨g, hg, h⟩)
@@ -539,12 +543,13 @@ theorem member_launch (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     (fs := fs) (es := es) (next := next) rfl
     ((ReplayControl.strand?_congr (ReplaySteps.rowMachine_strands n x.id above evs) x.id).trans h.look)
   have selfV := launched_self (u := rowMachine o.varied v.id alone evs') (t := { v with steps := v.steps + 1 })
-    (f := f) (fs := fs) (es := es') (next := next') (ReplaySteps.foundId lookV)
+    (f := f) (fs := fs) (es := es') (next := next')
+    (show v.id = x.id from ReplaySteps.foundId lookV)
     ((ReplayControl.strand?_congr (ReplaySteps.rowMachine_strands o.varied v.id alone evs') x.id).trans lookV)
   have selfM := launched_self (u := rowMachine m y.id below (evs'.map (RowEvent.onStack o.site x.id)))
     (t := { y with steps := y.steps + 1 }) (f := f)
     (fs := fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames) (es := es')
-    (next := next') (ReplaySteps.foundId run.starter)
+    (next := next') (show y.id = o.site.starter.id from ReplaySteps.foundId run.starter)
     ((ReplayControl.strand?_congr (ReplaySteps.rowMachine_strands m y.id below _) o.site.starter.id).trans
       run.starter)
   have nowV := (congrArg (fun r : Machine P => r.strand? x.id) madeV).trans selfV
