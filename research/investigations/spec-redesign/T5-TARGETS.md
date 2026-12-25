@@ -172,6 +172,26 @@ draft compiler reach the line.
 | --- | --- | --- |
 | `op5-pos-redundant-explicit-use-needed` | C8 (redundancy), on C3's derivation | accept to reject: now redundant |
 
+### A bare float comparison in a contract
+
+REL-2 admits a float comparison's result in a relation only as the operand of
+a variant atom or as a side of a value equality, and the draft's rules refuse
+a bare one at REL-5. `op6-pos-nearest-rounding` and
+`op6-neg-float-range-without-integrality` have that target in `t5.jsonl`. Their
+forms with `is True` written, `op6-pos-nearest-rounding-is-true` and
+`op6-neg-float-range-without-integrality-is-true`, are ready lines in
+`ready/t5.jsonl`; each keeps its case's point and former verdict. The active
+grammar has no `is` in these clauses, so the draft front end reaches them at the
+switch (C13, #480).
+
+### A subscript inside the entry former
+
+MSR-3 reads a subscript inside `entry(...)` at the version its own spelling
+selects, so a result, which has no entry version, may be one. The active
+rules refuse the form, so the draft front end reaches it at the switch (C13,
+#480); the Lean model evaluates it in `Fixtures/RelationCorners.lean`.
+Its ready line is `msr3-pos-result-subscripts-an-entry-read`.
+
 The pairs `op17-pos-quotient-bound-from-a-later-guard` and
 `op17-pos-reinterpret-wraps-by-a-constant` are in the ledger with their controls
 (`op17-neg-quotient-bound-guard-too-weak` and `op17-neg-reinterpret-wrong-offset`),

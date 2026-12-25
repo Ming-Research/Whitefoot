@@ -98,7 +98,8 @@ def affineFactor : Nat → Tree → Option Term
     | [_, e, _] => affineExpr fuel e
     | _ => none
 
-/-- An `atom` as a value: a typed integer literal, or a read of its place. -/
+/-- An `atom` as a value: a typed integer or float literal, or a read of its
+place. -/
 def atom : Nat → Tree → Option Term
   | 0, _ => none
   | fuel + 1, n =>
@@ -106,6 +107,7 @@ def atom : Nat → Tree → Option Term
     | [.leaf t] =>
       match literalValue t with
       | .ok (.int bits signed z) => some (.lit bits signed z)
+      | .ok (.float width bits) => some (.flt width bits)
       | _ => none
     | [p] => if p.prod == "place" then place fuel p else none
     | _ => none
@@ -342,6 +344,7 @@ def Term.measures (σ : RelSetting) (tyOf : String → Option σ.Ty) : Term → 
     | some ty => if (σ.field ty m).isNone && σ.hasMeasure ty m then .measure t' m else .field t' m
     | none => .field t' m
   | .lit b s z => .lit b s z
+  | .flt b p => .flt b p
   | .name x => .name x
   | .entry t => .entry (Term.measures σ tyOf t)
   | .payload t v f => .payload (Term.measures σ tyOf t) v f
