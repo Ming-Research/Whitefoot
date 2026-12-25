@@ -112,11 +112,25 @@ theorem survivesJoin (present : ∀ x ∈ ids, Present m x) (done : Clear m ids)
     exact done _ joined (eq ▸ live)
   exact (keep _ ne).mp mem
 
-theorem scopeKinds (m : Machine P) (a : ActId) :
+theorem scopeKinds (m : Machine P) (a : ActId) (near : a.1 = o ∨ a.1 ∈ ids) :
     ∀ k ∈ activationEnd m a, Kind o ids k := by
   intro k hk
-  obtain ⟨_, rfl⟩ := activationEnd_scope hk
-  simp [Kind]
+  have named : ∀ r ∈ (m.store.activationRoots a).filter (fun r => !m.endedBindings.contains r),
+      ∃ name, r = .binding a name := by
+    intro r hr
+    obtain ⟨⟨root, held⟩, _, eq⟩ := List.mem_filterMap.mp (List.mem_filter.mp hr).1
+    cases root <;> simp at eq
+    obtain ⟨rfl, rfl⟩ := eq
+    exact ⟨_, rfl⟩
+  unfold activationEnd at hk
+  generalize (m.store.activationRoots a).filter (fun r => !m.endedBindings.contains r) = rs at hk named
+  cases rs with
+  | nil => exact absurd hk List.not_mem_nil
+  | cons x xs =>
+    obtain rfl := List.mem_singleton.mp hk
+    intro r hr
+    obtain ⟨name, eq⟩ := named r hr
+    exact ⟨a, name, eq, near⟩
 
 theorem dropMany (acts : List ActId) (store : Store) (h : Roots store) :
     Roots (acts.foldl Store.dropActivation store) ∧
@@ -150,15 +164,16 @@ theorem join {r : StrandReach} {cells : List Cell} {u v : Machine P}
   have red : Quiet o ids m u := by
     refine .trans (.emit _ _ _ ?_) (.reductions targets reduce)
     intro k hk
-    obtain ⟨j, _, rfl⟩ := List.mem_map.mp hk
-    trivial
+    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hk
+    exact hj
   have results : Quiet o ids u v := .results safe (fun _ h => h)
     (fun j hj t ht => children j hj t ((red.lookup j).symm.trans ht)) deliver
   have q : Quiet o ids m w := by
     refine (red.trans results).trans (.emit _ _ _ ?_)
     intro k hk
-    obtain ⟨a, _, ha⟩ := List.mem_flatMap.mp hk
-    exact scopeKinds _ _ k ha
+    obtain ⟨a, mem, ha⟩ := List.mem_flatMap.mp hk
+    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp mem
+    exact scopeKinds _ _ (.inr hj) k ha
   obtain ⟨before, same⟩ := q.store roots
   obtain ⟨after, keep⟩ := dropMany acts w.store before
   refine ⟨after, q.trace, q.strands, q.origins, q.members, ?_⟩

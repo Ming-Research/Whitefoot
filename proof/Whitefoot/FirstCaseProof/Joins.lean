@@ -89,7 +89,7 @@ theorem firstCase_join_row :
     (match firstCaseRow { fn := "main", pos := [1, 0, 1], phase := 6 } with
       | .finish (.scopeExit ends [(owed, _)] next) =>
         owed == firstCasePending &&
-        ends == [Root.binding ([], 0) (binderName "pending" [1, 0, 1]), Root.binding ([], 0) (binderName "handle" [1, 0, 0])] &&
+        ends == [binderName "pending" [1, 0, 1], binderName "handle" [1, 0, 0]] &&
           next == ({ fn := "main", pos := [1], phase := 3 } : SourcePt)
       | _ => false) = true ∧
     ((firstCaseSource.fn? "main").bind fun f => (posInfo f [1]).map (·.stmt.prod)) = some "for_stmt" := by
