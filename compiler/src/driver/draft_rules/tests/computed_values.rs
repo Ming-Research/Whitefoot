@@ -259,6 +259,44 @@ fn a_float_converted_within_its_type_is_the_body_s_conversion() {
     ]);
 }
 
+/// [DER-1] two domain atoms are one where their operands agree at every
+/// solution: a contract's domain of the element at a sum, and of a sum, is
+/// the domain of the operation a body applies to the values it computes, and
+/// a caller's of the ones it passes. Another element's is another atom.
+#[test]
+fn a_contract_s_domain_of_a_computed_operand_is_the_body_s() {
+    let bounds = "  requires i < 4_u64;\n  requires 9_u64 <= rows^.len;\n";
+    let element = |at: &str, body: &str| {
+        format!(
+            "fn probe({ROWS}, x: u64) -> r: u64 reads(rows) contract {{\n  define at = {at};\n{bounds}  requires at < rows^.len;\n  requires rows^[at].len +defined x;\n}} {{\n{body}  let n = rows^[at].len;\n  return n + x;\n}}\n"
+        )
+    };
+    let sum = |body: &str| {
+        format!(
+            "fn probe(i: u64, x: u64) -> r: u64 pure contract {{\n  define next = i + 1_u64;\n  requires i < 4_u64;\n  requires next +defined x;\n}} {{\n{body}  return next + x;\n}}\n"
+        )
+    };
+    let called = |index: &str| {
+        format!(
+            "{}fn outer(rows: &[Slots<u8, 8>], x: u64) -> r: u64 reads(rows) contract {{\n  requires 9_u64 <= rows^.len;\n  requires rows^[4_u64].len +defined x;\n}} {{\n  return probe(rows: rows, i: {index}, x: x);\n}}\n",
+            element("i + 1_u64", "  let at = i + 1_u64;\n")
+        )
+    };
+    let mut programs = Vec::new();
+    for at in ["i + 1_u64", "i * 2_u64", "4_u64 - i", "iand(i, 3_u64)"] {
+        let same = format!("  let at = {at};\n");
+        programs.push((format!("the element at {at}"), element(at, &same), Accepted));
+        let other = format!("  let one = {at};\n  let at = one + 1_u64;\n");
+        programs.push((format!("the element after {at}"), element(at, &other), Rejected("OP-17", "n + x")));
+    }
+    programs.push(("a sum".to_owned(), sum("  let next = i + 1_u64;\n"), Accepted));
+    programs.push(("another sum".to_owned(), sum("  let next = i + 2_u64;\n"), Rejected("OP-17", "next + x")));
+    programs.push(("a caller's element".to_owned(), called("3_u64"), Accepted));
+    programs.push(("another of a caller's".to_owned(), called("2_u64"), Rejected("REL-6", "")));
+    let programs = programs.iter().map(|(name, items, expected)| (name.as_str(), items.clone(), *expected)).collect::<Vec<_>>();
+    assert_verdicts(&programs);
+}
+
 /// [OP-17] a contract that reads the element at a sum of converted values
 /// says nothing of the domain the body computes it in.
 #[test]
