@@ -162,10 +162,10 @@ def State.bindPlace (st : State σ) (p : ActPath) : Option (State σ × Term × 
 
 /-- The number of elements the offsets of a place select among, as a term of
 the state with the bindings the term reads: the length of the run a reference
-to one captured, a value of the reference alone [REF-4], and elsewhere the `len` of the type's Measures cell,
-the literal the cell fixes or the measure of the value there. It is none for
-a base whose cell gives none and for a reference that may be to a run or to
-a whole value. -/
+to one captured, a value of the reference alone [REF-4], and elsewhere the
+`len` of the type's Measures cell, the literal the cell fixes or the measure
+of the value there. It is none for a base whose cell gives none and for a
+reference that may be to a run or to a whole value. -/
 def State.lengthAt (st : State σ) (p : ActPath) : Option (State σ × Term) :=
   let captured := match p.base with
     | .root r => st.projectionOf r
@@ -236,19 +236,22 @@ def subscriptRejections (c : SrcCode σ) (derives : State σ → Obligation → 
         ((acts.filter fun a => a.place?.any fun q => !q.path.subscripts.isEmpty).map fun _ => .noState)
 
 /-- REF-4 at the formation of a run of elements: the lower endpoint is at
-most the upper one, and the upper at most the length of the base, a run taken
-of another having that one's length; a page's index is below the initialized
+most the upper one, asked before the base is read, as a row tests it, and the
+upper at most the length of the base, a run taken of another having that one's
+length; a page's index is below the initialized
 page count and a segment's below the length. A formation of no run is not
 read. -/
 def judgeRange (derives : State σ → Obligation → Bool) (st : State σ) (root : String) (path : SPath) :
     Capture → List SiteFault
   | .interval _ lo hi parent =>
-    match st.lengthAt (match parent with | some ref => ⟨.through ref, []⟩ | none => ⟨.root root, path⟩) with
-    | some (view, len) =>
-      let (view, lower) := view.bindOperand "the lower endpoint" "the lower endpoint's version" lo
-      let (view, upper) := view.bindOperand "the upper endpoint" "the upper endpoint's version" hi
-      askRel derives view (rLe lower upper) ++ askRel derives view (rLe upper len)
-    | none => [.unread "the length a run is formed in"]
+    let (ends, lower) := st.bindOperand "the lower endpoint" "the lower endpoint's version" lo
+    let (ends, upper) := ends.bindOperand "the upper endpoint" "the upper endpoint's version" hi
+    askRel derives ends (rLe lower upper) ++
+      match st.lengthAt (match parent with | some ref => ⟨.through ref, []⟩ | none => ⟨.root root, path⟩) with
+      | some (view, len) =>
+        let (view, upper) := view.bindOperand "the upper endpoint" "the upper endpoint's version" hi
+        askRel derives view (rLe upper len)
+      | none => [.unread "the length a run is formed in"]
   | .page i =>
     match st.bindPlace ⟨.root root, path⟩ with
     | some (view, base, ty) =>
