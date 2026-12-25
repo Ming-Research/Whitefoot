@@ -177,8 +177,8 @@ structure CallPremises : Prop where
   structural : ControlCellsStructural (R.code src) (R.functions src) (w.realization src)
   members : MembersRealized (R.code src) (R.functions src) (w.realization src)
   values : RaceFreeRuns (R.code src) env →
-    ValuesWellTyped (R.code src) (R.functions src) (w.realization src) env
-  exact : TypeValuesExact (w.realization src)
+    ValuesWellTyped (R.cells src) (R.code src) (R.functions src) (w.realization src) env
+  exact : letI := R.bodyTypes src; TypeValuesExact (R.cells src) (w.realization src)
 
 /-! ## Chapters 8, 10 and 11 -/
 

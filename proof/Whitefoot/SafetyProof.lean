@@ -124,6 +124,7 @@ from the two views' agreement. -/
 theorem codeRealizes (accepts : R.Accepts src) (h : OwnershipPremises w src env)
     (free : RaceFreeRuns (R.code src) env) :
     RealizesProgram (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal :=
+  letI := R.bodyTypes src
   viewsRealize SiteCode SourcePt R.BodyTy R.Clause (R.code src) env (R.cells src) (R.answers src) (R.bodies src)
     (R.functions src) (R.nodeStates src) w.views w.nodeOf w.ownVal accepts.ownership accepts.calls h.views
     (h.realizes free)
@@ -182,7 +183,8 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
         own m s why reach e (by rw [eq]; exact ownership_owns.2.2.2)
       have joined : ChildrenJoinedBeforeLeave (R.code src) env := fun m s reach =>
         ⟨fun e => ctx m s _ reach e contexts_own.1, fun e => ctx m s _ reach e contexts_own.2⟩
-      exact progress R.BodyTy R.Clause SiteCode SourcePt (R.functions src) (R.code src) (w.realization src) env
+      letI := R.bodyTypes src
+      exact progress R.BodyTy R.Clause SiteCode SourcePt (R.cells src) (R.functions src) (R.code src) (w.realization src) env
         m s why accepts.calls (h.calls.realizes free) h.calls.structural h.calls.members
         (suppliedCodeConfined w supplied) (h.calls.values free) h.calls.exact
         noRelease dests joined reach stuck (l6Stuck_of_owner owner)

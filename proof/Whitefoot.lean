@@ -792,6 +792,8 @@ import Whitefoot.Host
 import Whitefoot.Realize
 import Whitefoot.Renaming
 import Whitefoot.CallStatements
+import Whitefoot.MatchProof
+import Whitefoot.CellTypes
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Derivation

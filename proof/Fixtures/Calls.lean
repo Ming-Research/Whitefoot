@@ -105,10 +105,6 @@ inductive FTy where
   deriving DecidableEq, Repr
 
 instance : TypeSys FTy where
-  values t v :=
-    match t, v with
-    | .u8, .int _ _ i => 0 ≤ i ∧ i ≤ 255
-    | _, _ => True
   intRange t :=
     match t with
     | .u8 => some (0, 255)
@@ -255,9 +251,8 @@ def oneNode (accs : List PathAccess) : BodyView FTy :=
 
 /-- What the probes below read of part L3's types: each step by `l3Step`
 over the prelude's and the host modules' declarations; the decoded range of
-`u8`. They read no value, enum or success-or-failure type of these types. -/
+`u8`. They read no enum or success-or-failure type of these types. -/
 instance l3Types : TypeSys Kernel.Ty where
-  values _ _ := True
   intRange t := if t == Ty.u8 then some (0, 255) else none
   variants _ := none
   resultParts _ := none

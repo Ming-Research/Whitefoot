@@ -40,17 +40,51 @@ private theorem rowOf_selectors (inv : Inventory) (t : Ty) :
       all_goals decide
     · decide
 
-private theorem primitive_not_handle (inv : Inventory) (t : Ty) (hp : rowPrimitive t = true) :
-    rowHandle inv t = false := by
-  unfold rowHandle rowOf
-  split <;> try rfl
-  all_goals simp_all [rowPrimitive]
+/-- An enum's row ends no handle and measures no bytes. -/
+private abbrev PayloadRow (r : TypeRow) : Prop :=
+  r.parts = .payloadFieldsOwned → (r.release == .handle) = false ∧ r.measures.contains .bytesBounded = false
 
-private theorem primitive_not_keySet (inv : Inventory) (t : Ty) (hp : rowPrimitive t = true) :
-    (rowOf inv t).measures.contains .bytesBounded = false := by
+private theorem named_payload {d : DeclId} {cs : List CArg} {r : TypeRow}
+    (h : namedRow d cs = some r) : PayloadRow r := by
+  unfold namedRow at h
+  split at h <;> try split at h
+  all_goals cases h <;> decide
+
+private theorem rowOf_payload (inv : Inventory) (t : Ty) : PayloadRow (rowOf inv t) := by
   unfold rowOf
-  split <;> try rfl
-  all_goals simp_all [rowPrimitive]
+  split <;> try decide
+  split
+  · rename_i r hr
+    exact named_payload hr
+  · split
+    · unfold classRow
+      repeat' split
+      all_goals decide
+    · decide
+
+theorem payload_not_handle (inv : Inventory) (t : Ty) (h : (rowOf inv t).parts = .payloadFieldsOwned) :
+    rowHandle inv t = false :=
+  (rowOf_payload inv t h).1
+
+theorem primitive_not_handle (inv : Inventory) (t : Ty) (hp : rowPrimitive inv t = true) :
+    rowHandle inv t = false := by
+  cases t with
+  | int | float | unit =>
+    unfold rowHandle rowOf
+    split <;> first | rfl | simp_all
+  | _ =>
+    simp only [rowPrimitive, Bool.and_eq_true, beq_iff_eq] at hp
+    exact payload_not_handle inv _ hp.1
+
+private theorem primitive_not_keySet (inv : Inventory) (t : Ty) (hp : rowPrimitive inv t = true) :
+    (rowOf inv t).measures.contains .bytesBounded = false := by
+  cases t with
+  | int | float | unit =>
+    unfold rowOf
+    split <;> first | rfl | simp_all
+  | _ =>
+    simp only [rowPrimitive, Bool.and_eq_true, beq_iff_eq] at hp
+    exact (rowOf_payload inv _ hp.1).2
 
 private theorem slotCell_injective (slots : SlotMapInjective) (r : TypeRow) (h c n : Nat)
     (hn : n ≤ c) : SlotsInjective ((slotCell r).slot h c) n := by
