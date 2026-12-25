@@ -161,7 +161,7 @@ position values, each resolved to its place in this list: distinct names
 resolve to distinct fields and distinct captured symbols. -/
 def pathNames : List String :=
   ["value", "count", "items", "left", "right", "first", "x", "y", "Some", "None", "length", "a", "b",
-    "c", "i", "j", "k", "marker", "len", "lo", "hi"]
+    "c", "i", "j", "k", "marker", "len", "lo", "hi", "c^.at", "x.at"]
 
 /-- A name's place in `pathNames`. -/
 def nameIx (n : String) : Nat := (pathNames.findIdx? (· == n)).getD pathNames.length
@@ -561,6 +561,29 @@ def relArgs (a b : String) : List CallArg := [.ref [loc a], .ref [loc b], .byVal
 -- widens.
 #guard (footprint (relCallee [] [relEns]) (relArgs "x" "y")).map (·.access.path) ==
   [loc "y" [.field "items"]]
+
+/-- `requires c^.items[c^.at].value == 0`: a position whose value is read
+through the reference parameter `c`. -/
+def relOwnIndex : RelClause :=
+  RelClause.ofRequires emptyBlock []
+    (.rel (.cmp .eq
+      (.field (.index (.field (.deref (.name "c")) "items") (.field (.deref (.name "c")) "at")) "value")
+      (.lit 64 false 0)))
+
+/-- `h(c: &x, other: &x.items[j])`, where `h` requires `relOwnIndex` and
+writes `other.value`, at a caller that has proved the pairs `facts`
+distinct. -/
+def ownIndexCall (facts : List (String × String)) : Option Eff5Fail :=
+  eff5Check (overlapAt facts)
+    (⟨[refP "c", refP "other"], [], [ent .writes "other" [.field "value"]], false, [relOwnIndex], [], false⟩ :
+      Boundary FTy RelClause)
+    { callee := "h", args := [.ref [loc "x"], .ref [loc "x" [.field "items", .index "j"]]] }
+
+-- The call takes no fact about the position's value.
+#guard (ownIndexCall []).isSome
+-- The caller has a parameter `c` of its own and knows `j` from `c^.at`. The
+-- position is `x.at`, another value, and the call is accepted all the same.
+#guard (ownIndexCall [("j", "c^.at"), ("c^.at", "j")]).isNone
 
 /-- The fixture types in part L7's probe setting. -/
 def relTy : FTy → RelProbe.setting.Ty
