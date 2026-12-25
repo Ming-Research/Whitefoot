@@ -280,7 +280,7 @@ OWN-16]. -/
 def targetConsumed (c : Ctx Ty) (p : RPlace Ty) : Bool :=
   !((c.body.placeTy c.tc p).map c.tc.copy).getD false
 
--- spec OP-4 533471d8a5731d40
+-- spec OP-4 8e17f409bb7def50
 -- spec WIN-4 56f19b02bc1b8760
 /-- The accesses of one event, in the order its step makes them. An
 assignment over a live owned place reads the old value into a temporary and

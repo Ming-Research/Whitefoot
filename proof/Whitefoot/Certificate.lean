@@ -371,7 +371,7 @@ def formSteps (C : CertSetting σ D) (sc : Scope σ) (steps : List ProofUse) :
     | .ok s => some s
     | .error _ => none)
 
--- spec PRF-1 abbcf533993e42b0
+-- spec PRF-1 1a0eae339473aedc
 /-- The first step that states a comparison or instance an earlier step
 states, once each is written as DER-1 writes it, whatever their
 multiplicities: the earlier step's index and its own. Each step's written
@@ -526,7 +526,7 @@ def StepJudge.at (C : CertSetting σ D) (sc : Scope σ) (st : D.State) : StepJud
   derive := deriveSteps C st
   written := sc.concrete.isNone
 
--- spec PRF-1 abbcf533993e42b0
+-- spec PRF-1 1a0eae339473aedc
 -- spec FN-2 07534810e7f6d4a9
 /-- The repeated step a certificate rejects for, which is judged of the
 written body and not again at a concrete instance. -/
@@ -534,7 +534,7 @@ def StepJudge.repeated (S : StepJudge) (formed : List FormedStep) : Option (Nat 
   if S.written then repeatedStep formed else none
 
 -- spec PRF-1 70a4956c8c68dbc7
--- spec PRF-1 abbcf533993e42b0
+-- spec PRF-1 1a0eae339473aedc
 -- spec PRF-1 941dff16565563be
 -- spec PRF-1 465c4b7ef7a18625
 -- spec FN-2 07534810e7f6d4a9

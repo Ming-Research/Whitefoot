@@ -189,7 +189,7 @@ impl State<'_> {
 
 /// The integer an integer constant's bits denote at its type: the low
 /// `width` bits, read as two's complement where the type is signed.
-fn constant_value(ty: IntegerType, bits: u64) -> Num {
+pub(super) fn constant_value(ty: IntegerType, bits: u64) -> Num {
     let width = u32::from(ty.width());
     let masked = if width >= 64 {
         i128::from(bits)

@@ -21,7 +21,7 @@ def readKeyBytes : List Place → (Prelude.MapKey → Row P) → Row P
     | _ => .outside "a key element must be owned"
 
 -- spec PRE-1 55d6688b3ba9e87f
--- spec OP-4 533471d8a5731d40
+-- spec OP-4 8e17f409bb7def50
 /-- A byte-key subscript reads the key's bytes and captures their value. A
 later change to the byte source leaves the reference at its original place. -/
 def mapEntry (map bytes : Held) (k : Held → Row P) : Row P :=
@@ -40,7 +40,7 @@ def readKeySet (q : Place) (k : Prelude.KeySet → Row P) : Row P :=
     | _ => .outside "the selector must name a key set"
 
 -- spec PRE-1 55d6688b3ba9e87f
--- spec OP-4 533471d8a5731d40
+-- spec OP-4 8e17f409bb7def50
 /-- The second operand names the resolved selecting set, which is read. Capture that
 place even for an empty selection, including dependencies of both paths. -/
 def mapEntries (map selector : Held) (k : Held → Row P) : Row P :=

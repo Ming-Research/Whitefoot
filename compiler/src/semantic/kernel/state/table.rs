@@ -28,6 +28,7 @@ use super::accesses::{AccessKind, Accessed};
 use super::compare::{Meet, Overlap, compare, in_bases, may_overlap};
 use super::graph::Def;
 use super::rows::{GivenResult, MeasureAfter, StorageRow, Term};
+use super::sums::constant_value;
 use super::targets::{Arm, Naming, Offset, Placed, Raw, RawPath, Target, WriteFold};
 use super::types::{Named, Types};
 use super::unread::Inputs;
@@ -2101,23 +2102,34 @@ impl State<'_> {
     }
 }
 
-/// Whether `condition` holds in no state: two integer constants that differ
-/// are equal.
+/// Whether `condition` holds in no state, as the integer constants it names
+/// decide alone: two that differ are equal, or a position lies in a range it
+/// is before or past.
 pub(super) fn never_holds(values: &Values, condition: &Condition) -> bool {
-    let Condition::Equal(left, right) = condition else {
-        return false;
-    };
     let constant = |value: ValueId| match values.node(value) {
         Node::Operation { row, operands } if operands.is_empty() => match values.row_at(*row) {
-            Some(IrOperation::Constant(crate::IrConstant::Integer { ty, bits })) => Some((Some(*ty), i128::from(*bits))),
+            Some(IrOperation::Constant(crate::IrConstant::Integer { ty, bits })) => Some((Some(*ty), constant_value(*ty, *bits))),
             _ => None,
         },
-        Node::Constant(value) => Some((None, *value)),
+        Node::Constant(value) => Some((None, Num::from(*value))),
         _ => None,
     };
-    match (constant(*left), constant(*right)) {
-        (Some((left_type, left)), Some((right_type, right))) => left_type == right_type && left != right,
-        _ => false,
+    let ordered = |left: ValueId, right: ValueId| match (constant(left), constant(right)) {
+        (Some((left_type, left)), Some((right_type, right))) if left_type == right_type => Some(left.cmp(&right)),
+        _ => None,
+    };
+    let below = |left, right| ordered(left, right).is_some_and(std::cmp::Ordering::is_lt);
+    let at_most = |left, right| ordered(left, right).is_some_and(std::cmp::Ordering::is_le);
+    match *condition {
+        Condition::Equal(left, right) => ordered(left, right).is_some_and(std::cmp::Ordering::is_ne),
+        Condition::Less(left, right) => at_most(right, left),
+        Condition::Within { index, start, end } => below(index, start) || at_most(end, index),
+        Condition::RangesMeet { left, right } => {
+            at_most(left.1, right.0) || at_most(right.1, left.0) || at_most(left.1, left.0) || at_most(right.1, right.0)
+        }
+        Condition::AtOrPast { index, length } => below(index, length),
+        Condition::RangePast { start, end, length } => at_most(end, length) || at_most(end, start),
+        Condition::Taken { .. } => false,
     }
 }
 

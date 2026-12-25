@@ -39,7 +39,7 @@ use super::number::Num;
 use super::derive::problem::Former;
 use super::relation::{
     Arguments, Bound, CompareOp, Formed, FormationFailure, Linear, Operand, RangeClause, Read, Refusal, Relation, Root, Subscript,
-    Sum, Written, WrittenComparison, compare,
+    Sum, Written, WrittenComparison, compare, in_one_order,
 };
 use super::sources::contracts::{Binder, length_text, subscript_bound};
 use super::sources::derivation::{Derivation as Deriving, Judged};
@@ -320,12 +320,16 @@ impl FormedStep {
     /// written as DER-1 writes it, whatever their multiplicities [PRF-1]: a
     /// comparison of integers by its bound, an equality's or a
     /// disequality's up to its sign, any other comparison by its formed
-    /// relation. Range steps are also compared after substitution
+    /// relation, `one_order` giving each step's the form it has in either
+    /// order of its sides. Range steps are also compared after substitution
     /// by [`Former::repeated_instance`].
-    fn repeats(&self, earlier: &Self) -> bool {
+    fn repeats(&self, earlier: &Self, one_order: [Option<&Relation<ValueId>>; 2]) -> bool {
         match (&self.bound, &earlier.bound) {
             (Some(bound), Some(other)) => bound.is_one_with(other),
-            (None, None) => self.claim == earlier.claim,
+            (None, None) => match one_order {
+                [Some(relation), Some(other)] => relation == other,
+                _ => self.claim == earlier.claim,
+            },
             _ => false,
         }
     }
@@ -512,10 +516,19 @@ pub(crate) fn judge_owed(
     } else {
         None
     };
+    let one_order = compared
+        .iter()
+        .map(|step| match (&step.claim, &step.bound) {
+            (Claim::Relation(relation), None) => Some(in_one_order(relation)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
     let written = |index: usize| shapes[index].0;
     for (later, step) in compared.iter().enumerate() {
         let by_instance = repeated.and_then(|(first, second)| (second == later).then_some(first));
-        if let Some(earlier) = by_instance.or_else(|| formed[..later].iter().position(|other| step.repeats(other))) {
+        if let Some(earlier) = by_instance.or_else(|| {
+            (0..later).find(|&other| step.repeats(&formed[other], [one_order[later].as_ref(), one_order[other].as_ref()]))
+        }) {
             return Ok(rejected(Prf1 {
                 node: written(later).node.clone(),
                 step: Some(written(later).spelling.clone()),
