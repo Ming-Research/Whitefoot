@@ -1,7 +1,8 @@
 //! C6, certificates [PRF-1, PRF-2]: the steps written after a local
-//! invariant, each derived in the entering state by the one derivation
-//! [DER-1] without the other steps, then added together to the problem of
-//! the certificate's target.
+//! invariant, each holding in the entering state without the other steps,
+//! by the one derivation [DER-1] or as the instance of a range fact that
+//! state holds, then added together to the problem of the certificate's
+//! target.
 //!
 //! [`judge`] takes a target and its steps at the entering point, the steps
 //! formed by the relation formation (C5) and their reads named by the state
@@ -20,7 +21,9 @@
 //! fact of the state at the step that the relation formation formed for it,
 //! read at the point and over the versions the state holds it at, so a write
 //! after it does not change what its instance says. A type invariant is read
-//! over the first written value at the step.
+//! over the first written value at the step. Where the state holds the fact
+//! under no condition its instance holds with it, and the step owes only that
+//! its written values' own reads are defined [PRF-1].
 //!
 //! - [`recording`] holds each certificate the active checker meets, as
 //!   written, which the unit's contract table keeps for the walk and a
@@ -35,14 +38,14 @@ use super::derive::Outcome as Derived;
 use super::number::Num;
 use super::derive::problem::Former;
 use super::relation::{
-    Arguments, Bound, CompareOp, Formed, FormationFailure, Linear, Operand, Read, Refusal, Relation, Root, Subscript,
+    Arguments, Bound, CompareOp, Formed, FormationFailure, Linear, Operand, RangeClause, Read, Refusal, Relation, Root, Subscript,
     Sum, Written, WrittenComparison, compare,
 };
 use super::sources::contracts::{Binder, length_text, subscript_bound};
 use super::sources::derivation::{Derivation as Deriving, Judged};
 use super::sources::operations::integer_domain;
 use super::sources::{Claim, Goal};
-use super::state::facts::{ClauseRoot, ClauseRoots, Fact, Instance};
+use super::state::facts::{ClauseName, ClauseRoot, ClauseRoots, Fact, Instance};
 use super::state::type_parts::PARTS;
 use super::state::values::ValueId;
 use super::state::{Point, State, StateFailure};
@@ -270,6 +273,10 @@ struct FormedStep {
     bound: Option<Bound<ValueId>>,
     /// The multiplicity's value and spelling, where one is written.
     multiplied: Option<(Factor, String)>,
+    /// Whether the claim is the instance of a range fact the entering state
+    /// holds under no condition: it holds with the fact, so it is not derived
+    /// [PRF-1].
+    held: bool,
 }
 
 impl FormedStep {
@@ -484,8 +491,8 @@ pub(crate) fn judge_owed(
             }));
         }
     }
-    // 4. Each step derived in the entering state, then its products folded,
-    // in source order.
+    // 4. Each step derived in the entering state, but for a held fact's
+    // instance, then its products folded, in source order.
     let mut added = Vec::with_capacity(formed.len());
     for (step, (written, shape)) in formed.iter().zip(shapes) {
         // A named step's arguments and a comparison's reads are read here,
@@ -516,7 +523,9 @@ pub(crate) fn judge_owed(
                 }
             }
         }
-        checks.push((step.claim.clone(), written.spelling.clone()));
+        if !step.held {
+            checks.push((step.claim.clone(), written.spelling.clone()));
+        }
         for (claim, goal) in checks {
             let named = claim.named();
             let posed = Goal { claim, assuming: Vec::new() };
@@ -676,6 +685,7 @@ fn on_values(
         claim: Claim::Relation(derived),
         bound,
         multiplied,
+        held: false,
     })
 }
 
@@ -701,15 +711,17 @@ fn named(
         written.push(value.ok_or_else(|| Fault::Unsupported("the state names no value for a named step's value".to_owned()))?);
     }
     let mut bound = None;
+    let mut held = false;
     let claim = if let Some(site) = lexical {
         let Formed::Forall(clause) = found else {
             return Err(Fault::Unsupported("the lexical lookup found no range fact".to_owned()));
         };
-        let Some((at, roots)) = held_clause(state, point, site)? else {
+        let Some((at, roots, guarded)) = held_clause(state, point, site)? else {
             return Err(Fault::Unsupported(
                 "the range fact a named step names is no fact of the state at the step".to_owned(),
             ));
         };
+        held = !guarded;
         Claim::Instance(Instance {
             clause: clause.clone(),
             at,
@@ -732,18 +744,22 @@ fn named(
                     Fault::Unsupported("the state names no value for a read of a type invariant".to_owned())
                 })?,
             ),
-            Formed::Forall(clause) => Claim::Instance(Instance {
-                clause: clause.clone(),
-                at: point,
-                roots,
-                values: rest.to_vec(),
-            }),
+            Formed::Forall(clause) => {
+                held = carried_of(state, point, clause, *first)?;
+                Claim::Instance(Instance {
+                    clause: clause.clone(),
+                    at: point,
+                    roots,
+                    values: rest.to_vec(),
+                })
+            }
         }
     };
     Ok(FormedStep {
         claim,
         bound,
         multiplied: None,
+        held,
     })
 }
 
@@ -762,25 +778,54 @@ pub(crate) fn names_absent_fact(state: &mut State<'_>, point: Point, steps: &[St
     Ok(false)
 }
 
-/// Where the state holds the range fact declared at `site`, under any
-/// join's condition: the point its reads are read at, and its roots.
+/// Where the state holds the range fact declared at `site`: the point its
+/// reads are read at, its roots, and whether it holds only under a join's
+/// condition. A fact under no condition is taken before one under any.
 fn held_clause(
     state: &mut State<'_>,
     point: Point,
     site: &NodePath,
-) -> Result<Option<(Point, ClauseRoots)>, StateFailure> {
+) -> Result<Option<(Point, ClauseRoots, bool)>, StateFailure> {
+    let mut found = None;
     for fact in &state.facts_at(point)? {
         let mut inner = fact;
         while let Fact::Guarded { fact, .. } = inner {
             inner = fact.as_ref();
         }
-        if let Fact::Clause { lexical: Some(held), at, roots, .. } = inner
+        if let Fact::Clause { name: ClauseName::Lexical(held), at, roots, .. } = inner
             && held == site
         {
-            return Ok(Some((*at, roots.clone())));
+            let guarded = matches!(fact, Fact::Guarded { .. });
+            if !guarded {
+                return Ok(Some((*at, roots.clone(), false)));
+            }
+            found.get_or_insert((*at, roots.clone(), true));
         }
     }
-    Ok(None)
+    Ok(found)
+}
+
+/// Whether the state holds, under no condition, the range invariant
+/// `invariant` of the value `first`: as an invariant carried to a part that
+/// is one with it without a proof [PRF-2, INV-2, STATE-3]. The invariant
+/// reads its value alone, so its instance at `first` is then the held fact's
+/// at the part's subscripts, in whatever version the state holds the fact.
+fn carried_of(
+    state: &mut State<'_>,
+    point: Point,
+    invariant: &RangeClause<Read>,
+    first: ValueId,
+) -> Result<bool, StateFailure> {
+    for fact in &state.facts_at(point)? {
+        if let Fact::Clause { name: ClauseName::Carried { declared, part }, at, roots, .. } = fact
+            && **declared == *invariant
+            && let Some(subscripts) = state.subscripts_to(first, part)
+            && state.clause_read(*at, roots, part, &subscripts)? == Some(first)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// `bound` over the values its reads name at `point`, terms that name one
@@ -819,8 +864,8 @@ fn formation<'r, T>(step: &Step, formed: Result<&'r T, &FormationFailure>) -> Re
         Ok(formed) => Ok(formed),
         Err(FormationFailure::Pending(read)) => Err(pending(step, read)),
         Err(FormationFailure::Refused { node, reason }) => {
-            // A bare truth value has no repair of its own yet.
-            let form = (*reason != Refusal::BareTruth).then(|| Alternative::FormStep {
+            // These three have no repair of their own yet.
+            let form = (!matches!(reason, Refusal::BareTruth | Refusal::RelationAsValue | Refusal::TooManyNodes)).then(|| Alternative::FormStep {
                 step: step.spelling.clone(),
                 reason: *reason,
             });

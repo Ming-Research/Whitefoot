@@ -31,21 +31,23 @@ struct Maker {
 }
 
 impl Maker {
-    fn condition(&mut self) -> String {
+    /// A condition the ones around it, each on another parameter, leave open.
+    fn condition(&mut self, depth: usize) -> String {
         self.conditions += 1;
-        format!("n == {}_u64", self.conditions)
+        format!("n{depth} == {}_u64", self.conditions)
     }
 
     fn statements(&mut self, random: &mut Stream, depth: usize, within: usize, open: &mut Vec<usize>) {
         let pad = "  ".repeat(within);
         for _ in 0..1 + random.below(3) {
-            let condition = self.condition();
+            let condition = self.condition(depth);
             match random.below(6) {
                 0 | 1 if depth > 0 => {
                     let _ = writeln!(self.text, "{pad}if {condition} {{");
                     self.statements(random, depth - 1, within + 1, open);
                     if random.below(2) == 0 {
-                        let _ = writeln!(self.text, "{pad}}} else {{");
+                        // An `else` of one `if` alone is written `else if` [GRAM-6].
+                        let _ = writeln!(self.text, "{pad}}} else {{\n{pad}  let e{} = n0;", self.conditions);
                         self.statements(random, depth - 1, within + 1, open);
                     }
                     let _ = writeln!(self.text, "{pad}}}");
@@ -64,7 +66,7 @@ impl Maker {
                     let _ = writeln!(self.text, "{pad}if {condition} {{\n{pad}  break @e{name};\n{pad}}}");
                 }
                 _ => {
-                    let _ = writeln!(self.text, "{pad}if {condition} {{\n{pad}  let k{} = n;\n{pad}}}", self.conditions);
+                    let _ = writeln!(self.text, "{pad}if {condition} {{\n{pad}  let k{} = n0;\n{pad}}}", self.conditions);
                 }
             }
         }
@@ -115,7 +117,7 @@ fn the_facts_at_every_point_are_those_whole_lists_give() {
         let mut maker = Maker::default();
         maker.statements(&mut random, 3, 1, &mut Vec::new());
         let items = format!(
-            "fn lists(n: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> result: unit pure {{\n{}  return unit;\n}}\n",
+            "fn lists(n0: u64, n1: u64, n2: u64, n3: u64, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> result: unit pure {{\n{}  return unit;\n}}\n",
             maker.text
         );
         with_state_of(&items, "lists", |kept, state| {

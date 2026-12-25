@@ -41,6 +41,7 @@ jobs:
           build . PROBE
           if [ "${{ matrix.part }}" != new-checker ]; then
             git worktree add -q --detach "$RUNNER_TEMP/base" 21bd3618502379a87a0f9d1f2a4d59c90a7a7585
+            git -C "$RUNNER_TEMP/base" -c user.name=probe -c user.email=probe@localhost merge -q --no-edit 8d1aee757796998c3aa08603e2535ca1b3fae388
             sed -i 's/any(|one| name == one ||/any(|one| one == "all" || name == one ||/' "$RUNNER_TEMP/base/compiler/src/driver/tests/growth_probe.rs" "$RUNNER_TEMP/base/compiler/src/semantic/kernel/permission/recording.rs"
             build "$RUNNER_TEMP/base" BASE
           fi
@@ -115,7 +116,7 @@ jobs:
               grep -aE '^test result|FAILED' "$RUNNER_TEMP/tests.out"
               sed -n '/^failures:/,$p' "$RUNNER_TEMP/tests.out" | cut -c1-600 | head -400
               grep -aE '^(joined|at 6 loops|[0-9]+ calls|\[.* calls at|[0-9]+ pairs compared)' "$RUNNER_TEMP/tests.out"
-              "$PROBE" --nocapture --test-threads 1 search_growth compared_reads nested_exits binding_chains fact_lists copies_no_fact > "$RUNNER_TEMP/counts.out" 2>&1
+              "$PROBE" --nocapture --test-threads 1 search_growth compared_reads a_shared_condition reads_found_open nested_exits binding_chains fact_lists copies_no_fact > "$RUNNER_TEMP/counts.out" 2>&1
               echo "COUNTS ended with $?"; cut -c1-400 "$RUNNER_TEMP/counts.out" | grep -av '^$' | head -60
               export WF_GROWTH_ONLY=probe
               for n in 6 7 8 9 10 12; do run pair $n p; done

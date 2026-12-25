@@ -105,9 +105,9 @@ pub(crate) enum Fact {
     /// that version, as a call reads an argument at its entry and at its
     /// exit [CALL-6].
     Clause {
-        /// Only requirements and enclosing headers can be named [PRF-2].
-        /// Identical clauses may read different versions.
-        lexical: Option<crate::NodePath>,
+        /// What a named step finds the clause by [PRF-2]. Identical clauses
+        /// may read different versions.
+        name: ClauseName,
         clause: RangeClause<Read>,
         at: Point,
         roots: ClauseRoots,
@@ -120,6 +120,21 @@ pub(crate) enum Fact {
     /// gives a later join no state form; a bound the join also carries does,
     /// as a [`Carried`] form.
     Bound { relation: Relation<ValueId> },
+}
+
+/// What a named step's lookups find a range clause by [PRF-2].
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum ClauseName {
+    /// Neither lookup finds it: a local invariant's or a postcondition's.
+    Unnamed,
+    /// The lexical lookup, by the range requirement or the enclosing loop
+    /// header's invariant written at this node.
+    Lexical(crate::NodePath),
+    /// The type lookup [INV-2]: an invariant a value's type carries, as its
+    /// type declares it over the binder, held of the part the clause's roots
+    /// give at `part`, whose `k`-th subscript is the clause's bound variable
+    /// `k`.
+    Carried { declared: Arc<RangeClause<Read>>, part: Read },
 }
 
 /// A point where the facts of other points replace those the code before it

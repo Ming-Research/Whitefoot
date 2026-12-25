@@ -826,7 +826,8 @@ fn nonnegative(offset: i128, defined: Vec<TemplateLiteral>) -> Conclusion {
 }
 
 /// [DER-2] 4096 atoms are judged and 4097 are over the atoms' ceiling, an
-/// exclusion counting one atom for each distinct member of its set.
+/// exclusion counting its expression atom and one atom for each distinct
+/// member of its set.
 #[test]
 fn a_problem_over_4096_atoms_is_over_the_atoms_ceiling() {
     let mut at = wide(ATOMS);
@@ -834,17 +835,26 @@ fn a_problem_over_4096_atoms_is_over_the_atoms_ceiling() {
     assert!(matches!(verdict(&at), Verdict::Open { .. }));
     let mut over = wide(ATOMS + 1);
     assert_eq!(ceiling(&mut over, &[]), Some(Ceiling::Atoms));
-    let mut excluded = wide(ATOMS - 3);
+    let mut excluded = wide(ATOMS - 4);
     excluded.given.push(Given {
         literal: Literal::excluded(x(0), [n(1), n(2), n(3)]),
         reaches: true,
     });
     assert_eq!(ceiling(&mut excluded, &[]), None);
-    excluded.given.push(Given {
+    assert_eq!(excluded.size(), ATOMS);
+    let mut past = wide(ATOMS - 3);
+    past.given.push(Given {
+        literal: Literal::excluded(x(0), [n(1), n(2), n(3)]),
+        reaches: true,
+    });
+    assert_eq!(ceiling(&mut past, &[]), Some(Ceiling::Atoms));
+    // A second exclusion adds its own expression atom beside its member.
+    let mut two = excluded;
+    two.given.push(Given {
         literal: Literal::excluded(x(1), [n(5)]),
         reaches: true,
     });
-    assert_eq!(ceiling(&mut excluded, &[]), Some(Ceiling::Atoms));
+    assert_eq!(two.size(), ATOMS + 2);
 }
 
 /// [DER-2] step 1 forms at most 256 instances of one fact: 256 are formed,
@@ -1175,12 +1185,12 @@ fn atoms_past_the_instances_ceiling_are_counted_before_it_is_named() {
     assert_eq!(ceiling(&mut over, &[fact]), Some(Ceiling::Atoms));
 }
 
-/// [DER-2] the atoms are counted with each distinct exclusion's members
-/// once, and a join's inclusion of its selector, whose members are input
+/// [DER-2] the atoms are counted with each distinct exclusion's
+/// expression atom and members once, and a join's inclusion of its selector, whose members are input
 /// numbers, adds none.
 #[test]
 fn an_exclusion_counts_its_members_once_and_an_inclusion_none() {
-    let mut twice = wide(ATOMS - 3);
+    let mut twice = wide(ATOMS - 4);
     for _ in 0..2 {
         twice.given.push(Given {
             literal: Literal::excluded(x(0), [n(1), n(2), n(3)]),
