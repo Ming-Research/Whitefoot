@@ -721,7 +721,7 @@ theorem reduced' : ∃ p, reduceCells n' st.id st.reach (ended o n') 0 o.site.ce
 /-- The site stays open where the next member, if there is one, starts from
 copies that hold what the cells do. -/
 theorem open_next {b w : Machine P} (red' : o.reduced n' = some q)
-    (values : ∀ i cl, o.site.cells[i]? = some cl →
+    (values : ∀ (i : Nat) (cl : Cell), o.site.cells[i]? = some cl →
       q.store.placeExists (o.site.starter.reached cl.cell) = true ∧
         cl.family.Starts (T cl.cell) (q.store.get? (o.site.starter.reached cl.cell)) ∧
         (q.store.get? (o.site.starter.reached cl.cell) = none ∨
@@ -761,7 +761,8 @@ theorem open_next {b w : Machine P} (red' : o.reduced n' = some q)
 /-- A root of the member after the running one that is not a copy is not one of
 the running member's or of those before it. -/
 theorem next_own {z : Strand P} (hz : z ∈ later) {act : ActId} {name : String}
-    (own : ownRoot z (.binding act name) = true) : z.id <+: act.1 ∧ act ∉ ended o n' ∧ ¬ x.id <+: act.1 := by
+    (own : SerialSites.ownRoot z (.binding act name) = true) :
+    z.id <+: act.1 ∧ act ∉ ended o n' ∧ ¬ x.id <+: act.1 := by
   obtain ⟨ne, listed, look, _⟩ := S.after hz
   have under := S.run.known.own _ listed _ look act (List.contains_iff_mem.mp own)
   have only : ∀ y ∈ o.ids, y <+: act.1 → y = z.id := by
@@ -784,9 +785,11 @@ theorem next_own {z : Strand P} (hz : z ∈ later) {act : ActId} {name : String}
 
 variable {b w p : Machine P}
 
+omit [Code C P] S in
 /-- A root that is no copy, cell or root of the next member holds in the site
 put back what the reductions leave there. -/
-theorem placed_plain {r : Root} {s : Store} (copy : copyRoot o r = false) (own : ∀ z ∈ later, ownRoot z r = false)
+theorem placed_plain {r : Root} {s : Store} (copy : copyRoot o r = false)
+    (own : ∀ z ∈ later, SerialSites.ownRoot z r = false)
     (cells : ∀ cl ∈ o.site.cells, (o.site.starter.reached cl.cell).root ≠ r) :
     (placed (went o b w) s later).root? r = s.root? r := by
   cases rest : later with
@@ -819,8 +822,9 @@ theorem reduced_root (joined : reduceCells n' st.id st.reach (ended o n') 0 o.si
 /-- A place off the cells, the copies and the bindings of the members that
 completed shows in the site put back what it does in the machine. -/
 theorem placed_observe (joined : reduceCells n' st.id st.reach (ended o n') 0 o.site.cells = .ok p)
-    (next : ∀ z l, later = z :: l → w = { o.site.start with store := Segments.copyStore o.site.start.store z.id
-      (cellValues o (p.dropActivations (ended o n')).store) o.site.cells.length })
+    (next : ∀ z l, later = z :: l → w = { o.site.start with
+      store := Segments.copyStore o.site.start.store z.id
+        (cellValues o (p.dropActivations (ended o n')).store) o.site.cells.length })
     {d : Place} (copy : copyRoot o d.root = false)
     (gone : ∀ act ∈ ended o n', ∀ name, d.root ≠ .binding act name)
     (off : ∀ cl ∈ o.site.cells, (o.site.starter.reached cl.cell).covers d = false) :
@@ -836,7 +840,7 @@ theorem placed_observe (joined : reduceCells n' st.id st.reach (ended o n') 0 o.
     have hz : z ∈ later := by rw [rest]; exact List.mem_cons_self
     have copy' : copyRoot (went o b w) d.root = false := copy
     show ((went o b w).inPlace z (p.dropActivations (ended o n')).store).observe d = _
-    cases own : ownRoot z d.root with
+    cases own : SerialSites.ownRoot z d.root with
     | false =>
       have fill : (filled (went o b w) z (p.dropActivations (ended o n')).store).observe d =
           (p.dropActivations (ended o n')).store.observe d :=
@@ -924,8 +928,8 @@ theorem placed_cell {s : Store} (next : ∀ z l, later = z :: l → w = { o.site
       (ReplayPlaces.mem_numbered.mpr ⟨i, (List.getElem?_eq_some_iff.mp hi).1,
         congrArg (Prod.mk i) (List.getElem?_eq_some_iff.mp hi).2.symm⟩)
     have copy : copyRoot (went o b w) (o.site.starter.reached cl.cell).root = false := (not_copy S.run hc).1
-    have own : ownRoot z (o.site.starter.reached cl.cell).root = false := by
-      cases own : ownRoot z (o.site.starter.reached cl.cell).root with
+    have own : SerialSites.ownRoot z (o.site.starter.reached cl.cell).root = false := by
+      cases own : SerialSites.ownRoot z (o.site.starter.reached cl.cell).root with
       | false => rfl
       | true =>
         exfalso
@@ -952,8 +956,9 @@ theorem next_root (joined : reduceCells n' st.id st.reach (ended o n') 0 o.site.
       (p.dropActivations (ended o n')).store.get? (o.site.starter.reached cl.cell) =
           v₁.store.get? (copyPlace (x.id, 0) i) ∧
         (p.dropActivations (ended o n')).store.placeExists (o.site.starter.reached cl.cell) = true)
-    (next : ∀ z l, later = z :: l → w = { o.site.start with store := Segments.copyStore o.site.start.store z.id
-      (cellValues o (p.dropActivations (ended o n')).store) o.site.cells.length })
+    (next : ∀ z l, later = z :: l → w = { o.site.start with
+      store := Segments.copyStore o.site.start.store z.id
+        (cellValues o (p.dropActivations (ended o n')).store) o.site.cells.length })
     {M : Store} (dropped : ∀ name, M.root? (.binding (x.id, 0) name) = none)
     (kept : ∀ r, (∀ name, r ≠ .binding (x.id, 0) name) → M.root? r = m'.store.root? r) {r : Root}
     (reg : o.region r) :
@@ -1010,7 +1015,7 @@ theorem next_root (joined : reduceCells n' st.id st.reach (ended o n') 0 o.site.
     · obtain ⟨act, name, rfl, pre⟩ := own
       have cells : ∀ cl ∈ o.site.cells, (o.site.starter.reached cl.cell).root ≠ .binding act name :=
         fun cl hc root => cell_off S.run hc root S.run.listed pre
-      rw [S.placed_plain copy (fun z hz => Bool.eq_false_iff.mpr fun mine => (S.next_own hz mine).2.2 pre) cells]
+      rw [placed_plain copy (fun z hz => Bool.eq_false_iff.mpr fun mine => (S.next_own hz mine).2.2 pre) cells]
       by_cases first : act = (x.id, 0)
       · rw [first, dropped name]
         refine (S.reduced_root joined (by rw [← first]; exact cells) (.inl ⟨_, ?_, name, rfl⟩)).symm
@@ -1039,7 +1044,7 @@ theorem next_root (joined : reduceCells n' st.id st.reach (ended o n') 0 o.site.
           exact List.mem_append_left _ ha
         have cells : ∀ cl ∈ o.site.cells, (o.site.starter.reached cl.cell).root ≠ r := fun cl hc root =>
           S.cell_away hc ha' name (root.trans eq)
-        rw [S.placed_plain copy (fun z hz => Bool.eq_false_iff.mpr fun mine => by
+        rw [placed_plain copy (fun z hz => Bool.eq_false_iff.mpr fun mine => by
           rw [eq] at mine
           exact (S.next_own hz mine).2.1 ha') cells]
         exact S.reduced_root joined cells (.inl ⟨act, ha', name, eq⟩)
@@ -1084,7 +1089,9 @@ theorem level {M : Machine P} {y' : Strand P} (dropped : ∀ name, M.store.root?
     cases later with
     | nil => exact ⟨o.actual, o.varied, fun z l eq => by cases eq⟩
     | cons z l =>
-      refine ⟨_, _, fun z' l' eq => ?_⟩
+      refine ⟨o.site.start, { o.site.start with
+        store := Segments.copyStore o.site.start.store z.id
+          (cellValues o (p.dropActivations (ended o n')).store) o.site.cells.length }, fun z' l' eq => ?_⟩
       obtain ⟨rfl, _⟩ := List.cons.inj eq
       exact ⟨rfl, rfl⟩
   have here : (went o b w).OpenAt c env T L n' := S.open_next red (fun i cl hi => by
@@ -1285,7 +1292,8 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
     (lookRow x.id above evs h.look)
   obtain ⟨_, a₁, v₁, a, v', _, goes, _, _⟩ :=
     memberRunsExtend C P Q c env J T L m n _ os o x later y faithful run step
-  obtain ⟨x', B⟩ := beside_of h run.first step goes
+  obtain ⟨x', B⟩ := beside_of h run.first step (a₁ := a₁) (v₁ := v₁) (a := a) (v := v')
+    ⟨goes.matched, goes.beside, goes.cleaned, goes.after, goes.rested⟩
   have now : (commit n₁ e).strand? x.id = some x' := B.position.strand
   have record : x' = { x with steps := x.steps + 1, completed := true, frames := [], result := res } :=
     Option.some.inj (now.symm.trans strandN)
