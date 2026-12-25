@@ -19,11 +19,12 @@ jobs:
           sudo sysctl -w kernel.core_pattern=core
           nproc
           grep -m 1 'model name' /proc/cpuinfo
-          sudo apt-get install -y bpftrace >/dev/null || (sudo apt-get update >/dev/null && sudo apt-get install -y bpftrace >/dev/null)
+          sh .github/host-toolchain.sh wait
+          sudo apt-get -o DPkg::Lock::Timeout=300 update >/dev/null
+          sudo apt-get -o DPkg::Lock::Timeout=300 install -y bpftrace >/dev/null
           bpftrace --version
       - name: Build
         run: |
-          sh .github/host-toolchain.sh wait
           perl .github/run-check.pl tmp/build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --test corpus --no-run
           perl .github/run-check.pl tmp/build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc
           wfc=$(find compiler/target -type f -name whitefootc -path '*gate*' | head -1)
@@ -114,23 +115,3 @@ jobs:
                   print(f"  {drivers}")
           P
           python3 -I "$RUNNER_TEMP/drive.py"
-      - name: Lateness in the tests themselves
-        if: always()
-        run: |
-          log="$RUNNER_TEMP/tests.log"
-          for i in $(seq 20); do
-            perl .github/run-check.pl tmp/tests cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --test corpus -- programs::busy_driver --nocapture >>"$log" 2>&1 || echo "iteration $i failed"
-          done
-          python3 -I - "$log" <<'P'
-          import re, sys, collections
-          case, v = None, collections.defaultdict(list)
-          for line in open(sys.argv[1]):
-              m = re.match(r"(.+?): (?:\d+ runs within|a run ended with)", line)
-              if m: case = m.group(1); continue
-              m = re.match(r"\s+Some\((\d+)\)", line)
-              if m and case: v[case].append(int(m.group(1)))
-          for c, s in sorted(v.items()):
-              s.sort(); n = len(s)
-              print(f"{c}: n={n} p50={s[n//2]} p99={s[n*99//100]} max={s[-1]}")
-          P
-          grep -E "a run ended|test result|panicked" "$log" | head -80
