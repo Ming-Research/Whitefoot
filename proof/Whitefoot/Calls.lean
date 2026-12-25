@@ -108,12 +108,12 @@ def readEffects (callee : Boundary T K) (args : List CallArg) (reads : List Foot
     | some i =>
       match (args[i]? : Option CallArg) with
       | some (.ref paths) =>
+        let others := ((r.steps.flatMap FootStep.valueNames).filter (· != r.param)).eraseDups
         paths.flatMap fun p =>
-          (pathChoices callee args ((r.steps.flatMap FootStep.valueNames).filter (· != r.param)).eraseDups).map fun taken =>
+          (pathChoices callee args others).map fun taken =>
+            let kept := keepOrWiden (KeyPart.at callee args ((r.param, p) :: taken)) r.steps
             ({ arg := i, declared := none,
-               access := { write := false,
-                           path := { p with steps := p.steps ++
-                             keepOrWiden (KeyPart.at callee args ((r.param, p) :: taken)) r.steps } } }
+               access := { write := false, path := { p with steps := p.steps ++ kept } } }
               : CallEffect)
       | _ => []
 
