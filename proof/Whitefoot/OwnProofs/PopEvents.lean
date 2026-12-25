@@ -67,7 +67,6 @@ theorem named_word (named : Named c a b) (ty : c.body.placeTy c.tc b = some t)
   · rw [List.mem_singleton.mp hs] at hi
     cases hi
 
-omit [DecidableEq Ty] in
 theorem ready_word (ready : FirstEvent.Ready c a b) : FirstEvent.Ready c a (b.extend [.measure w]) :=
   ⟨fun x hx => ready.1 x ((FirstEvent.holder_extend c b [.measure w] (by simp)).symm.trans hx),
     fun x hx => ready.2 x ((FirstEvent.owner_extend c b [.measure w] (by simp)).symm.trans hx)⟩
@@ -112,7 +111,7 @@ theorem last_itself (I : Inside d pre post e) (U : Usable I (d.after pre) [] [] 
   have plain : holderOf d.context b = none → .deref ∉ b.steps := fun none_ mem =>
     Usable.plain held (through.trans none_) (List.mem_append_left _ mem)
   have placed : Placed d.context [] l :=
-    U.operands.placed I.good U.dead U.ready U.no_state plain rfl through hl
+    U.operands.placed I.good U.dead U.ready U.no_state plain (q := b.extend [.part t .last]) rfl through hl
   have ground := ground_at I.transfers I.ordinary I.path₁ I.S I.B U.operands U.dead U.carries U.ready U.captured
     (W := acc.place) (by simp) placed (under l hl) conc
   obtain ⟨T, _, address⟩ := consume_address kind held
@@ -205,7 +204,7 @@ theorem last_goes (eq : accs d pre (.pop b x) = left ++ itsAccess d pre .consume
     FirstEvent.holder_extend _ _ _ (by simp)
   have plain : holderOf d.context b = none → .deref ∉ b.steps := fun none_ mem =>
     Usable.plain T.held (through.trans none_) (List.mem_append_left _ mem)
-  have placed : Placed d.context [] l := U.operands.placed I.good U.dead U.ready U.no_state plain rfl through hl
+  have placed : Placed d.context [] l := U.operands.placed I.good U.dead U.ready U.no_state plain (q := b.extend [.part t .last]) rfl through hl
   refine advance T.starts T.plain there (fun _ => holds) (fun rd => ?_) (fun _ => ?_) fun w => ?_
   · rw [kind] at rd
     cases rd
@@ -312,7 +311,8 @@ theorem length_goes (eq : accs d pre (.pop b x) =
     intro c
     rw [taken] at c
     have := (ov_covers_iff.mp c).2.length_le
-    simp [Place.below] at this)
+    simp only [Place.below, List.length_append, List.length_cons, List.length_nil] at this
+    omega)
   rw [after] at head
   obtain ⟨m', before⟩ : ∃ m', E.before.get? q = some (.owned (.keyed m')) := by
     generalize E.before.get? q = held at head ⊢

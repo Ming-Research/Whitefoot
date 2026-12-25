@@ -79,7 +79,7 @@ theorem target_apart (I : Inside d pre post (.update p f args ws)) (take : targe
   simp only [List.getElem?_map, zero, at_, Option.map_some] at one
   have one := (Bool.or_eq_true_iff.mp one).resolve_left (by simp)
   have here := List.all_eq_true.mp (List.all_eq_true.mp one l hl) r hr
-  exact Bool.not_eq_true'.mp here
+  simpa using here
 
 /-- The state that judges an argument after the target and the arguments `l`,
 and what it says of the argument's place. -/
@@ -198,7 +198,7 @@ theorem taken_goes (I : Inside d pre post (.update p f args ws)) (take : targetC
     intro z hz
     refine Bool.eq_false_iff.mpr fun c => (captured z hz).2.2 take l₂ hl₂ ?_
     exact (RowKept.root_known l₂).trans (matched_root (d := d.cut I.path₁) I.S (u := s₂) (I.under memp l₂ hl₂) conc₂
-      (ov_covers_iff.mp c).1)
+      (ov_covers_iff.mp c).1.symm)
   have U : Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) [a.place] q :=
     ⟨O, fun z hz => (O.dead z hz).2, E.carries, ready, named, parts, fun z hz => ⟨(captured z hz).1, (captured z hz).2.1,
       fun g hg => by
@@ -220,10 +220,11 @@ theorem taken_goes (I : Inside d pre post (.update p f args ws)) (take : targetC
     · have whole := at_binding T.matched locs
       rw [whole]
       rcases why with holder | hz | state
-      · exact Bool.eq_false_iff.mpr fun c => E.not_ref (RowTail.holder_some holder).1 (ov_covers_iff.mp c).1
+      · exact Bool.eq_false_iff.mpr fun c => E.not_ref (RowTail.holder_some holder).1 (ov_covers_iff.mp c).1.symm
       · exact cap z hz
       · exact (U.no_state z state).elim
-    · refine E.word_beside reach hT validp named.root (fun z hz => valid z ?_) slot (extra := q.steps.drop (n + 1)) ?_
+    · refine E.word_beside reach hT validp (b := q.take n) named.root (fun z hz => valid z ?_) slot
+        (extra := q.steps.drop (n + 1)) ?_
         T.held off
       · rw [← through, FirstEvent.holder_extend _ _ _ (by simp)]
         exact hz
