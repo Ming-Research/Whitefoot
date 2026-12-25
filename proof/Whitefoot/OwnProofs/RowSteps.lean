@@ -105,10 +105,6 @@ theorem RowAdvance.one_access {r : StrandReach} {row next : Row P} {s t : Store}
     split <;> rfl
   | _ => rfl
 
-theorem RowEvent.accesses_append (xs ys : List RowEvent) :
-    RowEvent.accesses (xs ++ ys) = RowEvent.accesses xs ++ RowEvent.accesses ys := by
-  simp [RowEvent.accesses]
-
 /-- Every access a row makes other than a read is admitted under the write
 holdings of its reach. -/
 theorem row_admitted {r : StrandReach} {row : Row P} {initial final : Store} {evs : List RowEvent}
