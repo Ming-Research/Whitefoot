@@ -205,9 +205,11 @@ theorem newest_described {m : Machine SourcePt} {prior : List (Machine SourcePt)
       · obtain ⟨start, _, _, _, _, reached⟩ := pieces.enters.returns s f ready arrives p point call
         exact reached_traced pieces.reads pieces.joins ready arrives reached
       · cases site : p.returnsMember with
-        | true => exact reached_traced pieces.reads pieces.joins ready arrives
+        | true =>
+          exact reached_traced pieces.reads pieces.joins ready arrives
             (pieces.sites.returns s f ready arrives p point site)
-        | false => exact reached_traced pieces.reads pieces.joins ready arrives
+        | false =>
+          exact reached_traced pieces.reads pieces.joins ready arrives
             (pieces.rows.arrives s f ready arrives p point site call)
 
 /-! ## Every machine -/

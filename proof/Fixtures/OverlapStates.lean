@@ -31,7 +31,7 @@ the store before the first, and alter a state: each is refused.
 
 namespace OverlapStatesProbe
 
-open Kernel
+open Kernel Fixture
 
 /-! ## The first overlap case, as the arrivals' statement reads it -/
 
@@ -223,14 +223,14 @@ open StatementInstances
 from `p`, found from `q` backwards, each state on the way covering what its
 edge leaves. The values the acts make, and those the machine gave, are taken
 from `later`. A call that enters a function has the store and the value
-`given`; one a row makes in place has what its operation gives. -/
-def Subject.reach (S : Subject σ) (later : SValuation) (given : Option (Store × Owned)) (p : SPt) (a0 : ArrivalAt σ)
+`called`; one a row makes in place has what its operation gives. -/
+def Subject.reach (S : Subject σ) (later : SValuation) (called : Option (Store × Owned)) (p : SPt) (a0 : ArrivalAt σ)
     (v0 : SValuation) : Nat → SPt → Option (ArrivalAt σ × SValuation)
   | 0, _ => none
   | n + 1, q =>
     if q = p then some (a0, v0) else
     let along := fun (r : SPt) (acts : List (Act σ)) =>
-      (S.reach later given p a0 v0 n r).bind fun x => (S.state r).bind fun st => takeActs later st acts x.1 x.2
+      (S.reach later called p a0 v0 n r).bind fun x => (S.state r).bind fun st => takeActs later st acts x.1 x.2
     let covered := fun (x : ArrivalAt σ × SValuation) =>
       (S.state q).bind fun st => if coversB st x.1 x.2 then some (x.1, placed x.2 x.1) else none
     match SymCode.into S.F.sym q with
@@ -250,7 +250,7 @@ def Subject.reach (S : Subject σ) (later : SValuation) (given : Option (Store �
     | .continuation r before info after =>
       (S.state r).bind fun st => (along r before).bind fun x =>
         let st := st.applyAll before
-        let gives := match given with
+        let gives := match called with
           | some g => some g
           | none => ((argsOf st x.2 info).bind (σ.apply info.callee)).map (x.1.store, ·)
         gives.bind fun (store, result) =>

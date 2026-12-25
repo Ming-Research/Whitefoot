@@ -270,9 +270,9 @@ theorem member_execRow (c : SiteCode) {pt : SourcePt} {caller : ActId} (member :
     cases run
   · have agrees := same r before acc
     rw [run] at agrees
-    generalize plain : execRow r (Code.rowAt c.base (PointReading.statement pt) caller) before acc = result at agrees
+    generalize execRow r (Code.rowAt c.base (PointReading.statement pt) caller) before acc = result at agrees ⊢
     cases agrees with
-    | call _ _ to_ args next => exact ⟨to_, args, next, rfl, plain⟩
+    | call _ _ to_ args next => exact ⟨to_, args, next, rfl, rfl⟩
 
 end SiteCode
 
