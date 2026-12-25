@@ -1353,8 +1353,9 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
           subst same
           simp only [List.lookup, beq_self_eq_true, Option.some.injEq] at h
           subst h
-          obtain ⟨given, result, rfl⟩ := Option.map_eq_some_iff.1 result
-          suffices given.WellFormed = true from (measuresCover (R.setting src) laws given this).1
+          obtain ⟨given, made, rfl⟩ := Option.map_eq_some_iff.1 result
+          replace result := made
+          suffices given.WellFormed = true from (measuresCover (R.setting src) given laws this).1
           -- The inputs are looked up as in the final states.
           have agrees : ∀ d ∈ (SymCode.into c q).deps,
               states.lookup d = (stateAt c derives d) := by
