@@ -37,7 +37,8 @@ records (#762). Three things stand between them.
    composition (#1824).
 
 `research/investigations/spec-redesign/S5-PREMISES.md` lists what gives each
-premise of `ChapterPremises`, and the item that owes it.
+premise of `ChapterPremises`, and the item that owes it;
+`S5-PREMISES/1882.md` beside it does so for chapter 12.
 -/
 
 namespace Kernel

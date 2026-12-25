@@ -276,12 +276,12 @@ that has a record or that the strand holds. -/
 def Used (m : Machine P) (st : Strand P) (ctl : Control P) (k : EvKind) : Prop :=
   Kept st.reach.writeHolding k ∨ (∃ o d next, ctl = .share o d next ∧ k = .share o) ∨
     (∃ o h next, ctl = .atomicBegin o h next ∧ k = .atomicBegin o) ∨
-    (∃ o ∈ st.holding, k = .atomicEnd o) ∨
+    (∃ o ∈ st.holding, ∃ next, ctl = .atomicEnd next ∧ k = .atomicEnd o) ∨
     ∃ o, (m.obj? o ≠ none ∨ o ∈ st.holding) ∧ (k = .close o ∨ k = .handleEnd o)
 
 theorem Used.not_create {m : Machine P} {st : Strand P} {ctl : Control P} {k : EvKind} (h : Used m st ctl k) (o : ObjId) :
     k ≠ .create o := by
-  rcases h with h | ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, rfl | rfl⟩
+  rcases h with h | ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, rfl | rfl⟩
   · exact idle_not_create h.1 o
   all_goals exact fun e => nomatch e
 
@@ -434,7 +434,7 @@ theorem controls {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {ca
           refine ih (fun x hx => sub x (List.mem_cons_of_mem _ hx)) (endOne (h.emit fun k hk => ?_)
             (.inr (.inr (.inr (.inr ⟨_, .inr (sub o List.mem_cons_self), .inr rfl⟩)))) first) rest
           rw [List.mem_singleton.mp hk]
-          exact .inr (.inr (.inr (.inl ⟨o, sub o List.mem_cons_self, rfl⟩)))
+          exact .inr (.inr (.inr (.inl ⟨o, sub o List.mem_cons_self, _, rfl, rfl⟩)))
       exact (each (fun _ mem => mem) h done).set _
     · cases ok
   | host fn args waits dest targets next =>
@@ -500,7 +500,7 @@ inductive Src (c : C) (m : Machine P) (x : Strand P) (known : ObjId → Prop) (b
   | begin {f callers store evs o h next} (ran : Ran c m x f callers store evs (.atomicBegin o h next))
       (seen : ∀ b ∈ RowEvent.accesses evs, .access b ∈ before) : Src c m x known before (.atomicBegin o)
   | create {o : ObjId} (fresh : m.obj? o = none) (there : known o) : Src c m x known before (.create o)
-  | made {o : ObjId} (kind : ObjKind) (after : .create o ∈ before) :
+  | made {o : ObjId} (kind : ObjKind) (after : .create o ∈ before) (last : ∃ pre, before = pre ++ [.create o]) :
       Src c m x known before (.access { kind := .write, place := ⟨kind.root o, []⟩ })
   | word {o h seen next p w} (owes : x.pending = []) (mode : x.mode = .atomic o h seen next)
       (here : h.words[seen.length]? = some p) (root : p.root = .word w) :
@@ -511,7 +511,8 @@ inductive Src (c : C) (m : Machine P) (x : Strand P) (known : ObjId → Prop) (b
       (tested : evalTest [o] (h.test (seen.map (·.1))) m.store [] = .ok (true, reads))
       (split : reads = prior ++ a :: rest) (seen : ∀ b ∈ prior, .access b ∈ before) :
       Src c m x known before (.access a)
-  | complete {o : ObjId} (held : o ∈ x.holding) : Src c m x known before (.atomicEnd o)
+  | complete {o : ObjId} {f callers store evs next} (held : o ∈ x.holding)
+      (ran : Ran c m x f callers store evs (.atomicEnd next)) : Src c m x known before (.atomicEnd o)
   | close (o : ObjId) (there : m.obj? o ≠ none ∨ o ∈ x.holding) : Src c m x known before (.close o)
   | handleEnd (o : ObjId) (there : m.obj? o ≠ none ∨ o ∈ x.holding) : Src c m x known before (.handleEnd o)
   | release {p walk rest} (owes : x.pending = .release p walk :: rest) :
@@ -772,7 +773,7 @@ theorem rowPath {es : List Effect} (recs : m.record = true)
       | [d], right =>
         simp only [List.cons_append, List.nil_append, List.cons.injEq] at right
         obtain ⟨rfl, rfl, _⟩ := right
-        exact ⟨.made kind (by simp), .inr (.inr ⟨_, kind, _, rfl, row_clean evs, rfl⟩)⟩
+        exact ⟨.made kind (by simp) ⟨_, rfl⟩, .inr (.inr ⟨_, kind, _, rfl, row_clean evs, rfl⟩)⟩
       | d :: d' :: mid, right =>
         simp at right
     · cases mid with
@@ -795,7 +796,8 @@ theorem rowPath {es : List Effect} (recs : m.record = true)
     have seen : ∀ a ∈ RowEvent.accesses evs, EvKind.access a ∈ evs.map RowEvent.toEvKind ++ before :=
       fun a ha => List.mem_append_left _ (row_seen ha)
     refine ⟨?_, .inr (.inl clean)⟩
-    rcases hk with hk | ⟨o, dest, next, rfl, rfl⟩ | ⟨o, h, next, rfl, rfl⟩ | ⟨o, held, rfl⟩ | ⟨o, there, rfl | rfl⟩
+    rcases hk with hk | ⟨o, dest, next, rfl, rfl⟩ | ⟨o, h, next, rfl, rfl⟩ | ⟨o, held, next, rfl, rfl⟩ |
+      ⟨o, there, rfl | rfl⟩
     · exact (At.idle (c := c) (x := x) hk).src
     · refine .share ran (HeldLive.counted_of_handles (handles o) ?_) seen
       simp only [applyControl] at raw
@@ -808,7 +810,7 @@ theorem rowPath {es : List Effect} (recs : m.record = true)
       rename_i positive
       exact ⟨ob, found, by simpa using positive⟩
     · exact .begin ran seen
-    · exact .complete held
+    · exact .complete held ran
     all_goals
       have there : m.obj? o ≠ none ∨ o ∈ x.holding := there.imp (fun some none => some (by
         have same := handles o
