@@ -648,6 +648,50 @@ theorem eval_of {row : ScalarRow} {o : Op} {targs : List Ty} {vs : List Owned} {
     row.eval o targs vs = some (row.value o d) := by
   simp [ScalarRow.eval, hd, hdom]
 
+/-- Two integer operands in the other order are the same two operands. -/
+theorem int2_swap (x y : Owned) : int2? [y, x] = (int2? [x, y]).map fun d => (d.1, d.2.2, d.2.1) := by
+  cases x <;> cases y <;> try rfl
+  next b s z b' s' z' =>
+    unfold int2?
+    dsimp only
+    by_cases h : b = b' ∧ s = s'
+    · obtain ⟨rfl, rfl⟩ := h
+      cases IntTy.ofShape? b s with
+      | none => rfl
+      | some t => cases hz : t.mem z <;> cases hz' : t.mem z' <;> simp [hz, hz']
+    · have h1 : (b == b' && s == s') = false := by
+        rw [Bool.eq_false_iff]
+        intro hb
+        rw [Bool.and_eq_true] at hb
+        exact h ⟨eq_of_beq hb.1, eq_of_beq hb.2⟩
+      have h2 : (b' == b && s' == s) = false := by
+        rw [Bool.eq_false_iff]
+        intro hb
+        rw [Bool.and_eq_true] at hb
+        exact h ⟨(eq_of_beq hb.1).symm, (eq_of_beq hb.2).symm⟩
+      cases IntTy.ofShape? b s <;> cases IntTy.ofShape? b' s' <;>
+        simp only [h1, h2, Bool.false_and, Bool.false_eq_true, ite_false, Option.map_none]
+
+/-- The exact multiplication row gives one result, or none, at two operands in
+either order: the ground of STATE-3's sentence that its results at operands
+that are one, in either order, are one value. -/
+theorem mul_apply_comm (targs : List Ty) (x y : Owned) :
+    Op.apply .mul targs [y, x] = Op.apply .mul targs [x, y] := by
+  rw [Op.apply_single rows_mul, Op.apply_single rows_mul]
+  have form (a b : Owned) : rowMul.eval .mul targs [a, b] = (int2? [a, b]).bind fun d =>
+      if d.1.mem (d.2.1 * d.2.2) then some (d.1.val (d.2.1 * d.2.2)) else none := by
+    have decoded : rowMul.decode .mul targs [a, b] = int2? [a, b] := rfl
+    unfold ScalarRow.eval
+    rw [decoded]
+    cases int2? [a, b] <;> rfl
+  rw [form, form, int2_swap x y]
+  cases int2? [x, y] with
+  | none => rfl
+  | some d =>
+    show (if d.1.mem (d.2.2 * d.2.1) then some (d.1.val (d.2.2 * d.2.1)) else none) =
+      (if d.1.mem (d.2.1 * d.2.2) then some (d.1.val (d.2.1 * d.2.2)) else none)
+    rw [Int.mul_comm]
+
 theorem apply_mul (targs : List Ty) {t : IntTy} {x y : Int} (hx : t.mem x = true)
     (hy : t.mem y = true) (hxy : t.mem (x * y) = true) :
     Op.apply .mul targs [t.val x, t.val y] = some (t.val (x * y)) := by
@@ -681,6 +725,24 @@ theorem apply_defined1 {q : Op} (hq : q.rows = [rowDefined1]) (targs : List Ty) 
 
 theorem spell_mul : OpFamily.ofSpelling? "*" = some (.op .mul) := by
   first | decide +kernel | decide | rfl
+/-- `mul_apply_comm` of the table as a step applies it: what
+`StateLaws.row_commutes` asks of a setting that applies the table's rows. -/
+theorem tableOperation_mul_comm (targs : List String) (x y : Owned) :
+    (tableOperation "*" targs [y, x]).toOption = (tableOperation "*" targs [x, y]).toOption := by
+  unfold tableOperation
+  rw [spell_mul]
+  dsimp only
+  cases targs.mapM numTyNamed? with
+  | none => rfl
+  | some ts =>
+    dsimp only
+    rw [mul_apply_comm ts x y]
+    cases Op.apply .mul ts [x, y] with
+    | some v => rfl
+    | none =>
+      rcases Op.domainAt .mul ts [y, x] with _ | _ | _ <;>
+        rcases Op.domainAt .mul ts [x, y] with _ | _ | _ <;> rfl
+
 theorem spell_div : OpFamily.ofSpelling? "/" = some (.op .div) := by
   first | decide +kernel | decide | rfl
 theorem spell_ishl : OpFamily.ofSpelling? "ishl" = some (.op .ishl) := by

@@ -93,11 +93,12 @@ fn calls_over_groups(groups: usize) -> (usize, usize) {
 }
 
 /// [DER-3] a combination in the facts and in what is asked is one truth
-/// value, whose variant the basis reads, so each is decided by itself. Its
-/// members say nothing of it to the basis, which opens no definition, though
-/// the derivation proves it from them.
+/// value, whose variant the basis reads, so each is decided by itself. A
+/// conjunction and a disjunction are also decided by their members, each
+/// decided alone; an exclusive or is not, though the derivation proves it
+/// from them.
 #[test]
-fn the_basis_reads_a_combination_as_one_truth_value() {
+fn the_basis_reads_a_combination_as_one_truth_value_and_by_its_members() {
     with_values(|state, point, x, y| {
         let mut both = Sum::term(x);
         both.add_term(y, &Num::from(1_i128));
@@ -113,8 +114,11 @@ fn the_basis_reads_a_combination_as_one_truth_value() {
         assert!(decided(&[odd(11)], &odd(11)));
         assert!(!decided(&[odd(12)], &odd(11)));
         let members = [within(x, 10), last];
-        assert!(!decided(&members, &whole));
-        assert_eq!(judged(state, point, &members, &whole).outcome, Outcome::Proved);
+        assert!(decided(&members, &whole));
+        assert!(!decided(&members[..1], &whole));
+        let sides = [within(x, 10), Relation::Not(Box::new(within(y, 11)))];
+        assert!(!decided(&sides, &odd(11)));
+        assert_eq!(judged(state, point, &sides, &odd(11)).outcome, Outcome::Proved);
     });
 }
 

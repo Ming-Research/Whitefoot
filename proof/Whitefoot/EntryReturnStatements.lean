@@ -91,8 +91,9 @@ postconditions and the invariants hold in the frame of the return, the acts
 after the call take its result, each write giving its place what the act says
 (`WriteGives`), and the transfers after them reach the caller's arrival in the
 newest machine. The last arrival there has the entry store and the places `a2`
-has, what the state reads of it is untouched, and the versions follow the
-store. -/
+has, what the state reads of it is untouched, the versions follow the store,
+and the hidden slots hold what the run names (`Reader.SlotsHold`): the call's
+result among them, where a later row of the statement takes it. -/
 structure GoesOn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
     (s : StrandId) (f : Frame SourcePt) (start : SPt) (st : State (R.setting src)) (info : CallInfo (R.setting src))
     (after : List (Act (R.setting src))) (a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop)
@@ -111,7 +112,8 @@ structure GoesOn (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prio
     (∀ state, R.stateAt src (SPt.of f.point) = some state → ∀ v, to_ v →
       CoversUnder (R.setting src) state last v →
         Untouched (R.setting src) state v last (R.reading src m prior s f)) ∧
-    VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) to_
+    VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) to_ ∧
+    R.SlotsHold src f (R.reading src m prior s f) to_
 
 /-- `StoreKept` for a call that ran a body, `h` being its callee's frame at
 the end: the result is what the callee returned, and what the caller's state
@@ -189,7 +191,8 @@ def OfCalls (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Machine Sou
 /-! ## Entries (#1992) -/
 
 /-- The first arrival of an activation, as the machine reads it, meets what
-its function's entry asks, and the transfers from there reach its point. The
+its function's entry asks, and the transfers from there reach its point, where
+the versions follow the store and the hidden slots hold what the run names. The
 program's first activation has it from the trusted base; another from the
 state of its caller, which covers the call or the start and derived the
 requirements there. The arguments are apart where a caller's row writes one of
@@ -202,7 +205,8 @@ def EntryDescribed (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine Sou
       EntryArrival (R.setting src) sig (R.reading src m prior s f) ∧
       ∃ last to_, R.Way src start (R.reading src m prior s f) (fun _ => True) (SPt.of f.point) last to_ ∧
         Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f) ∧
-        VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) to_
+        VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) to_ ∧
+        R.SlotsHold src f (R.reading src m prior s f) to_
 
 def EntriesDescribed : Prop := OfEntries EntryDescribed
 

@@ -218,6 +218,7 @@ impl<'unit> DeclarationInventory<'unit> {
             kind: SemanticIssueKind::RedundantCondition {
                 residual: outcome.residual.clone(),
                 decided: if decided { "True" } else { "False" }.to_owned(),
+                disposition: None,
                 facts: outcome.facts.clone(),
                 mechanical_fix: format!("{repair}{facts}"),
             },

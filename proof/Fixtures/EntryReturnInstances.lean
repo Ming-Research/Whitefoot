@@ -328,23 +328,31 @@ def startOf : Nat → SPt → SPt
     | .step r _ => if r.tag == "" then q else startOf n r
     | _ => q
 
+/-- Whether the hidden slots of an activation hold, at a point, what the state
+there names (`Reader.SlotsHold`). -/
+def slotsB (q : SourcePt) (act : ActId) (now : ArrivalAt secondCaseStateSetting) (w : SValuation)
+    (to_ : State secondCaseStateSetting) : Bool :=
+  slotsAgree secondCaseStateSetting to_ w now act
+    (hiddenSlots secondCaseParams source sym (Code.rowAt code q act) q act)
+
 /-- The edges from `start`, whose arrival is `a` under `v`, lead to the
 machine's arrival `now` at a statement's point: every name the state there
 has is where it is in the machine and holds what it holds there, and the
-state covers the arrival. -/
+state covers the arrival, and the hidden slots of the activation `act` hold
+what the state names. -/
 def Leads (start : SPt) (a : ArrivalAt secondCaseStateSetting) (v : SValuation) (q : SourcePt)
-    (now : ArrivalAt secondCaseStateSetting) (to_ : State secondCaseStateSetting) : Prop :=
+    (act : ActId) (now : ArrivalAt secondCaseStateSetting) (to_ : State secondCaseStateSetting) : Prop :=
   ∃ b w, Way sym secondCaseDerives (fun _ _ => none) start a v (SPt.of q) b w ∧
     stateAt sym secondCaseDerives (SPt.of q) = some to_ ∧
     CoversUnder secondCaseStateSetting to_ now (placed w now) ∧
-    versionsFollow secondCaseStateSetting to_ w now = true ∧
+    versionsFollow secondCaseStateSetting to_ w now = true ∧ slotsB q act now w to_ = true ∧
     ∀ x ∈ namesOf to_, b.place x = now.place x ∧ ∀ z, b.place x = some z → b.store.get? z = now.store.get? z
 
 /-- The first arrival of an activation is one `EntriesDescribed` gives. -/
 def Entered (q : SourcePt) : Prop :=
   ∃ k f start sig st, Ran k ∧ readyOf k.prev = [([], f)] ∧ f.point = q ∧ SymCode.into sym start = .entry sig ∧
     EntryArrival secondCaseStateSetting sig (reading k f) ∧
-    Leads start (reading k f) (valuation k f) q (reading k f) st
+    Leads start (reading k f) (valuation k f) q f.act (reading k f) st
 
 /-- The store after the row of a frame, before its control. -/
 def rowStore (k : FactsCarry) (f : Frame SourcePt) : Option Store :=
@@ -388,7 +396,7 @@ def Returned (p q : SourcePt) : Prop :=
       (returnFrame secondCaseStateSetting params result a1.store a2.store a2.history) ∧
     FromCall (st.applyAll before) info a1 a2 result.held (· = placed v1 a1) v2 ∧
     TakenUnder (callContinuation secondCaseStateSetting (st.applyAll before) info) after a2 v2 b w ∧
-    Leads start b (placed w b) q (reading (SecondCaseWalk.advance sym k m) f') to_ ∧
+    Leads start b (placed w b) q f.act (reading (SecondCaseWalk.advance sym k m) f') to_ ∧
     -- Every name is where it was, the held reference among them.
     (∀ x ∈ namesOf st ++ namesOf to_,
       (reading (SecondCaseWalk.advance sym k m) f').place x = (reading k0 f).place x) ∧
@@ -428,20 +436,20 @@ theorem paramsRead_sound {params : List (RootEntry secondCaseStateSetting.toRelS
   fun e he p hp => sameHeld_eq (List.all_eq_true.mp (List.all_eq_true.mp h e he) p hp)
 
 def leadsB (start : SPt) (a : ArrivalAt secondCaseStateSetting) (v later : SValuation) (q : SourcePt)
-    (now : ArrivalAt secondCaseStateSetting) (to_ : State secondCaseStateSetting) : Bool :=
+    (act : ActId) (now : ArrivalAt secondCaseStateSetting) (to_ : State secondCaseStateSetting) : Bool :=
   (reach sym secondCaseDerives (fun _ _ => none) none later start a v 6 (SPt.of q)).any fun (b, w) =>
-    coversB to_ now w && (versionsFollow secondCaseStateSetting to_ w now &&
+    coversB to_ now w && (versionsFollow secondCaseStateSetting to_ w now && (slotsB q act now w to_ &&
       (namesOf to_).all fun x => decide (b.place x = now.place x) &&
-        (b.place x).all fun z => sameHeld (b.store.get? z) (now.store.get? z))
+        (b.place x).all fun z => sameHeld (b.store.get? z) (now.store.get? z)))
 
 theorem leadsB_sound {start : SPt} {a : ArrivalAt secondCaseStateSetting} {v later : SValuation} {q : SourcePt}
-    {now : ArrivalAt secondCaseStateSetting} {to_ : State secondCaseStateSetting}
-    (at_ : stateAt sym secondCaseDerives (SPt.of q) = some to_) (h : leadsB start a v later q now to_ = true) :
-    Leads start a v q now to_ := by
+    {act : ActId} {now : ArrivalAt secondCaseStateSetting} {to_ : State secondCaseStateSetting}
+    (at_ : stateAt sym secondCaseDerives (SPt.of q) = some to_) (h : leadsB start a v later q act now to_ = true) :
+    Leads start a v q act now to_ := by
   obtain ⟨⟨b, w⟩, way, h⟩ := any_some h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨cov, follow, same⟩ := h
-  refine ⟨b, w, reach_sound noConstants way, at_, coversB_sound cov, follow, fun y hy => ?_⟩
+  obtain ⟨cov, follow, slots, same⟩ := h
+  refine ⟨b, w, reach_sound noConstants way, at_, coversB_sound cov, follow, slots, fun y hy => ?_⟩
   have e := List.all_eq_true.mp same y hy
   simp only [Bool.and_eq_true, decide_eq_true_eq] at e
   refine ⟨e.1, fun z hz => ?_⟩
@@ -452,7 +460,7 @@ theorem leadsB_sound {start : SPt} {a : ArrivalAt secondCaseStateSetting} {v lat
 def enteredB (k : FactsCarry) (f : Frame SourcePt) : Bool :=
   match SymCode.into sym (startOf 6 (SPt.of f.point)), stateAt sym secondCaseDerives (SPt.of f.point) with
   | .entry sig, some st => entryB sig (reading k f) &&
-      leadsB (startOf 6 (SPt.of f.point)) (reading k f) (valuation k f) (valuation k f) f.point (reading k f) st
+      leadsB (startOf 6 (SPt.of f.point)) (reading k f) (valuation k f) (valuation k f) f.point f.act (reading k f) st
   | _, _ => false
 
 theorem enteredB_sound {k : FactsCarry} {f : Frame SourcePt} (ran : Ran k) (ready : readyOf k.prev = [([], f)])
@@ -489,7 +497,7 @@ def goesOnFrom (st1 to_ : State secondCaseStateSetting) (info : CallInfo secondC
       (sameHeld (contentIn (evalAll secondCaseStateSetting v2 next) info.result) (some (.owned r)) &&
       (inputsB st1 info a2 v2 &&
       (takeActs later next after a2 v2).any fun (b, w) =>
-        leadsB start b (placed w b) later q now to_))))))))))
+        leadsB start b (placed w b) later q act now to_))))))))))
 
 /-- `t` is the store the places the call writes are taken from. -/
 def returnB (t : Store) (k0 k : FactsCarry) (m : Machine SourcePt) (f f' : Frame SourcePt) : Bool :=

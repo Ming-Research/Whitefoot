@@ -69,7 +69,7 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
     (places : (R.reading src m prior s f).place = (R.reading src made earlier s g).place ∧
       (R.reading src m prior s f).entry = (R.reading src made earlier s g).entry) :
     R.ReachedFrom src m prior s f start := by
-  obtain ⟨b, out, last, to_, acts, way, entry, place, untouched, follow⟩ := goes.goes
+  obtain ⟨b, out, last, to_, acts, way, entry, place, untouched, follow, slots⟩ := goes.goes
   have traced : R.Traced src s f.act (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) inputs := by
     obtain ⟨more, eq⟩ := row.before
     have h := traced_later at_.traced (m :: more)
@@ -84,7 +84,7 @@ theorem reached_after {m : Machine SourcePt} {prior : List (Machine SourcePt)} (
     exact reads.returns s f.act made earlier g strand store events c row start before after info st a1 a2
       inputs args params result v at_.into at_.state traced at_.taken hv covers given goes.typed kept.same.2.2.2
       ⟨atEnd, kept.ended, kept.history, kept.reads⟩ goes.posts
-  refine ⟨b, out, last, to_, .returned _ _ _ _ _ _ _ traced back, way, ⟨?_, ?_, untouched⟩, follow⟩
+  refine ⟨b, out, last, to_, .returned _ _ _ _ _ _ _ traced back, way, ⟨?_, ?_, untouched⟩, follow, slots⟩
   · rw [places.2, entry, kept.same.1, at_.entry]
   · rw [places.1, place, kept.same.2.1, at_.place]
 
@@ -99,9 +99,10 @@ theorem entersAndReturns {m : Machine SourcePt} {prior : List (Machine SourcePt)
     EntersAndReturns R src env m prior := by
   refine { enters := fun s f ready arrives first => ?_, returns := fun s f ready arrives p point call => ?_,
            ends := inPlace.ends }
-  · obtain ⟨start, sig, into, arrival, last, to_, way, settles, follow⟩ := entries s f ready arrives first
+  · obtain ⟨start, sig, into, arrival, last, to_, way, settles, follow, slots⟩ := entries s f ready arrives first
     exact ⟨start, sig, into, R.reading src m prior s f, fun _ => True, last, to_,
-      .entry _ start sig _ into arrival (first_reading so.execution arrives first), way, settles, follow⟩
+      .entry _ start sig _ into arrival (first_reading so.execution arrives first), way, settles,
+      follow, slots⟩
   · have point' := point
     unfold Reader.lastPoint at point'
     split at point'

@@ -1936,7 +1936,7 @@ fn a_record_that_reads_a_const_generic_is_answered() {
             Slot::Exits(exits) => exits
                 .iter()
                 .all(|exit| matches!(exit, ExitAnswer::Judged { answer, .. } if answer.outcome == Outcome::Proved)),
-            Slot::Inputs(_) | Slot::Certified | Slot::Unowed | Slot::Unanswered | Slot::Other => false,
+            Slot::Inputs(_) | Slot::Certified | Slot::Unowed | Slot::Unanswered | Slot::Condition(_) => false,
         };
         assert!(proved, "{name}: {:?}", sources.answers[record]);
     }
