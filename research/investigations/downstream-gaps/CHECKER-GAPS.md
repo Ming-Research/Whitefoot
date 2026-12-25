@@ -51,8 +51,13 @@ rests on the first statement's postcondition.
   permission, not the program's verdict.
 - An atomic statement of the active rules may have two targets on one object,
   whose state the checker then keeps as two roots. A write through one is
-  still taken as a write of the other. The draft has one target a statement
-  (SHARE-2).
+  still taken as a write of the other. The limit costs a draft program
+  nothing: of a statement's targets there at most one has a state that may
+  change more than once, and the others are cancellation states, which the
+  statement only reads (SHARE-2). Targets are whole handles, and two of
+  different types are taken as apart, so a write of the ordinary object is no
+  write of a cancellation state. Two cancellation states are taken as possibly
+  one object, and no statement writes either.
 
 ## What it changes elsewhere
 
