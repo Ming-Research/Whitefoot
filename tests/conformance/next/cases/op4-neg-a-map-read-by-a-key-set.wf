@@ -1,0 +1,8 @@
+fn probe(m: &ConcurrentHashMap<u8>, keys: &KeySet) -> result: unit reads(m), reads(keys) {
+  let entries = m^[keys^];
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

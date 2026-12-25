@@ -372,16 +372,17 @@ def Environments (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m 
     interfaceConstEnv pr l3 i.program (i.inventory pr l3) (interfaceDepth i.program) n =
     interfaceConstEnv pr l3 p (Inventory.ofProgram pr l3 p) (interfaceDepth p) n
 
-/-- #1559 must establish this even for a supplier that fails externalAt.
-Only the identities of program nominals are constrained. namedIn descends
-through Run and all type arguments. A genuine scalar row must survive. -/
-structure Operations (l3 : L3Params) : Prop where
-  origin : ∀ op ts us t, l3.readResult op ts us = some t →
-    l3.opResult op ts us = some t ∧
+/-- What typing reads of the operation table. A row reads the inventory only
+at its operand types, so the restricted input gives the program's result at
+operands it knows, and every program nominal a result names, at any depth,
+is one that the type arguments or the operands name (#1559). -/
+structure Operations (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) : Prop where
+  rows : ∀ ctx op ts us, (∀ u ∈ us, ModuleTables.Known (key p m) u) →
+    opRowType ((read p m).inventory pr l3) ctx op ts us =
+      opRowType (Inventory.ofProgram pr l3 p) ctx op ts us
+  origin : ∀ inv ctx op ts us t, opRowType inv ctx op ts us = some t →
     ∀ n k, DeclId.program n k ∈ t.namedIn.map Prod.fst →
       DeclId.program n k ∈ (Ty.namedInList (ts ++ us)).map Prod.fst
-  rows : ∀ inv ctx op ts us, l3.opResult op ts us = opRowType inv ctx op ts us →
-    l3.readResult op ts us = opRowType inv ctx op ts us
 
 /-- Agreement at a declaration includes the final local environment and
 writes. Compare the actual slot reports, since a slot's source scope
@@ -445,14 +446,15 @@ def ModuleEnvironmentSources : Prop :=
     Lookups pr l3 p m → Expansions pr l3 p m → InventoryAgreement pr l3 p m →
     Environments pr l3 p m
 
-/-- #1559, for both operation reads, independently of module success. -/
-def ModuleOperationSources : Prop := ∀ l3, Operations l3
+/-- #1559, for every operation read, after the table part of #1558. -/
+def ModuleOperationSources : Prop :=
+  ∀ pr l3 p m, Tables pr l3 p m → Operations pr l3 p m
 
 /-- #1560 transports the declaration and CONST-2 checks. -/
 def ModuleTypingSources : Prop :=
   ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
     Lookups pr l3 p m → Expansions pr l3 p m → Tables pr l3 p m →
-    Environments pr l3 p m → Operations l3 → Typing pr l3 p m
+    Environments pr l3 p m → Operations pr l3 p m → Typing pr l3 p m
 
 /-- #1561, using #1060's supplier graph when available. -/
 def ModuleRecursionSources : Prop :=
@@ -473,7 +475,7 @@ theorem moduleReportSources_of (lookupSources : ModuleLookupSources)
   have expand := expansionSources pr l3 p u checked m hm look
   have tables := tableSources pr l3 p u checked m hm look expand
   have env := environmentSources pr l3 p u checked m hm look expand tables.inventory
-  have typing := typingSources pr l3 p u checked m hm look expand tables env (operationSources l3)
+  have typing := typingSources pr l3 p u checked m hm look expand tables env (operationSources pr l3 p m tables)
   have recs := recursionSources pr l3 p u checked m hm look expand
   have h := localChecks.clean
   have staged : moduleStaged pr l3 p m = [] :=
