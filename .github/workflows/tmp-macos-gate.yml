@@ -10,32 +10,72 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 15
     steps:
-      - name: Count refused calls
+      - uses: actions/checkout@v7
+      - name: Count refused calls under load
         run: |
           cat > probe.pl <<'P'
           use strict; use warnings; use POSIX qw(setpgid);
-          my ($parent_too, $rounds) = @ARGV;
+          my ($rounds) = @ARGV;
           my %seen;
-          for (1 .. $rounds) {
+          for my $round (1 .. $rounds) {
               my $child = fork;
               defined $child or die "fork: $!";
               if ($child == 0) {
+                  for (1 .. int(rand(200))) {}
                   exit 0 if defined setpgid(0, 0);
                   my $why = "$!";
                   my $own = getpgrp() == $$ ? 1 : 0;
                   my $again = defined setpgid(0, 0) ? 1 : 0;
-                  my $after = getpgrp() == $$ ? 1 : 0;
-                  print "refused: $why; own group $own; second call $again; own group then $after\n";
+                  print "refused: $why; own group $own; second call $again; own group then ", (getpgrp() == $$ ? 1 : 0), "\n";
                   exit 1;
               }
-              setpgid($child, $child) if $parent_too;
+              for (1 .. int(rand(200))) {}
+              setpgid($child, $child);
               waitpid $child, 0;
               $seen{$?}++;
           }
-          print "parent_too=$parent_too rounds=$rounds statuses: ", join(" ", map {"$_:$seen{$_}"} sort keys %seen), "\n";
+          print "rounds=$rounds statuses: ", join(" ", map {"$_:$seen{$_}"} sort keys %seen), "\n";
           P
-          perl probe.pl 1 20000 > both.txt
-          head -n 5 both.txt; tail -n 1 both.txt
-          grep -c refused both.txt || true
-          grep refused both.txt | sort | uniq -c
-          perl probe.pl 0 20000 | tail -n 3
+          for i in 1 2 3 4; do perl -e 'alarm 600; 1 while 1' & done
+          perl probe.pl 200000 > probe.txt || true
+          grep -c refused probe.txt || true
+          grep refused probe.txt | sort | uniq -c | head
+          tail -n 1 probe.txt
+      - name: Run the wrapper many times
+        env:
+          WHITEFOOT_CHECK_LOCK_DIR: ${{ runner.temp }}/probe-lock
+        run: |
+          failed=0
+          for i in $(seq 3000); do
+            perl .github/run-check.pl probe true > one.log 2>&1 || { failed=$((failed + 1)); grep -v '^==' one.log | head -n 3; }
+          done
+          echo "wrapper failures: $failed of 3000"
+  static:
+    name: static group, twice (macos-15)
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: true
+      - name: Run the group
+        env:
+          TOOLCHAIN_READY: sh .github/host-toolchain.sh wait
+          WHITEFOOT_CHECK_TIMEOUT: 2100
+        run: |
+          sh .github/host-toolchain.sh start
+          rustup component add clippy rustfmt
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          failed=0
+          for run in 1 2; do
+            status=0
+            make check-group GROUP=static > group.log 2>&1 || status=$?
+            echo "== run $run status $status"
+            grep -E 'skipped|^make.*Error|== END check|create check process group' group.log | cut -c 1-300
+            if [ "$status" -ne 0 ]; then
+              failed=1
+              grep -vE 'proof/Whitefoot|gate (static|all|corpus)' group.log | cut -c 1-300 | tail -n 250
+            fi
+          done
+          exit "$failed"
