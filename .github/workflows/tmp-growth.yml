@@ -114,7 +114,9 @@ jobs:
               echo "TESTS ended with $?"
               grep -aE '^test result|FAILED' "$RUNNER_TEMP/tests.out"
               sed -n '/^failures:/,$p' "$RUNNER_TEMP/tests.out" | cut -c1-600 | head -400
-              grep -aE '^(joined|at 6 loops)' "$RUNNER_TEMP/tests.out"
+              grep -aE '^(joined|at 6 loops|[0-9]+ calls|\[.* calls at|[0-9]+ pairs compared)' "$RUNNER_TEMP/tests.out"
+              "$PROBE" --nocapture --test-threads 1 search_growth compared_reads nested_exits binding_chains fact_lists copies_no_fact > "$RUNNER_TEMP/counts.out" 2>&1
+              echo "COUNTS ended with $?"; cut -c1-400 "$RUNNER_TEMP/counts.out" | grep -av '^$' | head -60
               export WF_GROWTH_ONLY=probe
               for n in 6 7 8 9 10 12; do run pair $n p; done
               {

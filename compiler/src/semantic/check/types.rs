@@ -2013,10 +2013,13 @@ impl<'unit> TypeContext<'unit> {
         let mut bindings = HashMap::new();
         let mut pending = vec![(GenericArgument::Type(left), GenericArgument::Type(right))];
         let mut deferred_constants = Vec::new();
+        // Types and functions share the arguments they name, and a pair once
+        // compared stays equal under every later binding.
+        let mut compared = HashSet::new();
         while let Some((left, right)) = pending.pop() {
             let left = dereference_argument(left, &bindings);
             let right = dereference_argument(right, &bindings);
-            if left == right {
+            if left == right || !compared.insert((left, right)) {
                 continue;
             }
             if std::mem::discriminant(&left) != std::mem::discriminant(&right) {

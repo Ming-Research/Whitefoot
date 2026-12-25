@@ -192,19 +192,35 @@ impl TypeContext<'_> {
         &mut self,
         substitution: &GenericSubstitution,
     ) -> Result<(), CheckStop> {
-        let mut seen = std::collections::HashSet::new();
-        for (_, argument) in substitution.entries() {
-            if !seen.insert(*argument) {
-                continue;
-            }
+        self.activate_arguments(substitution.entries().iter().map(|(_, argument)| *argument))
+    }
+
+    /// Activates each type the arguments name, below their functions too, a
+    /// function named by several others once.
+    pub(super) fn activate_arguments(
+        &mut self,
+        arguments: impl IntoIterator<Item = GenericArgument>,
+    ) -> Result<(), CheckStop> {
+        self.activate_unseen(arguments, &mut HashSet::new())
+    }
+
+    fn activate_unseen(
+        &mut self,
+        arguments: impl IntoIterator<Item = GenericArgument>,
+        seen: &mut HashSet<super::behavior::FunctionReferenceId>,
+    ) -> Result<(), CheckStop> {
+        for argument in arguments {
             match argument {
-                GenericArgument::Type(ty) => self.activate_type(*ty)?,
+                GenericArgument::Type(ty) => self.activate_type(ty)?,
                 GenericArgument::Function(super::behavior::FunctionArgument::Source {
                     reference,
                     ..
                 }) => {
-                    let reference = self.function_reference(*reference)?;
-                    self.activate_substitution(&reference.substitution)?;
+                    if seen.insert(reference) {
+                        let below = self.function_reference(reference)?.substitution;
+                        let below = below.entries().iter().map(|(_, argument)| *argument).collect::<Vec<_>>();
+                        self.activate_unseen(below, seen)?;
+                    }
                 }
                 GenericArgument::Const(_)
                 | GenericArgument::Function(super::behavior::FunctionArgument::Parameter(_)) => {}

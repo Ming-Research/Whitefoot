@@ -25,6 +25,7 @@ mod read_growth;
 mod read_values;
 mod reads;
 pub(crate) mod redundancy;
+mod search_growth;
 mod shared_facts;
 mod stopped_joins;
 mod truth_tables;

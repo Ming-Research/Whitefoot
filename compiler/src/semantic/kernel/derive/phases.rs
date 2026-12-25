@@ -8,21 +8,6 @@ use std::cell::Cell;
 #[cfg(test)]
 use std::time::{Duration, Instant};
 
-/// Temporary (#1853): the bindings of function members parsed.
-#[cfg(test)]
-pub(crate) static EXPANSIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// Temporary (#1853): the pairs of reads compared at the start of a search.
-#[cfg(test)]
-pub(crate) static COMPARED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// Temporary (#1853): whether the tried changes are on.
-#[cfg(test)]
-pub(crate) fn trial() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("WF_GROWTH_TRIAL").is_some())
-}
-
 /// A part of one obligation's derivation. The decision on the connected part
 /// is timed apart, by [`time_decision`].
 #[derive(Clone, Copy, Debug)]

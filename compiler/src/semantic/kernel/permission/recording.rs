@@ -414,7 +414,7 @@ fn judge_group(group: Group) -> GroupRecord {
                 #[cfg(test)]
                 println!(
                     "GROWTH permission {name} reads compared {}",
-                    super::super::derive::phases::COMPARED.swap(0, std::sync::atomic::Ordering::Relaxed)
+                    super::super::derive::search::take_pairs_compared()
                 );
                 #[cfg(test)]
                 println!("GROWTH permission {name} verdicts {:x}", {

@@ -4,7 +4,6 @@
 
 use std::fmt::Write as _;
 use std::path::Path;
-use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use super::shortcut_study::check_program;
@@ -225,7 +224,7 @@ fn judge(label: &str, function: &CheckedFunction, form: &IrFunction, inputs: &An
     let began = Instant::now();
     let judged = sources::judge_state(&mut state, &context, Shortcuts::On);
     let took = began.elapsed();
-    println!("GROWTH {label} reads compared {}", phases::COMPARED.swap(0, Ordering::Relaxed));
+    println!("GROWTH {label} reads compared {}", crate::semantic::kernel::derive::search::take_pairs_compared());
     let (phases, theory) = (phases::take(), theory::counted::take());
     println!("GROWTH {label} {} {}", function.name, state.fact_shape());
     if let Ok((sources, _)) = &judged {
@@ -262,12 +261,11 @@ fn stages(label: &str, only: &[String], check: impl Fn(RuleSet) -> Result<(), St
         match stage {
             'a' | 'd' => {
                 let rules = if stage == 'a' { RuleSet::Active } else { RuleSet::Draft };
-                phases::EXPANSIONS.store(0, Ordering::Relaxed);
                 let outcome = check(rules).err().map(|text| text.chars().take(240).collect::<String>());
                 println!(
                     "GROWTH {label} check {stage} {:?} expansions {} outcome {outcome:?}",
                     began.elapsed(),
-                    phases::EXPANSIONS.load(Ordering::Relaxed)
+                    0
                 );
             }
             's' | 'v' => {
