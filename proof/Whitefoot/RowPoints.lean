@@ -228,7 +228,8 @@ theorem controlOn {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs : 
     have at_ : Arrives c next := goes next (mem_next List.mem_cons_self)
     split at h
     · cases h
-      refine On.set (On.launch _ _ _ _ _ _ _ _ entries (on.keep rfl)) ?_
+      refine On.set ?_ ?_
+      · exact On.launch _ _ _ _ _ members (m.setCounts _ _) _ entries (On.keep on rfl)
       refine ⟨?_, at_⟩
       show ∀ g ∈ st.frames, Arrives c g.point
       rw [frames]
@@ -291,7 +292,8 @@ theorem controlOn {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs : 
     · split at h
       · cases h
       · cases h
-        refine On.set (on.keep (Machine.emit_strands _ _ _)) ?_
+        refine On.set ?_ ?_
+        · exact On.keep on ((Machine.emit_strands (m.setCounts _ _) _ _).trans rfl)
         refine ⟨?_, goes next (mem_next List.mem_cons_self)⟩
         show ∀ g ∈ st.frames, Arrives c g.point
         rw [frames]
