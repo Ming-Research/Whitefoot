@@ -6,27 +6,6 @@ namespace OffsetFormProbe
 
 open Kernel Kernel.Modules
 
-namespace ByList
-mutual
-inductive Step where
-  | field (name : String)
-  | payload (variant field : String)
-  | index (i : Atom)
-  | range (lo hi : Atom)
-  | referent
-  deriving Repr, BEq, DecidableEq, Inhabited
-inductive Place where
-  | mk (base : String) (steps : List Step) (site : Site)
-  deriving Repr, BEq, DecidableEq, Inhabited
-inductive Atom where
-  | lit (text : String) (suffix : TyW) (site : Site)
-  | read (p : Place)
-  | move (p : Place)
-  | borrow (p : Place)
-  deriving Repr, BEq, DecidableEq, Inhabited
-end
-end ByList
-
 namespace ByStructure
 mutual
 inductive Step where

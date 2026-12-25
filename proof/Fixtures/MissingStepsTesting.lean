@@ -469,20 +469,20 @@ private def refusedBy (what header : String) (body : List String) : List String 
 private def runOf (t : String) := s!"edit(part: &[{t}], i: u64) -> made: u64 writes(part)" ++
   " contract {\n  requires i < part^.len;\n}"
 
-#eval do
+#eval show IO Unit from do
   let bad := refusedBy "control: an array's own reference" "edit(slot: &Array<u64, 3>) -> made: u64 writes(slot)" ["let tail = &slot^[1_u64..3_u64];"] ++
     refusedBy "control: a field's, below a parameter" "edit(slot: &Row) -> made: u64 writes(slot.cells)" ["let tail = &slot^.cells[1_u64..3_u64];"]
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
-#eval do
+#eval show IO Unit from do
   let bad := refusedBy "a part of an element" (runOf "Array<u64, 3>") ["let slot = &part^[i];", "let tail = &slot^[1_u64..3_u64];"]
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
-#eval do
+#eval show IO Unit from do
   let bad := refusedBy "a part of an element, in one borrow" (runOf "Array<u64, 3>") ["let tail = &part^[i][1_u64..3_u64];"]
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
-#eval do
+#eval show IO Unit from do
   let bad := refusedBy "a part of an element's field" (runOf "Row") ["let slot = &part^[i];", "let tail = &slot^.cells[1_u64..3_u64];"]
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
-#eval do
+#eval show IO Unit from do
   let bad := refusedBy "a part of a field below a reference a loop binds again" "edit(a: &Row, b: &Row) -> made: u64 writes(a.cells), writes(b.cells)"
     ["let slot = a;", "for (i in 0_u64..2_u64) {", "  let run = &slot^.cells[1_u64..3_u64];", "  set run^[0_u64] = 1_u64;", "  set slot = b;", "}",
      "let tail = &a^.cells[1_u64..3_u64];"]
