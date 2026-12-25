@@ -238,7 +238,7 @@ theorem pending_inv (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {s
           intro y heq
           obtain ⟨e1, _⟩ := Root.binding.inj heq
           obtain ⟨y0, hy0, g, hg, hga, _⟩ := hpr
-          have own := (reached_inv1 reach.1 reach.2.2.1).2.2 y0 hy0 g hg
+          have own := (reached_inv1 reach.1 reach.2.2.1).2 y0 hy0 g hg
           have hid : y0.id = st.id := by
             rw [← own.1, hga, e1]
             exact ha1

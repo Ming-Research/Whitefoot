@@ -647,7 +647,8 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
         | none => []
     | none => []
   | "match_stmt", 1 => armEdges [] [] (nm0 "result") (some (.value held (nm0 "result")))
-  | "loop_stmt", 0 => edge 0 (enterWith f.body pt.pos 0) [] none []
+  -- Phase 1 is `emptyBodyPhase`.
+  | "loop_stmt", 0 | "loop_stmt", 1 => edge 0 (enterWith f.body pt.pos 0) [] none []
   | "for_stmt", 0 =>
     -- The preheader evaluates both endpoints into the hidden captures and
     -- sets the binder, then enters the header.

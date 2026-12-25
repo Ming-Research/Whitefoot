@@ -19,10 +19,12 @@ of what `edgeReleasesFor` gives, are every binding of the scopes, which the
 rows name themselves from the source. The rows read through a reference
 variable by `derefStep`, a plain reference's one place or a range
 reference's element at a subscript's offset, as `resolvePlace` does, and a
-field step by `RowParams.step`. What reads a body and its analysis points off
-L2's derivation tree, naming each binding as the rows name its root, neither
-part has written: until it is, the rows run under the provisional
-parameters of `Fixtures/Provisional.lean`, which release nothing.
+field step by `RowParams.step`, which finds a field by where the source
+selects it and so by the type it is taken of. What reads a body and its
+analysis points off L2's derivation tree, naming each binding as the rows name
+its root, neither part has written: until it is, the rows run under the
+provisional parameters (`params`, `Fixtures/FragmentRelations.lean`), which
+release nothing.
 -/
 
 namespace Kernel

@@ -140,6 +140,13 @@ def fixtureCallee (s : Source) : List String → Callee
   | [n] => if (s.fn? n).isSome then .function n else .unresolved whyUnresolved
   | _ => .unresolved whyUnresolved
 
+/-- The variant of `Res` an arm names, the one enum the source declares. -/
+def fixtureArm (_ : Source) (arm : Tree) : Option (Nat × List String) :=
+  match arm.kids with
+  | .leaf t :: _ =>
+    if t.text == "Ok" then some (0, ["value"]) else if t.text == "Err" then some (1, ["error"]) else none
+  | _ => none
+
 /-- The fixture's release: on an edge from `run`'s forwarding construct that leaves the scope
 of `buf`, its value, whose release ends no handle. -/
 def fixtureRelease (pt : SourcePt) (act : ActId) (gone : List String) : List (Place × (Owned → List ObjId)) :=
@@ -152,6 +159,7 @@ def prm : RowParams where
   callee := fixtureCallee
   release := fixtureRelease
   step := fun _ _ => none
+  arm := fixtureArm
   outcome := fun _ => forwardOutcome 0 1
 
 /-- The source's code, with no position data computed ahead, so that a proof looks each
