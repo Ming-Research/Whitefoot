@@ -396,7 +396,7 @@ theorem Good.of_length (law : LawfulCells tc) {K : List Place} {q : Place}
     (len : RowEdit.lengthPlace tc s rt q = true) (there : s.placeExists q = true) : Good tc s rt K q := by
   obtain ⟨_, n, _, _, _, _, value⟩ := lengthPlace_iff.mp len
   have prim : tc.primitive tc.word = true := law.word_primitive
-  exact ⟨fun u ty => by cases (RowEdit.wordPos_untyped (lengthPlace_word len)).symm.trans ty,
+  exact ⟨fun u ty => nomatch (RowEdit.wordPos_untyped (lengthPlace_word len)).symm.trans ty,
     fun _ => ⟨there, holdsFit_mk (k := 1) value (by simp [fitsF, prim])⟩, .inl (by simp [Store.holds, value])⟩
 
 /-- No step starts at the length of selected entries. -/

@@ -496,8 +496,8 @@ theorem write_valid {d : Place} {r : Root} {i : Nat} {ks : List Place}
     intro q hq
     have diff : q.root ≠ d.root := by
       rcases List.mem_append.mp hq with h | h
-      · obtain ⟨b, h, rfl⟩ := List.mem_map.mp h
-        exact hr b (Option.mem_toList.mp h)
+      · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp h
+        exact hr b (Option.mem_toList.mp hb)
       · exact hk q h
     simp [rangePathEnds, invalidates, rangePathRel, Place.covers, diff]
 

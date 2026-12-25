@@ -295,11 +295,16 @@ theorem location_source (d : RowRun C P Ty) {row : List RowEntry} {st : Store} {
   cases root : l.known.root with
   | refParam y =>
     obtain ⟨e, mem, writes, named, q, hq, qp⟩ := selectedEntry under stored (.inr ⟨y, root⟩)
-    have same := entry _ named
-    simp only [rootSel] at same
+    have held : ∀ u : Store, rootSel u d.f.act (.refParam e.path.param) =
+        (u.root? (.binding d.f.act (entryName e.path.param))).bind Held.sel? := by
+      intro u
+      simp only [rootSel]
+      cases u.root? (.binding d.f.act (entryName e.path.param)) with
+      | none => rfl
+      | some h => cases h <;> rfl
     refine .inl ⟨e, mem, writes, q, ?_, qp⟩
     unfold heldRowPlaces at hq ⊢
-    rwa [same] at hq
+    rwa [← held st, entry _ named, held] at hq
   | binding y =>
     rw [root] at hr
     have eq : r = Place.binding d.f.act y := ov_reach_one.mp hr

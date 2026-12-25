@@ -736,7 +736,8 @@ theorem Here.cover_at (H : Here d pre e post s prior) {a : AState Ty} {u : Store
         obtain ⟨g, gm, valid, x0, hx0, places⟩ := H.through M bef (p := p0) (holder.symm.trans hh)
           (by unfold FirstEvent.Ready at ready ⊢; rw [holder, owner] at ready; exact ready)
           (by simpa [namesPart, RPlace.extend] using noPart) fresh0
-        obtain ⟨y0, hy0, cov⟩ := (places q0 (List.mem_singleton_self q0)).1.resolve_right (by rw [above]; simp)
+        obtain ⟨y0, hy0, cov⟩ := (places q0 (List.mem_singleton_self q0)).1.resolve_right
+          fun len => Bool.false_ne_true (above.symm.trans len)
         refine ⟨g, gm, valid, x0, hx0, y0, hy0, by rw [here]; exact ov_covers_trans cov (ov_covers_below q0 _),
           fun q j _ eq => ?_⟩
         obtain ⟨rfl, _⟩ := below_one_inj (here.symm.trans eq)

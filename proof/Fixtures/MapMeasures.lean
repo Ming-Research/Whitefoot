@@ -234,14 +234,15 @@ def sizeWith (row : List RowEntry) : List String :=
 
 /-! ## The map's table of numbers and page captures -/
 
-/-- A map holds at `n` the number `n`, fits its type while no write reaches
-the table, whatever its entries hold, and does not fit with another number
-there. -/
+/-- A map holds at `n` the number `n` and fits its type whatever its entries
+hold. No other number can be put there, and with none there the map does not
+fit. -/
 def tableUntouched : Bool :=
   let entry := [Layout.slots, Sparse.index [97]]
   match (Owned.emptyMap 0).setAt entry (some (.agg false 1 (.full (.int 8 false 7) .nil))) with
   | some m => fitsTy cells "Map<u8>" m && m.at? [Layout.lengths, 3] == some (u 3) &&
-      ((m.setAt [Layout.lengths, 3] (some (u 4))).any fun bad => !fitsTy cells "Map<u8>" bad)
+      m.setAt [Layout.lengths, 3] (some (u 4)) == none &&
+      ((m.setAt [Layout.lengths, 3] none).any fun bad => !fitsTy cells "Map<u8>" bad)
   | none => false
 #guard tableUntouched
 

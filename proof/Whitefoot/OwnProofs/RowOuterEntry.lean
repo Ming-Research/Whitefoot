@@ -397,7 +397,7 @@ theorem length_stops {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {
     (len : RowEdit.lengthPlace tc s rt q = true) (a : StepR Ty) : RowEdit.parentFits tc s rt (.one q) a = false := by
   have untyped := RowEdit.wordPos_untyped (lengthPlace_word len)
   have none_ : RowEdit.storageAt tc s rt q = none := by simp [RowEdit.storageAt, untyped]
-  cases a <;> simp [RowEdit.parentFits, RowEdit.slotBase, untyped, none_]
+  cases a <;> simp [RowEdit.parentFits, RowEdit.slotBase, StepR.baseTy?, untyped, none_]
 
 /-- The checked steps of a formation select places under the places of the
 selection they start from, or the length of selected entries. -/

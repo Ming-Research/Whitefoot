@@ -118,8 +118,8 @@ theorem Tracks.away (h : Tracks u act a) {g : Holder Ty} (hg : g ∈ a.holders)
   refine ⟨fun q hq eq => no (Or.inl (Or.inl ⟨q, hq, eq⟩)), fun q hq eq => ?_⟩
   have hq' : q ∈ held.base.toList.map (·.toPlace) ++ held.selectors := hq
   rcases List.mem_append.mp hq' with hb | hk
-  · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hb
-    exact no (Or.inl (Or.inr ⟨b, Option.mem_toList.mp hb, eq⟩))
+  · obtain ⟨b, hm, rfl⟩ := List.mem_map.mp hb
+    exact no (Or.inl (Or.inr ⟨b, Option.mem_toList.mp hm, eq⟩))
   · exact no (Or.inr ⟨q, hk, eq⟩)
 
 /-! ## The root selected at formation -/

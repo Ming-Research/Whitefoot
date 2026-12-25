@@ -7527,6 +7527,7 @@ def selectionCells (shift : Nat) (words : Bool) : TypeCells T :=
     fields := fun t => if words && t == "Array<u64>" then ["u64", "u64", "u64"] else cells.fields t
     elem := fun t => if words && t == "Array<u64>" then none else cells.elem t
     handle := fun _ => false
+    keySet := fun _ => false
     segmented := fun _ => false }
 
 private theorem selectionCellsLawful (words : Bool) : LawfulCells (selectionCells 0 words) := by

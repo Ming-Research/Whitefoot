@@ -796,6 +796,7 @@ def table (moving : Bool) : TypeCells T :=
     elem := fun t => if t == "Segments<u64>" then some "u64" else cells.elem t
     subscript := fun _ => { reads := false, injective := true, slot := fun _ _ i => i }
     handle := fun _ => false
+    keySet := fun _ => false
     segmented := fun t => t == "Segments<u64>"
     segmentExtent := fun _ => extent moving }
 

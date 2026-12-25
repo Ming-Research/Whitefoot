@@ -168,8 +168,8 @@ private theorem Limits.roots {a : ActId} {x : String} {ts : List Place} {support
     (h : Limits a x ts support) : ExitFacts.rootsOf ts support (ExitFacts.accessible a) :=
   ⟨h.1.1, fun q hq => by
     rcases List.mem_append.mp hq with hb | hk
-    · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hb
-      exact h.1.2 b (Option.mem_toList.mp hb)
+    · obtain ⟨b, hm, rfl⟩ := List.mem_map.mp hb
+      exact h.1.2 b (Option.mem_toList.mp hm)
     · exact h.2.1 q hk⟩
 
 /-- Every reference the store holds is in a binding and selects places at
