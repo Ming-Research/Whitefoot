@@ -260,7 +260,7 @@ theorem release_known (h : Runner c env J T L n os o x st k) (b : Between c env 
     rw [stepStrand_pending hend (h.twin.strand.trans lookA) active room owesT] at raw
     exact ⟨nv, ev, raw, done⟩
   obtain ⟨_, _, getV, putV, _⟩ := PendingStep.releasedStep hstepV
-  have there := ReplayRelease.existsOfGet invV.bound getV
+  have there := StorePut.existsOfGet invV.bound getV
   refine ⟨⟨site, copies⟩, same_at h b mem first site copies ?_ loc ?_ apart (fun _ => agree), there, ⟨_, putV⟩, ?_⟩
   · intro act name root
     have live := ((PlaceFrame.exists_iff _ _).mp there).1
