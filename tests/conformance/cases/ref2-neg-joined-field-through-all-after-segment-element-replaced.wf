@@ -2,7 +2,7 @@ struct Cell {
   value: u64;
 }
 
-fn probe(s: &Segments<Cell>, other: &Cell, choose: Bool) -> result: u64 writes(s), reads(other) {
+fn probe(s: &Segments<Cell>, other: &Cell, choose: Bool) -> result: u64 reads(other), writes(s) {
   doc "REF-1, REF-2: one of the places kept may name lies below one^[0], which the assignment replaces.";
   if s^.len == 0_u64 {
     return 0_u64;
