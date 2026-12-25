@@ -35,6 +35,7 @@ mod apart_together;
 mod arithmetic_obligations;
 mod arrays;
 mod atomic_reads;
+mod binding_chains;
 mod boolean_composition;
 mod cells;
 mod checked_division;

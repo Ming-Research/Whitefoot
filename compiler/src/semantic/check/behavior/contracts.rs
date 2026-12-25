@@ -630,6 +630,7 @@ fn contract_effect_place(
                 CheckedEffectStep::Range { start, end } => PlaceStep::Range(CapturedRange {
                     start: contract_index(ordinal(*start)?),
                     end: contract_index(ordinal(*end)?),
+                    all: false,
                 }),
                 CheckedEffectStep::Part(part) => PlaceStep::Part(*part),
                 CheckedEffectStep::Measure(measure) => PlaceStep::Measure(*measure),

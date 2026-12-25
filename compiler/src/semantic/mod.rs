@@ -32,6 +32,7 @@ pub(crate) use places::{
 mod postcondition;
 mod range_facts;
 mod range_judgment;
+mod storage_depth;
 mod tree;
 
 #[cfg(test)]
