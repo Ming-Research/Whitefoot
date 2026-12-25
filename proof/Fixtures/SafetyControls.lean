@@ -875,14 +875,12 @@ theorem shared_startFormed : StartFormed sharedCells none (sharedStart 4) (share
     · intro x v mem
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
       exact ⟨by decide +kernel, by decide +kernel⟩
-    · intro i x get _ ty same c _
-      have one : c = () := rfl
-      subst one
+    · intro i x get _ ty same
       match i, get with
       | 0, get =>
         obtain rfl := Option.some.inj get
         obtain rfl := carriedType_byte same
-        exact decideStated_holds (by decide +kernel)
+        exact ⟨by decide +kernel, fun c _ => decideStated_holds (by cases c; decide +kernel)⟩
       | i + 1, get => simp [sharedStart] at get
 
 /-- A comparison that holds is decided true. -/
@@ -902,7 +900,7 @@ example : ¬ StartFormed sharedCells none (sharedStart 5) (sharedMeets 5) := by
     · cases names
   have meets : StatesMeet (σ := carryingSetting) carriedType #[] {} (sharedStart 5) objectTy := meets
   have same : carriedType (MT.owned (.int 8 false)) = some (objectTy 0) := congrArg some type.symm
-  exact absurd (holds_rel (meets 0 _ rfl rfl (MT.owned (.int 8 false)) same () List.mem_cons_self))
+  exact absurd (holds_rel ((meets 0 _ rfl rfl (MT.owned (.int 8 false)) same).2 () List.mem_cons_self))
     (by decide +kernel)
 
 /-- Every other condition admits it. -/
@@ -920,6 +918,19 @@ example : StartFormed sharedCells none (sharedStart 5) where
     · intro x v mem
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
       exact ⟨by decide +kernel, by decide +kernel⟩
+
+/-- Cells that take any scalar at any type, so the state of a shared `u8` may
+be a wider integer. The condition on the states still refuses it, for it is no
+value of the type an atomic statement reads it at (`OthersKeep.guarded`). -/
+def looseCells : TypeCells String := { sharedCells with scalar := fun _ _ => true }
+
+#guard startValue looseCells [] (fun _ => "u8") "u8" (.int 16 false 4)
+
+example : ¬ StatesMeet (σ := carryingSetting) carriedType #[] {}
+    { objects := [⟨.shared, 1, .int 16 false 4, releaseWalk looseCells "u8"⟩] } (fun _ => "u8") := by
+  intro meets
+  have typed := (meets 0 _ rfl rfl (MT.owned (.int 8 false)) rfl).1
+  exact absurd typed (by decide +kernel)
 
 /-! ## The map between the two views' types -/
 

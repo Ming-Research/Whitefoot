@@ -128,7 +128,7 @@ structure Reader where
   bodies : SourceProgram → OwnProgram BodyTy
   /-- Chapter 7's type for a type of the setting, both read from one program;
   `none` for one that is no type of a value. Of a state whose type no type of
-  the setting maps to, the trusted base states no invariant (`StatesMeet`);
+  the setting maps to, the trusted base states nothing in its terms (`StatesMeet`);
   that the map is right is a premise of its own (`TypesMatch`,
   `BindingsMatch`). -/
   ownType : (p : SourceProgram) → (setting p).Ty → Option BodyTy
@@ -433,16 +433,18 @@ structure StartFormed {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (entry : 
   kept : ∀ b, entry = some b → FrozenKept b start
   typed : ∃ callerTy objectTy, StartTyped tc entry start callerTy objectTy ∧ meets objectTy
 
-/-- The state of each shared object of the start meets every invariant its
-type carries [INV-2]: an atomic statement's block assumes them of the state it
-finds [SHARE-2] (`State.atomicEntry`), and each block that ran before owed
-them as it ended [REL-3]. Object `i` holds a value of type `objectTy i`, and
+/-- The state of each shared object of the start is a value of its type, as
+chapters 8, 10 and 11 read types, and meets every invariant the type carries
+[INV-2]: an atomic statement's block assumes both of the state it finds
+[SHARE-2] (`State.atomicEntry`), and each block that ran before owed the
+invariants as it ended [REL-3]. Object `i` holds a value of type `objectTy i`, and
 `ownType` gives chapter 7's type for a type of the setting. A frozen object's
 value gives no such fact: a call that passes a place of it owes them. -/
 def StatesMeet {σ : StateSetting} {Ty : Type} (ownType : σ.Ty → Option Ty) (history : σ.History) (store : Store)
     (start : EntryStart) (objectTy : Nat → Ty) : Prop :=
   ∀ (i : Nat) (x : StartObject), start.objects[i]? = some x → x.kind = .shared →
-    ∀ ty : σ.Ty, ownType ty = some (objectTy i) → InvariantsMet σ history store (.state ([], i)) x.value ty
+    ∀ ty : σ.Ty, ownType ty = some (objectTy i) →
+      typedHeld σ (.owned x.value) ty = true ∧ InvariantsMet σ history store (.state ([], i)) x.value ty
 
 /-- The entry's call passes each parameter's argument under its name, in
 order, and after them, for each reference parameter, the reference it passes,

@@ -31,6 +31,7 @@ use crate::semantic::model::{CheckedMeasure, CheckedType, ConstOperation, Derive
 mod clauses;
 mod combine;
 
+pub(super) use combine::ways_of;
 use combine::{alike, is, odd_cases};
 
 /// What one atom of a formed problem stands for.
@@ -496,6 +497,11 @@ impl<'s, 'f> Former<'s, 'f> {
     /// its type, a storage row's constant, or a variant's number.
     fn constant_of(&self, key: AtomKey) -> Option<Num> {
         constant_of(&*self.state, key)
+    }
+
+    /// Whether the problem has an atom for `value` already.
+    pub(crate) fn names(&self, value: ValueId) -> bool {
+        self.keys.contains_key(&(0, AtomKey::Value(value)))
     }
 
     /// What a key stands for in a literal: a constant's integer, since a

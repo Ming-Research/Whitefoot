@@ -7,7 +7,7 @@ import Whitefoot.StateTypes
 Chapters 8, 10 and 11 read a program's types from a setting (`StateSetting`),
 and chapter 7 reads them from type cells (`TypeCells`). A reader gives both,
 with a map from the first to the second (`Reader.ownType`). The trusted base
-states the invariants of the objects an execution starts with through that map
+states the types and the invariants of the objects an execution starts with through that map
 (`StatesMeet`), since the objects' types are chapter 7's (`StartTyped`), and an
 atomic statement assumes the invariants of the type the setting gives.
 `TypesMatch` and `BindingsMatch` say that the map is right, so that the two
