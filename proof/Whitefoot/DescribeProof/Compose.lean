@@ -309,7 +309,7 @@ theorem piecesDescribe : PiecesDescribe := by
   have formed_ := formed R src h.accepts h.reads
   have pieces : RaceFreeRuns (R.code src) env → ∀ m prior, DescribedSoFar (R := R) src env m prior →
       PiecesAt R src env m prior := fun free m prior so =>
-    { others := others R w permits src env h free m prior so
+    { others := others covered formed R w permits src env h free m prior so
       rows := rows covered formed others R w permits src env h free m prior so
       objects := objects covered formed others rows R w permits src env h free m prior so
       reads := reads covered formed R w permits src env h free m prior so
