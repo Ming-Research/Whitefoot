@@ -1,0 +1,49 @@
+name: tmp-macos-gate
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  logs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Read the failed macOS jobs of run 51782249534
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51782249534/jobs?per_page=100" > jobs.json
+          jq -r '.jobs[] | "\(.id) \(.conclusion) \(.started_at) \(.completed_at) \(.name)"' jobs.json
+          for id in $(jq -r '.jobs[] | select(.name | test("macos")) | select(.conclusion != "success") | .id' jobs.json); do
+            echo "=================== job $id"
+            jq -r ".jobs[] | select(.id == $id) | .name, (.steps[] | \"  \(.conclusion) \(.started_at) \(.completed_at) \(.name)\")" jobs.json
+            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > "$id.log"
+            wc -l "$id.log"
+            echo "--- failures"
+            grep -nE 'FAILED|panicked|^.{29}error|##\[error\]|test result:|running for over|Running |running [0-9]+ test|run-check|proof-check:|snapshot' "$id.log" | grep -vE '\.\.\. ok' | cut -c 1-400 | head -150
+            echo "--- slowest tests"
+            sed -nE 's/^[0-9TZ:.-]+ (test .* \.\.\. .*) <([0-9.]+)s>.*$/\2 \1/p' "$id.log" | sort -rn | head -40
+            echo "--- finished tests: $(grep -cE ' \.\.\. (ok|FAILED|ignored)' "$id.log")"
+            echo "--- last lines"
+            tail -n 60 "$id.log" | cut -c 1-300
+          done
+  timer:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the compiler and the program
+        run: |
+          sysctl -n hw.ncpu machdep.cpu.brand_string
+          clang --version | head -1
+          cargo build --manifest-path compiler/Cargo.toml --profile gate --bin whitefootc --locked
+          compiler/target/gate/whitefootc tests/programs/lone_timer_writer.wf -o "$RUNNER_TEMP/lone"
+      - name: Run it as the test does
+        run: |
+          for concurrency in 1 3 8; do
+            for drivers in 1 2; do
+              python3 -I research/investigations/macos-gate/lone-timer.py "$RUNNER_TEMP/lone" 300 "$concurrency" "$drivers"
+            done
+          done
