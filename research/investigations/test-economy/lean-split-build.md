@@ -153,15 +153,17 @@ each 100 s of the estimate plus 30 s.
 
 - A part of a build from nothing is estimated at about 640 s, so it stops at
   1,942 s; its job may take 60 minutes.
-- The last job may have to build everything. At about 1,590 s it stops at 4,269 s;
-  the job may take 90 minutes.
+- The last job may have to build everything. At an estimate of 1,590 s, the time
+  of the build from nothing above, it stops at 4,269 s; the job may take 90
+  minutes.
 - With 10 minutes for the choice and 5 for the results, the four jobs may take
   165 minutes one after another. The engine waits 170 for each full workflow.
 
 To keep the wait at 100 minutes, the part and the last job would have had 40 to
-50 minutes each. Budgets of wide rebuilds had reached 2,850 s
-([proof-build-cache.md](proof-build-cache.md)), so such a build stops only at
-3,150 s, about 52 minutes.
+50 minutes each. On the slowest CPU models a rebuild of the whole model, then
+estimated at 1,133 s, has a budget of 2,850 s
+([proof-build-cache.md](proof-build-cache.md)), so it stops only at 3,150 s,
+about 52 minutes.
 
 ## Room
 
