@@ -75,8 +75,6 @@ theorem step_of (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env 
     Step R m m' s st f callers store evs v d (f.origin, (m.counts f.origin).creations) n := by
   have sid : st.id = s := ExitOthers.strand_id hfrom.2.2.1
   have reach := hfrom.1
-  have next : Reaches R.code R.env (Machine.start R.code) m' :=
-    Reaches.tail (s := StepSource.strand s) reach.2.2.1 hfrom.2.2.2.1
   obtain ⟨mc, e, hmc, he⟩ := create_machine hfrom run.2.2.2.1 run.2.2.2.2.1 hfr hres
   have straight : st.redirect = [] := (exitStackOrigins C P Ty R m s st reach run.2.1 hfrom.2.2.1).1
   rw [Strand.reached_nil straight, Machine.afterRow_counts, sid] at hmc
@@ -88,7 +86,7 @@ theorem step_of (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env 
     unfold Machine.strand?
     rw [create_strands hmc]
     exact (ExitOthers.afterRow_strand? m s store evs s).trans hfrom.2.2.1
-  refine ⟨⟨reach.1, reach.2.1, next, reach.2.2.2⟩, ?_, ?_, ?_, ?_⟩
+  refine ⟨hfrom.next_reached, ?_, ?_, ?_, ?_⟩
   · rw [he]
     change mc.ended = none
     rw [create_ended hmc]

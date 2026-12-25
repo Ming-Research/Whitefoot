@@ -228,7 +228,7 @@ theorem siteChecks_site {fits : StrandId → Nat → SiteView Q → Nat → Bool
       | certified l => simp [hsv] at hplaced
 
 /-- What `siteChecks` says of a waiting step: every member its strand
-executes for has a view that may wait. -/
+executes for has a view that contains a waiting step. -/
 theorem siteChecks_waits {fits : StrandId → Nat → SiteView Q → Nat → Bool} {J : Judges Q} {S : SitesOf Q}
     {c : C} {m : Machine P} (h : siteChecks fits J S c m = true) {st : Strand P} (hst : st ∈ m.strands)
     {f : Frame P} {callers : List (Frame P)} (hmode : st.mode = .run) (hp : st.pending = [])

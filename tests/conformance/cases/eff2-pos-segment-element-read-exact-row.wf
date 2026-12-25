@@ -1,0 +1,22 @@
+fn touch(s: &Segments<u64>, i: u64, j: u64) -> result: u64 reads(s[i][j]) contract {
+  requires i < s^.len;
+  requires j < s^[i].len;
+} {
+  return s^[i][j];
+}
+
+fn ignore(part: &[u64]) -> result: unit pure {
+  return unit;
+}
+
+fn slice(rows: &Segments<Array<u64, 4>>, i: u64, j: u64) -> result: unit pure contract {
+  requires i < rows^.len;
+  requires j < rows^[i].len;
+} {
+  ignore(part: &rows^[i][j][0_u64..2_u64]);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

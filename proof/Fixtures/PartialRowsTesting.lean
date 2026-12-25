@@ -130,7 +130,7 @@ def boundary (x : Site) (n : Nat) (s : Store) (acc : List RowEvent) : Bool :=
       | some ts => h.targets.any fun l =>
         let w : RowSelection T := { held := v, targets := ts, loc := l }
         selectedIn cells x.val s trace rt b act (rowEntryTargets entry b act j) h w &&
-          v.qualified cells s rt b h.name && l.knownTyped cells x.val s rt act && selectorRootsLive s v
+          v.qualified cells s rt b h && l.knownTyped cells x.val s rt act && selectorRootsLive s v
       | none => false
     | none => false
   liveFit cells s b act [] a && entryTargetsFit cells s b act [] && opened && held
@@ -143,7 +143,7 @@ def broken (x : Site) (premise : Bool) (row : Row Pt) : List String :=
   let here := s!"function {x.frame.point.1} node {x.frame.point.2}"
   let bounds := if x.node.transfers then [] else
     (List.range x.node.evs.length).filterMap fun n =>
-      let k := (nodeAccesses x.ctx x.input (x.node.evs.take n)).length
+      let k := (nodeAccesses (keyWidths x.val) x.ctx x.input (x.node.evs.take n)).length
       match cs[k]? with
       | some (_, s, acc) =>
         if (!premise || x.accepts row cs k) && !x.boundary n s acc then some s!"{here}: boundary {n}" else none

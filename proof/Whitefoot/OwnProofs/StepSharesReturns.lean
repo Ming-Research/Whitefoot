@@ -300,12 +300,12 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
   obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of reach run hres
   obtain ⟨⟨z0, q0, last⟩, short⟩ := ret_last (c := ctxAt R.tc (R.pr fn) b j) at'.control
   have ordinary := ordinary_of reach at' fun callee i eq => by rw [last] at eq; cases eq
-  have after := after_row reach hfrom.2.2.2.2.2 run hfr hres at' ordinary
+  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
     (at'.unbegun fun _ _ _ eq => by cases eq)
   have noBegin : ∀ y p q, Ev.atomicBegin y p q ∉ node.evs := by
     intro y p q begins
     have only : node.evs = [Ev.atomicBegin y p q] :=
-      (contextOf reach hfrom.2.2.2.2.2 run hfr hres at' ordinary).toRowRun.atomic_only begins
+      (contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary).toRowRun.atomic_only begins
     rw [only] at last
     cases last
   obtain ⟨m1, e, step, rfl⟩ := rowStep_of_stepFrom hfrom hp hm hfr hres
@@ -379,7 +379,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
         rw [hfr]
         exact ha
       have waits := suspendedFramesAgree C P Ty R m s st f (g :: rest) store evs (.ret r) reach run hfr agree.1
-        agree.2 hfrom.2.2.2.2.2 hres
+        agree.2 hfrom.2.2.2.2.2.1 hres
       have pending := waits
       simp only [Realized.SuspendedAgree] at pending
       obtain ⟨_, _, ⟨_, ready⟩, _⟩ := pending
@@ -402,7 +402,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
         cases ref
       refine ⟨put_ranges wf put, fun h hh => ?_⟩
       have law : LawfulCells R.tc := by
-        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
+        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := reach.1
         exact law
       obtain ⟨⟨i, k, c, x, _, point, body, state, _⟩, _⟩ := keeps h hh
       refine (keeps h hh).put reach law wf put (fun y eq => by cases eq; rfl) fixed typed types ?_ ?_ ?_ (idle h hh)
@@ -453,7 +453,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
             rw [same] at lt
             exact Nat.lt_irrefl _ lt
           rw [bindings h hh] at root
-          exact SavedKeys.callers_clear reach hfrom.2.2.2.2.2 live hs hfr h hh key
+          exact SavedKeys.callers_clear reach hfrom.2.2.2.2.2.1 live hs hfr h hh key
             ⟨i', k', c', x', z, held, point', body', state', hz, valid,
               SavedKeys.RefsFrom.row reach run hres ne _ held ts root targets, hk⟩ d saved
         · rw [idle h hh n held root] at targets

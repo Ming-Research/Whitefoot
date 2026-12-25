@@ -564,7 +564,7 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
     intro a r code t evs ctl y h _
     exact ((h.store t).emit y _ (quiet (StepWalk.quietRows evs))).claims _
   set := fun h _ _ owes _ _ _ _ => h.set owes
-  emit := fun h q => h.emit _ _ (quiet (EvKind.endsLife_of_touches q))
+  emit := fun h q _ => h.emit _ _ (quiet (EvKind.endsLife_of_touches q))
   ended := fun h => h.finish _
   drop := fun h _ => h.dropActivation _
   write := fun h ok => h.write ok
@@ -732,6 +732,7 @@ theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c env J V d
   stayLocal := localRows path.2 h.stayLocal
   counted := fun n hp => h.counted n (through path.2 hp)
   firstFrame := fun n x f fs t evs ctl y k hp => h.firstFrame n x f fs t evs ctl y k (through path.2 hp)
+  names := fun n y step => h.names n y (taken path.2 step)
 
 end MemberRestriction
 
@@ -751,6 +752,12 @@ theorem prefix_of_reaches {C P : Type} [Code C P] {c : C} {env : Env} {m n : Mac
   (((initial c).path start).current.path path).trace
 
 open MemberRestriction in
+/-- A machine keeps the members its execution began. -/
+theorem members_of_reaches {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
+    (start : Reaches c env (Machine.start c) m) (path : Reaches c env m n) : m.members ⊆ n.members :=
+  (((initial c).path start).current.path path).members
+
+open MemberRestriction in
 theorem memberFactsRestrict : MemberFactsRestrict := by
   intro C P Q _ c env J V den T m facts u path
   refine {
@@ -766,7 +773,6 @@ theorem memberFactsRestrict : MemberFactsRestrict := by
       obtain ⟨law, held, typed⟩ := facts.lawful n x f fs t evs entries cells pt cl
         (through path.2 hp) mem run pending frame row listed
       exact ⟨law, held, fun w st ids hw => typed w st ids (through path.2 hw)⟩
-    names := fun n y step => facts.names n y (taken path.2 step)
     sites := ?_
     resources := fun n hp => facts.resources n (through path.2 hp)
     soloHandles := fun y k start ⟨before, s, reached, step, rest, born⟩ =>

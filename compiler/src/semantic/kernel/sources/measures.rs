@@ -58,8 +58,9 @@ fn constant_facts(state: &mut State<'_>, value: ValueId) -> Vec<Fact> {
 }
 
 /// [MSR-1] a measure read of the place's first `keep` steps: the constant
-/// its cell fixes. A window's length at most its capacity holds of every
-/// read of a length, and the derivation gives it where it reads one.
+/// its cell fixes. What its cell states of it beside another measure of the
+/// value holds of every read of the measure, and the derivation gives it
+/// where it reads one (`Former::measured`).
 fn measure_facts(
     state: &mut State<'_>,
     point: Point,
@@ -108,7 +109,7 @@ pub(crate) fn stored(
 /// The length of a reference formed at `point` into `result`, a value of the
 /// reference [REF-4]: a range's is `hi - lo`, once both its formation
 /// records are proved; an entries view's over a key set is the set's
-/// [SHARE-2].
+/// [PRE-1].
 pub(crate) fn borrow(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,

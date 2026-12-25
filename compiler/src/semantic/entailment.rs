@@ -29,7 +29,7 @@ mod state;
 mod term;
 mod work;
 
-pub(crate) use flow::{computed_integer_image, matching_requirement, operation_facts};
+pub(crate) use flow::{computed_integer_image, matching_requirement, operation_facts, separation_form};
 
 pub(crate) use state::DerivationId;
 #[cfg(test)]
@@ -147,6 +147,9 @@ pub(crate) struct EntailmentCallee {
     /// The prelude storage row this callee is [OP-10, OP-11], whose Result
     /// value cell the state reads in place of the declared row.
     pub(crate) storage_row: Option<super::kernel::state::StorageRow>,
+    /// What the draft says of this callee's result beyond its contract, where
+    /// it is a prelude function it says so of [OP-13, STATE-2].
+    pub(crate) given_result: Option<super::kernel::state::GivenResult>,
     pub(crate) parameter_declarations: Vec<crate::DeclarationId>,
     pub(crate) parameter_modes: Vec<CheckedMode>,
     /// Each parameter's type, or its referent's.
@@ -169,17 +172,18 @@ pub(crate) struct EntailmentCallee {
 
 impl EntailmentCallee {
     /// The callee row of one signature, and the prelude storage row its name
-    /// and declaration select, which `is_prelude` decides only for the name
-    /// of a storage row.
+    /// and declaration select, or what the draft gives of its result, which
+    /// `is_prelude` decides only for the name of such a callee.
     pub(crate) fn of_signature<Failure>(
         parameters: impl Iterator<Item = (crate::DeclarationId, CheckedMode, CheckedType)>,
         writes: &[super::model::CheckedStatePath],
         exhibited: Option<&[super::model::CheckedStatePath]>,
         name: &str,
-        is_prelude: impl FnOnce() -> Result<bool, Failure>,
+        is_prelude: impl Fn() -> Result<bool, Failure>,
     ) -> Result<Self, Failure> {
         let mut callee = Self::from_signature(parameters, writes, exhibited);
-        callee.storage_row = super::kernel::state::StorageRow::of(name, is_prelude)?;
+        callee.storage_row = super::kernel::state::StorageRow::of(name, &is_prelude)?;
+        callee.given_result = super::kernel::state::GivenResult::of(name, &is_prelude)?;
         Ok(callee)
     }
 
@@ -235,6 +239,7 @@ impl EntailmentCallee {
             range_boundary: false,
             range_requirements: false,
             storage_row: None,
+            given_result: None,
             parameter_reads: None,
             parameter_exhibited_writes: exhibited.map(rooted),
             parameter_declarations: parameters

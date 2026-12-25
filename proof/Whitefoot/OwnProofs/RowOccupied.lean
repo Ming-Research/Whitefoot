@@ -106,7 +106,7 @@ theorem formed_ready {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} {name : String} {p
       have nq : namesPart q = false := by
         cases he : namesPart q with
         | false => rfl
-        | true => simp [accessRejection, he] at check
+        | true => simp [accessRejection, placeRejection, he] at check
       refine ⟨⟨?_, ?_⟩, ?_⟩
       · intro x hx
         apply read.1 x

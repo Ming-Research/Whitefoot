@@ -235,6 +235,7 @@ fn answers(posed: &Posed, trial: Trial) -> Vec<String> {
             Slot::Unanswered => "unanswered".to_owned(),
             Slot::Other => "other".to_owned(),
             Slot::Certified => "certified".to_owned(),
+            Slot::Unowed => "not owed".to_owned(),
             Slot::One(answer) => kind(&answer.outcome),
             Slot::Exits(exits) => exits
                 .iter()

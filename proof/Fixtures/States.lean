@@ -608,6 +608,18 @@ def vOn : SValuation := witness aOn [("entry x", u 8), ("entry y", u 3)]
 def aOff : ArrivalAt stSetting := arrive [("x", o 10), ("y", o 9)] [("J", 1)]
 def vOff : SValuation := witness aOff [("entry x", u 10), ("entry y", u 9)]
 
+/-- The two atoms of each state form that the comparisons `x <= y` of `rels`
+give over places with these fork and joined values. -/
+def formsOver (rels places : List (String × String)) : List (String × String) :=
+  let fork : St := rels.foldl (fun st r => st.addFact (r.1 ++ r.2) [] (.rel (.cmp .le (n r.1) (n r.2))) .entry) {}
+  (stateForms stSetting fork (places.map fun p => { x0 := some p.1, v := p.2, ends := [] }) []).filterMap fun f =>
+    match f.F.terms with
+    | [(.name x, 1), (.name y, -1)] => some (x, y)
+    | _ => none
+
+/-- The fork with `y` written last. -/
+def yLast : St := atFork.applyAll [.write "y" [] (.value "vx") "y1"]
+
 /-- A join that records `x <= 9`. -/
 def wrong : St := joined.addFact "tight" [] (.rel (.cmp .le (n "J x value") (lit 9))) .join
 
@@ -616,6 +628,11 @@ def wrong : St := joined.addFact "tight" [] (.rel (.cmp .le (n "J x value") (lit
 #guard joined.carried.length == 1
 #guard (stateForms stSetting joined nextPlaces []).any fun f => f.const == 10 && f.sources.length == 1
 #guard (stateForms stSetting joined nextPlaces []).all fun f => f.const != 10 || f.sources.length == 1
+#guard formsOver [("a", "b")] [("a", "A1"), ("a", "A2"), ("b", "B1"), ("b", "B2")] ==
+  [("A1", "B1"), ("A1", "b"), ("A2", "B1"), ("A2", "b"), ("A1", "B1"), ("a", "B1"), ("A1", "B2"), ("a", "B2")]
+#guard formsOver [("a", "b")] [("a", "A1"), ("c", "C1")] == [("A1", "b"), ("A1", "b")]
+#guard (declaredOrder onEdge onEdge.roots).map (·.1) == ["x", "y"] && onEdge.roots.map (·.1) == ["x", "y"]
+#guard (declaredOrder yLast yLast.roots).map (·.1) == ["x", "y"] && yLast.roots.map (·.1) == ["y", "x"]
 #guard covered joined aOn vOn
 #guard covered joined aOff vOff
 #guard factFails wrong aOff vOff

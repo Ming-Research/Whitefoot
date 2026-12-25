@@ -12,7 +12,7 @@ later one of an ordinary event, or a transfer's. The first is defined given
 what the store holds before the event (`RowPart.first_at_boundary`). The four
 statements of `OwnProofs/RowPart.lean` give the rest, and a guard's reads, so
 together they give `RowStopsExcluded` (`rowStopsExcluded_of`). The transfer's
-is proved (`transferAccessesDefined`).
+(`transferAccessesDefined`) and the guard's (`guardReadsDefined`) are proved.
 -/
 
 namespace Kernel
@@ -38,15 +38,15 @@ theorem part_goes (boundaries : PartBoundariesHold) (later : LaterAccessesDefine
     | outside why => simpa only [Row.StartsDefined, starts] using d.outside starts
     | access acc value =>
       obtain ⟨_, sa, index, _⟩ := d.next starts
-      obtain ⟨pre, e, post, left, right, split, inside, count⟩ := nodeAccesses_at d.context d.node.evs 0 d.input _ _ index
+      obtain ⟨pre, e, post, left, right, split, inside, count⟩ := nodeAccesses_at d.widths d.context d.node.evs 0 d.input _ _ index
       rw [Nat.zero_add] at inside
-      change d.made = (nodeAccesses d.context d.input pre).length + left.length at count
+      change d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length at count
       cases left with
       | nil =>
         have at_ : d.At pre := ⟨⟨_, split.symm⟩, by simpa using count⟩
         refine d.first_at_boundary transfers named kind split at_ ?_ (hold pre e post split _ _ _ d.path at_)
         intro none_
-        rw [show evAccesses d.context (d.after pre) pre.length e = _ from inside] at none_
+        rw [show evAccesses d.widths d.context (d.after pre) pre.length e = _ from inside] at none_
         cases none_
       | cons x left =>
         refine later C P Ty d pre post e transfers named states kind hold split ?_ ?_

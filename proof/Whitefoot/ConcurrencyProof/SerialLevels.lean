@@ -12,7 +12,10 @@ under either.
 
 `LevelRelated` relates a machine `m` of a serial execution at `below L` to one
 `n` at `below (L + 1)`: `m` is `n` with each differing site put back on its
-starter's stack (`Machine.lower`). Between adjacent levels seven statements,
+starter's stack (`LevelSite.lower`), each from `n` itself. The step of a
+source of `n` is matched by the step of one source of `m` (`StepSource.under`):
+a member of a differing site runs on its starter's strand there. Between
+adjacent levels seven statements,
 one in each of the files `SerialRows`, `SerialCalls`, `SerialPending`,
 `SerialLaunch`, `SerialJoin`, `SerialOthers` and `SerialBack`, say that the
 steps of either side match the other's.
@@ -76,9 +79,7 @@ activations are those of `varied`. -/
 def LevelSite.inPlace (o : LevelSite P) (z : Strand P) (s : Store) : Store :=
   let cells := (List.range o.site.cells.length).zip o.site.cells
   let s := cells.foldl (fun s (i, cl) =>
-    match o.varied.store.get? (copyPlace (z.id, 0) i) with
-    | some h => (s.put (o.site.starter.reached cl.cell) (some h)).getD s
-    | none => s) s
+    (s.put (o.site.starter.reached cl.cell) (o.varied.store.get? (copyPlace (z.id, 0) i))).getD s) s
   let isCopy : Root → Bool
     | .binding (y, 0) name => o.ids.contains y && name.startsWith copyPrefix
     | _ => false
@@ -111,14 +112,21 @@ def LevelSite.lower (o : LevelSite P) (n : Machine P) : Option (Machine P) :=
       some ({ r with store := o.inPlace z r.store }.setStrand st')
   | _, _ => none
 
-/-- `n` with each site of `os` put back on its starter's stack (`LevelSite.lower`) and the
-members of every site that an origin of length `L` reached executed in order:
-no strands, and no site of theirs taken. -/
-def Machine.lower (n : Machine P) (L : Nat) (os : List (LevelSite P)) : Option (Machine P) :=
-  (os.foldlM (fun r (o : LevelSite P) => o.lower r) n).map fun r =>
-    { r with
-      strands := r.strands.filter fun st => !n.levelMember L st.id
-      members := r.members.map fun (y, k) => (y, { k with taken := k.taken && k.origin.length != L }) }
+/-- `n` with each site of `os` put back by itself: one machine for each. -/
+def Machine.lowered (n : Machine P) (os : List (LevelSite P)) : List (Machine P) :=
+  os.filterMap (·.lower n)
+
+/-- `v` is what `base` becomes where each of `parts` changes it by itself:
+`base` where none does, and what a part made of it where that part does. Two
+parts that change it differently leave no such `v`. -/
+def Merged {α : Type} (base : α) (parts : List α) (v : α) : Prop :=
+  ((∀ x ∈ parts, x = base) → v = base) ∧ ∀ x ∈ parts, x ≠ base → v = x
+
+theorem Merged.nil {α : Type} {base : α} : Merged base [] base :=
+  ⟨fun _ => rfl, fun _ h => by cases h⟩
+
+/-- What a strand's record holds but the number of steps it took. -/
+def Strand.bare (st : Strand P) : Strand P := { st with steps := 0 }
 
 /-- What the machines of two adjacent levels share whatever sites are open: the
 objects and their walks, what each origin has used, the history, the end, and
@@ -132,15 +140,21 @@ structure Machine.LevelShared (m n : Machine P) : Prop where
   taken : m.shared = n.shared ∧ m.hostDone = n.hostDone ∧ m.ends = n.ends
   record : m.record = n.record
 
-/-- `m` holds what `r`, a machine of the level above with its sites put back
-(`Machine.lower`), holds: the store, the activations, the members, and each
-strand's record but the number of steps it took. -/
-structure Machine.LevelHolds (m r : Machine P) : Prop where
-  store : SameStore m.store r.store
-  acts : ∀ a, a ∈ m.store.acts ↔ a ∈ r.store.acts
-  strands : ∀ s, (m.strand? s).map (fun st => { st with steps := 0 }) =
-    (r.strand? s).map fun st => { st with steps := 0 }
-  members : ∀ x, x ∈ m.members ↔ x ∈ r.members
+/-- `m` holds what `n`, a machine of the level above, holds with each of its
+sites put back (`rs`, `Machine.lowered`), and has the members of every site
+that an origin of length `L` reached executed in order: no strands, and no
+site of theirs taken. Each root, activation and strand is `n`'s but where a
+site put back changes it. -/
+structure Machine.LevelHolds (L : Nat) (m n : Machine P) (rs : List (Machine P)) : Prop where
+  store : ∀ r, Merged (n.store.root? r) (rs.map (·.store.root? r)) (m.store.root? r)
+  acts : ∀ a, Merged (decide (a ∈ n.store.acts)) (rs.map fun r => decide (a ∈ r.store.acts))
+    (decide (a ∈ m.store.acts))
+  gone : ∀ s, n.levelMember L s = true → m.strand? s = none
+  strands : ∀ s, n.levelMember L s = false →
+    Merged ((n.strand? s).map Strand.bare) (rs.map fun r => (r.strand? s).map Strand.bare)
+      ((m.strand? s).map Strand.bare)
+  members : ∀ x, x ∈ m.members ↔
+    x ∈ n.members.map fun (y, k) => (y, { k with taken := k.taken && k.origin.length != L })
 
 section
 variable [Code C P]
@@ -149,7 +163,9 @@ variable [Code C P]
 starter waits at its join. The member that takes the steps is at the position
 `actual` of its run alone from the launch, and `varied` is the same position
 of its run from copies that hold what the reduced cells hold: the pair of
-runs `MemberSite.Contributions` compares. -/
+runs `MemberSite.Contributions` compares. What each copy holds there, nothing
+included, can be put into its cell: a copy is a whole binding and may hold a
+reference, while a cell may be a part of a value, which holds none. -/
 structure LevelSite.Open (c : C) (env : Env) (T : Place → Owned → Prop) (o : LevelSite P)
     (n : Machine P) : Prop where
   launch : o.site.Occurs c env n
@@ -164,7 +180,9 @@ structure LevelSite.Open (c : C) (env : Env) (T : Place → Owned → Prop) (o :
       (∀ i cl, o.site.cells[i]? = some cl →
         copies.get? (copyPlace (z.id, 0) i) = r.store.get? (o.site.starter.reached cl.cell)) ∧
       StepsAlone c env.solo z.id (fun _ => True) { o.site.start with store := copies } o.varied ∧
-      o.varied.strand? z.id = o.actual.strand? z.id ∧ o.varied.trace = o.actual.trace
+      o.varied.strand? z.id = o.actual.strand? z.id ∧ o.varied.trace = o.actual.trace ∧
+      ∀ i cl, o.site.cells[i]? = some cl →
+        (r.store.put (o.site.starter.reached cl.cell) (o.varied.store.get? (copyPlace (z.id, 0) i))).isSome = true
 
 /-- `m`, at the level `L`, is `n`, at the level above, with the differing
 sites that have members and whose starters still wait put back on their
@@ -176,7 +194,7 @@ def LevelRelated (c : C) (env : Env) (T : Place → Owned → Prop) (L : Nat) (m
     (∀ o ∈ os, o.site.frame.origin.length = L ∧ o.Open c (env.below (L + 1)) T n) ∧
     (∀ st ∈ n.strands, ∀ z, n.levelMember L z = true → st.mode.joins z = true →
       ∃ o ∈ os, o.site.starter.id = st.id) ∧
-    ∃ r, n.lower L os = some r ∧ Machine.LevelHolds m r
+    (∀ o ∈ os, (o.lower n).isSome = true) ∧ Machine.LevelHolds L m n (n.lowered os)
 
 /-- Two serial executions from the start, one at each of two adjacent levels,
 that reached related machines. -/
@@ -242,16 +260,31 @@ def serialKind (c : C) (m : Machine P) : StepSource → SerialKind
       | .host _ _ _ _ _, _ => .others
       | .atomic _ _ _ _, _ => .rows
 
-/-- A serial step of `n`'s execution of kind `kind` is matched by one serial
-step of `m`'s, after which the machines are related. -/
+/-- The source at the level below that takes the step of `s`: a member of a
+site that differs runs on its starter's strand, every other source is its
+own. -/
+def StepSource.under (L : Nat) (n : Machine P) : StepSource → StepSource
+  | .strand z =>
+    if n.levelMember L z then .strand (((n.strand? z).map (·.starter)).getD z) else .strand z
+  | s => s
+
+/-- A serial step of `n`'s execution of kind `kind` is matched by the serial
+step of the source below (`StepSource.under`), after which the machines are
+related. And a member of a differing site that is not late takes the same
+ordered effects as its starter below, whether or not the inputs give it its
+turn: so the inputs give the one its turn where they give it to the other. -/
 def SerialStepsMatch (kind : SerialKind) : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
-    (T : Place → Owned → Prop) (L : Nat) (m n n' : Machine P) (s : StepSource),
+    (T : Place → Owned → Prop) (L : Nat) (m n : Machine P),
     ChoiceFaithful (P := P) c env J T → LevelPair c env T L m n →
-    ¬ AfterIncomplete n (n.originOf s.concerns) → serialKind c n s = kind →
-    stepAt c (env.below (L + 1)) n s = some n' →
-    ∃ (s' : StepSource) (m' : Machine P), ¬ AfterIncomplete m (m.originOf s'.concerns) ∧
-      stepAt c (env.below L) m s' = some m' ∧ LevelRelated c env T L m' n'
+    (∀ (s : StepSource) (n' : Machine P), ¬ AfterIncomplete n (n.originOf s.concerns) →
+      serialKind c n s = kind → stepAt c (env.below (L + 1)) n s = some n' →
+      ¬ AfterIncomplete m (m.originOf (s.under L n).concerns) ∧
+        ∃ m', stepAt c (env.below L) m (s.under L n) = some m' ∧ LevelRelated c env T L m' n') ∧
+    ∀ (z : StrandId) (n' : Machine P) (e : List Effect), n.levelMember L z = true →
+      ¬ AfterIncomplete n (n.originOf z) → serialKind c n (.strand z) = kind →
+      stepStrand c (env.below (L + 1)) n z = .next n' e →
+      ∃ m', stepStrand c (env.below L) m (StepSource.under L n (.strand z)).concerns = .next m' e
 
 end
 

@@ -23,6 +23,7 @@ use crate::semantic::kernel::state::accesses::{Access, AccessKind};
 use crate::semantic::kernel::state::compare::{Meet, Overlap, compare, position};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording, exercise};
+use crate::semantic::kernel::state::sides::Through;
 use crate::semantic::kernel::state::values::{Condition, Node, Step, TargetPart, ValueId};
 use crate::semantic::kernel::state::{Point, State, truth_tag};
 use crate::semantic::model::{BindingId, CheckedFunction, CheckedMeasure, CheckedNominalKind, CheckedStatement, CheckedType};
@@ -34,6 +35,7 @@ use crate::semantic::places::{
 
 mod moved_elements;
 mod row_sequences;
+mod segments;
 
 use super::with_semantics;
 
@@ -814,7 +816,7 @@ fn unknown_steps_overlap_all_but_what_a_prefix_or_a_suffix_separates() {
     assert_eq!(compare(&[Step::Field(0)], &below(0, one, 0)), certain(Meet::Prefix));
     assert_eq!(compare(&below(0, one, 0), &[Step::Field(0)]), certain(Meet::Below(1)));
     assert_eq!(
-        position(Step::Tail(one), Step::Tail(one), &|_| false, |_, _| Err("no condition is asked")),
+        position(Step::Tail(one), Step::Tail(one), [None, None], &|_| false, |_, _| Err("no condition is asked")),
         Ok(Position::Meet {
             surely: false,
             on: false,
@@ -993,9 +995,18 @@ fn a_call_reads_and_writes_the_substituted_paths_of_its_row() {
     with_state_of(items, "calls", |kept, state| {
         let s = root(&kept.form, storage(let_binding(&kept.function, 2)));
         let t = root(&kept.form, storage(let_binding(&kept.function, 3)));
-        let (point, _) = instructions(&kept.form)
+        let (point, through) = instructions(&kept.form)
             .into_iter()
-            .find(|(_, instruction)| matches!(instruction, IrAnalysisInstruction::Call { .. }))
+            .find_map(|(point, instruction)| match instruction {
+                IrAnalysisInstruction::Call { call, .. } => Some((
+                    point,
+                    call.arguments
+                        .iter()
+                        .map(|argument| Through::Value(argument.value))
+                        .collect::<Vec<_>>(),
+                )),
+                _ => None,
+            })
             .expect("the call of carry");
         let accesses = state.accesses(point).expect("the call's accesses");
         assert_eq!(
@@ -1005,11 +1016,13 @@ fn a_call_reads_and_writes_the_substituted_paths_of_its_row() {
                     kind: AccessKind::Read,
                     place: state.accessed(s, &[Step::Field(1)]),
                     argument: Some(0),
+                    through: through[0],
                 },
                 Access {
                     kind: AccessKind::Write,
                     place: state.accessed(t, &[Step::Field(0)]),
                     argument: Some(1),
+                    through: through[1],
                 },
             ],
             "carry(from: &s, to: &t) reads s.b and writes t.a"
@@ -1494,6 +1507,7 @@ fn active_step(step: Step) -> PlaceStep {
         Step::Deref => PlaceStep::Deref,
         // The active judgment subscripts a shared map as any other place.
         Step::Index(index) | Step::Key(index) => PlaceStep::Index(captured(index)),
+        Step::Entries(selection) => PlaceStep::Entries(captured(selection)),
         Step::Page(index) => PlaceStep::Page(captured(index)),
         Step::Range { start, end } => PlaceStep::Range(captured_range(start, end)),
         Step::Part { part, .. } => PlaceStep::Part(part),
@@ -1539,10 +1553,10 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
             let overlaps = places_overlap(&oracle, &left, &right);
             let asked = oracle.asked.into_inner();
             let pair = format!("{read:?} beside {written:?}: {mine:?}, active {overlaps} asking {asked:?}");
-            // A key is no integer: where the paths first differ at a key, no
-            // condition relates them, whatever the active judgment asks.
+            // A key and a key set are no integers: where the paths first differ
+            // at one, no condition relates them, whatever the active judgment asks.
             if let Some((left, right)) = read.iter().zip(written).find(|(left, right)| left != right)
-                && (matches!(left, Step::Key(_)) || matches!(right, Step::Key(_)))
+                && (matches!(left, Step::Key(_) | Step::Entries(_)) || matches!(right, Step::Key(_) | Step::Entries(_)))
             {
                 assert!(
                     matches!(mine, Overlap::Possible),
@@ -1617,6 +1631,8 @@ fn compare_agrees_with_the_active_overlap_judgment() {
         Step::Range { start: c, end: d },
         Step::Key(a),
         Step::Key(b),
+        Step::Entries(a),
+        Step::Entries(b),
     ];
     steps.extend(measures.map(Step::Measure));
     let mut shared = steps
@@ -1636,9 +1652,9 @@ fn compare_agrees_with_the_active_overlap_judgment() {
         vec![Step::Field(0), Step::Index(a)],
         vec![Step::Field(0), Step::Index(b)],
         vec![Step::Field(1), Step::Index(a)],
-        vec![Step::Key(a), Step::Index(c)],
-        vec![Step::Key(b), Step::Index(c)],
-        vec![Step::Key(a), Step::Index(d)],
+        vec![Step::Entries(a), Step::Index(c)],
+        vec![Step::Entries(b), Step::Index(c)],
+        vec![Step::Entries(a), Step::Index(d)],
     ]);
     let mut unshared = steps.iter().map(|step| vec![*step]).collect::<Vec<_>>();
     unshared.extend(parts.map(|part| vec![Step::Part { part, length: None }]));
@@ -1687,6 +1703,29 @@ fn a_page_step_against_an_index_renews_the_element() {
         let after = bound(kept, state, 2);
         assert_ne!(before, after);
         assert!(is_fresh(state, after), "p.inner[i]: {:?}", state.node(after));
+    });
+}
+
+/// [OWN-7, STATE-3] an element below one page keeps its value across a write
+/// below another page, and is renewed only where the two pages are one.
+#[test]
+fn a_write_below_one_page_keeps_the_elements_of_another() {
+    let items = "fn paged(p: &Paged<u64>, a: u64, b: u64) -> result: u64 writes(p) contract {\n  requires a < p^.pages.len;\n  requires b < p^.pages.len;\n  requires 0_u64 < p^.pages[a].len;\n  requires 0_u64 < p^.pages[b].len;\n} {\n  let before = p^.pages[b][0_u64];\n  set p^.pages[a][0_u64] = 7_u64;\n  let after = p^.pages[b][0_u64];\n  return after;\n}\n";
+    with_state_of(items, "paged", |kept, state| {
+        let before = bound(kept, state, 0);
+        let after = bound(kept, state, 2);
+        let [a, b] = ["a", "b"].map(|name| parameter_value(kept, state, name));
+        let Node::Cond {
+            conditions,
+            then,
+            otherwise,
+        } = state.node(after).clone()
+        else {
+            panic!("p^.pages[b][0_u64]: {:?}", state.node(after));
+        };
+        assert_eq!(conditions, vec![Condition::Equal(b, a)]);
+        assert!(is_fresh(state, then), "{:?}", state.node(then));
+        assert_eq!(otherwise, before);
     });
 }
 
@@ -2774,22 +2813,43 @@ fn a_fixed_measure_below_a_value_is_its_constant() {
     });
 }
 
-/// [STATE-2] a window's length, wherever it is read, has the window's
-/// capacity at the same version beside it, which bounds it; a runtime
-/// array's length has none.
+/// [STATE-2, TYPE-12] a measure wherever it is read has beside it, at the same
+/// version, the measure of the same value that bounds it: a window's length
+/// and head the capacity, a page count the length. A runtime array's length
+/// has none.
 #[test]
-fn a_length_has_a_capacity_beside_it_only_in_a_window() {
+fn a_measure_has_the_measure_that_bounds_it_beside_it() {
     let items = "fn filled(row: &Slots<u64, 4>, cells: &Box<Array<u64>>) -> r: u64 reads(row), reads(cells) {\n  let n = row^.len;\n  let m = cells^.inner.len;\n  return n;\n}\n";
     with_state_of(items, "filled", |kept, state| {
         let n = bound(kept, state, 0);
         let m = bound(kept, state, 1);
-        let capacity = state.capacity_beside(n).expect("a value");
+        let capacity = state.bound_beside(n).expect("a value");
         assert_eq!(
-            capacity.map(|capacity| state.node(capacity).clone()),
-            Some(Node::Constant(4)),
+            capacity.map(|(measure, capacity)| (measure, state.node(capacity).clone())),
+            Some((CheckedMeasure::Length, Node::Constant(4))),
             "row^.cap beside row^.len"
         );
-        assert_eq!(state.capacity_beside(m).expect("a value"), None, "cells^.inner.len");
+        assert_eq!(state.bound_beside(m).expect("a value"), None, "cells^.inner.len");
+    });
+    let items = "fn counted(ring: &Ring<u64>, paged: &Paged<u64>) -> r: u64 reads(ring), reads(paged) {\n  let head = ring^.head;\n  let cap = ring^.cap;\n  let pages = paged^.pages.len;\n  let len = paged^.len;\n  return head;\n}\n";
+    with_state_of(items, "counted", |kept, state| {
+        let [head, cap, pages, len] = [0, 1, 2, 3].map(|at| bound(kept, state, at));
+        assert_eq!(
+            state.bound_beside(head).expect("a value"),
+            Some((CheckedMeasure::Head, cap)),
+            "ring^.cap beside ring^.head"
+        );
+        assert_eq!(state.bound_beside(cap).expect("a value"), None, "ring^.cap");
+        assert_eq!(
+            state.bound_beside(pages).expect("a value"),
+            Some((CheckedMeasure::Pages, len)),
+            "paged^.len beside paged^.pages.len"
+        );
+        let capacity = state.bound_beside(len).expect("a value");
+        assert!(
+            matches!(capacity, Some((CheckedMeasure::Length, _))),
+            "paged^.cap beside paged^.len: {capacity:?}"
+        );
     });
 }
 

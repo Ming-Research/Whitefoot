@@ -6,7 +6,7 @@ import Whitefoot.RelProofs
 # The proofs of part L11
 
 Each theorem proves the statement of `CarriedStatements.lean` of its name,
-with exactly that statement as its type, as `theorems.txt` lists it. The
+with exactly that statement as its type. The
 helpers are in namespace `Kernel.Carry`.
 
 The carried set is built a level at a time: level `d` of `reachLevels` holds
@@ -1047,7 +1047,6 @@ theorem stepsOfAreOwnedParts : StepsOfAreOwnedParts := by
       simp only [partsStepTys, declFieldTys] <;>
         (try cases inv.declOf (Ty.named d ts cs fs)) <;>
         simp [Decl.allFields, Carry.map_flatMap, PartStep.ty, Function.comp_def]
-  | run b e => cases b <;> rfl
   | _ => rfl
 
 end Kernel

@@ -11,6 +11,11 @@
 //! ranges and guards hold and every read that conclusion depends on is
 //! defined, so each conclusion is one rule of the problem.
 //!
+//! An instance that asserts `P unchanged` [MSR-3] is formed besides at each
+//! path below P that a read in the problem takes there in either version: it
+//! asserts that the two versions' reads along that path are equal, and names
+//! both. A clause that is owed forms none.
+//!
 //! A clause names each of its subscripted reads by a number, and [`Reads`]
 //! says what the read is at an instance's subscripts: a clause over a version
 //! a write or a join left keeps that version, and step 2 opens the value its
@@ -23,7 +28,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use super::super::number::Num;
 use super::super::relation::Shared;
 use super::super::state::StateFailure;
-use super::super::state::values::ValueId;
+use super::super::state::values::{Step, ValueId};
 #[cfg(test)]
 use super::super::tallies::{self, Tally};
 use super::literal::{AtomId, Lin, Literal, Rel};
@@ -119,6 +124,9 @@ pub(crate) struct TemplateLiteral {
 pub(crate) struct Conclusion {
     pub(crate) literal: TemplateLiteral,
     pub(crate) defined: Vec<TemplateLiteral>,
+    /// Whether it is an `unchanged` atom, the equality of two versions of
+    /// one place read whole [MSR-3].
+    pub(crate) unchanged: bool,
 }
 
 /// One range fact of the problem: `forall` bound variables in their ranges,
@@ -174,6 +182,15 @@ impl Clause {
 /// names the subscript asked for and by how much more.
 pub(crate) type SelectionKey = Vec<(u32, usize, ValueId)>;
 
+/// The rule of an instance that asserts an `unchanged` atom, and the paths
+/// below the atom's place the instance is formed at.
+type Asserted = (Rule, HashSet<PathBelow>);
+
+/// A path below an `unchanged` atom's place, with the iteration each of the
+/// two versions' reads along it is taken in [PAR-3]: 0 where the read is one
+/// value in both.
+pub(crate) type PathBelow = ([u8; 2], Vec<Step>);
+
 /// A problem being formed with what its clauses' reads are in it. A clause's
 /// read is named by the number its [`Key::Read`] gives it.
 pub(crate) trait Reads {
@@ -192,6 +209,20 @@ pub(crate) trait Reads {
     /// same key select the same values. `None` where more decides it.
     fn selection(&self, _read: u32, _position: usize) -> Option<SelectionKey> {
         None
+    }
+
+    /// Fixes the reads a round selects by: those the problem has now.
+    fn survey(&mut self) -> Result<(), StateFailure> {
+        Ok(())
+    }
+
+    /// What `literal`, the equality of two versions of one place read whole,
+    /// gives below the place: for each path there that a read [`Self::survey`]
+    /// fixed takes in either version and `formed` does not hold, the equality
+    /// of the two versions' reads along it. Each path is added to `formed`,
+    /// and the reads are the problem's from now on.
+    fn below(&mut self, _literal: &Literal, _formed: &mut HashSet<PathBelow>) -> Result<Vec<Literal>, StateFailure> {
+        Ok(Vec::new())
     }
 
     /// Step 2 for the values the instances formed so far name.
@@ -253,9 +284,13 @@ pub(crate) trait Reads {
     /// ceiling, and add no rule.
     fn instantiate(&mut self, clauses: &[Clause], most_atoms: usize) -> Result<Result<usize, Ceiling>, StateFailure> {
         let mut formed: Vec<BTreeSet<Vec<Lin>>> = vec![BTreeSet::new(); clauses.len()];
+        // Each instance formed that asserts an `unchanged` atom, by clause,
+        // with the paths below its place it is formed at.
+        let mut whole: Vec<Vec<Asserted>> = vec![Vec::new(); clauses.len()];
         let mut most = 0;
         let mut over = false;
         for _round in 0..2 {
+            self.survey()?;
             let mut pending = Vec::new();
             for (index, clause) in clauses.iter().enumerate() {
                 let selectors = clause.selectors();
@@ -296,9 +331,36 @@ pub(crate) trait Reads {
                     return Ok(Err(Ceiling::Instances));
                 }
                 let rules = self.instance(&clauses[index], &tuple)?;
+                for (conclusion, rule) in clauses[index].conclusions.iter().zip(&rules) {
+                    if conclusion.unchanged {
+                        whole[index].push((rule.clone(), HashSet::new()));
+                    }
+                }
                 if !over {
                     self.problem().rules.extend(rules);
                 }
+            }
+            for (index, asserted) in whole.iter_mut().enumerate() {
+                let mut count = formed[index].len();
+                for (rule, paths) in asserted {
+                    if over && self.problem().atoms.len() > most_atoms {
+                        return Ok(Err(Ceiling::Instances));
+                    }
+                    let mut equalities = Vec::new();
+                    for conclusion in &rule.conclusions {
+                        equalities.extend(self.below(conclusion, paths)?);
+                    }
+                    count += paths.len();
+                    over |= count > INSTANCES;
+                    if !over {
+                        self.problem().rules.extend(equalities.into_iter().map(|equality| Rule {
+                            guards: rule.guards.clone(),
+                            conclusions: vec![equality],
+                            reaches: true,
+                        }));
+                    }
+                }
+                most = most.max(count);
             }
             self.define()?;
         }

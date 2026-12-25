@@ -149,8 +149,8 @@ def pathJudges (separated : List (Path' × Path') := []) (identities : List Stri
     (unproved : Member Path' → Bool := fun _ => false) : Judges Path' :=
   let sep : Path' → Path' → Derived := fun p q =>
     if separated.contains (p, q) then .proved
-    else if p.isPrefixOf q || q.isPrefixOf p then .notProved else .proved
-  { separate := sep, obligations := fun m => if unproved m then .notProved else .proved,
+    else if p.isPrefixOf q || q.isPrefixOf p then .unproved else .proved
+  { separate := sep, obligations := fun m => if unproved m then .unproved else .proved,
     separateWith := fun _ => sep, steps := fun _ => holdingSteps,
     basis := fun p q => !(p.isPrefixOf q || q.isPrefixOf p),
     identity := fun _ row => identities.contains row,
@@ -162,6 +162,32 @@ def wr (p : Path') : FootAccess Path' := { use := .write, place := some p }
 
 /-- A read of a path. -/
 def rd (p : Path') : FootAccess Path' := { use := .read, place := some p }
+
+/-! ### What a callee's body leaves a cell (PAR-4) -/
+
+/-- Judges whose callee `mark` writes one mark, reads the old value and reads
+a measure, which `reached` says its writes may change, and whose `forward`
+passes the referent on to `mark`. -/
+def markingJudges (reached : Bool) (second : String := "k") : Judges Path' :=
+  { (pathJudges) with
+    body := fun
+      | "mark" => [.measureRead reached, .oldRead true, .mark "k" true]
+      | "forward" => [.call "mark"]
+      | "both" => [.mark second true, .call "mark"]
+      | _ => [.other],
+    callees := ["mark", "forward", "both"] }
+
+/-- An iteration that passes the one cell to `callee`. -/
+def callsOn (callee : String) : Member Path' :=
+  { accesses := [{ use := .cellRead 0 true, place := some ["C"] }, { use := .callWrite 0 callee, place := some ["C"] }] }
+
+#guard (markingJudges false).loopPermits (callsOn "mark")
+#guard (markingJudges false).loopPermits (callsOn "forward")
+#guard (markingJudges false).loopPermits (callsOn "both")
+-- A write that may change the measure read, and two marks of one cell.
+#guard !(markingJudges true).loopPermits (callsOn "mark")
+#guard !(markingJudges true).loopPermits (callsOn "forward")
+#guard !(markingJudges false "j").loopPermits (callsOn "both")
 
 /-- Two `u8` codes as an aggregate of two parts. -/
 def pair (p q : Int) : Owned := Owned.agg false 0 (.full (u8 p) (.full (u8 q) .nil))

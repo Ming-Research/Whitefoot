@@ -26,8 +26,9 @@ Root tracking (`ExitFrames.lean`), the origins of state selections
 (`StateRuns.lean`), the holding of the states a frame names
 (`StateHeld.lean`), the names that hold references (`ReferenceNames.lean`),
 the saved calls (`CallHistory.lean`), the statement bindings no caller holds
-(`OpenBelow.lean`) and the argument temporaries at a transfer
-(`TransferArguments.lean`) are instances of this induction.
+(`OpenBelow.lean`), the argument temporaries at a transfer
+(`TransferArguments.lean`) and the authority to write a state
+(`WritableStates.lean`) are instances of this induction.
 -/
 
 namespace Kernel.FrameSteps
@@ -1316,10 +1317,10 @@ private theorem step_quiet (reach : R.Reached m) (step : stepStrand R.code R.env
 
 /-- An activation the counts have not numbered has no record. -/
 theorem unrecorded (reach : R.Reached m) : ∀ a, ¬ FrameStep.Allocated m a → Unrecorded m.trace a := by
-  refine reaches_invariant (fun x => ∀ a, ¬ FrameStep.Allocated x a → Unrecorded x.trace a) ?_ ?_
-    reach.2.2.1
+  refine reach.invariant (fun x => ∀ a, ¬ FrameStep.Allocated x a → Unrecorded x.trace a) ?_ ?_
   · exact fun a _ name => start_unrecorded R.code (.binding a name)
-  intro x y src path k step a no name
+  intro x y src hr _ k step a no name
+  have path := hr.2.2.1
   have inv := FrameStep.inv_reaches path (FrameStep.inv_start R.code)
   have rel := FrameStep.stepAt_rel inv step
   have older : ¬ FrameStep.Allocated x a := fun h =>
@@ -1339,7 +1340,7 @@ theorem unrecorded (reach : R.Reached m) : ∀ a, ¬ FrameStep.Allocated m a →
     simp only [hs] at step
     split at step
     · obtain rfl := Option.some.inj step
-      rcases step_quiet (n := z) ⟨reach.1, reach.2.1, path, reach.2.2.2⟩ hs a with quiet | begun | old
+      rcases step_quiet (n := z) hr hs a with quiet | begun | old
       · exact (quiet name).trans before
       · exact (absent begun).elim
       · exact (older old).elim
@@ -1505,13 +1506,13 @@ private theorem strand (k : All T m.store m.trace m.strands) (reach : R.Reached 
 
 private theorem reached (reach : R.Reached m) :
     m.ended = none → All T m.store m.trace m.strands := by
-  refine reaches_invariant (fun x => x.ended = none → All T x.store x.trace x.strands) ?_ ?_ reach.2.2.1
+  refine reach.invariant (fun x => x.ended = none → All T x.store x.trace x.strands) ?_ ?_
   · intro _ x hx
     simp only [Machine.start, List.mem_singleton] at hx
     subst hx
-    exact Ready.run rfl ⟨⟨rfl, rfl, T.initial ⟨reach.1, reach.2.1, .refl _, reach.2.2.2⟩⟩, trivial⟩
-  intro x y src path k step live
-  have after : R.Reached y := ⟨reach.1, reach.2.1, path.tail step, reach.2.2.2⟩
+    exact Ready.run rfl ⟨⟨rfl, rfl, T.initial (reach.earlier (.refl _) reach.2.2.1)⟩, trivial⟩
+  intro x y src hr after k step live
+  have path := hr.2.2.1
   cases src with
   | host => exact (StrandsShape.no_production (reached_strands reach.1 path) step).elim
   | terminate =>
@@ -1525,7 +1526,6 @@ private theorem reached (reach : R.Reached m) :
     simp only [hs] at step
     split at step
     · obtain rfl := Option.some.inj step
-      have hr : R.Reached x := ⟨reach.1, reach.2.1, path, reach.2.2.2⟩
       exact strand (n := z) (k (stepStrand_next_shape hs).1) hr hs after live
     · cases step
 

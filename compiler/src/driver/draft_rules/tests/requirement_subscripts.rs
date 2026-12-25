@@ -18,12 +18,6 @@ struct Table {
   right: Slots<Slots<u8, 8>, 4>;
 }
 
-struct Span {
-  start: u64;
-  end: u64;
-  invariant ordered(span): span.start <= span.end;
-}
-
 ";
 
 /// `probe` with `contract` and `body`, `head` being its generics and
@@ -277,29 +271,37 @@ fn a_requirement_over_an_element_reaches_only_that_element_in_the_body_under_the
 }
 
 /// [REL-3, REL-4, REL-6] a definition's subscript is owed by the relation
-/// that reads it, a requirement before a postcondition, and a function a type
-/// invariant's requirement keeps at the active verdict cites the same rule.
+/// that reads it, a requirement before a postcondition, and a function an
+/// equality of too many parts leaves to the active verdict cites the same
+/// rule.
 #[test]
 fn a_kept_function_s_unbounded_subscript_names_the_relation_that_reads_it_under_the_draft_rules() {
     let width = "  define width = rows^[at].len;\n";
-    for (head, contract, place, clause) in [
+    for (head, body, contract, place, clause) in [
         (
             ROWS,
+            "",
             format!("{width}  requires width >= 1_u64;\n  ensures result <= width;\n"),
             "Requirement",
             "requires width >= 1_u64;",
         ),
-        (ROWS, format!("{width}  ensures result <= width;\n"), "Postcondition", "ensures result <= width;"),
+        (ROWS, "", format!("{width}  ensures result <= width;\n"), "Postcondition", "ensures result <= width;"),
         (
-            "(rows: &[Slots<u8, 8>], at: u64, span: Span)",
+            "(rows: &[Slots<u8, 8>], at: u64, left: Array<u8, 4097>, right: Array<u8, 4097>)",
+            // [OP-16] of more parts than one relation holds.
+            "  let same = left == right;\n",
             READ.to_owned(),
             "Requirement",
             "requires rows^[at].len >= 1_u64;",
         ),
     ] {
-        let source = probe(head, "pure", &contract, "");
-        let (failure, cited) = rejected(&source, RuleSet::Draft);
+        let source = probe(head, "pure", &contract, body);
+        let ((failure, cited), made) = decisions(|| rejected(&source, RuleSet::Draft));
         let text = failure.to_string();
+        let kept = made
+            .iter()
+            .any(|(function, decision)| function == "probe" && matches!(decision, Decision::Kept { .. }));
+        assert_eq!(kept, !body.is_empty(), "{made:?}");
         assert_eq!(failure.rule_id(), Some("REL-6"), "{text}");
         assert_eq!(cited, "[at]", "{text}");
         assert_eq!(field(&text, "place"), place, "{text}");

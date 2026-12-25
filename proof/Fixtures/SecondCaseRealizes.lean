@@ -126,6 +126,10 @@ private theorem objects_live (x : M) (h : node x = true) : statementObjectsLiveB
   simp only [Bool.and_eq_true] at h
   exact h.1.2
 
+/-- No strand has an atomic statement, so every object one holds lives. -/
+theorem statements_live (env : Env) : StatementObjectsLive (P := Pt) secondCaseLowered env :=
+  statementObjectsLive_of_walk walked free objects_live env
+
 private theorem no_apart {fn j : Nat} {p q : RPlace String}
     (h : secondCasePr fn j (.apart p q) = true) : False := by
   have hd := secondCase_fromState fn j _ h
@@ -137,10 +141,9 @@ theorem realizes (env : Env) :
   have h := static_ok
   unfold staticPremises at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩ := h
-  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, rfl, h11, ?_,
-    ⟨no_create env, no_statements env⟩, ⟨kept env, statementObjectsLive_of_walk walked free objects_live env⟩,
-    lawful⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
+  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, rfl, h10, ?_,
+    ⟨no_create env, no_statements env⟩, kept env, lawful⟩
   intro m s st f run
   obtain ⟨fn, j, hp, hstep, hjoin⟩ := frameRealizedB_spec (fun _ _ _ => rfl) (row_ok run).1
   exact ⟨fn, j, hp, hstep, hjoin, fun _ _ hyes => False.elim (no_apart hyes)⟩

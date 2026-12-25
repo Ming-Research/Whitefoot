@@ -126,6 +126,11 @@ In the draft, a step changes the places it writes, except those whose value an o
 - rejected: an agent proposed a loop header rule for growth alone; the overseer rejected it for the owner, because it is a special case for two functions and leaves the same gap at a ring's front rows.
 
 ### decision table-calls-give-their-rows-values
-In the draft, a call of an operation table row gives its written places and its result the values the row's cells give, an exchange gives each place the other's old value, and the rest is unknown.
+In the draft, a table row's call gives its written places and result what its cells give, an exchange gives each place the other's old value, and the rest is unknown unless a construction gives it.
 - replaced: giving every place a table call writes, and its result, an unknown value, in the draft, was on main; the overseer changed it for the owner, because programs whose moved value keeps its known facts would be refused, against the draft's expected verdicts.
 - rejected: an agent proposed naming only whole moved values: an exchange's two, a placed argument and a taken element; the overseer rejected it for the owner, because shifted and appended elements would stay unknown and the rule would read as special cases for a few operations.
+
+### decision a-type-with-no-variant-gives-no-range-fact
+In the draft, an enum may declare no variant, and a value of such a type gives no range fact, so an equality of two such values proves nothing.
+- rejected: an agent proposed refusing the declaration, so that every enum has a variant; the overseer rejected it for the owner, because both grammars, the compiler, the Lean model and the manual would change, and `Result<u64, Never>` could not be written.
+- rejected: an agent proposed an empty range that proves everything where such a value is held; the overseer rejected it for the owner, because the Lean model would have to prove that no such value can be made, and the active compiler's verdict differs.

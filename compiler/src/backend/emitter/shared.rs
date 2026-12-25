@@ -5,10 +5,10 @@
 //! completion bridge precedes its state at [`SHARED_STATE_OFFSET`]. A table
 //! is one pointer to the runtime's index, a key set its count and a pointer
 //! to the runtime's store. A statement takes the object's own lock for
-//! writing, which may suspend its frame exactly as a join does and asks again
-//! when the frame resumes; the entries of its tables are locked through
-//! records the frame keeps (compiler/waiting-contexts/state-locks), reserved
-//! once in the entry block. A guard that reads false watches what it read,
+//! writing and locks the entries of its tables through records the frame
+//! keeps (compiler/waiting-contexts/state-locks), reserved once in the entry
+//! block. Each take may suspend its frame exactly as a join does, holding
+//! what the statement already took, and asks again when the frame resumes. A guard that reads false watches what it read,
 //! which suspends, and the lowering takes the units again when the frame
 //! resumes.
 //!
@@ -24,7 +24,7 @@ use crate::{IrRecord, IrRecordKind, IrShared, IrWakeTest};
 /// The frame storage of one record, by its kind.
 fn record_storage(kind: IrRecordKind) -> String {
     match kind {
-        IrRecordKind::AtomicGroup { count } => format!("[{count} x {{ ptr, ptr, i32 }}]"),
+        IrRecordKind::AtomicGroup { count } => format!("[{count} x {{ ptr, ptr, i32, i32 }}]"),
         IrRecordKind::TableEntry => format!("[{} x i8]", crate::backend::TABLE_ENTRY_SIZE),
         IrRecordKind::TableHold => format!("[{} x i8]", crate::backend::TABLE_HOLD_SIZE),
         IrRecordKind::Watch => format!("[{} x i8]", crate::backend::WATCH_SIZE),
@@ -42,6 +42,9 @@ fn record_slot_name(record: IrRecord) -> String {
     format!("%wf.record.{}.slot", record.index())
 }
 
+/// The frame word that keeps a suspended statement's prepared snapshot jobs.
+const SNAPSHOT_PENDING: &str = "%wf.snapshot.pending";
+
 /// The scratch place the runtime writes an entries selection's hold and
 /// first position to before they are part of a value.
 fn selection_scratch_name(result: IrValueId) -> String {
@@ -55,8 +58,9 @@ fn key_set_scratch_name(result: IrValueId) -> String {
 
 /// The entry-block lines that reserve every record a function's statements
 /// keep, the scratch place of each new key set and each entries selection to
-/// write, and the storage of each wake test, once per call.
-pub(super) fn record_prelude(function: &IrFunction) -> String {
+/// write, the storage of each wake test, and the word a suspended statement
+/// keeps its snapshot jobs in, once per call.
+pub(super) fn record_prelude(program: &IrProgram, function: &IrFunction) -> String {
     let mut records = BTreeMap::new();
     let mut scratch = Vec::new();
     let mut selections = Vec::new();
@@ -90,7 +94,7 @@ pub(super) fn record_prelude(function: &IrFunction) -> String {
             | IrOperation::AtomicGroupRelease { record, .. }
             | IrOperation::TableHoldRead { record }
             | IrOperation::TableHoldWhole { record }
-            | IrOperation::TableHoldTake { record }
+            | IrOperation::TableHoldTake { record, .. }
             | IrOperation::TableHoldSlot { record, .. }
             | IrOperation::TableHoldRelease { record, .. }
             | IrOperation::EntriesOfHold { hold: record, .. }
@@ -114,6 +118,11 @@ pub(super) fn record_prelude(function: &IrFunction) -> String {
         records.insert(record.index(), record);
     }
     let mut prelude = String::new();
+    if snapshot::required(program) && takes_a_target(function) {
+        prelude.push_str(&format!(
+            "  {SNAPSHOT_PENDING} = alloca ptr, align 8\n  store ptr null, ptr {SNAPSHOT_PENDING}, align 8\n"
+        ));
+    }
     for block in function.blocks() {
         for instruction in block.instructions() {
             if let IrInstruction::Define {
@@ -170,6 +179,38 @@ pub(super) fn record_prelude(function: &IrFunction) -> String {
     prelude
 }
 
+/// Whether a statement of `function` takes a target, which may suspend it.
+fn takes_a_target(function: &IrFunction) -> bool {
+    function
+        .blocks()
+        .iter()
+        .flat_map(|block| block.instructions())
+        .any(|instruction| {
+            matches!(
+                instruction,
+                IrInstruction::Define {
+                    operation: IrOperation::SharedAcquire { .. }
+                        | IrOperation::SharedTake { .. }
+                        | IrOperation::AtomicGroupTake { .. }
+                        | IrOperation::AtomicGroupAcquire { .. }
+                        | IrOperation::TableLockEntry { .. }
+                        | IrOperation::TableHoldTake { .. },
+                    ..
+                }
+            )
+        })
+}
+
+/// The answer of a call that may park the running frame.
+#[derive(Clone, Copy)]
+enum Parked<'a> {
+    /// A word, nonzero once the frame is parked.
+    Word,
+    /// An address, null once the frame is parked, stored in the frame word
+    /// `slot` otherwise.
+    Null { slot: &'a str },
+}
+
 impl FunctionEmitter<'_, '_> {
     pub(super) fn emit_snapshot_atomic(
         &mut self,
@@ -213,33 +254,35 @@ impl FunctionEmitter<'_, '_> {
             u32::from(wrote)
         )
         .map_err(|_| BackendFailure::TextEmission)?;
+        // How far the group's take has come with this target.
+        writeln!(
+            self.output,
+            "  %{bare}.step = getelementptr {storage}, ptr {}, i64 0, i32 {index}, i32 3\n  store i32 0, ptr %{bare}.step, align 4",
+            record_name(record),
+        )
+        .map_err(|_| BackendFailure::TextEmission)?;
         self.emit_constant(result, IrType::Unit, IrConstant::Unit)
     }
-    pub(super) fn emit_atomic_group_call(
+    pub(super) fn emit_atomic_group_release(
         &mut self,
         result: IrValueId,
         record: IrRecord,
         nominal: Option<IrNominalId>,
-        take: bool,
     ) -> Result<(), BackendFailure> {
         let IrRecordKind::AtomicGroup { count } = record.kind() else {
             return Err(BackendFailure::InvalidIr);
         };
-        let mut arguments = format!("ptr {}, i64 {count}", record_name(record));
-        let name = if take {
-            "wf__atomic_group_take"
+        let tag_bytes = if let Some(nominal) = nominal {
+            self.entry_tag_width(nominal)?.div_ceil(8)
         } else {
-            let tag_bytes = if let Some(nominal) = nominal {
-                self.entry_tag_width(nominal)?.div_ceil(8)
-            } else {
-                // An object-only group has no table entry tag to inspect.
-                0
-            };
-            write!(arguments, ", i64 0, i32 {tag_bytes}, i64 0")
-                .map_err(|_| BackendFailure::TextEmission)?;
-            "wf__atomic_group_release"
+            // An object-only group has no table entry tag to inspect.
+            0
         };
-        self.emit_unit_call(result, name, &arguments)
+        let arguments = format!(
+            "ptr {}, i64 {count}, i64 0, i32 {tag_bytes}, i64 0",
+            record_name(record)
+        );
+        self.emit_unit_call(result, "wf__atomic_group_release", &arguments)
     }
     /// The state type of a shared-object nominal.
     fn shared_state(&self, nominal: IrNominalId) -> Result<IrType, BackendFailure> {
@@ -842,7 +885,8 @@ impl FunctionEmitter<'_, '_> {
     }
 
     /// Locks one key's entry, keeping the lock in its record and the slot's
-    /// address in the record's word.
+    /// address in the record's word. The record's first word is zero before
+    /// the first call, and later calls continue the take it describes.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn emit_table_lock_entry(
         &mut self,
@@ -853,23 +897,27 @@ impl FunctionEmitter<'_, '_> {
         read: bool,
         inserts: bool,
         stable_absence: bool,
+        first: bool,
     ) -> Result<(), BackendFailure> {
         if !self.names_table(table)? || record.kind() != IrRecordKind::TableEntry {
             return Err(BackendFailure::InvalidIr);
         }
         let bare = self.bare(result);
         self.key_parts(&bare, key)?;
-        self.names(&["wf__table_lock_entry"]);
-        writeln!(
-            self.output,
-            "  %{bare}.slot = call ptr @wf__table_lock_entry(ptr {table}, ptr %{bare}.key, i64 %{bare}.length, i32 {read}, ptr {record})\n  store ptr %{bare}.slot, ptr {word}",
-            table = self.value_name(table),
-            read = if read {1 + 2 * u32::from(stable_absence)} else if !inserts {4 + 2 * u32::from(stable_absence)} else {0},
-            record = record_name(record),
-            word = record_slot_name(record),
-        )
-        .map_err(|_| BackendFailure::TextEmission)?;
-        self.emit_constant(result, IrType::Unit, IrConstant::Unit)
+        let flags = u32::from(read) * crate::backend::TABLE_READS
+            + u32::from(stable_absence && (read || !inserts)) * crate::backend::TABLE_STAYS_ABSENT
+            + u32::from(!read && !inserts) * crate::backend::TABLE_PRESENT_ONLY
+            + u32::from(first) * crate::backend::TABLE_FIRST;
+        let record_place = record_name(record);
+        writeln!(self.output, "  store i32 0, ptr {record_place}, align 8")
+            .map_err(|_| BackendFailure::TextEmission)?;
+        let arguments = format!(
+            "ptr {}, ptr %{bare}.key, i64 %{bare}.length, i32 {flags}, ptr {record_place}, ptr {HANDLE}",
+            self.value_name(table),
+        );
+        let slot = record_slot_name(record);
+        let answer = Parked::Null { slot: &slot };
+        self.emit_parking_call(result, "wf__table_lock_entry", &arguments, "entry", true, answer)
     }
 
     /// The address of the entry a lock of one key holds.
@@ -985,8 +1033,7 @@ impl FunctionEmitter<'_, '_> {
         .map_err(|_| BackendFailure::TextEmission)
     }
 
-    /// A call of a hold's own entry that takes only the record: making the
-    /// take whole, the take itself.
+    /// A call of a hold's own entry that takes only the record.
     pub(super) fn emit_table_hold_call(
         &mut self,
         result: IrValueId,
@@ -998,6 +1045,21 @@ impl FunctionEmitter<'_, '_> {
         }
         let arguments = format!("ptr {}", record_name(record));
         self.emit_unit_call(result, entry, &arguments)
+    }
+
+    /// Takes a hold, `first` when the statement holds nothing yet.
+    pub(super) fn emit_table_hold_take(
+        &mut self,
+        result: IrValueId,
+        record: IrRecord,
+        first: bool,
+    ) -> Result<(), BackendFailure> {
+        if record.kind() != IrRecordKind::TableHold {
+            return Err(BackendFailure::InvalidIr);
+        }
+        let flags = u32::from(first) * crate::backend::TABLE_FIRST;
+        let arguments = format!("ptr {}, i32 {flags}, ptr {HANDLE}", record_name(record));
+        self.emit_parking_call(result, "wf__table_hold_take", &arguments, "hold", true, Parked::Word)
     }
 
     /// The address of the entry added at a position of a taken hold.
@@ -1356,26 +1418,28 @@ impl FunctionEmitter<'_, '_> {
         }
         let retries = entry == "wf__shared_acquire";
         let arguments = format!("ptr {}, i32 1, ptr {HANDLE}{extra}", self.value_name(object));
-        self.emit_parking_call(result, entry, &arguments, prefix, retries)
+        self.emit_parking_call(result, entry, &arguments, prefix, retries, Parked::Word)
     }
 
-    /// A statement's first group: the runtime answers as an acquire does,
-    /// 1 when it has parked the frame on the group's first object, holding
-    /// nothing, and the resumed frame asks again.
-    pub(super) fn emit_atomic_group_acquire(
+    /// Takes a type group: the runtime answers as an acquire does, 1 when it
+    /// has parked the frame, holding the targets it has already taken, and
+    /// the resumed frame asks again. `entry` says whether the statement held
+    /// anything before the group.
+    pub(super) fn emit_atomic_group_take(
         &mut self,
         result: IrValueId,
         record: IrRecord,
+        entry: &'static str,
     ) -> Result<(), BackendFailure> {
         let IrRecordKind::AtomicGroup { count } = record.kind() else {
             return Err(BackendFailure::InvalidIr);
         };
         let arguments = format!("ptr {}, i64 {count}, ptr {HANDLE}", record_name(record));
-        self.emit_parking_call(result, "wf__atomic_group_acquire", &arguments, "group", true)
+        self.emit_parking_call(result, entry, &arguments, "group", true, Parked::Word)
     }
 
-    /// A call of `entry` that answers 1 when it has parked the frame, which
-    /// then suspends, and 0 otherwise; the resumed frame calls again when
+    /// A call of `entry` that says by `answer` whether it has parked the
+    /// frame, which then suspends; the resumed frame calls again when
     /// `retries`, and otherwise continues.
     fn emit_parking_call(
         &mut self,
@@ -1384,15 +1448,18 @@ impl FunctionEmitter<'_, '_> {
         arguments: &str,
         prefix: &str,
         retries: bool,
+        answer: Parked<'_>,
     ) -> Result<(), BackendFailure> {
         let prefix = labels(prefix, result);
         self.names(&[entry, "llvm.coro.save"]);
         let snapshot = snapshot::required(self.program);
         let before = if snapshot && retries {
-            self.names(&["wf_snapshot_atomic_begin"]);
-            "  call void @wf_snapshot_atomic_begin()\n"
+            // The statement may hold targets already, so its prepared jobs
+            // move with it to the executor that resumes it.
+            self.names(&["wf_snapshot_atomic_resume"]);
+            format!("  call void @wf_snapshot_atomic_resume(ptr {SNAPSHOT_PENDING})\n")
         } else {
-            ""
+            String::new()
         };
         let after = if snapshot && !retries {
             // The native watch has released its single object before it
@@ -1403,22 +1470,27 @@ impl FunctionEmitter<'_, '_> {
         } else {
             ""
         };
+        let (kind, parks) = match answer {
+            Parked::Word => ("i32", "icmp ne i32 %PREFIX.parked, 0"),
+            Parked::Null { .. } => ("ptr", "icmp eq ptr %PREFIX.parked, null"),
+        };
+        let parks = parks.replace("PREFIX", &prefix);
         writeln!(
             self.output,
             "  br label %{prefix}.try\n\
              {prefix}.try:\n{before}  \
              %{prefix}.saved = call token @llvm.coro.save(ptr null)\n  \
-             %{prefix}.parked = call i32 @{entry}({arguments})\n  \
-             {after}%{prefix}.suspends = icmp ne i32 %{prefix}.parked, 0\n  \
+             %{prefix}.parked = call {kind} @{entry}({arguments})\n  \
+             {after}%{prefix}.suspends = {parks}\n  \
              br i1 %{prefix}.suspends, label %{prefix}.suspend, label %{prefix}.done\n\
              {prefix}.suspend:"
         )
         .map_err(|_| BackendFailure::TextEmission)?;
         if snapshot && retries {
-            // This attempt acquired nothing. Restore this executor's mask
-            // before suspension; the retry arms whichever executor resumes.
-            self.names(&["wf_snapshot_atomic_end"]);
-            writeln!(self.output, "  call void @wf_snapshot_atomic_end()")?;
+            // Restore this executor's mask before suspension; the retry arms
+            // whichever executor resumes.
+            self.names(&["wf_snapshot_atomic_pause"]);
+            writeln!(self.output, "  call void @wf_snapshot_atomic_pause(ptr {SNAPSHOT_PENDING})")?;
         }
         let resumed = if retries {
             format!("{prefix}.try")
@@ -1427,6 +1499,10 @@ impl FunctionEmitter<'_, '_> {
         };
         self.emit_suspension(&format!("%{prefix}.saved"), &prefix, &resumed)?;
         self.output.open_block(format!("{prefix}.done"));
+        if let Parked::Null { slot } = answer {
+            writeln!(self.output, "  store ptr %{prefix}.parked, ptr {slot}, align 8")
+                .map_err(|_| BackendFailure::TextEmission)?;
+        }
         self.emit_constant(result, IrType::Unit, IrConstant::Unit)
     }
 
@@ -1486,26 +1562,18 @@ impl FunctionEmitter<'_, '_> {
         ))
     }
 
-    /// Takes the object for a statement already holding an entry of one of
-    /// its state's tables, where the frame never suspends.
+    /// Takes the object for a statement that already holds a map's entries
+    /// or an earlier object, which it keeps while it is suspended.
     pub(super) fn emit_shared_take(
         &mut self,
         result: IrValueId,
         object: IrValueId,
     ) -> Result<(), BackendFailure> {
-        if !matches!(self.value_type(object), Some(IrType::Nominal(nominal))
-            if matches!(self.nominal(nominal)?.kind(), IrNominalKind::Shared { shape: IrShared::Object, .. }))
-        {
+        if !self.is_object_handle(object)? {
             return Err(BackendFailure::InvalidIr);
         }
-        self.names(&["wf__shared_take"]);
-        writeln!(
-            self.output,
-            "  call void @wf__shared_take(ptr {}, i32 1)",
-            self.value_name(object)
-        )
-        .map_err(|_| BackendFailure::TextEmission)?;
-        self.emit_constant(result, IrType::Unit, IrConstant::Unit)
+        let arguments = format!("ptr {}, i32 1, ptr {HANDLE}", self.value_name(object));
+        self.emit_parking_call(result, "wf__shared_take", &arguments, "take", true, Parked::Word)
     }
 
     /// A guard's watch of its one object, registering the guard's wake test

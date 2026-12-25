@@ -22,10 +22,11 @@ use std::collections::HashMap;
 use crate::syntax::NodeId;
 use crate::{DeclarationId, Production, SemanticCompilerFailure, SemanticIssueKind, SemanticRule};
 
-use super::super::super::model::{CheckedMode, CheckedSetTarget, CheckedStatement};
+use super::super::super::model::{CheckedMode, CheckedReferenceEvent, CheckedSetTarget, CheckedStatement};
 use super::super::super::places::{PlaceRoot, Places, ResolvedPlace};
 use super::super::expressions::{MutationTarget, ResolvedPlaceSet, WIN3_LINEAR_TARGET};
 use super::super::references::{InvalidationEvent, RequiredReferent};
+use super::super::separations::EventSite;
 use super::super::{CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding};
 use super::{ControlScope, StatementResult};
 
@@ -289,7 +290,10 @@ impl<'unit> Checker<'_, 'unit> {
             bindings,
             places,
             &InvalidationEvent::PrefixWritten,
-            Some(self.types.declarations.tree.path(node)?),
+            Some(EventSite {
+                path: self.types.declarations.tree.path(node)?,
+                event: CheckedReferenceEvent::Target,
+            }),
         )?;
         if Checker::commit_reinitializes_binding(&mutation) {
             bindings

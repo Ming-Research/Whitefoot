@@ -527,7 +527,8 @@ def invCtx : PlaceCtx setting := { binder := some ("w", .pair) }
 -- type, or whose referent's type, carries an invariant owes it as a
 -- requirement; each result whose type carries one, and each written reference
 -- whose referent's type does, gives it as a postcondition; in parameter or
--- result order, then the carried set's; a supplied definition gains none.
+-- result order, then the carried set's; a supplied definition gains none, and
+-- the exchange owes none either.
 def boundaryCtx : PlaceCtx setting :=
   { params := [("p", .pair), ("i", u64), ("r", .ref .pair), ("k", .ref .pair)],
     results := [("res", .pair)], written := ["r"] }
@@ -538,6 +539,7 @@ def positions (c : PlaceCtx setting) : List (String × String × PlaceKind) :=
    ("res", "ordered", .postcondition), ("r", "ordered", .postcondition)]
 #guard positions { boundaryCtx with supplied := true } ==
   [("p", "ordered", .requirement), ("r", "ordered", .requirement), ("k", "ordered", .requirement)]
+#guard positions { boundaryCtx with supplied := true, exchange := true } == []
 -- Condition 6, in the contract presence stage.
 #guard (blockFailure { defines := [], requires := [], ensures := [] }).map
   (fun e => (e.condition, e.stage)) == some (6, .contractPresence)

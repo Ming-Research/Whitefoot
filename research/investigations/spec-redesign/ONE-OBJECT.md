@@ -122,7 +122,8 @@ leaving edge"). Main's walk has none of it: `judge_atomic_exit` in
 The owner split the work in four (question `c10-parts`, option 1): part 1, item
 477, puts the draft's shared-state rules in the front end; part 2 brings the
 lock units within one object to lowering, the emitter and the runtime; part 3
-lets a guard or block read a watch's cancellation flag; part 4 removes the
+lets a guard or block read a watch's cancellation flag, for which the draft's
+SHARE-2 has no design yet ([T7-TARGETS.md](T7-TARGETS.md#a-guard-that-reads-a-cancellation-flag)); part 4 removes the
 statement of several objects after the switch. Part 1 adds a rule set to the
 front end, `RuleSet` in `compiler/src/spec.rs`. The active rules are the
 acceptance path, the command line's and the build caches' rules; the draft's

@@ -344,6 +344,35 @@ structure TargetOk (st : State σ) (t : RefTarget) : Prop where
 theorem TargetOk.mono {st T : State σ} (h : NodesKept st T) {t : RefTarget} (ht : TargetOk st t) : TargetOk T t :=
   ⟨h.has ht.ver, fun i hi => h.has (ht.path i hi), fun y hy => h.has (ht.operands y hy)⟩
 
+/-- The reference value whose captured elements a target's path starts among is
+a node of the state. -/
+theorem TargetOk.source {st : State σ} (w : WF st) {t : RefTarget} (ht : TargetOk st t) {ref : String}
+    (href : st.has (st.canon ref) = true) : st.has (st.canon (t.capture.source ref)) = true := by
+  cases hc : t.capture with
+  | element par below =>
+    have h : st.has par = true := ht.operands par (by
+      unfold RefTarget.operands
+      rw [hc]
+      exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)))
+    show st.has (st.canon par) = true
+    rw [w.canon h]
+    exact h
+  | _ => exact href
+
+theorem TargetOk.below {st : State σ} {t : RefTarget} (ht : TargetOk st t) :
+    ∀ y ∈ t.capture.below.subscripts, st.has y = true := by
+  intro y hy
+  cases hc : t.capture with
+  | element par below =>
+    rw [hc] at hy
+    refine ht.operands y ?_
+    unfold RefTarget.operands
+    rw [hc]
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hy))
+  | _ =>
+    rw [hc] at hy
+    cases hy
+
 theorem stored_ok {st : State σ} (w : WF st) {n : SNode σ} (hn : n ∈ st.nodes) {ts : List RefTarget}
     (hr : n.reads = ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.operands)) :
     ∀ t ∈ ts, TargetOk st t := by

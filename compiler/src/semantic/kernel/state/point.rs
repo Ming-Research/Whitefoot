@@ -11,7 +11,7 @@ use super::super::tallies::{self, Tally};
 use super::facts::{ClauseRoot, ClauseRoots};
 use super::table::Subscripts;
 use super::targets::{Naming, Sought};
-use super::types::Named;
+use super::types::{Named, Types};
 use super::values::{Node, Path, Step, ValueId};
 use super::{Point, State, StateFailure};
 use crate::ir::{
@@ -91,15 +91,6 @@ impl State<'_> {
     /// The checked type of the value at the place's first `keep` steps.
     pub(crate) fn place_type(&mut self, point: Point, place: IrPlaceId, keep: usize) -> Result<Option<CheckedType>, StateFailure> {
         match self.place_naming(place, point, keep)? {
-            Some(naming) => self.naming_type(&naming),
-            None => Ok(None),
-        }
-    }
-
-    /// The checked type of the referent the reference argument at `position`
-    /// names.
-    pub(crate) fn argument_type(&mut self, call: &IrAnalysisCall, position: usize) -> Result<Option<CheckedType>, StateFailure> {
-        match self.argument_naming(call, position)? {
             Some(naming) => self.naming_type(&naming),
             None => Ok(None),
         }
@@ -553,7 +544,7 @@ impl State<'_> {
                         return Ok(None);
                     };
                     if self.types.is_map(at) {
-                        Step::Key(index)
+                        Types::map_step(index, self.values.named(index))
                     } else {
                         Step::Index(index)
                     }
@@ -766,8 +757,9 @@ impl State<'_> {
     }
 
     /// The value of `terms + constant`, a sum of type `ty` or of no integer
-    /// type: with no term the program's constant of that type, and any
-    /// other sum as [`Self::affine`] gives one.
+    /// type: with no term the program's constant of that type, any other sum
+    /// as [`Self::affine`] gives one, and an integer sum it gives no value
+    /// for as the exact integer [`Self::sum`] gives.
     pub(crate) fn typed_sum(
         &mut self,
         terms: &[(ValueId, Num)],
@@ -777,7 +769,10 @@ impl State<'_> {
         match (terms, ty, constant.small()) {
             ([], Some(ty), Some(constant)) => self.constant(ty, constant),
             ([], ..) => Ok(None),
-            _ => self.affine(terms, constant),
+            (_, ty, _) => match self.affine(terms, constant)? {
+                None if ty.is_some() => self.sum(terms, constant).map(Some),
+                value => Ok(value),
+            },
         }
     }
 

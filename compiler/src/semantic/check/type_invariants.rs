@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use super::super::kernel::certificate::recording::{self as certificate_recording, TypeInvariantName};
 use super::super::kernel::relation::Selected;
 use super::super::kernel::relation::recording::Site;
-use super::relation_shadow::{RelationSite, recorded};
+use super::relation_shadow::{RelationSite, Shadow, recorded};
 use super::requires::{ClauseKind, ExpandedClauseDatum, ExpandedClauseExpression};
 use super::*;
 use crate::semantic::goal::{
@@ -72,10 +72,8 @@ impl<'unit> Checker<'_, 'unit> {
             let Some(first) = invariants.first().copied() else {
                 continue;
             };
-            if tree
-                .first_child_with(template.node, Production::Generics)?
-                .is_some()
-            {
+            let generic = tree.first_child_with(template.node, Production::Generics)?.is_some();
+            if generic && self.types.declarations.rule_set() == crate::RuleSet::Active {
                 return self.types.declarations.issue_node(
                     SemanticRule::Type11,
                     first,
@@ -118,6 +116,10 @@ impl<'unit> Checker<'_, 'unit> {
                     );
                 }
             }
+            if generic {
+                self.generic_invariant_names(&invariants)?;
+                continue;
+            }
             let nominal = self
                 .types
                 .source_nominal_instance(template.declaration, &GenericSubstitution::default())
@@ -130,28 +132,9 @@ impl<'unit> Checker<'_, 'unit> {
                     .declarations
                     .tree
                     .first_child_with(invariant, Production::RangeClause)?;
-                let name = self
-                    .types
-                    .declarations
-                    .declaration_at(
-                        range.unwrap_or(invariant),
-                        if range.is_some() {
-                            DeclarationRole::RangeFact
-                        } else {
-                            DeclarationRole::TypeInvariantName
-                        },
-                    )?
-                    .spelling()
-                    .to_owned();
+                let name = self.type_invariant_name(invariant, range)?;
                 if names.contains(&name) {
-                    return self.types.declarations.issue_node(
-                        SemanticRule::Type11,
-                        invariant,
-                        SemanticIssueKind::InvalidTypeInvariant {
-                            reason: "another type invariant of its struct has its name",
-                            mechanical_fix: TYPE11_RENAME_THE_INVARIANT,
-                        },
-                    );
+                    return self.repeated_type_invariant_name(invariant);
                 }
                 names.push(name.clone());
                 if (certificate_recording::active() || self.keeps_contracts())
@@ -167,33 +150,7 @@ impl<'unit> Checker<'_, 'unit> {
                     }
                     certificate_recording::record_type_invariant(named);
                 }
-                let binder = self
-                    .types
-                    .declarations
-                    .declaration_at(invariant, DeclarationRole::InvariantBinder)
-                    .ok()
-                    .map(|binder| binder.id());
-                let shadow = self.shadow_relation(
-                    RelationSite {
-                        site: Site::TypeInvariant,
-                        check_context,
-                        function: None,
-                        bindings: None,
-                        iterations: None,
-                        binder: binder.map(|binder| {
-                            let ty = CheckedType::Nominal(nominal);
-                            (
-                                binder,
-                                if range.is_some() {
-                                    Selected::Holder { ty, range: false }
-                                } else {
-                                    Selected::Value(ty)
-                                },
-                            )
-                        }),
-                    },
-                    invariant,
-                );
+                let shadow = self.shadow_type_invariant(check_context, invariant, range, nominal);
                 if let Some(range) = range {
                     let formed = self.form_range_type_invariant(
                         check_context,
@@ -217,7 +174,16 @@ impl<'unit> Checker<'_, 'unit> {
                     name,
                     nominal,
                 );
-                formed.push(recorded(shadow, template_invariant)?);
+                // [REL-1, REL-2] the draft's relations are wider than the
+                // active TYPE-11 comparison: one of those it forms and TYPE-11
+                // refuses has no active template, and the new checker alone
+                // judges it.
+                let wider = self.types.declarations.rule_set() == crate::RuleSet::Draft
+                    && shadow.as_ref().is_some_and(Shadow::formed);
+                match recorded(shadow, template_invariant) {
+                    Err(CheckStop::Issue(issue)) if wider && issue.rule == SemanticRule::Type11 => {}
+                    template => formed.push(template?),
+                }
             }
             if !formed.is_empty()
                 && let Some(record) = self.types.nominals.get_mut(nominal.0 as usize)
@@ -225,6 +191,117 @@ impl<'unit> Checker<'_, 'unit> {
                 record.type_invariant = true;
             }
             self.types.type_invariants.insert(nominal, formed);
+        }
+        Ok(())
+    }
+
+    /// The name `invariant` declares, whose range clause is `range`.
+    fn type_invariant_name(&self, invariant: NodeId, range: Option<NodeId>) -> Result<String, CheckStop> {
+        let role = if range.is_some() {
+            DeclarationRole::RangeFact
+        } else {
+            DeclarationRole::TypeInvariantName
+        };
+        let declaration = self.types.declarations.declaration_at(range.unwrap_or(invariant), role)?;
+        Ok(declaration.spelling().to_owned())
+    }
+
+    /// [TYPE-11] the rejection of `invariant`, whose name an earlier one of
+    /// its struct has.
+    fn repeated_type_invariant_name<T>(&self, invariant: NodeId) -> Result<T, CheckStop> {
+        self.types.declarations.issue_node(
+            SemanticRule::Type11,
+            invariant,
+            SemanticIssueKind::InvalidTypeInvariant {
+                reason: "another type invariant of its struct has its name",
+                mechanical_fix: TYPE11_RENAME_THE_INVARIANT,
+            },
+        )
+    }
+
+    /// The new formation of `invariant` over a value of `nominal` [REL-3],
+    /// kept in the unit's contract table.
+    fn shadow_type_invariant(
+        &self,
+        check_context: &CheckContext<'_>,
+        invariant: NodeId,
+        range: Option<NodeId>,
+        nominal: NominalId,
+    ) -> Option<Shadow> {
+        let binder = self
+            .types
+            .declarations
+            .declaration_at(invariant, DeclarationRole::InvariantBinder)
+            .ok()
+            .map(|binder| binder.id());
+        let ty = CheckedType::Nominal(nominal);
+        let selected = if range.is_some() {
+            Selected::Holder { ty, range: false }
+        } else {
+            Selected::Value(ty)
+        };
+        self.shadow_relation(
+            RelationSite {
+                site: Site::TypeInvariant,
+                check_context,
+                function: None,
+                bindings: None,
+                iterations: None,
+                binder: binder.map(|binder| (binder, selected)),
+            },
+            invariant,
+        )
+    }
+
+    /// Refuses two of a generic struct's `invariants` with one name.
+    fn generic_invariant_names(&self, invariants: &[NodeId]) -> Result<(), CheckStop> {
+        let mut names = Vec::with_capacity(invariants.len());
+        for &invariant in invariants {
+            let range = self.types.declarations.tree.first_child_with(invariant, Production::RangeClause)?;
+            let name = self.type_invariant_name(invariant, range)?;
+            if names.contains(&name) {
+                return self.repeated_type_invariant_name(invariant);
+            }
+            names.push(name);
+        }
+        Ok(())
+    }
+
+    /// [INV-1, FN-2] under the draft's rules, forms the invariants of each
+    /// generic struct at every instance known so far and not formed yet. The
+    /// active TYPE-11 refuses them, so the new checker alone judges them, from
+    /// the unit's contract table, which is filled before any function's
+    /// sources are formed. The struct's own symbolic instance is among them,
+    /// so a form refused there is rejected whatever instances the unit has; one
+    /// refused at a concrete instance is inactive there [REL-3].
+    pub(super) fn form_generic_invariants(&self, check_context: &CheckContext<'_>) -> Result<(), CheckStop> {
+        if self.types.declarations.rule_set() != crate::RuleSet::Draft {
+            return Ok(());
+        }
+        let tree = &self.types.declarations.tree;
+        for template in &self.types.nominal_templates {
+            if template.role != DeclarationRole::Struct
+                || tree.first_child_with(template.node, Production::Generics)?.is_none()
+            {
+                continue;
+            }
+            let invariants = tree.children_with(template.node, Production::TypeInvariant)?;
+            let instances = self.types.nominals_by_declaration.get(&template.declaration);
+            for nominal in instances.into_iter().flatten().map(|instance| instance.id) {
+                if self.holds_invariants(nominal, invariants.len()) {
+                    continue;
+                }
+                for &invariant in &invariants {
+                    let range = tree.first_child_with(invariant, Production::RangeClause)?;
+                    self.keep_invariant_name(TypeInvariantName {
+                        declaration: template.declaration,
+                        name: self.type_invariant_name(invariant, range)?,
+                        node: tree.path(invariant)?.clone(),
+                    });
+                    let shadow = self.shadow_type_invariant(check_context, invariant, range, nominal);
+                    recorded(shadow, Ok(()))?;
+                }
+            }
         }
         Ok(())
     }
@@ -721,7 +798,7 @@ impl Checker<'_, '_> {
     /// limit [INV-2]. Judged once the invariants are formed, since an
     /// invariant may name a constant.
     pub(super) fn judge_constant_invariants(&self, items: &[NodeId]) -> Result<(), CheckStop> {
-        if self.types.type_invariants.is_empty() {
+        if self.types.type_invariants.is_empty() && self.types.declarations.rule_set() == crate::RuleSet::Active {
             return Ok(());
         }
         for node in self.types.declarations.constant_order(items)? {
@@ -787,6 +864,9 @@ impl Checker<'_, '_> {
         else {
             return Ok(());
         };
+        if self.unformed_type_invariant(*nominal)? {
+            return self.types.declarations.unsupported(crate::UnsupportedSemanticFeature::UnjudgedConstantInvariant, node);
+        }
         for clause in self
             .types
             .range_type_invariants
@@ -867,6 +947,26 @@ impl Checker<'_, '_> {
             );
         }
         Ok(())
+    }
+
+    /// Whether the struct `nominal` declares an invariant with no active
+    /// template, one of a generic struct or of a relation wider than TYPE-11's
+    /// comparison, that is active at this instance [REL-3]. Only the new checker
+    /// judges it, and it judges no constant.
+    fn unformed_type_invariant(&self, nominal: NominalId) -> Result<bool, CheckStop> {
+        let template = self
+            .types
+            .source_nominal_instances
+            .get(nominal.0 as usize)
+            .and_then(Option::as_ref)
+            .and_then(|(template, _)| self.types.nominal_templates.get(*template));
+        let Some(template) = template else {
+            return Ok(false);
+        };
+        let declared = self.types.declarations.tree.children_with(template.node, Production::TypeInvariant)?.len();
+        let formed = self.types.type_invariants.get(&nominal).map_or(0, Vec::len)
+            + self.types.range_type_invariants.get(&nominal).map_or(0, Vec::len);
+        Ok(formed + self.inactive_invariants(nominal) < declared)
     }
 
     /// One relation datum's mathematical value over a constant struct value

@@ -14,7 +14,7 @@ use crate::semantic::kernel::certificate::{Named, Outcome, Premise, Step};
 use crate::semantic::kernel::derive::Outcome as Derived;
 use crate::semantic::kernel::relation::{Arguments, Atom, FormationFailure, Linear, Operand, Read, ReadCheck, ReadCondition, Refusal, Relation, Root};
 use crate::semantic::kernel::sources::payloads;
-use crate::semantic::model::{CheckedStatement, CheckedType, IntegerType};
+use crate::semantic::model::{CheckedStatement, CheckedType, IntegerType, NominalId};
 
 /// Three range requirements chained from `a` through `b` to `c`, bounding
 /// `c`, and an invariant `small` of `x <= 10` for the element of `a` at `i`,
@@ -392,6 +392,50 @@ fn inner(part: Part, parts: Array<Part, 2>, n: u64) -> r: u64 pure {{
         }),
     };
     (test, step)
+}
+
+/// [PRF-1, PRF-2, REL-3] A step that names a type's invariant states nothing
+/// where the invariant is inactive at the instance the first value has,
+/// though the function that writes the step has no type parameter. The same
+/// step at an instance where the invariant is active finds its relation.
+#[test]
+fn a_step_naming_an_inactive_type_invariant_states_nothing() {
+    let (test, step) = part_fixture(false);
+    let Premise::Named(Named { arguments, .. }) = &step.premise else {
+        panic!("a named step: {step:?}");
+    };
+    let CheckedType::Nominal(active) = test.kept.function.parameters[0].ty else {
+        panic!("the first parameter has a struct type");
+    };
+    let mut table = test.kept.contracts.clone();
+    let mut invariant = table.invariants(active)[0].clone();
+    invariant.inactive = true;
+    // Another instance of the struct, which no type of the source has.
+    let inactive = NominalId(u32::MAX);
+    table.add_invariant(inactive, invariant);
+    let declaration = test
+        .certificates
+        .type_invariants
+        .iter()
+        .find(|name| name.name == "small")
+        .expect("small is recorded")
+        .declaration;
+    let function = test.kept.function.id;
+    let (_, node) = invariant_point(&test.kept, "target");
+    let mut written = table.certificate(function, &node).expect("a certificate").clone();
+    assert!(!written.concrete, "the function has no type parameter");
+    let mut posed = |nominal: NominalId| {
+        written.steps.truncate(1);
+        written.steps[0].premise = WrittenPremise::Named {
+            name: "small".to_owned(),
+            arguments: arguments.clone(),
+            lexical: None,
+            first_type: Some((declaration, nominal)),
+        };
+        table.steps(function, &written).expect("the step is posed").remove(0).premise
+    };
+    assert!(matches!(posed(inactive), Premise::Inactive));
+    assert!(matches!(posed(active), Premise::Named(Named { by_type: Some(Ok(_)), .. })));
 }
 
 fn part_step(test: &super::Fixture, step: &Step, comparison: usize) -> Outcome {

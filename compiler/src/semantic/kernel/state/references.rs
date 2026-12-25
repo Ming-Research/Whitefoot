@@ -14,7 +14,7 @@
 use std::collections::HashMap;
 
 use super::graph::Def;
-use super::types::Named;
+use super::types::{Named, Types};
 use super::values::{Node, Step, ValueId};
 use super::{Point, State, StateFailure};
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootKey, IrStep, IrValueId};
@@ -323,7 +323,6 @@ impl State<'_> {
         };
         let unknown = self.values.intern(Node::Unspecified);
         for step in steps {
-            let mut named = None;
             let step = match *step {
                 IrStep::Referent => return Ok(None),
                 IrStep::Field(field) => Step::Field(field),
@@ -331,8 +330,7 @@ impl State<'_> {
                 IrStep::Deref => Step::Deref,
                 IrStep::Index { offset, .. } => {
                     if self.types.is_map(at) {
-                        named = self.value_type(offset).map(Named::Value);
-                        Step::Key(unknown)
+                        Types::map_step(unknown, self.value_type(offset).map(Named::Value))
                     } else {
                         Step::Index(unknown)
                     }
@@ -345,7 +343,7 @@ impl State<'_> {
                 IrStep::All => Step::All,
                 IrStep::Measure(measure) => Step::Measure(measure),
             };
-            at = self.types.step(at, &step, |_| named)?;
+            at = self.types.step(at, &step, |_| None)?;
         }
         Ok(Some(at))
     }
@@ -365,11 +363,12 @@ impl State<'_> {
         self.sub(value, vec![length]).map(Some)
     }
 
-    /// The capacity beside a window's length, read at the same version and
-    /// path: `len <= cap` holds of every window in every state [MSR-1]. `None`
-    /// where `length` is no window's length read at a path.
-    pub(crate) fn capacity_beside(&mut self, length: ValueId) -> Result<Option<ValueId>, StateFailure> {
-        let node = self.values.node(length).clone();
+    /// The measure `value` reads at a path, with the measure of the same value
+    /// that is at least it in every state [TYPE-12], read at the same version
+    /// and path: the capacity beside a window's length or head, the length
+    /// beside a page count. `None` where `value` is no read of such a measure.
+    pub(crate) fn bound_beside(&mut self, value: ValueId) -> Result<Option<(CheckedMeasure, ValueId)>, StateFailure> {
+        let node = self.values.node(value).clone();
         let path = match &node {
             Node::Leaf { path, .. }
             | Node::Header { path, .. }
@@ -378,7 +377,7 @@ impl State<'_> {
             | Node::Sub { path, .. } => path.clone(),
             _ => return Ok(None),
         };
-        let Some((Step::Measure(CheckedMeasure::Length), prefix)) = path.split_last() else {
+        let Some((Step::Measure(measure), prefix)) = path.split_last() else {
             return Ok(None);
         };
         let named = match &node {
@@ -407,18 +406,19 @@ impl State<'_> {
         let Some(measured) = ty.measured() else {
             return Ok(None);
         };
-        if CheckedMeasure::Capacity.cell(measured) == crate::semantic::model::MeasureCell::Absent {
+        let Some(greater) = measure.bounded_by(measured) else {
             return Ok(None);
-        }
-        let mut capacity = prefix.to_vec();
-        capacity.push(Step::Measure(CheckedMeasure::Capacity));
-        Ok(match node {
+        };
+        let mut beside = prefix.to_vec();
+        beside.push(Step::Measure(greater));
+        let read = match node {
             Node::Leaf { content, .. } | Node::Header { content, .. } | Node::Fresh { content, .. } => {
-                Some(self.leaf(content, capacity)?)
+                Some(self.leaf(content, beside)?)
             }
-            Node::Entry { root, .. } => self.entry_value(root, &capacity)?,
-            Node::Sub { value, .. } => Some(self.sub(value, capacity)?),
+            Node::Entry { root, .. } => self.entry_value(root, &beside)?,
+            Node::Sub { value, .. } => Some(self.sub(value, beside)?),
             _ => None,
-        })
+        };
+        Ok(read.map(|read| (*measure, read)))
     }
 }

@@ -19,6 +19,8 @@ and the access's own location names no identity of a key set
 
 namespace Kernel.RowKeyEdits
 
+variable {kw : KeyWidths}
+
 open Joins RowShares KeySets
 
 section
@@ -65,7 +67,7 @@ theorem selects_plain {n : Nat} {l : Loc Ty} (plain : SelectorIdentities.Plain n
     exact h.2.1
   · cases l with
     | path => trivial
-    | cover a t suf =>
+    | cover a t suf _ =>
       obtain ⟨resolved, start, map, wf, walk, run, capture⟩ := h.2.2
       refine ⟨resolved, start, (atKey_other plain.2.1).trans map, wf, walk, ?_, capture⟩
       rw [TargetIdentities.stepsFrom_congr (val' := v) (val := val) start suf
@@ -84,7 +86,7 @@ theorem selected_plain {n : Nat} {l : Loc Ty} (plain : SelectorIdentities.Plain 
   · have mapped := h.mapped
     cases l with
     | path => trivial
-    | cover a t suf =>
+    | cover a t suf _ =>
       obtain ⟨start, map, wf, walk, run, capture⟩ := mapped
       refine ⟨start, (atKey_other plain.2.1).trans map, wf, walk, ?_, capture⟩
       rw [TargetIdentities.stepsFrom_congr (val' := v) (val := val) start suf
@@ -110,12 +112,12 @@ theorem part_free {steps : List (StepR Ty)} (h : steps.all StepR.placed = true) 
 theorem suffix_resolved (h : Reads tc v s rt act G q l) : l.suffixResolved := by
   cases l with
   | path => trivial
-  | cover p t suf => exact deref_free (h.suffix p t suf rfl)
+  | cover p t suf _ => exact deref_free (h.suffix p t suf _ rfl)
 
 theorem suffix_parts (h : Reads tc v s rt act G q l) : SuffixPartFree l := by
   cases l with
   | path => trivial
-  | cover p t suf => exact part_free (h.suffix p t suf rfl)
+  | cover p t suf _ => exact part_free (h.suffix p t suf _ rfl)
 
 /-- The key set `q` as a selection at one of its locations. -/
 abbrev keySelection (q : Place) (l : Loc Ty) : RowSelection Ty := ⟨.ref q [], [q], l⟩
@@ -281,11 +283,11 @@ theorem operand_place {e : Ev Ty} {p : RPlace Ty} {m : Spell} (mem : Leaf.use p 
 /-- A non-read access at a written place, but an end take's of its window, is
 at a place the event names. -/
 theorem written_place (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) {sa : SAccess Ty}
-    (mem : sa ∈ evAccesses c a k e) (popOnly : ∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none)
+    (mem : sa ∈ evAccesses kw c a k e) (popOnly : ∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none)
     (nonread : sa.kind ≠ .read) {p : RPlace Ty} (hp : sa.place = some p) : p ∈ e.places := by
-  have reads {st : AState Ty} {q : RPlace Ty} (h : sa ∈ resolveAccesses c st q) : False :=
+  have reads {st : AState Ty} {q : RPlace Ty} (h : sa ∈ resolveAccesses kw c st q) : False :=
     nonread (RowEditEvents.allRead_resolveAccesses c st q sa h)
-  have leaf {ls : List (Leaf Ty)} {l : Leaf Ty} (hl : l ∈ ls) (h : sa ∈ leafAccesses c a l) :
+  have leaf {ls : List (Leaf Ty)} {l : Leaf Ty} (hl : l ∈ ls) (h : sa ∈ leafAccesses kw c a l) :
       Leaf.use p .move ∈ ls := moved_leaf c a hl sa h nonread p hp
   by_cases ha : ∃ q s, e = .assign q s
   · obtain ⟨q, s, rfl⟩ := ha
@@ -341,12 +343,12 @@ theorem written_place (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) {sa : S
 /-- A location of a non-read access, but an end take's of its window, names
 no key set's identity. -/
 theorem access_plain {pre post : List (Ev Ty)} {e : Ev Ty} (events : d.node.evs = pre ++ e :: post)
-    {sa : SAccess Ty} (mem : sa ∈ evAccesses d.context (d.captures pre).input pre.length e)
+    {sa : SAccess Ty} (mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e)
     (popOnly : ∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none) (nonread : sa.kind ≠ .read)
     {l' : Loc Ty} (hl : l' ∈ sa.locs) : SelectorIdentities.Plain (d.j + 1) l' := by
   cases hp : sa.place with
   | none =>
-    obtain ⟨y, rfl⟩ := RowKept.bound_event _ _ _ _ sa mem hp l' hl
+    obtain ⟨y, rfl⟩ := RowKept.bound_event _ _ _ _ sa mem hp nonread l' hl
     exact ⟨by simp [bindingLoc, Loc.syms], trivial⟩
   | some p =>
     rw [placed_event _ _ _ _ (clean_at events) sa mem popOnly nonread p hp] at hl
@@ -437,7 +439,7 @@ variable {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEven
 covers no key set of a reference the event leaves valid, and keeps what
 selects it. -/
 theorem edit_keeps (events : d.node.evs = pre ++ e :: post)
-    (inside : evAccesses d.context (d.captures pre).input pre.length e = left ++ sa :: right)
+    (inside : evAccesses d.widths d.context (d.captures pre).input pre.length e = left ++ sa :: right)
     (count : (RowEvent.accesses x.prior).length = (d.captures pre).accesses + left.length)
     (carried : ∀ h, Passes d pre e left.length h → ∃ w, WitnessIn d G x.before h w)
     (hc : Carried d pre e h) (hk : k ∈ h.dependencies) (state : k.selector.stateIn d.b)
@@ -449,7 +451,7 @@ theorem edit_keeps (events : d.node.evs = pre ++ e :: post)
       Reads d.R.tc v x.after (d.R.rootTy d.st.frames x.after) d.f.act G q k.selector := by
   have atEvent : x.atEvent pre e sa := ⟨post, left, right, events, inside, count⟩
   have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).2 pre e sa atEvent
-  have mem : sa ∈ evAccesses d.context (d.captures pre).input pre.length e := by rw [inside]; simp
+  have mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e := by rw [inside]; simp
   have matched := facts.2.1
   simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
   have kind : x.access.kind = sa.kind := matched.1.1.1
@@ -548,7 +550,7 @@ theorem window_apart {p : RPlace Ty} {dest : String} (take : d.toRowRun.TakeAcce
       intro i hi enclosed
       obtain ⟨a, ha, covers⟩ := enclosed.1 q (by simp [Sel.places])
       obtain rfl := ov_mem_one.mp ha
-      rw [RowEditAccess.word_apart storage (Nat.ne_of_lt hi) typed] at covers
+      rw [RowEditAccess.word_apart storage hi typed] at covers
       contradiction)
   exact clear.1 _ (by simp [Sel.places]) q (by simp [Sel.places])
 
@@ -604,13 +606,14 @@ theorem take_keeps {p : RPlace Ty} {dest : String} (events : d.node.evs = pre ++
       (typed_rooted events state (a := take.window) sameRoot (RowEdit.storage_facts storage).1)
       (.inr (.inr (.inr ⟨take.window, t, kind, eq, storage,
         RowPop.storage_excluded (w := keySelection q k.selector) rfl reads.selects
-          (Bool.and_eq_true_iff.mp reads.below).1 (deref_free reads.known) (suffix_resolved reads) targets base⟩)))⟩
+          (Bool.and_eq_true_iff.mp reads.below).1 (deref_free reads.known) (suffix_resolved reads)
+          ⟨fun z hz => .inl (targets z hz), base⟩⟩)))⟩
 
 /-- An access that is neither a read nor a begin's covers no key set of a
 reference its event leaves valid, and keeps what selects it. -/
 theorem access_keeps (events : d.node.evs = pre ++ e :: post) (boundary : d.boundary pre s prior)
     (atBoundary : Witnessed d G s (d.captures pre).input)
-    (inside : evAccesses d.context (d.captures pre).input pre.length e = left ++ sa :: right)
+    (inside : evAccesses d.widths d.context (d.captures pre).input pre.length e = left ++ sa :: right)
     (count : (RowEvent.accesses x.prior).length = (d.captures pre).accesses + left.length)
     (carried : ∀ h, Passes d pre e left.length h → ∃ w, WitnessIn d G x.before h w)
     (hc : Carried d pre e h) (hk : k ∈ h.dependencies) (state : k.selector.stateIn d.b)
@@ -640,11 +643,11 @@ theorem event_keeps (events : d.node.evs = pre ++ e :: post) (boundary : d.bound
     (state : k.selector.stateIn d.b) (vals : KeyVals (d.R.val d.m d.f) v)
     (start : Reads d.R.tc v s (d.R.rootTy d.st.frames s) d.f.act G q k.selector)
     (notBegin : ∀ n p guard, e ≠ .atomicBegin n p guard) :
-    ∀ n, n ≤ (evAccesses d.context (d.captures pre).input pre.length e).length →
+    ∀ n, n ≤ (evAccesses d.widths d.context (d.captures pre).input pre.length e).length →
       ∀ t, d.snapshot ((d.captures pre).accesses + n) = some t →
         Reads d.R.tc v t (d.R.rootTy d.st.frames t) d.f.act G q k.selector := by
   have prefixFacts := (rowPrefixCorrespondence C P Ty d).2.1 pre s prior boundary
-  have total : (d.captures pre).accesses + (evAccesses d.context (d.captures pre).input pre.length e).length ≤
+  have total : (d.captures pre).accesses + (evAccesses d.widths d.context (d.captures pre).input pre.length e).length ≤
       (RowEvent.accesses d.events).length := by
     obtain ⟨hi, hn, _, splitAt⟩ := d.capturePositions pre
     rw [d.toRowRun.access_count, events, splitAt (e :: post), hi, hn, List.length_append]
@@ -659,7 +662,7 @@ theorem event_keeps (events : d.node.evs = pre ++ e :: post) (boundary : d.bound
     exact start
   | succ n ih =>
     intro le t ht
-    have lt : n < (evAccesses d.context (d.captures pre).input pre.length e).length := by omega
+    have lt : n < (evAccesses d.widths d.context (d.captures pre).input pre.length e).length := by omega
     obtain ⟨x, hx⟩ := d.toRowRun.access_at ((d.captures pre).accesses + n) (by omega)
     have before : d.snapshot ((d.captures pre).accesses + n) = some x.before := by
       rw [← hx]

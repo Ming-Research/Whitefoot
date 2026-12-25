@@ -805,7 +805,7 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
       exact ⟨w.row h.1 ok, (g.emit y _ (StepWalk.quietRows evs)).claims _⟩
     set := fun h hs hid quiet fr adm adv src =>
       ⟨w.set h.1 hs hid quiet fr adm adv src, h.2.quietSet _ quiet⟩
-    emit := fun h quiet => ⟨w.emit h.1 quiet, h.2.emit _ _ (EvKind.endsLife_of_touches quiet)⟩
+    emit := fun h quiet still => ⟨w.emit h.1 quiet still, h.2.emit _ _ (EvKind.endsLife_of_touches quiet)⟩
     ended := fun h => ⟨w.ended h.1, h.2⟩
     drop := fun h owed => ⟨w.drop h.1 owed, h.2.store (h.2.1.drop _)⟩
     write := fun h ok => ⟨w.write h.1 ok, h.2.write ok⟩

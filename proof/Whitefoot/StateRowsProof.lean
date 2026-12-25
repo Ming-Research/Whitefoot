@@ -1,0 +1,252 @@
+import Whitefoot.StateRows
+import Whitefoot.FirstCaseState
+import Whitefoot.SecondCaseState
+
+/-!
+# The rows the readings of the two whole programs give are their sources'
+
+`RowsRead.of_facts` proves the condition of a program without recursion whose
+types carry no invariant and whose rows name whole places, from what the kernel decides of its declarations and
+statements (`RowReadFacts`).
+-/
+
+namespace Kernel
+
+section Facts
+
+variable {σ : StateSetting}
+
+/-! ## Deciding the conditions -/
+
+/-- Whether a function's row writes what its declaration writes. -/
+def writesRead (σ : StateSetting) (d : Tree) : Bool :=
+  d.prod != "fn_decl" ||
+    decide ((σ.rowWrites (readFn d).name).map (fun w => (w.1, w.2.rowTokens)) =
+      (writtenEffects d "writes").map fun w => (w.1, some w.2))
+
+/-- Whether a function's row reads below a parameter what its declaration
+writes. -/
+def readsRead (σ : StateSetting) (d : Tree) (x : String) : Bool :=
+  d.prod != "fn_decl" ||
+    decide ((σ.rowPaths (readFn d).name x).map RowRegion.rowTokens =
+      ((writtenEffects d "reads").filter (·.1 == x)).map fun w => some w.2)
+
+/-- Whether an entry names a whole place below no subscript. -/
+def RowRegion.plain (r : RowRegion) : Bool :=
+  decide (r.selection = .whole) && r.path.subscripts.isEmpty && r.suffix.subscripts.isEmpty
+
+/-- Whether an entry of a row names a whole place of a reference parameter's
+referent. -/
+def regionPlaced (sig : EntrySig σ) (x : String) (r : RowRegion) : Bool :=
+  r.plain && sig.params.any fun p => p.1 == x && (p.2.2 && (σ.referent p.2.1).any fun t => r.typedAt σ t)
+
+/-- Whether an entry has the reference parameters to runs its declaration
+writes. -/
+def rangesRead (sp : SourceStateParams σ) (d : Tree) : Bool :=
+  d.prod != "fn_decl" || (sp.entry (readFn d)).all fun sig => decide (sig.ranges = writtenRanges d)
+
+/-- What the kernel decides of a program's rows: `names` are the parameters
+the rows read below, and `order` the functions, each after those it calls. -/
+structure RowReadFacts (src : Source) (prm : RowParams) (sp : SourceStateParams σ) (names order : List String) : Prop where
+  writes : (src.decls.all (writesRead σ)) = true
+  reads : (src.decls.all fun d => names.all (readsRead σ d)) = true
+  known : (src.decls.all fun d => (writtenEffects d "reads").all fun w => names.contains w.1) = true
+  placed : (src.fns.all fun f => (sp.entry f).all fun sig =>
+    ((σ.rowWrites f.name).all fun w => regionPlaced sig w.1 w.2) &&
+      names.all fun x => (σ.rowPaths f.name x).all (regionPlaced sig x)) = true
+  ranges : (src.decls.all (rangesRead sp)) = true
+  calls : (src.fns.all fun f => (calledFns prm src f).all fun g =>
+    decide (order.idxOf g < order.idxOf f.name)) = true
+
+theorem regionPlaced_spec {sig : EntrySig σ} {x : String} {r : RowRegion} (h : regionPlaced sig x r = true) :
+    ∃ p ∈ sig.params, p.1 = x ∧ p.2.2 = true ∧ ∃ t, σ.referent p.2.1 = some t ∧ r.typedAt σ t = true ∧
+      r.Selects σ t := by
+  obtain ⟨plain, h⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨plain, suffix⟩ := Bool.and_eq_true_iff.mp plain
+  obtain ⟨whole, path⟩ := Bool.and_eq_true_iff.mp plain
+  obtain ⟨p, hp, h⟩ := List.any_eq_true.mp h
+  obtain ⟨hx, h⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨hr, h⟩ := Bool.and_eq_true_iff.mp h
+  cases ht : σ.referent p.2.1 with
+  | none => rw [ht] at h; exact absurd h (by simp)
+  | some t =>
+    rw [ht] at h
+    exact ⟨p, hp, eq_of_beq hx, hr, t, ht, h, RowRegion.selects_plain (of_decide_eq_true whole)
+      (List.isEmpty_iff.mp path) (List.isEmpty_iff.mp suffix) t⟩
+
+/-- A relation that goes down in a measure goes down over any number of
+steps. -/
+theorem rank_down {R : String → String → Prop} {rank : String → Nat} (step : ∀ a b, R a b → rank b < rank a)
+    {a b : String} (h : Relation.TransGen R a b) : rank b < rank a := by
+  induction h with
+  | single h => exact step _ _ h
+  | tail _ h ih => exact Nat.lt_trans (step _ _ h) ih
+
+/-- Types that carry no invariant give no position one. -/
+theorem invariantPositions_none (carries : ∀ t : σ.Ty, σ.carries t = []) (ctx : PlaceCtx σ.toRelSetting) :
+    invariantPositions σ.toRelSetting ctx = [] := by
+  have viaRef : ∀ t : σ.Ty, ((σ.referent t).map σ.carries).getD [] = [] := by
+    intro t
+    cases σ.referent t with
+    | none => rfl
+    | some u => exact carries u
+  unfold invariantPositions
+  refine List.append_eq_nil_iff.mpr ⟨?_, ?_⟩
+  · by_cases hx : ctx.exchange = true
+    · show (if ctx.exchange = true then [] else _) = []
+      rw [ite_eq_left hx]
+    · show (if ctx.exchange = true then [] else _) = []
+      rw [ite_eq_right hx]
+      refine List.flatMap_eq_nil_iff.mpr fun x _ => ?_
+      obtain ⟨x, ty⟩ := x
+      show ((σ.carries ty ++ ((σ.referent ty).map σ.carries).getD []).map _) = []
+      simp only [carries, viaRef, List.append_nil, List.map_nil]
+  · by_cases hs : ctx.supplied = true
+    · show (if ctx.supplied = true then [] else _) = []
+      rw [ite_eq_left hs]
+    · show (if ctx.supplied = true then [] else _) = []
+      rw [ite_eq_right hs]
+      refine List.append_eq_nil_iff.mpr ⟨List.flatMap_eq_nil_iff.mpr fun x _ => ?_,
+        List.flatMap_eq_nil_iff.mpr fun x _ => ?_⟩
+      · obtain ⟨x, ty⟩ := x
+        show ((σ.carries ty).map _) = []
+        simp only [carries, List.map_nil]
+      · obtain ⟨x, ty⟩ := x
+        show (if ctx.written.contains x = true then (((σ.referent ty).map σ.carries).getD []).map _ else []) = []
+        simp only [viaRef, List.map_nil, ite_self]
+
+theorem of_not_fn {d : Tree} {b : Bool} (h : (d.prod != "fn_decl" || b) = true) (hd : d.prod = "fn_decl") :
+    b = true := by
+  simpa [hd] using h
+
+/-- What the kernel decides, and what holds of a setting at every name, make
+the rows of a program without recursion true. -/
+theorem RowsRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStateParams σ} {names order : List String}
+    (facts : RowReadFacts src prm sp names order)
+    (elsewhere : ∀ fn x, x ∉ names → σ.rowPaths fn x = [])
+    (source : ∀ fn, σ.rowOp fn = none) (component : ∀ fn, σ.component fn = [fn])
+    (carries : ∀ t : σ.Ty, σ.carries t = [])
+    (promises : ∀ name d, sp.declared name = some d → src.fn? name = none → d.contract.ensures = []) :
+    RowsRead src prm sp where
+  writes := fun d hd hp => of_decide_eq_true (of_not_fn (List.all_eq_true.mp facts.writes d hd) hp)
+  reads := by
+    intro d hd hp x
+    by_cases hx : x ∈ names
+    · exact of_decide_eq_true (of_not_fn (List.all_eq_true.mp (List.all_eq_true.mp facts.reads d hd) x hx) hp)
+    · have none_ : (writtenEffects d "reads").filter (·.1 == x) = [] := by
+        refine List.filter_eq_nil_iff.mpr fun w hw he => hx ?_
+        have known := List.all_eq_true.mp (List.all_eq_true.mp facts.known d hd) w hw
+        have e : w.1 = x := eq_of_beq he
+        rw [← e]
+        simpa using known
+      rw [elsewhere _ x hx, none_, List.map_nil, List.map_nil]
+  placed := by
+    intro f hf sig he x r h
+    have all := List.all_eq_true.mp facts.placed f hf
+    rw [he, Option.all_some] at all
+    obtain ⟨w, p⟩ := Bool.and_eq_true_iff.mp all
+    rcases h with h | h
+    · exact regionPlaced_spec (List.all_eq_true.mp w _ h)
+    · by_cases hx : x ∈ names
+      · exact regionPlaced_spec (List.all_eq_true.mp (List.all_eq_true.mp p x hx) r h)
+      · rw [elsewhere _ x hx] at h
+        exact absurd h List.not_mem_nil
+  source := fun f _ => source f.name
+  ranges := by
+    intro d hd hp sig he
+    have h := of_not_fn (List.all_eq_true.mp facts.ranges d hd) hp
+    rw [he, Option.all_some] at h
+    exact of_decide_eq_true h
+  component := by
+    intro f _ g
+    have step : ∀ a b, SourceCalls prm src a b → order.idxOf b < order.idxOf a := by
+      rintro a b ⟨e, he, rfl, hb⟩
+      exact of_decide_eq_true (List.all_eq_true.mp (List.all_eq_true.mp facts.calls e he) b hb)
+    rw [component, List.mem_singleton]
+    refine ⟨Or.inl, fun h => ?_⟩
+    rcases h with h | ⟨there, back⟩
+    · exact h
+    · exact absurd (Nat.lt_trans (rank_down (rank := fun g => order.idxOf g) step there)
+        (rank_down (rank := fun g => order.idxOf g) step back)) (Nat.lt_irrefl _)
+  entered := fun _ _ _ _ => by rw [invariantPositions_none carries, invariantPositions_none carries]
+  called := fun _ _ _ _ => by rw [invariantPositions_none carries, invariantPositions_none carries]
+  supplied := by
+    intro info d hd hn hc
+    intros
+    refine ⟨fun e he => ?_, fun s hs => ?_, ?_⟩
+    · rw [hc, promises _ d hd hn] at he
+      exact absurd he List.not_mem_nil
+    · unfold CallInfo.carriedPosts at hs
+      rw [invariantPositions_none carries] at hs
+      exact absurd hs (by simp)
+    · simp only [rowExecuted, source, Option.all_none]
+
+end Facts
+
+/-! ## The first case -/
+
+theorem firstCaseRowFacts : RowReadFacts firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) []
+    (firstCaseSource.fns.map (·.name)) where
+  writes := by decide +kernel
+  reads := by decide +kernel
+  known := by decide +kernel
+  placed := by decide +kernel
+  ranges := by decide +kernel
+  calls := by decide +kernel
+
+theorem firstCaseRows_read : RowsRead firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) := by
+  refine RowsRead.of_facts firstCaseRowFacts (fun _ _ _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) ?_
+  intro name d hd hn
+  have hd' : firstCaseDeclared firstCaseSource name = some d := hd
+  unfold firstCaseDeclared at hd'
+  by_cases h : (name == "std::process::exit_status") = true
+  · rw [ite_eq_left h] at hd'
+    cases hd'
+    rfl
+  · rw [ite_eq_right h, hn] at hd'
+    exact absurd hd' (by simp)
+
+/-! ## The second case -/
+
+theorem secondCaseRowFacts : RowReadFacts secondCaseSource secondCaseParams (secondCaseStateParams secondCaseSource) ["values"]
+    (secondCaseSource.fns.map (·.name)) where
+  writes := by decide +kernel
+  reads := by decide +kernel
+  known := by decide +kernel
+  placed := by decide +kernel
+  ranges := by decide +kernel
+  calls := by decide +kernel
+
+/-- A name no function of a source has is no function's declaration's. -/
+theorem secondCaseDecl_none {tree : Tree} {name : String} (h : (readSource tree).fn? name = none) :
+    secondCaseDecl (readSource tree) name = none := by
+  unfold secondCaseDecl
+  refine List.find?_eq_none.mpr fun d hd he => ?_
+  obtain ⟨hp, hn⟩ := Bool.and_eq_true_iff.mp he
+  have hf : readFn d ∈ ((readSource tree).decls.filter (·.prod == "fn_decl")).map readFn :=
+    List.mem_map.mpr ⟨d, List.mem_filter.mpr ⟨hd, hp⟩, rfl⟩
+  unfold Source.fn? at h
+  exact List.find?_eq_none.mp h _ hf hn
+
+theorem secondCaseRows_read : RowsRead secondCaseSource secondCaseParams (secondCaseStateParams secondCaseSource) := by
+  refine RowsRead.of_facts secondCaseRowFacts ?_ (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) ?_
+  · intro fn x hx
+    have other : (x == "values") = false := beq_eq_false_iff_ne.mpr fun e => hx (e ▸ List.mem_singleton.mpr rfl)
+    show (if (fn == "total" && x == "values") = true then [secondCaseWhole] else []) = []
+    rw [other, Bool.and_false]
+    rfl
+  · intro name d hd hn
+    have hd' : secondCaseDeclared secondCaseSource name = some d := hd
+    unfold secondCaseDeclared at hd'
+    by_cases h : (name == "std::process::exit_status") = true
+    · rw [ite_eq_left h] at hd'
+      cases hd'
+      rfl
+    · have none_ : secondCaseContract secondCaseSource name = none := by
+        have undeclared : secondCaseDecl secondCaseSource name = none := secondCaseDecl_none (tree := secondCaseTree) hn
+        unfold secondCaseContract
+        rw [undeclared, Option.bind_none]
+      rw [ite_eq_right h, none_] at hd'
+      exact absurd hd' (by simp)
+
+end Kernel

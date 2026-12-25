@@ -31,7 +31,7 @@ final the host did not terminate (`HostTerminated`) where the trusted base
 reports no exhaustion (`PremisesWalked.finals`: a machine with a step no order
 blocks is final under no such environment, while the host may terminate an
 execution wherever its members are), and the parts of `MemberFacts` that are
-facts of the execution (`names`, `sites`, `resources`), and `HandleFacts`.
+facts of the execution (`sites`, `resources`), and `HandleFacts`.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery for part L14's first case of automatic overlap.
@@ -445,6 +445,14 @@ theorem rowsStayLocal (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine P) 
       obtain ⟨_, _, _, _, hlocal, _⟩ := premisesAt_parts hm
       exact (rowsStayLocalAt_test hlocal hst hmode hf hlen htest).2
 
+theorem names (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine P) :
+    CopiesUnnamedIn c env m := by
+  intro n y ht
+  obtain ⟨hreach, _, hstep, _⟩ := ht
+  obtain ⟨_, _, _, _, _, _, _, _, hnames, _⟩ :=
+    premisesAt_parts (hw.passes n (hw.live hreach (ended_of_stepBy hstep)))
+  exact copyNamesApart_of_copyNamesAt hnames y
+
 theorem stepsFaithful (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
     (hr : Reaches c env (Machine.start c) m) : StepsFaithful c env J S.view S.denotes m where
   covered := by
@@ -468,6 +476,7 @@ theorem stepsFaithful (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
     rw [est] at hrow
     rw [em] at hmem
     exact firstFrameChecks_tail (premisesAt_firstFrame hm) hst hmode hpend hf hrow htail hmem hact
+  names := hw.names m
 
 theorem cellsLawful (hw : PremisesWalked c J S e₀ k₀ env) (T : Place → Owned → Prop) (m : Machine P) :
     CellsLawfulIn c T env m := by
@@ -593,14 +602,6 @@ theorem handleFacts (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
   · simp [Machine.obj?, bare] at found
   · rw [hw.owesNothing hr st hst] at hx
     cases hx
-
-theorem names (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine P) :
-    ∀ n y, StepTaken c env m n y → CopyNamesApart c n y := by
-  intro n y ht
-  obtain ⟨hreach, _, hstep, _⟩ := ht
-  obtain ⟨_, _, _, _, _, _, _, _, hnames, _⟩ :=
-    premisesAt_parts (hw.passes n (hw.live hreach (ended_of_stepBy hstep)))
-  exact copyNamesApart_of_copyNamesAt hnames y
 
 theorem resources (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine P) :
     ∀ n, PassesThrough c env m n → ∀ st ∈ n.strands, st.member = true → MemberResources n st := by

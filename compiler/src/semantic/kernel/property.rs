@@ -100,6 +100,7 @@ pub(crate) enum Parts {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Capability {
     Yes,
+    No,
     ByParts,
     ByBound,
     NotApplicable,
@@ -684,6 +685,7 @@ impl<V: Types> Resolver<'_, V> {
         self.by_parts(ty, |this, kind, row| {
             Some(match row.cells.copy.first()? {
                 Capability::Yes => Verdict::Holds,
+                Capability::No => Verdict::Fails,
                 Capability::NotApplicable => return None,
                 Capability::ByBound => match kind {
                     Kind::Parameter { copy, .. } => Verdict::from(*copy),

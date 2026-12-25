@@ -1093,10 +1093,15 @@ theorem call_leg {st b s : State σ} {v w : SValuation} {entry : Store} {S : Boo
         capture := by
           rw [C.canon hbt' (named_of_readsVal F.val), C.content _ (has_of_isVal F.val)]
           exact F.held
+        refTy := by
+          rw [C.canon hbt' (named_of_readsVal F.val), C.tyOf C.grow (Grow.refl s) (has_of_isVal F.val)]
+          exact F.type
         content := hW
         source := hSA
         typed := htyped
         reads := fun y hy => C.has hbt' (C.path_has hmem' y (List.mem_append_left _ hy))
+        taken := fun y hy => C.has hbt' (C.path_has hmem' y
+          (List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _ hy))))
         base := fun c hc => by
           rw [C.projectionOf] at hc
           obtain ⟨h3, h4⟩ := C.base _ _ _ _ hr0 hb0 hc
@@ -1305,7 +1310,7 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
         obtain ⟨ov, hov, rfl⟩ := Option.map_eq_some_iff.1 he
         exact call_leg C F hm hbt hreq hst (a := true) hov (entryName_prefixed info.site p))
       ((C.selected hmem).trans hselv) hcap href hkind (fun b es ks he => (F.range b es ks he).2)
-    exact ⟨h1, tg'.capture != .plain, bne_iff_ne.trans hkind, legHolds_requests hmg.requests h2,
+    exact ⟨h1, tg'.capture.isRun, hkind, legHolds_requests hmg.requests h2,
       legHolds_requests hmg.requests h3, h4⟩
   | none =>
     rw [hst] at hg hown hmg
@@ -1345,8 +1350,8 @@ theorem refStep_value (hl : StateLaws σ) {st b s : State σ} {v w : SValuation}
         obtain ⟨_, _, _, _, _, _, hSA⟩ := C.source hmem hta
         rw [hsame] at hal
         rw [htargets, List.all_eq_true]
-        refine Iff.trans ⟨fun hall => bne_iff_ne.1 (hall tg hmem), fun hc x hx => ?_⟩ (kind_of_source hSA)
-        rw [bne_iff_ne, ← beq_eq_false_iff_ne, alternatives_same hal x hx tg hmem, beq_eq_false_iff_ne]
+        refine Iff.trans ⟨fun hall => hall tg hmem, fun hc x hx => ?_⟩ (kind_of_source hSA)
+        rw [alternatives_same hal x hx tg hmem]
         exact hc)
       F.range hnone
     exact ⟨h1, range, h2, legHolds_requests hmg.requests h3, legHolds_requests hmg.requests h4, h5⟩

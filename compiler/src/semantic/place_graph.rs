@@ -14,6 +14,10 @@
 //! [`PlaceGraph::shared`] gives what the paths of one node have in common,
 //! where what makes two steps alike is the reader's to say too.
 //!
+//! [`ends`] is that walk for a reader that keeps more than how two paths
+//! stand, and poses a question of its own at a position ([`Inquiry`]). It
+//! gives one pair of paths for a state the reader asks about.
+//!
 //! [`Pairing`] is the same walk for a reader that keeps more than one answer
 //! of a pair of paths ([`Fold`]): it finds every state some pair of paths ends
 //! in, and gives the pairs that end in the ones a reader asks for, in the
@@ -733,6 +737,34 @@ impl<R: Copy + Eq + Hash, S: Copy + Eq + Hash> PlaceGraph<R, S> {
         (least as usize..=most as usize).contains(&steps)
     }
 
+    /// The pairs of nodes one step above `left` and `right`, each with which
+    /// path is past the other's end there.
+    fn before(&self, left: PlaceId, right: PlaceId, past: Past) -> Vec<(PlaceId, PlaceId, Past)> {
+        let arms = |node: PlaceId| {
+            self.last(node)
+                .map(|(parent, _)| self.arms(parent))
+                .unwrap_or_default()
+        };
+        match past {
+            Past::Neither => {
+                let rights = arms(right);
+                arms(left)
+                    .into_iter()
+                    .flat_map(|one| rights.iter().map(move |other| (one, *other, past)))
+                    .filter(|(one, other, _)| self.aligned(*one, *other))
+                    .collect()
+            }
+            Past::Left => arms(left)
+                .into_iter()
+                .flat_map(|one| [(one, right, Past::Neither), (one, right, past)])
+                .collect(),
+            Past::Right => arms(right)
+                .into_iter()
+                .flat_map(|other| [(left, other, Past::Neither), (left, other, past)])
+                .collect(),
+        }
+    }
+
     /// Whether a path of one node may be as long as a path of the other.
     fn aligned(&self, left: PlaceId, right: PlaceId) -> bool {
         let ((least, most), (low, high)) =
@@ -803,6 +835,16 @@ pub(crate) trait Judge {
     /// How `left`, a step of a left path, stands to `right`, the right path's
     /// at the same position.
     fn position(&mut self, left: Self::Step, right: Self::Step) -> Result<Position, Self::Failure>;
+
+    /// [`Self::position`] of the last steps of the nodes `left` and `right`,
+    /// for a judge that reads more of a step than itself.
+    fn at(
+        &mut self,
+        left: (PlaceId, Self::Step),
+        right: (PlaceId, Self::Step),
+    ) -> Result<Position, Self::Failure> {
+        self.position(left.1, right.1)
+    }
 }
 
 /// How the places of `left` stand to those of `right`: over every pair of
@@ -896,7 +938,7 @@ impl<J: Judge> Walk<'_, J> {
         if !above.overlap {
             return Ok((above, true));
         }
-        Ok(match self.judge.position(one.1, other.1)? {
+        Ok(match self.judge.at((left, one.1), (right, other.1))? {
             Position::Apart => (Stands::default(), true),
             Position::Meet { surely, on, over } => (
                 Stands {
@@ -927,6 +969,173 @@ pub(crate) trait Fold {
 
     /// The state below a step of the right path past the left path's end.
     fn right_on(&self, above: Self::State, step: Self::Step) -> Option<Self::State>;
+}
+
+/// What a reader that may ask a proof at a position keeps of two paths, step
+/// by step from their roots: a [`Fold`] that names each step by its node, may
+/// change the graph and may fail.
+pub(crate) trait Inquiry {
+    type Root: Copy + Eq + Hash;
+    type Step: Copy + Eq + Hash;
+    type State: Copy + Eq + Hash;
+    type Failure;
+
+    fn graph(&self) -> &PlaceGraph<Self::Root, Self::Step>;
+
+    /// The state at two roots; `None` where nothing below them matters.
+    fn roots(&mut self, left: Self::Root, right: Self::Root) -> Option<Self::State>;
+
+    /// The state below the last steps of `left` and `right`, at one position.
+    fn both(
+        &mut self,
+        above: Self::State,
+        left: PlaceId,
+        right: PlaceId,
+    ) -> Result<Option<Self::State>, Self::Failure>;
+
+    /// The state below the last step of `left`, past the right path's end.
+    fn left_on(
+        &mut self,
+        above: Self::State,
+        left: PlaceId,
+    ) -> Result<Option<Self::State>, Self::Failure>;
+
+    /// The state below the last step of `right`, past the left path's end.
+    fn right_on(
+        &mut self,
+        above: Self::State,
+        right: PlaceId,
+    ) -> Result<Option<Self::State>, Self::Failure>;
+}
+
+/// The states the pairs of paths of two nodes end in, each once and in the
+/// order the walk met them, each with one pair of paths that ends in it.
+pub(crate) struct Ends<T> {
+    finals: Vec<Point<T>>,
+    /// Each state of each pair of nodes met, with where it was one step above.
+    met: HashMap<(PlaceId, PlaceId, Past), Stepped<T>>,
+}
+
+type Stepped<T> = Rc<[(T, Option<Point<T>>)]>;
+
+/// One position of a pair of paths, from their roots on.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Passed<T> {
+    /// The nodes the two paths reach; one that has ended keeps its last.
+    pub(crate) nodes: (PlaceId, PlaceId),
+    /// The one path whose step it is, where the other has ended.
+    pub(crate) only: Option<Side>,
+    /// The state below it.
+    pub(crate) state: T,
+}
+
+impl<T: Copy + Eq> Ends<T> {
+    pub(crate) fn states(&self) -> impl Iterator<Item = T> {
+        self.finals.iter().map(|end| end.state)
+    }
+
+    /// One pair of paths that ends in `state`, the first the walk met.
+    pub(crate) fn pair(&self, state: T) -> Vec<Passed<T>> {
+        let mut passed = Vec::new();
+        let mut at = self.finals.iter().find(|end| end.state == state).copied();
+        while let Some(Point { left, right, past, state }) = at {
+            passed.push(Passed {
+                nodes: (left, right),
+                only: match past {
+                    Past::Neither => None,
+                    Past::Left => Some(Side::Left),
+                    Past::Right => Some(Side::Right),
+                },
+                state,
+            });
+            at = self
+                .met
+                .get(&(left, right, past))
+                .and_then(|met| met.iter().find(|(met, _)| *met == state))
+                .and_then(|(_, above)| *above);
+        }
+        passed.reverse();
+        passed
+    }
+}
+
+/// Every state some pair of paths of `left` and `right` ends in.
+pub(crate) fn ends<I: Inquiry>(
+    inquiry: &mut I,
+    left: PlaceId,
+    right: PlaceId,
+) -> Result<Ends<I::State>, I::Failure> {
+    fn states<I: Inquiry>(
+        inquiry: &mut I,
+        met: &mut HashMap<(PlaceId, PlaceId, Past), Stepped<I::State>>,
+        at @ (left, right, past): (PlaceId, PlaceId, Past),
+    ) -> Result<Stepped<I::State>, I::Failure> {
+        if let Some(met) = met.get(&at) {
+            return Ok(Rc::clone(met));
+        }
+        let mut found = Vec::new();
+        let graph = inquiry.graph();
+        let roots = match (&graph.nodes[left.index()], &graph.nodes[right.index()]) {
+            (Node::Root(one), Node::Root(other)) if past == Past::Neither => Some((*one, *other)),
+            _ => None,
+        };
+        if let Some((one, other)) = roots {
+            found.extend(inquiry.roots(one, other).map(|state| (state, None)));
+        } else {
+            let mut above = Vec::new();
+            let mut kept = HashSet::new();
+            for before @ (left, right, past) in graph.before(left, right, past) {
+                let states = states(inquiry, met, before)?;
+                above.extend(
+                    states
+                        .iter()
+                        .filter(|(state, _)| kept.insert(*state))
+                        .map(|(state, _)| Point { left, right, past, state: *state }),
+                );
+            }
+            let mut kept = HashSet::new();
+            for point in above {
+                let below = match past {
+                    Past::Neither => inquiry.both(point.state, left, right)?,
+                    Past::Left => inquiry.left_on(point.state, left)?,
+                    Past::Right => inquiry.right_on(point.state, right)?,
+                };
+                found.extend(
+                    below
+                        .filter(|state| kept.insert(*state))
+                        .map(|state| (state, Some(point))),
+                );
+            }
+        }
+        let found = Stepped::from(found);
+        met.insert(at, Rc::clone(&found));
+        Ok(found)
+    }
+
+    let (lefts, rights) = (inquiry.graph().arms(left), inquiry.graph().arms(right));
+    let mut met = HashMap::new();
+    let (mut finals, mut kept) = (Vec::new(), HashSet::new());
+    for left in &lefts {
+        for right in &rights {
+            for past in [Past::Neither, Past::Left, Past::Right] {
+                let states = states(inquiry, &mut met, (*left, *right, past))?;
+                finals.extend(
+                    states
+                        .iter()
+                        .filter(|(state, _)| kept.insert(*state))
+                        .map(|(state, _)| Point {
+                            left: *left,
+                            right: *right,
+                            past,
+                            state: *state,
+                        }),
+                );
+            }
+        }
+    }
+    #[cfg(test)]
+    counted::add(met.len(), 0);
+    Ok(Ends { finals, met })
 }
 
 /// Which of the two paths a pair of nodes has walked past the other's end.
@@ -999,32 +1208,8 @@ impl<'g, F: Fold> Pairing<'g, F> {
         self.graph.last(node)
     }
 
-    /// The pairs of nodes one step above, each with which path is past the
-    /// other's end there.
     fn above(&self, left: PlaceId, right: PlaceId, past: Past) -> Vec<(PlaceId, PlaceId, Past)> {
-        let arms = |node: PlaceId| {
-            self.step(node)
-                .map(|(parent, _)| self.graph.arms(parent))
-                .unwrap_or_default()
-        };
-        match past {
-            Past::Neither => {
-                let rights = arms(right);
-                arms(left)
-                    .into_iter()
-                    .flat_map(|one| rights.iter().map(move |other| (one, *other, past)))
-                    .filter(|(one, other, _)| self.graph.aligned(*one, *other))
-                    .collect()
-            }
-            Past::Left => arms(left)
-                .into_iter()
-                .flat_map(|one| [(one, right, Past::Neither), (one, right, past)])
-                .collect(),
-            Past::Right => arms(right)
-                .into_iter()
-                .flat_map(|other| [(left, other, Past::Neither), (left, other, past)])
-                .collect(),
-        }
+        self.graph.before(left, right, past)
     }
 
     /// The state one step below `state` at the two nodes.

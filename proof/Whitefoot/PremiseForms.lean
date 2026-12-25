@@ -169,7 +169,7 @@ def sitesAtChoice (env : Env) (J : Judges Q) (S : SitesOf Q) (c : C) (m : Machin
   siteChecks (fun o n sv count => sv.fitsLaunch (env.overlap o n) count) J S c m &&
     wordCallsIn J S.view m
 
--- spec PAR-1 41e386ac7b082bfe
+-- spec PAR-1 dc35131b6545d3cd
 /-- The row check of `FirstFrameTailsIn` at one machine: a strand whose
 running frame is the first frame of a member, the frame of its activation
 `(y, 0)`, makes a self-tail transfer only where that member's view has a row

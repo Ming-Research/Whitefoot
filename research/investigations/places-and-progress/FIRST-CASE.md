@@ -65,8 +65,7 @@ expects the same place.
 
 ## The propositions
 
-Each is a closed `Prop` with a proved row of part L14 in
-[theorems.txt](../../../proof/Whitefoot/theorems.txt).
+Each is a closed `Prop` of part L14 and is proved.
 
 Part L6 (item #494) gave the machine two steps of the host: it produces the
 outcome of a waiting host call, and it terminates the execution with a
@@ -129,10 +128,11 @@ reads them through `fromStart`, the one place the list is reversed. An
 arrival is a step that brings a strand's running frame to a point with no
 release left to run on the way. It reads the store there and the store at
 the activation's first arrival. The history comes from `hist`. Each root
-is placed by `placesAt`: a root that stands for what a reference of the
-activation refers to, a reference parameter's referent or the state an
-atomic statement's handle reaches, is where the binding `referent` names
-for it refers; any other root is the activation's binding of its name.
+is placed by `placesAt`, where `referent` names the binding of a root that
+stands for what a reference refers to: a reference parameter's referent is
+where that binding pointed at the activation's entry, and the state an
+atomic statement's handle reaches is where its binding points at the
+arrival. Any other root is the activation's binding of its name.
 Each join records the predecessor it was reached from. The library reads
 the entry stores and the join edges in one pass over the machines,
 `arrivalRecords`, keyed by strand and activation. The runner's state
@@ -300,9 +300,10 @@ take the same `leavesBlock` and `returnWith` as a return does.
     `firstCase_fair_exists` (`FirstCaseProgress.lean`) and `fair_of_final`
     (`Fixtures/BoundContextSchedules.lean`).
   - The runtime is trusted, without proof, to keep WAIT-2's progress line,
-    which promises progress only while at most as many contexts as drivers
-    compute without reaching their completion or a legal wait and every
-    statement's block ends. `Fair` is required of every execution, so a
+    which promises a context's next step only while at most as many contexts
+    as drivers compute without reaching their completion or a legal wait, and
+    a begun statement's effect only while, in addition, every statement's
+    block ends. `Fair` is required of every execution, so a
     statement under `Fair` is backed by the runtime's promise only on
     executions where both premises hold. They hold of every fair execution of
     the first case at every driver count, since each ends, which counts as

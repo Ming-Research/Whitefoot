@@ -213,10 +213,10 @@ theorem RowAccess.atomic_last {d : RowRun C P Ty} (x : RowAccess d) (matched : x
   have kind : sa.kind = .write := by
     simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matchedAcc
     exact matchedAcc.1.1.1.symm.trans (x.advance.binding_write record).1
-  have inside2 : evAccesses d.context d.input 0 (.atomicBegin z q g) = left ++ sa :: right := inside
-  have shape : evAccesses d.context d.input 0 (.atomicBegin z q g) =
-      resolveAccesses d.context d.input q ++
-        [⟨.read, resolve d.input q, false, some q⟩, ⟨.write, [bindingLoc z], false, none⟩] := rfl
+  have inside2 : evAccesses d.widths d.context d.input 0 (.atomicBegin z q g) = left ++ sa :: right := inside
+  have shape : evAccesses d.widths d.context d.input 0 (.atomicBegin z q g) =
+      resolveAccesses d.widths d.context d.input q ++
+        [⟨.read, resolve d.input q, false, some q, none⟩, ⟨.write, [bindingLoc z], false, none, none⟩] := rfl
   have hright : right = [] := by
     refine atomic_right_nil (shape.symm.trans inside2) ?_ rfl kind
     intro y hy
@@ -534,48 +534,79 @@ theorem typedAt_of_address {tc : TypeCells Ty} {s : Store} {rt : Root → Option
         (fun k hk => by simpa [below_nil, Place.below] using owned k hk)
     exact typedAt_of_walk h0 w
 
-theorem qualified_parts {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {b : Body Ty}
-    {name : String} {held : Held} (h : held.qualified tc s rt b name = true) :
-    ∃ t sel, b.decl? name = some (t, .ref) ∧ held.sel? = some sel ∧
-      RowEdit.selectionTyped tc s rt t sel = true := by
-  unfold Held.qualified at h
-  cases hd : b.decl? name with
-  | none => simp [hd] at h
-  | some p =>
-    obtain ⟨t, m⟩ := p
-    cases m with
-    | own => simp [hd] at h
-    | ref =>
-      cases hs : held.sel? with
-      | none => simp [hd, hs] at h
-      | some sel => exact ⟨t, sel, by simp, by simp, by simpa [hd, hs] using h⟩
+/-- A word position which exists is a word of its root. -/
+theorem wordTyped_of_pos {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q : Place}
+    (word : RowEdit.wordPos tc s rt q = true) (ex : s.placeExists q = true) :
+    wordTyped tc s rt tc.word q = true := by
+  obtain ⟨⟨r, p⟩, i, t, rfl, lt, base⟩ := wordPos_iff.mp word
+  obtain ⟨ty, plain, e, el⟩ := RowEdit.storage_facts base
+  unfold RowEdit.addressTy at ty
+  cases h0 : rt r with
+  | none => simp [h0] at ty
+  | some t0 =>
+    simp only [h0, Option.bind_some] at ty
+    have owned := owned_prefix (r := r) (p := p ++ [i]) ex
+    have w : RowKept.walk tc s ⟨r, []⟩ t0 p = some t :=
+      route_walk p.length p (Nat.le_refl _) ⟨r, []⟩ t0 t ty (fun k hk => by
+        have here := owned k (by simp only [List.length_append]; omega)
+        rw [List.take_append_of_le_length (Nat.le_of_lt hk)] at here
+        simpa [below_nil, Place.below] using here)
+    exact wordTyped_iff.mpr ⟨⟨r, p⟩, i, t0, t, rfl, lt, rfl, h0,
+      (RowKept.walk_root tc s ⟨r, p⟩ t0).trans w, plain, by simp [el]⟩
+
+/-- A reference to a placed selection which exists is typed there, as a part of its root's type
+or as a word. -/
+theorem bound_of_placed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {act : ActId} {n : String} {t : Ty} {q : Place} {ks : List Place}
+    (root : s.root? (.binding act n) = some (.ref q ks))
+    (placed : RowEdit.selectionPlaced tc s rt t (.one q) = true) (ex : s.placeExists q = true) :
+    bindingTyped tc s rt act t n = true ∨ bindingWord tc s rt act t n = true := by
+  rcases selectionPlaced_one.mp placed with ty | ⟨rfl, word⟩
+  · left
+    simp only [bindingTyped, root]
+    exact typedAt_of_address ty ex
+  · right
+    simp only [bindingWord, root]
+    exact wordTyped_of_pos word ex
 
 /-- A reference variable that holds a qualified selection of existing places has typed
 positions. -/
 theorem holderTyped_of_held {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} {h : Holder Ty} {held : Held}
     (root : s.root? (.binding act h.name) = some held)
-    (qualified : held.qualified tc s rt b h.name = true)
+    (qualified : held.qualified tc s rt b h = true)
     (exist : (held.targets.getD []).all s.placeExists = true) :
     holderTyped tc s rt b act h = true := by
-  obtain ⟨t, sel, decl, hsel, typed⟩ := qualified_parts qualified
+  obtain ⟨t, sel, decl, hsel, typed⟩ := qualified_iff.mp qualified
   simp only [holderTyped, decl]
+  have ranged {c : Place} {es : List Place} (z : sel = .elems c es) :
+      RowEdit.selectionTyped tc s rt t sel = true := by
+    subst z
+    rcases typed with typed | ⟨_, placed⟩
+    · exact typed
+    · rwa [selectionPlaced_elems] at placed
   cases held with
   | owned v => simp [Held.sel?] at hsel
   | ref q =>
     simp only [Held.sel?, Option.some.injEq] at hsel
     subst hsel
-    simp only [bindingTyped, root]
-    simp only [RowEdit.selectionTyped, beq_iff_eq] at typed
     simp [Held.targets] at exist
-    exact typedAt_of_address typed exist
+    rcases typed with typed | ⟨mark, placed⟩
+    · simp only [RowEdit.selectionTyped, beq_iff_eq] at typed
+      refine Bool.or_eq_true_iff.mpr (.inl ?_)
+      simp only [bindingTyped, root]
+      exact typedAt_of_address typed exist
+    · refine Bool.or_eq_true_iff.mpr ((bound_of_placed root placed exist).imp id fun word => ?_)
+      exact Bool.and_eq_true_iff.mpr ⟨mark, word⟩
   | range b' es =>
     simp only [Held.sel?, Option.some.injEq] at hsel
+    have typed := ranged hsel.symm
     subst hsel
     obtain ⟨t', e, _, _, hre, _, addr⟩ := RowEdit.range_types typed
     have elem : tc.elem t = some e := by
       unfold TypeCells.rangeElem? at hre
       split at hre <;> first | contradiction | exact hre
+    refine Bool.or_eq_true_iff.mpr (.inl ?_)
     simp only [bindingTyped, root, elem, List.all_eq_true]
     simp only [Held.targets, Option.getD_some, List.all_eq_true] at exist
     exact fun q hq => typedAt_of_address (addr q hq) (exist q hq)
@@ -685,7 +716,7 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
     refine ⟨w, RowSelected.intro (d := d.toRowRun) wit.1.1 wit.1.2.1 wit.1.2.2.1 wit.1.2.2.2.1
       exist (x.valid_at_bind record) typed ?_ hqual wit.1.2.2.2.2.2⟩
     intro _
-    obtain ⟨t, sel, decl, hsel, _⟩ := qualified_parts hqual
+    obtain ⟨t, sel, decl, hsel, _⟩ := qualified_placed hqual
     have mem : (⟨.state o, []⟩ : Place) ∈
         selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name := by
       unfold selectionHoles
