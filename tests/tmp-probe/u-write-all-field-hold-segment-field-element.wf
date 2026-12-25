@@ -15,9 +15,9 @@ fn probe(s: &Segments<Pair>) -> result: u64 writes(s) {
   if one^.len < 2_u64 {
     return 0_u64;
   }
-  let held = &one^[0_u64].left;
+  let content = &one^[0_u64].left;
   set all^[0_u64].left = 7_u64;
-  return held^;
+  return content^;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
