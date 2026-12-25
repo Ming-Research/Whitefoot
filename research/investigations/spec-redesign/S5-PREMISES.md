@@ -32,15 +32,17 @@ not taken: the three groups could only be proved one after another, and the new
 premises would reach main last, so that other work built on the old ones would
 be redone.
 
-That the symbolic code describes the real execution is seven items: #1881 states
-the pieces and proves that they compose, #1910 to #1914 prove a piece each:
-formed code, rows, entries and returns, joins and headers, other strands, and
-#1915 adds the piece of the steps that only an overlap site makes, which #2024
-proves. Two other divisions were not taken. In one item for all of it the parts
-would queue, one blocked part would hold back all of them, and one review would
-be very large. With one item for the statements and two for the proofs, four of
-the pieces would still queue in one item, while the five items read only each
-other's statements and none waits for another.
+That the symbolic code describes the real execution began as seven items: #1881
+states the pieces and proves that they compose, #1910 to #1914 prove a piece
+each: formed code, rows, entries and returns, joins and headers, other strands,
+and #1915 adds the piece of the steps that only an overlap site makes, which
+#2024 proves. What other strands leave alone is proved in #2021, and what the
+unheld objects' states satisfy in #2011. Two other divisions were not taken. In
+one item for all of it the parts would queue, one blocked part would hold back
+all of them, and one review would be very large. With one item for the
+statements and two for the proofs, four of the pieces would still queue in one
+item, while the five items read only each other's statements and none waits for
+another.
 
 ## The premises
 
@@ -268,16 +270,16 @@ owners read their conclusions, and they take these.
 | #1895 | `ReleaseStopsExcluded`, proved | #1225: that the rows meet `attempts` and `headers` |
 | #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |
 | #1880 | `holds`, from `RunningCovered`, `LocalDerivationSound` and `QueryAgrees`; a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites` and `component`, which `RowsRead` asks to be the source's; the slots a segment, a page or a window part of a row selects, `rowSlots`, which `RowsRead` asks to be those of `rangeCells`; the fields, slots and measures, which `PlacesRead` asks to be the ones the rows select; `Scope.requires`, `Member.accesses`, `Judges.next`), and one valuation that meets both chapter 7's and chapter 9's statements (`RunsAgree`) | #1205: the theory's laws; #893: what takes the setting as a parameter |
-| #1881 | the statements of five pieces and the proof that they give the order of the symbolic code's points, the description and the exclusion of `.operations` stops for executions that take no parallel group's permission (`piecesDescribe`); the judgments of the states acceptance reads; the conditions a true reading meets (`StateReading`) | #1910 to #1914: the pieces; #1915, #2024: what groups run in order add; #893: overlapped groups and `StepStaysCovered`; #762: the conditions of every source, and the reads of a type invariant |
+| #1881 | the statements of five pieces and the proof that they give the order of the symbolic code's points, the description and the exclusion of `.operations` stops for executions that take no parallel group's permission (`piecesDescribe`); the judgments of the states acceptance reads; the conditions a true reading meets (`StateReading`) | #1910 to #1914, #2011, #2021: the pieces; #1915, #2024: what groups run in order add; #893: overlapped groups and `StepStaysCovered`; #762: the conditions of every source, and the reads of a type invariant |
 | #1910 | `AcceptedCodeFormed`, proved with the order of `srcCode`'s points (`SymCode.Ordered`), and `accepted_states` | none |
-| #1911 | `RowTakesActs` and `ClauseReadsAvailable` from their parts ([its record](LEAN-L8/1911.md)); the statement of `AcceptedOperationsDefined` | #1998 to #2001: the parts; #2002: `AcceptedOperationsDefined`; #1914: what they take of other sources |
-| #1998 | `ExpressionsTakeActs`, which gives `RowsTake.calls` | #1999, #1914 |
-| #1999 | `ReferencesSelect`, `WritesTakeActs` | #1914 |
-| #2000 | `FormsTakeActs` | #1998, #1999, #1914 |
+| #1911 | `RowTakesActs` and `ClauseReadsAvailable` from their parts ([its record](LEAN-L8/1911.md)); the statement of `AcceptedOperationsDefined` | #1998 to #2001: the parts; #2002: `AcceptedOperationsDefined`; #2021: what they take of other sources |
+| #1998 | `ExpressionsTakeActs`, which gives `RowsTake.calls` | #1999, #2021 |
+| #1999 | `ReferencesSelect`, `WritesTakeActs` | #2021 |
+| #2000 | `FormsTakeActs` | #1998, #1999, #2021 |
 | #2001 | `SelectedReadsAvailable` | #1999: `ReferencesSelect` |
 | #2002 | `AcceptedOperationsDefined` | none |
-| #1912 | `EntriesAndReturns`, with `ExitSources` in its proof | #1998 to #2001, #1914: what it takes of rows, reads and other sources |
-| #1913 | `JoinsAndHeaders` | #1910, #1998 to #2001, #1914: what it takes of them |
+| #1912 | `EntriesAndReturns`, with `ExitSources` in its proof | #1998 to #2001, #2021: what it takes of rows, reads and other sources |
+| #1913 | `JoinsAndHeaders` | #1910, #1998 to #2001, #2021: what it takes of them |
 | #2011 | `ObjectStatesKept` | #1998 to #2000: that a row takes its acts, for `ObjectStatesKept`; #2021: `OthersAndAtomic` |
 | #2021 | `OthersAndAtomic` | #2024: `SiteFramesStand` |
 | #2024 | `SiteStepsTaken`, `SiteFramesStand` | #1910: the order of the code's points |
