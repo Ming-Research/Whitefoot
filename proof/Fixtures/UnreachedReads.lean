@@ -150,20 +150,4 @@ def secondCaseReads : Nat × List (Nat × Nat × String) :=
 
 #guard secondCaseReads == (18, [])
 
-/-- Exploratory: the held reads no event of a node at the point names. -/
-def unnamed : List (Nat × Nat × String) :=
-  secondCaseProg.zipIdx.flatMap fun (b, fn) =>
-    (List.range b.nodes.length).flatMap fun j =>
-      let evs := b.nodes.zipIdx.flatMap fun (n, i) =>
-        if secondCasePointOf (fn, i) == secondCasePointOf (fn, j) then n.evs else []
-      ((secondCaseSym.transfers secondCaseDerives).filter fun t => some t.1 == secondCasePointOf (fn, j)).flatMap
-        fun (_, st, acts) => ((st.map (heldReads · acts)).getD []).filterMap fun r =>
-          let x := SecondCaseBody.localName r
-          let named := evs.any fun e =>
-            (e.places.any fun p => decide (p.root = .binding x)) ||
-              e.captures.any fun i => (b.syms.find? (·.1 == i)).any (·.2 == x)
-          if named then none else some (fn, j, r)
-
-#eval unnamed
-
 end UnreachedReads
