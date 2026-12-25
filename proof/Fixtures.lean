@@ -255,6 +255,7 @@ import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.DescribeCounterexamples
+import Fixtures.ReturnEndCounterexamples
 import Fixtures.RowActsInstances
 import Fixtures.UnreachedReads
 import Fixtures.HiddenSlots
