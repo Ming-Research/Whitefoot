@@ -78,18 +78,15 @@ theorem header_ends (act : ActId) : Ends words (loops.rowAt headerPt act) := by
     .read _ _ fun i => .read _ _ fun u => ?_⟩
   · obtain ⟨a, rfl⟩ := word_of hi
     obtain ⟨b, rfl⟩ := word_of hu
-    dsimp only
     split
     · exact inside.goes
     · exact outside.goes
-  · try dsimp only
-    split
+  · split
     · split
       · exact inside.formed
       · exact outside.formed
     · exact .outside _ (by decide +kernel)
-  · try dsimp only
-    split
+  · split
     · split
       · exact inside.begins
       · exact outside.begins
