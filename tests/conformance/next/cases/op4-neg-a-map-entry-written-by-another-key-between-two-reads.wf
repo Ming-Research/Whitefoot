@@ -2,7 +2,7 @@ struct Root {
   near: ConcurrentHashMap<u64>;
 }
 
-fn f(root: &Root, key: &[u8], other: &[u8]) -> r: u64 writes(root), reads(key), reads(other) {
+fn f(root: &Root, key: &[u8], other: &[u8]) -> r: u64 reads(key), reads(other), writes(root) {
   doc "The two keys may be one.";
   match root^.near[key] {
     Some(value: first) => {

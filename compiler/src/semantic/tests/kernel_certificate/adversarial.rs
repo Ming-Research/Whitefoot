@@ -294,6 +294,53 @@ fn a_bool_equality_step_repeats_with_its_sides_swapped() {
     }
 }
 
+/// [PRF-1, REL-1] an equality of two structs or enums, and their
+/// disequality, whose parts are alternatives, are each one relation in
+/// either order. Taken from requirements as for two Bools.
+#[test]
+fn a_nominal_equality_step_repeats_with_its_sides_swapped() {
+    let mut wrong = Vec::new();
+    for (name, declaration) in [
+        ("Pair", "struct Pair {\n  x: u64;\n  y: u64;\n}\n\n"),
+        ("Way", "enum Way {\n  One();\n  Two();\n  Three();\n}\n\n"),
+        ("Maybe", "enum Maybe {\n  Absent();\n  Present(value: u64);\n}\n\n"),
+    ] {
+        for (first, second, one) in [
+            ("a == b", "b == a", true),
+            ("a != b", "b != a", true),
+            ("a == b", "b != a", false),
+            ("a != b", "b != e", false),
+        ] {
+            let items = format!("{declaration}fn inner(p: u64, q: u64, c: u64, d: u64, a: {name}, b: {name}, e: {name}) -> r: u64 pure contract {{\n  requires {first};\n  requires {second};\n  requires c <= d;\n}} {{\n  invariant fits: p <= q {{\n    use (c <= d);\n  }}\n  return p;\n}}\n");
+            let test = fixture(&items, "inner");
+            let found = test
+                .relations
+                .iter()
+                .filter(|record| record.site == Site::Requires)
+                .filter_map(|record| match &record.new {
+                    Ok(found @ Formed::Plain(relation)) => Some(Step {
+                        premise: Premise::Comparison {
+                            relation: Ok(relation.clone()),
+                            shape: Some(WrittenComparison { written: Written::Equal, bound: None }),
+                            multiplicity: None,
+                            subscripts: Vec::new(),
+                        },
+                        ..named_step(found, true, false, 0)
+                    }),
+                    _ => None,
+                })
+                .take(2)
+                .collect::<Vec<_>>();
+            assert_eq!(found.len(), 2, "both requirements form");
+            let (outcome, _) = test.judge("fits", |steps| steps.clone_from(&found));
+            if repeats(&outcome).is_some() != one {
+                wrong.push(format!("{name}: {first} beside {second}: {outcome:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// [PRF-1, DER-1] the instances of two range facts are one where a guard
 /// or a conclusion that is an equality or a disequality differs by its
 /// sides' order alone, and two where a comparison of values changes.

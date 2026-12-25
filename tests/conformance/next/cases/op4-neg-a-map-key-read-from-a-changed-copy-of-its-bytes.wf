@@ -14,9 +14,9 @@ fn f(root: &Root, bytes: &Array<u8, 4>) -> r: u64 reads(root), reads(bytes) {
       return 0_u64;
     }
   }
-  let copy = bytes^;
-  set copy[0_u64] = 7_u8;
-  match root^.near[&copy[0_u64..2_u64]] {
+  let twin = bytes^;
+  set twin[0_u64] = 7_u8;
+  match root^.near[&twin[0_u64..2_u64]] {
     Some(value: found) => {
       return 10_u64 / found^;
     }
