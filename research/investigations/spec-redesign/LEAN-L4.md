@@ -16140,7 +16140,7 @@ its site and its text. `stopSites` gives each with its rules, and
 |---|---|---|
 | rows | the read, the consumption, the write, the returned reference and the two claims of a row; the read of a guard | `RowStopsExcluded`, open, #1934, from [four statements](#the-rows-stops-in-four-parts-1934) |
 | handles | a share of an ended or of no object; the end of a handle of no object or of one with none, by a release or an atomic statement's completion | `HandleStopsExcluded`, proved (#1894) |
-| releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's place that does not admit its consumption; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, open, #1895 |
+| releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's place that does not admit its consumption; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, proved (`ReleaseStops.lean`, #1895) |
 | machine | an end of life of no object, a second one, and one with no walk | `MachineStopsExcluded`, proved for any code |
 | unadmitted | the five reasons of a close; the release work of a tail control; an undefined write of a host call, an input or a reduction | `UnadmittedStopsExcluded`, proved while `controlMatches` admits none of these controls |
 
@@ -16185,16 +16185,13 @@ The statement takes `RowsKeepHandles`, `ExitsWalkTheirType` and
 `StartsWalkTheirType`, which the count needs and each of which a code of
 `proof/Fixtures/OwnershipStopsTesting.lean` shows necessary. It takes no
 `RowsAttemptTheirNode`: each step of the group is the control of a completed
-row or a release the strand owes, so no stuck row is read. The composition from
-the two groups still open is `ownershipStepsProgress_of_open`.
+row or a release the strand owes, so no stuck row is read. One group is still
+open, the rows' (`RowStopsExcluded`), and the composition from it is
+`ownershipStepsProgress_of` (`ReleaseStops.lean`).
 
-**What the open groups start from** (routes read, not tried).
+**What the open group starts from** (routes read, not tried).
 
 - #1934: the two statements open below.
-- #1895: `ReleaseFixedPerEdge`, `DistinctReleases`, `OccupiedReleases`,
-  `Realized.OwnersReleasedAtRows`, `resultsLandDead` and `FramesAgree`. After a
-  discarded result, the return's own check leaves no release work in the
-  activation and the release before the drop empties the result's place.
 
 ### The rows' stops in four parts (#1934)
 
