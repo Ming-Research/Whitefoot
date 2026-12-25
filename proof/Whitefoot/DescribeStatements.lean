@@ -464,11 +464,10 @@ point by did is in the trace, with the end of a call or a wait that followed;
 and the end of the scopes that it leaves is not. A way may pass an invariant
 between the ends of two blocks, which reads the bindings of the outer one
 [REL-6], so each arrival adds the end of those already left (`ValidIn`).
+`CallRow` names that row, whether or not it makes a call.
 
 - An activation that executed no row yet arrives at its entry, in the newest
   machine.
-`CallRow` names that row, whether or not it makes a call.
-
 - Of a row that ends a scope it is the trace after the row's own events.
 - Of any other row it is the trace of the first machine after it at which the
   strand runs in the activation again. -/
