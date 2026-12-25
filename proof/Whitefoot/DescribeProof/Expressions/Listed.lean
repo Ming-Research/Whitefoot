@@ -12,7 +12,7 @@ position must be one of the function's (`fnPositions`), which the source of
 each of its edges is (`source_position`).
 
 An expression over held values is there through the tree the source wrote for
-it (`PartMove.written`), which is proved beside the walks of a call.
+it (`PartMove.written`), which is not proved here (#2033).
 -/
 
 namespace Kernel.DescribeProof.Listed

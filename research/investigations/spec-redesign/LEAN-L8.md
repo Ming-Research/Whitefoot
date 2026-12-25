@@ -2294,7 +2294,7 @@ row. That is the step that connects a concrete program to the model.
 `EntriesAndReturns` (#1912, open) states it of both kinds of call: one that
 runs a body, and one a row makes in place, of an operation table's row for
 one. Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
-its parts are #1998, #2000, #2009 and #2010) gives only the evaluation of the call's
+its parts are #2000, #2009, #2010 and #2033) gives only the evaluation of the call's
 arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
 `SymRun` as given. The arguments below are not proved.
 

@@ -11,8 +11,8 @@ has in the state. `SourceRootsTyped` says that the two agree at every root a
 place of the source starts from. The types of the values an edge makes follow
 from it, one edge at a time (`ExpressionsTakeActs`).
 
-It is static, of the symbolic code alone. `Fixtures/TypedWalks.lean` compares
-both whole programs with it.
+It is static, of the symbolic code alone. It is open, and #2031 owes the
+proof. `Fixtures/TypedWalks.lean` compares both whole programs with it.
 -/
 
 namespace Kernel

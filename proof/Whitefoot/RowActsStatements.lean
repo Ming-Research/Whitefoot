@@ -9,7 +9,7 @@ guard, and by writes; the acts of its edge do the same (`exprActs`,
 the two orders form by form, and `LEAN-L8/1911.md` says how each part is to be
 proved.
 
-- `ExpressionsTakeActs` (#1998): one walk, from an arrival part of the way
+- `ExpressionsTakeActs` (#2033): one walk, from an arrival part of the way
   along an edge, and the walk of a call's arguments.
 - `ReferencesSelect` (`DescribeStatements.lean`, #2009): one reference.
 - `WritesTakeActs` (#2010): one write of the function's own, and that the
@@ -216,7 +216,7 @@ other direction is not said: `s` may lack what a row has consumed and an act
 has not (`DescribeProof/Complete.lean`). -/
 def KeepsComplete (s t : Store) : Prop := ∀ p h, s.get? p = some h → h.complete = true → t.get? p = some h
 
-/-! ## Evaluation (#1998) -/
+/-! ## Evaluation (#2033) -/
 
 /-- Each walk takes its acts. A walk of a strand's row is one the row came to
 stand before, with the records `acc` (`RowPrefix`), and the complete values the

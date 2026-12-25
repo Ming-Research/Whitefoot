@@ -20,7 +20,7 @@ what each takes and who proves it.
    of its edge, a stop for a reason of an operation's is a run up to a site
    that is undefined, which acceptance excludes, each live reference has one
    selected target, and what the clauses read is there. `RowActsStatements.lean`
-   divides the first and the third into parts (#1998, #2000, #2001, #2009, #2010), and the last
+   divides the first and the third into parts (#2000, #2001, #2009, #2010, #2033), and the last
    is #2002, proved in `DescribeProof/Operations.lean`.
 3. `EntriesAndReturns` (#1912): an activation begins, and goes on after a
    call, as the entry and the continuation say.
