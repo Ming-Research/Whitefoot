@@ -74,7 +74,7 @@ def plainRefs (b : Body T) (s : Store) (act : ActId) : Bool :=
 
 omit [DecidableEq T] in
 theorem plainRefs_kinded {tc : TypeCells T} {b : Body T} {s : Store} {act : ActId} (ok : plainRefs b s act = true) :
-    RefsKinded tc b (fun _ => false) s act := by
+    RefsKinded tc b (fun _ => none) s act := by
   unfold plainRefs at ok
   obtain ⟨params, locals⟩ := Bool.and_eq_true_iff.mp ok
   intro x κ h kind reference held
@@ -85,12 +85,12 @@ theorem plainRefs_kinded {tc : TypeCells T} {b : Body T} {s : Store} {act : ActI
     have own := List.all_eq_true.mp params p (List.mem_of_getElem? at_)
     obtain ⟨y, t, mode⟩ := p
     cases mode with
-    | own => rcases reference with r | r <;> simp at r
+    | own => rcases reference with r | ⟨_, r⟩ <;> simp at r
     | ref => simp at own
   · simp only [arg, Bool.false_eq_true, ↓reduceIte, Option.map_eq_some_iff] at kind
     obtain ⟨⟨t, mode⟩, decl, rfl⟩ := kind
     cases mode with
-    | own => rcases reference with r | r <;> simp at r
+    | own => rcases reference with r | ⟨_, r⟩ <;> simp at r
     | ref =>
       unfold Body.decl? at decl
       obtain ⟨⟨y, u, mode⟩, found, eq⟩ := Option.map_eq_some_iff.mp decl
@@ -283,7 +283,7 @@ theorem plainFrom_cut {b : Body T} {act : ActId} {r : StrandReach} {start : Row 
 omit [DecidableEq T] in
 theorem plain_at {tc : TypeCells T} {b : Body T} {act : ActId} {r : StrandReach} {start row : Row P}
     {initial s : Store} {acc : List RowEvent} {N : Nat} (ok : plainThroughout b act r start initial N = true)
-    (path : RowPrefix r start initial row s acc) : RefsKinded tc b (fun _ => false) s act := by
+    (path : RowPrefix r start initial row s acc) : RefsKinded tc b (fun _ => none) s act := by
   obtain ⟨n, at_⟩ := cutAt_of path
   obtain ⟨k, plain⟩ := plainFrom_cut ok n _ at_
   cases k with
@@ -327,7 +327,7 @@ def rowReadAt (R : Realized C P T) (at_ : Nat × Nat) (s : StrandId) (n N : Nat)
           ((nodeAccesses kw c a node.evs).take n).any fun x => decide (x.kind = .consume)) &&
         match cutAt st.reach row m.store n, (nodeAccesses kw c a node.evs)[n]? with
         | some (row', u, _), some sa =>
-          decide (sa.kind ≠ .write) && decide (accessKind c (fun _ => false) sa = some κ) &&
+          decide (sa.kind ≠ .write) && decide (accessKind c (fun _ => none) sa = some κ) &&
           (match row'.attempt st.reach with
             | .access x _ => x.defined u st.reach.holding &&
               (match u.get? x.place with
@@ -396,7 +396,7 @@ theorem row_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : St
   simp only [Bool.and_eq_true] at ok
   obtain ⟨⟨reads, kind⟩, ok⟩ := ok
   have reads : sa.kind ≠ .write := of_decide_eq_true reads
-  have kind : accessKind (ctxAt R.tc (R.pr fn) b j) (fun _ => false) sa = some κ := of_decide_eq_true kind
+  have kind : accessKind (ctxAt R.tc (R.pr fn) b j) (fun _ => none) sa = some κ := of_decide_eq_true kind
   obtain ⟨path, count⟩ := cutAt_path cutHere
   obtain ⟨callers, top⟩ := running.2.2.2.2.2
   let d : RowPart C P T := {
@@ -426,10 +426,10 @@ theorem row_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : St
   obtain rfl := Option.some.inj next
   have refs : ∀ (row : Row P) (v : Store) (acc : List RowEvent),
       RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row v acc →
-        RefsKinded d.R.tc d.b (fun _ => false) v d.f.act := fun _ _ _ path => plain_at plain path
+        RefsKinded d.R.tc d.b (fun _ => none) v d.f.act := fun _ _ _ path => plain_at plain path
   obtain ⟨pre, e, post, left, right, row₀, s₀, acc₀, trace, split, size, facts, inside, moves⟩ :=
     event_stands d partBoundariesHold transfers named refs ordinary index'
-  refine ⟨site d (fun _ => false), rfl, rfl, entered d _ transfers named, answered d _, ordinary, pre, post, e, left, right,
+  refine ⟨site d (fun _ => none), rfl, rfl, entered d _ transfers named, answered d _, ordinary, pre, post, e, left, right,
     sa, st.reach, row₀, row', s₀, u, trace, acc₀, acc, x, st.reach.holding, h, split, facts, inside, reads, moves,
     ⟨claims, matched, held⟩, defined, got, fun yes => ?_, kind, admitsB_sound ok⟩
   -- the event is the node's only one, so its accesses before the read are the node's
@@ -481,7 +481,7 @@ def guardReadAt (R : Realized C P T) (at_ : Nat × Nat) (s : StrandId) (n : Nat)
           let x : Access := { kind := .read, place := q }
           accessMatches R.tc (R.val m f) m.store m.store f.act [q] x sa &&
           accessHeld c (R.val m f) m.store m.store (stackRootTy R.prog R.nodeOf st.frames m.store) f.act [] x sa &&
-          x.defined m.store [o] && decide (accessKind c (fun _ => false) sa = some κ) &&
+          x.defined m.store [o] && decide (accessKind c (fun _ => none) sa = some κ) &&
           (match m.store.get? q with
             | some v => admitsB R.tc κ v
             | none => false)
@@ -547,7 +547,7 @@ theorem guard_read {R : Realized C P T} {m : Machine P} {at_ : Nat × Nat} {s : 
   rw [got] at ok
   let d : RowSite P T :=
     { tc := R.tc, pr := R.pr, prog := R.prog, nodeOf := R.nodeOf, frames := st.frames, f, fn, j, b, node := node',
-      input := a, val := R.val m f, entry := m.store, history := m.trace, runs := fun _ => false }
+      input := a, val := R.val m f, entry := m.store, history := m.trace, runs := fun _ => none }
   rw [← frames] at held
   exact ⟨d, rfl, rfl,
     { bodies := judged reached transfers named

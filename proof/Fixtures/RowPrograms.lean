@@ -141,7 +141,7 @@ def types : SourceTypes Cell where
   truth := .truth
   row := rowType
   construction _ := none
-  runs _ _ := false
+  runs _ _ := none
 
 theorem fits_scalar {t : Cell} (prim : cells.primitive t = true) (v : Owned) :
     fitsTy cells t v = true ↔ cells.scalar t v = true := by

@@ -47,7 +47,7 @@ def types : SourceTypes String where
   truth := "Bool"
   row := rowType
   construction _ := none
-  runs _ _ := false
+  runs _ _ := none
 
 /-! ## The types agree with the parameters -/
 

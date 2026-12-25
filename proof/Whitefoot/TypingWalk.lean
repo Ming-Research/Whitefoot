@@ -33,11 +33,12 @@ namespace Kernel
 /-! ## What a held value is -/
 
 /-- What a held value is: a value of a type, a reference to one place, or a
-reference to a run of elements [REF-4]. -/
+reference to a run of elements [REF-4], which are consecutive elements or the
+selected entries of a map, whose number the map keeps (`Layout.lengths`). -/
 inductive Kind (T : Type) where
   | value (t : T)
   | ref
-  | run
+  | run (entries : Bool)
   deriving DecidableEq, Repr
 
 section
@@ -48,7 +49,7 @@ length and a subscript of it read [OP-15]. -/
 def Kind.admits (tc : TypeCells T) : Kind T → Held → Prop
   | .value t, .owned v => fitsTy tc t v = true
   | .ref, .ref _ _ => True
-  | .run, .range _ es _ => fitsTy tc tc.word (.int 64 false es.length) = true
+  | .run entries, .range b es _ => b.keyed = entries ∧ fitsTy tc tc.word (.int 64 false es.length) = true
   | _, _ => False
 
 /-- `Kind.admits` where chapter 7's view may give no kind, as at a byte of a
@@ -61,14 +62,17 @@ def Kind.admitsAt (tc : TypeCells T) : Option (Kind T) → Held → Prop
 abbrev Tape (T : Type) := List (Option (Kind T))
 
 /-- What a binding of a body holds whole: a value of its declared type, a
-reference, or a reference to a run where `runs` says so of its name; the
+reference, or a reference to a run where `runs` says of its name which; the
 temporary of a self-tail call's argument holds what the parameter does
 [FN-10]. -/
-def bindingKind (b : Body T) (runs : String → Bool) (x : String) : Option (Kind T) :=
+def bindingKind (b : Body T) (runs : String → Option Bool) (x : String) : Option (Kind T) :=
   let held : String → T × BindMode → Kind T := fun y d =>
     match d.2 with
     | .own => .value d.1
-    | .ref => if runs y then .run else .ref
+    | .ref =>
+      match runs y with
+      | some entries => .run entries
+      | none => .ref
   if isArgName x then
     ((List.range b.params.length).find? fun i => tempName "arg" i == x).bind fun i =>
       b.params[i]?.map fun p => held p.1 p.2
@@ -85,7 +89,7 @@ def placeTyAt (b : Body T) (tc : TypeCells T) (p : RPlace T) : Option T :=
 it: a binding read whole, or a place below one by its type. No kind is given
 of a key's bytes, nor of the boundaries of a run of segments, which are no
 word. -/
-def accessKind (c : Ctx T) (runs : String → Bool) (sa : SAccess T) : Option (Kind T) :=
+def accessKind (c : Ctx T) (runs : String → Option Bool) (sa : SAccess T) : Option (Kind T) :=
   match sa.place with
   | some p =>
     match p.root, p.steps with
@@ -99,16 +103,16 @@ def accessKind (c : Ctx T) (runs : String → Bool) (sa : SAccess T) : Option (K
     | _, _ => none
 
 /-- What the reads and consumptions of a list of accesses give, in order. -/
-def tapeOf (c : Ctx T) (runs : String → Bool) (accs : List (SAccess T)) : Tape T :=
+def tapeOf (c : Ctx T) (runs : String → Option Bool) (accs : List (SAccess T)) : Tape T :=
   (accs.filter (·.kind != .write)).map (accessKind c runs)
 
 /-- What the reads and consumptions of a node's row give, in order. -/
-def nodeTape (kw : KeyWidths) (c : Ctx T) (runs : String → Bool) (st0 : AState T) (node : Node T) : Tape T :=
+def nodeTape (kw : KeyWidths) (c : Ctx T) (runs : String → Option Bool) (st0 : AState T) (node : Node T) : Tape T :=
   tapeOf c runs (nodeAccesses kw c st0 node.evs)
 
 /-- What the reads of the guard of a node's atomic statement give, in
 order. -/
-def guardTape (kw : KeyWidths) (c : Ctx T) (runs : String → Bool) (st0 : AState T) (node : Node T) : Tape T :=
+def guardTape (kw : KeyWidths) (c : Ctx T) (runs : String → Option Bool) (st0 : AState T) (node : Node T) : Tape T :=
   tapeOf c runs (guardReads kw c st0 node)
 
 /-! ## What the walk reads of typing -/
@@ -126,8 +130,9 @@ structure SourceTypes (T : Type) where
   /-- The type a construction's call node makes a value of [TYPE-5]. -/
   construction : Tree → Option T
   /-- Whether a reference binding of a function, by the index of its body,
-  holds a run of elements [REF-4]. -/
-  runs : Nat → String → Bool
+  holds a run of elements, and then whether these are selected entries of a
+  map [REF-4]. -/
+  runs : Nat → String → Option Bool
 
 /-- The types of the fields a value of a type has at a tag, for a struct or
 an enum: those `fitsTy` fits its parts to. -/
@@ -230,18 +235,25 @@ def slot (tc : TypeCells T) (sub : Subscript) : Walk T Unit := do
 def between (tc : TypeCells T) (sub? : Option Subscript) (base lo hi : Kind T) : Walk T (Kind T) :=
   if lo = .value tc.word ∧ hi = .value tc.word then
     match base with
-    | .run => pure .run
+    | .run entries => pure (.run entries)
     | .ref =>
       match sub? with
-      | some sub => do slot tc sub; pure .run
+      | some sub => do slot tc sub; pure (.run false)
       | none => outside "a run of a base with no subscript"
     | .value _ => outside "a referent step of a value that is no reference"
   else outside "a run endpoint that is no u64"
 
 /-- The number of elements of a run (`withCount`). -/
 def count (tc : TypeCells T) : Kind T → Walk T (Kind T)
-  | .run => pure (.value tc.word)
+  | .run _ => pure (.value tc.word)
   | _ => outside "a length of a value that is no range reference"
+
+/-- The read of a reference to selected entries, from whose number the row goes
+on (`withEntriesLength`). -/
+def selected : Walk T Unit := do
+  match ← next with
+  | .run true => pure ()
+  | _ => outside "a length of a value that is no reference to selected entries"
 
 variable (x : SourceTypes T) (tc : TypeCells T) (prm : RowParams) (src : Source) (scope : List (String × String))
 
@@ -259,7 +271,13 @@ def atom : Nat → Tree → Walk T (Kind T)
     | [.node "borrow_expr" [_, p]] =>
       match runBorrow? p with
       | some r => runOf fuel r
-      | none => do place fuel p; pure .ref
+      | none =>
+        match measured? prm src p with
+        | some (b, .entries) =>
+          match referentHolder? b with
+          | some holder => do place fuel holder; selected; pure .ref
+          | none => outside "a length of a place that selects no entries"
+        | _ => do place fuel p; pure .ref
     | [p] =>
       match measured? prm src p with
       | some (b, .constant n) => do place fuel b; wordOf tc n
@@ -271,6 +289,10 @@ def atom : Nat → Tree → Walk T (Kind T)
           match referentHolder? b with
           | some holder => do place fuel holder; let κ ← next; count tc κ
           | none => outside "a length of a place that is no run"
+      | some (b, .entries) =>
+        match referentHolder? b with
+        | some holder => do place fuel holder; selected; next
+        | none => outside "a length of a place that selects no entries"
       | none => do place fuel p; next
     | _ => outside "an atom of no form"
 
@@ -312,8 +334,9 @@ def steps : Nat → List Tree → Walk T Unit
     | [.leaf _] => do
       match ← next, rest with
       | .ref, _ => steps fuel rest
-      | .run, s' :: more => if hasNode s'.kids "range_tail" then rangeStep fuel .run s' more else element fuel (s' :: more)
-      | .run, [] => outside "a range reference's referent read whole"
+      | .run entries, s' :: more =>
+        if hasNode s'.kids "range_tail" then rangeStep fuel (.run entries) s' more else element fuel (s' :: more)
+      | .run _, [] => outside "a range reference's referent read whole"
       | .value _, _ => outside "a referent step of a value that is no reference"
     | .leaf _ :: a :: more =>
       if hasNode more "range_tail" then rangeStep fuel .ref s rest

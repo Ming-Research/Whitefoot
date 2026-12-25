@@ -158,7 +158,7 @@ evaluates once no other holds the object, gives a value of the kind chapter
 7's view gives its place. It follows from `EventReadsTyped` (`readsTyped_of`). -/
 def ReadsTyped {T C P : Type} [DecidableEq T] [Code C P] (c : C) (env : Env) (tc : TypeCells T)
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))
-    (runs : Nat → String → Bool) : Prop :=
+    (runs : Nat → String → Option Bool) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (x : Strand P) (f : Frame P) (fs : List (Frame P)),
     Reaches c env (Machine.start c) m → m.ended = none → m.strand? s = some x → x.completed = false → x.pending = [] →
     x.frames = f :: fs →

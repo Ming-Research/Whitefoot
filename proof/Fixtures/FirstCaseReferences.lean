@@ -43,7 +43,7 @@ def plainEverywhere (R : Realized C P T) (m : Machine P) : Bool :=
 /-- A run every machine of which passes the test meets the premise. -/
 theorem referencesKinded_of {R : Realized C P T}
     (all : ∀ m, Reaches R.code R.env (Machine.start R.code) m → plainEverywhere R m = true) :
-    ReferencesKinded R fun _ _ => false := by
+    ReferencesKinded R fun _ _ => none := by
   intro m s st f callers fn j b reach live look none_ frames point body
   have test := all m reach
   unfold plainEverywhere at test
@@ -67,12 +67,13 @@ theorem first_plain :
   decide +kernel
 
 /-- `ReferencesKinded` of the first case's run. -/
-theorem first_references : ReferencesKinded firstRun fun _ _ => false :=
+theorem first_references : ReferencesKinded firstRun fun _ _ => none :=
   referencesKinded_of fun _ reach => walk_reaches first_plain reach
 
 /-- `main`'s reference variable bound to a run of elements. -/
 def runBound : Option Store :=
-  (Machine.start firstCaseCode).store.put (Place.binding ([], 0) FirstCaseBody.value) (some (.range ⟨.state ([], 0), []⟩ [] []))
+  (Machine.start firstCaseCode).store.put (Place.binding ([], 0) FirstCaseBody.value)
+    (some (.range (Place.run ⟨.state ([], 0), []⟩) [] []))
 
 -- The test is no formality: it refuses a run where one place is declared.
 #guard runBound.any fun s => !plainRefs FirstCaseBody.main s ([], 0)

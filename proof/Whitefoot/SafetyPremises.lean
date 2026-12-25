@@ -326,7 +326,8 @@ structure ContextPremises : Prop where
   accesses (`SourceTyped`; part L3, #762 of the source and #1225 of the
   rows' parameters).
 - `references`: a reference variable holds a run of elements exactly where it
-  is declared to (`ReferencesKinded`; part L4, #1925). `EventReadsTyped` and
+  is declared to, and a map's selected entries exactly where it is declared to
+  hold these (`ReferencesKinded`; part L4, #1925). `EventReadsTyped` and
   the ownership premises then give each read a value of such a kind
   (`readsTyped_of`), and `TypedRowsEnd` excludes chapter 6's reasons.
 - `modeled`: the program reaches no row the construct table's code leaves

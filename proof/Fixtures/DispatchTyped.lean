@@ -69,7 +69,7 @@ def types : SourceTypes FTy where
     | "+wrap", [], [.u8, .u8] => some .u8
     | _, _, _ => none
   construction _ := none
-  runs _ _ := false
+  runs _ _ := none
 
 /-! ## Chapter 7's view -/
 
