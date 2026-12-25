@@ -248,4 +248,39 @@ private def itself : Arg Ty := .ref (via "k")
 #guard updateRules (inNest [0]) (inNest [0]) (.own (.lit (.int 8 false 0))) [.read (via "k")] == []
 #guard updateRules (inNest [0, 0]) (inNest [0]) (.own (.lit (.int 8 false 0))) [.read (via "k")] == ["REF-2"]
 
+/-- The rules that reject `set target = f(move target, k)` behind the join of
+two arms, which form `k` to `left` and to `right`. -/
+private def joinedRules (left right target : RPlace Ty) : List String :=
+  let caller : Body Ty :=
+    { params := [("nest", nestTy, .own), ("other", nestTy, .own)]
+      locals := [("k", groupTy, .ref)]
+      nodes := [{ evs := [], succ := [1, 2] }, { evs := [.formRef "k" left], succ := [3] },
+        { evs := [.formRef "k" right], succ := [3] }, { evs := [.update target 1 [itself] []], succ := [4] },
+        { evs := [.ret none none], succ := [] }] }
+  (checkOwnership nestCells (fun _ _ _ => false) [caller, {}]).map (·.rule)
+
+/-- The rules that reject the same update in a loop, whose rounds each form
+`k` to `next` behind it. -/
+private def loopedRules (first next target : RPlace Ty) : List String :=
+  let caller : Body Ty :=
+    { params := [("nest", nestTy, .own), ("other", nestTy, .own)]
+      locals := [("k", groupTy, .ref)]
+      nodes := [{ evs := [.formRef "k" first], succ := [1] },
+        { evs := [.update target 1 [itself] [], .formRef "k" next], succ := [1, 2] },
+        { evs := [.ret none none], succ := [] }] }
+  (checkOwnership nestCells (fun _ _ _ => false) [caller, {}]).map (·.rule)
+
+private def otherGroup : RPlace Ty := ⟨.binding "other", [.field 0]⟩
+private def otherBeside : RPlace Ty := ⟨.binding "other", [.field 1]⟩
+
+-- ref2-neg-update-passes-a-joined-reference-to-its-target, the target in
+-- either arm; ref2-pos-update-beside-joined-references-elsewhere
+#guard joinedRules otherGroup (inNest [0]) (inNest [0]) == ["REF-2"]
+#guard joinedRules (inNest [0]) otherGroup (inNest [0]) == ["REF-2"]
+#guard joinedRules otherGroup (inNest [1]) (inNest [0]) == []
+-- ref2-neg-update-passes-a-reference-a-loop-rebinds-to-its-target,
+-- ref2-pos-update-passes-a-reference-a-loop-rebinds-elsewhere
+#guard loopedRules otherGroup (inNest [0]) (inNest [0]) == ["REF-2"]
+#guard loopedRules otherGroup otherBeside (inNest [0]) == []
+
 end MapReferencesTesting
