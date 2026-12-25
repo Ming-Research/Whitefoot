@@ -158,8 +158,6 @@ import Fixtures.OwnershipAtomicRealizes
 import Fixtures.TwoStateTypes
 import Fixtures.TwoStateTypesWalk1
 import Fixtures.TwoStateTypesWalk2
-import Fixtures.TwoStateTypesWalk3
-import Fixtures.TwoStateTypesWalk4
 import Fixtures.TwoStateTypesRealizes
 import Fixtures.WaitingForm
 import Fixtures.ScopeExitResearch

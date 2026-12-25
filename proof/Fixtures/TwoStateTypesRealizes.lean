@@ -1,8 +1,6 @@
 import Fixtures.OwnershipAtomicRealizes
 import Fixtures.TwoStateTypesWalk1
 import Fixtures.TwoStateTypesWalk2
-import Fixtures.TwoStateTypesWalk3
-import Fixtures.TwoStateTypesWalk4
 
 /-!
 # The programs that create objects of two state types realize (#1943)
@@ -45,7 +43,7 @@ theorem bothTypes_premises (env : Env) (m : Machine Pt)
 
 /-! ## The second program realizes -/
 
-theorem branchTypes_parts : ∀ k, k < 8 → branchPart k = true
+theorem branchTypes_parts : ∀ k, k < 20 → branchPart k = true
   | 0, _ => branchTypes_part0
   | 1, _ => branchTypes_part1
   | 2, _ => branchTypes_part2
@@ -54,7 +52,19 @@ theorem branchTypes_parts : ∀ k, k < 8 → branchPart k = true
   | 5, _ => branchTypes_part5
   | 6, _ => branchTypes_part6
   | 7, _ => branchTypes_part7
-  | _ + 8, h => absurd h (by omega)
+  | 8, _ => branchTypes_part8
+  | 9, _ => branchTypes_part9
+  | 10, _ => branchTypes_part10
+  | 11, _ => branchTypes_part11
+  | 12, _ => branchTypes_part12
+  | 13, _ => branchTypes_part13
+  | 14, _ => branchTypes_part14
+  | 15, _ => branchTypes_part15
+  | 16, _ => branchTypes_part16
+  | 17, _ => branchTypes_part17
+  | 18, _ => branchTypes_part18
+  | 19, _ => branchTypes_part19
+  | _ + 20, h => absurd h (by omega)
 
 theorem branchTypes_top :
     walkTopWith branchTypes ({} : Env).unordered (realizedTest branchTypes) (createdAlong branchTypes) typedEnd
@@ -64,7 +74,7 @@ theorem branchTypes_top :
 theorem branchTypes_walk :
     walk branchTypes ({} : Env).unordered (realizedTest branchTypes) (createdAlong branchTypes) typedEnd 60
       (createdStart branchTypes) (Machine.start branchTypes) = true :=
-  walk_of_split_at (n := 50) (d := 10) branchTypes_top (walkAt_of_parts (n := 8) (by decide) branchTypes_parts)
+  walk_of_split_at (n := 50) (d := 10) branchTypes_top (walkAt_of_parts (n := 20) (by decide) branchTypes_parts)
 
 /-- The program whose branches create one object at different types realizes
 its program under every environment. -/

@@ -223,7 +223,7 @@ private theorem query_of_beside {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty}
 
 end OpenBelow
 
-open OpenBelow RowComparison in
+open OpenBelow StatesApart RowComparison in
 theorem parameterStateApart : ParameterStateApart := by
   intro C P Ty _ _ d name t binder p q param bound hp hq np nq
   have isParam : d.b.isRefParam name = true := by

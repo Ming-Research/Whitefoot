@@ -14,9 +14,9 @@ fits either program: the walk judges each begin against the creations on its
 own path (`Created`, `WalkRealizes.lean`), and accepts both.
 
 The kernel's walk of `branchTypes`, 5702 machines, is split at depth 10,
-before the branch, into 37 subtrees; `TwoStateTypesWalk1.lean` to
-`TwoStateTypesWalk4.lean`, which the build checks side by side, share them out,
-and `TwoStateTypesRealizes.lean` joins them and proves that both programs
+before the branch, into 37 subtrees, checked in parts of at most two.
+`TwoStateTypesWalk1.lean` and `TwoStateTypesWalk2.lean` hold the parts: two
+files, so that at most two of the walks are in the build's memory at once, and `TwoStateTypesRealizes.lean` joins them and proves that both programs
 realize.
 -/
 
@@ -148,9 +148,9 @@ private def pastBranch : List (List Nat) := pathsAt branchTypes ({} : Env).unord
 def branchFrontier : List (List Nat) :=
   lit% pathsAt branchTypes ({} : Env).unordered 10 (Machine.start branchTypes)
 
-/-- The walks of the subtrees of the `k`-th of eight parts of the list. -/
+/-- The walks of the subtrees of the `k`-th of twenty parts of the list. -/
 def branchPart (k : Nat) : Bool :=
   walkPart branchTypes ({} : Env).unordered (realizedTest branchTypes) (createdAlong branchTypes) typedEnd 50
-    (createdStart branchTypes) (Machine.start branchTypes) branchFrontier 8 k
+    (createdStart branchTypes) (Machine.start branchTypes) branchFrontier 20 k
 
 end OwnFixture

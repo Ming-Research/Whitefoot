@@ -209,7 +209,7 @@ end
 
 /-- The selection of a path without a referent step lies under what its root
 selects. -/
-private theorem under_root {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
+theorem under_root {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
     {s : Store} {act : ActId} {p : RPlace Ty} {x : Sel} (nd : p.hasDeref = false)
     (sel : concretize tc val s act p = some x) :
     ∃ u, rootSel s act p.root = some u ∧ Joins.Encloses (some u) x.places x.base? := by
