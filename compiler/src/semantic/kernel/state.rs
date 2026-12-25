@@ -623,8 +623,16 @@ impl<'f> State<'f> {
         Ok(self.interned_row(&applied(IrIntegerOperation::DivideExact), vec![value, power]))
     }
 
-    /// The node of `row` applied to `operands`.
-    fn interned_row(&mut self, row: &IrOperation, operands: Vec<ValueId>) -> ValueId {
+    /// The node of `row` applied to `operands`: one for both orders of the
+    /// exact multiplication's operands, whose results are one value [STATE-3].
+    fn interned_row(&mut self, row: &IrOperation, mut operands: Vec<ValueId>) -> ValueId {
+        if let IrOperation::Integer {
+            operation: IrIntegerOperation::MultiplyExact,
+            ..
+        } = row
+        {
+            operands.sort_unstable();
+        }
         let mut cleared = row.clone();
         for operand in cleared.operands_mut() {
             *operand = IrValueId(0);
