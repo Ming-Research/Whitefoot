@@ -2,7 +2,8 @@ fn redo(w: &Slots<Option<Box<u64>>, 4>, m: u64, n: u64) -> result: unit writes(w
   requires m < n;
   requires n <= w^.len;
 } {
-  set w^[m] = None<Box<u64>>();
+  let part = &w^[m..n];
+  set part^[0_u64] = None<Box<u64>>();
   return unit;
 }
 

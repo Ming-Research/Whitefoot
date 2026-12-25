@@ -1,6 +1,6 @@
 struct Key {
   bytes: Array<u8, 2>;
-  set: KeySet;
+  keys: KeySet;
   hits: u64;
 }
 
@@ -10,7 +10,7 @@ fn use1(old: Key, seen: &Entries<u8>) -> result: Key pure {
 
 fn call(m: &ConcurrentHashMap<u8>, start: Key, other: Key) -> result: u64 pure {
   let w = move start;
-  set w = use1(old: move w, seen: &m^[other.set]);
+  set w = use1(old: move w, seen: &m^[other.keys]);
   return w.hits;
 }
 

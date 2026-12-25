@@ -1,6 +1,6 @@
 struct Key {
   bytes: Array<u8, 2>;
-  set: KeySet;
+  keys: KeySet;
   hits: u64;
 }
 

@@ -3,7 +3,7 @@ struct Part {
   y: u64;
 }
 
-struct Whole {
+nocopy struct Whole {
   p: Part;
   xs: Array<u64, 4>;
   opt: Option<u64>;
@@ -36,18 +36,22 @@ fn unread(p: &Part) -> result: u64 pure {
   return 0_u64;
 }
 
+fn same(a: u64, b: u64) -> result: unit pure contract {
+  requires a <= b;
+} {
+  return unit;
+}
+
 fn probe() -> result: u64 pure {
   let w = whole();
   let other = Part(x: 1_u64, y: 1_u64);
-  let xs = array_filled::<u64, 4>(value: 3_u64);
-  let also = &other;
   let n = 0_u64;
   let r = &w.p;
   let s = &w.xs[0_u64..4_u64];
   let o = &w.opt;
-  let o = Part(x: 1_u64, y: 1_u64);
-  set r^.x = o.x;
-  set w = whole();
+  let t = Part(x: 1_u64, y: 1_u64);
+  swap(first: r, second: &t);
+  let gone = move w;
   return n;
 }
 
