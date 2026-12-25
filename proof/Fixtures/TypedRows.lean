@@ -78,6 +78,8 @@ theorem header_ends (act : ActId) : Ends words (loops.rowAt headerPt act) := by
     .read _ _ fun i => .read _ _ fun u => ?_⟩
   · obtain ⟨a, rfl⟩ := word_of hi
     obtain ⟨b, rfl⟩ := word_of hu
+    show Goes cells [] (if a < b then after (loops.rowAt headerPt act) 0 1
+      else after (loops.rowAt headerPt act) 0 0)
     split
     · exact inside.goes
     · exact outside.goes
