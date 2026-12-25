@@ -8,6 +8,7 @@
 use super::{fixture, named_step, prf1, verdict};
 use crate::semantic::kernel::certificate::rejection::{Condition, Disposition, Rejection};
 use crate::semantic::kernel::certificate::{Outcome, Premise, Step};
+use crate::semantic::kernel::derive::Outcome as Derived;
 use crate::semantic::kernel::relation::recording::Site;
 use crate::semantic::kernel::relation::{CompareOp, Formed, Written, WrittenComparison};
 
@@ -332,9 +333,9 @@ fn a_range_step_repeats_with_an_equality_swapped() {
 /// [PRF-1, STATE-3] a product folds to the result of an application of the
 /// exact multiplication on every path to the step: `base = n * p` before
 /// the invariant. The application `p * n` after it lies on no path to the
-/// step, and STATE-3 makes it no value of `base`'s, its operands being in
-/// the other order; it changes nothing of the fold, and the certificate
-/// holds as it does without it (F1).
+/// step, though STATE-3 makes its result the value `base`; it changes
+/// nothing of the fold, and the certificate holds as it does without it
+/// (F1).
 #[test]
 fn an_application_after_the_step_leaves_the_fold_alone() {
     let items = "fn inner(p: u64, k: u64, j: u64, n: u64) -> at: u64 pure contract {\n  requires n <= 1000_u64;\n  requires k <= 1000_u64;\n  requires p < k;\n  requires j < n;\n} {\n  let span = n * k;\n  let base = n * p;\n  invariant fits: base + j < span {\n    use n times (p < k);\n    use (j < n);\n  }\n  let again = p * n;\n  return again;\n}\n";
@@ -359,16 +360,51 @@ fn one_product_in_each_arm_covers_every_path() {
     assert_eq!(verdict(&arms("let base = n * p;", "let other = n * p;")), Outcome::Holds);
 }
 
-/// [PRF-1, STATE-3] `n * p` in one arm and `p * n` in the other are two
-/// values, their operands in two orders, and neither result is that of an
-/// application on every path to the step: the product folds to nothing, and
-/// the certificate fails at its fold, never as an internal failure or as
-/// unsupported.
+/// [PRF-1, STATE-3] `n * p` in one arm and `p * n` in the other are one
+/// value too, the operands of an exact multiplication standing in either
+/// order, so the certificate holds as it does with one order.
 #[test]
-fn a_product_in_each_order_in_each_arm_fails_its_fold() {
-    let outcome = verdict(&arms("let base = n * p;", "let other = p * n;"));
-    assert!(
-        matches!(&outcome, Outcome::Rejected(Rejection::Prf1(payload)) if matches!(payload.condition, Condition::Fold { .. })),
-        "{outcome:?}"
+fn a_product_in_each_order_in_each_arm_covers_every_path() {
+    assert_eq!(verdict(&arms("let base = n * p;", "let other = p * n;")), Outcome::Holds);
+}
+
+/// The answer the walk gives the invariant `a == b` after `products`, over
+/// `n`, `p` and `k` of at most 1000.
+fn same(products: &str, a: &str, b: &str) -> Derived {
+    let items = format!(
+        "fn inner(n: u64, p: u64, k: u64) -> r: u64 pure contract {{\n  requires n <= 1000_u64;\n  requires p <= 1000_u64;\n  requires k <= 1000_u64;\n}} {{\n{products}  let a = {a};\n  let b = {b};\n  invariant same: a == b;\n  return a;\n}}\n"
     );
+    super::fixture(&items, "inner").invariant_outcome("same")
+}
+
+/// [STATE-3] the operands of an exact multiplication are themselves compared
+/// as values, so a product by a product is one value however either is
+/// written. A regrouped product applies the row to other operands, and the
+/// wrapping row fixes its operands' order, so neither gives one value.
+#[test]
+fn a_product_of_a_product_is_one_value_in_every_order() {
+    let both = "  let np = n * p;\n  let pn = p * n;\n";
+    for (a, b, proved) in [
+        ("np *wrap k", "pn *wrap k", true),
+        ("np *wrap k", "k *wrap pn", false),
+        ("np -wrap k", "pn -wrap k", true),
+        ("np -wrap k", "k -wrap pn", false),
+    ] {
+        let outcome = same(both, a, b);
+        assert_eq!(outcome == Derived::Proved, proved, "{a} and {b}: {outcome:?}");
+    }
+}
+
+/// [PRF-1, STATE-3] a multiplicity that is a side of its own comparison folds
+/// to its square; a false target over the square stays unproved.
+#[test]
+fn a_multiplicity_times_itself_folds_to_its_square() {
+    let of = |target: &str| {
+        format!(
+            "fn inner(k: u64, n: u64) -> at: u64 pure contract {{\n  requires k <= 1000_u64;\n  requires n < k;\n}} {{\n  let square = n * n;\n  let span = k * n;\n  invariant fits: {target} {{\n    use n times (n < k);\n  }}\n  return square;\n}}\n"
+        )
+    };
+    assert_eq!(verdict(&of("square + n <= span")), Outcome::Holds);
+    let outcome = verdict(&of("span <= square"));
+    assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "{outcome:?}");
 }

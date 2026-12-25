@@ -16,8 +16,10 @@ enum Expected {
     /// Rejected under the rule at the source text, wherever it is where the
     /// text is empty.
     Rejected(&'static str, &'static str),
+    /// Stopped as an unsupported capability.
+    Stops,
 }
-use Expected::{Accepted, Rejected};
+use Expected::{Accepted, Rejected, Stops};
 
 /// What is wrong with the draft's verdict on `items`, if anything.
 fn wrong(items: &str, expected: Expected) -> Option<String> {
@@ -31,6 +33,7 @@ fn wrong(items: &str, expected: Expected) -> Option<String> {
         (Rejected(rule, cited), Err(failure)) => {
             failure.rule_id() == Some(rule) && failure.source_coordinate().is_some() && (cited.is_empty() || &source[span(failure)] == cited)
         }
+        (Stops, Err(failure)) => failure.kind() == CompilationFailureKind::Unsupported,
         _ => false,
     };
     let text = verdict.err().map_or_else(|| "accepted".to_owned(), |failure| failure.to_string());
@@ -306,12 +309,14 @@ fn a_written_row_meets_the_inner_read_of_a_nested_requirement() {
             &format!("  requires {offset} < 8_u64;\n  requires {};\n  requires row^.len < row^.cap;\n", read.replace("OFFSET", offset)),
             "  place_back(window: row, value: 0_u8);\n  return 0_u64;\n",
         );
-        let call = format!("  if rows^[{row}].len < 8_u64 {{\n    return mark(a: a, b: rows, {name}: {given}, row: &rows^[{row}]);\n  }}\n");
+        let call = format!("  if rows^[{row}].len < 8_u64 {{\n    return mark(a: &a, b: rows, {name}: {given}, row: &rows^[{row}]);\n  }}\n");
         let body = if tested { format!("  if {offset} < 5_u64 {{\n{}  }}\n", indented(&call)) } else { call };
-        let of_rows = |offset: &str| format!("  requires {};\n", read.replace("b^", "rows^").replace("OFFSET", offset));
+        let of_rows = |offset: &str| {
+            format!("  requires {};\n", read.replace("a^", "a").replace("b^", "rows^").replace("OFFSET", offset))
+        };
         let probe = function(
             "probe",
-            &format!("a: &Array<Slots<u8, 8>, 9>, rows: &Array<Slots<u8, 8>, 8>, {head}"),
+            &format!("a: Array<Slots<u8, 8>, 9>, rows: &Array<Slots<u8, 8>, 8>, {head}"),
             "u64",
             &format!("{reads}writes(rows)"),
             &format!("  requires {offset} < 8_u64;\n{}{}", of_rows(offset), of_rows("0_u64")),
@@ -322,10 +327,24 @@ fn a_written_row_meets_the_inner_read_of_a_nested_requirement() {
     let nested = "a^[b^[OFFSET].len].len <= 3_u64";
     // The same reads of `b` in a clause the active formation forms.
     let flat = "b^[OFFSET].len <= 7_u64";
+    // [EFF-5] `probe` owns `a`, so only the read of its rows lies below one of
+    // its reference parameters.
+    let owned = |source: String| {
+        assert!(source.contains("probe(a: Array<") && source.contains("mark(a: &a,"));
+        source
+    };
+    // With `a` its own reference parameter the call asks whether `probe`'s
+    // contract names the nested read, which the active rules that judge it
+    // here do not form; the draft accepts it, and the call stops.
+    let passed_on = owned(source(nested, false, false, "0_u64", "5_u64"))
+        .replace("probe(a: Array<", "probe(a: &Array<")
+        .replace("a[rows^", "a^[rows^")
+        .replace("mark(a: &a,", "mark(a: a,");
     assert_verdicts(&[
         ("flat, a tested row", source(flat, false, true, "i", "5_u64"), Accepted),
         ("flat, a row a field selects, tested", source(flat, true, true, "at", "5_u64"), Accepted),
         ("two literal rows", source(nested, false, false, "0_u64", "5_u64"), Accepted),
+        ("two literal rows, the outer rows passed on", passed_on, Stops),
         ("one literal row", source(nested, false, false, "0_u64", "0_u64"), Rejected("EFF-5", "")),
         ("a tested row", source(nested, false, true, "i", "5_u64"), Accepted),
         ("an untested row", source(nested, false, false, "i", "5_u64"), Rejected("EFF-5", "")),
