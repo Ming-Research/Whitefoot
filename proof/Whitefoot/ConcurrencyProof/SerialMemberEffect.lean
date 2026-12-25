@@ -113,29 +113,9 @@ theorem of_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c
         { y with steps := y.steps + 1 } f
         (fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames) ctl'
         (RowEvent.accesses (evs'.map (RowEvent.onStack o.site x.id)))
-        (ofRow (evs'.map (RowEvent.onStack o.site x.id))) := by
-    rw [stepStrand_row live run.starter liveY (room faithful run.pair.inside.reaches) (by rw [pendingY, empty]; rfl)
-      (modeY.trans mode)]
-    unfold rowStep
-    split
-    · rename_i none_
-      have none_ : y.frames = [] := none_
-      rw [framesM] at none_
-      cases none_
-    · rename_i g gs frames'
-      have frames' : y.frames = g :: gs := frames'
-      rw [framesM] at frames'
-      obtain ⟨rfl, rfl⟩ := List.cons.inj frames'
-      split
-      · rename_i why row'
-        have row' : execRow y.reach (Code.rowAt c f.point f.act) m.store [] = .stuck why := row'
-        rw [rowM] at row'
-        cases row'
-      · rename_i s es ct row'
-        have row' : execRow y.reach (Code.rowAt c f.point f.act) m.store [] = .ok s es ct := row'
-        rw [rowM] at row'
-        cases row'
-        rfl
+        (ofRow (evs'.map (RowEvent.onStack o.site x.id))) :=
+    row_step live run.starter liveY (room faithful run.pair.inside.reaches) (by rw [pendingY, empty]; rfl)
+      (modeY.trans mode) framesM rowM
   obtain ⟨m', e', next⟩ := control_defined fun why stuck =>
     (faithful (env.below L) m (env.below_within L) run.pair.inside.reaches).2 _ why (below'.trans stuck)
   obtain ⟨g, gs, starts⟩ : ∃ g gs, (Strand.goto o.site.starter o.site.next).frames = g :: gs := by

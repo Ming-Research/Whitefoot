@@ -55,6 +55,37 @@ theorem row_runs (faithful : ChoiceFaithful (P := P) c env J T)
     simp only [rowStep, frames, Strand.reach] at row ⊢
     rw [row]
 
+/-- The step of a strand whose row is defined is the row's control, applied
+after the row. -/
+theorem row_step {env' : Env} {s : StrandId} (live : m.ended = none) (look : m.strand? s = some y)
+    (active : y.completed = false) (full : m.exhausted env' = false) (empty : y.pending = [])
+    (mode : y.mode = .run) {f : Frame P} {fs : List (Frame P)} (frames : y.frames = f :: fs) {store : Store}
+    {evs : List RowEvent} {ctl : Control P}
+    (row : execRow y.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl) :
+    stepStrand c env' m s = applyControl env' (ReplaySteps.rowMachine m y.id store evs)
+      { y with steps := y.steps + 1 } f fs ctl (RowEvent.accesses evs) (SerialEffects.ofRow evs) := by
+  rw [stepStrand_row live look active full empty mode]
+  unfold rowStep
+  split
+  · rename_i none_
+    have none_ : y.frames = [] := none_
+    rw [frames] at none_
+    cases none_
+  · rename_i g gs frames'
+    have frames' : y.frames = g :: gs := frames'
+    rw [frames] at frames'
+    obtain ⟨rfl, rfl⟩ := List.cons.inj frames'
+    split
+    · rename_i why row'
+      have row' : execRow y.reach (Code.rowAt c f.point f.act) m.store [] = .stuck why := row'
+      rw [row] at row'
+      cases row'
+    · rename_i s es ct row'
+      have row' : execRow y.reach (Code.rowAt c f.point f.act) m.store [] = .ok s es ct := row'
+      rw [row] at row'
+      cases row'
+      rfl
+
 /-- A place a row of the member names is, for the starter, the one the
 member's place stands for. -/
 theorem names_below (h : Runner c env J T L n os o x st k)
