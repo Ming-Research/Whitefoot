@@ -305,8 +305,11 @@ private def scopeEnds (text : String) : List (List String) :=
             | _ => "?")
         | _ => none
 
--- An inner empty arm at the end of an outer one leaves both scopes on one edge.
-#guard (scopeEnds (nested "6_u64" "c")).contains ["b", "a", "z", "q", "c"]
+-- An inner empty arm at the end of an outer one ends its binders at its own
+-- normal exit [FN-11], and the outer arm's bindings next.
+#guard
+  let ends := scopeEnds (nested "6_u64" "c")
+  (ends.zip (ends.drop 1)).contains (["b", "a"], ["z", "q", "c"])
 -- With a statement in the inner arm, the same holds where it ends.
 #guard (scopeEnds (nested "0_u64" "c")).contains ["z", "q", "c"]
 #guard (scopeEnds breaks).contains ["w", "b", "a", "h"]
