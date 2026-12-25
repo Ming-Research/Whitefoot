@@ -50,7 +50,7 @@ structure ViewPremises {T K : Type} [DecidableEq T] [ContractReads K] (tc : Type
 /-- The conjuncts of `RealizesProgram` that no judgment of the two views
 gives: the bodies' form and names, the entry, each step of a running frame,
 what the store owes to two places held apart (`CutEntriesApart`, #1891 and
-#814), and what a run keeps. #1225 owes the entry's node with the steps. -/
+#814), what the host gives (`HostValuesFit`), and what a run keeps. #1225 owes the entry's node with the steps. -/
 def RealizesRest {C P T : Type} [Code C P] [DecidableEq T] (c : C) (env : Env) (tc : TypeCells T)
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) : Prop :=
@@ -62,7 +62,8 @@ def RealizesRest {C P T : Type} [Code C P] [DecidableEq T] (c : C) (env : Env) (
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
       joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true) ∧
   CutEntriesApart c env tc pr bodies nodeOf val ∧
-  CreationsWalkTheirType c env tc bodies nodeOf ∧ CapturesKept c env tc pr bodies nodeOf val ∧ LawfulCells tc
+  (CreationsWalkTheirType c env tc bodies nodeOf ∧ HostValuesFit c env tc pr bodies nodeOf val) ∧
+  CapturesKept c env tc pr bodies nodeOf val ∧ LawfulCells tc
 
 /-- Code that realizes the rest realizes an accepted program whose two views
 agree: `programArgsApart` and `refArgsApart` follow from EFF-5 and OP-11,

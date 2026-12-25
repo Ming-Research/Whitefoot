@@ -822,7 +822,8 @@ argument reaches a place another argument consumes, the update's target
 included, is [EFF-5]'s comparison of the call's accesses, part L6's. A
 starting call's arguments are moved or copied into the call, as a call's
 owned arguments are, and its binding stays dead until its join, which writes
-it whole: the binding holds the call's result from the join on [WAIT-3]. A
+it whole: the binding holds the call's result from the join on [WAIT-3]. An
+input's binding is written whole in the same way. A
 further handle reads the handle it shares and writes its binding whole
 [EXEC-2]. An atomic statement reads its handle once, as it begins, and binds
 its binding to a reference to the whole state, a root of its own that the
@@ -896,7 +897,7 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
   | .transfer _ _ => (st, [])
   | .start _ args _ => useLeaves c st args
   | .join => (st, [])
-  | .joinOne x => ((writeEffect c st (wholeOf x)).bind x, [])
+  | .joinOne x | .input x _ => ((writeEffect c st (wholeOf x)).bind x, [])
   | .handle x h => ((writeEffect c st (wholeOf x)).bind x, (accessRejection c st h).toList)
   | .atomicBegin x h g =>
     let st' := st.bindRef x [.path ⟨.state x, []⟩]

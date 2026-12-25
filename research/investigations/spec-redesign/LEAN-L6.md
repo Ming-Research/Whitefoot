@@ -315,19 +315,20 @@ start and makes no shared access gives no step taken there one.
   typing [TYPE-5, TYPE-8], an update's target from that typing
   with OP-12 (part L5's `judgeOp12`), and a return's value and a self
   transfer from FN-1 and FN-10 (`returnCheck`, `fn10Check`). L4's files said
-  part L6 discharges them; `LEAN-L4.md`, `OwnProofs/Calls.lean` and the doc
-  comments in `Realizes.lean` and `OwnStatements.lean` now say this. With
+  part L6 discharges them; `LEAN-L4.md` and the doc comments in
+  `Realizes.lean` and `OwnStatements.lean` now say this. With
   the host's steps in `Reaches`, L4's `reaches_invariant` takes a step of
   any source, and `framesAgree_of_obligations` gives the host's steps to
   an obligation of block F, `HostStepsAgree`, and those of the second
   invariant L4 merged later to `HostStepsShare`, which this work proves
-  (`hostStepsAgree`, `hostStepsShare`, `OwnProofs/Calls.lean`) from the shape of
-  the strands of every
+  (`hostStepsAgree`, `hostStepsShare`, both now in
+  `OwnProofs/HostSteps.lean`) from the shape of the strands of every
   machine a realized run reaches (`reached_strands`,
   `OwnProofs/Strands.lean`), extended to the host's steps: every strand
-  runs rows or waits at a join, so the host produces nothing
-  (`StrandsShape.no_production`), and its termination keeps the strands
-  and the trace's recording. L4's #1221 merged that shape after this work
+  ran rows or waited at a join, so the host produced nothing, and its
+  termination keeps the strands and the trace's recording. Since #1876 a
+  realized run does call the host, and the two are proved with the host
+  producing an outcome. L4's #1221 merged that shape after this work
   had the host's steps; the merge carried it over them, and over the
   machine's result lists: a return's strand lemma (`ret_strands`) gives a
   finished strand the first value returned, and `controlMatches` admits a

@@ -207,7 +207,7 @@ theorem own (step : stepBy c env u s = some u') (look : u.strand? s = some x) (m
             · subst hw
               simp [applyControl, member] at raw
           | input dest p => exact quiet _ _ (ReplaySteps.input_strands raw) here hid (goto _ rfl)
-          | endExecution fn args status =>
+          | endExecution fn args status dest =>
             simp [applyControl, member] at raw
 
 end own

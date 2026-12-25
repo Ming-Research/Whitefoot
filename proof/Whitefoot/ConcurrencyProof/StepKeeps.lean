@@ -451,13 +451,13 @@ theorem controls {env : Env} {ctl : Control P} {accs : List Access} {eff es : Li
       · cases ok
       · cases ok
         exact .set look hL (X := { x with
-            steps := x.steps + 1, mode := .host (M.counts f.origin).hostCalls dest writes next none })
+            steps := x.steps + 1, frames := { f with point := next } :: callers,
+            mode := .host (M.counts f.origin).hostCalls dest writes next none })
           (by (rw [Strands.setStrand_strands, Machine.emit_strands, Strands.setCounts_strands]) <;> rfl) rfl
-          (.waits calm hp (fun _ => rfl) rfl rfl fun i hi => .inl
-            (less_kids (md := .host _ dest writes next none) rfl i hi))
+          (.waits calm hp (fun _ => rfl) rfl rfl (headKids frames rfl fun i hi => .inl (idle rfl hi)))
   | input dest next =>
     exact .set look hL (ReplaySteps.input_strands ok) rfl (.runs calm hm rfl rfl (headKids frames rfl own))
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     have same : m₂.strands = M.strands := by
       simp only [applyControl] at ok
       split at ok
@@ -875,7 +875,7 @@ theorem endingEvent (reach : Reaches c env (Machine.start c) m) (step : stepAt c
     suffices both : m₂.ends = m.ends ∧ 0 < e.count .ending by
       have : n.ends = m₂.ends + e.count .ending := by rw [eq]; rfl
       omega
-    rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, rfl⟩
+    rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, dest, rfl⟩
     · have empty : st.id = [] := id.trans root
       rw [empty] at rowEnds
       simp only [applyControl, empty, List.isEmpty_nil, Bool.and_self, ↓reduceIte] at control
