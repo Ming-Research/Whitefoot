@@ -1,0 +1,20 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "A cell constructed from Bool yields the original value through its field inner. Normal exit is observed; this case does not count deallocations.";
+  let flag = True();
+  let owner = box_new::<Bool>(value: flag);
+  let loaded = owner.inner;
+  let outcome = seen_at_run(value: loaded);
+  if outcome {
+  } else {
+    return exit_status(code: 1_u8);
+  }
+  return exit_status(code: 0_u8);
+}
