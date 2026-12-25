@@ -286,8 +286,8 @@ include stack before point body state in
 /-- What a frame of the callers is and rests on where the row starts. -/
 theorem caller_at {k : Frame P} {b : Body Ty} {a : AState Ty} (here : (callerFrames d g fs bg ag).At d.R k b a) :
     ∃ above rest fn r, (above :: k :: rest) <:+ (d.f :: g :: fs) ∧ Here d (g :: fs) above k rest fn r b a ∧
-      (∃ G, targetsShared d.R.tc (d.R.val d.m k) d.m.store (startTy d) b k.act G a = true) ∧
-      ∃ L, frameAgrees d.R.tc (d.R.val d.m k) d.m.store d.m.trace (startTy d) b k.act L [] a = true := by
+      (∃ G, targetsShared d.R.tc (d.R.val d.m k) d.m.store (startTy d.toRowContext) b k.act G a = true) ∧
+      ∃ L, frameAgrees d.R.tc (d.R.val d.m k) d.m.store d.m.trace (startTy d.toRowContext) b k.act L [] a = true := by
   obtain ⟨mem, fn, r, point', body', state'⟩ : k ∈ g :: fs ∧ ∃ fn r, d.R.nodeOf k.point = some (fn, r) ∧
       d.R.prog[fn]? = some b ∧ d.R.stateAt fn r = some a := by
     rcases here with ⟨rfl, rfl, rfl⟩ | ⟨mem, fn, r, point', body', state'⟩
@@ -363,7 +363,7 @@ theorem ended_lands {q : Place} (hq : q ∈ d.f.dests) {t : Ty}
   obtain ⟨_, _, _, _, here, _, L, agree⟩ := callers_here stack before first
   obtain ⟨rfl, rfl, rfl, rfl⟩ := same_node here point body state
   have parts : ∀ {h : Frame P} {b : Body Ty} {a : AState Ty} {L : List Place},
-      frameAgrees d.R.tc (d.R.val d.m h) d.m.store d.m.trace (startTy d) b h.act L [] a = true →
+      frameAgrees d.R.tc (d.R.val d.m h) d.m.store d.m.trace (startTy d.toRowContext) b h.act L [] a = true →
       rowsApartHeld d.m.store b h.act = true ∧ heldWellFormed d.m.store h.act = true := by
     intro h b a L agree
     unfold frameAgrees at agree
