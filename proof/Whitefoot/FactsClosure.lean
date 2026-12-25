@@ -216,12 +216,12 @@ theorem freshWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       · cases ok
       · cases ok
         exact ((FreshSteps.refl a).keep (Machine.emit_strands _ _ _)).set hs hid
-  row := fun h _ => h.keep (by rw [Machine.noteClaims_strands, Machine.emit_strands])
-  set := fun h hs hid _ _ _ _ _ => h.set hs hid
+  row := fun h _ _ => h.keep (by rw [Machine.noteClaims_strands, Machine.emit_strands])
+  set := fun h hs hid _ _ _ _ _ _ => h.set hs hid
   emit := fun h _ _ => h.keep (Machine.emit_strands _ _ _)
   ended := fun h => h.keep rfl
   drop := fun h _ _ => h.keep rfl
-  write := fun h ok => h.keep (lifecycleWrite_strands ok)
+  write := fun h ok _ => h.keep (lifecycleWrite_strands ok)
   counts := fun h _ _ _ _ => h.keep rfl
   call := fun h _ _ => h.keep (by rw [OwnStep.setCounts_strands, Machine.emit_strands] <;> rfl)
   start := by
@@ -234,13 +234,13 @@ theorem freshWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     rw [Machine.emit_strands, OwnStep.setCounts_strands] <;> rfl
   launch := fun h _ _ => FreshSteps.launch _ _ _ _ _ _ _ _ h
   inOrder := fun h _ _ => h.keep (OwnStep.inOrderMembers_strands _ _ _ _ _)
-  create := fun h _ ok _ => h.keep (by rw [OwnStep.setCounts_strands, create_strands ok])
-  share := fun h ok => h.keep (OwnStep.share_strands ok)
-  close := fun h ok hs hid _ _ _ _ _ => (h.keep (OwnStep.close_strands ok)).set hs hid
+  create := fun h _ ok _ _ _ => h.keep (by rw [OwnStep.setCounts_strands, create_strands ok])
+  share := fun h ok _ => h.keep (OwnStep.share_strands ok)
+  close := fun h ok hs hid _ _ _ _ _ _ _ _ => (h.keep (OwnStep.close_strands ok)).set hs hid
   begin := fun h ok => h.keep (OwnStep.begin_strands ok)
-  complete := fun h ok hs hid _ _ _ _ _ => (h.keep (OwnStep.complete_strands _ ok)).set hs hid
-  reduce := fun h ok => h.keep (OwnStep.reduceCells_strands _ ok)
-  results := fun h ok => h.keep (OwnStep.joinResults_strands _ ok)
+  complete := fun h ok hs hid _ _ _ _ _ _ => (h.keep (OwnStep.complete_strands _ ok)).set hs hid
+  reduce := fun h ok _ => h.keep (OwnStep.reduceCells_strands _ ok)
+  results := fun h ok _ => h.keep (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.keep rfl
 
 /-! ## A step from a machine with its trace reduced -/

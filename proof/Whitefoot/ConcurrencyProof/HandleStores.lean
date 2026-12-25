@@ -655,19 +655,19 @@ theorem walk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) (o : ObjId
         refine absurd (List.any_eq_true.mpr ⟨w, List.mem_filterMap.mpr ⟨_, mem, ?_⟩, work⟩) none
         simp [root]
   row := by
-    intro a r code t evs ctl y h ok
-    refine ⟨(frameWalk c env s).row h.rel ok, ?_⟩
+    intro a r code t evs ctl y h ok own
+    refine ⟨(frameWalk c env s).row h.rel ok own, ?_⟩
     obtain ⟨new, eq, e⟩ := row_edit (o := o) (F := Begun a) (G := Gone a s o) code a.store [] t evs ctl ok
     obtain rfl : evs = new := by simpa using eq
     exact (Went.emits (u := { a with store := t }) e rfl rfl).trans
       (.same (Machine.noteClaims_store _ _) (PlaceFrame.trace_note _ _) (Machine.noteClaims_record _ _))
-  set := fun h hs hid owes fr adm adv from' =>
-    h.next ((frameWalk c env s).set h.rel hs hid owes fr adm adv from') (.same rfl rfl rfl)
+  set := fun h hs hid owes fr adm adv from' takes =>
+    h.next ((frameWalk c env s).set h.rel hs hid owes fr adm adv from' takes) (.same rfl rfl rfl)
   emit := fun h t w => h.next ((frameWalk c env s).emit h.rel t w) (.emit _ _ w)
   ended := fun h => h.next ((frameWalk c env s).ended h.rel) (.same rfl rfl rfl)
   drop := fun h owed left => h.next ((frameWalk c env s).drop h.rel owed left)
     (.drop _ fun _ n root i => ⟨_, n, _, root, owed, left, i⟩)
-  write := fun h ok => h.next ((frameWalk c env s).write h.rel ok) (.write ok)
+  write := fun h ok own => h.next ((frameWalk c env s).write h.rel ok own) (.write ok)
   counts := fun h ho ha hs hc => h.next ((frameWalk c env s).counts h.rel ho ha hs hc) (.same rfl rfl rfl)
   call := fun {_ m _ x args} h ho hx => h.next ((frameWalk c env s).call h.rel ho hx)
     ((Went.emits (u := { m with store := bindArgs m.store (x, (m.counts x).acts) args })
@@ -679,17 +679,18 @@ theorem walk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) (o : ObjId
         (fun _ n e => ⟨_, n, e, h.rel.freshChild x⟩) (started_quiet _ _ _)) rfl rfl)
   launch := fun h ho hx => Moves.launch ho hx _ _ _ _ _ _ _ h
   inOrder := fun h ho hx => Moves.inOrder ho hx _ _ _ _ h
-  create := fun h ho ok from' => h.next ((frameWalk c env s).create h.rel ho ok from')
+  create := fun h ho ok from' own first => h.next ((frameWalk c env s).create h.rel ho ok from' own first)
     ((Went.create ok).trans (.same rfl rfl rfl))
-  share := fun h ok => h.next ((frameWalk c env s).share h.rel ok) (.share ok)
-  close := fun h ok hs hid hp fr adv hm hr => h.next ((frameWalk c env s).close h.rel ok hs hid hp fr adv hm hr)
-    ((Went.close ok).trans (.same rfl rfl rfl))
+  share := fun h ok own => h.next ((frameWalk c env s).share h.rel ok own) (.share ok)
+  close := fun h ok hs hid hp fr adv hm hr own reach takes =>
+    h.next ((frameWalk c env s).close h.rel ok hs hid hp fr adv hm hr own reach takes)
+      ((Went.close ok).trans (.same rfl rfl rfl))
   begin := fun h ok => h.next ((frameWalk c env s).begin h.rel ok) (.begins ok)
-  complete := fun h ok hs hid hp fr adv hm hr =>
-    h.next ((frameWalk c env s).complete h.rel ok hs hid hp fr adv hm hr)
+  complete := fun h ok hs hid hp fr adv hm hr takes =>
+    h.next ((frameWalk c env s).complete h.rel ok hs hid hp fr adv hm hr takes)
       ((Went.complete ok).trans (.same rfl rfl rfl))
-  reduce := fun h ok => h.next ((frameWalk c env s).reduce h.rel ok) (.reduceAll ok)
-  results := fun h ok => h.next ((frameWalk c env s).results h.rel ok) (.results ok)
+  reduce := fun h ok own => h.next ((frameWalk c env s).reduce h.rel ok own) (.reduceAll ok)
+  results := fun h ok own => h.next ((frameWalk c env s).results h.rel ok own) (.results ok)
   commit := fun h => h.next ((frameWalk c env s).commit h.rel) (.same rfl rfl rfl)
 
 theorem hostWalk (s : StrandId) (o : ObjId) : HostWalk s (Moves (P := P) o s) where

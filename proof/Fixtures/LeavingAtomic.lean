@@ -291,6 +291,7 @@ private def withVariants (handles : List (String × String)) : RowParams :=
       match firstCaseParams.callee src path with
       | .unresolved _ => Fixture.callee src path
       | c => c
+    arm := Fixture.params.arm
     outcome := Fixture.outcome }
 
 /-! ## A failure propagated out of the block [ERR-3] -/
