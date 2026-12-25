@@ -1,4 +1,5 @@
-# Temporary: where a late wake of the busy_driver witnesses spends its time.
+# Temporary: whether the map's bounded wait during a table move makes the
+# growing-map witness late under load.
 name: tmp-lateness
 on:
   push:
@@ -16,39 +17,56 @@ jobs:
           sh .github/host-toolchain.sh start
           rustup show active-toolchain
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
-          sudo sysctl -w kernel.core_pattern=core
           nproc
           grep -m 1 'model name' /proc/cpuinfo
-          sh .github/host-toolchain.sh wait
+          sh .github/host-toolchain.sh wait >/dev/null
           sudo apt-get -o DPkg::Lock::Timeout=300 update >/dev/null
           sudo apt-get -o DPkg::Lock::Timeout=300 install -y bpftrace >/dev/null
-          bpftrace --version
-      - name: Build
+      - name: Build the witnesses against three runtimes
         run: |
-          perl .github/run-check.pl tmp/build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --test corpus --no-run
-          perl .github/run-check.pl tmp/build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc
-          wfc=$(find compiler/target -type f -name whitefootc -path '*gate*' | head -1)
-          for p in sleeper_beside_held_statements sleeper_beside_map_statements ready_beside_computations; do
-            "$wfc" -o "$RUNNER_TEMP/$p" "tests/programs/$p.wf"
-          done
-          cat > "$RUNNER_TEMP/control.c" <<'C'
-          #include <pthread.h>
+          cat > "$RUNNER_TEMP/patch.py" <<'P'
+          import sys
+          def sub(path, old, new):
+              s = open(path).read()
+              assert s.count(old) >= 1, old
+              open(path, "w").write(s.replace(old, new, 1))
+          m = "compiler/src/backend/concurrent_map.c"
+          variant = sys.argv[1]
+          # Every variant reports waits of 2 ms or more in a move.
+          sub(m, "#define PATIENCE (1ull << 16)\n", """#define PATIENCE (1ull << 16)
+          #include <stdio.h>
           #include <time.h>
-          static volatile unsigned long x;
-          static void *spin(void *a) { for (;;) x++; return a; }
-          int main(void) {
-            pthread_t t; pthread_create(&t, 0, spin, 0);
-            struct timespec d, n;
-            clock_gettime(CLOCK_MONOTONIC, &d);
-            d.tv_nsec += 50000000; if (d.tv_nsec >= 1000000000) { d.tv_nsec -= 1000000000; d.tv_sec++; }
-            clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &d, 0);
-            clock_gettime(CLOCK_MONOTONIC, &n);
-            long ms = ((n.tv_sec - d.tv_sec) * 1000000000L + n.tv_nsec - d.tv_nsec) / 1000000;
-            return ms > 250 ? 250 : (int)ms;
+          static uint64_t probe_now(void) {
+              struct timespec t;
+              clock_gettime(CLOCK_MONOTONIC, &t);
+              return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
           }
-          C
-          clang -O2 -pthread "$RUNNER_TEMP/control.c" -o "$RUNNER_TEMP/control"
-      - name: Lateness of the witnesses, with scheduler delays
+          static void probe_report(const char *what, uint64_t from, uint64_t pauses) {
+              uint64_t ns = probe_now() - from;
+              if (ns >= 2000000u)
+                  fprintf(stderr, "CMAP %s %llu ms after %llu pauses\\n", what, (unsigned long long)(ns / 1000000u),
+                          (unsigned long long)pauses);
+          }
+          """)
+          sub(m, "        unsigned round = 0;\n        while (k & LOCKED) {\n            if (map->slot_size",
+                 "        unsigned round = 0;\n        uint64_t from = k & LOCKED ? probe_now() : 0;\n        while (k & LOCKED) {\n            if (map->slot_size")
+          sub(m, "                list_block(map, block, i);\n                return 0;",
+                 "                probe_report(\"mover-listed\", from, waited);\n                list_block(map, block, i);\n                return 0;")
+          sub(m, "    unsigned round = 0;\n    while (atomic_load_explicit(&map->current, memory_order_acquire) == t) {\n        if (atomic_load_explicit(&map->listed, memory_order_acquire) != NULL)\n            return 0;",
+                 "    unsigned round = 0;\n    uint64_t from = probe_now();\n    while (atomic_load_explicit(&map->current, memory_order_acquire) == t) {\n        if (atomic_load_explicit(&map->listed, memory_order_acquire) != NULL) {\n            probe_report(\"finish-saw-list\", from, 0);\n            return 0;\n        }")
+          if variant == "noyield":
+              sub("compiler/src/backend/keyed_table.c", "#define WF_CMAP_YIELD() wf__runtime_yield()", "#define WF_CMAP_YIELD() ((void)0)")
+          if variant == "nowait":
+              sub(m, "#define WF_CMAP_MOVE_PATIENCE PATIENCE", "#define WF_CMAP_MOVE_PATIENCE 0ull")
+          P
+          for v in base noyield nowait; do
+            git checkout -q compiler/src/backend
+            python3 -I "$RUNNER_TEMP/patch.py" $v
+            cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc
+            wfc=$(find compiler/target -type f -name whitefootc -path '*gate*' | head -1)
+            "$wfc" -o "$RUNNER_TEMP/held-$v" tests/programs/sleeper_beside_held_statements.wf
+          done
+      - name: Lateness under load
         run: |
           cat > "$RUNNER_TEMP/trace.bt" <<'B'
           tracepoint:sched:sched_wakeup, tracepoint:sched:sched_wakeup_new { @q[args->pid] = nsecs; }
@@ -57,9 +75,8 @@ jobs:
             $t = @q[args->next_pid];
             if ($t != 0) {
               $d = (nsecs - $t) / 1000000;
-              $c = str(args->next_comm);
-              if ($d >= 10 && (strncmp($c, "sleeper_beside", 14) == 0 || strncmp($c, "ready_beside", 12) == 0 || strncmp($c, "control", 7) == 0)) {
-                printf("D %llu %d %d %s after %s\n", nsecs, args->next_pid, $d, $c, args->prev_comm);
+              if ($d >= 5 && strncmp(args->next_comm, "held-", 5) == 0) {
+                printf("D %llu %d %d\n", nsecs, args->next_pid, $d);
               }
               delete(@q[args->next_pid]);
             }
@@ -67,51 +84,45 @@ jobs:
           END { clear(@q); }
           B
           cat > "$RUNNER_TEMP/drive.py" <<'P'
-          import os, subprocess, sys, time, collections
+          import os, subprocess, time, collections
           tmp = os.environ["RUNNER_TEMP"]
-          def steal():
-              return int(open("/proc/stat").readline().split()[8])
-          cases = [("control", "control", [], None),
-                   ("grow", "sleeper_beside_held_statements", list("abcde"), "2"),
-                   ("grow1", "sleeper_beside_held_statements", list("abcde"), "1"),
-                   ("whole", "sleeper_beside_held_statements", list("abcd"), "2"),
-                   ("mapst", "sleeper_beside_map_statements", [], "2"),
-                   ("ready", "ready_beside_computations", [], "2")]
           for load in (0, 4, 12):
               hogs = [subprocess.Popen(["sh", "-c", "while :; do :; done"]) for _ in range(load)]
               trace = open(f"{tmp}/trace-{load}.txt", "w")
               bt = subprocess.Popen(["sudo", "bpftrace", f"{tmp}/trace.bt"], stdout=trace, stderr=subprocess.STDOUT)
               time.sleep(8)
               runs = collections.defaultdict(list)
+              probes = collections.defaultdict(list)
               late = []
-              for i in range(600):
-                  for name, exe, args, drivers in cases:
-                      env = dict(os.environ, WF_SCHED_REPORT="2")
-                      if drivers: env["WF_DRIVERS"] = drivers
-                      s0, t0 = steal(), time.monotonic_ns()
-                      p = subprocess.Popen([f"{tmp}/{exe}", *args], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-                      err = p.communicate()[1].decode()
-                      t1, s1 = time.monotonic_ns(), steal()
-                      runs[name].append(p.returncode)
-                      if p.returncode > 25:
-                          late.append((name, p.returncode, t0, t1, s1 - s0, err))
+              for i in range(300):
+                  for drivers in ("1", "2"):
+                      for v in ("base", "noyield", "nowait"):
+                          env = dict(os.environ, WF_SCHED_REPORT="2", WF_DRIVERS=drivers)
+                          t0 = time.monotonic_ns()
+                          p = subprocess.Popen([f"{tmp}/held-{v}", *"abcde"], env=env, stderr=subprocess.PIPE)
+                          err = p.communicate()[1].decode()
+                          t1 = time.monotonic_ns()
+                          key = (v, drivers)
+                          runs[key].append(p.returncode)
+                          lines = [l for l in err.splitlines() if l.startswith("CMAP")]
+                          probes[key] += lines
+                          if v == "base" and p.returncode > 40:
+                              late.append((drivers, p.returncode, t0, t1, lines))
               for h in hogs: h.kill(); h.wait()
               time.sleep(1)
               subprocess.run(["sudo", "pkill", "-INT", "-P", str(bt.pid)])
-              try: bt.wait(20)
-              except subprocess.TimeoutExpired: print("trace did not stop")
+              bt.wait(30)
               trace.close()
-              delays = [l.split() for l in open(f"{tmp}/trace-{load}.txt") if l.startswith("D ")]
-              print(f"== load {load}: {len(delays)} delays of 10 ms or more; trace head:")
-              print("".join(open(f"{tmp}/trace-{load}.txt").readlines()[:5]))
-              for name, v in runs.items():
-                  s = sorted(v)
-                  n = len(s)
-                  print(f"{name}: n={n} p50={s[n//2]} p99={s[n*99//100]} p999={s[n*999//1000]} max={s[-1]} over25={sum(x>25 for x in s)} over44={sum(x>44 for x in s)}")
-              for name, code, t0, t1, st, err in late[:60]:
-                  inside = [f"{d[3]}+{(int(d[1])-t0)//1000000}ms:{d[3]}:{' '.join(d[4:])}" for d in delays if t0 <= int(d[1]) <= t1]
-                  drivers = " | ".join(l for l in err.splitlines() if l.startswith("driver"))
-                  print(f"LATE load={load} {name} {code} ms, run {(t1-t0)//1000000} ms, steal ticks {st}, delays {inside}")
-                  print(f"  {drivers}")
+              text = open(f"{tmp}/trace-{load}.txt").read().splitlines()
+              delays = [l.split() for l in text if l.startswith("D ")]
+              print(f"== load {load}: {len(delays)} run-queue delays of 5 ms or more; trace said: {[l for l in text if not l.startswith('D ')][:4]}")
+              for key, v in runs.items():
+                  s = sorted(v); n = len(s)
+                  waits = sorted(int(l.split()[2]) for l in probes[key])
+                  listed = sorted(int(l.split()[2]) for l in probes[key] if "mover-listed" in l)
+                  print(f"{key[0]:8} drivers={key[1]} n={n} p50={s[n//2]} p90={s[n*9//10]} p99={s[n*99//100]} max={s[-1]} over44={sum(x>44 for x in s)} moves-listed-after>=2ms={len(listed)} median={listed[len(listed)//2] if listed else 0} max={listed[-1] if listed else 0}")
+              for drivers, code, t0, t1, lines in late[:12]:
+                  inside = [int(d[3]) for d in delays if t0 <= int(d[1]) <= t1]
+                  print(f"LATE load={load} drivers={drivers} {code} ms; run {(t1-t0)//1000000} ms; run-queue delays {inside[:20]}; {lines[:6]}")
           P
           python3 -I "$RUNNER_TEMP/drive.py"
