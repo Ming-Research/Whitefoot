@@ -183,7 +183,7 @@ theorem return_receives {m n : Machine P} {st t : Strand P} {fr f : Frame P} {v 
     exact got
 
 omit [Code C P] in
-theorem scopeExit_store {m n : Machine P} {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ends : List Root}
+theorem scopeExit_store {m n : Machine P} {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ends : List String}
     {rel : List (Place × (Owned → List ObjId))} {next : P} {accs : List Access} {eff e : List Effect}
     (ok : applyControl env m st f fs (.scopeExit ends rel next) accs eff = .next n e) : n.store = m.store := by
   simp only [applyControl] at ok
@@ -285,7 +285,7 @@ theorem forwardedFailureReturned : ForwardedFailureReturned := by
     cases ran'
     refine .inl ⟨rfl, ?_⟩
     rw [done]
-    exact return_receives (env := env) (accs := RowEvent.accesses evs) (t := { st with steps := st.steps + 1 }) rfl rfl (by rw [tail]; exact control)
+    exact return_receives (env := env) (accs := _) (t := { st with steps := st.steps + 1 }) rfl rfl (by rw [tail]; exact control)
   · match qs, writes, takes with
     | [], writes, _ => exact writes.elim
     | _ :: _ :: _, writes, _ =>
