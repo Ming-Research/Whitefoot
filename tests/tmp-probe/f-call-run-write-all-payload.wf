@@ -31,9 +31,9 @@ fn probe(s: &Segments<Cell>, table: &Array<u64, 8>) -> result: u64 writes(s), re
     return 0_u64;
   }
   match all^[0_u64] {
-    Inside(slot: slot) => {
+    Inside(slot: inside) => {
       put(run: one);
-      return table^[slot^.at];
+      return table^[inside^.at];
     }
     Outside(..) => {
       return 0_u64;

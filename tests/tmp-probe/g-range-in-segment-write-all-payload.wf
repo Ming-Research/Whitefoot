@@ -24,10 +24,10 @@ fn probe(s: &Segments<Cell>, table: &Array<u64, 8>) -> result: u64 writes(s), re
     return 0_u64;
   }
   match all^[0_u64] {
-    Inside(slot: slot) => {
+    Inside(slot: inside) => {
       let part = &one^[0_u64..1_u64];
       set part^[0_u64] = Cell::Outside(value: 4000000000000_u64);
-      return table^[slot^.at];
+      return table^[inside^.at];
     }
     Outside(..) => {
       return 0_u64;
