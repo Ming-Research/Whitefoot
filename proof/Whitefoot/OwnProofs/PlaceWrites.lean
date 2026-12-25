@@ -112,18 +112,6 @@ theorem leafValues_length {kw : KeyWidths} {c : Ctx Ty} {a : AState Ty} {before 
   | _ :: ls, _ => congrArg Nat.succ (leafValues_length ls _)
 
 omit [DecidableEq Ty] in
-/-- A place that ends in a descriptor word has the word's type. -/
-theorem measure_type {p : RPlace Ty} {i : Nat} (last : p.steps.getLast? = some (.measure i))
-    (ty : b.placeTy tc p = some t) : t = tc.word := by
-  obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp last
-  unfold Body.placeTy at ty
-  obtain ⟨u, _, ty⟩ := Option.bind_eq_some_iff.mp ty
-  rw [hys] at ty
-  simp only [stepsTy, List.foldl_append, List.foldl_cons, List.foldl_nil] at ty
-  obtain ⟨_, _, ty⟩ := Option.bind_eq_some_iff.mp ty
-  exact (Option.some.inj ty).symm
-
-omit [DecidableEq Ty] in
 /-- A place resolves alike in states whose variables name the same locations. -/
 theorem resolve_same {kw : KeyWidths} {c : Ctx Ty} {a a' : AState Ty} (same : ∀ q, resolve a' q = resolve a q)
     (p : RPlace Ty) : resolveAccesses kw c a' p = resolveAccesses kw c a p := by
@@ -219,7 +207,7 @@ theorem part_entry (I : Inside d pre post e) {p : RPlace Ty}
   · have known := matched_root (d := d.cut I.path₁) I.S (u := d.store) under conc root
     obtain ⟨T, top, _⟩ := Option.bind_eq_some_iff.mp address
     rw [show W.root = .binding d.f.act y from root] at top
-    have decl := decl_of_root d top
+    have decl := CutRow.own_of_type (d := d) top
     rcases RowShape.resolve_cases I.inv.declared I.inv.targets (fun r hr => valid r hr) hl with ⟨_, live⟩ | ⟨none_, rfl⟩
     · exact live y ((RowKept.root_known l).trans known)
     · have root : p.root = .binding y := known
@@ -288,7 +276,7 @@ theorem place_goes (U : Usable I b gone left' [] p) (plain : ∀ y ∈ left', d.
     refine (U.located hl direct).1 y (matched_root (d := d.cut I.path₁) I.S (u := d.store) (under l hl) conc root) ?_ mem
     obtain ⟨T, top, _⟩ := Option.bind_eq_some_iff.mp address
     rw [root] at top
-    have decl : d.context.body.decl? y = some (T, .own) := decl_of_root d top
+    have decl : d.context.body.decl? y = some (T, .own) := CutRow.own_of_type (d := d) top
     simp [Body.isOwn, decl]
   have root := same _ off
   have types := types_since plain same
@@ -592,7 +580,7 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
                   (fun s hs => resolveAccesses_read hs) rfl
                 exact ⟨b, _, _, U⟩)
             refine ⟨w, rfl, fun entry => fit (fun i last => ?_) t ty⟩
-            obtain rfl := measure_type last ty
+            obtain rfl := RowShape.measure_ty last ty
             obtain ⟨_, _, _, _, prim⟩ := entry_shape entry
             rw [(law d).word_primitive] at prim
             cases prim

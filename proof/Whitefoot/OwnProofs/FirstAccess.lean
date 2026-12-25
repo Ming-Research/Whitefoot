@@ -799,49 +799,58 @@ namespace FirstAccess
 section Run
 variable {P : Type} {r : StrandReach} {row : Row P} {s : Store} {acc : Access} {v : Option Held}
 
-/-- An access at a place that is there, and that its root admits, goes on. -/
-theorem goes_on (starts : row.attempt r = .access acc v) (plain : acc.claim = false)
+/-- An access whose place is there, that the strand may make, and whose value
+can be stored, goes on. -/
+theorem advance (starts : row.attempt r = .access acc v) (plain : acc.claim = false)
     (there : s.placeExists acc.place = true) (full : acc.kind ≠ .write → s.holds acc.place = true)
-    (whole : acc.kind = .write → acc.place.path = [])
-    (admits : (∃ a x, acc.place.root = .binding a x) ∨ ∃ x, acc.place.root = .constant x ∧ acc.kind = .read) :
+    (reads : acc.kind = .read → acc.admitted r.holding = true)
+    (writes : acc.kind ≠ .read → acc.admitted r.writeHolding = true)
+    (put : acc.kind = .write → ∀ x, v = some x → ∃ t, s.put acc.place (some x) = some t) :
     ∃ added next t, RowAdvance r row s acc added next t := by
-  have defined : ∀ holding, acc.defined s holding = true := by
-    intro holding
-    unfold Access.defined
+  have defined : ∀ holding, acc.admitted holding = true → acc.defined s holding = true := by
+    intro holding root
     have held : (acc.kind == .write || s.holds acc.place) = true := by
       by_cases w : acc.kind = .write
       · simp [w]
       · simp [full w]
-    have root : acc.admitted holding = true := by
-      unfold Access.admitted
-      rcases admits with ⟨a, x, e⟩ | ⟨x, e, k⟩ <;> simp [*]
-    simp [there, held, root]
+    simp [Access.defined, there, held, root]
   cases row with
   | read p k =>
     simp only [Row.attempt, Attempt.access.injEq] at starts
     obtain ⟨rfl, _⟩ := starts
     obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp (full (by simp))
-    exact ⟨_, _, _, .read rfl (defined _) hx⟩
+    exact ⟨_, _, _, .read rfl (defined _ (reads rfl)) hx⟩
   | consume p k mark =>
     simp only [Row.attempt, Attempt.access.injEq] at starts
     obtain ⟨rfl, _⟩ := starts
     have holds := full (by simp)
     obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp holds
     obtain ⟨t, ht⟩ := put_none holds
-    exact ⟨_, _, _, .consume rfl (defined _) hx ht⟩
+    exact ⟨_, _, _, .consume rfl (defined _ (writes (by simp))) hx ht⟩
   | write p x next =>
     simp only [Row.attempt, Attempt.access.injEq] at starts
-    obtain ⟨rfl, _⟩ := starts
-    have root := whole rfl
-    exact ⟨_, _, s.setRoot (p.redirectBy r.redirect).root (some x), .write rfl (defined _) (by
-      simp only at root
-      simp only [Store.put, root])⟩
+    obtain ⟨rfl, value⟩ := starts
+    obtain ⟨t, ht⟩ := put rfl x value.symm
+    exact ⟨_, _, t, .write rfl (defined _ (writes (by simp))) ht⟩
   | claim p u k =>
     simp only [Row.attempt, Attempt.access.injEq] at starts
     obtain ⟨rfl, _⟩ := starts
     cases plain
   | outside => cases starts
   | finish => cases starts
+
+/-- An access at a place that is there, and that its root admits, goes on. -/
+theorem goes_on (starts : row.attempt r = .access acc v) (plain : acc.claim = false)
+    (there : s.placeExists acc.place = true) (full : acc.kind ≠ .write → s.holds acc.place = true)
+    (whole : acc.kind = .write → acc.place.path = [])
+    (admits : (∃ a x, acc.place.root = .binding a x) ∨ ∃ x, acc.place.root = .constant x ∧ acc.kind = .read) :
+    ∃ added next t, RowAdvance r row s acc added next t := by
+  have may : ∀ holding, acc.admitted holding = true := by
+    intro holding
+    unfold Access.admitted
+    rcases admits with ⟨a, x, e⟩ | ⟨x, e, k⟩ <;> simp [*]
+  exact advance starts plain there full (fun _ => may _) (fun _ => may _) fun w x _ =>
+    ⟨s.setRoot acc.place.root (some x), by simp only [Store.put, whole w]⟩
 
 /-- A binding of an activation that exists is a place. -/
 theorem binding_there {act : ActId} (alive : act ∈ s.acts) (x : String) :

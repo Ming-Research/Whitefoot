@@ -679,11 +679,11 @@ def Through {Ty : Type} (c : Ctx Ty) (p : RPlace Ty) (x : String) : Prop :=
   holderOf c p = some x ∨ KeyRef c p x
 
 /-- What the store `s` holds of what the reads of the place `p` use, and of
-nothing else: an own-mode binding `p` is rooted at is sound but at the places
-`gone` that earlier accesses emptied, where it has a type, and so are a
-constant; the reference variable `p` goes through holds a value, and each place
-it selects above the place `W` accessed is on the way there; and each binding a
-subscript of `p` is of holds a value.
+nothing else. The own-mode binding or the constant `p` is rooted at is sound,
+where it has a type, but at the places `gone` that earlier accesses emptied. The
+reference variable `p` goes through holds a value, and each place it selects
+above the place `W` accessed is on the way there. Each binding a subscript of
+`p` is captured from holds a value.
 Nothing is said of the bytes a map's key selects (`key_there`). -/
 structure Ground {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (s : Store) (rt : Root → Option Ty) (act : ActId)
     (refs : List (String × Option Sel)) (gone : List Place) (W : Place) (p : RPlace Ty) : Prop where

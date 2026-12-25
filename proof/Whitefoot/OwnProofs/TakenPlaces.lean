@@ -242,7 +242,7 @@ theorem not_ref {x : String} (ref : d.b.isRef x = true) : T.root ≠ .binding d.
   intro eq
   obtain ⟨t, top⟩ := E.rooted
   rw [eq] at top
-  have decl := decl_of_root d top
+  have decl := CutRow.own_of_type (d := d) top
   simp [Body.isRef, decl] at ref
 
 theorem refs (x : String) (ref : d.b.isRef x = true) :
@@ -313,7 +313,7 @@ theorem off {l : Loc Ty} (placed : Placed d.context gone l) {write : Bool}
   refine placed.1 y (matched_root (d := d.cut I.path₁) I.S (u := d.store) under conc root) ?_ mem
   obtain ⟨t, top⟩ := E.rooted
   rw [← (ov_covers_iff.mp cover).1, root] at top
-  have decl : d.context.body.decl? y = some (t, .own) := decl_of_root d top
+  have decl : d.context.body.decl? y = some (t, .own) := CutRow.own_of_type (d := d) top
   simp [Body.isOwn, decl]
 
 section Beside

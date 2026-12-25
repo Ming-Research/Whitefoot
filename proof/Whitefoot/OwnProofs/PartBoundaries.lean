@@ -137,16 +137,9 @@ theorem access {p q : List RowEvent} {a : Access} {v : Option Held} (eq : h.even
 
 /-- It makes no claim: each of its accesses is one the cut made. -/
 theorem claimless {a : Access} {v : Option Held} (mem : RowEvent.access a v ∈ h.events) : a.claim = false := by
-  have made_ : a ∈ RowEvent.accesses d.events := by
-    rw [← h.kept.accesses]
-    exact List.mem_filterMap.mpr ⟨_, mem, rfl⟩
-  obtain ⟨i, at_⟩ := List.mem_iff_getElem?.mp made_
-  obtain ⟨row, s, acc, a', added, next, t, rest, path, move, count, eq⟩ :=
-    cut_at d.path (List.getElem?_eq_some_iff.mp at_).1
-  have same := (access_made move eq).1
-  rw [count, at_] at same
-  cases same
-  exact (access_at d path move).1
+  refine made_claimless (d := d) ?_
+  rw [← h.kept.accesses]
+  exact List.mem_filterMap.mpr ⟨_, mem, rfl⟩
 
 include h in
 /-- No event before the boundary marks an in-place update's target. -/

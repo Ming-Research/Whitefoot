@@ -227,7 +227,7 @@ theorem entry_write (S : CutRow.Standing d pre) (B : d.Boundary pre) {now : Stor
       · exact below_entry fixed typed fit part above eq parent
       · exact (RowKept.word_apart (fun c h => fixed c ((ov_covers_iff.mp above).1.trans h)) word part above).elim
   · obtain ⟨T, top, _⟩ := Option.bind_eq_some_iff.mp address
-    have own := decl_of_root d (root ▸ top)
+    have own := CutRow.own_of_type (d := d) (root ▸ top)
     refine root_entry (fun c eq => by rw [root] at eq; cases eq) top ?_ part deep parent
     rw [root]
     exact live_fit B.live (live y root) own

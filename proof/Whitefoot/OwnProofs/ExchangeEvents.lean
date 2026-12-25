@@ -273,7 +273,7 @@ theorem second_goes (I : Inside d pre post (.swap p q))
     refine (RowTail.advance_root move _ fun _ root => ?_).trans (same₂ _)
     obtain ⟨T, top, _⟩ := Option.bind_eq_some_iff.mp address₂
     rw [root] at top
-    have decl := decl_of_root d top
+    have decl := CutRow.own_of_type (d := d) top
     simp [Body.isRef, decl] at ref
   have sound : ∀ z, Sound d.R.tc I.s₁ (d.R.rootTy d.st.frames I.s₁) [] z →
       (a.place.covers z = true → z.path.length ≤ a.place.path.length) →

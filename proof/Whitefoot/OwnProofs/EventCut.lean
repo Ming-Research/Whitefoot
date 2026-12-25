@@ -707,18 +707,6 @@ theorem holder_way (S : CutRow.Standing d pre) (B : d.Boundary pre) {u : Store}
 
 /-! ## What the reads of a place use, inside an event -/
 
-/-- A row up to a cut makes no claim. -/
-theorem claimless (d : RowPart C P Ty) {a : Access} {v : Option Held} (mem : RowEvent.access a v ∈ d.events) :
-    a.claim = false := by
-  have made_ : a ∈ RowEvent.accesses d.events := List.mem_filterMap.mpr ⟨_, mem, rfl⟩
-  obtain ⟨i, at_⟩ := List.mem_iff_getElem?.mp made_
-  obtain ⟨row, s, acc, a', added, next, t, rest, path, move, count, eq⟩ :=
-    CutRow.cut_at d.path (List.getElem?_eq_some_iff.mp at_).1
-  have same := (CutRow.access_made move eq).1
-  rw [count, at_] at same
-  cases same
-  exact (CutRow.access_at d path move).1
-
 /-- What a resolution finds a reference variable selecting is what the store
 holds for it. -/
 theorem held_chosen (d : RowPart C P Ty) {x : String} {held : Held} {z z0 : Sel}
@@ -728,7 +716,10 @@ theorem held_chosen (d : RowPart C P Ty) {x : String} {held : Held} {z z0 : Sel}
     cases held <;> simp [Held.sel?] at sel
     all_goals subst sel; rfl
   have newest := RowBinding.prefix_newest d.path
-    (fun a v mem claim => by rw [claimless d mem] at claim; cases claim) d.f.act x (same ▸ now)
+    (fun a v mem claim => by
+      have made_ : a ∈ RowEvent.accesses d.events := List.mem_filterMap.mpr ⟨_, mem, rfl⟩
+      rw [CutRow.made_claimless (d := d) made_] at claim
+      cases claim) d.f.act x (same ▸ now)
   unfold heldSel at hz
   rcases newest with none_ | some_
   · rw [none_] at hz
@@ -744,12 +735,6 @@ theorem type_of_decl (d : RowPart C P Ty) (u : Store) {x : String} {t : Ty} (dec
   obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
   rw [stack]
   simp [Realized.rootTy, stackRootTy, d.point, d.body, decl]
-
-theorem decl_of_root (d : RowPart C P Ty) {u : Store} {x : String} {t : Ty}
-    (ty : d.R.rootTy d.st.frames u (.binding d.f.act x) = some t) : d.b.decl? x = some (t, .own) := by
-  obtain ⟨rest, stack⟩ := d.running.2.2.2.2.2
-  rw [stack] at ty
-  exact decl_of_type d.point d.body ty
 
 /-- An access under the row at a place of a binding of the activation matches
 a location rooted at that binding. -/
@@ -829,12 +814,12 @@ theorem ground_of (transfers : transfersFollowTailCalls d.R.prog = true) (ordina
       (Place.binding d.f.act x) := by
     intro x hx no
     refine whole _ rfl (fun y mem eq => no ((Root.binding.inj eq).2 ▸ mem)) (root_good rfl fun u ty => ?_)
-    have decl := decl_of_root d (u := s₁) ty
+    have decl := CutRow.own_of_type (d := d) (u := s₁) ty
     exact ⟨binding_there active _, live_fit B.live hx decl⟩
   have there : ∀ x, d.store.placeExists (Place.binding d.f.act x) = true := fun x => binding_there (d.active transfers) x
   refine ⟨fun x t _ ty => ?_, fun x own => ?_, fun x _ => ?_, fun x through => ?_, fun x through z hz q hq above => ?_,
     fun e he i hi y found => ⟨there y.2, ?_⟩⟩
-  · have decl := decl_of_root d ty
+  · have decl := CutRow.own_of_type (d := d) ty
     show d.b.isOwn x = true
     simp [Body.isOwn, decl]
   · have now := ready.2 x own
@@ -865,7 +850,7 @@ theorem ground_of (transfers : transfersFollowTailCalls d.R.prog = true) (ordina
     obtain ⟨T, ty⟩ := at_.rooted
     have eq : q.root = .binding d.f.act y := (ov_covers_iff.mp above).1.symm.trans eq
     rw [eq] at ty
-    have decl := decl_of_root d (u := s₁) ty
+    have decl := CutRow.own_of_type (d := d) (u := s₁) ty
     show d.b.isOwn y = true
     simp [Body.isOwn, decl]
   · obtain ⟨readable, no, apart⟩ := captured y.2 ⟨e, he, i, hi, y, found, rfl⟩

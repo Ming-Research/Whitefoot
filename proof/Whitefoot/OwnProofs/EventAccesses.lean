@@ -35,47 +35,6 @@ theorem split_append {α : Type} {x : α} {ys right : List α} : ∀ (xs left : 
     · exact .inl ⟨r, by rw [eq]; rfl⟩
     · exact .inr ⟨l, by rw [eq]; rfl, rest⟩
 
-/-- An access whose place is there, that the strand may make, and whose value
-can be stored, goes on. -/
-theorem advance {P : Type} {r : StrandReach} {row : Row P} {s : Store} {acc : Access} {value : Option Held}
-    (starts : row.attempt r = .access acc value) (plain : acc.claim = false) (there : s.placeExists acc.place = true)
-    (full : acc.kind ≠ .write → s.holds acc.place = true)
-    (reads : acc.kind = .read → acc.admitted r.holding = true)
-    (writes : acc.kind ≠ .read → acc.admitted r.writeHolding = true)
-    (put : acc.kind = .write → ∀ v, value = some v → ∃ t, s.put acc.place (some v) = some t) :
-    ∃ added next t, RowAdvance r row s acc added next t := by
-  have defined : ∀ holding, acc.admitted holding = true → acc.defined s holding = true := by
-    intro holding root
-    have held : (acc.kind == .write || s.holds acc.place) = true := by
-      by_cases w : acc.kind = .write
-      · simp [w]
-      · simp [full w]
-    simp [Access.defined, there, held, root]
-  cases row with
-  | read p k =>
-    simp only [Row.attempt, Attempt.access.injEq] at starts
-    obtain ⟨rfl, _⟩ := starts
-    obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp (full (by simp))
-    exact ⟨_, _, _, .read rfl (defined _ (reads rfl)) hx⟩
-  | consume p k mark =>
-    simp only [Row.attempt, Attempt.access.injEq] at starts
-    obtain ⟨rfl, _⟩ := starts
-    have holds := full (by simp)
-    obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp holds
-    obtain ⟨t, ht⟩ := put_none holds
-    exact ⟨_, _, _, .consume rfl (defined _ (writes (by simp))) hx ht⟩
-  | write p x next =>
-    simp only [Row.attempt, Attempt.access.injEq] at starts
-    obtain ⟨rfl, value⟩ := starts
-    obtain ⟨t, ht⟩ := put rfl x value.symm
-    exact ⟨_, _, t, .write rfl (defined _ (writes (by simp))) ht⟩
-  | claim p u k =>
-    simp only [Row.attempt, Attempt.access.injEq] at starts
-    obtain ⟨rfl, _⟩ := starts
-    cases plain
-  | outside => cases starts
-  | finish => cases starts
-
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The accesses of the event `e` after the events `pre`. -/
