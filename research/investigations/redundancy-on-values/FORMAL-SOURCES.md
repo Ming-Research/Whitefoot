@@ -59,6 +59,9 @@ Downstream, at the commits `.github/measure-programs.pin` names (run
 | Halo | 11,168 | 0 | 0 | 0 | 528,917 of 1,614,276 |
 | Snowghost | 25,638 | 9 | 0 | 1 | 848,911 of 4,179,950 |
 
+These rows were taken before #1749 changed the derivation and how the theory
+step reads a nested combination [DER-1, DER-3], and were not taken again.
+
 No function of the three went unjudged. The literals count the theory
 work [DER-3] of the new derivation; the conditions, their deciding facts
 included, take less than all its other questions in each program.
@@ -158,6 +161,11 @@ each with its pair: three `ent5-pos-replacement-length-*`,
   `compiler/tests/programs/draft_maps.rs` compiles and runs under the draft's
   rules (run 51711176886). `map_range_elements` loses its decided test, and
   `memory_statistics` passes the values of its three through such a function.
+  Two more read a cancellation's flag twice in one statement, whose hold keeps
+  it unchanged (run 51743618047):
+  `share2-run-cancellation-handle-replaced-in-the-block` and the program
+  `cancellation_beside_maps`. Each now passes one reading through such a
+  function, and keeps its target.
 
 ## What waits for the switch (#480)
 
