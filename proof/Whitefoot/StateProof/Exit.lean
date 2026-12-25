@@ -68,6 +68,11 @@ theorem owed_routed {c : Contract} {ex : ExitInfo} {variantOf : Route → Option
 
 /-! ## A routed postcondition read through its route's payload -/
 
+theorem payloadFrame_stores {σ : StateSetting} {f g : RelFrame σ.toRelSetting} {res : String} {rt : Route}
+    (hg : payloadFrame σ f res rt = some g) : g.entry = f.entry ∧ g.now = f.now := by
+  obtain ⟨_, _, _, _, rfl, _⟩ := payloadFrame_spec hg
+  exact ⟨rfl, rfl⟩
+
 /-- A clause that holds in the frame of a route's fields holds in the frame
 of the return with each field binder read as its payload field of the
 result. -/
@@ -134,7 +139,7 @@ open ExitProof StateProof
 
 theorem exitDerivedGivesReturn : ExitDerivedGivesReturn := by
   intro σ derives sig info ex variantOf st r a v params result hsound hl hw hrv hinfo hcp hnd hroute hder
-    hreads hcov hkept hret hvar hidx hmay
+    hreads hsrc hfold hcov hkept hret hvar hidx hmay
   intro e he
   rw [hinfo] at he ⊢
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 he
@@ -142,16 +147,21 @@ theorem exitDerivedGivesReturn : ExitDerivedGivesReturn := by
     rw [← hcp]
     exact hnd
   obtain ⟨V0, R0, hshape⟩ := exitView_shape sig st r hret.2.2.2.2.2.1 hnd'
-  have hmod : Models σ (exitView sig st r) (returnFrame σ params result a.entry a.store a.history) :=
-    ⟨_, exitView_modelsUnder hl hw hrv hcov hkept hret hshape⟩
+  have hmod := exitView_modelsUnder hl hw hrv hcov hkept hret hshape
+  have hkeep := view_keepsExit hw (view_inv hl hw hrv hshape "") v
   cases hr : e.route with
   | none =>
     have ho := owed_holds (ex := ex) (variantOf := variantOf) hi hr
     have hd := hder _ ho
     have hrd := hreads _ ho
     have hes : exitState sig st r (.holds .postcondition i e.body none) = exitView sig st r := rfl
-    rw [hes] at hd
-    have hh := hsound _ _ _ hd hmod hrd
+    have hs := hsrc _ ho
+    unfold ExitSources at hs
+    rw [hes] at hd hs
+    have hr0 : exitRoute sig.contract (.holds .postcondition i e.body none) = none := rfl
+    have hh := hsound _ _ _ _ hd hmod hrd
+      (hs _ _ hkeep.1 hkeep.2.1 hkeep.2.2 hmod (Or.inl ⟨hr0, rfl⟩))
+      (constantsInStore_stores hfold rfl rfl)
     show ExitHolds σ.toRelSetting _ _ (e.atResult sig.contract.result)
     simp only [Ensures.atResult, hr]
     exact hh
@@ -170,7 +180,9 @@ theorem exitDerivedGivesReturn : ExitDerivedGivesReturn := by
       have hes : exitState sig st r (.routed i n e.body) =
           (exitView sig st r).onRoute r rt.variant rt.binds s!"exit route {i}" := by
         simp only [exitState, hx]
-      rw [hes] at hd
+      have hso := hsrc _ ho
+      unfold ExitSources at hso
+      rw [hes] at hd hso
       simp only [exitReads, hx, hisv] at hrd
       cases hg : payloadFrame σ (returnFrame σ params result a.entry a.store a.history) sig.contract.result rt with
       | none =>
@@ -178,8 +190,11 @@ theorem exitDerivedGivesReturn : ExitDerivedGivesReturn := by
         cases hrd
       | some g =>
         rw [hg] at hrd
-        have hm := onRoute_models hl hw hrv hnd' hcov hkept hret ((hroute e he rt hr).1) hisv hg (exitName_route i)
-        have hh : Holds σ.toRelSetting g e.body := hsound _ _ g hd hm hrd
+        obtain ⟨w, hk, hm⟩ := onRoute_models hl hw hrv hnd' hcov hkept hret ((hroute e he rt hr).1) hisv hg (exitName_route i)
+        have hg' := payloadFrame_stores hg
+        have hh : Holds σ.toRelSetting g e.body := hsound _ _ g w hd hm hrd
+          (hso w g hk.1 hk.2.1 hk.2.2 hm (Or.inr ⟨i, rt, hx n, hg⟩))
+          (constantsInStore_stores hfold hg'.1 hg'.2)
         exact routed_transfer rfl hg hh
     · exfalso
       cases hm : ex.mayHold with

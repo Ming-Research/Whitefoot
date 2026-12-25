@@ -319,8 +319,8 @@ of `reachFrom`, `direct` and `HappensBefore`). That characterization is now
 ### What compares two machines, and what does not hold
 
 Two of these statements were false of the machine as first stated, each
-shown by a script of `Fixtures/Determinism.lean`, and two more causes make
-`InputsDetermineContexts` false still. At a53f7dfd2, where `same` compared as
+shown by a script of `Fixtures/Determinism.lean`, and two more causes made
+`InputsDetermineContexts` false, of which one is left. At a53f7dfd2, where `same` compared as
 `Machine.Same` then did, exactly the three guards of the first two rows failed
 (run 51389715954).
 
@@ -328,10 +328,10 @@ shown by a script of `Fixtures/Determinism.lean`, and two more causes make
 |---|---|---|
 | `membersWriteBindings` (section 7) | Two overlapped members each write a binding of their starter; which wrote first orders the store's roots, and the end of the starter's activation lists its roots in that order. The two machines were the same and their next step gave events that differed, against `SameRespectsSteps`; the two executions ended with events that differed, against `InputsDetermineContexts`. | Events are compared up to the order of the roots a scope's end names (`EventsAlike`, `Event.shape`) |
 | `walkByWord` (section 7) | The value a context reads chooses the walk an object's creation gives. No event of the creation records it, so the two machines were the same, and the ends of life they reached released the object's handles in different orders, against `SameRespectsSteps`. | `Machine.Same` compares each object's walk |
-| `foreignScopeEnd` (section 8) | A scope exit names a binding of another strand's activation; whether that activation's return still ends the binding depends on which came first. | open, #779 |
+| `foreignScopeEnd` (removed) | A scope exit names a binding of another strand's activation; whether that activation's return still ends the binding depends on which came first. | A scope exit lists binding names, which are of the running activation (#1959), so the script can no longer be written |
 | `guardReadsAgain` (section 8) | A guard whose test was false reads its words again after another strand's claim, by a step no input orders, so how often it reads a word differs. | open, #779 |
 
-The scripts of section 8 are safe over every order and their executions end
+The script of section 8 is safe over every order and its executions end
 within the inputs' orders, so `InputsDetermineContexts` is false.
 `inputsDetermineContexts_of` proves it from `StepsCommute` and `EndIsKept`
 and statements that are proved, so at least one of those two is false as
@@ -387,7 +387,7 @@ less, and the walk also serves the other statements above.
 ### What is not shown
 
 `diamond` and `kept` are tested on eight scripts and argued from a reading of
-the code; `foreignScopeEnd` and `guardReadsAgain` show where the reading
+the code; `foreignScopeEnd`, now removed, and `guardReadsAgain` show where the reading
 missed a case. The statement may be false in a further way neither the
 scripts nor the reading found; the proof of `diamond` is what would find it. The record measures no size beyond the
 three files it checked.

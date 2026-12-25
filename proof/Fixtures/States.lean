@@ -1,7 +1,7 @@
 import Whitefoot.CoverCheck
 import Whitefoot.StateStatements
 import Fixtures.Relations
-import Whitefoot.IntervalTheory
+import Whitefoot.ObligationProblem.Derives
 
 /-!
 # Probes of part L8's state
@@ -26,8 +26,8 @@ a routed postcondition's state at an exit (REL-6, CALL-6), and the entry of
 an atomic statement's block (STATE-2, STATE-3).
 The setting is `Relations.lean`'s, with the fields chapter 11 reads
 beside it: `+` with its exact result fact, `<` as a comparison row, `bump`,
-whose effect row writes `p^.lo`, and the stand-in theory step of
-`Whitefoot/IntervalTheory.lean`.
+whose effect row writes `p^.lo`, and the theory step of
+`Whitefoot/ObligationProblem/Theory.lean`.
 -/
 
 namespace StateProbe
@@ -109,15 +109,15 @@ def stSetting : StateSetting :=
     rowWrites := tRowWrites
     component := fun f => [f]
     carriedClause := tCarried
-    theoryContra := IntervalTheory.contra RelProbe.setting
-    theorySup := IntervalTheory.sup RelProbe.setting
+    theoryContra := ObligationProblem.contra RelProbe.setting
+    theorySup := ObligationProblem.sup RelProbe.setting
     partSteps := tPartSteps
     partDepth := 1 }
 
 abbrev St := State stSetting
 
-/-- The stand-in derivation. -/
-def derives : St → Obligation → Bool := IntervalTheory.derives stSetting
+/-- The one derivation. -/
+def derives : St → Obligation → Bool := ObligationProblem.derives
 
 def pl (x : String) : Place := ⟨rootOf x, []⟩
 
@@ -685,38 +685,27 @@ namespace TypeRange
 def u8 : T := .int 8 false
 def l8 (z : Int) : Term := .lit 8 false z
 
-/-- The stand-in's least bound of a form, or a smaller one a relation states
-of the form itself: the stand-in reads single values' intervals alone, and
-here the margin rests on `result - x <= 0`. -/
-def least (fs : List Rel) (F : Term) : Option Int :=
-  (IntervalTheory.sup RelProbe.setting fs F).map fun c =>
-    (fs.flatMap (Rel.asBounds RelProbe.setting)).foldl (fun c l =>
-      if (Term.lin RelProbe.setting F).any (·.sameAtoms l) then min c (-l.k) else c) c
-
-def withLeast : StateSetting := { stSetting with theorySup := least }
-abbrev Sl := State withLeast
-
-def entrySig : EntrySig withLeast :=
+def entrySig : EntrySig stSetting :=
   { fn := "f", params := ([("x", u8, false), ("y", u64, false), ("z", u64, false)] : List (String × T × Bool)),
     contract := { params := ["x", "y", "z"], result := "result", requires := [], ensures := [] }, ctx := {} }
 
-def fork : Sl :=
-  (stateAtEntry withLeast entrySig).applyAll
+def fork : St :=
+  (stateAtEntry stSetting entrySig).applyAll
     [.read "vx" "x" [], .read "vy" "y" [], .read "vz" "z" [], .row "c" "<" ["vy", "vz"] T.bool]
 
 /-- `x = most(x)`, whose result is at most `bound` and at most its argument. -/
-def arm (truth : Bool) (bound : Int) (result : String) : Sl :=
+def arm (truth : Bool) (bound : Int) (result : String) : St :=
   let taken := fork.applyAll [.branch "c" truth result]
-  let call : CallInfo withLeast :=
+  let call : CallInfo stSetting :=
     { callee := "most",
       contract := { params := ["a"], result := "result", requires := [],
                     ensures := [{ route := none, body := .rel (.cmp .le (n "result") (n "a")) },
                                 { route := none, body := .rel (.cmp .le (n "result") (l8 bound)) }] },
       ctx := { params := [("a", u8)] }, values := [("a", "vx")], result, resultTy := u8, site := "call " ++ result }
-  (callContinuation withLeast taken call).applyAll [.write "x" [] (.value result) (result ++ " x")]
+  (callContinuation stSetting taken call).applyAll [.write "x" [] (.value result) (result ++ " x")]
 
-def joined : Sl := join withLeast "J" fork [arm true 5 "r1", arm false 7 "r2"]
-def atMost (z : Int) : Bool := IntervalTheory.derives withLeast joined (.holds .localInvariant 0 (.rel (.cmp .le (n "x") (l8 z))) none)
+def joined : St := join stSetting "J" fork [arm true 5 "r1", arm false 7 "r2"]
+def atMost (z : Int) : Bool := derives joined (.holds .localInvariant 0 (.rel (.cmp .le (n "x") (l8 z))) none)
 
 #guard fork.WellFormed && joined.WellFormed && joinFormed "J" fork [arm true 5 "r1", arm false 7 "r2"]
 #guard fork.facts.any fun f => f.source == .type && f.stated.names.contains "vx"
@@ -732,14 +721,51 @@ def records (z : Int) : Bool :=
     | _ => false
 #guard records 7 && !records 255
 
+/-- The problem of an obligation that the joined value's recorded bound holds. -/
+def bounded : Option Der.Problem :=
+  (joined.facts.find? fun f => f.source == .join && f.cond.isEmpty).bind fun f =>
+    ObligationProblem.problemOf joined [] [] false f.stated
+/-- Whether a literal is a fact of a problem that holds with no condition. -/
+def isFact (p : Der.Problem) (l : Der.Lit) : Bool := p.facts.any fun f => f.1.isEmpty && decide (f.2 = l)
+-- DER-1 keeps the join's bound and the types' ranges apart from the facts, so
+-- they make no join's choice near.
+#guard bounded.any fun p => !p.bounds.isEmpty && p.bounds.all fun l => !isFact p l
+#guard bounded.any fun p => (p.ranges.any fun r => r.2 == (0, 255)) &&
+  p.ranges.all fun r => (ObligationProblem.rangeLits r).all fun l => !isFact p l
+
+/-- A setting whose pair has a truth value and a byte for its first two fields. -/
+def flagged : StateSetting :=
+  { stSetting with
+    field := fun (t : T) f => match t, f with
+      | .pair, "lo" => some (0, T.bool)
+      | .pair, "hi" => some (1, u8)
+      | t, f => tField t f
+    partSteps := fun (t : T) => match t with
+      | .pair => [(.field "lo", T.bool), (.field "hi", u8), (.field "secret", u64)]
+      | t => tPartSteps t }
+def flaggedAt : State flagged :=
+  (stateAtEntry flagged
+    { fn := "f", params := ([("w", T.pair, false)] : List (String × T × Bool)),
+      contract := { params := ["w"], result := "result", requires := [], ensures := [] }, ctx := {} }).applyAll
+    [.read "vw" "w" []]
+/-- An obligation that reads the truth value and the byte of a value known to
+have its type. -/
+def partsRead : Option Der.Problem :=
+  ObligationProblem.problemOf flaggedAt ["vw"] [] false
+    (.rel (.truth2 .band (.isV (.field (n "vw") "lo") false "True") (.cmp .le (.field (n "vw") "hi") (l8 7))))
+-- The type range of a part an obligation reads is a range too, whatever the type.
+#guard partsRead.any fun p => [(0, 1), (0, 255)].all fun b =>
+  p.ranges.any fun r => r.2 == b && (ObligationProblem.rangeLits r).all fun l => !isFact p l
+
 end TypeRange
 
-/-! ## A read at entry has no stand-in
+/-! ## A read at entry is not the current one
 
-After a write of `p^`, `p^ <= entry(p^)` need not hold. The stand-in
-derivation is given no version of the entry content, so it derives nothing of
-such a read. Given the current version for the entry's, it derives the clause
-of any write, which is the wrong answer the first guard excludes. -/
+After a write of `p^`, `p^ <= entry(p^)` need not hold. The derivation reads
+the version the referent had at the entry: the clause is derived before the
+write and not after it, and the requirement still bounds the entry's read.
+Were the current version read for the entry's, the clause would be
+`p^ <= p^`, which is derived after any write. -/
 
 namespace EntryRead
 
@@ -750,7 +776,9 @@ def lowered : Stated := .rel (.cmp .le (deref "p") (.entry (deref "p")))
 
 #guard entry.WellFormed && after.WellFormed
 #guard !derives after (.holds .localInvariant 0 lowered none)
-#guard IntervalTheory.goal stSetting after [] lowered (entryVers := after.rootVer)
+#guard derives entry (.holds .localInvariant 0 lowered none)
+#guard derives after (.holds .localInvariant 0 (.rel (.cmp .le (.entry (deref "p")) (lit 3))) none)
+#guard derives after (.holds .localInvariant 0 (.rel (.cmp .le (deref "p") (deref "p"))) none)
 #guard derives after (.holds .localInvariant 0 (.rel (.cmp .le (deref "p") (lit 9))) none)
 -- The same of a field: `p^.lo <= entry(p^.lo)`.
 def field : St := Unnamed.entry.applyAll [.lit "nine" (u 9) u64, .write "p^" [.field "lo"] (.value "nine") "p1"]
@@ -828,7 +856,7 @@ body sets `x = 10` and returns 5, at its exit from an entry where `x` was 3.
 The exit's state covers the arrival, `x`'s root holding 10. The
 postcondition reads `x` at entry and the result binder as the returned value
 (`exitView`): the exit's view describes the frame of the return, where `x`
-is 3 and the result 5, and the stand-in derivation derives the
+is 3 and the result 5, and the one derivation derives the
 postcondition in it. The exit's state itself names no result binder, so it
 derives nothing over one; and a view that reads `x` at its current version
 does not describe the frame and does not derive the postcondition. -/
