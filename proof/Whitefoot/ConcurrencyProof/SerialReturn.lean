@@ -405,46 +405,18 @@ theorem leaves_typed {f : Family} {U : Owned → Prop} {h copy w : Option Held} 
 one more, and those after it are left. -/
 theorem split_over {f g : StrandId → Option (Strand P)} {x x' : Strand P} {later : List (Strand P)}
     (named : ∀ s w, f s = some w → w.id = s) (was : f z = some x) (live : x.completed = false)
-    (now : g z = some x') (over : x'.completed = true) (active : ∀ w ∈ later, w.completed = false) :
-    ∀ {ids : List StrandId}, ids.Nodup → (∀ s ∈ ids, s ≠ z → g s = f s) →
-      (ids.filterMap f).dropWhile (·.completed) = x :: later →
-      (ids.filterMap g).takeWhile (·.completed) = (ids.filterMap f).takeWhile (·.completed) ++ [x'] ∧
-        (ids.filterMap g).dropWhile (·.completed) = later
-  | [], _, _, h => by simp at h
-  | s :: ids, nodup, same, h => by
-    obtain ⟨fresh, rest⟩ := List.nodup_cons.mp nodup
-    have onward : ∀ t ∈ ids, t ≠ z → g t = f t := fun t ht => same t (List.mem_cons_of_mem _ ht)
-    by_cases here : s = z
-    · subst here
-      have tail : ids.filterMap g = ids.filterMap f :=
-        WinFacts.filterMap_congr_mem _ fun t ht => onward t ht fun e => fresh (e ▸ ht)
-      rw [List.filterMap_cons_some was] at h ⊢
-      rw [List.filterMap_cons_some now, tail]
-      simp only [List.dropWhile_cons, live, Bool.false_eq_true, ↓reduceIte, List.cons.injEq, true_and] at h
-      simp only [List.takeWhile_cons, List.dropWhile_cons, live, over, Bool.false_eq_true, ↓reduceIte, h]
-      cases later with
-      | nil => simp
-      | cons w later => simp [active w List.mem_cons_self]
-    · have ih := split_over named was live now over active rest onward
-      have eq := same s List.mem_cons_self here
-      cases found : f s with
-      | none =>
-        rw [List.filterMap_cons_none found] at h ⊢
-        rw [List.filterMap_cons_none (eq.trans found)]
-        exact ih h
-      | some w =>
-        rw [List.filterMap_cons_some found] at h ⊢
-        rw [List.filterMap_cons_some (eq.trans found)]
-        cases done : w.completed with
-        | true =>
-          simp only [List.dropWhile_cons, done, ↓reduceIte] at h
-          simp only [List.takeWhile_cons, List.dropWhile_cons, done, ↓reduceIte]
-          obtain ⟨before, after⟩ := ih h
-          exact ⟨congrArg (w :: ·) before, after⟩
-        | false =>
-          exfalso
-          simp only [List.dropWhile_cons, done, Bool.false_eq_true, ↓reduceIte, List.cons.injEq] at h
-          exact here ((named s w found).symm.trans ((congrArg Strand.id h.1).trans (named z x was)))
+    (now : g z = some x') (over : x'.completed = true) (active : ∀ w ∈ later, w.completed = false)
+    {ids : List StrandId} (nodup : ids.Nodup) (same : ∀ s ∈ ids, s ≠ z → g s = f s)
+    (h : (ids.filterMap f).dropWhile (·.completed) = x :: later) :
+    (ids.filterMap g).takeWhile (·.completed) = (ids.filterMap f).takeWhile (·.completed) ++ [x'] ∧
+      (ids.filterMap g).dropWhile (·.completed) = later := by
+  obtain ⟨before, all, eqF, eqG⟩ := split_first named was live now nodup same h
+  rw [eqF, eqG]
+  simp only [List.takeWhile_append_of_pos all, List.dropWhile_append_of_pos all, List.takeWhile_cons,
+    List.dropWhile_cons, live, over, Bool.false_eq_true, ↓reduceIte]
+  cases later with
+  | nil => simp
+  | cons w later => simp [active w List.mem_cons_self]
 
 end idle
 
@@ -1193,8 +1165,8 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
   obtain ⟨_, completed, _, _, _, mode, _, _, memberX, memberT, _⟩ := control
   -- The rows of the member, of the two runs and of the starter.
   obtain ⟨v, alone, below, evs', ctl', ⟨lookV, emptyV, framesV, reachV⟩, rowV, checked, rowM, kind, beside, sites,
-      claims, twins, _⟩ :=
-    row_lowers faithful run empty mode frames row (more := fun _ => False) fun _ no => no.elim
+      claims, twins⟩ :=
+    row_lowers faithful run empty mode frames row
   obtain ⟨storeA, u₁, w₁, uc, wc, eA, eV, stepA, stepV, ctlA, rfl, ctlV, rfl, tw⟩ := twins
   have calls' : ctl'.serialKind = .calls := kind
   have tv : t = v := Option.some.inj (lookA.symm.trans (h.twin.strand.symm.trans lookV))
@@ -1207,7 +1179,7 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
     exact namedX
   obtain ⟨hend, _, full⟩ := stepStrand_next_shape raw
   have up := raw
-  rw [row_step hend h.look h.live full empty mode frames row] at up
+  rw [MemberRows.rowThen hend h.look h.live full empty mode frames row] at up
   obtain ⟨m₁, low⟩ := SerialMemberEffect.of_row faithful run empty raw
   have emptyY : y.pending = [] := by
     rw [pendingY, empty]
@@ -1217,7 +1189,7 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
     rw [framesY, frames]
     rfl
   have down := low
-  rw [row_step (run.pair.related.1.ended.1.trans run.unended) run.starter liveY
+  rw [MemberRows.rowThen (run.pair.related.1.ended.1.trans run.unended) run.starter liveY
     (room faithful run.pair.inside.reaches) emptyY (modeY.trans mode) framesM rowM] at down
   have lookRow : ∀ {w : Machine P} {i : StrandId} {r : Strand P} (s : StrandId) (store : Store)
       (evs : List RowEvent), w.strand? i = some r → (ReplaySteps.rowMachine w s store evs).strand? i = some r :=

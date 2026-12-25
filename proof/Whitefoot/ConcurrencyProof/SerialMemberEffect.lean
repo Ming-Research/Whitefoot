@@ -114,7 +114,7 @@ theorem of_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c
         (fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames) ctl'
         (RowEvent.accesses (evs'.map (RowEvent.onStack o.site x.id)))
         (ofRow (evs'.map (RowEvent.onStack o.site x.id))) :=
-    row_step live run.starter liveY (room faithful run.pair.inside.reaches) (by rw [pendingY, empty]; rfl)
+    MemberRows.rowThen live run.starter liveY (room faithful run.pair.inside.reaches) (by rw [pendingY, empty]; rfl)
       (modeY.trans mode) framesM rowM
   obtain ⟨m', e', next⟩ := control_defined fun why stuck =>
     (faithful (env.below L) m (env.below_within L) run.pair.inside.reaches).2 _ why (below'.trans stuck)

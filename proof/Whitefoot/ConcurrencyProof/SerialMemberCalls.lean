@@ -515,8 +515,8 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
   obtain ⟨_, completed, _, _, _, mode, _, _, _, memberT, _⟩ := control
   -- The rows of the member, of the two runs and of the starter.
   obtain ⟨v, alone, below, evs', ctl', ⟨lookV, emptyV, framesV, reachV⟩, rowV, checked, rowM, kind, beside, sites,
-      claims, twins, _⟩ :=
-    row_lowers faithful run empty mode frames row (more := fun _ => False) fun _ no => no.elim
+      claims, twins⟩ :=
+    row_lowers faithful run empty mode frames row
   obtain ⟨storeA, u₁, w₁, uc, wc, eA, eV, stepA, stepV, ctlA, rfl, ctlV, rfl, tw⟩ := twins
   have calls' : ctl'.serialKind = .calls := kind.trans calls
   have tv : t = v := Option.some.inj (lookA.symm.trans (h.twin.strand.symm.trans lookV))
@@ -528,7 +528,7 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     exact List.isEmpty_eq_false_iff.mpr ne
   obtain ⟨hend, _, full⟩ := stepStrand_next_shape raw
   have up := raw
-  rw [row_step hend h.look h.live full empty mode frames row] at up
+  rw [MemberRows.rowThen hend h.look h.live full empty mode frames row] at up
   obtain ⟨m₁, low⟩ := SerialMemberEffect.of_row faithful run empty raw
   have emptyY : y.pending = [] := by
     rw [pendingY, empty]
@@ -538,7 +538,7 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     rw [framesY, frames]
     rfl
   have down := low
-  rw [row_step (run.pair.related.1.ended.1.trans run.unended) run.starter liveY
+  rw [MemberRows.rowThen (run.pair.related.1.ended.1.trans run.unended) run.starter liveY
     (room faithful run.pair.inside.reaches) emptyY (modeY.trans mode) framesM rowM] at down
   -- What each control does.
   have origin : x.id <+: f.origin := by
