@@ -29,14 +29,16 @@ def RowsFixed [Code C P] (c : C) (hdr : P → ActId → Atomic) (W : Owned → L
   ∀ pt act, RowFinishes (FixedControl hdr W pt act) (Code.rowAt c pt act)
 
 /-- The common-walk premise applies to each source of release functions in a
-program: a statement that makes a handle no binding takes releases it by the
-walk of a handle. Other programs may use different type walks. -/
+program, the release of a handle no binding takes among them. Other programs
+may use different type walks. -/
 structure RowParams.Walks (prm : RowParams) (src : Source) (W : Owned → List ObjId) : Prop where
   create : ∀ path k w, prm.callee src path = .object (.create k w) → w = W
   release : ∀ pt act gone, ∀ e ∈ prm.release pt act gone, e.2 = W
   remaining : ∀ pt act ended rel, prm.remaining pt act ended = some rel → ∀ e ∈ rel, e.2 = W
   resultRelease : ∀ pt f w, prm.resultRelease pt f = some w → w = W
-  object : ∀ path op, prm.callee src path = .object op → Owned.handles = W
+  displaced : ∀ pt act w, prm.displaced src pt act = some (.held w) → w = W
+  discarded : ∀ pt g ws, prm.discarded pt g = some ws → ∀ w ∈ ws, w = W
+  handleWalk : prm.handleWalk = W
 
 theorem sourceRowOf_fixed {prm : RowParams} {src : Source} {W : Owned → List ObjId}
     (hw : prm.Walks src W) (info : PosLookup) (pt : SourcePt) (act : ActId) :
@@ -58,12 +60,13 @@ theorem sourceRowOf_fixed {prm : RowParams} {src : Source} {W : Owned → List O
     · exact hw.resultRelease q f w someWalk
     · cases someWalk
   case scopeExit =>
-    rcases h with ⟨q, gone, rfl⟩ | ⟨q, ended, eq⟩ | ⟨⟨path, op, eq⟩, p, rfl⟩
-    · exact hw.release q act gone
-    · exact hw.remaining q act ended _ eq
-    · intro e he
-      obtain rfl := List.mem_singleton.mp he
-      exact hw.object path op eq
+    intro e he
+    rcases h e he with ⟨q, gone, mem⟩ | ⟨q, eq⟩ | ⟨q, g, ws, eq, mem⟩ | ⟨q, ended, rest, eq, mem⟩ | eq
+    · exact hw.release q act gone e mem
+    · exact hw.displaced q act _ eq
+    · exact hw.discarded q g ws eq _ mem
+    · exact hw.remaining q act ended rest eq e mem
+    · exact eq.trans hw.handleWalk
 
 theorem sourceRowsFixed (c : SourceCodeK) {W : Owned → List ObjId}
     (hw : c.params.Walks c.source W) : RowsFixed c (atomicHeaderAt c.params c.source) W :=
@@ -72,6 +75,30 @@ theorem sourceRowsFixed (c : SourceCodeK) {W : Owned → List ObjId}
 theorem memoRowsFixed (c : SourceCode) {W : Owned → List ObjId}
     (hw : c.params.Walks c.source W) : RowsFixed c (atomicHeaderBy c.memo.info c.params c.source) W :=
   sourceRowOf_fixed hw c.memo.info
+
+/-- The launch of a site, a member's call and its return carry no function:
+a code with sites takes each from its source's rows. -/
+theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.params.Walks c.base.source W) :
+    RowsFixed c (atomicHeaderAt c.base.params c.base.source) W := by
+  intro pt act
+  change RowFinishes _ (c.rowAt pt act)
+  unfold SiteCode.rowAt
+  split
+  · exact sourceRowOf_fixed hw posInfo pt act
+  · split
+    · unfold memberCallRow
+      repeat' first
+        | exact .outside _
+        | exact .finish _ True.intro
+        | (unfold callRow; apply RowFinishes.of_withArgs; intro)
+        | split
+    · split
+      · exact .finish _ True.intro
+      · unfold siteRow
+        repeat' first
+          | exact .outside _
+          | exact .finish _ True.intro
+          | split
 
 namespace MachineKey
 
@@ -324,7 +351,7 @@ private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
   set := fun k hs _ _ _ _ _ src _ h => Fixed.set rows h (k h) hs src
   emit := fun k _ _ h => (k h).emit _ _
   ended := fun k h => (k h).keep rfl rfl
-  drop := fun k _ h => (k h).keep rfl rfl
+  drop := fun k _ _ h => (k h).keep rfl rfl
   write := fun k ok _ h => (k h).keep (lifecycleWrite_strands ok) (write_walks ok)
   counts := fun k _ _ _ _ h => (k h).keep rfl rfl
   call := by
@@ -354,7 +381,7 @@ private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
     · rw [create_strands ok]; exact hm.headers
     · rw [create_strands ok]; exact hm.queues
     · rw [create_strands ok]; exact hm.resultWalks
-  share := fun k ok _ h => (k h).keep (OwnStep.share_strands ok) (share_walks ok)
+  share := fun k ok _ _ h => (k h).keep (OwnStep.share_strands ok) (share_walks ok)
   close := by
     intro a m n y hs hd d ps x st k ok hsx _ hp _ _ run hw _ _ _ h
     simp only [close] at ok
@@ -365,7 +392,7 @@ private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
            (by rw [end_walks ok, emit_walks] <;> rfl) (n := n)
          exact keep.install (by rw [run]; trivial) (by rw [hp]; exact ended ok)
            (hw.symm ▸ h.resultWalks x (List.mem_of_find?_eq_some hsx)))
-  begin := fun k ok h => (k h).keep (OwnStep.begin_strands ok) (begin_walks ok)
+  begin := fun k ok _ h => (k h).keep (OwnStep.begin_strands ok) (begin_walks ok)
   complete := by
     intro a m n y os ps x st k ok hsx _ hp _ _ run hw _ h
     exact ((k h).keep (OwnStep.complete_strands _ ok) (complete_walks _ ok)).install

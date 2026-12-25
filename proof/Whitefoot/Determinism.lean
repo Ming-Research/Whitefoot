@@ -45,7 +45,7 @@ variable {C P : Type}
 /-- No guard of the code names a one-word cell. A guard that names one and
 tests false goes back to reading it once another strand claimed it, by a step
 no input orders, so how often it reads the cell is fixed by no input.
-SHARE-2 gives a guard the state of its object alone;
+SHARE-2 lets no guard reach one;
 `siteCode_guardsNameNoWord` proves it for every `SiteCode`. -/
 def GuardsNameNoWord [Code C P] (c : C) : Prop :=
   ∀ (pt : P) (act : ActId) (r : StrandReach) (s s' : Store) (accs : List RowEvent) (o : ObjId) (h : Atomic)

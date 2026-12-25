@@ -196,7 +196,7 @@ Accept and reject cases take their verdict from the front-end continuation full 
 - rejected: an agent proposed requiring every source-only verdict to produce a native image; the owner rejected it, because STOR-6 begins after source acceptance, and an incidental host address domain cannot replace the source verdict.
 
 ### decision accept-cases-are-generated-in-the-walk
-The conformance walk generates each accept case that has an entry [MOD-9] with overlap off and with every permitted call offered, verifies its LLVM and reports a failure beside its verdict.
+The conformance walk generates each accept case with an entry [MOD-9], overlap off and on, verifies its LLVM and reports failures; off Linux x86-64 glibc it names and skips snapshot generation.
 - replaced: Checking accept cases without generating code for them was on main; the architect changed it for the owner, because the gate could then miss an accepted program that stops in generation.
 
 ### decision conformance-rejections-pin-their-span
@@ -324,24 +324,48 @@ The backend tests of indexed marks and fields and the conformance walk's accept 
 - rejected: an agent proposed dropping the explicit verifier calls and relying on clang rejecting invalid IR when it builds the executable; the owner rejected it, because that coverage depends on how the host clang was built and its message is cut from the CI result.
 
 ### decision lean-builds-start-from-the-closest-history
-Lean checks start from the kept build in their history, else main's, with least to rebuild; passed formal and wide fast builds, failed too, are kept; formal checks read only formal ones.
+Lean checks start from history's kept build, else main's, least to rebuild; kept: passed formal, and each work's newest cold, wide, stopped or resumed fast; formal checks read only formal ones.
 - replaced: Trying exact main, exact work, the work's newest, then main's newest build in fast checks was on main; the architect changed it for the owner, because a check rebuilt for 1,799 s what main's own build already held (data: `research/investigations/test-economy/lean-build-starts.md`).
 - replaced: Saving no build of the engine's merge check was on main; the architect changed it for the owner, because works that merged main rebuilt the same tree for about an hour until a check of main saved one (data: `research/investigations/test-economy/lean-build-starts.md`).
 - rejected: an agent proposed saving the merge check's build but keeping the fixed order; the architect rejected it for the owner, because a work that merged main would still pick its own older build and rebuild main's changes (data: `research/investigations/test-economy/lean-build-starts.md`).
 - replaced: Discarding a failed build was on main; the owner changed it, because the next check rebuilt the modules that had passed, and a replay with failed builds kept rebuilt up to 39% less (data: `research/investigations/test-economy/lean-build-starts.md`).
 - rejected: an agent proposed staying at 10 GB of cache and keeping only the builds of `proof.yml`; the owner rejected it, because it saves about 4% of the rebuilding and each work would restart from main's build (data: `research/investigations/test-economy/lean-build-starts.md`).
 - replaced: Keeping the first successful cold or broad build per work and configuration was on main; the architect changed it for the owner, because an old entry repeatedly rebuilt hundreds of modules (data: `research/investigations/test-economy/lean-rebuilds.md`).
+- replaced: Keeping one failed build per tree, a small one never, was on main; the architect changed it for the owner, because a second stop on the same sources lost its progress and a stopped build has to resume.
+- replaced: Keeping no small passed fast build, one resumed from a failed build included, was on main; the architect changed it for the owner, because every later check started from the failed one and built the rest again.
 - replaced: Saving Lean builds only from main was on main; the owner changed it, because fast checks rebuilt the same modules when a work changed a common import (data: `research/investigations/test-economy/proof-build-cache.md`).
+- replaced: Keeping every wide fast build until eviction was on main; the architect changed it for the owner, because newer ones of the same work made most useless while they filled a cache held at 30 GB and 5 USD a month (data: `research/investigations/lean-cache-size/README.md`).
+- rejected: an agent proposed keeping no passed fast build, needing no token that deletes; the architect rejected it for the owner, because it rebuilds more and a work returning hours later has no build of its own (data: `research/investigations/lean-cache-size/README.md`).
+- rejected: an agent proposed both deleting superseded builds and keeping no passed fast one; the architect rejected it for the owner, because it loses passed builds too, for fewer saves (data: `research/investigations/lean-cache-size/README.md`).
+
+### decision wide-lean-checks-build-on-eight-machines
+A formal Lean check estimated at 300 s or more builds on eight machines by import closure, and a last job joins and judges it; a smaller one, or a waiting work's check before its turn, uses one.
+- replaced: Building every formal Lean check on one machine was on main; the architect changed it for the owner, because a whole check is estimated at about 690 s on eight machines against 1,120 s (data: `research/investigations/test-economy/lean-split-build.md`).
+- rejected: an agent proposed a machine of their own for the test fixtures; the architect rejected it for the owner, because it still builds 82% to 90% of the work, 850 s against 960 s undivided (data: `research/investigations/test-economy/lean-split-build.md`).
+- rejected: an agent proposed four machines; the architect rejected it for the owner, because the whole check is estimated at about 810 s against 690 s on eight, with the same parts to maintain (data: `research/investigations/test-economy/lean-split-build.md`).
+- rejected: an agent proposed not dividing until the slow modules are faster and fewer are rebuilt; the architect rejected it for the owner, because large rebuilds would stay at about 1,120 s until then (data: `research/investigations/test-economy/lean-split-build.md`).
+
+### decision lean-compiles-each-module-with-one-thread
+Every Lean build compiles each module with one thread, so that two machines make the same bytes for a module; Lake still compiles several modules at once.
+- replaced: Compiling each module with Lean's default threads was on main; the architect changed it for the owner, because one module's file differed between machines and the last job rebuilt what imports it, 553 s against 37 s (data: `research/investigations/test-economy/lean-split-build.md`).
+- rejected: an agent proposed rewriting only the one module known to differ; the architect rejected it for the owner, because the rewrite was untried and another module could differ later (data: `research/investigations/test-economy/lean-split-build.md`).
 
 ### decision fast-lean-build-has-its-own-time-limit
-A Lean build stops at the later of 21 minutes (fast), 30 (`proof.yml`) or budget plus 5, at least 40 with no build or estimate to start from, in a job of 90; other Lean commands stop at 15 and 30.
+A Lean build stops at the later of 21 (fast) or 30 minutes and budget plus 5 (40 with no start or estimate), by minute 75 of 90, a part's by 50 of 60; other stages by 80; none follows a stopped build.
+- replaced: A build stop with no upper bound from the job's limit was on main; the architect changed it for the owner, because builds stopped late left no time to save, and the job was cancelled with every built module lost.
+- replaced: Running the later stages after a stopped build, to build what it had left, was on main; the architect changed it for the owner, because each spent its own limit on the same modules until the job was cancelled.
 - replaced: One 15-minute limit for every Lean command in a 20-minute job was on main; the owner changed it, because a broad rebuild was stopped at 900 s with no module failing on AMD EPYC 7763 hosts and took 617 to 801 s on others (data: `research/investigations/test-economy/proof-build-cache.md`).
 - replaced: A fixed 21-minute stop for the fast check's build in a job of 24 was on main; the architect changed it for the owner, because budgets reach 2,850 s and a build within its budget ran 33 s short of the stop (data: `research/investigations/test-economy/proof-build-cache.md`).
 - rejected: an agent proposed a fixed 50-minute stop instead; the architect rejected it for the owner, because budgets would pass it after about 5% more model and false stops would return (data: `research/investigations/test-economy/proof-build-cache.md`).
 - replaced: Stopping a fast build with nothing to restore and no estimate at 21 minutes was on main; the architect changed it for the owner, because one was stopped at 1260 s (data: `research/investigations/test-economy/ci-check-reporting.md`).
 
+### decision full-workflows-may-take-170-minutes
+The wf-agents engine waits up to 170 minutes for each full workflow before a merge, because the jobs of `proof.yml` run one after another.
+- replaced: A wait of 100 minutes for each full workflow was on main; the architect changed it for the owner, because the parts and the last job run one after another and their limits add up (data: `research/investigations/test-economy/lean-split-build.md`).
+- rejected: an agent proposed keeping 100 minutes with two jobs of 40 to 50; the architect rejected it for the owner, because a wide rebuild's own stop can reach about 52 minutes on a slow machine (data: `research/investigations/test-economy/lean-split-build.md`).
+
 ### decision lean-build-budget-follows-rebuild-size
-Restored builds and cold builds with main's kept timings have scaled rows, budgeted at the cell times their estimate plus 30 s over 100 s; builds with no estimate have a row of seconds.
+Restored builds, a machine's part, and cold builds with main's kept timings have scaled rows: the cell times their estimate plus 30 s over 100 s; builds with no estimate have a row of seconds.
 - replaced: Holding a wide restore to the cold row was on main; the architect changed it for the owner, because the model grew about 2.8 times in 12 days and that row, recomputed from cold builds only, can never reach 20 readings (data: `research/investigations/test-economy/lean-stage-budgets.md`).
 - rejected: an agent proposed raising each CPU model's cold cell now from its few cold readings; the architect rejected it for the owner, because the earlier ruling keeps cells until 20 readings exist (data: `research/investigations/test-economy/lean-stage-budgets.md`).
 - replaced: Using only the one-third thresholds was on main; the architect changed it for the owner, because forecasts already above the narrow budget could still select it as the model grew (data: `research/investigations/test-economy/lean-stage-budgets.md`).

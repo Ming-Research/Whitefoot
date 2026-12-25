@@ -340,8 +340,8 @@ shown by a script of `Fixtures/Determinism.lean`, and four more causes made
 | `writeBesideScopeEnd` (section 8) | A context started with a reference writes a binding while the starter ends the binding's scope. A scope's end is no access, so there is no race; whether the starter's return ends the binding once more depends on which came first. | A premise: a start passes only values (`StartArgsAreValues`) |
 | `membersCross` (section 9) | Once the host's termination is due no strand's host effect has a turn. Of two members that race, the one that steps second reads what the first wrote, goes on to a host call and has no step; its accesses never show, so `SafeRuns` held and the steps did not commute. | `SafeRuns` is asked under the environment without the host's termination (`Env.unterminated`) |
 
-The scripts of section 8 are code no source has: SHARE-2 gives a guard the
-state of its object alone, and WAIT-3 passes a started context values. So the
+The scripts of section 8 are code no source has: SHARE-2 lets no guard
+reach a one-word cell, and WAIT-3 passes a started context values. So the
 machine and the specification stay as they are, and the statements take what
 accepted code keeps (`StrandsKeepApart`):
 
@@ -400,7 +400,8 @@ inputs both allow at one machine.
    point's guard reads only what its events show (`GuardPoints.lean`, where
    `guards` is used).
 3. **Both orders are taken.** The frame lemma of part L12
-(`frameRepeatsRecounted`)    takes the second step back to the first machine, and the exchange that part
+   (`frameRepeatsRecounted`)
+   takes the second step back to the first machine, and the exchange that part
    L12 proved for steps beside cleanup (`DrainedSquare.square`) gives the two
    orders and machines alike but for who owes an object's end of life. An
    object both steps use has a handle after both, so no such end is owed and

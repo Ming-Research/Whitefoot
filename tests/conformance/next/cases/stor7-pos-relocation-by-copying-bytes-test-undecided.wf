@@ -1,0 +1,26 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+nocopy struct Holder {
+  run: Array<u64, 4>;
+}
+
+fn seen_at_run(value: Bool) -> result: Bool pure {
+  doc "Returns the value and promises nothing of it.";
+  return value;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "STOR-7: any value may be relocated by copying its bytes, because no value contains a reference; a shape moved into an aggregate and out again keeps its contents, and no judgment depends on its address being stable.";
+  let a = array_filled::<u64, 4>(value: 5_u64);
+  let h = Holder(run: a);
+  let Holder(run: back) = move h;
+  let seen = back[0_u64];
+  let tested = seen == 5_u64;
+  let outcome = seen_at_run(value: tested);
+  if outcome {
+  } else {
+    return exit_status(code: 1_u8);
+  }
+  return exit_status(code: 0_u8);
+}

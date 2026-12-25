@@ -2120,6 +2120,7 @@ fn substituted_steps(path: &CheckedStatePath) -> Vec<PlaceStep> {
             super::model::CheckedEffectStep::Range { .. } => PlaceStep::Range(CapturedRange {
                 start: CapturedValue::unknown(),
                 end: CapturedValue::unknown(),
+                all: false,
             }),
             super::model::CheckedEffectStep::Part(part) => PlaceStep::Part(*part),
             super::model::CheckedEffectStep::Measure(measure) => PlaceStep::Measure(*measure),

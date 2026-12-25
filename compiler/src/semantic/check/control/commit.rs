@@ -82,7 +82,7 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticRule::Own1,
                 node,
                 SemanticIssueKind::UseAfterMove {
-                    mechanical_fix: "introduce a new `let` binding before reuse",
+                    mechanical_fix: super::super::repairs::REBIND_BEFORE_REUSE,
                 },
             );
         }
@@ -405,7 +405,7 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticRule::Own1,
                 target_node,
                 SemanticIssueKind::UseAfterMove {
-                    mechanical_fix: "introduce a new `let` binding before reuse",
+                    mechanical_fix: super::super::repairs::REBIND_BEFORE_REUSE,
                 },
             );
         }

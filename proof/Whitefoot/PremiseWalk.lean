@@ -99,6 +99,7 @@ kept [HOST-2]. -/
 structure TerminatedFrom (x m : Machine P) : Prop where
   store : m.store = x.store
   objects : m.objects = x.objects
+  walks : m.walks = x.walks
   strands : m.strands = x.strands
   origins : m.origins = x.origins
   members : m.members = x.members
@@ -124,7 +125,7 @@ theorem terminate_from {c : C} {env : Env} {x m : Machine P} (h : stepAt c env x
     · rename_i k v _
       split at h
       · cases h
-        exact { store := rfl, objects := rfl, strands := rfl, origins := rfl, members := rfl,
+        exact { store := rfl, objects := rfl, walks := rfl, strands := rfl, origins := rfl, members := rfl,
                 shared := by first | rfl | simp [commit],
                 hostDone := by first | rfl | simp [commit],
                 ends := by first | rfl | simp [commit],
@@ -192,8 +193,12 @@ theorem handlesCountedAt_of (h : TerminatedFrom x m) (hx : handlesCountedAt x = 
   simpa only [h.handlesHeld_eq] using hp'
 
 theorem resourcesB_of (h : TerminatedFrom x m) (hx : resourcesB x = true) : resourcesB m = true := by
+  have owned : pendingOwnedB m = pendingOwnedB x := by
+    funext st
+    unfold pendingOwnedB Machine.walk?
+    simp only [h.store, h.objects, h.walks, h.obj?_eq]
   unfold resourcesB at hx ⊢
-  rw [h.store, h.strands]
+  rw [h.store, h.strands, owned]
   exact hx
 
 theorem privateWord_eq (h : TerminatedFrom x m) (y : StrandId) (r : Root) :
@@ -536,14 +541,14 @@ theorem obligationsSound (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine 
 
 /-- Where the trusted base reports no exhaustion, every final machine an
 execution under `env` reaches that the host did not terminate has every
-taken member completed and joined and every member returned. The host's termination of
-a machine keeps its trace's event (`TerminatedFrom.hostTerminated`): the
+taken member completed and joined, every member returned and no strand owing a
+step. The host's termination of a machine keeps its trace's event (`TerminatedFrom.hostTerminated`): the
 walk's machines keep their trace. -/
 theorem finals (hw : PremisesWalked c J S e₀ k₀ env) (hno : NoExhaustion env) {m : Machine P}
     (hr : Reaches c env (Machine.start c) m) (hnt : ¬ HostTerminated m) (hf : Final c env m) :
     MembersComplete m ∧ MembersReturned m ∧
-      ∀ (y : StrandId) (k : MemberKey), (y, k) ∈ m.members → k.taken = true →
-        ∀ st ∈ m.strands, st.mode.joins y = false := by
+      (∀ (y : StrandId) (k : MemberKey), (y, k) ∈ m.members → k.taken = true →
+        ∀ st ∈ m.strands, st.mode.joins y = false) ∧ m.OwesNothing := by
   rcases hw.reach m (reaches_unordered hr) with hm | ⟨x, hx, ht⟩
   · have hm' := hw.passes m hm
     obtain ⟨_, _, _, _, _, _, _, _, _, _, hdone, _⟩ := premisesAt_parts hm'
@@ -551,17 +556,7 @@ theorem finals (hw : PremisesWalked c J S e₀ k₀ env) (hno : NoExhaustion env
   · exact absurd ((terminate_from ht).hostTerminated
       (FrameStep.inv_reaches hx (FrameStep.inv_start c)).record) hnt
 
-/-- No strand owes a step at any machine an execution under `env` reaches. -/
-theorem owesNothing (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
-    (hr : Reaches c env (Machine.start c) m) : m.OwesNothing := by
-  obtain ⟨x, hx, es, _⟩ := hw.passed hr
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, hres⟩ := premisesAt_parts hx
-  unfold resourcesB at hres
-  simp only [Bool.and_eq_true, List.all_eq_true] at hres
-  intro st hst
-  rw [es] at hst
-  exact List.isEmpty_iff.mp (hres.2 st hst)
-
+/-- No root holds a handle at any machine an execution under `env` reaches. -/
 theorem noHandles (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
     (hr : Reaches c env (Machine.start c) m) : ∀ x ∈ m.store.roots, x.2.handleList = [] := by
   obtain ⟨x, hx, _, es, _⟩ := hw.passed hr
@@ -572,9 +567,9 @@ theorem noHandles (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
   rw [es] at hy
   exact List.isEmpty_iff.mp (hres.1 y hy)
 
-/-- No root of a machine an execution under `env` reaches holds a handle and no
-strand owes a step. Where the machine has no object either, what a
-rearrangement takes of the handles holds. -/
+/-- No root of a machine an execution under `env` reaches holds a handle.
+Where the machine has no object either, no step a strand owes is an object's
+cleanup, and what a rearrangement takes of the handles holds. -/
 theorem handleFacts (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
     (hr : Reaches c env (Machine.start c) m) (bare : m.objects = []) : HandleFacts c env m := by
   have placed : ∀ {n : Machine P}, Reaches c env (Machine.start c) n → ∀ {p : Place} {h : Held},
@@ -593,15 +588,28 @@ theorem handleFacts (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
     have empty : h.handleList = [] := hw.noHandles hn _ (mem_roots_of_root? hv)
     simp [Machine.holdsShared, empty]
   refine ⟨?_, fun _ _ hv _ => root hr hv,
-    fun x hx o ho => ?_, fun o ob found => ?_, fun st hst x hx => ?_⟩
+    fun x hx o ho => ?_, fun o ob found => ?_, fun _ _ x _ => ?_⟩
   · intro m₀ m₁ s r₀ hs _
     exact ⟨fun _ _ _ _ _ _ _ hv => root (r₀.tail hs) hv,
       fun _ _ _ _ _ _ _ _ _ _ _ _ hv => placed r₀ hv m₀⟩
   · rw [hw.noHandles hr x hx] at ho
     cases ho
   · simp [Machine.obj?, bare] at found
-  · rw [hw.owesNothing hr st hst] at hx
-    cases hx
+  · have unshared : ∀ o : ObjId, m.unshared o = false := fun o => by
+      simp [Machine.unshared, Machine.obj?, bare]
+    cases x with
+    | release p walk =>
+      intro cleanup
+      simp only [Machine.cleanupEntry] at cleanup
+      cases found : m.cleanupObject? p with
+      | none => simp [found] at cleanup
+      | some o => simp [found, unshared] at cleanup
+    | endOfLife o r =>
+      intro cleanup
+      simp [Machine.cleanupEntry, unshared] at cleanup
+    | drop act =>
+      intro cleanup
+      simp [Machine.cleanupEntry] at cleanup
 
 theorem resources (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine P) :
     ∀ n, PassesThrough c env m n → ∀ st ∈ n.strands, st.member = true → MemberResources n st := by
@@ -667,7 +675,7 @@ theorem sites (hw : PremisesWalked c J S e₀ k₀ env) (T : Place → Owned →
       have hu' : StepsAlone c env.solo y (fun _ => True) b.start u := hu
       have hru := hw.solo hy hu' hrs
       obtain ⟨_, _, _, _, _, _, _, _, hnames, _⟩ := premisesAt_parts (hw.passes u hru)
-      refine ⟨copyNamesApart_of_copyNamesAt hnames y, u, hu, rfl, rfl, rfl, rfl, rfl,
+      refine ⟨⟨copyNamesApart_of_copyNamesAt hnames y, (soloRow (hw.passes u hru) hy env).endsNoStatement⟩, u, hu, rfl, rfl, rfl, rfl, rfl,
         fun _ _ => rfl, fun _ _ _ _ i cl hcl => by simp [hnil] at hcl,
         fun _ _ _ i cl hcl => by simp [hnil] at hcl⟩
 

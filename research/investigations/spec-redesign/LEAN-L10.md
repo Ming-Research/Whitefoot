@@ -6,7 +6,7 @@ which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
 say which statements are proved (#1802).
 
 Item 498 (L10) models the certificates of chapter 11 of
-`spec/next/kernel-spec.md`: PRF-1 and PRF-2, 17 counted lines, in four files
+`spec/next/kernel-spec.md`: PRF-1 and PRF-2, 18 counted lines, in four files
 of the library `Whitefoot` (`proof/Whitefoot/CertSetting.lean`,
 `NamedStep.lean`, `Certificate.lean` and `CertStatements.lean`), with one
 step type and one setting field added to part L7's files. This note records
@@ -55,9 +55,10 @@ What other rules define comes through `CertSetting`, over part L7's
 | `products` | the applications of the exact multiplication row on every path to the point with their domain derived: operands and result | STATE-3, OP-17 | L8, L5 |
 | `same` | whether two values are one value in the state | STATE-3 | L8 |
 | `declared` | the invariants a type declares, after substitution, in declaration order | REL-3 | L3 |
+| `held` | the instance of a range fact at written values that the state holds without a condition, over the versions it is held at | STATE-3, INV-2, PRF-2 | L8 |
 | `Scope.ctx` | the local invariant's place: parameters, live bindings, consts in scope, with their types | REL-3, LIV-1 | L6, L4 |
 | `Scope.requires` | the function's range requirements, with its block's definitions substituted | FN-1, REL-3 | L6 |
-| `Scope.headers` | the header invariants of each loop whose header encloses the step, innermost first | REL-3 | L6, L8 |
+| `Scope.headers` | the header invariants of each loop whose body encloses the step, innermost first | REL-3 | L6, L8 |
 | `Scope.concrete` | whether the function is judged at a concrete instance of a generic body, and which steps are inactive there; none for the body as written, where alone redundancy and a repeated step are judged | FN-2, PRF-1, REL-3 | L6 |
 | `RelSetting.unsigned` | whether a type is an unsigned integer type | TYPE-1 | L3 |
 
@@ -90,15 +91,19 @@ REL-3's type sites; the lookup reads none of them.
   are L9's `Der.basis` and `Der.derive` at the problem that map forms.
 - **Parts L8 and L9 and the derivation.** Part L7's `Derivation.derives`
   answers every obligation. In this part a derivation `D` is asked only
-  obligations with no certificate: each step, as `.holds .localInvariant 0
-  s none`, and the target with the steps' relations, as `.entails rels
-  target`. `certified C sc` is the derivation that answers an obligation
+  obligations with no certificate: the definedness of each read a named
+  step's written values depend on, each step whose fact the state does not
+  hold, as `.holds .localInvariant 0 s none`, and the target with the steps'
+  relations, as `.entails rels target`. `certified C sc` is the derivation that answers an obligation
   with a certificate, and its soundness, `CertifiedTargetHolds`, has as
   hypotheses `BareSound` (D sound for obligations with no certificate),
-  `FoldSound` (the setting's products and identities hold) and `ValuesTyped`
-  (a multiplicity of an unsigned type has a value of at least 0, and a term
-  of an integer type has an integer value), none of which holds an
-  obligation with a certificate. L8 and L9 owe the three.
+  `FoldSound` (the setting's products and identities hold), `HeldSound` (an
+  instance `CertSetting.held` gives holds in every frame the state describes)
+  and `ValuesTyped` (a multiplicity of an unsigned type has a value of at
+  least 0, and a term of an integer type has an integer value), none of which
+  holds an obligation with a certificate. L8 owes `HeldSound`, from STATE-3:
+  a fact stays at the versions its reads name, and a write makes a new
+  version. L8 and L9 owe the other three.
 - **Part L12 and separation certificates.** Part L12 merged first, with a
   judge over abstract places (`Judges Q`) and no relation setting or state;
   so the order of PRF-1's checks and the one rejection are written over what
@@ -164,6 +169,12 @@ REL-3's type sites; the lookup reads none of them.
   another type for one fails formation [REL-5], once its name is found at the
   right count of values (`boundValueFailure`). The first value of a fact
   found by type stands for its binder and may have any type.
+- **A held fact's step is not derived.** Where the state holds the fact
+  without a condition, the step's relation is the instance the state holds,
+  which reads the content the fact reads and not what was written since
+  (`CertSetting.held`). The lexical lookup's text alone does not say so: the
+  text read after a write names the new content, for which the fact may be
+  false. The repeat test still compares the written instance.
 - **A repeated step compares written terms.** Two steps repeat when DER-1's
   writing of their comparisons, or of their instances' comparisons, is the
   same term once formed (`Term.norm`), compared structurally: `x <= y` and
@@ -253,8 +264,8 @@ model end to end.
 | `prf1-pos-binder-multiplicity-comparison-step` | ledger: run | ii | the fold, either order |
 | `prf1-neg-unfolded-nonlinear-sum` | no T3 line: reject PRF-1 | ii | a product that folds to no result fails |
 | `prf1-pos-full-use-capacity-nonredundant`, accept | ledger: accept | ii | only the target enters |
-| `inv1-pos-concrete-arena-invariant-written-instance`, rest | ready line: accept | ii | the instance is derived as a comparison is |
-| `inv1-pos-generic-arena-invariant-written-instance`, rest | ready line: accept | ii | the instance is derived as a comparison is |
+| `inv1-pos-concrete-arena-invariant-written-instance`, rest | ready line: accept | ii | the instance is derived, or held |
+| `inv1-pos-generic-arena-invariant-written-instance`, rest | ready line: accept | ii | the instance is derived, or held |
 | `prf1-neg-mismatched-multiplicities-redundant` | ledger: reject PRF-1 | ii | redundancy |
 | `prf1-neg-redundant-mixed-bound-comparison-steps` | ledger: reject PRF-1 | ii | redundancy |
 | `prf1-neg-certificate-redundant-after-exhaustion` | ledger: reject PRF-1 | ii | redundancy |
@@ -295,11 +306,13 @@ forms have no T3 line: `prf1-neg-redundant-use-block`,
 
 Item 512 proves the five statements #498 left open, in
 `proof/Whitefoot/CertProofs.lean`, so all seven of the part are proved
-(`proof/Whitefoot/theorems.txt`). Four hold as #498 stated them:
+(`proof/Whitefoot/theorems.txt`). Four hold as #498 stated them, `StepsHoldInEnteringState` and
+`CertifiedTargetHolds` with the further premise `HeldSound`:
 
 - `FoldKeepsMeaning`, by recursion along `scaleTerm`: each product the fold
   matches, in either order, is an application whose value `FoldSound` gives.
 - `StepsHoldInEnteringState`: `BareSound` gives each step's derived relation,
+  `HeldSound` the relation of a named step whose fact the state holds,
   and a scaled step's `n * e <= 0` or `n * e == 0` follows from its comparison,
   the fold, and a multiplicity of at least 0 (`ValuesTyped`).
 - `CertifiedTargetHolds`: an obligation with steps holds by `BareSound` at

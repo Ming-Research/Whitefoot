@@ -28,7 +28,7 @@ The model of `spec/next/` models the host call layer once; appendix B's host dec
 - rejected: an agent proposed the host declarations hand-copied into Lean as instance data; the architect rejected it for the owner, because the copy duplicates the appendix's interface text, drift shows only through line hashes, and the grammar part reads the same text.
 
 ### decision reference-parameters-apart-by-the-enclosing-row
-The Lean model's chapter 9 judgments take paths under two reference parameters as apart where the enclosing row or requirements cover both, one by a write; the trusted base keeps the entry's apart.
+The Lean model's chapter 9 judgments take paths under two reference parameters as apart where the enclosing row or contract covers both, one by a write; the trusted base keeps the entry's apart.
 - rejected: an agent proposed keeping L4's judgment that any two reference parameters overlap until the draft states the rule; the architect rejected it for the owner, because the model would refuse every call passing two reference parameters to a helper that writes both, against the verdict table.
 
 ### decision syntax-attribution-is-outside-the-lean-model
@@ -87,6 +87,10 @@ L8's `UnwrittenKept` compares each iteration with the one before, keeps agreemen
 ### decision l8-call-reads-are-corrected-in-the-model
 The Lean state reads a call's type invariants as postconditions over the result or referent, and takes no version's value for a returned read where that version may not hold it.
 - rejected: an agent proposed only adding premises that leave the failing cases out of the statement; the owner rejected it, because a call that writes a range whose element type has an invariant would stay unproved, and the later correction would redo every proof resting on it.
+
+### decision l8-lookup-lengths-are-left-out-between-arguments
+The Lean state compares no length word an element's lookup reads between a call's arguments, and a computable limit leaves out calls whose write of such a word `PlaceApart` refuses.
+- rejected: an agent proposed correcting `PlaceApart` too and keeping no limit; the architect rejected it for the owner, because finished proofs that use it would be proved again while five works wait for the corrected statements.
 
 ### decision l8-header-and-call-inputs-equal-the-store
 After a loop's header and after a call, the Lean state's own inputs equal what the store holds of each root, the parts no observation reads included.
@@ -168,8 +172,8 @@ The Lean model passes fuel separately to entry walks, and both `check` and `comp
 L3 decides release work on substituted types and guarantees termination for applied types in regular inventories, with no termination promise for unchecked recursive growth.
 - rejected: an agent proposed computing a structural bound that also ends the search on invalid declarations; the architect rejected it for the owner, because the callers need only the finite closure of owned parts and computing a bound would need a further proof.
 
-### decision entry-walk-completion-uses-typed-interfaces
-For L3's parts and entry walks, only the sufficient-fuel proof needs operations to preserve complete, in-scope types and prelude signatures to elaborate to such types in their own scope.
+### decision l3-typing-reads-operation-results-from-the-table
+L3's typing takes an operation's result from the operation table at the program's inventory, and no L3 statement has a premise about operation results or prelude signatures.
 - rejected: an agent proposed proving completion for arbitrary external type results; the architect rejected it for the owner, because missing arguments and unbound parameters would require a separate finiteness and readback proof.
 
 ### decision const-argument-sources-take-local-premises
@@ -264,12 +268,17 @@ At the entry's return with a handle-free status, L4's release statement says the
 - rejected: an agent proposed promising full release only for programs with no cycle at the end; the overseer rejected it for the owner, because one cycle would leave a program with no promise at all, not even for its other handles.
 - rejected: an agent proposed forbidding droppable shared types that can hold their own handle; the overseer rejected it for the owner, because shared lists and graphs accepted today would be refused, with a separate change to the specification and its verdicts.
 
-### decision l4-first-concurrent-instance-is-a-hand-transcription
-Part L4's first concurrent case of realization is `tests/programs/bound_context_block_end.wf` transcribed by hand into chapter 7's bodies and run through the fixtures' lowering.
-- rejected: an agent proposed first making the construct table's code realize the relation and checking the case's own code; the architect rejected it for the owner, because the generalized relation would get its first concurrent case only once that gap, which concurrency does not cause, closes.
+### decision l4-assignments-release-the-old-value-of-every-type
+In the Lean model, an assignment over a target that holds a value reads the old value, writes the new one and releases the old one, by one rule for all types.
+- rejected: an agent proposed that the realization relation neither read nor release an old value with copy; the architect rejected it for the owner, because the relation would split by type and many merged ownership proofs would be redone, for fewer steps in the model.
+
+### decision l4-first-concurrent-instance-is-the-generated-code
+Part L4's first concurrent case of realization is the code the construct table generates for `tests/programs/bound_context_block_end.wf`, judged against chapter 7 bodies written by hand.
+- replaced: a hand transcription of the case run through the fixtures' lowering was on main; the architect changed it for the owner, because the proof of the generated code says the same of the code itself, and the old check cost about 124 s and a second text to maintain.
+- rejected: an agent proposed keeping the transcription's check beside the new proof; the architect rejected it for the owner, because it nearly duplicates that proof, though an independent text might show an error in the other.
 
 ### decision l4-first-case-walk-is-checked-by-the-kernel-in-subtrees
-Part L4's walk of the transcribed first case is checked by the kernel as its top to depth 16 and 102 subtree theorems joined by a generic lemma, so its instance theorem has no premise.
+The kernel checks the first case's one walk, for safety, progress and realization, as its top and subtree theorems joined by a generic lemma, so the realization theorem has no premise.
 - rejected: an agent proposed checking the walk only by native evaluation and stating the theorem on the walk's truth; the architect rejected it for the owner, because the item's "proved" would not be reached and an item of its own would have to supply it.
 - rejected: an agent proposed first proving the environment and race checks once to cut the cost per machine, then choosing again; the architect rejected it for the owner, because it takes one or two more rounds and new generic lemmas, its result is uncertain, and failing returns to the others.
 
@@ -427,6 +436,10 @@ The ordinary and join statements keep the member's launch through steps and nest
 The Lean model's isolated run of a member (`Env.solo`) does not stop at the host's termination, whose count of host effects includes those of strands that take no step in it.
 - rejected: an agent proposed keeping the termination there and also protecting the places of an isolated step that is defined but not in turn; the architect rejected it for the owner, because that shared statement would change and the merged proofs of access sources and object places be redone.
 
+### decision member-runs-end-no-atomic-statement
+`MemberSite.Contributions`, a premise of L12's comparisons with the in-order result, says that a member run alone from any lawful copies ends no atomic statement.
+- rejected: an agent proposed making the end of an atomic statement undefined in the Lean machine for a strand that holds none; the architect rejected it for the owner, because the interpreter and many merged proofs would change and the machine be checked against the specification again.
+
 ### decision a-guard-waits-while-its-whole-cells-are-unwritten
 The Lean statement that a waiting guard changes only by writes assumes that the step writes no part of a one-word cell the guard has read.
 - replaced: assuming only that the step's writes overlap no place the guard read was on main; the architect changed it for the owner, because the draft's text is right, a real one-word cell has one word, and the counterexample arises only in the model.
@@ -449,7 +462,7 @@ The first concurrent case reads symbolic code from the source and states coverag
 - rejected: an agent proposed extending symbolic execution with steps by other strands and using the general statement for the case; the overseer rejected it for the owner, because this would change the shared statements of part L8 and require its unfinished proofs.
 
 ### decision lean-facts-closure-keeps-arrivals-with-the-machine
-The Lean facts closure groups machines with their step counts, arrival records and witnesses, then checks each normalized machine and every outgoing edge.
+The Lean facts closure groups machines with their step counts, arrival records and witnesses, then checks each normalized machine and every outgoing edge once, in six parts by place in the list.
 - rejected: an agent proposed splitting the checks by initial scheduling choices; the architect rejected it for the owner, because this keeps the cost of checking repeated states and would require larger build budgets (data: `research/investigations/places-and-progress/FIRST-CASE-PROOF.md`).
 
 ### decision first-concurrent-case-uses-the-merge-build-for-limits
@@ -759,6 +772,12 @@ At a loop's header part L8 keeps a rebound run, or a place known only by a prefi
 In the Lean state model, a loop's write through one variant of an enum leaves what is read through another variant unchanged.
 - rejected: an agent proposed taking the other variant's whole payload as unknown; the owner rejected it, because correct programs would stay refused and need a second run-time check after the loop.
 
+### decision lean-bounds-are-judged-at-their-own-offset
+The Lean model judges a subscript's bound where its base and its own offset have values, before the place's later offsets are read.
+- replaced: judging it before the act that uses the place, after every offset was read, was on main; the architect changed it for the owner, because the draft puts the bound on the subscript's own step, and a row that stops there has read nothing after it.
+- rejected: an agent proposed keeping that and taking as a premise that chapter 7's bodies name every read of the acts in order; the architect rejected it for the owner, because the reader would owe one more proof of any program and the judged moment would still differ from the draft's.
+- rejected: an agent proposed that acceptance refuse a program whose chapter 7 body leaves out a read of the acts; the architect rejected it for the owner, because it adds a check the specification does not have.
+
 ### decision lean-programs-with-an-unformed-step-are-not-accepted
 The Lean model accepts a program only when every step of its symbolic code is formed, so its theorems say nothing of a program with a step its definitions cannot express.
 - replaced: a premise of the safety proofs that every step is formed was on main; the architect changed it for the owner, because acceptance already asks that no point or call is missing, and a gap in the model then only refuses more programs.
@@ -769,8 +788,10 @@ The Lean state model records a construction with fields as a value of its own ki
 - rejected: an agent proposed recording it as an operation over its fields; the architect rejected it for the owner, because the draft's operation table has no such row, so the model would invent one and still need a rule of its own to read a field.
 
 ### decision lean-state-monitor-totals-are-recorded
-`lake exe runs` requires the state monitor's totals over the fragment's cases to equal a recorded list, and the arrivals it decides to equal the machine's.
+`lake exe runs` requires the state monitor's numbers for each of the fragment's cases to equal that case's recorded line, and the arrivals it decides to equal the machine's.
 - rejected: an agent proposed keeping only the arrival check and showing the totals once in the pull request; the architect rejected it for the owner, because a change in what the monitor decides would go unnoticed, though later changes must copy new totals into the list.
+- rejected: an agent proposed keeping the summed totals in a file of their own, one named number a line; the architect rejected it for the owner, because two works changing the same number would still conflict.
+- replaced: one list of totals summed over the cases was on main; the architect changed it for the owner, because a record per case only makes the check stricter, while two works changing one summed number conflicted.
 
 ### decision prepared-lean-rows-prove-their-lookup
 The Lean case runner proves each lookup equals direct row construction for the full source point and actual activation, using an equality stored with each prepared row.
@@ -800,6 +821,10 @@ The Lean model states SAFE-1 to SAFE-3 over a `Reader` that holds only what acce
 - rejected: an agent proposed one parameter for the reading and the proofs' data; the architect rejected it for the owner, because whoever checks the guarantees would check that data too, and changing it would change the three statements and the items that depend on them.
 - rejected: an agent proposed taking the reading's faithfulness as a hypothesis; the architect rejected it for the owner, because a loose one makes the statements false of a bad reading, and a tight one hides what the construct table still owes, so it would look guaranteed.
 - rejected: an agent proposed waiting for the concrete reading of any source; the architect rejected it for the owner, because about 20 dependent items would wait with it, and whether the chapters' premises fit together would show only then.
+
+### decision derivation-soundness-takes-where-references-point
+The Lean statement that the derivation is sound in a state takes that each reference an obligation reads points where the state records it, and that the stores hold named constants as folded.
+- rejected: an agent proposed a derivation that refuses every obligation reading through a reference rebound in a loop; the architect rejected it for the owner, because the model would reject programs the specification accepts, and supporting them later would redo the proofs built on it.
 
 ### decision lean-ownership-and-call-views-agree-by-a-condition
 The Lean model keeps chapter 7's and chapter 9's descriptions of a program apart, and `ViewsAgree` says item by item that they describe the same program.

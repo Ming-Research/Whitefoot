@@ -124,6 +124,14 @@ inductive ChangesCell where
   | na
   deriving DecidableEq, Repr
 
+/-- The values of the column Settles once. -/
+inductive SettlesCell where
+  | yes
+  | no
+  | byHostTable
+  | na
+  deriving DecidableEq, Repr
+
 /-- The values of the column Shared access. -/
 inductive SharedCell where
   | noAccess
@@ -172,6 +180,7 @@ structure TypeRow where
   measures : List MeasureCell
   release : ReleaseCell
   changes : ChangesCell
+  settles : SettlesCell
   shared : SharedCell
   layout : LayoutCell
   origin : OriginCell
@@ -181,170 +190,170 @@ structure TypeRow where
 
 namespace Rows
 
--- spec TYPE-12 7948820a91d402f2
+-- spec TYPE-12 89535ced807395cd
 def i8 : TypeRow :=
   { form := "`i8`, `u8`", parts := .noStep, copy := .yes, drop := .yes, eq := .yes,
     placement := .any, storage := [.inline], subscript := [.noSubscript], measures := [.noMeasure],
-    release := .no, changes := .no, shared := .noAccess, layout := .pair 1 1, origin := .noOrigin }
+    release := .no, changes := .no, settles := .no, shared := .noAccess, layout := .pair 1 1, origin := .noOrigin }
 
--- spec TYPE-12 d194481a7d631a98
+-- spec TYPE-12 8e27bd5e1c6bdcb3
 def i16 : TypeRow := { i8 with form := "`i16`, `u16`", layout := .pair 2 2 }
 
--- spec TYPE-12 10ebacf991f0602c
+-- spec TYPE-12 17d7a331f305aacb
 def i32 : TypeRow := { i8 with form := "`i32`, `u32`", layout := .pair 4 4 }
 
--- spec TYPE-12 26527f474bd85232
+-- spec TYPE-12 55a32f03e268b52d
 def i64 : TypeRow := { i8 with form := "`i64`, `u64`", layout := .pair 8 8 }
 
--- spec TYPE-12 c1018e3e6b8641a1
+-- spec TYPE-12 0d3c881f65791aa8
 def f32 : TypeRow := { i8 with form := "`f32`", eq := .no, layout := .pair 4 4 }
 
--- spec TYPE-12 674ed58d171d0488
+-- spec TYPE-12 7a57f4181c4c05e7
 def f64 : TypeRow := { i8 with form := "`f64`", eq := .no, layout := .pair 8 8 }
 
--- spec TYPE-12 fcc2284efb3b6504
+-- spec TYPE-12 3a1d98cc1d3816db
 def unit : TypeRow := { i8 with form := "`unit`" }
 
--- spec TYPE-12 55e224e727011306
+-- spec TYPE-12 b4bc15604936d779
 def struct_ : TypeRow :=
   { form := "a struct that is not opaque", parts := .fieldsOwned, copy := .byParts,
     drop := .byParts, eq := .byParts, placement := .any, storage := [.inline],
-    subscript := [.noSubscript], measures := [.noMeasure], release := .parts, changes := .no,
+    subscript := [.noSubscript], measures := [.noMeasure], release := .parts, changes := .no, settles := .no,
     shared := .noAccess, layout := .fieldsInSequence, origin := .noOrigin }
 
--- spec TYPE-12 0379c8ce6510c42a
+-- spec TYPE-12 4e9a35b31bf6cf1d
 def enum_ : TypeRow :=
   { struct_ with form := "an enum", parts := .payloadFieldsOwned, layout := .tagThenPayloads }
 
--- spec TYPE-12 067e571a1f57b252
+-- spec TYPE-12 78a1e7c0c4829931
 def opaqueFields : TypeRow :=
   { struct_ with
     form := "an opaque struct with fields that no row names",
-    placement := .anyButConst, changes := .byHostTable }
+    placement := .anyButConst, changes := .byHostTable, settles := .byHostTable }
 
--- spec TYPE-12 5f266a9edd6fe0b1
+-- spec TYPE-12 4111fabcac97f7ae
 def opaqueFieldless : TypeRow :=
   { struct_ with
     form := "a fieldless opaque struct that no row names", parts := .noStep,
-    placement := .anyButConst, release := .no, changes := .byHostTable, layout := .pair 32 16 }
+    placement := .anyButConst, release := .no, changes := .byHostTable, settles := .byHostTable, layout := .pair 32 16 }
 
--- spec TYPE-12 75cc7cdd79a8b63a
+-- spec TYPE-12 989d01e5ad5b77af
 def arrayConst : TypeRow :=
   { form := "`Array<T, N>`", parts := .elementsOwned, copy := .byParts, drop := .byParts,
     eq := .byParts, placement := .any, storage := [.inline],
     subscript := [.offset, .injective, .contiguous], measures := [.lenConstant],
-    release := .parts, changes := .no, shared := .noAccess, layout := .elementsRepeated,
+    release := .parts, changes := .no, settles := .no, shared := .noAccess, layout := .elementsRepeated,
     origin := .range }
 
--- spec TYPE-12 26cdba9e434d2314
+-- spec TYPE-12 c0dd4abc89c77c43
 def arrayRuntime : TypeRow :=
   { arrayConst with
     form := "`Array<T>`", copy := .no, eq := .no, placement := .cellContent,
     storage := [.inACell, .staticAtZero], measures := [.lenExact], layout := .pair 16 8 }
 
--- spec TYPE-12 9aed58ec241f14b7
+-- spec TYPE-12 dfca338b921482ba
 def slotsConst : TypeRow :=
   { arrayConst with
     form := "`Slots<T, N>`", eq := .no, placement := .anyButConst,
     measures := [.lenExact, .capConstant], layout := .elementsRepeatedThenWord }
 
--- spec TYPE-12 74dbed286909ea83
+-- spec TYPE-12 4583e18de3a81d88
 def slotsRuntime : TypeRow :=
   { arrayRuntime with
     form := "`Slots<T>`", copy := .byParts, measures := [.lenExact, .capExact],
     layout := .pair 24 8 }
 
--- spec TYPE-12 4353291fd070f05c
+-- spec TYPE-12 323aa31911addb81
 def ringConst : TypeRow :=
   { slotsConst with
     form := "`Ring<T, N>`", subscript := [.offset, .injective],
     measures := [.lenExact, .capConstant, .headBounded], layout := .elementsRepeatedThenTwoWords,
     origin := .noOrigin }
 
--- spec TYPE-12 07c3f59894c66c71
+-- spec TYPE-12 4898ed220359ba44
 def ringRuntime : TypeRow :=
   { slotsRuntime with
     form := "`Ring<T>`", subscript := [.offset, .injective],
     measures := [.lenExact, .capExact, .headBounded], layout := .pair 32 8, origin := .noOrigin }
 
--- spec TYPE-12 92e95a4d197753b5
+-- spec TYPE-12 f2453b54efd49d80
 def segments : TypeRow :=
   { arrayRuntime with
     form := "`Segments<T>`", copy := .byParts, storage := [.inACell],
     subscript := [.segmentOffset, .injective, .contiguous], measures := [.lenExact],
     origin := .noOrigin }
 
--- spec TYPE-12 2b38a31018e8edf9
+-- spec TYPE-12 2d8d9c9bbacf781c
 def paged : TypeRow :=
   { arrayRuntime with
     form := "`Paged<T>`", copy := .byParts, storage := [.inACellWithPages, .staticAtZero],
     subscript := [.offset, .injective, .page], measures := [.lenExact, .capExact, .pageCount],
     release := .partsThenPages, layout := .pair 32 8, origin := .run }
 
--- spec TYPE-12 0b03951d39c15723
+-- spec TYPE-12 3553a65bb5b4dfd6
 def box : TypeRow :=
   { form := "`Box<T>`", parts := .contentOwned, copy := .byParts, drop := .byParts, eq := .no,
     placement := .anyButConst, storage := [.cell], subscript := [.noSubscript],
-    measures := [.noMeasure], release := .partsThenCell, changes := .no, shared := .noAccess,
+    measures := [.noMeasure], release := .partsThenCell, changes := .no, settles := .no, shared := .noAccess,
     layout := .pair 8 8, origin := .noOrigin }
 
--- spec TYPE-12 74eb6e26566bea8c
+-- spec TYPE-12 172f3b3841ee947f
 def shared : TypeRow :=
   { box with
     form := "`Shared<T>`", parts := .stateReached, drop := .asState, eq := .byParts,
     storage := [.runtime], release := .handle, shared := .sharedHandle }
 
--- spec TYPE-12 39bdeb5df8979fa6
+-- spec TYPE-12 1711d46344425a85
 def sharedRead : TypeRow := { shared with form := "`SharedRead<T>`", drop := .byParts }
 
--- spec TYPE-12 e420ef06b4e00e28
+-- spec TYPE-12 4e1908570bc05987
 def frozen : TypeRow :=
   { sharedRead with form := "`Frozen<T>`", parts := .valueReached, shared := .noAccess }
 
--- spec TYPE-12 226f9195b0bbaba2
+-- spec TYPE-12 089add23f56cd05d
 def concurrentHashMap : TypeRow :=
   { frozen with
     form := "`ConcurrentHashMap<V>`", parts := .entriesOwned, subscript := [.key],
     release := .partsThenStorage }
 
--- spec TYPE-12 5b43c12a57edc24f
+-- spec TYPE-12 3e47eb284fba2a5e
 def keySet : TypeRow :=
   { frozen with
     form := "`KeySet`", parts := .noStep,
     measures := [.lenBounded, .bytesBounded], release := .storage, layout := .pair 16 8 }
 
--- spec TYPE-12 755de6eb03ae03b1
+-- spec TYPE-12 5a7b882a49423f42
 def entries : TypeRow :=
   { frozen with
     form := "`Entries<V>`", parts := .entriesReached, subscript := [.entryOffset, .injective],
     measures := [.lenExact], release := .no, layout := .pair 24 8 }
 
--- spec TYPE-12 2759cb27f8e78c0e
+-- spec TYPE-12 e6a419b19ad6749d
 def decisionCell : TypeRow :=
   { frozen with form := "`DecisionCell`", parts := .noStep, shared := .oneWordCell }
 
--- spec TYPE-12 98126db85066fdc2
+-- spec TYPE-12 29ff733f421ceeb9
 def runSlice : TypeRow :=
   { form := "the run a `&[T]` names", parts := .elementsReached, copy := .na, drop := .na,
     eq := .na, placement := .noPlace, storage := [.na], subscript := [.offset, .injective, .contiguous],
-    measures := [.runLen], release := .na, changes := .na, shared := .na, layout := .na,
+    measures := [.runLen], release := .na, changes := .na, settles := .na, shared := .na, layout := .na,
     origin := .range }
 
--- spec TYPE-12 01f8809bd7b2ea74
+-- spec TYPE-12 e70bb6703bcc4f93
 def runPaged : TypeRow :=
   { runSlice with
     form := "the run a `&Run<T>` names", subscript := [.offset, .injective],
     origin := .run }
 
--- spec TYPE-12 e13efafb1cbef22b
+-- spec TYPE-12 48e92b1ecee5afa0
 def param : TypeRow :=
   { form := "a type parameter", parts := .byArgument, copy := .byBound, drop := .byBound,
     eq := .byBound, placement := .byArgument, storage := [.byArgument],
     subscript := [.noSubscript], measures := [.noMeasure], release := .byBound,
-    changes := .byArgument, shared := .byArgument, layout := .byArgument, origin := .noOrigin }
+    changes := .byArgument, settles := .no, shared := .byArgument, layout := .byArgument, origin := .noOrigin }
 
 -- spec LEAD.b-host-module-interfaces ee1ddbe3dcfb3b33
--- spec LEAD.b-host-module-interfaces e03e195666511099
+-- spec LEAD.b-host-module-interfaces 826b84cd698d8d2c
 /-- Appendix B's row: the fieldless opaque structs of the host modules. -/
 def host : TypeRow :=
   { opaqueFieldless with
@@ -539,6 +548,7 @@ def copyLocal (inv : Inventory) (ctx : List Bound) (t : Ty) : Bool :=
   | .byBound, .param k => (boundOf ctx k).grantsCopy
   | _, _ => false
 
+-- spec TYPE-12 bb4979c45412d8b3
 /-- A type has copy when each of its owned parts, the type itself among them,
 has copy as its own row decides it. -/
 def HasCopy (inv : Inventory) (ctx : List Bound) (t : Ty) : Prop :=
@@ -561,6 +571,7 @@ def dropLocal (inv : Inventory) (ctx : List Bound) (t : Ty) : Bool :=
   | .byBound, .param k => (boundOf ctx k).grantsDrop
   | _, _ => false
 
+-- spec TYPE-12 bb4979c45412d8b3
 /-- A type has drop when each type `dropStepTys` reaches from it, the type
 itself among them, has drop as its own row decides it. The element type of a
 form of constant capacity zero is among them. -/
@@ -814,6 +825,21 @@ def changesByItself (inv : Inventory) (t : Ty) : Option Bool :=
   | .byHostTable => some ((inv.declOf t).map (·.changes) |>.getD false)
   | .byArgument | .na => none
 
+-- spec TYPE-12 c600d992bd83fb05
+-- spec TYPE-12 b74f8e5d550c2bd1
+-- spec TYPE-12 f2dc4274b5ddf09e
+-- spec TYPE-12 40cb33a9b08c0eba
+/-- Whether the state of a shared object of the type changes at most once, and
+only by a host function of the module that declares the type: `yes`; `no`; `by
+host table`, the declaring host module's table, `no` for a type no such table
+names; and `none` where the column does not apply. -/
+def settlesOnce (inv : Inventory) (t : Ty) : Option Bool :=
+  match (rowOf inv t).settles with
+  | .yes => some true
+  | .no => some false
+  | .byHostTable => some ((inv.declOf t).map (·.settles) |>.getD false)
+  | .na => none
+
 -- spec TYPE-12 50feeeb6a70d2cef
 -- spec TYPE-12 d8100b882e990824
 -- spec TYPE-12 29b21d2c49cc2ee0
@@ -937,6 +963,11 @@ def ChangesCell.text : ChangesCell → String
 
 def ChangesCell.all : List ChangesCell := [.yes, .no, .byHostTable, .byArgument, .na]
 
+def SettlesCell.text : SettlesCell → String
+  | .yes => "yes" | .no => "no" | .byHostTable => "by host table" | .na => "-"
+
+def SettlesCell.all : List SettlesCell := [.yes, .no, .byHostTable, .na]
+
 def SharedCell.text : SharedCell → String
   | .noAccess => "none" | .sharedHandle => "shared handle" | .oneWordCell => "one-word cell"
   | .hostHandle => "host handle" | .byArgument => "by argument" | .na => "-"
@@ -970,7 +1001,7 @@ def joinCell {α : Type} (text : α → String) (vs : List α) : String :=
 def TypeRow.cells (r : TypeRow) : List String :=
   [r.form, r.parts.text, r.copy.text, r.drop.text, r.eq.text, r.placement.text,
     joinCell StorageCell.text r.storage, joinCell SubscriptCell.text r.subscript,
-    joinCell MeasureCell.text r.measures, r.release.text, r.changes.text, r.shared.text,
+    joinCell MeasureCell.text r.measures, r.release.text, r.changes.text, r.settles.text, r.shared.text,
     r.layout.text, r.origin.text]
 
 /-- Each column's header and its values, as the table of values names them. -/
@@ -985,6 +1016,7 @@ def columnValues : List (String × List String) :=
     ("Measures", MeasureCell.all.map MeasureCell.text),
     ("Release does work", ReleaseCell.all.map ReleaseCell.text),
     ("Changes by itself", ChangesCell.all.map ChangesCell.text),
+    ("Settles once", SettlesCell.all.map SettlesCell.text),
     ("Shared access (shared handle; one-word cell; host handle)", SharedCell.all.map SharedCell.text),
     ("Layout ceiling", LayoutCell.names),
     ("Reference origin", OriginCell.all.map OriginCell.text)]

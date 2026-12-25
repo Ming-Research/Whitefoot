@@ -21,7 +21,8 @@ Each step of the group of releases finds what it needs in what a run keeps:
   activation exists (`frameActivationsExist`).
 
 With this group the rows alone give `OwnershipStepsProgress`
-(`ownershipStepsProgress_of`).
+(`ownershipStepsProgress_of`), which `RowStops.lean` applies to the rows'
+exclusion.
 -/
 
 namespace Kernel
@@ -379,7 +380,7 @@ theorem result_written {v : Owned} {q : Place} (reach : R.Reached m) (run : R.Ag
     ExitOthers.row_node reach running res (fun _ e => by cases e) point body
   rw [state] at state'
   obtain rfl := Option.some.inj state'
-  let d : RowContext C P Ty :=
+  let d : RowDone C P Ty := StepRowContext.done
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output, store, events := evs, ctl := .ret [v]
       reached := reach, running, point, body, atNode, ordinary, state, out, result := res, agrees
       shared := Realized.shares_of_running run.share running point body state, history := run }
@@ -629,8 +630,8 @@ theorem releaseStopsExcluded : ReleaseStopsExcluded := by
       cases group
 
 open Stops in
-/-- Chapter 7 excludes its reasons once the rows, the one open group, exclude
-theirs. -/
+/-- Chapter 7 excludes its reasons where the rows exclude theirs, which
+`rowStopsExcluded` (`RowStops.lean`) proves. -/
 theorem ownershipStepsProgress_of (rows : RowStopsExcluded) : OwnershipStepsProgress := by
   intro C P Ty _ _ R real holds consts free attempt headers transfers named states results keep walks
     starts edges owners

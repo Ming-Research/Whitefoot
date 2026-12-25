@@ -131,6 +131,10 @@ def exactRowFacts : String → List Term → Term → List Rel
   | "-", [a, b], r => [.cmp .eq r (.sub a b)]
   | _, _, _ => []
 
+/-- The row whose two operands may stand in either order for its results to be
+one value: the exact multiplication [STATE-3] (`tableOperation_mul_comm`). -/
+def exactRowCommutes (r : String) : Bool := r == "*"
+
 /-! ## Acts -/
 
 /-- The place a reference refers to: a root and the static path below it, a
@@ -695,17 +699,18 @@ def releasedRoots (prm : RowParams) (pt : SourcePt) (gone : List String) : List 
     | .binding _ r, [] => some r
     | _, _ => none
 
-/-- The phase at which an activation goes on once the row at `pt`, a
-return's or a failed propagation's, has the value it returns. Inside an atomic
+/-- The phase at which an activation goes on once the row at `pt` of the
+statement `s`, a return's or a failed propagation's, has the value it returns. Inside an atomic
 block it first completes the atomic statement (phases 12 and 13) [SHARE-2,
 SHARE-3], then joins the calls the activation started (phase 14) where the
 function starts a call as a whole statement [WAIT-3], and returns from phase 9.
 Elsewhere the row joins those calls itself, on its way to phase 9. The return
-goes to phase 4 where it releases a value [STOR-3]. It is none where the row
-returns at once. -/
-def leavesVia (prm : RowParams) (f : SourceFn) (pt : SourcePt) : Option Nat :=
+goes to phase 4 where it releases a value [STOR-3], one of the bindings
+`taken` the row's own value came through among them (`takenAt`). It is
+none where the row returns at once. -/
+def leavesVia (prm : RowParams) (f : SourceFn) (s : Tree) (pt : SourcePt) (taken : List String) : Option Nat :=
   let released : Option Nat :=
-    if (releasedRoots prm pt (pointScopeBy posInfo f pt.pos pt.phase)).isEmpty then none else some 4
+    if (prm.release pt ([], 0) (returnScope posInfo f s pt.pos pt.phase taken)).isEmpty then none else some 4
   match pt.phase with
   | 12 => some 13
   | 13 => some (if startsWhole f.body then 14 else 9)

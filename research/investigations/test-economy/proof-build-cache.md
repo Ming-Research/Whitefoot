@@ -19,6 +19,10 @@ the change was merged (item 806).
   repository's cache, which has a cap of 10 GB and evicts the least recently used entry, so the entry the others
   restore from would be evicted by the churn. A saving rule of one entry per change of `main` keeps the set small, and
   a run rebuilds its own difference from `main`.
+- The rule above has since changed. The keep step `Name the build to keep` in `.github/workflows/proof.yml` no longer
+  tests whether an engine request started the run: a run on `main` whose formal build passed keeps its build under its
+  tree's key (`.github/proof-sources.pl`, `keep`), unless the restored entry already holds that tree's passed build. The
+  step runs only where `github.ref == 'refs/heads/main'`, so every other run still restores and never saves.
 - The build stage runs under the label `proof-build-cached` when a directory was restored and `proof-build` when not
   (`WHITEFOOT_PROOF_CACHE`, `.github/proof-check.sh`), each with its own row in `.github/time-budgets.txt`.
 - A run that restored a directory first deletes the built files of every module that has no source file any more, so
@@ -902,4 +906,4 @@ gives 2,850 s, far past the 1,260 s above, and run 51087839293 built for 1,226.6
 build stage now stops at the later of its workflow's limit (1,260 s here, 1,800 s in `proof.yml`) and 300 s past its
 budget, so that a slow build is reported over budget before it is stopped. A fixed larger stop would be passed by the
 budget after about 5% more model. The `proof` jobs of both workflows have 90 minutes, and the engine waits 95 minutes
-for a fast request and 100 for a full workflow.
+for a fast request and 100 for a full workflow (170 since item 2038, [lean-split-build.md](lean-split-build.md)).

@@ -256,7 +256,6 @@ def rowSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Ma
       | .ok store _ _, some o =>
         if node.transfers || targetsShared tc val store (frameTypes L st.frames store) b f.act gm o then [] else [("RowKeepsSharing", here)]
       | _, _ => []
-    let pr := L.pr fn j
     let validThrough := fun (p : RPlace T) =>
       (holderOf c p).all fun r => (a.holders.find? (·.name == r)).any (·.invalid.isNone)
     let apart : List Finding := (writtenPlaces c a node.evs).flatMap fun p =>
@@ -268,7 +267,7 @@ def rowSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Ma
           | some held =>
             match held.targets with
             | some ts =>
-              if ((resolve a p).all fun lw => h.targets.all fun l => !mayProperPrefix tc pr lw l) &&
+              if ((resolve a p).all fun lw => h.targets.all fun l => !mayProperPrefixAt c lw l) &&
                   !(sel.places.all fun w =>
                     (ts.all fun q => !machineRel.properPrefix w q) && held.base.all fun cb => !w.covers cb)
               then some ("SharedTargetsApart", s!"{here}: {h.name}") else none
@@ -329,9 +328,11 @@ def failingKinds : List String :=
 /-- The numbers of findings of each kind over a run: `TargetsShared`,
 `SuffixPrefix`, `EdgeKeepsSharing`, `RowKeepsSharing`, `SharedTargetsApart`,
 `pointwise`, `cover` and `pair`. -/
-def kindCounts (L : Lowered) : List Nat :=
-  let fs := targetFindings L
+def countsOf (fs : List Finding) : List Nat :=
   (failingKinds ++ ["pointwise", "cover", "pair"]).map fun k => (findingsOfKind fs k).length
+
+/-- `countsOf` the findings of a run of `L`. -/
+def kindCounts (L : Lowered) : List Nat := countsOf (targetFindings L)
 
 /-! ## The identities a state holds -/
 
@@ -548,12 +549,18 @@ def ringArgument : Lowered :=
 
 /-- A run's rejections, the premises it misses, its first step that realizes
 no node, and its exit. -/
-def runVerdict (L : Lowered) : List String × List String × Option String × Option Nat :=
-  (rejectionsOf L, premisesMissed L, firstUnrealized L, (checkRun L).exit)
+def verdictOf (L : Lowered) (r : Report) : List String × List String × Option String × Option Nat :=
+  (rejectionsOf L, premisesMissed L, (r.of "realizes").head?, r.exit)
+
+/-- `verdictOf` a run of `L`. -/
+def runVerdict (L : Lowered) : List String × List String × Option String × Option Nat := verdictOf L (checkRun L)
 
 /-- A run's first findings. -/
-def findingsOf (L : Lowered) (n : Nat := 6) : List String :=
-  ((checkRun L).findings.take n).map fun f => s!"{f.1} at {f.2}"
+def findingsIn (r : Report) (n : Nat) : List String :=
+  (r.findings.take n).map fun f => s!"{f.1} at {f.2}"
+
+/-- `findingsIn` a run of `L`. -/
+def findingsOf (L : Lowered) (n : Nat := 6) : List String := findingsIn (checkRun L) n
 
 /-- Programs whose bodies carry a reference around a loop, each with the
 cells it is judged under. -/
@@ -612,56 +619,54 @@ def coversOf (name : String) : Nat × Nat :=
   (["staleTarget", "freshTarget", "joinedTarget", "ringWithin", "ringPastLen", "ringFormedPastLen", "ringArgument"].filter
     fun n => (coversOf n).2 == 0)
 
-#eval expectNone "accepted cases where the invariant or a statement at a step fails"
-  (acceptedRuns.filterMap fun e =>
-    let bad := (targetFindings e.2.1.low).filter fun f => failingKinds.contains f.1
-    if bad.isEmpty then none else some s!"{e.1}: {bad.take 4}")
+-- Both checks read one run of each accepted case.
+#eval show IO Unit from do
+  let found : List (String × List Finding) := acceptedRuns.map fun e => (e.1, targetFindings e.2.1.low)
+  expectNone "accepted cases where the invariant or a statement at a step fails"
+    (found.filterMap fun e =>
+      let bad := e.2.filter fun f => failingKinds.contains f.1
+      if bad.isEmpty then none else some s!"{e.1}: {bad.take 4}")
+  expectEq "accepted cases: the counts of pointwise, cover and pair findings, where there are any"
+    (found.filterMap fun e =>
+      let k := (countsOf e.2).drop 5
+      if k == [0, 0, 0] then none else some (e.1, k)) []
 
-#eval expectEq "accepted cases: the counts of pointwise, cover and pair findings, where there are any"
-  (acceptedRuns.filterMap fun e =>
-    let k := (kindCounts e.2.1.low).drop 5
-    if k == [0, 0, 0] then none else some (e.1, k)) []
-
-#eval expectNone "run programs that are not accepted, realized throughout and ended with status 0"
-  (runPrograms.filterMap fun e => if runVerdict e.2 == ([], [], none, some 0) then none else some e.1)
-
-#eval expectNone "run programs with a statement that fails"
-  (runPrograms.filterMap fun e =>
-    let fs := findingsOf e.2 2
-    if fs.isEmpty then none else some s!"{e.1}: {fs}")
-
-#eval expectNone "run programs where the invariant or a statement at a step fails"
-  (runPrograms.filterMap fun e =>
-    let k := (kindCounts e.2).take 5
-    if k == [0, 0, 0, 0, 0] then none else some s!"{e.1}: {k}")
-
-/-- The number of findings of a kind over a run. -/
-def countOf (L : Lowered) (kind : String) : Nat := (findingsOfKind (targetFindings L) kind).length
-
-#eval expectNone "programs written to reach two reference variables of one target identity that reach none"
-  ([("freshTarget", freshTarget), ("ringWithin", ringWithin), ("ringArgument", ringArgument)].filterMap fun e =>
-    if countOf e.2 "pair" == 0 then some e.1 else none)
-
-#eval expectEq "writeThroughCover: the counts of each kind" (kindCounts writeThroughCover) [0, 0, 0, 0, 0, 0, 7, 0]
-
-#eval expectEq "ringCall: verdict" (runVerdict ringCall) ([], [], none, some 0)
-#eval expectEq "ringCall: pairs of one identity while its frame is at the call's resume node"
-  (((findingsOfKind (targetFindings ringCall) "pair").filter fun w => w.startsWith "function 0 node 9:").length) 8
-
-#eval expectEq "ringArgument: verdict" (runVerdict ringArgument) ([], [], none, some 0)
-#eval expectEq "ringArgument: pairs of one identity while its frame is at the call's resume node"
-  (((findingsOfKind (targetFindings ringArgument) "pair").filter fun w => w.startsWith "function 0 node 9:").length)
-  8
-
-#eval expectEq "run programs 1 to 9: cover and pair counts"
-  ((runPrograms.take 9).map fun e => (kindCounts e.2).drop 6)
-  [[7, 0], [39, 20], [27, 6], [17, 8], [25, 16], [25, 16], [0, 0], [0, 0], [5, 0]]
-#eval expectNone "run programs 10 to 17 that reach a reference variable reading below a target identity"
-  ((runPrograms.drop 9).filterMap fun e => if (kindCounts e.2).drop 6 == [0, 0] then none else some e.1)
-
-#eval expectEq "joinedTarget: the first nodes where a location selects y's reference and reads below no target"
-  (((findingsOfKind (targetFindings joinedTarget) "pointwise").eraseDups).take 3)
-  ["function 0 node 11: y", "function 0 node 12: y", "function 0 node 13: y"]
+-- The checks of the run programs read one checked run and one run of the
+-- invariant of each.
+#eval show IO Unit from do
+  let checked : List (String × Lowered × Report) := runPrograms.map fun e => (e.1, e.2, checkRun e.2)
+  let ran : List (String × List Finding) := runPrograms.map fun e => (e.1, targetFindings e.2)
+  let foundIn (name : String) : List Finding := ((ran.find? (·.1 == name)).map (·.2)).getD []
+  let verdictIn (name : String) := (checked.find? (·.1 == name)).map fun e => verdictOf e.2.1 e.2.2
+  expectNone "run programs that are not accepted, realized throughout and ended with status 0"
+    (checked.filterMap fun e => if verdictOf e.2.1 e.2.2 == ([], [], none, some 0) then none else some e.1)
+  expectNone "run programs with a statement that fails"
+    (checked.filterMap fun e =>
+      let fs := findingsIn e.2.2 2
+      if fs.isEmpty then none else some s!"{e.1}: {fs}")
+  expectNone "run programs where the invariant or a statement at a step fails"
+    (ran.filterMap fun e =>
+      let k := (countsOf e.2).take 5
+      if k == [0, 0, 0, 0, 0] then none else some s!"{e.1}: {k}")
+  expectNone "programs written to reach two reference variables of one target identity that reach none"
+    (["freshTarget", "ringWithin", "ringArgument"].filter fun n => (findingsOfKind (foundIn n) "pair").isEmpty)
+  expectEq "writeThroughCover: the counts of each kind" (countsOf (foundIn "writeThroughCover"))
+    [0, 0, 0, 0, 0, 0, 7, 0]
+  expectEq "ringCall: verdict" (verdictIn "ringCall") (some ([], [], none, some 0))
+  expectEq "ringCall: pairs of one identity while its frame is at the call's resume node"
+    (((findingsOfKind (foundIn "ringCall") "pair").filter fun w => w.startsWith "function 0 node 9:").length) 8
+  expectEq "ringArgument: verdict" (verdictIn "ringArgument") (some ([], [], none, some 0))
+  expectEq "ringArgument: pairs of one identity while its frame is at the call's resume node"
+    (((findingsOfKind (foundIn "ringArgument") "pair").filter fun w => w.startsWith "function 0 node 9:").length)
+    8
+  expectEq "run programs 1 to 9: cover and pair counts"
+    ((ran.take 9).map fun e => (countsOf e.2).drop 6)
+    [[7, 0], [39, 20], [27, 6], [17, 8], [25, 16], [25, 16], [0, 0], [0, 0], [5, 0]]
+  expectNone "run programs 10 to 17 that reach a reference variable reading below a target identity"
+    ((ran.drop 9).filterMap fun e => if (countsOf e.2).drop 6 == [0, 0] then none else some e.1)
+  expectEq "joinedTarget: the first nodes where a location selects y's reference and reads below no target"
+    (((findingsOfKind (foundIn "joinedTarget") "pointwise").eraseDups).take 3)
+    ["function 0 node 11: y", "function 0 node 12: y", "function 0 node 13: y"]
 
 /-! ## A map not taken anew at a head
 
@@ -670,12 +675,12 @@ The check of the invariant, and of an edge's statement, fails in
 had: `x` is rebound around the loop, so from the second arrival its cover of
 the head's identity reads below a selection it no longer holds. -/
 
-#eval expectEq "freshTarget, the map not taken anew: the first frame with a variable that reads below no target"
-  ((findingsOfKind (targetFindings freshTarget (renew := false)) "TargetsShared").head?)
-  (some "function 0 node 8: x")
-#eval expectEq "freshTarget, the map not taken anew: the first edge that loses the invariant"
-  ((findingsOfKind (targetFindings freshTarget (renew := false)) "EdgeKeepsSharing").head?)
-  (some "function 0 node 14 to 8")
+#eval show IO Unit from do
+  let kept : List Finding := targetFindings freshTarget (renew := false)
+  expectEq "freshTarget, the map not taken anew: the first frame with a variable that reads below no target"
+    ((findingsOfKind kept "TargetsShared").head?) (some "function 0 node 8: x")
+  expectEq "freshTarget, the map not taken anew: the first edge that loses the invariant"
+    ((findingsOfKind kept "EdgeKeepsSharing").head?) (some "function 0 node 14 to 8")
 
 /-! ## A captured subscript in a cover's suffix
 
@@ -758,7 +763,7 @@ private def prefixProbe (L : Lowered) (pt : Pt) (name : String) (p : RPlace T)
   let ts ← held.targets
   let ws := resolve a p
   guard (!ws.isEmpty && !h.targets.isEmpty)
-  let passed := ws.all fun w => h.targets.all fun l => !mayProperPrefix cells c.proves w l
+  let passed := ws.all fun w => h.targets.all fun l => !mayProperPrefixAt c w l
   let ancestor := sel.places.any fun w => ts.any (machineRel.properPrefix w)
   return (layoutTyped cells c.body p && stepsTyped cells c.body p, passed, ancestor)
 

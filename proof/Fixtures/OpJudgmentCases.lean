@@ -191,7 +191,7 @@ private def projectedPageBound : Bool :=
     | .cmp .lt (.name "k") (.measure (.field (.deref (.name "boxed")) "inner") "pages.len") => .derived
     | .cmp .lt (.name "i") (.measure (.index (.field (.field (.deref (.name "boxed")) "inner") "pages") (.name "k")) "len") => .derived
     | _ => .unproved
-  ([RunUse.borrowPlace, .lengthBase, .subscriptBase].all fun use =>
+  ([SubscriptUse.borrowPlace, .lengthBase, .subscriptBase].all fun use =>
     (judgeOp4 inv0 derive { first with use }).accepts) &&
     !(judgeOp4 inv0 derive { first with use := .other }).accepts &&
     (judgeOp4 inv0 derive second).accepts
@@ -219,7 +219,7 @@ def keySite (offset : Ty) : SubscriptSite :=
   | _ => false
 -- A key-set place written as the complete place of a borrow is admitted and
 -- owes nothing.
-#guard (judgeOp4 inv0 deriveNone { keySite (Ty.prelude "KeySet") with offsetBorrowed := true }).accepts
+#guard (judgeOp4 inv0 deriveNone { keySite (Ty.prelude "KeySet") with use := .borrowPlace }).accepts
 
 /-! ## What a decided condition's disposition is (OP-5) -/
 

@@ -1070,7 +1070,7 @@ def storagePartsTyped (tc : TypeCells Ty) (b : Body Ty) (t e : Ty) : List (Leaf 
         | none => false
   | _ => false
 
--- spec TYPE-5 d1703ff197075d0e
+-- spec TYPE-5 3cf191879aa21a64
 -- spec SET-1 d5d10a360727253f
 /-- Whether what a node computes is a value of type `t`, the declared type of
 the place it is stored at [TYPE-5, SET-1]: an operand of type `t`
@@ -1616,7 +1616,7 @@ needs no comparison and no row entry: no reference parameter names a state a
 statement of the function opens [OWN-7, WAIT-1], which `atomicSources` checks
 of a realized step (`parameterStateApart`). L4's
 `RowStep` stops before positions and window parts. L6's `comparedCovers`
-also includes requirement reads and finer paths, so `apartGround_of_views`
+also includes contract reads and finer paths, so `apartGround_of_views`
 takes that the row alone holds the two places apart (`RowAloneSeparates`,
 #1891) and what the store owes to the covering entries (`CutEntriesApart`,
 #1891 and #814). -/
@@ -3961,7 +3961,9 @@ answer itself holding by `ProvesHolds`. Every creation carries its type's walk
 each guard sees a complete state (`SharedStates`), each step carries the frames' captured symbols
 as `CapturesKept` requires, and the type cells it is judged under are lawful
 (`LawfulCells`). The valuation is given with the
-code, and parts L8 and L9 discharge `CapturesKept` as they do `ProvesHolds`;
+code. Parts L8 and L9 discharge what `CapturesKept` asks of the identities of
+loop heads (`HeadDescriptionSelects`, `HeadIdentitiesKept`); what remains of
+it is listed at `OwnershipPremises.realizes` (`SafetyPremises.lean`);
 part L3 discharges `LawfulCells`. Each is a
 conjunct here, beside the others every statement takes, so that every
 statement about runs has it. That the objects atomic statements hold or have

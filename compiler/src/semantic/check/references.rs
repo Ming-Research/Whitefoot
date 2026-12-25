@@ -1294,15 +1294,7 @@ impl<'unit> Checker<'_, 'unit> {
                         );
                     }
                 }
-                if !local.live {
-                    return self.types.declarations.issue_node(
-                        SemanticRule::Own1,
-                        place_node,
-                        SemanticIssueKind::UseAfterMove {
-                            mechanical_fix: "introduce a new `let` binding before reuse",
-                        },
-                    );
-                }
+                self.types.declarations.require_live(local, place_node)?;
                 self.check_reference_valid(local, place_node)?;
                 (
                     PlaceRoot::Binding(local.binding),
@@ -1906,6 +1898,7 @@ impl<'unit> Checker<'_, 'unit> {
                 crate::semantic::CheckedSegmentSelect::All(CapturedRange {
                     start: CapturedValue::unknown(),
                     end: CapturedValue::unknown(),
+                    all: true,
                 })
             };
         let step = segment.place_step();
@@ -2282,6 +2275,7 @@ impl<'unit> Checker<'_, 'unit> {
         let captured = CapturedRange {
             start: captured_start,
             end: captured_end,
+            all: false,
         };
         let places = base_places.below([PlaceStep::Range(captured)]);
         let expression = CheckedExpression::RangeOf {
@@ -2686,6 +2680,20 @@ impl BodyChecker {
 }
 
 impl<'unit> DeclarationInventory<'unit> {
+    /// [OWN-1] refuses, at `node`, a use of a binding a consuming use ended.
+    pub(super) fn require_live(&self, local: &LocalBinding, node: NodeId) -> Result<(), CheckStop> {
+        if local.live {
+            return Ok(());
+        }
+        self.issue_node(
+            SemanticRule::Own1,
+            node,
+            SemanticIssueKind::UseAfterMove {
+                mechanical_fix: super::repairs::REBIND_BEFORE_REUSE,
+            },
+        )
+    }
+
     /// [ENT-2, REF-1] the declarations some `set` of this function names as
     /// its bare target, reachable or not: a syntactic scan, so a rebinding
     /// anywhere in the body counts wherever the variable is read.
@@ -3091,18 +3099,17 @@ impl<'unit> TypeContext<'unit> {
         // [REF-1] a reference keeps the index value its formation read, so a
         // write of that binding leaves the reference valid but ends the
         // binding's spelling as a name for its index. [EFF-1] A parameter no
-        // longer holds its call value.
+        // longer holds its call value once anything of it is written, and a
+        // reference parameter once anything of its referent is.
         for root in written.roots() {
             let PlaceRoot::Binding(binding) = root else {
                 continue;
             };
-            if written.whole(root).is_some() {
-                for local in bindings
-                    .values_mut()
-                    .filter(|local| local.binding == binding)
-                {
-                    local.call_value = false;
-                }
+            for local in bindings
+                .values_mut()
+                .filter(|local| local.binding == binding)
+            {
+                local.call_value = false;
             }
         }
         superseded
