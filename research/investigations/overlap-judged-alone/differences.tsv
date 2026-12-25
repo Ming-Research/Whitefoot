@@ -1175,8 +1175,10 @@ firn	entry.wf	record_effects	pair: active refused, new granted	253-257	active: U
 firn	entry.wf	record_effects	run of 2: new, in none of the other's	253	active: UnclassifiedForm a match statement
 firn	entry.wf	return_engine	pair: active refused, new granted	97-98	active: UnclassifiedForm a match statement
 firn	entry.wf	return_engine	run of 2: new, in none of the other's	97	active: UnclassifiedForm a match statement
+firn	entry.wf	script	pair: active refused, new granted	715-716	active: Footprint
 firn	entry.wf	script	pair: active refused, new granted	794-795	active: Footprint
 firn	entry.wf	script	pair: active refused, new granted	795-796	active: Footprint
+firn	entry.wf	script	run of 2: new, in none of the other's	715	active: Footprint
 firn	entry.wf	script	run of 3: new, in none of the other's	794	active: Footprint
 firn	entry.wf	take_engine	pair: active refused, new granted	59-60	active: Footprint
 firn	entry.wf	take_engine	pair: active refused, new granted	60-61	active: UnclassifiedForm a match statement
@@ -2135,10 +2137,15 @@ firn	stream.wf	stream_digits	pair: active refused, new granted	41-45	active: Unc
 firn	stream.wf	stream_digits	run of 2: new, in none of the other's	41	active: UnclassifiedForm a match statement
 firn	streams.wf	append_into_node	pair: active refused, new granted	966-971	active: UnclassifiedForm a match statement
 firn	streams.wf	append_into_node	run of 3: new, in none of the other's	966	active: UnclassifiedForm a match statement
+firn	streams.wf	item_size	loop: active refused, new granted	644	active: AccumulatorRead
+firn	streams.wf	item_size	pair: active refused, new granted	643-644	active: UnclassifiedForm a for loop
 firn	streams.wf	item_size	pair: active refused, new granted	644-658	active: UnclassifiedForm a for loop
 firn	streams.wf	item_size	pair: active refused, new granted	647-651	active: UnclassifiedForm a match statement
-firn	streams.wf	item_size	run of 2: new, in none of the other's	644	active: UnclassifiedForm a for loop
 firn	streams.wf	item_size	run of 2: new, in none of the other's	647	active: UnclassifiedForm a match statement
+firn	streams.wf	item_size	run of 3: new, in none of the other's	643	active: UnclassifiedForm a for loop
+firn	streams.wf	node_bytes	pair: active refused, new granted	675-676	active: Footprint
+firn	streams.wf	node_bytes	pair: active refused, new granted	676-677	active: Footprint
+firn	streams.wf	node_bytes	run of 3: new, in none of the other's	675	active: Footprint
 firn	streams.wf	run_xread	pair: active refused, new granted	2343-2350	active: UnclassifiedForm a value match or value if
 firn	streams.wf	run_xread	run of 2: new, in none of the other's	2343	active: UnclassifiedForm a value match or value if
 firn	streams.wf	stream_add	pair: active refused, new granted	1038-1044	active: UnclassifiedForm a match statement
@@ -3031,6 +3038,7 @@ snowghost	cascade.wf	match_indexed	pair: active refused, new granted	327-334	act
 snowghost	cascade.wf	match_indexed	run of 3: new, in none of the other's	270	active: UnclassifiedForm a for loop
 snowghost	cascade.wf	match_indexed	run of 3: new, in none of the other's	327	active: UnclassifiedForm a match statement
 snowghost	cascade.wf	match_indexed	run of 4: new, in none of the other's	288	active: UnclassifiedForm a match statement
+snowghost	cascade.wf	match_with	loop: active refused, new granted	663	active: AccumulatorRead
 snowghost	cascade.wf	match_with	pair: active refused, new granted	666-667	active: UnclassifiedForm a match statement
 snowghost	cascade.wf	match_with	pair: active refused, new granted	667-670	active: UnclassifiedForm a match statement
 snowghost	cascade.wf	match_with	pair: active refused, new granted	688-689	active: UnclassifiedForm a for loop

@@ -15,7 +15,7 @@ program (a corpus case, or `firn`, `halo`, `snowghost` at the commits
 `.github/measure-programs.pin` names), its file where it has several, the
 function, the difference, the line of each statement (of a run, its first) and
 the cause. Rows equal in all of these are other instances or other places on one
-line. The counts below are of CI run 51706634388 with main at `9b3946593` and the
+line. The counts below are of CI run 51718241035 with main at `9b3946593` and the
 rules of #1972 (last section); the rows leave out a corpus judgment
 repeated for another instance, so the corpus counts are a little larger.
 
@@ -23,19 +23,19 @@ repeated for another instance, so the corpus counts are a little larger.
 |---|---:|---:|---:|
 | Corpus, pairs | 3,667 | 5 | 406 |
 | Corpus, loops | 195 | 2 | 38 |
-| Firn, pairs | 6,408 | 2 | 712 |
-| Firn, loops | 43 | 0 | 24 |
+| Firn, pairs | 6,408 | 2 | 716 |
+| Firn, loops | 43 | 0 | 25 |
 | Halo, pairs | 3,077 | 0 | 296 |
 | Halo, loops | 19 | 0 | 10 |
 | Snowghost, pairs | 12,120 | 3 | 1,213 |
-| Snowghost, loops | 223 | 0 | 32 |
+| Snowghost, loops | 223 | 0 | 33 |
 
 A run is counted where it is not inside one run of the other checker:
 
 | | Active's runs inside | Active's not inside | New's inside | New's not inside |
 |---|---:|---:|---:|---:|
 | Corpus | 2,537 | 39 | 2,490 | 353 |
-| Firn | 3,935 | 33 | 3,831 | 587 |
+| Firn | 3,935 | 33 | 3,831 | 589 |
 | Halo | 1,805 | 10 | 1,752 | 262 |
 | Snowghost | 6,960 | 52 | 6,756 | 952 |
 
@@ -99,7 +99,9 @@ debug build asks again after a shortcut answered them.
 What doubling a program's size does (run 51589615590; depth 16 of nested
 loops with a crossing pair in each, run 51555655935). Each test of `kernel_permission/alone.rs` that
 ends in `_double` or `_doubles` allows five-fold for every column, but for the
-literals of that shape, which it allows eight-fold:
+literals of that shape, which it allows eight-fold, and for places accumulated in
+one iteration, where the instructions may grow three-fold and the values copied
+eight-fold (a read's value names every write before it):
 
 | Shape | Size | Instructions walked | Values copied | Theory calls | Literals |
 |---|---:|---:|---:|---:|---:|
@@ -137,6 +139,9 @@ literals of that shape, which it allows eight-fold:
 | The same, the innermost pair refused | 4 | 2,460 | 1,496 | 828 | 13,950 |
 | | 8 | 9,544 | 7,070 | 1,252 | 15,410 |
 | | 16 | 37,558 | 31,540 | 4,542 | 60,694 |
+| Places accumulated in one iteration (run 51718241035) | 4 | 1,986 | 320 | 450 | 10,694 |
+| | 8 | 3,978 | 1,640 | 890 | 36,750 |
+| | 16 | 7,962 | 9,208 | 1,770 | 134,942 |
 
 A crossing pair is two statements that are apart but join no run, for the second
 conflicts with one before the first.
@@ -216,7 +221,23 @@ subscripts are equal the value of the first addition reaches the second only as
 its old value, by the same row, and where they differ it does not reach it. The
 checker took each path as a cell of its own and refused the read. Reading back
 through the other path's write where the row is one grants this loop and changes
-nothing else in the corpus or the programs (run 51650556899). `+wrap` at both
+nothing else in the corpus or the programs (run 51650556899).
+
+That reading was by value: a use counted where its value was computed from the
+value read. It granted loops whose value left through a copy that a call reads by
+reference or an inner loop changes, on main for one place too, and refused
+`x`, `y`, `x` again and an update under a branch. The checker now follows the read
+from use to use instead: into the row that takes it as its old value, that row's
+result, the write of the result, and the copies in bindings of the iteration, each
+of whose reads is followed. What a later read of the cell gives back is judged at
+that read. This also grants a counter that one iteration updates twice, or under
+a branch: Firn's `item_size` (line 644) and Snowghost's `match_with` (line 663),
+and four pairs of Firn where two statements in a row update one counter (run
+51718241035). A copy's reads are followed with no regard to order, so an iteration
+that reuses one binding for a copy of each of two places is refused; no loop main
+grants in the corpus or the programs is lost by it.
+
+`+wrap` at both
 subscripts is granted; another row at one, an addend that reads the other cell and
 a plain write at one stay refused (run 51656391506).
 
@@ -236,7 +257,14 @@ Each but the last is the target `../spec-redesign/T2-TARGETS.md` or
 and column together, which [OWN-7] does not do
 (`../shared-reference-targets/README.md`). The same loop holds its certificate
 with a condition on the row alone or on the column alone, and over one array at
-`8_u64 * r + c`. Snowghost has three functions with a certificate,
+`8_u64 * r + c`. A certificate also holds for two accesses no two iterations both
+make, as `if k == 1_u64 { set out^[0_u64] = k; }` or a range of one value: the
+facts of the two are contradictory, and [DER-1] calls the obligation proved. The
+same loop without a certificate is still refused, as before #1972: which places
+surely meet is found first, in a state no fact source has added to. Asking there too
+whether the two are ever both made took the study of Firn, Halo and Snowghost 17
+to 21 in a hundred longer than main's on the same machine, and a test of such
+loops still failed (run 51716274692). Snowghost has three functions with a certificate,
 `cascade_level`, `inherit_level` and `inherit_pseudos`, and all hold; Firn and
 Halo have none (run 51650556899).
 
@@ -259,19 +287,23 @@ of `--par` code needs, all of the draft and none in force before the switch
    its proof needs the statement before that loop, the two statements overlap and
    the inner loop's iterations do not.
 4. One iteration may add to two places of one array that may be the same cell, by
-   one operation. The two operations must be the same, neither addend may read the
-   other place, and neither write may be a plain one.
+   one operation, in any order, more than once and under branches. The operations
+   must be the same, no addend may read a place so updated, no write may be a plain
+   one, and a value read for an update may be used for nothing else, a copy of it
+   included.
 5. A certificate that does not hold rejects the program. Two accesses are apart
    only where one subscript of their paths alone is proved distinct: "row and
    column are never both equal" proves nothing for `g^[r][c]`. One array at
    `8_u64 * r + c` states the same table with one subscript.
 6. A certificate whose steps are not needed is rejected; delete the steps.
 
-Against main at `9b3946593` (run 51706634388) the new checker grants 51 more
-pairs and one more loop of the corpus, 10 more pairs of Firn, 87 of Snowghost and
-none of Halo. Every one of the pairs has a local `invariant` as a member or inside
-one, the loop is `overlapping_maps`, and no pair or loop it granted there is lost.
-Neighbouring statements that both execute are the row "local" of the table above.
+Against main at `9b3946593` (run 51718241035) the new checker grants 51 more
+pairs and one more loop of the corpus, 14 more pairs and one more loop of Firn, 87
+pairs and one loop of Snowghost and none of Halo. The loops are
+`overlapping_maps`, `item_size` and `match_with`; four of Firn's pairs update one
+counter in a row, and every other pair has a local `invariant` as a member or
+inside one. No pair or loop it granted there is lost. Neighbouring statements that
+both execute are the row "local" of the table above, with four more in Firn.
 
 ## Reproduce
 
