@@ -91,3 +91,66 @@ the divided arm runs from the start of `proof-start` to the end of `proof`.
 - The Lean errors of the failing commits are the same in both arms.
 - A small check takes at most 30 s more than today's single job on the same CPU
   model, or the division is not merged.
+
+## First group of the trial
+
+Trial commits of 2026-12-25 hold an engineer's tree with this work's `.github/`
+and a temporary workflow, whose job `single` is main's job `proof`. Both arms
+leave out the builds the commit itself had left, so they start where the
+engineer's check did or from a build main kept. "Work" is the seconds of the
+modules to build; seconds are GitHub's, from the start of `proof-start` (and of
+`single`, the same second) to the end of `proof`.
+
+| Commit | Work (s) | One machine (s), its CPU | Divided (s) | Slowest part | Joining | Saved | Result |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| 9ea8b79597d2 (#1915) | 3,895 | 1,056, EPYC 9V45 | 841 | 523 | 89 | 20% | passes |
+| 50b8d199e99f (#1918) | 4,849 | 1,446, Xeon 8573C | 944 | 708 | 138 | 35% | 8 errors |
+| f0bd6833e422 (#1839) | 5,514 | 1,661, EPYC 9V74 | 1,087 | 742 | 139 | 35% | passes |
+| 883b94b54e68 (#2046) | 4,851 | 1,195, EPYC 9V45 | 919 | 752 | 63 | 23% | 1 error |
+| Together | | 5,358 | 3,791 | | | 29% | |
+
+Runs 51766063224, 51766062005, 51766061996 and 51766062129. The errors of the two
+failing commits, with file, line and column, are the same in the logs of
+`single` and `proof`.
+
+The other runs of that day:
+
+- 51766063050, a build of 178 s of work, started no part and took 194 s against
+  186 s, both on an EPYC 9V45. 51766062722, a build estimated at 259 s, took
+  478 s against 482 s on another CPU model.
+- 51766062097, whose `proof-start` fails: `proof` fails and says that no check ran.
+- 51766064566 and 51766064292, with one divided check allowed at once: a check
+  that began with the others counts 9, one that began and then slept 120 s counts
+  the 4 divided ones, and both take one machine. 51766063081, with 0 s of
+  waiting allowed, does so for its own wait of 2 s.
+- The build that 9ea8b79597d2 kept after the joining leaves nothing to rebuild
+  in a restore of it (the job `again` of 51766063224).
+
+## Requests
+
+The token may make 5,000 requests an hour, by `gh api rate_limit` in each job. An
+undivided check makes 4, as the single job of today does; a divided one makes 10
+in `proof-start` and 28 in `proof`. The limit of eight lets at most about 40
+checks of 12 minutes or more divide in an hour, so the busiest hour recorded, 95
+checks, makes about 40 × 38 + 55 × 4 = 1,740. The hour from 09:20 UTC of that
+day had used 648 by 10:16, these trials' own requests included.
+
+## Second group, chosen before it ran
+
+The parts' products are 1.3 to 1.5 GB, and fetching them one after another took
+most of the 63 to 139 s of the joining. They are now fetched at once, so
+this group times the code that would merge and the first group a slower one.
+
+No commit an engineer had just checked was estimated between 600 and 800 s from
+the build its check would choose, so both arms are given another build that the
+cache held:
+
+| Commit | Start | Work (s) |
+| --- | --- | ---: |
+| c94b2e29503f (#1956) | the build of 7c4d4e9e5d10 | 2,438 |
+| ac1190ce4503 (#1936) | the build of dfe9c682b9a0 | 3,133 |
+| ef5af7440c41 (#2039) | the build of 7c4d4e9e5d10 | 2,586 |
+| d6fc94999b73 (#2039) | the build of 7c4d4e9e5d10 | 3,122 |
+
+One whose commit the engine's records do not show as an engineer's request for
+`proof` is left out. The two groups are judged together by the criterion above.
