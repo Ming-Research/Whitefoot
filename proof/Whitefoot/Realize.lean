@@ -233,7 +233,8 @@ def hostCallEnds (callee : Fn T K) (ctl : Control P) : Prop :=
   (∃ (args : List Owned) (dest : Place) (writes : List Place) (next : P),
     ctl = .host callee.name args callee.boundary.waits dest writes next) ∨
   (callee.boundary.waits = true ∧
-    ∃ (args : List Owned) (status : Held), ctl = .endExecution callee.name args status)
+    ∃ (args : List Owned) (status : Held) (dest : Option Place),
+      ctl = .endExecution callee.name args status dest)
 
 /-- How a call node of `callee`, a function with a definition, ends: a call
 of its entry with one destination for each of its results, or, at a
@@ -345,7 +346,8 @@ def RefArgsRealized (prog : Prog T K) (places : CodePath → List Place) (site :
 `places` naming each path's machine places at the step: at a call node, a
 call's or a start's destinations and reference arguments, and a host call's
 destination and the places the host may write, those of its substituted
-row's write entries (`hostWritePlaces`) [HOST-3]; at a self-tail transfer,
+row's write entries (`hostWritePlaces`) [HOST-3], and the destination of one
+that ends the execution, which is never written; at a self-tail transfer,
 its reference arguments. -/
 def CallControlRealized (prog : Prog T K) (places : CodePath → List Place) (act : ActId) (node : NodeView T)
     (contrib : List PathAccess) (ctl : Control P) : Prop :=
@@ -358,6 +360,7 @@ def CallControlRealized (prog : Prog T K) (places : CodePath → List Place) (ac
     ResultsTo places act contrib [dest] ∧
       ∀ g, prog.fn? site.callee = some g →
         writes = hostWritePlaces places ((g.boundary.substRow site.args).map (·.access))
+  | .call _ _, .endExecution _ _ _ dest => ResultsTo places act contrib dest.toList
   | .tail site _, .tail _ args _ => RefArgsRealized prog places site args
   | _, _ => True
 
@@ -479,7 +482,7 @@ def Control.continuations : Control P → List P
   | .atomicEnd next => [next]
   | .host _ _ _ _ _ next => [next]
   | .input _ next => [next]
-  | .endExecution _ _ _ => []
+  | .endExecution _ _ _ _ => []
 
 /-- The entries of an overlapped run's members; no other control has one. -/
 def Control.memberEntries : Control P → List P

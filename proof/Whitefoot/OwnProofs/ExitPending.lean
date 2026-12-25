@@ -1,7 +1,7 @@
 import Whitefoot.OwnProofs.ExitQueue
 import Whitefoot.OwnProofs.ExitRoots
 import Whitefoot.OwnProofs.RowNext
-import Whitefoot.OwnProofs.Strands
+import Whitefoot.OwnProofs.HostCalls
 
 /-!
 # Sources of pending work throughout an execution
@@ -233,6 +233,13 @@ private theorem Queues.control (h : Queues R m.strands) {env : Env} {f : Frame P
         exact Due.nil
       exact base.complete he
     · cases hc
+  case input => rw [ctlInput_strands hc]; apply h.empty; exact empty
+  case host =>
+    obtain ⟨_, same, _⟩ := ctlHost_strands hc
+    rw [same]
+    apply h.empty
+    exact empty
+  case endExecution => rw [ctlEnd_strands hc]; exact h
   all_goals simp [Control.realizable, Control.concurrent] at ok
 
 variable [Code C P]
@@ -250,7 +257,8 @@ private theorem Queues.strand (h : Queues R m.strands) (reach : R.Reached m)
     exact h.pending (st := { st with steps := st.steps + 1, pending := ps }) due step
   | nil =>
     rcases shape.mode with mode | ⟨g, rest, ids, next, hfr, mode, _⟩ |
-        ⟨g, rest, o, hd, seen, next, hfr, mode, _, _⟩
+        ⟨g, rest, o, hd, seen, next, hfr, mode, _, _⟩ |
+        ⟨g, rest, k, dest, writes, produced, hfr, mode⟩
     · rw [stepStrand_row hend hs hc hex hp mode] at step
       unfold rowStep at step
       have hr : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
@@ -299,6 +307,9 @@ private theorem Queues.strand (h : Queues R m.strands) (reach : R.Reached m)
            simp only [setStrand_strands, Machine.emit_strands]
            apply h.empty
            simp [Strand.goto, hfr])
+    · rw [resumed_strands hend hs hc hex hp hfr mode step]
+      apply h.empty
+      exact hp
 
 theorem due_at (reach : R.Reached m) (found : m.strand? s = some st) :
     Due R st.id st.frames st.pending := by
@@ -311,7 +322,12 @@ theorem due_at (reach : R.Reached m) (found : m.strand? s = some st) :
   intro x y src hr _ h step
   have path := hr.2.2.1
   cases src with
-  | host => exact (StrandsShape.no_production (reached_strands reach.1 path) step).elim
+  | host =>
+    obtain ⟨_, _, _, _, _, _, _, mem, _, _, mode, same⟩ := HostCalls.produced_strands step
+    rw [same]
+    have idle := HostCalls.idle reach.1 path mem ⟨_, _, _, _, _, mode⟩
+    apply h.empty
+    exact idle
   | terminate =>
     obtain ⟨_, _, _, same, _⟩ := stepAt_terminate step
     rw [same]

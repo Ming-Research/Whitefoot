@@ -74,6 +74,11 @@ def redirectBy (redirect : List (Place × Place)) (p : Place) : Place :=
 
 end Place
 
+/-- Whether no place of a list is another's or lies within another. -/
+def placesApart : List Place → Bool
+  | [] => true
+  | p :: ps => ps.all (fun q => !p.overlaps q) && placesApart ps
+
 -- spec EXEC-2 5c21334b05565431
 /-- What a root or an argument holds: an owned value, or, for a reference
 variable, the place of its one target, a path [REF-1]; or, for a reference

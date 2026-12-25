@@ -19,8 +19,8 @@ It is the composition and not the safety statement, which is `NeverStuck`,
 records (#762). Three things stand between them.
 
 1. The construct table's rows do not meet `RealizesProgram` (#1225), which
-   itself admits no overlapped run, self-tail transfer, host call, host input
-   or end of the execution (#1888), and no closing of a shared handle and no
+   itself admits no overlapped run (#1890), no self-tail transfer (#1889), no
+   start of a host function (#1896), and no closing of a shared handle and no
    creation of a frozen object or a one-word cell (#1899). The witness takes
    only a program within the limit of `ViewPremises` (#1891).
 2. The rows give no step for the forms `StopOwner.unmodeled` lists, with the
@@ -159,7 +159,8 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
     owned SiteCode SourcePt R.BodyTy (w.realized src env) (codeRealizes accepts h.ownership free)
       (h.ownership.holds free) h.ownership.constants free (h.ownership.attempts free) (h.ownership.headers free)
       h.ownership.transfers h.ownership.named h.ownership.states h.ownership.results
-      (h.ownership.handles free) (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
+      (h.ownership.handles free) (h.ownership.quiet free)
+      (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
       h.ownership.owners
   have ctx : StopsExcluded (R.code src) env .contexts := contextStopsExcluded choice h.contexts free
   intro m reach s why stuck

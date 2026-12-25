@@ -373,7 +373,7 @@ private theorem ref_param_arg {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuati
   · simp only [callArgsMatch, hl, hcb, paramTys, Option.map_some, Option.getD_some, List.length_map,
       Bool.and_eq_true] at hm
     obtain ⟨hargs, hent⟩ := hm
-    obtain ⟨_, hall⟩ := Bool.and_eq_true_iff.mp hent
+    obtain ⟨_, hall⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hent).2
     obtain ⟨y, hk', h, hAk, hmem, hsame⟩ := entry_sameRef cb.params (args.take cb.params.length)
       (args.drop cb.params.length) (by omega) hE hall (by intro p y h hp; simp [hp])
       (by intro p y h hp; simp [hp]) (by intro a b; rfl) k x t hk
@@ -389,7 +389,7 @@ private theorem ref_param_arg {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuati
   · simp only [callArgsMatch, hl, hcb, paramTys, Option.map_some, Option.getD_some, List.length_map,
       Bool.and_eq_true] at hm
     obtain ⟨⟨hd, _⟩, hent⟩ := hm
-    obtain ⟨_, hall⟩ := Bool.and_eq_true_iff.mp hent
+    obtain ⟨_, hall⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hent).2
     obtain ⟨y, hk', h, hAk, hmem, hsame⟩ := entry_sameRef cb.params (args.take cb.params.length)
       (args.drop cb.params.length) (by omega) hE hall (by intro p y h hp; simp [hp])
       (by intro p y h hp; simp [hp]) (by intro a b; rfl) k x t hk
@@ -539,7 +539,7 @@ private theorem entry_pairs {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuation
     · simp only [callArgsMatch, hl, hcb, paramTys, Option.map_some, Option.getD_some, List.length_map,
         Bool.and_eq_true] at hm
       exact hm.2
-  obtain ⟨_, hall⟩ := Bool.and_eq_true_iff.mp hent
+  obtain ⟨_, hall⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hent).2
   obtain ⟨y, hx, hy, hAk, hmem, hsame⟩ := entry_sameRef cb.params (args.take cb.params.length)
     (args.drop cb.params.length) (by omega) hE hall (by intro p y h hp; simp [hp])
     (by intro p y h hp; simp [hp]) (by intro a b; rfl) k x t hk

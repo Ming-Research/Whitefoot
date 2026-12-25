@@ -120,9 +120,9 @@ def Landing (R : Realized C P Ty) (u : Store) (f : Frame P) : Control P → Prop
   | .call entry args _ n | .start entry args _ n _ =>
     RootAligned R u {f with point := n} ∧ Entry R entry args
   | .goto n | .scopeExit _ _ n | .create _ _ _ _ n | .share _ _ n
-  | .join n | .joinOne _ n | .atomicBegin _ _ n | .atomicEnd n =>
+  | .join n | .joinOne _ n | .atomicBegin _ _ n | .atomicEnd n | .input _ n | .host _ _ _ _ _ n =>
     RootAligned R u {f with point := n}
-  | .ret _ => True
+  | .ret _ | .endExecution .. => True
   | _ => False
 
 private theorem edge (d : RowRun C P Ty) (input : RootAligned d.R d.m.store d.f)
@@ -187,6 +187,14 @@ private theorem ordinary (d : RowRun C P Ty) (input : RootAligned d.R d.m.store 
     have last := (Bool.and_eq_true_iff.mp control).2
     split at last
     · exact follow _ (Bool.and_eq_true_iff.mp last).2
+    · contradiction
+  case endExecution => trivial
+  case host name args waits dest writes n =>
+    have last := (Bool.and_eq_true_iff.mp control).2
+    split at last
+    · exact follow n (Bool.and_eq_true_iff.mp last).2
+    · simp only [Bool.and_eq_true] at last
+      exact follow n last.1.2
     · contradiction
   all_goals
     first

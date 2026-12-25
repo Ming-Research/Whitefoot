@@ -662,7 +662,7 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
           | input dest next =>
             exact Records.set look active hM1s (ReplaySteps.input_strands raw)
               (Follows.keep ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ rfl (fun _ hb => hb))
-          | endExecution fn args status =>
+          | endExecution fn args status dest =>
             have hs : m₂.strands = M1.strands := by
               simp only [applyControl] at raw
               split at raw

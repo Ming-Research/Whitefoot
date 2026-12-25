@@ -328,6 +328,7 @@ theorem hostAlike {fn : HostFn} {args : List Owned} {waits : Bool} {dest : Place
     cases ok
     refine ⟨[.hostCall fn args (m.counts f.origin).hostCalls], _, ?_,
       (g.emit (y := st.id) rfl _).setStrand { st with
+        frames := { f with point := next } :: callers
         mode := .host (m.counts f.origin).hostCalls dest writes next none } rfl
         (here_of (Machine.emit_strands _ _ _) here), emit_members _ _ _, emit_members _ _ _, fun k hk => ?_⟩
     · simp only [applyControl]
@@ -430,7 +431,7 @@ theorem controlAlike {ctl : Control P} (h : Pair Z A (· = st.id) f.origin a b k
       rw [← same]
       simp only [okn]
     · cases ok
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at ok
     split at ok
     · cases ok

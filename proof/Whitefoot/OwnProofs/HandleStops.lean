@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.HostStops
 import Whitefoot.OwnProofs.Stops
 import Whitefoot.OwnProofs.CountSteps
 import Whitefoot.OwnProofs.ReturnStep
@@ -125,14 +126,14 @@ end HandleStops
 open HandleStops
 
 theorem handleStopsExcluded : HandleStopsExcluded := by
-  intro C P Ty _ _ R m s why premises keeps exits starts ⟨step, _, site, hsite, group⟩
+  intro C P Ty _ _ R m s why premises keeps quiet exits starts ⟨step, _, site, hsite, group⟩
   have reach := Realized.reached_of_premises premises
   have run : R.AgreedRun m := allAgree_of_agreeing returnAgrees R m reach
   obtain ⟨live, st, found, open_, more⟩ := Stops.stuck_at step
   obtain rfl : st.id = s := ExitOthers.strand_id found
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have count : StrandCount.Count R (fun _ => 0) m := by
-    rcases CountSteps.counted keeps exits starts reach run with count | ⟨ended, _⟩
+    rcases CountSteps.counted keeps quiet exits starts reach run with count | ⟨ended, _⟩
     · exact count
     · rw [live] at ended
       cases ended
@@ -170,7 +171,8 @@ theorem handleStopsExcluded : HandleStopsExcluded := by
       split at hsite <;> cases hsite <;> cases group
   | nil =>
     have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
-    rcases shape.mode with mode | ⟨g, _, ids, next, _, mode, _⟩ | ⟨g, _, o, h, seen, next, _, mode, _⟩
+    rcases shape.mode with mode | ⟨g, _, ids, next, _, mode, _⟩ | ⟨g, _, o, h, seen, next, _, mode, _⟩ |
+      ⟨_, _, _, _, _, _, _, mode⟩
     · rw [stepStrand_row live found open_ more due mode] at step
       simp only [due, mode] at hsite
       cases frames : st.frames with
@@ -195,6 +197,9 @@ theorem handleStopsExcluded : HandleStopsExcluded := by
           simp only [frames, ran] at step
           exact control_excluded T step hsite group
     · simp only [due, mode, List.isEmpty_nil, ↓reduceIte] at hsite
+      cases hsite
+      cases group
+    · simp only [due, mode] at hsite
       cases hsite
       cases group
     · simp only [due, mode] at hsite

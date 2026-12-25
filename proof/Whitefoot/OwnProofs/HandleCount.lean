@@ -47,7 +47,8 @@ def heldCount (o : ObjId) : Option Held → Nat
   | none => 0
   | some h => h.handleList.count o
 
-private def valueCount (o : ObjId) (v : Option Owned) : Nat :=
+/-- How often a part of a value holds a handle of `o`. -/
+def valueCount (o : ObjId) (v : Option Owned) : Nat :=
   heldCount o (v.map Held.owned)
 
 private theorem part_set {ps qs : Parts} {i : Nat} {w : Option Owned}
@@ -86,7 +87,8 @@ private theorem keyed_set {s : Sparse} {i : Nat} {w : Option Owned} {v : Owned}
   rw [Sparse.get, ← Sparse.unpack_pack hu, sparse_count, sparse_count]
   exact Sparse.put_count o s i u
 
-private theorem value_set {v v' : Owned} {w : Option Owned} {path : Path}
+/-- A path's write changes the handles of the whole by those of the part. -/
+theorem value_set {v v' : Owned} {w : Option Owned} {path : Path}
     (h : v.setAt path w = some v') (o : ObjId) :
     v'.handles.count o + valueCount o (v.at? path) =
       v.handles.count o + valueCount o w := by

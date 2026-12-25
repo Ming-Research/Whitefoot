@@ -67,6 +67,7 @@ theorem fin_stepRow {b : Body T} {act : ActId} {sel : Sel} {s : StepR T} {k : Se
   split <;> first
     | exact hk _
     | exact .outside _
+    | exact fin_withSym fun _ => hk _
     | exact fin_withSym fun _ => fin_withShape fun _ _ => hk _
     | exact fin_withSym fun _ => fin_withSym fun _ => fin_withShape fun _ _ => hk _
     | exact fin_withSym fun _ => fin_withSym fun _ => hk _
@@ -177,6 +178,16 @@ def WalkAt (L : Lowered) (fn j : Nat) (c : Control Pt) : Prop :=
       L.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧ node.evs.getLast? = some (.share x s t) ∧
         w = releaseWalk cells t) ∧ StartWalkAgrees cells L.prog (fun p : Pt => some p) c
 
+/-- A call's control creates nothing and starts nothing. -/
+theorem callControl_plain (L : Lowered) (f : Nat) (hs : List Held) (dest : List Place) (next : Pt) (e : Ev T) :
+    CreatesFrom e (callControl L f hs dest next) ∧
+      StartWalkAgrees cells L.prog (fun p : Pt => some p) (callControl L f hs dest next) := by
+  unfold callControl
+  split
+  · exact ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
+  · dsimp only
+    split <;> exact ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
+
 /-- The row of a node's last event creates only at a `share` event, with the
 derived walk of the type it names. -/
 theorem fin_lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node : Node T)
@@ -187,12 +198,12 @@ theorem fin_lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : Act
   dsimp only
   split <;> first
     | exact .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
-    | exact fin_argsRow _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
+    | exact fin_argsRow _ _ fun _ => .finish _ (callControl_plain _ _ _ _ _ _)
     | exact fin_resolveRow fun _ => fin_onePlace fun _ => by
         try dsimp only
         split <;> first
-          | exact .consume _ _ fun _ => fin_argsRow _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
-          | exact .read _ _ fun _ => fin_argsRow _ _ fun _ => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
+          | exact .consume _ _ fun _ => fin_argsRow _ _ fun _ => .finish _ (callControl_plain _ _ _ _ _ _)
+          | exact .read _ _ fun _ => fin_argsRow _ _ fun _ => .finish _ (callControl_plain _ _ _ _ _ _)
     | exact fin_leavesRow _ _ fun _ => by
         split <;> first
           | exact .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩

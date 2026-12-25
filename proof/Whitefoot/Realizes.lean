@@ -372,7 +372,7 @@ def evAccesses (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty 
         | none => [⟨.write, [], false, none, none⟩]
   | .start _ args _ => args.flatMap (leafAccesses kw c st)
   | .join => []
-  | .joinOne _ => []
+  | .joinOne _ | .input .. => []
   | .handle _ h => resolveAccesses kw c st h ++ [⟨.read, resolve st h, false, some h, none⟩]
   | .atomicBegin x h _ =>
     resolveAccesses kw c st h ++ [⟨.read, resolve st h, false, some h, none⟩, ⟨.write, [bindingLoc x], false, none, none⟩]
@@ -409,11 +409,11 @@ def nodeReleases (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : List (Loc 
 /-- Whether an event ends its node's step with a control of its own: a scope
 exit, a return, a call that is not a self-tail transfer, an atomic update, a
 shared object's creation, a transfer, a branch or variant test choosing
-the successor, a starting call, a join, a further handle, or an atomic
+the successor, a starting call, a join, an input, a further handle, or an atomic
 statement's begin or end. -/
 def Ev.endsStep : Ev Ty → Bool
   | .scopeExit _ | .ret .. | .update .. | .share .. | .transfer .. | .branch _ | .test .. => true
-  | .start .. | .join | .joinOne _ => true
+  | .start .. | .join | .joinOne _ | .input .. => true
   | .handle .. | .atomicBegin .. | .atomicEnd _ => true
   | .call _ _ _ _ tail => !tail
   | _ => false
@@ -517,8 +517,8 @@ def RPlace.wholeBinding (p : RPlace Ty) : Option String :=
 /-- The bindings an event writes whole with a value: an initialization's, a
 creation's, a further handle's and an end take's binding, the binders of an
 own-place selection or a destructuring, a call's destination, a joined binding,
-and a target of an assignment, an exchange or an atomic update written with no
-step. A formation, a selection through a reference, an atomic statement's
+an input's binding, and a target of an assignment, an exchange or an atomic
+update written with no step. A formation, a selection through a reference, an atomic statement's
 begin and a transfer write a reference variable's binding with a reference; no
 other event writes a binding whole. -/
 def Ev.valueWrites : Ev Ty → List String
@@ -527,7 +527,7 @@ def Ev.valueWrites : Ev Ty → List String
   | .call _ _ _ (some d) _ => [d]
   | .assign p _ | .update p _ _ _ => p.wholeBinding.toList
   | .swap p q => p.wholeBinding.toList ++ q.wholeBinding.toList
-  | .joinOne x => [x]
+  | .joinOne x | .input x _ => [x]
   | _ => []
 
 /-- Search for a whole write of `x` without building the suffix's list of writes. -/
@@ -797,7 +797,7 @@ def Ev.names : Ev Ty → List String
   | .transfer _ _ => []
   | .start _ args dest => args.flatMap Leaf.names ++ dest.toList
   | .join => []
-  | .joinOne x => [x]
+  | .joinOne x | .input x _ => [x]
   | .handle x h => x :: h.root.name?.toList
   | .atomicBegin x h g => x :: h.root.name?.toList ++ g.flatMap fun q => q.root.name?.toList
   | .atomicEnd x => [x]
@@ -1203,6 +1203,7 @@ def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) 
     match b.decl? x with
     | some (tx, _) => tc.handle tx && (tc.state tx == some t && srcTyped tc b t s)
     | none => false
+  | .input x t => b.decl? x == some (t, .own)
   | .handle x h =>
     match b.decl? x, b.placeTy tc h with
     | some (tx, .own), some th => tc.handle th && (tc.state th).isSome && tx == th
@@ -1395,7 +1396,7 @@ def scopesClosed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (p
 /-- Whether every result a control writes lands on a place that owns
 nothing, which part L2's construct table owes, since realization does not
 judge which values a step overwrites: the binding a creation or a further
-handle writes its handle to, the destination of a call that is no self-tail call, and the binding a
+handle writes its handle to, the binding an input's value goes to, the destination of a call that is no self-tail call, and the binding a
 join writes a joined strand's result to, is not live before the event or is
 of a primitive type; and an update's target, which its
 callee's return writes, is consumed by its first argument (`targetConsumed`)
@@ -1409,7 +1410,7 @@ def resultsLandDead (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool)
     match e with
     | .share x _ _ | .handle x _ => !st.live.contains x || primitive x
     | .call _ _ _ (some d) false => !st.live.contains d || primitive d
-    | .joinOne x => !st.live.contains x || primitive x
+    | .joinOne x | .input x _ => !st.live.contains x || primitive x
     | .update p .. => targetConsumed c p || ((b.placeTy tc p).map tc.primitive).getD false
     | _ => true
 
@@ -1547,16 +1548,38 @@ def Body.atomicsFormed (b : Body Ty) : Bool :=
           (node.exitsAlone x && (backPreds b j).isEmpty &&
             (preds b j).all fun i => ((b.nodes[i]?).map (·.endsAtomic x)).getD false)
 
+/-- Whether no `writes` entry of an effect row is a second one of its path or
+is covered by another [EFF-1]. -/
+def writesUncovered (row : List RowEntry) : Bool :=
+  decide ((row.filter (·.cat == .writes)).Pairwise fun a b => a.path.param = b.path.param →
+    a.path.steps.isPrefixOf b.path.steps = false ∧ b.path.steps.isPrefixOf a.path.steps = false)
+
+/-- Whether the host functions of a program have the form of one and no
+statement starts one: such a body has no node, since a host module has no
+implementation record, declares a result type, since the host produces a
+value for every call that completes [HOST-2], and has a row whose `writes`
+entries name places apart from each other (`writesUncovered`), so that the
+order in which the host writes them does not matter. [WAIT-3] admits a start of a
+host function that does not wait and takes values alone; the machine has no
+step that starts one, so this refuses it (#1896). -/
+def hostsFormed (prog : OwnProgram Ty) : Bool :=
+  prog.all fun b =>
+    (b.host.isNone || (b.nodes.isEmpty && (b.result.isSome && writesUncovered b.row))) &&
+      b.nodes.all fun node => node.evs.all fun
+        | .start f _ _ => (prog[f]?).all fun cb => cb.host.isNone
+        | _ => true
+
 /-- Whether a program has the form part L2's construct table gives it: every
 reached node is formed (`programNodesFormed`), every edge of every body is the
 structural graph's (`Body.edgesFormed`), its scopes agree where its edges meet
 (`scopesClosed`), and every result a control writes lands on a place that owns
 nothing (`resultsLandDead`); its rows name only reference parameters
-(`rowsOnRefParams`), the form chapter 6 gives a row; and its atomic statements
-are formed (`Body.atomicsFormed`). -/
+(`rowsOnRefParams`), the form chapter 6 gives a row; its atomic statements
+are formed (`Body.atomicsFormed`); and so are its host functions
+(`hostsFormed`). -/
 def programFormed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   programNodesFormed tc pr prog && prog.all (·.edgesFormed) && scopesClosed tc pr prog &&
-    resultsLandDead tc pr prog && (rowsOnRefParams prog && prog.all (·.atomicsFormed))
+    resultsLandDead tc pr prog && (rowsOnRefParams prog && (prog.all (·.atomicsFormed) && hostsFormed prog))
 
 /-- The entries of callee `cb`'s effect row at a call whose arguments `args`
 are its parameters from `off` on: each with its argument's position, its
@@ -1853,6 +1876,11 @@ def StartWalkAgrees {P : Type} (tc : TypeCells Ty) (prog : OwnProgram Ty)
       walk = startResultWalk tc prog[fn]? dest.isSome
   | _ => True
 
+/-- Whether function `f` is the host function a host call names, which waits
+or not as the call does [HOST-2, WAIT-2]. -/
+def hostCallee (prog : OwnProgram Ty) (f : Nat) (name : String) (waits : Bool) : Bool :=
+  (prog[f]?).any fun cb => cb.host == some ⟨name, waits⟩
+
 /-- The control a node's events end with, going on at a successor of the
 node or at the loop head its backedge returns to; a call binds the names
 `Body.boundNames` gives, and a return carries a value exactly where its
@@ -1863,10 +1891,21 @@ whose result goes to a binding, joins there [WAIT-3]. A further handle names
 the object the handle it reads names, and writes the handle to its binding
 [EXEC-2]. An atomic statement begins on the object the handle it reads names,
 with its binding holding the reference to that object's whole state, the path
-the binding names [SHARE-2]; and its end completes it [SHARE-3]. Each control
-but a scope exit and a `goto` names the last event it ends; those two go on
-only after an event that goes on (`Ev.goesOn`), and a `goto` only where no
-binding leaves scope, so a step cannot leave out the start, join, call,
+the binding names [SHARE-2]; and its end completes it [SHARE-3]. A host call
+ends a call or an update of a host function of its name that waits or not as
+the call does (`hostCallee`), and writes its outcome to the call's binding or
+to the update's target, as a call's return does [HOST-2, OP-12]; what it
+passes and the places the host writes are `callArgsMatch`'s. The host makes an
+outcome for every call that completes, so a call with no binding is refused.
+An input goes to its event's binding [EXEC-7]. A host call that ends the
+execution ends a call of a host function of its name that waits [HOST-2], and
+names the call's binding, if any, though nothing is written there: the program
+goes on to use that binding, and only this execution stops before it. An end
+at an update is refused: an update's callee takes the target's value first
+[OP-12], and `exit_now`, the one function that ends the execution (appendix
+B), a reference. Each control but a scope
+exit and a `goto` names the last event it ends; those two go on only after an
+event that goes on (`Ev.goesOn`), and a `goto` only where no binding leaves scope, so a step cannot leave out the start, join, call,
 return, creation, further handle or atomic begin or end its node ends with,
 or the end of a scope. -/
 def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
@@ -1943,6 +1982,25 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (no
     rels.isEmpty &&
     (match evs.getLast? with
      | some (.atomicEnd _) => next n
+     | _ => false)
+  | .input dest n =>
+    rels.isEmpty &&
+    (match evs.getLast? with
+     | some (.input x _) => dest == Place.binding act x && next n
+     | _ => false)
+  | .endExecution name _ _ dest =>
+    rels.isEmpty &&
+    (match evs.getLast? with
+     | some (.call f _ _ d false) => hostCallee prog f name true && dest == d.map (Place.binding act)
+     | _ => false)
+  | .host name _ waits dest _ n =>
+    rels.isEmpty &&
+    (match evs.getLast? with
+     | some (.call f _ _ (some x) false) =>
+       hostCallee prog f name waits && dest == Place.binding act x && next n
+     | some (.update p f _ _) =>
+       hostCallee prog f name waits && next n &&
+         (resolve (stateBeforeLast c st0 evs) p).any fun l => concretizesB c.tc val store act l dest
      | _ => false)
   | .goto n =>
     rels.isEmpty &&
@@ -2782,14 +2840,19 @@ range base and key sets. -/
 def Held.sameRef (a b : Held) : Bool :=
   a.selectors == b.selectors && a.targets.isSome && a.targets == b.targets && a.base == b.base
 
-/-- Whether the values a call binds past its callee `cb`'s parameters are,
-in order, the references its reference parameters take: each one's entry
-target (`Body.boundNames`). -/
-def entryArgsMatch (cb : Body Ty) (args : List (String × Held)) : Bool :=
+/-- Whether the values bound past the parameters of `cb` are, in order, the
+references its reference parameters take: each one's entry target
+(`Body.boundNames`). -/
+def entriesPaired (cb : Body Ty) (args : List (String × Held)) : Bool :=
   let n := cb.params.length
   let want := (cb.params.zip (args.take n)).filterMap fun (p, (_, h)) => if p.2.2 == .ref then some h else none
   let got := (args.drop n).map (·.2)
   got.length == want.length && (got.zip want).all fun (a, b) => a.sameRef b
+
+/-- Whether a call binds its callee `cb`'s entry targets (`entriesPaired`). A
+host function has no body that binds them, so no such call calls one. -/
+def entryArgsMatch (cb : Body Ty) (args : List (String × Held)) : Bool :=
+  cb.host.isNone && entriesPaired cb args
 
 /-- The value taken at the marked access, even when the row changed
 the target earlier. A consuming update passes exactly that value [OP-12]. -/
@@ -2819,16 +2882,119 @@ def updateMatches (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (
         | _, _ => false
   | _ => false
 
+/-- What a row step selects from a selection: a part of one place. A row
+step projects nothing from elements. -/
+def rowSel (o : Option Sel) (s : RowStep) : Option Sel :=
+  match o with
+  | some (.one q) => some (.one (q.below [s.part]))
+  | _ => none
+
+/-- What a row path's steps select from a selection. -/
+def rowSels (steps : List RowStep) (o : Option Sel) : Option Sel := steps.foldl rowSel o
+
+/-- The storage selected by an effect path [EFF-1]. The empty path
+keeps all the elements of a range in order. Its captured length is
+not stored inside any element. -/
+def heldRowPlaces (path : RowPath) (held : Option Held) : List Place :=
+  ((rowSels path.steps (held.bind Held.sel?)).map Sel.places).getD []
+
+/-- The values a host call passes, one for each argument of its event in
+order: an owned argument's is the next one the control carries, and a
+reference argument's is the reference its place forms in the store the row
+leaves, as an ordinary call's is. The control carries no reference
+(`Control.host`), since a host function has no activation to bind one in. -/
+def hostArgs (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) :
+    List (Arg Ty) → List Owned → Option (List Held)
+  | [], [] => some []
+  | .own _ :: as, v :: vs => (hostArgs c val store act as vs).map (Held.owned v :: ·)
+  | .ref p :: as, vs =>
+    match resolveFormation c val store act [] p, hostArgs c val store act as vs with
+    | some z, some hs => some (z.capture (pathSelectors store act (fun _ => none) p) :: hs)
+    | _, _ => none
+  | _, _ => none
+
+/-- The places the host writes at a call of host function `cb` that passes
+`hs`, each with the type of what it takes: for each `writes` entry of its
+effect row, in order, what the entry selects below the reference its parameter
+is passed, a range's elements one by one [EFF-1, HOST-2]. -/
+def hostWriteTargets (tc : TypeCells Ty) (cb : Body Ty) (hs : List Held) : List (Place × Option Ty) :=
+  cb.row.flatMap fun e =>
+    if e.cat == .writes then
+      let held := (cb.params.findIdx? (·.1 == e.path.param)).bind (hs[·]?)
+      let ty := match held with
+        | some (.range ..) => (cb.placeTy tc e.path.place).bind tc.rangeElem?
+        | _ => cb.placeTy tc e.path.place
+      (heldRowPlaces e.path held).map (·, ty)
+    else []
+
+/-- The values a host call's last event `e` passes to its host function: a
+call's arguments (`hostArgs`), or an update's target's value and its other
+arguments [OP-12]. -/
+def hostPassed (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (e : Ev Ty)
+    (args : List Owned) : Option (List Held) :=
+  match e, args with
+  | .call _ eargs _ _ _, args => hostArgs c val store act eargs args
+  | .update _ _ eargs _, v :: args => (hostArgs c val store act eargs args).map (Held.owned v :: ·)
+  | _, _ => none
+
+/-- Whether a value a place holds, or one the host or the
+execution's inputs give, is owned and of type `t`'s shape. -/
+def ownedFits (tc : TypeCells Ty) (t : Ty) : Held → Bool
+  | .owned v => fitsTy tc t v
+  | _ => false
+
+/-- Whether each place function `cb`'s row lets the host write below a
+reference that `held` passes is, in `store`, a place of the type the row's
+entry names. An entry may pass through a payload, whose field a value of
+another variant does not have, or has at another type, and the address alone
+does not say which it is; a value of the entry's type written there would then
+be of the wrong type for its place [EFF-1, STATE-2]. A length or another
+measure is no place of the store, so an entry that writes one has none. The
+declared type of a parameter passed a range has parts, its elements [TYPE-12],
+which the type table alone does not say. -/
+def hostWritesTyped (tc : TypeCells Ty) (cb : Body Ty) (store : Store) (held : List Held) : Bool :=
+  cb.row.all fun e =>
+    e.cat != .writes ||
+      match (cb.params.findIdx? (·.1 == e.path.param)).bind (held[·]?) with
+      | some (.ref r _) => (cb.decl? e.path.param).any fun (t, _) =>
+          RowEdit.route tc store r t e.path.below == cb.placeTy tc e.path.place
+      | some (.range ..) => !e.path.steps.isEmpty || cb.structural tc e.path.place
+      | _ => true
+
+/-- Whether a host call of function `f` that passes `passed` writes the places
+`writes`, those its row's `writes` entries select, in their order
+(`hostWriteTargets`), and each holds, in the store `store` the row leaves, an
+owned value of the type of what it takes: the host writes over a value, never
+over a reference or a place that holds none [HOST-2]. No two of them overlap,
+so the order of the writes does not matter: two entries of one parameter name
+places apart [EFF-1], and a written entry is apart from every other
+parameter's [EFF-5]. Each is a place of the type its entry names
+(`hostWritesTyped`). -/
+def hostWritesMatch (tc : TypeCells Ty) (prog : OwnProgram Ty) (store : Store) (f : Nat) (passed : List Held)
+    (writes : List Place) : Bool :=
+  match prog[f]? with
+  | some cb =>
+    writes == (hostWriteTargets tc cb passed).map (·.1) &&
+      ((hostWriteTargets tc cb passed).all fun (q, t) => t.any fun t => (store.get? q).any (ownedFits tc t)) &&
+      placesApart writes && hostWritesTyped tc cb store passed
+  | none => false
+
 /-- Whether a call or update that resumes enters its callee and
 the arguments it passes are its event's
 (`argsMatch`), an update's first being its target's owned value, of the
 callee's first parameter's type's shape, and each reference parameter's entry
 target is the reference it takes (`entryArgsMatch`); and whether a starting
 call passes the strand it starts an owned value of each parameter's type's
-shape, one for each, every parameter being a value parameter [WAIT-3]. Any
-other control passes nothing; that a step's control is the one its node's
-last event gives, a call's included, is `controlMatches`'s. An update saves
-exactly the place selected at the call (`updateMatches`) [OP-12].
+shape, one for each, every parameter being a value parameter [WAIT-3]; and
+whether a host call passes its event's arguments (`hostPassed`) under the
+same judgment, an update's first its target's value, and names the places its
+row lets the host write, each of which holds a value of its type
+(`hostWritesMatch`) [HOST-2]. A host call that ends
+the execution writes nothing. Any other control passes nothing; that a step's
+control is the one its node's last event gives, a call's included, is
+`controlMatches`'s. An update saves
+exactly the place selected at the call (`updateMatches`), and its callee takes
+the target's value as its first, value parameter [OP-12].
 Different variants can share a field number, so check each newly selected
 payload's tag in the same store, where the enclosing enum remains present
 even after a take [STATE-2]. -/
@@ -2854,6 +3020,20 @@ def callArgsMatch {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuatio
   | .call .., _ => false
   | .start _ args _ _ _, some (.start f eargs _) =>
     argsMatch c val store act sa (paramTys prog f) (eargs.map Arg.own) (args.map (·.2))
+  | .endExecution _ args _ _, some (.call f eargs _ _ false) =>
+    (hostArgs c val store act eargs args).any fun hs => argsMatch c val store act sa (paramTys prog f) eargs hs
+  | .host _ args _ _ writes _, some (.call f eargs _ _ false) =>
+    (hostArgs c val store act eargs args).any fun hs =>
+      argsMatch c val store act sa (paramTys prog f) eargs hs && hostWritesMatch c.tc prog store f hs writes
+  | .host _ args _ dest writes _, some (.update p f eargs _) =>
+    (match paramTys prog f, args with
+     | t :: ts, v :: args =>
+       fitsTy c.tc t v && updateMatches c val store act st0 sa evs rows p [dest] v &&
+         (hostArgs c val store act eargs args).any fun hs =>
+           argsMatch c val store act sa ts eargs hs && hostWritesMatch c.tc prog store f (.owned v :: hs) writes
+     | _, _ => false) &&
+      (variantsProved (fun q => q.holds c.tc val store act) p &&
+        (prog[f]?).any fun cb => (cb.params[0]?).any (·.2.2 == .own))
   | _, _ => true
 
 /-- Whether, after a step whose node ends with a self transfer, each reference
@@ -2871,15 +3051,22 @@ def entryHeld (c : Ctx Ty) (store : Store) (act : ActId) (evs : List (Ev Ty)) : 
 
 /-- The places a step's control leaves to be written by a later step: a
 call's destinations, which its callee's return writes, an update's target,
-which holds the target's value only once the update commits, a creation's
-or a further handle's binding, which the step's control writes after its row
-[EXEC-2], and the binding of a join of one strand, which the join's step
-writes [WAIT-3]. -/
+which holds the target's value only once the update commits, where the
+outcome of a host call goes, at either [HOST-2], a creation's or a further
+handle's binding, which the step's control writes after its row [EXEC-2], the binding of an input, which its step writes after the row
+[EXEC-7], and the binding of a join of one strand, which the join's step
+writes [WAIT-3]. The binding of a host call that ends the execution is one
+too: the state after its node has the binding live, and it holds no value,
+since no step follows [HOST-2]. The places a host call lets the host write are none of them:
+they hold their old values until it does. -/
 def Control.pendingDest {P : Type} : Control P → List Place
   | .call _ _ dests _ => dests
   | .create _ _ _ dest _ => [dest]
   | .share _ dest _ => [dest]
   | .joinOne dest _ => [dest]
+  | .input dest _ => [dest]
+  | .host _ _ _ dest _ _ => [dest]
+  | .endExecution _ _ _ dest => dest.toList
   | _ => []
 
 /-- Whether the place `q` holds an owned value of type `t`'s shape, but at
@@ -3062,7 +3249,8 @@ def pendingFit (c : Ctx Ty) (store : Store) (st : AState Ty) (es : List (Ev Ty))
       | some (.owned v) => fitsTy c.tc t v
       | _ => false
   match es.getLast? with
-  | some (.call _ _ _ (some x) false) | some (.share x _ _) | some (.handle x _) | some (.joinOne x) =>
+  | some (.call _ _ _ (some x) false) | some (.share x _ _) | some (.handle x _) | some (.joinOne x)
+  | some (.input x _) =>
     !(stateBeforeLast c st es).live.contains x || (c.body.decl? x).any fun d => fit d.1
   | some (.update p ..) => targetConsumed c p || (c.body.placeTy c.tc p).any fit
   | _ => true
@@ -3104,7 +3292,8 @@ def openStateFit {P : Type} (c : Ctx Ty) (entry after : Store) (act : ActId)
     match c.body.decl? x, boundState entry act x with
     | some (t, .ref), some q =>
       let holes := match node.evs.getLast?, ctl with
-        | some (.update p ..), .call _ _ [d] _ => if targetConsumed c p then [d] else []
+        | some (.update p ..), .call _ _ [d] _ | some (.update p ..), .host _ _ _ d _ _ =>
+          if targetConsumed c p then [d] else []
         | _, _ => []
       holdsFitExcept c.tc after t q holes
     | _, _ => false
@@ -3257,7 +3446,7 @@ def evWrites (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → Op
   | .selectRef _ _ bs => bs.map fun _ => .reference .bound
   | .atomicBegin _ _ _ => [.reference .bound]
   | .update _ _ _ _ | .read _ | .test _ _ | .branch _ | .ret _ _ | .storeRef _ _ | .share _ _ _
-  | .scopeExit _ | .start _ _ _ | .join | .joinOne _ | .handle _ _ | .atomicEnd _ => []
+  | .scopeExit _ | .start _ _ _ | .join | .joinOne _ | .input _ _ | .handle _ _ | .atomicEnd _ => []
 
 /-- Whether each writing access among `sas`, the first at index `n` of the
 row, left what its entry of `ws` says, with one entry for each. -/
@@ -3574,6 +3763,49 @@ def CreationsWalkTheirType {C P : Type} [Code C P] (c : C) (env : Env) (tc : Typ
       nodeOf f.point = some (fn, j) ∧ prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
       node.evs.getLast? = some (.share x src t) ∧ w = releaseWalk tc t
 
+/-- Whether what the environment gives the control a node ends with is of its
+declared type's shape: the value of the next input of the frame's context is
+of the type of the input's binding [EXEC-7]; and the outcome of the context's
+next host call is of the host function's result type, and each value the host
+writes is of the type of the place it goes to (`hostWriteTargets`) [HOST-2].
+The host may give fewer values than places. -/
+def controlValuesFit {P : Type} (env : Env) (c : Ctx Ty) (val : Valuation) (prog : OwnProgram Ty)
+    (node : Node Ty) (store : Store) (m : Machine P) (f : Frame P) : Control P → Bool
+  | .input _ _ =>
+    match node.evs.getLast? with
+    | some (.input _ t) => ownedFits c.tc t (env.inputs.inputValue f.origin (m.counts f.origin).inputs)
+    | _ => true
+  | .host _ args _ _ _ _ =>
+    let k := (m.counts f.origin).hostCalls
+    match node.evs.getLast? with
+    | some e =>
+      match e.callee.bind (fun x => prog[x.1]?), hostPassed c val store f.act e args with
+      | some cb, some hs =>
+        cb.result.any (ownedFits c.tc · (env.inputs.hostOutcome f.origin k)) &&
+          ((hostWriteTargets c.tc cb hs).zip (env.inputs.hostWrites f.origin k)).all fun ((_, t), v) =>
+            t.any (ownedFits c.tc · v)
+      | _, _ => true
+    | none => true
+  | _ => true
+
+/-- Every value the environment gives a step of an execution is owned and of
+its declared type's shape (`controlValuesFit`). The row's own checks
+(`stepRealizes`) read no environment, so this is a premise beside them. It
+follows from what the host and the inputs of an execution promise
+(`HostMeets`, `Safety.lean`), which #1225 derives it from. That a value holds
+no handle to a program's object is no part of it: a handle's type asks for a
+handle. -/
+def HostValuesFit {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
+    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+    (val : Machine P → Frame P → Valuation) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
+    (ctl : Control P) (fn j : Nat) (b : Body Ty) (node : Node Ty),
+    RunningFrame c env m s st f → st.completed = false →
+    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
+    nodeOf f.point = some (fn, j) → prog[fn]? = some b → b.nodes[j]? = some node →
+    controlValuesFit env { tc, pr := pr fn, body := b, node := j, counted := countedAt b j }
+      (val m f) prog node store m f ctl = true
+
 /-- A creation that actually ran in this environment, identified by the
 origin and its count before the step [EXEC-2]. The continuation rules out
 creations on a branch that cannot lead to the machine in question. -/
@@ -3708,13 +3940,15 @@ before and after the step keeps the value of every symbol. A captured symbol
 keeps the value its formation read [REF-1], and a step may give a symbol no
 valid reference names a new value, as one formation of a loop's body does in
 each iteration; a loop head's identities take the values of what the
-variables the loop may rebind hold on each arrival (`reboundAt`). It holds
-where the code gives each formation its own symbols. -/
+variables the loop may rebind hold on each arrival (`reboundAt`). The host's
+production of an outcome is such a step too: it forms no reference, so it owes
+what another strand's step does. It holds where the code gives each formation
+its own symbols. -/
 def CapturesKept {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) : Prop :=
-  ∀ (m m' : Machine P) (s t t' : StrandId) (st st' : Strand P) (g g' : Frame P),
-    Reaches c env (Machine.start c) m → stepBy c env m s = some m' →
+  ∀ (m m' : Machine P) (src : StepSource) (t t' : StrandId) (st st' : Strand P) (g g' : Frame P),
+    Reaches c env (Machine.start c) m → src ≠ .terminate → stepAt c env m src = some m' →
     m.strand? t = some st → g ∈ st.frames → m'.strand? t' = some st' → g'.act = g.act →
     (∀ rest, st'.frames = g' :: rest → ∀ fn j b a, nodeOf g'.point = some (fn, j) → prog[fn]? = some b →
       (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a) →
@@ -3957,7 +4191,9 @@ joins every strand its frame started, joins none a binding statement started
 covering comparison in that frame, or pairs a reference parameter with a
 state the function opens (`apartGround`), in addition to the
 answer itself holding by `ProvesHolds`. Every creation carries its type's walk
-(`CreationsWalkTheirType`). Each begin agrees with its recorded creation,
+(`CreationsWalkTheirType`), and every value the environment gives a step is
+of its declared type's shape (`HostValuesFit`). Each begin agrees with its
+recorded creation,
 each guard sees a complete state (`SharedStates`), each step carries the frames' captured symbols
 as `CapturesKept` requires, and the type cells it is judged under are lawful
 (`LawfulCells`). The valuation is given with the
@@ -3982,8 +4218,8 @@ def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells 
       joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
       ∀ p q, pr fn j (.apart p q) = true → ∃ b, prog[fn]? = some b ∧
         apartGround tc (pr fn j) b (val m f) m.store f.act p q = true) ∧
-  (CreationsWalkTheirType c env tc prog nodeOf ∧ SharedStates c env tc prog nodeOf) ∧
-    CapturesKept c env tc pr prog nodeOf val ∧ LawfulCells tc
+  ((CreationsWalkTheirType c env tc prog nodeOf ∧ HostValuesFit c env tc pr prog nodeOf val) ∧
+    SharedStates c env tc prog nodeOf) ∧ CapturesKept c env tc pr prog nodeOf val ∧ LawfulCells tc
 
 /-- The state's facts are true where they are proved: every question the
 derivation answers yes at a frame's node holds in the machine's store, under

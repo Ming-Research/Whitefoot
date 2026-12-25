@@ -300,7 +300,7 @@ private theorem binder_param {fn : Nat} {b : Body Ty} (reach : R.Reached m) (bod
     {x : String} (hx : x ∈ b.atomicBinders) {t : Ty} (par : (x, t, BindMode.ref) ∈ b.params) : False := by
   have form := reach.1.2.1
   simp only [programFormed, Bool.and_eq_true] at form
-  have shape := List.all_eq_true.mp form.2.2 b (List.mem_of_getElem? body)
+  have shape := List.all_eq_true.mp form.2.2.1 b (List.mem_of_getElem? body)
   simp only [Body.atomicsFormed, Bool.and_eq_true] at shape
   have apart := List.all_eq_true.mp shape.1.1.1.2 x hx
   have any : b.params.any (·.1 == x) = true := List.any_eq_true.mpr ⟨_, par, by simp⟩
@@ -533,7 +533,10 @@ theorem frameStateOrigins_of_landing : StateOriginsLanding → FrameStateOrigins
       · obtain ⟨_, k⟩ := ready.2.1.mem f (List.mem_cons_of_mem _ below)
         exact originsAt_of_trackedAt (tracked_reheld
           (closed f (List.mem_cons_of_mem _ below) fn j b · pt hb) (k fn j b a pt hb ha))
-  | host => simp only [mode] at ready
+  | host k' dest writes p produced =>
+    simp only [mode] at ready
+    obtain ⟨_, k⟩ := ready.2.mem f hf
+    exact originsAt_of_trackedAt (k fn j b a pt hb ha)
 
 /-- Block L4 (#1642): the origins of the states every frame uses, from the
 step of one row (#1641). -/

@@ -1060,6 +1060,9 @@ theorem shaped_end (split : d.node.evs = pre) (cut : d.boundary pre s prior) : B
     · rename_i hc
       rw [hc]
       exact mem_of_guard hz
+    · rename_i hc
+      rw [hc]
+      exact mem_of_guard hz
     · cases hz
 
 /-- The first boundary is the row's start. -/

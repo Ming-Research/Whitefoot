@@ -89,7 +89,7 @@ private theorem Realized.StepFrom.callResultTyped {fn j fa : Nat} {b cb : Body T
 /-- The last boundary is the store returned by the row, including
 the records of the final access. Its surviving holders therefore have
 the physical types of their declarations in that store. -/
-private theorem RowContext.qualifiedAfter (d : RowContext C P Ty) :
+theorem RowContext.qualifiedAfter (d : RowContext C P Ty) :
     ∀ y ∈ d.output.holders, y.invalid = none →
       ∀ v, d.store.root? (.binding d.f.act y.name) = some v →
         v.qualified d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b y = true := by
@@ -146,7 +146,7 @@ private theorem clearOfComparison {x : Held} {left right : Sel} {dest : Place}
 /-- A holder surviving an update still holds the selection used for
 its comparison before the event. The accesses between these two
 stores read or clear places and cannot install a different reference. -/
-private theorem RowContext.updateClear (d : RowContext C P Ty)
+theorem RowContext.updateClear (d : RowContext C P Ty)
     {p : RPlace Ty} {fa : Nat} {actuals : List (Arg Ty)} {writes : List (RPlace Ty)}
     {dest : Place} {old : Owned} {t : Ty}
     (last : d.node.evs.getLast? = some (.update p fa actuals writes))
@@ -459,12 +459,9 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
     bind outside (CheckedCall.entryApart (d := ctx) call he hc hcb sub bind)
   obtain ⟨_, hst, _, pushed⟩ := h.callControl hp hm hs hr
   obtain ⟨_, hlt⟩ := h.rowBound hp hm hs hr
-  have params := (h.1.comparedRows hb hn ha he hcb sub).1
   have waits := h.waitsForCall hp hm hs hr hfn hb hn ha ho hk hed hu he hc hcb
     (hlt f (by rw [hs]; exact List.mem_cons_self)) hen
-    (fun u => updateEntryApart C P Ty R u) hst pushed rfl sub bind params call tr hag
-    (h.callProtect hp hm hs hr hfn hb hn ha ho he hc hcb) (h.callKeys hp hm hs hr hfn hb hn ha ho he hc hcb call)
-    (h.liveBeforeLast hb hn ha)
+    (fun u => updateEntryApart C P Ty R u) hst pushed sub bind call tr
   have pending := h.pendingCall hp hm hs hr hfn hb hn hed he hk hu ho hcb hen ctrl
     ctx.qualifiedAfter hag
   exact h.callBelow hw others edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hcb names hag head waits pending
@@ -571,12 +568,9 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
   have head := h.calleeFrame hp hm hs hr (h.callEnded hp hm hs hr) hfn hk hen hcb names hag values
     bind outside (CheckedCall.entryApart (d := ctx) call he hc hcb sub bind)
   obtain ⟨_, hlt⟩ := h.rowBound hp hm hs hr
-  have params := (h.1.comparedRows hb hn ha he hcb sub).1
   have waits := h.waitsForCall hp hm hs hr hfn hb hn ha ho hk hed hu he hc hcb
     (hlt f (by rw [hs]; exact List.mem_cons_self)) hen
-    (fun u => updateEntryApart C P Ty R u) hst pushed rfl sub bind params call tr hag
-    (h.callProtect hp hm hs hr hfn hb hn ha ho he hc hcb) (h.callKeys hp hm hs hr hfn hb hn ha ho he hc hcb call)
-    (h.liveBeforeLast hb hn ha)
+    (fun u => updateEntryApart C P Ty R u) hst pushed sub bind call tr
   have addr : RowEdit.addressTy R.tc store (R.rootTy st.frames store) dest = some t :=
     CallFill.address_of_typed nc (Bool.and_eq_true_iff.mp position).1
   have clear := ctx.updateClear he rfl ok type addr pend sel matched

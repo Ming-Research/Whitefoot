@@ -54,7 +54,8 @@ theorem atomicEnd_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgre
     refine allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
       (fun _ t x old new => none_started h eq strands rfl t x old new)
     have owes : pendingPlaces (ps ++ d.st.pending) = [] := by rw [pend, List.append_nil, none]
-    show d.R.StackAgrees m' (pendingPlaces (ps ++ d.st.pending)) _
+    refine stack_quiet (Strand.awaited_run d.running.2.2.2.2.1) ?_
+    show d.R.StackAgrees m' [] (pendingPlaces (ps ++ d.st.pending)) _
     rw [owes]
     refine advance d h frames (cs := d.f.children) goes.1 (acting_found h eq strands rfl) rfl ?_ ?_
     · rw [store]
@@ -88,8 +89,8 @@ theorem join_agrees (others : OtherStrandsAgree) (h : d.R.StepFrom d.m d.strand 
     {e : Ev Ty} (last : d.node.evs.getLast? = some e) (join : e = .join ∨ ∃ x, e = .joinOne x)
     {mode : Mode P} {cs : List StrandId} {eff : List Effect}
     (eq : m' = commit ((rowMachine d).setStrand
-      { d.st with steps := d.st.steps + 1, mode, frames := { d.f with children := cs } :: callers }) eff) :
-    d.R.AllAgree m' := by
+      { d.st with steps := d.st.steps + 1, mode, frames := { d.f with children := cs } :: callers }) eff)
+    (quiet : ({ d.st with mode } : Strand P).awaited = []) : d.R.AllAgree m' := by
   have pend := d.running.2.2.2.1
   obtain ⟨same, silent⟩ := join_silent d last join
   have strands := Machine.afterRow_strands d.m d.strand d.store d.events
@@ -110,7 +111,8 @@ theorem join_agrees (others : OtherStrandsAgree) (h : d.R.StepFrom d.m d.strand 
     simp
   refine allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
     (fun _ t x old new => none_started h eq strands rfl t x old new)
-  show d.R.StackAgrees m' (pendingPlaces d.st.pending) _
+  refine stack_quiet quiet ?_
+  show d.R.StackAgrees m' [] (pendingPlaces d.st.pending) _
   rw [pend]
   refine stay d h frames (cs := cs) (acting_found h eq strands rfl) rfl ?_ ?_
   · rw [store, trace]
@@ -203,7 +205,8 @@ theorem atomicBegin_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAg
       exact ext.trace ((Machine.afterRow_record _ _ _ _).trans h.2.1.1)
     refine allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
       (fun _ t x old new => none_started h eq strands rfl t x old new)
-    show d.R.StackAgrees m' (pendingPlaces d.st.pending) _
+    refine stack_quiet rfl ?_
+    show d.R.StackAgrees m' [] (pendingPlaces d.st.pending) _
     have settled : pendingPlaces d.st.pending = [] := by rw [pend]; rfl
     rw [settled]
     refine stay d h frames (cs := d.f.children) (acting_found h eq strands rfl) rfl ?_ ?_
@@ -239,14 +242,14 @@ theorem joinStepAgrees_of_obligations (others : OtherStrandsAgree) : JoinStepAgr
     obtain ⟨m2, e, control, eq⟩ := rowStep_of_stepFrom h pend d.running.2.2.2.2.1 frames res
     simp only [applyControl] at control
     cases control
-    exact join_agrees d others h frames waits (Strands.controlMatches_join matched) (.inl rfl) eq
+    exact join_agrees d others h frames waits (Strands.controlMatches_join matched) (.inl rfl) eq rfl
   · rw [ctl] at res matched
     obtain ⟨m2, e, control, eq⟩ := rowStep_of_stepFrom h pend d.running.2.2.2.2.1 frames res
     obtain ⟨x, last, _⟩ := Strands.controlMatches_joinOne matched
     simp only [applyControl] at control
     split at control
     · cases control
-      exact join_agrees d others h frames waits last (.inr ⟨x, rfl⟩) eq
+      exact join_agrees d others h frames waits last (.inr ⟨x, rfl⟩) eq rfl
     · cases control
 
 /-- `AtomicBeginStepAgrees`, from what #1514 proves. -/

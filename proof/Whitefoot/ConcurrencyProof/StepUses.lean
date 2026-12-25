@@ -456,7 +456,7 @@ theorem controls {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P} {ca
       cases ok
       exact ((write h idle put).counts _ _).set _
     · contradiction
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at ok
     split at ok
     · contradiction

@@ -245,6 +245,13 @@ private theorem Dead.control (hD : ∀ y : Machine P, y.objects = n.objects → 
       exact QueueEnded.append
         (QueueEnded.of_entries (hD y rfl) (OtherStep.complete_ended he).2) base
     · cases hc
+  case input => rw [ctlInput_strands hc]; apply h.empty; exact empty
+  case host =>
+    obtain ⟨_, same, _⟩ := ctlHost_strands hc
+    rw [same]
+    apply h.empty
+    exact empty
+  case endExecution => rw [ctlEnd_strands hc]; exact h
   all_goals simp [Control.realizable, Control.concurrent] at ok
 
 variable [Code C P]
@@ -267,7 +274,8 @@ private theorem Dead.strand [DecidableEq Ty] {R : Realized C P Ty} (h : Dead D m
       (st := { st with steps := st.steps + 1, pending := ps }) hp hD h old.tail step
   | nil =>
     rcases shape.mode with mode | ⟨g, rest, ids, next, hfr, mode, _⟩ |
-        ⟨g, rest, o, hd, seen, next, hfr, mode, _, _⟩
+        ⟨g, rest, o, hd, seen, next, hfr, mode, _, _⟩ |
+        ⟨g, rest, k, dest, writes, produced, hfr, mode⟩
     · rw [stepStrand_row hend hs hc hex hp mode] at step
       unfold rowStep at step
       have hr : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
@@ -318,6 +326,9 @@ private theorem Dead.strand [DecidableEq Ty] {R : Realized C P Ty} (h : Dead D m
            simp only [setStrand_strands, Machine.emit_strands]
            apply h.empty
            simp [Strand.goto, hfr])
+    · rw [resumed_strands hend hs hc hex hp hfr mode step]
+      apply h.empty
+      exact hp
 
 /-- The release of the root of an object that a strand's queue holds, at a
 machine an execution reaches, is of one whose life has ended. -/
@@ -345,7 +356,12 @@ theorem pendingObjectsEnded [DecidableEq Ty] {R : Realized C P Ty} {m : Machine 
     rw [← hz]
     exact hb
   cases src with
-  | host => exact (StrandsShape.no_production (reached_strands reach.1 path) step).elim
+  | host =>
+    obtain ⟨_, _, _, _, _, _, _, mem, _, _, mode, same⟩ := HostCalls.produced_strands step
+    have idle := HostCalls.idle reach.1 path mem ⟨_, _, _, _, _, mode⟩
+    unfold PendingObjectsEnded
+    rw [same]
+    exact Dead.empty lifted idle
   | terminate =>
     obtain ⟨_, _, _, same, _⟩ := stepAt_terminate step
     unfold PendingObjectsEnded

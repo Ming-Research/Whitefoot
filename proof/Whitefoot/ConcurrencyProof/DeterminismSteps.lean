@@ -304,7 +304,7 @@ theorem ending_strand [Code C P] {c : C} {env : Env} (step : stepAt c env m (.st
       show m.hostDone < n'.hostDone + es.count .host
       rw [e, List.count_append, List.count_cons_self]
       omega
-    rcases kind with ⟨hs, hc, results, rfl⟩ | ⟨fn, args, status, rfl⟩
+    rcases kind with ⟨hs, hc, results, rfl⟩ | ⟨fn, args, status, dest, rfl⟩
     · subst hc
       simp only [applyControl] at row
       split at row

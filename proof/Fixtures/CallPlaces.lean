@@ -344,7 +344,7 @@ example : RealizesCalls loopCode envL progL realL := by
       RowEnds.read _ _ fun _ => RowEnds.read _ _ fun _ => RowEnds.write _ _ _ (RowEnds.write _ _ _
         (RowEnds.finish _ (by exact trivial))))
   · exact dest_site fnL_main rfl (dest_rows fun _ _ =>
-      RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial))
+      RowEnds.read _ _ fun _ => RowEnds.finish _ dest_end)
 
 /-! ## An update call through a reference parameter [OP-12]
 
@@ -474,7 +474,7 @@ example : DestinationsRealized updCode {} progU realU := by
       obtain rfl := exec_finish hx
       exact And.intro (resultsTo_nil fun _ hd => by cases hd) (upd_arg m fr)
   · exact dest_site fnU_main rfl (dest_rows fun _ _ =>
-      RowEnds.read _ _ fun _ => RowEnds.finish _ (by exact trivial))
+      RowEnds.read _ _ fun _ => RowEnds.finish _ dest_end)
   · exact dest_site fnU_upd rfl fun m _ st fr _ _ _ hrun hx => by
       have hred : st.reach.redirect = [] :=
         noCopies_of_run (n := 16) (by decide +kernel) (by decide +kernel) hrun.1 hrun.2.2.1

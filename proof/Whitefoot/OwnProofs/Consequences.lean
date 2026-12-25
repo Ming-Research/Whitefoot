@@ -153,9 +153,9 @@ theorem frameAgrees_running (hF : FramesAgree) {R : Realized C P Ty} {m : Machin
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
   obtain ⟨hp, ⟨s, hrun⟩, hnode⟩ := hr
   obtain ⟨_, hstacks⟩ := hF C P Ty R m hp
-  obtain ⟨_, hend, hs, hpend, _, rest, hfr⟩ := hrun
+  obtain ⟨_, hend, hs, hpend, hmode, rest, hfr⟩ := hrun
   have hstack := hstacks hend s st hs
-  rw [hpend, hfr] at hstack
+  rw [Strand.awaited_run hmode, hpend, hfr] at hstack
   rw [hfr]
   simp only [Realized.StackAgrees, pendingPlaces, List.filterMap_nil] at hstack
   obtain ⟨⟨fn', j', b', a', hn', hb', ha', hag⟩, _⟩ := hstack

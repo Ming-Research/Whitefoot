@@ -5,6 +5,7 @@ import Whitefoot.OwnProofs.ExitBinderSet
 import Whitefoot.OwnProofs.ExitDests
 import Whitefoot.OwnProofs.ExitScopeOwn
 import Whitefoot.OwnProofs.ExitControls
+import Whitefoot.OwnProofs.HostCalls
 
 /-!
 # The row of a running frame keeps the invariant of holding (#1584)
@@ -328,6 +329,60 @@ theorem row_roots {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
   refine ⟨row_keeps reach run res rf.point rf.body rf.hn hnone hbin nb, ?_⟩
   exact Dests.dest_avoids reach run res rf.point rf.body rf.hn hnone hbin nb ho
 
+/-- No place a row's call to the host names is the root of an open or awaited
+statement's binding: the outcome goes where a pending destination does, and
+each place the host writes holds a value, where such a binding holds a
+reference. -/
+theorem host_avoids {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
+    {name : String} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {n : P}
+    {fn j : Nat} {b : Body Ty} {node : Node Ty} {callers : List (Frame P)}
+    (reach : R.Reached m) (hinv : HoldInv R m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok u es (.host name args waits dest writes n))
+    (rf : RowFacts R f u (.host name args waits dest writes n) fn j b node)
+    (hfr : st.frames = f :: callers) {a : ActId} {x : String} (hpr : Pr R m a x) :
+    ∀ q ∈ dest :: writes, q.path = [] → q.root ≠ .binding a x := by
+  obtain ⟨kept, dests⟩ := row_roots reach hinv run res rf hfr hpr
+  intro q hq whole root
+  rcases List.mem_cons.mp hq with rfl | mem
+  · exact dests q (List.mem_singleton_self _) whole root
+  · obtain ⟨v, held⟩ := HostCalls.written_value reach.1 run res q mem
+    obtain ⟨o, ho⟩ := pr_ref hinv hpr
+    have there : u.root? (.binding a x) = some (.ref ⟨.state o, []⟩) := Eq.trans kept ho
+    obtain ⟨r, path⟩ := q
+    cases whole
+    cases root
+    have held' : u.root? (.binding a x) = some (.owned v) := held
+    rw [there] at held'
+    cases held'
+
+omit [Code C P] [DecidableEq Ty] in
+/-- An edge out of a node that begins and ends no statement keeps the head frame's label. -/
+theorem lab_edge {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store}
+    {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty} (hinv : HoldInv R m)
+    (hmem : st ∈ m.strands) (hfr : st.frames = f :: callers)
+    (rf : RowFacts R f u ctl fn j b node) {k : Nat} (lp : LastPlain node)
+    (edge : (node.succ.contains k || node.back == some k) = true) :
+    b.hasAtomic = true → (b.opensOnEntry[k]?).bind id = (b.opensOnEntry[j]?).bind id := by
+  intro ha
+  have sh0 := hinv.sh st hmem
+  rw [hfr] at sh0
+  obtain ⟨l, hl⟩ := label_of_sh sh0 rf.point rf.body ha
+  have pl := rf.plain lp
+  rw [hl]
+  exact label_edge rf.closed rf.edges ha rf.hn hl pl.1 pl.2 edge
+
+omit [Code C P] [DecidableEq Ty] in
+/-- A frame that went on along an edge of a node that neither begins nor ends
+a statement is open at a statement only where it was open before. -/
+theorem open_moved {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store}
+    {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty} {n : P} (hinv : HoldInv R m)
+    (hmem : st ∈ m.strands) (hfr : st.frames = f :: callers) (rf : RowFacts R f u ctl fn j b node)
+    (lp : LastPlain node) (edge : EdgeTo R.nodeOf fn node n) {x : String}
+    (h : OpenAt R { f with point := n } x) : OpenAt R f x := by
+  obtain ⟨k, hk, edge⟩ := edge
+  obtain ⟨ha, hl⟩ := openAt_node (g := { f with point := n }) hk rf.body h
+  exact ⟨fn, j, b, rf.point, rf.body, ha, (lab_edge hinv hmem hfr rf lp edge ha).symm.trans hl⟩
+
 /-! ## Small facts about modes and queues -/
 
 omit [Code C P] [DecidableEq Ty] in
@@ -357,22 +412,6 @@ theorem pn_frames_nil {y : Strand P} (h : y.frames = []) : PNs R y := by
   intro g rest hfr
   rw [h] at hfr
   cases hfr
-
-omit [Code C P] [DecidableEq Ty] in
-/-- An edge out of a node that begins and ends no statement keeps the head frame's label. -/
-theorem lab_edge {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store}
-    {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty} (hinv : HoldInv R m)
-    (hmem : st ∈ m.strands) (hfr : st.frames = f :: callers)
-    (rf : RowFacts R f u ctl fn j b node) {k : Nat} (lp : LastPlain node)
-    (edge : (node.succ.contains k || node.back == some k) = true) :
-    b.hasAtomic = true → (b.opensOnEntry[k]?).bind id = (b.opensOnEntry[j]?).bind id := by
-  intro ha
-  have sh0 := hinv.sh st hmem
-  rw [hfr] at sh0
-  obtain ⟨l, hl⟩ := label_of_sh sh0 rf.point rf.body ha
-  have pl := rf.plain lp
-  rw [hl]
-  exact label_edge rf.closed rf.edges ha rf.hn hl pl.1 pl.2 edge
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A frame at the first node of a function with a body holds nothing and closes nothing. -/
@@ -587,6 +626,85 @@ theorem share_inv {o : ObjId} {dest : Place} {n : P} (hinv : HoldInv R m)
   exact run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' S.rf.point hk S.rf.body
     (lab_edge hinv S.hmem S.hfr S.rf lp hedge) hmode'
     (fun it hit => Or.inl (by rw [hp'] at hit; exact hit)) same
+
+omit [Code C P] [DecidableEq Ty] in
+theorem input_inv {dest : Place} {n : P} (hinv : HoldInv R m)
+    (S : RowStep R m st f callers u (.input dest n) M1 fn j b node)
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
+      (.input dest n) accs eff = .next m₂ e) : HoldInv R m₂ := by
+  have h2 := ctlInput_strands hss
+  rw [S.hM1s] at h2
+  obtain ⟨st', hs, hid, hfr', hmode', hh', hp'⟩ : ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧
+      st'.id = st.id ∧ st'.frames = { f with point := n } :: callers ∧ st'.mode = .run ∧
+      st'.holding = st.holding ∧ st'.pending = st.pending :=
+    ⟨_, h2, rfl, rfl, S.hmode, rfl, rfl⟩
+  have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store := by
+    intro a x hp
+    obtain ⟨o', ho⟩ := pr_ref hinv hp
+    refine (S.roots a x hp).1.trans ?_
+    have hr : M1.store.root? (.binding a x) = some (.ref ⟨.state o', []⟩) := by
+      rw [S.hM1]
+      exact Eq.trans (show u.root? (.binding a x) = m.store.root? (.binding a x) from
+        (S.roots a x hp).1) ho
+    have hc := input_ctl_same hss S.hred
+      (.under hr ((S.roots a x hp).2 dest (by simp [Control.pendingDest])))
+    rw [S.hM1] at hc
+    exact hc
+  obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
+  exact run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' S.rf.point hk S.rf.body
+    (lab_edge hinv S.hmem S.hfr S.rf lp hedge) hmode'
+    (fun it hit => Or.inl (by rw [hp'] at hit; exact hit)) same
+
+omit [Code C P] [DecidableEq Ty] in
+/-- A call to the host moves the head frame to where the call resumes, and
+one that waits leaves the strand waiting there; none of the places it names
+is the binding of an open or awaited statement. -/
+theorem host_inv {name : String} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place}
+    {n : P} (hinv : HoldInv R m)
+    (S : RowStep R m st f callers u (.host name args waits dest writes n) M1 fn j b node)
+    (avoid : ∀ a x, Pr R m a x → ∀ q ∈ dest :: writes, q.path = [] → q.root ≠ .binding a x)
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
+      (.host name args waits dest writes n) accs eff = .next m₂ e) : HoldInv R m₂ := by
+  obtain ⟨mode, h2, modes⟩ := ctlHost_strands hss
+  rw [S.hM1s] at h2
+  have plain : mode = .run ∨ ∃ k, mode = .host k dest writes n none := by
+    rcases modes with ⟨_, eq⟩ | ⟨_, eq⟩
+    · exact .inl (eq.trans S.hmode)
+    · exact .inr ⟨_, eq⟩
+  obtain ⟨st', hs, hid, hfr', hmode', hh', hp'⟩ : ∃ st' : Strand P, m₂.strands = setL m.strands st' ∧
+      st'.id = st.id ∧ st'.frames = { f with point := n } :: callers ∧ st'.mode = mode ∧
+      st'.holding = st.holding ∧ st'.pending = st.pending :=
+    ⟨_, h2, rfl, rfl, rfl, rfl, rfl⟩
+  have same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m₂.store := by
+    intro a x hp
+    obtain ⟨o', ho⟩ := pr_ref hinv hp
+    refine (S.roots a x hp).1.trans ?_
+    have hr : M1.store.root? (.binding a x) = some (.ref ⟨.state o', []⟩) := by
+      rw [S.hM1]
+      exact Eq.trans (show u.root? (.binding a x) = m.store.root? (.binding a x) from
+        (S.roots a x hp).1) ho
+    have hc := host_ctl_same hss S.hred (fun q hq => .under hr (avoid a x hp q hq))
+    rw [S.hM1] at hc
+    exact hc
+  obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
+  refine head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' S.rf.point hk S.rf.body
+    (lab_edge hinv S.hmem S.hfr S.rf lp hedge) ?_ ?_
+    (fun it hit => Or.inl (by rw [hp'] at hit; exact hit)) same
+  · intro o hd seen next h
+    rw [hmode'] at h
+    rcases plain with eq | ⟨_, eq⟩ <;> rw [eq] at h <;> cases h
+  · intro ids next g rest h
+    rw [hmode'] at h
+    rcases plain with eq | ⟨_, eq⟩ <;> rw [eq] at h <;> cases h
+
+omit [Code C P] [DecidableEq Ty] in
+/-- The end of the execution moves no strand and writes no place. -/
+theorem end_inv {name : String} {args : List Owned} {status : Held} {dest : Option Place} (hinv : HoldInv R m)
+    (S : RowStep R m st f callers u (.endExecution name args status dest) M1 fn j b node)
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
+      (.endExecution name args status dest) accs eff = .next m₂ e) : HoldInv R m₂ :=
+  store_inv hinv ((ctlEnd_strands hss).trans S.hM1s) fun a x hp =>
+    (S.roots a x hp).1.trans (RootKept.Same.of_eq ((StackOrder.end_store hss).trans S.hM1))
 
 omit [Code C P] [DecidableEq Ty] in
 theorem join_inv {n : P} (hinv : HoldInv R m)

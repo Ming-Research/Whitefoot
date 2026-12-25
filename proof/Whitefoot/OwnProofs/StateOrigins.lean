@@ -150,7 +150,7 @@ frame is also read there. A call or a start gives the new frame arguments
 whose states have the caller's origins. -/
 def originLanding (R : Realized C P Ty) (store : Store) (trace : History) (held : List ObjId)
     (f : Frame P) (b : Body Ty) (j : Nat) (a : AState Ty) : Control P → Prop
-  | .goto n | .scopeExit _ _ n | .create _ _ _ _ n | .share _ _ n =>
+  | .goto n | .scopeExit _ _ n | .create _ _ _ _ n | .share _ _ n | .input _ n | .host _ _ _ _ _ n =>
     trackedFrame R store trace held {f with point := n}
   | .call _ args _ n | .start _ args _ n _ =>
     trackedFrame R store trace held {f with point := n} ∧
@@ -161,7 +161,7 @@ def originLanding (R : Realized C P Ty) (store : Store) (trace : History) (held 
   | .atomicBegin o _ n =>
     trackedFrame R store trace [o] {f with point := n} ∧ originsAt store trace [] f.act b j a
   | .atomicEnd n => trackedFrame R store trace [] {f with point := n}
-  | .ret _ => True
+  | .ret _ | .endExecution .. => True
   | _ => False
 
 end ExitFacts

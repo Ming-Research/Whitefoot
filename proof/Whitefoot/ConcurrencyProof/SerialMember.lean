@@ -43,7 +43,7 @@ theorem member_unended (step : stepAt c env v (.strand z) = some w) (look : v.st
     · obtain rfl : z = s := StepSource.strand.inj eq
       obtain ⟨y, f, store, evs, look', idle, mode, frames, row⟩ := last
       obtain rfl : t = y := Option.some.inj (look.symm.trans look')
-      rcases how with ⟨root, _⟩ | ⟨fn, args, status, rfl⟩
+      rcases how with ⟨root, _⟩ | ⟨fn, args, status, dest, rfl⟩
       · exact ne root
       · obtain ⟨m₂, e₂, raw, _⟩ := ReplaySteps.rowNextOf step look idle mode frames row
         simp [applyControl, member] at raw

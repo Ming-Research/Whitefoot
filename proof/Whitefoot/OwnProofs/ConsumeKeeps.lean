@@ -754,6 +754,10 @@ def InertKind : EvKind → Prop
   | .atomicBegin _ => True
   | .atomicEffect _ => True
   | .atomicEnd _ => True
+  | .hostCall .. => True
+  | .hostProduce .. => True
+  | .hostResume _ => True
+  | .hostNow .. => True
   | _ => False
 
 /-- The consumption of a place under `d`, as a release makes it. -/
@@ -777,6 +781,10 @@ theorem inert_step {R : Root} {t : History} {e : Event} (he : InertKind e.kind) 
   | atomicBegin o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
   | atomicEffect o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
   | atomicEnd o' => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
+  | hostCall f as k => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
+  | hostProduce k v vs => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
+  | hostResume k => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
+  | hostNow f as k v vs accs => exact ⟨by rw [Creation.last_push], by simp [invEvOf]⟩
   | _ => exact absurd he (by simp [InertKind])
 
 theorem consume_step {d R : Root} {ts : List Place} {base : RefSupport} {t : History} {e : Event}
@@ -1364,23 +1372,24 @@ the running frame, but at the places the strand still owes. -/
 theorem stackAgrees_release {R : Realized C P Ty} {m m' : Machine P} {d : Root}
     (h : Released d m.store m'.store) (hnr : NoRef d m.store)
     (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, Harmless d e)
-    {frames : List (Frame P)} {releasing releasing' : List Place}
+    {frames : List (Frame P)} {holes releasing releasing' : List Place}
     (hun : ∀ g ∈ frames, FrameUnread R m d g) (hdest : ∀ g ∈ frames, ∀ q ∈ g.dests, q.root ≠ d)
+    (hholes : ∀ q ∈ holes, q.root ≠ d)
     (hrel : ∀ q ∈ releasing, q.root = d ∨ ∃ q' ∈ releasing', q'.root = q.root)
     (hpart : ∀ f callers, frames = f :: callers → ∀ n, Root.binding f.act n = d →
       (m'.store.root? d).isSome = true → ∃ q ∈ releasing', q.root = d)
     (hoff : ∀ g ∈ frames.drop 1, ∀ n, Root.binding g.act n ≠ d)
-    (hs : (R.valuedAt m).StackAgrees m releasing frames) :
-    (R.valuedAt m).StackAgrees m' releasing' frames := by
+    (hs : (R.valuedAt m).StackAgrees m holes releasing frames) :
+    (R.valuedAt m).StackAgrees m' holes releasing' frames := by
   cases frames with
   | nil => simp [Realized.StackAgrees]
   | cons f rest =>
     simp only [Realized.StackAgrees] at hs ⊢
     obtain ⟨hf, hrest⟩ := hs
-    refine ⟨frameAgreesAt_release h hnr hev (hun f List.mem_cons_self) (fun q hq => by simp at hq) hrel
+    refine ⟨frameAgreesAt_release h hnr hev (hun f List.mem_cons_self) hholes hrel
       (hpart f rest rfl) hf, ?_⟩
-    exact suspendedAgree_release h hnr hev hun hdest rest [] f
-      (fun g hg => List.mem_cons_of_mem _ hg) hoff (fun q hq => by simp at hq) List.mem_cons_self hrest
+    exact suspendedAgree_release h hnr hev hun hdest rest holes f
+      (fun g hg => List.mem_cons_of_mem _ hg) hoff hholes List.mem_cons_self hrest
 
 end Stacks
 
@@ -1391,11 +1400,12 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- No frame of any strand of `m` reads the root `d`: every frame's references
 and live bindings avoid it (`FrameUnread`), no place a frame saves for its
-return is under it, and no frame but the running frame of strand `s` has a
+return, nor one the host's outcome goes to, is under it, and no frame but the running frame of strand `s` has a
 binding at it. -/
 structure RootUnheld (R : Realized C P Ty) (m : Machine P) (s : StrandId) (d : Root) : Prop where
   unread : ∀ t st, m.strand? t = some st → ∀ g ∈ st.frames, FrameUnread R m d g
   dests : ∀ t st, m.strand? t = some st → ∀ g ∈ st.frames, ∀ q ∈ g.dests, q.root ≠ d
+  awaits : ∀ t st, m.strand? t = some st → ∀ q ∈ st.awaited, q.root ≠ d
   off : ∀ t st, m.strand? t = some st →
     ∀ g ∈ (if t = s then st.frames.drop 1 else st.frames), ∀ n, Root.binding g.act n ≠ d
 
@@ -1424,7 +1434,7 @@ theorem allAgree_of_step {R : Realized C P Ty} {m m' : Machine P} {d : Root} {s 
     {st X : Strand P}
     (hall : (R.valuedAt m).AllAgree m) (hst : m.strand? s = some st)
     (hstr : ∀ t st', m'.strand? t = some st' → ∃ a, m.strand? t = some a ∧ st' = if t = s then X else a)
-    (hXf : X.frames = st.frames) (hrec : m'.record = m.record) (hend : m'.ended = m.ended)
+    (hXf : X.frames = st.frames) (hXm : X.mode = st.mode) (hrec : m'.record = m.record) (hend : m'.ended = m.ended)
     (h : Released d m.store m'.store) (hnr : NoRef d m.store)
     (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, Harmless d e)
     (hrel : ∀ q ∈ pendingPlaces st.pending, q.root = d ∨ ∃ q' ∈ pendingPlaces X.pending, q'.root = q.root)
@@ -1439,8 +1449,8 @@ theorem allAgree_of_step {R : Realized C P Ty} {m m' : Machine P} {d : Root} {s 
   · rw [ite_eq_left hts] at hst''
     subst hst''
     have hag := hall' hnem s st hst
-    rw [hXf]
-    refine stackAgrees_release h hnr hev (hu.unread s st hst) (hu.dests s st hst) hrel hpart ?_ hag
+    rw [hXf, Strand.awaited_mode hXm]
+    refine stackAgrees_release h hnr hev (hu.unread s st hst) (hu.dests s st hst) (hu.awaits s st hst) hrel hpart ?_ hag
     have := hu.off s st hst
     rwa [ite_eq_left rfl] at this
   · rw [ite_eq_right hts] at hst''
@@ -1448,7 +1458,7 @@ theorem allAgree_of_step {R : Realized C P Ty} {m m' : Machine P} {d : Root} {s 
     have hag := hall' hnem t st' hma
     have hoff := hu.off t st' hma
     rw [ite_eq_right hts] at hoff
-    refine stackAgrees_release h hnr hev (hu.unread t st' hma) (hu.dests t st' hma)
+    refine stackAgrees_release h hnr hev (hu.unread t st' hma) (hu.dests t st' hma) (hu.awaits t st' hma)
       (fun q hq => Or.inr ⟨q, hq, rfl⟩) ?_ (fun g hg n => hoff g (List.mem_of_mem_drop hg) n) hag
     intro f callers hfr n hn _
     exact absurd hn (hoff f (by rw [hfr]; exact List.mem_cons_self) n)
@@ -1538,7 +1548,7 @@ theorem allAgree_valuedAt {R : Realized C P Ty} {m : Machine P} (h : R.AllAgree 
     rw [hfr] at hag
     simp only [Realized.StackAgrees] at hag ⊢
     exact ⟨(Realized.frameAgreesAt_valuedAt rfl rfl rfl).mpr hag.1,
-      (Realized.suspendedAgree_valuedAt rfl rfl [] f rest (fun _ _ => rfl)).mpr hag.2⟩
+      (Realized.suspendedAgree_valuedAt rfl rfl st.awaited f rest (fun _ _ => rfl)).mpr hag.2⟩
 
 /-- A release keeps every strand's frames in agreement when no frame reads the
 root it consumes (`RootUnheld`, `NoRef`): the acting strand's running frame is
@@ -1566,7 +1576,7 @@ theorem allAgree_release {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
     rfl
   refine allAgree_of_step (X := { st with steps := st.steps + 1, pending := pend ++ tail })
     (allAgree_valuedAt hall) hst
-    (fun t st' h => strand?_replace hX hext.strands (by rw [hm'] at h; exact h)) rfl
+    (fun t st' h => strand?_replace hX hext.strands (by rw [hm'] at h; exact h)) rfl rfl
     (by rw [hm']; exact hext.record) (by rw [hm']; exact hext.ended)
     (by rw [hstore]; exact hR) hnr ⟨evs, by rw [hm']; exact htr, hevs⟩ ?_ ?_ hu
   · intro q hq
@@ -1707,14 +1717,14 @@ theorem suspendedAgree_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.s
 omit [Code C P] in
 theorem stackAgrees_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.store = m.store)
     (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
-    {frames : List (Frame P)} {releasing releasing' : List Place} (hsub : ∀ q ∈ releasing, q ∈ releasing')
-    (hag : (R.valuedAt m).StackAgrees m releasing frames) :
-    (R.valuedAt m).StackAgrees m' releasing' frames := by
+    {frames : List (Frame P)} {holes releasing releasing' : List Place} (hsub : ∀ q ∈ releasing, q ∈ releasing')
+    (hag : (R.valuedAt m).StackAgrees m holes releasing frames) :
+    (R.valuedAt m).StackAgrees m' holes releasing' frames := by
   cases frames with
   | nil => simp [Realized.StackAgrees]
   | cons f rest =>
     simp only [Realized.StackAgrees] at hag ⊢
-    exact ⟨frameAgreesAt_inert hs hev hsub hag.1, suspendedAgree_inert hs hev rest [] f hag.2⟩
+    exact ⟨frameAgreesAt_inert hs hev hsub hag.1, suspendedAgree_inert hs hev rest holes f hag.2⟩
 
 /-- The end of an object's life, with no receiver, keeps every strand's
 frames in agreement: it changes no store, and what its strand owes grows by
@@ -1891,7 +1901,7 @@ its strand and cannot reach this strand's bindings. -/
 theorem rootUnheld_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P}
     {f : Frame P} {callers : List (Frame P)} {p : Place} {tail : List Pending}
     (hO : ExitStackOrigins) (hreach : R.Reached m) (hend : m.ended = none)
-    (hst : m.strand? s = some st) (hfr : st.frames = f :: callers)
+    (hst : m.strand? s = some st) (howes : st.pending ≠ []) (hfr : st.frames = f :: callers)
     (hbr : ExitFacts.bindingRelease R m.store f p tail) : RootUnheld R m s p.root := by
   obtain ⟨x, hx, hne1, hne2, _, hat⟩ := hbr
   rw [hx] at hat
@@ -1947,7 +1957,7 @@ theorem rootUnheld_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} 
     obtain ⟨hacc, hoff⟩ := apart t st' hst' g hg
     exact frameUnread_of_inaccessible hacc hoff
       ((hO C P Ty R m t st' hreach hend hst').2.2 g (hmemIf t st' g hg))
-  refine ⟨?_, ?_, fun t st' hst' g hg n => (apart t st' hst' g hg).2 n⟩
+  refine ⟨?_, ?_, ?_, fun t st' hst' g hg n => (apart t st' hst' g hg).2 n⟩
   · intro t st' hst' g hg
     by_cases hts : t = s
     · have e := hsame t st' hst' hts
@@ -1970,6 +1980,14 @@ theorem rootUnheld_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} 
       · exact (apart t st' hst' g (by rw [ite_eq_left hts, e, hfr]; exact hgc)).1 (hqd ▸ hacc)
     · have hg' : g ∈ (if t = s then st'.frames.drop 1 else st'.frames) := by rw [ite_eq_right hts]; exact hg
       exact (apart t st' hst' g hg').1 (hqd ▸ hacc)
+  · intro t st' hst' q hq hqd
+    have hmem' : st' ∈ m.strands := List.mem_of_find?_eq_some hst'
+    obtain ⟨g, hg, hacc⟩ := StackOrder.awaitsReach hreach hmem' q hq
+    have hts : t ≠ s := by
+      intro hts
+      rw [hsame t st' hst' hts, Strand.awaited_owing hreach.1 hreach.2.2.1 hmem howes] at hq
+      cases hq
+    exact (apart t st' hst' g (by rw [ite_eq_right hts]; exact hg)).1 (hqd ▸ hacc)
 
 /-- No frame reads a root no activation reaches and no binding is: the
 frozen value or the word of an object. -/
@@ -1983,13 +2001,16 @@ theorem rootUnheld_inaccessible {R : Realized C P Ty} {m : Machine P} {s : Stran
   dests _t _st' hst' g hg q hq hqd :=
     hacc g.act
       (hqd ▸ (StackOrder.destsBelow hreach (List.mem_of_find?_eq_some hst') g hg q hq).1)
+  awaits _t _st' hst' q hq hqd :=
+    have ⟨g, _, reaches⟩ := StackOrder.awaitsReach hreach (List.mem_of_find?_eq_some hst') q hq
+    hacc g.act (hqd ▸ reaches)
   off _t _st' _hst' g _ n := hnb g.act n
 
 /-- No frame reads the state of an object no strand holds: the references a
 frame holds select only states its strand holds (`StateRootsHeld`). -/
 theorem rootUnheld_state {R : Realized C P Ty} {m : Machine P} {s : StrandId} {o : ObjId}
-    (hO : ExitStackOrigins) (hS : StateRootsHeld) (hreach : R.Reached m) (hend : m.ended = none)
-    (hnh : ∀ t st', m.strand? t = some st' → o ∉ st'.holding) :
+    (hO : ExitStackOrigins) (hS : StateRootsHeld) (hA : AwaitedStatesHeld) (hreach : R.Reached m)
+    (hend : m.ended = none) (hnh : ∀ t st', m.strand? t = some st' → o ∉ st'.holding) :
     RootUnheld R m s (.state o) where
   unread t st' hst' g hg := by
     have hSg := hS C P Ty R m t st' hreach hend hst' g hg
@@ -2005,6 +2026,10 @@ theorem rootUnheld_state {R : Realized C P Ty} {m : Machine P} {s : StrandId} {o
       (fun ts hts => holdersHeld_of_states (hSg.2 fn j b a hn hb ha) h hh hv held ts hheld hts)
   dests t st' hst' g hg q hq hqd := by
     have := (hS C P Ty R m t st' hreach hend hst' g hg).1 q hq
+    rw [hqd] at this
+    exact hnh t st' hst' this
+  awaits t st' hst' q hq hqd := by
+    have := hA C P Ty R m t st' hreach hend hst' q hq
     rw [hqd] at this
     exact hnh t st' hst' this
   off t st' hst' g _ n h := nomatch h
@@ -2050,14 +2075,14 @@ theorem releaseOfBindingKeepsFrames : ReleaseOfBindingKeepsFrames := by
   obtain ⟨hend, _⟩ := stepStrand_next_shape hs
   obtain ⟨x, hx, h1, h2, hpart, hat⟩ := hbr
   exact ConsumeKeeps.allAgree_release hfrom' hp hnr hpart
-    (ConsumeKeeps.rootUnheld_binding hO hreach hend hst hfr ⟨x, hx, h1, h2, hpart, hat⟩)
+    (ConsumeKeeps.rootUnheld_binding hO hreach hend hst (by rw [hp]; simp) hfr ⟨x, hx, h1, h2, hpart, hat⟩)
 
 /-- The root of an object whose release a strand owes first holds no
 reference, and no frame reads it: the object's life has ended, no strand holds
 it, and the frames select only the states their strands hold. -/
 theorem ConsumeKeeps.object_unheld {C P Ty : Type} [Code C P] [DecidableEq Ty] (hO : ExitStackOrigins)
-    (hS : StateRootsHeld) {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P}
-    {walk : Owned → List ObjId} {tail : List Pending} (hreach : R.Reached m) (hend : m.ended = none)
+    (hS : StateRootsHeld) (hA : AwaitedStatesHeld) {R : Realized C P Ty} {m : Machine P} {s : StrandId}
+    {st : Strand P} {walk : Owned → List ObjId} {tail : List Pending} (hreach : R.Reached m) (hend : m.ended = none)
     (hst : m.strand? s = some st) {k : ObjKind} {o : ObjId}
     (hp : st.pending = Pending.release ⟨k.root o, []⟩ walk :: tail) :
     ConsumeKeeps.NoRef (k.root o) m.store ∧ ConsumeKeeps.RootUnheld R m s (k.root o) := by
@@ -2065,7 +2090,7 @@ theorem ConsumeKeeps.object_unheld {C P Ty : Type} [Code C P] [DecidableEq Ty] (
     StackOrder.object_owned hreach (show m.store.get? ⟨k.root o, []⟩ = some v from hv), ?_⟩
   cases k with
   | shared =>
-    refine ConsumeKeeps.rootUnheld_state hO hS hreach hend ?_
+    refine ConsumeKeeps.rootUnheld_state hO hS hA hreach hend ?_
     intro t st' hst' hh
     have hmemst : st ∈ m.strands := List.mem_of_find?_eq_some hst
     have hended := ExitHistory.pendingObjectsEnded hreach st hmemst
@@ -2088,20 +2113,20 @@ agreement, under the valuation of the machine before the step: the object's
 life has ended, no strand holds it, and the frames select only the states
 their strands hold (`StateRootsHeld`). -/
 def ReleaseOfObjectKeepsFrames : Prop :=
-  ExitStackOrigins → StateRootsHeld →
+  ExitStackOrigins → StateRootsHeld → AwaitedStatesHeld →
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (p : Place) (walk : Owned → List ObjId) (tail : List Pending),
     R.StepFrom m s st m' → st.pending = Pending.release p walk :: tail →
     (∃ (k : ObjKind) (o : ObjId), p = ⟨k.root o, []⟩) → (R.valuedAt m).AllAgree m'
 
 theorem releaseOfObjectKeepsFrames : ReleaseOfObjectKeepsFrames := by
-  intro hO hS C P Ty _ _ R m m' s st p walk tail hfrom hp ⟨k, o, hpo⟩
+  intro hO hS hA C P Ty _ _ R m m' s st p walk tail hfrom hp ⟨k, o, hpo⟩
   have hfrom' := hfrom
   obtain ⟨hreach, _, hst, hstep, _⟩ := hfrom
   obtain ⟨n, e, hs, _⟩ := ConsumeKeeps.stepBy_commit hstep
   obtain ⟨hend, _⟩ := stepStrand_next_shape hs
   subst hpo
-  obtain ⟨hnr, hu⟩ := ConsumeKeeps.object_unheld hO hS hreach hend hst hp
+  obtain ⟨hnr, hu⟩ := ConsumeKeeps.object_unheld hO hS hA hreach hend hst hp
   exact ConsumeKeeps.allAgree_release hfrom' hp hnr (fun h => absurd rfl h) hu
 
 /-- The end of an object's life, which `PendingHeadOrigin` says has no

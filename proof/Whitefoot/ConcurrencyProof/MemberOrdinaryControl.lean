@@ -510,7 +510,8 @@ theorem atomicBegin (r : RowStart m u a f fs) (data : Built m u a v)
   · exact fun d hd o ha hb => r.cur.state.exclusive _ r.cur.mem d hd o ha hb
 
 /-- A waiting host call advances the origin's count of host calls and
-keeps, in the strand's mode, the places its row selected. -/
+keeps, in the strand's mode, the places its row selected, its frame at the
+point it resumes at. -/
 theorem hostWait (r : RowStart m u a f fs) (data : Built m u a v) (cnt : Counts)
     (started : cnt.started = (v.counts f.origin).started)
     (created : cnt.creations = (v.counts f.origin).creations)
@@ -518,14 +519,18 @@ theorem hostWait (r : RowStart m u a f fs) (data : Built m u a v) (cnt : Counts)
     (k : Nat) (dest : Place) (writes : List Place) (pt : P)
     (places : ∀ p ∈ dest :: writes, Local m a.id p) :
     Move m u (((v.setCounts f.origin cnt).emit a.id ks).setStrand
-      { a with steps := a.steps + 1, mode := .host k dest writes pt none }) a.id := by
+      { a with
+        steps := a.steps + 1
+        mode := .host k dest writes pt none
+        frames := { f with point := pt } :: fs }) a.id := by
   have counted : Stage m u a (v.setCounts f.origin cnt) :=
     (data.stage r.cur.state.index).counts f.origin cnt started created
   have stage := counted.emit r.cur ks events
-  refine r.cur.finish stage (r.cur.noChange (r.cur.known stage) ?_ (by simp [r.pending])
+  have stack := (r.stack stage).here pt
+  refine r.cur.finish stage (r.cur.noChange (fun g hg => (stack g hg).1) ?_ (by simp [r.pending])
     rfl rfl rfl rfl) (.none ?_)
-  · refine ⟨r.cur.ok.frames, r.cur.ok.copies, ?_, by simp, r.cur.ok.resultTo, r.cur.ok.result,
-      by simp⟩
+  · refine ⟨fun g hg => (stack g hg).2, r.cur.ok.copies, ?_, by simp, r.cur.ok.resultTo,
+      r.cur.ok.result, by simp⟩
     intro k' p ws pt' produced eq
     cases eq
     exact ⟨places _ List.mem_cons_self, fun x hx => places x (List.mem_cons_of_mem _ hx), by simp⟩
@@ -688,7 +693,7 @@ theorem control {ctl : Control P} {accs : List Access} {out : List Effect}
       exact r.counts done { v.counts f.origin with inputs := (v.counts f.origin).inputs + 1 }
         (by rw [done.counts, data.counts]) (by rw [done.counts, data.counts]) k
     · cases step
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at step
     split at step
     · cases step
