@@ -1,6 +1,7 @@
 //! Executes repair pairs and checks the harness's contradictory-state boundary.
 
 use std::collections::BTreeSet;
+use std::io::Write as _;
 use std::sync::OnceLock;
 
 use super::super::{
@@ -232,6 +233,27 @@ fn check_pair(pair: &RepairPair, rule_set: RuleSet) -> Result<Printed, String> {
                 Err(stop)
                     if stop.kind() == CompilationFailureKind::Unsupported
                         && stop.stage() == CompilationStage::Lowering => {}
+                // The backend exports snapshots only on
+                // `x86_64-unknown-linux-gnu` (`emit_module` in
+                // `src/backend/emitter.rs`): elsewhere the compile is
+                // skipped, and said past libtest's capture.
+                Err(stop)
+                    if !cfg!(all(
+                        target_os = "linux",
+                        target_arch = "x86_64",
+                        target_env = "gnu"
+                    )) && stop.kind() == CompilationFailureKind::Unsupported
+                        && stop.stage() == CompilationStage::Backend
+                        && stop
+                            .detail()
+                            .contains("snapshot export requires Linux x86-64 with glibc") =>
+                {
+                    writeln!(
+                        std::io::stderr(),
+                        "repair pairs: {name}: alternative {alternative} compile skipped: snapshot export requires Linux x86-64 with glibc"
+                    )
+                    .expect("report the skipped compile");
+                }
                 Err(failure) => {
                     return Err(format!(
                         "{name}: alternative {alternative} does not compile:\n{failure}"
