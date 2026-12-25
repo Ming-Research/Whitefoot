@@ -1,0 +1,52 @@
+fn run_slot_through_index_after_a_take_through_range(outer: &Slots<Slots<u64, 4>, 3>) -> result: u64 writes(outer) {
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  let part = &outer^[0_u64..1_u64];
+  if outer^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  if part^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &outer^[0_u64][0_u64];
+  let seen = kept^;
+  let got = take_back(window: &part^[0_u64]);
+  return seen;
+}
+
+fn run_slot_through_range_after_a_take_through_range(outer: &Slots<Slots<u64, 4>, 3>) -> result: u64 writes(outer) {
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  let part = &outer^[0_u64..1_u64];
+  if part^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &part^[0_u64][0_u64];
+  let seen = kept^;
+  let got = take_back(window: &part^[0_u64]);
+  return seen;
+}
+
+fn run_slot_through_subrange_after_a_take_through_range(outer: &Slots<Slots<u64, 4>, 3>) -> result: u64 writes(outer) {
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  let part = &outer^[0_u64..1_u64];
+  let sub = &part^[0_u64..1_u64];
+  if sub^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  if part^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &sub^[0_u64][0_u64];
+  let seen = kept^;
+  let got = take_back(window: &part^[0_u64]);
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

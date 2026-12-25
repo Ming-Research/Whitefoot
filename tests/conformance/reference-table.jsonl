@@ -1,0 +1,488 @@
+# The reference table: which conformance case covers each way an event can end
+# a reference [REF-2]. Each cell names a refused program, which uses the
+# reference after the event, and an accepted neighbour, which uses it before the
+# event, forms it again after it, or proves its bound after it.
+# `.github/check-reference-table.py` (make static) names a cell without a case,
+# a case with another verdict, and a construct, type form, column value or
+# writing prelude function of the draft that no line places.
+#
+# The table has no product of statements and reference paths, because the
+# checkers have none: a statement hands each place it writes, takes or leaves to
+# the one function of that kind of event, and that function sees two paths and
+# no statement. The relations, and where each checker decides them:
+#   prefix: a write or a take ends a reference whose path lies below the place,
+#     and a take one at the place. `invalidate_references_with_separation` in
+#     check/references.rs applies it for both checkers; the active one compares
+#     paths in places/compare.rs and check/separations.rs, the new one answers
+#     what is left open in kernel/meeting.rs.
+#   window bound: a moved boundary ends a reference into the window, always or
+#     unless its bound is proved after the event [OP-10].
+#     `invalidate_window_references` and `preserve_window_references` in
+#     check/references.rs, with the same two comparisons.
+#   scope root: leaving a scope ends the references into its bindings.
+#     `invalidate_references_leaving_scope` in check/references.rs, for both.
+# The use of an ended reference is refused by `check_reference_info_valid` there,
+# for both. (All paths are below compiler/src/semantic/.)
+# If a statement stops using these functions, or a new relation or kind of event
+# is added, judge the whole product of statements and reference paths again, as
+# research/investigations/reference-validity-table/README.md did: no check
+# notices that by itself. A selector the draft adds only in its prose, as `all`
+# is, is noticed when the new checker gains its step
+# (compiler/src/semantic/tests/reference_table.rs), not before.
+#
+# path/SHAPE/EVENT/BY/TO: one element of a storage shape has several spellings.
+#   The event names it by BY and the reference by TO. `write` replaces the
+#   element and the reference names a place in it. For the other two the element
+#   is a window and the reference names a slot of it: `removal` is a window
+#   operation that always ends the reference, `shrink` a call that ends it
+#   unless its bound is proved. An element cannot be moved out [WIN-3]. Only an
+#   in-place update takes one, through the same function as every write, and
+#   the update writes the place at once after its call; order/update has it.
+# step/KIND/EVENT/SIDE: each kind of step once with the event at a place above
+#   it (`above`) and once with the event at the step and the reference below it
+#   (`below`). `take` stands where the place can be moved out.
+# order/ROW/USE: a construct that evaluates an operand after an operand or
+#   access of its own takes or writes, against each use that operand can hold.
+# event/FORM and use/FORM: every form of event ends one plain reference, and
+#   every form of use uses one ended reference.
+#
+# `in` places an item of the draft at the cells below a prefix; `none` says why
+# it needs no cell. `cannot` says why no program fills a cell. `open` records a
+# verdict of today that the table promises nothing about.
+
+{"shape": "run", "holds": "an element of an Array, a Slots or a range over either, inline or in a Box", "spellings": {"index": "x[i]", "range": "through &x[a..b]", "subrange": "through a range of &x[a..b]"}, "events": ["write", "removal", "shrink"]}
+{"shape": "paged", "holds": "an element of a Paged or of a run over one", "spellings": {"index": "x[i]", "run": "through &x[a..b], which may cross pages", "page": "through &x.pages[k]"}, "events": ["write", "removal", "shrink"]}
+{"shape": "ring", "holds": "an element of a Ring", "spellings": {"index": "x[i]"}, "events": ["write", "removal", "shrink"]}
+{"shape": "segments", "holds": "an element of a Segments", "spellings": {"segment": "through &x[i]", "segment-range": "through a range of &x[i]", "all": "through &x.all", "all-range": "through a range of &x.all"}, "events": ["write", "removal", "shrink"]}
+{"shape": "map", "holds": "the entry of a ConcurrentHashMap", "spellings": {"key": "m[k] by a byte run", "key-set": "through &m[s] by a key set"}, "events": ["write", "removal", "shrink"]}
+{"steps": {"field": ["write", "take"], "payload": ["write", "take"], "content": ["write", "take"], "index": ["write"], "range": ["write"], "page": ["write"], "segment": ["write"], "all": ["write"], "key": ["write"], "entries": ["write"], "state": ["write"], "value": ["write"], "joined": ["write"], "loop-carried": ["write"]}}
+{"order": ["update", "argument", "construction", "return", "assignment"], "uses": ["read", "read-below", "passed", "reborrow", "offset", "endpoint", "key", "key-set", "content"]}
+{"forms": ["move-in-a-let", "move-in-an-assignment", "move-in-an-argument", "move-in-a-spawn", "move-in-a-construction", "move-in-a-condition", "move-in-a-scrutinee", "move-in-a-multiple-let", "move-in-a-give", "destructuring", "field-move", "release-call", "move-and-refill", "assignment", "update-commit", "row-write-of-the-parameter", "exchange-first", "exchange-second", "interface-call", "formal-call", "row-write-of-an-element", "row-write-of-a-range", "row-write-of-a-run", "row-write-of-the-filled-part", "row-write-of-the-last-slot", "take-back", "remove-at", "clear", "split-off", "append-source", "take-front", "place-front", "ring-take-back", "insert-at-field", "insert-at-content", "formal-shrink", "grow", "grow-paged", "window-conversion", "map-clear", "key-set-insert", "map-scan", "map-scan-within", "block-end", "give", "arm-end", "break", "continue", "round-end", "atomic-end", "loop-write", "write-in-one-arm"], "of": "event"}
+{"forms": ["copy", "field", "alias", "reborrow", "argument", "value-argument", "operand", "conversion", "condition", "construction-field", "destructuring", "write-below", "write-whole", "rebinding", "offset", "element", "length", "range-base", "for-endpoint", "match", "value-match", "give", "return", "invariant", "loop-invariant", "for-invariant", "requirement", "use-step", "spawn-argument", "atomic-guard", "exchange", "map-key", "key-set", "content", "range-conclusion", "range-guard", "range-endpoint", "use-argument", "apart-use-argument"], "of": "use"}
+
+{"construct": "ordinary_let_rhs", "in": ["event/move-in-a-let", "use/copy", "use/alias"]}
+{"construct": "propagate_let_rhs", "none": "It evaluates one call, whose arguments have their own row, and what it binds is a value."}
+{"construct": "value_if", "in": ["event/give", "use/give", "use/condition"]}
+{"construct": "value_match", "in": ["use/value-match"]}
+{"construct": "let_stmt: \"(\" IDENT (\",\" IDENT)+ \")\" \"=\" call \";\"", "in": ["event/move-in-a-multiple-let"]}
+{"construct": "let_stmt: (TYPEID | type_path) \"(\" ( fieldbind_list (\",\" \"..\")? | \"..\" )? \")\" \"=\" \"move\"? place \";\"", "in": ["event/destructuring", "use/destructuring"]}
+{"construct": "set_stmt where the right side is not an in-place update, written set", "in": ["event/assignment", "order/assignment", "use/write-below", "use/write-whole", "use/rebinding"]}
+{"construct": "set_stmt where the right side is an in-place update: a call whose first argument is the target place itself and whose function meets [OP-12]'s result condition, written set", "in": ["event/update-commit", "order/update"]}
+{"construct": "expr_stmt", "none": "It evaluates one call, which has its own rows."}
+{"construct": "return_stmt", "in": ["order/return", "use/return"]}
+{"construct": "give_stmt", "in": ["event/give", "event/move-in-a-give", "use/give"]}
+{"construct": "if_stmt", "in": ["event/block-end", "event/write-in-one-arm", "event/move-in-a-condition", "use/condition"]}
+{"construct": "match_stmt", "in": ["event/arm-end", "event/move-in-a-scrutinee", "use/match", "step/payload"]}
+{"construct": "loop_stmt", "in": ["event/break", "use/loop-invariant"]}
+{"construct": "for_stmt", "in": ["event/round-end", "event/loop-write", "use/for-endpoint", "use/for-invariant", "step/loop-carried"]}
+{"construct": "break_stmt", "in": ["event/break"]}
+{"construct": "continue_stmt", "in": ["event/continue"]}
+{"construct": "atomic_stmt", "in": ["event/atomic-end", "use/atomic-guard", "step/state"]}
+{"construct": "invariant_stmt", "in": ["use/invariant", "use/range-conclusion", "use/range-guard", "use/range-endpoint", "use/apart-use-argument"]}
+{"construct": "proof_use", "in": ["use/use-step", "use/use-argument"]}
+{"construct": "literal", "none": "It accesses nothing."}
+{"construct": "atom: \"move\" place", "in": ["event/move-in-a-let", "event/move-in-an-argument", "event/field-move", "step/field/take"]}
+{"construct": "place", "in": ["use/copy", "use/field", "use/length"]}
+{"construct": "borrow_expr", "in": ["use/reborrow", "use/range-base"]}
+{"construct": "psuffix: \".\" IDENT", "in": ["step/field", "step/content", "step/page", "step/all", "step/value"]}
+{"construct": "psuffix: \".\" TYPEID \".\" IDENT", "in": ["step/payload/take/below"]}
+{"construct": "psuffix: \"[\" atom range_tail? \"]\" where it has no range tail", "in": ["step/index", "step/segment", "step/key", "step/entries", "use/offset", "use/map-key", "use/key-set"]}
+{"construct": "psuffix: \"[\" atom range_tail? \"]\" where it has a range tail", "in": ["step/range", "order/update/endpoint"]}
+{"construct": "psuffix: \"^\"", "in": ["use/copy", "step/joined", "step/loop-carried"]}
+{"construct": "infix_tail", "in": ["use/operand"]}
+{"construct": "call where the callee resolves to a function other than the exchange [OP-11]", "in": ["order/argument", "event/row-write-of-the-parameter", "event/move-in-an-argument", "event/interface-call", "event/formal-call", "use/argument", "use/value-argument", "use/requirement"]}
+{"construct": "call where the callee resolves to a row of the operation table", "in": ["event/take-back", "event/remove-at", "event/clear", "event/split-off", "event/append-source", "event/take-front", "event/place-front", "event/insert-at-field", "event/grow", "event/grow-paged", "use/conversion"]}
+{"construct": "truth_apply", "none": "Its operands are truth values, which are copied, so none ends a reference another reads."}
+{"construct": "call where the callee resolves to a struct or variant, a construction", "in": ["event/move-in-a-construction", "order/construction", "use/construction-field"]}
+{"construct": "call where the callee resolves to the exchange, the prelude's swap [OP-11]", "in": ["event/exchange-first", "event/exchange-second", "use/exchange"]}
+{"construct": "call: \"musttail\"", "none": "It is the call after it, whose rows judge its arguments and its effects, and nothing of the function runs after it."}
+{"construct": "call: \"spawn\"", "in": ["event/move-in-a-spawn", "use/spawn-argument"]}
+{"type": "a struct that is not opaque", "in": ["step/field"]}
+{"type": "an enum", "in": ["step/payload"]}
+{"type": "an opaque struct with fields that no row names", "in": ["step/field"]}
+{"type": "Array<T, N>", "in": ["path/run"]}
+{"type": "Array<T>", "in": ["path/run"]}
+{"type": "Slots<T, N>", "in": ["path/run"]}
+{"type": "Slots<T>", "in": ["path/run"]}
+{"type": "Ring<T, N>", "in": ["path/ring"]}
+{"type": "Ring<T>", "in": ["path/ring"]}
+{"type": "Segments<T>", "in": ["path/segments"]}
+{"type": "Paged<T>", "in": ["path/paged"]}
+{"type": "Box<T>", "in": ["step/content"]}
+{"type": "Shared<T>", "in": ["step/state"]}
+{"type": "SharedRead<T>", "in": ["step/state"]}
+{"type": "Frozen<T>", "in": ["step/value"]}
+{"type": "ConcurrentHashMap<V>", "in": ["path/map"]}
+{"type": "Entries<V>", "in": ["path/map", "step/entries"]}
+{"type": "the run a &[T] names", "in": ["path/run", "step/range"]}
+{"type": "the run a &Run<T> names", "in": ["path/paged"]}
+{"type": "a type parameter", "none": "Its steps are its argument's in each instance [FN-2]."}
+{"value": "Parts: none", "none": "No step is below such a place."}
+{"value": "Parts: fields owned", "in": ["step/field"]}
+{"value": "Parts: payload fields owned", "in": ["step/payload"]}
+{"value": "Parts: elements owned", "in": ["path/run", "path/paged", "path/ring", "path/segments"]}
+{"value": "Parts: content owned", "in": ["step/content"]}
+{"value": "Parts: entries owned", "in": ["path/map"]}
+{"value": "Parts: state reached", "in": ["step/state"]}
+{"value": "Parts: value reached", "in": ["step/value"]}
+{"value": "Parts: entries reached", "in": ["step/entries"]}
+{"value": "Parts: elements reached", "in": ["step/range"]}
+{"value": "Parts: by argument", "none": "The parts are the argument's in each instance [FN-2]."}
+{"value": "Subscript: none", "none": "No subscript selects a place of the type."}
+{"value": "Subscript: offset", "in": ["step/index"]}
+{"value": "Subscript: entry offset", "in": ["step/entries"]}
+{"value": "Subscript: key", "in": ["step/key", "step/entries"]}
+{"value": "Subscript: segment offset", "in": ["step/segment", "step/all"]}
+{"value": "Subscript: page", "in": ["step/page"]}
+{"value": "Subscript: injective", "none": "It states when two offsets are two slots, and names no way to reach one."}
+{"value": "Subscript: contiguous", "none": "It states how the slots lie in storage, and names no way to reach one."}
+{"value": "Reference origin: none", "none": "No range step forms a reference over the type."}
+{"value": "Reference origin: range", "in": ["step/range"]}
+{"value": "Reference origin: run", "in": ["path/paged/write/run"]}
+{"prelude": "place_back", "none": "An end placement keeps every reference valid [OP-10]."}
+{"prelude": "take_back", "in": ["event/take-back", "event/ring-take-back", "path/run/removal"]}
+{"prelude": "insert_at", "in": ["event/insert-at-field", "event/insert-at-content"]}
+{"prelude": "remove_at", "in": ["event/remove-at"]}
+{"prelude": "append", "in": ["event/append-source"]}
+{"prelude": "split_off", "in": ["event/split-off"]}
+{"prelude": "grow", "in": ["event/grow"]}
+{"prelude": "grow_paged", "in": ["event/grow-paged"]}
+{"prelude": "place_front", "in": ["event/place-front"]}
+{"prelude": "take_front", "in": ["event/take-front"]}
+{"prelude": "clear", "in": ["event/clear"]}
+{"prelude": "swap", "in": ["event/exchange-first", "event/exchange-second"]}
+{"prelude": "map_scan", "in": ["event/map-scan"]}
+{"prelude": "map_scan_within", "in": ["event/map-scan-within"]}
+{"prelude": "map_clear", "in": ["event/map-clear", "step/key/write/above"]}
+{"prelude": "key_set_insert", "in": ["event/key-set-insert"]}
+{"prelude": "key_set_read_key", "none": "It writes the bytes of a run it is given, a content write below the run's own path, as any row that writes a run does."}
+
+{"cell": "path/run/write/index/index", "refuse": ["ref2-neg-interior-reference-after-window-slot-replacement"], "accept": ["ref2-pos-before-run-write-through-index"]}
+{"cell": "path/run/removal/index/index", "refuse": ["ref2-neg-run-slot-through-index-after-a-take-through-index"], "accept": ["ref2-pos-before-run-take-through-index"]}
+{"cell": "path/run/shrink/index/index", "refuse": ["ref2-neg-run-slot-through-index-after-a-user-pop-through-index"], "accept": ["ref2-pos-before-run-shrink-through-index"]}
+{"cell": "path/run/write/index/range", "refuse": ["ref2-neg-run-element-through-range-after-a-write-through-index"], "accept": ["ref2-pos-before-run-write-through-index"]}
+{"cell": "path/run/removal/index/range", "refuse": ["ref2-neg-run-slot-through-range-after-a-take-through-index"], "accept": ["ref2-pos-before-run-take-through-index"]}
+{"cell": "path/run/shrink/index/range", "refuse": ["ref2-neg-slot-below-a-range-after-user-pop-of-its-window"], "accept": ["ref2-pos-before-run-shrink-through-index"]}
+{"cell": "path/run/write/index/subrange", "refuse": ["ref2-neg-run-element-through-subrange-after-a-write-through-index"], "accept": ["ref2-pos-before-run-write-through-index"]}
+{"cell": "path/run/removal/index/subrange", "refuse": ["ref2-neg-run-slot-through-subrange-after-a-take-through-index"], "accept": ["ref2-pos-before-run-take-through-index"]}
+{"cell": "path/run/shrink/index/subrange", "refuse": ["ref2-neg-run-slot-through-subrange-after-a-user-pop-through-index"], "accept": ["ref2-pos-before-run-shrink-through-index"]}
+{"cell": "path/run/write/range/index", "refuse": ["ref2-neg-element-reference-after-range-frame-write"], "accept": ["ref2-pos-before-run-write-through-range"]}
+{"cell": "path/run/removal/range/index", "refuse": ["ref2-neg-run-slot-through-index-after-a-take-through-range"], "accept": ["ref2-pos-before-run-take-through-range"]}
+{"cell": "path/run/shrink/range/index", "refuse": ["ref2-neg-element-reference-after-range-frame-pop"], "accept": ["ref2-pos-before-run-shrink-through-range"]}
+{"cell": "path/run/write/range/range", "refuse": ["ref2-neg-run-element-through-range-after-a-write-through-range"], "accept": ["ref2-pos-before-run-write-through-range"]}
+{"cell": "path/run/removal/range/range", "refuse": ["ref2-neg-run-slot-through-range-after-a-take-through-range"], "accept": ["ref2-pos-before-run-take-through-range"]}
+{"cell": "path/run/shrink/range/range", "refuse": ["ref2-neg-run-slot-through-range-after-a-user-pop-through-range"], "accept": ["ref2-pos-before-run-shrink-through-range"]}
+{"cell": "path/run/write/range/subrange", "refuse": ["ref2-neg-run-element-through-subrange-after-a-write-through-range"], "accept": ["ref2-pos-before-run-write-through-range"]}
+{"cell": "path/run/removal/range/subrange", "refuse": ["ref2-neg-run-slot-through-subrange-after-a-take-through-range"], "accept": ["ref2-pos-before-run-take-through-range"]}
+{"cell": "path/run/shrink/range/subrange", "refuse": ["ref2-neg-run-slot-through-subrange-after-a-user-pop-through-range"], "accept": ["ref2-pos-before-run-shrink-through-range"]}
+{"cell": "path/run/write/subrange/index", "refuse": ["ref2-neg-run-element-through-index-after-a-write-through-subrange"], "accept": ["ref2-pos-before-run-write-through-subrange"]}
+{"cell": "path/run/removal/subrange/index", "refuse": ["ref2-neg-run-slot-through-index-after-a-take-through-subrange"], "accept": ["ref2-pos-before-run-take-through-subrange"]}
+{"cell": "path/run/shrink/subrange/index", "refuse": ["ref2-neg-run-slot-through-index-after-a-user-pop-through-subrange"], "accept": ["ref2-pos-before-run-shrink-through-subrange"]}
+{"cell": "path/run/write/subrange/range", "refuse": ["ref2-neg-run-element-through-range-after-a-write-through-subrange"], "accept": ["ref2-pos-before-run-write-through-subrange"]}
+{"cell": "path/run/removal/subrange/range", "refuse": ["ref2-neg-run-slot-through-range-after-a-take-through-subrange"], "accept": ["ref2-pos-before-run-take-through-subrange"]}
+{"cell": "path/run/shrink/subrange/range", "refuse": ["ref2-neg-run-slot-through-range-after-a-user-pop-through-subrange"], "accept": ["ref2-pos-before-run-shrink-through-subrange"]}
+{"cell": "path/run/write/subrange/subrange", "refuse": ["ref2-neg-run-element-through-subrange-after-a-write-through-subrange"], "accept": ["ref2-pos-before-run-write-through-subrange"]}
+{"cell": "path/run/removal/subrange/subrange", "refuse": ["ref2-neg-run-slot-through-subrange-after-a-take-through-subrange"], "accept": ["ref2-pos-before-run-take-through-subrange"]}
+{"cell": "path/run/shrink/subrange/subrange", "refuse": ["ref2-neg-run-slot-through-subrange-after-a-user-pop-through-subrange"], "accept": ["ref2-pos-before-run-shrink-through-subrange"]}
+
+{"cell": "path/paged/write/index/index", "refuse": ["ref2-neg-paged-element-through-index-after-a-write-through-index"], "accept": ["ref2-pos-before-paged-write-through-index"]}
+{"cell": "path/paged/removal/index/index", "refuse": ["ref2-neg-paged-slot-through-index-after-a-take-through-index"], "accept": ["ref2-pos-before-paged-take-through-index"]}
+{"cell": "path/paged/shrink/index/index", "refuse": ["ref2-neg-paged-slot-through-index-after-a-user-pop-through-index"], "accept": ["ref2-pos-before-paged-shrink-through-index"]}
+{"cell": "path/paged/write/index/run", "refuse": ["ref2-neg-paged-element-through-run-after-a-write-through-index"], "accept": ["ref2-pos-before-paged-write-through-index"]}
+{"cell": "path/paged/removal/index/run", "refuse": ["ref2-neg-paged-slot-through-run-after-a-take-through-index"], "accept": ["ref2-pos-before-paged-take-through-index"]}
+{"cell": "path/paged/shrink/index/run", "refuse": ["ref2-neg-paged-slot-through-run-after-a-user-pop-through-index"], "accept": ["ref2-pos-before-paged-shrink-through-index"]}
+{"cell": "path/paged/write/index/page", "refuse": ["ref2-neg-field-through-a-page-after-paged-element-replaced"], "accept": ["ref2-pos-before-paged-write-through-index"]}
+{"cell": "path/paged/removal/index/page", "refuse": ["ref2-neg-paged-slot-through-page-after-a-take-through-index"], "accept": ["ref2-pos-before-paged-take-through-index"]}
+{"cell": "path/paged/shrink/index/page", "refuse": ["ref2-neg-slot-below-a-page-after-user-pop-of-its-window"], "accept": ["ref2-pos-before-paged-shrink-through-index"]}
+{"cell": "path/paged/write/run/index", "refuse": ["ref2-neg-paged-element-through-index-after-a-write-through-run"], "accept": ["ref2-pos-before-paged-write-through-run"]}
+{"cell": "path/paged/removal/run/index", "refuse": ["ref2-neg-paged-slot-through-index-after-a-take-through-run"], "accept": ["ref2-pos-before-paged-take-through-run"]}
+{"cell": "path/paged/shrink/run/index", "refuse": ["ref2-neg-paged-slot-through-index-after-a-user-pop-through-run"], "accept": ["ref2-pos-before-paged-shrink-through-run"]}
+{"cell": "path/paged/write/run/run", "refuse": ["ref2-neg-paged-element-through-run-after-a-write-through-run"], "accept": ["ref2-pos-before-paged-write-through-run"]}
+{"cell": "path/paged/removal/run/run", "refuse": ["ref2-neg-paged-slot-through-run-after-a-take-through-run"], "accept": ["ref2-pos-before-paged-take-through-run"]}
+{"cell": "path/paged/shrink/run/run", "refuse": ["ref2-neg-paged-slot-through-run-after-a-user-pop-through-run"], "accept": ["ref2-pos-before-paged-shrink-through-run"]}
+{"cell": "path/paged/write/run/page", "refuse": ["ref2-neg-paged-element-through-page-after-a-write-through-run"], "accept": ["ref2-pos-before-paged-write-through-run"]}
+{"cell": "path/paged/removal/run/page", "refuse": ["ref2-neg-paged-slot-through-page-after-a-take-through-run"], "accept": ["ref2-pos-before-paged-take-through-run"]}
+{"cell": "path/paged/shrink/run/page", "refuse": ["ref2-neg-paged-slot-through-page-after-a-user-pop-through-run"], "accept": ["ref2-pos-before-paged-shrink-through-run"]}
+{"cell": "path/paged/write/page/index", "refuse": ["ref2-neg-paged-element-through-index-after-a-write-through-page"], "accept": ["ref2-pos-before-paged-write-through-page"]}
+{"cell": "path/paged/removal/page/index", "refuse": ["ref2-neg-paged-slot-through-index-after-a-take-through-page"], "accept": ["ref2-pos-before-paged-take-through-page"]}
+{"cell": "path/paged/shrink/page/index", "refuse": ["ref2-neg-paged-slot-through-index-after-a-user-pop-through-page"], "accept": ["ref2-pos-before-paged-shrink-through-page"]}
+{"cell": "path/paged/write/page/run", "refuse": ["ref2-neg-paged-element-through-run-after-a-write-through-page"], "accept": ["ref2-pos-before-paged-write-through-page"]}
+{"cell": "path/paged/removal/page/run", "refuse": ["ref2-neg-paged-slot-through-run-after-a-take-through-page"], "accept": ["ref2-pos-before-paged-take-through-page"]}
+{"cell": "path/paged/shrink/page/run", "refuse": ["ref2-neg-paged-slot-through-run-after-a-user-pop-through-page"], "accept": ["ref2-pos-before-paged-shrink-through-page"]}
+{"cell": "path/paged/write/page/page", "refuse": ["ref2-neg-paged-element-through-page-after-a-write-through-page"], "accept": ["ref2-pos-before-paged-write-through-page"]}
+{"cell": "path/paged/removal/page/page", "refuse": ["ref2-neg-paged-slot-through-page-after-a-take-through-page"], "accept": ["ref2-pos-before-paged-take-through-page"]}
+{"cell": "path/paged/shrink/page/page", "refuse": ["ref2-neg-paged-slot-through-page-after-a-user-pop-through-page"], "accept": ["ref2-pos-before-paged-shrink-through-page"]}
+
+{"cell": "path/ring/write/index/index", "refuse": ["ref2-neg-ring-element-through-index-after-a-write-through-index"], "accept": ["ref2-pos-before-ring-write-through-index"]}
+{"cell": "path/ring/removal/index/index", "refuse": ["ref2-neg-ring-slot-through-index-after-a-take-through-index"], "accept": ["ref2-pos-before-ring-take-through-index"]}
+{"cell": "path/ring/shrink/index/index", "refuse": ["ref2-neg-ring-slot-through-index-after-a-user-pop-through-index"], "accept": ["ref2-pos-before-ring-shrink-through-index"]}
+
+{"cell": "path/segments/write/segment/segment", "refuse": ["ref2-neg-segments-element-through-segment-after-a-write-through-segment"], "accept": ["ref2-pos-before-segments-write-through-segment"]}
+{"cell": "path/segments/removal/segment/segment", "refuse": ["ref2-neg-segments-slot-through-segment-after-a-take-through-segment"], "accept": ["ref2-pos-before-segments-take-through-segment"]}
+{"cell": "path/segments/shrink/segment/segment", "refuse": ["ref2-neg-segments-slot-through-segment-after-a-user-pop-through-segment"], "accept": ["ref2-pos-before-segments-shrink-through-segment"]}
+{"cell": "path/segments/write/segment/segment-range", "refuse": ["ref2-neg-segments-element-through-segment-range-after-a-write-through-segment"], "accept": ["ref2-pos-before-segments-write-through-segment"]}
+{"cell": "path/segments/removal/segment/segment-range", "refuse": ["ref2-neg-segments-slot-through-segment-range-after-a-take-through-segment"], "accept": ["ref2-pos-before-segments-take-through-segment"]}
+{"cell": "path/segments/shrink/segment/segment-range", "refuse": ["ref2-neg-segments-slot-through-segment-range-after-a-user-pop-through-segment"], "accept": ["ref2-pos-before-segments-shrink-through-segment"]}
+{"cell": "path/segments/write/segment/all", "refuse": ["ref2-neg-payload-through-all-after-segment-element-replaced"], "accept": ["ref2-pos-before-segments-write-through-segment"]}
+{"cell": "path/segments/removal/segment/all", "refuse": ["ref2-neg-slot-below-all-after-take-back-through-segment"], "accept": ["ref2-pos-before-segments-take-through-segment"]}
+{"cell": "path/segments/shrink/segment/all", "refuse": ["ref2-neg-slot-below-all-after-user-pop-through-segment"], "accept": ["ref2-pos-before-segments-shrink-through-segment"]}
+{"cell": "path/segments/write/segment/all-range", "refuse": ["ref2-neg-payload-through-part-of-all-after-segment-element-replaced"], "accept": ["ref2-pos-before-segments-write-through-segment"]}
+{"cell": "path/segments/removal/segment/all-range", "refuse": ["ref2-neg-segments-slot-through-all-range-after-a-take-through-segment"], "accept": ["ref2-pos-before-segments-take-through-segment"]}
+{"cell": "path/segments/shrink/segment/all-range", "refuse": ["ref2-neg-slot-below-part-of-all-after-user-pop-through-segment"], "accept": ["ref2-pos-before-segments-shrink-through-segment"]}
+{"cell": "path/segments/write/segment-range/segment", "refuse": ["ref2-neg-segments-element-through-segment-after-a-write-through-segment-range"], "accept": ["ref2-pos-before-segments-write-through-segment-range"]}
+{"cell": "path/segments/removal/segment-range/segment", "refuse": ["ref2-neg-segments-slot-through-segment-after-a-take-through-segment-range"], "accept": ["ref2-pos-before-segments-take-through-segment-range"]}
+{"cell": "path/segments/shrink/segment-range/segment", "refuse": ["ref2-neg-segments-slot-through-segment-after-a-user-pop-through-segment-range"], "accept": ["ref2-pos-before-segments-shrink-through-segment-range"]}
+{"cell": "path/segments/write/segment-range/segment-range", "refuse": ["ref2-neg-segments-element-through-segment-range-after-a-write-through-segment-range"], "accept": ["ref2-pos-before-segments-write-through-segment-range"]}
+{"cell": "path/segments/removal/segment-range/segment-range", "refuse": ["ref2-neg-segments-slot-through-segment-range-after-a-take-through-segment-range"], "accept": ["ref2-pos-before-segments-take-through-segment-range"]}
+{"cell": "path/segments/shrink/segment-range/segment-range", "refuse": ["ref2-neg-segments-slot-through-segment-range-after-a-user-pop-through-segment-range"], "accept": ["ref2-pos-before-segments-shrink-through-segment-range"]}
+{"cell": "path/segments/write/segment-range/all", "refuse": ["ref2-neg-segments-element-through-all-after-a-write-through-segment-range"], "accept": ["ref2-pos-before-segments-write-through-segment-range"]}
+{"cell": "path/segments/removal/segment-range/all", "refuse": ["ref2-neg-segments-slot-through-all-after-a-take-through-segment-range"], "accept": ["ref2-pos-before-segments-take-through-segment-range"]}
+{"cell": "path/segments/shrink/segment-range/all", "refuse": ["ref2-neg-segments-slot-through-all-after-a-user-pop-through-segment-range"], "accept": ["ref2-pos-before-segments-shrink-through-segment-range"]}
+{"cell": "path/segments/write/segment-range/all-range", "refuse": ["ref2-neg-segments-element-through-all-range-after-a-write-through-segment-range"], "accept": ["ref2-pos-before-segments-write-through-segment-range"]}
+{"cell": "path/segments/removal/segment-range/all-range", "refuse": ["ref2-neg-segments-slot-through-all-range-after-a-take-through-segment-range"], "accept": ["ref2-pos-before-segments-take-through-segment-range"]}
+{"cell": "path/segments/shrink/segment-range/all-range", "refuse": ["ref2-neg-segments-slot-through-all-range-after-a-user-pop-through-segment-range"], "accept": ["ref2-pos-before-segments-shrink-through-segment-range"]}
+{"cell": "path/segments/write/all/segment", "refuse": ["ref2-neg-segments-element-through-segment-after-a-write-through-all"], "accept": ["ref2-pos-before-segments-write-through-all"]}
+{"cell": "path/segments/write/all/segment-range", "refuse": ["ref2-neg-segments-element-through-segment-range-after-a-write-through-all"], "accept": ["ref2-pos-before-segments-write-through-all"]}
+{"cell": "path/segments/write/all/all", "refuse": ["ref2-neg-segments-element-through-all-after-a-write-through-all"], "accept": ["ref2-pos-before-segments-write-through-all"]}
+{"cell": "path/segments/write/all/all-range", "refuse": ["ref2-neg-segments-element-through-all-range-after-a-write-through-all"], "accept": ["ref2-pos-before-segments-write-through-all"]}
+{"cell": "path/segments/write/all-range/segment", "refuse": ["ref2-neg-segments-element-through-segment-after-a-write-through-all-range"], "accept": ["ref2-pos-before-segments-write-through-all-range"]}
+{"cell": "path/segments/write/all-range/segment-range", "refuse": ["ref2-neg-segments-element-through-segment-range-after-a-write-through-all-range"], "accept": ["ref2-pos-before-segments-write-through-all-range"]}
+{"cell": "path/segments/write/all-range/all", "refuse": ["ref2-neg-segments-element-through-all-after-a-write-through-all-range"], "accept": ["ref2-pos-before-segments-write-through-all-range"]}
+{"cell": "path/segments/write/all-range/all-range", "refuse": ["ref2-neg-segments-element-through-all-range-after-a-write-through-all-range"], "accept": ["ref2-pos-before-segments-write-through-all-range"]}
+
+{"cell": "path/map/write/key/key", "refuse": ["ref2-neg-map-payload-through-key-after-a-write-through-key"], "accept": ["ref2-pos-before-map-write"]}
+{"cell": "path/map/removal/key/key", "refuse": ["ref2-neg-map-slot-through-key-after-a-take-through-key"], "accept": ["ref2-pos-before-map-take"]}
+{"cell": "path/map/shrink/key/key", "refuse": ["ref2-neg-map-slot-through-key-after-a-user-pop-through-key"], "accept": ["ref2-pos-before-map-shrink"]}
+{"cell": "path/map/write/key/key-set", "refuse": ["ref2-neg-map-payload-through-key-set-after-a-write-through-key"], "accept": ["ref2-pos-before-map-write"]}
+{"cell": "path/map/removal/key/key-set", "refuse": ["ref2-neg-map-slot-through-key-set-after-a-take-through-key"], "accept": ["ref2-pos-before-map-take"]}
+{"cell": "path/map/shrink/key/key-set", "refuse": ["ref2-neg-map-slot-through-key-set-after-a-user-pop-through-key"], "accept": ["ref2-pos-before-map-shrink"]}
+{"cell": "path/map/write/key-set/key", "refuse": ["ref2-neg-payload-after-the-same-entry-may-be-replaced-through-a-key-set"], "accept": ["ref2-pos-before-map-write"]}
+{"cell": "path/map/removal/key-set/key", "refuse": ["ref2-neg-map-slot-through-key-after-a-take-through-key-set"], "accept": ["ref2-pos-before-map-take"]}
+{"cell": "path/map/shrink/key-set/key", "refuse": ["ref2-neg-map-slot-through-key-after-a-user-pop-through-key-set"], "accept": ["ref2-pos-before-map-shrink"]}
+{"cell": "path/map/write/key-set/key-set", "refuse": ["ref2-neg-payload-after-another-key-set-replaces-another-position"], "accept": ["ref2-pos-before-map-write"]}
+{"cell": "path/map/removal/key-set/key-set", "refuse": ["ref2-neg-map-slot-through-key-set-after-a-take-through-key-set"], "accept": ["ref2-pos-before-map-take"]}
+{"cell": "path/map/shrink/key-set/key-set", "refuse": ["ref2-neg-map-slot-through-key-set-after-a-user-pop-through-key-set"], "accept": ["ref2-pos-before-map-shrink"]}
+
+{"cell": "path/segments/removal/all/segment", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
+{"cell": "path/segments/removal/all/segment-range", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
+{"cell": "path/segments/removal/all/all", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
+{"cell": "path/segments/removal/all/all-range", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
+{"cell": "path/segments/removal/all-range/segment", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
+{"cell": "path/segments/removal/all-range/segment-range", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
+{"cell": "path/segments/removal/all-range/all", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
+{"cell": "path/segments/removal/all-range/all-range", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
+{"cell": "path/segments/shrink/all/segment", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
+{"cell": "path/segments/shrink/all/segment-range", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
+{"cell": "path/segments/shrink/all/all", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
+{"cell": "path/segments/shrink/all/all-range", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
+{"cell": "path/segments/shrink/all-range/segment", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
+{"cell": "path/segments/shrink/all-range/segment-range", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
+{"cell": "path/segments/shrink/all-range/all", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
+{"cell": "path/segments/shrink/all-range/all-range", "cannot": "EFF-5 refuses the call itself: its row writes the last slot and the length of one window, and the two are not told apart below a run of every element."}
+
+{"cell": "step/field/write/above", "refuse": ["ref2-neg-field-after-its-record-is-written"], "accept": ["ref2-pos-before-step-writes"]}
+{"cell": "step/field/write/below", "refuse": ["ref2-neg-place-below-a-field-that-is-written"], "accept": ["ref2-pos-before-step-writes"]}
+{"cell": "step/field/take/above", "refuse": ["ref2-neg-field-after-its-record-is-moved"], "accept": ["ref2-pos-before-step-takes"]}
+{"cell": "step/field/take/below", "refuse": ["ref2-neg-place-below-a-field-that-is-moved"], "accept": ["ref2-pos-before-step-takes"]}
+{"cell": "step/payload/write/above", "refuse": ["ref2-neg-payload-after-its-enum-is-written"], "accept": ["ref2-pos-before-step-writes"]}
+{"cell": "step/payload/write/below", "refuse": ["ref2-neg-place-below-a-payload-that-is-written"], "accept": ["ref2-pos-before-step-writes"]}
+{"cell": "step/payload/take/above", "refuse": ["ref2-neg-payload-after-its-enum-is-moved"], "accept": ["ref2-pos-before-step-takes"]}
+{"cell": "step/payload/take/below", "refuse": ["ref2-neg-place-below-a-payload-that-is-moved"], "accept": ["ref2-pos-before-step-takes"]}
+{"cell": "step/content/write/above", "refuse": ["ref2-neg-box-content-after-its-box-is-written"], "accept": ["ref2-pos-before-step-writes"]}
+{"cell": "step/content/write/below", "refuse": ["ref2-neg-place-below-a-box-content-that-is-written"], "accept": ["ref2-pos-before-step-writes"]}
+{"cell": "step/content/take/above", "refuse": ["ref2-neg-box-content-after-its-box-is-moved"], "accept": ["ref2-pos-before-step-takes"]}
+{"cell": "step/content/take/below", "refuse": ["ref2-neg-place-below-a-box-content-that-is-moved"], "accept": ["ref2-pos-before-step-takes"]}
+{"cell": "step/index/write/above", "refuse": ["ref2-neg-index-after-its-container-is-written"], "accept": ["ref2-pos-before-step-writes"]}
+{"cell": "step/range/write/above", "refuse": ["ref2-neg-range-after-its-container-is-written"], "accept": ["ref2-pos-before-step-writes"]}
+{"cell": "step/page/write/above", "refuse": ["ref2-neg-page-after-its-container-is-written"], "accept": ["ref2-pos-before-step-writes"]}
+{"cell": "step/segment/write/above", "refuse": ["ref2-neg-segment-after-its-container-is-written"], "accept": ["ref2-pos-before-step-writes"]}
+{"cell": "step/all/write/above", "refuse": ["ref2-neg-all-after-its-container-is-written"], "accept": ["ref2-pos-before-step-writes"]}
+{"cell": "step/key/write/above", "refuse": ["ref2-neg-entry-after-its-map-is-cleared"], "accept": ["ref2-pos-before-step-writes"]}
+{"cell": "step/entries/write/above", "refuse": ["ref2-neg-entries-after-their-map-is-cleared"], "accept": ["ref2-pos-before-step-writes"]}
+{"cell": "step/state/write/above", "refuse": ["share-neg-state-written-whole-stale-reference"], "accept": ["ref2-pos-before-step-writes"]}
+{"cell": "step/state/write/below", "refuse": ["ref2-neg-place-below-a-field-of-a-state-that-is-written"], "accept": ["ref2-pos-before-step-writes"]}
+{"cell": "step/value/write/above", "refuse": ["ref2-neg-frozen-value-after-its-handle-is-written"], "accept": ["ref2-pos-before-step-writes"]}
+{"cell": "step/joined/write/above", "refuse": ["ref2-neg-place-named-directly-after-a-write-through-a-joined-reference"], "accept": ["ref2-pos-before-step-writes"]}
+{"cell": "step/joined/write/below", "refuse": ["ref2-neg-bystander-joined-target"], "accept": ["ref2-pos-before-step-writes"]}
+{"cell": "step/loop-carried/write/above", "refuse": ["ref2-neg-wildcard-ancestor-write"], "accept": ["ref2-pos-before-step-writes"]}
+{"cell": "step/loop-carried/write/below", "refuse": ["ref2-neg-place-below-a-cursor-after-a-cut-at-the-cursor"], "accept": ["ref2-pos-before-step-writes"]}
+{"cell": "step/index/write/below", "refuse": ["ref2-neg-interior-reference-after-window-slot-replacement"], "accept": ["ref2-pos-before-run-write-through-index"]}
+{"cell": "step/range/write/below", "refuse": ["ref2-neg-run-element-through-range-after-a-write-through-range"], "accept": ["ref2-pos-before-run-write-through-range"]}
+{"cell": "step/page/write/below", "refuse": ["ref2-neg-paged-element-through-page-after-a-write-through-page"], "accept": ["ref2-pos-before-paged-write-through-page"]}
+{"cell": "step/segment/write/below", "refuse": ["ref2-neg-segments-element-through-segment-after-a-write-through-segment"], "accept": ["ref2-pos-before-segments-write-through-segment"]}
+{"cell": "step/all/write/below", "refuse": ["ref2-neg-segments-element-through-all-after-a-write-through-all"], "accept": ["ref2-pos-before-segments-write-through-all"]}
+{"cell": "step/key/write/below", "refuse": ["ref2-neg-map-payload-through-key-after-a-write-through-key"], "accept": ["ref2-pos-before-map-write"]}
+{"cell": "step/entries/write/below", "refuse": ["ref2-neg-payload-after-another-key-set-replaces-another-position"], "accept": ["ref2-pos-before-map-write"]}
+{"cell": "step/value/write/below", "cannot": "Nothing writes the value of a frozen object [SHARE-1], so no write is below the handle."}
+
+{"cell": "order/update/read", "refuse": ["ref2-neg-copy-in-an-update-that-took-its-owner"], "accept": ["ref2-pos-before-update-beside-a-later-operand"]}
+
+{"cell": "order/argument/read", "refuse": ["ref2-neg-copy-in-an-argument-after-the-move-of-its-owner"], "accept": ["ref2-pos-before-argument-beside-a-later-operand"]}
+
+{"cell": "order/construction/read", "refuse": ["ref2-neg-copy-in-a-field-after-the-move-of-its-owner"], "accept": ["ref2-pos-before-construction-beside-a-later-operand"]}
+
+{"cell": "order/return/read", "refuse": ["ref2-neg-copy-in-a-result-after-the-move-of-its-owner"], "accept": ["ref2-pos-before-return-beside-a-later-operand"]}
+
+{"cell": "order/update/read-below", "refuse": ["ref2-neg-update-reads-a-field-through-a-reference-into-its-target"], "accept": ["ref2-pos-before-update-beside-a-later-operand"]}
+
+{"cell": "order/argument/read-below", "refuse": ["ref2-neg-field-read-in-an-argument-after-the-move-of-its-owner"], "accept": ["ref2-pos-before-argument-beside-a-later-operand"]}
+
+{"cell": "order/construction/read-below", "refuse": ["ref2-neg-field-read-in-a-field-after-the-move-of-its-owner"], "accept": ["ref2-pos-before-construction-beside-a-later-operand"]}
+
+{"cell": "order/return/read-below", "refuse": ["ref2-neg-field-read-in-a-result-after-the-move-of-its-owner"], "accept": ["ref2-pos-before-return-beside-a-later-operand"]}
+
+{"cell": "order/update/passed", "refuse": ["ref2-neg-update-passes-a-reference-into-its-target"], "accept": ["ref2-pos-before-update-beside-a-later-operand"]}
+
+{"cell": "order/argument/passed", "refuse": ["ref2-neg-reference-in-an-argument-after-the-move-of-its-owner"], "accept": ["ref2-pos-before-argument-beside-a-later-operand"]}
+
+{"cell": "order/update/reborrow", "refuse": ["ref2-neg-field-reference-in-an-update-that-took-its-owner"], "accept": ["ref2-pos-before-update-beside-a-later-operand"]}
+
+{"cell": "order/argument/reborrow", "refuse": ["ref2-neg-field-reference-in-an-argument-after-the-move-of-its-owner"], "accept": ["ref2-pos-before-argument-beside-a-later-operand"]}
+
+{"cell": "order/update/offset", "refuse": ["ref2-neg-subscript-offset-in-an-update-that-took-its-owner"], "accept": ["ref2-pos-before-update-beside-a-later-operand"]}
+
+{"cell": "order/argument/offset", "refuse": ["ref2-neg-subscript-offset-in-an-argument-after-the-move-of-its-owner"], "accept": ["ref2-pos-before-argument-beside-a-later-operand"]}
+
+{"cell": "order/construction/offset", "refuse": ["ref2-neg-subscript-offset-in-a-field-after-the-move-of-its-owner"], "accept": ["ref2-pos-before-construction-beside-a-later-operand"]}
+
+{"cell": "order/return/offset", "refuse": ["ref2-neg-subscript-offset-in-a-result-after-the-move-of-its-owner"], "accept": ["ref2-pos-before-return-beside-a-later-operand"]}
+
+{"cell": "order/update/endpoint", "refuse": ["ref2-neg-range-endpoint-in-an-update-that-took-its-owner"], "accept": ["ref2-pos-before-update-beside-a-later-operand"]}
+
+{"cell": "order/argument/endpoint", "refuse": ["ref2-neg-range-endpoint-in-an-argument-after-the-move-of-its-owner"], "accept": ["ref2-pos-before-argument-beside-a-later-operand"]}
+
+{"cell": "order/update/key", "refuse": ["ref2-neg-update-takes-the-key-of-a-later-entry-with-its-binding"], "accept": ["ref2-pos-before-update-beside-a-later-operand"]}
+
+{"cell": "order/argument/key", "refuse": ["ref2-neg-map-key-in-an-argument-after-the-move-of-its-owner"], "accept": ["ref2-pos-before-argument-beside-a-later-operand"]}
+
+{"cell": "order/construction/key", "refuse": ["ref2-neg-map-key-in-a-field-after-the-move-of-its-owner"], "accept": ["ref2-pos-before-construction-beside-a-later-operand"]}
+
+{"cell": "order/return/key", "refuse": ["ref2-neg-map-key-in-a-result-after-the-move-of-its-owner"], "accept": ["ref2-pos-before-return-beside-a-later-operand"]}
+
+{"cell": "order/update/key-set", "refuse": ["ref2-neg-key-set-in-an-update-that-took-its-owner"], "accept": ["ref2-pos-before-update-beside-a-later-operand"]}
+
+{"cell": "order/argument/key-set", "refuse": ["ref2-neg-key-set-in-an-argument-after-the-move-of-its-owner"], "accept": ["ref2-pos-before-argument-beside-a-later-operand"]}
+
+{"cell": "order/update/content", "refuse": ["ref2-neg-box-content-read-in-an-update-that-took-its-owner"], "accept": ["ref2-pos-before-update-beside-a-later-operand"]}
+
+{"cell": "order/argument/content", "refuse": ["ref2-neg-box-content-read-in-an-argument-after-the-move-of-its-owner"], "accept": ["ref2-pos-before-argument-beside-a-later-operand"]}
+
+{"cell": "order/construction/content", "refuse": ["ref2-neg-box-content-read-in-a-field-after-the-move-of-its-owner"], "accept": ["ref2-pos-before-construction-beside-a-later-operand"]}
+
+{"cell": "order/return/content", "refuse": ["ref2-neg-box-content-read-in-a-result-after-the-move-of-its-owner"], "accept": ["ref2-pos-before-return-beside-a-later-operand"]}
+
+{"cell": "order/assignment/read", "refuse": ["ref2-neg-copy-in-a-target-after-its-right-side-took-the-owner"], "accept": ["ref2-pos-before-assignment-beside-a-later-operand"]}
+{"cell": "order/assignment/read-below", "refuse": ["ref2-neg-field-read-in-a-target-after-its-right-side-took-the-owner"], "accept": ["ref2-pos-before-assignment-beside-a-later-operand"]}
+{"cell": "order/assignment/offset", "refuse": ["ref2-neg-subscript-offset-in-a-target-after-its-right-side-took-the-owner"], "accept": ["ref2-pos-before-assignment-beside-a-later-operand"]}
+{"cell": "order/assignment/key", "refuse": ["ref2-neg-map-key-in-a-target-after-its-right-side-took-the-owner"], "accept": ["ref2-pos-before-assignment-beside-a-later-operand"]}
+{"cell": "order/assignment/content", "refuse": ["ref2-neg-box-content-read-in-a-target-after-its-right-side-took-the-owner"], "accept": ["ref2-pos-before-assignment-beside-a-later-operand"]}
+
+{"cell": "order/construction/passed", "cannot": "No field and no result is a reference [TYPE-8, REF-3]."}
+{"cell": "order/construction/reborrow", "cannot": "No field and no result is a reference [TYPE-8, REF-3]."}
+{"cell": "order/construction/endpoint", "cannot": "A range step forms a reference [REF-4], and no field and no result is one [TYPE-8, REF-3]."}
+{"cell": "order/construction/key-set", "cannot": "A key set selects entries only where a reference to them is formed [OP-4], and no field and no result is one [TYPE-8, REF-3]."}
+
+{"cell": "order/return/passed", "cannot": "No field and no result is a reference [TYPE-8, REF-3]."}
+{"cell": "order/return/reborrow", "cannot": "No field and no result is a reference [TYPE-8, REF-3]."}
+{"cell": "order/return/endpoint", "cannot": "A range step forms a reference [REF-4], and no field and no result is one [TYPE-8, REF-3]."}
+{"cell": "order/return/key-set", "cannot": "A key set selects entries only where a reference to them is formed [OP-4], and no field and no result is one [TYPE-8, REF-3]."}
+
+{"cell": "order/assignment/passed", "cannot": "The offsets of a target are values, and none of them is a reference but a map key, which has its own column."}
+{"cell": "order/assignment/reborrow", "cannot": "The offsets of a target are values, and none of them is a reference but a map key, which has its own column."}
+{"cell": "order/assignment/endpoint", "cannot": "A range step forms a reference [REF-4] and names no place that can be a target."}
+{"cell": "order/assignment/key-set", "cannot": "A key set selects entries only where a reference to them is formed [OP-4], and a target forms none."}
+
+{"cell": "event/move-in-a-let", "refuse": ["ref2-neg-use-after-move"], "accept": ["ref2-pos-before-consumptions"]}
+{"cell": "event/move-in-an-assignment", "refuse": ["ref2-neg-field-after-its-owner-is-moved-into-another-binding"], "accept": ["ref2-pos-before-consumptions"]}
+{"cell": "event/move-in-an-argument", "refuse": ["ref2-neg-field-after-its-owner-is-passed-by-value"], "accept": ["ref2-pos-before-consumptions"]}
+{"cell": "event/move-in-a-spawn", "refuse": ["ref2-neg-field-after-its-owner-is-moved-into-a-started-call"], "accept": ["ref2-pos-before-consumptions"]}
+{"cell": "event/move-in-a-construction", "refuse": ["ref2-neg-field-after-its-owner-is-moved-into-a-construction"], "accept": ["ref2-pos-before-consumptions"]}
+{"cell": "event/move-in-a-condition", "refuse": ["ref2-neg-field-after-its-owner-is-moved-by-a-condition"], "accept": ["ref2-pos-before-consumptions-in-control"]}
+{"cell": "event/move-in-a-scrutinee", "refuse": ["ref2-neg-field-after-its-owner-is-moved-by-a-scrutinee"], "accept": ["ref2-pos-before-consumptions-in-control"]}
+{"cell": "event/move-in-a-multiple-let", "refuse": ["ref2-neg-field-after-its-owner-is-moved-by-a-call-with-two-results"], "accept": ["ref2-pos-before-consumptions"]}
+{"cell": "event/move-in-a-give", "refuse": ["ref2-neg-field-after-its-owner-is-given-by-an-arm"], "accept": ["ref2-pos-before-consumptions-in-control"]}
+{"cell": "event/destructuring", "refuse": ["ref2-neg-field-after-its-owner-is-taken-apart"], "accept": ["ref2-pos-before-consumptions"]}
+{"cell": "event/field-move", "refuse": ["ref2-neg-copy-field-reference-after-sibling-move"], "accept": ["ref2-pos-before-consumptions"]}
+{"cell": "event/release-call", "refuse": ["ref2-neg-field-after-its-owner-is-released"], "accept": ["ref2-pos-before-consumptions"]}
+{"cell": "event/move-and-refill", "refuse": ["ref2-neg-field-after-its-owner-is-moved-and-assigned-again"], "accept": ["ref2-pos-before-consumptions"]}
+{"cell": "event/assignment", "refuse": ["ref2-neg-use-after-prefix-write"], "accept": ["ref2-pos-before-writes"]}
+{"cell": "event/update-commit", "refuse": ["ref2-neg-field-after-its-owner-is-updated"], "accept": ["ref2-pos-before-writes"]}
+{"cell": "event/row-write-of-the-parameter", "refuse": ["ref2-neg-field-after-a-call-writes-its-owner"], "accept": ["ref2-pos-before-writes"]}
+{"cell": "event/exchange-first", "refuse": ["ref2-neg-field-after-its-owner-is-exchanged-as-the-first-place"], "accept": ["ref2-pos-before-writes"]}
+{"cell": "event/exchange-second", "refuse": ["ref2-neg-field-after-its-owner-is-exchanged-as-the-second-place"], "accept": ["ref2-pos-before-writes"]}
+{"cell": "event/interface-call", "refuse": ["ref2-neg-field-after-an-interface-call-writes-its-owner"], "accept": ["ref2-pos-before-writes"]}
+{"cell": "event/formal-call", "refuse": ["ref2-neg-field-after-a-function-parameter-writes-its-owner"], "accept": ["ref2-pos-before-writes"]}
+{"cell": "event/row-write-of-an-element", "refuse": ["ref2-neg-field-after-a-call-writes-its-element"], "accept": ["ref2-pos-before-rows"]}
+{"cell": "event/row-write-of-a-range", "refuse": ["ref2-neg-field-after-a-call-writes-a-range-of-its-element"], "accept": ["ref2-pos-before-rows"]}
+{"cell": "event/row-write-of-a-run", "refuse": ["ref2-neg-element-reference-after-run-write"], "accept": ["ref2-pos-before-rows"]}
+{"cell": "event/row-write-of-the-filled-part", "refuse": ["ref2-neg-reference-after-user-remove"], "accept": ["ref2-pos-before-rows"]}
+{"cell": "event/row-write-of-the-last-slot", "refuse": ["ref2-neg-index-reference-after-user-pop"], "accept": ["ref2-pos-before-rows"]}
+{"cell": "event/take-back", "refuse": ["ref2-neg-first-element-reference-after-take-back"], "accept": ["ref2-pos-before-window-operations"]}
+{"cell": "event/remove-at", "refuse": ["eff5-neg-bystander-invalidated-by-call"], "accept": ["ref2-pos-before-window-operations"]}
+{"cell": "event/clear", "refuse": ["ref2-neg-element-reference-after-clear"], "accept": ["ref2-pos-before-window-operations"]}
+{"cell": "event/split-off", "refuse": ["ref2-neg-slot-after-split-off"], "accept": ["ref2-pos-before-window-operations"]}
+{"cell": "event/append-source", "refuse": ["ref2-neg-slot-after-its-window-is-appended-to-another"], "accept": ["ref2-pos-before-window-operations"]}
+{"cell": "event/take-front", "refuse": ["ref2-neg-slot-after-take-front"], "accept": ["ref2-pos-before-window-operations"]}
+{"cell": "event/place-front", "refuse": ["ref2-neg-operated-element-reference-after-place-front"], "accept": ["ref2-pos-before-window-operations"]}
+{"cell": "event/ring-take-back", "refuse": ["ref2-neg-ring-slot-after-take-back"], "accept": ["ref2-pos-before-window-operations"]}
+{"cell": "event/insert-at-field", "refuse": ["ref2-neg-field-of-a-slot-after-insert-at"], "accept": ["ref2-pos-before-rows"]}
+{"cell": "event/insert-at-content", "refuse": ["ref2-neg-box-content-of-a-slot-after-insert-at"], "accept": ["ref2-pos-before-window-operations"]}
+{"cell": "event/formal-shrink", "refuse": ["ref2-neg-slot-after-a-function-parameter-shortens-its-window"], "accept": ["ref2-pos-before-window-operations"]}
+{"cell": "event/grow", "refuse": ["ref2-neg-slot-after-grow"], "accept": ["ref2-pos-before-window-operations"]}
+{"cell": "event/grow-paged", "refuse": ["ref2-neg-paged-element-after-grow"], "accept": ["ref2-pos-before-window-operations"]}
+{"cell": "event/window-conversion", "refuse": ["ref2-neg-slot-after-its-window-becomes-an-array"], "accept": ["ref2-pos-before-window-operations"]}
+{"cell": "event/map-clear", "refuse": ["ref2-neg-payload-after-map-clear"], "accept": ["ref2-pos-before-map-operations"]}
+{"cell": "event/key-set-insert", "refuse": ["ref2-neg-entries-length-after-its-key-set-is-written"], "accept": ["ref2-pos-before-key-set-operations"]}
+{"cell": "event/map-scan", "refuse": ["ref2-neg-entries-after-a-scan-into-their-key-set"], "accept": ["ref2-pos-before-key-set-operations"]}
+{"cell": "event/map-scan-within", "refuse": ["ref2-neg-entries-after-a-bounded-scan-into-their-key-set"], "accept": ["ref2-pos-before-key-set-operations"]}
+{"cell": "event/block-end", "refuse": ["ref2-neg-reference-after-the-branch-of-its-referent"], "accept": ["ref2-pos-before-scope-exits"]}
+{"cell": "event/give", "refuse": ["ref2-neg-given-reference-after-the-arm-of-its-referent"], "accept": ["ref2-pos-before-scope-exits"]}
+{"cell": "event/arm-end", "refuse": ["ref2-neg-reference-after-the-arm-of-its-payload"], "accept": ["ref2-pos-before-scope-exits"]}
+{"cell": "event/break", "refuse": ["ref2-neg-reference-after-a-break-out-of-the-loop-of-its-referent"], "accept": ["ref2-pos-before-scope-exits"]}
+{"cell": "event/continue", "refuse": ["continue-neg-local-reference"], "accept": ["ref2-pos-before-scope-exits"]}
+{"cell": "event/round-end", "refuse": ["ref2-neg-reference-after-the-round-of-its-referent"], "accept": ["ref2-pos-before-scope-exits"]}
+{"cell": "event/atomic-end", "refuse": ["share-neg-reference-outlives-block"], "accept": ["ref2-pos-before-scope-exits"]}
+{"cell": "event/loop-write", "refuse": ["continue-neg-stale-reference"], "accept": ["ref2-pos-before-scope-exits"]}
+{"cell": "event/write-in-one-arm", "refuse": ["ref2-neg-field-after-a-write-in-one-arm"], "accept": ["ref2-pos-before-scope-exits"]}
+
+{"cell": "use/copy", "refuse": ["ref2-neg-copy-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-statement"]}
+{"cell": "use/field", "refuse": ["ref2-neg-field-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-statement"]}
+{"cell": "use/alias", "refuse": ["ref2-neg-alias-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-statement"]}
+{"cell": "use/reborrow", "refuse": ["ref2-neg-reborrow-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-statement"]}
+{"cell": "use/argument", "refuse": ["ref2-neg-argument-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-statement"]}
+{"cell": "use/value-argument", "refuse": ["ref2-neg-value-argument-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-statement"]}
+{"cell": "use/operand", "refuse": ["ref2-neg-operand-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-statement"]}
+{"cell": "use/conversion", "refuse": ["ref2-neg-conversion-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-statement"]}
+{"cell": "use/condition", "refuse": ["ref2-neg-condition-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-control"]}
+{"cell": "use/construction-field", "refuse": ["ref2-neg-construction-field-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-statement"]}
+{"cell": "use/destructuring", "refuse": ["ref2-neg-destructuring-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-statement"]}
+{"cell": "use/write-below", "refuse": ["ref2-neg-write-below-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-statement"]}
+{"cell": "use/write-whole", "refuse": ["ref2-neg-write-whole-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-statement"]}
+{"cell": "use/rebinding", "refuse": ["ref2-neg-rebinding-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-statement"]}
+{"cell": "use/offset", "refuse": ["ref2-neg-offset-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-statement"]}
+{"cell": "use/element", "refuse": ["ref2-neg-element-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-statement"]}
+{"cell": "use/length", "refuse": ["ref2-neg-length-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-statement"]}
+{"cell": "use/range-base", "refuse": ["ref2-neg-range-base-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-statement"]}
+{"cell": "use/for-endpoint", "refuse": ["ref2-neg-for-endpoint-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-control"]}
+{"cell": "use/match", "refuse": ["ref2-neg-match-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-control"]}
+{"cell": "use/value-match", "refuse": ["ref2-neg-value-match-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-control"]}
+{"cell": "use/give", "refuse": ["ref2-neg-give-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-control"]}
+{"cell": "use/return", "refuse": ["ref2-neg-return-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-control"]}
+{"cell": "use/invariant", "refuse": ["ref2-neg-invariant-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-proof"]}
+{"cell": "use/loop-invariant", "refuse": ["ref2-neg-loop-invariant-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-proof"]}
+{"cell": "use/for-invariant", "refuse": ["ref2-neg-for-invariant-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-proof"]}
+{"cell": "use/requirement", "refuse": ["ref2-neg-requirement-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-proof"]}
+{"cell": "use/use-step", "refuse": ["ref2-neg-use-step-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-use-step"]}
+{"cell": "use/spawn-argument", "refuse": ["ref2-neg-spawned-argument-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-statement"]}
+{"cell": "use/atomic-guard", "refuse": ["ref2-neg-atomic-guard-through-a-reference-its-owner-replaced"], "accept": ["ref2-pos-before-uses-in-a-control"]}
+{"cell": "use/exchange", "refuse": ["ref2-neg-exchange-through-a-reference-its-owner-moved"], "accept": ["ref2-pos-before-uses-in-a-map"]}
+{"cell": "use/map-key", "refuse": ["ref2-neg-map-key-through-a-reference-its-owner-moved"], "accept": ["ref2-pos-before-uses-in-a-map"]}
+{"cell": "use/key-set", "refuse": ["ref2-neg-key-set-through-a-reference-its-owner-moved"], "accept": ["ref2-pos-before-uses-in-a-map"]}
+{"cell": "use/content", "refuse": ["ref2-neg-box-content-through-a-reference-its-owner-moved"], "accept": ["ref2-pos-before-uses-in-a-map"]}
+{"cell": "use/range-conclusion", "refuse": ["ref2-neg-range-conclusion-after-clear"], "accept": ["ref2-pos-range-clause-reference-formed-again-after-refill"]}
+{"cell": "use/range-guard", "refuse": ["ref2-neg-range-guard-after-clear"], "accept": ["ref2-pos-range-clause-reference-formed-again-after-refill"]}
+{"cell": "use/range-endpoint", "refuse": ["ref2-neg-range-endpoint-through-a-moved-owner"], "accept": ["ref2-pos-range-endpoint-before-the-payload-is-replaced"]}
+{"cell": "use/use-argument", "refuse": ["ref2-neg-local-use-argument-through-a-moved-owner"], "accept": ["ref2-pos-local-use-argument-before-the-owner-moves"]}
+{"cell": "use/apart-use-argument", "refuse": ["ref2-neg-apart-use-argument-through-a-moved-owner"], "accept": ["ref2-pos-apart-use-argument-before-the-owner-moves"]}
+
+{"open": "A row that writes a run of one segment, beside a reference to an element or a run of the same Segments reached through another range.", "judged": ["ref2-neg-all-element-after-call-writes-segment", "ref2-neg-all-element-after-call-writes-part-of-segment"], "why": "Both checkers refuse it today. Whether such a write ends the reference is being decided with the design of references, so this line records the verdict and promises none."}

@@ -251,7 +251,8 @@ program execution.
   conformance structure, the performance instrument and the compiler's
   lint check: repository invariants, the specification
   archives, the draft specification's form, its rule map and its verdict
-  ledger, the README and its translation changed together, prose
+  ledger, the table of the cases that show which events end a reference against
+  the draft and those cases, the README and its translation changed together, prose
   integrity, guidance references, the manual's size limits (an example of 20
   lines, a file of 16 KiB, the whole of 160 KiB; the owner raises them), Rust
   sources under `compiler/src/` over

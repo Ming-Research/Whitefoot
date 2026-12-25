@@ -1,0 +1,20 @@
+fn probe(outer: &Paged<Slots<u64, 4>>) -> result: u64 writes(outer) {
+  doc "REF-2, OP-10: take_back removes from the window reached through its own subscript, and the slot reference was formed under the same window reached through a run.";
+  if outer^.len == 0_u64 {
+    return 0_u64;
+  }
+  let run = &outer^[0_u64..1_u64];
+  if run^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  if outer^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &run^[0_u64][0_u64];
+  let got = take_back(window: &outer^[0_u64]);
+  return kept^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

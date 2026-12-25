@@ -1,0 +1,20 @@
+fn probe(start: Box<Slots<u64>>, fresh: Box<Slots<u64>>, n: u64, m: u64) -> result: u64 pure {
+  doc "REF-2, PRF-1: The owner is replaced and a use step then names a length through the ended reference.";
+  let w = move start;
+  let r = &w.inner;
+  let k = r^.len;
+  if n <= k {
+    if k <= m {
+      set w = move fresh;
+      invariant tripled: 3_u64 * n <= 3_u64 * m {
+        use 3 times (n <= r^.len);
+        use 3 times (r^.len <= m);
+      }
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

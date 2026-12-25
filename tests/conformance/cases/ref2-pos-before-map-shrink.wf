@@ -1,0 +1,119 @@
+fn pop_if(window: &Slots<u64, 4>) -> result: u64 writes(window.last), writes(window.len) {
+  if 0_u64 < window^.len {
+    let taken = take_back(window: window);
+    return taken;
+  }
+  return 0_u64;
+}
+
+fn map_slot_through_key_after_a_user_pop_through_key(m: &ConcurrentHashMap<Slots<u64, 4>>, k: &[u8]) -> result: u64 reads(k), writes(m) {
+  match m^[k] {
+    Some(value: bucket) => {
+      if bucket^.len == 0_u64 {
+        return 0_u64;
+      }
+      let kept = &bucket^[0_u64];
+      match m^[k] {
+        Some(value: window) => {
+          let seen = kept^;
+          let got = pop_if(window: window);
+          return seen;
+        }
+        None() => {
+          return 0_u64;
+        }
+      }
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn map_slot_through_key_set_after_a_user_pop_through_key(m: &ConcurrentHashMap<Slots<u64, 4>>, k: &[u8], keys: &KeySet) -> result: u64 reads(k), reads(keys), writes(m) {
+  let entries = &m^[keys^];
+  if entries^.len == 0_u64 {
+    return 0_u64;
+  }
+  match entries^[0_u64] {
+    Some(value: bucket) => {
+      if bucket^.len == 0_u64 {
+        return 0_u64;
+      }
+      let kept = &bucket^[0_u64];
+      match m^[k] {
+        Some(value: window) => {
+          let seen = kept^;
+          let got = pop_if(window: window);
+          return seen;
+        }
+        None() => {
+          return 0_u64;
+        }
+      }
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn map_slot_through_key_after_a_user_pop_through_key_set(m: &ConcurrentHashMap<Slots<u64, 4>>, k: &[u8], keys: &KeySet) -> result: u64 reads(k), reads(keys), writes(m) {
+  let entries = &m^[keys^];
+  if entries^.len == 0_u64 {
+    return 0_u64;
+  }
+  match m^[k] {
+    Some(value: bucket) => {
+      if bucket^.len == 0_u64 {
+        return 0_u64;
+      }
+      let kept = &bucket^[0_u64];
+      match entries^[0_u64] {
+        Some(value: window) => {
+          let seen = kept^;
+          let got = pop_if(window: window);
+          return seen;
+        }
+        None() => {
+          return 0_u64;
+        }
+      }
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn map_slot_through_key_set_after_a_user_pop_through_key_set(m: &ConcurrentHashMap<Slots<u64, 4>>, keys: &KeySet) -> result: u64 reads(keys), writes(m) {
+  let entries = &m^[keys^];
+  if entries^.len == 0_u64 {
+    return 0_u64;
+  }
+  match entries^[0_u64] {
+    Some(value: bucket) => {
+      if bucket^.len == 0_u64 {
+        return 0_u64;
+      }
+      let kept = &bucket^[0_u64];
+      match entries^[0_u64] {
+        Some(value: window) => {
+          let seen = kept^;
+          let got = pop_if(window: window);
+          return seen;
+        }
+        None() => {
+          return 0_u64;
+        }
+      }
+    }
+    None() => {
+      return 0_u64;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

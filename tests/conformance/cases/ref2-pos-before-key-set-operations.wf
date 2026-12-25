@@ -1,0 +1,24 @@
+fn entries_after_an_insert_into_their_key_set(m: &ConcurrentHashMap<u64>, k: &[u8], keys: &KeySet) -> result: u64 reads(k), reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  let seen = entries^.len;
+  let at = key_set_insert(keys: keys, key: k);
+  return seen;
+}
+
+fn entries_after_a_scan_into_their_key_set(m: &ConcurrentHashMap<u64>, k: &[u8], keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  let seen = entries^.len;
+  let next = map_scan::<u64>(map: m, cursor: 0_u64, count: 1_u64, keys: keys);
+  return seen;
+}
+
+fn entries_after_a_bounded_scan_into_their_key_set(m: &ConcurrentHashMap<u64>, k: &[u8], keys: &KeySet) -> result: u64 reads(m), writes(keys) {
+  let entries = &m^[keys^];
+  let seen = entries^.len;
+  let next = map_scan_within::<u64>(map: m, cursor: 0_u64, count: 1_u64, limit: 8_u64, keys: keys);
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
