@@ -106,7 +106,7 @@ theorem matchSelectsExactlyOne : MatchSelectsExactlyOne := by
   rename_i once
   have nd := distinct once
   split at covered
-  · rename_i vs _ hvs _
+  · rename_i vs hvs
     obtain ⟨n, hn, mem⟩ := variants_ vs hvs
     refine counted (l := .variant n) (fun x hx => ?_) nd fun no => ?_
     · have kind := kinds x hx

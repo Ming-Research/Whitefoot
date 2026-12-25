@@ -817,7 +817,7 @@ theorem strand [Code K P] {c : K} {env : Env} (record : m.record = true) (h : Li
           have look' : ((({ m with store := store } : Machine P).emit x.id
               (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)).strand? x.id = some x := by
             have look : m.strand? x.id = some x := by rw [id_]; exact look
-            exact (congrArg (List.find? (·.id == x.id)) (ReplaySteps.rowMachine_strands m x.id store evs)).trans look
+            exact (congrArg (List.find? fun y : Strand P => y.id == x.id) (ReplaySteps.rowMachine_strands m x.id store evs)).trans look
           show Machine.originOf _ x.id = f.origin
           rw [originOf_found look']
           unfold Strand.origin
