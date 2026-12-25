@@ -1132,7 +1132,9 @@ def Cell.copyAccess (cl : Cell) (r : StrandReach) (y : StrandId) (i : Nat)
 
 /-- Dataflow of one child [PAR-4] as a relation on its isolated executions.
 Vary the initial copies together. Old values can flow through private
-temporaries, never into control, effects or other storage. From any copies
+temporaries, never into control, effects or other storage, nor into the walk
+of an object the child creates, which the starter's step in order would create
+with another walk (`walkByCell`, `Fixtures/SerialRows.lean`). From any copies
 no row of the child ends an atomic statement: `SoloRow` says it of the run
 from the launch alone, and a member that ran its starter's end would leave
 the record and trace of one that went on (`endsStarters`,
