@@ -3,7 +3,7 @@ import Whitefoot.TypeProof.InputInventory
 /-! # The inventory reads of TYPE-9's questions on a module's input (#1662)
 
 `type9Questions` reads an inventory through `placeStepTys`, `placeSumIn`,
-`bindingTemplates`, `supplyingArgument` and `resultSite`. Two inventories
+`misplacedIn`, `bindingTemplates`, `supplyingArgument` and `resultSite`. Two inventories
 that `Agree` on the identities a type names give the same answer for each
 type that names only them (`Known`), so the question lists of the restricted
 and the original typing differ in no read of the inventory. The placement
@@ -87,6 +87,32 @@ theorem placeStep_known {t u : Ty} {s : ValuePlace} (h : Known key t)
     | byArgument => cases hu
   | _ => cases hu
 
+/-- The walk for the first refused part reads each inventory at types that
+name only the identities both agree on. -/
+theorem firstRefusedPart_eq (n : Nat) {q : List (Ty × ValuePlace)} {seen : List Ty}
+    (hq : ∀ x ∈ q, Known key x.1) : firstRefusedPart ia n q seen = firstRefusedPart ib n q seen := by
+  induction n generalizing q seen with
+  | zero => simp only [firstRefusedPart]
+  | succ n ih =>
+    cases q with
+    | nil => simp only [firstRefusedPart]
+    | cons x rest =>
+      obtain ⟨t, s⟩ := x
+      have ht : Known key t := hq (t, s) List.mem_cons_self
+      have hr : ∀ x ∈ rest, Known key x.1 := fun x hx => hq x (List.mem_cons_of_mem _ hx)
+      have next : ∀ x ∈ placeStepTys ib t ++ rest, Known key x.1 := fun x hx => by
+        rcases List.mem_append.mp hx with hm | hm
+        · exact placeStep_known A ht (s := x.2) hm
+        · exact hr x hm
+      simp only [firstRefusedPart, A.row t ht, placeStepTys_eq A ht, ih hr, ih next]
+
+theorem misplacedIn_eq {t : Ty} (h : Known key t) (s : ValuePlace) :
+    misplacedIn ia (placeSummaries ia) t s = misplacedIn ib (placeSummaries ib) t s := by
+  have walk := firstRefusedPart_eq A (2 ^ 24) (q := [(t, s)]) (seen := []) fun x hx => by
+    cases List.mem_singleton.mp hx
+    exact h
+  simp only [misplacedIn, placeSumIn_eq A h, walk]
+
 theorem partQuestions_eq {t : Ty} (h : Known key t)
     (locate : Nat → Ty → ValuePlace → Type9At × Site) :
     partQuestions ia t locate = partQuestions ib t locate := by
@@ -94,26 +120,17 @@ theorem partQuestions_eq {t : Ty} (h : Known key t)
 
 /-! ## The argument that supplies a refused part -/
 
-omit A in
-theorem findSome?_congr' {α β : Type} {l : List α} {f g : α → Option β}
-    (h : ∀ x ∈ l, f x = g x) : l.findSome? f = l.findSome? g := by
-  induction l with
-  | nil => rfl
-  | cons x xs ih =>
-    simp only [List.findSome?_cons, h x List.mem_cons_self,
-      ih (fun y hy => h y (List.mem_cons_of_mem _ hy))]
-
 theorem needsSearch_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known key x.1)
     (needs : List Nat) (fault : Ty × ValuePlace) :
     needs.findSome? (fun n => do
       let (actual, atSite) ← args[n / siteCount]?
       let dest ← ValuePlace.all[n % siteCount]?
-      guard ((placeSumIn ia (placeSummaries ia) actual dest).refused == some fault)
+      guard (misplacedIn ia (placeSummaries ia) actual dest == some fault)
       return atSite) =
     needs.findSome? (fun n => do
       let (actual, atSite) ← args[n / siteCount]?
       let dest ← ValuePlace.all[n % siteCount]?
-      guard ((placeSumIn ib (placeSummaries ib) actual dest).refused == some fault)
+      guard (misplacedIn ib (placeSummaries ib) actual dest == some fault)
       return atSite) := by
   apply findSome?_congr'
   intro n _
@@ -122,7 +139,7 @@ theorem needsSearch_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known
   | some x =>
     obtain ⟨actual, atSite⟩ := x
     have ka : Known key actual := hargs _ (List.mem_of_getElem? hn)
-    simp only [Option.bind_eq_bind, Option.bind_some, placeSumIn_eq A ka]
+    simp only [Option.bind_eq_bind, Option.bind_some, misplacedIn_eq A ka]
 
 theorem supplyingArgument_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known key x.1)
     {part u : Ty} (hp : Known key part) (hu : Known key u) (s : ValuePlace) :
@@ -132,7 +149,7 @@ theorem supplyingArgument_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args,
   | param k => rfl
   | _ =>
     unfold supplyingArgument
-    simp only [placeSumIn_eq A hp, placeSumIn_eq A hu, needsSearch_eq A hargs]
+    simp only [placeSumIn_eq A hp, misplacedIn_eq A hu, needsSearch_eq A hargs]
 
 theorem partSupply_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known key x.1)
     {t u : Ty} (kt : Known key t) (hu : Known key u) (j : Nat) (s : ValuePlace) :
@@ -220,10 +237,8 @@ theorem judgeType9In_accept_iff (inv : Inventory) (S : PlaceTable) (q : PlaceQue
   | reference r => simp [firstReject, hp]
   | value t =>
     cases e : (placeSumIn inv S t q.site).refused with
-    | none => simp [firstReject, hp, e]
-    | some w =>
-      obtain ⟨x, site⟩ := w
-      simp [firstReject, hp, e]
+    | none => simp [firstReject, hp, misplacedIn, e]
+    | some w => simp [firstReject, hp, misplacedIn, e]
 
 /-- The restricted inventory's placement verdict carries to the original
 one on the questions whose placed types name only the identities both
