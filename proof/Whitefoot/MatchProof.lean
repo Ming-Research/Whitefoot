@@ -220,7 +220,7 @@ private theorem one_arm {l : Label} : ∀ {arms : List (List Label)}, arms.flatt
     have parts := List.nodup_append.mp once
     have ih := one_arm parts.2.1 sel fun m hm => only m (List.mem_append_right _ hm)
     by_cases hit : ls.any sel = true
-    · rw [List.filter_cons_of_pos hit, List.length_cons]
+    · rw [List.filter_cons_of_pos (p := fun ls : List Label => ls.any sel) hit, List.length_cons]
       have none_ : rest.filter (fun ls => ls.any sel) = [] := by
         cases eq : rest.filter (fun ls => ls.any sel) with
         | nil => rfl
@@ -236,7 +236,7 @@ private theorem one_arm {l : Label} : ∀ {arms : List (List Label)}, arms.flatt
           exact parts.2.2 k hk m hm' (ek.trans em.symm)
       rw [none_]
       exact Nat.le_refl 1
-    · rw [List.filter_cons_of_neg hit]
+    · rw [List.filter_cons_of_neg (p := fun ls : List Label => ls.any sel) hit]
       exact ih
 
 -- spec ERR-2 587a2adbc729761c
@@ -389,6 +389,7 @@ private theorem forward_goes {t : T} {s e : T} (exact_ : TypeValuesExact tc r)
     subst failure
     exact Or.inr (by simp [propagateCont, forwardOutcome, success])
 
+omit [TypeSys T] [DecidableEq T] in
 /-- Where a return continuation is not defined, the reason is none of chapter
 9's. -/
 private theorem returns_stuck {f : Fn T K} {b : BodyView T} {act : ActId} {ret : List Held → Row P} {rs : List Held}
@@ -445,7 +446,7 @@ theorem forwardingDefined {f : Fn T K} {b : BodyView T} {pt : P} {act : ActId} {
     · rw [goes, writes x] at stuck
       rcases ends_stuck (RowEnds.write _ _ _ ends) stuck with h | h <;> exact h
     · rw [goes, fails] at stuck
-      exact returns_stuck returns one.symm stuck
+      exact returns_stuck (rs := [_]) returns one.symm stuck
   · rw [at_ fun x => propagateCont (forwardOutcome r.okTag r.errTag) onOk onErr x.2] at stuck
     cases stuck
     exact excluded
