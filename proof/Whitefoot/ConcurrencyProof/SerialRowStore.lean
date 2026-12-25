@@ -118,8 +118,9 @@ theorem wrote_writes : ∀ {ws : List (Place × Held)} {m n : Machine P}, m.reco
 /-- An object is created with its state, whose root the step writes. -/
 theorem wrote_created (y : StrandId) (record : m.record = true) (kind : ObjKind) (i : ObjId) (v : Owned)
     (objects : List (ObjId × Obj)) (walks : List (ObjId × (Owned → List ObjId))) :
-    Wrote m (({ m with store := m.store.setRoot (kind.root i) (some (.owned v)), objects, walks } : Machine P).emit y
-      [.create i, .access { kind := .write, place := ⟨kind.root i, []⟩ }]) [(⟨kind.root i, []⟩, .owned v)] := by
+    Wrote m (({ m with store := m.store.setRoot (kind.root i) (some (.owned v)), objects, walks } :
+      Machine P).emit y [.create i, .access { kind := .write, place := ⟨kind.root i, []⟩ }])
+      [(⟨kind.root i, []⟩, .owned v)] := by
   have only : ∀ a, EvKind.access a ∈ [EvKind.create i, .access { kind := .write, place := ⟨kind.root i, []⟩ }] ↔
       a ∈ [({ kind := .write, place := ⟨kind.root i, []⟩ } : Access)] := by
     intro a
