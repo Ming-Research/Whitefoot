@@ -260,3 +260,38 @@ fn probe(hist: &Array<u64, 8>, out: &[u64]) -> result: unit writes(hist), writes
         ("changed in a loop", source("    for (m in 0_u64..2_u64) {\n      set seen = seen +wrap 1_u64;\n    }\n    set out^[k] = seen;\n"), range),
     ]);
 }
+
+/// [PAR-3, PAR-1, DER-1] as `a_write_only_one_iteration_makes_is_apart`, where
+/// the subscript is read from storage or is an inner loop's, and where the two
+/// accesses are made under conditions that hold in one iteration alone and
+/// another reads what it writes.
+#[test]
+fn accesses_of_one_iteration_alone_are_apart_at_any_subscript() {
+    let source = |body: &str| {
+        let row = if body.contains("a^[") { "reads(a), writes(out)" } else { "writes(out)" };
+        format!(
+            "fn probe(a: &Array<u64, 4>, out: &Array<u64, 4>) -> result: unit {row} {{
+  for (
+    k in 0_u64..4_u64,
+    {APART}
+  ) {{
+{body}  }}
+  return unit;
+}}
+"
+        )
+    };
+    let read = |tested: &str| source(&format!("    if {tested} {{\n      let at = a^[k];\n      if at < 4_u64 {{\n        set out^[at] = k;\n      }}\n    }}\n"));
+    let looped = |tested: &str| source(&format!("    if {tested} {{\n      for (m in 0_u64..4_u64) {{\n        set out^[m] = k;\n      }}\n    }}\n"));
+    let beside = |tested: &str| source(&format!("    if {tested} {{\n      set out^[0_u64] = out^[1_u64];\n    }} else {{\n      let seen = out^[2_u64];\n    }}\n"));
+    let range = Some("k in 0_u64..4_u64,");
+    each(&[
+        ("a subscript read, one iteration", read("k == 1_u64"), None),
+        ("a subscript read, two iterations", read("k <= 1_u64"), range),
+        ("an inner loop, one iteration", looped("k == 1_u64"), None),
+        ("an inner loop, two iterations", looped("k <= 1_u64"), range),
+        ("a read of another element, one iteration", beside("k == 1_u64"), None),
+        ("a read of another element, two iterations", beside("k <= 1_u64"), range),
+        ("a write the other iterations read", source("    if k == 1_u64 {\n      set out^[0_u64] = k;\n    } else {\n      let seen = out^[0_u64];\n    }\n"), range),
+    ]);
+}

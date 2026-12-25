@@ -15,6 +15,14 @@ const LOOK: &str = "fn look(value: &u64) -> result: u64 reads(value) {
 
 ";
 
+/// `bump` changes its referent and gives nothing of it back.
+const BUMP: &str = "fn bump(value: &u64) -> result: unit writes(value) {
+  set value^ = value^ +wrap 1_u64;
+  return unit;
+}
+
+";
+
 /// A loop named `name` whose iterations run `body` with two subscripts `x`
 /// and `y` of `hist`, which nothing tells apart.
 fn updates(name: &str, body: &str) -> String {
@@ -33,7 +41,7 @@ fn updates(name: &str, body: &str) -> String {
 /// report lists, against `expected`.
 fn each(cases: &[(&str, &str)], expected: bool) {
     let source = cases.iter().map(|(name, body)| updates(name, body)).collect::<Vec<_>>().join("\n");
-    let (outcome, groups) = judged(&format!("{LOOK}{source}{MAIN}"));
+    let (outcome, groups) = judged(&format!("{LOOK}{BUMP}{source}{MAIN}"));
     assert_eq!(outcome, "accepted", "the fixture is accepted");
     let active = groups.iter().filter_map(|group| group.old.as_ref()).flatten().cloned().collect::<Vec<_>>();
     let active = |name: &str| {
@@ -211,4 +219,41 @@ fn a_value_a_statement_gives_does_not_accumulate() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [PAR-4] the value read reaches a use that is no accumulating write by a way
+/// a loop, a call or a branch hides: a call writes the copy, a statement gives
+/// it, a second copy is taken of it, or a loop writes from it more than once.
+#[test]
+fn a_hidden_use_of_the_value_read_accumulates_nothing() {
+    let one = "let seen = hist[x];\nset hist[x] = seen +wrap 1_u64;\n";
+    let uses = [
+        ("call_writes", "bump(value: &seen);\nset out^[k] = seen;"),
+        ("given", "let got = if g^[k] {\n  give seen;\n} else {\n  give 0_u64;\n}\nset out^[k] = got;"),
+        ("copied_twice", "let again = seen;\nlet last = again;\nset out^[k] = last;"),
+        ("changed_in_a_branch", "if g^[k] {\n  set seen = seen +wrap 5_u64;\n}\nset out^[k] = seen;"),
+    ];
+    let cases = uses.map(|(name, used)| (name, format!("{one}{used}")));
+    let cases = cases.iter().map(|(name, body)| (*name, body.as_str())).collect::<Vec<_>>();
+    each(&cases, false);
+    each(
+        &[
+            ("written_in_a_loop", "let seen = hist[x];\nfor (m in 0_u64..2_u64) {\n  set hist[x] = seen +wrap 1_u64;\n}"),
+            ("rows_by_branch", "let seen = hist[x];\nif g^[k] {\n  set hist[x] = seen +wrap 1_u64;\n} else {\n  set hist[x] = seen *wrap 3_u64;\n}"),
+        ],
+        false,
+    );
+}
+
+/// [PAR-4] a loop inside the iteration that updates both places, and one read
+/// whose row differs only by its other operand in two arms, accumulate.
+#[test]
+fn updates_in_an_inner_loop_and_in_two_arms_accumulate() {
+    each(
+        &[
+            ("inner_loop", "for (m in 0_u64..2_u64) {\n  set hist[x] = hist[x] +wrap m;\n  set hist[y] = hist[y] +wrap 2_u64;\n}"),
+            ("two_arms", "let seen = hist[x];\nif g^[k] {\n  set hist[x] = seen +wrap 1_u64;\n} else {\n  set hist[x] = seen +wrap 3_u64;\n}\nset hist[y] = hist[y] +wrap 2_u64;"),
+        ],
+        true,
+    );
 }
