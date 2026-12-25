@@ -462,7 +462,7 @@ theorem owed {p : Pending} (h : Like Z K G L b.id m n) (same : a.bare = b.bare) 
   | endOfLife o r =>
     simp only [pendingStep] at ok ⊢
     rw [pendingSame same, id]
-    rcases (h.life (y := b.id) use.1 use.2).out with ⟨_, er⟩ | ⟨_, _, ps, like, hl, hr⟩
+    rcases (h.life (y := b.id) (y' := b.id) (fun _ => use.1) use.2).out with ⟨_, er⟩ | ⟨_, _, ps, like, hl, hr⟩
     · simp only [er] at ok
       cases ok
     · simp only [hr] at ok
