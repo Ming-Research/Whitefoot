@@ -6,7 +6,7 @@ struct Cell {
 }
 
 fn probe(s: &Segments<Cell>) -> result: u64 writes(s) {
-  doc "REF-2, REF-4: all^[0] and one^[0] are one element, so the assignment writes at the place held names.";
+  doc "REF-2, REF-4: all^[0] and one^[0] are one element, so the assignment writes at the place kept names.";
   if s^.len == 0_u64 {
     return 0_u64;
   }
@@ -18,9 +18,9 @@ fn probe(s: &Segments<Cell>) -> result: u64 writes(s) {
   if one^.len == 0_u64 {
     return 0_u64;
   }
-  let held = &one^[0_u64];
+  let kept = &one^[0_u64];
   set all^[0_u64] = Cell(value: 7_u64);
-  return held^.value;
+  return kept^.value;
 }
 
 fn main() -> status: ExitStatus pure {

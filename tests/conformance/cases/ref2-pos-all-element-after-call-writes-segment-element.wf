@@ -11,7 +11,7 @@ fn put(cell: &Cell) -> result: unit writes(cell) {
 }
 
 fn probe(s: &Segments<Cell>) -> result: u64 writes(s) {
-  doc "REF-2, REF-4: one^[0] and all^[0] are one element, so the call writes at the place held names and held reads the new value.";
+  doc "REF-2, REF-4: one^[0] and all^[0] are one element, so the call writes at the place kept names and kept reads the new value.";
   if s^.len == 0_u64 {
     return 0_u64;
   }
@@ -23,9 +23,9 @@ fn probe(s: &Segments<Cell>) -> result: u64 writes(s) {
   if one^.len == 0_u64 {
     return 0_u64;
   }
-  let held = &all^[0_u64];
+  let kept = &all^[0_u64];
   put(cell: &one^[0_u64]);
-  return held^.value;
+  return kept^.value;
 }
 
 fn main() -> status: ExitStatus pure {
