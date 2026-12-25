@@ -58,6 +58,38 @@ def someByte : Owned := .agg false 1 (.full (.int 8 false 5) .nil)
 #eval expectEq "an update of an enum with copy" (judged (updatesWhole "Option<u8>" someByte)) (none, [])
 #eval expectEq "an update of a map's entry with copy" (judged (updatesEntry someByte "u8")) (none, [])
 
+/-- `set x = make();` whose target of type `Pair` holds the value `v`, and
+`make` returns another. -/
+def replacesPair (v : Owned) : Lowered :=
+  { prog := (updatesWhole "Pair" v).prog.take 1 ++ [
+      { params := [("old", "Pair", .own)], result := some "Pair",
+        nodes := [nd [.scopeExit [["old"]]] [1],
+          nd [.ret (some (.leaf (lit (strct [u 3, u 4])))) none] []] }] }
+
+/-- A `Pair` that owns a heap object, which no value of a type with copy
+does. Its shape is the type's. -/
+def heapPair : Owned := .agg true 0 (.full (u 1) (.full (u 2) .nil))
+
+#eval expectEq "an update that replaces a struct with copy" (judged (replacesPair (strct [u 1, u 2]))) (none, [])
+#eval expectEq "refused: the same over a value that owns an object" (missed (replacesPair heapPair)) ["realizes"]
+
+/-- A function that returns a copy of its binding `out`, which holds `v`. -/
+def returnsCopy (v : Owned) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("x", "Pair", .own)],
+        nodes := [
+          nd [.call 1 [] [] (some "x") false] [1],
+          nd [.scopeExit [["x"]]] [2],
+          nd [retStatus 0] []] },
+      { locals := [("out", "Pair", .own)], result := some "Pair",
+        nodes := [nd [.init "out" (.leaf (lit v))] [1],
+          nd [.ret (some (.leaf (bare (B "out")))) none] []] }] }
+
+#eval expectEq "a returned copy" (judged (returnsCopy (strct [u 1, u 2]))) (none, [])
+#eval expectEq "refused: a returned copy of a value that owns an object" (missed (returnsCopy heapPair))
+  ["ReturnedCopiesOwnNothing"]
+
 /-- A call that binds its result again to a live binding of type `t`. -/
 def callsOver (t : T) (v : Owned) : Lowered :=
   { prog := [

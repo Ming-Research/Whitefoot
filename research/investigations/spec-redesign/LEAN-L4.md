@@ -15451,7 +15451,8 @@ invalidation: the statement's access ends there, and the object's life may end
 with it where the statement held its last handle [SHARE-3, EXEC-2].
 `TypeCells.state` gives a handle type's state type; `evTyped` asks a
 creation's value to be of it, a further handle's binding to be of the shared
-handle's type and the statement's binding to be declared with the state type,
+handle's type, or of the read-only handle type of the same state where the
+shared handle is writable (`shared_read`, `readOnlyHandleOf`) [SHARE-1], and the statement's binding to be declared with the state type,
 `LawfulCells` unchanged. `Body.atomicsFormed` asks no written place to be
 rooted at a state, no event but the begin to bind a statement's binding, and
 the construct table's order: the end alone in its node, each successor the one

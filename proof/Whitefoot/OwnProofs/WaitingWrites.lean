@@ -3,6 +3,7 @@ import Whitefoot.OwnProofs.ExitTrace
 import Whitefoot.OwnProofs.OpenBelow
 import Whitefoot.OwnProofs.ReferenceNames
 import Whitefoot.OwnProofs.RowEdits
+import Whitefoot.OwnProofs.StackCalls
 import Whitefoot.OwnProofs.StackLocal
 import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.Waiting
@@ -259,6 +260,18 @@ theorem entry_writes {d : RowDone C P Ty} {view : Body Ty → Body Ty}
     (entry : RowEdits.EntryIn d (view d.b).row p) : ∃ w, Writes d.R d.m view d.f w ∧ w.covers p = true := by
   obtain ⟨e, mem, writes, q, selected, cover⟩ := entry
   exact ⟨q, ⟨d.fn, d.j, d.b, d.point, d.body, WriteSource.entry_place mem writes selected⟩, cover⟩
+
+/-- No place under an entry of the running row is rooted at a named constant,
+where the frames below agree and wait (`writesNotConstant`) [CONST-2]. -/
+theorem entry_not_constant (d : RowDone C P Ty) (stack : d.st.frames = d.f :: callers)
+    (old : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) :
+    ∀ p, RowEdits.Entry d p → ∀ c, p.root ≠ .constant c := by
+  intro p entry c root
+  obtain ⟨w, ⟨fa, ja, ba, point, body, writes⟩, cover⟩ := entry_writes (view := id) entry
+  have calls := d.reached.stack d.running.2.1 d.running.2.2.1
+  rw [stack] at calls
+  exact writesNotConstant d.reached callers [] d.f _ old calls fa ja ba point body w writes c
+    ((ov_covers_iff.mp cover).1.symm.trans root)
 
 /-! ## What a frame that waits names -/
 
