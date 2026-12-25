@@ -78,6 +78,8 @@ isolate the atomic walk.
   walk of the hand transcription into 102 subtrees at depth 16, with
   18 steps left and no carried phase. Its seven `OwnershipAtomicRealizesWalk*`
   modules total 217.1 job seconds in 49708588448. Keep their checks.
+  (#1942 has since retired these modules: the first case's own walk now
+  checks the realization of the code the construct table gives.)
 * [The monitored run](../spec-redesign/LEAN-L8.md) has a single chosen
   schedule. In 49708588448 it took 59.55 s of 45 s and peaked at 177 MiB.
   The acceptance case `inv1-pos-break-free-inner-continue-outer` took

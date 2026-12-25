@@ -258,7 +258,7 @@ theorem typingStopsExcluded (rows : TypedRowsEnd) (typed : SourceTyped x code tc
   rcases ends with ⟨run, exec⟩ | ⟨o, hd, seen, next, waits, all, others, may, test⟩
   · obtain ⟨fn, j, c, a, node, kw, at_, found, answers⟩ := row run
     exact ((rows T x tc code f.point f.act _ typed.sound).1
-      (typed.rows f.point fn j c a node kw at_ found)).stuck answers exec owner
+      (typed.rows f.point f.act fn j c a node kw at_ found)).stuck answers exec owner
   · obtain ⟨fn, j, c, a, node, kw, at_, found, answers⟩ := guard o hd seen next waits all others
     exact ((rows T x tc code f.point f.act _ typed.sound).2.1
       (typed.guards f.point fn j c a node kw at_ found) o hd next _ may).stuck answers test owner

@@ -166,6 +166,14 @@ end
 
 /-! ## The walk -/
 
+/-- Whether the type of the value a statement took through phase 1 has copy:
+the first result of the function its expression calls, or the handle an object
+operation made, which has none (`resumed` of `stmtRow`). -/
+def resultCopy (prm : RowParams) (src : Source) (s : Tree) : Option Bool :=
+  match (rowExprs s).head?.bind (callOf prm src) with
+  | some (g, _) => prm.copyResult g 0
+  | none => some false
+
 /-- How a walk ends early: at a text of chapter 6's, a typing fault, or at
 another part's, which that part excludes. -/
 inductive TypeWalkEnd where
@@ -448,10 +456,36 @@ def evalThen (fuel : Nat) (e : Tree) (k : Kind T → Walk T Unit) : Walk T Unit 
     let κ ← expr x tc prm src scope fuel e
     k κ
 
-/-- The result of a function a statement called, taken from its slot. -/
-def resumed (k : Kind T → Walk T Unit) : Walk T Unit := do
-  let κ ← next
+/-- A value taken back out of the binding that holds it (`takeOne`). -/
+def takeOne : Option Bool → Walk T (Kind T)
+  | some _ => next
+  | none => outside "whether a held result's type has copy waits for part L3"
+
+/-- The result of a function a statement called, or the object it made, taken
+back from its binding (`resumed` of `stmtRow`). -/
+def resumed (s : Tree) (k : Kind T → Walk T Unit) : Walk T Unit := do
+  let κ ← takeOne (resultCopy prm src s)
   k κ
+
+/-- The values a return holds, taken back from their bindings (`takeHeld`). -/
+def takeHeld (f : SourceFn) : List Nat → Walk T Unit
+  | [] => pure ()
+  | i :: rest => do
+    let _ ← takeOne (T := T) (prm.copyResult f i)
+    takeHeld f rest
+
+/-- A return of `n` values (`returnWith` of `stmtRow`). -/
+def returns (f : SourceFn) (n : Nat) : Walk T Unit :=
+  if n = f.results.length then pure ()
+  else outside "a return of another number of values than its function declares"
+
+/-- The write of an assignment, once its target is selected (`assign` of
+`stmtRow`): a value it displaces is read first. -/
+def assign (pt : SourcePt) (act : ActId) : Walk T Unit :=
+  match prm.displaced src pt act with
+  | none => outside "whether an assignment's target holds a value waits for part L4"
+  | some .vacant => pure ()
+  | some (.held _) => skip
 
 /-- A condition's two branches. -/
 def branch (κ : Kind T) : Walk T Unit :=
@@ -477,22 +511,16 @@ def start (fuel : Nat) (as : List (String × Tree)) : Walk T Unit := do
   let κs ← args x tc prm src scope fuel as
   if (valueTypes κs).isNone then outside "a starting call's argument that is a reference"
 
-/-- The values of a result list. -/
-def results (κs : List (Kind T)) : Walk T Unit :=
-  if (valueTypes κs).isNone then outside "a result list holding a reference waits for part L4" else pure ()
-
 /-- The values of a result list's slots from the `n` that remain
 (`takeList`). -/
-def list : Nat → Walk T (List (Kind T))
-  | 0 => pure []
-  | n + 1 => do
-    let κ ← next
-    let κs ← list n
-    pure (κ :: κs)
+def list : Nat → Walk T Unit
+  | 0 => pure ()
+  | n + 1 => do skip; list n
 
 /-- The row of a statement (`stmtRow`). An edge, a write and a return ask
-nothing of a value's type. -/
-def stmt (pt : SourcePt) (f : SourceFn) (pi : PosInfo) : Walk T Unit :=
+nothing of a value's type. The activation decides, as in the row, which
+releases a return owes and which value an assignment displaces. -/
+def stmt (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Walk T Unit :=
   let s := pi.stmt
   let fuel := pi.fuel
   let scope := pi.scope
@@ -500,8 +528,15 @@ def stmt (pt : SourcePt) (f : SourceFn) (pi : PosInfo) : Walk T Unit :=
   let evalThen := evalThen x tc prm src scope fuel
   let matchOn := matchOn x tc prm src scope fuel
   let done : Kind T → Walk T Unit := fun _ => pure ()
-  match s.prod, pt.phase with
-  | _, 4 | _, 9 => skip
+  let resumed := resumed prm src s
+  let returnsOne : Kind T → Walk T Unit := fun _ => returns f 1
+  let takeKept := takeHeld prm f (List.range f.results.length)
+  if leavePhase 0 ≤ pt.phase then pure ()
+  else match s.prod, pt.phase with
+  | _, 4 => takeKept
+  | _, 9 =>
+    if (prm.release pt act (returnScope posInfo f s pt.pos pt.phase (takenAt prm src f.body s pt.pos pt.phase))).isEmpty
+    then takeKept else pure ()
   | _, 5 | _, 6 | _, 7 | _, 8 | _, 12 | _, 14 => pure ()
   | "return_stmt", 13 | "let_stmt", 13 => pure ()
   | "let_stmt", ph =>
@@ -511,16 +546,12 @@ def stmt (pt : SourcePt) (f : SourceFn) (pi : PosInfo) : Walk T Unit :=
         match s.kids.find? (·.prod == "call") with
         | some c =>
           match callOf prm src (.node "expr" [c]) with
-          | some (_, as) => discard (args x tc prm src scope fuel as)
+          | some (g, as) =>
+            if (bindsAfter s).length != g.results.length then outside "a result list of another length"
+            else discard (args x tc prm src scope fuel as)
           | none => outside "a result list bound from no function"
         | none => outside "a result list bound from no call"
-      else
-        resumed fun κ =>
-          match κ with
-          | .value t =>
-            if (fieldTypes tc t 0).map (·.length) = some (bindsAfter s).length ∧ tc.variants t = [] then pure ()
-            else outside "a result list of another length"
-          | _ => outside "a result list that is a reference"
+      else pure ()
     | some (_, "destructure"), _ =>
       let ty : List String := match s.kids with
         | _ :: .leaf t :: _ => [t.text]
@@ -553,9 +584,9 @@ def stmt (pt : SourcePt) (f : SourceFn) (pi : PosInfo) : Walk T Unit :=
       | none, some rhs =>
         if ph == 0 then
           match expr? rhs with
-          | some e => evalThen e done
+          | some e => evalThen e returnsOne
           | none => outside "a propagation with no expression"
-        else resumed done
+        else resumed returnsOne
       | none, none => outside "a binding of no form"
   | "value_if", ph | "if_stmt", ph =>
     if ph == 0 then
@@ -566,7 +597,7 @@ def stmt (pt : SourcePt) (f : SourceFn) (pi : PosInfo) : Walk T Unit :=
   | "set_stmt", ph =>
     let store : Kind T → Walk T Unit := fun _ =>
       match s.kids.find? (·.prod == "place") with
-      | some p => place x tc prm src scope fuel p
+      | some p => do place x tc prm src scope fuel p; assign prm src pt act
       | none => outside "an assignment with no target"
     match updateOf prm src s with
     | some u =>
@@ -582,6 +613,15 @@ def stmt (pt : SourcePt) (f : SourceFn) (pi : PosInfo) : Walk T Unit :=
         | none => outside "an assignment with no right side"
       else resumed store
   | "expr_stmt", 1 => pure ()
+  | "expr_stmt", 3 =>
+    match s.kids.head?.bind fun c => callOf prm src (.node "expr" [c]) with
+    | some (g, _) =>
+      match prm.discarded { pt with phase := 0 } g with
+      | some walks =>
+        if walks.length != g.results.length then outside "a call statement's releases of another number of results"
+        else pure ()
+      | none => outside "a call statement's results with no release"
+    | none => outside "the results of no call"
   | "expr_stmt", 15 =>
     match s.kids.head?.bind fun c => objectOf prm src (.node "expr" [c]) with
     | some _ => pure ()
@@ -598,16 +638,16 @@ def stmt (pt : SourcePt) (f : SourceFn) (pi : PosInfo) : Walk T Unit :=
     let es := s.kids.filter (·.prod == "expr")
     if ph == 0 then
       match es with
-      | [e] => evalThen e done
+      | [e] => evalThen e returnsOne
       | _ =>
         if es.any (fun e => (callOf prm src e).isSome) then outside "a result list holding a call waits for part L13"
         else do
           let κs ← exprs x tc prm src scope fuel es
-          results κs
+          returns f κs.length
     else if ph == 17 then do
-      let κs ← list es.length
-      results κs
-    else resumed done
+      list es.length
+      returns f es.length
+    else resumed returnsOne
   | "give_stmt", ph =>
     match enclosingInit f.body pt.pos, expr? s with
     | some _, some e => if ph == 1 || ph == 13 then pure () else evalThen e done
@@ -626,15 +666,16 @@ def stmt (pt : SourcePt) (f : SourceFn) (pi : PosInfo) : Walk T Unit :=
       | some b =>
         match b.kids.filter (·.prod == "atom") with
         | [lo, hi] => do
-          let l ← atom x tc prm src scope fuel lo
-          let u ← atom x tc prm src scope fuel hi
-          if l = .value tc.word ∧ u = .value tc.word then pure ()
+          if (← atom x tc prm src scope fuel lo) = .value tc.word then pure ()
           else outside "a counted loop endpoint that is no u64"
+          if (← atom x tc prm src scope fuel hi) = .value tc.word then pure ()
+          else outside "a counted loop endpoint that is no u64"
+          skip
         | _ => outside "a counted loop without two endpoints"
       | none => outside "a counted loop without a binding"
     else do
       word tc "a counted loop binder that is no u64"
-      if ph == 2 then word tc "a counted loop binder that is no u64"
+      if ph == 2 then word tc "a counted loop binder that is no u64" else assign prm src pt act
   | "break_stmt", _ =>
     if (enclosingLoop f.body pt.pos (labelOf s.kids)).isSome then pure () else outside "a break outside its loop"
   | "continue_stmt", _ =>
@@ -689,7 +730,7 @@ section
 variable {T : Type} [DecidableEq T] (x : SourceTypes T) (tc : TypeCells T)
 
 /-- The walk of the row at an ordinary source point (`sourceRowWith`). -/
-def sourceWalk (prm : RowParams) (src : Source) (pt : SourcePt) : Walk T Unit :=
+def sourceWalk (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) : Walk T Unit :=
   match pt.caller, src.fn? pt.fn with
   | some _, _ => .outside "a member entry without its site"
   | none, none => .outside s!"no function {pt.fn}"
@@ -701,7 +742,7 @@ def sourceWalk (prm : RowParams) (src : Source) (pt : SourcePt) : Walk T Unit :=
       | some (es, i, second) => .listed x tc prm src pt pi es i second
       | none =>
         match rowStmt pt pi, partMove? pi.scope pi.stmt with
-        | some (pt', pi'), _ => .stmt x tc prm src pt' f pi'
+        | some (pt', pi'), _ => .stmt x tc prm src pt' act f pi'
         | none, some m => .hold x tc prm src pi m
         | none, none => .untyped
 
@@ -718,9 +759,9 @@ def memberWalk (prm : RowParams) (src : Source) (pt : SourcePt) : Walk T Unit :=
 
 /-- The walk of the row at a point of a source's code (`SiteCode.rowAt`). The
 launch of a site and a member's return read nothing. -/
-def codeWalk (code : SiteCode) (pt : SourcePt) : Walk T Unit :=
+def codeWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
   match code.siteAt pt with
-  | none => sourceWalk x tc code.base.params code.base.source pt
+  | none => sourceWalk x tc code.base.params code.base.source pt act
   | some _ => if pt.caller.isSome then memberWalk x tc code.base.params code.base.source pt else pure ()
 
 /-- The walk of the guard of the atomic statement at a point
@@ -770,7 +811,7 @@ def sourceOperand (code : SiteCode) (pt : SourcePt) (act : ActId)
         match if isMatch then scrutineeThrough? e else none with
         | some p => withPlace prm src act pi.scope pi.fuel p fun q => .read q fun h => k (some q, h)
         | none => withExpr prm src act pi.scope pi.fuel e fun h => k (none, h)
-      else .consume (Place.binding act "%result") fun h => k (none, h)
+      else takeOne (Place.binding act (hiddenName "result" pt'.pos)) (resultCopy prm src pi.stmt) fun h => k (none, h)
 
 /-- The walk of `sourceOperand`. -/
 def operandWalk {T : Type} [DecidableEq T] (x : SourceTypes T) (tc : TypeCells T) (code : SiteCode)
@@ -787,6 +828,6 @@ def operandWalk {T : Type} [DecidableEq T] (x : SourceTypes T) (tc : TypeCells T
         match if isMatch then scrutineeThrough? e else none with
         | some p => do Walk.place x tc prm src pi.scope pi.fuel p; Walk.next
         | none => Walk.expr x tc prm src pi.scope pi.fuel e
-      else Walk.next
+      else Walk.takeOne (resultCopy prm src pi.stmt)
 
 end Kernel

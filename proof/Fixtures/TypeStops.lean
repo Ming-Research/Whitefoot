@@ -75,7 +75,7 @@ inductive Refusal where
   | placed
 
 def Refusal.holds (src : Source) (pt : SourcePt) : Refusal → Bool
-  | .row tape => !(codeWalk types cells (codeOf src) pt).sound tape
+  | .row tape => !(codeWalk types cells (codeOf src) pt ([], 0)).sound tape
   | .guard tape => !(headerWalk types cells (codeOf src) pt).sound tape
   | .placed =>
     match src.fn? pt.fn with

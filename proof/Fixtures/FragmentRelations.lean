@@ -557,6 +557,11 @@ def params : RowParams where
   operation := operation
   callee := callee
   release := fun _ _ _ => []
+  -- What an assignment's target holds waits for the reading of #762. No type
+  -- of these cases holds a handle, so the value an assignment displaces is
+  -- overwritten here.
+  displaced := fun _ _ _ => some .vacant
+  copyResult := copyResult
   -- No type of these cases holds a handle, so nothing in what is left ends one.
   remaining := fun _ act ended => some (ended.map fun r => (Place.binding act r, fun _ => []))
   step := stepIn

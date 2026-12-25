@@ -79,7 +79,7 @@ def boolExpr (b : Bool) : Lean.Expr :=
 /-- The term of a function of a source. -/
 def fnExpr (f : SourceFn) : Lean.Expr :=
   Lean.mkAppN (Lean.mkConst ``SourceFn.mk) #[Lean.mkStrLit f.name, stringsExpr f.params, stringsExpr f.results,
-    listExpr (Lean.mkConst ``Tree) (f.body.map treeExpr), boolExpr f.waits, stringsExpr f.refParams]
+    listExpr (Lean.mkConst ``Tree) (f.body.map treeExpr), boolExpr f.waits, stringsExpr f.refParams, stringsExpr f.resultTypes]
 
 /-- The term of a source. -/
 def sourceExpr (s : Source) : Lean.Expr :=
@@ -159,6 +159,8 @@ def prm : RowParams where
   step := fun _ _ => none
   arm := fixtureArm
   outcome := fun _ => forwardOutcome 0 1
+  -- `Res` has no copy here, and the exit status `main` returns has.
+  copyResult := fun g _ => some (g.name == "main")
 
 /-- The source's code, with no position data computed ahead, so that a proof looks each
 statement up by `posInfo`. -/
@@ -197,18 +199,21 @@ def bodyRun : BodyView FTy :=
     contributes := fun _ => [] }
 
 /-- `main`'s body: the binding of `k`, the call of `run`, the match on its result, the success
-arm's return, the inner match, its arm's return, the return sink and the normal exit. -/
+arm's return, the inner match, its arm's return, the edge into each arm, on which the call's
+result leaves scope, the return sink and the normal exit. -/
 def bodyMain : BodyView FTy :=
   { nodes := [.other, .call runSite 1, .matchOn resT [[.variant "Ok"], [.variant "Err"]] false,
-      .ret [(.owned, .u8)], .matchOn .u8 [] true, .ret [(.owned, .u8)]],
-    statements := [0, 1, 3, 4, 5], entry := 0, normalExit := 7, returnSink := 6, vertices := 8,
+      .ret [(.owned, .u8)], .matchOn .u8 [] true, .ret [(.owned, .u8)], .other, .other],
+    statements := [0, 1, 3, 4, 5], entry := 0, normalExit := 9, returnSink := 8, vertices := 10,
     succ := fun i => match i with
       | 0 => [1]
       | 1 => [2]
-      | 2 => [3, 4]
-      | 3 => [6]
+      | 2 => [6, 7]
+      | 3 => [8]
       | 4 => [5]
-      | 5 => [6]
+      | 5 => [8]
+      | 6 => [3]
+      | 7 => [4]
       | _ => [],
     contributes := fun _ => [] }
 
@@ -226,16 +231,17 @@ def fnMain : Fn FTy Clause :=
 /-- The program. -/
 def prog : Prog FTy Clause := [fnRead, fnRun, fnMain]
 
-/-- Each point of the code at its node: a statement's position and phase, the forwarding
-construct's failure return at phase 4 at the return sink, and the position after a body's last
+/-- Each point of the code at its node: a statement's position and phase, the phase of each arm's
+edge out of the match on `run`'s result (`leavePhase`), the forwarding construct's failure return at phase 4 at the return sink, and the position after a body's last
 statement at its normal exit. -/
 def layout : List (SourcePt × String × Nat) :=
   [(⟨"read", [0], 0, none⟩, "read", 0), (⟨"read", [1], 0, none⟩, "read", 2),
    (⟨"run", [0], 0, none⟩, "run", 0), (⟨"run", [0], 1, none⟩, "run", 1), (⟨"run", [0], 4, none⟩, "run", 3),
    (⟨"run", [1], 0, none⟩, "run", 2), (⟨"run", [2], 0, none⟩, "run", 4),
    (⟨"main", [0], 0, none⟩, "main", 0), (⟨"main", [1], 0, none⟩, "main", 1), (⟨"main", [1], 1, none⟩, "main", 2),
+   (⟨"main", [1], leavePhase 0, none⟩, "main", 6), (⟨"main", [1], leavePhase 1, none⟩, "main", 7),
    (⟨"main", [1, 0, 0], 0, none⟩, "main", 3), (⟨"main", [1, 1, 0], 0, none⟩, "main", 4),
-   (⟨"main", [1, 1, 0, 0, 0], 0, none⟩, "main", 5), (⟨"main", [2], 0, none⟩, "main", 7)]
+   (⟨"main", [1, 1, 0, 0, 0], 0, none⟩, "main", 5), (⟨"main", [2], 0, none⟩, "main", 9)]
 
 /-- `main`'s function of the source. -/
 def srcMain : SourceFn := (src.fn? "main").getD default
@@ -352,6 +358,7 @@ macro "row_close" : tactic =>
     | exact structural_next _ _ rfl rfl rfl (by decide)
     | exact Or.inl rfl
     | (unfold L6Stuck; decide)
+    | contradiction
     | exact literalValue_error ‹_›
     | exact operation_error ‹_›
     | exact Or.inr (by unfold L6Stuck; decide)
@@ -423,6 +430,37 @@ theorem bindings_apart {act : ActId} {x y : String} (h : x ≠ y) :
     | (unfold Place.overlaps Place.covers Place.binding
        simp only [beq_eq_false_iff_ne.mpr hxy, beq_eq_false_iff_ne.mpr hyx, Bool.false_and, Bool.or_self])
 
+/-- The construct table's return of one held value. -/
+def retList (h : Held) : Row SourcePt :=
+  match ownedAll [h] with
+  | some vs => .finish (.ret vs)
+  | none => .outside whyReturnRef
+
+theorem returnsHeld_list (h : Held) : ReturnsHeld [h] (retList h) := by
+  cases h with
+  | owned v => exact (rfl : retList (.owned v) = .finish (.ret [v]))
+  | ref p => exact (⟨whyReturnRef, rfl, notL6_returnRef⟩ : ∃ why, retList (.ref p) = .outside why ∧ ¬ L6Stuck why)
+  | range b es =>
+    exact (⟨whyReturnRef, rfl, notL6_returnRef⟩ : ∃ why, retList (.range b es) = .outside why ∧ ¬ L6Stuck why)
+
+/-! ## How a return sink takes a held result [OWN-16]
+
+A result whose type has copy may be read; any other is consumed. -/
+
+/-- A row that reads a held result whose type has copy takes it to the return. -/
+example (p : Place) (t : FTy) : TakesToReturn (fun _ => true) [(p, t)] [] (.read p retList) :=
+  ⟨retList, Or.inr ⟨rfl, rfl⟩, fun h => returnsHeld_list h⟩
+
+/-- A row that only reads a held result whose type has no copy does not. -/
+example (p : Place) (t : FTy) : ¬ TakesToReturn (fun _ => false) [(p, t)] [] (.read p retList) := by
+  rintro ⟨_, eq | ⟨copy, _⟩, _⟩
+  · cases eq
+  · cases copy
+
+/-- The same row consuming that result does. -/
+example (p : Place) (t : FTy) : TakesToReturn (fun _ => false) [(p, t)] [] (.consume p retList) :=
+  ⟨retList, Or.inl rfl, fun h => returnsHeld_list h⟩
+
 /-! ## The node each row realizes -/
 
 theorem node_exit {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : ActId} {i : Nat}
@@ -434,12 +472,15 @@ theorem node_exit {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : 
 
 theorem node_sink {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : ActId} {i : Nat}
     {p : Place} (hi : i ≠ b.normalExit) (hs : i = b.returnSink)
-    (hrow : Code.rowAt code pt act = .consume p retOne)
+    (hrow : Code.rowAt code pt act = .consume p retList)
     (hone : f.boundary.results.length = 1) :
     NodeRealized code prog real f b pt act i := by
   have hx : ∃ qs : List Place, qs.length = f.boundary.results.length ∧
-      ConsumesToReturn qs [] (Code.rowAt code pt act) :=
-    ⟨[p], hone.symm, ⟨retOne, hrow, fun h => returnsHeld_one h⟩⟩
+      TakesToReturn (real.states f.name b.returnSink).tc.copy (qs.zip f.boundary.results) [] (Code.rowAt code pt act) := by
+    obtain ⟨t, only⟩ := List.length_eq_one_iff.mp hone
+    refine ⟨[p], hone.symm, ?_⟩
+    rw [only]
+    exact ⟨retList, Or.inl hrow, fun h => returnsHeld_list h⟩
   unfold NodeRealized
   simp only [ite_eq_right hi, ite_eq_left hs]
   exact hx
@@ -540,12 +581,21 @@ theorem run_0_1 (act : ActId) : NodeRealized code prog real fnRun bodyRun ⟨"ru
   · row_auto
   · first | intro rs hlen | (unfold ReturnsWith; intro rs hlen)
     obtain ⟨h, rfl⟩ := eq_single _ (hlen.trans rfl)
-    refine Or.inr ⟨[Place.binding act "%ret"], [], [(Place.binding act "buf", fun _ => [])],
-      ⟨"run", [0], 4, none⟩, ⟨_, rfl, rfl⟩, ?_, by simp, rfl, ⟨retOne, by unmemo; rfl, fun h => returnsHeld_one h⟩⟩
-    intro x hx q hq
-    simp only [List.mem_singleton] at hx hq
-    subst hx hq
-    exact bindings_apart (by decide)
+    refine Or.inr ⟨[Place.binding act (hiddenName "ret0" [0])],
+      [hiddenName "result" [0], "buf", "flag"].map (Root.binding act), [(Place.binding act "buf", fun _ => [])],
+      ⟨"run", [0], 4, none⟩, ⟨_, rfl, rfl⟩, ?_, ?_, rfl,
+      ⟨retList, Or.inl (by unmemo; rfl), fun h => returnsHeld_list h⟩⟩
+    · intro x hx q hq
+      simp only [List.mem_singleton] at hx hq
+      subst hx hq
+      exact bindings_apart (by decide)
+    · intro q hq ends
+      simp only [List.mem_singleton] at hq
+      subst hq
+      obtain ⟨b, hb, eq⟩ := List.mem_map.mp ends
+      injection (show Root.binding act b = Root.binding act (hiddenName "ret0" [0]) from eq) with _ same
+      subst same
+      exact absurd hb (by decide)
 
 theorem run_0_4 (act : ActId) : NodeRealized code prog real fnRun bodyRun ⟨"run", [0], 4, none⟩ act 3 :=
   node_sink (by decide) rfl (by unmemo; rfl) rfl
@@ -587,6 +637,15 @@ theorem main_1_1 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨
       all_goals exact Or.inl rfl
     all_goals exact Or.inr (by row_auto)
 
+/-- The call's result leaves scope on the edge into each arm, in a row of its own. -/
+theorem main_1_leave0 (act : ActId) :
+    NodeRealized code prog real fnMain bodyMain ⟨"main", [1], leavePhase 0, none⟩ act 6 :=
+  node_other (by decide) (by decide) rfl (by unmemo; row_auto)
+
+theorem main_1_leave1 (act : ActId) :
+    NodeRealized code prog real fnMain bodyMain ⟨"main", [1], leavePhase 1, none⟩ act 7 :=
+  node_other (by decide) (by decide) rfl (by unmemo; row_auto)
+
 theorem main_1_0_0 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [1, 0, 0], 0, none⟩ act 3 :=
   node_retEnds (by decide) (by decide) rfl (by unmemo; row_auto)
 
@@ -604,7 +663,7 @@ theorem main_1_1_0_0_0 (act : ActId) :
     NodeRealized code prog real fnMain bodyMain ⟨"main", [1, 1, 0, 0, 0], 0, none⟩ act 5 :=
   node_retEnds (by decide) (by decide) rfl (by unmemo; row_auto)
 
-theorem main_2 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [2], 0, none⟩ act 7 :=
+theorem main_2 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [2], 0, none⟩ act 9 :=
   node_exit rfl (by unmemo; rfl)
 
 /-- Every point the layout places realizes its node. -/
@@ -612,8 +671,8 @@ theorem nodesRealized : EachSite (fun pt fn i => ∀ (act : ActId) (f : Fn FTy C
     prog.fn? fn = some f → f.body = some b → NodeRealized code prog real f b pt act i) layout :=
   ⟨site_at rfl rfl read_0, site_at rfl rfl read_1, site_at rfl rfl run_0, site_at rfl rfl run_0_1,
     site_at rfl rfl run_0_4, site_at rfl rfl run_1, site_at rfl rfl run_2, site_at rfl rfl main_0,
-    site_at rfl rfl main_1, site_at rfl rfl main_1_1, site_at rfl rfl main_1_0_0,
-    site_at rfl rfl main_1_1_0, site_at rfl rfl main_1_1_0_0_0, site_at rfl rfl main_2, trivial⟩
+    site_at rfl rfl main_1, site_at rfl rfl main_1_1, site_at rfl rfl main_1_leave0,
+    site_at rfl rfl main_1_leave1, site_at rfl rfl main_1_0_0, site_at rfl rfl main_1_1_0, site_at rfl rfl main_1_1_0_0_0, site_at rfl rfl main_2, trivial⟩
 
 example : ∀ (pt : SourcePt) (act : ActId) (fn : String) (i : Nat) (f : Fn FTy Clause) (b : BodyView FTy),
     real.site pt = some (fn, i) → prog.fn? fn = some f → f.body = some b →
@@ -689,6 +748,16 @@ theorem main_1_1_s (act : ActId) :
     all_goals row_auto
   all_goals row_auto
 
+theorem main_1_leave0_s (act : ActId) :
+    RowEnds (StructuralCtl real "main" bodyMain 6) (fun _ => True)
+      (Code.rowAt code ⟨"main", [1], leavePhase 0, none⟩ act) := by
+  unmemo; row_auto
+
+theorem main_1_leave1_s (act : ActId) :
+    RowEnds (StructuralCtl real "main" bodyMain 7) (fun _ => True)
+      (Code.rowAt code ⟨"main", [1], leavePhase 1, none⟩ act) := by
+  unmemo; row_auto
+
 theorem main_1_0_0_s (act : ActId) :
     RowEnds (StructuralCtl real "main" bodyMain 3) (fun _ => True)
       (Code.rowAt code ⟨"main", [1, 0, 0], 0, none⟩ act) := by
@@ -705,7 +774,7 @@ theorem main_1_1_0_0_0_s (act : ActId) :
   unmemo; row_auto
 
 theorem main_2_s (act : ActId) :
-    RowEnds (StructuralCtl real "main" bodyMain 7) (fun _ => True) (Code.rowAt code ⟨"main", [2], 0, none⟩ act) := by
+    RowEnds (StructuralCtl real "main" bodyMain 9) (fun _ => True) (Code.rowAt code ⟨"main", [2], 0, none⟩ act) := by
   unmemo; row_auto
 
 /-- Every point the layout places goes on at its node's successors. -/
@@ -715,7 +784,8 @@ theorem structuralSites : EachSite (fun pt fn i => ∀ (act : ActId) (f : Fn FTy
   ⟨structural_at rfl rfl read_0_s, structural_at rfl rfl read_1_s, structural_at rfl rfl run_0_s,
     structural_at rfl rfl run_0_1_s, structural_at rfl rfl run_0_4_s, structural_at rfl rfl run_1_s,
     structural_at rfl rfl run_2_s, structural_at rfl rfl main_0_s, structural_at rfl rfl main_1_s,
-    structural_at rfl rfl main_1_1_s, structural_at rfl rfl main_1_0_0_s, structural_at rfl rfl main_1_1_0_s,
+    structural_at rfl rfl main_1_1_s, structural_at rfl rfl main_1_leave0_s,
+    structural_at rfl rfl main_1_leave1_s, structural_at rfl rfl main_1_0_0_s, structural_at rfl rfl main_1_1_0_s,
     structural_at rfl rfl main_1_1_0_0_0_s, structural_at rfl rfl main_2_s, trivial⟩
 
 example : ControlCellsStructural code prog real := by
@@ -739,7 +809,7 @@ def afterRun : Option (Machine SourcePt) := firstAt ⟨"main", [1], 1, none⟩ 2
 
 -- `main` receives the failure `read` returned, unchanged.
 #guard match afterRun with
-  | some m => m.store.get? (Place.binding ([], 0) "%result") ==
+  | some m => m.store.get? (Place.binding ([], 0) (hiddenName "result" [1])) ==
       some (.owned (.agg false 1 (.full (.int 8 false 7) .nil)))
   | none => false
 

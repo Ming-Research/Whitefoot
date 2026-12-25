@@ -51,7 +51,7 @@ def after (row : Row SourcePt) (a b : Int) : Row SourcePt :=
 leaves the loop. -/
 theorem header_row (act : ActId) : loops.rowAt headerPt act =
     .read (Place.binding act (binderName "index" [1, 0])) fun i =>
-      .read (Place.binding act (binderName "%upper" [1])) fun u =>
+      .read (Place.binding act (hiddenName "upper" [1])) fun u =>
         match i, u with
         | .owned (.int 64 false iv), .owned (.int 64 false uv) =>
           if iv < uv then after (loops.rowAt headerPt act) 0 1 else after (loops.rowAt headerPt act) 0 0
@@ -105,27 +105,27 @@ theorem return_ends (act : ActId) : Ends [] (calls.rowAt returnPt act) :=
 /-- `TypedRowsEnd` at a member's call row: its conditions and its conclusion. -/
 theorem member_typed : Reached calls overlapTaken.unordered memberPt ∧
     types.Sound cells calls.base.params calls.base.source ∧
-    (codeWalk types cells calls memberPt).sound [] = true ∧ ∀ act, TypedRowEnds types cells calls memberPt act [] :=
-  ⟨member_reached, sound _, by decide +kernel,
-    fun act => typed_ends (member_ends act) (by kernel_rfl) (by kernel_rfl)⟩
+    ∀ act, (codeWalk types cells calls memberPt act).sound [] = true ∧ TypedRowEnds types cells calls memberPt act [] :=
+  ⟨member_reached, sound _,
+    fun act => ⟨by kernel_rfl, typed_ends (member_ends act) (by kernel_rfl) (by kernel_rfl)⟩⟩
 
 /-- `TypedRowsEnd` at the header that reads a `u64` endpoint. -/
 theorem header_typed : Reached loops ({} : Env).unordered headerPt ∧
     types.Sound cells loops.base.params loops.base.source ∧
-    (codeWalk types cells loops headerPt).sound words = true ∧
-    ∀ act, TypedRowEnds types cells loops headerPt act words :=
-  ⟨header_reached, sound _, by decide +kernel,
-    fun act => typed_ends (header_ends act) (by kernel_rfl) (by kernel_rfl)⟩
+    ∀ act, (codeWalk types cells loops headerPt act).sound words = true ∧
+      TypedRowEnds types cells loops headerPt act words :=
+  ⟨header_reached, sound _,
+    fun act => ⟨by kernel_rfl, typed_ends (header_ends act) (by kernel_rfl) (by kernel_rfl)⟩⟩
 
 /-- `TypedRowsEnd` at a row that applies an operation. -/
 theorem return_typed : Reached calls ({} : Env).unordered returnPt ∧
     types.Sound cells calls.base.params calls.base.source ∧
-    (codeWalk types cells calls returnPt).sound [] = true ∧ ∀ act, TypedRowEnds types cells calls returnPt act [] :=
-  ⟨return_reached, sound _, by decide +kernel,
-    fun act => typed_ends (return_ends act) (by kernel_rfl) (by kernel_rfl)⟩
+    ∀ act, (codeWalk types cells calls returnPt act).sound [] = true ∧ TypedRowEnds types cells calls returnPt act [] :=
+  ⟨return_reached, sound _,
+    fun act => ⟨by kernel_rfl, typed_ends (return_ends act) (by kernel_rfl) (by kernel_rfl)⟩⟩
 
 -- The walk is no formality: an endpoint of another type is a fault.
-#guard (codeWalk types cells loops headerPt).sound [some (.value .word), some (.value .byte)] != true
+#guard (codeWalk types cells loops headerPt ([], 0)).sound [some (.value .word), some (.value .byte)] != true
 
 /-! ## The sources are formed -/
 

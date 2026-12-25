@@ -112,9 +112,9 @@ structure SourceTyped {T K : Type} [DecidableEq T] (x : SourceTypes T) (code : S
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : SourcePt → Option (Nat × Nat))
     (fns : Prog T K) (site : SourcePt → Option (String × Nat)) : Prop where
   sound : x.Sound tc code.base.params code.base.source
-  rows : ∀ (pt : SourcePt) (fn j : Nat) (c : Ctx T) (a : AState T) (node : Node T) (kw : KeyWidths),
+  rows : ∀ (pt : SourcePt) (act : ActId) (fn j : Nat) (c : Ctx T) (a : AState T) (node : Node T) (kw : KeyWidths),
     nodeOf pt = some (fn, j) → nodeAt? tc bodies pr fn j = some (c, a, node) →
-    (codeWalk x tc code pt).sound (nodeTape kw c (x.runs fn) a node) = true
+    (codeWalk x tc code pt act).sound (nodeTape kw c (x.runs fn) a node) = true
   guards : ∀ (pt : SourcePt) (fn j : Nat) (c : Ctx T) (a : AState T) (node : Node T) (kw : KeyWidths),
     nodeOf pt = some (fn, j) → nodeAt? tc bodies pr fn j = some (c, a, node) →
     (headerWalk x tc code pt).sound (guardTape kw c (x.runs fn) a node) = true
@@ -134,7 +134,7 @@ begins; and the operand it dispatches on (`sourceOperand`) is handed on as a
 value of the kind its walk gives. -/
 def TypedRowEnds {T : Type} [DecidableEq T] (x : SourceTypes T) (tc : TypeCells T) (code : SiteCode)
     (pt : SourcePt) (act : ActId) (tape : Tape T) : Prop :=
-  ((codeWalk x tc code pt).sound tape = true → Goes tc tape (code.rowAt pt act)) ∧
+  ((codeWalk x tc code pt act).sound tape = true → Goes tc tape (code.rowAt pt act)) ∧
   ((headerWalk x tc code pt).sound tape = true →
     ∀ (o : ObjId) (h : Atomic) (n : SourcePt) (seen : List Held),
       (code.rowAt pt act).MayFinish (.atomicBegin o h n) → TestGoes tc tape (h.test seen)) ∧
