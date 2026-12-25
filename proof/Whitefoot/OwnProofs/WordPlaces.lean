@@ -65,8 +65,9 @@ theorem wordPos_iff : RowEdit.wordPos tc s rt q = true ↔
     | some i =>
       obtain ⟨lt, base⟩ := h
       simp only [last, Option.any_some, decide_eq_true_eq] at lt
-      obtain ⟨t, ht, dense⟩ := Option.any_eq_true.mp base
-      exact ⟨_, i, t, last_step last, lt, ht, by simpa using dense⟩
+      cases ht : RowEdit.storageAt tc s rt ⟨q.root, q.path.dropLast⟩ with
+      | none => simp [ht] at base
+      | some t => exact ⟨_, i, t, last_step last, lt, ht, by simpa [ht] using base⟩
   · rintro ⟨⟨r, path⟩, i, t, rfl, lt, base, dense⟩
     simp [RowEdit.wordPos, Place.below, lt, base, dense]
 

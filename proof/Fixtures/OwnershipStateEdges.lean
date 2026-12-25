@@ -143,8 +143,7 @@ private def slotStates : List Owned :=
 
 The parent creates a word and starts a strand that receives the handle by
 value. The child's parameter and binder declare either the word's type or
-`u8`. Both scalar types accept the stored integer and release nothing, so
-only the declarations differ. By SHARE-2 and EXEC-2 the binder is a
+`u8`. By SHARE-2 and EXEC-2 the binder is a
 reference to the state of the object, whose type is fixed at its creation;
 the `u8` declarations disagree with it. The run checks the child's begin
 at each machine where it is next to run, so the finding is counted once. -/
