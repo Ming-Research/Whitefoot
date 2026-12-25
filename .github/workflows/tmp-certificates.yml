@@ -1,0 +1,118 @@
+# Temporary (#1972): compiles and tests the branch, runs its tests on main's
+# checker, and compares the permissions of the two over the corpus and the
+# three programs. Removed before the full check.
+name: tmp-certificates
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+env:
+  WHITEFOOT_CHECK_TIMEOUT: 1700
+  CARGO_PROFILE_GATE_LTO: "off"
+  BASE: 8d1aee757796998c3aa08603e2535ca1b3fae388
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {part: permission, args: "--lib semantic::"}
+          - {part: draft, args: "--lib driver::draft_rules"}
+          - {part: pairs, args: "--lib driver::pinned"}
+          - {part: corpus, args: "--lib driver::tests::"}
+          - {part: ledger, args: "--test corpus conformance::adapter::"}
+    steps:
+      - uses: actions/checkout@v7
+      - run: sh .github/host-toolchain.sh start
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - run: sudo sysctl -w kernel.core_pattern=core
+      - name: Test
+        run: |
+          status=0
+          perl .github/run-check.pl tmp-build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline $(echo "${{ matrix.args }}" | cut -d' ' -f1-$([ "${{ matrix.part }}" = ledger ] && echo 2 || echo 1)) --no-run
+          sh .github/host-toolchain.sh wait || true
+          perl .github/run-check.pl tmp-test cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline ${{ matrix.args }} -- --nocapture > "$RUNNER_TEMP/out" 2>&1 || status=$?
+          grep -E 'accumulated places:|^test .*FAILED|^test result|finished in|^verdict ledger|unsupported$' "$RUNNER_TEMP/out" | cut -c1-600 || true
+          sed -n '/^failures:/,$p' "$RUNNER_TEMP/out" | cut -c1-1500 | head -400
+          exit $status
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 58
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {program: corpus, pin: ''}
+          - {program: firn, pin: firn-test}
+          - {program: halo, pin: halo-e2e}
+          - {program: snowghost, pin: snowghost}
+    steps:
+      - uses: actions/checkout@v7
+        with: {path: new}
+      - uses: actions/checkout@v7
+        with: {path: old, ref: '8d1aee757796998c3aa08603e2535ca1b3fae388'}
+      - run: cargo fetch --locked --manifest-path new/compiler/Cargo.toml
+      - name: Prepare the pinned source
+        if: matrix.pin != ''
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}/new
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/shortcut-sources
+        run: |
+          source_dir=$(cd new && python3 -B .github/measure-firn.py source "${{ matrix.pin }}")
+          echo "WHITEFOOT_SHORTCUT_SOURCE=$source_dir" >> "$GITHUB_ENV"
+      - name: Print the statements that execute and the certificates too
+        run: |
+          python3 - <<'P'
+          for side in ('old', 'new'):
+              name = side + '/compiler/src/driver/tests/shortcut_study.rs'
+              text = open(name).read()
+              mark = '            for counted in &permissions.loops {\n                let key = function.key(&counted.node, "PAR-2");\n'
+              assert text.count(mark) == 1
+              added = '''            let executes = |node: &NodePath| !function.spell(node).starts_with("`invariant ");
+                      for run in &permissions.runs {
+                          for _ in 1..run.iter().filter(|node| executes(node)).count() {
+                              named.count("runs TRIAL adjacent executed, new".to_owned());
+                          }
+                      }
+                      for run in function.old_runs.iter().flatten() {
+                          for _ in 1..run.iter().filter(|node| executes(node)).count() {
+                              named.count("runs TRIAL adjacent executed, active".to_owned());
+                          }
+                      }
+                      for counted in &permissions.loops {
+                          if let Some(apart) = &counted.apart {
+                              named.lines.push(format!("TRIAL certificate\\t{}\\t{apart:?}", function.function));
+                          }
+                      }
+          '''
+              open(name, 'w').write(text.replace(mark, added + mark))
+          P
+      - name: Compare
+        env:
+          WHITEFOOT_SHORTCUT_PROGRAM: ${{ matrix.program }}
+          WHITEFOOT_SHORTCUT_MODE: permission
+        run: |
+          if [ "${{ matrix.program }}" = corpus ]; then
+            args=(--profile gate) test=driver::tests::kernel_corpus::no_permission_the_old_checker_grants_is_refused_by_the_new flags=(--exact --nocapture)
+          else
+            args=(--release) test=driver::tests::shortcut_study::shortcut_study_over_downstream flags=(--exact --ignored --nocapture)
+          fi
+          status=0
+          for side in old new; do
+            export WHITEFOOT_SHORTCUT_REPORT="$RUNNER_TEMP/$side.tsv"
+            (cd $side && perl .github/run-check.pl tmp-build cargo test --manifest-path compiler/Cargo.toml "${args[@]}" --locked --offline --lib --no-run)
+            (cd $side && perl .github/run-check.pl tmp-compare cargo test --manifest-path compiler/Cargo.toml "${args[@]}" --locked --offline --lib "$test" -- "${flags[@]}") > "$RUNNER_TEMP/out" 2>&1 || status=$?
+            echo "== $side"
+            grep -E 'TRIAL|PAR-[12] old|the old and the new permission|(pairs|runs|loops):|test result|panicked|exit [0-9]' "$RUNNER_TEMP/out" | grep -v $'\t.*active: ' | cut -c1-1500 | head -150 || true
+            grep -E $'(pair|loop): active|run of|run: |TRIAL certificate' "$RUNNER_TEMP/out" | sort > "$RUNNER_TEMP/$side.lines" || true
+            wc -l "$RUNNER_TEMP/$side.lines"
+          done
+          echo "== changed"
+          diff "$RUNNER_TEMP/old.lines" "$RUNNER_TEMP/new.lines" | grep '^[<>]' | cut -c1-600 | head -400 || true
+          exit $status
