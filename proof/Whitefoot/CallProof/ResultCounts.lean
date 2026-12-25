@@ -213,7 +213,7 @@ theorem Laid.paid_move (h : Laid prog c r env) {to : Option Place} {fs gs : List
   | ret _ => exact headPaid_run old.2.2
   | tail ends => exact headPaid_run ⟨h.paid_tail ends old.2.1, old.2.2⟩
 
-theorem Laid.paid_born (h : Laid prog c r env) (starts : StartsPaid c prog r) {fs : List (Frame P)} {md : Mode P}
+theorem paid_born (starts : StartsPaid c prog r) {fs : List (Frame P)} {md : Mode P}
     {y : Strand P} (born : Born c fs y) (points : Chained prog r md fs) :
     HeadPaid prog r y.resultTo y.mode y.frames := by
   obtain ⟨mode, f, rest, g, rfl, frames, _, how⟩ := born
@@ -237,7 +237,7 @@ theorem Laid.paid (h : Laid prog c r env) (starts : StartsPaid c prog r) {m : Ma
     · exact old y same
     · rw [to]
       exact h.paid_move move (h.chained before x hx) (old x hx)
-    · exact h.paid_born starts born (h.chained before x hx)
+    · exact paid_born starts born (h.chained before x hx)
 
 end
 

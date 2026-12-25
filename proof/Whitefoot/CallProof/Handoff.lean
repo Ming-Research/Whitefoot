@@ -38,9 +38,9 @@ theorem uniform {ok : α → Prop} {k : α → Row P} {O : String → Prop} {row
       cases e
       unfold L6Stuck
       decide
-  | consume p g _ ih =>
-    refine ⟨fun j => .consume p fun x => (ih x).choose j,
-      congrArg (fun g => Row.consume p g _) (funext fun x => (ih x).choose_spec.1),
+  | @consume p mark g _ ih =>
+    refine ⟨fun j => .consume p (fun x => (ih x).choose j) mark,
+      congrArg (fun g => Row.consume p g mark) (funext fun x => (ih x).choose_spec.1),
       fun j => .consume p _ fun x => (ih x).choose_spec.2.1 j, fun r s acc why e => ?_⟩
     simp only [execRow] at e
     split at e

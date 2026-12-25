@@ -866,6 +866,7 @@ import Whitefoot.CallProof.Arms
 import Whitefoot.CallProof.ResultCounts
 import Whitefoot.CallProof.Handoff
 import Whitefoot.CallProof.Progress
+import Whitefoot.CallProof.Forwarding
 import Whitefoot.Problem
 import Whitefoot.Theory
 import Whitefoot.Completion
