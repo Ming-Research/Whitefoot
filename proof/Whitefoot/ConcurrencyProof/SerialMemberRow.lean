@@ -13,7 +13,8 @@ through a cell with a path records none on either side.
 
 `rowBeside` runs it with the relation `MemberSite.Beside` between the stores:
 where the places the row accesses hold the same before it, they do after it,
-and the row leaves the two stores beside each other.
+and the row leaves the two stores beside each other. `rowBesideAt` says it also
+of places named before the row, which its control may read or write after it.
 -/
 
 namespace Kernel.SerialMemberRow
@@ -218,7 +219,49 @@ theorem rowExact {b : MemberSite P} {z : StrandId} {r₁ r₂ : StrandReach} {lo
             put₁ put₂
 
 /-- One row of a running member and the starter's beside it, where every place
-the member's row accesses holds the same in both stores before it. -/
+the member's row accesses holds the same in both stores before it, and so does
+each place of `more`: they do after it. -/
+theorem rowBesideAt {b : MemberSite P} {z : StrandId} {r₁ r₂ : StrandReach} {base s t s' t' : Store}
+    {acts : ActId → Prop} {freed : Root → Prop} {row : Row P} {evs₁ evs₂ : List RowEvent}
+    {ctl₁ ctl₂ : Control P} {more : Place → Prop} (near : Near b z acts)
+    (map : ∀ p : Place, p.outsideCopies = true →
+      p.redirectBy r₂.redirect = b.onStack z (p.redirectBy r₁.redirect))
+    (sites : ∀ x ∈ RowEvent.accesses evs₁, OnSite b z x.place)
+    (copies : ∀ p : Place, p.outsideCopies = true → (p.redirectBy r₁.redirect).root.copyOf z →
+      ∃ i, i < b.cells.length ∧ (p.redirectBy r₁.redirect).root = (copyPlace (z, 0) i).root)
+    (same : ∀ x ∈ RowEvent.accesses evs₁, PlaceProjects t (b.onStack z x.place) s x.place)
+    (named : ∀ p, more p → OnSite b z p ∧ PlaceProjects t (b.onStack z p) s p)
+    (start : b.Beside z base acts [] freed t s)
+    (left : execRow r₁ row.checkCopyNames s [] = .ok s' evs₁ ctl₁)
+    (right : execRow r₂ row t [] = .ok t' evs₂ ctl₂) :
+    ctl₁ = ctl₂ ∧ b.Beside z base acts (RowEvent.accesses evs₁) freed t' s' ∧
+      evs₂ = evs₁.map (RowEvent.onStack b z) ∧ ∀ p, more p → PlaceProjects t' (b.onStack z p) s' p := by
+  let R : List Access → Store → Store → Prop := fun L s t =>
+    (∀ y ∈ L, OnSite b z y.place) ∧ b.Beside z base acts L freed t s ∧
+      (∀ y ∈ RowEvent.accesses evs₁, PlaceProjects t (b.onStack z y.place) s y.place) ∧
+      ∀ p, more p → PlaceProjects t (b.onStack z p) s p
+  have longer : ∀ {L : List Access} {x : Access}, x ∈ RowEvent.accesses evs₁ →
+      (∀ y ∈ L, OnSite b z y.place) → ∀ y ∈ L ++ [x], OnSite b z y.place := by
+    intro L x hx old y hy
+    rcases List.mem_append.mp hy with h | h
+    · exact old y h
+    · rw [List.mem_singleton.mp h]
+      exact sites x hx
+  have run := rowExact (R := R) (log := RowEvent.accesses evs₁) map
+    (fun x hx L s t rel => ((projects_iff.mp (rel.2.2.1 x hx)).2).symm)
+    (fun x hx L s t rel => ⟨longer hx rel.1, rel.2.1.look (rel.2.2.1 x hx), rel.2.2⟩)
+    (fun x hx from' L h s t s₀ t₀ rel es et writes ps pt => by
+      obtain ⟨old, beside, all, rest⟩ := rel
+      obtain ⟨p, plain, eq⟩ := from'
+      have lands : Lands b z x.place := ⟨sites x hx, by rw [eq]; exact copies p plain⟩
+      exact ⟨longer hx old, beside.put near old lands writes es et ps pt,
+        fun y hy => projects_put near lands.1 (sites y hy) beside.cells es et ps pt (all y hy),
+        fun q hq => projects_put near lands.1 (named q hq).1 beside.cells es et ps pt (rest q hq)⟩)
+    row s t s' t' [] [] evs₁ evs₂ ctl₁ ctl₂ left right (fun _ h => h) rfl
+    ⟨fun _ h => (List.not_mem_nil h).elim, start, same, fun p hp => (named p hp).2⟩
+  exact ⟨run.1, run.2.1.2.1, run.2.2, run.2.1.2.2.2⟩
+
+/-- `rowBesideAt` with no place but those the row accesses. -/
 theorem rowBeside {b : MemberSite P} {z : StrandId} {r₁ r₂ : StrandReach} {base s t s' t' : Store}
     {acts : ActId → Prop} {freed : Root → Prop} {row : Row P} {evs₁ evs₂ : List RowEvent}
     {ctl₁ ctl₂ : Control P} (near : Near b z acts)
@@ -233,27 +276,8 @@ theorem rowBeside {b : MemberSite P} {z : StrandId} {r₁ r₂ : StrandReach} {b
     (right : execRow r₂ row t [] = .ok t' evs₂ ctl₂) :
     ctl₁ = ctl₂ ∧ b.Beside z base acts (RowEvent.accesses evs₁) freed t' s' ∧
       evs₂ = evs₁.map (RowEvent.onStack b z) := by
-  let R : List Access → Store → Store → Prop := fun L s t =>
-    (∀ y ∈ L, OnSite b z y.place) ∧ b.Beside z base acts L freed t s ∧
-      ∀ y ∈ RowEvent.accesses evs₁, PlaceProjects t (b.onStack z y.place) s y.place
-  have longer : ∀ {L : List Access} {x : Access}, x ∈ RowEvent.accesses evs₁ →
-      (∀ y ∈ L, OnSite b z y.place) → ∀ y ∈ L ++ [x], OnSite b z y.place := by
-    intro L x hx old y hy
-    rcases List.mem_append.mp hy with h | h
-    · exact old y h
-    · rw [List.mem_singleton.mp h]
-      exact sites x hx
-  have run := rowExact (R := R) (log := RowEvent.accesses evs₁) map
-    (fun x hx L s t rel => ((projects_iff.mp (rel.2.2 x hx)).2).symm)
-    (fun x hx L s t rel => ⟨longer hx rel.1, rel.2.1.look (rel.2.2 x hx), rel.2.2⟩)
-    (fun x hx from' L h s t s₀ t₀ rel es et writes ps pt => by
-      obtain ⟨old, beside, all⟩ := rel
-      obtain ⟨p, plain, eq⟩ := from'
-      have lands : Lands b z x.place := ⟨sites x hx, by rw [eq]; exact copies p plain⟩
-      exact ⟨longer hx old, beside.put near old lands writes es et ps pt,
-        fun y hy => projects_put near lands.1 (sites y hy) beside.cells es et ps pt (all y hy)⟩)
-    row s t s' t' [] [] evs₁ evs₂ ctl₁ ctl₂ left right (fun _ h => h) rfl
-    ⟨fun _ h => (List.not_mem_nil h).elim, start, same⟩
-  exact ⟨run.1, run.2.1.2.1, run.2.2⟩
+  obtain ⟨eqC, beside, eqE, _⟩ := rowBesideAt (more := fun _ => False) near map sites copies same
+    (fun _ h => h.elim) start left right
+  exact ⟨eqC, beside, eqE⟩
 
 end Kernel.SerialMemberRow
