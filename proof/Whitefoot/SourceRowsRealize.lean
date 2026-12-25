@@ -762,7 +762,7 @@ private theorem host_writes {fn : HostFn} {writes : List String} {ends : Bool} {
     (sel : SelectsPaths places site hs) :
     (writes.flatMap fun x => (((boundArgs (referencesOf t.params) args).lookup x).bind (·.targets)).getD []) =
       hostWritePlaces places ((callee.boundary.substRow site.args).map (·.access)) := by
-  obtain ⟨names, values, _⟩ := passArgs_ok _ _ _ _ pass
+  obtain ⟨names, values, _⟩ := passArgs_ok _ _ _ pass
   have names' : args.map (·.1) = callee.boundary.params.map (·.name) := by
     rw [names, call.params, List.map_map]
     rfl
