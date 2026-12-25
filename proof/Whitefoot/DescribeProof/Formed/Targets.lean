@@ -414,7 +414,7 @@ theorem target_onto {f : SourceFn} {pos : SPos} {phase k : Nat} {established : L
     · have last : k = (blocksOf s).length := beq_iff_eq.1 last
       refine .inr (.inr ⟨last, ?_⟩)
       unfold testEdge at found
-      rw [last, if_neg (Nat.lt_irrefl _)] at found
+      rw [last, ite_eq_right (Nat.lt_irrefl _)] at found
       exact next_past at' found
   · subst eq
     rw [stays_here at']
