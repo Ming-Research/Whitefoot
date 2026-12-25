@@ -100,10 +100,11 @@ test_stop_input = ""
 budget_input = "budget_seconds"
 # A run not complete by then is cancelled, and said as what it found. The
 # workflow's job that builds and runs the tests stops at 20 minutes
-# (`tests_job_minutes` in fast.yml), including the build; the job `proof` may
-# run for 90, and its build is stopped before that
-# (.github/proof-check.sh).
-too_long = "95m"
+# (`tests_job_minutes` in fast.yml), including the build. The check `proof` runs
+# up to four jobs one after another, of at most 5, 60, 90 and 5 minutes: the
+# choice of the start, the parts of a divided Lean build, the job that judges it
+# and the results. `proof-room.sh` counts divided checks over the same time.
+too_long = "160m"
 
 [ci.full]
 # Every check a merge needs (AGENTS.md, "Branch and main boundary" and

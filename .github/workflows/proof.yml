@@ -50,8 +50,8 @@
 #   part    on each machine, restores that build, builds the modules assigned to
 #           the machine with all that they import, as `proof-build-part`, and
 #           uploads the files it made
-#   proof   restores the same build, puts the files of every part over it and
-#           runs the six stages, the whole `lake build --wfail` first among
+#   proof   restores the same build, puts the files of every part over it
+#           (.github/proof-join.sh) and runs the six stages, the whole `lake build --wfail` first among
 #           Lean's. Lake compares hashes, so it builds here whatever a part did
 #           not finish or made from other bytes.
 #
@@ -87,6 +87,7 @@ on:
       - .github/workflows/proof.yml
       - .github/proof-check.sh
       - .github/proof-sources.pl
+      - .github/proof-join.sh
       - .github/proof-cache.pl
       - .github/proof-cache-modules.lean
       - .github/test-proof-cache.sh
@@ -102,6 +103,7 @@ on:
       - .github/workflows/proof.yml
       - .github/proof-check.sh
       - .github/proof-sources.pl
+      - .github/proof-join.sh
       - .github/proof-cache.pl
       - .github/proof-cache-modules.lean
       - .github/test-proof-cache.sh
@@ -198,7 +200,8 @@ jobs:
           if git diff-tree -r --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md spec/next proof tests/conformance \
               tests/programs/bound_context_block_end.wf \
               .github/check-spec-next.py .github/workflows/proof.yml .github/proof-check.sh \
-              .github/proof-sources.pl .github/proof-cache.pl .github/proof-cache-modules.lean .github/test-proof-cache.sh; then
+              .github/proof-sources.pl .github/proof-join.sh .github/proof-cache.pl .github/proof-cache-modules.lean \
+              .github/test-proof-cache.sh; then
             echo "The change from $base touches none of the model's paths."
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
@@ -398,13 +401,14 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
 
-      # This workflow's script, as in the job `scope`.
-      - name: Take the script that chooses the kept build
+      # This workflow's scripts, as in the job `scope`.
+      - name: Take the scripts that choose the kept build and join the parts
         id: scripts
         run: |
           echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
           git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
           git show "$GITHUB_SHA:.github/proof-sources.pl" > "$RUNNER_TEMP/proof-start.pl"
+          git show "$GITHUB_SHA:.github/proof-join.sh" > "$RUNNER_TEMP/proof-join.sh"
 
       # As in the job `scope`. A build from nothing estimates from it.
       - name: Restore the kept module timings
@@ -434,15 +438,8 @@ jobs:
           echo "Restored $MATCHED"
           echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
 
-      # Put the files of every part over the restored build. The run's list can
-      # lag an upload, so it is read again after a wait until it has an artifact
-      # made since the start of its job for every part that passed; a part whose
-      # job is not listed or not listed as ended is waited for too. A failed
-      # part's artifact is taken where it is listed. One that never appears costs
-      # time and nothing else: its modules are built here. The plan is what the
-      # restored build leaves to rebuild, so that the record written after the
-      # files are in place leaves out the modules no part finished
-      # (`partial` of .github/proof-sources.pl).
+      # The files of every part go over the restored build. A part whose products
+      # never appear costs time and nothing else: its modules are built here.
       - name: Put the parts' products together
         if: ${{ needs.scope.outputs.parts != '[]' }}
         env:
@@ -450,47 +447,7 @@ jobs:
           PARTS: ${{ needs.scope.outputs.parts }}
           BEGAN: ${{ needs.scope.outputs.began }}
           PLANNED: ${{ steps.lake-cache.outputs.cache-matched-key != '' && 'classify' || 'cold' }}
-        run: |
-          cat > "$RUNNER_TEMP/parts.jq" <<'JQ'
-          [$artifacts[][].artifacts[] | select(.expired | not)] as $made
-          | [$jobs[][].jobs[]] as $ran
-          | $parts[] as $part
-          | ([$ran[] | select(.name == "Lean part (\($part))")][0]) as $job
-          | ([$made[] | select($job != null and .name == "proof-part-\($part)" and .created_at >= $job.started_at)]
-              | max_by(.created_at)) as $artifact
-          | "\($part) \($job.conclusion // "unknown") \($artifact.id // "-")"
-          JQ
-          run=repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
-          mkdir -p "$RUNNER_TEMP/parts"
-          for delay in 0 5 10 20 40; do
-            sleep "$delay"
-            waited=
-            gh api --paginate --slurp "$run/artifacts?per_page=100" > "$RUNNER_TEMP/part-artifacts.json" &&
-              gh api --paginate --slurp "$run/jobs?filter=latest&per_page=100" > "$RUNNER_TEMP/part-jobs.json" &&
-              jq -nr --argjson parts "$PARTS" --slurpfile artifacts "$RUNNER_TEMP/part-artifacts.json" \
-                --slurpfile jobs "$RUNNER_TEMP/part-jobs.json" -f "$RUNNER_TEMP/parts.jq" > "$RUNNER_TEMP/parts.txt" ||
-              { waited=all; echo "The run could not be listed after a wait of $delay s."; continue; }
-            while read -r part conclusion id; do
-              [ ! -d "$RUNNER_TEMP/parts/$part" ] || continue
-              if [ "$id" != - ]; then
-                gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/part.zip" < /dev/null &&
-                  unzip -q "$RUNNER_TEMP/part.zip" -d "$RUNNER_TEMP/part-files" &&
-                  mv "$RUNNER_TEMP/part-files" "$RUNNER_TEMP/parts/$part" && continue
-                rm -rf "$RUNNER_TEMP/part-files"
-              fi
-              case $conclusion in success | unknown) waited="$waited $part" ;; esac
-            done < "$RUNNER_TEMP/parts.txt"
-            [ -n "$waited" ] || break
-            echo "After a wait of $delay s these parts are not here:$waited"
-          done
-          [ -z "$waited" ] || echo "::warning::The products of these parts were not found, so their modules are built here: $waited"
-          perl "$RUNNER_TEMP/proof-start.pl" "$PLANNED" "$RUNNER_TEMP/parts.plan"
-          for part in "$RUNNER_TEMP"/parts/*/; do
-            [ -d "$part" ] || continue
-            tar -xf "$part/part.tar.zst" -I zstd -C proof
-          done
-          echo "Modules left, and their seconds: $(perl "$RUNNER_TEMP/proof-start.pl" partial "$BEGAN" "$RUNNER_TEMP/parts.plan")"
-          echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
+        run: bash "$RUNNER_TEMP/proof-join.sh"
 
       # The six stages, in .github/proof-check.sh: the sentence coverage check,
       # the proofs, the draft model's theorem check, the conformance comparison,
