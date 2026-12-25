@@ -94,15 +94,6 @@ theorem partQuestions_eq {t : Ty} (h : Known key t)
 
 /-! ## The argument that supplies a refused part -/
 
-omit A in
-theorem findSome?_congr' {α β : Type} {l : List α} {f g : α → Option β}
-    (h : ∀ x ∈ l, f x = g x) : l.findSome? f = l.findSome? g := by
-  induction l with
-  | nil => rfl
-  | cons x xs ih =>
-    simp only [List.findSome?_cons, h x List.mem_cons_self,
-      ih (fun y hy => h y (List.mem_cons_of_mem _ hy))]
-
 theorem needsSearch_eq {args : List (Ty × Site)} (hargs : ∀ x ∈ args, Known key x.1)
     (needs : List Nat) (fault : Ty × ValuePlace) :
     needs.findSome? (fun n => do
