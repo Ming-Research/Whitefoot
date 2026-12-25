@@ -147,7 +147,7 @@ instance (val : Valuation) (v : String) (z : Int) (s : RStep) (t : StepR FTy) : 
 def positionsHold (r : Realization FTy Nat) (m : Machine Nat) (s : CallSite) (b : Boundary FTy Clause)
     (args : List (String × Held)) : Bool :=
   (List.range s.args.length).all fun k =>
-    match s.args[k]?, (args.map (·.2))[k]? with
+    match (s.args[k]? : Option CallArg), ((args.map (·.2))[k]? : Option Held) with
     | some (.byValue _ _ _ v), some (.owned (.int _ _ z)) =>
       (callAccesses b s.args ++ footprint b s.args).all fun e =>
         (List.range (e.access.path.steps.length + 1)).all fun n =>
