@@ -8,6 +8,7 @@ import Whitefoot.Strand
 import Whitefoot.Execution
 import Whitefoot.Heap
 import Whitefoot.Objects
+import Whitefoot.RowPrefix
 import Whitefoot.Interpreter
 import Whitefoot.Statements
 import Whitefoot.HappensBefore
@@ -1096,6 +1097,8 @@ import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
+import Whitefoot.DescribeProof.History
+import Whitefoot.DescribeProof.Complete
 import Whitefoot.DescribeProof.Rows
 import Whitefoot.DescribeProof.Compose
 import Whitefoot.DescribeProof.ClauseReads.InPlace

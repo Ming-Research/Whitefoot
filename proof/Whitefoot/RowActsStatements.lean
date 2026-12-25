@@ -11,9 +11,15 @@ proved.
 
 - `ExpressionsTakeActs` (#1998): one walk, from an arrival part of the way
   along an edge, and the walk of a call's arguments.
-- `ReferencesSelect` (`DescribeStatements.lean`) and `WritesTakeActs` (#1999):
-  one reference, and one write of the function's own.
-- `FormsTakeActs` (#2000): each form of a statement, from the two before it.
+- `ReferencesSelect` (`DescribeStatements.lean`, #2009): one reference.
+- `WritesTakeActs` (#2010): one write of the function's own, and that the
+  versions still follow the store after an act that changes it.
+- `FormsTakeActs` (#2000): each form of a statement, from those before it. It
+  finds which write, release or walk of the row an act is (`RowWrites`,
+  `RowReleases`, `RowPrefix`),
+  that the arrival has the complete values the row can read (`KeepsComplete`),
+  and that the acts so far keep the references valid that the row does
+  (`InRow`).
 - `SelectedReadsAvailable` (#2001): what the clauses read, from
   `ReferencesSelect`.
 
@@ -116,10 +122,10 @@ end Taken
 
 /-! ## Part of the way along an edge -/
 
-/-- The strand's row stands at the arrival `a`, in the state `st`, on an edge
-from the point of its frame `f`, `acts` being what the edge does next: the
-acts before them are taken from the reading of the newest machine. -/
-def InRow (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
+/-- The arrival `a`, in the state `st`, is part of the way along an edge from
+the point of frame `f`, `acts` being what the edge does next: the acts before
+them are taken from the reading of the newest machine. -/
+def OnEdge (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
     (f : Frame SourcePt) (acts : List (Act (R.setting src))) (st : State (R.setting src))
     (a : ArrivalAt (R.setting src)) (held : SValuation → Prop) : Prop :=
   ∃ st0 before after inputs,
@@ -128,9 +134,65 @@ def InRow (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : Lis
       R.Standing src m prior s f.act (SPt.of f.point) (R.reading src m prior s f) inputs ∧
       ActsTaken (R.setting src) st0 before (R.reading src m prior s f) a inputs held
 
+/-- Whether each reference of the state's roots that is valid after the trace
+`t` is valid at the arrival. -/
+def keepsValid {σ : StateSetting} (st : State σ) (act : ActId) (t : Array Event) (a : ArrivalAt σ) : Bool :=
+  st.roots.all fun r => !Kernel.refValid t (.binding act r.1) || σ.refValid a.history (.binding act r.1)
+
+/-- The strand's row, which made the records `acc` so far, stands at the
+arrival `a` on an edge from the point of its frame (`OnEdge`): each reference
+of the state's roots that is valid after those records is valid there [REF-2].
+Without it the acts may be taken into an arrival under which no reference is
+valid, where a walk's reads through one could not be taken. Where the row left
+releases of owners that stay in scope, which the last acts make, the records
+before each of these acts have those before it too (`RowReleases`).
+
+The other direction does not hold part of the way: a row that consumes first
+has ended a reference that the acts, which consume last, have not. The acts
+that read then read what the row read before it. -/
+def InRow (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
+    (f : Frame SourcePt) (acc : List RowEvent) (acts : List (Act (R.setting src))) (st : State (R.setting src))
+    (a : ArrivalAt (R.setting src)) (held : SValuation → Prop) : Prop :=
+  OnEdge R src m prior s f acts st a held ∧
+    keepsValid st f.act (m.emit s (acc.map RowEvent.toEvKind)).trace a = true
+
+/-! ## The complete values of two stores -/
+
+mutual
+/-- Whether a value has every part, no part of it consumed. A map's entry that
+was consumed has a cell with no payload (`Sparse`). -/
+def Owned.complete : Owned → Bool
+  | .agg _ _ ps => Parts.complete ps
+  | .keyed s => Sparse.complete s
+  | _ => true
+
+def Parts.complete : Parts → Bool
+  | .nil => true
+  | .vacant _ => false
+  | .full v r => Owned.complete v && Parts.complete r
+
+def Sparse.complete : Sparse → Bool
+  | .nil => true
+  | .cell _ ps r => (ps.length != 0 && Parts.complete ps) && Sparse.complete r
+end
+
+/-- The same of what a place holds. A reference has no parts. -/
+def Held.complete : Held → Bool
+  | .owned v => v.complete
+  | _ => true
+
+/-- Each complete value the store `s` holds at a place, `t` holds there. The
+other direction is not said: `s` may lack what a row has consumed and an act
+has not (`DescribeProof/Complete.lean`). -/
+def KeepsComplete (s t : Store) : Prop := ∀ p h, s.get? p = some h → h.complete = true → t.get? p = some h
+
 /-! ## Evaluation (#1998) -/
 
-/-- Each walk takes its acts.
+/-- Each walk takes its acts. A walk of a strand's row is one the row came to
+stand before, with the records `acc` (`RowPrefix`), and the complete values the
+row can read there are in the arrival's store (`KeepsComplete`). Otherwise the
+row could stop at an index whose value in the arrival is another, and the walk
+from the arrival go on to a reference the row never reads.
 
 - `values`: an expression that enters no function, whose value the name
   `exprActs` gives it has.
@@ -139,7 +201,8 @@ def InRow (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : Lis
   takes, in the store the acts before it leave. They begin at the machine that
   tests it, whose row has bound the statement's reference already: the act
   that binds it puts there what is there, so the two stores hold the same at
-  every root, though not as one list (`Fixtures/RowActsInstances.lean`).
+  every root, though not as one list (`Fixtures/RowActsInstances.lean`). The
+  test is not part of a row, so its records are none.
 - `calls`: a call's arguments (`CallsTake`). -/
 structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
@@ -148,7 +211,9 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Ma
     ∀ tree rd fuel, (tree, rd, fuel) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
     ∀ e, WalkedIn tree e → ∀ name acts x,
       exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name e = some (acts, x) →
-    ∀ st a held, InRow R src m prior s f acts st a held →
+    ∀ st a held acc, InRow R src m prior s f acc acts st a held →
+    (∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (withExpr (R.params src) (R.source src) f.act rd.names fuel e k) s0 acc ∧ KeepsComplete s0 a.store) →
     ∀ fin : WalkEnd Held, Walks (Q := SourcePt) strand.reach a.store
         (withExpr (R.params src) (R.source src) f.act rd.names fuel e) fin →
       WalkTaken st acts a held (fun _ v h =>
@@ -157,7 +222,9 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Ma
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
     ∀ tree rd fuel, (tree, rd, fuel) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
     ∀ p ∈ tree.own, p.prod = "place" → ∀ name acts q, placeActs rd name fuel p = some (acts, q) →
-    ∀ st a held, InRow R src m prior s f acts st a held →
+    ∀ st a held acc, InRow R src m prior s f acc acts st a held →
+    (∃ k s0, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store
+      (withPlace (R.params src) (R.source src) f.act rd.names fuel p k) s0 acc ∧ KeepsComplete s0 a.store) →
     ∀ fin : WalkEnd Place, Walks (Q := SourcePt) strand.reach a.store
         (withPlace (R.params src) (R.source src) f.act rd.names fuel p) fin →
       WalkTaken st acts a held (fun a1 v place => a1.store.placeExists place = true →
@@ -168,14 +235,14 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Ma
     ∀ tree rd fuel, (tree, rd, fuel) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
     ∀ g, atomicGuard? tree = some g → ∀ name acts x,
       exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name g = some (acts, x) →
-    ∀ st a held, InRow R src m prior s f acts st a held →
+    ∀ st a held, InRow R src m prior s f [] acts st a held →
     ∀ fin : WalkEnd Held, TestWalks [o] a.store
         (withExpr (R.params src) (R.source src) f.act rd.names fuel g) fin →
       WalkTaken st acts a held (fun _ v h =>
         contentIn (evalAll (R.setting src) v (st.applyAll acts)) ((st.applyAll acts).canon x) = some h) [] fin
   calls : CallsTake R src env m prior
 
-/-! ## Writes (#1999) -/
+/-! ## Writes (#2010) -/
 
 /-- The place and the content of one write of the function's own, or of the
 binding a declaration makes, as the act gives them. -/
@@ -188,21 +255,54 @@ def WrittenAt {σ : StateSetting} (st : State σ) (v : SValuation) (a : ArrivalA
   | .declare _ root x _ => a.place root = some p ∧ h = contentIn (evalAll σ v st) (st.canon x)
   | _ => False
 
-/-- One write of the function's own is taken: where the row writes `h` at the
-place `p` the act names, the act is taken into the store the row leaves. So
-the write is attributed to the function's row, and is apart from what another
-root reads (`PlaceApart`); a binding's place is fresh (`FreshPlacement`); what
-the store then holds is typed (`StoreTyped`); and the versions of the
-reference parameters' referents still follow the store. -/
-def WritesTake (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
-    (prior : List (Machine SourcePt)) : Prop :=
-  ∀ s f, Ready m s f → ∀ act st a held, InRow R src m prior s f [act] st a held →
+/-- Whether an act is a write of the function's own, at a place or through a
+reference. -/
+def Act.writes {σ : StateSetting} : Act σ → Bool
+  | .write .. | .through .. => true
+  | _ => false
+
+/-- Whether an act changes the store: a write, or a binding's coming to exist. -/
+def Act.changesStore {σ : StateSetting} : Act σ → Bool
+  | .write .. | .through .. | .declare .. => true
+  | _ => false
+
+/-- Where the versions of the reference parameters' referents follow the store
+before an act on an edge of the frame's point, they follow it after the act,
+whichever arrival it is taken into. An expression writes too, as an exchange
+of two places and a move do, so this is of every act and not of a statement's
+own write alone. -/
+def FollowsAfter (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt))
+    (s : StrandId) (f : Frame SourcePt) (act : Act (R.setting src)) : Prop :=
+  ∀ st a held, OnEdge R src m prior s f [act] st a held →
+    ∀ a1 out, ActsTaken (R.setting src) st [act] a a1 held out →
+      (∀ v, held v → CoversUnder (R.setting src) st a v → versionsFollow (R.setting src) st v a = true) →
+      ∀ v, out v → CoversUnder (R.setting src) (st.perform act) a1 v →
+        versionsFollow (R.setting src) (st.perform act) v a1 = true
+
+/-- The writes of a row.
+
+- `takes`: where the row, after the records `acc`, writes or consumes at the
+  place `p` the act names (`RowWrites`), or completed and left its release to
+  the strand (`RowReleases`), and the act leaves `h` there, the act
+  is taken into the store with that change and every root's place as before it,
+  the one a declaration makes among them, so the bindings after it are still
+  where the row writes them. So the write is attributed to the
+  function's row, and is apart from what another root reads (`PlaceApart`); a
+  binding's place is fresh (`FreshPlacement`), whichever row makes it; and
+  what the store then holds is typed (`StoreTyped`).
+- `follows`: the versions follow the store after each act that changes it.
+  `FormsTakeActs` owes the same of the acts that do not. -/
+structure WritesTake (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop where
+  takes : ∀ s f strand, Ready m s f → m.strand? s = some strand →
+    ∀ act st a held acc, InRow R src m prior s f acc [act] st a held →
     ∀ p h store, (∀ v, held v → CoversUnder (R.setting src) st a v → WrittenAt st v a p h act) →
+      (act.writes = true →
+        RowWrites strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p ∨
+          RowReleases strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p) →
       a.store.put p h = some store →
-      ∃ a1 out, ActsTaken (R.setting src) st [act] a a1 held out ∧ a1.store = store ∧
-        ((∀ v, held v → CoversUnder (R.setting src) st a v → versionsFollow (R.setting src) st v a = true) →
-          ∀ v, out v → CoversUnder (R.setting src) (st.perform act) a1 v →
-            versionsFollow (R.setting src) (st.perform act) v a1 = true)
+      ∃ a1 out, ActsTaken (R.setting src) st [act] a a1 held out ∧ a1.store = store ∧ a1.place = a.place
+  follows : ∀ s f, Ready m s f → ∀ act, act.changesStore = true → FollowsAfter R src m prior s f act
 
 def WritesTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → ReferencesSelect → OthersAndAtomic → EveryDescribed WritesTake
@@ -218,7 +318,12 @@ def ExpressionsTakeActs : Prop :=
 /-- Each form of a statement's row is its walks and writes in an order its
 edge's acts allow, among them the forms whose row consumes first; each return
 and failed propagation is at its end; and what other sources do while the
-strand waits leaves the arrival what the acts start from. -/
+strand waits leaves the arrival what the acts start from. Its proof gives the
+parts before it which records the row made by an act (`InRow`), that it came
+to the walk or the write (`RowPrefix`, `RowWrites`) or left the release
+(`RowReleases`), that the arrival has the
+complete values the row can read at a walk (`KeepsComplete`), and that the versions
+follow the store after an act that does not change it (`FollowsAfter`). -/
 def FormsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → ReferencesSelect → WritesTakeActs → ExpressionsTakeActs →
     OthersAndAtomic → EveryDescribed FormsTake
