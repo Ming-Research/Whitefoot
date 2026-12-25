@@ -637,11 +637,82 @@ def AcceptedOperationsDefined : Prop :=
   StepStaysCovered → AcceptedCodeFormed → ∀ (R : Reader) (src : SourceProgram), R.Accepts src → R.Reads src →
     StateLaws (R.setting src) → DerivesSound (R.setting src) (R.derives src) → ¬ R.SiteReached src
 
+/-- The row by which activation `act` of strand `s` left the machine `made`
+for a call: the last machine before the newest at which the activation
+executed a row next, and what that row ended with, `c` its control. -/
+structure CallRow (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+    (act : ActId) (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt)
+    (strand : Strand SourcePt) (store : Store) (events : List RowEvent) (c : Control SourcePt) : Prop where
+  before : (made :: earlier) <:+ prior
+  ready : Ready made s g
+  own : g.act = act
+  last : ∀ n later, (n :: later) <:+ prior → earlier.length < later.length → ∀ g', g'.act = act → ¬ Ready n s g'
+  running : made.strand? s = some strand
+  row : execRow strand.reach (Code.rowAt (R.code src) g.point g.act) made.store [] = .ok store events c
+
+/-- Frame `h` returned `rs` from strand `s`, `under` being the strand then:
+its last row was executed at the machine `n`, with `later` before it. `atEnd` is
+the machine after that row's events (`Machine.afterRow`): what the row itself
+did is in it, as of a row that returns what a call it makes in place gives, and
+the end of the activation's bindings, which its control makes next, is not. -/
+structure FrameReturns (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+    (under : Strand SourcePt) (n : Machine SourcePt) (later : List (Machine SourcePt)) (h : Frame SourcePt)
+    (rs : List Owned) (atEnd : Machine SourcePt) : Prop where
+  before : (n :: later) <:+ prior
+  ready : Ready n s h
+  running : n.strand? s = some under
+  row : ∃ store events,
+    execRow under.reach (Code.rowAt (R.code src) h.point h.act) n.store [] = .ok store events (.ret rs) ∧
+      atEnd = n.afterRow s store events
+
+/-- The callee of a call that ran a body in the strand `s` of its caller, at
+its end (`FrameReturns`): it returns to the activation `caller`, after the call,
+which `earlier` has before it. -/
+structure CalleeEnds (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+    (caller : ActId) (earlier : List (Machine SourcePt)) (h : Frame SourcePt) (rs : List Owned)
+    (atEnd : Machine SourcePt) : Prop where
+  returns : ∃ under n later below callers, FrameReturns R src prior s under n later h rs atEnd ∧
+    earlier.length < later.length ∧ under.frames = h :: below :: callers ∧ below.act = caller
+
+/-- Each reference parameter of a return's frame is at the binding that keeps
+what its callee was passed (`entryName`), so a postcondition reads that
+reference though the body assigned the parameter another [MSR-3]. -/
+def ParametersAtEntry {σ : RelSetting} (act : ActId) (params : List (RootEntry σ)) : Prop :=
+  ∀ e ∈ params, (∀ w, e.held ≠ .owned w) → e.root = .binding act (entryName e.name)
+
+/-- `atEnd` is the machine in which the call that a row ended with control `c`
+made has ended, whose history the return has and whose store its clauses read
+through the parameters `params`.
+
+- `body`: the callee ran in the caller's strand, and its last row was executed.
+- `joined`: the call was started [WAIT-3], and the row joins it by its
+  destination: the last row of the strand it ran in was executed.
+- `inPlace`: the row carried the call out, and its own events were made. -/
+inductive CallEnds (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+    (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
+    (events : List RowEvent) (params : List (RootEntry (R.setting src).toRelSetting)) (atEnd : Machine SourcePt) :
+    Control SourcePt → Prop
+  | body (entry : SourcePt) (given : List (String × Held)) (dests : List Place) (resume : SourcePt)
+      (h : Frame SourcePt) (rs : List Owned) :
+      CalleeEnds R src prior s g.act earlier h rs atEnd → ParametersAtEntry h.act params →
+      CallEnds R src prior s made earlier g store events params atEnd (.call entry given dests resume)
+  | joined (dest : Place) (next : SourcePt) (t : StrandId) (under : Strand SourcePt) (n : Machine SourcePt)
+      (later : List (Machine SourcePt)) (h : Frame SourcePt) (rs : List Owned) :
+      t ∈ g.children → FrameReturns R src prior t under n later h rs atEnd → under.frames = [h] →
+      under.resultTo = some dest → ParametersAtEntry h.act params →
+      CallEnds R src prior s made earlier g store events params atEnd (.joinOne dest next)
+  | inPlace (c : Control SourcePt) :
+      (∀ entry given dests resume, c ≠ .call entry given dests resume) → (∀ dest next, c ≠ .joinOne dest next) →
+      atEnd = made.afterRow s store events →
+      CallEnds R src prior s made earlier g store events params atEnd c
+
 /-- What the clauses read is there where they are read (`ReadUse.available`,
 `ReadsAvailable`, `ReadsHeld`).
 
 - `entry`: at an activation's entry, for the clauses its entry state adds.
-- `returns`: at a call's return, for the clauses its continuation adds.
+- `returns`: at a call's return, for the clauses its continuation adds, in the
+  machine in which the call ended (`CallEnds`). At another the reference a
+  clause reads through may be no longer valid, or not yet made.
 - `enters`, `goesOn`: at a loop's header, on entering it and for a further
   iteration, for its endpoints and its invariants. Each reference the
   invariants read through also points where the state each batch is derived in
@@ -654,15 +725,20 @@ structure ReadsThere (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     EntryMeets (R.setting src) sig a →
     ConstantsInStore (R.setting src).toRelSetting (entryFrame (R.setting src) sig a) →
     ∀ u ∈ entryUses (R.setting src) sig, u.available (R.setting src) (entryFrame (R.setting src) sig a)
-  returns : ∀ s act q p before after (info : CallInfo (R.setting src)) st (a a1 a2 : ArrivalAt (R.setting src))
+  returns : ∀ s act made earlier g strand store events c,
+    CallRow R src prior s act made earlier g strand store events c →
+    ∀ q before after (info : CallInfo (R.setting src)) st (a1 a2 : ArrivalAt (R.setting src))
     inputs args params result v,
-    SymCode.into (R.symbolic src) q = .continuation p before info after → R.stateAt src p = some st →
-    R.Traced src s act (m :: prior) p a inputs → ActsTaken (R.setting src) st before a a1 inputs args → args v →
+    SymCode.into (R.symbolic src) q = .continuation (SPt.of g.point) before info after →
+    R.stateAt src (SPt.of g.point) = some st →
+    R.Traced src s act (m :: prior) (SPt.of g.point) (R.reading src made earlier s g) inputs →
+    ActsTaken (R.setting src) st before (R.reading src made earlier s g) a1 inputs args → args v →
     CoversUnder (R.setting src) (st.applyAll before) a1 v →
     ReturnArgs (R.setting src) (st.applyAll before) info v params → ResultEntry (R.setting src) info result →
     ConstantsKept (R.setting src).toRelSetting a1.store a2.store →
-    (∃ n ∈ m :: prior, a2.history = R.history src n.trace ∧
-      ∀ e ∈ params, ∀ p ∈ heldPlaces e.held, a2.store.get? p = n.store.get? p) →
+    (∃ atEnd, CallEnds R src prior s made earlier g store events params atEnd c ∧
+      a2.history = R.history src atEnd.trace ∧
+      ∀ e ∈ params, ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p) →
     PostconditionsAtReturn (R.setting src) info
       (returnFrame (R.setting src) params result a1.store a2.store a2.history) →
     ∀ s tag, (s, tag) ∈ info.returnClauses → ∀ u ∈ s.readUses,

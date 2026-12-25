@@ -159,7 +159,7 @@ each part is to be proved.
 | Statement | What it says | Owner |
 | --- | --- | --- |
 | `EntriesDescribed` | an activation's first arrival meets what its function's entry asks (`EntryArrival`): typed parameters, valid references, arguments apart (`comparedApart`), the requirements and the invariants. The start of the program takes them from the trusted base (open) | #1992 |
-| `ReturnsKeepStore` | what a call that ran a body did to the caller's store: `CallReturned`, with `attributedWrite`, `writesAlike`, `shownAlike` and `PlaceApart`, and `ReturnSelectionSource`. It rests on the limit `LookupLengthsRead` (open) | #1993 |
+| `ReturnsKeepStore` | what a call that ran a body did to the caller's store: `CallReturned`, with `attributedWrite`, `writesAlike`, `shownAlike` and `PlaceApart`, and `ReturnSelectionSource`; and the machine in which the call ended (`CallEnds`), whose history the return has. It rests on the limit `LookupLengthsRead` (open) | #1993 |
 | `ReturnsGiveGuarantees` | the result, the postconditions and the invariants hold at a return, `ExitSources` among what its proof meets, and the acts that take the result write what they say (the part of `WriteGives` about a call); the same of a started call at its join (open) | #1994 |
 | `InPlaceCallsDescribed` | all of it for a call a row makes in place, `rowExecuted`, `rowAgrees` and `PlaceApart` included. It rests on the limit `LookupLengthsRead` (open) | #1995 |
 | `ReferencesSelect` | each reference the state reads through has one selected target, the place it holds; both `RowTakesActs` and `EntriesAndReturns` take it (open) | #1999 |

@@ -29,51 +29,78 @@ def partWord : WinPart → String
   | .filled => "filled"
   | .free => "free"
 
-/-- A step of chapter 9's as the states declare it. -/
-def declaredStep : RStep → DeclaredStep
-  | .field f => .inl (.field f)
-  | .payload v f => .inl (.payload v f)
-  | .index i => .inl (.index i)
-  | .measure m => .inr (.measure m)
-  | .part w => .inr (.window (partWord w))
-  | .page k => .inr (.page k)
-  | .range lo hi => .inr (.interval lo hi)
+/-- A step of chapter 9's as the states declare it; none for the unknown
+descendant of a loop-header summary, which no source writes [EFF-1]. -/
+def declaredStep : RStep → Option DeclaredStep
+  | .field f => some (.inl (.field f))
+  | .payload v f => some (.inl (.payload v f))
+  | .index i => some (.inl (.index i))
+  | .measure m => some (.inr (.measure m))
+  | .part w => some (.inr (.window (partWord w)))
+  | .page k => some (.inr (.page k))
+  | .range lo hi => some (.inr (.interval lo hi))
+  | .below _ _ => none
 
 theorem partWord_injective {v w : WinPart} (h : partWord v = partWord w) : v = w := by
   cases v <;> cases w <;> first | rfl | (exact absurd h (by decide))
 
-theorem declaredStep_injective {a b : RStep} (h : declaredStep a = declaredStep b) : a = b := by
+theorem declaredStep_injective {a b : RStep} (written : (declaredStep a).isSome = true)
+    (h : declaredStep a = declaredStep b) : a = b := by
   cases a <;> cases b <;> simp_all [declaredStep]
   exact partWord_injective h
 
 /-- Two steps chapter 9 fixes as overlapping, the states do too. -/
-theorem fixedOverlap_declared {a b : RStep} (h : fixedOverlap a b = true) :
-    (DeclaredStep.fixedOverlap (declaredStep a) (declaredStep b) ||
-      DeclaredStep.fixedOverlap (declaredStep b) (declaredStep a)) = true := by
-  rcases a with f | ⟨v, f⟩ | n | (_ | _ | _ | _) | k | k | ⟨lo, hi⟩ <;>
-    rcases b with f' | ⟨v', f'⟩ | n' | (_ | _ | _ | _) | k' | k' | ⟨lo', hi'⟩ <;>
+theorem fixedOverlap_declared {a b : RStep} {x y : DeclaredStep} (ha : declaredStep a = some x)
+    (hb : declaredStep b = some y) (h : fixedOverlap a b = true) :
+    (DeclaredStep.fixedOverlap x y || DeclaredStep.fixedOverlap y x) = true := by
+  rcases a with f | ⟨v, f⟩ | n | (_ | _ | _ | _) | k | k | ⟨lo, hi⟩ | ⟨head, holder⟩ <;>
+    rcases b with f' | ⟨v', f'⟩ | n' | (_ | _ | _ | _) | k' | k' | ⟨lo', hi'⟩ | ⟨head', holder'⟩ <;>
     first
+      | (simp [declaredStep] at ha; done)
+      | (simp [declaredStep] at hb; done)
       | (simp [fixedOverlap, RStep.isPosition] at h; done)
-      | rfl
-      | exact Bool.or_eq_true_iff.mpr (.inl h)
+      | (simp only [declaredStep, Option.some.injEq] at ha hb
+         subst ha
+         subst hb
+         first
+           | rfl
+           | exact Bool.or_eq_true_iff.mpr (.inl h))
 
 /-- Two declared paths chapter 9 leaves to the callee's body, the states leave
 too. -/
-theorem overlap_declared : ∀ p q : List RStep, overlapEverywhere p q = true →
-    overlapAtEveryPosition (p.map declaredStep) (q.map declaredStep) = true
-  | [], _, _ => by simp [overlapAtEveryPosition]
-  | _ :: _, [], _ => by simp [overlapAtEveryPosition]
-  | a :: p, b :: q, h => by
-    by_cases e : a = b
-    · subst e
-      have tail : overlapEverywhere p q = true := by
-        simpa [overlapEverywhere, firstDiff, List.isPrefixOf] using h
-      simpa [overlapAtEveryPosition] using overlap_declared p q tail
-    · have ne : declaredStep a ≠ declaredStep b := fun h => e (declaredStep_injective h)
-      have fixed : fixedOverlap a b = true := by
-        have e' : ¬ b = a := fun h => e h.symm
-        simpa [overlapEverywhere, firstDiff, List.isPrefixOf, e, e'] using h
-      simpa [overlapAtEveryPosition, ne] using fixedOverlap_declared fixed
+theorem overlap_declared : ∀ (p q : List RStep) (dp dq : List DeclaredStep), p.map declaredStep = dp.map some →
+    q.map declaredStep = dq.map some → overlapEverywhere p q = true → overlapAtEveryPosition dp dq = true
+  | [], _, dp, _, hp, _, _ => by
+    cases dp with
+    | nil => simp [overlapAtEveryPosition]
+    | cons _ _ => simp at hp
+  | _ :: _, [], dp, dq, _, hq, _ => by
+    cases dq with
+    | nil => cases dp <;> simp [overlapAtEveryPosition]
+    | cons _ _ => simp at hq
+  | a :: p, b :: q, dp, dq, hp, hq, h => by
+    cases dp with
+    | nil => simp at hp
+    | cons x dp =>
+      cases dq with
+      | nil => simp at hq
+      | cons y dq =>
+        simp only [List.map_cons, List.cons.injEq] at hp hq
+        obtain ⟨ha, hp⟩ := hp
+        obtain ⟨hb, hq⟩ := hq
+        by_cases e : a = b
+        · subst e
+          have same : x = y := Option.some.inj (ha.symm.trans hb)
+          subst same
+          have tail : overlapEverywhere p q = true := by
+            simpa [overlapEverywhere, firstDiff, List.isPrefixOf] using h
+          simpa [overlapAtEveryPosition] using overlap_declared p q dp dq hp hq tail
+        · have ne : x ≠ y := fun same =>
+            e (declaredStep_injective (by rw [ha]; rfl) (ha.trans ((congrArg some same).trans hb.symm)))
+          have fixed : fixedOverlap a b = true := by
+            have e' : ¬ b = a := fun h => e h.symm
+            simpa [overlapEverywhere, firstDiff, List.isPrefixOf, e, e'] using h
+          simpa [overlapAtEveryPosition, ne] using fixedOverlap_declared ha hb fixed
 
 theorem overlapAtEveryPosition_symm : ∀ xs ys : List DeclaredStep,
     overlapAtEveryPosition xs ys = overlapAtEveryPosition ys xs
@@ -88,7 +115,7 @@ theorem overlapAtEveryPosition_symm : ∀ xs ys : List DeclaredStep,
       simp [overlapAtEveryPosition, e, e', Bool.or_comm]
 
 /-- Whether a region is the declared path `p`. -/
-def writtenAs (d : RowRegion) (p : List RStep) : Bool := decide (d.declared = p.map declaredStep)
+def writtenAs (d : RowRegion) (p : List RStep) : Bool := decide (p.map declaredStep = d.declared.map some)
 
 /-- What the states compare of two entries of one parameter, chapter 9
 compares. -/
@@ -97,14 +124,13 @@ theorem written_agree {d d' : RowRegion} {p q : List RStep} (hd : writtenAs d p 
     overlapEverywhere p q = false ∧ overlapEverywhere q p = false := by
   have ep := of_decide_eq_true hd
   have eq := of_decide_eq_true hd'
-  rw [ep, eq] at h
   constructor
   · cases c : overlapEverywhere p q with
     | false => rfl
-    | true => rw [overlap_declared p q c] at h; cases h
+    | true => rw [overlap_declared p q _ _ ep eq c] at h; cases h
   · cases c : overlapEverywhere q p with
     | false => rfl
-    | true => rw [overlapAtEveryPosition_symm, overlap_declared q p c] at h; cases h
+    | true => rw [overlapAtEveryPosition_symm, overlap_declared q p _ _ eq ep c] at h; cases h
 
 /-! ## Which pairs are compared -/
 

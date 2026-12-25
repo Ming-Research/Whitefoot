@@ -12,8 +12,10 @@ binding of its own across both calls, and whose `fill` has a postcondition:
 - `EntriesDescribed`: `fill`'s first arrival meets `EntryArrival`;
 - `ReturnsKeepStore`: after `fill` returned, the caller's store with the
   places of the call's row taken from the machine at `fill`'s end meets
-  `CallReturned`, and the caller reads nothing that tells it from that
-  machine's (`Untouched`);
+  `CallReturned`, the parameters read what the store holds after `fill`'s last
+  row, each reference one at the binding `fill` was entered with
+  (`ParametersAtEntry`), and the caller reads nothing that tells its store
+  from that one (`Untouched`);
 - `ReturnsGiveGuarantees`: the postcondition holds at the return, and the acts
   after the call lead to the machine's next arrival;
 - `InPlaceCallsDescribed`: both of these of `exit_status`, which a row of
@@ -344,16 +346,27 @@ def Entered (q : SourcePt) : Prop :=
     EntryArrival secondCaseStateSetting sig (reading k f) ∧
     Leads start (reading k f) (valuation k f) q (reading k f) st
 
+/-- The store after the row of a frame, before its control. -/
+def rowStore (k : FactsCarry) (f : Frame SourcePt) : Option Store :=
+  match k.prev.strand? [] with
+  | none => none
+  | some st =>
+    match execRow st.reach (Code.rowAt code f.point f.act) k.prev.store [] with
+    | .ok s _ _ => some s
+    | _ => none
+
 /-- The activation that made a call at `p` goes on at `q`, as
 `ReturnsKeepStore`, `ReturnsGiveGuarantees` and `InPlaceCallsDescribed` give:
 `k0` is the carry at the call, and `k` the one whose step the return is, so
-that `k.prev` is the machine at the callee's end where a body ran. -/
+that `k.prev` is the machine at the callee's end where a body ran, and at the
+call where a row made it in place. `ended` is the store after the row executed
+there. -/
 def Returned (p q : SourcePt) : Prop :=
   ∃ (k0 k : FactsCarry) (m : Machine SourcePt) (f f' : Frame SourcePt)
     (start : SPt) (before after : List (Act secondCaseStateSetting)) (info : CallInfo secondCaseStateSetting)
     (st to_ : State secondCaseStateSetting) (a1 a2 b : ArrivalAt secondCaseStateSetting) (v1 v2 w : SValuation)
     (params : List (RootEntry secondCaseStateSetting.toRelSetting))
-    (result : RootEntry secondCaseStateSetting.toRelSetting),
+    (result : RootEntry secondCaseStateSetting.toRelSetting) (ended : Store),
     Ran k0 ∧ Ran k ∧ m ∈ nextMachines code ({} : Env).unordered k.prev ∧
     readyOf k0.prev = [([], f)] ∧ readyOf m = [([], f')] ∧ f.point = p ∧ f'.point = q ∧ f.act = f'.act ∧
     SymCode.into sym start = .continuation (SPt.of p) before info after ∧
@@ -362,8 +375,11 @@ def Returned (p q : SourcePt) : Prop :=
     -- What the call did to the store.
     CallReturned secondCaseStateSetting (st.applyAll before) info v1 a1 a2 params result ∧
     ReturnArgs secondCaseStateSetting (st.applyAll before) info v1 params ∧
+    rowStore k ((calleeOf k f.act).getD f) = some ended ∧
+    (∀ e ∈ params, ∀ p ∈ heldPlaces e.held, a2.store.get? p = ended.get? p) ∧
+    (∀ g, calleeOf k f.act = some g → ParametersAtEntry g.act params) ∧
     Untouched secondCaseStateSetting (callContinuation secondCaseStateSetting (st.applyAll before) info) v2 a2
-      { a2 with store := if (calleeOf k f.act).isSome then k.prev.store else a1.store } ∧
+      { a2 with store := if (calleeOf k f.act).isSome then ended else a1.store } ∧
     -- What it gives the caller, and how the caller goes on.
     ResultEntry secondCaseStateSetting info result ∧
     PostconditionsAtReturn secondCaseStateSetting info
@@ -380,13 +396,36 @@ def Returned (p q : SourcePt) : Prop :=
 
 /-! ## The check -/
 
-/-- The callee's parameters and result at a return, each parameter with what
-the state gives its argument. -/
+/-- Where a return's clauses read each parameter: at the binding of the
+callee that keeps what it was passed. A call made in place has no activation,
+and its parameters are given the caller's. -/
+def rootsOf (k : FactsCarry) (act : ActId) (x : String) : Root :=
+  match calleeOf k act with
+  | some g => .binding g.act (entryName x)
+  | none => .binding act x
+
+/-- The callee's parameters at a return, each with what the state gives its
+argument. -/
 def paramsOf (st : State secondCaseStateSetting) (info : CallInfo secondCaseStateSetting) (v : SValuation)
-    (act : ActId) : List (RootEntry secondCaseStateSetting.toRelSetting) :=
+    (rootOf : String → Root) : List (RootEntry secondCaseStateSetting.toRelSetting) :=
   info.ctx.params.filterMap fun (x, ty) =>
     (((info.values ++ info.refs).lookup x).bind fun y => contentIn (evalAll secondCaseStateSetting v st) (st.canon y)).map
-      fun held => { name := x, root := .binding act x, held, ty }
+      fun held => { name := x, root := rootOf x, held, ty }
+
+theorem paramsOf_root {st : State secondCaseStateSetting} {info : CallInfo secondCaseStateSetting} {v : SValuation}
+    {rootOf : String → Root} {e : RootEntry secondCaseStateSetting.toRelSetting}
+    (h : e ∈ paramsOf st info v rootOf) : e.root = rootOf e.name := by
+  obtain ⟨⟨x, ty⟩, _, h⟩ := List.mem_filterMap.mp h
+  obtain ⟨held, _, rfl⟩ := Option.map_eq_some_iff.mp h
+  rfl
+
+/-- Whether two stores hold the same where the parameters lead. -/
+def paramsRead (params : List (RootEntry secondCaseStateSetting.toRelSetting)) (s t : Store) : Bool :=
+  params.all fun e => (heldPlaces e.held).all fun p => sameHeld (s.get? p) (t.get? p)
+
+theorem paramsRead_sound {params : List (RootEntry secondCaseStateSetting.toRelSetting)} {s t : Store}
+    (h : paramsRead params s t = true) : ∀ e ∈ params, ∀ p ∈ heldPlaces e.held, s.get? p = t.get? p :=
+  fun e he p hp => sameHeld_eq (List.all_eq_true.mp (List.all_eq_true.mp h e he) p hp)
 
 def leadsB (start : SPt) (a : ArrivalAt secondCaseStateSetting) (v later : SValuation) (q : SourcePt)
     (now : ArrivalAt secondCaseStateSetting) (to_ : State secondCaseStateSetting) : Bool :=
@@ -426,21 +465,21 @@ theorem enteredB_sound {k : FactsCarry} {f : Frame SourcePt} (ran : Ran k) (read
   · cases h
 
 /-- The checks of a return once its arguments are evaluated: `t` is the store
-of the machine the row's places are taken from, `r` the callee's result, `u`
-the valuation after the call and `now` the machine's arrival there. -/
+of the machine the row's places are taken from, `ended` the one after the last
+row, `r` the callee's result and `now` the machine's arrival after the call. -/
 def goesOnFrom (st1 to_ : State secondCaseStateSetting) (info : CallInfo secondCaseStateSetting)
     (after : List (Act secondCaseStateSetting)) (a1 : ArrivalAt secondCaseStateSetting) (v1 : SValuation)
-    (t t' : Store) (r : Owned) (act : ActId) (later : SValuation)
+    (t t' ended : Store) (rootOf : String → Root) (r : Owned) (act : ActId) (later : SValuation)
     (start : SPt) (q : SourcePt) (now : ArrivalAt secondCaseStateSetting) : Bool :=
   (takenFrom t (writtenPlaces st1 info v1 a1.store) a1.store).any fun s2 =>
     let a2 := { a1 with store := s2 }
     let v2 := placed ((renewed st1 v1 later).supply [(info.result, some (.owned r))]) a2
     let next := callContinuation secondCaseStateSetting st1 info
-    let params := paramsOf st1 info v1 act
+    let params := paramsOf st1 info v1 rootOf
     let result := { name := info.contract.result, root := .binding act info.contract.result, held := .owned r,
                     ty := info.resultTy }
     let frame := returnFrame secondCaseStateSetting params result a1.store a2.store a2.history
-    returnedB st1 info v1 a1 a2 params result && (argsB st1 info v1 params &&
+    returnedB st1 info v1 a1 a2 params result && (argsB st1 info v1 params && (paramsRead params a2.store ended &&
       (untouchedB secondCaseStateSetting next v2 a2 { a2 with store := t' } &&
       (secondCaseStateSetting.typed r info.resultTy &&
       ((info.contract.ensures.all fun e => decideStated secondCaseStateSetting.toRelSetting frame
@@ -450,7 +489,7 @@ def goesOnFrom (st1 to_ : State secondCaseStateSetting) (info : CallInfo secondC
       (sameHeld (contentIn (evalAll secondCaseStateSetting v2 next) info.result) (some (.owned r)) &&
       (inputsB st1 info a2 v2 &&
       (takeActs later next after a2 v2).any fun (b, w) =>
-        leadsB start b (placed w b) later q now to_)))))))))
+        leadsB start b (placed w b) later q now to_))))))))))
 
 /-- `t` is the store the places the call writes are taken from. -/
 def returnB (t : Store) (k0 k : FactsCarry) (m : Machine SourcePt) (f f' : Frame SourcePt) : Bool :=
@@ -461,8 +500,9 @@ def returnB (t : Store) (k0 k : FactsCarry) (m : Machine SourcePt) (f f' : Frame
     decide (r = SPt.of f.point) &&
       ((takeActs (valuation k' f') st before (reading k0 f) (valuation k0 f)).any fun (a1, v1) =>
       ((argsOf (st.applyAll before) v1 info).bind (returnedBy k f.act info.callee)).any fun x =>
+      (rowStore k ((calleeOf k f.act).getD f)).any fun ended =>
         goesOnFrom (st.applyAll before) to_ info after a1 v1 t
-          (if (calleeOf k f.act).isSome then k.prev.store else a1.store) x f.act (valuation k' f')
+          (if (calleeOf k f.act).isSome then ended else a1.store) ended (rootsOf k f.act) x f.act (valuation k' f')
           (startOf 6 (SPt.of f'.point)) f'.point (reading k' f')) &&
       (((namesOf st ++ namesOf to_).all fun x => decide ((reading k' f').place x = (reading k0 f).place x)) &&
         ((st.roots.map (·.1)).contains heldRef && (to_.roots.map (·.1)).contains heldRef))
@@ -480,14 +520,18 @@ theorem returnB_sound {t : Store} {k0 k : FactsCarry} {m : Machine SourcePt} {f 
     obtain ⟨⟨rfl, h⟩, places, live, live'⟩ := h
     obtain ⟨⟨a1, v1⟩, taken, h⟩ := any_some h
     obtain ⟨x, _, h⟩ := any_some h
+    obtain ⟨ended, ran', h⟩ := any_some h
     unfold goesOnFrom at h
     obtain ⟨s2, moved, h⟩ := any_some h
     simp only [Bool.and_eq_true] at h
-    obtain ⟨returned, args, settled, typed, posts, invs, cov1, keeps, value, inputs, h⟩ := h
+    obtain ⟨returned, args, reads, settled, typed, posts, invs, cov1, keeps, value, inputs, h⟩ := h
     obtain ⟨⟨b, w⟩, taken', h⟩ := any_some h
-    refine ⟨k0, k, m, f, f', _, before, after, info, st, to_, a1, _, b, v1, _, w, _, _, ran0, ran, next, ready, ready',
+    refine ⟨k0, k, m, f, f', _, before, after, info, st, to_, a1, _, b, v1, _, w, _, _, ended, ran0, ran, next, ready,
+      ready',
       rfl, rfl, act, into, at_, takeActs_sound noConstants taken, returnedB_sound noConstants moved returned,
-      argsB_sound args, ⟨settled, ?_⟩, ⟨rfl, rfl, x, rfl, typed⟩, fun e he => ?_, fun s hs => ?_,
+      argsB_sound args, ran', paramsRead_sound reads,
+      fun g hg e he _ => by rw [paramsOf_root he]; simp only [rootsOf, hg], ⟨settled, ?_⟩,
+      ⟨rfl, rfl, x, rfl, typed⟩, fun e he => ?_, fun s hs => ?_,
       ⟨⟨_, rfl, coversB_sound cov1, keepsB_sound keeps⟩, sameHeld_eq value, inputsB_sound inputs⟩,
       takeActs_sound noConstants taken', leadsB_sound at_to h, fun y hy => ?_,
       List.contains_iff_mem.mp live, List.contains_iff_mem.mp live'⟩
