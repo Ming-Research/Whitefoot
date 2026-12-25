@@ -199,6 +199,6 @@ run_cmd do
   let pts := (treeOf parted).toList.map fun t => ((machines { source := readSource t, params := DeclaredPlaces.params }).map
     fun m => (readyOf m).map fun (_, f) => (f.point.fn, f.point.pos, f.point.phase))
   let msg : String := "\n----\n".intercalate (texts ++ [toString (DeclaredPlaces.problems "parted" parted), toString pts])
-  throwError msg
+  Lean.logError (Lean.MessageData.ofFormat (Std.Format.text msg))
 
 end ReleasedOwners
