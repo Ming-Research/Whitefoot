@@ -25,6 +25,7 @@ pub(crate) mod accesses;
 pub(crate) mod compare;
 pub(crate) mod constants;
 mod dependencies;
+pub(crate) mod fact_chain;
 pub(crate) mod facts;
 mod graph;
 pub(crate) mod loops;
@@ -203,7 +204,7 @@ pub(crate) struct State<'f> {
     cache: facts::Cache,
     /// The facts later sources added in each block, each with the index of
     /// the instruction it holds before.
-    added: Vec<Vec<(usize, Fact)>>,
+    added: Vec<Vec<(usize, Rc<Fact>)>>,
     /// Where the facts that flow into a point are others than those the
     /// code before it gives (`facts::Bridge`), by block, in the order they
     /// apply.

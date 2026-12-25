@@ -101,8 +101,9 @@ fn over_values(state: &mut State<'_>, point: Point, relation: &Relation<Read>) -
 /// What the join at `join` records, given the facts each of its inputs ends
 /// with, those inputs the basis finds contradictory left out.
 fn joined(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>]) -> Joined {
-    let (contradictory, _) = contradictory_inputs(state, join, inputs).expect("the inputs are judged");
-    bounds(state, join, inputs, &contradictory).expect("bounds")
+    let inputs = inputs.iter().map(|facts| facts.iter().cloned().collect()).collect::<Vec<_>>();
+    let (contradictory, _) = contradictory_inputs(state, join, &inputs).expect("the inputs are judged");
+    bounds(state, join, &inputs, &contradictory).expect("bounds")
 }
 
 fn block_id(block: usize) -> IrBlockId {

@@ -453,7 +453,7 @@ impl Derivation for One {
     }
 
     fn basis(&mut self, state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -> Result<bool, StateFailure> {
-        let facts = state.facts(point)?;
+        let facts = state.facts_at(point)?;
         let (decided, theory) = derive::basis_with(state, point, &facts, Some(relation))?;
         self.work = derive::add(self.work, Work { theory, ..Work::default() });
         Ok(decided)

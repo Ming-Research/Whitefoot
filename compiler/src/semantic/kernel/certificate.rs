@@ -769,8 +769,8 @@ fn held_clause(
     point: Point,
     site: &NodePath,
 ) -> Result<Option<(Point, ClauseRoots)>, StateFailure> {
-    for fact in state.facts(point)? {
-        let mut inner = &fact;
+    for fact in &state.facts_at(point)? {
+        let mut inner = fact;
         while let Fact::Guarded { fact, .. } = inner {
             inner = fact.as_ref();
         }

@@ -673,7 +673,7 @@ pub(crate) fn exercise(
                 | IrInstruction::Drops(_) => {}
             }
         }
-        state.facts(entry)?;
+        state.facts_at(entry)?;
     }
     state.validate()
 }

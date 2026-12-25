@@ -123,10 +123,10 @@ fn held_where(state: &mut State<'_>, point: Point, value: ValueId, tag: u32) -> 
         selected: Selected::Tag(tag),
     };
     Ok(state
-        .facts(point)?
-        .into_iter()
+        .facts_at(point)?
+        .iter()
         .filter_map(|fact| match fact {
-            Fact::When { guard, fact } if *guard == selection && !matches!(*fact, Fact::Clause { .. }) => Some(*fact),
+            Fact::When { guard, fact } if **guard == selection && !matches!(**fact, Fact::Clause { .. }) => Some(fact.as_ref().clone()),
             _ => None,
         })
         .collect())

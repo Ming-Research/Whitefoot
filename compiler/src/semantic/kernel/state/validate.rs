@@ -79,7 +79,7 @@ impl State<'_> {
         }
         let entries = self.entry_facts()?;
         for block in self.graph.order.clone() {
-            for fact in entries.get(block).map_or(&[][..], Vec::as_slice) {
+            for fact in entries.get(block).into_iter().flatten() {
                 self.check_fact(fact, At::Entry(block))?;
             }
         }
