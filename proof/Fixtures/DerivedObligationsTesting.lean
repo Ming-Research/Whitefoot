@@ -333,8 +333,8 @@ end JoinedPart
 The range fact is over the version before the write. An instance of it needs
 that the element read there is defined [REL-4], which follows from its
 subscript being below the length where that version holds a value of its type.
-What a state says of an arrival does not say that of a version no name of the
-goal is a copy of. -/
+The state says that of no version a write replaced, but here the version that
+arrives at the join is either that version or it with one element written. -/
 
 namespace ArmWrite
 
@@ -343,9 +343,9 @@ def fork : St := (stateAtEntry stSetting (sig [("m", u64, false), ("xs", .arr u6
     [bounded 5, .rel (lt (n "i") (len (n "xs"))), .rel (lt (n "j") (len (n "xs")))])).applyAll
   (small ++ [.read "vi" "i" [], .lit "one" (u 1) u64])
 def st : St := ite fork [.write "xs" [.index "vi"] (.value "one") "xs1"] []
-#guard limit st (.rel (le (at_ "xs" "j") (lit 5)))
+#guard derived st (.rel (le (at_ "xs" "j") (lit 5)))
 #guard !derived st (.rel (le (at_ "xs" "j") (lit 4)))
-#guard limit st (bounded 5)
+#guard derived st (bounded 5)
 #guard !derived st (bounded 4)
 
 end ArmWrite
@@ -407,7 +407,8 @@ namespace References
 def upto (z : Int) : Stated := all "k" (len (deref "q")) (le (.index (deref "q") (n "k")) (lit z))
 /-- `q: &[u64]` of a function whose row writes `q^`, and `set q^[i] = 1;`
 after a range fact over `q^`. The range fact is over the version before the
-write, as in `ArmWrite`, so it is not derived again as a clause. One element is:
+write, of which the state does not say that it holds a value, so it is not
+derived again as a clause. One element is:
 the reference leads to a value of its type, whose parts apart from the written
 one are the earlier version's. -/
 def st : St := (stateAtEntry stSetting { sig [("q", .ref (.arr u64), true), ("i", u64, false), ("j", u64, false)]

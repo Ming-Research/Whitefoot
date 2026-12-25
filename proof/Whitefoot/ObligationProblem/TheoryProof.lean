@@ -296,34 +296,32 @@ theorem atomPart_sound {f : RelFrame σ} {p : Bool × Rel} {r : Rel} {b : Bool} 
   · rename_i t neg v
     obtain ⟨rfl, rfl⟩ := h
     simp only [evalRel] at ht ⊢
-    cases hr : readAt σ f false t with
-    | none => rw [hr] at ht; cases ht
-    | some c =>
-      obtain ⟨c, ty, e⟩ := c
-      rw [hr] at ht
-      dsimp only at ht ⊢
-      cases hv : σ.variants ty with
-      | none => rw [hv] at ht; cases ht
+    cases ho : variantOperand σ f t with
+    | none => rw [ho] at ht; cases ht
+    | some r =>
+      rw [ho] at ht
+      have ht' : holdsVariant σ neg v r = some holds := ht
+      show holdsVariant σ false v r = some (holds != neg)
+      unfold holdsVariant at ht' ⊢
+      cases hv : σ.variants r.1 with
+      | none => rw [hv] at ht'; cases ht'
       | some vs =>
-        cases hw : c.value? with
-        | none => rw [hv, hw] at ht; cases ht
-        | some w =>
-          rw [hv, hw] at ht
-          dsimp only at ht ⊢
-          cases hn : indexIn v vs with
-          | none => rw [hn] at ht; cases ht
-          | some n =>
-            cases hg : w.tag? with
-            | none => rw [hn, hg] at ht; cases ht
-            | some g =>
-              rw [hn, hg] at ht
-              have h1 := Option.some.inj ht
-              refine congrArg some ?_
-              cases neg
-              · rw [← h1]
-                simp
-              · rw [← h1]
-                cases hgn : g == n <;> simp [bne, hgn]
+        rw [hv] at ht'
+        dsimp only at ht' ⊢
+        cases hn : indexIn v vs with
+        | none => rw [hn] at ht'; cases ht'
+        | some n =>
+          cases hg : r.2.tag? with
+          | none => rw [hn, hg] at ht'; cases ht'
+          | some g =>
+            rw [hn, hg] at ht'
+            have h1 := Option.some.inj ht'
+            refine congrArg some ?_
+            cases neg
+            · rw [← h1]
+              simp
+            · rw [← h1]
+              cases hgn : g == n <;> simp [bne, hgn]
   · obtain ⟨rfl, rfl⟩ := h
     exact ht
 

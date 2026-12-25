@@ -461,6 +461,9 @@ theorem readAt_alike {f : RelFrame τ} {rs : List (RootEntry τ)} (h : RootsAlik
   | .lit .., _ => by
     simp only [rel_readAt_lit]
     trivial
+  | .flt .., _ => by
+    simp only [rel_readAt_flt]
+    trivial
   | .measure .., _ => by
     simp only [rel_readAt_measure]
     trivial
@@ -480,6 +483,7 @@ theorem readAt_alike {f : RelFrame τ} {rs : List (RootEntry τ)} (h : RootsAlik
 theorem evalVal_alike {f : RelFrame τ} {rs : List (RootEntry τ)} (h : RootsAlike f rs) :
     ∀ (t : Term), evalVal τ f t = evalVal τ { f with roots := rs } t
   | .lit .. => rfl
+  | .flt .. => rfl
   | .name x => by
     cases hb : List.lookup x f.bound with
     | some z => simp only [evalVal, hb]
@@ -554,6 +558,7 @@ theorem evalVal_entry_alike {f : RelFrame τ} {rs : List (RootEntry τ)} (h : Ro
       rw [rel_readAt_index_some τ f hz, rel_readAt_index_some τ _ (by rw [← hi]; exact hz)]
       exact ((readAt_alike h t true).bind _ (alike_index z)).value
   | .lit .. => by simp only [rel_evalVal_entry_lit]
+  | .flt .. => by simp only [rel_evalVal_entry_flt]
   | .row .. => by simp only [rel_evalVal_entry_row]
   | .add .. => by simp only [rel_evalVal_entry_add]
   | .sub .. => by simp only [rel_evalVal_entry_sub]
