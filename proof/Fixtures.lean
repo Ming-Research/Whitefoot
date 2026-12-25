@@ -17,6 +17,8 @@ import Fixtures.Calls
 import Fixtures.CallsTesting
 import Fixtures.DispatchValues
 import Fixtures.ExactFit
+import Fixtures.TypedRows
+import Fixtures.TypeStops
 import Fixtures.Dedup
 import Fixtures.MemberEnds
 import Fixtures.MemberStops

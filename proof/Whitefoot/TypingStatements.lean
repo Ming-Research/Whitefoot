@@ -126,25 +126,30 @@ structure SourceTyped {T K : Type} [DecidableEq T] (x : SourceTypes T) (code : S
     | .ok (κ, _) => κ = .value t
     | .error e => e = .stops
 
-/-- TYPE rules: over reads that give what its walk takes them to, a row of a
-source's code whose walk finds no fault is stuck for no reason of chapter 6's
-(`Goes`), at an ordinary point, at a site's launch, at a member's call and at
-its return. Neither is the guard of an atomic statement a row begins. The
-operand a point's row dispatches on (`sourceOperand`) is handed on as a value
-of the kind its walk gives. -/
+/-- What `TypedRowsEnd` says of the row at one point, over one tape: where its
+walk finds no fault it is stuck for no reason of chapter 6's (`Goes`), nor,
+where its guard's walk finds none, is the guard of an atomic statement it
+begins; and the operand it dispatches on (`sourceOperand`) is handed on as a
+value of the kind its walk gives. -/
+def TypedRowEnds {T : Type} [DecidableEq T] (x : SourceTypes T) (tc : TypeCells T) (code : SiteCode)
+    (pt : SourcePt) (act : ActId) (tape : Tape T) : Prop :=
+  ((codeWalk x tc code pt).sound tape = true → Goes tc tape (code.rowAt pt act)) ∧
+  ((headerWalk x tc code pt).sound tape = true →
+    ∀ (o : ObjId) (h : Atomic) (n : SourcePt) (seen : List Held),
+      (code.rowAt pt act).MayFinish (.atomicBegin o h n) → TestGoes tc tape (h.test seen)) ∧
+  ∀ κ : Kind T,
+    (match StateT.run (operandWalk x tc code pt) tape with
+      | .ok (κ', _) => κ' = κ
+      | .error e => e = .stops) →
+    Hands tc (fun a => κ.admits tc a.2) tape (sourceOperand code pt act)
+
+/-- TYPE rules: over reads that give what its walk takes them to, each row of a
+source's code goes on by its types (`TypedRowEnds`), at an ordinary point, at a
+site's launch, at a member's call and at its return. -/
 def TypedRowsEnd : Prop :=
   ∀ (T : Type) [DecidableEq T] (x : SourceTypes T) (tc : TypeCells T) (code : SiteCode) (pt : SourcePt)
     (act : ActId) (tape : Tape T),
-    x.Sound tc code.base.params code.base.source →
-    ((codeWalk x tc code pt).sound tape = true → Goes tc tape (code.rowAt pt act)) ∧
-    ((headerWalk x tc code pt).sound tape = true →
-      ∀ (o : ObjId) (h : Atomic) (n : SourcePt) (seen : List Held),
-        (code.rowAt pt act).MayFinish (.atomicBegin o h n) → TestGoes tc tape (h.test seen)) ∧
-    ∀ κ : Kind T,
-      (match StateT.run (operandWalk x tc code pt) tape with
-        | .ok (κ', _) => κ' = κ
-        | .error e => e = .stops) →
-      Hands tc (fun a => κ.admits tc a.2) tape (sourceOperand code pt act)
+    x.Sound tc code.base.params code.base.source → TypedRowEnds x tc code pt act tape
 
 /-- Every read of a reached row, and of the guard a strand waits at, gives a
 value of the kind chapter 7's view gives its place. `EventReadsTyped` (#1925)
@@ -213,16 +218,20 @@ inductive TestEnds (out : String → Prop) : Test → Prop where
   | outside (why : String) : out why → TestEnds out (.outside why)
   | result (b : Bool) : TestEnds out (.result b)
 
+/-- What `FormedRowsEnd` says of the row at one point: whatever its reads
+give, it is stuck for no reason of its form, nor is the guard of an atomic
+statement it begins. -/
+def FormedRowEnds (code : SiteCode) (pt : SourcePt) (act : ActId) : Prop :=
+  RowEnds (fun _ => True) (fun why => stuckOwner why ≠ some .form) (code.rowAt pt act) ∧
+  ∀ (o : ObjId) (h : Atomic) (n : SourcePt) (seen : List Held),
+    (code.rowAt pt act).MayFinish (.atomicBegin o h n) →
+    TestEnds (fun why => stuckOwner why ≠ some .form) (h.test seen)
+
 /-- GRAM rules: in a source the grammar derives and chapter 4 places
-(`SourceFormed`), whatever its reads give, no row at a point the code leads
-to is stuck for a reason of its form, nor is the guard of an atomic statement
-such a row begins. -/
+(`SourceFormed`), no row at a point the code leads to is stuck for a reason of
+its form (`FormedRowEnds`). -/
 def FormedRowsEnd : Prop :=
   ∀ (code : SiteCode) (pt : SourcePt) (act : ActId),
-    SourceFormed code.base.params code.base.source → Arrives code pt →
-    RowEnds (fun _ => True) (fun why => stuckOwner why ≠ some .form) (code.rowAt pt act) ∧
-    ∀ (o : ObjId) (h : Atomic) (n : SourcePt) (seen : List Held),
-      (code.rowAt pt act).MayFinish (.atomicBegin o h n) →
-      TestEnds (fun why => stuckOwner why ≠ some .form) (h.test seen)
+    SourceFormed code.base.params code.base.source → Arrives code pt → FormedRowEnds code pt act
 
 end Kernel
