@@ -397,13 +397,15 @@ private def CellHeld (T : Place → Owned → Prop) (b : MemberSite P) (cl : Cel
   ({ kind := .write, place := b.starter.reached cl.cell } : Access).defined b.store
       b.starter.writes = true ∧
     (∀ e f, cl.family = .op e f → ∃ v, b.store.get? (b.starter.reached cl.cell) = some (.owned v)) ∧
-    cl.family.Starts (T cl.cell) (b.store.get? (b.starter.reached cl.cell))
+    cl.family.Starts (T cl.cell) (b.store.get? (b.starter.reached cl.cell)) ∧
+    (b.store.get? (b.starter.reached cl.cell) = none ∨
+      ∃ v, b.store.get? (b.starter.reached cl.cell) = some (.owned v) ∧ T cl.cell v)
 
 private theorem cellHeld (facts : MemberFacts c env J V den T b.start) (w : Began c env b fs evs)
     {cl : Cell} (mem : cl ∈ b.cells) : CellHeld T b cl := by
   obtain ⟨reach, _, _, _, _, _, _, step, _⟩ := w.occurs
   obtain ⟨targets, _⟩ := facts.sites b w.occurs
-  obtain ⟨_, accesses⟩ := targets.2 cl mem
+  obtain ⟨legal, accesses⟩ := targets.2 cl mem
   obtain ⟨_, holds, _⟩ := facts.lawful b.before b.starter b.frame fs b.store evs b.entries b.cells
     b.next cl ⟨reach, .step _ _ _ (.strand _) step (.refl _)⟩
     (List.mem_of_find?_eq_some w.row.lookup) w.row.mode w.row.empty w.row.frames w.row.row mem
@@ -423,10 +425,11 @@ private theorem cellHeld (facts : MemberFacts c env J V den T b.start) (w : Bega
       cases h with
       | owned v =>
         rw [hv] at holds
-        exact ⟨fun _ _ _ => ⟨v, rfl⟩, holds⟩
+        exact ⟨fun _ _ _ => ⟨v, rfl⟩, holds, .inr ⟨v, rfl, holds⟩⟩
       | _ => rw [hv] at holds; exact holds.elim
   | mark v =>
-    exact ⟨(by intro _ _ h; cases h), trivial⟩
+    rw [hf] at legal
+    exact ⟨(by intro _ _ h; cases h), trivial, (show _ ∧ _ from legal).2⟩
 
 theorem Began.installed (w : Began c env b fs evs) :
     Installed b.before b.start b.frame.origin true b.entries (copies b.cells) b.store := by
