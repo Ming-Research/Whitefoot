@@ -74,7 +74,7 @@ releases the state of one only where its statement holds it. -/
 structure Inner (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (u v : Machine P) (src : StepSource) (x : Strand P) (y : StrandId)
     (k : MemberKey) : Prop where
-  given : Given c env J V den T v
+  given : Premised c env J V den T v
   openEnd : v.ended = none
   reach : Reaches c env (Machine.start c) u
   step : stepAt c env u src = some v
@@ -239,7 +239,7 @@ end Inner
 /-- Member `y`, unfinished at the unended `w` since its launch left `start`. -/
 structure Side (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (w start : Machine P) (y : StrandId) (k : MemberKey) (st : Strand P) : Prop where
-  given : Given c env J V den T w
+  given : Premised c env J V den T w
   taken : k.taken = true
   hist : MemberHistory c env start w y k st
 
@@ -675,9 +675,9 @@ end Side
 
 /-- A step below a member leaves the execution unended: no member takes a
 waiting step, and the root context is no member. -/
-theorem stepper (g : Given c env J V den T u) (running : u.ended = none)
+theorem stepper (g : Premised c env J V den T u) (running : u.ended = none)
     (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
-    (after : v.ended = none → Given c env J V den T v) (tk : Lineage.Taken u y k)
+    (after : v.ended = none → Premised c env J V den T v) (tk : Lineage.Taken u y k)
     (pre : y <+: u.originOf src.concerns) {e : Event} (he : e ∈ stepEvents u v) {a : Access}
     (kind : e.kind = .access a) :
     v.ended = none ∧ ∃ x, u.strand? src.concerns = some x ∧ x.completed = false := by
@@ -730,7 +730,7 @@ theorem membersEndNoOutsideShared_of {C P Q : Type} [Code C P] {c : C} {env : En
     (tells : ViewsTellHandles c env J V den m) (launch : LaunchValuesCovered c env J V den m)
     (made : HandlesNotMade c env m) (lists : CreationsListHandles c env m) :
     MembersEndNoOutsideShared c env m := by
-  have g : Given c env J V den T m := ⟨facts, tells, launch, made, lists⟩
+  have g : Premised c env J V den T m := ⟨facts, tells, launch, made, lists⟩
   intro u v src reach step rest
   refine ⟨fun y k here new taken name h found => g.freshFree reach step rest here new taken found, ?_⟩
   intro y k listed taken pre e he a kind writes far h get

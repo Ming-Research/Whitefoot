@@ -11,8 +11,8 @@ import Whitefoot.ConcurrencyProof.ReplayAccess
 /-! # What a member has from its starter
 
 The premises on views, places and handles hold at every earlier machine of an
-execution too (`Given.restrict`). A member that starts finds no handle of a
-shared object among what its launch binds (`Given.freshFree`): the value came
+execution too (`Premised.restrict`). A member that starts finds no handle of a
+shared object among what its launch binds (`Premised.freshFree`): the value came
 from a place that a write of the member's view covers, and `writesHandle` bars
 such a member. A strand below an unfinished member is itself a member, and
 each place it reaches is one the member reaches or a copy below the member
@@ -32,7 +32,7 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views
   {T : Place → Owned → Prop} {last m n u v : Machine P} {src : StepSource} {y z s : StrandId} {k : MemberKey}
 
 /-- The premises at one machine, for one pair of views and places. -/
-structure Given (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+structure Premised (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P) : Prop where
   facts : MemberFacts c env J V den T m
   tells : ViewsTellHandles c env J V den m
@@ -44,8 +44,8 @@ theorem taken_longer (path : Reaches c env u m) (h : StepTaken c env u n s) : St
   obtain ⟨reach, w, step, rest⟩ := h
   exact ⟨reach, w, step, Lineage.append rest path⟩
 
-theorem Given.restrict (g : Given c env J V den T m) (path : PassesThrough c env m u) :
-    Given c env J V den T u where
+theorem Premised.restrict (g : Premised c env J V den T m) (path : PassesThrough c env m u) :
+    Premised c env J V den T u where
   facts := memberFactsRestrict C P Q c env J V den T m g.facts u path
   tells := fun m₀ m₁ s y k i e a reach step rest =>
     g.tells m₀ m₁ s y k i e a reach step (Lineage.append rest path.2)
@@ -61,7 +61,7 @@ theorem Given.restrict (g : Given c env J V den T m) (path : PassesThrough c env
   lists := fun m₀ st f callers s' evs kind walk v dest next taken =>
     g.lists m₀ st f callers s' evs kind walk v dest next (taken_longer path.2 taken)
 
-theorem Given.steps (g : Given c env J V den T m) (openEnd : m.ended = none) : Lineage.Preserves c env m := by
+theorem Premised.steps (g : Premised c env J V den T m) (openEnd : m.ended = none) : Lineage.Preserves c env m := by
   apply Lineage.preservesOfRows g.facts.faithful.stayLocal openEnd
   intro u v t turn mode pending run
   exact turn.row g.facts.faithful.stayLocal g.facts.faithful.sites g.facts.permitted
@@ -141,7 +141,7 @@ theorem barred_of {mem : Member Q} {a : FootAccess Q} (listed : a ∈ mem.access
   simp [Member.barred, yes]
 
 /-- What a launch binds for a member holds no handle of a shared object. -/
-theorem Given.launched (g : Given c env J V den T last) {b : MemberSite P} (occurs : b.Occurs c env last)
+theorem Premised.launched (g : Premised c env J V den T last) {b : MemberSite P} (occurs : b.Occurs c env last)
     (starts : b.Starts z k) {name : String} {h : Held}
     (found : b.start.store.root? (.binding (z, 0) name) = some h) : b.start.holdsShared h = false := by
   have launch := occurs
@@ -200,7 +200,7 @@ theorem Given.launched (g : Given c env J V den T last) {b : MemberSite P} (occu
         cases copy
 
 /-- A member starts with no handle of a shared object in its bindings. -/
-theorem Given.freshFree (g : Given c env J V den T last) (reach : Reaches c env (Machine.start c) u)
+theorem Premised.freshFree (g : Premised c env J V den T last) (reach : Reaches c env (Machine.start c) u)
     (step : stepAt c env u src = some v) (rest : Reaches c env v last) (here : (y, k) ∈ v.members)
     (new : (y, k) ∉ u.members) (taken : k.taken = true) {name : String} {h : Held}
     (found : v.store.root? (.binding (y, 0) name) = some h) : v.holdsShared h = false := by
