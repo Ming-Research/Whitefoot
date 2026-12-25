@@ -320,7 +320,7 @@ theorem joining_inv (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {s
     · intro i hi y heq
       obtain ⟨e1, _⟩ := Root.binding.inj heq
       obtain ⟨y0, hy0, g0, hg0, hga, _⟩ := hpr
-      have own := (reached_inv1 reach.1 reach.2.2.1).2.2 y0 hy0 g0 hg0
+      have own := (reached_inv1 reach.1 reach.2.2.1).2 y0 hy0 g0 hg0
       have hid0 : y0.id = i := by rw [← own.1, hga, e1]
       have hsy : m.strand? i = some y0 := by
         rw [← hid0]

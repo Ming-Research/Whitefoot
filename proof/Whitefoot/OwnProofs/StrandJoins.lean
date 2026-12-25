@@ -379,7 +379,7 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
   have all := reached_inv1 reach.1 reach.2.2.1
   have nd := all.1.1
   have shape := all.1.2.2 st mem
-  have own := all.2.2 st mem
+  have own := all.2 st mem
   have same : ∀ {st' : Strand P}, m₂.strands = setL m.strands st' → st'.id = st.id → (kids st').Perm (kids st) →
       st'.completed = false → st'.result = st.result → st'.resultTo = st.resultTo →
       st'.resultRelease = st.resultRelease → lastFn R.nodeOf st'.frames = lastFn R.nodeOf st.frames →

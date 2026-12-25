@@ -59,7 +59,7 @@ theorem stacked_agree (o : LevelSite P) (st : Strand P) (hold : ∀ z ∈ l, z.h
     refine Eq.trans ?_ after.reach
     have none := hold z List.mem_cons_self
     have held : (Strand.goto { st with mode := .run } o.site.next).holding = st.holding :=
-      HeldLive.goto_holding _ _
+      StepWalk.goto_holding _ _
     have only : (Strand.goto { st with mode := .run } o.site.next).readOnly = st.readOnly := by
       unfold Strand.goto
       split <;> rfl

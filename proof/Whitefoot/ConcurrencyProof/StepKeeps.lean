@@ -104,7 +104,7 @@ theorem goto_result (t : Strand P) (pt : P) : (t.goto pt).resultTo = t.resultTo 
 theorem Keeps.resumes {t : Strand P} (pt : P) (frames : t.frames = x.frames) (mode : t.mode = .run)
     (result : t.resultTo = x.resultTo) (held : t.holding = x.holding) : Keeps u n o x (t.goto pt) := by
   refine .runs ((HeldLive.goto_mode t pt).trans mode) ((goto_result t pt).trans result)
-    ((HeldLive.goto_holding t pt).trans held) fun i hi => .inl ?_
+    ((StepWalk.goto_holding t pt).trans held) fun i hi => .inl ?_
   rw [goto_kids, frames, mode] at hi
   exact less_kids rfl i hi
 
@@ -381,7 +381,7 @@ theorem statements {k : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next :
           simp [Mode.begun] at h
         · rw [goto_kids] at hi
           exact less_kids (md := .run) rfl i hi
-        · rw [HeldLive.goto_holding]
+        · rw [StepWalk.goto_holding]
           by_cases e : j = k
           · subst e
             refine .inr ⟨{ strand := x.id, kind := .atomicEffect j, origin := u.originOf x.id }, ?_, .inl rfl⟩

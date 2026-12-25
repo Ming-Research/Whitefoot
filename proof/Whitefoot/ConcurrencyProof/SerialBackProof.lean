@@ -23,7 +23,7 @@ namespace Kernel.SerialAbove
 
 open SerialSites SerialLower
 open SerialStep (idSame modeSame framesSame pendingSame completedSame originSame)
-open Levels (Down trans single)
+open Levels (Down single)
 
 /-! ## A site with no member -/
 
@@ -246,7 +246,7 @@ theorem joins_done (d : Down) (faithful : ChoiceFaithful (P := P) c env J T) :
       have path := single (s := .strand t) early step
       have inv := FrameStep.inv_reaches pair.outside.reaches (FrameStep.inv_start c)
       obtain ⟨n₁, more, last, done⟩ := ih (l.erase t) n' (by rw [List.length_erase_of_mem mem]; omega)
-        ⟨pair.inside, trans pair.outside path, related⟩ (by
+        ⟨pair.inside, pair.outside.trans path, related⟩ (by
           rintro s ⟨X, js, cs, pt, lookX, modeX⟩ no'
           have ne : s ≠ t := by
             rintro rfl
@@ -262,7 +262,7 @@ theorem joins_done (d : Down) (faithful : ChoiceFaithful (P := P) c env J T) :
           · exact absurd modeX (never _ _ _)
           · rw [run] at modeX
             cases modeX)
-      exact ⟨n₁, trans path more, last, done⟩
+      exact ⟨n₁, path.trans more, last, done⟩
     · exact ⟨n, .refl n, pair.related, fun t ready => Classical.byContradiction fun no => any ⟨t, ready, no⟩⟩
 
 theorem join_all (d : Down) (faithful : ChoiceFaithful (P := P) c env J T) (pair : LevelPair c env T L m n) :
@@ -271,7 +271,7 @@ theorem join_all (d : Down) (faithful : ChoiceFaithful (P := P) c env J T) (pair
   obtain ⟨n₁, path, related, done⟩ := joins_done d faithful _ (n.strands.map (·.id)) n (Nat.le_refl _) pair (by
     rintro t ⟨st, _, _, _, look, _⟩ _
     exact List.mem_map.mpr ⟨st, List.mem_of_find?_eq_some look, Machine.strand?_id look⟩)
-  exact ⟨n₁, path, ⟨pair.inside, trans pair.outside path, related⟩, done⟩
+  exact ⟨n₁, path, ⟨pair.inside, pair.outside.trans path, related⟩, done⟩
 
 /-- After those joins each open site has a member left to run: its starter
 below stands after the join where none is. -/
@@ -656,7 +656,7 @@ theorem serialBack : SerialBack := by
   refine ⟨fun s m' early step => ?_, fun final returned ready => ?_, fun none => ?_⟩
   · obtain ⟨n₁, path, pair₁, joined⟩ := join_all d faithful pair
     obtain ⟨s', n', early', step', related⟩ := stepAbove d faithful pair₁ joined early step
-    refine ⟨n', Levels.trans path (Levels.single early' step'), related, fun ended t ready => ?_⟩
+    refine ⟨n', path.trans (Levels.single early' step'), related, fun ended t ready => ?_⟩
     obtain ⟨live, stands⟩ := last_stands pair₁.outside.reaches step' ended
     obtain ⟨os, sites, holds⟩ := sites_of ⟨faithful, pair₁.outside⟩ pair₁.related
     have b : Between c env J T L m n₁ n₁ os :=

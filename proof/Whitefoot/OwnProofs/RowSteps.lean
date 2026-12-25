@@ -105,6 +105,42 @@ theorem RowAdvance.one_access {r : StrandReach} {row next : Row P} {s t : Store}
     split <;> rfl
   | _ => rfl
 
+theorem RowEvent.accesses_append (xs ys : List RowEvent) :
+    RowEvent.accesses (xs ++ ys) = RowEvent.accesses xs ++ RowEvent.accesses ys := by
+  simp [RowEvent.accesses]
+
+/-- Every access a row makes other than a read is admitted under the write
+holdings of its reach. -/
+theorem row_admitted {r : StrandReach} {row : Row P} {initial final : Store} {evs : List RowEvent}
+    {ctl : Control P} (ok : execRow r row initial [] = .ok final evs ctl) :
+    ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → a.admitted r.writeHolding = true := by
+  refine execRow_induction r row initial final evs ctl ok
+    (fun _ acc => ∀ a ∈ RowEvent.accesses acc, a.kind ≠ .read → a.admitted r.writeHolding = true)
+    ?_ ?_
+  · intro a ha
+    simp [RowEvent.accesses] at ha
+  · intro row' s acc a added next t _ adv _ q0
+    intro a' ha' hk
+    rw [RowEvent.accesses_append, adv.one_access] at ha'
+    rcases List.mem_append.mp ha' with h | h
+    · exact q0 a' h hk
+    · have e : a' = a := List.mem_singleton.mp h
+      rw [e] at hk ⊢
+      cases adv with
+      | read ha _ _ => exact absurd (by rw [ha]) hk
+      | consume ha hd _ _ =>
+        unfold Access.defined at hd
+        simp only [Bool.and_eq_true] at hd
+        exact hd.2
+      | write ha hd _ =>
+        unfold Access.defined at hd
+        simp only [Bool.and_eq_true] at hd
+        exact hd.2
+      | claim ha hd _ _ _ =>
+        unfold Access.defined at hd
+        simp only [Bool.and_eq_true] at hd
+        exact hd.2
+
 /-- One instruction either leaves the store alone or puts one value or hole. -/
 theorem RowAdvance.storeEffect {r : StrandReach} {row next : Row P} {s t : Store}
     {a : Access} {added : List RowEvent} (h : RowAdvance r row s a added next t) :

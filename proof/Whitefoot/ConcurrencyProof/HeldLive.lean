@@ -186,9 +186,6 @@ theorem Same.goto {x t : Strand P} (h : Same x t) (n : P) : Same x (t.goto n) :=
   · exact ⟨h.id, h.member, h.starter, h.within, h.readOnly, h.redirect⟩
   · exact h
 
-theorem goto_holding (t : Strand P) (n : P) : (t.goto n).holding = t.holding := by
-  unfold Strand.goto; split <;> rfl
-
 theorem goto_mode (t : Strand P) (n : P) : (t.goto n).mode = t.mode := by
   unfold Strand.goto; split <;> rfl
 
@@ -456,7 +453,7 @@ theorem atomic_record [Code C P] {c : C} {env : Env} {m m₂ : Machine P} {s : S
         refine Strands.pick (Machine.emit_strands _ _ _)
           ⟨Same.goto (by constructor <;> rfl) _, ?_, ?_⟩
         · intro o' m
-          rw [goto_holding] at m
+          rw [StepWalk.goto_holding] at m
           exact Or.inr (List.mem_singleton.mp m)
         · intro o' hb
           rw [goto_mode] at hb
@@ -486,12 +483,12 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
     | joining ids cells next =>
       have hs := ReplaySteps.joining_strands hend look active room hp hm raw
       exact Records.set look active rfl hs
-        (Follows.idle (Same.goto (by constructor <;> rfl) _) (by rw [goto_holding])
+        (Follows.idle (Same.goto (by constructor <;> rfl) _) (by rw [StepWalk.goto_holding])
           (fun _ => by rw [goto_mode]; rfl))
     | host k dest writes next produced =>
       have hs := ReplaySteps.resume_strands hend look active room hp hm raw
       exact Records.set look active rfl hs
-        (Follows.idle (Same.goto (by constructor <;> rfl) _) (by rw [goto_holding])
+        (Follows.idle (Same.goto (by constructor <;> rfl) _) (by rw [StepWalk.goto_holding])
           (fun _ => by rw [goto_mode]; rfl))
     | atomic o hd seen next =>
       obtain ⟨X, hs, same, hh, hb⟩ := atomic_record hend look active room hp hm raw

@@ -350,7 +350,7 @@ theorem actsWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
       cases ok
       exact ((h.even (even_emit _ _ _)).drop ⟨x, hs, .inl ⟨_, hp⟩⟩).even ⟨rfl, rfl⟩
   row := by
-    intro a r code t evs ctl y h ok
+    intro a r code t evs ctl y h ok _
     obtain ⟨_, _, acts, _⟩ := rowAlike (b := a.store) code ok fun _ _ => ⟨⟨rfl, Iff.rfl⟩, rfl⟩
     obtain ⟨os, e⟩ := noteClaims_objects (RowEvent.accesses evs)
       (({ a with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind))
@@ -359,11 +359,11 @@ theorem actsWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
     show (Machine.emit _ _ _).store.acts = _
     rw [Machine.emit_store]
     exact acts
-  set := fun h _ _ _ _ _ _ _ => h.even ⟨rfl, rfl⟩
+  set := fun h _ _ _ _ _ _ _ _ => h.even ⟨rfl, rfl⟩
   emit := fun h _ _ => h.even (even_emit _ _ _)
   ended := fun h => h.even ⟨rfl, rfl⟩
   drop := fun h d => h.drop d
-  write := fun h ok => h.even (even_write ok)
+  write := fun h ok _ => h.even (even_write ok)
   counts := fun h ho acts started _ => h.recount ho acts started
   call := by
     intro a m y o args h ho _
@@ -384,14 +384,14 @@ theorem actsWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
       rw [Machine.emit_counts, StepWalk.counts_setCounts]
   launch := fun h ho _ => Begins.launch ho _ _ _ _ _ _ _ h
   inOrder := fun h ho _ => Begins.inOrder ho _ _ _ _ h
-  create := fun h ho ok _ => (h.even (even_create ok)).recount ho (by simp [StepWalk.create_counts ok])
+  create := fun h ho ok _ _ _ => (h.even (even_create ok)).recount ho (by simp [StepWalk.create_counts ok])
     (by simp [StepWalk.create_counts ok])
-  share := fun h ok => h.even (even_share ok)
-  close := fun h ok _ _ _ _ _ _ _ => (h.even (even_close ok)).even ⟨rfl, rfl⟩
+  share := fun h ok _ => h.even (even_share ok)
+  close := fun h ok _ _ _ _ _ _ _ _ _ _ => (h.even (even_close ok)).even ⟨rfl, rfl⟩
   begin := fun h ok => h.even (even_begin ok)
-  complete := fun h ok _ _ _ _ _ _ _ => (h.even (even_complete ok)).even ⟨rfl, rfl⟩
-  reduce := fun h ok => h.even (even_reduceCells ok)
-  results := fun h ok => h.even (even_results ok)
+  complete := fun h ok _ _ _ _ _ _ _ _ => (h.even (even_complete ok)).even ⟨rfl, rfl⟩
+  reduce := fun h ok _ => h.even (even_reduceCells ok)
+  results := fun h ok _ => h.even (even_results ok)
   commit := fun h => h.even ⟨rfl, rfl⟩
 
 theorem actsHost (s : StrandId) : HostWalk s (Begins (P := P) s) where

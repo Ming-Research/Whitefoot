@@ -54,14 +54,6 @@ def setL (xs : List (Strand P)) (st : Strand P) : List (Strand P) :=
 theorem setStrand_strands (m : Machine P) (st : Strand P) :
     (m.setStrand st).strands = setL m.strands st := rfl
 
-theorem noteClaims_counts : ∀ (accs : List Access) (m : Machine P) (o : StrandId),
-    (m.noteClaims accs).counts o = m.counts o
-  | [], _, _ => rfl
-  | a :: as, m, o => by
-    have ih := noteClaims_counts as
-    unfold Machine.noteClaims at ih ⊢
-    rw [List.foldl_cons, ih]
-    split <;> (try split) <;> rfl
 
 theorem strandAt_some {xs : List (Strand P)} {i : StrandId} {y : Strand P}
     (h : strandAt xs i = some y) : y ∈ xs ∧ y.id = i := by

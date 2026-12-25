@@ -116,7 +116,7 @@ section records
 variable {P : Type} {o : LevelSite P} {st : Strand P} {l : List (Strand P)}
 
 theorem stacked_holding (hold : ∀ z ∈ l, z.holding = []) : (stacked o st l).holding = st.holding := by
-  have after : (Strand.goto { st with mode := .run } o.site.next).holding = st.holding := HeldLive.goto_holding _ _
+  have after : (Strand.goto { st with mode := .run } o.site.next).holding = st.holding := StepWalk.goto_holding _ _
   cases l with
   | nil => exact after
   | cons z later => simp [stacked, hold z List.mem_cons_self]

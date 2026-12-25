@@ -163,6 +163,18 @@ theorem ofWriteChecks (a : Access) (p : Place) (v : Held) (fits : W a.place) :
   · subst hk
     exact fits
 
+/-- A lifecycle write that is defined is admitted under the holdings it is
+given. -/
+theorem writeAdmitted {m n : Machine P} {s : StrandId} {hs : List ObjId} {p : Place} {v : Held}
+    (h : lifecycleWrite m s hs p v = .ok n) :
+    ({ kind := .write, place := p } : Access).admitted hs = true := by
+  unfold lifecycleWrite at h
+  dsimp only at h
+  split at h
+  · rename_i _ defined _
+    exact (Bool.and_eq_true_iff.mp defined).2
+  · cases h
+
 theorem writeLog {m n : Machine P} {s : StrandId} {hs : List ObjId} {p : Place} {v : Held}
     (h : lifecycleWrite m s hs p v = .ok n) (fits : W p) :
     Log W m.trace n.trace ∧ n.strands = m.strands := by
@@ -311,8 +323,12 @@ theorem lifeLog {m n : Machine P} {s : StrandId} {o : ObjId} {qs : List Pending}
         exact ⟨Log.emit (by rfl) _ _ (quiet (by simp)), Machine.emit_strands _ _ _, ob, walk, hob, rfl⟩
       · contradiction
 
+/-- A join writes a cell only where the cell's place admits the write; a
+marked cell no member marked it does not write. -/
 theorem reduceLog {m n : Machine P} {s : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat}
-    {cl : Cell} (h : reduceCell m s r acts i cl = .ok n) (fits : W (cl.cell.redirectBy r.redirect))
+    {cl : Cell} (h : reduceCell m s r acts i cl = .ok n)
+    (fits : ({ kind := .write, place := cl.cell.redirectBy r.redirect } : Access).admitted
+      r.writeHolding = true → W (cl.cell.redirectBy r.redirect))
     (copies : ∀ a ∈ acts, W (copyPlace a i)) :
     Log W m.trace n.trace ∧ n.strands = m.strands := by
   have reads : ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := copyPlace a i }),
@@ -325,21 +341,22 @@ theorem reduceLog {m n : Machine P} {s : StrandId} {r : StrandReach} {acts : Lis
   split at h
   · split at h <;> try contradiction
     split at h <;> try contradiction
-    obtain ⟨l, st⟩ := writeLog h fits
+    obtain ⟨l, st⟩ := writeLog h (fits (writeAdmitted h))
     refine ⟨(Log.emit (by rfl) _ _ (readsChecks ?_)).trans l, st.trans (Machine.emit_strands _ _ _)⟩
     intro k hk
     rcases List.mem_cons.mp hk with rfl | hk
-    · exact ⟨_, fits, rfl⟩
+    · exact ⟨_, fits (writeAdmitted h), rfl⟩
     · exact reads k hk
   · split at h
-    · obtain ⟨l, st⟩ := writeLog h fits
+    · obtain ⟨l, st⟩ := writeLog h (fits (writeAdmitted h))
       exact ⟨(Log.emit (by rfl) _ _ (readsChecks reads)).trans l, st.trans (Machine.emit_strands _ _ _)⟩
     · cases h
       exact ⟨Log.emit (by rfl) _ _ (readsChecks reads), Machine.emit_strands _ _ _⟩
 
 theorem reducesLog {s : StrandId} {r : StrandReach} {acts : List ActId} {cells : List Cell} {i : Nat}
     {m n : Machine P} (h : reduceCells m s r acts i cells = .ok n)
-    (fits : ∀ cl ∈ cells, W (cl.cell.redirectBy r.redirect))
+    (fits : ∀ cl ∈ cells, ({ kind := .write, place := cl.cell.redirectBy r.redirect } : Access).admitted
+      r.writeHolding = true → W (cl.cell.redirectBy r.redirect))
     (copies : ∀ a ∈ acts, ∀ i, W (copyPlace a i)) :
     Log W m.trace n.trace ∧ n.strands = m.strands := by
   induction cells generalizing m i with
@@ -355,6 +372,25 @@ theorem reducesLog {s : StrandId} {r : StrandReach} {acts : List ActId} {cells :
       obtain ⟨l2, s2⟩ := ih h (fun d hd => fits d (List.mem_cons_of_mem _ hd))
       exact ⟨l1.trans l2, s2.trans s1⟩
     · contradiction
+
+/-- The results a join writes, each at a place that admits the write. -/
+theorem resultsLog {s : StrandId} {r : StrandReach} {ids : List StrandId} {m n : Machine P}
+    (h : joinResults m s r ids = .ok n)
+    (fits : ∀ p, ({ kind := .write, place := p } : Access).admitted r.writeHolding = true → W p) :
+    Log W m.trace n.trace := by
+  induction ids generalizing m with
+  | nil =>
+    rw [joinResults] at h
+    cases h
+    exact Log.refl
+  | cons i ids ih =>
+    rw [joinResults] at h
+    repeat' split at h
+    all_goals first
+      | contradiction
+      | exact ih h
+      | (rename_i hw
+         exact (writeLog hw (fits _ (writeAdmitted hw))).1.trans (ih h))
 
 end
 
@@ -998,7 +1034,7 @@ theorem stepMoves [Code C P] {c : C} {env : Env} {u v : Machine P} {s : StrandId
               · next m₄ joined =>
                 cases raw
                 obtain ⟨l, same⟩ := reducesLog (W := Fits R z t.reach) reduced
-                  (fun cl hc => Or.inl ⟨cl.cell, cellsNamed cl hc, rfl⟩) (by
+                  (fun cl hc _ => Or.inl ⟨cl.cell, cellsNamed cl hc, rfl⟩) (by
                     intro a ha i
                     obtain ⟨j, hj, rfl⟩ := List.mem_map.mp ha
                     refine Or.inr (Or.inl ?_)
@@ -1126,12 +1162,12 @@ theorem originsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       · cases ok
       · cases ok
         exact (h.same (by rw [Machine.dropActivation_strands, Machine.emit_strands])).set hid
-  row := fun h _ => h.same (by rw [Machine.noteClaims_strands, Machine.emit_strands])
-  set := fun h _ hid _ _ _ _ _ => h.set hid
+  row := fun h _ _ => h.same (by rw [Machine.noteClaims_strands, Machine.emit_strands])
+  set := fun h _ hid _ _ _ _ _ _ => h.set hid
   emit := fun h _ _ => h.same (Machine.emit_strands _ _ _)
   ended := fun h => h.same rfl
   drop := fun h _ => h.same rfl
-  write := fun h ok => h.same (lifecycleWrite_strands ok)
+  write := fun h ok _ => h.same (lifecycleWrite_strands ok)
   counts := fun h _ _ _ _ => h.same rfl
   call := fun h _ _ => h.same (by rw [OwnStep.setCounts_strands, Machine.emit_strands] <;> rfl)
   start := by
@@ -1144,13 +1180,13 @@ theorem originsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     rw [Machine.emit_strands, OwnStep.setCounts_strands] <;> rfl
   launch := fun h ho _ => Origins.launch ho _ _ _ _ _ _ h
   inOrder := fun h _ _ => h.same (inOrderMembers_strands _ _ _ _ _)
-  create := fun h _ ok _ => h.same (by rw [OwnStep.setCounts_strands, create_strands ok])
-  share := fun h ok => h.same (OwnStep.share_strands ok)
-  close := fun h ok _ hid _ _ _ _ _ => (h.same (OwnStep.close_strands ok)).set hid
+  create := fun h _ ok _ _ _ => h.same (by rw [OwnStep.setCounts_strands, create_strands ok])
+  share := fun h ok _ => h.same (OwnStep.share_strands ok)
+  close := fun h ok _ hid _ _ _ _ _ _ _ _ => (h.same (OwnStep.close_strands ok)).set hid
   begin := fun h ok => h.same (OwnStep.begin_strands ok)
-  complete := fun h ok _ hid _ _ _ _ _ => (h.same (OwnStep.complete_strands _ ok)).set hid
-  reduce := fun h ok => h.same (OwnStep.reduceCells_strands _ ok)
-  results := fun h ok => h.same (OwnStep.joinResults_strands _ ok)
+  complete := fun h ok _ hid _ _ _ _ _ _ => (h.same (OwnStep.complete_strands _ ok)).set hid
+  reduce := fun h ok _ => h.same (OwnStep.reduceCells_strands _ ok)
+  results := fun h ok _ => h.same (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.same rfl
 
 theorem originsHost (s : StrandId) : HostWalk s (Origins (P := P) s) where
