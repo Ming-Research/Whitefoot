@@ -370,18 +370,19 @@ A near join's choice nested as well would prove one more function, Halo's
 `move_results` (`lib/halo/vm/calls.wf`, lines 55 and 58), which Firn builds
 too; #1751 found the same one.
 
-Counted again over the rule in its present form, in which an instance under a
-join's condition makes a join near only once it takes part (run 51596684573,
-commit 632b44529, with main a7c528000 merged in). These are problems, not units; no level is unknown:
+Counted again over the rule in its present form, with main 9b3946593 merged in
+(run 51709042114, commit c88040c6b). These are problems, not units; no level is
+unknown. They are more than in the earlier counts because the judgment of
+permission now also judges what overlapped statements' members owe:
 
 | Target | Proved at level 0, 1, 2, 3 |
 | --- | --- |
-| conformance | 9720, 79, 3, 0 |
-| draft cases and ledger, the ceiling cases included | 13428, 92, 5, 1 |
-| `tests/programs`, `wfgrep.wf` included | 5599, 5, 0, 0 |
-| Firn | 11379, 0, 0, 0 |
-| Halo | 7032, 0, 0, 0 |
-| Snowghost | 16411, 15, 0, 0 |
+| conformance | 25119, 183, 9, 0 |
+| draft cases and ledger, the ceiling cases included | 36741, 235, 11, 1 |
+| `tests/programs`, `wfgrep.wf` included | 20287, 9, 0, 0 |
+| Firn | 30746, 0, 0, 0 |
+| Halo | 19953, 0, 0, 0 |
+| Snowghost | 50923, 44, 0, 0 |
 
 The one at level 3 is the same case. In an earlier count (run 51505071516,
 commit 320443f96) nested join choices would prove `move_results` in Firn and
@@ -396,42 +397,55 @@ number; the most held at once was 212 (run 51505071516).
 ### Work
 
 One judgment of each function's fact sources and permission, both sides in run
-51596684573 over the same programs and cases: main is the compiler of commit
-a7c528000, built that of commit 632b44529. The two-round ceiling cases and
-`wfgrep.wf` are left out, since an earlier main did not finish the first in
+51709042114 over the same programs and cases: main is the compiler of commit
+9b3946593, built that of commit c88040c6b. The ceiling cases and `wfgrep.wf`
+are left out, since an earlier main did not finish the two-round ones in
 3000 s.
 
 | Target | Main: calls, literals | Built |
 | --- | --- | --- |
-| conformance | 42845, 1501614 | 44908, 660595 |
-| draft cases and ledger | 62553, 2966838 | 50502, 751121 |
-| `tests/programs` | 15473, 236336 | 12960, 174932 |
-| Firn | 26665, 1796127 | 16150, 144723 |
-| Halo | 12473, 375119 | 9965, 88951 |
-| Snowghost | 90669, 11568721 | 77496, 982934 |
+| conformance | 97401, 4021930 | 109105, 1788016 |
+| draft cases and ledger | 146239, 6661174 | 128295, 2044174 |
+| `tests/programs` | 40092, 926959 | 33441, 537029 |
+| Firn | 75602, 6580014 | 45792, 460382 |
+| Halo | 41558, 2956724 | 30514, 324851 |
+| Snowghost | 128339, 8286132 | 113001, 2406061 |
 
-Of 12103 functions, five answer otherwise than on main. The built rule proves
-one or two goals more in `mark` of `range5-pos-children-fresh-values`, which both
-suites hold, in `der1-pos-a-guarded-range-fact-after-one-arm-writes` and in
+Without the judgment of permission, conformance makes 38844 calls on main and
+41328 built, and every other target fewer than on main.
+
+The answers of 14636 units, each a function's sources or a program's
+permission, are the same as on main but for four functions' goals. The built
+rule proves one or two goals more in `mark` of
+`range5-pos-children-fresh-values`, which both suites hold, in
+`der1-pos-a-guarded-range-fact-after-one-arm-writes` and in
 `der1-pos-a-routed-postcondition-of-each-variant`. It leaves open the one goal of
 `der1-neg-four-distinct-values-in-three-need-a-third-trial`, written to be
-rejected at two levels.
+rejected at two levels. No answer about whether two steps meet differs.
 
-Calls grow on the conformance cases, by 5%, and literals fall everywhere.
-The growth is in three functions, which both suites hold: `cascade` of
-`range5-pos-level-cascade` (1936 calls on main, 5814 built),
-`range5-neg-parent-read-without-depth` (1880, 5730) and
-`range3-neg-grouping-not-fresh` (3020, 3153); without them both targets make
-fewer calls than main. In the first and the last most of it is one goal (run
-51383599938): the trials ask each of its 96 or 64 open items at the root, and
-those of each trial again, before a case is left alone, where main followed one
-path of splits and jumped back. The literals of the three fall by a third to
-four fifths. Snowghost's `level_index`, two functions, has the same shape:
-3845 calls on main and 10016 built for the two together.
+Calls grow on the conformance cases, by 12%, and literals fall everywhere.
+The growth is in `cascade` of two cases, which both suites hold, where the
+judgment of permission judges its obligations again:
 
-The overseer accepted this growth for the owner on 2026-12-23: the calls come
-from the rule, which tries each open item, the literals read fall, and no suite
-takes longer.
+| Case | Sources, main -> built | Permission |
+| --- | --- | --- |
+| `range5-pos-level-cascade` | 1936 -> 5814 | 4295 -> 11941 |
+| `range5-neg-parent-read-without-depth` | 1880 -> 5730 | 4245 -> 11700 |
+
+Without these two cases' units conformance makes fewer calls than main. In the
+first most of it is one goal (run 51383599938): the trials ask each of its 96
+open items at the root, and those of each trial again, before a case is left
+alone, where main followed one path of splits and jumped back. Snowghost's
+`level_index`, two functions, has the same shape: 3845 calls on main and 10016
+built for the two together. Smaller growth in calls is in the permission of
+`par1-pos-outer-certificate-rests-on-an-inner-loops-invariant` (1059, 1940), of
+`par3-pos-an-inner-invariant-separates-outer-iterations` (714, 2249) and of
+`range1-pos-aggregate-symbolic-array` (239, 757).
+
+The overseer accepted this growth for the owner on 2026-12-23, when it was 8% on
+conformance and on the draft cases, before permission judged the obligations
+again: the calls come from the rule, which tries each open item, the literals
+read fall, and no suite takes longer.
 
 The targets take no longer. On one machine, alternating the two builds four
 times (run 51388474564, commit 1e0efca53, before the last change of the
