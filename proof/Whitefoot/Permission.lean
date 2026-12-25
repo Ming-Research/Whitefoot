@@ -176,8 +176,8 @@ structure CertifiedLoop (Q : Type) where
   steps : List ProofUse
   location : String
 
--- spec PAR-1 afc6dc3b0911514e
--- spec PAR-1 7c89a09ef20c9fc2
+-- spec PAR-1 05ed2fa8ed9332c8
+-- spec PAR-1 6e6508ccaafa8a0d
 -- spec PAR-2 002efe7ba637d7e3
 -- spec PAR-3 9df25e941281aaa8
 /-- What the judgments of this chapter take from the parts of the model not
@@ -189,10 +189,10 @@ built yet.
   facts of the state before the first member and, for each of the two
   members, those that member itself establishes up to its access, under the
   conditions of the branches it takes to reach it, and no fact a member
-  before it establishes [PAR-1]. What a call in a member ensures, and an
-  invariant of a loop inside it, are such facts only where the obligations
-  they rest on are derived with no fact of a member before it, so they hold
-  of the member run alone. For a loop, the members are two distinct
+  before it establishes [PAR-1]. What a call in a member ensures, a local
+  invariant in it and an invariant of a loop inside it are such facts only
+  where the obligations they rest on are derived with no fact of a member
+  before it, so they hold of the member run alone. For a loop, the members are two distinct
   values of its binder, and the state is the loop's after its endpoints are
   evaluated, with no fact another iteration establishes [PAR-2] (parts L9
   and L4).
@@ -203,7 +203,8 @@ built yet.
   the member itself establishes up to the obligation's point [PAR-1]; for an
   iteration, the facts of the loop's state after its endpoints are evaluated,
   with the binder within its range, and none another iteration establishes,
-  so no header invariant of the loop derives one [PAR-2] (part L9). `proved`
+  so no header invariant of the loop derives one [PAR-2] (part L9). A local
+  invariant is erased before lowering and is none of them [PAR-1]. `proved`
   when each is proved.
 * `separateWith rels p q`: the same obligation, its problem holding the
   same facts and the relations of a certificate's steps besides [PRF-1]
@@ -275,7 +276,7 @@ def Judges.writesHandle (J : Judges Q) (m : Member Q) : Bool :=
   m.accesses.any fun a => a.use.writes && !a.own && !a.defines && J.holdsHandle a.place
 
 -- spec PAR-1 dc35131b6545d3cd
--- spec PAR-1 7c89a09ef20c9fc2
+-- spec PAR-1 6e6508ccaafa8a0d
 /-- Whether a member has no permission at all: it contains a waiting step, a call's boundary
 reaches a one-word cell, a row leaves it other than by its normal
 continuation, it writes or consumes an outside place that holds a shared
@@ -363,7 +364,7 @@ def accumulatingPair (acc : Nat → Option AccBy) (a b : Use) : Bool :=
   | _, _ => false
 
 -- spec PAR-1 2c5f21deeda384ab
--- spec PAR-1 afc6dc3b0911514e
+-- spec PAR-1 05ed2fa8ed9332c8
 -- spec PAR-1 a47a8870fe0cc33b
 /-- Whether a pair of accesses of two members leaves them free to overlap:
 read and read never conflict; a pair of which one writes is a pair of

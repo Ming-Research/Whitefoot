@@ -1388,7 +1388,7 @@ theorem ctlClose (p d : Place) (next : P) :
     · simp only [hl, hr]
       exact he.install (by simp only [strip, List.filter_append]; rw [hp])
 
-theorem ctlScopeExit (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (next : P) :
+theorem ctlScopeExit (ends : List String) (rel : List (Place × (Owned → List ObjId))) (next : P) :
     Ans g T V clear (applyControl env a { st with steps := k } f fs (.scopeExit ends rel next) xs es)
       (applyControl env b st f fs (.scopeExit ends rel next) xs es) := by
   simp only [applyControl, StepCongr.changeSteps_writes, StepCongr.changeSteps_reached]

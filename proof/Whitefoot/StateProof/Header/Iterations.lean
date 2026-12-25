@@ -528,10 +528,10 @@ theorem fromFirst {entering : State σ} {h : HeaderInfo} {nexts : List (State σ
     {a : ArrivalAt σ} {v : SValuation} (ha : HeaderArrival σ entering h nexts input a v) :
     ∃ a0 v0, FromFirst entering h a0 v0 a v := by
   induction ha with
-  | base a v hc _ _ _ _ _ =>
+  | base a v hc _ _ _ _ _ _ _ =>
     exact ⟨a, v, hc, fun _ _ => rfl, rfl, rfl, fun _ _ _ _ _ _ _ _ => OwnedKept.refl _ _ _,
       fun _ _ _ _ _ _ _ _ _ _ _ => ObservedKept.refl _ _ _ _⟩
-  | next previous prev a st u v _ _ _ hk hun _ _ _ _ _ ih =>
+  | next previous prev a st u v _ _ _ hk hun _ _ _ _ _ _ _ ih =>
     obtain ⟨a0, v0, F⟩ := ih
     refine ⟨a0, v0, F.covers, fun n hn => (F.inputs n hn).trans (hk n hn), hun.1.trans F.place,
       hun.2.1.trans F.entry, fun r hr hs hf p ty hp ht => ?_, fun r hr hs d hf p ty c hp ht hc => ?_⟩
@@ -851,8 +851,8 @@ theorem sharesRoots_of {entering : State σ} {h : HeaderInfo} {nexts : List (Sta
     (hp : HeaderParts entering h nexts) (ha : HeaderArrival σ entering h nexts input a v) :
     SharesRoots entering input := by
   cases ha with
-  | base _ _ _ _ _ _ _ _ => exact ⟨hw, rfl, fun rv hrv => ⟨rv.2, hrv, rfl⟩, fun _ _ _ _ => rfl⟩
-  | next _ _ _ _ _ _ _ hm _ _ _ _ _ _ _ _ =>
+  | base _ _ _ _ _ _ _ _ _ _ => exact ⟨hw, rfl, fun rv hrv => ⟨rv.2, hrv, rfl⟩, fun _ _ _ _ => rfl⟩
+  | next _ _ _ _ _ _ _ hm _ _ _ _ _ _ _ _ _ _ =>
     exact ⟨hn _ hm, hp.known _ hm, hp.roots _ hm, fun e he x hx => (hp.params e he x hx).2.2 _ hm⟩
 
 /-! ## The theorem -/

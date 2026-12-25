@@ -404,7 +404,7 @@ def Control.places {P : Type} : Control P → List Place
   | .create _ _ _ dest _ => [dest]
   | .share _ dest _ => [dest]
   | .close handle dest _ => [handle, dest]
-  | .scopeExit ends rel _ => ends.map (fun r => ({ root := r, path := [] } : Place)) ++ rel.map (·.1)
+  | .scopeExit _ rel _ => rel.map (·.1)
   | .atomicBegin _ _ _ => []
   | .atomicEnd _ => []
   | .host _ _ _ dest writes _ => dest :: writes
@@ -902,7 +902,7 @@ theorem SoloRow.endsNoStatement {C P : Type} [Code C P] {c : C} {env : Env} {m :
   fun st f fs store evs ctl look mode idle frames row =>
     (h st f fs store evs ctl look mode idle frames row).2.2.2
 
--- spec PAR-1 7c89a09ef20c9fc2
+-- spec PAR-1 6e6508ccaafa8a0d
 -- spec PAR-1 740f48ce4e640be2
 -- spec PAR-2 002efe7ba637d7e3
 /-- The one derivation is sound for a member's obligations, at each site the

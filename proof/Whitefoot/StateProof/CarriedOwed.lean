@@ -215,20 +215,23 @@ theorem callDerivedGivesInvariants : CallDerivedGivesInvariants := by
     exact ⟨trivial, fun w hw => Or.inr (by rw [List.mem_singleton.1 hw]; exact Or.resolve_left hy hyb)⟩
 
 theorem exitDerivedGivesInvariants : ExitDerivedGivesInvariants := by
-  intro σ derives sig info st r a v params result hsound hl hw hrv hcp hnd hder hreads hcov hkept hret s hs
+  intro σ derives sig info st r a v params result hsound hl hw hrv hcp hnd hder hreads hsrc hfold hcov hkept hret s hs
   have hnd' : (sig.contract.result :: sig.params.map (·.1)).Nodup := by
     rw [← hcp]
     exact hnd
   obtain ⟨V0, R0, hshape⟩ := exitView_shape sig st r hret.2.2.2.2.2.1 hnd'
-  have hmod : Models σ (exitView sig st r) (returnFrame σ params result a.entry a.store a.history) :=
-    ⟨_, exitView_modelsUnder hl hw hrv hcov hkept hret hshape⟩
+  have hmod := exitView_modelsUnder hl hw hrv hcov hkept hret hshape
+  have hkeep := view_keepsExit hw (view_inv hl hw hrv hshape "") v
   obtain ⟨i, hi⟩ := mem_zipIdx _ 0 _ hs
   have ho : Obligation.holds .typeInvariant i s none ∈ invariantsOwedAtExit info :=
     List.mem_map.2 ⟨_, hi, rfl⟩
   have hd := hder _ ho
   have hrd := hreads _ ho
   have hes : exitState sig st r (.holds .typeInvariant i s none) = exitView sig st r := rfl
-  rw [hes] at hd
-  exact hsound _ _ _ hd hmod hrd
+  have hso := hsrc _ ho
+  unfold ExitSources at hso
+  rw [hes] at hd hso
+  exact hsound _ _ _ _ hd hmod hrd (hso _ _ hkeep.1 hkeep.2.1 hkeep.2.2 hmod (Or.inl ⟨rfl, rfl⟩))
+    (constantsInStore_stores hfold rfl rfl)
 
 end Kernel
