@@ -1,0 +1,58 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn forms(r: &Ring<u64, 4>, i: u64) -> result: unit pure contract {
+  requires i < r^.len;
+} {
+  let e = &r^[i];
+  return unit;
+}
+
+fn after(r: &Ring<u64, 4>) -> seen: u64 writes(r) contract {
+  requires 1_u64 <= r^.len;
+  requires r^.len < 4_u64;
+} {
+  place_front(window: r, value: 1_u64);
+  let e = &r^[0_u64];
+  return e^;
+}
+
+fn before(r: &Ring<u64, 4>) -> result: unit writes(r) contract {
+  requires 1_u64 <= r^.len;
+  requires r^.len < 4_u64;
+} {
+  let e = &r^[0_u64];
+  place_front(window: r, value: 1_u64);
+  return unit;
+}
+
+fn called_before(r: &Ring<u64, 4>) -> result: unit writes(r) contract {
+  requires 1_u64 <= r^.len;
+  requires r^.len < 4_u64;
+} {
+  forms(r: r, i: 0_u64);
+  place_front(window: r, value: 1_u64);
+  return unit;
+}
+
+fn called_after(r: &Ring<u64, 4>) -> result: unit writes(r) contract {
+  requires 1_u64 <= r^.len;
+  requires r^.len < 4_u64;
+} {
+  place_front(window: r, value: 1_u64);
+  forms(r: r, i: 0_u64);
+  return unit;
+}
+
+fn read_before(r: &Ring<u64, 4>) -> seen: u64 writes(r) contract {
+  requires 1_u64 <= r^.len;
+  requires r^.len < 4_u64;
+} {
+  let seen = r^[0_u64];
+  place_front(window: r, value: 1_u64);
+  return seen;
+}
+
+fn main() -> status: ExitStatus pure {
+  return exit_status(code: 0_u8);
+}

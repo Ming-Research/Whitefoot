@@ -151,7 +151,8 @@ open ViewsFixture Probe.Calls in
 /-- `f(r: &Ring<u64>, i: u64)`, whose first node forms `e = &r^[i]` and whose
 others are `rest`, in chapter 9's view with what GRAM-13 gives a formation,
 no read of the place it names. -/
-def formsElement (row : List RowEntry) (row9 : EffRow) (rest : List (Node T)) (rest9 : List View) : Both where
+def formsElement (row : List RowEntry) (row9 : EffRow) (rest : List (Node T))
+    (rest9 : List ViewsFixture.View) : Both where
   low := { prog := [(ringElement.low.prog[0]?).getD {},
       { params := [("r", "Ring<u64>", .ref), ("i", "u64", .own)], locals := [("e", "u64", .ref)],
         row, syms := [(.at 100, "i")],

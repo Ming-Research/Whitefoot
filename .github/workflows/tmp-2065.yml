@@ -32,3 +32,5 @@ jobs:
             done
           done
           true
+      - name: New checker
+        run: cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib probe_2065 -- --nocapture --test-threads=1 2>&1 | grep -E 'PROBE|panicked|test result|^error' -A6 | cut -c1-900
