@@ -1,4 +1,5 @@
-import Fixtures.OwnershipAtomicRealizesWalk
+import Fixtures.OwnershipAtomicRealizes
+import Whitefoot.WalkSplit
 import Fixtures.OwnershipCounterexamples
 
 /-!
@@ -134,23 +135,22 @@ private def pastBranch : List (List Nat) := pathsAt branchTypes ({} : Env).unord
 -- Split there, each subtree gets its path's creations.
 #guard
   let paths := pastBranch
-  walkTop branchTypes ({} : Env).unordered (realizedTest branchTypes) (createdAlong branchTypes) typedEnd paths 18 []
+  walkTopWith branchTypes ({} : Env).unordered (realizedTest branchTypes) (createdAlong branchTypes) typedEnd paths 18
       (createdStart branchTypes) (Machine.start branchTypes) &&
     paths.all (walkAt branchTypes ({} : Env).unordered (realizedTest branchTypes) (createdAlong branchTypes) typedEnd
       42 (createdStart branchTypes) (Machine.start branchTypes))
 -- Every subtree started without them is refused.
 #guard pastBranch.all fun p =>
-  (carriedAt branchTypes ({} : Env).unordered (createdAlong branchTypes) p (createdStart branchTypes)
+  (machineAt branchTypes ({} : Env).unordered (createdAlong branchTypes) p (createdStart branchTypes)
     (Machine.start branchTypes)).any fun (_, m) => !typedWalk branchTypes 42 {} m
 
 /-- The paths of the machines at depth 10. -/
 def branchFrontier : List (List Nat) :=
   lit% pathsAt branchTypes ({} : Env).unordered 10 (Machine.start branchTypes)
 
-/-- The walks of the subtrees whose place in the list is `k` modulo 8. -/
+/-- The walks of the subtrees of the `k`-th of eight parts of the list. -/
 def branchPart (k : Nat) : Bool :=
-  branchFrontier.zipIdx.all fun (p, i) => i % 8 != k ||
-    walkAt branchTypes ({} : Env).unordered (realizedTest branchTypes) (createdAlong branchTypes) typedEnd 50
-      (createdStart branchTypes) (Machine.start branchTypes) p
+  walkPart branchTypes ({} : Env).unordered (realizedTest branchTypes) (createdAlong branchTypes) typedEnd 50
+    (createdStart branchTypes) (Machine.start branchTypes) branchFrontier 8 k
 
 end OwnFixture

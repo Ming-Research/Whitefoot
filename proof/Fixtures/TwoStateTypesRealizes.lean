@@ -57,18 +57,14 @@ theorem branchTypes_parts : ∀ k, k < 8 → branchPart k = true
   | _ + 8, h => absurd h (by omega)
 
 theorem branchTypes_top :
-    walkTop branchTypes ({} : Env).unordered (realizedTest branchTypes) (createdAlong branchTypes) typedEnd
-      branchFrontier 10 [] (createdStart branchTypes) (Machine.start branchTypes) = true := by
+    walkTopWith branchTypes ({} : Env).unordered (realizedTest branchTypes) (createdAlong branchTypes) typedEnd
+      branchFrontier 10 (createdStart branchTypes) (Machine.start branchTypes) = true := by
   decide +kernel
 
 theorem branchTypes_walk :
     walk branchTypes ({} : Env).unordered (realizedTest branchTypes) (createdAlong branchTypes) typedEnd 60
       (createdStart branchTypes) (Machine.start branchTypes) = true :=
-  walk_of_split_at (n := 50) (d := 10) branchTypes_top fun p hp => by
-    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hp
-    have part := List.all_eq_true.mp (branchTypes_parts (i % 8) (Nat.mod_lt _ (by omega))) (p, i)
-      (List.mem_zipIdx_iff_getElem?.mpr hi)
-    simpa using part
+  walk_of_split_at (n := 50) (d := 10) branchTypes_top (walkAt_of_parts (n := 8) (by decide) branchTypes_parts)
 
 /-- The program whose branches create one object at different types realizes
 its program under every environment. -/

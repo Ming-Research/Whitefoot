@@ -17,15 +17,17 @@ parameters (`RowParams.callee`).
 namespace Kernel
 
 /-- What the views read of typing, parts L3 and L4 [TYPE-12, OWN-15]: the
-type table; the index of a type a type argument spells; the kind of the
-handle the atomic statement at a position of a function names; the types of
+type table; the index of a type a type argument spells; for each handle, by
+its place in the list, that the atomic statement at a position of a function
+names, its kind and whether its state's settles-once cell holds `yes`; the types of
 the paths its guard reaches; whether the declared boundary of the function a
 callee's written path names reaches a one-word cell; and whether a function's result type has the
 drop property. -/
 structure SourceTyping where
   table : TypeTable
   typeOf : String → Nat
-  handle : String → SPos → HandleKind
+  handle : String → SPos → Nat → HandleKind
+  settles : String → SPos → Nat → Bool
   guardReaches : String → SPos → List Nat
   reachesCell : List String → Bool
   resultDrops : String → Bool
@@ -101,15 +103,16 @@ def innerNodes (f : SourceFn) (q : SPos) : List Tree :=
     | some s => s.stmt.own
     | none => []
 
--- spec SHARE-2 5b0fd8b0eb1f6b0d
+-- spec SHARE-2 5bdd0e800c6a6414
 /-- The atomic statements of a source, each as `atomicRejection` reads it:
-the handles it names; the kind of its first, from typing; the calls in its
+the handles it names, each with its kind and its state's settles-once cell,
+from typing, and whether the guard or a statement of the block names its
+binding; the calls in its
 guard and block whose callee is a function of the source that declares
 `waits`; whether its block holds another atomic statement; the places its
 guard writes, through the exchange or a function with a reference
 parameter; the types its guard reaches and the calls in its guard whose
-declared boundary reaches a one-word cell, from typing; and whether its guard
-or a statement of its block names its binding. A statement on a read-only
+declared boundary reaches a one-word cell, from typing. A statement on a read-only
 handle writes nothing here: the paths a call writes through its reference
 parameters [EFF-5] wait for part L6. -/
 def atomicStmtsOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List AtomicStmt :=
@@ -140,19 +143,20 @@ def atomicStmtsOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List At
                 if (src.fn? g).any (!·.refParams.isEmpty) then some s!"the reference arguments of {g}" else none
               | _ => none
             let guardCellCalls := ((guard.filter (·.prod == "call")).map callPath).filter ty.reachesCell
-            let binder := binderName x (p ++ [0])
-            let named := (guard.any fun n =>
+            let named := fun (x : String) => (guard.any fun n =>
                 n.prod == "pbase" && (match n.kids with
                   | [.leaf t] => t.text == x
                   | _ => false)) ||
               ((positionsUnder f.body p).drop 1).any fun q =>
-                namesBinding f.body q x binder
-            some { location := s!"{f.name} {p}: atomic {x}", functionWaits := f.waits, handles := targets.length,
-                   handle := ty.handle f.name p, waitingCalls := waiting,
+                namesBinding f.body q x (binderName x (p ++ [0]))
+            some { location := s!"{f.name} {p}: atomic {x}", functionWaits := f.waits,
+                   handles := targets.zipIdx.map fun ((x, _), i) =>
+                     { kind := ty.handle f.name p i, settles := ty.settles f.name p i, namesBinding := named x },
+                   waitingCalls := waiting,
                    nested := ((positionsUnder f.body p).drop 1).any fun q =>
                      (stmtAt f.body q).any (·.stmt.prod == "atomic_stmt"),
                    guardWrites, guardReaches := ty.guardReaches f.name p,
-                   guardCellCalls := guardCellCalls.map ("::".intercalate ·), namesBinding := named }
+                   guardCellCalls := guardCellCalls.map ("::".intercalate ·) }
 
 -- spec SHARE-1 8ebec56cdf30b927
 /-- The type arguments of shared objects a source writes, each as

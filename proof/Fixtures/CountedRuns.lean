@@ -1,4 +1,4 @@
-import Fixtures.OwnershipAtomicRealizes
+import Whitefoot.FirstCaseRealizes
 import Whitefoot.OwnProofs.CountedRuns
 
 /-!
@@ -29,25 +29,25 @@ example {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     ⟨all.2.1, all.1, all.2.2.2⟩⟩
 
 /-- Both functions of the first case wait. -/
-theorem firstAtomic_waits : WaitsFormed (fun _ => true) firstAtomic.prog := by
+theorem firstCase_waits : WaitsFormed (fun _ => true) firstCaseBodies := by
   decide +kernel
 
 /-- In the first case a strand that begins a statement holds nothing, at every
 machine an execution reaches. -/
-theorem firstAtomic_beginsUnheld (env : Env) (m : Machine Pt)
-    (reach : Reaches firstAtomic env (Machine.start firstAtomic) m) : BeginsUnheld (firstRealized env) m :=
-  have met := firstAtomic_premises env m reach
-  beginsUnheld_of_waits (K := fun _ => True) ⟨_, firstAtomic_waits⟩
-    ⟨met.1, met.2.1, reach, firstAtomic_consts, fun _ _ _ => trivial⟩
+theorem firstCase_beginsUnheld (env : Env) (m : Machine SourcePt)
+    (reach : Reaches firstCaseCode env (Machine.start firstCaseCode) m) : BeginsUnheld (firstCaseRun env) m :=
+  have met := firstCase_premises env m reach
+  beginsUnheld_of_waits (K := fun _ => True) ⟨_, firstCase_waits⟩
+    ⟨met.1, met.2.1, reach, firstCase_consts, fun _ _ _ => trivial⟩
 
-example (env : Env) (keeps : RowsKeepHandles (firstRealized env)) (exits : ExitsWalkTheirType (firstRealized env))
-    (starts : StartsWalkTheirType (firstRealized env)) (m : Machine Pt)
-    (reach : Reaches firstAtomic env (Machine.start firstAtomic) m) :
-    (firstRealized env).Reached m ∧ BeginsUnheld (firstRealized env) m ∧ (firstRealized env).AgreedRun m ∧
+example (env : Env) (keeps : RowsKeepHandles (firstCaseRun env)) (exits : ExitsWalkTheirType (firstCaseRun env))
+    (starts : StartsWalkTheirType (firstCaseRun env)) (m : Machine SourcePt)
+    (reach : Reaches firstCaseCode env (Machine.start firstCaseCode) m) :
+    (firstCaseRun env).Reached m ∧ BeginsUnheld (firstCaseRun env) m ∧ (firstCaseRun env).AgreedRun m ∧
       HandlesCountedIn m :=
-  have met := firstAtomic_premises env (Machine.start firstAtomic) (.refl _)
-  reached_of_realizes (R := firstRealized env) met.1 met.2.1 firstAtomic_consts keeps exits starts
-    ⟨_, firstAtomic_waits⟩
-    (fun x hx => ((firstAtomic_premises env x hx).2.2.2.2.2.2 x hx (.refl _)).contents) m reach
+  have met := firstCase_premises env (Machine.start firstCaseCode) (.refl _)
+  reached_of_realizes (R := firstCaseRun env) met.1 met.2.1 firstCase_consts keeps exits starts
+    ⟨_, firstCase_waits⟩
+    (fun x hx => ((firstCase_premises env x hx).2.2.2.2.2.2 x hx (.refl _)).contents) m reach
 
 end OwnFixture

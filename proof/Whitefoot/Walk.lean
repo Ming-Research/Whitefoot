@@ -130,6 +130,31 @@ theorem walk_succ {n : Nat} {a : α} {m : Machine P} :
         else (nextMachines c env m).all fun m' => walk c env node carry leaf n (carry a m') m') :=
   rfl
 
+/-- A true walk stays true under a map of the value it carries, where the map
+follows each update and the test at an end gives the test of the image. So one
+walk that carries several values at once gives a walk for each. -/
+theorem walk_map {β : Type} {φ : α → β} {carry' : β → Machine P → β} {leaf' : β → Machine P → Bool}
+    (follows : ∀ a m, φ (carry a m) = carry' (φ a) m)
+    (ends : ∀ a m, leaf a m = true → leaf' (φ a) m = true) :
+    ∀ (n : Nat) (a : α) (m : Machine P), walk c env node carry leaf n a m = true →
+      walk c env node carry' leaf' n (φ a) m = true
+  | 0, _, _, h => by simp [walk_zero] at h
+  | n + 1, a, m, h => by
+    rw [walk_succ] at h ⊢
+    simp only [Bool.and_eq_true] at h ⊢
+    refine ⟨h.1, ?_⟩
+    have rest := h.2
+    split at rest
+    · rename_i last
+      rw [if_pos last]
+      exact ends a m rest
+    · rename_i more
+      rw [if_neg more]
+      refine List.all_eq_true.mpr fun m' mem => ?_
+      show walk c env node carry' leaf' n (carry' (φ a) m') m' = true
+      rw [← follows]
+      exact walk_map follows ends n _ m' (List.all_eq_true.mp rest m' mem)
+
 theorem carryAlong_cons {a : α} {m m' : Machine P} {s : StepSource} {w : List StepSource}
     (hs : stepAt c env m s = some m') :
     carryAlong c env carry a m (s :: w) = carryAlong c env carry (carry a m') m' w := by
