@@ -1121,12 +1121,12 @@ These names moved to the declarations below when their repeats were merged
 (#1917). They are kept only so that work begun before the merge still builds.
 #1951 deletes this section. Use the new names in new proofs. -/
 
-theorem Kernel.StepWalk.lifecycleWrite_counts :
-    type_of% @Kernel.lifecycleWrite_counts := @Kernel.lifecycleWrite_counts
+namespace Kernel.StepWalk
+export Kernel (lifecycleWrite_counts)
+export Kernel.Strand (goto_id)
+end Kernel.StepWalk
 
 theorem Kernel.StepWalk.counts_emit :
     type_of% @Kernel.Machine.emit_counts := @Kernel.Machine.emit_counts
-
-theorem Kernel.StepWalk.goto_id : type_of% @Kernel.Strand.goto_id := @Kernel.Strand.goto_id
 
 theorem Kernel.StepWalk.found_id : type_of% @Kernel.Machine.strand?_id := @Kernel.Machine.strand?_id

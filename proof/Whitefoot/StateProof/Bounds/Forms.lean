@@ -701,5 +701,6 @@ These names moved to the declarations below when their repeats were merged
 (#1917). They are kept only so that work begun before the merge still builds.
 #1951 deletes this section. Use the new names in new proofs. -/
 
-theorem Kernel.StateProof.Bounds.nodup_map_on :
-    type_of% @Kernel.nodup_map_on := @Kernel.nodup_map_on
+namespace Kernel.StateProof.Bounds
+export Kernel (nodup_map_on)
+end Kernel.StateProof.Bounds

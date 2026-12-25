@@ -317,8 +317,9 @@ These names moved to the declarations below when their repeats were merged
 (#1917). They are kept only so that work begun before the merge still builds.
 #1951 deletes this section. Use the new names in new proofs. -/
 
-theorem Kernel.L3.ApplicationReports.function_kind :
-    type_of% @Kernel.L3.Scope.function_kind := @Kernel.L3.Scope.function_kind
+namespace Kernel.L3.ApplicationReports
+export Kernel.L3.Scope (function_kind)
+end Kernel.L3.ApplicationReports
 
 theorem Kernel.L3.ApplicationReports.pureResult :
     type_of% @Kernel.L3.Selection.pure_result := @Kernel.L3.Selection.pure_result

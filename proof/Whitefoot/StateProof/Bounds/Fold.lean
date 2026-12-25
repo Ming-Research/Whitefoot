@@ -543,5 +543,6 @@ These names moved to the declarations below when their repeats were merged
 (#1917). They are kept only so that work begun before the merge still builds.
 #1951 deletes this section. Use the new names in new proofs. -/
 
-theorem Kernel.StateProof.Bounds.nodup_erase :
-    type_of% @Kernel.StateProof.nodup_erase := @Kernel.StateProof.nodup_erase
+namespace Kernel.StateProof.Bounds
+export Kernel.StateProof (nodup_erase)
+end Kernel.StateProof.Bounds

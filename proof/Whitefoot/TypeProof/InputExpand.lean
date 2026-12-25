@@ -788,6 +788,10 @@ These names moved to the declarations below when their repeats were merged
 (#1917). They are kept only so that work begun before the merge still builds.
 #1951 deletes this section. Use the new names in new proofs. -/
 
+namespace Kernel.L3.ModuleInput
+export Kernel.L3.BindingProjection (mapM_toOption)
+end Kernel.L3.ModuleInput
+
 abbrev Kernel.L3.ModuleInput.Base := @Kernel.L3.ModuleInput.InProgram
 
 theorem Kernel.L3.ModuleInput.good_base :
@@ -795,6 +799,3 @@ theorem Kernel.L3.ModuleInput.good_base :
 
 theorem Kernel.L3.ModuleInput.scope_decl :
     type_of% @Kernel.L3.FullArguments.scopeOf_decl := @Kernel.L3.FullArguments.scopeOf_decl
-
-theorem Kernel.L3.ModuleInput.mapM_toOption :
-    type_of% @Kernel.L3.BindingProjection.mapM_toOption := @Kernel.L3.BindingProjection.mapM_toOption

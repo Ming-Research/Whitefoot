@@ -1289,16 +1289,12 @@ namespace Kernel.RowEditEvents
 export Kernel (AllRead allRead_resolveAccesses)
 end Kernel.RowEditEvents
 
+namespace Kernel.RowEditEvents.AllRead
+export Kernel.AllRead (single nil append)
+end Kernel.RowEditEvents.AllRead
+
 theorem Kernel.RowEditEvents.isOwn_decl :
     type_of% @Kernel.RowOwners.own_decl := @Kernel.RowOwners.own_decl
 
-theorem Kernel.RowEditEvents.AllRead.single :
-    type_of% @Kernel.AllRead.single := @Kernel.AllRead.single
-
 theorem Kernel.RowEditEvents.machine_tempName :
     type_of% @Kernel.machineName_tempName := @Kernel.machineName_tempName
-
-theorem Kernel.RowEditEvents.AllRead.nil : type_of% @Kernel.AllRead.nil := @Kernel.AllRead.nil
-
-theorem Kernel.RowEditEvents.AllRead.append :
-    type_of% @Kernel.AllRead.append := @Kernel.AllRead.append

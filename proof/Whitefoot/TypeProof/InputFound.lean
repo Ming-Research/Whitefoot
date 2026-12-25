@@ -381,14 +381,13 @@ These names moved to the declarations below when their repeats were merged
 (#1917). They are kept only so that work begun before the merge still builds.
 #1951 deletes this section. Use the new names in new proofs. -/
 
+namespace Kernel.L3.ModuleInput
+export Kernel.Modules (domain_eq)
+export Kernel.L3.Resolution (home_registered)
+end Kernel.L3.ModuleInput
+
 theorem Kernel.L3.ModuleInput.decls_file :
     type_of% @Kernel.L3.ModuleInput.mem_moduleDecls := @Kernel.L3.ModuleInput.mem_moduleDecls
 
 theorem Kernel.L3.ModuleInput.retained_decls :
     type_of% @Kernel.L3.ModuleInput.retained_decl := @Kernel.L3.ModuleInput.retained_decl
-
-theorem Kernel.L3.ModuleInput.domain_eq :
-    type_of% @Kernel.Modules.domain_eq := @Kernel.Modules.domain_eq
-
-theorem Kernel.L3.ModuleInput.home_registered :
-    type_of% @Kernel.L3.Resolution.home_registered := @Kernel.L3.Resolution.home_registered

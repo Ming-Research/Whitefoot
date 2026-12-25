@@ -755,6 +755,10 @@ These names moved to the declarations below when their repeats were merged
 (#1917). They are kept only so that work begun before the merge still builds.
 #1951 deletes this section. Use the new names in new proofs. -/
 
+namespace Kernel.L3.ModuleInput
+export Kernel.L3.PartTypes (constSteps_cons)
+end Kernel.L3.ModuleInput
+
 theorem Kernel.L3.ModuleInput.onto_l3 :
     type_of% @Kernel.EntryChange.readingL3 := @Kernel.EntryChange.readingL3
 
@@ -768,9 +772,6 @@ theorem Kernel.L3.ModuleInput.readStd :
 
 theorem Kernel.L3.ModuleInput.onto_d :
     type_of% @Kernel.EntryChange.readingD := @Kernel.EntryChange.readingD
-
-theorem Kernel.L3.ModuleInput.constSteps_cons :
-    type_of% @Kernel.L3.PartTypes.constSteps_cons := @Kernel.L3.PartTypes.constSteps_cons
 
 theorem Kernel.L3.ModuleInput.onto_p :
     type_of% @Kernel.EntryChange.readingP := @Kernel.EntryChange.readingP

@@ -195,13 +195,12 @@ These names moved to the declarations below when their repeats were merged
 (#1917). They are kept only so that work begun before the merge still builds.
 #1951 deletes this section. Use the new names in new proofs. -/
 
-abbrev Kernel.Dests.ResultEv := @Kernel.RowOwners.ResultEv
+namespace Kernel.Dests
+export Kernel.RowOwners (ResultEv land_update)
+end Kernel.Dests
 
 theorem Kernel.Dests.ResultEv.valueWrites :
     type_of% @Kernel.RowOwners.ResultEv.valueWrites := @Kernel.RowOwners.ResultEv.valueWrites
 
 theorem Kernel.Dests.accessesMatch_partner :
     type_of% @Kernel.RowOwners.matched_mem := @Kernel.RowOwners.matched_mem
-
-theorem Kernel.Dests.land_update :
-    type_of% @Kernel.RowOwners.land_update := @Kernel.RowOwners.land_update

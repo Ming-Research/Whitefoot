@@ -851,10 +851,9 @@ These names moved to the declarations below when their repeats were merged
 (#1917). They are kept only so that work begun before the merge still builds.
 #1951 deletes this section. Use the new names in new proofs. -/
 
-theorem Kernel.RowLastBinding.below_below :
-    type_of% @Kernel.RowEdit.below_below := @Kernel.RowEdit.below_below
-
 namespace Kernel.RowLastBinding
+export Kernel.RowEdit (below_below)
+
 theorem get?_setRoot_other (s : Store) (r : Root) (v : Option Held) {q : Place} (ne : q.root ≠ r) :
     (s.setRoot r v).get? q = s.get? q := by
   intros; apply @Kernel.Store.get?_setRoot_other <;> assumption

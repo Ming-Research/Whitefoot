@@ -290,11 +290,7 @@ These names moved to the declarations below when their repeats were merged
 (#1917). They are kept only so that work begun before the merge still builds.
 #1951 deletes this section. Use the new names in new proofs. -/
 
-theorem Kernel.L3.ModuleInput.execute :
-    type_of% @Kernel.L3.BindingProjection.execute := @Kernel.L3.BindingProjection.execute
-
-theorem Kernel.L3.ModuleInput.split_run :
-    type_of% @Kernel.L3.BindingProjection.split_run := @Kernel.L3.BindingProjection.split_run
-
-theorem Kernel.L3.ModuleInput.scopeOf_decl :
-    type_of% @Kernel.L3.FullArguments.scopeOf_decl := @Kernel.L3.FullArguments.scopeOf_decl
+namespace Kernel.L3.ModuleInput
+export Kernel.L3.BindingProjection (execute split_run)
+export Kernel.L3.FullArguments (scopeOf_decl)
+end Kernel.L3.ModuleInput
