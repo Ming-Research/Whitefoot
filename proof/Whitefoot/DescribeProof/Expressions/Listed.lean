@@ -36,7 +36,7 @@ theorem mem_own {ex : Bool} {n : Nat} {p : String} {kids : List Tree} {x : Tree}
   cases erased ex p with
   | true => simp
   | false =>
-    simp only [Bool.false_eq_true, if_false, List.mem_cons, List.mem_flatMap, true_and]
+    simp only [Bool.false_eq_true, ite_false, List.mem_cons, List.mem_flatMap, true_and]
     constructor
     · rintro (h | ⟨k, mem, h⟩)
       · exact .inl h

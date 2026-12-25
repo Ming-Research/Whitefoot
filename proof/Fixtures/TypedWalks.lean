@@ -115,7 +115,7 @@ namespace Outside
 a `set` or of a destructuring, those an atomic statement borrows, the one a
 `match` reads through, and those an exchange refers to. -/
 def places (s : Tree) : List Tree :=
-  s.kids.filter (·.prod == "place") ++ (atomicTargets s).map (·.2) ++
+  s.kids.filter (·.prod == "place") ++
     (s.kids.filter (·.prod == "expr")).filterMap scrutineeThrough? ++
     ((s.kids.filter (·.prod == "call")).filterMap fun c => exchangedPlaces c.kids).flatMap fun (p, q) => [p, q]
 
