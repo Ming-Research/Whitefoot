@@ -19,6 +19,7 @@ namespace CallProof
 variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T K} {c : C}
   {r : Realization T P} {env : Env}
 
+omit [DecidableEq T] [ContractReads K] in
 /-- A row stuck for a reason of chapter 9 in a continuation of its evaluation
 is stuck there at a value of its operand's type. -/
 theorem Laid.handed {m : Machine P} (reach : Reaches c env (Machine.start c) m)
@@ -87,6 +88,7 @@ theorem Laid.row_defined (h : Laid prog c r env) (values : ValuesWellTyped c pro
               rw [forwards_one ok]
               rfl
           exact (row_reason calm stuck).elim id id
+    · exact other
   | ended e =>
     rw [(h.members.1 f.point fn e).2.2.2 f.act] at stuck
     have stuck : (RowResult.ok m.store [] (.ret []) : RowResult P) = .stuck why := stuck

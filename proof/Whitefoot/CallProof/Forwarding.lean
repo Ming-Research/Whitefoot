@@ -127,7 +127,8 @@ theorem sink_step {s : StrandId} {st : Strand P} {fr : Frame P} {sink : P} {u u'
       rw [queue] at jobs
       obtain ⟨pend, strands, queued⟩ := pending_queue (jobs job List.mem_cons_self) raw
       refine ⟨fun _ => ⟨t, job, rest, n, e, here, queue, raw, done⟩, ?_⟩
-      have found := ReplaySteps.found here (by exact ReplaySteps.foundId here) strands
+      have named := ReplaySteps.foundId here
+      have found := ReplaySteps.found here (by exact named) strands
       refine ⟨{ t with steps := t.steps + 1, pending := pend ++ rest }, ?_, run, same, frames, fun j mem => ?_⟩
       · rw [done, ReplaySteps.commit_strand]
         exact found
@@ -178,7 +179,8 @@ theorem return_receives {m n : Machine P} {st t : Strand P} {fr f : Frame P} {v 
       unfold Strand.reached
       rw [reach]
     rw [place] at wrote
-    exact pairs_one wrote
+    have got := pairs_one wrote
+    exact got
 
 omit [Code C P] in
 theorem scopeExit_store {m n : Machine P} {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ends : List Root}
@@ -254,7 +256,7 @@ theorem failure_at_sink {T : Type} {copy : T → Bool} {ty : T} {s : StrandId} {
     obtain rfl := takes_one takes value ran
     refine ⟨⟨store, evs, ran⟩, ?_⟩
     rw [done]
-    exact return_receives (t := { t with steps := t.steps + 1 }) same rfl control
+    exact return_receives (env := env) (accs := RowEvent.accesses evs) (t := { t with steps := t.steps + 1 }) same rfl control
 
 /-- ERR-3, FN-1, STOR-3: `ForwardedFailureReturned`. -/
 theorem forwardedFailureReturned : ForwardedFailureReturned := by
@@ -283,7 +285,7 @@ theorem forwardedFailureReturned : ForwardedFailureReturned := by
     cases ran'
     refine .inl ⟨rfl, ?_⟩
     rw [done]
-    exact return_receives (t := { st with steps := st.steps + 1 }) rfl rfl (by rw [tail]; exact control)
+    exact return_receives (env := env) (accs := RowEvent.accesses evs) (t := { st with steps := st.steps + 1 }) rfl rfl (by rw [tail]; exact control)
   · match qs, writes, takes with
     | [], writes, _ => exact writes.elim
     | _ :: _ :: _, writes, _ =>
@@ -308,7 +310,8 @@ theorem forwardedFailureReturned : ForwardedFailureReturned := by
             (fun x => Pending.release x.1 x.2) }
         have found : m₁.strand? s = some next := by
           rw [done, ReplaySteps.commit_strand]
-          exact ReplaySteps.found here (by exact ReplaySteps.foundId here) strands
+          have named := ReplaySteps.foundId here
+          exact ReplaySteps.found here (by exact named) strands
         have value : m₁.store.get? (st.reached q) = some (.owned v) := by
           rw [done]
           show n.store.get? _ = _
