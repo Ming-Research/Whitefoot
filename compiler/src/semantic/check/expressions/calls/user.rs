@@ -523,14 +523,7 @@ impl<'unit> Checker<'_, 'unit> {
                     .map(|access| access.place.clone()),
             ));
             if ordinal == 0 {
-                let taken = Places::join(
-                    argument
-                        .accesses
-                        .iter()
-                        .filter(|access| access.role == AccessRole::Selected)
-                        .map(|access| access.place.clone()),
-                );
-                self.note_update_take(&call, &taken, bindings)?;
+                self.note_update_take(&call, &argument.accesses, bindings)?;
             }
             let ordinal_index =
                 u32::try_from(ordinal).map_err(|_| SemanticCompilerFailure::CounterOverflow)?;

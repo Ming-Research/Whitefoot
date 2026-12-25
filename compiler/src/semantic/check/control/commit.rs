@@ -30,7 +30,9 @@ use super::super::super::places::{PlaceRoot, Places, ResolvedPlace};
 use super::super::expressions::{MutationTarget, ResolvedPlaceSet, WIN3_LINEAR_TARGET};
 use super::super::references::{InvalidationEvent, ReferenceValidity, RequiredReferent};
 use super::super::separations::{EventSite, Preservation};
-use super::super::{CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding};
+use super::super::{
+    AccessRole, CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, PlaceAccess,
+};
 use super::{ControlScope, StatementResult};
 
 /// [OP-12] the target of a commit whose direct-call right-hand side may read
@@ -151,11 +153,12 @@ impl<'unit> Checker<'_, 'unit> {
 
     /// Records, once the first argument of an update has taken the target,
     /// what that does to every reference while the later arguments are
-    /// evaluated [OP-12, REF-2]. `taken` is the place it was moved out of.
+    /// evaluated [OP-12, REF-2]. `accesses` are that argument's; the place it
+    /// selects is the one moved out of.
     pub(in crate::semantic::check) fn note_update_take(
         &mut self,
         call: &crate::NodePath,
-        taken: &Places,
+        accesses: &[PlaceAccess],
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<(), CheckStop> {
         let [target] = &self.body.commit_read_outs[..] else {
@@ -164,10 +167,16 @@ impl<'unit> Checker<'_, 'unit> {
         if !target.read_out || target.taken.is_some() || target.call.as_ref() != Some(call) {
             return Ok(());
         }
+        let taken = Places::join(
+            accesses
+                .iter()
+                .filter(|access| access.role == AccessRole::Selected)
+                .map(|access| access.place.clone()),
+        );
         let mut after = bindings.clone();
         self.types.invalidate_references_with_separation(
             &mut after,
-            taken,
+            &taken,
             &InvalidationEvent::TargetTaken,
             Some(EventSite {
                 path: call,
