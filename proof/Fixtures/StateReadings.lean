@@ -241,8 +241,8 @@ theorem misselected_not_types : ¬ TypesRead secondCaseSource secondCaseParams m
       have unmeasured : measured? secondCaseParams secondCaseSource (.node "place" ks) = none := by
         unfold measured?
         cases namedLast? (.node "place" ks) <;> rfl
-      obtain ⟨t, reached, _⟩ := types.parameter_place hf he hb hx unmeasured (of_decide_eq_true hr)
-      have none_reached : reachedTy (σ := elementless) (some ty) true [.index "*"] = none := by
+      obtain ⟨pageTy, _, t, reached, _⟩ := types.parameter_place hf he hb hx unmeasured (of_decide_eq_true hr)
+      have none_reached : reachedTy (σ := elementless) pageTy (some ty) true [.index "*"] = none := by
         show (elementless.referent ty).bind _ = none
         cases elementless.referent ty <;> rfl
       rw [none_reached] at reached
@@ -316,7 +316,7 @@ theorem reversed_not_reading (bound : List (String × Owned)) :
     subst hn'
     subst ht'
     obtain ⟨⟨pos, e⟩, hx, hr⟩ := List.any_eq_true.mp h₂
-    obtain ⟨rootTy, given, places⟩ := reading.places.places f hf
+    obtain ⟨rootTy, _, _, given, places⟩ := reading.places.places f hf
     have root := given.parameter he hb
     unfold elementStep? at hr
     split at hr
@@ -348,6 +348,8 @@ theorem reversed_not_reading (bound : List (String × Owned)) :
               exact (Option.some.inj reached).symm
             subst ht
             have bracketed : oneSubscript s = true := hr
+            have unpaged : pagedAt reversed valuesTy = false := by decide +kernel
+            rw [stepsSelect_cons (pageStep_unpaged unpaged s)] at steps
             have step := steps.1
             unfold StepSelects at step
             unfold oneSubscript at bracketed

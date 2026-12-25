@@ -77,19 +77,19 @@ theorem single_of {c : Ctx Ty} {a : AState Ty} {node : Node Ty} {e : Ev Ty}
   rw [last]
 
 /-- The store after all the accesses of a row. -/
-theorem final_snapshot (d : RowContext C P Ty) :
+theorem final_snapshot (d : RowDone C P Ty) :
     d.snapshot (RowEvent.accesses d.events).length = some d.store := by
   have facts := (rowPrefixCorrespondence C P Ty d).2.1 _ _ _ d.finalBoundary
   have final := facts.2.2.2.1
   rw [facts.2.1] at final
   exact final
 
-theorem first_snapshot (d : RowContext C P Ty) : d.snapshot 0 = some d.m.store :=
-  (RowPrefix.entry (r := d.st.reach) (start := Code.rowAt d.R.code d.f.point d.f.act)
-    (initial := d.m.store)).storeBefore
+theorem first_snapshot (d : RowDone C P Ty) : d.snapshot 0 = some d.m.store :=
+  (RowPrefix.entry (r := d.st.reach) (start := d.start)
+    (initial := d.m.store)).storeBefore (point := d.f.point)
 
 /-- The row of a node with no access leaves the store as it was. -/
-theorem quiet_row (d : RowContext C P Ty) (silent : nodeAccesses d.widths d.context d.input d.node.evs = []) :
+theorem quiet_row (d : RowDone C P Ty) (silent : nodeAccesses d.widths d.context d.input d.node.evs = []) :
     d.store = d.m.store := by
   have count : (RowEvent.accesses d.events).length = 0 := by
     rw [d.toRowRun.access_count, silent]
@@ -168,15 +168,15 @@ theorem _root_.Kernel.joinStepShares : JoinStepShares := by
 /-! ## The begin of an atomic statement -/
 
 /-- The row of a begin writes its statement's binding alone. -/
-theorem begin_roots (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
+theorem begin_roots (d : RowDone C P Ty) {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
     (only : d.node.evs = [.atomicBegin n p guard]) :
     ∀ r, r ≠ .binding d.f.act n → d.store.root? r = d.m.store.root? r := by
   intro r ne
-  have result := RowBinding.root_interval d (root := r) (first_snapshot d) (Nat.le_of_eq (Nat.zero_add _))
+  have result := RowBinding.root_interval d.toRowContext (root := r) (first_snapshot d) (Nat.le_of_eq (Nat.zero_add _))
     (fun y _ _ => by
       by_cases read : y.access.kind = .read
       · rw [y.advance.read_store read]
-      · obtain ⟨place, _⟩ := begin_write d only y read
+      · obtain ⟨place, _⟩ := begin_write d.toRowContext only y read
         rcases RowKept.edit_of_advance y.advance with same | ⟨_, edit, _⟩
         · rw [same]
         · rcases edit with same | ⟨v, put⟩
@@ -212,12 +212,12 @@ theorem begin_unheld (reach : R.Reached m) (run : RunningFrame R.code R.env m s 
 
 /-- On entry to a begin no valid reference depends on a key set in state
 (`atomicSelectors`) [PRE-1, WAIT-1]. -/
-theorem begin_stateless (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
+theorem begin_stateless (d : RowDone C P Ty) {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
     (only : d.node.evs = [.atomicBegin n p guard]) {h : Holder Ty} (mem : h ∈ d.input.holders)
     (valid : h.invalid = none) {held : Held} (root : d.m.store.root? (.binding d.f.act h.name) = some held) {q : Place}
     (hq : q ∈ held.selectors) (o : ObjId) : q.root ≠ .state o := by
   intro inState
-  have sources := stepRealizes_atomicSelectors d.toRowRun.stepRealized d.toRowRun.nodeAtRow
+  have sources := stepRealizes_atomicSelectors d.toRowWhole.stepRealized d.toRowWhole.nodeAtNode
   simp only [atomicSelectors, Bool.and_eq_true] at sources
   have begins : d.node.beginsAtomic = true := by simp [Node.beginsAtomic, only]
   have all := sources.1
@@ -229,7 +229,7 @@ theorem begin_stateless (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {gu
 
 /-- A begin keeps what each valid reference's key sets are known by: none lies
 in state, and only the statement's binding changes. -/
-theorem begin_keys (d : RowContext C P Ty) {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
+theorem begin_keys (d : RowDone C P Ty) {n : String} {p : RPlace Ty} {guard : List (RPlace Ty)}
     (only : d.node.evs = [.atomicBegin n p guard]) (binder : n ∈ d.b.atomicBinders) (user : machineName n = false)
     (wf : rangesWellFormed d.m.store = true) {G : TargetMap} {h : Holder Ty} (mem : h ∈ d.input.holders)
     (valid : h.invalid = none) (named : h.name ≠ n)
@@ -293,7 +293,7 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
   have only := single_of at'.formed last rfl
   have kind := ordinary_of reach at' fun callee i eq => by rw [last] at eq; cases eq
   have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' kind fun _ => holding
-  let d : RowContext C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' kind
+  let d : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' kind
   have only : d.node.evs = [.atomicBegin x p guard] := only
   have wf : rangesWellFormed (commit m1 e).store = true := by rw [show (commit m1 e).store = store from stored]; exact after.ranges
   have own := own_strand hfrom strands id
@@ -324,7 +324,7 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
     refine ⟨w, witness_moved (n := x) hw resolved suffix ranges ?_ ?_ roots (binder_untyped (d := d.toRowRun) binders store)
       (begin_unheld reach run hfr at'.point at'.body at'.atNode at'.state only member valid) ?_⟩
     · intro q hq o'
-      exact atomicSources_holder d.toRowRun.atomic_sources (by simp [Node.beginsAtomic, only]) member valid
+      exact atomicSources_holder d.toRowWhole.atomic_sources (by simp [Node.beginsAtomic, only]) member valid
         hw.1.1 hq o'
     · intro r hr
       exact rootTy_off_state R st.frames m.store store hr

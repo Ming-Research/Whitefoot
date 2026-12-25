@@ -130,7 +130,9 @@ def boundary (x : Site) (n : Nat) (s : Store) (acc : List RowEvent) : Bool :=
       | some ts => h.targets.any fun l =>
         let w : RowSelection T := { held := v, targets := ts, loc := l }
         selectedIn cells x.val s trace rt b act (rowEntryTargets entry b act j) h w &&
-          v.qualified cells s rt b h && l.knownTyped cells x.val s rt act && selectorRootsLive s v
+          v.qualified cells s rt b h && l.knownTyped cells x.val s rt act && selectorRootsLive s v &&
+          ts.all fun q => slotFilled cells s rt q ||
+            outsideAct act q && !(rowEntryTargets entry b act j).any (fun t => t.covers q && t != q)
       | none => false
     | none => false
   liveFit cells s b act [] a && entryTargetsFit cells s b act [] && opened && held
@@ -260,6 +262,12 @@ def selectsByRef : Row Pt :=
       | .ref q _ => .read q fun v => .write (b "x") v (.finish (.scopeExit [] [] (0, 2)))
       | _ => .outside "a reference binding that holds no reference"))
 
+/-- A reference to an element of a window, and a second event that reads
+through it. -/
+def readsSlot : Lowered :=
+  oneNode [("a", "Slots<u64>", .own), ("r", "u64", .ref), ("x", "u64", .own)] [window [u 1, u 2, u 3]]
+    [.formRef "r" (at_ "a" [.index "Slots<u64>" 1]), .init "x" (.leaf (bare (via "r")))]
+
 def severalEvents : List (String × Lowered) :=
   [("a range and its element",
       oneNode [("a", "Slots<u64>", .own), ("r", "Range<u64>", .ref), ("x", "u64", .own)] [window [u 1, u 2, u 3]]
@@ -268,6 +276,7 @@ def severalEvents : List (String × Lowered) :=
    ("a reference bound twice",
       oneNode [("p", "Pair", .own), ("r", "u64", .ref), ("x", "u64", .own)] [pair "p"]
         [.formRef "r" (at_ "p" [.field 0]), .formRef "r" (at_ "p" [.field 1]), .init "x" (.leaf (bare (via "r")))]),
+   ("a reference to a window's slot", readsSlot),
    ("a write through a new reference",
       oneNode [("p", "Pair", .own), ("r", "u64", .ref), ("x", "u64", .own)] [pair "p"]
         [.formRef "r" (at_ "p" [.field 1]), .assign (via "r") (.leaf (lit (u 9))), .init "x" (.leaf (bare (via "r")))]),
@@ -315,6 +324,67 @@ def shown (ps : List (String × Lowered)) (premise : Bool) (rows : Site → List
 -- in each program with several events, so the check above can fail.
 #eval expectEq "programs no change breaks" (severalEvents.filterMap fun (n, L) =>
     if (shown [(n, L)] false fun x => (changed x).map (·.2.2)).isEmpty then some n else none) []
+
+/-- What `boundary` says after the first `n` events of each row taken at
+`point`, in the store the row has there and in that store changed by
+`change`, given the row's activation; `state` gives the row its site. -/
+def changedStore (L : Lowered) (point : Pt) (n : Nat) (change : ActId → Store → Option Store)
+    (state : Site → Site := id) : List (Bool × Option Bool) :=
+  (((sitesOf L).filter (·.frame.point == point)).map state).filterMap fun x =>
+    (x.cutsOf x.row)[(nodeAccesses (keyWidths x.val) x.ctx x.input (x.node.evs.take n)).length]?.map fun (_, s, acc) =>
+      (x.boundary n s acc, (change x.frame.act s).map fun t => x.boundary n t acc)
+
+/-- The store with the window `a` cut to its first element: the slots after it
+are left without a value, as end takes leave them. -/
+def shortened (act : ActId) (s : Store) : Option Store := do
+  let a := Place.binding act "a"
+  let s ← s.put (a.below (Layout.slotPath 1)) none
+  let s ← s.put (a.below (Layout.slotPath 2)) none
+  guard (s.placeExists (a.below (Layout.slotPath 1)))
+  s.put (a.below [Layout.len]) (some (.owned (u 1)))
+
+-- The slot a valid reference selects still exists once it holds nothing
+-- [WIN-1]. A location that names its index asks for the index below the
+-- window's length already [OP-4].
+#eval expectEq "a window's slot emptied under a reference" (changedStore readsSlot (0, 1) 1 shortened)
+  [(true, some false)]
+
+/-- The site with each reference's location summarized to the window `a` and
+an unknown part of it, as a loop's header has it [REF-1]. -/
+def summarized (x : Site) : Site :=
+  { x with input := { x.input with
+      holders := x.input.holders.map fun h => { h with targets := [.cover (B "a") (2, h.name) [] false] } } }
+
+-- A summarized location names no index, so only the count of the slot among
+-- the filled ones tells the two stores apart.
+#eval expectEq "a window's slot emptied under a summarized reference"
+  (changedStore
+    (oneNode [("a", "Slots<u64>", .own), ("r", "u64", .ref), ("x", "u64", .own)]
+      [window [u 1, u 2, u 3], .formRef "r" (at_ "a" [.index "Slots<u64>" 1])] [.init "x" (.leaf (bare (via "r")))])
+    (0, 2) 0 shortened summarized)
+  [(true, some false)]
+
+-- After an exchange each of its places holds a value [OP-11].
+#eval expectEq "a place of an exchange emptied"
+  (((severalEvents.lookup "an exchange and a read").map fun L =>
+    changedStore L (0, 1) 1 fun act s => s.put ((Place.binding act "p").below [1]) none).getD [])
+  [(true, some false)]
+
+-- Within an atomic statement its state holds a value [SHARE-2].
+#eval expectEq "an open statement's state emptied"
+  (((severalEvents.lookup "a state written and read").map fun L =>
+    changedStore L (0, 2) 1 fun _ s =>
+      (s.roots.find? fun (r, _) => match r with | .state _ => true | _ => false).map fun (r, _) => s.setRoot r none).getD [])
+  [(true, some false)]
+
+-- After a self-tail call's arguments and before its scope exit, no boundary
+-- reads what a temporary holds; the target the parameter was passed is read
+-- [FN-10].
+#eval expectEq "a self-tail call's temporary and its parameter's target"
+  ([tempName "arg" 1, entryName "bytes"].map fun x =>
+    changedStore selfTransferRange.low (1, 1) 1 fun act s =>
+      some (s.setRoot (.binding act x) (some (.ref (Place.binding act "missing")))))
+  [[(true, some true)], [(true, some false)]]
 
 /-- The changes the premise accepts once the row has made the access changed,
 by program and node, and whether a place was changed. -/
