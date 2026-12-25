@@ -2,7 +2,7 @@ struct Store {
   users: ConcurrentHashMap<Box<u64>>;
 }
 
-fn call(store: &Shared<Store>, key: &[u8]) -> result: u64 reads(key), reads(store) waits {
+fn call(store: &Shared<Store>, key: &[u8]) -> result: u64 reads(store), reads(key) waits {
   doc "One key selects one entry of a state's map field twice, and the second selection replaces the value the reference names.";
   let seen = 0_u64;
   atomic s = &store^ {

@@ -12,7 +12,7 @@ use super::super::payloads::Disposition;
 use super::super::{Claim, Goal};
 use super::{answer_of, atom, bool_targets, entry_of, forms_of, holds, instructions, kept, point, return_point, with_sources_of};
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrProof, IrTerminator};
-use crate::semantic::kernel::state::facts::{Fact, Selected, relation_keys};
+use crate::semantic::kernel::state::facts::{ClauseName, Fact, Selected, relation_keys};
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State, SumOf};
@@ -274,7 +274,7 @@ fn assert_untranslated_fact_stops_judgment(kept: &KeptForm, state: &mut State<'_
     let mut clause = range_requirement(kept);
     clause.guards.push(Relation::Or(clause.conclusions.clone()));
     goal.assuming.push(Fact::Clause {
-        lexical: None,
+        name: ClauseName::Unnamed,
         clause,
         at: point(0, 0),
         roots: Vec::new(),
@@ -299,7 +299,7 @@ fn a_guarded_range_clause_holds_only_through_its_arm() {
     let at = return_point(&split.form);
     let (yes, no) = bool_targets(&split.form, None);
     let held = Fact::Clause {
-        lexical: None,
+        name: ClauseName::Unnamed,
         clause,
         at: point(0, 0),
         roots: Vec::new(),

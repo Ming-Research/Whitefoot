@@ -415,7 +415,7 @@ fn shapes_one_site_refuses_form_where_their_names_bind() {
 fn an_entry_former_around_a_place_and_around_its_root_form_one_read() {
     let clause = |written: &str| {
         let items = format!(
-            "fn grown(rows: &Slots<u8, 8>) -> r: unit writes(rows.next), writes(rows.len) contract {{\n  requires rows^.len < rows^.cap;\n  ensures {written} <= rows^.len;\n}} {{\n  place_back(window: rows, value: 0_u8);\n  return unit;\n}}\n"
+            "fn grown(rows: &Slots<u8, 8>) -> r: unit writes(rows.len), writes(rows.next) contract {{\n  requires rows^.len < rows^.cap;\n  ensures {written} <= rows^.len;\n}} {{\n  place_back(window: rows, value: 0_u8);\n  return unit;\n}}\n"
         );
         record_in(&items, written).new
     };
@@ -1415,6 +1415,8 @@ fn each_refusal_names_the_condition_it_fails() {
             | Refusal::NotAnInteger
             | Refusal::NotARelation
             | Refusal::BareTruth
+            | Refusal::RelationAsValue
+            | Refusal::TooManyNodes
             | Refusal::NoSuchStep
             | Refusal::UnboundRoot | Refusal::PendingSpawnResult => 1,
             Refusal::NoTwoVersions | Refusal::NotAVariant | Refusal::NotAnEqualityType => 2,

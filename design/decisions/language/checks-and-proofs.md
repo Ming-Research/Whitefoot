@@ -42,6 +42,10 @@ In the draft `spec/next/`, a certificate step that is inactive at a concrete ins
 One `proof_use` block holds at most 4096 entries, and one invariant's affine formation at most 4096 expression nodes, 4096 input terms and 4096 result terms.
 - rejected: an agent proposed a time or work budget, or no structural ceiling; the owner rejected it, because the specification must fix these ceilings on the source, apart from any machine's capacity, even though the number itself is arbitrary.
 
+### decision each-relation-has-a-node-ceiling
+In the draft `spec/next/`, a relation has at most 4096 expression nodes with its definitions written out, and each range end, guard and conclusion of a range clause is counted on its own.
+- rejected: an agent proposed no ceiling on a relation's size; the overseer rejected it for the owner, because a few dozen definitions that each double the last would make checking exponential, which decision checking-work-never-grows-exponentially excludes.
+
 ### decision bounded-range-facts
 Beside affine facts, requirements, postconditions, loop header invariants and struct type invariants may state bounded range facts over element reads, which a separate range judgment proves.
 - rejected: an agent proposed quantified invariants that the affine judgment instantiates at each element read and re-establishes at each write; the owner rejected it, because every element write would owe each such fact again, and the fact domain has no element-read terms to carry it.

@@ -3279,9 +3279,12 @@ impl<'unit> TypeContext<'unit> {
     /// told their row was wrong and left to derive both sides by hand. Both
     /// are in hand here, and so is the exact difference.
     ///
-    /// Each entry names exactly one path, every `reads` entry precedes every
-    /// `writes` entry [EFF-1], so the rendered row is one a declaration can
-    /// carry as written.
+    /// Each entry names exactly one path, and every `reads` entry precedes
+    /// every `writes` entry. Within a category the entries follow the order of
+    /// the parameters at their roots, and those of one parameter the byte
+    /// order of their paths. The draft's rules refuse a row in another order
+    /// [EFF-1] and the active ones admit any order within a category, so a
+    /// declaration can carry the rendered row as written under both.
     fn render_effect_row(
         &self,
         effects: &EffectRow,
@@ -3289,12 +3292,16 @@ impl<'unit> TypeContext<'unit> {
     ) -> Result<String, CheckStop> {
         let mut entries = Vec::with_capacity(effects.reads.len() + effects.writes.len());
         for (category, paths) in [("reads", &effects.reads), ("writes", &effects.writes)] {
+            let mut placed = Vec::with_capacity(paths.len());
             for path in paths {
-                entries.push(format!(
-                    "{category}({})",
-                    self.render_effect_path(path, signature)?
-                ));
+                let parameter = signature
+                    .parameters
+                    .iter()
+                    .position(|parameter| parameter.declaration == path.root);
+                placed.push((parameter, self.render_effect_path(path, signature)?));
             }
+            placed.sort();
+            entries.extend(placed.into_iter().map(|(_, path)| format!("{category}({path})")));
         }
         // [EFF-1] the row has two categories. Allocation carries no effect
         // entry [STOR-8], so an allocating boundary still writes `pure` where

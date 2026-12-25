@@ -352,10 +352,10 @@ fn a_counted_endpoint_is_any_value_under_the_draft_rules() {
         ("reads(b.len), reads(a)", bounds, "a^[b^.len].len", below, true),
         ("reads(a), reads(c[i].len)", bounds, "a^[c^[i].len].len", "", true),
         ("reads(d[i])", "  requires i < d^.len;\n", "d^[i]", "", true),
-        ("reads(d), reads(b.len)", "  requires b^.len < d^.len;\n", "d^[b^.len]", "", true),
+        ("reads(b.len), reads(d)", "  requires b^.len < d^.len;\n", "d^[b^.len]", "", true),
         ("reads(nodes), reads(b.len)", "  requires i < c^.len;\n", "nodes^[b^.len].count", "", false),
         ("reads(d[i])", "  requires i < c^.len;\n", "d^[i]", "", false),
-        ("reads(d), reads(b.len)", "  requires i < d^.len;\n", "d^[b^.len]", "", false),
+        ("reads(b.len), reads(d)", "  requires i < d^.len;\n", "d^[b^.len]", "", false),
         ("reads(a), reads(c[i].len)", "  requires i < c^.len;\n", "a^[c^[i].len].len", "", false),
         ("reads(b.len), reads(a), reads(c[i].len)", bounds, "a^[c^[i].len].len", below, false),
     ] {

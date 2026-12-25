@@ -288,6 +288,55 @@ fn a_state_holding_its_own_handle_has_the_drop_its_other_parts_give() {
     assert_eq!(resolver.droppable(4), Some(false));
 }
 
+/// [TYPE-12] a type that contains itself has each property its other parts
+/// give: a list through a cell has drop unless an element lacks it, and a
+/// struct with an array of itself has copy and equality with its other field.
+#[test]
+fn a_type_met_again_among_its_parts_adds_no_condition() {
+    let types = toy(vec![
+        // 2: enum { Cons(value: u8, next: 3), Nil }; 3: Box<2>.
+        Kind::Enum {
+            declared: declared(false, false),
+            variants: 2,
+            payloads: vec![U8, 3],
+        },
+        prelude(PreludeStruct::Box, vec![2], Capacity::Runtime),
+        // 4: the same list over a nodrop struct, 6, through its cell 5.
+        Kind::Enum {
+            declared: declared(false, false),
+            variants: 2,
+            payloads: vec![6, 5],
+        },
+        prelude(PreludeStruct::Box, vec![4], Capacity::Runtime),
+        Kind::Struct {
+            declared: declared(false, true),
+            fields: Vec::new(),
+        },
+        // 7: struct { value: u8; inner: 8 }; 8: Array<7, 0>.
+        Kind::Struct {
+            declared: declared(false, false),
+            fields: vec![U8, 8],
+        },
+        prelude(PreludeStruct::Array, vec![7], Capacity::Constant(Some(0))),
+        // 9: the same struct beside a list's cell, 3; 10: Array<9, 0>.
+        Kind::Struct {
+            declared: declared(false, false),
+            fields: vec![3, 10],
+        },
+        prelude(PreludeStruct::Array, vec![9], Capacity::Constant(Some(0))),
+    ]);
+    let resolver = Resolver {
+        table: &TABLE,
+        types: &types,
+    };
+    assert_eq!(resolver.droppable(2), Some(true));
+    assert_eq!(resolver.droppable(4), Some(false));
+    assert_eq!(resolver.copy(7), Some(true));
+    assert_eq!(resolver.equality(7), Some(true));
+    assert_eq!(resolver.copy(9), Some(false));
+    assert_eq!(resolver.equality(9), Some(false));
+}
+
 /// [CONST-2, TYPE-9] a const item over owned parts, and the places a
 /// cell's content takes.
 #[test]
