@@ -1,0 +1,18 @@
+struct Pair {
+  left: u64;
+  right: u64;
+}
+
+fn act(p: &Pair, q: &u64) -> result: unit writes(p.left), writes(q) contract {
+  ensures p^.right == entry(p)^.right;
+} {
+  set p^.left = 0_u64;
+  set q^ = 1_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let w = Pair(left: 5_u64, right: 9_u64);
+  act(p: &w, q: &w.right);
+  return std::process::exit_status(code: 0_u8);
+}

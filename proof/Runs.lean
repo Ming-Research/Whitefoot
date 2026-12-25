@@ -1915,7 +1915,7 @@ records the monitor's own output, so it changes only where the fragment's
 cases, the model's rules or the step limit `budget` do; the problem the check
 reports then gives the new totals. -/
 def fragmentMonitorTotals : List Nat :=
-  [91, 10000541, 9999993, 260, 635, 62, 0, 5, 232, 170, 5841, 0, 44, 440, 0, 0, 147, 0, 0, 0, 170, 114, 0, 10]
+  [91, 10000541, 9999993, 260, 635, 62, 0, 5, 232, 170, 5841, 0, 44, 440, 0, 0, 147, 0, 0, 0, 170, 114, 0, 0]
 
 def main : IO UInt32 := do
   let manifest ← IO.FS.readFile "../tests/conformance/manifest.jsonl"
