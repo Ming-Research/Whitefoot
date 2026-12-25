@@ -519,7 +519,7 @@ theorem step_kept (reach : R.Reached m) (run : R.AgreedRun m) (old : CallerFit R
             ⟨mem, hfr, hmode, shape.redirect, hp, rf,
               fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
           exact control_kept reach run old ⟨reach, run.agree, hs, step, run.share, run, after.2.2.2.2⟩ running hfr res S hss
-    · obtain ⟨st', strands, id, _, _, _, frames⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
+    · obtain ⟨st', strands, id, _, _, _, frames, _⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
       refine still strands id (fun y hy far root x t typed => ?_) fun own => ?_
       · exact joining_outer reach hend hs hcomp hexh hp hmode hfr hjoin hss
           (.inr ⟨_, x, rfl, StackOrder.callerAct_of_typed reach typed⟩) hy far root.symm
