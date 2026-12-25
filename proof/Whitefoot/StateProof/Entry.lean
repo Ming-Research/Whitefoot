@@ -1936,8 +1936,8 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
       cases hel
     | some el =>
       rw [he] at hel
-      have hall : (es.all fun q' => q.covers q' &&
-          (((entryRoots σ sig).rangeSource (referentName x) "").relative (some q) (some (.range q es ks)) q').isSome) =
+      have hall : (es.all fun q' => b.covers q' &&
+          (((entryRoots σ sig).rangeSource (referentName x) "").relative (some b.toPlace) (some (.range b es ks)) q').isSome) =
             true := by
         rw [List.all_eq_true]
         intro q' hq'

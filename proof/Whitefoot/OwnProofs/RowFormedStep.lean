@@ -157,7 +157,7 @@ theorem placed_places {t : Ty} {sel : Sel} (h : RowEdit.selectionPlaced tc s rt 
 the activation together. -/
 theorem all_outside {t : Ty} {sel : Sel} {act : ActId} (h : RowEdit.selectionPlaced tc s rt t sel = true)
     {q : Place} (hq : q ∈ sel.places) (out : outsideAct act q = true) :
-    (sel.places.all (outsideAct act) && sel.base?.all (outsideAct act)) = true := by
+    (sel.places.all (outsideAct act) && sel.base?.all (fun b => outsideAct act b.toPlace)) = true := by
   have same : ∀ y : Place, y.root = q.root → outsideAct act y = true := by
     intro y hy
     unfold outsideAct at out ⊢
@@ -176,7 +176,7 @@ theorem all_outside {t : Ty} {sel : Sel} {act : ActId} (h : RowEdit.selectionPla
       rw [ok.1 y hy]
       rfl
     have hq' : q ∈ es := hq
-    simp only [Sel.places, Sel.base?, Option.all_some, Bool.and_eq_true, List.all_eq_true]
+    simp only [Sel.places, Sel.base?, Bool.and_eq_true, List.all_eq_true]
     exact ⟨fun y hy => same y ((root y hy).trans (root q hq').symm), same base (root q hq').symm⟩
 
 end Selections
@@ -184,24 +184,6 @@ end Selections
 section Row
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
-
-/-! ## A node with a formation begins no statement -/
-
-theorem begins_none (d : RowRun C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) {name : String}
-    (bound : name ∈ e.boundRefs) : d.node.beginsAtomic = false := by
-  cases h : d.node.beginsAtomic with
-  | false => rfl
-  | true =>
-    exfalso
-    unfold Node.beginsAtomic at h
-    obtain ⟨e', he', hm⟩ := List.any_eq_true.mp h
-    cases e' with
-    | atomicBegin x p g =>
-      have only := d.atomic_only he'
-      rw [only] at he
-      rw [List.mem_singleton.mp he] at bound
-      simp [Ev.boundRefs] at bound
-    | _ => simp at hm
 
 theorem waiting_none (d : RowRun C P Ty) (noBegin : d.node.beginsAtomic = false) :
     d.ctl.waitingBinder d.node = none := by
@@ -344,7 +326,7 @@ theorem before_of (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} 
     {prior : List RowEvent} {name : String} (split : d.node.evs = pre ++ e :: post)
     (cut : d.boundary pre s prior) (bound : name ∈ e.boundRefs) (shaped : BoundaryShaped d pre s) :
     Before d pre s :=
-  before_at split cut (begins_none d.toRowRun (by simp [split]) bound) shaped
+  before_at split cut (RowShares.begins_none d.toRowRun (by simp [split]) bound) shaped
 
 section Before
 
@@ -585,7 +567,7 @@ theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
     simp [slotRootTyped, sameRoot.trans eq] at slot'
   have holder : ∀ g ∈ (d.captures pre).input.holders, g.invalid = none →
       ∃ w t x, RowSelected d.toRowRun g s prior w ∧
-        ((w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true →
+        ((w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
           heldFits d.R.tc s (boundarySelectionHoles d pre g.name) d.b g.name w.held = true) ∧
         d.b.decl? g.name = some (t, .ref) ∧ w.held.sel? = some x ∧
         RowEdit.selectionPlaced d.R.tc s (d.R.rootTy d.st.frames s) t x = true ∧
@@ -604,7 +586,7 @@ theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
       ∃ w t, RowSelected d.toRowRun g s prior w ∧ w.targets = x0.places ∧ w.held.sel? = some x0 ∧
         d.b.decl? g.name = some (t, .ref) ∧
         RowEdit.selectionPlaced d.R.tc s (d.R.rootTy d.st.frames s) t x0 = true ∧
-        ((x0.places.all (outsideAct d.f.act) && x0.base?.all (outsideAct d.f.act)) = true →
+        ((x0.places.all (outsideAct d.f.act) && x0.base?.all (fun b => outsideAct d.f.act b.toPlace)) = true →
           heldFits d.R.tc s (rowEntryTargets d.m.store d.b d.f.act d.j) d.b g.name w.held = true) := by
     intro g gm valid hx0
     obtain ⟨w, t, x, chosen, fits, hd, hs, ty, hx⟩ := holder g gm valid
@@ -625,6 +607,11 @@ theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
     rw [root] at hx0
     have eq : ts = x0.places := Option.some.inj (targets.symm.trans (held_parts (held := held) hx0).1)
     exact each z (by rw [eq]; exact hz) qual
+  -- the length of selected entries, wherever it is
+  have there {K : List Place} (len : RowEdit.lengthPlace d.R.tc s (d.R.rootTy d.st.frames s) q = true) :
+      FormedFit.Good d.R.tc s (d.R.rootTy d.st.frames s) K q := by
+    obtain ⟨_, _, _, _, _, _, value⟩ := lengthPlace_iff.mp len
+    exact .of_length law len (value_exists F.roots value)
   cases out : outsideAct d.f.act q with
   | false =>
     obtain ⟨n, hroot⟩ : ∃ n, q.root = .binding d.f.act n := by
@@ -692,8 +679,8 @@ theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
         have inside : outsideAct d.f.act z = false := by simp [outsideAct, hr]
         exact ⟨live, .of_both (.inr (filled g gm valid hx z hz (.inl inside)))
           fun v' => ⟨List.all_eq_true.mp chosen.existsAt z hz', ex v'⟩⟩
-    have fin := walk law again ss x0 fold part begin0 q hq hroot
-    exact ⟨(FormedFit.good_at fin.2 tq).1, fun h => by cases h⟩
+    have good := (walk law again ss x0 fold part (fun z hz hr => .inl (begin0 z hz hr)) q hq hroot).elim (·.2) there
+    exact ⟨(FormedFit.good_at good tq).1, fun h => by cases h⟩
   | true =>
     have begin0 : ∀ z ∈ x0.places, z.root = q.root → True ∧
         FormedFit.Good d.R.tc s (d.R.rootTy d.st.frames s) (rowEntryTargets d.m.store d.b d.f.act d.j) z := by
@@ -758,8 +745,9 @@ theorem selected_good (d : RowContext C P Ty) {pre post : List (Ev Ty)}
             rw [ov_covers_refl] at none
             cases none
           · exact both
-    have fin := walk (R := True) law (fun _ => restart_outside F q.root) ss x0 fold part begin0 q hq rfl
-    exact ⟨(FormedFit.good_at fin.2 tq).1, fun _ => (FormedFit.good_at fin.2 tq).2⟩
+    have good := (walk (R := True) law (fun _ => restart_outside F q.root) ss x0 fold part
+      (fun z hz hr => .inl (begin0 z hz hr)) q hq rfl).elim (·.2) there
+    exact ⟨(FormedFit.good_at good tq).1, fun _ => (FormedFit.good_at good tq).2⟩
 
 /-! ## The store before the record -/
 

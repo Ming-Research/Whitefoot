@@ -288,7 +288,7 @@ private def isolate : Option (List Bool) := do
   let here := Root.binding f.act "w"
   let q : Place := ⟨.state o, []⟩
   let other : Place := ⟨.state (o.1, o.2 + 1), []⟩
-  let e := m.store.setRoot incoming (some (.range q []))
+  let e := m.store.setRoot incoming (some (.range q.run []))
   let u := m.store.setRoot here (some (.ref other))
   let v := m.store.setRoot (.binding (f.act.1, f.act.2 + 1) "w") (some (.ref q))
   let noRow := { c with body := { c.body with row := [] } }
@@ -329,8 +329,8 @@ private def rangeOrigins : List Bool :=
   let other : Place := ⟨.state ([2], 0), []⟩
   let ranges := fun (p r : Held) => ({ roots := [
     (.binding act (entryName "p"), p), (.binding act (entryName "r"), r)] } : Store)
-  let saved := ranges (.range first []) (.range base [base.below [0], last.below [1]])
-  let empty := ranges (.range base []) (.range base [])
+  let saved := ranges (.range first.run []) (.range base.run [base.below [0], last.below [1]])
+  let empty := ranges (.range base.run []) (.range base.run [])
   let bind := fun (s : Store) (x : String) (q : Place) =>
     s.setRoot (.binding act x) (some (.ref q))
   let check := fun (s : Store) (res : RowResult Pt) =>
@@ -359,7 +359,7 @@ private def holderOrigins : Option (List Bool) := do
   let (st, _) ← rootFrame m
   let (c, a, node) ← nodeAt? cells l.prog l.pr 1 0
   let ctx := { c with body := { c.body with row := [] } }
-  let entry := m.store.setRoot (.binding f.act "r") (some (.range ⟨.state o, []⟩ []))
+  let entry := m.store.setRoot (.binding f.act "r") (some (.range ⟨⟨.state o, []⟩, false⟩ []))
   let unpassed := entry.setRoot (.binding f.act (entryName "p")) none
   let input := fun (invalid : Option String) =>
     { a with holders := [{ name := "p", targets := [], invalid := some "ended" },

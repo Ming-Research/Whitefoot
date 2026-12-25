@@ -77,6 +77,11 @@ theorem count (rel : OperandRelation R) (k l : Held → Row P) (hk : ∀ h, R (k
   simp only [withCount]
   split <;> first | exact hk _ | exact rel.outside _
 
+theorem entriesLength (rel : OperandRelation R) (k l : Place → List Place → Row P) (hk : ∀ q ks, R (k q ks) (l q ks))
+    (h : Held) : R (withEntriesLength k h) (withEntriesLength l h) := by
+  simp only [withEntriesLength]
+  split <;> first | exact hk _ _ | exact rel.outside _
+
 /-- An atom may use a place or a run, and a step of the place may use an
 atom. Each call decreases the same fuel. -/
 theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act : ActId)
@@ -107,12 +112,19 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
       · exact place _ _ _ fun q => rel.consume q false hk
       · rename_i p _
         cases runBorrow? p with
-        | none => exact place _ _ _ fun q => hk (.ref q)
+        | none =>
+          dsimp only
+          split
+          · split
+            · exact place _ _ _ fun q => rel.read _ (rel.entriesLength _ _ fun q ks => hk (.ref q ks))
+            · exact rel.outside _
+          · exact place _ _ _ fun q => hk (.ref q)
         | some r => exact runOf _ _ _ hk
       · repeat' first
           | exact rel.outside _
           | exact place _ _ _ fun q => rel.read _ hk
           | exact place _ _ _ fun q => rel.read _ (rel.count _ _ hk)
+          | exact place _ _ _ fun q => rel.read _ (rel.entriesLength _ _ fun _ _ => rel.read _ hk)
           | exact place _ _ _ fun _ => hk _
           | exact runOf _ _ _ (rel.count _ _ hk)
           | split
