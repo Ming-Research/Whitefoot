@@ -22,3 +22,8 @@ Measured:
   unbuilt. `lake --no-build exe coverage`, which does not import it, passes.
 - The record of kept sources held `A` and `D` only. `Coverage`, built by the
   first stage before the build stage began, was counted as unfinished.
+
+The same model with the changed scripts, run 51761729551 (commit 28a505552):
+the build was stopped at 60 s, no later stage started, the check took 75 s and
+ended naming `B.lean` as the module being elaborated and the four stages that
+did not run. The record held `A`, `Coverage` and `D`.
