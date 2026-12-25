@@ -249,12 +249,14 @@ theorem condition_takes {P : SourcePt} (row : AtRow R src env m prior s f st0 st
     cases left : mkEdge fn P [] 0 first (acts ++ [.branch v true yes]) none [] with
     | cons e es =>
       refine OnEdge.before (onEdge_of_made (fn := fn) (acts := acts ++ [.branch v true yes])
-        (fun e mem => row.listed e ?_) (by rw [left]; exact List.cons_ne_nil _ _)
+        (pt := P) (established := []) (k := 0) (target := first) (owns := []) (fun e mem => row.listed e ?_)
+        (by rw [left]; exact List.cons_ne_nil _ _)
         (plain_append (expr_rootless gives).plain (plain_cons rfl plain_nil)))
       rw [edges]
       exact List.mem_append_left _ mem
     | nil =>
       refine OnEdge.before (onEdge_of_made (fn := fn) (acts := acts ++ [.branch v false no])
+        (pt := P) (established := []) (k := 1) (target := if blocks ≥ 2 then other else next) (owns := [])
         (fun e mem => row.listed e ?_) (fun none_ => row.some_ ?_)
         (plain_append (expr_rootless gives).plain (plain_cons rfl plain_nil)))
       · rw [edges]
