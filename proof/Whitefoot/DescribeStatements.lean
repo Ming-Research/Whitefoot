@@ -189,6 +189,45 @@ def VersionsFollowStore {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ
     (derives : State σ → Obligation → Bool) (p : P) (a : ArrivalAt σ) (inputs : SValuation → Prop) : Prop :=
   ∀ st, stateAt c derives p = some st → ∀ v, inputs v → CoversUnder σ st a v → versionsFollow σ st v a = true
 
+/-! ## What a statement's row leaves for a later one of its rows -/
+
+/-- The hidden slots of an activation that hold, at a point, a value an earlier
+row of the statement there left for a later one, each with the name the
+statement's edges gave the value: the result of a call or an object, which the
+row at the point takes first; the value a return or a passed-on failure
+returns, from the row that knows it to the one that ends the activation, by the
+name its end gives (`SrcCode.exits`); and the values of a result list whose
+expressions have a row each, those before the point's. No state has such a slot
+as a root, so covering an arrival says nothing of one. -/
+def hiddenSlots {σ : StateSetting} (prm : RowParams) (src : Source) (c : SrcCode σ) (row : Row SourcePt)
+    (pt : SourcePt) (act : ActId) : List (String × String) :=
+  let result := match row with
+    | .consume p _ _ => if p = Place.binding act "%result" then [("%result", s!"{pt.pos}.0 result")] else []
+    | _ => []
+  let returned :=
+    if [4, 9, 12, 13, 14].contains pt.phase then
+      (c.exits.filter fun x => x.point.fn == pt.fn && x.point.pos == pt.pos).map fun x => ("%ret", x.value)
+    else []
+  let listed := match (src.fn? pt.fn).bind fun f => (stmtAt f.body pt.pos).map fun s => (f, s.stmt) with
+    | some (f, s) =>
+      if s.prod == "return_stmt" then
+        let names := listedValues prm src pt.pos (scopeAt f pt.pos) (s.kids.filter (·.prod == "expr"))
+        let made := if pt.phase = 17 then names.length else (pt.phase - 20) / 2
+        (names.take made).zipIdx.map fun (x, i) => (s!"%list{i}", x)
+      else []
+    | none => []
+  result ++ returned ++ listed
+
+/-- Whether each of these slots of an activation that holds something holds the
+content of its name. -/
+def slotsAgree (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ) (act : ActId)
+    (slots : List (String × String)) : Bool :=
+  let memo := evalAll σ v st
+  slots.all fun (slot, x) =>
+    match a.store.get? (Place.binding act slot) with
+    | none => true
+    | some h => sameHeld (some h) (contentIn memo (st.canon x))
+
 /-! ## A site of an operation that is undefined -/
 
 /-- The elements of the run of elements a path starts in, where it starts in
@@ -331,6 +370,16 @@ def Standing (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine
     (a = a0 ∨ ∃ f, f.act = act ∧ SPt.of f.point = p ∧ a = R.reading src m prior s f ∧ a.took = a0.took ∧
       Settles (R.symbolic src) (R.derives src) p inputs a0 a)
 
+/-- Under every valuation a run admits at a frame's point, the hidden slots a
+later row of the statement takes hold the contents of their names
+(`hiddenSlots`). -/
+def SlotsHold (src : SourceProgram) (f : Frame SourcePt) (a : ArrivalAt (R.setting src))
+    (inputs : SValuation → Prop) : Prop :=
+  ∀ st, R.stateAt src (SPt.of f.point) = some st → ∀ v, inputs v → CoversUnder (R.setting src) st a v →
+    slotsAgree (R.setting src) st v a f.act
+      (hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
+        f.act) = true
+
 /-- An object of the execution was made by the row at a point: before the
 step it was not, after it it is, and the strand that stepped executed that
 row. -/
@@ -358,13 +407,15 @@ def ObjectStatesHold (src : SourceProgram) (env : Env) (ms : List (Machine Sourc
 
 /-- What the induction carries at an execution's newest machine: each strand
 that executes a row next is at the arrival of a symbolic run that reads the
-execution, whose versions follow the store, and the unheld objects' states satisfy their invariants. -/
+execution, whose versions follow the store and whose hidden slots hold what the
+run names, and the unheld objects' states satisfy their invariants. -/
 def Described (src : SourceProgram) (env : Env) : List (Machine SourcePt) → Prop
   | [] => True
   | m :: prior =>
     (∀ s f, Ready m s f → ∃ inputs,
       R.Traced src s f.act (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
-      VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs) ∧
+      VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+      R.SlotsHold src f (R.reading src m prior s f) inputs) ∧
     R.ObjectStatesHold src env (m :: prior)
 
 /-- The execution so far is described at every machine of it. -/
@@ -381,14 +432,15 @@ def OnTheWay (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine
     ∃ last to_, R.Way src q b after (SPt.of f.point) last to_ ∧
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f)
 
-/-- A frame's arrival is reached from a run of its activation at `start`, and
-the versions there follow the store. -/
+/-- A frame's arrival is reached from a run of its activation at `start`, the
+versions there follow the store, and the hidden slots hold what the run names. -/
 def ReachedFrom (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
     (f : Frame SourcePt) (start : SPt) : Prop :=
   ∃ a0 from0 last to_, R.Traced src s f.act (m :: prior) start a0 from0 ∧
     R.Way src start a0 from0 (SPt.of f.point) last to_ ∧
     Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f) ∧
-    VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) to_
+    VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) to_ ∧
+    R.SlotsHold src f (R.reading src m prior s f) to_
 
 /-- The activation of a frame, whose row returns `rs`, is at an end of the
 symbolic code that names the value it returns. -/
@@ -462,7 +514,8 @@ def AcceptedCodeFormed : Prop :=
 
 - `others`: a step that leaves a ready strand's record as it was leaves what
   the state at its point reads as it was, the condition of `SymRun.others`,
-  and the versions still follow the store.
+  the versions still follow the store, and the hidden slots still hold what
+  the run names.
 - `waits`: so do the steps while a strand waits at the guard of an atomic
   statement, since the machine at which its row began.
 - `apart`: no root of a state reads under the state of an object that a
@@ -481,7 +534,9 @@ structure OthersKeep (R : Reader) (src : SourceProgram) (env : Env) (m : Machine
           (R.reading src m prior s f) ∧
         (R.reading src m prior s f).took = (R.reading src m0 before s f).took ∧
         (VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m0 before s f) inputs →
-          VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs)
+          VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs) ∧
+        (R.SlotsHold src f (R.reading src m0 before s f) inputs →
+          R.SlotsHold src f (R.reading src m prior s f) inputs)
   waits : ∀ m0 before, (m0 :: before) <:+ prior → ∀ s f o header seen next st callers,
     Ready m0 s f → m.strand? s = some st → st.pending = [] → st.mode = .atomic o header seen next →
     st.frames = f :: callers → (∀ n later, (n :: later) <:+ (m :: prior) → before.length < later.length →

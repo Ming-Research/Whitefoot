@@ -152,6 +152,20 @@ and nothing else.
 `DescribedKind` also takes `RaceFreeRuns`, which the composition of SAFE-3
 derives (`ChapterTwelveRaceFree`).
 
+**The hidden slots.** A row leaves what a later row of its statement takes in
+a slot that no state has as a root: a call's result, the value a return
+returns while its bindings end, the values of a result list. `SlotsHold`
+(`DescribeStatements.lean`) says that each holds the content of its name, the
+description of a machine carries it, and these statements give it.
+
+| Where | In | Owner |
+| --- | --- | --- |
+| after a row whose point makes no call | `RowTakesActs`, `arrives` | #2000 |
+| at a function's entry, where there is none | `EntriesAndReturns`, `enters` | #1992 |
+| after a call that ran a body, and a started call that was joined | `EntriesAndReturns`, `returns` | #1994 |
+| after a call one row carries out | `EntriesAndReturns`, `returns` | #1995 |
+| across the steps of other strands and of the host | `OthersAndAtomic`, `others` | #2021 |
+
 **Two premises cannot be given one after the other.** No field of the four
 chapters names `ordered` or `noMember`, but what gives a field may.
 
