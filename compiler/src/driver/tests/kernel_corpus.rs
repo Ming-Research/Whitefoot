@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use super::conformance_walk::{cases_in, check_case, conformance_cases, over_cases};
+use super::shortcut_study::compare_permissions;
 use crate::semantic::RelationPlace;
 use crate::semantic::kernel::certificate::{Outcome as Certified, form};
 use crate::semantic::kernel::certificate::recording::{NotPosed, Records as CertificateRecords, Recording as Certificates};
@@ -66,7 +67,7 @@ fn case_records(path: &Path) -> CaseRecords {
     let (states, kept) = states.finish();
     // Judged once every recording has finished, so that forming the kept
     // forms' states again records nothing.
-    let redundancy = judge_forms(&kept, &relations, 2).map_err(|failure| failure.0);
+    let redundancy = judge_forms(&kept, 2).map_err(|failure| failure.0);
     CaseRecords {
         case: path.to_path_buf(),
         refusal,
@@ -264,15 +265,19 @@ fn answers_to(slot: &Slot) -> Option<Vec<&Answer>> {
                 .collect(),
         ),
         Slot::Inputs(inputs) => Some(inputs.iter().map(|(_, answer)| answer).collect()),
-        Slot::Unanswered | Slot::Other | Slot::Certified | Slot::Unowed => None,
+        Slot::Unanswered | Slot::Condition(_) | Slot::Certified | Slot::Unowed => None,
     }
 }
 
 /// The new checker's outcome for one record: proved by every answer, at a
 /// point whose state is not known to be contradictory, or not. `None` for a
-/// record it did not answer. [`contradiction_unasked`] names the functions
+/// record it did not answer. A condition [OP-5] it admits is as one proved.
+/// [`contradiction_unasked`] names the functions
 /// where a comparison needs the question put.
 fn proved_by_the_new(slot: &Slot) -> Option<bool> {
+    if let Slot::Condition(decided) = slot {
+        return Some(decided.is_none());
+    }
     answers_to(slot).map(|answers| {
         !answers.is_empty()
             && answers
@@ -860,7 +865,7 @@ fn verdict_words(verdict: &Result<Certified, NotPosed>) -> String {
                 Outcome::Open { .. } | Outcome::Proved => "unproved",
             }
         ),
-        Ok(Certified::Unsupported(why)) => format!("not judged: {why}"),
+        Ok(Certified::Unsupported { stage, why }) => format!("not judged {}: {why}", stage.words()),
         Err(NotPosed::Retired(retired)) => format!("not posed: the draft grammar refuses a {retired:?} step"),
     }
 }
@@ -918,7 +923,7 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
             for row in &sources.certificates {
                 reached.insert(row.node.clone());
                 let words = verdict_words(&row.verdict);
-                let decided = row.verdict.as_ref().ok().filter(|verdict| !matches!(verdict, Certified::Unsupported(_)));
+                let decided = row.verdict.as_ref().ok().filter(|verdict| !matches!(verdict, Certified::Unsupported { .. }));
                 if let Some(verdict) = decided {
                     verdicts.push(verdict.clone());
                 }
@@ -1030,7 +1035,7 @@ fn the_sources_answer_every_record_of_the_corpus() {
                             })
                             .collect(),
                         Slot::Inputs(inputs) => inputs.iter().map(|(_, answer)| answer).collect(),
-                        Slot::Unanswered | Slot::Other | Slot::Certified | Slot::Unowed => Vec::new(),
+                        Slot::Unanswered | Slot::Condition(_) | Slot::Certified | Slot::Unowed => Vec::new(),
                     };
                     for answer in answers {
                         let outcome = if answer.contradictory == Some(true) {
@@ -1302,7 +1307,16 @@ fn no_permission_the_old_checker_grants_is_refused_by_the_new() {
             }
         }
     }
-    eprintln!("the old and the new permission: {counts:?}");
+    let mut listed = Vec::new();
+    for case in corpus() {
+        let compared = compare_permissions(&case.permissions);
+        for (key, count) in compared.counts.into_iter().filter(|(key, _)| key.starts_with("runs")) {
+            *counts.entry(key).or_default() += count;
+        }
+        let differing = compared.lines.into_iter().filter(|line| !line.starts_with("loop: active refused, new refused"));
+        listed.extend(differing.map(|line| format!("{}\t{line}", case_name(case))));
+    }
+    eprintln!("the old and the new permission: {counts:?}\n{}", listed.join("\n"));
     assert!(
         refused.is_empty(),
         "{} permissions the active checker grants are refused by the new one with no ledger pair:\n{}",
@@ -1493,6 +1507,7 @@ const ACCUMULATING: &[(&str, &str)] = &[
     ("par2-neg-indexed-field-sibling-read.wf", "+wrap"),
     ("par2-neg-indexed-copied-cell-twice.wf", "+wrap"),
     ("par2-neg-indexed-contribution-read.wf", "+wrap"),
+    ("par2-neg-indexed-copied-cell-root-read.wf", "+wrap"),
 ];
 
 /// The cases whose loop leaves two iterations' accesses overlapping: a cell
@@ -1502,7 +1517,6 @@ const NOT_ACCUMULATING: &[&str] = &[
     "par2-neg-indexed-temporary-index-write.wf",
     "par2-neg-signed-saturating.wf",
     "par2-neg-indexed-mark-subscript-read.wf",
-    "par2-neg-indexed-copied-cell-root-read.wf",
     "par2-neg-indexed-copied-cell-wrong-cell.wf",
 ];
 

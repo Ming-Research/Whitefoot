@@ -32,6 +32,36 @@ fn peek(counter: &u64) -> result: u64 pure {
 }
 ```
 
+## 取一段的引用，行里要写读了段的长度
+
+`&s^[i]` 要把这一段的长度记进引用，所以读了 `s[i].len`；`&s^.all` 读了 `s.len`。行里已经有 `writes(s[i])` 的，不用再写这个读。直接读写元素 `s^[i][j]` 不取引用，不读长度。
+
+能过：
+
+```whitefoot
+fn ignore(run: &[u64]) -> result: unit pure {
+  return unit;
+}
+
+fn touch(s: &Segments<u64>) -> result: unit reads(s.len) {
+  ignore(run: &s^.all);
+  return unit;
+}
+```
+
+被拒：取了引用，行里却写 `pure`。
+
+```whitefoot reject EFF-2
+fn ignore(run: &[u64]) -> result: unit pure {
+  return unit;
+}
+
+fn touch(s: &Segments<u64>) -> result: unit pure {
+  ignore(run: &s^.all);
+  return unit;
+}
+```
+
 ## 行里先写全部的读，再写全部的写，一条不能被另一条盖住
 
 `writes(p.x)` 已经包括对 `p.x` 的读，旁边再写 `reads(p.x)` 就是把一件事说两遍。同一件事只有一种写法，所以被盖住的条目要删掉。
@@ -208,7 +238,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 ## 契约里读到的地方，也算这个参数读了一次
 
-`requires` 和 `ensures` 是擦掉的证明，不进行里，但比较实参时，契约读到的地方照样算一次读，要和别的实参的写错开。`swap` 不受这一条限制。
+`requires` 和 `ensures` 是擦掉的证明，不进行里，但比较实参时，契约读到的地方照样算一次读，要和别的实参的写错开。`swap` 不受这一条限制。范围引用参数的 `len` 在取引用时就定了，谁写都不会变，所以契约读它不算这样的读。
 
 能过：
 
@@ -254,6 +284,94 @@ fn caller() -> result: unit pure {
   let first = Pair(marker: 0_u64, value: 0_u64);
   let second = Pair(marker: 0_u64, value: 0_u64);
   helper(frame: &first, other: &first);
+  return unit;
+}
+```
+
+## 把两个引用参数传下去时，对方契约读到的地方要写进自己的边界
+
+函数体把自己的两个引用参数当作不重叠，是因为调用者比过它们；调用者只比效果行和契约里写到的地方。所以被调函数的契约读了一个参数下面的某处、又要写另一个参数时，那一处要写进自己的效果行或契约。补上被调函数的那条契约就行。范围引用参数的 `len` 不算这样的读（见上一条），不用写。
+
+能过：
+
+```whitefoot
+fn note(p: &u64, q: &u64) -> result: unit writes(q) contract {
+  requires p^ <= 9_u64;
+} {
+  set q^ = 10_u64;
+  return unit;
+}
+
+fn outer(p: &u64, q: &u64) -> result: unit writes(q) contract {
+  requires p^ <= 9_u64;
+} {
+  note(p: p, q: q);
+  return unit;
+}
+```
+
+被拒：`outer` 没有提到 `p`，它的调用者可以把同一处传给 `p` 和 `q`，`note` 写完 `q` 以后，还以为 `p^` 不超过 9。
+
+```whitefoot reject EFF-5
+fn note(p: &u64, q: &u64) -> result: unit writes(q) contract {
+  requires p^ <= 9_u64;
+} {
+  set q^ = 10_u64;
+  return unit;
+}
+
+fn outer(p: &u64, q: &u64) -> result: unit writes(q) {
+  note(p: p, q: q);
+  return unit;
+}
+```
+
+## 当作函数实参的函数，契约只能谈形式签名写到的地方
+
+经函数参数调用时，只按形式签名的效果行和契约比较实参。实际函数的契约可以更强，但它读到的每个地方，形式签名都要写到：在形式签名里补上那条契约，或从实际函数里去掉。
+
+能过：
+
+```whitefoot
+fn bump(p: &u64, r: &u64) -> result: unit writes(p) contract {
+  requires r^ <= 18446744073709551615_u64;
+} {
+  set p^ = 9_u64;
+  return unit;
+}
+
+fn apply<fn act(p: &u64, r: &u64) -> result: unit writes(p) contract {
+  requires r^ <= 18446744073709551615_u64;
+}>(x: &u64) -> result: unit writes(x) {
+  let bound = 2_u64;
+  act(p: x, r: &bound);
+  return unit;
+}
+
+fn use_it(x: &u64) -> result: unit writes(x) {
+  apply::<fn bump>(x: x);
+  return unit;
+}
+```
+
+被拒：形式签名没有提到 `r`，`bump` 的契约却读了它。
+
+```whitefoot reject FN-4
+fn bump(p: &u64, r: &u64) -> result: unit writes(p) contract {
+  requires r^ <= 18446744073709551615_u64;
+} {
+  set p^ = 9_u64;
+  return unit;
+}
+
+fn apply<fn act(p: &u64, r: &u64) -> result: unit writes(p)>(x: &u64) -> result: unit writes(x) {
+  let bound = 2_u64;
+  act(p: x, r: &bound);
+  return unit;
+}
+
+fn use_it(x: &u64) -> result: unit writes(x) {
+  apply::<fn bump>(x: x);
   return unit;
 }
 ```

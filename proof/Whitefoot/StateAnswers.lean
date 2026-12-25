@@ -232,13 +232,14 @@ def prOfStates (derives : State σ → Obligation → Bool) (prog : OwnProgram T
 
 /-- How to read STATE-1 arrivals for a code. Hidden source bindings can
 have different machine names. The history and join inputs belong to the
-execution, and a referent root is at the place its reference names. -/
+execution, and a referent root is where its reference pointed at the entry
+of the activation or of the atomic statement (`placesAt`). -/
 structure ArrivalReading (σ : StateSetting) (P : Type) where
   history : Array Event → σ.History
   joinOf : P → Option String
   preds : P → List P
+  opens : P → List (String × String)
   referent : String → Option String
-  binding : String → String
 
 /-- Read the current activation from the records made on reaching this
 machine [STATE-1]. Require the record before using `arrivalRead`, whose
@@ -247,8 +248,7 @@ def ArrivalReading.readAt {P : Type} [BEq P] (r : ArrivalReading σ P)
     (w : ArrivalState P) (s : StrandId) (f : Frame P) (m : Machine P) : Option (ArrivalAt σ) := do
   let record ← w.get s f.act
   guard (record.last == f.point)
-  let a := arrivalRead σ r.history r.referent (some w) s f m
-  return { a with place := fun x => a.place (r.binding x) }
+  return arrivalRead σ r.history r.referent (some w) s f m
 
 /-- The state and arrival at the end of this particular execution prefix
 [STATE-1]. Its last index in start order equals the number of preceding
@@ -259,7 +259,7 @@ def ArrivalReading.aligned {P : Type} [BEq P] (r : ArrivalReading σ P)
     Option (Nat × Nat × State σ × ArrivalAt σ) := do
   let (fn, j) ← nodeOf f.point
   let st ← stAt fn j
-  let records := arrivalRecords r.joinOf r.preds (fromStart (m :: prior))
+  let records := arrivalRecords r.joinOf r.preds r.opens (fromStart (m :: prior))
   let w ← records[prior.length]?
   let a ← r.readAt w s f m
   return (fn, j, st, a)

@@ -152,11 +152,9 @@ fn conformance_inputs(conformance: &Path, inputs: &mut Vec<Input>) {
     let manifest = fs::read_to_string(conformance.join("manifest.jsonl")).expect("the conformance manifest reads");
     for (index, line) in manifest.lines().map(str::trim).enumerate() {
         if line.is_empty() || line.starts_with('#') { continue }
-        // The adapter distinguishes runnable cases from coverage rows that
-        // cite existing cases and own no input.
+        // Coverage annotations live in annotations.jsonl, so every row here is a case.
         let Some(id) = json_string(line, "id") else {
-            assert!(line.contains("\"covered_by\":"), "manifest line {} has neither a case id nor a coverage annotation", index + 1);
-            continue;
+            panic!("manifest line {} has no case id; coverage annotations belong in annotations.jsonl", index + 1);
         };
         let directory = conformance.join("cases").join(&id);
         let path = if directory.is_dir() { directory.join("modules.wfg") } else { directory.with_extension("wf") };

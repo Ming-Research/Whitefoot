@@ -800,15 +800,16 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
     pending := fun h hs ok hid hp hf step mode same =>
       ⟨w.pending h.1 hs ok hid hp hf step mode same, h.2.pending hs ok hid hp⟩
     row := by
-      intro a r code t evs ctl y h ok
+      intro a r code t evs ctl y h ok src
       have g : Safe { a with store := t } := h.2.store (h.2.1.row code ok)
-      exact ⟨w.row h.1 ok, (g.emit y _ (StepWalk.quietRows evs)).claims _⟩
-    set := fun h hs hid quiet fr adm adv src =>
-      ⟨w.set h.1 hs hid quiet fr adm adv src, h.2.quietSet _ quiet⟩
-    emit := fun h quiet still => ⟨w.emit h.1 quiet still, h.2.emit _ _ (EvKind.endsLife_of_touches quiet)⟩
+      exact ⟨w.row h.1 ok src, (g.emit y _ (StepWalk.quietRows evs)).claims _⟩
+    set := fun h hs hid quiet fr adm adv src take =>
+      ⟨w.set h.1 hs hid quiet fr adm adv src take, h.2.quietSet _ quiet⟩
+    emit := fun h quiet still =>
+      ⟨w.emit h.1 quiet still, h.2.emit _ _ (EvKind.endsLife_of_touches quiet)⟩
     ended := fun h => ⟨w.ended h.1, h.2⟩
-    drop := fun h owed => ⟨w.drop h.1 owed, h.2.store (h.2.1.drop _)⟩
-    write := fun h ok => ⟨w.write h.1 ok, h.2.write ok⟩
+    drop := fun h owed left => ⟨w.drop h.1 owed left, h.2.store (h.2.1.drop _)⟩
+    write := fun h ok own => ⟨w.write h.1 ok own, h.2.write ok⟩
     counts := fun h ho ha hs hc => ⟨w.counts h.1 ho ha hs hc, h.2.counts _ _ hc⟩
     call := by
       intro a m y z args h ho hx
@@ -828,27 +829,27 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
         · exact StepWalk.quietArgs _ _ _ rest
     launch := fun h ho hx => ⟨w.launch h.1 ho hx, Safe.launch ho hx _ _ _ _ _ _ _ h.1 h.2⟩
     inOrder := fun h ho hx => ⟨w.inOrder h.1 ho hx, Safe.inOrder ho hx _ _ _ _ h.1 h.2⟩
-    create := fun h ho ok src => ⟨w.create h.1 ho ok src, h.2.create ok⟩
-    share := fun h ok => ⟨w.share h.1 ok, h.2.share ok⟩
+    create := fun h ho ok src own first => ⟨w.create h.1 ho ok src own first, h.2.create ok⟩
+    share := fun h ok own src => ⟨w.share h.1 ok own src, h.2.share ok⟩
     close := by
-      intro a m n y hs p d pend x st h ok hsx hid hp fr adv mode same
-      refine ⟨w.close h.1 ok hsx hid hp fr adv mode same, ?_⟩
+      intro a m n y hs p d pend x st h ok hsx hid hp fr adv mode same own reach take
+      refine ⟨w.close h.1 ok hsx hid hp fr adv mode same own reach take, ?_⟩
       apply (h.2.close ok).install
       intro i
       have le := total_set (m := n) (h.2.close ok).ids st i
       rw [hp, OwnStep.close_strands ok] at le
       exact le
-    begin := fun h ok => ⟨w.begin h.1 ok, h.2.beginAtomic ok⟩
+    begin := fun h ok src => ⟨w.begin h.1 ok src, h.2.beginAtomic ok⟩
     complete := by
-      intro a m n y os pend x st h ok hsx hid hp fr adv mode same
-      refine ⟨w.complete h.1 ok hsx hid hp fr adv mode same, ?_⟩
+      intro a m n y os pend x st h ok hsx hid hp fr adv mode same take
+      refine ⟨w.complete h.1 ok hsx hid hp fr adv mode same take, ?_⟩
       apply (h.2.complete ok).install
       intro i
       have le := total_set (m := n) (h.2.complete ok).ids st i
       rw [hp, OwnStep.complete_strands _ ok] at le
       exact le
-    reduce := fun h ok => ⟨w.reduce h.1 ok, h.2.reduceAll ok⟩
-    results := fun h ok => ⟨w.results h.1 ok, h.2.results ok⟩
+    reduce := fun h ok own => ⟨w.reduce h.1 ok own, h.2.reduceAll ok⟩
+    results := fun h ok own => ⟨w.results h.1 ok own, h.2.results ok⟩
     commit := fun h => ⟨w.commit h.1, h.2⟩ }
 
 /-- The host marks the source of events but preserves their kinds. -/

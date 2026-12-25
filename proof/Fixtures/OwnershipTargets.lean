@@ -256,7 +256,6 @@ def rowSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Ma
       | .ok store _ _, some o =>
         if node.transfers || targetsShared tc val store (frameTypes L st.frames store) b f.act gm o then [] else [("RowKeepsSharing", here)]
       | _, _ => []
-    let pr := L.pr fn j
     let validThrough := fun (p : RPlace T) =>
       (holderOf c p).all fun r => (a.holders.find? (·.name == r)).any (·.invalid.isNone)
     let apart : List Finding := (writtenPlaces c a node.evs).flatMap fun p =>
@@ -268,7 +267,7 @@ def rowSharing (tc : TypeCells T) (L : Lowered) (vals : Vals) (G : Tgts) (m : Ma
           | some held =>
             match held.targets with
             | some ts =>
-              if ((resolve a p).all fun lw => h.targets.all fun l => !mayProperPrefix tc pr lw l) &&
+              if ((resolve a p).all fun lw => h.targets.all fun l => !mayProperPrefixAt c lw l) &&
                   !(sel.places.all fun w =>
                     (ts.all fun q => !machineRel.properPrefix w q) && held.base.all fun cb => !w.covers cb)
               then some ("SharedTargetsApart", s!"{here}: {h.name}") else none
@@ -758,7 +757,7 @@ private def prefixProbe (L : Lowered) (pt : Pt) (name : String) (p : RPlace T)
   let ts ← held.targets
   let ws := resolve a p
   guard (!ws.isEmpty && !h.targets.isEmpty)
-  let passed := ws.all fun w => h.targets.all fun l => !mayProperPrefix cells c.proves w l
+  let passed := ws.all fun w => h.targets.all fun l => !mayProperPrefixAt c w l
   let ancestor := sel.places.any fun w => ts.any (machineRel.properPrefix w)
   return (layoutTyped cells c.body p && stepsTyped cells c.body p, passed, ancestor)
 
@@ -902,7 +901,8 @@ private def joinedSegment (i : Nat) : Lowered :=
     | .read r _ =>
       match r.root with
       | .binding act _ => .read r fun
-        | .ref q ks => .write (Place.binding act "y") (.range q [q.below [Layout.slots, 0]] ks) (.finish (.goto (0, 8)))
+        | .ref q ks => .read (q.below [Layout.bounds]) fun _ =>
+          .write (Place.binding act "y") (.range q [q.below [Layout.slots, 0]] ks) (.finish (.goto (0, 8)))
         | _ => .outside "z holds no place"
       | _ => .outside "expected a binding"
     | _ => .outside "the formation did not read z"

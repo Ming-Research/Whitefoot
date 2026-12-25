@@ -116,7 +116,7 @@ structure Total (E : ObjId → Bool) (m n : Machine P) (g : MoreHandles.Gone) : 
   entry : g.entry = cleansUp E
   /-- The handles gone are those the gone roots hold at `m`. -/
   less : ∀ o, g.less o = (g.kept.flatMap fun x => x.2.handleList).count o
-  zero : ∀ r o, g.root r = true → IsRoot r o → n.handlesOf o = 0
+  zero : ∀ r o, g.root r = true → IsRoot r o → n.outstanding o = 0
   born : ∀ o, ¬ MoreHandles.Unborn g o → m.unshared o = true
   path : ∃ os, Confluence.Path View.step (view m) os (view n)
   same : m.SameBesideCleanup n
@@ -473,7 +473,7 @@ theorem Total.clean (h : Total E m q g) (good : m.Cleanable) (names : Names E m)
         obtain ⟨rfl, _⟩ := isRoot_kind root
         refine k.handles_zero ?_
         have found : q.obj? o = some ob := at'.obj
-        rw [MoreHandles.handlesOf_some found]
+        rw [outstanding_some found]
         exact at'.zero
 
 /-! ## Whole cleanups -/
@@ -767,13 +767,13 @@ theorem tidyWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       refine h.set ?_ rest
       rw [Machine.dropActivation_strands, Machine.emit_strands]
   row := by
-    intro a r code t evs ctl y h _
+    intro a r code t evs ctl y h _ _
     exact h.same (by rw [Machine.noteClaims_strands, Machine.emit_strands])
-  set := fun h _ _ quiet _ admitted _ _ => h.set rfl (neat_quiet quiet (admitted_rootless admitted))
+  set := fun h _ _ quiet _ admitted _ _ _ => h.set rfl (neat_quiet quiet (admitted_rootless admitted))
   emit := fun h _ _ => h.same (Machine.emit_strands _ _ _)
   ended := fun h => h.same rfl
-  drop := fun h _ => h.same rfl
-  write := fun h ok => h.same (lifecycleWrite_strands ok)
+  drop := fun h _ _ => h.same rfl
+  write := fun h ok _ => h.same (lifecycleWrite_strands ok)
   counts := fun h _ _ _ _ => h.same rfl
   call := fun h _ _ => h.same (Machine.emit_strands _ _ _)
   start := by
@@ -787,23 +787,23 @@ theorem tidyWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     exact h.more strands fun t ht => (born t ht).pending
   inOrder := fun h _ _ => h.same (OwnStep.inOrderMembers_strands _ _ _ _ _)
   create := by
-    intro a m n y hs o k w v p h _ ok _
+    intro a m n y hs o k w v p h _ ok _ _ _
     have strands := create_strands ok
     exact h.same strands
-  share := fun h ok => h.same (OwnStep.share_strands ok)
+  share := fun h ok _ _ => h.same (OwnStep.share_strands ok)
   close := by
-    intro a m n y hs p d pend x st h ok _ _ owes _ _ _ _
+    intro a m n y hs p d pend x st h ok _ _ owes _ _ _ _ _ _ _
     refine h.set (OwnStep.close_strands ok) ?_
     rw [owes]
     exact neat_ends (close_ends ok) fun _ _ mem => close_dest ok mem
-  begin := fun h ok => h.same (OwnStep.begin_strands ok)
+  begin := fun h ok _ => h.same (OwnStep.begin_strands ok)
   complete := by
-    intro a m n y os pend x st h ok _ _ owes _ _ _ _
+    intro a m n y os pend x st h ok _ _ owes _ _ _ _ _
     refine h.set (OwnStep.complete_strands os ok) ?_
     rw [owes]
     exact neat_ends (complete_ends ok) fun o d mem => by cases complete_sole ok o _ mem
-  reduce := fun h ok => h.same (OwnStep.reduceCells_strands _ ok)
-  results := fun h ok => h.same (OwnStep.joinResults_strands _ ok)
+  reduce := fun h ok _ => h.same (OwnStep.reduceCells_strands _ ok)
+  results := fun h ok _ => h.same (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.same rfl
 
 theorem tidyHost (s : StrandId) : HostWalk s (fun _ (m : Machine P) => Tidy m) where

@@ -728,16 +728,17 @@ structure ComparedPart where
   declared : Option RowRegion := none
 
 /-- Two entries of one argument's row are compared by EFF-5's declared paths.
-The words their lookups read take no part in it: every entry is evaluated
-before any of them writes, and a measure overlaps no slot [WIN-2], so a row
-may write a length and an element beside it. Through two arguments the words
-are compared as any other part. -/
+The words a lookup reads take no part in the comparison, of one argument or
+of two: every entry is evaluated before any of them writes, and a measure
+overlaps no slot [WIN-2], so a call may write a length and read or write an
+element beside it. A measure an entry names, or a contract reads, is a part of
+its own and is compared. -/
 def ComparedPart.compatible (a b : ComparedPart) : Bool :=
   if !a.writes && !b.writes then true
+  else if a.descriptor || b.descriptor then true
   else if a.argument == b.argument &&
       (a.contractRead || b.contractRead ||
-        a.declared.any fun x => b.declared.any fun y =>
-          a.descriptor || b.descriptor || overlapAtEveryPosition x.declared y.declared)
+        a.declared.any fun x => b.declared.any fun y => overlapAtEveryPosition x.declared y.declared)
     then true
   else if a.support then !b.place.covers a.place
   else if b.support then !a.place.covers b.place
@@ -1556,6 +1557,7 @@ structure StateLaws (σ : StateSetting) : Prop where
     σ.apply r ws = some z → args.mapM (fun t => evalVal σ.toRelSetting f t) = some (ws.map Val.ofOwned) →
     evalVal σ.toRelSetting f res = some (Val.ofOwned z) →
     ∀ rel ∈ σ.rowFacts r args res, evalRel σ.toRelSetting f rel = some true
+  row_commutes : ∀ (r : String) (x y : Owned), σ.commutes r = true → σ.apply r [y, x] = σ.apply r [x, y]
   row_cmp : ∀ (r : String) (op : Cmp) (x y z : Owned) (a b : Term) (f : RelFrame σ.toRelSetting),
     σ.rowCmp r = some op → σ.apply r [x, y] = some z →
     evalVal σ.toRelSetting f a = some (Val.ofOwned x) → evalVal σ.toRelSetting f b = some (Val.ofOwned y) →

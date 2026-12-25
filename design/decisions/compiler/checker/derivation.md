@@ -3,7 +3,7 @@
 The new checker's one derivation over the state's values: the obligations it judges beside the active checker, the bounds it records at joins, the join choices it probes, and its shortcut.
 
 ### decision new-derivation-runs-beside-the-active-checker
-The new derivation answers the fact sources' records, invariants, certificates and separations included, beside the active checker, deciding some under the draft's rules; overlaps run in tests.
+The new derivation answers the fact sources' records, conditions, invariants, certificates and separations, beside the active checker, deciding some under the draft's rules; overlaps run in tests.
 - replaced: judging certificates on the stand-in's facts in the compiler's tests was on main; the architect changed it for the owner, because the stand-in held no range facts, so a named step's instance could not be judged and the comparison would not show the new checker's verdict.
 - replaced: The derivation judging only in the compiler's tests, through a stand-in for the fact sources, was on main; the owner changed it, because the ledger could guard only verdicts the draft's front end gives.
 - rejected: an agent proposed merging the derivation only after its fact sources, then comparing every obligation and writing the verdict ledger's entries case by case; the owner rejected it, because the derivation and the four blocks that wait for it would wait for the fact sources too.
@@ -69,6 +69,7 @@ A join's choice is near through values that only grow along a branch, compared b
 - rejected: an agent proposed probing every undecided join in every round; the owner rejected it, because probes on join chains are inferred to grow 8 times per doubling, past the 5 allowed (data: `research/investigations/spec-redesign/DER-1-ORDER.md`).
 - rejected: an agent proposed counting every pair of reads; the owner rejected it, because a join whose inputs' facts name two reads held apart would be near whatever the obligation is about, and no measurement ran that rule (data: `research/investigations/spec-redesign/DER-1-ORDER.md`).
 
-### decision computed-truth-values-split-every-case
-The new derivation decides a truth value the program computed by trying every case of what it states, as the draft's DER-1 has it, the same way as a condition a contract writes.
+### decision computed-truth-values-are-tried-like-written-ones
+The new derivation tries the cases of a truth value the program computed to the depth of decision cases-are-tried-two-deep, like those of a combination a contract writes.
+- replaced: splitting such a value into every case until each branch closed was on main; the overseer changed it for the owner, because each further undecided `Bool` about doubled the branches (data: `research/investigations/bounded-case-trials/README.md`).
 - rejected: an agent proposed splitting no case of a computed truth value, taking one only where the known facts leave one; the owner rejected it, because programs the draft accepts would be rejected, and a contract's own conditions would still have the growth that rule avoids.

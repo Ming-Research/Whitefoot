@@ -161,9 +161,11 @@ read premise of `DerivesSound`.
   (`StateSource.lean`). The fragment's runs instantiate it from the
   fragment's readers (`Fixtures/SourceStates.lean`) and the first case from
   stand-ins read from its tree (`FirstCaseState.lean`). `RowTakesActs`
-  (`DescribeStatements.lean`, open, #1911) states that its steps are the
+  (`DescribeStatements.lean`, open) states that its steps are the
   rows' (the construct table's half of `Describes`);
-  [the record of #1881](LEAN-L8/1881.md) compares the two form by form.
+  [the record of #1881](LEAN-L8/1881.md) compares the two form by form, and
+  [that of #1911](LEAN-L8/1911.md) divides the statement into its parts.
+  [That of #1914](LEAN-L8/1914.md) says what other sources' steps keep.
 - **SAFE-2's assembly (L14 by the skeleton): `Describes` and the contract
   premises.** A `SymRun`'s entry takes the callee's requirements as holding
   (`EntryArrival`) and its continuation the callee's postconditions
@@ -171,8 +173,11 @@ read premise of `DerivesSound`.
   every real entry and return. For the executions that reach no parallel
   group, `piecesDescribe` (`DescribeProof/Compose.lean`) concludes it by
   induction on the execution from the open statements of five pieces, which
-  [S5-PREMISES.md](S5-PREMISES.md) lists with their items. The premises at an
-  entry and a return are `EntriesAndReturns` (#1912), whose proof has:
+  [S5-PREMISES.md](S5-PREMISES.md) lists with their items, and
+  [its part of #2000](S5-PREMISES/2000.md) for the rows' acts. The premises at an
+  entry and a return are `EntriesAndReturns`, which `entriesAndReturns` proves
+  from the open statements of #1992 to #1995
+  ([the record of #1912](LEAN-L8/1912.md)). Their proofs have:
   - the written requirements at an entry: part L7's `OwedInstancesHold`
     (second conjunct), from the call's `owedAtCall` derived in the caller's
     state. The assembly uses `readsDerivation` with the reads of the
@@ -185,8 +190,8 @@ read premise of `DerivesSound`.
     (`callRejections`) and the second at each end (`exitRejections`);
   - the reads of an entry's clauses, available in the entry frame
     (`ReadUse.available`, in `EntryArrival`): `ClauseReadsAvailable` states
-    it (open, #1911). It includes that a passed range has no more elements
-    than its length's type counts ("The reads of the entry's clauses");
+    it (open; #2001, with `ReferencesSelect` of #1999). It includes that a
+    passed range has no more elements than its length's type counts ("The reads of the entry's clauses");
   - the written postconditions at a return from a function whose body the
     program gives: L8's `ExitDerivedGivesReturn`, from `owedAtExit` derived
     at the exit in the exit's view (`exitView`: the result binder reads the
@@ -1385,11 +1390,13 @@ compares a contract read only with another argument's effects.
 For two row accesses of a single argument, `overlapAtEveryPosition`
 uses the original declarations, before two different positions can
 receive equal argument values. The length words that the lookup of an
-element reads (`ComparedPart.descriptor`) are not compared between two
-entries of one argument, since each entry is evaluated before any of them
-writes [EFF-5]. The places the entries declare are compared, those of a
-measure included, so a row that writes an element and a length inside the
-same element is refused. Widening grants no new symbolic read.
+element reads (`ComparedPart.descriptor`) are not compared, of one argument
+or of two, since each entry is evaluated before any of them writes [EFF-5]
+and a measure overlaps no slot [WIN-2]. The places the entries declare are
+compared, those of a measure included, so a row that writes an element and a
+length inside the same element is refused. `PlaceApart` still compares such a
+word with what a call writes; [1912.md](LEAN-L8/1912.md) gives the limit this
+leaves. Widening grants no new symbolic read.
 
 L4's `underRow` checks resolution and `refArgsApart` compares different
 arguments' row accesses. In `Realizes.lean`, `formedRefs` resolves
@@ -2056,7 +2063,8 @@ on `44c4ffb2e` passed with guards that record each failure.
 
 The first three corrections change a statement or a premise, which no
 `#guard` sees, so their evidence is a proof: `clauses_agree` that the
-statement's conclusion holds of the instance's clause, `not_sourced` and
+statement's conclusion holds of the instance's clause (now in `MixedPaths`),
+`not_sourced` and
 `not_returned` that the premises are false of the instances. The guards of
 the other three assert the corrected result. On `60a0f8bcb`, which has this
 evidence and none of the corrections, the `proof` check failed at each of
@@ -2250,7 +2258,7 @@ no slot.
 | --- | --- | --- |
 | `Left` | A reference parameter had left the state while the state still read its referent, as at a write (item 1684). | `CallInfo.argumentsFormed` asks `State.formalsRooted`. |
 | `Within` | A row writes a window's last element and an element inside it, and the call shortens the inner array. Each entry found its places in the version the entry before it left, so the second found none, and only one order of the entries was covered. | Every entry finds its places in the root's version before the call. `Ver.region` names that version, and `rowPlaces` and `RangeSource.applyRegion` resolve in it. |
-| `Length` | The comparison of a call's arguments refused a row that writes the length and an element or a window part through one argument, the row of `take_back` among them. | Between two row entries of one argument, `ComparedPart.compatible` leaves out the length words that the lookup of an element reads (`descriptor`). The places the entries declare are compared as before: `Within` has a row that writes an element and a length inside the same element, and it is refused. |
+| `Length` | The comparison of a call's arguments refused a row that writes the length and an element or a window part through one argument, the row of `take_back` among them. | Between two row entries of one argument, `ComparedPart.compatible` leaves out the length words that the lookup of an element reads (`descriptor`). The places the entries declare are compared as before: `Within` has a row that writes an element and a length inside the same element, and it is refused. #1912 leaves the words out between two arguments too. |
 | `Vacant` | The version had fewer parts than the store's array, and the row wrote a part the version does not have. | `rowPlaces` asks that the version and the store hold aggregates of one shape above each written place, and that the version has the part (`writesAlike`). |
 | `Shown` | A call that grows a length shows an element no observation read before it, and the version and the store differed there. | `CallReturned` asks that each part observed after the call lies at or below a place written through the root, or was alike in the version and the store before the call (`shownAlike`). |
 | `Revealed` | One call grew a length through one argument and wrote the slot this shows through another. The written place was apart from what the first argument's referent showed before the call, and not from what it showed after it. The slot was alike before the call, so `shownAlike` held. | `CallReturned` asks that each written place is apart from what the other roots read after the call too (`PlaceApart` at the arrival after it). |
@@ -2290,10 +2298,11 @@ the `SymRun`, and with it `writesAlike` and `shownAlike` at each call, under
 every valuation the run admits, `PlaceApart` at the arrival after the
 call, and `rowExecuted` and `rowAgrees` at each call of an operation table
 row. That is the step that connects a concrete program to the model.
-`EntriesAndReturns` (#1912, open) states it of both kinds of call: one that
-runs a body, and one a row makes in place, of an operation table's row for
-one. Each has a `.continuation` point, and `RowTakesActs` (#1911) speaks
-only of the points that make no call. The composition (item 893) takes the
+`EntriesAndReturns` states it of both kinds of call: one that runs a body
+(#1993 and #1994, open), and one a row makes in place, of an operation table's
+row for one (#1995, open). Each has a `.continuation` point. Of such a point `RowTakesActs` (open;
+its parts are #1998, #1999, #2025 and #2026) gives only the evaluation of the call's
+arguments (`CallsTake`), and `EntriesAndReturns` what the call then gives. The composition (item 893) takes the
 `SymRun` as given. The arguments below are not proved.
 
 For `writesAlike` and `shownAlike` the argument carries one invariant along the
@@ -2330,7 +2339,10 @@ formal, a length or a value with another tag.
   call is made (L4's validity of a reference), so no other argument leads to
   that slot or below it. Another argument can still name the whole window and
   write the slot as `next`. That entry's lookup reads the length the call
-  writes, and `callCompared` refuses the pair.
+  writes. `callCompared` does not refuse the pair for that word, so here the
+  limit `LookupLengthsRead` is needed until #1997: it asks that the other
+  argument's row or contract read the length openly, and `callCompared` then
+  compares the two declared places and refuses the pair.
 - After a new tag, the part lies below a value the row writes through the
   formal, and `callCompared` refuses another argument's write at or below it.
 
@@ -3026,9 +3038,9 @@ program with a symbolic code that makes a waiting host call. The model has
 none yet.
 
 **What an assembly owes.** An assembly that proves `Describes` for a
-program owes two things. The first is `OthersAndAtomic` (#1914, open), which
+program owes two things. The first is `OthersAndAtomic` (#2021, open), which
 also says it of a strand waiting at a guard, and the second is part of
-`EntriesAndReturns` (#1912, open):
+`EntriesAndReturns` (#1993 and #1994, open):
 
 - the interference: that every other source's step leaves the state's read
   places untouched. Its sources are part L12's `StartedStrandIsolated`,
@@ -3038,7 +3050,7 @@ also says it of a strand waiting at a guard, and the second is part of
   of what relations read.
 
 The entry of an atomic statement's block adds the invariants of the object's
-type as facts (`ActTaken`). `ObjectStatesKept` (#1914, open) gives them:
+type as facts (`ActTaken`). `ObjectStatesKept` (#2011, open) gives them:
 `Reader.ObjectStatesHold` says that the state of each object no strand holds
 satisfies them, and the induction of `piecesDescribe` carries it from the
 object's creation and from each edge that leaves a block on it, where
@@ -3688,7 +3700,7 @@ entry store and the edges its joins took from one pass over the machines,
 `arrivalRecords`, keyed by strand and activation, and place each root by
 `placesAt`: a reference parameter's referent where that reference pointed
 at the activation's entry, and what an atomic statement's binding refers to
-where the binding points at the arrival. `ReadyArrivalsProof.lean` proves three closed statements,
+where the binding pointed as the block was entered. `ReadyArrivalsProof.lean` proves three closed statements,
 listed with part L8: `ArrivalReady`, each arrival is a ready strand of its
 machine; `ReadySinceArrival`, each ready strand arrived at its frame at
 some step and its record has not changed since, a repeated arrival
@@ -4112,8 +4124,9 @@ into a slot of its own, and phase 17 returns them.
 **A parameter bound again.** The root `a^` of a reference parameter stands
 for the place the caller passed [REF-1, STATE-6]. `placesAt` reads that place
 from the activation's entry store, so `set a = b;` leaves it where it was. An
-atomic statement's binding has no value at entry and is bound once, so its
-referent is placed by the store at the point.
+atomic statement's binding has no value at entry, and an assignment in the
+block can point it elsewhere, so the record of the arrivals keeps where it
+pointed as the block was entered ([1911](LEAN-L8/1911.md)).
 
 `Fixtures/MissingStepsTesting.lean` and `Fixtures/UnboundHandlesTesting.lean`
 run programs over each of these and compare them with their states. They
@@ -4352,8 +4365,8 @@ each header version's content in the current iteration for the values of
 their own, the content of each other version with no cases an edge it took
 made (`base`, which the first case's object state needs), and the input
 each join last took. A root that stands for what a reference refers to is
-placed where the reference points, a parameter's where it pointed at entry
-(`placesAt`), and the monitor reads the
+placed where the reference pointed, a parameter's at the activation's entry
+and an atomic statement's as its block was entered (`placesAt`), and the monitor reads the
 state under any state setting, the fragment's or the first case's. STATE-1 says some valuation
 exists, so a failure may lie in the witness and not in the state. An
 arrival whose activation's roots hold the same contents as the last arrival
@@ -4394,7 +4407,7 @@ of them. Order and formation checks covered 929 points in 17 ms.
 
 The merged monitor, main's generic one with this item's read and premise
 checks, decides the counts below over the same cases (run 49634741363 on
-`196cf3b19`), and `fragmentMonitorTotals` records them. They group the
+`196cf3b19`), and `fragmentMonitorTotals` recorded them. They group the
 comparisons by the transfer that made each version.
 
 | Transfer | Contents compared |
@@ -4444,12 +4457,13 @@ main's commit 7d2b357c2, without item 510's changes (commit 70d0f9334, run
 is the revision's; which of its sentences removes that fact was not
 measured.
 
-`Runs.lean` records the monitor's totals over the fragment's cases (cases,
-arrivals, repeats, contents and facts by kind) as `fragmentMonitorTotals`,
-read off the monitor before it was made generic (run 49612885503, then run
-49614389568 passing with them), and requires them after it (run
-49614395299); it also requires that the arrivals the monitor decides equal
-the arrivals the machine reports in the same run. It then runs the monitor
+`Runs.lean` requires the monitor's numbers for each of the fragment's cases
+(arrivals, repeats, contents and facts by kind) to be those
+`proof/monitor-totals.txt` records. The first record, summed over the cases,
+was read off the monitor before it was made generic (run 49612885503, then
+run 49614389568 passing with it) and was required after it (run
+49614395299). `Runs.lean` also requires that the arrivals the monitor decides
+equal the arrivals the machine reports in the same run. It then runs the monitor
 over the first case's two schedules and over wrong codes of its states, and
 compares it with the independent walk of `FirstCaseStates.lean`.
 The `missingBinder` control removes only the `index` entry in `Arrive.owns`

@@ -32,11 +32,8 @@ theorem window_typed (k : d.toRowRun.TakeAccesses pre p dest s prior)
   split at last
   · rename_i fits
     refine ⟨first, ?_⟩
-    change (RowEdit.storageAt d.R.tc s (d.R.rootTy d.st.frames s) k.window).isSome &&
-      decide (Layout.len < Layout.slots) = true at fits
-    cases ht : RowEdit.storageAt d.R.tc s (d.R.rootTy d.st.frames s) k.window with
-    | none => simp [ht] at fits
-    | some t => exact ⟨t, rfl⟩
+    obtain ⟨t, ht, _⟩ := any_witness fits
+    exact ⟨t, ht⟩
   · contradiction
 
 private theorem entry_witness
@@ -91,7 +88,7 @@ theorem window_noProper (k : d.toRowRun.TakeAccesses pre p dest s prior)
   have entryHeld := d.agrees
   simp only [frameAgrees, Bool.and_eq_true] at entryHeld
   have comp := rowComparisonSound Ty d.context (d.R.val d.m d.f) d.m.store s d.f.act
-    cells entryHeld.1.2.2 held roots answers grounds
+    cells entryHeld.1.2.2 held roots answers (d.grounded · ·) grounds
   have f : Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store s d.f.act :=
     ⟨cells, held, answers, fun _ _ _ _ ha hx hy => comp.1 _ _ _ _ ha (hx.comparedAt roots) (hy.comparedAt roots)⟩
   have test := RowEditAccess.pop_survives d.context (d.captures pre).input p dest h k.windowTy valid
@@ -105,19 +102,20 @@ theorem window_noProper (k : d.toRowRun.TakeAccesses pre p dest s prior)
     obtain ⟨a, ha, covers⟩ := enclosed.1 z (by simp [Sel.places])
     obtain rfl := ov_mem_one.mp ha
     rcases typed.1 z mem with ⟨zt, addr⟩ | isWord
-    · rw [RowEditAccess.word_apart storage (Nat.ne_of_lt hi) addr] at covers
+    · rw [RowEditAccess.word_apart storage hi addr] at covers
       contradiction
-    · obtain ⟨c, j, u, rfl, _, base'⟩ := wordPos_iff.mp isWord
+    · obtain ⟨c, j, u, rfl, lt, base'⟩ := wordPos_iff.mp isWord
       rcases cover_one covers with above | same
-      · rw [RowEditAccess.word_apart storage (Nat.ne_of_lt hi) (RowEdit.storage_facts base').1] at above
+      · rw [RowEditAccess.word_apart storage hi (RowEdit.storage_facts base').1] at above
         contradiction
-      · exact word ⟨i, hi, by rw [same]⟩
+      · obtain ⟨_, eq⟩ := below_one_inj same
+        exact word ⟨i, by rw [eq]; exact lt, by rw [same]⟩
   | elems b es =>
     have mem : b ∈ w.held.base := by rw [← base]; rfl
     obtain ⟨bt, bs⟩ := typed.2 b mem
     rcases enclosed.2 b rfl with ⟨a, ha, covers⟩ | ⟨_, impossible⟩
     · obtain rfl := ov_mem_one.mp ha
-      rw [RowEditAccess.word_apart storage (Nat.ne_of_lt hi) (RowEdit.storage_facts bs).1] at covers
+      rw [RowEditAccess.word_apart storage hi (RowEdit.storage_facts bs).1] at covers
       contradiction
     · cases impossible
 
@@ -126,7 +124,7 @@ private theorem adjacent_store {x prev : RowAccess d.toRowRun}
     x.before = prev.after := by
   have after := prev.snapshot_after
   rw [adjacent] at after
-  exact Option.some.inj (x.path.storeBefore.symm.trans after)
+  exact Option.some.inj ((x.path.storeBefore (point := d.f.point)).symm.trans after)
 
 /-- Accesses at one index of the row are one access. -/
 theorem matching_access {x z : RowAccess d.toRowRun}
@@ -401,7 +399,8 @@ theorem shorten_storage (k : d.toRowRun.TakeAccesses pre p dest s prior) :
     rw [Place.mk.injEq]
     exact ⟨root, equalPath⟩
   subst q
-  exact Option.isSome_iff_exists.mp (Bool.and_eq_true_iff.mp fits).1
+  obtain ⟨t, ht, _⟩ := any_witness fits
+  exact ⟨t, ht⟩
 
 theorem rowPopShares : RowPopShares := by
   intro C P Ty _ _ d pre e s prior G x sa h w

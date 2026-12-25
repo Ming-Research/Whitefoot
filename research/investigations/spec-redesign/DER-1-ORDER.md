@@ -16,6 +16,14 @@ statements of the theory step it takes as premises (step 4 of the sketch
 below) are item 841's. It is a design record of a draft rule, and it is
 deleted with `spec/next/` at the switch (C13).
 
+Item 1749 replaced the step's splits by trials of a fixed depth. The near
+values, the pairs of reads fixed at the root and the five problems stay as
+this note gives them, and the five problems still have one outcome under
+every strategy tried. The splits of a branch, its leaves and the sketch of a
+proof that walks them ("What a proof of `DerChoiceFree` needs") are
+superseded: [LEAN-L9.md](LEAN-L9.md) gives the proof of the present rule,
+under which `DerInertLiterals` is no longer needed.
+
 ## The question, the comparison and what would reject it
 
 DER-1 step 4 ends: "A set stays contradictory when literals are added to it,
@@ -275,8 +283,8 @@ split and what is probed").
 
 So the first lapse is in DER-1 step 4's wording, "an open item", and in the
 model that follows it, the second in the model's reading of "named", which
-LEAN-L9.md's "Three readings" records, and the third in the model's
-`probeOne`; neither the measured rule nor the compiler has them.
+LEAN-L9.md's bullet "Near", under "Three sentences of DER-1", records as it
+now stands, and the third in the model's `probeOne`; neither the measured rule nor the compiler has them.
 
 Two differences between the model's choices and the compiler's were read on
 the way and are no cause of an order dependence; neither was run:
@@ -404,9 +412,9 @@ Within the first column, two smaller choices:
   fixtures.
 - **Values compared as atoms (mode 6), not by the solutions (mode 7).** The
   model's comparison by the solutions was the remedy for `nearOrder` under
-  near by open items (LEAN-L9.md, "Three readings"); with every definition
-  counted, `nearOrder` is proved in every order under mode 6, and the two
-  agree on the family and the fixtures. Compared as atoms, nearness asks no
+  near by open items (LEAN-L9.md, "Three sentences of DER-1", the bullet
+  "Near"); with every definition counted, `nearOrder` is proved in every
+  order under mode 6, and the two agree on the family and the fixtures. Compared as atoms, nearness asks no
   solution, which removes the second cause instead of guarding against it,
   and it is what the compiler does. What it gives up: a join whose inputs'
   facts name only a read that the theory step makes one value with a read a

@@ -130,6 +130,7 @@ impl State<'_> {
             }
         }
         self.iteration_names = Some(names);
+        self.revision += 1;
         Ok(names)
     }
 

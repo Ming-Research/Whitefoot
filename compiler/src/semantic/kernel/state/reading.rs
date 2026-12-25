@@ -97,7 +97,7 @@ impl Tally {
 }
 
 /// The values the definition being formed names.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Collector {
     tally: Tally,
     /// Whether it is a write's through a reference that may name several
@@ -901,6 +901,11 @@ impl State<'_> {
             }
             IrAnalysisInstruction::Call { .. } | IrAnalysisInstruction::ContextStart { .. } => {}
             _ => return Ok(Passed::Ends),
+        }
+        // Two targets of one atomic statement may name one object, so places
+        // of different targets are not apart.
+        if roots.iter().any(|root| self.reaches_states_held_together(*root, instruction)) {
+            return Ok(Passed::Ends);
         }
         let mut reached = Vec::new();
         for access in self.accesses(point)? {

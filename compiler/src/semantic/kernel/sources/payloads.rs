@@ -38,7 +38,7 @@ use crate::semantic::kernel::relation::{
     Version,
 };
 use crate::semantic::kernel::state::constants::ConstantStep;
-use crate::semantic::kernel::state::facts::ClauseRoots;
+use crate::semantic::kernel::state::facts::{ClauseRoots, Fact, Selected};
 use crate::semantic::kernel::state::type_parts::PARTS;
 use crate::semantic::kernel::state::values::{Condition, Node, ValueId};
 use crate::semantic::kernel::state::{
@@ -125,6 +125,10 @@ pub(crate) fn payload(
     formed: &Formed,
     judged: &Judged,
 ) -> Result<Option<Payload>, StateFailure> {
+    // No writer reads a rejection of members judged alone.
+    if walk.context.alone.is_some() {
+        return Ok(None);
+    }
     let disposition = match &judged.outcome {
         Outcome::Proved => return Ok(None),
         Outcome::Refuted => Disposition::Refuted,
@@ -1360,6 +1364,7 @@ fn tests_truth(
             }
             Ok(false)
         }
+        Relation::Xor(sides) => Ok(tests_truth(walk, state, point, &sides[0])? || tests_truth(walk, state, point, &sides[1])?),
         Relation::Atom(Atom::Compare(atom)) => {
             let Some(VariantTest::Holds { tag, .. }) = variant_test(state, atom) else {
                 return Ok(false);
@@ -1416,6 +1421,55 @@ pub(crate) fn spell_relation(
     Ok(written(walk, state, point, relation, Wording::Relation)?.unwrap_or_else(|| described("a relation no text states")))
 }
 
+/// A fact of the state at `point` as its source would spell it [DIAG-1]: a
+/// relation as written; a selection as the test of the variant or the integer
+/// selected; a fact that holds under a condition with the condition beside it;
+/// and a fact for every integer or a range clause in words, since no relation
+/// over values states it.
+pub(crate) fn spell_fact(walk: &Walk<'_>, state: &mut State<'_>, point: Point, fact: &Fact) -> Result<String, StateFailure> {
+    Ok(match fact {
+        Fact::Relation(relation) | Fact::Bound { relation } => spell_relation(walk, state, point, relation)?,
+        Fact::Selection { value, selected } => {
+            let text = spell(walk, state, point, *value)?;
+            let ty = state.type_of(*value);
+            let integer = |constant: i128| literal(integer_type_of(state, [*value]), &Num::from(constant));
+            match selected {
+                Selected::Tag(tag) if ty == Some(CheckedType::Bool) => {
+                    if *tag == truth_tag(true) { text } else { format!("bnot({text})") }
+                }
+                Selected::Tag(tag) => {
+                    match ty.and_then(|ty| state.variant(ty, *tag)) {
+                        // Whether it has no payload, so that `==` tests it.
+                        Some((variant, true)) => format!("{text} == {variant}()"),
+                        Some((variant, false)) => format!("{text} is {}", described(&format!("a {variant} value"))),
+                        None => format!("{text} is {}", described("the variant an earlier match selected")),
+                    }
+                }
+                Selected::Integer(constant) => format!("{text} == {}", integer(*constant)),
+                Selected::Other(excluded) => excluded
+                    .iter()
+                    .map(|constant| format!("{text} != {}", integer(*constant)))
+                    .reduce(|left, right| format!("band({left}, {right})"))
+                    .unwrap_or_else(|| described("a match's arm for every other integer")),
+            }
+        }
+        Fact::Guarded { fact, .. } => format!(
+            "{} {}",
+            spell_fact(walk, state, point, fact)?,
+            described("on the paths through an earlier join that keep it")
+        ),
+        Fact::When { guard, fact } => format!(
+            "{} {} {}",
+            spell_fact(walk, state, point, fact)?,
+            described("when"),
+            spell_fact(walk, state, point, guard)?
+        ),
+        Fact::Family { .. } => described("a fact a row's result states for each integer from zero up"),
+        Fact::Clause { .. } => described("a range clause of a contract or an invariant"),
+        Fact::Instance(_) => described("an instance of a range clause a certificate step names"),
+    })
+}
+
 /// `relation` as `wording` writes it; `None` for a condition no `if` tests.
 fn written(
     walk: &Walk<'_>,
@@ -1446,6 +1500,15 @@ fn written(
                 .into_iter()
                 .reduce(|left, right| format!("{row}({left}, {right})"))
                 .unwrap_or_default()
+        }
+        Relation::Xor(sides) => {
+            let (Some(left), Some(right)) = (
+                written(walk, state, point, &sides[0], wording)?,
+                written(walk, state, point, &sides[1], wording)?,
+            ) else {
+                return Ok(None);
+            };
+            format!("bxor({left}, {right})")
         }
         Relation::Atom(Atom::Compare(atom)) => {
             if let Some(test) = variant_test(state, atom) {

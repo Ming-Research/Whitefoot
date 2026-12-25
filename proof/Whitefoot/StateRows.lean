@@ -160,6 +160,11 @@ def SourceCalls (prm : RowParams) (src : Source) (a b : String) : Prop :=
 
 /-! ## The condition -/
 
+/-- The place context of a function's parameters as the source writes it: their
+types, and those whose referent the declared row writes. -/
+def writtenCtx (decl : Tree) (sig : EntrySig σ) : PlaceCtx σ.toRelSetting :=
+  { params := sig.params.map fun p => (p.1, p.2.1), written := (writtenEffects decl "writes").map (·.1) }
+
 /-- The rows, the call graph and the promises a reading gives are the
 source's.
 
@@ -176,6 +181,9 @@ source's.
 - `entered`, `called`: the type invariants an entry takes as requirements are
   those of its parameters' types, and a call of the function owes them and
   gives those of what the row writes [REL-3].
+- `atParameters`: at a parameter, an entry and a call name no other invariant
+  than those of its type, a postcondition only where the row writes its
+  referent [REL-3].
 - `supplied`: where the rows carry out a declared function that is no
   function of the source, what its contract and its types promise holds of the
   result they return, wherever its requirements hold [CALL-6, HOST-1]. -/
@@ -203,6 +211,12 @@ structure RowsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) 
     invariantPositions σ.toRelSetting d.ctx =
       invariantPositions σ.toRelSetting
         { d.ctx with written := (σ.rowWrites f.name).map (·.1), supplied := false }
+  atParameters : ∀ d ∈ src.decls, d.prod = "fn_decl" → ∀ sig, sp.entry (readFn d) = some sig →
+    (∀ x ∈ (readFn d).params, ∀ c k, (x, c, k) ∈ invariantPositions σ.toRelSetting sig.ctx →
+      (x, c, k) ∈ invariantPositions σ.toRelSetting (writtenCtx d sig)) ∧
+    ∀ g, sp.declared (readFn d).name = some g → ∀ x ∈ (readFn d).params, ∀ c k,
+      (x, c, k) ∈ invariantPositions σ.toRelSetting g.ctx →
+        (x, c, k) ∈ invariantPositions σ.toRelSetting (writtenCtx d sig)
   supplied : ∀ (info : CallInfo σ) (d : DeclaredFn σ), sp.declared info.callee = some d →
     src.fn? info.callee = none → info.contract = d.contract → info.ctx = d.ctx → info.resultTy = d.resultTy →
     ∀ (targs : List String) (ws : List Owned) (r : Owned) (params : List (RootEntry σ.toRelSetting))

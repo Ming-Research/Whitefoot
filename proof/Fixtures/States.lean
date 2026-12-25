@@ -49,9 +49,12 @@ def tTyped : Owned → T → Bool
   | .agg _ _ _, _ => true
   | _, _ => false
 
-/-- The value rows: `+` on `u64`, defined where the sum fits, and `<`. -/
+/-- The value rows: `+`, `-` and `*` on `u64`, defined where the result fits,
+and `<`. -/
 def tApply : String → List Owned → Option Owned
   | "+", [.int 64 false a, .int 64 false b] => if fits u64 (a + b) then some (u (a + b)) else none
+  | "-", [.int 64 false a, .int 64 false b] => if fits u64 (a - b) then some (u (a - b)) else none
+  | "*", [.int 64 false a, .int 64 false b] => if fits u64 (a * b) then some (u (a * b)) else none
   | "<", [.int _ _ a, .int _ _ b] => some (Owned.bool (decide (a < b)))
   | _, _ => none
 
@@ -98,6 +101,7 @@ def stSetting : StateSetting :=
     rowCmp := tRowCmp
     rowTruth := fun _ => none
     rowFacts := tRowFacts
+    commutes := (· == "*")
     apply := tApply
     measureFacts := fun _ _ _ _ => []
     constBounds := fun c => if c == "N" then some (8, 8) else none
@@ -257,6 +261,33 @@ example : Covers stSetting st a :=
   checkCovers_covers (v := v) (kind := fun _ => "") (by decide +kernel) rfl rfl
 
 end F2
+
+/-! ## A product in both orders
+
+`n * p` and `p * n` are one value [STATE-3], so `twice` keeps one node for the
+two; `n - p` and `p - n` are two. The arrival is `n = 3` and `p = 5`, and `p`
+less `n`. -/
+
+namespace Products
+
+def both (r : String) : St :=
+  ({} : St).applyAll [.lit "n" (u 3) u64, .lit "p" (u 5) u64, .row "np" r ["n", "p"] u64, .row "pn" r ["p", "n"] u64]
+
+#guard (both "*").canon "pn" == (both "*").canon "np" && (both "*").oneValue 8 "np" "pn"
+#guard (both "-").canon "pn" != (both "-").canon "np" && !(both "-").oneValue 8 "np" "pn"
+-- An addition gives one integer too, and STATE-3 names the multiplication row
+-- alone: its result fact shows the two sums equal.
+#guard !(both "+").oneValue 8 "np" "pn"
+#guard (both "*").WellFormed && (both "-").WellFormed
+#guard valueOf (both "*") (witness (arrive []) [] []) "pn" == some 15
+
+/-- Two arms that each compute one order: the products of the operands' older
+names, so the arms' results name one row at swapped operands. -/
+def ofArm (a b : String) : St :=
+  ({} : St).applyAll [.lit "n" (u 3) u64, .lit "p" (u 5) u64, .row "np" "*" ["n", "p"] u64, .row "arm" "*" [a, b] u64]
+#guard (ofArm "n" "p").canon "arm" == (ofArm "p" "n").canon "arm"
+
+end Products
 
 /-! ## F3: one instruction in two iterations
 
@@ -640,6 +671,93 @@ def wrong : St := joined.addFact "tight" [] (.rel (.cmp .le (n "J x value") (lit
 #guard atFork.WellFormed && onEdge.WellFormed && offEdge.WellFormed && ruledOut.WellFormed && joined.WellFormed
 
 end J1
+
+/-! ## The range of a type gives a join no form
+
+`x` is a `u8`. One arm sets it to a call's result that is at most 5 and at most
+the old `x`, the other to one that is at most 7 and at most the old `x`. The
+range `x <= 255` holds at the fork as it does everywhere; were it a state form,
+its margin would be 0 and the join would keep it in place of the interval
+form's bound. It gives no form [STATE-4], so the join records `x <= 7`. -/
+
+namespace TypeRange
+
+def u8 : T := .int 8 false
+def l8 (z : Int) : Term := .lit 8 false z
+
+/-- The stand-in's least bound of a form, or a smaller one a relation states
+of the form itself: the stand-in reads single values' intervals alone, and
+here the margin rests on `result - x <= 0`. -/
+def least (fs : List Rel) (F : Term) : Option Int :=
+  (IntervalTheory.sup RelProbe.setting fs F).map fun c =>
+    (fs.flatMap (Rel.asBounds RelProbe.setting)).foldl (fun c l =>
+      if (Term.lin RelProbe.setting F).any (·.sameAtoms l) then min c (-l.k) else c) c
+
+def withLeast : StateSetting := { stSetting with theorySup := least }
+abbrev Sl := State withLeast
+
+def entrySig : EntrySig withLeast :=
+  { fn := "f", params := ([("x", u8, false), ("y", u64, false), ("z", u64, false)] : List (String × T × Bool)),
+    contract := { params := ["x", "y", "z"], result := "result", requires := [], ensures := [] }, ctx := {} }
+
+def fork : Sl :=
+  (stateAtEntry withLeast entrySig).applyAll
+    [.read "vx" "x" [], .read "vy" "y" [], .read "vz" "z" [], .row "c" "<" ["vy", "vz"] T.bool]
+
+/-- `x = most(x)`, whose result is at most `bound` and at most its argument. -/
+def arm (truth : Bool) (bound : Int) (result : String) : Sl :=
+  let taken := fork.applyAll [.branch "c" truth result]
+  let call : CallInfo withLeast :=
+    { callee := "most",
+      contract := { params := ["a"], result := "result", requires := [],
+                    ensures := [{ route := none, body := .rel (.cmp .le (n "result") (n "a")) },
+                                { route := none, body := .rel (.cmp .le (n "result") (l8 bound)) }] },
+      ctx := { params := [("a", u8)] }, values := [("a", "vx")], result, resultTy := u8, site := "call " ++ result }
+  (callContinuation withLeast taken call).applyAll [.write "x" [] (.value result) (result ++ " x")]
+
+def joined : Sl := join withLeast "J" fork [arm true 5 "r1", arm false 7 "r2"]
+def atMost (z : Int) : Bool := IntervalTheory.derives withLeast joined (.holds .localInvariant 0 (.rel (.cmp .le (n "x") (l8 z))) none)
+
+#guard fork.WellFormed && joined.WellFormed && joinFormed "J" fork [arm true 5 "r1", arm false 7 "r2"]
+#guard fork.facts.any fun f => f.source == .type && f.stated.names.contains "vx"
+#guard atMost 7 && !atMost 6
+/-- Whether the join records that a joined value is at most `z`. The derivation
+above also takes the arms one by one, so it does not show the record. -/
+def records (z : Int) : Bool :=
+  joined.facts.any fun f => f.source == .join && match f.stated with
+    | .rel r => (r.asBounds RelProbe.setting).any fun l =>
+        l.k == -z && match l.terms with
+          | [(.name _, 1)] => true
+          | _ => false
+    | _ => false
+#guard records 7 && !records 255
+
+end TypeRange
+
+/-! ## A read at entry has no stand-in
+
+After a write of `p^`, `p^ <= entry(p^)` need not hold. The stand-in
+derivation is given no version of the entry content, so it derives nothing of
+such a read. Given the current version for the entry's, it derives the clause
+of any write, which is the wrong answer the first guard excludes. -/
+
+namespace EntryRead
+
+def entry : St :=
+  stateAtEntry stSetting (sig [("p", T.ref u64, true)] [.rel (.cmp .le (deref "p") (lit 3))])
+def after : St := entry.applyAll [.lit "nine" (u 9) u64, .write "p^" [] (.value "nine") "p1"]
+def lowered : Stated := .rel (.cmp .le (deref "p") (.entry (deref "p")))
+
+#guard entry.WellFormed && after.WellFormed
+#guard !derives after (.holds .localInvariant 0 lowered none)
+#guard IntervalTheory.goal stSetting after [] lowered (entryVers := after.rootVer)
+#guard derives after (.holds .localInvariant 0 (.rel (.cmp .le (deref "p") (lit 9))) none)
+-- The same of a field: `p^.lo <= entry(p^.lo)`.
+def field : St := Unnamed.entry.applyAll [.lit "nine" (u 9) u64, .write "p^" [.field "lo"] (.value "nine") "p1"]
+def low (t : Term) : Term := .field t "lo"
+#guard !derives field (.holds .localInvariant 0 (.rel (.cmp .le (low (deref "p")) (.entry (low (deref "p"))))) none)
+
+end EntryRead
 
 /-! ## CALL-6: a call's writes and its postcondition over a written referent
 

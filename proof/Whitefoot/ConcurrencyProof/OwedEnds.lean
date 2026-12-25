@@ -415,16 +415,16 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
     rw [owes] at empty
     cases empty
   row := by
-    intro a r code t evs ctl y h _
+    intro a r code t evs ctl y h _ _
     refine h.next ?_ (by rw [Machine.noteClaims_strands, Machine.emit_strands])
     exact (quiet_stored _ _ _ _).trans (quiet_claims _ _)
   set := by
-    intro a m x st h hs id _ _ _ _ _
+    intro a m x st h hs id _ _ _ _ _ _
     exact h.set (ps := []) (fun _ d => .inl d) rfl hs id (by simp)
   emit := fun h _ _ => h.next (quiet_emit _ _ _) (Machine.emit_strands _ _ _)
   ended := fun h => h.next (.same rfl) rfl
-  drop := fun h _ => h.next (.same rfl) rfl
-  write := fun h ok => h.next (quiet_write ok) (lifecycleWrite_strands ok)
+  drop := fun h _ _ => h.next (.same rfl) rfl
+  write := fun h ok _ => h.next (quiet_write ok) (lifecycleWrite_strands ok)
   counts := fun h _ _ _ _ => h.next (.same rfl) rfl
   call := fun h _ _ => h.next (.same (ReplayOwed.emit_objects _ _ _)) (Machine.emit_strands _ _ _)
   start := by
@@ -436,18 +436,18 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
     exact h.more (.same (start_objects y z site cells r entries m j)) strands
   inOrder := fun h _ _ => h.next (.same (inOrder_objects _ _ _ _ _)) (OwnStep.inOrderMembers_strands _ _ _ _ _)
   create := by
-    intro a m n y hs z k w v p h _ ok _
+    intro a m n y hs z k w v p h _ ok _ _ _
     exact h.next ((quiet_create ok).trans (.same rfl)) (show n.strands = _ from create_strands ok)
-  share := fun h ok => h.next (quiet_share ok) (OwnStep.share_strands ok)
+  share := fun h ok _ _ => h.next (quiet_share ok) (OwnStep.share_strands ok)
   close := by
-    intro a m n y hs p d pend x st h ok here id owes _ _ _ _
+    intro a m n y hs p d pend x st h ok here id owes _ _ _ _ _ _ _
     exact h.set (ends_close ok) (OwnStep.close_strands ok) here id (by rw [owes]; exact fun _ h => h)
-  begin := fun h ok => h.next (quiet_begin ok) (OwnStep.begin_strands ok)
+  begin := fun h ok _ => h.next (quiet_begin ok) (OwnStep.begin_strands ok)
   complete := by
-    intro a m n y os pend x st h ok here id owes _ _ _ _
+    intro a m n y os pend x st h ok here id owes _ _ _ _ _
     exact h.set (ends_statement ok) (OwnStep.complete_strands os ok) here id (by rw [owes]; exact fun _ h => h)
-  reduce := fun h ok => h.next (quiet_reduces ok) (OwnStep.reduceCells_strands _ ok)
-  results := fun h ok => h.next (quiet_results ok) (OwnStep.joinResults_strands _ ok)
+  reduce := fun h ok _ => h.next (quiet_reduces ok) (OwnStep.reduceCells_strands _ ok)
+  results := fun h ok _ => h.next (quiet_results ok) (OwnStep.joinResults_strands _ ok)
   commit := fun h => h
   finish := fun h => h.kept
 

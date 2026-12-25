@@ -17,7 +17,7 @@ value from operands writes an operation of its result type (`Src.op`), whose
 operands the judgment reads as the node's reads; the value written is the
 run's (`Fixtures/SecondCase.lean` gives it), and realization checks it is of
 the result type. A condition is the Bool binding its
-branch tests, a counted loop's test the Bool `%more` its header branches on,
+branch tests, a counted loop's test the Bool `#more` its header branches on,
 recomputed before each backedge, and `array_filled` the storage value it
 returns, in part L4's layout of a storage [WIN-1].
 
@@ -54,29 +54,24 @@ def cNode (evs : List (Ev String)) (succ : List Nat) (back : Option Nat := none)
 in machine storage [PRE-1, WIN-1]. -/
 def cZeros : Owned := Prelude.arrayFilled 4 (cU64 0)
 
-/-- L4 reserves names beginning with `%` for the machine (`namesFormed`).
-The transcription gives the rows' hidden captures a distinct local name.
-Source bindings keep their names [FORM-3]. -/
-def localName (r : String) : String := if r.startsWith "%" then "local" ++ r else r
-
 /-- `main`'s bindings. -/
 def valuesM : String := binderName "values" [0]
 def sumM : String := binderName "sum" [2]
-def testM : String := localName (binderName "%test" [3])
+def testM : String := hiddenName "test" [3]
 
 /-- `fill`'s bindings. -/
-def lowerF : String := localName (binderName "%lower" [0])
-def upperF : String := localName (binderName "%upper" [0])
+def lowerF : String := hiddenName "lower" [0]
+def upperF : String := hiddenName "upper" [0]
 def iF : String := binderName "i" [0, 0]
-def moreF : String := localName (binderName "%more" [0])
+def moreF : String := hiddenName "more" [0]
 def vF : String := binderName "v" [0, 0, 0]
 
 /-- `total`'s bindings. -/
 def sumT : String := binderName "sum" [0]
-def lowerT : String := localName (binderName "%lower" [1])
-def upperT : String := localName (binderName "%upper" [1])
+def lowerT : String := hiddenName "lower" [1]
+def upperT : String := hiddenName "upper" [1]
 def iT : String := binderName "i" [1, 0]
-def moreT : String := localName (binderName "%more" [1])
+def moreT : String := hiddenName "more" [1]
 def vT : String := binderName "v" [1, 0, 0]
 
 /-- The captured offset of `fill`'s subscript, read from its loop's binder. -/
@@ -89,7 +84,7 @@ end SecondCaseBody
 
 open SecondCaseBody in
 /-- The program as chapter 7 judges it: `main` (0), `fill` (1), `total` (2).
-In `main`, node 3 computes `sum == 18_u64` into `%test`; in `fill`, node 0
+In `main`, node 3 computes `sum == 18_u64` into `#test`; in `fill`, node 0
 binds the loop's captures, its binder and its first test, node 2 computes
 `base +wrap i`, node 3 writes `values^[i]`, node 4 advances `i` and node 5
 tests again before the backedge; `total` is laid out alike, node 4 adding
@@ -185,14 +180,14 @@ def secondCasePointOf : Nat × Nat → Option SPt
   | (2, 7) | (2, 8) => some { fn := "total", pos := [2] }
   | _ => none
 
-/-- The symbolic code has no join inputs. Read ordinary and referent roots
-in the activation, with the hidden names of the transcription [STATE-1]. -/
+/-- The symbolic code has no join inputs and no atomic statement. Read
+ordinary and referent roots in the activation [STATE-1]. -/
 def secondCaseReading {P : Type} : ArrivalReading secondCaseStateSetting P where
   history _ := ()
   joinOf _ := none
   preds _ := []
+  opens _ := []
   referent := referentBinding
-  binding := SecondCaseBody.localName
 
 /-- The state on entry to the node. Every return follows a separate
 scope exit in this transcription. Remove its ended source roots while
@@ -210,7 +205,7 @@ def secondCaseStateIn (states : List (SPt × State secondCaseStateSetting)) (fn 
     let [.scopeExit scopes] := prev.evs | none
     let ends := scopes.flatten
     return st.roots.foldl (fun acc e =>
-      if ends.contains (SecondCaseBody.localName e.1) then acc.leave e.1 else acc) st
+      if ends.contains e.1 then acc.leave e.1 else acc) st
   | _ => return st
 
 /-- Every point's state of the program's symbolic code. -/

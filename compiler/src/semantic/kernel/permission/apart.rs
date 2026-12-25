@@ -5,15 +5,16 @@
 //! loop body. A call's accesses are its declared row, and no other
 //! function's body bears on the verdict.
 //!
-//! A certificate is judged in a state of its own that the fact sources have
-//! been run over: each pair of accesses is judged under what its two
+//! A certificate is judged in a state the fact sources have been run over:
+//! each pair of accesses is judged under what its two
 //! iterations themselves establish, their branch conditions included
 //! [PAR-1], and a step names a range requirement or a loop's range
 //! invariant, which are facts of that state [PRF-1]. The certified loop is
 //! judged alone in it (`alone`), so its own header invariants, which hold at
 //! an iteration because the iterations before it completed [PAR-2], are no
 //! facts of it. A permission that rests on a certificate asks it again with
-//! every loop permitted together with this one judged alone. The steps are formed
+//! the members of every layer permitted together with this one judged alone
+//! (`layers`). The steps are formed
 //! with the certificate's two iteration names, each derived in the problem
 //! of the two iterations, and then added to the problem of each pair of
 //! accesses. A certificate that does not hold rejects, at the certificate,
@@ -29,37 +30,32 @@ use super::super::certificate::recording::NotPosed;
 use super::super::certificate::rejection::{Condition, Rejection as Prf};
 use super::super::certificate::{self, Owed};
 use super::super::derive::{self, Shortcuts};
-use super::super::sources::derivation::{Derivation as Deriving, Judged, One};
+use super::super::sources::derivation::{Derivation as Deriving, Judged as Derived, One};
 use super::super::state::facts::Fact;
 use super::super::state::loops::{CountedLoop, Iterations};
 use super::super::state::{Point, State, StateFailure};
 use super::accumulate::{Met, Tags, accumulating};
-use super::alone::{self, Iteration};
+use super::alone::Judged;
 use super::judge::{Decide, Members, iteration_roots, mets, pairs};
 use super::members::Tree;
-use super::{AccessSite, Apart, Body, Disposition, Overlapping, Program, Verdict};
+use super::{AccessSite, Apart, Body, Disposition, Overlapping, Verdict};
 use crate::NodePath;
 use crate::ir::{IrRegionId, IrRootId};
 use crate::semantic::model::CheckedLoopId;
 use crate::semantic::range_facts::CheckedApart;
 
-/// The loops an iteration of each of which is judged alone, and their header
-/// invariants that hold once their loop has ended.
-type Together<'a> = (&'a [IrRegionId], &'a [NodePath]);
-
 /// The verdict of the certificate the loop of `region` carries, if it carries
-/// one, with every loop of `together`, it among them, judged alone. A failure
-/// of the state it is judged in is the certificate's gap, and the result is no
-/// `Result`, so no failure reaches the function's other verdicts.
+/// one, in the state `judged`, where the loop is cut. A failure of the state
+/// is the certificate's gap, and the result is no `Result`, so no failure
+/// reaches the function's other verdicts.
 pub(super) fn judge(
-    program: &Program<'_>,
     body: &Body,
     tree: &Tree<'_>,
     (region, id): (IrRegionId, CheckedLoopId),
-    together: Together<'_>,
+    judged: &mut Judged<'_, '_, '_>,
 ) -> Option<Apart> {
     let certificate = body.function.range_facts.loops.get(&id)?.apart.as_ref()?;
-    Some(contained(attempt(program, body, tree, (region, together), certificate)))
+    Some(contained(attempt(body, tree, region, judged, certificate)))
 }
 
 /// The verdict of a certificate from the result of judging it in
@@ -83,16 +79,14 @@ fn refuted(verdict: &Verdict) -> bool {
 /// The verdict of a certificate, judged in the state of the function's fact
 /// sources [PRF-1], where a failure of that state is the caller's to contain.
 fn attempt(
-    program: &Program<'_>,
     body: &Body,
     tree: &Tree<'_>,
-    (region, (members, kept_after)): (IrRegionId, Together<'_>),
+    region: IrRegionId,
+    judged: &mut Judged<'_, '_, '_>,
     certificate: &CheckedApart,
 ) -> Result<Apart, StateFailure> {
     let function = &body.function;
-    let Some(read) = &body.sourced else {
-        return Ok(Apart::Gap("the fact sources of the function were not kept".to_owned()));
-    };
+    let read = &body.sourced;
     // The unit's contract table keeps a certificate that has steps, whether or
     // not the active checker's instance of the function states anything for it.
     let written = read.contracts.certificate(function.id, &certificate.node);
@@ -107,16 +101,16 @@ fn attempt(
             )));
         }
     };
-    let Iteration { mut state, unformed, .. } = alone::iteration(program, body, read, members, kept_after)?;
+    let state = &mut *judged.state;
     let Iterations::Counted(counted) = state.counted_loop(region)? else {
         return Ok(Apart::Gap(
             "the loop has no two iterations in the state of the fact sources".to_owned(),
         ));
     };
     let points = tree.iteration(region);
-    let member = mets(&mut state, &points)?;
-    let own = iteration_roots(&state, &points);
-    let tags = accumulating(&mut state, &[(points.as_slice(), member.as_slice())], None)?;
+    let member = mets(state, &points)?;
+    let own = iteration_roots(state, &points);
+    let tags = accumulating(state, &[(points.as_slice(), member.as_slice())], None)?;
     let mut owed = Separation {
         tree,
         counted: &counted,
@@ -129,14 +123,14 @@ fn attempt(
     };
     let mut derivation = One::over_iterations(Shortcuts::On, counted.clone());
     let outcome = certificate::judge_owed(
-        &mut state,
+        state,
         &mut derivation,
         counted.entry,
         &mut owed,
         &steps,
         read.names.judged_at_template,
     )?;
-    let unformed = unformed.first().map(|unsupported| format!("{unsupported:?}"));
+    let unformed = judged.unformed.first().map(|unsupported| format!("{unsupported:?}"));
     Ok(settled(outcome, unformed, (&certificate.node, owed.first, owed.refuted)))
 }
 
@@ -153,7 +147,7 @@ pub(crate) fn settled(
 ) -> Apart {
     if let Some(unformed) = unformed {
         return match outcome {
-            certificate::Outcome::Unsupported(why) => Apart::Gap(why),
+            certificate::Outcome::Unsupported { why, .. } => Apart::Gap(why),
             certificate::Outcome::Rejected(rejection) if fact_free(&rejection) => Apart::Rejected(rejection),
             _ => Apart::Unproved(unformed),
         };
@@ -161,7 +155,7 @@ pub(crate) fn settled(
     match outcome {
         certificate::Outcome::Holds => Apart::Holds,
         certificate::Outcome::Rejected(rejection) => Apart::Rejected(rejection),
-        certificate::Outcome::Unsupported(why) => Apart::Gap(why),
+        certificate::Outcome::Unsupported { why, .. } => Apart::Gap(why),
         certificate::Outcome::TargetNotDerived(_) => match first {
             Some(overlapping) => Apart::Rejects {
                 at: node.clone(),
@@ -253,7 +247,7 @@ impl Owed for Separation<'_, '_> {
         Ok(if self.first.is_none() {
             certificate::Outcome::Holds
         } else {
-            certificate::Outcome::TargetNotDerived(Judged {
+            certificate::Outcome::TargetNotDerived(Derived {
                 outcome: derive::Outcome::Open { undecided: Vec::new() },
                 residual: Vec::new(),
                 endpoint: None,

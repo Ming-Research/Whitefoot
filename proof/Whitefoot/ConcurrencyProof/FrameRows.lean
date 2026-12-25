@@ -5,8 +5,9 @@ import Whitefoot.ConcurrencyProof.StepCounts
 /-!
 # The frame of reads at the class of rows: block F1 of part L12's proofs (#824)
 
-`frameRepeatsRows` proves `FrameRepeatsRows`: a step of the class of rows is
-taken alike from every machine that agrees on what it reads. The class holds
+`FrameRows.repeats`: a step of the class of rows is taken alike from every
+machine that agrees on what it reads, the two machines being `Framed`. The
+class holds
 the row that goes on, calls, makes a tail transfer, returns, makes a host
 call, takes an input or ends the execution; the resume of a strand at a host
 call; and the host's production of an outcome and its termination
@@ -33,14 +34,6 @@ variable {C P : Type} {m n m' a b : Machine P} {s y : StrandId}
   {Z : Place → Prop} {A : ActId → Prop} {T : StrandId → Prop} {o : StrandId} {ks : List EvKind}
 
 /-! ## More operations on two steps side by side -/
-
-/-- Events alike but for the order of the roots a scope's end names. -/
-theorem emitAlike (h : Pair Z A T o a b ks m n) (hy : T y) {new new' : List EvKind} (same : KindsAlike new new') :
-    Pair Z A T o a b (ks ++ new) (m.emit y new) (n.emit y new') :=
-  ⟨h.agree.emit y same, h.preL.trans (emit_grows h.agree.recordL y new),
-    h.preR.trans (emit_grows h.agree.recordR y new'),
-    stepEvents_alike h.preL h.preR h.agree.recordL h.agree.recordR h.events same (h.agree.origin hy), by
-    rw [stepEvents_emit h.preL h.agree.recordL, List.map_append, h.kinds, emitted_kinds]⟩
 
 /-- The writes of places in order. -/
 theorem writes (h : Pair Z A T o a b ks m n) (hy : T y) {hs : List ObjId} {ps : List (Place × Held)}
@@ -181,41 +174,7 @@ theorem here_of (e : m'.strands = m.strands) (here : (m.strand? y).isSome = true
   rw [e]
   exact here
 
-/-! ## What a return leaves in its activation -/
-
-/-- Two machines that agree on an activation find the same of the values its
-bindings hold. -/
-theorem heldAlike {act : ActId} (h : SameAct m n act) (um : (m.store.roots.map (·.1)).Nodup)
-    (un : (n.store.roots.map (·.1)).Nodup) (copies : List Place) (q : Held → Bool) :
-    (m.store.held act copies).any q = (n.store.held act copies).any q := by
-  have one : ∀ {m n : Machine P}, SameAct m n act → (m.store.roots.map (·.1)).Nodup →
-      (m.store.held act copies).any q = true → (n.store.held act copies).any q = true := by
-    intro m n h um some
-    obtain ⟨v, hv, qv⟩ := List.any_eq_true.mp some
-    refine List.any_eq_true.mpr ⟨v, ?_, qv⟩
-    unfold Store.held at hv ⊢
-    obtain ⟨⟨r, x⟩, mem, eq⟩ := List.mem_filterMap.mp hv
-    refine List.mem_filterMap.mpr ⟨(r, x), ?_, eq⟩
-    cases r with
-    | binding z name =>
-      have hz : z = act := by
-        dsimp only at eq
-        split at eq
-        · rename_i c
-          exact beq_iff_eq.mp (Bool.and_eq_true_iff.mp c).1
-        · cases eq
-      subst hz
-      exact StrandLocal.mem_of_root? ((h.roots name).symm.trans (Store.root?_of_mem um mem))
-    | _ => simp at eq
-  exact Bool.eq_iff_iff.mpr ⟨one h um,
-    one ⟨h.live.symm, fun x => (h.roots x).symm, fun x => (h.ended x).symm⟩ un⟩
-
 /-! ## The control of a row -/
-
-theorem plain_nil : ∀ k ∈ ([] : List EvKind), Plain k := fun _ h => absurd h List.not_mem_nil
-
-theorem plain_append {ks ks' : List EvKind} (h : ∀ k ∈ ks, Plain k) (h' : ∀ k ∈ ks', Plain k) :
-    ∀ k ∈ ks ++ ks', Plain k := fun k hk => (List.mem_append.mp hk).elim (h k) (h' k)
 
 theorem begun_mem (m : Machine P) (act : ActId) (args : List (String × Held)) (y : StrandId) (ks : List EvKind) :
     act ∈ (({ m with store := bindArgs m.store act args } : Machine P).emit y ks).store.acts := by
@@ -574,20 +533,6 @@ section Step
 variable [Code C P] {c : C} {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
   {e : List Effect}
 
-/-- A step's host events are as many as the places of the order of host
-effects it takes. -/
-theorem hostCount {y : StrandId} (t : StepCounts.Tally y m m₁ e) :
-    ((stepEvents m (commit m₁ e)).filter Event.host).length = e.count .host := by
-  obtain ⟨new, tr, same, _⟩ := t.events
-  have host : new.countP Event.host = e.count .host := by
-    have own := t.own
-    rw [← same] at own ⊢
-    exact StepCounts.events_count own (x := .host) (by simp)
-  have ev : stepEvents m (commit m₁ e) = new := by
-    show m₁.trace.toList.drop m.trace.size = new
-    rw [tr, ← Array.length_toList, List.drop_left]
-  rw [ev, ← List.countP_eq_length_filter, host]
-
 theorem afterRow_store (m : Machine P) (y : StrandId) (t : Store) (evs : List RowEvent) :
     (afterRow m y t evs).store = t := by
   unfold afterRow
@@ -605,7 +550,7 @@ theorem stepRun (going : m.ended = none) (hs : m.strand? st.id = some st) (activ
 
 /-- A row of the class of rows, with its control. -/
 theorem rowRepeats {t : Store} {evs : List RowEvent} {ctl : Control P}
-    (rm : Reaches c env.unordered (Machine.start c) m) (rn : Reaches c env.unordered (Machine.start c) n)
+    (rm : Framed m) (rn : Framed n)
     (hs : m.strand? st.id = some st) (active : st.completed = false) (going : m.ended = none)
     (owes : st.pending = []) (mode : st.mode = .run) (top : st.frames = f :: callers)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl)
@@ -616,8 +561,8 @@ theorem rowRepeats {t : Store} {evs : List RowEvent} {ctl : Control P}
     (turn : stepInTurn env.unordered n st.id e = true)
     (ag : ReadsAgree env.unordered m n (commit m₁ e) st.id) :
     Repeats c env m (commit m₁ e) n (.strand st.id) := by
-  have im := inv_reaches rm (inv_start c)
-  have inn := inv_reaches rn (inv_start c)
+  have im := rm.inv
+  have inn := rn.inv
   have ho := originOf_top hs top
   have here : ((afterRow m st.id t evs).strand? st.id).isSome = true := by
     rw [afterRow_strand, hs]
@@ -639,10 +584,10 @@ theorem rowRepeats {t : Store} {evs : List RowEvent} {ctl : Control P}
     exact (execRow_frame _ _ _ _ _ _ row im.bound).2.1
   have um : ((afterRow m st.id t evs).store.roots.map (·.1)).Nodup := by
     rw [afterRow_store]
-    exact (Reachability.Clean.row _ ⟨roots_nodup rm, activationIds_nodup rm⟩ row).1
+    exact (Reachability.Clean.row _ ⟨rm.roots, rm.acts⟩ row).1
   have un : ((afterRow n st.id u evs).store.roots.map (·.1)).Nodup := by
     rw [afterRow_store]
-    exact (Reachability.Clean.row _ ⟨roots_nodup rn, activationIds_nodup rn⟩ run').1
+    exact (Reachability.Clean.row _ ⟨rn.roots, rn.acts⟩ run').1
   obtain ⟨new, n₁, cn, q, ml, mr, plain⟩ := controlAlike (st := { st with steps := st.steps + 1 }) p here um un
     rows hn (fun x hx => named_of (m' := commit m₁ e) rfl hx)
     (fun act no yes => born (m' := commit m₁ e) (by rw [← acts]; exact no) yes)
@@ -691,15 +636,15 @@ theorem stepResume {k : Nat} {dest : Place} {ws : List Place} {next : P} {v : He
 /-- The resume of a strand at a host call takes the outcome the host
 produced. -/
 theorem resumeRepeats {k : Nat} {dest : Place} {ws : List Place} {next : P} {v : Held}
-    (rm : Reaches c env.unordered (Machine.start c) m) (rn : Reaches c env.unordered (Machine.start c) n)
+    (rm : Framed m) (rn : Framed n)
     (hs : m.strand? st.id = some st) (active : st.completed = false) (going : m.ended = none)
     (owes : st.pending = []) (mode : st.mode = .host k dest ws next (some v))
     (hn : stepStrand c env.unordered m st.id = .next m₁ e)
     (turn : stepInTurn env.unordered n st.id e = true)
     (ag : ReadsAgree env.unordered m n (commit m₁ e) st.id) :
     Repeats c env m (commit m₁ e) n (.strand st.id) := by
-  have im := inv_reaches rm (inv_start c)
-  have inn := inv_reaches rn (inv_start c)
+  have im := rm.inv
+  have inn := rn.inv
   rw [stepResume going hs active owes mode] at hn
   cases w : lifecycleWrite (m.emit st.id [.hostResume k]) st.id st.writes (st.reached dest) v with
   | error why =>
@@ -729,16 +674,16 @@ theorem resumeRepeats {k : Nat} {dest : Place} {ws : List Place} {next : P} {v :
     rfl
 
 /-- A strand's step of the class of rows. -/
-theorem strandRepeats (rm : Reaches c env.unordered (Machine.start c) m)
-    (rn : Reaches c env.unordered (Machine.start c) n) (rows : stepClass c m s = .rows)
+theorem strandRepeats (rm : Framed m)
+    (rn : Framed n) (rows : stepClass c m s = .rows)
     (step : stepAt c env.unordered m (.strand s) = some m') (ag : ReadsAgree env.unordered m n m' s) :
     Repeats c env m m' n (.strand s) := by
-  have im := inv_reaches rm (inv_start c)
+  have im := rm.inv
   obtain ⟨m₁, e, hn, turn, rfl⟩ := stepAt_next step
   obtain ⟨going, ⟨st, hs, active⟩, _⟩ := stepStrand_next_shape hn
   obtain rfl : st.id = s := StepWalk.found_id hs
   have turn' : stepInTurn env.unordered n st.id e = true := turnAlike (fun i hi => ag.terminates i (by
-    rw [hostCount (StepCounts.strandTally im.record hn)]
+    rw [StepCounts.hostCount (StepCounts.strandTally im.record hn)]
     exact hi)) turn
   unfold stepClass at rows
   simp only [hs] at rows
@@ -784,12 +729,12 @@ theorem hostMay_of (ag : n.ended = m.ended) (may : m.hostMay env.unordered = tru
   exact may
 
 /-- The host's production of an outcome. -/
-theorem produceRepeats (rm : Reaches c env.unordered (Machine.start c) m)
-    (rn : Reaches c env.unordered (Machine.start c) n)
+theorem produceRepeats (rm : Framed m)
+    (rn : Framed n)
     (step : stepAt c env.unordered m (.host s) = some m') (ag : ReadsAgree env.unordered m n m' s) :
     Repeats c env m m' n (.host s) := by
-  have im := inv_reaches rm (inv_start c)
-  have inn := inv_reaches rn (inv_start c)
+  have im := rm.inv
+  have inn := rn.inv
   change (if m.hostMay env.unordered = true then produceStep env.unordered m s else none) = some m' at step
   split at step
   case isFalse => cases step
@@ -797,7 +742,7 @@ theorem produceRepeats (rm : Reaches c env.unordered (Machine.start c) m)
   have count : ((stepEvents m m').filter Event.host).length = [Effect.host].count .host := by
     obtain ⟨u, eq, t⟩ := StepCounts.produceTally im.record step
     rw [eq]
-    exact hostCount t
+    exact StepCounts.hostCount t
   unfold produceStep at step
   split at step
   · cases step
@@ -883,12 +828,12 @@ theorem terminated_events {x x' : Machine P} {status : Held} (kept : x.record = 
   rw [eq, ← Array.length_toList, List.drop_left]
 
 /-- The host's termination of the execution. -/
-theorem terminateRepeats (rm : Reaches c env.unordered (Machine.start c) m)
-    (rn : Reaches c env.unordered (Machine.start c) n)
+theorem terminateRepeats (rm : Framed m)
+    (rn : Framed n)
     (step : stepAt c env.unordered m .terminate = some m') (ag : ReadsAgree env.unordered m n m' []) :
     Repeats c env m m' n .terminate := by
-  have im := inv_reaches rm (inv_start c)
-  have inn := inv_reaches rn (inv_start c)
+  have im := rm.inv
+  have inn := rn.inv
   change (if m.hostMay env.unordered = true then terminateStep env.unordered m else none) = some m' at step
   split at step
   case isFalse => cases step
@@ -945,15 +890,16 @@ theorem terminateRepeats (rm : Reaches c env.unordered (Machine.start c) m)
 
 end Step
 
-end FrameRows
-
 /-- The frame of reads at the class of rows: a step of the class is taken
 alike from every machine that agrees on what it reads. -/
-theorem frameRepeatsRows : FrameRepeatsRows := by
-  intro C P _ c env m m' n s rm rn rows step ag
-  cases s with
-  | strand s => exact FrameRows.strandRepeats rm rn rows step ag
-  | host s => exact FrameRows.produceRepeats rm rn step ag
-  | terminate => exact FrameRows.terminateRepeats rm rn step ag
+theorem repeats [Code C P] {c : C} {env : Env} {src : StepSource} (rm : Framed m) (rn : Framed n)
+    (rows : sourceClass c m src = .rows) (step : stepAt c env.unordered m src = some m')
+    (ag : ReadsAgree env.unordered m n m' src.concerns) : Repeats c env m m' n src := by
+  cases src with
+  | strand s => exact strandRepeats rm rn rows step ag
+  | host s => exact produceRepeats rm rn step ag
+  | terminate => exact terminateRepeats rm rn step ag
+
+end FrameRows
 
 end Kernel

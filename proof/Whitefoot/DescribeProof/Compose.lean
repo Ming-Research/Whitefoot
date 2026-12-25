@@ -104,16 +104,17 @@ theorem way_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)} (rea
     exact ih rfl (.along _ p q a b before here traced step run) settles
 
 /-- An arrival reached from a run at a point is a run's, whose versions
-follow the store. -/
+follow the store and whose hidden slots hold what it names. -/
 theorem reached_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads : ReadsThere R src m prior)
     (joins : JoinsTake R src m prior) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {start : SPt} (h : R.ReachedFrom src m prior s f start) :
     ∃ inputs, R.Traced src s f.act (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
-      VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs := by
-  obtain ⟨a0, from0, last, to_, traced, way, settles, follow⟩ := h
+      VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+      R.SlotsHold src f (R.reading src m prior s f) inputs := by
+  obtain ⟨a0, from0, last, to_, traced, way, settles, follow, slots⟩ := h
   have took := joins.took s f ready arrives start a0 from0 last to_ traced way settles
   exact ⟨to_, .settles m prior f last to_ (way_traced reads joins ready arrives way rfl traced settles) ready rfl
-    settles took, follow⟩
+    settles took, follow, slots⟩
 
 /-! ## The newest machine -/
 
@@ -169,9 +170,9 @@ theorem newest_described {m : Machine SourcePt} {prior : List (Machine SourcePt)
   refine ⟨fun s f ready => ?_, pieces.objects⟩
   rcases same_or_arrives so.execution ready with ⟨m0, before, eq, ready0, same⟩ | arrives
   · have described : R.Described src env (m0 :: before) := so.before _ (by rw [eq]; exact List.suffix_refl _)
-    obtain ⟨inputs, traced, follow⟩ := described.1 s f ready0
-    obtain ⟨settles, took, keeps⟩ := pieces.others.others m0 before eq s f ready same inputs traced
-    refine ⟨inputs, .settles m prior f _ inputs ?_ ready rfl settles took, keeps follow⟩
+    obtain ⟨inputs, traced, follow, slots⟩ := described.1 s f ready0
+    obtain ⟨settles, took, keeps, held⟩ := pieces.others.others m0 before eq s f ready same inputs traced
+    refine ⟨inputs, .settles m prior f _ inputs ?_ ready rfl settles took, keeps follow, held slots⟩
     rw [eq]
     exact .later m (m0 :: before) _ _ inputs traced
   · cases point : R.lastPoint src prior s f with
@@ -228,11 +229,11 @@ theorem all_described
 
 section Records
 
-variable {P : Type} [BEq P] {joinOf : P → Option String} {preds : P → List P}
+variable {P : Type} [BEq P] {joinOf : P → Option String} {preds : P → List P} {opens : P → List (String × String)}
 
 theorem recordsAfter_append : ∀ (rest more : List (Machine P)) (w : ArrivalState P) (m : Machine P) (i : Nat),
     i < rest.length →
-      (recordsAfter joinOf preds w m (rest ++ more))[i]? = (recordsAfter joinOf preds w m rest)[i]?
+      (recordsAfter joinOf preds opens w m (rest ++ more))[i]? = (recordsAfter joinOf preds opens w m rest)[i]?
   | [], _, _, _, i, h => absurd h (Nat.not_lt_zero i)
   | _ :: _, _, _, _, 0, _ => rfl
   | m' :: rest, more, w, m, i + 1, h => by
@@ -241,7 +242,7 @@ theorem recordsAfter_append : ∀ (rest more : List (Machine P)) (w : ArrivalSta
 
 /-- The records of an execution up to a machine are those of its beginning. -/
 theorem arrivalRecords_append (l more : List (Machine P)) (i : Nat) (h : i < l.length) :
-    (arrivalRecords joinOf preds (l ++ more))[i]? = (arrivalRecords joinOf preds l)[i]? := by
+    (arrivalRecords joinOf preds opens (l ++ more))[i]? = (arrivalRecords joinOf preds opens l)[i]? := by
   cases l with
   | nil => exact absurd h (Nat.not_lt_zero i)
   | cons m rest =>
@@ -279,7 +280,7 @@ strands is reached by a symbolic run. -/
 theorem arrivals_described {ms : List (Machine SourcePt)} (ex : Execution (R.code src) env ms)
     (all : R.DescribedBefore src env ms) :
     ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of ms := by
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of ms := by
   intro x hx
   obtain ⟨i, m, s, f, at_, ready, rfl⟩ := mem_readyArrivals_of hx
   have ready : Ready m s f := (readyOf_iff (strandIds_nodup (execution_reaches ex _ _ at_))).mp ready
@@ -287,11 +288,11 @@ theorem arrivals_described {ms : List (Machine SourcePt)} (ex : Execution (R.cod
   have described : R.Described src env (m :: before) := all _ ⟨more, eq.symm⟩
   obtain ⟨inputs, traced, _⟩ := described.1 s f ready
   have whole : fromStart ms = fromStart (m :: before) ++ fromStart more := by simp [fromStart, eq]
-  have records : (arrivalRecords (R.symbolic src).joinOf (R.symbolic src).preds (fromStart ms))[i]? =
+  have records : (arrivalRecords (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens (fromStart ms))[i]? =
       R.recordsOf src (m :: before) := by
     have lt : i < (fromStart (m :: before)).length := by simp [fromStart, size]
     rw [whole, arrivalRecords_append _ _ i lt]
-    show _ = (arrivalRecords _ _ (fromStart (m :: before)))[before.length]?
+    show _ = (arrivalRecords _ _ _ (fromStart (m :: before)))[before.length]?
     rw [size]
   refine ⟨inputs, ?_⟩
   rw [records]
@@ -309,12 +310,12 @@ theorem piecesDescribe : PiecesDescribe := by
   have formed_ := formed R src h.accepts h.reads
   have pieces : RaceFreeRuns (R.code src) env → ∀ m prior, DescribedSoFar (R := R) src env m prior →
       PiecesAt R src env m prior := fun free m prior so =>
-    { others := others R w permits src env h free m prior so
-      rows := rows others R w permits src env h free m prior so
-      objects := objects others rows R w permits src env h free m prior so
-      reads := reads R w permits src env h free m prior so
-      enters := enters others rows reads R w permits src env h free m prior so
-      joins := joins formed others rows R w permits src env h free m prior so }
+    { others := others covered formed R w permits src env h free m prior so
+      rows := rows covered formed others R w permits src env h free m prior so
+      objects := objects covered formed others rows R w permits src env h free m prior so
+      reads := reads covered formed R w permits src env h free m prior so
+      enters := enters covered formed others rows reads R w permits src env h free m prior so
+      joins := joins covered formed others rows R w permits src env h free m prior so }
   refine ⟨formed_.1, { describes := ?_, stops := ?_ }⟩
   · intro free m prior ex none_
     exact arrivals_described ex (all_described (pieces free) prior m ex none_)

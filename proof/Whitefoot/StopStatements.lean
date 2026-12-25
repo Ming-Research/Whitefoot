@@ -8,12 +8,13 @@ for. This file splits them by the step that gives them (`StopSite`) and what
 excludes them (`StopGroup`), and states each group's exclusion: the reads,
 writes and consumptions of rows and guards (`RowStopsExcluded`, #1934), the
 handles a step names (`HandleStopsExcluded`, #1894), the releases and the
-places results land in (`ReleaseStopsExcluded`, #1895), what the machine
+places results land in (`ReleaseStopsExcluded`), what the machine
 itself keeps (`MachineStopsExcluded`), and the steps no realized program
 takes (`UnadmittedStopsExcluded`). `OwnProofs/Stops.lean` proves the last
-two, and that the five together give `OwnershipStepsProgress`, the form part
-L14 takes chapter 7's exclusion in. `OwnProofs/HandleStops.lean` proves the
-handles, so the rows and the releases give it.
+two, `OwnProofs/RowStops.lean` the rows and guards, `OwnProofs/HandleStops.lean`
+the handles and `OwnProofs/ReleaseStops.lean` the releases. Together they give
+`OwnershipStepsProgress` (`ownershipStepsProgress`, `OwnProofs/RowStops.lean`),
+the form part L14 takes chapter 7's exclusion in.
 
 One text can come from steps of two groups: a write of a place that is not
 there comes from a row and from a return's delivery. So a stop is named by
