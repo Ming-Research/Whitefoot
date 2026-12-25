@@ -291,6 +291,7 @@ import Whitefoot.ConcurrencyProof.FrameSites
 import Whitefoot.ConcurrencyProof.HeldLive
 import Whitefoot.ConcurrencyProof.Invariants
 import Whitefoot.ConcurrencyProof.Guards
+import Whitefoot.ConcurrencyProof.HeldApart
 import Whitefoot.ConcurrencyProof.Holding
 import Whitefoot.ConcurrencyProof.Separation
 import Whitefoot.ConcurrencyProof.StrandOrder
@@ -303,6 +304,7 @@ import Whitefoot.ConcurrencyProof.SerialLevels
 import Whitefoot.ConcurrencyProof.SerialShared
 import Whitefoot.ConcurrencyProof.SerialJoins
 import Whitefoot.ConcurrencyProof.SerialApart
+import Whitefoot.ConcurrencyProof.SerialOrder
 import Whitefoot.ConcurrencyProof.SerialOutside
 import Whitefoot.ConcurrencyProof.SerialBelow
 import Whitefoot.ConcurrencyProof.SerialOutsideRow
@@ -361,6 +363,12 @@ import Whitefoot.ConcurrencyProof.MemberStepsApart
 import Whitefoot.ConcurrencyProof.OwedReceivers
 import Whitefoot.ConcurrencyProof.MemberWords
 import Whitefoot.ConcurrencyProof.Reorder
+import Whitefoot.ConcurrencyProof.ReorderEvents
+import Whitefoot.ConcurrencyProof.ReorderItems
+import Whitefoot.ConcurrencyProof.ReorderTree
+import Whitefoot.ConcurrencyProof.ReorderPairs
+import Whitefoot.ConcurrencyProof.ReorderOrders
+import Whitefoot.ConcurrencyProof.ReorderRuns
 import Whitefoot.ConcurrencyProof.LateSteps
 import Whitefoot.ConcurrencyProof.Observables
 import Whitefoot.ConcurrencyProof.MemberHandles
@@ -1101,6 +1109,11 @@ import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.DescribeProof.Rows
 import Whitefoot.DescribeProof.Compose
+import Whitefoot.DescribeProof.Formed.Arrivals
+import Whitefoot.DescribeProof.Formed.Edges
+import Whitefoot.DescribeProof.Formed.Order
+import Whitefoot.DescribeProof.Formed.Keys
+import Whitefoot.DescribeProof.Formed
 import Whitefoot.TypeProof.PreludeSignatures
 
 /-!

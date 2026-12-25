@@ -477,9 +477,9 @@ private theorem resultReleased {walk : Owned → List ObjId} :
 private theorem armWrites {s : Tree} (h : s.Clean) {arms : List Tree} (ha : arms = armsOf s) {k : Nat} {v : Owned}
     {blk : SPos} {through : Option Place} (ht : DestPlain through) :
     ∀ w ∈ (match arms[k]?, (arms[k]?.bind fun a => firstLeaf? a.kids) with
-      | some a, some t =>
-        match prm.callee src [t.text] with
-        | .construction _ fields =>
+      | some a, some _ =>
+        match prm.arm src a with
+        | some (_, fields) =>
           (armBinders a).filterMap fun (fld, b) =>
             (fields.findIdx? (· == fld)).bind fun i =>
               ((partsOf v)[i]?.bind id).map fun pv =>

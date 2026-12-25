@@ -481,27 +481,27 @@ variable [Code C P] {c : C} {env : Env}
 /-- `Kept` is closed under every operation a strand's step composes. -/
 private theorem walk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Kept (P := P)) where
   pending := fun h hs ok hid _ _ _ _ _ => h.pending (by rw [hid]; exact present hs) ok
-  row := fun h _ => h.same (by rw [(claims _ _).1, index_emit] <;> rfl)
-  set := fun h hs hid _ _ _ _ _ => h.set (by rw [hid]; exact present hs)
+  row := fun h _ _ => h.same (by rw [(claims _ _).1, index_emit] <;> rfl)
+  set := fun h hs hid _ _ _ _ _ _ => h.set (by rw [hid]; exact present hs)
   emit := fun h _ _ => h.emit _ _
   ended := fun h => h.same (by rfl)
   drop := fun h _ => h.same (by rfl)
-  write := fun h ok => h.same (write_index ok)
+  write := fun h ok _ => h.same (write_index ok)
   counts := fun h _ _ same _ => h.counts _ _ (Nat.le_of_eq same.symm)
   call := fun h _ _ => ((h.store _).emit _ _).counts _ _
     (by rw [StepWalk.counts_emit]; exact Nat.le_refl _)
   start := fun h _ _ _ => (h.child _ _ _ (by rfl)).emit _ _
   launch := fun h _ _ => Kept.launch _ _ _ _ _ _ _ _ h
   inOrder := fun h _ _ => Kept.inOrder _ _ _ _ _ h
-  create := fun h _ ok _ => (h.same (create_index ok)).counts _ _
+  create := fun h _ ok _ _ _ => (h.same (create_index ok)).counts _ _
     (by rw [StepWalk.create_counts ok]; exact Nat.le_refl _)
-  share := fun h ok => h.same (share_index ok)
-  close := fun h ok hs hid _ _ _ _ _ => (h.same (close_index ok)).set (by rw [hid]; exact present hs)
+  share := fun h ok _ => h.same (share_index ok)
+  close := fun h ok hs hid _ _ _ _ _ _ _ _ => (h.same (close_index ok)).set (by rw [hid]; exact present hs)
   begin := fun h ok => h.same (begin_index ok)
-  complete := fun h ok hs hid _ _ _ _ _ =>
+  complete := fun h ok hs hid _ _ _ _ _ _ =>
     (h.same (complete_index ok)).set (by rw [hid]; exact present hs)
-  reduce := fun h ok => h.same (reductions_index ok)
-  results := fun h ok => h.same (results_index ok)
+  reduce := fun h ok _ => h.same (reductions_index ok)
+  results := fun h ok _ => h.same (results_index ok)
   commit := fun h => h.same (by rfl)
   note := fun h => h.same (by rfl)
 

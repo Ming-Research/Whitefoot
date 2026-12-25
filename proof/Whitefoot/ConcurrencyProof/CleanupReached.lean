@@ -180,15 +180,15 @@ theorem keptWalk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env 
     rw [owes] at none
     cases none
   row := by
-    intro a r code t evs ctl y h _
+    intro a r code t evs ctl y h _ _
     exact h.same (by rw [Machine.noteClaims_strands, Machine.emit_strands])
   set := by
-    intro a m x st h _ id _ _ admitted _ _
+    intro a m x st h _ id _ _ admitted _ _ _
     exact h.set id (admitted_rootless admitted)
   emit := fun h _ _ => h.same (Machine.emit_strands _ _ _)
   ended := fun h => h.same rfl
   drop := fun h _ => h.same rfl
-  write := fun h ok => h.same (lifecycleWrite_strands ok)
+  write := fun h ok _ => h.same (lifecycleWrite_strands ok)
   counts := fun h _ _ _ _ => h.same rfl
   call := fun h _ _ => h.same (Machine.emit_strands _ _ _)
   start := by
@@ -202,19 +202,19 @@ theorem keptWalk [Code C P] (c : C) (env : Env) (s : StrandId) : StepWalk c env 
     exact h.more strands fun t ht => (born t ht).pending
   inOrder := fun h _ _ => h.same (OwnStep.inOrderMembers_strands _ _ _ _ _)
   create := by
-    intro a m n y hs o k w v p h _ ok _
+    intro a m n y hs o k w v p h _ ok _ _ _
     have strands := create_strands ok
     exact h.same strands
-  share := fun h ok => h.same (OwnStep.share_strands ok)
+  share := fun h ok _ => h.same (OwnStep.share_strands ok)
   close := by
-    intro a m n y hs p d pend x st h ok _ id owes _ _ _ _
+    intro a m n y hs p d pend x st h ok _ id owes _ _ _ _ _ _ _
     exact (h.same (OwnStep.close_strands ok)).set id (by rw [owes]; exact ends_rootless (close_ends ok))
   begin := fun h ok => h.same (OwnStep.begin_strands ok)
   complete := by
-    intro a m n y os pend x st h ok _ id owes _ _ _ _
+    intro a m n y os pend x st h ok _ id owes _ _ _ _ _
     exact (h.same (OwnStep.complete_strands os ok)).set id (by rw [owes]; exact ends_rootless (complete_ends ok))
-  reduce := fun h ok => h.same (OwnStep.reduceCells_strands _ ok)
-  results := fun h ok => h.same (OwnStep.joinResults_strands _ ok)
+  reduce := fun h ok _ => h.same (OwnStep.reduceCells_strands _ ok)
+  results := fun h ok _ => h.same (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.same rfl
   note := fun h => h.same rfl
 
