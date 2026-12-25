@@ -161,3 +161,59 @@ fn a_result_written_through_a_binding_accumulates() {
     let out = format!("{result}\nset out^[k] = next;");
     each(&[("result_out", out.as_str())], false);
 }
+
+/// [PAR-4, GIVE-1] a value read of a counter that a statement gives to the
+/// binding it declares, or to the one an initializer around it declares, is
+/// read after the statement, so the statement beside it that updates the
+/// counter too is not overlapped with it. One arm leaves no branch to pass the
+/// value on.
+#[test]
+fn a_value_a_statement_gives_does_not_accumulate() {
+    let seen = |given: &str| {
+        let update = if given.contains("set n") { "" } else { "set n = s +wrap 1_u64;\n" };
+        let arm = format!("let s = n;\n{update}{given}").replace('\n', "\n      ");
+        format!("  let seen = match o {{\n    Only() => {{\n      {arm}\n    }}\n  }}\n")
+    };
+    let update = "  set n = n +wrap 2_u64;\n";
+    let nested = |given: &str| {
+        format!("  let seen = match o {{\n    Only() => {{\n      set n = n +wrap 2_u64;\n      match p {{\n        Only() => {{\n          let s = n;\n          set n = s +wrap 1_u64;\n          give {given};\n        }}\n      }}\n    }}\n  }}\n")
+    };
+    let result = "let t = s +wrap 1_u64;\nset n = t;\ngive t;";
+    let cases = [
+        ("old_first", format!("{}{update}", seen("give s;")), false),
+        ("old_second", format!("{update}{}", seen("give s;")), false),
+        ("result_first", format!("{}{update}", seen(result)), false),
+        ("result_second", format!("{update}{}", seen(result)), false),
+        ("other_first", format!("{}{update}", seen("give start;")), true),
+        ("other_second", format!("{update}{}", seen("give start;")), true),
+        ("old_outward", nested("s"), false),
+        ("other_outward", nested("start"), true),
+    ];
+    let items = cases
+        .iter()
+        .map(|(name, body, _)| {
+            format!("fn {name}(o: One, p: One, start: u64) -> result: u64 pure {{\n  let n = start;\n{body}  let total = n +wrap seen;\n  return total;\n}}\n\n")
+        })
+        .collect::<String>();
+    let (outcome, groups) = judged(&format!("enum One {{\n  Only();\n}}\n\n{items}{MAIN}"));
+    assert_eq!(outcome, "accepted", "the fixture is accepted");
+    let functions = concrete_of(groups);
+    let mut wrong = Vec::new();
+    for (name, _, expected) in &cases {
+        let (record, permissions) = function(&functions, name);
+        let updates = |node| {
+            let spelled = record.spell(node);
+            spelled.starts_with("`set n = n +wrap 2_u64") || spelled.starts_with("`let seen") || spelled.starts_with("`match p")
+        };
+        let pairs = permissions
+            .pairs
+            .iter()
+            .filter(|pair| updates(&pair.first) && updates(&pair.second))
+            .collect::<Vec<_>>();
+        assert_eq!(pairs.len(), 1, "{}", report(&functions, name));
+        if (kind(&pairs[0].verdict) == "granted") != *expected {
+            wrong.push(format!("{name} should be granted: {expected}\n{}", report(&functions, name)));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

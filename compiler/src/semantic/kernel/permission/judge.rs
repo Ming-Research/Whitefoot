@@ -148,7 +148,7 @@ pub(super) fn iterations(
     let points = tree.iteration(region);
     let member = mets(state, &points)?;
     let own = iteration_roots(state, &points);
-    let tags = accumulating(state, &[(points.as_slice(), member.as_slice())], Some(summaries))?;
+    let tags = accumulating(state, tree.uses(), &[(points.as_slice(), member.as_slice(), &own)], Some(summaries))?;
     let cells = cells(tree, &member, &own, &tags);
     let members = Members::Iterations(&counted);
     let judged = pairs(state, tree, counted.entry, members, &own, (&member, &member), (&tags, decide))?;
@@ -173,11 +173,15 @@ pub(super) fn statements(
     let Some(at) = first_points.first().copied() else {
         return Ok(Verdict::Granted);
     };
+    // A binding a statement declares itself outlives it; those its blocks
+    // declare do not.
+    let own = [first, second].map(|region| iteration_roots(state, &tree.iteration(region)));
     let tags = accumulating(
         state,
+        tree.uses(),
         &[
-            (first_points.as_slice(), members[0].as_slice()),
-            (second_points.as_slice(), members[1].as_slice()),
+            (first_points.as_slice(), members[0].as_slice(), &own[0]),
+            (second_points.as_slice(), members[1].as_slice(), &own[1]),
         ],
         None,
     )?;

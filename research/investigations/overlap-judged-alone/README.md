@@ -228,8 +228,11 @@ value read. It granted loops whose value left through a copy that a call reads b
 reference or an inner loop changes, on main for one place too, and refused
 `x`, `y`, `x` again and an update under a branch. The checker now follows the read
 from use to use instead: into the row that takes it as its old value, that row's
-result, the write of the result, and the copies in bindings of the iteration, each
-of whose reads is followed. What a later read of the cell gives back is judged at
+result, the write of the result, and the copies in bindings that end with the
+member, each of whose reads is followed. The binding a statement declares itself
+outlives it, so in `let seen = match o { ... give s; }` a value `s` read of a
+counter leaves the statement, whatever its form, and so does one a nested `match`
+gives to the initializer around it; main grants both where the match has one arm. What a later read of the cell gives back is judged at
 that read. This also grants a counter that one iteration updates twice, or under
 a branch: Firn's `item_size` (line 644) and Snowghost's `match_with` (line 663),
 and four pairs of Firn where two statements in a row update one counter (run

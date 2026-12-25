@@ -109,7 +109,7 @@ fn attempt(
     let points = tree.iteration(region);
     let member = mets(state, &points)?;
     let own = iteration_roots(state, &points);
-    let tags = accumulating(state, &[(points.as_slice(), member.as_slice())], None)?;
+    let tags = accumulating(state, tree.uses(), &[(points.as_slice(), member.as_slice(), &own)], None)?;
     let mut owed = Separation {
         tree,
         counted: &counted,
