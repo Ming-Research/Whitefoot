@@ -99,7 +99,7 @@ struct Spent {
     judge: Duration,
     phases: Seconds,
     probes: usize,
-    splits: usize,
+    trials: usize,
     decided_by_probes: usize,
     shortcut: usize,
 }
@@ -259,8 +259,8 @@ fn keep(best: &mut Option<Spent>, run: &Run) {
     let spent = Spent {
         judge: run.judge,
         phases: run.phases,
-        probes: run.work.probes_root + run.work.probes_below,
-        splits: run.work.splits,
+        probes: run.work.probes,
+        trials: run.work.trials,
         decided_by_probes: run.work.decided_by_probes,
         shortcut: run.work.shortcut,
     };
@@ -336,7 +336,7 @@ fn add(total: &mut Spent, spent: Option<Spent>) {
     };
     total.judge += spent.judge;
     total.probes += spent.probes;
-    total.splits += spent.splits;
+    total.trials += spent.trials;
     total.decided_by_probes += spent.decided_by_probes;
     total.shortcut += spent.shortcut;
     let (left, right) = (total.phases, spent.phases);
@@ -454,7 +454,7 @@ fn rows(study: &Study, plan: Plan) -> Vec<(String, String)> {
         let (spent, phased) = (study.judged[index], study.phased[index]);
         rows.push((format!("{name} derivation seconds"), format!("{:.6}", seconds(spent.judge))));
         rows.push((format!("{name} probes"), spent.probes.to_string()));
-        rows.push((format!("{name} splits"), spent.splits.to_string()));
+        rows.push((format!("{name} trials"), spent.trials.to_string()));
         rows.push((format!("{name} decided by probes"), spent.decided_by_probes.to_string()));
         rows.push((format!("{name} proved by the shortcut"), spent.shortcut.to_string()));
         rows.push((format!("{name} phased derivation seconds"), format!("{:.6}", seconds(phased.judge))));
