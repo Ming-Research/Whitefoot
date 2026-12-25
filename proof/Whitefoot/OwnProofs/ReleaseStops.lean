@@ -379,7 +379,7 @@ theorem result_written {v : Owned} {q : Place} (reach : R.Reached m) (run : R.Ag
     ExitOthers.row_node reach running res (fun _ e => by cases e) point body
   rw [state] at state'
   obtain rfl := Option.some.inj state'
-  let d : RowContext C P Ty :=
+  let d : RowDone C P Ty := StepRowContext.done
     { R, m, strand := s, st, f, fn, j, b, node, input := a, output, store, events := evs, ctl := .ret [v]
       reached := reach, running, point, body, atNode, ordinary, state, out, result := res, agrees
       shared := Realized.shares_of_running run.share running point body state, history := run }

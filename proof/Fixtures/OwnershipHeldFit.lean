@@ -376,7 +376,7 @@ private def holderOrigins : Option (List Bool) := do
 end CompareOrigins
 
 section
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
     (h : Holder Ty) (w : RowSelection Ty) (mem : h ∈ d.output.holders) (valid : h.invalid = none)
     (sel : RowSelected d.toRowRun h d.store d.events w)
     (fit : fitsIn d.R.tc d.store d.b d.f.act d.ctl.pendingDest d.output = true)

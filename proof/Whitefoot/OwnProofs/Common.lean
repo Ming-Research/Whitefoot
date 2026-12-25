@@ -235,22 +235,6 @@ theorem atomicSources_holder {c : Ctx Ty} {entry after : Store} {act : ActId}
   have impossible : false = true := Held.allStates_at checked target root
   contradiction
 
-omit [DecidableEq Ty] in
-/-- A reference parameter passed to a function names no state at a begin of
-that function, whether or not its row reaches the parameter. -/
-theorem atomicSources_param {c : Ctx Ty} {entry after : Store} {act : ActId}
-    {a : AState Ty} {node : Node Ty} {callers : Bool} {x : String} {t : Ty} {v : Held} {q : Place}
-    (sources : atomicSources c entry after act a node callers = true) (beginning : node.beginsAtomic = true)
-    (mem : (x, t, .ref) ∈ c.body.params) (saved : entry.root? (.binding act (entryName x)) = some v)
-    (target : q ∈ v.targets.getD [] ∨ v.base = some q) (o : ObjId) : q.root ≠ .state o := by
-  intro root
-  unfold atomicSources at sources
-  have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp sources).2 _ mem
-  simp only [saved, Option.all_some, bne_self_eq_false, Bool.false_or] at h
-  have checked := Held.allStates_at h target root
-  simp [beginning] at checked
-
-omit [DecidableEq Ty] in
 private theorem atomicSources_entry_checks {c : Ctx Ty} {entry after : Store} {act : ActId}
     {a : AState Ty} {node : Node Ty} {callers : Bool} {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
     (sources : atomicSources c entry after act a node callers = true) (mem : (x, t, .ref) ∈ c.body.params)

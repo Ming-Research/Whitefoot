@@ -36,7 +36,7 @@ theorem id_ne_started {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : 
 theorem act_ne_started {K : Machine P → Prop} (reach : R.ReachedWith K m) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P}
     (hg : g ∈ y.frames) (o : StrandId) : g.act ≠ (o ++ [(m.counts o).started], 0) := by
   intro hact
-  have e1 : g.act.1 = y.id := ((reached_inv1 reach.1 reach.2.2.1).2.2 y hy g hg).1
+  have e1 : g.act.1 = y.id := ((reached_inv1 reach.1 reach.2.2.1).2 y hy g hg).1
   rw [hact] at e1
   exact id_ne_started reach hy o e1.symm
 

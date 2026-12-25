@@ -166,13 +166,13 @@ theorem call_refs {entry resume : P} {args : List (String × Held)} {dests : Lis
 /-! ## One row -/
 
 /-- An ordinary row keeps the names of its activation's references. -/
-theorem ordinary_names (d : RowRun C P Ty) (input : Names d.m.store d.f.act d.b) :
+theorem ordinary_names (d : RowWhole C P Ty) (input : Names d.m.store d.f.act d.b) :
     Names d.store d.f.act d.b := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+  refine execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result (fun s _ => Names s d.f.act d.b) input ?_
   intro row s acc z added next t path step rest ih name r point
   obtain ⟨held, ts, hv, ht, sel⟩ := point
-  let w : RowAccess d := ⟨row, s, acc, z, added, next, t, path, step, rest⟩
+  let w : RowAccess d.toRowRun := ⟨row, s, acc, z, added, next, t, path, step, rest⟩
   obtain ⟨_, events⟩ := own_execRow_extends _ _ _ _ _ _ _ rest
   have claims k value (mem : RowEvent.access k value ∈ added) (claim : k.claim = true) :
       (value.bind Held.targets).isNone = true := by
@@ -189,16 +189,16 @@ theorem ordinary_names (d : RowRun C P Ty) (input : Names d.m.store d.f.act d.b)
   rcases d.source_records.2 w _ _ _ record with tr | atomic |
       ⟨pre, e, post, i, y, split, binder, eq, _⟩
   · obtain ⟨i, _, _, eq, _⟩ :=
-      RowPrefixReferencesProof.tail_record d (StackOrder.passedOutsideAt d.reached d.f.act) tr
+      RowPrefixReferencesProof.tail_record d.toRowRun (StackOrder.passedOutsideAt d.reached d.f.act) tr
     exact .inr (.inr ⟨i, (Root.binding.inj eq).2⟩)
   · obtain ⟨y, p, guards, last, eq⟩ := atomicBindMatches_root atomic
     rw [(Root.binding.inj eq).2]
     have binder : y ∈ d.b.atomicBinders :=
       List.mem_flatMap.mpr ⟨d.node, List.mem_of_getElem? d.atNode,
         List.mem_filterMap.mpr ⟨_, Ev.mem_of_getLast? last, rfl⟩⟩
-    exact .inl (RowEditEvents.atomic_ref d binder)
+    exact .inl (RowEditEvents.atomic_ref d.toRowRun binder)
   · rw [(Root.binding.inj eq).2]
-    exact .inl (RowBinding.binding_declared (d := d) (e := e) (by simp [split]) (List.mem_of_getElem? binder))
+    exact .inl (RowBinding.binding_declared (d := d.toRowRun) (e := e) (by simp [split]) (List.mem_of_getElem? binder))
 
 /-- A row keeps the names of its activation's references, and goes on in the
 same function. -/
@@ -226,7 +226,7 @@ theorem row_names {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedW
   | false =>
     obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
     have lt := (List.getElem?_eq_some_iff.mp hn).1
-    let d : RowRun C P Ty :=
+    let d : RowWhole C P Ty := StepRow.whole
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store := u, events := es, ctl, runs := reach.bare, running := run, point, body
         atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi

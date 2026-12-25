@@ -1,6 +1,6 @@
 import Whitefoot.OwnProofs.Consequences
 import Whitefoot.OwnProofs.Overlap
-import Whitefoot.OwnProofs.StaticAccesses
+import Whitefoot.OwnProofs.RowSteps
 
 /-!
 # Part L4, block F, part 2 (#929): a step's writes lie under its row
@@ -105,6 +105,15 @@ theorem nodeAccessesUnderRow {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty 
   have allowed := List.all_eq_true.mp static b hb
   rw [rowAllows, kind, locs] at allowed
   exact allowed
+
+/-- The accesses of the events made lie under the effect row
+(`nodeAccessesUnderRow`). -/
+theorem RowRun.accessesUnderRow {C P : Type} [Code C P] (d : RowRun C P Ty)
+    (rows : rowsCover d.R.tc d.R.pr d.R.prog = true) :
+    (nodeAccesses d.widths d.context d.input d.node.evs).all (fun a =>
+      a.locs.all (underRow d.context.tc d.context.proves d.context.body.row (a.kind != .read))) = true :=
+  List.all_eq_true.mpr fun a mem =>
+    List.all_eq_true.mp (nodeAccessesUnderRow d.nodeAtRow rows) a (d.accesses_within.subset mem)
 
 private theorem matchedWrite {c : Ctx Ty} {val : Valuation} {entry : Store} {before : Nat → Option Store}
     {act : ActId} {dest : List Place} {as : List Access} {ss : List (SAccess Ty)}
@@ -424,5 +433,21 @@ theorem effectCover : EffectCover := by
   intro C P Ty _ _ R m st f fn j b hr hb store evs ctl hres a ha hw ho
   obtain ⟨hp, ⟨s, hrun⟩, hn⟩ := hr
   exact stepWriteCover hp.1 hrun hn hb hres ha hw ho
+
+/-- `stepWriteCover` for the accesses a row made up to its cut: the entry's
+selection is read in the store the row started from. -/
+theorem RowRun.write_cover {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowRun C P Ty) {a : Access}
+    (ha : a ∈ RowEvent.accesses d.events) (hw : a.writes = true) (ho : OutsideActivation d.f.act a.place) :
+    ∃ e ∈ d.b.row, e.cat = .writes ∧
+      ∃ q ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param))),
+        q.covers a.place = true := by
+  obtain ⟨_, _, _, _, _, hrows, _⟩ := d.reached.1
+  have checked := d.compared
+  simp only [rowCompared, Bool.and_eq_true] at checked
+  obtain ⟨_, _, _, l, _, hu, now, hc⟩ := matchedWrite checked.1.1.2 (d.accessesUnderRow hrows) ha hw
+  obtain ⟨e, he, hcat, hroot, q, hq, hqa⟩ := selectedEntry hu hc (.inl ho)
+  rw [hroot, rowPathSame (st := formationStore d.m.store now d.f.act (.refParam e.path.param)) (st' := d.m.store)
+    e.path (Store.root?_setRoot_self _ _ _), selPlaces_entry] at hq
+  exact ⟨e, he, hcat, q, hq, hqa⟩
 
 end Kernel

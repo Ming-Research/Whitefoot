@@ -1613,9 +1613,8 @@ def coveringPathsApart (tc : TypeCells Ty) (val : Valuation) (st : Store) (act :
 the written entry must be separate from the constant [CONST-2]. A reference
 parameter of the body beside the state one of its atomic statements opens
 needs no comparison and no row entry: no reference parameter names a state a
-statement of the function opens [OWN-7, WAIT-1]. That is a fact of each machine
-passed and no part of a realized step (`atomicSources` in
-`MachineFacts.outsideState`, read by `parameterStateApart`). L4's
+statement of the function opens [OWN-7, WAIT-1]. That is a fact of the run and
+no part of a realized step (`parameterStateApart`). L4's
 `RowStep` stops before positions and window parts. L6's `comparedCovers`
 also includes requirement reads and finer paths, so `apartGround_of_views`
 takes that the row alone holds the two places apart (`RowAloneSeparates`,
@@ -3462,7 +3461,7 @@ still open, so this activation opens none [WAIT-1]: it
 excludes a begin. Compare its object with this activation's statement
 bindings on both sides of the row, using the input selection both times:
 no binding names it, so no access reaches it through one
-(`OwnProofs/StateWrites.lean`). A helper may still read or write through the
+(`StatesApart.at_access`, `WriteSource.write_origin`). A helper may still read or write through the
 parameter [SHARE-2, WAIT-1]. -/
 def atomicSources (c : Ctx Ty) (entry after : Store) (act : ActId) (a : AState Ty)
     (node : Node Ty) (callers : Bool) : Bool :=

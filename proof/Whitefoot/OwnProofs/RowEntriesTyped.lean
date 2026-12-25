@@ -3,7 +3,7 @@ import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.RowShares
 import Whitefoot.OwnProofs.RowTailSelections
-import Whitefoot.OwnProofs.StateWrites
+import Whitefoot.OwnProofs.WrittenRoots
 import Whitefoot.OwnProofs.ArgumentWords
 
 /-!
@@ -14,18 +14,18 @@ replaces one of its proper ancestors, and the declared type of its root
 does not change:
 
 * a write in another activation lies under a `writes` entry's selection
-  (`writesUnderRow`). On the same parameter it is at or below a target,
+  (`RowRun.write_cover`). On the same parameter it is at or below a target,
   whose slots all have one depth. On another parameter the caller's
   comparison (`rowsApartHeld`) excludes a strict ancestor
   (`rowApartFrom_protected`);
 * a write in this activation has another root, since entry targets lie
   outside it (`passedRefsOutside`);
-* a write in the state an entry names reaches it through a parameter, since
-  no binding of the function's own statements names that state
-  (`WriteSource.state_write_covered`);
+* a write at a state's place reaches it through a parameter, or through a
+  statement's binding, which names no state an entry names
+  (`StatesApart.at_access`);
 * a stack binding's or a constant's declared type does not read the store.
   A state's does, through statement bindings. A row that reaches an entry's
-  state begins no statement (`atomicSources`), and such a row writes no
+  state begins no statement (`RowContext.no_begin_of_state`), and such a row writes no
   statement binding of any frame (`RowShares.access_types`), so the types
   are the entry's at each event boundary.
 
@@ -337,7 +337,7 @@ theorem rootTy_step (d : RowContext C P Ty) (a : RowAccess d.toRowRun) {x : Stri
   cases hr : z.root with
   | state o =>
     obtain ⟨t, param⟩ := row_param d row
-    have noBegin := atomicSources_noBegin (d.outside_state d.reached).1 param saved (.inl hz) hr
+    have noBegin := d.no_begin_of_state param saved (.inl (.inl hz)) hr
     exact congrFun (RowShares.access_types d noBegin a) _
   | binding a n => rfl
   | constant c => rfl
@@ -412,15 +412,34 @@ theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x 
       · subst ha
         exact absurd hr (ov_entry_outside wf.1 x saved z hz n)
       · obtain ⟨e, he, hcat, r, hrr, cover⟩ :=
-          writesUnderRow C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.input d.store d.events d.ctl
-            d.reached d.running d.point d.body d.state d.agrees d.result w.access mem wr
-            ⟨a, n, same.trans hr, ha⟩
+          d.toRowRun.write_cover mem wr ⟨a, n, same.trans hr, ha⟩
         exact covered_protected d row saved hz he hcat hrr cover
     | state o =>
-      obtain ⟨t, param⟩ := row_param d row
-      obtain ⟨e, he, hcat, r, hrr, cover⟩ :=
-        WriteSource.state_write_covered d w wr (same.trans hr) param saved (.inl hz) hr
-      exact covered_protected d row saved hz he hcat hrr cover
+      obtain ⟨⟨pre, ev, sa, at'⟩, facts⟩ := w.positions
+      obtain ⟨_, matched, _, _⟩ := facts pre ev sa at'
+      have static := List.mem_of_getElem? (w.static_at at')
+      simp only [accessMatches, Bool.and_eq_true, beq_iff_eq, List.any_eq_true] at matched
+      obtain ⟨⟨⟨kind, _⟩, _⟩, l, loc, here, _⟩ := matched
+      have nonread : sa.kind ≠ .read := by
+        rw [← kind]
+        intro read
+        simp [Access.writes, read] at wr
+      obtain ⟨_, _, _, _, _, rowsCovered, _⟩ := d.reached.1
+      have under := List.all_eq_true.mp
+        (List.all_eq_true.mp (d.toRowRun.accessesUnderRow rowsCovered) sa static) l loc
+      rw [show (sa.kind != .read) = true by simpa using nonread] at under
+      rcases WriteSource.location_source d.toRowRun under here
+          (fun name eq => by rw [eq]; exact RowTail.rootSel_formationStore _ _ _ _) with
+        ⟨e, he, hcat, r, hrr, cover⟩ | ⟨y, _, own⟩ | ⟨y, o', root, proot, ks, bound⟩
+      · exact covered_protected d row saved hz he hcat hrr cover
+      · rw [same, hr] at own
+        cases own
+      · obtain ⟨t, param⟩ := row_param d row
+        obtain ⟨post, left, right, events, inside, _⟩ := at'
+        have binder := WriteSource.written_state d events (show sa ∈ _ by rw [inside]; simp) nonread loc root
+        obtain rfl : o' = o := Root.state.inj (proot.symm.trans (same.trans hr))
+        rw [root] at bound
+        exact absurd hr (StatesApart.at_access d w x t y o' ks v z param binder bound saved (.inl hz))
     | constant c => exact absurd (same.trans hr) (nc c)
     | frozen o => simp [placeTyped, wordTyped, typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
     | word o => simp [placeTyped, wordTyped, typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
@@ -433,7 +452,7 @@ private theorem target_kept (d : RowContext C P Ty) {x : String} (row : d.b.inRo
     (hz : z ∈ v.targets.getD []) {ty : Ty} (typed : placeTyped d.R.tc d.m.store (RowKept.startTy d) ty z = true)
     (Q : Store → Prop) (keep : ∀ s t p, RowKept.Edit s t p → RowKept.Protected p z → Q s → Q t)
     (start : Q d.m.store) : Q d.store := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+  refine execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result (fun s _ => Q s) start ?_
   intro row' s acc a added next t path step rest ih
   rcases RowKept.edit_of_advance step with eq | ⟨wr, edit, nc⟩
@@ -522,7 +541,7 @@ theorem entry_or (d : RowContext C P Ty) {k : Nat} {x : String} {t : Ty} (param 
   | true => rw [Bool.not_true, Bool.false_or]; exact entry_after d param row
 
 /-- An argument temporary is typed after the row. -/
-theorem temp_after (d : RowContext C P Ty) (tails : RowTailSelections) {k : Nat} {x : String} {t : Ty}
+theorem temp_after (d : RowDone C P Ty) (tails : RowTailSelections) {k : Nat} {x : String} {t : Ty}
     (param : d.b.params[k]? = some (x, t, .ref)) :
     argTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b d.f.act x t (tempName "arg" k) = true := by
   cases tail : d.node.evs.any Ev.isTailCall with
@@ -564,7 +583,7 @@ theorem rowEntriesTyped_of_tails (tails : RowTailSelections) : RowEntriesTyped :
     | own => rfl
     | ref =>
       refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
-      · exact EntriesTyped.entry_or d param
+      · exact EntriesTyped.entry_or d.toRowContext param
       · exact EntriesTyped.temp_after d tails param
 
 /-- Part 4d (#1573): `RowEntriesTyped`. -/

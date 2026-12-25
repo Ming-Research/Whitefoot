@@ -18,19 +18,19 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- A row keeps a root that no event of its node writes whole and the stack gives no
 type, and none of its writes or consumptions is at it. -/
-theorem root_accesses (d : RowRun C P Ty) (r0 : Root)
+theorem root_accesses (d : RowWhole C P Ty) (r0 : Root)
     (hwhole : ∀ e ∈ d.node.evs, ∀ y, WholeNames.Ev.WholeName d.b e y →
       r0 ≠ Root.binding d.f.act y)
     (hty : ∀ s, d.R.rootTy d.st.frames s r0 = none) :
     RootKept.Same r0 d.m.store d.store ∧
       ∀ a ∈ RowEvent.accesses d.events, a.kind ≠ .read → a.place.root ≠ r0 := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+  refine execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result
     (fun s acc => RootKept.Same r0 d.m.store s ∧
       ∀ a ∈ RowEvent.accesses acc, a.kind ≠ .read → a.place.root ≠ r0)
     ⟨RootKept.Same.refl _ _, fun a ha => by simp [RowEvent.accesses] at ha⟩ ?_
   intro row s acc a added next t pre move run ih
-  let x : RowAccess d := ⟨row, s, acc, a, added, next, t, pre, move, run⟩
+  let x : RowAccess d.toRowRun := ⟨row, s, acc, a, added, next, t, pre, move, run⟩
   have hne : a.kind ≠ .read → a.place.root ≠ r0 := by
     intro nr h
     rcases root_class x nr with ⟨e, he, y, hpl, hy⟩ | hty'
@@ -97,7 +97,7 @@ theorem accesses_avoid {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
   have fm := Guards.atomicsFormed_of_form reach.1.2.1 body
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
   have lt := (List.getElem?_eq_some_iff.mp hn).1
-  let d : RowRun C P Ty :=
+  let d : RowWhole C P Ty := StepRow.whole
     { R, m, strand := s, st, f, fn, j, b, node, input := a0, output := _
       store := u, events := es, ctl, runs := reach.bare, running := run, point, body
       atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi

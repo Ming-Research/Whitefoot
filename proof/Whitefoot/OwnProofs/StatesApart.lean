@@ -6,12 +6,12 @@ import Whitefoot.OwnProofs.RowPrefixReferences
 
 A statement begins only where its strand holds no state. So a reference
 parameter names no state that a statement of the function opens, whether or
-not the row reaches the parameter. `atomicSources` checks a step for it at
-both ends: a step of an activation that was passed a state begins no
-statement, and names that state through no binding of its own. Between the
-ends, an access of such a step binds no statement binding (`binder_kept`), so
-the same is true in the store before each access (`at_access`) and at each
-event boundary (`at_boundary`).
+not the row reaches the parameter. A step of an activation that was passed a
+state begins no statement (`RowContext.no_begin_of_state`), and names that state
+through no binding of its own when it starts (`RowContext.apart`). An access of
+such a step binds no statement binding (`binder_kept`), so the same is true in
+the store before each access (`at_access`) and at each event boundary
+(`at_boundary`), the last one included.
 -/
 
 namespace Kernel
@@ -116,39 +116,25 @@ theorem binder_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = fal
 
 /-- The states' bindings of the store `now` name a state only where the store
 on entry does, or the step begins a statement. -/
-private theorem opened_of (d : RowRun C P Ty) (reach : d.R.Reached d.m) {now : Store}
+private theorem opened_of (d : RowContext C P Ty) {now : Store}
     (kept : d.node.beginsAtomic = false → ∀ y ∈ d.b.atomicBinders, ∀ q ks,
       now.root? (.binding d.f.act y) = some (.ref q ks) → d.m.store.root? (.binding d.f.act y) = some (.ref q ks)) :
     StatesOpened d.context.body d.m.store now d.f.act := by
   intro name t binder o ks v z param hb here saved target root
   cases begins : d.node.beginsAtomic with
-  | true => exact atomicSources_param (d.outside_state reach).1 begins param saved target o root
+  | true => exact absurd (d.no_begin_of_state param saved (.inl target) root) (by simp [begins])
   | false =>
     have before := kept begins binder hb _ _ here
-    have apart := (atomicSources_entry (d.outside_state reach).1 param saved target root).1
+    have apart := d.apart _ _ .ref _ _ _ param saved (.inl ⟨rfl, target⟩) root
     unfold Body.stateApart at apart
     have no := List.all_eq_true.mp apart binder hb
     simp [before] at no
 
-/-- In the store a step starts from. -/
-theorem at_start (d : RowRun C P Ty) (reach : d.R.Reached d.m) :
-    StatesOpened d.context.body d.m.store d.m.store d.f.act :=
-  opened_of d reach fun _ _ _ _ _ h => h
-
-/-- In the store a step leaves. -/
-theorem at_end (d : RowRun C P Ty) (reach : d.R.Reached d.m) :
-    StatesOpened d.context.body d.m.store d.store d.f.act := by
-  intro name t binder o ks v z param hb here saved target root
-  have apart := (atomicSources_entry (d.outside_state reach).1 param saved target root).2
-  unfold Body.stateApart at apart
-  have no := List.all_eq_true.mp apart binder hb
-  simp [here] at no
-
-/-- Where the step begins no statement, a reference a statement's binding
-holds before an access is the one it held when the step started. -/
-theorem binder_before (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false) (x : RowAccess d.toRowRun) :
-    ∀ y ∈ d.b.atomicBinders, ∀ q ks, x.before.root? (.binding d.f.act y) = some (.ref q ks) →
-      d.m.store.root? (.binding d.f.act y) = some (.ref q ks) := by
+/-- In the store before each access of a step. -/
+theorem at_access (d : RowContext C P Ty) (x : RowAccess d.toRowRun) :
+    StatesOpened d.context.body d.m.store x.before d.f.act := by
+  apply opened_of
+  intro noBegin
   have count : (RowEvent.accesses x.prior).length ≤ (RowEvent.accesses d.events).length := by
     obtain ⟨pre, e, sa, position⟩ := x.positions.1
     have lt := (List.getElem?_eq_some_iff.mp (x.static_at position)).1
@@ -160,15 +146,10 @@ theorem binder_before (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = f
     (fun _ _ _ _ h => h) (fun a before y hy q ks h => before y hy q ks (binder_kept d noBegin a hy h))
     _ count x.path rfl
 
-/-- In the store before each access of a step. -/
-theorem at_access (d : RowContext C P Ty) (x : RowAccess d.toRowRun) :
-    StatesOpened d.context.body d.m.store x.before d.f.act :=
-  opened_of d.toRowRun d.reached fun noBegin => binder_before d noBegin x
-
 /-- At each event boundary of a step. -/
 theorem at_boundary (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
     (cut : d.boundary pre s prior) : StatesOpened d.context.body d.m.store s d.f.act := by
-  apply opened_of _ d.reached
+  apply opened_of
   intro noBegin
   exact d.toRowRun.boundary_invariant
     (Q := fun s => ∀ y ∈ d.b.atomicBinders, ∀ q ks, s.root? (.binding d.f.act y) = some (.ref q ks) →
@@ -247,46 +228,5 @@ private theorem under_root {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val
   rw [hu] at outer
   exact ⟨u, hu, outer⟩
 
-/-- Two paths are answered apart where whatever they select lies apart. -/
-private theorem query_of_beside {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
-    {s : Store} {act : ActId} {p q : RPlace Ty}
-    (h : ∀ x y, concretize tc val s act p = some x → concretize tc val s act q = some y → x.beside y) :
-    (Query.apart p q).holds tc val s act = true := by
-  cases hp : concretize tc val s act p with
-  | none => simp [Query.holds, hp]
-  | some x =>
-    cases hq : concretize tc val s act q with
-    | none => simp [Query.holds, hp, hq]
-    | some y => exact RowComparison.apart_of_beside hp hq (h x y hp hq)
-
 end StatesApart
-
-open StatesApart RowComparison in
-theorem parameterStateApart : ParameterStateApart := by
-  intro C P Ty _ _ d reach name t binder p q param bound hp hq np nq
-  have isParam : d.b.isRefParam name = true := by
-    unfold Body.isRefParam
-    exact List.any_eq_true.mpr ⟨_, param, by simp⟩
-  have isBinder : d.b.atomicBinders.contains binder = true := by simpa using bound
-  have roots := StatesApart.rootsBeside (at_start d reach) isParam isBinder
-  have restored : ∀ r : SRoot, rootSel (formationStore d.m.store d.m.store d.f.act r) d.f.act r =
-      rootSel d.m.store d.f.act r := by
-    intro r
-    cases r with
-    | refParam n => simp only [formationStore, rootSel, Store.root?_setRoot_self]
-    | _ => rfl
-  have beside : ∀ x y, concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act p = some x →
-      concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act q = some y → x.beside y := by
-    intro x y hx hy
-    obtain ⟨u, hu, ux⟩ := under_root np hx
-    obtain ⟨v, hv, vy⟩ := under_root nq hy
-    rw [hp] at hu
-    rw [hq] at hv
-    have ne := roots u v ((restored _).trans hu) ((restored _).trans hv)
-    exact beside_under ⟨fun a ha b hb => ov_overlaps_of_root (ne a (.inl ha) b (.inl hb)),
-      fun a ha b hb => (ov_no_prefix_of_apart (ov_overlaps_of_root (ne a (.inl ha) b (.inr hb)))).2,
-      fun b hb a ha => (ov_no_prefix_of_apart
-        (ov_overlaps_of_root (Ne.symm (ne a (.inr ha) b (.inl hb))))).2⟩ ux vy
-  exact ⟨query_of_beside beside, query_of_beside fun y x hy hx => RowComparison.swap (beside x y hx hy)⟩
-
 end Kernel

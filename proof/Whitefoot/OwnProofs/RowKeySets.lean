@@ -244,7 +244,7 @@ theorem bound_depends {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior :
     Depends d G s h.dependencies q := by
   have he : e ∈ d.node.evs := by rw [events]; simp
   have clean := RowBinding.event_clean (d := d) events
-  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
+  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole he)).1
   have formed := (StateLanding.event_formed d.toRowRun he).1
   obtain ⟨p, _, _, place, _⟩ :=
     (((rowPrefixBindings C P Ty d).2 pre s prior boundary).2 e post events) h.name bound
@@ -376,7 +376,7 @@ theorem boundaries_keyed (d : RowContext C P Ty) {G : TargetMap}
     have hs := pf.2.2.2.1
     rw [count] at hs
     have start : d.snapshot 0 = some d.m.store :=
-      (RowPrefix.entry (r := d.st.reach) (start := Code.rowAt d.R.code d.f.point d.f.act)
+      (RowPrefix.entry (r := d.st.reach) (start := d.start)
         (initial := d.m.store)).storeBefore
     obtain rfl : s = d.m.store := Option.some.inj (hs.symm.trans start)
     have input : (d.captures []).input = d.input := (d.capturePositions []).2.2.1
@@ -408,24 +408,20 @@ theorem entry_apart (d : RowContext C P Ty) (apart : entryKeysApart d.m.store d.
   | true =>
     exfalso
     have root : q.root = x.access.place.root := (ov_covers_iff.mp hit).1
-    rcases WriteSource.write_traced d x writes with ⟨e, he, cat, p, hp, covers⟩ | ⟨y, own⟩ | ⟨y, hy, o, ks, inState, held⟩
-    · have miss := rows e he cat p hp
+    cases WriteSource.write_origin d x writes with
+    | own y own =>
+      rw [own] at root
+      simp [outsideAct, root] at outside
+    | entry e he cat p hp covers =>
+      have miss := rows e he cat p hp
       rw [ov_covers_trans covers hit] at miss
       cases miss
-    · rw [own] at root
-      simp [outsideAct, root] at outside
-    · obtain ⟨param, hparam, value, get, mem⟩ := entry
-      have sources := (d.outside_state d.reached).2
-      simp only [atomicSelectors, Bool.and_eq_true] at sources
-      have ok := List.all_eq_true.mp sources.2 param hparam
-      rw [get] at ok
-      have each := List.all_eq_true.mp (show value.selectors.all _ = true from ok) q mem
-      simp only [root.trans inState, Bool.and_eq_true, Bool.not_eq_true'] at each
-      have before := StatesApart.binder_before d each.1 x y hy _ _ held
-      have apart := each.2
-      unfold Body.stateApart at apart
-      have no := List.all_eq_true.mp apart y hy
-      simp [before] at no
+    | statement y binder o inState bound =>
+      obtain ⟨⟨name, t, mode⟩, hparam, held, get, mem⟩ := entry
+      have apart := d.apart name t mode held q o hparam get (.inr mem) (root.trans inState)
+      have no := List.all_eq_true.mp apart y binder
+      obtain ⟨ks, bound⟩ := bound
+      simp [bound] at no
 
 /-- A reference no record between an access and a later event boundary binds is
 held before the access if it is held at the boundary. -/
@@ -463,15 +459,9 @@ theorem held_before (x : RowAccess d.toRowRun) {r : String} {tail : List RowEven
       have here : d.snapshot ((RowEvent.accesses x.prior).length + k) = some y.before := by
         rw [← index]
         exact y.path.storeBefore
-      obtain ⟨rest, final⟩ := own_execRow_extends _ _ _ _ _ _ _ y.rest
-      have acts := d.stepChecks.1
-      simp only [stepActs, Bool.and_eq_true] at acts
       have claims : ∀ a value, RowEvent.access a value ∈ y.added → a.claim = true →
           (value.bind Held.targets).isNone = true := by
-        intro a value inside claim
-        have all := List.all_eq_true.mp acts.1.1.1 (.access a value) (by simp [final, inside])
-        simp only [claim, Bool.not_true, Bool.false_or, Bool.and_eq_true] at all
-        exact all.1
+        exact fun a value inside => d.claims a value (y.made inside)
       rcases y.advance.reference_origin claims get targets with before | bind
       · exact ih y.before (by omega) here before
       · exfalso

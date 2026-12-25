@@ -1,16 +1,17 @@
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.ExitGuards
+import Whitefoot.OwnProofs.ExitWholeNames
 import Whitefoot.OwnProofs.RowHeldFit
 import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.RowShares
 import Whitefoot.OwnProofs.RowTailSelections
-import Whitefoot.OwnProofs.StateWrites
+import Whitefoot.OwnProofs.WrittenRoots
 
 /-!
 # Where a place a row writes comes from
 
 A place a row writes is selected by a location of the node that the row check
-covers for a write (`StateWrites.lean`, `location_source`): it lies under what a `writes` entry
+covers for a write (`location_source`): it lies under what a `writes` entry
 selects from the target its parameter was passed, or it is in a binding of
 the activation, or in the state of an object the binding of an atomic
 statement names. The last binding named the object when the row started
@@ -34,6 +35,8 @@ namespace Kernel
 
 variable {kw : KeyWidths}
 namespace WriteSource
+
+open WholeNames
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
@@ -74,18 +77,9 @@ private theorem binder_step (d : RowRun C P Ty) {y : String} (binder : y ∈ d.b
     (noBegin : ∀ (p : RPlace Ty) (g : List (RPlace Ty)), Ev.atomicBegin y p g ∉ d.node.evs)
     (x : RowAccess d) (before : BinderKept d y x.before) : BinderKept d y x.after := by
   intro held ts get targets
-  obtain ⟨tail, full⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
   have claims : ∀ a value, RowEvent.access a value ∈ x.added → a.claim = true →
       (value.bind Held.targets).isNone = true := by
-    intro a value mem claim
-    have acts := d.stepChecks.1
-    simp only [stepActs, Bool.and_eq_true] at acts
-    have member : RowEvent.access a value ∈ d.events := by
-      rw [full]
-      exact List.mem_append_left _ (List.mem_append_right _ mem)
-    have check := List.all_eq_true.mp acts.1.1.1 _ member
-    simp only [claim, Bool.not_true, Bool.false_or, Bool.and_eq_true] at check
-    exact check.1
+    exact fun a value mem => d.claims a value (x.made mem)
   rcases x.advance.reference_origin claims get targets with old | record
   · exact before held ts old targets
   exfalso
@@ -101,8 +95,8 @@ private theorem binder_step (d : RowRun C P Ty) {y : String} (binder : y ∈ d.b
   · obtain rfl := (Root.binding.inj eq).2
     have fm := Guards.atomicsFormed_of_form d.reached.1.2.1 d.body
     simp only [Body.atomicsFormed, Bool.and_eq_true] at fm
-    have node := List.all_eq_true.mp fm.1.1.2 d.node (List.mem_of_getElem? d.atNode)
-    have here := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp node e (by rw [split]; simp))).2
+    have node := List.all_eq_true.mp fm.1.1.2 d.whole (List.mem_of_getElem? d.atWhole)
+    have here := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp node e (d.mem_whole (by rw [split]; simp)))).2
     have no := List.all_eq_true.mp here y (List.mem_of_getElem? bound)
     simp [binder] at no
 
@@ -119,7 +113,7 @@ theorem binder_start (d : RowRun C P Ty) {y : String} (binder : y ∈ d.b.atomic
 cover the location it matched for a write. -/
 private theorem access_origin (d : RowContext C P Ty) {row : List RowEntry} (x : RowAccess d.toRowRun)
     (nonread : x.access.kind ≠ .read) {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} (at' : x.atEvent pre e sa)
-    {l : Loc Ty} (loc : l ∈ sa.locs)
+    (nonread' : sa.kind ≠ .read) {l : Loc Ty} (loc : l ∈ sa.locs)
     (under : underRow d.context.tc d.context.proves row true l = true)
     (here : concretizesB d.R.tc (d.R.val d.m d.f) (formationStore d.m.store x.before d.f.act l.known.root) d.f.act l
       x.access.place = true) :
@@ -130,7 +124,7 @@ private theorem access_origin (d : RowContext C P Ty) {row : List RowEntry} (x :
   · exact .entry e mem hw q hq cover
   · exact .own y root
   · obtain ⟨post, left, right, events, inside, _⟩ := at'
-    have binder := accessed_state d events (show sa ∈ _ by rw [inside]; simp) loc root
+    have binder := written_state d events (show sa ∈ _ by rw [inside]; simp) nonread' loc root
     rw [root] at bound
     have noBegin : ∀ (p : RPlace Ty) (g : List (RPlace Ty)), Ev.atomicBegin y p g ∉ d.node.evs := by
       intro p g mem
@@ -159,10 +153,10 @@ theorem write_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (writes 
   have nonread' : sa.kind ≠ .read := kind ▸ nonread
   obtain ⟨_, _, _, _, _, rowsCovered, _⟩ := d.reached.1
   have covered := List.all_eq_true.mp
-    (nodeAccessesUnderRow (kw := d.widths) (RowEditEvents.node_at d.toRowRun) rowsCovered) sa (List.mem_of_getElem? static)
+    (d.toRowRun.accessesUnderRow rowsCovered) sa (List.mem_of_getElem? static)
   have under := List.all_eq_true.mp covered l loc
   rw [show (sa.kind != .read) = true by simpa using nonread'] at under
-  exact access_origin d x nonread at' loc under here
+  exact access_origin d x nonread at' nonread' loc under here
 
 /-- The window of an end take of the row has an origin among entries that
 cover each location of the window for a write. -/
@@ -192,7 +186,7 @@ private theorem window_origin (d : RowContext C P Ty) {row : List RowEntry} {pre
     ⟨e, mem, hw, q, hq, cover⟩ | ⟨y, _, root⟩ | ⟨y, o, root, proot, bound⟩
   · exact .entry e mem hw q hq cover
   · exact .own y root
-  · have binder := accessed_state d events inside (List.mem_map.mpr ⟨loc, member, rfl⟩)
+  · have binder := written_state d events inside (fun h => by cases h) (List.mem_map.mpr ⟨loc, member, rfl⟩)
       (show (loc.extend [.part k.windowTy .last]).known.root = .state y by
         rw [← root]; cases loc <;> rfl)
     have noBegin : ∀ (p : RPlace Ty) (g : List (RPlace Ty)), Ev.atomicBegin y p g ∉ d.node.evs := by
@@ -220,7 +214,7 @@ theorem take_origin (d : RowContext C P Ty) {pre post : List (Ev Ty)} {op : RPla
     rw [events, (d.toRowRun.capturePositions pre).2.2.2 (.pop op dest :: post), nodeAccessesFrom]
     exact List.mem_append_right _ (List.mem_append_left _ (by simp [evAccesses, type]))
   have covered := List.all_eq_true.mp
-    (nodeAccessesUnderRow (kw := d.widths) (RowEditEvents.node_at d.toRowRun) rowsCovered) _ slot
+    (d.toRowRun.accessesUnderRow rowsCovered) _ slot
   exact underRow_part (List.all_eq_true.mp covered _ (List.mem_map.mpr ⟨loc, member, rfl⟩))
 
 /-! ### Structural writes -/
@@ -272,7 +266,7 @@ private theorem structural_check (d : RowContext C P Ty) {pre post : List (Ev Ty
   obtain ⟨_, _, _, _, _, rows, _⟩ := d.reached.1
   have rows := (Bool.and_eq_true_iff.mp rows).1
   unfold structuralWritesCovered at rows
-  have checked := ReleaseOwners.check_at (R := d.R) _ rows d.body d.atNode d.state events
+  have checked := ReleaseOwners.check_at (R := d.R) _ rows d.body d.atWhole d.state (d.whole_split events)
   obtain ⟨front, last⟩ := Bool.and_eq_true_iff.mp checked
   have accesses := (Bool.and_eq_true_iff.mp front).1
   rw [(d.toRowRun.capturePositions pre).2.2.1]
@@ -331,7 +325,7 @@ theorem write_structural (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (non
     obtain ⟨u, type, address'⟩ := RowEditClass.typed_address typed nonread fun _ => noWord
     have type : d.b.placeTy d.R.tc p = some t := type.trans (address'.symm.trans address)
     have structural : d.b.structural d.R.tc p = true := by simp [Body.structural, type, parts]
-    exact access_origin d x nonread at' loc
+    exact access_origin d x nonread at' nonread' loc
       ((structural_check d events).1 _ sa mem nonread' p place structural l loc) here
 
 /-- The window of an end take has a type with parts. -/
@@ -550,7 +544,7 @@ theorem consume_origin (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (kind 
   have nd : l.known.hasDeref = false := by
     obtain ⟨_, _, _, _, _, rowsCovered, _⟩ := d.reached.1
     have covered := List.all_eq_true.mp
-      (nodeAccessesUnderRow (kw := d.widths) (RowEditEvents.node_at d.toRowRun) rowsCovered) sa (List.mem_of_getElem? (x.static_at at'))
+      (d.toRowRun.accessesUnderRow rowsCovered) sa (List.mem_of_getElem? (x.static_at at'))
     have under := List.all_eq_true.mp covered l loc
     unfold underRow at under
     simpa using (Bool.and_eq_true_iff.mp under).1

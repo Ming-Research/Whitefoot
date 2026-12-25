@@ -48,7 +48,7 @@ theorem frames_unique {K : Machine P → Prop} (reach : R.ReachedWith K m) {y z 
     (hz : z ∈ m.strands) {g k : Frame P} (hg : g ∈ y.frames) (hk : k ∈ z.frames)
     (same : g.act = k.act) : y = z ∧ g = k := by
   have both := reached_inv1 reach.1 reach.2.2.1
-  have own := both.2.2
+  have own := both.2
   have ids := both.1.1
   have e : y.id = z.id := by
     have a1 := (own y hy g hg).1

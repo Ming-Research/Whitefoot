@@ -1186,16 +1186,17 @@ In the model:
   `rootsApart` the statement's premise to carry. `apartGround` accepts the pair of a reference parameter
   of the body and the state of one of its statements with no row entry, and part
   L6's `rowApart` answers it so, for the same pairs (`besideOpened`).
-- The ground is a fact of each machine passed (since #1943 no part of a
-  realized step, [the facts of a run](LEAN-L4/1943.md)).
+- The ground is a fact of the run (since #1943 no part of a realized step,
+  [the facts of a run](LEAN-L4/1943.md)).
   `atomicSources` and `Body.refsOutsideState` read every reference parameter, where they read only
   those the row reaches. A function that passes on a parameter its row does not
   name needs this: `stateWrittenWhole` in `Fixtures/DraftReferenceGaps.lean`
   writes its state whole and then passes such a parameter to a function with an
   empty row.
-- `ParameterStateApart` (`OwnProofs/StatesApart.lean`) says that the answer holds
-  in the store a step starts from. Its proof reads `atomicSources` and no answer
-  of the judgment. `StatesApart.at_access` and `at_boundary` give the same ground
+- `ParameterStateApart` (`OwnProofs/OpenBelow.lean`) says that the answer holds
+  in the store a step starts from. Its proof reads the run
+  (`OpenBelow.entry_apart`), no fact of the machines passed and no answer of the
+  judgment. `StatesApart.at_access` and `at_boundary` give the same ground
   in the stores inside a row: a row that begins no statement binds no statement
   binding (`binder_kept`).
 - `RowComparisons` has a second alternative for this pair, whose roots select
@@ -1380,13 +1381,13 @@ closed scopes and transfers, remains due from #1225.
 
 **Use in the proofs.** The shared `atomicSources` of parts 4d and 6c2a
 checks both boundaries with `Held.allStates` and `Body.stateApart`.
-`RowRun.outside_state` gives it at a row, and `RowContext.entry_state` what it
+`RowWhole.outside_state` gives it at a row that completes, and `RowContext.entry_state` what it
 says of a member of `E` rooted in state.
 `atomicSources_holder` rules out a valid holder naming state at a begin.
 `atomicSources_entry` projects both comparisons for an entry target or
 base, and `atomicSources_noBegin` excludes a begin. Until #1943 the check
 also refused a local state location at such a node. That clause is gone:
-`StateWrites.lean` traces the place an access found instead
+`WriteSource.write_origin` traces the place an access found instead
 ([the facts of a run](LEAN-L4/1943.md)).
 The boundary comparisons alone say nothing about intermediate stores.
 
@@ -1535,7 +1536,7 @@ rooted at a constant. A formation adds no referent step after the first
 binding. The proof of preservation above then applies unchanged. A
 write to a state root comes through a reached parameter: when the entry
 target names state, `Body.stateApart` excludes a place found through a
-statement of this activation (`WriteSource.state_write_covered`). The record of a caller's
+statement of this activation (`StatesApart.at_access`). The record of a caller's
 statement binding stays as it was, since `callsTyped` declares every
 atomic binder in reference mode, so no typed entry target is rooted
 there (`RowKept.Covered`). These steps are inferred from the
@@ -4680,7 +4681,7 @@ in Lean, not results of the runs.
    other projection has no place. Use `RowKept.Edit.typed` for each
    edit. `OutsideActivation` covers other bindings only. For a state
    root, exclude a statement's own access by the place it found
-   (`WriteSource.write_traced`, since #1943) and trace
+   (`WriteSource.location_source`) and trace
    the resolved location back to a parameter by the same prefix proof.
    For a state type lookup use stack order at every frame cut and the
    separation of atomic binders from ordinary writes. A begin stands
@@ -5142,11 +5143,11 @@ premise. It follows obligation 2 above as follows:
   depth. On another parameter `rowApartFrom_protected` excludes a strict
   ancestor.
 - A write in this activation has another root (`ov_entry_outside`).
-- For a write rooted at a state, `WriteSource.write_traced` (#1943, in place of
+- For a write rooted at a state, `WriteSource.location_source` (in place of
   this work's `stateWriteSource`) is the state counterpart of `stepWriteCover`
   and keeps the place a parameter's `writes` entry selects. When no such entry
   covers the write, it was found through the binding of a statement of this
-  body, and `Body.stateApart` excludes that (`state_write_covered`).
+  body, and `StatesApart.at_access` excludes that.
 - A constant is never written (`RowKept.edit_of_advance`).
 - A state root keeps its declared type because a row that reaches the state
   begins no statement (`atomicSources_noBegin`), and such a row writes

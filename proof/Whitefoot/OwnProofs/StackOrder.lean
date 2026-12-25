@@ -847,23 +847,23 @@ private theorem transfer_captures {c : Ctx Ty} {val : Valuation} {act : ActId}
 /-- The row of an ordinary node: each reference it writes was formed in a
 snapshot of the row before the write, which is closed by induction on the
 number of accesses (`RowRun.source_records`). -/
-private theorem runRefs [Code C P] (d : RowRun C P Ty) (h : Refs d.m.store) : Refs d.store := by
+private theorem runRefs [Code C P] (d : RowWhole C P Ty) (h : Refs d.m.store) : Refs d.store := by
   have records := d.source_records
   have claims := claims_plain d.stepChecks.1
   suffices key : (∀ k s', k ≤ (RowEvent.accesses d.events).length → d.snapshot k = some s' → Refs s') ∧
       Refs d.store from key.2
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+  refine execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result
     (fun s acc => (∀ k s', k ≤ (RowEvent.accesses acc).length → d.snapshot k = some s' → Refs s') ∧
       Refs s) ⟨?_, h⟩ ?_
   · intro k s' hk hs
     have k0 : k = 0 := by simpa [RowEvent.accesses] using hk
     subst k0
-    simp [RowRun.snapshot, rowStoreBefore] at hs
+    simp [RowRun.snapshot, Row.storeBefore] at hs
     subst hs
     exact h
   · intro row s acc a added next t path step rest q
-    let x : RowAccess d := ⟨row, s, acc, a, added, next, t, path, step, rest⟩
+    let x : RowAccess d.toRowRun := ⟨row, s, acc, a, added, next, t, path, step, rest⟩
     obtain ⟨more, ev⟩ := own_execRow_extends _ _ _ _ _ _ _ rest
     have inEvents : ∀ e ∈ added, e ∈ d.events := fun e he => by
       rw [ev]
@@ -877,7 +877,7 @@ private theorem runRefs [Code C P] (d : RowRun C P Ty) (h : Refs d.m.store) : Re
       intro root ts base hm
       rcases records.2 x root ts base hm with tr | atm | ⟨pre, e, post, i, name, events, binder, hr, src⟩
       · obtain ⟨k, _, _, hr, _, outside, baseOut, keysOut, ⟨l, hl⟩, sa, p, sels⟩ :=
-          RowPrefixReferencesProof.tail_record d (h.passed d.f.act) tr
+          RowPrefixReferencesProof.tail_record d.toRowRun (h.passed d.f.act) tr
         exact ⟨d.f.act, tempName "arg" k, hr, tail_targets (h.closed d.f.act) (Le.refl _) hl,
           argSelectors_keys (h.closed d.f.act) (h.keys d.f.act) (Le.refl _) sels,
           fun _ => ⟨outside, places_outside baseOut keysOut⟩⟩
@@ -908,7 +908,8 @@ private theorem runRefs [Code C P] (d : RowRun C P Ty) (h : Refs d.m.store) : Re
     rw [count] at hk
     rcases Nat.lt_or_eq_of_le hk with lt | eq
     · exact q.1 k s' (Nat.le_of_lt_succ lt) hs
-    · have hb := (RowPrefix.step path step).storeBefore
+    · have hb : d.snapshot (RowEvent.accesses (acc ++ added)).length = some t :=
+        (RowPrefix.step path step).storeBefore
       rw [count, ← eq] at hb
       have same := hs.symm.trans hb
       cases same
@@ -931,13 +932,13 @@ private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : 
   | false =>
     obtain ⟨_, pass⟩ := Joins.final_pass h.1.1 h.1.2.1 hb
     obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hnd
-    exact runRefs
+    exact runRefs (StepRow.whole
       { R := R, m := m, strand := sid, st := st, f := f, fn := fn, j := j, b := b
         node := node, input := st0, output := _, store := t, events := evs, ctl := ctl
         runs := h.bare, running := run, point := hn, body := hb, atNode := hnd, ordinary := htr
         state := Realized.stateAt_of hb hi
         out := Realized.outAt_of (R := R) hb (pass.atNode lt).after
-        result := res } refs
+        result := res }) refs
   | true =>
     have formed := nodeFormed_of_programFormed h.1.2.1 hat
     have single := SelfTransfer.singleton h.1.2.2.2.1 hb hnd formed htr
@@ -2056,8 +2057,8 @@ def Passed (cnt : StrandId → Counts) (origin : StrandId) : Control P → Prop
   | .start _ args _ _ _ => ∀ z ∈ args, z.2.targets = none
   | _ => True
 
-theorem arguments (d : RowRun C P Ty) : Passed d.m.counts d.f.origin d.ctl := by
-  have refs := rowRefs d.reached d.running (reached d.reached).1 d.result
+theorem arguments (d : RowWhole C P Ty) : Passed d.m.counts d.f.origin d.ctl := by
+  have refs := rowRefs d.reached d.running (reached d.reached).1 d.ran
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have pushed := pushOf (refs.closed d.f.act) (refs.keys d.f.act) acts.2 (stepLeaves_parts d.stepChecks.2).callArgsMatch

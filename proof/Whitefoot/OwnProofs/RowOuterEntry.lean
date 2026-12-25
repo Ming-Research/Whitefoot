@@ -454,7 +454,7 @@ theorem counted (d : RowContext C P Ty) {p q : Place} {j : Nat}
 theorem formed_root (d : RowContext C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) {name : String}
     (bound : name ∈ e.boundRefs) {p : RPlace Ty} (place : e.formedPlace d.context name = some p) :
     ∃ p0 : RPlace Ty, slotRootTyped d.b p0 = true ∧ p0.root = p.root := by
-  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) he).1
+  have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole he)).1
   cases e with
   | formRef x q =>
     have eq : name = x := by simpa [Ev.boundRefs] using bound
@@ -677,7 +677,7 @@ theorem formed_traced (d : RowContext C P Ty) {acc : List RowEvent} (ih : Record
 traced places, by induction over the row's accesses: the source records
 read only the records before their event. -/
 theorem records_traced (d : RowContext C P Ty) : RecordsTraced d d.events := by
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+  refine execRow_induction d.st.reach d.start d.m.store
     d.store d.events d.ctl d.result (fun _ acc => RecordsTraced d acc)
     (fun _ _ _ mem => absurd mem List.not_mem_nil) ?_
   intro row u0 acc a added next t path step rest ih

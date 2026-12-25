@@ -254,7 +254,7 @@ theorem creation_visits {w : Owned → List ObjId} {v : Owned} {d : Place} {n : 
 
 /-- The places a row leaves to its control to write own nothing, where they
 are bindings of the running activation. -/
-theorem context_quiet (d : RowContext C P Ty) {q : Place} (hq : q ∈ d.ctl.pendingDest) {x : String}
+theorem context_quiet (d : RowDone C P Ty) {q : Place} (hq : q ∈ d.ctl.pendingDest) {x : String}
     (root : q.root = .binding d.f.act x) : Quiet d.store q := by
   have live := rowOwnersLive C P Ty d
   unfold ownersLive at live
@@ -279,7 +279,7 @@ theorem dest_quiet (reach : R.Reached m) (run : R.AgreedRun m) (running : Runnin
     rw [rf.body] at body
     obtain rfl := Option.some.inj body
     have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-    let d : RowContext C P Ty :=
+    let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
         atNode := rf.hn, ordinary := kind, state
@@ -380,7 +380,7 @@ theorem row_moves (reach : R.Reached m) (run : R.AgreedRun m) (keeps : RowsKeepH
           rfl)
   have apart : ∀ o, o ∉ st.holding → RootKept.Same (.state o) m.store store := fun o ho =>
     RootKept.execRow_same _ _ exec _ fun c hc write eq => ho (ExitSeparate.writeHolding_mem within (by
-      have adm := ExitSeparate.row_admitted exec c hc write
+      have adm := row_admitted exec c hc write
       simp only [Access.admitted, eq] at adm
       exact List.contains_iff_mem.mp adm))
   have base : Moves s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m
