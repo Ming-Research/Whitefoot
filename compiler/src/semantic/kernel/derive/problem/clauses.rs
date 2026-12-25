@@ -112,6 +112,9 @@ impl Former<'_, '_> {
                 .instance(&clause, &tuple)?
                 .into_iter()
                 .map(|mut rule| {
+                    for literal in rule.guards.iter_mut().chain(&mut rule.conclusions) {
+                        literal.orient();
+                    }
                     rule.guards.sort_unstable();
                     rule.guards.dedup();
                     (rule.guards, rule.conclusions)
