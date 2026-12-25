@@ -75,6 +75,9 @@ struct SubstitutedEntry {
     /// Compared only with what other arguments supply [EFF-5]: a proof-only
     /// contract observation, or the key bytes a by-value argument reads.
     across_arguments: bool,
+    /// Key bytes named by a reference that [REF-2] judges after an update's
+    /// take of its target [OP-12]: not compared with that take again.
+    after_take: bool,
     /// The stop of a contract read whose place ends above a position the
     /// footprint cannot state.
     stop: Option<SemanticUnsupported>,
@@ -96,6 +99,14 @@ struct SubstitutedEntry {
     /// actual argument, and the places one entry may name are alternatives
     /// that never conflict with each other [EFF-5].
     origin: usize,
+}
+
+impl SubstitutedEntry {
+    /// Whether this is the first argument's move out of its own place, which
+    /// takes the target of an in-place update [OP-12].
+    fn takes_the_target(&self) -> bool {
+        self.argument == 0 && matches!(self.access, EntryAccess::Consume)
+    }
 }
 
 /// An argument's position in its call.
@@ -617,7 +628,7 @@ impl<'unit> Checker<'_, 'unit> {
         // [EFF-5] would otherwise report against that row.
         let atomic_target =
             self.check_atomic_update_row(node, &actual_paths, &substituted, bindings)?;
-        self.judge_update_reference_uses()?;
+        let after_take = self.judge_update_reference_uses(bindings)?;
         // [OP-11] an exchange's two arguments may name one place and it has no
         // body that relies on what its contract reads, so it compares none.
         let contract_reads = if Checker::is_swap_row(signature) {
@@ -754,6 +765,7 @@ impl<'unit> Checker<'_, 'unit> {
                         steps: self.types.contract_call_steps(read, signature, node),
                     },
                     across_arguments: true,
+                    after_take: false,
                     stop: read.stop.clone(),
                     key_set: false,
                     contract_indices,
@@ -777,6 +789,7 @@ impl<'unit> Checker<'_, 'unit> {
                 stated: CheckedCallAccess::KeyBytes {
                     argument: parameter_position(argument)?,
                 },
+                after_take: after_take.contains(&keys),
                 across_arguments: true,
                 stop: None,
                 key_set: false,
@@ -798,6 +811,7 @@ impl<'unit> Checker<'_, 'unit> {
                     argument: parameter_position(argument)?,
                 },
                 across_arguments: false,
+                after_take: false,
                 stop: None,
                 key_set: true,
                 contract_indices: Vec::new(),
@@ -1108,6 +1122,11 @@ impl<'unit> Checker<'_, 'unit> {
                 {
                     continue;
                 }
+                if (left.after_take && right.takes_the_target())
+                    || (right.after_take && left.takes_the_target())
+                {
+                    continue;
+                }
                 if !(left.access.writes() || right.access.writes()) {
                     continue;
                 }
@@ -1378,6 +1397,7 @@ impl<'unit> TypeContext<'unit> {
                         steps: row_call_steps(signature, &formal.steps),
                     },
                     across_arguments: false,
+                    after_take: false,
                     stop: None,
                     key_set: false,
                     contract_indices: Vec::new(),
@@ -1407,6 +1427,7 @@ impl<'unit> TypeContext<'unit> {
                         argument: parameter_position(index)?,
                     },
                     across_arguments: false,
+                    after_take: false,
                     stop: None,
                     key_set: false,
                     contract_indices: Vec::new(),

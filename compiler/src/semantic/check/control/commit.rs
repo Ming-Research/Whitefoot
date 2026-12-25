@@ -212,17 +212,21 @@ impl<'unit> Checker<'_, 'unit> {
     /// [REF-2] judges the uses the later arguments of an update made of
     /// references its take reached. The call asks this after its row is
     /// judged against the target [OP-12] and before its accesses are compared
-    /// [EFF-5].
+    /// [EFF-5]. Gives the places of the references it asked a proof about:
+    /// that question is the one [EFF-5] would ask of the take and the bytes a
+    /// key among them names.
     pub(in crate::semantic::check) fn judge_update_reference_uses(
         &mut self,
-    ) -> Result<(), CheckStop> {
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Result<Vec<Places>, CheckStop> {
         let taken = match &mut self.body.commit_read_outs[..] {
             [target] => target.taken.take(),
             _ => None,
         };
         let Some(TakenTarget { reached, uses }) = taken else {
-            return Ok(());
+            return Ok(Vec::new());
         };
+        let mut questioned = Vec::new();
         for (declaration, node) in uses {
             let Some((ended, asked)) = reached.get(&declaration) else {
                 continue;
@@ -239,8 +243,14 @@ impl<'unit> Checker<'_, 'unit> {
                 );
             }
             self.demand_reference_preservations(node, declaration, asked)?;
+            questioned.extend(
+                bindings
+                    .get(&declaration)
+                    .and_then(|local| local.reference.as_ref())
+                    .map(|reference| reference.paths.clone()),
+            );
         }
-        Ok(())
+        Ok(questioned)
     }
 
     /// Completes [OP-12]'s failed-result diagnostic after ordinary ownership
