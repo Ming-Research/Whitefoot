@@ -110,12 +110,9 @@ chapter 7's relation, whose bodies name at most one result (#1891).
 | `realizes`, `apartGround`, that a covering pair of entries was compared | `viewsRealize` (proved), from the function's row where it holds the two places apart without its contract (`RowAloneSeparates`) | #1877, proved up to that limit; #1891 beyond it |
 | `realizes`, `apartGround`, that the two paths' places do not overlap (`coveringPathsApart`) | `rowsApartHeld` of #814; #1877 takes this and the next row as one named premise, `CutEntriesApart` | #814 |
 | `realizes`, `apartGround`, that both paths select a place and neither covers the other's range base (`coveringPathsApart`) | no statement | #1891 |
-| `realizes`, `CreationsWalkTheirType`, `CapturesKept` | the rows of a creation and a formation | #1225 |
-| the objects atomic statements hold live, and a statement begins where its strand names no state (`MachineFacts.statementsLive` and `.outsideState` in `RunPremises`), which no field states | `reached_of_realizes` (proved), from `realizes`, `holds`, `constants`, `handles`, `walks`, `starts`, `waits` and `contents` | those fields |
-| `waits` | `WaitsFormed` of the declarations that a function waits: the judgments of WAIT-1 and SHARE-2, read on the bodies the reader gives. | #762 |
-| `contents`, `beginType` | that a handle names an object created at its type, kept along the run | #1952, with #1225 for the handles in an operation's result |
-| `contents`, `guardFit` and `openFit` | that the state of an object no strand holds fits its creation type, and the row's end | #1953 |
-| `realizes`, `LawfulCells` | `actualCells_lawful` (proved) for L3's type property table; that the reader's cells are that table's is left | #762 |
+| `realizes`, `CreationsWalkTheirType`, `SharedStates`, `CapturesKept` | the rows of a creation, an atomic statement and a formation | #1225 |
+| the objects atomic statements hold live (`StatementObjectsLiveTo` in `RunPremises`), which no field states | `reached_of_realizes` (proved), from `realizes`, `holds`, `constants`, `handles`, `walks` and `starts` | those fields |
+| `realizes`, `LawfulCells` | L3's type property table; no statement of the model gives them | #1225 |
 | `realizes`, that each value written has its type's shape (`fitsF`) | the construct table's rows: an enum's value carries no heap flag. A map's value has a shape only where its element type is an entry's (`TypeCells.entryType`), which `PropertyTable.lean` gives as `Option`; `LawfulCells` does not ask it | #1225 |
 | `holds` | `ProvesHoldsOfCover` (L8, proved) from its three premises: `RunningCovered`, `LocalDerivationSound` and `QueryAgrees` (below) | #1880 |
 | `constants` | L3's folded constants | #762 |
@@ -197,7 +194,7 @@ chapters names `ordered` or `noMember`, but what gives a field may.
   `DescribePremises`, whose field `ownership` contains `holds`.
 - `holds` is stated where no execution has a race. `racesExcluded` proves that
   from `ContextPremises.faithful`, whose part `counted` `reached_of_realizes`
-  gives from `holds`, and from `contents`, which is stated in the same way.
+  gives from `holds`.
 
 Each says of a whole execution what the other needs only of the machines
 before it. So both have to be given together, machine by machine, by one
@@ -247,7 +244,7 @@ Three boundaries go with these statements.
 | `faithful`, `covered` | `CoveredIn`: `EffectCover` (L4, proved) for the writes, the map between the views, and the read half | #1882, from #508's read half |
 | `faithful`, `sites` | `SitesFaithfulIn`: the rows of an overlapped run and their sites | #1882 |
 | `faithful`, `stayLocal` | `RowsStayLocalIn`: no row names a place its frame may not name | #1882 |
-| `faithful`, `counted` | `HandlesCountedIn` at each machine passed. `reached_of_realizes` (`OwnProofs/CountedRuns.lean`) proves it for every realized program, with the agreement of the machines its run reaches, from the rows' `RowsKeepHandles`, `ExitsWalkTheirType` and `StartsWalkTheirType`, which functions wait (`WaitsFormed`) and the fit of the states' contents (`StateContentsFit`), beside the realization, `ProvesHolds` and the constants | proved; #1225: the three premises on rows; #762: `WaitsFormed`; #1952 and #1953: `StateContentsFit` |
+| `faithful`, `counted` | `HandlesCountedIn` at each machine passed. `reached_of_realizes` (`OwnProofs/CountedRuns.lean`) proves it for every realized program, with the agreement of the machines its run reaches, from the rows' `RowsKeepHandles`, `ExitsWalkTheirType` and `StartsWalkTheirType` | proved; #1225: the three premises on rows |
 | `faithful`, `firstFrame` | `FirstFrameTailsIn`: PAR-1 lets no member with a tail transfer overlap | #1882 |
 | `faithful`, `names` | `CopiesUnnamedIn`: no step names a member's copy of a cell. The source's names come from the construct table [GRAM-13], and the names of the copies are reserved to the machine (`machineName`, `Realizes.lean`) | #1882 |
 | `stops`, a member whose step waits | `MembersNeverWait` (L12, proved) excludes it, from `permitted`, `sites` and `stayLocal`; the composition uses it | none |
