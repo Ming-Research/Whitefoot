@@ -63,8 +63,8 @@ def prm : RowParams :=
       match src.expand path with
       | [n] => if n == "place_back" || n == "box_slots_new" then .operation n else secondCaseParams.callee src path
       | _ => secondCaseParams.callee src path
-    step := fun _ s => match s with
-      | .field "inner" => some 0
+    step := fun _ s => match s.kids with
+      | [.leaf _, .leaf f] => if f.text == "inner" then some 0 else none
       | _ => none }
 
 def tys (fn : String) : List (String × MT) :=

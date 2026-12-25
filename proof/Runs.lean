@@ -25,7 +25,7 @@ import Whitefoot.DescribeStatements
 model's fragment (`fragment-cases.txt`). Each case's source passes the
 syntactic stages of part L2 (`judgeRecord`), its derivation tree is read as
 a source (`readSource`), and the machine executes the construct table's rows
-(`Rows.lean`) under the provisional parameters of `Fixtures/Provisional.lean`.
+(`Rows.lean`) under the provisional parameters of `Fixtures/FragmentRelations.lean`.
 Each `run` case must end its execution with its expected exit status, and
 each `accept` case must reach no stuck stop within the step budget. The other
 cases are not run: a `reject` case has no execution.

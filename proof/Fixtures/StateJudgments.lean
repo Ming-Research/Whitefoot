@@ -53,6 +53,7 @@ def paramsFor (handles : List (String × String)) : RowParams :=
       match firstCaseParams.callee src path with
       | .unresolved _ => Fixture.callee src path
       | c => c
+    arm := Fixture.params.arm
     outcome := Fixture.outcome }
 
 /-- What the states of a symbolic code refuse, by judgment. -/
