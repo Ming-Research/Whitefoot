@@ -25,7 +25,7 @@ namespace Kernel
 
 -- spec STATE-2 c56a9666fae18916
 -- spec STATE-2 953d76235c5d08e6
--- spec STATE-2 5ee7726ee894be6a
+-- spec STATE-2 940ecf60246802cb
 /-- The rows of STATE-2's table, the sources of facts. Each fact carries the
 row it entered by; the definition that forms a row's fact admits it at the
 point or on the edge the row's second column names, and nowhere else. -/

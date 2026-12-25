@@ -122,7 +122,7 @@ private def guardPair : Option (Machine SourcePt × Machine SourcePt) := do
     (stepBy firstCaseCode firstCaseEnv m [0]).isNone &&
     (stepBy firstCaseCode firstCaseEnv n [0]).isSome
 
-private def restore := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSource) Owned.handles
+private def restore := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSource) firstCaseWalk
 
 -- The key deliberately identifies the two records. Only the restored
 -- representatives can be used to decide which steps are possible.
@@ -136,7 +136,7 @@ private def restore := Machine.fixUp (atomicHeaderAt firstCaseParams firstCaseSo
 -- Restoring from the wrong code changes the reachable machine itself.
 #guard guardPair.any fun (m, _) =>
   let wrong := m.fixUp (fun pt act => invertGuard (atomicHeaderAt firstCaseParams firstCaseSource pt act))
-    Owned.handles
+    firstCaseWalk
   guardValue m [0] == some false && guardValue wrong [0] == some true
 
 -- A release walk matters both on the object and in the queue. Distinguish
@@ -266,13 +266,13 @@ instance : Code EarlyJoin SourcePt where
 /-- The points the root context of the first case passes through, from the
 construct table's rows: its entry; the counted loop's preheader, header and
 body; the atomic statement's begin, its block, its end and its edge; the
-join and its edge; the update; the header's exit; the return and the point
+join and its edge; the update; the header, its exit; the return and the point
 after the release of `cell`. -/
 def mainPoints : List SourcePt :=
   [sp "main" [0], sp "main" [1], sp "main" [1] 2, sp "main" [1, 0, 0], sp "main" [1, 0, 1],
    sp "main" [1, 0, 2], sp "main" [1, 0, 2, 0, 0], sp "main" [1, 0, 2] 7, sp "main" [1, 0, 2] 8,
-   sp "main" [1, 0, 1] 5, sp "main" [1, 0, 1] 6, sp "main" [1] 3, sp "main" [1] 2, sp "main" [2],
-   sp "main" [2] 4]
+   sp "main" [1, 0, 1] 5, sp "main" [1, 0, 1] 6, sp "main" [1] 3, sp "main" [1] 2,
+   sp "main" [1] (leavePhase 1), sp "main" [2], sp "main" [2] 4]
 
 /-- The points the started context passes through: its entry, the atomic
 statement, its block, its end and its edge, the return and the point after
@@ -506,7 +506,7 @@ def joinBeforeUseParams : RowParams :=
     release := fun pt act gone =>
       (gone.filter fun b =>
         (pt.fn == "mark" && b == "flag") || (pt.fn == "observe" && b == binderName "flag" [0])).map
-        fun b => (Place.binding act b, Owned.handles) }
+        fun b => (Place.binding act b, firstCaseWalk) }
 
 -- The join comes before the conditional statement, not at the use inside
 -- it, so its atomic statement reads the 1 the started call wrote, and the

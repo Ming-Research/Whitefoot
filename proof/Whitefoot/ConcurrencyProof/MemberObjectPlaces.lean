@@ -176,11 +176,11 @@ def StepLaw [Code C P] (c : C) :=
 
 /-! ## Operations on the store and trace -/
 
-private theorem Target.binding (h : Target o r) (act : ActId) (name : String) :
+theorem Target.binding (h : Target o r) (act : ActId) (name : String) :
     r ≠ .binding act name := by
   rcases h with rfl | rfl <;> simp
 
-private theorem Target.identity {k : ObjKind} {x : ObjId} (h : Target o r)
+theorem Target.identity {k : ObjKind} {x : ObjId} (h : Target o r)
     (eq : r = k.root x) : o = x := by
   subst r
   cases k <;> simp [Target, ObjKind.root] at h <;> exact h.symm
@@ -191,7 +191,7 @@ private theorem Target.ofObject {i : ObjId} (h : Target o r)
   · exact h.identity (k := .frozen) eq
   · exact h.identity (k := .word) eq
 
-private theorem Target.other {a : Access} {hs : List ObjId} (h : Target o r)
+theorem Target.other {a : Access} {hs : List ObjId} (h : Target o r)
     (ok : a.admitted hs = true) (write : a.kind ≠ .read) (plain : a.claim = false) :
     r ≠ a.place.root := by
   rintro rfl
@@ -248,7 +248,7 @@ private theorem putOther {p : Place} {w : Option Held} {a b : Store}
       obtain ⟨_, _, rfl⟩ := rel_map_some put
       exact Store.root?_setRoot_other _ _ ne
 
-private theorem dropRoot (h : RootTarget o r) (a : Store) (act : ActId) :
+theorem dropRoot (h : RootTarget o r) (a : Store) (act : ActId) :
     (a.dropActivation act).root? r = a.root? r := by
   unfold Store.dropActivation Store.root?
   simp only
@@ -264,7 +264,7 @@ private theorem dropRoots (h : RootTarget o r) (a : Store) (acts : List ActId) :
   | nil => rfl
   | cons act rest ih => exact (ih _).trans (dropRoot h a act)
 
-private theorem bindRoot (h : RootTarget o r) (a : Store) (act : ActId) (args : List (String × Held)) :
+theorem bindRoot (h : RootTarget o r) (a : Store) (act : ActId) (args : List (String × Held)) :
     (bindArgs a act args).root? r = a.root? r := by
   suffices ∀ b : Store,
       (args.foldl (fun s (n, v) => s.setRoot (.binding act n) (some v)) b).root? r =

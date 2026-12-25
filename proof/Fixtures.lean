@@ -39,6 +39,7 @@ import Fixtures.SecondCaseAnswers
 import Fixtures.SecondCaseOwnership
 import Fixtures.RootPlaces
 import Fixtures.FirstCaseCorners
+import Fixtures.FirstCaseCalls
 import Fixtures.LeavingAtomic
 import Fixtures.LeavingAtomicTesting
 import Fixtures.SpawnResultRelease
@@ -65,6 +66,8 @@ import Fixtures.SyntaxStatementChecks
 import Fixtures.TablesChecks
 import Fixtures.RenderLexChecks
 import Fixtures.Rows
+import Fixtures.RowReleases
+import Fixtures.RowScopesTesting
 import Fixtures.RowsRealized
 import Fixtures.Invariants
 import Fixtures.CarriedLimit
@@ -158,6 +161,7 @@ import Fixtures.OwnershipAtomicRealizesWalk3
 import Fixtures.OwnershipAtomicRealizesWalk4
 import Fixtures.OwnershipAtomicRealizesWalk5
 import Fixtures.OwnershipAtomicRealizesWalk6
+import Fixtures.SecondCaseRows
 import Fixtures.OwnershipAtomicRealizes
 import Fixtures.ScopeExitResearch
 import Fixtures.OpenBinderDeadPredecessor
@@ -172,6 +176,7 @@ import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
 import Fixtures.ConcurrencyLemmas
 import Fixtures.CleanupTransfer
+import Fixtures.HandlePremises
 import Fixtures.DrainedSteps
 import Fixtures.DrainedStepsMore
 import Fixtures.CleanupMachines

@@ -5,8 +5,9 @@ import Whitefoot.ConcurrencyProof.StepCounts
 /-!
 # The frame of reads at the class of rows: block F1 of part L12's proofs (#824)
 
-`frameRepeatsRows` proves `FrameRepeatsRows`: a step of the class of rows is
-taken alike from every machine that agrees on what it reads. The class holds
+`FrameRows.repeats`: a step of the class of rows is taken alike from every
+machine that agrees on what it reads, the two machines being `Framed`. The
+class holds
 the row that goes on, calls, makes a tail transfer, returns, makes a host
 call, takes an input or ends the execution; the resume of a strand at a host
 call; and the host's production of an outcome and its termination
@@ -550,7 +551,7 @@ theorem stepRun (going : m.ended = none) (hs : m.strand? st.id = some st) (activ
 
 /-- A row of the class of rows, with its control. -/
 theorem rowRepeats {t : Store} {evs : List RowEvent} {ctl : Control P}
-    (rm : Reaches c env.unordered (Machine.start c) m) (rn : Reaches c env.unordered (Machine.start c) n)
+    (rm : Framed m) (rn : Framed n)
     (hs : m.strand? st.id = some st) (active : st.completed = false) (going : m.ended = none)
     (owes : st.pending = []) (mode : st.mode = .run) (top : st.frames = f :: callers)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl)
@@ -561,8 +562,8 @@ theorem rowRepeats {t : Store} {evs : List RowEvent} {ctl : Control P}
     (turn : stepInTurn env.unordered n st.id e = true)
     (ag : ReadsAgree env.unordered m n (commit m₁ e) st.id) :
     Repeats c env m (commit m₁ e) n (.strand st.id) := by
-  have im := inv_reaches rm (inv_start c)
-  have inn := inv_reaches rn (inv_start c)
+  have im := rm.inv
+  have inn := rn.inv
   have ho := originOf_top hs top
   have here : ((afterRow m st.id t evs).strand? st.id).isSome = true := by
     rw [afterRow_strand, hs]
@@ -584,10 +585,10 @@ theorem rowRepeats {t : Store} {evs : List RowEvent} {ctl : Control P}
     exact (execRow_frame _ _ _ _ _ _ row im.bound).2.1
   have um : ((afterRow m st.id t evs).store.roots.map (·.1)).Nodup := by
     rw [afterRow_store]
-    exact (Reachability.Clean.row _ ⟨roots_nodup rm, activationIds_nodup rm⟩ row).1
+    exact (Reachability.Clean.row _ ⟨rm.roots, rm.acts⟩ row).1
   have un : ((afterRow n st.id u evs).store.roots.map (·.1)).Nodup := by
     rw [afterRow_store]
-    exact (Reachability.Clean.row _ ⟨roots_nodup rn, activationIds_nodup rn⟩ run').1
+    exact (Reachability.Clean.row _ ⟨rn.roots, rn.acts⟩ run').1
   obtain ⟨new, n₁, cn, q, ml, mr, plain⟩ := controlAlike (st := { st with steps := st.steps + 1 }) p here um un
     rows hn (fun x hx => named_of (m' := commit m₁ e) rfl hx)
     (fun act no yes => born (m' := commit m₁ e) (by rw [← acts]; exact no) yes)
@@ -636,15 +637,15 @@ theorem stepResume {k : Nat} {dest : Place} {ws : List Place} {next : P} {v : He
 /-- The resume of a strand at a host call takes the outcome the host
 produced. -/
 theorem resumeRepeats {k : Nat} {dest : Place} {ws : List Place} {next : P} {v : Held}
-    (rm : Reaches c env.unordered (Machine.start c) m) (rn : Reaches c env.unordered (Machine.start c) n)
+    (rm : Framed m) (rn : Framed n)
     (hs : m.strand? st.id = some st) (active : st.completed = false) (going : m.ended = none)
     (owes : st.pending = []) (mode : st.mode = .host k dest ws next (some v))
     (hn : stepStrand c env.unordered m st.id = .next m₁ e)
     (turn : stepInTurn env.unordered n st.id e = true)
     (ag : ReadsAgree env.unordered m n (commit m₁ e) st.id) :
     Repeats c env m (commit m₁ e) n (.strand st.id) := by
-  have im := inv_reaches rm (inv_start c)
-  have inn := inv_reaches rn (inv_start c)
+  have im := rm.inv
+  have inn := rn.inv
   rw [stepResume going hs active owes mode] at hn
   cases w : lifecycleWrite (m.emit st.id [.hostResume k]) st.id st.writes (st.reached dest) v with
   | error why =>
@@ -674,11 +675,11 @@ theorem resumeRepeats {k : Nat} {dest : Place} {ws : List Place} {next : P} {v :
     rfl
 
 /-- A strand's step of the class of rows. -/
-theorem strandRepeats (rm : Reaches c env.unordered (Machine.start c) m)
-    (rn : Reaches c env.unordered (Machine.start c) n) (rows : stepClass c m s = .rows)
+theorem strandRepeats (rm : Framed m)
+    (rn : Framed n) (rows : stepClass c m s = .rows)
     (step : stepAt c env.unordered m (.strand s) = some m') (ag : ReadsAgree env.unordered m n m' s) :
     Repeats c env m m' n (.strand s) := by
-  have im := inv_reaches rm (inv_start c)
+  have im := rm.inv
   obtain ⟨m₁, e, hn, turn, rfl⟩ := stepAt_next step
   obtain ⟨going, ⟨st, hs, active⟩, _⟩ := stepStrand_next_shape hn
   obtain rfl : st.id = s := StepWalk.found_id hs
@@ -729,12 +730,12 @@ theorem hostMay_of (ag : n.ended = m.ended) (may : m.hostMay env.unordered = tru
   exact may
 
 /-- The host's production of an outcome. -/
-theorem produceRepeats (rm : Reaches c env.unordered (Machine.start c) m)
-    (rn : Reaches c env.unordered (Machine.start c) n)
+theorem produceRepeats (rm : Framed m)
+    (rn : Framed n)
     (step : stepAt c env.unordered m (.host s) = some m') (ag : ReadsAgree env.unordered m n m' s) :
     Repeats c env m m' n (.host s) := by
-  have im := inv_reaches rm (inv_start c)
-  have inn := inv_reaches rn (inv_start c)
+  have im := rm.inv
+  have inn := rn.inv
   change (if m.hostMay env.unordered = true then produceStep env.unordered m s else none) = some m' at step
   split at step
   case isFalse => cases step
@@ -828,12 +829,12 @@ theorem terminated_events {x x' : Machine P} {status : Held} (kept : x.record = 
   rw [eq, ← Array.length_toList, List.drop_left]
 
 /-- The host's termination of the execution. -/
-theorem terminateRepeats (rm : Reaches c env.unordered (Machine.start c) m)
-    (rn : Reaches c env.unordered (Machine.start c) n)
+theorem terminateRepeats (rm : Framed m)
+    (rn : Framed n)
     (step : stepAt c env.unordered m .terminate = some m') (ag : ReadsAgree env.unordered m n m' []) :
     Repeats c env m m' n .terminate := by
-  have im := inv_reaches rm (inv_start c)
-  have inn := inv_reaches rn (inv_start c)
+  have im := rm.inv
+  have inn := rn.inv
   change (if m.hostMay env.unordered = true then terminateStep env.unordered m else none) = some m' at step
   split at step
   case isFalse => cases step
@@ -890,15 +891,16 @@ theorem terminateRepeats (rm : Reaches c env.unordered (Machine.start c) m)
 
 end Step
 
-end FrameRows
-
 /-- The frame of reads at the class of rows: a step of the class is taken
 alike from every machine that agrees on what it reads. -/
-theorem frameRepeatsRows : FrameRepeatsRows := by
-  intro C P _ c env m m' n s rm rn rows step ag
-  cases s with
-  | strand s => exact FrameRows.strandRepeats rm rn rows step ag
-  | host s => exact FrameRows.produceRepeats rm rn step ag
-  | terminate => exact FrameRows.terminateRepeats rm rn step ag
+theorem repeats [Code C P] {c : C} {env : Env} {src : StepSource} (rm : Framed m) (rn : Framed n)
+    (rows : sourceClass c m src = .rows) (step : stepAt c env.unordered m src = some m')
+    (ag : ReadsAgree env.unordered m n m' src.concerns) : Repeats c env m m' n src := by
+  cases src with
+  | strand s => exact strandRepeats rm rn rows step ag
+  | host s => exact produceRepeats rm rn step ag
+  | terminate => exact terminateRepeats rm rn step ag
+
+end FrameRows
 
 end Kernel

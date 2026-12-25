@@ -94,9 +94,10 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   read as typing judged it, within the limit of what is proved
   (`ViewPremises`, whose fields name the items that owe them).
 - `realizes`: the code realizes what no judgment of the two views gives,
-  `RealizesRest`. The construct table's rows owe its steps (part L2, #1225):
-  they do not meet them yet, as `Fixtures/RowsAgainstRealization.lean` shows
-  on the first case. That the objects atomic statements hold live is no
+  `RealizesRest`. The construct table's rows owe its steps for every program
+  (part L2, #1225). They meet the whole `RealizesProgram` for the first
+  concurrent case (`firstCase_realizes`, `FirstCaseRealizes.lean`). That the
+  objects atomic statements hold live is no
   field: `reached_of_realizes` proves it with the count of handles, from the
   rebuilt `RealizesProgram`, `holds`, `constants`, `handles`, `quiet`, `walks`
   and `starts`. In `CutEntriesApart`, #814 owes that the compared paths' places
@@ -125,9 +126,10 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   edges leave no owner to a return or a scope's end. Each is decided on
   the bodies and is of the form the construct table gives them (part L2,
   #762), but for two: `states` also needs chapter 12's judgment of those
-  statements read on these bodies (#762), and `results` needs the table's
-  `expr_stmt` row to give a dropped result that is not primitive a binding and
-  its release, where it gives the call no destination (#1225).
+  statements read on these bodies (#762), and `results` needs the releases
+  of a call statement's results: the table's `expr_stmt` row gives them
+  bindings and releases only where its parameters give the releases
+  (`RowParams.discarded`; #1872 for releases that do work).
 - `quiet`: no value that passes between the program and the host holds a
   handle (`HostValuesHoldNoHandle`). It is false of a program that calls a
   cancellation function of `std::time`, so the theorem says nothing yet of
