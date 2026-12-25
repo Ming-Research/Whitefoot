@@ -1,0 +1,240 @@
+import Fixtures.ComparedCalls
+import Fixtures.HostSteps
+
+/-!
+# Statements of part L6 against an execution or a call each is false of
+
+Each section has one call, step or type of which the statement it names says
+something false.
+-/
+
+namespace CallRefutations
+
+open Kernel Probe
+
+/-! ## FN-10: two arguments of one name
+
+The new activation keeps the last value bound to a name, so it does not hold
+both. -/
+namespace SameNames
+
+def given : List (String × Held) := [("x", .owned (u8 1)), ("x", .owned (u8 2))]
+
+def twice : Script := ⟨[
+  [ fun _ => .finish (.tail (1, 0) given []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+def frame : Frame Pt := { point := (0, 0), act := ([], 0), origin := [] }
+def strand : Strand Pt := { id := [], frames := [frame] }
+def after : Machine Pt := (stepBy twice {} (Machine.start twice) []).getD (Machine.start twice)
+
+theorem steps : stepBy twice {} (Machine.start twice) [] = some after :=
+  HostSteps.some_getD (by decide +kernel)
+
+theorem refuted : ¬ TailTransferAsCall := by
+  intro h
+  obtain ⟨_, _, _, _, _, _, bound, _⟩ :=
+    h Script Pt twice {} (Machine.start twice) after [] strand frame [] (1, 0) given [] rfl rfl rfl rfl rfl steps
+  have both := (bound ("x", .owned (u8 1)) (by simp [given])).symm.trans
+    (bound ("x", .owned (u8 2)) (by simp [given]))
+  exact absurd (Option.some.inj both) (by decide +kernel)
+
+end SameNames
+
+/-! ## HOST-3: a write place the strand reaches as another
+
+The strand accumulates into its copy of `cell`, so the host's write of `cell`
+is an access of the copy. -/
+namespace Redirected
+
+def act0 : ActId := ([], 0)
+def cell : Place := v act0 "cell"
+def copy : Place := v act0 "copy"
+
+def waiting : Strand Pt :=
+  { id := [], frames := [{ point := (0, 0), act := act0, origin := [] }], redirect := [(cell, copy)],
+    mode := .host 0 (v act0 "out") [cell] (0, 1) none }
+
+def before : Machine Pt :=
+  { store := { roots := [(cell.root, .owned (u8 0)), (copy.root, .owned (u8 0))], acts := [act0] },
+    strands := [waiting] }
+
+def env : Env := { inputs := { hostWrites := fun _ _ => [.owned (u8 1)] } }
+
+def after : Machine Pt := (produceStep env before []).getD before
+
+theorem steps : produceStep env before [] = some after := HostSteps.some_getD (by decide +kernel)
+
+def written : Event :=
+  { strand := [], kind := .access { kind := .write, place := copy }, origin := [], byHost := true }
+
+theorem refuted : ¬ HostCallWithinRow := by
+  intro h
+  obtain ⟨_, st, mem, _, k, dest, writes, next, mode, place⟩ :=
+    h Pt env before after [] (.inl steps) written (by decide +kernel) _ rfl
+  have mem : st ∈ [waiting] := mem
+  rw [List.mem_singleton.mp mem] at mode
+  have mode : Mode.host 0 (v act0 "out") [cell] (0, 1) none = .host k dest writes next none := mode
+  injection mode with _ _ same _ _
+  rw [← same] at place
+  exact absurd place (by decide +kernel)
+
+end Redirected
+
+/-! ## ERR-2: labels of two kinds
+
+An enum of one variant `A` whose only value is an integer. Nothing the
+statement assumes keeps an integer label out of a match on it, and both arms
+select the value. -/
+namespace TwoKinds
+
+inductive Letter where
+  | one
+
+instance : TypeSys Letter where
+  values _ x := x = .int 8 false 5
+  intRange _ := none
+  variants _ := some ["A"]
+  resultParts _ := none
+  step _ _ := none
+
+def reading : Realization Letter Pt :=
+  { site := fun _ => none, entry := fun _ => none,
+    states := fun _ _ => { tc := {
+        copy := fun _ => true, dropStatus := fun _ => .allowed, fields := fun _ => [], variants := fun _ => [],
+        elem := fun _ => none, window := fun _ => false, subscript := fun _ => ⟨true, false, fun _ _ i => i⟩,
+        rangeKind := fun _ => none, pageSize := fun _ => 1, segmentExtent := fun _ _ _ => none,
+        segmented := fun _ => false, handle := fun _ => false, primitive := fun _ => false,
+        releaseAction := fun _ => false, word := .one },
+      pr := fun _ => false, resolve := fun _ => none, opened := [] },
+    val := fun _ _ _ => 0, variantOf := fun _ _ => some "A", okTag := 0, errTag := 1 }
+
+def arms : List (List Label) := [[.variant "A"], [.int 5]]
+
+theorem exact_ : TypeValuesExact reading := by
+  intro t x _
+  refine ⟨fun lo hi h => ?_, fun vs h => ?_, fun s e h => ?_⟩
+  · cases h
+  · cases h
+    exact ⟨"A", rfl, List.mem_singleton.mpr rfl⟩
+  · cases h
+
+theorem refuted : ¬ MatchSelectsExactlyOne := by
+  intro h
+  have one := h Letter Pt reading .one arms false (.int 8 false 5) exact_ (by decide +kernel)
+    (show Owned.int 8 false 5 = .int 8 false 5 from rfl)
+  exact absurd one (by decide +kernel)
+
+end TwoKinds
+
+/-! ## WAIT-3: a started call with a destination for no result
+
+The control of a node that starts a callee of no result may name a
+destination. The callee returns nothing for it, which is stuck. -/
+namespace NoResult
+
+open Probe.Calls
+
+def callee : Fn FTy Clause := { name := "f", boundary := bnd [] [], body := none }
+
+def reading : Realization FTy Pt :=
+  { site := fun _ => none, entry := fun _ => some (1, 0), states := fun _ _ => overlapAt [], val := fun _ _ _ => 0,
+    variantOf := fun _ _ => none, okTag := 0, errTag := 1 }
+
+theorem admitted : sourceCallEnds reading callee { callee := "f", args := [], starts := true }
+    (.start (1, 0) [] (some (v ([], 0) "d")) (0, 1) none) :=
+  ⟨(1, 0), [], rfl, .inr ⟨rfl, some (v ([], 0) "d"), (0, 1), none, rfl, rfl⟩⟩
+
+def started : Script := ⟨[
+  [ fun a => .finish (.start (1, 0) [] (some (v a "d")) (0, 1)),
+    fun _ => .finish (.join (0, 2)),
+    fun _ => .finish (.ret [statusOwned 0]) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+#guard match stepBy started {} (Machine.start started) [] with
+  | some m => match stepStrand started {} m [0] with
+    | .stop (.stuck why) => why == whyResults
+    | _ => false
+  | none => false
+
+end NoResult
+
+/-! ## EFF-5: one range reference passed for two parameters
+
+The row is `reads(a[i]), writes(b[j])`, and one reference to three elements of
+`w` is passed for both parameters. The elements are proved apart, and the
+elements the reference names are the places its path selects, so the write
+covers one of them. -/
+namespace OneRange
+
+open Probe.Calls ComparedCalls
+
+def reading : Realization FTy Nat :=
+  { realization true 0 1 with val := fun _ _ s =>
+      if s == symIx "lo" then 0 else if s == symIx "hi" then 3 else if s == symIx "j" then 1 else 0 }
+
+def run : CodePath := loc "w" [.range "lo" "hi"]
+
+def site : CallSite :=
+  { callee := "grow", args := [.ref [run], .ref [run], .byValue false none [] "i", .byValue false none [] "j"] }
+
+def filled : Held := held 3 0 [some 7, some 8, some 9]
+
+#guard (eff5Check (answers true) (callee Ring.row) site).isNone
+#guard reading.standsAt (machine filled) frame "main" 0 (loc "w" [.range "lo" "hi", .index "i"])
+#guard reading.standsAt (machine filled) frame "main" 0 (loc "w" [.range "lo" "hi", .index "j"])
+#guard pairsApart false reading (machine filled) site (callee Ring.row)
+#guard positionsHold reading (machine filled) site (callee Ring.row) (args 0 1)
+#guard !aroundHolds reading (machine filled) site (callee Ring.row)
+
+end OneRange
+
+/-! ## EFF-5: a kept position formed by arithmetic
+
+`h(v, w, i)` requires a fact of `v[i + 1]` and writes `w`. The position stands
+for its value at the call, so what it reads of the caller's element depends on
+the value passed for `i`. -/
+namespace Arithmetic
+
+open Probe.Calls
+
+def next : Term := .add (.name "i") (.lit 64 false 1)
+
+def callee : Boundary FTy Clause :=
+  bnd [refP "v", refP "w", valP "i"] [ent .writes "w" []]
+    (reqs := [⟨[⟨"v", [.position (.index (termKey next)) ⟨[termKey next], false, true, true⟩]⟩]⟩])
+
+def reads (value : String) : List CodePath :=
+  (footprint callee [.ref [loc "a"], .ref [loc "b"], .byValue false none [] value]).map (·.access.path)
+
+#guard (reads "j").length == 1
+#guard reads "j" == reads "k"
+
+end Arithmetic
+
+/-! ## EFF-5: a destination judged after its position moved
+
+The call's node writes its result to `w[i]`. A valuation that gives `i`
+another value at the return gives the row's entry another place, and the
+destination the call named is under none. -/
+namespace MovedPosition
+
+open Probe.Calls ComparedCalls
+
+def called : Realization FTy Nat := realization true 0 1
+def returned : Realization FTy Nat := realization true 1 1
+def filled : Held := held 2 0 [some 7, some 8]
+def target : CodePath := loc "w" [.index "i"]
+
+def under (r : Realization FTy Nat) (d : Place) : Bool :=
+  (r.placesAt (machine filled) frame "main" 0 target).any (·.covers d)
+
+#guard (called.placesAt (machine filled) frame "main" 0 target).length == 1
+#guard (called.placesAt (machine filled) frame "main" 0 target).all (under called)
+#guard (called.placesAt (machine filled) frame "main" 0 target).all fun d => !under returned d
+
+end MovedPosition
+
+end CallRefutations
