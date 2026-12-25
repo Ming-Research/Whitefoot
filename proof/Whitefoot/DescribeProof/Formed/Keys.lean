@@ -212,19 +212,32 @@ theorem positionsIn_nodup : ∀ (fuel : Nat) (ss : List Tree) (b : SPos), (posit
       rw [eq] at eq'
       exact (List.cons.inj (List.append_cancel_left eq')).1
 
-theorem phases_nodup (n : Nat) : (List.range 18 ++ (List.range (2 * n)).map (20 + ·)).Nodup := by
+theorem phases_nodup (n : Nat) : (List.range 18 ++ (List.range n).map (20 + ·)).Nodup := by
   rw [List.nodup_append]
   refine ⟨List.nodup_range, ?_, fun x hx y hy same => ?_⟩
   · rw [List.Nodup, List.pairwise_map]
     exact List.Pairwise.imp (fun {a b} (ne : a ≠ b) (same : 20 + a = 20 + b) => ne (by omega))
-      (List.nodup_range (n := 2 * n))
+      (List.nodup_range (n := n))
   · obtain ⟨z, _, rfl⟩ := List.mem_map.1 hy
     have := List.mem_range.1 hx
     omega
 
+/-- No statement is both a return, whose result list has phases of its own,
+and a conditional or a `match`, whose blocks have. -/
 theorem stmtPhases_nodup (f : SourceFn) (pos : SPos) : (stmtPhases f pos).Nodup := by
+  have blocks : ∀ n : Nat, (List.range n).map emptyBlockPhase = (List.range n).map (20 + ·) := fun _ => rfl
   unfold stmtPhases
-  exact phases_nodup _
+  cases (stmtAt f.body pos).map (·.stmt) with
+  | none => simpa using phases_nodup 0
+  | some s =>
+    dsimp only
+    rw [blocks]
+    by_cases ret : s.prod = "return_stmt"
+    · have kind : testKind? s = none := by simp [testKind?, valueForm?, ret]
+      simpa [ret, kind] using phases_nodup (2 * (s.kids.filter (·.prod == "expr")).length)
+    · have listed : (s.prod == "return_stmt") = false := by simpa using ret
+      simpa only [listed, Bool.false_eq_true, ite_false, Nat.mul_zero, List.range_zero, List.map_nil,
+        List.append_nil] using phases_nodup (if (testKind? s).isSome = true then (blocksOf s).length else 0)
 
 /-- The points a function's edges are taken from. -/
 def fnPoints (f : SourceFn) : List SourcePt :=

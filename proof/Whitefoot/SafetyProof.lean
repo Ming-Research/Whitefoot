@@ -110,7 +110,7 @@ theorem runsCovered (covered : StepStaysCovered) (accepts : R.Accepts src) (h : 
       (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of :=
   describedRunsCovered (R.setting src) (R.symbolic src) (R.code src) env (R.derives src) (R.history src)
     (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of
-    covered h.laws h.sound accepts.headers (codeFormed_of h.ordered accepts.complete.2.2.2.1) (h.describes free)
+    covered h.laws h.sound accepts.headers (codeFormed_of h.ordered accepts.complete.2.2.2) (h.describes free)
 
 /-- The trusted base's condition on the supplied definitions, stated over the
 reader's layout, is chapter 9's over the witness's realization, which takes

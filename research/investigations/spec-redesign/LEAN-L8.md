@@ -165,6 +165,7 @@ read premise of `DerivesSound`.
   rows' (the construct table's half of `Describes`);
   [the record of #1881](LEAN-L8/1881.md) compares the two form by form, and
   [that of #1911](LEAN-L8/1911.md) divides the statement into its parts.
+  [That of #1913](LEAN-L8/1913.md) says the same of `JoinsAndHeaders`.
 - **SAFE-2's assembly (L14 by the skeleton): `Describes` and the contract
   premises.** A `SymRun`'s entry takes the callee's requirements as holding
   (`EntryArrival`) and its continuation the callee's postconditions

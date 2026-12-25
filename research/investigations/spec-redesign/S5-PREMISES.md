@@ -140,7 +140,7 @@ and nothing else.
 | `ClauseReadsAvailable` | what the clauses of an entry, a return, a header and an invariant statement read is there (`ReadUse.available`, `ReadsHeld`), and each reference the clauses of a header, in both batches, and of an invariant statement read through points where the state records (`ReadSources`) (open). `clauseReadsAvailable_of_parts` proves it from `ReferencesSelect` and `SelectedReadsAvailable` | #1999, #2001: the parts |
 | `AcceptedOperationsDefined` | acceptance excludes every site that is undefined (open) | #2002 |
 | `EntriesAndReturns` | an activation's first arrival is a run from its entry, and a return's, of a call that runs a body or of one made in place, a run from the call's continuation: `CallReturned`, with `writesAlike` and `shownAlike`, and the source of each referent the clauses read (`ReturnSelectionSource`); of a call made in place also `rowExecuted` and `rowAgrees` (open) | #1912 |
-| `JoinsAndHeaders` | the machine's record keeps the edge a join took, and a header is reached as its invariants' batches assume (open) | #1913 |
+| `JoinsAndHeaders` | the machine's record keeps the edge a join took, and a header is reached as its invariants' batches assume (open). [The record of #1913](LEAN-L8/1913.md) says how its parts may be proved | #2020 |
 | `OthersAndAtomic` | other sources leave what a state reads as it was, and an atomic statement's state gets a root of its own (open) | #1914 |
 | `ObjectStatesKept` | the state of an object no strand holds satisfies the invariants of its type (open). The induction of `piecesDescribe` carries it; it is no assumption | #1914 |
 | `DescribePremises.accepts` | the program is accepted | none: a hypothesis of SAFE-1 to SAFE-3 |
@@ -192,12 +192,6 @@ Three boundaries go with these statements.
   function's requirements. What a judgment cannot read it refuses. It does
   not judge whether the reads of a type invariant's own clause are defined,
   since the symbolic code reads no declaration of a type: #762.
-- **A join two edges from one point reach.** The record an arrival is read
-  from (`ArrivalRecord`) names a join's input by the point it comes from, so
-  it cannot tell two such edges apart, and would name the first for both. An
-  `if` whose block is empty has one. `Accepts.complete` asks that there is
-  none (`sharedInputs`), so such a program gets no verdict. The limit goes
-  away once the record names the edge: no item yet.
 - **An instance, not a proof.** `proof/Fixtures/StatementInstances.lean`
   proves of each statement of the second whole program that a step of its run
   is the symbolic step of its edge, under the valuation of its own arrival.
@@ -275,7 +269,7 @@ owners read their conclusions, and they take these.
 | #2001 | `SelectedReadsAvailable` | #1999: `ReferencesSelect` |
 | #2002 | `AcceptedOperationsDefined` | none |
 | #1912 | `EntriesAndReturns`, with `ExitSources` in its proof | #1998 to #2001, #1914: what it takes of rows, reads and other sources |
-| #1913 | `JoinsAndHeaders` | #1910, #1998 to #2001, #1914: what it takes of them |
+| #2020 | `JoinsAndHeaders` | #1910, #1998 to #2001, #1914: what it takes of them |
 | #1914 | `OthersAndAtomic`, `ObjectStatesKept` | #1998 to #2000: that a row takes its acts, for `ObjectStatesKept` |
 | #1915 | `StatePremises.inOrder` | #893: `overlapped` |
 | #1967 | one induction on an execution that gives together the premises that depend on each other: `holds`, the description of the execution and the count of handles; `MeasuresTyped` | #1880, #1910 to #1914: what each step gives |

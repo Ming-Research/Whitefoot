@@ -1,10 +1,11 @@
-import Whitefoot.DescribeProof.Formed.Arrivals
+import Whitefoot.DescribeProof.Formed.Targets
 
 /-!
 # The edges of a point
 
-The edges a point has number themselves apart, and each that goes to a point
-of the machine arrives at it as `Good` says (`symEdges_fine`).
+The edges a point has number themselves apart, no two of them go to one point
+of the machine, and each that goes to a point arrives at it as `Good` says
+(`symEdges_fine`).
 -/
 
 namespace Kernel.DescribeProof.Formed
@@ -22,9 +23,31 @@ def Leaves (f : SourceFn) (pt : SourcePt) (e : SymEdge σ) : Prop :=
 def One (f : SourceFn) (pt : SourcePt) (k : Nat) (es : List (SymEdge σ)) : Prop :=
   es = [] ∨ ∃ e, es = [e] ∧ e.k = k ∧ Leaves f pt e
 
-/-- Edges numbered apart, each from the point. -/
+/-- Edges numbered apart, each from the point, no two of which go to one
+point of the machine. -/
 def Fine (f : SourceFn) (pt : SourcePt) (es : List (SymEdge σ)) : Prop :=
-  (es.map (·.k)).Nodup ∧ ∀ e ∈ es, Leaves f pt e
+  (es.map (·.k)).Nodup ∧ (∀ e ∈ es, Leaves f pt e) ∧
+    ∀ e ∈ es, ∀ e' ∈ es, e.exit = none → e'.exit = none → e.dst = e'.dst → e.k = e'.k
+
+/-- Each edge that goes to a point of the machine goes to one `T` holds of. -/
+def To (T : SPos → Nat → Prop) (es : List (SymEdge σ)) : Prop :=
+  ∀ e ∈ es, e.exit = none → T e.dst.pos e.dst.phase
+
+/-- No edge of the first list goes where one of the second goes. -/
+def Apart (es es' : List (SymEdge σ)) : Prop :=
+  ∀ e ∈ es, ∀ e' ∈ es', e.exit = none → e'.exit = none → e.dst ≠ e'.dst
+
+theorem apart_of {T T' : SPos → Nat → Prop} {es es' : List (SymEdge σ)} (h : To T es) (h' : To T' es')
+    (no : ∀ pos phase, T pos phase → T' pos phase → False) : Apart es es' :=
+  fun e he e' he' none1 none2 same => no _ _ (h e he none1) (by rw [same]; exact h' e' he' none2)
+
+theorem to_nil {T : SPos → Nat → Prop} : To (σ := σ) T [] := fun _ h => by cases h
+
+theorem to_flat {α : Type} {T : SPos → Nat → Prop} {l : List α} {F : α → List (SymEdge σ)}
+    (each : ∀ x ∈ l, To T (F x)) : To T (l.flatMap F) := by
+  intro e he
+  obtain ⟨x, hx, he⟩ := List.mem_flatMap.1 he
+  exact each x hx e he
 
 /-- Where an edge from the point goes, if the point's statement runs. -/
 def Goes (f : SourceFn) (pt : SourcePt) (q : Option Arrival) : Prop :=
@@ -32,33 +55,41 @@ def Goes (f : SourceFn) (pt : SourcePt) (q : Option Arrival) : Prop :=
 
 theorem one_nil {k : Nat} : One (σ := σ) f pt k [] := .inl rfl
 
-theorem fine_nil : Fine (σ := σ) f pt [] := ⟨by simp, by simp⟩
+theorem fine_nil : Fine (σ := σ) f pt [] := ⟨by simp, by simp, by simp⟩
 
 theorem fine_of_one {k : Nat} {es : List (SymEdge σ)} (h : One f pt k es) : Fine f pt es := by
   rcases h with rfl | ⟨e, rfl, _, leaves⟩
   · exact fine_nil
-  · exact ⟨by simp, by simpa using leaves⟩
+  · refine ⟨by simp, by simpa using leaves, fun x hx y hy _ _ _ => ?_⟩
+    rw [List.mem_singleton.1 hx, List.mem_singleton.1 hy]
 
 theorem fine_two {a b : Nat} {es es' : List (SymEdge σ)} (ne : a ≠ b) (h : One f pt a es)
-    (h' : One f pt b es') : Fine f pt (es ++ es') := by
+    (h' : One f pt b es') (apart : Apart es es') : Fine f pt (es ++ es') := by
   rcases h with rfl | ⟨e, rfl, ka, leaves⟩
   · simpa using fine_of_one h'
   · rcases h' with rfl | ⟨e', rfl, kb, leaves'⟩
-    · exact ⟨by simp, by simpa using leaves⟩
-    · refine ⟨by simp [ka, kb, ne], ?_⟩
-      intro x hx
-      simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hx
-      rcases hx with rfl | rfl
-      · exact leaves
-      · exact leaves'
+    · rw [List.append_nil]
+      exact fine_of_one (.inr ⟨e, rfl, ka, leaves⟩)
+    · have two : ∀ x ∈ [e] ++ [e'], x = e ∨ x = e' := by simp
+      refine ⟨by simp [ka, kb, ne], fun x hx => ?_, fun x hx y hy none1 none2 same => ?_⟩
+      · rcases two x hx with rfl | rfl
+        · exact leaves
+        · exact leaves'
+      · have here := apart e List.mem_cons_self e' List.mem_cons_self
+        rcases two x hx with rfl | rfl <;> rcases two y hy with rfl | rfl
+        · rfl
+        · exact absurd same (here none1 none2)
+        · exact absurd same.symm (here none2 none1)
+        · rfl
 
 theorem fine_arms {α : Type} (l : List α) (F : α × Nat → List (SymEdge σ))
-    (one : ∀ x k, One f pt k (F (x, k))) : Fine f pt (l.zipIdx.flatMap F) := by
-  have all : ∀ (l : List α) (n : Nat), Fine f pt ((l.zipIdx n).flatMap F) ∧
-      ∀ e ∈ (l.zipIdx n).flatMap F, n ≤ e.k := by
+    (one : ∀ x k, One f pt k (F (x, k))) (onto : ∀ x k, To (Onto pt.pos k) (F (x, k))) :
+    Fine f pt (l.zipIdx.flatMap F) := by
+  have all : ∀ (l : List α) (n : Nat), ((((l.zipIdx n).flatMap F).map (·.k)).Nodup ∧
+      ∀ e ∈ (l.zipIdx n).flatMap F, Leaves f pt e) ∧ ∀ e ∈ (l.zipIdx n).flatMap F, n ≤ e.k := by
     intro l
     induction l with
-    | nil => intro n; exact ⟨fine_nil, by simp⟩
+    | nil => intro n; exact ⟨⟨by simp, by simp⟩, by simp⟩
     | cons x rest ih =>
       intro n
       obtain ⟨⟨nodup, leaves⟩, above⟩ := ih (n + 1)
@@ -81,7 +112,19 @@ theorem fine_arms {α : Type} (l : List α) (F : α × Nat → List (SymEdge σ)
           rcases List.mem_cons.1 he with rfl | he
           · omega
           · have := above e' he; omega
-  exact (all l 0).1
+  have into : ∀ e ∈ l.zipIdx.flatMap F, e.exit = none → Onto pt.pos e.k e.dst.pos e.dst.phase := by
+    intro e he none1
+    obtain ⟨⟨x, k⟩, _, he⟩ := List.mem_flatMap.1 he
+    have here := onto x k e he none1
+    rcases one x k with h | ⟨e0, h, ke, _⟩
+    · rw [h] at he
+      cases he
+    · rw [h] at he
+      cases List.mem_singleton.1 he
+      rw [ke]
+      exact here
+  exact ⟨(all l 0).1.1, (all l 0).1.2, fun e he e' he' none1 none2 same =>
+    onto_same (into e he none1) (by rw [same]; exact into e' he' none2)⟩
 
 theorem one_flat {α : Type} {k : Nat} {l : List α} {F : α → List (SymEdge σ)} (short : l.length ≤ 1)
     (one : ∀ x ∈ l, One f pt k (F x)) : One f pt k (l.flatMap F) := by
@@ -134,6 +177,30 @@ theorem one_mk {established : List String} {k : Nat} {q : Option Arrival} {acts 
     cases call with
     | none => exact .inr ⟨_, rfl, rfl, rfl, fun run _ => ⟨good run, rfl, fun _ => rfl⟩⟩
     | some c => exact .inr ⟨_, rfl, rfl, rfl, fun run _ => ⟨good run, rfl, fun _ => rfl⟩⟩
+
+theorem to_mk {T : SPos → Nat → Prop} {established : List String} {k : Nat} {q : Option Arrival}
+    {acts : List (Act σ)} {call : Option (SymCall σ)} {owns : List (String × String)}
+    (goes : ∀ a, q = some a → T (throughCompletion f.body pt.pos pt.phase a).1.1
+      (throughCompletion f.body pt.pos pt.phase a).1.2) :
+    To T (mkEdge f pt established k q acts call owns) := by
+  intro e mem _
+  unfold mkEdge at mem
+  cases q with
+  | none => simp at mem
+  | some a =>
+    have here := goes a rfl
+    simp only [Option.map_some, Option.toList_some, List.map_cons, List.map_nil, List.mem_singleton] at mem
+    generalize throughCompletion f.body pt.pos pt.phase a = t at mem here
+    obtain ⟨⟨pos, phase⟩, passed⟩ := t
+    cases call with
+    | none =>
+      dsimp only at mem
+      rw [mem]
+      exact here
+    | some c =>
+      dsimp only at mem
+      rw [mem]
+      exact here
 
 theorem goes_none : Goes f pt none := fun _ h => by cases h
 
@@ -318,6 +385,15 @@ theorem leavesVia_cases {prm : RowParams} {p : Nat} (h : leavesVia prm f pt = so
     | (cases h; simp; done)
     | (simp at h; done)
 
+/-- Where an edge to a later phase of the statement goes. -/
+theorem later_own {body : List Tree} {pos : SPos} {phase p : Nat} (zero : p ≠ 0) (five : p ≠ 5) :
+    Later pos (throughCompletion body pos phase ((pos, p), [])).1.1
+      (throughCompletion body pos phase ((pos, p), [])).1.2 := by
+  unfold throughCompletion
+  split
+  · exact ⟨rfl, by simp, by simp⟩
+  · exact ⟨rfl, zero, five⟩
+
 set_option maxHeartbeats 2000000 in
 theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (s : Tree)
     (rd : ActReads σ) (fuel : Nat) (prod : prodAt f.body pt.pos = some s.prod) :
@@ -339,16 +415,68 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
     · exact one_nil
   have hCall : ∀ (k : Nat) q dc after holder, Goes f pt q → One f pt k (callEdge k q dc after holder) :=
     fun k q dc after holder h => hWith [] k q dc after holder h
+  -- Where the edges that go somewhere go.
+  obtain ⟨s1, there⟩ : ∃ s1, stmtAt f.body pt.pos = some s1 := by
+    unfold prodAt at prod
+    cases eq : stmtAt f.body pt.pos with
+    | none => simp [eq] at prod
+    | some s1 => exact ⟨s1, rfl⟩
+  have hWithTo : ∀ (T : SPos → Nat → Prop) est (k : Nat) q dc after holder,
+      (∀ a, q = some a → T (throughCompletion f.body pt.pos pt.phase a).1.1
+        (throughCompletion f.body pt.pos pt.phase a).1.2) → To T (callEdgeWith est k q dc after holder) := by
+    intro T est k q dc after holder h
+    simp only [callEdgeWith]
+    split
+    · exact to_mk h
+    · exact to_nil
+  have enterOnto : ∀ k a, enterWith f.body pt.pos k = some a →
+      Onto pt.pos k (throughCompletion f.body pt.pos pt.phase a).1.1
+        (throughCompletion f.body pt.pos pt.phase a).1.2 := by
+    intro k a h
+    rw [stays there (.inr ⟨k, h⟩)]
+    exact enter_onto h
+  have nextPast : ∀ a, next = some a →
+      Past pt.pos (throughCompletion f.body pt.pos pt.phase a).1.1
+        (throughCompletion f.body pt.pos pt.phase a).1.2 := by
+    intro a h
+    rw [stays there (.inl h)]
+    exact next_past there h
+  -- The second way of a two-way test: its other block, or past the statement.
+  have other : ∀ (blocks : Nat) a, (if blocks ≥ 2 then enterWith f.body pt.pos 1 else next) = some a →
+      Other pt.pos
+        (throughCompletion f.body pt.pos pt.phase a).1.1
+        (throughCompletion f.body pt.pos pt.phase a).1.2 := by
+    intro blocks a h
+    split at h
+    · exact .inl (enterOnto 1 a h)
+    · exact .inr (nextPast a h)
+  have otherNo : ∀ pos phase, Onto pt.pos 0 pos phase → Other pt.pos pos phase → False := by
+    intro pos phase h h'
+    rcases h' with h' | h'
+    · exact absurd (onto_same h h') (by decide)
+    · exact onto_past h h'
+  have hBranchCalls : ∀ dc after after' (blocks : Nat),
+      Apart (callEdge 0 (enterWith f.body pt.pos 0) dc after none)
+        (callEdge 1 (if blocks ≥ 2 then enterWith f.body pt.pos 1 else next) dc after' none) :=
+    fun dc after after' blocks => apart_of (hWithTo _ [] 0 _ dc after none (enterOnto 0))
+      (hWithTo _ [] 1 _ dc after' none (other blocks)) otherNo
   have hBranches : ∀ acts c blocks, Fine f pt (branches acts c blocks) := by
     intro acts c blocks
     refine fine_two (a := 0) (b := 1) (by decide) (hEdge _ _ _ _ _ goes_enter) (hEdge _ _ _ _ _ ?_)
+      (apart_of (to_mk (enterOnto 0)) (to_mk (other blocks)) otherNo)
     split
     · exact goes_enter
     · exact hNext
+  have hArmsTo : ∀ est (k : Nat) dc after holder,
+      To (Onto pt.pos k) (callEdgeWith est k (enterWith f.body pt.pos k) dc after holder) :=
+    fun est k dc after holder => hWithTo _ est k _ dc after holder (enterOnto k)
+  have hCounted : ∀ acts acts', Apart (edge 0 (enterWith f.body pt.pos 0) acts none [])
+      (edge 1 next acts' none []) :=
+    fun _ _ => apart_of (to_mk (enterOnto 0)) (to_mk nextPast) fun _ _ => onto_past
   have hArms : ∀ acts after v m, Fine f pt (armEdges acts after v m) := by
     intro acts after v m
     simp only [armEdges]
-    exact fine_arms _ _ fun _ _ => one_mk goes_enter
+    exact fine_arms _ _ (fun _ _ => one_mk goes_enter) (fun _ k => to_mk (enterOnto k))
   have short : returned.length ≤ 1 := by
     simp only [returned, List.length_map]
     cases leavesVia prm f pt <;> simp
@@ -379,6 +507,37 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       · exact hEnding _ _ _
       · exact one_nil
     · exact one_flat short fun x hx => hCall _ _ _ _ _ (hReturned x hx)
+  have returnedLater : ∀ x ∈ returned, ∀ a, some x.1 = some a →
+      Later pt.pos (throughCompletion f.body pt.pos pt.phase a).1.1
+        (throughCompletion f.body pt.pos pt.phase a).1.2 := by
+    intro x hx a h
+    cases h
+    simp only [returned, List.mem_map, Option.mem_toList] at hx
+    obtain ⟨p, via, rfl⟩ := hx
+    rcases leavesVia_cases via with h | h | h | h | h <;> subst h <;>
+      exact later_own (by decide) (by decide)
+  have endingLater : ∀ (k : Nat) acts call, To (Later pt.pos) (ending k acts call) := by
+    intro k acts call e he none1
+    simp only [ending, List.mem_map] at he
+    obtain ⟨x, _, rfl⟩ := he
+    cases none1
+  have hNextReturn : ∀ acts acts', Apart (edge 0 next acts none []) (returning 1 acts') := by
+    intro acts acts'
+    refine apart_of (T' := Later pt.pos) (to_mk nextPast) ?_ fun _ _ => past_later
+    simp only [returning]
+    split
+    · exact endingLater _ _ _
+    · exact to_flat fun x hx => to_mk (returnedLater x hx)
+  have hNextReturnCall : ∀ dc after after',
+      Apart (callEdge 0 next dc after none) (returningCall 1 dc after') := by
+    intro dc after after'
+    refine apart_of (T' := Later pt.pos) (hWithTo _ [] 0 _ dc after none nextPast) ?_ fun _ _ => past_later
+    simp only [returningCall]
+    split
+    · split
+      · exact endingLater _ _ _
+      · exact to_nil
+    · exact to_flat fun x hx => hWithTo _ [] 1 _ dc _ none (returnedLater x hx)
   have hObject : ∀ q e name holder after, Goes f pt q → One f pt 0 (objectEdge q e name holder after) := by
     intro q e name holder after h
     simp only [objectEdge]
@@ -440,8 +599,12 @@ theorem stmtEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       | exact one_nil
       | exact hBranches _ _ _
       | exact hArms _ _ _ _
-      | (refine fine_arms _ _ fun _ _ => hWith _ _ _ _ _ _ goes_enter)
-      | (refine fine_two (a := 0) (b := 1) (by decide) ?_ ?_)
+      | (refine fine_arms _ _ (fun _ _ => hWith _ _ _ _ _ _ goes_enter) (fun _ _ => hArmsTo _ _ _ _ _))
+      | (refine fine_two (a := 0) (b := 1) (by decide) ?_ ?_ ?_)
+      | exact hBranchCalls _ _ _ _
+      | exact hCounted _ _
+      | exact hNextReturn _ _
+      | exact hNextReturnCall _ _ _
       | exact hEnding _ _ _
       | exact hReturning _ _
       | exact hReturningCall _ _ _
@@ -510,8 +673,8 @@ theorem partMove_prod {scope : List (String × String)} {s : Tree} {m : PartMove
     cases h
     rfl
 
-/-- The edges of a point are numbered apart, and each arrives where it
-goes. -/
+/-- The edges of a point are numbered apart, no two go to one point, and each
+arrives where it goes. -/
 theorem symEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Source) :
     Fine f pt (symEdgesOf prm sp src f pt) := by
   unfold symEdgesOf
@@ -539,17 +702,23 @@ theorem symEdges_fine (prm : RowParams) (sp : SourceStateParams σ) (src : Sourc
                 exprTy := fun e => sp.exprTy f pt.pos (m.written (s0.stmt.tokens.length * 4 + 8) e),
                 measure := measured? prm src }
               (s0.stmt.tokens.length * 4 + 8) (same ▸ prod)
-            refine ⟨?_, ?_⟩
+            refine ⟨?_, ?_, ?_⟩
             · rw [List.map_map]
               refine (List.map_congr_left fun e _ => ?_) ▸ inner.1
               simp only [Function.comp_apply]
               split <;> rfl
             · intro e he
               obtain ⟨e0, mem, rfl⟩ := List.mem_map.1 he
-              have leaves := (inner.2 e0 mem).2
+              have leaves := (inner.2.1 e0 mem).2
               split
               · exact ⟨rfl, fun run none' => leaves run none'⟩
               · exact ⟨rfl, fun run none' => leaves run none'⟩
+            · intro e he e' he' none1 none2 same
+              obtain ⟨e0, mem, rfl⟩ := List.mem_map.1 he
+              obtain ⟨e1, mem', rfl⟩ := List.mem_map.1 he'
+              have one := inner.2.2 e0 mem e1 mem'
+              revert none1 none2 same
+              split <;> split <;> exact one
           · exact stmtEdges_fine _ _ _ _ _ _ (same ▸ prod)
 
 end Kernel.DescribeProof.Formed

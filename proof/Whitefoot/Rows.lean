@@ -24,7 +24,10 @@ an atomic statement on an edge that leaves its block before its end and the
 edge after it, 14 for the joins of a return after them, 15 for the release of
 the handle an expression statement makes, from its hidden slot, and, for a
 return whose result list makes a handle, 20 and up for its expressions, each
-one or two rows, and 17 for the return of their values.
+one or two rows, and 17 for the return of their values. A block of a
+conditional or a `match` that runs no statement has a phase from 20 up at the
+statement's position (`emptyBlockPhase`), and an ordinary loop's body that
+runs none has phase 1 at the loop's (`emptyBodyPhase`).
 
 What the later parts own enters as parameters (`RowParams`): the value of an
 operation table row (part L5), what a callee resolves to (part L13), the
@@ -668,8 +671,8 @@ def emptyBodyPhase : Nat := 1
 -- spec WAIT-3 9dd439ed7b3159fa
 /-- Where control goes from index `i` of the block at `b`: the first statement
 to run there; at the end of an ordinary loop's body, its body entry, or the
-body's own point (`emptyBodyPhase`) when the body is empty; at the end of a counted loop's body, its
-update; at the end of an atomic statement's block, the statement's end
+body's own point (`emptyBodyPhase`) when the body is empty; at the end of a
+counted loop's body, its update; at the end of an atomic statement's block, the statement's end
 (phase 7); at the end of a block of a conditional or match statement, what
 follows that statement, or, where the block runs none, the block's own point
 (`emptyBlockPhase`); at the end of the body or of a value initializer's
@@ -857,8 +860,9 @@ def pointScopeBy (info : PosLookup) (f : SourceFn) (pos : SPos) (phase : Nat) : 
 /-- Bindings that leave on an edge [REF-2]. The source includes bindings
 established by the row. Those the edge itself establishes, `established`, the
 payload binders of the arm it enters, are newer than every binding at its
-source; they leave on it where the arm holds no statement, since it then goes
-past the arm's end. A value initializer's entry to its branch has yet
+source, and leave with the arm's scope. Where the arm runs no statement they
+leave on this edge, which ends at the arm's own point outside that scope
+(`emptyBlockPhase`). A value initializer's entry to its branch has yet
 to establish the receiver. The delivery establishes it in the initializer's
 block, after the inner bindings in release order [GIVE-1, STOR-3]. At a
 phase-zero destination the statement has yet to establish its own bindings,

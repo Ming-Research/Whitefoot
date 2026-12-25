@@ -35,7 +35,9 @@ root that holds each, but for what the call writes. Production by production:
   releases. Where the row ends the activation, its edge goes to no point of
   the machine and says which value the activation returns (`SymEdge.exit`);
 * a conditional's two edges and a `match`'s one edge for each arm, only where
-  every arm gives one, which establishes the payload binders of its arm. An
+  every arm gives one, which establishes the payload binders of its arm, and
+  the edge past the statement from the point of each block that runs no
+  statement (`emptyBlockPhase`), so no two edges go from one point to one. An
   arm labelled by a const gives one where the const's value is known;
 * a `let`, `set`, call, delivery, `return`, conditional or `match` that moves
   a part of a binding: an edge that ends the binding, then its own edges

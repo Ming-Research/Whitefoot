@@ -201,20 +201,24 @@ theorem joinsAt_runnable {body : List Tree} {b : SPos} {ss : List Tree} {key : O
   exact ⟨t, by rw [stmtAt_snoc b body s even, block]; simpa using at', by
     rw [spawnBinding_prod spawn]; decide⟩
 
-theorem loop_block {body : List Tree} {q : SPos} {k : Nat} {ss : List Tree}
-    (block : blockAt body (q ++ [k]) = some ss) (loop : prodAt body q = some "loop_stmt") : k = 0 := by
+/-- A loop and an atomic statement have one block. -/
+theorem single_block {body : List Tree} {q : SPos} {k : Nat} {ss : List Tree} {p : String}
+    (block : blockAt body (q ++ [k]) = some ss) (prod : prodAt body q = some p)
+    (one : p = "loop_stmt" ∨ p = "for_stmt" ∨ p = "atomic_stmt") : k = 0 := by
   rw [blockAt_snoc] at block
-  unfold prodAt at loop
+  unfold prodAt at prod
   cases eq : stmtAt body q with
-  | none => simp [eq] at loop
+  | none => simp [eq] at prod
   | some s =>
-    simp only [eq, Option.map_some, Option.some.injEq] at loop
+    simp only [eq, Option.map_some, Option.some.injEq] at prod
     simp only [eq, Option.bind_some] at block
-    have value : valueForm? s.stmt = none := by simp [valueForm?, loop]
-    simp only [blocksOf, value, formBlocks, loop] at block
-    cases k with
-    | zero => rfl
-    | succ k => simp at block
+    have value : valueForm? s.stmt = none := by
+      rcases one with h | h | h <;> simp [valueForm?, prod, h]
+    rcases one with h | h | h <;> rw [h] at prod <;>
+      simp only [blocksOf, value, formBlocks, prod] at block <;>
+      (cases k with
+       | zero => rfl
+       | succ k => simp at block)
 
 /-- A walk resumed inside a block comes after a statement of it that runs, or
 starts the block. -/
@@ -387,7 +391,7 @@ theorem resume_good (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : SPo
               simp only [eq, Option.map_some, Option.some.injEq] at prod
               exact ⟨s, eq, prod ▸ ne⟩
           have other : ∀ p phase : _, prodAt body b.dropLast = some p → p ≠ "invariant_stmt" →
-              p ≠ "loop_stmt" → phase = 3 ∨ phase = 7 →
+              p ≠ "loop_stmt" → phase = 3 ∨ phase = 7 ∨ 20 ≤ phase →
               Good body ((b.dropLast, phase), header ++ (leadingInvariants (ss.drop i) i).map
                 fun j => Passed.invariant (b ++ [j])) := by
             intro p phase prod ne nl ph
@@ -412,7 +416,10 @@ theorem resume_good (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : SPo
             | some "atomic_stmt" => some ((b.dropLast, 7), header ++ (leadingInvariants (ss.drop i) i).map
                 fun j => Passed.invariant (b ++ [j]))
             | some "if_stmt" | some "match_stmt" =>
-              (resumeCore body fuel true b.dropLast.dropLast (b.dropLast.getLast?.getD 0 + 1)).map
+              if (firstRunnable ss 0).isNone = true then
+                some ((b.dropLast, emptyBlockPhase k), header ++ (leadingInvariants (ss.drop i) i).map
+                  fun j => Passed.invariant (b ++ [j]))
+              else (resumeCore body fuel true b.dropLast.dropLast (b.dropLast.getLast?.getD 0 + 1)).map
                 fun (t, more) => (t, (header ++ (leadingInvariants (ss.drop i) i).map
                   fun j => Passed.invariant (b ++ [j])) ++ more)
             | _ => none) = some a at h'
@@ -440,7 +447,7 @@ theorem resume_good (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : SPo
                 · obtain ⟨_, first, _⟩ := first_before ss 0 j s at' run
                   rw [first0] at first
                   cases first
-              have k0 : k = 0 := loop_block (split ▸ block) prod
+              have k0 : k = 0 := single_block (split ▸ block) prod (.inl rfl)
               have loopBody : isLoopBody body b = true := by
                 unfold prodAt at prod
                 cases eq : stmtAt body b.dropLast with
@@ -460,7 +467,7 @@ theorem resume_good (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : SPo
             exact other _ 3 prod (by decide) (by decide) (.inl rfl)
           · rename_i prod
             cases h'
-            exact other _ 7 prod (by decide) (by decide) (.inr rfl)
+            exact other _ 7 prod (by decide) (by decide) (.inr (.inl rfl))
           all_goals
             first
             | simp at h'; done
@@ -482,14 +489,17 @@ theorem resume_good (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : SPo
                 rw [stmtAt_snoc _ _ _ evenQ, block'] at at''
                 exact .inr ⟨_, Nat.lt_succ_self _, s, by simpa using at'', ne⟩
               have body' : isLoopBody body b = false := noLoop nl
-              cases inner : resumeCore body fuel true b.dropLast.dropLast
-                  (b.dropLast.getLast?.getD 0 + 1) with
-              | none => simp [inner] at h'
-              | some r =>
-                simp only [inner, Option.map_some, Option.some.injEq] at h'
-                subst h'
-                exact past r (ih true _ _ r evenQ resumesQ inner)
-                  (by rw [headed]; simp [body'])
+              split at h'
+              · cases h'
+                exact other _ _ prod (by decide) (by decide) (.inr (.inr (Nat.le_add_right 20 k)))
+              · cases inner : resumeCore body fuel true b.dropLast.dropLast
+                    (b.dropLast.getLast?.getD 0 + 1) with
+                | none => simp [inner] at h'
+                | some r =>
+                  simp only [inner, Option.map_some, Option.some.injEq] at h'
+                  subst h'
+                  exact past r (ih true _ _ r evenQ resumesQ inner)
+                    (by rw [headed]; simp [body'])
 
 theorem following_good {body : List Tree} {pos : SPos} {a : Arrival} (runs : Runnable body pos)
     (h : followingWith body pos = some a) : Good body a := by
