@@ -406,16 +406,12 @@ namespace References
 
 def upto (z : Int) : Stated := all "k" (len (deref "q")) (le (.index (deref "q") (n "k")) (lit z))
 /-- `q: &[u64]` of a function whose row writes `q^`, and `set q^[i] = 1;`
-after a range fact over `q^`. The range fact is over the version before the
-write, of which the state does not say that it holds a value, so it is not
-derived again as a clause. One element is:
-the reference leads to a value of its type, whose parts apart from the written
-one are the earlier version's. -/
+after a range fact over `q^`. One element: the reference leads to a value of
+its type, whose parts apart from the written one are the earlier version's.
+`KeptFactsTesting.lean` asks for the range fact again. -/
 def st : St := (stateAtEntry stSetting { sig [("q", .ref (.arr u64), true), ("i", u64, false), ("j", u64, false)]
     [upto 5, .rel (lt (n "i") (len (deref "q"))), .rel (lt (n "j") (len (deref "q")))] with fn := "setSecond" }).applyAll
   [.read "vi" "i" [], .lit "one" (u 1) u64, .write "q^" [.index "vi"] (.value "one") "q1"]
-#guard derived st (upto 5)
-#guard !derived st (upto 4)
 #guard derived st (.rel (le (.index (deref "q") (n "j")) (lit 5)))
 #guard !derived st (.rel (le (.index (deref "q") (n "j")) (lit 4)))
 #guard derived st (.rel (eq (.index (deref "q") (n "i")) (lit 1)))
@@ -430,10 +426,6 @@ def joined : St := ite ((stateAtEntry stSetting (sig [("m", u64, false), ("a", u
 def read (st : St) : St := st.applyAll [.read "vr" "r" [], .readThrough "vc" "vr" [], .declare "c" "c" "vc" "c0"]
 #guard derived (read joined) (.rel (le (n "c") (lit 4)))
 #guard !derived (read joined) (.rel (le (n "c") (lit 3)))
--- The same read written in the relation: the state's read map gives it a value
--- of its own, which nothing ties to `a` or `b`.
-#guard derived joined (.rel (le (deref "r") (lit 4)))
-#guard !derived joined (.rel (le (deref "r") (lit 3)))
 /-- On the edge where `x < 2` the first arm ran, and `r` refers to `a`
 [STATE-3, DER-1 steps 2 and 4]. -/
 def first : St := joined.applyAll [.read "vx" "x" [], .lit "two'" (u 2) u64, .row "f" "<" ["vx", "two'"] T.bool, .branch "f" true "if"]

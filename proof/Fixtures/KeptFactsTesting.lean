@@ -26,6 +26,21 @@ def call (callee p ref : String) (ty : T) : CallInfo stSetting :=
     contract := { params := [p], result := "result", requires := [], ensures := [] },
     result := "got", resultTy := u64, site := "call" }
 
+/-! ## A range fact and a reference of two paths, from the earlier states -/
+
+namespace Earlier
+
+open DerivedObligationsTesting.References (st upto joined)
+
+-- `forall k in 0..q^.len: q^[k] <= 5` after `set q^[i] = 1;`.
+#guard derived st (upto 5)
+#guard !derived st (upto 4)
+-- `r^` read in the relation itself.
+#guard derived joined (.rel (le (deref "r") (lit 4)))
+#guard !derived joined (.rel (le (deref "r") (lit 3)))
+
+end Earlier
+
 /-! ## A reference to one of two roots -/
 
 namespace TwoTargets
