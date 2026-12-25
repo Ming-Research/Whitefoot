@@ -220,10 +220,18 @@ commit whose sources the clone holds, and both arms start from it. The rule, not
 a list made beforehand, is what is fixed, as entries leave the cache within the
 hour. The commits are ones an engineer gave to `run_tests` for `proof`.
 
-- For the limit: the passed build that leaves an estimate nearest to 700 s,
-  between 600 and 800 s. A commit with none does not run. At least two commits
-  are needed, and every one that runs counts.
-- For the small check: the passed build that leaves the most below 600 s. One
-  commit runs several times and is compared on each CPU model both arms met.
-- For a start from a failed build: the failed build that leaves the least at or
-  above 600 s of work.
+- For the limit the first rule was the passed build that leaves an estimate
+  nearest to 700 s. For 421f67aa7e18, a3917725acd2 and db97f03d8c72 none of the
+  23 kept builds left 600 to 800 s, and nothing was built (runs 51781563972,
+  51781565021 and 51781564803): what a change reaches is either under about 400 s
+  or over about 1,000 s. Neither did the kept builds or the last 60 states of the
+  history for 41 commits engineers had checked. An estimate between comes from
+  a build stopped part way, so the start is made as one leaves it: the
+  kept build nearest to the commit, without the modules that a build of the
+  smallest wider change (800 s or more) in the history would still have to make
+  when 700 s are left, in the order of the imports. It is kept as a failed
+  build's entry and so also tries a division that starts from one. The commits
+  are 28eb4e4e2356 (#1862), a3071a2782e7 (#1861) and 4356a48b009a (#1974, fails).
+  Every one that runs counts.
+- For the small check: the passed build that leaves the most below 600 s, for
+  a3917725acd2 (#1928) three times, compared on each CPU model both arms met.

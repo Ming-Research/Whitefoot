@@ -755,10 +755,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      # The job's 60 minutes: the build ends by minute 54, which leaves the rest
-      # to upload what it made (.github/proof-check.sh).
-      - name: Set the build's deadline
-        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 59 * 60 ))" >> "$GITHUB_ENV"
+      # The build ends 5 minutes before the deadline, by minute 50
+      # (.github/proof-check.sh), which leaves 10 to upload what it made.
+      - name: Set the stage's deadline
+        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 55 * 60 ))" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v7
         with:

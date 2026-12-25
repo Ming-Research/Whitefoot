@@ -31,8 +31,8 @@
 #                       Lake writes a module's setup file when it begins it and
 #                       its trace once the module has passed, so the files' times
 #                       decide. Over a directory into which the products of
-#                       several machines were unpacked it does the same for what
-#                       they finished since CHECK.
+#                       several machines were unpacked, CHECK is when the first
+#                       of them began, and LOG may be empty.
 #   joined PLAN         The same after every machine of a divided build passed
 #                       from the start the division was made for, over the
 #                       directory with all their products: leaves out only what

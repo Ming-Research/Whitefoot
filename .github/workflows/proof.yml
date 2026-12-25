@@ -42,7 +42,8 @@
 # The log names the CPU model.
 #
 # A build estimated at 300 seconds or more on one machine is divided over up to
-# eight, except in the engine's check of a waiting work before its turn (decision `wide-lean-checks-build-on-eight-machines` in
+# eight, except in the engine's check of a waiting work before its turn
+# (decision `wide-lean-checks-build-on-eight-machines` in
 # design/decisions/development/verification.md):
 #
 #   scope   chooses the kept build to start from and divides the modules to
@@ -51,9 +52,9 @@
 #           the machine with all that they import, as `proof-build-part`, and
 #           uploads the files it made
 #   proof   restores the same build, puts the files of every part over it
-#           (.github/proof-join.sh) and runs the six stages, the whole `lake build --wfail` first among
-#           Lean's. Lake compares hashes, so it builds here whatever a part did
-#           not finish or made from other bytes.
+#           (.github/proof-join.sh) and runs the six stages, the whole
+#           `lake build --wfail` first among Lean's. Lake compares hashes, so it
+#           builds here whatever a part did not finish or made from other bytes.
 #
 # `proof` runs after a failed part too, so that every error of Lean is in its log
 # as it is for a build on one machine, and it alone keeps the build. A part that
@@ -283,15 +284,16 @@ jobs:
         part: ${{ fromJSON(needs.scope.outputs.parts) }}
     runs-on: ubuntu-24.04
     # Above the build's own stop, as for the job `proof`: a part of a build from
-    # nothing is estimated at about 640 s, and this holds one of 1,240 s.
+    # nothing is estimated at about 640 s, and the deadline below lets one of
+    # 1,070 s run to that stop.
     timeout-minutes: 60
     permissions:
       contents: read
     steps:
-      # The job's 60 minutes: the build ends by minute 54, which leaves the rest
-      # to upload what it made (.github/proof-check.sh).
-      - name: Set the build's deadline
-        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 59 * 60 ))" >> "$GITHUB_ENV"
+      # The build ends 5 minutes before the deadline, by minute 50
+      # (.github/proof-check.sh), which leaves 10 to upload what it made.
+      - name: Set the stage's deadline
+        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 55 * 60 ))" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v7
         with:

@@ -29,7 +29,9 @@ cat > "$work/bin/lake" <<'STANDIN'
 stage="$*"
 echo "$stage" >> "$FAKE_LAKE_LOG"
 stage=${stage#--no-build }
+# A part's build names its targets after the flag.
 case $stage in "build --wfail"*) stage=build ;; esac
+stage=${stage% --wfail}
 # FAKE_LAKE_COVERAGE_BUILDS names modules the coverage check builds.
 if [ "$stage" = "exe coverage" ]; then
     for stem in ${FAKE_LAKE_COVERAGE_BUILDS:-}; do
@@ -1668,11 +1670,10 @@ expect_budget part proof-build-part 50
 FAKE_LAKE_BUILD_STATUS=1 BUDGET_TABLE=$work/part-budgets WHITEFOOT_PROOF_TARGETS='+H' WHITEFOOT_PROOF_ESTIMATE=1 run_model part-failed
 [ "$(cat "$work/logs-part-failed/stages")" = 'proof-build-part 1' ] || fail 'a failed part did not fail its stage'
 grep -q '^proof check failed in: proof-build-part (exit 1)$' "$work/part-failed.txt" || fail 'a failed part did not say so'
-# A part's build too ends 300 s before the deadline, whatever its budget gives it.
-WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 700 )) BUDGET_TABLE=$work/part-budgets WHITEFOOT_PROOF_TARGETS='+H' \
-    WHITEFOOT_PROOF_ESTIMATE=1000 run_model part-capped
-within "$(limit_of "$work/part-capped.txt" proof-build-part)" 400 \
-    || fail "the deadline did not end a part's build 300 s before it: $(limits "$work/part-capped.txt")"
+: > "$FAKE_LAKE_LOG"
+WHITEFOOT_PROOF_DEADLINE=$(($(date +%s) + 299)) BUDGET_TABLE=$work/part-budgets WHITEFOOT_PROOF_TARGETS='+H' WHITEFOOT_PROOF_ESTIMATE=1 run_model part-late
+[ ! -s "$FAKE_LAKE_LOG" ] || fail 'a part began its build after the time the deadline leaves it'
+grep -q '^proof check did not run: proof-build-part$' "$work/part-late.txt" || fail 'a part with no time left did not say so'
 cd "$work/checkout"
 
 # The memory limit of each stage. Where the host can give it (Linux with
