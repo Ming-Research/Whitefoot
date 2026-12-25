@@ -110,6 +110,9 @@ pub(super) struct BehaviorInventory {
     pub(super) formals: HashMap<DeclarationId, FormalGroup>,
     pub(super) actuals: HashMap<DeclarationId, ActualGroup>,
     references: RefCell<Vec<FunctionReference>>,
+    /// Temporary (#1853): the arguments each binding group gives.
+    #[cfg(test)]
+    expanded: HashMap<DeclarationId, Vec<GenericArgument>>,
     binding_sites: RefCell<BindingSites>,
     /// [TYPE-9, FN-2] the parameter selected by each exchange in its
     /// canonical symbolic body. Equal concrete arguments must retain their
@@ -663,6 +666,12 @@ impl<'unit> Checker<'_, 'unit> {
             );
         }
         let _ = caller;
+        #[cfg(test)]
+        if crate::semantic::kernel::derive::phases::trial()
+            && let Some(values) = self.types.behavior.expanded.get(&declaration)
+        {
+            return Ok(values.clone());
+        }
         let context = GenericSubstitution::default();
         let formal = self
             .types
@@ -691,6 +700,8 @@ impl<'unit> Checker<'_, 'unit> {
                 &context,
             )?));
         }
+        #[cfg(test)]
+        self.types.behavior.expanded.insert(declaration, values.clone());
         Ok(values)
     }
 

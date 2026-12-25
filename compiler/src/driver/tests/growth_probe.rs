@@ -184,6 +184,21 @@ fn bindings(depth: usize) -> String {
     out
 }
 
+/// A fact that holds where `depth` nested loops are left, each from every
+/// loop inside it.
+fn exits(depth: usize) -> String {
+    let mut body = "  if m >= 5_u64 {\n    return unit;\n  }\n".to_owned();
+    let mut condition = 0;
+    for level in 1..=depth {
+        for outer in level..=depth {
+            condition += 1;
+            let _ = write!(body, "  if n == {condition}_u64 {{\n    break @e{outer};\n  }}\n");
+        }
+        body = format!("  loop @e{level} {{\n{body}  break @e{level};\n  }}\n");
+    }
+    format!("fn probe(n: u64, m: u64) -> result: unit pure {{\n{body}  invariant small: m <= 4_u64;\n  return unit;\n}}\n")
+}
+
 /// Place 5.
 fn draft_case(id: &str) -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/conformance/next/cases").join(format!("{id}.wf"));
@@ -209,6 +224,13 @@ fn judge(label: &str, function: &CheckedFunction, form: &IrFunction, inputs: &An
     let judged = sources::judge_state(&mut state, &context, Shortcuts::On);
     let took = began.elapsed();
     let (phases, theory) = (phases::take(), theory::counted::take());
+    println!("GROWTH {label} {} {}", function.name, state.fact_shape());
+    if let Ok((sources, _)) = &judged {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::hash::DefaultHasher::new();
+        format!("{sources:?}").hash(&mut hasher);
+        println!("GROWTH {label} {} sources {:x}", function.name, hasher.finish());
+    }
     match judged {
         Ok((sources, work)) => println!(
             "GROWTH {label} {} sources {took:?} state {formed:?} records {} probes {} trials {} shortcut {} calls {} literals {} values {} {phases:?}",
@@ -295,6 +317,7 @@ fn growth_probe() {
         "pair" => pair_reads(size, true),
         "pairplain" => pair_reads(size, false),
         "bindings" => bindings(size),
+        "exits" => exits(size),
         "at" => draft_case("rel6-pos-instances-of-two-rounds-at-the-ceiling"),
         "past" => draft_case("rel6-neg-instances-of-two-rounds-past-the-ceiling"),
         other => panic!("no program {other}"),

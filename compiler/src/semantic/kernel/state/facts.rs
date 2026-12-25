@@ -228,6 +228,29 @@ pub(crate) fn relation_keys<K: Clone>(relation: &Relation<K>, keys: &mut Vec<K>)
 /// lack it and those left out, where a remaining arm lacks it.
 fn join(block: usize, arms: &[Vec<Fact>], left_out: &[usize]) -> Result<Vec<Fact>, StateFailure> {
     let join = block_id(block)?;
+    // Temporary (#1853): the same facts in the same order, found by hash.
+    #[cfg(test)]
+    if crate::semantic::kernel::derive::phases::trial() {
+        let held = arms.iter().map(|facts| facts.iter().collect::<HashSet<_>>()).collect::<Vec<_>>();
+        let mut seen = HashSet::new();
+        let mut joined = Vec::new();
+        for (_, arm) in arms.iter().enumerate().filter(|(position, _)| !left_out.contains(position)) {
+            for fact in arm {
+                if !seen.insert(fact) {
+                    continue;
+                }
+                let excluded = (0..arms.len())
+                    .filter(|position| left_out.contains(position) || !held[*position].contains(fact))
+                    .collect::<Vec<_>>();
+                joined.push(if excluded.len() == left_out.len() {
+                    fact.clone()
+                } else {
+                    Fact::Guarded { join, excluded, fact: Box::new(fact.clone()) }
+                });
+            }
+        }
+        return Ok(joined);
+    }
     let mut joined = Vec::new();
     let mut seen: Vec<&Fact> = Vec::new();
     for (_, arm) in arms.iter().enumerate().filter(|(position, _)| !left_out.contains(position)) {
@@ -586,6 +609,40 @@ impl State<'_> {
             self.cache.builds += 1;
         }
         Ok(())
+    }
+
+    /// Temporary (#1853): how many facts the entries hold, and how often the
+    /// largest repeats one fact under other guards.
+    #[cfg(test)]
+    pub(crate) fn fact_shape(&self) -> String {
+        fn under(fact: &Fact) -> (&Fact, usize) {
+            let (mut fact, mut depth) = (fact, 0);
+            while let Fact::Guarded { fact: inner, .. } = fact {
+                (fact, depth) = (inner, depth + 1);
+            }
+            (fact, depth)
+        }
+        let entries = &self.cache.entries;
+        let largest = entries.iter().max_by_key(|facts| facts.len()).map_or(&[][..], Vec::as_slice);
+        let mut kinds: std::collections::BTreeMap<String, usize> = Default::default();
+        let mut bases: HashMap<&Fact, usize> = HashMap::new();
+        for fact in largest {
+            let (base, _) = under(fact);
+            *bases.entry(base).or_default() += 1;
+            let text = format!("{base:?}");
+            *kinds.entry(text.split([' ', '(']).next().unwrap_or_default().to_owned()).or_default() += 1;
+        }
+        format!(
+            "facts blocks {} joins {} builds {} total {} largest {} of {} under guards, most repeats {}, deepest guard {}, {kinds:?}",
+            entries.len(),
+            self.cache.bounds.len(),
+            self.cache.builds,
+            entries.iter().map(Vec::len).sum::<usize>(),
+            largest.len(),
+            bases.len(),
+            bases.values().max().unwrap_or(&0),
+            largest.iter().map(|fact| under(fact).1).max().unwrap_or(0),
+        )
     }
 
     /// Forms the facts where `block` begins, and so finds the arms its join

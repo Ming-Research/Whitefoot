@@ -358,13 +358,22 @@ fn judge_group(group: Group) -> GroupRecord {
                 super::super::derive::theory::counted::take();
                 let began = std::time::Instant::now();
                 let judged = permissions(&program, body, &mut summaries);
+                let took = began.elapsed();
+                let verdicts = format!("{judged:?}");
                 println!(
                     "GROWTH permission {name} {:?} pairs {:?} walked and copied {:?} theory {:?}",
-                    began.elapsed(),
+                    took,
                     judged.map(|judged| (judged.pairs.len(), judged.loops.len())).map_err(|failure| failure.0),
                     super::alone::counted::take(),
                     super::super::derive::theory::counted::take(),
                 );
+                #[cfg(test)]
+                println!("GROWTH permission {name} verdicts {:x}", {
+                    use std::hash::{Hash, Hasher};
+                    let mut hasher = std::hash::DefaultHasher::new();
+                    verdicts.hash(&mut hasher);
+                    hasher.finish()
+                });
             }
             continue;
         }

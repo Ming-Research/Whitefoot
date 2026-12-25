@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [new-checker, active-checker, firn, halo]
+        part: [new-checker, active-checker, firn]
     steps:
       - uses: actions/checkout@v7
       - run: |
@@ -97,38 +97,34 @@ jobs:
           export RUNNER_TEMP PROBE
           case "${{ matrix.part }}" in
             new-checker)
+              export WF_GROWTH_ONLY=probe
               {
-                for n in 3 4 5 6 7 8; do echo window $n asp; done
-                for n in 2 3 4 5 6 7 8; do echo readfact $n asp; echo readplain $n asp; done
-                for n in 6 7 8 9 10; do echo plain $n asp; done
-                for n in 2 3 4 5 6 7; do echo pair $n asp; echo pairplain $n asp; done
-                echo at 0 a; echo at 0 s; echo at 0 d; echo past 0 a; echo past 0 s; echo past 0 d; echo at 0 p; echo past 0 p
-                echo at 0 v
+                for n in 2 3 4 5 6 7 8 9; do echo pair $n p; done
+                for n in 4 6 8 10 11 12; do echo readfact $n p; echo readfact $n s; done
+                for n in 2 4 6 8 10 12; do echo exits $n s; echo exits $n a; done
+                for n in 9 10 11 12; do echo window $n s; done
               } | xargs -P 3 -L 1 bash -c 'run "$@"' _
-              profile window 7 s judge_state
-              profile readfact 7 s judge_state
-              profile pair 6 p permission::judge::permissions
-              profile at 0 s judge_state
+              profile pair 8 p permission::judge::permissions
+              profile exits 8 s judge_state
               ;;
             active-checker)
-              {
-                for n in 3 4 5 6 7 8; do echo shared $n as; done
-                for n in 3 4 5; do echo mixed $n as; done
-                for n in 6 7 8 9 10 11; do echo loops $n asp; done
-                for n in 2 4 6 8 10 12 14 16 18; do echo bindings $n ad; done
-              } | xargs -P 3 -L 1 bash -c 'run "$@"' _
-              for f in shared-6-as shared-7-as mixed-4-as loops-8-asp loops-9-asp; do
-                echo "WORK $f"; head -c 3000 "$RUNNER_TEMP/$f.out.tsv" || true
-              done
-              profile shared 7 a ''
-              profile mixed 4 a ''
-              profile loops 9 a ''
-              profile bindings 16 a ''
+              export WF_GROWTH_ONLY=probe
+              for n in 5 6 7; do echo shared $n d; done | xargs -P 3 -L 1 bash -c 'run "$@"' _
+              for n in 3 4 5; do echo mixed $n d; done | xargs -P 3 -L 1 bash -c 'run "$@"' _
+              for n in 7 8 9 10; do echo loops $n d; done | xargs -P 3 -L 1 bash -c 'run "$@"' _
+              profile shared 7 d ''
+              profile loops 9 d ''
+              export WF_GROWTH_TRIAL=1
+              for n in 2 4 8 12 16 20 40; do echo bindings $n ad; done | xargs -P 3 -L 1 bash -c 'run "$@"' _
               ;;
             *)
-              export WF_GROWTH_ONLY=next,eval
-              run "${{ matrix.part }}" 0 s 900
-              run "${{ matrix.part }}" 0 p 900
+              for trial in off on; do
+                [ $trial = off ] || export WF_GROWTH_TRIAL=1
+                echo "TRIAL $trial"
+                export WF_GROWTH_ONLY=next,eval
+                run "${{ matrix.part }}" 0 s 900
+                run "${{ matrix.part }}" 0 p 900
+              done
               export WF_GROWTH_ONLY=next
               profile "${{ matrix.part }}" 0 s judge_state
               profile "${{ matrix.part }}" 0 p permission::judge::permissions
