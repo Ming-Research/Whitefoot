@@ -803,11 +803,12 @@ theorem carried_holds (hl : StateLaws σ) {derives : State σ → Obligation →
       exact typx
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hk
   have hz : (k, i) ∈ (σ.carries ty).zipIdx := List.mem_zipIdx_iff_getElem?.2 hi
-  have hd := firstRefused_nil (derives := derives)
-    (asked := fun _ => (st.bindOperand "the value" "the value's version" x).1) (os := (σ.carries ty).zipIdx.map fun (k, i) =>
-    .holds .typeInvariant i ((σ.carriedClause k).2.substMany
-      [((σ.carriedClause k).1, (st.bindOperand "the value" "the value's version" x).2)]) none) h
-    _ (List.mem_map.2 ⟨(k, i), hz, rfl⟩)
+  let asked : σ.Carried × Nat → Obligation := fun p =>
+    .holds .typeInvariant p.2 ((σ.carriedClause p.1).2.substMany
+      [((σ.carriedClause p.1).1, (st.bindOperand "the value" "the value's version" x).2)]) none
+  have h' : firstRefused derives (fun _ => (st.bindOperand "the value" "the value's version" x).1)
+      ((σ.carries ty).zipIdx.map asked) = [] := h
+  have hd := firstRefused_nil h' (asked (k, i)) (List.mem_map.2 ⟨(k, i), hz, rfl⟩)
   exact view_derives hl sound hw hc hV typed root hd hr
 
 end Kernel
