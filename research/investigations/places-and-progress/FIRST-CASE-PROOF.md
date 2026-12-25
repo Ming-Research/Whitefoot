@@ -952,7 +952,8 @@ establish the formal result.
 
 ### From the two closures to the whole statement
 
-Each kernel lemma supplies a set of keys through `closedFacts_of_closes`.
+Each closure theorem states `closedFacts` of the keys listed along its tree
+(`keysAlong`).
 `factsClosure_covers` uses #1338's `fixUp_of_sameKeyB`, `fixUp_withTrace`
 and the corresponding code's `CodeFixed` proof. For the first case
 `firstCaseFacts_hold` supplies coverage and `firstCaseArrivalsCovered`
@@ -1036,4 +1037,5 @@ The parts are `FactsPart0.lean` to `FactsPart5.lean` and
 `DivisionPart0.lean` to `DivisionPart5.lean` under
 [FirstCaseProof/](../../../proof/Whitefoot/FirstCaseProof/). Each imports the
 one before it, so a build checks one part of a closure at a time.
-`factsCloses_of_parts` gives the whole check from them.
+Each part reads the keys along a literal tree, and `closedFacts_of_parts`
+gives the whole check from them.
