@@ -197,10 +197,12 @@ theorem typed_at {pt : SourcePt} {fn j : Nat} {c : Ctx String} {a : AState Strin
       (node.beginsAtomic = true → (headerWalk types cells code pt).sound (guardTape kw c (types.runs fn) a node) = true) := by
   obtain ⟨e, found, is⟩ := Option.map_eq_some_iff.mp
     (show (firstCaseNodes.find? (·.1 == pt)).map (·.2) = some (fn, j) from point)
-  have same : (e.1 == pt) = true := List.find?_some found
+  have same := List.find?_some found
+  have same : (e.1 == pt) = true := same
   have one := List.all_eq_true.mp (points_typed act kw) e (List.mem_of_find?_eq_some found)
   obtain ⟨p, q⟩ := e
-  cases is
+  have is : q = (fn, j) := is
+  subst is
   obtain rfl : p = pt := eq_of_beq same
   have one : typedAt act kw p fn j = true := one
   unfold typedAt at one
