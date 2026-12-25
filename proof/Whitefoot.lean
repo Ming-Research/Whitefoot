@@ -675,6 +675,7 @@ import Whitefoot.OwnProofs.RowWrites
 import Whitefoot.OwnProofs.RowFormed
 import Whitefoot.OwnProofs.SlotOfFit
 import Whitefoot.OwnProofs.WriteSource
+import Whitefoot.OwnProofs.WrittenRoots
 import Whitefoot.OwnProofs.EntryOccupancy
 import Whitefoot.OwnProofs.StoreEdits
 import Whitefoot.OwnProofs.RowEdits
@@ -1071,7 +1072,11 @@ import Whitefoot.OwnProofs.RowPart
 import Whitefoot.OwnProofs.PlaceReads
 import Whitefoot.OwnProofs.FirstAccess
 import Whitefoot.OwnProofs.GuardReads
+import Whitefoot.OwnProofs.CutRowChecks
+import Whitefoot.OwnProofs.CutRowEvents
 import Whitefoot.OwnProofs.PartRows
+import Whitefoot.OwnProofs.CutRow
+import Whitefoot.OwnProofs.PartBoundaries
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops
 import Whitefoot.OwnProofs.RowStops
