@@ -63,7 +63,7 @@ the second case's walk with its importers 14% (41.1 to 35.3 s) and `Parses`
 
 `Fixtures.FirstCaseStates`, edited to take the closure's keys from the same
 tree search, rose from 2.32 to 2.40 s (run 51775978357, AMD EPYC 9V45); the
-facts closures' sum with it still falls 29%.
+facts closures' sum with it still falls 28%.
 
 `CleanupCutByOrder` and `DrainedStepsMore` import changed modules and were
 measured and not moved (rows marked `unmoved`; their native seconds are taken
