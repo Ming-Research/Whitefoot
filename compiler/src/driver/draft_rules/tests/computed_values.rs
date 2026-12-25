@@ -278,7 +278,7 @@ fn a_contract_s_domain_of_a_computed_operand_is_the_body_s() {
     };
     let called = |index: &str| {
         format!(
-            "{}fn outer(rows: &[Slots<u8, 8>], x: u64) -> r: u64 reads(rows) contract {{\n  requires 9_u64 <= rows^.len;\n  requires rows^[4_u64].len +defined x;\n}} {{\n  return probe(rows: rows, i: {index}, x: x);\n}}\n",
+            "{}\nfn outer(rows: &[Slots<u8, 8>], x: u64) -> r: u64 reads(rows) contract {{\n  requires 9_u64 <= rows^.len;\n  requires rows^[4_u64].len +defined x;\n}} {{\n  return probe(rows: rows, i: {index}, x: x);\n}}\n",
             element("i + 1_u64", "  let at = i + 1_u64;\n")
         )
     };

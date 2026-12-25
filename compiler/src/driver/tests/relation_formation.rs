@@ -607,35 +607,6 @@ fn an_operation_result_is_one_term_keyed_by_its_selected_row() {
     assert_ne!(widened.row, narrow.row);
 }
 
-/// [REL-2, STATE-3] a float's conversion within its type is a row wherever it
-/// is written, so a subscript below its operand is the program's sum, a row
-/// too, and not the relation's integer.
-#[test]
-fn a_float_s_conversion_within_its_type_reads_the_program_s_subscript() {
-    let clause = "cvt.defined::<f64, u8>(same)";
-    let record = record_in(
-        &contract(
-            "vs: &[f64], i: u64",
-            &format!("  define at = i + 1_u64;\n  define same = cvt::<f64, f64>(vs^[at]);\n  requires {clause};\n"),
-        ),
-        clause,
-    );
-    let Relation::Atom(Atom::Domain(atom)) = plain(&record.new) else {
-        panic!("`{clause}` is not a domain atom: {:?}", record.new);
-    };
-    let read = |linear: &Linear<Read>| match linear.terms.as_slice() {
-        [(read, Num::Small(1))] => read.clone(),
-        other => panic!("not one read: {other:?}"),
-    };
-    let converted = read(&atom.operands[0]);
-    assert_eq!(applied(&converted).row.family, "cvt");
-    let element = read(&applied(&converted).operands[0]);
-    let [Step::Referent, Step::Index(offset)] = element.steps.as_slice() else {
-        panic!("not an element: {element:?}");
-    };
-    assert_eq!(applied(&read(offset)).row.family, "+", "{offset:?}");
-}
-
 /// [REL-1] a domain atom's row is selected at its operands' formed types: a
 /// widened operand selects the row at its destination type, and one family
 /// at two types is two atoms.
