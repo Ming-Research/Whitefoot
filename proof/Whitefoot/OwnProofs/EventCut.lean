@@ -697,6 +697,24 @@ theorem claimless (d : RowPart C P Ty) {a : Access} {v : Option Held} (mem : Row
   cases same
   exact (CutRow.access_at d path move).1
 
+/-- What a resolution finds a reference variable selecting is what the store
+holds for it. -/
+theorem held_chosen (d : RowPart C P Ty) {x : String} {held : Held} {z z0 : Sel}
+    (now : d.store.root? (.binding d.f.act x) = some held) (sel : held.sel? = some z0)
+    (hz : heldSel d.store d.f.act (boundSoFar d.f.act d.events) x = some z) : z = z0 := by
+  have same : held = z0.capture held.selectors := by
+    cases held <;> simp [Held.sel?] at sel
+    all_goals subst sel; rfl
+  have newest := RowBinding.prefix_newest d.path
+    (fun a v mem claim => by rw [claimless d mem] at claim; cases claim) d.f.act x (same ▸ now)
+  unfold heldSel at hz
+  rcases newest with none_ | some_
+  · rw [none_] at hz
+    simp only [now, Option.bind_some, sel, Option.some.injEq] at hz
+    exact hz.symm
+  · rw [some_] at hz
+    exact (Option.some.inj hz).symm
+
 /-- An own-mode binding of the body types its root in the running
 activation. -/
 theorem type_of_decl (d : RowPart C P Ty) (u : Store) {x : String} {t : Ty} (decl : d.b.decl? x = some (t, .own)) :
@@ -807,20 +825,7 @@ theorem ground_at (transfers : transfersFollowTailCalls d.R.prog = true) (ordina
       | owned v => rw [h] at places; cases places
       | ref q ks => exact ⟨_, rfl⟩
       | range c es ks => exact ⟨_, rfl⟩
-    have same : w.held = z0.capture w.held.selectors := by
-      cases h : w.held <;> rw [h] at sel <;> simp [Held.sel?] at sel
-      all_goals subst sel; rfl
-    have chosen : z = z0 := by
-      have newest := RowBinding.prefix_newest d.path
-        (fun a v mem claim => by rw [claimless d mem] at claim; cases claim) d.f.act g.name (same ▸ now)
-      unfold heldSel at hz
-      rcases newest with none_ | some_
-      · rw [none_] at hz
-        simp only [now, Option.bind_some, sel, Option.some.injEq] at hz
-        exact hz.symm
-      · rw [some_] at hz
-        exact (Option.some.inj hz).symm
-    subst chosen
+    obtain rfl : z = z0 := held_chosen d now sel hz
     have way := holder_way (d := d.cut path₁) S B (u := d.store) (gone := left) C.refs placed under conc mem valid root
       (RowFormedStep.held_parts sel).1 hq above
     refine C.on_way (fun y mem eq => ?_) beside above way

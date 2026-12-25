@@ -311,7 +311,8 @@ theorem guardReadsDefined : GuardReadsDefined := by
     · exact resolved_there (acc := { kind := .read, place := q }) law (fun _ => ground q) roots parts steps rooted
         (by simp) resolving matched held
     · rw [List.mem_singleton.mp itself] at held
-      exact (place_itself (acc := { kind := .read, place := q }) law (ground q) (by simp) parts rooted held).1
+      have found := (place_itself (acc := { kind := .read, place := q }) law (ground q) (by simp) parts rooted held).1
+      exact ⟨found.1.origin, found.2⟩
   obtain ⟨origin, exist, full⟩ := found
   have admits : ({ kind := .read, place := q } : Access).admitted [o] = true := by
     unfold Access.admitted

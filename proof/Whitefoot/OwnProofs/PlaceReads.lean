@@ -606,13 +606,27 @@ structure Ground {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (s : Store) (rt : Roo
   syms : ∀ e ∈ p.steps, ∀ i ∈ e.syms, ∀ y, c.body.syms.find? (·.1 == i) = some y →
     s.placeExists (Place.binding act y.2) = true ∧ s.holds (Place.binding act y.2) = true
 
-/-- The roots the reads of the place `p` are under: a binding of the
-activation, the constant `p` names, or the root of a place a reference
-variable they go through selects. -/
-def Origin {Ty : Type} (c : Ctx Ty) (s : Store) (act : ActId) (refs : List (String × Option Sel)) (p : RPlace Ty)
-    (r : Root) : Prop :=
+/-- The roots of what is reached from the place `p` or through one of the
+reference variables `via`: a binding of the activation, the constant `p`
+names, or the root of a place such a variable selects. -/
+def OriginBy {Ty : Type} (via : String → Prop) (s : Store) (act : ActId) (refs : List (String × Option Sel))
+    (p : RPlace Ty) (r : Root) : Prop :=
   (∃ x, r = .binding act x) ∨ (∃ x, p.root = .constant x ∧ r = .constant x) ∨
-    ∃ x z, Through c p x ∧ heldSel s act refs x = some z ∧ ∃ d ∈ z.places, r = d.root
+    ∃ x z, via x ∧ heldSel s act refs x = some z ∧ ∃ d ∈ z.places, r = d.root
+
+/-- The roots the reads of the place `p` are under. -/
+abbrev Origin {Ty : Type} (c : Ctx Ty) (s : Store) (act : ActId) (refs : List (String × Option Sel)) (p : RPlace Ty)
+    (r : Root) : Prop :=
+  OriginBy (Through c p) s act refs p r
+
+/-- The roots the place `p` itself is under. -/
+abbrev OwnOrigin {Ty : Type} (c : Ctx Ty) (s : Store) (act : ActId) (refs : List (String × Option Sel)) (p : RPlace Ty)
+    (r : Root) : Prop :=
+  OriginBy (fun x => holderOf c p = some x) s act refs p r
+
+theorem OriginBy.origin {Ty : Type} {c : Ctx Ty} {s : Store} {act : ActId} {refs : List (String × Option Sel)}
+    {p : RPlace Ty} {r : Root} (h : OwnOrigin c s act refs p r) : Origin c s act refs p r :=
+  h.imp_right (.imp_right fun ⟨x, z, through, rest⟩ => ⟨x, z, .inl through, rest⟩)
 
 /-- The place `q` of a read of `p` exists, holds a value and has a root
 `Origin` names. -/
@@ -632,7 +646,7 @@ theorem start_good {refs : List (String × Option Sel)} (ground : Ground c s rt 
     (plain : holderOf c p = none → .deref ∉ p.steps)
     (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x) {entry : Store} {z : Sel}
     (start : RowTail.startSel c (formationStore entry s act p.root) act refs p = some z) :
-    ∀ d ∈ z.places, d.covers W = true → Origin c s act refs p d.root ∧ OnWay c.tc s rt gone W d := by
+    ∀ d ∈ z.places, d.covers W = true → OwnOrigin c s act refs p d.root ∧ OnWay c.tc s rt gone W d := by
   intro d hd above
   cases through : holderOf c p with
   | some x =>
@@ -641,7 +655,7 @@ theorem start_good {refs : List (String × Option Sel)} (ground : Ground c s rt 
       rw [hroot] at start
       simp only [RowTail.startSel, through] at start
       exact start
-    exact ⟨.inr (.inr ⟨x, z, .inl through, held, d, hd, rfl⟩), ground.selected x through z held d hd above⟩
+    exact ⟨.inr (.inr ⟨x, z, through, held, d, hd, rfl⟩), ground.selected x through z held d hd above⟩
   | none =>
     have start := start_root through start
     rcases root with ⟨x, hx⟩ | ⟨x, hx⟩
@@ -768,9 +782,9 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : KeyWidths} {val : Valuatio
         split at held
         · rename_i sel fresh
           obtain ⟨within, edit⟩ := Bool.and_eq_true_iff.mp held
-          have found := place_there law rfl (K := Origin c s act (boundSoFar act prior) p) beside rfl
+          have found := place_there law rfl (K := OwnOrigin c s act (boundSoFar act prior) p) beside rfl
             (cut_parts parts _ w) (fun z start _ => ?_) fresh (List.contains_iff_mem.mp within) edit
-          · exact ⟨found.1, found.2.1, found.2.2.1⟩
+          · exact ⟨found.1.origin, found.2.1, found.2.2.1⟩
           rw [cut_start cut] at start
           exact start_good ground (no_deref typed ⟨e, ms, slot⟩) root start
         · cases held
@@ -842,14 +856,15 @@ theorem place_itself (law : LawfulCells c.tc) {val : Valuation} {entry : Store} 
     (parts : namesPart p = false) (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
     {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Option KeyRead}
     (held : accessHeld c val entry s rt act prior acc ⟨kind, locs, mark, some p, key⟩ = true) :
-    There c s act (boundSoFar act prior) p acc.place ∧
+    (OwnOrigin c s act (boundSoFar act prior) p acc.place.root ∧ s.placeExists acc.place = true ∧
+      s.holds acc.place = true) ∧
       ((∀ i, p.steps.getLast? ≠ some (.measure i)) → ∀ t, c.body.placeTy c.tc p = some t →
         holdsFitExcept c.tc s t acc.place gone = true) := by
   simp only [accessHeld] at held
   split at held
   · rename_i sel fresh
     obtain ⟨within, typed⟩ := Bool.and_eq_true_iff.mp held
-    have found := place_there law rfl (K := Origin c s act (boundSoFar act prior) p) beside rfl parts
+    have found := place_there law rfl (K := OwnOrigin c s act (boundSoFar act prior) p) beside rfl parts
       (fun z start plain => ?_) fresh (List.contains_iff_mem.mp within) typed
     · exact ⟨⟨found.1, found.2.1, found.2.2.1⟩, found.2.2.2⟩
     exact start_good ground (fun through => by rwa [written_none through] at plain) root start

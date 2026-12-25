@@ -1111,6 +1111,7 @@ import Whitefoot.OwnProofs.PartRows
 import Whitefoot.OwnProofs.CutRow
 import Whitefoot.OwnProofs.PartBoundaries
 import Whitefoot.OwnProofs.EventCut
+import Whitefoot.OwnProofs.AccessAdmission
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops
 import Whitefoot.OwnProofs.RowStops
