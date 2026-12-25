@@ -207,6 +207,35 @@ theorem node_ends (h : NodeRealized c prog r f b pt act i) (ni : i ≠ b.normalE
       rw [node] at h calm back
       exact calm (fun k h => back k (.inr h)) h
 
+/-- The row at a match: the return sink's, or an evaluation and a selection. -/
+theorem node_match {t : T} {arms : List (List Label)} {hasElse : Bool} (h : NodeRealized c prog r f b pt act i)
+    (ni : i ≠ b.normalExit) (node : b.node i = .matchOn t arms hasElse) :
+    Calm (fun _ => True) (Code.rowAt c pt act) ∨ ∃ (ev : (Held → Row P) → Row P) (sel : Held → Row P),
+      Code.rowAt c pt act = ev sel ∧ Evaluates (fun _ => True) ev ∧
+      ∀ x, RowEnds ownedByNoKind (NoArmFor r t arms hasElse x) (sel x) := by
+  unfold NodeRealized at h
+  simp only [ite_eq_right ni] at h
+  by_cases sink : i = b.returnSink
+  · rw [ite_eq_left sink] at h
+    obtain ⟨qs, _, takes⟩ := h
+    exact .inl (ends_mono (fun _ _ => trivial) (fun _ h => h) (takes_ends _ _ _ _ takes))
+  · rw [ite_eq_right sink, node] at h
+    exact .inr h
+
+/-- The row at a forwarding construct: the return sink's, or a forwarding
+row. -/
+theorem node_forward {mode : PassMode} {t : T} (h : NodeRealized c prog r f b pt act i) (ni : i ≠ b.normalExit)
+    (node : b.node i = .propagate mode t) :
+    Calm (fun _ => True) (Code.rowAt c pt act) ∨ ∃ ev onOk onErr, ForwardingRow c r f b pt act ev onOk onErr := by
+  unfold NodeRealized at h
+  simp only [ite_eq_right ni] at h
+  by_cases sink : i = b.returnSink
+  · rw [ite_eq_left sink] at h
+    obtain ⟨qs, _, takes⟩ := h
+    exact .inl (ends_mono (fun _ _ => trivial) (fun _ h => h) (takes_ends _ _ _ _ takes))
+  · rw [ite_eq_right sink, node] at h
+    exact .inr h
+
 section Accepted
 variable [DecidableEq T] [TypeSys T] [ContractReads K]
 
@@ -221,6 +250,18 @@ theorem forwards_one {self : Boundary T K} {st : OverlapAt T} {mode : PassMode} 
   · rename_i e
     rw [e]
     rfl
+  · simp at h
+
+/-- The operand of an accepted forwarding construct is of the
+success-or-failure enum [ERR-3]. -/
+theorem forwards_parts {self : Boundary T K} {st : OverlapAt T} {mode : PassMode} {t : T}
+    (h : nodeCheck prog self st i (.propagate mode t) = none) : ∃ s e, TypeSys.resultParts t = some (s, e) := by
+  simp only [nodeCheck, Option.map_eq_none_iff] at h
+  unfold err3Check at h
+  dsimp only at h
+  split at h
+  · rename_i parts _
+    exact ⟨_, _, parts⟩
   · simp at h
 
 /-- A call an accepted body makes of a waiting function is in a waiting

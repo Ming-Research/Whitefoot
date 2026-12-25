@@ -10,7 +10,9 @@ Every frame an execution of an accepted program's code reaches is at a point
 of one function: at a node the function's entry reaches, where a member of the
 function ends, or in the definition the build supplies for it (`At`). Where a
 frame's function waits, so does the function of the frame below it, and a
-strand at a host wait is in a waiting function (`Chained`, `chained`). The
+strand at a host wait is in a waiting function; and the guard of the atomic
+statement a strand is at stops for no reason chapter 9 excludes (`Chained`,
+`chained`). The
 invariant is one induction over `step_moves`.
 -/
 
@@ -40,9 +42,11 @@ def Below (prog : Prog T K) (r : Realization T P) : String → List (Frame P) �
 
 /-- What holds of a strand's frames in its mode. -/
 def Chained (prog : Prog T K) (r : Realization T P) (md : Mode P) : List (Frame P) → Prop
-  | [] => True
+  | [] => header? md = none
   | f :: fs => ∃ fn, At prog r f.point fn ∧ (∀ n, next? md = some n → At prog r n fn) ∧
-      (hosting md = true → FnWaits prog fn) ∧ Below prog r fn fs
+      (hosting md = true → FnWaits prog fn) ∧
+      (∀ h, header? md = some h → ∀ seen, TestEnds (fun why => ¬ L6Stuck why) (h.test seen)) ∧
+      Below prog r fn fs
 
 theorem fn_name {prog : Prog T K} {fn : String} {f : Fn T K} (h : prog.fn? fn = some f) : f.name = fn := by
   have h : (f.name == fn) = true := List.find?_some (p := fun g : Fn T K => g.name == fn) h
@@ -53,8 +57,8 @@ variable {prog : Prog T K} {r : Realization T P}
 
 /-- Where a control at a point of `fn` goes: on in `fn`, to entries of `fn`'s
 members, to a callee that waits only where `fn` does, or, by a self-tail
-transfer, to a point of `fn`; and it waits for the host only where `fn`
-waits. -/
+transfer, to a point of `fn`; it waits for the host only where `fn` waits; and
+the guard of an atomic statement it begins is judged with it. -/
 structure Goes (prog : Prog T K) (r : Realization T P) (fn : String) (ctl : Control P) : Prop where
   on : ∀ n ∈ ctl.continuations, At prog r n fn
   member : ∀ n ∈ ctl.memberEntries, At prog r n fn
@@ -63,13 +67,20 @@ structure Goes (prog : Prog T K) (r : Realization T P) (fn : String) (ctl : Cont
   start : ∀ e args dest next walk, ctl = .start e args dest next walk → ∃ gn, At prog r e gn
   tail : ∀ e args rel, ctl = .tail e args rel → At prog r e fn
   host : ∀ g args dest writes next, ctl = .host g args true dest writes next → FnWaits prog fn
+  guard : ∀ o h next, ctl = .atomicBegin o h next → ∀ seen, TestEnds (fun why => ¬ L6Stuck why) (h.test seen)
 
 /-- A control no node kind owns, or a return, enters no activation and waits
 for no host. -/
 theorem Goes.quiet {fn : String} {ctl : Control P} (on : ∀ n ∈ ctl.continuations, At prog r n fn)
     (member : ∀ n ∈ ctl.memberEntries, At prog r n fn) (kind : ownedByNoKind ctl ∨ ∃ vs, ctl = .ret vs) :
     Goes prog r fn ctl := by
-  refine ⟨on, member, ?_, ?_, ?_, ?_⟩
+  refine ⟨on, member, ?_, ?_, ?_, ?_, ?_⟩
+  case refine_5 =>
+    intro o a next eq
+    subst eq
+    rcases kind with kind | ⟨_, kind⟩
+    · exact kind
+    · cases kind
   all_goals
     intros
     subst_vars
@@ -85,13 +96,18 @@ theorem below_members {fn : String} {gs rest : List (Frame P)} (at_ : ∀ g ∈ 
   | cons g gs ih =>
     exact ⟨fn, at_ g List.mem_cons_self, id, ih fun x hx => at_ x (List.mem_cons_of_mem _ hx)⟩
 
+/-- A strand that runs rows, its head at a point of `fn`. -/
+theorem chained_run {fn : String} {f : Frame P} {gs : List (Frame P)} (at_ : At prog r f.point fn)
+    (rest : Below prog r fn gs) : Chained prog r .run (f :: gs) :=
+  ⟨fn, at_, fun _ e => (by cases e), fun e => (by cases e), fun _ e => (by cases e), rest⟩
+
 /-- A strand that runs rows, over frames of `fn`. -/
 theorem below_run {fn : String} {gs : List (Frame P)} (h : Below prog r fn gs) : Chained prog r .run gs := by
   cases gs with
-  | nil => trivial
+  | nil => rfl
   | cons g gs =>
     obtain ⟨gn, at_, _, rest⟩ := h
-    exact ⟨gn, at_, fun _ e => (by cases e), fun e => (by cases e), rest⟩
+    exact chained_run at_ rest
 
 /-- Each frame of a chain is at a point of a function; where the first
 waits, so does each. -/
@@ -112,7 +128,7 @@ theorem chained_all {md : Mode P} {gs : List (Frame P)} (h : Chained prog r md g
   cases gs with
   | nil => exact fun _ hg => by cases hg
   | cons f gs =>
-    obtain ⟨fn, at_, _, waits, rest⟩ := h
+    obtain ⟨fn, at_, _, waits, _, rest⟩ := h
     intro g hg
     rcases List.mem_cons.mp hg with rfl | hg
     · exact ⟨fn, at_, waits⟩
@@ -182,31 +198,32 @@ theorem Laid.goes (h : Laid prog c r env) {f : Frame P} {fn : String} {ctl : Con
     · rw [node] at ok
       rcases calls with ⟨host, calls⟩ | ⟨host, e, args, entry, calls⟩
       · rcases calls with ⟨args, dest, writes, n, rfl⟩ | ⟨_, args, status, rfl⟩
-        · refine ⟨on, member, ?_, ?_, ?_, ?_⟩
-          · intros; contradiction
-          · intros; contradiction
-          · intros; contradiction
+        · refine ⟨on, member, by intros; contradiction, by intros; contradiction, by intros; contradiction, ?_,
+            by intros; contradiction⟩
           · intro g args' dest' writes' n' eq g' found'
             injection eq with _ _ waits
             obtain rfl := Option.some.inj (hf.symm.trans found')
             exact call_waits ok found waits
         · exact ⟨on, member, by intros; contradiction, by intros; contradiction, by intros; contradiction,
-            by intros; contradiction⟩
+            by intros; contradiction, by intros; contradiction⟩
       · have at_ := h.entry found host entry
         rcases calls with ⟨_, dests, resume, rfl, _⟩ | ⟨_, dest, n, walk, rfl, _⟩
-        · refine ⟨on, member, ?_, by intros; contradiction, by intros; contradiction, by intros; contradiction⟩
+        · refine ⟨on, member, ?_, by intros; contradiction, by intros; contradiction,
+            by intros; contradiction, by intros; contradiction⟩
           intro e' args' dests' resume' eq
           injection eq with eq
           subst eq
           refine ⟨site.callee, at_, fun waits g found' => ?_⟩
           obtain rfl := Option.some.inj (hf.symm.trans found')
           exact call_waits ok found (waits callee found)
-        · refine ⟨on, member, by intros; contradiction, ?_, by intros; contradiction, by intros; contradiction⟩
+        · refine ⟨on, member, by intros; contradiction, ?_, by intros; contradiction,
+            by intros; contradiction, by intros; contradiction⟩
           intro e' args' dest' n' walk' eq
           injection eq with eq
           subst eq
           exact ⟨site.callee, at_⟩
-    · refine ⟨on, member, by intros; contradiction, by intros; contradiction, ?_, by intros; contradiction⟩
+    · refine ⟨on, member, by intros; contradiction, by intros; contradiction, ?_,
+        by intros; contradiction, by intros; contradiction⟩
       intro e' args' rel' eq
       injection eq with eq
       subst eq
@@ -228,54 +245,55 @@ theorem Laid.goes (h : Laid prog c r env) {f : Frame P} {fn : String} {ctl : Con
 theorem Laid.move (h : Laid prog c r env) {fs gs : List (Frame P)} {md md' : Mode P} (move : Move c fs md gs md')
     (old : Chained prog r md fs) : Chained prog r md' gs := by
   cases move with
-  | still next host =>
+  | still next host head =>
     cases fs with
-    | nil => trivial
+    | nil => exact head.trans old
     | cons f fs =>
-      obtain ⟨fn, at_, on, waits, rest⟩ := old
-      exact ⟨fn, at_, fun n e => on n (next ▸ e), fun e => waits (host ▸ e), rest⟩
+      obtain ⟨fn, at_, on, waits, guard, rest⟩ := old
+      exact ⟨fn, at_, fun n e => on n (next ▸ e), fun e => waits (host ▸ e), fun h e => guard h (head ▸ e), rest⟩
   | leave next =>
-    obtain ⟨fn, _, on, _, rest⟩ := old
-    exact ⟨fn, on _ next, fun _ e => (by cases e), fun e => (by cases e), rest⟩
-  | leaveNone => trivial
+    obtain ⟨fn, _, on, _, _, rest⟩ := old
+    exact chained_run (on _ next) rest
+  | leaveNone => rfl
   | next ends mem =>
-    obtain ⟨fn, at_, _, _, rest⟩ := old
-    exact ⟨fn, (h.goes at_ ends).on _ mem, fun _ e => (by cases e), fun e => (by cases e), rest⟩
-  | enter ends mem next host =>
-    obtain ⟨fn, at_, _, _, rest⟩ := old
+    obtain ⟨fn, at_, _, _, _, rest⟩ := old
+    exact chained_run ((h.goes at_ ends).on _ mem) rest
+  | enter ends mem next host head =>
+    obtain ⟨fn, at_, _, _, _, rest⟩ := old
     have goes := h.goes at_ ends
-    refine ⟨fn, at_, fun n e => ?_, fun e => ?_, rest⟩
+    refine ⟨fn, at_, fun n e => ?_, fun e => ?_, fun a e => ?_, rest⟩
     · obtain rfl := Option.some.inj (next.symm.trans e)
       exact goes.on _ mem
     · obtain ⟨g, args, dest, writes, n, eq⟩ := host e
       exact goes.host _ _ _ _ _ eq
+    · obtain ⟨o, n, eq⟩ := head a e
+      exact goes.guard _ _ _ eq
   | call ends =>
-    obtain ⟨fn, at_, _, _, rest⟩ := old
+    obtain ⟨fn, at_, _, _, _, rest⟩ := old
     have goes := h.goes at_ ends
     obtain ⟨gn, entry, waits⟩ := goes.call _ _ _ _ rfl
-    exact ⟨gn, entry, fun _ e => (by cases e), fun e => (by cases e), fn, goes.on _ (List.mem_singleton.mpr rfl),
-      waits, rest⟩
+    exact chained_run entry ⟨fn, goes.on _ (List.mem_singleton.mpr rfl), waits, rest⟩
   | inOrder ends points =>
-    obtain ⟨fn, at_, _, _, rest⟩ := old
+    obtain ⟨fn, at_, _, _, _, rest⟩ := old
     have goes := h.goes at_ ends
     exact below_run (fn := fn) (below_members (fun g hg => goes.member _ (points g hg).1)
       ⟨fn, goes.on _ (List.mem_singleton.mpr rfl), id, rest⟩)
   | ret ends =>
-    obtain ⟨fn, _, _, _, rest⟩ := old
+    obtain ⟨fn, _, _, _, _, rest⟩ := old
     exact below_run rest
   | tail ends =>
-    obtain ⟨fn, at_, _, _, rest⟩ := old
-    exact ⟨fn, (h.goes at_ ends).tail _ _ _ rfl, fun _ e => (by cases e), fun e => (by cases e), rest⟩
+    obtain ⟨fn, at_, _, _, _, rest⟩ := old
+    exact chained_run ((h.goes at_ ends).tail _ _ _ rfl) rest
 
 theorem Laid.born (h : Laid prog c r env) {fs : List (Frame P)} {md : Mode P} {y : Strand P}
     (born : Born c fs y) (old : Chained prog r md fs) : Chained prog r y.mode y.frames := by
   obtain ⟨mode, f, rest, g, rfl, frames, _, how⟩ := born
-  obtain ⟨fn, at_, _, _, _⟩ := old
+  obtain ⟨fn, at_, _⟩ := old
   rw [mode, frames]
   rcases how with ⟨e, args, dest, next, walk, ends, rfl, _⟩ | ⟨members, cells, next, ends, mem, _⟩
   · obtain ⟨gn, entry⟩ := (h.goes at_ ends).start _ _ _ _ _ rfl
-    exact ⟨gn, entry, fun _ e => (by cases e), fun e => (by cases e), trivial⟩
-  · exact ⟨fn, (h.goes at_ ends).member _ mem, fun _ e => (by cases e), fun e => (by cases e), trivial⟩
+    exact chained_run entry trivial
+  · exact chained_run ((h.goes at_ ends).member _ mem) trivial
 
 /-- In every execution of an accepted program's code, each strand's frames
 are at points of functions, each waiting where the one above it does, and a
@@ -286,7 +304,7 @@ theorem Laid.chained (h : Laid prog c r env) {m : Machine P} (reach : Reaches c 
   · intro st mem
     obtain rfl := List.mem_singleton.mp mem
     obtain ⟨fn, f, b, hf, hb, _, site⟩ := h.structural.1
-    exact ⟨fn, .node hf hb site (entry_reachable b), fun _ e => (by cases e), fun e => (by cases e), trivial⟩
+    exact chained_run (.node hf hb site (entry_reachable b)) trivial
   · intro m n src _ old step y mem
     rcases step_moves step y mem with same | ⟨x, hx, ⟨move, _⟩ | born⟩
     · exact old y same
