@@ -78,6 +78,7 @@ theorem root_occ : ∀ {t : Term} {y : String}, t.root? = some y → y ∈ Frame
   | .index t _, _, h => List.mem_append_left _ (root_occ (t := t) h)
   | .measure t _, _, h => root_occ (t := t) h
   | .lit .., _, h => by simp [Term.root?] at h
+  | .flt .., _, h => by simp [Term.root?] at h
   | .row .., _, h => by simp [Term.root?] at h
   | .add .., _, h => by simp [Term.root?] at h
   | .sub .., _, h => by simp [Term.root?] at h

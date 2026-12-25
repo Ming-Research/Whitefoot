@@ -293,7 +293,8 @@ def probeProblems (cases : List Overlay.Case) (pr : Fixtures.Probe) : IO (List S
     | some p =>
       match p.main with
       | .bundle [f] =>
-        unless f.1 == [] && f.2 == s!"{pr.id}.wf" && o.source == s!"tests/conformance/cases/{f.2}" do
+        unless f.1 == [] && f.2 == s!"{pr.id}.wf" &&
+            (o.source == s!"tests/conformance/cases/{f.2}" || o.source == s!"tests/conformance/next/cases/{f.2}") do
           ps := ps ++ [s!"{pr.id}: the transcribed bundle {fileKey f} is not the case's {o.source}"]
       | .bundle _ => ps := ps ++ [s!"{pr.id}: a transcribed bundle of several records"]
       | .graph _ =>

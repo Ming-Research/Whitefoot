@@ -137,6 +137,7 @@ root of a read it makes. -/
 theorem uses_root (bs : List Binder) : ∀ (t w : Term) (x : String), x ∈ Frames.occ t →
     (bs.any fun b => b.var == x) = false → ∃ u ∈ Term.usesIn bs w t, u.root = x
   | .lit .., _, _, h, _ => nomatch h
+  | .flt .., _, _, h, _ => nomatch h
   | .name y, w, x, h, hb => by
     have hy : x = y := List.mem_singleton.1 h
     subst hy
@@ -271,6 +272,7 @@ theorem positionsKept_congr {t : State σ} (hn : t.names = st.names) (hr : t.roo
         (!u.keepPosition σ d req i || (i.readUses u.scope).all fun dep => DepKept st d dep))
     rw [ih, funext hd]
   | .lit .. => rfl
+  | .flt .. => rfl
   | .name _ => rfl
   | .entry _ => rfl
   | .deref _ => rfl
@@ -524,6 +526,7 @@ theorem outer_steps (hl : StateLaws σ) (hw : st.WellFormed = true) (D : FrameOf
           cases h4
           exact .index z .nil
   | .lit .., _ => .lost
+  | .flt .., _ => .lost
   | .name _, _ => .lost
   | .entry _, _ => .lost
   | .row .., _ => .lost

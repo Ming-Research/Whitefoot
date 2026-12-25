@@ -259,7 +259,7 @@ def statedBy (st : State σ) : Nat → String → Rel
         else .isV (.name c) false "True"
     | _ => .isV (.name c) false "True"
 
--- spec STATE-2 ae6cf9d0f467785a
+-- spec STATE-2 7dca3751925befcc
 /-- A branch's condition, on the edge it takes: on the edge its value
 selects as true, the relation that value states, and on the other edge
 that relation's negation. -/
@@ -354,6 +354,7 @@ the referent's value. The term is in the form formation gives it, with the
 entry former at the root of each read. -/
 def Term.toValues (m : ReadMap) (bound : List String) : Term → Term
   | .lit b s z => .lit b s z
+  | .flt b p => .flt b p
   | .name x => if bound.contains x then .name x else ((m.name x).map Term.name).getD (.name x)
   | .deref (.name x) => ((m.deref x).map Term.name).getD (.deref (.name x))
   | .deref (.entry (.name x)) => ((m.entryDeref x).map Term.name).getD (.deref (.entry (.name x)))
@@ -398,6 +399,7 @@ mutual
 /-- Follow a normalized spine once. An index is itself a new expression. -/
 def Term.usesIn (bs : List Binder) (whole : Term) : Term → List ReadUse
   | .lit .. => []
+  | .flt .. => []
   | .name x =>
     if bs.any (·.var == x) then [] else [⟨bs, x, whole, none⟩]
   | .deref (.name x) => [⟨bs, x, whole, some false⟩]
@@ -472,7 +474,7 @@ def Stated.toValues (m : ReadMap) (s : Stated) (avoid : List String := []) : Sta
 mutual
 /-- A retained value expression never follows a reference into a live store. -/
 def Term.stable : Term → Bool
-  | .lit .. | .name _ => true
+  | .lit .. | .flt .. | .name _ => true
   | .deref _ => false
   | .entry t | .field t _ | .payload t _ _ | .measure t _ => t.stable
   | .index a b | .add a b | .sub a b | .mul a b => a.stable && b.stable

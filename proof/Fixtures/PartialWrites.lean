@@ -184,9 +184,10 @@ def once : String :=
   "fn main() -> status: std::process::ExitStatus pure {\n  let built = box_slots_new::<u8>(capacity: 4_u64);\n" ++
     "  place_back(window: &built.inner, value: 3_u8);\n  return std::process::exit_status(code: 0_u8);\n}\n"
 
-/-- The elements and the length of the window in `built`. -/
+/-- The length and the elements of the window in `built`, in the order of
+`place_back`'s effect row. -/
 def filled : List ChangedPlace :=
-  [{ path := [.field "inner", .index "*"] }, { path := [.field "inner"], word := some "len" }]
+  [{ path := [.field "inner"], word := some "len" }, { path := [.field "inner", .index "*"] }]
 
 #eval show IO Unit from do
   let heapRun ← IO.FS.readFile "../tests/programs/heap_run.wf"
@@ -233,7 +234,7 @@ def content (places : List ChangedPlace) (before own : Option Owned) : Option Ow
 
 def inner (sel : SRowSelection) : List ChangedPlace :=
   (RowRegion.changed [.field "inner"] { path := [], selection := sel }).toList
-def placed : List ChangedPlace := inner (.window "next") ++ inner (.measure "len")
+def placed : List ChangedPlace := inner (.measure "len") ++ inner (.window "next")
 
 def before : Owned := two (some (win [7, 8] 4)) 5
 def wordOf (o : Option Owned) (q : Path) : Option Int :=
