@@ -1491,7 +1491,7 @@ theorem RowDone.updateWrite (d : RowDone C P Ty) {p : RPlace Ty}
     rcases RowOwners.pending_shape acts.2 (q := dest) (by rw [pending]; exact List.mem_singleton_self _) with
       ⟨e, y, last', result, _⟩ | ⟨p', f, args, ws', last', _, hit⟩
     · obtain rfl := Option.some.inj (last.symm.trans last')
-      rcases result with ⟨_, _, _, eq⟩ | ⟨_, _, eq⟩ | ⟨_, eq⟩ | eq <;> cases eq
+      rcases result with ⟨_, _, _, eq⟩ | ⟨_, _, eq⟩ | ⟨_, eq⟩ | eq | ⟨_, eq⟩ <;> cases eq
     · cases Option.some.inj (last.symm.trans last')
       exact List.any_eq_true.mp hit
   have stored := (Bool.and_eq_true_iff.mp both).2
