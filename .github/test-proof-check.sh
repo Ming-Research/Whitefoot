@@ -1132,10 +1132,10 @@ start_case expect_start 'a change and other unfinished modules are both counted'
 # Base and its importers were not finished: the key names Base alone, and the
 # cost is that of all of them and of Solo, 10 + 26 + 30 + 5 s.
 make_partial Base Left Right
-[[ $partial_key =~ -partial-[0-9]+-[0-9a-f]{8}$ ]] || fail "the key of an unfinished import chain does not name one root: $partial_key"
+[[ $partial_key =~ -partial-[0-9]+-[0-9a-f]{8}$ ]] || start_case fail "the key of an unfinished import chain does not name one root: $partial_key"
 start_case expect_start "a root's importers are counted" fast "none formal:main1 $partial_name"
 grep -qF 'partial-' "$work/start.txt" && grep -qE ': 4 modules changed or import a change, 71 s of work$' "$work/start.txt" \
-    || fail "the cost of an unfinished import chain: $(cat "$work/start.txt")"
+    || start_case fail "the cost of an unfinished import chain: $(cat "$work/start.txt")"
 # A key with no roots, as older builds have, takes the larger of the two.
 entries fast:merge:30 formal:main1
 start_case expect_start 'a failed build with no roots takes the larger cost' fast 'none fast:merge-partial-30 formal:main1'
@@ -1191,9 +1191,9 @@ expect_keep() {
 }
 mkdir -p proof/.lake/build/bin && : > proof/.lake/build/bin/runs
 start_case expect_keep 'a build that is not kept' fast none formal:main1 0 narrow - -
-[ -e proof/.lake/build/bin/runs ] || fail 'a build that is not kept lost its executables'
+[ -e proof/.lake/build/bin/runs ] || start_case fail 'a build that is not kept lost its executables'
 start_case expect_keep 'a passed formal build' formal none formal:main1 0 narrow - formal:head
-[ ! -e proof/.lake/build/bin ] || fail 'a kept build holds its executables'
+[ ! -e proof/.lake/build/bin ] || start_case fail 'a kept build holds its executables'
 rm -rf proof/.lake
 start_case expect_keep 'a failed formal build' formal none formal:main1 1 wide 9 -
 start_case expect_keep 'a formal build of kept sources' formal full - 0 narrow - -
@@ -1226,7 +1226,7 @@ echo "$seconds" > logs/unfinished
 echo "$roots" > logs/unfinished-roots
 GITHUB_OUTPUT=$many/output perl "$sources" keep logs Linux-cfg fast none '' > keep.txt || fail "keeping many roots: $(cat keep.txt)"
 many_key=$(sed -n '/^key<</{n;p;}' output)
-[[ $count = 60 && $many_key =~ -partial-60$ ]] || fail "a build with 60 unfinished roots was kept as $many_key"
+[[ $count = 60 && $many_key =~ -partial-60$ ]] || start_case fail "a build with 60 unfinished roots was kept as $many_key"
 
 # What a kept fast build supersedes (.github/proof-sources.pl supersede).
 #
@@ -1302,8 +1302,8 @@ entries fast:b1 fast:d2
 start_case expect_supersede "sources another work's commit has too" d2 d2 ''
 entries fast:a1 fast:a3
 FAKE_GH_DELETE_STATUS=1 start_case expect_supersede 'a deletion that fails' a3 a3 ''
-grep -q 'could not be deleted' "$work/supersede.txt" || fail "a failed deletion was not said: $(cat "$work/supersede.txt")"
-[ "$start_failures" -eq 0 ] || fail "$start_failures cases of the choice of a kept build failed"
+grep -q 'could not be deleted' "$work/supersede.txt" || start_case fail "a failed deletion was not said: $(cat "$work/supersede.txt")"
+[ "$start_failures" -eq 0 ] || fail "$start_failures cases of the choice and keeping of kept builds failed"
 cd "$work/checkout"
 
 # The memory limit of each stage. Where the host can give it (Linux with

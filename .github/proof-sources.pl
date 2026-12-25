@@ -20,8 +20,9 @@
 #                       START (seconds since 1970), writes the record with only
 #                       the modules that build finished or did not have to make.
 #                       A module left out counts as changed when the directory is
-#                       restored. Prints how many it left out and the seconds
-#                       they last took. Lake writes a module's trace once the
+#                       restored. Prints how many it left out, the seconds they
+#                       last took and their roots: of the modules left out that
+#                       import none left out, a hash of each path, joined by dots. Lake writes a module's trace once the
 #                       module has passed, so the files' times decide, not the
 #                       build's messages.
 #   select CONFIG USE   Chooses the entries of the repository's cache to start
@@ -32,7 +33,17 @@
 #                       After the check, writes `passed` and the `key` to save
 #                       the directory under, which is empty where it is not to be
 #                       kept. LOGS is the check's log directory and MATCHED the
-#                       restored entry's key.
+#                       restored entry's key. A directory to be kept loses
+#                       `build/bin`: Lake links the executables again in seconds,
+#                       and they were a sixth of an entry.
+#   supersede KEY COMMIT
+#                       After fast.yml saved KEY from a check of COMMIT, deletes
+#                       the fast entries of this ref that it supersedes: those of
+#                       sources that only commits of COMMIT's work have, among its
+#                       commits off main. The work is the commit's `Work:` trailer,
+#                       and a commit without one supersedes nothing. A passed build
+#                       of COMMIT's own sources stays. A failure to read or delete
+#                       is said and is no failure of the check.
 #
 # CONFIG is the runner's system and the hash of the toolchain and the lakefile.
 # USE is `formal` or `fast`. An entry is named by the Git tree of `proof/`:
@@ -40,15 +51,20 @@
 #   proof-lake-v2-CONFIG-TREE                  a passed build of proof.yml, the
 #                                              only entries a formal check reads
 #   fast-proof-v3-CONFIG-TREE                  a passed build of fast.yml
-#   fast-proof-v3-CONFIG-TREE-partial-SECONDS  a failed one, with the seconds
-#                                              its unfinished modules last took
+#   fast-proof-v3-CONFIG-TREE-partial-SECONDS-ROOTS
+#                                              a failed one, with the seconds its
+#                                              unfinished modules last took and
+#                                              their roots, which are left out
+#                                              where the key would pass GitHub's
+#                                              512 characters
 #
 # A start is an entry whose sources are those of the checked commit or of a
 # commit in its history. Where there is none, it is a proof.yml entry of a
 # commit in main's history. So a check never starts from another work's
 # unmerged sources. Of these, the one with the least work left comes first: the
-# times of the modules that changed since, and of all that import them, plus a
-# failed build's unfinished seconds. Where the entries cannot be listed, the
+# times of the modules that changed since or that a failed build did not finish,
+# and of all that import them, each counted once. For a key without roots it is
+# the larger of the changed modules' times and the unfinished seconds. Where the entries cannot be listed, the
 # keys asked for are that of the checked sources and those of main's newest
 # sources. The decision is lean-builds-start-from-the-closest-history in
 # design/decisions/development/verification.md.
@@ -57,16 +73,17 @@ use warnings;
 use Digest::SHA;
 use Encode qw(decode_utf8 encode_utf8);
 use File::Find;
+use File::Path qw(remove_tree);
 use List::Util qw(max sum0);
 use Time::HiRes ();
 
 my $record = 'proof/.lake/whitefoot-sources';
 my $times = 'proof/whitefoot-times';
-my %arguments = (record => 0, classify => 1, cold => 1, partial => 2, select => 2, keep => 5);
+my %arguments = (record => 0, classify => 1, cold => 1, partial => 2, select => 2, keep => 5, supersede => 2);
 my $mode = shift @ARGV // '';
 defined $arguments{$mode} && @ARGV == $arguments{$mode}
     or die "usage: proof-sources.pl record | classify PLAN | cold PLAN | partial START PLAN"
-        . " | select CONFIG USE | keep LOGS CONFIG USE KEPT MATCHED\n";
+        . " | select CONFIG USE | keep LOGS CONFIG USE KEPT MATCHED | supersede KEY COMMIT\n";
 
 my %sha;
 sub read_sources {
@@ -341,14 +358,25 @@ sub partial {
         }
     }
     write_record(@done);
-    printf "%d %.0f\n", scalar @unfinished, sum0(map { $planned{$_} // 1000 } @unfinished) / 1000;
+    # A module that imports an unfinished one is unfinished too, so the roots
+    # give the whole set back.
+    read_imports();
+    my %left = map { $_ => 1 } @unfinished;
+    my @roots = grep { !grep { $left{$_} } keys %{ $imports{$_} // {} } } @unfinished;
+    printf "%d %.0f %s\n", scalar @unfinished, sum0(map { $planned{$_} // 1000 } @unfinished) / 1000,
+        @roots ? join('.', sort map { module_hash($_) } @roots) : '-';
+}
+
+sub module_hash {
+    my ($name) = @_;
+    return substr(Digest::SHA::sha1_hex($name), 0, 8);
 }
 
 # The entries a check of this use may read, each with its key's parts.
 sub parse_key {
     my ($key, $config, $use) = @_;
-    $key =~ /\A(proof-lake-v2|fast-proof-v3)-\Q$config\E-([0-9a-f]{40,64})(?:-partial-([0-9]+))?\z/ or return;
-    my %entry = (key => $key, space => $1, tree => $2, unfinished => $3);
+    $key =~ /\A(proof-lake-v2|fast-proof-v3)-\Q$config\E-([0-9a-f]{40,64})(?:-partial-([0-9]+)(?:-([0-9a-f]{8}(?:\.[0-9a-f]{8})*))?)?\z/ or return;
+    my %entry = (key => $key, space => $1, tree => $2, unfinished => $3, roots => $4);
     return if $entry{space} eq 'proof-lake-v2' ? defined $entry{unfinished} : $use ne 'fast';
     return \%entry;
 }
@@ -371,6 +399,7 @@ sub list_entries {
                 # A run can restore only its own ref's entries and main's.
                 next unless $listed->{ref} eq 'refs/heads/main' || $listed->{ref} eq $ENV{GITHUB_REF};
                 my $entry = parse_key($listed->{key}, $config, $use) or next;
+                @$entry{qw(id ref)} = @$listed{qw(id ref)};
                 $entries{ $entry->{key} } = $entry;
             }
         }
@@ -470,14 +499,22 @@ sub choose {
             read_imports();
             my %weight = weights(kept_intervals());
             my %changed;
+            my %named = map { module_hash($_) => $_ } keys %sha;
             for my $start (@starts) {
                 my $rebuilt = $changed{ $start->{tree} } //= do {
                     my %set = with_importers(grep { exists $sha{$_} }
                         $start->{tree} eq $tree ? () : changed_files($start->{tree}, $tree));
                     \%set;
                 };
+                if (defined $start->{roots}) {
+                    my @roots = grep { exists $named{$_} } split /\./, $start->{roots};
+                    my %both = (%$rebuilt, with_importers(@named{@roots}));
+                    $rebuilt = \%both;
+                }
                 $start->{modules} = keys %$rebuilt;
-                $start->{cost} = sum0(@weight{ keys %$rebuilt }) + 1000 * ($start->{unfinished} // 0);
+                $start->{cost} = sum0(@weight{ keys %$rebuilt });
+                $start->{cost} = max($start->{cost}, 1000 * $start->{unfinished})
+                    if defined $start->{unfinished} && !defined $start->{roots};
             }
             @starts = sort { $a->{cost} <=> $b->{cost} || defined $a->{unfinished} <=> defined $b->{unfinished}
                 || $place->{ $a->{tree} } <=> $place->{ $b->{tree} } || $b->{key} cmp $a->{key} } @starts;
@@ -532,9 +569,71 @@ sub keep {
         $why = 'the build failed and left no record of what it finished';
     } else {
         $key = "fast-proof-v3-$config-$tree-partial-$unfinished";
+        # A driver older than the roots leaves no such file.
+        my $roots = $read->('unfinished-roots') // '';
+        chomp $roots;
+        $key .= "-$roots"
+            if $roots =~ /\A[0-9a-f]{8}(?:\.[0-9a-f]{8})*\z/ && length("$key-$roots") <= 512;
     }
+    remove_tree('proof/.lake/build/bin') if $key ne '';
     print $key eq '' ? "The build directory is not kept: $why.\n" : "The build directory is kept as $key.\n";
     write_outputs(key => $key, passed => $passed ? 'true' : 'false');
+}
+
+# The `proof/` trees that only commits of the work of COMMIT have, among its
+# commits off main, and that no commit of main has.
+sub superseded_trees {
+    my ($revision) = @_;
+    my ($shallow) = git_lines('rev-parse', '--is-shallow-repository');
+    die "the history is shallow\n" if $shallow ne 'false';
+    my $main = 'refs/remotes/origin/main';
+    my ($work) = git_lines('log', '-1', '--format=%(trailers:key=Work,valueonly,separator=%x2C)', $revision, '--');
+    return (undef, "$revision has no Work trailer") if !$work;
+    # The work of each commit off main, empty where its message names none.
+    my %work = map { (split /\t/, $_, 2) }
+        git_lines('log', '--format=%H%x09%(trailers:key=Work,valueonly,separator=%x2C)', "$main..$revision", '--');
+    my @commits = keys %work;
+    my %owners;
+    if (@commits) {
+        open my $out, '-|', 'sh', '-c',
+            'printf "%s:proof %s\\n" "$@" | git cat-file --batch-check="%(objectname) %(rest)"', 'sh',
+            map { ($_, $_) } @commits or die "start git: $!\n";
+        while (my $line = <$out>) {
+            $line =~ /\A([0-9a-f]{40,64}) ([0-9a-f]{40,64})\n\z/ or next;
+            $owners{$1}{ $work{$2} } = 1;
+        }
+        close $out or die "the history of $revision could not be read\n";
+    }
+    my (undef, $in_main) = history($main);
+    return ({ map { $_ => 1 } grep { !$in_main->{$_} && join("\n", keys %{ $owners{$_} }) eq $work } keys %owners });
+}
+
+sub supersede {
+    my ($kept_key, $revision) = @_;
+    my ($config) = $kept_key =~ /\Afast-proof-v3-(.+?)-[0-9a-f]{40,64}(?:-partial-.*)?\z/
+        or die "not the key of a fast build: $kept_key\n";
+    my $kept = parse_key($kept_key, $config, 'fast') or die "not the key of a fast build: $kept_key\n";
+    my ($trees, $why) = superseded_trees($revision);
+    if (!$trees) {
+        print "No kept build is deleted: $why.\n";
+        return;
+    }
+    my ($entries, $failure) = list_entries($config, 'fast');
+    if (defined $failure) {
+        print "No kept build is deleted: they could not be listed: $failure.\n";
+        return;
+    }
+    my ($head) = git_lines('rev-parse', "$revision:proof");
+    for my $entry (sort { $a->{key} cmp $b->{key} } @$entries) {
+        next if $entry->{space} ne 'fast-proof-v3' || $entry->{ref} ne $ENV{GITHUB_REF};
+        next if $entry->{key} eq $kept_key || !$trees->{ $entry->{tree} };
+        # Two checks of the same sources may finish in either order: a passed
+        # build of them is superseded by none.
+        next if $entry->{tree} eq $head && !defined $entry->{unfinished};
+        my $status = system('gh', 'api', '--method', 'DELETE',
+            "repos/$ENV{GITHUB_REPOSITORY}/actions/caches/$entry->{id}");
+        print $status == 0 ? "Deleted $entry->{key}.\n" : "$entry->{key} could not be deleted.\n";
+    }
 }
 
 if ($mode eq 'record') {
@@ -548,6 +647,9 @@ if ($mode eq 'record') {
     partial(@ARGV);
 } elsif ($mode eq 'select') {
     choose(@ARGV);
+} elsif ($mode eq 'supersede') {
+    # Nothing here is a failure of the check whose build was kept.
+    eval { supersede(@ARGV); 1 } or print "No more kept builds are deleted: $@";
 } else {
     keep(@ARGV);
 }

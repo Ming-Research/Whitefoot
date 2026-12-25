@@ -106,7 +106,8 @@
 # record `proof/.lake/whitefoot-sources` that the build which made the
 # directory left in it: one line `SHA1 PATH` for every module file. After a
 # build stage that failed it leaves out the modules that build had to make and
-# did not finish, and LOGDIR/unfinished holds the seconds they last took, so
+# did not finish, LOGDIR/unfinished holds the seconds they last took and
+# LOGDIR/unfinished-roots hashes of those that import none of the others, so
 # that the fast workflow can keep a failed build too. A module the record leaves
 # out counts as changed, and Lake checks its proof again. The
 # modules to rebuild, k of the n module files, are those whose source differs
@@ -149,7 +150,7 @@ here=$(cd -- "$(dirname -- "$0")" && pwd)
 logs=${1:-$(mktemp -d "${TMPDIR:-/tmp}/proof-check.XXXXXX")}
 mkdir -p "$logs"
 : > "$logs/stages"
-rm -f "$logs/memory" "$logs/unfinished"
+rm -f "$logs/memory" "$logs/unfinished" "$logs/unfinished-roots"
 cpuinfo=${WHITEFOOT_CPUINFO:-/proc/cpuinfo}
 [ -r "$cpuinfo" ] && grep -m 1 'model name' "$cpuinfo"
 
@@ -325,8 +326,10 @@ for stage in "${stages[@]}"; do
         else
             rm -f proof/.lake/whitefoot-sources proof/whitefoot-times
             if unfinished=$(perl "$sources" partial "$build_start" "$logs/plan"); then
-                echo "${unfinished#* }" > "$logs/unfinished"
-                echo "proof-check: the build did not finish ${unfinished% *} modules (${unfinished#* } s at their last times); the record of the kept sources leaves them out"
+                read -r unfinished_count unfinished_seconds unfinished_roots <<< "$unfinished"
+                echo "$unfinished_seconds" > "$logs/unfinished"
+                echo "${unfinished_roots:--}" > "$logs/unfinished-roots"
+                echo "proof-check: the build did not finish $unfinished_count modules ($unfinished_seconds s at their last times); the record of the kept sources leaves them out"
             else
                 echo "proof-check: writing the record of what the build finished failed" >&2
             fi

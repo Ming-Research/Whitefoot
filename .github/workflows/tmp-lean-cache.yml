@@ -11,3 +11,55 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: perl .github/run-check.pl test-proof-check bash .github/test-proof-check.sh
+  # The deletion against GitHub's real cache, as fast.yml's job `supersede` runs it.
+  delete:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Make two commits of one work
+        id: commits
+        run: |
+          export GIT_INDEX_FILE=$RUNNER_TEMP/index GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid \
+            GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+          parent=$(git rev-parse HEAD)
+          git read-tree HEAD
+          for n in 1 2; do
+            blob=$(echo "-- $GITHUB_RUN_ID $n" | git hash-object -w --stdin)
+            git update-index --add --cacheinfo "100644,$blob,proof/Tmp2053.lean"
+            parent=$(git commit-tree "$(git write-tree)" -p "$parent" -m "t$n" -m 'Work: W-tmp-2053')
+            echo "commit$n=$parent" >> "$GITHUB_OUTPUT"
+            echo "key$n=fast-proof-v3-Linux-tmp2053-$(git rev-parse "$parent:proof")" >> "$GITHUB_OUTPUT"
+          done
+          mkdir tmp-entry && echo x > tmp-entry/x
+      - uses: actions/cache/save@v6
+        with:
+          path: tmp-entry
+          key: ${{ steps.commits.outputs.key1 }}
+      - uses: actions/cache/save@v6
+        with:
+          path: tmp-entry
+          key: ${{ steps.commits.outputs.key2 }}
+      - name: Supersede and list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEPT: ${{ steps.commits.outputs.key2 }}
+          COMMIT: ${{ steps.commits.outputs.commit2 }}
+          OLD: ${{ steps.commits.outputs.key1 }}
+        run: |
+          list() { gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=fast-proof-v3-Linux-tmp2053-&per_page=100" --jq '.actions_caches[].key'; }
+          echo "before:"; list
+          perl .github/proof-sources.pl supersede "$KEPT" "$COMMIT"
+          sleep 5
+          echo "after:"; list | tee after.txt
+          grep -qx "$KEPT" after.txt
+          ! grep -qx "$OLD" after.txt
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=$KEPT"
