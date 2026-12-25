@@ -15,6 +15,15 @@ import Fixtures.Orders
 import Fixtures.CallFragment
 import Fixtures.Calls
 import Fixtures.CallsTesting
+import Fixtures.DispatchValues
+import Fixtures.ExactFit
+import Fixtures.RowPrograms
+import Fixtures.TypedRows
+import Fixtures.FirstCaseTyped
+import Fixtures.EventReadCases
+import Fixtures.EventReads
+import Fixtures.FirstCaseReferences
+import Fixtures.TypeStops
 import Fixtures.Dedup
 import Fixtures.MemberEnds
 import Fixtures.MemberStops
@@ -71,6 +80,7 @@ import Fixtures.Rows
 import Fixtures.RowReleases
 import Fixtures.RowScopesTesting
 import Fixtures.RowsRealized
+import Fixtures.DispatchTyped
 import Fixtures.Invariants
 import Fixtures.CarriedLimit
 import Fixtures.DeclaredInvariants
@@ -263,6 +273,9 @@ import Fixtures.StateJudgmentsTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.DescribeCounterexamples
 import Fixtures.RowActsInstances
+import Fixtures.UnreachedReads
+import Fixtures.HiddenSlots
+import Fixtures.EdgesTaken
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
 import Fixtures.ViewsCases

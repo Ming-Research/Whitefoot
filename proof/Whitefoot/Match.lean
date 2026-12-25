@@ -58,6 +58,12 @@ def insertSortedInt (k : Int) : List Int → List Int
   | [] => [k]
   | x :: rest => if k ≤ x then k :: x :: rest else x :: insertSortedInt k rest
 
+/-- The integers a list of labels names in a range. -/
+def labelsIn (lo hi : Int) (labels : List Label) : List Int :=
+  labels.filterMap fun
+    | .int k => if decide (lo ≤ k) && decide (k ≤ hi) then some k else none
+    | _ => none
+
 -- spec ERR-2 587a2adbc729761c
 -- spec ERR-2 acf2aacb5092969d
 /-- ERR-2's judgment of a match over a scrutinee of type `t`, after
@@ -81,9 +87,7 @@ def err2Check {T : Type} [TypeSys T] (t : T) (arms : List (List Label)) (hasElse
       if hasElse then (if missing.isEmpty then some ⟨.uselessElse⟩ else none)
       else if missing.isEmpty then none else some ⟨.unselectedVariants missing⟩
     | none, some (lo, hi) =>
-      let ints := labels.filterMap fun
-        | .int k => if decide (lo ≤ k) && decide (k ≤ hi) then some k else none
-        | _ => none
+      let ints := labelsIn lo hi labels
       let named : Int := ints.length
       let all : Int := hi - lo + 1
       if hasElse then (if named == all then some ⟨.uselessElse⟩ else none)

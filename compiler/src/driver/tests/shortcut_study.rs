@@ -42,6 +42,7 @@ use crate::semantic::kernel::derive::search::Work;
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
 use crate::semantic::kernel::permission::recording::{GroupRecord, Key, Recording as Permissions};
 use crate::semantic::kernel::permission::{Exclusion, PairPermission, Permissions as NewPermissions, Verdict, report};
+use crate::semantic::kernel::redundancy::{self, Posed};
 use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::sources::obligations;
 use crate::semantic::kernel::sources::{self, Answer, Context, ExitAnswer, Names, Slot, Sources, Unsupported, Vacuity};
@@ -185,7 +186,7 @@ pub(super) fn answers_of(slot: &Slot) -> Vec<&Answer> {
             })
             .collect(),
         Slot::Inputs(inputs) => inputs.iter().map(|(_, answer)| answer).collect(),
-        Slot::Unanswered | Slot::Other | Slot::Certified | Slot::Unowed => Vec::new(),
+        Slot::Unanswered | Slot::Condition(_) | Slot::Certified | Slot::Unowed => Vec::new(),
     }
 }
 
@@ -622,8 +623,9 @@ fn why_open(answer: &Answer) -> Option<String> {
 
 /// Each record the active checker discharged that the new one does not prove,
 /// with why, and the records the new one leaves unanswered counted by kind and
-/// reason. A certificate's step bounds are answered by the certificate, and
-/// are counted apart.
+/// reason, and each condition the new one decides with what the active one
+/// says of it [OP-5]. A certificate's step bounds are answered by the
+/// certificate, and are counted apart.
 fn gaps_of(records: &[StateRecord]) -> Named {
     let mut named = Named::default();
     for record in records {
@@ -631,6 +633,12 @@ fn gaps_of(records: &[StateRecord]) -> Named {
             continue;
         };
         let stops = judged.sources.unanswered.iter().map(|(index, why)| (*index as usize, why)).collect::<BTreeMap<_, _>>();
+        for certified in &judged.sources.certificates {
+            if matches!(redundancy::certificate(&certified.node, &certified.verdict), Posed::Judged(Some(_))) {
+                named.count("certificates the new checker calls redundant".to_owned());
+                named.lines.push(format!("redundant certificate\t{}\t{}", record.function, certified.name));
+            }
+        }
         for (index, slot) in judged.sources.answers.iter().enumerate() {
             let kind = format!("{:?}", judged.kinds[index]);
             if let Some(why) = stops.get(&index) {
@@ -643,7 +651,30 @@ fn gaps_of(records: &[StateRecord]) -> Named {
                 named.count(format!("answered by its certificate {kind}"));
                 continue;
             }
-            if active.discharged.get(index) != Some(&Some(true)) {
+            let discharged = active.discharged.get(index).copied().flatten();
+            if let Slot::Condition(Some(decided)) = slot {
+                let active = match discharged {
+                    Some(true) => "admits",
+                    Some(false) => "rejects",
+                    None => "gives no answer",
+                };
+                named.count(format!("conditions the new checker decides and the active checker {active}"));
+                named.lines.push(format!(
+                    "decided {}, the active checker {active}\t{}\t{:?}\t{}\t{}",
+                    decided.truth,
+                    record.function,
+                    judged.sources.keys[index],
+                    decided.condition.split_whitespace().collect::<Vec<_>>().join(" "),
+                    decided.facts.join("; ")
+                ));
+                continue;
+            }
+            if matches!(slot, Slot::Condition(None)) && discharged == Some(false) {
+                named.count("conditions the new checker admits and the active checker rejects".to_owned());
+                named.lines.push(format!("admitted, the active checker rejects\t{}\t{:?}", record.function, judged.sources.keys[index]));
+                continue;
+            }
+            if discharged != Some(true) {
                 continue;
             }
             let open = answers_of(slot).into_iter().filter_map(why_open).collect::<Vec<_>>();
@@ -832,6 +863,7 @@ fn judged_records(source: &str) -> Vec<StateRecord> {
         let judged = sources::judged(function, form, inputs, Shortcuts::On, Vacuity::Asked)
             .map(|(sources, _)| JudgedSources::of(function, sources, Vec::new()));
         visited.lock().unwrap_or_else(PoisonError::into_inner).push(StateRecord {
+            id: function.id,
             function: function.name.clone(),
             outcome: Ok(()),
             derivation: Err(StateFailure("not exercised".to_owned())),

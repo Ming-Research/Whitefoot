@@ -17,7 +17,7 @@ puts one conclusion of a statement to the machine.
 
 `lake exe runs` checks each case's record, its kind and the rule the model
 gives, against its case in the overlay `check-spec-next.py --overlay` writes
-(`Runs.lean`); the `#guard`s here check that the model gives each case the
+(`RunChecks/Ownership.lean`); the `#guard`s here check that the model gives each case the
 verdict its record states, that the header summaries of each case's bodies
 settle, and that the lowered code of each runs as the record says.
 -/
@@ -150,7 +150,7 @@ def branchesDisagree : Case where
       locals := [("c", "Slots<u8>", .own), ("flag", "u64", .own), ("taken", "u64", .own),
         ("cond", "bool", .own)],
       nodes := [
-        nd [.init "c" (.leaf (lit (full [u 0, u 0, u 0, u 0])))] [1],
+        nd [.init "c" (.leaf (lit (full (List.replicate 4 (.int 8 false 0)))))] [1],
         nd [.init "flag" (.leaf (lit (u 1)))] [2],
         nd [.init "taken" (.leaf (lit (u 0)))] [3],
         nd [.init "cond" (.leaf (lit (bool true)))] [4],
@@ -192,7 +192,7 @@ def partiallyConsumed : Case where
     locals := [("run", "Slots<u8>", .own), ("tickets", "Slots<Ticket>", .own), ("chunk", "Chunk", .own),
       ("page", "Slots<u8>", .own)],
     nodes := [
-      nd [.init "run" (.leaf (lit (full [u 0, u 0, u 0, u 0])))] [1],
+      nd [.init "run" (.leaf (lit (full (List.replicate 4 (.int 8 false 0)))))] [1],
       nd [.init "tickets" (.leaf (lit (empty 2)))] [2],
       nd [.init "chunk" (.agg false 0 [mv (B "run"), mv (B "tickets")])] [3],
       nd [.init "page" (.leaf (mv (at_ "chunk" [.field 0]))), .scopeExit []] [4],
@@ -355,13 +355,13 @@ def loopRestores : Case where
       locals := [("c", "Slots<u8>", .own), ("i", "u64", .own), ("more", "bool", .own),
         ("taken", "u64", .own), ("values", "Array<u8>", .own)],
       nodes := [
-        nd [.init "c" (.leaf (lit (full [u 0, u 0, u 0, u 0])))] [1],
+        nd [.init "c" (.leaf (lit (full (List.replicate 4 (.int 8 false 0)))))] [1],
         nd [.init "i" (.leaf (lit (u 0)))] [2],
         nd [.init "more" (.leaf (lit (bool true)))] [3],
         nd [.branch (B "more")] [4, 8] none (some "i"),
         nd [.call 1 [.own (mv (B "c"))] [] (some "taken") false] [5],
-        nd [.init "values" (.leaf (lit (full [u 0, u 0, u 0, u 0])))] [6],
-        nd [.assign (B "c") (.leaf (lit (full [u 0, u 0, u 0, u 0])))] [7],
+        nd [.init "values" (.leaf (lit (full (List.replicate 4 (.int 8 false 0)))))] [6],
+        nd [.assign (B "c") (.leaf (lit (full (List.replicate 4 (.int 8 false 0)))))] [7],
         nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit [["taken", "values"]]] [] (some 3),
         nd [.scopeExit [["c", "i", "more"]]] [9],
         nd [retStatus 0] []] },
@@ -389,7 +389,7 @@ def setReleasesOld : Case where
 /-- `move holder.bytes` consumes the owner and leaves no part [WIN-3,
 PROV-7]. -/
 def fieldMove : Case where
-  id := some "type10-pos-owned-bytes-field"
+  id := some "type10-pos-owned-bytes-field-test-undecided"
   kind := "accept"
   oldRules := ["TYPE-10", "WIN-3"]
   modelRule := none

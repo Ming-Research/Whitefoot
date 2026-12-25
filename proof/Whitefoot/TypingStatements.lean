@@ -1,0 +1,240 @@
+import Whitefoot.TypingWalk
+import Whitefoot.RowPoints
+import Whitefoot.Front
+
+/-!
+# Why no row is stuck on a type or on its form (parts L2 and L3)
+
+`stopTable` gives chapter 6 the reasons a row is stuck for where a value is
+not of the type its form asks, and the grammar and names those where the row
+does not know its tree. This file states the two exclusions apart from any
+run.
+
+- `TypedRowsEnd` (#1926): a row whose walk (`codeWalk`) finds no fault, and
+  whose reads give what the walk took them to give, is stuck for no reason of
+  chapter 6's; the same of the guard of an atomic statement and of the operand
+  a match or a forwarding construct dispatches on, whose value is then of the
+  kind the walk gives.
+- `FormedRowsEnd` (#1927): in a source the grammar derives and chapter 4's
+  rules place, no row at a point the code reaches is stuck for a reason of its
+  form, whatever its reads give.
+
+`SourceTyped` and `SourceFormed` are what a program owes them. Both are read
+of the source and the views, and speak of no run. That a reached row's reads
+give what the walk takes is part L4's: `EventReadsTyped` (#1925).
+-/
+
+namespace Kernel
+
+/-! ## Rows followed by what their reads give -/
+
+section
+variable {T P : Type} [DecidableEq T]
+
+/-- Every way a row can end, where its reads and consumptions give values of
+the kinds of a tape, in order, is a control or a text that is none of chapter
+6's. A row that reads past the tape is no such row. -/
+inductive Goes (tc : TypeCells T) : Tape T → Row P → Prop where
+  | read (κ : Option (Kind T)) (tape : Tape T) (p : Place) (k : Held → Row P) :
+      (∀ h, Kind.admitsAt tc κ h → Goes tc tape (k h)) → Goes tc (κ :: tape) (.read p k)
+  | consume (κ : Option (Kind T)) (tape : Tape T) (p : Place) {mark : Bool} (k : Held → Row P) :
+      (∀ h, Kind.admitsAt tc κ h → Goes tc tape (k h)) → Goes tc (κ :: tape) (.consume p k mark)
+  | write (tape : Tape T) (p : Place) (v : Held) (n : Row P) : Goes tc tape n → Goes tc tape (.write p v n)
+  | outside (tape : Tape T) (why : String) : stuckOwner why ≠ some .typing → Goes tc tape (.outside why)
+  | finish (tape : Tape T) (ctl : Control P) : Goes tc tape (.finish ctl)
+
+/-- `Goes` of a guard's test. -/
+inductive TestGoes (tc : TypeCells T) : Tape T → Test → Prop where
+  | read (κ : Option (Kind T)) (tape : Tape T) (p : Place) (k : Held → Test) :
+      (∀ h, Kind.admitsAt tc κ h → TestGoes tc tape (k h)) → TestGoes tc (κ :: tape) (.read p k)
+  | outside (tape : Tape T) (why : String) : stuckOwner why ≠ some .typing → TestGoes tc tape (.outside why)
+  | result (tape : Tape T) (b : Bool) : TestGoes tc tape (.result b)
+
+/-- An evaluation, a row built around whatever continuation it is given,
+hands that continuation a value `ok` admits, or ends with a text that is none
+of chapter 6's, where its reads give values of the kinds of a tape. The
+accesses it makes are the same for each continuation, so the value it hands
+on is one of the store (`Passes`). -/
+inductive Hands {α : Type} (tc : TypeCells T) (ok : α → Prop) : Tape T → ((α → Row P) → Row P) → Prop where
+  | here (tape : Tape T) (a : α) : ok a → Hands tc ok tape fun k => k a
+  | read (κ : Option (Kind T)) (tape : Tape T) (p : Place) (ev : Held → (α → Row P) → Row P) :
+      (∀ h, Kind.admitsAt tc κ h → Hands tc ok tape (ev h)) →
+      Hands tc ok (κ :: tape) fun k => .read p fun h => ev h k
+  | consume (κ : Option (Kind T)) (tape : Tape T) (p : Place) {mark : Bool} (ev : Held → (α → Row P) → Row P) :
+      (∀ h, Kind.admitsAt tc κ h → Hands tc ok tape (ev h)) →
+      Hands tc ok (κ :: tape) fun k => .consume p (fun h => ev h k) mark
+  | write (tape : Tape T) (p : Place) (v : Held) (ev : (α → Row P) → Row P) :
+      Hands tc ok tape ev → Hands tc ok tape fun k => .write p v (ev k)
+  | outside (tape : Tape T) (why : String) :
+      stuckOwner why ≠ some .typing → Hands tc ok tape fun _ => .outside why
+
+/-- What a row's reads and consumptions give where it executes in a store is
+of the kinds of a tape, in order. -/
+def RowAnswers (tc : TypeCells T) (r : StrandReach) : Row P → Tape T → Store → Prop
+  | .read p k, κ :: tape, s =>
+    ∀ h, Access.defined { kind := .read, place := p.redirectBy r.redirect } s r.holding = true →
+      s.get? (p.redirectBy r.redirect) = some h → Kind.admitsAt tc κ h ∧ RowAnswers tc r (k h) tape s
+  | .consume p k u, κ :: tape, s =>
+    ∀ h s', Access.defined { kind := .consume, place := p.redirectBy r.redirect, updateTarget := u } s
+        r.writeHolding = true →
+      s.get? (p.redirectBy r.redirect) = some h → s.put (p.redirectBy r.redirect) none = some s' →
+      Kind.admitsAt tc κ h ∧ RowAnswers tc r (k h) tape s'
+  | .write p v n, tape, s =>
+    ∀ s', Access.defined { kind := .write, place := p.redirectBy r.redirect } s r.writeHolding = true →
+      s.put (p.redirectBy r.redirect) (some v) = some s' → RowAnswers tc r n tape s'
+  | _, _, _ => True
+
+/-- `RowAnswers` of a guard's test, for a statement that holds `holding`. No
+guard reads a one-word cell in its test (`evalTest`). -/
+def TestAnswers (tc : TypeCells T) (holding : List ObjId) : Test → Tape T → Store → Prop
+  | .read p k, κ :: tape, s =>
+    ∀ h, (∀ w, p.root ≠ .word w) → Access.defined { kind := .read, place := p } s holding = true → s.get? p = some h →
+      Kind.admitsAt tc κ h ∧ TestAnswers tc holding (k h) tape s
+  | _, _, _ => True
+
+/-- A walk over a tape finds no typing fault. -/
+def Walk.sound {α : Type} (w : Walk T α) (tape : Tape T) : Bool :=
+  match StateT.run w tape with
+  | .error .fault => false
+  | _ => true
+
+end
+
+/-! ## The types of rows -/
+
+/-- What chapters 3 to 6 judged of a program, as its rows read it: the walk
+of each row whose point is at a node chapter 7 analyses finds no fault over
+what that node's accesses give, however many bytes its keys have; nor does
+that of the guard, where the node begins an atomic statement; and the operand
+of a node chapter 9 dispatches at is of the type its view gives. A row of a
+form the construct table does not step yet ends its walk without a fault, as
+its text is no part's of these. -/
+structure SourceTyped {T K : Type} [DecidableEq T] (x : SourceTypes T) (code : SiteCode) (tc : TypeCells T)
+    (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : SourcePt → Option (Nat × Nat))
+    (fns : Prog T K) (site : SourcePt → Option (String × Nat)) : Prop where
+  sound : x.Sound tc code.base.params code.base.source
+  rows : ∀ (pt : SourcePt) (act : ActId) (fn j : Nat) (c : Ctx T) (a : AState T) (node : Node T) (kw : KeyWidths),
+    nodeOf pt = some (fn, j) → nodeAt? tc bodies pr fn j = some (c, a, node) →
+    (codeWalk x tc code pt act).sound (nodeTape kw c (x.runs fn) a node) = true
+  guards : ∀ (pt : SourcePt) (fn j : Nat) (c : Ctx T) (a : AState T) (node : Node T) (kw : KeyWidths),
+    nodeOf pt = some (fn, j) → nodeAt? tc bodies pr fn j = some (c, a, node) → node.beginsAtomic = true →
+    (headerWalk x tc code pt).sound (guardTape kw c (x.runs fn) a node) = true
+  operands : ∀ (pt : SourcePt) (fn j : Nat) (c : Ctx T) (a : AState T) (node : Node T) (kw : KeyWidths)
+    (name : String) (i : Nat) (f : Fn T K) (b : BodyView T) (t : T),
+    nodeOf pt = some (fn, j) → nodeAt? tc bodies pr fn j = some (c, a, node) →
+    site pt = some (name, i) → fns.fn? name = some f → f.body = some b → i ≠ b.normalExit → i ≠ b.returnSink →
+    operandType (b.node i) = some t →
+    match StateT.run (operandWalk x tc code pt) (nodeTape kw c (x.runs fn) a node) with
+    | .ok (κ, _) => κ = .value t
+    | .error e => e = .stops
+
+/-- What `TypedRowsEnd` says of the row at one point, over one tape: where its
+walk finds no fault it is stuck for no reason of chapter 6's (`Goes`), nor,
+where its guard's walk finds none, is the guard of an atomic statement it
+begins; and the operand it dispatches on (`sourceOperand`) is handed on as a
+value of the kind its walk gives. -/
+def TypedRowEnds {T : Type} [DecidableEq T] (x : SourceTypes T) (tc : TypeCells T) (code : SiteCode)
+    (pt : SourcePt) (act : ActId) (tape : Tape T) : Prop :=
+  ((codeWalk x tc code pt act).sound tape = true → Goes tc tape (code.rowAt pt act)) ∧
+  ((headerWalk x tc code pt).sound tape = true →
+    ∀ (o : ObjId) (h : Atomic) (n : SourcePt) (seen : List Held),
+      (code.rowAt pt act).MayFinish (.atomicBegin o h n) → TestGoes tc tape (h.test seen)) ∧
+  ∀ κ : Kind T,
+    (match StateT.run (operandWalk x tc code pt) tape with
+      | .ok (κ', _) => κ' = κ
+      | .error e => e = .stops) →
+    Hands tc (fun a => κ.admits tc a.2) tape (sourceOperand code pt act)
+
+/-- TYPE rules: over reads that give what its walk takes them to, each row of a
+source's code goes on by its types (`TypedRowEnds`), at an ordinary point, at a
+site's launch, at a member's call and at its return. -/
+def TypedRowsEnd : Prop :=
+  ∀ (T : Type) [DecidableEq T] (x : SourceTypes T) (tc : TypeCells T) (code : SiteCode) (pt : SourcePt)
+    (act : ActId) (tape : Tape T),
+    x.Sound tc code.base.params code.base.source → TypedRowEnds x tc code pt act tape
+
+/-- Every read of a row an execution reaches, and of the guard a strand
+evaluates once no other holds the object, gives a value of the kind chapter
+7's view gives its place. It follows from `EventReadsTyped` (`readsTyped_of`). -/
+def ReadsTyped {T C P : Type} [DecidableEq T] [Code C P] (c : C) (env : Env) (tc : TypeCells T)
+    (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))
+    (runs : Nat → String → Bool) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (x : Strand P) (f : Frame P) (fs : List (Frame P)),
+    Reaches c env (Machine.start c) m → m.ended = none → m.strand? s = some x → x.completed = false → x.pending = [] →
+    x.frames = f :: fs →
+    (x.mode = .run → ∃ fn j cx a node kw, nodeOf f.point = some (fn, j) ∧
+      nodeAt? tc bodies pr fn j = some (cx, a, node) ∧
+      RowAnswers tc x.reach (Code.rowAt c f.point f.act) (nodeTape kw cx (runs fn) a node) m.store) ∧
+    ∀ o h seen next, x.mode = .atomic o h seen next → h.words.length ≤ seen.length →
+      m.strands.any (fun y => y.id != x.id && y.holding.contains o) = false →
+      ∃ fn j cx a node kw, nodeOf f.point = some (fn, j) ∧ nodeAt? tc bodies pr fn j = some (cx, a, node) ∧
+        node.beginsAtomic = true ∧ TestAnswers tc [o] (h.test (seen.map (·.1))) (guardTape kw cx (runs fn) a node) m.store
+
+/-! ## The form of rows -/
+
+/-- Whether a statement at a position is one its rows know beyond what the
+grammar derives: a delivery stands in a value initializer [GIVE-1]; a break
+or a continue in its loop [GRAM-13]; an atomic statement names one handle
+[SHARE-2]; and its own executable nodes begin each place at a binding and
+write literals that have a value [FORM-5]. -/
+def statementPlaced (f : SourceFn) (pos : SPos) (s : Tree) : Bool :=
+  (match s.prod with
+    | "give_stmt" => (enclosingInit f.body pos).isSome
+    | "break_stmt" | "continue_stmt" => (enclosingLoop f.body pos (labelOf s.kids)).isSome
+    | "atomic_stmt" => (atomicTargets s).length == 1
+    | _ => true) &&
+    (ownNodes true ((s.tokens.length + 1) * 128) s).all fun n =>
+      match n with
+      | .node "pbase" [.leaf _] => true
+      | .node "pbase" _ => false
+      | .node "atom" [.leaf t] =>
+        match literalValue t with
+        | .ok _ => true
+        | .error why => stuckOwner why != some .form
+      | _ => true
+
+/-- What chapters 2 to 5 judged of a source, as its rows read it.
+
+- `derived`, `functions`: each declaration is an item of a tree its record
+  derives [GRAM-2], and each function a declaration's reading.
+- `main`: the entry is a function of the source [PROG-3].
+- `placed`: each statement of a function's body stands where its rows know
+  it (`statementPlaced`).
+- `callee`, `operation`, `outcome`: what the rows' parameters give is no
+  reason of the grammar's. -/
+structure SourceFormed (prm : RowParams) (src : Source) : Prop where
+  derived : ∀ d ∈ src.decls, ∃ (kind : RecordKind) (bs : Bytes) (tree : Tree) (toks : List Tok),
+    judgeRecord kind bs = .derived tree toks ∧ ∃ item ∈ tree.kids, d ∈ item.kids
+  functions : ∀ f ∈ src.fns, ∃ d ∈ src.decls, d.prod = "fn_decl" ∧ readFn d = f
+  main : (src.fn? "main").isSome = true
+  placed : ∀ f ∈ src.fns, ∀ pos ∈ positionsIn ((f.body.map (·.tokens.length)).sum + 1) f.body [],
+    (stmtAt f.body pos).all (fun s => statementPlaced f pos s.stmt) = true
+  callee : ∀ (path : List String) (why : String), prm.callee src path = .unresolved why → stuckOwner why ≠ some .form
+  operation : ∀ (row : String) (targs : List String) (vs : List Owned) (why : String),
+    prm.operation row targs vs = .error why → stuckOwner why ≠ some .form
+  outcome : ∀ (v : Owned) (why : String), prm.outcome src v = .error why → stuckOwner why ≠ some .form
+
+/-- Every way a guard's test can end is a verdict or a text that `out` admits,
+whatever values its reads give. -/
+inductive TestEnds (out : String → Prop) : Test → Prop where
+  | read (p : Place) (k : Held → Test) : (∀ h, TestEnds out (k h)) → TestEnds out (.read p k)
+  | outside (why : String) : out why → TestEnds out (.outside why)
+  | result (b : Bool) : TestEnds out (.result b)
+
+/-- What `FormedRowsEnd` says of the row at one point: whatever its reads
+give, it is stuck for no reason of its form, nor is the guard of an atomic
+statement it begins. -/
+def FormedRowEnds (code : SiteCode) (pt : SourcePt) (act : ActId) : Prop :=
+  RowEnds (fun _ => True) (fun why => stuckOwner why ≠ some .form) (code.rowAt pt act) ∧
+  ∀ (o : ObjId) (h : Atomic) (n : SourcePt) (seen : List Held),
+    (code.rowAt pt act).MayFinish (.atomicBegin o h n) →
+    TestEnds (fun why => stuckOwner why ≠ some .form) (h.test seen)
+
+/-- GRAM rules: in a source the grammar derives and chapter 4 places
+(`SourceFormed`), no row at a point the code leads to is stuck for a reason of
+its form (`FormedRowEnds`). -/
+def FormedRowsEnd : Prop :=
+  ∀ (code : SiteCode) (pt : SourcePt) (act : ActId),
+    SourceFormed code.base.params code.base.source → Arrives code pt → FormedRowEnds code pt act
+
+end Kernel

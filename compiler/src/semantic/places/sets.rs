@@ -102,6 +102,7 @@ impl Kept {
                     PlaceStep::Range(range) => PlaceStep::Range(CapturedRange {
                         start: one_value(range.start),
                         end: one_value(range.end),
+                        all: range.all,
                     }),
                     step => step,
                 },
