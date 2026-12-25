@@ -74,17 +74,59 @@ r"fn probe(xs: &Array<u64, 2>, i: u64, cell: &Option<Array<u64, 2>>) -> result: 
   let out = 0_u64;
 ",
 "invariant forall bad(k in 0_u64..2_u64) when 0_u64 <= old^[k]: i < 2_u64", true),
+    ("4b false header fact over a replaced payload, never used",
+r"fn probe(xs: &Array<u64, 2>, i: u64, cell: &Option<Array<u64, 2>>) -> result: u64 reads(xs), writes(cell) {
+  let a = array_filled::<u64, 2>(value: 1_u64);
+  let old = &a;
+  match &cell^ {
+    None() => {
+    }
+    Some(value: inner) => {
+      set old = &inner^;
+    }
+  }
+  set cell^ = None<Array<u64, 2>>();
+  let out = 0_u64;
+  loop (
+    invariant forall bad(k in 0_u64..2_u64) when 0_u64 <= old^[k]: i < 2_u64
+  ) {
+    break;
+  }
+  return out;
+}
+", "", false),
+    ("4c true header fact over a replaced payload, never used",
+r"fn probe(xs: &Array<u64, 2>, i: u64, cell: &Option<Array<u64, 2>>) -> result: u64 reads(xs), writes(cell) {
+  let a = array_filled::<u64, 2>(value: 1_u64);
+  let old = &a;
+  match &cell^ {
+    None() => {
+    }
+    Some(value: inner) => {
+      set old = &inner^;
+    }
+  }
+  set cell^ = None<Array<u64, 2>>();
+  let out = 0_u64;
+  loop (
+    invariant forall bad(k in 0_u64..2_u64) when 0_u64 <= old^[k]: 0_u64 <= i
+  ) {
+    break;
+  }
+  return out;
+}
+", "", false),
     ("5 element of a consumed box",
 r"fn probe(xs: &Array<u64, 2>, i: u64) -> result: u64 reads(xs) {
   let boxed = box_array_filled::<u64>(count: 2_u64, value: 1_u64);
-  release(value: move boxed);
+  release::<Box<Array<u64>>>(value: move boxed);
   let out = 0_u64;
 ",
 "invariant forall bad(k in 0_u64..2_u64) when 0_u64 <= boxed.inner[k]: i < 2_u64", true),
     ("6 length of a consumed box as an endpoint",
 r"fn probe(xs: &Array<u64, 2>, i: u64) -> result: u64 reads(xs) {
   let boxed = box_array_filled::<u64>(count: 2_u64, value: 1_u64);
-  release(value: move boxed);
+  release::<Box<Array<u64>>>(value: move boxed);
   let out = 0_u64;
 ",
 "invariant forall bad(k in 0_u64..boxed.inner.len): i < 2_u64", true),
@@ -163,7 +205,7 @@ r"fn probe(xs: &Array<u64, 2>, w: &Slots<Array<u64, 2>, 4>) -> result: u64 reads
 r"fn probe(xs: &Array<u64, 2>) -> result: u64 reads(xs) {
   let boxed = box_array_filled::<u64>(count: 2_u64, value: 1_u64);
   let old = &boxed.inner;
-  release(value: move boxed);
+  release::<Box<Array<u64>>>(value: move boxed);
   set boxed = box_array_filled::<u64>(count: 2_u64, value: 9_u64);
   let out = 0_u64;
   loop (
@@ -183,7 +225,7 @@ r"fn probe(xs: &Array<u64, 2>) -> result: u64 reads(xs) {
 r"fn probe(i: u64) -> result: u64 pure {
   let boxed = box_array_filled::<u64>(count: 4_u64, value: 1_u64);
   let old = &boxed.inner;
-  release(value: move boxed);
+  release::<Box<Array<u64>>>(value: move boxed);
   set boxed = box_array_filled::<u64>(count: 1_u64, value: 9_u64);
   let out = 0_u64;
   loop (
@@ -203,7 +245,7 @@ r"fn probe(xs: &Array<u64, 2>, i: u64) -> result: u64 reads(xs) contract {
   requires forall same(k in 0_u64..4_u64): i < 2_u64;
 } {
   let boxed = box_array_filled::<u64>(count: 2_u64, value: 1_u64);
-  release(value: move boxed);
+  release::<Box<Array<u64>>>(value: move boxed);
   invariant small: i < 2_u64 {
     use same(boxed.inner.len);
   }
@@ -216,7 +258,7 @@ r"fn probe(xs: &Array<u64, 2>, i: u64) -> result: u64 reads(xs) contract {
 } {
   let boxed = box_array_filled::<u64>(count: 2_u64, value: 1_u64);
   let old = &boxed.inner;
-  release(value: move boxed);
+  release::<Box<Array<u64>>>(value: move boxed);
   invariant small: i < 2_u64 {
     use same(old^[0_u64]);
   }
@@ -229,7 +271,7 @@ r"fn probe(ys: &[u64]) -> result: unit writes(ys) contract {
 } {
   let boxed = box_array_filled::<u64>(count: 2_u64, value: 1_u64);
   let old = &boxed.inner;
-  release(value: move boxed);
+  release::<Box<Array<u64>>>(value: move boxed);
   let count = ys^.len;
   for (
     q in 0_u64..count,
@@ -262,6 +304,40 @@ r"fn probe(w: &Slots<Array<u64, 2>, 4>, again: Bool) -> result: unit writes(w) c
   return unit;
 }
 ", "", false),
+    ("16 variant relation over a consumed enum binding",
+r"fn take(input: Option<Box<Array<u64>>>) -> result: u8 pure {
+  return 0_u8;
+}
+
+fn probe() -> result: u64 pure {
+  let boxed = box_array_filled::<u64>(count: 2_u64, value: 1_u64);
+  let held = Some(value: move boxed);
+  let taken = take(input: move held);
+  loop (
+    invariant forall kept(k in 0_u64..2_u64) when held is Some: 0_u64 <= k
+  ) {
+    break;
+  }
+  return 0_u64;
+}
+", "", false),
+    ("17 bare variant relation control, binding live",
+r"fn take(input: Option<Box<Array<u64>>>) -> result: u8 pure {
+  return 0_u8;
+}
+
+fn probe() -> result: u64 pure {
+  let boxed = box_array_filled::<u64>(count: 2_u64, value: 1_u64);
+  let held = Some(value: move boxed);
+  loop (
+    invariant forall kept(k in 0_u64..2_u64) when held is Some: 0_u64 <= k
+  ) {
+    break;
+  }
+  let taken = take(input: move held);
+  return 0_u64;
+}
+", "", false),
 ];
 
 #[test]
@@ -277,7 +353,7 @@ fn verdicts() {
                 Ok(()) => println!("VERDICT {label:6} accept   {name}"),
                 Err(failure) => {
                     println!("VERDICT {label:6} {:8} {name}", failure.rule_id().unwrap_or("no-rule"));
-                    println!("    {}", format!("{failure}").lines().take(9).map(str::trim).collect::<Vec<_>>().join(" | "));
+                    println!("    {}", format!("{failure}").lines().take(4).map(str::trim).collect::<Vec<_>>().join(" | "));
                 }
             }
         }
