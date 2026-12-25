@@ -270,7 +270,7 @@ theorem lengthAt_run {st : State σ} {base : PathBase} (hs : st.startsInRun base
       else none := by
     cases base with
     | through ref' =>
-      cases href
+      obtain rfl : ref' = ref := Option.some.inj href
       unfold State.lengthAt
       dsimp only
       rw [h1, h2]
@@ -649,7 +649,7 @@ theorem judged_occurrence (hl : StateLaws σ) {derives : State σ → Obligation
         rcases th.type with ht | ⟨b', s', z, rfl, ht⟩
         · rw [ht] at hT
           cases hT
-          exact ints ty b s w hb typ
+          exact ints _ b s w hb typ
         · rw [ht] at hT
           cases hT
           rw [queries.ints] at hb
@@ -803,7 +803,8 @@ theorem carried_holds (hl : StateLaws σ) {derives : State σ → Obligation →
       exact typx
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hk
   have hz : (k, i) ∈ (σ.carries ty).zipIdx := List.mem_zipIdx_iff_getElem?.2 hi
-  have hd := firstRefused_nil (os := (σ.carries ty).zipIdx.map fun (k, i) =>
+  have hd := firstRefused_nil (derives := derives)
+    (asked := fun _ => (st.bindOperand "the value" "the value's version" x).1) (os := (σ.carries ty).zipIdx.map fun (k, i) =>
     .holds .typeInvariant i ((σ.carriedClause k).2.substMany
       [((σ.carriedClause k).1, (st.bindOperand "the value" "the value's version" x).2)]) none) h
     _ (List.mem_map.2 ⟨(k, i), hz, rfl⟩)

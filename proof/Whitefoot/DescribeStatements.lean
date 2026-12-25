@@ -19,7 +19,7 @@ what each takes and who proves it.
    that is undefined, which acceptance excludes, each live reference has one
    selected target, and what the clauses read is there. `RowActsStatements.lean`
    divides the first and the third into parts (#1998 to #2001), and the last
-   is #2002.
+   is #2002, proved in `DescribeProof/Operations.lean`.
 3. `EntriesAndReturns` (#1912): an activation begins, and goes on after a
    call, as the entry and the continuation say.
 4. `JoinsAndHeaders` (#1913): the machine's record keeps the edge a join took,

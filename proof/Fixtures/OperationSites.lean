@@ -146,8 +146,7 @@ theorem lengthAsPair_sound : DerivesSound cx lengthAsPair := by
           simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at c2
           obtain ⟨_, _, c2⟩ := c2
           split at c2
-          · cases c2
-            exact ⟨_, rfl⟩
+          · exact ⟨_, (Option.some.inj c2).symm⟩
           · cases c2
         have pair' : e.ty = (T.pair : cx.Ty) := pair
         rw [hk, pair'] at t
@@ -187,13 +186,13 @@ open RowActsInstances
 
 def st : Cx := stateAtEntry cx Subscripts.sig
 
-/-- The second act makes the value `measured n` beside the value it gives a
-name. -/
-def pre : List (Act cx) := [.read "r" "p" [], .measureAt "n" "i" [] "len"]
-def act : Act cx := .readThrough "z" "r" [.index "measured n"]
+/-- The second act makes the value `length f`, the two elements of `b`, beside
+the reference it gives a name. -/
+def pre : List (Act cx) := [.read "r" "p" [], .form "f" "b" [] (T.ref (T.arr u64)) (some (.lit 64 false 2))]
+def act : Act cx := .readThrough "z" "r" [.index "length f"]
 
-#guard StatementInstances.coversB (st.applyAll pre) (Subscripts.arrival 5 1) (Subscripts.valuation 5 1)
-#guard offsetOf (st.applyAll pre) (Subscripts.valuation 5 1) act ==
+#guard StatementInstances.coversB (st.applyAll pre) (Subscripts.arrival 0 1) (Subscripts.valuation 0 1)
+#guard offsetOf (st.applyAll pre) (Subscripts.valuation 0 1) act ==
   some { run := true, typed := true, past := true }
 #guard !lastGives pre act
 #guard subscriptsPass unbound st pre act
