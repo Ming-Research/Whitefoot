@@ -200,19 +200,22 @@ def ReturnsHeld (rs : List Held) (row : Row P) : Prop :=
   | some vs => row = .finish (.ret vs)
   | none => ∃ why, row = .outside why ∧ ¬ L6Stuck why
 
-/-- A row that consumes the places `qs` in order and returns the values
-`got` followed by those it consumed, in order (`ReturnsHeld`). -/
-def ConsumesToReturn : List Place → List Held → Row P → Prop
+/-- A row that takes the values of the places `qs` in order and returns the
+values `got` followed by those it took, in order (`ReturnsHeld`). It consumes
+each place; one whose type `copy` says has copy it may read instead, as a
+copy value is taken by a read [OWN-16]. -/
+def TakesToReturn (copy : T → Bool) : List (Place × T) → List Held → Row P → Prop
   | [], got, row => ReturnsHeld got row
-  | q :: qs, got, row => ∃ j : Held → Row P, row = .consume q j ∧ ∀ h, ConsumesToReturn qs (got ++ [h]) (j h)
+  | (q, t) :: qs, got, row => ∃ j : Held → Row P, (row = .consume q j ∨ copy t = true ∧ row = .read q j) ∧
+      ∀ h, TakesToReturn copy qs (got ++ [h]) (j h)
 
 /-- A return continuation of function `f` for activation `act` [FN-1, ERR-3,
 STOR-3]: given one value for each declared result, it returns them at once
 (`ReturnsHeld`),
 or, where bindings in scope owe releases, it writes them to places of their
 own, leaves the scopes with those releases queued and goes on at a point the
-layout places at the body's return sink, whose row consumes those places in
-order and returns what it consumed. No release of the scope exit is of a
+layout places at the body's return sink, whose row takes the values of
+those places in order and returns them (`TakesToReturn`). No release of the scope exit is of a
 place that overlaps a result's, and no result's root leaves scope there, so
 the releases run before the return and leave the results alone. -/
 def ReturnsWith [Code C P] (c : C) (r : Realization T P) (f : Fn T K) (b : BodyView T) (act : ActId)
@@ -222,7 +225,8 @@ def ReturnsWith [Code C P] (c : C) (r : Realization T P) (f : Fn T K) (b : BodyV
     ∃ (qs : List Place) (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (sink : P),
       WritesThen qs rs (ret rs) (.scopeExit ends rel sink) ∧
       (∀ x ∈ rel, ∀ q ∈ qs, x.1.overlaps q = false) ∧ (∀ q ∈ qs, q.root ∉ ends) ∧
-      r.site sink = some (f.name, b.returnSink) ∧ ConsumesToReturn qs [] (Code.rowAt c sink act)
+      r.site sink = some (f.name, b.returnSink) ∧
+      TakesToReturn (r.states f.name b.returnSink).tc.copy (qs.zip f.boundary.results) [] (Code.rowAt c sink act)
 
 /-- How a call node of `callee`, a function a host module declares, ends: a
 host call of it, waiting as its boundary says; or, only when its boundary
@@ -271,7 +275,7 @@ construct's one dispatch (`propagateCont`) over `forwardOutcome` with the
 enum's tags, whose success continuation writes the payload to a binding and
 goes on in a row that ends in no control another node kind owns, and whose
 failure continuation returns the failure through a return continuation. At
-the body's return sink, the consumption of the places a return continuation
+the body's return sink, the taking of the places a return continuation
 wrote, one for each declared result, and their return. At a match, an
 evaluation of its scrutinee handed to a selection that is not defined at a
 value no arm selects, and otherwise steps to an arm in no control another
@@ -289,7 +293,8 @@ def NodeRealized [Code C P] (c : C) (prog : Prog T K) (r : Realization T P) (f :
   let notL6 := fun (why : String) => ¬ L6Stuck why
   if i = b.normalExit then row = .outside whyNormalExit
   else if i = b.returnSink then
-    ∃ qs : List Place, qs.length = f.boundary.results.length ∧ ConsumesToReturn qs [] row
+    ∃ qs : List Place, qs.length = f.boundary.results.length ∧
+      TakesToReturn (r.states f.name b.returnSink).tc.copy (qs.zip f.boundary.results) [] row
   else
     match b.node i with
     | .call site _ =>

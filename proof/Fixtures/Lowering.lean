@@ -1,4 +1,5 @@
 import Lean
+import Whitefoot.OwnLiterals
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.Prelude.MapRows
 import Whitefoot.Walk
@@ -33,22 +34,6 @@ the strands (`shapeFindings`, `Strands.StrandsShape`).
 namespace OwnFixture
 
 open Kernel
-
-deriving instance Lean.ToExpr for SRoot
-deriving instance Lean.ToExpr for WinPart
-deriving instance Lean.ToExpr for StepTag
-deriving instance Lean.ToExpr for Sym
-deriving instance Lean.ToExpr for StepR
-deriving instance Lean.ToExpr for RPlace
-deriving instance Lean.ToExpr for Loc
-deriving instance Lean.ToExpr for SelectionDep
-deriving instance Lean.ToExpr for Holder
-deriving instance Lean.ToExpr for BoundCapture
-deriving instance Lean.ToExpr for BoundOperand
-deriving instance Lean.ToExpr for CapturedLength
-deriving instance Lean.ToExpr for RefSubjects
-deriving instance Lean.ToExpr for BoundWrite
-deriving instance Lean.ToExpr for AState
 
 /-- The fixtures' types, named. -/
 abbrev T := String
