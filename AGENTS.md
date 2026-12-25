@@ -363,6 +363,9 @@ program execution.
   finished, and `proof.yml` keeps a passed build of a run on main's ref, the
   check of a commit to merge included. Formal checks start only from builds
   `proof.yml` kept.
+  A formal Lean check whose build is estimated at 300 s or more on one machine
+  builds on eight; one last job puts their products together, runs the whole
+  build and every other stage, and is the check's verdict.
   Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports

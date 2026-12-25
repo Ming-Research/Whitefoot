@@ -333,15 +333,29 @@ Lean checks start from the kept build in their history, else main's, with least 
 - replaced: Keeping the first successful cold or broad build per work and configuration was on main; the architect changed it for the owner, because an old entry repeatedly rebuilt hundreds of modules (data: `research/investigations/test-economy/lean-rebuilds.md`).
 - replaced: Saving Lean builds only from main was on main; the owner changed it, because fast checks rebuilt the same modules when a work changed a common import (data: `research/investigations/test-economy/proof-build-cache.md`).
 
+### decision wide-lean-checks-build-on-eight-machines
+A formal Lean check estimated at 300 s or more builds on eight standard machines divided by import closure, and one last job joins their products and judges the whole; a smaller one uses one machine.
+- replaced: Building every formal Lean check on one machine was on main; the architect changed it for the owner, because a whole check is estimated at about 690 s on eight machines against 1,120 s (data: `research/investigations/test-economy/lean-split-build.md`).
+- rejected: the architect proposed a machine of their own for the test fixtures; the architect rejected it for the owner, because it still builds 82% to 90% of the work, 850 s against 960 s undivided (data: `research/investigations/test-economy/lean-split-build.md`).
+- rejected: an agent proposed four machines; the architect rejected it for the owner, because the whole check is estimated at about 810 s against 690 s on eight, with the same parts to maintain (data: `research/investigations/test-economy/lean-split-build.md`).
+- rejected: an agent proposed not dividing until the slow modules are faster and fewer are rebuilt; the architect rejected it for the owner, because large rebuilds would stay at about 1,120 s until then (data: `research/investigations/test-economy/lean-split-build.md`).
+
+### decision lean-compiles-each-module-with-one-thread
+Every Lean build compiles each module with one thread, so that two machines make the same bytes for a module; Lake still compiles several modules at once.
+- replaced: Lean's default threads were on main; the architect changed it for the owner, because one module's file differed between machines and the last job rebuilt what imports it, 553 s against 37 s (data: `research/investigations/test-economy/lean-split-build.md`).
+- rejected: an agent proposed rewriting only the one module known to differ; the architect rejected it for the owner, because the rewrite was untried and another module could differ later (data: `research/investigations/test-economy/lean-split-build.md`).
+
 ### decision fast-lean-build-has-its-own-time-limit
-A Lean build stops at the later of 21 minutes (fast), 30 (`proof.yml`) or budget plus 5, at least 40 with no build or estimate to start from, in a job of 90; other Lean commands stop at 15 and 30.
+A Lean build stops at the later of 21 minutes (fast), 30 (`proof.yml`) or budget plus 5, at least 40 with no build or estimate to start from, in a job of 90 (a part, 60); others stop at 15 and 30.
 - replaced: One 15-minute limit for every Lean command in a 20-minute job was on main; the owner changed it, because a broad rebuild was stopped at 900 s with no module failing on AMD EPYC 7763 hosts and took 617 to 801 s on others (data: `research/investigations/test-economy/proof-build-cache.md`).
 - replaced: A fixed 21-minute stop for the fast check's build in a job of 24 was on main; the architect changed it for the owner, because budgets reach 2,850 s and a build within its budget ran 33 s short of the stop (data: `research/investigations/test-economy/proof-build-cache.md`).
 - rejected: an agent proposed a fixed 50-minute stop instead; the architect rejected it for the owner, because budgets would pass it after about 5% more model and false stops would return (data: `research/investigations/test-economy/proof-build-cache.md`).
 - replaced: Stopping a fast build with nothing to restore and no estimate at 21 minutes was on main; the architect changed it for the owner, because one was stopped at 1260 s (data: `research/investigations/test-economy/ci-check-reporting.md`).
+- replaced: A wait of 100 minutes for each full workflow was on main; the architect changed it for the owner, because the parts and the last job run one after another and their limits add up (data: `research/investigations/test-economy/lean-split-build.md`).
+- rejected: an agent proposed keeping 100 minutes with two jobs of 40 to 50; the architect rejected it for the owner, because a wide rebuild's own stop can reach about 52 minutes on a slow machine (data: `research/investigations/test-economy/lean-split-build.md`).
 
 ### decision lean-build-budget-follows-rebuild-size
-Restored builds and cold builds with main's kept timings have scaled rows, budgeted at the cell times their estimate plus 30 s over 100 s; builds with no estimate have a row of seconds.
+Restored builds, a machine's part, and cold builds with main's kept timings have scaled rows: the cell times their estimate plus 30 s over 100 s; builds with no estimate have a row of seconds.
 - replaced: Holding a wide restore to the cold row was on main; the architect changed it for the owner, because the model grew about 2.8 times in 12 days and that row, recomputed from cold builds only, can never reach 20 readings (data: `research/investigations/test-economy/lean-stage-budgets.md`).
 - rejected: an agent proposed raising each CPU model's cold cell now from its few cold readings; the architect rejected it for the owner, because the earlier ruling keeps cells until 20 readings exist (data: `research/investigations/test-economy/lean-stage-budgets.md`).
 - replaced: Using only the one-third thresholds was on main; the architect changed it for the owner, because forecasts already above the narrow budget could still select it as the model grew (data: `research/investigations/test-economy/lean-stage-budgets.md`).
