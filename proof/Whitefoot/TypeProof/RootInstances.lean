@@ -233,8 +233,8 @@ theorem indepWalk {cx pt p w offs} : Indep (walkTy cx pt p w offs) := by
   unfold walkTy
   repeat' indep_step
 
-theorem indepRead {cx pt p offs} : Indep (readTy cx pt p offs) := by
-  unfold readTy
+theorem indepRead {cx pt p offs} : Indep (placeReadTy cx pt p offs) := by
+  unfold placeReadTy
   repeat' first
     | with_reducible exact indepWalk
     | indep_step
@@ -431,8 +431,8 @@ theorem walkEq (p : PlaceW) (w : PlaceUse) (offs : List (List (Option MT))) :
   | ok found => simp only [baseEq same get]
 
 theorem readEq (p : PlaceW) (offs : List (List (Option MT))) :
-    readTy (withLocals cx L) pt p offs = readTy (withLocals cx L') pt p offs := by
-  simp only [readTy, walkEq same]
+    placeReadTy (withLocals cx L) pt p offs = placeReadTy (withLocals cx L') pt p offs := by
+  simp only [placeReadTy, walkEq same]
 
 theorem borrowEq (p : PlaceW) (offs : List (List (Option MT))) :
     borrowTy (withLocals cx L) pt p offs = borrowTy (withLocals cx L') pt p offs := by

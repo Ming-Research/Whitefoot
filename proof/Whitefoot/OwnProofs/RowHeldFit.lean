@@ -1625,6 +1625,18 @@ theorem own_of_typed (d : RowContext C P Ty) {s : Store} {x : String} {T : Ty}
         rw [hT]
       | ref => simp [hdx] at hT
 
+/-- A copied update target is no storage's slots component: such a component
+has no address, and what the target holds is at one or fits a primitive type
+(`RowOwners.Copied.placed`). -/
+theorem copied_slots {d : RowDone C P Ty} {q c : Place} {p : RPlace Ty} {t u e : Ty}
+    (copied : RowOwners.Copied d q p t) (eq : q = c.below [Layout.slots])
+    (address : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) c = some u)
+    (el : d.R.tc.elem u = some e) {w : Owned} (value : d.store.get? q = some (.owned w)) : slotsPart w = false := by
+  rcases copied.placed with primitive | typed
+  · exact slotsPart_of_primitive primitive (copied.value w value).1
+  · rw [eq, slots_untyped address el] at typed
+    cases typed
+
 /-- One place a valid reference selects at a row's end fits the type its
 typed address gives, but at the holes of the row's end. -/
 theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupied)
@@ -1963,18 +1975,6 @@ theorem selectorRoots_live {C P Ty : Type} [Code C P] [DecidableEq Ty] (boundary
   obtain ⟨w', selected', _, _, live⟩ := (boundary C P Ty d _ _ _ d.finalBoundary).2 h final valid
   rw [Option.some.inj (selected.root.symm.trans selected'.root)]
   exact live
-
-/-- A copied update target is no storage's slots component: such a component
-has no address, and what the target holds is at one or fits a primitive type
-(`RowOwners.Copied.placed`). -/
-theorem copied_slots {d : RowDone C P Ty} {q c : Place} {p : RPlace Ty} {t u e : Ty}
-    (copied : RowOwners.Copied d q p t) (eq : q = c.below [Layout.slots])
-    (address : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) c = some u)
-    (el : d.R.tc.elem u = some e) {w : Owned} (value : d.store.get? q = some (.owned w)) : slotsPart w = false := by
-  rcases copied.placed with primitive | typed
-  · exact slotsPart_of_primitive primitive (copied.value w value).1
-  · rw [eq, slots_untyped address el] at typed
-    cases typed
 
 /-- `RowHeldFit` from the two occupancy statements, the typing of entry
 targets, the type of the open statement's state and the key sets backed at the

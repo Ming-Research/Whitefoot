@@ -712,7 +712,7 @@ theorem atom {a : AtomW} (rules : Rules cx.inv P) (locals : Valid P cx.locals)
   all_goals try
     rw [offsetTy]
     refine returnsAfter fun _ => ?_
-  all_goals try unfold readTy
+  all_goals try unfold placeReadTy
   all_goals try unfold borrowTy
   all_goals repeat' first
     | with_reducible refine returnsBind (walk rules source locals) (fun pl good => ?_)

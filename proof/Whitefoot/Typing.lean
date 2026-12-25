@@ -625,7 +625,7 @@ def Modules.PlaceW.selectsRun (p : PlaceW) : Bool :=
 /-- The mode and type of an atom that reads or moves its place, whose steps'
 offsets have the types `offsets`: the place's. A run referent has no value of
 its own, which is TYPE-7's condition 2. -/
-def readTy (cx : TCtx) (pt : Point) (p : PlaceW) (offsets : List (List (Option MT))) : TM (Option MT) := do
+def placeReadTy (cx : TCtx) (pt : Point) (p : PlaceW) (offsets : List (List (Option MT))) : TM (Option MT) := do
   match ← walkTy cx pt p {} offsets with
   | some { mt := .owned (.run pg e), .. } =>
     emit .semantic (condRej "TYPE-7" 2 p.site [(Ty.run pg e).text])
@@ -680,10 +680,10 @@ def offsetTy (cx : TCtx) (pt : Point) : AtomW → TM (Option MT)
   | .lit _ suffix _ => pure (some (.owned (literalOffset suffix)))
   | .read p => do
     let offsets ← placeOffsets cx pt p
-    readTy cx pt p offsets
+    placeReadTy cx pt p offsets
   | .move p => do
     let offsets ← placeOffsets cx pt p
-    readTy cx pt p offsets
+    placeReadTy cx pt p offsets
   | .borrow p => do
     let offsets ← placeOffsets cx pt p
     borrowTy cx pt p offsets
@@ -725,7 +725,7 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (how : PlaceUse) : TM (Option 
 -- spec TYPE-7 2326ca7f0b052300
 /-- An atom's mode and type: a literal carries its suffix, a generic numeric
 literal's being a type parameter, which must carry the integer or the float
-bound [FN-2]; a read or a move takes its place's (`readTy`); a borrow forms a
+bound [FN-2]; a read or a move takes its place's (`placeReadTy`); a borrow forms a
 reference to its place (`borrowTy`). A run referent used other than as the
 base of an element subscript, a range step or its length measure, a borrow of
 the complete run included, is TYPE-7's condition 2. -/

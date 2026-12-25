@@ -122,8 +122,8 @@ private theorem walk_missing {p : PlaceW} (w : PlaceUse) {offs : List (List (Opt
   exact returnsPure rfl
 
 private theorem read_none {p : PlaceW} {offs : List (List (Option MT))}
-    (empty : ∀ w, Returns (walkTy cx pt p w offs) (· = none)) : Returns (readTy cx pt p offs) (· = none) := by
-  unfold readTy
+    (empty : ∀ w, Returns (walkTy cx pt p w offs) (· = none)) : Returns (placeReadTy cx pt p offs) (· = none) := by
+  unfold placeReadTy
   refine returnsBind (empty _) fun a h => ?_
   subst h
   exact returnsPure rfl
@@ -140,8 +140,8 @@ private theorem borrow_none {p : PlaceW} {offs : List (List (Option MT))}
 
 private theorem read_append (more : Locals) {p : PlaceW} (based : Based cx pt p)
     (offs : List (List (Option MT))) :
-    readTy { cx with locals := cx.locals ++ more } pt p offs = readTy cx pt p offs := by
-  simp only [readTy, walk_append more based]
+    placeReadTy { cx with locals := cx.locals ++ more } pt p offs = placeReadTy cx pt p offs := by
+  simp only [placeReadTy, walk_append more based]
 
 private theorem borrow_append (more : Locals) {p : PlaceW} (based : Based cx pt p)
     (offs : List (List (Option MT))) :

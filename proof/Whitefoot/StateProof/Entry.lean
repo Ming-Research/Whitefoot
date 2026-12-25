@@ -1942,9 +1942,7 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
         rw [List.all_eq_true]
         intro q' hq'
         have hcov := ((Bool.and_eq_true _ _).mp (List.all_eq_true.1 hel q' hq')).1
-        have hself : q'.covers q' = true := by
-          have h := covers_append q' []
-          rwa [List.append_nil] at h
+        have hself : q'.covers q' = true := by simp [Place.covers, List.isPrefixOf_iff_prefix]
         obtain ⟨e, he'⟩ := Option.isSome_iff_exists.1
           (List.find?_isSome.2 ⟨q', hq', hself⟩ : (es.find? fun e => e.covers q').isSome = true)
         rw [hcov, Bool.true_and]

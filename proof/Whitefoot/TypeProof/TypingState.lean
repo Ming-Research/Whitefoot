@@ -150,8 +150,8 @@ private theorem growsWalk {cx pt p w offs} : Grows (walkTy cx pt p w offs) := by
   unfold walkTy
   repeat' grow_step
 
-private theorem growsRead {cx pt p offs} : Grows (readTy cx pt p offs) := by
-  unfold readTy
+private theorem growsRead {cx pt p offs} : Grows (placeReadTy cx pt p offs) := by
+  unfold placeReadTy
   repeat' first
     | with_reducible exact growsWalk
     | grow_step

@@ -366,8 +366,8 @@ private theorem walkEq (pt : Point) (pl : PlaceW) (how : PlaceUse) (offs : List 
   simp only [walkTy, cxScope, lookupEq, baseEq, cxInv, noteEq, scModule, ↓boolBranch]
 
 private theorem readEq (pt : Point) (pl : PlaceW) (offs : List (List (Option MT))) :
-    readTy (inContext es cx) pt pl offs = readTy cx pt pl offs := by
-  simp only [readTy, walkEq]
+    placeReadTy (inContext es cx) pt pl offs = placeReadTy cx pt pl offs := by
+  simp only [placeReadTy, walkEq]
 
 private theorem borrowEq (pt : Point) (pl : PlaceW) (offs : List (List (Option MT))) :
     borrowTy (inContext es cx) pt pl offs = borrowTy cx pt pl offs := by

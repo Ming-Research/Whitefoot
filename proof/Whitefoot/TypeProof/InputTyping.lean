@@ -385,8 +385,8 @@ theorem walkEq {p : PlaceW} {how : PlaceUse} {offs : List (List (Option MT))} (R
   exact loop_congr (P := placeOK key) (baseKnown R L get initial) (by place_step A)
 
 theorem readEq {p : PlaceW} {offs : List (List (Option MT))} (R : Reads key a cx.sc ia cx.inv)
-    (L : KnownLocals key cx.locals) : readTy (lift a ia cx) pt p offs = readTy cx pt p offs := by
-  simp only [readTy, walkEq R L]
+    (L : KnownLocals key cx.locals) : placeReadTy (lift a ia cx) pt p offs = placeReadTy cx pt p offs := by
+  simp only [placeReadTy, walkEq R L]
 
 theorem borrowEq {p : PlaceW} {offs : List (List (Option MT))} (R : Reads key a cx.sc ia cx.inv)
     (L : KnownLocals key cx.locals) : borrowTy (lift a ia cx) pt p offs = borrowTy cx pt p offs := by
@@ -525,7 +525,7 @@ theorem atomKnown {x : AtomW} (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals
   | read p | move p | borrow p =>
     rw [atomTy, offsetTy]
     refine returnsAfter fun _ => ?_
-    first | unfold readTy | unfold borrowTy
+    first | unfold placeReadTy | unfold borrowTy
     all_goals repeat' first
       | with_reducible refine returnsBind (walkKnown R L) (fun pl good => ?_)
       | with_reducible refine returnsAfter (fun _ => ?_)
