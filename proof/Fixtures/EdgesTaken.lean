@@ -1,0 +1,189 @@
+import Fixtures.HiddenSlots
+
+/-!
+# A step of a strand and the edge it takes
+
+`Reader.EdgeTaken` compares what the acts of an edge leave with the machine
+after the one step that executed the row. The programs here are run, and at
+each step from a point that is asked for the check takes the acts of the edge
+and decides each clause of that statement. The steps are those at which the
+machine changes a place no act names: a hidden slot is emptied or filled, an
+object or a context is made, a release is owed.
+
+As in `StatementInstances.lean`, the acts are taken under the valuation of one
+arrival, which has the values of the names they make from the activation's next
+arrival. The statement is of every valuation a run admits.
+-/
+
+namespace EdgesTaken
+
+open Kernel Fixture DeclaredPlaces
+
+section Check
+
+variable {σ : StateSetting}
+
+/-- Where a strand that executes a row next stands, as an arrival, and the
+valuation of the activation's witness there. -/
+def readyAt (F : FactsSpec σ) (s : StrandId) (k : FactsCarry) :
+    Option (Strand SourcePt × Frame SourcePt × ArrivalAt σ × SValuation) := do
+  let st ← k.prev.strand? s
+  let f ← st.frames.head?
+  guard (st.pending.isEmpty && !st.completed)
+  let a := arrivalRead σ F.hist F.referent (some k.records) s f k.prev
+  return (st, f, a, witnessValuation F.src a f.act f.point ((k.wits.lookup f.act).getD { last := f.point }))
+
+/-- What one step comes to: the point it leaves and the one it goes on at; the
+hidden slots of that point that hold something, and how many releases the
+strand owes; whether the state after the acts covers what they leave; and the
+clauses of `EdgeTaken`: the roots' places, what the state reads, the versions
+and the hidden slots. -/
+structure Step where
+  from_ : SPos × Nat
+  to_ : SPos × Nat
+  full : List String
+  owed : Nat
+  covered : Bool
+  places : Bool
+  state : Bool
+  versions : Bool
+  slots : Bool
+  deriving BEq, Repr
+
+variable [DecidableEq σ.Ty]
+
+/-- The step strand `s` makes from the machine of `k`, `later` being the
+carries after it: `acts` changes the edge's acts, and `store` what the machine
+holds after the step, given the activation. None where the strand executes no
+row, or an act is not taken. -/
+def step {C : Type} [Code C SourcePt] (code : C) (prm : RowParams) (sp : SourceStateParams σ) (F : FactsSpec σ)
+    (s : StrandId) (acts : List (Act σ) → List (Act σ)) (store : ActId → Store → Store)
+    (k : FactsCarry) (later : List FactsCarry) : Option Step := do
+  let (_, f, a, v) ← readyAt F s k
+  let m1 ← stepBy code {} k.prev s
+  let st1 ← m1.strand? s
+  let g ← st1.goesOn
+  guard (g.act == f.act)
+  let next ← later.findSome? fun k' => (readyAt F s k').bind fun (st, h, _, w) =>
+    if h.act == f.act && (st.mode matches .run) then some w else none
+  let fn ← F.src.fn? f.point.fn
+  let e ← (symEdgesOf prm sp F.src fn f.point).find? fun e => e.dst == g.point && e.call.isNone && e.exit.isNone
+  let st0 ← stateAt F.sym F.derives (SPt.of f.point)
+  let (b, w) ← StatementInstances.takeActs next st0 (acts e.acts) a v
+  let after := st0.applyAll (acts e.acts)
+  let held := store f.act m1.store
+  let b1 := { b with store := held.emptied st1.owedPlaces }
+  let slots := hiddenSlots prm F.src F.sym (Code.rowAt code g.point g.act) g.point g.act
+  return {
+    from_ := (f.point.pos, f.point.phase), to_ := (g.point.pos, g.point.phase)
+    full := (slots.map (·.1)).filter fun x => (held.get? (Place.binding g.act x)).isSome
+    owed := st1.owedPlaces.length
+    covered := StatementInstances.coversB after b w
+    places := ((StatementInstances.namesOf after ++ StatementInstances.namesOf st0).all fun r =>
+        e.opens.any (·.1 == r) || b.place r == a.place r) &&
+      e.opens.all fun r => st1.holding.any fun o => b.place r.1 == some { root := .state o, path := [] }
+    state := untouchedB σ after w b b1 && constantsKept σ.toRelSetting b.store b1.store
+    versions := versionsFollow σ after w b1
+    slots := slotsAgree σ after w b1 g.act slots }
+
+/-- The steps strand `s` makes in a run from the points `at_` asks for. A step
+of another strand changes no count of this one's. -/
+def steps {C : Type} [Code C SourcePt] (code : C) (prm : RowParams) (sp : SourceStateParams σ) (F : FactsSpec σ)
+    (s : StrandId) (at_ : SourcePt → Bool) (acts : List (Act σ) → List (Act σ)) (store : ActId → Store → Store)
+    (run : List FactsCarry) : List (Option Step) :=
+  (List.range run.length).filterMap fun i =>
+    match run.drop i with
+    | k :: k' :: rest =>
+      match k.prev.strand? s, k'.prev.strand? s with
+      | some st, some st' =>
+        if st.steps != st'.steps && st.pending.isEmpty && st'.goesOn.isSome &&
+            (st.frames.head?.any fun f => at_ f.point) then
+          some (step code prm sp F s acts store k (k' :: rest))
+        else none
+      | _, _ => none
+    | _ => none
+
+end Check
+
+/-- The steps of a program's `main` strand. -/
+def stepsOf (prm : RowParams) (text : String) (fn : String) (pos : SPos) (phase : Nat)
+    (acts : ∀ {σ : StateSetting}, List (Act σ) → List (Act σ) := id) (store : ActId → Store → Store := fun _ => id) :
+    List (Option Step) :=
+  (treeOf text).toList.flatMap fun tree =>
+    let F : FactsSpec (sourceStateSettingOf (typeDeclsOf tree)) :=
+      { src := readSource tree, sym := symOf tree none prm, derives := srcDerives, hist := fun _ => ()
+        referent := referentBinding }
+    let code : SourceCode := { source := readSource tree, params := prm }
+    steps code prm (declaredParams tree none) F [] (· == { fn, pos, phase }) acts store
+      (RowActsInstances.Destructuring.carried code F)
+
+/-- The acts without those that write a value. -/
+def unwritten {σ : StateSetting} (acts : List (Act σ)) : List (Act σ) :=
+  acts.filter fun
+    | .write _ _ (.value _) _ => false
+    | _ => true
+
+/-- The store with a binding of the activation holding another value. -/
+def other (x : String) (act : ActId) (s : Store) : Store := s.setRoot (.binding act x) (some (.owned (.int 64 false 9)))
+
+/-! ## A hidden slot emptied -/
+
+def assigned : Step :=
+  { from_ := ([1], 1), to_ := ([2], 0), full := [], owed := 0, covered := true, places := true, state := true
+    versions := true, slots := true }
+
+-- The row takes the call's result from its slot and writes it. The acts leave
+-- the slot as it was.
+#guard stepsOf DeclaredPlaces.params HiddenSlots.assigned "main" [1] 1 == [some assigned]
+-- Another value of the binding the state reads is refused.
+#guard stepsOf DeclaredPlaces.params HiddenSlots.assigned "main" [1] 1 (store := other (binderName "x" [0])) ==
+  [some { assigned with state := false, versions := false }]
+-- So is the edge without its write.
+#guard stepsOf DeclaredPlaces.params HiddenSlots.assigned "main" [1] 1 (acts := unwritten) ==
+  [some { assigned with state := false, versions := false }]
+
+/-! ## A hidden slot filled, with a release owed -/
+
+def returned : Step :=
+  { from_ := ([1], 0), to_ := ([1], 4), full := ["%ret"], owed := 1, covered := true, places := true, state := true
+    versions := true, slots := true }
+
+-- The row leaves the returned value in its slot, and owes the release of `s`,
+-- which the acts consume.
+#guard stepsOf (releasing ["s"]) HiddenSlots.released "count_purse" [1] 0 == [some returned]
+-- Another value in the slot is refused, and by the last clause alone.
+#guard stepsOf (releasing ["s"]) HiddenSlots.released "count_purse" [1] 0 (store := other "%ret") ==
+  [some { returned with slots := false }]
+
+/-! ## A scope's exit with a release -/
+
+/-- A block whose end releases the binding it made. -/
+def scoped : String := program purseDecl ["  let one = 1_u64;", "  if one == 1_u64 {",
+  "    let s = make_purse(first: 6_u64);", "  }", "  let x = one;"]
+
+def left : Step :=
+  { from_ := ([1, 0, 0], 1), to_ := ([2], 0), full := [], owed := 1, covered := true, places := true, state := true
+    versions := true, slots := true }
+
+#guard stepsOf (releasing ["s"]) scoped "main" [1, 0, 0] 1 == [some left]
+-- Another value of a binding that stays in scope is refused.
+#guard stepsOf (releasing ["s"]) scoped "main" [1, 0, 0] 1 (store := other (binderName "one" [0])) ==
+  [some { left with state := false, versions := false }]
+
+/-! ## An object, a context and an atomic block -/
+
+/-- The steps of a strand of the first case's run. -/
+def firstSteps (s : StrandId) (fn : String) (pos : SPos) (phase : Nat) (store : ActId → Store → Store := fun _ => id) :
+    List (Option Step) :=
+  steps firstCaseCode firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) firstCaseFactsSpec s
+    (· == { fn, pos, phase }) id store RowActsInstances.Guard.carried
+
+def plain (from_ to_ : SPos × Nat) : Step :=
+  { from_, to_, full := [], owed := 0, covered := true, places := true, state := true, versions := true, slots := true }
+
+#eval (firstSteps [] "main" [0] 0, firstSteps [] "main" [1, 0, 1] 0, firstSteps [] "main" [1, 0, 2] 0,
+  firstSteps [0] "wait_until_set" [0] 0)
+#eval (stepsOf DeclaredPlaces.params HiddenSlots.assigned "main" [1] 1,
+  stepsOf (releasing ["s"]) HiddenSlots.released "count_purse" [1] 0, stepsOf (releasing ["s"]) scoped "main" [1, 0, 0] 1)
+
+end EdgesTaken

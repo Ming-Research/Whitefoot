@@ -44,6 +44,24 @@ def Went (es : List (SymEdge (R.setting src))) (t : Store) (c : Control SourcePt
   ∃ e ∈ es, e.call = none ∧ Leads e.dst c ∧
     ∃ b out, Along R src m prior s f st0 inputs e.acts b out ∧ Alike b.store t
 
+/-- The store of a row that went on by an edge agrees with what the edge's acts
+leave, wherever the state after them reads: the part of `Reader.EdgeTaken` that
+compares the two stores. -/
+theorem Went.untouched {es : List (SymEdge (R.setting src))} {t : Store} {c : Control SourcePt}
+    (went : Went R src m prior s f st0 inputs es t c) :
+    ∃ e ∈ es, e.call = none ∧ Leads e.dst c ∧
+      ∃ b out, ActsTaken (R.setting src) st0 e.acts (R.reading src m prior s f) b inputs out ∧
+        ∀ v, Untouched (R.setting src) (st0.applyAll e.acts) v b { b with store := t } := by
+  obtain ⟨e, mem, call, leads, b, out, along, alike⟩ := went
+  refine ⟨e, mem, call, leads, b, out, along.taken, fun v => ⟨?_, fun _ _ _ _ => (alike.root _ trivial).symm⟩⟩
+  refine List.all_eq_true.2 fun q _ => ?_
+  show sameHeld (b.store.get? q) (t.get? q) = true
+  have same : t.get? q = b.store.get? q := alike.get? q.path trivial
+  rw [same]
+  cases b.store.get? q with
+  | none => rfl
+  | some h => cases h <;> simp [sameHeld, Held.same]
+
 theorem does_edge {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : SourceFn} {pt : SourcePt} {act : ActId}
     {established : List String} {k : Nat} {target : Option Arrival} {owns : List (String × String)}
     {es : List (SymEdge (R.setting src))} {t : Store} (named : pt.fn = fn.name)

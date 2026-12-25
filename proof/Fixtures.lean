@@ -252,6 +252,7 @@ import Fixtures.DescribeCounterexamples
 import Fixtures.RowActsInstances
 import Fixtures.UnreachedReads
 import Fixtures.HiddenSlots
+import Fixtures.EdgesTaken
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
 import Fixtures.ViewsCases
