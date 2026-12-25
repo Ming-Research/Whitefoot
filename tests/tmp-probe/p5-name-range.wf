@@ -1,0 +1,30 @@
+fn need(a: &Array<u64, 4>, w: u64) -> r: u64 reads(a) contract {
+  ensures forall low(k in 0_u64..4_u64): a^[k] <= w;
+} {
+  return need(a: a, w: w);
+}
+
+fn f(a: &Array<u64, 4>, v: u64, w: u64, c: Bool) -> r: u64 reads(a) {
+  let t = 0_u64;
+  if v >= 5_u64 {
+    set t = 1_u64;
+  } else {
+    set t = need(a: a, w: w);
+  }
+  if c {
+    if v > 3_u64 {
+      return 0_u64;
+    }
+  } else {
+    if v > 3_u64 {
+      return 1_u64;
+    }
+  }
+  let first = a^[0_u64];
+  invariant bounded: first <= w;
+  return t;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

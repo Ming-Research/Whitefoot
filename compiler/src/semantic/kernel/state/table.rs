@@ -202,13 +202,7 @@ impl State<'_> {
             }
             IrAnalysisInstruction::Read { place, .. } | IrAnalysisInstruction::Take { place, .. } => {
                 match self.place_value(point, *place)? {
-                    Some(class) => {
-                        #[cfg(test)]
-                        if crate::semantic::kernel::derive::join::trial::KEY_CONTENT.load(std::sync::atomic::Ordering::Relaxed) {
-                            println!("READ {value:?} is {class:?} {:?}", self.values.node(class));
-                        }
-                        Ok(class)
-                    }
+                    Some(class) => Ok(class),
                     None => Ok(self.values.intern(Node::Opaque(value))),
                 }
             }
@@ -1798,33 +1792,8 @@ impl State<'_> {
             Raw::Payload { variant, field } => Step::Payload { variant, field },
             Raw::Deref => Step::Deref,
             Raw::Index(offset) => {
-                #[allow(unused_mut)]
-                let mut value = self.subscript(offset, subscripts)?;
+                let value = self.subscript(offset, subscripts)?;
                 if self.types.is_map(at) {
-                    #[cfg(test)]
-                    if crate::semantic::kernel::derive::join::trial::KEY_CONTENT.load(std::sync::atomic::Ordering::Relaxed)
-                        && let (Subscripts::Classes, Offset::Ir(key)) = (subscripts, offset)
-                    {
-                        let naming = self.naming_of(key)?;
-                        let found = naming.is_some();
-                        let point = self.graph.defs.get(key.index()).copied().flatten();
-                        let held = match (naming, point) {
-                            (Some(naming), Some(Def::Instruction { block, index })) => {
-                                self.held(naming, Point::at(block, index)?, &[])?
-                            }
-                            _ => None,
-                        };
-                        println!("KEY {key:?} named {found} held {:?} node {:?} plain {:?}", held, held.map(|held| self.values.node(held).clone()), self.values.node(value).clone());
-                    }
-                    #[cfg(test)]
-                    if crate::semantic::kernel::derive::join::trial::KEY_CONTENT.load(std::sync::atomic::Ordering::Relaxed)
-                        && let (Subscripts::Classes, Offset::Ir(key)) = (subscripts, offset)
-                        && let Some(Def::Instruction { block, index }) = self.graph.defs.get(key.index()).copied().flatten()
-                        && let Some(naming) = self.naming_of(key)?
-                        && let Some(content) = self.held(naming, Point::at(block, index)?, &[])?
-                    {
-                        value = content;
-                    }
                     named = match offset {
                         Offset::Ir(offset) => self.value_type(offset).map(Named::Value),
                         Offset::Value(offset) => self.values.named(offset),
@@ -1852,9 +1821,34 @@ impl State<'_> {
         Ok((step, below))
     }
 
+    /// Trial (#1974): the content of the bytes the key `value` names, as they
+    /// stand where the key was evaluated.
+    #[cfg(test)]
+    pub(super) fn trial_key(&mut self, value: IrValueId) -> Result<Option<ValueId>, StateFailure> {
+        use crate::semantic::kernel::derive::join::trial::KEY_CONTENT;
+        if !KEY_CONTENT.load(std::sync::atomic::Ordering::Relaxed) || !self.is_key(value) {
+            return Ok(None);
+        }
+        let Some(Def::Instruction { block, index }) = self.graph.defs.get(value.index()).copied().flatten() else {
+            return Ok(None);
+        };
+        let Some(naming) = self.naming_of(value)? else {
+            return Ok(None);
+        };
+        let held = self.held(naming, Point::at(block, index)?, &[])?;
+        println!("KEY {value:?} holds {held:?} {:?}", held.map(|held| self.values.node(held).clone()));
+        Ok(held)
+    }
+
     fn subscript(&mut self, offset: Offset, subscripts: Subscripts) -> Result<ValueId, StateFailure> {
         match (subscripts, offset) {
-            (Subscripts::Classes, Offset::Ir(value)) => self.class(value),
+            (Subscripts::Classes, Offset::Ir(value)) => {
+                #[cfg(test)]
+                if let Some(content) = self.trial_key(value)? {
+                    return Ok(content);
+                }
+                self.class(value)
+            }
             (Subscripts::Classes, Offset::Value(value)) => Ok(value),
             (Subscripts::Unspecified, _) => Ok(self.unspecified()),
         }

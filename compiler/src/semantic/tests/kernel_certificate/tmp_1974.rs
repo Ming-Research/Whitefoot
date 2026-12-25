@@ -4,7 +4,7 @@ use super::{fixture, named_step, prf1};
 use crate::semantic::kernel::certificate::{Outcome, Premise, Step};
 use crate::semantic::kernel::certificate::rejection::Condition;
 use crate::semantic::kernel::relation::recording::Site;
-use crate::semantic::kernel::relation::{Arguments, CompareOp, Operand, Written, WrittenComparison};
+use crate::semantic::kernel::relation::{CompareOp, Written, WrittenComparison};
 
 fn show(outcome: &Outcome) -> String {
     match outcome {
@@ -48,11 +48,17 @@ fn requirements(items: &str) -> (super::Fixture, Vec<Step>) {
         .filter(|record| record.site == Site::Requires)
         .filter_map(|record| {
             let found = record.new.as_ref().ok()?;
+            let crate::semantic::kernel::relation::Formed::Plain(relation) = found else {
+                return None;
+            };
             let mut step = named_step(found, true, false, 0);
             step.spelling = format!("use of {}", record.spelling);
-            if let (Premise::Named(named), Some(node)) = (&mut step.premise, &record.node) {
-                named.lexical = Some(Ok((node.clone(), found.clone())));
-            }
+            step.premise = Premise::Comparison {
+                relation: Ok(relation.clone()),
+                shape: Some(WrittenComparison { written: Written::Equal, bound: None }),
+                multiplicity: None,
+                subscripts: Vec::new(),
+            };
             Some(step)
         })
         .collect();
@@ -71,34 +77,9 @@ fn bool_steps() {
         let (test, found) = requirements(&items);
         let (outcome, _) = test.judge("fits", |steps| *steps = found[..2].to_vec());
         println!("PROBE STEP Bool {name}: {}", show(&outcome));
+        for step in &found[..2] {
+            println!("  FORMED {:?}", step.premise);
+        }
     }
 }
 
-#[test]
-fn range_steps() {
-    for (name, one, two) in [
-        ("== same", "x^[k] == y^[k]", "x^[k] == y^[k]"),
-        ("== swapped", "x^[k] == y^[k]", "y^[k] == x^[k]"),
-        ("!= swapped", "x^[k] != y^[k]", "y^[k] != x^[k]"),
-        ("== different", "x^[k] == y^[k]", "y^[k] == z^[k]"),
-        ("<=, >=", "x^[k] <= y^[k]", "y^[k] >= x^[k]"),
-    ] {
-        let items = format!("fn inner(x: &Array<u64, 4>, y: &Array<u64, 4>, z: &Array<u64, 4>, i: u64, p: u64, q: u64, c: u64, d: u64) -> r: u64 reads(x), reads(y), reads(z) contract {{\n  requires forall one(k in 0_u64..4_u64): {one};\n  requires forall two(k in 0_u64..4_u64): {two};\n  requires c <= d;\n}} {{\n{ROW}");
-        let (test, found) = requirements(&items);
-        let (outcome, _) = test.judge("fits", |steps| {
-            *steps = found[..2].to_vec();
-            for step in steps {
-                if let Premise::Named(named) = &mut step.premise {
-                    named.arguments = Ok(Arguments {
-                        values: vec![Operand::Integer(
-                            crate::semantic::kernel::relation::Linear::constant(1),
-                            crate::semantic::model::CheckedType::Integer(crate::semantic::model::IntegerType::U64),
-                        )],
-                        checks: Vec::new(),
-                    });
-                }
-            }
-        });
-        println!("PROBE STEP range {name}: {}", show(&outcome));
-    }
-}

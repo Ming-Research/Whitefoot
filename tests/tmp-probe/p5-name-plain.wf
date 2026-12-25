@@ -1,0 +1,26 @@
+fn f(a: &Array<u64, 4>, v: u64, w: u64, c: Bool) -> r: u64 reads(a) {
+  let t = 0_u64;
+  if v >= 5_u64 {
+    set t = 1_u64;
+  } else {
+    if a^[0_u64] > w {
+      return 2_u64;
+    }
+  }
+  if c {
+    if v > 3_u64 {
+      return 0_u64;
+    }
+  } else {
+    if v > 3_u64 {
+      return 1_u64;
+    }
+  }
+  let first = a^[0_u64];
+  invariant bounded: first <= w;
+  return t;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
