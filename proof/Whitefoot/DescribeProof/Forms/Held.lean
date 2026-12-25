@@ -117,9 +117,10 @@ theorem acts_back {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ} {p
 
 theorem unplaced {acts : List (Act σ)} (h : DescribeProof.Formed.Rootless acts) (r : String) :
     ∀ act ∈ acts, placed act ≠ some r := by
-  intro act mem eq
-  have := h act mem
-  cases act <;> first | exact absurd this (by simp [DescribeProof.Formed.rooting]) | cases eq
+  intro act mem
+  have rootless := h act mem
+  revert rootless
+  cases act <;> simp [DescribeProof.Formed.rooting, placed]
 
 end FormsProof
 
