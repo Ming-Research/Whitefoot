@@ -315,10 +315,17 @@ such joins: 30,651 to 30,655 forms, 60,889 to 60,897 theory calls, 700,753 to
 
 ## A loop with `apart`
 
-`08-scatter-slices` still stops as unsupported (`RangeOrdinaryGoal`) under both rule
-sets, while the new checker proves its four obligations: under the draft's rules a
-loop with `apart` keeps the active checker's verdict whole. Without `apart` the
-draft's rules accept it (run 51543474835). #1972 owns this, after #1945.
+`08-scatter-slices` stops as unsupported (`RangeOrdinaryGoal`) under the active rules.
+Under the draft's rules the new checker proves its four obligations and judges the
+certificate itself (#1972), and rejects it at PAR-3 (active id RANGE-5). The requirement
+says that no two iterations share both the row and the column, while two places are
+separated only where one of their positions is proved to differ (decision
+`one-proved-separation`), and here neither is. Under a requirement that no two
+iterations share the row, the same loop is accepted, and so is the table as one array
+indexed by `8_u64 * r + c` under a requirement that no two iterations share that offset.
+The conformance cases `par3-neg-two-positions-only-together-separate`,
+`par3-pos-one-position-alone-separates` and `par3-pos-one-offset-of-two-numbers-separates`
+hold the three. Without `apart` the draft's rules accept the program (run 51543474835).
 
 ## Work without a memo
 
