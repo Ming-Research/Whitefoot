@@ -64,7 +64,7 @@ private theorem payload_part (laws : StateLaws σ) {a x : Owned} {ty el : σ.Ty}
     (hf : σ.payloadField ty v f = some (i, el)) (tag : (a.tag?.isSome && indexIn v vs == a.tag?) = true)
     (hx : a.at? [i] = some x) : σ.typed x el = true :=
   laws.parts (fun _ => none) a ty [.payload v f] [i] el x ha
-    (by simp only [walkPath, hv, hf, tag, hx, if_true, Option.map_some]) hx
+    (by simp only [walkPath, hv, hf, tag, hx, ite_true, Option.map_some]) hx
 
 private theorem index_part (laws : StateLaws σ) {a x : Owned} {ty el : σ.Ty} {z : Int} {k : Nat}
     (ha : σ.typed a ty = true) (he : σ.element ty = some el) (hs : σ.slot ty a z = some k)
@@ -83,7 +83,7 @@ private theorem no_payload (laws : StateLaws σ) (a : Owned) {ty el e : σ.Ty} {
     (hf : σ.payloadField ty v f = some (i, e)) (tag : (a.tag?.isSome && indexIn v vs == a.tag?) = true) :
     False := by
   have h := laws.layout_apart a ty (.payload v f) (.payload v f) (.slot 0)
-  simp only [layoutApart, ObservationStep.part, hv, hf, tag, if_true, he] at h
+  simp only [layoutApart, ObservationStep.part, hv, hf, tag, ite_true, he] at h
   simp at h
 
 private theorem base_part {ty : σ.Ty} {w : Option Owned} {q : Path}
@@ -114,7 +114,7 @@ theorem observe_typed (laws : StateLaws σ) (idx : String → Option Int) :
       | some a => simp [observePath, typedHeld_of_typed laws (base a rfl)]
     | true =>
       obtain ⟨el, a, he, rfl, parts⟩ := base
-      simp only [observePath, he, if_true, List.all_map, List.all_eq_true]
+      simp only [observePath, he, ite_true, List.all_map, List.all_eq_true]
       intro i _
       cases hx : a.at? [i] with
       | none => simp [hx]
@@ -178,7 +178,7 @@ theorem observe_typed (laws : StateLaws σ) (idx : String → Option Int) :
         cases w with
         | none => simp
         | some a =>
-          simp only [Bool.false_eq_true, if_false, List.all_append, Bool.and_eq_true]
+          simp only [Bool.false_eq_true, ite_false, List.all_append, Bool.and_eq_true]
           exact ⟨all_support _ fun _ => rfl, by simp⟩
     | index z =>
       simp only [observePath]
@@ -193,7 +193,7 @@ theorem observe_typed (laws : StateLaws σ) (idx : String → Option Int) :
             obtain ⟨el', a', he', ha, parts⟩ := base
             cases ha
             cases he.symm.trans he'
-            simp only [if_true, List.nil_append]
+            simp only [ite_true, List.nil_append]
             split
             · next hs =>
               rw [List.all_cons, Bool.true_or, Bool.true_and]
@@ -202,7 +202,7 @@ theorem observe_typed (laws : StateLaws σ) (idx : String → Option Int) :
               exact parts _ x hx
             · simp
           | false =>
-            simp only [Bool.false_eq_true, if_false, List.all_append, Bool.and_eq_true]
+            simp only [Bool.false_eq_true, ite_false, List.all_append, Bool.and_eq_true]
             refine ⟨all_support _ fun _ => rfl, ?_⟩
             cases hs : σ.slot ty a z with
             | none => simp
