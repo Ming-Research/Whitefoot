@@ -100,6 +100,24 @@ theorem writesOf_sound {x : List RowEvent × Place} : ∀ (row : Row P) (s : Sto
   | outside why => intro s acc _ h; simp [writesOf] at h
   | finish c => intro s acc _ h; simp [writesOf] at h
 
+theorem writesOf_claim {p : Place} {u : Held → Option Held} {k : Held → Row P} {s t : Store} {a : Access} {old : Held}
+    {acc : List RowEvent}
+    (ha : a = ({ kind := .write, place := p.redirectBy r.redirect, claim := true } : Access))
+    (hd : a.defined s r.writeHolding = true) (hg : s.get? a.place = some old)
+    (hp : (match u old with | none => some s | some v => s.put a.place (some v)) = some t) :
+    writesOf r (.claim p u k) s acc = (acc, a.place) :: writesOf r (k old) t (acc ++ [.access a (u old)]) := by
+  subst ha
+  cases hu : u old with
+  | none =>
+    rw [hu] at hp
+    have same : some s = some t := hp
+    cases same
+    simp only [writesOf, hd, hg, hu]
+  | some v =>
+    rw [hu] at hp
+    have put : s.put (p.redirectBy r.redirect) (some v) = some t := hp
+    simp only [writesOf, hd, hg, hu, put]
+
 /-- What one advance adds to the writes, and what those after it keep. -/
 theorem writesOf_advance {row next : Row P} {s t : Store} {a : Access} {added acc : List RowEvent}
     (step : RowAdvance r row s a added next t) :
@@ -120,17 +138,9 @@ theorem writesOf_advance {row next : Row P} {s t : Store} {a : Access} {added ac
     simp only [writesOf, hd, hp]
     exact ⟨fun _ => List.mem_cons_self, fun x hx => List.mem_cons_of_mem _ hx⟩
   | claim ha hd hg hu hp =>
-    subst ha
     subst hu
-    simp only [writesOf, hd, hg]
-    split at hp
-    · rename_i none_
-      cases hp
-      simp only [none_]
-      exact ⟨fun _ => List.mem_cons_self, fun x hx => List.mem_cons_of_mem _ hx⟩
-    · rename_i some_
-      simp only [some_, hp]
-      exact ⟨fun _ => List.mem_cons_self, fun x hx => List.mem_cons_of_mem _ hx⟩
+    rw [writesOf_claim ha hd hg hp]
+    exact ⟨fun _ => List.mem_cons_self, fun x hx => List.mem_cons_of_mem _ hx⟩
 
 theorem writesOf_later {row : Row P} {s : Store} {acc : List RowEvent}
     (before : RowPrefix r start initial row s acc) :

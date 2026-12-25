@@ -19,7 +19,7 @@ what each takes and who proves it.
    of its edge, a stop for a reason of an operation's is a run up to a site
    that is undefined, which acceptance excludes, each live reference has one
    selected target, and what the clauses read is there. `RowActsStatements.lean`
-   divides the first and the third into parts (#1998 to #2001), and the last
+   divides the first and the third into parts (#1998, #2000, #2001, #2009, #2010), and the last
    is #2002.
 3. `EntriesAndReturns` (#1912): an activation begins, and goes on after a
    call, as the entry and the continuation say.
@@ -720,8 +720,8 @@ def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine 
       (referenceValid (st.applyAll pre) a1 v ref = true ∨ st.has ((st.applyAll pre).canon ref) = false) →
       SelectedSource (R.setting src) (st.applyAll pre) v a1.store ref h ty
 
-/-- Its item proves it from what an act leaves of the history (`historyAfter`)
-and `DescribePremises.validity`. -/
+/-- #2009. It is to be proved from what an act leaves of the history
+(`historyAfter`) and `DescribePremises.validity`. -/
 def ReferencesSelect : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed SelectsReferences
 
