@@ -15,11 +15,6 @@ namespace ViewsProof
 
 variable {T : Type} [DecidableEq T] {tc : TypeCells T} {pr : Query T → Bool}
 
-theorem any_some {α : Type} {o : Option α} {f : α → Bool} (h : o.any f = true) : ∃ x, o = some x ∧ f x = true := by
-  cases o with
-  | none => cases h
-  | some x => exact ⟨x, rfl, h⟩
-
 theorem eqb_comm {α : Type} [DecidableEq α] (a b : α) : (a == b) = (b == a) := by
   rw [Bool.eq_iff_iff, beq_iff_eq, beq_iff_eq]
   exact ⟨Eq.symm, Eq.symm⟩
@@ -289,8 +284,8 @@ node alike in either order. -/
 theorem disjoint_comm (self : Boundary T K) (o : OverlapAt T) {a b : CodePath}
     (ha : (o.resolve a).any (Loc.plain o.tc) = true) (hb : (o.resolve b).any (Loc.plain o.tc) = true) :
     (o.withRow self).disjoint a b = (o.withRow self).disjoint b a := by
-  obtain ⟨l, el, pl⟩ := any_some ha
-  obtain ⟨m, em, pm⟩ := any_some hb
+  obtain ⟨l, el, pl⟩ := any_witness ha
+  obtain ⟨m, em, pm⟩ := any_witness hb
   have el' : (o.withRow self).resolve a = some l := el
   have em' : (o.withRow self).resolve b = some m := em
   unfold OverlapAt.disjoint
@@ -300,3 +295,11 @@ theorem disjoint_comm (self : Boundary T K) (o : OverlapAt T) {a b : CodePath}
 
 end ViewsProof
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.ViewsProof.any_some : type_of% @Kernel.any_witness := @Kernel.any_witness

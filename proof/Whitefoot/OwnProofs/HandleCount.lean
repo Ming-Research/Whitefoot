@@ -285,39 +285,17 @@ theorem kinds_set {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob)
   · simp [h, ho, hk]
   · cases m.obj? q <;> simp [h]
 
-/-- Whether the life of a recorded object goes on. -/
-def life (m : Machine P) (o : ObjId) : Option Bool := (m.obj? o).map Obj.live
-
-theorem life_set {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob) (v : Obj) (q : ObjId) :
-    life (m.setObj o v) q = if q = o then some v.live else life m q := by
-  have he : (m.setObj o v).obj? q = (m.obj? q).map (fun x => if q = o then v else x) :=
-    ReleaseTrace.lookup_set m.objects o q v
-  unfold life
-  rw [he]
-  by_cases h : q = o
-  · simp [h, ho]
-  · cases m.obj? q <;> simp [h]
-
 theorem life_emit (m : Machine P) (y : StrandId) (ks : List EvKind) (q : ObjId) :
-    life (m.emit y ks) q = life m q := by
+    Machine.life (m.emit y ks) q = Machine.life m q := by
   unfold Machine.emit
   split <;> rfl
-
-theorem life_keep {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob) (v : Obj) (same : v.live = ob.live) (q : ObjId) :
-    life (m.setObj o v) q = life m q := by
-  rw [life_set ho]
-  split
-  · rename_i eq
-    rw [eq, same]
-    simp [life, ho]
-  · rfl
 
 /-- A machine after the handles `os` have ended, `ps` the ends of life owed
 for the objects whose last handle was among them. -/
 structure Ends (m m' : Machine P) (os : List ObjId) (ps : List Pending) : Prop where
   balance : ∀ o, m'.outstanding o + os.count o = m.outstanding o
   kinds : SameKinds m m'
-  lives : ∀ o, life m' o = life m o
+  lives : ∀ o, Machine.life m' o = Machine.life m o
   store : m'.store = m.store
   walks : m'.walks = m.walks
   strands : m'.strands = m.strands
@@ -372,7 +350,7 @@ theorem one_end {s : StrandId} {o : ObjId} {p : List Pending}
           have hk := kinds_set ho v rfl
           unfold Machine.emit
           split <;> exact hk
-        refine ⟨one_balance ho some_ s, kinds, fun q => (life_emit _ _ _ q).trans (life_keep ho v rfl q), ?_, ?_, ?_, ?_, ?_, fun q zero ne => ?_, only, fun q r hp => ?_⟩
+        refine ⟨one_balance ho some_ s, kinds, fun q => (life_emit _ _ _ q).trans (Machine.life_kept ho v rfl q), ?_, ?_, ?_, ?_, ?_, fun q zero ne => ?_, only, fun q r hp => ?_⟩
         · unfold Machine.emit; split <;> rfl
         · unfold Machine.emit; split <;> rfl
         · unfold Machine.emit; split <;> rfl
@@ -657,5 +635,15 @@ These names moved to the declarations below when their repeats were merged
 (#1917). They are kept only so that work begun before the merge still builds.
 #1951 deletes this section. Use the new names in new proofs. -/
 
+namespace Kernel.HandleCount
+export Kernel.Machine (life)
+end Kernel.HandleCount
+
 theorem Kernel.HandleCount.no_handles :
     type_of% @Kernel.Owned.handles_nil_of_releaseWork := @Kernel.Owned.handles_nil_of_releaseWork
+
+theorem Kernel.HandleCount.life_set :
+    type_of% @Kernel.Machine.life_setObj := @Kernel.Machine.life_setObj
+
+theorem Kernel.HandleCount.life_keep :
+    type_of% @Kernel.Machine.life_kept := @Kernel.Machine.life_kept

@@ -498,7 +498,7 @@ theorem endHandle_sole {y : StrandId} {i : ObjId} {to : Option Place} {ps : List
         by_cases kind : ob.kind = .shared
         · refine .inr ?_
           unfold Machine.unshared
-          rw [HeldLive.obj?_emit, ReplayOwed.obj_set, look]
+          rw [HeldLive.obj?_emit, Machine.obj?_setObj_map, look]
           simp [kind]
         · exact .inl (by simp [kind])
       · cases ok

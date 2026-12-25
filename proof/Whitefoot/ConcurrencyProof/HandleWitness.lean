@@ -324,7 +324,7 @@ theorem guard_then (t : Turn c env J V den m m' src) {act : ActId}
     · cases root.symm.trans eq
       rw [home]
     · have rows := MemberRestriction.localRows (path.tail t.step) t.faithful.stayLocal
-      have target : r.root = .binding act name := (StrandLocal.covers_root covers).symm.trans root
+      have target : r.root = .binding act name := (ov_covers_root covers).symm.trans root
       -- The binding exists, since it holds a handle.
       have lives : act ∈ m₀.store.acts := by
         refine inv.bound act name ?_
@@ -374,7 +374,7 @@ theorem access_then (uses : StatementUsesOrdered)
   · exact same_hb kj' hk' hj (one.trans same)
   · have clash : conflict m'.trace l j = true :=
       conflict_of hl' hj kl kj same (overlaps_of_covers covers over) (writes a is)
-    have root := StrandLocal.covers_root covers
+    have root := ov_covers_root covers
     rcases changeable with ⟨act, name, eq⟩ | ⟨o, eq⟩
     · exact binding_use t.sound t.permitted t.values t.next t.faithful on' low hl kl
         (root.symm.trans eq) lj clash lowk hk use
@@ -440,9 +440,10 @@ These names moved to the declarations below when their repeats were merged
 #1951 deletes this section. Use the new names in new proofs. -/
 
 namespace Kernel.HandleOrder
-export Kernel.StrandLocal (covers_root)
 export Kernel (at_longer)
 end Kernel.HandleOrder
 
 theorem Kernel.HandleOrder.roots_eq :
     type_of% @Kernel.StorePut.overlaps_root := @Kernel.StorePut.overlaps_root
+
+theorem Kernel.HandleOrder.covers_root : type_of% @Kernel.ov_covers_root := @Kernel.ov_covers_root

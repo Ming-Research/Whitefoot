@@ -1599,7 +1599,7 @@ theorem overlaps_of_covers {p q x : Place} (hp : p.covers x = true) (hq : q.cove
     p.overlaps q = true := by
   obtain ⟨rp, pp⟩ := ov_covers_iff.mp hp
   obtain ⟨rq, pq⟩ := ov_covers_iff.mp hq
-  rcases ov_prefix_total p.path q.path x.path pp pq with h | h
+  rcases List.prefix_or_prefix_of_prefix pp pq with h | h
   · exact Bool.or_eq_true_iff.mpr (.inl (ov_covers_iff.mpr ⟨rq.symm.trans rp, h⟩))
   · exact Bool.or_eq_true_iff.mpr (.inr (ov_covers_iff.mpr ⟨rp.symm.trans rq, h⟩))
 

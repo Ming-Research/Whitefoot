@@ -269,6 +269,9 @@ theorem own_execRow_finishes {P : Type} {Q : Control P → Prop} (r : StrandReac
 theorem ov_covers_iff {p q : Place} : p.covers q = true ↔ q.root = p.root ∧ p.path <+: q.path := by
   simp [Place.covers, List.isPrefixOf_iff_prefix]
 
+/-- A place covers places of its own root only. -/
+theorem ov_covers_root {p q : Place} (h : p.covers q = true) : q.root = p.root := (ov_covers_iff.mp h).1
+
 theorem ov_covers_refl (p : Place) : p.covers p = true :=
   ov_covers_iff.mpr ⟨rfl, ⟨[], List.append_nil _⟩⟩
 

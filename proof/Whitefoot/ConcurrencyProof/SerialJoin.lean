@@ -91,19 +91,6 @@ theorem noResult (facts : MemberFacts c env J V den T n) (unended : n.ended = no
   · intro z k taken
     exact absurd taken.1 (by simp [Machine.start])
 
-/-- A join of members of taken sites writes no result. -/
-theorem results_none {r : StrandReach} {y : StrandId} : ∀ {ids : List StrandId},
-    (∀ z ∈ ids, ∀ st, m.strand? z = some st → st.resultTo = none) → joinResults m y r ids = .ok m
-  | [], _ => rfl
-  | z :: ids, unread => by
-    have rest := results_none (r := r) (y := y) (ids := ids) fun i hi => unread i (List.mem_cons_of_mem _ hi)
-    rw [joinResults]
-    cases look : m.strand? z with
-    | none => exact rest
-    | some x =>
-      simp only [unread z List.mem_cons_self x look]
-      exact rest
-
 /-- Where the sites of origins of length `L` are the last ones taken, no
 unfinished member of one of them waits at a join. -/
 theorem member_runs {L : Nat} (facts : MemberFacts c (env.below (L + 1)) J V den T n)
@@ -171,7 +158,7 @@ theorem ready_step (facts : MemberFacts c env J V den T n) (unended : n.ended = 
   have strands : u.strands = n.strands := by
     rw [OwnStep.reduceCells_strands cells run, Machine.emit_strands]
   have none : joinResults u s st.reach ids = .ok u := by
-    apply results_none
+    apply joinResults_unbound
     intro z hz x hx
     obtain ⟨k, taken⟩ := members z hz
     exact noResult facts unended z k taken x ((strand?_congr strands z).symm.trans hx)
@@ -490,3 +477,6 @@ These names moved to the declarations below when their repeats were merged
 namespace Kernel.SerialJoins
 export Kernel.SerialSites (related_of serial_tail)
 end Kernel.SerialJoins
+
+theorem Kernel.SerialJoins.results_none :
+    type_of% @Kernel.joinResults_unbound := @Kernel.joinResults_unbound

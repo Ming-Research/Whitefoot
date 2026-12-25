@@ -38,14 +38,8 @@ structure Separate (d : ReleaseSite Ty) (rs : List (Release Ty)) (P : Place → 
 
 variable {d : ReleaseSite Ty} {rs ss : List (Release Ty)} {P Q U : Place → Prop}
 
-theorem covers_root {q q' : Place} (h : q.covers q' = true) : q'.root = q.root :=
-  beq_iff_eq.mp (Bool.and_eq_true_iff.mp h).1
-
 theorem covers_path {q q' : Place} (h : q.covers q' = true) : q.path <+: q'.path :=
   List.isPrefixOf_iff_prefix.mp (Bool.and_eq_true_iff.mp h).2
-
-theorem covers_self (q : Place) : q.covers q = true := by
-  simp [Place.covers, List.isPrefixOf_iff_prefix]
 
 theorem Separate.nil : Separate d [] P := ⟨.nil, by simp⟩
 
@@ -70,7 +64,7 @@ theorem Separate.append (h : Separate d rs P) (g : Separate d ss Q)
 theorem Separate.roots (h : Separate d rs P) (g : Separate d ss Q)
     (same : ∀ q q', q'.root = q.root → P q → P q') (disj : ∀ q, P q → Q q → False)
     (left : ∀ q, P q → U q) (right : ∀ q, Q q → U q) : Separate d (rs ++ ss) U :=
-  h.append g (fun q q' hq hq' => Bool.eq_false_iff.mpr fun c => disj q' (same q q' (covers_root c) hq) hq') left right
+  h.append g (fun q q' hq hq' => Bool.eq_false_iff.mpr fun c => disj q' (same q q' (ov_covers_root c) hq) hq') left right
 
 /-- Put the recursive releases at the moved field's position. Only the
 order of the recursive releases relative to the later siblings changes. -/
@@ -226,7 +220,6 @@ theorem descendants (c : Ctx Ty) (x : String) (t : Ty) (pre steps : List (StepR 
       · exact levels (Separate.nil (P := Sibling p i)) (tail _ i rfl)
     | _ => simp [StepR.isSlot] at hs
 
-
 /-! ## Moves in operand order -/
 
 def SourceNames (b : Body Ty) : Prop :=
@@ -368,7 +361,6 @@ theorem leaf (ha : Good a) (names : SourceNames c.body) (l : Leaf Ty)
             simp only [useLeaf, h, hc, hn, leafSiblings]
             exact moved ha names p hw h hc
 
-
 omit [DecidableEq Ty] in
 /-- Fold owned and reference arguments in their written order. The
 accumulator can only append rejections, so a clean suffix requires
@@ -461,7 +453,6 @@ theorem call (names : SourceNames c.body) (ha : Good a)
         exact .inl hm
       · exact .inr (by simp)
 
-
 /-! ## Temporaries and whole owners -/
 
 end ExitPlaces
@@ -547,11 +538,10 @@ theorem covered (l : Leaf Ty) (cov : List Nat) (fs : List Ty)
       have eq := binding hq
       exact ⟨⟨_, congrArg Place.root eq, .inr ⟨i, rfl⟩⟩, eq⟩
     · intro i j q q' ei ej over
-      have he := (Root.binding.inj ((congrArg Place.root ei).symm.trans ((covers_root over).symm.trans
+      have he := (Root.binding.inj ((congrArg Place.root ei).symm.trans ((ov_covers_root over).symm.trans
         (congrArg Place.root ej)))).2
       exact Nat.repr_inj.mp ((String.append_right_inj ("$" ++ ("cov" ++ toString k ++ "_"))).mp he)
   · exact .nil
-
 
 /-! ## One event -/
 
@@ -725,7 +715,6 @@ theorem event (ha : Good a) (names : SourceNames c.body) (e : Ev Ty)
       exact .inl hm
     · exact .inr List.mem_cons_self
 
-
 /-! ## Combining the events and final scope exit -/
 
 omit [DecidableEq Ty] in
@@ -767,7 +756,7 @@ theorem exit (body : Body Ty) (names : SourceNames body) (a : AState Ty)
         exact ⟨⟨x, ⟨congrArg Place.root eq, names x (by simp [he])⟩,
           List.contains_iff_mem.mp hl, List.mem_reverse.mp hx⟩, eq⟩
       · intro x y q q' hx hy over
-        exact (Root.binding.inj ((congrArg Place.root hx).symm.trans ((covers_root over).symm.trans
+        exact (Root.binding.inj ((congrArg Place.root hx).symm.trans ((ov_covers_root over).symm.trans
           (congrArg Place.root hy)))).2
     simp only [edgeReleases, List.flatMap_cons, List.map_append, List.flatten_cons]
     apply head.roots tail (fun _ _ r ⟨x, hx, rest⟩ => ⟨x, hx.move r, rest⟩)
@@ -919,7 +908,7 @@ theorem distinctReleases : DistinctReleases := by
   intro C P Ty _ _ R m st f fn j hr he store evs ends rel n hrow
   have apart := releasesOrdered C P Ty R m st f fn j hr he store evs ends rel n hrow
   exact List.pairwise_map.mpr (apart.imp fun {x y} off eq => by
-    rw [← eq, covers_self] at off
+    rw [← eq, ov_covers_refl] at off
     cases off)
 
 end Kernel
@@ -937,3 +926,7 @@ theorem Kernel.ExitPlaces.writes_live :
     type_of% @Kernel.writeEffect_live := @Kernel.writeEffect_live
 
 theorem Kernel.ExitPlaces.bound_live : type_of% @Kernel.Joins.sub_bind := @Kernel.Joins.sub_bind
+
+theorem Kernel.ExitPlaces.covers_self : type_of% @Kernel.ov_covers_refl := @Kernel.ov_covers_refl
+
+theorem Kernel.ExitPlaces.covers_root : type_of% @Kernel.ov_covers_root := @Kernel.ov_covers_root

@@ -358,7 +358,7 @@ theorem outsideWrite (shared : OfShared u o) (held : u.heldAt o (.place p) = tru
     (cov : a.place.covers p = true) : False := by
   obtain ⟨h, get, has⟩ := whole cov held
   have none := ((I.law.handles n I.next).members u n src I.reach I.step (.refl _)).2 z k I.mem I.taken I.origin
-    e he a kind wrote (by rw [← StrandLocal.covers_root cov]; exact out) h get
+    e he a kind wrote (by rw [← ov_covers_root cov]; exact out) h get
   rw [holds_shared shared has] at none
   cases none
 

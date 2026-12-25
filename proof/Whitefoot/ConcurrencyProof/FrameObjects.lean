@@ -43,8 +43,6 @@ def face (ob : Obj) : ObjKind × Bool × Nat := (ob.kind, ob.live, ob.handles)
 
 theorem setObj_walk? (m : Machine P) (x : ObjId) (v : Obj) (z : ObjId) : (m.setObj x v).walk? z = m.walk? z := rfl
 
-theorem setObj_store (m : Machine P) (x : ObjId) (v : Obj) : (m.setObj x v).store = m.store := rfl
-
 /-! ## Two steps side by side, with the objects they name -/
 
 /-- The places, activations and objects at which two steps are compared:
@@ -459,17 +457,13 @@ theorem life_some {x : ObjId} {ob : Obj} {r : Place} {v : Held} {t : Store} (hm 
       .ok (({ (m.setObj x (dead ob)).emit y [.endOfLife x true] with store := t } : Machine P).emit y
         [.access { kind := .consume, place := ⟨ob.kind.root x, []⟩ }, .access { kind := .write, place := r }], []) := by
   simp only [endOfLife, hm, live, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.isSome_some, Machine.emit_store,
-    setObj_store, ex, get, put, dead]
+    ReplaySteps.setObjStore, ex, get, put, dead]
 
 theorem root_there {root : Root} (no : ∀ act name, root ≠ .binding act name) (u : Store) :
     u.placeExists ⟨root, []⟩ = true := by
   cases root with
   | binding act name => exact absurd rfl (no act name)
   | _ => simp [Store.placeExists, Store.rootExists]
-
-theorem kind_root (k : ObjKind) (x : ObjId) : ∀ act name, k.root x ≠ .binding act name := by
-  intro act name e
-  cases k <;> cases e
 
 /-- A state moves from its root to the place a close gives it. -/
 theorem goes_move {root : Root} (no : ∀ act name, root ≠ .binding act name) {r : Place} {v : Held} {t : Store}
@@ -534,18 +528,18 @@ theorem goes_life {x : ObjId} {r : Option Place} {q : List Pending} (ok : endOfL
           rw [life_none hn (e'.2.1.trans live) (walk.trans hw), e'.1]
       | some r =>
         cases ex : m.store.placeExists r with
-        | false => simp [endOfLife, hm, live, Machine.emit_store, setObj_store, ex] at ok
+        | false => simp [endOfLife, hm, live, Machine.emit_store, ReplaySteps.setObjStore, ex] at ok
         | true =>
           cases get : m.store.get? ⟨ob.kind.root x, []⟩ with
-          | none => simp [endOfLife, hm, live, Machine.emit_store, setObj_store, ex, get] at ok
+          | none => simp [endOfLife, hm, live, Machine.emit_store, ReplaySteps.setObjStore, ex, get] at ok
           | some v =>
             cases put : (m.store.setRoot (ob.kind.root x) none).put r (some v) with
-            | none => simp [endOfLife, hm, live, Machine.emit_store, setObj_store, ex, get, put] at ok
+            | none => simp [endOfLife, hm, live, Machine.emit_store, ReplaySteps.setObjStore, ex, get, put] at ok
             | some t =>
               rw [life_some hm live ex get put] at ok
               cases ok
               have move := goes_move (y := y) (o := o) (m := (m.setObj x (dead ob)).emit y [.endOfLife x true])
-                (kind_root ob.kind x) (r := r) (v := v) (t := t) (by rw [Machine.emit_store]; exact get)
+                (FrameStep.root_not_binding ob.kind x) (r := r) (v := v) (t := t) (by rw [Machine.emit_store]; exact get)
                 (by rw [Machine.emit_store]; exact ex) (by rw [Machine.emit_store]; exact put)
               refine ⟨_, plain_append (plain_cons (plain true) plain_nil)
                 (plain_cons (plain_access _) (plain_cons (plain_access _) plain_nil)),
@@ -636,8 +630,8 @@ theorem goes_born :
   have mine := h.used i (cov.used _ List.mem_cons_self i rfl)
   have agree := h.pair.agree.stores (t := m.store.setRoot (k.root i) (some (.owned v)))
     (u := n.store.setRoot (k.root i) (some (.owned v))) (setRoot_acts _ _ _) (setRoot_acts _ _ _)
-    fun q hq => hq.put (p := ⟨k.root i, []⟩) (x := some (.owned v)) rfl rfl (root_there (kind_root k i) _)
-      (root_there (kind_root k i) _)
+    fun q hq => hq.put (p := ⟨k.root i, []⟩) (x := some (.owned v)) rfl rfl (root_there (FrameStep.root_not_binding k i) _)
+      (root_there (FrameStep.root_not_binding k i) _)
   have t : Twin S y o a b ks (born m i k w v) (born n i k w v) := by
     refine ⟨h.pair.silent ⟨agree.recordL, agree.recordR, agree.ended, agree.counts, agree.strands, agree.places,
       fun act ha => ⟨(agree.acts act ha).live, (agree.acts act ha).roots, (agree.acts act ha).ended⟩⟩ rfl rfl,
@@ -1293,3 +1287,15 @@ theorem frameRepeatsObjects : FrameRepeatsObjects := by
             | _ => cases cls
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.FrameObjects.kind_root :
+    type_of% @Kernel.FrameStep.root_not_binding := @Kernel.FrameStep.root_not_binding
+
+theorem Kernel.FrameObjects.setObj_store :
+    type_of% @Kernel.ReplaySteps.setObjStore := @Kernel.ReplaySteps.setObjStore

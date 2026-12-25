@@ -248,19 +248,6 @@ theorem share_stops {o : ObjId} {y : String} {n : P} (reached : ∀ p, x.reached
     · cases made
       decide +kernel
 
-/-- A join of strands whose results no binding receives is not stuck. -/
-theorem join_unbound {q : StrandReach} : ∀ {ids : List StrandId},
-    (∀ i ∈ ids, ∀ y, M.strand? i = some y → y.resultTo = none) → joinResults M s q ids = .ok M
-  | [], _ => rfl
-  | i :: is, none_ => by
-    have next := join_unbound (q := q) (ids := is) fun k hk => none_ k (List.mem_cons_of_mem _ hk)
-    simp only [joinResults]
-    split
-    · rename_i y found
-      simp only [none_ i List.mem_cons_self y found]
-      exact next
-    · exact next
-
 end Machines
 
 /-! ## The rows' controls -/
@@ -522,7 +509,7 @@ theorem join_stops (reach : R.Reached m) (found : m.strand? st.id = some st) (re
     simp only [Machine.strand?, Machine.emit_strands]
   obtain ⟨_, _, _, _, _, _, _, _, kind, _⟩ := waits
   rcases kind with ⟨_, none_⟩ | ⟨name, i, y, _, rfl, at_, to⟩
-  · rw [join_unbound fun i hi y hy => by
+  · rw [joinResults_unbound fun i hi y hy => by
       have h := none_ i hi
       have hy : Strands.strandAt m.strands i = some y := (strand i).symm.trans hy
       rw [hy] at h
@@ -649,3 +636,12 @@ theorem ownershipStepsProgress_of (rows : RowStopsExcluded) : OwnershipStepsProg
   | unadmitted => exact unadmittedStopsExcluded C P Ty R m s why premises (stop _ hg)
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.ReleaseStops.join_unbound :
+    type_of% @Kernel.joinResults_unbound := @Kernel.joinResults_unbound

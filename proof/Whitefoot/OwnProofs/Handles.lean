@@ -692,6 +692,33 @@ theorem free (h : ReleaseTrace m) (i n : Nat) (e : Event) (he : m.trace[i]? = so
 
 end ReleaseTrace
 
+/-- The record of any object after one record is replaced. -/
+theorem Machine.obj?_setObj_map {P : Type} (m : Machine P) (o : ObjId) (v : Obj) (x : ObjId) :
+    (m.setObj o v).obj? x = (m.obj? x).map (fun y => if x = o then v else y) :=
+  ReleaseTrace.lookup_set m.objects o x v
+
+/-- Whether the life of a recorded object goes on. -/
+def Machine.life {P : Type} (m : Machine P) (o : ObjId) : Option Bool := (m.obj? o).map Obj.live
+
+theorem Machine.life_setObj {P : Type} {m : Machine P} {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob) (v : Obj) (q : ObjId) :
+    Machine.life (m.setObj o v) q = if q = o then some v.live else Machine.life m q := by
+  have he : (m.setObj o v).obj? q = (m.obj? q).map (fun x => if q = o then v else x) :=
+    ReleaseTrace.lookup_set m.objects o q v
+  unfold Machine.life
+  rw [he]
+  by_cases h : q = o
+  · simp [h, ho]
+  · cases m.obj? q <;> simp [h]
+
+theorem Machine.life_kept {P : Type} {m : Machine P} {o : ObjId} {ob : Obj} (ho : m.obj? o = some ob) (v : Obj) (same : v.live = ob.live) (q : ObjId) :
+    Machine.life (m.setObj o v) q = Machine.life m q := by
+  rw [Machine.life_setObj ho]
+  split
+  · rename_i eq
+    rw [eq, same]
+    simp [Machine.life, ho]
+  · rfl
+
 /-! ## The three remaining parts of block H -/
 
 namespace Realized

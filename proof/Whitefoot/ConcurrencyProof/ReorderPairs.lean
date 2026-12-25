@@ -111,7 +111,7 @@ theorem Given.lateFirst (G : Given c env J T b) (reach : Reaches c env.unordered
   have path₁ : Reaches c env.unordered p₁ q := .step _ _ _ _ first.step path
   have reach₂ := reach.tail first.step
   have reach₃ := Reaches.append reach₂ clean.reaches
-  have same : Bare p₂ p₃ := (cleaned G.premises clean reach₂ (liveBefore clean (running_of_stepAt second.step))).2.2
+  have same : Bare p₂ p₃ := (cleaned G.premises clean reach₂ (CleanupReaches.live clean (running_of_stepAt second.step))).2.2
   obtain ⟨z, k, st, u, k', mem, taken, look, active, pre, mem', taken', origin, op, sib⟩ :=
     G.latePair reach first path₁ late
   obtain ⟨_, _, mv⟩ := moves reach first.step first.strand
@@ -164,7 +164,7 @@ theorem Given.earlyAfter (G : Given c env J T b) (reach : Reaches c env.unordere
     MemberPair c env p₁ x y ∧ p₁.originOf y.source.concerns ≠ k.origin := by
   have reach₂ := reach.tail first.step
   have reach₃ := Reaches.append reach₂ clean.reaches
-  have same : Bare p₂ p₃ := (cleaned G.premises clean reach₂ (liveBefore clean (running_of_stepAt second.step))).2.2
+  have same : Bare p₂ p₃ := (cleaned G.premises clean reach₂ (CleanupReaches.live clean (running_of_stepAt second.step))).2.2
   have mem₃ := (same.members _).mp ((keepsAny reach first.step).members _ mem)
   have open₂ := open_of_bare same.symm (openAt G.all reach₃ second.step second.strand mem₃ taken inside)
   have open₁ := openBack (keepsAny reach first.step) (present_of reach mem taken) open₂
@@ -213,7 +213,7 @@ theorem Given.expandItem (G : Given c env J T b) (reach : Reaches c env.unordere
     expand G.cleanup G.premises reach distinct alike step
   have source : l.source = i.label.source := label.1.1
   have reach₁ := Reaches.append reach clean.reaches
-  have same : Bare m m₁ := (cleaned G.premises clean reach (liveBefore clean (running_of_stepAt takes.step))).2.2
+  have same : Bare m m₁ := (cleaned G.premises clean reach (CleanupReaches.live clean (running_of_stepAt takes.step))).2.2
   refine ⟨m₁, m₂, l, ⟨?_, takes, label, ?_, alike', distinct', reach₁, reach₁.tail takes.step, same⟩⟩
   · rw [source]
     exact clean
@@ -370,31 +370,13 @@ def hosts (x : DrainedLabel) : Nat := (x.events.filter Event.host).length
 
 theorem hosts_alike (h : x.Alike y) : hosts x = hosts y := congrArg List.length (h.1.2.1.ordered .host)
 
-/-- The turns of a step, by the kind of effect and its place among those of
-its kind. -/
-theorem nth {f : Effect} : ∀ {es : List Effect} {k : Nat}, k < es.count f →
-    ∃ i, es[i]? = some f ∧ (es.take i).count f = k
-  | [], _, h => by simp at h
-  | a :: es, k, h => by
-    by_cases eq : a = f
-    · subst eq
-      cases k with
-      | zero => exact ⟨0, rfl, rfl⟩
-      | succ k =>
-        rw [List.count_cons_self] at h
-        obtain ⟨i, at', count⟩ := nth (f := a) (es := es) (k := k) (by omega)
-        exact ⟨i + 1, at', by rw [List.take_succ_cons, List.count_cons_self, count]⟩
-    · rw [List.count_cons_of_ne eq] at h
-      obtain ⟨i, at', count⟩ := nth (es := es) h
-      exact ⟨i + 1, at', by rw [List.take_succ_cons, List.count_cons_of_ne eq, count]⟩
-
 theorem turns {E : Env} {es : List Effect} : stepInTurn E m s es = true ↔
     ∀ f k, k < es.count f → inTurn E m s k f = true := by
   unfold stepInTurn
   rw [List.all_eq_true]
   constructor
   · intro all f k less
-    obtain ⟨i, at', count⟩ := nth less
+    obtain ⟨i, at', count⟩ := effect_at_count less
     have here := all i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp at').1)
     simp only [at', count] at here
     exact here
@@ -495,3 +477,11 @@ theorem Given.goOn (G : Given c env J T b) (path : Confluence.Path (itemStep c e
 
 end ReorderPairs
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.ReorderPairs.nth : type_of% @Kernel.effect_at_count := @Kernel.effect_at_count

@@ -994,6 +994,13 @@ theorem terminated {env : Env} (hr : a.record = true) (ok : terminateStep env a 
   refine ⟨status, ?_, rfl, rfl, rfl, rfl, rfl, rfl⟩
   simp [commit, hr]
 
+/-- A step appends its events to the trace. -/
+theorem trace_step {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {s : StepSource} (reach : Reaches c env (Machine.start c) m)
+    (h : stepAt c env m s = some m') : m'.trace.toList = m.trace.toList ++ stepEvents m m' := by
+  obtain ⟨es, e⟩ := (FrameStep.stepAt_rel (FrameStep.inv_reaches reach (FrameStep.inv_start c)) h).trace
+  unfold stepEvents
+  rw [← e, ← Array.length_toList, List.drop_left]
+
 end StepCounts
 
 open StepCounts FrameStep in

@@ -450,7 +450,7 @@ theorem claim_obj (m : Machine P) (x : Access) (k : ObjId) :
   · rename_i w h1 h2
     split
     · rename_i ob found
-      rw [ReplayOwed.obj_set]
+      rw [Machine.obj?_setObj_map]
       by_cases hk : k = w
       · subst hk
         rw [found]
@@ -954,7 +954,7 @@ theorem Stage.share (S : Stage b z v q current u w m n) (V : View b z v current 
     intro k hk
     obtain ⟨ho, hw⟩ := S.fresh k hk
     refine ⟨?_, hw⟩
-    rw [ReplayOwed.obj_set, ReplayOwed.obj_set, ho]
+    rw [Machine.obj?_setObj_map, Machine.obj?_setObj_map, ho]
     by_cases e : k = o
     · subst e
       rw [foundM] at ho

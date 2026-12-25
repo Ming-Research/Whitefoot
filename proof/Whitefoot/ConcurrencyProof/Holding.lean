@@ -571,7 +571,7 @@ theorem readOnlyNeverWrites : ReadOnlyNeverWrites := by
     rw [root_state root] at fresh
     -- The object has no record, so no strand holds it.
     have state := ObjectPlaces.reachedState (o := o) (ObjectPlaces.stepLaw c) reach
-    have absent : ObjectPlaces.life m o = Option.none :=
+    have absent : Machine.life m o = Option.none :=
       Classical.byContradiction fun h => Nat.not_lt.mpr fresh (state.1.bound h)
     obtain ⟨notHeld, notWithin, _⟩ := ((state.2 absent).1.threads st mem).2.2 o rfl absent
     have inReach : o ∈ st.reach.holding := by

@@ -58,7 +58,7 @@ theorem memberEnds (I : Inner c env.unordered J R z k u n src) (ends : 0 < ended
       rw [pend] at resources
       have perm := resources.1 v get
       refine ⟨p, v, get, ?_, ?_⟩
-      · rw [count, made, countMap]
+      · rw [count, made, count_handleEnds]
         exact perm.count_eq o
       · have makes : Makes u b [{ kind := .consume, place := p }] := by
           rw [after]
@@ -366,7 +366,7 @@ theorem leaves (match' : MemberPrefixesMatch) (defined : TakenMemberStepsDefined
           obtain ⟨mem, es, home⟩ := accessHere T.reach T.first T.live hd dk
           exact O.noJoinedAt facts₁ (keepsStep T.reach T.first T.live) hf kind mem
             (by rw [es]; exact T.beside.below) (by rw [es]; exact home) dk
-            ((StrandLocal.covers_root cov).symm.trans root) rfl
+            ((ov_covers_root cov).symm.trans root) rfl
         · cases ends
 
 /-- Of a shared object both steps use, the member accessed a place outside it

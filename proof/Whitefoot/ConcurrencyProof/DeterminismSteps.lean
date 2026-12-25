@@ -77,7 +77,7 @@ theorem Grown.setObj (h : Grown s byHost a m) {o : ObjId} {old v : Obj} (found :
   { h with
     objects := fun i ob hi => by
       obtain ⟨ob', h', l⟩ := h.objects i ob hi
-      rw [obj?_set, h']
+      rw [Machine.obj?_setObj_map, h']
       by_cases e : i = o
       · subst e
         have same : old = ob' := Option.some.inj (found.symm.trans h')
@@ -244,14 +244,6 @@ theorem grown [Code C P] {c : C} {env : Env} {src : StepSource} (step : stepAt c
 
 /-! ## The step that ends the execution -/
 
-theorem open_before [Code C P] {c : C} {env : Env} {src : StepSource} (step : stepAt c env m src = some n) :
-    m.ended = none := by
-  cases h : m.ended with
-  | none => rfl
-  | some v =>
-    rw [endedTakesNoStep C P c env m src (by rw [h]; rfl)] at step
-    cases step
-
 /-- What a strand's step that ends the execution is: a row of a frame of the
 strand, which leaves every strand's record, and whose effects are the row's
 shared effects and then a host effect. -/
@@ -260,7 +252,7 @@ theorem ending_strand [Code C P] {c : C} {env : Env} (step : stepAt c env m (.st
     n.strands = m.strands ∧ ∃ (st : Strand P) (f : Frame P) (callers : List (Frame P)) (eff rest : List Effect),
       m.strand? s = some st ∧ st.frames = f :: callers ∧ eff.count .host = 0 ∧
         stepInTurn env m s (eff ++ .host :: rest) = true ∧ m.hostDone < n.hostDone := by
-  have live := open_before step
+  have live := running_of_stepAt step
   rcases endsOnlyByItsSource C P c env m n (.strand s) step live ends with h | ⟨y, callers, ctl, h, row, kind⟩
   · cases h
   cases h
@@ -338,7 +330,7 @@ theorem ending_place [Code C P] {c : C} {env : Env} {src : StepSource} (h : endS
       ∃ (s : StrandId) (st : Strand P) (f : Frame P), src = .strand s ∧ m.strand? s = some st ∧ f ∈ st.frames ∧
         env.inputs.hostOrder[m.hostDone]? = some f.origin ∧ terminatesBy env m.hostDone = false := by
   obtain ⟨step, ends, _, covered, _⟩ := endStep_some.mp h
-  have live := open_before step
+  have live := running_of_stepAt step
   rcases endsOnlyByItsSource C P c env m n src step live ends with rfl | ⟨s, _, _, rfl, _⟩
   · refine .inl ⟨rfl, ?_⟩
     simp only [stepAt] at step
@@ -418,7 +410,7 @@ theorem completedStays : CompletedStays := by
       · exact completed_of_strands (terminate_shape step).2.1.symm ⟨st, found, done⟩
       · cases step
   · intro ends h
-    rcases endsOnlyByItsSource C P c env m n src step (open_before step) ends with rfl | ⟨s, _, _, rfl, _⟩
+    rcases endsOnlyByItsSource C P c env m n src step (running_of_stepAt step) ends with rfl | ⟨s, _, _, rfl, _⟩
     · simp only [stepAt] at step
       split at step
       · exact completed_of_strands (terminate_shape step).2.1 h
@@ -451,3 +443,12 @@ theorem oneEndInTurn : OneEndInTurn := by
       rw [StrandOrigins.originsApart g.reached hs ht hf hf' (Option.some.inj ot)]
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.DeterminismSteps.open_before :
+    type_of% @Kernel.running_of_stepAt := @Kernel.running_of_stepAt

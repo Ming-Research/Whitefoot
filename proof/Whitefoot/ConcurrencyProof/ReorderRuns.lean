@@ -130,7 +130,7 @@ theorem runs_completes (hp : CleanupPremises c env) (h : Runs c env m w n) :
     · exact ⟨x, List.mem_cons_self, eq⟩
     · have reach₁ := Reaches.append reach clean.reaches
       have source : l.source = x.label.source := label.1.1
-      have same := (cleaned hp clean reach (liveBefore clean (running_of_stepAt taken.step))).2.2
+      have same := (cleaned hp clean reach (CleanupReaches.live clean (running_of_stepAt taken.step))).2.2
       obtain ⟨st, look, active⟩ := open_of_bare same op
       obtain ⟨_, _, mv⟩ := moves reach₁ taken.step taken.strand
       have look₂ := mv.adds.kept a st (by rw [source]; exact Ne.symm eq) look
@@ -225,7 +225,7 @@ theorem Given.serialRuns (G : Given c env J T b) (like : Bare b q) (h : Runs c e
     have reach₁ := Reaches.append reach clean.reaches
     have reach₂ := reach₁.tail taken.step
     have source : l.source = x.label.source := label.1.1
-    have live := liveBefore clean (running_of_stepAt taken.step)
+    have live := CleanupReaches.live clean (running_of_stepAt taken.step)
     have same := (cleaned G.premises clean reach live).2.2
     have path₁ : Reaches c env.unordered m₁ q := .step _ _ _ _ taken.step (Reaches.append runs.reaches toEnd)
     obtain ⟨head, sorted'⟩ := List.pairwise_cons.mp sorted
@@ -275,7 +275,7 @@ theorem lateRuns (hp : CleanupPremises c env) (h : Runs c env m w n) :
     intro reach late
     have reach₁ := Reaches.append reach clean.reaches
     have source : l.source = x.label.source := label.1.1
-    have live := liveBefore clean (running_of_stepAt taken.step)
+    have live := CleanupReaches.live clean (running_of_stepAt taken.step)
     have same := (cleaned hp clean reach live).2.2
     have lateX := late_iff.mp (late x List.mem_cons_self)
     refine late_append (cleanLate clean fun v' s p own _ => ?_)

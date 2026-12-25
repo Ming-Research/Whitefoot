@@ -115,9 +115,6 @@ def Before (Sib : StrandId → StrandId → Prop) (Open : StrandId → Prop) (x 
 
 variable {Sib : StrandId → StrandId → Prop} {Open : StrandId → Prop} {a b c d x y z : StrandId}
 
-theorem either (h : a <+: x) (g : b <+: x) : a <+: b ∨ b <+: a :=
-  (Nat.le_total a.length b.length).imp (shorter h g) (shorter g h)
-
 namespace Tree
 
 variable (T : Tree Sib Open)
@@ -145,7 +142,7 @@ theorem apart (s : Sib a b) (h : a <+: x) (g : b <+: x) : False := by
 /-- What stands under a later member than a late name does is late. -/
 theorem lateAfter (s : Sib a b) (h : a <+: x) (g : b <+: y) (late : Late Sib Open x) : Late Sib Open y := by
   obtain ⟨c, d, s', op, below⟩ := late
-  rcases either h below with sub | sub
+  rcases List.prefix_or_prefix_of_prefix h below with sub | sub
   · rcases T.right s' sub with rfl | sub
     · exact ⟨c, b, T.trans c a b s' s, op, g⟩
     · exact ⟨a, b, s, T.opens a b c d s s' sub op, g⟩
@@ -162,7 +159,7 @@ theorem before (h : Before Sib Open x y) (g : Before Sib Open y z) : Before Sib 
   rcases h with ⟨a, b, s, ha, hb⟩ | ⟨ly, nx⟩
   · rcases g with ⟨a', b', s', ha', hb'⟩ | ⟨lz, ny⟩
     · left
-      rcases either hb ha' with sub | sub
+      rcases List.prefix_or_prefix_of_prefix hb ha' with sub | sub
       · rcases T.left s' sub with rfl | sub
         · exact ⟨a, b', T.trans a b b' s s', ha, hb'⟩
         · exact ⟨a, b, s, ha, sub.trans hb'⟩
@@ -305,3 +302,17 @@ end Arrange
 end SerialOrder
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+section
+namespace Kernel.SerialOrder
+open Lineage (chain shorter equal lastChild)
+theorem either {a b x : StrandId} (h : a <+: x) (g : b <+: x) : a <+: b ∨ b <+: a :=
+  List.prefix_or_prefix_of_prefix h g
+end Kernel.SerialOrder
+end

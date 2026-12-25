@@ -241,11 +241,6 @@ theorem countLeft (reach : Reaches c env (Machine.start c) m) (counted : Handles
 
 /-! ## A release that is owed -/
 
-theorem countMap : ∀ os : List ObjId, (os.map Effect.handleEnd).count (.handleEnd o) = os.count o
-  | [] => rfl
-  | a :: os => by
-    by_cases eq : a = o <;> simp [countMap os, eq]
-
 /-- An owed step that ends a handle releases a value, and ends those its walk
 visits. -/
 theorem owedEnds {r : Pending} (h : pendingStep m st r = .next n es) (mem : .handleEnd o ∈ es) :
@@ -289,3 +284,18 @@ theorem owedEnds {r : Pending} (h : pendingStep m st r = .next n es) (mem : .han
 
 end HandleEnds
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+section
+namespace Kernel.HandleEnds
+open StepUses HeldLive
+theorem countMap {o : ObjId} : ∀ os : List ObjId, (os.map Effect.handleEnd).count
+    (.handleEnd o) = os.count o :=
+  fun os => count_handleEnds os o
+end Kernel.HandleEnds
+end

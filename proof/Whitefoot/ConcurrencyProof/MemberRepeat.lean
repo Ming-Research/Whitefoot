@@ -161,26 +161,6 @@ theorem pendingRuns {q : Pending} (defined : ∀ why, pendingStep m st q ≠ .st
     · exact (defined whyTailRelease (by simp only [pendingStep, work, ↓reduceIte])).elim
     · exact PendingStep.dropRuns (Bool.eq_false_iff.mpr work)
 
-/-- An owed step is no host effect. -/
-theorem pendingFree {q : Pending} (h : pendingStep m st q = .next n e) : Effect.host ∉ e := by
-  cases q with
-  | drop act =>
-    simp only [pendingStep] at h
-    split at h
-    · cases h
-    · cases h
-      exact List.not_mem_nil
-  | release p walk =>
-    obtain ⟨_, _, _, _, _, only⟩ := owedStep (fun a eq => by cases eq) h
-    intro mem
-    obtain ⟨_, eq⟩ := only _ mem
-    cases eq
-  | endOfLife o r =>
-    obtain ⟨_, _, _, _, _, only⟩ := owedStep (fun a eq => by cases eq) h
-    intro mem
-    obtain ⟨_, eq⟩ := only _ mem
-    cases eq
-
 /-- With every order open a step that is no host effect has its turn. -/
 theorem turns {env : Env} (free : Effect.host ∉ e) : stepInTurn env.unordered m y e = true := by
   unfold stepInTurn
@@ -645,7 +625,7 @@ theorem repeats (defined : TakenMemberStepsDefined) (late : Late x) :
       obtain ⟨ws, f, f'⟩ := pendingAgain (fun o r is => by
         subst is
         exact resources.1) raw raw'
-      exact ⟨n', e', there.trans raw', pendingFree raw', ws, ws, f, f', fun _ h => h⟩
+      exact ⟨n', e', there.trans raw', pendingStep_host raw', ws, ws, f, f', fun _ h => h⟩
     · have id : x.id = s := Machine.strand?_id A.look
       have raw : stepStrand c env.unordered m x.id = .next n₁ e₁ := by
         rw [id]
@@ -736,3 +716,6 @@ These names moved to the declarations below when their repeats were merged
 #1951 deletes this section. Use the new names in new proofs. -/
 
 theorem Kernel.MemberRepeat.strand_of : type_of% @Kernel.strand?_congr := @Kernel.strand?_congr
+
+theorem Kernel.MemberRepeat.pendingFree :
+    type_of% @Kernel.pendingStep_host := @Kernel.pendingStep_host

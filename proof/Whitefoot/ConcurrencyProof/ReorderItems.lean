@@ -234,12 +234,6 @@ theorem itemStep_some : itemStep c env d x = some d' ↔
 theorem bare_reached (hp : CleanupPremises c env) (reach : Reaches c env.unordered (Machine.start c) m) :
     Bare m m.drain := bare_drain (cleanable_of_reaches hp reach)
 
-theorem liveBefore {who : StrandId → Prop} (path : CleanupReaches c env who m n) (live : n.ended = none) :
-    m.ended = none := by
-  cases path with
-  | refl => exact live
-  | step _ _ _ _ _ _ step _ => exact running_of_stepAt step
-
 theorem cleaned (hp : CleanupPremises c env) {who : StrandId → Prop} (path : CleanupReaches c env who m n)
     (reach : Reaches c env.unordered (Machine.start c) m) (live : m.ended = none) :
     n.ended = none ∧ Machine.AlikeButCleanup m.drain n.drain ∧ Bare m n := by
@@ -298,7 +292,7 @@ theorem drainedOrigin (hT : CleanupTransfers) (hp : CleanupPremises c env) (good
   obtain ⟨_, m₁, m₂, l', path, taken, label, alike'⟩ := expand hT hp reach distinct alike step
   have before : Bare m d := (bare_reached hp reach).trans (bare_of_alike alike)
   have reach₁ := Reaches.append reach path.reaches
-  have between := (cleaned hp path reach (liveBefore path (running_of_stepAt taken.step))).2.2
+  have between := (cleaned hp path reach (CleanupReaches.live path (running_of_stepAt taken.step))).2.2
   have after : Bare m₂ d' := (bare_reached hp (reach₁.tail taken.step)).trans (bare_of_alike alike')
   obtain ⟨_, hy⟩ := here
   obtain ⟨y, look, _⟩ := (before.symm.trans between).look hy
@@ -379,7 +373,7 @@ theorem expandPath (hT : CleanupTransfers) (hp : CleanupPremises c env)
     obtain ⟨origin, step⟩ := itemStep_some.mp step
     obtain ⟨distinct', m₁, m₂, l, path, taken, label, alike'⟩ := expand hT hp reach distinct alike step
     have reach₁ := Reaches.append reach path.reaches
-    have between := (cleaned hp path reach (liveBefore path (running_of_stepAt taken.step))).2.2
+    have between := (cleaned hp path reach (CleanupReaches.live path (running_of_stepAt taken.step))).2.2
     obtain ⟨n, runs, final⟩ := ih (reach₁.tail taken.step) distinct' alike'
     refine ⟨n, .item m m₁ m₂ n x l w path taken label ?_ runs, final⟩
     rw [← between.origin, ((bare_reached hp reach).trans (bare_of_alike alike)).origin]
@@ -390,12 +384,6 @@ theorem expandPath (hT : CleanupTransfers) (hp : CleanupPremises c env)
 theorem counted {E : Env} (reach : Reaches c E (Machine.start c) m) : StepOrders.Counted m :=
   reaches_invariant (fun m : Machine P => StepOrders.Counted m) (StepOrders.counted_start c)
     (fun _ _ _ _ h step => (h.step step).1) reach
-
-theorem trace_step {E : Env} {src : StepSource} (reach : Reaches c E (Machine.start c) m)
-    (step : stepAt c E m src = some n) : n.trace.toList = m.trace.toList ++ stepEvents m n := by
-  obtain ⟨t, ht⟩ := LateSteps.prefixStep reach step
-  rw [stepEvents_append ht.symm]
-  exact ht.symm
 
 theorem Relevant.back {E : Env} (reach : Reaches c E (Machine.start c) m) (path : Reaches c E m n)
     (r : Relevant n f) : Relevant m f := by
@@ -437,8 +425,8 @@ theorem Runs.follows (hp : CleanupPremises c env) (h : Runs c env m w n) :
     have r₂ := r.back reach₂ rest.reaches
     have r₁ := r₂.back reach₁ (.step _ _ _ _ taken.step (.refl _))
     have events : l.events = stepEvents m₁ m₂ := congrArg (fun y : DrainedLabel => y.events) taken.label
-    rw [ih reach₂ r, trace_step reach₁ taken.step, List.filter_append,
-      cleanupQuiet hp path reach (liveBefore path (running_of_stepAt taken.step)) r₁, List.flatMap_cons,
+    rw [ih reach₂ r, StepCounts.trace_step reach₁ taken.step, List.filter_append,
+      cleanupQuiet hp path reach (CleanupReaches.live path (running_of_stepAt taken.step)) r₁, List.flatMap_cons,
       ← label.1.2.1.ordered f, events, List.append_assoc]
 
 /-- What an item's label shows of its strand: its ordered effects have the
@@ -459,7 +447,7 @@ theorem startDrained : Drained c env (Machine.start c : Machine P).drain :=
 and is from one it has not terminated. -/
 theorem notTermination {E : Env} {src : StepSource} (reach : Reaches c E (Machine.start c) m)
     (step : stepAt c E m src = some n) (going : ¬ HostTerminated n) : src ≠ .terminate ∧ ¬ HostTerminated m := by
-  have trace := trace_step reach step
+  have trace := StepCounts.trace_step reach step
   refine ⟨?_, fun ⟨e, he, rest⟩ => going ⟨e, by rw [trace]; exact List.mem_append_left _ he, rest⟩⟩
   rintro rfl
   simp only [stepAt] at step
@@ -482,7 +470,7 @@ theorem projected (hT : CleanupTransfers) (hp : CleanupPremises c env)
         m.trace.toList.filter (ordered f) = w.flatMap fun x => x.label.events.filter (ordered f)) ?_ ?_ reach
   · exact fun _ => ⟨[], _, .nil _, .refl _, fun _ h => (by cases h), fun _ _ => rfl⟩
   · intro m n src reach ih step going
-    have trace := trace_step reach step
+    have trace := StepCounts.trace_step reach step
     obtain ⟨no, before⟩ := notTermination reach step going
     obtain ⟨w, d, path, alike, fits, follows⟩ := ih before
     have live := running_of_stepAt step
@@ -521,3 +509,16 @@ end
 
 end ReorderItems
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.ReorderItems
+export Kernel.StepCounts (trace_step)
+end Kernel.ReorderItems
+
+theorem Kernel.ReorderItems.liveBefore :
+    type_of% @Kernel.CleanupReaches.live := @Kernel.CleanupReaches.live

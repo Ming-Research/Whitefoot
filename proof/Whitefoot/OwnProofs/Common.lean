@@ -1078,4 +1078,17 @@ theorem StructuralRow.split_last {α : Type} {es : List α} {e : α} (he : es.ge
       rw [List.getLast?_cons_cons] at he
       exact congrArg (List.cons x) (ih he)
 
+/-- In a list with distinct roots, looking a root up finds its value. -/
+theorem find_of_mem_nodup {r : Root} {w : Held} : ∀ {L : List (Root × Held)}, (L.map Prod.fst).Nodup → (r, w) ∈ L →
+    (L.find? (·.1 == r)).map (·.2) = some w
+  | [], _, h => by cases h
+  | (r', w') :: L, nd, h => by
+    rw [List.map_cons, List.nodup_cons] at nd
+    rcases List.mem_cons.mp h with e | h
+    · cases e
+      simp
+    · have ne : r' ≠ r := fun e => nd.1 (List.mem_map.mpr ⟨(r, w), h, e.symm⟩)
+      rw [List.find?_cons_of_neg (by simpa using ne)]
+      exact find_of_mem_nodup nd.2 h
+
 end Kernel

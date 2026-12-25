@@ -467,7 +467,7 @@ variable {g : Gone} {T V : Array Event} {a b : Machine P}
 theorem setObj (h : Fewer g T V a b) {o : ObjId} {x y : Obj} (less : ObjLess g o (some x) (some y)) :
     Fewer g T V (a.setObj o x) (b.setObj o y) := by
   refine ⟨h.fits, h.store, h.kept, fun i => ?_, h.strands, h.core, h.trace, h.kinds⟩
-  rw [ReplayOwed.obj_set, ReplayOwed.obj_set]
+  rw [Machine.obj?_setObj_map, Machine.obj?_setObj_map]
   rcases (h.obj i).out with ⟨ha, hb⟩ | ⟨x', y', ha, hb, l⟩
   · rw [ha, hb]
     trivial

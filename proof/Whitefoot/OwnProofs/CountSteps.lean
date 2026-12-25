@@ -271,17 +271,17 @@ theorem pending (reach : R.Reached m) (count : Count R (fun _ => 0) m) (live : m
       · -- the object lived until now, so no strand owed the release of its state
         obtain ⟨ob', found', _, alive⟩ := (reachableWellFormed C P R.code R.env m reach.2.2.1).2.2.2.2.2.2 st mem o none
           (by rw [due]; exact List.mem_cons_self)
-        have lives : HandleCount.life m o = some true := by
-          unfold HandleCount.life
+        have lives : Machine.life m o = some true := by
+          unfold Machine.life
           rw [found']
           exact congrArg some alive
         have unowed : o ∉ releasing m.strands := fun h => by
           rw [(count.released o h).1] at lives
           cases lives
-        have ended : HandleCount.life (m₃.setStrand { st with
+        have ended : Machine.life (m₃.setStrand { st with
             steps := st.steps + 1, pending := [.release ⟨.state o, []⟩ w] ++ rest }) o = some false := by
           rw [eq]
-          refine (life_emit _ _ _ o).trans ((life_set found _ o).trans ?_)
+          refine (life_emit _ _ _ o).trans ((Machine.life_setObj found _ o).trans ?_)
           simp
         have root := count.live o lives (count.free spent.2)
         have mine : ∀ q ∈ StrandCount.statesOf rest, q ∈ releasing m.strands := fun q hq =>

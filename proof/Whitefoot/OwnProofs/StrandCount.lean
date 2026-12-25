@@ -407,7 +407,7 @@ structure Passes (m m₂ : Machine P) (gone : List ObjId) (ps ps' : List Pending
   left : ∀ o ∈ gone, o ∈ statesOf ps ∧ o ∉ statesOf ps'
   once : (statesOf ps').Nodup
   here : ∀ o ∈ statesOf ps', o ∈ statesOf ps ∨
-    (o ∉ releasing m.strands ∧ life m₂ o = some false ∧ (m₂.store.root? (.state o)).isSome = true)
+    (o ∉ releasing m.strands ∧ Machine.life m₂ o = some false ∧ (m₂.store.root? (.state o)).isSome = true)
 
 theorem Passes.none {m m₂ : Machine P} {ps ps' : List Pending} (h : statesOf ps' = []) : Passes m m₂ [] ps ps' :=
   ⟨fun _ g => (nomatch g), by rw [h]; exact List.nodup_nil, fun o ho => by rw [h] at ho; cases ho⟩
@@ -482,9 +482,9 @@ structure Count (R : Realized C P Ty) (k : ObjId → Nat) (m : Machine P) : Prop
     ∃ t, d = some (t, .ref) ∧ m.walk? o = some (releaseWalk R.tc t)
   program : m.endedByHost = false
   final : m.ended.isSome = true → Returned R m
-  live : ∀ o, life m o = some true → (∀ y ∈ m.strands, o ∉ y.holding) → (m.store.root? (.state o)).isSome = true
+  live : ∀ o, Machine.life m o = some true → (∀ y ∈ m.strands, o ∉ y.holding) → (m.store.root? (.state o)).isSome = true
   once : (releasing m.strands).Nodup
-  released : ∀ o ∈ releasing m.strands, life m o = some false ∧ (m.store.root? (.state o)).isSome = true
+  released : ∀ o ∈ releasing m.strands, Machine.life m o = some false ∧ (m.store.root? (.state o)).isSome = true
 
 theorem Count.held {k : ObjId → Nat} (h : Count R k m) (o : ObjId) (none_ : k o = 0) :
     m.outstanding o = handlesHeld m o := by
@@ -759,7 +759,7 @@ theorem Count.next {k k' a b : ObjId → Nat} {s : StrandId} {st st' : Strand P}
       · exact (apart x hy).1 hx
       · exact lr x hx x (List.mem_append_right _ hy) rfl
   · have still : ∀ o ∈ releasing m.strands, o ∉ gone →
-        life m₂ o = some false ∧ (m₂.store.root? (.state o)).isSome = true := fun o ho off =>
+        Machine.life m₂ o = some false ∧ (m₂.store.root? (.state o)).isSome = true := fun o ho off =>
       ⟨mv.over o (old.released o ho).1, mv.states o (old.spare ho st mem) off (old.released o ho).2⟩
     intro o ho
     rw [now] at ho

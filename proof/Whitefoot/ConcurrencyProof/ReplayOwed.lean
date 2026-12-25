@@ -29,10 +29,6 @@ theorem emit_walk (m : Machine P) (s : StrandId) (ks : List EvKind) (x : ObjId) 
   unfold Machine.walk?
   rw [Machine.emit_walks]
 
-theorem obj_set (m : Machine P) (o : ObjId) (v : Obj) (x : ObjId) :
-    (m.setObj o v).obj? x = (m.obj? x).map (fun y => if x = o then v else y) :=
-  ReleaseTrace.lookup_set m.objects o x v
-
 /-! ## The ends of handles -/
 
 /-- What ending the handles of the objects `os` does, queuing `pend`. -/
@@ -85,17 +81,17 @@ theorem endOne {m n : Machine P} {s : StrandId} {o : ObjId} {pend : List Pending
         · rw [Machine.emit_strands]
           rfl
         · intro x hx
-          rw [HeldLive.obj?_emit, obj_set]
+          rw [HeldLive.obj?_emit, Machine.obj?_setObj_map]
           have ne : x ≠ o := fun e => hx (by simp [e])
           simp [ne]
         · intro x
-          rw [HeldLive.obj?_emit, obj_set]
+          rw [HeldLive.obj?_emit, Machine.obj?_setObj_map]
           by_cases e : x = o
           · subst e
             simp [ho]
           · simp [e]
         · intro x
-          rw [HeldLive.obj?_emit, obj_set]
+          rw [HeldLive.obj?_emit, Machine.obj?_setObj_map]
           by_cases e : x = o
           · subst e
             simp [ho]
@@ -159,9 +155,9 @@ theorem lifeNone {m n : Machine P} {s : StrandId} {o : ObjId} {pend : List Pendi
         · rw [Machine.emit_strands]
           rfl
         · intro x ne
-          rw [HeldLive.obj?_emit, obj_set]
+          rw [HeldLive.obj?_emit, Machine.obj?_setObj_map]
           simp [ne]
-        · rw [HeldLive.obj?_emit, obj_set, ho]
+        · rw [HeldLive.obj?_emit, Machine.obj?_setObj_map, ho]
           simp
         · refine ((ReplaySides.Adds.refl m).obj o _).emit ?_
           intro k hk a e
@@ -648,3 +644,6 @@ end Kernel.ReplayOwed
 
 theorem Kernel.ReplayOwed.emit_obj :
     type_of% @Kernel.HeldLive.obj?_emit := @Kernel.HeldLive.obj?_emit
+
+theorem Kernel.ReplayOwed.obj_set :
+    type_of% @Kernel.Machine.obj?_setObj_map := @Kernel.Machine.obj?_setObj_map

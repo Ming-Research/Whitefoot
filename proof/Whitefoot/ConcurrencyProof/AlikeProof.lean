@@ -174,23 +174,6 @@ theorem strand?_set (m : Machine P) (st : Strand P) (x : StrandId) :
   rw [List.find?_map, key]
   rfl
 
-theorem obj?_set (m : Machine P) (o i : ObjId) (v : Obj) :
-    (m.setObj o v).obj? i = (m.obj? i).map fun x => if i = o then v else x := by
-  let update := fun (p : ObjId × Obj) => if p.1 == o then (p.1, v) else p
-  have key : ((fun p : ObjId × Obj => p.1 == i) ∘ update) = (fun p => p.1 == i) := by
-    funext p
-    simp only [Function.comp_apply, update]
-    split <;> rfl
-  change ((m.objects.map update).find? (·.1 == i)).map (·.2) =
-    ((m.objects.find? (·.1 == i)).map (·.2)).map _
-  rw [List.find?_map, key]
-  cases hf : m.objects.find? (·.1 == i) with
-  | none => rfl
-  | some p =>
-    have hp : p.1 = i := by simpa using List.find?_some hf
-    subst hp
-    by_cases e : p.1 = o <;> simp [update, e]
-
 theorem Like.origin (h : Like ta tb a b) (x : StrandId) : a.originOf x = b.originOf x := by
   unfold Machine.originOf
   rw [h.strands]
@@ -286,7 +269,7 @@ theorem likeCongr (s : StrandId) :
   ends h := h.ends
   withStore h hT := { h with store := hT }
   finish h v := { h with ended := rfl }
-  setObj {_ _} h {o _} _ v _ := { h with objects := fun i => by rw [obj?_set, obj?_set, h.objects] }
+  setObj {_ _} h {o _} _ v _ := { h with objects := fun i => by rw [Machine.obj?_setObj_map, Machine.obj?_setObj_map, h.objects] }
   newObj h o v w :=
     { h with
       objects := fun i => lookup_append [(o, v)] i (h.objects i)
@@ -512,3 +495,19 @@ theorem alikeRespectsSteps : AlikeRespectsSteps := by
   | _ => rfl
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+section
+namespace Kernel.AlikeProof
+open StepCongr FrameStep
+open FrameReads (KindsAlike mem_notes)
+theorem obj?_set {P : Type} (m : Machine P) (o i : ObjId) (v : Obj) :
+    (m.setObj o v).obj? i = (m.obj? i).map fun x => if i = o then v else x :=
+  Machine.obj?_setObj_map m o v i
+end Kernel.AlikeProof
+end

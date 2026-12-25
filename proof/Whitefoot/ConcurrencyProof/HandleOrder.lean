@@ -278,7 +278,7 @@ theorem select_then (g : Premises) (t : Turn c env J V den m m' src) {st : Stran
     intro live i e hi made
     obtain ⟨q, cov, held⟩ := handle_place get has
     obtain ⟨l, d, low, less, hl, kl⟩ := seen p from'
-    have eq := StrandLocal.covers_root cov
+    have eq := ov_covers_root cov
     have changeable : Changeable q := by
       rcases root with ⟨act, name, r⟩ | ⟨s, r, _⟩
       · exact .inl ⟨act, name, eq.trans r⟩
@@ -289,7 +289,7 @@ theorem select_then (g : Premises) (t : Turn c env J V den m m' src) {st : Stran
   | @frozen t' p h o _ from' root get has ih =>
     intro live i e hi made
     obtain ⟨q, cov, held⟩ := handle_place get has
-    have eq : q.root = .frozen t' := (StrandLocal.covers_root cov).trans root
+    have eq : q.root = .frozen t' := (ov_covers_root cov).trans root
     have w := settled g t live hi made held
     simp only [SettledFor, eq] at w
     obtain ⟨k, e', hk, made', before⟩ := w
@@ -518,7 +518,7 @@ theorem create_end (g : Premises) (t : Turn c env J V den m m' src) (hi : m.trac
       (strand.trans (own_use t.step low hj use).1.symm))
   · have w := settled g t live hi made held
     refine hb_trans ?_ (own_before t low' hl (use_of_access dk) hj use less)
-    have eq := StrandLocal.covers_root cov
+    have eq := ov_covers_root cov
     have over : p.overlaps a.place = true := by simp [Place.overlaps, cov]
     have under {k : Nat} {e₂ : Event} {t' : ObjId} (hk : m.trace[k]? = some e₂) (made' : e₂.kind = .create t')
         (before : AtOrBefore m.trace i k) (r : a.place.root = .frozen t' ∨ a.place.root = .word t') :

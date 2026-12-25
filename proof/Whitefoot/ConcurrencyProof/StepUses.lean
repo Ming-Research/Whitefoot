@@ -111,14 +111,6 @@ theorem write {v : Held} (h : Adds R m n) (idle : ∀ k, Kept hs k → R k)
   · exact idle _ (kept_write hd.2)
   · exact idle _ (.plain fun _ => rfl)
 
-theorem write_admitted {v : Held} (ok : lifecycleWrite n s hs p v = .ok u) :
-    ({ kind := .write, place := p } : Access).admitted hs = true := by
-  simp only [lifecycleWrite] at ok
-  split at ok <;> try contradiction
-  rename_i _ hd _
-  simp only [Access.defined, Bool.and_eq_true] at hd
-  exact hd.2
-
 theorem writes {pairs : List (Place × Held)} (h : Adds R m n) (idle : ∀ k, Kept hs k → R k)
     (ok : writePairs n s hs pairs = .ok u) : Adds R m u := by
   induction pairs generalizing n with
@@ -216,7 +208,7 @@ theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell} (h : 
       · cases ok
       · refine write (h.emit fun k hk => idle k ?_) idle ok
         rcases List.mem_cons.mp hk with rfl | hk
-        · have adm := write_admitted ok
+        · have adm := JoinWrites.writeAdmitted ok
           exact ⟨idle_access (fun _ => (ChildEvents.admitted_write_not_object rfl rfl adm).1)
             (fun _ => (ChildEvents.admitted_write_not_object rfl rfl adm).2), by
               rintro _ ⟨⟩ o root
@@ -1147,3 +1139,6 @@ theorem Kernel.StepUses.row_seen :
 
 theorem Kernel.StepUses.admitted_state :
     type_of% @Kernel.ObjectPlaces.admittedState := @Kernel.ObjectPlaces.admittedState
+
+theorem Kernel.StepUses.write_admitted :
+    type_of% @Kernel.JoinWrites.writeAdmitted := @Kernel.JoinWrites.writeAdmitted

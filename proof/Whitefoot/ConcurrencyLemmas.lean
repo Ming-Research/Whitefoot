@@ -3108,4 +3108,38 @@ theorem Machine.obj?_setObj {P : Type} {m : Machine P} {o q : ObjId} {ob : Obj} 
     subst x
     by_cases h : o = q <;> simp [update, h]
 
+/-- An effect of a list, found by its place among those equal to it. -/
+theorem effect_at_count {x : Effect} : ∀ {es : List Effect} {i : Nat}, i < es.count x →
+    ∃ j, es[j]? = some x ∧ (es.take j).count x = i
+  | [], _, h => by simp at h
+  | e :: es, i, h => by
+    by_cases eq : e = x
+    · subst eq
+      cases i with
+      | zero => exact ⟨0, rfl, rfl⟩
+      | succ i =>
+        rw [List.count_cons_self] at h
+        obtain ⟨j, hj, hc⟩ := effect_at_count (Nat.lt_of_succ_lt_succ h)
+        exact ⟨j + 1, hj, by rw [List.take_succ_cons, List.count_cons_self, hc]⟩
+    · rw [List.count_cons_of_ne eq] at h
+      obtain ⟨j, hj, hc⟩ := effect_at_count h
+      exact ⟨j + 1, hj, by rw [List.take_succ_cons, List.count_cons_of_ne eq, hc]⟩
+
+/-- The ends of handles made for a list of objects, counted by object. -/
+theorem count_handleEnds (os : List ObjId) (z : ObjId) : (os.map Effect.handleEnd).count (.handleEnd z) = os.count z := by
+  induction os with
+  | nil => rfl
+  | cons o os ih =>
+    rw [List.map_cons, List.count_cons, List.count_cons, ih]
+    by_cases e : o = z <;> simp [e]
+
+/-- An owed step is no host effect. -/
+theorem pendingStep_host {P : Type} {m n : Machine P} {st : Strand P} {p : Pending} {es : List Effect} (ok : pendingStep m st p = .next n es) :
+    Effect.host ∉ es := by
+  cases p <;> simp only [pendingStep] at ok <;> (repeat' split at ok) <;>
+    first
+      | (cases ok; done)
+      | (cases ok; simp; done)
+      | (cases ok; split <;> simp)
+
 end Kernel

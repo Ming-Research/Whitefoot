@@ -228,7 +228,7 @@ theorem agrees (hp : CleanupPremises c env) (reach : Reaches c env (Machine.star
     simp [Machine.start, origins] at at'
   · intro m n src reach ih step going x hx
     obtain ⟨no, before⟩ := notTermination reach step going
-    rw [trace_step reach step, origins_append, names_append, origins_length]
+    rw [StepCounts.trace_step reach step, origins_append, names_append, origins_length]
     exact ⟨ih before x hx, stepNames hp rfl reach step no hx⟩
 
 /-- The count of ends is that of their events, also where the execution
@@ -247,13 +247,6 @@ theorem endsCounted (reach : Reaches c env (Machine.start c) m) :
     show b.trace.toList.countP (ordered .ending) = _
     rw [tr, List.countP_append, (each .ending (by simp)).1]
   exact (congrArg (· + es.count .ending) (tally.ends.trans (counted.ends live))).trans sum.symm
-
-theorem listedObject {ob : Obj} (found : m.obj? o = some ob) : (o, ob) ∈ m.objects := by
-  unfold Machine.obj? at found
-  obtain ⟨⟨o', ob'⟩, at', rfl⟩ := Option.map_eq_some_iff.mp found
-  have id : o' = o := by simpa using List.find?_some at'
-  subst id
-  exact List.mem_of_find?_eq_some at'
 
 /-- Each order is the origins of the execution's effects and a rest. -/
 theorem splits (hp : CleanupPremises c env) (reach : Reaches c env (Machine.start c) m)
@@ -280,7 +273,7 @@ theorem splits (hp : CleanupPremises c env) (reach : Reaches c env (Machine.star
     | none => simp [endedOf, found]
     | some ob =>
       rw [endedOf_of found]
-      exact cover.2.2.2 o ob (listedObject found)
+      exact cover.2.2.2 o ob (Machine.mem_of_obj? found)
 
 /-! ## Steps under inputs that name them -/
 
@@ -348,7 +341,7 @@ theorem lateEvents (h : LateReaches c env.unordered l u v) :
   | step u u' v src late step path ih =>
     intro reach live
     obtain ⟨new, eq, each⟩ := ih (reach.tail step) live
-    refine ⟨stepEvents u u' ++ new, by rw [eq, trace_step reach step, List.append_assoc], ?_⟩
+    refine ⟨stepEvents u u' ++ new, by rw [eq, StepCounts.trace_step reach step, List.append_assoc], ?_⟩
     have live' := Lineage.openOfReaches (LateSteps.latePath path) live
     have no : src ≠ .terminate := by
       rintro rfl
@@ -404,3 +397,12 @@ theorem hostsSwap
 
 end ReorderOrders
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.ReorderOrders.listedObject :
+    type_of% @Kernel.Machine.mem_of_obj? := @Kernel.Machine.mem_of_obj?

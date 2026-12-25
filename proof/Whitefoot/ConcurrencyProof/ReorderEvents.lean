@@ -160,14 +160,6 @@ theorem controlLists {st : Strand P} {f : Frame P} {callers : List (Frame P)} {c
   · obtain ⟨more, eq, t⟩ := controls hr ok
     exact unlisted t fun mem => h (eq ▸ List.mem_append_right _ mem)
 
-theorem owedHost {st : Strand P} {p : Pending} {es : List Effect} (ok : pendingStep m st p = .next n es) :
-    Effect.host ∉ es := by
-  cases p <;> simp only [pendingStep] at ok <;> (repeat' split at ok) <;>
-    first
-      | (cases ok; done)
-      | (cases ok; simp; done)
-      | (cases ok; split <;> simp)
-
 /-- The accesses a host event of a step lists are events of the step. -/
 theorem listed (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
     (no : src ≠ .terminate) : ∀ e ∈ stepEvents m n, ∀ a ∈ e.kind.hostAccesses,
@@ -218,7 +210,7 @@ theorem listed (reach : Reaches c env (Machine.start c) m) (step : stepAt c env 
     cases hp : x.pending with
     | cons p rest =>
       rw [stepStrand_pending going look active room hp] at raw
-      exact none ((unlisted t (owedHost raw)).same rfl)
+      exact none ((unlisted t (pendingStep_host raw)).same rfl)
     | nil =>
       cases hm : x.mode with
       | run =>
@@ -329,3 +321,12 @@ theorem _root_.Kernel.EventsAlike.ordered {l l' : List Event} (h : EventsAlike l
 
 end ReorderEvents
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.ReorderEvents.owedHost :
+    type_of% @Kernel.pendingStep_host := @Kernel.pendingStep_host

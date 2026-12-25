@@ -823,7 +823,7 @@ theorem endMany (s : StrandId) : ∀ (os : List ObjId) (n : Machine P), n.record
     rw [← hm] at first
     have objM : ∀ x, m.obj? x = if x = o then some (less ob 1) else n.obj? x := by
       intro x
-      have h := ReplayOwed.obj_set n o (less ob 1) x
+      have h := Machine.obj?_setObj_map n o (less ob 1) x
       subst hm
       refine Eq.trans (show _ = (n.setObj o (less ob 1)).obj? x from rfl) (h.trans ?_)
       by_cases e : x = o
@@ -1445,7 +1445,7 @@ theorem moved_end {n : Machine P} (g : n.Cleanable) {st : Strand P} {o : ObjId} 
   rw [← hn] at made
   have obj : ∀ y, n₀.obj? y = if y = o then some { ob with live := false } else n.obj? y := by
     intro y
-    have h := ReplayOwed.obj_set n o { ob with live := false } y
+    have h := Machine.obj?_setObj_map n o { ob with live := false } y
     subst hn
     refine Eq.trans (show _ = (n.setObj o { ob with live := false }).obj? y from rfl) (h.trans ?_)
     by_cases e : y = o

@@ -415,7 +415,7 @@ theorem noJoined (he : e ∈ stepEvents u n) (kind : e.kind = .join w) (hd : d �
 values and words. -/
 theorem noOwn (none : ¬ ∃ i, p.root = .frozen i ∨ p.root = .word i) (own : OwnRoot z p.root)
     (he : e ∈ stepEvents u n) (kind : e.kind = .access a) (cov : a.place.covers p = true) : False := by
-  have root := StrandLocal.covers_root cov
+  have root := ov_covers_root cov
   cases r : p.root with
   | binding act name => exact O.noBinding he kind (root.symm.trans r) (own_binding.mp (r ▸ own))
   | state i => exact O.noState he kind (root.symm.trans r) (own_state.mp (r ▸ own))
@@ -430,7 +430,7 @@ that the member accessed, is no place the step writes or consumes. -/
 theorem noWrite (shared : OfShared u o) (held : u.heldAt o (.place p) = true)
     (at_ : OwnRoot z p.root ∨ Near u z (fun _ => True) p) (he : e ∈ stepEvents u n) (kind : e.kind = .access a)
     (cov : a.place.covers p = true) : a.writes = false := by
-  have root := StrandLocal.covers_root cov
+  have root := ov_covers_root cov
   have none := heldRoot O.reach (O.law.handles u O.reach).frozen shared
     (show u.store.get? p = some (.owned (.handle o)) from of_decide_eq_true held) (List.mem_singleton.mpr rfl)
   rcases at_ with own | ⟨d, hd, under, b, kind', _, cov'⟩
@@ -469,7 +469,7 @@ theorem noTake (shared : OfShared u o) {h : HandleHolder} (held : u.heldAt o h =
           have kind : e.kind = .join s := by simpa using kind
           rcases at_ with own | ⟨d, hd, under, b, kind', _, cov⟩
           · exact O.noJoin he kind (own_binding.mp (root ▸ own))
-          · exact O.noJoined he kind hd under kind' ((StrandLocal.covers_root cov).symm.trans root) rfl
+          · exact O.noJoined he kind hd under kind' ((ov_covers_root cov).symm.trans root) rfl
         · cases ends
   | result s =>
     rcases at_ with inside | ⟨_, eq, _⟩
@@ -539,7 +539,7 @@ theorem noPut (shared : OfShared n o) {h : HandleHolder} (held : n.heldAt o h = 
 is no place above which the step accesses. -/
 theorem noSource (shared : OfShared u o) (own : z <+: o.1) {q : Place} (held : u.heldAt o (.place q) = true)
     (he : e ∈ stepEvents u n) (kind : e.kind = .access a) (cov : a.place.covers q = true) : False := by
-  have root := StrandLocal.covers_root cov
+  have root := ov_covers_root cov
   have none := heldRoot O.reach (O.law.handles u O.reach).frozen shared
     (show u.store.get? q = some (.owned (.handle o)) from of_decide_eq_true held) (List.mem_singleton.mpr rfl)
   rcases O.places o shared own q held with inside | ⟨d, hd, under, b, kind', wrote, cov'⟩

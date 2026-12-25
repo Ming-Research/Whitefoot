@@ -322,8 +322,8 @@ theorem absentAt {e₁ e₂ : Env} {a x : Machine P} (reach : Reaches c e₁ (Ma
   | none => rfl
   | some ob =>
     exfalso
-    have present : ObjectPlaces.life a (s, (x.counts s).creations) ≠ none := by
-      simp [ObjectPlaces.life, h]
+    have present : Machine.life a (s, (x.counts s).creations) ≠ none := by
+      simp [Machine.life, h]
     exact Nat.lt_irrefl _ (atX.bound (stays present))
 
 /-- An object present after a member's run alone was present at its start
@@ -335,10 +335,10 @@ theorem bornInside {env : Env} {a u : Machine P} {o : ObjId}
   have law : ObjectPlaces.StepLaw (P := P) c := ObjectPlaces.stepLaw c
   have first := ObjectPlaces.initial (P := P) c (o := o) (r := .frozen o) (Or.inl rfl)
   have ok := (ObjectPlaces.along law first reach).1
-  have present' : ObjectPlaces.life u o ≠ none := by
+  have present' : Machine.life u o ≠ none := by
     intro hl
     apply present
-    unfold ObjectPlaces.life at hl
+    unfold Machine.life at hl
     cases hx : u.obj? o with
     | none => rfl
     | some ob =>
@@ -348,7 +348,7 @@ theorem bornInside {env : Env} {a u : Machine P} {o : ObjId}
   · left
     intro hx
     apply old
-    unfold ObjectPlaces.life
+    unfold Machine.life
     rw [hx]
     rfl
   · exact .inr mine

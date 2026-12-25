@@ -26,7 +26,7 @@ variable {C P : Type} [Code C P] {c : C} {env env' : Env} {a b m n v : Machine P
 /-- #1640. An object has a record exactly when its index is below its
 origin's creation count. -/
 theorem life_iff_index (law : StepLaw c) (reach : Reaches c env (Machine.start c) m)
-    (o : ObjId) : life m o ≠ none ↔ o.2 < (m.counts o.1).creations := by
+    (o : ObjId) : Machine.life m o ≠ none ↔ o.2 < (m.counts o.1).creations := by
   have ok := (along law (initial (P := P) c (o := o) (r := .frozen o) (Or.inl rfl)) reach).1
   constructor
   · exact ok.bound
@@ -115,7 +115,7 @@ theorem stepFrozen (law : StepLaw c) {src : StepSource} (ok : Valid o (.frozen o
     (step : stepAt c env m src = some n) :
     ∀ b : Access, Seen m n b → b.place.root = .frozen o → b.kind ≠ .read →
       (b.kind = .write ∧ b.place.path = [] ∧ ∃ x, o = (x, (m.counts x).creations)) ∨
-      (b.kind = .consume ∧ life n o = some false) := by
+      (b.kind = .consume ∧ Machine.life n o = some false) := by
   rcases stepCases ok step with h | q
   · have ch := law ok h
     intro b seen root notRead
@@ -134,7 +134,7 @@ theorem stepFrozen (law : StepLaw c) {src : StepSource} (ok : Valid o (.frozen o
 /-- The frozen root's events along a path from a machine that holds the
 object's invariant, to a machine at which the object is not dead. -/
 theorem frozenFrom (law : StepLaw c) (path : Reaches c env' m b) (ok : Valid o (.frozen o) m)
-    (live : life b o ≠ some false) :
+    (live : Machine.life b o ≠ some false) :
     ∀ e ∈ stepEvents m b, ∀ acc : Access, e.kind = .access acc →
       acc.place.root = .frozen o → acc.kind ≠ .read →
       acc.kind = .write ∧ acc.place.path = [] ∧ m.obj? o = none := by
@@ -147,7 +147,7 @@ theorem frozenFrom (law : StepLaw c) (path : Reaches c env' m b) (ok : Valid o (
   | step u w x s step rest ih =>
     intro e he acc kind root notRead
     have okw := validStep law ok step
-    have liveW : life w o ≠ some false := fun d => live ((along law okw rest).2.2.2 d)
+    have liveW : Machine.life w o ≠ some false := fun d => live ((along law okw rest).2.2.2 d)
     rw [eventsAppend (stepPrefix law ok step) (tracePrefixFrom law okw rest)] at he
     rcases List.mem_append.mp he with first | later
     · rcases stepFrozen law ok step acc ⟨e, first, kind⟩ root notRead with

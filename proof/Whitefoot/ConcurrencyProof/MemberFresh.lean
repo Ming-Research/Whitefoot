@@ -141,7 +141,7 @@ theorem noNew (absent : m.obj? o = none) {q : Place} (held : n.heldAt o (.place 
       split at wrote
       · rename_i b kb
         simp only [Bool.and_eq_true, beq_iff_eq] at wrote
-        have reads := clash d hd b kb (StrandLocal.covers_root wrote.2).symm (over _ wrote.2)
+        have reads := clash d hd b kb (ov_covers_root wrote.2).symm (over _ wrote.2)
         simp [Access.writes, wrote.1] at reads
       · cases wrote
     · split at begun
@@ -164,7 +164,7 @@ theorem selects_old (sel : SelectsHandle n.store y f source o) (reads : Reads n 
     intro absent
     obtain ⟨q, cov, held⟩ := HandlePlaces.handle_place get has
     obtain ⟨e, he, kind⟩ := reads p from'
-    have eq := StrandLocal.covers_root cov
+    have eq := ov_covers_root cov
     have at_ : e.kind = .access { kind := .read, place := p } := kind
     refine T.noNew U absent held he kind (fun w covers => overlaps_of_covers covers cov)
       fun d hd b kb rb over => ?_

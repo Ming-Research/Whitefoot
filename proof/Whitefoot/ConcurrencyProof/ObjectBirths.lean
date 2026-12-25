@@ -79,7 +79,7 @@ theorem Births.emit (h : Births a m) (y : StrandId) (ks : List EvKind) : Births 
 theorem Births.touch (h : Births a m) {x : ObjId} {old v : Obj} (look : m.obj? x = some old)
     (kind : v.kind = old.kind) : Births a (m.setObj x v) := by
   refine h.extend h.record [] (List.append_nil _).symm (fun o ob found => .inl ?_) fun _ => .inl rfl
-  rw [ReplayOwed.obj_set] at found
+  rw [Machine.obj?_setObj_map] at found
   by_cases e : o = x
   · subst e
     rw [look] at found

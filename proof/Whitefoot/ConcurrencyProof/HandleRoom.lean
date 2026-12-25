@@ -61,7 +61,7 @@ theorem control_ends {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P}
     split at h
     · cases h
       refine ⟨fun mem => ?_,
-        .inr ⟨next, rfl, by rw [List.count_append, none, HandleCounts.count_ends, Nat.zero_add]⟩⟩
+        .inr ⟨next, rfl, by rw [List.count_append, none, count_handleEnds, Nat.zero_add]⟩⟩
       rcases List.mem_append.mp mem with mem | mem
       · exact calm mem
       · obtain ⟨_, _, e⟩ := List.mem_map.mp mem
@@ -83,14 +83,6 @@ theorem control_ends {env : Env} {m n : Machine P} {st : Strand P} {f : Frame P}
       | (cases h; exact .inl rfl)
       | (cases h; exact .inr ⟨_, rfl, HandleCounts.noHost⟩)
       | (cases h; exact .inr ⟨_, rfl, HandleCounts.noExit⟩)
-
-theorem close_ended {m n : Machine P} {s : StrandId} {hs : List ObjId} {p q : Place} {ps : List Pending}
-    (ok : Kernel.close m s hs p q = .ok (n, ps)) : n.ended = m.ended := by
-  simp only [Kernel.close] at ok
-  split at ok
-  · exact (Settled.endHandle ok).ended.trans (Machine.emit_ended _ _ _)
-  · cases ok
-  · cases ok
 
 /-- `X` holds what `x` holds outside the store, and is to join the strands it
 is to join. -/
@@ -197,7 +189,7 @@ theorem ends_shape [Code C P] {c : C} {env : Env} {u k : Machine P} {s : StrandI
                 split at raw
                 · rename_i closed
                   cases raw
-                  exact (close_ended closed).trans ((noteClaims_ended _ _).trans
+                  exact (EndOf.close_ended closed).trans ((noteClaims_ended _ _).trans
                     ((Machine.emit_ended _ _ _).trans hend))
                 · cases raw
               · rw [frames]
@@ -696,4 +688,14 @@ theorem uses_handle (premises : CleanupPremises c env) (h : Beside c env.unorder
     exact counts_stored premises (reachN h) ((h.flip (fun m => m.store.get? q) same).trans get) has
   · exact counts_begun premises (reachN h) ((h.flip (fun m => m.strand? a.concerns) h.strand).trans look) holds
 
+end Kernel.HandleRoom
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.HandleRoom
+export Kernel.EndOf (close_ended)
 end Kernel.HandleRoom

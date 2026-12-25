@@ -224,7 +224,7 @@ theorem outstanding_endHandle {m n : Machine P} {s : StrandId} {o : ObjId} {r : 
           [.handleEnd o]).outstanding i + [o].count i = m.outstanding i := by
         rw [HandleCount.outstanding_emit]
         unfold Machine.outstanding
-        rw [ReplayOwed.obj_set]
+        rw [Machine.obj?_setObj_map]
         by_cases e : i = o
         · subst e
           rw [hob]
@@ -246,6 +246,13 @@ structure Settled (m n : Machine P) : Prop where
   store : Reachability.Clean m.store → Reachability.Clean n.store
   objects : n.objects.map (·.1) = m.objects.map (·.1)
   past : history n.trace = history m.trace
+
+/-- A machine that reaches a running one through cleanup is running. -/
+theorem CleanupReaches.live [Code C P] {c : C} {env : Env} {m n : Machine P} {who : StrandId → Prop} (path : CleanupReaches c env who m n) (live : n.ended = none) :
+    m.ended = none := by
+  cases path with
+  | refl => exact live
+  | step _ _ _ _ _ _ step _ => exact running_of_stepAt step
 
 namespace Settled
 

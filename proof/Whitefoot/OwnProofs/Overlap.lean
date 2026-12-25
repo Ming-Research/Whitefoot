@@ -246,19 +246,6 @@ theorem ov_overlaps_false {x y : Place}
 theorem ov_overlaps_of_root {x y : Place} (h : x.root ≠ y.root) : x.overlaps y = false :=
   ov_overlaps_false fun e => absurd e h
 
-/-- Two prefixes of one path are prefixes one of the other. -/
-theorem ov_prefix_total : ∀ (l₁ l₂ l : List Nat), l₁ <+: l → l₂ <+: l → l₁ <+: l₂ ∨ l₂ <+: l₁
-  | [], _, _, _, _ => .inl ⟨_, rfl⟩
-  | _ :: _, [], _, _, _ => .inr ⟨_, rfl⟩
-  | a :: l₁, b :: l₂, l, ⟨s₁, h₁⟩, ⟨s₂, h₂⟩ => by
-    subst h₁
-    simp only [List.cons_append, List.cons.injEq] at h₂
-    obtain ⟨hba, h₂⟩ := h₂
-    subst hba
-    rcases ov_prefix_total l₁ l₂ (l₁ ++ s₁) ⟨s₁, rfl⟩ ⟨s₂, h₂⟩ with ⟨t, ht⟩ | ⟨t, ht⟩
-    · exact .inl ⟨t, by rw [List.cons_append, ht]⟩
-    · exact .inr ⟨t, by rw [List.cons_append, ht]⟩
-
 /-- Places under two places that do not overlap do not overlap. -/
 theorem ov_apart_of_covers {x y x' y' : Place} (h : x.overlaps y = false) (hx : x.covers x' = true)
     (hy : y.covers y' = true) : x'.overlaps y' = false := by
@@ -283,11 +270,11 @@ theorem ov_apart_of_covers {x y x' y' : Place} (h : x.overlaps y = false) (hx : 
     cases hc₂
   constructor
   · intro hp
-    rcases ov_prefix_total _ _ _ (List.IsPrefix.trans px hp) py with h' | h'
+    rcases List.prefix_or_prefix_of_prefix (List.IsPrefix.trans px hp) py with h' | h'
     · exact n₁ h'
     · exact n₂ h'
   · intro hp
-    rcases ov_prefix_total _ _ _ px (List.IsPrefix.trans py hp) with h' | h'
+    rcases List.prefix_or_prefix_of_prefix px (List.IsPrefix.trans py hp) with h' | h'
     · exact n₁ h'
     · exact n₂ h'
 
@@ -3115,6 +3102,9 @@ theorem Kernel.ov_root?_mem : type_of% @Kernel.mem_roots_of_root? := @Kernel.mem
 namespace Kernel
 theorem ov_prefix_trans {l₁ l₂ l₃ : List Nat} (h₁ : l₁ <+: l₂) (h₂ : l₂ <+: l₃) : l₁ <+: l₃ :=
   h₁.trans h₂
+
+theorem ov_prefix_total : ∀ (l₁ l₂ l : List Nat), l₁ <+: l → l₂ <+: l → l₁ <+: l₂ ∨ l₂ <+: l₁ :=
+  fun _ _ _ h₁ h₂ => List.prefix_or_prefix_of_prefix h₁ h₂
 
 theorem ov_nodup_map_on {α β : Type} (f : α → β) (l : List α)
     (hf : ∀ x ∈ l, ∀ y ∈ l, f x = f y → x = y) (hl : l.Nodup) : (l.map f).Nodup :=

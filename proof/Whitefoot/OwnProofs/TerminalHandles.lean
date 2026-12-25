@@ -273,7 +273,6 @@ private theorem roots_row (r : StrandReach) (hr : r.writeHolding = []) (row : Ro
   | outside => cases h
   | finish => cases h; exact hs
 
-
 /-! ## The invariant at a step
 
 The frame list and queue are explicit because a control installs its new
@@ -436,7 +435,6 @@ private theorem Safe.create (h : Safe m fs []) (v : Owned) (walk : Owned → Lis
   · cases hc; rw [hcount]; change _ = ((x.emit [] ks).counts []).creations + 1
     rw [hcount]; rfl
   · cases hc
-
 
 /-! ## Pending steps -/
 
@@ -602,7 +600,6 @@ private theorem Safe.release {p : Place} {walk : Owned → List ObjId}
       | exact hc.end_many he
   · cases he
 
-
 /-! ## What an entry return implies
 
 The count is needed only at the last machine. Root uniqueness is also
@@ -616,20 +613,6 @@ private def FinalCount (m : Machine P) : Prop :=
 private def Inv (m : Machine P) : Prop :=
   (∃ st, m.strands = [st] ∧ Clean st ∧ Safe m st.frames st.pending) ∨
   (m.ended.isSome = true ∧ FinalCount m)
-
-private theorem find_root (r : Root) (v : Held) (xs : List (Root × Held))
-    (hn : (xs.map Prod.fst).Nodup) (hm : (r, v) ∈ xs) :
-    (xs.find? (·.1 == r)).map (·.2) = some v := by
-  induction xs with
-  | nil => cases hm
-  | cons x xs ih =>
-    rw [List.map_cons, List.nodup_cons] at hn
-    rcases List.mem_cons.mp hm with eq | hm
-    · subst x; simp
-    · have ne : x.1 ≠ r := by
-        intro he
-        exact hn.1 (List.mem_map.mpr ⟨(r,v), hm, he.symm⟩)
-      simpa [List.find?_cons, ne] using ih hn.2 hm
 
 private theorem no_increase (N : Nat) (p : ObjId → Prop)
     (step : ∀ o, p o → o.2 < N ∧ ∃ q, o.2 < q.2 ∧ p q) (o : ObjId) : ¬ p o := by
@@ -682,7 +665,7 @@ private theorem Safe.finish {f : Frame P} (h : Safe m [f] []) (clear : Clear m.s
         subst a
         cases w with
         | owned z =>
-          have hc := clear x z (find_root _ _ _ hn hw)
+          have hc := clear x z (find_of_mem_nodup hn hw)
           have hz : z.handles = [] := by simpa [Owned.releaseWork] using (Bool.or_eq_false_iff.mp hc).1
           simp [Held.handleList, hz] at hm
         | ref | range => cases hm
@@ -751,7 +734,6 @@ private theorem pending {st : Strand P} {p : Pending} {eff : List Effect} (hc : 
       rw [hc.id] at hr
       exact Safe.install (st := {st with pending := pend ++ st.pending}) (h.life (hz o r rfl) hr)
         ⟨hc.id, hc.mode, hc.holding, hc.within, hc.result⟩
-
 
 /-! ## Controls and rows -/
 
@@ -930,7 +912,6 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {ctl : Control
         · exact ⟨rfl, hc.mode, hc.holding, hc.within, hc.result⟩
       · cases he
   all_goals cases hr
-
 
 private theorem note_fields (as : List Access) (x : Machine P) :
     (x.noteClaims as).store = x.store ∧ (x.noteClaims as).counts [] = x.counts [] := by

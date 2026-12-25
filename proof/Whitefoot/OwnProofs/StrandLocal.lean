@@ -1299,12 +1299,10 @@ theorem rplace_take_length (p : RPlace Ty) : p.take p.steps.length = p := by
   cases p with
   | mk r ss => simp [RPlace.take]
 
-theorem covers_root {p q : Place} (h : p.covers q = true) : q.root = p.root := (ov_covers_iff.mp h).1
-
 theorem sel_z_of_covers {fin : Sel} {t : Place} (ho : SelWF fin) (hz : Z t.root)
     (hc : fin.places.any (·.covers t) = true) : Z (selRoot fin) := by
   obtain ⟨e, he, hce⟩ := List.any_eq_true.mp hc
-  have hr : t.root = e.root := covers_root hce
+  have hr : t.root = e.root := ov_covers_root hce
   cases fin with
   | one q =>
     have he' : e ∈ [q] := he
@@ -1495,3 +1493,5 @@ end Kernel.StrandLocal
 
 theorem Kernel.StrandLocal.mem_of_root? :
     type_of% @Kernel.mem_roots_of_root? := @Kernel.mem_roots_of_root?
+
+theorem Kernel.StrandLocal.covers_root : type_of% @Kernel.ov_covers_root := @Kernel.ov_covers_root

@@ -51,7 +51,7 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env}
 
 /-- A word that neither execution has recorded dead is not dead. -/
 theorem liveLife {m : Machine P} {o : ObjId} (live : (m.obj? o).all Obj.live = true) :
-    ObjectPlaces.life m o ≠ some false := by
+    Machine.life m o ≠ some false := by
   intro dead
   have := (dead_iff m o).mpr dead
   rw [this] at live
@@ -79,7 +79,7 @@ theorem stepWord (law : StepLaw (P := P) c) {env' : Env} {m n : Machine P} {src 
     (empty : m.store.root? (.word o) = none) :
     ∀ b : Access, Seen m n b → b.place.root = .word o → b.kind ≠ .read →
       (b.kind = .write ∧ b.place.path = []) ∨
-      (b.kind = .consume ∧ ObjectPlaces.life n o = some false) := by
+      (b.kind = .consume ∧ Machine.life n o = some false) := by
   rcases stepCases ok step with h | q
   · exact (law ok h).word rfl empty
   · rintro b ⟨ev, mem, kind⟩ root notRead
@@ -97,7 +97,7 @@ of it. A claim of a part of the word needs a value there, so the first write is 
 creates the word. -/
 theorem wordFrom (law : StepLaw (P := P) c) {env' : Env} {o : ObjId} {a b : Machine P}
     (inv : FrameStep.Inv a) (path : Reaches c env' a b)
-    (ok : ObjectPlaces.Valid o (.word o) a) (live : ObjectPlaces.life b o ≠ some false)
+    (ok : ObjectPlaces.Valid o (.word o) a) (live : Machine.life b o ≠ some false)
     (empty : a.store.root? (.word o) = none) :
     (∃ e ∈ stepEvents a b, ∃ acc : Access, e.kind = .access acc ∧ acc.kind = .write ∧
         acc.place.root = .word o ∧ acc.place.path = []) ∨
@@ -113,7 +113,7 @@ theorem wordFrom (law : StepLaw (P := P) c) {env' : Env} {o : ObjId} {a b : Mach
   | step u u' w src step rest ih =>
     have okU' : ObjectPlaces.Valid o (.word o) u' := validStep law ok step
     have rel := FrameStep.stepAt_rel inv step
-    have liveU' : ObjectPlaces.life u' o ≠ some false :=
+    have liveU' : Machine.life u' o ≠ some false :=
       fun d => live ((along law okU' rest).2.2.2 d)
     have pre : u'.trace.toList <+: w.trace.toList := tracePrefixInv rel.now rest
     have split := ObjectPlaces.eventsAppend rel.trace pre
@@ -168,7 +168,7 @@ theorem insideKeep (facts : MemberFacts c env J V den T m)
     (ready : JoinReady c env m y k st b ids n) {u v : Machine P} {src : StepSource} {o : ObjId}
     (path : Reaches c env b.start u) (step : stepAt c env u src = some v)
     (rest : Reaches c env v m) (inside : y <+: u.originOf src.concerns)
-    (live : ObjectPlaces.life v o ≠ some false) :
+    (live : Machine.life v o ≠ some false) :
     u.store.root? (.word o) = v.store.root? (.word o) ∨
       ∃ z ∈ ids, z <+: o.1 ∧ z <+: u.originOf src.concerns := by
   have law : StepLaw (P := P) c := ObjectPlaces.stepLaw c
@@ -194,7 +194,7 @@ theorem insideKeep (facts : MemberFacts c env J V den T m)
 /-- A word no child of the launch creates keeps its root from the launch to the join. -/
 theorem olderActual (facts : MemberFacts c env J V den T m)
     (ready : JoinReady c env m y k st b ids n) {o : ObjId} {p : Place} (hp : p.root = .word o)
-    (hnc : ∀ z ∈ ids, ¬ z <+: o.1) (liveM : ObjectPlaces.life m o ≠ some false)
+    (hnc : ∀ z ∈ ids, ¬ z <+: o.1) (liveM : Machine.life m o ≠ some false)
     (out : ∀ (u v : Machine P) (src : StepSource), Reaches c env b.start u →
       stepAt c env u src = some v → Reaches c env v m → ¬ y <+: u.originOf src.concerns →
       PlaceAgrees u.store v.store p)
@@ -203,7 +203,7 @@ theorem olderActual (facts : MemberFacts c env J V den T m)
   refine agreeAlong path fun u v src ru stp rv => ?_
   by_cases hin : y <+: u.originOf src.concerns
   · have okV : ObjectPlaces.Valid o (.word o) v := validStep law (validAt law ready ru) stp
-    have liveV : ObjectPlaces.life v o ≠ some false :=
+    have liveV : Machine.life v o ≠ some false :=
       fun d => liveM ((along law okV rv).2.2.2 d)
     rcases insideKeep facts ready ru stp rv hin liveV with same | ⟨z, hz, hzo, _⟩
     · exact agrees_of_root hp (Or.inr rfl) same
@@ -269,7 +269,7 @@ theorem wordChild (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
     intro z' hz' hz'o u' v' src ru stp rv hnot
     by_cases hin : y <+: u'.originOf src.concerns
     · have okV : ObjectPlaces.Valid o (.word o) v' := validStep law (validAt law inputs.ready ru) stp
-      have liveV : ObjectPlaces.life v' o ≠ some false :=
+      have liveV : Machine.life v' o ≠ some false :=
         fun d => liveLife liveM ((along law okV rv).2.2.2 d)
       rcases insideKeep facts inputs.ready ru stp rv hin liveV with same | ⟨z2, hz2, hz2o, hz2org⟩
       · exact agrees_of_root hp (Or.inr rfl) same

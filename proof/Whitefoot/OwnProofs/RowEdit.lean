@@ -780,7 +780,8 @@ private theorem edit_below_storage {rt : Root → Option Ty} {a : Access}
       simp only [hb, Place.below, List.length_append, List.length_singleton] at lt
       omega
     have subpath : q.path <+: b.path := by
-      rcases ov_prefix_total q.path b.path (b.path ++ [Layout.len]) ⟨tail, paths.symm⟩ ⟨_, rfl⟩ with
+      rcases List.prefix_or_prefix_of_prefix (l₁ := q.path) (l₂ := b.path)
+          (l₃ := b.path ++ [Layout.len]) ⟨tail, paths.symm⟩ ⟨_, rfl⟩ with
         h | ⟨extra, he⟩
       · exact h
       · have len := congrArg List.length he

@@ -403,6 +403,19 @@ theorem host_ids {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {s
 
 end OwnStep
 
+/-- A join of strands whose results no name receives changes nothing. -/
+theorem joinResults_unbound {P : Type} {m : Machine P} {r : StrandReach} {y : StrandId} : ∀ {ids : List StrandId},
+    (∀ z ∈ ids, ∀ st, m.strand? z = some st → st.resultTo = none) → joinResults m y r ids = .ok m
+  | [], _ => rfl
+  | z :: ids, unread => by
+    have rest := joinResults_unbound (r := r) (y := y) (ids := ids) fun i hi => unread i (List.mem_cons_of_mem _ hi)
+    rw [joinResults]
+    cases look : m.strand? z with
+    | none => exact rest
+    | some x =>
+      simp only [unread z List.mem_cons_self x look]
+      exact rest
+
 open FrameStep OwnStep in
 /-- The strands of every machine an execution reaches have distinct ids. -/
 theorem strandIds_nodup {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P}

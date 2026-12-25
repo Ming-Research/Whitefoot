@@ -24,25 +24,13 @@ variable {o : ObjId}
 
 /-! ## Where a store holds its handles -/
 
-theorem lookup {r : Root} {w : Held} : ∀ {L : List (Root × Held)}, (L.map Prod.fst).Nodup → (r, w) ∈ L →
-    (L.find? (·.1 == r)).map (·.2) = some w
-  | [], _, h => by cases h
-  | (r', w') :: L, nd, h => by
-    rw [List.map_cons, List.nodup_cons] at nd
-    rcases List.mem_cons.mp h with e | h
-    · cases e
-      simp
-    · have ne : r' ≠ r := fun e => nd.1 (List.mem_map.mpr ⟨(r, w), h, e.symm⟩)
-      rw [List.find?_cons_of_neg (by simpa using ne)]
-      exact lookup nd.2 h
-
 /-- The held value of a handle of `o`. -/
 abbrev handleOf (o : ObjId) : Option Held := some (.owned (.handle o))
 
 /-- A handle a store holds stands at a place. -/
 theorem storeAt {s : Store} (unique : Unique s) (has : o ∈ storeHandles s) : ∃ q, s.get? q = handleOf o := by
   obtain ⟨⟨r, w⟩, mem, has⟩ := List.mem_flatMap.mp has
-  have root : s.root? r = some w := lookup unique mem
+  have root : s.root? r = some w := find_of_mem_nodup unique mem
   cases w with
   | owned v =>
     obtain ⟨l, there⟩ := HandlePlaces.owned_path v has
@@ -166,3 +154,11 @@ theorem count_le : ∀ (k : Nat) {a b d : Store}, Unique a → Unique b → Uniq
     · omega
 
 end Kernel.HandleCells
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.HandleCells.lookup : type_of% @Kernel.find_of_mem_nodup := @Kernel.find_of_mem_nodup

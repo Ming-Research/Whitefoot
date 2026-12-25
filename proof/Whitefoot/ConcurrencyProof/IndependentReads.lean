@@ -239,7 +239,7 @@ consumption after which the object is dead. -/
 theorem wordAccess (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n) {w : ObjId}
     (empty : m.store.root? (.word w) = none) {e : Event} (he : e ∈ stepEvents m n) {x : Access}
     (k : e.kind = .access x) (root : x.place.root = .word w) :
-    (x.place.path = [] ∧ w.1 = m.originOf src.concerns) ∨ ObjectPlaces.life n w = some false := by
+    (x.place.path = [] ∧ w.1 = m.originOf src.concerns) ∨ Machine.life n w = some false := by
   have ok := (ObjectPlaces.reachedFacts (ObjectPlaces.stepLaw c) reach).2 w (.word w) (Or.inr rfl)
   obtain ⟨notRead, runs⟩ := WordAccess.accesses reach step empty e he x k root
   rcases JoinWords.stepWord (ObjectPlaces.stepLaw c) ok step empty x ⟨e, he, k⟩ root notRead with
@@ -395,22 +395,6 @@ theorem guardRead {s : StrandId} {g : GuardReads} (h : m.guardReads s = some g) 
 
 /-! ## The order of host effects -/
 
-theorem nth_of_lt {x : Effect} : ∀ {es : List Effect} {i : Nat}, i < es.count x →
-    ∃ j, es[j]? = some x ∧ (es.take j).count x = i
-  | [], _, h => by simp at h
-  | e :: es, i, h => by
-    by_cases eq : e = x
-    · subst eq
-      cases i with
-      | zero => exact ⟨0, rfl, rfl⟩
-      | succ i =>
-        rw [List.count_cons_self] at h
-        obtain ⟨j, hj, hc⟩ := nth_of_lt (Nat.lt_of_succ_lt_succ h)
-        exact ⟨j + 1, hj, by rw [List.take_succ_cons, List.count_cons_self, hc]⟩
-    · rw [List.count_cons_of_ne eq] at h
-      obtain ⟨j, hj, hc⟩ := nth_of_lt h
-      exact ⟨j + 1, hj, by rw [List.take_succ_cons, List.count_cons_of_ne eq, hc]⟩
-
 /-- The host's termination has not come at the place in the order of host
 effects that a host effect of a step takes. -/
 theorem hostOpen (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
@@ -420,7 +404,7 @@ theorem hostOpen (reach : Reaches c env (Machine.start c) m) (step : stepAt c en
   obtain ⟨b, es, rfl, t, _, turn⟩ := StepOrders.stepTally (inv_reaches reach (inv_start c)).record step live
   have done : (commit b es).hostDone = m.hostDone + es.count .host := congrArg (· + es.count .host) t.host
   rw [← List.countP_eq_length_filter] at hi
-  obtain ⟨j, hj, hc⟩ := nth_of_lt (x := .host) (es := es) (i := i) (by omega)
+  obtain ⟨j, hj, hc⟩ := effect_at_count (x := .host) (es := es) (i := i) (by omega)
   unfold stepInTurn at turn
   rw [List.all_eq_true] at turn
   have here := turn j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hj).1)
@@ -642,10 +626,10 @@ theorem claims (h : Beside c env a b p p' u u' n) {e : Event} (he : e ∈ stepEv
   obtain ⟨eb, hb, made⟩ := ObjectBirths.created inv.record h.other (.inl ⟨absent, here⟩)
   have unused : ∀ e ∈ stepEvents u u', ∀ v, e.kind.objectUse ≠ some (w, v) := fun e he v q =>
     (h.births e he eb hb w v false q (by rw [made]; rfl)).2 made
-  have alive : ObjectPlaces.life p' w = some true := by
+  have alive : Machine.life p' w = some true := by
     have life := (OtherStep.Inv.step (OtherStep.Inv.path h.reach (.start c)) h.other).life w
     rw [absent] at life
-    unfold ObjectPlaces.life
+    unfold Machine.life
     cases look : p'.obj? w with
     | none => exact absurd look here
     | some ob =>
@@ -666,7 +650,7 @@ theorem claims (h : Beside c env a b p p' u u' n) {e : Event} (he : e ∈ stepEv
       · have kept := congrArg (Option.map fun x : ObjKind × Bool × Nat => x.2.1)
           (recordKept h.reachU h.step unused).1
         rw [Option.map_map, Option.map_map] at kept
-        exact away ((show ObjectPlaces.life u' w = ObjectPlaces.life u w from kept).trans alive) dead
+        exact away ((show Machine.life u' w = Machine.life u w from kept).trans alive) dead
     · have changed : u.store.get? ⟨.word w, []⟩ ≠ p.store.get? ⟨.word w, []⟩ := fun eq =>
         empty ((show u.store.root? (.word w) = p.store.root? (.word w) from eq).trans (facts.1 w none₀).2)
       rcases frameWrites C P c env p u b ⟨.word w, []⟩ h.reach h.other changed with
@@ -833,3 +817,12 @@ theorem independentReads {a b : StepSource} {p p' u u' : Machine P} (h : Beside 
       h.flip (fun m => m.walk? o) kept.2⟩
 
 end Kernel.IndependentReads
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.IndependentReads.nth_of_lt :
+    type_of% @Kernel.effect_at_count := @Kernel.effect_at_count

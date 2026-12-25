@@ -53,7 +53,6 @@ theorem cleanupPremises_of (hRace : ChapterTwelveRaceFree) {Q : Type} {J : Judge
   · obtain ⟨⟨_, _, h⟩, _⟩ := facts _ m within r
     exact h.faithful.stayLocal
 
-
 namespace Reorder
 
 open ReorderItems ReorderTree ReorderPairs ReorderRuns ReorderOrders SerialOrder StrandTrace LateSteps StepCounts
@@ -449,7 +448,7 @@ theorem stopped (G : Given c env J T u) (reach : Reaches c env (Machine.start c)
   -- It is taken at the end of the serial part, from `a`.
   obtain ⟨a, m₁, l₁, ex⟩ := G.expandItem S.reach S.distinct S.alike stepK
   have liveA := running_of_stepAt ex.takes.step
-  have live₀ := liveBefore ex.clean liveA
+  have live₀ := CleanupReaches.live ex.clean liveA
   have endF : f.ended = m.ended := alikeF.ended.symm.trans (alikeD.ended.symm.trans endM.symm)
   have end₁ : m₁.ended = m.ended :=
     (bare_reached hp ex.reach₂).ended.trans (ex.alike.ended.trans (sameEnd.trans endF))
@@ -545,7 +544,7 @@ theorem stopped (G : Given c env J T u) (reach : Reaches c env (Machine.start c)
     simpa using move
   have within : Reaches c (reordered env m m₁ late) (Machine.start c) a := by
     unfold reordered
-    rw [trace_step ex.reach₁ step₁, List.append_assoc, StepOrders.readBack_append]
+    rw [StepCounts.trace_step ex.reach₁ step₁, List.append_assoc, StepOrders.readBack_append]
     exact (serialBack G.quiet serial (.refl _) _).reaches
   have last₁ : stepAt c (reordered env m m₁ late) a src = some m₁ := by
     unfold reordered
@@ -572,16 +571,16 @@ theorem stopped (G : Given c env J T u) (reach : Reaches c env (Machine.start c)
       · rw [labelY]
         exact fit.hosts
   · intro x rel
-    rw [trace_step G.reach step, List.filter_append, R.follows x (relU rel), ← tail x]
+    rw [StepCounts.trace_step G.reach step, List.filter_append, R.follows x (relU rel), ← tail x]
     exact List.flatMap_append.symm
   · intro x rel
     have after := A.follows x (relU rel)
     rw [eq, List.filter_append] at after
-    rw [trace_step ex.reach₁ step₁, List.filter_append, List.filter_append, isA x rel, same₁ x,
+    rw [StepCounts.trace_step ex.reach₁ step₁, List.filter_append, List.filter_append, isA x rel, same₁ x,
       List.append_cancel_left after]
     simp only [effects, List.flatMap_append, List.append_assoc]
   · intro x rel
-    rw [trace_step A.reach step₂, List.filter_append, A.follows x (relU rel), isA x rel, same₂ x]
+    rw [StepCounts.trace_step A.reach step₂, List.filter_append, A.follows x (relU rel), isA x rel, same₂ x]
     simp only [effects, List.flatMap_append]
   · intro calm
     have calmV := A.calm fun st h => calm st (by rw [strands]; exact h)

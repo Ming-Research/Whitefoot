@@ -293,7 +293,6 @@ theorem Edit.existsAt (h : Edit s t p) (safe : Protected p q) (old : s.placeExis
       | some z =>
         cases z <;> first | exact hn | rename_i v; cases v <;> exact hn
 
-
 /-! ## The type along a path
 
 At the end of the path no value need be present. A step through storage
@@ -1374,7 +1373,7 @@ theorem Edit.fit (he : Edit s t p) (nc : ∀ c, p.root ≠ .constant c) {xs : Li
   rw [addr] at under
   obtain ⟨ra, pref⟩ := ov_covers_iff.mp under
   have qa : q.covers a = true := by
-    rcases ov_prefix_total _ _ _ (ov_covers_iff.mp (ov_covers_below q l)).2 pref with pq | pa
+    rcases List.prefix_or_prefix_of_prefix (ov_covers_iff.mp (ov_covers_below q l)).2 pref with pq | pa
     · exact ov_covers_iff.mpr ⟨ra.symm, pq⟩
     · exact False.elim (free (exempt mem (ov_covers_iff.mpr ⟨ra, pa⟩)))
   have nq : ∀ c, q.root ≠ .constant c := fun c h => nc c (root.trans h)

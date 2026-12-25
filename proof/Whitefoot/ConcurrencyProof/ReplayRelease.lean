@@ -79,7 +79,7 @@ theorem endPaired {o : ObjId} (same : SameObjects z m n)
             ((n.setObj o { ob with handles := ob.handles - 1, ended := ob.ended + 1 }).emit s₂
               [.handleEnd o]) := by
           intro k hk
-          rw [HeldLive.obj?_emit, HeldLive.obj?_emit, ReplayOwed.obj_set, ReplayOwed.obj_set,
+          rw [HeldLive.obj?_emit, HeldLive.obj?_emit, Machine.obj?_setObj_map, Machine.obj?_setObj_map,
             same k hk]
         by_cases c1 : (ob.handles - 1 == 0) = true
         · rw [ite_eq_left c1] at okM okN

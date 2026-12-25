@@ -35,15 +35,6 @@ theorem underTrans (h : Under m s t) (h' : Under m t w) : Under m s w := by
   | self => exact h
   | member look is _ ih => exact .member look is ih
 
-/-- A machine from which a step follows after cleanup has not ended. -/
-theorem runsBefore {who : StrandId → Prop} (path : CleanupReaches c env who u n) (running : n.ended = none) :
-    u.ended = none := by
-  cases path with
-  | refl => exact running
-  | step =>
-    rename_i step _
-    exact running_of_stepAt step
-
 /-- The cleanup of a strand outside the member adds no access of the
 member's. -/
 theorem tracedCleanup (path : CleanupReaches c env (· = t) u n) :
@@ -152,7 +143,7 @@ theorem innerFirst : Inner c env.unordered J R z k m m₁ src :=
 include K
 
 theorem keptFirst : SharedHandlesKept m₁ z :=
-  (innerFirst L T B).after K (runsBefore T.path (running_of_stepAt T.second))
+  (innerFirst L T B).after K (CleanupReaches.live T.path (running_of_stepAt T.second))
 
 /-- The step outside, taken after the member's and its own cleanup. -/
 theorem outerSecond : Outer c env.unordered J R m z k n m₂ src' := by
@@ -348,3 +339,12 @@ theorem _root_.Kernel.memberStepsApart_inTurn (L : Law (P := P) c env.unordered 
 
 end MemberLastEnds
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.MemberLastEnds.runsBefore :
+    type_of% @Kernel.CleanupReaches.live := @Kernel.CleanupReaches.live

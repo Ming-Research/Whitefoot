@@ -370,12 +370,6 @@ theorem stops {m m' : Machine P} (h : stepAt c env m .terminate = some m') : m'.
     · cases h
   · cases h
 
-theorem traced {m m' : Machine P} {s : StepSource} (reach : Reaches c env (Machine.start c) m)
-    (h : stepAt c env m s = some m') : m'.trace.toList = m.trace.toList ++ stepEvents m m' := by
-  obtain ⟨es, e⟩ := (FrameStep.stepAt_rel (FrameStep.inv_reaches reach (FrameStep.inv_start c)) h).trace
-  unfold stepEvents
-  rw [← e, ← Array.length_toList, List.drop_left]
-
 /-! ## The test of a guard -/
 
 theorem test_read {hs : List ObjId} {p : Place} {k : Held → Test} {t : Store} {acc out : List Access} {v : Bool}
@@ -872,7 +866,7 @@ theorem histories (stay : EventsStayWithTheirStrand) (A : Side E c env a m ma mb
       strandEvents u'.trace s = strandEvents u.trace s ++ (stepEvents u u').filter (·.source == .strand s) := by
     intro u u' d reach h
     unfold strandEvents
-    rw [traced reach h, List.filter_append]
+    rw [StepCounts.trace_step reach h, List.filter_append]
   have own : ∀ {l l' : List Event}, EventsAlike l l' →
       EventsAlike (l.filter (·.source == .strand s)) (l'.filter (·.source == .strand s)) :=
     alike_filter fun h => by
@@ -1005,3 +999,6 @@ These names moved to the declarations below when their repeats were merged
 #1951 deletes this section. Use the new names in new proofs. -/
 
 theorem Kernel.StepSquare.going : type_of% @Kernel.running_of_stepAt := @Kernel.running_of_stepAt
+
+theorem Kernel.StepSquare.traced :
+    type_of% @Kernel.StepCounts.trace_step := @Kernel.StepCounts.trace_step

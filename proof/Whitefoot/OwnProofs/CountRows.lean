@@ -84,12 +84,12 @@ theorem holds_apart {s t : Store} {p q : Place} (put : s.put p none = some t) (o
   | true =>
     obtain ⟨r, path⟩ := p
     obtain ⟨r', above⟩ := q
-    obtain rfl : r = r' := ExitPlaces.covers_root up
+    obtain rfl : r = r' := ov_covers_root up
     obtain ⟨rest, eq⟩ : above <+: path := ExitPlaces.covers_path up
     subst eq
     cases rest with
     | nil =>
-      rw [List.append_nil, ExitPlaces.covers_self] at off
+      rw [List.append_nil, ov_covers_refl] at off
       cases off
     | cons i rest =>
       cases above with

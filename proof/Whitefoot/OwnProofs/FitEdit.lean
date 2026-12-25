@@ -526,7 +526,7 @@ theorem take_fit (law : LawfulCells tc) {s1 s2 : Store} {A q : Place} {T S : Ty}
       have a2 : A.covers (q.below l) = false := Bool.eq_false_iff.mpr fun h => by
         obtain ⟨r1, p1⟩ := ov_covers_iff.mp h
         obtain ⟨r2, p2⟩ := ov_covers_iff.mp (ov_covers_below q l)
-        rcases ov_prefix_total _ _ _ p1 p2 with p | p
+        rcases List.prefix_or_prefix_of_prefix p1 p2 with p | p
         · exact c' (ov_covers_iff.mpr ⟨r1, p⟩)
         · have over : q.covers A = true := ov_covers_iff.mpr ⟨r1.symm, p⟩
           rw [over] at above

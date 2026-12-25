@@ -54,7 +54,7 @@ theorem quiet_stored (m : Machine P) (t : Store) (y : StrandId) (ks : List EvKin
 theorem quiet_set {b v : Obj} (look : m.obj? o = some b)
     (keep : v.live = true → v.handles = 0 → b.live = true ∧ b.handles = 0) : Quiet m (m.setObj o v) := by
   intro i ⟨ob, found, live, zero⟩
-  rw [ReplayOwed.obj_set] at found
+  rw [Machine.obj?_setObj_map] at found
   obtain ⟨x, old, eq⟩ := Option.map_eq_some_iff.mp found
   by_cases e : i = o
   · subst e
@@ -215,7 +215,7 @@ theorem ends_one {r : Option Place} {ps : List Pending} (ok : endHandle m y o r 
       unfold Machine.obj? at found
       rw [ReplaySteps.emit_objects] at found
       have found' : (m.setObj i { ob with handles := ob.handles - 1, ended := ob.ended + 1 }).obj? i = some v := found
-      rw [ReplayOwed.obj_set, look] at found'
+      rw [Machine.obj?_setObj_map, look] at found'
       simp only [Option.map_some, ite_true, Option.some.injEq] at found'
       subst found'
       exact more (by simpa using zero)
@@ -226,7 +226,7 @@ theorem ends_one {r : Option Place} {ps : List Pending} (ok : endHandle m y o r 
         unfold Machine.obj? at found
         rw [ReplaySteps.emit_objects] at found
         exact found
-    rw [ReplayOwed.obj_set] at found'
+    rw [Machine.obj?_setObj_map] at found'
     simpa [e] using found'
 
 theorem ends_many : ∀ {os : List ObjId} {m n : Machine P} {ps : List Pending},
@@ -301,7 +301,7 @@ theorem ends_life {r : Option Place} {ps : List Pending} (ok : endOfLife m y o r
         | (cases ok; exact (ReplaySteps.emit_objects _ _ _).trans (ReplaySteps.emit_objects _ _ _))
   intro i d
   obtain ⟨v, found, live, zero⟩ := Quiet.same objects i d
-  rw [ReplayOwed.obj_set] at found
+  rw [Machine.obj?_setObj_map] at found
   obtain ⟨x, old, eq⟩ := Option.map_eq_some_iff.mp found
   by_cases e : i = o
   · simp only [e, ite_true] at eq

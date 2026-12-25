@@ -799,13 +799,6 @@ theorem Works.goes {os : List ObjId} {x y : Except String (Machine P × List Pen
   · show _ = lifeOwed (es.count (.handleEnd z)) (cnt z + u z - d z)
     rw [due, ends, h.outstanding (fine z e).1, same]
 
-theorem count_ends (os : List ObjId) (z : ObjId) : (os.map Effect.handleEnd).count (.handleEnd z) = os.count z := by
-  induction os with
-  | nil => rfl
-  | cons o os ih =>
-    rw [List.map_cons, List.count_cons, List.count_cons, ih]
-    by_cases e : o = z <;> simp [e]
-
 /-! ## The control of a row -/
 
 theorem Re.waiting (h : Re u d a b) (ids : List StrandId) : waitingAtJoin b ids = waitingAtJoin a ids := by
@@ -926,7 +919,7 @@ theorem Re.control (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.outstan
       obtain ⟨m, ps⟩ := r
       refine goes_intro fun cover => ?_
       obtain ⟨n, qs, hr, hn, apart⟩ := (works_complete h st.holding).goes h fine same (fun z => by
-        rw [List.count_append, no z, count_ends, Nat.zero_add]) hl cover
+        rw [List.count_append, no z, count_handleEnds, Nat.zero_add]) hl cover
       simp only [hr]
       refine ⟨_, rfl, .queued m
         { st with holding := [], readOnly := false, frames := { f with point := next } :: fs }
@@ -976,11 +969,6 @@ theorem Fine.same (h : Fine u d a) (eq : ∀ z, b.outstanding z = a.outstanding 
   rw [eq]
   exact h o e
 
-theorem emit_counts (a : Machine P) (s : StrandId) (ks : List EvKind) (o : StrandId) :
-    (a.emit s ks).counts o = a.counts o := by
-  unfold Machine.emit
-  split <;> rfl
-
 theorem Re.row [Code C P] (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.outstanding z = cnt z)
     (fresh : ∀ o, u (o, (a.counts o).creations) = d (o, (a.counts o).creations)) (c : C) (env : Env)
     (st : Strand P) : Goes u d cnt st.id (rowStep c env a st) (rowStep c env b st) := by
@@ -996,7 +984,7 @@ theorem Re.row [Code C P] (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.
         exact outstanding_same rfl z
       refine (((h.withStore t).emit st.id (evs.map RowEvent.toEvKind)).claims (RowEvent.accesses evs)).control
         (fine.same count) (fun z => (count z).trans (same z)) (fun o => ?_) env st _ _ ctl _ (noAccesses _)
-      rw [Strands.noteClaims_counts, emit_counts]
+      rw [Strands.noteClaims_counts, Machine.emit_counts]
       exact fresh o
 
 theorem Re.pending (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.outstanding z = cnt z)
@@ -1013,7 +1001,7 @@ theorem Re.pending (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.outstan
         unfold releasedAt
         cases a.store.get? p with
         | none => rfl
-        | some v => cases v <;> first | exact count_ends _ z | rfl) hl cover
+        | some v => cases v <;> first | exact count_handleEnds _ z | rfl) hl cover
       simp only [hr]
       refine ⟨_, rfl, .queued m st ps qs st.pending rfl rfl ?_ apart⟩
       obtain rfl := hn
@@ -1253,3 +1241,16 @@ theorem stepsIgnoreHandleCounts : StepsIgnoreHandleCounts := by
     · cases step
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.HandleCounts
+export Kernel.Machine (emit_counts)
+end Kernel.HandleCounts
+
+theorem Kernel.HandleCounts.count_ends :
+    type_of% @Kernel.count_handleEnds := @Kernel.count_handleEnds

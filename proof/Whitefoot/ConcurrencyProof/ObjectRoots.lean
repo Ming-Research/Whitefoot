@@ -28,18 +28,18 @@ namespace ObjectPlaces
 
 variable {C P Q : Type} [Code C P] {c : C}
 
-theorem life_none (m : Machine P) (o : ObjId) : life m o = none ↔ m.obj? o = none := by
-  unfold life
+theorem life_none (m : Machine P) (o : ObjId) : Machine.life m o = none ↔ m.obj? o = none := by
+  unfold Machine.life
   rcases m.obj? o with _ | ob <;> simp
 
 theorem dead_iff (m : Machine P) (o : ObjId) :
-    (m.obj? o).all Obj.live = false ↔ life m o = some false := by
-  unfold life
+    (m.obj? o).all Obj.live = false ↔ Machine.life m o = some false := by
+  unfold Machine.life
   rcases m.obj? o with _ | ob <;> simp
 
 /-- No object with no record has a frozen root or a word. -/
 def RootsEmpty (m : Machine P) : Prop :=
-  ∀ o : ObjId, life m o = none →
+  ∀ o : ObjId, Machine.life m o = none →
     m.store.root? (.frozen o) = none ∧ m.store.root? (.word o) = none
 
 theorem emptyStart (c : C) : RootsEmpty (Machine.start c : Machine P) := by
@@ -54,11 +54,11 @@ theorem validStep (law : StepLaw c) {env : Env} {m n : Machine P} {src : StepSou
 
 /-- A step keeps an object's root empty while the object has no record. -/
 theorem emptyOne (law : StepLaw c) {env : Env} {m n : Machine P} {src : StepSource}
-    {o : ObjId} {r : Root} (ok : Valid o r m) (e : life m o = none → m.store.root? r = none)
-    (step : stepAt c env m src = some n) (hn : life n o = none) : n.store.root? r = none := by
+    {o : ObjId} {r : Root} (ok : Valid o r m) (e : Machine.life m o = none → m.store.root? r = none)
+    (step : stepAt c env m src = some n) (hn : Machine.life n o = none) : n.store.root? r = none := by
   rcases stepSplit step with strand | quiet
   · have ch := law ok strand
-    have absent : life m o = none := by
+    have absent : Machine.life m o = none := by
       refine Classical.byContradiction fun h => ?_
       exact ch.stays h hn
     exact ch.empty absent (e absent) hn
@@ -107,7 +107,7 @@ theorem objectRootStepsOf : ObjectRootSteps := by
       have a2 := (life_ne m' o).mpr present
       exact ⟨c1.born a1 a2, c1.made a1 a2⟩
     · intro diff
-      by_cases hm : life m o = none
+      by_cases hm : Machine.life m o = none
       · exact .inl ⟨(life_none m o).mp hm, fun h0 => diff
           ((eM o hm).1.trans (c1.empty hm (eM o hm).1 ((life_none m' o).mpr h0)).symm)⟩
       · right
@@ -116,10 +116,10 @@ theorem objectRootStepsOf : ObjectRootSteps := by
         · exact (dead_iff m' o).mpr dead
         · cases rootEq
     · intro diff
-      by_cases hm : life m o = none
+      by_cases hm : Machine.life m o = none
       · exact .inl ⟨(life_none m o).mp hm, fun h0 => diff
           ((eM o hm).2.trans (c2.empty hm (eM o hm).2 ((life_none m' o).mpr h0)).symm)⟩
-      · by_cases hd : life m' o = some false
+      · by_cases hd : Machine.life m' o = some false
         · exact .inr (.inl ((dead_iff m' o).mpr hd))
         · obtain ⟨b, ⟨e, mem, kind⟩, root, k⟩ := c2.wrote rfl diff hm hd
           refine .inr (.inr ⟨e, mem, b, kind, ?_, root⟩)
@@ -167,7 +167,7 @@ and, while the object has no record, for its state root. -/
 while the object has no record the state root is tracked and empty. -/
 def StateInv (o : ObjId) (m : Machine P) : Prop :=
   Valid o (.frozen o) m ∧
-    (life m o = none → ValidAny o (.state o) m ∧ m.store.root? (.state o) = none)
+    (Machine.life m o = none → ValidAny o (.state o) m ∧ m.store.root? (.state o) = none)
 
 theorem stateStart (c : C) (o : ObjId) : StateInv o (Machine.start c : Machine P) :=
   ⟨initial c (Or.inl rfl), fun _ => ⟨initialAny c (Or.inr rfl),
@@ -177,7 +177,7 @@ theorem stateStep (law : StepLaw c) {env : Env} {m n : Machine P} {src : StepSou
     {o : ObjId} (inv : StateInv o m) (step : stepAt c env m src = some n) : StateInv o n := by
   obtain ⟨okF, e⟩ := inv
   refine ⟨validStep law okF step, fun hn => ?_⟩
-  have absent : life m o = none := by
+  have absent : Machine.life m o = none := by
     refine Classical.byContradiction fun h => ?_
     rcases stepSplit step with strand | quiet
     · exact (law okF strand).stays h hn
@@ -224,7 +224,7 @@ theorem strandOf {env : Env} {m n : Machine P} {s : StrandId}
   exact ⟨st, lookup⟩
 
 /-- The origin that created an object that has a record is reserved. -/
-def Res (m : Machine P) (o : ObjId) : Prop := life m o ≠ none → Lineage.Reserved m o.1
+def Res (m : Machine P) (o : ObjId) : Prop := Machine.life m o ≠ none → Lineage.Reserved m o.1
 
 theorem resStep (law : StepLaw c) {env : Env} {m n : Machine P} {src : StepSource} {o : ObjId}
     (inv : FrameStep.Inv m) (ok : Valid o (.frozen o) m) (res : Res m o)
@@ -232,7 +232,7 @@ theorem resStep (law : StepLaw c) {env : Env} {m n : Machine P} {src : StepSourc
   have rel := FrameStep.stepAt_rel inv step
   have grow : ∀ y, (m.counts y).started ≤ (n.counts y).started := fun y => (rel.grow y).2
   intro present
-  by_cases old : life m o = none
+  by_cases old : Machine.life m o = none
   · rcases stepSplit step with strand | quiet
     · have born := (law ok strand).born old present
       obtain ⟨x, hx⟩ := strandOf strand
@@ -260,7 +260,7 @@ theorem reachedRes (law : StepLaw c) {env : Env} {u : Machine P} {o : ObjId}
 children not yet started has no record. -/
 theorem noneOfUnreserved {u : Machine P} {o : ObjId} (res : Res u o) {origin : StrandId}
     {base : Nat} (pre : origin ++ [base] <+: o.1) (le : (u.counts origin).started ≤ base) :
-    life u o = none := by
+    Machine.life u o = none := by
   refine Classical.byContradiction fun h => ?_
   have := res h origin base pre
   omega
@@ -268,9 +268,9 @@ theorem noneOfUnreserved {u : Machine P} {o : ObjId} (res : Res u o) {origin : S
 /-- A strand alone takes only steps whose origin is not the object's creator,
 so an object with no record stays without one. -/
 theorem aloneNone (law : StepLaw c) {env : Env} {y : StrandId} {inside : Machine P → Prop}
-    {o : ObjId} {u v : Machine P} (ok : Valid o (.frozen o) u) (absent : life u o = none)
+    {o : ObjId} {u v : Machine P} (ok : Valid o (.frozen o) u) (absent : Machine.life u o = none)
     (blocked : ∀ w, inside w → o.1 ≠ w.originOf y)
-    (path : StepsAlone c env y inside u v) : life v o = none := by
+    (path : StepsAlone c env y inside u v) : Machine.life v o = none := by
   induction path with
   | refl => exact absent
   | step a a' a'' go move _ ih =>
@@ -311,8 +311,8 @@ theorem joinChildrenFreshOf : JoinChildrenFresh := by
     rw [← zeq]; exact hzo
   -- At the actual launch: before it the origin has not started the child.
   obtain ⟨invB, okB, resB⟩ := reachedRes law (o := o) reach
-  have lifeB : life b.before o = none := noneOfUnreserved resB zpre (Nat.le_add_right _ _)
-  have startNone : life b.start o = none := by
+  have lifeB : Machine.life b.before o = none := noneOfUnreserved resB zpre (Nat.le_add_right _ _)
+  have startNone : Machine.life b.start o = none := by
     refine Classical.byContradiction fun h => ?_
     have born := (law okB step).born lifeB h
     rw [horig] at born
@@ -332,10 +332,10 @@ theorem joinChildrenFreshOf : JoinChildrenFresh := by
     exact this
   have hcnt : n.counts b.frame.origin = b.before.counts b.frame.origin :=
     (inputs.paused.counts _ hy).symm
-  have lifeN : life n o = none :=
+  have lifeN : Machine.life n o = none :=
     noneOfUnreserved resN zpre (by rw [hcnt]; exact Nat.le_add_right _ _)
   obtain ⟨xN, hxN⟩ := strandOf inputs.launch
-  have afterNone : life after o = none := by
+  have afterNone : Machine.life after o = none := by
     refine Classical.byContradiction fun h => ?_
     have born := (law okN inputs.launch).born lifeN h
     have fresh : Lineage.Fresh b.frame.origin (n.counts b.frame.origin).started (j + 1) z :=
@@ -347,7 +347,7 @@ theorem joinChildrenFreshOf : JoinChildrenFresh := by
   -- The later cuts: each replayed sibling takes steps under its own origin.
   have main : ∀ done rest q, JoinPrefix c env T m st b ids after done rest q →
       FrameStep.Inv q ∧ Valid o (.frozen o) q ∧ done ++ rest = ids ∧
-        (z ∈ rest → life q o = none) := by
+        (z ∈ rest → Machine.life q o = none) := by
     intro done rest q pre
     induction pre with
     | launch => exact ⟨invA, okA, by simp, fun _ => afterNone⟩

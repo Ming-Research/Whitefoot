@@ -56,10 +56,10 @@ structure Moves (s : StrandId) (hs gone : List ObjId) (new : List ActId) (ps : L
   states : ∀ o, o ∉ hs → o ∉ gone → (m.store.root? (.state o)).isSome = true →
     (m'.store.root? (.state o)).isSome = true
   /-- An object whose life begins has its state in the store. -/
-  born : ∀ o, o ∉ hs → o ∉ gone → life m' o = some true →
-    life m o = some true ∨ (m'.store.root? (.state o)).isSome = true
+  born : ∀ o, o ∉ hs → o ∉ gone → Machine.life m' o = some true →
+    Machine.life m o = some true ∨ (m'.store.root? (.state o)).isSome = true
   /-- No object lives again. -/
-  over : ∀ o, life m o = some false → life m' o = some false
+  over : ∀ o, Machine.life m o = some false → Machine.life m' o = some false
   due : ∀ o, m'.outstanding o = 0 → (m'.store.root? (.state o)).isSome = true →
     (m.outstanding o = 0 ∧ (m.store.root? (.state o)).isSome = true) ∨ Pending.endOfLife o none ∈ ps
   spent : ∀ o, Spent m o → Spent m' o
@@ -136,7 +136,7 @@ theorem Moves.weaken {gone : List ObjId} {new new' : List ActId} {ps qs : List P
 
 /-- A part that changes the object table alone. -/
 theorem Moves.objects {ps : List Pending} {a b : ObjId → Nat} (kinds : SameKinds m m')
-    (lives : ∀ o, life m' o = life m o ∨ life m' o = some false)
+    (lives : ∀ o, Machine.life m' o = Machine.life m o ∨ Machine.life m' o = some false)
     (count : ∀ o, m'.outstanding o + a o = m.outstanding o + b o)
     (owed : ∀ o, m'.outstanding o = 0 → m.outstanding o ≠ 0 → Pending.endOfLife o none ∈ ps)
     (spent : ∀ o, m.outstanding o = 0 → m'.outstanding o = 0)
@@ -202,7 +202,7 @@ theorem Moves.still (objects : m'.objects = m.objects) (store : m'.store = m.sto
     Moves s hs [] [] [] (fun _ => 0) (fun _ => 0) m m' := by
   have same : ∀ o, m'.obj? o = m.obj? o := by simp [Machine.obj?, objects]
   have count : ∀ o, m'.outstanding o = m.outstanding o := by simp [Machine.outstanding, same]
-  exact .objects (fun o => by rw [same]) (fun o => .inl (by simp [life, same])) (fun o => by rw [count]) (fun o zero ne => absurd (count o ▸ zero) ne)
+  exact .objects (fun o => by rw [same]) (fun o => .inl (by simp [Machine.life, same])) (fun o => by rw [count]) (fun o zero ne => absurd (count o ▸ zero) ne)
     (fun o zero => (count o).trans zero) store walks ended source
 
 theorem Moves.emit (m : Machine P) (y : StrandId) (ks : List EvKind) :
@@ -211,7 +211,7 @@ theorem Moves.emit (m : Machine P) (y : StrandId) (ks : List EvKind) :
   all_goals unfold Machine.emit; split <;> rfl
 
 private theorem claims_facts : ∀ (as : List Access) (m : Machine P),
-    SameKinds m (m.noteClaims as) ∧ (∀ o, life (m.noteClaims as) o = life m o) ∧ (∀ o, (m.noteClaims as).outstanding o = m.outstanding o) ∧
+    SameKinds m (m.noteClaims as) ∧ (∀ o, Machine.life (m.noteClaims as) o = Machine.life m o) ∧ (∀ o, (m.noteClaims as).outstanding o = m.outstanding o) ∧
       (m.noteClaims as).ended = m.ended ∧ (m.noteClaims as).endedByHost = m.endedByHost
   | [], _ => ⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, rfl⟩
   | a :: as, m => by
@@ -222,7 +222,7 @@ private theorem claims_facts : ∀ (as : List Access) (m : Machine P),
     rename_i ob ho
     obtain ⟨kinds, lives, count, ended, source⟩ := ih _
     refine ⟨fun q => (kinds q).trans (kinds_set ho { ob with claims := ob.claims + 1 } rfl q),
-      fun q => (lives q).trans (life_keep ho { ob with claims := ob.claims + 1 } rfl q), fun q => (count q).trans ?_, ended, source⟩
+      fun q => (lives q).trans (Machine.life_kept ho { ob with claims := ob.claims + 1 } rfl q), fun q => (count q).trans ?_, ended, source⟩
     rw [ReleaseTrace.outstanding_set ho]
     split
     · subst q
@@ -253,7 +253,7 @@ theorem Moves.more {ob : Obj} (ho : m.obj? o = some ob) (some_ : ob.handles ≠ 
     · subst q
       simp [Machine.outstanding, ho]
     · simp [eq, Ne.symm eq]
-  exact .objects (kinds_set ho _ rfl) (fun q => .inl (life_keep ho { ob with handles := ob.handles + 1 } rfl q))
+  exact .objects (kinds_set ho _ rfl) (fun q => .inl (Machine.life_kept ho { ob with handles := ob.handles + 1 } rfl q))
     (fun q => by rw [count]; rfl)
     (fun q zero ne => absurd (Nat.eq_zero_of_add_eq_zero_right ((count q).symm.trans zero)) ne)
     (fun q zero => by
@@ -276,7 +276,7 @@ theorem Moves.dead {ob : Obj} (ho : m.obj? o = some ob) :
       simp [Machine.outstanding, ho]
     · rfl
   exact .objects (kinds_set ho _ rfl) (fun q => by
-      rw [life_set ho]
+      rw [Machine.life_setObj ho]
       split
       · exact .inr rfl
       · exact .inl rfl) (fun q => by rw [count]) (fun q zero ne => absurd (count q ▸ zero) ne)
@@ -302,7 +302,7 @@ theorem Moves.store {gone : List ObjId} {new : List ActId} {a b : ObjId → Nat}
   have same : ∀ o, m'.obj? o = m.obj? o := by simp [Machine.obj?, objects]
   have outs : ∀ o, m'.outstanding o = m.outstanding o := by simp [Machine.outstanding, same]
   have found : ∀ o, m'.walk? o = m.walk? o := by simp [Machine.walk?, walks]
-  have lives : ∀ o, life m' o = life m o := by simp [life, same]
+  have lives : ∀ o, Machine.life m' o = Machine.life m o := by simp [Machine.life, same]
   constructor
   · intro o
     have := count o
@@ -670,14 +670,14 @@ theorem Moves.create {w : Owned → List ObjId} {v : Owned} (unique : Unique m.s
       rw [state, ite_eq_left eq]
       rfl
     · left
-      rw [life, obj, ite_eq_right eq] at alive
+      rw [Machine.life, obj, ite_eq_right eq] at alive
       exact alive
   · intro q done
     have ne : q ≠ o := by
       intro eq
-      rw [life, eq, ho] at done
+      rw [Machine.life, eq, ho] at done
       cases done
-    rw [life, obj, ite_eq_right ne]
+    rw [Machine.life, obj, ite_eq_right ne]
     exact done
   · intro q zero present
     rw [outs] at zero
