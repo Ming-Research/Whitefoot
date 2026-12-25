@@ -15,11 +15,11 @@ In the draft, its Lean model and the new derivation, open items' cases are tried
 
 ### decision every-conditional-fact-is-tried
 Every conclusion of an instance that takes part and has an undecided premise is an open item under decision cases-are-tried-two-deep, a function result's `when` clause as well as a range fact's.
-- rejected: an agent proposed trying only range facts' instances, less checking work; the owner rejected it, because the rule would need a case of its own for them and a call provable in both ways would first need an `if`.
+- rejected: an agent proposed trying only range facts' instances, less checking work; the overseer rejected it for the owner, because the rule would need a case of its own for them and a call provable in both ways would first need an `if`.
 
 ### decision an-exclusive-or-gives-its-parity
 Every `bxor`, computed or in a contract, and every computed `==` or `!=` of `Bool`s gives one integer equality: an even number of `True`s among its sides and the exclusive or.
-- rejected: an agent proposed leaving `bxor` to trials like `band` and `bor`, one rule and one proof step fewer; the owner rejected it, because each further `Bool` could need one more trial level, so programs would be refused (data: `research/investigations/bounded-case-trials/README.md`).
+- rejected: an agent proposed leaving `bxor` to trials like `band` and `bor`, one rule and proof step fewer; the overseer rejected it for the owner, because each further `Bool` could need one more level, so programs would be refused (data: `research/investigations/bounded-case-trials/README.md`).
 
 ### decision domains-only-from-proof
 A partial operation is admitted only where the specification's fixed proof system proves its domain from types, declarations, control-flow edges, verified contracts and checked invariants.
