@@ -506,6 +506,8 @@ const fn reason_label(reason: RelationRefusal) -> &'static str {
         RelationRefusal::NotAnInteger => "NotAnInteger",
         RelationRefusal::NotARelation => "NotARelation",
         RelationRefusal::BareTruth => "BareTruth",
+        RelationRefusal::RelationAsValue => "RelationAsValue",
+        RelationRefusal::TooManyNodes => "TooManyNodes",
         RelationRefusal::NoSuchStep => "NoSuchStep",
         RelationRefusal::UnboundRoot => "UnboundRoot",
         RelationRefusal::PendingSpawnResult => "PendingSpawnResult",
