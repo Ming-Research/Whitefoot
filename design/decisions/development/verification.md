@@ -334,7 +334,7 @@ Lean checks start from the kept build in their history, else main's, with least 
 - replaced: Saving Lean builds only from main was on main; the owner changed it, because fast checks rebuilt the same modules when a work changed a common import (data: `research/investigations/test-economy/proof-build-cache.md`).
 
 ### decision wide-lean-checks-build-on-eight-machines
-A lot's Lean check estimated at 300 s or more builds on eight machines by import closure, and a last job joins and judges the whole; a smaller one, or a waiting work's check before its turn, uses one.
+A formal Lean check estimated at 300 s or more builds on eight machines by import closure, and a last job joins and judges it; a smaller one, or a waiting work's check before its turn, uses one.
 - replaced: Building every formal Lean check on one machine was on main; the architect changed it for the owner, because a whole check is estimated at about 690 s on eight machines against 1,120 s (data: `research/investigations/test-economy/lean-split-build.md`).
 - rejected: an agent proposed a machine of their own for the test fixtures; the architect rejected it for the owner, because it still builds 82% to 90% of the work, 850 s against 960 s undivided (data: `research/investigations/test-economy/lean-split-build.md`).
 - rejected: an agent proposed four machines; the architect rejected it for the owner, because the whole check is estimated at about 810 s against 690 s on eight, with the same parts to maintain (data: `research/investigations/test-economy/lean-split-build.md`).
@@ -351,6 +351,9 @@ A Lean build stops at the later of 21 minutes (fast), 30 (`proof.yml`) or budget
 - replaced: A fixed 21-minute stop for the fast check's build in a job of 24 was on main; the architect changed it for the owner, because budgets reach 2,850 s and a build within its budget ran 33 s short of the stop (data: `research/investigations/test-economy/proof-build-cache.md`).
 - rejected: an agent proposed a fixed 50-minute stop instead; the architect rejected it for the owner, because budgets would pass it after about 5% more model and false stops would return (data: `research/investigations/test-economy/proof-build-cache.md`).
 - replaced: Stopping a fast build with nothing to restore and no estimate at 21 minutes was on main; the architect changed it for the owner, because one was stopped at 1260 s (data: `research/investigations/test-economy/ci-check-reporting.md`).
+
+### decision full-workflows-may-take-170-minutes
+The wf-agents engine waits up to 170 minutes for each full workflow before a merge, because the jobs of `proof.yml` run one after another.
 - replaced: A wait of 100 minutes for each full workflow was on main; the architect changed it for the owner, because the parts and the last job run one after another and their limits add up (data: `research/investigations/test-economy/lean-split-build.md`).
 - rejected: an agent proposed keeping 100 minutes with two jobs of 40 to 50; the architect rejected it for the owner, because a wide rebuild's own stop can reach about 52 minutes on a slow machine (data: `research/investigations/test-economy/lean-split-build.md`).
 
