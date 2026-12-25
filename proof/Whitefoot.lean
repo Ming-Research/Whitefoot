@@ -293,6 +293,8 @@ import Whitefoot.ConcurrencyProof.StateOrder
 import Whitefoot.ConcurrencyProof.HandleWitness
 import Whitefoot.ConcurrencyProof.RaceFree
 import Whitefoot.ConcurrencyProof.Exchange
+import Whitefoot.ConcurrencyProof.Exchanges
+import Whitefoot.ConcurrencyProof.PlacesAbove
 import Whitefoot.ConcurrencyProof.SerialLevels
 import Whitefoot.ConcurrencyProof.SerialShared
 import Whitefoot.ConcurrencyProof.SerialJoins
