@@ -527,6 +527,7 @@ mutual
 /-- A term with no name replaced is itself. -/
 theorem term_subst_nil : ∀ tm : Term, tm.substMany [] = tm
   | .lit _ _ _ => rfl
+  | .flt _ _ => rfl
   | .name _ => rfl
   | .entry a => congrArg Term.entry (term_subst_nil a)
   | .field a f => congrArg (fun u => Term.field u f) (term_subst_nil a)

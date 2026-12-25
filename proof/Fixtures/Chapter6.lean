@@ -798,7 +798,7 @@ def constShortVector : Probe :=
     ⟨f, 0, 44⟩ ⟨f, 45, 91⟩
     [constItem "table" (tyN "Array" [tyP "u8", [.const { left := .num 4 }]]) [.list 2, .num 10 "u8", .num 20 "u8"]
        ⟨f, 93, 135⟩]
-    [stmt (.letE "v" (.atom (rd "table" ⟨f, 375, 387⟩ [.index (.lit 0)]))) ⟨f, 367, 388⟩]
+    [stmt (.letE "v" (.atom (rd "table" ⟨f, 375, 387⟩ [.index (.lit 0 "u64" ⟨f, 381, 386⟩)]))) ⟨f, 367, 388⟩]
     ⟨f, 137, 173⟩ ⟨f, 391, 422⟩
 
 -- tests/conformance/cases/const2-neg-string-utf8-length.wf
@@ -867,7 +867,7 @@ def constStruct : Probe :=
 def constUtf8Encoding : Probe :=
   let f := caseFile "const2-pos-string-utf8-encoding"
   let check (x : String) (k : Nat) (byte : String) (code : String) (s1 s2 s3 s4 : Site) (b : Nat) : List StmtW :=
-    [stmt (.letE x (.atom (rd "word" s1 [.index (.lit k)]))) s2,
+    [stmt (.letE x (.atom (rd "word" s1 [.index (.lit k "u64" { s1 with start := s1.start + 5, stop := s1.stop - 1 })]))) s2,
      stmt (.ifS (.infix "==" (rd x s3) (lit byte "u8" s3) s3) b (b + 1)) s3,
      exitWith code s4 [b + 1]]
   aliasedCase "const2-pos-string-utf8-encoding" .accept none
@@ -1052,20 +1052,20 @@ def pageCountReference : Probe :=
        stmt (.letE "observed" (.atom (rd "count" ⟨f, 160, 167⟩ [.referent]))) ⟨f, 145, 167⟩]
       ⟨f, 0, 50⟩ ⟨f, 170, 215⟩]
 
--- tests/conformance/cases/msr1-pos-declared-ring-measure-borrows.wf
+-- tests/conformance/next/cases/msr1-pos-declared-ring-measure-borrows-in-order.wf
 def ringMeasureBorrows : Probe :=
-  let f := caseFile "msr1-pos-declared-ring-measure-borrows"
+  let f := caseFile "msr1-pos-declared-ring-measure-borrows-in-order"
   let ringRef : Param := { name := "window", kind := "&", ty := tyN "Ring" [tyP "u8", [.const { left := .num 2 }]] }
   let u64Result (n : String) : Param := { name := n, ty := tyP "u64" }
   let borrowOf (x m : String) (s b : Site) : StmtW :=
     stmt (.letE x (.atom (.borrow (place "window" b [.referent, .field m])))) s
   let differs (x v code : String) (b : Nat) (cond ret : Site) : List StmtW :=
     [stmt (.ifS (.infix "!=" (rd x cond) (lit v "u64" cond) cond) b (b + 1)) cond, stdExitWith code ret [b]]
-  accepts "msr1-pos-declared-ring-measure-borrows"
+  accepts "msr1-pos-declared-ring-measure-borrows-in-order"
     [.decl (fnView "measures"
       { params := [ringRef], results := [u64Result "length", u64Result "capacity", u64Result "origin"],
-        row := [.lit "reads", .binder "window", .lit ".len", .lit "reads", .binder "window", .lit ".cap",
-                .lit "reads", .binder "window", .lit ".head"] }
+        row := [.lit "reads", .binder "window", .lit ".cap", .lit "reads", .binder "window", .lit ".head",
+                .lit "reads", .binder "window", .lit ".len"] }
       [borrowOf "length_ref" "len" ⟨f, 140, 170⟩ ⟨f, 157, 169⟩,
        borrowOf "capacity_ref" "cap" ⟨f, 173, 205⟩ ⟨f, 192, 204⟩,
        borrowOf "origin_ref" "head" ⟨f, 208, 239⟩ ⟨f, 225, 238⟩,

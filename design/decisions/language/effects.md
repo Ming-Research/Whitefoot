@@ -30,6 +30,11 @@ A row lists no entry that another of its entries covers, and a covered entry is 
 - rejected: an agent proposed refusing only the same-path pair `reads(p), writes(p)`; the owner rejected it, because `reads(p.x)` and `writes(p.x)` beside `writes(p)` are just as redundant, and once a call no longer compares one argument's always-overlapping entries nothing else refuses them.
 - rejected: an agent proposed placing the rejection at the covering entry or at the whole row; the owner rejected it, because the covered entry is the one the writer deletes, so its own position with the entry that covers it locates the repair in one step.
 
+### decision row-entries-have-one-order
+In the draft `spec/next/`, a row's read entries come before its write entries, and each category's entries are in parameter order and then in the byte order of their paths.
+- rejected: an agent proposed no order within a category; the overseer rejected it for the owner, because one set of entries would have several spellings, against principle one-meaning-one-spelling.
+- rejected: an agent proposed parameter order alone, with one parameter's entries in any order; the overseer rejected it for the owner, because those entries would still have several spellings.
+
 ### decision proofs-add-no-effects
 Contracts and invariants are erased proof syntax and add no effect to a row.
 - rejected: an agent proposed letting proof statements contribute effects; the owner rejected it, because a proof-only statement that changed a row would be observable.
