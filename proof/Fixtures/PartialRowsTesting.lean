@@ -515,7 +515,7 @@ def updatesKeySource (target : String) : Lowered :=
           nd [.scopeExit [["m", "w", "v", "k"]]] [5],
           nd [retStatus 0] []] },
       { params := [("old", "Slots<u8>", .own), ("n", "Option<u8>", .own)], result := some "Slots<u8>",
-        nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }],
+        nodes := [nd [.scopeExit [["n"]]] [1], nd [.ret (some (.leaf (mv (B "old")))) none] []] }],
     facts := [(0, .le 0 2), (0, .leLen 2 (B "w"))] }
 
 /-- An update of one field whose second argument reads a word of the field
