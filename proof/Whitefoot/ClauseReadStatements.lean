@@ -10,13 +10,13 @@ Three parts give the rest, each a statement of its own;
 `research/investigations/spec-redesign/LEAN-L8/1911.md` says how each is to be
 proved and at which machines it may use the answers of chapter 7's derivation.
 
-- `InvariantRootsLive`: each binding an invariant reads holds a value where
+- `InvariantRootsLive` (#2028): each binding an invariant reads holds a value where
   the invariant is read, and each reference it reads through is valid and
   refers to values. It is what chapter 7 judges of these reads
   (`clauseRejections`), carried to the arrival.
-- `InvariantsReadThere`: so what the invariants read is there, in the states
+- `InvariantsReadThere` (#2029): so what the invariants read is there, in the states
   their batches are derived in. It speaks of symbolic states alone.
-- `ReturnsReadThere`: what the clauses of a call's return read is there, along
+- `ReturnsReadThere` (#2030): what the clauses of a call's return read is there, along
   the callee's run.
 
 None of them takes `ClauseReadsAvailable`, or a statement that takes it.

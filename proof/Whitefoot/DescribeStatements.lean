@@ -22,7 +22,7 @@ what each takes and who proves it.
    that is undefined, which acceptance excludes, each live reference has one
    selected target, and what the clauses read is there. `RowActsStatements.lean`
    divides the first into parts (#1998, #2000, #2009, #2010),
-   `ClauseReadStatements.lean` the third (#2001), and the last is #2002.
+   `ClauseReadStatements.lean` the third (#2028 to #2030), and the last is #2002.
 3. `EntriesAndReturns`: an activation begins, and goes on after a call, as
    the entry and the continuation say. `EntryReturnStatements.lean` divides it
    into four parts (#1992 to #1995), three of which take that a call's writes
