@@ -258,9 +258,11 @@ jobs:
       # The six stages, in .github/proof-check.sh: the sentence coverage check,
       # the proofs, the draft model's theorem check, the conformance comparison,
       # the run of the draft's machine and the draft's syntax check. Each runs
-      # under run-check.pl with its own label, a failed one does not stop the
-      # others, and the step ends with a summary of the failures. The fast
-      # workflow's check `proof` runs the same script.
+      # under run-check.pl with its own label. A failed one does not stop the
+      # others, except that after a build stopped at its time limit no later
+      # stage starts, and none starts once the deadline leaves it no time. The
+      # step ends with a summary of the failures and of the stages that did not
+      # run. The fast workflow's check `proof` runs the same script.
       - name: Lean models and proofs
         id: models
         run: bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
