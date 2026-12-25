@@ -969,9 +969,11 @@ A version's content is the content the root holds: a version with no cases
 the valuation's; a written version, by STATE-3's cases over where a path
 meets the written place, the old content with the written place holding the
 written value, a value of its own for an effect write, or no value for a
-consumption, and no value too where a range's element is written a content
-that is no owned value, as `projectSlots` holds none for it; a table row's
-version the old one with a window holding what the row gives there; a conditional version the new or the old by its condition; a
+consumption, no content where the written value has none, and no value where
+a range's element is written a content that is no owned value, as
+`projectSlots` holds none for it; a table row's version the old one with a
+window holding what the row gives there; a conditional version the new or the
+old by its condition; a
 joined version the version the input taken passes; a header version the
 entering content with each place the body may change holding the header's
 own content, the own content whole where the body may change the whole root,
@@ -1055,7 +1057,10 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
       | some o, some ty =>
         match walkPath σ (contentIndex memo) o ty place, put with
         | some (p, _), some (.owned y) => (o.setAt p (some y)).map Held.owned
-        | some (p, _), none => (o.setAt p none).map Held.owned
+        | some (p, _), none =>
+          match w with
+          | .value _ => none
+          | _ => (o.setAt p none).map Held.owned
         | _, _ => none
       | _, _ => none
   | .ver (.slots old src path wk) => do

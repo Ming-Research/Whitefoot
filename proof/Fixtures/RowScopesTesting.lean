@@ -152,7 +152,6 @@ private def rowProblems (c : SourceCodeK) (m : Machine SourcePt) : List String :
         problem left.isEmpty s!"{at_}returns leaving {left}" ++
           problem (some rs.length == (c.source.fn? f.point.fn).map (·.results.length)) s!"{at_}returns {rs.length} values"
       | .ok _ _ (.scopeExit ends rel _) =>
-        let ends := namesOf ends f.act
         let rel := namesOf (rel.map (·.1.root)) f.act
         let rest := if rel.head? == some displacedName then rel.drop 1 else rel
         problem (ends.eraseDups.length == ends.length && rel.eraseDups.length == rel.length)

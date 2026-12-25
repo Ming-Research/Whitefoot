@@ -188,7 +188,7 @@ theorem call_return_stops (idle : (M.store.held f.act (x.redirect.map (·.2))).a
           cases step
 
 /-- A scope exit whose releases are of bindings is not stuck. -/
-theorem scope_runs {ends : List Root} {rel : List (Place × (Owned → List ObjId))} {n : P}
+theorem scope_runs {ends : List String} {rel : List (Place × (Owned → List ObjId))} {n : P}
     (reached : ∀ p, x.reached p = p) (roots : ∀ pw ∈ rel, ∃ y, pw.1.root = .binding f.act y) :
     applyControl env M x f rest (.scopeExit ends rel n) accs eff ≠ .stop (.stuck why) := by
   intro step

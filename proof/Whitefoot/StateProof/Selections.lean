@@ -4698,7 +4698,7 @@ theorem supply_place (v : SValuation) (batch : List (String × Option Held)) : (
 
 /-- How a state `st`, a state `b` the reads are made from and the state `s` of
 the reads stand under the valuation `w` of the last: the nodes of `st` hold
-what they held under `v`, and each root's version in `st` and in `b` agrees
+what they held under `v`, and each placed root's version in `st` and in `b` agrees
 with the stores `S true` and `S false`. At a call `st` is the state before it
 and `b` the one after its writes; at a point the two are one state and the
 stores one store. -/
@@ -4715,9 +4715,9 @@ structure Around (st b s : State σ) (v w : SValuation) (entry : Store) (S : Boo
   took : w.took = v.took
   place : w.place = v.place
   types : ∀ r, (b.rootVer r).bind b.tyOf = (st.rootVer r).bind st.tyOf
-  before : ∀ r ver, st.rootVer r = some ver → ∃ p, v.place r = some p ∧
+  before : ∀ r ver, st.rootVer r = some ver → ∀ p, v.place r = some p →
     VersionOf s (evalAll σ w s) entry (S true) r ver p false
-  after : ∀ r ver, b.rootVer r = some ver → ∃ p, v.place r = some p ∧
+  after : ∀ r ver, b.rootVer r = some ver → ∀ p, v.place r = some p →
     VersionOf s (evalAll σ w s) entry (S false) r ver p false
   base : ∀ r ver baseTy c, st.rootVer r = some ver → st.tyOf ver = some baseTy → st.projectionOf r = some c →
     st.has c = true ∧ (st.tyOf c).bind σ.referent = some baseTy
