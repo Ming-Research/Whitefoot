@@ -49,7 +49,7 @@ A join bounds the first 512 integers and lengths in a value, its fields, `Box` c
 - rejected: an agent proposed bounding every integer and length, with no ceiling; the overseer rejected it for the owner, because the bounds double with each level of nested structs, and past 4,096 every later proof is refused (data: `research/investigations/payload-bounds-at-joins/RESULTS.md`).
 
 ### decision joins-bound-the-length-of-a-joined-reference
-A join bounds the length of a joined run reference as it bounds any other length, in the draft's STATE-4 and the new derivation alike.
+A join bounds the length of a joined run reference as it bounds any other length, in the draft's STATE-4, the new derivation and the Lean state model.
 - rejected: an agent proposed excepting such a length in the draft; the overseer rejected it for the owner, because the rule would gain an exception and proofs over two such lengths would be refused (data: `research/investigations/spec-redesign/written-gaps-1974/README.md`).
 
 ### decision a-row-asks-the-theory-step-whether-its-point-is-contradictory

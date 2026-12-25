@@ -38,7 +38,7 @@ namespace JoinCovered
 
 open Growing ValueActs JoinStages
 open CallReads (Prefixed prefixed_more unused_prefixed prefixed_ne_entry)
-open Bounds (nodup_of_noRepeat wf_alias wf_kinds node_unique measureAt_node measuresOf_of_at)
+open Bounds (nodup_of_noRepeat wf_alias wf_kinds node_unique measureAt_node measuresOf_of_at extentOf_node)
 
 variable {σ : StateSetting}
 
@@ -467,6 +467,23 @@ theorem bindingPlace_cases (j : String) (fork : State σ) (remaining : List (Nat
     · exact Or.inl rfl
   · exact Or.inl rfl
 
+theorem lengthPlace_cases (j : String) (fork : State σ) (remaining : List (Nat × State σ)) (r : String)
+    (acc : JoinPlaced σ) :
+    (lengthPlace j fork remaining r acc).1 = acc.1 ∨
+      ((lengthEnds remaining r).length = remaining.length ∧ ∃ name length,
+        name = acc.1.unused (joinedVer j r ++ " value") ∧
+        length = (acc.1.readInto name r []).unused (name ++ ".len") ∧
+        (lengthPlace j fork remaining r acc).1 =
+          (acc.1.readInto name r []).addValue length (.extent ((acc.1.readInto name r []).canon name))
+            (σ.int 64 false)) := by
+  unfold lengthPlace
+  dsimp only
+  split
+  · split
+    · next h => exact Or.inr ⟨beq_iff_eq.1 h, _, _, rfl, rfl, rfl⟩
+    · exact Or.inl rfl
+  · exact Or.inl rfl
+
 theorem measurePlace_cases (j : String) (fork : State σ) (remaining : List (Nat × State σ)) (r : String)
     (acc : JoinPlaced σ) (pm : SPath × String) :
     (measurePlace j fork remaining r acc pm).1 = acc.1 ∨
@@ -507,6 +524,72 @@ theorem bindingPlace_facts {j : String} {st V J : State σ} {a : ArrivalAt σ} {
     have hu := unused_apart acc.1 (joinedVer j r ++ " value") []
     exact (read_placed hP hr hproj hV hin hu.2.1 hu.2.2
       (fun y => prefixed_ne_entry hP.made (unused_prefixed _ (prefixed_more (joinedVer_prefixed j r) _) []) y) hJ).2
+
+theorem lengthPlace_facts {j : String} {st V J : State σ} {a : ArrivalAt σ} {v : SValuation}
+    (hP : Placing j st V J a v) {r e : String} (hr : RootJoined j st V J v r e) (fork : State σ)
+    {remaining : List (Nat × State σ)} {i : Nat} (hi : (i, st) ∈ remaining) (acc : JoinPlaced σ)
+    (hV : Grows V acc.1) (hJ : Grows (lengthPlace j fork remaining r acc).1 J) :
+    ∀ f ∈ (lengthPlace j fork remaining r acc).1.facts, f ∈ acc.1.facts ∨ FactTrue J a v f := by
+  rcases lengthPlace_cases j fork remaining r acc with he | ⟨hfull, name, length, hname, hlength, he⟩
+  · rw [he]
+    exact fun _ hf => Or.inl hf
+  · rw [he] at hJ ⊢
+    have h1 : (((st.rootVer r).bind st.extentOf?).bind fun y =>
+        if st.readPlain y then some (i, y) else none).isSome = true := filterMap_full hfull (i, st) hi
+    obtain ⟨x, hx, hp⟩ := some_of_plain h1
+    rw [hr.root] at hx
+    have hx' : st.extentOf? e = some x := hx
+    obtain ⟨y, t, hn, hy, ht⟩ := extentOf_node hx'
+    have ht' : t = σ.int 64 false := hP.laws.same_ty _ _ ht
+    subst ht'
+    have hxv : st.isVal x = true :=
+      isVal_of_node (n := ⟨x, .val (.extent y), σ.int 64 false⟩) (wf_parts hP.wf).1 hn rfl
+    obtain ⟨h0, hc0⟩ := Option.isSome_iff_exists.1 (plain_content hP.facts hxv hp)
+    obtain ⟨c, k, hc, hk, hh0⟩ := extent_content hP.wf hn hc0
+    subst hh0
+    have hrange : inTypeRange σ (.owned (.int 64 false (Int.ofNat k))) (σ.int 64 false) = true :=
+      content_ranged hP.wf hn rfl hc0
+    obtain ⟨ty, hin, _⟩ := valueOf_read hP.laws hP.wf hy hc
+    have hproj : st.projectionOf r = none := by
+      cases hpr : st.projectionOf r with
+      | none => rfl
+      | some _ =>
+        have h2 := (hr.projected (by rw [hpr]; exact fun h => by cases h)).1
+        rw [hy] at h2
+        cases h2
+    have hnamed : Prefixed j name := by
+      rw [hname]
+      exact unused_prefixed _ (prefixed_more (joinedVer_prefixed j r) _) []
+    have hu : acc.1.has name = false ∧ acc.1.aliases.lookup name = none := by
+      rw [hname]
+      exact (unused_apart acc.1 _ []).2
+    have hu' : (acc.1.readInto name r []).has length = false := by
+      rw [hlength]
+      exact (unused_apart _ _ []).2.1
+    obtain ⟨⟨n, _, hnn, _, _, hcn⟩, hfacts⟩ := read_placed hP hr hproj hV hin hu.1 hu.2
+      (fun y => prefixed_ne_entry hP.made hnamed y) ((addValue_grows _ _ _ _).trans hJ)
+    have hmJ : (⟨length, .val (.extent ((acc.1.readInto name r []).canon name)), σ.int 64 false⟩ : SNode σ) ∈
+        J.nodes := by
+      refine hJ.nodes.subset ?_
+      rw [addValue_new_nodes _ _ _ _ hu']
+      exact List.mem_cons_self
+    have hcm : contentIn (evalAll σ v J) length = some (.owned (.int 64 false (Int.ofNat k))) := by
+      have h2 := node_content hP.jwf v hmJ
+      dsimp only at h2
+      have h3 : nodeContent σ v (evalAll σ v J) J.tyOf
+          ⟨length, .val (.extent ((acc.1.readInto name r []).canon name)), σ.int 64 false⟩ =
+            some (.owned (.int 64 false (Int.ofNat k))) := by
+        unfold nodeContent
+        dsimp only
+        rw [← hnn, hcn]
+        dsimp only [bind, Option.bind, pure]
+        simp only [hk]
+      rw [h2, evalNode_val rfl, h3]
+      exact filter_some_of hrange
+    intro f hf
+    rcases addValue_facts_mem _ _ _ _ hf with h | ⟨_, _, _, hs⟩
+    · exact hfacts f h
+    · exact Or.inr (typeFact_true hP.laws hP.jwf a hmJ rfl (by dsimp only; rw [hcm]; rfl) hs)
 
 theorem measurePlace_facts {j : String} {st V J : State σ} {a : ArrivalAt σ} {v : SValuation}
     (hP : Placing j st V J a v) {r e : String} (hr : RootJoined j st V J v r e) (fork : State σ)
@@ -570,7 +653,7 @@ theorem joinPlace_cases (j : String) (fork : State σ) (remaining : List (Nat ×
     joinPlace j fork remaining acc rv = acc ∨
       ∃ ty, joinPlace j fork remaining acc rv =
         (measuredPlaces remaining rv.1 ty).foldl (measurePlace j fork remaining rv.1)
-          (bindingPlace j fork remaining acc rv.1 ty) := by
+          (lengthPlace j fork remaining rv.1 (bindingPlace j fork remaining acc rv.1 ty)) := by
   unfold joinPlace
   split
   · next ty _ => exact Or.inr ⟨ty, rfl⟩
@@ -593,14 +676,19 @@ theorem joinPlaces_facts {j : String} {st V J : State σ} {a : ArrivalAt σ} {v 
     exact fun _ hf => Or.inl hf
   · rw [he] at hJ' ⊢
     have hb := (bindingPlace_grows j fork remaining acc q.1 ty).1
+    have hlen := (lengthPlace_grows j fork remaining q.1 (bindingPlace j fork remaining acc q.1 ty)).1
     have hrest := (foldl_placed_grows (measurePlace_grows j fork remaining q.1) (measuredPlaces remaining q.1 ty)
-      (bindingPlace j fork remaining acc q.1 ty)).1
+      (lengthPlace j fork remaining q.1 (bindingPlace j fork remaining acc q.1 ty))).1
     intro f hf
     rcases foldl_placed_facts (V := V) (P := FactTrue J a v) (measurePlace_grows j fork remaining q.1)
         (measuredPlaces remaining q.1 ty)
         (fun acc' pm _ hV' hG => measurePlace_facts hP hre fork hi acc' pm hV' hG)
-        (bindingPlace j fork remaining acc q.1 ty) (hV.trans hb) hJ' f hf with h | h
-    · exact bindingPlace_facts hP hre fork hi acc ty hV (hrest.trans hJ') f h
+        (lengthPlace j fork remaining q.1 (bindingPlace j fork remaining acc q.1 ty)) (hV.trans (hb.trans hlen))
+        hJ' f hf with h | h
+    · rcases lengthPlace_facts hP hre fork hi (bindingPlace j fork remaining acc q.1 ty) (hV.trans hb)
+          (hrest.trans hJ') f h with h | h
+      · exact bindingPlace_facts hP hre fork hi acc ty hV (hlen.trans (hrest.trans hJ')) f h
+      · exact Or.inr h
     · exact Or.inr h
 
 /-! ### The input taken remains -/

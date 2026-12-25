@@ -24,7 +24,8 @@ and 9b share, each piece has a
 file for its proofs, and `proof/Whitefoot/CoverCheck.lean` proves that a
 cover check reporting no problem gives cover. Its fixtures are
 `proof/Fixtures/States.lean`, `SourceStates.lean`, `FirstCaseStates.lean`,
-`SecondCase.lean`, `StateCounterexamples.lean` and `JoinPartBounds.lean`. The fixtures share
+`SecondCase.lean`, `StateCounterexamples.lean`, `JoinPartBounds.lean` and
+`JoinRunLengths.lean`. The fixtures share
 `proof/Whitefoot/IntervalTheory.lean` with the second whole program.
 `proof/Runs.lean` decides STATE-1 and the premises the statements take during the runs of
 the fragment's cases on part L2's construct-table rows and of the first
@@ -3598,7 +3599,8 @@ of the version that input passes, so it agrees with the stores as it did.
 A fact is that input's own, or another input's under a false literal, or
 of a joined value. The join makes a joined value only where that input
 has a value of the place whose type's facts it holds with no condition,
-which gives the joined value its content (`read_placed`, `measure_placed`).
+which gives the joined value its content (`read_placed`, `measure_placed`,
+`lengthPlace_facts`).
 The premises `joinFormed` gained are used for the entry store's comparison,
 the measures' range and the reads of a range formal's version.
 
@@ -3936,6 +3938,10 @@ a payload's bound under its variant, over the inputs that may hold it, and the
 state that records it with no variant, which does not cover an arrival at
 another variant; the order of two fields; a delivered container's length below
 a parameter; and which part stands for a value two fields pass.
+`proof/Fixtures/JoinRunLengths.lean` holds those of the length of a joined run
+reference: two joins whose inputs' runs are each at least `n` long, over which
+the sum of the two lengths is derived, an input that states nothing of its run,
+over which it is not, and a length no input names, which is no place.
 
 In `Interfaces`, the checked rewrite of the exchange's length comparison
 succeeds once. That same body holds for the mapped array of length 3 and
