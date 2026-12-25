@@ -2,6 +2,7 @@ import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeStatements
 import Whitefoot.StateAcceptance
 import Whitefoot.StateProof.Extend
+import Whitefoot.StateProof.Measures
 
 /-!
 # The symbolic code of an accepted program is formed (#1910)
@@ -1203,9 +1204,9 @@ theorem applyAll_wellFormed
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     exact applyAll_wellFormed step rest (st.perform a) (step st a wf formed.1).2 formed.2
 
-theorem transfer_some {P : Type} (derives : State σ → Obligation → Bool) (lookup : P → Option (State σ))
+theorem transferRule_some {P : Type} (derives : State σ → Obligation → Bool) (lookup : P → Option (State σ))
     (into : Into σ P) (h : ∀ d ∈ into.deps, ∃ s, lookup d = some s) :
-    ∃ st, transfer σ derives lookup into = some st := by
+    ∃ st, transferRule σ derives lookup into = some st := by
   have one : ∀ d ∈ into.deps, ∀ g : State σ → State σ, ∃ st, (lookup d).map g = some st := by
     intro d hd g
     obtain ⟨s, hs⟩ := h d hd
@@ -1231,7 +1232,13 @@ theorem transfer_some {P : Type} (derives : State σ → Obligation → Bool) (l
     obtain ⟨sts, hsts⟩ := all ins fun x hx => h x.1 (by
       simp only [Into.deps, List.mem_cons, List.mem_map]
       exact .inr ⟨x, hx, rfl⟩)
-    exact ⟨join σ j fs sts, by simp only [transfer, hf, hsts]⟩
+    exact ⟨join σ j fs sts, by simp only [transferRule, hf, hsts]⟩
+
+theorem transfer_some {P : Type} (derives : State σ → Obligation → Bool) (lookup : P → Option (State σ))
+    (into : Into σ P) (h : ∀ d ∈ into.deps, ∃ s, lookup d = some s) :
+    ∃ st, transfer σ derives lookup into = some st := by
+  obtain ⟨st, hs⟩ := transferRule_some derives lookup into h
+  exact ⟨st.readMeasures, by simp only [transfer, hs, Option.map_some]⟩
 
 /-- Every point of the order of an accepted program's code has a state. -/
 theorem accepted_stated (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src) :
@@ -1346,6 +1353,8 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
           subst same
           simp only [List.lookup, beq_self_eq_true, Option.some.injEq] at h
           subst h
+          obtain ⟨given, result, rfl⟩ := Option.map_eq_some_iff.1 result
+          suffices given.WellFormed = true from (measuresCover (R.setting src) laws given this).1
           -- The inputs are looked up as in the final states.
           have agrees : ∀ d ∈ (SymCode.into c q).deps,
               states.lookup d = (stateAt c derives d) := by
@@ -1370,12 +1379,12 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
           cases SymCode.into c q with
           | entry sig =>
             intro result _ into
-            simp only [transfer, Option.some.injEq] at result
+            simp only [transferRule, Option.some.injEq] at result
             exact result ▸ entryWF sig into
           | step from' acts =>
             intro result agrees into
             have look := agrees from' (by simp [Into.deps])
-            simp only [transfer, look] at result
+            simp only [transferRule, look] at result
             simp only [Into.formedIn] at into
             cases input : stateAt c derives from' with
             | none => simp [input] at result
@@ -1385,7 +1394,7 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
               exact result ▸ applyAll_wellFormed actWF acts s (wf from' s (look.trans input)) into
           | join j fork ins =>
             intro result agrees into
-            simp only [transfer] at result
+            simp only [transferRule] at result
             simp only [Into.formedIn, Bool.and_eq_true] at into
             have looks : ins.mapM (fun (x : SPt × List (Act (R.setting src))) =>
                   (states.lookup x.1).map (·.applyAll x.2)) =
@@ -1449,7 +1458,7 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
           | header entering acts h =>
             intro result agrees into
             have look := agrees entering (by simp [Into.deps])
-            simp only [transfer, look] at result
+            simp only [transferRule, look] at result
             simp only [Into.formedIn] at into
             cases input : stateAt c derives entering with
             | none => simp [input] at result
@@ -1464,7 +1473,7 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
           | continuation from' prior info after =>
             intro result agrees into
             have look := agrees from' (by simp [Into.deps])
-            simp only [transfer, look] at result
+            simp only [transferRule, look] at result
             simp only [Into.formedIn] at into
             cases input : stateAt c derives from' with
             | none => simp [input] at result
@@ -1478,7 +1487,7 @@ theorem accepted_wellFormed (R : Reader) (src : SourceProgram) (accepts : R.Acce
           | invariant from' acts inv site =>
             intro result agrees into
             have look := agrees from' (by simp [Into.deps])
-            simp only [transfer, look] at result
+            simp only [transferRule, look] at result
             simp only [Into.formedIn] at into
             cases input : stateAt c derives from' with
             | none => simp [input] at result
