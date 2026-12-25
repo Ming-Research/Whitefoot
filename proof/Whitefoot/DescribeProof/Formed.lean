@@ -303,22 +303,23 @@ theorem edges_apart (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
     exact this.symm
 
 /-- Each edge from a reached point starts at a statement that runs and arrives
-at one, passing the header its point has. -/
+at one, passing the header its point has, and not at the function's first
+point. -/
 theorem live_arrives (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :
     ∀ e ∈ liveEdges prm sp src f, Good f.body ((e.dst.pos, e.dst.phase), e.passed) ∧
-      e.dst.fn = f.name ∧ e.dst.caller = none := by
+      e.dst.fn = f.name ∧ e.dst.caller = none ∧ Later f.body ((e.dst.pos, e.dst.phase), e.passed) := by
   have rest : ∀ e ∈ (fnEdges prm sp src f).2,
       e ∈ symEdgesOf prm sp src f e.src ∧ e.src.fn = f.name ∧ e.src.caller = none ∧
         (Runnable f.body e.src.pos → Good f.body ((e.dst.pos, e.dst.phase), e.passed) ∧
-          e.dst.fn = f.name ∧ e.dst.caller = none) := by
+          e.dst.fn = f.name ∧ e.dst.caller = none ∧ Later f.body ((e.dst.pos, e.dst.phase), e.passed)) := by
     intro e h
     rw [fnEdges_eq] at h
     obtain ⟨mem, noExit⟩ := List.mem_filter.1 h
     obtain ⟨here, fn, caller, leaves⟩ := edge_at prm sp src f mem
     refine ⟨here, fn, caller, fun run => ?_⟩
     have none' : e.exit = none := by simpa using noExit
-    obtain ⟨good, dfn, dcaller⟩ := leaves.2 run none'
-    exact ⟨good, dfn.trans fn, dcaller caller⟩
+    obtain ⟨good, dfn, dcaller, later⟩ := leaves.2 run none'
+    exact ⟨good, dfn.trans fn, dcaller caller, later⟩
   have dead : ∀ e ∈ (fnEdges prm sp src f).2, e.src = entryOf f → Runnable f.body e.src.pos := by
     intro e h same
     rcases entry_cases f with run | ⟨none', at0⟩
@@ -622,7 +623,7 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
         exact ⟨rfl, .inl ⟨rfl, tagClass_headerInvariant i⟩⟩
     · rw [List.mem_singleton] at hy
       subst hy
-      obtain ⟨good, dfn, dcaller⟩ := arrives e he
+      obtain ⟨good, dfn, dcaller, _⟩ := arrives e he
       exact ⟨dfn, .inr ⟨e.dst, rfl, dfn, dcaller, by rw [← good.1]; exact headed⟩⟩
   have m3 : ∀ x ∈ K3, x.fn = f.name ∧ (tagClass x.tag = 4 ∨
       ∃ t q, x = SPt.of t ∧ t.fn = f.name ∧ t.caller = none ∧ entryLoop f.body t.pos t.phase = some q) := by
@@ -639,7 +640,7 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     obtain ⟨r, hr, rfl⟩ := List.mem_map.1 hx
     obtain ⟨t, ht, is⟩ := List.mem_filterMap.1 hr
     obtain ⟨ne, e, he, rfl, headed⟩ := target_facts prm sp src f ht
-    obtain ⟨good, dfn, dcaller⟩ := arrives e he
+    obtain ⟨good, dfn, dcaller, _⟩ := arrives e he
     exact ⟨e.dst, joined_key prm src f _ is, dfn, dcaller, by rw [← good.1]; exact headed, ne⟩
   have m5of : ∀ e ∈ exitEdges prm sp src f, ∀ x ∈ e.exitPoints.toList.flatMap (fun r => r.1.map (·.1)),
       ∃ t, x = { SPt.of e.src with tag := t } ∧ (t = s!"call {e.k}" ∨ t = s!"exit {e.k}") := by
@@ -772,7 +773,7 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     refine List.Pairwise.imp_of_mem (fun {a b} ha hb ne same => ne ?_) targets
     obtain ⟨_, e, he, rfl, _⟩ := target_facts prm sp src f ha
     obtain ⟨_, e', he', rfl, _⟩ := target_facts prm sp src f hb
-    exact of_inj (arrives e he).2.2 (arrives e' he').2.2 ((arrives e he).2.1.trans (arrives e' he').2.1.symm) same
+    exact of_inj (arrives e he).2.2.1 (arrives e' he').2.2.1 ((arrives e he).2.1.trans (arrives e' he').2.1.symm) same
   have n5 : K5.Nodup := by
     refine nodup_flatMap (fun e => (e.src, e.k)) _ _ exitKeys (fun e _ => ?_) (fun a ha b hb x hxa hxb => ?_)
     · cases found : e.exitPoints with

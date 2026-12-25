@@ -1103,7 +1103,9 @@ import Whitefoot.DescribeProof.Forms.Stores
 import Whitefoot.DescribeProof.Forms.Acts
 import Whitefoot.DescribeProof.Forms.Held
 import Whitefoot.DescribeProof.Forms.Edges
+import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Formed.Arrivals
+import Whitefoot.DescribeProof.Formed.Later
 import Whitefoot.DescribeProof.Formed.Edges
 import Whitefoot.DescribeProof.Formed.Order
 import Whitefoot.DescribeProof.Formed.Keys
