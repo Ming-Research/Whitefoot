@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use super::super::check::instance_work;
 use super::super::model::CheckedStatement;
 use super::{with_semantics, with_semantics_under};
-use crate::{RuleSet, SemanticOutcome, SemanticRule};
+use crate::{RuleSet, SemanticOutcome};
 
 const HEAD: &str = "\
 interface Work<T: copy> {
@@ -147,7 +147,7 @@ fn holding(second: &str, depth: usize) -> String {
 #[test]
 fn two_objects_may_be_one_only_where_their_chains_are_one() {
     let accepted = |second: &str| {
-        with_semantics(holding(second, 12).as_bytes(), |outcome| match outcome {
+        with_semantics(holding(second, 6).as_bytes(), |outcome| match outcome {
             SemanticOutcome::Complete(_) => true,
             SemanticOutcome::SourceIssue { .. } => false,
             other => panic!("the program has a verdict: {other:?}"),

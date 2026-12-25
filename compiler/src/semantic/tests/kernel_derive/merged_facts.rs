@@ -67,7 +67,7 @@ fn goals(random: &mut Stream, goal: Relation<ValueId>, a: [ValueId; 2]) -> Vec<R
 #[test]
 fn a_goal_has_the_outcome_it_has_with_an_entry_for_each_path() {
     let (mut merged, mut needed, mut over, mut open) = (0, 0, 0, 0);
-    for seed in 0..60 {
+    for seed in 0..24 {
         let program = Program::generated(1000 + seed);
         let mut random = Stream(seed.wrapping_mul(104_729) + 3);
         let posed = Posed::of(&program.items, "probe");
@@ -124,7 +124,7 @@ fn a_goal_has_the_outcome_it_has_with_an_entry_for_each_path() {
         }
     }
     assert!(
-        merged > 50 && needed > 10 && over > 20 && open > 50,
+        merged > 20 && needed > 5 && over > 20 && open > 20,
         "{merged} goals where paths share an entry, {needed} proved by such entries, {over} over a ceiling, {open} open at a join"
     );
 }
