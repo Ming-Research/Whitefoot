@@ -37,7 +37,7 @@ theorem reference_not_placed (at_ : acc.place = Place.binding act r) (untyped : 
       have path := congrArg Place.path eq
       simp [Place.binding, Place.below] at path
     · unfold RowEdit.editTyped at typed
-      rw [if_pos (by rw [read]; rfl)] at typed
+      rw [ite_eq_left (by rw [read]; rfl)] at typed
       split at typed
       · exact last ⟨_, ‹_›⟩
       · obtain ⟨t, _, there⟩ := any_witness typed
@@ -140,12 +140,20 @@ theorem reference_named {kw : KeyWidths} {dests : List Place}
             unfold keyHeld at held
             dsimp only at held
             rw [at_] at held
-            split at held
-            · split at held
-              · rename_i v _ get _
-                exact (value v get).elim
-              · cases held
-            · cases held
+            cases fresh : RowEdit.fresh c val entry s rt act (boundSoFar act prior) (keyPlace x) with
+            | none => simp [fresh] at held
+            | some z =>
+              cases z with
+              | one q => simp [fresh] at held
+              | elems b es =>
+                simp only [fresh] at held
+                cases get : s.get? (Place.binding act r) with
+                | none => simp [get] at held
+                | some h =>
+                  cases h with
+                  | owned v => exact (value v get).elim
+                  | ref => simp [get] at held
+                  | range => simp [get] at held
       | part t w =>
         simp only [hs, List.mem_cons, List.not_mem_nil, or_false] at inside
         rcases inside with h | h | h <;> exact (word h).elim

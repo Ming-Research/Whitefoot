@@ -202,7 +202,8 @@ def evaluating (names : List String) (acts : List (Act σ)) : List (Act σ) :=
 /-- The names a place is read by up to its first `n` steps: the reference it
 goes through, then the offsets of the subscripts among them. -/
 def ActPath.namesTo (p : ActPath) (n : Nat) : List String :=
-  (match p.base with | .root _ => [] | .through ref => [ref]) ++ (p.path.take n).subscripts
+  (match p.base with | .root _ => [] | .through ref => [ref]) ++
+    SPath.subscripts (p.path.take n)
 
 -- spec OP-4 1c0cac0e07344a56
 -- spec OP-4 98885602a15b9de6
