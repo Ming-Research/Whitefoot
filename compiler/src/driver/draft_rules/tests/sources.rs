@@ -521,6 +521,48 @@ fn a_rejected_separation_certificate_is_reported_where_its_loop_begins() {
     }
 }
 
+/// [PAR-3, OP-5, DIAG-4] a rejected certificate is reported before a condition
+/// the basis decides, on whichever side of it the loop stands; but one in the
+/// branch that condition never takes is not, for the condition's repair deletes
+/// it. The certificate's step is unneeded in every state, a contradictory one
+/// included.
+#[test]
+fn a_rejected_certificate_is_reported_unless_a_decided_condition_drops_its_loop() {
+    let filled = "  for (
+    k in 0_u64..4_u64,
+    apart(i, j) {
+      use same(i);
+    }
+  ) {
+    if k < out^.len {
+      set out^[k] = k;
+    }
+  }
+";
+    let decided = "  if n < 9_u64 {\n    set seen = 1_u64;\n  }\n";
+    for (name, body, rule, cited) in [
+        ("before the condition", format!("{filled}{decided}"), "PRF-1", "same"),
+        ("after the condition", format!("{decided}{filled}"), "PRF-1", "same"),
+        ("in the branch taken", format!("  if n < 9_u64 {{\n{filled}  }}\n"), "PRF-1", "same"),
+        ("in the branch never taken", format!("  if 9_u64 <= n {{\n{filled}  }}\n"), "OP-5", "9_u64 <= n"),
+    ] {
+        let source = format!(
+            "fn probe(out: &[u64], n: u64) -> result: u64 writes(out) contract {{
+  requires n < 8_u64;
+  requires forall same(q in 0_u64..out^.len): out^[q] == out^[q];
+}} {{
+  let seen = 0_u64;
+{body}  return seen;
+}}
+{MAIN}"
+        );
+        let ((failure, at), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
+        assert_eq!(failure.rule_id(), Some(rule), "{name}: {failure}");
+        assert!(at.contains(cited), "{name}: {at:?} in {failure}");
+        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{name}: {decisions:?}");
+    }
+}
+
 /// [PRF-1, DIAG-1] a certificate's step the state refutes rejects at the
 /// step, its disposition refuted.
 #[test]
