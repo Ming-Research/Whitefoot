@@ -10,41 +10,28 @@
 //! deletion the request that deletes redundant source carries out [DIAG-3],
 //! the statements the deletion leaves unreachable [FN-11], which the
 //! repair's words direct deleting too and the request lists for a person,
-//! and whether the deletion loses a call or delays a release or a join, which makes a
-//! condition decided. Whether the kept branch leaves a form its binding can
-//! take, and whether a name it declares competes where its statements would
-//! stand, is read off the source where the deletion is carried out. A
-//! condition's carries the facts that decide it, spelled as source.
-//!
-//! The compiler's tests supply the relation each branch edge publishes
-//! [STATE-2] through the stand-in's implementation of [`EdgeRelations`].
+//! and whether the deletion loses a call or delays a release or a join, which
+//! makes a condition decided. Whether the kept branch leaves a form its
+//! binding can take, and whether a name it declares competes where its
+//! statements would stand, is read off the source
+//! ([`crate::syntax::kept_branch`]). The fact sources' walk judges a
+//! condition ([`super::sources::DecidedCondition`]); this module gives its
+//! repair.
 
 use std::collections::BTreeSet;
 
 use super::certificate::Outcome as Certificate;
 use super::certificate::recording::NotPosed as CertificateNotPosed;
 use super::certificate::rejection::{Condition as CertificateCondition, Prf1, Rejection};
-use super::derive::{basis, basis_with};
-use super::relation::{Atom, CompareOp, Relation};
-use super::state::facts::{Fact, Selected};
-use super::state::values::{Node, ValueId};
 use super::state::{Point, State, StateFailure, successors};
 use crate::NodePath;
 use crate::ir::{
-    IrAnalysisInstruction, IrBlockId, IrConstant, IrEnumType, IrFunction, IrInstruction, IrOperation, IrProof,
-    IrRegion, IrRegionKind, IrRootKey, IrTerminator, IrValueId,
+    IrAnalysisInstruction, IrBlockId, IrEnumType, IrFunction, IrInstruction, IrProof, IrRegion, IrRegionKind, IrTerminator,
+    IrValueId,
 };
-use crate::semantic::CheckedPlaceRoot;
-use crate::semantic::model::{CheckedFunction, CheckedType};
+use crate::semantic::model::CheckedFunction;
 use crate::semantic::obligations::ObligationSubject;
-
-/// The relation a branch edge publishes [STATE-2], from the fact source
-/// that owns the condition's form.
-pub(crate) trait EdgeRelations {
-    /// The relation the edge of `block`'s two-way match that selects `tag`
-    /// publishes, or `None` where no fact source states one.
-    fn edge(&mut self, state: &mut State<'_>, block: IrBlockId, tag: u32) -> Result<Option<Relation<ValueId>>, StateFailure>;
-}
+use crate::syntax::kept_branch::Left;
 
 /// Which instance of its declaration a body is [FN-2, OP-5].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -61,10 +48,6 @@ pub(crate) enum Instance {
 /// Why a redundancy judgment was not posed.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum NotPosed {
-    /// No fact source states the relation an edge publishes: a truth-row
-    /// combination, a domain query or another condition the stand-in does
-    /// not form.
-    NoEdgeRelation,
     /// A concrete instance of a generic body.
     ConcreteInstance,
     /// No certificate target over values: relation formation formed no
@@ -77,8 +60,9 @@ pub(crate) enum NotPosed {
     /// names before its redundancy: a step's formation or multiplicity, or
     /// a named step's lookups [PRF-2].
     EarlierRejection,
-    /// A certificate the certificate check stops on as unsupported, a
-    /// capability gap of the new checker, with no verdict.
+    /// A condition the walk left unanswered, or a certificate whose check
+    /// stopped, at a capability gap of the new checker, before it judged the
+    /// redundancy.
     Unsupported,
 }
 
@@ -92,11 +76,13 @@ pub(crate) enum Posed<T> {
 /// One branch condition of a body: its two-way match and its link.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Condition {
+    /// The function's record of the condition.
+    pub(crate) record: u32,
     /// The condition's expression, where [OP-5] rejects.
     pub(crate) site: NodePath,
     /// The block whose match the condition ends.
     pub(crate) block: IrBlockId,
-    /// The truth value the match reads.
+    /// The value the match tests.
     pub(crate) scrutinee: IrValueId,
     /// The link: the `if` statement or value `if` the condition opens.
     pub(crate) link: NodePath,
@@ -194,6 +180,13 @@ pub(crate) enum Deletion<S> {
 }
 
 impl<S> Repair<S> {
+    /// Whether the condition it repairs is decided and not redundant [OP-5]:
+    /// deleting its test alone would change what the program does, or would
+    /// leave of the kept branch, as `left` says, no admitted form.
+    pub(crate) fn is_decided(&self, left: &Left) -> bool {
+        !self.changes.is_empty() || left.several || !left.competing.is_empty()
+    }
+
     /// The same repair at other sites.
     pub(crate) fn map<T>(self, mut site: impl FnMut(S) -> T) -> Repair<T> {
         Repair {
@@ -222,16 +215,17 @@ pub(crate) fn conditions(form: &IrFunction, function: &CheckedFunction) -> Vec<C
             enum_type: IrEnumType::Bool,
             scrutinee,
             targets,
+            ..
         } = &body.terminator
         else {
             continue;
         };
-        let Some(site) = body.instructions.iter().rev().find_map(|instruction| match instruction {
+        let Some((record, site)) = body.instructions.iter().rev().find_map(|instruction| match instruction {
             IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Obligation { record })) => function
                 .obligations
                 .get(*record as usize)
-                .filter(|record| record.subject == ObligationSubject::Condition)
-                .map(|record| record.site.clone()),
+                .filter(|owed| owed.subject == ObligationSubject::Condition)
+                .map(|owed| (*record, owed.site.clone())),
             _ => None,
         }) else {
             continue;
@@ -246,6 +240,7 @@ pub(crate) fn conditions(form: &IrFunction, function: &CheckedFunction) -> Vec<C
             continue;
         };
         found.push(Condition {
+            record,
             site,
             block: IrBlockId(u32::try_from(block).unwrap_or(u32::MAX)),
             scrutinee: *scrutinee,
@@ -265,66 +260,35 @@ fn arm(form: &IrFunction, block: IrBlockId) -> Option<usize> {
         .position(|region| region.kind == IrRegionKind::Arm && region.entry == block)
 }
 
-/// [OP-5] the judgment of one branch condition at its query point, after
-/// its own evaluation and before its edges' facts: `None` where it is
-/// admitted, either because the basis finds the state contradictory, which
-/// is asked first, or because neither edge's relation is decided.
-pub(crate) fn condition(
+/// [OP-5] the repair of the condition `at`, which the basis decides to
+/// `truth`: the deletion of its test and its dead branch, and what that
+/// deletion alone would change.
+pub(crate) fn repair(
     state: &mut State<'_>,
     form: &IrFunction,
     function: &CheckedFunction,
     at: &Condition,
-    instance: Instance,
-    edges: &mut dyn EdgeRelations,
-) -> Result<Posed<Option<Redundant<NodePath>>>, StateFailure> {
-    if instance == Instance::Concrete {
-        return Ok(Posed::NotPosed(NotPosed::ConcreteInstance));
-    }
-    let point = state.end(at.block);
-    if basis(state, point, None)? {
-        return Ok(Posed::Judged(None));
-    }
-    let (Some(true_edge), Some(false_edge)) = (edges.edge(state, at.block, 1)?, edges.edge(state, at.block, 0)?) else {
-        return Ok(Posed::NotPosed(NotPosed::NoEdgeRelation));
-    };
-    for (truth, relation) in [(true, &true_edge), (false, &false_edge)] {
-        if basis(state, point, Some(relation))? {
-            let deciding = deciding(state, point, relation)?;
-            let keep = truth;
-            let deletion = if at.value {
-                Deletion::ResolveValueIf {
-                    link: at.link.clone(),
-                    keep,
-                }
-            } else {
-                Deletion::RemoveTest {
-                    link: at.link.clone(),
-                    keep,
-                }
-            };
-            return Ok(Posed::Judged(Some(Redundant {
-                rule: "OP-5",
-                site: at.site.clone(),
-                decided: Decided::Truth(truth),
-                deciding_facts: deciding.iter().map(|fact| spell_fact(state, form, function, fact)).collect(),
-                repair: Repair {
-                    deletion,
-                    then_unreachable: then_unreachable(form, at, keep),
-                    changes: changes(state, form, function, at, keep)?,
-                    one_a_round: !function.waiting.context_awaits.is_empty(),
-                },
-            })));
-        }
-    }
-    Ok(Posed::Judged(None))
+    truth: bool,
+) -> Result<Repair<NodePath>, StateFailure> {
+    let (link, keep) = (at.link.clone(), truth);
+    Ok(Repair {
+        deletion: if at.value {
+            Deletion::ResolveValueIf { link, keep }
+        } else {
+            Deletion::RemoveTest { link, keep }
+        },
+        then_unreachable: then_unreachable(form, at, keep),
+        changes: changes(state, form, function, at, keep)?,
+        one_a_round: !function.waiting.context_awaits.is_empty(),
+    })
 }
 
 /// [PRF-1] the redundancy of the certificate of the local invariant at
 /// `invariant`, read from the certificate check's `verdict`, which judges it
 /// in PRF-1's order: a redundant rejection deletes the certificate; a
 /// rejection at a condition the order names first, a step spelling the
-/// draft retires or a stop as unsupported leaves it unjudged; and any other
-/// verdict comes after it and admits the certificate. Not a second
+/// draft retires or a stop as unsupported before it leaves it unjudged; and
+/// any other verdict comes after it and admits the certificate. Not a second
 /// judgment.
 pub(crate) fn certificate(
     invariant: &NodePath,
@@ -357,8 +321,8 @@ pub(crate) fn certificate(
             ..
         })
         | Rejection::Prf2(_)) => Posed::NotPosed(NotPosed::EarlierRejection),
-        Certificate::Unsupported(_) => Posed::NotPosed(NotPosed::Unsupported),
-        Certificate::Holds | Certificate::TargetNotDerived(_) | Certificate::Rejected(Rejection::Prf1(_)) => {
+        Certificate::Unsupported { stage, .. } if !stage.follows_redundancy() => Posed::NotPosed(NotPosed::Unsupported),
+        Certificate::Unsupported { .. } | Certificate::Holds | Certificate::TargetNotDerived(_) | Certificate::Rejected(Rejection::Prf1(_)) => {
             Posed::Judged(None)
         }
     }
@@ -380,24 +344,6 @@ pub(crate) fn entry_deletion<S: Clone>(entry: S, covering: Option<String>) -> Re
             one_a_round: false,
         },
     }
-}
-
-/// A set of the facts at `point` with which the basis still decides
-/// `relation` and from which no one fact can be left out: each fact in turn
-/// is left out where the rest still decide it.
-fn deciding(state: &mut State<'_>, point: Point, relation: &Relation<ValueId>) -> Result<Vec<Fact>, StateFailure> {
-    let mut kept = state.facts_at(point)?.to_vec();
-    let mut index = 0;
-    while index < kept.len() {
-        let mut fewer = kept.clone();
-        fewer.remove(index);
-        if basis_with(state, point, &fewer, Some(relation))?.0 {
-            kept = fewer;
-        } else {
-            index += 1;
-        }
-    }
-    Ok(kept)
 }
 
 /// [FN-11] the statements a deletion that keeps the `keep` branch of the
@@ -632,190 +578,4 @@ fn joins(form: &IrFunction, link: usize) -> BTreeSet<u32> {
         .clone()
         .filter(|block| !in_arms.contains(block))
         .collect()
-}
-
-/// One fact spelled as the writer would write it [DIAG-1]: a relation over
-/// the values its terms name, combined by the truth rows [OP-17]; a
-/// selection as the comparison with the selected variant or integer; a
-/// guarded fact with the condition it holds under described in words; a
-/// fact that holds when another does with both spelled; and a row's fact
-/// for each integer, or a range clause [REL-1], described in words, since
-/// the stand-in whose states this judges forms neither.
-pub(crate) fn spell_fact(state: &State<'_>, form: &IrFunction, function: &CheckedFunction, fact: &Fact) -> String {
-    match fact {
-        Fact::Relation(relation) | Fact::Bound { relation } => spell_relation(state, form, function, relation),
-        Fact::Selection { value, selected } => {
-            let ty = state.type_of(*value);
-            let spelled = spell_value(state, form, function, *value);
-            let suffix = integer_suffix(ty).unwrap_or_default();
-            match selected {
-                Selected::Tag(tag) => match ty.and_then(|ty| state.variant(ty, *tag)) {
-                    Some((name, true)) => format!("{spelled} == {name}()"),
-                    Some((name, false)) => format!(
-                        "{spelled} is {}",
-                        crate::diagnostic_repairs::described(&format!("a {name} value"))
-                    ),
-                    None => format!(
-                        "{spelled} is {}",
-                        crate::diagnostic_repairs::described("the variant an earlier match selected")
-                    ),
-                },
-                Selected::Integer(integer) => format!("{spelled} == {integer}{suffix}"),
-                Selected::Other(excluded) => truth_row(
-                    "band",
-                    excluded
-                        .iter()
-                        .map(|integer| format!("{spelled} != {integer}{suffix}"))
-                        .collect(),
-                ),
-            }
-        }
-        // The basis holds a guarded fact only on the arms of its join that
-        // keep it, so the spelling says so.
-        Fact::Guarded { fact, .. } => format!(
-            "{} {}",
-            spell_fact(state, form, function, fact),
-            crate::diagnostic_repairs::described("on the paths through an earlier join that keep it")
-        ),
-        Fact::When { guard, fact } => format!(
-            "{} {} {}",
-            spell_fact(state, form, function, fact),
-            crate::diagnostic_repairs::described("when"),
-            spell_fact(state, form, function, guard)
-        ),
-        Fact::Family { .. } => {
-            crate::diagnostic_repairs::described("a fact a row's result states for each integer from zero up")
-        }
-        Fact::Clause { .. } => crate::diagnostic_repairs::described("a range clause of the contract"),
-        Fact::Instance(_) => crate::diagnostic_repairs::described("an instance of a range clause a certificate step names"),
-    }
-}
-
-/// The parts combined by the two-place truth row `row` [OP-17], nested to
-/// the right: `True()` for no part of `band`, `False()` for none of `bor`.
-fn truth_row(row: &str, mut parts: Vec<String>) -> String {
-    let Some(mut joined) = parts.pop() else {
-        return (if row == "band" { "True()" } else { "False()" }).to_owned();
-    };
-    while let Some(part) = parts.pop() {
-        joined = format!("{row}({part}, {joined})");
-    }
-    joined
-}
-
-fn spell_relation(state: &State<'_>, form: &IrFunction, function: &CheckedFunction, relation: &Relation<ValueId>) -> String {
-    match relation {
-        Relation::True => "True()".to_owned(),
-        Relation::False => "False()".to_owned(),
-        Relation::Not(inner) => format!("bnot({})", spell_relation(state, form, function, inner)),
-        Relation::And(parts) | Relation::Or(parts) => truth_row(
-            if matches!(relation, Relation::And(_)) { "band" } else { "bor" },
-            parts
-                .iter()
-                .map(|part| spell_relation(state, form, function, part))
-                .collect(),
-        ),
-        Relation::Xor(sides) => truth_row(
-            "bxor",
-            sides
-                .iter()
-                .map(|side| spell_relation(state, form, function, side))
-                .collect(),
-        ),
-        Relation::Atom(Atom::Compare(atom)) => {
-            // terms + constant OP 0, written as left OP right with every
-            // coefficient positive and the constant on the right.
-            let suffix = atom
-                .terms()
-                .iter()
-                .find_map(|(value, _)| integer_suffix(state.type_of(*value)))
-                .unwrap_or_default();
-            let mut left = Vec::new();
-            let mut right = Vec::new();
-            for (value, coefficient) in atom.terms() {
-                let spelled = spell_value(state, form, function, *value);
-                let term = if coefficient.is_one_or_minus_one() {
-                    spelled
-                } else {
-                    format!("{}{suffix} * {spelled}", coefficient.abs())
-                };
-                if coefficient.is_positive() { left.push(term) } else { right.push(term) }
-            }
-            // A positive constant stands on the left and a negative one on
-            // the right, so every literal written is nonnegative.
-            let constant = atom.constant();
-            if constant.is_positive() {
-                left.push(format!("{constant}{suffix}"));
-            } else if constant.is_negative() {
-                right.push(format!("{}{suffix}", constant.abs()));
-            }
-            let side = |terms: Vec<String>| if terms.is_empty() { format!("0{suffix}") } else { terms.join(" + ") };
-            let (left, right) = (side(left), side(right));
-            let op = match atom.op() {
-                CompareOp::Eq => "==",
-                CompareOp::Ne => "!=",
-                CompareOp::Le => "<=",
-            };
-            format!("{left} {op} {right}")
-        }
-        Relation::Atom(Atom::Domain(_)) => crate::diagnostic_repairs::described("a domain condition"),
-    }
-}
-
-/// The suffix an integer literal of this type is written with.
-fn integer_suffix(ty: Option<CheckedType>) -> Option<String> {
-    let Some(CheckedType::Integer(integer)) = ty else {
-        return None;
-    };
-    Some(format!("_{}{}", if integer.signed() { "i" } else { "u" }, integer.width()))
-}
-
-/// One value spelled as the writer would write it: a parameter by its name,
-/// an integer literal or constant as a literal of its type, and any other
-/// value described in words.
-fn spell_value(state: &State<'_>, form: &IrFunction, function: &CheckedFunction, value: ValueId) -> String {
-    match state.node(value) {
-        Node::Entry { root, path } if path.is_empty() => {
-            if let Some(IrRootKey::Storage(CheckedPlaceRoot::Binding(binding))) =
-                form.analysis.roots.get(root.index()).map(|root| root.key)
-                && let Some(parameter) = function.parameters.iter().find(|parameter| parameter.binding == binding)
-            {
-                return parameter.name.clone();
-            }
-            crate::diagnostic_repairs::described("a value at entry")
-        }
-        Node::Constant(integer) => format!("{integer}{}", integer_suffix(state.type_of(value)).unwrap_or_default()),
-        Node::Operation { row, operands } if operands.is_empty() => match state.operation_row(*row) {
-            Some(IrOperation::Constant(IrConstant::Integer { bits, .. })) => literal(*bits, state.type_of(value)),
-            _ => crate::diagnostic_repairs::described("a computed value"),
-        },
-        Node::Opaque(ir) => form
-            .blocks
-            .iter()
-            .flat_map(|block| &block.instructions)
-            .find_map(|instruction| match instruction {
-                IrInstruction::Define {
-                    result,
-                    operation: IrOperation::Constant(IrConstant::Integer { bits, .. }),
-                    ..
-                } if result == ir => Some(literal(*bits, state.type_of(value))),
-                _ => None,
-            })
-            .unwrap_or_else(|| crate::diagnostic_repairs::described("a computed value")),
-        _ => crate::diagnostic_repairs::described("a computed value"),
-    }
-}
-
-/// The literal of the integer whose bits are `bits` at `ty`.
-fn literal(bits: u64, ty: Option<CheckedType>) -> String {
-    let suffix = integer_suffix(ty).unwrap_or_default();
-    match ty {
-        Some(CheckedType::Integer(integer)) if integer.signed() => {
-            let width = u32::from(integer.width());
-            let shift = 64 - width;
-            let signed = i64::from_ne_bytes((bits << shift).to_ne_bytes()) >> shift;
-            format!("{signed}{suffix}")
-        }
-        _ => format!("{bits}{suffix}"),
-    }
 }

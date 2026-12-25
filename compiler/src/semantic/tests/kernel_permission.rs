@@ -875,11 +875,11 @@ fn a_fact_not_formed_leaves_what_a_fact_could_change_unproved() {
     }
     assert_eq!(settle(certificate::Outcome::Rejected(too_many()), missing), Apart::Rejected(too_many()));
     assert_eq!(
-        settle(certificate::Outcome::Unsupported("a gap".to_owned()), missing),
+        settle(certificate::Outcome::Unsupported { stage: certificate::Stage::Derivation, why: "a gap".to_owned() }, missing),
         Apart::Gap("a gap".to_owned())
     );
     assert_eq!(
-        settle(certificate::Outcome::Unsupported("a gap".to_owned()), None),
+        settle(certificate::Outcome::Unsupported { stage: certificate::Stage::Derivation, why: "a gap".to_owned() }, None),
         Apart::Gap("a gap".to_owned())
     );
 }

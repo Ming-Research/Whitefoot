@@ -395,7 +395,7 @@ impl State<'_> {
     /// [`Self::facts_at`] as a list, which tests read.
     #[cfg(test)]
     pub(crate) fn facts(&mut self, point: Point) -> Result<Vec<Fact>, StateFailure> {
-        Ok(self.facts_at(point)?.to_vec())
+        Ok(self.facts_at(point)?.iter().cloned().collect())
     }
 
     /// The facts that hold before instruction `point.index` of its block.

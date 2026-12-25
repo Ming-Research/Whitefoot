@@ -145,11 +145,6 @@ impl FactChain {
             places,
         })))
     }
-
-    /// A list of its own, for a caller that changes it.
-    pub(crate) fn to_vec(&self) -> Vec<Fact> {
-        self.iter().cloned().collect()
-    }
 }
 
 impl FromIterator<Fact> for FactChain {
