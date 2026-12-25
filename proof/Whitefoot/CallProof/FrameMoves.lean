@@ -297,7 +297,8 @@ theorem strand_moves {x : Strand P} {es : List Effect} (here : a.strand? s = som
         · cases ok
         · rename_i store evs ctl ran
           have base := control_moves (c := c)
-            (st := { x with steps := x.steps + 1, completed := false, pending := [], mode := .run }) frames rfl ⟨_, _, _, _, ran⟩ ok
+            (st := { x with steps := x.steps + 1, completed := false, pending := [], mode := .run }) frames rfl
+            ⟨_, _, _, _, ran⟩ ok
           intro t ht
           rcases base t ht with old | moved
           · rw [Machine.noteClaims_strands, Machine.emit_strands] at old

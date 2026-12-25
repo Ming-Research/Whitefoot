@@ -286,7 +286,7 @@ normal form, so that the step it begins with, or the match it is stuck at, shows
 elab "whnf_row" : tactic => withMainContext do
   let g ← getMainGoal
   let t ← instantiateMVars (← g.getType)
-  unless t.isAppOf ``RowEnds || t.isAppOf ``ReachesWith do
+  unless t.isAppOf ``RowEnds || t.isAppOf ``ReachesWith || t.isAppOf ``TestEnds do
     throwError "whnf_row: the goal is about no row"
   let args := t.getAppArgs
   let row ← whnf args.back!
@@ -308,6 +308,9 @@ macro "row_step" : tactic =>
     | refine ReachesWith.write _ _ _ ?_
     | refine ReachesWith.claim _ _ _ fun _ => ?_
     | refine ReachesWith.outside _ ?_
+    | refine TestEnds.read _ _ fun _ => ?_
+    | exact TestEnds.result _
+    | refine TestEnds.outside _ ?_
     | split))
 
 /-- The reading of a literal's text fails for no reason chapter 9's judgments exclude. -/
@@ -321,6 +324,15 @@ theorem operation_error {row : String} {targs : List String} {vs : List Owned} {
   change fixtureOperation row targs vs = .error why at h
   unfold fixtureOperation at h
   repeat' (first | split at h | (cases h <;> (unfold L6Stuck; decide)))
+
+/-- The guard of an atomic statement stops for no reason chapter 9's judgments exclude: its test is
+taken apart as a row is. -/
+macro "guard_auto" : tactic =>
+  `(tactic| (refine fun _ => (?_ : TestEnds _ _)
+             (repeat' row_step) <;> first
+              | (unfold L6Stuck; decide)
+              | exact literalValue_error ‹_›
+              | exact operation_error ‹_›))
 
 /-- What a row's steps leave: an end's control, or why a step is not defined. -/
 macro "row_close" : tactic =>
@@ -338,11 +350,19 @@ macro "row_close" : tactic =>
     | exact operation_error ‹_›
     | exact Or.inr (by unfold L6Stuck; decide)
     | exact Or.inr (literalValue_error ‹_›)
-    | exact Or.inr (operation_error ‹_›))
+    | exact Or.inr (operation_error ‹_›)
+    | guard_auto)
 
 /-- Prove a row goal: take each of the row's steps, split each match it is stuck at, and close
 what is left. -/
 macro "row_auto" : tactic => `(tactic| ((repeat' row_step) <;> row_close))
+
+/-- `row_auto` for a match's selection of a value: where no arm selects it, that it selects none is
+by computation. -/
+macro "no_arm_auto" : tactic =>
+  `(tactic| ((repeat' row_step) <;> first
+    | exact Or.inl ⟨rfl, _, rfl, rfl⟩
+    | row_close))
 
 /-! ## Rows and their ends -/
 
@@ -389,17 +409,6 @@ theorem rowEnds_mono {P : Type} {ctl ctl' : Control P → Prop} {out out' : Stri
   | claim p u k _ ih => exact RowEnds.claim p u k ih
   | outside why hw => exact RowEnds.outside why (ho why hw)
   | finish c hc' => exact RowEnds.finish c (hc c hc')
-
-/-- A row that is not defined, for a reason, ends as `RowEnds` says of that reason. -/
-theorem rowEnds_outside {P : Type} {ctl : Control P → Prop} {out : String → Prop} {row : Row P}
-    {why : String} (h : RowEnds ctl out row) (hr : row = .outside why) : out why := by
-  subst hr
-  cases h with
-  | outside _ hw => exact hw
-
-theorem rowEnds_never {P : Type} {ctl : Control P → Prop} {row : Row P} {why : String}
-    (h : RowEnds ctl (fun _ => False) row) (hr : row = .outside why) : False :=
-  rowEnds_outside h hr
 
 theorem eq_single : ∀ rs : List Held, rs.length = 1 → ∃ x, rs = [x]
   | [x], _ => ⟨x, rfl⟩
@@ -512,17 +521,13 @@ theorem node_matchConsume {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt}
     {t : FTy} {arms : List (List Label)} {hasElse : Bool} {tmp : Place} {sel : Held → Row SourcePt}
     (hi : i ≠ b.normalExit) (hr : i ≠ b.returnSink) (hn : b.node i = .matchOn t arms hasElse)
     (hrow : Code.rowAt code pt act = .consume tmp sel)
-    (harm : ∀ v : Owned, sel (.owned v) = .outside whyNoArm →
-      armSelects (real.variantOf t v) v.intValue arms hasElse = false)
-    (hends : ∀ h, RowEnds ownedByNoKind (fun why => why = whyNoArm ∨ ¬ L6Stuck why) (sel h)) :
+    (hends : ∀ h, RowEnds ownedByNoKind (NoArmFor real t arms hasElse h) (sel h)) :
     NodeRealized code prog real f b pt act i := by
   have hx : ∃ (ev : (Held → Row SourcePt) → Row SourcePt) (sel' : Held → Row SourcePt),
       Code.rowAt code pt act = ev sel' ∧ Evaluates (fun _ => True) ev ∧
-      (∀ v : Owned, sel' (.owned v) = .outside whyNoArm →
-        armSelects (real.variantOf t v) v.intValue arms hasElse = false) ∧
-      ∀ h, RowEnds ownedByNoKind (fun why => why = whyNoArm ∨ ¬ L6Stuck why) (sel' h) :=
+      ∀ h, RowEnds ownedByNoKind (NoArmFor real t arms hasElse h) (sel' h) :=
     ⟨fun k => .consume tmp k, sel, hrow, fun _ => ReachesWith.consume _ _ fun h => ReachesWith.here h trivial,
-      harm, hends⟩
+      hends⟩
   unfold NodeRealized
   simp only [ite_eq_right hi, ite_eq_right hr, hn]
   exact hx
@@ -538,15 +543,10 @@ theorem node_matchExpr {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {a
       ReachesWith (fun _ => True) k (fun why => ¬ L6Stuck why) (withExpr prm src act scope fuel e k))
     (hall : ∀ h, RowEnds ownedByNoKind (fun why => ¬ L6Stuck why) (sel h)) :
     NodeRealized code prog real f b pt act i := by
-  have harm : ∀ v : Owned, sel (.owned v) = .outside whyNoArm →
-      armSelects (real.variantOf t v) v.intValue arms hasElse = false := fun v hv =>
-    absurd (show L6Stuck whyNoArm by unfold L6Stuck; decide) (rowEnds_outside (hall (.owned v)) hv)
   have hx : ∃ (ev : (Held → Row SourcePt) → Row SourcePt) (sel' : Held → Row SourcePt),
       Code.rowAt code pt act = ev sel' ∧ Evaluates (fun _ => True) ev ∧
-      (∀ v : Owned, sel' (.owned v) = .outside whyNoArm →
-        armSelects (real.variantOf t v) v.intValue arms hasElse = false) ∧
-      ∀ h, RowEnds ownedByNoKind (fun why => why = whyNoArm ∨ ¬ L6Stuck why) (sel' h) :=
-    ⟨fun k => withExpr prm src act scope fuel e k, sel, hrow, hev, harm,
+      ∀ h, RowEnds ownedByNoKind (NoArmFor real t arms hasElse h) (sel' h) :=
+    ⟨fun k => withExpr prm src act scope fuel e k, sel, hrow, hev,
       fun h => rowEnds_mono (fun _ hc => hc) (fun _ hw => Or.inr hw) (hall h)⟩
   unfold NodeRealized
   simp only [ite_eq_right hi, ite_eq_right hr, hn]
@@ -619,21 +619,13 @@ each variant goes on in its arm. -/
 theorem main_1_1 (act : ActId) : NodeRealized code prog real fnMain bodyMain ⟨"main", [1], 1, none⟩ act 2 := by
   apply node_matchConsume (by decide) (by decide) rfl
   · unmemo; rfl
-  · intro v hv
-    cases v
-    case agg hp t ps =>
-      rcases t with _ | _ | t
-      · exact (rowEnds_never (ctl := ownedByNoKind) (by row_auto) hv).elim
-      · exact (rowEnds_never (ctl := ownedByNoKind) (by row_auto) hv).elim
-      · rfl
-    all_goals rfl
   · intro h
     cases h
     case owned v =>
       cases v
-      case agg hp t ps => rcases t with _ | _ | t <;> row_auto
-      all_goals row_auto
-    all_goals row_auto
+      case agg hp t ps => rcases t with _ | _ | t <;> no_arm_auto
+      all_goals no_arm_auto
+    all_goals no_arm_auto
 
 /-- The call's result leaves scope on the edge into each arm, in a row of its own. -/
 theorem main_1_leave0 (act : ActId) :
