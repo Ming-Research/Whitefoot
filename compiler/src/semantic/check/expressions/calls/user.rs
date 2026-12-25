@@ -506,7 +506,9 @@ impl<'unit> Checker<'_, 'unit> {
                 argument
                     .accesses
                     .iter()
-                    .filter(|access| parameter.mode == CheckedMode::Own && access.role == AccessRole::KeyBytes)
+                    .filter(|access| {
+                        parameter.mode == CheckedMode::Own && access.role == AccessRole::KeyBytes
+                    })
                     .map(|access| access.place.clone()),
             ));
             if ordinal == 0 {
@@ -1101,7 +1103,9 @@ impl<'unit> Checker<'_, 'unit> {
                     // entries after its writes, so it compares no key set.
                     continue;
                 }
-                if (left.across_arguments || right.across_arguments) && left.argument == right.argument {
+                if (left.across_arguments || right.across_arguments)
+                    && left.argument == right.argument
+                {
                     continue;
                 }
                 if !(left.access.writes() || right.access.writes()) {

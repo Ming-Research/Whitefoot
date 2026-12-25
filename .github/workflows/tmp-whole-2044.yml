@@ -1,0 +1,34 @@
+# Temporary (#2044): the whole-corpus tests the fast check refuses.
+name: tmp-whole-2044
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  library:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      WHITEFOOT_BUDGET_REPORT_ONLY: tmp-library
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - run: |
+          set -o pipefail
+          sudo sysctl -w kernel.core_pattern=core
+          perl .github/run-check.pl tmp-library cargo test --manifest-path compiler/Cargo.toml --locked --offline --profile gate --lib --no-fail-fast -- driver:: semantic:: 2>&1 | grep -vE '^test .* ok$|== RUNNING' | tail -300
+  corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      WHITEFOOT_BUDGET_REPORT_ONLY: tmp-corpus
+      CARGO_PROFILE_GATE_LTO: "off"
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - run: |
+          set -o pipefail
+          sudo sysctl -w kernel.core_pattern=core
+          command -v ld.lld || { sudo apt-get update -q; sudo apt-get install -yq lld; }
+          perl .github/run-check.pl tmp-corpus cargo test --manifest-path compiler/Cargo.toml --locked --offline --profile gate --test corpus --no-fail-fast 2>&1 | grep -vE '^test .* ok$|== RUNNING' | tail -300

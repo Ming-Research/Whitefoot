@@ -138,7 +138,11 @@ impl State<'_> {
     /// The place the by-value argument `value` is read or moved from, and,
     /// `with_subscripts`, every place its subscripts are read from; `None`
     /// where it is read from none or one is not known.
-    pub(crate) fn value_side(&mut self, value: IrValueId, with_subscripts: bool) -> Result<Option<Side>, StateFailure> {
+    pub(crate) fn value_side(
+        &mut self,
+        value: IrValueId,
+        with_subscripts: bool,
+    ) -> Result<Option<Side>, StateFailure> {
         let (mut nodes, mut pages) = (Vec::new(), Pages::default());
         for (place, at) in self.value_accesses(value, with_subscripts)? {
             let Some((node, _)) = whole(self.resolve_place(place, at, Subscripts::Classes)?) else {
@@ -157,7 +161,10 @@ impl State<'_> {
     /// The bytes that the keys of the map subscripts among the places the
     /// by-value argument `value` is read or moved through name [OP-4]; `None`
     /// where it has no such key or one is not known.
-    pub(crate) fn key_bytes_side(&mut self, value: IrValueId) -> Result<Option<Side>, StateFailure> {
+    pub(crate) fn key_bytes_side(
+        &mut self,
+        value: IrValueId,
+    ) -> Result<Option<Side>, StateFailure> {
         let form = self.form;
         let (mut nodes, mut pages) = (Vec::new(), Pages::default());
         for (place, _) in self.value_accesses(value, true)? {
@@ -188,7 +195,11 @@ impl State<'_> {
     /// The places the by-value argument `value` is read or moved from, each
     /// where it is read, and, `with_subscripts`, those its subscripts are
     /// read from.
-    fn value_accesses(&self, value: IrValueId, with_subscripts: bool) -> Result<Vec<(IrPlaceId, Point)>, StateFailure> {
+    fn value_accesses(
+        &self,
+        value: IrValueId,
+        with_subscripts: bool,
+    ) -> Result<Vec<(IrPlaceId, Point)>, StateFailure> {
         let form = self.form;
         let mut accesses = Vec::new();
         let (mut pending, mut visited) = (vec![value], HashSet::new());

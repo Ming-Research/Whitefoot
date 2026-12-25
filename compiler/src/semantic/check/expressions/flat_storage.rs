@@ -26,7 +26,9 @@ use super::super::references::RequiredReferent;
 /// names.
 const WIN3_NO_SLOT_MOVE: &str = "use take_back, remove_at, or swap [OP-10, OP-11]";
 use super::super::write_admission::WriteAdmission;
-use super::super::{AccessRole, CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression};
+use super::super::{
+    AccessRole, CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression,
+};
 use super::{MutationTarget, PlaceUseContext, PlaceUseOptions, ResolvedPlaceSet};
 
 /// The declared type of a written place and whether the place is a run of
@@ -1795,7 +1797,9 @@ impl<'unit> Checker<'_, 'unit> {
                     self.check_commit_places_live(&keys, offset_node)?;
                     // A key formed here selects the bytes it names, which are
                     // this subscript's read and no place it stands for.
-                    offset.accesses.retain(|access| access.role != AccessRole::Selected);
+                    offset
+                        .accesses
+                        .retain(|access| access.role != AccessRole::Selected);
                     offset.accesses.push(PlaceAccess {
                         place: keys,
                         role: AccessRole::KeyBytes,

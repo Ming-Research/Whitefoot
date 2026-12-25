@@ -23,7 +23,9 @@ use std::rc::Rc;
 use crate::syntax::NodeId;
 use crate::{DeclarationId, Production, SemanticCompilerFailure, SemanticIssueKind, SemanticRule};
 
-use super::super::super::model::{CheckedCallAccess, CheckedMode, CheckedReferenceEvent, CheckedSetTarget, CheckedStatement};
+use super::super::super::model::{
+    CheckedCallAccess, CheckedMode, CheckedReferenceEvent, CheckedSetTarget, CheckedStatement,
+};
 use super::super::super::places::{PlaceRoot, Places, ResolvedPlace};
 use super::super::expressions::{MutationTarget, ResolvedPlaceSet, WIN3_LINEAR_TARGET};
 use super::super::references::{InvalidationEvent, ReferenceValidity, RequiredReferent};
@@ -176,12 +178,16 @@ impl<'unit> Checker<'_, 'unit> {
         for (declaration, local) in bindings {
             let (Some(before), Some(after)) = (
                 &local.reference,
-                after.get(declaration).and_then(|local| local.reference.as_ref()),
+                after
+                    .get(declaration)
+                    .and_then(|local| local.reference.as_ref()),
             ) else {
                 continue;
             };
             let ended = match (&before.validity, &after.validity) {
-                (ReferenceValidity::Valid, ReferenceValidity::Invalid(event)) => Some(event.clone()),
+                (ReferenceValidity::Valid, ReferenceValidity::Invalid(event)) => {
+                    Some(event.clone())
+                }
                 _ => None,
             };
             let asked = after
@@ -207,7 +213,9 @@ impl<'unit> Checker<'_, 'unit> {
     /// references its take reached. The call asks this after its row is
     /// judged against the target [OP-12] and before its accesses are compared
     /// [EFF-5].
-    pub(in crate::semantic::check) fn judge_update_reference_uses(&mut self) -> Result<(), CheckStop> {
+    pub(in crate::semantic::check) fn judge_update_reference_uses(
+        &mut self,
+    ) -> Result<(), CheckStop> {
         let taken = match &mut self.body.commit_read_outs[..] {
             [target] => target.taken.take(),
             _ => None,
@@ -706,9 +714,19 @@ impl BodyChecker {
     /// Records a use of a reference by a later argument of an update whose
     /// target is taken [OP-12]; every other use is judged by the reference's
     /// own state alone.
-    pub(in crate::semantic::check) fn note_update_reference_use(&mut self, declaration: DeclarationId, node: NodeId) {
-        for taken in self.commit_read_outs.iter_mut().filter_map(|target| target.taken.as_mut()) {
-            if taken.reached.contains_key(&declaration) && !taken.uses.contains(&(declaration, node)) {
+    pub(in crate::semantic::check) fn note_update_reference_use(
+        &mut self,
+        declaration: DeclarationId,
+        node: NodeId,
+    ) {
+        for taken in self
+            .commit_read_outs
+            .iter_mut()
+            .filter_map(|target| target.taken.as_mut())
+        {
+            if taken.reached.contains_key(&declaration)
+                && !taken.uses.contains(&(declaration, node))
+            {
                 taken.uses.push((declaration, node));
             }
         }
@@ -716,12 +734,17 @@ impl BodyChecker {
     /// Whether a use recorded so far is of a reference the take ended, which
     /// [`Checker::judge_update_reference_uses`] refuses.
     fn used_a_reference_the_take_ended(&self) -> bool {
-        self.commit_read_outs.iter().filter_map(|target| target.taken.as_ref()).any(|taken| {
-            taken
-                .uses
-                .iter()
-                .any(|(declaration, _)| taken.reached.get(declaration).is_some_and(|(ended, _)| ended.is_some()))
-        })
+        self.commit_read_outs
+            .iter()
+            .filter_map(|target| target.taken.as_ref())
+            .any(|taken| {
+                taken.uses.iter().any(|(declaration, _)| {
+                    taken
+                        .reached
+                        .get(declaration)
+                        .is_some_and(|(ended, _)| ended.is_some())
+                })
+            })
     }
     /// Whether `place` is the [OP-12] read-out of the target of the commit now
     /// being checked, recording that read-out when it is.

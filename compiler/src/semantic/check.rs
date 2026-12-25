@@ -543,7 +543,7 @@ impl TypedExpression {
             effects,
             accesses: vec![PlaceAccess {
                 place,
-                selected: true,
+                role: AccessRole::Selected,
             }],
         }
     }

@@ -49,7 +49,7 @@
 use std::collections::HashMap;
 use std::sync::PoisonError;
 
-use super::references::{self, InvalidationEvent};
+use super::references::InvalidationEvent;
 use super::{CheckStop, TypeContext, repairs};
 use crate::{NodePath, Production};
 use crate::semantic::analysis_form::DraftStop;

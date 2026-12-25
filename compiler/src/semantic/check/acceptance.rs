@@ -23,7 +23,7 @@ use super::super::goal::{GoalExpression, GoalOperation};
 use super::super::model::{CheckedFunction, CheckedNumericType, FunctionId};
 use super::super::obligations::{ObligationRecord, RecordAnswer};
 use super::control::SHARE2_PROVE_THE_HANDLE_PLACES_APART;
-use super::{CheckStop, references, repairs};
+use super::{CheckStop, repairs};
 
 /// One position in the causal order in which obligations are decided.
 ///
