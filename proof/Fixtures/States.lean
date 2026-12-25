@@ -733,6 +733,30 @@ def isFact (p : Der.Problem) (l : Der.Lit) : Bool := p.facts.any fun f => f.1.is
 #guard bounded.any fun p => (p.ranges.any fun r => r.2 == (0, 255)) &&
   p.ranges.all fun r => (ObligationProblem.rangeLits r).all fun l => !isFact p l
 
+/-- A setting whose pair has a truth value and a byte for its first two fields. -/
+def flagged : StateSetting :=
+  { stSetting with
+    field := fun (t : T) f => match t, f with
+      | .pair, "lo" => some (0, T.bool)
+      | .pair, "hi" => some (1, u8)
+      | t, f => tField t f
+    partSteps := fun (t : T) => match t with
+      | .pair => [(.field "lo", T.bool), (.field "hi", u8), (.field "secret", u64)]
+      | t => tPartSteps t }
+def flaggedAt : State flagged :=
+  (stateAtEntry flagged
+    { fn := "f", params := ([("w", T.pair, false)] : List (String × T × Bool)),
+      contract := { params := ["w"], result := "result", requires := [], ensures := [] }, ctx := {} }).applyAll
+    [.read "vw" "w" []]
+/-- An obligation that reads the truth value and the byte of a value known to
+have its type. -/
+def partsRead : Option Der.Problem :=
+  ObligationProblem.problemOf flaggedAt ["vw"] [] false
+    (.rel (.truth2 .band (.isV (.field (n "vw") "lo") false "True") (.cmp .le (.field (n "vw") "hi") (l8 7))))
+-- The type range of a part an obligation reads is a range too, whatever the type.
+#guard partsRead.any fun p => [(0, 1), (0, 255)].all fun b =>
+  p.ranges.any fun r => r.2 == b && (ObligationProblem.rangeLits r).all fun l => !isFact p l
+
 end TypeRange
 
 /-! ## A read at entry is not the current one

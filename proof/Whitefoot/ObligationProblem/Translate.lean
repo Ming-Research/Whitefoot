@@ -1454,11 +1454,25 @@ def Env.typeSaid (E : Env σ) (f : Fact) : List Lit :=
     | _ => []
   else []
 
-/-- What the problem's values' types state with no condition: the type facts,
-what the types of the names known to hold values state, and the range of each
-measure a goal brings (`measureFactsTr`). -/
-def Env.typeLits (E : Env σ) (facts : List Fact) (more : List Lit) : List Lit :=
-  facts.flatMap E.typeSaid ++ orNone (typedFacts E) ++
+/-- What the types of the parts a clause reads state of them (`rangeFacts`),
+where the part is of a value known to have its type and the problem has the
+atoms this names, as it has those of its goal. A read that names a bound
+variable of the clause is left out. -/
+def Env.partLits (E : Env σ) (s : Stated) : List Lit :=
+  (match s with
+    | .rel r => r.reads
+    | .range c => closedReads c).flatMap fun t =>
+  match termTr E { needs := true } t with
+  | .ok r => r.facts
+  | .error _ => []
+
+/-- What the types of what a problem reads state with no condition: the type
+facts, what the types of the names known to hold values state, the ranges of
+the parts that the obligation `asked` and the facts read, and the range of each
+measure a goal brings (`measureFactsTr`). A measure's other facts are no type's
+range. -/
+def Env.typeLits (E : Env σ) (facts : List Fact) (asked : Stated) (more : List Lit) : List Lit :=
+  facts.flatMap E.typeSaid ++ orNone (typedFacts E) ++ (asked :: facts.map (·.stated)).flatMap E.partLits ++
     match σ.range (σ.int 64 false) with
     | some r => more.filter fun l => l.atoms.any fun a => decide (l ∈ rangeLits (a, r))
     | none => []
@@ -1517,10 +1531,11 @@ def Env.facts (E : Env σ) (rs : List (Der.Atom × Int × Int)) (facts : List Fa
 def namedUnder (fs : List (List Lit × Lit)) (ss : List Schema) : List (List Lit × List Der.Atom) :=
   (fs.map fun f => (f.1, f.2.atoms)) ++ ss.map fun s => (s.cond, s.atoms.filter (· < localBase))
 
-/-- The problem of a goal in a state, under filled lists. -/
-def Env.problem (E : Env σ) (facts : List Fact) (goal : Goal) (more : List Lit) : Problem :=
+/-- The problem of a goal in a state, under filled lists. `asked` is the
+obligation the goal is made from. -/
+def Env.problem (E : Env σ) (facts : List Fact) (asked : Stated) (goal : Goal) (more : List Lit) : Problem :=
   let ns := E.reached
-  let rs := E.ranges (E.typeLits facts more)
+  let rs := E.ranges (E.typeLits facts asked more)
   let fs := E.facts rs facts more
   let ls := E.links
   let ss := facts.filterMap fun f => (schemaTr E f).toOption
@@ -1552,7 +1567,7 @@ def problemOf (st : State σ) (typed : List String) (ps : List Stated) (shown : 
   let facts := st.facts ++ ps.map premise
   let E := envOf st typed facts shown goal
   match goalTr E shown goal with
-  | .ok (g, more) => if E.sound then some (E.problem facts g more) else none
+  | .ok (g, more) => if E.sound then some (E.problem facts goal g more) else none
   | .error _ => none
 
 /-- Whether a problem is formed and the one derivation proves it. -/

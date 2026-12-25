@@ -189,20 +189,34 @@ theorem Base.problem_facts (B : Base E v entry now hist) {J : Interp}
       obtain ⟨ls, ho, hl⟩ := orNone_mem hl
       exact B.node_facts hJ (reached_mem hn) ho l hl
 
+/-- What the types of the parts a clause reads state holds. -/
+theorem Base.part_lits (B : Base E v entry now hist) {J : Interp}
+    (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {s : Stated} :
+    ∀ l ∈ E.partLits s, l.holds J := by
+  intro l hl
+  unfold Env.partLits at hl
+  obtain ⟨t, _, hl⟩ := List.mem_flatMap.1 hl
+  split at hl
+  · next r ho => exact (termTr_den B.laws (B.reading hJ (c := []) rfl true).toReading t r ho).2 l hl
+  · cases hl
+
 /-- What the types state with no condition holds. -/
 theorem Base.type_lits (B : Base E v entry now hist) {J : Interp}
     (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {facts : List Fact}
-    (hfacts : FactsTrue E v entry now hist facts) {more : List Lit} (hmore : ∀ l ∈ more, l.holds J) :
-    ∀ l ∈ E.typeLits facts more, l.holds J := by
+    (hfacts : FactsTrue E v entry now hist facts) {more : List Lit} (hmore : ∀ l ∈ more, l.holds J)
+    {asked : Stated} : ∀ l ∈ E.typeLits facts asked more, l.holds J := by
   intro l hl
   unfold Env.typeLits at hl
   rcases List.mem_append.1 hl with hl | hl
   · rcases List.mem_append.1 hl with hl | hl
-    · obtain ⟨fact, hf, hl⟩ := List.mem_flatMap.1 hl
-      obtain ⟨ls, ho, hl⟩ := typeSaid_mem hl
-      exact B.fact_holds hJ (hfacts fact hf) ho (fun _ hc => by cases hc) l hl
-    · obtain ⟨ls, ho, hl⟩ := orNone_mem hl
-      exact B.typed_facts hJ ho l hl
+    · rcases List.mem_append.1 hl with hl | hl
+      · obtain ⟨fact, hf, hl⟩ := List.mem_flatMap.1 hl
+        obtain ⟨ls, ho, hl⟩ := typeSaid_mem hl
+        exact B.fact_holds hJ (hfacts fact hf) ho (fun _ hc => by cases hc) l hl
+      · obtain ⟨ls, ho, hl⟩ := orNone_mem hl
+        exact B.typed_facts hJ ho l hl
+    · obtain ⟨s, _, hl⟩ := List.mem_flatMap.1 hl
+      exact B.part_lits hJ l hl
   · split at hl
     · exact hmore l (List.mem_filter.1 hl).1
     · cases hl
@@ -284,8 +298,8 @@ theorem Base.range_holds (B : Base E v entry now hist) {J : Interp}
 /-- The values of a state at an arrival make the problem's state true. -/
 theorem Base.model (B : Base E v entry now hist) {J : Interp}
     (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {facts : List Fact}
-    (hfacts : FactsTrue E v entry now hist facts) {more : List Lit} (hmore : ∀ l ∈ more, l.holds J) {g : Goal}
-    (hw : (E.problem facts g more).WellFormed) : Der.Model (E.problem facts g more) J where
+    (hfacts : FactsTrue E v entry now hist facts) {more : List Lit} (hmore : ∀ l ∈ more, l.holds J) {asked : Stated}
+    {g : Goal} (hw : (E.problem facts asked g more).WellFormed) : Der.Model (E.problem facts asked g more) J where
   facts := B.problem_facts hJ hfacts hmore
   bounds := by
     intro l hl
@@ -320,7 +334,7 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
     refine B.vers_hold hJ (fun jn hj => ?_) (reached_mem hn) ho d h
     obtain ⟨⟨k, i⟩, _, h1⟩ := List.mem_filterMap.1
       (show jn ∈ E.keys.zipIdx.filterMap (fun (k, i) =>
-        ((joinTr E (namedUnder (E.facts (E.ranges (E.typeLits facts more)) facts more)
+        ((joinTr E (namedUnder (E.facts (E.ranges (E.typeLits facts asked more)) facts more)
           (facts.filterMap fun f => (schemaTr E f).toOption)) E.links i k).toOption).join) from hj)
     exact joinTr_id (ok_of_join h1)
   truths := by
@@ -333,7 +347,7 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
     intro jn hj
     obtain ⟨⟨k, i⟩, hm, h1⟩ := List.mem_filterMap.1
       (show jn ∈ E.keys.zipIdx.filterMap (fun (k, i) =>
-        ((joinTr E (namedUnder (E.facts (E.ranges (E.typeLits facts more)) facts more)
+        ((joinTr E (namedUnder (E.facts (E.ranges (E.typeLits facts asked more)) facts more)
           (facts.filterMap fun f => (schemaTr E f).toOption)) E.links i k).toOption).join) from hj)
     exact B.join_holds hJ (B.link_holds hJ fun _ => reached_mem) (List.mk_mem_zipIdx_iff_getElem?.1 hm) (ok_of_join h1)
 
