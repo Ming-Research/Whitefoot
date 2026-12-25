@@ -445,6 +445,12 @@ theorem rows_read : RowsRead src prm reading where
     rw [invariantPositions_none (σ := setting) (fun _ => rfl), invariantPositions_none (σ := setting) (fun _ => rfl)]
   called := fun _ _ _ _ => by
     rw [invariantPositions_none (σ := setting) (fun _ => rfl), invariantPositions_none (σ := setting) (fun _ => rfl)]
+  atParameters := by
+    intro d _ _ sig _
+    refine ⟨fun x _ c k h => ?_, fun g _ x _ c k h => ?_⟩
+    all_goals
+      rw [invariantPositions_none (σ := setting) (fun _ => rfl)] at h
+      exact absurd h List.not_mem_nil
   supplied := by
     intro info d hd hn
     have hd' : (if (info.callee == "page_count") = true then

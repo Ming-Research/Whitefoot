@@ -190,6 +190,7 @@ import Whitefoot.StateProof.Invariant
 import Whitefoot.StateProof.Compose
 import Whitefoot.StateProof.Described
 import Whitefoot.StateProof.Untouched
+import Whitefoot.StateProof.OwnWrite
 import Whitefoot.CoverCheck
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
@@ -1079,6 +1080,9 @@ import Whitefoot.SafetyMachine
 import Whitefoot.InvariantReads
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyProof
+import Whitefoot.StateCallsAgree
+import Whitefoot.ComparedCalls
+import Whitefoot.StateProof.ComparedCalls
 import Whitefoot.ViewsProof.Overlap
 import Whitefoot.ViewsProof.Targets
 import Whitefoot.ViewsAgree
@@ -1100,11 +1104,15 @@ import Whitefoot.RowActsStatements
 import Whitefoot.DescribeProof.History
 import Whitefoot.DescribeProof.Complete
 import Whitefoot.DescribeProof.Rows
+import Whitefoot.EntryReturnStatements
 import Whitefoot.DescribeProof.Compose
 import Whitefoot.DescribeProof.ClauseReads.InPlace
 import Whitefoot.DescribeProof.ClauseReads.Shape
 import Whitefoot.DescribeProof.ClauseReads.Uses
 import Whitefoot.DescribeProof.ClauseReads.Entry
+import Whitefoot.DescribeProof.CallerRecords
+import Whitefoot.DescribeProof.PassedArguments
+import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Formed.Arrivals
 import Whitefoot.DescribeProof.Formed.Edges
 import Whitefoot.DescribeProof.Formed.Order
