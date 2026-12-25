@@ -66,18 +66,16 @@ def assignedAt (agree : Bool) : Found :=
 -- Another value in the slot is refused, and by this alone.
 #guard found DeclaredPlaces.params assigned (fun _ => .owned (.int 64 false 8)) == [assignedAt false]
 
-/-- A return that releases a binding before it ends the activation. -/
-def released : String := program purseDecl ["  let s = make_purse(first: 6_u64);"]
+/-- A return that releases a binding before it ends the activation. Its value
+is one it reads, since the check gives no content to the result of an
+operation that the return calls. -/
+def released : String := program (purseDecl ++ "fn count_purse(first: u64) -> made: u64 pure {\n" ++
+  "  let s = make_purse(first: first);\n  return s.count;\n}\n\n") ["  let x = count_purse(first: 6_u64);"]
 
 def releasedAt (agree : Bool) : Found :=
   { pos := [1], phase := 4, slots := [("%ret", "[1].0 value")], full := ["%ret"], covered := true, agree }
 
-/-- The machines between the releases and the end of the return. The call
-that gives `s` leaves its result in a slot too, at an earlier machine. -/
-def returning (change : Held → Held) : List Found :=
-  (found (releasing ["s"]) released change).filter (·.phase == 4)
-
-#guard returning id == [releasedAt true]
-#guard returning (fun _ => .owned (.int 64 false 8)) == [releasedAt false]
+#guard found (releasing ["s"]) released id == [releasedAt true]
+#guard found (releasing ["s"]) released (fun _ => .owned (.int 64 false 9)) == [releasedAt false]
 
 end HiddenSlots
