@@ -14,7 +14,9 @@ def edit(text, old, new):
 read_cmp = "  if read_late > latest {\n    set latest = read_late;\n  }\n"
 (out / "sleeps.wf").write_text(edit(source, read_cmp, ""))
 (out / "read.wf").write_text(edit(source, read_cmp, "  set latest = read_late;\n"))
-(out / "nowriter.wf").write_text(edit(source, "  let open = Open();\n", "  let open = Open();\n  if True() {\n    return unit;\n  }\n"))
+head = source[: source.index("  let open = Open();\n")]
+tail = source[source.index("  return unit;\n}\n\nfn main") :]
+(out / "nowriter.wf").write_text(head + tail)
 
 if "--trace" in sys.argv:
     bridge = pathlib.Path("compiler/src/backend/completion/bridge.c")

@@ -6,35 +6,14 @@ permissions:
   actions: read
   contents: read
 jobs:
-  logs:
+  releases:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 3
     steps:
-      - name: Read the failed macOS jobs of run 51782249534 and earlier macOS gates
+      - name: List recent releases
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/51782249534/jobs?per_page=100" > jobs.json
-          for id in $(jq -r '.jobs[] | select(.name | test("macos")) | select(.conclusion != "success") | .id' jobs.json); do
-            name=$(jq -r ".jobs[] | select(.id == $id) | .name" jobs.json)
-            echo "=================== $name"
-            curl -sSL -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" \
-              | sed -E 's/\x1b\[[0-9;]*m//g' | cut -c 12- > "$id.log"
-            echo "finished tests: $(grep -cE ' \.\.\. (ok|FAILED|ignored)' "$id.log")"
-            grep -nE 'FAILED|panicked|^.{17} error|\[error\]|test result:|running for over|Running |running [0-9]+ test|run-check:|test-proof-check' "$id.log" | cut -c 1-250 | head -60
-            echo "--- slowest tests"
-            sed -nE 's/^.*(test .* \.\.\. .*) <([0-9.]+)s>.*$/\2 \1/p' "$id.log" | sort -rn | head -15
-            echo "--- last lines"
-            grep -vE ' \.\.\. ok' "$id.log" | tail -n 25 | cut -c 1-250
-          done
-          echo "=================== earlier gate runs with macOS jobs"
-          count=0
-          for run in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/gate.yml/runs?event=workflow_dispatch&per_page=100" --jq '.workflow_runs[].id'); do
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" > r.json
-            jq -e '[.jobs[] | select(.name | test("macos"))] | length > 0' r.json > /dev/null || continue
-            jq -r --arg run "$run" '.jobs[] | select(.name | test("macos")) | "\($run) \(.head_sha[0:9]) \(.started_at) \(.completed_at) \(.conclusion) \(.name)"' r.json
-            count=$((count + 1)); test "$count" -lt 6 || break
-          done
+        run: gh api "repos/$GITHUB_REPOSITORY/releases?per_page=15" --jq '.[] | "\(.tag_name) \(.created_at) \(.target_commitish[0:9])"'
   timer:
     runs-on: macos-15
     timeout-minutes: 20
@@ -43,17 +22,70 @@ jobs:
       - name: Build and time the variants
         run: |
           mkdir v
-          cargo build --manifest-path compiler/Cargo.toml --profile gate --bin whitefootc --locked
+          cargo build --manifest-path compiler/Cargo.toml --profile gate --bin whitefootc --locked >/dev/null 2>&1
           python3 -I research/investigations/macos-gate/probe.py v
           cp tests/programs/lone_timer_writer.wf v/full.wf
-          for name in full sleeps read nowriter; do compiler/target/gate/whitefootc "v/$name.wf" -o "v/$name"; done
           for name in full sleeps read nowriter; do
             echo "== $name"
+            compiler/target/gate/whitefootc "v/$name.wf" -o "v/$name" || continue
             python3 -I research/investigations/macos-gate/lone-timer.py "v/$name" 100 1 1
           done
       - name: Trace the runtime
         run: |
           python3 -I research/investigations/macos-gate/probe.py v --trace
-          cargo build --manifest-path compiler/Cargo.toml --profile gate --bin whitefootc --locked
+          cargo build --manifest-path compiler/Cargo.toml --profile gate --bin whitefootc --locked >/dev/null 2>&1
           compiler/target/gate/whitefootc v/full.wf -o v/traced
-          python3 -I research/investigations/macos-gate/lone-timer.py v/traced 15 1 1 2>&1 | head -150
+          python3 -I research/investigations/macos-gate/lone-timer.py v/traced 12 1 1 > traced.txt 2>&1
+          head -120 traced.txt; grep -c '^trace' traced.txt; tail -1 traced.txt
+  static:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: true
+      - name: Run the static group with the memory-limit requirement taken out
+        run: |
+          sed -i '' 's/\[ "${RUNNER_ENVIRONMENT:-}" != github-hosted \] || fail/true || fail/' .github/test-proof-check.sh
+          sh .github/host-toolchain.sh start
+          rustup component add clippy rustfmt
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          git update-ref refs/remotes/origin/main c5ea12b7a35f3acf598d3bc7041030de2605f693 || true
+          make check-group GROUP=static TOOLCHAIN_READY='sh .github/host-toolchain.sh wait' > static.log 2>&1 || echo "static failed"
+          grep -nE 'FAIL|fail:|^error|skipped|not Linux|Error|\*\*\*|run-check:' static.log | cut -c 1-250 | head -80
+          tail -n 30 static.log | cut -c 1-250
+  unit:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_GATE_LTO: 'off'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run the unit group with ThinLTO off
+        run: |
+          sh .github/host-toolchain.sh start
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sh .github/host-toolchain.sh wait
+          started=$(date +%s)
+          make -C compiler test-build-unit > build.log 2>&1 || { tail -40 build.log; exit 1; }
+          echo "build seconds: $(($(date +%s) - started))"
+          started=$(date +%s)
+          WHITEFOOT_CHECK_TIMEOUT=1500 make -C compiler test-unit > unit.log 2>&1 || echo "unit failed"
+          echo "test seconds: $(($(date +%s) - started))"
+          grep -E 'test result:| FAILED|run-check:' unit.log | cut -c 1-250
+          sed -n '/^failures:$/,/^test result:/p' unit.log | cut -c 1-600 | head -150
+  walk:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run the conformance walk
+        run: |
+          sh .github/host-toolchain.sh start
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sh .github/host-toolchain.sh wait
+          cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path > walk.log 2>&1 || echo "walk failed"
+          sed -n '/^failures:$/,/^test result:/p' walk.log | cut -c 1-400 | head -80
+          grep -E 'test result:' walk.log
