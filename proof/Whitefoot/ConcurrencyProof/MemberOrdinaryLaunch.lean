@@ -114,14 +114,14 @@ private theorem extendIndex (idx : Index v) (origin : Known v o)
       exact lt
     · exact lt
 
-/-- Presentations of the three updates as one birth. The list equalities
-allow the unchanged table to be used directly when no record is added. -/
 theorem Stage.noteLaunch (stage : Stage m u a v) (o : StrandId) (site : Nat) (pt : P) :
     Stage m u a (v.noteLaunch o site pt) :=
   ⟨⟨stage.index.lookup, stage.index.ids, stage.index.frames, stage.index.members, stage.index.apart,
     stage.index.objects⟩, stage.refs, stage.keep, stage.members, stage.log, stage.zero,
     stage.acts⟩
 
+/-- Presentations of the three updates as one birth. The list equalities
+allow the unchanged table to be used directly when no record is added. -/
 theorem Stage.birth (stage : Stage m u a v) (origin : u.originOf a.id = o) (known : Known v o)
     (d : Option (Strand P)) (key : Option MemberKey)
     (strands : w.strands = v.strands ++ d.toList)
