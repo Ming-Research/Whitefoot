@@ -362,4 +362,4 @@ Restored builds and cold builds with main's kept timings have scaled rows, budge
 
 ### decision the-next-lots-proof-run-starts-early
 At a lot's turn the engine starts the next queued lot's proof.yml run; it is never a pass, and the lot's own run reuses its build only if it passed and the lot ahead merged.
-- replaced: A proof.yml run started only at its own lot's turn was on main; the architect changed it for the owner, because lots that changed Lean waited on it to merge; restored fast and proof.yml builds averaged 553 s (data: `research/investigations/test-economy/lean-build-starts-2026-12-22.tsv`).
+- replaced: A proof.yml run started only at its own lot's turn was on main; the architect changed it for the owner, because lots that changed Lean waited on it to merge; that table's 213 successful restored builds averaged 553 s (data: `research/investigations/test-economy/lean-build-starts.tsv`).

@@ -371,8 +371,8 @@ program execution.
   (`first_checks` of `[ci.full]`), and a failure of that check cancels the
   runs still going. The engine may also start `proof.yml` early on the next
   queued lot's commit while the lot before it is checked; that run is never a
-  pass, and the lot's own run waits for it to end and reuses the build it kept
-  only when the lot before merged and the `proof/` tree is the same.
+  pass, and the lot's own run waits for it to end and then restores the build
+  it kept.
 - Compiler releases: `compiler-release.yml`, dispatched when a downstream
   project needs a main commit that has a successful gate run with macOS jobs
   (started by `gh workflow run gate.yml --ref <branch whose tip is the commit>

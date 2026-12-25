@@ -112,7 +112,9 @@ too_long = "95m"
 # change's paths; the I/O hosts, the sanitizers, the Lean model and the
 # concurrent map's sanitizers each check only where the change touches their
 # paths; and design readiness checks the change log of the specification. The
-# engine starts them on the commit to merge and can repeat a run when needed.
+# engine starts them together on the commit to merge and can repeat a run when
+# needed. `ahead` names those the engine may also start early, on the next
+# queued lot's commit; such a run is never a pass.
 workflows = [
   "gate.yml",
   "io-hosts.yml",
@@ -121,10 +123,6 @@ workflows = [
   "map-sanitizers.yml",
   "design-readiness.yml",
 ]
-# Those of `workflows` the engine may also start early, while the lot before
-# this one is checked, on this lot's last commit. Such a run is never a pass:
-# this lot's own run waits for it to end and reuses its build only when the
-# lot before merged and the `proof/` tree is the same.
 ahead = ["proof.yml"]
 # The fast workflow runs this check beside the workflows above, on the same
 # commit; where it fails, the engine cancels those still running and runs it

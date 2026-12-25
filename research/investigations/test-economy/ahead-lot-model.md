@@ -10,7 +10,7 @@ Comparison: the same sampled sequence of lots, with the cycle of each lot comput
 
 Rejection criterion: if the engine's ahead rule saves less than 10 percent of the cycle in this model, the item's expectation of 15 to 9 minutes does not hold, and the measurement after the line merges should be read against this model's baseline.
 
-Inputs: the 213 successful Lean builds in `lean-build-starts-2026-12-22.tsv` (column `build_s`), sampled with replacement over 3,000 lots. `G` is a constant gate time, `R` 143 s (the exact-restore time quoted in item #1985, not checked here), `OV` 143 s, `H` 60 s, `D` 60 s. The script is `ahead-lot-model.py` in this directory.
+Inputs: the 213 successful Lean builds in `lean-build-starts.tsv` (column `build_s`), sampled with replacement over 3,000 lots. `G` is a constant gate time, `R` 143 s (the exact-restore time quoted in item #1985, not checked here), `OV` 143 s, `H` 60 s, `D` 60 s. The script is `ahead-lot-model.py` in this directory.
 
 | G (s) | H, D (s) | status quo (s) | ahead as engine (s) | ahead serial (s) |
 |---|---|---:|---:|---:|
