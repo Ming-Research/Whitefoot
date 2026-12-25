@@ -539,12 +539,13 @@ fn a_rejected_certificate_is_reported_unless_a_decided_condition_drops_its_loop(
     }
   }
 ";
+    let nested: String = filled.lines().map(|line| format!("  {line}\n")).collect();
     let decided = "  if n < 9_u64 {\n    set seen = 1_u64;\n  }\n";
     for (name, body, rule, cited) in [
         ("before the condition", format!("{filled}{decided}"), "PRF-1", "same"),
         ("after the condition", format!("{decided}{filled}"), "PRF-1", "same"),
-        ("in the branch taken", format!("  if n < 9_u64 {{\n{filled}  }}\n"), "PRF-1", "same"),
-        ("in the branch never taken", format!("  if 9_u64 <= n {{\n{filled}  }}\n"), "OP-5", "9_u64 <= n"),
+        ("in the branch taken", format!("  if n < 9_u64 {{\n{nested}  }}\n"), "PRF-1", "same"),
+        ("in the branch never taken", format!("  if 9_u64 <= n {{\n{nested}  }}\n"), "OP-5", "9_u64 <= n"),
     ] {
         let source = format!(
             "fn probe(out: &[u64], n: u64) -> result: u64 writes(out) contract {{
