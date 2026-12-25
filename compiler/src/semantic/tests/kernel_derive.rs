@@ -10,12 +10,14 @@
 
 mod adversarial;
 mod combinations;
+mod executed_exits;
 mod held_values;
 mod invariants;
 mod joined_values;
 mod left_out;
 mod listed_reads;
 mod measure_joins;
+mod merged_facts;
 mod nested_exits;
 mod probes;
 mod random_joins;

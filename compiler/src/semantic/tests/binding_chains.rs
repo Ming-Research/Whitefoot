@@ -4,8 +4,8 @@
 use std::fmt::Write as _;
 
 use super::super::check::instance_work;
-use super::with_semantics;
-use crate::SemanticOutcome;
+use super::{with_semantics, with_semantics_under};
+use crate::{RuleSet, SemanticOutcome, SemanticRule};
 
 const HEAD: &str = "\
 interface Work<T: copy> {
@@ -99,4 +99,55 @@ fn an_instance_over_a_plain_function_is_named_by_its_spelling() {
         out
     });
     assert_eq!(symbols(&source), [format!("mix$instance${suffix}")]);
+}
+
+/// [FN-3] a chain is expanded by its length under the draft's rules too.
+#[test]
+fn a_chain_is_expanded_by_its_length_under_the_draft_s_rules() {
+    let expansions = [10, 40].map(|depth| {
+        let _ = instance_work::take();
+        let source = format!("{HEAD}{}{}", chain("B", "same", depth), main(&[format!("mix::<B{depth}, B{depth}>")]));
+        with_semantics_under(source.as_bytes(), RuleSet::Draft, |outcome| {
+            assert!(matches!(outcome, SemanticOutcome::Complete(_)), "{outcome:?}");
+        });
+        instance_work::take().expansions
+    });
+    assert!(expansions[0] > 0 && expansions[1] <= 5 * expansions[0], "{expansions:?} at 10 and 40 levels");
+}
+
+/// [TYPE-5, FN-3] what a chain gives does not rest on where its bindings are
+/// written: each written before the one it names gives the same instances.
+#[test]
+fn a_chain_written_from_its_last_binding_gives_the_same_instances() {
+    let bindings = chain("B", "same", 4);
+    let mut backwards = bindings.split_inclusive("}\n\n").collect::<Vec<_>>();
+    backwards.reverse();
+    let [mut forwards, mut backwards] = [bindings.clone(), backwards.concat()]
+        .map(|bindings| symbols(&format!("{HEAD}{bindings}{}", main(&["mix::<B4, B4>".to_owned()]))));
+    forwards.sort();
+    backwards.sort();
+    assert_eq!((forwards.len(), &forwards), (5, &backwards));
+}
+
+/// [TYPE-5, SHARE-2] an atomic statement holds two objects only where they
+/// cannot be one: objects over chains that differ at their first member alone
+/// are of two types, and two over one chain may be one object. The types are
+/// compared by the chains' length: `2^40` pairs of members have no end.
+#[test]
+fn objects_over_long_chains_are_one_type_only_where_the_chains_are_one() {
+    let verdict = |second: &str| {
+        let source = format!(
+            "{HEAD}struct Kept<interface Work<T>> {{\n  value: T;\n}}\n\n{}{}fn both(one: &Shared<Kept<B40>>, two: &Shared<Kept<{second}40>>) -> result: unit reads(one), reads(two) waits {{\n  atomic a = &one^, b = &two^ {{\n    set a^.value = b^.value;\n  }}\n  return unit;\n}}\n\n{}",
+            chain("B", "same", 40),
+            chain("C", "seven", 40),
+            main(&["same".to_owned()])
+        );
+        with_semantics(source.as_bytes(), |outcome| match outcome {
+            SemanticOutcome::Complete(_) => None,
+            SemanticOutcome::SourceIssue { issue, .. } => Some(issue.rule()),
+            other => panic!("the program has a verdict: {other:?}"),
+        })
+    };
+    assert_eq!(verdict("C"), None);
+    assert_eq!(verdict("B"), Some(SemanticRule::Share2));
 }
