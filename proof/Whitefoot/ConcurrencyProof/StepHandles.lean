@@ -221,33 +221,33 @@ theorem Up.keep {ctl : Control P} (h : Up ctl o a m) (g : Less o m n) : Up ctl o
 theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) (ctl : Control P)
     (only : ∀ f ctl', FromRow c f ctl' → Adds o ctl' → Adds o ctl) :
     ControlWalk c env s (Up (P := P) ctl o) where
-  set := fun h _ _ _ _ _ _ _ => h.keep (.of rfl)
+  set := fun h _ _ _ _ _ _ _ _ => h.keep (.of rfl)
   emit := fun h _ _ => h.keep (.emit _ _ _)
   ended := fun h => h.keep (.of rfl)
   drop := fun h _ => h.keep (.of rfl)
-  write := fun h ok => h.keep (.write ok)
+  write := fun h ok _ => h.keep (.write ok)
   counts := fun h _ _ _ _ => h.keep (.of rfl)
   call := fun h _ _ => h.keep (Less.counts (by exact .of ((ReplayOwed.emit_objects _ _ _).trans rfl)))
   start := fun h _ _ _ => h.keep (.of ((ReplayOwed.emit_objects _ _ _).trans rfl))
   launch := fun h _ _ => h.keep (.launch _ _ _ _ _ _ _ _)
   inOrder := fun h _ _ => h.keep (.inOrder _ _ _ _ _)
-  create := fun h _ ok _ => h.keep ((Less.create ok).trans (.of rfl))
+  create := fun h _ ok _ _ _ => h.keep ((Less.create ok).trans (.of rfl))
   share := by
-    rintro a m n y hs x p h ok ⟨_, f, _, dest, next, _, _, row⟩
+    rintro a m n y hs x p h ok _ ⟨_, f, _, dest, next, _, _, row⟩
     by_cases eq : o = x
     · subst eq
       exact .inr (only f _ row (.inl ⟨dest, next, rfl⟩))
     · exact h.keep (.shareOther ok eq)
-  close := fun h ok _ _ _ _ _ _ _ => h.keep ((Less.close ok).trans (.of rfl))
+  close := fun h ok _ _ _ _ _ _ _ _ _ _ => h.keep ((Less.close ok).trans (.of rfl))
   begin := by
     rintro a m n y x h ok ⟨_, f, _, header, next, _, _, row⟩
     by_cases eq : o = x
     · subst eq
       exact .inr (only f _ row (.inr ⟨header, next, rfl⟩))
     · exact h.keep (.beginOther ok eq)
-  complete := fun h ok _ _ _ _ _ _ _ => h.keep ((Less.complete ok).trans (.of rfl))
-  reduce := fun h ok => h.keep (.reduce ok)
-  results := fun h ok => h.keep (.results ok)
+  complete := fun h ok _ _ _ _ _ _ _ _ => h.keep ((Less.complete ok).trans (.of rfl))
+  reduce := fun h ok _ => h.keep (.reduce ok)
+  results := fun h ok _ => h.keep (.results ok)
   commit := fun h => h.keep (.of rfl)
 
 /-- A row's control leaves no more handles of `o`, or it adds one. -/
@@ -259,7 +259,7 @@ theorem control {env : Env} {f : Frame P} {callers : List (Frame P)} {x st : Str
   subst eq
   let c : RootChanges.OneRow P := ⟨f.point, .finish ctl⟩
   refine (walk (o := o) c env s ctl ?_).controls (.inl (.refl a)) look frames ok
-    (show x.id = s from StepWalk.found_id look) owed rfl ?_ rfl mode rfl ?_ live owed mode
+    (show x.id = s from StepWalk.found_id look) owed rfl ?_ rfl mode rfl ?_ live rfl rfl (fun _ => rfl) owed mode
   · intro f' ctl' row adds
     exact row (fun q => Adds o q → Adds o ctl) (.finish _ id) adds
   · simp only [Machine.originOf, look, Strand.origin, frames]

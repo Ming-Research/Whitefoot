@@ -176,15 +176,15 @@ theorem queuedWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
         refine QueuedAll.put (m := (a.emit st.id (activationEnd a act)).dropActivation act)
           (h.keep (Machine.emit_strands _ _ _)) fun p' w' hq _ => ?_
         exact .inl (old _ _ hq)
-  row := fun h _ => h.keep (by rw [Machine.noteClaims_strands, Machine.emit_strands])
+  row := fun h _ _ => h.keep (by rw [Machine.noteClaims_strands, Machine.emit_strands])
   set := by
-    intro a m x st h _ _ _ _ admitted _ _
+    intro a m x st h _ _ _ _ admitted _ _ _
     refine h.put fun p w mem extra => ?_
     exact absurd (ChildEvents.admitted_ordinary (admitted p w mem).2) extra
   emit := fun h _ _ => h.keep (Machine.emit_strands _ _ _)
   ended := fun h => h.keep rfl
   drop := fun h _ => h.keep rfl
-  write := fun h ok => h.keep (lifecycleWrite_strands ok)
+  write := fun h ok _ => h.keep (lifecycleWrite_strands ok)
   counts := fun h _ _ _ _ => h.keep rfl
   call := fun h _ _ => h.keep (by rw [Strands.setCounts_strands, Machine.emit_strands] <;> rfl)
   start := by
@@ -192,17 +192,17 @@ theorem queuedWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
     exact h.more (by rw [Machine.emit_strands, Strands.setCounts_strands] <;> rfl) rfl
   launch := fun h _ _ => h.launch _ _ _ _ _ _ _
   inOrder := fun h _ _ => h.keep (OwnStep.inOrderMembers_strands _ _ _ _ _)
-  create := fun h _ ok _ => h.keep (by rw [Strands.setCounts_strands, create_strands ok])
-  share := fun h ok _ => h.keep (OwnStep.share_strands ok)
+  create := fun h _ ok _ _ _ => h.keep (by rw [Strands.setCounts_strands, create_strands ok])
+  share := fun h ok _ _ => h.keep (OwnStep.share_strands ok)
   close := by
-    intro a m n y hs h d pend x st hm ok _ _ hp _ _ _ _
+    intro a m n y hs h d pend x st hm ok _ _ hp _ _ _ _ _ _ _
     exact (hm.keep (OwnStep.close_strands ok)).put (.lives fun q hq => close_queue ok q (hp ▸ hq))
   begin := fun h ok _ => h.keep (OwnStep.begin_strands ok)
   complete := by
-    intro a m n y os pend x st hm ok _ _ hp _ _ _ _
+    intro a m n y os pend x st hm ok _ _ hp _ _ _ _ _
     exact (hm.keep (OwnStep.complete_strands _ ok)).put (.lives fun q hq => complete_queue ok q (hp ▸ hq))
-  reduce := fun h ok => h.keep (OwnStep.reduceCells_strands _ ok)
-  results := fun h ok => h.keep (OwnStep.joinResults_strands _ ok)
+  reduce := fun h ok _ => h.keep (OwnStep.reduceCells_strands _ ok)
+  results := fun h ok _ => h.keep (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.keep rfl
 
 theorem queuedHost (s : StrandId) : HostWalk s (QueuedAll (P := P) s) where

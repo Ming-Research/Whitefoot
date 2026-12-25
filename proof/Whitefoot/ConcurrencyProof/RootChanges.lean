@@ -503,12 +503,12 @@ a step owed. -/
 theorem walk [Code C P] (c : C) (env : Env) (s : StrandId)
     (made : ∀ f k w v dest next, FromRow c f (.create k w v dest next) → Made k w v) :
     ControlWalk c env s (Follow (P := P) Made o) where
-  set := fun h _ _ quiet _ adm _ _ => h.keep (.queued (fair_admitted quiet adm))
+  set := fun h _ _ quiet _ adm _ _ _ => h.keep (.queued (fair_admitted quiet adm))
   emit := fun h _ _ => h.keep (.emit _ _ _)
   ended := fun h => h.keep (.of (fun _ _ => rfl) rfl rfl (Nat.le_refl _) fun _ g => .inl g)
   drop := fun h _ => h.keep (.of (fun _ t => ObjectPlaces.dropRoot (.inl t) _ _) rfl rfl (Nat.le_refl _)
     fun _ g => .inl g)
-  write := fun h ok => h.keep (.write ok)
+  write := fun h ok _ => h.keep (.write ok)
   counts := fun h _ _ _ le => h.keep (.counts le)
   call := by
     intro a m y z args h _ _
@@ -529,16 +529,16 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId)
   launch := fun h _ _ => h.keep (.launch _ _ _ _ _ _ _ _)
   inOrder := fun h _ _ => h.keep (.inOrder _ _ _ _ _)
   create := by
-    rintro a m n y hs z k w v p h _ ok ⟨_, f, _, dest, next, _, _, row⟩
+    rintro a m n y hs z k w v p h _ ok ⟨_, f, _, dest, next, _, _, row⟩ _ _
     exact h.create ok (made f k w v dest next row)
-  share := fun h ok _ => h.keep (.share ok)
-  close := fun h ok _ _ owed _ _ _ _ =>
+  share := fun h ok _ _ => h.keep (.share ok)
+  close := fun h ok _ _ owed _ _ _ _ _ _ _ =>
     h.keep ((Keeps.close ok).1.trans (.queued (by rw [owed]; exact (Keeps.close ok).2)))
   begin := fun h ok _ => h.keep (.begin ok)
-  complete := fun h ok _ _ owed _ _ _ _ =>
+  complete := fun h ok _ _ owed _ _ _ _ _ =>
     h.keep ((Keeps.complete ok).1.trans (.queued (by rw [owed]; exact (Keeps.complete ok).2)))
-  reduce := fun h ok => h.keep (.reduce ok)
-  results := fun h ok => h.keep (.results ok)
+  reduce := fun h ok _ => h.keep (.reduce ok)
+  results := fun h ok _ => h.keep (.results ok)
   commit := fun h => h.keep (.of (fun _ _ => rfl) rfl rfl (Nat.le_refl _) fun _ g => .inl g)
 
 /-- Code with the same row at every point: a control walked over it is that
@@ -562,7 +562,7 @@ theorem control {env : Env} {f : Frame P} {callers : List (Frame P)} {x st : Str
   subst eq
   let c : OneRow P := ⟨f.point, .finish ctl⟩
   refine (walk (o := o) c env s ?_).controls h look frames ok (show x.id = s from StepWalk.found_id look) owed rfl ?_ rfl mode rfl
-    ?_ live owed mode
+    ?_ live rfl rfl (fun _ => rfl) owed mode
   · intro f k w v dest next row
     exact made k w v dest next (row (fun q => ctl = q) (.finish _ rfl))
   · simp only [Machine.originOf, look, Strand.origin, frames]

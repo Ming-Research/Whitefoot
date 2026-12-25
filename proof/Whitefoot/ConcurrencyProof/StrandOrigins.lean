@@ -1253,8 +1253,8 @@ theorem own {C : Type} [Code C P] {c : C} {env : Env} (inv : Inv a) (w : StrandA
         · cases ok
         · rename_i store evs ctl hrow
           have hf : x.frames = f :: callers := hf
-          refine controls w (front inv w hs hf hp) ((frameWalk c env s).row (FrameStep.Rel.refl inv) hrow) ?_ ok hid hf rfl
-            rfl rfl
+          refine controls w (front inv w hs hf hp) ((frameWalk c env s).row (FrameStep.Rel.refl inv) hrow ⟨x, hs, rfl⟩)
+            ?_ ok hid hf rfl rfl rfl
           refine ⟨?_, ?_⟩
           · rw [Machine.noteClaims_strands, Machine.emit_strands]
           · rw [Machine.noteClaims_store, Machine.emit_store]

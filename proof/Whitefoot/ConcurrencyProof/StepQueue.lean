@@ -540,12 +540,12 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
       split at ok <;> try contradiction
       cases ok
       exact Since.plain (b := False) ((h.emit _ (fine_exit _ _)).same rfl rfl)
-  row := fun h ok => ((h.store _).emit _ (fine_row ok)).claims _
-  set := fun h _ _ _ _ _ _ _ _ _ => (h.setStrand _).plain
+  row := fun h ok _ => ((h.store _).emit _ (fine_row ok)).claims _
+  set := fun h _ _ _ _ _ _ _ _ _ _ => (h.setStrand _).plain
   emit := fun h touch still => h.emit _ (fine_quiet touch still)
   ended := fun h => h.same rfl rfl
   drop := fun h _ => h.same rfl rfl
-  write := fun h ok => h.write ok
+  write := fun h ok _ => h.write ok
   counts := fun h _ _ _ _ => h.setCounts _ _
   call := fun h _ _ => ((h.store _).emit _ (fine_args _ _)).setCounts _ _
   start := by
@@ -553,13 +553,13 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) :
     refine Since.emit (h.same ?_ ?_) _ (fine_start _ _ _) <;> rfl
   launch := fun h _ _ => Since.launch _ _ _ _ _ _ _ h
   inOrder := fun h _ _ => Since.inOrder _ _ _ _ _ h
-  create := fun h _ ok _ => (h.create ok).setCounts _ _
-  share := fun h ok _ => h.share ok
-  close := fun h ok _ _ _ _ _ _ _ _ _ => ((h.close ok).setStrand _).plain
+  create := fun h _ ok _ _ _ => (h.create ok).setCounts _ _
+  share := fun h ok _ _ => h.share ok
+  close := fun h ok _ _ _ _ _ _ _ _ _ _ _ _ => ((h.close ok).setStrand _).plain
   begin := fun h ok _ => h.begins ok
-  complete := fun h ok _ _ _ _ _ _ _ _ _ => ((h.complete ok).setStrand _).plain
-  reduce := fun h ok => h.reduces ok
-  results := fun h ok => h.results ok
+  complete := fun h ok _ _ _ _ _ _ _ _ _ _ => ((h.complete ok).setStrand _).plain
+  reduce := fun h ok _ => h.reduces ok
+  results := fun h ok _ => h.results ok
   commit := fun h inv head => h inv head
   finish := fun h _ _ => h.plain
 
