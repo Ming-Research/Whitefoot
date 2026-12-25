@@ -1,0 +1,48 @@
+# Temporary (#2044): whether programs main's checker accepts read freed memory.
+name: tmp-asan-2044
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  asan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      WHITEFOOT_BUDGET_REPORT_ONLY: tmp-build
+      BASE: d044fed1f844fe9394b2073f97b425f2739479a2
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          ref: d044fed1f844fe9394b2073f97b425f2739479a2
+          path: base
+      - run: sh .github/host-toolchain.sh start sanitizers
+      - run: |
+          cargo fetch --locked --manifest-path base/compiler/Cargo.toml
+          perl .github/run-check.pl tmp-build cargo build --manifest-path base/compiler/Cargo.toml --profile gate --bin whitefootc --locked --offline 2>&1 | tail -5
+      - run: sh .github/host-toolchain.sh wait sanitizers
+      - run: |
+          set +e
+          sudo sysctl -w kernel.core_pattern=core
+          export WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/wf ASAN_OPTIONS=detect_leaks=1:exitcode=99
+          wfc=$(find base/compiler/target -name whitefootc -type f -perm -u+x | head -1)
+          mkdir -p out
+          printf '#include <stdlib.h>\nint main(void){volatile char*p=malloc(2);p[0]=7;free((void*)p);return p[0];}\n' > out/control.c
+          clang -fsanitize=address -O0 out/control.c -o out/control && ./out/control 2>&1 | grep -m1 'ERROR: AddressSanitizer'
+          for f in research/tmp2044/*.wf; do
+            n=$(basename "$f" .wf)
+            "$wfc" --format "$f" | diff - "$f" > out/form 2>&1 || true
+            for mode in plain par; do
+              flag=; [ $mode = par ] && flag=--par
+              if "$wfc" $flag --sanitize address -o "out/$n-$mode" "$f" > out/log 2>&1; then
+                "./out/$n-$mode" > out/run 2>&1; code=$?
+                echo "PROBE $n $mode: accepted, exit $code, asan symbols $(nm "out/$n-$mode" | grep -c __asan_report), reports $(grep -c 'ERROR: AddressSanitizer' out/run)"
+                head -40 out/run
+              else
+                echo "PROBE $n $mode: not built"; head -14 out/log
+              fi
+            done
+          done
+          exit 0
