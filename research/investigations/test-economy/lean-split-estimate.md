@@ -10,7 +10,8 @@ was written before the readings.
 **Result.** A split into two files each saves 2.7% to 5.4% of the module
 seconds the merges rebuild, and 2.1% to 3.1% when merges that landed together
 are counted as one build. One file for every declaration, which nobody would
-keep, saves 5.5% to 9.6%. The files are not split.
+keep, saves 5.5% to 9.6%. The files are not split. Nor are ten other widely
+imported files, for which the same limit is hardly better.
 
 ## Method
 
@@ -31,6 +32,10 @@ end of each saving. The lower end also counts a use wherever a module's
 source has the last part of a declaration's name, over six letters long,
 which finds some that are not there. A merge changed a declaration when its
 text, comments aside, differs between the merge and its first parent.
+
+As a check on using today's graph, the graphs as they were at each merge give
+65,127 modules reached in all, and 57,911 (11% fewer) without the six files'
+changes.
 
 In the split graphs a module imports the parts whose declarations it uses,
 and the files' own imports. "Two files" puts the declarations that more than
@@ -67,6 +72,17 @@ alone rebuild at least 90% of the same seconds: they touch another file as
 many modules import, such as `Interpreter` (1,220 modules behind it),
 `Modules.View` (1,341), `PropertyTable` (1,238), `Contract` (1,201) or
 `References` (1,014).
+
+## Other widely imported files
+
+The probe also covers `Interpreter`, `Modules.View`, `PropertyTable`,
+`Contract`, `Judgments`, `Places`, `Rows`, `References`, `StateJoin` and
+`OwnProofs.Common`. One file for every declaration of one of these ten saves
+at most 2.2% (`Interpreter`), counting uses at the upper end. For all sixteen
+files together it saves 12.5% to 19.0%, the median merge falling from 4,048 s
+to between 3,744 and 3,936 s, and 15.3% to 22.9% if every module also imported
+exactly what it uses. These are limits: two files for each of the six keep
+about half of theirs. The columns `seconds_sixteen_*` have each merge.
 
 ## The works in progress
 
