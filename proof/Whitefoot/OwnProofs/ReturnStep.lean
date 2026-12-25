@@ -560,7 +560,8 @@ theorem returnAgrees : ReturnAgrees := by
     have static : (callerFrames d g fs bg ag).Static R := by
       have order := (WaitingWrites.order_of reach run.2.1 run.2.2.1).acts
       rw [hs] at order
-      exact ⟨(List.pairwise_cons.mp order).2.imp And.right, ⟨fi, next, pointg, bodyg⟩, state_paths reach bodyg stateg⟩
+      exact ⟨(List.pairwise_cons.mp order).2.imp And.right, ⟨fi, next, pointg, bodyg⟩,
+        WaitingKept.state_paths reach bodyg stateg⟩
     have same : (((m.afterRow st.id store evs).emit st.id
         (activationEnd (m.afterRow st.id store evs) f.act)).dropActivation f.act).store =
           store.dropActivation f.act := by

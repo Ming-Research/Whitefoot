@@ -364,14 +364,16 @@ def stuckWithPremises (codes : List (String × Lowered)) : List String :=
    some (whyWriteUndefined, reprStr StopSite.row), some (whyWriteUndefined, reprStr StopSite.ret)]
 
 -- One premise alone refuses each suspect, so without it the suspect is a
--- counterexample, but for a map whose entries have a third variant: its value
--- has no shape, which typing and realization both read (`fitsF`).
+-- counterexample, but for two kinds whose value has no shape of the entry's
+-- type, which typing and realization both read (`fitsF`): an update whose
+-- callee returns a value with the heap flag, typed where it returns, and a
+-- map whose entries have a third variant.
 #eval expectEq "the premise that refuses each suspect" (suspects.map fun (_, L) => missed L)
   [["HeadersMatchTheirStatements"], ["HeadersMatchTheirStatements"], ["programPlacesNamed"], ["resultsReceived"],
    ["resultsReceived"], ["resultsReceived"], ["readOnlyStatesKept"], ["readOnlyStatesKept"],
    ["readOnlyStatesKept"], ["readOnlyStatesKept"], ["HeadersMatchTheirStatements"], ["programPlacesNamed"],
    ["programPlacesNamed"], ["RowsAttemptTheirNode"], ["RowsAttemptTheirNode"], ["RowsAttemptTheirNode"],
-   ["RowsAttemptTheirNode"], ["readOnlyStatesKept"], ["callsTyped"], ["realizes"],
+   ["RowsAttemptTheirNode"], ["readOnlyStatesKept"], ["callsTyped"], ["callsTyped", "realizes"],
    ["callsTyped", "realizes"], ["callsTyped", "realizes"]]
 
 -- A code a premise refuses is stuck and not listed.
