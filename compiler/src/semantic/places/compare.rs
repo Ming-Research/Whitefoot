@@ -54,6 +54,10 @@ impl std::hash::Hash for KeptStep {
 
 /// What one pair of steps gives the positions two overlapping paths may
 /// still be separated by.
+#[allow(
+    clippy::large_enum_variant,
+    reason = "each answer is matched where it is given, and none is kept"
+)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum PositionAt {
     /// The steps are one step, so the next pair is compared.
