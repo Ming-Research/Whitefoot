@@ -37,7 +37,7 @@ jobs:
           restore-keys: ${{ steps.start.outputs.restore_keys }}
       - name: Build both sides
         run: |
-          git worktree add ../base d3c7ec04c5171f0416bfa67805fa8ed8c1edc6fe
+          git worktree add ../base 8d1aee757796998c3aa08603e2535ca1b3fae388
           if [ -d proof/.lake ]; then cp -a proof/.lake ../base/proof/.lake; fi
           for side in . ../base; do
             (cd "$side/proof" && perl "$GITHUB_WORKSPACE/.github/run-check.pl" tmp-lean-build lake build Whitefoot > "$RUNNER_TEMP/build.log" 2>&1) || { grep -B5 -A20 error "$RUNNER_TEMP/build.log" | head -n 80; exit 1; }

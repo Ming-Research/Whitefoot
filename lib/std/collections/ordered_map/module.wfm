@@ -63,7 +63,7 @@ public fn ordered_map_remove<interface OrderedKey<K, E>, V, const ceiling: u64>(
 
 public fn ordered_map_lookup<interface OrderedKey<K, E>, V, F, R, fn observe(env: &F, key: &K, value: &V) -> result: R reads(key), reads(value), writes(env), const ceiling: u64>(map: &OrderedMap<K, V, ceiling>, key: &K, key_env: &E, visit_env: &F) -> result: Result<R, unit> reads(map), reads(key), reads(key_env), writes(visit_env) doc "Lends the value stored under key, with that key, to observe and returns its owned result in Ok; Err reports an absent key.";
 
-public fn ordered_map_edit<interface OrderedKey<K, E>, V, F, R, fn update(env: &F, key: &K, value: &V) -> result: R reads(key), writes(value), writes(env), const ceiling: u64>(map: &OrderedMap<K, V, ceiling>, key: &K, key_env: &E, edit_env: &F) -> result: Result<R, unit> reads(key), reads(key_env), writes(map), writes(edit_env) doc "Lets update write the value stored under key while reading the key, and returns its owned result in Ok; Err reports an absent key.";
+public fn ordered_map_edit<interface OrderedKey<K, E>, V, F, R, fn update(env: &F, key: &K, value: &V) -> result: R reads(key), writes(env), writes(value), const ceiling: u64>(map: &OrderedMap<K, V, ceiling>, key: &K, key_env: &E, edit_env: &F) -> result: Result<R, unit> reads(key), reads(key_env), writes(map), writes(edit_env) doc "Lets update write the value stored under key while reading the key, and returns its owned result in Ok; Err reports an absent key.";
 
 public fn ordered_map_each<K, V, F, fn visit(env: &F, key: &K, value: &V) -> result: unit reads(key), reads(value), writes(env), const ceiling: u64>(map: &OrderedMap<K, V, ceiling>, env: &F) -> result: unit reads(map), writes(env) doc "Lends every pair to visit in key order.";
 

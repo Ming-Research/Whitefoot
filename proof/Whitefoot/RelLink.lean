@@ -71,6 +71,7 @@ mutual
 names the value it stands for. -/
 def termKey : Term → String
   | .lit b s z => s!"{z}{if s then "i" else "u"}{b}"
+  | .flt b p => s!"f{b}#{p}"
   | .name x => x
   | .entry t => s!"entry({termKey t})"
   | .field t f => s!"{termKey t}.{f}"
@@ -97,6 +98,7 @@ prefixes are formed reads [REL-4] but no place the read names beyond
 itself, so they join no comparison. -/
 def Term.wholeReads : Term → List Term
   | .lit .. => []
+  | .flt .. => []
   | .name x => [.name x]
   | .entry t => .entry t :: Term.belowSpine t
   | .field t f => .field t f :: Term.belowSpine t
@@ -112,6 +114,7 @@ def Term.wholeReads : Term → List Term
 /-- The whole reads below a read's spine: those of its subscripts. -/
 def Term.belowSpine : Term → List Term
   | .lit .. => []
+  | .flt .. => []
   | .name _ => []
   | .entry t => Term.belowSpine t
   | .field t _ => Term.belowSpine t
