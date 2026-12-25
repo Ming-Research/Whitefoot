@@ -981,14 +981,11 @@ fn the_drafts_share2_certificate_is_judged_as_written() {
 }
 
 /// [PRF-1, PAR-3, DER-1] the share2 case whose separation certificate is
-/// needed (`tests/conformance/next/cases`): its certificate holds for the
-/// written body, and without either step on `inv` the pair of writes is left
-/// overlapping, the automatic instances included. The state names no value
-/// for a read of the object an atomic statement holds, so here the step on
-/// `reflexive` has a constant in place of `t^.len`, and a read before the
-/// loop names the binding [SHARE-2]. The active checker refuses the case at
-/// the written body, since its range judgment forgets every location at an
-/// atomic statement, so no concrete instance is made.
+/// needed (`tests/conformance/next/cases`): for the written body, without
+/// either step on `inv` the pair of writes is left overlapping, the automatic
+/// instances included. The active checker refuses the case at the written
+/// body, since its range judgment forgets every location at an atomic
+/// statement, so no concrete instance is made.
 #[test]
 fn the_share2_apart_case_needs_its_written_instances() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -996,10 +993,6 @@ fn the_share2_apart_case_needs_its_written_instances() {
         .expect("the compiler package lives directly under the repository root")
         .join("tests/conformance/next/cases/share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object.wf");
     let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()));
-    let written = source
-        .replacen("  atomic t = &store {\n", "  atomic t = &store {\n    let filled = t^.len;\n", 1)
-        .replacen("use reflexive(t^.len);", "use reflexive(0_u64);", 1);
-    assert!(written.contains("let filled") && written.contains("use reflexive(0_u64);"), "{written}");
     let verdict = |source: &str| {
         let (outcome, groups) = judged(source);
         let records = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
@@ -1007,11 +1000,9 @@ fn the_share2_apart_case_needs_its_written_instances() {
         let counted = only_loop(&records, "scatter");
         (counted.apart.clone(), format!("{outcome}\n{}", report(&records, "scatter")))
     };
-    let (apart, report) = verdict(&written);
-    assert_eq!(apart, Some(Apart::Holds), "{report}");
     for step in ["        use inv(i);\n", "        use inv(j);\n"] {
-        let without = written.replace(step, "");
-        assert_ne!(without, written);
+        let without = source.replace(step, "");
+        assert_ne!(without, source);
         let (apart, report) = verdict(&without);
         assert!(matches!(apart, Some(Apart::Rejects { refuted: false, .. })), "{apart:?}\n{report}");
     }
@@ -2502,6 +2493,35 @@ fn an_inner_invariant_whose_subscript_an_iteration_does_not_bound_separates_noth
     let (_, apart, shown) = certified_loop(&source("k"), "stall");
     assert_eq!(apart, Apart::Holds, "{shown}");
     assert_overlaps(&source("twice"), "stall");
+}
+
+/// [PAR-3, PRF-1, SHARE-2] the two steps on `inv` separate the iterations,
+/// and the step whose instance is inactive at `Bool`, which alone names the
+/// atomic target, states nothing: the certificate holds.
+#[test]
+fn a_needed_certificate_may_name_an_atomic_target_in_an_inactive_step() {
+    let source = include_str!("../../../../tests/conformance/next/cases/share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object.wf");
+    let items = source.split("\nfn main()").next().expect("the case has a main");
+    let (apart, report) = certified(items, "scatter");
+    assert_eq!(apart, Some(Apart::Holds), "{report}");
+}
+
+/// [PAR-2, PAR-3, SHARE-3] each iteration holds a state of its own: the
+/// object may hold 0 in the iteration at 0 and 1 in the one at 1, as another
+/// context changes it between them, and with `order` `[0, 0]` both then write
+/// `out[0]`. A held value that were one in both iterations would make their
+/// branches contradict each other, as one read before the loop does.
+#[test]
+fn two_iterations_read_a_held_state_apart() {
+    let items = |before: &str, inside: &str| {
+        format!(
+            "fn stamp(cell: Shared<u64>, order: &[u64], out: &[u64]) -> result: unit reads(order), writes(out) waits {{\n  let at = 0_u64;\n{before}  let count = order^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n    }}\n  ) {{\n    let here = at;\n{inside}    if here == k {{\n      let e = order^[k];\n      if e < out^.len {{\n        set out^[e] = k;\n      }}\n    }}\n  }}\n  return unit;\n}}\n"
+        )
+    };
+    let (apart, shown) = certified(&items("  atomic t = &cell {\n    set at = t^;\n  }\n", ""), "stamp");
+    assert_eq!(apart, Some(Apart::Holds), "{shown}");
+    let (apart, shown) = certified(&items("", "    atomic t = &cell {\n      set here = t^;\n    }\n"), "stamp");
+    assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}\n{shown}");
 }
 
 /// A page formed before two uses beside its window's next slot: a statement

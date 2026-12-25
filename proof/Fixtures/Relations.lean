@@ -556,8 +556,13 @@ def wide : Nat → Term
 #guard (Rel.cmp .lt (wide 2048) (lit 1)).size > 4096
 #guard failsWith .requirement (.rel (.cmp .lt (wide 2048) (lit 1))) 1 .semantic
 #guard formed .requirement (.rel (.cmp .lt (wide 2000) (lit 1)))
--- In a range clause each guard and each conclusion is a relation, held to the
--- bound on its own: two guards of 2,203 nodes each are formed, and one
+-- The bound's own sides: 4,096 nodes are formed and 4,097 are not.
+#guard (Rel.cmp .lt (wide 2046) (.field (n "p") "lo")).size == 4096
+#guard formed .requirement (.rel (.cmp .lt (wide 2046) (.field (n "p") "lo")))
+#guard (Rel.cmp .lt (wide 2047) (lit 1)).size == 4097
+#guard failsWith .requirement (.rel (.cmp .lt (wide 2047) (lit 1))) 1 .semantic
+-- In a range clause each end of a range, each guard and each conclusion is
+-- held to the bound on its own: two guards of 2,203 nodes each are formed, and one
 -- conclusion of 4,099 is not.
 def overI (guards concl : List Rel) : RangeClause :=
   { name := "wide", binders := [{ var := "x", lo := lit 0, hi := lit 1 }], guards, concl }
@@ -565,6 +570,13 @@ def overI (guards concl : List Rel) : RangeClause :=
 #guard formed .requirement
   (.range (overI [.cmp .lt (wide 1100) (lit 1), .cmp .lt (wide 1100) (lit 2)] [.cmp .lt (n "x") (lit 1)]))
 #guard failsWith .requirement (.range (overI [] [.cmp .lt (wide 2048) (lit 1)])) 1 .semantic
+#guard failsWith .requirement (.range (overI [.cmp .lt (wide 2047) (lit 1)] [.cmp .lt (n "x") (lit 1)])) 1 .semantic
+def endingAt (hi : Term) : Stated :=
+  .range { overI [.cmp .lt (wide 1100) (lit 1)] [.cmp .lt (n "x") (lit 1)] with
+    binders := [{ var := "x", lo := wide 1100, hi }] }
+#guard (Term.add (wide 2046) (.field (n "p") "lo")).size == 4096
+#guard formed .requirement (endingAt (.add (wide 2046) (.field (n "p") "lo")))
+#guard failsWith .requirement (endingAt (wide 2048)) 1 .semantic
 -- Condition 7: each written postcondition is selected by some exit, unless
 -- the entry state is contradictory.
 #guard (selectionFailure false [{ mayHold := some [0] }] [some 1] 0).map (·.condition) == some 7

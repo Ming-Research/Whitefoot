@@ -548,6 +548,7 @@ def copyLocal (inv : Inventory) (ctx : List Bound) (t : Ty) : Bool :=
   | .byBound, .param k => (boundOf ctx k).grantsCopy
   | _, _ => false
 
+-- spec TYPE-12 bb4979c45412d8b3
 /-- A type has copy when each of its owned parts, the type itself among them,
 has copy as its own row decides it. -/
 def HasCopy (inv : Inventory) (ctx : List Bound) (t : Ty) : Prop :=
@@ -570,6 +571,7 @@ def dropLocal (inv : Inventory) (ctx : List Bound) (t : Ty) : Bool :=
   | .byBound, .param k => (boundOf ctx k).grantsDrop
   | _, _ => false
 
+-- spec TYPE-12 bb4979c45412d8b3
 /-- A type has drop when each type `dropStepTys` reaches from it, the type
 itself among them, has drop as its own row decides it. The element type of a
 form of constant capacity zero is among them. -/
