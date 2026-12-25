@@ -85,7 +85,7 @@ theorem of_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c
   rename_i above evs ctl row
   have frames : x.frames = f :: fs := frames
   have row : execRow x.reach (Code.rowAt c f.point f.act) n.store [] = .ok above evs ctl := row
-  obtain ⟨v, alone, evs', ctl', lookV, emptyV, framesV, _, rowV, _, _, same, ⟨quiet, stays⟩, known⟩ :=
+  obtain ⟨v, alone, evs', ctl', lookV, emptyV, framesV, _, rowV, _, _, same, ⟨quiet, stays⟩, known, _⟩ :=
     row_known h b run.listed run.first layer empty frames row
   obtain ⟨_, _, below, evs₂, ctl₂, lookV', _, _, _, rowV', rowM, _⟩ :=
     memberRowLowers C P Q c env J T L m n os o x later y f fs above evs ctl faithful run empty mode frames row
@@ -97,7 +97,7 @@ theorem of_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c
     rw [Option.some.inj (lookV.symm.trans (h.twin.strand.trans lookA))]
     exact modeT
   have stays' := ends_none h run.first v f fs _ _ _ lookV modeV emptyV (framesV.trans frames) rowV
-  obtain ⟨keeps, goes, effects⟩ := same stays'
+  obtain ⟨keeps, goes, effects, _⟩ := same stays'
   have named : (x.id.isEmpty && fs.isEmpty) = false := by
     rw [List.isEmpty_eq_false_iff.mpr (member_nonroot h.starts)]
     rfl
