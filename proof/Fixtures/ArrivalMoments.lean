@@ -199,10 +199,11 @@ def stepsOf (prm : RowParams) (text : String) : List (Except String Step) :=
         let after := fun (es : List RowEvent) => k.prev.afterRow [] store es
         let some resumed := (ks.drop (i + 1)).find? fun (k : FactsCarry) => runsIn k.prev f.act
           | .error "the activation does not go on"
-        let some (atEnd : Machine SourcePt) := (match c with
-          | .call _ _ _ _ => (earlier.findSome? fun (k, _) => (atPoint k.prev).map fun g => (k, g)).bind fun (k, g) =>
+        let ended : Option (Machine SourcePt) := match c with
+          | .call _ _ _ _ => earlier.findSome? fun ((k : FactsCarry), _) => (atPoint k.prev).bind fun g =>
               (rowAt k g).map fun (_, store, events, _) => k.prev.afterRow [] store events
-          | _ => some (after events)) | .error "the callee's last row does not complete"
+          | _ => some (after events)
+        let some atEnd := ended | .error "the callee's last row does not complete"
         let (owed, trace, ends) : List RowEvent × History × List Root := match c with
           | .scopeExit gone rel _ =>
             let owed := owedConsumes reach gone rel
@@ -230,8 +231,8 @@ def stepsOf (prm : RowParams) (text : String) : List (Except String Step) :=
                 keepsValid (st.applyAll (acts.take i)) f.act (after (events ++ es)).trace x
               return (keeps (owed.take n), keeps [])
             | .error "an act before a release is not taken"
-          let placed := (RowEvent.accesses owed).map (·.place) ==
-            consumed.map fun (root, _) => Place.binding f.act root
+          let owedPlaces : List Place := (RowEvent.accesses owed).map (·.place)
+          let placed := owedPlaces == consumed.map fun (root, _) => Place.binding f.act root
           .ok (some { placed, partWay })
         return ({ text := head, seen, releases } : Step) : Except String Step).mapError fun e => s!"{head}: {e}"
 
