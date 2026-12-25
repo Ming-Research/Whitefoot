@@ -2898,7 +2898,7 @@ private theorem valid_reached (row : RowEventsAgree) (frames : R.ReachableFrames
   refine hr.invariant (Valid R) (valid_start R) ?_
   intro y y' src reached _ ih step
   have hy := reached.2.2.1
-  obtain ⟨shape, _, own⟩ := reached_inv1 hr.1 hy
+  obtain ⟨shape, own⟩ := reached_inv1 hr.1 hy
   have inv := FrameStep.inv_reaches hy (FrameStep.inv_start R.code)
   cases src
   case host => exact (Strands.StrandsShape.no_production shape step).elim

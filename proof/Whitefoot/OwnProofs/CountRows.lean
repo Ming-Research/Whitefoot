@@ -380,7 +380,7 @@ theorem row_moves (reach : R.Reached m) (run : R.AgreedRun m) (keeps : RowsKeepH
           rfl)
   have apart : ∀ o, o ∉ st.holding → RootKept.Same (.state o) m.store store := fun o ho =>
     RootKept.execRow_same _ _ exec _ fun c hc write eq => ho (ExitSeparate.writeHolding_mem within (by
-      have adm := ExitSeparate.row_admitted exec c hc write
+      have adm := row_admitted exec c hc write
       simp only [Access.admitted, eq] at adm
       exact List.contains_iff_mem.mp adm))
   have base : Moves s st.holding [] [] [] (fun _ => 0) (fun o => ctl.carriedHandles.count o) m
