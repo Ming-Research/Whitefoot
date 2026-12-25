@@ -721,6 +721,18 @@ def records (z : Int) : Bool :=
     | _ => false
 #guard records 7 && !records 255
 
+/-- The problem of an obligation that the joined value's recorded bound holds. -/
+def bounded : Option Der.Problem :=
+  (joined.facts.find? fun f => f.source == .join && f.cond.isEmpty).bind fun f =>
+    ObligationProblem.problemOf joined [] [] false f.stated
+/-- Whether a literal is a fact of a problem that holds with no condition. -/
+def isFact (p : Der.Problem) (l : Der.Lit) : Bool := p.facts.any fun f => f.1.isEmpty && decide (f.2 = l)
+-- DER-1 keeps the join's bound and the types' ranges apart from the facts, so
+-- they make no join's choice near.
+#guard bounded.any fun p => !p.bounds.isEmpty && p.bounds.all fun l => !isFact p l
+#guard bounded.any fun p => (p.ranges.any fun r => r.2 == (0, 255)) &&
+  p.ranges.all fun r => (ObligationProblem.rangeLits r).all fun l => !isFact p l
+
 end TypeRange
 
 /-! ## A read at entry is not the current one

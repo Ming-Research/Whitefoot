@@ -45,6 +45,10 @@ that work that needs only that does not wait for them.
 
 ## The premises
 
+[S5-PREMISES/1205.md](S5-PREMISES/1205.md) has the current rows of the premises
+#1205 proved, added or gave another owner. Where it names a premise of a table
+below, its row replaces the one here.
+
 ### Chapter 7: `OwnershipPremises`
 
 Chapter 7's statements take `RealizesProgram`. The composition rebuilds it
@@ -182,7 +186,7 @@ piece that uses `holds` should say at which machines, so that the induction can
 give it there.
 
 #1205 adds premises to the statements of part L8 that a sound derivation
-needs. Each goes to the item whose statement or proof has what gives it.
+needs ([its file](S5-PREMISES/1205.md) has the current rows). Each goes to the item whose statement or proof has what gives it.
 
 | Premise of #1205 | What gives it | Owner |
 | --- | --- | --- |

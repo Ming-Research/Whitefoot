@@ -119,10 +119,38 @@ def FactsTrue (E : Env σ) (v : SValuation) (entry now : Store) (hist : σ.Histo
   ∀ fact ∈ facts, v.holds fact.cond = true → fact.Selected (frameOf σ E.st (evalAll σ v E.st) entry now hist) →
     Holds σ.toRelSetting (frameOf σ E.st (evalAll σ v E.st) entry now hist) fact.stated
 
+theorem typeSaid_mem {f : Fact} {l : Lit} (h : l ∈ E.typeSaid f) :
+    ∃ ls, factTr E f = .ok ([], ls) ∧ l ∈ ls := by
+  unfold Env.typeSaid at h
+  split at h
+  · split at h
+    · next ls ho => exact ⟨ls, ho, h⟩
+    · cases h
+  · cases h
+
+theorem joinBound_mem {f : Fact} {l : Lit} (h : l ∈ E.joinBound f) :
+    ∃ ls, factTr E f = .ok ([], ls) ∧ l ∈ ls := by
+  unfold Env.joinBound at h
+  split at h
+  · split at h
+    · next ls ho => exact ⟨ls, ho, (List.mem_filter.1 h).1⟩
+    · cases h
+  · cases h
+
+theorem saidTr_ok {rs : List (Der.Atom × Int × Int)} {f : Fact} {c ls : List Lit}
+    (h : E.saidTr rs f = .ok (c, ls)) : ∃ ls', factTr E f = .ok (c, ls') ∧ ∀ l ∈ ls, l ∈ ls' := by
+  unfold Env.saidTr at h
+  split at h
+  · next c' ls' ho =>
+    cases h
+    refine ⟨ls', ho, fun l hl => ?_⟩
+    split at hl <;> exact (List.mem_filter.1 hl).1
+  · cases h
+
 theorem Base.problem_facts (B : Base E v entry now hist) {J : Interp}
     (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {facts : List Fact}
-    (hfacts : FactsTrue E v entry now hist facts) {more : List Lit} (hmore : ∀ l ∈ more, l.holds J) :
-    ∀ g ∈ E.facts facts more, (∀ c ∈ g.1, Lit.holds J c) → Lit.holds J g.2 := by
+    (hfacts : FactsTrue E v entry now hist facts) {more : List Lit} (hmore : ∀ l ∈ more, l.holds J)
+    {rs : List (Der.Atom × Int × Int)} : ∀ g ∈ E.facts rs facts more, (∀ c ∈ g.1, Lit.holds J c) → Lit.holds J g.2 := by
   intro g hg hc
   unfold Env.facts at hg
   rcases List.mem_append.1 (Der.Elaborate.mem_dedup hg) with h | h
@@ -139,7 +167,8 @@ theorem Base.problem_facts (B : Base E v entry now hist) {J : Interp}
       rcases List.mem_append.1 hp with hp | hp
       · rcases List.mem_append.1 hp with hp | hp
         · obtain ⟨fact, hf, ho⟩ := List.mem_filterMap.1 hp
-          exact B.fact_holds hJ (hfacts fact hf) (ok_of_toOption ho) hc l hl
+          obtain ⟨ls', ho, hs⟩ := saidTr_ok (ok_of_toOption ho)
+          exact B.fact_holds hJ (hfacts fact hf) ho hc l (hs l hl)
         · obtain ⟨fact, hf, ho⟩ := List.mem_filterMap.1 hp
           exact B.present_holds hJ hf (ok_of_toOption ho) hc l hl
       · obtain ⟨fact, hf, ho⟩ := List.mem_filterMap.1 hp
@@ -151,7 +180,7 @@ theorem Base.problem_facts (B : Base E v entry now hist) {J : Interp}
       · obtain ⟨fs, ho, h⟩ := orNone_mem h
         exact B.case_facts hJ (reached_mem hn) ho g h hc
   · obtain ⟨l, hl, rfl⟩ := List.mem_map.1 h
-    rcases List.mem_append.1 hl with hl | hl
+    rcases List.mem_append.1 (List.mem_filter.1 hl).1 with hl | hl
     · rcases List.mem_append.1 hl with hl | hl
       · exact hmore l hl
       · obtain ⟨ls, ho, hl⟩ := orNone_mem hl
@@ -160,49 +189,92 @@ theorem Base.problem_facts (B : Base E v entry now hist) {J : Interp}
       obtain ⟨ls, ho, hl⟩ := orNone_mem hl
       exact B.node_facts hJ (reached_mem hn) ho l hl
 
-theorem withoutRanges_mem {rs : List (Der.Atom × Int × Int)} {fs : List (List Lit × Lit)} {f : List Lit × Lit}
-    (h : f ∈ withoutRanges rs fs) : f ∈ fs := (List.mem_filter.1 h).1
-
-/-- A truth value of the problem holds 0 or 1. -/
-theorem Base.truth_range (B : Base E v entry now hist) {J : Interp}
+/-- What the types state with no condition holds. -/
+theorem Base.type_lits (B : Base E v entry now hist) {J : Interp}
     (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {facts : List Fact}
-    (hfacts : FactsTrue E v entry now hist facts) {more : List Lit} (hmore : ∀ l ∈ more, l.holds J) {k : Key}
-    {a : Der.Atom} (hk : E.keys[a]? = some k) (ht : E.truthAt (E.facts facts more) a k = true) :
-    0 ≤ J.val a ∧ J.val a ≤ 1 := by
+    (hfacts : FactsTrue E v entry now hist facts) {more : List Lit} (hmore : ∀ l ∈ more, l.holds J) :
+    ∀ l ∈ E.typeLits facts more, l.holds J := by
+  intro l hl
+  unfold Env.typeLits at hl
+  rcases List.mem_append.1 hl with hl | hl
+  · rcases List.mem_append.1 hl with hl | hl
+    · obtain ⟨fact, hf, hl⟩ := List.mem_flatMap.1 hl
+      obtain ⟨ls, ho, hl⟩ := typeSaid_mem hl
+      exact B.fact_holds hJ (hfacts fact hf) ho (fun _ hc => by cases hc) l hl
+    · obtain ⟨ls, ho, hl⟩ := orNone_mem hl
+      exact B.typed_facts hJ ho l hl
+  · split at hl
+    · exact hmore l (List.mem_filter.1 hl).1
+    · cases hl
+
+theorem anyVariant_range {J : Interp} {a : Der.Atom} : ∀ n : Nat, (anyVariant a n).holds J →
+    0 ≤ J.val a ∧ J.val a ≤ (n : Int)
+  | 0, h => by
+    simp only [anyVariant, Der.variantLit, ↓reduceIte, Lit.holds, Der.Affine.sub_def, Der.Affine.eval_sub,
+      Der.Affine.eval_var, Der.Affine.eval_ofConst] at h
+    omega
+  | n + 1, h => by
+    rcases (show (anyVariant a n).holds J ∨ (Der.variantLit a (n + 1) true).holds J from h) with h | h
+    · have h1 := anyVariant_range n h
+      omega
+    · simp only [Der.variantLit, ↓reduceIte, Lit.holds, Der.Affine.sub_def, Der.Affine.eval_sub,
+        Der.Affine.eval_var, Der.Affine.eval_ofConst] at h
+      omega
+
+/-- An atom lies in the range that literals which hold give it. -/
+theorem rangeOf_holds {J : Interp} {ls : List Lit} (hls : ∀ l ∈ ls, l.holds J) {a : Der.Atom} {r : Int × Int}
+    (h : rangeOf ls a = some r) : r.1 ≤ J.val a ∧ J.val a ≤ r.2 := by
+  unfold rangeOf at h
+  dsimp only at h
+  split at h
+  · next lo k h1 h2 =>
+    cases h
+    have h3 : decide (Lit.le (Affine.ofConst lo - Affine.var a) ∈ ls) = true := List.find?_some h1
+    have h4 : decide (Lit.le (Affine.var a - Affine.ofConst (-k)) ∈ ls) = true := List.find?_some h2
+    have h5 := hls _ (of_decide_eq_true h3)
+    have h6 := hls _ (of_decide_eq_true h4)
+    simp only [Lit.holds, Der.Affine.sub_def, Der.Affine.eval_sub, Der.Affine.eval_var,
+      Der.Affine.eval_ofConst] at h5 h6
+    show lo ≤ J.val a ∧ J.val a ≤ -k
+    omega
+  · obtain ⟨n, h1, h2⟩ := Option.map_eq_some_iff.1 h
+    cases h2
+    have h3 : decide (anyVariant a n ∈ ls) = true := List.find?_some h1
+    exact anyVariant_range n (hls _ (of_decide_eq_true h3))
+
+/-- Each atom of the problem lies in its range. -/
+theorem Base.range_holds (B : Base E v entry now hist) {J : Interp}
+    (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {ls : List Lit}
+    (hls : ∀ l ∈ ls, l.holds J) : ∀ r ∈ E.ranges ls, r.2.1 ≤ J.val r.1 ∧ J.val r.1 ≤ r.2.2 := by
+  intro r hr
+  unfold Env.ranges at hr
+  obtain ⟨⟨k, i⟩, hm, h⟩ := List.mem_filterMap.1 hr
   cases k with
   | holds l =>
-    have h1 := B.key_at hJ hk
+    cases h
+    have h1 := B.key_at hJ (List.mk_mem_zipIdx_iff_getElem?.1 hm)
     simp only [keyVal] at h1
+    show 0 ≤ J.val i ∧ J.val i ≤ 1
     rw [h1]
     split <;> decide
   | read n p =>
-    have h0 := Bool.and_eq_true_iff.1 ht
-    rcases of_decide_eq_true h0.2 with h | h
-    · have h1 := B.problem_facts hJ hfacts hmore _ h fun _ hc => by cases hc
-      simp only [tagFact, Der.variantLit, ↓reduceIte, Lit.holds, Der.Affine.sub_def, Der.Affine.eval_sub,
-        Der.Affine.eval_var, Der.Affine.eval_ofConst] at h1
-      omega
-    · have h1 := B.problem_facts hJ hfacts hmore _ (h _ List.mem_cons_self) fun _ hc => by cases hc
-      have h2 := B.problem_facts hJ hfacts hmore _ (h _ (List.mem_cons_of_mem _ List.mem_cons_self))
-        fun _ hc => by cases hc
-      simp only [Lit.holds, Der.Affine.sub_def, Der.Affine.eval_sub, Der.Affine.eval_var,
-        Der.Affine.eval_ofConst] at h1 h2
-      omega
-  | _ => exact absurd (show false = true from ht) Bool.false_ne_true
+    obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.1 h
+    exact rangeOf_holds (fun l hl => hls l (List.mem_filter.1 hl).1) hq
+  | _ => cases h
 
 /-- The values of a state at an arrival make the problem's state true. -/
 theorem Base.model (B : Base E v entry now hist) {J : Interp}
     (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {facts : List Fact}
     (hfacts : FactsTrue E v entry now hist facts) {more : List Lit} (hmore : ∀ l ∈ more, l.holds J) {g : Goal}
     (hw : (E.problem facts g more).WellFormed) : Der.Model (E.problem facts g more) J where
-  facts := fun f hf => B.problem_facts hJ hfacts hmore f (withoutRanges_mem (show f ∈ withoutRanges _ _ from hf))
-  bounds := fun _ h => by cases h
-  ranges := by
-    intro r hr
-    obtain ⟨e, he, rfl⟩ := List.mem_map.1 (show r ∈ (E.keys.zipIdx.filter fun e =>
-      E.truthAt (E.facts facts more) e.2 e.1).map fun e => (e.2, (0 : Int), (1 : Int)) from hr)
-    obtain ⟨hm, ht⟩ := List.mem_filter.1 he
-    exact B.truth_range hJ hfacts hmore (List.mk_mem_zipIdx_iff_getElem?.1 hm) ht
+  facts := B.problem_facts hJ hfacts hmore
+  bounds := by
+    intro l hl
+    obtain ⟨fact, hf, hl⟩ := List.mem_flatMap.1 (Der.Elaborate.mem_dedup
+      (show l ∈ Der.dedup (facts.flatMap E.joinBound) from hl))
+    obtain ⟨ls, ho, hl⟩ := joinBound_mem hl
+    exact B.fact_holds hJ (hfacts fact hf) ho (fun _ hc => by cases hc) l hl
+  ranges := B.range_holds hJ (B.type_lits hJ hfacts hmore)
   schemas := by
     intro s hs
     obtain ⟨fact, hf, ho⟩ := List.mem_filterMap.1
@@ -229,7 +301,8 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
     refine B.vers_hold hJ (fun jn hj => ?_) (reached_mem hn) ho d h
     obtain ⟨⟨k, i⟩, _, h1⟩ := List.mem_filterMap.1
       (show jn ∈ E.keys.zipIdx.filterMap (fun (k, i) =>
-        ((joinTr E (namedUnder (E.facts facts more) (facts.filterMap fun f => (schemaTr E f).toOption)) E.links i k).toOption).join) from hj)
+        ((joinTr E (namedUnder (E.facts (E.ranges (E.typeLits facts more)) facts more)
+          (facts.filterMap fun f => (schemaTr E f).toOption)) E.links i k).toOption).join) from hj)
     exact joinTr_id (ok_of_join h1)
   truths := by
     intro t ht
@@ -241,7 +314,8 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
     intro jn hj
     obtain ⟨⟨k, i⟩, hm, h1⟩ := List.mem_filterMap.1
       (show jn ∈ E.keys.zipIdx.filterMap (fun (k, i) =>
-        ((joinTr E (namedUnder (E.facts facts more) (facts.filterMap fun f => (schemaTr E f).toOption)) E.links i k).toOption).join) from hj)
+        ((joinTr E (namedUnder (E.facts (E.ranges (E.typeLits facts more)) facts more)
+          (facts.filterMap fun f => (schemaTr E f).toOption)) E.links i k).toOption).join) from hj)
     exact B.join_holds hJ (B.link_holds hJ fun _ => reached_mem) (List.mk_mem_zipIdx_iff_getElem?.1 hm) (ok_of_join h1)
 
 /-! ## The goal -/

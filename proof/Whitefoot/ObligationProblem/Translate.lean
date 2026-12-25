@@ -1400,45 +1400,103 @@ def keysOrdered (ks : List Key) : Bool := ks.zipIdx.all fun e => e.1.below e.2
 /-- What ties the computed truth values to the relations they state. -/
 def Env.links (E : Env σ) : List (List Lit × Lit) := E.reached.flatMap fun n => orNone (tagTr E n)
 
-/-- The facts of a problem, each with its condition. -/
-def Env.facts (E : Env σ) (facts : List Fact) (more : List Lit) : List (List Lit × Lit) :=
+/-! What a value's type and a join's record say with no condition are no facts
+of the problem: DER-1 keeps the type ranges and the join bounds apart, and a
+join's choice is not near through them. A problem has no place for one that
+holds under a condition, so such a one stays a fact. -/
+
+/-- A range as its two bounds. -/
+def rangeLits (r : Der.Atom × Int × Int) : List Lit :=
+  [.le (Affine.ofConst r.2.1 - Affine.var r.1), .le (Affine.var r.1 - Affine.ofConst r.2.2)]
+
+/-- That a tag is one of the numbers 0 to `n`, as the type fact of a value with
+those variants states it (`typeFacts`). -/
+def anyVariant (a : Der.Atom) : Nat → Lit
+  | 0 => Der.variantLit a 0 true
+  | n + 1 => .bor (anyVariant a n) (Der.variantLit a (n + 1) true)
+
+/-- The number of the last variant where a literal is an `anyVariant`. -/
+def lastVariant : Lit → Nat
+  | .bor a _ => lastVariant a + 1
+  | _ => 0
+
+/-- The range a list of literals gives an atom: its two bounds, or the numbers
+of its variants. -/
+def rangeOf (ls : List Lit) (a : Der.Atom) : Option (Int × Int) :=
+  let ends := ls.filterMap fun l => match l with
+    | .le e => some e.const
+    | _ => none
+  match ends.find? (fun k => decide (Lit.le (Affine.ofConst k - Affine.var a) ∈ ls)),
+      ends.find? (fun k => decide (Lit.le (Affine.var a - Affine.ofConst (-k)) ∈ ls)) with
+  | some lo, some k => some (lo, -k)
+  | _, _ => ((ls.map lastVariant).find? fun n => decide (anyVariant a n ∈ ls)).map fun n => (0, (n : Int))
+
+/-- What a type fact with no condition states. -/
+def Env.typeSaid (E : Env σ) (f : Fact) : List Lit :=
+  if f.source == .type then
+    match factTr E f with
+    | .ok ([], ls) => ls
+    | _ => []
+  else []
+
+/-- What the problem's values' types state with no condition: the type facts,
+what the types of the names known to hold values state, and the range of each
+measure a goal brings (`measureFactsTr`). -/
+def Env.typeLits (E : Env σ) (facts : List Fact) (more : List Lit) : List Lit :=
+  facts.flatMap E.typeSaid ++ orNone (typedFacts E) ++
+    match σ.range (σ.int 64 false) with
+    | some r => more.filter fun l => l.atoms.any fun a => decide (l ∈ rangeLits (a, r))
+    | none => []
+
+/-- The type ranges of a problem's atoms, and 0 to 1 for the truth of a
+relation. The atoms of the range 0 to 1 are DER-1's truth values. -/
+def Env.ranges (E : Env σ) (ls : List Lit) : List (Der.Atom × Int × Int) :=
+  E.keys.zipIdx.filterMap fun e => match e.1 with
+    | .holds _ => some (e.2, 0, 1)
+    | .read _ _ => (rangeOf (ls.filter fun l => l.atoms.contains e.2) e.2).map fun r => (e.2, r)
+    | _ => none
+
+/-- Whether a literal is what one of the ranges states. -/
+def inRanges (rs : List (Der.Atom × Int × Int)) (l : Lit) : Bool :=
+  rs.any fun r => decide (l ∈ rangeLits r) ||
+    (r.2.1 == 0 && r.2.2 == (lastVariant l : Int) && decide (l = anyVariant r.1 (lastVariant l)))
+
+/-- The literal of the relation a fact states. -/
+def Env.statedLit (E : Env σ) (f : Fact) : Option Lit :=
+  match f.stated with
+  | .rel r => (relTr E { cond := f.cond } r).toOption.map (·.lit)
+  | .range _ => none
+
+def isBound : Lit → Bool
+  | .le _ => true
+  | _ => false
+
+/-- The bound a join recorded with no condition [STATE-4]. -/
+def Env.joinBound (E : Env σ) (f : Fact) : List Lit :=
+  if f.source == .join && f.route.isNone then
+    match factTr E f with
+    | .ok ([], ls) => ls.filter fun l => isBound l && decide (E.statedLit f = some l)
+    | _ => []
+  else []
+
+/-- What a fact states but for the ranges and the join bounds of the problem. -/
+def Env.saidTr (E : Env σ) (rs : List (Der.Atom × Int × Int)) (f : Fact) : Tr σ (List Lit × List Lit) :=
+  match factTr E f with
+  | .ok (c, ls) =>
+    .ok (c, if f.source == .type && c.isEmpty then ls.filter (!inRanges rs ·)
+      else ls.filter fun l => decide (l ∉ E.joinBound f))
+  | .error m => .error m
+
+/-- The facts of a problem with the ranges `rs`, each with its condition. -/
+def Env.facts (E : Env σ) (rs : List (Der.Atom × Int × Int)) (facts : List Fact) (more : List Lit) :
+    List (List Lit × Lit) :=
   let ns := E.reached
-  Der.dedup (((facts.filterMap fun f => (factTr E f).toOption) ++
+  Der.dedup (((facts.filterMap fun f => (E.saidTr rs f).toOption) ++
       (E.st.facts.filterMap fun f => (presentTr E f).toOption) ++
       (E.st.facts.filterMap fun f => (copiedTr E f).toOption) ++
       (E.st.joins.filterMap fun e => (joinedFact E e).toOption)).flatMap (fun f => f.2.map (f.1, ·)) ++
     (ns.flatMap fun n => orNone (exTr E n) ++ orNone (caseFacts E n)) ++ E.links ++
-    (more ++ orNone (typedFacts E) ++ ns.flatMap fun n => orNone (nodeFacts E n)).map ([], ·))
-
-/-- That a value of a type of two variants holds one of them, as its type fact
-states it (`typeFacts`). -/
-def tagFact (a : Der.Atom) : Lit := .bor (Der.variantLit a 0 true) (Der.variantLit a 1 true)
-
-/-- The same as the range of the tag (`rangeFacts`). -/
-def tagBounds (a : Der.Atom) : List Lit :=
-  [.le (Affine.ofConst 0 - Affine.var a), .le (Affine.var a - Affine.ofConst 1)]
-
-/-- Whether an atom is a truth value of the problem, its integers 0 and 1
-[DER-1]: the truth of a relation, or a tag that the facts with no condition say
-is of a type of two variants. -/
-def Env.truthAt (E : Env σ) (fs : List (List Lit × Lit)) (a : Der.Atom) : Key → Bool
-  | .holds _ => true
-  | .read _ p =>
-    (match p.getLast? with
-      | some (.sel n) => labelAt E.labels .tag == some n
-      | _ => false) &&
-      decide (([], tagFact a) ∈ fs ∨ ∀ l ∈ tagBounds a, ([], l) ∈ fs)
-  | _ => false
-
-/-- The ranges of the problem's truth values. The other types' ranges are among
-its facts. -/
-def Env.truthRanges (E : Env σ) (fs : List (List Lit × Lit)) : List (Der.Atom × Int × Int) :=
-  (E.keys.zipIdx.filter fun e => E.truthAt fs e.2 e.1).map fun e => (e.2, 0, 1)
-
-/-- The facts that are no truth value's range. -/
-def withoutRanges (rs : List (Der.Atom × Int × Int)) (fs : List (List Lit × Lit)) : List (List Lit × Lit) :=
-  let stated := rs.map fun r => (([] : List Lit), tagFact r.1)
-  fs.filter fun f => decide (f ∉ stated)
+    ((more ++ orNone (typedFacts E) ++ ns.flatMap fun n => orNone (nodeFacts E n)).filter (!inRanges rs ·)).map ([], ·))
 
 /-- The values each fact and each range fact names, with its condition. -/
 def namedUnder (fs : List (List Lit × Lit)) (ss : List Schema) : List (List Lit × List Der.Atom) :=
@@ -1447,12 +1505,12 @@ def namedUnder (fs : List (List Lit × Lit)) (ss : List Schema) : List (List Lit
 /-- The problem of a goal in a state, under filled lists. -/
 def Env.problem (E : Env σ) (facts : List Fact) (goal : Goal) (more : List Lit) : Problem :=
   let ns := E.reached
-  let fs := E.facts facts more
+  let rs := E.ranges (E.typeLits facts more)
+  let fs := E.facts rs facts more
   let ls := E.links
-  let rs := E.truthRanges fs
   let ss := facts.filterMap fun f => (schemaTr E f).toOption
   let named := namedUnder fs ss
-  { facts := withoutRanges rs fs, ranges := rs,
+  { facts := fs, bounds := Der.dedup (facts.flatMap E.joinBound), ranges := rs,
     schemas := ss,
     reads := E.keys.zipIdx.filterMap fun (k, i) => match k with
       | .read v p => some ⟨i, v, p⟩
