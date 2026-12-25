@@ -675,8 +675,6 @@ set1-pos-index-is-read-after-the-rhs-writes-it.wf		main	pair: active refused, ne
 set1-pos-index-is-read-after-the-rhs-writes-it.wf		main	run of 2: new, in none of the other's	22	active: Footprint
 set1-pos-local-and-field-copy.wf		update	pair: active refused, new granted	33-34	active: UnclassifiedForm a value match or value if
 set1-pos-local-and-field-copy.wf		update	run of 3: new, in none of the other's	32	active: UnclassifiedForm a value match or value if
-share-pos-indexed-handle-places-proved-apart.wf		main	pair: active refused, new granted	25-26	active: Footprint
-share-pos-indexed-handle-places-proved-apart.wf		main	run of 2: new, in none of the other's	25	active: Footprint
 share-pos-key-set-read-key.wf		main	pair: active refused, new granted	20-23	active: UnclassifiedForm a match statement
 share-pos-key-set-read-key.wf		main	pair: active refused, new granted	26-29	active: UnclassifiedForm a match statement
 share-pos-key-set-read-key.wf		main	pair: active refused, new granted	34-37	active: UnclassifiedForm a match statement
@@ -688,8 +686,6 @@ share-pos-key-set-read-key.wf		main	run of 2: new, in none of the other's	20	act
 share-pos-key-set-read-key.wf		main	run of 2: new, in none of the other's	26	active: UnclassifiedForm a match statement
 share-pos-key-set-read-key.wf		main	run of 2: new, in none of the other's	51	active: UnclassifiedForm a match statement
 share-pos-key-set-read-key.wf		main	run of 5: new, in none of the other's	34	active: UnclassifiedForm a match statement
-share-pos-map-as-the-state.wf		main	pair: active refused, new granted	7-8	active: Footprint
-share-pos-map-as-the-state.wf		main	run of 2: new, in none of the other's	7	active: Footprint
 share-pos-map-clear.wf		main	pair: active refused, new granted	30-38	active: UnclassifiedForm a match statement
 share-pos-map-clear.wf		main	pair: active refused, new granted	32-33	active: UnresolvedFootprint
 share-pos-map-clear.wf		main	pair: active refused, new granted	39-47	active: UnclassifiedForm a match statement
@@ -756,13 +752,9 @@ share-pos-map-scan-within-long-keys.wf		main	run of 3: new, in none of the other
 share-pos-map-scan-within-long-keys.wf		main	run of 3: new, in none of the other's	16	active: UnclassifiedForm a for loop
 share-pos-map-scan-within-long-keys.wf		main	run of 3: new, in none of the other's	41	active: UnclassifiedForm a match statement
 share-pos-map-two-handles-one-entry.wf		main	pair: active refused, new granted	15-22	active: UnclassifiedForm a match statement
-share-pos-map-two-handles-one-entry.wf		main	pair: active refused, new granted	9-10	active: Footprint
 share-pos-map-two-handles-one-entry.wf		main	run of 2: new, in none of the other's	15	active: UnclassifiedForm a match statement
-share-pos-map-two-handles-one-entry.wf		main	run of 2: new, in none of the other's	9	active: Footprint
 share-pos-map-two-keys-one-entry.wf		main	pair: active refused, new granted	14-21	active: UnclassifiedForm a match statement
-share-pos-map-two-keys-one-entry.wf		main	pair: active refused, new granted	8-9	active: Footprint
 share-pos-map-two-keys-one-entry.wf		main	run of 2: new, in none of the other's	14	active: UnclassifiedForm a match statement
-share-pos-map-two-keys-one-entry.wf		main	run of 2: new, in none of the other's	8	active: Footprint
 share-pos-parameter-written-in-block-keeps-binding.wf		write_and_read	pair: active refused, new granted	11-12	active: UnresolvedFootprint
 share-pos-parameter-written-in-block-keeps-binding.wf		write_and_read	pair: active refused, new granted	12-13	active: UnresolvedFootprint
 share-pos-parameter-written-in-block-keeps-binding.wf		write_and_read	pair: active refused, new granted	16-17	active: UnresolvedFootprint
@@ -778,11 +770,8 @@ share-pos-targets-opposite-orders.wf		main	pair: active refused, new granted	51-
 share-pos-targets-opposite-orders.wf		main	pair: active refused, new granted	54-57	active: UnclassifiedForm a match statement
 share-pos-targets-opposite-orders.wf		main	pair: active refused, new granted	57-60	active: UnclassifiedForm a match statement
 share-pos-targets-opposite-orders.wf		main	run of 4: new, in none of the other's	51	active: UnclassifiedForm a match statement
-share-pos-targets-same-map-whole-and-entry.wf		main	pair: active refused, new granted	10-11	active: UnclassifiedForm a match statement
 share-pos-targets-same-map-whole-and-entry.wf		main	pair: active refused, new granted	11-18	active: UnclassifiedForm a match statement
-share-pos-targets-same-map-whole-and-entry.wf		main	run of 3: new, in none of the other's	10	active: UnclassifiedForm a match statement
-share-pos-targets-same-object-two-handles.wf		main	pair: active refused, new granted	6-7	active: Footprint
-share-pos-targets-same-object-two-handles.wf		main	run of 2: new, in none of the other's	6	active: Footprint
+share-pos-targets-same-map-whole-and-entry.wf		main	run of 2: new, in none of the other's	11	active: UnclassifiedForm a match statement
 share1-pos-frozen-context-workers.wf		fill	loop: active refused, new granted	9	active: BodyForm an expression form this version no longer writes
 share1-pos-frozen-read-in-atomic.wf		main	pair: active refused, new granted	11-12	active: UnresolvedFootprint
 share1-pos-frozen-read-in-atomic.wf		main	run of 2: new, in none of the other's	11	active: UnresolvedFootprint
@@ -877,34 +866,14 @@ sysubdir-run-namespace.wf		main	run of 2: new, in none of the other's	295	active
 type11-neg-range-atomic-alias-continue-distinct.wf		update_aliascontinuedistinct	loop: active no verdict, new refused	11	active-rejects-the-program
 type11-pos-formal-written-length-publication.wf		update	pair: active refused, new granted	17-18	active: UnclassifiedForm a match statement
 type11-pos-formal-written-length-publication.wf		update	run of 2: new, in none of the other's	17	active: UnclassifiedForm a match statement
-type11-pos-range-atomic-alias-break-reset.wf		update_aliasbreakreset	pair: active refused, new granted	14-15	active: Footprint
-type11-pos-range-atomic-alias-break-reset.wf		update_aliasbreakreset	run of 2: new, in none of the other's	14	active: Footprint
 type11-pos-range-atomic-alias-conditional-reset.wf		update_aliasconditionalreset	pair: active refused, new granted	12-18	active: UnclassifiedForm a match statement
 type11-pos-range-atomic-alias-conditional-reset.wf		update_aliasconditionalreset	pair: active refused, new granted	18-19	active: RestsOnFirst
 type11-pos-range-atomic-alias-conditional-reset.wf		update_aliasconditionalreset	run of 3: new, in none of the other's	12	active: UnclassifiedForm a match statement
-type11-pos-range-atomic-alias-continue-reset.wf		update_aliascontinuereset	pair: active refused, new granted	14-15	active: Footprint
-type11-pos-range-atomic-alias-continue-reset.wf		update_aliascontinuereset	run of 2: new, in none of the other's	14	active: Footprint
-type11-pos-range-atomic-alias-give-reset.wf		update_aliasgivereset	pair: active refused, new granted	14-15	active: Footprint
-type11-pos-range-atomic-alias-give-reset.wf		update_aliasgivereset	run of 2: new, in none of the other's	14	active: Footprint
-type11-pos-range-atomic-alias-helper-reset.wf		update_aliashelperreset	pair: active refused, new granted	18-19	active: Footprint
-type11-pos-range-atomic-alias-helper-reset.wf		update_aliashelperreset	run of 2: new, in none of the other's	18	active: Footprint
 type11-pos-range-atomic-alias-mixed-types.wf		update_aliasmixedtypes	pair: active refused, new granted	21-22	active: RestsOnFirst
-type11-pos-range-atomic-alias-mixed-types.wf		update_aliasmixedtypes	pair: active refused, new granted	23-24	active: Footprint
 type11-pos-range-atomic-alias-mixed-types.wf		update_aliasmixedtypes	run of 2: active, from inside one of the other's that begins earlier	22	other-run-begins-earlier
-type11-pos-range-atomic-alias-mixed-types.wf		update_aliasmixedtypes	run of 2: new, from inside one of the other's that begins earlier	23	other-run-begins-earlier
 type11-pos-range-atomic-alias-mixed-types.wf		update_aliasmixedtypes	run of 2: new, in none of the other's	21	active: RestsOnFirst
-type11-pos-range-atomic-alias-propagate-reset.wf		update_aliaspropagatereset	pair: active refused, new granted	13-14	active: Footprint
-type11-pos-range-atomic-alias-propagate-reset.wf		update_aliaspropagatereset	run of 2: new, in none of the other's	13	active: Footprint
 type11-pos-range-atomic-alias-readonly.wf		update_aliasreadonly	pair: active refused, new granted	12-13	active: RestsOnFirst
 type11-pos-range-atomic-alias-readonly.wf		update_aliasreadonly	run of 2: new, in none of the other's	12	active: RestsOnFirst
-type11-pos-range-atomic-alias-reset-reference-handles.wf		update_aliasrefreset	pair: active refused, new granted	13-14	active: Footprint
-type11-pos-range-atomic-alias-reset-reference-handles.wf		update_aliasrefreset	run of 2: new, in none of the other's	13	active: Footprint
-type11-pos-range-atomic-alias-reset.wf		update_aliasreset	pair: active refused, new granted	13-14	active: Footprint
-type11-pos-range-atomic-alias-reset.wf		update_aliasreset	run of 2: new, in none of the other's	13	active: Footprint
-type11-pos-range-atomic-alias-return-reset.wf		update_aliasreturnreset	pair: active refused, new granted	13-14	active: Footprint
-type11-pos-range-atomic-alias-return-reset.wf		update_aliasreturnreset	run of 2: new, in none of the other's	13	active: Footprint
-type9-pos-segments-fill-and-join.wf		main	pair: active refused, new granted	33-37	active: UnclassifiedForm a for loop
-type9-pos-segments-fill-and-join.wf		main	run of 2: new, in none of the other's	33	active: UnclassifiedForm a for loop
 view2-pos-captured-relative-and-empty-ranges.wf		first	pair: active refused, new granted	10-13	active: UnclassifiedForm a for loop
 view2-pos-captured-relative-and-empty-ranges.wf		first	run of 2: new, in none of the other's	10	active: UnclassifiedForm a for loop
 wait3-neg-reverse-join-inner-continue.wf		probe	loop: active no verdict, new granted	18	active-rejects-the-program
