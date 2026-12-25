@@ -174,8 +174,9 @@ def ended (a : ArrivalAt (tracedOf d)) : ArrivalAt (tracedOf d) :=
 /-- The trace with the entry target of each of an activation's reference
 parameters, bound beside the parameter and ended with it, which
 `RefArgsRealized` asks of a call. The rows of a source's call bind the
-parameter alone (`callRow`), so a run of them has no such binding. The body
-here binds no parameter again. -/
+parameter alone (`callRow`), so a run of them has no such binding; once
+#1942 is merged `callRow` binds it, and this definition goes. The body here
+binds no parameter again. -/
 def withEntryTargets (act : ActId) (params : List String) (t : History) : History :=
   t.foldl (init := #[]) fun t e =>
     match e.kind with
