@@ -436,7 +436,7 @@ theorem before_slot {q₀ : Place} {a : StepR Ty}
     (dx : l.suffixResolved) (dy : r.suffixResolved) (slot : a.isSlot = true)
     (hj : judgeLoc c.tc c.proves l (r.extend (a :: extra)) = .disjoint)
     (w : Place) (hw : w ∈ x.places) : w.covers q₀ = false := by
-  refine comparedCut (R := fun w z => w.covers z = false)
+  refine comparedCut (y := .one q₀) (R := fun w z => w.covers z = false)
     ⟨fun _ _ h => (ov_no_prefix_of_apart h).2, fun _ _ _ _ _ h => (deeper_or_apart h).imp_right
       fun lt _ _ _ _ _ sibs hd hd' ha hb one hw hz => walksDeeper f.ranges sibs hd hd' ha hb lt one hw hz⟩
     f roots ground opened hx hy dx dy ?_ hj w hw q₀ (by simp [Sel.places])
@@ -455,7 +455,7 @@ theorem before_slot {q₀ : Place} {a : StepR Ty}
       have steps : (e.path.place (Ty := Ty)).steps = (q.steps ++ b :: ts).take n :=
         congrArg RPlace.steps (ov_judge_same (beq_iff_eq.mp cover.2))
       have found : (e.path.place (Ty := Ty)).steps[q.steps.length]? = some b := by
-        rw [steps, List.getElem?_take, if_pos (show q.steps.length < n by omega),
+        rw [steps, List.getElem?_take, ite_eq_left (show q.steps.length < n by omega),
           List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
         rfl
       exact absurd (List.mem_of_getElem? found) (row_step_plain (by rw [same]; exact slot) e)
