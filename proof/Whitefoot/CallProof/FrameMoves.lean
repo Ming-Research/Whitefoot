@@ -388,9 +388,8 @@ theorem step_moves {src : StepSource} (step : stepAt c env a src = some n) :
     intro t ht
     rcases CleanupReached.mem_set ht with rfl | ⟨old, _⟩
     · refine .inr ⟨x, List.mem_of_find?_eq_some here, .inl ⟨.still ?_ ?_, rfl⟩⟩
-      · rw [mode']
-      · rw [mode']
-        rfl
+      · simp only [mode', next?]
+      · simp only [mode', hosting]
     · rw [same] at old
       exact .inl old
   | terminate =>

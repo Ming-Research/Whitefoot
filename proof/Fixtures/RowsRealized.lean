@@ -286,7 +286,7 @@ normal form, so that the step it begins with, or the match it is stuck at, shows
 elab "whnf_row" : tactic => withMainContext do
   let g ← getMainGoal
   let t ← instantiateMVars (← g.getType)
-  unless t.isAppOf ``RowEnds || t.isAppOf ``ReachesWith || t.isAppOf ``TestEnds do
+  unless t.isAppOf ``RowEnds || t.isAppOf ``ReachesWith do
     throwError "whnf_row: the goal is about no row"
   let args := t.getAppArgs
   let row ← whnf args.back!
@@ -308,9 +308,6 @@ macro "row_step" : tactic =>
     | refine ReachesWith.write _ _ _ ?_
     | refine ReachesWith.claim _ _ _ fun _ => ?_
     | refine ReachesWith.outside _ ?_
-    | refine TestEnds.read _ _ fun _ => ?_
-    | exact TestEnds.result _
-    | refine TestEnds.outside _ ?_
     | split))
 
 /-- The reading of a literal's text fails for no reason chapter 9's judgments exclude. -/
@@ -325,11 +322,30 @@ theorem operation_error {row : String} {targs : List String} {vs : List Owned} {
   unfold fixtureOperation at h
   repeat' (first | split at h | (cases h <;> (unfold L6Stuck; decide)))
 
+/-- A guard's test stops where the row that evaluates it does, or at a step no test has. -/
+theorem rowTest_ends {row : Row Bool} (h : RowEnds (fun _ => True) (fun why => ¬ L6Stuck why) row) :
+    TestEnds (fun why => ¬ L6Stuck why) (rowTest row) := by
+  have other : ¬ L6Stuck "a guard that writes, consumes or claims" := by unfold L6Stuck; decide
+  induction h with
+  | read p k _ ih => exact .read p _ ih
+  | consume _ _ _ _ => exact .outside _ other
+  | write _ _ _ _ _ => exact .outside _ other
+  | claim _ _ _ _ _ => exact .outside _ other
+  | outside why h => exact .outside why h
+  | finish c _ =>
+    cases c
+    case goto b => exact .result b
+    all_goals exact .outside _ other
+
 /-- The guard of an atomic statement stops for no reason chapter 9's judgments exclude: its test is
-taken apart as a row is. -/
+taken apart as the row that evaluates it is. -/
 macro "guard_auto" : tactic =>
   `(tactic| (refine fun _ => (?_ : TestEnds _ _)
+             first
+              | exact TestEnds.result _
+              | refine rowTest_ends ?_
              (repeat' row_step) <;> first
+              | exact True.intro
               | (unfold L6Stuck; decide)
               | exact literalValue_error ‹_›
               | exact operation_error ‹_›))

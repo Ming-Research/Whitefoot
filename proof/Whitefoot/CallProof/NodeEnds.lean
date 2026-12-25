@@ -218,13 +218,10 @@ theorem forwards_one {self : Boundary T K} {st : OverlapAt T} {mode : PassMode} 
   unfold err3Check at h
   dsimp only at h
   split at h
-  · rename_i ok
-    split at ok
-    · rename_i e
-      rw [e]
-      rfl
-    · cases ok
-  · cases h
+  · rename_i e
+    rw [e]
+    rfl
+  · simp at h
 
 /-- A call an accepted body makes of a waiting function is in a waiting
 function's body [WAIT-1]. -/
