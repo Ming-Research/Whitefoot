@@ -250,7 +250,7 @@ import Fixtures.StateJudgmentsTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.DescribeCounterexamples
 import Fixtures.ReferenceCounterexamples
-import Fixtures.ReleasedOwners
+import Fixtures.ArrivalMoments
 import Fixtures.RowActsInstances
 import Fixtures.UnreachedReads
 import Fixtures.TypedWalks
