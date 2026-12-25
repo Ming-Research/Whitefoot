@@ -90,11 +90,10 @@ private theorem find_map_ne {α β : Type} [BEq α] [LawfulBEq α] {k k' : α} (
   | e :: w => by
     have ih := find_map_ne ne x w
     by_cases h : e.1 = k'
-    · have no : (k' == k) = false := beq_eq_false_iff_ne.mpr (Ne.symm ne)
-      simp [h, no, ih]
-    · simp only [List.map_cons, beq_iff_eq, h, ite_false, List.find?_cons]
-      rw [show (w.map fun e => if e.1 = k' then (k', x) else e) =
-        w.map fun e => if e.1 == k' then (k', x) else e by simp, ih]
+    · rw [List.map_cons, if_pos (beq_iff_eq.mpr h)]
+      exact (List.find?_cons_of_neg (by simpa using Ne.symm ne)).trans
+        (ih.trans (List.find?_cons_of_neg (by rw [h]; simpa using Ne.symm ne)).symm)
+    · rw [List.map_cons, if_neg (fun here => h (beq_iff_eq.mp here)), List.find?_cons, List.find?_cons, ih]
 
 private theorem find_map_self {α β : Type} [BEq α] [LawfulBEq α] {k : α} (x : β) :
     ∀ w : List (α × β), (w.any fun e => e.1 == k) = true →
@@ -104,10 +103,8 @@ private theorem find_map_self {α β : Type} [BEq α] [LawfulBEq α] {k : α} (x
     by_cases here : e.1 = k
     · simp [here]
     · have rest : (w.any fun e => e.1 == k) = true := by simpa [here] using h
-      have ih := find_map_self x w rest
-      simp only [List.map_cons, beq_iff_eq, here, ite_false, List.find?_cons, beq_eq_false_iff_ne.mpr here]
-      rw [show (w.map fun e => if e.1 = k then (k, x) else e) =
-        w.map fun e => if e.1 == k then (k, x) else e by simp, ih]
+      rw [List.map_cons, if_neg (fun h => here (beq_iff_eq.mp h))]
+      exact (List.find?_cons_of_neg (by simpa using here)).trans (find_map_self x w rest)
 
 theorem put_get_ne (w : ArrivalState P) {s t : StrandId} {act act' : ActId} (r : ArrivalRecord P)
     (ne : (s, act) ≠ (t, act')) : (w.put t act' r).get s act = w.get s act := by
@@ -227,6 +224,8 @@ theorem arrivals_apart {m m' : Machine P} {s : StrandId} {st : Strand P} (nd : (
       rw [← same]
       exact now
     simp [before] at e
+    obtain ⟨_, e⟩ := e
+    split at e <;> cases e
 
 end Records
 
@@ -337,8 +336,13 @@ theorem captured_roots {ty : σ.Ty} {mode : Option RangeMode} {s : Store} {p : P
     rw [List.mem_singleton.mp mem, h.1.2]
   | .range b es _, h, q, mem => by
     simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨el, _, each⟩ := Option.any_eq_true.mp h.2
-    have under := (Bool.and_eq_true _ _ ▸ List.all_eq_true.mp each q mem : _ ∧ _).1
+    cases elem : σ.element ty with
+    | none => simp [elem] at h
+    | some el =>
+    have each := h.2
+    rw [elem] at each
+    have each' : (es.all fun q => b.covers q && (ownedAt s q).any (fun w => typedHeld σ (.owned w) el)) = true := each
+    have under := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp each' q mem)).1
     unfold Place.covers at under
     simp only [Bool.and_eq_true, beq_iff_eq] at under
     rw [under.1, h.1.1.2]
@@ -374,7 +378,7 @@ theorem cover_roots (cover : CoversUnder σ st a v) (placed : ∀ r ∈ st.roots
         | none => simp [t1, t2] at agree
         | some current =>
           simp only [t1, t2, Bool.and_eq_true] at agree
-          have typed : captureTyped σ ty d.mode a.entry p h = true := agree.1.1.1.1.1.2
+          have typed : captureTyped σ ty d.mode a.entry p h = true := agree.1.1.1.1.2
           have held : q ∈ heldPlaces h := by simpa [capture] using at_
           rw [captured_roots typed q held]
           exact readable
@@ -444,6 +448,7 @@ theorem versionsFollow_same (entry : a'.entry = a.entry) (place : a'.place = a.p
         simp only [placedRootProblems, formal, ordinaryRootProblems, reads p mem, entry]
     simp only [same]
   | some d =>
+    dsimp only
     cases capture : contentIn (evalAll σ v st) d.capture with
     | none => rfl
     | some h =>
