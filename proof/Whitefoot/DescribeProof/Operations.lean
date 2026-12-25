@@ -120,7 +120,9 @@ theorem range_judged (hl : StateLaws σ) {derives : State σ → Obligation → 
         (.cmp .le (st.bindOperand "the lower endpoint" "the lower endpoint's version" lo).2
           ((st.bindOperand "the lower endpoint" "the lower endpoint's version" lo).1.bindOperand
             "the upper endpoint" "the upper endpoint's version" hi).2) ++
-      (match st.lengthAt (match (generalizing := false) parent with | some ref => ⟨.through ref, []⟩ | none => ⟨.root root, path⟩) with
+      (match st.lengthAt (match (generalizing := false) parent with
+          | some ref => ⟨.through ref, []⟩
+          | none => ⟨.root root, path⟩) with
         | some (view, len) =>
           let (view, upper) := view.bindOperand "the upper endpoint" "the upper endpoint's version" hi
           askRel derives view (rLe upper len)
