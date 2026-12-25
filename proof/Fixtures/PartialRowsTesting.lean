@@ -496,6 +496,44 @@ def guardPayload : Lowered :=
 
 def noGuardRead : String := "a guard reads a place that does not exist, holds no value or does not admit it"
 
+/-- An update of a window `w` or `v` whose second argument reads an entry of a
+map. The key's bytes are in `w`, so an update of `w` takes them before the
+argument reads them. The analysis judges the arguments in the state before the
+target is written, where the key's reference is still valid. -/
+def updatesKeySource (target : String) : Lowered :=
+  let bytes : Owned := full [.int 8 false 97, .int 8 false 98]
+  { prog := [
+      { result := some "Status",
+        locals := [("m", "Map<u8>", .own), ("w", "Slots<u8>", .own), ("v", "Slots<u8>", .own),
+          ("k", "Range<u8>", .ref)],
+        syms := [(5, "k")],
+        nodes := [
+          nd [.init "m" (.leaf (lit (.emptyMap 0)))] [1],
+          nd [.init "w" (.leaf (lit bytes)), .init "v" (.leaf (lit bytes))] [2],
+          nd [.formRange "k" (B "w") 0 2] [3],
+          nd [.update (B target) 1 [.own (bare (at_ "m" [.key 5]))] []] [4],
+          nd [.scopeExit [["m", "w", "v", "k"]]] [5],
+          nd [retStatus 0] []] },
+      { params := [("old", "Slots<u8>", .own), ("n", "Option<u8>", .own)], result := some "Slots<u8>",
+        nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }],
+    facts := [(0, .le 0 2), (0, .leLen 2 (B "w"))] }
+
+/-- An update of one field whose second argument reads a word of the field
+beside it, `set x.0 = f(move x.0, x.1.len);`. After the target is taken the
+binding `x` has a part with no value. -/
+def updatesBeside : Lowered :=
+  let window : Owned := full [boxed (u 1)]
+  { prog := [
+      { result := some "Status",
+        locals := [("x", "Shelves", .own)],
+        nodes := [
+          nd [.init "x" (.leaf (lit (.agg false 0 (Parts.ofList [some window, some window]))))] [1],
+          nd [.update (at_ "x" [.field 0]) 1 [.own (bare (at_ "x" [.field 1, .measure Layout.len]))] []] [2],
+          nd [.scopeExit [["x"]]] [3],
+          nd [retStatus 0] []] },
+      { params := [("old", "Slots<Box<u64>>", .own), ("n", "u64", .own)], result := some "Slots<Box<u64>>",
+        nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+
 /-- Each suspect with the reason it is stuck for and the premises that refuse
 it. -/
 def moreSuspects : List (String × Lowered × String × List String) :=
@@ -507,12 +545,14 @@ def moreSuspects : List (String × Lowered × String × List String) :=
    ("a callee that writes a constant", writesConstant, whyWriteUndefined, ["rowsCover"]),
    ("a guard that reads past the window", guardSlot 2, noGuardRead, ["HeadersMatchTheirStatements"]),
    ("a guard that reads another variant's payload", guardPayload, noGuardRead, ["HeadersMatchTheirStatements"]),
-   ("a guard that reads an uninitialized binding", guardLocal false, noGuardRead, ["accepted"])]
+   ("a guard that reads an uninitialized binding", guardLocal false, noGuardRead, ["accepted"]),
+   ("an update that takes the bytes of an argument's key", updatesKeySource "w", noRead, ["RowsAttemptTheirNode"])]
 
 /-- The same programs without the fault. -/
 def moreSound : List (String × Lowered) :=
   [("end take", takes (full [u 1, u 2]) ["x"]), ("no statement within", beginsWithin false),
-   ("two calls down", passesTwice false "Shared"), ("guard's slot", guardSlot 1), ("guard's local", guardLocal true)]
+   ("two calls down", passesTwice false "Shared"), ("guard's slot", guardSlot 1), ("guard's local", guardLocal true),
+   ("an update beside the key's bytes", updatesKeySource "v"), ("an update beside its argument", updatesBeside)]
 
 #eval expectEq "the further faultless programs"
   (moreSound.filterMap fun (n, L) =>
