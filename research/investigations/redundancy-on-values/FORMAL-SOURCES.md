@@ -147,6 +147,13 @@ each with its pair: three `ent5-pos-replacement-length-*`,
   refuses the first one's decimal multiplicities, and
   `prf1-neg-certificate-redundant-by-weighted-bounds` replaces it
   ([C6-COMPARISON](../spec-redesign/C6-COMPARISON.md)).
+- The comparison above reads the draft's cases under the active front end, which
+  refuses a map as a shared object's state, so the walk of the whole ledger
+  judges those conditions. It found two decided (run 51702144971), in
+  `share-pos-map-entry-swapped-one-object` and
+  `shared-read-run-map-selections-one-object`: one insertion into a new key set
+  gives it one key [PRE-1]. Both now read the count through a function that
+  promises nothing of it, and keep their targets.
 
 ## What waits for the switch (#480)
 
