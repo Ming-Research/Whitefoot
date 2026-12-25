@@ -14,10 +14,11 @@ fn turn(root: Node, c: Bool, i: u64, j: u64, k: u64) -> result: unit pure contra
   requires j < root.kids.len;
 } {
   if i != j {
+    let q = &root.kids[j].inner;
     let r = if c {
       give &root;
     } else {
-      give &root.kids[j].inner;
+      give q;
     }
     if k < r^.kids.len {
       set root.kids[i] = keeps(old: move root.kids[i], seen: &names[0_u64..r^.kids[k].inner.bytes.len]);
