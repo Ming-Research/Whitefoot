@@ -10322,7 +10322,7 @@ example {tc : TypeCells Ty} {val : Valuation} {store : Store} {act : ActId}
   releasesMatch_at h hk
 
 example {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
-    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ends : List Root}
+    {fn j : Nat} (hr : R.runs m st f fn j) {store : Store} {evs : List RowEvent} {ends : List String}
     {rel : List (Place × (Owned → List ObjId))} {n : P}
     (hres : R.result m st f = .ok store evs (.scopeExit ends rel n)) {b : Body Ty} {node : Node Ty}
     {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a) :
@@ -10337,7 +10337,7 @@ example : DistinctReleases → OccupiedReleases → ReleaseFixedPerEdge :=
 -- Occupancy holds in the store left by the row, independently of distinctness.
 example (frames : FramesAgree) {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
     {fn j : Nat} (hr : R.runs m st f fn j) (inputs : EdgeInputs R)
-    {store : Store} {evs : List RowEvent} {ends : List Root}
+    {store : Store} {evs : List RowEvent} {ends : List String}
     {rel : List (Place × (Owned → List ObjId))} {n : P}
     (hres : R.result m st f = .ok store evs (.scopeExit ends rel n)) :
     ∀ pw ∈ rel, store.holds pw.1 = true :=

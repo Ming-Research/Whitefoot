@@ -19,7 +19,7 @@ statements it rests on that are hardest to prove, `StepsCommute` and
 `EndIsKept`, at every state of every interleaving; its controls fail them.
 Section 7 tests `SameRespectsSteps` on two pairs of machines that a comparison
 of list orders, or one that leaves an object's walk out, would get wrong, and
-section 8 shows two scripts of which the statement does not hold yet. A
+section 8 shows a script of which the statement does not hold yet. A
 change of the machine that breaks one of them fails the build here.
 
 Each test below is a `Bool` and says in its comment which `Prop` of the
@@ -765,11 +765,10 @@ def walkMachines : Option (Machine Pt × Machine Pt) := do
 
 Under the same inputs, which cover both, two final executions of safe code
 differ here even where the roots of a scope end are compared in any order, so
-`InputsDetermineContexts` does not hold of either script. In the first a
-scope exit names a binding of another strand's activation. In the second a
-guard that tested false reads its words again, by a step that no input
-orders. The guards below state what the machine does now; #779, which proves
-`StepsCommute`, has both to correct. -/
+`InputsDetermineContexts` does not hold of the script: a guard that tested
+false reads its words again, by a step that no input orders. The guards below
+state what the machine does now; #779, which proves `StepsCommute`, has it to
+correct. -/
 
 /-- The machine after `sched` and then, `fuel` times at most, a step of the
 first source that has one. -/
@@ -784,24 +783,6 @@ def part (c : C) (env : Env) (m m' : Option (Machine P)) : Bool :=
   | some m, some m' => [m, m'].all (fun m => isFinal c env m && covers env m && m.ended.isSome) &&
       !agree c env [m, m']
   | _, _ => false
-
-/-- The root ends the scope of a binding of the activation that the started
-context's call runs. -/
-def foreignScopeEnd : Script := ⟨[
-  [ fun _ => .finish (.start (1, 0) [] none (0, 1)),
-    fun _ => .finish (.scopeExit [.binding ([0], 1) "x"] [] (0, 2)),
-    fun _ => .finish (.join (0, 3)),
-    fun _ => .finish (.ret [(statusOwned 0)]) ],
-  [ fun _ => .finish (.call (2, 0) [("x", .owned (u8 1))] [] (1, 1)),
-    fun _ => .finish (.ret []) ],
-  [ fun _ => .finish (.ret []) ]
-]⟩
-
-#guard safe foreignScopeEnd rootReturns.unordered 14
--- The root's exit comes before the call's return, or after it.
-#guard part foreignScopeEnd rootReturns
-  (finishedAfter foreignScopeEnd rootReturns [[], [0], []] 12)
-  (finishedAfter foreignScopeEnd rootReturns [[], [0], [0], []] 12)
 
 /-- The root waits at a statement on `s` until the word `w` it read is 1 or
 the state is 1. The started context claims the word, making it 1, and then

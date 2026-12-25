@@ -197,7 +197,7 @@ def Control.rename (r : Renaming) : Control P → Control P
     .create kind (renameWalk r walk) (value.rename r) (dest.rename r) next
   | .share o dest next => .share (r.obj o) (dest.rename r) next
   | .close handle dest next => .close (handle.rename r) (dest.rename r) next
-  | .scopeExit ends rel next => .scopeExit (ends.map (Root.rename r)) (renameReleases r rel) next
+  | .scopeExit ends rel next => .scopeExit ends (renameReleases r rel) next
   | .atomicBegin target header next => .atomicBegin (r.obj target) (header.rename r) next
   | .atomicEnd next => .atomicEnd next
   | .host fn args waits dest writes next =>

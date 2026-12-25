@@ -1911,7 +1911,7 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (no
   let (rels, ends) := nodeReleases c st0 evs
   match ctl with
   | .scopeExit es rs n =>
-    es == ends.map (Root.binding act) && (releasesMatch c.tc val store act rels rs && evs.getLast?.all Ev.goesOn) &&
+    es == ends && (releasesMatch c.tc val store act rels rs && evs.getLast?.all Ev.goesOn) &&
       next n
   | .call entry args dests resume =>
     let params := fun (f : Nat) => ((prog[f]?).map Body.boundNames).getD []
@@ -4022,7 +4022,9 @@ answer itself holding by `ProvesHolds`. Every creation carries its type's walk
 each guard sees a complete state (`SharedStates`), each step carries the frames' captured symbols
 as `CapturesKept` requires, and the type cells it is judged under are lawful
 (`LawfulCells`). The valuation is given with the
-code, and parts L8 and L9 discharge `CapturesKept` as they do `ProvesHolds`;
+code. Parts L8 and L9 discharge what `CapturesKept` asks of the identities of
+loop heads (`HeadDescriptionSelects`, `HeadIdentitiesKept`); what remains of
+it is listed at `OwnershipPremises.realizes` (`SafetyPremises.lean`);
 part L3 discharges `LawfulCells`. Each is a
 conjunct here, beside the others every statement takes, so that every
 statement about runs has it. That the objects atomic statements hold or have

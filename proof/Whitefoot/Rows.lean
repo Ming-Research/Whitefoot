@@ -1742,7 +1742,7 @@ def edge {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (inf
   | some ((q, ph), passed) =>
     let gone := leavingRootsBy info f fromPos fromPhase q ph established
     let next := mk { fn := f.name, pos := q, phase := ph } passed
-    let ends := (own ++ gone).map (Root.binding act)
+    let ends := own ++ gone
     match ends, first ++ prm.release { fn := f.name, pos := fromPos, phase := fromPhase } act gone with
     | [], [] => .finish (.goto next)
     | _, rel => .finish (.scopeExit ends rel next)
@@ -2054,7 +2054,7 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
     takeHeld ((kept.zip (List.range f.results.length)).map fun (p, i) => (p, prm.copyResult f i))
   let ending : List String := returnScope info f s pt.pos pt.phase (takenAt prm src f.body s pt.pos pt.phase)
   let owed := prm.release pt act ending
-  let leave : Row Q := .finish (.scopeExit (ending.map (Root.binding act)) owed (mk { pt with phase := 4 } []))
+  let leave : Row Q := .finish (.scopeExit ending owed (mk { pt with phase := 4 } []))
   let giveBack : List Held → Row Q := fun hs =>
     match ownedAll hs with
     | some vs => .finish (.ret vs)
@@ -2228,7 +2228,7 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
     | none => .outside "the results of no call"
   | "expr_stmt", 15 =>
     match s.kids.head?.bind fun c => objectOf prm src (.node "expr" [c]) with
-    | some _ => .finish (.scopeExit [tmp.root] [(tmp, prm.handleWalk)] again)
+    | some _ => .finish (.scopeExit ["%result"] [(tmp, prm.handleWalk)] again)
     | none => .outside "a handle no operation of the statement makes"
   | "expr_stmt", _ =>
     match s.kids with
