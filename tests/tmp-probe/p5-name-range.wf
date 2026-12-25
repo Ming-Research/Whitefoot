@@ -12,10 +12,12 @@ fn f(a: &Array<u64, 4>, v: u64, w: u64, c: Bool) -> r: u64 reads(a) {
     set t = need(a: a, w: w);
   }
   if c {
+    set t = 2_u64;
     if v > 3_u64 {
       return 0_u64;
     }
   } else {
+    set t = 3_u64;
     if v > 3_u64 {
       return 1_u64;
     }

@@ -8,10 +8,12 @@ fn f(a: &Array<u64, 4>, c: Bool) -> r: u64 reads(a) {
   let t = 0_u64;
   if c {
     set t = check(a: a);
-    invariant one: a^[0_u64] <= 3_u64;
+    let x = a^[0_u64];
+    invariant one: x <= 3_u64;
   } else {
     set t = check(a: a);
-    invariant one: a^[0_u64] <= 3_u64;
+    let x = a^[0_u64];
+    invariant one: x <= 3_u64;
   }
   let first = a^[0_u64];
   invariant bounded: first <= 3_u64;

@@ -1,4 +1,4 @@
-fn f(x: &Array<u64, 4>, y: &Array<u64, 4>, z: &Array<u64, 4>, i: u64, p: u64, q: u64) -> r: unit reads(x), reads(y), reads(z) contract {
+fn f(x: &Array<u64, 4>, y: &Array<u64, 4>, z: &Array<u64, 4>, i: u64, p: u64, q: u64) -> r: unit pure contract {
   requires i < 4_u64;
   requires forall one(k in 0_u64..4_u64): x^[k] == y^[k];
   requires forall two(k in 0_u64..4_u64): y^[k] == x^[k];

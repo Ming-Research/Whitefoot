@@ -26,6 +26,7 @@ fn verdicts() {
             )
         };
         println!("PROBE {name}\n  ACTIVE {}\n  DRAFT {}", verdict(RuleSet::Active), verdict(RuleSet::Draft));
+        #[allow(clippy::never_loop)]
         for (label, flag) in [("KEYTRIAL", &trial::KEY_CONTENT), ("ALLTRIAL", &trial::ALL_SAME), ("RULETRIAL", &trial::RULE_NAMES)] {
             flag.store(true, Ordering::Relaxed);
             println!("  {label} ACTIVE {}\n  {label} DRAFT {}", verdict(RuleSet::Active), verdict(RuleSet::Draft));
