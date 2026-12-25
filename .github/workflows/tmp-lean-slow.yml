@@ -35,42 +35,22 @@ jobs:
           path: proof/.lake
           key: ${{ steps.start.outputs.key }}
           restore-keys: ${{ steps.start.outputs.restore_keys }}
-      - name: Build the library
-        working-directory: proof
+      - name: Build both sides
         run: |
-          perl ../.github/run-check.pl tmp-lean-build lake build Whitefoot > "$RUNNER_TEMP/build.log" 2>&1 || { tail -n 60 "$RUNNER_TEMP/build.log"; exit 1; }
-          grep -E 'Built .*(Prelude.ReadProof|InputQuestionInventory)|END tmp-lean-build|^error|warning' "$RUNNER_TEMP/build.log"
-      - name: Time the parts of the slowest guard
-        working-directory: proof
+          git worktree add ../base d3c7ec04c5171f0416bfa67805fa8ed8c1edc6fe
+          if [ -d proof/.lake ]; then cp -a proof/.lake ../base/proof/.lake; fi
+          for side in . ../base; do
+            (cd "$side/proof" && perl "$GITHUB_WORKSPACE/.github/run-check.pl" tmp-lean-build lake build Whitefoot > "$RUNNER_TEMP/build.log" 2>&1) || { grep -B5 -A20 error "$RUNNER_TEMP/build.log" | head -n 80; exit 1; }
+            grep 'END tmp-lean-build' "$RUNNER_TEMP/build.log"
+          done
+      - name: Time base against candidate
         run: |
-          mkdir -p Scratch
-          cat > Scratch/Pieces.lean <<'LEAN'
-          import Fixtures.CleanupTransfer
-          open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyCounterexamples
-            Probe.ConcurrencyLemmas Probe.CleanupTransfer
-
-          def timed (name : String) (f : Unit → Nat) : IO Unit := do
-            let a ← IO.monoMsNow
-            let r := f ()
-            IO.println s!"{name}: {r}"
-            let b ← IO.monoMsNow
-            IO.println s!"{name}: {b - a} ms"
-
-          def nat (b : Bool) : Nat := if b then 1 else 0
-
-          #eval do
-            let c := sharesBesideStatement
-            let env := sharedEnds [[2], [0], [1], [0]]
-            timed "facts" fun _ => nat (factsHoldB pathJudges (oneSite readsShared) c env)
-            timed "neverStuck" fun _ => nat (neverStuck c env && neverStuck c env.inOrder)
-            timed "handles" fun _ => nat (handlesHoldB c env)
-            timed "finals" fun _ => ((finalsOf c env).filter (finalFaithfulB env)).length
-            let ms := (finalsOf c env).filter (finalFaithfulB env)
-            timed "inOrderMachines" fun _ => (inOrderMachines c env 40).length
-            for m in ms do
-              timed "rearrangements" fun _ => (rearrangements c env m 40).length
-              timed "reorderingsAt" fun _ => (reorderingsAt c env m 40).length
-              timed "piecesAt" fun _ => nat (piecesAt c env m 40)
-              timed "simulationAt" fun _ => nat (simulationAt c env m 40)
-          LEAN
-          lake lean Scratch/Pieces.lean 2>&1 | grep -E '(error| ms$|^[A-Za-z ]+: [0-9]+$)'
+          grep -m1 'model name' /proc/cpuinfo
+          for round in warm-up 1 2 3; do
+            for m in Fixtures/CleanupTransfer Fixtures/CleanupCutByOrder Fixtures/DrainedStepsMore Fixtures/OverlapCaseTrees Fixtures/ConcurrencyLemmas Whitefoot/Prelude/ReadProof Whitefoot/TypeProof/InputQuestionInventory; do
+              for side in ../base .; do
+                (cd "$side/proof" && /usr/bin/time -o "$RUNNER_TEMP/t" -f "wall %es rss %MkB" lake lean "$m.lean" > "$RUNNER_TEMP/p.log" 2>&1) || { echo "exit $?"; grep -A8 error "$RUNNER_TEMP/p.log" | head -n 20; }
+                echo "round $round $side $m $(tail -n 1 "$RUNNER_TEMP/t")"
+              done
+            done
+          done
