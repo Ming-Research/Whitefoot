@@ -391,45 +391,46 @@ fn relay(cells: &Array<u64, 4>, limit: u64) -> result: unit writes(cells) {
     assert!(field(&text, "mechanical_fix").contains("add an invariant"), "{text}");
 }
 
-/// [STATE-4, DIAG-5] The repair that states the length of a slice a join chose
-/// is offered where one relation is enough: one slice passed for two
-/// parameters has one length, and two slices have two, which no one
-/// invariant states.
+/// [DER-1, STATE-4] The premises of a range requirement over slices joins
+/// chose are tried, and each case of a join's choice gives its slice's
+/// length, so no invariant need state one: for one slice passed twice, for
+/// two slices and for a slice two joins chose. A longer slice in one arm, or
+/// elements one arm leaves unbounded, still reject.
 #[test]
-fn a_joined_length_is_stated_only_where_one_relation_is_enough() {
-    let program = |stated: &str, call: &str| {
+fn a_range_requirement_reads_the_lengths_joins_chose() {
+    let program = |known: &str, second: &str, again: &str, call: &str| {
         format!(
-            "fn need(a: &[u64], b: &[u64]) -> result: unit pure contract {{
+            "fn close(a: &[u64], b: &[u64]) -> result: unit pure contract {{
   requires forall near(i in 0_u64..a^.len, j in 0_u64..b^.len): a^[i] < b^[j] + 4_u64;
 }} {{
   return unit;
 }}
 
-fn relay(v: &[u64], given: Bool) -> result: unit pure contract {{
-  requires v^.len == 4_u64;
-  requires forall low(k in 0_u64..4_u64): v^[k] < 4_u64;
+fn probe(v: &[u64], given: Bool, more: Bool) -> result: unit pure contract {{
+  requires v^.len == 5_u64;
+  requires forall low(k in 0_u64..{known}): v^[k] < 4_u64;
 }} {{
   let part = &v^[0_u64..2_u64];
   let other = &v^[2_u64..4_u64];
   if given {{
-    set part = &v^[2_u64..4_u64];
+    set part = &v^[{second}];
     set other = &v^[0_u64..2_u64];
   }}
-{stated}  {call};
+{again}  {call};
   return unit;
 }}
 "
         )
     };
-    let text = refused(&program("", "need(a: part, b: part)"));
-    let fix = field(&text, "mechanical_fix");
-    assert!(fix.starts_with("state `part^.len == 2_u64` in a local `invariant` before `need(a: part, b: part)`"), "{text}");
-    let applied = program("  invariant two: part^.len == 2_u64;\n", "need(a: part, b: part)");
-    if let Err(failure) = judge(&format!("{applied}{MAIN}"), RuleSet::Draft) {
-        panic!("the repair carried out is accepted: {failure}");
-    }
-    let text = refused(&program("", "need(a: part, b: other)"));
-    assert!(!field(&text, "mechanical_fix").contains("in a local `invariant`"), "{text}");
+    let again = "  if more {\n    set part = &v^[1_u64..3_u64];\n  }\n";
+    let (once, both) = ("close(a: part, b: part)", "close(a: part, b: other)");
+    assert_verdicts(&[
+        ("one slice passed twice", program("4_u64", "2_u64..4_u64", "", once), true),
+        ("two slices", program("4_u64", "2_u64..4_u64", "", both), true),
+        ("a slice two joins chose", program("4_u64", "2_u64..4_u64", again, both), true),
+        ("a longer slice in one arm", program("4_u64", "2_u64..5_u64", "", both), false),
+        ("elements of one arm unbounded", program("3_u64", "2_u64..4_u64", "", once), false),
+    ]);
 }
 
 /// [STATE-5, OWN-7, REF-4] At a loop's header each subscript the loop writes

@@ -11,9 +11,8 @@
 //! formed, not from the places it names at a point, so it is known of a cursor
 //! a loop rebinds through itself before the loop's places are.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-use super::super::number::Num;
 use super::graph::Def;
 use super::types::{Named, Types};
 use super::values::{Node, Step, ValueId};
@@ -60,58 +59,6 @@ impl State<'_> {
             return Ok(None);
         };
         self.extent(naming, point)
-    }
-
-    /// The one constant length of the ranges the value `reference` may name
-    /// after a join, each formed at constant ends [REF-4]; `None` where the
-    /// value comes from no join, a range has another length or another end,
-    /// or a reference is formed otherwise.
-    pub(crate) fn joined_range_length(&mut self, reference: IrValueId) -> Result<Option<Num>, StateFailure> {
-        let form = self.form;
-        let joined = self.reference_class(reference)?;
-        let Node::Select { arms, .. } = self.values.node(joined) else {
-            return Ok(None);
-        };
-        let (mut open, mut seen) = (arms.clone(), HashSet::new());
-        let mut length = None;
-        while let Some(class) = open.pop() {
-            if !seen.insert(class) {
-                continue;
-            }
-            let copied = match self.values.node(class) {
-                Node::Select { arms, .. } => {
-                    open.extend(arms);
-                    continue;
-                }
-                Node::Opaque(copied) => *copied,
-                _ => return Ok(None),
-            };
-            let Some(Def::Instruction { block, index }) = self.graph.defs.get(copied.index()).copied().flatten() else {
-                return Ok(None);
-            };
-            let IrInstruction::Analysis(IrAnalysisInstruction::Borrow { place, .. }) = &form.blocks[block].instructions[index]
-            else {
-                let named = self.reference_class(copied)?;
-                if named == class {
-                    return Ok(None);
-                }
-                open.push(named);
-                continue;
-            };
-            let Some(IrStep::Range { start, end }) = form.analysis.places[place.index()].steps.last() else {
-                return Ok(None);
-            };
-            let (start, end) = (self.class(*start)?, self.class(*end)?);
-            let (Some(start), Some(end)) = (self.integer(start), self.integer(end)) else {
-                return Ok(None);
-            };
-            let found = end.minus(&start);
-            if length.as_ref().is_some_and(|length| *length != found) {
-                return Ok(None);
-            }
-            length = Some(found);
-        }
-        Ok(length)
     }
 
     /// [`Self::reference_measure`] of the reference a place's first `keep`

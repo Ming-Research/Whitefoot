@@ -19,10 +19,10 @@ use std::collections::{HashMap, HashSet};
 use super::Walk;
 use super::super::derive::Outcome;
 use super::super::derive::instances::Ceiling;
-use super::derivation::{Derivation, Judged};
+use super::derivation::Judged;
 use super::obligations::{Formed, RecordKind};
 use super::range_text::{self, symbols};
-use super::{Claim, Goal};
+use super::Claim;
 use super::contracts::{Binder, Contract, read_reads};
 use crate::NodePath;
 use crate::diagnostic_repairs::{DESCRIBED_CLOSE, DESCRIBED_OPEN, described, sources as words};
@@ -34,11 +34,11 @@ use crate::semantic::check::floats::float_value_spelling;
 use crate::semantic::entailment::integer_value;
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
-    Atom, CompareAtom, CompareOp, DomainAtom, DomainSide, Linear, Read, Relation, Root, Step as ReadStep, Sum,
-    Version, Written, compare,
+    Atom, CompareAtom, CompareOp, DomainAtom, DomainSide, Linear, Read, Relation, Root, Step as ReadStep,
+    Version,
 };
 use crate::semantic::kernel::state::constants::ConstantStep;
-use crate::semantic::kernel::state::facts::{ClauseRoots, Fact};
+use crate::semantic::kernel::state::facts::ClauseRoots;
 use crate::semantic::kernel::state::type_parts::PARTS;
 use crate::semantic::kernel::state::values::{Condition, Node, ValueId};
 use crate::semantic::kernel::state::{
@@ -499,82 +499,6 @@ fn range_routes(
         routes.push(words::change_what_reaches(construct, obligation));
     }
     Ok(routes)
-}
-
-/// The repair of an unproved range requirement of a call whose range ends at
-/// the length of an argument a join chose among ranges of one constant
-/// length: the one relation that states that length before the call, where
-/// the derivation proves it and the requirement follows from it. The premises
-/// of a range fact are compared by the theory step alone [DER-1], which reads
-/// a stated length and does not go through a join's arms for one.
-pub(crate) fn joined_lengths(
-    walk: &mut Walk<'_>,
-    state: &mut State<'_>,
-    derivation: &mut dyn Derivation,
-    point: Point,
-    formed: &Formed,
-) -> Result<Option<String>, StateFailure> {
-    let Claim::Clause { clause, roots, .. } = &formed.goal.claim else {
-        return Ok(None);
-    };
-    let Some((contract, call, written)) = called_clause(walk, state, formed) else {
-        return Ok(None);
-    };
-    let Some(passed) = range_text::arguments(&written) else {
-        return Ok(None);
-    };
-    let mut ends = Vec::new();
-    for (read, _) in clause.binders.iter().flat_map(|(low, high)| low.terms.iter().chain(&high.terms)) {
-        if !ends.contains(&read) {
-            ends.push(read);
-        }
-    }
-    let mut stated: Option<(String, Fact)> = None;
-    for read in ends {
-        let (Root::Parameter(position), [ReadStep::Referent, ReadStep::Measure(CheckedMeasure::Length)]) =
-            (&read.root, read.steps.as_slice())
-        else {
-            continue;
-        };
-        let position = *position as usize;
-        let (Some((_, argument)), Some(actual)) = (passed.get(position), call.arguments.get(position)) else {
-            continue;
-        };
-        // An invariant names the length only of a variable.
-        if !argument.chars().all(|letter| letter == '_' || letter.is_ascii_alphanumeric()) {
-            continue;
-        }
-        let Some(length) = state.joined_range_length(actual.value)? else {
-            continue;
-        };
-        let Some((_, _, root)) = roots.iter().find(|(root, version, _)| *root == read.root && *version == read.version) else {
-            continue;
-        };
-        let Some(value) = state.read_root(*root, &read.steps, &[])? else {
-            continue;
-        };
-        let relation = compare(&Sum::term(value), Written::Equal, &Sum::constant(length.clone()));
-        let length_goal = Goal::relation(relation.clone());
-        if derivation.judge(state, point, &length_goal)?.is_none_or(|judged| judged.outcome != Outcome::Proved) {
-            continue;
-        }
-        let text = format!("{argument}^.len == {}", literal(Some(IntegerType::U64), &length));
-        match &stated {
-            // One slice passed for two parameters has one length to state.
-            Some((earlier, _)) if *earlier == text => {}
-            // An invariant states one relation, and two lengths take two.
-            Some(_) => return Ok(None),
-            None => stated = Some((text, Fact::Relation(relation))),
-        }
-    }
-    let Some((text, fact)) = stated else {
-        return Ok(None);
-    };
-    let mut goal = formed.goal.clone();
-    goal.assuming.push(fact);
-    let serves = derivation.judge(state, point, &goal)?.is_some_and(|judged| judged.outcome == Outcome::Proved);
-    let requirement = range_text::at_call(&contract.spelling, &contract.names, &passed).0;
-    Ok(serves.then(|| words::state_joined_length(&text, &written, &requirement)))
 }
 
 /// Whether `name` is a parameter whose value, a reference's referent, is at

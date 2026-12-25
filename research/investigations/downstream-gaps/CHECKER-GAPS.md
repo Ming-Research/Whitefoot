@@ -13,7 +13,7 @@ of main at that day (runs 51557220581 and 51559333361).
 | 1. A join's change that names a part an earlier join chose | the change is not recorded where a range fact reads through it; REL-6 | accepted, STATE-4 | `state4-*-a-change-by-a-part-an-earlier-join-chose*` |
 | 2. A step with a run-time multiplicity in `apart` | RANGE-4 | the certificate holds and the loop is permitted, PAR-3 and PRF-1 changed | `driver/draft_rules/tests/permissions.rs` |
 | 3. An element of a slice that partly overlaps a written one | its fact is lost | unchanged: the draft stays; a read from the array keeps the fact | `own7-*-an-element-past-a-written-slice-*` |
-| 4. The length of a slice a join chose | no bound; the repair proposed a loop that rewrites the elements | the draft stays; the repair proposes the invariant that states the length, where that is enough | `state4-*-a-*joined-slice*`, a pinned repair pair |
+| 4. The length of a slice a join chose | no bound; a range requirement of the slice needed an invariant that states the length | the join still gives no bound (STATE-4 unchanged); the DER-1 that main has since PR 1362 tries the requirement's premises, so the program is accepted without the invariant | `der1-*-a-range-requirement-of-a-slice-a-join-chose*` |
 | 5. A call through a rebound reference | every place the variable ever names is written | the places it may name at the call | `kernel_permission/rebound.rs` |
 | 6. A frozen map with shared handles in its entries | accepted, which was unsound | SHARE-1 | `share1-*-frozen-*map*` |
 | 7. The length of a slice beside a write of its elements | the pair overlaps | the length is a value of the reference (MSR-1, REF-4); a window's length still overlaps a call that may shorten it | `kernel_permission/run_lengths.rs` |
@@ -89,9 +89,9 @@ answers and permissions each, and over Firn, Halo and Snowghost at the pins of
 
 Before, each of these met an access whose place the checker did not know.
 
-Under the draft's rules, main at `5141c8370` and this change merged with it were
+Under the draft's rules, main at `d044fed1f` and this change merged with it were
 compared over every case of the corpus and of `tests/conformance/next/cases` that
-main has (run 51649796193). Two cases took over 90 s in this instrument on both
+main has (run 51741932317). Two cases took over 90 s in this instrument on both
 sides and were not compared: `rel6-neg-instances-of-two-rounds-past-the-ceiling`
 and `rel6-pos-instances-of-two-rounds-at-the-ceiling`; the ledger's check holds
 their verdicts.

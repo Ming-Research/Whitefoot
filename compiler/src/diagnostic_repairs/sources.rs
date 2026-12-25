@@ -119,13 +119,6 @@ pub(crate) fn add_range_loop(construct: &str, clause: &str) -> String {
     )
 }
 
-/// An unproved range clause whose range ends at a length a join gives no
-/// bound for, where the relation `stated` gives that length and with it the
-/// clause.
-pub(crate) fn state_joined_length(stated: &str, construct: &str, clause: &str) -> String {
-    format!("state `{stated}` in a local `invariant` before `{construct}`, which gives `{clause}` its range")
-}
-
 /// A goal over a ceiling of the derivation [DER-2]: the computation that
 /// reaches the construct moves into a function of its own, whose `ensures`
 /// hands over only what the goal reads, so that fewer facts reach it.
