@@ -14,8 +14,8 @@ types gives a result that fits its Result type (`result_fits`).
 constant-capacity array and on any type that holds one: both go into the
 parts, but a fit reads the array's capacity from its value and does not
 compare it with the capacity its type writes. For the other struct and enum
-operands agreement is not proved. These rows give a `Bool` whatever their operands are, so their result
-fits with no premise on the operands.
+operands agreement is not proved. These rows give a `Bool` whatever their
+operands are, so their result fits with no premise on the operands.
 -/
 
 namespace Kernel

@@ -203,8 +203,8 @@ theorem typed_at {pt : SourcePt} {fn j : Nat} {c : Ctx String} {a : AState Strin
   obtain ⟨p, q⟩ := e
   have is : q = (fn, j) := is
   subst is
-  obtain rfl : p = pt := eq_of_beq same
   have one : typedAt act kw p fn j = true := one
+  obtain rfl : p = pt := eq_of_beq same
   unfold typedAt at one
   rw [nodeAtIns_eq ins_eq] at one
   dsimp only at one
