@@ -1093,6 +1093,8 @@ import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Taken
 import Whitefoot.DescribeProof.Forms.Stores
 import Whitefoot.DescribeProof.Forms.Acts
+import Whitefoot.DescribeProof.Forms.Held
+import Whitefoot.DescribeProof.Forms.Edges
 import Whitefoot.TypeProof.PreludeSignatures
 
 /-!

@@ -160,7 +160,7 @@ theorem does_walk {α : Type} {W : (α → Row P) → Row P} {k : α → Row P} 
   | stops why =>
     have walk : ∀ k acc, execRow r (W k) t acc = .stuck why := walk
     rw [walk]
-    refine ⟨fun _ _ _ eq => by cases eq, fun why' eq => ?_⟩
+    refine ⟨fun _ _ _ eq => (by cases eq), fun why' eq => ?_⟩
     cases eq
     exact stop why rfl
 
