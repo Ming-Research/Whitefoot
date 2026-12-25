@@ -308,11 +308,11 @@ fn what_a_member_runs_rests_on_no_local_invariant_the_call_before_proves() {
 }
 
 /// [PAR-1] a local invariant runs nothing, so neither the call's result nor a
-/// subscript in its relation is an access or an obligation of the member.
+/// length in its relation is an access of the member that blocks it.
 #[test]
 fn a_local_invariant_alone_blocks_nothing_whatever_it_reads() {
     let mut wrong = Vec::new();
-    for relation in ["one < 10_u64", "one == x", "cells^[x] <= cells^[x]"] {
+    for relation in ["one < 10_u64", "one == x", "x < cells^.len"] {
         for body in [
             format!("  let one = below(value: x);\n  if g {{\n    invariant said: {relation};\n    set d^ = 2_u64;\n  }}\n"),
             format!("  let one = below(value: x);\n  if g {{\n    for (k in 0_u64..4_u64) {{\n      invariant said: {relation};\n      set d^ = k;\n    }}\n  }}\n"),
@@ -330,12 +330,13 @@ fn a_local_invariant_alone_blocks_nothing_whatever_it_reads() {
 /// call before derives blocks nothing by itself.
 #[test]
 fn a_certificate_step_the_call_before_proves_blocks_nothing() {
-    let source = "fn settle(low: u64, high: u64) -> result: unit pure contract {
-  ensures low <= high;
+    let source = "fn settle(low: u64, high: u64) -> result: u64 pure contract {
+  ensures result == low;
+  ensures result <= high;
 } {
   loop @spin {
     if low <= high {
-      return unit;
+      return low;
     }
   }
 }
@@ -347,7 +348,7 @@ fn alone(d: &u64, low: u64, high: u64, scale: u64, g: Bool) -> result: unit writ
 } {
   let bottom = scale * low;
   let top = scale * high;
-  settle(low: low, high: high);
+  let one = settle(low: low, high: high);
   if g {
     invariant ordered: bottom <= top {
       use scale times (low <= high);
@@ -357,15 +358,16 @@ fn alone(d: &u64, low: u64, high: u64, scale: u64, g: Bool) -> result: unit writ
   return unit;
 }
 ";
-    let (found, shown) = granted(source, [("settle", "if g")]);
+    let (found, shown) = granted(source, [("let one", "if g")]);
     assert_eq!(found, [true], "{shown}");
 }
 
 /// [PAR-1, OWN-7] the relation of a local invariant the call before proves
-/// tells no two accesses apart.
+/// tells no two accesses apart. The call comes after the first member's write,
+/// so that member establishes nothing of `y` where it writes.
 #[test]
 fn a_local_invariant_the_call_before_proves_separates_no_two_statements() {
-    let body = "  if f {\n    let a = above(value: y);\n    set cells^[0_u64] = 1_u64;\n  } else {\n    let b = above(value: y);\n  }\n  if g {\n    invariant large: 0_u64 < y;\n    set cells^[y] = 2_u64;\n  }\n";
+    let body = "  if f {\n    set cells^[0_u64] = 1_u64;\n    let a = above(value: y);\n  } else {\n    let b = above(value: y);\n  }\n  if g {\n    invariant large: 0_u64 < y;\n    set cells^[y] = 2_u64;\n  }\n";
     for (required, expected) in [("  requires y < cells^.len;\n", false), ("  requires y < cells^.len;\n  requires 0_u64 < y;\n", true)] {
         let (found, shown) = granted(&alone(required, body), [("if f", "if g")]);
         assert_eq!(found, [expected], "{shown}");

@@ -130,7 +130,8 @@ fn make(few: &Array<u64, 2>, many: &Array<u64, 5>) -> result: unit writes(few), 
     ]);
 }
 
-/// [PAR-3] a range with no two distinct values owes no pair of accesses.
+/// [PAR-3, DER-1] a range with no two distinct values owes no pair of
+/// accesses, and an obligation whose facts are contradictory is proved.
 #[test]
 fn a_certificate_over_one_iteration_holds() {
     let source = |last: &str| {
@@ -150,6 +151,33 @@ fn a_certificate_over_one_iteration_holds() {
     each(&[
         ("one iteration", source("1_u64"), None),
         ("two iterations", source("2_u64"), Some("k in 0_u64..2_u64,")),
+    ]);
+}
+
+/// [PAR-3, PAR-1] two accesses are disjoint when they are proved so whenever
+/// both are made, under the conditions of the branches each iteration takes:
+/// no two distinct iterations both write under `k == 1`.
+#[test]
+fn a_write_only_one_iteration_makes_is_apart() {
+    let source = |tested: &str| {
+        format!(
+            "fn probe(out: &Array<u64, 4>) -> result: unit writes(out) {{
+  for (
+    k in 0_u64..4_u64,
+    {APART}
+  ) {{
+    if {tested} {{
+      set out^[0_u64] = k;
+    }}
+  }}
+  return unit;
+}}
+"
+        )
+    };
+    each(&[
+        ("one iteration writes", source("k == 1_u64"), None),
+        ("two iterations write", source("k <= 1_u64"), Some("k in 0_u64..4_u64,")),
     ]);
 }
 

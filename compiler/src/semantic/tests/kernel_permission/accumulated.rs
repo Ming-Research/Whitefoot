@@ -6,7 +6,7 @@
 //! cell, as their old value". A loop refused here gives, overlapped, a result
 //! it cannot give in order.
 
-use super::{concrete, kind, only_loop, report};
+use super::{MAIN, concrete_of, function, judged, kind, report};
 
 /// `look` reads its referent and gives it back.
 const LOOK: &str = "fn look(value: &u64) -> result: u64 reads(value) {
@@ -29,14 +29,26 @@ fn updates(name: &str, body: &str) -> String {
     )
 }
 
-/// Checks the verdict of the loop of each of `cases` against `expected`.
+/// Checks the verdict of the outermost loop of each of `cases`, the first the
+/// report lists, against `expected`.
 fn each(cases: &[(&str, &str)], expected: bool) {
     let source = cases.iter().map(|(name, body)| updates(name, body)).collect::<Vec<_>>().join("\n");
-    let functions = concrete(&format!("{LOOK}{source}"));
+    let (outcome, groups) = judged(&format!("{LOOK}{source}{MAIN}"));
+    assert_eq!(outcome, "accepted", "the fixture is accepted");
+    let active = groups.iter().filter_map(|group| group.old.as_ref()).flatten().cloned().collect::<Vec<_>>();
+    let active = |name: &str| {
+        let of = active.iter().filter(|old| old.key.function == name && old.key.role == "PAR-2");
+        of.map(|old| format!("{} {}", old.granted, old.denial)).collect::<Vec<_>>()
+    };
+    let functions = concrete_of(groups);
     let wrong = cases
         .iter()
-        .filter(|(name, _)| (kind(&only_loop(&functions, name).verdict) == "granted") != expected)
-        .map(|(name, _)| format!("{name}: {}", report(&functions, name)))
+        .filter(|(name, _)| (kind(&function(&functions, name).1.loops[0].verdict) == "granted") != expected)
+        .map(|(name, _)| {
+            let shown = report(&functions, name);
+            let loops = shown.lines().filter(|line| line.starts_with("PAR-2")).collect::<Vec<_>>().join("\n");
+            format!("{name}: {loops}\nthe active checker's loops: {:?}", active(name))
+        })
         .collect::<Vec<_>>();
     assert!(wrong.is_empty(), "granted should be {expected}:\n{}", wrong.join("\n\n"));
 }
