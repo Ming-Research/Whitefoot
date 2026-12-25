@@ -1079,11 +1079,12 @@ fn sums_passed_in_turn(k: usize) -> (String, usize) {
 /// doubles.
 #[test]
 fn sums_a_chain_of_branches_passes_in_turn_grow_the_work_at_most_five_fold_when_they_double() {
-    grows_at_most_five_fold_over("sums-passed-in-turn", sums_passed_in_turn, PART_LENGTHS);
-    let computed = PART_LENGTHS.map(|k| terms_computed(&sums_passed_in_turn(k).0));
+    let lengths = [4, 8, 16];
+    grows_at_most_five_fold_over("sums-passed-in-turn", sums_passed_in_turn, lengths);
+    let computed = lengths.map(|k| terms_computed(&sums_passed_in_turn(k).0));
     assert!(
         computed[0] > 0 && computed.windows(2).all(|pair| pair[1] <= 5 * pair[0]),
-        "terms computed at {PART_LENGTHS:?} sums: {computed:?}"
+        "terms computed at {lengths:?} sums: {computed:?}"
     );
 }
 
