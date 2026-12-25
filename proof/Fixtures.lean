@@ -39,6 +39,7 @@ import Fixtures.SecondCaseAnswers
 import Fixtures.SecondCaseOwnership
 import Fixtures.RootPlaces
 import Fixtures.FirstCaseCorners
+import Fixtures.FirstCaseCalls
 import Fixtures.LeavingAtomic
 import Fixtures.LeavingAtomicTesting
 import Fixtures.SpawnResultRelease
@@ -65,6 +66,8 @@ import Fixtures.SyntaxStatementChecks
 import Fixtures.TablesChecks
 import Fixtures.RenderLexChecks
 import Fixtures.Rows
+import Fixtures.RowReleases
+import Fixtures.RowScopesTesting
 import Fixtures.RowsRealized
 import Fixtures.Invariants
 import Fixtures.CarriedLimit
@@ -85,6 +88,10 @@ import Fixtures.DerivationOrderTesting
 import Fixtures.Select
 import Fixtures.GraphReader
 import Fixtures.MissingStepsTesting
+import Fixtures.OwnedFieldsTesting
+import Fixtures.PageSelectors
+import Fixtures.PageStepsTesting
+import Fixtures.SharedNamesTesting
 import Fixtures.UnboundHandlesTesting
 import Fixtures.Modules
 import Fixtures.ModuleStatements
@@ -146,13 +153,7 @@ import Fixtures.OwnershipStrands
 import Fixtures.OwnershipAtomic
 import Fixtures.OwnershipAtomicTesting
 import Fixtures.RowsAgainstRealization
-import Fixtures.OwnershipAtomicRealizesWalk
-import Fixtures.OwnershipAtomicRealizesWalk1
-import Fixtures.OwnershipAtomicRealizesWalk2
-import Fixtures.OwnershipAtomicRealizesWalk3
-import Fixtures.OwnershipAtomicRealizesWalk4
-import Fixtures.OwnershipAtomicRealizesWalk5
-import Fixtures.OwnershipAtomicRealizesWalk6
+import Fixtures.SecondCaseRows
 import Fixtures.OwnershipAtomicRealizes
 import Fixtures.ScopeExitResearch
 import Fixtures.OpenBinderDeadPredecessor
@@ -167,6 +168,7 @@ import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
 import Fixtures.ConcurrencyLemmas
 import Fixtures.CleanupTransfer
+import Fixtures.HandlePremises
 import Fixtures.DrainedSteps
 import Fixtures.DrainedStepsMore
 import Fixtures.CleanupMachines
@@ -180,6 +182,8 @@ import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
 import Fixtures.ReturnedOperations
 import Fixtures.SharedInputs
+import Fixtures.EmptyLoopOrder
+import Fixtures.EmptyLoopPlaces
 import Fixtures.PremiseForms
 import Fixtures.MemberSteps
 import Fixtures.ReplayQueues

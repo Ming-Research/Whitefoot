@@ -100,14 +100,20 @@ pub(crate) const RECORDS: &[(&str, &str)] = &[
 /// active specification, each as `lib/std` writes it and as the draft does.
 /// The first two are effect rows in the draft's order of entries [EFF-1]. In
 /// the third, `release_map_reserve` takes the map itself, which is an ordinary
-/// value in the draft [SHARE-1, PRE-2]. The switch to the draft (#480) writes
-/// them in `lib/std` and removes this table.
-const DRAFT_PARTS: [(&str, &str); 3] = [
+/// value in the draft [SHARE-1, PRE-2]. In the fourth, a cancellation state is
+/// `nocopy`: it settles once in the draft, so a program must hold no copy of
+/// one to make a state of its own from [SHARE-2, TYPE-12, PRE-2]. The switch
+/// to the draft (#480) writes them in `lib/std` and removes this table.
+const DRAFT_PARTS: [(&str, &str); 4] = [
     ("reads(cancel), reads(source)", "reads(source), reads(cancel)"),
     ("reads(cancel), reads(address)", "reads(address), reads(cancel)"),
     (
         "(map: &Shared<ConcurrentHashMap<V>>, meter: &MemoryMeter)",
         "(map: &ConcurrentHashMap<V>, meter: &MemoryMeter)",
+    ),
+    (
+        "public opaque struct CancelState {",
+        "public opaque nocopy struct CancelState {",
     ),
 ];
 

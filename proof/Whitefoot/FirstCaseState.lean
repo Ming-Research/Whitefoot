@@ -344,7 +344,7 @@ def firstCaseBindings (prm : RowParams) (src : Source) (f : SourceFn) : List (St
           match firstCaseAtomTy env lo with
           | some t =>
             (bindsIn s 0).map (fun x => (binderName x (pos ++ [0]), t)) ++
-              [(binderName "%lower" pos, t), (binderName "%upper" pos, t)] ++ acc
+              [(hiddenName "lower" pos, t), (hiddenName "upper" pos, t)] ++ acc
           | none => acc
         | _ => acc
       else if s.prod == "atomic_stmt" then

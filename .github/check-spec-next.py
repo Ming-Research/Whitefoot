@@ -43,6 +43,7 @@ LIBRARY = Path("lib/std")
 DRAFT_RECORD_LINES = (
     ("process", "release_map_reserve<V: drop>(map: &Shared<ConcurrentHashMap<V>>,",
      "release_map_reserve<V: drop>(map: &ConcurrentHashMap<V>,"),
+    ("time", "public opaque struct CancelState {", "public opaque nocopy struct CancelState {"),
 )
 
 CORE_HEADINGS = [
@@ -93,7 +94,7 @@ REJECTION = re.compile(r"^Rejection: (?:none|\[([^\]]+)\] at .+, payload .+)\.$"
 PROPERTY_HEADER = [
     "Type form", "Parts", "Copy", "Drop", "`==`", "Placement", "Storage",
     "Subscript (slot map injective; contiguous)", "Measures", "Release does work",
-    "Changes by itself", "Shared access (shared handle; one-word cell; host handle)", "Layout ceiling",
+    "Changes by itself", "Settles once", "Shared access (shared handle; one-word cell; host handle)", "Layout ceiling",
     "Reference origin",
 ]
 VALUES_HEADER = ["Column", "Value", "Meaning"]
@@ -106,7 +107,7 @@ OPAQUE_FIELDS = re.compile(r"^[ \t]*(?:public[ \t]+)?opaque[ \t]+(?:(?:nocopy|no
 MARKER = re.compile(r"^`std::([a-z_]+)`, the record `([a-z_]+)/module\.wfm`:$")
 DECLARATION = re.compile(r"^(?:public )?(?:(?:opaque|nocopy|nodrop) )*(?:struct|enum|fn) ([A-Za-z_][A-Za-z_0-9]*)")
 OPAQUE = re.compile(r"^(?:public )?opaque (?:(?:nocopy|nodrop) )*struct ([A-Za-z_][A-Za-z_0-9]*)")
-CHANGES_TABLE = "| Opaque struct | Changes by itself |"
+HOST_CELLS_TABLE = "| Opaque struct | Changes by itself | Settles once |"
 # The opening of a grammar fence, whose info string the grammar generator reads
 # (compiler/src/syntax/grammar/generator/ebnf.rs).
 GRAMMAR_FENCE = "```wf-ebnf"
@@ -1156,9 +1157,9 @@ def host_errors(root, core, appendix):
                 declared.setdefault(DECLARATION.match(line)[1], module)
             if OPAQUE.match(line):
                 opaque.add(OPAQUE.match(line)[1])
-        tables = [index for index in range(at, stop) if section[index] == CHANGES_TABLE]
+        tables = [index for index in range(at, stop) if section[index] == HOST_CELLS_TABLE]
         if len(tables) != 1:
-            errors.append(f"{where(at)}: std::{module} has {len(tables)} tables '{CHANGES_TABLE}'; it needs one")
+            errors.append(f"{where(at)}: std::{module} has {len(tables)} tables '{HOST_CELLS_TABLE}'; it needs one")
             continue
         rows, seen = section[tables[0] + 2:], set()
         for offset, row in enumerate(rows):
@@ -1167,8 +1168,8 @@ def host_errors(root, core, appendix):
             cells = [cell.strip() for cell in row.strip("|").split("|")]
             name = re.fullmatch(r"`([A-Za-z_][A-Za-z_0-9]*)`", cells[0])
             label = where(tables[0] + 2 + offset)
-            if len(cells) != 2 or not name or cells[1] not in ("yes", "no"):
-                errors.append(f"{label}: malformed row '{row}'; write | `Name` | yes | or | `Name` | no |")
+            if len(cells) != 3 or not name or not {cells[1], cells[2]} <= {"yes", "no"}:
+                errors.append(f"{label}: malformed row '{row}'; write | `Name` | yes | no |, each cell yes or no")
             elif name[1] not in opaque:
                 errors.append(f"{label}: row `{name[1]}` names no opaque struct of std::{module}'s record")
             elif name[1] in seen:
@@ -1378,8 +1379,8 @@ FIXTURE_VALUES = [
     (PROPERTY_HEADER[7], "none"), (PROPERTY_HEADER[7], "offset"), (PROPERTY_HEADER[7], "injective"),
     ("Measures", "none"), ("Measures", "len exact"), ("Release does work", "no"),
     ("Release does work", "parts"), ("Changes by itself", "no"), ("Changes by itself", "yes"),
-    ("Changes by itself", "by host table"),
-    (PROPERTY_HEADER[11], "none"), (PROPERTY_HEADER[11], "host handle"),
+    ("Changes by itself", "by host table"), ("Settles once", "no"), ("Settles once", "by host table"),
+    (PROPERTY_HEADER[12], "none"), (PROPERTY_HEADER[12], "host handle"),
     ("Layout ceiling", "(N, N)"), ("Reference origin", "none"),
 ]
 # A meaning may name a type, as the value `elements owned` does here.
@@ -1387,13 +1388,13 @@ MEANINGS = {("Parts", "elements owned"): "Each index step selects an element, as
 VALUE_LINES = [table_line([column, f"`{value}`", MEANINGS.get((column, value), "its meaning")])
                for column, value in FIXTURE_VALUES]
 THING_N = ["`Thing<T, N>`", "elements owned", "by parts", "by parts", "by parts", "any", "inline",
-           "offset; injective", "len exact", "parts", "no", "none", "(8, 8)", "none"]
+           "offset; injective", "len exact", "parts", "no", "no", "none", "(8, 8)", "none"]
 THING = ["`Thing<T>`", "elements owned", "by parts", "by parts", "no", "cell content", "inline",
-         "offset; injective", "len exact", "parts", "no", "none", "(16, 8)", "none"]
+         "offset; injective", "len exact", "parts", "no", "no", "none", "(16, 8)", "none"]
 CLASS = ["a fieldless opaque struct that no row names", "none", "by parts", "by parts", "by parts",
-         "any", "inline", "none", "none", "no", "by host table", "none", "(32, 16)", "none"]
+         "any", "inline", "none", "none", "no", "by host table", "by host table", "none", "(32, 16)", "none"]
 TICK = ["`std::clock::Tick`", "none", "by parts", "by parts", "by parts", "any",
-          "inline", "none", "none", "no", "by host table", "host handle", "(32, 16)", "none"]
+          "inline", "none", "none", "no", "by host table", "by host table", "host handle", "(32, 16)", "none"]
 WORD = ["`word`"] + CLASS[1:]
 PROPERTY_LINES = [table_line(PROPERTY_HEADER), table_line(["---"] * len(PROPERTY_HEADER))]
 FIXTURE_TABLE = "\n".join(
@@ -1498,7 +1499,7 @@ FIXTURE_APPENDIX = "\n".join(
     "[OLD-5] Kept in the appendix, with its module's graph row:\n\n```\npkg::clock: [];\n```\n\n"
     "`std::clock`, the record `clock/module.wfm`:\n\n```\n" + FIXTURE_RECORD + "```\n\n"
     "A call of `tick_now` reads the clock.\n\n"
-    f"{CHANGES_TABLE}\n|---|---|\n| `Tick` | yes |\n| `Stamp` | no |\n\nRejection: none.\n",
+    f"{HOST_CELLS_TABLE}\n|---|---|---|\n| `Tick` | yes | no |\n| `Stamp` | no | yes |\n\nRejection: none.\n",
 )
 FIXTURE_MAPS = {
     "02.tsv": [("OLD-1", "all", "keep", "OLD-1"), ("OLD-2", "all", "merge", "NEW-1"),
@@ -1726,15 +1727,19 @@ FAULTS = [
      "names the host declaration `tick_now` of std::clock outside the tables and the grammar"),
     ("a host declaration named in a table that is not a naming table", {"core": core_with("Its body.\n", "Its body.\n\n| Kind |\n| --- |\n| `tick_now` |\n\n")},
      "names the host declaration `tick_now` of std::clock outside the tables and the grammar"),
-    ("an opaque struct missing from its module's table", {"appendix": appendix_with("| `Stamp` | no |\n", "")},
+    ("an opaque struct missing from its module's table", {"appendix": appendix_with("| `Stamp` | no | yes |\n", "")},
      "opaque struct Stamp of std::clock has no row in its table"),
-    ("a table row naming no opaque struct", {"appendix": appendix_with("| `Stamp` | no |\n", "| `Stamp` | no |\n| `tick_now` | no |\n")},
+    ("a table row naming no opaque struct", {"appendix": appendix_with("| `Stamp` | no | yes |\n", "| `Stamp` | no | yes |\n| `tick_now` | no | no |\n")},
      "row `tick_now` names no opaque struct of std::clock's record"),
-    ("an opaque struct with two rows", {"appendix": appendix_with("| `Stamp` | no |\n", "| `Stamp` | no |\n| `Stamp` | yes |\n")},
+    ("an opaque struct with two rows", {"appendix": appendix_with("| `Stamp` | no | yes |\n", "| `Stamp` | no | yes |\n| `Stamp` | yes | no |\n")},
      "opaque struct Stamp of std::clock has a second row"),
-    ("a cell other than yes or no", {"appendix": appendix_with("| `Stamp` | no |", "| `Stamp` | sometimes |")},
-     "malformed row '| `Stamp` | sometimes |'"),
-    ("a module without its table", {"appendix": appendix_with(f"{CHANGES_TABLE}\n", "")},
+    ("a cell other than yes or no", {"appendix": appendix_with("| `Stamp` | no | yes |", "| `Stamp` | sometimes | yes |")},
+     "malformed row '| `Stamp` | sometimes | yes |'"),
+    ("a settles-once cell other than yes or no", {"appendix": appendix_with("| `Stamp` | no | yes |", "| `Stamp` | no | twice |")},
+     "malformed row '| `Stamp` | no | twice |'"),
+    ("a host struct's row without its settles-once cell", {"appendix": appendix_with("| `Stamp` | no | yes |", "| `Stamp` | no |")},
+     "malformed row '| `Stamp` | no |'"),
+    ("a module without its table", {"appendix": appendix_with(f"{HOST_CELLS_TABLE}\n", "")},
      "std::clock has 0 tables"),
     # (g) the construct table against the grammar, and the names a rule may not write
     ("a statement form with no row", {"core": core_with("stmt      := let_stmt | set_stmt | expr_stmt\n",
@@ -1866,13 +1871,15 @@ FAULTS = [
     ("no table of values in TYPE-12", {"core": core_with(table_line(VALUES_HEADER), table_line(["Column", "Value", "Gloss"]))},
      "[TYPE-12] holds no table of values"),
     ("a short row", {"core": core_with(table_line(THING), table_line(THING[:-1]))},
-     "the row has 13 cells; the header has 14"),
+     "the row has 14 cells; the header has 15"),
     ("a cell value the table of values lacks", {"core": core_with(table_line(THING), table_line(THING[:6] + ["stacked"] + THING[7:]))},
      "'stacked' is no value the table of values gives column 'Storage'"),
     ("a cell value the table of values gives another column", {"core": core_with(table_line(THING), table_line(THING[:3] + ["any"] + THING[4:]))},
      "'any' is no value the table of values gives column 'Drop'"),
     ("an appendix B cell value the table of values lacks", {"appendix": appendix_with(table_line(TICK), table_line(TICK[:10] + ["sometimes"] + TICK[11:]))},
      "'sometimes' is no value the table of values gives column 'Changes by itself'"),
+    ("a settles-once value the table of values lacks", {"core": core_with(table_line(THING), table_line(THING[:11] + ["twice"] + THING[12:]))},
+     "'twice' is no value the table of values gives column 'Settles once'"),
     ("a column with no value", {"core": core_with(VALUE_LINES[-1] + "\n", "")},
      "the table of values gives column 'Reference origin' no value"),
     ("a value for no column", {"core": core_with(VALUE_LINES[0], VALUE_LINES[0] + "\n" + table_line(["Colour", "`red`", "red"]))},

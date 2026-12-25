@@ -1380,25 +1380,25 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
       · cases ok
       · cases ok
         exact ((h.emit _ _).drop act).set hs hid (.of_eq hfr)
-  row := fun h ok => h.row ok
-  set := fun h hs hid _ fr _ _ _ => h.set hs hid fr
+  row := fun h ok _ => h.row ok
+  set := fun h hs hid _ fr _ _ _ _ => h.set hs hid fr
   emit := fun h _ _ => h.emit _ _
   ended := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl rfl
   drop := fun h _ => h.drop _
-  write := fun h ok => h.write ok
+  write := fun h ok _ => h.write ok
   counts := fun h ho ha hs _ => h.setCounts ho _ (Nat.le_of_eq ha.symm) (Nat.le_of_eq hs.symm)
   call := fun h ho hx => h.call ho hx _ _
   start := fun h ho hx _ => h.start ho hx _ _ _ _ _
   launch := fun h ho hx => Rel.launch ho hx _ _ _ _ _ _ _ h
   inOrder := fun h ho hx => Rel.inOrder ho hx _ _ _ _ h
-  create := fun h ho ok _ => (h.create ho.symm ok).setCounts ho _ (by simp [StepWalk.create_counts ok])
+  create := fun h ho ok _ _ _ => (h.create ho.symm ok).setCounts ho _ (by simp [StepWalk.create_counts ok])
     (by simp [StepWalk.create_counts ok])
-  share := fun h ok => h.share ok
-  close := fun h ok hs hid _ fr _ _ _ => (h.close ok).set hs hid fr
-  begin := fun h ok => h.begin ok
-  complete := fun h ok hs hid _ fr _ _ _ => (Rel.complete h ok).set hs hid fr
-  reduce := fun h ok => Rel.reduceAll h ok
-  results := fun h ok => Rel.results h ok
+  share := fun h ok _ _ => h.share ok
+  close := fun h ok hs hid _ fr _ _ _ _ _ _ => (h.close ok).set hs hid fr
+  begin := fun h ok _ => h.begin ok
+  complete := fun h ok hs hid _ fr _ _ _ _ => (Rel.complete h ok).set hs hid fr
+  reduce := fun h ok _ => Rel.reduceAll h ok
+  results := fun h ok _ => Rel.results h ok
   commit := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl rfl
 
 theorem inv_start {C : Type} [Code C P] (c : C) : Inv (Machine.start c : Machine P) where

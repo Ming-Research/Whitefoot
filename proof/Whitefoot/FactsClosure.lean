@@ -216,12 +216,12 @@ theorem freshWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       · cases ok
       · cases ok
         exact ((FreshSteps.refl a).keep (Machine.emit_strands _ _ _)).set hs hid
-  row := fun h _ => h.keep (by rw [Machine.noteClaims_strands, Machine.emit_strands])
-  set := fun h hs hid _ _ _ _ _ => h.set hs hid
+  row := fun h _ _ => h.keep (by rw [Machine.noteClaims_strands, Machine.emit_strands])
+  set := fun h hs hid _ _ _ _ _ _ => h.set hs hid
   emit := fun h _ _ => h.keep (Machine.emit_strands _ _ _)
   ended := fun h => h.keep rfl
   drop := fun h _ => h.keep rfl
-  write := fun h ok => h.keep (lifecycleWrite_strands ok)
+  write := fun h ok _ => h.keep (lifecycleWrite_strands ok)
   counts := fun h _ _ _ _ => h.keep rfl
   call := fun h _ _ => h.keep (by rw [OwnStep.setCounts_strands, Machine.emit_strands] <;> rfl)
   start := by
@@ -234,13 +234,13 @@ theorem freshWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     rw [Machine.emit_strands, OwnStep.setCounts_strands] <;> rfl
   launch := fun h _ _ => FreshSteps.launch _ _ _ _ _ _ _ _ h
   inOrder := fun h _ _ => h.keep (OwnStep.inOrderMembers_strands _ _ _ _ _)
-  create := fun h _ ok _ => h.keep (by rw [OwnStep.setCounts_strands, create_strands ok])
-  share := fun h ok => h.keep (OwnStep.share_strands ok)
-  close := fun h ok hs hid _ _ _ _ _ => (h.keep (OwnStep.close_strands ok)).set hs hid
-  begin := fun h ok => h.keep (OwnStep.begin_strands ok)
-  complete := fun h ok hs hid _ _ _ _ _ => (h.keep (OwnStep.complete_strands _ ok)).set hs hid
-  reduce := fun h ok => h.keep (OwnStep.reduceCells_strands _ ok)
-  results := fun h ok => h.keep (OwnStep.joinResults_strands _ ok)
+  create := fun h _ ok _ _ _ => h.keep (by rw [OwnStep.setCounts_strands, create_strands ok])
+  share := fun h ok _ _ => h.keep (OwnStep.share_strands ok)
+  close := fun h ok hs hid _ _ _ _ _ _ _ _ => (h.keep (OwnStep.close_strands ok)).set hs hid
+  begin := fun h ok _ => h.keep (OwnStep.begin_strands ok)
+  complete := fun h ok hs hid _ _ _ _ _ _ => (h.keep (OwnStep.complete_strands _ ok)).set hs hid
+  reduce := fun h ok _ => h.keep (OwnStep.reduceCells_strands _ ok)
+  results := fun h ok _ => h.keep (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.keep rfl
 
 /-! ## A step from a machine with its trace reduced -/
@@ -453,6 +453,18 @@ def factsCloses (F : FactsSpec σ) (c : C) (env : Env) (node : Machine SourcePt 
   | .closed S => closedFacts F c env node fix same S
   | .outOfFuel => false
 
+/-- The part `k` of the `n` that `factsCloses` splits into: the checks at the
+gathered keys whose place in the list leaves `k` when divided by `n`, and that
+the start's key is among the gathered ones. -/
+def factsClosesPart (F : FactsSpec σ) (c : C) (env : Env) (node : Machine SourcePt → Bool)
+    (fix : Machine SourcePt → Machine SourcePt) (same : Machine SourcePt → Machine SourcePt → Bool)
+    (fuel n k : Nat) : Bool :=
+  match factsClosure F c env fix same fuel with
+  | .closed S =>
+    (S.zipIdx.all fun e => if e.2 % n = k then keyChecks F c env node fix same S e.1 else true) &&
+      FactsKey.memIn same S (startKey F (Machine.start c))
+  | .outOfFuel => false
+
 /-- A node check that reads no environment and finds no strand with copies. -/
 def envFreeNoCopies (c : C) (m : Machine SourcePt) : Bool :=
   envFree c m && m.strands.all (·.redirect.isEmpty)
@@ -496,6 +508,25 @@ theorem closedFacts_of_closes {fuel : Nat} (h : factsCloses F c env node fix sam
   split at h
   · exact ⟨_, h⟩
   · contradiction
+
+/-- The gathered keys pass every check where each part does. Each part
+gathers the keys again and checks its own once. -/
+theorem factsCloses_of_parts {fuel n : Nat} (pos : 0 < n)
+    (h : ∀ k, k < n → factsClosesPart F c env node fix same fuel n k = true) :
+    factsCloses F c env node fix same fuel = true := by
+  unfold factsClosesPart at h
+  unfold factsCloses
+  split
+  · rename_i S gathered
+    simp only [gathered, Bool.and_eq_true] at h
+    refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr fun e he => ?_, (h 0 pos).2⟩
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
+    have at_ := List.all_eq_true.mp (h (i % n) (Nat.mod_lt _ pos)).1 (e, i)
+      (List.mk_mem_zipIdx_iff_getElem?.mpr hi)
+    simpa using at_
+  · rename_i gathered
+    simp only [gathered] at h
+    exact h 0 pos
 
 theorem memIn_spec (h1 : ∀ m n, same m n = true → fix m = fix n) {k : FactsKey}
     (h : FactsKey.memIn same S k = true) :
