@@ -900,4 +900,47 @@ def shareBesideHandleEnd : Script := ⟨[
 #guard pairs shareBesideHandleEnd 24 != 0
 #guard rules shareBesideHandleEnd (itsOrders shareBesideHandleEnd) 24 == some [true, true]
 
+/-! ## 9. A race that the host's termination hides
+
+The host terminates the execution before any host effect of a strand, so no
+strand's host effect ever has a turn. The root reaches a site whose two
+members each read the binding the other writes, write their own, and go on by
+an inner step where they read 0 and by a host call where they read 1. The
+member that steps second reads 1, and its host call has no turn: its step is
+none, no event shows its accesses, and no execution has a race. -/
+
+/-- Read the target of `other`, write 1 to the target of `mine`, and go on: by
+an inner step when the read gave 0, by a host call that does not wait
+otherwise. -/
+def membersCross : Script := ⟨[
+  [ fun a => .write (v a "x") (.owned (u8 0)) (.write (v a "y") (.owned (u8 0)) (.finish (.goto (0, 1)))),
+    fun a => .finish (.overlap
+      [((1, 0), [("mine", .ref (v a "x")), ("other", .ref (v a "y"))]),
+       ((1, 0), [("mine", .ref (v a "y")), ("other", .ref (v a "x"))])] [] (0, 2)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .read (v a "mine") fun q => .read (v a "other") fun r =>
+      match q, r with
+      | .ref q _, .ref r _ => .read r fun x => .write q (.owned (u8 1))
+          (match x with
+           | .owned (.int _ _ 0) => .finish (.goto (1, 1))
+           | _ => .finish (.host "now" [] false (v a "t") [] (1, 1)))
+      | _, _ => .outside "not a reference",
+    fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The host terminates the execution at the first place of the order of host
+effects, and every site is taken. -/
+def terminatesFirst : Env :=
+  { inputs := { termination := some (0, status 7), hostOrder := [[]], firstEnd := [[]] },
+    overlap := fun _ _ => true }
+
+#guard safe membersCross terminatesFirst.unordered 12
+#guard rules membersCross terminatesFirst 12 == some [true, true]
+-- The two members' steps are both allowed and neither is after the other.
+#guard (allStates membersCross terminatesFirst 12).any fun ms =>
+  ms.any fun m => !commutesAt membersCross terminatesFirst m
+-- Where the host does not terminate the execution, the race shows.
+#guard !safe membersCross { terminatesFirst with
+  inputs := { terminatesFirst.inputs with termination := none } }.unordered 12
+
 end Probe.Determinism
