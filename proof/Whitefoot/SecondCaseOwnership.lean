@@ -13,7 +13,7 @@ namespace Kernel
 
 /-- Use the same prefix for coverage, local derivation and translation. -/
 theorem provesHoldsOfCover : ProvesHoldsOfCover := by
-  intro C P T _ _ _ σ r c env tc prog derives stAt nodeOf val pr fromState covered sound agree
+  intro C P T _ _ _ σ r c env tc prog derives heads stAt nodeOf val pr fromState covered sound agree values headers
   intro m s strand f fn j running point v keys q yes
   obtain ⟨⟨prior, ex⟩, all⟩ := covered m s strand f running
   have cov := all prior ex
@@ -44,7 +44,15 @@ theorem provesHoldsOfCover : ProvesHoldsOfCover := by
           | none => simp [hb] at hd
           | some b =>
             cases ho : q.toObligation b j state with
-            | none => simp [hb, ho] at hd
+            | none =>
+              cases hq : q.toValues (heads fn) b j state with
+              | none => simp [hb, ho, hq] at hd
+              | some clause =>
+                simp only [hb, ho, hq] at hd
+                obtain ⟨u, hu, hh⟩ :=
+                  headers m s strand f running prior ex fn j state arrival ha b q clause hb yes ho hq
+                exact hh (values m s strand f running prior ex fn j state arrival ha b q clause hb yes ho hq hd u hu)
+                  v keys
             | some o =>
               simp only [hb, ho] at hd
               exact agree m s strand f running prior ex fn j state arrival ha b q o hb yes ho
@@ -53,7 +61,7 @@ theorem provesHoldsOfCover : ProvesHoldsOfCover := by
 
 /-- The node filter only restricts the answers of the state derivation. -/
 theorem secondCase_fromState (fn j : Nat) (q : Query String) (yes : secondCasePr fn j q = true) :
-    prOfStates secondCaseDerives secondCaseProg secondCaseStateAt fn j q = true :=
+    prOfStates secondCaseDerives noHeads secondCaseProg secondCaseStateAt fn j q = true :=
   (Bool.and_eq_true_iff.mp yes).2
 
 /-- Check all first-event places, so the selection premises also cover
@@ -93,8 +101,9 @@ theorem secondCaseOwnership : SecondCaseOwnership := by
   intro C P _ _ c env nodeOf val _accepted holes live refs bridge real objects covered sound agree
   intro m s st f fn j reach record clean running point
   have answers := bridge C P String secondCaseStateSetting secondCaseReading c env secondCaseCells
-    secondCaseProg secondCaseDerives secondCaseStateAt nodeOf val secondCasePr
+    secondCaseProg secondCaseDerives noHeads secondCaseStateAt nodeOf val secondCasePr
     secondCase_fromState covered sound agree
+      (localValuesSound_noHeads _ _ _ _ _ _ _) (headersAgree_noHeads _ _ _ _ _ _ _ _ _)
   let R := secondCaseRealized c env nodeOf val
   have runs : R.runs m st f fn j :=
     ⟨⟨real, answers, reach, record, clean, rfl, objects.upTo m⟩, ⟨s, running⟩, point⟩

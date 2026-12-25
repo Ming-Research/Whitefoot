@@ -159,7 +159,9 @@ if ($child == 0) {
         mkdir "$stage_groups/$$", 0700 or die "register stage process group: $!\n";
     }
     if ($owns_group) {
-        defined setpgid(0, 0) or die "create check process group: $!\n";
+        # The parent makes the same call below, and macOS sometimes refuses
+        # this one with EPERM when the two coincide, after the group is set.
+        defined setpgid(0, 0) or getpgrp() == $$ or die "create check process group: $!\n";
         $ENV{WHITEFOOT_CHECK_PGID} = $$;
     }
     # No external `time`: Git for Windows, whose perl runs this wrapper on the
