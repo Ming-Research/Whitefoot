@@ -10656,7 +10656,7 @@ no further handle; item 1798 proves them of every realized program.
 | --- | --- | --- | --- |
 | Trace | `Handles.lean` | `ReleaseTrace.of_reaches` gives C1 and C3 | realization, reachability and `ReachableWellFormed` |
 | Scope exits and returns | `ReleaseOwners.lean` | `scopeAndReturn` proves `Realized.ScopeAndReturn` (C4 and C5), and `rowReleases` says it of a row at any reached machine | the row, frame and program premises |
-| Count | `StrandJoins.lean`, `ReturnPlaces.lean`, `HandleMoves.lean`, `StrandCount.lean`, `CountRows.lean`, `CountControls.lean`, `CountReturns.lean`, `CountSteps.lean`, over the store sums of `HandleCount.lean` and the walks of `ReleaseWalks.lean` | `countHandles` proves `Realized.CountHandles` at every passed machine | `Realized.AgreedRun` at every reached machine, `RowsKeepHandles`, `ExitsWalkTheirType`, `StartsWalkTheirType` |
+| Count | `StrandJoins.lean`, `ReturnPlaces.lean`, `HandleMoves.lean`, `StrandCount.lean`, `CountRows.lean`, `CountControls.lean`, `CountReturns.lean`, `CountSteps.lean`, over the store sums of `HandleCount.lean` and the walks of `ReleaseWalks.lean` | `countHandles` proves `Realized.CountHandles` at every passed machine | `Realized.Reached` of the machine, `Realized.AgreedRun` at every reached machine, `RowsKeepHandles`, `ExitsWalkTheirType`, `StartsWalkTheirType` |
 | End | `HandlesAtEnd.lean`, and `TerminalHandles.lean` for sequential programs | `terminalHandles` proves `Realized.TerminalHandles` (C2), and `releasedExactlyOnce_of_obligations` joins the parts | those of the count and of C5 |
 
 `releasedExactlyOnce_of_obligations` takes `ReachableWellFormed`,
@@ -11540,9 +11540,10 @@ step and replay proofs. A check in every `endHandle` would also obstruct
 legitimate completion, since `completeStatement` ends the handle before
 the strand clears its holding. The chosen premise leaves these
 transitions unchanged, and a provider of a lowering owes no separate proof
-of it: it follows from the realization, `ProvesHolds`, the constants and the
-three facts of the rows' handles. It only protects the objects of unfinished
-statements. The release and counting statements still need their own
+of it: it follows from the realization, `ProvesHolds`, the constants, the three
+facts of the rows' handles and, since #1943, which functions wait
+(`WaitsFormed`) and the fit of the states' contents (`StateContentsFit`). It
+only protects the objects of unfinished statements. The release and counting statements still need their own
 stronger inputs.
 
 ### The premise on the objects of statements

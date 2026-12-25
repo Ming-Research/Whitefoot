@@ -276,9 +276,11 @@ structure StatePremises : Prop where
   its trace (parts L4 and L6), the sites and the places its frames name,
   none of them a member's copy of a cell (parts L2 and L4, #1882), and the
   count of handles on the store
-  (`HandlesCountedIn`), which part L4 gives (#1798, `countHandles`) where
-  the frames agree (#814) and the rows keep handles (#1225); #827 proves the
-  liveness of held objects from that count.
+  (`HandlesCountedIn`), which part L4 gives (`reached_of_realizes`) where
+  the frames agree (#814), the rows keep handles (#1225), the source says
+  which functions wait (`WaitsFormed`, #762) and the states' contents fit
+  (`StateContentsFit`, #1952 and #1953); #827 proves the liveness of held
+  objects from that count.
 - `stops`: a strand stuck for a reason of chapter 12's is an overlapped
   member whose next step waits (`MemberWaits`), which `MembersNeverWait`
   excludes. So this says that contexts are joined, that statements are begun

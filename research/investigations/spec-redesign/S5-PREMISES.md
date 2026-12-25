@@ -164,7 +164,7 @@ chapters names `ordered` or `noMember`, but what gives a field may.
   `DescribePremises`, whose field `ownership` contains `holds`.
 - `holds` is stated where no execution has a race. `racesExcluded` proves that
   from `ContextPremises.faithful`, whose part `counted` `reached_of_realizes`
-  gives from `holds`.
+  gives from `holds`, and from `contents`, which is stated in the same way.
 
 Each says of a whole execution what the other needs only of the machines
 before it. So both have to be given together, machine by machine, by one
@@ -214,7 +214,7 @@ Three boundaries go with these statements.
 | `faithful`, `covered` | `CoveredIn`: `EffectCover` (L4, proved) for the writes, the map between the views, and the read half | #1882, from #508's read half |
 | `faithful`, `sites` | `SitesFaithfulIn`: the rows of an overlapped run and their sites | #1882 |
 | `faithful`, `stayLocal` | `RowsStayLocalIn`: no row names a place its frame may not name | #1882 |
-| `faithful`, `counted` | `HandlesCountedIn` at each machine passed. `reached_of_realizes` (`OwnProofs/CountedRuns.lean`) proves it for every realized program, with the agreement of the machines its run reaches, from the rows' `RowsKeepHandles`, `ExitsWalkTheirType` and `StartsWalkTheirType` | proved; #1225: the three premises on rows |
+| `faithful`, `counted` | `HandlesCountedIn` at each machine passed. `reached_of_realizes` (`OwnProofs/CountedRuns.lean`) proves it for every realized program, with the agreement of the machines its run reaches, from the rows' `RowsKeepHandles`, `ExitsWalkTheirType` and `StartsWalkTheirType`, which functions wait (`WaitsFormed`) and the fit of the states' contents (`StateContentsFit`), beside the realization, `ProvesHolds` and the constants | proved; #1225: the three premises on rows; #762: `WaitsFormed`; #1952 and #1953: `StateContentsFit`; the rest as in the table of chapter 7 |
 | `faithful`, `firstFrame` | `FirstFrameTailsIn`: PAR-1 lets no member with a tail transfer overlap | #1882 |
 | `faithful`, `names` | `CopiesUnnamedIn`: no step names a member's copy of a cell. The source's names come from the construct table [GRAM-13], and the names of the copies are reserved to the machine (`machineName`, `Realizes.lean`) | #1882 |
 | `stops`, a member whose step waits | `MembersNeverWait` (L12, proved) excludes it, from `permitted`, `sites` and `stayLocal`; the composition uses it | none |
@@ -247,7 +247,7 @@ owners read their conclusions, and they take these.
 | `CoversSelectCallPlaces` | false of some correct programs as it stands (`LEAN-L6.md`); it is restated with `RowApartSound` | #508 |
 | `ConstArgsUnwritten` | `constArgs_of_const2` (proved), from CONST-2's judgment of a const program that lists `constWritesOf` of the calls | #1877, proved; #762: that program |
 | `EntryReferentsApart` | the trusted base (`EntryMeets`, `Safety.lean`) | #1824 |
-| `ParametersMissOpenedStates` | `ParameterStateApart` of L4, through the map | #1225 |
+| `ParametersMissOpenedStates` | `ParameterStateApart` of L4, through the map, at a reached machine (`Realized.Reached`), which `reached_of_realizes` gives | #1225; #762, #1952 and #1953: what `reached_of_realizes` takes beside the rows |
 | `RowsFollowRenaming` | the rows use identities only as names | #762 |
 | `SafeRuns` | the composition itself (`NeverStuckAt`, `RaceFreeAt`) | #516 |
 | `LicensedCreatesNone`, `LicensedSharesNone`, `LicensedReadsNone`, `LicensedStartsNone` | conditions EFF-3 sets on a licensed call | none: hypotheses on the call, met where the statement is used |

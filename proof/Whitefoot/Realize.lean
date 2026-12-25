@@ -772,7 +772,7 @@ a place that a path rooted at the state an atomic statement of the function
 opens selects, neither path with a referent step (`besideOpened`). It speaks
 of no other state root: a parameter may name a state its caller opened. Part
 L4's `ParameterStateApart` proves it of the steps of chapter 7's view of
-the same program. `RowApartSound` takes it for the case of a reference
+the same program, from a reached machine (`Realized.Reached`). `RowApartSound` takes it for the case of a reference
 parameter beside an opened state, which no call compared. -/
 def ParametersMissOpenedStates [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) : Prop :=
