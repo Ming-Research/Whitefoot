@@ -17,7 +17,7 @@ does not list as changed (`overlay_leaf`).
 
 namespace Kernel.ObligationProblem
 
-open Der (PathVal Shape ChangedShape startsWithin)
+open Der (PathVal ChangedShape startsWithin)
 open StateProof
 
 variable {σ : StateSetting} {L : Labels}
@@ -820,7 +820,7 @@ theorem touches_shape (hL : L.Nodup) : ∀ (S : SPath) (ty : σ.Ty) (w : Option 
     rw [h3, List.map_cons, List.cons_append, List.cons_prefix_cons]
     exact ⟨rfl, h2⟩
 
-theorem startsWithin_at (p b : Shape) : ∀ a : Shape, startsWithin p (a ++ (p ++ b)) = true
+theorem startsWithin_at (p b : Der.Shape) : ∀ a : Der.Shape, startsWithin p (a ++ (p ++ b)) = true
   | [] => by
     have h : p.isPrefixOf (p ++ b) = true := List.isPrefixOf_iff_prefix.2 (List.prefix_append p b)
     rw [List.nil_append]
