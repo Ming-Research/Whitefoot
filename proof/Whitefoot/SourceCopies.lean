@@ -773,9 +773,6 @@ local macro "value_plain" : tactic => `(tactic|
     | exact owned_plain _
     | exact ref_plain rfl)
 
-/-- Temporary: report a side condition that does not close. -/
-local macro "settled " t:tactic : tactic => `(tactic| first | $t:tactic | (trace_state; sorry))
-
 set_option maxHeartbeats 16000000 in
 private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : SourcePt} {pi : PosInfo}
     (hc : pi.stmt.Clean) (hs : ScopePlain pi.scope) :
@@ -788,7 +785,7 @@ private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : 
   repeat' first
     | with_reducible exact .outside _
     | (with_reducible refine finishing ?_
-       settled first
+       first
          | with_reducible exact finishRet
          | with_reducible exact finishExit (endsPlain (return_plain hf)) (rd.release _ _ _ (return_plain hf))
          | with_reducible exact finishExit noEnds noReleases
@@ -802,43 +799,43 @@ private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : 
          | dsimp only
          | split)
     | (with_reducible refine plain_edge hf rd ?_ ?_ ?_
-       · settled names_plain
-       · settled owed_plain
-       · settled names_plain)
+       · names_plain
+       · owed_plain
+       · names_plain)
     | (with_reducible refine plain_callRow hs ?_ ?_
-       · settled exact call fns (by lightly assumption) (by tree_clean)
-       · settled dests_plain)
+       · exact call fns (by lightly assumption) (by tree_clean)
+       · dests_plain)
     | (with_reducible refine plain_updateRow hs ?_
-       settled exact update fns hc (by lightly assumption))
+       exact update fns hc (by lightly assumption))
     | (with_reducible refine plain_apply ?_ ?_
-       · settled lightly assumption
-       · settled place_plain)
+       · lightly assumption
+       · place_plain)
     | (with_reducible refine plain_propagate ?_ ?_ _ <;> intros)
     | (with_reducible refine plain_writeAll ?_ ?_
-       · settled first
+       · first
            | with_reducible exact keptWrites (by assumption)
            | with_reducible exact keptWrites (consValues (by value_plain) noValues)
            | exact armWrites hc rfl (through := none) destNone
            | exact armWrites hc rfl (through := some _) (destSome (by lightly assumption))
            | exact partWrites hc)
     | (with_reducible refine .write ?_ ?_ ?_
-       · settled place_plain
-       · settled value_plain)
+       · place_plain
+       · value_plain)
     | (with_reducible refine plain_takeList ?_; intro _ _)
     | (with_reducible refine plain_takeHeld ?_ ?_
-       · settled exact keptTaken
+       · exact keptTaken
        intro _)
     | (with_reducible refine plain_takeOne ?_ ?_
-       · settled place_plain
+       · place_plain
        intro _ _)
     | (with_reducible refine .consume ?_ ?_
-       · settled place_plain
+       · place_plain
        intro _ _)
     | (with_reducible refine .read ?_ ?_
-       · settled place_plain
+       · place_plain
        intro _ _)
     | (with_reducible refine plain_withArgs hs ?_ ?_
-       · settled exact spawn fns (by lightly assumption) (by tree_clean)
+       · exact spawn fns (by lightly assumption) (by tree_clean)
        intro _ _)
     | (with_reducible refine plain_withPlace hs ?_; intro _ _)
     | (with_reducible refine plain_withAtom hs ?_; intro _ _)
