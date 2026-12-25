@@ -985,14 +985,43 @@ impl ResolvedPlace {
     /// How far below its root this path's storage lies, in half levels
     /// [`super::storage_depth`].
     fn storage_depth(&self) -> i32 {
-        let (depth, selected) = self
-            .path
+        Self::depth_of(&self.path)
+    }
+
+    fn depth_of(path: &[PlaceStep]) -> i32 {
+        let (depth, selected) = path
             .iter()
             .fold((0, Selected::Place), |(depth, selected), step| {
                 let (more, selected) = selected.then(step.selects());
                 (depth + more, selected)
             });
         depth + selected.at_end()
+    }
+
+    /// Where in `other`'s path the step one below this place is, a window
+    /// that `other` may lie in [OP-10]: the step taken where `other` has come
+    /// as deep as this place. A run takes a step and no level, so `other` may
+    /// come there later than this place does. `None` where `other` comes
+    /// there earlier or not at all; below a cover, whose steps have no level,
+    /// the step at this path's length.
+    pub(crate) fn step_below(&self, other: &Self) -> Option<usize> {
+        let cover = |path: &[PlaceStep]| {
+            path.iter()
+                .any(|step| matches!(step, PlaceStep::Descendant(_)))
+        };
+        let depth = self.storage_depth();
+        for at in self.path.len()..other.path.len() {
+            let above = &other.path[..at];
+            if cover(&self.path) || cover(above) {
+                return Some(at);
+            }
+            match Self::depth_of(above).cmp(&depth) {
+                std::cmp::Ordering::Less => {}
+                std::cmp::Ordering::Equal => return Some(at),
+                std::cmp::Ordering::Greater => return None,
+            }
+        }
+        None
     }
 
     pub(crate) fn has_descendant(&self) -> bool {

@@ -682,7 +682,9 @@ impl TypeContext<'_> {
                     Listing::Questions,
                 ) {
                     let path = &reference.path.place;
-                    let depth = window.path.place.path.len();
+                    let Some(depth) = window.path.place.step_below(path) else {
+                        continue;
+                    };
                     if let Ok(position) = below_window(path.path.get(depth).copied()) {
                         let mut window = path.clone();
                         window.path.truncate(depth);

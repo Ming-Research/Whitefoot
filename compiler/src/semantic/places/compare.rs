@@ -318,7 +318,9 @@ enum Longer {
     Right,
 }
 
-/// The step of a path one below a window it is in [OP-10].
+/// The step of a path one below a window it is in [OP-10]. The two may reach
+/// the window by different numbers of steps, so it is told by the storage
+/// depth of the path above it [`ResolvedPlace::step_below`].
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub(crate) enum BelowWindow {
     /// The path ends at the window, or its step there names no bound a proof
@@ -474,8 +476,33 @@ impl Meeting {
         if self.cover {
             return !self.right_contains() || include_equal && self.left_contains();
         }
-        let depth = self.depth + self.right_selects.at_end() - self.left_selects.at_end();
+        let depth = self.below_left();
         if include_equal { depth >= 0 } else { depth > 0 }
+    }
+
+    /// How many half levels the right path ends below the left one.
+    const fn below_left(self) -> i32 {
+        self.depth + self.right_selects.at_end() - self.left_selects.at_end()
+    }
+
+    /// What the right path's next step, `step`, is to the left path, which
+    /// ended above it: `None` while the right path has not reached the left
+    /// one's level, as after a run, whose element is one step further.
+    fn next_below(self, step: PlaceStep) -> Option<BelowWindow> {
+        // Steps below a cover say nothing of levels, and no bound below one is
+        // proved.
+        if !self.cover {
+            match self.below_left() {
+                ..0 => return None,
+                0 => {}
+                // The step was passed beside a step of the left path.
+                1.. => return Some(BelowWindow::Unbounded),
+            }
+        }
+        Some(match below_window(Some(step)) {
+            Ok(_) => BelowWindow::Bounded,
+            Err(below) => below,
+        })
     }
 
     /// [`ResolvedPlace::exchange_safe`] of two paths that overlap.
@@ -483,7 +510,7 @@ impl Meeting {
         self.exchange && self.longer == Longer::Neither
     }
 
-    /// The right path's step below the left path's end, a window.
+    /// The right path's step one below the left path's end, a window.
     pub(crate) fn below(self) -> BelowWindow {
         self.below.unwrap_or_default()
     }
@@ -755,13 +782,10 @@ impl Fold for Comparison<'_> {
             state.cover |= matches!(step, PlaceStep::Descendant(_));
         }
         if self.window {
-            if state.below.is_some() {
+            if above.below.is_some() {
                 state.further = true;
             } else {
-                state.below = Some(match below_window(Some(step)) {
-                    Ok(_) => BelowWindow::Bounded,
-                    Err(below) => below,
-                });
+                state.below = above.next_below(step);
             }
         }
         Some(state)
