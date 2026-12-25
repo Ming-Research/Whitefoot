@@ -276,14 +276,47 @@ def released : String := program ("fn go() -> made: u64 pure {\n  let c = 8_u64;
 def parted : String := program purseDecl ["  let s = make_purse(first: 6_u64);", "  let r = &s.count;",
   "  let Token(number: n, mark: m) = move s.token;", "  let x = n;"]
 
-run_cmd do
-  let runs := [("stepped", stepsOf DeclaredPlaces.params stepped), ("looped", stepsOf DeclaredPlaces.params looped),
-    ("between", stepsOf DeclaredPlaces.params between), ("released", stepsOf (releasing ["b", "c"]) released),
-    ("parted", stepsOf DeclaredPlaces.params parted)]
-  let lines := runs.flatMap fun (name, steps) =>
-    [s!"{name}: {steps.length} steps, {repr (releasesOf steps)}", s!"  moment {failing (·.moment) steps}",
-     s!"  before {failing (·.before) steps}", s!"  row {failing (·.row) steps}", s!"  noEnds {failing (·.noEnds) steps}",
-     s!"  allEnds {failing (·.allEnds) steps}"]
-  Lean.logError (Lean.MessageData.ofFormat (Std.Format.text ("\n".intercalate lines)))
+def steppedSteps := stepsOf DeclaredPlaces.params stepped
+def loopedSteps := stepsOf DeclaredPlaces.params looped
+def betweenSteps := stepsOf DeclaredPlaces.params between
+def releasedSteps := stepsOf (releasing ["b", "c"]) released
+def partedSteps := stepsOf DeclaredPlaces.params parted
+
+/-! ## The trace of the moment
+
+Every step of every run is checked, and each arrival on its way counts the
+references valid that the moment's trace does. -/
+
+#guard [steppedSteps, loopedSteps, betweenSteps, releasedSteps, partedSteps].map (·.length) == [7, 14, 10, 5, 6]
+#guard [steppedSteps, loopedSteps, betweenSteps, releasedSteps, partedSteps].flatMap (failing (·.moment)) == []
+-- The loop's header is passed as the loop is entered and twice going round.
+#guard (loopedSteps.flatMap fun | .ok s => s.seen.map (·.tag) | .error _ => []).count "header" == 3
+
+/-! ## Traces that leave out a part of it -/
+
+-- Without the row: its binding of a reference, or its write of what one
+-- refers into, is missing.
+#guard failing (·.before) steppedSteps == ["main [1] 0 to [2] 0", "main [2] 0 to [3] 0", "main [3] 0 to [4] 0",
+  "main [4] 0 to [5] 0", "main [4] 0 to [5] 0, call 0"]
+-- Without the callee: `reset`'s write ended `r`.
+#guard failing (·.row) steppedSteps == ["main [4] 0 to [5] 0", "main [4] 0 to [5] 0, call 0"]
+-- Without the ends: the block of the loop's body ended `p`, in each round.
+#guard failing (·.noEnds) loopedSteps == ["main [3, 0, 1] 0 to [3] 3", "main [3, 0, 1] 0 to [3] 3"]
+-- At the invariant statement the inner block has ended `p`, and the outer
+-- one, which stands, has not ended `q`: neither no end nor both will do.
+#guard failing (·.noEnds) betweenSteps ==
+  ["main [3, 0, 2, 0, 1] 0 to [4] 0", "main [3, 0, 2, 0, 1] 0 to [4] 0, edge 0 invariant 0"]
+#guard failing (·.allEnds) betweenSteps == ["main [3, 0, 2, 0, 1] 0 to [4] 0, edge 0 invariant 0"]
+-- Without the releases the row leaves.
+#guard failing (·.row) releasedSteps == ["go [3] 0 to [3] 4"]
+#guard failing (·.row) partedSteps == ["main [2] 0 to [2] 11"]
+
+/-! ## Between the releases -/
+
+-- Both owners are released, `b` first. Before the act for `c`, the arrival has
+-- ended `r`, and the row's records alone have not.
+#guard releasesOf releasedSteps == [{ placed := true, partWay := [(true, true), (true, false)] }]
+-- The row that takes `s.token` out leaves the release of the rest of `s`.
+#guard releasesOf partedSteps == [{ placed := true, partWay := [(true, true)] }]
 
 end ArrivalMoments
