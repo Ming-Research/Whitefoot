@@ -47,10 +47,10 @@ compile.
   247 and 277 s).
 - Each non-merge commit since 2026-12-18 that edits the file, its changed
   modules and their importers: with 4 parts, Ownership (161 commits) saves a
-  median 39 s and a mean 24 s, State (142) a median 20 s and a mean 17 s. Where
-  fewer than about 70 modules rebuild, a build ends on the file: 177 s to
-  142 s and 130 s to 113 s in the sampled sets (those two with 47 and 24 s for
-  the files instead of the kept timings).
+  median 39 s and a mean 24 s, State (142) a median 20 s and a mean 17 s.
+  Sampled rebuild sets of 22 to 69 modules end on the file (177 s to 142 s and
+  130 s to 113 s, those with 47 and 24 s for the files instead of the kept
+  timings); sampled sets of over 500 modules save nothing.
 
 ## The comparison for the split
 
