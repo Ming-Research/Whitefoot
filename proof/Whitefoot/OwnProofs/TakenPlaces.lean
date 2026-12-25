@@ -333,7 +333,7 @@ theorem off {l : Loc Ty} (placed : Placed d.context gone l) {write : Bool}
     (conc : concretizesB d.R.tc (d.R.val d.m d.f) (formationStore d.m.store d.store d.f.act l.known.root) d.f.act l
       W = true) (cover : T.covers W = true) : Off d gone W.root := by
   intro y mem root
-  refine placed.1 y (matched_root (d := d.cut I.path₁) I.S (u := d.store) under conc root) ?_ mem
+  refine placed.1 y (matched_root (d := d.cut I.path₁) (u := d.store) under conc root) ?_ mem
   obtain ⟨t, top⟩ := E.rooted
   rw [← (ov_covers_iff.mp cover).1, root] at top
   have decl : d.context.body.decl? y = some (t, .own) := CutRow.own_of_type (d := d) top

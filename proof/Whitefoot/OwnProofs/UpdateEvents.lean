@@ -200,7 +200,7 @@ theorem taken_goes (I : Inside d pre post (.update p f args ws)) (take : targetC
   have cap : ∀ z, Captured d.context q z → a.place.covers (Place.binding d.f.act z) = false := by
     intro z hz
     refine Bool.eq_false_iff.mpr fun c => (captured z hz).2.2 take l₂ hl₂ ?_
-    exact (RowKept.root_known l₂).trans (matched_root (d := d.cut I.path₁) I.S (u := s₂) (I.under memp l₂ hl₂) conc₂
+    exact (RowKept.root_known l₂).trans (matched_root (d := d.cut I.path₁) (u := s₂) (I.under memp l₂ hl₂) conc₂
       (ov_covers_iff.mp c).1.symm)
   have U : Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) [a.place] q :=
     ⟨O, fun z hz => (O.dead z hz).2, E.carries, ready, named, parts, fun z hz => ⟨(captured z hz).1, (captured z hz).2.1,

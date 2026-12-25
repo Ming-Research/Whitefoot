@@ -867,7 +867,7 @@ theorem ground_of (transfers : transfersFollowTailCalls d.R.prog = true) (ordina
   · refine whole _ rfl (fun y _ eq => by cases eq) (root_good rfl fun u ty => ?_)
     exact ⟨rfl, (d.cut path₁).constant_fit ty⟩
   · exact ⟨there x, held x (RowTail.holder_some through).1 (O.restricts.valid x (ready.1 x through))⟩
-  · obtain ⟨l, placed, write, under, stores⟩ := locs.resolve_left (by simp [nl])
+  · obtain ⟨l, placed, write, under, stores⟩ := locs.resolve_left (Bool.eq_false_iff.mp nl)
     obtain ⟨g, found, valid⟩ := O.restricts.valid x (ready.1 x through)
     have name : g.name = x := by simpa using List.find?_some found
     subst name
@@ -886,7 +886,7 @@ theorem ground_of (transfers : transfersFollowTailCalls d.R.prog = true) (ordina
     have way := holder_way (d := d.cut path₁) S B (u := d.store) (gone := left) refs placed under stores mem valid root
       (RowFormedStep.held_parts sel).1 hq above
     refine carried _ _ _ through root (RowFormedStep.held_parts sel).1 q hq above (fun y mem eq => ?_) way
-    refine placed.1 y (stored_root (d := d.cut path₁) S under stores eq) ?_ mem
+    refine placed.1 y (stored_root (d := d.cut path₁) under stores eq) ?_ mem
     obtain ⟨_, v, at_, _⟩ := S.holder_fit B (List.mem_of_find?_eq_some found) valid root (RowFormedStep.held_parts sel).1 hq
     obtain ⟨T, ty⟩ := at_.rooted
     have eq : q.root = .binding d.f.act y := (ov_covers_iff.mp above).1.symm.trans eq

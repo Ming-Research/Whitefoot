@@ -205,7 +205,7 @@ theorem part_entry (I : Inside d pre post e) {p : RPlace Ty}
     m.numbers = false ∧ ReturnWrites.Entry d.R.tc u := by
   refine entry_write (d := d.cut I.path₁) I.S I.B (now := d.store) refs binder under stores
     (fun y root => ?_) (fun o root => ?_) address full deep parent
-  · have known := stored_root (d := d.cut I.path₁) I.S (u := d.store) under stores root
+  · have known := stored_root (d := d.cut I.path₁) (u := d.store) under stores root
     obtain ⟨T, top, _⟩ := Option.bind_eq_some_iff.mp address
     rw [show W.root = .binding d.f.act y from root] at top
     have decl := CutRow.own_of_type (d := d) top
@@ -275,7 +275,7 @@ theorem place_goes (U : Usable I b gone left' [] p) (plain : ∀ y ∈ left', d.
   refine And.imp_right pack ?_
   have off : Off d left' acc.place.root := by
     intro y mem root
-    refine (U.located hl direct).1 y (stored_root (d := d.cut I.path₁) I.S (u := d.store) (under l hl) stores root) ?_ mem
+    refine (U.located hl direct).1 y (stored_root (d := d.cut I.path₁) (u := d.store) (under l hl) stores root) ?_ mem
     obtain ⟨T, top, _⟩ := Option.bind_eq_some_iff.mp address
     rw [root] at top
     have decl : d.context.body.decl? y = some (T, .own) := CutRow.own_of_type (d := d) top
