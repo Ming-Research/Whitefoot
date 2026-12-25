@@ -1882,6 +1882,7 @@ def main : IO UInt32 := do
   let mut written : Array (String × Fixture.Written) := #[]
   let mut evaluated : Array String := #[]
   let mut instances : Array (PlaceKind × Nat) := #[]
+  let mut records : List (String × String) := []
   let mut expects : Array (String × Lean.Json) := #[]
   -- What the state monitor decided over every case: the cases it ran,
   -- arrivals, those that repeated an arrival decided before, contents by the
@@ -1892,7 +1893,6 @@ def main : IO UInt32 := do
   let mut contents : List (String × Nat) := []
   let mut facts : List (FactSource × Nat) := []
   let mut carried := 0
-  let mut records : List (String × String) := []
   -- The points at which the premises of `StepStaysCovered` were decided,
   -- and how long deciding them took.
   let mut premisePoints := 0
@@ -1926,6 +1926,7 @@ def main : IO UInt32 := do
           | .error why => problems := problems.push s!"{id} ({kind}): {o.key} is not formed: {why}"
       let started ← IO.monoMsNow
       let (o, w) := watchRun c
+      records := records ++ [(id, monitorRecord w.cover)]
       let o := Ending.of o
       times := times.push (s!"{id} ({o.kept})", (← IO.monoMsNow) - started)
       if w.cover.arrivals > 0 then monitored := monitored + 1
@@ -1937,7 +1938,6 @@ def main : IO UInt32 := do
       contents := addCounts contents w.cover.contents
       facts := addCounts facts w.cover.facts
       carried := carried + w.cover.carried
-      records := records ++ [(id, monitorRecord w.cover)]
       for f in w.cover.failures do
         problems := problems.push s!"{id} ({kind}): STATE-1 does not hold at an arrival: {f}"
       for f in w.cover.drifted do
