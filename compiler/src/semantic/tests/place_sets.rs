@@ -56,9 +56,17 @@ impl Lcg {
     }
 
     fn range(&mut self) -> PlaceStep {
+        if self.below(3) == 0 {
+            return PlaceStep::Range(CapturedRange {
+                start: CapturedValue::unknown(),
+                end: CapturedValue::unknown(),
+                all: true,
+            });
+        }
         PlaceStep::Range(CapturedRange {
             start: self.value(),
             end: self.value(),
+            all: false,
         })
     }
 
@@ -369,6 +377,7 @@ fn in_block(step: PlaceStep) -> Option<PlaceStep> {
         PlaceStep::Range(range) => PlaceStep::Range(CapturedRange {
             start: stable(range.start),
             end: stable(range.end),
+            all: range.all,
         }),
         other => other,
     })

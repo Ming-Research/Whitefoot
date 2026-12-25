@@ -288,6 +288,7 @@ pub(super) fn block_step(unstable: &HashSet<CapturedValue>, step: PlaceStep) -> 
         PlaceStep::Range(range) => PlaceStep::Range(super::super::places::CapturedRange {
             start: stable(range.start),
             end: stable(range.end),
+            all: range.all,
         }),
         other => other,
     })
