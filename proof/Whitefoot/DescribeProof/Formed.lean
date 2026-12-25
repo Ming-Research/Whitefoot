@@ -1112,40 +1112,70 @@ theorem settledFn_built (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
     · exact ⟨_, rfl, rfl⟩
     · exact ⟨[], rfl, rfl⟩
 
+/-- The code of one function of a source, as the source's code takes it. -/
+abbrev partOf (R : Reader) (src : SourceProgram) (f : SourceFn) : FnCode (R.setting src) :=
+  settledFn (R.params src) (R.stateParams src) (R.source src) (stepBound f) f
+
+theorem symbolic_table (R : Reader) (src : SourceProgram) :
+    (R.symbolic src).table = (R.source src).fns.flatMap fun f => (partOf R src f).table := by
+  change ((R.source src).fns.map (partOf R src)).flatMap (·.table) = _
+  rw [List.flatMap_map]
+
+theorem symbolic_arrivals (R : Reader) (src : SourceProgram) :
+    (R.symbolic src).arrivals = (R.source src).fns.flatMap fun f => (partOf R src f).arrivals := by
+  change ((R.source src).fns.map (partOf R src)).flatMap (·.arrivals) = _
+  rw [List.flatMap_map]
+
+theorem part_built (R : Reader) (src : SourceProgram) (reads : R.Reads src) :
+    ∀ f ∈ (R.source src).fns, ∃ settled sig, (R.stateParams src).entry f = some sig ∧
+      (partOf R src f).table = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).table ∧
+      (partOf R src f).arrivals = (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).arrivals := by
+  intro f hf
+  obtain ⟨settled, t, a⟩ := settledFn_built (R.params src) (R.stateParams src) (R.source src) (stepBound f) f
+  obtain ⟨sig, entry, _⟩ := reads.entry f hf
+  exact ⟨settled, sig, entry, t, a⟩
+
+/-- Each point of a function's part of the code is the function's. -/
+theorem part_named (R : Reader) (src : SourceProgram) (reads : R.Reads src) {f : SourceFn}
+    (hf : f ∈ (R.source src).fns) : ∀ x ∈ (partOf R src f).table, x.1.fn = f.name := by
+  obtain ⟨settled, sig, entry, t, _⟩ := part_built R src reads f hf
+  intro x hx
+  exact (fn_nodup _ _ _ f settled entry).2 x (t ▸ hx)
+
+/-- The code of a source lists no point twice. -/
+theorem table_nodup (R : Reader) (src : SourceProgram) (reads : R.Reads src) :
+    ((R.symbolic src).table.map (·.1)).Nodup := by
+  rw [symbolic_table, List.map_flatMap]
+  refine nodup_flatMap (·.name) _ _ reads.functionKeys (fun f hf => ?_) (fun a ha b hb x hxa hxb => ?_)
+  · obtain ⟨settled, sig, entry, t, _⟩ := part_built R src reads f hf
+    rw [t]
+    exact (fn_nodup _ _ _ f settled entry).1
+  · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hxa
+    obtain ⟨z, hz, same⟩ := List.mem_map.1 hxb
+    rw [← part_named R src reads ha y hy, ← same]
+    exact part_named R src reads hb z hz
+
+/-- Each function's first point and each point an edge arrives at has a state,
+as acceptance asks. -/
+theorem entered_stated (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) {m : SourcePt}
+    (entered : m ∈ (R.source src).fns.map entryOf ∨ m ∈ (R.symbolic src).arrivals.map (·.1.2)) :
+    ∃ st, (statesOf (R.symbolic src) (R.derives src)).lookup (SPt.of m) = some st := by
+  have none' := List.filter_eq_nil_iff.1 accepts.complete.1 m
+    (List.mem_eraseDups.2 (List.mem_append.2 entered))
+  cases found : (statesOf (R.symbolic src) (R.derives src)).lookup (SPt.of m) with
+  | some st => exact ⟨st, rfl⟩
+  | none =>
+    change ¬((if ((statesOf (R.symbolic src) (R.derives src)).lookup (SPt.of m)).isNone = true then true
+      else _) = true) at none'
+    rw [found] at none'
+    exact absurd rfl none'
+
 /-- The order of an accepted program's symbolic code is ordered. -/
 theorem ordered (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (reads : R.Reads src) :
     SymCode.Ordered (R.symbolic src) := by
-  let prm := R.params src
-  let sp := R.stateParams src
-  let source := R.source src
   let c := R.symbolic src
-  let part := fun f => settledFn prm sp source (stepBound f) f
-  have table : c.table = source.fns.flatMap fun f => (part f).table := by
-    change (source.fns.map part).flatMap (·.table) = _
-    rw [List.flatMap_map]
-  have arrivals : c.arrivals = source.fns.flatMap fun f => (part f).arrivals := by
-    change (source.fns.map part).flatMap (·.arrivals) = _
-    rw [List.flatMap_map]
-  have built : ∀ f ∈ source.fns, ∃ settled sig, sp.entry f = some sig ∧
-      (part f).table = (buildFn prm sp source f settled).table ∧
-      (part f).arrivals = (buildFn prm sp source f settled).arrivals := by
-    intro f hf
-    obtain ⟨settled, t, a⟩ := settledFn_built prm sp source (stepBound f) f
-    obtain ⟨sig, entry, _⟩ := reads.entry f hf
-    exact ⟨settled, sig, entry, t, a⟩
-  have nodup : (c.table.map (·.1)).Nodup := by
-    rw [table, List.map_flatMap]
-    refine nodup_flatMap (·.name) _ _ reads.functionKeys (fun f hf => ?_) (fun a ha b hb x hxa hxb => ?_)
-    · obtain ⟨settled, sig, entry, t, _⟩ := built f hf
-      rw [t]
-      exact (fn_nodup prm sp source f settled entry).1
-    · have named : ∀ f ∈ source.fns, x ∈ (part f).table.map (·.1) → x.fn = f.name := by
-        intro f hf h
-        obtain ⟨settled, sig, entry, t, _⟩ := built f hf
-        rw [t] at h
-        obtain ⟨y, hy, rfl⟩ := List.mem_map.1 h
-        exact (fn_nodup prm sp source f settled entry).2 y hy
-      exact (named a ha hxa).symm.trans (named b hb hxb)
+  have table : c.table = _ := symbolic_table R src
+  have nodup : (c.table.map (·.1)).Nodup := table_nodup R src reads
   have order : c.order = topo c.table := rfl
   refine ordered_of order nodup fun x hx d hd => ?_
   have maximal : Maximal c.order c.table := fun y hy deps => by
@@ -1153,30 +1183,19 @@ theorem ordered (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (re
     exact (topo_spec c.table nodup).2.2.2 y hy deps
   rw [table] at hx
   obtain ⟨f, hf, hx⟩ := List.mem_flatMap.1 hx
-  obtain ⟨settled, sig, entry, t, a⟩ := built f hf
-  have sub : ∀ y ∈ (buildFn prm sp source f settled).table, y ∈ c.table := by
+  obtain ⟨settled, sig, entry, t, a⟩ := part_built R src reads f hf
+  have sub : ∀ y ∈ (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).table, y ∈ c.table := by
     intro y hy
     rw [table]
     exact List.mem_flatMap.2 ⟨f, hf, t ▸ hy⟩
-  refine fn_fed prm sp source f settled entry c.order (fun y hy => maximal y (sub y hy))
+  refine fn_fed _ _ _ f settled entry c.order (fun y hy => maximal y (sub y hy))
     (fun m hm => ?_) x (t ▸ hx) d hd
-  have entered : m ∈ (source.fns.map entryOf ++ c.arrivals.map (·.1.2)).eraseDups := by
-    rw [List.mem_eraseDups, List.mem_append]
+  obtain ⟨st, found⟩ := entered_stated R src accepts (m := m) (by
     rcases hm with rfl | ⟨arrival, ha, rfl⟩
     · exact .inl (List.mem_map.2 ⟨f, hf, rfl⟩)
     · refine .inr (List.mem_map.2 ⟨arrival, ?_, rfl⟩)
-      rw [arrivals]
-      exact List.mem_flatMap.2 ⟨f, hf, a ▸ ha⟩
-  have stated : ∃ st, (statesOf c (R.derives src)).lookup (SPt.of m) = some st := by
-    have none' := List.filter_eq_nil_iff.1 accepts.complete.1 m entered
-    cases found : (statesOf c (R.derives src)).lookup (SPt.of m) with
-    | some st => exact ⟨st, rfl⟩
-    | none =>
-      change ¬((if ((statesOf c (R.derives src)).lookup (SPt.of m)).isNone = true then true else _) = true)
-        at none'
-      rw [found] at none'
-      exact absurd rfl none'
-  obtain ⟨st, found⟩ := stated
+      rw [symbolic_arrivals]
+      exact List.mem_flatMap.2 ⟨f, hf, a ▸ ha⟩)
   obtain ⟨here, deps⟩ := states_fed c (R.derives src) (SPt.of m) st found
   refine ⟨here, fun i hi d hd => ?_⟩
   exact deps d (by rw [into_entry nodup (sub _ hi)]; exact hd)

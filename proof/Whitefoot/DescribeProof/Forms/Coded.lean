@@ -346,6 +346,98 @@ theorem entry_later {body : List Tree} {g : SourceFn} (own : g.body = body) {d :
   subst at'
   simp only [entryOf, entryWith, found]
 
+/-- A machine point a function's code has is the function's first, or the end of
+a header's walk, or a point its edges arrive at past no header. -/
+theorem machine_entry {sig : EntrySig σ} (entry : sp.entry f = some sig) {p : SourcePt} (caller : p.caller = none)
+    {i : Into σ SPt} (mem : (SPt.of p, i) ∈ (buildFn prm sp src f settled).table) :
+    p = entryOf f ∨
+      (∃ q part, q ∈ fnLoops prm sp src f ∧ fnHeaderPart prm sp src f settled q = some part ∧
+        ∃ e ∈ liveEdges prm sp src f, e.dst = p ∧ headerOf e.passed = some q) ∨
+      ∃ r, joinedOf prm src f (fnChains prm sp src f) p = some r ∧ r.1 = (SPt.of p, i) ∧
+        ∃ e ∈ liveEdges prm sp src f, e.dst = p ∧ headerOf e.passed = none := by
+  have named := (fn_nodup prm sp src f settled entry).2 _ mem
+  have named : p.fn = f.name := named
+  obtain ⟨e0fn, e0caller, _⟩ := entry_point f
+  have untagged : tagClass (SPt.of p).tag = 0 := tagClass_empty
+  have off : ∀ {x : SPt} {n : Nat}, SPt.of p = x → tagClass x.tag = n → n = 0 := by
+    intro x n same tag
+    rw [← tag, ← same]
+    exact untagged
+  rw [buildFn_table prm sp src f settled entry] at mem
+  rcases List.mem_append.1 mem with mem | mem
+  rcases List.mem_append.1 mem with mem | mem
+  rcases List.mem_append.1 mem with mem | mem
+  rcases List.mem_append.1 mem with mem | mem
+  · -- The entry's points.
+    rcases List.mem_append.1 mem with mem | mem
+    · exfalso
+      rcases List.mem_cons.1 mem with same | mem
+      · exact absurd (off (Prod.mk.inj same).1 tagClass_entry) (by decide)
+      · obtain ⟨new, list, keys, _⟩ :=
+          passChain_facts (σ := σ) f (sp.localInvariant f) { fn := f.name, pos := [], tag := "entry" } "entry"
+            (entryWith f).2 ({ fn := f.name, pos := [], tag := "entry" }, []) 0 []
+        have mem : (SPt.of p, i) ∈ new := by
+          unfold entryChain at mem
+          rw [list, List.nil_append] at mem
+          exact mem
+        obtain ⟨n, _, eq⟩ := keys _ mem
+        exact absurd (off eq (tagClass_entryInvariant n)) (by decide)
+    · exact .inl (of_inj caller e0caller (named.trans e0fn.symm) (Prod.mk.inj (List.mem_singleton.1 mem)).1)
+  · -- The points of the chains.
+    exfalso
+    obtain ⟨c, hc, mem⟩ := List.mem_flatMap.1 mem
+    obtain ⟨e, _, rfl⟩ := List.mem_map.1 hc
+    obtain ⟨t, eq, tag⟩ := (chain_facts f (sp.localInvariant f) e).1 _ mem
+    rcases chainTag_class tag with c | c
+    · exact absurd (off eq c) (by decide)
+    · exact absurd (off eq c) (by decide)
+  · -- A header's points.
+    obtain ⟨part, hp, mem⟩ := List.mem_flatMap.1 mem
+    obtain ⟨q, hq, found⟩ := List.mem_filterMap.1 hp
+    obtain ⟨e, he, headed, rest, info, shape⟩ := headerPart_facts prm sp src f settled found
+    obtain ⟨new, list, keys, _⟩ :=
+      passChain_facts (σ := σ) f (sp.localInvariant f) { fn := f.name, pos := q, tag := "header" } "header"
+        rest ({ fn := f.name, pos := q, tag := "header" }, []) 0 []
+    rw [shape, list, List.nil_append] at mem
+    rcases List.mem_append.1 mem with mem | mem
+    · exfalso
+      rcases List.mem_cons.1 mem with same | mem
+      · exact absurd (off (Prod.mk.inj same).1 tagClass_header) (by decide)
+      · obtain ⟨n, _, eq⟩ := keys _ mem
+        exact absurd (off eq (tagClass_headerInvariant n)) (by decide)
+    · obtain ⟨_, dfn, dcaller, _⟩ := live_arrives prm sp src f e he
+      have same := of_inj caller dcaller (named.trans dfn.symm) (Prod.mk.inj (List.mem_singleton.1 mem)).1
+      exact .inr (.inl ⟨q, part, hq, found, e, he, same.symm, headed⟩)
+  · -- A point that is no header's.
+    obtain ⟨r, hr, eq⟩ := List.mem_map.1 mem
+    obtain ⟨t, ht, is⟩ := List.mem_filterMap.1 hr
+    obtain ⟨_, e, he, dst, headed⟩ := target_facts prm sp src f ht
+    obtain ⟨_, dfn, dcaller, _⟩ := live_arrives prm sp src f e he
+    subst dst
+    have key : SPt.of p = SPt.of e.dst := by rw [← joined_key prm src f _ is, eq]
+    have same := of_inj caller dcaller (named.trans dfn.symm) key
+    subst same
+    exact .inr (.inr ⟨r, is, eq, e, he, rfl, headed⟩)
+  · -- The ends of the activations.
+    exfalso
+    obtain ⟨r, hr, mem⟩ := List.mem_flatMap.1 mem
+    obtain ⟨e, _, found⟩ := List.mem_filterMap.1 hr
+    unfold SymEdge.exitPoints at found
+    cases ex : e.exit with
+    | none => simp [ex] at found
+    | some v =>
+      simp only [ex, Option.map_some, Option.some.injEq] at found
+      subst found
+      cases called : e.call with
+      | none =>
+        simp only [called, List.mem_singleton, Prod.mk.injEq] at mem
+        exact absurd (off mem.1 (tagClass_exit e.k)) (by decide)
+      | some c =>
+        simp only [called, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
+        rcases mem with mem | mem
+        · exact absurd (off mem.1 (tagClass_call e.k)) (by decide)
+        · exact absurd (off mem.1 (tagClass_exit e.k)) (by decide)
+
 /-- The code of a function has the acts of each edge it goes on by, where every
 point an edge arrives at is in its table. -/
 theorem live_listed {sig : EntrySig σ} (entry : sp.entry f = some sig)
@@ -353,7 +445,6 @@ theorem live_listed {sig : EntrySig σ} (entry : sp.entry f = some sig)
     {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) : ∃ acts, Begins e acts ∧
       Listed (buildFn prm sp src f settled).table (buildFn prm sp src f settled).nexts (SPt.of e.src, acts) := by
   have table := buildFn_table prm sp src f settled entry
-  have nexts := buildFn_nexts prm sp src f settled entry
   have chainIn : ∀ x ∈ (chainOf f (sp.localInvariant f) e).2.1, x ∈ (buildFn prm sp src f settled).table := by
     intro x hx
     rw [table]
@@ -382,124 +473,31 @@ theorem live_listed {sig : EntrySig σ} (entry : sp.entry f = some sig)
     · refine ⟨e.acts, begins_own e, ?_⟩
       have last : (chainOf f (sp.localInvariant f) e).2.2.1 = (SPt.of e.src, e.acts) := by rw [shape]; exact last
       rw [← last]
-      obtain ⟨good, dfn, dcaller, later⟩ := live_arrives prm sp src f e he
-      obtain ⟨e0fn, e0caller, _⟩ := entry_point f
-      have untagged : tagClass (SPt.of e.dst).tag = 0 := tagClass_empty
-      obtain ⟨into, mem⟩ := into e he
-      have whole := mem
-      rw [table] at mem
-      rcases List.mem_append.1 mem with mem | mem
-      rcases List.mem_append.1 mem with mem | mem
-      rcases List.mem_append.1 mem with mem | mem
-      rcases List.mem_append.1 mem with mem | mem
-      · -- The entry's points.
-        exfalso
-        rcases List.mem_append.1 mem with mem | mem
-        · rcases List.mem_cons.1 mem with same | mem
-          · rw [(Prod.mk.inj same).1] at untagged
-            exact absurd (tagClass_entry.symm.trans untagged) (by decide)
-          · obtain ⟨new, list, keys, _⟩ :=
-              passChain_facts (σ := σ) f (sp.localInvariant f) { fn := f.name, pos := [], tag := "entry" } "entry"
-                (entryWith f).2 ({ fn := f.name, pos := [], tag := "entry" }, []) 0 []
-            have mem : (SPt.of e.dst, into) ∈ new := by
-              unfold entryChain at mem
-              rw [list, List.nil_append] at mem
-              exact mem
-            obtain ⟨i, _, eq⟩ := keys _ mem
-            dsimp only at eq
-            rw [eq] at untagged
-            have := tagClass_entryInvariant i
-            exact absurd (this.symm.trans untagged) (by decide)
-        · have same := (Prod.mk.inj (List.mem_singleton.1 mem)).1
-          have same := of_inj dcaller e0caller (dfn.trans e0fn.symm) same
-          exact entry_later (g := f) rfl good.2 later same
-      · -- The points of the chains.
-        exfalso
-        obtain ⟨c, hc, mem⟩ := List.mem_flatMap.1 mem
-        obtain ⟨e', _, rfl⟩ := List.mem_map.1 hc
-        obtain ⟨t, eq, tag⟩ := (chain_facts f (sp.localInvariant f) e').1 _ mem
-        dsimp only at eq
-        rw [eq] at untagged
-        have untagged : tagClass t = 0 := untagged
-        rcases chainTag_class tag with c | c <;> rw [c] at untagged <;> cases untagged
-      · -- A header's points.
-        obtain ⟨part, hp, mem⟩ := List.mem_flatMap.1 mem
-        obtain ⟨q, _, found⟩ := List.mem_filterMap.1 hp
-        have headed : headerOf e.passed = some q := by
-          obtain ⟨e', he', headed', rest, info, shape'⟩ := headerPart_facts prm sp src f settled found
-          obtain ⟨new, list, keys, _⟩ :=
-            passChain_facts (σ := σ) f (sp.localInvariant f) { fn := f.name, pos := q, tag := "header" } "header"
-              rest ({ fn := f.name, pos := q, tag := "header" }, []) 0 []
-          rw [shape', list, List.nil_append] at mem
-          rcases List.mem_append.1 mem with mem | mem
-          · exfalso
-            rcases List.mem_cons.1 mem with same | mem
-            · rw [(Prod.mk.inj same).1] at untagged
-              exact absurd (tagClass_header.symm.trans untagged) (by decide)
-            · obtain ⟨i, _, eq⟩ := keys _ mem
-              dsimp only at eq
-              rw [eq] at untagged
-              exact absurd ((tagClass_headerInvariant i).symm.trans untagged) (by decide)
-          · obtain ⟨good', dfn', dcaller', _⟩ := live_arrives prm sp src f e' he'
-            have same := (Prod.mk.inj (List.mem_singleton.1 mem)).1
-            have same := of_inj dcaller dcaller' (dfn.trans dfn'.symm) same
-            have a := good.1
-            have b := good'.1
-            dsimp only at a b
-            rw [a, same, ← b]
-            exact headed'
-        rcases headerPart_takes prm sp src f settled found he headed with ⟨t, ht, taken⟩ | taken
+      obtain ⟨good, _, dcaller, later⟩ := live_arrives prm sp src f e he
+      obtain ⟨i, mem⟩ := into e he
+      -- The header an edge passes is a function of where it arrives.
+      have alike : ∀ e' ∈ liveEdges prm sp src f, e'.dst = e.dst → headerOf e.passed = headerOf e'.passed := by
+        intro e' he' same
+        have a : headerOf e.passed = entryLoop f.body e.dst.pos e.dst.phase := good.1
+        have b : headerOf e'.passed = entryLoop f.body e'.dst.pos e'.dst.phase :=
+          (live_arrives prm sp src f e' he').1.1
+        rw [a, b, same]
+      rcases machine_entry prm sp src f settled entry dcaller mem with
+        same | ⟨q, part, hq, found, e', he', dst, headed⟩ | ⟨r, is, eq, e', he', dst, headed⟩
+      · exact absurd same (entry_later (g := f) rfl good.2 later)
+      · have hp := List.mem_filterMap.2 ⟨q, hq, found⟩
+        rcases headerPart_takes prm sp src f settled found he ((alike e' he' dst).trans headed) with
+          ⟨t, ht, taken⟩ | taken
         · refine .inl ⟨t, ?_, taken⟩
           rw [table]
           exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
             (List.mem_flatMap.2 ⟨part, hp, ht⟩)))
         · refine .inr ⟨part.2.1, ?_, taken⟩
-          rw [nexts]
+          rw [buildFn_nexts prm sp src f settled entry]
           exact List.mem_map.2 ⟨part, hp, rfl⟩
-      · -- A point that is no header's.
-        obtain ⟨r, hr, eq⟩ := List.mem_map.1 mem
-        obtain ⟨t, ht, is⟩ := List.mem_filterMap.1 hr
-        obtain ⟨_, e', he', dst, headed'⟩ := target_facts prm sp src f ht
-        obtain ⟨good', dfn', dcaller', _⟩ := live_arrives prm sp src f e' he'
-        have key : SPt.of t = SPt.of e.dst := by
-          rw [← joined_key prm src f _ is, eq]
-        have same : e.dst = t :=
-          of_inj dcaller (dst ▸ dcaller') (dfn.trans (dst ▸ dfn').symm) key.symm
-        have headed : headerOf e.passed = none := by
-          have a := good.1
-          have b := good'.1
-          dsimp only at a b
-          rw [a, same, ← dst, ← b]
-          exact headed'
-        refine .inl ⟨r.1, ?_, joined_takes prm sp src f is he same headed⟩
+      · refine .inl ⟨r.1, ?_, joined_takes prm sp src f is he rfl ((alike e' he' dst).trans headed)⟩
         rw [eq]
-        exact whole
-      · -- The ends of the activations.
-        exfalso
-        obtain ⟨r, hr, mem⟩ := List.mem_flatMap.1 mem
-        obtain ⟨e', _, found⟩ := List.mem_filterMap.1 hr
-        unfold SymEdge.exitPoints at found
-        cases ex : e'.exit with
-        | none => simp [ex] at found
-        | some v =>
-          simp only [ex, Option.map_some, Option.some.injEq] at found
-          subst found
-          have tagged : ∀ {p : SPt} {t : String}, SPt.of e.dst = p → p.tag = t → tagClass t = 0 := by
-            intro p t same tag
-            rw [← tag, ← same]
-            exact untagged
-          cases called' : e'.call with
-          | none =>
-            simp only [called', List.mem_singleton, Prod.mk.injEq] at mem
-            have := tagged mem.1 rfl
-            exact absurd ((tagClass_exit _).symm.trans this) (by decide)
-          | some c =>
-            simp only [called', List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at mem
-            rcases mem with mem | mem
-            · have := tagged mem.1 rfl
-              exact absurd ((tagClass_call _).symm.trans this) (by decide)
-            · have := tagged mem.1 rfl
-              exact absurd ((tagClass_exit _).symm.trans this) (by decide)
+        exact mem
     · refine ⟨now, ⟨begins, fun nil => ?_⟩, .inl ⟨_, chainIn _ (by rw [shape]; exact mem),
         List.mem_singleton.2 rfl⟩⟩
       rw [nil] at mem
