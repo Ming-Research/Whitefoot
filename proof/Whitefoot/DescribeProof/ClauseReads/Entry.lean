@@ -223,7 +223,8 @@ theorem entry_available (laws : StateLaws σ)
     | owned _ => cases cap
     | ref p' ks =>
       simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true] at cap
-      obtain ⟨-, w, hw, ht⟩ := cap
+      obtain ⟨⟨-, at_⟩, w, hw, ht⟩ := cap
+      rw [beq_iff_eq.1 at_] at hw
       exact available_place laws sel root valid hrty rfl (by rw [stores]; exact hw) (typed_of_typedHeld ht)
     | range b es ks =>
       simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true, List.all_eq_true] at cap
@@ -251,7 +252,7 @@ theorem constants_stand {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine
 theorem reaches_of_mem {C P : Type} [Code C P] {c : C} {env : Env} {ms : List (Machine P)}
     (ex : Execution c env ms) {m : Machine P} (h : m ∈ ms) : Reaches c env (Machine.start c) m := by
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 (List.mem_reverse.2 h)
-  exact execution_reaches ex i m hi
+  exact ReadyArrivalsProof.execution_reaches ex i m hi
 
 /-- The field `ReadsThere.entry` of an execution whose ranges are counted. -/
 theorem reads_at_entry {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt}
