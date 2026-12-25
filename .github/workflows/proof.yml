@@ -31,11 +31,13 @@
 # starts from the kept build of this workflow that leaves the least to rebuild
 # (.github/proof-sources.pl), and builds the whole model when there is none. A
 # passed build of a run on main, the engine's check of a commit to merge
-# included, is kept where none is of its sources. The build stage of a run that
+# included, is kept where none is of its sources, except a check before its
+# turn, which keeps none. The build stage of a run that
 # restored one runs as `proof-build-cached`, whose budget follows the
 # estimated time of the modules it rebuilds, or as `proof-build-unestimated`
 # when there is no estimate (.github/proof-check.sh). The time each module took
-# is kept in an entry of its own, `proof-times-`, under the same rule: the
+# is kept in an entry of its own, `proof-times-`, under the same rule except
+# for a check before its turn: the
 # choice of the start needs it, and with it a build from nothing runs as
 # `proof-build`, held to a budget that follows the estimated time of the whole
 # model.
