@@ -3,8 +3,9 @@
 What the research of #1974 saw on main at `8d1aee757`. Each program here was
 compiled by both rule sets: *active* is the checker of `spec/kernel-spec.md`,
 *draft* the one of `spec/next/kernel-spec.md`. The programs that become
-conformance cases move to `tests/conformance/next/cases/`; this record keeps
-the rest and the work counts.
+conformance cases moved to `tests/conformance/next/cases/`, whose name the
+table gives; this record keeps the rest and the work counts. The columns are
+what main gave before the change of #1974.
 
 A *trial* is an experimental change of the draft's checker behind a flag. The
 trials are in commit `c9618aaca` of this work's history and were removed after
@@ -13,25 +14,25 @@ it.
 | program | active | draft | draft with the trial |
 |---|---|---|---|
 | `p2-range-same`, `p2-range-le` | PRF-1 | PRF-1, a repeated step | |
-| `p2-range-swap` | PRF-1 | REL-6: not judged a repeat | |
+| `prf1-neg-a-range-step-repeats-with-its-equality-swapped` | PRF-1 | REL-6: not judged a repeat | |
 | `p4-loop-unchanged` | RANGE-1 | REL-5 condition 2 | |
-| `p5-three-arms-holds` | INV-1 | accepted | |
-| `p5-three-arms-fails` | INV-1 | REL-6 | |
+| `der1-pos-a-sum-over-two-values-one-three-way-join-gives` | INV-1 | accepted | |
+| `der1-neg-a-sum-one-arm-of-a-three-way-join-exceeds` | INV-1 | REL-6 | |
 | `p5-name-range` | accepted | accepted | |
 | `p5-guarded-range`, `p5-differ-range` | accepted | REL-6 | REL-6 (rule names) |
 | `p5-guarded-restated` | accepted | accepted | |
-| `p6-map-twice` | OP-2 | OP-17 | accepted (key content) |
-| `p6-field-twice`, `p6-field-twice-nested`, `p6-keyset-twice` | TYPE-9 | OP-17 | accepted (key content) |
-| `p6-field-written-between`, `p6-key-bytes-written-between`, `p6-key-param-bytes-written-between`, `p6-other-key` | TYPE-9 | OP-17 | OP-17 |
-| `p6-shared-two-statements` | OP-2 | OP-17 | OP-17 |
-| `p7-two-reads`, `p7-index-after-call` | INV-1, FN-8 | accepted | |
-| `p7-after-growth` | refused | REL-6 | |
+| `op4-pos-one-map-entry-read-twice-by-one-byte-key` | OP-2 | OP-17 | accepted (key content) |
+| `op4-pos-one-field-map-entry-read-twice-by-one-byte-key`, `op4-pos-one-field-map-entry-read-again-below-its-own-read`, `pre1-neg-two-selections-by-one-key-set` | TYPE-9 | OP-17 | accepted (key content) |
+| `op4-neg-a-map-entry-written-between-two-reads-by-one-key`, `op4-neg-a-map-key-s-bytes-written-between-two-reads`, `op4-neg-a-map-key-parameter-s-bytes-written-between-two-reads`, `op4-neg-two-map-keys-that-may-differ` | TYPE-9 | OP-17 | OP-17 |
+| `op4-neg-one-map-key-in-two-atomic-statements` | OP-2 | OP-17 | OP-17 |
+| `ref4-pos-a-page-reference-s-length-is-the-page-s`, `ref4-pos-an-index-a-call-bounds-by-a-page-reference` | INV-1, FN-8 | accepted | |
+| `ref4-neg-a-page-that-may-grow-after-its-reference` | refused | REL-6 | |
 | `p8-all-take-back`, `p8-all-user`, `p8-all-user-held` | EFF-5 | EFF-5 | accepted (`all`), by active too |
 | `p8-two-maybe-one`, `p8-all-and-segment` | EFF-5 | EFF-5 | EFF-5 |
 | `p8-range-user` | accepted | accepted | |
 
 The key content trial also gave a key set's selection the set's content, so it
-accepted `p6-keyset-twice`. The draft refuses that program by design: each
+accepted `pre1-neg-two-selections-by-one-key-set`. The draft refuses that program by design: each
 formation of `&m^[ks]` captures a selection of its own (PRE-1, decision
 `positions-separate-entries-of-one-selection`). Only the results for byte-run
 keys support a change.
@@ -56,9 +57,20 @@ the bounds, or with the trials of the key's content, `all` and rule names. Two
 pinned diagnostics change their wording with the key's content: a key is named
 as a value a parameter held at entry.
 
+The work of the draft's checker over the corpus, on main at `f7ebb7c35` and
+with the change, over the same cases:
+
+| count | before | after |
+|---|---|---|
+| theory calls | 614,880 | 615,314 |
+| literals handed to them | 8,717,634 | 8,720,460 |
+| probes, trials | 299,954, 24,454 | 299,954, 24,454 |
+| obligations the shortcut proves | 39,134 | 39,134 |
+| bounds at block entries | 7,968 | 7,967 |
+
 ## One choice per join in the Lean model
 
-Commit `d533d9a3f` of this work's history tries it and was reverted after it.
+Commit `d533d9a3f` of this work's history tried it.
 The completed problem keeps one choice per joined value; where the decision
 reads the choices (`Elab.ctxWith`, `Elab.undecided`), those of one join become
 one, whose cases each join the cases of one input. `St`, `elaborate` and every
