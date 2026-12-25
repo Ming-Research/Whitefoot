@@ -105,9 +105,10 @@ end
 /-- What chapters 3 to 6 judged of a program, as its rows read it: the walk
 of each row whose point is at a node chapter 7 analyses finds no fault over
 what that node's accesses give, however many bytes its keys have; nor does
-that of the node's guard; and the operand of a node chapter 9 dispatches at is
-of the type its view gives. A row of a form the construct table does not step
-yet ends its walk without a fault, as its text is no part's of these. -/
+that of the guard, where the node begins an atomic statement; and the operand
+of a node chapter 9 dispatches at is of the type its view gives. A row of a
+form the construct table does not step yet ends its walk without a fault, as
+its text is no part's of these. -/
 structure SourceTyped {T K : Type} [DecidableEq T] (x : SourceTypes T) (code : SiteCode) (tc : TypeCells T)
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : SourcePt → Option (Nat × Nat))
     (fns : Prog T K) (site : SourcePt → Option (String × Nat)) : Prop where
@@ -116,7 +117,7 @@ structure SourceTyped {T K : Type} [DecidableEq T] (x : SourceTypes T) (code : S
     nodeOf pt = some (fn, j) → nodeAt? tc bodies pr fn j = some (c, a, node) →
     (codeWalk x tc code pt act).sound (nodeTape kw c (x.runs fn) a node) = true
   guards : ∀ (pt : SourcePt) (fn j : Nat) (c : Ctx T) (a : AState T) (node : Node T) (kw : KeyWidths),
-    nodeOf pt = some (fn, j) → nodeAt? tc bodies pr fn j = some (c, a, node) →
+    nodeOf pt = some (fn, j) → nodeAt? tc bodies pr fn j = some (c, a, node) → node.beginsAtomic = true →
     (headerWalk x tc code pt).sound (guardTape kw c (x.runs fn) a node) = true
   operands : ∀ (pt : SourcePt) (fn j : Nat) (c : Ctx T) (a : AState T) (node : Node T) (kw : KeyWidths)
     (name : String) (i : Nat) (f : Fn T K) (b : BodyView T) (t : T),
@@ -167,7 +168,7 @@ def ReadsTyped {T C P : Type} [DecidableEq T] [Code C P] (c : C) (env : Env) (tc
     ∀ o h seen next, x.mode = .atomic o h seen next → h.words.length ≤ seen.length →
       m.strands.any (fun y => y.id != x.id && y.holding.contains o) = false →
       ∃ fn j cx a node kw, nodeOf f.point = some (fn, j) ∧ nodeAt? tc bodies pr fn j = some (cx, a, node) ∧
-        TestAnswers tc [o] (h.test (seen.map (·.1))) (guardTape kw cx (runs fn) a node) m.store
+        node.beginsAtomic = true ∧ TestAnswers tc [o] (h.test (seen.map (·.1))) (guardTape kw cx (runs fn) a node) m.store
 
 /-! ## The form of rows -/
 

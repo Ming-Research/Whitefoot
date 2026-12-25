@@ -657,7 +657,7 @@ theorem readsTyped_of (core : EventReadsTyped) (boundaries : PartBoundariesHold)
       shared := ⟨G, shared⟩ }
     have header := headers m s x f fs o h seen next fn j _ a node reach live look none_ waits words others frames point
       found
-    refine ⟨fn, j, ctxAt R.tc (R.pr fn) b j, a, node, keyWidths (R.val m f), point, found, ?_⟩
+    refine ⟨fn, j, ctxAt R.tc (R.pr fn) b j, a, node, keyWidths (R.val m f), point, found, by rw [Node.beginsAtomic, only]; rfl, ?_⟩
     refine test_answers (accs := guardReads (keyWidths (R.val m f)) (ctxAt R.tc (R.pr fn) b j) a node)
       (fun q k acc ok => ?_) _ [] header.2
     simp only [guardRealizes] at ok

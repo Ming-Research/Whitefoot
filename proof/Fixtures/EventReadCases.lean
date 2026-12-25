@@ -60,6 +60,7 @@ def admitsB (tc : TypeCells T) : Kind T → Held → Bool
   | .ref, .ref _ _ => true
   | _, _ => false
 
+omit [DecidableEq T] in
 theorem admitsB_sound {tc : TypeCells T} {κ : Kind T} {h : Held} (ok : admitsB tc κ h = true) : κ.admits tc h := by
   cases κ <;> cases h <;> first | exact ok | trivial | cases ok
 
@@ -71,6 +72,7 @@ def plainRefs (b : Body T) (s : Store) (act : ActId) : Bool :=
       | some (.ref _ _) | none => true
       | _ => false
 
+omit [DecidableEq T] in
 theorem plainRefs_kinded {tc : TypeCells T} {b : Body T} {s : Store} {act : ActId} (ok : plainRefs b s act = true) :
     RefsKinded tc b (fun _ => false) s act := by
   unfold plainRefs at ok
@@ -196,7 +198,7 @@ theorem advance_moves {r : StrandReach} {row next : Row P} {s t : Store} {acc ac
       · rename_i old got
         obtain ⟨t', put, eq⟩ := Option.map_eq_some_iff.mp h
         cases eq
-        exact ⟨_, _, rfl, .claim rfl defined got rfl put⟩
+        cases hu : u old <;> rw [hu] at put <;> exact ⟨_, _, rfl, .claim rfl defined got hu put⟩
       · cases h
     · cases h
   | outside why => simp [advance] at h
@@ -209,10 +211,12 @@ theorem advance_of {r : StrandReach} {row next : Row P} {s t : Store} {a : Acces
   | consume ha hd hg hp => subst ha; unfold advance; simp only [hd, hg, hp, ↓reduceIte]
   | write ha hd hp => subst ha; unfold advance; simp only [hd, hp, ↓reduceIte]
   | claim ha hd hg hu hp =>
-    subst ha hu
+    subst ha
     unfold advance
-    simp only [hd, hg, ↓reduceIte]
-    exact Option.map_eq_some_iff.mpr ⟨_, hp, rfl⟩
+    simp only [hd, hg, hu, ↓reduceIte]
+    refine Option.map_eq_some_iff.mpr ⟨_, ?_, rfl⟩
+    rw [← hp]
+    cases ‹Option Held› <;> rfl
 
 /-- A row's execution after its first `n` accesses. -/
 def cutAt (r : StrandReach) (row : Row P) (s : Store) : Nat → Option (Cut P)
@@ -257,6 +261,7 @@ def plainThroughout (b : Body T) (act : ActId) (r : StrandReach) (start : Row P)
     | some (_, s, _) => plainRefs b s act
     | none => true
 
+omit [DecidableEq T] in
 theorem plain_at {tc : TypeCells T} {b : Body T} {act : ActId} {r : StrandReach} {start row : Row P}
     {initial s : Store} {acc : List RowEvent} {N : Nat} (ok : plainThroughout b act r start initial N = true)
     (path : RowPrefix r start initial row s acc) : RefsKinded tc b (fun _ => false) s act := by
@@ -300,7 +305,7 @@ def rowReadAt (R : Realized C P T) (at_ : Nat × Nat) (s : StrandId) (n N : Nat)
         let kw := keyWidths (R.val m f)
         decide (R.nodeOf f.point = some at_) && !node.transfers &&
         (match execRow st.reach row m.store [] with
-          | .ok _ evs _ => evs.all (fun | .access x _ => !x.claim | _ => true)
+          | .ok _ evs _ => evs.all (fun | RowEvent.access x _ => !x.claim | _ => true)
           | .stuck _ => false) &&
         plainThroughout c.body f.act st.reach row m.store N &&
         (!taken || decide (node.evs.length = 1) &&

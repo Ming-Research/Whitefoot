@@ -33,14 +33,14 @@ def types : SourceTypes String where
   construction _ := none
   runs _ _ := false
 
-/-- Whether the walks of the row and of the guard at a point find no fault over
-the accesses of its node. -/
+/-- Whether the walk of the row at a point, and that of the guard where its node
+begins an atomic statement, find no fault over the node's accesses. -/
 def typedAt (pt : SourcePt) (fn j : Nat) : Bool :=
   let kw := keyWidths firstCaseValues
   match nodeAt? firstCaseCells firstCaseBodies firstCaseNoFacts fn j with
   | some (c, a, node) =>
     (codeWalk types firstCaseCells code pt ([], 0)).sound (nodeTape kw c (types.runs fn) a node) &&
-      (headerWalk types firstCaseCells code pt).sound (guardTape kw c (types.runs fn) a node)
+      (!node.beginsAtomic || (headerWalk types firstCaseCells code pt).sound (guardTape kw c (types.runs fn) a node))
   | none => false
 
 #guard firstCaseNodes.length == 21

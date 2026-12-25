@@ -159,7 +159,7 @@ theorem readsOfRuns (eventReads : EventReadsTyped) (accepts : R.Accepts src) (h 
     (free : RaceFreeRuns (R.code src) env) :
     ReadsTyped (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.types.runs :=
   readsTyped_of (R := w.realized src env) eventReads partBoundariesHold
-    (fun m reach => (CountedRuns.reached_of_realizes (R := w.realized src env)
+    (fun m reach => (reached_of_realizes (R := w.realized src env)
       (codeRealizes accepts h.ownership free) (h.ownership.holds free) h.ownership.constants
       (h.ownership.handles free) (h.ownership.walks free) (h.ownership.starts free) m reach).1)
     (h.ownership.attempts free) (h.ownership.headers free) h.ownership.transfers h.ownership.named
