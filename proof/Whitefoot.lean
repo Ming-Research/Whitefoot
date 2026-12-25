@@ -1098,6 +1098,7 @@ import Whitefoot.RowActsStatements
 import Whitefoot.DescribeProof.Rows
 import Whitefoot.DescribeProof.Compose
 import Whitefoot.DescribeProof.Others
+import Whitefoot.DescribeProof.Others.Open
 import Whitefoot.DescribeProof.Formed.Arrivals
 import Whitefoot.DescribeProof.Formed.Edges
 import Whitefoot.DescribeProof.Formed.Order
