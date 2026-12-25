@@ -154,13 +154,6 @@ import Fixtures.OwnershipAtomic
 import Fixtures.OwnershipAtomicTesting
 import Fixtures.RowsAgainstRealization
 import Fixtures.RealizationControls
-import Fixtures.OwnershipAtomicRealizesWalk
-import Fixtures.OwnershipAtomicRealizesWalk1
-import Fixtures.OwnershipAtomicRealizesWalk2
-import Fixtures.OwnershipAtomicRealizesWalk3
-import Fixtures.OwnershipAtomicRealizesWalk4
-import Fixtures.OwnershipAtomicRealizesWalk5
-import Fixtures.OwnershipAtomicRealizesWalk6
 import Fixtures.SecondCaseRows
 import Fixtures.OwnershipAtomicRealizes
 import Fixtures.ScopeExitResearch
