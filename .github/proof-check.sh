@@ -120,7 +120,8 @@
 # record `proof/.lake/whitefoot-sources` that the build which made the
 # directory left in it: one line `SHA1 PATH` for every module file. After a
 # build stage that failed it leaves out the modules that build had to make and
-# did not finish, and LOGDIR/unfinished holds the seconds they last took, so
+# did not finish, LOGDIR/unfinished holds the seconds they last took and
+# LOGDIR/unfinished-roots hashes of those that import none of the others, so
 # that the fast workflow can keep a failed build too. A module the record leaves
 # out counts as changed, and Lake checks its proof again. The
 # modules to rebuild, k of the n module files, are those whose source differs
@@ -163,7 +164,7 @@ here=$(cd -- "$(dirname -- "$0")" && pwd)
 logs=${1:-$(mktemp -d "${TMPDIR:-/tmp}/proof-check.XXXXXX")}
 mkdir -p "$logs"
 : > "$logs/stages"
-rm -f "$logs/memory" "$logs/unfinished" "$logs/finished" "$logs/compiling"
+rm -f "$logs/memory" "$logs/unfinished" "$logs/unfinished-roots" "$logs/finished" "$logs/compiling"
 now() {
     perl -MTime::HiRes=time -e 'printf "%.6f", time'
 }
@@ -366,9 +367,10 @@ for stage in "${stages[@]}"; do
         else
             rm -f proof/.lake/whitefoot-sources proof/whitefoot-times
             if partial=$(perl "$sources" partial "$check_start" "$build_start" "$logs/plan" "$logs/$label.log"); then
-                read -r unfinished seconds finished <<< "${partial%%$'\n'*}"
+                read -r unfinished seconds finished roots <<< "${partial%%$'\n'*}"
                 echo "$seconds" > "$logs/unfinished"
                 echo "$finished" > "$logs/finished"
+                echo "${roots:--}" > "$logs/unfinished-roots"
                 echo "proof-check: the build did not finish $unfinished modules ($seconds s at their last times); the record of the kept sources leaves them out"
             else
                 partial=

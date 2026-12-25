@@ -83,7 +83,9 @@ fn a_join_s_choice_names_what_a_range_fact_under_it_does() {
         for rule in &problem.rules {
             let named = rule.guards.iter().chain(&rule.conclusions).flat_map(Literal::atoms).collect::<HashSet<_>>();
             for (selector, join, _) in &joins {
-                let under = rule.condition.iter().flat_map(Literal::atoms).any(|atom| atom == *selector);
+                let under = rule.under.is_some_and(|under| {
+                    problem.conditions[under].iter().flat_map(|(taken, _)| taken.atoms()).any(|atom| atom == *selector)
+                });
                 if !under || named.iter().any(|atom| selectors.contains(atom)) {
                     continue;
                 }

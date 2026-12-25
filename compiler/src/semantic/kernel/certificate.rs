@@ -812,8 +812,8 @@ fn held_clause(
     site: &NodePath,
 ) -> Result<Option<(Point, ClauseRoots, bool)>, StateFailure> {
     let mut found = None;
-    for fact in state.facts(point)? {
-        let mut inner = &fact;
+    for fact in &state.facts_at(point)? {
+        let mut inner = fact;
         while let Fact::Guarded { fact, .. } = inner {
             inner = fact.as_ref();
         }
@@ -841,8 +841,8 @@ fn carried_of(
     invariant: &RangeClause<Read>,
     first: ValueId,
 ) -> Result<bool, StateFailure> {
-    for fact in state.facts(point)? {
-        if let Fact::Clause { name: ClauseName::Carried { declared, part }, at, roots, .. } = &fact
+    for fact in &state.facts_at(point)? {
+        if let Fact::Clause { name: ClauseName::Carried { declared, part }, at, roots, .. } = fact
             && **declared == *invariant
             && let Some(subscripts) = state.subscripts_to(first, part)
             && state.clause_read(*at, roots, part, &subscripts)? == Some(first)

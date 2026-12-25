@@ -10,6 +10,7 @@
 
 mod adversarial;
 mod combinations;
+mod executed_exits;
 mod held_values;
 mod invariants;
 mod join_choices;
@@ -17,6 +18,8 @@ mod joined_values;
 mod left_out;
 mod listed_reads;
 mod measure_joins;
+mod merged_facts;
+mod nested_exits;
 mod probes;
 mod random_joins;
 mod read_arms;
@@ -26,6 +29,7 @@ mod read_values;
 mod reads;
 pub(crate) mod redundancy;
 mod reference_lengths;
+mod search_growth;
 mod shared_facts;
 mod stopped_joins;
 mod truth_tables;
@@ -103,8 +107,9 @@ fn over_values(state: &mut State<'_>, point: Point, relation: &Relation<Read>) -
 /// What the join at `join` records, given the facts each of its inputs ends
 /// with, those inputs the basis finds contradictory left out.
 fn joined(state: &mut State<'_>, join: IrBlockId, inputs: &[Vec<Fact>]) -> Joined {
-    let (contradictory, _) = contradictory_inputs(state, join, inputs).expect("the inputs are judged");
-    bounds(state, join, inputs, &contradictory).expect("bounds")
+    let inputs = inputs.iter().map(|facts| facts.iter().cloned().collect()).collect::<Vec<_>>();
+    let (contradictory, _) = contradictory_inputs(state, join, &inputs).expect("the inputs are judged");
+    bounds(state, join, &inputs, &contradictory).expect("bounds")
 }
 
 fn block_id(block: usize) -> IrBlockId {

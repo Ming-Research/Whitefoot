@@ -162,6 +162,7 @@ fn a_value_named_only_under_a_condition_leaves_its_join_undecided() {
         )],
         rules: vec![Rule {
             condition: vec![Literal::equal(&x(sel), &c(0))],
+            under: None,
             guards: Vec::new(),
             conclusions: vec![Literal::at_most(&x(v), &c(100))],
         }],

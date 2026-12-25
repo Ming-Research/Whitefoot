@@ -46,6 +46,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use super::relation::{RangeClause, Read, ReadCheck, Relation, Sum, Written, compare};
+use super::state::fact_chain::FactChain;
 use super::state::facts::{ClauseRoots, Fact, Instance};
 use super::state::loops::CountedLoop;
 use super::state::values::{Condition, ValueId};
@@ -67,7 +68,7 @@ use theory::{Tags, Theory, TheoryWork, Unit};
 pub(crate) struct Judged {
     /// The point, and the state's revision its facts were read at.
     at: Option<(Point, usize)>,
-    facts: Rc<HashSet<Fact>>,
+    pub(super) facts: FactChain,
     formed: Option<Rc<Forming<()>>>,
     /// Whether the facts are contradictory, once asked.
     contradictory: Option<bool>,
@@ -87,7 +88,7 @@ fn take_facts(state: &mut State<'_>, point: Point) -> Result<(), StateFailure> {
     if state.judged.at == at && state.judged.formed.is_some() {
         return Ok(());
     }
-    let facts = phases::time(phases::Phase::Facts, || state.facts(point))?;
+    let facts = phases::time(phases::Phase::Facts, || state.facts_at(point))?;
     let mut former = Former::new(state, point);
     for fact in &facts {
         former.fact(fact)?;
@@ -98,7 +99,7 @@ fn take_facts(state: &mut State<'_>, point: Point) -> Result<(), StateFailure> {
         state.judged.taken += facts.len();
     }
     state.judged.at = at;
-    state.judged.facts = Rc::new(facts.into_iter().collect());
+    state.judged.facts = facts;
     state.judged.formed = Some(Rc::new(formed));
     state.judged.contradictory = None;
     Ok(())
@@ -106,9 +107,9 @@ fn take_facts(state: &mut State<'_>, point: Point) -> Result<(), StateFailure> {
 
 /// The problem every obligation at `point` starts as, and the state's facts
 /// there.
-fn at_point<'s, 'f>(state: &'s mut State<'f>, point: Point) -> Result<(Former<'s, 'f>, Rc<HashSet<Fact>>), StateFailure> {
+fn at_point<'s, 'f>(state: &'s mut State<'f>, point: Point) -> Result<(Former<'s, 'f>, FactChain), StateFailure> {
     take_facts(state, point)?;
-    let facts = Rc::clone(&state.judged.facts);
+    let facts = state.judged.facts.clone();
     let formed = match &state.judged.formed {
         Some(formed) => formed.as_ref().clone(),
         None => return Err(StateFailure("the facts at a point are not formed".to_owned())),
@@ -337,12 +338,12 @@ fn form(
     }
     let (mut former, facts) = match iterations {
         Some(iterations) => {
-            let facts = state.facts(point)?;
+            let facts = state.facts_at(point)?;
             let mut former = Former::over_iterations(state, iterations.clone());
             for fact in &facts {
                 former.fact(fact)?;
             }
-            (former, Rc::new(facts.into_iter().collect()))
+            (former, facts)
         }
         None => at_point(state, point)?,
     };
@@ -778,7 +779,7 @@ fn meeting_former<'s, 'f>(
         Some(iterations) => (iterations.entry, Former::over_iterations(state, iterations.clone())),
         None => (point, Former::new(state, point)),
     };
-    let facts = former.state.facts(point)?;
+    let facts = former.state.facts_at(point)?;
     for fact in facts.iter().chain(extra.iter().filter(|fact| !facts.contains(fact))) {
         former.fact(fact)?;
     }
@@ -786,9 +787,10 @@ fn meeting_former<'s, 'f>(
     for (copy, at) in reached {
         former.set_copy(*copy);
         former.reach(at.block);
-        for fact in former.state.facts(*at)? {
-            if !facts.contains(&fact) {
-                former.fact(&fact)?;
+        let own = former.state.facts_at(*at)?;
+        for fact in own.since(&own.common(&facts)) {
+            if !facts.contains(fact) {
+                former.fact(fact)?;
             }
         }
     }
@@ -897,7 +899,7 @@ pub(crate) fn interval(
 pub(crate) fn constant_with(
     state: &mut State<'_>,
     point: Point,
-    facts: &[Fact],
+    facts: &[&Fact],
     out: &Tags,
     value: ValueId,
     range: (i128, i128),
@@ -964,21 +966,22 @@ pub(crate) fn contradictory_with_no_case(state: &mut State<'_>, point: Point) ->
 /// relation, whether it finds the state contradictory.
 #[cfg(test)]
 pub(crate) fn basis(state: &mut State<'_>, point: Point, relation: Option<&Relation<ValueId>>) -> Result<bool, StateFailure> {
-    let facts = state.facts(point)?;
+    let facts = state.facts_at(point)?;
     Ok(basis_with(state, point, &facts, relation)?.0)
 }
 
 /// Whether the basis at `point`, these facts holding there, decides
 /// `relation` [DER-3], or with none finds the facts contradictory, with the
 /// theory step's work.
-pub(crate) fn basis_with(
+pub(crate) fn basis_with<'x>(
     state: &mut State<'_>,
     point: Point,
-    facts: &[Fact],
+    facts: impl IntoIterator<Item = &'x Fact>,
     relation: Option<&Relation<ValueId>>,
 ) -> Result<(bool, TheoryWork), StateFailure> {
+    let facts = facts.into_iter().collect::<Vec<_>>();
     let asked = relation.map(Asked::Relation);
-    let Some((mut basis, ids)) = Basis::new(state, point, facts, asked.as_slice(), &mut |_, _, _| Ok(None))? else {
+    let Some((mut basis, ids)) = Basis::new(state, point, &facts, asked.as_slice(), &mut |_, _, _| Ok(None))? else {
         return Ok((false, TheoryWork::default()));
     };
     let decided = match ids.as_slice() {

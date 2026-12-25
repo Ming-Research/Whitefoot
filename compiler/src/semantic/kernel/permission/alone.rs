@@ -536,7 +536,10 @@ impl<'f> Alone<'_, 'f> {
 pub(super) fn copied<'f>(state: &State<'f>) -> State<'f> {
     #[cfg(test)]
     counted::add(0, state.value_count());
-    state.clone()
+    let copy = state.clone();
+    #[cfg(test)]
+    state.count_copied_facts(&copy);
+    copy
 }
 
 /// What a walk hands over where it stops: the state, each fact a source could
@@ -631,6 +634,11 @@ pub(crate) mod counted {
             let [walked, copied] = work.get();
             work.set([walked + instructions, copied + values]);
         });
+    }
+
+    /// The counts since they were last taken.
+    pub(crate) fn so_far() -> [usize; 2] {
+        WORK.with(Cell::get)
     }
 
     /// The instructions walked and the values copied since they were last
