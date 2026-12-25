@@ -114,6 +114,11 @@ pub(super) struct BehaviorInventory {
     /// own in an identity. References share the ones they name, so writing
     /// each one out wherever it is named could double the text at each level.
     pub(super) identities: RefCell<HashMap<FunctionReferenceId, String>>,
+    /// How each function reference is written in the name of a type or an
+    /// instance over it, once every function it names has an instance.
+    pub(super) spellings: RefCell<HashMap<FunctionReferenceId, String>>,
+    /// How many functions with arguments were written without an instance.
+    pub(super) unnamed: std::cell::Cell<usize>,
     /// The arguments each binding group gives, the same wherever it is named.
     expanded: HashMap<DeclarationId, Vec<GenericArgument>>,
     binding_sites: RefCell<BindingSites>,

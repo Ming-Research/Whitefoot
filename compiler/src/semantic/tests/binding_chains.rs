@@ -159,7 +159,7 @@ fn two_objects_may_be_one_only_where_their_chains_are_one() {
 
 /// [FN-3] the name kept of an object's type for the lock ledger, each time an
 /// atomic statement holds one, grows with the chain its type is over and not
-/// with the paths through it.
+/// with the paths through it; and objects over two chains have two names.
 #[test]
 fn the_name_of_an_object_s_type_grows_with_its_chain_and_not_its_paths() {
     let [short, long] = [8, 16].map(|depth| {
@@ -172,7 +172,9 @@ fn the_name_of_an_object_s_type_grows_with_its_chain_and_not_its_paths() {
                 CheckedStatement::Atomic { targets, .. } => Some(targets),
                 _ => None,
             });
-            targets.expect("an atomic statement").iter().map(|target| target.ledger_state.len()).sum::<usize>()
+            let names = targets.expect("an atomic statement").iter().map(|target| &target.ledger_state).collect::<Vec<_>>();
+            assert_ne!(names[0], names[1], "at {depth} levels");
+            names.iter().map(|name| name.len()).sum::<usize>()
         })
     });
     assert!(short > 0 && 2 * long <= 5 * short, "{short} bytes at 8 levels, {long} at 16");

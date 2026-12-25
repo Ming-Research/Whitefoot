@@ -9,6 +9,7 @@ use crate::semantic::check::DeclarationInventory;
 use crate::semantic::check::FunctionContext;
 use crate::semantic::check::TypeContext;
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use crate::syntax::NodeId;
@@ -28,6 +29,10 @@ use super::write_admission::WriteAdmission;
 use super::{
     CheckStop, Checker, Constructor, EffectSet, FunctionSignature, LocalBinding, TypedExpression,
 };
+
+/// The most bytes the arguments of a function argument take where the name of
+/// a type or an instance writes them out.
+const WRITTEN_ARGUMENTS: usize = 160;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum AccessKind {
@@ -2383,21 +2388,50 @@ impl<'unit> TypeContext<'unit> {
     }
     /// The callee one function argument names [GRAM-2 `function_arg`]: the
     /// instance it selects when one exists, and otherwise the declaration
-    /// or formal parameter it names.
+    /// or formal parameter it names. Where its own arguments take more than
+    /// [`WRITTEN_ARGUMENTS`] bytes, a digest of them stands for them: a
+    /// function that names another twice would double the text at each level.
     fn function_argument_spelling(
         &self,
         function: super::behavior::FunctionArgument,
     ) -> Result<String, CheckStop> {
+        let reference = match function {
+            super::behavior::FunctionArgument::Source { reference, .. } => Some(reference),
+            super::behavior::FunctionArgument::Parameter(_) => None,
+        };
+        if let Some(known) = reference.and_then(|id| self.behavior.spellings.borrow().get(&id).cloned()) {
+            return Ok(known);
+        }
         if let Some(signature) = self
             .function_argument_instance(function)
             .ok()
             .and_then(|instance| self.signatures.get(instance.0 as usize))
         {
-            return self.render_function_instance(signature);
+            let unnamed = self.behavior.unnamed.get();
+            let mut spelling = self.render_function_instance(signature)?;
+            if spelling.len() > signature.name.len() + WRITTEN_ARGUMENTS {
+                let digest = crate::spec::sha256::digest(spelling.as_bytes());
+                spelling = format!("{}::<#", signature.name);
+                for byte in &digest[..8] {
+                    let _ = write!(spelling, "{byte:02x}");
+                }
+                spelling.push('>');
+            }
+            // Below a function that has no instance yet the text may change.
+            if let Some(id) = reference
+                && self.behavior.unnamed.get() == unnamed
+            {
+                self.behavior.spellings.borrow_mut().insert(id, spelling.clone());
+            }
+            return Ok(spelling);
         }
         let declaration = match function {
             super::behavior::FunctionArgument::Source { reference, .. } => {
-                self.function_reference(reference)?.declaration
+                let reference = self.function_reference(reference)?;
+                if reference.substitution.len() > 0 {
+                    self.behavior.unnamed.set(self.behavior.unnamed.get() + 1);
+                }
+                reference.declaration
             }
             super::behavior::FunctionArgument::Parameter(parameter) => match parameter {
                 super::generics::GenericParameterKey::Source(declaration)
