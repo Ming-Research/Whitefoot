@@ -21,4 +21,6 @@ Inputs: the 213 successful Lean builds in `lean-build-starts-2026-12-22.tsv` (co
 
 Reading: the early run saves little because the Lean builds form a chain, each lot building on the previous one's kept build, and an early run that starts before its predecessor has finished rebuilds the predecessor's changes too. Under the engine's rule the cycle is still close to one build per lot.
 
+Bias: `ahead()` adds the incremental builds of the lots an early run covers (`sum(c[base + 1:k + 2])` in `ahead-lot-model.py`). Where two adjacent lots change the same modules, a real build compiles each module once, so the sum overstates the early build and the gains above are lower bounds. This is an inference from the code, not a measurement.
+
 Not modelled: the 16 percent of batches that fail (the item's figure), the failure of an early run, the correlation between a lot's gate time and its build, and the 30-minute or budget stop of a build that rebuilds two lots. The model is a calculation over recorded durations, not a measurement of the ahead run.
