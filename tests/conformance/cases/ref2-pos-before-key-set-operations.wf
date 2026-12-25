@@ -1,4 +1,4 @@
-fn entries_after_an_insert_into_their_key_set(m: &ConcurrentHashMap<u64>, k: &[u8], keys: &KeySet) -> result: u64 reads(k), reads(m), writes(keys) {
+fn entries_after_an_insert_into_their_key_set(m: &ConcurrentHashMap<u64>, k: &[u8], keys: &KeySet) -> result: u64 reads(m), reads(k), writes(keys) {
   let entries = &m^[keys^];
   let seen = entries^.len;
   let at = key_set_insert(keys: keys, key: k);

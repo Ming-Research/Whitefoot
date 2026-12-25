@@ -171,7 +171,7 @@ private def body : Body T :=
       owned ["taken"] "Cell"
     locals := [("new", "Deep", .own), ("p", "Token", .own), ("f0", "Outer", .own), ("f1", "u64", .own),
       ("h", "Shared", .own), ("st", "u64", .ref), ("r", "u64", .ref), ("s", "u64", .ref),
-      ("slice", "Slots<u64>", .ref), ("found", "Map<Cell>", .ref)] }
+      ("kept", "Slots<u64>", .ref), ("slice", "Slots<u64>", .ref), ("found", "Map<Cell>", .ref)] }
 
 private def value : Src T := .leaf (lit (strct [strct [strct [u 0], u 0], u 0]))
 private def inside : RPlace T := at_ "x" [.field 0, .field 0]
@@ -201,12 +201,12 @@ private def ends (target : RPlace T) (e : String → Ev T) (here there : String)
 
 /-! ## Forms of use
 
-Each reads through `r`, or forms through it, after the reference's owner or
+Each reads through a reference, or forms through it, after its owner or
 another binding of its type was replaced. A `ret` ends the body, so it is
 judged as a use alone. -/
 
-private def uses (owner other : String) (path : List (StepR T)) (e : Ev T) : Bool :=
-  let after := fun x => rules body [.formRef "r" (at_ owner path), .assign (B x) value, e]
+private def uses (owner other : String) (path : List (StepR T)) (e : Ev T) (r : String := "r") : Bool :=
+  let after := fun x => rules body [.formRef r (at_ owner path), .assign (B x) value, e]
   after owner == ["REF-2"] && after other == []
 
 #guard uses "x" "y" [.field 0] (.read (via "r"))
@@ -216,7 +216,8 @@ private def uses (owner other : String) (path : List (StepR T)) (e : Ev T) : Boo
 #guard uses "x" "y" [.field 0] (.swap (via "r") (at_ "z" [.field 0]))
 #guard uses "x" "y" [.field 0] (.call 1 [.ref (via "r")] [] none false)
 #guard uses "x" "y" [.field 1] (.ret (some (.leaf (bare (via "r")))) none)
-#guard uses "shelf" "shelf2" [.field 0] (.formRange "slice" (via "r") 10 11)
+-- A range is formed only over a base of a type that has one.
+#guard uses "shelf" "shelf2" [.field 0] (.formRange "slice" (via "kept") 10 11) (r := "kept")
 #guard uses "ks" "ks2" [.field 0] (.formEntries "found" (B "m") (via "r") 1)
 #guard uses "es" "es2" [.field 0] (.test (via "r") 0)
 #guard uses "es" "es2" [.field 0] (.selectRef (via "r") 0 [("s", 0)])
