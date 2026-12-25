@@ -37,6 +37,8 @@ formation of `&m^[ks]` captures a selection of its own (PRE-1, decision
 `positions-separate-entries-of-one-selection`). Only the results for byte-run
 keys support a change.
 
+The `p8-*` programs are kept for #2060, which is to accept those the trial does.
+
 ## The lengths of joined references
 
 A reference variable takes `ps` or `qs` in the arms of each branch, whose
@@ -67,6 +69,11 @@ with the change, over the same cases:
 | probes, trials | 299,954, 24,454 | 299,954, 24,454 |
 | obligations the shortcut proves | 39,134 | 39,134 |
 | bounds at block entries | 7,968 | 7,967 |
+
+The Lean state model bounds the same lengths (`lengthPlace` in
+`proof/Whitefoot/StateJoin.lean`). Its proofs hold with no statement changed,
+and `proof/Fixtures/JoinRunLengths.lean` derives the sum of two joined lengths
+and does not where one arm states nothing (run 51780597492 on `6cad55c54`).
 
 ## One choice per join in the Lean model
 
