@@ -184,7 +184,6 @@ Each of these cases had a target the redesigned rules do not give. The entry's `
 These lines of T3 and T4 about a type invariant wait:
 
 - `type11-neg-shared-close-function-actual`: a function formal's contract stops as unsupported; the switch;
-- `type11-neg-payload-field-check-redundant`: no check outside a certificate is judged redundant yet [OP-5]; C8;
 - the three arena lines of stage III's table: the active front end refuses the form; the switch.
 
 ### A constant that waits

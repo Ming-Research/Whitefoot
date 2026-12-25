@@ -445,8 +445,10 @@ impl<'f> Alone<'_, 'f> {
                 }
                 // A step of a certificate, which its target's judgment covers.
                 Slot::Certified => true,
-                // The draft's exchange owes no invariant [REL-3, OP-11].
-                Slot::Unowed => true,
+                // The draft's exchange owes no invariant [REL-3, OP-11], and
+                // whether a test is redundant is no obligation of the
+                // execution [OP-5].
+                Slot::Unowed | Slot::Condition(_) => true,
                 // One no path reaches is not owed.
                 Slot::Unanswered => match stopped {
                     None => !posed.contains(&number),
@@ -454,9 +456,6 @@ impl<'f> Alone<'_, 'f> {
                     Some(_) => false,
                 },
                 Slot::Exits(_) => false,
-                // [OP-5] whether a condition is redundant is no obligation of
-                // the execution.
-                Slot::Other => true,
             };
             if !proved {
                 return Ok(Some(Resting::Obligation { at: record.site.clone(), what: record_name(kind) }));

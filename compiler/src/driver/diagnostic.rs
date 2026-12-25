@@ -1384,7 +1384,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     InvalidOperation { operation, operand_types, mechanical_fix };
     InvalidEqualityType { mechanical_fix };
     InvalidPredicateCondition;
-    RedundantCondition { residual, decided, facts, mechanical_fix };
+    RedundantCondition { residual, decided, disposition, facts, mechanical_fix };
     InvalidConditionalForm { mechanical_fix };
     UndischargedBoundsObligation { residual: source, disposition, mechanical_fix };
     UndischargedEmptyRunRelease { residual: source, disposition, mechanical_fix };
