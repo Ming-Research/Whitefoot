@@ -1840,7 +1840,8 @@ STANDIN
     rm "$work/bin/sleep"
     mv "$work/bin/gh-caches" "$work/bin/gh"
 else
-    [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ] || fail "a hosted runner has no GNU tar"
+    # The jobs that join parts run on Linux only.
+    [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ] || [ "$(uname -s)" != Linux ] || fail "a hosted Linux runner has no GNU tar"
     echo "test-proof-check: the joining of the parts is skipped: the host has no GNU tar"
 fi
 
