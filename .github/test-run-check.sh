@@ -93,6 +93,33 @@ group_exclusion() {
     test ! -e "$dir/lock"
 }
 
+# The call that gives a command its own group may be refused after the group is
+# set, as macOS does when the wrapper's two processes make it at once: the
+# command then runs. Refused with no group set, it does not.
+group_refused_group() {
+    cat > "$dir/Refused.pm" <<'PERL'
+package Refused;
+use POSIX ();
+my $real = \&POSIX::setpgid;
+no warnings 'redefine';
+*POSIX::setpgid = sub {
+    $real->(@_) if $ENV{REFUSED_AFTER_SETTING};
+    $! = POSIX::EPERM();
+    return undef;
+};
+1;
+PERL
+    REFUSED_AFTER_SETTING=1 perl -I"$dir" -MRefused "$runner" set sh -c 'echo ran > "$1"' sh "$dir/set" \
+        > "$dir/set.log" 2>&1
+    test -s "$dir/set"
+    status=0
+    REFUSED_AFTER_SETTING= perl -I"$dir" -MRefused "$runner" unset sh -c 'echo ran > "$1"' sh "$dir/unset" \
+        > "$dir/unset.log" 2>&1 || status=$?
+    test "$status" -ne 0
+    test ! -e "$dir/unset"
+    grep -q '^create check process group: ' "$dir/unset.log"
+}
+
 # Parallelism stays Cargo's and the test harness's own default unless named.
 group_parallelism() {
     (
@@ -1475,7 +1502,7 @@ group_scale() {
 # Each group runs in a subshell of its own in the background, with its trace
 # kept, so that a failure names the group and the commands it ran last.
 running=
-for group in timeout grace cancelled signal orphan stop_report owner_stop first_record waits status exclusion parallelism \
+for group in timeout grace cancelled signal orphan stop_report owner_stop first_record waits status exclusion refused_group parallelism \
     comparison_interpreter comparison_firn \
     record classes macos hosts report_only record_file cpu cygwin missing_command \
     windows_form windows_shell windows_verdict windows_join verdict_mode stages stage_record_failure budget_record_failure scale \
