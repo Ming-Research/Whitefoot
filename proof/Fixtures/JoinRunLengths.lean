@@ -66,7 +66,7 @@ def first (long : Bool) : Rx := join rx "J" start (firstInputs long)
 
 def secondInputs (pLong qLong : Bool) : List Rx :=
   [bindTo (first pLong) "q" "r3" "va" true, bindTo (first pLong) "q" "r4" "vb" qLong]
-def second (pLong qLong : Bool) : Rx := join rx "K" (first pLong) (secondInputs pLong qLong)
+def second (pLong qLong : Bool) : Rx := join rx "L" (first pLong) (secondInputs pLong qLong)
 
 /-- `let lp = p^.len` and `let lq = q^.len` after the joins. -/
 def lengthActs : List (Act rx) :=
@@ -91,19 +91,19 @@ def sumDerived (st : Rx) : Bool :=
     (.holds .localInvariant 0 (.rel (.cmp .le (.add (n "n") (n "n")) (.add (n "lp") (n "lq")))) none)
 
 #guard start.WellFormed && (first true).WellFormed && (second true true).WellFormed && (after true true).WellFormed
-#guard joinFormed "J" start (firstInputs true) && joinFormed "K" (first true) (secondInputs true true)
+#guard joinFormed "J" start (firstInputs true) && joinFormed "L" (first true) (secondInputs true true)
 #guard (stateAtEntry rx entrySig).actsFormed startActs && start.actsFormed (bindActs "p" "r1" "va")
 #guard (second true true).actsFormed lengthActs
 #guard (first true).extentOf? "J p" == some "J p value.len" && (after true true).canon "len p" == "J p value.len"
-#guard (second true true).extentOf? "K q" == some "K q value.len"
-#guard boundOf (first true) "J p value.len" == some 0 && boundOf (second true true) "K q value.len" == some 0
+#guard (second true true).extentOf? "L q" == some "L q value.len"
+#guard boundOf (first true) "J p value.len" == some 0 && boundOf (second true true) "L q value.len" == some 0
 #guard sumDerived (after true true)
 
 /-! ## An input that states nothing of its run -/
 
 #guard (first false).extentOf? "J p" == some "J p value.len" && boundOf (first false) "J p value.len" == none
 #guard !sumDerived (after false true)
-#guard boundOf (second true false) "K q value.len" == none && !sumDerived (after true false)
+#guard boundOf (second true false) "L q value.len" == none && !sumDerived (after true false)
 
 /-! ## A length that some or no input names -/
 
@@ -120,7 +120,7 @@ def places (inputs : List Rx) : Bool := ((join rx "J" start inputs).valueOf "J p
 /-! ## An arrival
 
 `n` and `a` are 1 and `b` is 2, and the arrival took the first input of `J` and
-the second of `K`. -/
+the second of `L`. -/
 
 def elements (k : Nat) : Held :=
   .range (pl "xs") ((List.range k).map fun i => (pl "xs").below [Layout.slots, i])
@@ -129,7 +129,7 @@ def a : ArrivalAt rx :=
   let store := storeOf [("n", o 1), ("a", o 1), ("b", o 2), ("xs", .owned (arrV [5, 6, 7])), ("p", elements 1),
     ("q", elements 2), ("lp", o 1), ("lq", o 2)]
   { store, entry := store, history := ([] : List Root), place := fun r => some (pl r),
-    took := fun j => if j == "J" then some 0 else if j == "K" then some 1 else none }
+    took := fun j => if j == "J" then some 0 else if j == "L" then some 1 else none }
 
 def v : SValuation :=
   { base := fun x => [("entry n", u 1), ("entry a", u 1), ("entry b", u 2)].lookup x,
