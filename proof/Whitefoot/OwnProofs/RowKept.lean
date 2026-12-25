@@ -1750,7 +1750,7 @@ theorem classify (x : RowAccess d.toRowRun) (matched : x.Matched)
             simpa [Sel.places] using List.contains_iff_mem.mp mem
           have above : (⟨x.access.place.root, x.access.place.path.dropLast⟩ : Place) = b.below [Layout.lengths] := by
             rw [place]
-            simp [Place.below, List.dropLast_append]
+            simp [Place.below]
           rw [above] at base
           obtain ⟨u, there⟩ := Option.isSome_iff_exists.mp base
           obtain ⟨address, plain, e, el⟩ := RowEdit.storage_facts storage

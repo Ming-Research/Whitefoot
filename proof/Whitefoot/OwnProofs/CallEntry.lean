@@ -3331,7 +3331,7 @@ theorem RowActual.operand {e : RowEntry} {i : Nat} {p : RPlace Ty} {v : Held}
   cases hy : rowSels e.path.steps (some x) with
   | none => simp [hy] at hq
   | some y =>
-    refine ⟨l, hl, y, by simpa [hy] using hq, sel.extend ?_ ((RowComparison.stepsFrom_row _ _ _ _ _).trans (rowReads_of_sels hy))⟩
+    refine ⟨l, hl, y, by simpa [hy] using hq, sel.extend ?_ ((RowComparison.stepsFrom_row _ _ _ _ _).trans (rowReach_of_sels hy))⟩
     intro mem
     obtain ⟨a, _, ha⟩ := List.mem_map.mp mem
     cases a <;> cases ha

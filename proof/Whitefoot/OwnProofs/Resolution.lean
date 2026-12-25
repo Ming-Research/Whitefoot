@@ -874,7 +874,7 @@ theorem extend_stored {l : Loc Ty} {held : Held}
       rw [hy] at hq
       have hy' : (steps.map RowStep.toStepR).foldl (ovStep tc v store) (some x) = some z := by
         rw [fold_rowSteps]
-        exact rowReads_of_sels hy
+        exact rowReach_of_sels hy
       obtain ⟨w, hw, pre⟩ := extend_prefix _ hp hy'
       refine Bool.and_eq_true_iff.mpr ⟨List.any_eq_true.mpr ⟨q, ?_, ov_covers_refl q⟩, ?_⟩
       · change q ∈ selPlaces tc v store act (p.extend (steps.map RowStep.toStepR))

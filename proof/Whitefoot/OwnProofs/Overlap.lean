@@ -1012,15 +1012,15 @@ def rowReadStep (o : Option Sel) (s : RowStep) : Option Sel :=
   | _, _ => none
 
 /-- What a row path's steps read from a selection. -/
-def rowReads (steps : List RowStep) (o : Option Sel) : Option Sel := steps.foldl rowReadStep o
+def rowReach (steps : List RowStep) (o : Option Sel) : Option Sel := steps.foldl rowReadStep o
 
-theorem rowReads_of_sels {steps : List RowStep} {o : Option Sel} {z : Sel}
-    (h : rowSels steps o = some z) : rowReads steps o = some z := by
+theorem rowReach_of_sels {steps : List RowStep} {o : Option Sel} {z : Sel}
+    (h : rowSels steps o = some z) : rowReach steps o = some z := by
   induction steps generalizing o with
   | nil => exact h
   | cons s ss ih =>
     change rowSels ss (rowSel o s) = some z at h
-    change rowReads ss (rowReadStep o s) = some z
+    change rowReach ss (rowReadStep o s) = some z
     cases o with
     | none => exact absurd ((rowSels_none ss).symm.trans h) nofun
     | some x =>
@@ -1046,18 +1046,18 @@ theorem rowSels_below {steps : List RowStep} {o : Option Sel} {q : Place}
         rw [rowSels_none] at h
         exact absurd h ov_mem_none
 
-theorem rowReads_one (steps : List RowStep) (q : Place) :
-    rowReads steps (some (.one q)) = some (.one (q.below (steps.map RowStep.part))) :=
-  rowReads_of_sels (rowSels_one steps q)
+theorem rowReach_one (steps : List RowStep) (q : Place) :
+    rowReach steps (some (.one q)) = some (.one (q.below (steps.map RowStep.part))) :=
+  rowReach_of_sels (rowSels_one steps q)
 
 /-- What an entry's path writes below a passed reference is among what it reads. -/
-theorem rowReads_places {path : RowPath} {v : Option Held} {q : Place} (h : q ∈ heldRowPlaces path v) :
-    q ∈ ovPlaces (rowReads path.steps (v.bind Held.sel?)) := by
+theorem rowReach_places {path : RowPath} {v : Option Held} {q : Place} (h : q ∈ heldRowPlaces path v) :
+    q ∈ ovPlaces (rowReach path.steps (v.bind Held.sel?)) := by
   unfold heldRowPlaces at h
   cases s : rowSels path.steps (v.bind Held.sel?) with
   | none => simp [s] at h
   | some z =>
-    rw [rowReads_of_sels s]
+    rw [rowReach_of_sels s]
     simpa [s, ovPlaces] using h
 
 omit [DecidableEq Ty] in
@@ -1069,7 +1069,7 @@ theorem ovStep_rowStep (o : Option Sel) (s : RowStep) :
 
 omit [DecidableEq Ty] in
 theorem fold_rowSteps (steps : List RowStep) (o : Option Sel) :
-    (steps.map RowStep.toStepR).foldl (ovStep tc val st) o = rowReads steps o := by
+    (steps.map RowStep.toStepR).foldl (ovStep tc val st) o = rowReach steps o := by
   induction steps generalizing o with
   | nil => rfl
   | cons s ss ih =>
@@ -1079,14 +1079,14 @@ theorem fold_rowSteps (steps : List RowStep) (o : Option Sel) :
 /-- A substituted row path selects what its steps select from what the
 argument's place selects. -/
 theorem concretize_subst (path : RowPath) (p : RPlace Ty) :
-    concretize tc val st act (path.subst p) = rowReads path.steps (concretize tc val st act p) :=
+    concretize tc val st act (path.subst p) = rowReach path.steps (concretize tc val st act p) :=
   (ov_conc_append p.root p.steps (path.steps.map RowStep.toStepR)).trans (fold_rowSteps _ _)
 
 /-- A row path selects what its steps read from what its parameter's
 entry binding holds. -/
 theorem concretize_entry (path : RowPath) :
     concretize tc val st act path.place =
-      rowReads path.steps ((st.root? (.binding act (entryName path.param))).bind Held.sel?) := by
+      rowReach path.steps ((st.root? (.binding act (entryName path.param))).bind Held.sel?) := by
   rw [ov_conc_fold]
   show (path.steps.map RowStep.toStepR).foldl (ovStep tc val st) (rootSel st act (.refParam path.param)) = _
   rw [fold_rowSteps]
@@ -1102,7 +1102,7 @@ theorem selPlaces_entry {path : RowPath} {q : Place}
     (h : q ∈ heldRowPlaces path (st.root? (.binding act (entryName path.param)))) :
     q ∈ selPlaces tc val st act path.place := by
   rw [ov_selPlaces, concretize_entry]
-  exact rowReads_places h
+  exact rowReach_places h
 
 /-- A row path's selection reads the store only at its parameter's entry
 binding: each of its steps selects a part of one place. -/
@@ -1650,8 +1650,8 @@ theorem takesLength_join {o : Option Sel} {l₁ l₂ : List (StepR Ty)}
 omit [DecidableEq Ty] in
 /-- Row steps that take no length of selected elements select what a write
 under their entry may reach. -/
-theorem rowReads_stored {steps : List RowStep} {o : Option Sel}
-    (h : takesLength tc val st o (steps.map RowStep.toStepR) = false) : rowReads steps o = rowSels steps o := by
+theorem rowReach_stored {steps : List RowStep} {o : Option Sel}
+    (h : takesLength tc val st o (steps.map RowStep.toStepR) = false) : rowReach steps o = rowSels steps o := by
   induction steps generalizing o with
   | nil => rfl
   | cons s ss ih =>
@@ -1666,7 +1666,7 @@ theorem rowReads_stored {steps : List RowStep} {o : Option Sel}
         cases x with
         | one => rfl
         | elems => cases s <;> first | rfl | exact absurd (show true = false from h.1) (by decide)
-    change rowReads ss (rowReadStep o s) = rowSels ss (rowSel o s)
+    change rowReach ss (rowReadStep o s) = rowSels ss (rowSel o s)
     rw [ih rest, same]
 
 omit [DecidableEq Ty] in

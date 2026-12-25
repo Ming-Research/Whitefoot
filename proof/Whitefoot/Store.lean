@@ -74,7 +74,7 @@ def redirectBy (redirect : List (Place × Place)) (p : Place) : Place :=
 
 end Place
 
--- spec REF-4 570895ebd6543f08
+-- spec REF-4 24d878c64e78a798
 /-- The base of selected elements, the place the selecting step applies to, and
 whether that step selected entries of a map by their keys. Such entries lie in
 no run of storage: a range step selects none of them, and the map keeps their

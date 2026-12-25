@@ -352,7 +352,7 @@ theorem written_source (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
     | some y =>
       rw [sels] at hq'
       have walk := (fold_rowSteps (tc := d.R.tc) (val := d.R.val d.m d.f) (st := d.store) r.path.steps
-        (some sel)).trans (rowReads_of_sels sels)
+        (some sel)).trans (rowReach_of_sels sels)
       refine RowTail.fold_uses (tc := d.R.tc) (val := d.R.val d.m d.f) (st := d.store)
         (step := selStep d.R.tc (d.R.val d.m d.f) d.store) (fun _ _ _ h => h)
         (r.path.steps.map RowStep.toStepR) sel y ?_ walk ?_

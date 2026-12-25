@@ -97,17 +97,17 @@ private theorem take_extra (s t : List (StepR Ty)) (n : Nat) (ge : s.length ≤ 
   exact ⟨cut.drop s.length, by simpa only [first] using (List.take_append_drop s.length cut).symm⟩
 
 /-- The steps of a row path select no elements but those they start from. -/
-private theorem rowReads_elems {ss : List RowStep} {o : Option Sel} {b : RunBase} {es : List Place}
-    (h : rowReads ss o = some (.elems b es)) : ss = [] := by
+private theorem rowReach_elems {ss : List RowStep} {o : Option Sel} {b : RunBase} {es : List Place}
+    (h : rowReach ss o = some (.elems b es)) : ss = [] := by
   cases ss with
   | nil => rfl
   | cons a rest =>
     exfalso
-    have none_ (ts : List RowStep) : rowReads ts none = none := by
+    have none_ (ts : List RowStep) : rowReach ts none = none := by
       induction ts with
       | nil => rfl
       | cons _ _ ih => exact ih
-    change rowReads rest (rowReadStep o a) = some (.elems b es) at h
+    change rowReach rest (rowReadStep o a) = some (.elems b es) at h
     have one : rowReadStep o a = none ∨ ∃ q, rowReadStep o a = some (.one q) := by
       cases o with
       | none => exact .inl rfl
@@ -125,7 +125,7 @@ private theorem rowReads_elems {ss : List RowStep} {o : Option Sel} {b : RunBase
     rcases one with eq | ⟨q, eq⟩
     · rw [eq, none_] at h
       cases h
-    · rw [eq, rowReads_one] at h
+    · rw [eq, rowReach_one] at h
       cases h
 
 /-- A covering entry longer than the path to selected elements takes their
@@ -166,7 +166,7 @@ private theorem shorter {b : RunBase} {es : List Place} {name : String} {write :
   | one => cases cap
   | elems base full =>
     rw [ov_conc_fold, first, fold_rowSteps] at hw
-    have none_ := rowReads_elems hw
+    have none_ := rowReach_elems hw
     rw [none_] at hw first
     have start : rootSel entry act (e.path.place (Ty := Ty)).root = some (.elems base full) := by
       rw [show (e.path.place (Ty := Ty)).root = .refParam e.path.param from rfl, ← roots]
@@ -389,10 +389,10 @@ theorem resolve_row_subst (sa : AState Ty) (p : RPlace Ty) (d : RowPath) :
 omit [DecidableEq Ty] in
 theorem stepsFrom_row (tc : TypeCells Ty) (val : Valuation) (u : Store)
     (x : Sel) (ss : List RowStep) :
-    stepsFrom tc val u x (ss.map RowStep.toStepR) = rowReads ss (some x) := by
+    stepsFrom tc val u x (ss.map RowStep.toStepR) = rowReach ss (some x) := by
   have fold (o : Option Sel) :
       (ss.map RowStep.toStepR).foldl
-        (fun acc s => acc.bind fun y => formationStep tc val u y s) o = rowReads ss o := by
+        (fun acc s => acc.bind fun y => formationStep tc val u y s) o = rowReach ss o := by
     induction ss generalizing o with
     | nil => rfl
     | cons a rest ih =>
@@ -434,7 +434,7 @@ theorem heldApart {e e' : RowPath} {v v' : Held}
   | some x' =>
     have hw' : w ∈ x'.places := by simpa [hx'] using hw
     have lx : Selected c.tc val now act G (l.extend (e.steps.map RowStep.toStepR)) x' :=
-      hx.extend (noDeref _) ((stepsFrom_row _ _ _ _ _).trans (rowReads_of_sels hx'))
+      hx.extend (noDeref _) ((stepsFrom_row _ _ _ _ _).trans (rowReach_of_sels hx'))
     have apart : (heldRowPlaces e' (some v')).all (fun z => !w.overlaps z) = true := by
       apply List.all_eq_true.mpr
       intro z hz
@@ -445,7 +445,7 @@ theorem heldApart {e e' : RowPath} {v v' : Held}
       | some y' =>
         have hz' : z ∈ y'.places := by simpa [hy'] using hz
         have ry : Selected c.tc val now act G (r.extend (e'.steps.map RowStep.toStepR)) y' :=
-          hy.extend (noDeref _) ((stepsFrom_row _ _ _ _ _).trans (rowReads_of_sels hy'))
+          hy.extend (noDeref _) ((stepsFrom_row _ _ _ _ _).trans (rowReach_of_sels hy'))
         have beside := (compare f lx ry).2.2 (by simp [overlapsLoc, hj])
         simp only [beside.1 w hw' z hz', Bool.not_false]
     cases v' with

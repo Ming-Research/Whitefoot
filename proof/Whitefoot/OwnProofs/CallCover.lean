@@ -9,7 +9,7 @@ row leaves. The call binds each reference parameter's entry binding to the
 reference its argument's place selects there (`argsMatch`,
 `entryArgsMatch`), and records as its written paths its callee's `writes`
 entries substituted with those places (`writesFromRows`). A row path's steps
-read no store, type cell or symbol (`rowReads`), so the places a `writes`
+read no store, type cell or symbol (`rowReach`), so the places a `writes`
 entry selects from the callee's entry binding are the places the substituted
 path selects in the caller's store (`call_selects`), and so in the machine
 the call step leaves (`entry_places_selected`). Where every place a frame's
@@ -510,7 +510,7 @@ theorem call_selects {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st
     ∃ cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧ args.map Prod.fst = cb.boundNames ∧
       (args.map Prod.fst).Nodup ∧
       ∀ r ∈ cb.row, r.cat = .writes → ∃ h w, (entryName r.path.param, h) ∈ args ∧ w ∈ writes ∧
-        concretize R.tc (R.val m₀ g₀) store₀ g₀.act w = rowReads r.path.steps h.sel? := by
+        concretize R.tc (R.val m₀ g₀) store₀ g₀.act w = rowReach r.path.steps h.sel? := by
   obtain ⟨cb, hcb, hentry, hnames, hnd, _, _, all⟩ := call_writes hreal hrun hnode hres hb hn hlast hcallee
   obtain ⟨_, _, _, _, _, _, hwrites, _⟩ := hreal
   refine ⟨cb, hcb, hentry, hnames, hnd, fun r hr hw => ?_⟩
@@ -519,7 +519,7 @@ theorem call_selects {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st
     writes_of_rows hwrites (List.mem_of_getElem? hb) (List.mem_of_getElem? hn)
       (Ev.mem_of_getLast? hlast) hcr hi, ?_⟩
   rw [concretize_subst, hsel]
-  exact congrArg (rowReads r.path.steps) (concretize_of_resolveFormation hfo)
+  exact congrArg (rowReach r.path.steps) (concretize_of_resolveFormation hfo)
 
 /-- At a realized call or update of callee `cb`, the reference parameter at
 position `k` takes a value bound under its own name, and its entry binding

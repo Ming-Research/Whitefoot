@@ -682,10 +682,10 @@ theorem formed_named (d : RowContext C P Ty) {acc : List RowEvent} (ih : Records
       cases bound'
     obtain ⟨_, _, row, path, _⟩ := id cut
     rcases RowPrefix.reference_origin path (d.cut_claims cut) root targets with init | rec
-    · exact .inr (.inr ⟨g, valid_before d cut gm valid free, valid, held, ts, init, targets, used⟩)
+    · exact .inr (.inr ⟨g, valid_before d cut gm valid free, valid, held, ts, init, targets, .inl used⟩)
     · exact (free ⟨_, _, rec⟩).elim
   · rw [param] at root
-    exact .inr (.inl ⟨x, held, ts, by simpa only [formationStore, Store.root?_setRoot_self] using root, targets, used⟩)
+    exact .inr (.inl ⟨x, held, ts, by simpa only [formationStore, Store.root?_setRoot_self] using root, targets, .inl used⟩)
   · rw [state] at root0
     simp [slotRootTyped, root0] at typed0
 

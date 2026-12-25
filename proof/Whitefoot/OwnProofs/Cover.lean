@@ -344,7 +344,7 @@ theorem selectedEntry {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc Ty
     | none => rfl
     | some h => cases h <;> rfl
   rw [steps, root] at short
-  rw [rowReads_stored short] at hr
+  rw [rowReach_stored short] at hr
   refine ⟨r, ?_, ov_covers_trans hrq hqa⟩
   unfold heldRowPlaces
   cases s : rowSels e.path.steps ((st.root? (.binding act (entryName e.path.param))).bind Held.sel?) with
