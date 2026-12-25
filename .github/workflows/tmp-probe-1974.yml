@@ -40,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
-      - run: sh .github/host-toolchain.sh
+      - run: sh .github/host-toolchain.sh start && sh .github/host-toolchain.sh wait
       - run: sudo sysctl -w kernel.core_pattern=core
       - name: Ledger and corpus
         if: matrix.what == 'ledger'
