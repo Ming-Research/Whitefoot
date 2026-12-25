@@ -408,4 +408,104 @@ def nested (e : List (Ev T)) (p : RPlace T := via "r") : Lowered :=
     ("the outer entry replaced",
       nested [.assign (via "groups" [.index groupsTy 0]) (.leaf (lit (.agg false 0 .nil)))], ["REF-2 at node 6"])]) []
 
+/-! ## A run a call writes and what lies beside or below it [REF-2, REF-4]
+
+The place a run names lies above its elements, and only what may lie among
+those ends: the draft judges prefix and overlap by OWN-7. The compiler gives
+the same verdicts on the same programs. -/
+
+/-- `fn(run) writes(run) { }` over a run of the type `t`. -/
+def writesRun (t : T) : Body T :=
+  { params := [("run", t, .ref)], row := [rowWrites "run"], nodes := [nd [.scopeExit []] [1], nd [retUnit] []] }
+
+/-- `w = v`, then `formed`, then a call that writes `run`, then a read of
+`held`. -/
+def runWritten (t : T) (v : Owned) (runTy heldTy : T) (formed : List (Ev T)) (facts : List (Query T)) : Lowered :=
+  { prog := [{
+      locals := [("w", t, .own), ("whole", runTy, .ref), ("run", runTy, .ref), ("held", heldTy, .ref)],
+      nodes := [
+        nd [.init "w" (.leaf (lit v))] [1],
+        nd formed [2],
+        nd [.call 1 [.ref (via "run")] [via "run"] none false] [3],
+        nd [.read (via "held")] [4],
+        nd [.scopeExit [["w", "whole", "run", "held"]]] [5],
+        nd [retStatus 0] []] }, writesRun runTy],
+    facts := facts.map (0, ·) }
+
+def overBytes (heldTy : T) (formed : List (Ev T)) (facts : List (Query T)) : Lowered :=
+  runWritten "Array<u8>" (full [.int 8 false 7, .int 8 false 8, .int 8 false 9]) "Range<u8>" heldTy formed
+    ([.le 0 1, .le 0 2, .le 0 3, .leLen 1 (B "w"), .leLen 2 (B "w"), .leLen 3 (B "w"), .ltLen 0 (B "w"),
+      .ltLen 2 (B "w")] ++ facts)
+
+def byte (i : Sym) : Ev T := .formRef "held" (at_ "w" [.index "Array<u8>" i])
+/-- `whole = &w[0..3]`, then `x = &whole^[0..1]`. -/
+def half (x : String) : List (Ev T) := [.formRange "whole" (B "w") 0 3, .formRange x (via "whole") 0 1]
+
+#eval expectEq "an ordinary range written beside and below other references"
+  (misjudged [
+    ("an element past the range", overBytes "u8" [.formRange "run" (B "w") 0 2, byte 2] [.le 2 2], []),
+    ("an element not known to be past it", overBytes "u8" [.formRange "run" (B "w") 0 2, byte 2] [], ["REF-2 at node 3"]),
+    ("an element of the range above it",
+      overBytes "u8" (half "run" ++ [.formRef "held" (via "whole" [.index "Range<u8>" 0])]) [], ["REF-2 at node 3"]),
+    ("a range in the written one", overBytes "Range<u8>" (half "held" ++ [.formRef "run" (via "whole")]) [], []),
+    ("the storage's length",
+      runWritten "Slots<u64>" (full [u 7]) "Range<u64>" "u64"
+        [.formRange "run" (B "w") 0 1, .formRef "held" (at_ "w" [.measure Layout.len])]
+        [.le 0 1, .leLen 1 (B "w")], [])]) []
+
+/-- Page `i` of `w`, and its first element. -/
+def page (i : Sym) : RPlace T := at_ "w" [.page "Paged<u64>" i]
+def onPage (i : Sym) : RPlace T := (page i).extend [.index "Range<u64>" 0]
+def overPages (held : RPlace T) : Lowered :=
+  runWritten "Paged<u64>" (full [u 1, u 2, u 3, u 4, u 5]) "Range<u64>" "u64"
+    [.formRef "run" (page 0), .formRef "held" held] [.ne 0 1]
+
+#eval expectEq "a page written beside its element and another page's"
+  (misjudged [("its element", overPages (onPage 0), ["REF-2 at node 3"]), ("another page's", overPages (onPage 1), [])]) []
+
+/-- The rejections over a run of segments, `Slots<u64>` under `segCells`. -/
+def overSegments (run : StepR T) (i : Sym) : List String :=
+  let L := runWritten "Slots<u64>" (segmentRunOf 2 [0, 1, 2] [u 1, u 2]) "Range<u64>" "u64"
+    [.formRef "run" (at_ "w" [run]),
+     .formRef "held" (at_ "w" [.segment "Slots<u64>" i, .index "Range<u64>" 0])] [.ne 0 1]
+  (checkOwnership segCells L.pr L.prog).map fun r => s!"{r.rule} at node {r.node}"
+
+#eval expectEq "a segment or every segment written beside a segment's element"
+  [overSegments (.segment "Slots<u64>" 0) 0, overSegments (.segment "Slots<u64>" 1) 0,
+    overSegments (.segAll "Slots<u64>") 0]
+  [["REF-2 at node 3"], [], ["REF-2 at node 3"]]
+
+/-- `fill(es)` in a program whose function 1 is `fill`. -/
+def fillOf (x : String) : List (Ev T) := [.call 1 [.ref (via x)] [via x] none false]
+
+/-- `picked = &table[keys]`, `also = &table[other]`, `held = p`, then a call
+that writes `also`, then a read of `held`. -/
+def otherSelection (t : T) (p : RPlace T) : Lowered :=
+  { prog := [{
+      locals := names ++ [("also", entriesTy, .ref), ("held", t, .ref)],
+      syms := [(8, "other"), (9, "keys"), (5, "k")],
+      nodes := [
+        nd first [1], nd [.formRange "k" (B "bytes") 1 2] [2], nd [pick] [3],
+        nd [.formEntries "also" (B "table") (B "other") 8] [4], nd [.formRef "held" p] [5],
+        nd (fillOf "also") [6], nd [.read (via "held")] [7],
+        nd [.scopeExit [names.map (·.1) ++ ["also", "held"]]] [8], nd [retStatus 0] []] }, fill],
+    facts := [(0, .le 1 2), (0, .leLen 2 (B "bytes"))] }
+
+-- Indices below two formations, or below a formation and a key, separate
+-- nothing [PRE-1].
+#eval expectEq "entries written through another selection of the map"
+  (misjudged [("the length", otherSelection "u64" (lenOf "picked"), ["REF-2 at node 6"]),
+    ("an entry", otherSelection "Option<u8>" (entryOf "picked"), ["REF-2 at node 6"]),
+    ("the entry of one key", otherSelection "Option<u8>" (at_ "table" [.key 5]), ["REF-2 at node 6"]),
+    ("the selection itself", otherSelection entriesTy (via "picked"), [])]) []
+
+/-- `nested` with `fill` as its function 1. -/
+def nestedFill (p : RPlace T) : Lowered :=
+  let L := nested (fillOf "picked") p
+  { L with prog := L.prog ++ [fill] }
+
+#eval expectEq "the entries of a map in a map written"
+  (misjudged [("their length", nestedFill (via "r"), ["REF-2 at node 6"]),
+    ("the outer length", nestedFill (lenOf "groups"), [])]) []
+
 end MapMeasuresTesting
