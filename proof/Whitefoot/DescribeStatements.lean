@@ -26,7 +26,9 @@ item of its own; `research/investigations/spec-redesign/S5-PREMISES.md`, with
    and a loop's header is reached as its invariants' batches assume.
 5. `OthersAndAtomic` and `ObjectStatesKept` (#2021, #2011): other sources leave what
    a state reads as it was, and an unheld object's state satisfies the
-   invariants of its type. What members run in order add to the first, whose
+   invariants of its type. `DescribeProof/Others.lean` proves the clause
+   `others` of the first where each root of the state is placed within what the
+   strand can read. What members run in order add to the first, whose
    activations a strand's frames read, is `SiteFramesStand` (#2024).
 6. `SiteStepsTaken` (#2024): an overlap site begins its members where the
    activation that reached it stands, and a member's return leads on from the

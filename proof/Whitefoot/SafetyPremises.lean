@@ -232,8 +232,9 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   part L9's, #1205).
 - `sound`: the one derivation is sound (part L9, #1205).
 - `ordered`: the symbolic code read from the source lists its points in an
-  order (part L8, #1881 from the statements of its pieces, #1910 to #1915). That each of its steps is formed is a condition of acceptance
-  (`unformedSteps`).
+  order (part L8, #1881 from the statements of its pieces, #1910 to #1913,
+  #2021, #2011 and #2024). That each of its steps is formed is a condition of
+  acceptance (`unformedSteps`).
 - `inOrder`: the executions that take no parallel group's permission, whose
   members, if any, are read as the statements they are of the activation that
   reached them (`PointReading`; #1881, from the same statements).

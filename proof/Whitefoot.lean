@@ -291,6 +291,7 @@ import Whitefoot.ConcurrencyProof.Holding
 import Whitefoot.ConcurrencyProof.Separation
 import Whitefoot.ConcurrencyProof.StrandOrder
 import Whitefoot.ConcurrencyProof.StrandTrace
+import Whitefoot.ConcurrencyProof.StateAccesses
 import Whitefoot.ConcurrencyProof.StateOrder
 import Whitefoot.ConcurrencyProof.HandleWitness
 import Whitefoot.ConcurrencyProof.RaceFree
@@ -833,6 +834,8 @@ import Whitefoot.Renaming
 import Whitefoot.CallStatements
 import Whitefoot.Problem
 import Whitefoot.Theory
+import Whitefoot.Completion
+import Whitefoot.Naming
 import Whitefoot.Derivation
 import Whitefoot.DerivationStatements
 import Whitefoot.DerivationProof.Affine
@@ -840,6 +843,7 @@ import Whitefoot.DerivationProof.Solve
 import Whitefoot.DerivationProof.FM
 import Whitefoot.DerivationProof.Theory
 import Whitefoot.DerivationProof.Elaborate
+import Whitefoot.DerivationProof.Names
 import Whitefoot.DerivationProof.Decide
 import Whitefoot.DerivationProof.Choice
 import Whitefoot.DerivationProof.Setwise
@@ -1141,6 +1145,7 @@ import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.DescribeProof.Rows
 import Whitefoot.DescribeProof.Compose
+import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.Formed.Arrivals
 import Whitefoot.DescribeProof.Formed.Edges
 import Whitefoot.DescribeProof.Formed.Order
