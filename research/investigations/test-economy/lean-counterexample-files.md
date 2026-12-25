@@ -5,6 +5,10 @@
 slowest ones left unchanged. The question: are they still slow, and does
 splitting each into modules that build at once shorten a build?
 
+**Result: still slow, not split.** Since new instances go in new files, the
+edits these files still get come with model changes, whose rebuilds a split
+does not shorten.
+
 ## Where the time goes
 
 Main's kept module timings for the tree of `9de3b4bbf`: 53.4 s and 48.7 s of
@@ -65,15 +69,31 @@ the file's index imports. An edit of a check section then rebuilds its module,
 the index, `Fixtures` and `StandardAxioms` (the last two 36.6 and 38 s in the
 kept timings).
 
-## The comparison for the split
+## The edits the files get now
 
-Written before any split was measured. In one job on one runner, build the
-original module and then the split modules one at a time with Lake, taking for
-each module its Lean step plus its C compile and library link. For each file:
+The replay of commits above is mostly of a way of working that has ended.
+`ee604a4b5` (#1802, on main 2026-12-24 12:02 UTC) put in both file headers
+that a new group of instances goes in a new file under `Fixtures/`.
 
-- the longest import chain through the split modules is at most two thirds of
-  the original's total;
-- the split modules' summed time is at most 1.15 times the original's;
-- `Base` takes at most a third of the original's time.
+- Before it: of the non-merge commits since 2026-12-18 in the history of
+  `9de3b4bbf` that edit the file, 93 of 154 (Ownership) and 64 of 142 (State)
+  change no Lean file under `proof/` outside `Fixtures/`; 78 of those 157 only
+  add lines. The last is dated 2026-12-23.
+- After it, to the reading on 2026-12-25 (about a day): 14 non-merge commits on
+  all branches edit either file. 12 also change `proof/Whitefoot/`; the other
+  two (`5566593c8`, `cc653388e`) change only comments in Ownership.
 
-A file that misses either is left as it was.
+Those 14 replayed as above, with the split by use (a `Base` of a fifth of the
+file's kept time, four leaf parts sharing nine tenths of it plus 1 s each),
+their changed modules applied to the graph of `9de3b4bbf`:
+
+| Commits | Rebuilt modules | Now | Split |
+|---|---|---|---|
+| 11 with model changes | 356 to 1,442 | 430 to 1,793 s | 5 to 7 s longer |
+| 1 with model changes (`00156fbbc`) | 217 | 338 s | 315 s, or 341 s if `Base` changes |
+| 2 comment-only | 27, 28 | 183 s | 89 s, or 140 s if `Base` changes |
+
+The window is short, but it is all there is of the present use. The split would
+move about 22,000 lines, change the imports of 23 modules and leave unmerged
+branches that edit these files to move their changes by hand, to shorten
+rebuilds that now rarely happen. The files are left as they are.
