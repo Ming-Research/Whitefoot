@@ -902,7 +902,7 @@ theorem SoloRow.endsNoStatement {C P : Type} [Code C P] {c : C} {env : Env} {m :
   fun st f fs store evs ctl look mode idle frames row =>
     (h st f fs store evs ctl look mode idle frames row).2.2.2
 
--- spec PAR-1 7c89a09ef20c9fc2
+-- spec PAR-1 6e6508ccaafa8a0d
 -- spec PAR-1 740f48ce4e640be2
 -- spec PAR-2 002efe7ba637d7e3
 /-- The one derivation is sound for a member's obligations, at each site the
