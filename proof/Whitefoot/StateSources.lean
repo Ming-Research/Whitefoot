@@ -192,16 +192,17 @@ def formRange (st : State σ) (name length root : String) (path : SPath)
     let st := st.addValue length (.extent name) (σ.int 64 false)
     st.addFact s!"{name}:formation" [] (.rel (.cmp .eq (.name length) extent)) .formation
 
-/-- The run of the elements from `lo` up to `hi` of the run one target `t` of
-the reference value `ref` refers to, in the version its root holds now. -/
+/-- The run of the elements from `lo` up to `hi` of the run, or of the one
+place, one target `t` of the reference value `ref` refers to, in the version its
+root holds now. -/
 def sliceTarget (st : State σ) (ref : String) (mode : RangeMode) (lo hi : String) (t : RefTarget) :
     Option RefTarget :=
   (st.rootVer t.root).map fun ver =>
     { t with ver, capture := .interval mode lo hi (some ref), projection := none }
 
-/-- A reference to the elements from `lo` up to `hi` of the run the reference
-value `ref` refers to, each of whose paths it keeps, with its length [REF-1,
-REF-4]. -/
+/-- A reference to the elements from `lo` up to `hi` of the run or the place
+the reference value `ref` refers to, each of whose paths it keeps, with its
+length [REF-1, REF-4]. -/
 def slice (st : State σ) (name length ref : String) (mode : RangeMode) (lo hi : String) (ty : σ.Ty)
     (extent : Term) : State σ :=
   let ts := (st.targetsOf st.nodes.length ref).filterMap
@@ -1513,6 +1514,17 @@ def referenceRange (st : State σ) (root : String) (path : SPath) (ty : σ.Ty) :
     ((st.versionType root path).bind tc.elem).any fun el =>
       ((σ.referent ty).bind σ.element).any (σ.sameTy el)
 
+/-- Whether `ty` is the type of a reference to a run of elements of what the
+reference value `ref` names on the path of the target `t`: a part of a run has
+that run's own type, and one place's type gives the kind of the run and the
+elements [REF-4]. -/
+def sliceFormed (st : State σ) (ref : String) (mode : RangeMode) (ty : σ.Ty) (t : RefTarget) : Bool :=
+  match t.capture.mode? with
+  | some m => m == mode && (st.tyOf (st.canon ref)).any (σ.sameTy ty)
+  | none => ((st.tyOf (st.canon ref)).bind σ.referent).any fun base => σ.rangeCells.any fun tc =>
+    tc.rangeKind base == some mode &&
+      (tc.elem base).any fun el => ((σ.referent ty).bind σ.element).any (σ.sameTy el)
+
 /-- Whether a term an act carries reads only values of the state. -/
 def termReadsValues (st : State σ) (t : Term) : Bool :=
   t.stable && t.names.all st.isVal
@@ -1601,8 +1613,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
     let targets := st.targetsOf st.nodes.length ref
     st.fresh name && st.fresh len && name != len && st.readsVal ref && [lo, hi].all st.readsVal &&
       st.termReadsValues (st.canonTerm e) && !targets.isEmpty && st.placesKnown ref &&
-      (st.tyOf (st.canon ref)).any (σ.sameTy ty) &&
-      targets.all fun t => t.capture.mode? == some mode && (st.rootVer t.root).isSome
+      targets.all fun t => st.sliceFormed ref mode ty t && (st.rootVer t.root).isSome
   | .declare _ root v ver => st.fresh ver && st.placementFresh root && st.readsVal v
   | .write root place w ver =>
     st.fresh ver && st.capturePath root place && st.writeReads w &&

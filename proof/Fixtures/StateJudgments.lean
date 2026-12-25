@@ -124,6 +124,23 @@ def resliced (hi : Nat) : String :=
     | .slice .. => true
     | _ => false
 
+/-- A run up to `hi` of the array a reference bound again names, whose place
+the code does not know: formed from the reference's value as `resliced`'s, it
+has the four elements of the array to select among [REF-4]. -/
+def ofRebound (hi : Nat) : String :=
+  fnProgram "part_of(a: &Array<u64, 4>, b: &Array<u64, 4>) -> r: u64 reads(a), reads(b)" []
+    ["let slot = a;", "set slot = b;", s!"let sub = &slot^[0_u64..{hi}_u64];", "return 0_u64;"]
+
+/-- The same of an element of a run. -/
+def ofElement (hi : Nat) : String :=
+  fnProgram "part_of(v: &[Array<u64, 4>], i: u64) -> r: u64 reads(v)" ["requires i < v^.len"]
+    [s!"let sub = &v^[i][0_u64..{hi}_u64];", "return 0_u64;"]
+
+#guard [ofRebound 4, ofElement 4].all fun text => (treeOf text).any fun tree =>
+  ((symOf tree).transfers srcDerives).any fun (_, _, acts) => acts.any fun
+    | .slice .. => true
+    | _ => false
+
 def functions : List Judged :=
   withAndWithout "a division by a divisor that may be zero" "half(a: u64, b: u64) -> r: u64 pure"
     ["requires b >= 1_u64"] ["return a / b;"] { row := 1 } ++
@@ -139,7 +156,11 @@ def functions : List Judged :=
     ["requires hi >= 1_u64"] ["let part = &v^[1_u64..hi];", "return 0_u64;"] { range := 1 }
     (always := ["requires hi <= 4_u64"]) ++
   [{ what := "a run past a run bound again", text := resliced 3, refused := { range := 1 } },
-   { what := "a run in a run bound again", text := resliced 2 }] ++
+   { what := "a run in a run bound again", text := resliced 2 },
+   { what := "a run past an array a rebound reference names", text := ofRebound 5, refused := { range := 1 } },
+   { what := "a run of an array a rebound reference names", text := ofRebound 4 },
+   { what := "a run past an element", text := ofElement 5, refused := { range := 1 } },
+   { what := "a run of an element", text := ofElement 4 }] ++
   withAndWithout "a postcondition" "same(a: u64) -> r: u64 pure" ["requires a <= 3_u64"] ["return a;"] { exit := 1 }
     (always := ["ensures r <= 3_u64"]) ++
   withAndWithout "an invariant statement" "same(a: u64) -> r: u64 pure" ["requires a <= 3_u64"]

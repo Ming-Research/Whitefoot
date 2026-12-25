@@ -278,8 +278,8 @@ private def Trial.runFailures (t : Trial) : List String :=
 
 The code does not keep the offset the run lies below, and the run's own
 reference value gives the place of a part of it.
-The setting's arrays hold integers alone, so the places of this program,
-which would not type, get their types here. -/
+The array of integers has no `cells`, so the places of this program, which
+would not type, get their types here. -/
 
 #guard (treeOf (program "" [ones, "  let i = 1_u64;", "  let part = &v[i].cells[0_u64..2_u64];", "  let rest = &part^[0_u64..1_u64];",
     "  let y = 0_u64;"])).any fun tree =>
@@ -289,8 +289,8 @@ which would not type, get their types here. -/
   let c := Kernel.srcCode params { sp with
     exprTy := fun f pos e =>
       match e.tokens.map (·.text) with
-      | "&" :: _ => refTy (runTy .u64)
-      | ["part", "^"] => some (runTy .u64)
+      | "&" :: _ => refTy (runTy (.int .u64))
+      | ["part", "^"] => some (runTy (.int .u64))
       | ["v", "[", "i", "]", ".", "cells"] => some (.array .u64 3)
       | _ => sp.exprTy f pos e } src
   let at_ := stops tree c

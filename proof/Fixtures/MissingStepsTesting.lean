@@ -94,24 +94,25 @@ private def required := program
       srcDerives st (.holds .localInvariant 0 (.rel (.cmp op (.name "n") (.lit 64 false 2))) none)
     two st && !two { st with facts := st.facts.filter fun f => f.source != .formation }
 
+/-- A tree's code with each act of its steps as `change` gives it, in the runs
+the arrivals form too. -/
+private def codeWith (tree : Tree) (change : {σ : StateSetting} → Act σ → Act σ) :
+    SrcCode (sourceStateSettingOf (typeDeclsOf tree)) :=
+  let c := symOf tree
+  { c with
+    table := c.table.map fun (q, i) => (q, match i with
+      | .step p acts => .step p (acts.map change)
+      | i => i)
+    arrivals := c.arrivals.map fun (e, as) => (e, as.map fun a =>
+      { a with formed := a.formed.map fun r => { r with input := (r.input.1, r.input.2.map change) } }) }
+
 /-- What fails of the run of `ofRun` where each run's formation captures the
 upper endpoint `upper` gives. -/
 private def formedWith (upper : String → String) : List String :=
-  match treeOf ofRun with
-  | none => []
-  | some tree =>
-    let c := symOf tree
-    let act := fun (a : Act (sourceStateSettingOf (typeDeclsOf tree))) => match a with
-      | .formRange name len root path ty (.interval mode lo hi parent) e =>
-        .formRange name len root path ty (.interval mode lo (upper hi) parent) e
-      | a => a
-    let c := { c with
-      table := c.table.map fun (q, i) => (q, match i with
-        | .step p acts => .step p (acts.map act)
-        | i => i)
-      arrivals := c.arrivals.map fun (e, as) => (e, as.map fun a =>
-        { a with formed := a.formed.map fun r => { r with input := (r.input.1, r.input.2.map act) } }) }
-    runProblems tree c
+  (treeOf ofRun).toList.flatMap fun tree => runProblems tree (codeWith tree fun
+    | .formRange name len root path ty (.interval mode lo hi parent) e =>
+      .formRange name len root path ty (.interval mode lo (upper hi) parent) e
+    | a => a)
 
 #guard (formedWith id).isEmpty
 -- A run formed with the lower endpoint as its upper one is not the machine's.
@@ -463,29 +464,83 @@ array's among them, so the reference is to the elements of that one array
 [REF-4]. The element is the run's at the offset captured where `slot` was
 formed [REF-1]. -/
 
-private def rowOnly := "struct Row {\n  used: u64;\n  cells: Array<u64, 3>;\n}\n\n"
-private def refusedBy (what header : String) (body : List String) : List String :=
-  unfinished what (program (rowOnly ++ fnText header (body ++ ["set tail^[0_u64] = 9_u64;", "return tail^[0_u64];"])) [])
 private def runOf (t : String) := s!"edit(part: &[{t}], i: u64) -> made: u64 writes(part)" ++
   " contract {\n  requires i < part^.len;\n}"
+/-- Two copies of the array `v`, or of a struct that holds one. -/
+private def grid := steps ++ ["let grid = array_filled::<Array<u64, 3>, 2>(value: v);"]
+private def rows := steps ++ ["let r = Row(used: 2_u64, cells: v);", "let rows = array_filled::<Row, 2>(value: r);"]
+/-- Forms the part `tail`, writes its first element and reads it. -/
+private def written (forms : List String) := forms ++ ["set tail^[0_u64] = 9_u64;", "return tail^[0_u64];"]
+/-- What the part of one element changed, of the array and of the one beside it. -/
+private def looked := ["let a = grid[1_u64][1_u64];", "let b = grid[0_u64][1_u64];", "let c = grid[1_u64][2_u64];", "let d = c;"]
 
-#eval show IO Unit from do
-  let bad := refusedBy "control: an array's own reference" "edit(slot: &Array<u64, 3>) -> made: u64 writes(slot)" ["let tail = &slot^[1_u64..3_u64];"] ++
-    refusedBy "control: a field's, below a parameter" "edit(slot: &Row) -> made: u64 writes(slot.cells)" ["let tail = &slot^.cells[1_u64..3_u64];"]
-  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
-#eval show IO Unit from do
-  let bad := refusedBy "a part of an element" (runOf "Array<u64, 3>") ["let slot = &part^[i];", "let tail = &slot^[1_u64..3_u64];"]
-  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
-#eval show IO Unit from do
-  let bad := refusedBy "a part of an element, in one borrow" (runOf "Array<u64, 3>") ["let tail = &part^[i][1_u64..3_u64];"]
-  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
-#eval show IO Unit from do
-  let bad := refusedBy "a part of an element's field" (runOf "Row") ["let slot = &part^[i];", "let tail = &slot^.cells[1_u64..3_u64];"]
-  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
-#eval show IO Unit from do
-  let bad := refusedBy "a part of a field below a reference a loop binds again" "edit(a: &Row, b: &Row) -> made: u64 writes(a.cells), writes(b.cells)"
-    ["let slot = a;", "for (i in 0_u64..2_u64) {", "  let run = &slot^.cells[1_u64..3_u64];", "  set run^[0_u64] = 1_u64;", "  set slot = b;", "}",
-     "let tail = &a^.cells[1_u64..3_u64];"]
-  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+#eval report "a part of an element" [
+  plain "an array's own reference" (fnText "edit(slot: &Array<u64, 3>) -> made: u64 writes(slot)" (written ["let tail = &slot^[1_u64..3_u64];"]))
+    (steps ++ ["let x = edit(slot: &v);", "let a = v[1_u64];", "let b = v[2_u64];", "let c = b;"]) [("x", [3], 9), ("a", [4], 9), ("b", [5], 6)],
+  plain "a field's, below a parameter"
+    (rowText ++ fnText "edit(slot: &Row) -> made: u64 writes(slot.cells)" (written ["let tail = &slot^.cells[1_u64..3_u64];"]))
+    (steps ++ ["let r = Row(used: 2_u64, cells: v);", "let x = edit(slot: &r);", "let a = r.cells[1_u64];", "let b = r.cells[2_u64];", "let c = b;"])
+    [("x", [4], 9), ("a", [5], 9), ("b", [6], 6)],
+  plain "of a run a parameter holds"
+    (fnText (runOf "Array<u64, 3>") (written ["let slot = &part^[i];", "let tail = &slot^[1_u64..3_u64];"]))
+    (grid ++ ["let x = edit(part: &grid[0_u64..2_u64], i: 1_u64);"] ++ looked) [("x", [4], 9), ("a", [5], 9), ("b", [6], 5), ("c", [7], 6)],
+  plain "in one borrow" (fnText (runOf "Array<u64, 3>") (written ["let tail = &part^[i][1_u64..3_u64];"]))
+    (grid ++ ["let x = edit(part: &grid[0_u64..2_u64], i: 1_u64);"] ++ looked) [("x", [4], 9), ("a", [5], 9), ("b", [6], 5), ("c", [7], 6)],
+  plain "of a local run" "" (grid ++ ["let part = &grid[0_u64..2_u64];", "let slot = &part^[1_u64];", "let tail = &slot^[1_u64..3_u64];",
+    "set tail^[0_u64] = 9_u64;"] ++ looked) [("a", [8], 9), ("b", [9], 5), ("c", [10], 6)],
+  plain "a part of the part" (fnText (runOf "Array<u64, 3>") (["let run = &part^[i][0_u64..3_u64];"] ++ written ["let tail = &run^[1_u64..2_u64];"]))
+    (grid ++ ["let x = edit(part: &grid[0_u64..2_u64], i: 1_u64);"] ++ looked) [("x", [4], 9), ("a", [5], 9), ("b", [6], 5), ("c", [7], 6)],
+  plain "passed to a call" (totalDecl ++ fnText (runOf "Array<u64, 3>")
+      ["let tail = &part^[i][1_u64..3_u64];", "let n = total(part: tail);", "set tail^[0_u64] = 9_u64;", "return n;"])
+    (grid ++ ["let x = edit(part: &grid[0_u64..2_u64], i: 1_u64);"] ++ looked) [("x", [4], 11), ("a", [5], 9), ("b", [6], 5), ("c", [7], 6)],
+  plain "an element's field"
+    (rowText ++ fnText (runOf "Row") (written ["let slot = &part^[i];", "let tail = &slot^.cells[1_u64..3_u64];"]))
+    (rows ++ ["let x = edit(part: &rows[0_u64..2_u64], i: 1_u64);", "let a = rows[1_u64].cells[1_u64];", "let b = rows[0_u64].cells[1_u64];",
+      "let c = rows[1_u64].cells[2_u64];", "let d = c;"]) [("x", [5], 9), ("a", [6], 9), ("b", [7], 5), ("c", [8], 6)],
+  plain "a field below a reference a loop binds again"
+    (rowText ++ fnText "edit(a: &Row, b: &Row) -> made: u64 writes(a.cells), writes(b.cells)"
+      (["let slot = a;", "for (i in 0_u64..2_u64) {", "  let run = &slot^.cells[1_u64..3_u64];", "  set run^[0_u64] = 1_u64;", "  set slot = b;", "}"] ++
+        written ["let tail = &a^.cells[1_u64..3_u64];"]))
+    (steps ++ ["let p = Row(used: 1_u64, cells: v);", "let q = Row(used: 2_u64, cells: v);", "let x = edit(a: &p, b: &q);",
+      "let a = p.cells[1_u64];", "let b = q.cells[1_u64];", "let c = q.cells[2_u64];", "let d = c;"])
+    [("x", [5], 9), ("a", [6], 9), ("b", [7], 1), ("c", [8], 6)]]
+
+private def inOneBorrow := program (fnText (runOf "Array<u64, 3>") (written ["let tail = &part^[i][1_u64..3_u64];"]))
+  ((grid ++ ["let x = edit(part: &grid[0_u64..2_u64], i: 0_u64);", "let y = x;"]).map ("  " ++ ·))
+
+private def stem (name part : String) : String := (name.dropEnd part.length).toString
+
+/-- `inOneBorrow`'s formation of the element, with the offset `offset` gives
+from the name of the part's reference. -/
+private def elementAt (offset : String → String) {σ : StateSetting} : Act σ → Act σ
+  | .refPart name ref [.index i] ty =>
+    .refPart name ref [.index (if name.endsWith " base" then offset (stem name " base") else i)] ty
+  | a => a
+
+/-- `inOneBorrow`'s formation of the part, with the upper endpoint `upper`
+gives and of the kind `mode` gives. -/
+private def endingAt (upper : String → String) (mode : RangeMode → RangeMode := id) {σ : StateSetting} : Act σ → Act σ
+  | .slice name len ref m lo hi ty e => .slice name len ref (mode m) lo (upper hi) ty e
+  | a => a
+
+private def partRunWith (change : {σ : StateSetting} → Act σ → Act σ) : List String :=
+  (treeOf inOneBorrow).toList.flatMap fun tree => runProblems tree (codeWith tree change)
+
+-- The part is formed through a reference to the element, of the reference's value alone.
+#guard (treeOf inOneBorrow).any fun tree => (symOf tree).table.any fun (_, i) => match i with
+  | .step _ acts => acts.any fun
+    | .slice _ _ ref .. => ref.endsWith " base"
+    | _ => false
+  | _ => false
+#guard (partRunWith id).isEmpty
+-- A part that ends at its lower endpoint, and one of the element at the lower
+-- endpoint's value, which is another, are not the machine's.
+#guard !(partRunWith (endingAt fun hi => stem hi " upper" ++ " lower")).isEmpty
+#guard !(partRunWith (elementAt (· ++ " lower"))).isEmpty
+-- A run of a kind the element's type does not give is not formed, and neither
+-- is one of an element that has no elements.
+#guard (treeOf inOneBorrow).any fun tree =>
+  !(codeProblems params (readSource tree) (codeWith tree (endingAt id fun _ => .run)) srcDerives).isEmpty
+#guard !(unfinished "a part of a struct" (program (rowText ++ fnText (runOf "Row") ["let tail = &part^[i][1_u64..3_u64];", "return i;"]) [])).isEmpty
 
 end DeclaredPlaces.MissingStepsTesting

@@ -1937,14 +1937,18 @@ theorem entry_targetAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ
     | some el =>
       rw [he] at hel
       have hall : (es.all fun q' => q.covers q' &&
-          (((entryRoots σ sig).rangeSource (referentName x) "").relative (some q) (some (.range q es ks)) q').isSome) =
+          (((entryRoots σ sig).rangeSource (referentName x) "").versionPath (some q) (some (.range q es ks)) q').isSome) =
             true := by
         rw [List.all_eq_true]
         intro q' hq'
         have hcov := ((Bool.and_eq_true _ _).mp (List.all_eq_true.1 hel q' hq')).1
-        have hi : es.idxOf q' < es.length := List.idxOf_lt_length_iff.2 hq'
+        have hself : q'.covers q' = true := by
+          have h := covers_append q' []
+          rwa [List.append_nil] at h
+        obtain ⟨e, he'⟩ := Option.isSome_iff_exists.1
+          (List.find?_isSome.2 ⟨q', hq', hself⟩ : (es.find? fun e => e.covers q').isSome = true)
         rw [hcov, Bool.true_and]
-        simp [State.rangeSource, RangeSource.relative, hproj, hi, guard]
+        simp [State.rangeSource, RangeSource.versionPath, hproj, he']
       simp only [hplace, hrv, hiv, htyq, hproj, parentIn, hcont, hall, hmd, Bool.not_true, Bool.false_eq_true,
         ↓reduceIte, Option.map_some, Option.getD_some, List.isEmpty_nil, Bool.true_or, Bool.and_true]
       simp [hnd, he, Capture.isRun, Capture.mode?, Capture.leadsTo]
