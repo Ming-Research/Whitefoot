@@ -1,0 +1,21 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+fn push(values: &Slots<u64, 4>, value: u64) -> result: unit writes(values.len), writes(values.next) contract {
+  requires values^.len < values^.cap;
+} {
+  doc "Declares a write of the window's boundary and publishes no exit relation about it.";
+  place_back(window: values, value: value);
+  return unit;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "The exact write effect kills the old length facts [ENT-5]; with no ensures the caller obtains no replacement fact from the mere presence of a written reference parameter [CALL-5, FN-9], so the first stated invariant is unproved [INV-1].";
+  let values = slots_new::<u64, 4>();
+  push(values: &values, value: 7_u64);
+  invariant upper: values.len <= 1_u64;
+  invariant lower: values.len >= 1_u64;
+  let last = take_back(window: &values);
+  invariant empty: values.len <= 0_u64;
+  return exit_status(code: 0_u8);
+}

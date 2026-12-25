@@ -1,7 +1,9 @@
 //! The repairs the new checker's answers print under the draft's rules
-//! [`crate::RuleSet::Draft`]: an operation's domain [OP-17], a subscript's
-//! bounds [OP-4], a requirement's or a postcondition's own subscript and a contract's instance
-//! [REL-6] not derived, refuted, unproved or over a ceiling of the derivation [DER-2], each route of its
+//! [`crate::RuleSet::Draft`]: an effect row's order [EFF-1], an
+//! operation's domain [OP-17], a subscript's
+//! bounds [OP-4], a requirement's or a postcondition's own subscript and a
+//! contract's instance [REL-6] not derived, refuted, unproved or over a
+//! ceiling of the derivation [DER-2], each route of its
 //! repair (decisions `repair-routes-follow-the-goal` and
 //! `over-ceiling-goal-moves-its-computation-out`) carried out as written and
 //! accepted with no goal proved only in a contradictory state. The draft run
@@ -22,6 +24,47 @@ fn main() -> status: std::process::ExitStatus pure {
 ";
 
 pub(super) const DRAFT_SOURCES: &[RepairPair] = &[
+    RepairPair {
+        name: "draft-source-effect-entries-out-of-order.wf",
+        rejected: br#"struct Span {
+  low: u64;
+  high: u64;
+}
+
+fn zero_all(span: &Span, count: &u64) -> result: unit writes(count), writes(span.low), writes(span.high) {
+  set span^.low = 0_u64;
+  set span^.high = 0_u64;
+  set count^ = 0_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "EFF-1",
+        sentences: &[
+            "]: InvalidEffectRow\n",
+            "\n  reason: a row writes the entries of one category in the order of the parameters at their roots, and those of one parameter in the byte order of their paths\n",
+            "\n  mechanical_fix: reorder the entries: every `reads` entry before the first `writes` entry, within each category the entries of an earlier parameter first, and those of one parameter by the bytes of their paths, as `rows.len` before `rows.next`\n",
+        ],
+        repaired: &[br#"struct Span {
+  low: u64;
+  high: u64;
+}
+
+fn zero_all(span: &Span, count: &u64) -> result: unit writes(span.high), writes(span.low), writes(count) {
+  set span^.low = 0_u64;
+  set span^.high = 0_u64;
+  set count^ = 0_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
     RepairPair {
         name: "draft-source-domain-unproved.wf",
         rejected: br#"fn probe(dividend: i64, divisor: i64) -> result: i64 pure contract {
@@ -1098,7 +1141,7 @@ fn main() -> status: std::process::ExitStatus pure {
         // entry, which the clause reads: a requirement bounds that one, or a test
         // made before the append.
         name: "draft-postcondition-entry-subscript-unproved.wf",
-        rejected: br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+        rejected: br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires rows^.len < rows^.cap;
   ensures r <= entry(rows)^[i].len;
 } {
@@ -1124,7 +1167,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  mechanical_fix: add `requires i < rows^.len;` to the function, so that each caller establishes it; or establish `i < rows^.len` before the body changes a value it reads, on the way to `return 0_u64;` and to every other exit that this postcondition covers: the postcondition reads the values at function entry, and a test after the change reads the later ones\n",
         ],
         repaired: &[
-            br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+            br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires i < rows^.len;
   requires rows^.len < rows^.cap;
   ensures r <= entry(rows)^[i].len;
@@ -1138,7 +1181,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-            br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+            br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires rows^.len < rows^.cap;
   ensures r <= entry(rows)^[i].len;
 } {
@@ -1220,7 +1263,7 @@ fn main() -> status: std::process::ExitStatus pure {
     RepairPair {
         // No test makes a refuted bound true: what fixes the subscript changes.
         name: "draft-postcondition-entry-subscript-refuted.wf",
-        rejected: br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+        rejected: br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires i == rows^.len;
   requires rows^.len < rows^.cap;
   ensures r <= entry(rows)^[i].len;
@@ -1243,7 +1286,7 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  mechanical_fix: change what reaches `entry(rows)^[i]`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `i < entry(rows)^.len` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[
-            br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.next), writes(rows.len) contract {
+            br#"fn grow_claim(rows: &Slots<Slots<u8, 8>, 4>, i: u64) -> r: u64 writes(rows.len), writes(rows.next) contract {
   requires i < rows^.len;
   requires rows^.len < rows^.cap;
   ensures r <= entry(rows)^[i].len;

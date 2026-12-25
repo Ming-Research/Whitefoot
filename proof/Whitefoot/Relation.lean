@@ -22,7 +22,7 @@ namespace Kernel
 mutual
 /-- A term of a relation: an `affine_expr`, `affine_term` or
 `affine_factor`. A factor is an `atom` of chapter 4's grammar (a typed integer
-literal or a read) or a `call`, which in a relation applies one operation
+or float literal, or a read) or a `call`, which in a relation applies one operation
 table row to values; the truth rows are terminals of their own, never a
 callee, so no term begins with one. A read is a root followed by steps: a
 field selection, a payload selection `.V.f`, a referent selection, a
@@ -31,6 +31,8 @@ subscript by a value, and, last, a measure; `entry` is the entry former
 them, and parentheses only group, so they leave no node. -/
 inductive Term where
   | lit (bits : Nat) (signed : Bool) (z : Int)
+  /-- A float literal: its format's width and the bits of the float it denotes. -/
+  | flt (width bits : Nat)
   | name (x : String)
   | entry (t : Term)
   | field (t : Term) (f : String)
@@ -70,7 +72,7 @@ inductive Cmp where
   | ge
   deriving DecidableEq, Repr
 
--- spec REL-1 cea59ddd6f7fbd13
+-- spec REL-1 e8ad10d4c785378c
 /-- A comparison compares the mathematical values of its two sides. -/
 def Cmp.eval : Cmp → Int → Int → Bool
   | .eq, a, b => decide (a = b)
@@ -209,6 +211,7 @@ mutual
 /-- Whether two terms are written identically. -/
 def Term.beq : Term → Term → Bool
   | .lit b s z, .lit b' s' z' => b == b' && s == s' && z == z'
+  | .flt w b, .flt w' b' => w == w' && b == b'
   | .name x, .name y => x == y
   | .entry t, .entry t' => Term.beq t t'
   | .field t f, .field t' f' => Term.beq t t' && f == f'
@@ -233,6 +236,7 @@ mutual
 /-- The term with each name the list maps replaced by its term, at once. -/
 def Term.substMany (m : List (String × Term)) : Term → Term
   | .lit b s z => .lit b s z
+  | .flt b p => .flt b p
   | .name y =>
     match List.lookup y m with
     | some u => u
@@ -255,11 +259,12 @@ def Terms.substMany (m : List (String × Term)) : Terms → Terms
 end
 
 mutual
--- spec REL-2 b912d1cb8027b4d1
+-- spec REL-2 85ee313613d73ae3
 /-- The number of expression nodes of a term, which formation holds to at
 most 4096 once definitions are substituted [REL-5 condition 1]. -/
 def Term.size : Term → Nat
   | .lit .. => 1
+  | .flt .. => 1
   | .name _ => 1
   | .entry t => Term.size t + 1
   | .field t _ => Term.size t + 1
@@ -279,7 +284,7 @@ def Terms.size : Terms → Nat
 end
 
 mutual
--- spec MSR-3 3c4ed22c0a4ef3ad
+-- spec MSR-3 dec83c7aabca3485
 /-- The term in the form formation gives it, with the entry former moved to
 the root of each read it encloses: the steps inside the former apply before
 those after it and the whole read is at its entry version, so
@@ -289,6 +294,7 @@ selects, as `unchanged` reads each subscript as written. `e` says the former
 encloses the term. -/
 def Term.normAt (e : Bool) : Term → Term
   | .lit b s z => .lit b s z
+  | .flt b p => .flt b p
   | .name x => if e then .entry (.name x) else .name x
   | .entry t => Term.normAt true t
   | .field t f => .field (Term.normAt e t) f
@@ -320,6 +326,7 @@ encloses only a root, so each prefix of a read at the entry version is at
 the entry version too. -/
 def Term.formedReads : Term → List Term
   | .lit .. => []
+  | .flt .. => []
   | .name x => [.name x]
   | .entry t => [.entry t]
   | .field t f => Term.formedReads t ++ [.field t f]
@@ -349,6 +356,7 @@ the read up to the value with variants, with the variant it requires [REL-5
 condition 5]. -/
 def Term.formedPayloads : Term → List (Term × String)
   | .lit .. => []
+  | .flt .. => []
   | .name _ => []
   | .entry _ => []
   | .field t _ => Term.formedPayloads t
@@ -403,6 +411,11 @@ def isRead : Term → Bool
   | .measure t _ => isRead t
   | _ => false
 
+/-- Whether a term is an operation table row applied to values. -/
+def isRow : Term → Bool
+  | .row .. => true
+  | _ => false
+
 /-- The names a term reads, its roots and its bound variables. -/
 def names (t : Term) : List String :=
   (t.reads.filterMap root?).eraseDups
@@ -451,9 +464,9 @@ def dropEntry : Term → Term
   | .measure t m => .measure (dropEntry t) m
   | t => t
 
--- spec REL-2 6d16f6b8bf4525ec
+-- spec REL-2 c6f8891273b45f51
 /-- The one mathematical integer a constant expression folds to, exactly and
-with no bound on its size: an affine expression whose values are all
+with no bound on its size: an affine expression whose values are all integer
 constants, a typed integer literal, a named const of an integer type or an
 integer const generic. `none` for a term that is not a constant expression. -/
 def foldConst (σ : RelSetting) : Term → Option Int

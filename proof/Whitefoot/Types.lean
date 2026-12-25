@@ -403,6 +403,9 @@ def Ty.bool : Ty := Ty.prelude "Bool"
 /-- The prelude's `Option<T>`. -/
 def Ty.option (t : Ty) : Ty := Ty.prelude "Option" [t]
 
+/-- The prelude's `Entries<V>`, the entries a key set selects in a map. -/
+def Ty.entries (t : Ty) : Ty := Ty.prelude "Entries" [t]
+
 /-- A readonly measure field of type `u64`. -/
 def measureField (name : String) : Field := { name, ty := Ty.u64, readonly := true }
 
