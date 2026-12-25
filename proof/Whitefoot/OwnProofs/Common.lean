@@ -235,6 +235,7 @@ theorem atomicSources_holder {c : Ctx Ty} {entry after : Store} {act : ActId}
   have impossible : false = true := Held.allStates_at checked target root
   contradiction
 
+omit [DecidableEq Ty] in
 private theorem atomicSources_entry_checks {c : Ctx Ty} {entry after : Store} {act : ActId}
     {a : AState Ty} {node : Node Ty} {callers : Bool} {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
     (sources : atomicSources c entry after act a node callers = true) (mem : (x, t, .ref) ∈ c.body.params)
