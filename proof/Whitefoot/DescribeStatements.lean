@@ -13,7 +13,7 @@ of its own; `research/investigations/spec-redesign/S5-PREMISES.md` lists
 what each takes and who proves it.
 
 1. `AcceptedCodeFormed` (#1910): the symbolic code of an accepted program is
-   formed.
+   formed. `DescribeProof/Formed.lean` proves it.
 2. `RowTakesActs`, `ReferencesSelect`, `ClauseReadsAvailable` and
    `AcceptedOperationsDefined`: a row executed is a symbolic run over the acts
    of its edge, a stop for a reason of an operation's is a run up to a site
@@ -508,8 +508,8 @@ def EveryDescribed (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Mach
 
 /-- The symbolic code of an accepted program read truly is formed: `srcCode`
 orders its points, and each transfer is formed in the states before it.
-Acceptance asks the second itself (`codeFormed_of`), so what is to be proved
-is the order. -/
+Acceptance asks the second itself (`codeFormed_of`), so what a proof adds is
+the order. -/
 def AcceptedCodeFormed : Prop :=
   ∀ (R : Reader) (src : SourceProgram), R.Accepts src → R.Reads src →
     CodeFormed (R.setting src) (R.symbolic src) (R.derives src)
