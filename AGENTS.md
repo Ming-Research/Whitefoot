@@ -361,8 +361,8 @@ program execution.
   to rebuild among those of the checked commit's history, or else of main's.
   Fast checks keep their cold or broad builds, a failed one with the modules it
   finished, and `proof.yml` keeps a passed build of a run on main's ref, the
-  check of a commit to merge included. Formal checks start only from builds
-  `proof.yml` kept.
+  check of a commit to merge included, but not a check before its turn. Formal
+  checks start only from builds `proof.yml` kept.
   Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports
@@ -376,7 +376,7 @@ program execution.
   from the build it kept; other early runs are cancelled. While a work waits,
   the engine also runs the workflows that `precheck` names in `[ci.full]` on a
   throw-away commit before its turn; a pass there never replaces the check on
-  the commit to merge.
+  the commit to merge, and such a run keeps no Lean build or module timings.
 - Compiler releases: `compiler-release.yml`, dispatched when a downstream
   project needs a main commit that has a successful gate run with macOS jobs
   (started by `gh workflow run gate.yml --ref <branch whose tip is the commit>

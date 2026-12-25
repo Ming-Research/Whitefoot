@@ -277,6 +277,10 @@ jobs:
       # none is kept of these sources. The engine's check of a commit to merge
       # is such a run, so main's next checks start from it as soon as it is
       # merged. A run on another ref keeps nothing: only that ref could read it.
+      # A check before its turn is a run on main's file of a commit that never
+      # merges; the engine writes its message as `Check of W<n> before its turn`.
+      # It keeps no build and no module timings, so it names none here and the
+      # two save steps below are skipped.
       - name: Name the build to keep
         id: keep
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (steps.models.outcome == 'success' || steps.models.outcome == 'failure') }}
@@ -284,7 +288,12 @@ jobs:
           CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
           KEPT: ${{ steps.start.outputs.kept }}
           MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
-        run: perl "$RUNNER_TEMP/proof-start.pl" keep "$RUNNER_TEMP/proof-logs" "$CONFIG" formal "$KEPT" "$MATCHED"
+        run: |
+          if git log -1 --format=%s | grep -Eq '^Check of W[0-9]+ before its turn'; then
+            echo "A check before its turn keeps no build or module timings."
+            exit 0
+          fi
+          perl "$RUNNER_TEMP/proof-start.pl" keep "$RUNNER_TEMP/proof-logs" "$CONFIG" formal "$KEPT" "$MATCHED"
 
       - name: Keep the Lake build directory
         if: ${{ !cancelled() && steps.keep.outputs.key != '' }}
