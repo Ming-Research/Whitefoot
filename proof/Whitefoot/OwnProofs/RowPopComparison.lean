@@ -164,7 +164,7 @@ theorem noProper_of_survival (f : Facts c.tc c.proves val entry now act)
     (hh : holder.selectsUnder c.tc val now act G y)
     (knownParts : PartFree holder.known.steps)
     (suffixParts : SuffixPartFree holder)
-    (survives : mayProperPrefix c.tc c.proves window holder = false ∨
+    (survives : mayProperPrefixAt c window holder = false ∨
       overlapsLoc c.tc c.proves holder (window.extend [.part t .filled]) = false)
     (clear : ∀ i, i ≠ Layout.slots → ¬ Encloses (some (.one (q.below [i]))) y.places y.base?) :
     NoProper (.one q) y := by
