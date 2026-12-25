@@ -472,9 +472,10 @@ private def generic (T : String) (s : Site := offA) : AtomW := .lit "0" (tyN T) 
   ("let y = 0_Nope reports TYPE-5", hasReport (offsetBody [boundTo (generic "Nope")]) "TYPE-5 123..124", "true"),
   ("a[0_Nope] reports TYPE-5", hasReport (under "a" (generic "Nope")) "TYPE-5 123..124", "true")]
 
--- The same literal is judged once in every statement form that writes a place,
--- and at any depth. Each row counts the reports at the literal, so a second one
--- or none fails; the reports beside it are not compared.
+-- The same literal is judged in every statement form that writes a place, and at
+-- any depth, as often as in a `let`: once for a missing bound, and for an
+-- undeclared suffix as the `let` beside it is. Each row counts the reports at
+-- the literal; the reports elsewhere are not compared.
 private def timesReported (all one : String) : String := toString ((all.splitOn one).length - 1)
 private def aAt (i : AtomW) (s : Site := cat 120 127) : AtomW := rd "a" s [.referent, .index i]
 private def writtenIn (i : AtomW) : List (String × StmtW) := [
@@ -492,11 +493,12 @@ private def writtenIn (i : AtomW) : List (String × StmtW) := [
 #eval agree ((writtenIn (bAt (generic "T" inA))).map fun (name, s) =>
   (name ++ ", 0_T one deeper", timesReported (offsetBody [s]) "FN-2 134..135", "1"))
 #eval agree ((writtenIn (bAt (generic "Nope" inA))).map fun (name, s) =>
-  (name ++ ", 0_Nope one deeper", timesReported (offsetBody [s]) "TYPE-5 134..135", "1"))
+  (name ++ ", 0_Nope one deeper", timesReported (offsetBody [s]) "TYPE-5 134..135",
+    timesReported (offsetBody [boundTo (generic "Nope" inA)]) "TYPE-5 134..135"))
 -- The controls: a bound parameter's literal is refused by OP-4 alone, and a
 -- `u64` literal in the same places by nothing at the literal.
 #eval agree ((writtenIn (bAt (generic "I" inA))).map fun (name, s) =>
-  (name ++ ", 0_I one deeper", timesReported (offsetBody [s]) "FN-2" ++ timesReported (offsetBody [s]) "OP-4 134..135", "01"))
+  (name ++ ", 0_I one deeper", timesReported (offsetBody [s]) "FN-2 134..135" ++ timesReported (offsetBody [s]) "OP-4 134..135", "01"))
 #eval agree ((writtenIn (bAt (word 1 inA))).map fun (name, s) =>
   (name ++ ", 1_u64 one deeper", timesReported (offsetBody [s]) "134..135", "0"))
 #eval agree [
