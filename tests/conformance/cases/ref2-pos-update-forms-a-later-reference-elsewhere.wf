@@ -1,0 +1,40 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+nocopy struct Holder {
+  bytes: Box<Array<u8, 2>>;
+  other: Box<Array<u8, 2>>;
+}
+
+fn keep(old: Box<Array<u8, 2>>, seen: &Box<Array<u8, 2>>) -> result: Box<Array<u8, 2>> pure {
+  return move old;
+}
+
+fn find(old: Box<Array<u8, 2>>, seen: &Option<u8>) -> result: Box<Array<u8, 2>> pure {
+  return move old;
+}
+
+fn turn(m: &ConcurrentHashMap<u8>, i: u64, j: u64) -> result: unit reads(m) contract {
+  requires i < 2_u64;
+  requires j < 2_u64;
+} {
+  let v = slots_new::<Box<Array<u8, 2>>, 2>();
+  let a = box_new::<Array<u8, 2>>(value: names);
+  place_back(window: &v, value: move a);
+  let b = box_new::<Array<u8, 2>>(value: names);
+  place_back(window: &v, value: move b);
+  if i != j {
+    set v[i] = keep(old: move v[i], seen: &v[j]);
+    set v[i] = find(old: move v[i], seen: &m^[&v[j].inner[0_u64..2_u64]]);
+  }
+  let c = box_new::<Array<u8, 2>>(value: names);
+  let d = box_new::<Array<u8, 2>>(value: names);
+  let w = Holder(bytes: move c, other: move d);
+  set w.bytes = keep(old: move w.bytes, seen: &w.other);
+  let r = &w;
+  set w.bytes = keep(old: move w.bytes, seen: &r^.other);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
