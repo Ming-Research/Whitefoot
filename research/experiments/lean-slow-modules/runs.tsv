@@ -1,0 +1,61 @@
+run	created	event	conclusion	built	module_seconds	estimate	whole	cpu
+51741594656	2026-12-25T06:42:58Z	push	success	0	0	-	-	Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz
+51736601702	2026-12-25T06:04:49Z	workflow_dispatch	success	1193	7750	-	-	AMD EPYC 7763 64-Core Processor
+51736412570	2026-12-25T06:03:18Z	push	success	0	0	-	-	AMD EPYC 9V74 80-Core Processor
+51731947936	2026-12-25T05:27:31Z	workflow_dispatch	success	1343	7110	-	-	AMD EPYC 9V74 80-Core Processor
+51731792705	2026-12-25T05:26:15Z	push	success	0	0	-	-	AMD EPYC 9V74 80-Core Processor
+51728587094	2026-12-25T05:01:01Z	workflow_dispatch	failure	1309	4766	-	-	AMD EPYC 9V45 96-Core Processor
+51725076784	2026-12-25T04:32:17Z	workflow_dispatch	success	605	2433	-	-	Intel(R) Xeon(R) 6975P-C
+51725073707	2026-12-25T04:32:15Z	workflow_dispatch	failure	1308	5879	-	-	AMD EPYC 9V74 80-Core Processor
+51725070347	2026-12-25T04:32:14Z	workflow_dispatch	failure	742	2668	-	-	AMD EPYC 9V45 96-Core Processor
+51722029252	2026-12-25T04:07:55Z	workflow_dispatch	failure	1314	4966	-	-	Intel(R) Xeon(R) 6975P-C
+51717857266	2026-12-25T03:33:57Z	workflow_dispatch	failure	1152	5091	-	-	AMD EPYC 9V74 80-Core Processor
+51717854425	2026-12-25T03:33:55Z	workflow_dispatch	failure	1081	4467	-	-	Intel(R) Xeon(R) 6975P-C
+51717850847	2026-12-25T03:33:54Z	workflow_dispatch	failure	1086	6983	-	-	AMD EPYC 7763 64-Core Processor
+51714748124	2026-12-25T03:09:37Z	workflow_dispatch	failure	1309	5005	-	-	Intel(R) Xeon(R) 6975P-C
+51711184376	2026-12-25T02:41:22Z	workflow_dispatch	failure	1099	5754	-	-	INTEL(R) XEON(R) PLATINUM 8573C
+51711180948	2026-12-25T02:41:20Z	workflow_dispatch	failure	1104	5359	-	-	AMD EPYC 9V74 80-Core Processor
+51711176765	2026-12-25T02:41:18Z	workflow_dispatch	success	112	1015	-	-	AMD EPYC 9V74 80-Core Processor
+51706907751	2026-12-25T02:07:59Z	workflow_dispatch	failure	1170	7047	-	-	AMD EPYC 7763 64-Core Processor
+51706725961	2026-12-25T02:06:33Z	push	success	0	0	-	-	Intel(R) Xeon(R) 6975P-C
+51704649320	2026-12-25T01:50:10Z	workflow_dispatch	success	720	2948	-	-	AMD EPYC 9V45 96-Core Processor
+51702745575	2026-12-25T01:35:09Z	workflow_dispatch	failure	590	2732	-	-	AMD EPYC 9V74 80-Core Processor
+51701125529	2026-12-25T01:22:31Z	workflow_dispatch	failure	612	2327	-	-	AMD EPYC 9V45 96-Core Processor
+51699856064	2026-12-25T01:12:54Z	push	success	0	0	-	-	AMD EPYC 9V74 80-Core Processor
+51698394696	2026-12-25T01:01:36Z	workflow_dispatch	success	73	395	-	-	AMD EPYC 7763 64-Core Processor
+51696115603	2026-12-25T00:43:56Z	workflow_dispatch	success	529	3010	-	-	Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz
+51692658554	2026-12-25T00:17:18Z	workflow_dispatch	success	1151	5290	-	-	AMD EPYC 9V74 80-Core Processor
+51689898779	2026-12-24T23:55:57Z	workflow_dispatch	failure	1156	4306	-	-	Intel(R) Xeon(R) 6975P-C
+51687284619	2026-12-24T23:35:14Z	workflow_dispatch	success	1145	3934	-	-	AMD EPYC 9V45 96-Core Processor
+51684633663	2026-12-24T23:15:05Z	workflow_dispatch	failure	1140	4032	-	-	Intel(R) Xeon(R) 6975P-C
+51680561407	2026-12-24T22:44:32Z	workflow_dispatch	failure	1144	6319	-	-	AMD EPYC 7763 64-Core Processor
+51680331150	2026-12-24T22:42:50Z	push	success	0	0	-	-	AMD EPYC 9V45 96-Core Processor
+51676824096	2026-12-24T22:16:46Z	workflow_dispatch	success	1055	4945	-	-	AMD EPYC 9V74 80-Core Processor
+51673839093	2026-12-24T21:55:21Z	workflow_dispatch	failure	554	2078	-	-	AMD EPYC 9V45 96-Core Processor
+51670647670	2026-12-24T21:32:11Z	workflow_dispatch	success	982	4496	-	-	AMD EPYC 9V74 80-Core Processor
+51667773279	2026-12-24T21:11:43Z	workflow_dispatch	failure	1027	4089	-	-	Intel(R) Xeon(R) 6975P-C
+51666973103	2026-12-24T21:06:08Z	workflow_dispatch	failure	55	330	-	-	AMD EPYC 9V74 80-Core Processor
+51664227125	2026-12-24T20:46:29Z	workflow_dispatch	failure	995	4016	-	-	Intel(R) Xeon(R) 6975P-C
+51661417010	2026-12-24T20:26:43Z	workflow_dispatch	failure	1004	3985	-	-	Intel(R) Xeon(R) 6975P-C
+51658119578	2026-12-24T20:04:08Z	workflow_dispatch	failure	1231	4324	-	-	AMD EPYC 9V45 96-Core Processor
+51654999555	2026-12-24T19:42:31Z	workflow_dispatch	failure	1237	4260	-	-	AMD EPYC 9V45 96-Core Processor
+51649717918	2026-12-24T19:06:45Z	workflow_dispatch	failure	1238	7286	-	-	AMD EPYC 7763 64-Core Processor
+51649361655	2026-12-24T19:04:23Z	push	success	0	0	-	-	Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz
+51643562794	2026-12-24T18:26:06Z	workflow_dispatch	success	1287	7480	-	-	AMD EPYC 7763 64-Core Processor
+51640823769	2026-12-24T18:08:37Z	workflow_dispatch	failure	688	3206	-	-	AMD EPYC 9V74 80-Core Processor
+51639994798	2026-12-24T18:03:21Z	workflow_dispatch	success	24	114	-	-	AMD EPYC 7763 64-Core Processor
+51636751086	2026-12-24T17:42:20Z	workflow_dispatch	failure	688	4119	-	-	AMD EPYC 7763 64-Core Processor
+51632951249	2026-12-24T17:18:21Z	workflow_dispatch	failure	1211	4616	-	-	Intel(R) Xeon(R) 6975P-C
+51627375290	2026-12-24T16:43:38Z	workflow_dispatch	failure	1211	7048	-	-	AMD EPYC 7763 64-Core Processor
+51622820828	2026-12-24T16:15:58Z	workflow_dispatch	failure	1226	5426	-	-	AMD EPYC 9V74 80-Core Processor
+51622395794	2026-12-24T16:13:31Z	push	success	0	0	-	-	AMD EPYC 7763 64-Core Processor
+51619654209	2026-12-24T15:57:03Z	workflow_dispatch	success	561	2683	-	-	AMD EPYC 9V74 80-Core Processor
+51614628708	2026-12-24T15:26:54Z	workflow_dispatch	failure	1113	5919	-	-	Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz
+51609504196	2026-12-24T14:56:51Z	workflow_dispatch	success	962	5982	-	-	AMD EPYC 7763 64-Core Processor
+51605850575	2026-12-24T14:34:50Z	workflow_dispatch	failure	1135	4233	-	-	Intel(R) Xeon(R) 6975P-C
+51605551571	2026-12-24T14:33:04Z	push	success	0	0	-	-	AMD EPYC 7763 64-Core Processor
+51599954600	2026-12-24T14:00:08Z	workflow_dispatch	success	996	6302	-	-	AMD EPYC 7763 64-Core Processor
+51597546647	2026-12-24T13:45:08Z	workflow_dispatch	success	580	2393	-	-	Intel(R) Xeon(R) 6975P-C
+51596442335	2026-12-24T13:38:22Z	workflow_dispatch	success	215	626	-	-	Intel(R) Xeon(R) 6975P-C
+51594310829	2026-12-24T13:25:17Z	workflow_dispatch	failure	580	2333	-	-	Intel(R) Xeon(R) 6975P-C
+51590916050	2026-12-24T13:04:44Z	workflow_dispatch	success	582	3518	-	-	AMD EPYC 7763 64-Core Processor
