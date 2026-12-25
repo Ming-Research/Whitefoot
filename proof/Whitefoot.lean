@@ -1106,6 +1106,9 @@ import Whitefoot.DescribeProof.Formed.Edges
 import Whitefoot.DescribeProof.Formed.Order
 import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeProof.Formed
+import Whitefoot.StateProof.JudgedViews
+import Whitefoot.DescribeProof.Transfers
+import Whitefoot.DescribeProof.Operations
 import Whitefoot.TypeProof.PreludeSignatures
 
 /-!

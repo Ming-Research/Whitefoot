@@ -129,8 +129,8 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
       ∀ ws : List Owned, ws.length = args.length →
         (∀ x w, (x, w) ∈ args.zip ws → ∃ t, st.tyOf (st.canon x) = some t ∧ σ.typed w t = true) →
         (σ.apply r ws).isSome = true)
-    (lengths : ∀ z : Int, inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true →
-      σ.typed (.int 64 false z) (σ.int 64 false) = true)
+    (lengths : ∀ (n : Nat) (z : Int) (ty : σ.Ty), σ.typed (.int 64 false z) ty = true → (n : Int) ≤ z →
+      typedHeld σ (.owned (.int 64 false n)) (σ.int 64 false) = true)
     (contract : ∀ d ∈ (readSource tree).decls, d.prod = "fn_decl" → (readFn d).results.length = 1 →
       (sp.entry (readFn d)).map (·.contract) = writtenContract d ∧ (writtenContract d).isSome = true)
     (called : ∀ f ∈ (readSource tree).fns, ∀ d sig, sp.declared f.name = some d → sp.entry f = some sig →
@@ -287,7 +287,9 @@ theorem named_suffix {n : String} {T : MT} {t : Ty}
   subst he
   cases ht
   have hn : m = n := by simpa using List.find?_some hf
-  have names : ∀ e ∈ intSuffixes, numTyNamed? e.1 = some (.int e.2.1 e.2.2) := by decide +kernel
+  have names : ∀ e ∈ intSuffixes, numTyNamed? e.1 = some (.int e.2.1 e.2.2) := by
+    letI : DecidableEq Ty := Ty.decEq
+    decide +kernel
   subst hn
   exact names _ (List.mem_of_find?_eq_some hf)
 
@@ -312,15 +314,57 @@ theorem secondCaseQueries : QueriesRead secondCaseRelSetting MT.ownedTy? where
   named h ht := named_suffix h ht
   value h := rowValue_back h
 
-theorem firstCase_lengths (z : Int)
-    (h : inTypeRange firstCaseStateSetting (.owned (.int 64 false z)) (MT.owned (.int 64 false)) = true) :
-    mtTyped (.int 64 false z) (.owned (.int 64 false)) = true := by
-  simpa [inTypeRange, firstCaseStateSetting, mtRange, mtTyped] using h
+theorem mtTyped_count {n : Nat} {z : Int} {t : MT} (h : mtTyped (.int 64 false z) t = true) (hn : (n : Int) ≤ z) :
+    mtTyped (.int 64 false n) (.owned (.int 64 false)) = true := by
+  refine mtTyped_word.2 (IntTy.mem_iff.2 ?_)
+  have hz : z ≤ (2 : Int) ^ 64 - 1 := by
+    unfold mtTyped at h
+    split at h
+    · rename_i b s z' t u heq
+      cases heq
+      simp only [Bool.and_eq_true, beq_iff_eq] at h
+      obtain ⟨⟨rfl, rfl⟩, hr⟩ := h
+      have hr' : (decide ((0 : Int) ≤ z) && decide (z ≤ (2 : Int) ^ 64 - 1)) = true := hr
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hr'
+      exact hr'.2
+    · rename_i heq
+      cases heq
+    · rename_i heq
+      cases heq
+    · rename_i heq
+      cases heq
+    · rename_i heq
+      cases heq
+    · exact absurd h (by simp)
+  have l : IntTy.u64.lo = 0 := rfl
+  have u : IntTy.u64.hi = (2 : Int) ^ 64 - 1 := rfl
+  rw [l, u]
+  exact ⟨Int.natCast_nonneg n, Int.le_trans hn hz⟩
 
-theorem secondCase_lengths (z : Int)
-    (h : inTypeRange secondCaseStateSetting (.owned (.int 64 false z)) (MT.owned (.int 64 false)) = true) :
-    secondCaseTyped (.int 64 false z) (.owned (.int 64 false)) = true := by
-  simpa [inTypeRange, secondCaseStateSetting, secondCaseTyped, arrayOf?, mtRange, mtTyped] using h
+theorem firstCase_lengths (n : Nat) (z : Int) (t : MT) (h : mtTyped (.int 64 false z) t = true) (hn : (n : Int) ≤ z) :
+    typedHeld firstCaseStateSetting (.owned (.int 64 false n)) (MT.owned (.int 64 false)) = true := by
+  have hw := mtTyped_count h hn
+  have hr : inTypeRange firstCaseStateSetting (.owned (.int 64 false n)) (MT.owned (.int 64 false)) = true := by
+    have h1 : (decide ((0 : Int) ≤ n) && decide ((n : Int) ≤ (2 : Int) ^ 64 - 1)) = true := hw
+    exact h1
+  unfold typedHeld
+  rw [hr, Bool.true_and]
+  exact hw
+
+theorem secondCase_lengths (n : Nat) (z : Int) (t : MT) (h : secondCaseTyped (.int 64 false z) t = true)
+    (hn : (n : Int) ≤ z) :
+    typedHeld secondCaseStateSetting (.owned (.int 64 false n)) (MT.owned (.int 64 false)) = true := by
+  have hw : mtTyped (.int 64 false n) (.owned (.int 64 false)) = true := by
+    unfold secondCaseTyped at h
+    split at h
+    · exact absurd h (by simp [Owned.arraySlots])
+    · exact mtTyped_count h hn
+  have hr : inTypeRange secondCaseStateSetting (.owned (.int 64 false n)) (MT.owned (.int 64 false)) = true := by
+    have h1 : (decide ((0 : Int) ≤ n) && decide ((n : Int) ≤ (2 : Int) ^ 64 - 1)) = true := hw
+    exact h1
+  unfold typedHeld
+  rw [hr, Bool.true_and]
+  exact hw
 
 /-! ## The operations a call of either program resolves to -/
 

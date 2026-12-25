@@ -239,7 +239,7 @@ theorem const (R : OperandsRead σ f occ operands ws) {row : ScalarRow} (h : con
     simp only [Bool.and_eq_true] at hc
     have e : occ.consts.filterMap id = ws := by
       have key : ∀ (cs : List (Option Owned)) (vs : List Owned), cs.length = vs.length →
-          cs.all Option.isSome = true → (∀ i w, cs[i]? = some (some w) → vs[i]? = some w) →
+          cs.all Option.isSome = true → (∀ (i : Nat) (w : Owned), cs[i]? = some (some w) → vs[i]? = some w) →
           cs.filterMap id = vs := by
         intro cs
         induction cs with
@@ -318,7 +318,7 @@ theorem substMany_second (a b : Term) : (tOpd 1).substMany [("a", a), ("b", b)] 
 
 theorem substMany_rangeRel (t : IntTy) (e : Term) (m : List (String × Term)) :
     (rangeRel t e).substMany m = rangeRel t (e.substMany m) := by
-  simp [rangeRel, rAnd, rLe, tK, Rel.substMany, Term.substMany]
+  simp [rAnd, rLe, tK, Rel.substMany, Term.substMany]
 
 theorem substMany_constant (z : Int) (m : List (String × Term)) : (tK z).substMany m = tK z := by
   simp [tK, Term.substMany]
@@ -351,7 +351,10 @@ theorem evalRel_divRel {t : IntTy} {a b : Term} {x y : Int} (ha : evalVal σ f a
     rw [ne hb] at h1
     have h3 : evalRel σ f (.truth2 .bor (.cmp .ne a (tK t.lo)) (.cmp .ne b (tK (-1)))) =
         some (decide (x ≠ t.lo) || decide (y ≠ -1)) := by
-      simp only [evalRel, ne ha, ne hb]
+      have u1 := ne (k := t.lo) ha
+      have u2 := ne (k := -1) hb
+      simp only [evalRel] at u1 u2 ⊢
+      rw [u1, u2]
     rw [h3] at h2
     simp only [Option.some.injEq, decide_eq_true_eq, Bool.or_eq_true] at h1 h2
     simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, bne_iff_ne, Bool.or_eq_true]
@@ -492,7 +495,7 @@ theorem judged_int1 (R : OperandsRead σ f occ operands ws) {row0 : ScalarRow} {
       rw [ht] at hc
       cases hc
       rw [hops]
-      refine ⟨by simp [operandNames, Rel.overNames, Term.overNames, rLe, tK, tOpd, opdName], fun hev => ?_⟩
+      refine ⟨by simp [operandNames, Rel.overNames, Term.overNames, tK, tOpd, opdName], fun hev => ?_⟩
       have hev' : evalRel σ f ((Rel.cmp .ne (tOpd 0) (tK t.lo)).substMany [("a", ta)]) = some true := hev
       rw [substMany_cmp, substMany_first, substMany_constant, evalRel_cmp_int (x := x) ha (evalVal_constant _)] at hev'
       have hne : x ≠ t.lo := by simpa [Cmp.eval] using hev'
@@ -540,7 +543,7 @@ theorem judged_shift (R : OperandsRead σ f occ operands ws) {row0 : ScalarRow} 
       rw [ht] at hc
       cases hc
       rw [hops]
-      refine ⟨by simp [operandNames, Rel.overNames, Term.overNames, rLe, tK, tOpd, opdName], fun hev => ?_⟩
+      refine ⟨by simp [operandNames, Rel.overNames, Term.overNames, tK, tOpd, opdName], fun hev => ?_⟩
       have hev' : evalRel σ f ((Rel.cmp .le (tOpd 1) (tK ((t.bits : Int) - 1))).substMany
           [("a", ta), ("b", tb)]) = some true := hev
       rw [substMany_cmp, substMany_second, substMany_constant, evalRel_cmp_int (x := (k : Int)) hb (evalVal_constant _)] at hev'
@@ -628,7 +631,7 @@ theorem judged_cvt (R : OperandsRead σ f occ operands ws) (ho : occ.op = .cvt)
     obtain ⟨x, hx, hy⟩ := Option.map_eq_some_iff.mp
       (show ((match decodeConv occ.targs ws with
         | some d => if convClass d.1 d.2.1 == k then some d else none
-        | none => none).map fun d => cvtDomain d.1 d.2.1 d.2.2) = some true from hc)
+        | none => none).map fun (d : NumTy × NumTy × Owned) => cvtDomain d.1 d.2.1 d.2.2) = some true from hc)
     rw [hdec] at hx
     dsimp only at hx
     split at hx
@@ -662,7 +665,7 @@ theorem judged_cvt (R : OperandsRead σ f occ operands ws) (ho : occ.op = .cvt)
         have h' : DomRoute.rel (rangeRel dt (tOpd 0)) = .rel r := h
         cases h'
         rw [hops]
-        refine ⟨by simp [operandNames, Rel.overNames, Term.overNames, rangeRel, rAnd, rLe, tK, tOpd, opdName],
+        refine ⟨by simp [operandNames, Rel.overNames, Term.overNames, rAnd, rLe, tK, tOpd, opdName],
           fun hev => ?_⟩
         have hev' : evalRel σ f ((rangeRel dt (tOpd 0)).substMany [("a", ta)]) = some true := hev
         rw [substMany_rangeRel, substMany_first] at hev'
@@ -695,7 +698,7 @@ theorem judged_cvt (R : OperandsRead σ f occ operands ws) (ho : occ.op = .cvt)
           (rLe (tOpd 0) (tK (2 ^ g.prec : Int)))) = .rel r := h
         cases h'
         rw [hops]
-        refine ⟨by simp [operandNames, Rel.overNames, Term.overNames, rangeRel, rAnd, rLe, tK, tOpd, opdName],
+        refine ⟨by simp [operandNames, Rel.overNames, Term.overNames, rAnd, rLe, tK, tOpd, opdName],
           fun hev => ?_⟩
         have hev' : evalRel σ f (rAnd ((Rel.cmp .le (tK (-(2 ^ g.prec : Int))) (tOpd 0)).substMany [("a", ta)])
             ((Rel.cmp .le (tOpd 0) (tK (2 ^ g.prec : Int))).substMany [("a", ta)])) = some true := hev
@@ -763,7 +766,7 @@ theorem judged_domain (R : OperandsRead σ f occ operands ws)
     obtain ⟨n1, n2, n3, n4⟩ := noInt (o := .add) (row0 := rowAdd)
       (k := fun t => rangeRel t (.add (tOpd 0) (tOpd 1))) rfl
     refine judged_int2 R hop rows_add rfl (fun _ _ => rfl) n1 (fun _ _ _ _ _ _ h => absurd h n2) n3
-      (over n4 (fun t => by simp [Rel.overNames, Term.overNames, rangeRel, rAnd, rLe, tK, tOpd, opdName])) ?_ sel derived fact accept
+      (over n4 (fun t => by simp [Rel.overNames, Term.overNames, rAnd, rLe, tK, tOpd, opdName])) ?_ sel derived fact accept
     intro t ta tb x y ht ha hb _ _ r hr hev
     rw [n4 t r ht hr] at hev
     rw [substMany_rangeRel, Term.substMany, substMany_first, substMany_second] at hev
@@ -773,7 +776,7 @@ theorem judged_domain (R : OperandsRead σ f occ operands ws)
     obtain ⟨n1, n2, n3, n4⟩ := noInt (o := .sub) (row0 := rowSub)
       (k := fun t => rangeRel t (.sub (tOpd 0) (tOpd 1))) rfl
     refine judged_int2 R hop rows_sub rfl (fun _ _ => rfl) n1 (fun _ _ _ _ _ _ h => absurd h n2) n3
-      (over n4 (fun t => by simp [Rel.overNames, Term.overNames, rangeRel, rAnd, rLe, tK, tOpd, opdName])) ?_ sel derived fact accept
+      (over n4 (fun t => by simp [Rel.overNames, Term.overNames, rAnd, rLe, tK, tOpd, opdName])) ?_ sel derived fact accept
     intro t ta tb x y ht ha hb _ _ r hr hev
     rw [n4 t r ht hr] at hev
     rw [substMany_rangeRel, Term.substMany, substMany_first, substMany_second] at hev
@@ -817,14 +820,14 @@ theorem judged_domain (R : OperandsRead σ f occ operands ws)
         rw [h0] at hc
         have hc' : DomRoute.rel (rangeRel t (.mul (tK k) (tOpd 1))) = .rel r := hc
         cases hc'
-        simp [Rel.overNames, Term.overNames, rangeRel, rAnd, rLe, tK, tOpd, opdName]
+        simp [Rel.overNames, Term.overNames, rAnd, rLe, tK, tOpd, opdName]
       | none =>
         cases h1 : occ.ctx.constInt? 1 with
         | some k =>
           rw [h0, h1] at hc
           have hc' : DomRoute.rel (rangeRel t (.mul (tK k) (tOpd 0))) = .rel r := hc
           cases hc'
-          simp [Rel.overNames, Term.overNames, rangeRel, rAnd, rLe, tK, tOpd, opdName]
+          simp [Rel.overNames, Term.overNames, rAnd, rLe, tK, tOpd, opdName]
         | none => rw [h0, h1] at hc; exact absurd hc (by simp)
     · intro t ta tb x y ht ha hb hx hy r hc hev
       rw [route, ht] at hc

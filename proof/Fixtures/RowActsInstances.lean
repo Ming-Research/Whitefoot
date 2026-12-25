@@ -31,28 +31,32 @@ section Stops
 
 variable {σ : StateSetting}
 
-/-- Whether an act selects an element past the end of a run. -/
+/-- Whether an act selects an element past the end of a run, by an offset that
+holds a value of its type. -/
 def pastRun (st : State σ) (v : SValuation) (act : Act σ) : Bool :=
   act.place?.any fun p =>
     match p.path with
     | .index i :: _ =>
-      (runElements st (evalAll σ v st) p.base).any fun es =>
+      st.startsInRun p.base && (runElements st (evalAll σ v st) p.base).any fun es =>
         match contentIn (evalAll σ v st) (st.canon i) with
-        | some (.owned (.int 64 false z)) => decide ((es.length : Int) ≤ z)
+        | some (.owned (.int 64 false z)) =>
+          (st.tyOf (st.canon i)).any (typedHeld σ (.owned (.int 64 false z))) && decide ((es.length : Int) ≤ z)
         | _ => false
     | _ => false
 
 theorem pastRun_sound {st : State σ} {v : SValuation} {act : Act σ} (h : pastRun st v act = true) :
-    SiteUndefined σ st v act := by
+    ∃ names, PastRun σ st v act names := by
   simp only [pastRun, Option.any_eq_true] at h
   obtain ⟨p, hp, h⟩ := h
   split at h
   · rename_i i rest path
-    simp only [Option.any_eq_true] at h
-    obtain ⟨es, run, h⟩ := h
+    simp only [Bool.and_eq_true, Option.any_eq_true] at h
+    obtain ⟨starts, es, run, h⟩ := h
     split at h
     · rename_i z offset
-      exact .inr (.inl ⟨_, p, i, rest, es, z, hp, path, rfl, run, offset, of_decide_eq_true h⟩)
+      simp only [Bool.and_eq_true, Option.any_eq_true] at h
+      obtain ⟨⟨ty, hty, typed⟩, past⟩ := h
+      exact ⟨_, p, i, rest, es, z, hp, path, rfl, starts, run, ⟨offset, ty, hty, typed⟩, of_decide_eq_true past⟩
     · cases h
   · cases h
 

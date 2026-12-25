@@ -1,6 +1,7 @@
 import Whitefoot.OpProof.JudgedDomain
 import Whitefoot.StateReading
 import Whitefoot.StateJudgments
+import Whitefoot.TypeProof.Storage
 
 /-!
 # A positive domain atom that holds means the operation is defined
@@ -208,7 +209,9 @@ theorem named_back (Q : QueriesRead σ ownTy) : ∀ {targs : List Ty} {Ts : List
     obtain ⟨T, Ts', rfl, e1, h1'⟩ := mapM_cons_some (l := targs.map tyName) h1
     obtain ⟨t', ts', rfl, e2, h2'⟩ := mapM_cons_some h2
     obtain ⟨n, hn', rfl⟩ := hn t (by simp)
-    have names : ∀ n ∈ NumTy.all, numTyNamed? (tyName n.ty) = some n.ty := by decide +kernel
+    have names : ∀ n ∈ NumTy.all, numTyNamed? (tyName n.ty) = some n.ty := by
+      letI : DecidableEq Ty := Ty.decEq
+      decide +kernel
     have e := Q.named e1 e2
     rw [names n hn'] at e
     rw [named_back Q (fun t ht => hn t (List.mem_cons_of_mem _ ht)) h1' h2', Option.some.inj e]

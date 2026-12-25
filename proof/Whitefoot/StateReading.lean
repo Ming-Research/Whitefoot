@@ -93,8 +93,8 @@ named constants hold at the start of an execution.
   occurrence at the operands' types, or a row that has a result at every value
   of the operands' types; and a domain atom over the same operands is the
   table's query of them (`QueriesRead`).
-- `lengths`: an integer in the range of `u64` is a value of it, so that the
-  length a reference to a run has is one [REF-4].
+- `lengths`: a count up to a value a `u64` has is a value of `u64`, so that a
+  run's length is one wherever an offset or an endpoint is past it [REF-4].
 - `derived`, `functions`, `keys`, `functionKeys`: each declaration is an item
   of a tree its record derives [GRAM-2], each function is a declaration's
   reading, and no two functions and no two bindings of one function have one
@@ -139,8 +139,8 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
     ∀ ws : List Owned, ws.length = args.length →
       (∀ x w, (x, w) ∈ args.zip ws → ∃ t, st.tyOf (st.canon x) = some t ∧ σ.typed w t = true) →
       (σ.apply r ws).isSome = true
-  lengths : ∀ z : Int, inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true →
-    σ.typed (.int 64 false z) (σ.int 64 false) = true
+  lengths : ∀ (n : Nat) (z : Int) (ty : σ.Ty), σ.typed (.int 64 false z) ty = true → (n : Int) ≤ z →
+    typedHeld σ (.owned (.int 64 false n)) (σ.int 64 false) = true
   derived : ∀ d ∈ src.decls, ∃ (kind : RecordKind) (bs : Bytes) (tree : Tree) (toks : List Tok),
     judgeRecord kind bs = .derived tree toks ∧ ∃ item ∈ tree.kids, d ∈ item.kids
   functions : ∀ f ∈ src.fns, ∃ d ∈ src.decls, d.prod = "fn_decl" ∧ readFn d = f

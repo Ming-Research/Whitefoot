@@ -12,7 +12,7 @@ says what the terms of a view read in that frame.
 
 namespace Kernel
 
-open StateProof ExitProof
+open StateProof StateProof.Growing ExitProof
 
 variable {σ : StateSetting}
 
