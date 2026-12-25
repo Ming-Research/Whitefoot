@@ -113,7 +113,8 @@ too_long = "95m"
 # concurrent map's sanitizers each check only where the change touches their
 # paths; and design readiness checks the change log of the specification. The
 # engine starts them together on the commit to merge and can repeat a run when
-# needed.
+# needed. `ahead` names those the engine may also start early, on the next
+# queued lot's commit; such a run is never a pass.
 workflows = [
   "gate.yml",
   "io-hosts.yml",
@@ -122,6 +123,7 @@ workflows = [
   "map-sanitizers.yml",
   "design-readiness.yml",
 ]
+ahead = ["proof.yml"]
 # While a work waits, the engine runs each `precheck` workflow on it before its
 # turn, on a throw-away commit that never merges and on main's ref. A precheck's
 # pass is not the merge check: the work's turn still runs every workflow above.
