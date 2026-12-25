@@ -35,20 +35,20 @@ case, under any environment with every order open, is covered by the state
 def FirstCaseFacts : Prop :=
   ∀ env : Env,
     CoveredRuns firstCaseStateSetting firstCaseSym firstCaseCode env.unordered firstCaseDerives
-      (fun _ => ()) firstCaseSym.joinOf firstCaseSym.preds referentBinding SPt.of
+      (fun _ => ()) firstCaseSym.joinOf firstCaseSym.preds firstCaseSym.opens referentBinding SPt.of
 
 /-- Every arrival of every execution of the first case, under any
 environment with every order open, read from its start, meets the state
 `firstCaseSym` gives its point [STATE-1]. -/
 def FirstCaseArrivalsCovered : Prop :=
   ∀ (env : Env) ms, Execution firstCaseCode env.unordered ms →
-    ∀ x ∈ arrivalsOf firstCaseStateSetting (fun _ => ()) firstCaseSym.joinOf firstCaseSym.preds
+    ∀ x ∈ arrivalsOf firstCaseStateSetting (fun _ => ()) firstCaseSym.joinOf firstCaseSym.preds firstCaseSym.opens
         referentBinding (fromStart ms),
       ∃ st, stateAt firstCaseSym firstCaseDerives (SPt.of x.1) = some st ∧ Covers firstCaseStateSetting st x.2
 
 theorem firstCaseArrivalsCovered_of_facts (h : FirstCaseFacts) : FirstCaseArrivalsCovered := by
   intro env ms ex x hx
-  exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ (h env) ms ex x hx
+  exact covered_arrivals _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (h env) ms ex x hx
 
 /-- Part L8's general statements give the first case's facts: where its
 symbolic code describes its code under every environment with every order
@@ -60,13 +60,13 @@ def FirstCaseFactsOfDescribed : Prop :=
     HeadersAccepted firstCaseStateSetting firstCaseSym firstCaseDerives →
     CodeFormed firstCaseStateSetting firstCaseSym firstCaseDerives →
     (∀ env : Env, Describes firstCaseStateSetting firstCaseSym firstCaseCode env.unordered firstCaseDerives
-      (fun _ => ()) firstCaseSym.joinOf firstCaseSym.preds referentBinding SPt.of) →
+      (fun _ => ()) firstCaseSym.joinOf firstCaseSym.preds firstCaseSym.opens referentBinding SPt.of) →
     FirstCaseFacts
 
 theorem firstCaseFactsOfDescribed : FirstCaseFactsOfDescribed :=
   fun hstep laws sound headers formed desc env =>
     describedRunsCovered firstCaseStateSetting firstCaseSym firstCaseCode env.unordered firstCaseDerives
-      (fun _ => ()) firstCaseSym.joinOf firstCaseSym.preds referentBinding SPt.of
+      (fun _ => ()) firstCaseSym.joinOf firstCaseSym.preds firstCaseSym.opens referentBinding SPt.of
       hstep laws sound headers formed (desc env)
 
 end Kernel
