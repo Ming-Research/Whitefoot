@@ -1,0 +1,34 @@
+# Temporary (#2044): the changed compiler's own verdict on Halo and Snowghost.
+name: tmp-down-2044
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  downstream:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      WHITEFOOT_BUDGET_REPORT_ONLY: tmp-build,tmp-check
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          perl .github/run-check.pl tmp-build cargo build --manifest-path compiler/Cargo.toml --profile gate --bin whitefootc --locked --offline 2>&1 | tail -3
+      - run: |
+          set +e
+          wfc=$PWD/$(find compiler/target -name whitefootc -type f -perm -u+x | head -1)
+          check() {
+            dir=$RUNNER_TEMP/$1-$2
+            git clone --quiet "https://github.com/Ming-Research/$1.git" "$dir" && git -C "$dir" checkout --quiet "$2" || { echo "VERDICT $1 $2: no source"; return; }
+            mkdir -p "$dir-cache"
+            (cd "$dir" && "$wfc" --graph "$3" --check-modules --cache "$dir-cache" > "$dir-out" 2> "$dir-err"); code=$?
+            echo "VERDICT $1 $2: exit $code, $(grep -c accepted "$dir-out") lines accepted of $(wc -l < "$dir-out"), rejections by rule: $(cat "$dir-out" "$dir-err" | grep -o 'error\[[A-Z0-9-]*\]' | sort | uniq -c | tr '\n' ' ')"
+            tail -5 "$dir-out"; head -12 "$dir-err"
+          }
+          check Halo-wf 6be1efed847898a4516f6ae24306e970e5739ad8 tests/halo-e2e/modules.wfg
+          check Halo-wf 555dac4f918ae1234ca0e6e3b17e175123933683 tests/halo-e2e/modules.wfg
+          check Snowghost-wf 906f234872159c56bf2a96d160801c9d9451ba0a renderer/modules.wfg
+          check Snowghost-wf d807aa7831a5a0808a6306666d47dd210c5bfb0a renderer/modules.wfg
+          exit 0
