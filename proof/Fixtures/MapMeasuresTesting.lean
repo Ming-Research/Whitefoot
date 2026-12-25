@@ -475,6 +475,21 @@ def overSegments (run : StepR T) (i : Sym) : List String :=
     overSegments (.segAll "Slots<u64>") 0]
   [["REF-2 at node 3"], [], ["REF-2 at node 3"]]
 
+/-- The rejections where a call writes `run` and `held` names another run of
+the segments. -/
+def besideSegments (run held : StepR T) : List String :=
+  let L := runWritten "Slots<u64>" (segmentRunOf 2 [0, 1, 2] [u 1, u 2]) "Range<u64>" "Range<u64>"
+    [.formRef "run" (at_ "w" [run]), .formRef "held" (at_ "w" [held])] []
+  (checkOwnership segCells L.pr L.prog).map fun r => s!"{r.rule} at node {r.node}"
+
+-- `&s[i]` names `s` extended by an index step and `&s.all` names it extended
+-- by a range step [REF-4], so a write of `s.all` ends `&s[i]` as a write of
+-- `x[lo..hi]` ends `&x[k]`, and a write of `s[i]` keeps `&s.all`.
+#eval expectEq "every segment written beside one segment, and one beside every"
+  [besideSegments (.segAll "Slots<u64>") (.segment "Slots<u64>" 0),
+    besideSegments (.segment "Slots<u64>" 0) (.segAll "Slots<u64>")]
+  [["REF-2 at node 3"], []]
+
 /-- `fill(es)` in a program whose function 1 is `fill`. -/
 def fillOf (x : String) : List (Ev T) := [.call 1 [.ref (via x)] [via x] none false]
 
