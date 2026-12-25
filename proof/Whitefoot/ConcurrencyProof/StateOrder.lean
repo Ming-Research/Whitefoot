@@ -1,5 +1,4 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.RaceByEvents
+import Whitefoot.ConcurrencyProof.HandlePlaces
 
 /-!
 # The order of the atomic statements on one object (#1932)
@@ -11,7 +10,7 @@ no started context between. The definition reads the trace and the machine's
 contexts only, so a use of any object can be in a statement on `o`.
 
 From what a trace says of the statements on `o` (`History`) and the order of
-strands (`StrandsOrdered`), of two uses the earlier happens before the later
+strands (`StrandsAt`), of two uses the earlier happens before the later
 where they are in two statements on `o` (`between`), and where they are in one,
 unless they execute for two members of a site whose permission was taken
 (`within`). The creation of `o` happens before each use in a statement on it
@@ -19,64 +18,27 @@ unless they execute for two members of a site whose permission was taken
 The `handleEnd o` that follows the `atomicEnd o` of a statement is in no
 statement: nothing orders it with another strand's next statement.
 
-`conflicts` concludes `ConflictsOrdered Root.ofState` where each access to a
-state is the write of its creation, in a statement on the object, or part of
-the cleanup after its life (`Classified`).
+Each access to a state is the write of its creation, in a statement on the
+object, or part of the cleanup after its life (`Classified`). An access that
+comes later than a creation or than a use in a statement is ordered after it
+(`creation_then`, `statement_then`), and none on another strand comes after a
+cleanup (`cleanup_last`). `StateAccesses.lean` proves the history and the
+classification of every execution, and the two statements from them.
 -/
 
 namespace Kernel
 namespace StateOrder
 
+open HandlePlaces (before_from_creation)
+open StrandOrder (hb_trans same_hb)
+
 variable {P : Type} {m n : Machine P} {o : ObjId} {i j k t t' : Nat} {a b e e' : Event}
 
 /-! ## Single orders -/
 
-theorem before_trans {u : Array Event} (h : HappensBefore u i j) (g : HappensBefore u j k) :
-    HappensBefore u i k := (happensBeforeStrict u i j k).2 h g
-
 theorem before_direct {u : Array Event} (hi : u[i]? = some a) (hj : u[j]? = some b) (lt : i < j)
     (h : directE a b = true) : HappensBefore u i j :=
   (hb_iff_transGen u i j).mpr (.single ((direct_eq_directE hi hj lt).trans h))
-
-theorem before_strand {u : Array Event} (hi : u[i]? = some a) (hj : u[j]? = some b) (lt : i < j)
-    (same : a.strand = b.strand) : HappensBefore u i j :=
-  before_direct hi hj lt (by simp [directE, same])
-
-/-- What a creation comes directly before, a later event of its strand does
-too: the creation has direct orders along its strand and to its strand's join
-only. -/
-theorem direct_from_creation (made : a.kind = .create o) (same : a.strand = e.strand)
-    (h : directE a b = true) : directE e b = true := by
-  rcases a with ⟨s, ak, ao, ah⟩
-  rcases b with ⟨s', bk, bo, bh⟩
-  simp only at made same
-  subst made same
-  cases bk <;> simp_all [directE, Event.shared]
-  rcases h with h | h <;> simp [h]
-
-/-- What the creation of an object happens before, the next event of the trace
-is or happens before, where the creation's strand made it. -/
-theorem before_from_creation {u : Array Event} (hi : u[i]? = some a) (made : a.kind = .create o)
-    (hn : u[i + 1]? = some e) (same : a.strand = e.strand) (h : HappensBefore u i j) :
-    j = i + 1 ∨ HappensBefore u (i + 1) j := by
-  have key : ∀ {k}, Relation.TransGen (fun x y => direct u x y = true) i k →
-      k = i + 1 ∨ Relation.TransGen (fun x y => direct u x y = true) (i + 1) k := by
-    intro k chain
-    induction chain with
-    | @single b hd =>
-      obtain ⟨lt, size⟩ := direct_lt hd
-      obtain ⟨w, hw⟩ : ∃ w, u[b]? = some w := ⟨_, Array.getElem?_eq_getElem size⟩
-      by_cases eq : b = i + 1
-      · exact .inl eq
-      · refine .inr (.single ?_)
-        rw [direct_eq_directE hi hw lt] at hd
-        rw [direct_eq_directE hn hw (by omega)]
-        exact direct_from_creation made same hd
-    | tail _ hd ih =>
-      rcases ih with rfl | ih
-      · exact .inr (.single hd)
-      · exact .inr (.tail ih hd)
-  exact (key ((hb_iff_transGen u i j).mp h)).imp id (hb_iff_transGen u _ _).mpr
 
 /-! ## Statements in a trace -/
 
@@ -122,18 +84,38 @@ structure History (m n : Machine P) (o : ObjId) : Prop where
   /-- No statement on `o` takes effect after its life. -/
   dead : ∀ (t k : Nat) (z x : Event) (r : Bool), n.trace[t]? = some z → n.trace[k]? = some x →
     z.kind = .atomicEffect o → x.kind = .endOfLife o r → t < k
-  /-- A statement takes effect and ends under no taken member. -/
-  lone : ∀ (t : Nat) (z : Event), n.trace[t]? = some z →
-    (z.kind = .atomicEffect o ∨ z.kind = .atomicEnd o) →
-    ∀ (y : StrandId) (k : MemberKey), (y, k) ∈ n.members → k.taken = true → ¬ y <+: z.origin
 
-/-- The conclusion of `StrandsOrdered` at one machine. -/
-def StrandsOrderedAt (n : Machine P) : Prop :=
-  ∀ (i j : Nat) (e e' : Event), i < j → n.trace[i]? = some e → n.trace[j]? = some e' →
+/-- The order of the uses of strands at `n`, as `StrandsOrdered` gives it, and
+that of two strands one of which is under the other no two uses execute for
+two members of a site whose permission was taken. -/
+structure StrandsAt (n : Machine P) : Prop where
+  ordered : ∀ (i j : Nat) (e e' : Event), i < j → n.trace[i]? = some e → n.trace[j]? = some e' →
     e.kind.isUse = true → e'.kind.isUse = true →
     HappensBefore n.trace i j ∨
     (∃ x, x ≠ [] ∧ IsContext n x ∧ ¬ (x <+: e.strand ↔ x <+: e'.strand)) ∨
     Apart n e.origin e'.origin
+  nested : ∀ (i j : Nat) (e e' : Event), n.trace[i]? = some e → n.trace[j]? = some e' →
+    e.kind.isUse = true → e'.kind.isUse = true → e.strand <+: e'.strand →
+    ¬ Apart n e.origin e'.origin ∧ ¬ Apart n e'.origin e.origin
+
+theorem apart_symm {x y : StrandId} (h : Apart n x y) : Apart n y x := by
+  obtain ⟨k, k', mem, mem', taken, taken', origin, site, index⟩ := h
+  exact ⟨k', k, mem', mem, taken', taken, origin.symm, site.symm, index.symm⟩
+
+theorem strandsAt {C : Type} [Code C P] {c : C} {env : Env} (reach : Reaches c env (Machine.start c) n) :
+    StrandsAt n := by
+  have log := StrandTrace.logged reach
+  have nested : ∀ (i j : Nat) (e e' : Event), n.trace[i]? = some e → n.trace[j]? = some e' →
+      e.kind.isUse = true → e'.kind.isUse = true → e.strand <+: e'.strand → ¬ Apart n e.origin e'.origin := by
+    rintro i j e e' hi hj ui uj under ⟨k, k', ⟨v, above, mem⟩, ⟨w, above', mem'⟩, taken, taken', origin, site, ne⟩
+    obtain ⟨y, hy, _⟩ := HandleOrder.taken_member reach v k mem taken
+    have first : v <+: e.strand := (log.homes i e hi (StrandOrder.live_of ui)).longest v ⟨y, hy⟩ above
+    have both : v <+: e'.origin :=
+      (first.trans under).trans (log.homes j e' hj (StrandOrder.live_of uj)).under
+    obtain ⟨_, a, b, rfl, rfl, diff⟩ := StrandOrder.taken_edges reach mem mem' taken taken' origin site ne
+    exact diff (StrandOrder.one_edge both above')
+  exact ⟨strandsOrdered C P c env n reach, fun i j e e' hi hj ui uj under =>
+    ⟨nested i j e e' hi hj ui uj under, fun h => nested i j e e' hi hj ui uj under (apart_symm h)⟩⟩
 
 variable {z z' : Event}
 
@@ -158,44 +140,31 @@ end InStatement
 
 /-- Two uses in one statement are ordered, or execute for two members of a
 site whose permission was taken. -/
-theorem within (strands : StrandsOrderedAt n) (hi : InStatement n o t i z e)
+theorem within (strands : StrandsAt n) (hi : InStatement n o t i z e)
     (hj : InStatement n o t j z' e') (lt : i < j) (ui : e.kind.isUse = true)
     (uj : e'.kind.isUse = true) :
     HappensBefore n.trace i j ∨ Apart n e.origin e'.origin := by
   have same : z' = z := Option.some.inj (hj.effect.symm.trans hi.effect)
   subst same
-  rcases strands i j e e' lt hi.here hj.here ui uj with before | ⟨x, _, context, one⟩ | apart
+  rcases strands.ordered i j e e' lt hi.here hj.here ui uj with before | ⟨x, _, context, one⟩ | apart
   · exact .inl before
   · exact absurd ⟨fun p => (hi.inside x context p).trans hj.below,
       fun p => (hj.inside x context p).trans hi.below⟩ one
   · exact .inr apart
 
-theorem not_apart_left {x : StrandId}
-    (lone : ∀ (y : StrandId) (k : MemberKey), (y, k) ∈ n.members → k.taken = true → ¬ y <+: x)
-    {y : StrandId} : ¬ Apart n x y := by
-  rintro ⟨k, _, ⟨w, pre, mem⟩, _, taken, _⟩
-  exact lone w k mem taken pre
-
-theorem not_apart_right {x : StrandId}
-    (lone : ∀ (y : StrandId) (k : MemberKey), (y, k) ∈ n.members → k.taken = true → ¬ y <+: x)
-    {y : StrandId} : ¬ Apart n y x := by
-  rintro ⟨_, k, _, ⟨w, pre, mem⟩, _, taken, _⟩
-  exact lone w k mem taken pre
-
 /-- A statement's effect is, or happens before, each use in it. -/
-theorem from_effect (strands : StrandsOrderedAt n) (history : History m n o)
+theorem from_effect (strands : StrandsAt n)
     (hi : InStatement n o t i z e) (ui : e.kind.isUse = true) :
     t = i ∨ HappensBefore n.trace t i := by
   rcases Nat.eq_or_lt_of_le hi.after with eq | lt
   · exact .inl eq
-  · refine .inr ((within strands hi.start hi lt ?_ ui).resolve_right
-      (not_apart_left (history.lone t z hi.effect (.inl hi.takes))))
-    rw [hi.takes]
-    rfl
+  · have use : z.kind.isUse = true := by rw [hi.takes]; rfl
+    exact .inr ((within strands hi.start hi lt use ui).resolve_right
+      (strands.nested t i z e hi.effect hi.here use ui hi.below).1)
 
 /-- A use in a statement is, or happens before, each later end of a statement
 on the object that the holder's strand made. -/
-theorem to_end (strands : StrandsOrderedAt n) (history : History m n o)
+theorem to_end (strands : StrandsAt n)
     (hi : InStatement n o t i z e) (ui : e.kind.isUse = true) {d : Nat} {y : Event} (lt : t < d)
     (hy : n.trace[d]? = some y) (kind : y.kind = .atomicEnd o) (same : y.strand = z.strand) :
     i = d ∨ HappensBefore n.trace i d := by
@@ -203,7 +172,8 @@ theorem to_end (strands : StrandsOrderedAt n) (history : History m n o)
   rcases Nat.eq_or_lt_of_le le with eq | less
   · exact .inl eq
   · refine .inr ?_
-    rcases strands i d e y less hi.here hy ui (by rw [kind]; rfl) with
+    have use : y.kind.isUse = true := by rw [kind]; rfl
+    rcases strands.ordered i d e y less hi.here hy ui use with
       before | ⟨x, _, context, one⟩ | apart
     · exact before
     · refine absurd ⟨fun p => ?_, fun p => ?_⟩ one
@@ -211,11 +181,11 @@ theorem to_end (strands : StrandsOrderedAt n) (history : History m n o)
         exact hi.inside x context p
       · rw [same] at p
         exact p.trans hi.below
-    · exact absurd apart (not_apart_right (history.lone d y hy (.inr kind)))
+    · exact absurd apart (strands.nested d i y e hy hi.here use ui (same ▸ hi.below)).2
 
 /-- Of two uses in two statements on one object, the earlier happens before
 the later. -/
-theorem between (strands : StrandsOrderedAt n) (history : History m n o)
+theorem between (strands : StrandsAt n) (history : History m n o)
     (hi : InStatement n o t i z e) (hj : InStatement n o t' j z' e') (ne : t ≠ t') (lt : i < j)
     (ui : e.kind.isUse = true) (uj : e'.kind.isUse = true) : HappensBefore n.trace i j := by
   rcases Nat.lt_or_gt_of_ne ne with less | less
@@ -224,12 +194,12 @@ theorem between (strands : StrandsOrderedAt n) (history : History m n o)
     have next : HappensBefore n.trace d t' :=
       before_direct hy hj.effect hd (by simp [directE, kind, hj.takes])
     have toEffect : HappensBefore n.trace i t' := by
-      rcases to_end strands history hi ui ht hy kind same with rfl | before
+      rcases to_end strands hi ui ht hy kind same with rfl | before
       · exact next
-      · exact before_trans before next
-    rcases from_effect strands history hj uj with rfl | before
+      · exact hb_trans before next
+    rcases from_effect strands hj uj with rfl | before
     · exact toEffect
-    · exact before_trans toEffect before
+    · exact hb_trans toEffect before
   · -- The later statement would have ended before the earlier one began.
     obtain ⟨d, y, ht, hd, hy, kind, _⟩ :=
       history.ended t' t z' z less hj.effect hi.effect hj.takes (.inl hi.takes)
@@ -238,7 +208,7 @@ theorem between (strands : StrandsOrderedAt n) (history : History m n o)
 
 /-- A use in a statement on an object happens before a later end of the
 object's life. -/
-theorem ending (strands : StrandsOrderedAt n) (history : History m n o)
+theorem ending (strands : StrandsAt n) (history : History m n o)
     (hi : InStatement n o t i z e) (ui : e.kind.isUse = true) {x : Event} {r : Bool}
     (hk : n.trace[k]? = some x) (life : x.kind = .endOfLife o r) : HappensBefore n.trace i k := by
   have lt := history.dead t k z x r hi.effect hk hi.takes life
@@ -252,11 +222,11 @@ theorem ending (strands : StrandsOrderedAt n) (history : History m n o)
     rw [closes] at life
     cases life
   have tail : HappensBefore n.trace d k :=
-    before_trans (before_strand hy hw (Nat.lt_succ_self d) strand.symm)
+    hb_trans (same_hb (Nat.lt_succ_self d) hy hw strand.symm)
       (before_direct hw hk later (by simp [directE, closes, life]))
-  rcases to_end strands history hi ui ht hy kind same with rfl | before
+  rcases to_end strands hi ui ht hy kind same with rfl | before
   · exact tail
-  · exact before_trans before tail
+  · exact hb_trans before tail
 
 /-- The uses of an object recorded at `m` are in order in the longer trace of
 `n`. -/
@@ -269,7 +239,7 @@ theorem creation_first (pre : m.trace.toList <+: n.trace.toList) (handles : Hand
   exact (hb_iff_transGen _ i j).mpr (transGen_of_extension pre ((hb_iff_transGen _ i j).mp w))
 
 /-- The creation of an object happens before each use in a statement on it. -/
-theorem created (strands : StrandsOrderedAt n) (history : History m n o)
+theorem created (strands : StrandsAt n) (history : History m n o)
     (pre : m.trace.toList <+: n.trace.toList) (handles : HandlesInOrder m)
     (hi : n.trace[i]? = some a) (made : a.kind = .create o)
     (hj : InStatement n o t j z e) (uj : e.kind.isUse = true) : HappensBefore n.trace i j := by
@@ -281,12 +251,12 @@ theorem created (strands : StrandsOrderedAt n) (history : History m n o)
     rw [made] at kind
     cases kind
   have toEffect : HappensBefore n.trace i t :=
-    before_trans (creation_first pre handles hi made hy
+    hb_trans (creation_first pre handles hi made hy
         (by rw [kind]; simp [EvKind.usesObject, EvKind.objectUse]) (by omega) old)
-      (before_strand hy hj.effect lt strand)
-  rcases from_effect strands history hj uj with rfl | before
+      (same_hb lt hy hj.effect strand)
+  rcases from_effect strands hj uj with rfl | before
   · exact toEffect
-  · exact before_trans toEffect before
+  · exact hb_trans toEffect before
 
 /-- The creation of an object happens before the end of its life. -/
 theorem created_ending (history : History m n o) (pre : m.trace.toList <+: n.trace.toList)
@@ -300,7 +270,7 @@ theorem created_ending (history : History m n o) (pre : m.trace.toList <+: n.tra
     cases Option.some.inj (hi.symm.trans hy)
     rw [made] at kind
     cases kind
-  exact before_trans (creation_first pre handles hi made hy
+  exact hb_trans (creation_first pre handles hi made hy
       (by rw [kind]; simp [EvKind.usesObject, EvKind.objectUse]) (by omega) old)
     (before_direct hy hk lt (by simp [directE, kind, life]))
 
@@ -360,79 +330,62 @@ theorem InStatement.no_release (history : History m n o) (h : InStatement n o t 
       · cases hk
     · cases release
 
-/-- Of two conflicting accesses to the state of an object, the earlier happens
-before the later, where members of one site make no conflict. -/
-theorem conflicts (strands : StrandsOrderedAt n) (history : History m n o)
+/-- The creation of an object happens before each later access to its state but
+its own write. -/
+theorem creation_then (strands : StrandsAt n) (history : History m n o)
     (pre : m.trace.toList <+: n.trace.toList) (handles : HandlesInOrder m)
-    (separate : ∀ (i j : Nat) (e e' : Event), n.trace[i]? = some e → n.trace[j]? = some e' →
-      Apart n e.origin e'.origin → n.objectReleaseAt i = false → n.objectReleaseAt j = false →
-      conflict n.trace i j = false)
-    (hi : n.trace[i]? = some e) (hj : n.trace[j]? = some e') (lt : i < j) {acc acc' : Access}
-    (access : e.kind = .access acc) (access' : e'.kind = .access acc')
-    (root : acc.place.root = .state o) (root' : acc'.place.root = .state o)
-    (first : Classified n o i e) (later : Classified n o j e')
-    (hc : conflict n.trace i j = true) : HappensBefore n.trace i j := by
-  have ui : e.kind.isUse = true := by rw [access]; rfl
-  have uj : e'.kind.isUse = true := by rw [access']; rfl
-  have other : e.strand ≠ e'.strand := by
-    intro same
-    rw [conflict_eq_conflictE hi hj] at hc
-    simp [conflictE, access, access', same] at hc
-  -- What the creation comes before, its write comes before.
-  have write : ∀ {c : Nat} {x : Event}, i = c + 1 → n.trace[c]? = some x → x.kind = .create o →
-      x.strand = e.strand → HappensBefore n.trace c j → HappensBefore n.trace i j := by
-    intro c x eq hx made same before
-    subst eq
-    rcases before_from_creation hx made hi same before with eq | after
-    · omega
-    · exact after
-  cases first with
-  | creation eq hx made same =>
-    cases later with
-    | creation eq' hx' made' _ =>
-      have one := history.first _ _ _ _ false hx made hx' (by rw [made']; rfl)
-      have two := history.first _ _ _ _ false hx' made' hx (by rw [made]; rfl)
-      omega
-    | statement inside => exact write eq hx made same (created strands history pre handles hx made inside uj)
-    | cleanup less hk life strand =>
-      exact write eq hx made same (before_trans (created_ending history pre handles hx made hk life)
-        (before_strand hk hj less strand))
-  | @statement t₀ z₀ inside =>
-    cases later with
-    | @creation c x' eq' hx' made' _ =>
-      have le := history.first _ _ _ _ false hx' made' inside.effect (by rw [inside.takes]; rfl)
-      have after := inside.after
-      -- The access is after the creation and before the event that follows it.
-      have here : i = c := Nat.le_antisymm (by omega) (Nat.le_trans le after)
-      rw [here] at hi
-      cases Option.some.inj (hi.symm.trans hx')
-      rw [access] at made'
-      cases made'
-    | @statement t' z' inside' =>
-      by_cases one : t₀ = t'
-      · subst one
-        refine (within strands inside inside' lt ui uj).resolve_right fun apart => ?_
-        rw [separate i j e e' hi hj apart (inside.no_release history access root)
-          (inside'.no_release history access' root')] at hc
-        cases hc
-      · exact between strands history inside inside' one lt ui uj
-    | cleanup less hk life strand =>
-      exact before_trans (ending strands history inside ui hk life) (before_strand hk hj less strand)
+    (hi : n.trace[i]? = some a) (made : a.kind = .create o) (hj : n.trace[j]? = some e') (lt : i + 1 < j)
+    (uj : e'.kind.isUse = true) (later : Classified n o j e') : HappensBefore n.trace i j := by
+  cases later with
+  | creation eq hx made' _ =>
+    have := history.first _ _ _ _ false hx made' hi (by rw [made]; rfl)
+    omega
+  | statement inside => exact created strands history pre handles hi made inside uj
   | cleanup less hk life strand =>
-    exfalso
-    cases later with
-    | creation eq' hx' made' _ =>
-      have le := history.first _ _ _ _ false hx' made' hk (by rw [life]; rfl)
-      omega
-    | statement inside =>
-      have after := history.dead _ _ _ _ _ inside.effect hk inside.takes life
-      obtain ⟨d, y, ht, hd, hy, kind, _⟩ :=
-        history.ended _ _ _ _ after inside.effect hk inside.takes (.inr ⟨_, life⟩)
-      exact inside.running d y (Nat.le_of_lt ht) (by omega) hy kind
-    | cleanup _ hk' life' strand' =>
-      cases history.once _ _ _ _ _ _ hk hk' life life'
-      cases Option.some.inj (hk.symm.trans hk')
-      exact other (strand.symm.trans strand')
+    exact hb_trans (created_ending history pre handles hi made hk life) (same_hb less hk hj strand)
+
+/-- A use in a statement on an object happens before each later access to the
+object's state that does not execute beside it for a member of one site. -/
+theorem statement_then (strands : StrandsAt n) (history : History m n o)
+    (hi : InStatement n o t i z e) (ui : e.kind.isUse = true) (hj : n.trace[j]? = some e') (lt : i < j)
+    (uj : e'.kind.isUse = true) (later : Classified n o j e')
+    (separate : ∀ t z, InStatement n o t j z e' → ¬ Apart n e.origin e'.origin) :
+    HappensBefore n.trace i j := by
+  cases later with
+  | @creation c x eq hx made _ =>
+    have le := history.first _ _ _ _ false hx made hi.effect (by rw [hi.takes]; rfl)
+    have after := hi.after
+    obtain rfl : t = c := by omega
+    cases Option.some.inj (hi.effect.symm.trans hx)
+    have := hi.takes
+    rw [made] at this
+    cases this
+  | @statement t' z' inside =>
+    by_cases one : t = t'
+    · subst one
+      exact (within strands hi inside lt ui uj).resolve_right (separate _ _ inside)
+    · exact between strands history hi inside one lt ui uj
+  | cleanup less hk life strand =>
+    exact hb_trans (ending strands history hi ui hk life) (same_hb less hk hj strand)
+
+/-- No access of another strand to an object's state comes after one that is
+part of its cleanup. -/
+theorem cleanup_last (history : History m n o) {r : Bool} {x : Event} (hk : n.trace[k]? = some x)
+    (life : x.kind = .endOfLife o r) (less : k < i) (lt : i < j) (other : x.strand ≠ e'.strand)
+    (later : Classified n o j e') : False := by
+  cases later with
+  | creation eq hx made _ =>
+    have := history.first _ _ _ _ false hx made hk (by rw [life]; rfl)
+    omega
+  | statement inside =>
+    have after := history.dead _ _ _ _ _ inside.effect hk inside.takes life
+    obtain ⟨d, y, ht, hd, hy, kind, _⟩ :=
+      history.ended _ _ _ _ after inside.effect hk inside.takes (.inr ⟨_, life⟩)
+    exact inside.running d y (Nat.le_of_lt ht) (by omega) hy kind
+  | cleanup _ hk' life' strand =>
+    cases history.once _ _ _ _ _ _ hk hk' life life'
+    cases Option.some.inj (hk.symm.trans hk')
+    exact other strand
 
 end StateOrder
 end Kernel

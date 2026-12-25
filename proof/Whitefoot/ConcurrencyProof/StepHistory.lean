@@ -4,10 +4,11 @@ import Whitefoot.ConcurrencyProof.StepUses
 
 Two facts of the history of a strand's record.
 
-* `lifeEnded`: a strand that owes the release of a frozen value or a word has
-  ended the object's life itself, in its own event. The strand relation
-  `QueuedAll` says of one step which releases a record owes, and `StepWalk`
-  carries it over the step.
+* `releaseEnded`: a strand that owes the release of a place may write it
+  itself, or has ended the life of the object whose root the place is, in its
+  own event. The latter is so of a frozen value or a word (`lifeEnded`), which
+  no strand may write. The strand relation `QueuedAll` says of one step which
+  releases a record owes, and `StepWalk` carries it over the step.
 * `beganAt`: a strand that waits at an atomic statement began it with a row
   that ran the statement's control, and has read at most the guard's words
   (`modeAfter` gives the case of one step).
@@ -24,18 +25,20 @@ namespace StepHistory
 section
 variable {P : Type} {a m n : Machine P} {s y : StrandId}
 
-/-- Each release of an object's value or word that the record `t` owes was
-owed at `a`, or strand `s` ends the object's life in its step from `a`. -/
+/-- Each release that the record `t` owes was owed at `a` under the same
+writes, is one the record's writes admit, or is of the root of an object whose
+life strand `s` ends in its step from `a`. -/
 def Queued (a : Machine P) (s : StrandId) (t : Strand P) : Prop :=
-  ∀ p w, Pending.release p w ∈ t.pending → ¬ OrdinaryRoot p.root →
-    (∃ z ∈ a.strands, z.id = t.id ∧ Pending.release p w ∈ z.pending) ∨
+  ∀ p w, Pending.release p w ∈ t.pending →
+    (∃ z ∈ a.strands, z.id = t.id ∧ z.writes = t.writes ∧ Pending.release p w ∈ z.pending) ∨
+    ({ kind := .consume, place := p } : Access).admitted t.writes = true ∨
     (t.id = s ∧ ∃ (z : Strand P) (o : ObjId) (rest : List Pending) (kind : ObjKind),
       a.strand? s = some z ∧ z.pending = .endOfLife o none :: rest ∧ p.root = kind.root o)
 
 def QueuedAll (s : StrandId) (a m : Machine P) : Prop := ∀ t ∈ m.strands, Queued a s t
 
 theorem QueuedAll.start (a : Machine P) (s : StrandId) : QueuedAll s a a :=
-  fun t ht _ _ mem _ => .inl ⟨t, ht, rfl, mem⟩
+  fun t ht _ _ mem => .inl ⟨t, ht, rfl, rfl, mem⟩
 
 theorem QueuedAll.keep (h : QueuedAll s a m) (eq : n.strands = m.strands) : QueuedAll s a n :=
   fun t ht => h t (eq ▸ ht)
@@ -140,19 +143,20 @@ theorem Queued.lives {t : Strand P} (only : ∀ q ∈ t.pending, ∃ o r, q = Pe
 theorem queuedWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
     StepWalk c env s (QueuedAll (P := P) s) where
   pending := by
-    intro a n x st p es h hs ok hid hp _ _ _ _
+    intro a n x st p es h hs ok hid hp _ _ _ kept
     have mem : x ∈ a.strands := List.mem_of_find?_eq_some hs
     have same : x.id = st.id := (StepWalk.found_id hs).trans hid.symm
     have old : ∀ p w, Pending.release p w ∈ st.pending →
-        ∃ z ∈ a.strands, z.id = st.id ∧ Pending.release p w ∈ z.pending := fun q w hq =>
-      ⟨x, mem, same, by rw [hp]; exact List.mem_cons_of_mem _ hq⟩
+        ∃ z ∈ a.strands, z.id = st.id ∧ z.writes = st.writes ∧ Pending.release p w ∈ z.pending := fun q w hq =>
+      ⟨x, mem, same, (congrArg StrandReach.writeHolding kept.reach).symm,
+        by rw [hp]; exact List.mem_cons_of_mem _ hq⟩
     cases p with
     | release q w =>
       simp only [pendingStep] at ok
       split at ok <;> try contradiction
       rename_i done
       cases ok
-      refine (h.keep (release_strands done)).put fun p' w' hq _ => ?_
+      refine (h.keep (release_strands done)).put fun p' w' hq => ?_
       rcases List.mem_append.mp hq with new | was
       · obtain ⟨_, e⟩ := ChildEvents.release_pending done _ new
         cases e
@@ -162,11 +166,11 @@ theorem queuedWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
       split at ok <;> try contradiction
       rename_i done
       cases ok
-      refine (h.keep (endOfLife_strands done)).put fun p' w' hq _ => ?_
+      refine (h.keep (endOfLife_strands done)).put fun p' w' hq => ?_
       rcases List.mem_append.mp hq with new | was
       · obtain ⟨rfl, kind, _, e⟩ := life_queue done _ new
         cases e
-        exact .inr ⟨hid, x, o, _, kind, hs, hp, rfl⟩
+        exact .inr (.inr ⟨hid, x, o, _, kind, hs, hp, rfl⟩)
       · exact .inl (old _ _ was)
     | drop act =>
       simp only [pendingStep] at ok
@@ -174,13 +178,12 @@ theorem queuedWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) :
       · cases ok
       · cases ok
         refine QueuedAll.put (m := (a.emit st.id (activationEnd a act)).dropActivation act)
-          (h.keep (Machine.emit_strands _ _ _)) fun p' w' hq _ => ?_
+          (h.keep (Machine.emit_strands _ _ _)) fun p' w' hq => ?_
         exact .inl (old _ _ hq)
   row := fun h _ _ => h.keep (by rw [Machine.noteClaims_strands, Machine.emit_strands])
   set := by
     intro a m x st h _ _ _ _ admitted _ _ _
-    refine h.put fun p w mem extra => ?_
-    exact absurd (ChildEvents.admitted_ordinary (admitted p w mem).2) extra
+    exact h.put fun p w mem => .inr (.inl (admitted p w mem).2)
   emit := fun h _ _ => h.keep (Machine.emit_strands _ _ _)
   ended := fun h => h.keep rfl
   drop := fun h _ => h.keep rfl
@@ -209,7 +212,7 @@ theorem queuedHost (s : StrandId) : HostWalk s (QueuedAll (P := P) s) where
   mark := fun h => h.keep rfl
   produced := by
     intro a m x md here h hs _ _
-    exact h.put fun p w mem extra => here x (List.mem_of_find?_eq_some hs) p w mem extra
+    exact h.put fun p w mem => here x (List.mem_of_find?_eq_some hs) p w mem
   hostEnded := fun h => h.keep rfl
 
 end
@@ -220,31 +223,30 @@ variable {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {s : Stra
 theorem root_identity {k k' : ObjKind} {o o' : ObjId} (h : k.root o = k'.root o') : o = o' := by
   cases k <;> cases k' <;> simp [ObjKind.root] at h <;> exact h
 
-/-- A strand that owes the release of an object's value or word ended the
-object's life. -/
-theorem lifeEnded (reach : Reaches c env (Machine.start c) m) :
-    ∀ t ∈ m.strands, ∀ p w, Pending.release p w ∈ t.pending → ∀ o, p.root = .frozen o ∨ p.root = .word o →
-      ∃ e ∈ m.trace.toList, e.strand = t.id ∧ ∃ b, e.kind = .endOfLife o b := by
+/-- A strand that owes the release of a place may write it, or ended the life
+of the object whose root the place is. -/
+theorem releaseEnded (reach : Reaches c env (Machine.start c) m) :
+    ∀ t ∈ m.strands, ∀ p w, Pending.release p w ∈ t.pending →
+      ({ kind := .consume, place := p } : Access).admitted t.writes = true ∨
+      ∃ (kind : ObjKind) (o : ObjId), p.root = kind.root o ∧
+        ∃ e ∈ m.trace.toList, e.strand = t.id ∧ ∃ b, e.kind = .endOfLife o b := by
   refine reaches_invariant (fun x : Machine P => ∀ t ∈ x.strands, ∀ p w, Pending.release p w ∈ t.pending →
-    ∀ o, p.root = .frozen o ∨ p.root = .word o →
+    ({ kind := .consume, place := p } : Access).admitted t.writes = true ∨
+    ∃ (kind : ObjKind) (o : ObjId), p.root = kind.root o ∧
       ∃ e ∈ x.trace.toList, e.strand = t.id ∧ ∃ b, e.kind = .endOfLife o b) ?_ ?_ reach
   · intro t ht p w mem
     simp only [Machine.start, List.mem_singleton] at ht
     subst ht
     simp at mem
-  · intro a b src before ih step t ht p w mem o root
-    have extra : ¬ OrdinaryRoot p.root := by
-      rcases root with r | r <;> rw [r] <;> exact id
-    rcases (queuedWalk c env src.concerns).source (queuedHost _) (.start a _) step t ht p w mem extra with
-      ⟨z, hz, id, was⟩ | ⟨id, z, o', rest, kind, look, owes, same⟩
-    · obtain ⟨e, he, strand, life⟩ := ih z hz p w was o root
-      have pre := prefix_of_reaches before (.step _ _ _ _ step (.refl _))
-      exact ⟨e, pre.subset he, strand.trans id, life⟩
-    · obtain rfl : o = o' := by
-        rcases root with r | r
-        · exact root_identity (k := .frozen) (r.symm.trans same)
-        · exact root_identity (k := .word) (r.symm.trans same)
-      have runs : z.mode = .run := StepKeeps.owesRuns before look (by rw [owes]; simp)
+  · intro a b src before ih step t ht p w mem
+    have pre := prefix_of_reaches before (.step _ _ _ _ step (.refl _))
+    rcases (queuedWalk c env src.concerns).source (queuedHost _) (.start a _) step t ht p w mem with
+      ⟨z, hz, id, writes, was⟩ | admits | ⟨id, z, o, rest, kind, look, owes, same⟩
+    · rcases ih z hz p w was with admits | ⟨kind, o, root, e, he, strand, life⟩
+      · exact .inl (writes ▸ admits)
+      · exact .inr ⟨kind, o, root, e, pre.subset he, strand.trans id, life⟩
+    · exact .inl admits
+    · have runs : z.mode = .run := StepKeeps.owesRuns before look (by rw [owes]; simp)
       cases src with
       | strand s =>
         obtain ⟨u, es, raw⟩ := stepBy_next (step : stepBy c env a s = some b)
@@ -258,7 +260,7 @@ theorem lifeEnded (reach : Reaches c env (Machine.start c) m) :
         cases raw
         have recs := (FrameStep.inv_reaches before (FrameStep.inv_start c)).record
         obtain ⟨_, _, _, tr, _⟩ := ChildEvents.endOfLife_shape recs done
-        refine ⟨⟨z.id, .endOfLife o false, a.originOf z.id, false⟩, ?_, ?_, false, rfl⟩
+        refine .inr ⟨kind, o, same, ⟨z.id, .endOfLife o false, a.originOf z.id, false⟩, ?_, ?_, false, rfl⟩
         · show _ ∈ v.trace.toList
           rw [tr]
           exact List.mem_append_right _ (List.mem_singleton.mpr rfl)
@@ -274,9 +276,24 @@ theorem lifeEnded (reach : Reaches c env (Machine.start c) m) :
         simp [runs] at step
       | terminate =>
         have strands := HeldLive.terminateStrands step
-        obtain ⟨e, he, strand, life⟩ := ih t (strands ▸ ht) p w mem o root
-        have pre := prefix_of_reaches before (.step _ _ _ _ step (.refl _))
-        exact ⟨e, pre.subset he, strand, life⟩
+        refine (ih t (strands ▸ ht) p w mem).imp id ?_
+        rintro ⟨kind, o, root, e, he, strand, life⟩
+        exact ⟨kind, o, root, e, pre.subset he, strand, life⟩
+
+/-- A strand that owes the release of an object's value or word ended the
+object's life. -/
+theorem lifeEnded (reach : Reaches c env (Machine.start c) m) :
+    ∀ t ∈ m.strands, ∀ p w, Pending.release p w ∈ t.pending → ∀ o, p.root = .frozen o ∨ p.root = .word o →
+      ∃ e ∈ m.trace.toList, e.strand = t.id ∧ ∃ b, e.kind = .endOfLife o b := by
+  intro t ht p w mem o root
+  rcases releaseEnded reach t ht p w mem with admits | ⟨kind, o', same, ended⟩
+  · have ordinary := ChildEvents.admitted_ordinary admits
+    rcases root with r | r <;> (rw [r] at ordinary; exact False.elim ordinary)
+  · obtain rfl : o = o' := by
+      rcases root with r | r
+      · exact root_identity (k := .frozen) (r.symm.trans same)
+      · exact root_identity (k := .word) (r.symm.trans same)
+    exact ended
 
 /-! ## The beginning of a statement -/
 

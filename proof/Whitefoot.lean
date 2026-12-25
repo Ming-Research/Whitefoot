@@ -290,6 +290,7 @@ import Whitefoot.ConcurrencyProof.Holding
 import Whitefoot.ConcurrencyProof.Separation
 import Whitefoot.ConcurrencyProof.StrandOrder
 import Whitefoot.ConcurrencyProof.StrandTrace
+import Whitefoot.ConcurrencyProof.StateAccesses
 import Whitefoot.ConcurrencyProof.StateOrder
 import Whitefoot.ConcurrencyProof.HandleWitness
 import Whitefoot.ConcurrencyProof.RaceFree
