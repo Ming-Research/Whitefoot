@@ -97,10 +97,6 @@ theorem mapM_length {α β : Type} {g : α → Option β} : ∀ {l : List α} {r
 theorem ofOwned_other {w v : Owned} (h : Val.ofOwned w = .other v) : v = w := by
   cases w <;> cases h <;> rfl
 
-theorem ofOwned_int {w : Owned} {z : Int} (h : Val.ofOwned w = .int z) : ∃ b s, w = .int b s z := by
-  cases w <;> cases h
-  exact ⟨_, _, rfl⟩
-
 /-- A value read at its own type is that value. -/
 theorem valAt_back {t : Ty} {w o : Owned} (shape : ∀ b s, t = .int b s → ∃ z, w = .int b s z)
     (h : valAt t (Val.ofOwned w) = some o) : o = w := by

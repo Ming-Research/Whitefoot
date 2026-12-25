@@ -4561,10 +4561,10 @@ over that box. Its derivation derives a goal when the state's facts with no
 condition, its literal values' equalities with their constants, its
 constructions' fields' with what they were given and the premises are
 contradictory with the negation of each of the goal's conjuncts. It derives
-no `defined` obligation but three: of a measure of a name whose type has it,
-of an element of an array whose type fixes its length, within its bound, and
-of the referent of a reference parameter that still holds what it was
-passed. It finds less than DER-1. The [second whole program](../places-and-progress/SECOND-CASE.md#which-frame-the-proof-needs)
+no `defined` obligation but four: of a measure of a name whose type has it,
+of an element of an array whose type fixes its length, within its bound, and,
+for a reference parameter that still holds what it was passed, of its referent
+and of a measure the referent's type has, such as `v^.len`. It finds less than DER-1. The [second whole program](../places-and-progress/SECOND-CASE.md#which-frame-the-proof-needs)
 checks its derived bounds in the named frames of the actual arrivals.
 Item 510's `ModelsUnder` requires each readable name with a content in the
 frame. The second case leaves soundness on arbitrary states and frames
