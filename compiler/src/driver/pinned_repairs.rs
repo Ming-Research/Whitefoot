@@ -16,7 +16,8 @@
 //! pinned in `draft_shared_state`, those of its relation formation in
 //! `draft_relations` and that of a type that contains itself in
 //! `draft_types`; those of places the new checker does not prove apart are in
-//! `place_separations`. All are judged under the draft's rules by a run of
+//! `place_separations`, and those of a loop's separation certificate in
+//! `draft_certificates`. All are judged under the draft's rules by a run of
 //! their own, which covers only the kinds the draft's rules alone print; the
 //! pairs of places both rule sets give are in the active run too.
 
@@ -33,6 +34,7 @@ mod common_syntax;
 mod content_moves;
 mod derived_measures;
 mod draft_carried_limit;
+mod draft_certificates;
 mod draft_expansion;
 mod draft_loop_headers;
 mod draft_relations;

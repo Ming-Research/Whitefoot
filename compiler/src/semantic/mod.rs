@@ -1354,7 +1354,10 @@ pub enum SemanticIssueKind {
     UndischargedApart {
         /// The first access pair left overlapping.
         pair: String,
-        mechanical_fix: &'static str,
+        /// What the draft's one derivation found of the pair [PAR-3].
+        disposition: Option<DerivedDisposition>,
+        /// The draft's rules give one only where the pair is refuted.
+        mechanical_fix: Option<String>,
     },
     /// A proof reads the binding before its own join [WAIT-3].
     PendingSpawnResult {
@@ -1966,6 +1969,10 @@ pub enum UnsupportedSemanticFeature {
     /// active checker has no form of: one of a generic struct, or of a relation
     /// wider than TYPE-11's comparison. The new checker judges no constant.
     UnjudgedConstantInvariant,
+    /// Under the draft's rules, a loop's separation certificate [PAR-3] that
+    /// the new checker neither holds nor rejects: a fact or a form of it is one
+    /// the checker cannot judge yet.
+    UnjudgedSeparationCertificate,
 }
 
 /// Exact source node at which an unimplemented compiler family was required.

@@ -14,7 +14,11 @@
 //! value: the results of the rows that take it, or a result of such a row,
 //! as their old value; the writes of those results into the cell; and copies
 //! of them into bindings the member itself declares, whose reads give the
-//! same values and are followed in turn. A write into another cell, a copy
+//! same values and are followed in turn. Two places of one storage that may be
+//! one cell, `cells[x]` and `cells[y]`, are followed together where the
+//! writes of both take one row: where they are one cell the second write
+//! takes the first one's result as its old value, and where they are two the
+//! value does not reach it. A write into another cell, a copy
 //! into a binding the member does not declare, an operand of any other
 //! instruction, a subscript or a branch is something else. A read of one
 //! place whose value equals another cell's old value accumulates neither.
@@ -68,6 +72,8 @@ struct Folding {
     cell: Accessed,
     written: ValueId,
     old: ValueId,
+    /// The operand of the row that is not the old value.
+    added: ValueId,
     row: &'static str,
 }
 
@@ -264,7 +270,11 @@ pub(crate) fn accumulating(
             let Some(row) = of_cell.iter().find(|folding| folding.old == read).map(|folding| folding.row) else {
                 continue;
             };
-            if reaches_only_foldings(state, points, &own, read, &of_cell)? {
+            let others = foldings
+                .iter()
+                .filter(|folding| folding.row == row && folding.cell != met.access.place)
+                .collect::<Vec<_>>();
+            if reaches_only_foldings(state, points, &own, read, (of_cell, &others))? {
                 tags.insert((met.point, met.index), Accumulation::Row(row));
             }
         }
@@ -307,6 +317,7 @@ fn folding(state: &mut State<'_>, met: &Met, place: IrPlaceId, written: ValueId)
         cell: met.access.place.clone(),
         written,
         old,
+        added: other,
         row,
     }))
 }
@@ -506,23 +517,77 @@ fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<
     named
 }
 
+/// What the value of a place before a write is followed by: the value read,
+/// the values it reaches, and what is known of the values met.
+struct Followed<'v> {
+    read: ValueId,
+    chain: &'v HashSet<ValueId>,
+    /// Whether each value names `read`.
+    named: &'v mut HashMap<ValueId, bool>,
+    /// Whether each value is read back.
+    back: HashMap<ValueId, bool>,
+}
+
+impl Followed<'_> {
+    /// Whether `old`, a place's value before a write, reads back a value the
+    /// read one reaches where the place is the one that value was written to,
+    /// and names the read value in no other way.
+    fn read_back(&mut self, state: &State<'_>, old: ValueId) -> bool {
+        if let Some(back) = self.back.get(&old) {
+            return *back;
+        }
+        self.back.insert(old, false);
+        let Node::Cond { conditions, then, otherwise } = state.node(old) else {
+            return false;
+        };
+        let tested = conditions
+            .iter()
+            .flat_map(|condition| condition.operands())
+            .any(|operand| names(state, operand, self.read, self.named));
+        if tested {
+            return false;
+        }
+        let carried = [*then, *otherwise].map(|arm| (arm, self.chain.contains(&arm) || self.read_back(state, arm)));
+        let back = carried.iter().any(|(_, carried)| *carried)
+            && carried
+                .iter()
+                .all(|(arm, carried)| *carried || !names(state, *arm, self.read, self.named));
+        self.back.insert(old, back);
+        back
+    }
+}
+
 /// Whether the value `read` reaches, in the member at `points`, only
-/// `foldings`, one cell's, that take it as their old value. The values it
-/// reaches are `read` and each folding's result whose old value is one of
-/// them; the only uses that name `read` are those rows, the writes of those
-/// values by foldings, an earlier one's that `read` reads back included, and
-/// copies of them into a whole binding the member declares, one of `own`.
+/// `foldings`, its cell's, and those of `others`, which write other places by
+/// the same row, that take it as their old value and not as their other
+/// operand. The values it reaches are `read`, each folding's result whose old
+/// value is one of them, and what another place's old value is where that
+/// place is the cell; the only uses that name `read` are those rows, the
+/// writes of those values by foldings, an earlier one's that `read` reads back
+/// included, and copies of them into a whole binding the member declares, one
+/// of `own`.
 fn reaches_only_foldings(
     state: &mut State<'_>,
     points: &[Point],
     own: &HashSet<IrRootId>,
     read: ValueId,
-    foldings: &[&Folding],
+    (mut foldings, others): (Vec<&Folding>, &[&Folding]),
 ) -> Result<bool, StateFailure> {
     let mut chain = HashSet::from([read]);
+    let mut seen = HashMap::new();
     loop {
         let before = chain.len();
-        for folding in foldings {
+        for other in others {
+            if chain.contains(&other.written) {
+                continue;
+            }
+            let mut followed = Followed { read, chain: &chain, named: &mut seen, back: HashMap::new() };
+            if followed.read_back(state, other.old) {
+                chain.extend([other.old, other.written]);
+                foldings.push(*other);
+            }
+        }
+        for folding in &foldings {
             if chain.contains(&folding.old) {
                 chain.insert(folding.written);
             }
@@ -531,8 +596,13 @@ fn reaches_only_foldings(
             break;
         }
     }
+    if foldings
+        .iter()
+        .any(|folding| chain.contains(&folding.old) && names(state, folding.added, read, &mut seen))
+    {
+        return Ok(false);
+    }
     let form = state.form();
-    let mut seen = HashMap::new();
     let mut blocks = Vec::new();
     for point in points {
         if !blocks.contains(&point.block) {

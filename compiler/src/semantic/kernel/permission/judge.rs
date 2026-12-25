@@ -44,7 +44,7 @@ use super::accumulate::{Met, Summaries, Tags, accumulating};
 use super::layers::Layers;
 use super::members::Tree;
 use super::{
-    AccessSite, Body, Cell, Disposition, Exclusion, LoopPermission, Overlapping, PairPermission, Permissions, Program, Resting, Verdict,
+    AccessSite, Body, Cell, Disposition, Exclusion, LoopPermission, Overlapping, PairPermission, Permissions, Program, Read, Resting, Verdict,
 };
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrRegionId, IrRootId};
 use crate::semantic::place_graph::{self, Judge, PlaceGraph, PlaceId, Position};
@@ -60,12 +60,13 @@ pub(crate) fn permissions(
     body: &Body,
     summaries: &mut Summaries<'_, '_>,
 ) -> Result<Permissions, StateFailure> {
-    let form = &body.form;
-    let mut state = State::new(form, body.function.id, program.callees, program.types)?;
+    let read = Read::of(program, body);
+    let form = read.form;
+    let mut state = read.state()?;
     let tree = Tree::new(form, &body.function, &state);
     let mut permissions = Permissions::default();
     let contradicted = OnceCell::new();
-    let mut layers = Layers::new(program, body, &tree, &contradicted);
+    let mut layers = Layers::new(read, &tree, &contradicted);
     for (first, second) in tree.adjacent() {
         let (Some(first_node), Some(second_node)) = (tree.node(first), tree.node(second)) else {
             return Err(StateFailure(format!(

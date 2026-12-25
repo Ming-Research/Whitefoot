@@ -1618,6 +1618,12 @@ fn the_named_cases_accumulate_as_par4_reads_them() {
             wrong.push(format!("{name}: {loops:?}, where PAR-4 gives {expected:?}"));
         }
     }
+    // One iteration updates `cells[i]` and `cells[i + 1]` by one row.
+    let shapes = case_loops(cases.get("par2-pos-indexed-shapes").expect("par2-pos-indexed-shapes is in the corpus"));
+    let two = shapes.iter().find(|(function, _, _)| function == "overlapping_maps");
+    if !two.is_some_and(|(_, verdict, cells)| verdict == "granted" && !cells.is_empty() && cells.iter().all(|cell| cell == "+wrap")) {
+        wrong.push(format!("par2-pos-indexed-shapes: overlapping_maps accumulates by +wrap: {shapes:?}"));
+    }
     let helpers = cases.keys().filter(|name| name.starts_with("par2-neg-indexed-helper-")).count();
     assert_eq!(helpers, HELPERS.len(), "every helper case is stated");
     assert!(wrong.is_empty(), "{} cases do not accumulate as PAR-4 reads them:\n{}", wrong.len(), wrong.join("\n"));

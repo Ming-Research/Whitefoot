@@ -32,7 +32,7 @@ pub(crate) mod separations;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::certificate::{self, recording::NotPosed};
 use super::relation::{RangeClause, Read, ReadCheck, Relation};
@@ -41,12 +41,12 @@ use super::state::values::ValueId;
 use super::state::{EdgeId, Point, State, StateFailure};
 use crate::NodePath;
 use crate::ir::{
-    IrAnalysisInstruction, IrBlockId, IrConversionMode, IrFunction, IrInstruction, IrOperation, IrProof, IrRegionId,
+    IrAnalysisInstruction, IrBlockId, IrConversionMode, IrFunction, IrInstruction, IrOperation, IrProof, IrRegionId, IrRegionKind,
     IrTerminator, IrValueId,
 };
 use crate::semantic::analysis_form::{AnalysisInputs, ConstGenericNames, Taken};
 use crate::semantic::RelationPlace;
-use crate::semantic::model::{CheckedFunction, CheckedType, CheckedValue, FunctionId};
+use crate::semantic::model::{CheckedFunction, CheckedLoopId, CheckedType, CheckedValue, FunctionId};
 use crate::semantic::obligations::ObligationSubject;
 use contracts::ContractTable;
 use super::derive::search::Work;
@@ -308,6 +308,11 @@ pub(crate) struct Sources {
     /// judged them: a record answered as not proved whose certificate is
     /// rejected has its rejection here.
     pub(crate) certificates: Vec<Certified>,
+    /// Where each loop's separation certificate, which the walk does not judge,
+    /// stands in the order the walk judges goals in: as the walk enters the
+    /// loop's header, after the goals of its endpoints and before every goal of
+    /// its body [PAR-3].
+    pub(crate) certificate_orders: BTreeMap<CheckedLoopId, usize>,
     /// What each of the function's judgments of places came to, by its
     /// number.
     pub(crate) separations: separations::Judged,
@@ -536,6 +541,24 @@ fn walked<'c>(
     Ok(walk)
 }
 
+/// Each loop of `function` with a separation certificate, by its header.
+fn certified_loops(state: &State<'_>, function: &CheckedFunction) -> Result<HashMap<IrBlockId, CheckedLoopId>, StateFailure> {
+    let mut certified = HashMap::new();
+    if function.range_facts.loops.values().all(|counted| counted.apart.is_none()) {
+        return Ok(certified);
+    }
+    for (index, region) in state.form().analysis.regions.iter().enumerate() {
+        if let IrRegionKind::CountedLoop(id) = region.kind
+            && function.range_facts.loops.get(&id).is_some_and(|counted| counted.apart.is_some())
+            && let Some(region) = IrRegionId::from_index(index)
+            && let Some(header) = state.counted_header(region)?
+        {
+            certified.insert(header, id);
+        }
+    }
+    Ok(certified)
+}
+
 /// The walk's own state.
 pub(crate) struct Walk<'c> {
     pub(crate) context: &'c Context<'c>,
@@ -574,6 +597,8 @@ pub(crate) struct Walk<'c> {
     pub(crate) separations: separations::Judged,
     /// Whether the walk reached an exit of the function.
     pub(crate) exited: bool,
+    /// Each loop with a separation certificate, by its header.
+    certified: HashMap<IrBlockId, CheckedLoopId>,
     /// Pending batches keyed by the last input block the walk visits [STATE-5].
     pub(crate) batches: HashMap<usize, Vec<invariant::header::Batch<'c>>>,
 }
@@ -621,6 +646,7 @@ impl<'c> Walk<'c> {
             selected_clauses: HashSet::new(),
             separations: function.separations.iter().map(|_| None).collect(),
             exited: false,
+            certified: certified_loops(state, function)?,
             batches: HashMap::new(),
         })
     }
@@ -658,6 +684,7 @@ impl<'c> Walk<'c> {
             selected_clauses: HashSet::new(),
             separations: context.function.separations.iter().map(|_| None).collect(),
             exited: false,
+            certified: HashMap::new(),
             batches: HashMap::new(),
         }
     }
@@ -684,6 +711,10 @@ impl<'c> Walk<'c> {
         if let Some(inputs) = state.form().analysis.loops.get(&id.0) {
             loops::header(state, derivation, block)?;
             invariant::header::base(self, state, derivation, id, inputs)?;
+            if let Some(certified) = self.certified.get(&id).copied() {
+                let order = self.next_order();
+                self.sources.certificate_orders.insert(certified, order);
+            }
         }
         Ok(())
     }

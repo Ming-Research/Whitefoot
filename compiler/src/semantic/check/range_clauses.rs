@@ -606,14 +606,7 @@ impl Checker<'_, '_> {
         use crate::semantic::range_judgment::{ApartFailure, RangeIssue};
         let tree = &self.types.declarations.tree;
         // A source spelling with its line, for one access or relation.
-        let spell = |path: &crate::NodePath| -> String {
-            let text = tree.path_spelling(path).unwrap_or_default();
-            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-            match tree.source_line(path) {
-                Ok((_, line)) => format!("`{text}` (line {line})"),
-                Err(_) => format!("`{text}`"),
-            }
-        };
+        let spell = |path: &crate::NodePath| self.types.declarations.quoted(path);
         let (path, rule, kind) = match issue {
             RangeIssue::Undischarged {
                 node,
@@ -744,7 +737,8 @@ impl Checker<'_, '_> {
                     SemanticRule::Range5,
                     SemanticIssueKind::UndischargedApart {
                         pair,
-                        mechanical_fix,
+                        disposition: None,
+                        mechanical_fix: Some(mechanical_fix.to_owned()),
                     },
                 )
             }

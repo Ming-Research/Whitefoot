@@ -1211,6 +1211,7 @@ variant_names! {
         RangeArithmetic, RangeOrdinaryGoal, RangeOperationIntervals,
         RangeLoopNesting, RangeCallFootprint, PageLengthPostcondition,
         UnresolvedPlace, UnjudgedTypeInvariant, UnjudgedConstantInvariant,
+        UnjudgedSeparationCertificate,
     }
 }
 
@@ -1396,7 +1397,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     ContinueOutsideLoop { mechanical_fix };
     InvalidRangeClause { reason, mechanical_fix };
     UndischargedRangeFact { fact, site, missing, mechanical_fix };
-    UndischargedApart { pair, mechanical_fix };
+    UndischargedApart { pair, disposition, mechanical_fix };
     PendingSpawnResult { binding, declared_at, join, mechanical_fix };
     InvalidInvariant { reason, mechanical_fix };
     InvalidTypeInvariant { reason, mechanical_fix };
@@ -1614,6 +1615,12 @@ impl Report for SemanticUnsupported {
             fields.field(
                 "reason",
                 &"not yet supported: a constant whose type declares an invariant that only the new checker judges",
+            );
+        }
+        if *feature == UnsupportedSemanticFeature::UnjudgedSeparationCertificate {
+            fields.field(
+                "reason",
+                &"not yet supported: a separation certificate of a form the new checker does not judge",
             );
         }
         feature.name()

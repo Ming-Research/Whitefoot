@@ -90,12 +90,13 @@ fn each(programs: &[(&str, &str, Want)]) {
     assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), programs.len(), wrong.join("\n"));
 }
 
-/// The loop whose separation certificate leaves its function the active
-/// verdict [PAR-3].
-const APART: &str = "  for (
-    k in 0_u64..count,
-    apart(i, j) {
-    }
+/// The end of a function that keeps the active verdict, for an equality of
+/// more parts than the new checker lists [OP-16].
+const KEPT: &str = "  let left = array_filled::<u8, 4097>(value: 0_u8);
+  let right = array_filled::<u8, 4097>(value: 1_u8);
+  let same = left == right;
+  for (
+    k in 0_u64..count
   ) {
     if k < out^.len {
       set out^[k] = k;
@@ -111,12 +112,12 @@ const APART: &str = "  for (
 /// and only the other has an active record.
 #[test]
 fn a_record_of_one_type_answers_for_no_other_type() {
-    let separated = |before: &str| {
-        format!("fn separated(out: &[u64], count: u64) -> result: unit writes(out) {{\n{before}{APART}")
+    let kept = |before: &str| {
+        format!("fn kept(out: &[u64], count: u64) -> result: unit writes(out) {{\n{before}{KEPT}")
     };
     let shared = |before: &str| {
         format!(
-            "fn separated(one: Shared<Sealed>, two: Shared<Pair<u64>>, out: &[u64], count: u64) -> result: unit writes(out) waits {{\n{before}{APART}"
+            "fn kept(one: Shared<Sealed>, two: Shared<Pair<u64>>, out: &[u64], count: u64) -> result: unit writes(out) waits {{\n{before}{KEPT}"
         )
     };
     let broken = "  let bad = Pair<u64>(first: 5_u64, second: 3_u64);\n";
@@ -124,10 +125,10 @@ fn a_record_of_one_type_answers_for_no_other_type() {
     let hold = "  atomic a = &one {\n    set a^.value = 1_u64;\n  }\n";
     let spoil = "  atomic b = &two {\n    set b^.second = 3_u64;\n    set b^.first = 5_u64;\n  }\n";
     each(&[
-        ("a formation alone", &separated(broken), Want::NotAccepted),
-        ("a formation after a recorded one", &separated(&format!("{whole}{broken}")), Want::NotAccepted),
-        ("a formation before a recorded one", &separated(&format!("{broken}{whole}")), Want::NotAccepted),
-        ("the recorded formation alone", &separated(whole), Want::Accepted),
+        ("a formation alone", &kept(broken), Want::NotAccepted),
+        ("a formation after a recorded one", &kept(&format!("{whole}{broken}")), Want::NotAccepted),
+        ("a formation before a recorded one", &kept(&format!("{broken}{whole}")), Want::NotAccepted),
+        ("the recorded formation alone", &kept(whole), Want::Accepted),
         ("an atomic state alone", &shared(spoil), Want::NotAccepted),
         ("an atomic state after a recorded one", &shared(&format!("{hold}{spoil}")), Want::NotAccepted),
         ("the recorded atomic state alone", &shared(hold), Want::Accepted),
@@ -148,9 +149,9 @@ fn a_recorded_invariant_answers_for_no_other_of_its_type() {
   b: u64;
 {}}}
 
-fn separated(out: &[u64], count: u64) -> result: unit writes(out) {{
+fn kept(out: &[u64], count: u64) -> result: unit writes(out) {{
   let it = Mixed(a: 20_u64, b: {b}_u64);
-{APART}",
+{KEPT}",
             invariants.concat()
         )
     };
@@ -170,19 +171,19 @@ fn an_own_range_invariant_is_owed_where_the_active_verdict_stays() {
         (
             "the edge of an atomic block",
             &format!(
-                "fn separated(state: Shared<Zeroes>, out: &[u64], count: u64) -> result: unit writes(out) waits {{\n  atomic z = &state {{\n    {spoil}\n  }}\n{APART}"
+                "fn kept(state: Shared<Zeroes>, out: &[u64], count: u64) -> result: unit writes(out) waits {{\n  atomic z = &state {{\n    {spoil}\n  }}\n{KEPT}"
             ),
             Want::NotAccepted,
         ),
         (
             "an exit",
-            &format!("fn separated(z: &Zeroes, out: &[u64], count: u64) -> result: unit writes(z), writes(out) {{\n  {spoil}\n{APART}"),
+            &format!("fn kept(z: &Zeroes, out: &[u64], count: u64) -> result: unit writes(z), writes(out) {{\n  {spoil}\n{KEPT}"),
             Want::NotAccepted,
         ),
         (
             "a formation",
             &format!(
-                "fn separated(out: &[u64], count: u64) -> result: unit writes(out) {{\n  let cells = array_filled::<u64, 2>(value: 1_u64);\n  let z = Zeroes(cells: cells);\n{APART}"
+                "fn kept(out: &[u64], count: u64) -> result: unit writes(out) {{\n  let cells = array_filled::<u64, 2>(value: 1_u64);\n  let z = Zeroes(cells: cells);\n{KEPT}"
             ),
             Want::NotAccepted,
         ),

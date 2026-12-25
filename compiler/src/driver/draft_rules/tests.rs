@@ -41,12 +41,13 @@ use crate::{
     SourceInput,
 };
 
-/// A loop whose separation certificate leaves a function that writes the
-/// range `out` to the active verdict [PAR-3].
-const APART: &str = "  for (
-    spot in 0_u64..2_u64,
-    apart(one, two) {
-    }
+/// An equality of more parts than the new checker lists [OP-16], which leaves
+/// its function to the active verdict, and a write of the range `out`.
+const KEPT: &str = "  let left = array_filled::<u8, 4097>(value: 0_u8);
+  let right = array_filled::<u8, 4097>(value: 1_u8);
+  let same = left == right;
+  for (
+    spot in 0_u64..2_u64
   ) {
     if spot < out^.len {
       set out^[spot] = spot;

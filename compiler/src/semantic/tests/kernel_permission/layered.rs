@@ -223,3 +223,46 @@ fn a_run_holds_the_statements_that_accumulate_one_cell() {
         assert_eq!(runs, [expected], "{third}: {}", report(&functions, "alone"));
     }
 }
+
+/// [PAR-1] a local invariant is erased, so it is no obligation of the member
+/// it is in, and its relation is a fact of the member only where the member
+/// derives it alone. `below` may never return, so what a member runs may not
+/// rest on it.
+#[test]
+fn a_local_invariant_the_call_before_proves_blocks_only_what_needs_it() {
+    let guarded = |then: &str| format!("  let one = below(value: x);\n  if g {{\n    invariant small: x < 10_u64;\n{then}  }}\n");
+    let cases = [
+        ("", "  let one = below(value: x);\n  invariant small: x < 10_u64;\n  set d^ = 2_u64;\n".to_owned(), "invariant small", true),
+        ("", guarded("    set d^ = 2_u64;\n"), "if g", true),
+        ("", guarded("    set cells^[x] = 1_u64;\n"), "if g", false),
+        ("  requires x < 10_u64;\n", guarded("    set cells^[x] = 1_u64;\n"), "if g", true),
+    ];
+    for (required, body, second, expected) in cases {
+        let functions = concrete(&alone(required, &body));
+        let shown = report(&functions, "alone");
+        assert_eq!(pair(&functions, ("let one", second)) == "granted", expected, "{shown}");
+        if !expected {
+            assert!(shown.contains("the bound of a subscript `cells^[x]`"), "{shown}");
+        }
+    }
+}
+
+/// [PAR-1, PAR-3] a separation is no erased proof's: a loop whose certificate
+/// needs the invariant that only the call before proves is not overlapped with
+/// the call. Without a certificate the loop is no obligation of the statement
+/// around it, and at most one of the two is overlapped.
+#[test]
+fn a_loop_apart_by_a_local_invariant_the_call_before_proves_is_not_overlapped_beside_it() {
+    let body = |header: &str| {
+        format!("  let one = above(value: y);\n  if g {{\n    invariant large: 4_u64 <= y;\n    for {header} {{\n      set cells^[k] = k;\n      let far = y + k;\n      set cells^[far] = k;\n    }}\n  }}\n")
+    };
+    let bounds = "  requires y <= 100_u64;\n  requires 200_u64 <= cells^.len;\n";
+    let certified = "(\n      k in 0_u64..4_u64,\n      apart(i, j) {\n      }\n    )";
+    for (header, outer, inner) in [(certified, false, true), ("(k in 0_u64..4_u64)", true, false)] {
+        let functions = concrete(&alone(bounds, &body(header)));
+        let shown = report(&functions, "alone");
+        let (_, permissions) = function(&functions, "alone");
+        assert_eq!(pair(&functions, ("let one", "if g")) == "granted", outer, "{shown}");
+        assert_eq!(kind(&permissions.loops[0].verdict) == "granted", inner, "{shown}");
+    }
+}

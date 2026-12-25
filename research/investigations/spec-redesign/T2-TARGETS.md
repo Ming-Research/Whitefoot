@@ -36,28 +36,27 @@ the case's reject rule is not among its mapped rules. The other 24 map
 without ambiguity and keep their verdict, so `spec/next/README.md` gives them
 no entry (section 1.1).
 
-Of the 236 cases whose first rule is a RANGE rule today, three have both an entry
+Of the 236 cases whose first rule is a RANGE rule today, one has both an entry
 and a ready line. The ledger
 entry of `range5-pos-children-fresh-values` holds the rejection the draft
 compiler reaches, [REL-6], and its ready line (section 5, group G) the case's
-own target, a run, which needs a derivation DER-1 does not give yet. The ledger
-entries of `range5-neg-nested-access-outer-element` and
-`range5-neg-order-changed-old-inverse` each hold the
-rejection the draft compiler reaches, since the draft front end still judges
-`apart` by the active rules, and their ready lines (section 5, group F) hold the
-acceptance the redesigned rules give; the ledger holds only targets the draft
-compiler reaches (decision the-ledger-holds-only-targets-the-draft-reaches), so
-each line waits until the new checker's permission is wired into the front end
-and then replaces the entry. The sets:
+own target, a run, which needs a derivation DER-1 does not give yet; the ledger holds only targets
+the draft compiler reaches (decision
+the-ledger-holds-only-targets-the-draft-reaches). The entries of
+`range5-neg-nested-access-outer-element` and
+`range5-neg-order-changed-old-inverse` hold the acceptance the redesigned rules
+give, since the new checker judges the `apart` certificates of a function it
+decides (item 1972), each with a [PAR-3] pair that records the active checker's
+other verdict. The sets:
 
 | Set | Cases | Where |
 | --- | --- | --- |
-| entry, reached by the draft compiler | 221, the three among them | `tests/conformance/next/ledger/t2.jsonl`, two of them in `t3.jsonl` |
-| ready line, a target the draft compiler does not reach | 17, the three among them | `tests/conformance/next/ready/t2.jsonl` |
+| entry, reached by the draft compiler | 221, the one among them | `tests/conformance/next/ledger/t2.jsonl`, two of them in `t3.jsonl` |
+| ready line, a target the draft compiler does not reach | 15, the one among them | `tests/conformance/next/ready/t2.jsonl` |
 | not owed, unchanged | 1 | neither |
 
 `t2.jsonl` holds 65 new cases besides, and `ready/t2.jsonl` 3 new cases whose
-verdict the draft compiler does not reach: 284 entries and 20 ready lines in all.
+verdict the draft compiler does not reach: 284 entries and 18 ready lines in all.
 Item 1664, which let the new
 checker decide a function with range clauses, moved 66 ready lines into the
 file, and `range2-neg-free-empty-requirement` rejects at [REL-6], the rule item
@@ -92,7 +91,7 @@ verdicts stay. The accept and run cases among them are in the redundancy list of
 | Conclusion section 6 kind | Class used here | Cases |
 | --- | --- | --- |
 | reject to accept: a relation shape the old rules refused | `relation-shape-widened` | 6 ready lines, one of which stays a rejection (section 4) |
-| reject to accept: the one derivation proves what the old steps did not, an obligation with 'or' | `derivation-stronger`, and `relation-shape-widened` for the 'or' | `range2-neg-ordinary-variable-product`, `range2-neg-ordinary-signed-division`; `range2-neg-ordinary-disjunction` |
+| reject to accept: the one derivation proves what the old steps did not, an obligation with 'or' | `derivation-stronger`, and `relation-shape-widened` for the 'or' | `range2-neg-ordinary-variable-product`, `range2-neg-ordinary-signed-division`, `range5-neg-nested-access-outer-element`, `range5-neg-order-changed-old-inverse`; `range2-neg-ordinary-disjunction` |
 | reject to accept: a value neither moved nor written no longer loses its facts | `transfer-keeps-facts` | `range2-neg-exposed-binding-atomic` |
 | accept to reject: a test that is now provable (kind 1, the redundancy rule) | `now-redundant` | none (section 3) |
 | accept to reject: over the ceiling (kind 2) | `over-ceiling` | the ceiling cases of section 4; no N exists |
@@ -293,14 +292,7 @@ follows; each line's verdict and cause are those of run 51188427275.
 | B, reject at [REL-5] | 5 | the active formation refuses the entry former at [MSR-3] | the switch |
 | C, verdict changes | 6 | the active formation refuses five at RANGE-1, and the active operation rule refuses `range2-neg-ordinary-variable-product` at [OP-17] | the switch |
 | E, new cases | 2 | the active formation refuses the guard's field read at RANGE-1 | the switch |
-| F, certificates the new rules hold | 2 | the active front end judges `apart` | the wiring of C9 (the overlap permission) into the draft front end; the ledger entry of each is replaced, not added |
 | G, a derivation DER-1 does not give | 2 | an instance of a range fact whose guard no literal settles asserts nothing, and DER-1 step 4 does not try its cases | item 1749, which replaces the full case split of that step by bounded probing; its ledger entry is replaced, not added |
-
-### Group F: certificates the new rules hold (2)
-
-Each case's ledger entry stays until the wiring, with the reached rejection and a
-[PAR-3] obligation pair that records the two checkers' verdicts; its ready line
-then replaces it.
 
 ### Group G: a derivation DER-1 does not give (2)
 

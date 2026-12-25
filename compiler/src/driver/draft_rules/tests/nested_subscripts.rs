@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::requirement_subscripts::{decided, decided_of, field};
-use super::{APART, MAIN, judge, span};
+use super::{KEPT, MAIN, judge, span};
 use crate::semantic::ProofReceipts;
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::semantic::kernel::permission::recording::Recording;
@@ -46,14 +46,14 @@ fn caller(callee: &str, width: &str) -> String {
     )
 }
 
-/// `probe`, whose last statement returns 0, with a loop before it that leaves
-/// it to the active verdict.
+/// `probe`, whose last statement returns 0, with an equality before it that
+/// leaves it to the active verdict.
 fn undecided(probe: &str) -> String {
     probe
         .replacen("probe(", "probe(out: &[u64], ", 1)
         .replacen(" pure ", " writes(out) ", 1)
         .replacen("reads(b) {", "reads(b), writes(out) {", 1)
-        .replacen("\n  return 0_u64;\n}\n", &format!("\n{APART}  return 0_u64;\n}}\n"), 1)
+        .replacen("\n  return 0_u64;\n}\n", &format!("\n{KEPT}  return 0_u64;\n}}\n"), 1)
 }
 
 /// Checks that `source` stops as an unsupported capability, and gives what
