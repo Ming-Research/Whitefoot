@@ -2038,12 +2038,13 @@ meet (`scopesClosed` in `programFormed`): `joinLive` and `loopAgreement`
 scope in every predecessor of a join and in the scope that enters a loop, and
 a self transfer rejects nothing, so a binding in scope on one path only, a
 body's binding live on a backedge, or a local live at a transfer would hold an
-owner the state holds dead. Its second clause rests on the three parts of
-`resultsLandDead` in `programFormed` together with ownership during the row
-and the check of what the step leaves. A `.share` binder or a non-tail
-call's destination is dead before the event or has primitive type. An
-update takes its target as the first argument or copies it (`targetConsumed`).
-The take leaves the target vacant. Where a value may remain at the
+owner the state holds dead. Its second clause rests, for every result
+but an update's, on `resultsLandDead` in `programFormed`: a `.share` binder or
+a non-tail call's destination is dead before the event or has primitive type.
+For an update it rests on `targetConsumed` and `pendingFit`: the update takes
+its target as the first argument, which leaves the target vacant, or copies it
+(`targetConsumed`). Both rest on ownership during the row and the check of what
+the step leaves. Where a value may remain at the
 destination, `pendingFit` checks its shape, and that a copied target's
 owns nothing (`copyOwnsNothing`). The entry fit alone cannot justify an
 earlier write in the same row.
@@ -2510,9 +2511,10 @@ which the rows' check, part L6's, gives. An entry is read below the target
 its parameter was passed (`entryName`), and a parameter of another mode has
 none, so a transfer's entry agrees on every row entry only with it.
 
-The construct table owes `ReleasedExactlyOnce` four premises outside
+The construct table owes `ReleasedExactlyOnce` five premises outside
 `RealizesProgram` (item 821's `handle-premise` and `release-premises-more`,
-both option 1, and `StartsWalkTheirType` since item 1798). The independent
+both option 1, `StartsWalkTheirType` since item 1798, and
+`ReturnedCopiesOwnNothing` since item 1918). The independent
 count `Realized.CountHandles` also takes the first three. Part L2 must supply
 those three before race freedom is available.
 The `droppedHandle` and `misfitAtExit` instances below lose a handle in a
@@ -5242,8 +5244,9 @@ excludes the displacement through undeclared `z` at (1, 1) in
 On `96d5d0258` (`proof` run 48996841692) checking the pending value
 even for a nonprimitive declaration also excluded the two handle
 overwrite examples at execution. Their graph already fails
-`resultsLandDead`. The step's check now covers just the primitive case,
-preserving the independent evidence for the graph requirement.
+`resultsLandDead`. The step's check was then limited to the primitive case,
+preserving the independent evidence for the graph requirement; since #1918 it
+also covers a copied update target, which the graph admits.
 
 Can an indirect write reach the storage of a reference binding itself
 [REF-1, OWN-17]? In `swapThroughCover`, the two backedges project
