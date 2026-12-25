@@ -66,10 +66,10 @@ the one the trusted base owes among the trusted base's conditions.
 
 | Premise | Owning part and rule | What it says |
 | --- | --- | --- |
-| `RealizesCalls` | L2 and L4 (beside L4's `RealizesProgram`) | the code's row at each node of chapter 9 does what the rule says, and at each step of a running frame the places its call names are the node's paths' places (`DestinationsRealized`): a call's results go to bindings of the calling activation or, at an update, to the target's place; each reference argument selects its path's places and is bound to its parameter's entry target as well (`entryName`); and a host call writes its substituted row's write places. A return, the forwarding construct and a match take their row as an evaluation of the operand handed to their dispatch (`Evaluates`, any first access), and a return, the forwarded failure's included, may first leave the scopes with their releases queued and return at the body's return sink (`ReturnsWith`) |
-| `ControlCellsStructural` | L2, GRAM-13, FN-11 | the code's entry is a function's body entry, each function's entry point is at its body's entry, every point a row goes on at (`Control.continuations`, one case for each control) is at a successor of its node, the return sink among a return's and the forwarding construct's, or where a member of the function ends (`Realization.memberEnd`), each overlapped run's member entry is at a node of the same function or at such an end [WAIT-2, PAR-1, PAR-2], and every body's vertices are numbered below its count (`BodyView.numbered`), so FN-11's search (`reachableVertices`) closes within `vertices` rounds |
+| `RealizesCalls` | L2 and L4 (beside L4's `RealizesProgram`) | the code's row at each node of chapter 9 does what the rule says, and at each step of a running frame the places its call names are the node's paths' places (`DestinationsRealized`): a call's results go to bindings of the calling activation or, at an update, to the target's place; each reference argument selects its path's places and is bound to its parameter's entry target as well (`entryName`); and a host call writes its substituted row's write places. A return, the forwarding construct and a match take their row as an evaluation of the operand handed to their dispatch (`Evaluates`, any first access), and a return, the forwarded failure's included, may first leave the scopes with their releases queued and return at the body's return sink (`ReturnsWith`). A match's selection finds no arm only for a value none selects (`NoArmFor`), and an atomic statement's guard stops for no reason of chapter 9 (`TestEnds`) |
+| `ControlCellsStructural` | L2, GRAM-13, FN-11 | the code's entry is a function's body entry, each function's entry point is at its body's entry, every point a row goes on at (`Control.continuations`, one case for each control) is at a successor of its node, the return sink among a return's and the forwarding construct's, or where a member of the function ends (`Realization.memberEnd`), each overlapped run's member entry is at a node its body's entry reaches (`reachableVertices`) or at such an end [WAIT-2, PAR-1, PAR-2], and every body's vertices are numbered below its count (`BodyView.numbered`), so FN-11's search (`reachableVertices`) closes within `vertices` rounds |
 | `MembersRealized` | L2, WAIT-2, GRAM-13 | an overlapped run's members stay at their run's points and end where the layout says. A member's end is at no node and its row returns nothing; a point members execute at is a node's, its rows go on only at such points or at a member's end, and none leaves the activation; a run's members start at one of the two; and no activation of a function starts at either or reaches either from its other points, so none returns there without its results |
-| `SuppliedCodeConfined` | the trusted base that supplies appendix A's definitions [PRE-1, FN-1] | the code of a function the build supplies and no host module declares stays among its own points, at no node: it calls, starts, makes a host call, ends the execution and transfers nowhere, runs no overlapped run, and returns one value per declared result |
+| `SuppliedCodeConfined` | the trusted base that supplies appendix A's definitions [PRE-1, FN-1] | the code of a function the build supplies and no host module declares stays among its own points, at no node: it calls, starts, makes a host call, ends the execution and transfers nowhere, runs no overlapped run, begins no atomic statement whose guard stops for a reason of chapter 9, and returns one value per declared result |
 | `ValuesWellTyped` | L3, TYPE rules | the value a match's or a forwarding's evaluation hands its dispatch is a value of its operand's type |
 | `TypeValuesExact` | L3, TYPE rules, PRE-1 | an integer type's values are its range, an enum's its variants |
 | `ReturnsLeaveNoReleaseWork` | L4, STOR-3, LIV-1, FN-10, DIAG-2 | no return or self-tail transfer leaves a value whose release does work (`whyTailRelease` among them) |
@@ -174,8 +174,8 @@ a function return without its results. Six statements take
 programs whose members complete: one member that ends where it starts, and
 two members that write bindings first. No member there makes a call. It also proves what they refuse: a member's end the
 layout does not mark, one placed at a node, a return of nothing at a
-function's own node, a member that returns a value, and a function whose row
-goes on at a member's end. The
+function's own node, a member that starts at its body's normal exit, a member that
+returns a value, and a function whose row goes on at a member's end. The
 construct table's rows meet these premises once #1225 proves it; the reading
 that names the points is #762's.
 
@@ -379,9 +379,9 @@ start and makes no shared access gives no step taken there one.
   the forwarding construct's failure continuation or at the return sink, and
   a self-tail transfer only at a tail node. A
   match row and every other row end in none of these (`ownedByNoKind`). With
-  `ControlCellsStructural` and `SuppliedCodeConfined`, every frame an
-  execution reaches is at a point the layout places, at a member's end or a
-  point of a supplied definition, so a program's call nodes bound every host call a
+  `ControlCellsStructural`, `MembersRealized` and `SuppliedCodeConfined`,
+  every frame an execution reaches is at a node its body's entry reaches, at a
+  member's end or at a point of a supplied definition (`Laid.chained`), so a program's call nodes bound every host call a
   call can make.
 - A strand at a waiting host call whose outcome is not produced is in the
   legal wait `Stop.waits .host`; a host call that does not wait completes in
@@ -524,8 +524,8 @@ against the host's production of an outcome:
   success's payload to the success continuation and the failure, unchanged,
   to the failure continuation.
 - **Returning the failure (ERR-3, FN-1).** `ForwardedFailureReturned` in
-  `CallStatements.lean` is open for #508. At the step executing the row,
-  `Passes` fixes the operand in that step's store. The strand may have
+  `CallStatements.lean` is proved in `CallProof/Forwarding.lean`. At the
+  step executing the row, `Passes` fixes the operand in that step's store. The strand may have
   reached the same point earlier with work still queued. `ReturnsWith`
   allows immediate return or a write followed by a scope exit. In the
   latter case the strand takes the queued releases and the steps they
