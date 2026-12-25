@@ -10,8 +10,8 @@ restores the exact build (R). H is the handoff from one merge to the next turn.
 The `serial` mode starts an early run only after the previous one has ended.
 
 Usage: python3 -I ahead-lot-model.py BUILDS_TSV G R H D OV
-BUILDS_TSV is a record of Lean builds whose column `build_s` holds each build's
-seconds and whose column `result` is `success` (the 2026-12-22 record).
+BUILDS_TSV is lean-build-starts.tsv, whose column `build_s` holds each build's
+seconds and whose column `result` is `success`.
 """
 
 import csv
@@ -25,7 +25,7 @@ def successful_builds(path):
         return [float(row["build_s"]) for row in rows if row["result"] == "success"]
 
 
-def status_quo(builds, lots, G, R, H, OV, c):
+def status_quo(lots, G, H, OV, c):
     turn, cycles = 0.0, []
     for k in range(lots):
         nxt = turn + max(G, OV + c[k]) + H
@@ -60,13 +60,15 @@ def mean_after_warmup(cycles):
 
 
 def main():
+    if len(sys.argv) != 7:
+        sys.exit("usage: python3 -I ahead-lot-model.py BUILDS_TSV G R H D OV")
     path, G, R, H, D, OV = sys.argv[1], *map(float, sys.argv[2:7])
     builds = successful_builds(path)
     lots = 3000
     rng = random.Random(1)
     c = [rng.choice(builds) for _ in range(lots)]
     print(f"builds={len(builds)} G={G:.0f} R={R:.0f} H={H:.0f} D={D:.0f} OV={OV:.0f}")
-    print(f"status quo cycle  {mean_after_warmup(status_quo(builds, lots, G, R, H, OV, c)):.0f} s")
+    print(f"status quo cycle  {mean_after_warmup(status_quo(lots, G, H, OV, c)):.0f} s")
     print(f"ahead, as engine  {mean_after_warmup(ahead(lots, G, R, H, D, OV, c, False)):.0f} s")
     print(f"ahead, serial     {mean_after_warmup(ahead(lots, G, R, H, D, OV, c, True)):.0f} s")
 
