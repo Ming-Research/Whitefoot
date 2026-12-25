@@ -1,0 +1,34 @@
+name: tmp-old-wrapper
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  self-test:
+    name: wrapper self-test, old and new wrapper (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: The old wrapper fails the self-test, the new one passes
+        run: |
+          git show 00491a2e1~1:.github/run-check.pl > .github/run-check.pl
+          git diff --stat
+          status=0
+          sh .github/test-run-check.sh > old.log 2>&1 || status=$?
+          echo "== old wrapper: status $status"
+          cat old.log
+          git checkout .github/run-check.pl
+          echo "== new wrapper"
+          sh .github/test-run-check.sh
+          test "$status" -ne 0
+          grep -q 'the cases of group refused_group failed' old.log
+          grep -q '^create check process group: ' old.log
+          test "$(grep -c 'the cases of group' old.log)" -eq 1
