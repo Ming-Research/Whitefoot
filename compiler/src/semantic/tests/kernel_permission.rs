@@ -14,7 +14,7 @@ use crate::NodePath;
 use crate::semantic::kernel::certificate::rejection::{Condition, Disposition as Derived, Prf1, Rejection};
 use crate::semantic::kernel::certificate;
 use crate::semantic::kernel::derive;
-use crate::semantic::kernel::permission::apart::{contained, rejection, settled};
+use crate::semantic::kernel::permission::apart::{contained, payload, settled};
 use crate::semantic::kernel::derive::Shortcuts;
 use crate::semantic::kernel::meeting::{Answers, Question, found};
 use crate::semantic::kernel::sources::derivation::{Derivation, Judged, One};
@@ -34,7 +34,9 @@ use crate::semantic::kernel::state::recording::Recording as States;
 
 use super::with_semantics;
 
+mod accumulated;
 mod alone;
+mod compared_reads;
 mod endless;
 mod enumerated;
 mod key_sets;
@@ -89,10 +91,13 @@ fn function<'r>(functions: &'r [FunctionRecord], name: &str) -> (&'r FunctionRec
     (record, permissions)
 }
 
-/// The report of `name`, its nodes spelled as written.
+/// The report of `name`, its nodes spelled as written, and what judging it
+/// took.
 fn report(functions: &[FunctionRecord], name: &str) -> String {
     let (record, permissions) = function(functions, name);
-    lines(permissions, |node| record.spell(node)).join("\n")
+    let mut report = lines(permissions, |node| record.spell(node));
+    report.push(record.counts.to_string());
+    report.join("\n")
 }
 
 /// The one counted loop of `name`.
@@ -100,6 +105,35 @@ fn only_loop<'r>(functions: &'r [FunctionRecord], name: &str) -> &'r LoopPermiss
     let (_, permissions) = function(functions, name);
     assert_eq!(permissions.loops.len(), 1, "{name} has one counted loop: {permissions:?}");
     &permissions.loops[0]
+}
+
+/// [PAR-4] one iteration updates `hist[x]` and `hist[y]`, which may be one
+/// cell. By one row both accumulate, for the first result reaches the second
+/// write only as its old value. By two rows, or where an addend or a plain
+/// write takes what the other left, the order of the iterations shows.
+#[test]
+fn two_places_that_may_be_one_cell_accumulate_by_one_row_together() {
+    let two = |name: &str, body: &str| {
+        let body = body.lines().map(|line| format!("        {line}\n")).collect::<String>();
+        format!("fn {name}(a: &[u64], b: &[u64]) -> result: u64 reads(a), reads(b) contract {{\n  requires b^.len == a^.len;\n}} {{\n  let hist = array_filled::<u64, 8>(value: 0_u64);\n  let count = a^.len;\n  for (k in 0_u64..count) {{\n    let x = a^[k];\n    let y = b^[k];\n    if x < 8_u64 {{\n      if y < 8_u64 {{\n{body}      }}\n    }}\n  }}\n  return hist[0_u64];\n}}\n")
+    };
+    let cases = [
+        ("same_row", "set hist[x] = hist[x] +wrap 1_u64;\nset hist[y] = hist[y] +wrap 2_u64;", true),
+        ("three_places", "set hist[x] = hist[x] +wrap 1_u64;\nset hist[y] = hist[y] +wrap 2_u64;\nset hist[0_u64] = hist[0_u64] +wrap 3_u64;", true),
+        ("other_row", "set hist[x] = hist[x] +wrap 1_u64;\nset hist[y] = hist[y] *wrap 2_u64;", false),
+        ("reads_the_other", "set hist[x] = hist[x] +wrap 1_u64;\nset hist[y] = hist[y] +wrap hist[x];", false),
+        ("adds_what_it_read", "let old = hist[x];\nset hist[x] = old +wrap 1_u64;\nset hist[y] = hist[y] +wrap old;", false),
+        ("adds_its_own_old_value", "let old = hist[x];\nset hist[x] = old +wrap 1_u64;\nset hist[x] = hist[x] +wrap old;", false),
+        ("written_plain", "set hist[x] = hist[x] +wrap 1_u64;\nset hist[y] = k;", false),
+    ];
+    let source = cases.map(|(name, body, _)| two(name, body)).join("\n");
+    let functions = concrete(&source);
+    let wrong = cases
+        .iter()
+        .filter(|(name, _, expected)| (kind(&only_loop(&functions, name).verdict) == "granted") != *expected)
+        .map(|(name, _, _)| format!("{name}: {}", report(&functions, name)))
+        .collect::<Vec<_>>();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
 }
 
 /// A verdict's kind: granted, the disposition of the pair left overlapping,
@@ -504,16 +538,15 @@ fn a_refuted_certificate_rejects_with_its_pair_and_the_repaired_source_holds() {
         panic!("the certificate rejects: {counted:?}");
     };
     assert_eq!((overlapping.disposition, *refuted), (Disposition::Refuted, true));
-    let rejected = rejection(at, overlapping, |node| record.spell(node));
-    assert_eq!(rejected.rule, "PAR-3");
+    let rejected = payload(overlapping, |node| record.spell(node));
     assert_eq!(
-        record.spell(&rejected.at),
+        record.spell(at),
         "`apart(i, j) { }` (line 5)",
         "the rejection is at the certificate"
     );
     assert_eq!(
-        rejected.payload,
-        "the write `set cells^.inner[0_u64] = k;` (line 8) and the write `set cells^.inner[0_u64] = k;` (line 8) of another iteration, refuted"
+        rejected.pair,
+        "the write `set cells^.inner[0_u64] = k;` (line 8) and the write `set cells^.inner[0_u64] = k;` (line 8) of another iteration"
     );
     assert_eq!(
         rejected.repair.as_deref(),
@@ -564,18 +597,18 @@ fn a_certificate_names_its_first_pair_left_overlapping() {
     let functions = concrete_of(groups);
     let (record, _) = function(&functions, "paint");
     let counted = only_loop(&functions, "paint");
-    let Some(Apart::Rejects { at, overlapping, refuted }) = &counted.apart else {
+    let Some(Apart::Rejects { overlapping, refuted, .. }) = &counted.apart else {
         panic!("the certificate rejects: {counted:?}");
     };
-    let rejected = rejection(at, overlapping, |node| record.spell(node));
+    let rejected = payload(overlapping, |node| record.spell(node));
     assert_eq!(
         (overlapping.disposition, rejected.repair.as_deref()),
         (Disposition::Open, None),
         "the first pair is open and carries no repair: {}\n{}",
-        rejected.payload,
+        rejected.pair,
         report(&functions, "paint")
     );
-    assert!(rejected.payload.ends_with(" of another iteration, unproved"), "{}", rejected.payload);
+    assert!(rejected.pair.ends_with(" of another iteration"), "{}", rejected.pair);
     assert!(*refuted, "the certificate records that a later pair is refuted");
     assert_eq!(kind(&counted.verdict), "Refuted", "{}", report(&functions, "paint"));
 }
@@ -1135,18 +1168,17 @@ fn a_certificate_counts_no_accumulation_through_a_call() {
         counted.cells.iter().any(|cell| cell.accumulation == Accumulation::Row("ior")),
         "{counted:?}"
     );
-    let Some(Apart::Rejects { at, overlapping, refuted }) = &counted.apart else {
+    let Some(Apart::Rejects { overlapping, refuted, .. }) = &counted.apart else {
         panic!("the certificate rejects: {}", report(&functions, "reduce"));
     };
-    let rejected = rejection(at, overlapping, |node| record.spell(node));
-    assert_eq!(rejected.rule, "PAR-3");
+    let rejected = payload(overlapping, |node| record.spell(node));
     assert!(
         record.spell(&overlapping.first.node).contains("mark(flags: filters, bits: 3_u8)")
             && record.spell(&overlapping.second.node).contains("mark(flags: filters, bits: 3_u8)"),
         "{}",
-        rejected.payload
+        rejected.pair
     );
-    assert_eq!((overlapping.disposition, *refuted), (Disposition::Refuted, true), "{}", rejected.payload);
+    assert_eq!((overlapping.disposition, *refuted), (Disposition::Refuted, true), "{}", rejected.pair);
 }
 
 const ENDLESS_APART: &str = "fn spin(cells: &Box<Array<u64>>) -> result: unit writes(cells) {\n  if 4_u64 <= cells^.inner.len {\n    for (\n      k in 0_u64..4_u64,\n      apart(i, j) {\n      }\n    ) {\n      set cells^.inner[k] = k;\n      loop {\n        continue;\n      }\n    }\n  }\n  return unit;\n}\n";
@@ -2454,8 +2486,8 @@ fn a_local_step_naming_the_loops_own_range_invariant_leaves_only_its_fact_out() 
 /// invariant. `near` needs `k <= done` at the inner loop's next round, which
 /// only the judged loop's `counted` gives, so it is no fact of an iteration
 /// judged alone, and `low`, derived from it in order, is not derived there.
-/// `low` is an obligation of the iteration too, so the loop whose certificate
-/// needs no fact of it still has no permission.
+/// `near` is an obligation of the iteration, so the loop whose certificate
+/// needs no fact of it still has no permission; `low` is none [PAR-1].
 #[test]
 fn a_local_step_naming_a_withheld_inner_range_invariant_leaves_only_its_fact_out() {
     let source = |index: &str| {
@@ -2465,7 +2497,7 @@ fn a_local_step_naming_a_withheld_inner_range_invariant_leaves_only_its_fact_out
     assert_ne!(plain, source("k"));
     let (outcome, _) = judged(&format!("{plain}{MAIN}"));
     assert_eq!(outcome, "accepted", "the step is derived in order");
-    assert_rests_and_holds(&source("k"), "trail", "a local invariant");
+    assert_rests_and_holds(&source("k"), "trail", "an invariant of an inner loop");
     assert_overlaps(&source("at"), "trail");
 }
 

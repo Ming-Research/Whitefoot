@@ -2230,6 +2230,8 @@ impl<'unit> TypeContext<'unit> {
         let mut spelling = String::new();
         self.write_substitution_identity(substitution, &mut spelling, false, &mut HashSet::new())
             .ok()?;
+        #[cfg(test)]
+        super::behavior::counted::add(|counts| counts.identity_bytes += spelling.len());
         let digest = crate::spec::sha256::digest(spelling.as_bytes());
         let mut suffix = String::with_capacity(16);
         for byte in &digest[..8] {
@@ -2284,22 +2286,40 @@ impl<'unit> TypeContext<'unit> {
                     reference,
                     ..
                 }) => {
-                    let reference = self.function_reference(*reference)?;
+                    let id = *reference;
+                    if let Some(known) = self.behavior.identities.borrow().get(&id) {
+                        out.push_str(known);
+                        continue;
+                    }
+                    let reference = self.function_reference(id)?;
                     let spelling = self
                         .declarations
                         .declaration_spelling(reference.declaration)?;
-                    out.push_str("fn ");
-                    out.push_str(
+                    let mut text = "fn ".to_owned();
+                    text.push_str(
                         &self
                             .declarations
                             .module_symbol_base(reference.declaration, &spelling),
                     );
-                    self.write_substitution_identity(
-                        &reference.substitution,
-                        out,
-                        false,
-                        visiting,
-                    )?;
+                    // A digest stands for the function's own arguments, so the
+                    // text does not grow with how often they are named below.
+                    if !reference.substitution.entries().is_empty() {
+                        let mut below = String::new();
+                        self.write_substitution_identity(
+                            &reference.substitution,
+                            &mut below,
+                            false,
+                            visiting,
+                        )?;
+                        text.push('#');
+                        for byte in crate::spec::sha256::digest(below.as_bytes()) {
+                            let _ = write!(text, "{byte:02x}");
+                        }
+                        #[cfg(test)]
+                        super::behavior::counted::add(|counts| counts.identity_bytes += below.len());
+                        self.behavior.identities.borrow_mut().insert(id, text.clone());
+                    }
+                    out.push_str(&text);
                 }
                 GenericArgument::Function(super::behavior::FunctionArgument::Parameter(_)) => {
                     return Err(SemanticCompilerFailure::InvalidResolution.into());

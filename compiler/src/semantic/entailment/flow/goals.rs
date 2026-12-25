@@ -2024,6 +2024,7 @@ pub(super) fn substituted_steps(
             Step::Range { start, end } => PlaceStep::Range(CapturedRange {
                 start: offset(start),
                 end: offset(end),
+                all: false,
             }),
             Step::Part(part) => PlaceStep::Part(*part),
             Step::Measure(measure) => PlaceStep::Measure(*measure),

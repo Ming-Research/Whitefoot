@@ -32,6 +32,7 @@ pub(crate) use places::{
 mod postcondition;
 mod range_facts;
 mod range_judgment;
+mod storage_depth;
 mod tree;
 
 #[cfg(test)]
@@ -1374,7 +1375,10 @@ pub enum SemanticIssueKind {
     UndischargedApart {
         /// The first access pair left overlapping.
         pair: String,
-        mechanical_fix: &'static str,
+        /// What the draft's one derivation found of the pair [PAR-3].
+        disposition: Option<DerivedDisposition>,
+        /// The draft's rules give one only where the pair is refuted.
+        mechanical_fix: Option<String>,
     },
     /// A proof reads the binding before its own join [WAIT-3].
     PendingSpawnResult {
@@ -1430,13 +1434,35 @@ pub enum SemanticIssueKind {
         mechanical_fix: Option<String>,
     },
     /// An operation's domain [OP-17], a subscript's bounds [OP-4] or a
-    /// range formation's conjunct [REF-4] the new checker does not derive, or
-    /// a local invariant's certificate it rejects [PRF-1, PRF-2], cited only under the draft's rules [`crate::RuleSet::Draft`].
+    /// range formation's conjunct [REF-4] the new checker does not derive,
+    /// cited only under the draft's rules [`crate::RuleSet::Draft`].
     UnprovedObligation {
-        /// The obligation, spelled; a certificate's payload [PRF-1, PRF-2].
+        /// The obligation, spelled.
         obligation: String,
-        /// What the derivation found; none where a certificate fails a
-        /// condition that derives nothing, such as its count of steps.
+        /// What the derivation found.
+        disposition: DerivedDisposition,
+        /// The repair [DIAG-5].
+        mechanical_fix: String,
+    },
+    /// The certificate of a local invariant or of a counted loop's separation
+    /// the new checker rejects at its steps or as a whole [PRF-1, PRF-2],
+    /// cited only under the draft's rules [`crate::RuleSet::Draft`].
+    RejectedCertificate {
+        /// The step as written; none for the certificate as a whole and for a
+        /// step's name [PRF-2].
+        step: Option<String>,
+        /// The condition that fails.
+        condition: String,
+        /// The result a step reads before its join, its declaration and the
+        /// join, as written [REL-3].
+        binding: Option<String>,
+        declared_at: Option<String>,
+        join: Option<String>,
+        /// The goal of the derivation the condition asks for, and what is
+        /// left of it; none where the condition derives nothing.
+        goal: Option<String>,
+        residual: Option<String>,
+        /// What that derivation found.
         disposition: Option<DerivedDisposition>,
         /// The repair [DIAG-5].
         mechanical_fix: String,
@@ -1990,6 +2016,10 @@ pub enum UnsupportedSemanticFeature {
     /// active checker has no form of: one of a generic struct, or of a relation
     /// wider than TYPE-11's comparison. The new checker judges no constant.
     UnjudgedConstantInvariant,
+    /// Under the draft's rules, a loop's separation certificate [PAR-3] that
+    /// the new checker neither holds nor rejects: a fact or a form of it is one
+    /// the checker cannot judge yet.
+    UnjudgedSeparationCertificate,
 }
 
 /// Exact source node at which an unimplemented compiler family was required.

@@ -1,0 +1,19 @@
+fn probe(w: &Slots<u64, 4>, pick: Bool) -> result: unit writes(w) contract {
+  requires w^.len == 2_u64;
+} {
+  doc "One arm writes an element of the run, which ends no reference, so after the join the header's range endpoint reads the run's length through a valid reference.";
+  let old = &w^[0_u64..2_u64];
+  if pick {
+    set w^[0_u64] = 7_u64;
+  }
+  loop (
+    invariant forall kept(k in 0_u64..old^.len): 0_u64 <= k
+  ) {
+    break;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
