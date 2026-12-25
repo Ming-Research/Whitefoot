@@ -41,6 +41,23 @@ jobs:
           grep -E 'accumulated places:|^test .*FAILED|^test result|finished in|^verdict ledger|unsupported$' "$RUNNER_TEMP/out" | cut -c1-600 || true
           sed -n '/^failures:/,$p' "$RUNNER_TEMP/out" | cut -c1-1500 | head -400
           exit $status
+  before:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        rev: ['8d1aee757796998c3aa08603e2535ca1b3fae388', '99f9dbbcf56ce97f8e975c5a537afd17a318d880']
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 0}
+      - run: |
+          t=compiler/src/semantic/tests/kernel_permission
+          git checkout -q ${{ matrix.rev }} -- compiler/src
+          git checkout -q ${{ github.sha }} -- $t/accumulated.rs
+          grep -q '^mod accumulated;' compiler/src/semantic/tests/kernel_permission.rs || { grep -n '^mod alone;' compiler/src/semantic/tests/kernel_permission.rs; sed -i 's/^mod alone;/mod accumulated;\nmod alone;/' compiler/src/semantic/tests/kernel_permission.rs; }
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          perl .github/run-check.pl tmp-before cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib updates_of_two_atomic_targets -- --nocapture 2>&1 | tail -60 | cut -c1-900
   compare:
     runs-on: ubuntu-24.04
     timeout-minutes: 58
@@ -113,6 +130,7 @@ jobs:
             grep -E $'(pair|loop): active|run of|run: |TRIAL certificate' "$RUNNER_TEMP/out" | sort > "$RUNNER_TEMP/$side.lines" || true
             wc -l "$RUNNER_TEMP/$side.lines"
           done
+          if [ "${{ matrix.program }}" = corpus ]; then echo "== all"; grep -v certificate "$RUNNER_TEMP/new.lines" | cut -c1-420; fi
           echo "== changed"
           diff "$RUNNER_TEMP/old.lines" "$RUNNER_TEMP/new.lines" | grep '^[<>]' | cut -c1-600 | head -400 || true
           exit $status

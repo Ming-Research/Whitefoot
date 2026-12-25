@@ -257,3 +257,41 @@ fn updates_in_an_inner_loop_and_in_two_arms_accumulate() {
         true,
     );
 }
+
+/// [PAR-4, SHARE-2] two targets of one atomic statement may name one object,
+/// so two statements that each update one of them overlap where both take one
+/// row, and not where the rows differ, one write is plain or one value read
+/// goes out.
+#[test]
+fn updates_of_two_atomic_targets_accumulate_by_one_row() {
+    let cases = [
+        ("one_row", "set b^ = b^ +wrap 2_u64;", true),
+        ("other_row", "set b^ = b^ *wrap 3_u64;", false),
+        ("plain", "set b^ = 7_u64;", false),
+        ("goes_out", "set seen = b^;", false),
+    ];
+    let items = cases
+        .iter()
+        .map(|(name, second, _)| {
+            format!("fn {name}(x: Shared<u64>, y: Shared<u64>) -> result: u64 pure waits {{\n  let seen = 0_u64;\n  atomic a = &x, b = &y {{\n    set a^ = a^ +wrap 1_u64;\n    {second}\n  }}\n  return seen;\n}}\n")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let (outcome, groups) = judged(&format!("{items}{MAIN}"));
+    assert_eq!(outcome, "accepted", "the fixture is accepted");
+    let functions = concrete_of(groups);
+    let mut wrong = Vec::new();
+    for (name, _, expected) in &cases {
+        let (record, permissions) = function(&functions, name);
+        let pairs = permissions
+            .pairs
+            .iter()
+            .filter(|pair| record.spell(&pair.first).starts_with("`set a^"))
+            .collect::<Vec<_>>();
+        assert_eq!(pairs.len(), 1, "{}", report(&functions, name));
+        if (kind(&pairs[0].verdict) == "granted") != *expected {
+            wrong.push(format!("{name} should be granted: {expected}\n{}", report(&functions, name)));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

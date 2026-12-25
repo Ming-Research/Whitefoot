@@ -263,13 +263,16 @@ pub(crate) fn accumulating(
                     if met.access.kind == AccessKind::Write =>
                 {
                     let written = state.class(*value)?;
-                    if let (Accessed::Places { node, .. }, Some((old, row))) =
-                        (&met.access.place, folding(state, met.point, *place, written)?)
-                    {
+                    if let Some((old, row)) = folding(state, met.point, *place, written)? {
+                        // Its access of another atomic target that may be the
+                        // same object names no place there, but is of the one
+                        // cell it accumulates [SHARE-2].
                         tags.insert((met.point, met.index), Accumulation::Row(row));
-                        foldings.rows.entry((*node, old)).or_insert(row);
-                        foldings.results.insert((*node, old, written));
-                        foldings.writes.insert((*node, met.point, written));
+                        if let Accessed::Places { node, .. } = &met.access.place {
+                            foldings.rows.entry((*node, old)).or_insert(row);
+                            foldings.results.insert((*node, old, written));
+                            foldings.writes.insert((*node, met.point, written));
+                        }
                     } else if storage_free(state, written, &mut HashMap::new()) {
                         let marked = marked(state, written)?;
                         tags.insert((met.point, met.index), Accumulation::Mark(marked));
