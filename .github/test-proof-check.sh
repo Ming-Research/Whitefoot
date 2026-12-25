@@ -1233,9 +1233,10 @@ many_key=$(sed -n '/^key<</{n;p;}' output)
 #   root (main) -- a1 -- a2 ------ a3 (merges b1) -- trial (merges; no trailer)
 #             \                  /
 #              \-- b1 ----------/       d1 (no change to proof/) -- d2, from b1
-#               \-- c1
+#             \ \-- c1
+#              \-- e1 (no change to proof/) -- e2
 #
-# Work W1 made a1 to a3, W2 b1, W3 c1 and W4 d1 and d2.
+# Work W1 made a1 to a3, W2 b1, W3 c1, W4 d1 and d2 and W5 e1 and e2.
 over=$work/supersede
 mkdir -p "$over/proof"
 cd "$over"
@@ -1262,6 +1263,10 @@ git commit -q --allow-empty -m d1 -m 'Work: W4' && git tag tree/d1
 work_commit d2 D W4
 git checkout -q -b c main
 work_commit c1 C W3
+# A commit that leaves proof/ as main has it, then one that changes it.
+git checkout -q -b e main
+git commit -q --allow-empty -m e1 -m 'Work: W5'
+work_commit e2 D W5
 git checkout -q a
 git merge -q --no-commit b
 echo '-- a3' >> proof/A.lean
@@ -1286,7 +1291,7 @@ expect_supersede() {
     IFS=: read -r name seconds <<< "$2"
     key=fast-proof-v3-Linux-cfg-$(tree_of "$name")${seconds:+-partial-$seconds}
     : > "$work/deleted"
-    GITHUB_REPOSITORY=o/r GITHUB_REF=refs/heads/main FAKE_GH_ENTRIES=$work/entries FAKE_GH_DELETED=$work/deleted \
+    GITHUB_REPOSITORY=o/r GITHUB_REF=${SUPERSEDE_REF:-refs/heads/main} FAKE_GH_ENTRIES=$work/entries FAKE_GH_DELETED=$work/deleted \
         perl "$sources" supersede "$key" "$(git rev-parse "tree/$3")" > "$work/supersede.txt" 2>&1 \
         || fail "$1: it failed: $(cat "$work/supersede.txt")"
     got=$(sed 's/^refs\/heads\/main //' "$work/deleted" | sed -f "$work/names" | LC_ALL=C sort | tr '\n' ' ')
@@ -1300,6 +1305,10 @@ start_case expect_supersede 'a trial merge of a work' trial trial ''
 start_case expect_supersede 'a trial merge from a work' trial2 trial2 ''
 entries fast:b1 fast:d2
 start_case expect_supersede "sources another work's commit has too" d2 d2 ''
+entries fast:root fast:e2
+start_case expect_supersede "sources main has too" e2 e2 ''
+entries fast:a1 other:fast:a2
+SUPERSEDE_REF=refs/heads/other start_case expect_supersede "a run on another ref than main" a3 a3 'refs/heads/other fast:a2'
 entries fast:a1 fast:a3
 FAKE_GH_DELETE_STATUS=1 start_case expect_supersede 'a deletion that fails' a3 a3 ''
 grep -q 'could not be deleted' "$work/supersede.txt" || start_case fail "a failed deletion was not said: $(cat "$work/supersede.txt")"
