@@ -551,6 +551,15 @@ def WriteKind.event (p : Place) : WriteKind → InvEv Place Root
   | .consumed => .consume p
   | _ => .write p
 
+/-- The references the roots of the state hold, but those `skip` leaves out,
+are valid after the event `ev` exactly where they were before it and it ends
+none of what they select [REF-2]. -/
+def validAfter {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ) (skip : String → Place → Bool)
+    (ev : InvEv Place Root) : Bool :=
+  st.roots.all fun (r, _) => (a.place r).all fun q => skip r q ||
+    (a.store.get? q).all fun held => held.targets.isNone ||
+      σ.refValid a'.history q.root == (σ.refValid a.history q.root && !held.endedBy ev)
+
 /-- Which references the arrival after a change of the store at `p`, which
 left `h` there, counts as valid [REF-1, REF-2]: a reference put into a whole
 root is valid; and one any other root of the state holds is valid exactly
@@ -560,10 +569,20 @@ ended a reference or one under which none is valid
 (`Fixtures/ReferenceCounterexamples.lean`). -/
 def historyAfter {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ) (p : Place) (h : Option Held)
     (ev : InvEv Place Root) : Bool :=
-  (st.roots.all fun (r, _) => (a.place r).all fun q => q == p ||
-    (a.store.get? q).all fun held => held.targets.isNone ||
-      σ.refValid a'.history q.root == (σ.refValid a.history q.root && !held.endedBy ev)) &&
+  validAfter st a a' (fun _ q => q == p) ev &&
     (!p.path.isEmpty || h.all fun held => held.targets.isNone || σ.refValid a'.history p.root)
+
+/-- The binding that leaves scope with a root [REF-2], if the root is one: that
+of an atomic statement's state is a place of the object, which no scope ends. -/
+def ArrivalAt.leaving {σ : StateSetting} (a : ArrivalAt σ) (root : String) : List Root :=
+  match a.place root with
+  | some ⟨.binding act x, []⟩ => [.binding act x]
+  | _ => []
+
+/-- The arrival after a root leaves the state counts as valid the references of
+the other roots that its scope's end leaves valid. -/
+def historyLeft {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ) (root : String) : Bool :=
+  validAfter st a a' (fun r _ => r == root) (.scopeEnd (a.leaving root))
 
 /-- The arrival after an act that ends no reference and binds none counts the
 references the state's roots hold as valid where the one before it did. -/
@@ -590,8 +609,9 @@ with the arrival before it outside that root, since other strands' statements
 may have written the state since then, no other root of the state reading
 under the object's store root (`StoreRootApart`), and the invariants it adds hold there,
 which every edge that leaves a block on that object owes [REL-3], and the
-references valid before it are valid after it (`historyKept`); every
-other act, a root's leaving scope among them, changes nothing; each node
+references valid before it are valid after it (`historyKept`); a root's
+leaving scope ends the references into it (`historyLeft`) and changes nothing
+else; every other act changes nothing; each node
 an act makes has a content, a value of its type, the step's row being
 defined there; and the value a read names has a content, an older value it
 names again among them, the read being made there. -/
@@ -688,6 +708,8 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     a' = a ∧ NewNodesTaken σ st v (.measureThrough name ref path m) ∧ referenceValid st a v ref = true ∧
       (∃ t, st.selectedReadTargets ref v (evalAll σ v st) = [t]) ∧
       (contentIn (evalAll σ v next) (next.canon name)).isSome = true
+  | .leave root =>
+    a' = { a with history := a'.history } ∧ NewNodesTaken σ st v (.leave root) ∧ historyLeft st a a' root = true
   | act => a' = a ∧ NewNodesTaken σ st v act
 
 /-- Old values, including the exact captures and all their operands,

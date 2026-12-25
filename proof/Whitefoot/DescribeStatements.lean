@@ -123,7 +123,8 @@ theorem SymChain.mono {c : C} {derives : State σ → Obligation → Bool} {ok o
     (way : SymChain c derives ok p a before q b after) : SymChain c derives ok' p a before q b after := by
   induction way with
   | nil p a inputs => exact .nil p a inputs
-  | cons p q r a b d before here after step holds _ ih => exact .cons p q r a b d before here after step (weaker q b holds) ih
+  | cons p q r a b d before here after step holds _ ih =>
+    exact .cons p q r a b d before here after step (weaker q b holds) ih
 
 /-- The arrival `a'` at a point is the arrival `a` there, but for what other
 sources and the releases of a scope's end changed since: the entry store and
@@ -286,17 +287,90 @@ def AtMachine (src : SourceProgram) (ms : List (Machine SourcePt)) (act : ActId)
   ∃ n ∈ ms, a.store = n.store ∧ a.history = R.history src n.trace ∧
     a.place = placesAt a.entry [] act referentBinding
 
+end Reader
+
+/-! ### The machine in which a call ended -/
+
+/-- The row by which activation `act` of strand `s` left the machine `made`
+for a call: the last machine before the newest at which the activation
+executed a row next, and what that row ended with, `c` its control. -/
+structure CallRow (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+    (act : ActId) (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt)
+    (strand : Strand SourcePt) (store : Store) (events : List RowEvent) (c : Control SourcePt) : Prop where
+  before : (made :: earlier) <:+ prior
+  ready : Ready made s g
+  own : g.act = act
+  last : ∀ n later, (n :: later) <:+ prior → earlier.length < later.length → ∀ g', g'.act = act → ¬ Ready n s g'
+  running : made.strand? s = some strand
+  row : execRow strand.reach (Code.rowAt (R.code src) g.point g.act) made.store [] = .ok store events c
+
+/-- Frame `h` returned `rs` from strand `s`, `under` being the strand then:
+its last row was executed at the machine `n`, with `later` before it. `atEnd` is
+the machine after that row's events (`Machine.afterRow`): what the row itself
+did is in it, as of a row that returns what a call it makes in place gives, and
+the end of the activation's bindings, which its control makes next, is not. -/
+structure FrameReturns (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+    (under : Strand SourcePt) (n : Machine SourcePt) (later : List (Machine SourcePt)) (h : Frame SourcePt)
+    (rs : List Owned) (atEnd : Machine SourcePt) : Prop where
+  before : (n :: later) <:+ prior
+  ready : Ready n s h
+  running : n.strand? s = some under
+  row : ∃ store events,
+    execRow under.reach (Code.rowAt (R.code src) h.point h.act) n.store [] = .ok store events (.ret rs) ∧
+      atEnd = n.afterRow s store events
+
+/-- The callee of a call that ran a body in the strand `s` of its caller, at
+its end (`FrameReturns`): it returns to the activation `caller`, after the call,
+which `earlier` has before it. -/
+structure CalleeEnds (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+    (caller : ActId) (earlier : List (Machine SourcePt)) (h : Frame SourcePt) (rs : List Owned)
+    (atEnd : Machine SourcePt) : Prop where
+  returns : ∃ under n later below callers, FrameReturns R src prior s under n later h rs atEnd ∧
+    earlier.length < later.length ∧ under.frames = h :: below :: callers ∧ below.act = caller
+
+/-- Each reference parameter of a return's frame is at the binding that keeps
+what its callee was passed (`entryName`), so a postcondition reads that
+reference though the body assigned the parameter another [MSR-3]. -/
+def ParametersAtEntry {σ : RelSetting} (act : ActId) (params : List (RootEntry σ)) : Prop :=
+  ∀ e ∈ params, (∀ w, e.held ≠ .owned w) → e.root = .binding act (entryName e.name)
+
+/-- `atEnd` is the machine in which the call that a row ended with control `c`
+made has ended, whose history the return has and whose store its clauses read
+through the parameters `params`.
+
+- `body`: the callee ran in the caller's strand, and its last row was executed.
+- `joined`: the call was started [WAIT-3], and the row joins it by its
+  destination: the last row of the strand it ran in was executed.
+- `inPlace`: the row carried the call out, and its own events were made. -/
+inductive CallEnds (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
+    (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
+    (events : List RowEvent) (params : List (RootEntry (R.setting src).toRelSetting)) (atEnd : Machine SourcePt) :
+    Control SourcePt → Prop
+  | body (entry : SourcePt) (passed : List (String × Held)) (dests : List Place) (resume : SourcePt)
+      (h : Frame SourcePt) (rs : List Owned) :
+      CalleeEnds R src prior s g.act earlier h rs atEnd → ParametersAtEntry h.act params →
+      CallEnds R src prior s made earlier g store events params atEnd (.call entry passed dests resume)
+  | joined (dest : Place) (next : SourcePt) (t : StrandId) (under : Strand SourcePt) (n : Machine SourcePt)
+      (later : List (Machine SourcePt)) (h : Frame SourcePt) (rs : List Owned) :
+      t ∈ g.children → FrameReturns R src prior t under n later h rs atEnd → under.frames = [h] →
+      under.resultTo = some dest → ParametersAtEntry h.act params →
+      CallEnds R src prior s made earlier g store events params atEnd (.joinOne dest next)
+  | inPlace (c : Control SourcePt) :
+      (∀ entry passed dests resume, c ≠ .call entry passed dests resume) → (∀ dest next, c ≠ .joinOne dest next) →
+      atEnd = made.afterRow s store events →
+      CallEnds R src prior s made earlier g store events params atEnd c
+
+namespace Reader
+
+variable (R : Reader)
+
 /-- A call that activation `act` of strand `s` made at the point `p` ended with
-the history `ended`: that after the events of a row, before its control. It is
-the callee's last row, in whichever strand, or, of a call a row carries out in
-place, the row that makes it; so none before that one [EXEC-5]. -/
+the history `ended`: that of the machine in which it ended (`CallEnds`). -/
 def CallEnded (src : SourceProgram) (s : StrandId) (act : ActId) (ms : List (Machine SourcePt)) (p : SPt)
     (ended : (R.setting src).History) : Prop :=
-  ∃ made earlier g n later t st h store events c,
-    (made :: earlier) <:+ ms ∧ Ready made s g ∧ g.act = act ∧ SPt.of g.point = p ∧
-    (n :: later) <:+ ms ∧ earlier.length ≤ later.length ∧ Ready n t h ∧ n.strand? t = some st ∧
-    execRow st.reach (Code.rowAt (R.code src) h.point h.act) n.store [] = .ok store events c ∧
-    ended = R.history src (n.afterRow t store events).trace
+  ∃ prior made earlier g strand store events c atEnd,
+    prior <:+ ms ∧ CallRow R src prior s act made earlier g strand store events c ∧ SPt.of g.point = p ∧
+    CallEnds R src prior s made earlier g store events [] atEnd c ∧ ended = R.history src atEnd.trace
 
 /-- A symbolic run of activation `act` of strand `s` that reads the execution
 `ms`: it begins at an activation's entry in one of its machines, goes on by
@@ -380,51 +454,50 @@ def Described (src : SourceProgram) (env : Env) : List (Machine SourcePt) → Pr
 def DescribedBefore (src : SourceProgram) (env : Env) (prior : List (Machine SourcePt)) : Prop :=
   ∀ ms, ms <:+ prior → R.Described src env ms
 
-/-- The row by which activation `act` of strand `s` left a point last: the last
-machine of `prior` at which it executed a row next, and what that row ended
-with. -/
-structure LastRow (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId) (act : ActId)
-    (n : Machine SourcePt) (earlier : List (Machine SourcePt)) (store : Store) (events : List RowEvent)
-    (c : Control SourcePt) : Prop where
-  before : (n :: earlier) <:+ prior
-  last : ∀ n' later, (n' :: later) <:+ prior → earlier.length < later.length → ∀ g, g.act = act → ¬ Ready n' s g
-  row : ∃ g st, Ready n s g ∧ g.act = act ∧ n.strand? s = some st ∧
-    execRow st.reach (Code.rowAt (R.code src) g.point g.act) n.store [] = .ok store events c
-
 /-- Strand `s` runs in activation `act` at a machine, whatever it still owes. -/
 def RunsIn (m : Machine SourcePt) (s : StrandId) (act : ActId) : Prop :=
   ∃ st g callers, m.strand? s = some st ∧ st.mode = .run ∧ st.frames = g :: callers ∧ g.act = act
 
-/-- The trace the arrivals on the way to frame `f` read: what the row the
-activation left its last point by did is in it, with the end of a call or a
-wait that followed; and the ends and releases of a scope that it leaves are
-not, since the clauses on the way read the bindings of that scope [REL-6].
+/-- The trace `t` the arrivals on the way to frame `f` read, and the bindings
+`ends` that leave scope on that way: what the row the activation left its last
+point by did is in the trace, with the end of a call or a wait that followed;
+and the end of the scopes that it leaves is not. A way may pass an invariant
+between the ends of two blocks, which reads the bindings of the outer one
+[REL-6], so each arrival adds the end of those already left (`ValidIn`).
 
 - An activation that executed no row yet arrives at its entry, in the newest
   machine.
+`CallRow` names that row, whether or not it makes a call.
+
 - Of a row that ends a scope it is the trace after the row's own events.
 - Of any other row it is the trace of the first machine after it at which the
   strand runs in the activation again. -/
 def Moment (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
-    (f : Frame SourcePt) (t : Array Event) : Prop :=
-  ((∀ n earlier, (n :: earlier) <:+ prior → ∀ g, g.act = f.act → ¬ Ready n s g) ∧ t = m.trace) ∨
-  ∃ n earlier store events c, R.LastRow src prior s f.act n earlier store events c ∧
+    (f : Frame SourcePt) (t : Array Event) (ends : List Root) : Prop :=
+  ((∀ n earlier, (n :: earlier) <:+ prior → ∀ g, g.act = f.act → ¬ Ready n s g) ∧ t = m.trace ∧ ends = []) ∨
+  ∃ n earlier g strand store events c, CallRow R src prior s f.act n earlier g strand store events c ∧
     match c with
-    | .scopeExit _ _ _ => t = (n.afterRow s store events).trace
-    | _ => ∃ n' later, (n' :: later) <:+ (m :: prior) ∧ earlier.length < later.length ∧ RunsIn n' s f.act ∧
+    | .scopeExit gone _ _ => t = (n.afterRow s store events).trace ∧ ends = gone
+    | _ => ends = [] ∧ ∃ n' later, (n' :: later) <:+ (m :: prior) ∧ earlier.length < later.length ∧ RunsIn n' s f.act ∧
         (∀ x between, (x :: between) <:+ (m :: prior) → earlier.length < between.length →
           between.length < later.length → ¬ RunsIn x s f.act) ∧ t = n'.trace
 
 /-- An arrival of activation `act` at a point counts the references of the
-state's roots as valid where the trace `t` does. -/
-def ValidIn (src : SourceProgram) (act : ActId) (t : Array Event) (p : SPt) (a : ArrivalAt (R.setting src)) : Prop :=
+state's roots as valid where the trace `t` does once the bindings of `ends`
+that the state there has no more have left scope. -/
+def ValidIn (src : SourceProgram) (act : ActId) (t : Array Event) (ends : List Root) (p : SPt)
+    (a : ArrivalAt (R.setting src)) : Prop :=
   ∀ st, R.stateAt src p = some st → ∀ r ∈ st.roots,
-    (R.setting src).refValid a.history (.binding act r.1) = Kernel.refValid t (.binding act r.1)
+    (R.setting src).refValid a.history (.binding act r.1) =
+      Kernel.refValid (t.push ⟨[], .scopeEnd (ends.filter fun e => st.roots.all fun x => e != .binding act x.1), [], false⟩)
+        (.binding act r.1)
 
-/-- A way whose arrivals read the trace `t` (`ValidIn`). -/
-abbrev WayIn (src : SourceProgram) (act : ActId) (t : Array Event) (p : SPt) (a : ArrivalAt (R.setting src))
-    (before : SValuation → Prop) (q : SPt) (b : ArrivalAt (R.setting src)) (after : SValuation → Prop) : Prop :=
-  SymChain (R.symbolic src) (R.derives src) (R.ValidIn src act t) p a before q b after
+/-- A way whose arrivals read the trace `t` and the ends of `ends`
+(`ValidIn`). -/
+abbrev WayIn (src : SourceProgram) (act : ActId) (t : Array Event) (ends : List Root) (p : SPt)
+    (a : ArrivalAt (R.setting src)) (before : SValuation → Prop) (q : SPt) (b : ArrivalAt (R.setting src))
+    (after : SValuation → Prop) : Prop :=
+  SymChain (R.symbolic src) (R.derives src) (R.ValidIn src act t ends) p a before q b after
 
 /-- A run of the activation stands at `p` on the way to a machine's arrival:
 the transfer from there to `q` and more reach the point of frame `f`, where
@@ -434,8 +507,8 @@ def OnTheWay (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine
     (f : Frame SourcePt) (p : SPt) (a : ArrivalAt (R.setting src)) (before : SValuation → Prop)
     (q : SPt) (b : ArrivalAt (R.setting src)) (after : SValuation → Prop) : Prop :=
   R.Traced src s f.act (m :: prior) p a before ∧
-    ∃ t, R.Moment src m prior s f t ∧ R.ValidIn src f.act t q b ∧
-    ∃ last to_, R.WayIn src f.act t q b after (SPt.of f.point) last to_ ∧
+    ∃ t ends, R.Moment src m prior s f t ends ∧ R.ValidIn src f.act t ends q b ∧
+    ∃ last to_, R.WayIn src f.act t ends q b after (SPt.of f.point) last to_ ∧
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f)
 
 /-- A frame's arrival is reached from a run of its activation at `start`, by a
@@ -444,7 +517,7 @@ follow the store. -/
 def ReachedFrom (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
     (f : Frame SourcePt) (start : SPt) : Prop :=
   ∃ a0 from0 last to_, R.Traced src s f.act (m :: prior) start a0 from0 ∧
-    (∃ t, R.Moment src m prior s f t ∧ R.WayIn src f.act t start a0 from0 (SPt.of f.point) last to_) ∧
+    (∃ t ends, R.Moment src m prior s f t ends ∧ R.WayIn src f.act t ends start a0 from0 (SPt.of f.point) last to_) ∧
     Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f) ∧
     VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) to_
 

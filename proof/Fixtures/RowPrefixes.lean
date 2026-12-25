@@ -121,11 +121,15 @@ theorem writesOf_advance {row next : Row P} {s t : Store} {a : Access} {added ac
     exact ⟨fun _ => List.mem_cons_self, fun x hx => List.mem_cons_of_mem _ hx⟩
   | claim ha hd hg hu hp =>
     subst ha
+    subst hu
+    simp only [writesOf, hd, hg]
     split at hp
-    · cases hp
-      simp only [writesOf, hd, hg, hu]
+    · rename_i none_
+      cases hp
+      simp only [none_]
       exact ⟨fun _ => List.mem_cons_self, fun x hx => List.mem_cons_of_mem _ hx⟩
-    · simp only [writesOf, hd, hg, hu, hp]
+    · rename_i some_
+      simp only [some_, hp]
       exact ⟨fun _ => List.mem_cons_self, fun x hx => List.mem_cons_of_mem _ hx⟩
 
 theorem writesOf_later {row : Row P} {s : Store} {acc : List RowEvent}

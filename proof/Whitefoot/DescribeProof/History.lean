@@ -5,10 +5,11 @@ import Whitefoot.OwnProofs.RowLastBinding
 /-!
 # The trace after a write is the history an act asks (part L8)
 
-`ActTaken` asks of the history after a change of the store which references it
-counts as valid (`historyAfter`). `historyAfter_write` and
-`historyAfter_consume` prove that the trace with that write's events is such a
-history, where the setting reads the trace (`ReadsTrace`) and the references
+`ActTaken` asks of the history after a change of the store, and after a root
+leaves scope, which references it counts as valid (`historyAfter`,
+`historyLeft`). `historyAfter_write`, `historyAfter_consume` and
+`historyLeft_of_trace` prove that the trace with the events of that change is
+such a history, where the setting reads the trace (`ReadsTrace`) and the references
 the state's roots hold are the last the trace bound there (`BoundLast`).
 -/
 
@@ -46,7 +47,8 @@ theorem valid_before (same : lastBind (t.push e) r = lastBind t r) (valid : refV
 not end. -/
 theorem valid_after_change {held : Held} {ev : InvEv Place Root}
     (last : refValid t r = true → ∃ i, lastBind t r = some (i, held.targets.getD [], held.support))
-    (kind : invEvOf (fun _ => none) e = some ev) (quiet : Unbinding e) (inside : ∀ rs, ev ≠ .scopeEnd rs) :
+    (kind : invEvOf (fun _ => none) e = some ev) (quiet : Unbinding e)
+    (stays : (match ev with | .scopeEnd rs => rs.contains r | _ => false) = false) :
     refValid (t.push e) r = (refValid t r && !held.endedBy ev) := by
   have same : lastBind (t.push e) r = lastBind t r := last_unbinding quiet
   rw [Bool.eq_iff_iff, Bool.and_eq_true, Bool.not_eq_true']
@@ -64,9 +66,7 @@ theorem valid_after_change {held : Held} {ev : InvEv Place Root}
     rw [kind] at h
     cases h
     refine ⟨spared.1, spared.2, ?_⟩
-    cases ev with
-    | scopeEnd rs => exact (inside rs rfl).elim
-    | _ => rfl
+    cases ev <;> exact stays
 
 /-- A reference put into one root leaves those of the others as they were. -/
 theorem valid_after_bind {q : Root} {ts : List Place} {b : RefSupport} (kind : e.kind = .refBind q ts b)
@@ -98,7 +98,8 @@ theorem historyAfter_of_trace {hist : Array Event → σ.History} (reads : Reads
     (here : ∀ held, h = some held → held.targets.isNone = false → p.path = [] →
       (∃ act x, p.root = .binding act x) ∧ refValid t' p.root = true) :
     historyAfter st a a' p h ev = true := by
-  simp only [historyAfter, Bool.and_eq_true, List.all_eq_true, Option.all_eq_true, Bool.or_eq_true, beq_iff_eq]
+  simp only [historyAfter, validAfter, Bool.and_eq_true, List.all_eq_true, Option.all_eq_true, Bool.or_eq_true,
+    beq_iff_eq]
   refine ⟨fun r hr q hq => ?_, ?_⟩
   · by_cases same : q = p
     · exact .inl same
@@ -133,7 +134,6 @@ theorem historyAfter_write {hist : Array Event → σ.History} (reads : ReadsTra
   have kind : invEvOf (fun _ => none) (⟨s, .access c, o, false⟩ : Event) = some (.write p) := by
     simp [invEvOf, write, place]
   have quiet : Unbinding (⟨s, .access c, o, false⟩ : Event) := fun _ _ _ h => nomatch h
-  have inside : ∀ rs, (InvEv.write p : InvEv Place Root) ≠ .scopeEnd rs := fun _ h => nomatch h
   refine historyAfter_of_trace reads before tied after ?_ ?_
   · intro q held act x ne whole _ last
     unfold RowEvent.ofWrite
@@ -147,9 +147,9 @@ theorem historyAfter_write {hist : Array Event → σ.History} (reads : ReadsTra
         simp_all
       simp only [List.map_cons, List.map_nil, RowEvent.toEvKind, Creation.append_cons, Creation.append_nil]
       rw [valid_after_bind rfl apart]
-      exact valid_after_change last kind quiet inside
+      exact valid_after_change last kind quiet rfl
     · simp only [List.map_cons, List.map_nil, RowEvent.toEvKind, Creation.append_cons, Creation.append_nil]
-      exact valid_after_change last kind quiet inside
+      exact valid_after_change last kind quiet rfl
   · intro held is refers whole
     cases is
     refine ⟨root refers whole, ?_⟩
@@ -171,7 +171,33 @@ theorem historyAfter_consume {hist : Array Event → σ.History} (reads : ReadsT
   refine historyAfter_of_trace reads before tied after ?_ fun _ h => nomatch h
   intro q held act x _ _ _ last
   rw [Creation.append_cons, Creation.append_nil]
-  exact valid_after_change last kind (fun _ _ _ h => nomatch h) fun _ h => nomatch h
+  exact valid_after_change last kind (fun _ _ _ h => nomatch h) rfl
+
+/-- The trace after the end of the scope of the binding `root` stands for. -/
+theorem historyLeft_of_trace {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) {st : State σ}
+    {a a' : ArrivalAt σ} {t : History} (before : a.history = hist t) (tied : BoundLast st a t) {root : String}
+    {act : ActId} {x : String} (place : a.place root = some ⟨.binding act x, []⟩)
+    (apart : ∀ r ∈ st.roots, r.1 ≠ root → ∀ q, a.place r.1 = some q → q.path = [] → q.root ≠ .binding act x)
+    (s o : StrandId) (after : a'.history = hist (t.push ⟨s, .scopeEnd [.binding act x], o, false⟩)) :
+    historyLeft st a a' root = true := by
+  simp only [historyLeft, validAfter, List.all_eq_true, Option.all_eq_true, Bool.or_eq_true, beq_iff_eq]
+  intro r hr q hq
+  by_cases same : r.1 = root
+  · exact .inl same
+  refine .inr fun held there => ?_
+  cases owned : held.targets.isNone with
+  | true => exact .inl rfl
+  | false =>
+    obtain ⟨whole, ⟨act', y, at_⟩, last⟩ := tied r hr q hq held there owned
+    have other := apart r hr same q hq whole
+    refine .inr ?_
+    have kind : invEvOf (fun _ => none) (⟨s, .scopeEnd [.binding act x], o, false⟩ : Event) =
+        some (.scopeEnd (a.leaving root)) := by
+      simp [invEvOf, ArrivalAt.leaving, place]
+    have now := valid_after_change last kind (fun _ _ _ h => nomatch h)
+      (by simp [ArrivalAt.leaving, place]; first | exact other | exact fun e => other e.symm)
+    rw [at_] at now ⊢
+    rw [before, after, (reads t act' y).1, (reads _ act' y).1, now]
 
 end DescribeProof
 end Kernel

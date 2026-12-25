@@ -1203,9 +1203,14 @@ theorem actOutput_same {st : State σ} {act : Act σ} (v : SValuation) : ActOutp
 /-! ## A root's leaving scope and a selection's arm -/
 
 theorem leave_covers {st : State σ} {a a' : ArrivalAt σ} {v : SValuation} {root : String}
-    (hc : CoversUnder σ st a v) (hact : ActTaken σ st v a a' (.leave root)) :
+    (hw : st.WellFormed = true) (hcov : CoversUnder σ st a v) (hact : ActTaken σ st v a a' (.leave root)) :
     ∃ w, CoversUnder σ (st.perform (.leave root)) a' w ∧ ActOutput st (.leave root) v w := by
-  obtain ⟨rfl, _⟩ := hact
+  obtain ⟨same, _⟩ := hact
+  have hc : CoversUnder σ st a' v := by
+    obtain ⟨ht, hp, hch, hr, hf⟩ := hcov
+    rw [same]
+    exact ⟨ht, hp, hch, hr, factsHold_of_agreement hw (fun _ _ => rfl) (fun _ _ h => h) (fun _ _ _ _ => rfl)
+      (fun _ _ _ _ => rfl) hf⟩
   refine ⟨v, ?_, actOutput_same v⟩
   obtain ⟨ht, hp, hch, hr, hf⟩ := hc
   have hev : evalAll σ v (st.leave root) = evalAll σ v st := evalAll_of_nodes v rfl
@@ -2124,7 +2129,7 @@ theorem edgeActsCovered_of (hx : TransfersExtend) (hvf : ValuesForCovered) : Edg
   · exact arm_covers hc hact
   · exact binder_covers hvf laws hw hform hc hact
   · exact atomic_covers hx laws hw hform hc hact
-  · exact leave_covers hc hact
+  · exact leave_covers hw hc hact
 
 end StateProof
 

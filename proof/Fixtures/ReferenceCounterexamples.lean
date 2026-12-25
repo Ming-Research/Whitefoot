@@ -99,6 +99,7 @@ def recorded : Act traced → History → History
   | .declare _ "r" _ _, t => (t.push (wrote (pl "r"))).push bound
   | .declare _ root _ _, t => t.push (wrote (pl root))
   | .write root path _ _, t => t.push (wrote (if path.isEmpty then pl root else slot 1))
+  | .leave root, t => t.push ⟨[], .scopeEnd [rootOf root], [], false⟩
   | _, t => t
 
 /-- The acts taken with the histories `history` gives. -/
@@ -108,7 +109,7 @@ def tracedAt (history : Act traced → History → History) (acts : List (Act tr
 
 /-- The recorded histories, with another after each write. -/
 def writing (other : History → History) : Act traced → History → History
-  | .write .., t => other t
+  | .write .., t | .leave _, t => other t
   | act, t => recorded act t
 
 /-- Another binding, written whole after `r` is bound. -/
@@ -129,6 +130,13 @@ def sibling : List (Act traced) := [.declare "ys" "ys" "i1" "ys0", .write "ys" [
 -- A history that ends the reference there is refused.
 #guard tracedAt (writing fun _ => #[]) (forming traced id ++ sibling) == none
 #guard tracedAt (writing fun t => t.push (wrote (pl "xs"))) (forming traced id ++ sibling) == none
+
+-- The end of the referent's scope ends the reference, that of another
+-- binding does not, and no history may say otherwise.
+#guard (tracedAt recorded (forming traced id ++ [.leave "xs"])).map (·.valid) == some false
+#guard (tracedAt recorded (forming traced id ++ sibling ++ [.leave "ys"])).map (·.valid) == some true
+#guard tracedAt (writing id) (forming traced id ++ [.leave "xs"]) == none
+#guard tracedAt (writing fun _ => #[]) (forming traced id ++ sibling ++ [.leave "ys"]) == none
 
 /-! ## Part of the way along an edge -/
 

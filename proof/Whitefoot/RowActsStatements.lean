@@ -246,7 +246,9 @@ def FollowsAfter (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prio
 
 - `takes`: where the row, after the records `acc`, writes or consumes at the
   place `p` the act names (`RowWrites`), and the act leaves `h` there, the act
-  is taken into the store with that change. So the write is attributed to the
+  is taken into the store with that change and every root's place as before it,
+  the one a declaration makes among them, so the bindings after it are still
+  where the row writes them. So the write is attributed to the
   function's row, and is apart from what another root reads (`PlaceApart`); a
   binding's place is fresh (`FreshPlacement`), whichever row makes it; and
   what the store then holds is typed (`StoreTyped`).
@@ -260,7 +262,7 @@ structure WritesTake (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine S
       (act.writes = true →
         RowWrites strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p) →
       a.store.put p h = some store →
-      ∃ a1 out, ActsTaken (R.setting src) st [act] a a1 held out ∧ a1.store = store
+      ∃ a1 out, ActsTaken (R.setting src) st [act] a a1 held out ∧ a1.store = store ∧ a1.place = a.place
   follows : ∀ s f, Ready m s f → ∀ act, act.changesStore = true → FollowsAfter R src m prior s f act
 
 def WritesTakeActs : Prop :=

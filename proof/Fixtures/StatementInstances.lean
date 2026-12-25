@@ -96,7 +96,7 @@ variable [DecidableEq σ.Ty]
 /-- The arrival after an act, where `ActTaken` holds of it. An atomic entry
 places its state where `later` does and leaves the store as it is, so the
 arrival before it is one of the machine that enters. `history` gives the
-history after an act that changes the store. There is no case for the
+history after an act that changes the store or takes a root out of scope. There is no case for the
 acts no program here makes. -/
 def takeAct (history : Act σ → σ.History → σ.History) (later : SValuation) (st : State σ) (v : SValuation)
     (a : ArrivalAt σ) : Act σ → Option (ArrivalAt σ)
@@ -182,7 +182,9 @@ def takeAct (history : Act σ → σ.History → σ.History) (later : SValuation
   | .row n r xs t => if newNodesB st v (.row n r xs t) then some a else none
   | .construct n k fs t => if newNodesB st v (.construct n k fs t) then some a else none
   | .own n t => if newNodesB st v (.own n t) then some a else none
-  | .leave r => if newNodesB st v (.leave r) then some a else none
+  | .leave r =>
+    if newNodesB st v (.leave r) && historyLeft st a { a with history := history (.leave r) a.history } r
+    then some { a with history := history (.leave r) a.history } else none
 
 theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Act σ → σ.History → σ.History}
     {later : SValuation} {st : State σ} {v : SValuation}
@@ -302,7 +304,15 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Act �
       · exact historyKept_same rfl
     · cases h
   | constant | formRange | slice | arm | measureAt | measureThrough | lengthOf => simp [takeAct] at h
-  | lit | row | construct | own | leave =>
+  | leave root =>
+    simp only [takeAct] at h
+    split at h
+    · rename_i e
+      cases h
+      simp only [Bool.and_eq_true] at e
+      exact ⟨rfl, newNodesB_sound e.1, e.2⟩
+    · cases h
+  | lit | row | construct | own =>
     simp only [takeAct] at h
     split at h
     · rename_i e

@@ -91,8 +91,9 @@ theorem step_run {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads
 theorem way_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads : ReadsThere R src m prior)
     (joins : JoinsTake R src m prior) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {p r : SPt} {a last : ArrivalAt (R.setting src)}
-    {before to_ : SValuation → Prop} {t : Array Event} (moment : R.Moment src m prior s f t)
-    (way : R.WayIn src f.act t p a before r last to_) :
+    {before to_ : SValuation → Prop} {t : Array Event} {ends : List Root}
+    (moment : R.Moment src m prior s f t ends)
+    (way : R.WayIn src f.act t ends p a before r last to_) :
     r = SPt.of f.point → R.Traced src s f.act (m :: prior) p a before →
       Settles (R.symbolic src) (R.derives src) r to_ last (R.reading src m prior s f) →
       R.Traced src s f.act (m :: prior) r last to_ := by
@@ -101,7 +102,7 @@ theorem way_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)} (rea
   | cons p q r a b last before here to_ step valid rest ih =>
     intro point traced settles
     subst point
-    have run := step_run reads joins ready arrives step ⟨traced, t, moment, valid, last, to_, rest, settles⟩
+    have run := step_run reads joins ready arrives step ⟨traced, t, ends, moment, valid, last, to_, rest, settles⟩
     exact ih rfl (.along _ p q a b before here traced step run) settles
 
 /-- An arrival reached from a run at a point is a run's, whose versions
@@ -111,7 +112,7 @@ theorem reached_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)} 
     (arrives : Reader.Arrives (m :: prior) s f) {start : SPt} (h : R.ReachedFrom src m prior s f start) :
     ∃ inputs, R.Traced src s f.act (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
       VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs := by
-  obtain ⟨a0, from0, last, to_, traced, ⟨t, moment, way⟩, settles, follow⟩ := h
+  obtain ⟨a0, from0, last, to_, traced, ⟨t, ends, moment, way⟩, settles, follow⟩ := h
   have took := joins.took s f ready arrives start a0 from0 last to_ traced (way.mono fun _ _ _ => trivial) settles
   exact ⟨to_, .settles m prior f last to_ (way_traced reads joins ready arrives moment way rfl traced settles) ready rfl
     settles took, follow⟩
