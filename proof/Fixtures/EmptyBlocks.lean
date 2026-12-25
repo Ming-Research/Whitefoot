@@ -9,11 +9,11 @@ import Whitefoot.Forms
 Each program has a block of a conditional or a `match` that runs no
 statement, in the places such a block can stand; an `else` holds an
 invariant statement there, since an empty one is refused [GRAM-6]. Such a
-block has a point of its own (`emptyBlockPhase`), its normal exit [FN-11],
-so a join after it has an input from it as from a block with a statement. The
-code of each program is ordered, goes on from every point a run may reach,
-and gives no join two inputs from one point. A run of each satisfies STATE-1
-at every machine, read with the input each join took.
+block has a point of its own (`leavePhase`), its normal exit [FN-11], so a
+join after it has an input from it as from a block with a statement. The code
+of each program is ordered, goes on from every point a run may reach, and
+gives no join two inputs from one point. A run of each satisfies STATE-1 at
+every machine, read with the input each join took.
 -/
 
 namespace EmptyBlocks
@@ -113,8 +113,8 @@ def inputs (text : String) : List (List (SPos × Nat)) :=
     c.joins.map fun j => (c.preds j.1).map fun p => (p.pos, p.phase)
 
 -- Each block of the conditional gives the join one input.
-#guard inputs (main_ ["  if a == 1_u64 {", "  }"]) == [[([1], emptyBlockPhase 0), ([1], 0)]] ||
-  inputs (main_ ["  if a == 1_u64 {", "  }"]) == [[([1], 0), ([1], emptyBlockPhase 0)]]
+#guard inputs (main_ ["  if a == 1_u64 {", "  }"]) == [[([1], leavePhase 0), ([1], 0)]] ||
+  inputs (main_ ["  if a == 1_u64 {", "  }"]) == [[([1], 0), ([1], leavePhase 0)]]
 
 -- A code with one edge into a join a second time is reported.
 #guard (treeOf (main_ ["  if a == 1_u64 {", "  }"])).any fun tree =>

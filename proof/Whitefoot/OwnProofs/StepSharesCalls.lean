@@ -72,10 +72,10 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
     rw [last] at eq
     rw [Option.some.inj eq] at calls
     simp [Ev.callee] at calls
-  let row : RowContext C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
+  let row : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' ordinary
   have outside : StackOrder.ArgumentsOutside A args := by
     rw [actEq]
-    exact StackOrder.arguments row.toRowRun
+    exact StackOrder.arguments row.toRowWhole
   obtain ⟨k, fa, cb, next, edge, enter, body, quiet, nodup, plain, whole, refs⟩ := rowCallArguments row rfl
   have next : R.nodeOf resume = some (fn, k) := next
   have edge : k ∈ node.succ ∨ node.back = some k := edge

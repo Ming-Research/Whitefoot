@@ -1045,18 +1045,19 @@ def returned {σ : StateSetting} (c : Case σ) (st : Kernel.Strand WPt) (f : Ker
   let entry := List.lookup f.act w.entries
   let w := { w with entries := w.entries.filter (·.1 != f.act) }
   match execRow st.reach (directRow c.code f.point.1 f.act) store [] with
-  | .ok atExit _ (.ret [h]) =>
+  | .ok atExit _ (.ret hs) =>
     let result : List (RootEntry Fixture.fragmentSetting) :=
-      match (c.fns.find? (·.fn.name == fn)).map (·.results) with
-      | some [(x, ty)] => [{ name := x, root := .binding f.act "%exit", held := .owned h, ty }]
-      | _ => []
+      match hs, (c.fns.find? (·.fn.name == fn)).map (·.results) with
+      | [h], some [(x, ty)] => [{ name := x, root := .binding f.act "%exit", held := .owned h, ty }]
+      | _, _ => []
     judgeAll c w fn .postcondition [] f.act (entry.getD atExit) atExit result
   | _ => w
 
-/-- The value a returning frame's row returns, where it returns one. -/
+/-- What a returning frame's row returns, as the state holds a call's results:
+one value, or a list's values as the fields of one (`packResults`). -/
 def returnValue {σ : StateSetting} (c : Case σ) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store : Store) : Option Held :=
   match execRow st.reach (directRow c.code f.point.1 f.act) store [] with
-  | .ok _ _ (.ret [h]) => some (.owned h)
+  | .ok _ _ (.ret hs) => some (.owned (packResults hs))
   | _ => none
 
 /-- The state monitor's record after an arrival. -/
@@ -1356,7 +1357,7 @@ def matchLoopProbe (first : String) : String :=
     "    }", "    if k == 1_u64 {", "      break;", "    }", "  }"]
 
 /-- A `match` whose arms are empty blocks. Each arm has a point of its own
-(`emptyBlockPhase`), from which the run goes on past the statement. -/
+(`leavePhase`), from which the run goes on past the statement. -/
 def matchEmptyProbe (first : String) : String :=
   matchProbeMain [s!"  let m = {first};", "  match m {", "    0_u64 => {", "    }", "    else => {", "    }", "  }"]
 
@@ -1462,7 +1463,7 @@ def repeatedEdgeProblems : List String :=
     let src := readSource tree
     let sym := Fixture.srcCode src (Fixture.fnInfos tree src)
     let arm : SourcePt × SourcePt :=
-      ({ fn := "main", pos := [1] }, { fn := "main", pos := [1], phase := emptyBlockPhase 0 })
+      ({ fn := "main", pos := [1] }, { fn := "main", pos := [1], phase := leavePhase 0 })
     let twice := { sym with arrivals := sym.arrivals.map fun (key, xs) =>
       (key, if key == arm then xs ++ xs.map ({ · with choice := some 2 }) else xs) }
     let judge := fun (s : SrcCode _) =>

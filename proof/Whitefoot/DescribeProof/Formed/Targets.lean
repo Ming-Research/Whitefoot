@@ -3,59 +3,64 @@ import Whitefoot.DescribeProof.Formed.Arrivals
 /-!
 # Which way a walk goes
 
-Entering a block of a statement arrives inside that block or at the point the
-block has at the statement's own position (`Onto`), and going on past a
-statement arrives at no point inside it nor at one of its own later phases
-(`Past`). So the ways out of one statement arrive at different points.
+An edge of a test arrives inside its own block, at its own phase of the
+statement, or, on the one edge the statement has no block for, past the
+statement (`Onto`). Going on past a statement arrives at no point inside it
+nor at one of its own later phases (`Past`). So the ways out of one statement
+arrive at different points.
 -/
 
 namespace Kernel.DescribeProof.Formed
-
-/-- The point `(pos, phase)` is where control stands on entering block `k` of
-the statement at `q`: at a statement of the block, or at the statement's own
-position in the phase that stands for the block's end. -/
-def Onto (q : SPos) (k : Nat) (pos : SPos) (phase : Nat) : Prop :=
-  (∃ j, pos = q ++ [k] ++ [j]) ∨
-    (pos = q ∧ (phase = emptyBlockPhase k ∨ k = 0 ∧ (phase = 1 ∨ phase = 3 ∨ phase = 7)))
 
 /-- The point `(pos, phase)` is not inside the statement at `q`, and at `q`
 itself only where the statement starts again. -/
 def Past (q : SPos) (pos : SPos) (phase : Nat) : Prop :=
   pos.length ≤ q.length ∧ (pos = q → phase = 0 ∨ phase = 5)
 
-/-- Where the second way of a two-way test goes: its other block, or past the
-statement. -/
-def Other (q : SPos) (pos : SPos) (phase : Nat) : Prop :=
-  Onto q 1 pos phase ∨ Past q pos phase
+/-- The point `(pos, phase)` is one that edge `k` of the test at `q`, a
+statement with `n` blocks, may arrive at. -/
+def Onto (q : SPos) (n k : Nat) (pos : SPos) (phase : Nat) : Prop :=
+  inBlock (q ++ [k]) pos = true ∨ (pos = q ∧ phase = leavePhase k) ∨ (k = n ∧ Past q pos phase)
 
 /-- The point `(pos, phase)` is a later phase of the statement at `q`. -/
 def Later (q : SPos) (pos : SPos) (phase : Nat) : Prop :=
   pos = q ∧ phase ≠ 0 ∧ phase ≠ 5
 
-theorem onto_same {q pos : SPos} {k k' phase : Nat} (h : Onto q k pos phase) (h' : Onto q k' pos phase) :
-    k = k' := by
-  have long : ∀ (n j : Nat), q ≠ q ++ [n] ++ [j] := fun n j e => by
-    have := congrArg List.length e
-    simp only [List.length_append, List.length_singleton] at this
-    omega
-  rcases h with ⟨j, rfl⟩ | ⟨rfl, h⟩
-  · rcases h' with ⟨j', e⟩ | ⟨e, _⟩
-    · simp only [List.append_assoc, List.cons_append, List.nil_append] at e
-      exact (List.cons.inj (List.append_cancel_left e)).1
-    · exact absurd e.symm (long k j)
-  · rcases h' with ⟨j', e⟩ | ⟨_, h'⟩
-    · exact absurd e (long k' j')
-    · simp only [emptyBlockPhase] at h h'
-      omega
+theorem inside_block {q pos : SPos} {k : Nat} (h : inBlock (q ++ [k]) pos = true) :
+    q.length + 1 < pos.length ∧ pos.take (q.length + 1) = q ++ [k] := by
+  unfold inBlock at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, List.length_append, List.length_singleton] at h
+  exact h
 
-theorem onto_past {q pos : SPos} {k phase : Nat} (h : Onto q k pos phase) (h' : Past q pos phase) : False := by
-  obtain ⟨le, at'⟩ := h'
-  rcases h with ⟨j, rfl⟩ | ⟨e, h⟩
-  · simp only [List.length_append, List.length_singleton] at le
-    omega
-  · have := at' e
-    simp only [emptyBlockPhase] at h
-    omega
+/-- Different edges of a test arrive at different points. -/
+theorem onto_same {q pos : SPos} {n k k' phase : Nat} (h : Onto q n k pos phase) (h' : Onto q n k' pos phase) :
+    k = k' := by
+  rcases h with h | ⟨at1, h⟩ | ⟨h, past⟩
+  · obtain ⟨long, cut⟩ := inside_block h
+    rcases h' with h' | ⟨at2, _⟩ | ⟨_, past'⟩
+    · have same := cut.symm.trans (inside_block h').2
+      exact (List.cons.inj (List.append_cancel_left same)).1
+    · rw [at2] at long
+      omega
+    · have := past'.1
+      omega
+  · rcases h' with h' | ⟨_, h'⟩ | ⟨_, past'⟩
+    · have long := (inside_block h').1
+      rw [at1] at long
+      omega
+    · unfold leavePhase at h h'
+      omega
+    · have := past'.2 at1
+      unfold leavePhase at h
+      omega
+  · rcases h' with h' | ⟨at2, h'⟩ | ⟨h', _⟩
+    · have long := (inside_block h').1
+      have := past.1
+      omega
+    · have := past.2 at2
+      unfold leavePhase at h'
+      omega
+    · exact h.trans h'.symm
 
 theorem past_later {q pos : SPos} {phase : Nat} (h : Past q pos phase) (h' : Later q pos phase) : False := by
   rcases h.2 h'.1 with e | e
@@ -75,9 +80,6 @@ theorem resume_step {body : List Tree} {fuel : Nat} {here : Bool} {b : SPos} {i 
           (prodAt body b.dropLast = some "for_stmt" ∧ a.1 = (b.dropLast, 3)) ∨
           (prodAt body b.dropLast = some "atomic_stmt" ∧ a.1 = (b.dropLast, 7)) ∨
           ((prodAt body b.dropLast = some "if_stmt" ∨ prodAt body b.dropLast = some "match_stmt") ∧
-            a.1 = (b.dropLast, emptyBlockPhase k)) ∨
-          ((prodAt body b.dropLast = some "if_stmt" ∨ prodAt body b.dropLast = some "match_stmt") ∧
-            firstRunnable ss 0 ≠ none ∧
             ∃ r, resumeCore body fuel true b.dropLast.dropLast (b.dropLast.getLast?.getD 0 + 1) = some r ∧
               r.1 = a.1))) := by
   have joined : ∀ (k : Option Nat) (hd : List Passed) (r : Option Arrival),
@@ -141,36 +143,9 @@ theorem resume_step {body : List Tree} {fuel : Nat} {here : Bool} {b : SPos} {i 
               first
               | exact .inl prod
               | exact .inr prod
-            split at h
-            · cases h
-              exact .inr (.inr (.inr (.inr (.inl ⟨two, rfl⟩))))
-            · rename_i some0
-              obtain ⟨⟨t, more⟩, inner, eq⟩ := Option.map_eq_some_iff.1 h
-              subst eq
-              exact .inr (.inr (.inr (.inr (.inr ⟨two, fun e => by rw [e] at some0; simp at some0,
-                (t, more), inner, rfl⟩))))
-
-/-- Entering block `k` arrives there. -/
-theorem enter_onto {body : List Tree} {q : SPos} {k : Nat} {a : Arrival} (h : enterWith body q k = some a) :
-    Onto q k a.1.1 a.1.2 := by
-  have h : resumeCore body ((q.length * 2 + 7) + 1) true (q ++ [k]) 0 = some a := h
-  cases block : blockAt body (q ++ [k]) with
-  | none =>
-    rw [resumeCore] at h
-    simp [block] at h
-  | some ss =>
-    rcases resume_step block h with ⟨j, p, _⟩ | ⟨key, _, same, rest⟩
-    · exact .inl ⟨j, p⟩
-    · have key : firstRunnable ss 0 = none := key
-      rw [List.dropLast_concat] at same rest
-      cases List.append_cancel_left same
-      rcases rest with ⟨prod, at'⟩ | ⟨_, some0, _⟩ | ⟨prod, at'⟩ | ⟨prod, at'⟩ | ⟨_, at'⟩ | ⟨_, some0, _⟩
-      · exact .inr ⟨by rw [at'], .inr ⟨single_block block prod (.inl rfl), .inl (by rw [at'])⟩⟩
-      · exact absurd key some0
-      · exact .inr ⟨by rw [at'], .inr ⟨single_block block prod (.inr (.inl rfl)), .inr (.inl (by rw [at']))⟩⟩
-      · exact .inr ⟨by rw [at'], .inr ⟨single_block block prod (.inr (.inr rfl)), .inr (.inr (by rw [at']))⟩⟩
-      · exact .inr ⟨by rw [at'], .inl (by rw [at'])⟩
-      · exact absurd key some0
+            obtain ⟨⟨t, more⟩, inner, eq⟩ := Option.map_eq_some_iff.1 h
+            subst eq
+            exact .inr (.inr (.inr (.inr ⟨two, (t, more), inner, rfl⟩)))
 
 /-- A walk resumed in a block arrives at one of its statements or further
 out. -/
@@ -197,10 +172,9 @@ theorem resume_short (body : List Tree) : ∀ (fuel : Nat) (here : Bool) (b : SP
           have at1 : a.1.1 = b.dropLast := by rw [at']
           rw [at1]
           exact ⟨by omega, fun e => by omega⟩
-        rcases rest with ⟨_, at'⟩ | ⟨_, _, r, inner, eq⟩ | ⟨_, at'⟩ | ⟨_, at'⟩ | ⟨_, at'⟩ | ⟨_, _, r, inner, eq⟩
+        rcases rest with ⟨_, at'⟩ | ⟨_, _, r, inner, eq⟩ | ⟨_, at'⟩ | ⟨_, at'⟩ | ⟨_, r, inner, eq⟩
         · exact out _ at'
         · rw [← eq]; exact ih _ _ _ _ inner
-        · exact out _ at'
         · exact out _ at'
         · exact out _ at'
         · have short := (ih _ _ _ _ inner).1
@@ -232,12 +206,11 @@ theorem resume_inside {body : List Tree} {c : SPos} (atomic : prodAt body c = so
       · by_cases own : c ++ [0] = b
         · have q : b.dropLast = c := by rw [← own, List.dropLast_concat]
           rw [q, atomic] at rest
-          rcases rest with ⟨prod, _⟩ | ⟨prod, _⟩ | ⟨prod, _⟩ | ⟨_, at'⟩ | ⟨prod, _⟩ | ⟨prod, _⟩
+          rcases rest with ⟨prod, _⟩ | ⟨prod, _⟩ | ⟨prod, _⟩ | ⟨_, at'⟩ | ⟨prod, _⟩
           · simp at prod
           · simp at prod
           · simp at prod
           · exact .inr at'
-          · simp at prod
           · simp at prod
         · have longer : (c ++ [0]).length + 2 ≤ b.length := by
             have ne : (c ++ [0]).length ≠ b.length := fun e => own (under.eq_of_length e)
@@ -252,11 +225,9 @@ theorem resume_inside {body : List Tree} {c : SPos} (atomic : prodAt body c = so
             have at1 : a.1.1 = b.dropLast := by rw [at']
             rw [at1]
             exact .inl ⟨up, by rw [List.length_dropLast]; omega⟩
-          rcases rest with ⟨_, at'⟩ | ⟨_, _, r, inner, eq⟩ | ⟨_, at'⟩ | ⟨_, at'⟩ | ⟨_, at'⟩ |
-            ⟨_, _, r, inner, eq⟩
+          rcases rest with ⟨_, at'⟩ | ⟨_, _, r, inner, eq⟩ | ⟨_, at'⟩ | ⟨_, at'⟩ | ⟨_, r, inner, eq⟩
           · exact out _ at'
           · rw [← eq]; exact ih _ _ _ _ even under inner
-          · exact out _ at'
           · exact out _ at'
           · exact out _ at'
           · rw [← eq]
@@ -297,6 +268,21 @@ theorem under_block : ∀ (c : SPos) (body : List Tree) (k : Nat) (rest : SPos) 
         obtain ⟨r, e⟩ := under_block c ss k rest s odd' h
         exact ⟨r, by simp [b, e]⟩
 
+theorem atomic_block {body : List Tree} {q : SPos} {k : Nat} {ss : List Tree}
+    (block : blockAt body (q ++ [k]) = some ss) (atomic : prodAt body q = some "atomic_stmt") : k = 0 := by
+  rw [blockAt_snoc] at block
+  unfold prodAt at atomic
+  cases eq : stmtAt body q with
+  | none => simp [eq] at atomic
+  | some s =>
+    simp only [eq, Option.map_some, Option.some.injEq] at atomic
+    simp only [eq, Option.bind_some] at block
+    have value : valueForm? s.stmt = none := by simp [valueForm?, atomic]
+    simp only [blocksOf, value, formBlocks, atomic] at block
+    cases k with
+    | zero => rfl
+    | succ k => simp at block
+
 /-- The atomic statement around a statement holds it in its one block. -/
 theorem around_under {body : List Tree} {pos c : SPos} {s : Tree} (at' : stmtAt body pos = some s)
     (h : atomicAround body pos = some c) : prodAt body c = some "atomic_stmt" ∧ (c ++ [0]) <+: pos := by
@@ -317,7 +303,7 @@ theorem around_under {body : List Tree} {pos c : SPos} {s : Tree} (at' : stmtAt 
     rw [← cut, ← List.drop_eq_getElem_cons hn.1, List.take_append_drop]
   obtain ⟨ss, block⟩ := under_block c body (pos[n]'hn.1) (pos.drop (n + 1)) s (by rw [len]; exact odd)
     (by rw [split]; exact at')
-  have k0 : pos[n]'hn.1 = 0 := single_block block prod (.inr (.inr rfl))
+  have k0 : pos[n]'hn.1 = 0 := atomic_block block prod
   rw [k0] at split
   exact ⟨prod, pos.drop (n + 1), by rw [List.append_assoc]; exact split⟩
 
@@ -368,5 +354,70 @@ theorem next_past {body : List Tree} {pos : SPos} {a : Arrival} {s : Tree} (at' 
   obtain ⟨short, own⟩ := resume_short body _ _ _ _ a h
   rw [List.length_dropLast] at short own
   exact ⟨by omega, fun e => own (by rw [e]; omega)⟩
+
+/-- A statement's own position leaves no atomic statement's block. -/
+theorem stays_here {body : List Tree} {pos : SPos} {phase p : Nat} {passed : List Passed} {s : Tree}
+    (at' : stmtAt body pos = some s) :
+    throughCompletion body pos phase ((pos, p), passed) = ((pos, p), passed) := by
+  have no : leavesAtomic body pos pos p = false := by
+    unfold leavesAtomic
+    cases around : atomicAround body pos with
+    | none => rfl
+    | some c =>
+      obtain ⟨prod, under⟩ := around_under at' around
+      have odd := stmtAt_length pos body s at'
+      have oddc : c.length % 2 = 1 := by
+        unfold prodAt at prod
+        cases eq : stmtAt body c with
+        | none => simp [eq] at prod
+        | some t => exact stmtAt_length c body t eq
+      have le := under.length_le
+      rw [List.length_append, List.length_singleton] at le
+      have lt : (c ++ [0]).length < pos.length := by
+        rw [List.length_append, List.length_singleton]
+        omega
+      have inside : inBlock (c ++ [0]) pos = true := by
+        unfold inBlock
+        rw [Bool.and_eq_true]
+        exact ⟨decide_eq_true lt, beq_iff_eq.2 (List.prefix_iff_eq_take.1 under).symm⟩
+      show (!inBlock (c ++ [0]) pos && !(pos == c && p == 7)) = false
+      rw [inside]
+      rfl
+  unfold throughCompletion
+  simp [no]
+
+/-- Where the row that makes a test goes on its edge `k`. -/
+theorem target_onto {f : SourceFn} {pos : SPos} {phase k : Nat} {established : List String} {s s1 : Tree}
+    {a : Arrival} (at' : stmtAt f.body pos = some s1)
+    (h : testTarget posInfo f pos phase established s k
+      (testEdge f.body pos s (followingWith f.body pos) k) = some a) :
+    Onto pos (blocksOf s).length k (throughCompletion f.body pos phase a).1.1
+      (throughCompletion f.body pos phase a).1.2 := by
+  unfold testTarget at h
+  obtain ⟨t, found, eq⟩ := Option.map_eq_some_iff.1 h
+  have stay : throughCompletion f.body pos phase t = t := by
+    refine stays at' ?_
+    unfold testEdge at found
+    split at found
+    · exact .inr ⟨k, found⟩
+    · exact .inl found
+  dsimp only at eq
+  rw [stay] at eq
+  split at eq
+  · rename_i direct
+    subst eq
+    rw [stay]
+    have apart := (Bool.and_eq_true_iff.1 direct).2
+    unfold arrivesApart at apart
+    rcases Bool.or_eq_true_iff.1 apart with inside | last
+    · exact .inl inside
+    · have last : k = (blocksOf s).length := beq_iff_eq.1 last
+      refine .inr (.inr ⟨last, ?_⟩)
+      unfold testEdge at found
+      rw [last, if_neg (Nat.lt_irrefl _)] at found
+      exact next_past at' found
+  · subst eq
+    rw [stays_here at']
+    exact .inr (.inl ⟨rfl, rfl⟩)
 
 end Kernel.DescribeProof.Formed
