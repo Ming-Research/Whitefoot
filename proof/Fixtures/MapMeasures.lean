@@ -278,14 +278,23 @@ a storage of segments for a proper prefix of `t`. -/
 def segmentsAbove (w t : List (StepR T)) : Bool :=
   mayProperPrefix segCells (fun _ => false) (.path (at_ "w" w)) (.path (at_ "w" t))
 
-/-- Every segment, one segment, a range in it and an element. -/
+/-- Every segment, a range of all their elements, one segment, a range in it,
+an element of it and an element reached through every segment. -/
 def segmentRuns : List (List (StepR T)) :=
-  [[.segAll "Slots<u64>"], [.segment "Slots<u64>" 0], [.segment "Slots<u64>" 0, .range "Range<u64>" 0 1],
-   [.segment "Slots<u64>" 0, .index "Range<u64>" 0]]
+  [[.segAll "Slots<u64>"], [.segAll "Slots<u64>", .range "Range<u64>" 0 1], [.segment "Slots<u64>" 0],
+   [.segment "Slots<u64>" 0, .range "Range<u64>" 0 1], [.segment "Slots<u64>" 0, .index "Range<u64>" 0],
+   [.segAll "Slots<u64>", .index "Range<u64>" 0]]
 
--- Each is above those after it, and none is above itself or one before it.
+-- A run of all elements is above a segment, that above a range in it, and each
+-- of these above every element, however the element is reached; nothing is
+-- above itself or the other way round. The compiler keeps a reference to an
+-- element reached through every segment across a write of one segment or of a
+-- range in it; the element may lie in that segment, so REF-2, judged
+-- conservatively, ends it.
 #guard (segmentRuns.map fun w => segmentRuns.map (segmentsAbove w)) ==
-  [[false, true, true, true], [false, false, true, true], [false, false, false, true], [false, false, false, false]]
+  [[false, false, true, true, true, true], [false, false, true, true, true, true],
+   [false, false, false, true, true, true], [false, false, false, false, true, true],
+   List.replicate 6 false, List.replicate 6 false]
 
 /-! ## Written -/
 
