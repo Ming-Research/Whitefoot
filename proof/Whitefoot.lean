@@ -323,6 +323,7 @@ import Whitefoot.ConcurrencyProof.HandleCounts
 import Whitefoot.ConcurrencyProof.HandleCells
 import Whitefoot.ConcurrencyProof.HandleRoom
 import Whitefoot.ConcurrencyProof.RecountSide
+import Whitefoot.ConcurrencyProof.FrameRepeated
 import Whitefoot.ConcurrencyProof.CleanupOrder
 import Whitefoot.ConcurrencyProof.CleanupReached
 import Whitefoot.ConcurrencyProof.CleanupSettle
@@ -339,6 +340,7 @@ import Whitefoot.ConcurrencyProof.CleanupThenStep
 import Whitefoot.ConcurrencyProof.MemberSteps
 import Whitefoot.ConcurrencyProof.DrainedSquare
 import Whitefoot.ConcurrencyProof.DrainedExchange
+import Whitefoot.ConcurrencyProof.EquivalentSteps
 import Whitefoot.ConcurrencyProof.MemberBeside
 import Whitefoot.ConcurrencyProof.MemberCleanup
 import Whitefoot.ConcurrencyProof.MemberObjects
