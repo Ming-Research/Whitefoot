@@ -80,9 +80,11 @@ handle in them. A whole-statement start's result is released so as well. -/
 def params (handles : List (String × String)) : Kernel.RowParams :=
   { Fixture.params with
     callee
-    step := fun src s => match s with
-      | .field "inner" => some 0
-      | s => declaredStep src s
+    -- `Fixture.params` gives a supplied function's result no type, so the one
+    -- field of a box is found by its name, which no program here declares.
+    step := fun src s => match s.kids with
+      | [.leaf _, .leaf f] => if f.text == "inner" then some 0 else Fixture.params.step src s
+      | _ => Fixture.params.step src s
     readOnlyTarget := fun _ _ _ => some false
     release := (releasing handles).release
     resultRelease := fun _ _ => some Owned.handles }
