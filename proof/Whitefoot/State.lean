@@ -453,10 +453,13 @@ def ChangedPlace.partsFrom (σ : StateSetting) (projected : Bool) (o : Owned) (t
   | none, _ => (wildParts σ projected (some o) ty c.path).map (·.1)
 
 /-- The slot sequences of the windows whose measure a changed place's own path
-names from `o`. -/
+names from `o`. A value that stores no such measure is no such window. -/
 def ChangedPlace.roomsFrom (σ : StateSetting) (projected : Bool) (o : Owned) (ty : σ.Ty) (c : ChangedPlace) :
     List Path :=
-  if c.word.isSome then (wildParts σ projected (some o) ty c.path).map fun x => x.1 ++ σ.slotsPath x.2 else []
+  match c.word with
+  | some m => (wildParts σ projected (some o) ty c.path).filterMap fun x =>
+      ((o.at? x.1).bind fun w => σ.measurePath x.2 w m).map fun _ => x.1 ++ σ.slotsPath x.2
+  | none => []
 
 /-- What `f` gives of `o`, or, below an unknown tail, of each value the tail
 may lead to. -/
