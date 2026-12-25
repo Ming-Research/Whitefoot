@@ -1,5 +1,9 @@
 import Whitefoot.StopStatements
 import Whitefoot.OwnProofs.FirstAccess
+import Whitefoot.OwnProofs.GuardReads
+import Whitefoot.OwnProofs.LaterAccesses
+import Whitefoot.OwnProofs.PartBoundaries
+import Whitefoot.OwnProofs.ReleaseStops
 import Whitefoot.OwnProofs.RowPart
 import Whitefoot.OwnProofs.Stops
 
@@ -11,9 +15,12 @@ its node's next (`RowPart.next`), so it is the first access of an event, a
 later one of an ordinary event, or a transfer's. The first is defined given
 what the store holds before the event (`RowPart.first_at_boundary`). The four
 statements of `OwnProofs/RowPart.lean` give the rest, and a guard's reads, so
-together they give `RowStopsExcluded` (`rowStopsExcluded_of`). What the store
-holds (`partBoundariesHold`), the transfer's (`transferAccessesDefined`) and the
-guard's (`guardReadsDefined`) are proved.
+together they give `RowStopsExcluded` (`rowStopsExcluded_of`). All four are
+proved: what the store holds (`partBoundariesHold`), the later accesses
+(`laterAccessesDefined`), a transfer's (`transferAccessesDefined`) and a guard's
+reads (`guardReadsDefined`). So is `rowStopsExcluded`, and with the other
+groups' exclusions it gives `ownershipStepsProgress`: no strand is stuck for a
+reason of chapter 7's.
 -/
 
 namespace Kernel
@@ -24,7 +31,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 /-- Wherever a row is cut, what it does next is defined, given the three
 statements on rows. -/
 theorem part_goes (boundaries : PartBoundariesHold) (later : LaterAccessesDefined)
-    (transfer : TransferAccessesDefined) (d : RowPart C P Ty)
+    (transfer : TransferAccessesDefined) (d : RowPart C P Ty) (headers : HeadersMatchTheirStatements d.R)
     (transfers : transfersFollowTailCalls d.R.prog = true)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) : d.row.StartsDefined d.st.reach d.store := by
@@ -50,7 +57,7 @@ theorem part_goes (boundaries : PartBoundariesHold) (later : LaterAccessesDefine
         rw [show evAccesses d.widths d.context (d.after pre) pre.length e = _ from inside] at none_
         cases none_
       | cons x left =>
-        refine later C P Ty d pre post e transfers named states kind hold split ?_ ?_
+        refine later C P Ty d pre post e headers transfers named states kind hold split ?_ ?_
         · rw [count, List.length_cons]
           omega
         · rw [count]
@@ -105,7 +112,7 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
         have goes : ∀ row u acc, RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row u acc →
             row.StartsDefined st.reach u := fun row u acc path =>
           part_goes boundaries later transfer
-            (RowPart.ofPrefix reach attempt run point body atNode state path) transfers named states
+            (RowPart.ofPrefix reach attempt run point body atNode state path) headers transfers named states
         simp only [hm, hf] at hsite
         simp only [hm, rowStep, hf] at step
         cases hr : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
@@ -164,5 +171,13 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
             exact Test.not_stuck (fun why acc own => by simpa [guardRealizes] using own) _ _ _ header.2 reads _ bad owned
           · cases step
           · split at step <;> cases step
+
+/-- No row is stuck for a reason of chapter 7's. -/
+theorem rowStopsExcluded : RowStopsExcluded :=
+  rowStopsExcluded_of partBoundariesHold laterAccessesDefined transferAccessesDefined guardReadsDefined
+
+/-- No strand of a realized run is stuck for a reason of chapter 7's. -/
+theorem ownershipStepsProgress : OwnershipStepsProgress :=
+  ownershipStepsProgress_of rowStopsExcluded
 
 end Kernel
