@@ -34,7 +34,7 @@ origin: an entry binding names it, or it is the open statement's, reached
 through a target of the holder. -/
 theorem holder_src (S : CutRow.Standing d pre) (ordinary : d.node.transfers = false) {g : Holder Ty}
     (mem : g ∈ (d.after pre).holders) (valid : g.invalid = none) {o : ObjId}
-    (here : holdsState d.store d.f.act g.name o) : StateLanding.Src S.row.toRowRun g.targets [] o := by
+    (here : ExitFacts.holdsState d.store d.f.act g.name o) : StateLanding.Src S.row.toRowRun g.targets [] o := by
   have ref : d.b.isRef g.name = true := (d.inv ordinary ⟨S.e :: S.post, S.split.symm⟩).declared g mem
   have user : machineName g.name = false := by
     unfold Body.isRef at ref

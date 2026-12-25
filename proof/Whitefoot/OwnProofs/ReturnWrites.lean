@@ -244,18 +244,20 @@ theorem put_ready [DecidableEq Ty] {s : Store} {rt : Root → Option Ty} {q : Pl
   simp only [(rel_snoc_last l j).2] at parent
   obtain ⟨U, declared, walk⟩ := RowKept.typed_walk (Bool.and_eq_true_iff.mp position).1 fixed
   obtain rfl := Option.some.inj (top.symm.trans declared)
-  obtain ⟨entry, n, absent⟩ := entry_of_walk (Z := ⟨r, []⟩) fit (fun h hh => ?_) walk parent
-  · exact pack_of_fits entry absent value
-  refine Bool.eq_false_iff.mpr fun cover => ?_
-  have cover : h.covers ⟨r, l⟩ = true := cover
-  rcases List.mem_cons.mp hh with rfl | hh
-  · have len := (ov_covers_iff.mp cover).2.length_le
-    simp only [List.length_append, List.length_cons, List.length_nil] at len
-    omega
-  · have over : h.covers ⟨r, l ++ [j]⟩ = true :=
-      ov_covers_trans cover (ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩)
-    have no := apart h hh
-    simp [Place.overlaps, over] at no
+  have free : ∀ h ∈ (⟨r, l ++ [j]⟩ :: L : List Place), h.covers ((⟨r, []⟩ : Place).below l) = false := by
+    intro h hh
+    refine Bool.eq_false_iff.mpr fun cover => ?_
+    have cover : h.covers ⟨r, l⟩ = true := cover
+    rcases List.mem_cons.mp hh with rfl | hh
+    · have len := (ov_covers_iff.mp cover).2.length_le
+      simp only [List.length_append, List.length_cons, List.length_nil] at len
+      omega
+    · have over : h.covers ⟨r, l ++ [j]⟩ = true :=
+        ov_covers_trans cover (ov_covers_iff.mpr ⟨rfl, List.prefix_append _ _⟩)
+      have no := apart h hh
+      simp [Place.overlaps, over] at no
+  obtain ⟨entry, n, absent⟩ := entry_of_walk (Z := ⟨r, []⟩) fit free walk parent
+  exact pack_of_fits entry absent value
 
 end Values
 
