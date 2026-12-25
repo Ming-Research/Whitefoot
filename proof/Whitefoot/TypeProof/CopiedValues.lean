@@ -1,5 +1,6 @@
 import Whitefoot.Realizes
 import Whitefoot.TypeProof.Composition
+import Whitefoot.TypeProof.Values
 
 /-! # A copied value has nothing to release
 

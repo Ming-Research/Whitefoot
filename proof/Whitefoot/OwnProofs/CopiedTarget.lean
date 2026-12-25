@@ -139,7 +139,7 @@ theorem callBeginsNothing (last : d.node.evs.getLast? = some e) (callee : e.call
 
 /-- The accesses of the call's event, from the boundary before it. -/
 theorem RowDone.callSpan (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
-    (cut : d.boundary d.node.evs.dropLast before prior) :
+    {before : Store} {prior : List RowEvent} (cut : d.boundary d.node.evs.dropLast before prior) :
     CallReplay.Interval d (d.captures d.node.evs.dropLast).accesses
       (RowEvent.accesses d.events).length before d.store := by
   obtain ⟨start, stop⟩ := CallAccess.bounds (r := d.toRowRun) (StructuralRow.split_last last) callee 0

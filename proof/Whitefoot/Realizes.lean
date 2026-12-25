@@ -280,6 +280,7 @@ OWN-16]. -/
 def targetConsumed (c : Ctx Ty) (p : RPlace Ty) : Bool :=
   !((c.body.placeTy c.tc p).map c.tc.copy).getD false
 
+omit [DecidableEq Ty] in
 /-- A target its first argument reads has a type with copy. -/
 theorem copied_target {c : Ctx Ty} {p : RPlace Ty} (h : targetConsumed c p = false) :
     ∃ t, c.body.placeTy c.tc p = some t ∧ c.tc.copy t = true := by
