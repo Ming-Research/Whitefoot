@@ -257,23 +257,23 @@ theorem wordAccess (reach : Reaches c env (Machine.start c) m) (step : stepAt c 
 
 /-- What an activation is that the step of a strand with the record `x`,
 running in origin `o`, compares: one the record holds, the first of a strand
-it joins, or one the step's counts `k` number anew. -/
+it joins once it owes no step, or one the step's counts `k` number anew. -/
 def Compares (m : Machine P) (x : Strand P) (o : StrandId) (k : Counts) (act : ActId) : Prop :=
-  act ∈ heldOf x.frames x.pending ∨ (∃ i ∈ joined x.mode, act = (i, 0)) ∨ Born o (m.counts o) k act
+  act ∈ heldOf x.frames x.pending ∨ (x.pending = [] ∧ ∃ i ∈ joined x.mode, act = (i, 0)) ∨ Born o (m.counts o) k act
 
 theorem compares (step : stepAt c env m src = some n) {x : Strand P} (hs : m.strand? src.concerns = some x)
     (h : act ∈ m.stepActs n src.concerns) :
     Compares m x (m.originOf src.concerns) (n.counts (m.originOf src.concerns)) act := by
   have drops : Drops m src.concerns act →
-      act ∈ heldOf x.frames x.pending ∨ ∃ i ∈ joined x.mode, act = (i, 0) := by
+      act ∈ heldOf x.frames x.pending ∨ (x.pending = [] ∧ ∃ i ∈ joined x.mode, act = (i, 0)) := by
     rintro ⟨y, hy, d⟩
     obtain rfl : x = y := Option.some.inj (hs.symm.trans hy)
-    rcases d with ⟨rest, hp⟩ | ⟨_, ids, cells, next, hm, t, ht, rfl⟩ | ⟨_, _, f, rest, hf, rfl⟩
+    rcases d with ⟨rest, hp⟩ | ⟨owes, ids, cells, next, hm, t, ht, rfl⟩ | ⟨_, _, f, rest, hf, rfl⟩
     · refine .inl (List.mem_append_right _ ?_)
       rw [hp]
       show act ∈ act :: dropsOf rest
       exact List.mem_cons_self
-    · refine .inr ⟨t, ?_, rfl⟩
+    · refine .inr ⟨owes, t, ?_, rfl⟩
       rw [hm]
       exact ht
     · exact .inl (List.mem_append_left _ (List.mem_map_of_mem (by rw [hf]; exact List.mem_cons_self)))
@@ -357,7 +357,7 @@ theorem actsApart (reach : Reaches c env (Machine.start c) m) {s t : StrandId} {
     rw [eq] at own
     exact equal (own.longest i pi (Lineage.self i)) (lengthLe own.under)
   have origins : m.originOf s ≠ m.originOf t := fun one => ne (runningApart reach hs ht one)
-  rcases hx with hx | ⟨i, hi, ei⟩ | bx <;> rcases hy with hy | ⟨j, hj, ej⟩ | bo
+  rcases hx with hx | ⟨_, i, hi, ei⟩ | bx <;> rcases hy with hy | ⟨_, j, hj, ej⟩ | bo
   · exact ne (((all _ _ hs).owner act hx).unique ((all _ _ ht).owner act hy) ⟨x, hs⟩ ⟨y, ht⟩)
   · exact jt j hj (owned hs hx (there ht hj) ej)
   · exact bo.fresh (held hs hx)

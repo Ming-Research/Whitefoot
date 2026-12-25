@@ -31,7 +31,7 @@ open Lineage
 open StrandOrigins (kidsOf joined)
 
 variable {C P : Type} {m n u v w : Machine P} {s o : StrandId} {st t : Strand P} {f g : Frame P}
-  {fs : List (Frame P)} {ids : List StrandId}
+  {fs : List (Frame P)} {ids : List StrandId} {N : StrandId → Prop}
 
 /-! ## What a strand's record names -/
 
@@ -100,52 +100,57 @@ structure Tended (m : Machine P) : Prop where
 
 /-- What a part of a step before it replaces the strand's record leaves: the
 strands, the events it makes in origin `o`, and the references of the store. -/
-structure Soft (o : StrandId) (ids : List StrandId) (m n : Machine P) : Prop where
+structure Soft (N : StrandId → Prop) (o : StrandId) (ids : List StrandId) (m n : Machine P) : Prop where
   strands : n.strands = m.strands
-  trace : Trace o ids m n
+  trace : Trace N o ids m n
   roots : Roots m.store → Roots n.store
 
 namespace Soft
 
-theorem refl : Soft o ids m m := ⟨rfl, .same rfl, id⟩
+theorem refl : Soft N o ids m m := ⟨rfl, .same rfl, id⟩
 
-theorem trans (h : Soft o ids m n) (k : Soft o ids n u) : Soft o ids m u :=
+theorem trans (h : Soft N o ids m n) (k : Soft N o ids n u) : Soft N o ids m u :=
   ⟨k.strands.trans h.strands, h.trace.trans k.trace, k.roots ∘ h.roots⟩
 
-theorem quiet (h : Quiet o ids m n) : Soft o ids m n := ⟨h.strands, h.trace, fun r => (h.store r).1⟩
+theorem quiet (h : Quiet N o ids m n) : Soft N o ids m n := ⟨h.strands, h.trace, fun r => (h.store r).1⟩
 
-theorem counts (m : Machine P) (x : StrandId) (k : Counts) : Soft o ids m (m.setCounts x k) :=
+theorem counts (m : Machine P) (x : StrandId) (k : Counts) : Soft N o ids m (m.setCounts x k) :=
   ⟨rfl, .same rfl, id⟩
 
-theorem drop (m : Machine P) (a : ActId) : Soft o ids m (m.dropActivation a) :=
+theorem drop (m : Machine P) (a : ActId) : Soft N o ids m (m.dropActivation a) :=
   ⟨rfl, .same rfl, fun r => r.drop a⟩
 
 theorem leaves (m : Machine P) (s : StrandId) (a : ActId) (near : a.1 = o) :
-    Soft o ids m ((m.emit s (activationEnd m a)).dropActivation a) :=
+    Soft N o ids m ((m.emit s (activationEnd m a)).dropActivation a) :=
   (quiet (.emit _ _ _ (scopeKinds _ _ (.inl near)))).trans (drop _ _)
 
 theorem binds (m : Machine P) (a : ActId) {args : List (String × Held)} (ok : Args a.1 args) :
-    Soft o ids m { m with store := bindArgs m.store a args } :=
+    Soft N o ids m { m with store := bindArgs m.store a args } :=
   ⟨rfl, .same rfl, fun r => (bind r ok).1⟩
 
 theorem names (m : Machine P) (s : StrandId) (a : ActId) (args : List (String × Held)) (near : a.1 = o) :
-    Soft o [] m (m.emit s (bindEvents a args)) :=
+    Soft N o [] m (m.emit s (bindEvents a args)) :=
   quiet (.emit _ _ _ (bindKinds _ _ (.inl near)))
 
 end Soft
 
+/-- Strand `x` is one that origin `o` started and that the strand with the
+record `st`, which owes no step, is joining, and has completed at `m`. -/
+def FinishedChild (o : StrandId) (st : Strand P) (m : Machine P) (x : StrandId) : Prop :=
+  x ∈ joined st.mode ∧ st.pending = [] ∧ (∃ q, x = o ++ [q]) ∧ ∃ z, m.strand? x = some z ∧ z.completed = true
+
 /-- What a step leaves that a strand with the record `st` takes from `m` in
 origin `o`: its new record `t` and the strands it starts, or the end of the
 execution. -/
-inductive Left (o : StrandId) (m n : Machine P) (st : Strand P) : Prop where
+inductive Left (N : StrandId → Prop) (o : StrandId) (m n : Machine P) (st : Strand P) : Prop where
   | goes (t : Strand P) (extra : List (Strand P)) (ids : List StrandId) (upd : Update m n t extra)
-      (id : t.id = st.id) (roots : Roots n.store) (trace : Trace o ids m n)
-      (edges : ∀ x ∈ ids, ∃ q, x = o ++ [q]) (fit : Above t)
+      (id : t.id = st.id) (roots : Roots n.store) (trace : Trace N o ids m n)
+      (edges : ∀ x ∈ ids, FinishedChild o st m x) (fit : Above t)
       (new : ∀ a ∈ extra, Above a ∧ a.id ∈ kidsOf t.frames t.mode ∧ a.completed = false)
       (kids : ∀ i ∈ kidsOf st.frames st.mode, i ∈ kidsOf t.frames t.mode ∨
         ∀ z, m.strand? i = some z → z.completed = true)
       (done : t.completed = true → kidsOf t.frames t.mode = [])
-  | ends (strands : n.strands = m.strands) (roots : Roots n.store) (trace : Trace o [] m n)
+  | ends (strands : n.strands = m.strands) (roots : Roots n.store) (trace : Trace N o [] m n)
 
 theorem unmoved (strands : n.strands = m.strands) (roots : Roots n.store) (old : Places m) (tended : Tended m) :
     Places n ∧ Tended n := by
@@ -158,7 +163,7 @@ theorem unmoved (strands : n.strands = m.strands) (roots : Roots n.store) (old :
       exact ⟨z, b, (same z).trans hz, mem⟩,
     fun y a h => tended.done y a ((same y).symm.trans h)⟩⟩
 
-theorem Left.places {x : Strand P} (h : Left o m n st) (old : Places m) (here : m.strand? s = some x)
+theorem Left.places {x : Strand P} (h : Left N o m n st) (old : Places m) (here : m.strand? s = some x)
     (id : st.id = s) (kids : kidsOf x.frames x.mode = kidsOf st.frames st.mode) (active : x.completed = false)
     (tended : Tended m) : Places n ∧ Tended n := by
   cases h with
@@ -195,18 +200,20 @@ theorem Left.places {x : Strand P} (h : Left o m n st) (old : Places m) (here : 
       · rw [(new a mem).2.2] at d
         cases d
 
-theorem Left.trace (h : Left o m n st) : ∃ ids, Trace o ids m n ∧ ∀ x ∈ ids, ∃ q, x = o ++ [q] := by
+theorem Left.trace (h : Left N o m n st) :
+    ∃ ids, Trace N o ids m n ∧ ∀ x ∈ ids, FinishedChild o st m x := by
   cases h with
   | goes _ _ ids _ _ _ trace edges => exact ⟨ids, trace, edges⟩
   | ends _ _ trace => exact ⟨[], trace, fun _ h => (by cases h)⟩
 
 /-- A step that only replaces its strand's record. -/
 theorem settle (here : Present m st.id) (roots : Roots m.store) {eff : List Effect}
-    (eq : n = commit (u.setStrand t) eff) (soft : Soft o ids m u) (edges : ∀ x ∈ ids, ∃ q, x = o ++ [q])
+    (eq : n = commit (u.setStrand t) eff) (soft : Soft N o ids m u)
+    (edges : ∀ x ∈ ids, FinishedChild o st m x)
     (id : t.id = st.id) (fit : Above t)
     (kids : ∀ i ∈ kidsOf st.frames st.mode, i ∈ kidsOf t.frames t.mode ∨
       ∀ z, m.strand? i = some z → z.completed = true)
-    (done : t.completed = true → kidsOf t.frames t.mode = []) : Left o m n st := by
+    (done : t.completed = true → kidsOf t.frames t.mode = []) : Left N o m n st := by
   subst eq
   refine .goes t [] ids ⟨?_, by rw [id]; exact here, by simp⟩ id (soft.roots roots) soft.trace edges fit
     (by simp) kids done
@@ -216,61 +223,62 @@ theorem settle (here : Present m st.id) (roots : Roots m.store) {eff : List Effe
 
 /-- A running strand whose row has run: `u` is the machine after the row's
 accesses. -/
-structure Row (env : Env) (m u : Machine P) (st : Strand P) (f : Frame P) (fs : List (Frame P))
-    (ctl : Control P) : Prop where
+structure Row (N : StrandId → Prop) (env : Env) (m u : Machine P) (st : Strand P) (f : Frame P)
+    (fs : List (Frame P)) (ctl : Control P) : Prop where
   here : Present m st.id
   roots : Roots m.store
-  quiet : Quiet f.origin [] m u
+  quiet : Quiet N f.origin [] m u
   ok : Above st
   frames : st.frames = f :: fs
   pending : st.pending = []
   mode : st.mode = .run
   active : st.completed = false
   ops : Operands env m f.origin ctl
+  anew : ∀ len x, Fresh f.origin (m.counts f.origin).started len x → N x
 
 namespace Row
 
 variable {env : Env} {ctl : Control P} {accs : List Access} {eff : List Effect}
 
-theorem origin (r : Row env m u st f fs ctl) : st.origin = f.origin := by rw [Strand.origin, r.frames]
+theorem origin (r : Row N env m u st f fs ctl) : st.origin = f.origin := by rw [Strand.origin, r.frames]
 
-theorem fit (r : Row env m u st f fs ctl) : Fit st.id f := r.ok.head r.frames
+theorem fit (r : Row N env m u st f fs ctl) : Fit st.id f := r.ok.head r.frames
 
-theorem safe (r : Row env m u st f fs ctl) : Redirects f.origin st.reach.redirect := by
+theorem safe (r : Row N env m u st f fs ctl) : Redirects f.origin st.reach.redirect := by
   rw [← r.origin]
   exact r.ok.safe
 
-theorem target (r : Row env m u st f fs ctl) (p : Place) (hp : p ∈ ctl.places) : Local f.origin (st.reached p) :=
+theorem target (r : Row N env m u st f fs ctl) (p : Place) (hp : p ∈ ctl.places) : Local f.origin (st.reached p) :=
   (r.ops.places p hp).redirect r.safe
 
-theorem owned (r : Row env m u st f fs ctl) : kidsOf st.frames st.mode = f.children ++ fs.flatMap Frame.children := by
+theorem owned (r : Row N env m u st f fs ctl) : kidsOf st.frames st.mode = f.children ++ fs.flatMap Frame.children := by
   rw [r.frames, r.mode]
   simp [kidsOf, joined]
 
-theorem open_ (r : Row env m u st f fs ctl) {q : Prop} (h : st.completed = true) : q := by
+theorem open_ (r : Row N env m u st f fs ctl) {q : Prop} (h : st.completed = true) : q := by
   rw [r.active] at h
   cases h
 
 /-- A step after which the strand has the record `t`. -/
-theorem leave (r : Row env m u st f fs ctl) (eq : n = commit (v.setStrand t) eff) (soft : Soft f.origin [] u v)
+theorem leave (r : Row N env m u st f fs ctl) (eq : n = commit (v.setStrand t) eff) (soft : Soft N f.origin [] u v)
     (id : t.id = st.id) (fit : Above t)
     (kids : ∀ i ∈ f.children ++ fs.flatMap Frame.children, i ∈ kidsOf t.frames t.mode)
-    (done : t.completed = true → kidsOf t.frames t.mode = []) : Left f.origin m n st :=
+    (done : t.completed = true → kidsOf t.frames t.mode = []) : Left N f.origin m n st :=
   settle r.here r.roots eq ((Soft.quiet r.quiet).trans soft) (fun _ h => by cases h) id fit
     (fun i hi => .inl (kids i (by rw [← r.owned]; exact hi))) done
 
 /-- The strand's record where its frame moves to another point. -/
-theorem moved (r : Row env m u st f fs ctl) (pt : P) : ∀ g ∈ { f with point := pt } :: fs, Fit st.id g := by
+theorem moved (r : Row N env m u st f fs ctl) (pt : P) : ∀ g ∈ { f with point := pt } :: fs, Fit st.id g := by
   intro g hg
   rcases List.mem_cons.mp hg with rfl | later
   · exact ⟨r.fit.under, r.fit.home, r.fit.dests, r.fit.kids⟩
   · exact r.ok.tail r.frames g later
 
 /-- A step after which the strand goes on at another point of its frame. -/
-theorem next (r : Row env m u st f fs ctl) {pt : P} {ps : List Pending} {hs : List ObjId} {ro : Bool}
+theorem next (r : Row N env m u st f fs ctl) {pt : P} {ps : List Pending} {hs : List ObjId} {ro : Bool}
     (eq : n = commit (v.setStrand { st with
       frames := { f with point := pt } :: fs, pending := ps, holding := hs, readOnly := ro }) eff)
-    (soft : Soft f.origin [] u v) (owes : Queue f.origin [] ps) : Left f.origin m n st := by
+    (soft : Soft N f.origin [] u v) (owes : Queue f.origin [] ps) : Left N f.origin m n st := by
   refine r.leave eq soft rfl ⟨r.ok.result, r.ok.redirects, r.moved pt, owes, ?_⟩ (fun i hi => ?_)
     (fun h => r.open_ h)
   · show Fits _ _ st.mode
@@ -279,10 +287,10 @@ theorem next (r : Row env m u st f fs ctl) {pt : P} {ps : List Pending} {hs : Li
   · exact List.mem_append_left _ hi
 
 /-- A step after which the strand has a mode other than running. -/
-theorem waits (r : Row env m u st f fs ctl) {md : Mode P} {xs : List StrandId}
+theorem waits (r : Row N env m u st f fs ctl) {md : Mode P} {xs : List StrandId}
     (eq : n = commit (v.setStrand { st with frames := { f with children := xs } :: fs, mode := md }) eff)
-    (soft : Soft f.origin [] u v) (fits : Fits f.origin ({ f with children := xs } :: fs) md)
-    (sub : ∀ x ∈ xs, x ∈ f.children) (kids : ∀ x ∈ f.children, x ∈ xs ∨ x ∈ joined md) : Left f.origin m n st := by
+    (soft : Soft N f.origin [] u v) (fits : Fits f.origin ({ f with children := xs } :: fs) md)
+    (sub : ∀ x ∈ xs, x ∈ f.children) (kids : ∀ x ∈ f.children, x ∈ xs ∨ x ∈ joined md) : Left N f.origin m n st := by
   refine r.leave eq soft rfl ⟨r.ok.result, r.ok.redirects, ?_, ?_, fits⟩ (fun i hi => ?_) (fun h => r.open_ h)
   · intro g hg
     rcases List.mem_cons.mp hg with rfl | later
@@ -299,8 +307,8 @@ theorem waits (r : Row env m u st f fs ctl) {md : Mode P} {xs : List StrandId}
     · exact List.mem_append_left _ (List.mem_append_right _ other)
 
 /-- A step after which the strand waits in its row. -/
-theorem holds (r : Row env m u st f fs ctl) {md : Mode P} (eq : n = commit (v.setStrand { st with mode := md }) eff)
-    (soft : Soft f.origin [] u v) (fits : Fits f.origin st.frames md) : Left f.origin m n st := by
+theorem holds (r : Row N env m u st f fs ctl) {md : Mode P} (eq : n = commit (v.setStrand { st with mode := md }) eff)
+    (soft : Soft N f.origin [] u v) (fits : Fits f.origin st.frames md) : Left N f.origin m n st := by
   refine r.leave eq soft rfl ⟨r.ok.result, r.ok.redirects, r.ok.frames, ?_, ?_⟩ (fun i hi => ?_)
     (fun h => r.open_ h)
   · show Queue st.origin [] st.pending
@@ -314,13 +322,13 @@ theorem holds (r : Row env m u st f fs ctl) {md : Mode P} (eq : n = commit (v.se
     rw [r.frames]
     exact hi
 
-theorem noPending (r : Row env m u st f fs ctl) : Queue f.origin [] st.pending := by
+theorem noPending (r : Row N env m u st f fs ctl) : Queue f.origin [] st.pending := by
   rw [r.pending]
   exact none_owed
 
 theorem call {entry pt : P} {args : List (String × Held)} {dests : List Place}
-    (r : Row env m u st f fs (.call entry args dests pt))
-    (run : Yields n (applyControl env u st f fs (.call entry args dests pt) accs eff)) : Left f.origin m n st := by
+    (r : Row N env m u st f fs (.call entry args dests pt))
+    (run : Yields n (applyControl env u st f fs (.call entry args dests pt) accs eff)) : Left N f.origin m n st := by
   have eq := run
   simp only [applyControl, Yields] at eq
   have args_ : Args f.origin args := fun d hd => r.ops.args _ (List.mem_map.mpr ⟨d, hd, rfl⟩)
@@ -336,8 +344,8 @@ theorem call {entry pt : P} {args : List (String × Held)} {dests : List Place}
   · exact List.mem_append_left _ hi
 
 theorem tail {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
-    (r : Row env m u st f fs (.tail entry args rel))
-    (run : Yields n (applyControl env u st f fs (.tail entry args rel) accs eff)) : Left f.origin m n st := by
+    (r : Row N env m u st f fs (.tail entry args rel))
+    (run : Yields n (applyControl env u st f fs (.tail entry args rel) accs eff)) : Left N f.origin m n st := by
   have eq := run
   simp only [applyControl] at eq
   have alone : f.children = [] := by
@@ -371,23 +379,23 @@ theorem tail {entry : P} {args : List (String × Held)} {rel : List (Place × (O
   · rw [alone] at hi
     exact List.mem_append_left _ hi
 
-theorem ends (r : Row env m u st f fs ctl) {value : Held} {s : StrandId}
+theorem ends (r : Row N env m u st f fs ctl) {value : Held} {s : StrandId}
     (eq : n = commit (({ u with ended := some value } : Machine P).emit s [.ended]) eff) :
-    Left f.origin m n st := by
+    Left N f.origin m n st := by
   subst eq
-  have q : Soft f.origin [] ({ u with ended := some value } : Machine P)
+  have q : Soft N f.origin [] ({ u with ended := some value } : Machine P)
       (({ u with ended := some value } : Machine P).emit s [.ended]) :=
     .quiet (.emit _ _ _ (by simp [Kind]))
-  have first : Soft f.origin [] u ({ u with ended := some value } : Machine P) := ⟨rfl, .same rfl, id⟩
+  have first : Soft N f.origin [] u ({ u with ended := some value } : Machine P) := ⟨rfl, .same rfl, id⟩
   have all := (Soft.quiet r.quiet).trans (first.trans q)
   exact .ends all.strands (all.roots r.roots) all.trace
 
 /-- A last return that completes the strand. -/
-theorem lastRet {res : Option Held} (r : Row env m u st f [] ctl) (alone : f.children = [])
+theorem lastRet {res : Option Held} (r : Row N env m u st f [] ctl) (alone : f.children = [])
     (value : ∀ v, res = some v → v.targets = none)
     (eq : n = commit ((u.lastReturn st.id f.act).setStrand
-      { st with completed := true, frames := [], result := res }) eff) : Left f.origin m n st := by
-  have soft : Soft f.origin [] u (u.lastReturn st.id f.act) := by
+      { st with completed := true, frames := [], result := res }) eff) : Left N f.origin m n st := by
+  have soft : Soft N f.origin [] u (u.lastReturn st.id f.act) := by
     rcases Machine.lastReturn_cases u st.id f.act with ⟨_, same⟩ | ⟨_, dropped⟩
     · rw [same]
       exact .refl
@@ -407,7 +415,7 @@ theorem lastRet {res : Option Held} (r : Row env m u st f [] ctl) (alone : f.chi
     rw [r.mode]
     rfl
 
-theorem slot (r : Row env m u st f fs ctl) : Local f.origin (discardedResultPlace f.act) := by
+theorem slot (r : Row N env m u st f fs ctl) : Local f.origin (discardedResultPlace f.act) := by
   intro a name eq
   change Root.binding f.act "%spawn-result" = .binding a name at eq
   cases eq
@@ -415,13 +423,13 @@ theorem slot (r : Row env m u st f fs ctl) : Local f.origin (discardedResultPlac
   exact self _
 
 /-- A last return whose result the strand has still to release. -/
-theorem discard {walk : Owned → List ObjId} {v : Owned} (r : Row env m u st f [] ctl) (alone : f.children = [])
+theorem discard {walk : Owned → List ObjId} {v : Owned} (r : Row N env m u st f [] ctl) (alone : f.children = [])
     (home : f.act.1 = st.id)
     (write : lifecycleWrite u st.id st.writes (discardedResultPlace f.act) (.owned v) = .ok w)
     (eq : n = commit (w.setStrand { st with
       frames := []
       resultRelease := none
-      pending := [.release (discardedResultPlace f.act) walk, .drop f.act] }) eff) : Left f.origin m n st := by
+      pending := [.release (discardedResultPlace f.act) walk, .drop f.act] }) eff) : Left N f.origin m n st := by
   refine r.leave eq (.quiet (.write (.inl r.slot) rfl write)) rfl
     ⟨r.ok.result, r.ok.redirects, fun _ h => (by cases h), ?_, ?_⟩ (fun i hi => ?_) (fun h => r.open_ h)
   · intro p hp
@@ -439,8 +447,8 @@ theorem discard {walk : Owned → List ObjId} {v : Owned} (r : Row env m u st f 
   · rw [alone] at hi
     cases hi
 
-theorem ret {results : List Owned} (r : Row env m u st f fs (.ret results))
-    (run : Yields n (applyControl env u st f fs (.ret results) accs eff)) : Left f.origin m n st := by
+theorem ret {results : List Owned} (r : Row N env m u st f fs (.ret results))
+    (run : Yields n (applyControl env u st f fs (.ret results) accs eff)) : Left N f.origin m n st := by
   simp only [applyControl] at run
   have alone : f.children = [] := by
     cases hc : f.children with
@@ -474,7 +482,7 @@ theorem ret {results : List Owned} (r : Row env m u st f fs (.ret results))
       change writePairs ((u.emit st.id (activationEnd u f.act)).dropActivation f.act) st.id st.writes
         (if !f.dests.isEmpty then (f.dests.map st.reached).zip (results.map Held.owned)
          else []) = .ok w at hw
-      have wrote : Soft f.origin [] ((u.emit st.id (activationEnd u f.act)).dropActivation f.act) w := by
+      have wrote : Soft N f.origin [] ((u.emit st.id (activationEnd u f.act)).dropActivation f.act) w := by
         split at hw
         · exact .quiet (Quiet.writes (st := st) (fun p hp => (r.fit.dests p hp).redirect r.safe)
             (ownedPairs f.dests results) hw)
@@ -493,9 +501,9 @@ theorem ret {results : List Owned} (r : Row env m u st f fs (.ret results))
         exact List.mem_append_left _ hi
 
 theorem start {entry pt : P} {args : List (String × Held)} {dest : Option Place}
-    {walk : Option (Owned → List ObjId)} (r : Row env m u st f fs (.start entry args dest pt walk))
+    {walk : Option (Owned → List ObjId)} (r : Row N env m u st f fs (.start entry args dest pt walk))
     (run : Yields n (applyControl env u st f fs (.start entry args dest pt walk) accs eff)) :
-    Left f.origin m n st := by
+    Left N f.origin m n st := by
   let x := f.origin ++ [(u.counts f.origin).started]
   let child : Strand P := {
     id := x, frames := [{ point := entry, act := (x, 0), origin := x }], resultTo := dest,
@@ -511,15 +519,15 @@ theorem start {entry pt : P} {args : List (String × Held)} {dest : Option Place
     apply Args.extend (x := f.origin) _ sub
     intro d hd
     exact r.ops.args _ (List.mem_map.mpr ⟨d, hd, rfl⟩)
-  have q : Quiet f.origin [] w out := by
+  have fresh : Fresh f.origin (m.counts f.origin).started 1 x :=
+    ⟨0, by decide, by simp [x, r.quiet.count]⟩
+  have q : Quiet N f.origin [] w out := by
     refine .emit _ _ _ ?_
     intro kind hk
     rcases List.mem_cons.mp hk with rfl | tail
-    · exact ⟨_, rfl⟩
-    · exact bindKinds _ _ (.inr ⟨_, rfl⟩) kind tail
+    · exact ⟨⟨_, rfl⟩, r.anew 1 x fresh⟩
+    · exact bindKinds _ _ (.inr ⟨⟨_, rfl⟩, r.anew 1 x fresh⟩) kind tail
   have pre := (r.quiet.store r.roots).1
-  have fresh : Fresh f.origin (m.counts f.origin).started 1 x :=
-    ⟨0, by decide, by simp [x, r.quiet.count]⟩
   have childOk : Above child := by
     refine ⟨⟨?_, fun _ h => (by cases h)⟩, fun _ h => (by cases h), ?_, none_owed, trivial⟩
     · intro p hp
@@ -562,20 +570,21 @@ theorem start {entry pt : P} {args : List (String × Held)} {dest : Option Place
     · exact .inl (.inr h)
 
 theorem overlap {entries : List (P × List (String × Held))} {cells : List Cell} {pt : P}
-    (r : Row env m u st f fs (.overlap entries cells pt))
-    (run : Yields n (applyControl env u st f fs (.overlap entries cells pt) accs eff)) : Left f.origin m n st := by
+    (r : Row N env m u st f fs (.overlap entries cells pt))
+    (run : Yields n (applyControl env u st f fs (.overlap entries cells pt) accs eff)) : Left N f.origin m n st := by
   have inputs : Lineage.Inputs f.origin entries := fun e he d hd =>
     r.ops.args _ (List.mem_flatMap.mpr ⟨e, he, List.mem_map.mpr ⟨d, hd, rfl⟩⟩)
   have base : ((siteStep u f.origin).counts f.origin).started = (m.counts f.origin).started := by
     simp [siteCounts, r.quiet.count]
   have roots : Roots (siteStep u f.origin).store := (r.quiet.store r.roots).1
-  have site : Soft f.origin [] u (siteStep u f.origin) := .counts _ _ _
+  have site : Soft N f.origin [] u (siteStep u f.origin) := .counts _ _ _
   simp only [applyControl] at run
   split at run
   · cases batch : startMembers (siteStep u f.origin) st.id f.origin (u.counts f.origin).sites
       cells st.reach 0 entries with
     | mk v ids =>
-      obtain ⟨alloc, listed, extra, strands, all, _⟩ := startBatch roots inputs batch
+      obtain ⟨alloc, listed, extra, strands, all, _⟩ := startBatch (N := N) roots inputs
+        (fun y hy => r.anew entries.length y (by rw [← base]; exact hy)) batch
       rw [base] at listed all
       have eq : n = commit (v.setStrand { st with mode := .joining ids cells pt }) eff := by
         have h : (startMembers (u.setCounts f.origin
@@ -622,7 +631,7 @@ theorem overlap {entries : List (P × List (String × Held))} {cells : List Cell
         exact hi
   · cases batch : inOrderMembers (siteStep u f.origin) f.origin (u.counts f.origin).sites 0 entries with
     | mk v gs =>
-      obtain ⟨alloc, strands, _, all⟩ := orderBatch roots inputs batch
+      obtain ⟨alloc, strands, _, all⟩ := orderBatch (N := N) roots inputs batch
       have eq : n = commit ((v.emit st.id (frameEvents gs entries)).setStrand
           { st with frames := gs ++ { f with point := pt } :: fs }) eff := by
         have h : (inOrderMembers (u.setCounts f.origin
@@ -630,13 +639,15 @@ theorem overlap {entries : List (P × List (String × Held))} {cells : List Cell
           (u.counts f.origin).sites 0 entries) = (v, gs) := batch
         rw [h] at run
         exact run
-      have q : Soft f.origin [] v (v.emit st.id (frameEvents gs entries)) := by
+      have q : Soft N f.origin [] v (v.emit st.id (frameEvents gs entries)) := by
         refine .quiet (.emit _ _ _ ?_)
         intro k hk
         obtain ⟨⟨g, _, args⟩, mem, h⟩ := List.mem_flatMap.mp hk
         obtain ⟨⟨act, _⟩, fresh⟩ := all g (List.of_mem_zip mem).1
-        exact bindKinds g.act args (.inr (by rw [act]; exact fresh.child)) k h
-      have made : Soft f.origin [] (siteStep u f.origin) v := ⟨strands, alloc.trace, fun _ => alloc.roots⟩
+        exact bindKinds g.act args (.inr ⟨by rw [act]; exact fresh.child, by
+          rw [act]
+          exact r.anew entries.length g.origin (by rw [← base]; exact fresh)⟩) k h
+      have made : Soft N f.origin [] (siteStep u f.origin) v := ⟨strands, alloc.trace, fun _ => alloc.roots⟩
       refine r.leave eq ((site.trans made).trans q) rfl ⟨r.ok.result, r.ok.redirects, ?_, ?_, ?_⟩
         (fun i hi => ?_) (fun h => r.open_ h)
       · intro g hg
@@ -658,11 +669,11 @@ theorem overlap {entries : List (P × List (String × Held))} {cells : List Cell
         exact List.mem_append_right _ hi
 
 theorem host {fn : HostFn} {args : List Owned} {waits : Bool} {dest : Place} {writes : List Place} {pt : P}
-    (r : Row env m u st f fs (.host fn args waits dest writes pt))
+    (r : Row N env m u st f fs (.host fn args waits dest writes pt))
     (run : Yields n (applyControl env u st f fs (.host fn args waits dest writes pt) accs eff)) :
-    Left f.origin m n st := by
+    Left N f.origin m n st := by
   let k := (u.counts f.origin).hostCalls
-  have counted : Soft f.origin [] u (u.setCounts f.origin { u.counts f.origin with hostCalls := k + 1 }) :=
+  have counted : Soft N f.origin [] u (u.setCounts f.origin { u.counts f.origin with hostCalls := k + 1 }) :=
     .counts _ _ _
   cases waits with
   | true =>
@@ -681,15 +692,15 @@ theorem host {fn : HostFn} {args : List Owned} {waits : Bool} {dest : Place} {wr
       · rename_i w hd
         have values : env.inputs.hostValues f.origin k writes = true := by
           simpa [Control.receivesValue, k, r.quiet.count] using r.ops.value
-        have argsWritten := Quiet.hostWrites (st := st)
+        have argsWritten := Quiet.hostWrites (N := N) (st := st)
           (fun p hp => r.target p (List.mem_cons_of_mem _ hp)) values hw
-        have out := Quiet.write (ids := []) (.inl (r.target dest List.mem_cons_self)) (outcomeValue values) hd
+        have out := Quiet.write (N := N) (ids := []) (.inl (r.target dest List.mem_cons_self)) (outcomeValue values) hd
         exact r.next run ((counted.trans (.quiet (.emit _ _ _ (by simp [Kind])))).trans
           ((Soft.quiet argsWritten).trans (.quiet out))) r.noPending
       · cases run
 
-theorem control (r : Row env m u st f fs ctl) (run : Yields n (applyControl env u st f fs ctl accs eff)) :
-    Left f.origin m n st := by
+theorem control (r : Row N env m u st f fs ctl) (run : Yields n (applyControl env u st f fs ctl accs eff)) :
+    Left N f.origin m n st := by
   cases ctl with
   | goto pt => exact r.next run .refl r.noPending
   | call => exact r.call run
@@ -730,7 +741,7 @@ theorem control (r : Row env m u st f fs ctl) (run : Yields n (applyControl env 
     simp only [applyControl] at run
     split at run
     · rename_i w ps close
-      obtain ⟨q, safe⟩ := Quiet.closeObj (stack := []) (r.target handle List.mem_cons_self)
+      obtain ⟨q, safe⟩ := Quiet.closeObj (N := N) (stack := []) (r.target handle List.mem_cons_self)
         (r.target dest (List.mem_cons_of_mem _ List.mem_cons_self)) close
       exact r.next run (.quiet q) (owes_append safe r.noPending)
     · cases run
@@ -764,7 +775,7 @@ theorem control (r : Row env m u st f fs ctl) (run : Yields n (applyControl env 
     simp only [applyControl] at run
     split at run
     · rename_i w ps complete
-      obtain ⟨q, safe⟩ := Quiet.complete (stack := []) (o := f.origin) complete
+      obtain ⟨q, safe⟩ := Quiet.complete (N := N) (stack := []) (o := f.origin) complete
       exact r.next run (.quiet q) (owes_append safe r.noPending)
     · cases run
   | host => exact r.host run
@@ -784,7 +795,7 @@ theorem control (r : Row env m u st f fs ctl) (run : Yields n (applyControl env 
     · cases run
     · simp only [Yields] at run
       subst run
-      have first : Soft f.origin [] u ({ u with ended := some status } : Machine P) := ⟨rfl, .same rfl, id⟩
+      have first : Soft N f.origin [] u ({ u with ended := some status } : Machine P) := ⟨rfl, .same rfl, id⟩
       have all := (Soft.quiet r.quiet).trans ((first.trans (.quiet (.emit _ st.id
         [.hostCall fn args (u.counts f.origin).hostCalls, .ended] (by simp [Kind])))).trans
           (.counts _ f.origin { u.counts f.origin with hostCalls := (u.counts f.origin).hostCalls + 1 }))
@@ -800,14 +811,14 @@ variable [Code C P] {c : C} {env : Env} {last : Machine P} {ps : List Pending}
 /-- A step the strand owes. -/
 theorem owed (here : Present m st.id) (roots : Roots m.store) (active : st.completed = false)
     (ok : Above st) {p : Pending} (pending : st.pending = p :: ps)
-    (run : Yields n (pendingStep m { st with pending := ps } p)) : Left st.origin m n st := by
+    (run : Yields n (pendingStep m { st with pending := ps } p)) : Left N st.origin m n st := by
   have owes := ok.pending
   rw [pending] at owes
   have head := owes _ List.mem_cons_self
   have tail : Queue st.origin [] ps := fun x hx => owes x (List.mem_cons_of_mem _ hx)
   have keep : ∀ {u : Machine P} {qs : List Pending} {eff : List Effect},
-      n = commit (u.setStrand { st with pending := qs }) eff → Soft st.origin [] m u →
-      Queue st.origin [] qs → Left st.origin m n st := by
+      n = commit (u.setStrand { st with pending := qs }) eff → Soft N st.origin [] m u →
+      Queue st.origin [] qs → Left N st.origin m n st := by
     intro u qs eff eq soft safe
     exact settle (ids := []) here roots eq soft (fun _ h => by cases h) rfl
       ⟨ok.result, ok.redirects, ok.frames, safe, ok.mode⟩ (fun _ h => .inl h)
@@ -817,14 +828,14 @@ theorem owed (here : Present m st.id) (roots : Roots m.store) (active : st.compl
     simp only [pendingStep] at run
     split at run
     · rename_i u qs release
-      obtain ⟨q, safe⟩ := Quiet.releasePlace (stack := []) (o := st.origin) head release
+      obtain ⟨q, safe⟩ := Quiet.releasePlace (N := N) (stack := []) (o := st.origin) head release
       exact keep run (.quiet q) (owes_append safe tail)
     · cases run
   | endOfLife obj dest =>
     simp only [pendingStep] at run
     split at run
     · rename_i u qs life
-      obtain ⟨q, safe⟩ := Quiet.life (stack := []) (o := st.origin) head life
+      obtain ⟨q, safe⟩ := Quiet.life (N := N) (stack := []) (o := st.origin) head life
       exact keep run (.quiet q) (owes_append safe tail)
     · cases run
   | drop act =>
@@ -848,8 +859,8 @@ theorem resumes (here : Present m st.id) (roots : Roots m.store) (active : st.co
     (ok : Above st) (frames : st.frames = f :: fs) (pending : st.pending = []) {hs : List ObjId} {ro : Bool}
     {next : P} {eff : List Effect}
     (eq : n = commit (u.setStrand (Strand.goto { st with mode := .run, holding := hs, readOnly := ro } next)) eff)
-    (soft : Soft st.origin ids m u) (edges : ∀ x ∈ ids, ∃ q, x = st.origin ++ [q])
-    (gone : ∀ i ∈ joined st.mode, ∀ z, m.strand? i = some z → z.completed = true) : Left st.origin m n st := by
+    (soft : Soft N st.origin ids m u) (edges : ∀ x ∈ ids, FinishedChild st.origin st m x)
+    (gone : ∀ i ∈ joined st.mode, ∀ z, m.strand? i = some z → z.completed = true) : Left N st.origin m n st := by
   rw [goto_eq (f := f) (fs := fs) (by exact frames)] at eq
   refine settle here roots eq soft edges rfl ⟨ok.result, ok.redirects, ?_, ?_, trivial⟩ (fun i hi => ?_)
     (fun h => by rw [show st.completed = true from h] at active; cases active)
@@ -877,22 +888,25 @@ theorem waiting_frames {md : Mode P} (ok : Above st) (mode : st.mode = md) (wait
 
 theorem joining (here : Present m st.id) (old : Places m) (active : st.completed = false)
     (ok : Above st) (pending : st.pending = []) {cells : List Cell} {next : P}
-    (mode : st.mode = .joining ids cells next) (none_ : waitingAtJoin m ids = none) {a b : Machine P}
+    (mode : st.mode = .joining ids cells next) (none_ : waitingAtJoin m ids = none)
+    (there : ∀ i ∈ ids, Present m i) {a b : Machine P}
     (reduced : reduceCells (m.emit st.id (ids.map EvKind.join)) st.id st.reach
       (ids.map fun j => (j, 0)) 0 cells = .ok a)
     (results : joinResults a st.id st.reach ids = .ok b)
     (eq : let acts := ids.map fun j => ((j, 0) : ActId)
           let w := b.emit st.id (acts.flatMap (activationEnd b))
           n = commit ((w.dropActivations acts).setStrand (Strand.goto { st with mode := .run } next)) []) :
-    Left st.origin m n st := by
+    Left N st.origin m n st := by
   obtain ⟨f, fs, frames⟩ := waiting_frames ok mode fun h => h.1
   have fits := ok.mode
   rw [mode] at fits
   obtain ⟨_, edges, targets⟩ := fits
-  have made := Lineage.join old.roots ok.safe (fun cl hc => (targets cl hc).redirect ok.safe)
+  have made := Lineage.join (N := N) old.roots ok.safe (fun cl hc => (targets cl hc).redirect ok.safe)
     (fun j _ t ht => by rw [← foundId ht]; exact (old.strands j t ht).result) reduced results
   refine resumes here old.roots active ok frames pending (hs := st.holding) (ro := st.readOnly) eq
-    ⟨made.2.2.1, made.2.1, fun _ => made.1⟩ edges (fun i hi z hz => ?_)
+    ⟨made.2.2.1, made.2.1, fun _ => made.1⟩ (fun i hi => ⟨by rw [mode]; exact hi, pending, edges i hi, by
+      obtain ⟨z, hz⟩ := there i hi
+      exact ⟨z, hz, StrandOrigins.waited none_ hi hz⟩⟩) (fun i hi z hz => ?_)
   rw [mode] at hi
   exact StrandOrigins.waited none_ hi hz
 
@@ -901,15 +915,15 @@ theorem atomic (rows : RowsStayLocalIn c env last) {x : Strand P} (get : m.stran
     (path : PassesThrough c env last m) (old : Places m) (active : st.completed = false) (ok : Above st)
     (pending : st.pending = []) {o : ObjId} {h : Atomic} {seen : List (Held × Nat)} {next : P}
     (mode : st.mode = .atomic o h seen next) (run : Yields n (atomicStep m st o h seen next)) :
-    Left st.origin m n st := by
+    Left N st.origin m n st := by
   have here : Present m st.id := ⟨x, by rw [← same.1]; exact get⟩
   obtain ⟨f, fs, frames⟩ := waiting_frames ok mode fun h => h.1
   have fits := ok.mode
   rw [mode] at fits
   have bound := fits.2
   have again : ∀ {u : Machine P} {seen' : List (Held × Nat)} {eff : List Effect},
-      n = commit (u.setStrand { st with mode := .atomic o h seen' next }) eff → Soft st.origin [] m u →
-      seen'.length ≤ h.words.length → Left st.origin m n st := by
+      n = commit (u.setStrand { st with mode := .atomic o h seen' next }) eff → Soft N st.origin [] m u →
+      seen'.length ≤ h.words.length → Left N st.origin m n st := by
     intro u seen' eff eq soft le
     refine settle (ids := []) here old.roots eq soft (fun _ h => by cases h) rfl
       ⟨ok.result, ok.redirects, ok.frames, ok.pending, fits.1, le⟩ (fun i hi => .inl ?_)
@@ -957,8 +971,9 @@ theorem atomic (rows : RowsStayLocalIn c env last) {x : Strand P} (get : m.stran
 /-- A step of a strand. -/
 theorem strandStep (rows : RowsStayLocalIn c env last) (old : Places m) {x : Strand P}
     (reach : Reaches c env (Machine.start c) m) (get : m.strand? s = some x)
-    (step : stepBy c env m s = some n) (after : Reaches c env n last) :
-    Left (m.originOf s) m n { x with steps := x.steps + 1 } := by
+    (step : stepBy c env m s = some n) (after : Reaches c env n last)
+    (anew : ∀ len y, Fresh (m.originOf s) (m.counts (m.originOf s)).started len y → N y) :
+    Left N (m.originOf s) m n { x with steps := x.steps + 1 } := by
   have id := foundId get
   subst id
   let st := { x with steps := x.steps + 1 }
@@ -1001,9 +1016,10 @@ theorem strandStep (rows : RowsStayLocalIn c env last) (old : Places m) {x : Str
     have fit := ok.head frames
     have org : st.origin = f.origin := by rw [Strand.origin, frames]
     have safe : Redirects f.origin x.reach.redirect := by rw [← org]; exact ok.safe
-    obtain ⟨ops, q⟩ := rowQuiet old.roots fit.home safe row src
+    obtain ⟨ops, q⟩ := rowQuiet (N := N) old.roots fit.home safe row src
     rw [org]
-    exact Row.control ⟨here, old.roots, q, ok, frames, pending, mode, active, ops⟩ run
+    exact Row.control ⟨here, old.roots, q, ok, frames, pending, mode, active, ops,
+      fun len y h => anew len y (by rw [origin, org]; exact h)⟩ run
   · rename_i ids cells next mode
     split at run
     · cases run
@@ -1012,7 +1028,9 @@ theorem strandStep (rows : RowsStayLocalIn c env last) (old : Places m) {x : Str
     · rename_i a reduce
       split at run
       · rename_i b results
-        exact joining here old active ok pending mode none_ reduce results run
+        exact joining here old active ok pending mode none_ (fun i hi =>
+          (StrandOrigins.everyone reach x.id x get).kids i (List.mem_append_right _
+            (by rw [show x.mode = _ from mode]; exact hi))) reduce results run
       · cases run
     · cases run
   · rename_i k dest writes next produced mode
@@ -1037,7 +1055,7 @@ theorem strandStep (rows : RowsStayLocalIn c env last) (old : Places m) {x : Str
 theorem produced (rows : RowsStayLocalIn c env last) (old : Places m) {x : Strand P}
     (reach : Reaches c env (Machine.start c) m) (get : m.strand? s = some x)
     (step : stepAt c env m (.host s) = some n) (after : Reaches c env n last) :
-    x.completed = false ∧ Left (m.originOf s) m n x := by
+    x.completed = false ∧ Left N (m.originOf s) m n x := by
   have run := step
   simp only [stepAt] at run
   split at run <;> try contradiction
@@ -1071,8 +1089,8 @@ theorem produced (rows : RowsStayLocalIn c env last) (old : Places m) {x : Stran
   | ok u =>
     change (Except.ok (u.markHost m.trace.size) : Except String (Machine P)) = .ok b at made
     cases made
-    have wrote := Quiet.hostWrites (st := x) (fun p hp => (fits.2.2.1 p hp).redirect ok.safe) values hw
-    have q : Quiet x.origin [] m u := .trans (.emit _ _ _ (by simp [Kind])) wrote
+    have wrote := Quiet.hostWrites (N := N) (st := x) (fun p hp => (fits.2.2.1 p hp).redirect ok.safe) values hw
+    have q : Quiet N x.origin [] m u := .trans (.emit _ _ _ (by simp [Kind])) wrote
     refine settle (ids := []) ⟨x, get⟩ old.roots (Option.some.inj run).symm (.quiet q.mark) (fun _ h => by cases h) rfl
       ⟨ok.result, ok.redirects, ok.frames, ok.pending, fits.1, fits.2.1, fits.2.2.1, ?_⟩ (fun i hi => .inl ?_)
       (fun h => by rw [show x.completed = true from h] at live; cases live)
@@ -1083,20 +1101,28 @@ theorem produced (rows : RowsStayLocalIn c env last) (old : Places m) {x : Stran
       exact hi
 
 /-- The events of a step of a strand that runs in origin `o` name what is
-near `o` (`Lineage.Kind`), beside the children `ids` of `o` it joins. -/
-def Named (o : StrandId) (m n : Machine P) : Prop :=
-  ∃ ids, Trace o ids m n ∧ ∀ x ∈ ids, ∃ q, x = o ++ [q]
+near `o` (`Lineage.Kind`), beside the children `ids` of `o` it joins, which
+have completed. A child it starts or whose binding takes a reference is no
+strand before the step. -/
+def Named (m n : Machine P) (s : StrandId) : Prop :=
+  ∃ ids, Trace (fun x => ¬ Present m x) (m.originOf s) ids m n ∧
+    ∀ x ∈ ids, ∃ t, m.strand? s = some t ∧ FinishedChild (m.originOf s) t m x
 
 /-- One step keeps both facts, and its events name what is near its origin. -/
 theorem one (rows : RowsStayLocalIn c env last) {src : StepSource} (reach : Reaches c env (Machine.start c) m)
     (old : Places m) (tended : Tended m) (step : stepAt c env m src = some n) (after : Reaches c env n last) :
-    (Places n ∧ Tended n) ∧ Named (m.originOf src.concerns) m n := by
+    (Places n ∧ Tended n) ∧ Named m n src.concerns := by
   cases src with
   | strand s =>
     obtain ⟨_, _, raw⟩ := stepBy_next step
     obtain ⟨_, ⟨x, get, active⟩, _⟩ := stepStrand_next_shape raw
-    have left := strandStep rows old reach get step after
-    exact ⟨left.places old get (show x.id = s from foundId get) rfl active tended, left.trace⟩
+    have left := strandStep (N := fun y => ¬ Present m y) rows old reach get step after fun len y fresh there => by
+      obtain ⟨z, hz⟩ := there
+      exact ((FrameStep.inv_reaches reach (FrameStep.inv_start c)).ids z (List.mem_of_find?_eq_some hz)).excludes
+        fresh (by rw [foundId hz]; exact self _)
+    obtain ⟨ids, made, edges⟩ := left.trace
+    exact ⟨left.places old get (show x.id = s from foundId get) rfl active tended, ids, made,
+      fun y hy => ⟨x, get, edges y hy⟩⟩
   | host s =>
     cases get : m.strand? s with
     | none =>
@@ -1106,8 +1132,10 @@ theorem one (rows : RowsStayLocalIn c env last) {src : StepSource} (reach : Reac
       rw [get] at step
       cases step
     | some x =>
-      obtain ⟨active, left⟩ := produced rows old reach get step after
-      exact ⟨left.places old get (show x.id = s from foundId get) rfl active tended, left.trace⟩
+      obtain ⟨active, left⟩ := produced (N := fun y => ¬ Present m y) rows old reach get step after
+      obtain ⟨ids, made, edges⟩ := left.trace
+      exact ⟨left.places old get (show x.id = s from foundId get) rfl active tended, ids, made,
+        fun y hy => ⟨x, get, edges y hy⟩⟩
   | terminate =>
     have run := step
     simp only [stepAt] at run
@@ -1126,7 +1154,7 @@ theorem one (rows : RowsStayLocalIn c env last) {src : StepSource} (reach : Reac
     trivial
 
 /-- So its accesses are near its origin. -/
-theorem Named.near {src : StepSource} (named : Named (m.originOf src.concerns) m n)
+theorem Named.near {src : StepSource} (named : Named m n src.concerns)
     (step : stepAt c env m src = some n) : ∀ e ∈ stepEvents m n, StrandOrder.Near e := by
   intro e he acc kind
   obtain ⟨ids, made, edges⟩ := named
@@ -1136,7 +1164,7 @@ theorem Named.near {src : StepSource} (named : Named (m.originOf src.concerns) m
   · rw [origin]
     rcases reached with here | ⟨x, hx, below⟩
     · exact ⟨0, here.extend ⟨[0], rfl⟩⟩
-    · obtain ⟨q, rfl⟩ := edges x hx
+    · obtain ⟨_, _, _, _, ⟨q, rfl⟩, _⟩ := edges x hx
       exact ⟨q, below⟩
   · rw [kind] at other
     cases other
@@ -1186,7 +1214,7 @@ theorem nearby (rows : RowsStayLocalIn c env m) (reach : Reaches c env (Machine.
 /-- What the events of a step of an execution name is near the origin its
 strand runs in. -/
 theorem named {src : StepSource} (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
-    (rows : RowsStayLocalIn c env n) : Named (m.originOf src.concerns) m n := by
+    (rows : RowsStayLocalIn c env n) : Named m n src.concerns := by
   have facts := (along rows reach (.step _ _ _ _ step (.refl _))).1
   exact (one rows reach facts.1 facts.2 step (.refl _)).2
 

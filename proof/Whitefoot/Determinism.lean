@@ -55,20 +55,31 @@ def GuardsNameNoWord [Code C P] (c : C) : Prop :=
 /-- What keeps the strands of an execution apart where no access tells of
 it: a started context is given only values [WAIT-3], a guard names no
 one-word cell [SHARE-2], and each step of an execution in any order of the
-inputs names only places its frame may name (`RowsStayLocalIn`). The machine
+inputs names only places its frame may name (`RowsStayLocalIn`); and at each
+machine such an execution reaches the count of a live object is the number of
+handles held (`HandlesCountedIn`), and every handle the store holds names a
+live object (`StoredHandlesLive`), so that whether a step ends an object's
+last handle is what the handles say. The machine
 runs code of which these fail, which no accepted program is. The first two
 are theorems of every `SiteCode` (`SourceRowsProof.lean`);
-part L4 gives the third. -/
+part L4 gives the others. -/
 structure StrandsKeepApart [Code C P] (c : C) (env : Env) : Prop where
   values : StartArgsAreValues c
   guards : GuardsNameNoWord c
   places : ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m → RowsStayLocalIn c env.unordered m
+  counted : ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m → HandlesCountedIn m
+  stored : ∀ m : Machine P, Reaches c env.unordered (Machine.start c) m → StoredHandlesLive m
+
+/-- The environment in which the host never terminates the execution; the
+rest of the inputs and the choices at overlap sites stay. -/
+def Env.unterminated (env : Env) : Env := { env with inputs := { env.inputs with termination := none } }
 
 /-! ## The statement -/
 
 -- spec EXEC-7 be201504eebf0fb7
-/-- EXEC-7, line 4: of code no execution of which, in any order of its inputs,
-has a stuck strand or a race (`SafeRuns`), two executions that receive the
+/-- EXEC-7, line 4: of code no execution of which, in any order of its inputs
+and with no termination by the host, has a stuck strand or a race
+(`SafeRuns`), two executions that receive the
 same inputs in the same order, whose orders name every ordered effect each
 took, under one trusted base, and neither of which meets resource
 exhaustion, have the same observable behavior, and execute every context
@@ -83,16 +94,19 @@ ends the execution is fixed by no input [EXEC-7, line 2; EXEC-8, line 2].
 Each premise is needed, as the scripts of `Fixtures/Determinism.lean` show:
 a step that is stuck in one interleaving leaves no event, so race freedom of
 the two executions compared is not enough; an order of the inputs can keep a
-racing step from ever executing, so safety is taken over every order; and
-whether a trusted base reports exhaustion depends on how far each strand has
+racing step from ever executing, so safety is taken over every order; the
+host's termination can keep one from ever executing too, since no strand's
+host effect has a turn from then on, so safety is taken of the executions the
+host does not terminate; and whether a trusted base reports exhaustion depends on how far each strand has
 got, which is no input [SCOPE-3].
 
 The machine also runs code that no source has, and `StrandsKeepApart` excludes
 the part of it of which the statement is false (`Fixtures/Determinism.lean`,
-section 8, shows a script for each). -/
+section 8, shows a script for the first two). The executions compared may be
+ones the host terminates. -/
 def InputsDetermineContexts : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m₁ m₂ : Machine P),
-    SafeRuns c env → StrandsKeepApart c env →
+    SafeRuns c env.unterminated → StrandsKeepApart c env.unterminated →
     Reaches c env (Machine.start c) m₁ → Reaches c env (Machine.start c) m₂ →
     Final c env m₁ → Final c env m₂ →
     OrdersCover env m₁ → OrdersCover env m₂ →
@@ -149,10 +163,10 @@ def SourceCompleted (m : Machine P) : StepSource → Prop
   | _ => False
 
 /-- A machine that an execution of the code with every order of the inputs
-open reaches from the start, of code no execution of which has a stuck strand
-or a race. -/
+open reaches from the start, of code no execution of which that the host does
+not terminate has a stuck strand or a race. -/
 structure Good [Code C P] (c : C) (env : Env) (m : Machine P) : Prop where
-  safe : SafeRuns c env
+  safe : SafeRuns c env.unterminated
   reached : Reaches c env.unordered (Machine.start c) m
 
 /-! ## The statements the proof rests on -/
@@ -231,26 +245,27 @@ def OpenOrdersAllowEveryStep : Prop :=
     stepAt c env m s = some n → stepAt c env.unordered m s = some n
 
 /-- Under a trusted base that reports no exhaustion, two steps of different
-sources from a good machine of code whose strands keep apart, each allowed by the inputs, leaving the execution
-not ended and within the orders, can be taken in either order, to machines
-that hold the same state. -/
+sources from a good machine of code whose strands keep apart, each allowed by
+the inputs, leaving the execution not ended and within the orders, can be
+taken in either order, to machines that hold the same state. -/
 def StepsCommute : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m ma mb : Machine P) (a b : StepSource),
-    env.exhaust = Exhaust.never → StrandsKeepApart c env → Good c env m → a ≠ b →
+    env.exhaust = Exhaust.never → StrandsKeepApart c env.unterminated → Good c env m → a ≠ b →
     innerStep c env m a = some ma → innerStep c env m b = some mb →
       ∃ mab mba, innerStep c env ma b = some mab ∧ innerStep c env mb a = some mba ∧
         Machine.Same mab mba
 
 /-- Under a trusted base that reports no exhaustion, a step from a good
-machine of code whose strands keep apart that ends the execution within the orders is, after a step of another
-source that does not, still such a step, with the same observable behavior
-and the same events of its source. -/
+machine of code whose strands keep apart that ends the execution within the
+orders is, after a step of another source that does not, still such a step,
+with the same observable behavior and the same events of its source, the roots
+a scope's end names in any order. -/
 def EndIsKept : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m n mb : Machine P) (a b : StepSource),
-    env.exhaust = Exhaust.never → StrandsKeepApart c env → Good c env m → a ≠ b →
+    env.exhaust = Exhaust.never → StrandsKeepApart c env.unterminated → Good c env m → a ≠ b →
     endStep c env m a = some n → innerStep c env m b = some mb →
       ∃ n', endStep c env mb a = some n' ∧ observable n' = observable n ∧
-        sourceEvents n'.trace a = sourceEvents n.trace a
+        (sourceEvents n'.trace a).map Event.shape = (sourceEvents n.trace a).map Event.shape
 
 /-! ## Facts of the definitions -/
 
@@ -603,7 +618,7 @@ theorem finish_of [Code C P] {c : C} {env : Env} {p m : Machine P}
 
 theorem commuting (hCommute : StepsCommute) (hSame : SameRespectsSteps) (hFresh : CreationFresh)
     (hOpen : OpenOrdersAllowEveryStep) [Code C P] (c : C) (env : Env)
-    (hx : env.exhaust = Exhaust.never) (keep : StrandsKeepApart c env) :
+    (hx : env.exhaust = Exhaust.never) (keep : StrandsKeepApart c env.unterminated) :
     Confluence.Commuting (innerStep c env) Machine.Same (Good c env) := {
   refl := Machine.Same.refl
   symm := fun _ _ h => h.symm
@@ -621,14 +636,14 @@ theorem commuting (hCommute : StepsCommute) (hSame : SameRespectsSteps) (hFresh 
 theorem ending (hKept : EndIsKept) (hSame : SameRespectsSteps)
     (hEvents : EventsStayWithTheirStrand) (hCompleted : CompletedStays)
     (hOneEnd : OneEndInTurn) (hFresh : CreationFresh) (hOpen : OpenOrdersAllowEveryStep) [Code C P] (c : C) (env : Env)
-    (hx : env.exhaust = Exhaust.never) (keep : StrandsKeepApart c env) :
+    (hx : env.exhaust = Exhaust.never) (keep : StrandsKeepApart c env.unterminated) :
     Confluence.Ending (innerStep c env) (endStep c env) Machine.Same (Good c env)
       (fun m a => (sourceEvents m.trace a).map Event.shape) observable (fun m a => SourceCompleted m a) := {
   exclusive := fun _ _ _ h => innerStep_of_endStep h
   oneEnd := fun m a b na nb g ha hb => hOneEnd C P c env m na nb a b g ha hb
   kept := fun m a b n mb g hab ha hb =>
     have ⟨n', ht, ho, he⟩ := hKept C P c env m n mb a b hx keep g hab ha hb
-    ⟨n', ht, ho, congrArg _ he⟩
+    ⟨n', ht, ho, he⟩
   haltEqv := fun m m' a n g g' e h => by
     obtain ⟨hb, hend, hcov⟩ := endStep_some.mp h
     obtain ⟨n', hb', e'⟩ := hSame C P c env m m' n a g g' e hb
@@ -658,7 +673,8 @@ theorem inputsDetermineContexts_of (hCommute : StepsCommute) (hKept : EndIsKept)
     (hFresh : CreationFresh) (hOpen : OpenOrdersAllowEveryStep) : InputsDetermineContexts := by
   intro C P _ c env m₁ m₂ hsafe keep r₁ r₂ f₁ f₂ c₁ c₂ x₁ x₂
   have g : Good c env.noExhaustion (Machine.start c) := ⟨hsafe, Reaches.refl _⟩
-  have keep' : StrandsKeepApart c env.noExhaustion := ⟨keep.values, keep.guards, keep.places⟩
+  have keep' : StrandsKeepApart c env.noExhaustion.unterminated :=
+    ⟨keep.values, keep.guards, keep.places, keep.counted, keep.stored⟩
   obtain ⟨w₁, p₁, h₁, e₁⟩ := reaches_path hCovered hOpen (reaches_noExhaustion r₁) g c₁
   obtain ⟨w₂, p₂, h₂, e₂⟩ := reaches_path hCovered hOpen (reaches_noExhaustion r₂) g c₂
   obtain ⟨hout, hev⟩ := Confluence.executionsAgree

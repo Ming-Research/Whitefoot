@@ -861,7 +861,7 @@ def writeBesideScopeEnd : Script := ⟨[
     fun _ => .finish (.ret [(statusOwned 0)]) ],
   [ fun a => .write (v a "x") (.owned (u8 0)) (.finish (.goto (1, 1))),
     fun a => .finish (.start (2, 0) [("r", .ref (v a "x"))] none (1, 2)),
-    fun a => .finish (.scopeExit ["x"] [] (1, 3)),
+    fun _ => .finish (.scopeExit ["x"] [] (1, 3)),
     fun _ => .finish (.join (1, 4)),
     fun _ => .finish (.ret []) ],
   [ fun a => .read (v a "r") fun r =>

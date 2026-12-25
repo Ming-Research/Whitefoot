@@ -531,6 +531,9 @@ import Whitefoot.ConcurrencyProof.MemberOtherSteps
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberPrefixInduction
 import Whitefoot.ConcurrencyProof.MemberDefined
+import Whitefoot.ConcurrencyProof.AdjacentRace
+import Whitefoot.ConcurrencyProof.TakenTurns
+import Whitefoot.ConcurrencyProof.ForeignNames
 import Whitefoot.ConcurrencyProof.Theorems
 import Whitefoot.Types
 import Whitefoot.TypeArguments
