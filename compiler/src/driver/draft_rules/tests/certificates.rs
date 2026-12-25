@@ -224,3 +224,39 @@ fn probe(a: &[u64], b: &[u64], hist: &Array<u64, 8>) -> result: unit reads(a), r
         ("a callee's", source(&format!("{first}        add(cells: hist, at: y);\n")), range),
     ]);
 }
+
+/// [PAR-3, PAR-4] a read accumulates only where its value reaches nothing but
+/// the cell's accumulating writes, so a certificate leaves the pair where the
+/// value goes out through a copy a call reads by reference or a loop changes.
+#[test]
+fn a_certificate_leaves_a_read_whose_value_goes_out() {
+    let source = |used: &str| {
+        format!(
+            "fn look(value: &u64) -> result: u64 reads(value) {{
+  return value^;
+}}
+
+fn probe(hist: &Array<u64, 8>, out: &[u64]) -> result: unit writes(hist), writes(out) {{
+  let count = out^.len;
+  for (
+    k in 0_u64..count,
+    {APART}
+  ) {{
+    let seen = hist^[0_u64];
+    set hist^[0_u64] = seen +wrap 1_u64;
+{used}  }}
+  return unit;
+}}
+"
+        )
+    };
+    let range = Some("k in 0_u64..count,");
+    each(&[
+        ("not used", source("    set out^[k] = k;\n"), None),
+        ("stored", source("    set out^[k] = seen;\n"), range),
+    ]);
+    each(&[
+        ("read by a call", source("    let got = look(value: &seen);\n    set out^[k] = got;\n"), range),
+        ("changed in a loop", source("    for (m in 0_u64..2_u64) {\n      set seen = seen +wrap 1_u64;\n    }\n    set out^[k] = seen;\n"), range),
+    ]);
+}
