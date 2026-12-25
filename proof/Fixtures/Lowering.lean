@@ -175,6 +175,8 @@ def rows : List TRow := [
   { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
   { name := "Option<u8>", copy := true, variants := [[], ["u8"]] },
   { name := "Map<u8>", elem := some "Option<u8>", keyed := true, releaseAction := true },
+  { name := "Option<Three>", variants := [[], ["Box<u64>"], ["Box<u64>"]] },
+  { name := "Map<Three>", elem := some "Option<Three>", keyed := true, releaseAction := true },
   { name := "Shared<Map<u8>>", handle := true, releaseAction := true, state := some "Map<u8>" },
   { name := "Option<Box<u64>>", variants := [[], ["Box<u64>"]] },
   { name := "Map<Box<u64>>", elem := some "Option<Box<u64>>", keyed := true, releaseAction := true },
