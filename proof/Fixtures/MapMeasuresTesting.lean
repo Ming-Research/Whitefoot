@@ -435,7 +435,7 @@ def runWritten (t : T) (v : Owned) (runTy heldTy : T) (formed : List (Ev T)) (fa
 def overBytes (heldTy : T) (formed : List (Ev T)) (facts : List (Query T)) : Lowered :=
   runWritten "Array<u8>" (full [.int 8 false 7, .int 8 false 8, .int 8 false 9]) "Range<u8>" heldTy formed
     ([.le 0 1, .le 0 2, .le 0 3, .leLen 1 (B "w"), .leLen 2 (B "w"), .leLen 3 (B "w"), .ltLen 0 (B "w"),
-      .ltLen 2 (B "w")] ++ facts)
+      .ltLen 2 (B "w"), .leLen 1 (at_ "w" [.range "Array<u8>" 0 3])] ++ facts)
 
 def byte (i : Sym) : Ev T := .formRef "held" (at_ "w" [.index "Array<u8>" i])
 /-- `whole = &w[0..3]`, then `x = &whole^[0..1]`. -/
