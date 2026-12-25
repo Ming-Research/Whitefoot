@@ -51,7 +51,7 @@ use crate::ir::IrBlockId;
 use instances::{ATOMS, Ceiling, Clause, Reads};
 use literal::{Lin, Literal};
 use super::number::Num;
-use problem::{AtomKey, Former, Forming, hold};
+use problem::{AtomKey, Former, Forming};
 use search::{Problem, Work};
 pub(crate) use shortcut::Shortcuts;
 use theory::{Theory, TheoryWork, Unit};
@@ -342,7 +342,7 @@ fn form(
         hold_iterations(&mut former, iterations)?;
     }
     let closing = match goal {
-        Some(Posed::Relation(goal)) => Closing::Sides((vec![former.literals(goal, false)?], vec![former.literals(goal, true)?])),
+        Some(Posed::Relation(goal)) => Closing::Relation(goal),
         Some(Posed::Instance(instance)) => match former.instance_goal(instance)? {
             Some((clause, tuple)) => Closing::Instance(clause, tuple),
             None => return Ok(None),
@@ -368,15 +368,30 @@ fn form(
 type Sides = (Vec<Vec<Literal>>, Vec<Vec<Literal>>);
 
 /// What a formed problem is closed with.
-enum Closing {
+enum Closing<'g> {
     /// No goal: the problem alone.
     Alone,
-    /// A relation's alternatives where it fails and where it holds.
+    Relation(&'g Relation<ValueId>),
+    /// Alternatives over the atoms the problem already names.
     Sides(Sides),
     /// An instance of a clause at its values' expressions, whose
     /// alternatives are formed once the problem's atoms are.
     Instance(Clause, Vec<Lin>),
     Clause(Clause),
+}
+
+impl Closing<'_> {
+    /// The alternatives where the goal holds, or where it fails, named in
+    /// `former`: a combination one side names is no atom of the other's
+    /// problem [DER-1, DER-2]. `None` for a goal over a range clause, and for
+    /// none.
+    fn side(&self, former: &mut Former<'_, '_>, holds: bool) -> Result<Option<Vec<Vec<Literal>>>, StateFailure> {
+        Ok(match self {
+            Closing::Relation(goal) => Some(vec![former.literals(goal, holds)?]),
+            Closing::Sides((fails, held)) => Some(former.one_way(if holds { held } else { fails }.clone())?),
+            Closing::Alone | Closing::Instance(..) | Closing::Clause(_) => None,
+        })
+    }
 }
 
 /// An obligation whose problem with the goal's negation is over `ceiling`.
@@ -389,37 +404,48 @@ fn formed_over(negation: &Problem, ceiling: Ceiling) -> Formed {
 
 /// A formed problem's two problems: with the alternatives where its goal
 /// fails, and with those where it holds; with no goal, the problem alone.
-/// With no range clause the two share every atom, so the problem is opened
-/// once.
-fn close(mut former: Former<'_, '_>, closing: Closing) -> Result<Option<Formed>, StateFailure> {
+/// With no range clause the facts' values are opened once for both, and each
+/// problem then names and opens its own side of the goal.
+fn close(mut former: Former<'_, '_>, closing: Closing<'_>) -> Result<Option<Formed>, StateFailure> {
     let Some((clauses, instances)) = former.range_clauses()? else {
         return Ok(None);
     };
     if !clauses.is_empty() || !instances.is_empty() || matches!(closing, Closing::Instance(..) | Closing::Clause(_)) {
         return close_ranged(former, closing, &clauses, &instances);
     }
-    let (negated, held) = match closing {
-        Closing::Sides((negated, held)) => (former.one_way(negated)?, Some(former.one_way(held)?)),
-        _ => (vec![Vec::new()], None),
-    };
-    let compared = negated.iter().chain(held.iter().flatten()).cloned().collect::<Vec<_>>();
-    former.open_with(if held.is_some() { &compared } else { &[] })?;
+    former.open_values()?;
     let most_atoms = former.state.ceiling();
-    let over = |problem: &Problem| problem.size() > most_atoms;
-    let mut affirmed = former.problem;
-    let mut negation = affirmed.clone();
-    hold(&mut negation, negated.clone(), true);
-    if former.over_atoms || over(&negation) {
-        return Ok(Some(formed_over(&negation, Ceiling::Atoms)));
+    let (state, formed) = former.over(());
+    let mut negation = formed.clone().over(&mut *state).1;
+    let negated = match closing.side(&mut negation, false)? {
+        Some(negated) => {
+            negation.open_with(&negated)?;
+            negation.hold(negated.clone(), true);
+            negated
+        }
+        None => {
+            negation.open_with(&[])?;
+            vec![Vec::new()]
+        }
+    };
+    if negation.over_atoms || negation.problem.size() > most_atoms {
+        return Ok(Some(formed_over(&negation.problem, Ceiling::Atoms)));
     }
-    if former.over_instances {
-        return Ok(Some(formed_over(&negation, Ceiling::Instances)));
+    if negation.over_instances {
+        return Ok(Some(formed_over(&negation.problem, Ceiling::Instances)));
     }
-    // One over the ceiling refutes nothing.
-    let affirmed = held.and_then(|held| {
-        hold(&mut affirmed, held, true);
-        (!over(&affirmed)).then_some(affirmed)
-    });
+    let negation = negation.problem;
+    let mut former = formed.over(state).1;
+    let affirmed = match closing.side(&mut former, true)? {
+        Some(held) => {
+            former.open_with(&held)?;
+            former.hold(held, true);
+            // One over a ceiling refutes nothing.
+            let over = former.over_atoms || former.over_instances || former.problem.size() > most_atoms;
+            (!over).then_some(former.problem)
+        }
+        None => None,
+    };
     Ok(Some(Formed::Problems(Box::new(Problems {
         negation,
         affirmed,
@@ -434,7 +460,7 @@ fn close(mut former: Former<'_, '_>, closing: Closing) -> Result<Option<Formed>,
 /// each form their own instances and open their own values.
 fn close_ranged(
     former: Former<'_, '_>,
-    closing: Closing,
+    closing: Closing<'_>,
     clauses: &[Clause],
     instances: &[(Clause, Vec<Lin>)],
 ) -> Result<Option<Formed>, StateFailure> {
@@ -443,10 +469,10 @@ fn close_ranged(
     // different values, so each opens its own.
     let (state, formed) = former.over(());
     let mut negation = formed.clone().over(&mut *state).1;
+    let own = closing.side(&mut negation, false)?;
     hold_written(&mut negation, instances)?;
     let fails = match &closing {
-        Closing::Alone => vec![Vec::new()],
-        Closing::Sides((negated, _)) => negated.clone(),
+        Closing::Alone | Closing::Relation(_) | Closing::Sides(_) => own.unwrap_or_else(|| vec![Vec::new()]),
         // Each alternative names a conclusion's guards and its negation.
         // This includes an argument's own read condition [REL-4].
         Closing::Instance(clause, tuple) => negation.instance_fails(clause, tuple)?,
@@ -466,8 +492,7 @@ fn close_ranged(
     // selects the values for each family [DER-1, PRF-1]. A goal's
     // literals select values too, without being assumed as facts.
     let compared = match &closing {
-        Closing::Sides((negated, held)) => negated.iter().chain(held).cloned().collect(),
-        Closing::Instance(..) => fails.clone(),
+        Closing::Relation(_) | Closing::Sides(_) | Closing::Instance(..) => fails.clone(),
         Closing::Alone | Closing::Clause(_) => Vec::new(),
     };
     let negated = negation.one_way(fails)?;
@@ -486,17 +511,17 @@ fn close_ranged(
         return Ok(Some(Formed::Problems(Box::new(Problems { negation, affirmed: None, negated }))));
     }
     let mut former = formed.over(state).1;
+    let held = closing.side(&mut former, true)?;
     hold_written(&mut former, instances)?;
-    let compared = match &closing {
-        Closing::Instance(clause, tuple) => former.instance_fails(clause, tuple)?,
-        _ => compared,
+    let compared = match (&closing, &held) {
+        (Closing::Instance(clause, tuple), _) => former.instance_fails(clause, tuple)?,
+        (_, held) => held.clone().unwrap_or_default(),
     };
     former.open_families(&compared)?;
     let ceiling = match closing {
         Closing::Alone => None,
-        Closing::Sides((_, held)) => {
-            let held = former.one_way(held)?;
-            former.hold(held, true);
+        Closing::Relation(_) | Closing::Sides(_) => {
+            former.hold(held.unwrap_or_default(), true);
             former.ceiling(clauses, most_atoms)?
         }
         Closing::Instance(clause, tuple) => {
@@ -508,8 +533,8 @@ fn close_ranged(
             former.ceiling(&clauses, most_atoms)?
         }
     };
-    // One over the ceiling refutes nothing.
-    let affirmed = if ceiling.is_none() && !former.over_atoms {
+    // One over a ceiling refutes nothing.
+    let affirmed = if ceiling.is_none() && !former.over_atoms && !former.over_instances {
         former.bypasses()?;
         Some(former.problem)
     } else {

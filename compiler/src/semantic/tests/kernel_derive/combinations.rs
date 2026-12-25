@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use super::*;
+use crate::semantic::kernel::derive::instances::ATOMS;
 use crate::semantic::kernel::derive::{Judgment, Posed, basis_with, decide_goal_in};
 use crate::semantic::kernel::relation::{DomainSide, RangeClause, Root, Version};
 use crate::semantic::kernel::state::facts::Instance;
@@ -239,28 +240,9 @@ fn an_owed_instance_is_refuted_with_its_premises() {
     };
     at_close(facts, |state, point, goal| {
         let values = values_of(goal);
-        let bound = |position| Read {
-            root: Root::Bound(position),
-            steps: Vec::new(),
-            version: Version::AtPoint,
-            domain: DomainSide::HoldsWhereDefined,
-        };
-        let number = |value: i128| Sum::<Read>::constant(Num::from(value));
-        let mut weighed = Sum::term(bound(1));
-        weighed.add_term(bound(0), &Num::from(4_i128));
-        let clause = |most| RangeClause {
-            binders: vec![(number(0).linear(), number(1 << 64).linear()); 2],
-            endpoints: Vec::new(),
-            path_reads: Vec::new(),
-            guards: vec![compare(&number(1), Written::LessEqual, &Sum::term(bound(0)))],
-            conclusions: vec![compare(&weighed, Written::LessEqual, &number(most))],
-            written: Arc::default(),
-            guard_reads: Vec::new(),
-            conclusion_reads: vec![Vec::new()],
-        };
         for (most, expected) in [(3, Some(Outcome::Refuted)), (4, None)] {
             let owed = Instance {
-                clause: clause(most),
+                clause: weighed(most),
                 at: point,
                 roots: Vec::new(),
                 values: values.clone(),
@@ -273,6 +255,96 @@ fn an_owed_instance_is_refuted_with_its_premises() {
             }
         }
     });
+}
+
+/// `forall i, j in 0..2^64 when 1 <= i: 4 * i + j <= most`.
+fn weighed(most: i128) -> RangeClause<Read> {
+    let bound = |position| Read {
+        root: Root::Bound(position),
+        steps: Vec::new(),
+        version: Version::AtPoint,
+        domain: DomainSide::HoldsWhereDefined,
+    };
+    let number = |value: i128| Sum::<Read>::constant(Num::from(value));
+    let mut weighed = Sum::term(bound(1));
+    weighed.add_term(bound(0), &Num::from(4_i128));
+    RangeClause {
+        binders: vec![(number(0).linear(), number(1 << 64).linear()); 2],
+        endpoints: Vec::new(),
+        path_reads: Vec::new(),
+        guards: vec![compare(&number(1), Written::LessEqual, &Sum::term(bound(0)))],
+        conclusions: vec![compare(&weighed, Written::LessEqual, &number(most))],
+        written: Arc::default(),
+        guard_reads: Vec::new(),
+        conclusion_reads: vec![Vec::new()],
+    }
+}
+
+fn not(relation: Relation<ValueId>) -> Relation<ValueId> {
+    Relation::Not(Box::new(relation))
+}
+
+/// The facts and the goal a case poses over two comparisons.
+type PosedOver = dyn Fn([Relation<ValueId>; 2]) -> (Vec<Relation<ValueId>>, Relation<ValueId>);
+
+/// [DER-1, DER-2] each of a goal's two problems counts the truth values its
+/// own side names. The negation of `p || q` is two literals, so the goal is
+/// proved within the atoms of the same state with those literals as facts,
+/// and refuted only with one atom more, the truth value of `p || q` where it
+/// holds. The negation of `p && q` has that value itself. So it is with an
+/// instance among the facts, whose problems are formed apart.
+#[test]
+fn each_problem_of_a_goal_counts_its_own_truth_values() {
+    let (kept, records) = checked(GAP, "gap");
+    for ranged in [false, true] {
+        // The outcome under `ceiling` with `x + y` bounded by `sum`, the
+        // facts and the goal over `x <= 20` and `y <= 20`.
+        let outcome = |ceiling: usize, sum: (Written, i128), posed: &PosedOver| {
+            let mut state = kept.state().expect("the state forms").tried(ceiling, Trial::default());
+            let mut found = None;
+            each_invariant_of(&kept, &records, &mut state, |_, state, point, invariant, goal| {
+                if invariant != "close" {
+                    return;
+                }
+                let values = values_of(goal);
+                let [x, y] = values.as_slice() else {
+                    panic!("x and y: {values:?}");
+                };
+                let mut both = Sum::term(*x);
+                both.add_term(*y, &Num::ONE);
+                let (more, goal) = posed([within(*x, 20), within(*y, 20)]);
+                let mut facts = vec![Fact::Relation(compare(&both, sum.0, &constant(sum.1)))];
+                facts.extend(more.into_iter().map(Fact::Relation));
+                if ranged {
+                    facts.push(Fact::Instance(Instance {
+                        clause: weighed(1000),
+                        at: point,
+                        roots: Vec::new(),
+                        values: values.clone(),
+                    }));
+                }
+                found = Some(judge_with(state, point, &facts, &goal, Shortcuts::Off).expect("judged").outcome);
+            });
+            found.expect("the goal is judged")
+        };
+        let over = Outcome::OverCeiling(Ceiling::Atoms);
+        let apart = |[p, q]: [Relation<ValueId>; 2]| (vec![not(p), not(q)], Relation::False);
+        let neither = |[p, q]: [Relation<ValueId>; 2]| (vec![not(p.clone()), not(q.clone())], Relation::Or(vec![p, q]));
+        let either = |sides: [Relation<ValueId>; 2]| (Vec::new(), Relation::Or(sides.to_vec()));
+        let both = |sides: [Relation<ValueId>; 2]| (Vec::new(), Relation::And(sides.to_vec()));
+        let (low, high) = ((Written::LessEqual, 40), (Written::GreaterEqual, 42));
+
+        let atoms = (1..ATOMS).find(|ceiling| outcome(*ceiling, high, &apart) != over).expect("a ceiling");
+        assert!(atoms > 1, "ranged {ranged}: a smaller ceiling is passed");
+        assert_eq!(outcome(atoms, low, &either), Outcome::Proved, "ranged {ranged}");
+        assert_eq!(outcome(atoms - 1, low, &either), over, "ranged {ranged}");
+
+        let open = outcome(atoms, high, &neither);
+        assert!(matches!(open, Outcome::Open { .. }), "ranged {ranged}: {open:?}");
+        assert_eq!(outcome(atoms + 1, high, &neither), Outcome::Refuted, "ranged {ranged}");
+        assert_eq!(outcome(atoms, high, &both), over, "ranged {ranged}");
+        assert_eq!(outcome(atoms + 1, high, &both), Outcome::Refuted, "ranged {ranged}");
+    }
 }
 
 fn nodes(relation: &Relation<Read>) -> usize {
