@@ -1064,6 +1064,8 @@ import Whitefoot.TypeProof.ConstNames
 import Whitefoot.StuckOwners
 import Whitefoot.Attempts
 import Whitefoot.StopStatements
+import Whitefoot.TypingWalk
+import Whitefoot.TypingStatements
 import Whitefoot.OwnProofs.AttemptsRealized
 import Whitefoot.OwnProofs.TransferArguments
 import Whitefoot.OwnProofs.RowPart
