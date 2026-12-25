@@ -69,9 +69,9 @@ theorem entry_back (premises : CleanupPremises c env) (reach : Reaches c env.uno
   have kept : ∀ {o : ObjId} {ob : Obj}, m.obj? o = some ob → n.unshared o = true → m.unshared o = true := by
     intro o ob look un
     obtain ⟨ob', look', kind⟩ := kind_after reach step look
-    obtain ⟨ob₂, look₂, un⟩ := CleanupOrder.unshared_iff.mp un
+    obtain ⟨ob₂, look₂, un⟩ := Machine.unshared_iff.mp un
     obtain rfl := Option.some.inj (look'.symm.trans look₂)
-    exact CleanupOrder.unshared_iff.mpr ⟨ob, look, by rwa [← kind]⟩
+    exact Machine.unshared_iff.mpr ⟨ob, look, by rwa [← kind]⟩
   cases q with
   | drop => cases entry
   | endOfLife o r =>
@@ -86,7 +86,7 @@ theorem entry_back (premises : CleanupPremises c env) (reach : Reaches c env.uno
     | some o =>
       rw [found] at entry
       have un : n.unshared o = true := entry
-      obtain ⟨ob', look', kind⟩ := CleanupOrder.unshared_iff.mp un
+      obtain ⟨ob', look', kind⟩ := Machine.unshared_iff.mp un
       obtain ⟨before, after, eq⟩ := List.append_of_mem mem
       have was := ((cleanable_of_reaches premises reach).follows t ht before after p walk o eq
         (CleanupOrder.unshared_root found look' kind)).1

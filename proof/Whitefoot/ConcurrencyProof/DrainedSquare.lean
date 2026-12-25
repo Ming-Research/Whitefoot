@@ -217,7 +217,7 @@ theorem sameOwners (premises : CleanupPremises c env) (reachX : Reaches c env.un
     | endOfLife o r =>
       have hO : O o = true := by simpa [keeps] using k
       obtain ⟨ob, look, _, zero⟩ := due_of_owed reach ht hq
-      refine CleanupOrder.unshared_iff.mpr ⟨ob, look, fun shared => ?_⟩
+      refine Machine.unshared_iff.mpr ⟨ob, look, fun shared => ?_⟩
       have := kept o ob hO ((same o).trans look) shared
       omega
   have goneX := gone reachX fun _ => rfl
