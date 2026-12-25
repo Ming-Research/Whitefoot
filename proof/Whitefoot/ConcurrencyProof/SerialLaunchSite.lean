@@ -2,6 +2,8 @@ import Whitefoot.ConcurrencyProof.SerialLevels
 import Whitefoot.ConcurrencyProof.FrameSample
 import Whitefoot.ConcurrencyProof.JoinSegments
 import Whitefoot.ConcurrencyProof.JoinChildSources
+import Whitefoot.ConcurrencyProof.SerialMemberRebuilt
+import Whitefoot.StateProof.Header
 
 /-!
 # A differing site just launched
@@ -27,85 +29,6 @@ open Launch (column childId childFrame childStrand columnAt columnMem columnSize
   orderedExact takenLaunch orderedLaunch reachedValid bindAbsent)
 
 /-! ## Writing back what a place holds -/
-
-private theorem set_join : ∀ (ps : Parts) (i : Nat) (qs : Parts),
-    ps.set? i (ps.get? i).join = some qs → qs = ps
-  | .nil, _, _, h => by simp [Parts.set?] at h
-  | .vacant _, 0, _, h => (Option.some.inj h).symm
-  | .full _ _, 0, _, h => (Option.some.inj h).symm
-  | .vacant r, i + 1, _, h => by
-    simp only [Parts.get?, Parts.set?] at h
-    obtain ⟨rs, hs, rfl⟩ := Option.map_eq_some_iff.mp h
-    rw [set_join r i rs hs]
-  | .full _ r, i + 1, _, h => by
-    simp only [Parts.get?, Parts.set?] at h
-    obtain ⟨rs, hs, rfl⟩ := Option.map_eq_some_iff.mp h
-    rw [set_join r i rs hs]
-
-private theorem at_part (h : Bool) (t : Nat) (ps : Parts) (i : Nat) :
-    (Owned.agg h t ps).at? [i] = (ps.get? i).join := by
-  cases hg : ps.get? i with
-  | none => simp [Owned.at?, hg]
-  | some x => cases x <;> simp [Owned.at?, hg]
-
-private theorem at_key (m : Sparse) (i : Nat) : (Owned.keyed m).at? [i] = m.get i := by
-  cases hg : m.get i <;> simp [Owned.at?, hg]
-
-/-- Setting the part at a path to what it holds, a value or none, changes
-nothing. -/
-private theorem setAt_back (path : Path) : ∀ v b : Owned, v.setAt path (v.at? path) = some b → b = v := by
-  induction path with
-  | nil => intro v b h; cases v <;> simp [Owned.setAt] at h
-  | cons i rest ih =>
-    intro v b h
-    cases v with
-    | agg hp t ps =>
-      cases rest with
-      | nil =>
-        rw [at_part] at h
-        simp only [Owned.setAt, List.isEmpty_nil, ↓reduceIte] at h
-        obtain ⟨qs, hs, rfl⟩ := Option.map_eq_some_iff.mp h
-        rw [set_join ps i qs hs]
-      | cons j l =>
-        cases hg : ps.get? i with
-        | none => simp [Owned.setAt, hg] at h
-        | some x =>
-          cases x with
-          | none => simp [Owned.setAt, hg] at h
-          | some c =>
-            have e : (Owned.agg hp t ps).at? (i :: j :: l) = c.at? (j :: l) := by
-              simp only [Owned.at?, hg]
-            rw [e] at h
-            cases hc : c.setAt (j :: l) (c.at? (j :: l)) with
-            | none => simp [Owned.setAt, hg, hc] at h
-            | some d =>
-              have same := ih c d hc
-              subst same
-              simp only [Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, hg, hc] at h
-              obtain ⟨qs, hs, rfl⟩ := Option.map_eq_some_iff.mp h
-              rw [set_join ps i qs (by rw [hg]; exact hs)]
-    | keyed s =>
-      cases rest with
-      | nil =>
-        rw [at_key] at h
-        simp only [Owned.setAt, List.isEmpty_nil, ↓reduceIte, Sparse.set_get] at h
-        exact (Option.some.inj h).symm
-      | cons j l =>
-        cases hg : s.get i with
-        | none => simp [Owned.setAt, hg] at h
-        | some c =>
-          have e : (Owned.keyed s).at? (i :: j :: l) = c.at? (j :: l) := by
-            simp only [Owned.at?, hg]
-          rw [e] at h
-          cases hc : c.setAt (j :: l) (c.at? (j :: l)) with
-          | none => simp [Owned.setAt, hg, hc] at h
-          | some d =>
-            have same := ih c d hc
-            subst same
-            simp only [Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, hg, hc] at h
-            rw [← hg, Sparse.set_get] at h
-            exact (Option.some.inj h).symm
-    | _ => simp [Owned.setAt] at h
 
 /-- `s` and `t` hold the same at every root and have the same activations. -/
 def Same (s t : Store) : Prop := SameStore s t ∧ s.acts = t.acts
@@ -145,47 +68,10 @@ theorem put_back {s t : Store} {p : Place} (put : s.put p (s.get? p) = some t) :
         simp only [Store.get?, root]
       have same : y = v.at? (i :: l) := StorePut.ownedInj (hy.symm.trans here)
       rw [same] at set
-      have eq := setAt_back _ _ _ set
+      have eq := StateProof.setAt_same l i v v' set
       subst eq
       exact after.trans root.symm
   · exact StorePut.putOther (q := ⟨q, []⟩) put h
-
-/-- What a map's entry holds is a value of an entry. -/
-private theorem entryPacks {s : Store} {p : Place} {v : Owned} (h : s.get? p = some (.owned v))
-    (entry : s.selectsEntry p = true) : ∃ e, Sparse.pack (some v) = some e := by
-  obtain ⟨r, path⟩ := p
-  rcases rel_nil_or_snoc path with e | ⟨q, i, e⟩
-  · subst path
-    simp [Store.selectsEntry] at entry
-  · subst path
-    simp only [Store.selectsEntry, (rel_snoc_last q i).2, Bool.and_eq_true] at entry
-    have keyed := entry.2
-    obtain ⟨m, parent⟩ : ∃ m, s.get? ⟨r, q⟩ = some (.owned (.keyed m)) := by
-      unfold keyedRead at keyed
-      split at keyed
-      · exact ⟨_, by assumption⟩
-      · contradiction
-    obtain ⟨w, old, hw⟩ := rel_get?_owned h
-    obtain ⟨w', old', hw'⟩ := rel_get?_owned parent
-    have eq : w = w' := by
-      have both := old.symm.trans old'
-      simpa using both
-    subst eq
-    rw [rel_at?_append, hw', Option.bind_some, at_key] at hw
-    exact ⟨m.find? i, by rw [← hw]; exact Sparse.pack_unpack _⟩
-
-/-- What a place that exists holds, a value or none, can be written back. -/
-private theorem putsBack {s : Store} {p : Place} (live : s.placeExists p = true)
-    (held : s.get? p = none ∨ ∃ v, s.get? p = some (.owned v)) : (s.put p (s.get? p)).isSome = true := by
-  rcases held with empty | ⟨v, hv⟩
-  · obtain ⟨t, put⟩ := StorePut.putDefined (x := none) live fun w eq => by cases eq
-    rw [empty]
-    exact Option.isSome_iff_exists.mpr ⟨t, put⟩
-  · obtain ⟨t, put⟩ := StorePut.putDefined (x := some v) live fun w eq entry => by
-      cases Option.some.inj eq
-      exact entryPacks hv entry
-    rw [hv]
-    exact Option.isSome_iff_exists.mpr ⟨t, put⟩
 
 /-! ## The reduction where no member completed -/
 
@@ -202,7 +88,7 @@ private theorem writeBack (m : Machine P) (y : StrandId) (ks : List EvKind) (hol
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1
   obtain ⟨t, put⟩ := StorePut.putDefined (x := some v) live fun w eq entry => by
     cases Option.some.inj eq
-    exact entryPacks read entry
+    exact SerialMemberRebuilt.entry_packs read entry
   change m.store.put p (some (.owned v)) = some t at put
   let mid : Machine P := { m.emit y ks with store := t }
   refine ⟨mid.emit y (EvKind.ofWrite { kind := .write, place := p } p (.owned v)), ?_, ?_, ?_, ?_, ?_⟩
@@ -343,33 +229,6 @@ structure Lowered (b : MemberSite P) (r q : Machine P) : Prop where
   taken : ∀ z k, (z, k) ∈ r.members ↔ (z, k) ∈ b.before.members ∨ b.Starts z k
   members : ∀ z k, (z, k) ∈ q.members ↔ (z, k) ∈ b.before.members ∨
     ∃ l, b.Starts z l ∧ k = { l with taken := false }
-
-private theorem findOther (xs : List (Strand P)) (p : Strand P) {s : StrandId} (ne : s ≠ p.id) :
-    (xs.map fun x => if x.id == p.id then p else x).find? (·.id == s) = xs.find? (·.id == s) := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih =>
-    simp only [List.map_cons, List.find?_cons]
-    by_cases h : x.id = p.id
-    · have no : (p.id == s) = false := by simpa using Ne.symm ne
-      simp only [h, beq_self_eq_true, ↓reduceIte, no]
-      exact ih
-    · have no : (x.id == p.id) = false := by simpa using h
-      simp only [no, Bool.false_eq_true, ↓reduceIte]
-      rw [ih]
-
-private theorem findSame (xs : List (Strand P)) (p : Strand P) {s : StrandId} {t : Strand P}
-    (same : p.id = s) (found : xs.find? (·.id == s) = some t) :
-    (xs.map fun x => if x.id == p.id then p else x).find? (·.id == s) = some p := by
-  subst same
-  induction xs with
-  | nil => cases found
-  | cons x xs ih =>
-    by_cases h : x.id = p.id
-    · simp [h]
-    · have no : (x.id == p.id) = false := by simpa using h
-      simp only [List.map_cons, List.find?_cons, no, Bool.false_eq_true, ↓reduceIte] at found ⊢
-      exact ih found
 
 private theorem gotoFrames {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     (h : st.frames = f :: fs) (next : P) :
@@ -515,7 +374,9 @@ theorem Began.other (w : Began c env b fs evs) {s : StrandId} (ne : s ≠ b.star
     exact old _ (bornMem.mpr ⟨j, (List.getElem?_eq_some_iff.mp ha).1, rfl⟩) (beq_iff_eq.mp found).symm
   unfold Machine.strand?
   rw [w.left.strands]
-  refine (findOther _ (waiting b) ne).trans ?_
+  refine (FrameStep.strand?_setStrand_other { b.before with strands := b.before.strands ++ strands b }
+    (st := waiting b) ne).trans ?_
+  show (b.before.strands ++ strands b).find? (·.id == s) = _
   rw [List.find?_append, none, Option.or_none]
 
 /-- A strand after the launch is the waiting starter, one from before it or a
@@ -536,15 +397,13 @@ private def CellHeld (T : Place → Owned → Prop) (b : MemberSite P) (cl : Cel
   ({ kind := .write, place := b.starter.reached cl.cell } : Access).defined b.store
       b.starter.writes = true ∧
     (∀ e f, cl.family = .op e f → ∃ v, b.store.get? (b.starter.reached cl.cell) = some (.owned v)) ∧
-    cl.family.Starts (T cl.cell) (b.store.get? (b.starter.reached cl.cell)) ∧
-    (b.store.get? (b.starter.reached cl.cell) = none ∨
-      ∃ v, b.store.get? (b.starter.reached cl.cell) = some (.owned v) ∧ T cl.cell v)
+    cl.family.Starts (T cl.cell) (b.store.get? (b.starter.reached cl.cell))
 
 private theorem cellHeld (facts : MemberFacts c env J V den T b.start) (w : Began c env b fs evs)
     {cl : Cell} (mem : cl ∈ b.cells) : CellHeld T b cl := by
   obtain ⟨reach, _, _, _, _, _, _, step, _⟩ := w.occurs
   obtain ⟨targets, _⟩ := facts.sites b w.occurs
-  obtain ⟨legal, accesses⟩ := targets.2 cl mem
+  obtain ⟨_, accesses⟩ := targets.2 cl mem
   obtain ⟨_, holds, _⟩ := facts.lawful b.before b.starter b.frame fs b.store evs b.entries b.cells
     b.next cl ⟨reach, .step _ _ _ (.strand _) step (.refl _)⟩
     (List.mem_of_find?_eq_some w.row.lookup) w.row.mode w.row.empty w.row.frames w.row.row mem
@@ -564,11 +423,10 @@ private theorem cellHeld (facts : MemberFacts c env J V den T b.start) (w : Bega
       cases h with
       | owned v =>
         rw [hv] at holds
-        exact ⟨fun _ _ _ => ⟨v, rfl⟩, holds, .inr ⟨v, rfl, holds⟩⟩
+        exact ⟨fun _ _ _ => ⟨v, rfl⟩, holds⟩
       | _ => rw [hv] at holds; exact holds.elim
   | mark v =>
-    rw [hf] at legal
-    exact ⟨(by intro _ _ h; cases h), trivial, (show _ ∧ _ from legal).2⟩
+    exact ⟨(by intro _ _ h; cases h), trivial⟩
 
 theorem Began.installed (w : Began c env b fs evs) :
     Installed b.before b.start b.frame.origin true b.entries (copies b.cells) b.store := by
@@ -689,18 +547,16 @@ theorem newSite_open (facts : MemberFacts c env J V den T b.start) (w : Began c 
         rw [variedCopy head hi, same.get]
         exact (keptGet w (FrameStep.defined_root ok)).symm
       · intro i cl hi
-        obtain ⟨ok, _, _, held⟩ := cellHeld facts w (List.mem_of_getElem? hi)
+        obtain ⟨ok, _⟩ := cellHeld facts w (List.mem_of_getElem? hi)
         have live := FrameStep.defined_root ok
         have here : r.store.get? (b.starter.reached cl.cell) = b.store.get? (b.starter.reached cl.cell) :=
           (same.get _).trans (keptGet w live)
         change (r.store.put (b.starter.reached cl.cell)
           ((variedStart b).store.get? (copyPlace (z.id, 0) i))).isSome = true
         rw [variedCopy head hi, ← here]
-        refine putsBack ?_ ?_
-        · rw [same.places, keptExists w live]
-          exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1
-        · rw [here]
-          exact held.imp id fun ⟨v, hv, _⟩ => ⟨v, hv⟩
+        refine SerialMemberRebuilt.put_held ?_ rfl
+        rw [same.places, keptExists w live]
+        exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp ok).1).1
 
 /-! ## The site put back -/
 
@@ -940,10 +796,8 @@ theorem newSite_lower (facts : MemberFacts c env J V den T b.start) (w : Began c
       exact congrArg (fun p => some (({ r with store := (newSite b).inPlace z r.store } :
         Machine P).setStrand p)) record
   obtain ⟨v, lower, roots, acts⟩ := shape
-  have strandsR : (({ r with store := v } : Machine P).setStrand parent).strands =
-      b.start.strands.map fun x => if x.id == parent.id then parent else x := by
-    change r.strands.map _ = _
-    rw [keepStrands]
+  have lookup : ∀ s, ({ r with store := v } : Machine P).strand? s = b.start.strand? s :=
+    ReplayControl.strand?_congr keepStrands
   obtain ⟨u, batch, counts, _, store⟩ := w.left.batch
   obtain ⟨u', batch', counts', members', store'⟩ := inOrder.batch
   refine ⟨_, lower, ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
@@ -957,18 +811,14 @@ theorem newSite_lower (facts : MemberFacts c env J V den T b.start) (w : Began c
       simp only [Machine.counts, Machine.setStrand, keepOrigins]
     rw [mine, w.installed.counts, installed.counts]
   · rw [starterQ]
-    have found : b.start.strand? b.starter.id = some (waiting b) := w.starterAt
-    unfold Machine.strand? at found ⊢
-    rw [strandsR]
-    exact findSame _ parent rfl found
+    exact FrameStep.strand?_setStrand_self { r with store := v } (st := parent) rfl
+      ((lookup b.starter.id).trans w.starterAt)
   · intro s ne
-    unfold Machine.strand?
-    rw [strandsR]
-    exact findOther _ parent ne
+    exact (FrameStep.strand?_setStrand_other { r with store := v } (st := parent) ne).trans (lookup s)
   · intro s ne
     unfold Machine.strand?
     rw [inOrder.strands, List.append_nil]
-    exact findOther _ parent ne
+    exact FrameStep.strand?_setStrand_other b.before (st := parent) ne
   · intro z k
     change (z, k) ∈ r.members ↔ _
     rw [keepMembers, w.members, w.starts]
