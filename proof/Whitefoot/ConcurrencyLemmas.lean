@@ -13,9 +13,9 @@ a closed `Prop` of part L12, and the theorems that join them:
   decide of objects and binding scopes (`FrameFromEvents`), each proved whole
   by a walk over every kind of step (`ConcurrencyProof/FrameStep.lean`,
   `ConcurrencyProof/FrameReads.lean`), and that a step is taken alike where
-  what it reads agrees (`FrameRepeats`), with a part for each class of a
-  source's step (`sourceClass`) and a theorem that gives the whole from its
-  three parts, which splits the class and not the step function;
+  what it reads agrees (`FrameRepeats`), proved for each class of a source's
+  step (`sourceClass`) in a file of its own, of machines that need not be
+  reached, and joined in `ConcurrencyProof/FrameRepeated.lean`;
 - this part's invariants;
 - the orders of [EXEC-4] that keep an execution free of races, one statement
   for each class of place, from which `ConcurrencyProof/RaceFree.lean` proves
@@ -54,8 +54,8 @@ transfer, returns, makes or completes a host call, takes an input or ends the
 execution, and the host's production of an outcome or termination (`rows`);
 a step on an object, a scope's exit, or a release, an end of life or the
 drop of a replaced activation that a strand owes (`objects`); and an overlap
-site, a start or a join (`sites`). `FrameRepeats` has a part for each class,
-which one block proves. -/
+site, a start or a join (`sites`). `FrameRepeats` is proved one class at a
+time. -/
 inductive StepClass where
   | rows
   | objects
@@ -425,20 +425,6 @@ def FrameRepeatsFor (cls : StepClass → Prop) : Prop :=
 
 /-- A step is taken alike from a machine that agrees on what it reads. -/
 def FrameRepeats : Prop := FrameRepeatsFor fun _ => True
-/-- `FrameRepeats` at the steps of the class of rows; block F1's. -/
-def FrameRepeatsRows : Prop := FrameRepeatsFor (· = .rows)
-/-- `FrameRepeats` at the steps of the class of objects; block F2's. -/
-def FrameRepeatsObjects : Prop := FrameRepeatsFor (· = .objects)
-/-- `FrameRepeats` at the steps of the class of sites; block F3's. -/
-def FrameRepeatsSites : Prop := FrameRepeatsFor (· = .sites)
-
-theorem frameRepeats_of (h₁ : FrameRepeatsRows) (h₂ : FrameRepeatsObjects) (h₃ : FrameRepeatsSites) :
-    FrameRepeats := by
-  intro C P _ c env m m' n s rm rn _ h ha
-  cases hk : sourceClass c m s with
-  | rows => exact h₁ C P c env m m' n s rm rn hk h ha
-  | objects => exact h₂ C P c env m m' n s rm rn hk h ha
-  | sites => exact h₃ C P c env m m' n s rm rn hk h ha
 
 /-! ## The invariants of chapter 12 -/
 
