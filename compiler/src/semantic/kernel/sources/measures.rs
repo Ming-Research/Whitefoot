@@ -9,7 +9,7 @@ use super::super::derive::Outcome;
 use super::obligations::RecordKind;
 use super::operations::{relation, sum};
 use crate::ir::{IrAnalysisCall, IrPlaceId, IrStep, IrValueId};
-use crate::semantic::kernel::relation::Written;
+use crate::semantic::kernel::relation::{Read, Step as ReadStep, Written};
 use crate::semantic::kernel::state::facts::Fact;
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State, StateFailure, fixed_measure_const};
@@ -35,7 +35,8 @@ pub(crate) fn read(
     if let Some((IrStep::Measure(measure), prefix)) = ir_place.steps.split_last() {
         facts.extend(measure_facts(state, point, place, prefix.len(), *measure, value)?);
         // [STATE-2] a value that is no read of its own takes its cell's bound
-        // where it is read; the derivation gives it of every other.
+        // where it is read; the derivation gives it of every other. A
+        // relation's reads take it by [`relation_reads`].
         if state.bound_beside(value)?.is_none()
             && let Some(measured) = state.place_type(point, place, prefix.len())?.and_then(CheckedType::measured)
             && let Some(greater) = measure.bounded_by(measured)
@@ -49,6 +50,51 @@ pub(crate) fn read(
         index: point.index + 1,
     };
     Walk::publish(state, after, facts);
+    Ok(())
+}
+
+/// [STATE-2] what its cell states of each measure among `reads`, those a
+/// relation makes, each from the point `at` gives it: what [`read`] gives of
+/// a program's read, where the derivation gives nothing of the value. `value`
+/// gives what a read names.
+pub(crate) fn relation_reads(
+    state: &mut State<'_>,
+    reads: &[Read],
+    at: impl Fn(&Read) -> Point,
+    mut value: impl FnMut(&mut State<'_>, &Read) -> Result<Option<ValueId>, StateFailure>,
+) -> Result<(), StateFailure> {
+    for read in reads {
+        let (prefix, measure) = match read.steps.as_slice() {
+            [prefix @ .., ReadStep::Pages, ReadStep::Measure(_)] => (prefix, CheckedMeasure::Pages),
+            [prefix @ .., ReadStep::Measure(measure)] => (prefix, *measure),
+            _ => continue,
+        };
+        let Some(measured) = value(state, read)? else {
+            continue;
+        };
+        if state.bound_beside(measured)?.is_some() {
+            continue;
+        }
+        let mut other = Read {
+            steps: prefix.to_vec(),
+            ..read.clone()
+        };
+        let Some(greater) = value(state, &other)?
+            .and_then(|whole| state.type_of(whole))
+            .and_then(CheckedType::measured)
+            .and_then(|kind| measure.bounded_by(kind))
+        else {
+            continue;
+        };
+        other.steps.push(ReadStep::Measure(greater));
+        let Some(bound) = value(state, &other)? else {
+            continue;
+        };
+        let point = at(read);
+        if state.first_bounded(point, measured, bound) {
+            state.add(point, holds(&[(measured, 1)], Written::LessEqual, &[(bound, 1)], 0));
+        }
+    }
     Ok(())
 }
 

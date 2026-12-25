@@ -41,7 +41,8 @@ use super::relation::{
     Arguments, Bound, CompareOp, Formed, FormationFailure, Linear, Operand, RangeClause, Read, Refusal, Relation, Root, Subscript,
     Sum, Written, WrittenComparison, compare,
 };
-use super::sources::contracts::{Binder, length_text, subscript_bound};
+use super::sources::contracts::{Binder, clause_measures, length_text, linear_measures, relation_measures, subscript_bound};
+use super::sources::measures;
 use super::derive::Shortcuts;
 use super::sources::derivation::{Derivation as Deriving, Judged, One};
 use super::sources::operations::integer_domain;
@@ -678,6 +679,7 @@ fn on_values(
     bound: Option<&Bound<Read>>,
     multiplicity: Option<&Multiplicity>,
 ) -> Result<FormedStep, Fault> {
+    Binder::Body { at: point, results: None }.state_measures(state, relation_measures(relation))?;
     let derived = named_values(state, point, relation)?;
     let bound = match bound {
         None => None,
@@ -707,8 +709,12 @@ fn named(
     type_bound: Option<&Bound<Read>>,
     values: &[Operand],
 ) -> Result<FormedStep, Fault> {
+    let entering = Binder::Body { at: point, results: None };
     let mut written = Vec::with_capacity(values.len());
     for operand in values {
+        if let Operand::Integer(linear, _) = operand {
+            entering.state_measures(state, linear_measures(linear))?;
+        }
         let value = match operand {
             Operand::Place(read, _, _) => state.value_of(point, read)?,
             Operand::Integer(linear, CheckedType::Integer(ty)) => state.linear_value(point, linear, Some(*ty))?,
@@ -741,6 +747,11 @@ fn named(
         // Type invariants have one binder, read only at the point of
         // substitution, including reads that cancel from the comparison.
         let roots = vec![(Root::Parameter(0), super::relation::Version::AtPoint, ClauseRoot::Value(*first))];
+        let reads = match found {
+            Formed::Plain(relation) => relation_measures(relation),
+            Formed::Forall(clause) => clause_measures(clause),
+        };
+        measures::relation_reads(state, &reads, |_| point, |state, read| state.clause_value(point, &roots, &[], read))?;
         if let Some(written) = type_bound {
             bound = Some(bound_values(written, |read| state.clause_value(point, &roots, &[], read))?);
         }

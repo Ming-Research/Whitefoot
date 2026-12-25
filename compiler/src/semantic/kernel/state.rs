@@ -206,6 +206,9 @@ pub(crate) struct State<'f> {
     /// The facts later sources added in each block, each with the index of
     /// the instruction it holds before.
     added: Vec<Vec<(usize, Fact)>>,
+    /// The measures relations read, each with the point and the measure that
+    /// bounds it there [`State::first_bounded`].
+    bounded: HashSet<(Point, ValueId, ValueId)>,
     /// Where the facts that flow into a point are others than those the
     /// code before it gives (`facts::Bridge`), by block, in the order they
     /// apply.
@@ -328,6 +331,7 @@ impl<'f> State<'f> {
             parts: 0,
             cache: facts::Cache::default(),
             added: vec![Vec::new(); blocks],
+            bounded: HashSet::new(),
             bridges: vec![Vec::new(); blocks],
             formed_within: None,
             edge_added: HashMap::new(),

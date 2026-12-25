@@ -482,6 +482,12 @@ impl State<'_> {
         }
     }
 
+    /// Whether `value` was not yet said to be at most `bound` from `point`
+    /// on by a relation that reads it there [STATE-2]; it is from here.
+    pub(crate) fn first_bounded(&mut self, point: Point, value: ValueId, bound: ValueId) -> bool {
+        self.bounded.insert((point, value, bound))
+    }
+
     /// Adds a fact that holds on `edge` [STATE-2]: it enters its target
     /// through that arm alone, and a join guards it by the other arms.
     pub(crate) fn add_on_edge(&mut self, edge: EdgeId, fact: Fact) -> Result<(), StateFailure> {

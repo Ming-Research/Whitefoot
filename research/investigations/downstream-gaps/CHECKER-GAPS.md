@@ -21,7 +21,7 @@ of main at that day (runs 51557220581 and 51559333361).
 | 8. `+wrap` and ten like operators in a definition | accepted | REL-1 | `rel1-*-definition-*` |
 | 9. A proof that names the first statement's fact though it needs none | not a fault of the new checker | no change | below |
 | 10. Key sets derived in two places | a loop refused beside a write of another key set | one derivation, and the loop is permitted | `entries_a_loop_selects_below_a_cursor_depend_on_their_own_key_set` |
-| 11. The capacity bound of a length with cases | not given, so a later choice between such lengths has no bound; REL-6 | given at the read, and only there | `state2-*` |
+| 11. The capacity bound of a length with cases | not given, so a later choice between such lengths has no bound; REL-6 | given at the read, the program's or a relation's, and only there | `state2-*` |
 | 12. The order of two reads of one value | one outcome in every order | no change; a test keeps it | `a_value_read_from_two_versions_gives_one_outcome_in_every_order` |
 | 13. A write below a reference rebound deeper | every field below the root is renewed | the steps after the unknown part are compared, STATE-5 | `state5-*` |
 | 14. A write of one variant's payload | another variant's facts are lost | they are kept, STATE-3 changed; validity and permission still overlap | `state3-*-a-write-of-*`, `ref2-*-variants-*` |

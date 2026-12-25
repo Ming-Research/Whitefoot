@@ -433,6 +433,76 @@ fn probe(v: &[u64], given: Bool, more: Bool) -> result: unit pure contract {{
     ]);
 }
 
+/// [STATE-2, MSR-1] A relation reads a measure as a program does, and the
+/// read states that the measure is at most the one its cell names: in a local
+/// invariant, a loop's, a requirement, the end of a range and a subscript.
+/// Each window here is one of two that earlier joins chose, so only the bound
+/// stated at the relation's own read refutes a choice. Each accepted program
+/// stands beside one that asks for one less, or of another window.
+#[test]
+fn a_relation_s_read_of_a_measure_states_its_bound() {
+    let chosen = |callee: &str, window: &str, more: &str, body: &str| {
+        format!(
+            "{callee}fn probe(a: &{window}, b: &{window}, f1: Bool, f2: Bool, f3: Bool{more} {{
+  let r = a;
+  if f1 {{
+    set r = b;
+  }}
+  let s = a;
+  if f2 {{
+    set s = b;
+  }}
+  let w = r;
+  if f3 {{
+    set w = s;
+  }}
+{body}  return unit;
+}}
+"
+        )
+    };
+    let pure = ") -> result: unit pure";
+    let local = |window: &str, relation: &str| chosen("", window, pure, &format!("  invariant last: {relation};\n"));
+    let header = |most: &str| {
+        chosen(
+            "",
+            "Slots<u64, 8>",
+            pure,
+            &format!("  let n = 0_u64;\n  for (\n    i in 0_u64..2_u64,\n    invariant kept: w^.len <= {most}\n  ) {{\n    set n = i;\n  }}\n"),
+        )
+    };
+    let range = |most: &str| {
+        chosen(
+            &format!("fn within(w: &Slots<u64, 8>) -> result: unit pure contract {{\n  requires forall small(k in 0_u64..w^.len): k < {most};\n}} {{\n  return unit;\n}}\n\n"),
+            "Slots<u64, 8>",
+            pure,
+            "  within(w: w);\n",
+        )
+    };
+    let subscript = |length: &str| {
+        chosen(
+            &format!("fn within(w: &Slots<u64, 8>, t: &Array<u64, {length}>) -> result: unit pure contract {{\n  requires w^.len < {length}_u64;\n  requires t^[w^.len] < 4_u64;\n}} {{\n  return unit;\n}}\n\n"),
+            "Slots<u64, 8>",
+            &format!(", t: &Array<u64, {length}>) -> result: unit pure contract {{\n  requires forall low(k in 0_u64..{length}_u64): t^[k] < 4_u64;\n}}"),
+            "  within(w: w, t: t);\n",
+        )
+    };
+    assert_verdicts(&[
+        ("a head", local("Ring<u64, 8>", "w^.head <= 8_u64"), true),
+        ("a head, one less", local("Ring<u64, 8>", "w^.head <= 7_u64"), false),
+        ("a capacity known when the program runs", local("Slots<u64>", "w^.len <= w^.cap"), true),
+        ("another window's capacity", local("Slots<u64>", "w^.len <= a^.cap"), false),
+        ("a page count", local("Paged<u64>", "w^.pages.len <= w^.len"), true),
+        ("another storage's length", local("Paged<u64>", "w^.pages.len <= a^.len"), false),
+        ("a loop's invariant", header("8_u64"), true),
+        ("a loop's invariant, one less", header("7_u64"), false),
+        ("the end of a range", range("8_u64"), true),
+        ("the end of a range, one less", range("7_u64"), false),
+        ("a subscript", subscript("9"), true),
+        ("a subscript, one less", subscript("8"), false),
+    ]);
+}
+
 /// [STATE-5, OWN-7, REF-4] At a loop's header each subscript the loop writes
 /// at stands for any offset. The ends of a slice formed before the loop are
 /// no subscripts and are the same captured values in the loop, so a write of
