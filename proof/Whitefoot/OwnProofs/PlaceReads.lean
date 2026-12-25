@@ -13,7 +13,7 @@ each of them is at a place that exists and holds a value (`resolved_there`,
 `place_itself`). Nothing is asked of other bindings and references, so the
 lemmas serve an operand, the target of a write and a place an atomic
 statement's guard reads alike, and an operand read after an earlier access
-emptied another place (`gone`). That a key's byte is there is asked of the read
+of its event emptied another place (`gone`), as `LaterAccesses.lean` needs. That a key's byte is there is asked of the read
 itself (`key_there`). An access is admitted by the root of its place, and
 `Origin` says which roots there are.
 

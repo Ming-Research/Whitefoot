@@ -629,8 +629,8 @@ theorem releaseStopsExcluded : ReleaseStopsExcluded := by
       cases group
 
 open Stops in
-/-- Chapter 7 excludes its reasons once the rows, the one open group, exclude
-theirs. -/
+/-- Chapter 7 excludes its reasons where the rows exclude theirs, which
+`rowStopsExcluded` (`RowStops.lean`) proves. -/
 theorem ownershipStepsProgress_of (rows : RowStopsExcluded) : OwnershipStepsProgress := by
   intro C P Ty _ _ R real holds consts free attempt headers transfers named states results keep walks
     starts edges owners

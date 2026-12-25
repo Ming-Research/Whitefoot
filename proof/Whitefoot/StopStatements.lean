@@ -11,8 +11,8 @@ handles a step names (`HandleStopsExcluded`, #1894), the releases and the
 places results land in (`ReleaseStopsExcluded`), what the machine
 itself keeps (`MachineStopsExcluded`), and the steps no realized program
 takes (`UnadmittedStopsExcluded`). `OwnProofs/Stops.lean` proves the last
-two, `OwnProofs/HandleStops.lean` the handles and `OwnProofs/ReleaseStops.lean`
-the releases, and there that the rows give `OwnershipStepsProgress`, the form
+two, `OwnProofs/RowStops.lean` the rows and guards, `OwnProofs/HandleStops.lean`
+the handles and `OwnProofs/ReleaseStops.lean` the releases, and there that the rows give `OwnershipStepsProgress`, the form
 part L14 takes chapter 7's exclusion in.
 
 One text can come from steps of two groups: a write of a place that is not

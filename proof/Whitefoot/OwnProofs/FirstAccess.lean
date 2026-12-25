@@ -786,8 +786,8 @@ end FirstAccess
 
 /-- OWN-1, OWN-17, REF-2 and FN-10: in a realized run whose rows attempt what
 their nodes do, no row of a running frame is stuck at its first access, a
-transfer's included. It is the part of `RowStopsExcluded` that the frame
-invariant alone gives. -/
+transfer's included. It is the part of `RowStopsExcluded` (`RowStops.lean`)
+that the frame invariant alone gives. -/
 def FirstAccessesDefined : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P), R.premises m → RowsAttemptTheirNode R →

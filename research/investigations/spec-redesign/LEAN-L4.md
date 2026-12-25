@@ -16194,9 +16194,9 @@ its site and its text. `stopSites` gives each with its rules, and
 
 | group | reasons and sites | state |
 |---|---|---|
-| rows | the read, the consumption, the write, the returned reference and the two claims of a row; the read of a guard | `RowStopsExcluded`, open, #1934, from [four statements](#the-rows-stops-in-four-parts-1934) |
+| rows | the read, the consumption, the write, the returned reference and the two claims of a row; the read of a guard | `RowStopsExcluded`, proved (`rowStopsExcluded`, `RowStops.lean`), from [four statements](#the-rows-stops-in-four-parts-1934) |
 | handles | a share of an ended or of no object; the end of a handle of no object or of one with none, by a release or an atomic statement's completion | `HandleStopsExcluded`, proved (#1894) |
-| releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's place that does not admit its consumption; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, open, #1895 |
+| releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's place that does not admit its consumption; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, proved (#1895) |
 | machine | an end of life of no object, a second one, and one with no walk | `MachineStopsExcluded`, proved for any code |
 | unadmitted | the five reasons of a close; the release work of a tail control; an undefined write of a host call, an input or a reduction | `UnadmittedStopsExcluded`, proved while `controlMatches` admits none of these controls |
 
@@ -16241,16 +16241,11 @@ The statement takes `RowsKeepHandles`, `ExitsWalkTheirType` and
 `StartsWalkTheirType`, which the count needs and each of which a code of
 `proof/Fixtures/OwnershipStopsTesting.lean` shows necessary. It takes no
 `RowsAttemptTheirNode`: each step of the group is the control of a completed
-row or a release the strand owes, so no stuck row is read. The composition from
-the two groups still open is `ownershipStepsProgress_of_open`.
+row or a release the strand owes, so no stuck row is read. The composition of
+the groups is `ownershipStepsProgress_of` (`ReleaseStops.lean`).
 
-**What the open groups start from** (routes read, not tried).
-
-- #1934: the two statements open below.
-- #1895: `ReleaseFixedPerEdge`, `DistinctReleases`, `OccupiedReleases`,
-  `Realized.OwnersReleasedAtRows`, `resultsLandDead` and `FramesAgree`. After a
-  discarded result, the return's own check leaves no release work in the
-  activation and the release before the drop empties the result's place.
+The releases' proof is described in [LEAN-L4/1895.md](LEAN-L4/1895.md), the
+rows' in the next section.
 
 ### The rows' stops in four parts (#1934)
 
@@ -16290,25 +16285,20 @@ those of a completed row (`node_facts`, `RowOwners.lean`), proved once.
   temporary that held a value at the start of the row
   (`TransferArguments.prepared`). Only a consumption of the temporary removes
   the value, and the transfer consumes each once.
-- The four statements of `RowPart.lean`, the guard's, the transfer's and the two below,
-  together give `RowStopsExcluded` (`rowStopsExcluded_of`, `RowStops.lean`),
-  with no other hypothesis.
+- The facts of the frame hold at every event boundary a partial row reaches
+  (`partBoundariesHold`, `PartBoundaries.lean`, #1935;
+  [LEAN-L4/1935.md](LEAN-L4/1935.md)).
+- Within an event of an ordinary node, each access past its first is defined,
+  given those facts (`laterAccessesDefined`, `LaterAccesses.lean`, #1936;
+  [LEAN-L4/1936.md](LEAN-L4/1936.md)).
+- These four statements of `RowPart.lean`, on the boundaries, the later
+  accesses, the transfer and the guard, together give `RowStopsExcluded`
+  (`rowStopsExcluded_of`, `RowStops.lean`), with no other hypothesis. So it is
+  proved (`rowStopsExcluded`).
 
-**What is open.** None of the statements assumes that the row completed.
-
-| item | statement (`RowPart.lean`) | says | starts from |
-|---|---|---|---|
-| #1935 | `PartBoundariesHold` | the frame's facts hold at every event boundary a partial row reaches | the lemmas under `boundary_sound`, restated over `RowPart`; `ready_after_init` and `ready_after_select` in `PartRows.lean` are the first two events. For the live key sets, `boundaries_keyed` restated the same way: it needs no premise that a partial row's key sets are covered (`boundSelectorsCovered`) |
-| #1936 | `LaterAccessesDefined` | within an event of an ordinary node, each access past its first is defined, given #1935's facts | `RowPart.first_at_boundary`, the event's own accesses before this one, and `resolved_there` (`PlaceReads.lean`) for the reads of a place's resolution |
-
-A fact these proofs may meet has its own owner: that a callee which can write a
-shared object's state has below it a call layer that opened the object with a
-writable handle is proved for #1895. A part that needs it takes it as a premise.
-
-The rows' stops were one item before. They are four so that the corrected
-premise reaches main first and the four proofs proceed and are reviewed at
-once; the price is that `RowStopsExcluded` waits for all four and that four
-more items need planning and review.
+None of the statements assumes that the row completed. For the bytes of a map's
+key they rest on `RowsAttemptTheirNode`, which asks each such read to find its
+byte ([LEAN-L4/1936.md](LEAN-L4/1936.md#a-keys-bytes)).
 
 ## What the rows ask of part L4 for a measure (#1843)
 

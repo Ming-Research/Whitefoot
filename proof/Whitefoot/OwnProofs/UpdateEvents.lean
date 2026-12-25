@@ -34,7 +34,8 @@ variable {d : RowPart C P Ty} {pre post : List (Ev Ty)} {left right : List (SAcc
 
 /-- The access of an update's target. -/
 abbrev targetAccess (d : RowPart C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty) : SAccess Ty :=
-  ⟨if targetConsumed d.context p then .consume else .read, resolve (d.after pre) p, targetConsumed d.context p, some p, none⟩
+  ⟨if targetConsumed d.context p then .consume else .read, resolve (d.after pre) p,
+    targetConsumed d.context p, some p, none⟩
 
 /-- The accesses of an update. -/
 theorem update_accesses (kw : KeyWidths) (k : Nat) : evAccesses kw d.context (d.after pre) k (.update p f args ws) =
@@ -79,7 +80,9 @@ theorem target_apart (I : Inside d pre post (.update p f args ws)) (take : targe
   simp only [List.getElem?_map, zero, at_, Option.map_some] at one
   have one := (Bool.or_eq_true_iff.mp one).resolve_left (by simp)
   have here := List.all_eq_true.mp (List.all_eq_true.mp one l hl) r hr
-  simpa using here
+  refine Bool.eq_false_iff.mpr fun yes => ?_
+  have yes : overlapsLoc d.context.tc d.context.proves l r = true := yes
+  simp [yes] at here
 
 /-- The state that judges an argument after the target and the arguments `l`,
 and what it says of the argument's place. -/
@@ -224,8 +227,7 @@ theorem taken_goes (I : Inside d pre post (.update p f args ws)) (take : targetC
       · exact cap z hz
       · exact (U.no_state z state).elim
     · refine E.word_beside reach hT validp (b := q.take n) named.root (fun z hz => valid z ?_) slot
-        (extra := q.steps.drop (n + 1)) ?_
-        T.held off
+        (extra := q.steps.drop (n + 1)) ?_ T.held off
       · rw [← through, FirstEvent.holder_extend _ _ _ (by simp)]
         exact hz
       · rw [cut_whole index]

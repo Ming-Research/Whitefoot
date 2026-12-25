@@ -26,7 +26,8 @@ event: what it holds there (`PartBoundariesHold`), an
 event's accesses past its first (`LaterAccessesDefined`), a transfer's
 (`TransferAccessesDefined`) and a guard's reads (`GuardReadsDefined`).
 `OwnProofs/RowStops.lean` composes them. `OwnProofs/PartBoundaries.lean` proves
-what the store holds, `OwnProofs/FirstAccess.lean` a transfer's accesses and
+what the store holds, `OwnProofs/LaterAccesses.lean` an event's later accesses,
+`OwnProofs/FirstAccess.lean` a transfer's accesses and
 `OwnProofs/GuardReads.lean` a guard's. None says that the row completes.
 -/
 

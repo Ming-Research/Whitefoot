@@ -204,7 +204,8 @@ theorem last_goes (eq : accs d pre (.pop b x) = left ++ itsAccess d pre .consume
     FirstEvent.holder_extend _ _ _ (by simp)
   have plain : holderOf d.context b = none → .deref ∉ b.steps := fun none_ mem =>
     Usable.plain T.held (through.trans none_) (List.mem_append_left _ mem)
-  have placed : Placed d.context [] l := U.operands.placed I.good U.dead U.ready U.no_state plain (q := b.extend [.part t .last]) rfl through hl
+  have placed : Placed d.context [] l :=
+    U.operands.placed I.good U.dead U.ready U.no_state plain (q := b.extend [.part t .last]) rfl through hl
   refine advance T.starts T.plain there (fun _ => holds) (fun rd => ?_) (fun _ => ?_) fun w => ?_
   · rw [kind] at rd
     cases rd
