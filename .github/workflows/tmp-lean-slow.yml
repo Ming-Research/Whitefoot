@@ -41,14 +41,16 @@ jobs:
           if [ -d proof/.lake ]; then cp -a proof/.lake ../base/proof/.lake; fi
           for side in . ../base; do
             (cd "$side/proof" && perl "$GITHUB_WORKSPACE/.github/run-check.pl" tmp-lean-build lake build Whitefoot > "$RUNNER_TEMP/build.log" 2>&1) || { grep -B5 -A20 error "$RUNNER_TEMP/build.log" | head -n 80; exit 1; }
-            grep 'END tmp-lean-build' "$RUNNER_TEMP/build.log"
+            echo "=== side $side"
+            grep -E 'END tmp-lean-build|warning:|Built .*(Drained|OwnershipTargets|OwnershipAtomic |OwnershipAtomic:|OwnershipStrands|ReadProof|InputQuestionInventory|ConcurrencyLemmas)' "$RUNNER_TEMP/build.log" | head -n 60
           done
       - name: Time base against candidate
         run: |
           grep -m1 'model name' /proc/cpuinfo
           for round in warm-up 1 2 3; do
-            for m in Fixtures/CleanupTransfer Fixtures/CleanupCutByOrder Fixtures/DrainedStepsMore Fixtures/OverlapCaseTrees Fixtures/ConcurrencyLemmas Whitefoot/Prelude/ReadProof Whitefoot/TypeProof/InputQuestionInventory; do
+            for m in Fixtures/DrainedSteps Fixtures/DrainedStepsForms Fixtures/DrainedStepsMore Fixtures/OwnershipTargets Fixtures/OwnershipTargetsForms Fixtures/KeyReadsTesting Fixtures/OwnershipPayloadWrites Fixtures/OwnershipAtomic Fixtures/OwnershipStrands; do
               for side in ../base .; do
+                [ -f "$side/proof/$m.lean" ] || continue
                 (cd "$side/proof" && /usr/bin/time -o "$RUNNER_TEMP/t" -f "wall %es rss %MkB" lake lean "$m.lean" > "$RUNNER_TEMP/p.log" 2>&1) || { echo "exit $?"; grep -A8 error "$RUNNER_TEMP/p.log" | head -n 20; }
                 echo "round $round $side $m $(tail -n 1 "$RUNNER_TEMP/t")"
               done
