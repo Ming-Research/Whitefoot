@@ -59,70 +59,49 @@ jobs:
           if variant == "nowait":
               sub(m, "#define WF_CMAP_MOVE_PATIENCE PATIENCE", "#define WF_CMAP_MOVE_PATIENCE 0ull")
           P
-          for v in base noyield nowait; do
+          for v in base noyield; do
             git checkout -q compiler/src/backend
             python3 -I "$RUNNER_TEMP/patch.py" $v
             cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --bin whitefootc
             wfc=$(find compiler/target -type f -name whitefootc -path '*gate*' | head -1)
-            "$wfc" -o "$RUNNER_TEMP/held-$v" tests/programs/sleeper_beside_held_statements.wf
+            "$wfc" -o "$RUNNER_TEMP/held-$v" tests/programs/sleeper_beside_map_statements.wf
+            gcc --version >/dev/null
           done
-      - name: Lateness under load
+      - name: Lateness of the map-statements witness under load
         run: |
-          cat > "$RUNNER_TEMP/trace.bt" <<'B'
-          tracepoint:sched:sched_wakeup, tracepoint:sched:sched_wakeup_new { @q[args->pid] = nsecs; }
-          tracepoint:sched:sched_switch {
-            if (args->prev_state == 0) { @q[args->prev_pid] = nsecs; }
-            $t = @q[args->next_pid];
-            if ($t != 0) {
-              $d = (nsecs - $t) / 1000000;
-              if ($d >= 5 && strncmp(args->next_comm, "held-", 5) == 0) {
-                printf("D %llu %d %d\n", nsecs, args->next_pid, $d);
-              }
-              delete(@q[args->next_pid]);
-            }
+          cat > "$RUNNER_TEMP/control.c" <<'C'
+          #include <time.h>
+          int main(void) {
+            struct timespec d, n;
+            clock_gettime(CLOCK_MONOTONIC, &d);
+            d.tv_nsec += 50000000; if (d.tv_nsec >= 1000000000) { d.tv_nsec -= 1000000000; d.tv_sec++; }
+            volatile unsigned long x = 0;
+            do { x++; clock_gettime(CLOCK_MONOTONIC, &n); }
+            while (n.tv_sec < d.tv_sec || (n.tv_sec == d.tv_sec && n.tv_nsec < d.tv_nsec));
+            long ms = ((n.tv_sec - d.tv_sec) * 1000000000L + n.tv_nsec - d.tv_nsec) / 1000000;
+            return ms > 250 ? 250 : (int)ms;
           }
-          END { clear(@q); }
-          B
+          C
+          clang -O2 "$RUNNER_TEMP/control.c" -o "$RUNNER_TEMP/control"
           cat > "$RUNNER_TEMP/drive.py" <<'P'
-          import os, subprocess, time, collections
+          import os, subprocess, collections
           tmp = os.environ["RUNNER_TEMP"]
-          for load in (0, 4, 12):
+          for load in (4, 12):
               hogs = [subprocess.Popen(["sh", "-c", "while :; do :; done"]) for _ in range(load)]
-              trace = open(f"{tmp}/trace-{load}.txt", "w")
-              bt = subprocess.Popen(["sudo", "bpftrace", f"{tmp}/trace.bt"], stdout=trace, stderr=subprocess.STDOUT)
-              time.sleep(8)
               runs = collections.defaultdict(list)
               probes = collections.defaultdict(list)
-              late = []
-              for i in range(300):
-                  for drivers in ("1", "2"):
-                      for v in ("base", "noyield", "nowait"):
-                          env = dict(os.environ, WF_SCHED_REPORT="2", WF_DRIVERS=drivers)
-                          t0 = time.monotonic_ns()
-                          p = subprocess.Popen([f"{tmp}/held-{v}", *"abcde"], env=env, stderr=subprocess.PIPE)
-                          err = p.communicate()[1].decode()
-                          t1 = time.monotonic_ns()
-                          key = (v, drivers)
-                          runs[key].append(p.returncode)
-                          lines = [l for l in err.splitlines() if l.startswith("CMAP")]
-                          probes[key] += lines
-                          if v == "base" and p.returncode > 40:
-                              late.append((drivers, p.returncode, t0, t1, lines))
+              for i in range(600):
+                  for exe, drivers in (("control", "1"), ("held-base", "1"), ("held-base", "2"), ("held-noyield", "1"), ("held-noyield", "2")):
+                      env = dict(os.environ, WF_SCHED_REPORT="2", WF_DRIVERS=drivers)
+                      p = subprocess.Popen([f"{tmp}/{exe}"], env=env, stderr=subprocess.PIPE)
+                      err = p.communicate()[1].decode()
+                      runs[(exe, drivers)].append(p.returncode)
+                      probes[(exe, drivers)] += [l for l in err.splitlines() if l.startswith("CMAP")]
               for h in hogs: h.kill(); h.wait()
-              time.sleep(1)
-              subprocess.run(["sudo", "pkill", "-INT", "-P", str(bt.pid)])
-              bt.wait(30)
-              trace.close()
-              text = open(f"{tmp}/trace-{load}.txt").read().splitlines()
-              delays = [l.split() for l in text if l.startswith("D ")]
-              print(f"== load {load}: {len(delays)} run-queue delays of 5 ms or more; trace said: {[l for l in text if not l.startswith('D ')][:4]}")
+              print(f"== load {load}")
               for key, v in runs.items():
                   s = sorted(v); n = len(s)
                   waits = sorted(int(l.split()[2]) for l in probes[key])
-                  listed = sorted(int(l.split()[2]) for l in probes[key] if "mover-listed" in l)
-                  print(f"{key[0]:8} drivers={key[1]} n={n} p50={s[n//2]} p90={s[n*9//10]} p99={s[n*99//100]} max={s[-1]} over44={sum(x>44 for x in s)} moves-listed-after>=2ms={len(listed)} median={listed[len(listed)//2] if listed else 0} max={listed[-1] if listed else 0}")
-              for drivers, code, t0, t1, lines in late[:12]:
-                  inside = [int(d[3]) for d in delays if t0 <= int(d[1]) <= t1]
-                  print(f"LATE load={load} drivers={drivers} {code} ms; run {(t1-t0)//1000000} ms; run-queue delays {inside[:20]}; {lines[:6]}")
+                  print(f"{key[0]:13} drivers={key[1]} n={n} p50={s[n//2]} p90={s[n*9//10]} p99={s[n*99//100]} max={s[-1]} over44={sum(x>44 for x in s)} move-waits>=2ms={len(waits)} max={waits[-1] if waits else 0}")
           P
           python3 -I "$RUNNER_TEMP/drive.py"
