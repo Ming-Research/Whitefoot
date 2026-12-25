@@ -19,6 +19,9 @@ import Fixtures.Dedup
 import Fixtures.MemberEnds
 import Fixtures.MemberStops
 import Fixtures.CallPlaces
+import Fixtures.CallViews
+import Fixtures.CallReadings
+import Fixtures.ComparedCalls
 import Fixtures.Determinism
 import Fixtures.Concurrency
 import Fixtures.HostSteps
@@ -33,6 +36,7 @@ import Fixtures.SecondCase
 import Fixtures.SecondCaseRebinding
 import Fixtures.SecondCaseWalk
 import Fixtures.StatementInstances
+import Fixtures.EntryReturnInstances
 import Fixtures.SecondCasePrefixes
 import Fixtures.SecondCaseRealizes
 import Fixtures.SecondCaseAnswers
@@ -177,6 +181,7 @@ import Fixtures.ConcurrencyLemmas
 import Fixtures.CleanupTransfer
 import Fixtures.HandlePremises
 import Fixtures.DrainedSteps
+import Fixtures.DrainedStepsForms
 import Fixtures.DrainedStepsMore
 import Fixtures.CleanupMachines
 import Fixtures.ExchangeCounts

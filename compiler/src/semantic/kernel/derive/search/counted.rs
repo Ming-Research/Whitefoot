@@ -3,7 +3,22 @@
 //! joins as items too where asked. The checker's own decision sets none of
 //! these.
 
+use std::cell::Cell;
+use std::collections::BTreeSet;
+
+use super::super::literal::AtomId;
 use super::Problem;
+
+thread_local! {
+    /// The pairs of reads whose subscripts this thread compared.
+    pub(super) static PAIRS_COMPARED: Cell<usize> = const { Cell::new(0) };
+}
+
+/// The pairs of reads whose subscripts this thread compared since it last
+/// asked.
+pub(crate) fn take_pairs_compared() -> usize {
+    PAIRS_COMPARED.take()
+}
 
 /// What a count asks of a decision, and what it reads off it.
 pub(super) struct Counted {
@@ -70,5 +85,15 @@ impl Problem {
 
     pub(crate) fn has_join_choice(&self) -> bool {
         self.choices.iter().any(|choice| choice.join.is_some())
+    }
+
+    /// The reads a search reaches from its pairs before any case is tried,
+    /// and those that all the open pairs name; `None` where the given
+    /// literals are contradictory.
+    pub(crate) fn open_reads_and_paired(&self) -> Option<[BTreeSet<AtomId>; 2]> {
+        let mut run = self.run();
+        let root = run.root().ok()?;
+        let named = |pairs: Vec<(AtomId, AtomId)>| pairs.into_iter().flat_map(|(left, right)| [left, right]).collect();
+        Some([named(run.open_reads(&root)), named(run.open_pairs(&root, false))])
     }
 }
