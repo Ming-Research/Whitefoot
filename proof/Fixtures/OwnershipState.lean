@@ -393,7 +393,8 @@ private def declarationInputs : Option (List (Bool × Bool)) := do
   let check := fun (candidate : Lowered) (now : Machine Pt) =>
     (strandStatesB candidate oneScalarCells candidate.prog some now st &&
       beginsTyped candidate oneScalarCells candidate.prog some (createdAt ["u64"] now) now,
-      realizedAt candidate oneScalarCells candidate.prog candidate.pr some Sym.own candidate.insOf now)
+      realizedAt candidate oneScalarCells candidate.prog candidate.pr some Sym.own candidate.insOf now &&
+        beginsTyped candidate oneScalarCells candidate.prog some (createdAt ["u64"] now) now)
   let vary := fun (old handle binder : T) =>
     let locals := b.locals.map fun (x, t, mode) =>
       (x, if x == "earlier" then old else if x == "k" then handle else if x == "v" then binder else t, mode)
