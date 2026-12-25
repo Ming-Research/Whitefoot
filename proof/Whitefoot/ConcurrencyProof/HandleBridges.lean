@@ -110,11 +110,12 @@ theorem keptRowsMakeNoHandle : KeptRowsMakeNoHandle := by
     ⟨reach, ReadyArrivalsProof.running_of_step step, look, pending, mode, callers, frames⟩ point row).1
   -- What a control passes to the host is counted as carried, and `Control.handles` leaves it out.
   have within : ctl.handles.count o ≤ ctl.carriedHandles.count o := by
-    cases ctl <;> first
-      | exact absurd carried Bool.false_ne_true
-      | exact Nat.le_of_eq (congrArg (List.count o) (by
-          simp [Control.handles, Control.passes, Control.carriedHandles, List.flatMap_map, Held.handleList]))
-      | simp [Control.handles, Control.passes]
+    cases ctl with
+    | overlap | tail => exact absurd carried Bool.false_ne_true
+    | host | endExecution => simp [Control.handles, Control.passes]
+    | _ =>
+      refine Nat.le_of_eq (congrArg (List.count o) ?_)
+      simp [Control.handles, Control.passes, Control.carriedHandles, List.flatMap_map, Held.handleList]
   have kept := perm.count_eq o
   rw [List.count_append] at kept ⊢
   omega
