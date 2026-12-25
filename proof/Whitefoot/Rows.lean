@@ -2002,7 +2002,6 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
       match expr? s with
       | some c => evalThen c (branch 2)
       | none => .outside "a conditional with no condition"
-    else if ph ≥ emptyBlockPhase 0 then jump next
     else resumed (branch 2)
   | "set_stmt", ph =>
     let target := s.kids.find? (·.prod == "place")
@@ -2069,6 +2068,7 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
       match expr? s with
       | some c => evalThen c (branch blocks)
       | none => .outside "a conditional with no condition"
+    else if ph ≥ emptyBlockPhase 0 then jump next
     else resumed (branch blocks)
   | "match_stmt", ph =>
     if ph == 0 then
