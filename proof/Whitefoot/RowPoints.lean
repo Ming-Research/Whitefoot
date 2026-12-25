@@ -228,13 +228,16 @@ theorem controlOn {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs : 
     have at_ : Arrives c next := goes next (mem_next List.mem_cons_self)
     split at h
     · cases h
-      refine On.set (On.launch _ _ _ _ _ _ _ _ entries (on.keep rfl)) ⟨?_, at_⟩
+      refine On.set (On.launch _ _ _ _ _ _ _ _ entries (on.keep rfl)) ?_
+      refine ⟨?_, at_⟩
       show ∀ g ∈ st.frames, Arrives c g.point
       rw [frames]
       exact above here
     · cases h
-      refine On.set (on.keep ((Machine.emit_strands _ _ _).trans (OwnStep.inOrderMembers_strands _ _ _ _ _)))
-        (.run run fun g hg => ?_)
+      refine On.set (On.keep on ?_) ?_
+      · exact (Machine.emit_strands _ _ _).trans
+          ((OwnStep.inOrderMembers_strands _ _ _ (m.setCounts _ _) _).trans rfl)
+      refine .run run fun g hg => ?_
       rcases List.mem_append.mp hg with member | old
       · exact inOrder_frames _ _ _ _ _ entries g member
       · exact above at_ g old
@@ -288,7 +291,8 @@ theorem controlOn {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs : 
     · split at h
       · cases h
       · cases h
-        refine On.set (on.keep (Machine.emit_strands _ _ _)) ⟨?_, goes next (mem_next List.mem_cons_self)⟩
+        refine On.set (on.keep (Machine.emit_strands _ _ _)) ?_
+        refine ⟨?_, goes next (mem_next List.mem_cons_self)⟩
         show ∀ g ∈ st.frames, Arrives c g.point
         rw [frames]
         exact above here

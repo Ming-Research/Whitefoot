@@ -14,7 +14,7 @@ namespace Kernel
 theorem ownership_not_l6 {why : String} (h : stuckOwner why = some .ownership) : ¬ L6Stuck why := by
   intro mem
   unfold stuckOwner at h
-  rw [if_pos (show why ∈ l6Reasons from mem)] at h
+  rw [ite_eq_left (show why ∈ l6Reasons from mem)] at h
   cases h
 
 variable {P : Type}
