@@ -7,7 +7,8 @@ fn shift(v: &[u64], count: u64) -> r: unit writes(v) contract {
     }
   ) {
     set v^[i] = i;
-    let next = v^[i + 1_u64];
+    let later = i + 1_u64;
+    let next = v^[later];
   }
   return unit;
 }
