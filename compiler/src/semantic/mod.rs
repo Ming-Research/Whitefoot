@@ -32,6 +32,7 @@ pub(crate) use places::{
 mod postcondition;
 mod range_facts;
 mod range_judgment;
+mod storage_depth;
 mod tree;
 
 #[cfg(test)]
@@ -1235,6 +1236,9 @@ pub enum SemanticIssueKind {
         residual: String,
         /// The truth the condition is decided to have.
         decided: String,
+        /// Whether deleting the test alone repairs it, `redundant`, or not,
+        /// `decided` [DIAG-1], which only the draft's rules tell apart.
+        disposition: Option<&'static str>,
         /// The source facts of the proofs that decided it.
         facts: Vec<String>,
         /// The repair [DIAG-1]: delete the test and its dead branch.

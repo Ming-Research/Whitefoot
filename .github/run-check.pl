@@ -127,6 +127,14 @@ if (defined $over_budget) {
         $limit = $budget + $over_budget;
     }
 }
+# WHITEFOOT_CHECK_TIMEOUT_CAP, the seconds left before a deadline of the
+# caller's, bounds the limit however it was reached, the margin over the budget
+# included.
+my $cap = delete $ENV{WHITEFOOT_CHECK_TIMEOUT_CAP};
+if (defined $cap) {
+    $cap =~ /^\d+$/ && $cap > 0 or die "WHITEFOOT_CHECK_TIMEOUT_CAP must be positive seconds\n";
+    $limit = $cap if $cap < $limit;
+}
 # How long a stopped group has between TERM and KILL. The fast workflow gives
 # a test stopped for time 10 seconds, as the wf-agents engine's projects do.
 my $kill_after = $ENV{WHITEFOOT_CHECK_KILL_AFTER} // 2;

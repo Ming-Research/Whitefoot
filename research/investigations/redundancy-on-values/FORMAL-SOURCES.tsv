@@ -1,0 +1,238 @@
+set	case or module	function	condition node	active checker	new checker	active verdict of the program	why	condition	deciding facts
+conformance	blk0-pos-the-some-arm-publishes-the-store-s-own-advance.wf	main	2.0.10.0.0	admits	true	accept	facts	moved == 3_u64	‹a part of a value the program computes› == 0_u64; ‹a part of a value the program computes› == 0_u64
+conformance	blk1-pos-a-run-element-is-a-run.wf	main	2.0.12.0.0	admits	true	accept	facts	width == 2_u64	‹a part of a value the program computes› == 0_u64
+conformance	const2-pos-a-fixed-vector-const-run.wf	main	3.0.4.0.0	admits	true	accept	values	v == 30_u8	
+conformance	const2-pos-array-lookup.wf	main	3.0.4.0.0	admits	true	accept	values	v == 30_u8	
+conformance	const2-pos-generic-struct-const.wf	main	8.0.9.0.0	admits	true	accept	values	last == 23_u64	
+conformance	const2-pos-string-constant.wf	main	4.0.4.0.0	admits	true	accept	values	first == 'u'_u8	
+conformance	const2-pos-string-constant.wf	main	4.0.6.0.0	admits	true	accept	values	last == '\n'_u8	
+conformance	const2-pos-string-nested.wf	main	5.0.4.0.0	admits	true	accept	values	apostrophe == '\''_u8	
+conformance	const2-pos-string-nested.wf	main	5.0.6.0.0	admits	true	accept	values	quote == '"'_u8	
+conformance	const2-pos-string-nested.wf	main	5.0.8.0.0	admits	true	accept	values	backslash == '\\'_u8	
+conformance	const2-pos-string-tab-and-return.wf	main	3.0.4.0.0	admits	true	accept	values	tab == 9_u8	
+conformance	const2-pos-string-tab-and-return.wf	main	3.0.6.0.0	admits	true	accept	values	carriage == '\r'_u8	
+conformance	const2-pos-string-tab-and-return.wf	main	3.0.8.0.0	admits	true	accept	values	newline == 10_u8	
+conformance	const2-pos-string-utf8-encoding.wf	main	3.0.4.0.0	admits	true	accept	values	lead == 195_u8	
+conformance	const2-pos-string-utf8-encoding.wf	main	3.0.6.0.0	admits	true	accept	values	trail == 169_u8	
+conformance	const2-pos-string-utf8-encoding.wf	main	3.0.8.0.0	admits	true	accept	values	four == 240_u8	
+conformance	const2-pos-string-utf8-encoding.wf	main	3.0.10.0.0	admits	true	accept	values	end == 128_u8	
+conformance	const2-pos-string-utf8-encoding.wf	main	3.0.12.0.0	admits	true	accept	values	zero == 0_u8	
+conformance	const2-pos-whole-array-copy-patch.wf	main	3.0.4.0.0	admits	false	accept	values	text[1_u64] != 'Z'_u8	
+conformance	const2-pos-whole-array-copy-patch.wf	main	3.0.5.0.0	admits	false	accept	values	pattern[1_u64] != 'b'_u8	
+conformance	const2-pos-whole-array-copy-patch.wf	main	3.0.6.0.0	admits	false	accept	values	text[4_u64] != 'e'_u8	
+conformance	const2-pos-whole-struct-copy.wf	main	4.0.5.0.0	admits	false	accept	values	duplicate.bytes[1_u64] != 'Z'_u8	
+conformance	const2-pos-whole-struct-copy.wf	main	4.0.6.0.0	admits	false	accept	values	original.bytes[1_u64] != 'b'_u8	
+conformance	const2-pos-whole-value-operands.wf	main	7.0.7.0.0	admits	false	accept	values	parcel != expected_parcel	
+conformance	const2-pos-whole-value-operands.wf	main	7.0.9.0.0	admits	false	accept	values	chosen == expected_parcel	
+conformance	const2-pos-whole-value-operands.wf	main	7.0.10.0.0	admits	false	accept	values	expected_parcel.bytes[0_u64] != 'a'_u8	
+conformance	continue-pos-affine-batches.wf	main	0.0.7.0.0	admits	false	accept	facts	reached != 4_u64	for (     i in 0_u64..4_u64,     invariant current: reached == i   ) {     set reached = i + 1_u64;     continue;   } <= 4_u64; for (     i in 0_u64..4_u64,     invariant current: reached == i   ) {     set reached = i + 1_u64;     continue;   } == reached; 4_u64 <= for (     i in 0_u64..4_u64,     invariant current: reached == i   ) {     set reached = i + 1_u64;     continue;   }
+conformance	continue-pos-cleanup.wf	main	0.0.5.0.0	admits	false	accept	values	retained.inner != 7_u64	
+conformance	ent2-pos-array-length-survives-root-replace.wf	main	3.0.13.0.0	admits	true	accept	facts	restored == 1_u32	1_u32 == restored
+conformance	ent2-pos-array-length-survives-root-replace.wf	main	3.0.6.0.0	admits	true	accept	values	before == 1_u32	
+conformance	ent2-pos-array-length-survives-root-replace.wf	main	3.0.11.0.0	admits	true	accept	values	after == 9_u32	
+conformance	ent3-neg-bool-origin-band-member-written.wf	probe	2.0.9.0.0	admits	true	OP-4	values	both	
+conformance	ent3-neg-bool-origin-written-through-reference.wf	probe	2.0.7.0.0	admits	true	OP-4	values	inside	
+conformance	ent4-pos-origin-named-conversion.wf	witness	1.0.5.0.0	admits	true	accept	facts	reduced == 1_u8	reduced == 1_u8
+conformance	ent5-neg-disjoint-range-endpoint-rebound-before-write.wf	probe	1.0.7.0.0	admits	true	OP-4	facts	tail^.len >= 1_u64	i < ‹the value j held before a later write›; i + ‹a part of a value the program computes› == ‹the value j held before a later write›
+conformance	ent5-pos-replacement-length-after-join.wf	main	2.0.7.0.0	admits	true	accept	values	ok	
+conformance	ent5-pos-replacement-length-unrelated-binding-1.wf	main	2.0.7.0.0	admits	true	accept	values	ok	
+conformance	ent5-pos-replacement-length-unrelated-binding-2.wf	main	2.0.8.0.0	admits	true	accept	values	ok	
+conformance	ent6-neg-field-image-discarded-judgment.wf	probe	4.0.7.0.0	admits	false	FN-9	values	band(above, below)	
+conformance	err4-pos-recoverable-value.wf	main	2.0.4.0.0	admits	true	accept	values	v == 0_i32	
+conformance	fn10-neg-one-entry-over-a-local-key-set.wf	walk	1.0.6.0.0	admits	true	FN-10	facts	0_u64 < entries^.len	‹the result of a call to key_set_insert› < ‹a value a call or a write left in storage›; ‹a value a call or a write left in storage› == ‹a part of a value the program computes›
+conformance	fn8-neg-guard-through-rebound-parameter.wf	probe	1.0.7.0.0	admits	true	FN-8	values	p^ != 0_u64	
+conformance	fn8-neg-value-through-holder-of-rebound-parameter.wf	probe	1.0.7.0.0	admits	true	FN-8	values	p^ != 0_u64	
+conformance	fn8-pos-requires-enum-equality.wf	main	4.0.5.0.0	admits	true	accept	values	same	
+conformance	fn9-neg-postcondition-after-parameter-rebinding.wf	main	1.0.5.0.0	admits	true	FN-9	facts	quotient == 10_u64	quotient <= 10_u64; 10_u64 <= quotient
+conformance	fn9-neg-postcondition-after-rebinding-then-write.wf	main	1.0.6.0.0	admits	true	FN-9	facts	quotient == 10_u64	quotient <= 10_u64; 10_u64 <= quotient
+conformance	fn9-neg-strict-counted-exhaustion-result.wf	main	3.0.3.0.0	admits	false	FN-9	facts	observed == 4_u64	observed < 4_u64
+conformance	form5-pos-character-literal-positions.wf	main	5.0.6.0.0	admits	true	accept	values	first == '0'_u8	
+conformance	gram5-pos-exprs-places.wf	main	3.0.10.0.0	admits	true	accept	facts	total == 12_i32	inner + 10_i32 <= total; total <= inner + 10_i32
+conformance	liv2-pos-read-out-at-a-binding-a-field-and-a-deref.wf	main	6.0.9.0.0	admits	true	accept	values	target.inner +defined 1_u64	
+conformance	msr1-pos-the-four-measure-readers.wf	main	2.0.33.0.0	admits	true	accept	facts	run_length == 8_u64	8_u64 == run_capacity; for @fill (     at in 0_u64..8_u64,     invariant grown: cell.inner.len >= at,     invariant spare: cell.inner.cap - cell.inner.len + at >= 8_u64   ) {     place_back(window: &cell.inner, value: 0_u8);   } <= run_length; 8_u64 <= for @fill (     at in 0_u64..8_u64,     invariant grown: cell.inner.len >= at,     invariant spare: cell.inner.cap - cell.inner.len + at >= 8_u64   ) {     place_back(window: &cell.inner, value: 0_u8);   }
+conformance	msr1-pos-the-four-measure-readers.wf	main	2.0.33.0.1.0.0	admits	true	accept	values	run_room == 0_u64	
+conformance	msr2-pos-remeasure-after-descriptor-replace.wf	main	2.0.14.0.0	admits	true	accept	facts	second_fits	measured == 10_u64
+conformance	msr2-pos-remeasure-after-descriptor-replace.wf	main	2.0.17.0.0	admits	true	accept	values	correct	
+conformance	msr3-neg-a-parameter-value-written-back-loses-its-entry-image.wf	main	3.0.4.0.0	admits	false	FN-9	facts	value == 1_u64	value == 0_u64
+conformance	op1-pos-bool-enum-equality.wf	main	2.0.6.0.0	admits	true	accept	values	eq00	
+conformance	op1-pos-bool-enum-equality.wf	main	2.0.8.0.0	admits	true	accept	values	not_ne00	
+conformance	op1-pos-bool-enum-equality.wf	main	2.0.12.0.0	admits	true	accept	values	not_eq01	
+conformance	op1-pos-bool-enum-equality.wf	main	2.0.13.0.0	admits	true	accept	values	ne01	
+conformance	op1-pos-bool-enum-equality.wf	main	2.0.17.0.0	admits	true	accept	values	not_eq10	
+conformance	op1-pos-bool-enum-equality.wf	main	2.0.18.0.0	admits	true	accept	values	ne10	
+conformance	op1-pos-bool-enum-equality.wf	main	2.0.21.0.0	admits	true	accept	values	eq11	
+conformance	op1-pos-bool-enum-equality.wf	main	2.0.23.0.0	admits	true	accept	values	not_ne11	
+conformance	op1-pos-expression-positions.wf	expression_position_7	11.0.4.0.0	admits	true	accept	values	a +defined b	
+conformance	op1-pos-expression-positions.wf	expression_position_8	12.0.4.0.0.0	admits	true	accept	values	a +defined b	
+conformance	op1-pos-tag-enum-equality.wf	main	6.0.5.0.0	admits	true	accept	values	one_eq	
+conformance	op1-pos-tag-enum-equality.wf	main	6.0.7.0.0	admits	true	accept	values	not_one_ne	
+conformance	op1-pos-tag-enum-equality.wf	main	6.0.13.0.0	admits	true	accept	values	eq00	
+conformance	op1-pos-tag-enum-equality.wf	main	6.0.15.0.0	admits	true	accept	values	not_ne00	
+conformance	op1-pos-tag-enum-equality.wf	main	6.0.19.0.0	admits	true	accept	values	not_eq01	
+conformance	op1-pos-tag-enum-equality.wf	main	6.0.20.0.0	admits	true	accept	values	ne01	
+conformance	op1-pos-tag-enum-equality.wf	main	6.0.24.0.0	admits	true	accept	values	not_eq02	
+conformance	op1-pos-tag-enum-equality.wf	main	6.0.25.0.0	admits	true	accept	values	ne02	
+conformance	op1-pos-tag-enum-equality.wf	main	6.0.29.0.0	admits	true	accept	values	not_eq10	
+conformance	op1-pos-tag-enum-equality.wf	main	6.0.30.0.0	admits	true	accept	values	ne10	
+conformance	op1-pos-tag-enum-equality.wf	main	6.0.33.0.0	admits	true	accept	values	eq11	
+conformance	op1-pos-tag-enum-equality.wf	main	6.0.35.0.0	admits	true	accept	values	not_ne11	
+conformance	op1-pos-tag-enum-equality.wf	main	6.0.39.0.0	admits	true	accept	values	not_eq12	
+conformance	op1-pos-tag-enum-equality.wf	main	6.0.40.0.0	admits	true	accept	values	ne12	
+conformance	op1-pos-tag-enum-equality.wf	main	6.0.44.0.0	admits	true	accept	values	not_eq20	
+conformance	op1-pos-tag-enum-equality.wf	main	6.0.45.0.0	admits	true	accept	values	ne20	
+conformance	op1-pos-tag-enum-equality.wf	main	6.0.49.0.0	admits	true	accept	values	not_eq21	
+conformance	op1-pos-tag-enum-equality.wf	main	6.0.50.0.0	admits	true	accept	values	ne21	
+conformance	op1-pos-tag-enum-equality.wf	main	6.0.53.0.0	admits	true	accept	values	eq22	
+conformance	op1-pos-tag-enum-equality.wf	main	6.0.55.0.0	admits	true	accept	values	not_ne22	
+conformance	op10-neg-place-back-full-window.wf	main	2.0.8.0.0	rejects	admits	FN-8	contradictory state		
+conformance	op10-pos-boxed-window-grow.wf	main	3.0.11.0.0	admits	true	accept	values	popped == 6_u64	
+conformance	op10-pos-clear-every-shape.wf	main	3.0.16.0.0	admits	false	accept	values	r[0_u64] != 6_u64	
+conformance	op10-pos-clear-every-shape.wf	main	3.0.32.0.0	admits	false	accept	values	p.inner.pages.len != 0_u64	
+conformance	op10-pos-clear-keeps-window-reference.wf	main	0.0.9.0.0	admits	false	accept	values	window^[0_u64] != 66_u8	
+conformance	op10-pos-clear-retains-byte-buffer.wf	main	2.0.10.0.0	admits	false	accept	values	bytes.inner[0_u64] != 67_u8	
+conformance	op10-pos-insert-remove-append-split.wf	main	3.0.15.0.0	admits	true	accept	facts	right == 1_u64	‹a part of a value the program computes› == 0_u64; ‹a part of a value the program computes› == 0_u64
+conformance	op10-pos-place-back-take-back.wf	main	3.0.8.0.0	admits	true	accept	values	popped == 6_u64	
+conformance	op11-pos-swap-exchanges-values.wf	main	2.0.8.0.0	admits	true	accept	values	left == 2_u64	
+conformance	op11-pos-swap-exchanges-values.wf	main	2.0.9.0.0	admits	true	accept	values	right == 1_u64	
+conformance	op13-pos-construction-functions.wf	main	3.0.17.0.0	admits	true	accept	values	array_first == 7_u64	
+conformance	op13-pos-construction-functions.wf	main	3.0.18.0.0	admits	true	accept	values	boxed_filled == 7_u64	
+conformance	op13-pos-construction-functions.wf	main	3.0.21.0.0	admits	true	accept	values	boxed == 9_u64	
+conformance	op13-pos-slots-from-and-into-array.wf	main	3.0.9.0.0	admits	true	accept	values	first == 4_u64	
+conformance	op14-pos-paged-linear-empty.wf	main	1.0.10.0.0	admits	false	accept	values	seen != 7_u64	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.31.0.0	admits	true	accept	values	wide == same_wide	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.32.0.0	admits	false	accept	values	wide != same_wide	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.33.0.0	admits	false	accept	values	wide == changed_wide	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.34.0.0	admits	true	accept	values	wide != changed_wide	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.35.0.0	admits	false	accept	values	wide == changed_flag	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.36.0.0	admits	true	accept	values	wide != changed_flag	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.37.0.0	admits	false	accept	values	wide == small	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.38.0.0	admits	true	accept	values	wide != small	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.39.0.0	admits	false	accept	values	wide == empty	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.40.0.0	admits	true	accept	values	wide != empty	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.41.0.0	admits	true	accept	values	empty == empty	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.42.0.0	admits	false	accept	values	empty != empty	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.43.0.0	admits	true	accept	values	some == same_some	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.44.0.0	admits	false	accept	values	some != same_some	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.45.0.0	admits	false	accept	values	some == other_some	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.46.0.0	admits	true	accept	values	some != other_some	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.47.0.0	admits	false	accept	values	some == none	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.48.0.0	admits	true	accept	values	some != none	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.49.0.0	admits	true	accept	values	none == none	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.50.0.0	admits	false	accept	values	none != none	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.52.0.0	admits	false	accept	values	bytes != same_bytes	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.54.0.0	admits	true	accept	values	bytes != changed_bytes	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.56.0.0	admits	false	accept	values	records != same_records	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.58.0.0	admits	true	accept	values	records != changed_records	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.59.0.0	admits	true	accept	values	unit == unit	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.60.0.0	admits	false	accept	values	unit != unit	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.61.0.0	admits	true	accept	values	empty_bytes == empty_other	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.62.0.0	admits	false	accept	values	empty_bytes != empty_other	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.51.0.0	admits	true	accept	values	bytes == same_bytes	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.53.0.0	admits	false	accept	values	bytes == changed_bytes	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.55.0.0	admits	true	accept	values	records == same_records	
+conformance	op16-pos-struct-enum-array-run.wf	main	3.0.57.0.0	admits	false	accept	values	records == changed_records	
+conformance	op4-pos-nested-run-places.wf	main	2.0.13.0.0	admits	false	accept	values	selected^ != 13_u64	
+conformance	op4-pos-paged-page-place.wf	main	1.0.9.0.0	admits	false	accept	facts	captured^.len != 1_u64	1_u64 == ‹a value a call or a write left in storage›
+conformance	op4-pos-paged-page-place.wf	main	1.0.18.0.0	admits	false	accept	values	borrowed^.len != 2_u64	
+conformance	op4-pos-segment-place-measure-and-element.wf	edit_segment	1.0.4.0.1.0.4.0.0	admits	true	accept	facts	slot < borrowed^.len	slot < ‹a value a parameter held at entry›
+conformance	op4-pos-unreplaced-run-bound.wf	main	3.0.8.0.0	admits	true	accept	facts	allocated_length	for @fill_first (     at in 0_u64..4_u64,     invariant grown: first.len == at   ) {     place_back(window: &first, value: 7_u8);   } == size; 4_u64 <= for @fill_first (     at in 0_u64..4_u64,     invariant grown: first.len == at   ) {     place_back(window: &first, value: 7_u8);   }
+conformance	op5-pos-redundant-comparison-not-l0.wf	choose	2.0.25.0.0	admits	true	accept	facts	abc <= capabc	a <= ac; b <= bc; c <= cc; 2_u64 * a == aa; 3_u64 * b == bb; 4_u64 * c == ccc; 2_u64 * ac == aac; 3_u64 * bc == bbc; 4_u64 * cc == cccc; aa + bb == ab; ccc + ab == abc; aac + bbc == capab; cccc + capab == capabc
+conformance	op5-pos-redundant-comparison-transport.wf	choose	2.0.6.0.0	admits	true	accept	values	m <= n	
+conformance	op5-pos-redundant-explicit-use-needed.wf	choose	2.0.24.0.0	admits	true	accept	facts	abc <= capabc	a <= ac; b <= bc; c <= cc; 2_u64 * a == aa; 3_u64 * b == bb; 4_u64 * c == ccc; 2_u64 * ac == aac; 3_u64 * bc == bbc; 4_u64 * cc == cccc; aa + bb == ab; ccc + ab == abc; aac + bbc == capab; cccc + capab == capabc
+conformance	op6-pos-generic-conversions.wf	main	15.0.33.0.0	admits	true	accept	facts	residue == 4294967295_u32	residue == 4294967295_u32
+conformance	own1-pos-explicit-consumers.wf	copy_payload	4.0.4.0.1.1.0.0	admits	true	accept	values	kept == accepted	
+conformance	own1-pos-structural-copy-aggregates.wf	main	7.0.28.0.0	admits	false	accept	values	seed[0_u64] != 1_u8	
+conformance	own1-pos-structural-copy-aggregates.wf	main	7.0.29.0.0	admits	false	accept	values	record.values[0_u64] != 1_u8	
+conformance	own1-pos-structural-copy-aggregates.wf	main	7.0.30.0.0	admits	false	accept	values	forwarded.values[0_u64] != 7_u8	
+conformance	par2-pos-indexed-fields.wf	reduce	1.0.8.0.1.0.0	admits	false	accept	values	rows[cell].tag != 93_u8	
+conformance	par2-pos-paged-page-subscript.wf	main	2.0.4.0.0	admits	false	accept	facts	p.inner.pages.len != 0_u64	‹a part of a value the program computes› == 0_u64
+conformance	prov6-pos-copy-destructuring-nested-array.wf	main	2.0.12.0.0	admits	false	accept	facts	retained[0_u64] != 11_u64	11_u64 == retained[0_u64]
+conformance	prov6-pos-copy-destructuring-nested-array.wf	main	2.0.13.0.0	admits	false	accept	values	elements[0_u64] != 17_u64	
+conformance	prov6-pos-copy-destructuring-nested-array.wf	main	2.0.10.0.0	admits	false	accept	values	original.values[0_u64] != 11_u64	
+conformance	prov6-pos-copy-destructuring-source-live.wf	main	1.0.7.0.0	admits	false	accept	values	built != expected	
+conformance	range2-neg-bool-guard-binding-write.wf	inspect	1.0.5.0.0	admits	true	FN-8	values	enabled	
+conformance	range2-neg-bool-guard-element-write.wf	inspect	2.0.6.0.0	admits	true	FN-8	values	nodes^[0_u64].live	
+conformance	range2-neg-bool-guard-field-write.wf	inspect	2.0.5.0.0	admits	true	FN-8	values	nodes^[0_u64].live	
+conformance	range5-pos-paged-certified-scatter.wf	main	1.0.9.0.0	admits	true	accept	facts	out.inner.len == 5_u64	for (     k in 0_u64..5_u64,     invariant order_length: order.inner.len == k,     invariant pos_length: pos.inner.len == k,     invariant out_length: out.inner.len == k   ) {     place_back(window: &order.inner, value: 0_u64);     place_back(window: &pos.inner, value: 0_u64);     place_back(window: &out.inner, value: 0_u64);   } <= 5_u64; for (     k in 0_u64..5_u64,     invariant order_length: order.inner.len == k,     invariant pos_length: pos.inner.len == k,     invariant out_length: out.inner.len == k   ) {     place_back(window: &order.inner, value: 0_u64);     place_back(window: &pos.inner, value: 0_u64);     place_back(window: &out.inner, value: 0_u64);   } == ‹the v
+conformance	range5-pos-slots-window-scatter.wf	main	1.0.9.0.0	admits	true	accept	facts	out.inner.len == 5_u64	for (     k in 0_u64..5_u64,     invariant order_length: order.inner.len == k,     invariant pos_length: pos.inner.len == k,     invariant out_length: out.inner.len == k   ) {     place_back(window: &order.inner, value: 0_u64);     place_back(window: &pos.inner, value: 0_u64);     place_back(window: &out.inner, value: 0_u64);   } <= 5_u64; for (     k in 0_u64..5_u64,     invariant order_length: order.inner.len == k,     invariant pos_length: pos.inner.len == k,     invariant out_length: out.inner.len == k   ) {     place_back(window: &order.inner, value: 0_u64);     place_back(window: &pos.inner, value: 0_u64);     place_back(window: &out.inner, value: 0_u64);   } == ‹the valu
+conformance	ref1-pos-index-captured-at-formation.wf	main	2.0.10.0.0	admits	true	accept	values	seen == 7_u64	
+conformance	ref2-pos-content-write-keeps-validity.wf	main	2.0.7.0.0	admits	true	accept	values	seen == 8_u64	
+conformance	ref2-pos-disjoint-element-field-reference-after-place-front.wf	main	1.0.8.0.0	admits	true	accept	values	observed == 1_u64	
+conformance	ref4-pos-range-reference-and-reslice.wf	nested	4.0.9.0.0	admits	false	accept	values	bound^[1_u64] != 23_u64	
+conformance	set1-pos-a-run-element-is-a-set-target.wf	main	2.0.11.0.0	admits	true	accept	values	first == 9_u8	
+conformance	set2-pos-a-run-element-is-a-replace-target.wf	main	3.0.13.0.1.1.0.0	admits	true	accept	values	got == 9_u8	
+conformance	set2-pos-affine-field-replace.wf	main	4.0.8.0.0	admits	true	accept	values	old == 1_u64	
+conformance	set2-pos-affine-field-replace.wf	main	4.0.10.0.0	admits	true	accept	values	current == 2_u64	
+conformance	set2-pos-box-descriptor-replace.wf	main	2.0.7.0.0	admits	true	accept	values	old == 1_u64	
+conformance	set2-pos-box-descriptor-replace.wf	main	2.0.9.0.0	admits	true	accept	values	current == 2_u64	
+conformance	share-pos-map-scan-within-long-keys.wf	main	1.0.14.0.0	admits	false	accept	values	finish == need	
+conformance	share1-neg-frozen-handle-rebind-kills-facts.wf	denied	1.0.3.0.0	admits	true	FN-8	values	root.inner >= 1_u8	
+conformance	share1-pos-frozen-facts-survive-reads.wf	main	1.0.5.0.0	admits	true	accept	values	root.inner >= 1_u8	
+conformance	stor2-pos-box-bool-read-run.wf	main	2.0.6.0.0	admits	true	accept	values	loaded	
+conformance	stor2-pos-box-new.wf	main	2.0.5.0.0	admits	true	accept	values	v == 5_i32	
+conformance	stor3-pos-box-drop-region.wf	main	2.0.5.0.0	admits	true	accept	values	v == 9_i32	
+conformance	stor7-pos-relocation-by-copying-bytes.wf	main	3.0.7.0.0	admits	true	accept	values	seen == 5_u64	
+conformance	stor8-pos-allocation-is-total.wf	main	2.0.7.0.0	admits	true	accept	values	seen == 7_u64	
+conformance	type10-pos-owned-bytes-field.wf	main	1.0.7.0.0	admits	false	accept	values	number != 17_u64	
+conformance	type10-pos-owned-cap-field.wf	main	1.0.7.0.0	admits	false	accept	values	number != 17_u64	
+conformance	type10-pos-owned-head-field.wf	main	1.0.7.0.0	admits	false	accept	values	number != 17_u64	
+conformance	type10-pos-owned-len-field.wf	main	1.0.7.0.0	admits	false	accept	values	number != 17_u64	
+conformance	type11-pos-enum-payload-field-argument.wf	guarded	3.0.3.0.1.1.0.0	admits	true	accept	facts	r^.low <= r^.high	r^.low <= r^.high
+conformance	type5-pos-measure-named-source-fields.wf	main	8.0.20.0.0	admits	false	accept	values	changed != 8_u32	
+conformance	type5-pos-measure-named-source-fields.wf	main	8.0.22.0.0	admits	false	accept	values	room != static_cap	
+conformance	type5-pos-measure-named-source-fields.wf	main	8.0.23.0.0	admits	false	accept	values	origin != static_head	
+conformance	type9-pos-box-content-read-write-unbox.wf	main	3.0.6.0.0	admits	true	accept	values	seen == 40_u64	
+conformance	type9-pos-runtime-box-swap.wf	main	0.0.8.0.0	admits	false	accept	facts	small.inner.cap != 64_u64	64_u64 == ‹a part of a value the program computes›
+conformance	type9-pos-runtime-box-swap.wf	main	0.0.9.0.0	admits	false	accept	values	large.inner.cap != 1_u64	
+conformance	type9-pos-runtime-box-swap.wf	main	0.0.10.0.0	admits	false	accept	values	small.inner.len != 1_u64	
+conformance	type9-pos-runtime-box-swap.wf	main	0.0.11.0.0	admits	false	accept	values	large.inner.len != 1_u64	
+conformance	type9-pos-runtime-box-swap.wf	main	0.0.18.0.0	admits	false	accept	values	observed != 11_u64	
+conformance	view2-pos-a-view-over-a-run.wf	main	2.0.12.0.0	admits	true	accept	values	agreed == first	
+conformance	win3-pos-destructuring-consume.wf	main	3.0.8.0.0	admits	true	accept	values	seen == 3_u64	
+conformance	win3-pos-overwrite-releases-affine.wf	main	2.0.7.0.0	admits	true	accept	values	seen == 2_u64	
+conformance	x-buffer-borrowed-columns-run.wf	main	5.0.10.0.0	admits	true	accept	facts	length <= fill_left_length	for @fill_left (     at in 0_u64..4_u64,     invariant grown_left: left.inner.len >= at,     invariant spare_left: left.inner.cap - left.inner.len + at >= 4_u64   ) {     place_back(window: &left.inner, value: 0_u64);   } <= fill_left_length; length <= for @fill_left (     at in 0_u64..4_u64,     invariant grown_left: left.inner.len >= at,     invariant spare_left: left.inner.cap - left.inner.len + at >= 4_u64   ) {     place_back(window: &left.inner, value: 0_u64);   }
+conformance	x-buffer-borrowed-columns-run.wf	main	5.0.12.0.0	admits	true	accept	values	length <= fill_right_length	
+conformance	x-enum-borrow-payload-live.wf	main	3.0.9.0.0	admits	true	accept	facts	t == 61_i32	61_i32 <= t; t <= 61_i32
+conformance	x-enum-payload-give.wf	main	3.0.5.0.0	admits	true	accept	facts	r == 42_i32	35_i32 + 7_i32 <= r; r <= 35_i32 + 7_i32
+conformance	x-integ-checked-overflow-diverts-to-err.wf	main	2.0.4.0.0.0	admits	false	accept	values	sum > 0_i32	
+conformance	x-integ-checked-overflow-diverts-to-err.wf	main	2.0.5.0.0	admits	true	accept	values	label == 0_i32	
+conformance	x-integ-coin-borrow-match-score-twice.wf	main	3.0.9.0.0	admits	true	accept	facts	total == 13_i32	second + 3_i32 <= total; total <= second + 3_i32
+conformance	x-integ-traffic-light-state-machine.wf	main	3.0.8.0.0	admits	true	accept	values	code == 0_i32	
+conformance	x-ownmove-copy-reused-affine-consumed-once.wf	main	3.0.4.0.0	admits	true	accept	values	n +defined n	
+conformance	x-ownmove-copy-reused-affine-consumed-once.wf	main	3.0.6.0.0	admits	true	accept	values	s +defined n	
+conformance	x-struct-of-buffers-checksum-run.wf	main	3.0.9.0.5.0.0	admits	true	accept	facts	fill_right_ok	6_u64 == ‹a part of a value the program computes›; for @build_right (     at in 0_u64..6_u64,     invariant grown: right.inner.len >= at,     invariant spare: right.inner.cap - right.inner.len + at >= 6_u64   ) {     place_back(window: &right.inner, value: 0_u64);   } <= right_room; 6_u64 <= for @build_right (     at in 0_u64..6_u64,     invariant grown: right.inner.len >= at,     invariant spare: right.inner.cap - right.inner.len + at >= 6_u64   ) {     place_back(window: &right.inner, value: 0_u64);   }; fill_index < length
+conformance	x-struct-of-buffers-checksum-run.wf	main	3.0.11.0.4.0.0	admits	true	accept	values	fold_right_ok	
+next	ent5-neg-element-expired-scope-spelling.wf	probe	0.0.3.0.2.0.0	admits	true	OP-2	values	1_u8 <= values[0_u64]	
+next	msr3-pos-a-rebound-parameter-keeps-its-entry-value.wf	main	1.0.3.0.0	admits	true	FN-9	facts	value == 5_u64	4_u64 + 1_u64 == value
+next	type11-neg-atomic-recursive-value.wf	peek	3.0.4.0.1.0.0	admits	true	accept	facts	s^.head.v < 16_u64	s^.head.v <= 15_u64
+next	type11-neg-payload-binder-after-a-window-shrinks.wf	take	1.0.5.0.1.1.0.0	admits	true	OP-4	facts	0_u64 < w^.slots.len	‹a value a parameter held at entry› < ‹a value a parameter held at entry›
+next	type11-neg-payload-field-check-redundant.wf	guarded	3.0.3.0.1.1.0.0	admits	true	accept	facts	r^.low <= r^.high	r^.low <= r^.high
+next	type11-pos-atomic-field-checked.wf	peek	3.0.5.0.1.0.0	admits	true	accept	facts	s^.single.value < 16_u64	s^.single.value <= 15_u64
+next	type11-pos-atomic-recursive-value-replaced.wf	trim	3.0.4.0.1.0.0	admits	true	accept	facts	s^.head.v < 16_u64	s^.head.v <= 15_u64
+next	type11-pos-shared-close-state-field-checked.wf	close_and_look	3.0.5.0.1.1.0.0	admits	true	accept	facts	state.single.value < 16_u64	state.single.value <= 15_u64
+programs	arena_workspace.wf	main	3.0.33.0.0	admits	true	accept	values	front == 99_u64	
+programs	memory_statistics.wf	measure_key_set	12.0.25.0.1.0.7.0.1.1.0.0	admits	false	accept	facts	retained_growth > limit	reported_before == ‹the value a loop iteration starts with›; ‹a value a call or a write left in storage› <= ‹the value a loop iteration starts with› + limit; ‹a value a call or a write left in storage› == reported_after; reported_before + retained_growth == reported_after
+programs	memory_statistics.wf	measure_grow	7.0.22.0.0	admits	false	accept	values	observed != 73_u64	
+programs	option_slots.wf	run_boxes	12.0.30.0.0	admits	true	accept	values	states[1_u64] == 2_u64	
+programs	run_queue.wf	main	5.0.34.0.0	admits	true	accept	facts	taken4 == 4_u8	4_u8 == taken4
+programs	run_views.wf	main	4.0.41.0.0	admits	true	accept	values	seen == 9_u8	
+programs	run_views.wf	main	4.0.44.0.0	admits	true	accept	values	written == 11_u8	
+programs	short_lived_windows.wf	churn	6.0.16.0.0	admits	false	accept	facts	again.inner != next	next == again.inner
+programs	memory_statistics.wf	measure_box	5.0.5.0.0	admits	true	accept	values	cell.inner == 73_u64	
+programs	indexed_calls.wf	nested_alias_dense	24.0.10.0.0	admits	false	accept	values	owner.cells[0_u64].product != 1_u64	
+programs	indexed_marks_fields.wf	field_values	4.0.8.0.7.0.0	admits	false	accept	values	rows.inner[cell].tag != 93_u8	
+programs	indexed_marks_fields.wf	field_values	4.0.8.0.8.0.0	admits	false	accept	values	rows.inner[cell].affine	
+programs	indexed_marks_fields.wf	nested_families	5.0.12.0.0	admits	false	accept	values	rows[1_u64].tag != 93_u8	
+programs	short_lived_windows.wf	churn	6.0.13.0.0	admits	false	accept	values	taken.inner != next	
+programs	short_lived_windows.wf	churn	6.0.23.0.0	admits	false	accept	values	last.inner != next	
+firn	commands	list_room	1167.0.13.0.4.0.0	admits	true	accept	facts	target >= old_length	old_length <= target
+firn	server	config_dir_walk	433.0.6.0.3.0.6.0.1.0.3.0.0	admits	true	accept	facts	second < to	from < to; from + size == to; 1_u64 != size; from + 1_u64 == second
+snowghost	css/selectors	sibling_positions	901.0.17.0.0	admits	true	accept	facts	0_u64 < table.inner.len	1_u64 + sibling_words == heads_start; count + heads_start == words; for (
+snowghost	css/selectors	sibling_positions	901.0.20.0.4.0.2.0.1.3.0.1.0.1.5.0.0	admits	true	accept	values	fits_0	
+snowghost	css/selectors	sibling_positions	901.0.20.0.4.0.2.0.1.3.0.1.0.1.7.0.9.0.0	admits	true	accept	values	fits_2	
+snowghost	css/selectors	sibling_positions	901.0.20.0.7.0.2.0.1.3.0.1.0.1.5.0.0	admits	true	accept	values	fits_1	
+snowghost	css/selectors	sibling_positions	901.0.20.0.7.0.2.0.1.3.0.1.0.1.7.0.5.0.0	admits	true	accept	values	fits_3	
+snowghost	style	word_index	995.0.10.0.3.0.4.0.2.0.2.0.3.0.0	admits	true	accept	facts	inner	at <= length; at == start + width; size == width; k < size; start + k == index
+snowghost	layout	atom_is	1219.0.5.0.7.0.3.0.2.0.0	admits	true	accept	facts	position < atoms^.text.inner.len	end <= ‹a value a parameter held at entry›; start + length == end; k < length; start + k == position
+snowghost	oracle/layout	mode_of	1338.0.4.0.1.2.0.5.0.2.0.2.0.2.0.0	admits	true	accept	facts	at < mode_words.len	end <= ‹the integer 54›; start + length == end; c < length; start + c == at
+snowghost	tools/html_entities	entity_before	77.0.12.0.3.0.0	admits	true	accept	facts	cap_ok	bound <= 32_u64; i < bound
