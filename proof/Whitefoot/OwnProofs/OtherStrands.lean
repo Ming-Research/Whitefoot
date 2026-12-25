@@ -869,7 +869,7 @@ theorem step_quiet (hfrom : R.StepFrom m s st m') (pending : st.pending = []) (n
     exact (Quiet.refl (ExitHistory.recording reach)).guarded step
 
 /-- The roots a step's events and activations leave alone hold what they held. -/
-theorem same_of_quiet {c : C} {env : Env} {Z : Root → Prop}
+private theorem same_of_quiet {c : C} {env : Env} {Z : Root → Prop}
     (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some m') (quiet : Quiet Z m m') :
     SameOn Z m.store m'.store := by
   refine ⟨fun r hr => ?_, fun b x hz => quiet.acts b x hz⟩

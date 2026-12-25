@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Formed
 import Whitefoot.DescribeStatements
 import Whitefoot.ReadyArrivalsProof
 import Whitefoot.SafetyProof
@@ -18,8 +19,12 @@ strand whose record it leaves as it was:
 - the record of each of the strand's activations (`recordOf_same`), so the
   entry store, the places of the roots and the edges the joins took;
 - what the state at the point reads (`untouched_of_kept`), and that the
-  versions follow the store (`versionsFollow_kept`), where every root of the
-  state is placed under a root the strand can read.
+  versions follow the store as they did (`versionsFollow_same`), where every
+  root of the state is placed under a root the strand can read.
+
+`others_kept` puts them together: it is the clause `others` of `OthersKeep`
+with one premise more, that the roots of the state at the strand's point are
+placed so. That premise is #2021's.
 -/
 
 namespace Kernel
@@ -501,6 +506,41 @@ theorem constants_kept {τ : RelSetting} {m m' : Machine SourcePt}
     (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
     (reach' : Reaches (R.code src) env (Machine.start (R.code src)) m') : ConstantsKept τ m.store m'.store :=
   fun x _ _ _ => ((reaches_keeps_constants reach).1 x).trans ((reaches_keeps_constants reach').1 x).symm
+
+/-- A step of an accepted program's execution that leaves a ready strand's
+record as it was, so one of another strand or of the host, leaves what the
+state at its point reads as it was, and the versions follow the store still:
+the clause `others` of `OthersKeep`, where each root of that state is placed
+under a root the strand can read. -/
+theorem others_kept {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+    (free : RaceFreeRuns (R.code src) env) {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
+    (ex : Execution (R.code src) env (m :: m0 :: before)) {s : StrandId} {f : Frame SourcePt} {st : Strand SourcePt}
+    (ready : Ready m s f) (same : m.strand? s = m0.strand? s) (found : m0.strand? s = some st)
+    (placed : ∀ state, R.stateAt src (SPt.of f.point) = some state →
+      ∀ x ∈ state.roots, ∀ p, (R.reading src m0 before s f).place x.1 = some p → Readable s st.holding p.root)
+    (inputs : SValuation → Prop) :
+    Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs (R.reading src m0 before s f)
+        (R.reading src m (m0 :: before) s f) ∧
+      (R.reading src m (m0 :: before) s f).took = (R.reading src m0 before s f).took ∧
+      (VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m0 before s f) inputs →
+        VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m (m0 :: before) s f)
+          inputs) := by
+  have both : (∃ from_, stepAt (R.code src) env m0 from_ = some m) ∧ Execution (R.code src) env (m0 :: before) := ex
+  obtain ⟨⟨from_, step⟩, earlier⟩ := both
+  have reach' := execution_reaches ex _ _ (fromStart_last m (m0 :: before))
+  have reach := execution_reaches earlier _ _ (fromStart_last m0 before)
+  have ready0 : Ready m0 s f := ready_of_same (running_of_stepAt step) ready same
+  obtain ⟨r, record⟩ := Option.isSome_iff_exists.mp (ready_recorded (R := R) (src := src) earlier ready0)
+  obtain ⟨_, st', found', _, _, _, rest, frames⟩ := ready0
+  have busy : st.frames ≠ [] := by
+    rw [Option.some.inj (found.symm.trans found'), frames]
+    exact List.cons_ne_nil _ _
+  obtain ⟨owned, run⟩ := owned_reached h free reach
+  have kept : SameOn (Readable s st.holding) m0.store m.store :=
+    unread_kept owned run (owned_reached h free reach').1 step ready.1 found same busy
+  exact arrival_kept (Z := Readable s st.holding)
+    (fun state at_ => Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ state at_) record
+    ((recordOf_same ex same f.act).trans record) kept (constants_kept reach reach') placed
 
 end Others
 end DescribeProof
