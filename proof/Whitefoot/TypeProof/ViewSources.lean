@@ -7,8 +7,8 @@ import Whitefoot.TypeProof.Views
 /-! # The typed view of one accepted program
 
 The view relates every reachable instance of an accepted program to its
-typed record. Its premises are the module verdict and the results supplied
-at operations and prelude calls. Nothing is asked of any other program. -/
+typed record. Its premises are the module verdict and the application checks
+of the unit's own declarations. Nothing is asked of any other program. -/
 
 namespace Kernel.L3.ViewProof
 open Modules (Params DeclRef Site TyW)
@@ -209,16 +209,14 @@ private theorem traced_builders : RootRows.Builders (Inventory.ofProgram pr l3 p
 
 /-- What an accepted program gives the values of an entry's instances: the
 program nominals of each supplied type are requested. -/
-theorem traced_supply (passed : ModulesPass pr l3 sel p u) (given : ExternalResults pr l3 p)
+theorem traced_supply (passed : ModulesPass pr l3 sel p u)
     (facts : UnitFacts pr l3 p v) (entry : Entry pr l3 p r) :
     RootValues.Supply pr l3 p r (Traced pr l3 p r) (fun sc _ a => ConstScoped (Scope.ncOf sc) a) where
   passed := ⟨sel, u, passed⟩
-  inputs := given
   arguments := facts.arguments
   applications := facts.applications
   decls := (formed_of passed facts.applications).declarations
   fields := RootFields.projection lookupByRoleOnly passed facts.arguments facts.applications
-  types := boundaryConstTypes
   entry := entry
   literal := fun reach => (complete_of passed facts entry reach).1
   applied := fun reach => applied_actuals facts entry reach
@@ -242,10 +240,10 @@ theorem traced_supply (passed : ModulesPass pr l3 sel p u) (given : ExternalResu
   needed := traced_head
 
 /-- The fifth clause of ViewOf. -/
-theorem traced_values (passed : ModulesPass pr l3 sel p u) (given : ExternalResults pr l3 p)
+theorem traced_values (passed : ModulesPass pr l3 sel p u)
     (facts : UnitFacts pr l3 p v) (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i) {t : Ty}
     (value : TypeRoot pr l3 p i t) : Traced pr l3 p r t := by
-  have supply := traced_supply passed given facts entry
+  have supply := traced_supply passed facts entry
   obtain ⟨sc, w, body, value, rfl⟩ := value
   have reading := supply.atScope (supply.scope reach (.inl body))
   exact (Scope.values (supply.rules reach (supply.kinds reach (.inl body)))
@@ -374,14 +372,14 @@ theorem reads_call (passed : ModulesPass pr l3 sel p u)
 
 /-- The typed view of one accepted program, under the conditions of that
 program alone. -/
-theorem viewOf_of (passed : ModulesPass pr l3 sel p u) (given : ExternalResults pr l3 p)
+theorem viewOf_of (passed : ModulesPass pr l3 sel p u)
     (applications : UnitApplications pr l3 p) : ViewOf encoding pr l3 p := by
   obtain ⟨v, bound⟩ := typedUnitOk passed.raw.bound
   have facts : UnitFacts pr l3 p v := ⟨bound, passed.source, arguments_pass passed, applications⟩
   unfold ViewOf
   intro typed inv r entry i reach key
   have whole := complete_of passed facts entry reach
-  have supply := traced_supply passed given facts entry
+  have supply := traced_supply passed facts entry
   have templates : ∀ sc, Defined pr l3 p i.fn sc → ∀ k c, (k, c) ∈ sc.d.writtenCalls →
       Templates sc k c := by
     intro sc body k c mem
@@ -391,19 +389,19 @@ theorem viewOf_of (passed : ModulesPass pr l3 sel p u) (given : ExternalResults 
       (reads_call passed (scope_in scope) reading mem _)
   refine ⟨whole.1, whole.2, fun s a h => inferred_full facts entry reach whole h,
     fun d h => requested_full facts entry reach whole h,
-    fun t h => traced_values passed given facts entry reach h, applied_actuals facts entry reach,
+    fun t h => traced_values passed facts entry reach h, applied_actuals facts entry reach,
     fun j site => recorded_calls facts entry reach (fun sc body => whole.2 sc (.inl body)) templates j site,
     fun ref => recorded_types bound entry reach whole.1 passed.source ?_
       (fun sc body => (whole.2 sc (.inl body)).1) ref, rfl⟩
   intro sc body
   obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := reachable_scope bound entry reach (.inl body)
-  exact value_domain passed given applications hm hd
+  exact value_domain passed applications hm hd
 
 /-- The same view, with the application checks of the unit's declarations
 proved from the modules' reports. -/
-theorem viewOf_accepted (passed : ModulesPass pr l3 sel p u) (given : ExternalResults pr l3 p) :
+theorem viewOf_accepted (passed : ModulesPass pr l3 sel p u) :
     ViewOf encoding pr l3 p :=
-  viewOf_of passed given fun m hm f d hd =>
+  viewOf_of passed fun m hm f d hd =>
     (expandedArguments.1 pr l3 p m hm ((inventorySources.2 pr l3 sel p u passed).2.2.2 m hm).1).2 f d hd
 
 end Kernel.L3.ViewProof
@@ -411,6 +409,6 @@ end Kernel.L3.ViewProof
 namespace Kernel
 
 theorem viewSources : ViewSources :=
-  ⟨L3.encoding, L3.encoding_faithful, fun _ _ _ _ _ passed given => L3.ViewProof.viewOf_accepted passed given⟩
+  ⟨L3.encoding, L3.encoding_faithful, fun _ _ _ _ _ passed => L3.ViewProof.viewOf_accepted passed⟩
 
 end Kernel

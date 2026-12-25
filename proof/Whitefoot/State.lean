@@ -66,7 +66,7 @@ def FactSource.text : FactSource → String
   | .call => "a call"
   | .invariant => "a local invariant"
 
--- spec STATE-1 6b86ef172e8ca499
+-- spec STATE-1 05d452202c647548
 /-- A fact: a relation of chapter 10 over the names of the state's values,
 the condition over the branches taken under which it holds, and the row of
 STATE-2 it entered by. `id` is the fact's own name, by which a join tells a
@@ -111,7 +111,7 @@ structure SNode (σ : StateSetting) where
   kind : NodeKind
   ty : σ.Ty
 
--- spec STATE-1 6b86ef172e8ca499
+-- spec STATE-1 05d452202c647548
 -- spec STATE-3 18d539ec46601c5f
 /-- The state at a program point. `nodes` are its values and versions,
 newest first, each naming only older ones; `roots` gives each root
@@ -1130,7 +1130,7 @@ node after the older ones it names. -/
 def evalAll (σ : StateSetting) (v : SValuation) (st : State σ) : List (String × Option Held) :=
   st.nodes.foldr (fun n memo => (n.name, evalNode σ v memo st.tyOf n) :: memo) []
 
--- spec STATE-1 6b86ef172e8ca499
+-- spec STATE-1 05d452202c647548
 /-- What the frame of a state's values binds a value to: its content, or,
 where it has none, the content `defaultHeld` gives its type. STATE-1's
 valuation is free where a value's definition gives nothing at the arrival,
@@ -1152,7 +1152,7 @@ def frameEntry (σ : StateSetting) (memo : List (String × Option Held)) (n : SN
     (frameHeld σ memo n).map fun h => { name := n.name, root := .binding ([], 0) n.name, held := h, ty := n.ty }
   | .ver _ => none
 
--- spec STATE-1 6b86ef172e8ca499
+-- spec STATE-1 05d452202c647548
 /-- The frame a state's facts are read in under a valuation: each value the
 state names, bound to its content, with its type (`frameEntry`); the stores
 are the arrival's. Constant selections can read either store. -/
@@ -1173,7 +1173,7 @@ def Stated.names : Stated → List String
     ((c.binders.flatMap fun b => b.lo.names ++ b.hi.names) ++ c.guards.flatMap Rel.names ++
       c.concl.flatMap Rel.names).eraseDups.filter (!bound.contains ·)
 
--- spec STATE-1 6b86ef172e8ca499
+-- spec STATE-1 05d452202c647548
 -- spec STATE-2 9a18167327358c30
 /-- Each fact of a state whose condition holds is true under a valuation, in
 the frame of the state's values and these stores, and each value a fact of a
@@ -1332,7 +1332,7 @@ def RootAgreement {σ : StateSetting} (st : State σ) (memo : List (String × Op
     (st.has (entryVerName root) = true → entry.get? p = contentIn memo (entryVerName root) ∧
       ∀ h ty, entry.get? p = some h → st.tyOf (entryVerName root) = some ty → typedHeld σ h ty = true)
 
--- spec STATE-1 6b86ef172e8ca499
+-- spec STATE-1 05d452202c647548
 /-- STATE-1's meaning of a state for a frame of chapter 10, under a
 valuation. The valuation chooses among each join's inputs. The frame
 has no bound variables and binds exactly the readable names to their
@@ -1366,7 +1366,7 @@ structure ArrivalAt (σ : StateSetting) where
   place : String → Option Place
   took : String → Option Nat
 
--- spec STATE-1 6b86ef172e8ca499
+-- spec STATE-1 05d452202c647548
 /-- STATE-1 for one arrival, under a valuation consistent with it: the
 valuation's places and join choices are the arrival's. Each root has
 a place and satisfies the same store comparisons as in ModelsUnder.
@@ -1675,11 +1675,11 @@ def targetsKnown (st : State σ) : Nat → String → Bool
 def placesKnown (st : State σ) (ref : String) : Bool :=
   st.targetsKnown st.nodes.length ref
 
--- spec STATE-3 8c36281e39a12048
+-- spec STATE-3 488362a04e61e213
 /-- STATE-3's first bullet: two values are one without a proof exactly when
-they are one name, the results of one row at operands that are one, the
-reads of one version along one path whose subscripts are one, or the value
-of a join whose every remaining input passes that value. The state names
+they are one name, the results of one row at operands that are one, which for
+the exact multiplication row may stand in either order, the reads of one
+version along one path whose subscripts are one, or the value of a join whose every remaining input passes that value. The state names
 such values once (`aliases`), so a transfer that makes a value one with an
 older one gives it the older one's name. A value of its own is one with
 another only through such a join. The comparison does not look into what a
@@ -1694,7 +1694,7 @@ def oneValue (st : State σ) : Nat → String → String → Bool
     a == b ||
       match st.node? a, st.node? b with
       | some ⟨_, .val (.row r xs), _⟩, some ⟨_, .val (.row s ys), _⟩ =>
-        r == s && xs.length == ys.length && (xs.zip ys).all fun (x, y) => st.oneValue n x y
+        r == s && σ.sameOperands (st.oneValue n) r xs ys
       | some ⟨_, .val (.read u p), _⟩, some ⟨_, .val (.read w q), _⟩ =>
         u == w && p.length == q.length && (p.zip q).all fun (s, t) =>
           match s, t with

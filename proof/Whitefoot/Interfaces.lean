@@ -35,7 +35,7 @@ inductive PassMode where
   | rangeRef
   deriving DecidableEq, Repr
 
--- spec EFF-1 a8ea70069f749dbb
+-- spec EFF-1 f55888f8083f517a
 /-- One step of a path as its root's type reads it: a field selection, an
 enum payload step, a measure, a window part [WIN-2], a page selection
 [REF-4], or a whole-index or range position. A position names a value
@@ -216,7 +216,7 @@ part, where the Measures cell gives both `len` and `cap` [WIN-1], selects an
 element slot (`next`, `last`) or the run of the filled or free slots. A type
 parameter supplies no step, so a source generic is no window parameter.
 PRE-1's window parameter is the compiler's: the rows written over it, such as
-`place_back`'s `writes(window.next), writes(window.len)`, are the operation
+`place_back`'s `writes(window.len), writes(window.next)`, are the operation
 table's window rows (part L5's `WindowRow`), judged at each call at the
 operand's concrete type [OP-10], so a reading that judges appendix A's
 declarations reads that parameter at the operand's type and not as a type

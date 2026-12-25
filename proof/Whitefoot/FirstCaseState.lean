@@ -67,6 +67,7 @@ def firstCaseRelSetting : RelSetting where
   sameTy := MT.agrees
   named s := (intSuffixes.find? (·.1 == s)).map fun (_, bits, signed) => MT.owned (.int bits signed)
   int b s := MT.owned (.int b s)
+  float w := some (MT.owned (.float w))
   isInteger t :=
     match t with
     | .owned (.int ..) => true
@@ -123,6 +124,7 @@ def firstCaseStateSetting : StateSetting :=
     rowCmp := cmpOfRow
     rowTruth := truthOfRow
     rowFacts := exactRowFacts
+    commutes := exactRowCommutes
     apply := fun r ws =>
       let (row, targs) := rowKeyParts r
       (firstCaseParams.operation row targs ws).toOption

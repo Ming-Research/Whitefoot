@@ -1191,8 +1191,8 @@ variant_names! {
         Requirement, Postcondition, TypeInvariant, LoopHeaderInvariant, LocalInvariant,
     }
     RelationRefusal {
-        Product, NotAValue, NotAnInteger, NotARelation, BareTruth, NoSuchStep, UnboundRoot, PendingSpawnResult,
-        NoTwoVersions, NotAVariant, NotAnEqualityType, BinderUnread, ManyBinders,
+        Product, NotAValue, NotAnInteger, NotARelation, BareTruth, RelationAsValue, TooManyNodes, NoSuchStep,
+        UnboundRoot, PendingSpawnResult, NoTwoVersions, NotAVariant, NotAnEqualityType, BinderUnread, ManyBinders,
         ConflictingVariants,
     }
     ReservedDeclarationRole {
@@ -1342,6 +1342,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     BorrowOfDerivedMeasure { mechanical_fix };
     UnadmittedOperandShape { expected, mechanical_fix };
     BehaviorArgumentMismatch { expected, mechanical_fix };
+    UnnamedSuppliedRead { place, mechanical_fix };
     UnforwardedGroupApplication { mechanical_fix };
     ImmutableSetTarget;
     InvalidSetTarget { root_class, required_classes, mechanical_fix };
@@ -1389,6 +1390,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     UndischargedRangeFormationObligation { residual: source, disposition, mechanical_fix };
     UndischargedCallSeparation { residual: separation, mechanical_fix };
     OverlappingCallEffects { first, second, mechanical_fix };
+    UnpassedContractRead { unnamed, written, mechanical_fix };
     AtomicUpdateReachesTargetPrefix { target, effect, mechanical_fix };
     UndischargedCallRequirement[detail];
     InvalidCountedEndpoint { mechanical_fix };

@@ -902,6 +902,11 @@ impl State<'_> {
             IrAnalysisInstruction::Call { .. } | IrAnalysisInstruction::ContextStart { .. } => {}
             _ => return Ok(Passed::Ends),
         }
+        // Two targets of one atomic statement may name one object, so places
+        // of different targets are not apart.
+        if roots.iter().any(|root| self.reaches_states_held_together(*root, instruction)) {
+            return Ok(Passed::Ends);
+        }
         let mut reached = Vec::new();
         for access in self.accesses(point)? {
             if access.kind != AccessKind::Write || !roots.iter().any(|root| access.place.may_reach(*root)) {

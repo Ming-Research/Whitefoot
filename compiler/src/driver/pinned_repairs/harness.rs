@@ -61,6 +61,7 @@ fn all_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::captured_indices::CAPTURED_INDICES)
         .chain(super::cell_consumption::CELL_CONSUMPTION)
         .chain(super::content_moves::CONTENT_MOVES)
+        .chain(super::contract_places::CONTRACT_PLACES)
         .chain(super::derived_measures::DERIVED_MEASURES)
         .chain(super::effect_row_categories::EFFECT_ROW_CATEGORIES)
         .chain(super::prelude_opaque::PRELUDE_OPAQUE)
@@ -506,6 +507,8 @@ const fn reason_label(reason: RelationRefusal) -> &'static str {
         RelationRefusal::NotAnInteger => "NotAnInteger",
         RelationRefusal::NotARelation => "NotARelation",
         RelationRefusal::BareTruth => "BareTruth",
+        RelationRefusal::RelationAsValue => "RelationAsValue",
+        RelationRefusal::TooManyNodes => "TooManyNodes",
         RelationRefusal::NoSuchStep => "NoSuchStep",
         RelationRefusal::UnboundRoot => "UnboundRoot",
         RelationRefusal::PendingSpawnResult => "PendingSpawnResult",
