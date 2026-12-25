@@ -33,24 +33,12 @@ theorem outside_lowers {s : StrandId} (faithful : ChoiceFaithful (P := P) c env 
     ¬ AfterIncomplete m (m.originOf (StepSource.under L n (.strand s)).concerns) ∧
       ∃ m', stepAt c (env.below L) m (StepSource.under L n (.strand s)) = some m' ∧
         LevelRelated c env T L m' n' := by
-  have all : Everywhere (P := P) c (env.below (L + 1)) J T := everywhere faithful _
-  have reach := pair.outside.reaches
-  have live := ReadyArrivalsProof.running_of_stepAt step
-  obtain ⟨y, look, active, idle⟩ := stepping all reach step (fun h => by cases h)
+  obtain ⟨_, _, raw⟩ := stepBy_next (show stepBy c (env.below (L + 1)) n s = some n' from step)
+  obtain ⟨_, ⟨y, look, _⟩, _⟩ := stepStrand_next_shape raw
   obtain rfl : y.id = s := Lineage.foundId look
-  obtain ⟨os, sites, holds⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related
-  have b : Between c env J T L m n n os := ⟨all, pair.outside, live, .refl n, reach, sites, holds⟩
-  have out : ∀ o ∈ os, o.Outside (.strand y.id) := fun o ho =>
-    ⟨fun eq => starts o (sites.sites o ho) eq.symm, fun z hz => SerialAbove.not_under b look free ho hz⟩
-  have stays : StepSource.under L n (.strand y.id) = .strand y.id := by simp [StepSource.under, free]
-  have kept := (serialTurnKept C P Q c env J T L m n (.strand y.id) faithful pair (fun z eq => by cases eq)
-    ⟨y, look, active, fun ids cells next mode pending =>
-      SerialLower.waiting_of_clear (idle ids cells next mode pending)⟩ early).2.1
-  rw [stays] at kept ⊢
-  obtain ⟨m', below, shared, sites', holds'⟩ := outsideStepLowers C P Q c env J T L m n n' os (.strand y.id)
-    faithful pair sites holds (fun h => by cases h) out early (fun launch => absurd launch kind) step
-  exact ⟨kept, m', below,
-    related_of ⟨faithful, serial_tail (src := .strand y.id) pair.outside early step⟩ shared sites' holds'⟩
+  exact source_lowers faithful pair early kind (fun h => by cases h)
+    (fun os b => ⟨fun o ho => ⟨fun eq => starts o (b.sites.sites o ho) eq.symm,
+      fun z hz => SerialAbove.not_under b look free ho hz⟩, free⟩) step
 
 /-! ## The running member -/
 
@@ -97,6 +85,32 @@ theorem like_shared {Z : Root → Prop} {K : StrandId → Prop} {G : StrandId �
   · show u.ends + _ = v.ends + _
     rw [h.taken.2.2]
 
+/-- The running member's starter has its turn below where the member has it, and
+its step is committed with the same effects. -/
+theorem member_turn (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running c env T L n os o x later y)
+    (early : ¬ AfterIncomplete n (n.originOf x.id))
+    (step : stepBy c (env.below (L + 1)) n x.id = some (commit n₁ e))
+    (raw : stepStrand c (env.below (L + 1)) n x.id = .next n₁ e)
+    (below : stepStrand c (env.below L) m o.site.starter.id = .next m₁ e) :
+    ¬ AfterIncomplete m (m.originOf (StepSource.under L n (.strand x.id)).concerns) ∧
+      stepAt c (env.below L) m (StepSource.under L n (.strand x.id)) = some (commit m₁ e) := by
+  obtain ⟨st, k, h⟩ := runner faithful run
+  obtain ⟨_, _, control, _⟩ := h.position.control
+  obtain ⟨_, _, _, _, _, mode, _⟩ := control
+  have kept := serialTurnKept C P Q c env J T L m n (.strand x.id) faithful run.pair (fun z eq => by cases eq)
+    ⟨x, h.look, h.live, fun ids cells next joins _ => by rw [mode] at joins; cases joins⟩ early
+  rw [under_running faithful run] at kept ⊢
+  obtain ⟨_, kept, _, turn⟩ := kept
+  have mine : stepInTurn (env.below (L + 1)) n x.id e = true := by
+    simp only [stepBy, raw] at step
+    split at step
+    · assumption
+    · cases step
+  have low : stepBy c (env.below L) m o.site.starter.id = some (commit m₁ e) := by
+    simp only [stepBy, below]
+    exact ite_eq_left ((turn e).trans mine)
+  exact ⟨kept, low⟩
+
 /-- A step of the running member that leaves it not completed is its starter's
 step below, given that step and what `MemberLevelRebuilt` asks of the machines
 after the two. The stores are compared at whatever machine the run
@@ -124,21 +138,7 @@ theorem member_lowers (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     ¬ AfterIncomplete m (m.originOf (StepSource.under L n (.strand x.id)).concerns) ∧
       ∃ m', stepAt c (env.below L) m (StepSource.under L n (.strand x.id)) = some m' ∧
         LevelRelated c env T L m' (commit n₁ e) := by
-  obtain ⟨st, k, h⟩ := runner faithful run
-  obtain ⟨_, _, control, _⟩ := h.position.control
-  obtain ⟨_, _, _, _, _, mode, _⟩ := control
-  have kept := serialTurnKept C P Q c env J T L m n (.strand x.id) faithful run.pair (fun z eq => by cases eq)
-    ⟨x, h.look, h.live, fun ids cells next joins _ => by rw [mode] at joins; cases joins⟩ early
-  rw [under_running faithful run] at kept ⊢
-  obtain ⟨_, kept, _, turn⟩ := kept
-  have mine : stepInTurn (env.below (L + 1)) n x.id e = true := by
-    simp only [stepBy, raw] at step
-    split at step
-    · assumption
-    · cases step
-  have low : stepBy c (env.below L) m o.site.starter.id = some (commit m₁ e) := by
-    simp only [stepBy, below]
-    exact ite_eq_left ((turn e).trans mine)
+  obtain ⟨kept, low⟩ := member_turn faithful run early step raw below
   obtain ⟨_, a₁, v₁, a, v, _, goes, _, _⟩ :=
     memberRunsExtend C P Q c env J T L m n _ os o x later y faithful run step
   obtain ⟨log, logs, beside⟩ := beside v₁ (goes.matched.imp (fun h => ⟨h.1, h.2.2⟩) fun h => ⟨h.1, h.2.2⟩)

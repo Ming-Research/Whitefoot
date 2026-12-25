@@ -23,13 +23,20 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/checkout/proof" "$work/bin"
 ln -s "$(dirname "$script")" "$work/checkout/.github"
 export WHITEFOOT_CHECK_LOCK_DIR=$work/lock
-unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_PROOF_CACHE WHITEFOOT_CHECK_TIMEOUT WHITEFOOT_PROOF_BUILD_TIMEOUT
+unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_PROOF_CACHE WHITEFOOT_CHECK_TIMEOUT WHITEFOOT_PROOF_BUILD_TIMEOUT WHITEFOOT_PROOF_DEADLINE
 cat > "$work/bin/lake" <<'STANDIN'
 #!/usr/bin/env bash
 stage="$*"
 echo "$stage" >> "$FAKE_LAKE_LOG"
 stage=${stage#--no-build }
 stage=${stage% --wfail}
+# FAKE_LAKE_COVERAGE_BUILDS names modules the coverage check builds.
+if [ "$stage" = "exe coverage" ]; then
+    for stem in ${FAKE_LAKE_COVERAGE_BUILDS:-}; do
+        : > ".lake/build/ir/$stem.setup.json"
+        : > ".lake/build/lib/lean/$stem.trace"
+    done
+fi
 if [ "$stage" = build ]; then
     # Lake writes a module's setup file before it builds the module and its
     # trace once the module has passed.
@@ -39,6 +46,11 @@ if [ "$stage" = build ]; then
     for stem in ${FAKE_LAKE_FINISHED:-}; do
         : > ".lake/build/lib/lean/$stem.trace"
     done
+    # A build that reports FAKE_LAKE_FAILED and never ends.
+    if [ -n "${FAKE_LAKE_HANG:-}" ]; then
+        [ -z "${FAKE_LAKE_FAILED:-}" ] || echo "✖ [2/3] Building $FAKE_LAKE_FAILED (1s)"
+        exec sleep "$FAKE_LAKE_HANG"
+    fi
     [ -z "${FAKE_LAKE_BUILD_STATUS:-}" ] || exit "$FAKE_LAKE_BUILD_STATUS"
     echo "✔ [1/3] Built WhitefootProof.Syntax (0.2s)"
 fi
@@ -645,6 +657,30 @@ grep -q '^proof-check: estimated rebuild 12.000 s of ' "$work/after-failed.txt" 
     || fail "the restore of a failed build's directory did not estimate from the kept timings: $(grep '^proof-check: estimated' "$work/after-failed.txt")"
 [ "$(wc -l < "$record" | tr -d ' ')" -eq 9 ] || fail "the passing build after a failed one did not record every module"
 [ ! -e "$work/logs-after-failed/unfinished" ] || fail "a passing build left the seconds of unfinished modules"
+# A build stopped at its limit: the modules Lake began and neither finished nor
+# reported failed are named, B here and not H, and the check names the stages
+# that did not run.
+printf 'label fast macos windows\n' > "$work/no-budgets"
+keep_build
+for changed in B F I; do echo "-- changed" >> "$tree/proof/$changed.lean"; done
+BUDGET_TABLE=$work/no-budgets WHITEFOOT_PROOF_BUILD_TIMEOUT=3 FAKE_LAKE_FINISHED="F G I" FAKE_LAKE_BEGUN="B H" \
+    FAKE_LAKE_FAILED=H FAKE_LAKE_HANG=60 run_model hung
+grep -q '^proof-build-cached 124$' "$work/logs-hung/stages" || fail "the hung build was not stopped at its limit: $(cat "$work/logs-hung/stages")"
+[ "$(grep -c '^proof-check: compiling when the build was stopped: ' "$work/logs-hung/proof-build-cached.log")" -eq 1 ] \
+    && grep -Eq '^proof-check: compiling when the build was stopped: B\.lean \(begun [0-9]+ s before\)$' "$work/logs-hung/proof-build-cached.log" \
+    || fail "the stopped build did not name B alone: $(grep 'compiling\|being elaborated' "$work/hung.txt")"
+[ "$(tail -n 3 "$work/hung.txt" | sed 's/begun [0-9]* s/begun N s/')" = "proof-check: compiling when the build was stopped: B.lean (begun N s before)
+proof check failed in: proof-build-cached (exit 124)
+proof check did not run: proof-theorems, proof-conformance, proof-runs, proof-syntax" ] \
+    || fail "a stopped check does not end with the module, the failure and what did not run: $(tail -n 3 "$work/hung.txt")"
+[ "$(cat "$work/logs-hung/finished")" = 3 ] || fail "the stopped build finished 3 modules it had to make, not $(cat "$work/logs-hung/finished")"
+
+# A module a stage before the build made is finished: it stays in the record.
+keep_build
+echo "-- changed" >> "$tree/proof/A.lean"
+FAKE_LAKE_COVERAGE_BUILDS=A run_model before-build build
+grep -q ' A\.lean$' "$record" || fail "a module built before the build stage was left out of the record: $(cut -d' ' -f2 "$record" | tr '\n' ' ')"
+
 # A failed build of a directory with no record cannot tell what was up to date,
 # so only what it finished is recorded.
 keep_build
@@ -965,7 +1001,53 @@ status=0
 FAKE_LAKE_FAILS= FAKE_LAKE_BUILD_STATUS=137 bash "$script" "$work/logs-stopped" > "$work/stopped.txt" 2>&1 || status=$?
 [ "$status" -eq 1 ] || fail "a check whose build was stopped exited $status, not 1"
 [ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build --wfail,exe theorems,exe conformance,exe runs,exe syntax," ] \
-    || fail "the stages after a stopped build did not finish it: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
+    || fail "the stages after a killed build did not finish it: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
+
+# A build stopped at its time limit (run-check.pl's status 124) is not finished
+# by the later stages: they are not started, since each would spend its own limit
+# on it, and the job's limit then cancels the run before the finished modules are
+# saved (item 2052).
+: > "$FAKE_LAKE_LOG"
+status=0
+FAKE_LAKE_FAILS= FAKE_LAKE_BUILD_STATUS=124 bash "$script" "$work/logs-deadline" > "$work/deadline.txt" 2>&1 || status=$?
+[ "$status" -eq 1 ] || fail "a check whose build reached its time limit exited $status, not 1"
+[ "$(tr '\n' ',' < "$FAKE_LAKE_LOG")" = "exe coverage,build --wfail," ] \
+    || fail "a stage ran after a build stopped at its time limit: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
+grep -qx 'proof-check: no module was being elaborated when the build was stopped' "$work/deadline.txt" \
+    || fail "a stopped build that elaborated nothing did not say so"
+
+# WHITEFOOT_PROOF_DEADLINE cuts every stage's limit, the build's margin over its
+# budget and its floor included, and the build ends 300 s before it.
+# within VALUE MOST: VALUE is MOST or up to 30 s less, as the clock has moved.
+within() {
+    [ -n "$1" ] && [ "$1" -le "$2" ] && [ "$1" -ge $(( $2 - 30 )) ]
+}
+limit_of() {
+    sed -n "s/^== START $2 (limit \([0-9]*\)s).*/\1/p" "$1"
+}
+rm -rf proof/.lake
+: > "$FAKE_LAKE_LOG"
+WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 700 )) WHITEFOOT_TIME_BUDGET_FILE=$work/margin-budgets WHITEFOOT_CPUINFO=$work/margin-cpuinfo \
+    FAKE_LAKE_FAILS= bash "$script" "$work/logs-capped" > "$work/capped.txt" 2>&1 || fail "a check with a far deadline exited non-zero"
+within "$(limit_of "$work/capped.txt" proof-build-unestimated)" 400 \
+    || fail "the deadline did not end the build 300 s before it: $(limits "$work/capped.txt")"
+for label in proof-coverage proof-theorems proof-syntax; do
+    within "$(limit_of "$work/capped.txt" "$label")" 700 || fail "the deadline did not cut $label: $(limits "$work/capped.txt")"
+done
+# With no time left for the build, neither it nor a later stage starts; with
+# none left at all, no stage does.
+for case_of in "200 exe_coverage, proof-build-unestimated, proof-theorems, proof-conformance, proof-runs, proof-syntax" \
+    "-1 - proof-coverage, proof-build-unestimated, proof-theorems, proof-conformance, proof-runs, proof-syntax"; do
+    read -r left ran unrun <<< "$case_of"
+    : > "$FAKE_LAKE_LOG"
+    status=0
+    WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + left )) FAKE_LAKE_FAILS= bash "$script" "$work/logs-late" > "$work/late.txt" 2>&1 || status=$?
+    [ "$status" -eq 1 ] || fail "a check with $left s to its deadline exited $status, not 1"
+    said=$(tr '\n' ',' < "$FAKE_LAKE_LOG")
+    [ "${said:--}" = "${ran/_/ }" ] || fail "with $left s to the deadline the stages run were: $said"
+    [ "$(tail -n 1 "$work/late.txt")" = "proof check did not run: $unrun" ] \
+        || fail "with $left s to the deadline the check did not name what did not run: $(tail -n 1 "$work/late.txt")"
+done
 
 # Which kept build a check starts from (.github/proof-sources.pl select), over a
 # small history. The numbers are the seconds of each module, and Left and Right
@@ -986,6 +1068,12 @@ starts=$work/starts
 cat > "$work/bin/gh" <<'STANDIN'
 #!/usr/bin/env bash
 [ -z "${FAKE_GH_STATUS:-}" ] || { echo 'HTTP 503' >&2; exit "$FAKE_GH_STATUS"; }
+if [ "$2" = --method ]; then
+    [ "$3" = DELETE ] || { echo "unknown method $3" >&2; exit 2; }
+    [ -z "${FAKE_GH_DELETE_STATUS:-}" ] || { echo 'HTTP 403' >&2; exit "$FAKE_GH_DELETE_STATUS"; }
+    jq -r --arg id "${4##*/}" '.[] | select((.id | tostring) == $id) | "\(.ref) \(.key)"' "$FAKE_GH_ENTRIES" >> "$FAKE_GH_DELETED"
+    exit 0
+fi
 query=${!#}
 prefix=${query##*&key=}
 jq --arg prefix "$prefix" '[{actions_caches: [.[] | select(.key | startswith($prefix))]}]' "$FAKE_GH_ENTRIES"
@@ -1044,7 +1132,7 @@ entries() {
         IFS=: read -r space name seconds <<< "$word"
         case $space in formal) space=proof-lake-v2 ;; *) space=fast-proof-v3 ;; esac
         printf '%s %s-Linux-cfg-%s%s\n' "$ref" "$space" "$(tree_of "$name")" "${seconds:+-partial-$seconds}"
-    done | jq -Rn '[inputs | split(" ") | {ref: .[0], key: .[1]}]' > "$work/entries"
+    done | jq -Rn '[inputs | split(" ") | {ref: .[0], key: .[1]}] | to_entries | map(.value + {id: (.key + 1)})' > "$work/entries"
 }
 # expect_start CASE USE "KEPT KEY ...": the choice, with each tree by its name.
 expect_start() {
@@ -1083,7 +1171,62 @@ entries fast:head formal:main1
 start_case expect_start 'the same sources' fast 'full fast:head formal:main1'
 start_case expect_start 'the same sources built by the fast check, formal' formal 'none formal:main1'
 entries fast:head:9 formal:main1
-start_case expect_start 'a failed build of the same sources' fast 'partial fast:head-partial-9 formal:main1'
+start_case expect_start 'a failed build of the same sources' fast 'partial-9 fast:head-partial-9 formal:main1'
+entries fast:head:9 fast:head:5
+start_case expect_start 'two failed builds of the same sources' fast 'partial-5 fast:head-partial-5 fast:head-partial-9'
+# make_partial UNFINISHED_STEM ...: sets partial_key to the key the driver gives
+# a failed build of `merge` that did not finish these modules, from a checkout of
+# `merge`.
+make_partial() {
+    local stem
+    git checkout -q tree/merge
+    rm -rf proof/.lake "$work/partial-logs" "$work/partial-output"
+    mkdir -p proof/.lake/build/lib/lean proof/.lake/build/ir "$work/partial-logs"
+    : > "$work/partial-logs/plan"
+    : > "$work/partial-logs/build.log"
+    for stem in Base Left Right Solo Far; do
+        case " $* " in
+        *" $stem "*) awk -v name="$stem.lean" '$2 == name' proof/whitefoot-times >> "$work/partial-logs/plan" ;;
+        *) touch -t 202001010000 "proof/.lake/build/ir/$stem.setup.json" "proof/.lake/build/lib/lean/$stem.trace" ;;
+        esac
+    done
+    printf 'proof-build-cached 1\n' > "$work/partial-logs/stages"
+    echo wide > "$work/partial-logs/build-class"
+    local unfinished count seconds finished roots now
+    now=$(date +%s)
+    unfinished=$(perl "$sources" partial "$now" "$now" "$work/partial-logs/plan" "$work/partial-logs/build.log")
+    read -r count seconds finished roots <<< "$unfinished"
+    echo "$seconds" > "$work/partial-logs/unfinished"
+    echo "${roots:--}" > "$work/partial-logs/unfinished-roots"
+    GITHUB_OUTPUT=$work/partial-output perl "$sources" keep "$work/partial-logs" Linux-cfg fast none '' > "$work/keep.txt" 2>&1 \
+        || fail "keeping a failed build: $(cat "$work/keep.txt")"
+    partial_key=$(sed -n '/^key<</{n;p;}' "$work/partial-output")
+    rm -rf proof/.lake
+    git checkout -q work
+    jq -Rn --arg partial "$partial_key" --arg main "proof-lake-v2-Linux-cfg-$(tree_of main1)" \
+        '[$partial, $main | {ref: "refs/heads/main", key: .}]' > "$work/entries"
+    partial_name=$(printf '%s' "$partial_key" | sed -f "$work/names")
+}
+start_times 2000
+make_partial Solo
+start_case expect_start 'a module both changed and unfinished counts once' fast "none $partial_name formal:main1"
+# Changed since `merge` is Solo, 5 s, and unfinished is Right, 30 s: together
+# 35 s, more than main's ancestor's 26 + 5.
+start_times 26000
+make_partial Right
+start_case expect_start 'a change and other unfinished modules are both counted' fast "none formal:main1 $partial_name"
+# Base and its importers were not finished: the key names Base alone, and the
+# cost is that of all of them and of Solo, 10 + 26 + 30 + 5 s.
+make_partial Base Left Right
+[[ $partial_key =~ -partial-[0-9]+-[0-9a-f]{8}$ ]] || start_case fail "the key of an unfinished import chain does not name one root: $partial_key"
+start_case expect_start "a root's importers are counted" fast "none formal:main1 $partial_name"
+grep -qF 'partial-' "$work/start.txt" && grep -qE ': 4 modules changed or import a change, 71 s of work$' "$work/start.txt" \
+    || start_case fail "the cost of an unfinished import chain: $(cat "$work/start.txt")"
+# A key with no roots, as older builds have, takes the larger of the two.
+entries fast:merge:30 formal:main1
+start_case expect_start 'a failed build with no roots takes the larger cost' fast 'none fast:merge-partial-30 formal:main1'
+start_times 20000
+
 entries fast:other fast:main2 formal:main2 formal:other
 start_case expect_start "no build of this history, one of main's" fast 'none formal:main2'
 entries fast:other fast:main2
@@ -1115,12 +1258,13 @@ entries fast:head formal:main1
 start_case expect_start 'a history that cannot be fetched, the same sources' fast 'full fast:head'
 cd "$starts"
 
-# What the workflows keep: expect_keep CASE USE KEPT MATCHED STATUS CLASS UNFINISHED KEY
+# What the workflows keep: expect_keep CASE USE KEPT MATCHED STATUS CLASS UNFINISHED KEY [FINISHED]
 # with `-` for a file the driver did not leave and for no key.
 expect_keep() {
     local logs=$work/keep-logs matched='' got=''
     rm -rf "$logs" "$work/keep-output"
     mkdir "$logs"
+    [ -z "${9:-}" ] || echo "$9" > "$logs/finished"
     [ "$5" = - ] || printf 'proof-coverage 0\nproof-build-cached %s\nproof-theorems 1\n' "$5" > "$logs/stages"
     [ "$6" = - ] || echo "$6" > "$logs/build-class"
     [ "$7" = - ] || echo "$7" > "$logs/unfinished"
@@ -1132,7 +1276,12 @@ expect_keep() {
     got=$(sed -n '/^key<</{n;p;}' "$work/keep-output" | sed -f "$work/names")
     [ "${got:--}" = "$8" ] || fail "$1: kept as '$got', not '$8': $(cat "$work/keep.txt")"
 }
+mkdir -p proof/.lake/build/bin && : > proof/.lake/build/bin/runs
+start_case expect_keep 'a build that is not kept' fast none formal:main1 0 narrow - -
+[ -e proof/.lake/build/bin/runs ] || start_case fail 'a build that is not kept lost its executables'
 start_case expect_keep 'a passed formal build' formal none formal:main1 0 narrow - formal:head
+[ ! -e proof/.lake/build/bin ] || start_case fail 'a kept build holds its executables'
+rm -rf proof/.lake
 start_case expect_keep 'a failed formal build' formal none formal:main1 1 wide 9 -
 start_case expect_keep 'a formal build of kept sources' formal full - 0 narrow - -
 start_case expect_keep 'a build that never ran' formal none - - - - -
@@ -1142,10 +1291,128 @@ start_case expect_keep 'a narrow fast build' fast none formal:main1 0 narrow - -
 start_case expect_keep 'a failed wide fast build' fast none formal:main1 1 wide 9 fast:head-partial-9
 start_case expect_keep 'a failed narrow fast build' fast none formal:main1 1 narrow 9 -
 start_case expect_keep "a failed build of a driver that leaves no record" fast none formal:main1 1 wide - -
-start_case expect_keep 'a second failed build of the same sources' fast partial fast:head-partial-9 1 wide 5 -
-start_case expect_keep 'a passed build over a failed one' fast partial fast:head-partial-9 0 wide - fast:head
+start_case expect_keep 'a second failed build that finished more' fast partial-9 fast:head-partial-9 1 wide 5 fast:head-partial-5 2
+start_case expect_keep 'a second failed build that finished no more' fast partial-9 fast:head-partial-9 1 wide 9 - 2
+# Started from another tree's build, the most complete one of this tree counts.
+start_case expect_keep "beside one of these sources, finished more" fast partial-9 formal:main1 124 wide 5 fast:head-partial-5 2
+start_case expect_keep "beside one of these sources, finished as much" fast partial-9 formal:main1 124 wide 9 - 2
+start_case expect_keep "beside one of these sources, finished less" fast partial-9 fast:main1-partial-30 124 wide 12 - 2
+start_case expect_keep 'a restored one of these sources that was not listed' fast none fast:head-partial-9 124 wide 12 - 2
+start_case expect_keep 'a stopped narrow fast build' fast none formal:main1 124 narrow 9 fast:head-partial-9 1
+start_case expect_keep 'a failed cold fast build' fast none - 1 cold 9 fast:head-partial-9 1
+start_case expect_keep 'a stopped build that finished nothing' fast none formal:main1 124 narrow 9 - 0
+start_case expect_keep 'a narrow pass after a failed build' fast none fast:main1-partial-9 0 narrow - fast:head
+start_case expect_keep 'a passed build over a failed one' fast partial-9 fast:head-partial-9 0 wide - fast:head
 start_case expect_keep 'a restored build of the same sources that was not listed' fast none formal:head 0 wide - -
-[ "$start_failures" -eq 0 ] || fail "$start_failures cases of the choice of a kept build failed"
+# More roots than a key of GitHub's 512 characters holds: the key names none.
+many=$work/many
+mkdir -p "$many/proof/.lake/build"
+cd "$many"
+git -c init.defaultBranch=main init -q
+git config user.name test
+git config user.email test@example.invalid
+git config commit.gpgsign false
+: > plan
+for index in $(seq 60); do echo "def x := 1" > "proof/M$index.lean"; echo "1000 M$index.lean" >> plan; done
+git add proof && git commit -q -m many
+mkdir logs
+: > logs/build.log
+read -r count seconds finished roots <<< "$(perl "$sources" partial "$(date +%s)" "$(date +%s)" plan logs/build.log)"
+printf 'proof-build-cached 1\n' > logs/stages
+echo wide > logs/build-class
+echo "$seconds" > logs/unfinished
+echo "$roots" > logs/unfinished-roots
+GITHUB_OUTPUT=$many/output perl "$sources" keep logs Linux-cfg fast none '' > keep.txt || fail "keeping many roots: $(cat keep.txt)"
+many_key=$(sed -n '/^key<</{n;p;}' output)
+[[ $count = 60 && $many_key =~ -partial-60$ ]] || start_case fail "a build with 60 unfinished roots was kept as $many_key"
+
+# What a kept fast build supersedes (.github/proof-sources.pl supersede).
+#
+#   root (main) -- a1 -- a2 ------ a3 (merges b1) -- trial (merges; no trailer)
+#             \                  /
+#              \-- b1 ----------/       d1 (no change to proof/) -- d2, from b1
+#               \-- c1
+#                \-- e1 (no change to proof/) -- e2
+#
+# Work W1 made a1 to a3, W2 b1, W3 c1, W4 d1 and d2 and W5 e1 and e2.
+over=$work/supersede
+mkdir -p "$over/proof"
+cd "$over"
+git -c init.defaultBranch=main init -q
+git config user.name test
+git config user.email test@example.invalid
+git config commit.gpgsign false
+for stem in A B C D Root Trial; do echo "def x$stem := 1" > "proof/$stem.lean"; done
+git add proof && git commit -q -m root && git tag tree/root
+git update-ref refs/remotes/origin/main main
+# work_commit NAME MODULE WORK: a change of the module by the work, tagged.
+work_commit() {
+    echo "-- $1" >> "proof/$2.lean"
+    git commit -q -a -m "$1" -m "Work: $3"
+    git tag "tree/$1"
+}
+git checkout -q -b a
+work_commit a1 A W1
+work_commit a2 A W1
+git checkout -q -b b main
+work_commit b1 B W2
+git checkout -q -b d
+git commit -q --allow-empty -m d1 -m 'Work: W4' && git tag tree/d1
+work_commit d2 D W4
+git checkout -q -b c main
+work_commit c1 C W3
+# A commit that leaves proof/ as main has it, then one that changes it.
+git checkout -q -b e main
+git commit -q --allow-empty -m e1 -m 'Work: W5'
+work_commit e2 D W5
+git checkout -q a
+git merge -q --no-commit b
+echo '-- a3' >> proof/A.lean
+git commit -q -a -m a3 -m 'Work: W1' && git tag tree/a3
+# A trial merge has no trailer, with the work as its second or first parent.
+git checkout -q -b trial main
+git merge -q --no-ff --no-commit a
+echo '-- trial' >> proof/Trial.lean
+git commit -q -a -m 'Trial: not to be merged' && git tag tree/trial
+git checkout -q -b trial2 a
+git merge -q --no-ff --no-commit c
+echo '-- trial2' >> proof/Trial.lean
+git commit -q -a -m 'Trial: not to be merged either' && git tag tree/trial2
+git for-each-ref --format='%(refname):proof %(refname:strip=3)' refs/tags/tree \
+    | git cat-file --batch-check='s/%(objectname)/%(rest)/g' > "$work/tree-names"
+printf 's/%s-Linux-cfg-/%s:/g\n' proof-lake-v2 formal fast-proof-v3 fast > "$work/names"
+cat "$work/tree-names" >> "$work/names"
+# expect_supersede CASE NAME[:SECONDS] COMMIT "DELETED ...": the entries deleted
+# when the fast build of NAME is kept by a check of COMMIT.
+expect_supersede() {
+    local name seconds key got
+    IFS=: read -r name seconds <<< "$2"
+    key=fast-proof-v3-Linux-cfg-$(tree_of "$name")${seconds:+-partial-$seconds}
+    : > "$work/deleted"
+    GITHUB_REPOSITORY=o/r GITHUB_REF=${SUPERSEDE_REF:-refs/heads/main} FAKE_GH_ENTRIES=$work/entries FAKE_GH_DELETED=$work/deleted \
+        perl "$sources" supersede "$key" "$(git rev-parse "tree/$3")" > "$work/supersede.txt" 2>&1 \
+        || fail "$1: it failed: $(cat "$work/supersede.txt")"
+    got=$(sed 's/^refs\/heads\/main //' "$work/deleted" | sed -f "$work/names" | LC_ALL=C sort | tr '\n' ' ')
+    [ "${got% }" = "$4" ] || fail "$1: deleted '${got% }', not '$4': $(cat "$work/supersede.txt")"
+}
+entries fast:root fast:a1 fast:a2 fast:b1 fast:c1 fast:a3 fast:a3:9 formal:a2 other:fast:a1
+start_case expect_supersede "a work's older builds, not another's, main's or a formal one" a3 a3 'fast:a1 fast:a2 fast:a3-partial-9'
+start_case expect_supersede 'an older check finishing late' a2 a2 'fast:a1'
+start_case expect_supersede 'a failed build over a passed one of the same sources' a3:9 a3 'fast:a1 fast:a2'
+start_case expect_supersede 'a trial merge of a work' trial trial ''
+start_case expect_supersede 'a trial merge from a work' trial2 trial2 ''
+entries fast:a1 fast:a3:5 fast:a3:9 fast:a3:12
+start_case expect_supersede 'a stopped build over less complete ones of the same sources only' a3:9 a3 'fast:a1 fast:a3-partial-12'
+entries fast:b1 fast:d2
+start_case expect_supersede "sources another work's commit has too" d2 d2 ''
+entries fast:root fast:e2
+start_case expect_supersede "sources main has too" e2 e2 ''
+entries fast:a1 other:fast:a2
+SUPERSEDE_REF=refs/heads/other start_case expect_supersede "a run on another ref than main" a3 a3 'refs/heads/other fast:a2'
+entries fast:a1 fast:a3
+FAKE_GH_DELETE_STATUS=1 start_case expect_supersede 'a deletion that fails' a3 a3 ''
+grep -q 'could not be deleted' "$work/supersede.txt" || start_case fail "a failed deletion was not said: $(cat "$work/supersede.txt")"
+[ "$start_failures" -eq 0 ] || fail "$start_failures cases of the choice and keeping of kept builds failed"
 cd "$work/checkout"
 
 # The memory limit of each stage. Where the host can give it (Linux with

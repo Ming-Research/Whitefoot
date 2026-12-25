@@ -275,6 +275,15 @@ impl<'unit> DeclarationInventory<'unit> {
             self.tree.coordinate(node)?,
         ))
     }
+    /// The source text of `path` on one line, quoted, with its line.
+    pub(super) fn quoted(&self, path: &crate::NodePath) -> String {
+        let text = self.tree.path_spelling(path).unwrap_or_default();
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        match self.tree.source_line(path) {
+            Ok((_, line)) => format!("`{text}` (line {line})"),
+            Err(_) => format!("`{text}`"),
+        }
+    }
     pub(super) fn unsupported<ResultValue>(
         &self,
         feature: UnsupportedSemanticFeature,

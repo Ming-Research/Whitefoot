@@ -263,7 +263,7 @@ fn drain(cell: &Option<u64>) -> result: u64 writes(cell) {
 
 ## 写引用路径的前缀，引用失效；只写它指着的内容，不失效
 
-引用指着 `a[1]`，整个 `a` 被写，路径的前缀变了，引用失效；写 `a[1]` 本身只是改内容，引用照旧。
+引用指着 `a[1]`，整个 `a` 被写，路径的前缀变了，引用失效；写 `a[1]` 本身只是改内容，引用照旧。范围不变式的端点，或 `use` 的参数经失效的引用读内容，同样被拒。
 
 键集不在路径上，但写它也让引用失效：从并发表按键集取的条目引用 `&m^[keys^]`，以及从中再取的任何引用，在 `keys` 被写、移走或释放后都不能用。要先写键集，再取引用。
 
@@ -288,6 +288,58 @@ fn main() -> status: std::process::ExitStatus pure {
   set a = array_filled::<u64, 4>(value: 5_u64);
   let seen = p^;
   return std::process::exit_status(code: 0_u8);
+}
+```
+
+同一个元素换一种写法，还是同一个元素：`Segments` 的 `s.all` 把各段的元素接成一段，经它取的 `&all^[0].value` 和 `s^[0][0]` 指着同一个元素时，写整个 `s^[0][0]` 也让它失效。编译器证明不了两者不同，就按可能相同处理。
+
+能过：先读，再换掉整个元素。
+
+```whitefoot
+struct Cell {
+  value: u64;
+}
+
+fn probe(s: &Segments<Cell>) -> result: u64 writes(s) {
+  if s^.len == 0_u64 {
+    return 0_u64;
+  }
+  if s^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &s^.all;
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &all^[0_u64].value;
+  let seen = kept^;
+  set s^[0_u64][0_u64] = Cell(value: 5_u64);
+  return seen;
+}
+```
+
+被拒：先换掉整个元素，再读。
+
+```whitefoot reject REF-2
+struct Cell {
+  value: u64;
+}
+
+fn probe(s: &Segments<Cell>) -> result: u64 writes(s) {
+  if s^.len == 0_u64 {
+    return 0_u64;
+  }
+  if s^[0_u64].len == 0_u64 {
+    return 0_u64;
+  }
+  let all = &s^.all;
+  if all^.len == 0_u64 {
+    return 0_u64;
+  }
+  let kept = &all^[0_u64].value;
+  set s^[0_u64][0_u64] = Cell(value: 5_u64);
+  let seen = kept^;
+  return seen;
 }
 ```
 
