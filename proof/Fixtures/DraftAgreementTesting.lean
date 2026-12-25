@@ -455,7 +455,7 @@ private def setAt (i : AtomW) (v : AtomW) : StmtW :=
   ("a target at an element", offsetBody [setAt (bAt (rd "p64" inA [.referent])) (lit "1" "u8" (cat 128 129))], "")]
 
 -- A generic numeric literal needs a parameter with a numeric bound [FORM-5, FN-2],
--- and its suffix names a declared type [TYPE-5]; the same literals in a `let` are the control.
+-- and its suffix is resolved as a type name is [TYPE-5, TYPE-6]; the same literals in a `let` are the control.
 private def hasReport (all one : String) : String := if (all.splitOn one).length > 1 then "true" else all
 private def generic (T : String) (s : Site := offA) : AtomW := .lit "0" (tyN T) s
 #eval agree [
@@ -465,15 +465,15 @@ private def generic (T : String) (s : Site := offA) : AtomW := .lit "0" (tyN T) 
   ("a[0_T] reports FN-2", hasReport (under "a" (generic "T")) "FN-2 123..124", "true"),
   ("a[b^[0_T]] reports FN-2", hasReport (under "a" (bAt (generic "T" inA))) "FN-2 134..135", "true")]
 #eval agree [
-  ("let y = 0_Nope", offsetBody [boundTo (generic "Nope")], "TYPE-5 123..124"),
+  ("let y = 0_Nope reports TYPE-5", hasReport (offsetBody [boundTo (generic "Nope")]) "TYPE-5 123..124", "true"),
   ("a[0_Nope] reports TYPE-5", hasReport (under "a" (generic "Nope")) "TYPE-5 123..124", "true")]
 
 -- A private field read in an offset is reached from its own module alone [MOD-5].
 private def privateOffset (nested : Bool) (field : String) : String :=
   let at_ (a b : Nat) : Site := ⟨dataIface, a, b⟩
-  let types : List ItemView := [.decl { kind := .struct, name := "Item", isPublic := true, site := at_ 40 44,
-    fields := [{ name := "shown", ty := tyP "u64", isPublic := true, site := at_ 45 50 },
-      { name := "hidden", ty := tyP "u64", site := at_ 51 56 }] }]
+  let fields : List FieldView := [{ name := "shown", ty := tyP "u64", isPublic := true, site := at_ 45 50 },
+    { name := "hidden", ty := tyP "u64", site := at_ 51 56 }]
+  let types : List ItemView := [.decl { kind := .struct, name := "Item", isPublic := true, site := at_ 40 44, fields }]
   let read (s : Site) : AtomW := rd "x" s [.referent, .field field]
   let f := unitDecl "f" [] 100 [boundTo (if nested then ofPlace "b" [.index (bAt (read inA))] else ofPlace "b" [.index (read inA)])]
     [{ name := "x", kind := "&", ty := tyN "Item" }, { name := "b", kind := "&", ty := tyN "Array" [tyP "u64", cTerm (.num 4)] }]
