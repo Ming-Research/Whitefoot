@@ -38,6 +38,7 @@ jobs:
           perl .github/proof-sources.pl classify "$RUNNER_TEMP/plan"
           wc -l "$RUNNER_TEMP/plan"
           cd proof
-          lake env lean -c "$RUNNER_TEMP/force.c" ../.github/tmp-lean/Force.lean
-          lake env leanc -rdynamic -O1 -o "$RUNNER_TEMP/force" "$RUNNER_TEMP/force.c"
-          lake env perl ../.github/run-check.pl tmp-lean-errors python3 ../.github/tmp-lean/force.py "$RUNNER_TEMP/plan" "$RUNNER_TEMP/force"
+          tool=("$RUNNER_TEMP/force")
+          lake env lean -R ../.github/tmp-lean -c "$RUNNER_TEMP/force.c" ../.github/tmp-lean/Force.lean
+          lake env leanc -rdynamic -O1 -o "$RUNNER_TEMP/force" "$RUNNER_TEMP/force.c" || tool=(lean --run ../.github/tmp-lean/Force.lean)
+          lake env perl ../.github/run-check.pl tmp-lean-errors python3 ../.github/tmp-lean/force.py "$RUNNER_TEMP/plan" "${tool[@]}"
