@@ -52,6 +52,19 @@ compile.
   130 s to 113 s, those with 47 and 24 s for the files instead of the kept
   timings); sampled sets of over 500 modules save nothing.
 
+## Who reads the two files
+
+Neither is a leaf. At `9de3b4bbf`, 16 modules import Ownership directly (24
+downstream) and 7 import State (19), so an edit anywhere in either file
+rebuilds them all; the sampled sets of 22 to 69 modules are about this size.
+A name scan (approximate) finds that what downstream reads, with what that
+needs, is 87 of 634 named declarations and 751 lines of Ownership, and 257 of
+827 and 689 lines of State. So the split is by use: those definitions in a
+`Base` module that the importers import, and the checks in modules that only
+the file's index imports. An edit of a check section then rebuilds its module,
+the index, `Fixtures` and `StandardAxioms` (the last two 36.6 and 38 s in the
+kept timings).
+
 ## The comparison for the split
 
 Written before any split was measured. In one job on one runner, build the
@@ -60,6 +73,7 @@ each module its Lean step plus its C compile and library link. For each file:
 
 - the longest import chain through the split modules is at most two thirds of
   the original's total;
-- the split modules' summed time is at most 1.15 times the original's.
+- the split modules' summed time is at most 1.15 times the original's;
+- `Base` takes at most a third of the original's time.
 
 A file that misses either is left as it was.
