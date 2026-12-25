@@ -20,7 +20,9 @@
 //! are disjoint where some position separates every pair of paths, refuted
 //! where some pair surely meets at every position, and open otherwise. Two
 //! members' accesses are judged with the facts each member has at its own
-//! access as well, its branch conditions among them. A loop whose
+//! access as well, its branch conditions among them. A certificate's
+//! obligation for a pair is proved, too, where those facts are contradictory
+//! together: no two iterations make both accesses [DER-1]. A loop whose
 //! certificate holds needs no judgment of its pairs [PAR-3]. Two
 //! iterations' values are named once per iteration, so a value of the loop
 //! is never the same in both. Nor is a value of a loop inside one of two
@@ -44,7 +46,7 @@ use super::accumulate::{Met, Summaries, Tags, accumulating};
 use super::layers::Layers;
 use super::members::Tree;
 use super::{
-    AccessSite, Body, Cell, Disposition, Exclusion, LoopPermission, Overlapping, PairPermission, Permissions, Program, Resting, Verdict,
+    AccessSite, Body, Cell, Disposition, Exclusion, LoopPermission, Overlapping, PairPermission, Permissions, Program, Read, Resting, Verdict,
 };
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrRegionId, IrRootId};
 use crate::semantic::place_graph::{self, Judge, PlaceGraph, PlaceId, Position};
@@ -60,12 +62,13 @@ pub(crate) fn permissions(
     body: &Body,
     summaries: &mut Summaries<'_, '_>,
 ) -> Result<Permissions, StateFailure> {
-    let form = &body.form;
-    let mut state = State::new(form, body.function.id, program.callees, program.types)?;
+    let read = Read::of(program, body);
+    let form = read.form;
+    let mut state = read.state()?;
     let tree = Tree::new(form, &body.function, &state);
     let mut permissions = Permissions::default();
     let contradicted = OnceCell::new();
-    let mut layers = Layers::new(program, body, &tree, &contradicted);
+    let mut layers = Layers::new(read, &tree, &contradicted);
     for (first, second) in tree.adjacent() {
         let (Some(first_node), Some(second_node)) = (tree.node(first), tree.node(second)) else {
             return Err(StateFailure(format!(
@@ -145,7 +148,7 @@ pub(super) fn iterations(
     let points = tree.iteration(region);
     let member = mets(state, &points)?;
     let own = iteration_roots(state, &points);
-    let tags = accumulating(state, &[(points.as_slice(), member.as_slice())], Some(summaries))?;
+    let tags = accumulating(state, tree.uses(), &[(points.as_slice(), member.as_slice(), &own)], Some(summaries))?;
     let cells = cells(tree, &member, &own, &tags);
     let members = Members::Iterations(&counted);
     let judged = pairs(state, tree, counted.entry, members, &own, (&member, &member), (&tags, decide))?;
@@ -170,11 +173,15 @@ pub(super) fn statements(
     let Some(at) = first_points.first().copied() else {
         return Ok(Verdict::Granted);
     };
+    // A binding a statement declares itself outlives it; those its blocks
+    // declare do not.
+    let own = [first, second].map(|region| iteration_roots(state, &tree.iteration(region)));
     let tags = accumulating(
         state,
+        tree.uses(),
         &[
-            (first_points.as_slice(), members[0].as_slice()),
-            (second_points.as_slice(), members[1].as_slice()),
+            (first_points.as_slice(), members[0].as_slice(), &own[0]),
+            (second_points.as_slice(), members[1].as_slice(), &own[1]),
         ],
         None,
     )?;
@@ -314,6 +321,12 @@ struct Pairing<'s, 'f, 'a> {
     /// What each condition posed so far comes to, over the iterations its
     /// two operand groups are of, at the two iterations' accesses.
     answers: Answers,
+    /// Whether some condition of the pair being compared was not found to
+    /// fail, which its facts would all do were they contradictory.
+    met: bool,
+    /// Whether the two accesses at each `reached` asked of are ever both
+    /// made.
+    together: HashMap<Vec<(u8, Point)>, bool>,
     /// The ceiling a problem of the pair being compared exceeds, the atoms'
     /// where problems of it exceed both [DER-2].
     ceiling: Option<Ceiling>,
@@ -369,6 +382,8 @@ pub(super) fn pairs(
         seen: Seen::new(),
         reached: Vec::new(),
         answers: Answers::default(),
+        met: false,
+        together: HashMap::new(),
         ceiling: None,
     };
     for (position, one) in first.iter().enumerate() {
@@ -416,8 +431,42 @@ fn site(tree: &Tree<'_>, met: &Met) -> AccessSite {
 }
 
 impl Pairing<'_, '_, '_> {
-    /// How two accesses stand: `None` where they are disjoint.
+    /// How two accesses stand: `None` where they are disjoint, or, of a
+    /// certificate's two iterations, where no two make both [PAR-3, DER-1].
     fn disposition(&mut self, one: &Met, other: &Met) -> Result<Option<Disposition>, StateFailure> {
+        self.reached = match self.members {
+            Members::Iterations(_) => vec![(1, one.point), (2, other.point)],
+            Members::Statements { facts: Facts::AtEach, .. } => vec![(0, one.point), (0, other.point)],
+            Members::Statements { facts: Facts::BeforeFirst, .. } => Vec::new(),
+        };
+        self.met = false;
+        let Some(disposition) = self.of_places(one, other)? else {
+            return Ok(None);
+        };
+        Ok((self.met || self.together()?).then_some(disposition))
+    }
+
+    /// Whether some two iterations may make the accesses at `reached`, by the
+    /// facts both hold there, asked once of two points and for a certificate
+    /// alone.
+    fn together(&mut self) -> Result<bool, StateFailure> {
+        let (Members::Iterations(counted), Decide::WithSteps(_) | Decide::Basis) = (self.members, self.decide) else {
+            return Ok(true);
+        };
+        if let Some(together) = self.together.get(&self.reached) {
+            return Ok(*together);
+        }
+        let steps = match self.decide {
+            Decide::WithSteps(steps) => Some(steps),
+            _ => None,
+        };
+        let together = !derive::never_together(self.state, counted, &self.reached, steps)?;
+        self.together.insert(self.reached.clone(), together);
+        Ok(together)
+    }
+
+    /// How the places of two accesses stand: `None` where they are disjoint.
+    fn of_places(&mut self, one: &Met, other: &Met) -> Result<Option<Disposition>, StateFailure> {
         let (left, right) = match (&one.access.place, &other.access.place) {
             (Accessed::Places { node: left, .. }, Accessed::Places { node: right, .. }) => (*left, *right),
             (left, right) => {
@@ -437,11 +486,6 @@ impl Pairing<'_, '_, '_> {
         let places = self.state.places_mut();
         let (Some(left), Some(right)) = (stored(places, left), stored(places, right)) else {
             return Ok(None);
-        };
-        self.reached = match self.members {
-            Members::Iterations(_) => vec![(1, one.point), (2, other.point)],
-            Members::Statements { facts: Facts::AtEach, .. } => vec![(0, one.point), (0, other.point)],
-            Members::Statements { facts: Facts::BeforeFirst, .. } => Vec::new(),
         };
         self.ceiling = None;
         let one_argument = one.point == other.point
@@ -563,6 +607,7 @@ impl Pairing<'_, '_, '_> {
             })
         })?;
         self.exceeded(ceiling);
+        self.met |= answer != Answer::Fails;
         Ok(answer)
     }
 
