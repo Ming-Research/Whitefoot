@@ -88,8 +88,9 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views
   {T : Place → Owned → Prop} {m n start u : Machine P} {b : MemberSite P} {z : StrandId} {k : MemberKey}
   {t : Strand P}
 
-theorem born_dests (occ : b.Occurs c env n) (starts : b.Starts z k) (look : b.start.strand? z = some t) :
-    ReplayMatch.Dests t := by
+/-- A member's record at its launch: one frame, that saves no destination. -/
+theorem born_blank (occ : b.Occurs c env n) (starts : b.Starts z k) (look : b.start.strand? z = some t) :
+    (∃ g, t.frames = [g]) ∧ JoinWrites.Blank t := by
   have step := occ.2.2.2.2.2.2.2.1
   have absent := Birth.bornAbsent (src := .strand b.starter.id) occ.1 step starts.2.2.2.2.2.2
     starts.2.2.2.2.2.1 starts.2.2.1
@@ -101,16 +102,20 @@ theorem born_dests (occ : b.Occurs c env n) (starts : b.Starts z k) (look : b.st
   have mem := List.mem_of_find?_eq_some look
   have fresh : t ∉ b.before.strands := fun h =>
     List.find?_eq_none.mp absent t h (by simp [id])
-  have blank : JoinWrites.Blank t := by
-    rw [data.2.2.1] at mem
-    rcases JoinWrites.setMem mem with eq | prior
-    · exfalso
-      have own : z = b.starter.id := id.symm.trans ((congrArg Strand.id eq).trans rfl)
-      rw [own, occ.2.1] at absent
-      cases absent
-    · exact ((JoinWrites.startLog (W := fun _ => True) base b.starter.id b.frame.origin
-        (b.before.counts b.frame.origin).sites b.cells b.starter.reach 0 b.entries).2 t prior).elim
-          (fun h => absurd (old ▸ h) fresh) fun h => h.1
+  refine ⟨⟨g, frames⟩, ?_⟩
+  rw [data.2.2.1] at mem
+  rcases JoinWrites.setMem mem with eq | prior
+  · exfalso
+    have own : z = b.starter.id := id.symm.trans ((congrArg Strand.id eq).trans rfl)
+    rw [own, occ.2.1] at absent
+    cases absent
+  · exact ((JoinWrites.startLog (W := fun _ => True) base b.starter.id b.frame.origin
+      (b.before.counts b.frame.origin).sites b.cells b.starter.reach 0 b.entries).2 t prior).elim
+        (fun h => absurd (old ▸ h) fresh) fun h => h.1
+
+theorem born_dests (occ : b.Occurs c env n) (starts : b.Starts z k) (look : b.start.strand? z = some t) :
+    ReplayMatch.Dests t := by
+  obtain ⟨⟨g, frames⟩, blank⟩ := born_blank occ starts look
   have none_ : g.dests = [] := blank.1 g (by rw [frames]; exact List.mem_singleton_self g)
   constructor
   · intro g' hg d hd
