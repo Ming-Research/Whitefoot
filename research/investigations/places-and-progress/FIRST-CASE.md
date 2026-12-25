@@ -508,9 +508,12 @@ check that the literal bytes are the lines' and where the lines differ.
 
   The spread of one arrangement between two runs is as large as any
   difference between arrangements, so the times show no slowdown. The peak
-  rises by 2 % to 3 %. It was above the 4 GiB per proof process that the
-  limit on these closures names before the change, and the runs do not say
-  which module's process has it.
+  rises by 2 % to 3 %. These runs precede the split of each closure into six
+  parts, and every arrangement in them, the one without a change included, is
+  above the 4 GiB per proof process that the limit on these closures names.
+  With the six parts and both changes, every part is within the limit: the
+  largest peaks at 3,631,408 KiB
+  ([measurement 8](FIRST-CASE-PROOF.md#measurement-8-the-parts-with-the-real-derivation-1205)).
 - **Time.** The whole `proof` job took 141 s on the commit with the
   schedule proofs alone (fast workflow run 49497548600). It took 168 s on
   the commit that adds the walk and `walk_safe` (run 49498725952). Which
