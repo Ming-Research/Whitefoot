@@ -115,6 +115,30 @@ theorem wrote_writes : ∀ {ws : List (Place × Held)} {m n : Machine P}, m.reco
       exact one.trans (wrote_writes (one.record.trans record) ok)
     · cases ok
 
+/-- An object is created with its state, whose root the step writes. -/
+theorem wrote_created (y : StrandId) (record : m.record = true) (kind : ObjKind) (i : ObjId) (v : Owned)
+    (objects : List (ObjId × Obj)) (walks : List (ObjId × (Owned → List ObjId))) :
+    Wrote m (({ m with store := m.store.setRoot (kind.root i) (some (.owned v)), objects, walks } : Machine P).emit y
+      [.create i, .access { kind := .write, place := ⟨kind.root i, []⟩ }]) [(⟨kind.root i, []⟩, .owned v)] := by
+  have only : ∀ a, EvKind.access a ∈ [EvKind.create i, .access { kind := .write, place := ⟨kind.root i, []⟩ }] ↔
+      a ∈ [({ kind := .write, place := ⟨kind.root i, []⟩ } : Access)] := by
+    intro a
+    constructor
+    · intro mem
+      rcases List.mem_cons.mp mem with no | mem
+      · cases no
+      · cases List.mem_singleton.mp mem
+        exact List.mem_singleton_self _
+    · intro mem
+      rw [List.mem_singleton.mp mem]
+      exact List.mem_cons_of_mem _ (List.mem_singleton_self _)
+  obtain ⟨tr, mem⟩ := emitted_access
+    (m := { m with store := m.store.setRoot (kind.root i) (some (.owned v)), objects, walks }) y record only
+  have live : m.store.placeExists ⟨kind.root i, []⟩ = true := by
+    cases kind <;> simp [Store.placeExists, Store.rootExists, ObjKind.root]
+  exact ⟨emit_record _ _ _, ⟨m.store.setRoot (kind.root i) (some (.owned v)), live, Store.put_root _ _ _,
+    FrameStep.emit_store _ _ _⟩, _, tr, mem⟩
+
 /-! ## The writes of a control -/
 
 /-- The writes of a control, where an activation of origin `o` that has used
@@ -150,30 +174,9 @@ theorem control_wrote {env : Env} {st : Strand P} {f : Frame P} {fs : List (Fram
     · rename_i u made
       cases h
       unfold Kernel.create at made
-      have only : ∀ a, EvKind.access a ∈ [EvKind.create (f.origin, (m.counts f.origin).creations),
-          .access { kind := .write, place := ⟨kind.root (f.origin, (m.counts f.origin).creations), []⟩ }] ↔
-          a ∈ [({ kind := .write
-                  place := ⟨kind.root (f.origin, (m.counts f.origin).creations), []⟩ } : Access)] := by
-        intro a
-        constructor
-        · intro mem
-          rcases List.mem_cons.mp mem with no | mem
-          · cases no
-          · cases List.mem_singleton.mp mem
-            exact List.mem_singleton_self _
-        · intro mem
-          rw [List.mem_singleton.mp mem]
-          exact List.mem_cons_of_mem _ (List.mem_singleton_self _)
-      obtain ⟨tr, mem⟩ := emitted_access
-        (m := { m with
-          store := m.store.setRoot (kind.root (f.origin, (m.counts f.origin).creations)) (some (.owned v))
-          objects := m.objects ++ [((f.origin, (m.counts f.origin).creations), { kind, handles := 1 })]
-          walks := m.walks ++ [((f.origin, (m.counts f.origin).creations), walk)] }) st.id record only
-      have live : m.store.placeExists ⟨kind.root (f.origin, (m.counts f.origin).creations), []⟩ = true := by
-        cases kind <;> simp [Store.placeExists, Store.rootExists, ObjKind.root]
-      have first := Wrote.mk (m := m)
-        (ws := [(⟨kind.root (f.origin, (m.counts f.origin).creations), []⟩, .owned v)]) (emit_record _ _ _)
-        ⟨_, live, Store.put_root _ _ _, FrameStep.emit_store _ _ _⟩ ⟨_, tr, mem⟩
+      have first := wrote_created st.id record kind (f.origin, (m.counts f.origin).creations) v
+        (m.objects ++ [((f.origin, (m.counts f.origin).creations), { kind, handles := 1 })])
+        (m.walks ++ [((f.origin, (m.counts f.origin).creations), walk)])
       exact (first.trans (wrote_write (first.record.trans record) made)).keep rfl rfl rfl
     · cases h
   case share x d k' =>

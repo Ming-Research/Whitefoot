@@ -366,7 +366,6 @@ theorem member_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runni
     at doesM
   have one := deed_same (o := f.origin)
     ((row_rest _ _ _ _).2.2.1.trans (h.twin.origins.trans (row_rest _ _ _ _).2.2.1.symm))
-    ((row_rest _ _ _ _).2.1.trans (h.twin.walks.trans (row_rest _ _ _ _).2.1.symm))
     (fun i => by
       rw [row_handles, row_handles]
       unfold Machine.obj?

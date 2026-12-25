@@ -312,8 +312,9 @@ theorem bumped {x : ObjId} {ob : Obj} {v : Option Obj} (found : w.obj? x = some 
   omega
 
 /-- Two deeds of one origin are the same where the machines agree before them
-and after them on the handles, the walks, the counts and the host's history. -/
-theorem deed_same {d e : Deed} (origins : w.origins = u.origins) (walks : w.walks = u.walks)
+on the handles, the counts and the host's history, and after them on the walks
+too. -/
+theorem deed_same {d e : Deed} (origins : w.origins = u.origins)
     (handles : ∀ x, (w.obj? x).map Obj.handles = (u.obj? x).map Obj.handles)
     (known : ∀ x, d = .shared x → ∃ ob, u.obj? x = some ob)
     (known' : ∀ x, e = .shared x → ∃ ob, w.obj? x = some ob)
