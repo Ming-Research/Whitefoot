@@ -50,3 +50,26 @@ wait of 2 ms or more, and the same distribution without the yield). Under 12
 busy loops it was over 44 ms in 7 to 13 of 600 runs with either runtime; the
 cause of that tail was not established. At 4 busy loops its largest lateness
 was 29 ms.
+
+## The fix, measured
+
+The mover's and the writer's patience-bounded waits now keep the processor.
+The same witness built from the changed map source (fixed) and from the source
+at 4361da7d2 (base), 300 runs each, in turn on one host (run 51863293080,
+2026-12-25, commit de65c5651, ubuntu-24.04, 4 processors, AMD EPYC 9V45);
+lateness in ms.
+
+| load | drivers | variant | p50 | p99 | max | over 44 |
+|---:|---:|---|---:|---:|---:|---:|
+| 4 | 1 | base | 0 | 24 | 26 | 0 |
+| 4 | 1 | fixed | 1 | 5 | 6 | 0 |
+| 4 | 2 | base | 0 | 27 | 43 | 0 |
+| 4 | 2 | fixed | 0 | 1 | 3 | 0 |
+| 12 | 1 | base | 70 | 111 | 122 | 257 |
+| 12 | 1 | fixed | 3 | 9 | 11 | 0 |
+| 12 | 2 | base | 61 | 115 | 118 | 222 |
+| 12 | 2 | fixed | 0 | 2 | 3 | 0 |
+
+`finish_move` still yields while it waits for a running mover, which no
+patience bounds; with it in place the fixed build was as late as the variant
+without any yield above.
