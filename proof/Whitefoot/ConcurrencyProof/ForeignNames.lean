@@ -1,3 +1,4 @@
+import Whitefoot.ConcurrencyProof.FrameSample
 import Whitefoot.ConcurrencyProof.IndependentReads
 import Whitefoot.ConcurrencyProof.MemberBeside
 import Whitefoot.ConcurrencyProof.PlacesAbove
@@ -124,7 +125,7 @@ theorem joinsDone (reach : Reaches c env (Machine.start c) m) (step : stepAt c e
     (live : src ≠ .terminate) (look : m.strand? src.concerns = some y) (owes : y.pending = []) :
     ∀ i ∈ joined y.mode, CompletedIn m i := by
   intro i hi
-  have rec := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
+  have recorded := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
   have joins : y.mode.joins i = true := by
     cases mode : y.mode with
     | joining ids cells next =>
@@ -134,7 +135,7 @@ theorem joinsDone (reach : Reaches c env (Machine.start c) m) (step : stepAt c e
       rw [mode] at hi
       cases hi
   obtain ⟨z, hz⟩ := (everyone reach _ y look).kids i (List.mem_append_right _ hi)
-  exact ⟨z, hz, (StrandTrace.joinsFirst rec step live look owes joins).1 z hz⟩
+  exact ⟨z, hz, (StrandTrace.joinsFirst recorded step live look owes joins).1 z hz⟩
 
 theorem Compares.mine {k : Counts} (reach : Reaches c env (Machine.start c) m) (look : m.strand? s = some x)
     (joins : x.pending = [] → ∀ i ∈ joined x.mode, CompletedIn m i)

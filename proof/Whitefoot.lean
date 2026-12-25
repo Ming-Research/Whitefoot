@@ -534,6 +534,10 @@ import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.AdjacentRace
 import Whitefoot.ConcurrencyProof.TakenTurns
 import Whitefoot.ConcurrencyProof.ForeignNames
+import Whitefoot.ConcurrencyProof.GuardPoints
+import Whitefoot.ConcurrencyProof.StepAfter
+import Whitefoot.ConcurrencyProof.UseSources
+import Whitefoot.ConcurrencyProof.StepsPass
 import Whitefoot.ConcurrencyProof.Theorems
 import Whitefoot.Types
 import Whitefoot.TypeArguments

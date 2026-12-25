@@ -30,7 +30,7 @@ def Queued (a : Machine P) (s : StrandId) (t : Strand P) : Prop :=
   ∀ p w, Pending.release p w ∈ t.pending → ¬ OrdinaryRoot p.root →
     (∃ z ∈ a.strands, z.id = t.id ∧ Pending.release p w ∈ z.pending) ∨
     (t.id = s ∧ ∃ (z : Strand P) (o : ObjId) (rest : List Pending) (kind : ObjKind),
-      a.strand? s = some z ∧ z.pending = .endOfLife o none :: rest ∧ p.root = kind.root o)
+      a.strand? s = some z ∧ z.pending = .endOfLife o none :: rest ∧ p = ⟨kind.root o, []⟩)
 
 def QueuedAll (s : StrandId) (a m : Machine P) : Prop := ∀ t ∈ m.strands, Queued a s t
 
@@ -240,7 +240,8 @@ theorem lifeEnded (reach : Reaches c env (Machine.start c) m) :
     · obtain ⟨e, he, strand, life⟩ := ih z hz p w was o root
       have pre := prefix_of_reaches before (.step _ _ _ _ step (.refl _))
       exact ⟨e, pre.subset he, strand.trans id, life⟩
-    · obtain rfl : o = o' := by
+    · have same : p.root = kind.root o' := by rw [same]
+      obtain rfl : o = o' := by
         rcases root with r | r
         · exact root_identity (k := .frozen) (r.symm.trans same)
         · exact root_identity (k := .word) (r.symm.trans same)
@@ -277,6 +278,22 @@ theorem lifeEnded (reach : Reaches c env (Machine.start c) m) :
         obtain ⟨e, he, strand, life⟩ := ih t (strands ▸ ht) p w mem o root
         have pre := prefix_of_reaches before (.step _ _ _ _ step (.refl _))
         exact ⟨e, pre.subset he, strand, life⟩
+
+/-- A release that a strand owes of an object's value or word is of the whole
+root. -/
+theorem releaseWhole (reach : Reaches c env (Machine.start c) m) :
+    ∀ t ∈ m.strands, ∀ p w, Pending.release p w ∈ t.pending → ¬ OrdinaryRoot p.root → p.path = [] := by
+  refine reaches_invariant (fun x : Machine P => ∀ t ∈ x.strands, ∀ p w, Pending.release p w ∈ t.pending →
+    ¬ OrdinaryRoot p.root → p.path = []) ?_ ?_ reach
+  · intro t ht p w mem
+    simp only [Machine.start, List.mem_singleton] at ht
+    subst ht
+    simp at mem
+  · intro a b src _ ih step t ht p w mem extra
+    rcases (queuedWalk c env src.concerns).source (queuedHost _) (.start a _) step t ht p w mem extra with
+      ⟨z, hz, _, was⟩ | ⟨_, _, _, _, _, _, _, same⟩
+    · exact ih z hz p w was extra
+    · rw [same]
 
 /-! ## The beginning of a statement -/
 

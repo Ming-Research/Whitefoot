@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.IndependentReads
+import Whitefoot.ConcurrencyProof.StepEvents
 import Whitefoot.ConcurrencyProof.StepOrders
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.WalkChoice
@@ -229,7 +230,7 @@ theorem takes (reach : Reaches c env.unordered (Machine.start c) m) (step : step
 of one kind both. -/
 theorem exclusive (reach : Reaches c env.unordered (Machine.start c) m)
     (hx : stepAt c env m x = some ma) (hy : stepAt c env m y = some mb) (livex : x ≠ .terminate)
-    (livey : y ≠ .terminate) (cx : OrdersCover env ma) (cy : OrdersCover env mb) (ne : x.concerns ≠ y.concerns)
+    (livey : y ≠ .terminate) (cx : OrdersCover env ma) (ne : x.concerns ≠ y.concerns)
     (hz : z ≠ .inner) (old : ∀ o, z = .handleEnd o → m.obj? o ≠ none)
     (px : 0 < (stepEvents m ma).countP (ordered z)) : (stepEvents m mb).countP (ordered z) = 0 := by
   refine Nat.eq_zero_of_not_pos fun py => ne ?_
@@ -248,7 +249,7 @@ effects of each kind once no order holds it and the host does not terminate
 the execution. -/
 theorem turnKept (calm : env.exhaust = Exhaust.never) (reach : Reaches c env.unordered (Machine.start c) m)
     (hx : stepAt c env m x = some ma) (hy : stepAt c env m y = some mb) (livex : x ≠ .terminate)
-    (livey : y ≠ .terminate) (cx : OrdersCover env ma) (cy : OrdersCover env mb) (ne : x.concerns ≠ y.concerns)
+    (livey : y ≠ .terminate) (cx : OrdersCover env ma) (ne : x.concerns ≠ y.concerns)
     (step : stepAt c env.unterminated.unordered mb x = some n)
     (same : ∀ z, (stepEvents mb n).countP (ordered z) = (stepEvents m ma).countP (ordered z))
     (origin : mb.originOf x.concerns = m.originOf x.concerns)
@@ -277,7 +278,7 @@ theorem turnKept (calm : env.exhaust = Exhaust.never) (reach : Reaches c env.uno
         have : mb.obj? o = none := old o (by omega) absent
         simp only [inTurn, this]
       · have there : ∀ o, z = .handleEnd o → m.obj? o ≠ none := fun o e absent => gone ⟨o, e, absent⟩
-        have none_ := exclusive reach hx hy livex livey cx cy ne hz there (by omega)
+        have none_ := exclusive reach hx hy livex livey cx ne hz there (by omega)
         refine turn_moved was origin ?_ fun o e absent => absurd absent (there o e)
         rw [ty z hz, none_, Nat.add_zero]
   have quiet : mb.exhausted env = false := by
