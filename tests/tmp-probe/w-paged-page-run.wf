@@ -14,11 +14,11 @@ fn probe(s: &Paged<Owner>) -> result: u64 writes(s) {
     return 0_u64;
   }
   let run = &s^[0_u64..1_u64];
-  let saved = &page^[0_u64].content.inner;
+  let saved = &page^[0_u64].content;
   let fresh = box_new::<u64>(value: 1_u64);
   let owner = Owner(content: move fresh);
   set run^[0_u64] = move owner;
-  return saved^;
+  return saved^.inner;
 }
 
 fn main() -> status: std::process::ExitStatus pure {

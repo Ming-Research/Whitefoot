@@ -18,7 +18,7 @@ fn put(run: &[Cell]) -> result: unit writes(run) {
   return unit;
 }
 
-fn probe(s: &Segments<Cell>, table: &Array<u64, 8>) -> result: u64 writes(s), reads(table) {
+fn probe(s: &Segments<Cell>, table: &Array<u64, 8>) -> result: u64 reads(table), writes(s) {
   if s^.len == 0_u64 {
     return 0_u64;
   }
