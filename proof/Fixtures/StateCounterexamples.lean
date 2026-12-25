@@ -10536,9 +10536,9 @@ def two (w r : RowRegion) : Bool :=
      { name := "i", root := rootOf "i", held := o 1, ty := u64 }]
 
 #guard !two elem.2 elem.2 && !two len.2 len.2
--- A write of the length and a use of the window's last slot: the lookup of the
--- slot reads the length.
-#guard !two len.2 last.2
+-- A write of the length and a use of the window's last slot. The lookup of the
+-- slot reads the length, and a measure overlaps no slot [WIN-2].
+#guard two len.2 last.2
 -- The row of the prelude's `take_back`.
 #guard premises [last, len] && compared [last, len] && compared [last]
 

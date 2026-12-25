@@ -54,7 +54,7 @@ private theorem carry (fn j : Nat) (b : Body String) (a : AState String)
   constructor
   · intro g hg hinv
     refine ⟨fun hr _ => absurd hr (not_rebound_of_noReboundHolders no_rebound hb ha hg hinv), ?_⟩
-    obtain ⟨targets, selectors⟩ := no_symbols hb ha hg
+    obtain ⟨targets, selectors⟩ := no_symbols hb (by rw [ins_eq fn b hb]; exact ha) hg
     intro _
     constructor
     · intro l hl i hi
@@ -145,7 +145,7 @@ theorem realizes (env : Env) :
   refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, rfl, h10, ?_,
     ⟨no_create env, no_statements env⟩, kept env, lawful⟩
   intro m s st f run
-  obtain ⟨fn, j, hp, hstep, hjoin⟩ := frameRealizedB_spec (fun _ _ _ => rfl) (row_ok run).1
+  obtain ⟨fn, j, hp, hstep, hjoin⟩ := frameRealizedB_spec ins_eq (row_ok run).1
   exact ⟨fn, j, hp, hstep, hjoin, fun _ _ hyes => False.elim (no_apart hyes)⟩
 
 end SecondCaseRuns.LoweredWalk

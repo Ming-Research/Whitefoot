@@ -188,13 +188,14 @@ theorem of_owed (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Running 
           exact (roots _ (by cases ob.kind <;> simp [ObjKind.root])).2
   exact ⟨m', by rw [below, next, effects_owed next, effects_owed raw, same]⟩
 
-end Kernel.SerialMemberEffect
-
-namespace Kernel
-
-open SerialSites SerialMemberEffect in
-theorem memberEffect : MemberEffect := by
-  intro C P Q _ c env J T L m n n' z e faithful pair member early raw
+/-- A strand of a site of the level that takes a step and is not late is the
+running member of an open site: it has a frame, and its starter takes the step
+below. -/
+theorem runs_member {z : StrandId} (faithful : ChoiceFaithful (P := P) c env J T) (pair : LevelPair c env T L m n)
+    (member : n.levelMember L z = true) (early : ¬ AfterIncomplete n (n.originOf z))
+    (raw : stepStrand c (env.below (L + 1)) n z = .next n' e) :
+    ∃ os o x later y, m.Running c env T L n os o x later y ∧ x.id = z ∧ x.frames ≠ [] ∧
+      (StepSource.under L n (.strand z)).concerns = o.site.starter.id := by
   obtain ⟨_, os, distinct, opens, cover, defined, together⟩ := pair.related
   have sites : n.LevelSites c env T L os := ⟨distinct, fun o ho => ⟨(opens o ho).1, (opens o ho).2⟩, cover⟩
   have holds : m.LevelAt L n os :=
@@ -208,13 +209,23 @@ theorem memberEffect : MemberEffect := by
   rw [origin] at early
   obtain ⟨o, ho, listed, _, t, look', _, starter⟩ := b.under look live taken level (b.state.get look).owner.under
   obtain rfl : x = t := Option.some.inj (look.symm.trans look')
-  obtain ⟨later, first, _⟩ := b.first ho listed look live early
+  obtain ⟨later, first, frames⟩ := b.first ho listed look live early
   obtain ⟨st, w, known⟩ := b.waiter ho
   obtain ⟨y, hy, _⟩ := b.starter ho w known
   have run : m.Running c env T L n os o x later y :=
     ⟨pair, sites, holds, ho, hend, first, by rw [← w.id]; exact hy⟩
   have goes : (StepSource.under L n (.strand x.id)).concerns = o.site.starter.id := by
     simp [StepSource.under, StepSource.concerns, member, look, starter]
+  exact ⟨os, o, x, later, y, run, rfl, frames, goes⟩
+
+end Kernel.SerialMemberEffect
+
+namespace Kernel
+
+open SerialSites SerialMemberEffect in
+theorem memberEffect : MemberEffect := by
+  intro C P Q _ c env J T L m n n' z e faithful pair member early raw
+  obtain ⟨os, o, x, later, y, run, rfl, _, goes⟩ := runs_member faithful pair member early raw
   rw [goes]
   cases owes : x.pending with
   | nil => exact of_row faithful run owes raw

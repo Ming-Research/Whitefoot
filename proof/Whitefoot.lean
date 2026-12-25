@@ -191,6 +191,7 @@ import Whitefoot.StateProof.Invariant
 import Whitefoot.StateProof.Compose
 import Whitefoot.StateProof.Described
 import Whitefoot.StateProof.Untouched
+import Whitefoot.StateProof.OwnWrite
 import Whitefoot.CoverCheck
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
@@ -325,6 +326,7 @@ import Whitefoot.ConcurrencyProof.SerialMemberEffect
 import Whitefoot.ConcurrencyProof.SerialMemberRuns
 import Whitefoot.ConcurrencyProof.SerialMemberRebuilt
 import Whitefoot.ConcurrencyProof.SerialAbove
+import Whitefoot.ConcurrencyProof.SerialMemberClose
 import Whitefoot.ConcurrencyProof.SerialRows
 import Whitefoot.ConcurrencyProof.SerialCalls
 import Whitefoot.ConcurrencyProof.SerialPending
@@ -498,6 +500,11 @@ import Whitefoot.ConcurrencyProof.StepUses
 import Whitefoot.ConcurrencyProof.StepHistory
 import Whitefoot.ConcurrencyProof.HandlePlaces
 import Whitefoot.ConcurrencyProof.HandleOrder
+import Whitefoot.ConcurrencyProof.HandleStores
+import Whitefoot.ConcurrencyProof.HandleHolders
+import Whitefoot.ConcurrencyProof.HandleTurns
+import Whitefoot.ConcurrencyProof.EndingSteps
+import Whitefoot.ConcurrencyProof.HandleMoves
 import Whitefoot.ConcurrencyProof.IndependentReads
 import Whitefoot.ConcurrencyProof.FrameSample
 import Whitefoot.ReadyArrivalsProof
@@ -1144,6 +1151,18 @@ import Whitefoot.OwnProofs.PartRows
 import Whitefoot.OwnProofs.CutRow
 import Whitefoot.OwnProofs.PartBoundaries
 import Whitefoot.OwnProofs.ReadsTyped
+import Whitefoot.OwnProofs.EventCut
+import Whitefoot.OwnProofs.AccessAdmission
+import Whitefoot.OwnProofs.EntryWrites
+import Whitefoot.OwnProofs.EventAccesses
+import Whitefoot.OwnProofs.BindingEvents
+import Whitefoot.OwnProofs.PlaceWrites
+import Whitefoot.OwnProofs.EventSelections
+import Whitefoot.OwnProofs.TakenPlaces
+import Whitefoot.OwnProofs.ExchangeEvents
+import Whitefoot.OwnProofs.PopEvents
+import Whitefoot.OwnProofs.UpdateEvents
+import Whitefoot.OwnProofs.LaterAccesses
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops
 import Whitefoot.OwnProofs.RowStops
@@ -1154,6 +1173,9 @@ import Whitefoot.Safety
 import Whitefoot.SafetyMachine
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyProof
+import Whitefoot.StateCallsAgree
+import Whitefoot.ComparedCalls
+import Whitefoot.StateProof.ComparedCalls
 import Whitefoot.ViewsProof.Overlap
 import Whitefoot.ViewsProof.Targets
 import Whitefoot.ViewsAgree
@@ -1173,6 +1195,7 @@ import Whitefoot.ViewsProof.Realized
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.DescribeProof.Rows
+import Whitefoot.EntryReturnStatements
 import Whitefoot.DescribeProof.Compose
 import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Writing
@@ -1186,6 +1209,9 @@ import Whitefoot.DescribeProof.Forms.Evaluating
 import Whitefoot.DescribeProof.Forms.Names
 import Whitefoot.DescribeProof.Forms.Points
 import Whitefoot.DescribeProof.Forms.Simple
+import Whitefoot.DescribeProof.CallerRecords
+import Whitefoot.DescribeProof.PassedArguments
+import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.Formed.Arrivals
 import Whitefoot.DescribeProof.Formed.Later

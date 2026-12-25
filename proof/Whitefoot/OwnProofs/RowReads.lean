@@ -896,6 +896,63 @@ theorem leaf_snoc (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (m : Spell) :
       sa.locs = resolve a p ∧ sa.kind = (match m with | .bare => .read | .move => .consume) := by
   cases m <;> exact ⟨_, rfl, rfl, rfl, rfl⟩
 
+omit [Code C P] in
+/-- An accepted consumption ends the binding its place is rooted at, and
+nothing else of the state that a later operand is resolved with. -/
+theorem move_after {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} (inv : RowOwners.RInv c a) (nodup : a.live.Nodup)
+    (noState : ∀ z, p.root ≠ .state z) (clean : (useLeaf c a (.use p .move)).2 = []) :
+    ∃ y, ownRoot c p = some y ∧ FirstEvent.Restricts a (useLeaf c a (.use p .move)).1 ∧
+      RowOwners.RInv c (useLeaf c a (.use p .move)).1 ∧ (useLeaf c a (.use p .move)).1.live.Nodup ∧
+      y ∉ (useLeaf c a (.use p .move)).1.live ∧
+      ∀ q, resolve (useLeaf c a (.use p .move)).1 q = resolve a q := by
+  have accept : accessRejection c a p = none := by
+    cases h : accessRejection c a p with
+    | none => rfl
+    | some r => simp [useLeaf, h] at clean
+  obtain ⟨evs, steps, _⟩ := RowEditEvents.useLeaf_steps c a _ clean
+  have after := inv.leaves [.use p .move]
+  have consume := RowTail.useLeaf_move_clean clean
+  obtain ⟨y, hy⟩ : ∃ y, ownRoot c p = some y := by
+    rcases RowTail.consume_none consume with h | ⟨z, hz⟩
+    · exact h
+    · exact absurd hz (noState z)
+  have state : (useLeaf c a (.use p .move)).1 = consumeEffect c a p := by
+    cases counted : countedRejection c c.counted ((resolve a p).map Loc.root) with
+    | some r => simp [useLeaf, accept, consume, counted] at clean
+    | none => simp [useLeaf, accept, consume, counted]
+  have live : (consumeEffect c a p).live = a.live.erase y := by
+    unfold consumeEffect
+    rw [hy]
+    rfl
+  refine ⟨y, hy, ?_, after, ?_, ?_, fun q => steps.resolve_eq q⟩
+  · rw [state]
+    exact FirstEvent.consumes _ _ _
+  · rw [state, live]
+    exact nodup.sublist List.erase_sublist
+  · rw [state, live]
+    exact nodup.not_mem_erase
+
+omit [Code C P] in
+/-- An access whose one location is a path of a binding, through no reference,
+is in that binding. -/
+theorem path_root {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId} {dests : List Place}
+    {acc : Access} {sa : SAccess Ty} (matched : accessMatches tc val entry now act dests acc sa = true)
+    {p : RPlace Ty} (locs : sa.locs = [Loc.path p]) {y : String} (root : p.root = .binding y)
+    (plain : .deref ∉ p.steps) : acc.place.root = .binding act y := by
+  obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched
+  rw [locs] at hl
+  obtain rfl := List.mem_singleton.mp hl
+  have nd : (Loc.path p).known.hasDeref = false := by
+    show p.steps.contains .deref = false
+    cases h : p.steps.contains .deref with
+    | false => rfl
+    | true => exact absurd (List.contains_iff_mem.mp h) plain
+  obtain ⟨r, hr, cover⟩ := rootCovers nd conc
+  have kroot : (Loc.path p).known.root = .binding y := root
+  rw [kroot] at hr
+  rw [(ov_covers_iff.mp cover).1, ov_mem_one.mp hr]
+  rfl
+
 /-- One operand: the state and the store after it, and its value. -/
 theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store} (M : Mid d pre s a u)
     {left right : List (SAccess Ty)} (l : Leaf Ty) (places : ∀ p m, l = .use p m → p ∈ e.places)
@@ -956,50 +1013,18 @@ theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store
       rw [state, same, bef]
       exact M
     | move =>
-      obtain ⟨evs, steps, _⟩ := RowEditEvents.useLeaf_steps d.context a _ clean
-      have inv := M.inv.leaves [.use p .move]
-      have consume := RowTail.useLeaf_move_clean clean
-      have owner : ∃ y, ownRoot d.context p = some y := by
-        rcases RowTail.consume_none consume with h | ⟨z, hz⟩
-        · exact h
-        · exact absurd hz (noState z)
-      obtain ⟨y, hy⟩ := owner
-      have state : (useLeaf d.context a (.use p .move)).1 = consumeEffect d.context a p := by
-        cases counted : countedRejection d.context d.context.counted ((resolve a p).map Loc.root) with
-        | some r => simp [useLeaf, accept, consume, counted] at clean
-        | none => simp [useLeaf, accept, consume, counted]
-      have live : (consumeEffect d.context a p).live = a.live.erase y := by
-        unfold consumeEffect
-        rw [hy]
-        rfl
-      refine ⟨?_, inv, ?_, fun q => (steps.resolve_eq q).trans (M.res q), fun R hR => ?_⟩
-      · rw [state]
-        exact M.restricts.trans (FirstEvent.consumes _ _ _)
-      · rw [state, live]
-        exact M.nodup.sublist List.erase_sublist
-      · rw [state, live] at hR
-        obtain ⟨proot, pown, plain⟩ := RowTail.ownRoot_some hy
-        have wroot : x.access.place.root = .binding d.f.act y := by
-          obtain ⟨_, matched, _⟩ := x.positions.2 _ _ _ ev
-          obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc matched
-          rw [hlocs, RowEditEvents.resolve_own hy] at hl
-          obtain rfl := List.mem_singleton.mp hl
-          have nd : (Loc.path p).known.hasDeref = false := by
-            show p.steps.contains .deref = false
-            cases h : p.steps.contains .deref with
-            | false => rfl
-            | true => exact absurd (List.contains_iff_mem.mp h) plain
-          obtain ⟨r, hr, cover⟩ := rootCovers nd conc
-          have kroot : (Loc.path p).known.root = .binding y := proot
-          rw [kroot] at hr
-          rw [(ov_covers_iff.mp cover).1, ov_mem_one.mp hr]
-          rfl
-        have ne : x.access.place.root ≠ R := by
-          intro eq'
-          rw [wroot] at eq'
-          exact M.nodup.not_mem_erase ((hR y eq'.symm).2 pown)
-        rw [RowTail.advance_root x.advance R fun _ => ne, bef]
-        exact M.same R fun n eq' => ⟨(hR n eq').1, fun own => List.mem_of_mem_erase ((hR n eq').2 own)⟩
+      obtain ⟨y, hy, narrow, inv, nodup, gone, res⟩ := move_after M.inv M.nodup noState clean
+      refine ⟨M.restricts.trans narrow, inv, nodup, fun q => (res q).trans (M.res q), fun R hR => ?_⟩
+      obtain ⟨proot, pown, plain⟩ := RowTail.ownRoot_some hy
+      obtain ⟨_, matched, _⟩ := x.positions.2 _ _ _ ev
+      have wroot : x.access.place.root = .binding d.f.act y :=
+        path_root matched (hlocs.trans (RowEditEvents.resolve_own hy)) proot plain
+      have ne : x.access.place.root ≠ R := by
+        intro eq'
+        rw [wroot] at eq'
+        exact gone ((hR y eq'.symm).2 pown)
+      rw [RowTail.advance_root x.advance R fun _ => ne, bef]
+      exact M.same R fun n eq' => ⟨(hR n eq').1, fun own => narrow.live n ((hR n eq').2 own)⟩
 
 theorem useFrom_rs (c : Ctx Ty) : ∀ (ls : List (Leaf Ty)) (a : AState Ty) (rs : List OwnRejection),
     (RowEditEvents.useFrom c ls a rs).2 = [] → rs = []

@@ -2,9 +2,9 @@
 
 `chaptersGiveSafety` (`proof/Whitefoot/SafetyProof.lean`) proves SAFE-1 to
 SAFE-3 of one accepted program from `ChapterPremises`
-(`proof/Whitefoot/SafetyPremises.lean`) and seven open statements:
-`OwnershipStepsProgress`, `CallStepsProgress`, `StepStaysCovered`,
-`ChapterTwelveRaceFree`, `EventReadsTyped`, `TypedRowsEnd` and `FormedRowsEnd`. This record says of each premise what gives it: a
+(`proof/Whitefoot/SafetyPremises.lean`) and four statements:
+`OwnershipStepsProgress`, which is proved, and `CallStepsProgress`,
+`StepStaysCovered` and `ChapterTwelveRaceFree`, which are open. This record says of each premise what gives it: a
 statement of the draft model (named with its status, proved or open), an item that
 owes the proof, or a statement nobody has written yet and the item that
 writes it. The items of the second table cite it as the boundary between
@@ -66,14 +66,6 @@ other's statements and none waits for another. Of the last piece #1914 proved
 what a step of another strand keeps, and #2021 and #2011 have the rest, so
 that work that needs only that does not wait for them.
 
-That no row stops on a type or on its form is four items: #1879 corrects the
-premise on dispatched values, makes chapter 7's fit judge the exact type,
-states three pieces and proves that they compose; #1925 (each read gives a
-value of its type), #1926 (over such reads no row stops on a type) and #1927
-(no row stops on its form) prove a piece each. One item for all of it was not
-taken: the corrected statements, which #1225 builds on, would wait for the
-longest of the three proofs, and the three read only each other's statements.
-
 ## The premises
 
 ### Chapter 7: `OwnershipPremises`
@@ -121,19 +113,20 @@ chapter 7's relation, whose bodies name at most one result (#1891).
 | `realizes`, `CreationsWalkTheirType`, `SharedStates`, `CapturesKept` | the rows of a creation, an atomic statement and a formation | #1225 |
 | the objects atomic statements hold live (`StatementObjectsLiveTo` in `RunPremises`), which no field states | `reached_of_realizes` (proved), from `realizes`, `holds`, `constants`, `handles`, `walks` and `starts` | those fields |
 | `realizes`, `LawfulCells` | L3's type property table; no statement of the model gives them | #1225 |
-| `realizes`, that each value has its exact type (`fitsTy`) wherever `stepRealizes` asks it | the construct table's rows ([what #1225 owes](#what-1225-owes-of-types)): a scalar of the type's width, sign and range or float encoding, a storage's three words `u64`, an enum's value without a heap flag. A map's value fits only where its element type is an entry's (`TypeCells.entryType`), which `PropertyTable.lean` gives as `Option`; `LawfulCells` does not ask it | #1225 |
+| `realizes`, that each value written has its type's shape (`fitsF`) | the construct table's rows: an enum's value carries no heap flag. A map's value has a shape only where its element type is an entry's (`TypeCells.entryType`), which `PropertyTable.lean` gives as `Option`; `LawfulCells` does not ask it | #1225 |
 | `holds` | `ProvesHoldsOfCover` (L8, proved) from its three premises: `RunningCovered`, `LocalDerivationSound` and `QueryAgrees` (below) | #1880 |
-| `constants` | L3's folded constants, each of its exact type (`fitsTy`) | #762 |
+| `constants` | L3's folded constants | #762 |
 | `attempts` | `RowsAttemptTheirNode`: each access a row attempts, completed or stuck, is its node's next, and each selection whose operand is read took the variant its event names. `attempts_of_realized` gives it of the rows that complete without a claim; `stepRealizes` is true of a stuck row, so it does not follow from `realizes` there | #1225 |
 | `headers` | `HeadersMatchTheirStatements`: an atomic statement's header is read-only as its handle is, and its guard's reads are the statement's; `controlMatches` compares neither | #1225 |
 | `transfers`, `named`, `states`, `results`, `owners` | `transfersFollowTailCalls`, `programPlacesNamed`, `readOnlyStatesKept`, `resultsReceived` and `programReleasesOwners`, each decided on the bodies the reader gives; `states` also needs SHARE-2's judgment (`AtomicStmt.readOnlyWrites`) read on these bodies. `results` is false of a program whose expression statement drops a result of a type that is not primitive: the `expr_stmt` row of `Rows.lean` gives the call's results bindings and releases them where the parameter `RowParams.discarded` gives the releases, and gives the call no destination where it does not | #762, which also gives `discarded`; #1872 for results whose release does work |
 | `handles`, `walks`, `starts`, `edges` | `RowsKeepHandles`, `ExitsWalkTheirType`, `StartsWalkTheirType` and `EdgeInputs`: the rows | #1225 |
 
-`OwnershipStepsProgress` (open) concludes from these that no strand is stuck
-for a reason of chapter 7's. `ownershipStepsProgress_of` gives it from
-`RowStopsExcluded` (#1934), which is open; the reasons of handles
+`OwnershipStepsProgress` concludes from these that no strand is stuck
+for a reason of chapter 7's. It is proved (`ownershipStepsProgress`,
+`proof/Whitefoot/OwnProofs/RowStops.lean`) from the exclusion of each group's
+reasons: those of rows and guards (`RowStopsExcluded`), of handles
 (`HandleStopsExcluded`), of releases (`ReleaseStopsExcluded`), the machine's
-own and those of controls the relation does not admit are proved excluded.
+own and those of controls the relation does not admit.
 
 ### Chapter 9: `CallPremises`
 
@@ -143,8 +136,7 @@ own and those of controls the relation does not admit are proved excluded.
 | `realizes`, `DestinationsRealized` | the same rows, with the nodes' paths read from one program | #1225, with #762's view |
 | `structural` | `ControlCellsStructural`: the rows' continuations. `BodyView.numbered` is the structural graph's and a clause of `viewsAgree` | #1225; `numbered` #762 |
 | `members` | `MembersRealized`: the rows' points inside a member and at its end. The witness reads both classes from a point of the source: `SourcePt.phase` is `memberReturnPhase` at a member's end, and a point where a member executes carries the caller its operands are read for (`SourcePt.caller`, set by `Site.entry`). The site alone does not tell: `SiteCode.siteAt` also gives it for the point that launches the run, which is no member's | #1225 for the rows, #762 for the classes |
-| `cells` | `CellsMatchTypes`: the cells chapter 7 reads and the types chapter 9 reads are of the same types. `actualCellsMatch` (`CellTypes.lean`) proves it of the cells and types L3 gives a program's declarations. `TypeValuesExact` follows (`CellsMatchTypes.exact`) | #762: that the reader gives those |
-| `ValuesWellTyped`, which no field states | `valuesWellTyped_of` (`TypingProof.lean`, proved), from `TypedRowsEnd`, `rows.typed`, `realizes` and the reads `readsTyped_of` gives | those fields; #1925: `EventReadsTyped`; #1926: `TypedRowsEnd` |
+| `values`, `exact` | L3's typing of values; no statement of L3 speaks of a machine's values | #1879 |
 | `ReturnsLeaveNoReleaseWork`, `DestinationsExist` | the composition derives them from `OwnershipStepsProgress` | none of their own |
 | `ChildrenJoinedBeforeLeave` | the composition derives it from chapter 12's `stops` | none of its own |
 | `SuppliedCodeConfined` | the composition derives it from the trusted base (`TrustedBase.supplied`) | none |
@@ -283,16 +275,14 @@ execution gives the in-order result take them (`HandlesFaithful`,
 
 | Premise | What gives it | Owner |
 | --- | --- | --- |
-| `formed` | `SourceFormed`: each declaration is of a derived tree, each statement stands where its rows know it, and the parameters give no text of the grammar's. With `FormedRowsEnd` it excludes `.form` stops (`formStopsExcluded`, proved) | #762; #1927: `FormedRowsEnd` |
-| `typed` | `SourceTyped`: the walk of each row, guard and dispatched operand finds no typing fault over what chapter 7's node gives its reads, and the row's parameters agree with the types (`SourceTypes.Sound`). With `ReadsTyped` and `TypedRowsEnd` it excludes `.typing` stops (`typingStopsExcluded`, proved) | #762 of the source and of the parameters it reads; #1225 of the rows' reads; #1926: `TypedRowsEnd` |
-| `references` | `ReferencesKinded`: a reference variable holds a run of elements exactly where it is declared to, at each machine reached and each cut of its row. The frame invariant does not say it: it compares what a reference selects with its declared type, and not whether the binding holds a run. `readsTyped_of` (`OwnProofs/ReadsTyped.lean`, proved) derives `ReadsTyped`, that each read of a reached row or guard gives a value of the kind its node's access has, from it, `EventReadsTyped`, `partBoundariesHold` and the premises `realizes`, `holds`, `constants`, `attempts`, `headers`, `transfers`, `named`, `handles`, `walks` and `starts` of `OwnershipPremises` | #1925, with `EventReadsTyped` |
+| `form` | L2's recognition and L13's names, for each row | #1879 |
+| `typing` | L3's typing of each operand | #1879 |
 | `modeled` | true once each form `StopOwner.unmodeled` lists has a row | the item `stopTable` names beside the reason, #1848 or #762; #1872 for a function's call in an atomic statement's guard, which stops with a reason listed under #1848 and is not part of that item |
 | `named` | the texts of the operations and outcomes the reader supplies (`RowParams`) | #762 |
 
 A reason is a text (`.outside why`), and `StopsExcluded` compares texts. So
-every `stops` premise also says that no row outside the owner's gives one of
-the owner's texts, as `SourceFormed` and `SourceTyped` say it of the texts the
-parameters give.
+every `stops` premise, `form` and `typing` also says that no row outside the
+owner's gives one of the owner's texts.
 
 ### Premises of the chapters' statements that no field names
 
@@ -327,12 +317,9 @@ owners read their conclusions, and they take these.
 | --- | --- | --- |
 | #1876 | `RealizesProgram` admits `.host`, `.input` and `.endExecution`, and the proved theorems of chapter 7 still follow | #1889: `.tail`; #1890: `.overlap`; #1896: host functions that create, share or end a handle; #1225: that the rows meet the relation. #1899: `.close`, `.create .frozen` and `.create .word` |
 | #1877 | the condition that chapter 7's and chapter 9's views describe one program (`ViewsAgree`), with the map between their nodes, and the premises the tables say it proves from that condition | #762: the views themselves and that they agree; #508: the reads; #1891: calls that chapter 7's coarser row does not separate, functions of several results, and that the paths `apartGround` compares select places and miss each other's range bases; #814: that those places do not overlap; #1880: one valuation for both chapters, `RunningCovered` and `QueryAgrees`; #1225: the entry's node and `ParametersMissOpenedStates` |
-| #1934 | `RowStopsExcluded`, open, which `OwnershipStepsProgress` follows from with the next row's. `rowStopsExcluded_of` gives it from four statements alone, of which all but #1936's are proved ([the boundary facts](LEAN-L4/1935.md)), without `FramesAgree`, so it does not wait for #814 | #1936: the last of the four ([L4's table](LEAN-L4.md#the-rows-stops-in-four-parts-1934)); #1225: that the rows meet `attempts` and `headers` |
+| #1934 | `RowStopsExcluded`, proved (`rowStopsExcluded`) from four statements alone ([the boundary facts](LEAN-L4/1935.md), [the later accesses](LEAN-L4/1936.md), and [L4's table](LEAN-L4.md#the-rows-stops-in-four-parts-1934)), without `FramesAgree`; `OwnershipStepsProgress`, proved from it with the next row's (`ownershipStepsProgress`) | #1225: that the rows meet `attempts` and `headers`; #2044: whether a program chapter 7 accepts can miss `attempts` at a key's bytes |
 | #1895 | `ReleaseStopsExcluded`, proved | #1225: that the rows meet `attempts` and `headers` |
-| #1879 | the exact fit; `ValuesWellTyped` corrected; `StopsExcluded .form` and `.typing`, `ValuesWellTyped` and `TypeValuesExact` proved from the pieces | #1925 to #1927: the pieces; #762: `SourceFormed`, `SourceTyped`, `CellsMatchTypes`; #1225: exact types in `realizes` |
-| #1925 | `EventReadsTyped` and `ReferencesKinded` | none: `partBoundariesHold` (#1935, proved) gives what holds between a row's events |
-| #1926 | `TypedRowsEnd` | none |
-| #1927 | `FormedRowsEnd` | the items `stopTable` names: forms the rows do not step yet (`modeled`) |
+| #1879 | `StopsExcluded .form` and `.typing`, `ValuesWellTyped`, `TypeValuesExact` | #1043 and #1637: L3's own statements |
 | #1880 | `holds`, from `RunningCovered`, `LocalDerivationSound` and `QueryAgrees`; a filled `StateSetting` and the laws the table above gives it, the reads of the setting from L6 (`rowPaths`, `rowWrites` and `component`, which `RowsRead` asks to be the source's; the slots a segment, a page or a window part of a row selects, `rowSlots`, which `RowsRead` asks to be those of `rangeCells`; the fields, slots and measures, which `PlacesRead` asks to be the ones the rows select; `Scope.requires`, `Member.accesses`, `Judges.next`), and one valuation that meets both chapter 7's and chapter 9's statements (`RunsAgree`) | #1205: the theory's laws; #893: what takes the setting as a parameter |
 | #1881 | the statements of the five pieces and the proof that they give the order of the symbolic code's points, the description and the exclusion of `.operations` stops for executions that reach no parallel group (`piecesDescribe`); the judgments of the states acceptance reads; the conditions a true reading meets (`StateReading`) | #1910 to #1913, #2021, #2011: the pieces; #1915: groups run in order; #893: overlapped groups and `StepStaysCovered`; #762: the conditions of every source, and the reads of a type invariant |
 | #1910 | `AcceptedCodeFormed`, proved with the order of `srcCode`'s points (`SymCode.Ordered`), and `accepted_states` | none |
@@ -352,11 +339,12 @@ owners read their conclusions, and they take these.
 | #1882 | `covered`, `sites`, `stayLocal`, `firstFrame` and `names` of `StepsFaithful`, and what `ContextPremises.stops` still says | #1798: `counted`; #827: live objects |
 | #1923 | that no row of a member ends an atomic statement, whatever its copies hold (`EndsNoStatement` in `MemberSite.Contributions`) | none |
 
-No premise has two of these items as its owner. `CodeFormed` was
-named by the background of none of them on 2026-12-23; the table gives it
+No premise has two of these items as its owner. `CodeFormed`,
+`ValuesWellTyped` and `TypeValuesExact` were
+named by the background of none of them on 2026-12-23; the table gives each
 to the item whose other work it needs.
 
-## Answers the items need
+## Two answers the items need
 
 **Chapter 7's realization excludes eight controls.** `controlMatches`
 (`proof/Whitefoot/Realizes.lean`) ends in a default case that is false. No
@@ -382,7 +370,7 @@ the rows are.
 **Safety needs a written value to fit its place, not to equal its source.**
 `writesMatchSources` compares the value a write leaves with its source's
 operands (`srcGives`): equal for one operand and for an aggregate, and only
-of the result's type (`fitsTy`) for an operation, whose value chapter 7 does
+of the result's shape (`fitsTy`) for an operation, whose value chapter 7 does
 not know. The uses in chapter 7's proofs are these.
 
 - Every use of `srcGives` ends in `FitEdit.source_fit`, whose conclusion is
@@ -393,29 +381,9 @@ not know. The uses in chapter 7's proofs are these.
 - The writes that are no source's are used as values: the new `len` of an end
   take (`OwnProofs/RowShape.lean`), and what `evWrites` says a transfer and a
   selection's binders receive (`OwnProofs/RowKeeps.lean`, `Here.binds`).
-  These are places and types the ownership state tracks.
+  These are places and shapes the ownership state tracks.
 
 So chapter 7's safety needs no equality for an operation's result, and
 `fitsTy` there is enough. Which value an operation gives matters to the facts
 of chapter 8, and `Describes` says it: each machine row makes its symbolic
-step's acts. Neither statement is to take over the other's: `fitsTy` judges
-that a value is of its type, not which value of the type it is.
-
-### What #1225 owes of types
-
-`fitsTy` judges the exact type since #1879 ([its record](LEAN-L4/1879.md)), so
-#1225 owes the exact type at each place `stepRealizes` asks a fit: the result
-of an operation (`srcGives`), every live binding, reached entry target and
-temporary after a step (`fitsAfter`), arguments (`callArgsMatch`), results
-(`retFits`, `pendingFit`) and creations.
-
-An operation's result is of its type when its operands are of theirs:
-`result_fits` (`proof/Whitefoot/OpFit.lean`) proves it of every row of the
-operation table. The operands' types come from what the row reads. #1225's
-obligation is per step, at a machine whose running frame agrees
-(`frameAgrees`): the reads of the row there are typed by the core #1925
-proves, which must not take `RealizesProgram`, since that is what #1225
-proves. The steps are then joined by an induction that has `RealizesProgram`
-only of the steps passed. `Realized.Reached` holds it of the whole program, so
-the induction needs that premise in the bounded form. #1967 does this for
-`ProvesHolds`; this record proposes it as the owner here too.
+step's acts. Neither statement is to be strengthened for the other.
