@@ -83,7 +83,7 @@ the symbolic code from one source. -/
 def InvariantReadsListed (c : SrcCode σ) (state : SPt → Option (State σ)) (fns : List SourceFn)
     (nodeOf : SourcePt → Option (Nat × Nat)) (prog : OwnProgram Ty) : Prop :=
   (∀ e ∈ c.arrivals, ∀ a ∈ e.2,
-    (∀ i r, a.reads[i]? = some r → r.Listed state (a.counterAt i) fun p =>
+    (∀ (i : Nat) (r : ReadSite σ), a.reads[i]? = some r → r.Listed state (a.counterAt i) fun p =>
       ReadBefore prog (nodeOf e.1.2) p ∨ ReadAfter prog (nodeOf e.1.1) (a.goneBy i) p) ∧
     ∀ r ∈ a.afterHeader, r.Listed state a.counter (ReadBefore prog (nodeOf e.1.2))) ∧
   ∀ f ∈ fns, ∀ e ∈ c.entryReads, e.1 = f.name → ∀ r ∈ e.2,

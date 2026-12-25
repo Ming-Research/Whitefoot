@@ -356,9 +356,10 @@ theorem holds_listed :
   obtain rfl := List.mem_singleton.1 ha
   refine ⟨fun i r hr => ?_, fun r hr => by cases hr⟩
   match i with
-  | i + 1 => cases hr
+  | i + 1 => simp [edge] at hr
   | 0 =>
-    cases hr
+    simp only [edge, List.getElem?_cons_zero, Option.some.injEq] at hr
+    subst hr
     intro st hst s hs u hu _ x hx _
     cases hst
     obtain rfl := List.mem_singleton.1 hs
