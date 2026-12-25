@@ -97,7 +97,7 @@ impl Tally {
 }
 
 /// The values the definition being formed names.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Collector {
     tally: Tally,
     /// Whether it is a write's through a reference that may name several
@@ -412,16 +412,37 @@ impl State<'_> {
 
     /// The value at `below` the place `naming` names, as the place's root
     /// stands at `at`.
-    pub(super) fn held(&mut self, mut naming: Naming, at: Point, below: &[Step]) -> Result<Option<ValueId>, StateFailure> {
+    pub(super) fn held(&mut self, naming: Naming, at: Point, below: &[Step]) -> Result<Option<ValueId>, StateFailure> {
+        Ok(self.held_with(naming, at, below)?.and_then(|held| held.value))
+    }
+
+    /// [`Self::held`] for the definition being formed, which names the values
+    /// this one's does.
+    pub(super) fn counted_held(&mut self, naming: Naming, at: Point, below: &[Step]) -> Result<Option<ValueId>, StateFailure> {
+        let Some(held) = self.held_with(naming, at, below)? else {
+            return Ok(None);
+        };
+        self.count(&held.tally);
+        Ok(held.value)
+    }
+
+    fn held_with(&mut self, mut naming: Naming, at: Point, below: &[Step]) -> Result<Option<Held>, StateFailure> {
         naming.extend(below);
         match self.sought(&naming)? {
             None => Ok(None),
-            Some(Sought::Place(target)) => match self.target_path(&target)? {
-                Some(path) => self.value_at(at, target.0, &path),
-                None => Ok(None),
-            },
+            Some(Sought::Place(target)) => {
+                let Some(path) = self.target_path(&target)? else {
+                    return Ok(None);
+                };
+                let value = self.value_at(at, target.0, &path)?;
+                let tally = self
+                    .content_at(target.0, at)
+                    .and_then(|content| self.tallies.get(&(content, path)).cloned())
+                    .unwrap_or_default();
+                Ok(Some(Held { value, tally }))
+            }
             Some(Sought::Several(asked)) => match self.contents_at(&asked, at) {
-                Some(contents) => Ok(self.read(&asked, contents, None)?.value),
+                Some(contents) => self.read(&asked, contents, None).map(Some),
                 None => Ok(None),
             },
         }
@@ -679,9 +700,6 @@ impl State<'_> {
         };
         // A content of the definition, by its position among the contents.
         let given = (0..contents.len()).filter(|at| places[*at] == newest).collect::<Vec<_>>();
-        if given.iter().any(|at| self.freed_binder == Some(contents[*at].1)) {
-            return Ok(ends);
-        }
         let first = contents[given[0]].1;
         match self.graph.defs.get(first.index()).copied().flatten() {
             None => Ok(ends),
@@ -691,6 +709,8 @@ impl State<'_> {
                     None => ends,
                 })
             }
+            // A binder no backedge changes is the header's own value [STATE-5].
+            Some(Def::Parameter { .. }) if self.graph.binders.contains(&first) => Ok(ends),
             Some(Def::Parameter { block, .. }) => self.before_join(asked, contents, block).map(Back::Ends),
             Some(Def::Instruction { block, index }) => {
                 let roots = given.iter().map(|at| contents[*at].0).collect::<Vec<_>>();

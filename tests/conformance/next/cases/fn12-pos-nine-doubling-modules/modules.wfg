@@ -1,0 +1,13 @@
+pkg::m9: [];
+pkg::m8: [pkg::m9];
+pkg::m7: [pkg::m8];
+pkg::m6: [pkg::m7];
+pkg::m5: [pkg::m6];
+pkg::m4: [pkg::m5];
+pkg::m3: [pkg::m4];
+pkg::m2: [pkg::m3];
+pkg::m1: [pkg::m2];
+pkg::m0: [pkg::m1];
+pkg: [pkg::m0, std::process];
+
+entry main = pkg::main;

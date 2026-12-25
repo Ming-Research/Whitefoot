@@ -27,6 +27,8 @@ reference the variable holds (`prefix_newest`, `written_lookup`).
 -/
 
 namespace Kernel
+
+variable {kw : KeyWidths}
 namespace RowTail
 
 section Selections
@@ -463,6 +465,18 @@ theorem typed_congr {tc : TypeCells Ty} {s u : Store} {rt : Root → Option Ty} 
   | elems q es =>
     simp only [RowEdit.selectionTyped, storageAt_congr (rt := rt) (rt' := rt) (q := q) h rfl]
 
+/-- Where a selection is placed reads the store only at its anchor's root. -/
+theorem placed_congr {tc : TypeCells Ty} {s u : Store} {rt : Root → Option Ty} {t : Ty} {x : Sel}
+    (h : s.root? (anchor x).root = u.root? (anchor x).root) :
+    RowEdit.selectionPlaced tc s rt t x = RowEdit.selectionPlaced tc u rt t x := by
+  unfold RowEdit.selectionPlaced
+  rw [typed_congr h]
+  cases x with
+  | one q =>
+    simp only [RowEdit.wordPos,
+      storageAt_congr (tc := tc) (s := s) (u := u) (rt := rt) (rt' := rt) (q := ⟨q.root, q.path.dropLast⟩) h rfl]
+  | elems => rfl
+
 omit [DecidableEq Ty] in
 theorem bindingLoc_place {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId} {y : String}
     {q : Place} (h : concretizesB tc val st act (bindingLoc y : Loc Ty) q = true) :
@@ -530,15 +544,15 @@ theorem prepared_at {c : Ctx Ty} {val : Valuation} {act : ActId} {args : List (A
 
 /-- The static accesses of a call's argument: its operand's, or its
 reference's resolution. -/
-def argAccesses (c : Ctx Ty) (st : AState Ty) : Arg Ty → List (SAccess Ty)
-  | .own l => leafAccesses c st l
-  | .ref p => resolveAccesses c st p
+def argAccesses (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) : Arg Ty → List (SAccess Ty)
+  | .own l => leafAccesses kw c st l
+  | .ref p => resolveAccesses kw c st p
 
 theorem call_accesses (c : Ctx Ty) (st : AState Ty) (k fn : Nat) (args : List (Arg Ty))
     (writes : List (RPlace Ty)) (dest : Option String) :
-    evAccesses c st k (.call fn args writes dest true) = args.flatMap (argAccesses c st) ++
+    evAccesses kw c st k (.call fn args writes dest true) = args.flatMap (argAccesses kw c st) ++
       (List.range args.length).map
-        (fun j => (⟨.write, [bindingLoc (tempName "arg" j)], false, none⟩ : SAccess Ty)) :=
+        (fun j => (⟨.write, [bindingLoc (tempName "arg" j)], false, none, none⟩ : SAccess Ty)) :=
   rfl
 
 /-- The source check of a reference argument, at the store after the
@@ -548,7 +562,7 @@ theorem argument_at {c : Ctx Ty} {val : Valuation} {entry : Store} {rt : Store �
     ∀ (args : List (Arg Ty)) (ts : List Ty) (n i : Nat) (p : RPlace Ty) (t : Ty),
       argumentSources c val entry rt act before s n ts args = true →
       args[i]? = some (.ref p) → ts[i]? = some t →
-      (before (n + ((args.take i).flatMap (argAccesses c s.input)).length)).any
+      (before (n + ((args.take i).flatMap (argAccesses (keyWidths val) c s.input)).length)).any
         (fun now => sourceTyped c val entry now (rt now) act s.refs p t) = true
   | [], _, _, _, _, _, _, ha, _ => by simp at ha
   | a :: as, [], _, _, _, _, h, _, _ => by cases a <;> simp [argumentSources] at h
@@ -562,11 +576,11 @@ theorem argument_at {c : Ctx Ty} {val : Valuation} {entry : Store} {rt : Store �
     simp only [List.getElem?_cons_succ] at ha ht
     cases a with
     | own l =>
-      have rest := argument_at as ts (n + (leafAccesses c s.input l).length) i p t h ha ht
+      have rest := argument_at as ts (n + (leafAccesses (keyWidths val) c s.input l).length) i p t h ha ht
       simpa [List.take_succ_cons, List.flatMap_cons, argAccesses, Nat.add_assoc] using rest
     | ref q =>
       simp only [argumentSources, Bool.and_eq_true] at h
-      have rest := argument_at as ts (n + (resolveAccesses c s.input q).length) i p t h.2 ha ht
+      have rest := argument_at as ts (n + (resolveAccesses (keyWidths val) c s.input q).length) i p t h.2 ha ht
       simpa [List.take_succ_cons, List.flatMap_cons, argAccesses, Nat.add_assoc] using rest
 
 theorem flatMap_take_le {α β : Type} (f : α → List β) (xs : List α) (i : Nat) :
@@ -623,7 +637,7 @@ theorem tail_split {e : Ev Ty} {post : List (Ev Ty)} (he : e.isTailCall = true) 
       · exact hpre y hy
 
 theorem exits_none (c : Ctx Ty) : ∀ (post : List (Ev Ty)) (k : Nat) (st : AState Ty),
-    (∀ e ∈ post, e.isScopeExit = true) → nodeAccessesFrom c k st post = []
+    (∀ e ∈ post, e.isScopeExit = true) → nodeAccessesFrom kw c k st post = []
   | [], _, _, _ => rfl
   | e :: es, k, st, h => by
     have he := h e List.mem_cons_self
@@ -776,7 +790,8 @@ theorem formation_holder {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
       cases ha : accessRejection c st p with
       | none => rfl
       | some x => simp [hr, ha] at h
-  unfold accessRejection at ha
+  replace ha := access_placed ha
+  unfold placeRejection at ha
   split at ha
   · cases ha
   · cases hh : holderOf c p with
@@ -1002,14 +1017,14 @@ theorem call_access (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post) (x : RowAccess d.toRowRun)
     (lo : (d.captures pre).accesses ≤ (RowEvent.accesses x.prior).length)
     (hi : (RowEvent.accesses x.prior).length < (d.captures pre).accesses +
-      (evAccesses d.context (d.captures pre).input pre.length (.call fn args writes dest true)).length) :
+      (evAccesses d.widths d.context (d.captures pre).input pre.length (.call fn args writes dest true)).length) :
     x.access.kind = .read ∨ ∃ y, Written d.b y ∧ x.access.place.root = .binding d.f.act y := by
   obtain ⟨m, hk⟩ := Nat.exists_eq_add_of_le lo
-  have hm : m < (evAccesses d.context (d.captures pre).input pre.length
+  have hm : m < (evAccesses d.widths d.context (d.captures pre).input pre.length
       (.call fn args writes dest true)).length := by
     omega
   have here : x.atEvent pre (.call fn args writes dest true)
-      (evAccesses d.context (d.captures pre).input pre.length (.call fn args writes dest true))[m] := by
+      (evAccesses d.widths d.context (d.captures pre).input pre.length (.call fn args writes dest true))[m] := by
     refine ⟨post, _, _, hsplit, split_at _ m hm, ?_⟩
     rw [List.length_take, Nat.min_eq_left (Nat.le_of_lt hm)]
     exact hk
@@ -1017,10 +1032,10 @@ theorem call_access (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat}
   simp only [accessMatches, Bool.and_eq_true] at matched
   have kind := beq_iff_eq.mp matched.1.1.1
   have locs := matched.2
-  have mem : (evAccesses d.context (d.captures pre).input pre.length
-      (.call fn args writes dest true))[m] ∈ args.flatMap (argAccesses d.context (d.captures pre).input) ++
+  have mem : (evAccesses d.widths d.context (d.captures pre).input pre.length
+      (.call fn args writes dest true))[m] ∈ args.flatMap (argAccesses d.widths d.context (d.captures pre).input) ++
         (List.range args.length).map
-          (fun j => (⟨.write, [bindingLoc (tempName "arg" j)], false, none⟩ : SAccess Ty)) := by
+          (fun j => (⟨.write, [bindingLoc (tempName "arg" j)], false, none, none⟩ : SAccess Ty)) := by
     rw [← call_accesses]
     exact List.getElem_mem hm
   rcases List.mem_append.mp mem with op | tmp
@@ -1063,17 +1078,17 @@ theorem tail_total (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} 
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post)
     (hpost : ∀ x ∈ post, x.isScopeExit = true) :
     (RowEvent.accesses d.events).length = (d.captures pre).accesses +
-      (evAccesses d.context (d.captures pre).input pre.length (.call fn args writes dest true)).length := by
+      (evAccesses d.widths d.context (d.captures pre).input pre.length (.call fn args writes dest true)).length := by
   obtain ⟨hi, hn, _, splitAt⟩ := d.capturePositions pre
   rw [d.access_count, hsplit, splitAt, List.length_append, ← hn, hi, nodeAccessesFrom,
     List.length_append, exits_none d.context post _ _ hpost, List.length_nil, Nat.add_zero]
 
 theorem tail_stop (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) :
     (d.captures (pre ++ [e])).accesses = (d.captures pre).accesses +
-      (evAccesses d.context (d.captures pre).input pre.length e).length := by
+      (evAccesses d.widths d.context (d.captures pre).input pre.length e).length := by
   have hi := (d.capturePositions pre).1
   have finish : (d.captures (pre ++ [e])).accesses = (d.captures pre).accesses +
-      (evAccesses d.context (d.captures pre).input (d.captures pre).index e).length := by
+      (evAccesses d.widths d.context (d.captures pre).input (d.captures pre).index e).length := by
     unfold RowRun.captures capturesThrough
     rw [List.foldl_append]
     rfl
@@ -1085,7 +1100,7 @@ theorem agree_chain (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat}
     {writes : List (RPlace Ty)} {dest : Option String}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post)
     (total : (RowEvent.accesses d.events).length = (d.captures pre).accesses +
-      (evAccesses d.context (d.captures pre).input pre.length (.call fn args writes dest true)).length)
+      (evAccesses d.widths d.context (d.captures pre).input pre.length (.call fn args writes dest true)).length)
     {k : Nat} {s1 : Store} (lo : (d.captures pre).accesses ≤ k) (h1 : d.snapshot k = some s1) :
     ∀ (n : Nat) (s2 : Store), k + n ≤ (RowEvent.accesses d.events).length → d.snapshot (k + n) = some s2 →
       Agree d.b d.f.act s1 s2
@@ -1117,7 +1132,7 @@ theorem agree_between (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Na
     {writes : List (RPlace Ty)} {dest : Option String}
     (hsplit : d.node.evs = pre ++ .call fn args writes dest true :: post)
     (total : (RowEvent.accesses d.events).length = (d.captures pre).accesses +
-      (evAccesses d.context (d.captures pre).input pre.length (.call fn args writes dest true)).length)
+      (evAccesses d.widths d.context (d.captures pre).input pre.length (.call fn args writes dest true)).length)
     {k k' : Nat} {s1 s2 : Store} (lo : (d.captures pre).accesses ≤ k) (le : k ≤ k')
     (hi : k' ≤ (RowEvent.accesses d.events).length) (h1 : d.snapshot k = some s1)
     (h2 : d.snapshot k' = some s2) : Agree d.b d.f.act s1 s2 := by
@@ -1359,15 +1374,18 @@ theorem rowTailSelections : RowTailSelections := by
   have tyAt : (paramTys d.R.prog d.fn)[i]? = some t := by
     simp [paramTys, d.body, param]
   obtain ⟨now, hnow, typedNow⟩ := any_witness (argument_at args _ _ i p t sources hp tyAt)
+  replace hnow : d.snapshot ((d.captures pre).accesses +
+      ((args.take i).flatMap (argAccesses d.widths d.context (d.captures pre).input)).length) = some now := hnow
   obtain ⟨y, hy, ty⟩ := any_witness typedNow
+  replace ty := placed_of_source ty
   have nd := fresh_noDeref hy
   have notState : ∀ z, p.root ≠ .state z := place_not_state d.toRowRun callMem (ref_place hmem)
   -- The stores agree between the positions.
-  have takeLe := flatMap_take_le (argAccesses d.context (d.captures pre).input) args i
+  have takeLe := flatMap_take_le (argAccesses d.widths d.context (d.captures pre).input) args i
   have hsource' : d.snapshot ((d.captures pre).accesses +
-      (args.flatMap (argAccesses d.context (d.captures pre).input)).length) = some source := hsource
+      (args.flatMap (argAccesses d.widths d.context (d.captures pre).input)).length) = some source := hsource
   have count' : (d.captures (pre ++ [.call d.fn args writes dest true])).accesses =
-      (d.captures pre).accesses + (args.flatMap (argAccesses d.context (d.captures pre).input)).length +
+      (d.captures pre).accesses + (args.flatMap (argAccesses d.widths d.context (d.captures pre).input)).length +
         args.length := count
   have A1 := agree_between d hsplit total (Nat.le_refl _) (Nat.le_add_right _ _) (by omega) hs hsource'
   have A2 := agree_between d hsplit total (Nat.le_add_right _ _) (Nat.add_le_add_left takeLe _)
@@ -1401,8 +1419,8 @@ theorem rowTailSelections : RowTailSelections := by
     have yx : y = x := Option.some.inj (freshNow.symm.trans toNow)
     rw [yx] at hy ty
     -- The type in the store the row leaves.
-    have typedEnd : RowEdit.selectionTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) t x = true := by
-      rw [← rootTy_agree d A3, ← typed_congr (anchorEq A3)]
+    have typedEnd : RowEdit.selectionPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) t x = true := by
+      rw [← rootTy_agree d A3, ← placed_congr (anchorEq A3)]
       exact ty
     refine ⟨p, v, x, hp, hv, hvx, atS, nd, holder_valid d hsplit hmem, typedEnd, now, source, d.store,
       hnow, hy, hsource, hx, ?_, hv⟩

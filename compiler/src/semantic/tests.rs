@@ -30,6 +30,8 @@ mod aggregate_postconditions;
 mod analysis_form;
 mod apart_alone;
 mod apart_alone_sources;
+mod apart_layers;
+mod apart_together;
 mod arithmetic_obligations;
 mod arrays;
 mod atomic_reads;
@@ -49,6 +51,8 @@ mod entailment;
 mod entailment_sources;
 mod entry_form;
 mod exclusive_contracts;
+mod first_iteration_corners;
+mod first_iteration_only;
 mod float_conversion;
 mod floating;
 mod frozen;
@@ -89,6 +93,7 @@ mod references;
 mod reinterpret;
 mod requires;
 mod returned_values;
+mod segment_references;
 mod shared_references;
 mod source_proofs;
 mod struct_equality;
@@ -326,8 +331,9 @@ fn run_resolved_semantics(
     let ResolutionOutcome::Complete(resolved) = outcome else {
         panic!("semantic test source must resolve: {outcome:?}");
     };
-    let checked =
-        crate::native_test_support::timed("semantic-check", || check_semantics(&resolved));
+    let checked = crate::native_test_support::timed("semantic-check", || {
+        check_semantics(&resolved, crate::VerdictScope::BUNDLE)
+    });
     crate::native_test_support::timed("semantic-test-assertions", || run(&resolved, checked))
 }
 

@@ -89,7 +89,7 @@ theorem first_snapshot (d : RowContext C P Ty) : d.snapshot 0 = some d.m.store :
     (initial := d.m.store)).storeBefore
 
 /-- The row of a node with no access leaves the store as it was. -/
-theorem quiet_row (d : RowContext C P Ty) (silent : nodeAccesses d.context d.input d.node.evs = []) :
+theorem quiet_row (d : RowContext C P Ty) (silent : nodeAccesses d.widths d.context d.input d.node.evs = []) :
     d.store = d.m.store := by
   have count : (RowEvent.accesses d.events).length = 0 := by
     rw [d.toRowRun.access_count, silent]
@@ -134,8 +134,8 @@ theorem _root_.Kernel.joinStepShares : JoinStepShares := by
     have kind := ordinary_of hfrom.1 at' fun callee n eq => by
       rw [last] at eq
       rcases join with rfl | ⟨_, rfl⟩ <;> cases eq
-    refine quiet_row (contextOf hfrom.1 hfrom.2.2.2.2.2 run hfr hres at' kind) ?_
-    show nodeAccesses _ a node.evs = []
+    refine quiet_row (contextOf hfrom.1 hfrom.2.2.2.2.2.1 run hfr hres at' kind) ?_
+    show nodeAccesses _ _ a node.evs = []
     rw [single]
     rcases join with rfl | ⟨_, rfl⟩ <;> rfl
   have control := at'.control
@@ -203,7 +203,7 @@ theorem begin_unheld (reach : R.Reached m) (run : RunningFrame R.code R.env m s 
     exact List.mem_flatMap.mpr ⟨node, List.mem_of_getElem? atNode,
       List.mem_filterMap.mpr ⟨.atomicBegin n p guard, by rw [only]; simp, rfl⟩⟩
   have tracked : ExitFacts.trackedFrame R m.store m.trace st.holding f := ready.1.2.2
-  obtain ⟨label, _⟩ := (tracked fn j b a point body state).2.2 n binder h mem named valid
+  obtain ⟨label, _⟩ := (tracked fn j b a point body state).2.2.1 n binder h mem named valid
   obtain ⟨o, after⟩ := StateLanding.closed_out (StateLanding.closed_of_formed reach.1.2.1 body) atNode label
   unfold Node.openAfter at after
   rw [only] at after
@@ -292,8 +292,8 @@ theorem _root_.Kernel.atomicBeginStepShares : AtomicBeginStepShares := by
     · cases control
   have only := single_of at'.formed last rfl
   have kind := ordinary_of reach at' fun callee i eq => by rw [last] at eq; cases eq
-  have after := after_row reach hfrom.2.2.2.2.2 run hfr hres at' kind fun _ => holding
-  let d : RowContext C P Ty := contextOf reach hfrom.2.2.2.2.2 run hfr hres at' kind
+  have after := after_row reach hfrom.2.2.2.2.2.1 run hfr hres at' kind fun _ => holding
+  let d : RowContext C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at' kind
   have only : d.node.evs = [.atomicBegin x p guard] := only
   have wf : rangesWellFormed (commit m1 e).store = true := by rw [show (commit m1 e).store = store from stored]; exact after.ranges
   have own := own_strand hfrom strands id
@@ -712,9 +712,7 @@ theorem atomic_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g :
   have shares := hfrom.2.2.2.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have sid : st.id = s := ExitOthers.strand_id hs
-  have next' : Reaches R.code R.env (Machine.start R.code) m' :=
-    Reaches.tail (s := StepSource.strand s) reach.2.2.1 hfrom.2.2.2.1
-  have reached : R.Reached m' := ⟨reach.1, reach.2.1, next', reach.2.2.2⟩
+  have reached := hfrom.next_reached
   obtain ⟨n, e, hss, rfl⟩ := ConsumeKeeps.stepBy_commit hfrom.2.2.2.1
   obtain ⟨live, ⟨st0, hs0, running⟩, unspent⟩ := stepStrand_next_shape hss
   obtain rfl := Option.some.inj (hs.symm.trans hs0)
@@ -765,8 +763,7 @@ theorem atomic_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g :
           simp
         · simp [locHolds, locSelects, concretize, rootSel, saved, Sel.matchesCapture, Held.base, Loc.boundedAt,
             boundedIn, shapedAlong, Loc.known]
-        · rw [named]
-          simp [Held.qualified, decl, Held.sel?, RowEdit.selectionTyped, RowEdit.addressTy, stateTy, RowEdit.route]
+        · simp [Held.qualified, named, decl, Held.sel?, RowEdit.selectionTyped, RowEdit.addressTy, stateTy, RowEdit.route]
         · simp [Loc.knownTyped, basesTyped, Loc.known]
         · simp [Loc.typedBelow, Loc.readsBelow]
         · rw [named, saved] at now

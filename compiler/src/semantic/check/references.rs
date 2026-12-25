@@ -39,7 +39,8 @@ use crate::{
 use super::super::model::{
     BindingId, CheckedContainerRoot, CheckedEffectStep, CheckedExpression, CheckedLoopId,
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedPlaceStep, CheckedRangeRoot,
-    CheckedRangeSource, CheckedShared, CheckedTargetDomainObligation, CheckedType, WindowShape,
+    CheckedRangeSource, CheckedShared, CheckedTargetDomainObligation, CheckedType, EventNames,
+    WindowShape,
 };
 use super::super::place_graph::Side;
 use super::super::places::compare::{BelowWindow, Comparison, Known, Meeting};
@@ -48,7 +49,7 @@ use super::super::places::{
     PlaceRoot, PlaceStep, Places, ResolvedPlace,
 };
 use super::effect_set::{EffectPaths, EffectRow, EffectStep, GrowingPaths, effect_path_covers};
-use super::separations::{EventNames, OpenPairs, OpenRule, Preservation, PreservationRule};
+use super::separations::{EventSite, OpenPairs, OpenRule, Preservation, PreservationRule};
 use super::{CheckStop, Checker, LocalBinding, PlaceAccess, TypedExpression};
 
 /// The member of a `Segments<T>` place that names the run of every element
@@ -1187,6 +1188,9 @@ impl<'unit> Checker<'_, 'unit> {
         )
     }
 
+    /// The borrow of the place under `place_node`, or of the storage below its
+    /// written prefix `supplied_suffixes`: the base a direct access selects,
+    /// which forms no reference [OP-4].
     #[allow(clippy::too_many_arguments)]
     pub(super) fn check_place_borrow_through(
         &mut self,
@@ -1222,6 +1226,7 @@ impl<'unit> Checker<'_, 'unit> {
             .declarations
             .tree
             .children_with(place_node, Production::Psuffix)?;
+        let forms_reference = supplied_suffixes.is_none();
         let suffixes = supplied_suffixes.unwrap_or(&suffixes);
         let written_suffixes = suffixes;
         let written_deref = self.types.declarations.tree.reference_step(suffixes)? == Some(0);
@@ -1552,6 +1557,7 @@ impl<'unit> Checker<'_, 'unit> {
                     crate::semantic::CheckedSegmentSource::Element(place),
                     element,
                     carried,
+                    forms_reference,
                     Some(local),
                     bindings,
                     loop_depth,
@@ -1615,6 +1621,7 @@ impl<'unit> Checker<'_, 'unit> {
                 }),
                 element,
                 carried,
+                forms_reference,
                 root_binding.as_ref(),
                 bindings,
                 loop_depth,
@@ -1862,6 +1869,7 @@ impl<'unit> Checker<'_, 'unit> {
         base: crate::semantic::CheckedSegmentSource,
         element: crate::semantic::CheckedElement,
         mut carried: super::expressions::flat_storage::CarriedOperands,
+        forms_reference: bool,
         root_binding: Option<&LocalBinding>,
         bindings: &HashMap<DeclarationId, LocalBinding>,
         loop_depth: usize,
@@ -1909,14 +1917,16 @@ impl<'unit> Checker<'_, 'unit> {
         };
         let run = self.named_places(root_binding, &formed);
         let places = run.below([step]);
-        if matches!(segment, crate::semantic::CheckedSegmentSelect::Page(_)) {
-            // [REF-4] a page's initialized extent is selected by the current
-            // length word; forming the ordinary slice reads that word.
-            for path in self.effect_paths_for_descriptor(&run, bindings, CheckedMeasure::Length) {
+        // [REF-4, OP-4] the length the selection reads: a page's, wherever it
+        // is selected, and a segment's or the segment count where a reference
+        // is formed, which captures it.
+        if let Some(length) = segment.length_read(forms_reference) {
+            let length = run.below(length);
+            for path in self.effect_paths_for_place(&length, bindings) {
                 carried.effects.add_read(path);
             }
             carried.accesses.push(PlaceAccess {
-                place: run.below([PlaceStep::Measure(CheckedMeasure::Length)]),
+                place: length,
                 selected: false,
             });
         }
@@ -1925,6 +1935,7 @@ impl<'unit> Checker<'_, 'unit> {
             carrier: self.types.declarations.tree.path(carrier)?.clone(),
             root: base,
             segment,
+            forms_reference,
             element,
             element_type,
         };
@@ -2849,7 +2860,7 @@ impl<'unit> TypeContext<'unit> {
     /// copies and loop joins carry it through the existing validity lattice.
     pub(super) fn preserve_window_references(
         &self,
-        site: &crate::NodePath,
+        asked: &EventSite<'_>,
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
         window: &Places,
     ) -> Result<(), CheckStop> {
@@ -2872,12 +2883,14 @@ impl<'unit> TypeContext<'unit> {
             if selects(BelowWindow::Unbounded) {
                 reference.invalidate(InvalidationEvent::WindowBoundaryMoved);
             } else if selects(BelowWindow::Bounded) {
-                pending.push((*declaration, reference.paths.clone()));
+                pending.push((*declaration, local.binding, reference.paths.clone()));
             }
         }
-        for (declaration, paths) in pending {
+        for (declaration, holder, paths) in pending {
             let preservation = Rc::new(Preservation {
-                site: site.clone(),
+                site: asked.path.clone(),
+                happened: asked.event.clone(),
+                holder,
                 event: "a call left the reference's captured window bound unproved",
                 rule: PreservationRule::WindowBound,
                 written: window.clone(),
@@ -3125,7 +3138,7 @@ impl<'unit> TypeContext<'unit> {
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
         written: &Places,
         event: &InvalidationEvent,
-        site: Option<&crate::NodePath>,
+        asked: Option<EventSite<'_>>,
     ) -> Result<(), CheckStop> {
         HandleWatch::observe(bindings, written);
         let before = bindings
@@ -3168,7 +3181,7 @@ impl<'unit> TypeContext<'unit> {
             // does, and is told apart from the write as a path is.
             let above = |meeting: Meeting| meeting.may_be_prefix(include_equal);
             let ending =
-                |meeting: Meeting| above(meeting) && (site.is_none() || !meeting.admitted());
+                |meeting: Meeting| above(meeting) && (asked.is_none() || !meeting.admitted());
             let sets = ending_places.ends(&reference.anchors, &comparison);
             let paths = ending_places.ends(&reference.paths, &comparison);
             let set_ends = sets.iter().any(|meeting| ending(*meeting));
@@ -3187,15 +3200,17 @@ impl<'unit> TypeContext<'unit> {
                     event.clone()
                 });
             } else if sets.into_iter().chain(paths).any(above) {
-                preserved.push(*declaration);
+                preserved.push((*declaration, local.binding));
             }
         }
-        for declaration in preserved {
-            let (Some(site), Some((reference, anchors))) = (site, before.get(&declaration)) else {
+        for (declaration, holder) in preserved {
+            let (Some(asked), Some((reference, anchors))) = (&asked, before.get(&declaration)) else {
                 continue;
             };
             let preservation = Rc::new(Preservation {
-                site: site.clone(),
+                site: asked.path.clone(),
+                happened: asked.event.clone(),
+                holder,
                 event: event.phrase(),
                 rule: PreservationRule::Prefix {
                     include_equal,
@@ -3261,7 +3276,7 @@ mod tests {
                 no_heap: false,
                 tree: TreeView::new(resolved.syntax()).unwrap(),
             };
-            let mut types = TypeContext::new(&declarations);
+            let mut types = TypeContext::new(&declarations, crate::VerdictScope::BUNDLE);
             let mut body = BodyChecker::default();
             let mut analysis = AnalysisState::default();
             let checker = Checker::new(&mut types, &mut body, &mut analysis, true, None);
@@ -3807,7 +3822,7 @@ mod tests {
                 no_heap: false,
                 tree: TreeView::new(resolved.syntax()).unwrap(),
             };
-            let types = TypeContext::new(&declarations);
+            let types = TypeContext::new(&declarations, crate::VerdictScope::BUNDLE);
             // `let r = &t[s.k].Some.value;`: t is BindingId(0), s BindingId(1).
             let field = |ordinal: u32| {
                 let mut place = ResolvedPlace::binding(BindingId(1));

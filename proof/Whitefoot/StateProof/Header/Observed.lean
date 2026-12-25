@@ -12,7 +12,7 @@ The overlay follows the changed place's path at its types, and an observation fo
 a region at its own. The two can reach one part at different types, as two
 variants may keep a field each in one part. So the first half describes the
 overlay without types: each part of it is one content's or the other's, or
-mixes the two contents' parts (`Mix`, `overlayAt_mix`). The second half shows
+mixes the two contents' parts (`Mix`, `overlayPlace_mix`). The second half shows
 that every such mix is observed as the two contents are (`observe_mix`).
 
 An observation of several elements is one list, so equal lists have to be
@@ -39,8 +39,7 @@ inductive SameParts : Owned → Owned → Prop where
 /-- A content each of whose parts is taken from `o` or from `x`, or mixes the
 two where both have a value there. It is a sequence with the tag and the
 number of parts of one of them, or a map where one of them is; the other may
-have no parts at all, as an overlay empties a part of the entering content
-where the later content has none. -/
+have no parts at all, as an overlay takes a part's absence too. -/
 inductive Mix : Owned → Owned → Owned → Prop where
   | left (o x : Owned) : Mix o x o
   | right (o x : Owned) : Mix o x x
@@ -338,200 +337,94 @@ theorem Mix.setPath : ∀ (rest : Path) (i : Nat) {o x z a b m : Owned},
     obtain ⟨d, hd, hb⟩ := Option.bind_eq_some_iff.1 hb
     exact .setPart hz (.inr (.inr ⟨c, d, c', hc, hd, rfl, Mix.setPath ks k ha hb hm hset⟩))
 
-/-- Setting a part to the second content's part there mixes the two. -/
-theorem Mix.setFrom : ∀ (rest : Path) (i : Nat) {o x z w : Owned},
-    x.at? (i :: rest) = some w → o.setAt (i :: rest) (some w) = some z → Mix o x z
-  | [], _, _, _, _, _, hx, h => .setPart h (.inr (.inl hx.symm))
-  | k :: ks, i, o, x, z, w, hx, h => by
+/-- Setting a part to the second content's, whether or not it holds a value
+there, mixes the two where the second holds the value the part is directly
+in. -/
+theorem Mix.setTaken : ∀ (rest : Path) (i : Nat) {o x z : Owned},
+    (x.at? (i :: rest).dropLast).isSome = true → o.setAt (i :: rest) (x.at? (i :: rest)) = some z → Mix o x z
+  | [], _, _, _, _, _, h => .setPart h (.inr (.inl rfl))
+  | k :: ks, i, o, x, z, hx, h => by
     obtain ⟨c, c', hc, hset, hz⟩ := setAt_cons h
-    rw [at_cons] at hx
-    obtain ⟨d, hd, hx⟩ := Option.bind_eq_some_iff.1 hx
-    exact .setPart hz (.inr (.inr ⟨c, d, c', hc, hd, rfl, Mix.setFrom ks k hx hset⟩))
+    have hx : (x.at? (i :: (k :: ks).dropLast)).isSome = true := hx
+    obtain ⟨u, hu⟩ := Option.isSome_iff_exists.1 hx
+    rw [at_cons] at hu
+    obtain ⟨d, hd, hu⟩ := Option.bind_eq_some_iff.1 hu
+    have e : x.at? (i :: k :: ks) = d.at? (k :: ks) := by
+      simp only [at_cons x i (k :: ks), hd, Option.bind_some]
+    rw [e] at hset
+    exact .setPart hz (.inr (.inr ⟨c, d, c', hc, hd, rfl,
+      Mix.setTaken ks k (Option.isSome_iff_exists.2 ⟨u, hu⟩) hset⟩))
 
-/-- What `Parts.overlayWith` gives at one index. -/
-def overlayOne (k : Owned → Owned → Owned) : Option Owned → Option Owned → Option Owned
-  | some a, some b => some (k a b)
-  | _, r => r
-
-theorem overlayOne_none (k : Owned → Owned → Owned) (r : Option Owned) : overlayOne k r none = none := by
-  cases r <;> rfl
-
-theorem overlayWith_get (k : Owned → Owned → Owned) : ∀ (ps qs : Parts) (i : Nat),
-    ((Parts.overlayWith k ps qs).get? i).join = overlayOne k (ps.get? i).join (qs.get? i).join
-  | .nil, .nil, _ => by simp [Parts.overlayWith, Parts.get?, overlayOne]
-  | .nil, .vacant q, i => by
-    rw [show Parts.overlayWith k .nil (.vacant q) = .vacant q by simp [Parts.overlayWith]]
-    simp [Parts.get?, overlayOne]
-  | .nil, .full b q, i => by
-    rw [show Parts.overlayWith k .nil (.full b q) = .full b q by simp [Parts.overlayWith]]
-    simp [Parts.get?, overlayOne]
-  | .vacant p, .nil, i => by
-    rw [show Parts.overlayWith k (.vacant p) .nil = .nil by simp [Parts.overlayWith]]
-    simp [Parts.get?, overlayOne_none]
-  | .full a p, .nil, i => by
-    rw [show Parts.overlayWith k (.full a p) .nil = .nil by simp [Parts.overlayWith]]
-    simp [Parts.get?, overlayOne_none]
-  | .vacant _, .vacant _, 0 => by simp [Parts.overlayWith, Parts.get?, overlayOne]
-  | .vacant _, .full _ _, 0 => by simp [Parts.overlayWith, Parts.get?, overlayOne]
-  | .full _ _, .vacant _, 0 => by simp [Parts.overlayWith, Parts.get?, overlayOne]
-  | .full _ _, .full _ _, 0 => by simp [Parts.overlayWith, Parts.get?, overlayOne]
-  | .vacant p, .vacant q, i + 1 => by
-    simpa only [Parts.overlayWith, Parts.get?] using overlayWith_get k p q i
-  | .vacant p, .full _ q, i + 1 => by
-    simpa only [Parts.overlayWith, Parts.get?] using overlayWith_get k p q i
-  | .full _ p, .vacant q, i + 1 => by
-    simpa only [Parts.overlayWith, Parts.get?] using overlayWith_get k p q i
-  | .full _ p, .full _ q, i + 1 => by
-    simpa only [Parts.overlayWith, Parts.get?] using overlayWith_get k p q i
-
-theorem overlayWith_length (k : Owned → Owned → Owned) : ∀ ps qs : Parts,
-    (Parts.overlayWith k ps qs).length = qs.length
-  | .nil, .nil => by simp [Parts.overlayWith]
-  | .nil, .vacant _ => by simp [Parts.overlayWith]
-  | .nil, .full _ _ => by simp [Parts.overlayWith]
-  | .vacant _, .nil => by simp [Parts.overlayWith]
-  | .full _ _, .nil => by simp [Parts.overlayWith]
-  | .vacant p, .vacant q => by simp [Parts.overlayWith, Parts.length, overlayWith_length k p q]
-  | .vacant p, .full _ q => by simp [Parts.overlayWith, Parts.length, overlayWith_length k p q]
-  | .full _ p, .vacant q => by simp [Parts.overlayWith, Parts.length, overlayWith_length k p q]
-  | .full _ p, .full _ q => by simp [Parts.overlayWith, Parts.length, overlayWith_length k p q]
-
-/-- The elements of two sequences, each pair mixed, under the later one's tag. -/
-theorem overlayWith_mix (k : Owned → Owned → Owned) (hk : ∀ a b, Mix a b (k a b)) (h1 h2 : Bool) (t1 t2 : Nat)
-    (ps qs : Parts) : Mix (.agg h1 t1 ps) (.agg h2 t2 qs) (.agg h2 t2 (Parts.overlayWith k ps qs)) := by
-  refine .parts _ _ _ (.inr (.agg h2 t2 qs _ (overlayWith_length k ps qs).symm)) ?_ ?_ ?_
-  · intro i hi
-    right
-    rw [at_part, at_part] at hi
-    rw [at_part, at_part, overlayWith_get]
-    rcases hi with h | h
-    · rw [h]
-      rfl
-    · rw [h, overlayOne_none]
-  · intro i a b ha hb
-    rw [at_part] at ha hb
-    exact ⟨k a b, by rw [at_part, overlayWith_get, ha, hb]; rfl⟩
-  · intro i a b c ha hb hc
-    rw [at_part] at ha hb hc
-    rw [overlayWith_get, ha, hb] at hc
-    cases hc
-    exact hk a b
-
-/-- One part overlaid. Where the later content has no value there, an integer
-for one, the part is emptied, and the result is neither content. -/
-theorem overlayPart_mix (o x : Owned) (i : Nat) (k : Owned → Owned → Owned) (hk : ∀ a b, Mix a b (k a b)) :
-    Mix o x (overlayPart o x i k) := by
-  have set : ∀ v, OMix (o.at? [i]) (x.at? [i]) v → Mix o x ((o.setAt [i] v).getD o) := by
-    intro v hv
-    cases hs : o.setAt [i] v with
-    | none => exact .left o x
-    | some z => exact .setPart hs hv
-  unfold overlayPart
-  cases ha : o.at? [i] with
-  | none => exact set _ (.inr (.inl rfl))
-  | some a =>
-    cases hb : x.at? [i] with
-    | none => exact set none (.inr (.inl hb.symm))
-    | some b => exact set _ (.inr (.inr ⟨a, b, k a b, ha, hb, rfl, hk a b⟩))
-
-theorem withSlotsOf_mix (o x : Owned) (i : Nat) (q : Path) : Mix o x (withSlotsOf o x (i :: q)) := by
-  unfold withSlotsOf
-  cases ho : o.at? (i :: q) with
-  | none => exact .right o x
-  | some c =>
-    cases hx : x.at? (i :: q) with
-    | none => cases c <;> exact .right o x
-    | some d =>
-      cases c
-      case agg h1 t1 ps =>
-        cases d
-        case agg h2 t2 qs =>
-          dsimp only
-          split
-          · exact .left o x
-          · have hm := overlayWith_mix (fun a _ => a) (fun a b => .left a b) h1 h2 t1 t2 ps qs
-            cases hs : o.setAt (i :: q) (some (.agg h2 t2 (Parts.overlayWith (fun a _ => a) ps qs))) with
-            | none => exact .right o x
-            | some z => exact Mix.setPath q i ho hx hm hs
-        all_goals exact .right o x
-      all_goals exact .right o x
-
-theorem withPartOf_mix (o x : Owned) (i : Nat) (q : Path) : Mix o x (withPartOf o x (i :: q)) := by
-  unfold withPartOf
-  cases hx : x.at? (i :: q) with
-  | none => exact .right o x
-  | some w =>
-    dsimp only
-    cases hs : o.setAt (i :: q) (some w) with
-    | none => exact .right o x
-    | some z => exact Mix.setFrom q i hx hs
-
-theorem overlayWord_mix (o x : Owned) (ty : σ.Ty) (m : String) : Mix o x (overlayWord σ o x ty m) := by
-  unfold overlayWord
+theorem takeFrom_mix (o x : Owned) (q : Path) : Mix o x (takeFrom x o q) := by
+  unfold takeFrom
   split
-  · exact (withPartOf_mix _ x _ _).trans (withSlotsOf_mix o x _ _)
-  · exact .right o x
+  · next hx =>
+    cases q with
+    | nil => exact .right o x
+    | cons i rest =>
+      show Mix o x ((o.setAt (i :: rest) (x.at? (i :: rest))).getD o)
+      cases h : o.setAt (i :: rest) (x.at? (i :: rest)) with
+      | none => exact .left o x
+      | some z => exact Mix.setTaken rest i hx h
+  · exact .left o x
+
+/-- The parts with room behind them read as before. -/
+theorem withRoom_get (n : Nat) : ∀ (ps : Parts) (i : Nat), ((ps.withRoom n).get? i).join = (ps.get? i).join
+  | .nil, i => by
+    show ((Parts.ofList (List.replicate n none)).get? i).join = _
+    rw [get?_ofList, List.getElem?_replicate]
+    split <;> simp [Parts.get?]
+  | .vacant _, 0 | .full _ _, 0 => rfl
+  | .vacant r, i + 1 | .full _ r, i + 1 => withRoom_get n r i
+
+theorem withRoom_length (n : Nat) : ∀ ps : Parts, (ps.withRoom n).length = ps.length + n
+  | .nil => by
+    show (Parts.ofList (List.replicate n none)).length = 0 + n
+    rw [ofList_length, List.length_replicate, Nat.zero_add]
+  | .vacant r | .full _ r => by
+    show (r.withRoom n).length + 1 = r.length + 1 + n
+    rw [withRoom_length n r]
+    omega
+
+/-- A slot sequence as long as the second content's mixes the two. -/
+theorem withRoom_mix (hp : Bool) (t : Nat) (ps qs : Parts) (hl : ps.length < qs.length) :
+    Mix (.agg hp t ps) (.agg hp t qs) (.agg hp t (ps.withRoom (qs.length - ps.length))) := by
+  refine .parts _ _ _ (.inr (.agg hp t qs _ (by rw [withRoom_length]; omega))) ?_ ?_ ?_
+  · intro i _
+    left
+    rw [at_part, at_part, withRoom_get]
+  · intro i a b ha _
+    exact ⟨a, by rw [at_part, withRoom_get, ← at_part hp t, ha]⟩
+  · intro i a b c ha _ hc
+    rw [at_part, withRoom_get, ← at_part hp t, ha] at hc
+    cases hc
+    exact .left a b
+
+theorem roomFrom_mix (o x : Owned) (q : Path) : Mix o x (roomFrom x o q) := by
+  unfold roomFrom
+  split
+  · next hp t ps hp' t' qs ho hx =>
+    split
+    · next h =>
+      obtain ⟨rfl, rfl, hl⟩ := h
+      cases hs : o.setAt q (some (.agg hp t (ps.withRoom (qs.length - ps.length)))) with
+      | none => exact .left o x
+      | some z =>
+        cases q with
+        | nil => cases o <;> simp [Owned.setAt] at hs
+        | cons i rest => exact Mix.setPath rest i ho hx (withRoom_mix hp t ps qs hl) hs
+    · exact .left o x
+  · exact .left o x
+
+theorem foldl_mix {f : Owned → Path → Owned} {x : Owned} (hf : ∀ w q, Mix w x (f w q)) {o : Owned} :
+    ∀ (l : List Path) (w : Owned), Mix o x w → Mix o x (l.foldl f w)
+  | [], _, h => h
+  | q :: l, w, h => foldl_mix hf l (f w q) ((hf w q).trans h)
 
 /-- A header's overlay by one changed place mixes the two contents [STATE-5]. -/
-theorem overlayAt_mix {word : Option String} : ∀ (pat : SPath) (projected : Bool) (o x : Owned) (ty : σ.Ty),
-    Mix o x (overlayAt σ word projected o x ty pat)
-  | [], _, o, x, ty => by
-    cases word with
-    | none =>
-      rw [overlayAt]
-      exact .right o x
-    | some m =>
-      rw [overlayAt]
-      exact overlayWord_mix o x ty m
-  | .field f :: rest, _, o, x, ty => by
-    rw [overlayAt]
-    cases σ.field ty f with
-    | none => exact .left o x
-    | some p =>
-      obtain ⟨i, ty'⟩ := p
-      exact overlayPart_mix o x i _ fun a b => overlayAt_mix rest false a b ty'
-  | .payload vn f :: rest, _, o, x, ty => by
-    rw [overlayAt]
-    cases σ.payloadField ty vn f with
-    | none => exact .left o x
-    | some p =>
-      obtain ⟨i, ty'⟩ := p
-      exact overlayPart_mix o x i _ fun a b => overlayAt_mix rest false a b ty'
-  | .index _ :: rest, projected, o, x, ty => by
-    rw [overlayAt]
-    dsimp only
-    generalize (if projected = true then [] else σ.slotsPath ty) = pre
-    cases σ.element ty with
-    | none => exact .right o x
-    | some ty' =>
-      cases ho : o.at? pre with
-      | none => exact .right o x
-      | some c =>
-        cases hx : x.at? pre with
-        | none => cases c <;> exact .right o x
-        | some d =>
-          cases c
-          case agg h1 t1 ps =>
-            cases d
-            case agg h2 t2 qs =>
-              dsimp only
-              have hm := overlayWith_mix (fun a b => overlayAt σ word false a b ty' rest)
-                (fun a b => overlayAt_mix rest false a b ty') h1 h2 t1 t2 ps qs
-              cases pre with
-              | nil =>
-                simp only [Owned.at?, Option.some.injEq] at ho hx
-                subst ho
-                subst hx
-                exact hm
-              | cons i tail =>
-                generalize Owned.agg h2 t2 (Parts.overlayWith (fun a b => overlayAt σ word false a b ty' rest) ps qs) = m
-                  at hm ⊢
-                show Mix o x ((o.setAt (i :: tail) (some m)).getD o)
-                cases hs : o.setAt (i :: tail) (some m) with
-                | none => exact .left o x
-                | some z => exact Mix.setPath tail i ho hx hm hs
-            all_goals exact .right o x
-          all_goals exact .right o x
+theorem overlayPlace_mix (projected : Bool) (o x : Owned) (ty : σ.Ty) (c : ChangedPlace) :
+    Mix o x (overlayPlace σ projected o x ty c) :=
+  foldl_mix (fun w q => takeFrom_mix w x q) _ _ (foldl_mix (fun w q => roomFrom_mix w x q) _ _ (.left o x))
 
 variable (idx : String → Option Int)
 
@@ -1294,7 +1187,7 @@ theorem headerOverlayObserved : HeaderOverlayObserved := by
   induction pats generalizing o with
   | nil => exact h
   | cons pat pats ih =>
-    have hm := overlayAt_mix (σ := σ) (word := pat.word) pat.path d.mode.isSome o x ty
+    have hm := overlayPlace_mix (σ := σ) d.mode.isSome o x ty pat
     rw [List.foldl_cons]
     refine ih _ (fun he => ⟨(hp he).1, ?_⟩) ?_
     · rcases hm.header with hh | hh

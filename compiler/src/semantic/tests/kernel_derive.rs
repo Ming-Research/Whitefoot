@@ -9,10 +9,12 @@
 //! the relations the new formation formed, and the test asks the state.
 
 mod adversarial;
+mod held_values;
 mod invariants;
 mod joined_values;
 mod left_out;
 mod listed_reads;
+mod measure_joins;
 mod probes;
 mod random_joins;
 mod read_arms;
@@ -23,6 +25,7 @@ mod reads;
 pub(crate) mod redundancy;
 mod stopped_joins;
 mod truths;
+mod window_measures;
 
 use std::collections::BTreeMap;
 
@@ -36,8 +39,8 @@ use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as
 use crate::semantic::kernel::relation::{Atom, CompareOp, Formed, Linear, Read, Relation, Sum, Written, compare};
 use crate::semantic::kernel::state::facts::{Fact, Selected};
 use crate::semantic::kernel::state::recording::{KeptForm, Recording};
-use crate::semantic::kernel::state::values::{Node, ValueId};
-use crate::semantic::kernel::state::{Point, State};
+use crate::semantic::kernel::state::values::{Node, Step, ValueId};
+use crate::semantic::kernel::state::{Point, State, Trial};
 use crate::semantic::model::CheckedType;
 
 use super::with_semantics;
@@ -693,6 +696,351 @@ fn a_join_leaves_out_an_input_only_where_the_basis_finds_it_contradictory() {
         checked_join = true;
     });
     assert!(checked_join);
+}
+
+/// [STATE-4] a payload's integer is a part only where the remaining inputs
+/// pass different values of it: each input bounds the payload it passes, so
+/// the join of both records the payload's bound, and with one input left out
+/// by the basis the one that remains passes one value and none is recorded.
+#[test]
+fn a_payload_one_remaining_input_passes_is_no_part() {
+    let items = "enum Slot {\n  Found(index: u64);\n  Absent();\n}\n\nfn choose(flag: Bool, first: Slot, second: Slot) -> r: Slot pure {\n  let selected = if flag {\n    give first;\n  } else {\n    give second;\n  }\n  return selected;\n}\n";
+    let (kept, _) = checked(items, "choose");
+    let mut state = kept.state().expect("the state forms");
+    let join = the_join(&kept.form, &state);
+    let passed = state
+        .parameter_values(join)
+        .expect("the values")
+        .into_iter()
+        .find_map(|value| match state.node(value) {
+            Node::Select { arms, .. } => Some(arms.clone()),
+            _ => None,
+        })
+        .expect("a joined value");
+    let mut inputs = Vec::new();
+    let mut payloads = Vec::new();
+    for value in passed {
+        let payload = state
+            .sub(value, vec![Step::Payload { variant: 0, field: 0 }])
+            .expect("the payload");
+        payloads.push(payload);
+        inputs.push(vec![Fact::When {
+            guard: Box::new(Fact::Selection {
+                value,
+                selected: Selected::Tag(0),
+            }),
+            fact: Box::new(Fact::Relation(at_most(&Sum::term(payload), &constant(7)))),
+        }]);
+    }
+    let recorded = |state: &mut State<'_>, inputs: &[Vec<Fact>]| {
+        let facts = self::joined(state, join, inputs).facts;
+        facts.iter().filter(|fact| matches!(fact, Fact::When { .. })).count()
+    };
+    assert_eq!(recorded(&mut state, &inputs), 1);
+    inputs[0].push(Fact::Relation(at_most(&Sum::term(payloads[1]), &constant(3))));
+    inputs[0].push(Fact::Relation(at_most(&constant(5), &Sum::term(payloads[1]))));
+    assert_eq!(recorded(&mut state, &inputs), 0);
+}
+
+/// [STATE-4] an integer below a subscript of a joined value is no part: both
+/// inputs bound an element and a field of the value they pass alike, and the
+/// join records the field's bound alone.
+#[test]
+fn an_element_of_a_joined_value_is_no_part() {
+    let items = "struct Digits {\n  values: Array<u64, 4>;\n  count: u64;\n}\n\nfn choose(flag: Bool, first: Digits, second: Digits) -> r: Digits pure {\n  let selected = if flag {\n    give first;\n  } else {\n    give second;\n  }\n  return selected;\n}\n";
+    let (kept, _) = checked(items, "choose");
+    let mut state = kept.state().expect("the state forms");
+    let join = the_join(&kept.form, &state);
+    let at = state.subscript_constant(1).expect("the index");
+    let (joined, passed) = state
+        .parameter_values(join)
+        .expect("the values")
+        .into_iter()
+        .find_map(|value| match state.node(value) {
+            Node::Select { arms, .. } => Some((value, arms.clone())),
+            _ => None,
+        })
+        .expect("a joined value");
+    let mut inputs = Vec::new();
+    for value in passed {
+        let element = state.sub(value, vec![Step::Field(0), Step::Index(at)]).expect("the element");
+        let count = state.sub(value, vec![Step::Field(1)]).expect("the count");
+        inputs.push(vec![
+            Fact::Relation(at_most(&Sum::term(element), &constant(7))),
+            Fact::Relation(at_most(&Sum::term(count), &constant(7))),
+        ]);
+    }
+    let count = state.sub(joined, vec![Step::Field(1)]).expect("the joined count");
+    let bounded = self::joined(&mut state, join, &inputs)
+        .facts
+        .iter()
+        .filter_map(|fact| match fact {
+            Fact::Bound { relation } => Some(values_of(relation)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(bounded, [vec![count]]);
+}
+
+/// [STATE-4] the second join's `width` has a bound, whose inputs are the value
+/// from before the first join, which leaves the field alone, and 4. The third
+/// join bounds the part by it: here no other fact speaks of the values the
+/// second join chose from.
+#[test]
+fn a_part_an_earlier_join_leaves_alone_is_found_below_the_next() {
+    let items = "struct Size {\n  width: u64;\n  other: u64;\n}\n\nfn choose(left: Bool, right: Bool, flag: Bool, given: Size, seed: u64) -> r: Size pure {\n  let size = given;\n  if left {\n    set size.other = seed;\n  }\n  if right {\n    set size.width = 4_u64;\n  }\n  let selected = if flag {\n    give size;\n  } else {\n    give Size(width: 7_u64, other: seed);\n  }\n  return selected;\n}\n";
+    let (kept, _) = checked(items, "choose");
+    let mut state = kept.state().expect("the state forms");
+    let mut found = None;
+    for join in (0..kept.form.blocks.len()).map(block_id) {
+        if state.arm_sources(join).len() < 2 {
+            continue;
+        }
+        for value in state.parameter_values(join).expect("the values") {
+            if let Node::Select { arms, .. } = state.node(value)
+                && let Some(built) = arms.iter().position(|arm| matches!(state.node(*arm), Node::Construct { .. }))
+            {
+                found = Some((join, value, built, arms.clone()));
+            }
+        }
+    }
+    let (join, joined, built, passed) = found.expect("a join that passes a constructed value");
+    let mut inputs = vec![Vec::new(); passed.len()];
+    let earlier = state.sub(passed[1 - built], vec![Step::Field(0)]).expect("the earlier part");
+    let Node::Select { arms, .. } = state.node(earlier) else {
+        panic!("the second join gives the part a value of its own");
+    };
+    assert!(arms.iter().any(|arm| matches!(state.node(*arm), Node::Entry { .. })), "{arms:?}");
+    inputs[1 - built].push(Fact::Relation(at_most(&Sum::term(earlier), &constant(9))));
+    let width = state.sub(joined, vec![Step::Field(0)]).expect("the joined part");
+    let bounded = self::joined(&mut state, join, &inputs)
+        .facts
+        .iter()
+        .filter_map(|fact| match fact {
+            Fact::Bound { relation } => Some(values_of(relation)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(bounded, [vec![width]]);
+}
+
+/// The parts of values the joins of `nested` resolve, whose body is `body` with
+/// a value of a type of `depth` struct declarations, each with two fields of
+/// the one before.
+fn parts_a_nested_struct_s_joins_resolve(depth: usize, body: &str) -> usize {
+    use std::fmt::Write as _;
+
+    let name = |level: usize| format!("Level{}", char::from(b'a' + u8::try_from(level).expect("a letter")));
+    let mut items = format!("struct {} {{\n  left: u64;\n  right: u64;\n}}\n\n", name(0));
+    for level in 1..depth {
+        let below = name(level - 1);
+        let _ = write!(items, "struct {} {{\n  left: {below};\n  right: {below};\n}}\n\n", name(level));
+    }
+    let top = name(depth - 1);
+    let _ = write!(
+        items,
+        "fn nested(flag: Bool, other: Bool, first: {top}, second: {top}) -> r: {top} pure {{\n{body}}}\n"
+    );
+    let (kept, _) = checked(&items, "nested");
+    let mut state = kept.state().expect("the state forms");
+    let mut resolved = 0;
+    for join in (0..kept.form.blocks.len()).map(block_id) {
+        let sources = state.arm_sources(join);
+        if sources.len() < 2 {
+            continue;
+        }
+        let mut inputs = Vec::new();
+        for source in sources {
+            let end = state.end(source);
+            inputs.push(state.facts(end).expect("the input's facts"));
+        }
+        let before = state.parts_resolved();
+        self::joined(&mut state, join, &inputs);
+        resolved += state.parts_resolved() - before;
+    }
+    resolved
+}
+
+fn grows_with_its_declarations(body: &str) {
+    let work = [5, 10].map(|depth| parts_a_nested_struct_s_joins_resolve(depth, body));
+    assert!(work[1] <= 5 * work[0].max(1), "parts resolved at 5 and 10 declarations: {work:?}");
+}
+
+/// [STATE-4, decision `checking-work-never-grows-exponentially`] a struct type
+/// of `n` declarations, each with two fields of the one before, has `2^n`
+/// integers, of which no fact here speaks: the parts a join of such a value
+/// resolves grow with the declarations, at most five-fold when they double,
+/// and not with the integers. Here one input was read back through a
+/// reference.
+#[test]
+fn a_nested_struct_read_back_at_a_join_grows_with_its_declarations() {
+    grows_with_its_declarations(
+        "  let a = first;\n  let b = first;\n  let q = &a;\n  if other {\n    set q = &b;\n  }\n  let kept = if flag {\n    set q^ = second;\n    let back = q^;\n    give back;\n  } else {\n    give first;\n  }\n  return kept;\n",
+    );
+}
+
+/// [STATE-4, STATE-5, decision `checking-work-never-grows-exponentially`] as
+/// above, where one input passes a loop header's value.
+#[test]
+fn a_nested_struct_a_loop_replaces_grows_with_its_declarations() {
+    grows_with_its_declarations(
+        "  let kept = first;\n  for (i in 0_u64..4_u64) {\n    if flag {\n      set kept = second;\n    }\n  }\n  return kept;\n",
+    );
+}
+
+/// [STATE-4, decision `checking-work-never-grows-exponentially`] each struct
+/// built here holds the one before twice, so the `2^n` integers of the value
+/// each input passes are one constant, and those of the joined value one
+/// joined value, which is resolved once. Five-fold for a doubling is three-fold
+/// from 3 declarations to 5, where the paths grow more than four-fold; 10 would
+/// take the active checker minutes.
+#[test]
+fn a_nested_struct_that_shares_its_fields_grows_with_its_declarations() {
+    let work = [3, 5].map(|depth| {
+        let mut body = String::new();
+        for (name, value) in [("s", 7), ("t", 9)] {
+            body.push_str(&format!("  let {name}0 = Levela(left: {value}_u64, right: {value}_u64);\n"));
+            for level in 1..depth {
+                let below = level - 1;
+                let letter = char::from(b'a' + u8::try_from(level).expect("a letter"));
+                body.push_str(&format!("  let {name}{level} = Level{letter}(left: {name}{below}, right: {name}{below});\n"));
+            }
+        }
+        let top = depth - 1;
+        body.push_str(&format!(
+            "  let kept = if flag {{\n    give s{top};\n  }} else {{\n    give t{top};\n  }}\n  return kept;\n"
+        ));
+        parts_a_nested_struct_s_joins_resolve(depth, &body)
+    });
+    assert!(work[1] <= 3 * work[0].max(1), "parts resolved at 3 and 5 declarations: {work:?}");
+}
+
+/// `n` struct declarations, each with two fields of the one before, and `n`
+/// inputs joined one after another whose integers are all 1 or 2: input `k`
+/// chooses between them by the field entered at level `k` alone, so all but two
+/// of the `2^n` integers differ from each other in what the inputs pass.
+fn mixed_constants(depth: usize) -> String {
+    use std::fmt::Write as _;
+    let ty = |level: usize| format!("Level{}", char::from(b'a' + u8::try_from(level).expect("a letter")));
+    let mut items = format!("struct {} {{\n  left: u64;\n  right: u64;\n}}\n\n", ty(0));
+    for level in 1..depth {
+        let below = ty(level - 1);
+        let _ = writeln!(items, "struct {} {{\n  left: {below};\n  right: {below};\n}}\n", ty(level));
+    }
+    let top = depth - 1;
+    let flags = (1..depth).map(|input| format!("flag{input}: Bool")).collect::<Vec<_>>().join(", ");
+    let _ = writeln!(items, "fn nested({flags}) -> r: {} pure {{", ty(top));
+    for (name, value) in [("one", 1), ("two", 2)] {
+        let _ = writeln!(items, "  let {name}0 = {}(left: {value}_u64, right: {value}_u64);", ty(0));
+        for level in 1..depth.saturating_sub(1) {
+            let below = level - 1;
+            let _ = writeln!(items, "  let {name}{level} = {}(left: {name}{below}, right: {name}{below});", ty(level));
+        }
+    }
+    for input in 0..depth {
+        let (left, right) = match input {
+            0 => ("1_u64".to_owned(), "2_u64".to_owned()),
+            _ => (format!("one{}", input - 1), format!("two{}", input - 1)),
+        };
+        let _ = writeln!(items, "  let split{input}at{input} = {}(left: {left}, right: {right});", ty(input));
+        for level in input + 1..depth {
+            let below = level - 1;
+            let _ = writeln!(
+                items,
+                "  let split{input}at{level} = {}(left: split{input}at{below}, right: split{input}at{below});",
+                ty(level)
+            );
+        }
+    }
+    let _ = writeln!(items, "  let kept0 = split0at{top};");
+    for input in 1..depth {
+        let _ = writeln!(
+            items,
+            "  let kept{input} = if flag{input} {{\n    give split{input}at{top};\n  }} else {{\n    give kept{};\n  }}",
+            input - 1
+        );
+    }
+    let _ = writeln!(items, "  return kept{top};\n}}");
+    items
+}
+
+/// [STATE-4, decision `checking-work-never-grows-exponentially`] a join bounds
+/// no more parts of a value than the ceiling, here 8, however many its type has:
+/// at 3 declarations 6 parts have a bound above and one below, and at 4, where
+/// 14 would, only those among the first 8 do.
+#[test]
+fn a_join_bounds_no_more_parts_than_the_ceiling() {
+    let bounds = [3, 4].map(|depth| {
+        let (kept, _) = checked(&mixed_constants(depth), "nested");
+        let mut state = kept.state().expect("the state forms").bounding(8);
+        let mut last = 0;
+        for join in (0..kept.form.blocks.len()).map(block_id) {
+            let sources = state.arm_sources(join);
+            if sources.len() < 2 {
+                continue;
+            }
+            let mut inputs = Vec::new();
+            for source in sources {
+                let end = state.end(source);
+                inputs.push(state.facts(end).expect("the input's facts"));
+            }
+            last = self::joined(&mut state, join, &inputs).facts.len();
+        }
+        last
+    });
+    assert_eq!(bounds[0], 12, "each of the 6 differing parts of 8 is bounded on both sides");
+    assert!(bounds[1] <= 16, "bounds at the last join of 4 declarations: {}", bounds[1]);
+    assert!(bounds[1] > 0, "the parts within the ceiling are bounded");
+}
+
+/// [STATE-4, DER-2] a value read through a reference that may name more places
+/// than a problem holds atoms has its parts too, and they exist at a fork after
+/// the read: the join of two such values bounds both fields by the constant
+/// each input states, and one of them by the field read before the fork.
+#[test]
+fn a_value_read_over_the_ceiling_has_parts_and_exists_at_the_fork() {
+    let items = "struct Size {\n  width: u64;\n  height: u64;\n}\n\nfn choose(left: Bool, flag: Bool, x: Size, y: Size, z: Size, w: Size) -> r: Size pure {\n  let a = x;\n  let b = y;\n  let c = z;\n  let d = w;\n  let p = &a;\n  let q = &c;\n  if left {\n    set p = &b;\n    set q = &d;\n  }\n  let first = p^;\n  let second = q^;\n  let selected = if flag {\n    give first;\n  } else {\n    give second;\n  }\n  return selected;\n}\n";
+    let (kept, _) = checked(items, "choose");
+    let mut state = kept.state().expect("the state forms").tried(1, Trial::default());
+    let mut found = None;
+    for join in (0..kept.form.blocks.len()).map(block_id) {
+        if state.arm_sources(join).len() < 2 {
+            continue;
+        }
+        for value in state.parameter_values(join).expect("the values") {
+            if let Node::Select { arms, .. } = state.node(value)
+                && arms.iter().all(|arm| matches!(state.node(*arm), Node::OverCeiling(_)))
+            {
+                found = Some((join, value, arms.clone()));
+            }
+        }
+    }
+    let (join, joined, passed) = found.expect("a join of two values over the ceiling");
+    let mut field = |value: ValueId, field: u32| state.sub(value, vec![Step::Field(field)]).expect("the field");
+    let limit = field(passed[0], 1);
+    let parts = [field(joined, 0), field(joined, 1)];
+    let mut inputs = Vec::new();
+    for value in passed {
+        let (width, height) = (field(value, 0), field(value, 1));
+        inputs.push(vec![
+            Fact::Relation(at_most(&Sum::term(width), &constant(7))),
+            Fact::Relation(at_most(&Sum::term(height), &constant(7))),
+            Fact::Relation(at_most(&Sum::term(width), &Sum::term(limit))),
+        ]);
+    }
+    let bounded = self::joined(&mut state, join, &inputs)
+        .facts
+        .iter()
+        .filter_map(|fact| match fact {
+            Fact::Bound { relation } => Some(values_of(relation)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    for part in parts {
+        assert!(bounded.contains(&vec![part]), "{part:?} has a bound: {bounded:?}");
+    }
+    let related = |values: &Vec<ValueId>| values.len() == 2 && values.contains(&parts[0]) && values.contains(&limit);
+    assert!(bounded.iter().any(related), "the first field is below the one read before the fork: {bounded:?}");
 }
 
 /// [STATE-4] an arm form is taken from each comparison an input states that

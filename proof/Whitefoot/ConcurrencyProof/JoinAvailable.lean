@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.FrameStep
+import Whitefoot.ConcurrencyProof.StrandSteps
 import Whitefoot.ConcurrencyProof.JoinWrites
 import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
 import Whitefoot.ConcurrencyProof.MemberObjectPlaces
@@ -415,26 +416,33 @@ private theorem replaced {t : Strand P} (h : (m.setStrand t).strand? t.id = some
     subst st
     exact (ne (beq_iff_eq.mpr id)).elim
 
-private theorem launchStep (launch : b.Occurs c env m) :
+/-- What the step at a taken launch does to the machine its row leaves:
+the origin's next site is counted, the members start, and the starter waits
+for them. -/
+theorem launchStep (launch : b.Occurs c env m) :
     ∃ base : Machine P, base.store = b.store ∧ base.members = b.before.members ∧
       (base.counts b.frame.origin).started = (b.before.counts b.frame.origin).started ∧
       base.strands = b.before.strands ∧
+      (base.counts b.frame.origin).sites = (b.before.counts b.frame.origin).sites + 1 ∧
       let pair := startMembers base b.starter.id b.frame.origin
         (b.before.counts b.frame.origin).sites b.cells b.starter.reach 0 b.entries
       let waiting := { b.starter with
         steps := b.starter.steps + 1, mode := .joining pair.2 b.cells b.next }
       b.start.store = pair.1.store ∧ b.start.members = pair.1.members ∧
-        b.start.strands = (pair.1.setStrand waiting).strands := by
+        b.start.strands = (pair.1.setStrand waiting).strands ∧
+        b.start.origins = pair.1.origins := by
   obtain ⟨_, current, run, pending, ⟨fs, stack⟩, ⟨evs, row⟩, choice, step, _⟩ := launch
   let o := b.frame.origin
   let cs := b.before.counts o
   let a := b.before.afterRow b.starter.id b.store evs
   let base := a.setCounts o { cs with sites := cs.sites + 1 }
-  refine ⟨base, Machine.afterRow_store .., ?_, ?_, ?_, ?_⟩
+  refine ⟨base, Machine.afterRow_store .., ?_, ?_, ?_, ?_, ?_⟩
   · simp only [base, a, Machine.setCounts, Machine.afterRow, claimsMembers, emitMembers]
   · dsimp only [base, o]
     rw [setCountsAt]
   · exact Machine.afterRow_strands ..
+  · dsimp only [base, o]
+    rw [setCountsAt]
   · unfold stepBy stepStrand at step
     cases ended : b.before.ended with
     | some _ => simp [ended] at step
@@ -456,7 +464,7 @@ private theorem launchStep (launch : b.Occurs c env m) :
       split at step
       · have eq := Option.some.inj step
         rw [← eq]
-        refine ⟨rfl, rfl, ?_⟩
+        refine ⟨rfl, rfl, ?_, rfl⟩
         simp only [stack, pending, done]
         rfl
       · contradiction
@@ -465,7 +473,7 @@ private theorem installedAt (wait : MemberWaiting c env m y k st b ids n) :
     st.id = y ∧ st.frames = b.starter.frames ∧ st.reach = b.starter.reach ∧
     Installed { b.before with store := b.store } b.start b.frame.origin
       (b.before.counts b.frame.origin).sites 0 b.entries.length ids := by
-  obtain ⟨base, store, members, count, _, data⟩ := launchStep wait.launch
+  obtain ⟨base, store, members, count, _, _, data⟩ := launchStep wait.launch
   obtain ⟨_, paused⟩ := wait.paused
   let pair := startMembers base b.starter.id b.frame.origin
     (b.before.counts b.frame.origin).sites b.cells b.starter.reach 0 b.entries
@@ -473,7 +481,7 @@ private theorem installedAt (wait : MemberWaiting c env m y k st b ids n) :
   have updated : (pair.1.setStrand t).strand? t.id = some st := by
     have fromStart : b.start.strand? b.starter.id = some st := paused.id.symm ▸ wait.same
     unfold Machine.strand? at fromStart
-    rw [data.2.2] at fromStart
+    rw [data.2.2.1] at fromStart
     exact fromStart
   have eq := replaced updated
   have mode := wait.waiting
@@ -502,7 +510,7 @@ private theorem installedAt (wait : MemberWaiting c env m y k st b ids n) :
 whether it is a member and where its result goes. -/
 theorem waitingRecord (wait : MemberWaiting c env m y k st b ids n) :
     st.member = b.starter.member ∧ st.resultTo = b.starter.resultTo := by
-  obtain ⟨base, _, _, _, _, data⟩ := launchStep wait.launch
+  obtain ⟨base, _, _, _, _, _, data⟩ := launchStep wait.launch
   obtain ⟨_, paused⟩ := wait.paused
   let pair := startMembers base b.starter.id b.frame.origin
     (b.before.counts b.frame.origin).sites b.cells b.starter.reach 0 b.entries
@@ -510,36 +518,34 @@ theorem waitingRecord (wait : MemberWaiting c env m y k st b ids n) :
   have updated : (pair.1.setStrand t).strand? t.id = some st := by
     have fromStart : b.start.strand? b.starter.id = some st := paused.id.symm ▸ wait.same
     unfold Machine.strand? at fromStart
-    rw [data.2.2] at fromStart
+    rw [data.2.2.1] at fromStart
     exact fromStart
   have eq := replaced updated
   rw [eq]
   exact ⟨rfl, rfl⟩
 
+/-- A key new at a launch is that of a direct child of the launch. -/
+theorem startsOf (launch : b.Occurs c env m) {z : StrandId} {l : MemberKey}
+    (born : (z, l) ∈ b.start.members) (fresh : (z, l) ∉ b.before.members) : b.Starts z l := by
+  obtain ⟨base, _, members, count, _, _, data⟩ := launchStep launch
+  have batch : Installed base _ b.frame.origin (b.before.counts b.frame.origin).sites 0
+      b.entries.length _ := installed base b.starter.id b.frame.origin
+    (b.before.counts b.frame.origin).sites b.cells b.starter.reach 0 b.entries
+  have added := born
+  rw [data.2.1] at added
+  obtain ⟨org, site, taken, j, hj, index, child⟩ := batch.keys z l added (by rw [members]; exact fresh)
+  refine ⟨org, ?_, taken, ?_, ?_, fresh, born⟩
+  · rw [org, site]
+  · omega
+  · rw [org, index, Nat.zero_add, ← count]
+    exact child
+
 /-- A key new at the launch of the site a waiting starter waits at is a
 direct child of that launch. -/
 theorem startsAt (wait : MemberWaiting c env m y k st b ids n)
     {z : StrandId} {l : MemberKey} (born : (z, l) ∈ b.start.members)
-    (fresh : (z, l) ∉ b.before.members) : b.Starts z l := by
-  obtain ⟨_, _, _, installed⟩ := installedAt wait
-  obtain ⟨org, site, taken, j, hj, index, child⟩ := installed.keys z l born fresh
-  refine ⟨org, ?_, taken, ?_, ?_, fresh, born⟩
-  · rw [org, site]
-  · omega
-  · rw [org, index, Nat.zero_add]
-    exact child
-
-/-- The checked execution of the launch row must actually finish on
-the same control. In particular the listed cells have program names. -/
-private theorem cellNames (facts : MemberFacts c env J V den T m)
-    (launch : b.Occurs c env m) (cl : Cell) (hc : cl ∈ b.cells) :
-    cl.cell.outsideCopies = true := by
-  obtain ⟨pre, current, run, pending, ⟨fs, stack⟩, ⟨evs, row⟩, _, step, rest⟩ := launch
-  have ok := facts.names b.before b.starter.id ⟨pre, b.start, step, rest⟩
-    _ _ _ _ _ _ current run pending stack row
-  have names := own_execRow_finishes _ (JoinWrites.checkedControl _) ok
-  exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp names).1 _
-    (List.mem_append.mpr (.inl (List.mem_map.mpr ⟨cl, hc, rfl⟩)))
+    (fresh : (z, l) ∉ b.before.members) : b.Starts z l :=
+  startsOf wait.launch born fresh
 
 /-- A step of this child which changes a pre-existing target must
 have written above it. Its trace entry supplies a permission cover. -/
@@ -560,8 +566,8 @@ private theorem changeOfAccess (facts : MemberFacts c env J V den T m)
     Change V den m b ids (b.starter.reached cl.cell) origin := by
   obtain ⟨child, key, _, born, newKey, _⟩ := wait.children z hz
   have cov := facts.faithful.covered i e a z key seen access program (members _ born)
-    (atOrigin.symm ▸ under)
-  have names := cellNames facts wait.launch
+    (startsAt wait born newKey).2.2.1 (atOrigin.symm ▸ under)
+  have names := Ordinary.originalCell facts.faithful.names wait.launch
   have no : (b.starter.reached cl.cell).covers a.place ≠ true := by
     rw [hit]
     exact belowTarget outer (names cl hc) name (maps cl hc) fresh
@@ -895,86 +901,6 @@ private theorem fromStart (launch : b.Occurs c env m) :
     Reaches c env (Machine.start c) b.start :=
   Lineage.append launch.1 (.step _ _ _ (.strand b.starter.id) launch.2.2.2.2.2.2.2.1 (.refl _))
 
-/-- A step of another source leaves a strand's record. -/
-private theorem otherKeeps {u v : Machine P} {src : StepSource} {x : StrandId} {t : Strand P}
-    (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
-    (get : u.strand? x = some t) (other : x ≠ src.concerns) : v.strand? x = some t := by
-  have rel := FrameStep.stepAt_rel (FrameStep.inv_reaches reach (FrameStep.inv_start c)) step
-  have keep : v.strand? x = u.strand? x := by
-    apply Classical.byContradiction
-    intro ne
-    have gone := (rel.strands x other ne).1
-    rw [get] at gone
-    cases gone
-  exact keep.trans get
-
-/-- The commit of a step keeps the record a step set. -/
-private theorem setLookup (M : Machine P) {R x : Strand P} {s : StrandId} (e : List Effect)
-    (hid : R.id = s) (kept : M.strand? s = some x) :
-    (commit (M.setStrand R) e).strand? s = some R :=
-  FrameStep.strand?_setStrand_self M hid kept
-
-/-- The host's production changes only the mode of the strand it concerns. -/
-private theorem hostSteps {u v : Machine P} {s : StrandId} {t : Strand P}
-    (step : stepAt c env u (.host s) = some v) (get : u.strand? s = some t) :
-    ∃ t', v.strand? s = some t' ∧ t.steps ≤ t'.steps := by
-  simp only [stepAt] at step
-  split at step <;> try contradiction
-  unfold produceStep at step
-  split at step <;> try contradiction
-  rename_i x hx
-  have e : x = t := Option.some.inj (hx.symm.trans get)
-  subst e
-  split at step <;> try contradiction
-  split at step <;> try contradiction
-  dsimp only at step
-  split at step <;> try contradiction
-  rename_i w' made
-  unfold produce at made
-  generalize hpairs : writePairs _ _ _ _ = result at made
-  cases result with
-  | error => contradiction
-  | ok w =>
-    change (Except.ok (w.markHost u.trace.size) : Except String (Machine P)) = .ok w' at made
-    cases made
-    cases step
-    have kept : (w.markHost u.trace.size).strand? s = some x := by
-      change w.strands.find? (·.id == s) = some x
-      rw [writePairs_strands hpairs, Machine.emit_strands]
-      exact hx
-    have hid : x.id = s := strand?_id hx
-    exact ⟨_, setLookup _ _ hid kept, Nat.le_refl _⟩
-
-/-- No step lowers the count of steps of a strand that exists. -/
-private theorem stepCount {u v : Machine P} {src : StepSource} {x : StrandId} {t : Strand P}
-    (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some v)
-    (get : u.strand? x = some t) : ∃ t', v.strand? x = some t' ∧ t.steps ≤ t'.steps := by
-  cases src with
-  | terminate =>
-    obtain ⟨_, _, _, strands, _⟩ := stepAt_terminate step
-    refine ⟨t, ?_, Nat.le_refl _⟩
-    change v.strands.find? (·.id == x) = some t
-    rw [strands]
-    exact get
-  | strand s =>
-    by_cases same : x = s
-    · subst same
-      have kept := (OwnStep.keptWalk c env x).step
-        ⟨FrameStep.Rel.refl (FrameStep.inv_reaches reach (FrameStep.inv_start c)),
-          strandIds_nodup reach, fun w hw => ⟨w, hw, .inl rfl⟩⟩ (show stepBy c env u x = some v from step)
-      obtain ⟨t', found, grows⟩ := kept.own t get
-      refine ⟨t', found, ?_⟩
-      rcases grows with rfl | adv
-      · exact Nat.le_refl _
-      · rw [adv.1]
-        exact Nat.le_succ _
-    · exact ⟨t, otherKeeps reach step get same, Nat.le_refl _⟩
-  | host s =>
-    by_cases same : x = s
-    · subst same
-      exact hostSteps step get
-    · exact ⟨t, otherKeeps reach step get same, Nat.le_refl _⟩
-
 private theorem stepsAlong {u w : Machine P} {x : StrandId} {count : Nat}
     (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u w)
     (get : ∃ t : Strand P, u.strand? x = some t ∧ count ≤ t.steps) :
@@ -983,7 +909,7 @@ private theorem stepsAlong {u w : Machine P} {x : StrandId} {count : Nat}
   | refl => exact get
   | step a d e src hstep tail ih =>
     obtain ⟨t, ht, le⟩ := get
-    obtain ⟨t₁, h₁, le₁⟩ := stepCount reach hstep ht
+    obtain ⟨t₁, h₁, le₁⟩ := StrandSteps.stepCount reach hstep ht
     exact ih (Lineage.append reach (.step _ _ _ src hstep (.refl _))) ⟨t₁, h₁, Nat.le_trans le le₁⟩
 
 /-- A step from the starter's record at the join would raise its count of
@@ -1013,7 +939,7 @@ private theorem stillStep (ready : JoinReady c env m y k st b ids n) {u v : Mach
         cases last
         rw [adv.1] at le
         omega
-    · exact otherKeeps reach step get same
+    · exact StrandSteps.otherKeeps reach step get same
   | host s =>
     by_cases same : y = s
     · subst same
@@ -1022,7 +948,7 @@ private theorem stillStep (ready : JoinReady c env m y k st b ids n) {u v : Mach
       unfold produceStep at step
       rw [get] at step
       simp [ready.wait.waiting] at step
-    · exact otherKeeps reach step get same
+    · exact StrandSteps.otherKeeps reach step get same
 
 private theorem starterStill (ready : JoinReady c env m y k st b ids n) {u w : Machine P}
     (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u w)
@@ -1304,7 +1230,7 @@ private theorem initialRecord (wait : MemberWaiting c env m y k st b ids n)
     {z : StrandId} (hz : z ∈ ids) {x : Strand P} (hx : x ∈ b.start.strands)
     (below : z <+: x.id) :
     JoinWrites.Blank x ∧ x.reach.holding = b.starter.reach.holding := by
-  obtain ⟨base, _, _, _, old, data⟩ := launchStep wait.launch
+  obtain ⟨base, _, _, _, old, _, data⟩ := launchStep wait.launch
   obtain ⟨j, _, eq⟩ := (installedAt wait).2.2.2.allocated z hz
   change z = b.frame.origin ++ [(b.before.counts b.frame.origin).started + j] at eq
   have fresh : ∀ t ∈ b.before.strands, ¬ z <+: t.id := by
@@ -1312,12 +1238,13 @@ private theorem initialRecord (wait : MemberWaiting c env m y k st b ids n)
     rw [eq] at pre
     have used := (FrameStep.inv_reaches wait.launch.1 (FrameStep.inv_start c)).ids t ht _ _ pre
     omega
-  rw [data.2.2] at hx
+  rw [data.2.2.1] at hx
   rcases JoinWrites.setMem hx with rfl | prior
   · exact (fresh b.starter (List.mem_of_find?_eq_some wait.launch.2.1) below).elim
   · have added := (JoinWrites.startLog (W := fun _ => True) base b.starter.id b.frame.origin
       (b.before.counts b.frame.origin).sites b.cells b.starter.reach 0 b.entries).2 x prior
-    exact added.resolve_left (fun h => fresh x (old ▸ h) below)
+    obtain ⟨blank, holding, _⟩ := added.resolve_left (fun h => fresh x (old ▸ h) below)
+    exact ⟨blank, holding⟩
 
 /-- An object the statement around the site holds keeps the handle of
 that statement. -/
@@ -1360,11 +1287,11 @@ private theorem zeroApart (facts : MemberFacts c env J V den T m)
 private theorem branchStep (facts : MemberFacts c env J V den T m)
     (ready : JoinReady c env m y k st b ids n) {u v : Machine P} {src : StepSource}
     (path : Reaches c env b.start u) (step : stepAt c env u src = some v)
-    (rest : Reaches c env v m) (goods : JoinWrites.Goods b ids u)
+    (rest : Reaches c env v m) (goods : JoinWrites.Goods (JoinWrites.Released b) ids u)
     {z : StrandId} (hz : z ∈ ids) (below : z <+: src.concerns)
     {t : Strand P} (get : u.strand? src.concerns = some t) :
-    JoinWrites.Log (JoinWrites.Fits b z t.reach) u.trace v.trace ∧
-      ∀ x ∈ v.strands, x ∈ u.strands ∨ JoinWrites.Good b z x := by
+    JoinWrites.Log (JoinWrites.Fits (JoinWrites.Released b) z t.reach) u.trace v.trace ∧
+      ∀ x ∈ v.strands, x ∈ u.strands ∨ JoinWrites.Good (JoinWrites.Released b) z x := by
   have tail := Reaches.step _ _ _ src step rest
   have here := starterAt ready path tail
   have before := Lineage.append (fromStart ready.wait.launch) path
@@ -1396,44 +1323,36 @@ private theorem branchStep (facts : MemberFacts c env J V den T m)
       · simp [join] at step
   have turn : Lineage.Turn c env m u v t :=
     ⟨state, before, .inl takes, rest, Lineage.lookupSelf get, active, clear⟩
-  obtain ⟨_, key, _, born, fresh, _⟩ := ready.wait.children z hz
-  have taken : Lineage.Taken u z key := ⟨membersKept (fromStart ready.wait.launch) path _ born,
-    (startsAt ready.wait born fresh).2.2.1⟩
-  have member : t.member = true := by
-    cases h : t.member with
-    | true => rfl
-    | false =>
-      obtain ⟨child, found, _⟩ := state.taken _ _ taken
-      obtain ⟨x, hx, ctx⟩ := state.contexts t turn.get h z ⟨child, found⟩ underZ
-      rw [state.member hx taken] at ctx
-      cases ctx
+  have member : t.member = true := good.member
   have ok := turn.ok
   have resources := (facts.resources u turn.path _ mem member).2
   obtain ⟨_, _, raw⟩ := stepBy_next takes
   refine JoinWrites.stepMoves turn.get (Lineage.openOfReaches tail ready.live) active
     (stepStrand_next_shape raw).2.2 ?_ takes
-  refine ⟨good, member, ok.empty member, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨good, ?_, ?_, ?_, ?_⟩
   · intro f hf
     have frame := ok.stack.frame f hf
     exact ⟨Lineage.chain underZ frame.owner.under, frame.origin⟩
   · intro f fs store events ctl mode pending frames row
-    refine ⟨facts.names u t.id (turn.taken mode) _ _ _ _ _ _ turn.get mode pending frames row, ?_⟩
+    refine ⟨facts.faithful.names u t.id (turn.taken mode) _ _ _ _ _ _ turn.get mode pending frames row, ?_⟩
     cases wait : ctl.waits with
     | false => rfl
     | true =>
       have ctx := turn.contextOfWait facts.faithful.sites facts.permitted mode pending frames row wait
       rw [member] at ctx
       cases ctx
-  · intro o r ps hp
+  · intro o r ps ob hp look
     rw [hp] at resources
-    obtain ⟨none, ob, _, found, live, zero, _⟩ := resources
-    exact ⟨none, ob, found, live, zero⟩
-  · exact fun _ _ => zeroApart facts ready state here turn.path
-  · intro js cells next mode i hi x found
+    obtain ⟨_, ob', _, found, live, zero, _⟩ := resources
+    cases Option.some.inj (look.symm.trans found)
+    exact zeroApart facts ready state here turn.path found live zero
+  · intro js cells next mode i hi
     obtain ⟨_, j, eq⟩ := (ok.joining _ _ _ mode).1 i hi
-    have sub : t.origin <+: x.id := by rw [Lineage.foundId found, eq]; exact ⟨[j], rfl⟩
+    have sub : t.origin <+: i := by rw [eq]; exact ⟨[j], rfl⟩
+    have down := Lineage.chain underZ (Lineage.chain ok.owner.under sub)
+    intro x found
     exact (goods x (List.mem_of_find?_eq_some found) z hz
-      (Lineage.chain underZ (Lineage.chain ok.owner.under sub))).result
+      (by rw [Lineage.foundId found]; exact down)).result
 
 /-- When a step first places a record below an existing child, the
 stepping strand was already below it. Recreating the child itself would
@@ -1441,8 +1360,8 @@ require the suspended starter to step. -/
 private theorem keepGoods (facts : MemberFacts c env J V den T m)
     (ready : JoinReady c env m y k st b ids n) {u v : Machine P} {src : StepSource}
     (path : Reaches c env b.start u) (step : stepAt c env u src = some v)
-    (rest : Reaches c env v m) (goods : JoinWrites.Goods b ids u) :
-    JoinWrites.Goods b ids v := by
+    (rest : Reaches c env v m) (goods : JoinWrites.Goods (JoinWrites.Released b) ids u) :
+    JoinWrites.Goods (JoinWrites.Released b) ids v := by
   intro x hx z hz below
   by_cases old : x ∈ u.strands
   · exact goods x old z hz below
@@ -1472,11 +1391,11 @@ private theorem keepGoods (facts : MemberFacts c env J V den T m)
 
 private theorem recordsAt (facts : MemberFacts c env J V den T m)
     (ready : JoinReady c env m y k st b ids n) {u : Machine P}
-    (path : Reaches c env b.start u) (rest : Reaches c env u m) : JoinWrites.Goods b ids u := by
-  have init : JoinWrites.Goods b ids b.start :=
+    (path : Reaches c env b.start u) (rest : Reaches c env u m) : JoinWrites.Goods (JoinWrites.Released b) ids u := by
+  have init : JoinWrites.Goods (JoinWrites.Released b) ids b.start :=
     fun _ hx _ hz sub => (initialRecord ready.wait hz hx sub).1.good
   suffices ∀ a d, Reaches c env a d → Reaches c env b.start a → Reaches c env d m →
-      JoinWrites.Goods b ids a → JoinWrites.Goods b ids d from
+      JoinWrites.Goods (JoinWrites.Released b) ids a → JoinWrites.Goods (JoinWrites.Released b) ids d from
     this _ _ path (.refl _) rest init
   intro a d run pre post goods
   induction run with
@@ -1574,7 +1493,7 @@ private theorem internal (facts : MemberFacts c env J V den T m)
   have log := (branchStep facts ready path step rest (recordsAt facts ready path tail) hz sub get).1
   have checked := JoinWrites.Log.events (u := u) (v := v) log he
   rw [kind] at checked
-  have fits : JoinWrites.Fits b z t.reach a.place := checked write
+  have fits : JoinWrites.Fits (JoinWrites.Released b) z t.reach a.place := checked
   have named := fits.resolve_right (fun h => (h.resolve_left mine).1 cl hc same)
   obtain ⟨q, plain, hit⟩ := named
   have steps := preserves facts ready.live
@@ -1598,17 +1517,17 @@ private theorem internal (facts : MemberFacts c env J V den T m)
   intro x hx eq
   exact mine ((eq.trans same.symm) ▸ own x hx)
 
-/-- A program write of a step below the waiting starter between the launch
+/-- A program access of a step below the waiting starter between the launch
 and the join belongs to one child's branch, is covered by that child's view,
 and is at a root the child owns or away from every cell. A release at an
-object's whole root is no ordinary write the statement around the site
+object's whole root is no ordinary access the statement around the site
 holds. -/
-theorem actualWrite (facts : MemberFacts c env J V den T m)
+theorem actualAccess (facts : MemberFacts c env J V den T m)
     (ready : JoinReady c env m y k st b ids n) {u v : Machine P} {src : StepSource}
     (path : Reaches c env b.start u) (step : stepAt c env u src = some v)
     (rest : Reaches c env v m) (inside : y <+: u.originOf src.concerns)
     {e : Event} (he : e ∈ stepEvents u v) {d : Access} (kind : e.kind = .access d)
-    (write : d.writes = true) (ord : OrdinaryRoot d.place.root)
+    (ord : OrdinaryRoot d.place.root)
     (held : ∀ o, d.place.root = .state o → o ∈ b.starter.reach.holding) :
     ∃ z ∈ ids, ∃ key, b.Starts z key ∧ z <+: u.originOf src.concerns ∧
       AccessCovered V den m z key d ∧
@@ -1632,7 +1551,7 @@ theorem actualWrite (facts : MemberFacts c env J V den T m)
     exact (onPath.point m ⟨facts.reached, .refl _⟩).live st
       (List.mem_of_find?_eq_some ready.wait.current) ready.running o hold
   have cov := facts.faithful.covered i e d z key record kind program (members _ born)
-    (origin.symm ▸ branch)
+    starts.2.2.1 (origin.symm ▸ branch)
   refine ⟨z, hz, key, starts, branch, cov, ?_⟩
   by_cases mine : OwnRoot z d.place.root
   · exact .inl mine
@@ -1641,7 +1560,7 @@ theorem actualWrite (facts : MemberFacts c env J V den T m)
   have log := (branchStep facts ready path step rest (recordsAt facts ready path tail) hz sub get).1
   have checked := JoinWrites.Log.events (u := u) (v := v) log he
   rw [kind] at checked
-  have fits : JoinWrites.Fits b z t.reach d.place := checked write
+  have fits : JoinWrites.Fits (JoinWrites.Released b) z t.reach d.place := checked
   rcases fits with named | owned | ⟨_, obKind, o, eq, notHeld⟩
   · obtain ⟨q, _, hit⟩ := named
     have steps := preserves facts ready.live
@@ -1651,7 +1570,8 @@ theorem actualWrite (facts : MemberFacts c env J V den T m)
     intro cl hc
     obtain ⟨dest, mem⟩ := maps cl hc
     rw [hit]
-    exact awayFromCells inner ⟨dest, List.mem_append.mpr (.inl mem)⟩ (cellNames facts launch cl hc)
+    exact awayFromCells inner ⟨dest, List.mem_append.mpr (.inl mem)⟩
+      (Ordinary.originalCell facts.faithful.names launch cl hc)
   · exact (mine owned).elim
   · exfalso
     rw [eq] at ord held
@@ -1939,8 +1859,8 @@ theorem outsideChild (facts : MemberFacts c env J V den T m)
   · apply memberPlaceFrame _ _ c env u v src _ reached step
     rintro (⟨e, he, d, kind, dw, over⟩ | ⟨act, name, root, changed⟩)
     · by_cases same : d.place.root = x.root
-      · obtain ⟨z', _, key', xz', under, dc, reach⟩ := actualWrite facts ready path step rest
-          inside he kind dw (same ▸ ord) (fun o r => held o (same ▸ r))
+      · obtain ⟨z', _, key', xz', under, dc, reach⟩ := actualAccess facts ready path step rest
+          inside he kind (same ▸ ord) (fun o r => held o (same ▸ r))
         have different : z ≠ z' := fun eq => notZ (eq ▸ under)
         have apart := writesApart facts launch atOne
           (membersKept (fromStart launch) launch.2.2.2.2.2.2.2.2) xz xz' different ac dc aw dw reach

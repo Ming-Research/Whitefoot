@@ -1257,8 +1257,13 @@ pub enum IrOperation {
     /// A Paged window instead produces a Run's directory, zero origin and
     /// initialized length; slicing changes its origin and count without
     /// assuming that its elements occupy one contiguous allocation.
+    ///
+    /// `measured` says whether the descriptor states the window's length. A
+    /// subrange takes its length from its own endpoints, so the descriptor it
+    /// is cut from is formed without reading the window's, and states zero.
     SliceFromRun {
         run: IrValueId,
+        measured: bool,
     },
     /// A statically proved relative subrange of an existing descriptor.
     SliceRange {
@@ -1372,9 +1377,9 @@ pub enum IrOperation {
     SharedAcquire {
         object: IrValueId,
     },
-    /// [SHARE-2, SHARE-3] for a statement already holding an entry of one of
-    /// its state's tables: waits, without suspending, until this context
-    /// holds the object alone, since the entry's holder keeps its driver.
+    /// [SHARE-2, SHARE-3] for a statement already holding a map's entries or
+    /// an earlier object: waits until this context holds the object alone,
+    /// keeping what the statement holds and its place among those that wait.
     /// Defines `Unit`.
     SharedTake {
         object: IrValueId,
@@ -1423,7 +1428,7 @@ pub enum IrOperation {
     /// [SHARE-2, SHARE-3] takes every target of the statement's first type
     /// group: waits, as `SharedAcquire` does, until this context holds the
     /// group's first object, suspending with nothing held, and then takes
-    /// the others. Defines `Unit`.
+    /// the others, as `AtomicGroupTake` does. Defines `Unit`.
     AtomicGroupAcquire {
         record: IrRecord,
     },
@@ -1475,8 +1480,9 @@ pub enum IrOperation {
     /// [SHARE-3] locks the entry under the bytes the range `key` names in the
     /// table `table`, creating it holding `None` when absent only if `inserts`, and keeps the
     /// lock in `record`; with `read`, beside the other statements that only
-    /// read it. Defines `Unit`; [`Self::TableEntrySlot`] reads the entry's
-    /// address.
+    /// read it. Waits as [`Self::SharedTake`] does; `first` says that the
+    /// statement holds nothing yet. Defines `Unit`;
+    /// [`Self::TableEntrySlot`] reads the entry's address.
     TableLockEntry {
         record: IrRecord,
         table: IrValueId,
@@ -1484,6 +1490,7 @@ pub enum IrOperation {
         read: bool,
         inserts: bool,
         stable_absence: bool,
+        first: bool,
     },
     /// The address of the entry the lock in `record` holds, an `Option<V>` of
     /// the table nominal `nominal`. Defines that address.
@@ -1621,9 +1628,12 @@ pub enum IrOperation {
         record: IrRecord,
     },
     /// [SHARE-3] takes a hold: the entries of its keys, locked in the order
-    /// of their bytes without repeats, or the table whole. Defines `Unit`.
+    /// of their bytes without repeats, or the table whole. Waits as
+    /// [`Self::SharedTake`] does; `first` says that the statement holds
+    /// nothing yet. Defines `Unit`.
     TableHoldTake {
         record: IrRecord,
+        first: bool,
     },
     /// The address of the entry added at `position` to the taken hold
     /// `record`, an `Option<V>` of the table nominal `nominal`.
@@ -1739,6 +1749,12 @@ pub enum IrOperation {
         value: IrValueId,
         referent: IrAddressed,
     },
+    /// A reference nothing reads or writes through: an address, a range, a run
+    /// or an entries reference that names no storage, formed without reading
+    /// any. A call passes it for a parameter its callee's declared effects do
+    /// not name, and a loop split for a capture its chunk does not use. Its
+    /// pointer is nonnull, as a reference parameter's is.
+    UnusedReference,
     /// Address of immutable program-lifetime storage. It never owns a frame
     /// slot or participates in local destination reuse.
     ConstantAddress {
@@ -1915,6 +1931,7 @@ impl IrOperation {
             | Self::InsertStruct { .. }
             | Self::ProjectVariant { .. }
             | Self::AddressOf { .. }
+            | Self::UnusedReference
             | Self::ConstantAddress { .. }
             | Self::ProjectAddress { .. }
             | Self::Load { .. }
@@ -2425,6 +2442,11 @@ pub struct IrFunction {
     /// checked effects, so a call cannot replace the box the formal reaches.
     /// A formal with no declared write qualifies too.
     pub(crate) box_keeping_reference_parameters: Vec<IrValueId>,
+    /// Original reference formals, ranges and runs included, that no entry of
+    /// the declared effects names, copied from checked effects. The body
+    /// reads and writes nothing through one [EFF-2], so a caller may pass
+    /// [`IrOperation::UnusedReference`] for it.
+    pub(crate) unnamed_reference_parameters: Vec<IrValueId>,
     /// Checked source modes, or `None` for a compiler-synthesized function.
     /// Internal transfer contracts must not be invented from representation.
     pub(crate) source_signature: Option<IrSourceSignature>,

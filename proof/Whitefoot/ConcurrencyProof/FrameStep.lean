@@ -1382,7 +1382,7 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
         exact ((h.emit _ _).drop act).set hs hid (.of_eq hfr)
   row := fun h ok => h.row ok
   set := fun h hs hid _ fr _ _ _ => h.set hs hid fr
-  emit := fun h _ => h.emit _ _
+  emit := fun h _ _ => h.emit _ _
   ended := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl rfl
   drop := fun h _ => h.drop _
   write := fun h ok => h.write ok

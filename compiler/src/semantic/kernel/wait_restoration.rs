@@ -27,6 +27,7 @@ pub(crate) fn prepared_state(form: &KeptForm) -> Result<State<'_>, StateFailure>
             function: &form.function,
             contracts: &form.contracts,
             names: &form.names,
+            taken: None,
             vacuity: Vacuity::Unasked,
             alone: None,
         },

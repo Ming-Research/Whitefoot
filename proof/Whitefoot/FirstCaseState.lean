@@ -133,7 +133,10 @@ def firstCaseStateSetting : StateSetting :=
     component := fun f => [f]
     carriedClause := fun _ => ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
     theoryContra := fun _ => false
-    theorySup := fun _ _ => none }
+    theorySup := fun _ _ => none
+    -- No type of the first case has a field, a payload field or a `Box`'s content.
+    partSteps := fun _ => []
+    partDepth := 0 }
 
 /-- The integer a term of a state is where it is a constant: a literal, a
 value that is one, or a name the source reads, or a root, whose version
@@ -373,6 +376,7 @@ def stateParamsOf (prm : RowParams) (src : Source) : SourceStateParams firstCase
   stateOf := firstCaseStateOf
   headerInvariants _ _ := []
   localInvariant _ _ := none
+  rowReading st r args := (readOccurrence MT.ownedTy? st r args).map (.occurrence (Inventory.of []) [])
 
 /-- The first case's symbolic code: part L8's code of its source under the
 rows' parameters. -/

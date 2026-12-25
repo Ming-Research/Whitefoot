@@ -219,6 +219,7 @@ outside PROG-3 53e87809fe712882 Rejection: none. states no behavior of the machi
 outside MOD-2 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside PROG-3 48c5d3950837d64d compiler: the call ABI, result transfer and an engine's internal waiting are the build's [BUILD-1]
 outside PROG-3 f26b7ce99796df4d what lies outside the source outcome guarantee is SCOPE-3's (part L14)
+outside MOD-8 51d8ee6cdccbd011 attribution only: changes no verdict and no run, whose rejection a limit judged on an interface record is
 outside PROG-5 db3f4a4a35fc5d87 attribution only: changes no verdict and no run, a rejection's repair [DIAG-5]
 outside MOD-13 7ab9d78becf7dede attribution only: changes no verdict and no run, a rejection's repair [DIAG-5]
 outside MOD-1 aed80c78e7b11cc7 a graph record's derivation and canonical stages are GRAM-2's and FORM-2's (part L2)
@@ -251,6 +252,7 @@ rule FN-3
 rule FN-4
 rule FN-5
 rule FN-6
+rule FN-12
 
 # Lines of chapter 6 that state nothing of the machine's behavior, or whose
 # whole content another rule owns.
@@ -279,6 +281,8 @@ outside OP-9 fbf20e397805d219 what is not program execution, target-layout and r
 outside OP-9 53e87809fe712882 Rejection: none.
 outside OP-16 49ade45bca04ef04 compiler: lowering is no step of the machine, and what it may read is the compiler's [DIAG-2]
 outside OP-16 53e87809fe712882 Rejection: none.
+outside CONST-1 e60c96030a611ee5 a source that derives no tree is refused by the derivation, whose grammar chapter 4's part judges (part L2); this line only attributes that rejection
+outside CONST-2 573e0b76d096cd2f a source that derives no tree is refused by the derivation, whose grammar chapter 4's part judges (part L2); this line only attributes that rejection
 outside CONST-2 9fb3bc8527b0a1fd which consts an arm label or a relation admits is GRAM-12's (part L2) and REL-1's (part L7)
 
 # Chapter 7, places, ownership and references: part L4.
@@ -378,6 +382,7 @@ outside FN-1 4e589a0bf2f241b6 a function parameter's formation is FN-3's and an 
 outside FN-1 6364ccf9f49254e0 the visibility of a signature is TYPE-6's table (part L3)
 outside FN-1 7f0caa5ccc3add6e a reference used where its referent's value is required is TYPE-7's (part L3), a returned reference REF-3's (part L4)
 outside FN-7 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside EFF-1 b4724801160b5d71 a source that derives no tree is refused by the derivation, whose grammar chapter 4's part judges (part L2); this line only attributes that rejection
 outside EFF-2 9ae29c646d01beeb where a write is admitted is SET-1's (part L4); an effect path grants no permission
 outside EFF-3 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside EFF-5 c69a4722f43c6bb7 the invalidation of live references by a call's substituted writes is REF-2's (part L4)
@@ -398,7 +403,8 @@ rule REL-5
 rule REL-6
 
 # Lines of chapter 10 that state nothing of the machine's behavior.
-outside REL-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside REL-1 13f91179d6756f6d the stage that judges the rule's rejection
+outside REL-1 286081b7aa49f0a4 a source that derives no tree is refused by the derivation, whose grammar chapter 4's part judges (part L2); this line only attributes that rejection
 outside REL-2 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside REL-3 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside MSR-3 53e87809fe712882 Rejection: none. states no behavior of the machine
@@ -501,12 +507,12 @@ outside DIAG-1 dc24e396c348329c attribution only: changes no verdict and no run,
 outside DIAG-1 8f98fc243ad5c6fd attribution only: changes no verdict and no run, the fields of a rejection's payload
 outside DIAG-1 337e212c5f6a9b7d attribution only: changes no verdict and no run, the fields of a rejection's payload
 outside DIAG-1 b83092e82ab0042d attribution only: changes no verdict and no run, the fields of a rejection's payload
-outside DIAG-1 dc6fbac7d5600201 attribution only: changes no verdict and no run, the fields of a rejection's payload
-outside DIAG-1 1f6042f2fbb7ef0c attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 7c66997ad5055093 attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 23c91ef313fd7469 attribution only: changes no verdict and no run, the fields of a rejection's payload
 outside DIAG-1 e555cc218b7acf66 attribution only: changes no verdict and no run, the fields of a rejection's payload
 outside DIAG-1 e8ea320467459799 attribution only: changes no verdict and no run, the fields of a rejection's payload
 outside DIAG-1 c518bd48ac14e32f attribution only: changes no verdict and no run, the fields of a rejection's payload
-outside DIAG-1 d16c0d23ea4e9a10 attribution only: changes no verdict and no run, the fields of a rejection's payload
+outside DIAG-1 798434a2e88e3626 attribution only: changes no verdict and no run, the fields of a rejection's payload
 outside DIAG-1 12885357e496937c attribution only: changes no verdict and no run, the fields of a rejection's payload
 outside DIAG-1 0ffa3f8afd38ab9a attribution only: changes no verdict and no run, the fields of a rejection's payload
 outside DIAG-1 daf8fae1d61b2239 attribution only: changes no verdict and no run, the fields of a rejection's payload
@@ -543,8 +549,8 @@ outside DIAG-4 7a55047e8a443e40 attribution only: changes no verdict and no run,
 outside DIAG-4 65677f9de1467aa6 attribution only: changes no verdict and no run, which rejection is reported among several
 outside DIAG-4 6054330d261906e3 attribution only: changes no verdict and no run, which rejection is reported among several
 outside DIAG-4 e9900bf1bd563304 attribution only: changes no verdict and no run, which rejection is reported among several
-outside DIAG-4 fa24780e7db943b4 attribution only: changes no verdict and no run, which rejection is reported among several
-outside DIAG-4 d29e6094ab899d11 attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 84c9d6d8e137f12e attribution only: changes no verdict and no run, which rejection is reported among several
+outside DIAG-4 4d22948a8242bc68 attribution only: changes no verdict and no run, which rejection is reported among several
 outside DIAG-4 d9d53e7d83f1166c compiler: the target stage follows acceptance and adds no rejection
 outside DIAG-4 53e87809fe712882 Rejection: none. states no behavior of the machine
 
@@ -556,12 +562,12 @@ outside DIAG-5 0c7e2501e2b9622f attribution only: changes no verdict and no run,
 outside DIAG-5 e956a9e753d9188c attribution only: changes no verdict and no run, the repair a rejection carries
 outside DIAG-5 6f3fd1871c7145cf attribution only: changes no verdict and no run, the repair a rejection carries
 outside DIAG-5 53e87809fe712882 Rejection: none. states no behavior of the machine
-outside DIAG-3 5d29846a1d577bc2 compiler: a request of the toolchain that rewrites sources, outside checking and compiling
-outside DIAG-3 d2cc4fc14f4555fe compiler: a request of the toolchain that rewrites sources, outside checking and compiling
-outside DIAG-3 aad7e3f05c340b5c compiler: a request of the toolchain that rewrites sources, outside checking and compiling
-outside DIAG-3 ca1a8855c5205efd compiler: a request of the toolchain that rewrites sources, outside checking and compiling
+outside DIAG-3 39eddf61f2017a8d compiler: a request of the toolchain that rewrites sources, outside checking and compiling
+outside DIAG-3 161c3fbfc17e119f compiler: a request of the toolchain that rewrites sources, outside checking and compiling
+outside DIAG-3 4a3140f71a431425 compiler: a request of the toolchain that rewrites sources, outside checking and compiling
+outside DIAG-3 91551fa11ccf5cc8 compiler: a request of the toolchain that rewrites sources, outside checking and compiling
 outside DIAG-3 39990e1dc27c5931 compiler: a request of the toolchain that rewrites sources, outside checking and compiling
-outside DIAG-3 9956e3299041bbe0 compiler: a request of the toolchain that rewrites sources, outside checking and compiling
+outside DIAG-3 3450b87d09c5f7ed compiler: a request of the toolchain that rewrites sources, outside checking and compiling
 outside DIAG-3 53e87809fe712882 Rejection: none. states no behavior of the machine
 
 # BUILD-1's lines.
@@ -579,6 +585,7 @@ outside DIAG-2 1d3c595d09690c41 compiler: what the checked program keeps and how
 outside DIAG-2 ee8f688226c0af02 compiler: what the checked program keeps and how its proof state is built
 outside DIAG-2 0386ae0850773227 compiler: what the checked program keeps and how its proof state is built
 outside DIAG-2 83f80e7492dac5ff compiler: what the checked program keeps and how its proof state is built
+outside DIAG-2 19ad1955083a4a64 compiler: what the checked program keeps and how its proof state is built
 outside DIAG-2 360662ad7a83e9a4 compiler: lowering adds no check; every obligation is discharged by a judgment of `Reader.Accepts`
 outside DIAG-2 3efb92899d28f89a compiler: a proof-only form has no code
 outside DIAG-2 f73fcb0a885ab860 compiler: where lowering discharges STOR-6's obligations (part L14)

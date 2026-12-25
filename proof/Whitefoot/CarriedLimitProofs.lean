@@ -5,8 +5,7 @@ import Whitefoot.CarriedLimitFork
 /-!
 # The proofs of the limit on carried invariants
 
-Each theorem proves the statement of `CarriedStatements.lean` of its name, as
-`theorems.txt` lists it. The pieces are `CarriedLimitGraph` (what the graph
+Each theorem proves the statement of `CarriedStatements.lean` of its name. The pieces are `CarriedLimitGraph` (what the graph
 represents), `CarriedLimitSearch` and `CarriedLimitPaths` (the search and the
 pruned levels), `CarriedLimitLink` (the graph's paths are INV-2's),
 `CarriedLimitDecide`, `CarriedLimitCompletion`, `CarriedLimitCosts` and

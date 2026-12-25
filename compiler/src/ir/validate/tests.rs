@@ -1,7 +1,7 @@
 //! One mutation of a valid analysis-phase function per invariant: each breaks
 //! exactly that invariant and is reported as it.
 
-use super::{IrInvariant, validate_function, validate_rewritten};
+use super::{IrInvariant, validate_function, validate_rewritten, validate_unnamed_parameters};
 use crate::semantic::model::{BindingId, CheckedType, IntegerType};
 use crate::semantic::CheckedPlaceRoot;
 use crate::{
@@ -158,6 +158,7 @@ fn valid() -> IrFunction {
         whole_read_reference_parameters: Vec::new(),
         whole_write_reference_parameters: Vec::new(),
         box_keeping_reference_parameters: Vec::new(),
+        unnamed_reference_parameters: Vec::new(),
         source_signature: None,
         source_calls: Vec::new(),
         lock_ledger: Vec::new(),
@@ -430,6 +431,7 @@ fn run_function() -> IrFunction {
         whole_read_reference_parameters: Vec::new(),
         whole_write_reference_parameters: Vec::new(),
         box_keeping_reference_parameters: Vec::new(),
+        unnamed_reference_parameters: Vec::new(),
         source_signature: None,
         source_calls: Vec::new(),
         lock_ledger: Vec::new(),
@@ -479,6 +481,40 @@ fn a_rewritten_run_function_is_checked_for_dominating_definitions() {
         validate_rewritten(&undominated).map_err(|violation| violation.invariant),
         Err(IrInvariant::SingleDominatingDefinition)
     );
+}
+
+/// A body that uses a reference parameter its declared effects leave out is
+/// refused, whatever names the parameter, and one that does not is not.
+#[test]
+fn a_use_of_a_parameter_the_declared_effects_leave_out_is_refused() {
+    let mut function = run_function();
+    assert_eq!(validate_unnamed_parameters(&function), Ok(()));
+    function.unnamed_reference_parameters = vec![IrValueId(0)];
+    let found = validate_unnamed_parameters(&function).unwrap_err();
+    assert_eq!(
+        (found.invariant, found.block, found.value),
+        (IrInvariant::UnnamedParameter, Some(0), Some(0))
+    );
+    function.blocks[0].terminator = to_first_arm();
+    assert_eq!(validate_unnamed_parameters(&function), Ok(()));
+    function.blocks[1].instructions.push(IrInstruction::Define {
+        result: IrValueId(2),
+        ty: IrType::Bool,
+        operation: IrOperation::Call {
+            function: 0,
+            arguments: vec![IrValueId(0)],
+        },
+    });
+    let found = validate_unnamed_parameters(&function).unwrap_err();
+    assert_eq!((found.block, found.value), (Some(1), Some(0)));
+}
+
+fn to_first_arm() -> IrTerminator {
+    IrTerminator::Jump {
+        target: IrBlockId(1),
+        arguments: Vec::new(),
+        drops: Vec::new(),
+    }
 }
 
 #[test]

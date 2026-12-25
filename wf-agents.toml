@@ -53,6 +53,7 @@ paths = [
   ":(glob)compiler/tests/**",
   ":(glob)tests/conformance/cases/**",
   "tests/conformance/manifest.jsonl",
+  ":(glob)tests/conformance/next/**",
   "tests/conformance/test_runner.py",
   ":(glob)tests/codegen/**",
   ":(glob)tests/programs/**",
@@ -63,9 +64,12 @@ paths = [
   ":(glob).github/test-*.sh",
 ]
 # The data the tests expect: the verdict each conformance case requires, which
-# changes only with the specification (AGENTS.md, "Specification and test
-# integrity").
-expected = ["tests/conformance/manifest.jsonl"]
+# changes only with the specification, and each entry of the draft's verdict
+# ledger (AGENTS.md, "Specification and test integrity").
+expected = [
+  "tests/conformance/manifest.jsonl",
+  ":(glob)tests/conformance/next/ledger/**",
+]
 
 # The batch manifest input for the workflows in [ci.fast] and [ci.full].
 # The engine checks a lot's last commit before merging its works together.
@@ -403,7 +407,7 @@ delete_branch = false
 # `publish_runs` of [ci.full] to false. If the engine cannot write the record
 # (for example, the GitHub App lacks Checks write permission), no lot merges.
 # Fix publication or have the owner merge the rollback outside the engine.
-lot_most = 2
+lot_most = 4
 
 # The paths that govern the project's agents and checks, which the owner
 # changes: where a work's change touches one, the work says why, and the

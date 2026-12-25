@@ -13,9 +13,12 @@
 //! placement and linear-exit repairs are pinned in `remaining_repairs`, and
 //! the rejections of a module program in `module_pairs` and
 //! `module_kind_pairs`. The repairs the draft's shared-state rules print are
-//! pinned in `draft_shared_state`, and those of its relation formation in
-//! `draft_relations`; both are judged under the draft's rules by a run of
-//! their own, which covers only the kinds the draft's rules alone print.
+//! pinned in `draft_shared_state`, those of its relation formation in
+//! `draft_relations` and that of a type that contains itself in
+//! `draft_types`; those of places the new checker does not prove apart are in
+//! `place_separations`. All are judged under the draft's rules by a run of
+//! their own, which covers only the kinds the draft's rules alone print; the
+//! pairs of places both rule sets give are in the active run too.
 
 use super::{CompilationFailureKind, CompilerLimits, compile};
 use crate::SourceInput;
@@ -30,10 +33,13 @@ mod common_syntax;
 mod content_moves;
 mod derived_measures;
 mod draft_carried_limit;
+mod draft_expansion;
 mod draft_loop_headers;
 mod draft_relations;
 mod draft_shared_state;
 mod draft_sources;
+mod draft_type_invariants;
+mod draft_types;
 mod effect_row_categories;
 mod enum_routed_ensures;
 mod entry_formers;
@@ -45,6 +51,7 @@ mod lexical_syntax;
 mod lost_header_relations;
 mod module_kind_pairs;
 mod module_pairs;
+mod place_separations;
 mod postcondition_places;
 mod prelude_opaque;
 mod proof_place_spellings;

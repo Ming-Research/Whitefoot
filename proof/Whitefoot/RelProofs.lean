@@ -1348,6 +1348,53 @@ theorem rel_post_of_framed {σ : RelSetting} {f : RelFrame σ} {formal : Contrac
     | none => exact hs
     | some _ => exact fun _ => hs
 
+/-! ## The formation of a range clause -/
+
+section RangeFormation
+
+variable {σ : RelSetting} {ctx : PlaceCtx σ} {k : PlaceKind} {B : List String}
+
+/-- What a range clause's formation gives: its ranges' ends formed in order,
+and each guard and conclusion formed with every bound variable in scope. -/
+theorem rangeFailure_none {c : RangeClause} (h : rangeFailure σ ctx k B c = none) :
+    rangesFailure σ ctx k B c.binders = none ∧
+      ∀ g ∈ c.guards ++ c.concl, relFailure σ ctx k (c.binders.map (·.var) ++ B) g = none := by
+  simp only [rangeFailure] at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · cases hr : rangesFailure σ ctx k B c.binders with
+      | some e =>
+        rw [hr] at h
+        cases h
+      | none =>
+        rw [hr] at h
+        refine ⟨rfl, ?_⟩
+        cases hs : (c.guards ++ c.concl).findSome? (relFailure σ ctx k (c.binders.map (·.var) ++ B)) with
+        | some e =>
+          rw [hs] at h
+          cases h
+        | none => exact List.findSome?_eq_none_iff.1 hs
+
+/-- The first range of formed ranges has formed ends, and the rest are formed
+with its variable in scope. -/
+theorem rangesFailure_cons {b : Binder} {bs : List Binder}
+    (h : rangesFailure σ ctx k B (b :: bs) = none) :
+    termFailure σ ctx k B b.lo = none ∧ termFailure σ ctx k B b.hi = none ∧
+      rangesFailure σ ctx k (b.var :: B) bs = none := by
+  simp only [rangesFailure] at h
+  cases hl : termFailure σ ctx k B b.lo with
+  | some e => simp [hl] at h
+  | none =>
+    cases hh : termFailure σ ctx k B b.hi with
+    | some e => simp [hl, hh] at h
+    | none =>
+      simp only [hl, hh] at h
+      exact ⟨rfl, rfl, h⟩
+
+end RangeFormation
+
 /-- REL-6, third bullet. -/
 theorem formalBindingRefines : FormalBindingRefines := by
   intro σ D st formal actual keeps f hD hder hm

@@ -15,19 +15,20 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::derive::recording::{Summary, exercise as derivation_of};
-use super::super::relation::{DomainSide, Linear, Read, Root, Step as ReadStep, Version};
-use super::accesses::{AccessKind, Accessed};
-use super::table::Subscripts;
-use super::super::sources::audit::Audit;
-use super::super::sources::contracts::ContractTable;
 use super::super::derive::search::Work;
 use super::super::derive::{Outcome, Shortcuts};
+use super::super::relation::{DomainSide, Linear, Read, Root, Shared, Step as ReadStep, Version};
+use super::super::sources::audit::Audit;
+use super::super::sources::contracts::ContractTable;
 use super::super::sources::derivation::{Derivation, TypeRanges};
 use super::super::sources::obligations::{self, RecordKind};
 use super::super::sources::{self, Context, Names, Sources, Vacuity};
+use super::accesses::{AccessKind, Accessed};
+use super::table::Subscripts;
 use super::{Point, State, StateFailure, Types};
 use crate::ir::{
-    IrAnalysisInstruction, IrFunction, IrInstruction, IrPlaceId, IrRootId, IrRootKey, IrStep, IrValueId,
+    IrAnalysisInstruction, IrFunction, IrInstruction, IrPlaceId, IrRootId, IrRootKey, IrStep,
+    IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::analysis_form::AnalysisInputs;
@@ -66,8 +67,24 @@ pub(crate) struct SourcesRun {
 pub(crate) struct JudgedSources {
     pub(crate) sources: Sources,
     pub(crate) kinds: Vec<RecordKind>,
+    /// The judgments of places that stand behind each record.
+    pub(crate) judgments: Vec<Vec<u32>>,
     /// Each local invariant's name and the index of its answer.
     pub(crate) locals: Vec<(String, usize)>,
+}
+
+impl JudgedSources {
+    pub(crate) fn of(function: &CheckedFunction, sources: Sources, locals: Vec<(String, usize)>) -> Self {
+        let records = || function.obligations.iter();
+        Self {
+            sources,
+            kinds: records().map(|record| obligations::kind(function, record)).collect(),
+            judgments: records()
+                .map(|record| sources::separations::judgments(function, record).unwrap_or_default().to_vec())
+                .collect(),
+            locals,
+        }
+    }
 }
 
 /// The active checker's answer to each record of one function.
@@ -106,6 +123,7 @@ impl KeptForm {
             function: &self.function,
             contracts: &self.contracts,
             names: &self.names,
+            taken: None,
             vacuity: Vacuity::Unasked,
             alone: None,
         }
@@ -356,11 +374,8 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     };
     if judged_only {
         let judged = held.then(|| {
-            sources::judged(function, form, inputs, Shortcuts::On, vacuity).map(|(sources, _)| JudgedSources {
-                kinds: function.obligations.iter().map(|record| obligations::kind(function, record)).collect(),
-                sources,
-                locals: Vec::new(),
-            })
+            sources::judged(function, form, inputs, Shortcuts::On, vacuity)
+                .map(|(sources, _)| JudgedSources::of(function, sources, Vec::new()))
         });
         recorded.lock().unwrap_or_else(PoisonError::into_inner).records.push(StateRecord {
             function: function.name.clone(),
@@ -528,11 +543,6 @@ fn judge_twice(
         )));
     }
     let audit = sources::audit::audit(&mut state, function, &first)?;
-    let kinds = function
-        .obligations
-        .iter()
-        .map(|record| obligations::kind(function, record))
-        .collect();
     let mut locals = Vec::new();
     for instruction in form.blocks.iter().flat_map(|body| &body.instructions) {
         if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(crate::ir::IrProof::SourceProof(proof))) = instruction
@@ -543,7 +553,7 @@ fn judge_twice(
             locals.push((proof.name.clone(), index));
         }
     }
-    Ok((JudgedSources { sources: first, kinds, locals }, audit))
+    Ok((JudgedSources::of(function, first, locals), audit))
 }
 
 /// Records what the active checker answered for each record of `function`
@@ -594,6 +604,7 @@ fn audit_sources(
         function,
         contracts: inputs.contracts,
         names,
+        taken: Some(inputs.names.taken),
         vacuity: Vacuity::Unasked,
         alone: None,
     };
@@ -799,7 +810,7 @@ fn check_read(
                 if state.value_of(point, &index)? != Some(state.class(offset)?) {
                     return Ok(());
                 }
-                ReadStep::Index(Linear::term(index))
+                ReadStep::Index(Shared::new(Linear::term(index)))
             }
             IrStep::Page(_) | IrStep::Range { .. } | IrStep::All => return Ok(()),
         });

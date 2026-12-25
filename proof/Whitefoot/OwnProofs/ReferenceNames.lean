@@ -362,7 +362,7 @@ def nameTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
   At u _ _ g _ := NamesAt R u g
   Wait _ _ _ _ _ := True
   Closed _ := True
-  keep hk k := fun fn j b pt hb x r p => k fn j b pt hb x r ((hk _ List.mem_cons_self).1 x r p)
+  keep hk _ k := fun fn j b pt hb x r p => k fn j b pt hb x r ((hk _ List.mem_cons_self).1 x r p)
   keepWait _ _ := trivial
   children _ k := k
   childrenWait _ _ := trivial

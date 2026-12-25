@@ -15,7 +15,8 @@ is a machine where the root joins none (`rest_done`).
 
 A strand that owes the release of its own result keeps the walk its start
 carried, which is the walk of the result type of the function it began with
-(`StartsWalkTheirType`).
+(`StartsWalkTheirType`). A started strand whose result no binding receives has
+one until it returns, if that function declares a result (`Joins.walked`).
 -/
 
 namespace Kernel
@@ -78,6 +79,13 @@ end Lists
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
 
+/-- Where no binding receives the strand's result, the strand is no member of
+an overlap site and keeps the walk that releases one, if the function it began
+with declares one. -/
+def Walked (R : Realized C P Ty) (y : Strand P) : Prop :=
+  y.resultTo = none → ∀ fn b t, lastFn R.nodeOf y.frames = some fn → R.prog[fn]? = some b → b.result = some t →
+    y.member = false ∧ ∃ w, y.resultRelease = some w
+
 /-- What a run keeps of the strands that are still to join. -/
 structure Joins (R : Realized C P Ty) (xs : List (Strand P)) : Prop where
   /-- No strand is to be joined twice. -/
@@ -97,6 +105,8 @@ structure Joins (R : Realized C P Ty) (xs : List (Strand P)) : Prop where
   walk : ∀ y ∈ xs, y.completed = false → ∀ w, y.resultRelease = some w → y.resultTo = none ∧
     ∃ fn b t, lastFn R.nodeOf y.frames = some fn ∧ R.prog[fn]? = some b ∧ b.result = some t ∧
       w = releaseWalk R.tc t
+  /-- A started strand is no member and keeps such a walk until it returns. -/
+  walked : ∀ y ∈ xs, y.completed = false → y.id ≠ [] → Walked R y
 
 /-- A strand to be joined is a strand of the machine. -/
 theorem claimed_strand (reach : R.Reached m) {i : StrandId} (h : i ∈ claimed m.strands) :
@@ -118,6 +128,7 @@ theorem claimed_strand (reach : R.Reached m) {i : StrandId} (h : i ∈ claimed m
   · obtain ⟨g, hg, mem⟩ := List.mem_flatMap.mp mem
     exact found g (shape.children g hg i mem)
 
+omit [Code C P] [DecidableEq Ty] in
 /-- One strand is replaced, `gone` leave the strands to be joined and `extra`
 are added and are now to be joined. -/
 theorem Joins.replace {xs extra : List (Strand P)} {st st' : Strand P} {gone : List StrandId} (h : Joins R xs)
@@ -135,7 +146,8 @@ theorem Joins.replace {xs extra : List (Strand P)} {st st' : Strand P} {gone : L
     (child : ∀ S ∈ extra, ∃ n, S.id = st.id ++ [n])
     (walk : st'.completed = false → ∀ w, st'.resultRelease = some w → st'.resultTo = none ∧
       ∃ fn b t, lastFn R.nodeOf st'.frames = some fn ∧ R.prog[fn]? = some b ∧ b.result = some t ∧
-        w = releaseWalk R.tc t) :
+        w = releaseWalk R.tc t)
+    (begun : ∀ S ∈ extra, Walked R S) (walked : st'.completed = false → st'.id ≠ [] → Walked R st') :
     Joins R (setL (xs ++ extra) st') := by
   have ndx : (xs.map Strand.id).Nodup := by
     rw [List.map_append] at nd
@@ -221,14 +233,21 @@ theorem Joins.replace {xs extra : List (Strand P)} {st st' : Strand P} {gone : L
     · exact walk open_ w hw
     · exact h.walk y old open_ w hw
     · exact (alone y new).2.2.2 w hw
+  · intro y hy open_ ne
+    rcases fromOld y hy with rfl | old | new
+    · exact walked open_ ne
+    · exact h.walked y old open_ ne
+    · exact begun y new
 
+omit [Code C P] [DecidableEq Ty] in
 /-- One strand is replaced by one with the same strands to join, that has not
 completed and keeps the result and the function it began with. -/
 theorem Joins.keep {xs : List (Strand P)} {st st' : Strand P} (h : Joins R xs)
     (nd : (xs.map Strand.id).Nodup) (mem : st ∈ xs) (id : st'.id = st.id) (kids_ : (kids st').Perm (kids st))
     (was : st.completed = false) (open_ : st'.completed = false) (result : st'.result = st.result)
     (to : st'.resultTo = st.resultTo) (release : st'.resultRelease = st.resultRelease)
-    (last : lastFn R.nodeOf st'.frames = lastFn R.nodeOf st.frames) : Joins R (setL xs st') := by
+    (last : lastFn R.nodeOf st'.frames = lastFn R.nodeOf st.frames) (member : st'.member = st.member) :
+    Joins R (setL xs st') := by
   have all := h.replace (extra := []) (gone := []) (st' := st') (by rw [List.append_nil]; exact nd) mem id
     (by simpa using kids_) (fun _ hi => by cases hi) (fun _ hS => by cases hS) (fun _ hS => by cases hS) was
     (fun c => by rw [open_] at c; cases c) (fun _ => by rw [result]; exact h.unfinished st mem was)
@@ -236,6 +255,10 @@ theorem Joins.keep {xs : List (Strand P)} {st st' : Strand P} (h : Joins R xs)
     (fun _ w hw => by
       rw [to, last]
       exact h.walk st mem was w (by rw [← release]; exact hw))
+    (fun _ hS => by cases hS) (fun _ ne none_ fn b t began body declared => by
+      rw [release, member]
+      exact h.walked st mem was (by rw [← id]; exact ne) (by rw [← to]; exact none_) fn b t
+        (last.symm.trans began) body declared)
   rwa [List.append_nil] at all
 
 /-! ## The strands each step leaves -/
@@ -276,7 +299,7 @@ theorem ret_last {r : List Owned} (h : applyControl env m1 st f [] (.ret r) accs
     | (cases h
        rw [setStrand_strands, Machine.lastReturn_strands]
        exact .inr (.inl ⟨_, rfl, fun none_ => by
-         first | (simp [none_]; done) | (rename_i got; simp [none_] at got)⟩))
+         first | (simp; done) | (rename_i got; simp [none_] at got)⟩))
 
 /-- A start appends the strand it starts. -/
 theorem start_full {entry n : P} {args : List (String × Held)} {dest : Option Place}
@@ -360,10 +383,10 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
   have same : ∀ {st' : Strand P}, m₂.strands = setL m.strands st' → st'.id = st.id → (kids st').Perm (kids st) →
       st'.completed = false → st'.result = st.result → st'.resultTo = st.resultTo →
       st'.resultRelease = st.resultRelease → lastFn R.nodeOf st'.frames = lastFn R.nodeOf st.frames →
-      Joins R m₂.strands := by
-    intro st' strands id k open_ result to release last
+      ∀ (_ : st'.member = st.member := by rfl), Joins R m₂.strands := by
+    intro st' strands id k open_ result to release last member
     rw [strands]
-    exact old.keep nd mem id k hcomp open_ result to release last
+    exact old.keep nd mem id k hcomp open_ result to release last member
   cases hp : st.pending with
   | cons p rest =>
     rw [stepStrand_pending hend hs hcomp hexh hp] at hss
@@ -403,6 +426,7 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
             exact List.isEmpty_iff.mp c.2)
           (fun _ => old.unfinished st mem hcomp) (old.unbound st mem) (fun _ hS => by cases hS)
           (fun _ w hw => old.walk st mem hcomp w hw)
+          (fun _ hS => by cases hS) (fun _ ne => old.walked st mem hcomp ne)
         rwa [List.append_nil] at next
   | nil =>
     rcases shape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
@@ -438,9 +462,10 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
           have go : ∀ (n : P) (k : Nat) (st' : Strand P), R.nodeOf n = some (fn, k) →
               m₂.strands = setL m.strands st' → st'.id = st.id → st'.mode = st.mode →
               st'.frames = { f with point := n } :: callers → st'.completed = false → st'.result = st.result →
-              st'.resultTo = st.resultTo → st'.resultRelease = st.resultRelease → Joins R m₂.strands := by
-            intro n k st' hn strands id mode frames open_ result to release
-            refine same strands id (by rw [k0]; simp [kids, awaited, mode, hmode, frames]) open_ result to release ?_
+              st'.resultTo = st.resultTo → st'.resultRelease = st.resultRelease →
+              ∀ (_ : st'.member = st.member := by rfl), Joins R m₂.strands := by
+            intro n k st' hn strands id mode frames open_ result to release member
+            refine same strands id (by rw [k0]; simp [kids, awaited, mode, hmode, frames]) open_ result to release ?_ member
             rw [frames]
             exact moved n k hn
           cases ctl with
@@ -480,6 +505,7 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
                   (by rw [none_]; simp [kids, awaited, hmode])
                   (fun _ hi => by cases hi) (fun _ hS => by cases hS) (fun _ hS => by cases hS) hcomp
                   (fun _ => hp) (fun c => by cases c) unbound (fun _ hS => by cases hS) (fun c => by cases c)
+                  (fun _ hS => by cases hS) (fun c => by cases c)
                 rwa [List.append_nil] at next
               · rw [hM1s] at h2
                 rw [h2]
@@ -495,6 +521,7 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
                     cases c)
                   (fun _ => old.unfinished st mem hcomp) (old.unbound st mem) (fun _ hS => by cases hS)
                   (fun _ w hw => by cases hw)
+                  (fun _ hS => by cases hS) (fun _ _ _ fn _ _ began => nomatch (show (none : Option Nat) = some fn from began))
                 rwa [List.append_nil] at next
             | cons g rest =>
               have alone : f.children = [] := by
@@ -530,7 +557,7 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
                 have c : st.completed = true := c
                 rw [hcomp] at c
                 cases c)
-              (fun _ => old.unfinished st mem hcomp) (old.unbound st mem) ?_ ?_
+              (fun _ => old.unfinished st mem hcomp) (old.unbound st mem) ?_ ?_ ?_ ?_
             · rw [List.map_append]
               refine List.nodup_append.mpr ⟨nd, by simp, fun a ha b hb eq => ?_⟩
               obtain ⟨y, hy, rfl⟩ := List.mem_map.mp ha
@@ -573,6 +600,18 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
               have before := old.walk st mem hcomp w hw
               rw [← last] at before
               exact before
+            · intro S hS
+              rw [List.mem_singleton.mp hS]
+              intro to fn₀ b₀ t₀ began body declared
+              have to : dest = none := to
+              have agrees : walk = startResultWalk R.tc R.prog[f']? dest.isSome := agrees
+              obtain rfl : f' = fn₀ := Option.some.inj ((lastFn_single hentry).symm.trans began)
+              rw [to, body] at agrees
+              exact ⟨rfl, releaseWalk R.tc t₀, agrees.trans (by simp [startResultWalk, declared])⟩
+            · intro _ ne to fn₀ b₀ t₀ began
+              refine old.walked st mem hcomp ne to fn₀ b₀ t₀ (Eq.trans ?_ began)
+              rw [hfr]
+              exact (lastFn_head (fst_eq hn rf.point)).symm
           | join n =>
             have h2 := join_strands hss
             rw [hM1s] at h2
@@ -636,6 +675,8 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
           have before := old.walk st mem hcomp w hw
           rw [← last] at before
           exact before)
+        (fun _ hS => by cases hS)
+        (fun _ ne to fn₀ b₀ t₀ began => old.walked st mem hcomp ne to fn₀ b₀ t₀ (last.symm.trans began))
       rwa [List.append_nil] at next_
     · rcases atomic_full hend hs hcomp hexh hp hmode hfr hss with ⟨seen', h2⟩ | h2
       · exact same h2 rfl (by simp [kids, awaited, hmode]) hcomp rfl rfl rfl rfl
@@ -646,10 +687,9 @@ theorem step_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) (old :
 
 /-- Every machine a realized run reaches keeps what `Joins` says. -/
 theorem reached_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) : Joins R m.strands := by
-  refine reaches_invariant (fun x => Joins R x.strands) ?_ ?_ reach.2.2.1
+  refine reach.invariant (fun x => Joins R x.strands) ?_ ?_
   · constructor <;> simp [Machine.start, claimed, kids, awaited]
-  · intro m₁ m₂ src hreach old step
-    have here : R.Reached m₁ := ⟨reach.1, reach.2.1, hreach, reach.2.2.2⟩
+  · intro m₁ m₂ src here _ old step
     cases src with
     | strand s =>
       have taken : stepBy R.code R.env m₁ s = some m₂ := step
@@ -672,6 +712,7 @@ theorem reached_joins (starts : StartsWalkTheirType R) (reach : R.Reached m) : J
 
 /-! ## A machine whose root has nothing left to join -/
 
+omit [Code C P] [DecidableEq Ty] in
 /-- Where the root has nothing left to join, every other strand has completed:
 one that has not is waited for by a strand that has not completed either, and
 so on up to the root. -/

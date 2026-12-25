@@ -24,7 +24,7 @@ inductive StartPlace where
   deriving DecidableEq, Repr
 
 -- spec WAIT-3 b831ecc6b88c2509
--- spec WAIT-3 73eea32c5c37cea6
+-- spec WAIT-3 6c596cddd2f110d1
 /-- A starting call as the judgment reads it: a call whose construct-table
 row starts a strand in its control column [GRAM-13], where it stands, whether
 its callee waits [WAIT-1], its callee's parameters that are not value
@@ -37,11 +37,11 @@ structure StartingCall where
   referenceParams : List String := []
   resultDrops : Bool := true
 
--- spec WAIT-3 73eea32c5c37cea6
+-- spec WAIT-3 6c596cddd2f110d1
 -- spec WAIT-3 36de9daca7ff374e
 /-- The judgment of a starting call [WAIT-3]: it stands as a whole statement
-or as the whole right-hand side of a binding statement; its callee may wait,
-read as a waiting function; every parameter of its callee is a value
+or as the whole right-hand side of a binding statement; it is a waiting call,
+its callee being a waiting function; every parameter of its callee is a value
 parameter; and, as a whole statement, its callee's result type has the drop
 property. A rejection's payload is the failed condition and its repair. -/
 def startingCall (c : StartingCall) : Option PermissionRejection :=
@@ -161,11 +161,15 @@ reach in the object's state is a path from the one binding, which [OWN-7]
 tells apart. `readOnlyWrites` lists the paths formed through the binding
 that a statement on a read-only handle writes, replaces whole, exchanges or
 consumes, through aliases, projections and call substitution [EFF-5];
-`waitingCalls` the calls in its guard and block that may wait;
+`waitingCalls` the waiting calls [WAIT-1] in its guard and block;
 `guardWrites` the paths its guard writes; `guardReaches` the types of the
-paths its guard reaches. -/
+paths its guard reaches; `guardCellCalls` the calls in its guard whose
+declared boundary reaches a type whose shared-access cell is one-word cell,
+as [PAR-1] judges the calls of a member. -/
 structure AtomicStmt where
   location : String
+  /-- Whether the function whose body holds it is a waiting function. -/
+  functionWaits : Bool := true
   handles : Nat := 1
   handle : HandleKind
   readOnlyWrites : List String := []
@@ -173,20 +177,22 @@ structure AtomicStmt where
   nested : Bool := false
   guardWrites : List String := []
   guardReaches : List Nat := []
+  guardCellCalls : List String := []
   namesBinding : Bool := true
 
 -- spec SHARE-2 5b0fd8b0eb1f6b0d
 -- spec SHARE-2 0949f363800acf0b
--- spec SHARE-2 2b6245bdd58350e8
--- spec SHARE-2 fbd7ae6ad7287e61
+-- spec SHARE-2 35deaf7c891043ea
+-- spec SHARE-2 7154f885d295a0a3
 -- spec SHARE-2 97b99b010a82d3e1
 -- spec SHARE-2 b61afc6c939bc439
 /-- The judgment of [SHARE-2]: the statement names one handle of a shared
 object; through a read-only handle every path formed through the binding is
-read-only; its guard and block contain no call that may wait and no atomic
+read-only; its guard and block contain no waiting call and no atomic
 statement; its guard writes no path and reaches no path any owned part of
-whose type has a changes-by-itself cell that holds `yes`; and its guard and
-block together name the binding. A rejection's payload is the failed
+whose type has a changes-by-itself cell that holds `yes`; no call in its guard
+has a declared boundary that reaches a one-word cell; and its guard and block
+together name the binding. A rejection's payload is the failed
 condition and its repair. -/
 def atomicStatement (T : TypeTable) (a : AtomicStmt) : Option PermissionRejection :=
   let reject := fun (payload : String) =>
@@ -197,18 +203,34 @@ def atomicStatement (T : TypeTable) (a : AtomicStmt) : Option PermissionRejectio
   | .other what => reject s!"{what} is no handle of a shared object; name a Shared or SharedRead handle"
   | kind =>
     if let p :: _ := a.waitingCalls then
-      reject s!"the call {p} may wait inside an atomic statement; make it after the statement"
+      reject s!"the call {p} is a waiting call inside an atomic statement; make it after the statement"
     else if a.nested then
       reject "an atomic statement contains another; make them one after the other"
     else if let p :: _ := a.guardWrites then
       reject s!"the guard writes {p}; a guard only reads"
     else if let some t := changing then
       reject s!"the guard reaches {(T.facts t).name}, which has a part that changes by itself; read it outside the guard"
+    else if let c :: _ := a.guardCellCalls then
+      reject s!"the guard calls {c}, whose declared boundary reaches a one-word cell; read the cell in the block or before the statement"
     else if let p :: _ := (if kind == .sharedRead then a.readOnlyWrites else []) then
       reject s!"{p} is formed through a read-only handle's binding and is written; take a Shared handle"
     else if !a.namesBinding then
       reject "neither the guard nor the block names the binding; remove the statement or use its state"
     else none
+
+-- spec WAIT-1 19f0573947cc2621
+-- spec WAIT-1 9f07d76a24ec2362
+/-- WAIT-1's judgment of an atomic statement, beside its judgment of a call
+(`wait1Check`): it is admitted only in the body of a waiting function. The
+payload is the atomic statement and the repair. -/
+def atomicInWaitingFunction (a : AtomicStmt) : Option PermissionRejection :=
+  if a.functionWaits then none
+  else some { rule := "WAIT-1", location := a.location,
+              payload := "an atomic statement in a function that does not wait; declare the function waits" }
+
+/-- The judgment of an atomic statement: WAIT-1's, then SHARE-2's. -/
+def atomicRejection (T : TypeTable) (a : AtomicStmt) : Option PermissionRejection :=
+  (atomicInWaitingFunction a).orElse fun _ => atomicStatement T a
 
 -- spec SHARE-2 8272667501cb06ac
 /-- The accesses of an atomic statement as a member's: its handle, read, and

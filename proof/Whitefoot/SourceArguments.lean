@@ -59,7 +59,11 @@ private theorem statementCall {prm : RowParams} {src : Source} {fn : String} {po
         (pi.next.map fun target =>
           let q := stmtContinuation info f pos target
           { fn, pos := q.1.1, phase := q.1.2 }) := by
-  simp only [sourceRowOf, sourceRowWith, hf, hi, moves]
+  have stage : listStage? prm src pi.stmt 0 = none := by
+    unfold listStage?
+    rw [kind]
+    rfl
+  simp only [sourceRowOf, sourceRowWith, hf, hi, stage, moves]
   simp only [stmtRow, kind, kids, hc] <;> rfl
 
 /-- The point the member's call resumes at returns from that member.

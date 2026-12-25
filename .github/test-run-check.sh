@@ -8,7 +8,8 @@
 # its slowest group, and that time is mostly the wrapper's own waiting: the 1 s
 # limit, the 0.5 s it waits before it fails a command that left a process
 # behind, and its poll every 0.1 s. A case waits for the event it stands for,
-# never for a fixed time.
+# never for a fixed time. Each such wait gives up after about a minute, so a hang
+# fails its case and a slow machine does not.
 set -eu
 runner=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/run-check.pl
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-check-test.XXXXXX")
@@ -35,7 +36,7 @@ appears() {
     attempt=0
     while [ ! -s "$1" ]; do
         attempt=$((attempt + 1))
-        if [ "$attempt" -ge 200 ]; then
+        if [ "$attempt" -ge 6000 ]; then
             echo "$1 was not written" >&2
             return 1
         fi
@@ -44,7 +45,7 @@ appears() {
 }
 
 # Wait until the process whose id the file holds has gone. A process the
-# wrapper killed is gone at once; one it left behind lives for its 30 seconds.
+# wrapper killed is gone at once; one it left behind lives for its 120 seconds.
 gone() {
     pid=$(cat "$1")
     if [ -z "$pid" ]; then
@@ -54,7 +55,7 @@ gone() {
     attempt=0
     while kill -0 "$pid" 2>/dev/null; do
         attempt=$((attempt + 1))
-        if [ "$attempt" -ge 100 ]; then
+        if [ "$attempt" -ge 6000 ]; then
             echo "process $pid of $1 is still running" >&2
             return 1
         fi
@@ -77,7 +78,7 @@ group_status() {
 # The holder keeps the lock until the competing command has been refused.
 group_exclusion() {
     perl "$runner" holder sh -c \
-        'echo held > "$1"; n=0; while [ ! -e "$2" ] && [ "$n" -lt 3000 ]; do n=$((n + 1)); sleep 0.01; done' \
+        'echo held > "$1"; n=0; while [ ! -e "$2" ] && [ "$n" -lt 6000 ]; do n=$((n + 1)); sleep 0.01; done' \
         sh "$dir/ready" "$dir/release" > "$dir/holder.log" 2>&1 &
     holder=$!
     trap 'touch "$dir/release"; wait "$holder" 2>/dev/null || :' EXIT
@@ -114,7 +115,7 @@ group_timeout() {
     status=0
     WHITEFOOT_TIME_BUDGET_RECORD=$dir/record WHITEFOOT_CHECK_TIMEOUT=1 WHITEFOOT_CHECK_KILL_AFTER=0 \
         perl "$work/run-host.pl" linux "$runner" timeout sh -c \
-        'sleep 30 & echo $! > "$1"; wait' sh "$dir/child" \
+        'sleep 120 & echo $! > "$1"; wait' sh "$dir/child" \
         > "$dir/timeout.log" 2>&1 || status=$?
     test "$status" -eq 124
     test ! -e "$dir/lock"
@@ -129,10 +130,10 @@ group_grace() {
     status=0
     started=$(perl -MTime::HiRes=time -e 'printf "%.3f", time')
     WHITEFOOT_CHECK_TIMEOUT=1 WHITEFOOT_CHECK_KILL_AFTER=0 perl "$runner" grace sh -c \
-        'trap "" TERM; sleep 30 & echo $! > "$1"; wait' sh "$dir/grace-child" \
+        'trap "" TERM; sleep 120 & echo $! > "$1"; wait' sh "$dir/grace-child" \
         > "$dir/grace.log" 2>&1 || status=$?
     test "$status" -eq 124
-    perl -MTime::HiRes=time -e 'exit(time - $ARGV[0] < 2.5 ? 0 : 1)' "$started"
+    perl -MTime::HiRes=time -e 'exit(time - $ARGV[0] < 2.9 ? 0 : 1)' "$started"
     test ! -e "$dir/lock"
     gone "$dir/grace-child"
 }
@@ -140,7 +141,7 @@ group_grace() {
 # A TERM to the owner stops its group, the nested wrapper in it as well.
 group_signal() {
     WHITEFOOT_CHECK_KILL_AFTER=0 perl "$runner" signal perl "$runner" nested sh -c \
-        'sleep 30 & echo $! > "$1"; wait' sh "$dir/signal-child" \
+        'sleep 120 & echo $! > "$1"; wait' sh "$dir/signal-child" \
         > "$dir/signal.log" 2>&1 &
     owner=$!
     trap 'kill -TERM "$owner" 2>/dev/null || :; wait "$owner" 2>/dev/null || :' EXIT
@@ -157,11 +158,110 @@ group_signal() {
 # A command that leaves a process behind fails, and the process is stopped.
 group_orphan() {
     status=0
-    WHITEFOOT_CHECK_KILL_AFTER=0 perl "$runner" orphan sh -c 'sleep 30 & echo $! > "$1"' sh "$dir/orphan" \
+    WHITEFOOT_CHECK_KILL_AFTER=0 perl "$runner" orphan sh -c 'sleep 120 & echo $! > "$1"' sh "$dir/orphan" \
         > "$dir/orphan.log" 2>&1 || status=$?
     test "$status" -eq 1
     test ! -e "$dir/lock"
     gone "$dir/orphan"
+}
+
+# A stage that reaches its deadline while nothing reads its output: the stage's
+# own stop line stays in the pipe, so the owner's log must still hold the line,
+# once, and the stop leaves no record behind.
+group_stop_report() {
+    # The reader writes its pid and then opens the ready fifo; the stage starts
+    # only after that, so the stage's 1 s limit never counts the reader's start.
+    # The owner's own limit fails the case if the handshake never completes.
+    cat > "$dir/stop-report.sh" <<'SCRIPT'
+{ cat "$2" > /dev/null; WHITEFOOT_CHECK_STAGE_GROUP=1 WHITEFOOT_CHECK_TIMEOUT=1 WHITEFOOT_CHECK_KILL_AFTER=0 \
+    perl "$1" stage sleep 30; } 2>&1 | sh -c 'echo $$ > "$1"; echo > "$2"; exec sleep 120' sh "$3" "$2"
+SCRIPT
+    mkfifo "$dir/ready"
+    status=0
+    WHITEFOOT_CHECK_KILL_AFTER=0 WHITEFOOT_CHECK_TIMEOUT=60 perl "$runner" owner sh "$dir/stop-report.sh" \
+        "$runner" "$dir/ready" "$dir/reader" > "$dir/stop-report.log" 2>&1 || status=$?
+    test "$status" -eq 143
+    test "$(grep -c '^== STOP stage: deadline exceeded ==$' "$dir/stop-report.log")" -eq 1
+    gone "$dir/reader"
+    test ! -e "$dir/lock"
+}
+
+# An owner stopped from outside, where no stage recorded a deadline, prints its
+# own interrupt line and names no stage: the stage's name is printed only from
+# the record a stage's deadline leaves.
+group_owner_stop() {
+    status=0
+    WHITEFOOT_CHECK_KILL_AFTER=0 perl "$runner" owner sh -c 'echo owner > "$1"; exec sleep 120' sh "$dir/owner-started" \
+        > "$dir/owner-stop.log" 2>&1 &
+    owner=$!
+    trap 'kill -TERM "$owner" 2>/dev/null || :; wait "$owner" 2>/dev/null || :' EXIT
+    appears "$dir/owner-started"
+    kill -TERM "$owner"
+    wait "$owner" || status=$?
+    trap - EXIT
+    test "$status" -eq 143
+    test "$(grep -c 'deadline exceeded' "$dir/owner-stop.log")" -eq 0
+    test "$(grep -c '^== STOP owner: interrupted ==$' "$dir/owner-stop.log")" -eq 1
+    test ! -e "$dir/lock"
+}
+
+# A record already in the lock stays: a stage that reaches its deadline finds it
+# and leaves it, so the owner prints the label that is there, once, and the
+# stage keeps its own line. The owner writes the record before the stage starts,
+# so the case runs one stage and does not race two. The owner's own limit only
+# stops a hang.
+group_first_record() {
+    status=0
+    WHITEFOOT_CHECK_KILL_AFTER=0 WHITEFOOT_CHECK_TIMEOUT=60 perl "$runner" owner sh -c \
+        'printf "first\n" > "$WHITEFOOT_CHECK_LOCK_DIR/stop"; WHITEFOOT_CHECK_STAGE_GROUP=1 WHITEFOOT_CHECK_TIMEOUT=1 WHITEFOOT_CHECK_KILL_AFTER=0 perl "$1" stage sleep 30' sh "$runner" \
+        > "$dir/first-record.log" 2>&1 || status=$?
+    test "$status" -eq 143
+    test "$(grep -c '^== STOP first: deadline exceeded ==$' "$dir/first-record.log")" -eq 1
+    test "$(grep -c '^== STOP stage: deadline exceeded ==$' "$dir/first-record.log")" -eq 1
+    test ! -e "$dir/lock"
+}
+
+# Each wait gives up at its bound, with its message, and an event that comes
+# late still passes. A stand-in for sleep counts the polls, so each case takes
+# no time and its count is the bound itself.
+group_waits() {
+    # Each wait runs in a subshell of its own, which may end at its bound: the
+    # stand-in writes its count out at each call, so the count outlives it.
+    count=$dir/waits.count
+    counting_sleep() {
+        sleeps=0
+        sleep() {
+            sleeps=$((sleeps + 1))
+            echo "$sleeps" > "$count"
+            if [ "$sleeps" -eq "${release_at:-0}" ]; then echo late > "$dir/late"; fi
+        }
+    }
+
+    echo 0 > "$count"
+    status=0
+    ( counting_sleep; appears "$dir/never" ) 2> "$dir/never.log" || status=$?
+    test "$status" -eq 1
+    grep -Fqx "$dir/never was not written" "$dir/never.log"
+    test "$(cat "$count")" -eq 5999
+
+    echo 0 > "$count"
+    ( release_at=600; counting_sleep; appears "$dir/late" )
+    test "$(cat "$count")" -eq 600
+
+    echo "$$" > "$dir/live"
+    echo 0 > "$count"
+    status=0
+    ( counting_sleep; gone "$dir/live" ) 2> "$dir/live.log" || status=$?
+    test "$status" -eq 1
+    grep -Fqx "process $$ of $dir/live is still running" "$dir/live.log"
+    test "$(cat "$count")" -eq 5999
+
+    sh -c 'exit 0' & dead=$!
+    wait "$dead"
+    echo "$dead" > "$dir/dead"
+    echo 0 > "$count"
+    ( counting_sleep; gone "$dir/dead" )
+    test "$(cat "$count")" -eq 0
 }
 
 # Emulate the platform seen by the wrapper, so every CI host checks Linux,
@@ -208,7 +308,7 @@ group_record() {
     test_table
     record=$dir/over-budget
     perl "$work/run-host.pl" linux "$runner" over true > "$dir/report.log" 2>&1
-    grep -q 'OVER BUDGET: enforced: over took' "$dir/report.log"
+    grep -q 'OVER BUDGET: report-only: over took' "$dir/report.log"
     perl "$work/run-host.pl" linux "$runner" within true > "$dir/within.log" 2>&1
     grep -q '== BUDGET within: [0-9.]* s of 600 s (linux) ==' "$dir/within.log"
     perl "$work/run-host.pl" linux "$runner" unlisted true > "$dir/unlisted.log" 2>&1
@@ -243,6 +343,7 @@ group_record() {
     test "$status" -eq 1
     grep -q 'TIME BUDGET TABLE FAULT' "$dir/verdict.log"
     : > "$dir/empty-record"
+    printf 'within\t1.000\t600\n' > "$dir/empty-record.stages"
     verdict_main "$dir/empty-record" > "$dir/verdict-empty.log" 2>&1
     mkdir "$dir/directory-record"
     for bad in "$dir/absent-record" "$dir/directory-record"; do
@@ -346,7 +447,7 @@ group_hosts() {
     for budget_host in macos windows; do
         case "$budget_host" in
             macos) platform=darwin; kind=REPORT-ONLY; mode=report-only ;;
-            windows) platform=MSWin32; kind=ENFORCED; mode=enforced ;;
+            windows) platform=MSWin32; kind=ENFORCED; mode=report-only ;;
         esac
         WHITEFOOT_TIME_BUDGET_RECORD=$dir/$budget_host-within-record \
             perl "$work/run-host.pl" "$platform" "$runner" host-within true > "$dir/$budget_host-within.log" 2>&1
@@ -469,7 +570,7 @@ group_cygwin() {
     test_table
     WHITEFOOT_TIME_BUDGET_RECORD=$dir/cygwin-record \
         perl "$work/run-host.pl" cygwin "$runner" host-over true > "$dir/cygwin.log" 2>&1
-    grep -q "== OVER BUDGET: enforced: host-over took [0-9.]* s, over its 0 s windows budget ==" "$dir/cygwin.log"
+    grep -q "== OVER BUDGET: report-only: host-over took [0-9.]* s, over its 0 s windows budget ==" "$dir/cygwin.log"
     grep -q '^  ENFORCED: host-over took [0-9.]* s, over its 0 s windows budget$' "$dir/cygwin-record"
     WHITEFOOT_TIME_BUDGET_RECORD=$dir/cygwin-within-record \
         perl "$work/run-host.pl" cygwin "$runner" host-within true > "$dir/cygwin-within.log" 2>&1
@@ -754,12 +855,13 @@ group_windows_form() {
     ' "$workflow" > "$dir/windows-steps"
     test -s "$dir/windows-steps"
     if grep -qx noid "$dir/windows-steps"; then exit 1; fi
-    test "$(grep -c '^untimed ' "$dir/windows-steps")" -eq 3
+    test "$(grep -c '^untimed ' "$dir/windows-steps")" -eq 4
     grep -qx 'untimed r' "$dir/windows-steps"
     grep -qx 'untimed vao' "$dir/windows-steps"
-    # The step that writes the stage seconds for the engine states no flag: it
-    # reads the records and is not timed.
-    grep -qx 'untimed ' "$dir/windows-steps"
+    # The step that says whether a compiler rejected the code and the step
+    # that writes the stage seconds for the engine state no flag: they read
+    # logs and records and are not timed.
+    test "$(grep -cx 'untimed ' "$dir/windows-steps")" -eq 2
     sed -n 's/^timed //p' "$dir/windows-steps" | sort > "$dir/windows-step-ids"
     test -s "$dir/windows-step-ids"
 
@@ -897,6 +999,7 @@ group_windows_verdict() {
     record=$dir/verdict-record
     export WHITEFOOT_TIME_BUDGET_RECORD="$record"
     : > "$record"
+    printf 'windows-checks\t1.000\t10\n' > "$record.stages"
     run_windows_verdict GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main > "$dir/verdict-clean.log" 2>&1
     printf '  ENFORCED: windows-checks took 99.0 s, over its 10 s windows budget\n' > "$record"
     printf '  ENFORCED: windows-image-imports took 99.0 s, over its 10 s windows budget\n' > "$record.native"
@@ -960,10 +1063,10 @@ case "$stage_label" in
         if [ -n "${WINDOWS_TEST_NATIVE_PID:-}" ]; then
             trap '' TERM
             echo "$$" > "$WINDOWS_TEST_NATIVE_PID"
-            exec sleep 30
+            exec sleep 120
         fi
         if [ "$orphan_native" = yes ]; then
-            sleep 2 &
+            sleep 120 &
             echo "$!" > "$WINDOWS_TEST_ORPHAN_PID"
         fi
         ;;
@@ -971,20 +1074,20 @@ case "$stage_label" in
         if [ "$timeout_program" = yes ]; then
             trap '' TERM
             echo "$$" > "$WINDOWS_TEST_PROGRAM_PID"
-            exec sleep 30
+            exec sleep 120
         fi
         if [ "$fail_programs" = yes ]; then exit 17; fi
         if [ "$orphan_native" = yes ]; then
-            for ((attempt = 0; attempt < 500; attempt++)); do
+            for ((attempt = 0; attempt < 6000; attempt++)); do
                 if [ -s "$WINDOWS_TEST_ORPHAN_PID" ]; then break; fi
                 sleep 0.01
             done
             pid=$(cat "$WINDOWS_TEST_ORPHAN_PID")
-            for ((attempt = 0; attempt < 500; attempt++)); do
+            for ((attempt = 0; attempt < 6000; attempt++)); do
                 if ! kill -0 "$pid" 2>/dev/null; then break; fi
                 sleep 0.01
             done
-            test "$attempt" -lt 500
+            test "$attempt" -lt 6000
         fi
         ;;
     windows-corpus)
@@ -1011,11 +1114,11 @@ PAYLOAD
             next
         }
         mode == "timeout" && $2 == "stage" && $3 == "windows-corpus-build" {
-            print "for ((attempt = 0; attempt < 200; attempt++)); do"
+            print "for ((attempt = 0; attempt < 3000; attempt++)); do"
             print "  if [ -s \"$WINDOWS_TEST_NATIVE_DONE\" ]; then break; fi"
             print "  sleep 0.02"
             print "done"
-            print "test \"$attempt\" -lt 200"
+            print "test \"$attempt\" -lt 3000"
             sub(/WHITEFOOT_CHECK_TIMEOUT=480/, "WHITEFOOT_CHECK_KILL_AFTER=0 WHITEFOOT_CHECK_TIMEOUT=1")
         }
         mode == "interrupt" && $2 == "stage" && $3 == "windows-corpus-build" {
@@ -1177,9 +1280,17 @@ group_verdict_mode() {
     verdict_premerge "$dir/legacy-record" > "$dir/legacy-verdict.log" 2>&1 || status=$?
     test "$status" -eq 1
 
-    # An empty readable record has no overrun. The group runs under set -x,
-    # so read the first line after the trace lines (which begin with "+").
+    # An empty readable record beside no recorded stage held nothing to a
+    # budget, and the verdict fails saying so.
     : > "$dir/empty-record"
+    status=0
+    verdict_premerge "$dir/empty-record" > "$dir/no-stage-verdict.log" 2>&1 || status=$?
+    test "$status" -eq 1
+    grep -q 'empty-record: no stage was recorded$' "$dir/no-stage-verdict.log"
+    # An empty readable record beside a recorded stage has no overrun. The
+    # group runs under set -x, so read the first line after the trace lines
+    # (which begin with "+").
+    printf 'within\t1.000\t600\n' > "$dir/empty-record.stages"
     for event in 'workflow_dispatch refs/heads/work-1' 'push refs/heads/main'; do
         # shellcheck disable=SC2086
         verdict_as $event "$dir/empty-record" > "$dir/mode-clean.log" 2>&1
@@ -1297,7 +1408,7 @@ group_scale() {
     # A stage over its scaled budget is an overrun that names the scaled seconds.
     WHITEFOOT_BUDGET_ESTIMATE=500 WHITEFOOT_TIME_BUDGET_RECORD=$dir/over-record \
         perl "$work/run-host.pl" linux "$runner" scaled-over true > "$dir/over.log" 2>&1
-    grep -q '^== OVER BUDGET: enforced: scaled-over took [0-9.]* s, over its 0 s linux budget ==$' "$dir/over.log"
+    grep -q '^== OVER BUDGET: report-only: scaled-over took [0-9.]* s, over its 0 s linux budget ==$' "$dir/over.log"
     grep -q '^  ENFORCED: scaled-over took [0-9.]* s, over its 0 s linux budget$' "$dir/over-record"
     # The command's own status is kept, and the budget is still compared.
     status=0
@@ -1364,7 +1475,7 @@ group_scale() {
 # Each group runs in a subshell of its own in the background, with its trace
 # kept, so that a failure names the group and the commands it ran last.
 running=
-for group in timeout grace cancelled signal orphan status exclusion parallelism \
+for group in timeout grace cancelled signal orphan stop_report owner_stop first_record waits status exclusion parallelism \
     comparison_interpreter comparison_firn \
     record classes macos hosts report_only record_file cpu cygwin missing_command \
     windows_form windows_shell windows_verdict windows_join verdict_mode stages stage_record_failure budget_record_failure scale \

@@ -387,7 +387,13 @@ for shard in 1/4 2/4; do
 done
 unit_profile unit all github-hosted Linux 'unset unset'
 unit_profile unit all github-hosted macOS 'unset unset'
-unit_profile corpus walk-2/3 github-hosted Linux 'unset unset'
+for shard in walk-1/3 walk-2/3 walk-3/3 receipts rest; do
+    unit_profile corpus "$shard" github-hosted Linux 'off unset'
+done
+unit_profile corpus walk-2/3 self-hosted Linux 'unset unset'
+unit_profile corpus walk-2/3 '' Linux 'unset unset'
+unit_profile corpus walk-2/3 github-hosted macOS 'unset unset'
+unit_profile corpus all github-hosted Linux 'unset unset'
 
 # The toolchain wait runs where a group's tests begin if the group compiles
 # first, and before its stage starts otherwise. The build comes

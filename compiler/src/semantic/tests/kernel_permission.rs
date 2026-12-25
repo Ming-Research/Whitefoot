@@ -9,13 +9,18 @@
 //! active checker's verdicts and the source spellings went to.
 
 use crate::SemanticOutcome;
-use crate::ir::IrRegionKind;
+use crate::ir::{IrAnalysisInstruction, IrInstruction, IrRegionKind};
 use crate::NodePath;
 use crate::semantic::kernel::certificate::rejection::{Condition, Disposition as Derived, Prf1, Rejection};
 use crate::semantic::kernel::certificate;
 use crate::semantic::kernel::derive;
 use crate::semantic::kernel::permission::apart::{contained, rejection, settled};
-use crate::semantic::kernel::sources::derivation::Judged;
+use crate::semantic::kernel::derive::Shortcuts;
+use crate::semantic::kernel::meeting::{Answers, Question, found};
+use crate::semantic::kernel::sources::derivation::{Derivation, Judged, One};
+use crate::semantic::kernel::state::Point;
+use crate::semantic::kernel::state::values::Step;
+use crate::semantic::places::WindowPart;
 use crate::semantic::kernel::state::StateFailure;
 use crate::semantic::kernel::state::accesses::AccessKind;
 use crate::semantic::kernel::permission::recording::{FunctionRecord, GroupRecord, Recording};
@@ -29,9 +34,17 @@ use crate::semantic::kernel::state::recording::Recording as States;
 
 use super::with_semantics;
 
+mod alone;
+mod endless;
 mod enumerated;
 mod key_sets;
+mod layered;
+mod lengths;
+mod rebound;
+mod resting;
+mod segments;
 mod shared;
+mod shared_handles;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
@@ -96,6 +109,7 @@ fn kind(verdict: &Verdict) -> String {
         Verdict::Granted => "granted".to_owned(),
         Verdict::NotGranted(Overlapping { disposition, .. }) => format!("{disposition:?}"),
         Verdict::Excluded(exclusion) => format!("{exclusion:?}"),
+        Verdict::Rests(resting) => format!("{resting:?}"),
     }
 }
 
@@ -457,7 +471,7 @@ fn each_inventory_reads_its_own_callee_bodies() {
                 counted
                     .cells
                     .iter()
-                    .map(|cell| cell.accumulation)
+                    .map(|cell| cell.accumulation.clone())
                     .collect::<Vec<_>>(),
             )
         })
@@ -499,7 +513,7 @@ fn a_refuted_certificate_rejects_with_its_pair_and_the_repaired_source_holds() {
     );
     assert_eq!(
         rejected.payload,
-        "the write `set cells^.inner[0_u64] = k;` (line 8) and the write `set cells^.inner[0_u64] = k;` (line 8) of another iteration"
+        "the write `set cells^.inner[0_u64] = k;` (line 8) and the write `set cells^.inner[0_u64] = k;` (line 8) of another iteration, refuted"
     );
     assert_eq!(
         rejected.repair.as_deref(),
@@ -561,6 +575,7 @@ fn a_certificate_names_its_first_pair_left_overlapping() {
         rejected.payload,
         report(&functions, "paint")
     );
+    assert!(rejected.payload.ends_with(" of another iteration, unproved"), "{}", rejected.payload);
     assert!(*refuted, "the certificate records that a later pair is refuted");
     assert_eq!(kind(&counted.verdict), "Refuted", "{}", report(&functions, "paint"));
 }
@@ -780,8 +795,8 @@ fn a_step_beside_branches_that_separate_makes_the_certificate_redundant() {
 fn a_failure_of_the_state_of_a_certificate_is_its_gap() {
     assert_eq!(contained(Ok(Apart::Holds)), Apart::Holds);
     assert_eq!(
-        contained(Err(StateFailure("the binder is freed in a state that has formed values".to_owned()))),
-        Apart::Gap("the binder is freed in a state that has formed values".to_owned())
+        contained(Err(StateFailure("a counted loop's header carries no binder".to_owned()))),
+        Apart::Gap("a counted loop's header carries no binder".to_owned())
     );
 }
 
@@ -1388,10 +1403,10 @@ fn a_read_of_an_accumulated_cell_reaching_another_write_keeps_a_certificate_with
     assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
 }
 
-/// [PAR-3] a loop whose body never completes has no backedge, so the permission
-/// frees its binder in a state of its own; the certificate with steps is judged
-/// in a state that frees it too, and holds where its steps separate the writes
-/// and rejects where one is missing.
+/// [PAR-3, STATE-5] a loop whose body never completes has no backedge, and its
+/// binder still holds a value of its own at the header, so the certificate with
+/// steps holds where its steps separate the writes and rejects where one is
+/// missing.
 #[test]
 fn a_certificate_with_steps_on_a_loop_whose_body_never_completes_is_judged_as_any_other() {
     let endless = |source: &str| {
@@ -1697,13 +1712,17 @@ fn a_paged_loop_is_apart_until_it_reads_the_next_element() {
 /// Each separation certificate's verdict in the conformance case `id`, by the
 /// function that carries it, over every inventory.
 fn case_certificates(id: &str) -> Vec<(String, Apart)> {
+    source_certificates(&case_source(id))
+}
+
+/// The source of the conformance case `id`.
+fn case_source(id: &str) -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("the compiler package lives directly under the repository root")
         .join("tests/conformance/cases")
         .join(format!("{id}.wf"));
-    let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()));
-    source_certificates(&source)
+    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{} reads: {error}", path.display()))
 }
 
 fn source_certificates(source: &str) -> Vec<(String, Apart)> {
@@ -2039,6 +2058,14 @@ fn assert_holds(items: &str, name: &str) {
     assert_eq!((permission.as_str(), apart), ("granted", Apart::Holds), "{shown}");
 }
 
+/// The certificate holds, and the loop has no permission for what the
+/// iteration owes and does not derive, `owed` [PAR-1].
+fn assert_rests_and_holds(items: &str, name: &str, owed: &str) {
+    let (permission, apart, shown) = certified_loop(items, name);
+    assert_eq!(apart, Apart::Holds, "{shown}");
+    assert!(permission.starts_with("Obligation") && permission.contains(owed), "{owed}: {permission}: {shown}");
+}
+
 /// The certificate rejects at a pair of accesses, and the loop has no
 /// permission.
 fn assert_overlaps(items: &str, name: &str) {
@@ -2206,13 +2233,14 @@ fn a_local_invariant_not_judged_leaves_the_certificate_unproved() {
 }
 
 /// [PAR-1, STATE-5] an inner loop's invariant that the iteration derives
-/// itself at every input stays a fact beside one it does not.
+/// itself at every input stays a fact beside one it does not. The one it does
+/// not is owed by the iteration too, so the loop has no permission.
 #[test]
 fn an_inner_invariant_an_iteration_derives_itself_separates_beside_one_it_does_not() {
     let source = |placed: &str| {
         format!("fn trail(count: u64, out: &[u64]) -> result: u64 writes(out) {{\n  let done = 0_u64;\n  for (\n    k in 0_u64..count,\n    invariant counted: done == k,\n    apart(i, j) {{\n    }}\n  ) {{\n    let y = 0_u64;\n    let z = k;\n    for (\n      r in 0_u64..2_u64,\n      invariant behind: y <= done{placed}\n    ) {{\n      if z < out^.len {{\n        set out^[z] = k;\n      }}\n      set y = k;\n      set z = k;\n    }}\n    set done = done +wrap 1_u64;\n  }}\n  return done;\n}}\n")
     };
-    assert_holds(&source(",\n      invariant placed: z == k"), "trail");
+    assert_rests_and_holds(&source(",\n      invariant placed: z == k"), "trail", "an invariant of an inner loop");
     assert_overlaps(&source(""), "trail");
 }
 
@@ -2435,6 +2463,8 @@ fn a_local_step_naming_the_loops_own_range_invariant_leaves_only_its_fact_out() 
 /// invariant. `near` needs `k <= done` at the inner loop's next round, which
 /// only the judged loop's `counted` gives, so it is no fact of an iteration
 /// judged alone, and `low`, derived from it in order, is not derived there.
+/// `low` is an obligation of the iteration too, so the loop whose certificate
+/// needs no fact of it still has no permission.
 #[test]
 fn a_local_step_naming_a_withheld_inner_range_invariant_leaves_only_its_fact_out() {
     let source = |index: &str| {
@@ -2444,7 +2474,7 @@ fn a_local_step_naming_a_withheld_inner_range_invariant_leaves_only_its_fact_out
     assert_ne!(plain, source("k"));
     let (outcome, _) = judged(&format!("{plain}{MAIN}"));
     assert_eq!(outcome, "accepted", "the step is derived in order");
-    assert_holds(&source("k"), "trail");
+    assert_rests_and_holds(&source("k"), "trail", "a local invariant");
     assert_overlaps(&source("at"), "trail");
 }
 
@@ -2472,6 +2502,248 @@ fn an_inner_invariant_whose_subscript_an_iteration_does_not_bound_separates_noth
     let (_, apart, shown) = certified_loop(&source("k"), "stall");
     assert_eq!(apart, Apart::Holds, "{shown}");
     assert_overlaps(&source("twice"), "stall");
+}
+
+/// A page formed before two uses beside its window's next slot: a statement
+/// beside an append, and one call that takes the page and appends.
+const PAGE_BESIDE_NEXT: &str = "fn first_of(run: &[u64]) -> result: u64 reads(run) {\n  if run^.len > 0_u64 {\n    return run^[0_u64];\n  }\n  return 0_u64;\n}\n\nfn add(window: &Paged<u64>, run: &[u64]) -> result: unit reads(run), writes(window.next), writes(window.len) contract {\n  requires window^.len < window^.cap;\n} {\n  let value = first_of(run: run);\n  place_back(window: window, value: value);\n  return unit;\n}\n\nfn cut(window: &Paged<u64>) -> result: unit writes(window.last), writes(window.len) {\n  if window^.len > 0_u64 {\n    let old = take_back(window: window);\n  }\n  return unit;\n}\n\nfn aside(window: &Paged<u64>) -> result: u64 writes(window) contract {\n  requires 0_u64 < window^.pages.len;\n} {\n  let page = &window^.pages[0_u64];\n  if window^.len < window^.cap {\n    let seen = first_of(run: page);\n    place_back(window: window, value: 1_u64);\n    return seen;\n  }\n  return 0_u64;\n}\n\nfn together(window: &Paged<u64>) -> result: unit writes(window) contract {\n  requires 0_u64 < window^.pages.len;\n} {\n  let page = &window^.pages[0_u64];\n  if window^.len < window^.cap {\n    add(window: window, run: page);\n  }\n  return unit;\n}\n";
+
+/// [WIN-2, EFF-5, PAR-1] a page and its window's `next` stand to each other
+/// in one way, whichever judgment asks: apart where the page was formed under
+/// the length the window still has, and open for both where a call may have
+/// shortened the window since.
+#[test]
+fn a_page_beside_next_has_one_answer_for_a_call_and_for_two_statements() {
+    let answers = |source: &str| {
+        let (_, groups) = judged(source);
+        let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+        let (record, permissions) = function(&functions, "aside");
+        // The arm's statements are the last the function has a pair of.
+        let [.., pair, _] = permissions.pairs.as_slice() else {
+            panic!("the arm's two pairs: {permissions:?}");
+        };
+        let spelled = (record.spell(&pair.first), record.spell(&pair.second));
+        let statements = kind(&pair.verdict) == "granted";
+
+        let relations = Relations::start();
+        let states = States::keeping(&["together"]);
+        with_semantics(source.as_bytes(), |_| ());
+        let (_, kept) = states.finish();
+        drop(relations.finish());
+        let form = kept.first().expect("the calling function is kept");
+        let mut state = form.state().expect("the state forms");
+        let mut one = One::new(Shortcuts::On);
+        form.sources(&mut state, &mut one).expect("the sources form");
+        let (at, call) = form
+            .form
+            .blocks
+            .iter()
+            .enumerate()
+            .flat_map(|(block, body)| body.instructions.iter().enumerate().map(move |(index, one)| (block, index, one)))
+            .find_map(|(block, index, instruction)| match instruction {
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) if call.arguments.len() == 2 => {
+                    Some((Point::at(block, index).expect("a point"), call))
+                }
+                _ => None,
+            })
+            .expect("the call of two arguments");
+        let next = Step::Part { part: WindowPart::Next, length: None };
+        let mut side = |position, below: &[Step]| {
+            state.argument_side(call, position, below, at).expect("the side is read").expect("the side is known")
+        };
+        let (next, page) = (side(0, &[next]), side(1, &[]));
+        let mut answers = Answers::default();
+        let together = found(&mut state, Question::Overlap, (&next, &page), at, &mut |state, condition| {
+            answers.get((condition, (0, 0)), &[], |((condition, _), _)| one.meeting(state, at, condition).map(Some))
+                .map(|(answer, _)| answer)
+        })
+        .expect("the places are compared")
+        .0;
+        (spelled, statements, !together.open)
+    };
+    let source = format!("{PAGE_BESIDE_NEXT}{MAIN}");
+    let ((first, second), statements, call) = answers(&source);
+    assert!(first.contains("let seen") && second.contains("place_back"), "{first} beside {second}");
+    assert_eq!((statements, call), (true, true), "a page formed under the window's length");
+
+    let formed = "  let page = &window^.pages[0_u64];\n";
+    let shortened = source.replace(formed, &format!("{formed}  cut(window: window);\n"));
+    let (_, statements, call) = answers(&shortened);
+    assert_eq!((statements, call), (false, false), "a page formed before the window was shortened");
+}
+
+/// `helpers`, then a function `loops` whose one counted loop runs `body` over
+/// `cells`, a reference of type `ty`: its verdict and what each cell of it
+/// accumulates by, with the report.
+fn helper_loop(helpers: &str, ty: &str, body: &str) -> (String, Vec<Accumulation>, String) {
+    let functions = concrete(&format!(
+        "{helpers}\nfn loops(cells: &{ty}, n: u64) -> result: unit writes(cells) {{\n  for (i in 0_u64..n) {{\n{body}  }}\n  return unit;\n}}\n"
+    ));
+    let counted = only_loop(&functions, "loops");
+    (
+        kind(&counted.verdict),
+        counted.cells.iter().map(|cell| cell.accumulation.clone()).collect(),
+        report(&functions, "loops"),
+    )
+}
+
+/// [PAR-4] a helper that reads the length of what it accumulates into, before
+/// each accumulation, accumulates for its caller: no iteration's write
+/// changes the length.
+#[test]
+fn a_helper_that_reads_a_length_accumulates_for_its_caller() {
+    let added = "fn add(cells: &[u64], at: u64, value: u64) -> result: unit writes(cells) {\n  if at < cells^.len {\n    set cells^[at] = cells^[at] +wrap value;\n  }\n  return unit;\n}\n";
+    let (verdict, cells, report) = helper_loop(added, "[u64]", "    add(cells: cells, at: 0_u64, value: i);\n");
+    assert_eq!((verdict.as_str(), &cells[..]), ("granted", &[Accumulation::Row("+wrap")][..]), "{report}");
+    let marked = "fn mark(cells: &[u64], at: u64) -> result: unit writes(cells) {\n  if at < cells^.len {\n    set cells^[at] = 7_u64;\n  }\n  return unit;\n}\n";
+    let (verdict, cells, report) = helper_loop(marked, "[u64]", "    mark(cells: cells, at: 0_u64);\n");
+    assert_eq!(verdict, "granted", "{report}");
+    assert!(matches!(&cells[..], [Accumulation::Mark(_)]), "{cells:?}\n{report}");
+}
+
+/// [PAR-4] what the length read does not admit: a helper that also changes
+/// the length, and one that also reads another element.
+#[test]
+fn a_helper_that_changes_the_length_or_reads_another_element_accumulates_nothing() {
+    let grown = "fn add(cells: &Slots<u64, 8>, value: u64) -> result: unit writes(cells) {\n  if 0_u64 < cells^.len {\n    set cells^[0_u64] = cells^[0_u64] +wrap value;\n  }\n  if cells^.len < cells^.cap {\n    place_back(window: cells, value: 0_u64);\n  }\n  return unit;\n}\n";
+    let (verdict, cells, report) = helper_loop(grown, "Slots<u64, 8>", "    add(cells: cells, value: i);\n");
+    assert_ne!(verdict, "granted", "{report}");
+    assert_eq!(cells, [], "{report}");
+    let read = "fn add(cells: &[u64], value: u64) -> result: unit writes(cells) {\n  if 1_u64 < cells^.len {\n    if cells^[1_u64] == 0_u64 {\n      set cells^[0_u64] = cells^[0_u64] +wrap value;\n    }\n  }\n  return unit;\n}\n";
+    let (verdict, cells, report) = helper_loop(read, "[u64]", "    add(cells: cells, value: i);\n");
+    assert_ne!(verdict, "granted", "{report}");
+    assert_eq!(cells, [], "{report}");
+}
+
+/// [PAR-4, TYPE-12] a helper whose mark writes a value that has a measure
+/// accumulates for its caller only where it reads no measure: a mark of a
+/// whole window gives the window the length the mark's value has, which a read
+/// in another iteration would see.
+#[test]
+fn a_helper_that_marks_a_value_with_a_measure_and_reads_one_accumulates_nothing() {
+    let windows = "fn empty(cells: &Array<Slots<u64, 8>, 2>) -> result: unit writes(cells) {\n  if 0_u64 < cells^[0_u64].len {\n    let none = slots_new::<u64, 8>();\n    set cells^[0_u64] = move none;\n  }\n  return unit;\n}\n";
+    let (verdict, cells, printed) = helper_loop(windows, "Array<Slots<u64, 8>, 2>", "    empty(cells: cells);\n");
+    assert_ne!(verdict, "granted", "{printed}");
+    assert_eq!(cells, [], "{printed}");
+    let rows = |test: &str| {
+        let functions = concrete(&format!(
+            "const zeros: Array<u64, 2> =[0_u64, 0_u64];\n\nfn wipe(cells: &[Array<u64, 2>], at: u64) -> result: unit writes(cells) contract {{\n  requires at < cells^.len;\n}} {{\n{test}  set cells^[at] = zeros;\n  return unit;\n}}\n\nfn loops(cells: &[Array<u64, 2>], n: u64) -> result: unit writes(cells) contract {{\n  requires 0_u64 < cells^.len;\n}} {{\n  for (i in 0_u64..n) {{\n    wipe(cells: cells, at: 0_u64);\n  }}\n  return unit;\n}}\n"
+        ));
+        let counted = only_loop(&functions, "loops");
+        (kind(&counted.verdict), counted.cells.len(), report(&functions, "loops"))
+    };
+    let (verdict, cells, report) = rows("");
+    assert_eq!((verdict.as_str(), cells), ("granted", 1), "{report}");
+    let (verdict, cells, report) = rows("  let length = cells^.len;\n");
+    assert_ne!(verdict, "granted", "{report}");
+    assert_eq!(cells, 0, "{report}");
+}
+
+/// [PAR-4] marks made through calls pair only where they write one value:
+/// two helpers that write one constant accumulate together, a helper beside a
+/// mark of the loop's own body does, and two of different constants do not.
+#[test]
+fn marks_through_two_helpers_accumulate_only_with_one_value() {
+    let marks = |second: &str| {
+        format!(
+            "fn first(cells: &[u64]) -> result: unit writes(cells) {{\n  if 0_u64 < cells^.len {{\n    set cells^[0_u64] = 7_u64;\n  }}\n  return unit;\n}}\n\nfn second(cells: &[u64]) -> result: unit writes(cells) {{\n  if 0_u64 < cells^.len {{\n    set cells^[0_u64] = {second};\n  }}\n  return unit;\n}}\n"
+        )
+    };
+    let both = "    first(cells: cells);\n    second(cells: cells);\n";
+    let (verdict, _, report) = helper_loop(&marks("7_u64"), "[u64]", both);
+    assert_eq!(verdict, "granted", "{report}");
+    let (verdict, _, report) = helper_loop(&marks("8_u64"), "[u64]", both);
+    assert_ne!(verdict, "granted", "{report}");
+    let first = "fn first(cells: &Array<u64, 4>) -> result: unit writes(cells) {\n  set cells^[0_u64] = 7_u64;\n  return unit;\n}\n";
+    let beside = |value: &str| format!("    first(cells: cells);\n    set cells^[0_u64] = {value};\n");
+    let (verdict, _, report) = helper_loop(first, "Array<u64, 4>", &beside("7_u64"));
+    assert_eq!(verdict, "granted", "{report}");
+    let (verdict, _, report) = helper_loop(first, "Array<u64, 4>", &beside("8_u64"));
+    assert_ne!(verdict, "granted", "{report}");
+}
+
+/// [PAR-4] a helper whose own loop marks at places it reads elsewhere, each
+/// tested against the length first, accumulates for its caller, whether the
+/// length is a range reference's or that of an array in a box.
+#[test]
+fn a_helper_that_tests_each_place_against_a_length_accumulates_through_a_slice_and_a_box() {
+    for (ty, cells, passed) in [
+        ("[u64]", "words^", "&words.inner[0_u64..64_u64]"),
+        ("Box<Array<u64>>", "words^.inner", "&words"),
+    ] {
+        let functions = concrete(&format!(
+            "fn mark(ids: &[u64], words: &{ty}, bit: u64) -> result: unit reads(ids), writes(words) {{\n  for (step in 0_u64..ids^.len) {{\n    let slot = ids^[step];\n    if slot < {cells}.len {{\n      let old = {cells}[slot];\n      let marked = ior(old, bit);\n      set {cells}[slot] = marked;\n    }}\n  }}\n  return unit;\n}}\n\nfn loops(ids: &[u64], rounds: u64) -> result: Box<Array<u64>> reads(ids) {{\n  let words = box_array_filled::<u64>(count: 64_u64, value: 0_u64);\n  for (round in 0_u64..rounds) {{\n    mark(ids: ids, words: {passed}, bit: round);\n  }}\n  return move words;\n}}\n"
+        ));
+        assert_eq!(kind(&only_loop(&functions, "loops").verdict), "granted", "{ty}: {}", report(&functions, "loops"));
+    }
+}
+
+/// [PAR-4] a call's row does not say what its body accumulates, so the body
+/// is read for every other access: two helpers of one row, each accumulating
+/// the field the other reads, accumulate nothing for their caller.
+#[test]
+fn two_helpers_that_each_read_what_the_other_accumulates_accumulate_nothing() {
+    let helpers = "struct Cell {\n  a: u64;\n  b: u64;\n}\n\nfn first(cell: &Cell) -> result: unit writes(cell) {\n  set cell^.a = cell^.a +wrap cell^.b;\n  return unit;\n}\n\nfn second(cell: &Cell) -> result: unit writes(cell) {\n  set cell^.b = cell^.b +wrap cell^.a;\n  return unit;\n}\n";
+    let (verdict, cells, report) = helper_loop(helpers, "Cell", "    first(cell: cells);\n    second(cell: cells);\n");
+    assert_ne!(verdict, "granted", "{report}");
+    assert_eq!(cells, [], "{report}");
+}
+
+/// [PAR-2, PAR-4] a helper that reads a length accumulates for its caller, and
+/// a statement beside the call that changes the length still overlaps it.
+#[test]
+fn a_statement_that_changes_the_length_overlaps_a_helper_that_reads_it() {
+    let added = "fn add(cells: &Slots<u64, 8>, value: u64) -> result: unit writes(cells) {\n  if 0_u64 < cells^.len {\n    set cells^[0_u64] = cells^[0_u64] +wrap value;\n  }\n  return unit;\n}\n";
+    let call = "    add(cells: cells, value: i);\n";
+    let (verdict, _, report) = helper_loop(added, "Slots<u64, 8>", call);
+    assert_eq!(verdict, "granted", "{report}");
+    let grown = format!("{call}    if cells^.len < cells^.cap {{\n      place_back(window: cells, value: 0_u64);\n    }}\n");
+    let (verdict, _, report) = helper_loop(added, "Slots<u64, 8>", &grown);
+    assert_ne!(verdict, "granted", "{report}");
+}
+
+/// [PAR-4] the loop of `call_marks` marks three arrays through helpers that
+/// each test their array's length and write one constant.
+#[test]
+fn a_loop_that_marks_through_length_reading_helpers_is_granted() {
+    let (outcome, groups) = judged(include_str!("../../../../tests/programs/parallel/indexed_calls.wf"));
+    assert_eq!(outcome, "accepted");
+    let functions = concrete_of(groups);
+    let (_, permissions) = function(&functions, "call_marks");
+    let marking = &permissions.loops[0];
+    assert_eq!(kind(&marking.verdict), "granted", "{}", report(&functions, "call_marks"));
+    assert_eq!(marking.cells.len(), 3, "{}", report(&functions, "call_marks"));
+    assert!(marking.cells.iter().all(|cell| matches!(cell.accumulation, Accumulation::Mark(_))));
+}
+
+/// [PAR-4, EFF-1] a call accesses what its row states, not what its body
+/// does: a row that names a whole struct overlaps the accumulation of the
+/// field the helper leaves alone, and a row as narrow as the body does not.
+#[test]
+fn a_call_overlaps_by_its_row_and_not_by_its_body() {
+    let helper = |row: &str| {
+        format!(
+            "struct Cell {{\n  sum: u64;\n  product: u64;\n}}\n\nfn add(cell: &Cell) -> result: unit writes({row}) {{\n  set cell^.sum = cell^.sum +wrap 1_u64;\n  return unit;\n}}\n"
+        )
+    };
+    let body = "    add(cell: cells);\n    set cells^.product = cells^.product *wrap 2_u64;\n";
+    let (verdict, _, report) = helper_loop(&helper("cell"), "Cell", body);
+    assert_ne!(verdict, "granted", "{report}");
+    let (verdict, cells, report) = helper_loop(&helper("cell.sum"), "Cell", body);
+    assert_eq!(verdict, "granted", "{report}");
+    assert_eq!(cells.len(), 2, "{report}");
+}
+
+/// [PAR-2] a loop that appends is no loop of independent iterations, each
+/// append writing the window's length and the slot the length names; the loop
+/// that writes each element at its own index is.
+#[test]
+fn an_append_overlaps_across_iterations_and_a_write_at_the_index_does_not() {
+    let functions = concrete(
+        "fn push_all(out: &Slots<u64, 8>) -> result: unit writes(out) contract {\n  requires out^.len == 0_u64;\n} {\n  for (\n    k in 0_u64..8_u64,\n    invariant filled: out^.len == k\n  ) {\n    place_back(window: out, value: k);\n  }\n  return unit;\n}\n\nfn fill(out: &Slots<u64, 8>) -> result: unit writes(out) contract {\n  requires out^.len == 8_u64;\n} {\n  for (k in 0_u64..8_u64) {\n    set out^[k] = k;\n  }\n  return unit;\n}\n",
+    );
+    assert_ne!(kind(&only_loop(&functions, "push_all").verdict), "granted", "{}", report(&functions, "push_all"));
+    assert_eq!(kind(&only_loop(&functions, "fill").verdict), "granted", "{}", report(&functions, "fill"));
 }
 
 /// [PAR-1, SHARE-2] a statement reads the key sets the references it names
@@ -2510,4 +2782,47 @@ fn a_loop_reads_the_key_sets_of_the_references_it_uses() {
     );
     let (_, apart, shown) = certified_loop(&certified, "outer_set");
     assert_eq!(apart, Apart::Holds, "{shown}");
+}
+
+/// [DER-1 step 1, PAR-3] two iterations read one path below an element a
+/// callee keeps `unchanged`, at each one's own subscript, and each of the two
+/// reads equals the read along that path before the call. The element the
+/// callee writes has no such equality.
+#[test]
+fn two_iterations_each_read_below_an_unchanged_element() {
+    for (row, expected) in [(1, true), (0, false)] {
+        let items = format!(
+            "struct Row {{
+  cells: Array<u64, 8>;
+  spare: u64;
+}}
+
+fn keep(rows: &Array<Row, 4>, with: &Row) -> result: unit reads(with), writes(rows) contract {{
+  ensures forall kept(k in 0_u64..4_u64) when k != 0_u64: rows^[k] unchanged;
+}} {{
+  set rows^[0_u64] = with^;
+  return unit;
+}}
+
+fn over(rows: &Array<Row, 4>, with: &Row, out: &[u64]) -> result: unit reads(with), writes(rows), writes(out) contract {{
+  requires forall sorted(a in 0_u64..8_u64, b in 0_u64..8_u64) when a < b: rows^[{row}_u64].cells[a] < rows^[{row}_u64].cells[b];
+}} {{
+  keep(rows: rows, with: with);
+  for (
+    k in 0_u64..8_u64,
+    apart(i, j) {{
+    }}
+  ) {{
+    let at = rows^[{row}_u64].cells[k];
+    if at < out^.len {{
+      set out^[at] = k;
+    }}
+  }}
+  return unit;
+}}
+"
+        );
+        let (apart, said) = certified(&items, "over");
+        assert_eq!(apart == Some(Apart::Holds), expected, "row {row}: {apart:?}, {said}");
+    }
 }

@@ -551,7 +551,7 @@ structure Valid (m : Machine P) : Prop where
   acts : ∀ a ∈ m.store.acts, Used m a.1
   strands : ∀ t ∈ m.strands, Thread m t
 
-private theorem initial [Code C P] (c : C) : Valid (Machine.start c) := by
+theorem initial [Code C P] (c : C) : Valid (Machine.start c) := by
   refine ⟨rfl, ?_, ?_, ?_⟩
   · intro r h mem
     obtain ⟨x, _, eq⟩ := List.mem_map.mp mem
@@ -1266,14 +1266,14 @@ private theorem afterRow {row : Row P} {r : StrandReach} {store : Store} {evs : 
 variable [Code C P] {c : C} {y : StrandId} {key : MemberKey} {start : Machine P}
   {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
 
-private structure StepFacts (c : C) (env : Env) (m n : Machine P) (s : StrandId) : Prop where
+structure StepFacts (c : C) (env : Env) (m n : Machine P) (s : StrandId) : Prop where
   valid : Valid n
   keep : ∀ p ∈ m.members, p ∈ n.members
   birth : ∀ z key, (z, key) ∈ n.members → (z, key) ∉ m.members → key.taken = true →
     ∀ last, Reaches c env (Machine.start c) m → Reaches c env n last →
     z ≠ [] ∧ ∃ b : MemberSite P, b.Occurs c env last ∧
       key.origin = b.frame.origin ∧ key.site = (b.before.counts b.frame.origin).sites ∧
-      key.index < b.entries.length
+      key.index < b.entries.length ∧ b.before = m ∧ b.start = n
   live : s ≠ [] → ∀ source, SoloRow c source m s → n.ended = m.ended
 
 private theorem Keeps.step (h : Keeps m n) : StepFacts c env m (commit n e) s := by
@@ -1337,7 +1337,7 @@ private theorem fromRow (ok : Valid m) (lookup : m.strand? s = some t)
           facts.birth z key mem (by rw [before.members]; exact absent) taken
         rw [Machine.afterRow_counts] at chosen site
         let b : MemberSite P := ⟨m, t, f, entries, cells, next, store, commit n e⟩
-        refine ⟨ne, b, ?_, origin, site, index⟩
+        refine ⟨ne, b, ?_, origin, site, index, rfl, rfl⟩
         exact ⟨reached, by change m.strand? t.id = _; rw [id]; exact lookup,
           mode, empty, ⟨fs, frames⟩, ⟨evs, row⟩, chosen,
           by change stepBy c env m t.id = _; rw [id]; exact step, suffix⟩
@@ -1345,7 +1345,7 @@ private theorem fromRow (ok : Valid m) (lookup : m.strand? s = some t)
         have no := (rows _ _ _ _ _ _ lookup mode empty frames row).1
         exact (facts.live (show t.id ≠ [] by rw [id]; exact nonroot) no).trans before.live
 
-private theorem progress (ok : Valid m) (step : stepBy c env m s = some n) :
+theorem progress (ok : Valid m) (step : stepBy c env m s = some n) :
     StepFacts c env m n s := by
   obtain ⟨u, e, raw⟩ := stepBy_next step
   have eq : n = commit u e := by
@@ -1407,7 +1407,7 @@ private theorem produced {hs : List ObjId} {call : Nat} {v : Held} {ws : List (P
     have k := ((Keeps.refl ok).emit s _).writes w
     exact ⟨⟨k.valid.record, k.valid.roots, k.valid.acts, k.valid.strands⟩, k.up, k.members⟩
 
-private theorem progressAt {src : StepSource} (ok : Valid m) (step : stepAt c env m src = some n) :
+theorem progressAt {src : StepSource} (ok : Valid m) (step : stepAt c env m src = some n) :
     Valid n ∧ ∀ p ∈ m.members, p ∈ n.members := by
   cases src with
   | strand s =>
@@ -1508,7 +1508,7 @@ theorem fromBirth (facts : MemberFacts c env J V den T m)
       Valid n ∧ n.ended = none := by
   obtain ⟨before, s, reached, step, suffix, absent, mem, taken⟩ := id birth
   have born := progress (path (initial c) reached).1 step
-  obtain ⟨ne, b, launch, origin, site, index⟩ :=
+  obtain ⟨ne, b, launch, origin, site, index, _⟩ :=
     born.birth y key mem absent taken m reached suffix
   have free := MemberSite.unbarred launch facts.faithful.sites facts.permitted index
   simp [Member.barred] at free

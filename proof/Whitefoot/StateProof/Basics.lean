@@ -120,21 +120,6 @@ theorem of_guard_some {p : Prop} [Decidable p] {u : Unit} (h : (guard p : Option
     have h' : (none : Option Unit) = some u := h
     cases h'
 
-/-- An element `findSome?` finds a value of is in the list. -/
-theorem findSome?_witness {α β : Type} {f : α → Option β} {b : β} :
-    ∀ (l : List α), l.findSome? f = some b → ∃ a, a ∈ l ∧ f a = some b
-  | [], h => by simp at h
-  | a :: l, h => by
-    cases ha : f a with
-    | none =>
-      have h' : l.findSome? f = some b := by simpa [List.findSome?, ha] using h
-      obtain ⟨a', hm, h''⟩ := findSome?_witness l h'
-      exact ⟨a', List.mem_cons.mpr (Or.inr hm), h''⟩
-    | some b' =>
-      have hb : b' = b := by simpa [List.findSome?, ha] using h
-      subst hb
-      exact ⟨a, List.mem_cons.mpr (Or.inl rfl), ha⟩
-
 /-- An element a list's `l[k]?` gives is in the list. -/
 theorem mem_of_getElem? {α : Type} : ∀ (l : List α) (k : Nat) (a : α), l[k]? = some a → a ∈ l
   | [], _, _, h => by simp at h
@@ -277,17 +262,24 @@ theorem address_congr {idx idx' : String → Option Int} (src : RangeSource)
     (version : Option Owned) (path : SPath) (h : ∀ x ∈ path.subscripts, idx x = idx' x) :
     src.address σ idx b parent cap ty version path =
     src.address σ idx' b parent cap ty version path := by
-  cases path with
-  | nil => rfl
-  | cons step rest =>
-    cases step with
-    | index x =>
-      change ∀ y ∈ x :: SPath.subscripts rest, idx y = idx' y at h
-      have hx := h x List.mem_cons_self
-      have hw : ∀ w t, walkPath σ idx w t rest = walkPath σ idx' w t rest :=
-        fun w t => walkPath_congr w t rest (fun y hy => h y (List.mem_cons_of_mem _ hy))
-      simp only [RangeSource.address, hx, hw]
-    | _ => rfl
+  have whole : ∀ w t, walkPath σ idx w t path = walkPath σ idx' w t path := fun w t => walkPath_congr w t path h
+  have elements : src.elementAddress σ idx b parent cap ty version path =
+      src.elementAddress σ idx' b parent cap ty version path := by
+    cases path with
+    | nil => rfl
+    | cons step rest =>
+      cases step with
+      | index x =>
+        change ∀ y ∈ x :: SPath.subscripts rest, idx y = idx' y at h
+        have hx := h x List.mem_cons_self
+        have hw : ∀ w t, walkPath σ idx w t rest = walkPath σ idx' w t rest :=
+          fun w t => walkPath_congr w t rest (fun y hy => h y (List.mem_cons_of_mem _ hy))
+        simp only [RangeSource.elementAddress, hx, hw]
+      | _ => rfl
+  unfold RangeSource.address
+  split
+  · simp only [RangeSource.placeAddress, whole]
+  · exact elements
 
 /-- A range's address and the part its version's path ends at. -/
 theorem rangeAddress_spec {st : State σ} {v : SValuation} {src : RangeSource} {path : SPath} {p : Place} {q : Path}
@@ -595,19 +587,47 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
         have hw : ∀ w ty, walkPath σ (contentIndex memo) w ty t.path =
             walkPath σ (contentIndex memo') w ty t.path :=
           fun w ty => walkPath_congr w ty t.path (fun x hx => hi x (hrd x (List.mem_cons_of_mem _ hx)))
-        cases hp : t.projection with
-        | none => simp only [nodeContent, ← hs, hf, hp, h2, h3, hw]
-        | some ref =>
-          have mem : ref ∈ ts.flatMap (fun u => u.ver :: (u.path.subscripts ++ u.operands)) := by
-            apply List.mem_flatMap.mpr
-            exact ⟨t, htm, by simp [RefTarget.operands, hp]⟩
-          have hc := hm ref mem
-          have hty := ht ref mem
+        have hop : ∀ y ∈ t.operands, y ∈ ts.flatMap fun u => u.ver :: (u.path.subscripts ++ u.operands) :=
+          fun y hy => List.mem_flatMap.2 ⟨t, htm, List.mem_cons_of_mem _ (List.mem_append_right _ hy)⟩
+        cases hrun : t.capture.isRun with
+        | true => simp only [nodeContent, ← hs, hf, hrun, ↓reduceIte]
+        | false =>
+        cases hcp : t.capture with
+        | element par below =>
+          have mem : ∀ y ∈ below.subscripts ++ [par], y ∈ ts.flatMap fun u => u.ver :: (u.path.subscripts ++ u.operands) :=
+            fun y hy => hop y (by
+              unfold RefTarget.operands
+              rw [hcp]
+              exact List.mem_append_left _ (List.mem_append_left _ hy))
+          have hc := hm par (mem par (List.mem_append_right _ List.mem_cons_self))
+          have hty := ht par (mem par (List.mem_append_right _ List.mem_cons_self))
+          have hpr := parent_congr (memo := memo) (memo' := memo') t.projection
+            (fun x hx => hm x (hop x (List.mem_append_left _ (List.mem_append_right _ hx))))
           have ha := fun (src : RangeSource) b parent cap ty w =>
-            address_congr (σ := σ) src b parent cap ty w t.path
+            address_congr (σ := σ) src b parent cap ty w below
               (idx := contentIndex memo) (idx' := contentIndex memo')
-              (fun x hx => hi x (hrd x (List.mem_cons_of_mem _ hx)))
-          simp only [nodeContent, ← hs, hf, hp, hc, hty, h3, ha]
+              (fun x hx => hi x (mem x (List.mem_append_left _ hx)))
+          have hne : (Capture.element par below != .plain) = true := by simp
+          rw [hcp] at hrun
+          simp only [nodeContent, ← hs, hf, hcp, hrun, hne, Capture.isSaved, Bool.false_eq_true, ↓reduceIte, Capture.source, Capture.below, hc, hty, hpr, h3, ha]
+        | plain =>
+          have hpl : (Capture.plain != .plain) = false := rfl
+          rw [hcp] at hrun
+          cases hp : t.projection with
+          | none => simp only [nodeContent, ← hs, hf, hcp, hrun, hpl, Capture.isSaved, Bool.false_eq_true, ↓reduceIte, hp, h2, h3, hw]
+          | some ref =>
+            have mem := hop ref (List.mem_append_left _ (List.mem_append_right _ (by rw [hp]; exact List.mem_cons_self)))
+            have hc := hm ref mem
+            have hty := ht ref mem
+            have ha := fun (src : RangeSource) b parent cap ty w =>
+              address_congr (σ := σ) src b parent cap ty w t.path
+                (idx := contentIndex memo) (idx' := contentIndex memo')
+                (fun x hx => hi x (hrd x (List.mem_cons_of_mem _ hx)))
+            simp only [nodeContent, ← hs, hf, hcp, hrun, hpl, Capture.isSaved, Bool.false_eq_true, ↓reduceIte, hp, hc, hty, h3, ha]
+        | saved _ =>
+          have hsv : t.capture.isSaved = true := by rw [hcp]; rfl
+          simp only [nodeContent, ← hs, hf, hrun, hsv, Bool.false_eq_true, ↓reduceIte]
+        | _ => rw [hcp] at hrun; cases hrun
     | handed call =>
       have h := tableGives_congr (v := v) (v' := v) call (fun x hx => hm x hx) (fun x hx => ht x hx)
         (fun _ _ => rfl) (fun _ _ => rfl)
@@ -663,7 +683,8 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
       cases wk with
       | value x =>
         have h4 := hv x (Or.inr (Or.inr (Or.inr List.mem_cons_self)))
-        simp only [nodeContent, h1, h2, h3, h4, hp, ha]
+        have h5 := hm x (Or.inr (Or.inr (Or.inr List.mem_cons_self)))
+        simp only [nodeContent, h1, h2, h3, h4, h5, hp, ha]
       | effect | consumed => simp only [nodeContent, h1, h2, h3, hp, ha]
     | region old before src row =>
       simp only [SNode.reads, List.mem_cons, List.mem_append] at hm ht hv hi
@@ -709,10 +730,11 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
           simp only [nodeContent, hj, hx, h1]
     | header entering pats projected =>
       have hr : (⟨nm, .ver (.header entering pats projected), ty⟩ : SNode σ).reads = [entering] := rfl
-      rw [hr] at ht hv
+      rw [hr] at ht hv hm
+      have h1 := hm entering List.mem_cons_self
       have h2 := ht entering List.mem_cons_self
       have h3 := hv entering List.mem_cons_self
-      simp only [nodeContent, h2, h3]
+      simp only [nodeContent, h1, h2, h3]
 
 /-- A node's content reads only the contents and the types of the nodes it
 reads. -/
@@ -4251,7 +4273,7 @@ theorem call6RejectsContradictoryRoute : Call6RejectsContradictoryRoute := by
   | false =>
     rw [hu] at h
     simp only [Bool.false_eq_true, ↓reduceIte] at h
-    obtain ⟨⟨route, posts⟩, hmem, hf⟩ := StateProof.findSome?_witness _ h
+    obtain ⟨⟨route, posts⟩, hmem, hf⟩ := List.exists_of_findSome?_eq_some h
     refine ⟨rfl, posts, ?_⟩
     simp only at hf
     split at hf
