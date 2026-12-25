@@ -2,6 +2,7 @@ import Whitefoot.OverlapCase
 import Whitefoot.FirstCaseState
 import Whitefoot.FirstCaseSchedules
 import Whitefoot.ReadyArrivals
+import Whitefoot.RootPlaces
 
 /-!
 # The states of a program with an overlap site, executed in order
@@ -37,7 +38,7 @@ def uncovered {C : Type} [Code C SourcePt] (c : C) (n : Nat) : List (SPos × Str
         match stateAt sym firstCaseDerives (SPt.of f.point) with
         | none => []
         | some st => st.roots.filterMap fun (r, ver) =>
-            match contentIn (evalAll firstCaseStateSetting v st) ver, (placesAt m.store m.store f.act referentBinding r).bind m.store.get? with
+            match contentIn (evalAll firstCaseStateSetting v st) ver, rootHeld m.store f.act r with
             | some h, none => some (f.point.pos, r, h)
             | _, _ => none
 

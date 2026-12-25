@@ -3,6 +3,7 @@ import Whitefoot.StuckOwners
 import Whitefoot.CallStatements
 import Whitefoot.StopStatements
 import Whitefoot.StateStatements
+import Whitefoot.ViewsStatements
 
 /-!
 # What the safety statement still takes (part L14)
@@ -37,23 +38,28 @@ namespace Kernel
 
 /-- What a proof about one program under one environment chooses: where the
 points of the code stand in chapter 7's bodies, whose nodes are numbered
-apart from chapter 9's (`PointLayout`); the function whose overlapped members
-execute at each point and the one whose member ends there [WAIT-2]; the values of the symbols each of the
-two judgments captured, at each frame; how a value of a type shows its
-variant; and the places each view of an overlap site stands for. -/
+apart from chapter 9's (`PointLayout`); which of chapter 9's functions and
+nodes each of chapter 7's is (`ViewMap`); the function whose overlapped
+members execute at each point and the one whose member ends there [WAIT-2];
+the values of the symbols each of the two judgments captured, at each frame;
+what the target of each loop-header summary is at each frame, in both views
+(`Loc.cover`); how a value of a type shows its variant; and the places each
+view of an overlap site stands for. -/
 structure Witness (R : Reader) where
   nodeOf : SourcePt → Option (Nat × Nat)
+  views : ViewMap
   inMember : SourcePt → Option String
   memberEnd : SourcePt → Option String
   ownVal : Machine SourcePt → Frame SourcePt → Valuation
   callVal : Machine SourcePt → Frame SourcePt → Valuation
-  variantOf : R.CallTy → Owned → Option String
+  targets : Machine SourcePt → Frame SourcePt → Nat × String → Option Sel
+  variantOf : R.BodyTy → Owned → Option String
   okTag : Nat
   errTag : Nat
   denotes : Denotes R.OverlapPlace
 
 /-- Chapter 9's realization of the reader's layout under a witness. -/
-def Witness.realization {R : Reader} (w : Witness R) (src : SourceProgram) : Realization R.CallTy SourcePt where
+def Witness.realization {R : Reader} (w : Witness R) (src : SourceProgram) : Realization R.BodyTy SourcePt where
   site := (R.layout src).site
   entry := (R.layout src).entry
   supplied := (R.layout src).supplied
@@ -61,6 +67,7 @@ def Witness.realization {R : Reader} (w : Witness R) (src : SourceProgram) : Rea
   memberEnd := w.memberEnd
   states := R.nodeStates src
   val := w.callVal
+  targets := w.targets
   variantOf := w.variantOf
   okTag := w.okTag
   errTag := w.errTag
@@ -68,7 +75,7 @@ def Witness.realization {R : Reader} (w : Witness R) (src : SourceProgram) : Rea
 /-- Chapter 7's view of the program and its execution under a witness, as
 part L4's statements take it. -/
 def Witness.realized {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) :
-    Realized SiteCode SourcePt R.OwnTy where
+    Realized SiteCode SourcePt R.BodyTy where
   code := R.code src
   env := env
   tc := R.cells src
@@ -83,38 +90,33 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
 
 /-- What chapter 7's statements take (part L4).
 
-- `realizes`: the code realizes the accepted bodies, `RealizesProgram`. The
-  construct table's rows owe it (part L2, #1225): they do not meet it yet,
-  as `Fixtures/RowsAgainstRealization.lean` shows on the first case. Its
-  conjuncts on the bodies alone follow from other judgments once both views
-  are read from one program (#762): `programArgsApart` and `refArgsApart`
-  from EFF-5, `tailArgsFromParams` from FN-10, `rowsCover` from EFF-1,
-  `writesFromRows` from EFF-2 (part L6), and `callsTyped` from FN-1 (parts L3
-  and L6) and GRAM-8 (part L2). `accepted` is acceptance's, so the field
-  takes it. That the objects atomic statements hold live is no field:
-  `reached_of_realizes` proves it with the count of handles, from `realizes`,
-  `holds`, `constants`, `handles`, `walks` and `starts`. #1877 owes the
-  conjuncts from the other judgments and the map between the two views' nodes; #1891 owes the calls
-  that this chapter's rows are too coarse to separate. In `apartGround`, #814 owes that the compared paths' places do not
-  overlap, and #1891 that both select and neither covers the other's range
-  base. The relation admits no
-  overlapped run, self-tail transfer, host call, host input or end of the
-  execution (#1888), and no closing of a shared handle and no creation of a
-  frozen object or a one-word cell (no item yet), so it is false of a program
-  that reaches one. Of `CapturesKept`, `HeadDescriptionSelects` and
-  `HeadIdentitiesKept` prove what it asks of the identities of loop heads,
-  read from the state (`identityVal`), where the two views describe the same
-  targets, the state at each head covers its arrivals (`StepStaysCovered`,
-  open) and the holder holds one place. It is still owed for the symbols a
-  formation captures
-  (`Sym.at`), which need that the lowering gives each formation its own; for
-  the paths a summary holds no separate offsets of, a run's two ends, a
-  cover's anchor and those below a captured range, a captured element or a whole
-  parameter; and as a
-  function of the machine and the frame, where those statements speak of a
-  run. #762 reads both views from one source, #1225 owes the symbols of
-  formations. #1880 owes the other two parts, and that chapter 7's
-  descriptions and the state's summaries have the same targets.
+- `views`: chapter 7's bodies and chapter 9's functions describe one program,
+  read as typing judged it, within the limit of what is proved
+  (`ViewPremises`, whose fields name the items that owe them).
+- `realizes`: the code realizes what no judgment of the two views gives,
+  `RealizesRest`. The construct table's rows owe its steps (part L2, #1225):
+  they do not meet them yet, as `Fixtures/RowsAgainstRealization.lean` shows
+  on the first case. That the objects atomic statements hold live is no
+  field: `reached_of_realizes` proves it with the count of handles, from the
+  rebuilt `RealizesProgram`, `holds`, `constants`, `handles`, `walks` and
+  `starts`. In `CutEntriesApart`, #814 owes that the compared paths' places do
+  not overlap, and #1891 that both select and neither covers the other's range
+  base. The relation admits no overlapped run, self-tail transfer, host call,
+  host input or end of the execution (#1888), and no closing of a shared
+  handle and no creation of a frozen object or a one-word cell (#1899), so it
+  is false of a program that reaches one. `RealizesProgram` follows from the
+  two fields and acceptance (`viewsRealize`). Of `CapturesKept`,
+  `HeadDescriptionSelects` and `HeadIdentitiesKept` prove what it asks of the
+  identities of loop heads, read from the state (`identityVal`), where chapter
+  7's descriptions and the state's summaries have the same targets (#1880),
+  the state at each head covers its arrivals (`StepStaysCovered`, open, #893)
+  and the holder holds one place. It is still owed for the symbols a formation
+  captures (`Sym.at`), which need that the lowering gives each formation its
+  own (#1225); for the paths a summary holds no separate offsets of, a run's
+  two ends, a cover's anchor and those below a captured range, a captured
+  element or a whole parameter (#1880); and as a function of the machine and
+  the frame, where those statements speak of a run (#1880). #762 reads both
+  views from one source.
 - `holds`: what the state answers of a body's paths is true (parts L8 and
   L9; `ProvesHoldsOfCover` gives it where the answers are the states', which
   #762 reads; #1880 owes its premises).
@@ -134,7 +136,7 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   edges leave no owner to a return or a scope's end. Each is decided on
   the bodies and is of the form the construct table gives them (part L2,
   #762), but for two: `states` also needs chapter 12's judgment of those
-  statements read on these bodies (#1877), and `results` needs the table's
+  statements read on these bodies (#762), and `results` needs the table's
   `expr_stmt` row to give a dropped result that is not primitive a binding and
   its release, where it gives the call no destination (#1225).
 - `handles`, `walks`, `starts` and `edges`: a row neither makes nor drops a
@@ -145,8 +147,9 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
 `OwnershipStepsProgress` gives from these that no row is stuck for a reason
 of chapter 7's. -/
 structure OwnershipPremises : Prop where
-  realizes : RaceFreeRuns (R.code src) env → accepted (R.cells src) (R.answers src) (R.bodies src) = true →
-    RealizesProgram (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
+  views : ViewPremises (R.cells src) (R.answers src) (R.bodies src) (R.functions src) (R.nodeStates src) w.views
+  realizes : RaceFreeRuns (R.code src) env →
+    RealizesRest (R.code src) env (R.cells src) (R.answers src) (R.bodies src) w.nodeOf w.ownVal
   holds : RaceFreeRuns (R.code src) env →
     ProvesHolds (R.code src) env (R.cells src) (R.answers src) w.nodeOf w.ownVal
   constants : constantsHeld (R.cells src) (R.bodies src)
@@ -228,11 +231,11 @@ structure DescribedKind (K : Machine SourcePt → Prop) : Prop where
   describes : RaceFreeRuns (R.code src) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
     Execution (R.code src) env (m :: prior) → K m →
     ArrivalsDescribedIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of (m :: prior)
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (m :: prior)
   stops : RaceFreeRuns (R.code src) env → ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
     Execution (R.code src) env (m :: prior) → K m →
     ArrivalsCoveredIn (R.setting src) (R.symbolic src) (R.derives src) (R.history src)
-      (R.symbolic src).joinOf (R.symbolic src).preds referentBinding SPt.of (m :: prior) →
+      (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens referentBinding SPt.of (m :: prior) →
     ∀ (s : StrandId) (why : String), stepStrand (R.code src) env m s = .stop (.stuck why) →
       stuckOwner why ≠ some .operations
 
@@ -258,9 +261,9 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   same statements). What a sound derivation asks of an arrival is among them:
   that each reference the clauses of a loop's header or of an invariant
   statement read through points where the state records (`ReadSources`,
-  `ClauseReadsAvailable`, #1911), and each that an exit's clauses read through
-  (`ExitSources`, #1912); that each write leaves a value (`WriteGives`, #1911
-  for a row's writes and #1912 about a call); and that each value whose measure
+  `ClauseReadsAvailable`, #2001), and each that an exit's clauses read through
+  (`ExitSources`, #1912); that each write leaves a value (`WriteGives`, #1998
+  and #1999 for a row's writes and #1912 about a call); and that each value whose measure
   a relation of the state reads has its type (`MeasuresTyped`, #1967).
 - `inOrder`: those that reach one and take no permission, whose members run
   in activations of their own at points whose states are the caller's

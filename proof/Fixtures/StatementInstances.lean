@@ -10,7 +10,8 @@ executes is the symbolic step of its edge. This fixture proves it of every
 step of the second whole program's run: from the arrival at one point, the
 acts of the symbolic code's edges to the next point are taken (`ActTaken`) one
 after another, what they leave is what the machine holds there at each root of
-that point's state, and the state covers both. A row that returns reaches the
+that point's state and at the name of what the root refers to, and the state
+covers both. A row that returns reaches the
 end of the symbolic code whose value is what it returns.
 
 Each instance is under the valuation of its own arrival, given by the
@@ -88,9 +89,11 @@ theorem written_gives {st : State σ} {v : SValuation} {w : WriteKind} (h : writ
 
 variable [DecidableEq σ.Ty]
 
-/-- The arrival after an act, where `ActTaken` holds of it. It has no case
-for the acts the second program does not make. -/
-def takeAct (st : State σ) (v : SValuation) (a : ArrivalAt σ) : Act σ → Option (ArrivalAt σ)
+/-- The arrival after an act, where `ActTaken` holds of it. An atomic entry
+places its state where `later` does and leaves the store as it is, so the
+arrival before it is one of the machine that enters. There is no case for the
+acts no program here makes. -/
+def takeAct (later : SValuation) (st : State σ) (v : SValuation) (a : ArrivalAt σ) : Act σ → Option (ArrivalAt σ)
   | .write root place w ver =>
     (placeUnder σ st v root place).bind fun p =>
       (a.store.put p (written st v w)).bind fun s =>
@@ -146,15 +149,28 @@ def takeAct (st : State σ) (v : SValuation) (a : ArrivalAt σ) : Act σ → Opt
     then some a else none
   | .refPart name ref path ty =>
     if newNodesB st v (.refPart name ref path ty) && referenceValid st a v ref then some a else none
-  | .constant .. | .formRange .. | .slice .. | .arm .. | .atomic .. | .measureAt .. | .measureThrough .. | .lengthOf .. => none
+  | .atomic root ver ty site =>
+    (later.place root).bind fun p =>
+      if storeRootApart st a p.root &&
+        sameHeld (a.store.get? p) (contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver) &&
+        newNodesB st v (.atomic root ver ty site) &&
+        storeTyped σ (st.perform (.atomic root ver ty site))
+          { a with place := fun r => if r = root then some p else a.place r } &&
+        (st.perform (.atomic root ver ty site)).facts.all fun fact =>
+          !(st.facts.all (·.id != fact.id)) ||
+            decideStated σ.toRelSetting
+              (frameOf σ (st.perform (.atomic root ver ty site))
+                (evalAll σ v (st.perform (.atomic root ver ty site))) a.entry a.store a.history) fact.stated
+      then some { a with place := fun r => if r = root then some p else a.place r } else none
+  | .constant .. | .formRange .. | .slice .. | .arm .. | .measureAt .. | .measureThrough .. | .lengthOf .. => none
   | .lit n x t => if newNodesB st v (.lit n x t) then some a else none
   | .row n r xs t => if newNodesB st v (.row n r xs t) then some a else none
   | .construct n k fs t => if newNodesB st v (.construct n k fs t) then some a else none
   | .own n t => if newNodesB st v (.own n t) then some a else none
   | .leave r => if newNodesB st v (.leave r) then some a else none
 
-theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
-    {act : Act σ} (h : takeAct st v a act = some b) : ActTaken σ st v a b act := by
+theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {later : SValuation} {st : State σ} {v : SValuation}
+    {a b : ArrivalAt σ} {act : Act σ} (h : takeAct later st v a act = some b) : ActTaken σ st v a b act := by
   have kept : ∀ s t : Store, ConstantsKept σ.toRelSetting s t := by
     intro s t x ty k hx
     rw [constants x] at hx
@@ -254,7 +270,21 @@ theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {st : State σ} 
       simp only [Bool.and_eq_true] at e
       exact ⟨rfl, newNodesB_sound e.1, e.2⟩
     · cases h
-  | constant | formRange | slice | arm | atomic | measureAt | measureThrough | lengthOf => simp [takeAct] at h
+  | atomic root ver ty site =>
+    simp only [takeAct, Option.bind_eq_some_iff] at h
+    obtain ⟨p, _, h⟩ := h
+    split at h
+    · rename_i c
+      cases h
+      simp only [Bool.and_eq_true] at c
+      obtain ⟨⟨⟨⟨c1, c2⟩, c3⟩, c4⟩, c5⟩ := c
+      refine ⟨p, ⟨ite_eq_left rfl, c1⟩, sameHeld_eq c2, rfl, rfl, fun r hr => ite_eq_right hr, fun _ _ => rfl, kept _ _,
+        newNodesB_sound c3, c4, fun fact hf new => ?_⟩
+      have d := List.all_eq_true.mp c5 fact hf
+      simp only [new, Bool.not_true, Bool.false_or] at d
+      exact decideStated_holds d
+    · cases h
+  | constant | formRange | slice | arm | measureAt | measureThrough | lengthOf => simp [takeAct] at h
   | lit | row | construct | own | leave =>
     simp only [takeAct] at h
     split at h
@@ -280,7 +310,7 @@ def takeActs (later : SValuation) :
   | _, [], a, v => some (a, v)
   | st, act :: acts, a, v =>
     if st.nodes.all fun n => ((supplied st act later).lookup n.name).isNone then
-      (takeAct st (v.supply (supplied st act later)) a act).bind fun b =>
+      (takeAct later st (v.supply (supplied st act later)) a act).bind fun b =>
         takeActs later (st.perform act) acts b (placed (v.supply (supplied st act later)) b)
     else none
 
@@ -558,6 +588,11 @@ def returnedBy (k : FactsCarry) (act : ActId) (callee : String) (args : List Own
   | some g => rowReturns k g
   | none => secondCaseStateSetting.apply callee args
 
+/-- The names an arrival at a state is compared at: the state's roots, and for
+each the name of what it refers to, which a binding that holds a reference
+gives though it is no root of the state. -/
+def namesOf {σ : StateSetting} (st : State σ) : List String := st.roots.flatMap fun r => [r.1, referentName r.1]
+
 /-- The activation at `p` goes on to `q`, and the machine's arrival there is
 where the edges of the symbolic code from `p` lead. -/
 def GoesOn (c : Code2) (p q : SourcePt) : Prop :=
@@ -567,8 +602,8 @@ def GoesOn (c : Code2) (p q : SourcePt) : Prop :=
     readyOf k0.prev = [([], f)] ∧ readyOf m = [([], f')] ∧ f.point = p ∧ f'.point = q ∧ f.act = f'.act ∧
     Way c secondCaseDerives (returnedBy k f.act) (SPt.of p) (reading k0 f) (valuation k0 f) (SPt.of q) b w ∧
     stateAt c secondCaseDerives (SPt.of q) = some st ∧
-    (∀ r ∈ st.roots, b.place r.1 = (reading (SecondCaseWalk.advance c k m) f').place r.1 ∧
-      ∀ x, b.place r.1 = some x →
+    (∀ r ∈ namesOf st, b.place r = (reading (SecondCaseWalk.advance c k m) f').place r ∧
+      ∀ x, b.place r = some x →
         b.store.get? x = (reading (SecondCaseWalk.advance c k m) f').store.get? x) ∧
     CoversUnder secondCaseStateSetting st (reading (SecondCaseWalk.advance c k m) f')
       (placed w (reading (SecondCaseWalk.advance c k m) f'))
@@ -593,8 +628,8 @@ def goesOnB (c : Code2) (k0 k : FactsCarry) (m : Machine SourcePt) (f f' : Frame
   (reach c secondCaseDerives (returnedBy k f.act) ((calleeOf k f.act).map fun _ => k.prev.store) (valuation k' f')
       (SPt.of f.point) (reading k0 f) (valuation k0 f) 6 (SPt.of f'.point)).any fun x =>
     (stateAt c secondCaseDerives (SPt.of f'.point)).any fun st =>
-      (st.roots.all fun r => decide (x.1.place r.1 = (reading k' f').place r.1) &&
-        (x.1.place r.1).all fun p => sameHeld (x.1.store.get? p) ((reading k' f').store.get? p)) &&
+      ((namesOf st).all fun r => decide (x.1.place r = (reading k' f').place r) &&
+        (x.1.place r).all fun p => sameHeld (x.1.store.get? p) ((reading k' f').store.get? p)) &&
       coversB st (reading k' f') x.2
 
 def endsB (c : Code2) (k : FactsCarry) (f : Frame SourcePt) (v : Owned) : Bool :=

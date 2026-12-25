@@ -891,7 +891,7 @@ structure Visit where
 A missing activation or a missing state fails the whole traversal. -/
 def visits? : Option (List Visit) := do
   let r := secondCaseReading (P := Pt)
-  let records := arrivalRecords r.joinOf r.preds loweredMachines
+  let records := arrivalRecords r.joinOf r.preds r.opens loweredMachines
   let visits ← loweredMachines.zipIdx.mapM fun (m, i) => do
     let w ← records[i]?
     (readyOf m).mapM fun (s, f) => do

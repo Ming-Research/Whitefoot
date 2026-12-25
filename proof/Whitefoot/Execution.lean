@@ -18,7 +18,7 @@ namespace Kernel
 -- spec HOST-2 d3f1f428bd30448f
 -- spec HOST-2 1cba864c3632569c
 -- spec HOST-2 f798e261da9dcd1a
--- spec HOST-2 153df6af8f802b8a
+-- spec HOST-2 04209826e84f4e59
 -- spec HOST-2 ae59ce969aa9552d
 /-- What one step did that the definitions below read. The host execution
 events are HOST-2's five: a context's host call (`hostCall`), the host's

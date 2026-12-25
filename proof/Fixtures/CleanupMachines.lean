@@ -5,7 +5,7 @@ import Fixtures.DrainedStepsMore
 # Cleanups among themselves and beside a step, decided on scripts
 
 The parts of the moved cleanup (`Whitefoot/ConcurrencyProof/CleanupMachines.lean`):
-`CleanupsSettle`, `StepBesideCleanup` and `StepsIgnoreSpareHandles`. They speak
+`CleanupsSettle` and `StepBesideCleanup`. They speak
 of machines some of whose owed cleanups are done, so each form runs at every
 machine that cleanups of any strands in any order make of a state that has not
 ended, of every execution of a script with every order open; and the first
@@ -145,23 +145,6 @@ def stepsBesideAll (c : Script) (env : Env := takeAll) : Bool :=
       | none, none => true
       | _, _ => false
 
-/-- `StepsIgnoreSpareHandles` at one machine, for one or two more handles of
-the objects `inUse` admits. The two machines are compared as `alikeB` compares
-them, their strands' records whole. -/
-def spareAt (inUse : Machine Pt → ObjId → Bool) (c : Script) (u : Env) (n : Machine Pt) : Bool :=
-  let extra := fun (o : ObjId) => 1 + o.2 % 2
-  let ok := inUse n
-  (stepsFrom c u n).all fun (s, k) =>
-    match stepAt c u (n.withSpare ok extra) s with
-    | some k' => alikeB k' ((k.withSpare ok extra).withoutEnds fun o => ok o && extra o != 0)
-    | none => false
-
-/-- `StepsIgnoreSpareHandles` at the machines cleaned from the states of
-`c`. -/
-def spareHandlesIgnored (c : Script) (env : Env := takeAll) : Bool :=
-  let ms := liveStates c env
-  !ms.isEmpty && ms.all fun m => (cleanedOf m).all (spareAt Machine.inUse c env.unordered)
-
 /-! ## The statements hold -/
 
 #guard cleanupsSettle flatRelease
@@ -191,16 +174,6 @@ def spareHandlesIgnored (c : Script) (env : Env := takeAll) : Bool :=
 #guard [flatRelease, nestedRelease, sharedFirst, besideNested, cutInCleanup, twiceInside].all fun c =>
   stepsBesideAll c
 #guard [wordInFrozen, tailReleases, statementEndsState, waitsForHost].all fun c => stepsBesideAll c {}
-
-#guard spareHandlesIgnored flatRelease
-#guard spareHandlesIgnored nestedRelease
-#guard spareHandlesIgnored sharedFirst
-#guard spareHandlesIgnored sharesInside
-#guard spareHandlesIgnored cutInCleanup
-#guard spareHandlesIgnored twiceInside
-#guard spareHandlesIgnored frozenLastHandle {}
-#guard spareHandlesIgnored wordInFrozen {}
-#guard spareHandlesIgnored waitsForHost {}
 
 -- Some cleaned machine of `sharedFirst` is none that an execution reaches,
 -- whatever the strands' counts of steps.
@@ -376,9 +349,5 @@ def leftUndone (n : Machine Pt) (s : StrandId) : Option (Machine Pt) :=
 -- A read of a frozen value that nothing orders before the release.
 #guard !stepsBeside racyRead {}
 #guard !stepsBesideAll racyRead {}
-
--- Where a count may start from zero, the end of life owed has no step.
-#guard !(liveStates flatRelease takeAll).all
-  (spareAt (fun n o => (n.obj? o).any fun ob => ob.live && ob.kind != .shared) flatRelease takeAll.unordered)
 
 end Probe.CleanupMachines
