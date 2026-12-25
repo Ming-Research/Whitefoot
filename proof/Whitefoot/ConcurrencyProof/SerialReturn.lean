@@ -872,8 +872,10 @@ theorem placed_observe (joined : reduceCells n' st.id st.reach (ended o n') 0 o.
           S.occurs.2.2.2.2.2.2.2.2 _ starts.2.2.2.2.2.2
       have hist := memberLineage C P Q c _ J _ _ T n' facts z.id kz z o.site.start mem starts.2.2.1 S.live' now
         active pos.birth
-      have same : n'.store.root? (.binding act name) = o.site.start.store.root? (.binding act name) :=
-        (agree _ trivial (hist.bindingOutside memberPlaceFrame under name)).2 _ (ov_covers_refl _)
+      have same : n'.store.root? (.binding act name) = o.site.start.store.root? (.binding act name) := by
+        rw [← Store.get?_root, ← Store.get?_root]
+        exact (agree (Place.binding act name) (by trivial) (hist.bindingOutside memberPlaceFrame under name)).2 _
+          (ov_covers_refl _)
       have kept : w.store.root? (.binding act name) = o.site.start.store.root? (.binding act name) := by
         rw [next z l rest]
         refine Segments.copyStore_root_other fun j _ eq => ?_
@@ -1415,7 +1417,7 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
         by_cases same : Y.id = y.id
         · exact same
         · exfalso
-          have old := (FrameStep.strand?_setStrand_other (s := y.id) (ReplayTurn.ended (ReplaySteps.rowMachine m y.id
+          have old := (FrameStep.strand?_setStrand_other (t := y.id) (ReplayTurn.ended (ReplaySteps.rowMachine m y.id
             below (evs'.map (RowEvent.onStack o.site x.id))) y.id f.act) (Ne.symm same)).symm.trans found
           rw [StrandOrigins.strand?_same (aside_ended _ y.id f.act).strands,
             lookRow y.id below _ (by rw [idY]; exact run.starter)] at old
