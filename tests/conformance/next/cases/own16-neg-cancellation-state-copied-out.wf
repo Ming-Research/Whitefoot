@@ -1,0 +1,18 @@
+fn own_state(stop: &SharedRead<std::time::CancelState>) -> result: Shared<std::time::CancelState> reads(stop) waits {
+  atomic state = &stop^ {
+    let taken = state^;
+    return shared_new::<std::time::CancelState>(value: taken);
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let source = std::time::cancel_source();
+  let watch = std::time::cancel_watch(source: &source);
+  let stop = std::time::cancel_state(watch: &watch);
+  let own = own_state(stop: &stop);
+  let no = False();
+  atomic state = &own {
+    set state^.fired = no;
+  }
+  return std::process::exit_status(code: 0_u8);
+}

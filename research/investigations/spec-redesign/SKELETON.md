@@ -38,7 +38,8 @@ What this merge makes concrete is in the repository, not restated here:
 - A case the new checker stops on as unsupported is counted apart before the
   switch and fails nothing; the count must be zero at C13 (question
   `unsupported-in-compare`, option 1).
-- An atomic statement touches one shared object, and a map may be a field of a
+- An atomic statement touches one shared object, beside any number of
+  cancellation states it only reads, and a map may be a field of a
   shared state. This is the owner's item 111, whose PR 523 was done and green
   on 0624cdfe4 when the freeze of 2026-11-26 stopped it, and 352's conclusion
   places it in chapter 12 and gives its code to C10.
@@ -131,7 +132,7 @@ STATE-1's sentence, which the C2 interface below uses as its meaning:
   the body writes on a path back to the header, and composes a path above
   one from its parts (STATE-5).
 - The state holds no fact about object identity, on two grounds. An atomic
-  statement touches one shared object, so no judgment has to prove two
+  statement writes one shared object, so no judgment has to prove two
   objects apart. And the second rejected line of decision
   `atomic-statement-names-its-targets` records that `shared_share` makes
   handles at run time, so no static rule can tell two handles apart. A
@@ -295,7 +296,8 @@ return std::process::exit_status(code: seen_second +wrap seen_alias);
 | 6 | atomic read | `seen_alias` is 5, read from O1 | `seen_alias ↦ v3`, its type's range | none |
 | 7 | return | exit status 5 | | the `+wrap` row owes none |
 
-- Each atomic statement touches one object, the language's rule.
+- Each atomic statement touches one object, beside any cancellation states it
+  only reads, the language's rule.
 - Lean: L1's interpreter runs the program to exit status 5; L12's statement
   that an atomic statement is atomic on its one object.
 - Divergence, in the machine's run, which L1's interpreter checks: a machine
@@ -908,7 +910,7 @@ it merges makes the change:
 | `ledger-pairs-only-permission-regressions` | deleted: there is no ledger |
 | `acceptance-follows-numbered-rules`, `invariant-rejections-carry-payloads`, `new-permission-reports-only-in-tests`, `fast-checks-never-run-a-whole-walk`, `conformance-cases-are-only-runnable`, `manual-states-only-what-the-current-compiler-checks` | rewritten: the words on the draft, its tests and its ledger go, and what stands is what the one checker does |
 | `python-checks-spec-document-integrity`, `linked-bodies-share-the-callable-abi`, `each-rule-states-one-judgment`, `each-rejecting-rule-states-its-stage`, `one-node-rejections-cite-the-first-defined-rule`, `relation-subscripts-are-rejected-at-rel-6`, `a-rule-lists-its-rejection-conditions` | still true, of the specification and the compiler's lock choice, without "redesigned" or "draft" |
-| `generic-certificate-judged-once`, `inactive-steps-state-nothing`, `declared-operations-owe-their-requirements`, `contract-truth-is-written-with-is`, `different-roots-do-not-overlap`, `a-reference-variable-is-a-root-in-overlap`, `unchanged-places-survive-row-calls`, `table-calls-give-their-rows-values`, `carried-invariants-are-limited-by-their-ways`, `map-entries-carry-no-invariant`, `supplied-callables-promise-no-invariants`, `range-clauses-judged-at-symbolic-instances`, `expansion-limit-grows-with-written-code`, `join-state-forms-read-only-unconditional-comparisons`, `join-choices-are-probed-never-split`, `near-values-only-grow`, `computed-truth-values-split-every-case`, `construct-rows-run-on-the-lean-machine`, `l3-layout-reports-keep-the-whole-cycle`, `range-references-carry-element-invariants`, `constructions-hold-what-they-are-given` | still true, without the words "in the draft", "the draft's" and "under the draft's rules"; `range-clauses-judged-at-symbolic-instances` and `expansion-limit-grows-with-written-code` lose what they say of the active rules |
+| `generic-certificate-judged-once`, `inactive-steps-state-nothing`, `declared-operations-owe-their-requirements`, `contract-truth-is-written-with-is`, `different-roots-do-not-overlap`, `a-reference-variable-is-a-root-in-overlap`, `unchanged-places-survive-row-calls`, `table-calls-give-their-rows-values`, `carried-invariants-are-limited-by-their-ways`, `map-entries-carry-no-invariant`, `supplied-callables-promise-no-invariants`, `range-clauses-judged-at-symbolic-instances`, `expansion-limit-grows-with-written-code`, `join-state-forms-read-only-unconditional-comparisons`, `join-choices-are-probed-never-split`, `near-values-only-grow`, `computed-truth-values-are-tried-like-written-ones`, `construct-rows-run-on-the-lean-machine`, `l3-layout-reports-keep-the-whole-cycle`, `range-references-carry-element-invariants`, `constructions-hold-what-they-are-given` | still true, without the words "in the draft", "the draft's" and "under the draft's rules"; `range-clauses-judged-at-symbolic-instances` and `expansion-limit-grows-with-written-code` lose what they say of the active rules |
 | `readonly-subscripted-terms`, `postcondition-places-at-returns`, `unchanged-by-whole-selection-read`, `loop-carried-location-summaries`, `loop-reference-places-computed-in-the-state`, `pure-licence-covers-only-repeatable-calls`, `map-reserve-release-writes-the-meter`, `a-whole-hold-counts-its-own-entries`, `a-map-with-one-user-is-written-without-key-records`, `a-map-clear-releases-values-after-the-hold` | rewritten to the half they give the draft; the active half becomes a `replaced` line where the two differ by choice |
 | the entries of `design/decisions/compiler/checker/` that say "beside the active checker", "the new checker" or "the new derivation" | reworded for the one checker; those of `facts.md` and `entailment.md` go with the old one, as the list above says |
 | `draft-only-obligations-come-from-one-table` | deleted: the switch gives each such obligation its record and drops the table, as its first line says |

@@ -94,9 +94,10 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   read as typing judged it, within the limit of what is proved
   (`ViewPremises`, whose fields name the items that owe them).
 - `realizes`: the code realizes what no judgment of the two views gives,
-  `RealizesRest`. The construct table's rows owe its steps (part L2, #1225):
-  they do not meet them yet, as `Fixtures/RowsAgainstRealization.lean` shows
-  on the first case. That the objects atomic statements hold live is no
+  `RealizesRest`. The construct table's rows owe its steps for every program
+  (part L2, #1225). They meet the whole `RealizesProgram` for the first
+  concurrent case (`firstCase_realizes`, `FirstCaseRealizes.lean`). That the
+  objects atomic statements hold live is no
   field: `reached_of_realizes` proves it with the count of handles, from the
   rebuilt `RealizesProgram`, `holds`, `constants`, `handles`, `walks` and
   `starts`. In `CutEntriesApart`, #814 owes that the compared paths' places do
@@ -125,9 +126,10 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   edges leave no owner to a return or a scope's end. Each is decided on
   the bodies and is of the form the construct table gives them (part L2,
   #762), but for two: `states` also needs chapter 12's judgment of those
-  statements read on these bodies (#762), and `results` needs the table's
-  `expr_stmt` row to give a dropped result that is not primitive a binding and
-  its release, where it gives the call no destination (#1225).
+  statements read on these bodies (#762), and `results` needs the releases
+  of a call statement's results: the table's `expr_stmt` row gives them
+  bindings and releases only where its parameters give the releases
+  (`RowParams.discarded`; #1872 for releases that do work).
 - `handles`, `walks`, `starts` and `edges`: a row neither makes nor drops a
   handle, a scope exit and a start carry the derived walks, and a node's moves
   out of a part leave what its releases need (`RowsKeepHandles`,
@@ -237,8 +239,8 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
 - `sound`: the one derivation is sound (part L9, #1205).
 - `ordered`: the symbolic code read from the source lists its points in an
   order (part L8, #1881 from the statements of its five pieces, #1910 to
-  #1914). That each of its steps is formed is a condition of acceptance
-  (`unformedSteps`).
+  #1913, #2021 and #2011). That each of its steps is formed is a condition
+  of acceptance (`unformedSteps`).
 - `noMember`: the executions that reach no parallel group (#1881, from the
   same statements).
 - `inOrder`: those that reach one and take no permission, whose members run

@@ -105,4 +105,10 @@ def integerConsts (src : Source) : List ConstItem :=
 def integerConst (src : Source) (x : String) : Option Owned :=
   ((evalConsts (Inventory.of []) [] (integerConsts src)).find? (·.1 == x)).map (·.2.2)
 
+/-- Whether a declared result is taken back by a read: by the spelling of its
+type, for the primitive types. A value of any other type is consumed, which
+differs from a read only in what its hidden binding holds afterwards. -/
+def copyResult (g : SourceFn) (i : Nat) : Option Bool :=
+  (g.resultTypes[i]?).map fun t => t == "unit" || t == "Bool" || intSuffixes.any (·.1 == t)
+
 end Fixture

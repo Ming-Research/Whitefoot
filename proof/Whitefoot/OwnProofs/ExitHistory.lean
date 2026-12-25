@@ -105,7 +105,7 @@ theorem callerRecords {g : Frame P} {callers : List (Frame P)} {store : Store}
   exact ⟨recordedAfter reach run res _ _ _ hv ht,
     fun q hq => apart _ (selected.1 q hq), fun q hq => apart _ (selected.2 q hq)⟩
 
-private theorem rowRecords (d : RowRun C P Ty) {ends : List Root}
+private theorem rowRecords (d : RowWhole C P Ty) {ends : List Root}
     {rs : List (Place × (Owned → List ObjId))} {n : P}
     (exit : d.ctl = .scopeExit ends rs n) (tracks : Tracks d.store d.f.act d.output) :
     records d.store (d.m.afterRow d.strand d.store d.events).trace d.f.act d.output (· ∉ ends) := by
@@ -115,7 +115,7 @@ private theorem rowRecords (d : RowRun C P Ty) {ends : List Root}
     obtain ⟨x, eq, ne, _⟩ := scope_names d exit hg valid mem
     exact ne (Root.binding.inj eq).2
   intro held ts hv ht
-  refine ⟨recordedAfter d.reached d.running d.result _ _ _ hv ht, ?_⟩
+  refine ⟨recordedAfter d.reached d.running d.ran _ _ _ hv ht, ?_⟩
   constructor
   · intro q hq mem
     obtain ⟨x, eq, _, miss, missKeys⟩ := scope_names d exit hg valid mem
@@ -125,7 +125,7 @@ private theorem rowRecords (d : RowRun C P Ty) {ends : List Root}
     exact (tracks.away hg valid miss missKeys hv ht).2 q hq eq
 
 theorem scopeOfTracks
-    (rows : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowRun C P Ty),
+    (rows : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowWhole C P Ty),
       Tracks d.store d.f.act d.output) : ScopeExitRecords := by
   intro C P Ty _ _ R m s st f callers fn j o store es ends rs n reach run frames point out res
   refine ⟨?_, fun _ mem => callerRecords reach run frames mem res⟩
@@ -146,7 +146,7 @@ theorem scopeOfTracks
       simp only [stepActs, Bool.and_eq_true] at acts
       have control := acts.2
       simp [controlMatches, single, nodeReleases, nodeReleasesFrom, Ev.goesOn, Ev.endsStep] at control
-  let d : RowRun C P Ty :=
+  let d : RowWhole C P Ty := StepRow.whole
     { R := R, m := m, strand := s, st := st, f := f, fn := fn, j := j, b := b
       node := node, input := input, output := o, store := store, events := es, ctl := .scopeExit ends rs n
       reached := reach, running := run, point := pt, body := hb, atNode := hn, ordinary := ordinary

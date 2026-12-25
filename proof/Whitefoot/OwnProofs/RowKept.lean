@@ -1199,8 +1199,7 @@ theorem entry_covered (d : RowContext C P Ty) {e : RowEntry} (he : e ∈ d.b.row
 theorem entry (d : RowContext C P Ty) : Covered d (OutsideRoot d.f.act) d.m.store := by
   intro a ha hw ho
   obtain ⟨e, he, writes, r, hr, cover⟩ :=
-    writesUnderRow C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.input d.store d.events d.ctl
-      d.reached d.running d.point d.body d.state d.agrees d.result a ha hw ho
+    d.toRowRun.write_cover ha hw ho
   exact entry_covered d he writes hr cover
 
 theorem nonread_edit {r : StrandReach} {row next : Row P} {a : Access} {added : List RowEvent}

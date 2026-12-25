@@ -1,0 +1,547 @@
+import Whitefoot.DescribeProof.Formed
+import Whitefoot.DescribeStatements
+import Whitefoot.ReadyArrivalsProof
+import Whitefoot.SafetyProof
+import Whitefoot.StateProof.Untouched
+import Whitefoot.ConcurrencyProof.StrandSteps
+import Whitefoot.OwnProofs.CountedRuns
+import Whitefoot.OwnProofs.OtherStrands
+
+/-!
+# Steps of other sources keep a strand's arrival (part L8)
+
+What a step of another strand, or of the host, keeps of the arrival of a
+strand whose record it leaves as it was:
+
+- the store at every root the strand can read (`unread_kept`): its own
+  bindings, the named constants and the states of the objects it holds. This is
+  part L4's isolation of strands, at the machines of a described execution;
+- the record of each of the strand's activations (`recordOf_same`), so the
+  entry store, the places of the roots and the edges the joins took;
+- what the state at the point reads (`untouched_of_kept`), and that the
+  versions follow the store as they did (`versionsFollow_same`), where every
+  root of the state is placed under a root the strand can read.
+
+`others_kept` puts them together: it is the clause `others` of `OthersKeep`
+with one premise more, that the roots of the state at the strand's point are
+placed so. That premise is #2021's.
+-/
+
+namespace Kernel
+
+open ReadyArrivalsProof StrandLocal StateProof
+
+namespace DescribeProof
+namespace Others
+
+/-! ## The store at the roots a strand can read -/
+
+section Isolation
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+  {st : Strand P}
+
+/-- A step of a source that is not strand `s` keeps the store at every root
+`s` can read. -/
+theorem source_keeps (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached m') {src : StepSource}
+    (step : stepAt R.code R.env m src = some m') (other : src ≠ .strand s) (found : m.strand? s = some st)
+    (busy : st.frames ≠ []) : SameOn (Readable s st.holding) m.store m'.store := by
+  cases src with
+  | strand t =>
+    have ne : s ≠ t := fun e => other (by rw [e])
+    have step' : stepBy R.code R.env m t = some m' := step
+    obtain ⟨z, foundT⟩ : ∃ z, m.strand? t = some z := by
+      cases h : m.strand? t with
+      | some z => exact ⟨z, rfl⟩
+      | none =>
+        obtain ⟨_, _, raw⟩ := stepBy_next step'
+        simp only [stepStrand, h] at raw
+        split at raw <;> cases raw
+    exact OtherStrands.other_reads_kept ⟨reach, run.agree, foundT, step', run.share, run, next.2.2.2.2⟩ ne found busy
+  | host t => exact (Strands.StrandsShape.no_production (reached_strands reach.1 reach.2.2.1) step).elim
+  | terminate =>
+    obtain ⟨_, _, _, _, _, _, store, _⟩ := stepAt_terminate step
+    rw [store]
+    exact SameOn.refl _
+
+/-- A step into a running machine that leaves the record of strand `s` as it
+was is no step of `s`, so it keeps the store at every root `s` can read. -/
+theorem unread_kept (reach : R.Reached m) (run : R.AgreedRun m) (next : R.Reached m') {src : StepSource}
+    (step : stepAt R.code R.env m src = some m') (live : m'.ended = none) (found : m.strand? s = some st)
+    (same : m'.strand? s = m.strand? s) (busy : st.frames ≠ []) :
+    SameOn (Readable s st.holding) m.store m'.store := by
+  refine source_keeps reach run next step ?_ found busy
+  intro own
+  subst own
+  rcases StrandSteps.ownCount reach.2.2.1 step found with ended | ⟨z, now, count⟩
+  · rw [live] at ended
+    cases ended
+  · rw [same, found] at now
+    cases now
+    exact absurd count (by omega)
+
+end Isolation
+
+/-! ## The records of a strand's activations -/
+
+section Records
+
+variable {P : Type}
+
+private theorem find_map_ne {α β : Type} [BEq α] [LawfulBEq α] {k k' : α} (ne : k ≠ k') (x : β) :
+    ∀ w : List (α × β),
+      (w.map fun e => if e.1 == k' then (k', x) else e).find? (·.1 == k) = w.find? (·.1 == k)
+  | [] => rfl
+  | e :: w => by
+    have ih := find_map_ne ne x w
+    by_cases h : e.1 = k'
+    · rw [List.map_cons, ite_eq_left (beq_iff_eq.mpr h)]
+      exact (List.find?_cons_of_neg (by simpa using Ne.symm ne)).trans
+        (ih.trans (List.find?_cons_of_neg (by rw [h]; simpa using Ne.symm ne)).symm)
+    · rw [List.map_cons, ite_eq_right (fun here => h (beq_iff_eq.mp here)), List.find?_cons, List.find?_cons, ih]
+
+private theorem find_map_self {α β : Type} [BEq α] [LawfulBEq α] {k : α} (x : β) :
+    ∀ w : List (α × β), (w.any fun e => e.1 == k) = true →
+      (w.map fun e => if e.1 == k then (k, x) else e).find? (·.1 == k) = some (k, x)
+  | [], h => by simp at h
+  | e :: w, h => by
+    by_cases here : e.1 = k
+    · simp [here]
+    · have rest : (w.any fun e => e.1 == k) = true := by simpa [here] using h
+      rw [List.map_cons, ite_eq_right (fun h => here (beq_iff_eq.mp h))]
+      exact (List.find?_cons_of_neg (by simpa using here)).trans (find_map_self x w rest)
+
+theorem put_get_ne (w : ArrivalState P) {s t : StrandId} {act act' : ActId} (r : ArrivalRecord P)
+    (ne : (s, act) ≠ (t, act')) : (w.put t act' r).get s act = w.get s act := by
+  unfold ArrivalState.put ArrivalState.get
+  split
+  · rw [find_map_ne ne]
+  · have no : (((t, act') : StrandId × ActId) == (s, act)) = false := beq_eq_false_iff_ne.mpr (Ne.symm ne)
+    simp [List.find?_append, no]
+
+theorem put_get_self (w : ArrivalState P) (s : StrandId) (act : ActId) (r : ArrivalRecord P) :
+    (w.put s act r).get s act = some r := by
+  unfold ArrivalState.put ArrivalState.get
+  split
+  · rename_i h
+    rw [find_map_self r w h]
+    rfl
+  · rename_i h
+    have none_ : w.find? (·.1 == (s, act)) = none := by
+      rw [List.find?_eq_none]
+      intro e mem here
+      exact h (List.any_eq_true.mpr ⟨e, mem, here⟩)
+    simp [List.find?_append, none_]
+
+variable [BEq P] {joinOf : P → Option String} {preds : P → List P} {opens : P → List (String × String)}
+
+/-- Arrivals of other strands leave a strand's records as they were. -/
+theorem arrivalsInto_other {s : StrandId} (act : ActId) (m : Machine P) :
+    ∀ (as : List (StepArrival P)) (w : ArrivalState P), (∀ a ∈ as, a.strand ≠ s) →
+      (arrivalsInto joinOf preds opens w as m).get s act = w.get s act
+  | [], _, _ => rfl
+  | a :: as, w, h => by
+    have ih := arrivalsInto_other act m as (arrivalStep joinOf preds opens w a m)
+      fun b hb => h b (List.mem_cons_of_mem _ hb)
+    refine Eq.trans ih ?_
+    refine put_get_ne w _ fun e => ?_
+    exact h a List.mem_cons_self (congrArg Prod.fst e).symm
+
+/-- An activation that has a record keeps one. -/
+theorem arrivalsInto_keeps {s : StrandId} {act : ActId} (m : Machine P) :
+    ∀ (as : List (StepArrival P)) (w : ArrivalState P), (w.get s act).isSome = true →
+      ((arrivalsInto joinOf preds opens w as m).get s act).isSome = true
+  | [], _, h => h
+  | a :: as, w, h => by
+    refine arrivalsInto_keeps m as (arrivalStep joinOf preds opens w a m) ?_
+    by_cases here : (s, act) = (a.strand, a.frame.act)
+    · cases here
+      unfold arrivalStep
+      dsimp only
+      rw [put_get_self]
+      rfl
+    · unfold arrivalStep
+      dsimp only
+      rw [put_get_ne w _ here]
+      exact h
+
+/-- An activation a step arrives in has a record after it. -/
+theorem arrivalsInto_arrived {s : StrandId} {act : ActId} (m : Machine P) :
+    ∀ (as : List (StepArrival P)) (w : ArrivalState P), (∃ a ∈ as, a.strand = s ∧ a.frame.act = act) →
+      ((arrivalsInto joinOf preds opens w as m).get s act).isSome = true
+  | [], _, h => by
+    obtain ⟨_, mem, _⟩ := h
+    cases mem
+  | a :: as, w, ⟨b, mem, strand, frame⟩ => by
+    rcases List.mem_cons.mp mem with rfl | later
+    · subst strand
+      subst frame
+      refine arrivalsInto_keeps m as (arrivalStep joinOf preds opens w b m) ?_
+      unfold arrivalStep
+      dsimp only
+      rw [put_get_self]
+      rfl
+    · exact arrivalsInto_arrived m as (arrivalStep joinOf preds opens w a m) ⟨b, later, strand, frame⟩
+
+theorem recordsAfter_snoc {last m' : Machine P} :
+    ∀ (rest : List (Machine P)) (w : ArrivalState P) (m : Machine P), (m :: rest)[rest.length]? = some last →
+      (recordsAfter joinOf preds opens w m (rest ++ [m']))[rest.length]? =
+        ((w :: recordsAfter joinOf preds opens w m rest)[rest.length]?).map
+          fun u => arrivalsInto joinOf preds opens u (stepArrivals last m') m'
+  | [], w, m, h => by
+    have e : m = last := by simpa using h
+    subst e
+    rfl
+  | n :: rest, w, m, h => by
+    have h' : (n :: rest)[rest.length]? = some last := h
+    exact recordsAfter_snoc rest _ n h'
+
+/-- The records after an execution's newest step, from those before it. -/
+theorem arrivalRecords_snoc {l : List (Machine P)} {k : Nat} {last m' : Machine P} (len : l.length = k + 1)
+    (at_ : l[k]? = some last) :
+    (arrivalRecords joinOf preds opens (l ++ [m']))[k + 1]? =
+      ((arrivalRecords joinOf preds opens l)[k]?).map
+        fun u => arrivalsInto joinOf preds opens u (stepArrivals last m') m' := by
+  cases l with
+  | nil => cases len
+  | cons m rest =>
+    obtain rfl : rest.length = k := Nat.succ.inj len
+    exact recordsAfter_snoc rest _ m at_
+
+omit [BEq P] in
+/-- A step arrives in no strand whose record it leaves as it was. -/
+theorem arrivals_apart {m m' : Machine P} {s : StrandId} (nd : (m'.strands.map (·.id)).Nodup)
+    (same : m'.strand? s = m.strand? s) :
+    ∀ a ∈ stepArrivals m m', a.strand ≠ s := by
+  intro a mem here
+  unfold stepArrivals at mem
+  split at mem
+  · cases mem
+  · obtain ⟨z, hz, e⟩ := List.mem_filterMap.mp mem
+    have now : m'.strand? z.id = some z := strand?_of_nodup nd hz
+    have id : z.id = a.strand := by
+      repeat' split at e
+      all_goals first
+        | (cases e; done)
+        | (cases e; rfl)
+    have before : m.strand? z.id = some z := by
+      rw [id, here] at now ⊢
+      rw [← same]
+      exact now
+    simp [before] at e
+    obtain ⟨_, e⟩ := e
+    split at e <;> cases e
+
+end Records
+
+/-! ## The readings of an execution's machines -/
+
+variable {R : Reader} {src : SourceProgram} {env : Env}
+
+/-- The record of an activation at an execution's newest machine. -/
+def recordOf (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) (s : StrandId) (act : ActId) :
+    Option (ArrivalRecord SourcePt) :=
+  (R.recordsOf src ms).bind (·.get s act)
+
+theorem recordsOf_cons (m m0 : Machine SourcePt) (before : List (Machine SourcePt)) :
+    R.recordsOf src (m :: m0 :: before) =
+      (R.recordsOf src (m0 :: before)).map fun u =>
+        arrivalsInto (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens u (stepArrivals m0 m) m := by
+  show (arrivalRecords _ _ _ (fromStart (m :: m0 :: before)))[before.length + 1]? =
+    ((arrivalRecords _ _ _ (fromStart (m0 :: before)))[before.length]?).map _
+  rw [fromStart_cons]
+  exact arrivalRecords_snoc (by simp [fromStart]) (fromStart_last m0 before)
+
+/-- A step that leaves a strand's record as it was leaves the arrival records
+of its activations as they were. -/
+theorem recordOf_same {m m0 : Machine SourcePt} {before : List (Machine SourcePt)} {s : StrandId}
+    (ex : Execution (R.code src) env (m :: m0 :: before)) (same : m.strand? s = m0.strand? s) (act : ActId) :
+    recordOf R src (m :: m0 :: before) s act = recordOf R src (m0 :: before) s act := by
+  have nd := strandIds_nodup (execution_reaches ex _ _ (fromStart_last m (m0 :: before)))
+  unfold recordOf
+  rw [recordsOf_cons]
+  cases R.recordsOf src (m0 :: before) with
+  | none => rfl
+  | some u => exact arrivalsInto_other act m _ u (arrivals_apart nd same)
+
+/-- An activation that has a record keeps one through the execution. -/
+theorem recordOf_later {m : Machine SourcePt} {ms : List (Machine SourcePt)} {s : StrandId} {act : ActId}
+    (h : (recordOf R src ms s act).isSome = true) : (recordOf R src (m :: ms) s act).isSome = true := by
+  cases ms with
+  | nil => simp [recordOf, Reader.recordsOf, fromStart, arrivalRecords] at h
+  | cons m0 before =>
+    unfold recordOf at h ⊢
+    rw [recordsOf_cons]
+    cases records : R.recordsOf src (m0 :: before) with
+    | none =>
+      rw [records] at h
+      cases h
+    | some u =>
+      rw [records] at h
+      exact arrivalsInto_keeps m _ u h
+
+theorem recordsOf_some (m : Machine SourcePt) :
+    ∀ prior : List (Machine SourcePt), ∃ u, R.recordsOf src (m :: prior) = some u
+  | [] => ⟨_, rfl⟩
+  | m0 :: before => by
+    obtain ⟨u, records⟩ := recordsOf_some m0 before
+    rw [recordsOf_cons, records]
+    exact ⟨_, rfl⟩
+
+/-- The activation of a strand that executes a row next has a record. -/
+theorem ready_recorded : ∀ {prior : List (Machine SourcePt)} {m : Machine SourcePt} {s : StrandId}
+    {f : Frame SourcePt}, Execution (R.code src) env (m :: prior) → Ready m s f →
+      (recordOf R src (m :: prior) s f.act).isSome = true
+  | [], m, s, f, ex, ready => by
+    have start : m = Machine.start (R.code src) := ex
+    obtain ⟨_, st, found, _, _, _, rest, frames⟩ := ready
+    obtain ⟨a, mem, strand, frame⟩ := startArrivals_of found frames
+    exact arrivalsInto_arrived (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
+      (opens := (R.symbolic src).opens) m (startArrivals m) [] ⟨a, mem, strand, by rw [frame]⟩
+  | m0 :: before, m, s, f, ex, ready => by
+    have ex' : (∃ from_, stepAt (R.code src) env m0 from_ = some m) ∧ Execution (R.code src) env (m0 :: before) := ex
+    obtain ⟨⟨from_, step⟩, earlier⟩ := ex'
+    by_cases same : m.strand? s = m0.strand? s
+    · exact recordOf_later (ready_recorded earlier (ready_of_same (running_of_stepAt step) ready same))
+    · obtain ⟨a, mem, strand, frame⟩ :=
+        stepArrives (execution_reaches earlier _ _ (fromStart_last m0 before)) step ready same
+      obtain ⟨u, records⟩ := recordsOf_some (R := R) (src := src) m0 before
+      unfold recordOf
+      rw [recordsOf_cons, records]
+      exact arrivalsInto_arrived m _ u ⟨a, mem, strand, by rw [frame]⟩
+
+/-- Two machines at which an activation has one record read one entry store,
+one place of each root and one edge of each join. -/
+theorem reading_same {m m' : Machine SourcePt} {prior prior' : List (Machine SourcePt)} {s : StrandId}
+    {f : Frame SourcePt} {r : ArrivalRecord SourcePt} (before : recordOf R src (m :: prior) s f.act = some r)
+    (after : recordOf R src (m' :: prior') s f.act = some r) :
+    (R.reading src m' prior' s f).entry = (R.reading src m prior s f).entry ∧
+      (R.reading src m' prior' s f).place = (R.reading src m prior s f).place ∧
+      (R.reading src m' prior' s f).took = (R.reading src m prior s f).took := by
+  unfold recordOf at before after
+  unfold Reader.reading arrivalRead
+  dsimp only
+  rw [before, after]
+  exact ⟨rfl, rfl, rfl⟩
+
+/-! ## What a state reads -/
+
+section Reads
+
+variable {σ : StateSetting} {st : State σ} {v : SValuation} {a a' : ArrivalAt σ} {Z : Root → Prop}
+
+/-- The places a captured reference holds are under the root it was captured
+at. -/
+theorem captured_roots {ty : σ.Ty} {mode : Option RangeMode} {s : Store} {p : Place} :
+    ∀ {h : Held}, captureTyped σ ty mode s p h = true → ∀ q ∈ heldPlaces h, q.root = p.root
+  | .owned _, h, _, _ => by cases h
+  | .ref q0 _, h, q, mem => by
+    simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at h
+    rw [List.mem_singleton.mp mem, h.1.2]
+  | .range b es _, h, q, mem => by
+    simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at h
+    cases elem : σ.element ty with
+    | none => simp [elem] at h
+    | some el =>
+    have each := h.2
+    rw [elem] at each
+    have each' : (es.all fun q => b.covers q && (ownedAt s q).any (fun w => typedHeld σ (.owned w) el)) = true := each
+    have under := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp each' q mem)).1
+    unfold Place.covers at under
+    simp only [Bool.and_eq_true, beq_iff_eq] at under
+    rw [under.1, h.1.1.2]
+
+/-- Every place a covering state reads the store at is under the root one of
+its roots is placed at. -/
+theorem cover_roots (cover : CoversUnder σ st a v) (placed : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → Z p.root) :
+    ∀ q ∈ coverPlaces σ st v a, Z q.root := by
+  intro q mem
+  unfold coverPlaces at mem
+  obtain ⟨r, hr, at_⟩ := List.mem_flatMap.mp mem
+  obtain ⟨p, place, agree⟩ := cover.2.2.2.1 r hr
+  have readable := placed r hr p place
+  unfold RootAgreement at agree
+  cases formal : st.formal? r.1 with
+  | none =>
+    rw [formal, place] at at_
+    rw [List.mem_singleton.mp at_]
+    exact readable
+  | some d =>
+    rw [formal] at at_ agree
+    dsimp only at at_ agree
+    unfold formalAgreement at agree
+    dsimp only at agree
+    cases capture : contentIn (evalAll σ v st) d.capture with
+    | none => simp [capture] at at_
+    | some h =>
+      rw [capture] at agree
+      cases t1 : st.tyOf (entryVerName r.1) with
+      | none => simp [t1] at agree
+      | some ty =>
+        cases t2 : st.tyOf r.2 with
+        | none => simp [t1, t2] at agree
+        | some current =>
+          simp only [t1, t2, Bool.and_eq_true] at agree
+          have typed : captureTyped σ ty d.mode a.entry p h = true := agree.1.1.1.1.2
+          have held : q ∈ heldPlaces h := by simpa [capture] using at_
+          rw [captured_roots typed q held]
+          exact readable
+
+/-- Where the store is kept at the roots a state is placed under and at the
+named constants, what the state reads is untouched. -/
+theorem untouched_of_kept (kept : SameOn Z a.store a'.store)
+    (constants : ConstantsKept σ.toRelSetting a.store a'.store) (cover : CoversUnder σ st a v)
+    (placed : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → Z p.root) : Untouched σ st v a a' := by
+  refine ⟨?_, constants⟩
+  unfold untouchedB
+  rw [List.all_eq_true]
+  intro q mem
+  have eq : a'.store.get? q = a.store.get? q := kept.get? q.path (cover_roots cover placed q mem)
+  rw [eq]
+  cases a.store.get? q with
+  | none => rfl
+  | some h => cases h <;> simp [sameHeld, Held.same]
+
+/-- A later arrival that a state covers was covered before, where what the
+state reads was kept and the state is well formed: the facts read only named
+constants of the store. -/
+theorem covers_back (formed : st.WellFormed = true) (entry : a'.entry = a.entry) (place : a'.place = a.place)
+    (took : a'.took = a.took) (kept : SameOn Z a.store a'.store)
+    (constants : ConstantsKept σ.toRelSetting a.store a'.store) (cover : CoversUnder σ st a' v)
+    (placed : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → Z p.root) : CoversUnder σ st a v := by
+  have placed' : ∀ r ∈ st.roots, ∀ p, a'.place r.1 = some p → Z p.root := by
+    rw [place]
+    exact placed
+  have reads := cover_roots cover placed'
+  obtain ⟨vt, vp, chooses, roots, facts⟩ := id cover
+  refine ⟨vt.trans took, vp.trans place, chooses, fun r hr => ?_, ?_⟩
+  · obtain ⟨p, at_, agree⟩ := roots r hr
+    refine ⟨p, by rw [← place]; exact at_, ?_⟩
+    rw [← entry]
+    exact rootAgreement_untouched hr at_ (fun q mem => kept.get? q.path (reads q mem)) agree
+  · exact factsHold_of_agreement formed (fun _ _ => rfl) (fun _ _ h => h)
+      (by rw [entry]; exact fun _ _ _ _ => rfl) (fun x ty k h => (constants x ty k h).symm) facts
+
+private theorem all_same {α : Type} {f g : α → Bool} : ∀ {l : List α}, (∀ x ∈ l, f x = g x) → l.all f = l.all g
+  | [], _ => rfl
+  | x :: l, h => by
+    rw [List.all_cons, List.all_cons, h x List.mem_cons_self, all_same fun y hy => h y (List.mem_cons_of_mem _ hy)]
+
+/-- The versions follow the store as they did where what the state reads was
+kept. -/
+theorem versionsFollow_same (entry : a'.entry = a.entry) (place : a'.place = a.place)
+    (kept : SameOn Z a.store a'.store) (cover : CoversUnder σ st a v)
+    (placed : ∀ r ∈ st.roots, ∀ p, a.place r.1 = some p → Z p.root) :
+    versionsFollow σ st v a' = versionsFollow σ st v a := by
+  have reads : ∀ q ∈ coverPlaces σ st v a, a'.store.get? q = a.store.get? q := fun q mem =>
+    kept.get? q.path (cover_roots cover placed q mem)
+  unfold versionsFollow
+  dsimp only
+  refine all_same fun r hr => ?_
+  cases formal : st.formal? r.1 with
+  | none =>
+    have same : rootProblems σ st a' (evalAll σ v st) r.1 r.2 = rootProblems σ st a (evalAll σ v st) r.1 r.2 := by
+      unfold rootProblems
+      rw [place]
+      cases at_ : a.place r.1 with
+      | none => rfl
+      | some p =>
+        have mem : p ∈ coverPlaces σ st v a := by
+          unfold coverPlaces
+          exact List.mem_flatMap.2 ⟨r, hr, by simp [formal, at_]⟩
+        simp only [placedRootProblems, formal, ordinaryRootProblems, reads p mem, entry]
+    simp only [same]
+  | some d =>
+    dsimp only
+    cases capture : contentIn (evalAll σ v st) d.capture with
+    | none => rfl
+    | some h =>
+      have same : captureContents a'.store h = captureContents a.store h := by
+        refine captureContents_agree h fun q hq => reads q ?_
+        unfold coverPlaces
+        exact List.mem_flatMap.2 ⟨r, hr, by simp [formal, capture, hq]⟩
+      simp only [same]
+
+end Reads
+
+/-- What a state's point keeps of an arrival where the store is kept at the
+roots its state is placed under: the later reading settles into the earlier,
+with the same edges taken, and the versions follow the store still. -/
+theorem arrival_kept {m m' : Machine SourcePt} {prior prior' : List (Machine SourcePt)} {s : StrandId}
+    {f : Frame SourcePt} {r : ArrivalRecord SourcePt} {Z : Root → Prop} {inputs : SValuation → Prop}
+    (formed : ∀ state, R.stateAt src (SPt.of f.point) = some state → state.WellFormed = true)
+    (before : recordOf R src (m :: prior) s f.act = some r)
+    (after : recordOf R src (m' :: prior') s f.act = some r) (kept : SameOn Z m.store m'.store)
+    (constants : ConstantsKept (R.setting src).toRelSetting m.store m'.store)
+    (placed : ∀ state, R.stateAt src (SPt.of f.point) = some state →
+      ∀ x ∈ state.roots, ∀ p, (R.reading src m prior s f).place x.1 = some p → Z p.root) :
+    Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs (R.reading src m prior s f)
+        (R.reading src m' prior' s f) ∧
+      (R.reading src m' prior' s f).took = (R.reading src m prior s f).took ∧
+      (VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs →
+        VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m' prior' s f)
+          inputs) := by
+  obtain ⟨entry, place, took⟩ := reading_same (R := R) (src := src) before after
+  refine ⟨⟨entry, place, fun state at_ v _ cover => ?_⟩, took, fun follow state at_ v admitted cover => ?_⟩
+  · exact untouched_of_kept (Z := Z) kept constants cover (placed state at_)
+  · have cover' := covers_back (Z := Z) (formed state at_) entry place took kept constants cover (placed state at_)
+    rw [versionsFollow_same (Z := Z) entry place kept cover' (placed state at_)]
+    exact follow state at_ v admitted cover'
+
+/-! ## The machines of an accepted program's execution -/
+
+/-- Part L4's premises hold at every machine of an execution of an accepted
+program that no execution races in. -/
+theorem owned_reached {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
+    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) :
+    (w.realized src env).Reached m ∧ (w.realized src env).AgreedRun m := by
+  have all := reached_of_realizes (R := w.realized src env) (codeRealizes h.accepts h.ownership free)
+    (h.ownership.holds free) h.ownership.constants (h.ownership.handles free) (h.ownership.walks free)
+    (h.ownership.starts free) m reach
+  exact ⟨all.1, all.2.1⟩
+
+/-- Two machines of an execution hold the same at every named constant. -/
+theorem constants_kept {τ : RelSetting} {m m' : Machine SourcePt}
+    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
+    (reach' : Reaches (R.code src) env (Machine.start (R.code src)) m') : ConstantsKept τ m.store m'.store :=
+  fun x _ _ _ => ((reaches_keeps_constants reach).1 x).trans ((reaches_keeps_constants reach').1 x).symm
+
+/-- A step of an accepted program's execution that leaves a ready strand's
+record as it was, so one of another strand or of the host, leaves what the
+state at its point reads as it was, and the versions follow the store still:
+the clause `others` of `OthersKeep`, where each root of that state is placed
+under a root the strand can read. -/
+theorem others_kept {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+    (free : RaceFreeRuns (R.code src) env) {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
+    (ex : Execution (R.code src) env (m :: m0 :: before)) {s : StrandId} {f : Frame SourcePt} {st : Strand SourcePt}
+    (ready : Ready m s f) (same : m.strand? s = m0.strand? s) (found : m0.strand? s = some st)
+    (placed : ∀ state, R.stateAt src (SPt.of f.point) = some state →
+      ∀ x ∈ state.roots, ∀ p, (R.reading src m0 before s f).place x.1 = some p → Readable s st.holding p.root)
+    (inputs : SValuation → Prop) :
+    Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs (R.reading src m0 before s f)
+        (R.reading src m (m0 :: before) s f) ∧
+      (R.reading src m (m0 :: before) s f).took = (R.reading src m0 before s f).took ∧
+      (VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m0 before s f) inputs →
+        VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m (m0 :: before) s f)
+          inputs) := by
+  have both : (∃ from_, stepAt (R.code src) env m0 from_ = some m) ∧ Execution (R.code src) env (m0 :: before) := ex
+  obtain ⟨⟨from_, step⟩, earlier⟩ := both
+  have reach' := execution_reaches ex _ _ (fromStart_last m (m0 :: before))
+  have reach := execution_reaches earlier _ _ (fromStart_last m0 before)
+  have ready0 : Ready m0 s f := ready_of_same (running_of_stepAt step) ready same
+  obtain ⟨r, record⟩ := Option.isSome_iff_exists.mp (ready_recorded (R := R) (src := src) earlier ready0)
+  obtain ⟨_, st', found', _, _, _, rest, frames⟩ := ready0
+  have busy : st.frames ≠ [] := by
+    rw [Option.some.inj (found.symm.trans found'), frames]
+    exact List.cons_ne_nil _ _
+  obtain ⟨owned, run⟩ := owned_reached h free reach
+  have kept : SameOn (Readable s st.holding) m0.store m.store :=
+    unread_kept owned run (owned_reached h free reach').1 step ready.1 found same busy
+  exact arrival_kept (Z := Readable s st.holding)
+    (fun state at_ => Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ state at_) record
+    ((recordOf_same ex same f.act).trans record) kept (constants_kept reach reach') placed
+
+end Others
+end DescribeProof
+end Kernel

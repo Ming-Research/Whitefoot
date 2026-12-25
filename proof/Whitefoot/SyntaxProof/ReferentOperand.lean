@@ -518,9 +518,9 @@ private theorem reportStep (c : SourceCodeK) (env : Env) (m : Machine SourcePt) 
 
 private theorem edge_not_report (mk : SourcePt → List Passed → P) (prm : RowParams)
     (info : PosLookup) (fn : SourceFn) (act : ActId) (pos : SPos) (ph : Nat)
-    (established : List String) (target : Option Arrival)
+    (established : List String) (target : Option Arrival) (first : List (Place × (Owned → List ObjId)))
     (R : StrandReach) (s : Store) (acc : List RowEvent) (sp : String) :
-    ¬ Reports sp (execRow R (edge mk prm info fn act pos ph established target) s acc) := by
+    ¬ Reports sp (execRow R (edge mk prm info fn act pos ph established target first) s acc) := by
   unfold edge
   split
   · rw [execRow, Reports]
@@ -536,11 +536,22 @@ private theorem edge_not_report (mk : SourcePt → List Passed → P) (prm : Row
       split at stop <;> try contradiction
       exact different _ (by decide) sp (Stop.stuck.inj (StrandStep.stop.inj stop))
 
+/-- An assignment's write over its target `q`, with the read of the value it
+displaces. -/
+private def displace (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
+    (jump : List (Place × (Owned → List ObjId)) → Row P) (v : Held) (q : Place) : Row P :=
+  match prm.displaced src pt act with
+  | none => .outside "whether an assignment's target holds a value waits for part L4"
+  | some .vacant => .write q v (jump [])
+  | some (.held walk) =>
+    .read q fun o => .write (Place.binding act displacedName) o
+      (.write q v (jump [(Place.binding act displacedName, walk)]))
+
 /-- The continuation of the right side of an assignment. -/
-private def assign (prm : RowParams) (src : Source) (act : ActId) (pi : PosInfo)
-    (jump : Row P) (v : Held) : Row P :=
+private def assign (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) (pi : PosInfo)
+    (jump : List (Place × (Owned → List ObjId)) → Row P) (v : Held) : Row P :=
   match pi.stmt.kids.find? (·.prod == "place") with
-  | some p => withPlace prm src act pi.scope pi.fuel p (fun q => .write q v jump)
+  | some p => withPlace prm src act pi.scope pi.fuel p (displace prm src pt act jump v)
   | none => .outside "an assignment with no target"
 
 /-- An assignment of an operation over an atom that keeps the store and a
@@ -577,7 +588,7 @@ private theorem set_row (mk : SourcePt → List Passed → P) (prm : RowParams) 
     (kids : e.kids = [a, .node "infix_tail" [op, b]]) (moves : partMove? pi.scope pi.stmt = none) :
     sourceRowWith mk prm src info pt act =
       withExpr prm src act pi.scope pi.fuel e
-        (assign prm src act pi (edge mk prm info fn act pt.pos 0 [] pi.next)) := by
+        (assign prm src pt act pi (fun rel => edge mk prm info fn act pt.pos 0 [] pi.next rel)) := by
   have call : callOf prm src e = none := by simp only [callOf, kids]
   have object : objectOf prm src e = none := by simp only [objectOf, kids]
   have update : updateOf prm src pi.stmt = none := by simp only [updateOf, he, Option.bind_some, call]
@@ -586,25 +597,46 @@ private theorem set_row (mk : SourcePt → List Passed → P) (prm : RowParams) 
     rw [kind]
     rfl
   simp only [sourceRowWith, ordinary, hf, hi, stage, moves]
-  simp only [stmtRow, phase, kind, update, he, call, object, beq_self_eq_true, ↓reduceIte]
+  simp only [stmtRow, phase, kind, update, he, call, object, beq_self_eq_true, ↓reduceIte,
+    show ¬ leavePhase 0 ≤ 0 from by decide, show ((0 : Nat) == 1) = false from rfl, Bool.false_eq_true]
   rfl
 
-private theorem assign_not_report (prm : RowParams) (src : Source) (act : ActId) (pi : PosInfo)
-    (R : StrandReach) (sp : String) (jump : Row P)
-    (next : ∀ s acc, ¬ Reports sp (execRow R jump s acc)) (v : Held) (s : Store)
-    (acc : List RowEvent) : ¬ Reports sp (execRow R (assign prm src act pi jump v) s acc) := by
+private theorem displace_not_report (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
+    (R : StrandReach) (sp : String) (jump : List (Place × (Owned → List ObjId)) → Row P)
+    (next : ∀ rel s acc, ¬ Reports sp (execRow R (jump rel) s acc)) (v : Held) (q : Place) (s : Store)
+    (acc : List RowEvent) : ¬ Reports sp (execRow R (displace prm src pt act jump v q) s acc) := by
+  have write : ∀ (p : Place) (h : Held) (row : Row P), (∀ s acc, ¬ Reports sp (execRow R row s acc)) →
+      ∀ s acc, ¬ Reports sp (execRow R (.write p h row) s acc) := by
+    intro p h row after s acc
+    rw [execRow]
+    split
+    · exact after _ _
+    · rw [Reports]
+      apply different; decide
+  unfold displace
+  split
+  · rw [execRow, Reports]
+    apply different; decide
+  · exact write _ _ _ (next _) _ _
+  · rw [execRow]
+    split
+    · exact write _ _ _ (write _ _ _ (next _)) _ _
+    · rw [Reports]
+      apply different; decide
+
+private theorem assign_not_report (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) (pi : PosInfo)
+    (R : StrandReach) (sp : String) (jump : List (Place × (Owned → List ObjId)) → Row P)
+    (next : ∀ rel s acc, ¬ Reports sp (execRow R (jump rel) s acc)) (v : Held) (s : Store)
+    (acc : List RowEvent) : ¬ Reports sp (execRow R (assign prm src pt act pi jump v) s acc) := by
   unfold assign
   split
   · rename_i p _
     rcases (paths (P := P) (Q := Place) prm src act pi.scope R false pi.fuel).2.1 p
-        (fun q => .write q v jump) (fun q => .finish (.goto q)) (by simp) s acc with
+        (displace prm src pt act jump v) (fun q => .finish (.goto q)) (by simp) s acc with
       stop | ⟨q, u, es, _, eq, _⟩
     · exact other_not_report stop sp
-    rw [eq, execRow]
-    split
-    · exact next _ _
-    · rw [Reports]
-      apply different; decide
+    rw [eq]
+    exact displace_not_report prm src pt act R sp jump next v q _ _
   · rw [execRow, Reports]
     apply different; decide
 
@@ -629,8 +661,8 @@ theorem stepStuckAtDomain : StepStuckAtDomain := by
   obtain ⟨name, refSite, pair⟩ := Option.map_eq_some_iff.mp site
   injection pair with spelling binding
   subst name
-  let jump := edge (fun q _ => q) c.params posInfo fn f.act f.point.pos 0 [] pi.next
-  let k := assign c.params c.source f.act pi jump
+  let jump := fun rel => edge (fun q _ => q) c.params posInfo fn f.act f.point.pos 0 [] pi.next rel
+  let k := assign c.params c.source f.point f.act pi jump
   unfold sourceRowOf at report
   have ordinary : f.point.caller = none := by
     cases h : f.point.caller with
@@ -664,9 +696,9 @@ theorem stepStuckAtDomain : StepStuckAtDomain := by
     obtain ⟨o, ts, resolved⟩ := (tableDomainFailure sp [] [va, vb]).mp fail
     exact ⟨va, vb, o, ts, events, first, held, resolved⟩
   · rw [eq] at report
-    refine False.elim (assign_not_report c.params c.source f.act pi st.reach sp jump ?_
+    refine False.elim (assign_not_report c.params c.source f.point f.act pi st.reach sp jump ?_
       (.owned v) u es report)
-    exact fun _ _ => edge_not_report _ _ _ _ _ _ _ _ _ _ _ _ _
+    exact fun _ _ _ => edge_not_report _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 theorem divisionStuckOnlyAtZero : DivisionStuckOnlyAtZero := by
   intro c r env m s f st route ready hs direct site stop
