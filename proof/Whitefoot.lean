@@ -538,6 +538,9 @@ import Whitefoot.ConcurrencyProof.GuardPoints
 import Whitefoot.ConcurrencyProof.StepAfter
 import Whitefoot.ConcurrencyProof.UseSources
 import Whitefoot.ConcurrencyProof.StepsPass
+import Whitefoot.ConcurrencyProof.RowSplits
+import Whitefoot.ConcurrencyProof.CommutingSteps
+import Whitefoot.ConcurrencyProof.KeptEnds
 import Whitefoot.ConcurrencyProof.Theorems
 import Whitefoot.Types
 import Whitefoot.TypeArguments

@@ -1,6 +1,8 @@
+import Whitefoot.ConcurrencyProof.Guards
 import Whitefoot.ConcurrencyProof.IndependentReads
 import Whitefoot.ConcurrencyProof.ReplayOwed
 import Whitefoot.ConcurrencyProof.StepHistory
+import Whitefoot.ConcurrencyProof.StrandTrace
 
 /-!
 # The step at which an atomic statement takes effect (#779)

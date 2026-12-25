@@ -84,8 +84,8 @@ theorem guardPoint (guards : GuardsNameNoWord c) (reach : Reaches c env (Machine
 /-! ## Two steps in turn -/
 
 /-- Sources `a` and `b`, of different strands, each have a step at `m`; `a`
-takes its step to `p`, and `b` then takes one to `q`. -/
-structure Pair (c : C) (env : Env) (a b : StepSource) (m p q : Machine P) (x y : Strand P) : Prop where
+takes its step to `p`. -/
+structure Start (c : C) (env : Env) (a b : StepSource) (m p : Machine P) (x y : Strand P) : Prop where
   safe : SafeRuns c env
   values : StartArgsAreValues c
   guards : GuardsNameNoWord c
@@ -93,19 +93,24 @@ structure Pair (c : C) (env : Env) (a b : StepSource) (m p q : Machine P) (x y :
   reach : Reaches c env.unordered (Machine.start c) m
   first : stepAt c env.unordered m a = some p
   here : ∃ w, stepAt c env.unordered m b = some w
-  second : stepAt c env.unordered p b = some q
   liveA : a ≠ .terminate
   liveB : b ≠ .terminate
   ne : a.concerns ≠ b.concerns
   still : p.ended = none
   plain : ¬ GuardPoints.Waits m b.concerns
-  quiet : ∀ e ∈ stepEvents m p, ∀ e' ∈ stepEvents p q, e.shared = true → e'.shared = true → False
   left : m.strand? a.concerns = some x
   right : m.strand? b.concerns = some y
 
-namespace Pair
+/-- After the step of `a`, `b` takes one to `q`, and the two steps have no two
+shared effects. -/
+structure Pair (c : C) (env : Env) (a b : StepSource) (m p q : Machine P) (x y : Strand P) : Prop
+    extends Start c env a b m p x y where
+  second : stepAt c env.unordered p b = some q
+  quiet : ∀ e ∈ stepEvents m p, ∀ e' ∈ stepEvents p q, e.shared = true → e'.shared = true → False
 
-variable (T : Pair c env a b m p q x y)
+namespace Start
+
+variable (T : Start c env a b m p x y)
 include T
 
 theorem reachP : Reaches c env.unordered (Machine.start c) p := T.reach.tail T.first
@@ -123,6 +128,7 @@ theorem two : Two c env.unordered m a.concerns b.concerns x y := by
 
 theorem same : p.strand? b.concerns = some y := StepAfter.sameRecord T.reach T.first T.right T.ne.symm
 
+/-- The step of `a`. -/
 theorem F : Stepping c env.unordered m a.concerns x a m p where
   reach := T.reach
   look := T.left
@@ -135,6 +141,33 @@ theorem F : Stepping c env.unordered m a.concerns x a m p where
   live := T.liveA
   rows := T.premises.sourced p T.reachP
 
+/-- The step of `b` at `m`. -/
+theorem beside {w : Machine P} (step : stepAt c env.unordered m b = some w) :
+    Stepping c env.unordered m b.concerns y b m w where
+  reach := T.reach
+  look := T.right
+  joins := fun owes => joinsDone T.reach step T.liveB T.right owes
+  keeps := .refl m
+  reachU := T.reach
+  same := rfl
+  concerns := rfl
+  step := step
+  live := T.liveB
+  rows := T.premises.sourced w (T.reach.tail step)
+
+/-- No event of the first step names a binding of the second's strand. -/
+theorem foreignF (he : e ∈ stepEvents m p) {act : ActId} (mine : Mine m b.concerns act.1) (name : String) :
+    ¬ e.names (.binding act name) :=
+  T.F.foreign T.two.symm T.values he mine
+
+end Start
+
+namespace Pair
+
+variable (T : Pair c env a b m p q x y)
+include T
+
+/-- The step of `b` after that of `a`. -/
 theorem G : Stepping c env.unordered m b.concerns y b p q where
   reach := T.reach
   look := T.right
@@ -148,11 +181,6 @@ theorem G : Stepping c env.unordered m b.concerns y b p q where
   step := T.second
   live := T.liveB
   rows := T.premises.sourced q (T.reachP.tail T.second)
-
-/-- No event of the first step names a binding of the second's strand. -/
-theorem foreignF (he : e ∈ stepEvents m p) {act : ActId} (mine : Mine m b.concerns act.1) (name : String) :
-    ¬ e.names (.binding act name) :=
-  T.F.foreign T.two.symm T.values he mine
 
 /-- No event of the second step names a binding of the first's strand. -/
 theorem foreignG (he : e ∈ stepEvents p q) {act : ActId} (mine : Mine m a.concerns act.1) (name : String) :
