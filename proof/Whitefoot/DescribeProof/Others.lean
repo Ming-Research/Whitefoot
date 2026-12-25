@@ -90,10 +90,10 @@ private theorem find_map_ne {α β : Type} [BEq α] [LawfulBEq α] {k k' : α} (
   | e :: w => by
     have ih := find_map_ne ne x w
     by_cases h : e.1 = k'
-    · rw [List.map_cons, if_pos (beq_iff_eq.mpr h)]
+    · rw [List.map_cons, ite_eq_left (beq_iff_eq.mpr h)]
       exact (List.find?_cons_of_neg (by simpa using Ne.symm ne)).trans
         (ih.trans (List.find?_cons_of_neg (by rw [h]; simpa using Ne.symm ne)).symm)
-    · rw [List.map_cons, if_neg (fun here => h (beq_iff_eq.mp here)), List.find?_cons, List.find?_cons, ih]
+    · rw [List.map_cons, ite_eq_right (fun here => h (beq_iff_eq.mp here)), List.find?_cons, List.find?_cons, ih]
 
 private theorem find_map_self {α β : Type} [BEq α] [LawfulBEq α] {k : α} (x : β) :
     ∀ w : List (α × β), (w.any fun e => e.1 == k) = true →
@@ -103,7 +103,7 @@ private theorem find_map_self {α β : Type} [BEq α] [LawfulBEq α] {k : α} (x
     by_cases here : e.1 = k
     · simp [here]
     · have rest : (w.any fun e => e.1 == k) = true := by simpa [here] using h
-      rw [List.map_cons, if_neg (fun h => here (beq_iff_eq.mp h))]
+      rw [List.map_cons, ite_eq_right (fun h => here (beq_iff_eq.mp h))]
       exact (List.find?_cons_of_neg (by simpa using here)).trans (find_map_self x w rest)
 
 theorem put_get_ne (w : ArrivalState P) {s t : StrandId} {act act' : ActId} (r : ArrivalRecord P)
@@ -205,8 +205,8 @@ theorem arrivalRecords_snoc {l : List (Machine P)} {k : Nat} {last m' : Machine 
 
 omit [BEq P] in
 /-- A step arrives in no strand whose record it leaves as it was. -/
-theorem arrivals_apart {m m' : Machine P} {s : StrandId} {st : Strand P} (nd : (m'.strands.map (·.id)).Nodup)
-    (found : m.strand? s = some st) (same : m'.strand? s = m.strand? s) :
+theorem arrivals_apart {m m' : Machine P} {s : StrandId} (nd : (m'.strands.map (·.id)).Nodup)
+    (same : m'.strand? s = m.strand? s) :
     ∀ a ∈ stepArrivals m m', a.strand ≠ s := by
   intro a mem here
   unfold stepArrivals at mem
@@ -250,15 +250,14 @@ theorem recordsOf_cons (m m0 : Machine SourcePt) (before : List (Machine SourceP
 /-- A step that leaves a strand's record as it was leaves the arrival records
 of its activations as they were. -/
 theorem recordOf_same {m m0 : Machine SourcePt} {before : List (Machine SourcePt)} {s : StrandId}
-    {st : Strand SourcePt} (ex : Execution (R.code src) env (m :: m0 :: before)) (found : m0.strand? s = some st)
-    (same : m.strand? s = m0.strand? s) (act : ActId) :
+    (ex : Execution (R.code src) env (m :: m0 :: before)) (same : m.strand? s = m0.strand? s) (act : ActId) :
     recordOf R src (m :: m0 :: before) s act = recordOf R src (m0 :: before) s act := by
   have nd := strandIds_nodup (execution_reaches ex _ _ (fromStart_last m (m0 :: before)))
   unfold recordOf
   rw [recordsOf_cons]
   cases R.recordsOf src (m0 :: before) with
   | none => rfl
-  | some u => exact arrivalsInto_other act m _ u (arrivals_apart nd found same)
+  | some u => exact arrivalsInto_other act m _ u (arrivals_apart nd same)
 
 /-- An activation that has a record keeps one through the execution. -/
 theorem recordOf_later {m : Machine SourcePt} {ms : List (Machine SourcePt)} {s : StrandId} {act : ActId}
