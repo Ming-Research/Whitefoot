@@ -11,6 +11,9 @@ def rows(name):
 
 cost = collections.defaultdict(float)
 for module, side, lean, native, _ in rows("timings.tsv"):
+    # A module measured and found not to move has no share in the estimate.
+    if side.startswith("unmoved"):
+        continue
     # A new module's time counts against the module it was split from.
     module = module.removesuffix("Forms")
     cost[module, side] += float(lean) + float(native)
