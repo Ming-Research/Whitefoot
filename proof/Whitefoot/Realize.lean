@@ -757,7 +757,7 @@ own body. It is stated at the entry node only, since the inputs are all the
 trusted base gives; the second clause of `CoversSelectCallPlaces`, which the
 reading of a body (#762) owes, carries it to the activation's other
 nodes. -/
-def EntryReferentsApart [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+def EntryReferentsApart [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (f : Fn T K)
     (b : BodyView T) (p q : RPlace T),
@@ -788,7 +788,7 @@ footprint give at the argument of the cover's parameter (`Boundary.substRow`,
 `footprint`), writes only where the cover is a write. Every two of these at
 different arguments, one of them a write, are a compared pair
 (`comparedPairs`). -/
-def coverCompared [ContractReads K] (cb : Boundary T K) (args : List CallArg) (cv : Bool × CodePath) :
+def coverCompared [TypeSys T] [ContractReads K] (cb : Boundary T K) (args : List CallArg) (cv : Bool × CodePath) :
     List CodePath :=
   match cv.2.root with
   | .refParam x =>
@@ -847,7 +847,7 @@ twice, and at the second call node `v.next` selects slot n + 1 where the
 caller's `a.next` selected slot n at the call. The premise is stated over
 every reachable machine, so `RowApartSound` says nothing of a program in
 which such an activation is reachable. -/
-def CoversSelectCallPlaces [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env)
+def CoversSelectCallPlaces [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env)
     (prog : Prog T K) (r : Realization T P) : Prop :=
   (∀ (m₀ m₁ m : Machine P) (s₀ s : StrandId) (st₀ st : Strand P) (g fr : Frame P) (gn : String)
       (k i : Nat) (gf : Fn T K) (gb : BodyView T) (site : CallSite) (cb : Boundary T K),

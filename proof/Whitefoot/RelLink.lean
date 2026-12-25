@@ -1,4 +1,5 @@
 import Whitefoot.Boundary
+import Whitefoot.Carried
 import Whitefoot.Contract
 
 /-!
@@ -9,9 +10,10 @@ or gives to it, is in this file and nowhere else, so that of the two parts
 the one that merges later changes only this file.
 
 L6 takes from a contract clause the places it reads through reference
-parameters, with what EFF-5 reads of each position on them (`ContractReads`).
-Part L7's clauses (`Stated`, `Ensures`) are its instance here, as
-`RelClause`. L6 needs no derivation of its own: whether two places are
+parameters, with what EFF-5 reads of each position on them (`ContractReads`,
+each a `FootRead`). Part L7's clauses (`Stated`, `Ensures`) are its instance
+here, as `RelClause`. The invariants a parameter's type carries are part
+L11's, and `carriedReads` gives what they read. L6 needs no derivation of its own: whether two places are
 proved apart is OWN-7's judgment of the state (L4's `judge`, through
 `OverlapAt`), which asks the state itself.
 
@@ -23,41 +25,6 @@ definition (`Boundary.toPlaceCtx`).
 
 namespace Kernel
 
-/-- What EFF-5 reads of one position on a contract footprint path: the
-values it stands for, spelled in the callee's names, one for an index or a
-page and two for a range, which a call substitutes as it substitutes its
-row's position names (`footprint`); whether it depends on a clause-bound
-variable or the result; whether it lies in a requirement; and whether it is
-formed by arithmetic from literals, named constants, const generics and
-whole by-value parameters alone. -/
-structure PosFacts where
-  values : List String
-  boundOrResult : Bool
-  inRequirement : Bool
-  closedArithmetic : Bool
-  deriving DecidableEq, Repr
-
-/-- One step of a contract footprint path: a step with no position, or a
-position step with what EFF-5 reads of it. -/
-inductive FootStep where
-  | plain (s : RStep)
-  | position (s : RStep) (facts : PosFacts)
-  deriving DecidableEq, Repr
-
-/-- A footprint step with each value its position stands for renamed by
-`σ`; a call renames each of the callee's position names to the value its
-own argument supplies, as it does its row's (`footprint`). -/
-def FootStep.rename (σ : String → String) : FootStep → FootStep
-  | .plain s => .plain s
-  | .position s f => .position s { f with values := f.values.map σ }
-
-/-- One place a clause reads through reference parameter `param`, after
-definitions expand [REL-1]. -/
-structure FootRead where
-  param : String
-  steps : List FootStep
-  deriving DecidableEq, Repr
-
 /-- The reads of a contract clause through reference parameters: range
 clauses with their binder bounds, guards and conclusions, entry-state reads
 [MSR-3] and measures, each a `FootRead`. -/
@@ -68,27 +35,32 @@ class ContractReads (K : Type) where
 
 mutual
 /-- A term's spelling, one text for each written term, by which a position
-names the value it stands for. -/
-def termKey : Term → String
-  | .lit b s z => s!"{z}{if s then "i" else "u"}{b}"
-  | .name x => x
-  | .entry t => s!"entry({termKey t})"
-  | .field t f => s!"{termKey t}.{f}"
-  | .payload t v f => s!"{termKey t}.{v}.{f}"
-  | .deref t => s!"{termKey t}^"
-  | .index t i => s!"{termKey t}[{termKey i}]"
-  | .measure t m => s!"{termKey t}#{m}"
-  | .row r tys args => s!"{r}<{", ".intercalate tys}>({termsKey args})"
-  | .add a b => s!"({termKey a} + {termKey b})"
-  | .sub a b => s!"({termKey a} - {termKey b})"
-  | .mul a b => s!"({termKey a} * {termKey b})"
+names the value it stands for, in pieces: each name the term reads is a piece
+of its own, which a call replaces by what its argument supplies. -/
+def termParts : Term → List KeyPart
+  | .lit b s z => [.text s!"{z}{if s then "i" else "u"}{b}"]
+  | .name x => [.value x]
+  | .entry t => .text "entry(" :: (termParts t ++ [.text ")"])
+  | .field t f => termParts t ++ [.text s!".{f}"]
+  | .payload t v f => termParts t ++ [.text s!".{v}.{f}"]
+  | .deref (.name x) => [.referent x]
+  | .deref t => termParts t ++ [.text "^"]
+  | .index t i => termParts t ++ .text "[" :: (termParts i ++ [.text "]"])
+  | .measure t m => termParts t ++ [.text s!"#{m}"]
+  | .row r tys args => .text s!"{r}<{", ".intercalate tys}>(" :: (termsParts args ++ [.text ")"])
+  | .add a b => .text "(" :: (termParts a ++ .text " + " :: (termParts b ++ [.text ")"]))
+  | .sub a b => .text "(" :: (termParts a ++ .text " - " :: (termParts b ++ [.text ")"]))
+  | .mul a b => .text "(" :: (termParts a ++ .text " * " :: (termParts b ++ [.text ")"]))
 
 /-- The spelling of a row's operands. -/
-def termsKey : Terms → String
-  | .nil => ""
-  | .cons t .nil => termKey t
-  | .cons t r => s!"{termKey t}, {termsKey r}"
+def termsParts : Terms → List KeyPart
+  | .nil => []
+  | .cons t .nil => termParts t
+  | .cons t r => termParts t ++ .text ", " :: termsParts r
 end
+
+/-- A term's spelling in the names it is written with. -/
+def termKey (t : Term) : String := KeyPart.join KeyPart.own (termParts t)
 
 mutual
 /-- The reads a term makes as wholes: each read that is no step of a longer
@@ -168,9 +140,8 @@ requirement; what it states, its block's definitions substituted [REL-1];
 the names it binds that stand for the result, the result binders and a
 route's field binders; and the names that stand for a value fixed at the
 call, the by-value parameters, named consts and const generics. The
-invariants a parameter's type carries [INV-2] are part L11's, which a
-setting gives (`RelSetting.carries`); their reads are a clause of their own
-when that part gives them. -/
+invariants a parameter's type carries [INV-2] are part L11's; `carriedReads`
+gives their reads, each as those of a clause. -/
 structure RelClause where
   requirement : Bool
   stated : Stated
@@ -210,13 +181,32 @@ reference parameter (`footprint`). -/
 def RelClause.reads (c : RelClause) : List FootRead :=
   let bound := c.stated.boundVars
   let pos : Term → PosFacts := fun i =>
-    { values := [termKey i],
+    { values := [termParts i],
       boundOrResult := i.names.any fun x => bound.contains x || c.results.contains x,
       inRequirement := c.requirement,
       closedArithmetic := i.closedArith c.closed }
   c.stated.wholeReads.filterMap fun t => t.root?.map fun x => { param := x, steps := t.footSteps pos }
 
 instance : ContractReads RelClause := ⟨RelClause.reads⟩
+
+/-! ## The invariants a parameter's type carries -/
+
+/-- What an invariant carried by the type of reference parameter `param`'s
+referent reads through the parameter [INV-2, EFF-5], as a requirement or as a
+postcondition [REL-3]: the reads of the declared invariant over the part its
+path reaches. The path's subscripts are bound variables the invariant adds,
+as a range clause's are. `consts` are the names that stand for constants. -/
+def Lifted.reads {Ty : Type} (consts : List String) (param : String) (requirement : Bool) (c : Lifted Ty) :
+    List FootRead :=
+  let t : Term := .deref (.name param)
+  ({ requirement, stated := c.stated t, results := c.names t, closed := consts } : RelClause).reads
+
+/-- The reads of every invariant a type carries, at a reference parameter
+whose referent has the type: the meaning of `TypeSys.invariantReads`, which
+the reading of a program (#762) gives over the program's types. -/
+def carriedReads (base : RelSetting) (inp : CarryInputs base) (consts : List String) (ty : base.Ty)
+    (param : String) (requirement : Bool) : List FootRead :=
+  (carried base inp ty).flatMap (Lifted.reads consts param requirement)
 
 /-! ## What part L6 gives a place of part L7 -/
 

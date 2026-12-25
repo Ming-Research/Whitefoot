@@ -27,9 +27,9 @@ theorem static_known (values : List String) :
       exact Nat.succ_le_succ ih
     · exact Nat.zero_le _
 
-variable [DecidableEq T] [ContractReads K]
+variable [DecidableEq T] [TypeSys T] [ContractReads K]
 
-omit [DecidableEq T] in
+omit [DecidableEq T] [TypeSys T] in
 theorem fold_first {ok : AState T → Ev T → Bool} {next : AState T → Ev T → AState T} :
     ∀ (evs : List (Ev T)) (start : Bool) (st : AState T),
     (evs.foldl (fun (acc : Bool × AState T) e => (acc.1 && ok acc.2 e, next acc.2 e)) (start, st)).1 = true →

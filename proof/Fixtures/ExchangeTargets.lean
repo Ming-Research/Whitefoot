@@ -154,6 +154,16 @@ def fieldEnding (j : String) : Description := {
 end
 
 local instance : DecidableEq Ty := Ty.decEq
+/-- Of the types, `rowApart` reads the invariants they carry; the descriptions
+declare none. -/
+local instance : TypeSys Ty where
+  values _ _ := True
+  intRange _ := none
+  variants _ := none
+  resultParts _ := none
+  step _ _ := none
+  invariantReads _ _ _ := []
+
 local instance : ContractReads Unit where
   reads _ := []
 

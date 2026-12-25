@@ -187,6 +187,51 @@ def OverlapAt.places {T : Type} [DecidableEq T] (o : OverlapAt T) (val : Valuati
     (targets : Nat × String → Option Sel) (a : CodePath) : List Place :=
   (((o.resolve a).bind (Loc.select o.tc val st act targets)).map Sel.places).getD []
 
+/-- One piece of the text that names a value: literal text, the value a name
+stands for, or the referent of the reference a name holds. A call replaces
+each name of the callee's by what its own argument supplies (`KeyPart.at`). -/
+inductive KeyPart where
+  | text (s : String)
+  | value (name : String)
+  | referent (name : String)
+  deriving DecidableEq, Repr
+
+/-- The piece's text in the names it is written with. -/
+def KeyPart.own : KeyPart → String
+  | .text s => s
+  | .value x => x
+  | .referent x => s!"{x}^"
+
+/-- The text of a value, `σ` giving each piece's. -/
+def KeyPart.join (σ : KeyPart → String) (parts : List KeyPart) : String := String.join (parts.map σ)
+
+/-- What EFF-5 reads of one position on a contract footprint path: the
+values it stands for, spelled in the callee's names, one for an index or a
+page and two for a range, which a call respells in its own (`footprint`);
+whether it depends on a clause-bound variable or the result; whether it lies
+in a requirement; and whether it is formed by arithmetic from literals, named
+constants, const generics and whole by-value parameters alone. -/
+structure PosFacts where
+  values : List (List KeyPart)
+  boundOrResult : Bool
+  inRequirement : Bool
+  closedArithmetic : Bool
+  deriving DecidableEq, Repr
+
+/-- One step of a contract footprint path: a step with no position, or a
+position step with what EFF-5 reads of it. -/
+inductive FootStep where
+  | plain (s : RStep)
+  | position (s : RStep) (facts : PosFacts)
+  deriving DecidableEq, Repr
+
+/-- One place a clause reads through reference parameter `param`, after
+definitions expand [REL-1]. -/
+structure FootRead where
+  param : String
+  steps : List FootStep
+  deriving DecidableEq, Repr
+
 /-- What chapter 9 reads of the types, which part L3 defines: the values of a
 type [TYPE-1]; the decoded range of an integer type; the variants of an enum
 type; for the prelude's success-or-failure enum [PRE-1], its success and
@@ -196,13 +241,21 @@ reading of a path's steps by its root's type. Types are compared by equality,
 with no conversion [TYPE-4]. `l3Step` gives `step` over part L3's types; an
 instance over a program's types reads that program's own declarations, its
 inventory read from part L13's record view by the reading of a program
-(#762). -/
+(#762).
+
+`invariantReads t x requirement` is every place the invariants type `t`
+carries [INV-2] read of the referent of reference parameter `x`, where `x`'s
+referent has type `t`: their reads as requirements, or as postconditions
+[REL-3, EFF-5]. Part L11 defines the invariants a type carries, and
+`carriedReads` (`RelLink.lean`) their reads; the reading of a program (#762)
+gives it over the program's types. -/
 class TypeSys (T : Type) where
   values : T → Owned → Prop
   intRange : T → Option (Int × Int)
   variants : T → Option (List String)
   resultParts : T → Option (T × T)
   step : T → RStep → Option T
+  invariantReads : T → String → Bool → List FootRead
 
 /-- The type a step selects from a place of part L3's type `t`, the
 declarations being those of `inv`, read from L3's cells only; none where `t`

@@ -31,9 +31,9 @@ def FootStep.isBelow : FootStep → Bool
 /-- Whether no path of a boundary's row or contract names an unknown
 descendant, which no source writes [EFF-1]. The reading of a program (#762)
 proves it of the boundaries it reads. -/
-def Boundary.NamesNoSummary [ContractReads K] (b : Boundary T K) : Prop :=
+def Boundary.NamesNoSummary [TypeSys T] [ContractReads K] (b : Boundary T K) : Prop :=
   (∀ e ∈ b.row, e.steps.any RStep.isBelow = false) ∧
-    ∀ k ∈ b.requires ++ b.ensures, ∀ x ∈ ContractReads.reads k, x.steps.any FootStep.isBelow = false
+    ∀ x ∈ b.contractReads, x.steps.any FootStep.isBelow = false
 
 namespace ViewsProof
 
@@ -45,16 +45,16 @@ theorem subst_noSummary {callee : Boundary T K} {args : List CallArg} {steps : L
   rw [List.any_map, same]
   exact h
 
-theorem kept_noSummary {σ : String → String} : ∀ {steps : List FootStep}, steps.any FootStep.isBelow = false →
-    (keepOrWiden (steps.map (FootStep.rename σ))).any RStep.isBelow = false
+theorem kept_noSummary {σ : KeyPart → String} : ∀ {steps : List FootStep}, steps.any FootStep.isBelow = false →
+    (keepOrWiden σ steps).any RStep.isBelow = false
   | [], _ => rfl
   | .plain s :: rest, h => by
     simp only [List.any_cons, Bool.or_eq_false_iff] at h
-    simp only [List.map_cons, FootStep.rename, keepOrWiden, List.any_cons, Bool.or_eq_false_iff]
+    simp only [keepOrWiden, List.any_cons, Bool.or_eq_false_iff]
     exact ⟨h.1, kept_noSummary h.2⟩
   | .position s f :: rest, h => by
     simp only [List.any_cons, Bool.or_eq_false_iff] at h
-    simp only [List.map_cons, FootStep.rename, keepOrWiden]
+    simp only [keepOrWiden]
     split
     · simp only [List.any_cons, Bool.or_eq_false_iff]
       refine ⟨?_, kept_noSummary h.2⟩
@@ -82,7 +82,7 @@ theorem site_paths {b : BodyView T} {i : Nat} {site : CallSite} (h : (b.node i).
 
 /-- Each path EFF-5 compares at a call is one its node names with steps
 appended, none an unknown descendant. -/
-theorem compared_path [ContractReads K] {b : BodyView T} {i : Nat} {site : CallSite} {callee : Boundary T K}
+theorem compared_path [TypeSys T] [ContractReads K] {b : BodyView T} {i : Nat} {site : CallSite} {callee : Boundary T K}
     (h : (b.node i).callSite? = some site) (written : callee.NamesNoSummary) {x : CallEffect}
     (hx : x ∈ callAccesses callee site.args ++ footprint callee site.args ++ keySetReads site) :
     ∃ a ∈ b.pathsAt i, ∃ ss : List RStep, ss.any RStep.isBelow = false ∧
@@ -114,16 +114,16 @@ theorem compared_path [ContractReads K] {b : BodyView T} {i : Nat} {site : CallS
           · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
             exact whole p (values k move place offsets v p ha (List.mem_append_right _ hp))
         next => cases hx
-    · unfold footprint at hx
-      obtain ⟨k, hk, hx⟩ := List.mem_flatMap.mp hx
+    · unfold footprint readEffects at hx
       obtain ⟨r, hr, hx⟩ := List.mem_flatMap.mp hx
       split at hx
       next => cases hx
       next j _ =>
         split at hx
         next paths ha =>
-          obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
-          exact ⟨p, refs j paths p ha hp, _, kept_noSummary (written.2 k hk r hr), rfl⟩
+          obtain ⟨p, hp, hx⟩ := List.mem_flatMap.mp hx
+          obtain ⟨taken, _, rfl⟩ := List.mem_map.mp hx
+          exact ⟨p, refs j paths p ha hp, _, kept_noSummary (written.2 r hr), rfl⟩
         next => cases hx
   · unfold keySetReads at hx
     obtain ⟨⟨j, p⟩, hq, rfl⟩ := List.mem_map.mp hx
@@ -140,7 +140,7 @@ theorem targetHeld_extend {tc : TypeCells T} {val : Valuation} {st : Store} {act
 /-- At a running frame's call, each path EFF-5 compares has its summary's
 target (`Loc.targetHeld`), the part of `Realization.standsAt` that speaks of
 targets. -/
-theorem comparedTargetsHeld [ContractReads K] {C P : Type} [Code C P] {c : C} {env : Env} {prog : Prog T K}
+theorem comparedTargetsHeld [TypeSys T] [ContractReads K] {C P : Type} [Code C P] {c : C} {env : Env} {prog : Prog T K}
     {r : Realization T P} (held : CoverTargetsHeld c env prog r) {m : Machine P} {s : StrandId} {st : Strand P}
     {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T} {site : CallSite} {callee : Boundary T K}
     (run : RunningFrame c env m s st fr) (at' : r.site fr.point = some (fn, i)) (hf : prog.fn? fn = some f)

@@ -50,15 +50,13 @@ none. -/
 def anchorSteps (steps : List RStep) : List RStep := steps.takeWhile fun s => !s.isBelow
 
 /-- The boundary with each row path ended before its first position or window
-part, and no contract: chapter 9's own judgment of the call has compared what
-the contract reads. -/
+part. -/
 def Boundary.cut (b : Boundary T K) : Boundary T K :=
-  { b with row := b.row.map fun e => { e with steps := staticSteps e.steps }, requires := [], ensures := [] }
+  { b with row := b.row.map fun e => { e with steps := staticSteps e.steps } }
 
-/-- The boundary with a row that reads each reference parameter whole, and no
-contract. -/
+/-- The boundary with a row that reads each reference parameter whole. -/
 def Boundary.wholeRefs (b : Boundary T K) : Boundary T K :=
-  { b with row := b.refParams.map fun x => { cat := .reads, root := x, steps := [] }, requires := [], ensures := [] }
+  { b with row := b.refParams.map fun x => { cat := .reads, root := x, steps := [] } }
 
 /-- An argument without the reads of a copied value, but for the paths of
 `kept`. Chapter 7 compares no copied argument with a callee's writes except
@@ -71,21 +69,25 @@ def CallArg.sparing (kept : List CodePath) : CallArg → CallArg
 def BodyView.written (b : BodyView T) (i : Nat) : List CodePath :=
   ((b.contributes i).filter (·.write)).map (·.path)
 
-/-- EFF-5 of the call with the boundary `Boundary.cut` and copied arguments
-spared. -/
-def cutCallOk [DecidableEq T] [ContractReads K] (callee : Boundary T K) (o : OverlapAt T) (kept : List CodePath)
-    (site : CallSite) : Bool :=
-  (eff5Check o callee.cut { site with args := site.args.map (CallArg.sparing kept) }).isNone
+/-- EFF-5's comparison of a call's accesses and key sets with no contract
+read: what chapter 9 compares of those its own judgment has compared. -/
+def accessesApart [DecidableEq T] (callee : Boundary T K) (o : OverlapAt T) (site : CallSite) : Bool :=
+  (firstOverlap o (comparedPairs (callAccesses callee site.args) [] (keySetReads site))).isNone
 
-/-- EFF-5 of the call with the boundary `Boundary.wholeRefs`. -/
-def wholeCallOk [DecidableEq T] [ContractReads K] (callee : Boundary T K) (o : OverlapAt T) (site : CallSite) :
+/-- `accessesApart` of the call with the row `Boundary.cut` and copied
+arguments spared. -/
+def cutCallOk [DecidableEq T] (callee : Boundary T K) (o : OverlapAt T) (kept : List CodePath) (site : CallSite) :
     Bool :=
-  (eff5Check o callee.wholeRefs site).isNone
+  accessesApart callee.cut o { site with args := site.args.map (CallArg.sparing kept) }
+
+/-- `accessesApart` of the call with the row `Boundary.wholeRefs`. -/
+def wholeCallOk [DecidableEq T] (callee : Boundary T K) (o : OverlapAt T) (site : CallSite) : Bool :=
+  accessesApart callee.wholeRefs o site
 
 /-- Whether `ok` holds of every call of a program, given the callee's
 boundary, the answers at the node with the function's row (`withRow`), the
 paths the node writes and the call. -/
-def callsAll [DecidableEq T] [ContractReads K] (prog : Prog T K) (states : String → Nat → OverlapAt T)
+def callsAll [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K) (states : String → Nat → OverlapAt T)
     (ok : Boundary T K → OverlapAt T → List CodePath → CallSite → Bool) : Bool :=
   prog.all fun f =>
     match f.body with
@@ -103,17 +105,18 @@ under the two coarser boundaries as well. An array passed twice whose callee
 writes one element and reads another, and a value moved beside a reference
 into it that the callee's row does not name, pass chapter 9 and fail this
 (`Fixtures/TwoViews.lean`). #1891 removes it. -/
-def coarseCallsOk [DecidableEq T] [ContractReads K] (prog : Prog T K) (states : String → Nat → OverlapAt T) :
+def coarseCallsOk [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K) (states : String → Nat → OverlapAt T) :
     Bool :=
   callsAll prog states fun callee o kept site => cutCallOk callee o kept site && wholeCallOk callee o site
 
 /-- The limit of what is proved of a function's reference parameters: where a
 function's row and contract hold two places apart (`rowApart`), its row alone
-does. Chapter 7's rows state no requirement. #1891 removes it. -/
-def RowAloneSeparates [DecidableEq T] [ContractReads K] (prog : Prog T K) (states : String → Nat → OverlapAt T) :
+does. Chapter 7's rows state no requirement and no invariant of a parameter's
+type. #1891 removes it. -/
+def RowAloneSeparates [DecidableEq T] [TypeSys T] [ContractReads K] (prog : Prog T K) (states : String → Nat → OverlapAt T) :
     Prop :=
   ∀ f ∈ prog, ∀ i p q, rowApart f.boundary (states f.name i) p q = true →
-    rowApart { f.boundary with requires := [] } (states f.name i) p q = true
+    coversApart f.boundary.rowCovers f.boundary (states f.name i) p q = true
 
 /-! ## The two views of a path -/
 
@@ -415,7 +418,7 @@ the map `vm`: the clauses of `viewsAgree`; one table of type cells; and one
 answer to each of OWN-7's questions at a node, the state's with the
 function's row answering whether two roots are apart (`OverlapAt.withRow`),
 which the state itself never answers. -/
-structure ViewsAgree [ContractReads K] : Prop where
+structure ViewsAgree [TypeSys T] [ContractReads K] : Prop where
   program : viewsAgree tc pr bodies prog states vm = true
   cells : ∀ k j, (states (vm.name k) (vm.node k j)).tc = tc
   answers : ∀ k f, k < bodies.length → prog.fn? (vm.name k) = some f → ∀ j q,

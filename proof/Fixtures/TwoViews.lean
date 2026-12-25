@@ -153,26 +153,17 @@ theorem noBodyOfSplit (b : Body Probe.Calls.FTy) : splitCallee.results ≠ b.res
 /-! ## The invariants a parameter's type carries
 
 `helper(part: &w^[0_u64..2_u64], other: &w^[1_u64])`, where `helper` writes
-`other.value` and the element type's invariant bounds `value`. The draft
-counts the invariant among the contract's reads, the bound position widened to
-the whole run [EFF-5, INV-2], and refuses the call. Chapter 9's comparison
-reads the written clauses alone and accepts it. It refuses the call once the
-same relation is written as a range clause of a requirement. -/
+`other.value` and the element type's invariant bounds `value`: chapter 9
+counts the invariant among the contract's reads and refuses the call. The
+comparison with the row cut (`cutCallOk`) stands for chapter 7's, which reads
+no contract. -/
 
-/-- `forall k in 0..n: part[k].value == 0`, for the invariant's reads. -/
-def carriedAsClause : RelClause :=
-  RelClause.ofRequires Probe.Calls.emptyBlock ["n"]
-    (.range { name := "bounded", binders := [{ var := "k", lo := .lit 64 false 0, hi := .name "n" }], guards := [],
-              concl := [.cmp .eq (.field (.index (.name "part") (.name "k")) "value") (.lit 64 false 0)] })
+/-- `cutCallOk` of the call, `part` a run of a type that carries an invariant
+or of one that carries none. -/
+def cutBeside (first : Probe.Calls.FTy) (second : CodePath) : Bool :=
+  cutCallOk (Probe.Calls.besideInvariant first .mark) (Probe.Calls.overlapAt []) []
+    { callee := "helper", args := [.ref [Probe.Calls.loc "x" [.range "a" "b"]], .ref [second]] }
 
-def besideElement (clauses : List RelClause) : Option Eff5Fail :=
-  eff5Check (Probe.Calls.overlapAt [])
-    (⟨[Probe.Calls.refP "part", Probe.Calls.refP "other"], [], [Probe.Calls.ent .writes "other" [.field "value"]],
-      false, clauses, [], false⟩ : Boundary Probe.Calls.FTy RelClause)
-    { callee := "helper", args := [.ref [Probe.Calls.loc "x" [.range "a" "b"]],
-        .ref [Probe.Calls.loc "x" [.index "c"]]] }
-
-#guard (besideElement []).isNone
-#guard (besideElement [carriedAsClause]).isSome
+#guard cutBeside .marks (Probe.Calls.loc "x" [.index "c"]) && cutBeside .record (Probe.Calls.loc "x" [.index "c"])
 
 end TwoViews

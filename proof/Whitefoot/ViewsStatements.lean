@@ -32,7 +32,7 @@ condition of acceptance.
   copy).
 - `constArgs`: CONST-2 accepts a const program that lists each constant a
   call may write [CONST-2] (#762 reads it). -/
-structure ViewPremises {T K : Type} [DecidableEq T] [ContractReads K] (tc : TypeCells T)
+structure ViewPremises {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K] (tc : TypeCells T)
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (prog : Prog T K)
     (states : String → Nat → OverlapAt T) (vm : ViewMap) : Prop where
   agree : ViewsAgree tc pr bodies prog states vm
@@ -83,7 +83,7 @@ def ViewsRealize : Prop :=
 /-- The write half of `RowCoverHyp`: each write of a step at another
 activation's place lies under a written path of chapter 9's body. -/
 def ViewsCoverWrites : Prop :=
-  ∀ (C P T K : Type) [Code C P] [DecidableEq T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
+  ∀ (C P T K : Type) [Code C P] [DecidableEq T] [TypeSys T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
     (r : Realization T P) (vm : ViewMap),
     ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val →
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val →
@@ -92,7 +92,7 @@ def ViewsCoverWrites : Prop :=
 /-- The read half. No statement of part L4 speaks of a step's reads yet;
 #508 proves it with that statement. -/
 def ViewsCoverReads : Prop :=
-  ∀ (C P T K : Type) [Code C P] [DecidableEq T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
+  ∀ (C P T K : Type) [Code C P] [DecidableEq T] [TypeSys T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
     (r : Realization T P) (vm : ViewMap),
     ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val →
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val →

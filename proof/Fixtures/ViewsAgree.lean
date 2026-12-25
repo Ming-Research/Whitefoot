@@ -32,6 +32,7 @@ instance fixtureTypes : TypeSys T where
     | .part _ | .index _ => cells.elem t
     | .range _ _ | .page _ => some t
     | .below _ _ => none
+  invariantReads _ _ _ := []
 
 /-- The names positions take, value parameters, loop binders and the literals
 at calls, each with the symbol it stands for. -/

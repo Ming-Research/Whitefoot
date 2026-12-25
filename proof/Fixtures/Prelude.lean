@@ -12,6 +12,16 @@ open Kernel
 private def u8 := Ty.int 8 false
 private def slots := Ty.prelude "Slots" [u8] [.lit 2]
 
+/-- Of the types, `footprint` reads the invariants they carry; the prelude's
+types carry none. -/
+local instance : TypeSys Ty where
+  values _ _ := True
+  intRange _ := none
+  variants _ := none
+  resultParts _ := none
+  step _ _ := none
+  invariantReads _ _ _ := []
+
 #guard Prelude.functions.length == 47
 #guard Prelude.functions.all fun f => f.block.isSome
 #guard (Prelude.readFunctions ["fn f() -> result: unit pure; extra"]).isNone

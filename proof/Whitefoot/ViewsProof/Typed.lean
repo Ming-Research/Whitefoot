@@ -227,10 +227,10 @@ theorem discarded_drops {result : Option T} (h : StartsStrand tc none result) {r
 
 /-! ## The function an event stands in -/
 
-variable [ContractReads K] {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T} {prog : Prog T K}
+variable [TypeSys T] [ContractReads K] {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T} {prog : Prog T K}
   {states : String → Nat → OverlapAt T} {vm : ViewMap}
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem name_inj (h : functionsAgree bodies prog vm = true) {f g : Nat} (hf : f < bodies.length)
     (hg : g < bodies.length) (same : vm.name f = vm.name g) : f = g := by
   unfold functionsAgree at h
@@ -245,7 +245,7 @@ theorem name_inj (h : functionsAgree bodies prog vm = true) {f g : Nat} (hf : f 
     exact hf
   exact (List.Nodup.getElem?_inj lt nodup).mp (by rw [at' f hf, at' g hg, same])
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- Each node of chapter 7's program is one of chapter 9's. -/
 theorem view_exists (functions : functionsAgree bodies prog vm = true)
     (numbered : bodiesAgree bodies prog states vm = true) {fn j : Nat} {b : Body T} {node : Node T}
@@ -269,8 +269,6 @@ theorem view_exists (functions : functionsAgree bodies prog vm = true)
     rw [hv] at num
     have here := List.all_eq_true.mp (Bool.and_eq_true_iff.mp num).2 j (List.mem_range.mpr hj)
     exact ⟨f, v, hf, hv, of_decide_eq_true (Bool.and_eq_true_iff.mp here).1⟩
-
-variable [TypeSys T]
 
 /-- The conditions of `evTyped` on a call and a return, from the judgments of
 the written calls [GRAM-8, TYPE-5, OP-12, WAIT-3] and chapter 9's of returns
