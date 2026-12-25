@@ -62,7 +62,7 @@ private def incoming : Nat → List Nat
   | _ => []
 
 private def visit (w : ArrivalState Nat) (act : ActId) (live : List ActId) (points : List Nat) :=
-  arrivalsInto joinAt incoming w (points.map fun p =>
+  arrivalsInto joinAt incoming (fun _ => []) w (points.map fun p =>
     { strand := act.1, frame := { act, point := p, origin := act.1 },
       how := .transfer, stepped := none }) { store := { acts := live } }
 
@@ -73,7 +73,7 @@ private def snapshot (w : ArrivalState Nat) (s : StrandId) (act : ActId) :=
 
 -- A child and a nested activation visit the same points while the caller
 -- is at 20. Its next visit to 10 must still come from 20 [EXEC-2].
-#guard match (arrivalRecords joinAt incoming [{}]).head? with
+#guard match (arrivalRecords joinAt incoming (fun _ => []) [{}]).head? with
   | none => false
   | some w =>
     let root : ActId := ([], 0)

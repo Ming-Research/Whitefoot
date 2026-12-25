@@ -2389,6 +2389,24 @@ class Tests(unittest.TestCase):
             with open(os.path.join(WORKFLOWS, workflow + ".yml"), encoding="utf-8") as handle:
                 self.assertIn("\npermissions:\n  actions: read\n", handle.read(), workflow)
 
+    def test_the_proof_cache_self_test_runs_in_a_job_of_its_own_that_the_results_need(self):
+        # The self-test runs beside the build, not before it, and its failure
+        # must still reach the engine, which reads what `Test results` needs.
+        # Steps are found by name: a script's file name written here would make
+        # the change scope audit take this file's workflows to read it.
+        with open(os.path.join(WORKFLOWS, "proof.yml"), encoding="utf-8") as handle:
+            body = handle.read().split("\njobs:\n", 1)[1]
+        parts = re.split(r"^  ([A-Za-z0-9_-]+):\n", body, flags=re.M)
+        jobs = dict(zip(parts[1::2], parts[2::2]))
+        testers = [name for name, job in jobs.items() if "- name: Check cache cleanup with Lake artifacts\n" in job]
+        builders = [name for name, job in jobs.items() if "- name: Lean models and proofs\n" in job]
+        self.assertEqual((len(testers), len(builders)), (1, 1), (testers, builders))
+        self.assertNotEqual(testers, builders, "the self-test holds up the build")
+        # It runs the checked commit's scripts, so its token may only read.
+        self.assertIn("\n    permissions:\n      contents: read\n    steps:\n", jobs[testers[0]])
+        [needs] = re.findall(r"^    needs: \[(.*)\]$", jobs["results"], flags=re.M)
+        self.assertEqual(set(needs.split(", ")), set(jobs) - {"results"})
+
     def test_fast_reads_a_local_action_only_where_the_checked_commit_holds_it(self):
         # fast.yml is main's file and checks out the commit asked for, so a
         # `uses: ./` reads that commit's action, which an older one lacks.

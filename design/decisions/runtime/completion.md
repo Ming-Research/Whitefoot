@@ -67,7 +67,8 @@ The source snapshot exporter runs on Linux x86-64 with glibc; any other target r
 - rejected: an agent proposed refusing such source, or silently using another snapshot algorithm, on other targets; the owner rejected it, because the capsule's audit qualifies only that platform and proves nothing elsewhere, while the source itself is valid.
 
 ### decision snapshot-signal-exclusion-at-atomic-entry
-A composition using the snapshot exporter prepares signal exclusion when an atomic statement begins, and starts the queued prepared jobs after it releases every target.
+With the snapshot exporter, a statement sets signal exclusion when it begins, gives it up while suspended and sets it again where it resumes; its queued jobs start after every target is released.
+- replaced: Exclusion set once, at entry, was on main; the overseer changed it for the owner, because a statement that holds something can now resume on another thread, and a signal mask belongs to a thread.
 - rejected: an agent proposed finding the direct capture calls, or setting up signals and descriptors inside the hold; the owner rejected it, because a forwarding wrapper may find its reserve only inside the held block, and a resumed acquisition may run on another executor.
 
 ### decision snapshot-finish-is-a-helper-request

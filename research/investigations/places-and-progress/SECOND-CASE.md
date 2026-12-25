@@ -272,7 +272,7 @@ and 2 for `total`. Owners give the parts or items that supply these inputs.
 | `secondCaseRelSetting`, `secondCaseCells`, `secondCaseParams.subscript` | TYPE-12, WIN-1. An array's type fixes its length. The rows and ownership cells use the same direct subscript. State and relation reads use the machine slot path. | L3, #762 |
 | `secondCaseStateSetting` | EFF-1, STATE-6. At `main [1]` the write covers the whole referent. At `main [2]` the row only reads it. Each function forms one component. There are no carried clauses or written invariants. | L6, L11, #762 |
 | `Whitefoot/IntervalTheory.lean` | DER-1. One provisional derivation computes the states and answers the call and both subscript obligations. | L9, #1205 |
-| `secondCaseProg`, `secondCasePointOf` | GRAM-13, OWN-7. Hand transcription and source position for each node. `localName` keeps hidden loop captures out of the machine's reserved names. | #762, #1225 |
+| `secondCaseProg`, `secondCasePointOf` | GRAM-13, OWN-7. Hand transcription and source position for each node. | #762, #1225 |
 | `secondCaseFacts` | OP-4, OWN-7. The lowering lists both the written and resolved bases for the questions at (1, 3) and (2, 3). | #762, #1225 |
 | `secondCasePatches` | OP-17, GRAM-13. Equality at (0, 3), loop tests at (1, 0), (1, 5), (2, 1), (2, 6), sums at (1, 2), (2, 4), increments at (1, 4), (2, 5). | #762, #1225 |
 

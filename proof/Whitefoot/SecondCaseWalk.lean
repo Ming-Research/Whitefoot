@@ -127,7 +127,7 @@ private theorem atIndex {env : Env} {ms : List (Machine SourcePt)} (ex : Executi
       ∃ (n : Nat) (k : FactsCarry),
         walk secondCaseCode ({} : Env).unordered (checked secondCaseCode) (advance secondCaseSym)
           finish n k m = true ∧ k.prev = m ∧
-        (arrivalRecords secondCaseSym.joinOf secondCaseSym.preds (fromStart ms))[i]? = some k.records ∧
+        (arrivalRecords secondCaseSym.joinOf secondCaseSym.preds secondCaseSym.opens (fromStart ms))[i]? = some k.records ∧
         ∀ sf ∈ readyOf m, readyCheck (spec secondCaseSym) k.records k.wits m sf.1 sf.2 = []
   | 0, m, hm, _ => by
     have h0 := (execution_steps ex).1

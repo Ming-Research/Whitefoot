@@ -119,6 +119,13 @@ def returnedWitness {C : Type} [Code C SourcePt] {σ : StateSetting} (code : C) 
   let .ok _ _ (.ret vs) := execRow st.reach (Code.rowAt code f.point f.act) k.prev.store [] | none
   return (act, { w with own := (name, .owned (packResults vs)) :: w.own.filter (·.1 != name) })
 
+/-- The witnesses before a step's arrivals, with the result of each call that
+returns in it. -/
+def withReturns {σ : StateSetting} (code : SourceCode) (c : SrcCode σ) (k : FactsCarry)
+    (arrivals : List (StepArrival SourcePt)) : List (ActId × Wit) :=
+  let results := arrivals.filterMap (returnedWitness code c k)
+  results ++ k.wits.filter fun w => (results.lookup w.1).isNone
+
 /-- What fails of STATE-1, and of the summaries of the headers passed
 (`Arrive.summariesHold`), along the run of a code's `main`, at the run's
 machines as `alter` gives them. -/
@@ -132,8 +139,7 @@ def runProblemsOf {σ : StateSetting} (code : SourceCode) (F : FactsSpec σ)
   | m :: rest =>
     let last := rest.foldl (init := factsStart F m) fun k next =>
       let arrivals := stepArrivals k.prev next
-      let results := arrivals.filterMap (returnedWitness code F.sym k)
-      let wits := results ++ k.wits.filter fun w => (results.lookup w.1).isNone
+      let wits := withReturns code F.sym k arrivals
       let after := factsFrom F k.records wits k.problems arrivals next
       let unheld : List FactsProblem := arrivals.filterMap fun sa => do
         let [x] := F.sym.arrive (← wits.lookup sa.frame.act).last sa.frame.point | none
