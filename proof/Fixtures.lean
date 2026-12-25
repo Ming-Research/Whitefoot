@@ -251,6 +251,7 @@ import Fixtures.StartedCallsTesting
 import Fixtures.DescribeCounterexamples
 import Fixtures.RowActsInstances
 import Fixtures.UnreachedReads
+import Fixtures.OperationSites
 import Fixtures.TwoViews
 import Fixtures.ViewsAgree
 import Fixtures.ViewsCases

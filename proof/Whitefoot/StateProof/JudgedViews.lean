@@ -30,7 +30,7 @@ theorem zip_mem {α β : Type} {l : List α} {r : List β} {i : Nat} {a : α} {b
   List.mem_of_getElem? (i := i) (List.getElem?_zip_eq_some.2 ⟨h1, h2⟩)
 
 theorem zip_get {α β : Type} {l : List α} {r : List β} {a : α} {b : β} (h : (a, b) ∈ l.zip r) :
-    ∃ i, l[i]? = some a ∧ r[i]? = some b := by
+    ∃ i : Nat, l[i]? = some a ∧ r[i]? = some b := by
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 h
   exact ⟨i, List.getElem?_zip_eq_some.1 hi⟩
 
@@ -250,7 +250,7 @@ theorem lengthAt_run {st : State σ} {base : PathBase} (hs : st.startsInRun base
   have hs' : (base.captured st).any (fun ref =>
       (st.targetsOf st.nodes.length ref).any (·.capture.isRun)) = true := by
     cases base <;> exact hs
-  obtain ⟨ref, href, hrun⟩ := Option.any_eq_true.1 hs'
+  obtain ⟨ref, href, hrun⟩ := (Option.any_eq_true _ _).1 hs'
   refine ⟨ref, href, ?_⟩
   obtain ⟨t, ht, hr⟩ := List.any_eq_true.1 hrun
   have h1 : (st.targetsOf st.nodes.length ref).isEmpty = false := by
@@ -342,7 +342,8 @@ theorem length_content {st V : State σ} {bs : List (String × String)} (hw : st
     rw [h.content hw v (has_of_content hc)]
     exact hc
   rw [h2]
-  simp [nodeContent, h3, derefStep, hr]
+  simp only [nodeContent, h3, derefStep]
+  exact Option.filter_eq_some_iff.2 ⟨rfl, hr⟩
 
 /-! ## What a judgment says of the operands -/
 
@@ -364,7 +365,7 @@ theorem asked_two (hl : StateLaws σ) {derives : State σ → Obligation → Boo
     (by rw [hV1.canon]; exact hV1.has hhy)
   obtain ⟨cx, _, tx, htx, _, typx⟩ := holds_in_view hw hV2 hx
   obtain ⟨cy, _, ty, hty, _, typy⟩ := holds_in_view hw hV2 hy
-  have typed : BoundTyped σ st _ v bs2 := by
+  have typed : BoundTyped σ st ((st.bindOperand root ver x).1.bindOperand root' ver' y).1 v bs2 := by
     intro e he c t hct ht
     have : e.2 = st.canon x ∨ e.2 = st.canon y := by
       rcases g2.only e he with he | he
@@ -403,7 +404,7 @@ theorem asked_length (hl : StateLaws σ) {derives : State σ → Obligation → 
   obtain ⟨_, hhx, t0, _, _, typ0⟩ := holds_in_view hw hV0 hx
   have typn := lengths es.length z t0 (typedHeld_owned typ0) hle
   obtain ⟨hV1, _⟩ := lengthNodeViews σ st st [] ref hV0 (has_of_content hr)
-  have hn := Selections.lengthNode_mem hl st ref
+  have hn := lengthNode_mem hl st ref
   have hhn := has_of_mem hn
   have hcn := hV1.unaliased _ hhn
   have hcn' : st.canon (st.lengthNode ref).2 = (st.lengthNode ref).2 := by rw [← hV1.canon]; exact hcn
@@ -418,7 +419,8 @@ theorem asked_length (hl : StateLaws σ) {derives : State σ → Obligation → 
     exact (Bool.and_eq_true _ _ ▸ typn).1)
   have tn : State.tyOf _ (st.lengthNode ref).2 = some (σ.int 64 false) := tyOf_of_mem hV3.distinct hn3
   obtain ⟨cx, _, tx, htx, _, typx⟩ := holds_in_view hw hV3 hx
-  have typed : BoundTyped σ st _ v bs3 := by
+  have typed : BoundTyped σ st (((st.lengthNode ref).1.bindOperand "the length" "the length's version"
+      (st.lengthNode ref).2).1.bindOperand root ver x).1 v bs3 := by
     intro e he c t hct ht
     have : e.2 = (st.lengthNode ref).2 ∨ e.2 = st.canon x := by
       rcases g3.only e he with he | he
@@ -560,7 +562,7 @@ theorem domainAtom_reads {row : ScalarRow} {occ : Occurrence} {operands : List T
     · exact ⟨s, by simp, hu⟩
     · exact ⟨t, by simp, hu⟩
   · subst hr
-    exact operands_reads operands u hu
+    exact operands_reads _ u hu
 
 /-- An occurrence OP-17's judgment does not refuse is not outside its Domain
 at the values its operands hold. -/
@@ -630,14 +632,13 @@ theorem judged_occurrence (hl : StateLaws σ) {derives : State σ → Obligation
       · cases h
     refine judged_domain reads hsel (fun r hover hd => ?_) (fun hf => ?_) accept
     · refine derived_holds sound models ?_ fun u hu => ?_
-      · dsimp only at hd
-        split at hd
+      · split at hd
         · assumption
         · cases hd
       · obtain ⟨p, hp, hu⟩ := Rel.over_reads (operandNames operands) r hover u hu
         obtain ⟨⟨t, i⟩, hti, rfl⟩ := List.mem_map.1 hp
         exact termReads t (List.mem_of_getElem? (List.mem_zipIdx_iff_getElem?.1 hti)) u hu
-    · obtain ⟨atom, hatom, hd⟩ := Option.any_eq_true.1 hf
+    · obtain ⟨atom, hatom, hd⟩ := (Option.any_eq_true _ _).1 hf
       obtain ⟨r0, hr0, hadm⟩ := List.exists_of_findSome?_eq_some hsel
       obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.1 hadm
       have er : r0 = row := congrArg Prod.fst e
@@ -788,9 +789,10 @@ theorem carried_holds (hl : StateLaws σ) {derives : State σ → Obligation →
   obtain ⟨_, hhx, _⟩ := holds_in_view hw hV0 hx
   obtain ⟨bs, hV, g, read⟩ := bindOperandViews σ st st [] "the value" "the value's version" x hV0
     (madeName_of (by decide)) (madeName_of (by decide)) hhx
-  refine ⟨bs, hV, read, fun k hk clause f hr => ?_⟩
+  refine ⟨bs, hV, read, ?_⟩
+  intro k hk clause f hr
   obtain ⟨cx, _, tx, htx, _, typx⟩ := holds_in_view hw hV hx
-  have typed : BoundTyped σ st _ v bs := by
+  have typed : BoundTyped σ st (st.bindOperand "the value" "the value's version" x).1 v bs := by
     intro e he c t hct ht
     rcases g.only e he with he | he
     · cases he
