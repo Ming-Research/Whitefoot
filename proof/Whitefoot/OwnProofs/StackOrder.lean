@@ -1151,7 +1151,7 @@ private theorem pushOf {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : 
       rcases last with ⟨_, _, _, x, _, _, rfl⟩ | ⟨p, _, _, _, _, _, target⟩
       · exact Le.refl act
       · obtain ⟨l, _, hq⟩ := List.any_eq_true.mp target
-        exact place_of (post.path (Le.refl act) l.known) hq
+        exact place_of (post.path (Le.refl act) l.known) (Bool.and_eq_true_iff.mp hq).1
     · obtain ⟨_, _, _, _, _, _, _, _, _, places, _, passed⟩ := HostCalls.host_event hc hm
       rw [places] at hq
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hq
