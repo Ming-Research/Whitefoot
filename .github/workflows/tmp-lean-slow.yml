@@ -38,13 +38,18 @@ jobs:
       - name: Build the library
         working-directory: proof
         run: perl ../.github/run-check.pl tmp-lean-build lake build Whitefoot
-      - name: Profile the targets
-        working-directory: proof
+      - name: Try candidates
         run: |
-          nproc; grep -m1 'model name' /proc/cpuinfo
-          for m in Fixtures.CleanupTransfer Fixtures.ViewShared Whitefoot.Prelude.ReadProof Fixtures.OwnershipCounterexamples Fixtures.ViewSources Fixtures.DrainedSteps Fixtures.SecondCaseWalk Whitefoot.TypeProof.InputQuestionInventory Fixtures.OwnershipTargets Fixtures.StateCounterexamples Fixtures.OwnershipAtomic Whitefoot.SecondCaseProof.Parses Whitefoot.FirstCaseProof.WalkPart0 Whitefoot.FirstCaseProof.FactsPart0 Whitefoot.FirstCaseProof.DivisionPart0 Fixtures.OwnershipAtomicRealizes; do
-            file="$(echo "$m" | tr . /).lean"
-            echo "=== $m"
-            /usr/bin/time -f "wall %es cpu %Us rss %MkB" lake lean "$file" -- --profile -Dtrace.profiler=true -Dtrace.profiler.threshold=1500 > "$RUNNER_TEMP/p.log" 2>&1 || echo "exit $?"
-            awk '/cumulative profiling/{c=1} c{print; next} /^wall /{print} /^[^ \t].*:[0-9]+:[0-9]+/{pos=$0} /\[(Elab|Kernel)/{ if (match($0,/\[[0-9]+\.[0-9]+\]/)) { t=substr($0,RSTART+1,RLENGTH-2)+0; d=0; while (substr($0,d+1,1)==" ") d++; if (t>=1.5 && (d<=4 || /Kernel/)) print substr($0,1,200) } }' "$RUNNER_TEMP/p.log" | head -n 70
+          python3 -B research/experiments/lean-slow-modules/variants.py
+          cd proof
+          grep -m1 'model name' /proc/cpuinfo
+          run() {
+            echo "=== $1"
+            /usr/bin/time -f "wall %es rss %MkB" lake lean "$1" > "$RUNNER_TEMP/p.log" 2>&1 || echo "exit $?"
+            grep -v 'depends on axioms' "$RUNNER_TEMP/p.log" | head -n 30 | cut -c1-200
+          }
+          run Scratch/Cleanup.lean
+          for pair in Whitefoot/Prelude/ReadProof:ReadProof Whitefoot/TypeProof/InputQuestionInventory:InputInventory Fixtures/ViewSources:ViewSources Fixtures/ViewShared:ViewShared; do
+            run "${pair%:*}.lean"
+            run "Scratch/${pair#*:}.lean"
           done
