@@ -34,7 +34,7 @@ history of any machine of the execution. -/
 structure Took (st : Cx) (info : CallInfo cx) (v : SValuation) (a1 a2 : ArrivalAt cx) (n : ArrivalAt cx)
     (params : List (RootEntry cx.toRelSetting)) (result : RootEntry cx.toRelSetting) : Prop where
   args : ReturnArgs cx st info v params
-  result : ResultEntry cx info result
+  resulting : ResultEntry cx info result
   constants : ConstantsKept cx.toRelSetting a1.store a2.store
   history : a2.history = n.history
   held : ∀ e ∈ params, ∀ p ∈ heldPlaces e.held, a2.store.get? p = n.store.get? p
@@ -88,7 +88,7 @@ def earlier : ArrivalAt cx := { arriveCx [] with history := ([] : List Root) }
 theorem of_an_earlier_machine :
     Took arrHeld arrInfo (val arrA []) arrA earlier earlier [arrArg] returned ∧
       ¬ referent.available cx (returnFrame cx [arrArg] returned arrA.store earlier.store earlier.history) :=
-  ⟨{ args := args (rootOf "rs"), result
+  ⟨{ args := args (rootOf "rs"), resulting := result
      constants := by
        intro x ty k _
        rfl
@@ -103,7 +103,7 @@ theorem of_another_root :
     Took arrHeld arrInfo (val arrA []) arrA arrA arrA [{ arrArg with root := rootOf "other" }] returned ∧
       ¬ referent.available cx
         (returnFrame cx [{ arrArg with root := rootOf "other" }] returned arrA.store arrA.store arrA.history) :=
-  ⟨{ args := args (rootOf "other"), result
+  ⟨{ args := args (rootOf "other"), resulting := result
      constants := fun _ _ _ _ => rfl
      history := rfl
      held := fun _ _ _ _ => rfl
