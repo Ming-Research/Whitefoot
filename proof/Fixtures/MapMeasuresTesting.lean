@@ -477,18 +477,32 @@ def overSegments (run : StepR T) (i : Sym) : List String :=
 
 /-- The rejections where a call writes `run` and `held` names another run of
 the segments. -/
-def besideSegments (run held : StepR T) : List String :=
+def besideSegments (run held : List (StepR T)) (facts : List (Query T) := []) : List String :=
   let L := runWritten "Slots<u64>" (segmentRunOf 2 [0, 1, 2] [u 1, u 2]) "Range<u64>" "Range<u64>"
-    [.formRef "run" (at_ "w" [run]), .formRef "held" (at_ "w" [held])] []
+    [.formRef "run" (at_ "w" run), .formRef "held" (at_ "w" held)] facts
   (checkOwnership segCells L.pr L.prog).map fun r => s!"{r.rule} at node {r.node}"
 
 -- `&s[i]` names `s` extended by an index step and `&s.all` names it extended
 -- by a range step [REF-4], so a write of `s.all` ends `&s[i]` as a write of
 -- `x[lo..hi]` ends `&x[k]`, and a write of `s[i]` keeps `&s.all`.
 #eval expectEq "every segment written beside one segment, and one beside every"
-  [besideSegments (.segAll "Slots<u64>") (.segment "Slots<u64>" 0),
-    besideSegments (.segment "Slots<u64>" 0) (.segAll "Slots<u64>")]
+  [besideSegments [.segAll "Slots<u64>"] [.segment "Slots<u64>" 0],
+    besideSegments [.segment "Slots<u64>" 0] [.segAll "Slots<u64>"]]
   [["REF-2 at node 3"], []]
+
+/-- Segment `i`, and its first element as a range. -/
+def seg (i : Sym) : List (StepR T) := [.segment "Slots<u64>" i]
+def part (i : Sym) : List (StepR T) := seg i ++ [.range "Range<u64>" 0 1]
+def partFacts : List (Query T) := [.le 0 1, .leLen 1 (at_ "w" (seg 0)), .leLen 1 (at_ "w" (seg 1)), .ne 0 1]
+
+-- A range in `s[i]` lies among the elements of `s[i]`, so a write of the
+-- segment ends a reference to it, and not the other way round; another
+-- segment's range is apart.
+#eval expectEq "a range in a segment beside its segment, every segment and another segment"
+  [besideSegments (seg 0) (part 0) partFacts, besideSegments (part 0) (seg 0) partFacts,
+    besideSegments [.segAll "Slots<u64>"] (part 0) partFacts, besideSegments (part 0) [.segAll "Slots<u64>"] partFacts,
+    besideSegments (seg 1) (part 0) partFacts]
+  [["REF-2 at node 3"], [], ["REF-2 at node 3"], [], []]
 
 /-- `fill(es)` in a program whose function 1 is `fill`. -/
 def fillOf (x : String) : List (Ev T) := [.call 1 [.ref (via x)] [via x] none false]
