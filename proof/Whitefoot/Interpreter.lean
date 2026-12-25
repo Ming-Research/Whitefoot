@@ -1005,7 +1005,7 @@ inductive ReachesAbove [Code C P] (c : C) (env : Env) (s : StrandId) (d : Nat) :
 def Final [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=
   ∀ src, stepAt c env m src = none
 
--- spec WAIT-2 157d1ccd254bb0a5
+-- spec WAIT-2 d5a6ad38ba6c5135
 /-- An unbounded execution `ms` under the schedule `sched`, which at each turn
 gives the source, a strand or one of the host's steps, that tries to step, is
 fair when each source that can step at some turn either steps or stops being
@@ -1025,13 +1025,15 @@ takes effect, and `StarvationFree` states that part of its promise.
 `Fair` is what the model requires of a schedule, and it requires it of every
 execution and of every source, each member of an overlap site included. The
 runtime is trusted to keep WAIT-2's promise, which the model does not prove,
-and WAIT-2 promises less than `Fair` asks in two places. It promises a context
-its next step only while at most as many contexts as the runtime has drivers
-compute for ever (`BoundedComputing`) and every statement's block ends
-(`BlocksEnd`), and it promises nothing to one member beside another of the
-same run that never completes, whose steps are the steps of one context. A
-statement that takes `Fair` as its premise therefore speaks of the runtime's
-executions where both premises hold and no such member exists, such as each
+and WAIT-2 promises less than `Fair` asks in three places. It promises a
+context its next step only while at most as many contexts as the runtime has
+drivers compute for ever (`BoundedComputing`), whether or not every block
+ends. It promises a begun statement its effect only while, in addition, every
+statement's block ends (`BlocksEnd`). And it promises nothing to one member
+beside another of the same run that never completes, whose steps are the steps
+of one context. A statement that takes `Fair` as its premise therefore speaks
+of the runtime's executions where both premises hold and no such member
+exists, such as each
 fair execution that ends (`reachesWaits_of_ended`, `FairEnd.lean`), among them
 every fair execution of the first case (`firstCase_reachesWaits`). -/
 def Fair [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (sched : Nat → StepSource) : Prop :=
@@ -1108,7 +1110,8 @@ theorem boundedComputing_of_reachesWaits {env : Env} {ms : Nat → Machine P}
     obtain ⟨k, hk, hset⟩ := h n s st hst hmem
     exact absurd hset (hnever k hk)
 
-/-- WAIT-2's second premise of progress, for both alike, read of one execution:
+/-- WAIT-2's second premise of progress, for a begun statement's effect alone
+and not for a context's next step, read of one execution:
 each strand that holds an object, which it does from the step at which its
 statement takes effect until the statement completes, holds none at some later
 turn, unless the execution has ended or met exhaustion by then. The evaluation
@@ -1137,7 +1140,7 @@ def guardNow (m : Machine P) (o : ObjId) (h : Atomic) : Bool :=
     | .error _ => false
   | none => false
 
--- spec WAIT-2 157d1ccd254bb0a5
+-- spec WAIT-2 d5a6ad38ba6c5135
 /-- An unbounded execution `ms` is free of starvation under `drivers` drivers
 when, while at most that many contexts compute for ever (`BoundedComputing`)
 and every statement's block ends (`BlocksEnd`), each atomic statement that has

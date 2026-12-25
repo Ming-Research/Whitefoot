@@ -379,13 +379,14 @@ map-asan                        35         35         35         35          35 
 map-tsan                        50         50         50         50          50          55     -
 
 # runtime-model.yml, weekly and on request: set once by the rule for a new row
-# from the runs of 2026-12-22, three of each stage and one of map-imm-move. The
-# logs name no CPU model, so every Linux class has the same value.
-model-self-test                 10         10         10         10          10          -      -
-model-faults                    10         10         10         10          10          -      -
-model-map-rc11                  405        405        405        405         405         -      -
-model-map-imm                   460        460        460        460         460         -      -
-model-map-imm-move              1365       1365       1365       1365        1365        -      -
+# from the runs of 2026-12-22, three of each stage, and the first five
+# rows again on 2026-12-24, when their clients changed. The logs name no CPU
+# model, so every Linux class has the same value.
+model-self-test                 15         15         15         15          15          -      -
+model-faults                    40         40         40         40          40          -      -
+model-map-rc11                  1375       1375       1375       1375        1375        -      -
+model-map-imm                   1125       1125       1125       1125        1125        -      -
+model-map-imm-move              1905       1905       1905       1905        1905        -      -
 model-shared-short              60         60         60         60          60          -      -
 model-shared-guard              385        385        385        385         385         -      -
 model-shared-guards             1025       1025       1025       1025        1025        -      -

@@ -281,6 +281,8 @@ outside OP-9 fbf20e397805d219 what is not program execution, target-layout and r
 outside OP-9 53e87809fe712882 Rejection: none.
 outside OP-16 49ade45bca04ef04 compiler: lowering is no step of the machine, and what it may read is the compiler's [DIAG-2]
 outside OP-16 53e87809fe712882 Rejection: none.
+outside CONST-1 e60c96030a611ee5 a source that derives no tree is refused by the derivation, whose grammar chapter 4's part judges (part L2); this line only attributes that rejection
+outside CONST-2 573e0b76d096cd2f a source that derives no tree is refused by the derivation, whose grammar chapter 4's part judges (part L2); this line only attributes that rejection
 outside CONST-2 9fb3bc8527b0a1fd which consts an arm label or a relation admits is GRAM-12's (part L2) and REL-1's (part L7)
 
 # Chapter 7, places, ownership and references: part L4.
@@ -380,6 +382,7 @@ outside FN-1 4e589a0bf2f241b6 a function parameter's formation is FN-3's and an 
 outside FN-1 6364ccf9f49254e0 the visibility of a signature is TYPE-6's table (part L3)
 outside FN-1 7f0caa5ccc3add6e a reference used where its referent's value is required is TYPE-7's (part L3), a returned reference REF-3's (part L4)
 outside FN-7 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside EFF-1 b4724801160b5d71 a source that derives no tree is refused by the derivation, whose grammar chapter 4's part judges (part L2); this line only attributes that rejection
 outside EFF-2 9ae29c646d01beeb where a write is admitted is SET-1's (part L4); an effect path grants no permission
 outside EFF-3 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside EFF-5 c69a4722f43c6bb7 the invalidation of live references by a call's substituted writes is REF-2's (part L4)
@@ -400,7 +403,8 @@ rule REL-5
 rule REL-6
 
 # Lines of chapter 10 that state nothing of the machine's behavior.
-outside REL-1 53e87809fe712882 Rejection: none. states no behavior of the machine
+outside REL-1 13f91179d6756f6d the stage that judges the rule's rejection
+outside REL-1 286081b7aa49f0a4 a source that derives no tree is refused by the derivation, whose grammar chapter 4's part judges (part L2); this line only attributes that rejection
 outside REL-2 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside REL-3 53e87809fe712882 Rejection: none. states no behavior of the machine
 outside MSR-3 53e87809fe712882 Rejection: none. states no behavior of the machine

@@ -302,7 +302,7 @@ def partPage (w : WinPart) : PosV :=
   | .free => .separates
   | _ => .overlaps
 
--- spec REF-4 2052a12aafd414e3
+-- spec REF-4 5d122c11425c4d49
 /-- Two index steps, or two segment indices `&s[i]`, which are separated
 exactly as two elements are: transparent on a base whose
 subscript is injective, separating where the state proves their offsets
@@ -366,8 +366,9 @@ below a step that selected elements over such a type (`elemsDistinct`): their
 offsets do not tell their slots apart, and every row that admits a range, a
 page, a segment, `all` or a window's parts has an injective cell [TYPE-12,
 REF-4]. A measure overlaps the slots
-unless it names a word before them (`Layout.slots`), as a descriptor word
-does. -/
+only if it names the part that holds them (`Layout.slots`): a descriptor word
+and the boundaries of a run of segments (`Layout.bounds`) are other parts of
+the storage. -/
 def stepJudge (tc : TypeCells Ty) (pr : Query Ty → Bool) (base : RPlace Ty) (a b : StepR Ty) :
     PosV :=
   if a == b then .identical else
@@ -390,8 +391,8 @@ def stepJudge (tc : TypeCells Ty) (pr : Query Ty → Bool) (base : RPlace Ty) (a
   | .range _ lo hi, .part _ w => partRange pr base w lo hi
   | .part _ w, .page .. => partPage w
   | .page .., .part _ w => partPage w
-  | .measure m, b => if b.isSlot && decide (m < Layout.slots) then .separates else .overlaps
-  | a, .measure m => if a.isSlot && decide (m < Layout.slots) then .separates else .overlaps
+  | .measure m, b => if b.isSlot && decide (m ≠ Layout.slots) then .separates else .overlaps
+  | a, .measure m => if a.isSlot && decide (m ≠ Layout.slots) then .separates else .overlaps
   | _, _ => .overlaps
 
 -- spec OWN-7 f2510f5e31821558
@@ -837,7 +838,7 @@ def descriptor (st : Store) (q : Place) : Option (Nat × Nat × Nat) :=
 
 -- spec WIN-1 08ea06c4ed762eff
 -- spec WIN-2 eb711f57bdc99c4e
--- spec REF-4 570895ebd6543f08
+-- spec REF-4 7eab24e2fdbcf082
 /-- What one step selects from a selection. A subscript selects the element
 at its logical offset, at the slot the type's subscript cell gives from the
 stored `head` and `cap`, or the element of a range at that offset; a range its
@@ -1264,13 +1265,23 @@ theorem Sparse.fits_get {fit : Owned → List Path → Bool}
       | vacant | full => exact ⟨_, rfl, h.1⟩
     · exact Sparse.fits_get d tail (start + gap + 1) _ h.2
 
+/-- Whether a type is that of a keyed storage's entries [MAP-1]: an enum of an
+empty variant and one with a payload, the values an entry can store
+(`Sparse.pack`). -/
+def TypeCells.entryType (tc : TypeCells Ty) (e : Ty) : Bool :=
+  match tc.variants e with
+  | [[], _ :: _] => true
+  | _ => false
+
 /-- Whether a value has the shape of type `t`, over the parts the derived
 walk visits, but at the machine paths `ps` under it, which may hold anything
 or nothing: a primitive holds a scalar, a type that names an object a handle,
 a storage a window of [WIN-1]'s shape (`windowShapedExcept`) whose
 initialized slots fit its element type, an enum the payload fields of the
-variant its discriminant selects, and a struct its fields, each part present
-and fitting its type. Within a storage only a slot's path, or a path under
+variant its discriminant selects, in place, since only a box is an allocation
+of its own [STOR-8], and a struct its fields, each part present and fitting
+its type. A map's element type is an entry's (`TypeCells.entryType`), so every
+value that fits it can be stored as one. Within a storage only a slot's path, or a path under
 a slot, exempts: a path at the slots component or at a descriptor word
 exempts nothing, neither being a typed position (`typeAtPath`), while a
 place's fit (`exemptUnder`) exempts every place under a hole. The fuel is
@@ -1285,7 +1296,7 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
     | .unit => tc.primitive t
     | .handle _ => tc.handle t
     | .keyed _ => false
-    | .agg _ tag parts =>
+    | .agg heap tag parts =>
       !tc.primitive t && !tc.handle t && (tc.entryView t).isNone &&
       (match tc.elem t with
        | some e =>
@@ -1293,7 +1304,7 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
          if tc.keyed t then
            match parts with
            | .full .unit (.full (.int 64 false cap) (.full .unit (.full (.keyed s) .nil))) =>
-             decide (0 ≤ cap) && fitsF tc n e (.agg false 0 .nil) [] &&
+             decide (0 ≤ cap) && tc.entryType e && fitsF tc n e (.agg false 0 .nil) [] &&
                Sparse.fits (fitsF tc n e) sl s 0
            | _ => false
          else windowShapedExcept tc t v (fun j => (pathsUnder sl j).contains []) &&
@@ -1307,7 +1318,7 @@ def fitsF (tc : TypeCells Ty) : Nat → Ty → Owned → List Path → Bool
              parts.wordsOnly && (Prelude.KeySet.ofOwned v).isSome
            else partsFitF (fitsF tc n) ps 0 (tc.fields t) parts
          | vs =>
-           match vs[tag]? with
+           !heap && match vs[tag]? with
            | some fs => partsFitF (fitsF tc n) ps 0 fs parts
            | none => false)
 

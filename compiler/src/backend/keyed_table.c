@@ -6,8 +6,10 @@
  *
  * A map state is one pointer inside a reference-counted shared object.
  * The object owns the map and releases it with its last handle. Each physical executor is one user of
- * every table, retaining its identity when its logical driver is reassigned:
- * a statement holding entries never suspends and ends on its original thread. Everything a
+ * every table, retaining its identity when its logical driver is reassigned.
+ * A statement may suspend while it holds entries and end on another thread:
+ * its record names the user it entered a table as, and each call here acts
+ * as the running thread's. Everything a
  * statement holds lives in what its compiled code reserves in its frame: a
  * wf_table_entry for one key, a hold for several keys or the whole table,
  * and a watch for a guard. So one statement may hold entries of several
@@ -34,6 +36,15 @@
 #ifndef WF_CMAP_HEAP_CHANGE
 #define WF_CMAP_HEAP_CHANGE(delta) wf__heap_change(delta)
 #endif
+/* The waits of a statement on a map: the completion runtime suspends its
+ * context, which keeps what it holds. */
+#define WF_CMAP_SELF() wf__running_context()
+#define WF_CMAP_LOCK_TAKE(lock, write, frame) wf__lock_take((lock), (write), (frame))
+#define WF_CMAP_LOCK_GIVE(lock, write) wf__lock_give((lock), (write))
+#define WF_CMAP_PARK(frame) wf__hold_park(frame)
+#define WF_CMAP_UNPARK() wf__hold_unpark()
+#define WF_CMAP_RESUMED() wf__hold_resumed()
+#define WF_CMAP_WAKE(name) wf__hold_wake(name)
 /* A table keeps the watches of the guards that read it. */
 #define WF_CMAP_HOST_FIELDS wf_watch_list watch;
 /* The calling thread's user of a map, whose spare memory a hold's keys
@@ -47,18 +58,18 @@ static _Thread_local void *wf_key_set_spare;
 #include "concurrent_map.c"
 
 
-/* What a statement on one key keeps in its frame: the entry's unlock, the
- * table's user, whether the statement only reads the entry, and whether the
- * user held the whole table when it took the entry. */
+/* What a statement on one key keeps in its frame: the entry's unlock, whose
+ * first word says how far the take has come, the table, and whether the
+ * statement only reads the entry. */
 typedef struct wf_table_entry {
     wf_cmap_entry inner;
-    wf_cmap_user *user;
-    uint32_t read;
-    uint32_t held;
+    wf_cmap *map;
 } wf_table_entry;
 
 _Static_assert(sizeof(wf_table_entry) == WF_TABLE_ENTRY_SIZE, "WF_TABLE_ENTRY_SIZE is an entry's size");
 _Static_assert(_Alignof(wf_table_entry) == WF_TABLE_ENTRY_ALIGN, "WF_TABLE_ENTRY_ALIGN is an entry's alignment");
+_Static_assert(offsetof(wf_table_entry, inner.stage) == 0, "a zero first word begins a take");
+_Static_assert(WF_LOCK_SIZE <= WF_CMAP_LOCK_BYTES, "a map has room for its lock");
 _Static_assert(sizeof(wf_cmap_holding) == WF_TABLE_HOLD_SIZE, "WF_TABLE_HOLD_SIZE is a hold's size");
 _Static_assert(_Alignof(wf_cmap_holding) == WF_TABLE_HOLD_ALIGN, "WF_TABLE_HOLD_ALIGN is a hold's alignment");
 _Static_assert(sizeof(wf_key_set) == 16 && _Alignof(wf_key_set) == 8, "a key set is its count and its memory");
@@ -130,9 +141,10 @@ void *wf__map_take_contents(void *table) { return wf_cmap_take_contents((wf_cmap
 /* The maps cleared while a statement holds anything of its object, each a
  * new map with the entries a clear took out and its release. The statement
  * keeps the list in its frame, and every thread that runs a part of it finds
- * the list through the scheduler (wf__par_statement): a statement does not
- * suspend while it holds anything, and what it offers to other threads joins
- * before it gives anything up. Parts may add at the same time. */
+ * the list through the scheduler (wf__par_statement): what it offers to other
+ * threads joins before it suspends or gives anything up, and a suspension
+ * moves the list to the thread that resumes it (completion/bridge.c,
+ * wf_hold_suspend). Parts may add at the same time. */
 void wf__statement_begin(void **cleared) {
     *cleared = NULL;
     wf__par_set_statement(cleared);
@@ -212,37 +224,51 @@ void wf__keyed_table_swap(void *a, void *b, uint64_t tag_offset, uint32_t tag_wi
     wf_cmap_swap((wf_cmap *)a, (wf_cmap *)b, tag_offset, tag_width, none_tag);
 }
 
-void *wf__table_lock_entry(void *table, const unsigned char *key, uint64_t length, uint32_t read,
-                           wf_table_entry *entry) {
+/* The table's user of the running thread. */
+static inline wf_cmap_user *table_user(wf_cmap *map) { return wf_cmap_user_at(map, wf__driver_index()); }
+
+/* [WAIT-2] A statement's first take of a map is a wait like one of an
+ * object, so it lets the driver's other contexts run when the monitor asks:
+ * once, while the statement holds nothing and no take is under way. */
+static inline int first_passes(uint32_t flags, uint32_t stage, void *frame) {
+    return __builtin_expect(wf__run_word_moved(), 0) && (flags & WF_TABLE_FIRST) != 0 && stage == 0 && wf__context_pass(frame);
+}
+
+void *wf__table_lock_entry(void *table, const unsigned char *key, uint64_t length, uint32_t flags,
+                           wf_table_entry *entry, void *frame) {
     wf_cmap *map = (wf_cmap *)table;
-    wf_cmap_user *u = wf_cmap_user_at(map, wf__driver_index());
-    int held = wf_cmap_holds_whole(u);
-    entry->user = u;
-    entry->read = (read & 1u) != 0u;
-    entry->held = (uint32_t)held;
-    /* Flags: shared read, stable absence, non-inserting exclusive access. */
-    if (entry->read)
-        return access_existing_entry(u, key, length, held, &entry->inner, 0, (read & 2u) != 0);
-    if ((read & 4u) != 0)
-        return wf_cmap_lock_present_entry(u, key, length, held, (read & 2u) != 0, &entry->inner);
-    return wf_cmap_lock_entry(u, key, length, held, &entry->inner);
+    if (first_passes(flags, entry->inner.stage, frame))
+        return NULL;
+    wf_cmap_user *u = table_user(map);
+    int held = wf_cmap_holds_whole(map);
+    int stable_absence = (flags & WF_TABLE_STAYS_ABSENT) != 0;
+    entry->map = map;
+    if ((flags & WF_TABLE_READS) != 0)
+        return (void *)(uintptr_t)wf_cmap_read_entry(u, key, length, held, stable_absence, &entry->inner, frame);
+    if ((flags & WF_TABLE_PRESENT_ONLY) != 0)
+        return wf_cmap_lock_present_entry(u, key, length, held, stable_absence, &entry->inner, frame);
+    return wf_cmap_lock_entry(u, key, length, held, &entry->inner, frame);
 }
 
 /* Ends an entry's lock and answers whether it held a cell a write could
- * have reached. A read writes nothing, whatever `present` says. */
+ * have reached. A read writes nothing, whatever `present` says. The running
+ * thread's user is the one the statement entered as, unless it suspended
+ * since or held the map. */
 static int unlock_entry(wf_table_entry *entry, uint32_t present) {
-    wf_cmap_user *u = entry->user;
-    if (entry->read) {
-        wf_cmap_unread_entry(u, &entry->inner, (int)entry->held);
+    wf_cmap_user *u = entry->inner.marked;
+    if (__builtin_expect(u == NULL || u->index != wf__driver_index(), 0))
+        u = table_user(entry->map);
+    if (entry->inner.reads) {
+        wf_cmap_unread_entry(u, &entry->inner);
         return 0;
     }
     int had_cell = entry->inner.cell != NULL;
-    wf_cmap_unlock_entry(u, &entry->inner, (int)entry->held, present != 0u);
+    wf_cmap_unlock_entry(u, &entry->inner, present != 0u);
     return had_cell;
 }
 
 void wf__table_unlock_entry(wf_table_entry *entry, uint32_t present) {
-    wf_cmap *map = entry->user->map;
+    wf_cmap *map = entry->map;
     if (unlock_entry(entry, present))
         table_written(map);
 }
@@ -265,11 +291,13 @@ uint64_t wf__table_hold_keys(void *hold, const wf_key_set *set) {
     return wf_cmap_hold_keys((wf_cmap_holding *)hold, set);
 }
 
-/* The user is the taking driver's, since a statement may suspend between
- * building its hold and taking it, but not while it holds a table. */
-void wf__table_hold_take(void *hold) {
+/* The user is the taking thread's, since a statement may suspend between
+ * building its hold and taking it, and while it waits for it. */
+int wf__table_hold_take(void *hold, uint32_t flags, void *frame) {
     wf_cmap_holding *h = (wf_cmap_holding *)hold;
-    wf_cmap_hold_take(wf_cmap_user_at(h->map, wf__driver_index()), h);
+    if (first_passes(flags, h->stage, frame))
+        return 1;
+    return wf_cmap_hold_take(table_user(h->map), h, frame);
 }
 
 void *wf__table_hold_slot(void *hold, uint64_t position) {
@@ -300,7 +328,7 @@ static void hold_release(void *hold, int written, uint64_t tag_offset, uint32_t 
     /* Taken while the hold still keeps every other clear out. */
     wf_cmap *cleared = h->user != NULL && h->whole && !h->read && map->whole_hold == h
                            ? wf_cmap_take_cleared(map) : NULL;
-    wf_cmap_hold_release(h, tag_offset, tag_width, none_tag);
+    wf_cmap_hold_release(table_user(map), h, tag_offset, tag_width, none_tag);
     if (written)
         table_written(map);
     wf_cmap_release_cleared(cleared);
@@ -319,11 +347,15 @@ void wf__watch_table(void *watch, void *table) { wf__watch_unit(watch, &((wf_cma
 /* One type group, sorted by object identity before any of its objects is
  * held. Equal map handles combine their keys before taking the map once.
  * `wrote` says whether the statement may write the object or map; it
- * travels with its target through the sort. */
+ * travels with its target through the sort. `step`, on a run's first target,
+ * says how far the run's take has come: a statement that waits for a later
+ * run suspends and asks for the group again. */
+enum { TARGET_NEW, TARGET_MERGED, TARGET_TAKEN };
 typedef struct wf_atomic_target {
     void *object;
     wf_cmap_holding *hold;
     uint32_t wrote;
+    uint32_t step;
 } wf_atomic_target;
 
 /* Sorts the group by identity; a sorted group stays as it is, so a
@@ -347,57 +379,64 @@ static uint64_t atomic_group_run(const wf_atomic_target *targets, uint64_t count
     return end;
 }
 
-/* Takes the sorted group's objects from the run at `i` on, each once. */
-static void atomic_group_take_from(wf_atomic_target *targets, uint64_t count, uint64_t i) {
-    while (i < count) {
-        uint64_t end = atomic_group_run(targets, count, i);
-        wf_cmap_holding *primary = targets[i].hold;
-        if (primary == NULL) {
-            wf__shared_take(targets[i].object, 1);
-        } else {
-            for (uint64_t j = i + 1; j < end; ++j) {
-                wf_cmap_holding *secondary = targets[j].hold;
-                uint64_t first = primary->count;
-                wf_cmap_held *keys = held_keys(secondary);
-                for (uint64_t k = 0; k < secondary->count; ++k)
-                    wf_cmap_hold_key(primary, keys[k].key, keys[k].length);
-                primary->wants |= secondary->wants;
-                primary->read &= secondary->read;
-                /* Before take, user is NULL: release only preparatory scratch,
-                 * never acquired entries, so no tag metadata is consumed. */
-                wf_cmap_hold_release(secondary, 0, 0, 0);
-                secondary->primary = primary;
-                secondary->first = first;
-            }
-            wf__table_hold_take(primary);
-        }
-        i = end;
+/* Combines the keys of the run of targets from `i` to `end`, which name one
+ * map, in the first one's hold. */
+static void atomic_group_merge(wf_atomic_target *targets, uint64_t i, uint64_t end) {
+    wf_cmap_holding *primary = targets[i].hold;
+    for (uint64_t j = i + 1; j < end; ++j) {
+        wf_cmap_holding *secondary = targets[j].hold;
+        uint64_t first = primary->count;
+        wf_cmap_held *keys = held_keys(secondary);
+        for (uint64_t k = 0; k < secondary->count; ++k)
+            wf_cmap_hold_key(primary, keys[k].key, keys[k].length);
+        primary->wants |= secondary->wants;
+        primary->read &= secondary->read;
+        /* Before take, user is NULL: release only preparatory scratch,
+         * never acquired entries, so no tag metadata is consumed. */
+        wf_cmap_hold_release(table_user(secondary->map), secondary, 0, 0, 0);
+        secondary->primary = primary;
+        secondary->first = first;
     }
 }
 
-void wf__atomic_group_take(void *record, uint64_t count) {
-    wf_atomic_target *targets = record;
+/* Takes the sorted group's objects, each once, from the first the statement
+ * does not hold yet, or answers 1 when it is to suspend with those it holds.
+ * `first` says that it held nothing before this group. */
+static int atomic_group_take(wf_atomic_target *targets, uint64_t count, int first, void *frame) {
     atomic_group_sort(targets, count);
-    atomic_group_take_from(targets, count, 0);
+    for (uint64_t i = 0, end; i < count; i = end) {
+        wf_atomic_target *target = &targets[i];
+        end = atomic_group_run(targets, count, i);
+        if (target->step == TARGET_TAKEN)
+            continue;
+        int alone = first && i == 0;
+        if (target->hold != NULL) {
+            if (target->step == TARGET_NEW) {
+                atomic_group_merge(targets, i, end);
+                target->step = TARGET_MERGED;
+            }
+            if (wf__table_hold_take(target->hold, alone ? WF_TABLE_FIRST : 0, frame))
+                return 1;
+        } else if (alone ? wf__shared_acquire(target->object, 1, frame)
+                         : wf__shared_take(target->object, 1, frame)) {
+            return 1;
+        }
+        target->step = TARGET_TAKEN;
+    }
+    return 0;
+}
+
+int wf__atomic_group_take(void *record, uint64_t count, void *frame) {
+    return atomic_group_take(record, count, 0, frame);
 }
 
 /* The statement's first group, which holds nothing before it: its first
  * ordinary object is acquired as a statement of one object is, so a guard's
- * reservation refuses it and it parks, answering 1 with nothing held; the
- * frame suspends and calls again once resumed. Holding that object, it
- * takes the others, which follow it in identity order, as an earlier
- * object's holder, whom a reservation admits. A map group parks nowhere. */
+ * reservation refuses it and it parks with nothing held. Holding that
+ * object, it takes the others, which follow it in identity order, as an
+ * earlier object's holder, whom a reservation admits. */
 int wf__atomic_group_acquire(void *record, uint64_t count, void *frame) {
-    wf_atomic_target *targets = record;
-    atomic_group_sort(targets, count);
-    if (count == 0 || targets[0].hold != NULL) {
-        atomic_group_take_from(targets, count, 0);
-        return 0;
-    }
-    if (wf__shared_acquire(targets[0].object, 1, frame))
-        return 1;
-    atomic_group_take_from(targets, count, atomic_group_run(targets, count, 0));
-    return 0;
+    return atomic_group_take(record, count, 1, frame);
 }
 
 void wf__atomic_group_release(void *record, uint64_t count, uint64_t tag_offset,

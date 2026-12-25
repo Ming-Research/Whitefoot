@@ -2,7 +2,7 @@
 
 Item 487. This record serves the checker blocks named below, and the reviewers of the other T items; it is
 removed when its rows are in a ledger file. It holds three things the ledger `tests/conformance/next/ledger/t7.jsonl`
-does not: the ledger lines whose target the draft front end ([`RuleSet::Draft`]) cannot reach, the written forms of
+does not: why the draft front end ([`RuleSet::Draft`]) cannot reach each ready line of `tests/conformance/next/ready/t7.jsonl`, the written forms of
 PAR-2 and the case that holds each, and the cases of other families that the one-object rules change.
 
 ## Which cases are T7's
@@ -51,8 +51,8 @@ another verdict, and the permission a loop gets is not observable in a verdict.
 
 ## Ledger lines not yet reachable
 
-Each line is a ledger line that is correct once the block named reaches it, and the block moves it into
-`ledger/t7.jsonl`. Their sources are in `tests/conformance/next/cases/`, but for `share1-neg-frozen-range-type-invariant`, a
+The lines are in `tests/conformance/next/ready/t7.jsonl` (`spec/next/README.md`) and move into `ledger/t7.jsonl` when
+the ledger test lists them as reached. Their sources are in `tests/conformance/next/cases/`, but for `share1-neg-frozen-range-type-invariant`, a
 manifest case.
 
 | Case | Reached by |
@@ -63,15 +63,6 @@ manifest case.
 | `cancel-guard-neg-disjunction-not-readiness-one-object` | the draft's grammar in the front end (C13): its requirement is written `value is True` [REL-5], and the active grammar, which the front end reads until the switch, has no `is` in a clause. `share2-neg-disjunction-guard-gives-no-readiness` holds the same point in `t7.jsonl` with a requirement both grammars read |
 | `share2-pos-binding-named-only-in-inactive-apart-use-one-object` | the new checker deciding, under the draft's rules, a function with a certified loop. Its ledger entry is replaced then |
 | `share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object` | the new checker deciding, under the draft's rules, a function with a certified loop. The active range judgment forgets every location at an atomic statement (RANGE-2), so it refuses the write's subscript at OP-4; the redesigned rules keep each fact about its version [STATE-3]. The new checker also names no value yet for `t^.len`, a read of the object the atomic statement holds; with a constant as that step's argument its certificate holds, and it needs both steps on `inv` (the test `the_share2_apart_case_needs_its_written_instances`) |
-
-```jsonl
-{"id":"par3-pos-certificate-over-ordered-runs","target":{"kind":"accept"},"rules":["PAR-3","PAR-1","PAR-2","OWN-7"],"class":"new-case","why":"Snowghost form 1: the iterations pass runs of the items whose endpoints are data, ordered by a requirement (the end of one line is at most the start of the next); an `apart(i, j)` certificate without steps asks the one derivation to prove that two iterations' accesses are disjoint, and with the requirement it does."}
-{"id": "par3-neg-each-iteration-rebinds-an-outer-reference", "target": {"kind": "reject", "rule": "PAR-3"}, "rules": ["PAR-3", "PAR-1", "REF-1"], "class": "new-case", "why": "Each iteration's `set p` writes the reference variable that the next iteration's `p^` reads [PAR-1], so the certificate does not hold."}
-{"id": "par3-pos-an-inner-invariant-separates-outer-iterations", "target": {"kind": "accept"}, "rules": ["PAR-3", "PAR-1", "STATE-5"], "class": "new-case", "why": "The inner loop's `low` places the inner read within its own outer iteration's four elements, and each outer iteration derives `low` itself [PAR-1], so the certificate holds."}
-{"id":"cancel-guard-neg-disjunction-not-readiness-one-object","target":{"kind":"reject","rule":"REL-6"},"rules":["SHARE-2","REL-6","STATE-2","PRE-2"],"class":"new-case","why":"One-object form of cancel-guard-neg-disjunction-not-readiness: the guard reads the one object and a cancellation state. A fired cancellation makes bor(readiness, state^.fired) true while readiness is false, so `value is True` is not derived at the call. Rule map: FN-8 -> REL-6; PRE-2 -> PRE-2 (the host module record)."}
-{"id":"share2-pos-binding-named-only-in-inactive-apart-use-one-object","target":{"kind":"reject","rule":"PRF-1"},"rules":["PRF-1","PAR-3","DER-3","FN-2","SHARE-2"],"class":"new-case","why":"The loop's body writes nothing that two iterations share, so the basis decides the certificate's obligation with no step and the certificate is redundant, judged once for the written body [PRF-1, PAR-3, DER-3, FN-2]. share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object keeps the case's point with a certificate that is needed."}
-{"id":"share2-pos-binding-named-only-in-needed-inactive-apart-use-one-object","target":{"kind":"accept"},"rules":["SHARE-2","PRF-1","PRF-2","REL-1","REL-3","PAR-3","DER-1","FN-2","MSR-1"],"class":"new-case","why":"The point of share2-pos-binding-named-only-in-inactive-apart-use-one-object, whose own certificate is redundant, with a certificate that is needed: an atomic binding appears only as the argument of a separation certificate's step on a requirement that is inactive at Bool [REL-3, PRF-1]. The two rounds of automatic instances reach order, and the written instances of inv at the two iterations separate their writes [DER-1, PAR-3]."}
-```
 
 `par3-pos-certificate-over-ordered-runs` is the natural spelling of Snowghost's form 1 (commit `a3e80b9` of
 Snowghost-wf, `research/investigations/layout/par-forms/`), copied as it stands, and
@@ -161,7 +152,7 @@ spelling, refused it. A grant that the active checker does not give changes no v
 | `par2-neg-indexed-field-sibling-read` | granted, `+wrap` | the read of `rows[0_u64].tag` is disjoint from `rows[0_u64].count` |
 | `par2-neg-indexed-copied-cell-twice` | granted, `+wrap` | as `-temporary-twice`, for the cell's value copied before the row |
 | `par2-neg-indexed-contribution-read` | granted, `+wrap` | `cells.inner[1_u64]` is no cell the members accumulate, so the contribution may read it |
-| `par2-neg-indexed-copied-cell-root-read` | not granted | the one derivation does not prove `i % 2_u64` apart from 3, since it opens an operation's result only as a constant |
+| `par2-neg-indexed-copied-cell-root-read` | granted, `+wrap` | `i % 2_u64` is at most 1 [OP-17], so the read of `counts[3_u64]` is disjoint from the cell; not proved until the permission was judged in a state with the function's facts (#1945) |
 | `par2-neg-indexed-copied-cell-wrong-cell`, `par2-neg-indexed-mark-subscript-read`, `par2-neg-signed-saturating` | not granted | the write is no row applied to the cell's own value; the subscript reads the cell; signed `+sat` has no identity [OP-17] |
 | `par2-pos-indexed-marks` | granted, marks | `one`, `also_one` and `1_u8` are one value [EXEC-1]: a const item reads as its value |
 
@@ -194,12 +185,5 @@ cases (T8) are for their own T items too.
 - T8, shared_map_new: `share-pos-map-release-reserve-read-handle` (done: `share-pos-map-release-reserve-read-map` replaces it in `t8.jsonl`)
 
 The two cases of the stopped branch that rebind an atomic statement's binding are for T4, since their first rule is
-TYPE-11. Their lines in the branch's manifest give the lead; the draft front end reached the branch's verdict (reject
-TYPE-11) on both, which the rule map names REL-6 (a type invariant not derived at an exit). T4 takes the lines as they
-stand or chooses otherwise; their sources are the branch's, `git show
-origin/one-object-core:tests/conformance/cases/<id>.wf`.
-
-```jsonl
-{"id":"type11-neg-atomic-rebound-binder","target":{"kind":"reject","rule":"REL-6"},"rules":["REL-3","REL-6","SHARE-2","REF-1"],"class":"new-case","why":"The affine form of a rebound binding: the block makes the state's low equal its high, rebinds a to a local value and writes an ordered pair through a; the current binding is ordered, the state is not, and the invariant is owed on leaving the block."}
-{"id":"type11-neg-range-atomic-rebound-binder","target":{"kind":"reject","rule":"REL-6"},"rules":["REL-3","REL-6","DER-1","SHARE-2","REF-1"],"class":"new-case","why":"The range form: writing one through a, rebinding a to a local value and writing zero through a leaves the current binding healthy while the state holds one, so the invariant fails on leaving the block."}
-```
+TYPE-11. The draft front end reaches the branch's verdict, reject TYPE-11, which the rule map names REL-6: a type
+invariant is not derived at an exit. Their entries are in `ledger/t4.jsonl`, reject REL-6.
