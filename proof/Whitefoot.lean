@@ -320,6 +320,8 @@ import Whitefoot.ConcurrencyProof.SerialMemberTwin
 import Whitefoot.ConcurrencyProof.SerialMemberStep
 import Whitefoot.ConcurrencyProof.SerialMemberOwed
 import Whitefoot.ConcurrencyProof.SerialMemberShared
+import Whitefoot.ConcurrencyProof.SerialMemberCalls
+import Whitefoot.ConcurrencyProof.SerialReturn
 import Whitefoot.ConcurrencyProof.SerialEffects
 import Whitefoot.ConcurrencyProof.SerialMemberEffect
 import Whitefoot.ConcurrencyProof.SerialMemberRuns
