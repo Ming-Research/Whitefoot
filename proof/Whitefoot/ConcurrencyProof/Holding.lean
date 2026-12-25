@@ -171,30 +171,6 @@ theorem beginLog {o : ObjId} (h : beginStatement m s o = .ok n) : Log W m.trace 
     · cases h
   · cases h
 
-/-- The end of life the last end of a handle queues gives the state to the
-receiver that end was given. -/
-theorem endHandle_receiver {o : ObjId} {r : Option Place} (h : endHandle m s o r = .ok (n, qs)) :
-    ∀ i d, Pending.endOfLife i (some d) ∈ qs → r = some d := by
-  unfold endHandle at h
-  split at h
-  · cases h
-  · split at h
-    · cases h
-    · dsimp only at h
-      split at h
-      · simp only [Except.ok.injEq, Prod.mk.injEq] at h
-        obtain ⟨_, rfl⟩ := h
-        intro i d hq
-        have e := List.mem_singleton.mp hq
-        injection e with _ e
-        split at e
-        · exact e.symm
-        · cases e
-      · simp only [Except.ok.injEq, Prod.mk.injEq] at h
-        obtain ⟨_, rfl⟩ := h
-        intro i d hq
-        cases hq
-
 theorem completeLog {os : List ObjId} (h : completeStatement m s os = .ok (n, qs)) :
     Log W m.trace n.trace ∧ ∀ i d, Pending.endOfLife i (some d) ∉ qs := by
   induction os generalizing m n qs with
@@ -613,3 +589,13 @@ theorem atomicExclusive : AtomicExclusive := by
   exact ⟨z, hz, held, below, by rw [one]; exact below'⟩
 
 end Kernel
+
+/-! ## Old names
+
+These names moved to the declarations below when their repeats were merged
+(#1917). They are kept only so that work begun before the merge still builds.
+#1951 deletes this section. Use the new names in new proofs. -/
+
+namespace Kernel.Holding
+export Kernel (endHandle_receiver)
+end Kernel.Holding

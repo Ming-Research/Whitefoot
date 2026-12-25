@@ -41,26 +41,6 @@ theorem fromSet (set : n.strands = setL L X) (mem : y ∈ n.strands) : y = X ∨
 
 /-! ## The operations that owe an end of life -/
 
-theorem handleReceiver (ok : endHandle v s o r = .ok (n, ps)) (mem : Pending.endOfLife i (some p) ∈ ps) :
-    r = some p := by
-  unfold endHandle at ok
-  split at ok
-  · cases ok
-  · split at ok
-    · cases ok
-    · dsimp only at ok
-      split at ok
-      · simp only [Except.ok.injEq, Prod.mk.injEq] at ok
-        obtain ⟨_, rfl⟩ := ok
-        have eq := List.mem_singleton.mp mem
-        injection eq with _ eq
-        split at eq
-        · exact eq.symm
-        · cases eq
-      · simp only [Except.ok.injEq, Prod.mk.injEq] at ok
-        obtain ⟨_, rfl⟩ := ok
-        cases mem
-
 theorem closeReceiver {handle dest : Place} (ok : Kernel.close v s hs handle dest = .ok (n, ps)) :
     Admitted hs ps := by
   intro i p mem
@@ -68,7 +48,7 @@ theorem closeReceiver {handle dest : Place} (ok : Kernel.close v s hs handle des
   dsimp only at ok
   split at ok <;> try contradiction
   rename_i admitted _ _
-  cases handleReceiver ok mem
+  cases endHandle_receiver ok _ _ mem
   exact admitted
 
 theorem completeReceiver {os : List ObjId} (ok : completeStatement v s os = .ok (n, ps)) : ChildEvents.NoRecvQ ps := by
@@ -87,7 +67,7 @@ theorem completeReceiver {os : List ObjId} (ok : completeStatement v s os = .ok 
         cases ok
         intro i p mem
         rcases List.mem_append.mp mem with new | new
-        · cases handleReceiver first new
+        · cases endHandle_receiver first _ _ new
         · exact ih rest i p new
 
 theorem lifeReceiver (ok : Kernel.endOfLife v s o r = .ok (n, ps)) : ChildEvents.NoRecvQ ps := by
@@ -363,3 +343,15 @@ These names moved to the declarations below when their repeats were merged
 #1951 deletes this section. Use the new names in new proofs. -/
 
 abbrev Kernel.OwedReceivers.Unreceived := @Kernel.ChildEvents.NoRecvQ
+
+section
+namespace Kernel.OwedReceivers
+open HeldLive MemberObjects
+open Strands (setL)
+theorem handleReceiver {P : Type} {v n : Machine P} {s : StrandId} {ps : List Pending}
+    {i o : ObjId} {p : Place} {r : Option Place} (ok : endHandle v s o r = .ok (n, ps))
+    (mem : Pending.endOfLife i (some p) ∈ ps) :
+    r = some p :=
+  endHandle_receiver ok _ _ mem
+end Kernel.OwedReceivers
+end

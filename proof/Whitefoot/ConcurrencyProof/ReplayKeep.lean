@@ -873,15 +873,6 @@ theorem Stage.begin (S : Stage b z v q current u w m n) {act : ActId} {args : Li
 
 /-! ## A new object and a further handle -/
 
-theorem find_append {α : Type} {l l' : List (ObjId × α)} (x : ObjId × α) (k : ObjId)
-    (h : (l'.find? (·.1 == k)).map (·.2) = (l.find? (·.1 == k)).map (·.2)) :
-    ((l' ++ [x]).find? (·.1 == k)).map (·.2) = ((l ++ [x]).find? (·.1 == k)).map (·.2) := by
-  rw [List.find?_append, List.find?_append]
-  cases h1 : l.find? (·.1 == k) <;> cases h2 : l'.find? (·.1 == k) <;> rw [h1, h2] at h
-  · cases h
-  · cases h
-  · simpa using h
-
 theorem kindRoot_exists (s : Store) (k : ObjKind) (o : ObjId) : s.rootExists (k.root o) = true := by
   cases k <;> rfl
 
@@ -928,7 +919,7 @@ theorem Stage.create (S : Stage b z v q current u w m n) (V : View b z v current
   · intro k hk
     rw [HeldLive.obj?_emit, HeldLive.obj?_emit, ReplayOwed.emit_walk, ReplayOwed.emit_walk]
     obtain ⟨ho, hw⟩ := S.fresh k hk
-    exact ⟨find_append (o, ({ kind, handles := 1 } : Obj)) k ho, find_append (o, walk) k hw⟩
+    exact ⟨find_append_congr [(o, ({ kind, handles := 1 } : Obj))] k ho, find_append_congr [(o, walk)] k hw⟩
 
 /-- A further handle of the same object, written at a place of the child's
 and at the place it stands for. -/
@@ -1051,3 +1042,14 @@ theorem Kernel.ReplayKeep.covers_under :
 
 theorem Kernel.ReplayKeep.bind_exists :
     type_of% @Kernel.bindArgs_exists_other := @Kernel.bindArgs_exists_other
+
+section
+namespace Kernel.ReplayKeep
+open ReplayEdits ReplayRows
+open StorePut (agrees_symm agrees_trans agreesPut apartAgrees)
+theorem find_append {α : Type} {l l' : List (ObjId × α)} (x : ObjId × α) (k : ObjId)
+    (h : (l'.find? (·.1 == k)).map (·.2) = (l.find? (·.1 == k)).map (·.2)) :
+    ((l' ++ [x]).find? (·.1 == k)).map (·.2) = ((l ++ [x]).find? (·.1 == k)).map (·.2) :=
+  find_append_congr [x] k h
+end Kernel.ReplayKeep
+end

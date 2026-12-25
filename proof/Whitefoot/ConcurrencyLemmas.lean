@@ -3142,4 +3142,43 @@ theorem pendingStep_host {P : Type} {m n : Machine P} {st : Strand P} {p : Pendi
       | (cases ok; simp; done)
       | (cases ok; split <;> simp)
 
+/-- The end of life the last end of a handle queues gives the state to the
+receiver that end was given. -/
+theorem endHandle_receiver {P : Type} {m n : Machine P} {s : StrandId} {qs : List Pending} {o : ObjId} {r : Option Place} (h : endHandle m s o r = .ok (n, qs)) :
+    ∀ i d, Pending.endOfLife i (some d) ∈ qs → r = some d := by
+  unfold endHandle at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · dsimp only at h
+      split at h
+      · simp only [Except.ok.injEq, Prod.mk.injEq] at h
+        obtain ⟨_, rfl⟩ := h
+        intro i d hq
+        have e := List.mem_singleton.mp hq
+        injection e with _ e
+        split at e
+        · exact e.symm
+        · cases e
+      · simp only [Except.ok.injEq, Prod.mk.injEq] at h
+        obtain ⟨_, rfl⟩ := h
+        intro i d hq
+        cases hq
+
+/-- A lookup by key past the same new entries. -/
+theorem find_append_congr {α β : Type} [BEq α] {l l' : List (α × β)} (e : List (α × β)) (i : α)
+    (h : (l.find? (·.1 == i)).map (·.2) = (l'.find? (·.1 == i)).map (·.2)) :
+    ((l ++ e).find? (·.1 == i)).map (·.2) = ((l' ++ e).find? (·.1 == i)).map (·.2) := by
+  rw [List.find?_append, List.find?_append]
+  cases hx : l.find? (·.1 == i) with
+  | none =>
+    cases hy : l'.find? (·.1 == i) with
+    | none => rfl
+    | some y => rw [hx, hy] at h; cases h
+  | some x =>
+    cases hy : l'.find? (·.1 == i) with
+    | none => rw [hx, hy] at h; cases h
+    | some y => rw [hx, hy] at h; exact h
+
 end Kernel

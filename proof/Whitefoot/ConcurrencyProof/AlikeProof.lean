@@ -57,21 +57,6 @@ theorem nodup_of_map {α β : Type} (f : α → β) : ∀ {l : List α}, (l.map 
     rw [List.map_cons, List.nodup_cons] at h
     exact List.nodup_cons.mpr ⟨fun hx => h.1 (List.mem_map_of_mem hx), nodup_of_map f h.2⟩
 
-/-- A lookup by key past the same new entries. -/
-theorem lookup_append {α β : Type} [BEq α] {l l' : List (α × β)} (e : List (α × β)) (i : α)
-    (h : (l.find? (·.1 == i)).map (·.2) = (l'.find? (·.1 == i)).map (·.2)) :
-    ((l ++ e).find? (·.1 == i)).map (·.2) = ((l' ++ e).find? (·.1 == i)).map (·.2) := by
-  rw [List.find?_append, List.find?_append]
-  cases hx : l.find? (·.1 == i) with
-  | none =>
-    cases hy : l'.find? (·.1 == i) with
-    | none => rfl
-    | some y => rw [hx, hy] at h; cases h
-  | some x =>
-    cases hy : l'.find? (·.1 == i) with
-    | none => rw [hx, hy] at h; cases h
-    | some y => rw [hx, hy] at h; exact h
-
 /-! ## Stores -/
 
 theorem mem_roots (nd : (s.roots.map (·.1)).Nodup) (x : Root × Held) :
@@ -272,8 +257,8 @@ theorem likeCongr (s : StrandId) :
   setObj {_ _} h {o _} _ v _ := { h with objects := fun i => by rw [Machine.obj?_setObj_map, Machine.obj?_setObj_map, h.objects] }
   newObj h o v w :=
     { h with
-      objects := fun i => lookup_append [(o, v)] i (h.objects i)
-      walks := fun i => lookup_append [(o, w)] i (h.walks i) }
+      objects := fun i => find_append_congr [(o, v)] i (h.objects i)
+      walks := fun i => find_append_congr [(o, w)] i (h.walks i) }
   setCounts {a b} h x c :=
     { h with
       counts := fun y => by
@@ -501,6 +486,9 @@ end Kernel
 These names moved to the declarations below when their repeats were merged
 (#1917). They are kept only so that work begun before the merge still builds.
 #1951 deletes this section. Use the new names in new proofs. -/
+
+theorem Kernel.AlikeProof.lookup_append :
+    type_of% @Kernel.find_append_congr := @Kernel.find_append_congr
 
 section
 namespace Kernel.AlikeProof
