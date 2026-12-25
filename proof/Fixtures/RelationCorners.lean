@@ -187,4 +187,30 @@ def quietActual : Contract := { params := ["y"], result := "out", requires := []
 #guard evalRel setting cFr (.unchanged (.index (deref "ops") (lit 0))) == some false
 #guard evalRel setting cFr (.unchanged (.index (deref "ops") (lit 1))) == some true
 
+-- MSR-3: a subscript inside the former is read at the version its own
+-- spelling selects. `cur^` is 1 at entry and 0 at the point, so
+-- `entry(sb^[cur^])` is the entry array's element 0, `entry(sb^[entry(cur^)])`
+-- its element 1, and `entry(sb^[res])` reads a result, which has no entry
+-- version, at the exit.
+def curPlace : Place := ⟨rootOf "curPlace", []⟩
+def curFr : RelFrame setting :=
+  { entry := { roots := (rootOf "curPlace", .owned (u 1)) :: cEntry.roots },
+    now := { roots := (rootOf "curPlace", .owned (u 0)) :: cPoint.roots },
+    history := [rootOf "sb", rootOf "cur"],
+    roots := [
+      entryOf "sb" (.ref (.arr u64)) (.ref shrunkPlace),
+      entryOf "cur" (.ref u64) (.ref curPlace),
+      entryOf "res" u64 (.owned (u 1))] }
+#guard evalInt setting curFr (.entry (.index (deref "sb") (deref "cur"))) == some 1
+#guard evalInt setting curFr (.entry (.index (deref "sb") (.entry (deref "cur")))) == some 50
+#guard evalInt setting curFr (.entry (.index (deref "sb") (n "res"))) == some 50
+
+/-! ## The order of a relation's reads [REL-4] -/
+
+-- From left to right, each read after the reads of its prefixes and then of
+-- its subscripts, so of `a[i[0]] < b` the reads of `a`, of `i` and of `i[0]`
+-- come before the read of `a[i[0]]`, and `b` is last.
+#guard (Rel.cmp .lt (.index (n "a") (.index (n "i") (lit 0))) (n "b")).reads.isEqv
+  [n "a", n "i", .index (n "i") (lit 0), .index (n "a") (.index (n "i") (lit 0)), n "b"] Term.beq
+
 end RelProbe
