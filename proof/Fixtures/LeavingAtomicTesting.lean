@@ -38,6 +38,7 @@ private def paramsOf (handles : List (String × String)) : RowParams :=
     measure := Fixture.measuring.measure
     outcome := Fixture.outcome
     step := Fixture.params.step
+    arm := Fixture.params.arm
     remaining := Fixture.params.remaining }
 
 private structure Trial where
