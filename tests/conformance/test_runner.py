@@ -655,7 +655,6 @@ class MergeEnumerationTests(unittest.TestCase):
     ANNOTATION_HEADER = "# annotation enumeration fixture"
     ANNOTATION = '{"rule":"PROG-2","covered_by":"fixture","reason":"fixture"}'
     IDS = ("xc0", "xc1", "xc2", "xc3")
-    SOURCE = (runner.CASES / "form7-neg-leading-zero.wf").read_bytes()
     RULES = runner.spec_rule_ids(runner.ROOT)
     VALID_EDITS = [("keep", None), *[("doc", c) for c in IDS],
                    *[("delete_source", c) for c in IDS], ("append", None)]
@@ -742,6 +741,8 @@ class MergeEnumerationTests(unittest.TestCase):
 
     def accepted(self, manifest, annotations, sources):
         """The merged state if the loader and the validator accept it, else None."""
+        # Read when called, not at import: renaming this case must not stop the module loading.
+        case_bytes = (runner.CASES / "form7-neg-leading-zero.wf").read_bytes()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             cases_dir = root / "cases"
@@ -751,7 +752,7 @@ class MergeEnumerationTests(unittest.TestCase):
             manifest_path.write_text(manifest)
             annotations_path.write_text(annotations)
             for source in sources:
-                (cases_dir / f"{source}.wf").write_bytes(self.SOURCE)
+                (cases_dir / f"{source}.wf").write_bytes(case_bytes)
             try:
                 with mock.patch.object(runner, "MANIFEST", manifest_path), \
                         mock.patch.object(runner, "ANNOTATIONS", annotations_path), \
