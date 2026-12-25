@@ -4400,7 +4400,7 @@ of them. Order and formation checks covered 929 points in 17 ms.
 
 The merged monitor, main's generic one with this item's read and premise
 checks, decides the counts below over the same cases (run 49634741363 on
-`196cf3b19`), and `fragmentMonitorTotals` records them. They group the
+`196cf3b19`), and `fragmentMonitorTotals` recorded them. They group the
 comparisons by the transfer that made each version.
 
 | Transfer | Contents compared |
@@ -4450,12 +4450,13 @@ main's commit 7d2b357c2, without item 510's changes (commit 70d0f9334, run
 is the revision's; which of its sentences removes that fact was not
 measured.
 
-`Runs.lean` records the monitor's totals over the fragment's cases (cases,
-arrivals, repeats, contents and facts by kind) as `fragmentMonitorTotals`,
-read off the monitor before it was made generic (run 49612885503, then run
-49614389568 passing with them), and requires them after it (run
-49614395299); it also requires that the arrivals the monitor decides equal
-the arrivals the machine reports in the same run. It then runs the monitor
+`Runs.lean` requires the monitor's numbers for each of the fragment's cases
+(arrivals, repeats, contents and facts by kind) to be those
+`proof/monitor-totals.txt` records. The first record, summed over the cases,
+was read off the monitor before it was made generic (run 49612885503, then
+run 49614389568 passing with it) and was required after it (run
+49614395299). `Runs.lean` also requires that the arrivals the monitor decides
+equal the arrivals the machine reports in the same run. It then runs the monitor
 over the first case's two schedules and over wrong codes of its states, and
 compares it with the independent walk of `FirstCaseStates.lean`.
 The `missingBinder` control removes only the `index` entry in `Arrive.owns`
