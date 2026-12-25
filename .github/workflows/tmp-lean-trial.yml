@@ -1,0 +1,212 @@
+# Temporary: verifies the 14900K trial's steps on hosted runners.
+name: tmp-lean-trial
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+env:
+  A: 92f5fe68249f26b3916a6864dd95adfb84309856
+  B: fde560586c26f41aeb0bff2ab6711440aa3da4d2
+jobs:
+  refusals:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Check accepted and refused lists
+        run: |
+          bash .github/lean-trial.sh check "$A $B"
+          refused() {
+            local out
+            if out=$(bash .github/lean-trial.sh check "$2" 2>&1); then echo "accepted: $1"; exit 1; fi
+            echo "$1: $out"
+            [[ $out == *"$3"* ]]
+          }
+          refused "a commit not on main" "$B $GITHUB_SHA" "not in the history"
+          refused "newest first" "$B $A" "does not descend"
+          refused "a short id" "${A:0:9} $B" "not a full commit id"
+          refused "a repeat" "$A $A" "listed twice"
+          refused "one commit" "$A" "give 2 to 7"
+          refused "eight commits" "$A $B $A $B $A $B $A $B" "give 2 to 7"
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: bash -n .github/runner-14900k/guest-runner.sh
+      - name: The probe passes, then fails for each broken promise
+        run: |
+          export PROBE_GATEWAY=192.0.2.1
+          event=$RUNNER_TEMP/event.json
+          echo '{"inputs":{}}' > "$event"
+          run() { GITHUB_EVENT_PATH=$event bash .github/lean-trial.sh probe > out.log 2>&1; s=$?; cat out.log; }
+          clear_marks() { rm -f "$HOME/.whitefoot-lean-trial-marker"; sudo rm -f /var/lib/whitefoot-lean-trial-marker; }
+          fail() { echo "TEST FAILED: $*"; exit 1; }
+          set +e
+          run; [ $s -eq 0 ] || fail "a clean machine was refused"
+          run; [ $s -ne 0 ] && grep -q "earlier job's file" out.log || fail "a left file passed"
+          clear_marks
+          echo '{"inputs":{"probe_addresses":"1.1.1.1, 127.0.0.1"}}' > "$event"
+          run
+          [ $s -ne 0 ] && grep -q "local address 1 answers" out.log && grep -q "local address 2 answers" out.log \
+            || fail "a reachable or refusing address passed"
+          if grep -v '^::add-mask::' out.log | grep -E '1\.1\.1\.1|127\.0\.0\.1|192\.0\.2\.1'; then fail "an address is printed"; fi
+          clear_marks
+          PROBE_WAIT_MINUTES=61 run; [ $s -ne 0 ] || fail "a wait of 61 minutes passed"
+          echo "all probe cases behaved"
+  dispatcher:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: A broken time limit fails the test
+        shell: pwsh
+        run: |
+          $env:BREAK_LIMIT = '1'
+          pwsh -NoProfile -File .github/tmp-dispatch-test.ps1
+          if ($LASTEXITCODE -eq 0) { Write-Host 'TEST FAILED: the broken limit passed'; exit 1 }
+          Write-Host "the broken limit failed the test, exit $LASTEXITCODE"
+          exit 0
+      - name: The dispatcher against stand-ins
+        shell: pwsh
+        run: pwsh -NoProfile -File .github/tmp-dispatch-test.ps1
+  trial-read:
+    runs-on: ubuntu-24.04
+    cache-mode: read
+    timeout-minutes: 180
+    env:
+      COMMITS: 92f5fe68249f26b3916a6864dd95adfb84309856 fde560586c26f41aeb0bff2ab6711440aa3da4d2
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Keep the trial's script aside
+        run: cp .github/lean-trial.sh "$RUNNER_TEMP/lean-trial.sh"
+
+      # elan installs the release `proof/lean-toolchain` pins.
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+
+      - name: Find main's newest formal build
+        id: formal
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          key=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=proof-lake-v2-Linux-&ref=refs/heads/main&sort=created_at&direction=desc&per_page=1" --jq '.actions_caches[0].key // empty')
+          [ -n "$key" ] || { echo "main has no formal build to download" >&2; exit 1; }
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          echo "DOWNLOAD_BEGAN=$(date +%s.%N)" >> "$GITHUB_ENV"
+
+      - name: Download it
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.formal.outputs.key }}
+          fail-on-cache-miss: true
+
+      - name: Time the download, then discard it
+        run: |
+          ended=$(date +%s.%N)
+          echo "lean-trial: download $(echo "$ended $DOWNLOAD_BEGAN" | awk '{ printf "%.1f", $1 - $2 }') s, $(du -sb proof/.lake | cut -f1) bytes unpacked" | tee -a "$GITHUB_STEP_SUMMARY"
+          rm -rf proof/.lake
+
+      - name: Check the commits in turn
+        run: bash "$RUNNER_TEMP/lean-trial.sh" run "$COMMITS" "$RUNNER_TEMP/trial"
+
+      - name: Pack the last build
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          began=$(date +%s.%N)
+          tar -C proof -cf - .lake | zstd -q -T0 -o "$RUNNER_TEMP/lake.tar.zst"
+          ended=$(date +%s.%N)
+          echo "lean-trial: pack $(echo "$ended $began" | awk '{ printf "%.1f", $1 - $2 }') s, $(stat -c %s "$RUNNER_TEMP/lake.tar.zst") bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "UPLOAD_BEGAN=$(date +%s.%N)" >> "$GITHUB_ENV"
+
+      - name: Upload it
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: lean-trial-build-tmp
+          path: ${{ runner.temp }}/lake.tar.zst
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Time the upload
+        if: ${{ !cancelled() }}
+        run: |
+          ended=$(date +%s.%N)
+          echo "lean-trial: upload $(echo "$ended $UPLOAD_BEGAN" | awk '{ printf "%.1f", $1 - $2 }') s" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Try to save a file
+        if: ${{ !cancelled() }}
+        run: echo probe > lean-trial-probe
+      - uses: actions/cache/save@v6
+        if: ${{ !cancelled() }}
+        with:
+          path: lean-trial-probe
+          key: lean-trial-tmp-read-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Look the file up
+        id: saved
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@v6
+        with:
+          path: lean-trial-probe
+          key: lean-trial-tmp-read-${{ github.run_id }}-${{ github.run_attempt }}
+          lookup-only: true
+      - name: Require the expected result
+        if: ${{ !cancelled() }}
+        env:
+          SAVED: ${{ steps.saved.outputs.cache-hit }}
+        run: |
+          echo "cache-mode read: saved=$SAVED"
+          [ "$SAVED" != true ]
+  trial-write:
+    runs-on: ubuntu-24.04
+    cache-mode: write
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Try to save a file
+        if: ${{ !cancelled() }}
+        run: echo probe > lean-trial-probe
+      - uses: actions/cache/save@v6
+        if: ${{ !cancelled() }}
+        with:
+          path: lean-trial-probe
+          key: lean-trial-tmp-write-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Look the file up
+        id: saved
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@v6
+        with:
+          path: lean-trial-probe
+          key: lean-trial-tmp-write-${{ github.run_id }}-${{ github.run_attempt }}
+          lookup-only: true
+      - name: Require the expected result
+        if: ${{ !cancelled() }}
+        env:
+          SAVED: ${{ steps.saved.outputs.cache-hit }}
+        run: |
+          echo "cache-mode write: saved=$SAVED"
+          [ "$SAVED" = true ]

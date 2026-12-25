@@ -156,7 +156,7 @@ jobs:
           echo "lean-trial: upload $(echo "$ended $UPLOAD_BEGAN" | awk '{ printf "%.1f", $1 - $2 }') s" | tee -a "$GITHUB_STEP_SUMMARY"
 
   probe:
-    name: Probe the 14900K's virtual machine
+    name: Probe the trial's virtual machine
     if: ${{ github.ref == 'refs/heads/main' && inputs.machines == 'probe' }}
     runs-on:
       group: lean-14900k
