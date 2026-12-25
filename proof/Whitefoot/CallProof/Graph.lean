@@ -173,6 +173,7 @@ theorem accepted_body (h : Accepted prog states) {fn : String} {f : Fn T K} {b :
         rw [other]
         rfl
 
+omit [DecidableEq T] [TypeSys T] in
 /-- The normal exit of an accepted body is not reachable. -/
 theorem exit_unreachable {b : BodyView T} (h : fn11Check b = none) : b.normalExit ∉ reachableVertices b := by
   intro mem

@@ -343,12 +343,12 @@ macro "guard_auto" : tactic =>
   `(tactic| (refine fun _ => (?_ : TestEnds _ _)
              first
               | exact TestEnds.result _
-              | refine rowTest_ends ?_
-             (repeat' row_step) <;> first
-              | exact True.intro
-              | (unfold L6Stuck; decide)
-              | exact literalValue_error ‹_›
-              | exact operation_error ‹_›))
+              | (refine rowTest_ends ?_
+                 (repeat' row_step) <;> first
+                  | exact True.intro
+                  | (unfold L6Stuck; decide)
+                  | exact literalValue_error ‹_›
+                  | exact operation_error ‹_›)))
 
 /-- What a row's steps leave: an end's control, or why a step is not defined. -/
 macro "row_close" : tactic =>

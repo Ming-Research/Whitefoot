@@ -49,6 +49,79 @@ theorem fn_name {prog : Prog T K} {fn : String} {f : Fn T K} (h : prog.fn? fn = 
   exact beq_iff_eq.mp h
 
 section
+variable {prog : Prog T K} {r : Realization T P}
+
+/-- Where a control at a point of `fn` goes: on in `fn`, to entries of `fn`'s
+members, to a callee that waits only where `fn` does, or, by a self-tail
+transfer, to a point of `fn`; and it waits for the host only where `fn`
+waits. -/
+structure Goes (prog : Prog T K) (r : Realization T P) (fn : String) (ctl : Control P) : Prop where
+  on : ∀ n ∈ ctl.continuations, At prog r n fn
+  member : ∀ n ∈ ctl.memberEntries, At prog r n fn
+  call : ∀ e args dests resume, ctl = .call e args dests resume →
+    ∃ gn, At prog r e gn ∧ (FnWaits prog gn → FnWaits prog fn)
+  start : ∀ e args dest next walk, ctl = .start e args dest next walk → ∃ gn, At prog r e gn
+  tail : ∀ e args rel, ctl = .tail e args rel → At prog r e fn
+  host : ∀ g args dest writes next, ctl = .host g args true dest writes next → FnWaits prog fn
+
+/-- A control no node kind owns, or a return, enters no activation and waits
+for no host. -/
+theorem Goes.quiet {fn : String} {ctl : Control P} (on : ∀ n ∈ ctl.continuations, At prog r n fn)
+    (member : ∀ n ∈ ctl.memberEntries, At prog r n fn) (kind : ownedByNoKind ctl ∨ ∃ vs, ctl = .ret vs) :
+    Goes prog r fn ctl := by
+  refine ⟨on, member, ?_, ?_, ?_, ?_⟩
+  all_goals
+    intros
+    subst_vars
+    rcases kind with kind | ⟨_, kind⟩
+    · exact False.elim kind
+    · cases kind
+
+/-- Frames each at a point of `fn` over a frame of `fn`. -/
+theorem below_members {fn : String} {gs rest : List (Frame P)} (at_ : ∀ g ∈ gs, At prog r g.point fn)
+    (h : Below prog r fn rest) : Below prog r fn (gs ++ rest) := by
+  induction gs with
+  | nil => exact h
+  | cons g gs ih =>
+    exact ⟨fn, at_ g List.mem_cons_self, id, ih fun x hx => at_ x (List.mem_cons_of_mem _ hx)⟩
+
+/-- A strand that runs rows, over frames of `fn`. -/
+theorem below_run {fn : String} {gs : List (Frame P)} (h : Below prog r fn gs) : Chained prog r .run gs := by
+  cases gs with
+  | nil => trivial
+  | cons g gs =>
+    obtain ⟨gn, at_, _, rest⟩ := h
+    exact ⟨gn, at_, fun _ e => (by cases e), fun e => (by cases e), rest⟩
+
+/-- Each frame of a chain is at a point of a function; where the first
+waits, so does each. -/
+theorem below_all {fn : String} {gs : List (Frame P)} (h : Below prog r fn gs) :
+    ∀ g ∈ gs, ∃ gn, At prog r g.point gn ∧ (FnWaits prog fn → FnWaits prog gn) := by
+  induction gs generalizing fn with
+  | nil => exact fun _ hg => by cases hg
+  | cons f gs ih =>
+    obtain ⟨gn, at_, waits, rest⟩ := h
+    intro g hg
+    rcases List.mem_cons.mp hg with rfl | hg
+    · exact ⟨gn, at_, waits⟩
+    · obtain ⟨hn, at', waits'⟩ := ih rest g hg
+      exact ⟨hn, at', fun w => waits' (waits w)⟩
+
+theorem chained_all {md : Mode P} {gs : List (Frame P)} (h : Chained prog r md gs) :
+    ∀ g ∈ gs, ∃ gn, At prog r g.point gn ∧ (hosting md = true → FnWaits prog gn) := by
+  cases gs with
+  | nil => exact fun _ hg => by cases hg
+  | cons f gs =>
+    obtain ⟨fn, at_, _, waits, rest⟩ := h
+    intro g hg
+    rcases List.mem_cons.mp hg with rfl | hg
+    · exact ⟨fn, at_, waits⟩
+    · obtain ⟨gn, at', waits'⟩ := below_all rest g hg
+      exact ⟨gn, at', fun w => waits' (waits w)⟩
+
+end
+
+section
 variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
   {env : Env}
 
@@ -85,32 +158,6 @@ theorem Laid.entry (h : Laid prog c r env) {fn : String} {f : Fn T K} {e : P} (h
   cases body : f.body with
   | some b => exact .node hf body (h.structural.2.1 fn f b e hf body he) (entry_reachable b)
   | none => exact .supplied hf body host ((h.supplied.2 fn f hf body host).1 e he)
-
-/-- Where a control at a point of `fn` goes: on in `fn`, to entries of `fn`'s
-members, to a callee that waits only where `fn` does, or, by a self-tail
-transfer, to a point of `fn`; and it waits for the host only where `fn`
-waits. -/
-structure Goes (prog : Prog T K) (r : Realization T P) (fn : String) (ctl : Control P) : Prop where
-  on : ∀ n ∈ ctl.continuations, At prog r n fn
-  member : ∀ n ∈ ctl.memberEntries, At prog r n fn
-  call : ∀ e args dests resume, ctl = .call e args dests resume →
-    ∃ gn, At prog r e gn ∧ (FnWaits prog gn → FnWaits prog fn)
-  start : ∀ e args dest next walk, ctl = .start e args dest next walk → ∃ gn, At prog r e gn
-  tail : ∀ e args rel, ctl = .tail e args rel → At prog r e fn
-  host : ∀ g args dest writes next, ctl = .host g args true dest writes next → FnWaits prog fn
-
-/-- A control no node kind owns, or a return, enters no activation and waits
-for no host. -/
-theorem Goes.quiet {fn : String} {ctl : Control P} (on : ∀ n ∈ ctl.continuations, At prog r n fn)
-    (member : ∀ n ∈ ctl.memberEntries, At prog r n fn) (kind : ownedByNoKind ctl ∨ ∃ vs, ctl = .ret vs) :
-    Goes prog r fn ctl := by
-  refine ⟨on, member, ?_, ?_, ?_, ?_⟩
-  all_goals
-    intros
-    subst_vars
-    rcases kind with kind | ⟨_, kind⟩
-    · exact False.elim kind
-    · cases kind
 
 theorem Laid.goes (h : Laid prog c r env) {f : Frame P} {fn : String} {ctl : Control P} (at_ : At prog r f.point fn)
     (ends : Ends c f ctl) : Goes prog r fn ctl := by
@@ -177,22 +224,6 @@ theorem Laid.goes (h : Laid prog c r env) {f : Frame P} {fn : String} {ctl : Con
     rcases ((h.supplied.2 fn fd hf hb host).2 f.point f.act hs).exec ran with ⟨kind, none_, on⟩ | ⟨vs, rfl, _⟩
     · exact .quiet (fun n hn => .supplied hf hb host (on n hn)) (fun n hn => by rw [none_] at hn; cases hn) (.inl kind)
     · exact .quiet (fun _ hn => by cases hn) (fun _ hn => by cases hn) (.inr ⟨_, rfl⟩)
-
-/-- Frames each at a point of `fn` over a frame of `fn`. -/
-theorem below_members {fn : String} {gs rest : List (Frame P)} (at_ : ∀ g ∈ gs, At prog r g.point fn)
-    (h : Below prog r fn rest) : Below prog r fn (gs ++ rest) := by
-  induction gs with
-  | nil => exact h
-  | cons g gs ih =>
-    exact ⟨fn, at_ g List.mem_cons_self, id, ih fun x hx => at_ x (List.mem_cons_of_mem _ hx)⟩
-
-/-- A strand that runs rows, over frames of `fn`. -/
-theorem below_run {fn : String} {gs : List (Frame P)} (h : Below prog r fn gs) : Chained prog r .run gs := by
-  cases gs with
-  | nil => trivial
-  | cons g gs =>
-    obtain ⟨gn, at_, _, rest⟩ := h
-    exact ⟨gn, at_, fun _ e => (by cases e), fun e => (by cases e), rest⟩
 
 theorem Laid.move (h : Laid prog c r env) {fs gs : List (Frame P)} {md md' : Mode P} (move : Move c fs md gs md')
     (old : Chained prog r md fs) : Chained prog r md' gs := by
@@ -261,32 +292,6 @@ theorem Laid.chained (h : Laid prog c r env) {m : Machine P} (reach : Reaches c 
     · exact old y same
     · exact h.move move (old x hx)
     · exact h.born born (old x hx)
-
-/-- Each frame of a chain is at a point of a function; where the first
-waits, so does each. -/
-theorem below_all {fn : String} {gs : List (Frame P)} (h : Below prog r fn gs) :
-    ∀ g ∈ gs, ∃ gn, At prog r g.point gn ∧ (FnWaits prog fn → FnWaits prog gn) := by
-  induction gs generalizing fn with
-  | nil => exact fun _ hg => by cases hg
-  | cons f gs ih =>
-    obtain ⟨gn, at_, waits, rest⟩ := h
-    intro g hg
-    rcases List.mem_cons.mp hg with rfl | hg
-    · exact ⟨gn, at_, waits⟩
-    · obtain ⟨hn, at', waits'⟩ := ih rest g hg
-      exact ⟨hn, at', fun w => waits' (waits w)⟩
-
-theorem chained_all {md : Mode P} {gs : List (Frame P)} (h : Chained prog r md gs) :
-    ∀ g ∈ gs, ∃ gn, At prog r g.point gn ∧ (hosting md = true → FnWaits prog gn) := by
-  cases gs with
-  | nil => exact fun _ hg => by cases hg
-  | cons f gs =>
-    obtain ⟨fn, at_, _, waits, rest⟩ := h
-    intro g hg
-    rcases List.mem_cons.mp hg with rfl | hg
-    · exact ⟨fn, at_, waits⟩
-    · obtain ⟨gn, at', waits'⟩ := below_all rest g hg
-      exact ⟨gn, at', fun w => waits' (waits w)⟩
 
 /-- A point at a node belongs to the node's function alone, and the entry of
 its body reaches the node. -/
