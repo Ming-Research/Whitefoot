@@ -12,6 +12,11 @@ machine before and the machine after the one with either as the machine the
 other is taken from (`Beside`). So it serves both exchanges: two steps of one
 machine, and a step after another.
 
+`Beside` asks less than independence: the two steps may both count the handles
+of one object, as those of drained steps do (`DrainedExchange.lean`), and the
+one compared may end the execution. What it reads of the objects is then given
+apart (`reads`).
+
 Each part of the machine is compared by the step that is not taken from it.
 A place none of its writes overlaps keeps what it shows (`untouched`); a
 binding its events do not name keeps its value and its scope (`unbound`); and
@@ -130,7 +135,7 @@ theorem after_grows {o : ObjId} {e : Event} (no : e.kind.objectUse ≠ some (o, 
 theorem fold_grows {o : ObjId} : ∀ {es : List Event}, (∀ e ∈ es, e.kind.objectUse ≠ some (o, false)) →
     ∀ ob : Obj, ob.handles ≤ (es.foldl (Obj.after o) ob).handles
   | [], _, _ => Nat.le_refl _
-  | e :: es, h, ob =>
+  | e :: _, h, ob =>
     Nat.le_trans (after_grows (h e List.mem_cons_self) ob)
       (fold_grows (fun e' he => h e' (List.mem_cons_of_mem _ he)) _)
 
@@ -185,6 +190,48 @@ theorem recordKept (reach : Reaches c env (Machine.start c) m) (step : stepAt c 
     rw [((frameFromEvents C P c env m n src reach step).1 o ob hm).1]
     exact congrArg some
       (fold_keeps (fun x => (x.kind, x.live, x.handles)) (fun e he ob => after_record (no e he) ob) ob)
+
+theorem after_life {o : ObjId} {e : Event} (no : ∀ b, e.kind ≠ .endOfLife o b) (ob : Obj) :
+    ((Obj.after o ob e).kind, (Obj.after o ob e).live) = (ob.kind, ob.live) := by
+  have kind : (Obj.after o ob e).kind = ob.kind := by
+    unfold Obj.after
+    split
+    · split <;> rfl
+    · split <;> rfl
+    · split <;> rfl
+    · split <;> rfl
+    · split <;> rfl
+    · rfl
+  have live : (Obj.after o ob e).live = ob.live := by
+    unfold Obj.after
+    split
+    · split <;> rfl
+    · split <;> rfl
+    · split <;> rfl
+    · rename_i x b k
+      split
+      · rename_i eq
+        exact absurd (by rw [k, eq]) (no b)
+      · rfl
+    · split <;> rfl
+    · rfl
+  rw [kind, live]
+
+/-- A step that neither begins nor ends an object's life keeps its kind, its
+life and its release walk. -/
+theorem lifeKept (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n) {o : ObjId}
+    (no : ∀ e ∈ stepEvents m n, e.kind ≠ .create o ∧ ∀ b, e.kind ≠ .endOfLife o b) :
+    (n.obj? o).map (fun x => (x.kind, x.live)) = (m.obj? o).map (fun x => (x.kind, x.live)) ∧
+      n.walk? o = m.walk? o := by
+  have born : ¬ ∃ e ∈ stepEvents m n, e.kind = .create o := fun ⟨e, he, k⟩ => (no e he).1 k
+  have made := ObjectBirths.created (o := o) (inv_reaches reach (inv_start c)).record step
+  refine ⟨?_, Classical.byContradiction fun d => born (made (.inr d))⟩
+  cases hm : m.obj? o with
+  | none => rw [Classical.byContradiction fun h => born (made (.inl ⟨hm, h⟩))]
+  | some ob =>
+    rw [((frameFromEvents C P c env m n src reach step).1 o ob hm).1]
+    exact congrArg some
+      (fold_keeps (fun x => (x.kind, x.live)) (fun e he ob => after_life (no e he).2 ob) ob)
 
 /-- An access a step makes at a word that holds nothing where it starts is the
 write of the whole word that creates it, by the step's own strand, or a
@@ -391,18 +438,65 @@ theorem terminates_mono {i k : Nat} (le : i ≤ k) (h : terminatesBy env k = fal
 /-! ## Two steps that do not depend on each other -/
 
 /-- Step `b` of a reached machine `p` leaves `p'`, and step `a` is taken from
-one of the two machines, `u`, `n` being the other. The two steps do not depend
-on each other. -/
+one of the two machines, `u`, `n` being the other. The two concern different
+strands; no two of their accesses overlap with a write or a consumption;
+neither creates an object the other uses; `b` spares `a`
+(`StepLabel.Spares`), and `a` neither joins the strand `b` concerns nor names
+a binding of an activation `b` compares; and where one claims a word, the
+other accesses no part of it. -/
 structure Beside (c : C) (env : Env) (a b : StepSource) (p p' u u' n : Machine P) : Prop where
   reach : Reaches c env (Machine.start c) p
   other : stepAt c env p b = some p'
   sides : (u = p ∧ n = p') ∨ (u = p' ∧ n = p)
   step : stepAt c env u a = some u'
-  ind : (stepLabelOf u u' a).Independent (stepLabelOf p p' b)
+  live : a ≠ .terminate
+  ne : a.concerns ≠ b.concerns
+  apart : ∀ e ∈ stepEvents u u', ∀ e' ∈ stepEvents p p', ∀ (x y : Access),
+    e.kind = .access x → e'.kind = .access y → x.overlaps y = true → x.writes = false ∧ y.writes = false
+  births : ∀ e ∈ stepEvents u u', ∀ e' ∈ stepEvents p p', ∀ (o : ObjId) (v v' : Bool),
+    e.kind.objectUse = some (o, v) → e'.kind.objectUse = some (o, v') → e.kind ≠ .create o ∧ e'.kind ≠ .create o
+  spares : (stepLabelOf p p' b).Spares (stepLabelOf u u' a)
+  joinsNot : ∀ e ∈ stepEvents u u', e.kind ≠ .join b.concerns
+  names : ∀ e ∈ stepEvents u u', ∀ act ∈ p.stepActs p' b.concerns, ∀ name, ¬ e.names (.binding act name)
+  words : ∀ e ∈ stepEvents u u', ∀ e' ∈ stepEvents p p', ∀ (x y : Access) (w : ObjId),
+    e.kind = .access x → e'.kind = .access y → x.place.root = .word w → y.place.root = .word w →
+      x.claim = false ∧ y.claim = false
+
+/-- An event that only adds a handle to an object creates none. -/
+theorem added_not_created {k : EvKind} {o : ObjId} (use : k.objectUse = some (o, true)) : k ≠ .create o := by
+  rintro rfl
+  cases use
 
 namespace Beside
 
 variable {a b : StepSource} {p p' u u' : Machine P}
+
+/-- Two steps that do not depend on each other. -/
+theorem of_independent (reach : Reaches c env (Machine.start c) p) (other : stepAt c env p b = some p')
+    (sides : (u = p ∧ n = p') ∨ (u = p' ∧ n = p)) (step : stepAt c env u a = some u')
+    (ind : (stepLabelOf u u' a).Independent (stepLabelOf p p' b)) : Beside c env a b p p' u u' n where
+  reach := reach
+  other := other
+  sides := sides
+  step := step
+  live := by
+    rintro rfl
+    obtain ⟨e, he, q⟩ : ∃ e ∈ stepEvents u u', e.ending = true := by
+      refine endingEvent ?_ step (going step) (stops step)
+      rcases sides with ⟨rfl, _⟩ | ⟨rfl, _⟩
+      · exact reach
+      · exact reach.tail other
+    rw [(ind.2.2.2.2.1.2 e he).2.2.1] at q
+    cases q
+  ne := ind.1
+  apart := ind.2.1
+  births := fun e he e' he' o v v' k k' => by
+    obtain ⟨rfl, rfl⟩ := ind.2.2.1 e he e' he' o v v' k k'
+    exact ⟨added_not_created k, added_not_created k'⟩
+  spares := ind.2.2.2.1
+  joinsNot := fun e he => (ind.2.2.2.2.1.2 e he).2.1
+  names := fun e he => (ind.2.2.2.2.1.2 e he).2.2.2.2.1
+  words := ind.2.2.2.2.2
 
 theorem reachU (h : Beside c env a b p p' u u' n) : Reaches c env (Machine.start c) u := by
   rcases h.sides with ⟨rfl, _⟩ | ⟨rfl, _⟩
@@ -421,26 +515,21 @@ theorem first (h : Beside c env a b p p' u u' n) {α : Sort _} (f : Machine P �
   · rfl
   · exact same
 
-/-- The execution goes on after either step. -/
-theorem still (h : Beside c env a b p p' u u' n) : p'.ended = none ∧ u'.ended = none := by
-  constructor
-  · refine Classical.byContradiction fun d => ?_
-    obtain ⟨e, he, q⟩ := endingEvent h.reach h.other (going h.other) d
-    rw [(h.ind.2.2.2.1.2 e he).2.2.1] at q
-    cases q
-  · refine Classical.byContradiction fun d => ?_
-    obtain ⟨e, he, q⟩ := endingEvent h.reachU h.step (going h.step) d
-    rw [(h.ind.2.2.2.2.1.2 e he).2.2.1] at q
-    cases q
+/-- The execution goes on after the other step. -/
+theorem still (h : Beside c env a b p p' u u' n) : p'.ended = none := by
+  refine Classical.byContradiction fun d => ?_
+  obtain ⟨e, he, q⟩ := endingEvent h.reach h.other (going h.other) d
+  rw [(h.spares.2 e he).2.2.1] at q
+  cases q
 
 theorem lives (h : Beside c env a b p p' u u' n) : a ≠ .terminate ∧ b ≠ .terminate :=
-  ⟨by rintro rfl; exact stops h.step h.still.2, by rintro rfl; exact stops h.other h.still.1⟩
+  ⟨h.live, by rintro rfl; exact stops h.other h.still⟩
 
 /-- The strand `a` concerns has one record. -/
 theorem strand (h : Beside c env a b p p' u u' n) : p'.strand? a.concerns = p.strand? a.concerns :=
   Classical.byContradiction fun d =>
-    have ⟨_, e, he, k⟩ := (frameRecords C P c env p p' b h.reach h.other).1 _ h.ind.1 d
-    (h.ind.2.2.2.1.2 e he).1 k
+    have ⟨_, e, he, k⟩ := (frameRecords C P c env p p' b h.reach h.other).1 _ h.ne d
+    (h.spares.2 e he).1 k
 
 theorem record (h : Beside c env a b p p' u u' n) :
     ∃ x y, p.strand? a.concerns = some x ∧ u.strand? a.concerns = some x ∧ p.strand? b.concerns = some y := by
@@ -461,7 +550,7 @@ theorem counts (h : Beside c env a b p p' u u' n) :
     p'.counts (p.originOf a.concerns) = p.counts (p.originOf a.concerns) := by
   obtain ⟨x, y, hx, _, hy⟩ := h.record
   exact (frameRecords C P c env p p' b h.reach h.other).2.2.1 _
-    fun one => h.ind.1 (runningApart h.reach hx hy one)
+    fun one => h.ne (runningApart h.reach hx hy one)
 
 /-- Neither strand joins the other. -/
 theorem joinsApart (h : Beside c env a b p p' u u' n) {x y : Strand P} (hx : u.strand? a.concerns = some x)
@@ -473,7 +562,7 @@ theorem joinsApart (h : Beside c env a b p p' u u' n) {x y : Strand P} (hx : u.s
     | joining ids cells next =>
       rw [hm] at hi
       obtain ⟨e, he, k⟩ := joinEvents h.reachU h.step h.lives.1 hx hm hi
-      exact (h.ind.2.2.2.2.1.2 e he).2.1 (k.trans (congrArg EvKind.join eq))
+      exact (h.joinsNot e he) (k.trans (congrArg EvKind.join eq))
     | _ =>
       rw [hm] at hi
       cases hi
@@ -482,7 +571,7 @@ theorem joinsApart (h : Beside c env a b p p' u u' n) {x y : Strand P} (hx : u.s
     | joining ids cells next =>
       rw [hm] at hi
       obtain ⟨e, he, k⟩ := joinEvents h.reach h.other h.lives.2 hy hm hi
-      exact (h.ind.2.2.2.1.2 e he).2.1 (k.trans (congrArg EvKind.join eq))
+      exact (h.spares.2 e he).2.1 (k.trans (congrArg EvKind.join eq))
     | _ =>
       rw [hm] at hi
       cases hi
@@ -498,7 +587,7 @@ theorem acts (h : Beside c env a b p p' u u' n) (ha : act ∈ u.stepActs u' a.co
   unfold Compares at cx
   rw [origin, counts] at cx
   obtain ⟨js, jt⟩ := h.joinsApart hu hy
-  exact actsApart h.reach hx hy h.ind.1 js jt cx (compares h.other hy hb)
+  exact actsApart h.reach hx hy h.ne js jt cx (compares h.other hy hb)
 
 /-- A strand `a`'s strand joins is as it was. -/
 theorem joins (h : Beside c env a b p p' u u' n) {x : Strand P} (hx : p.strand? a.concerns = some x)
@@ -524,10 +613,10 @@ theorem place (h : Beside c env a b p p' u u' n) {e : Event} (he : e ∈ stepEve
         unfold Place.overlaps at ov ⊢
         rw [Bool.or_comm]
         exact ov
-      have := (h.ind.2.1 e he e' he' x x' k k' back).2
+      have := (h.apart e he e' he' x x' k k' back).2
       rw [w] at this
       cases this
-  · refine (h.ind.2.2.2.2.1.2 e he).2.2.2.2.1 act mem name ?_
+  · refine h.names e he act mem name ?_
     unfold Event.names
     rw [k]
     exact root
@@ -536,7 +625,7 @@ theorem place (h : Beside c env a b p p' u u' n) {e : Event} (he : e ∈ stepEve
 theorem claims (h : Beside c env a b p p' u u' n) {e : Event} (he : e ∈ stepEvents u u') {x : Access} {w : ObjId}
     (k : e.kind = .access x) (root : x.place.root = .word w) :
     (p'.obj? w).map (·.claims) = (p.obj? w).map (·.claims) := by
-  refine claimsKept h.reach h.other (fun e' he' x' k' root' => (h.ind.2.2.2.2.2 e he e' he' x x' w k k' root root').2)
+  refine claimsKept h.reach h.other (fun e' he' x' k' root' => (h.words e he e' he' x x' w k k' root root').2)
     fun absent => Classical.byContradiction fun here => ?_
   obtain ⟨_, _, hx, _, hy⟩ := h.record
   have inv := inv_reaches h.reach (inv_start c)
@@ -548,12 +637,11 @@ theorem claims (h : Beside c env a b p p' u u' n) {e : Event} (he : e ∈ stepEv
     rcases ObjectPlaces.stepCases (facts.2 w (.word w) (Or.inr rfl)) h.other with own | quiet
     · exact (ObjectPlaces.stepLaw c (facts.2 w (.word w) (Or.inr rfl)) own).born none₀ some₁
     · exact absurd (quiet.live.trans none₀) some₁
-  have far : w.1 ≠ u.originOf a.concerns := fun eq => h.ind.1 (runningApart h.reach hx hy
+  have far : w.1 ≠ u.originOf a.concerns := fun eq => h.ne (runningApart h.reach hx hy
     ((eq.trans (h.first (fun m => m.originOf a.concerns) h.origin)).symm.trans mine))
   obtain ⟨eb, hb, made⟩ := ObjectBirths.created inv.record h.other (.inl ⟨absent, here⟩)
-  have unused : ∀ e ∈ stepEvents u u', ∀ v, e.kind.objectUse ≠ some (w, v) := fun e he v q => by
-    have := (h.ind.2.2.1 e he eb hb w v false q (by rw [made]; rfl)).2
-    cases this
+  have unused : ∀ e ∈ stepEvents u u', ∀ v, e.kind.objectUse ≠ some (w, v) := fun e he v q =>
+    (h.births e he eb hb w v false q (by rw [made]; rfl)).2 made
   have alive : ObjectPlaces.life p' w = some true := by
     have life := (OtherStep.Inv.step (OtherStep.Inv.path h.reach (.start c)) h.other).life w
     rw [absent] at life
@@ -593,7 +681,7 @@ theorem claims (h : Beside c env a b p p' u u' n) {e : Event} (he : e ∈ stepEv
             show (x.place.covers x'.place || x'.place.covers x.place) = true
             rw [Bool.or_eq_true]
             exact .inr (ov_covers_iff.mpr ⟨root.trans root'.symm, by rw [path]; exact List.nil_prefix⟩)
-          have := (h.ind.2.1 e he e' he' x x' k k' over).2
+          have := (h.apart e he e' he' x x' k k' over).2
           rw [writes] at this
           cases this
         · exact away alive dead
@@ -628,64 +716,67 @@ theorem joins_mem {md : Mode P} {t : StrandId} (h : md.joins t = true) : t ∈ j
   | joining ids cells next => simpa [Mode.joins, joined] using h
   | _ => simp [Mode.joins] at h
 
-/-- Of two steps that do not depend on each other, one leaves in agreement
-what the other reads, where the host's termination has come alike at each
-place in the order of host effects the other takes. -/
-theorem independentReads {a b : StepSource} {p p' u u' : Machine P} (h : Beside c env a b p p' u u' n)
+/-- What `b` leaves in agreement of what `a` reads, but for the objects whose
+handles, kind and life `a` uses: given of those, `n` agrees with `u` on all
+that `a` reads, and with `u` where its objects are listed as `os`, with the
+same claims, and `a` does there what it does at `u`. -/
+theorem reads {a b : StepSource} {p p' u u' : Machine P} (h : Beside c env a b p p' u u' n)
+    (os : List (ObjId × Obj)) (w' : Machine P)
+    (events : stepEvents { u with objects := os } w' = stepEvents u u')
+    (acts : Machine.stepActs { u with objects := os } w' a.concerns = u.stepActs u' a.concerns)
+    (same : ∀ w, (({ u with objects := os } : Machine P).obj? w).map (·.claims) = (u.obj? w).map (·.claims))
+    (added : ∀ e ∈ stepEvents u u', ∀ o, e.kind.objectUse = some (o, true) →
+      (n.obj? o).map (·.handles == 0) = (({ u with objects := os } : Machine P).obj? o).map (·.handles == 0))
+    (used : ∀ e ∈ stepEvents u u', ∀ o, e.kind.objectUse = some (o, false) →
+      (n.obj? o).map (fun x => (x.kind, x.live, x.handles)) =
+        (({ u with objects := os } : Machine P).obj? o).map (fun x => (x.kind, x.live, x.handles)) ∧
+        n.walk? o = u.walk? o)
     (turns : ∀ i, i < ((stepEvents u u').filter Event.host).length →
       terminatesBy env (n.hostDone + i) = terminatesBy env (u.hostDone + i)) :
-    ReadsAgree env u n u' a.concerns := by
+    ReadsAgree env { u with objects := os } n w' a.concerns := by
   obtain ⟨x, y, hx, hu, hy⟩ := h.record
   have reach' := h.reach.tail h.other
   have one : ∀ {st}, u.strand? a.concerns = some st → st = x := fun hs => Option.some.inj (hs.symm.trans hu)
-  refine {
-    ended := h.flip (·.ended) (h.still.1.trans (going h.other).symm)
-    record := h.flip (·.record) ((inv_reaches reach' (inv_start c)).record.trans
-      (inv_reaches h.reach (inv_start c)).record.symm)
-    strand := h.flip (fun m => m.strand? a.concerns) h.strand
-    counts := ?_
-    joined := ?_
-    children := ?_
-    places := ?_
-    activations := ?_
-    claims := fun e he x w k root => h.flip (fun m => (m.obj? w).map (·.claims)) (h.claims he k root)
-    added := ?_
-    used := ?_
-    guard := ?_
-    terminates := turns }
-  · rw [h.first (fun m => m.originOf a.concerns) h.origin]
+  have counts : n.counts (u.originOf a.concerns) = u.counts (u.originOf a.concerns) := by
+    rw [h.first (fun m => m.originOf a.concerns) h.origin]
     exact h.flip (fun m => m.counts (p.originOf a.concerns)) h.counts
-  · intro st hs t ht
+  have joined : ∀ st, u.strand? a.concerns = some st → ∀ t, st.mode.joins t = true → n.strand? t = u.strand? t := by
+    intro st hs t ht
     obtain rfl := one hs
     exact h.flip (fun m => m.strand? t) (h.joins hx hu (joins_mem ht))
-  · intro st hs f hf t ht
+  have children : ∀ st, u.strand? a.concerns = some st → ∀ f ∈ st.frames, ∀ t ∈ f.children,
+      (n.strand? t).map (·.resultTo) = (u.strand? t).map (·.resultTo) := by
+    intro st hs f hf t ht
     obtain rfl := one hs
     obtain ⟨z, hz⟩ := (everyone h.reach _ _ hx).kids t (List.mem_append_left _ (List.mem_flatMap.mpr ⟨f, hf, ht⟩))
     exact h.flip (fun m => (m.strand? t).map (·.resultTo)) (resultKept h.reach h.other hz)
-  · intro e he x k
+  have places : ∀ e ∈ stepEvents u u', ∀ x, e.kind = .access x →
+      n.store.placeExists x.place = u.store.placeExists x.place ∧
+        n.store.selectsEntry x.place = u.store.selectsEntry x.place ∧
+        ∀ q, x.place.covers q = true → n.store.get? q = u.store.get? q := by
+    intro e he x k
     obtain ⟨exists_, entry, shows_⟩ := h.place he k
     exact ⟨h.flip (fun m => m.store.placeExists x.place) exists_,
       h.flip (fun m => m.store.selectsEntry x.place) entry,
       fun q hq => h.flip (fun m => m.store.get? q) (shows_ q hq)⟩
-  · intro act ha
+  have activations : ∀ act ∈ u.stepActs u' a.concerns, (act ∈ n.store.acts ↔ act ∈ u.store.acts) ∧
+      ∀ name, n.store.root? (.binding act name) = u.store.root? (.binding act name) ∧
+        (Root.binding act name ∈ n.endedBindings ↔ Root.binding act name ∈ u.endedBindings) := by
+    intro act ha
     obtain ⟨there, bindings⟩ := unbound h.reach h.other (h.acts ha)
-      fun e he name => (h.ind.2.2.2.1.2 e he).2.2.2.2.1 act ha name
+      fun e he name => (h.spares.2 e he).2.2.2.2.1 act ha name
     exact ⟨iff_of_eq (h.flip (fun m => act ∈ m.store.acts) (propext there)), fun name =>
       ⟨h.flip (fun m => m.store.root? (.binding act name)) (bindings name).1,
         iff_of_eq (h.flip (fun m => Root.binding act name ∈ m.endedBindings) (propext (bindings name).2))⟩⟩
-  · intro e he o k
-    refine h.flip (fun m => (m.obj? o).map (·.handles == 0)) (handlesKept h.reach h.other fun e' he' k' => ?_)
-    have := (h.ind.2.2.1 e he e' he' o true false k k').2
-    cases this
-  · intro e he o k
-    have kept := recordKept h.reach h.other (o := o) fun e' he' v k' => by
-      have := (h.ind.2.2.1 e he e' he' o false v k k').1
-      cases this
-    exact ⟨h.flip (fun m => (m.obj? o).map fun x => (x.kind, x.live, x.handles)) kept.1,
-      h.flip (fun m => m.walk? o) kept.2⟩
-  · intro g hg
+  have guard : ∀ g, u.guardReads a.concerns = some g →
+      ((∃ x ∈ n.strands, x.id ≠ a.concerns ∧ g.object ∈ x.holding) ↔
+        (∃ x ∈ u.strands, x.id ≠ a.concerns ∧ g.object ∈ x.holding)) ∧
+      (∀ q ∈ g.words, ∀ w, q.root = .word w → (n.obj? w).map (·.claims) = (u.obj? w).map (·.claims)) ∧
+      ∀ r ∈ g.reads, n.store.placeExists r.place = u.store.placeExists r.place ∧
+        ∀ q, r.place.covers q = true → n.store.get? q = u.store.get? q := by
+    intro g hg
     have shown := guarded h.step h.lives.1 hg
-    have keeps : ∀ e ∈ stepEvents p p', g.Keeps e := fun e he => (h.ind.2.2.2.1.2 e he).2.2.2.1 g shown
+    have keeps : ∀ e ∈ stepEvents p p', g.Keeps e := fun e he => (h.spares.2 e he).2.2.2.1 g shown
     obtain ⟨x', hs, read⟩ := guardRead hg
     obtain rfl := one hs
     refine ⟨iff_of_eq (h.flip (fun m => ∃ x ∈ m.strands, x.id ≠ a.concerns ∧ g.object ∈ x.holding)
@@ -700,8 +791,45 @@ theorem independentReads {a b : StepSource} {p p' u u' : Machine P} (h : Beside 
       | true => exact absurd (root.trans root'.symm) (((keeps e he).2.2 z k).1 claim q hq)
     · obtain ⟨exists_, _, shows_⟩ := untouched h.reach h.other (p := r.place)
         (fun e he z k writes => ((keeps e he).2.2 z k).2 writes r hr)
-        fun act name root mem => h.ind.2.2.2.1.1 g shown r hr act mem name root
+        fun act name root mem => h.spares.1 g shown r hr act mem name root
       exact ⟨h.flip (fun m => m.store.placeExists r.place) exists_,
         fun q hq => h.flip (fun m => m.store.get? q) (shows_ q hq)⟩
+  exact {
+    ended := h.flip (·.ended) (h.still.trans (going h.other).symm)
+    record := h.flip (·.record) ((inv_reaches reach' (inv_start c)).record.trans
+      (inv_reaches h.reach (inv_start c)).record.symm)
+    strand := h.flip (fun m => m.strand? a.concerns) h.strand
+    counts := counts
+    joined := joined
+    children := children
+    places := fun e he => places e (events ▸ he)
+    activations := fun act ha => activations act (acts ▸ ha)
+    claims := fun e he x w k root =>
+      (h.flip (fun m => (m.obj? w).map (·.claims)) (h.claims (events ▸ he) k root)).trans (same w).symm
+    added := fun e he => added e (events ▸ he)
+    used := fun e he => used e (events ▸ he)
+    guard := fun g hg =>
+      have ⟨holding, words, tested⟩ := guard g hg
+      ⟨holding, fun q hq w root => (words q hq w root).trans (same w).symm, tested⟩
+    terminates := fun i hi => turns i (events ▸ hi) }
+
+/-- Of two steps that do not depend on each other, one leaves in agreement
+what the other reads, where the host's termination has come alike at each
+place in the order of host effects the other takes. -/
+theorem independentReads {a b : StepSource} {p p' u u' : Machine P} (h : Beside c env a b p p' u u' n)
+    (use : ∀ e ∈ stepEvents u u', ∀ e' ∈ stepEvents p p', ∀ (o : ObjId) (v v' : Bool),
+      e.kind.objectUse = some (o, v) → e'.kind.objectUse = some (o, v') → v = true ∧ v' = true)
+    (turns : ∀ i, i < ((stepEvents u u').filter Event.host).length →
+      terminatesBy env (n.hostDone + i) = terminatesBy env (u.hostDone + i)) :
+    ReadsAgree env u n u' a.concerns := by
+  refine reads h u.objects u' rfl rfl (fun _ => rfl) (fun e he o k => ?_) (fun e he o k => ?_) turns
+  · refine h.flip (fun m => (m.obj? o).map (·.handles == 0)) (handlesKept h.reach h.other fun e' he' k' => ?_)
+    have := (use e he e' he' o true false k k').2
+    cases this
+  · have kept := recordKept h.reach h.other (o := o) fun e' he' v k' => by
+      have := (use e he e' he' o false v k k').1
+      cases this
+    exact ⟨h.flip (fun m => (m.obj? o).map fun x => (x.kind, x.live, x.handles)) kept.1,
+      h.flip (fun m => m.walk? o) kept.2⟩
 
 end Kernel.IndependentReads

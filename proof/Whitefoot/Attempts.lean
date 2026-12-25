@@ -100,13 +100,13 @@ def writeEntryAt : Nat → List (SAccess Ty) → List (Written Ty) → Option (W
 
 /-- What the static access at index `m` of the events from index `k` on
 leaves at its place, `n` accesses having been made before them. -/
-def nodeWriteAt (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access) :
+def nodeWriteAt (kw : KeyWidths) (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access) :
     Nat → Nat → AState Ty → List (Ev Ty) → Nat → Option (Written Ty)
   | _, _, _, [], _ => none
   | k, n, st, e :: es, m =>
-    let sas := evAccesses c st k e
-    if m < sas.length then writeEntryAt m sas (evWrites c st before accs k n e)
-    else nodeWriteAt c before accs (k + 1) (n + sas.length) (evStep c st e).1 es (m - sas.length)
+    let sas := evAccesses kw c st k e
+    if m < sas.length then writeEntryAt m sas (evWrites kw c st before accs k n e)
+    else nodeWriteAt kw c before accs (k + 1) (n + sas.length) (evStep c st e).1 es (m - sas.length)
 
 /-- Whether a write of `v` leaves what `Written` says: a reference where the
 node's event writes one. `Written.leaves` leaves that to the checks on a
@@ -137,9 +137,22 @@ def rowSourcesTo (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (entry : 
     CaptureState Ty → List (Ev Ty) → Bool
   | _, [] => true
   | s, e :: es =>
-    if n < s.accesses + (evAccesses c s.input s.index e).length then true
+    if n < s.accesses + (evAccesses (keyWidths val) c s.input s.index e).length then true
     else eventSources c prog val entry rt act before s e &&
       rowSourcesTo c prog val entry rt act before n (captureEvent c val act before s e) es
+
+/-- `variantHeld` of the selections whose operand is read among the accesses
+`accs` made so far, for a row that may end early: an event's accesses are
+counted from index `n`, and a selection's operand is taken by its first ones.
+A selection whose operand is still to be read is not judged. -/
+def variantsHeldTo (kw : KeyWidths) (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access) :
+    Nat → Nat → AState Ty → List (Ev Ty) → Bool
+  | _, _, _, [] => true
+  | k, n, st, e :: es =>
+    ((match e with
+      | .select l _ _ _ => decide (accs.length < n + (leafAccesses kw c st l).length)
+      | _ => true) || variantHeld kw c st before accs n e) &&
+      variantsHeldTo kw c before accs (k + 1) (n + (evAccesses kw c st k e).length) (evStep c st e).1 es
 
 /-- Whether what a row does next, after the records `acc`, is its node's next
 access. The records so far are the node's, their bound references
@@ -148,7 +161,11 @@ access is at a place one of the static access's locations selects
 (`accessMatches`), its written place as the step resolves it then
 (`accessHeld`), and a write stores what the node's event gives it
 (`nodeWriteAt`): its value, or a reference where the event writes one
-(`Written.stores`). It is no claim: no event of a node is one. An update's first
+(`Written.stores`). Each owned selection whose operand is read by then took a
+value of the variant its event names (`variantsHeldTo`), as the branch that
+enters the arm tested: without it the fields the selection binds would hold
+values of another variant's, and a read of a part of one could be stuck. The
+access is no claim: no event of a node is one. An update's first
 argument is compared with the control's destination only once the row ends
 with a control, so here its own place stands for that. A reason the row gives
 itself is not one of chapter 7's.
@@ -163,14 +180,15 @@ def attemptRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : P �
   let rt := stackRootTy prog nodeOf frames
   recordsFollow c.tc val entry act (nodeCaptures c val act before st0 node.evs) acc &&
     rowSourcesTo c prog val entry rt act before accs.length ⟨st0, 0, 0, []⟩ node.evs &&
+    variantsHeldTo (keyWidths val) c before accs 0 0 st0 node.evs &&
     match row.attempt r with
     | .finish => true
     | .outside why => stuckOwner why != some .ownership
     | .access a value =>
-      !a.claim && ((nodeAccesses c st0 node.evs)[accs.length]?).any fun sa =>
+      !a.claim && ((nodeAccesses (keyWidths val) c st0 node.evs)[accs.length]?).any fun sa =>
         accessMatches c.tc val entry now act [a.place] a sa && accessHeld c val entry now (rt now) act acc a sa &&
           value.all fun v =>
-            (nodeWriteAt c before accs 0 0 st0 node.evs accs.length).any (·.stores c.tc v)
+            (nodeWriteAt (keyWidths val) c before accs 0 0 st0 node.evs accs.length).any (·.stores c.tc v)
 
 end
 
@@ -218,13 +236,10 @@ def readOnlyStatement (c : Ctx Ty) (node : Node Ty) : Bool :=
   | _ => false
 
 /-- The reads the guard of a node's atomic statement makes at the point, in
-order: for each place it reads, those that resolve it, then its own, in the
-state in which the statement's binding names the object's state [SHARE-2]. -/
-def guardReads (c : Ctx Ty) (st0 : AState Ty) (node : Node Ty) : List (SAccess Ty) :=
+order (`Ev.guardAccesses`). -/
+def guardReads (kw : KeyWidths) (c : Ctx Ty) (st0 : AState Ty) (node : Node Ty) : List (SAccess Ty) :=
   match node.evs with
-  | [.atomicBegin x h g] =>
-    let st := (evStep c st0 (.atomicBegin x h g)).1
-    g.flatMap fun p => resolveAccesses c st p ++ [⟨.read, resolve st p, false, some p⟩]
+  | [e] => e.guardAccesses kw c st0
   | _ => []
 
 /-- Whether what a guard's test attempts after the reads `acc` is the next
@@ -238,7 +253,7 @@ def guardRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : P →
   match t with
   | .read p _ =>
     let a : Access := { kind := .read, place := p }
-    ((guardReads c st0 node)[acc.length]?).any fun sa =>
+    ((guardReads (keyWidths val) c st0 node)[acc.length]?).any fun sa =>
       accessMatches c.tc val now now act [p] a sa &&
         accessHeld c val now now (stackRootTy prog nodeOf frames now) act [] a sa
   | .outside why => stuckOwner why != some .ownership
@@ -253,8 +268,8 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 is read-only exactly where the statement's handle is [SHARE-2], and each read
 its guard attempts there, completed or stuck, is the next one the statement's
 guard makes (`guardRealizes`). A guard is evaluated once its strand owes
-nothing, has read the guard's one-word cells, and no other statement holds the
-object (`atomicStep`); every step of the block comes after it.
+nothing, has read the one-word cells its header lists (a source's statement
+lists none), and no other statement holds the object (`atomicStep`); every step of the block comes after it.
 `controlMatches` does not read the header a begin carries, so
 `RealizesProgram` compares neither; part L2's construct table owes this. -/
 def HeadersMatchTheirStatements (R : Realized C P Ty) : Prop :=
@@ -306,12 +321,19 @@ def readsKept (xs : List String) : List (SAccess Ty) → Bool
     (a.kind != .consume || xs.all fun x => !(a.locs.any fun l => l.root == .binding x) ||
       as.all fun b => b.kind != .read || !b.locs.contains (bindingLoc x)) && readsKept xs as
 
+/-- Whether the state holds a value in binding `x`: it is live, or it is a
+reference variable that is valid, as a map's key is read through [OWN-17,
+REF-2, OP-4]. -/
+def AState.readable (st : AState Ty) (x : String) : Bool :=
+  st.live.contains x || (st.holders.find? (·.name == x)).any (·.invalid.isNone)
+
 /-- Whether each place an event of a reached node names, or its guard reads,
 is rooted at a binding or a named constant, and each captured value it is
-resolved with is read from a binding live then: live before the event, and
-consumed by no earlier access of it [OWN-17]. Chapter 7's analysis
-judges a place's own root and not the binding a subscript's value is read
-from, and no place of a guard. That no write is of a constant [CONST-2] is
+resolved with is read from a binding that holds one then: a live binding or a
+valid reference variable before the event (`AState.readable`), consumed by no
+earlier access of it [OWN-17, REF-2]. Chapter 7's analysis judges a place's
+own root and the reference a map's key is read through, not the binding a
+subscript's value is read from. That no write is of a constant [CONST-2] is
 `rowsCover`'s. Part L2's construct table gives a program this form once #762
 reads both views of it from one source. -/
 def programPlacesNamed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
@@ -319,8 +341,8 @@ def programPlacesNamed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bo
     ((e.places ++ e.guardPlaces).all fun p => match p.root with
       | .binding _ | .constant _ => true
       | _ => false) &&
-    (e.captures.all fun i => (b.syms.find? (·.1 == i)).all fun s => st.live.contains s.2) &&
-    readsKept (e.captures.filterMap fun i => (b.syms.find? (·.1 == i)).map (·.2)) (evAccesses c st 0 e)
+    (e.captures.all fun i => (b.syms.find? (·.1 == i)).all fun s => st.readable s.2) &&
+    readsKept (e.captures.filterMap fun i => (b.syms.find? (·.1 == i)).map (·.2)) (evAccesses oneRead c st 0 e)
 
 /-- Whether a body's atomic statement with the binding `x` names a read-only
 handle. -/
@@ -341,7 +363,7 @@ def readOnlyStatesKept (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bo
     let kept := fun (l : Loc Ty) => match l.root with
       | .state x => !b.readsOnly tc x
       | _ => true
-    (evAccesses c st 0 e).all (fun acc => acc.kind == .read || acc.locs.all kept) &&
+    (evAccesses oneRead c st 0 e).all (fun acc => acc.kind == .read || acc.locs.all kept) &&
     (match e.calledRow prog with
      | some (sub, _) => sub.all fun (_, k, p) => k != .writes || (resolve st p).all kept
      | none => true) &&

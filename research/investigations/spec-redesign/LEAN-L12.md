@@ -1,5 +1,10 @@
 # Part L12 of the Lean model: concurrency and overlap permission
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L12/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 500 (L12) models chapter 12 of `spec/next/kernel-spec.md` in the
 library `Whitefoot` of `proof/`: the overlap permission (PAR-1 to PAR-4), the
 order of host effects (HOST-1), starting calls (WAIT-3) and shared objects
@@ -53,7 +58,8 @@ a join; part L1's machine did each of these in a narrower form.
   (`Machine.members`), which the statements read.
 - **Atomic statements.** A statement names one object (SHARE-2 line 1); L1's
   took a list. Its header (`Atomic`) gives whether its handle is read-only,
-  the one-word cells its guard reads and the guard's test. Each word read is
+  the one-word cells its guard reads (none in a source's statement [SHARE-2])
+  and the guard's test. Each word read is
   a step of its own and a shared effect before the point; the point is a step
   at which no other strand holds the object and the test, on the state then
   and on the values read, is true (`atomicStep`). A test that is false reads
@@ -164,18 +170,19 @@ one exists.
 | `HandleSources` (`SelectsHandle`, `ReadIn`), `Machine.guardWordSource` | a frozen read, word read or claim follows concrete reads of its handle sources, including intermediate frozen fields. The header selects each guard word. At every actual read or retry the frame still selects a handle for that word and the object has the right kind, is live and has positive count. | L2 and L4 supply the selections and handle validity (GRAM-13, REF-1, SHARE-1, SHARE-2, SHARE-3). L1 supplies the object record (EXEC-2). | applies in every context, including rows outside members, guard tests and isolated rows. The concurrent realization still owes these facts. |
 | `HandlesCountedIn` (`handlesHeld`) | every machine the execution at hand passed | L4 (EXEC-2's count of handles) | `countHandles` proves `Realized.CountHandles` for every realized program under [block H's premises](LEAN-L4.md#block-hs-parts) |
 | `CellsLawfulIn` (`AccRow.Lawful` at a type, `Family.Holds`) | each site the execution at hand passes | L3 (OP-17) and L5 (the rows' values) | none |
-| `StepsFaithful` | the execution at hand | the four above but `CellsLawfulIn`, together | none |
+| `StepsFaithful` | the execution at hand | the four above but `CellsLawfulIn`, with `FirstFrameTailsIn` (a tail transfer of a member's first frame only where its view may leave; L2 and L6, PAR-1) and `CopiesUnnamedIn` (`CopyNamesApart`, below, at every step taken) | none |
 | `OrdersCover` | the machine at hand | EXEC-7: the inputs of an execution are exactly its orders; part L1's `InputsDetermineContexts` takes it too | an input, given by nothing |
-| `ChoiceFaithful` (`MemberFacts` at every machine of every execution under an `Env.Within` environment) | every execution that takes no more sites than the choice at hand, whatever its orders, with the views of each machine reached; only the statements that compare results take it | part L14, once its induction has excluded races for every permitted choice (`LEAN-L12-PROOF.md`, section 3) | none; the first overlap case has it (`overlapCaseChoiceFaithful`) |
+| `ChoiceFaithful` (`MemberFacts` at every machine of every execution under an `Env.Within` environment, and no strand stuck at any of them) | every execution that takes no more sites than the choice at hand, whatever its orders, with the views of each machine reached; only the statements that compare results take it | part L14, once its induction has excluded races for every permitted choice (`LEAN-L12-PROOF.md`, section 3). That no strand is stuck is the conclusion of the safety theorem (`safeRunsUnderEnv`), no assumption about the source program | none; the first overlap case has it (`overlapCaseChoiceFaithful`) |
+| `HandlesFaithful` (`HandleFacts`: `MembersEndNoOutsideShared`, `FrozenHoldsNoShared`, `owed`) | the same executions; the three simulation statements take it, and pieces 2 and 3 | `MembersEndNoOutsideShared`: PAR-1, once it refuses a member that ends a handle of a shared object it was given. `FrozenHoldsNoShared`: SHARE-1 and TYPE-12. `owed`: `CleanupOwned`, the release walk of each frozen or one-word object's type (STOR-3), whichever strand cleans it up and wherever that stands in its queue. One item under #918 proves the three (`LEAN-L12-PROOF.md`, section 6) | none; the first overlap case has it (`overlapCaseHandlesFaithful`) |
 | `¬ Race m.trace` (`TakenFaithful.raceFree`), for pieces 2 and 3 of the simulation | the trace of the execution at hand | this part, `ChapterTwelveRaceFree` | open |
-| a word's claims as when read, in `GuardChangesOnlyByWrites` | the machine at hand | SHARE-3, a guard reads a word again after a later claim | a premise of the statement; its companion, that the step writes no part of such a cell, names the cell since a claim is counted for the whole of it |
+| a word's claims as when read, in `GuardChangesOnlyByWrites` | the machine at hand | the model's step rule: a guard reads a word again after a later claim; a source's guard reads none (SHARE-2) | a premise of the statement; its companion, that the step writes no part of such a cell, names the cell since a claim is counted for the whole of it |
 | the object lives after the step, in `ReadOnlyNeverWrites` | the step at hand | EXEC-2, a statement counts as a handle until it completes | a premise of the statement |
 | `CellsAccumulate` | the code | L2, the construct table's dataflow (PAR-4) | none; it cannot be of the execution at hand: it compares two runs of one member from different starting values of the cell, which no one execution takes |
 | `StartArgsAreValues` | the code | L2 and L6, the starting calls (WAIT-3) | none; unchanged |
 | `ObligationsSound` | every solo prefix from an actual `MemberStart`, including the next operation and the program accesses in every successful extension | L9 and L4 give the independent obligations of PAR-1 and PAR-2. L1 supplies per-origin outcomes and inputs with orders open (EXEC-7). L2 and L6 give the enclosing footprints (GRAM-13, EFF-5). | a failed step has no event. Object release uses the same distinction as `CoveredIn`. |
 | `SoloRow`, `SelectsHandle` | the isolated frame selects locations before executing the row. A share, frozen read or private word access requires concrete reads of its handle sources. | L2, L4 and L6 from GRAM-13, REF-1, REF-3, SHARE-1, SHARE-2, SHARE-3, EXEC-2 and PAR-1's nonwaiting and one-word restrictions | the current L4 realization alone does not supply this for concurrent code |
 | `MemberSite.Targets` | the post-row store and starter's reach at each taken launch, including the prospective reduction accesses and coverage in all enclosing taken views | L2 and L6 give cell identity, separate cells and footprints (GRAM-13, PAR-1, PAR-4). L3 gives types and `CellsLawfulIn`. L4 gives selection and existence (REF-1, EXEC-2, EXEC-5). L12 uses the starter's holdings (WAIT-2, SHARE-3). | no join event required |
-| `CopyNamesApart` | program operands, reference targets and parameters avoid the machine's copy names before redirection on executed rows and isolated paths, including varied starts | L2 gives the source names (GRAM-13), L4 reserves machine names (`machineName` in `Realizes.lean`), L1 redirects cell accesses under WAIT-2 | applies to successful rows only |
+| `CopyNamesApart` | program operands, reference targets and parameters avoid the machine's copy names before redirection on executed rows (`CopiesUnnamedIn`) and isolated paths, including varied starts | L2 gives the source names (GRAM-13), L4 reserves machine names (`machineName` in `Realizes.lean`), L1 redirects cell accesses under WAIT-2 | applies to successful rows only |
 | `MemberSite.Contributions` | Compare two legal copy starts, including the actual launch at identity or absence. Each access to a copy must reach the same destination when its suffix is restored on the starter. | L2 dataflow under PAR-4, L3 types and OP-17, L4 operand locations and L1 redirection under WAIT-2 | `Cell.copyAccess` checks the accessed path. `CellsAccumulate` remains the premise for whole executions. |
 | `MemberResources` | stored handles and the type walk or end of life currently pending on a member | L2, L3 and L4 from EXEC-2, EXEC-6, STOR-3 and LIV-1, with L1's object records and L12's exclusion of waiting closes | the count at each prefix comes from `StepsFaithful.counted` |
 | `MemberFacts.soloHandles` (`StoredHandlesLive`, `HandlesCountedIn`) | every machine of a member's run alone from an actual `MemberStart`, through its cleanup and its return | L4 (EXEC-2: no step installs a handle of a dead object, and each live object's count is the handles held), as for the actual execution | an isolated run from a reinstalled copy owes neither; the live count alone misses a handle written after its object died (section 4 of `LEAN-L12-PROOF.md`) |
@@ -346,11 +353,13 @@ of accumulations of one cell is no conflict, as PAR-1 counts it.
 
 ## One reading
 
-- PAR-1 line 7 and WAIT-3 line 2 say that a member or a starting call's
-  callee "may wait", which no rule defines. The model reads it as WAIT-1's
-  declared kind: a member has no permission when it contains a waiting call
-  or an atomic statement, and a starting call's callee is a waiting function.
-  The conformance cases agree (`wait3-neg-callee-does-not-wait`).
+- PAR-1 line 7 and WAIT-3 line 2 said that a member or a starting call's
+  callee "may wait", which no rule defined. The model read it as WAIT-1's
+  declared kind, and item 1781 wrote that reading into WAIT-1: a member has no
+  permission when it contains a waiting step, which is a waiting call, an
+  atomic statement or a join of a started strand, and a starting call is a
+  waiting call. The conformance cases agree
+  (`wait3-neg-callee-does-not-wait`).
 
 ## An iteration that does not complete
 

@@ -9,9 +9,10 @@ import Fixtures.MemberOrigins
 a choice one level of nesting down with one of the level above, and seven
 statements say how the steps of either side match. `levelReport` walks every
 pair of machines the two sides reach together from the start of a script: it
-takes each serial step above, asks its part for the step below, and asks
-`SerialBack` at each pair. It gives the kinds of step it met, so a guard also
-says that a part's steps were taken, or the first failure.
+takes each serial step above, asks its part for the step of the source below
+that `StepSource.under` names, and asks `SerialBack` at each pair. It gives
+the kinds of step it met, so a guard also says that a part's steps were
+taken, or the first failure.
 -/
 
 namespace Probe.NestingLevels
@@ -61,9 +62,16 @@ def positionB (n u : Machine P) (z : Strand P) : Bool :=
       n.origins.all fun (o, k) => !z.id.isPrefixOf o || Probe.Determinism.countsSame k (u.counts o)
   | none => false
 
+/-- Whether each copy of member `z` in the run `v` holds what can be put into
+its cell in the reduced machine `r`. -/
+def copiesFit (site : MemberSite P) (r v : Machine P) (z : StrandId) : Bool :=
+  ((List.range site.cells.length).zip site.cells).all fun (i, cl) =>
+    (r.store.put (site.starter.reached cl.cell) (v.store.get? (copyPlace (z, 0) i))).isSome
+
 /-- The records `LevelSite.Open` admits for a launch whose starter still
-waits at its join in `n`: one for each position of the running member. -/
-def openAt (c : C) (env : Env) (n : Machine P) (l : Launch P) : List (LevelSite P) :=
+waits at its join in `n`: one for each position of the running member. With
+`fits` false they need not meet the clause on what the copies hold. -/
+def openAt (fits : Bool) (c : C) (env : Env) (n : Machine P) (l : Launch P) : List (LevelSite P) :=
   let site := l.1
   let base : LevelSite P := { site, ids := l.2, actual := site.start, varied := site.start }
   match (base.split n).2, base.reduced n with
@@ -76,7 +84,7 @@ def openAt (c : C) (env : Env) (n : Machine P) (l : Launch P) : List (LevelSite 
     if later.all fun x => strandOptSame (site.start.strand? x.id) (some x) then
       (us.zip vs).filterMap fun (u, v) =>
         if positionB n u z && strandOptSame (v.strand? z.id) (u.strand? z.id) &&
-            v.trace.toList == u.trace.toList then
+            v.trace.toList == u.trace.toList && (!fits || copiesFit site r v z.id) then
           some { base with actual := u, varied := v }
         else none
     else []
@@ -89,7 +97,7 @@ def openChoices (c : C) (env : Env) (n : Machine P) (ls : List (Launch P)) : Lis
     match st.mode with
     | .joining ids _ next => ids == l.2 && next == l.1.next
     | _ => false).foldl (fun acc l =>
-      (openAt c env n l).flatMap (fun o => acc.map (· ++ [o])) ++ if l.2.isEmpty then acc else []) [[]]
+      (openAt true c env n l).flatMap (fun o => acc.map (· ++ [o])) ++ if l.2.isEmpty then acc else []) [[]]
 
 /-- `Machine.LevelShared` decided. An object's walk is a function the code
 fixes: only whether there is one is compared. -/
@@ -101,23 +109,31 @@ def levelSharedB (m n : Machine P) : Bool :=
     heldSame m.ended n.ended && m.endedByHost == n.endedByHost &&
     m.shared == n.shared && m.hostDone == n.hostDone && m.ends == n.ends && m.record == n.record
 
+/-- `Merged` decided, by a comparison `same`. -/
+def mergedB {α : Type} (same : α → α → Bool) (base : α) (parts : List α) (v : α) : Bool :=
+  let changed := parts.filter fun x => !same x base
+  if changed.isEmpty then same v base else changed.all (same v ·)
+
 /-- `Machine.LevelHolds` decided. -/
-def levelHoldsB (m r : Machine P) : Bool :=
-  let bare := fun (st : Strand P) => { st with steps := 0 }
-  sameStoreTest m.store r.store &&
-    m.store.acts.all (r.store.acts.contains ·) && r.store.acts.all (m.store.acts.contains ·) &&
-    ((m.strands ++ r.strands).map (·.id)).all (fun s =>
-      strandOptSame ((m.strand? s).map bare) ((r.strand? s).map bare)) &&
-    m.members.all (r.members.contains ·) && r.members.all (m.members.contains ·)
+def levelHoldsB (L : Nat) (m n : Machine P) (rs : List (Machine P)) : Bool :=
+  let all := m :: n :: rs
+  let members := n.members.map fun (y, k) => (y, { k with taken := k.taken && k.origin.length != L })
+  (all.flatMap (·.store.roots.map (·.1))).eraseDups.all (fun r =>
+      mergedB heldSame (n.store.root? r) (rs.map (·.store.root? r)) (m.store.root? r)) &&
+    (all.flatMap (·.store.acts)).eraseDups.all (fun a =>
+      mergedB (· == ·) (n.store.acts.contains a) (rs.map (·.store.acts.contains a)) (m.store.acts.contains a)) &&
+    (all.flatMap (·.strands.map (·.id))).eraseDups.all (fun s =>
+      if n.levelMember L s then (m.strand? s).isNone
+      else mergedB strandOptSame ((n.strand? s).map Strand.bare) (rs.map fun r => (r.strand? s).map Strand.bare)
+        ((m.strand? s).map Strand.bare)) &&
+    m.members.all (members.contains ·) && members.all (m.members.contains ·)
 
 /-- `LevelRelated` decided, the launches being those of `n`'s execution. -/
 def relatedB (c : C) (env : Env) (L : Nat) (ls : List (Launch P)) (m n : Machine P) : Bool :=
   levelSharedB m n && (openChoices c env n ls).any fun os =>
     (n.strands.all fun st => n.members.all fun (z, _) =>
       !n.levelMember L z || !st.mode.joins z || os.any (·.site.starter.id == st.id)) &&
-      match n.lower L os with
-      | some r => levelHoldsB m r
-      | none => false
+      os.all (fun o => (o.lower n).isSome) && levelHoldsB L m n (n.lowered os)
 
 /-- `SiteReady` decided. -/
 def siteReadyB (L : Nat) (n : Machine P) (s : StrandId) : Bool :=
@@ -139,18 +155,41 @@ structure Pair (P : Type) where
 def serialFrom (c : C) (env : Env) (m : Machine P) : List (StepSource × Machine P) :=
   (stepsFrom c env m).filter fun (s, _) => serialOk m s
 
-/-- The kind of a serial step above and the pairs its part gives: at a ready
-differing site only the pair with the same machine below, at another join
-that or a step below, and for every other kind a step below. -/
+/-- `Machine.AtJoin` decided. -/
+def atJoinB (m : Machine P) (s : StrandId) : Bool :=
+  (m.strand? s).any fun st => match st.mode with
+    | .joining _ _ _ => true
+    | _ => false
+
+/-- `Machine.JoinReady` decided. -/
+def joinReadyB (n : Machine P) (s : StrandId) : Bool :=
+  n.ended.isNone && (n.strand? s).any fun st => !st.completed && st.pending.isEmpty &&
+    match st.mode with
+    | .joining ids _ _ => (waitingAtJoin n ids).isNone
+    | _ => false
+
+/-- The kind of a serial step above and the pairs its part gives: the pair
+with the same machine below at a join where the strand below waits at none,
+and otherwise the step of the source below. -/
 def matchStep (c : C) (env : Env) (L : Nat) (p : Pair P) (s : StepSource) (n' : Machine P) :
     SerialKind × List (Pair P) :=
   let kind := serialKind c p.high s
   let launches := withLaunch c L p.launches p.high n' s
-  let ready := siteReadyB L p.high s.concerns
-  let stay := if kind == .join && relatedB c env L launches p.low n' then [p.low] else []
-  let moved := if ready then [] else
-    ((serialFrom c (env.below L) p.low).map (·.2)).filter fun m' => relatedB c env L launches m' n'
-  (kind, (stay ++ moved).map fun m' => { low := m', high := n', launches })
+  let below := s.under L p.high
+  let low := if kind == .join && !atJoinB p.low s.concerns then [p.low]
+    else if serialOk p.low below then (stepAt c (env.below L) p.low below).toList else []
+  (kind, (low.filter fun m' => relatedB c env L launches m' n').map fun m' => { low := m', high := n', launches })
+
+/-- The second part of `SerialStepsMatch` at a pair: a member of a differing
+site that is not late takes the ordered effects its starter takes below. -/
+def effectsMatch (c : C) (env : Env) (L : Nat) (p : Pair P) : Bool :=
+  p.high.strands.all fun z => !(p.high.levelMember L z.id && serialOk p.high (.strand z.id)) ||
+    match stepStrand c (env.below (L + 1)) p.high z.id with
+    | .next _ e =>
+      match stepStrand c (env.below L) p.low (StepSource.under L p.high (.strand z.id)).concerns with
+      | .next _ e' => e == e'
+      | _ => false
+    | _ => true
 
 /-- The pair after the joins that leave the machine below as it is. -/
 def joined (c : C) (env : Env) (L : Nat) : Nat → Pair P → Pair P
@@ -161,22 +200,23 @@ def joined (c : C) (env : Env) (L : Nat) : Nat → Pair P → Pair P
     | some (_, n') => joined c env L k { p with high := n' }
     | none => p
 
-/-- The first part of `SerialJoin` at a pair: each ready differing site is
-joined by a serial step. -/
+/-- The first part of `SerialJoin` at a pair: each ready join of a strand that
+waits at none below is a serial step. -/
 def readyJoins (c : C) (env : Env) (L : Nat) (p : Pair P) : Bool :=
-  p.high.ended.isSome || p.high.strands.all fun st => !siteReadyB L p.high st.id ||
+  p.high.strands.all fun st => !joinReadyB p.high st.id || atJoinB p.low st.id ||
     (serialOk p.high (.strand st.id) &&
       (stepAt c (env.below (L + 1)) p.high (.strand st.id)).any (relatedB c env L p.launches p.low))
 
-/-- The three parts of `SerialBack` at a pair. -/
+/-- The three parts of `SerialBack` at a pair, a step below being matched by one
+above of a source it is under, which is how the proof finds it. -/
 def backB (c : C) (env : Env) (L : Nat) (p : Pair P) : Bool × Bool × Bool :=
   let lo := env.below L
   let hi := env.below (L + 1)
   let m := p.low
   let n := p.high
   let q := joined c env L 6 p
-  let steps := (serialFrom c lo m).all fun (_, m') =>
-    (serialFrom c hi q.high).any fun (s, n') =>
+  let steps := (serialFrom c lo m).all fun (s₀, m') =>
+    (serialFrom c hi q.high).any fun (s, n') => s.under L q.high == s₀ &&
       relatedB c env L (withLaunch c L q.launches q.high n' s) m' n' && (n'.ended.isNone || noneReady L n')
   let returned := !(Probe.Determinism.isFinal c lo m && membersReturnedB m && (n.ended.isNone || noneReady L n)) ||
     (relatedB c env L q.launches m q.high && Probe.Determinism.isFinal c hi q.high &&
@@ -197,6 +237,7 @@ def walkPairs (c : C) (env : Env) (L : Nat) : Nat → List (Pair P) → List Ser
     if ps.isEmpty then .ok met else
     let bad := ps.findSome? fun p =>
       if !readyJoins c env L p then some s!"a ready join, {p.high.trace.size} events" else
+      if !effectsMatch c env L p then some s!"ordered effects, {p.high.trace.size} events" else
       match backB c env L p with
       | (true, true, true) => none
       | b => some s!"back {b}, {p.high.trace.size} events"
@@ -263,6 +304,141 @@ def emptySite : Script := ⟨[
   [ fun _ => .finish (.ret []) ]
 ]⟩
 
+/-- A site of the root that accumulates into `C`, beside a context that starts
+one of its own, whose waiting host call writes its `p`: each binds the result
+of the context it started. The contexts' starts and joins and the host's
+steps fall between any two steps of the site. -/
+def contextBesideSite : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 7)) (.finish (.goto (0, 1))),
+    fun a => .finish (.start (2, 0) [] (some (v a "d")) (0, 2)),
+    fun a => .finish (.overlap
+      [((1, 0), [("c", .ref (v a "C")), ("x", .owned (u8 3))]),
+       ((1, 0), [("c", .ref (v a "C")), ("x", .owned (u8 4))])]
+      [{ cell := v a "C", family := addFamily }] (0, 3)),
+    fun a => .finish (.joinOne (v a "d") (0, 4)),
+    fun a => exitWith (v a "C") ],
+  [ fun a => .read (v a "c") fun c => .read (v a "x") fun x =>
+      match c, x with
+      | .ref cp _, .owned d => .read cp fun w =>
+          match w with
+          | .owned w => .write cp (.owned (addCodes w d)) (.finish (.ret []))
+          | _ => .outside "not a value"
+      | _, _ => .outside "not a reference and a value" ],
+  [ fun a => .finish (.start (3, 0) [("p", .owned (u8 0))] (some (v a "r")) (2, 1)),
+    fun a => .finish (.joinOne (v a "r") (2, 2)),
+    fun _ => .finish (.ret [u8 1]) ],
+  [ fun a => .finish (.host "read" [] true (v a "status") [v a "p"] (3, 1)),
+    fun _ => .finish (.ret [u8 2]) ]
+]⟩
+
+#guard (finals contextBesideSite MemberOrigins.valueWrite).map (·.ended) == [some (renderHeld (status 14))]
+
+/-- `valueWrite`, the host terminating the execution once `n` host effects
+have taken effect. -/
+def terminatedAfter (n : Nat) : Env :=
+  let e := MemberOrigins.valueWrite
+  { e with inputs := { e.inputs with termination := some (n, status 9) } }
+
+/-- A context that accumulates two members' values into a binding of its own. -/
+def addingContext (body : Nat) : List (ActId → Row Pt) :=
+  [ fun a => .write (v a "C") (.owned (u8 7)) (.finish (.goto (body, 1))),
+    fun a => .finish (.overlap [((3, 0), [("c", .ref (v a "C"))]), ((3, 0), [("c", .ref (v a "C"))])]
+      [{ cell := v a "C", family := addFamily }] (body, 2)),
+    fun _ => .finish (.ret []) ]
+
+/-- One member of `addingContext`. -/
+def addingMember : List (ActId → Row Pt) :=
+  [ fun a => .read (v a "c") fun c =>
+      match c with
+      | .ref cp _ => .read cp fun w =>
+        match w with
+        | .owned x => .write cp (.owned (addCodes x (u8 3))) (.finish (.ret []))
+        | _ => .outside "not a value"
+      | _ => .outside "not a reference" ]
+
+/-- Two contexts that each reach a site, so one launches while the other's
+site is open. -/
+def twoSites : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [] none (0, 1)), fun _ => .finish (.start (1, 0) [] none (0, 2)),
+    fun _ => .finish (.join (0, 3)), fun _ => .finish (.ret []) ],
+  addingContext 1, [], addingMember ]⟩
+
+/-- A site of the root and one of a context, at two levels of nesting: each
+is reached while the other is open. -/
+def siteBesideContext : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [] none (0, 1)),
+    fun _ => .finish (.overlap [((2, 0), []), ((2, 0), [])] [] (0, 2)),
+    fun _ => .finish (.join (0, 3)), fun _ => .finish (.ret []) ],
+  addingContext 1, [ fun _ => .finish (.ret []) ], addingMember ]⟩
+
+/-- A member takes the cell's value out, reaches a site of its own and writes
+the value back with 1 added, so the inner launch finds the cell empty. -/
+def launchWhileTaken : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (u8 5)) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap [((1, 0), [("c", .ref (v a "C"))]), ((2, 0), [])]
+      [{ cell := v a "C", family := addFamily }] (0, 2)),
+    fun a => exitWith (v a "C") ],
+  [ fun a => .read (v a "c") fun c =>
+      match c with
+      | .ref p _ => .consume p fun x => .write (v a "t") x (.finish (.goto (1, 1)))
+      | _ => .outside "not a reference",
+    fun _ => .finish (.overlap [((2, 0), []), ((2, 0), [])] [] (1, 2)),
+    fun a => .read (v a "t") fun t => .read (v a "c") fun c =>
+      match t, c with
+      | .owned w, .ref p _ => .write p (.owned (addCodes w (u8 1))) (.finish (.ret []))
+      | _, _ => .outside "not a value" ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+/-- Two contexts that each reach a site whose two members add to a cell of
+the context's own and return the cell's value: both sites are open at once, at
+one level of nesting, so a join of one is taken beside the other. -/
+def twoContexts : Script :=
+  let context (n k : Nat) : List (ActId → Row Pt) :=
+    [ fun a => .write (v a "C") (.owned (u8 k)) (.finish (.overlap
+        [((3, 0), [("c", .ref (v a "C")), ("x", .owned (u8 1))]),
+         ((3, 0), [("c", .ref (v a "C")), ("x", .owned (u8 2))])]
+        [{ cell := v a "C", family := addFamily }] (n, 1))),
+      fun a => .read (v a "C") fun w =>
+        match w with
+        | .owned w => .finish (.ret [w])
+        | _ => .outside "not a value" ]
+  ⟨[
+  [ fun a => .finish (.start (1, 0) [] (some (v a "x")) (0, 1)),
+    fun a => .finish (.start (2, 0) [] (some (v a "y")) (0, 2)),
+    fun a => .finish (.joinOne (v a "x") (0, 3)),
+    fun a => .finish (.joinOne (v a "y") (0, 4)),
+    fun a => .read (v a "x") fun x => .read (v a "y") fun y =>
+      match x, y with
+      | .owned x, .owned y => .write (v a "z") (.owned (addCodes x y)) (.finish (.goto (0, 5)))
+      | _, _ => .outside "not a value",
+    fun a => exitWith (v a "z") ],
+  context 1 10, context 2 20,
+  [ fun a => .read (v a "c") fun c => .read (v a "x") fun x =>
+      match c, x with
+      | .ref cp _, .owned d => .read cp fun w =>
+        match w with
+        | .owned w => .write cp (.owned (addCodes w d)) (.finish (.ret []))
+        | _ => .outside "not a value"
+      | _, _ => .outside "not a reference" ]
+]⟩
+
+#guard (finals twoContexts takeAll).map (·.ended) == [some (renderHeld (status 36))]
+#guard (finals twoContexts {}).map (·.ended) == [some (renderHeld (status 36))]
+
+/-- Two contexts that go on for ever. -/
+def twoLoops : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [] none (0, 1)), fun _ => .finish (.goto (0, 1)) ],
+  [ fun _ => .finish (.goto (1, 0)) ]
+]⟩
+
+/-- Every site taken, the first member's host effect first and the host's
+termination after it. -/
+def terminatedBetween : Env :=
+  { inputs := { hostOutcome := outcomes, hostOrder := [[0], [1]], firstEnd := [[]],
+                termination := some (1, status 9) },
+    overlap := fun _ _ => true }
+
 /-! ## The parts on the scripts
 
 Each guard walks both sides of one script between two adjacent levels. The
@@ -297,11 +473,139 @@ each pair of every script. -/
 #guard partsHold CleanupTransfer.cutBeforeJoin takeAll 0 [.rows, .calls, .launch, .others]
 #guard partsHold hostBetween takeAll 0 [.rows, .calls, .launch, .join, .others]
 #guard partsHold MemberOrigins.outsideProduction MemberOrigins.valueWrite 0 [.rows, .calls, .launch, .join, .others]
+-- Starts, joins of one binding and the host's steps, its termination among
+-- them, at every machine of a site that accumulates.
+#guard partsHold contextBesideSite MemberOrigins.valueWrite 0 [.rows, .calls, .launch, .join, .others]
+#guard partsHold contextBesideSite (terminatedAfter 0) 0 [.rows, .calls, .launch, .join, .others]
+#guard partsHold contextBesideSite (terminatedAfter 2) 0 [.rows, .calls, .launch, .join, .others]
+-- A launch while a differing site of another context is open: at that level, and
+-- at the level below, whose sites both sides take.
+#guard partsHold twoSites takeAll 1 [.rows, .calls, .launch, .join, .others]
+#guard partsHold siteBesideContext takeAll 1 [.rows, .calls, .launch, .join, .others]
+#guard partsHold siteBesideContext takeAll 0 [.rows, .calls, .launch, .join, .others]
+-- A launch in a member that took the value of the cell its own site lists out.
+#guard partsHold launchWhileTaken takeAll 0 [.rows, .calls, .launch, .join]
+#guard partsHold launchWhileTaken takeAll 1 [.rows, .calls, .launch, .join]
+-- Two sites of one level open at once, in two contexts whose results the root
+-- joins: each join is taken beside the other's open site.
+#guard partsHold twoContexts takeAll 1 [.rows, .calls, .launch, .join, .others]
+-- Two contexts that each repeat a row that changes nothing: after the step of
+-- one above, a step of the other below also leaves related machines, since
+-- `LevelRelated` leaves out how many steps a strand took. So `SerialStepsMatch`
+-- names the source below.
+#guard (afterSources twoLoops takeAll [.strand []]).any fun m =>
+  match stepAt twoLoops (takeAll.below 1) m (.strand [0]), stepAt twoLoops (takeAll.below 0) m (.strand []) with
+  | some n', some m' => relatedB twoLoops takeAll 0 [] m n' && relatedB twoLoops takeAll 0 [] m' n'
+  | _, _ => false
+-- The host's termination takes the place after the first member's host effect,
+-- so the second member's host call, which does not wait, is never in turn at
+-- either level: both executions end there, before the join.
+#guard partsHold twoHosts terminatedBetween 0 [.rows, .calls, .launch, .others]
+#guard (statesOf twoHosts terminatedBetween 30).any fun m =>
+  (match stepStrand twoHosts terminatedBetween m [1] with
+    | .next _ e => e.contains .host
+    | _ => false) &&
+  (stepAt twoHosts terminatedBetween m (.strand [1])).isNone && (stepAt twoHosts terminatedBetween m .terminate).isSome
 -- The first member never returns, so no join is taken.
 #guard partsHold stuckMember takeAll 0 [.rows, .launch]
 -- The walk refuses the member that names its copy and the member whose steps
 -- depend on the cell's value, which the premises exclude.
 #guard !partsHold copyWrite takeAll 0 []
 #guard !partsHold divergentCell firstHost 0 []
+
+/-! ## A member between the steps of one contribution -/
+
+/-- The first member takes the cell's value into a temporary in one step and
+writes it back with 1 added in the next. Between the two the cell holds no
+value in order, and the member's copy none when taken. -/
+def takenCell : Script := besideCell
+  [ fun a => .read (v a "c") fun c =>
+      match c with
+      | .ref p _ => .consume p fun x => .write (v a "t") x (.finish (.goto (1, 1)))
+      | _ => .outside "not a reference",
+    fun a => .read (v a "t") fun t => .read (v a "c") fun c =>
+      match t, c with
+      | .owned w, .ref p _ => .write p (.owned (addCodes w (u8 1))) (.finish (.ret []))
+      | _, _ => .outside "not a value" ]
+
+/-- The first member writes a reference where the cell is, a part of `C`,
+before it writes the cell's value with 1 added. The copy is a whole binding and
+takes the reference; a part of a value cannot hold one. -/
+def refInCell : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (.agg false 1 (.full (u8 5) .nil))) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap [((1, 0), [("c", .ref (at' a "C" 0))]), ((2, 0), [])]
+      [{ cell := at' a "C" 0, family := addFamily }] (0, 2)),
+    fun a => exitWith (at' a "C" 0) ],
+  [ fun a => .read (v a "c") fun c =>
+      match c with
+      | .ref p _ => .read p fun x => .write (v a "t") x (.write p (.ref (v a "t")) (.finish (.goto (1, 1))))
+      | _ => .outside "not a reference",
+    fun a => .read (v a "t") fun t => .read (v a "c") fun c =>
+      match t, c with
+      | .owned w, .ref p _ => .write p (.owned (addCodes w (u8 1))) (.finish (.ret []))
+      | _, _ => .outside "not a value" ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+def cellSites : Sites := oneSite [accumulatorView, accumulatorView]
+
+/-- `accumulatorView` of the part of `C` that `refInCell` lists. -/
+def partView : Member Path' :=
+  { accesses := accumulatorView.accesses.map fun u => { u with place := some ["C", "0"] } }
+
+def partSites : Sites := oneSite [partView, partView]
+
+/-- The first member's run alone from the launch after two steps of the root,
+its copy holding `x`: what it shows, whether it returned, and its copy. -/
+def contributed (c : Script) (x : Owned) : Option (List Event × Bool × Option String) :=
+  (afterSteps c takeAll [[], []]).map fun m =>
+    let start := { m with store := m.store.setRoot (copyPlace ([0], 0) 0).root (some (.owned x)) }
+    let last := runStrand c takeAll.solo [0] 20 start
+    (last.trace.toList, (last.strand? [0]).any (·.completed),
+      (last.store.get? (copyPlace ([0], 0) 0)).map renderHeld)
+
+-- The premises that have a decidable form hold of both.
+#guard premisesHold addJudges cellSites takenCell takeAll
+#guard obligationsSoundB addJudges cellSites takenCell takeAll 8
+#guard (machinesOf takenCell takeAll).all (copyNamesAt takenCell)
+#guard premisesHold addJudges partSites refInCell takeAll
+#guard obligationsSoundB addJudges partSites refInCell takeAll 8
+#guard (machinesOf refInCell takeAll).all (copyNamesAt refInCell)
+-- The runs alone from 0 and from 5 make the same events, return and add 1.
+#guard [takenCell, refInCell].all fun c =>
+  (contributed c (u8 0)).map (·.1) == (contributed c (u8 5)).map (·.1) &&
+    (contributed c (u8 0)).map (·.2) == some (true, some (renderHeld (.owned (u8 1)))) &&
+    (contributed c (u8 5)).map (·.2) == some (true, some (renderHeld (.owned (u8 6))))
+-- The results of `takenCell` agree; those of `refInCell` do not.
+#guard (finals takenCell takeAll).map (·.ended) == [some (renderHeld (status 6))]
+#guard (finals takenCell {}).map (·.ended) == [some (renderHeld (status 6))]
+#guard (finals refInCell takeAll).map (·.ended) == [some (renderHeld (status 6))]
+#guard (finals refInCell {}).map (·.ended) == [none]
+#guard partsHold takenCell takeAll 0 [.rows, .calls, .launch, .join]
+-- No strand is stuck under either choice of `takenCell`. In order the row of
+-- `refInCell` that writes the reference is, though taken none is, so
+-- `ChoiceFaithful` does not hold of it.
+#guard neverStuck takenCell takeAll && neverStuck takenCell {}
+#guard neverStuck refInCell takeAll && !neverStuck refInCell {}
+
+/-- The machines the serial executions of `c` reach from those given, each
+with its launches by origins of length 0. -/
+def withLaunches (c : Script) : Nat → List (Machine Pt × List (Launch Pt)) → List (Machine Pt × List (Launch Pt))
+  | 0, ms => ms
+  | k + 1, ms =>
+    if ms.isEmpty then [] else
+    ms ++ withLaunches c k (ms.flatMap fun (n, ls) =>
+      (serialFrom c takeAll n).map fun (s, n') => (n', withLaunch c 0 ls n n' s))
+
+/-- Whether some machine of `c` has a site that is open but for what a copy
+holds, which cannot be put into its cell. -/
+def copyMisfits (c : Script) : Bool :=
+  (withLaunches c 30 [(Machine.start c, [])]).any fun (n, ls) => ls.any fun l =>
+    (openAt true c takeAll n l).isEmpty && !(openAt false c takeAll n l).isEmpty
+
+-- While the copy of `refInCell` holds the reference its site is not open. An
+-- empty copy fits the cell of `takenCell`.
+#guard copyMisfits refInCell
+#guard !copyMisfits takenCell
 
 end Probe.NestingLevels

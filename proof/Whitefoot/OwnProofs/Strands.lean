@@ -57,15 +57,6 @@ theorem setStrand_strands (m : Machine P) (st : Strand P) :
 theorem setCounts_strands (m : Machine P) (o : StrandId) (k : Counts) :
     (m.setCounts o k).strands = m.strands := rfl
 
-theorem noteClaims_counts : ∀ (accs : List Access) (m : Machine P) (o : StrandId),
-    (m.noteClaims accs).counts o = m.counts o
-  | [], _, _ => rfl
-  | a :: as, m, o => by
-    have ih := noteClaims_counts as
-    unfold Machine.noteClaims at ih ⊢
-    rw [List.foldl_cons, ih]
-    split <;> (try split) <;> rfl
-
 theorem strandAt_some {xs : List (Strand P)} {i : StrandId} {y : Strand P}
     (h : strandAt xs i = some y) : y ∈ xs ∧ y.id = i := by
   refine ⟨List.mem_of_find?_eq_some h, ?_⟩
@@ -1060,7 +1051,7 @@ theorem StrandsShape.no_production {C : Type} [Code C P] {c : C} {env : Env} {m 
 theorem start_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat → Query Ty → Bool}
     {val : Machine P → Frame P → Valuation} (hreal : RealizesProgram c env tc pr prog nodeOf val) :
     StrandsShape tc prog nodeOf (Machine.start c : Machine P) := by
-  have hentry : nodeOf (Code.entry c) = some (0, 0) := hreal.2.2.2.2.2.2.2.2.2.2.1
+  have hentry : nodeOf (Code.entry c) = some (0, 0) := hreal.2.2.2.2.2.2.2.2.2.1
   refine ⟨by simp [Machine.start], fun _ => rfl, ?_⟩
   intro x hx
   simp only [Machine.start, List.mem_singleton] at hx

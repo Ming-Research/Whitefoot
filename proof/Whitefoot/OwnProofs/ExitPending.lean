@@ -303,12 +303,13 @@ private theorem Queues.strand (h : Queues R m.strands) (reach : R.Reached m)
 theorem due_at (reach : R.Reached m) (found : m.strand? s = some st) :
     Due R st.id st.frames st.pending := by
   suffices h : Queues R m.strands from h st (List.mem_of_find?_eq_some found)
-  refine reaches_invariant (fun m => Queues R m.strands) ?_ ?_ reach.2.2.1
+  refine reach.invariant (fun m => Queues R m.strands) ?_ ?_
   · intro x hx
     simp only [Machine.start, List.mem_singleton] at hx
     subst hx
     exact Due.nil
-  intro x y src path h step
+  intro x y src hr _ h step
+  have path := hr.2.2.1
   cases src with
   | host => exact (StrandsShape.no_production (reached_strands reach.1 path) step).elim
   | terminate =>
@@ -322,7 +323,6 @@ theorem due_at (reach : R.Reached m) (found : m.strand? s = some st) :
     simp only [hs] at step
     split at step
     · obtain rfl := Option.some.inj step
-      have hr : R.Reached x := ⟨reach.1, reach.2.1, path, reach.2.2.2⟩
       exact h.strand (n := z) hr hs
     · cases step
 

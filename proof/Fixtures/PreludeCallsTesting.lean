@@ -105,6 +105,7 @@ private def split (at_ : Nat) := exec "split_off" [ringTy 3, slotsTy 3]
   some (.unit, [own (window 3 2 (bytes [1])), own (window 3 0 (bytes [9, 2, 3]))])
 #guard left (split 3) ["s", "d"] ==
   some (.unit, [own (window 3 2 (bytes [1, 2, 3])), own (window 3 0 (bytes [9]))])
+#guard !(writes (split 1) "s").contains []
 #guard (split 0).isNone
 #guard (split 4).isNone
 

@@ -1,5 +1,10 @@
 # Part L1 of the Lean model: the machine of chapter 2
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L1/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 489 (L1) began the Lean model of the redesigned specification: the
 library `Whitefoot` in `proof/`, namespace `Kernel`, beside the model of the
 active specification, `WhitefootProof`. It models chapter 2 of
@@ -35,7 +40,7 @@ graph LR
   older fragment. Since part L2 (`LEAN-L2.md`) it reads each case through
   L2's front end and runs the construct table's rows
   (`Whitefoot/Rows.lean`) under the provisional parameters of
-  `Fixtures/Provisional.lean`.
+  `Fixtures/FragmentRelations.lean`.
 
 ## How the machine runs before the tables have rows
 

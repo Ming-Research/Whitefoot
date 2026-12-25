@@ -1,5 +1,10 @@
 # Part L12's proofs: what the statements need before they can be proved
 
+This record is no longer appended to and its tables are not updated: new
+work writes `LEAN-L12/<item>.md` beside it. `proof/Whitefoot/theorems.txt`,
+which it names, is removed; `proof/Whitefoot/open/` and `lake exe theorems`
+say which statements are proved (#1802).
+
 Item 514 (P12) proves the statements part L12 wrote in
 `proof/Whitefoot/Concurrency.lean` (`LEAN-L12.md` describes the part). This
 note records what a reading of the model and fourteen machine-checked instances
@@ -37,6 +42,7 @@ made their correction.
 | --- | --- | --- | --- |
 | `coverGap` | `PermissionSeparates`, `ChapterTwelveRaceFree` | Premise `Covered` speaks only of executions that overlap nothing, so it says nothing of a member that no such execution reaches because an earlier member never returns; taken, that member executes | `Covered` is stated of the execution at hand (section 3) |
 | `ownGap` | the same two | `pairOk` passes a pair when a view marks an access `own`, and no premise says that storage marked so is the member's own or that another member cannot name it | `Covered` splits each access into the member's own storage, decided on the machine, and storage a view place stands for, which is no member's own |
+| `copyListed` | `PermissionSeparates`, `ChapterTwelveRaceFree` | A nested site lists, by its reserved name, the enclosing member's copy of a cell; each of the site's members reaches the cell through the enclosing site's cell, so its own redirect does not apply and both write that one copy | No step names a member's copy (`CopiesUnnamedIn`, section 3), which parts L2 and L4 give |
 | `foreignBinding` | `StartedStrandIsolated`, `ChapterTwelveRaceFree` | A row may name any place, so a strand writes a binding of another strand's activation with no reference passed; `StartArgsAreValues` does not exclude it | A premise that a row names only its activation's bindings and what references it holds reach (`RowsStayLocal`, section 3), which part L4 gives |
 | `markRelease` | `PermissionKeepsInOrder` (a) | The machine's copy of a marked cell holds the mark's value; a return that leaves a binding holding a value whose release does work is not defined, so a taken member that marks with such a value never returns | `Family.Lawful` of a mark asks that its constant's release does no work; an operation's carrier likewise |
 | `hostBetween` | `PermissionKeepsInOrder` (b) | `MemberReordering` and `HostOrderAdmits` exchange only adjacent entries of two members, so two members' entries with another strand's entry between them never change places | Both exchange an entry of a member of a taken site with an adjacent entry of any origin outside that member (section 3) |
@@ -58,11 +64,50 @@ made their correction.
 | `nestedRelease` | `PermissionKeepsInOrder` (b) | Two members each end a handle of one frozen object, and the one that ends the last cleans the object up, ending the handles its value holds; in order that is the other member, and an exchange of entries keeps which origins an order names | `MemberReordering` keeps the order of handle ends only of a shared object and leaves a frozen or word object's free |
 | `midCleanup` | `TakenReordersToSerial` | Where the taken execution stands in the middle of that cleanup no serial execution holds what it holds: the member that cleans up in order completes only once the cleanup is done | `Rearranged` compares whole machines only where no strand owes a step (`Machine.OwesNothing`), and the end, the shared states and the objects held everywhere |
 | `hostAfter` | `NonCompletingIteration` | An order names an origin that ends no such handle, so the member stops in the cleanup before its host call, though in order the other member cleans up and the call is made; such inputs are those of no execution [EXEC-7] | The final execution ended or leaves no strand owing a step |
+| `memberEndsBoth`, `contextEndsBoth` | `TakenReordersToSerial` | An order stops a strand in a frozen object's cleanup, after the same release ended a shared object's last handle; the serial part has to take that release, in serial order the strand then owes nothing, and it goes on to a host call | Piece 2 says that no serial step is left only where the final execution ended or no strand owes a step, as `NonCompletingIteration` does (`proof/Fixtures/CleanupCutByOrder.lean`) |
 | `cutBeforeFirst` | `TakenReordersToSerial` | Another strand ends the execution after a later member's steps and before an earlier member's first; no step follows the end, so the late steps cannot come after the serial part | The late steps come before the step that ends the execution, which both sides take (`LateAside`) |
 | `cutBeforeJoin` | `PermissionKeepsInOrder` (b), `SerialMatchesInOrder` (b) | Another strand ends the execution after every member completed and before the join, so both members' bindings are in the store; in order each member's leave it at its return | The stores are compared where every taken site is past its join and no strand owes a step (`Machine.Settled`), and `NonCompletingIteration` speaks of the other finals |
 | `cutInCleanup` | `TakenReordersToSerial` | Another strand ends the execution in the middle of the cleanup of `midCleanup` | as `midCleanup`, at an ended machine too |
+| `refInCell` | `SerialMatchesInOrder` | A taken member writes a reference into its copy, a whole binding, and in order the cell is a part of a value and holds none, so only the execution in order is stuck | `ChoiceFaithful` asks that no strand is stuck in any execution it speaks of (`proof/Fixtures/NestingLevels.lean`) |
 
-No instance is a fault of chapter 12's text: each is a premise the model's
+**Object cleanup and executions cut short.** `proof/Fixtures/CleanupTransfer.lean`
+holds the instances below. Each met the premises the pieces took before the
+corrections and not a conclusion. `flatRelease`, two members that end
+the handles of one frozen object that holds none, is the control.
+
+| Instance | Statement | What is at fault | What answers it |
+| --- | --- | --- | --- |
+| `nestedRelease` | `PermissionKeepsInOrder` (b), `TakenReordersToSerial` | The member that ends a frozen object's last handle cleans it up, and in order that is another member, so the handles the object holds are ended by another origin, which no exchange of places in their orders gives | `MemberReordering` leaves the orders of the ends of a frozen or one-word object's handles free, and the cleanup may move between strands (section 6) |
+| `nestedStuck` | `NonCompletingIteration` | The first member's cleanup released the state of an inner shared object, whose handle a later member's end left it to end; in order the state stays | `MembersEndNoOutsideShared` excludes it |
+| `closesSee` | `HostEffectsFollowSharedState`, `PermissionKeepsInOrder` (b), and what [PAR-1] promises | A context's two closes see the ends of two members, the second member's and not the first's, which no in-order execution shows | `MembersEndNoOutsideShared` excludes it; the rule itself is a question for the owner |
+| `midCleanup` of `nestedRelease` | `TakenReordersToSerial` at a machine that is not final | No serial execution and late steps hold half of a cleanup beside a second member that completed | The whole store is compared only where no strand owes a step |
+| `hostAfter` | `NonCompletingIteration` | A given order blocks a cleanup step, which `Final` counts as an execution; in order the first member goes on to its host call | An execution whose orders block a cleanup is the order of none [EXEC-7] |
+| `cutBeforeFirst` | `TakenReordersToSerial` | Another strand ends the execution after the second member completed and before the first took a step, and no late step follows an end | The machine before the ending step is rearranged |
+| `cutBeforeJoin` | `PermissionKeepsInOrder` (b) | Another strand ends the execution before the join, with both members' bindings in the store | The whole store is compared only where every taken site joined |
+| `cutInCleanup` | `TakenReordersToSerial` at an ended machine | As in mid cleanup, the execution ended | As in mid cleanup |
+
+The last three end by `Control.endExecution` of another strand, which is no
+termination by the host. `besideFlat`, `besideNested`, `cutBeside`,
+`sharesInside`, `sharesBesideStatement` and `sharedFirst` (section 6) meet every
+premise, and the pieces and the three statements hold of them. They hold of
+`sharesInsideStuck` too, whose first member is stuck, so that `ChoiceFaithful`
+is false of it; it meets the other premises. What an execution cut short still has of one that
+overlaps nothing is its end, the state of every shared object no late step
+touched, and its history without late effects (`cutMatched`).
+
+Two more instances are of the statements of the moved cleanup, at the end of
+`proof/Fixtures/DrainedSteps.lean` (`proof` check of 8121889cc, run
+51512413275). `Machine.AlikeButCleanup` looks a name up, so it relates a drained
+machine to one that lists a name twice, which no execution reaches and which a
+step may still tell apart:
+
+| Instance | Statement | What is at fault | What answers it |
+| --- | --- | --- | --- |
+| a second entry of a strand that holds an object | `DrainedStepsRespect` | The entry is hidden behind the first of its name; an atomic statement on the object takes effect at one machine and waits at the other | `Drained` asks `Machine.Distinct`: a machine lists each root, activation, object and strand once |
+| a store that lists each root twice | `CleanupExpands` | The join of a site notes the end of a binding's scope twice, so the two labels are not alike | `CleanupExpands` takes `Machine.Distinct` and gives it of the machine after the step |
+
+`closesSee` is a fault of [PAR-1]: the release of a handle of a shared object
+is no access of the member that ends it. Each other instance is a premise the model's
 statement left out, or, for `markRelease`, a place where the machine holds
 more than WAIT-2 line 4 says (the copy "records whether the member marked the
 cell"), or, for `memberEnds`, a waiting step the model's list left out.
@@ -81,9 +126,11 @@ premise named false of the instance, and the others in
 statements hold of each. The `proof` check of b7038b2aa (run 51370195256)
 showed the first four against the statements as they were; that of 75e78afbd
 (run 51385683786) passed with the corrected statements and every instance.
-`CleanupTransfer.lean` keeps two more, `nestedStuck` and
-`closesSee`, of which the statements still fail: two members each end a handle
-of one shared object, for which item 834 adds a premise. The table and section 2 name the
+In two more of `CleanupTransfer.lean`, `nestedStuck` and `closesSee`, two
+members each end a handle of one shared object they were given. A conclusion
+still fails of each. `MembersEndNoOutsideShared` excludes both (section 6); of
+the other premises, `ChoiceFaithful` excludes `nestedStuck`, whose first member
+is stuck, and none excludes `closesSee`. The table and section 2 name the
 premises as first written; the corrected ones are `CoveredIn`,
 `SitesFaithfulIn`, `RowsStayLocalIn` and `CellsLawfulIn`.
 
@@ -160,10 +207,10 @@ reach every block that uses them.
 
 ## 3. The corrected premises
 
-Block A made these corrections. `StepsFaithful` gathers the four facts an
+Block A made these corrections. `StepsFaithful` gathers the six facts an
 execution gives of its own steps (`CoveredIn`, `SitesFaithfulIn`,
-`RowsStayLocalIn`, and `HandlesCountedIn` at every machine it passed), and
-`LEAN-L12.md`'s table of premises lists each premise with the part that gives
+`RowsStayLocalIn`, `HandlesCountedIn` at every machine it passed,
+`FirstFrameTailsIn` and `CopiesUnnamedIn`), and `LEAN-L12.md`'s table of premises lists each premise with the part that gives
 it. Each has a decidable form, now in `proof/Whitefoot/PremiseForms.lean`
 with a soundness lemma in `PremiseFormsProof.lean`, that
 `proof/Fixtures/ConcurrencyPremises.lean` checks true of the accurate scripts
@@ -233,6 +280,14 @@ So these statements take `ChoiceFaithful`, the members' premises
 than the choice at hand (`Env.Within`), whatever its orders. The widening is
 of these statements alone.
 
+`ChoiceFaithful` also asks that no strand is stuck at any of those machines.
+Without it a choice may differ from the one below it in what is stuck:
+`refInCell` (section 1) runs to its end when taken and is stuck in order. This
+is no assumption about the source program. It is what the safety theorem
+concludes of each of these executions (`SafeRunsUnderEnv`), so it excludes no
+program that is safe. It also gives the comparisons that a step of either side
+is defined.
+
 Those executions have the inputs of the one at hand except the orders, and
 the orders are enough to change which site a key of `Views` names. A key is
 the origin that reaches a site and how many sites it reached before. In
@@ -258,7 +313,7 @@ three parts of R2, which prove `StartedStrandIsolated`, `PermissionSeparates` an
 `ChapterTwelveRaceFree`, take none as a premise. The three hypotheses of `ChaptersGiveSafety` are open,
 and their proofs must not take one either: `ChoiceFaithful` holds facts that
 part L4 gives only where a trace has no race, so such a proof would assume
-what the induction proves. Part L14 finishes the induction, for every choice
+what the induction proves, that no strand is stuck included. Part L14 finishes the induction, for every choice
 the permission admits, and then supplies `ChoiceFaithful` to these statements.
 
 **Rows name what their activation holds.** As first proposed here,
@@ -323,7 +378,8 @@ where no cell of the site covers both. It takes `SeparationSound`,
 a member before either. `Fixtures/SoloMembers.lean` shows, for members apart
 from the machine, that an interleaving then makes no other accesses, so that
 none conflict and no member is stuck. For the machine that step remains
-`PermissionSeparates`' and `ChapterTwelveRaceFree`'s, both open.
+`PermissionSeparates`', proved in `ConcurrencyProof/Separation.lean` from the
+cover of the trace at hand, and `ChapterTwelveRaceFree`'s, which stays open.
 
 **Orders and histories.** `MemberReordering` and `HostOrderAdmits` exchange
 adjacent entries `a`, `b` when one executes for a member of a taken site and
@@ -394,14 +450,15 @@ follows from what the step function reads:
   what the other's guard read, names a binding of an activation in the other's
   `acts`, or begins a new lifetime of a binding whose scope the other ends, and
   no guard read a binding of an activation in the other's `acts`
-  (`StepLabel.Spares`). The last asks block M2 (#834) to show that a guard's
+  (`StepLabel.Spares`). The last asks block M2b (#1870) to show that a guard's
   test reads no binding of an activation another strand's step begins, ends,
   leaves, drops or joins. `RowsStayLocalIn` keeps a test's reads local to its
   strand's frame, which should give it (inferred, no proof written).
 - `StepLabel.Independent` also asks (#832) that where one step claims a word,
   the other accesses no part of that word. The clause compares the cell and not
   the places, as `GuardReads.Keeps` does for the words of a guard, because the
-  count of claims is the cell's [SHARE-3]. Without it both exchange statements
+  count of claims is the cell's in the model's step rule; a source's guard reads
+  no word [SHARE-2]. Without it both exchange statements
   are false (`wordParts`). It asks nothing more of code whose accesses are of
   whole words, since two of those at one word overlap.
 
@@ -420,7 +477,7 @@ Item #832 asked for seven changes before block X could be proved:
 
 | Point | Answer | Why |
 | --- | --- | --- |
-| 1. The guard's object in the label | Adopted, but the end of a handle stays independent of a reread | The reread asks who holds the object and never reads its counts of handles; block M2 has fewer pairs to exclude |
+| 1. The guard's object in the label | Adopted, but the end of a handle stays independent of a reread | The reread asks who holds the object and never reads its counts of handles; block M2b has fewer pairs to exclude |
 | 2. A scope end of a foreign binding | Adopted | `foreignScopeEnd`, `thirdScopeEnd` |
 | 3. The strands compared whole | Adopted: only the ones joined | A child's own step changes its record, so the first form said nothing of a starter beside its child |
 | 4. The running activation | Adopted: only where the step leaves it | Any other step reads its bindings by accesses |
@@ -546,7 +603,7 @@ argument from the definitions. The guards do not prove a negation in Lean.
   step adds one to the stepping strand's `steps`, with fresh strands
   starting at zero. Thus no longer path reaches the same endpoint.
   `prefixesOk` enumerates through that length, including alternate orders,
-  checking the four parts of `StepsFaithful` and also the value check of
+  checking the four parts `StepsFaithful` had then and also the value check of
   `cellsHoldAt`. No object is created. Waiting controls occur in none of
   the members. The only cell index in any view is 0 in the inner site and
   every run view has at most two entries. Beyond those entries the default
@@ -637,7 +694,8 @@ The specific witnesses and their controls passed in
   versions of `coveredInB` and `memberCoveredB` accepted the unresolved
   write but rejected its resolved form. The execution is the racing
   `ownGap` of section 1.
-  `PermissionSeparates` takes no row-locality premise. In the non-owned
+  `PermissionSeparates` takes no row-locality premise, and its proof needs
+  none. In the non-owned
   branch of `AccessCovered`, check that the concrete access root belongs
   to no member of this site before splitting on the view's place. A
   resolved covering place has this same root. An unresolved non-private
@@ -1940,9 +1998,9 @@ statement before block A's correction; section 1 gives each correction.
 | `ReadOnlyNeverWrites` | false (`readOnlyRelease`) | every write of a step is admitted under `Strand.writes`, the creation's and the end of life's roots apart; held objects exist; fresh identities | `ReachableWellFormed` | 400 |
 | `FrozenNeverChanges` | true; proved (#1130) | the instance of `FrozenRootKept`, which `MemberObjectPlaces.lean` proves from its step law: a strand's step changes a frozen root only by the object's death, a creation of an absent object or a claim of a word, and a host step keeps it | nothing | 50, as written |
 | `AtomicExclusive` | true | invariant: a member that has not completed has a starter that is joining it and whose reach it copied; a holder's id prefixes its members' | `ReachableWellFormed` | 500 |
-| `StartedStrandIsolated` | false (`foreignBinding`) | the reference invariant of section 3 | `RowsStayLocalIn` (L4) | 700 |
-| `PermissionSeparates` | false (`coverGap`, `ownGap`) | For program accesses, separate own storage by origin, own from non-private storage by the concrete root check, and view places by `SeparationSound` and permission. Accumulating accesses reach private copies. The object release in `frozenMembers` needs the order argument in the next row. | `ReachableWellFormed` | 700 |
-| `ChapterTwelveRaceFree` | false (the same, `foreignBinding`, handles, `wordWitness`, `wordContext`) | By four statements of one step ([section 7](#the-three-parts-of-race-freedom)). Bindings use isolation, `PermissionSeparates` and the start and join orders. States use `AtomicExclusive` and the order from completion to the next point. For frozen values and words use handle sources, counts and the order from each handle end to the end of life. Word reads and claims also have the shared order and the PAR-1 boundary check. | `HappensBeforeStrict` (proved), `ReachableWellFormed`, L4's two premises | 130 for the composition; 2,600 to 3,900 for its parts, a guess |
+| `StartedStrandIsolated` | false (`foreignBinding`) | the reference invariant of section 3, which the walk of an ordinary run carries (`Ordinary.logged`) | proved (#830) from its own premises, `StartArgsAreValues` and `RowsStayLocalIn` | 700; the walk was there, and the theorem is about 25 |
+| `PermissionSeparates` | false (`coverGap`, `ownGap`, `copyListed`) | For program accesses, separate own storage by origin, own from non-private storage by the concrete root check, and view places by `SeparationSound` and permission. Accumulating accesses reach private copies. The object release in `frozenMembers` needs the order argument in the next row. | proved (#830) from its own premises, `CopiesUnnamedIn` among them; it takes no open statement | 700; about 1,200 in `LaunchAccesses.lean` and `StepEvents.lean` |
+| `ChapterTwelveRaceFree` | false (the same, `foreignBinding`, handles, `wordWitness`, `wordContext`) | By four statements of one step, two of which rest on three more ([section 7](#the-three-parts-of-race-freedom)). Bindings use isolation, `PermissionSeparates` and the start and join orders. States use `AtomicExclusive` and the order from completion to the next point. For frozen values and words use handle sources, counts and the order from each handle end to the end of life. Word reads and claims also have the shared order and the PAR-1 boundary check. | `HappensBeforeStrict` (proved), `ReachableWellFormed`, L4's two premises | 130 for the composition; about 3,700 for #1931 with its fixtures; the rest a guess: 1,700 to 2,500 for #1949 and #1950, and #1932 |
 | `PermissionKeepsInOrder` | (a) false (`markRelease`, `copyWrite`, `frozenTarget`), (b) false (`hostBetween`, `shortOrder`, `terminatedLocal`, `copyRead`, `copyWrite`, `nestedRelease`, `cutBeforeJoin`) | section 6 | `ReachableWellFormed`; the commuting lemma, which `StepsCommute` also needs | 5,000 with the two below |
 | `HostEffectsFollowSharedState` | false (`shortOrder`, `terminatedHosts`, `divergentCell`) | the same simulation, on every prefix | the same | |
 | `NonCompletingIteration` | false (`laterMemberState`, `twoStuckSites`, `memberEnds`, `terminatedHosts`, `divergentCell`, `hostAfter`) | the same simulation, at a final execution | the same | |
@@ -1985,7 +2043,7 @@ by construction (`Frame.origin`). The proof has three pieces.
 
 This note first gave two halves, the second saying that a taken execution is
 reordered into a serial one that holds the same state. That is false where a
-member does not complete: in the accurate fixture `stuckMember` the first
+member does not complete: in the fixture `stuckMember` the first
 member is stuck and the second writes its part
 (`proof/Fixtures/Concurrency.lean`, the guards after it), and no serial
 execution holds that write, the second member taking no step in one. Reading
@@ -1995,14 +2053,19 @@ member complete there is no late step, so direction (b) of
 `PermissionKeepsInOrder` is pieces 1 and 2; `HostEffectsFollowSharedState`
 and `NonCompletingIteration` take `late` to be the host events of the late
 steps, and piece 3 gives their other clauses. `memberEnds` and `lateRelease`
-(section 1) are the instances for piece 3's first and third clause.
+(section 1) are the instances for piece 3's first and third clause;
+`HandlesFaithful` now excludes `lateRelease`, whose later member ends a handle
+of a shared object it was given. `ChoiceFaithful` excludes `lateRelease` and
+`stuckMember`, since a member of each is stuck. A member that loops, or that
+waits for a turn that never comes, does not complete either, and the premises
+admit it.
 
 **As the library states them.** `ConcurrencyLemmas.lean` states the pieces as
 `SerialMatchesInOrder` (piece 1, directions (a) and (b)),
 `TakenReordersToSerial` (piece 2) and `LateStepsLeave` (piece 3). They share
 two structures. `TakenFaithful` holds the premises of the three simulation
-statements (`ChoiceFaithful` and that the orders cover the execution, which the
-host did not terminate) together with the race freedom `ChapterTwelveRaceFree`
+statements (`ChoiceFaithful`, `HandlesFaithful` and that the orders cover the
+execution, which the host did not terminate) together with the race freedom `ChapterTwelveRaceFree`
 gives of them; pieces 2 and 3 take it, and piece 1, which speaks of no one
 taken execution, takes `ChoiceFaithful`. `Rearranged c env env' m m₁ m₂` is
 what piece 2 gives and piece 3 takes; piece 1 (b) is applied to its serial
@@ -2016,8 +2079,8 @@ execution, come before the step that ends it, which `m₁` has without them
 objects held, and where no strand of `m` owes a step holds what `m` holds
 (`Machine.Matches`: the end, the store, the members, which strands completed,
 whether every taken site is past its join and which objects a statement
-holds); and `m`'s history comes to `m₂`'s as `HostOrderAdmits` allows. Piece 2 also gives, where `m` is final,
-that after the serial part no strand that is not late has a step
+holds); and `m`'s history comes to `m₂`'s as `HostOrderAdmits` allows. Piece 2 also gives, where `m` is final
+and ended or leaves no strand owing a step, that after the serial part no strand that is not late has a step
 (`NoSerialStep`), from which piece 1 (b) gives a final execution that
 overlaps nothing. `ConcurrencyProof/Observables.lean` proves the three
 simulation statements from the pieces and `ChapterTwelveRaceFree`
@@ -2026,9 +2089,11 @@ simulation statements from the pieces and `ChapterTwelveRaceFree`
 so the late steps are none (`LateReaches.eq_of_none`); otherwise piece 3's
 `late` host events, merged into the in-order history (`Merge.along`), are the
 statements' `late`. The fixtures decide each piece and the three statements
-at every final of the accurate scripts, `stuckMember` and `lateRelease`
-among them, under orders that name the effects (`piecesHold`,
-`proof/Fixtures/ConcurrencyLemmas.lean`).
+at every final of the accurate scripts under orders that name the effects
+(`piecesHold`, `proof/Fixtures/ConcurrencyLemmas.lean`). The conclusions hold
+also of `stuckMember` and `lateBesideState`, which meet every premise but that
+no strand is stuck (`piecesHoldStuck`), and of `lateRelease`
+(`piecesConclude`), which fails `HandlesFaithful` too.
 
 **The exchange.** Under one environment two steps that each make an effect
 the inputs order are never both in turn, and `Machine.Same` holds the two
@@ -2072,7 +2137,7 @@ same end and counts of ordered effects, and each strand's events alike
 since the order a store lists an activation's roots follows the order they
 were written). It relates the histories strand by strand; the order of host
 events across strands is the order of the labels, which the rearrangement
-changes only by `Swaps` of adjacent independent labels. Block M2 shows that
+changes only by `Swaps` of adjacent independent labels. Block M2b shows that
 the serial order needs only exchanges that move a taken member's step past an
 adjacent step outside that member, which `HostOrderAdmits` allows when their
 accesses do not conflict (inferred, no proof written).
@@ -2097,8 +2162,9 @@ premise: both steps were taken, one after the other.
 The proof of one square of steps is `StepSquare.commute`
 (`ConcurrencyProof/StepSquare.lean`): of two independent steps of one reached
 machine that each read alike after the other (`ReadsAgree`), from
-`FrameRepeats` and `EventsStayWithTheirStrand`, both taken as premises. It
-rests on four facts of the machine:
+`FrameRepeats` and `EventsStayWithTheirStrand`, both taken as premises; the
+second is proved (`ConcurrencyProof/DeterminismSteps.lean`). It rests on four
+facts of the machine:
 
 - No two strands of a reached machine run in one origin
   (`StrandOrigins.originsApart`), so two steps of different strands raise the
@@ -2161,10 +2227,9 @@ orders, the order of shared effects and each object's order of handle ends
 giving at most one of them the turn; an argument of its own for a guard's
 evaluation beside another strand's claim, which `StepLabel.Independent` calls
 dependent and which both may be allowed, the evaluation making no ordered
-effect; unique keys of roots, strands, objects and origins, which
-`ReachableWellFormed` is to give, to read `Machine.Same` from `Machine.Alike`;
-and equal histories, which hold because at most one of the two steps takes a
-host effect under covering orders. Item 779 decides whether it takes the
+effect; and equal histories, which `Machine.Same` adds to `Machine.Alike` and
+which hold because at most one of the two steps takes a host effect under
+covering orders. Item 779 decides whether it takes the
 exchange statements as premises.
 
 **The rearrangement apart from the machine.** `proof/Whitefoot/Confluence.lean`
@@ -2177,7 +2242,7 @@ path is rearranged into any order reached by exchanging adjacent independent
 labels, to an equivalent state. Block A proves it beside `Confluence.lean`
 and states the machine's exchange lemma as what instantiates it. It names no
 control, so it does not wait for part L6's model, and the exchange lemma's
-form is then fixed by a proof that uses it. Block M2 instantiates it and
+form is then fixed by a proof that uses it. Block M2b instantiates it and
 shows that every exchange the serial order needs is of steps that do not
 depend on each other.
 
@@ -2191,22 +2256,250 @@ histories, which hold host events only, and are not affected; the serial
 piece compares the two traces by their accesses and host events, not by
 every event.
 
-The ends of two handles of one object by two strands do not exchange as
-steps: the strand that ends the last one owes the end of life. Part L1 met
-this (`research/investigations/l1-determinism/README.md`, question 5). The
-serial piece could compare machines up to which strand owes an end of life,
-or the reordering could keep the relative order of handle ends of one
-object. Block A took the second: `StepLabel.Independent` makes two steps that
-name one object dependent unless each only adds a handle, so an exchange
-of independent labels never exchanges two ends of one object's handles. That
-is not enough: where two members each end a handle of one frozen object, the
-serial order needs the two ends exchanged (`nestedRelease`, section 1). So
-`MemberReordering` leaves the order of a frozen or word object's handle ends
-free and keeps a shared object's, and item 834 proves apart that moving the
-cleanup to the other member gives the same result. The machine is as it was. A
-guard of
-`proof/Fixtures/ConcurrencyLemmas.lean` shows on `frozenLastHandle` that the
-two orders of two such ends reach machines that are not alike.
+**Cleanup that moves between strands.** The ends of two handles of one object
+by two strands do not exchange as steps: the strand that ends the last one
+owes the end of life. Part L1 met this
+(`research/investigations/l1-determinism/README.md`, question 5), and a guard
+of `proof/Fixtures/ConcurrencyLemmas.lean` shows on `frozenLastHandle` that the
+two orders reach machines that are not `Machine.Alike`. Block A
+kept the relative order of the ends of each object's handles:
+`StepLabel.Independent` makes two steps that use one object dependent unless
+each only adds a handle. The serial order cannot be reached that way: where the second member ends its handle first, its
+end must come after the first member's (`flatRelease`,
+`serialByExchanges onlyIndependent`), and where the object holds a handle of
+another, no order that keeps the origins gives the in-order execution
+(`nestedRelease`, section 1). So `MemberReordering` leaves the order of the ends
+of a frozen or one-word object's handles free and keeps a shared object's, and
+`proof/Whitefoot/CleanupTransfers.lean` states how the steps themselves move.
+`Machine.drain` does all owed cleanup of frozen and one-word objects,
+wherever it stands in a strand's queue; the cleanup of a shared object, the
+release of a binding and the drop of an activation stay the strand's own
+steps. `Machine.AlikeButCleanup` is `Machine.Alike` but for which strand made
+the events of such a cleanup, where they stand among a strand's events, and the
+strands' counts of steps. `drainedStep` is a step followed by a drain, with
+the step's own label. `CleanupTransfers` is six local statements:
+
+1. `CleanupExpands`: a drained step is answered by steps of the machine, the
+   stepping strand's owed cleanup and then the step.
+2. `CleanupFinishes`: where the drained form owes nothing, cleanup steps reach
+   it.
+3. `CleanupProjects`: a cleanup step leaves the drained form as it was, and any
+   other step is a drained step.
+4. `DrainedStepsRespect`: drained steps respect `Machine.AlikeButCleanup`.
+5. `DrainedStepsExchange`: two adjacent drained steps exchange where
+   `DrainedLabel.MayExchange` holds.
+6. `DrainedStepsPass`: a drained step that another may pass
+   (`DrainedLabel.MayPass`) stays available before and after it, whether the
+   two follow each other or both start at one machine.
+
+The statements are of machines that are `Machine.Distinct` (section 1). Every
+reached machine is (`distinct_of_reaches`), and so is its drained form
+(`drain_distinct`), both proved.
+
+A drained step may end the execution: `MayPass` is `MayExchange` but for that
+end, so such a step is moved before others and nothing after it. The host's
+termination is no drained step. The host may terminate after a host effect and
+not before it, so it does not stay available (`waitsForHost` under a
+termination), and the pieces are of executions the host has not terminated
+(`TakenFaithful`). For two steps of one machine `DrainedStepsPass` also asks
+that they leave a handle of each shared object whose handles both end
+(`Machine.LeavesShared`): neither end is the last where both may be taken, and
+the one taken second would be (`closesSee`).
+
+`drainedExchanges_of` proves from them the hypotheses of
+`Confluence.Exchanges`, so the rearrangement proved apart from the machine
+applies to drained steps.
+
+`MayExchange` differs from `StepLabel.Independent` in steps that use one
+object. They exchange where one of any two of their events that use it only
+adds or ends a handle, unless one of the steps ended the last handle of a
+shared object. Ends alone are not enough: two members may each take a further
+handle of a shared object and end it, and between them a context may close
+another handle or take effect in a statement on it. Those steps have to pass
+the members' shares too (`sharesInside`, `sharesBesideStatement`, the guards
+on `onlyEnds`). The rest of `MayExchange` is `StepLabel.Independent`'s: its
+conditions on guards, activations and scopes (`StepLabel.Spares`), and the one
+that refuses a claim of a word beside any access of a part of that word, whose
+count of claims a guard's read records (`wordParts`; `claimsOtherPart` shows
+drained steps need it). A drained label shows no cleanup, so a
+read that nothing orders before the release of a frozen root is independent of
+the last end by its label, and the two do not exchange (`racyRead`). The
+premises exclude such a read twice: no execution in any order of effects has a
+race, and a read of a frozen root follows one of a live handle
+(`RowsStayLocalIn`). `racyRead` fails both. No script yet shows that the
+exchange needs the absence of races beside the other premises.
+
+`proof/Fixtures/DrainedSteps.lean` decides the six statements at every state
+that has not ended of every execution of the scripts that meet
+`CleanupPremises`, one state of each class of `Machine.Alike`: an outside
+context that ends a handle of the members' object in each place of the order,
+flat and nested (`besideFlat`, `besideNested`), one that the end of the
+execution cuts short (`cutBeside`), members that take a further handle of a
+shared object (`sharesInside`, `sharesInsideStuck`, `sharesBesideStatement`)
+and a queue that holds a shared object's cleanup before a frozen one's
+(`sharedFirst`), whose drained form no execution reaches.
+`DrainedStepsMore.lean` adds the other steps that may owe a cleanup, and a taken
+site inside a member of a taken site, whose members release handles of one
+object at both levels (`nestedSiteReleases`). `DrainedSteps.lean` also
+decides whether the exchanges bring every execution of a script, wherever it
+is cut short, to the serial order (`serialByExchanges`): they do for every
+script that meets the premises, and do not for `closesSee` and `nestedStuck`.
+
+**The parts of `CleanupTransfers`.** Its proof has four parts, and
+`cleanupTransfers_of` (`ConcurrencyProof/CleanupMachines.lean`) proves the whole
+from their statements: `CleanupsSettle`, `StepBesideCleanup`,
+`DrainedStepsRespect`, and `DrainedStepsExchange` with `DrainedStepsPass`. The
+first two give `CleanupProjects`, and with the third `CleanupExpands`; the
+first alone gives `CleanupFinishes`. `CleanupProjects` applies them to a
+machine and its drained form. The other two first run the cleanups owed next,
+and go by induction over those (`cleanupReaches_drain`).
+`CleanupsSettle` is proved, and `CleanupFinishes`, which needs no other part,
+with it (`ConcurrencyProof/CleanupSettle.lean`). `StepBesideCleanup` is proved
+too, and with it `CleanupProjects` (`ConcurrencyProof/CleanupThenStep.lean`,
+described in `LEAN-L12/1962.md`).
+
+The machines in between need not be reached (`sharedFirst`), nor need those a
+step makes of them. So `StepBesideCleanup` speaks of a reached machine and of
+any machine cleaned from it, and `CleanupsSettle` of `Machine.Cleanable`
+machines: distinct, handles counted, `CleanupPremises` holding of the objects,
+each owed cleanup standing in its queue as the strand's own steps leave it,
+the trace recorded, and no event naming the end of a life that has not ended.
+`CleanupsSettle` says that cleanups keep a machine `Cleanable`, end, and come
+to equivalent drained forms from equivalent machines. It says so of every
+`Cleanable` machine, so the condition has to hold all that cleanups rely on:
+without either of its two facts of the trace, a machine that no execution makes
+is a counterexample (guards of `proof/Fixtures/CleanupMachines.lean`).
+
+Its proof (`ConcurrencyProof/CleanupOrder.lean`) reads a machine as a view of
+its cleanups: what each root holds, each object, and what is owed of each
+object, without the strand that owes it. A step of a cleanup is a step of the
+view, named by its object. Two of different objects exchange to the same view,
+also where both end a handle of one inner object, since which of the two ends
+is the last does not show there; so all orders end alike
+(`Confluence.finalsAgree`). `Machine.SameButOwners.drained` states this of
+machines: two `Cleanable` ones that differ only in which strand owes each
+cleanup, and which did those that are done, have equivalent drained forms. It
+takes no unproved premise. That a reached machine is `Cleanable`
+(`ConcurrencyProof/CleanupReached.lean`) takes two new facts of a step: it
+leaves a release of a frozen or one-word object's root owed only right after
+the object's end of life, and a strand it completes owes nothing.
+
+`StepBesideCleanup` says that a step is taken before the cleanups of any
+objects exactly when it is taken after them, to machines whose drained forms
+are equivalent. The machines themselves need not be: where a cleanup and the
+step end the two handles of an inner object, the order decides which strand
+owes that object's cleanup (`ownerDiffers`).
+
+An object's end of life and the release of its root are one unit there
+(`Machine.cleanObject`). `Machine.drain` recognizes a cleanup by the two events
+standing beside each other in the strand's trace, and a drain between them
+would let the strand's own step part them (a guard on `sharedFirst`).
+
+The proofs of the exchange also use `StepsIgnoreHandleCounts`, of a step where
+objects have other handle counts (`LEAN-L12/1964.md`).
+
+`proof/Fixtures/CleanupMachines.lean` decides these two statements at the
+machines cleaned from a script's states in every order. It decides the first
+also one step after them, and at the `Cleanable` ones among the machines that
+one change of the trace, an object or a queue makes of them.
+
+**The premises on handles.** `HandleFacts` holds three facts of a machine, and
+`HandlesFaithful` asks them of every execution that takes no more sites, as
+`ChoiceFaithful` asks the members' premises and that no strand is stuck. Pieces 2 and 3 take it through
+`TakenFaithful`, and so do the three simulation statements; piece 1 compares a
+serial execution with one that overlaps nothing and does not take it.
+
+`MembersEndNoOutsideShared` says that a
+taken member is handed no value that holds a handle of a shared object, and
+writes or consumes no place outside its own storage that holds one. A member
+that takes a further handle through a reference may end it, since the handle
+it was taken from outlives the member. It is false of `closesSee`,
+`nestedStuck` and `lateRelease`. `FrozenHoldsNoShared` says that no value in a
+frozen or one-word object holds such a handle [SHARE-1, TYPE-12]; without it a
+cleanup that moved could end a shared object's last handle. The third field,
+`owed`, is `CleanupOwned`: every stored handle names a live object, each live
+frozen or one-word object has a value and a walk that lists the value's handles,
+and each such cleanup a strand owes releases what its walk lists
+(`MemberResources`), wherever it stands in the queue. `MemberFacts` says this of
+the next step of a member only. An outside context may end the last handle too
+(`besideFlat`), and a cleanup may stand behind another that is not defined: a
+drain does it although no execution does, and with a walk that lists another
+object's handle it ends that one (`buriedCleanup`, which the review of #834
+found).
+
+`cleanupPremises_of` (`ConcurrencyProof/Reorder.lean`) proves that what the
+pieces take gives everything `CleanupTransfers` takes, for every order of the
+effects. Each premise is to come from:
+
+| Premise of `CleanupPremises` | Taken from | What is to give that |
+| --- | --- | --- |
+| No race in any order of effects | `ChoiceFaithful` | `ChapterTwelveRaceFree`: #831 fixes the statements its proof shares, #1930, #1931, #1932, #1949 and #1950 (delivery #1929) prove them, and #822 joins them |
+| Handles counted | `ChoiceFaithful` | `countHandles` of part L4 (#1798), proved |
+| Steps name places of their frame | `ChoiceFaithful` | `RowsStayLocalIn` from part L4 (#1882) |
+| No shared handle in a frozen or one-word object | `HandleFacts.frozen` | [SHARE-1, TYPE-12]; no statement gives it yet (the item named below) |
+| Each cleanup of a frozen or one-word object ends the handles its value holds (`CleanupOwned`); with the counts, an owed cleanup step is defined (`CleanupPremises.defined`) | `HandleFacts.owed` | the release walk of the object's type [STOR-3], for every such object and every strand; no statement gives it yet (the same item) |
+
+`MembersEndNoOutsideShared` is no part of `CleanupPremises`: the exchange holds
+without it, and it is what makes the exchanges reach the serial order. It is to
+come from [PAR-1] once that rule refuses such a member. The proofs of this
+premise and of the two that no statement gives yet are one item under #918, on
+the three premises of the rearrangement that have no source yet. It waits for
+#834 and #1868.
+
+**Why the pairs the serial order exchanges may be exchanged.** Such a pair is
+a step of a taken member, or of a strand under it, and an adjacent step of a
+strand outside that member. The strand that reached the site is joining, so it
+is not the outside strand. A taken member takes no waiting step
+(`MembersNeverWait`, proved). So it begins no atomic statement, closes no handle,
+starts and joins no context and does not end the execution. Each condition of
+`StepLabel.Independent`, or what `MayExchange` puts in its place, then follows
+from the statement named (inferred, no proof written; `serialByExchanges`
+decides the whole on the scripts). `ConcurrencyProof/MemberSteps.lean` states
+this of a `MemberPair`: both steps from one machine, or one after the other with
+only the second strand's own cleanup between. `MemberStepsApart` holds the first
+four rows, with `Machine.LeavesShared` for two steps of one machine, and
+`MemberStepsSpare` the rest. `MemberPair.mayPass` proves from the two that the
+outside step may pass the member's, and the member's the outside one where that
+does not end the execution. No absence of races alone gives the rows where a
+cleanup stands between the steps, since its end of life may be what orders them.
+`proof/Fixtures/MemberPairs.lean` decides both on the scripts:
+
+| Condition | What gives it for these pairs |
+| --- | --- |
+| The sources concern different strands | One strand is under the member and the other is not. Two steps of one strand keep their order |
+| No two accesses overlap where one writes | `PermissionSeparates` between two members' program accesses. Between a member and another strand, and for an object's release, `ChapterTwelveRaceFree`: two overlapping accesses are ordered by a start, a join or an object's use, and the rows below show that no such order stands between adjacent steps of the pair |
+| They use no object both, unless each only adds a handle; `MayExchange`: one of the two events only adds or ends a handle, and neither step ended a shared object's last | A member's uses are creations, shares, ends of handles and claims of words private to it (`SitesFaithfulIn.wordPrivate`). No strand outside holds a handle of an object the member created before the join. The member ends no handle of a shared object it was given (`MembersEndNoOutsideShared`); one it took itself is not the last, since the one it was taken from outlives the member (`HandlesCountedIn`, `RowsStayLocalIn`). An outside step that ends an object's last handle leaves the member none to use. The end of life and release of a frozen or one-word object are no steps of their own after a drain |
+| Where one claims a word, the other accesses no part of it | A member accesses only words private to it (`SitesFaithfulIn.wordPrivate`), which no strand outside it reaches |
+| Neither starts or joins the other's strand | The member starts and joins no context, and only the site's starter joins the member (`MembersJoinedByStarter`) |
+| Neither ends the execution | The member does not. An outside step that does is the last, and is taken off before the rearrangement (`LateAside`) |
+| Neither changes what the other's guard read | The member tests no guard. Beside an outside strand's guard it claims no word that strand reads (`SitesFaithfulIn.wordPrivate`), and begins and completes no statement. It writes no state of the guard's object, since only members of a site in that object's statement reach the state and no guard is tested while a statement holds the object (`AtomicExclusive`); and it writes no binding the test reads, since the test reads places of its own frame (`RowsStayLocalIn`) and contexts are apart (`StartedStrandIsolated`) |
+| Neither names a binding of an activation the other began, ended, left, dropped or joined | A step names places of its own frame or reached by references it holds (`RowsStayLocalIn`). References stay in their context (`ReferencesStayInContext`), and a member's reach the activations of its own and of the waiting strands above it, which no adjacent step changes |
+| Neither begins a new lifetime of a binding whose scope the other ends | The same |
+| No guard read a binding of an activation in the other's `acts` | The test's reads are of its own frame (`RowsStayLocalIn`), and no other strand's step begins, ends, leaves, drops or joins that frame's activation (`FrameReach.kept`) |
+
+The scripts `closesSee` and `nestedStuck` show the premise on shared handles in
+the third row needed. For the second row there is no such script.
+
+**How the three proofs may go** (inferred; of these only `CleanupsSettle`,
+`CleanupFinishes`, `StepBesideCleanup` and `CleanupProjects` are proved).
+
+- `CleanupTransfers`, by the parts above. That a drain gives one form in every
+  order, and that a step passes the cleanups beside it, also where it ends
+  handles of the same objects, is proved. What is open are the statements of
+  drained steps: that equivalent machines take the same ones, and that two of
+  them exchange or pass. The frame statements of section 3 are of
+  reached machines and do not reach drained ones. Their proofs use a few
+  invariants of such machines, so their premise may be widened to these (from
+  reading the proofs of `FrameRepeatsRows` and `FrameRepeatsObjects` before
+  they merged); #1963 does so.
+- `TakenReordersToSerial`: get the premises by `cleanupPremises_of`. Take the ending step off, if there is one. Map the
+  other steps to drained steps by projection, bring them to the serial order by
+  `Confluence.Exchanges.rearrange`, and expand each. Where the last machine
+  owes nothing, finish the cleanup, so that the whole store matches. Take the
+  ending step from the end of the serial part, and read the environment with
+  `OrdersReadBack`.
+- `LateStepsLeave`: from the frame statements, the cover and the invariants. It
+  uses neither of the other two.
 
 ### One level of nesting at a time
 
@@ -2219,9 +2512,12 @@ sites of origins of length `L` differ, and a member of such a site overlaps
 nothing inside under either.
 
 `LevelRelated` relates a serial machine `m` of `below L` to one `n` of
-`below (L + 1)`. `Machine.lower` puts each differing site of `n` that still
-waits at its join back on its starter's stack, and `m` holds what the result
-holds. For one site (`LevelSite.lower`):
+`below (L + 1)`. Each differing site of `n` that still waits at its join is put
+back on its starter's stack by itself, from `n` (`Machine.lowered`). At each
+root, activation and strand `m` holds what a site put back makes of it, and what
+`n` holds where none changes it (`Merged`, `Machine.LevelHolds`). Putting the
+sites back one after the other would need a proof that their order does not
+matter. For one site (`LevelSite.lower`):
 
 - the copies of the members that completed are reduced into the cells by the
   join's own `reduceCells`, and their activations are gone, as each return
@@ -2235,24 +2531,36 @@ holds. For one site (`LevelSite.lower`):
   a cell can pass through the member's own temporaries before it is written
   back [PAR-4], so in order those hold other values than in the taken member.
   `MemberSite.Contributions` compares this run with the member's actual run,
-  whose position `MemberPosition` gives.
+  whose position `MemberPosition` gives. A copy that holds nothing leaves its
+  cell empty: a member that has taken or released the value and not yet
+  written it back has emptied the cell in order (`releaseRewrite`,
+  `markRelease`, `takenCell`, `launchWhileTaken`). What a copy holds can be put
+  into its cell (`LevelSite.Open`), which `refInCell` shows is a condition.
 
 Seven statements between adjacent levels give the piece
-(`serialMatchesInOrder_of`, `ConcurrencyProof/Serial.lean`, with
-`TakenMemberStepsDefined`); section 7 lists them. A step of the level above is
-matched by one of the level below, except that a ready join of a differing
-site is matched by no step, its reduction being done below already. Direction
+(`serialMatchesInOrder_of`, `ConcurrencyProof/Serial.lean`); section 7 lists
+them. A step of the level above is matched by one of the level below, except
+that a ready join of a differing site is matched by no step, its reduction
+being done below already. The statements name the source below
+(`StepSource.under`): the starter for a member of a differing site, and the same
+source for any other. Without the name a step of another context would match
+as well (`twoLoops`), and direction (a) could not use the statement. Direction
 (b) goes down from the taken choice level by level, and direction (a) goes up
 from the choice that overlaps nothing, where a step below may need such joins
-first and is defined above by `TakenMemberStepsDefined`.
+first and is defined above because no strand is stuck.
 
 `Fixtures/NestingLevels.lean` decides each of the seven at every pair of
 machines the two sides reach together from the start, over every serial
 interleaving of the scripts it names, nested sites and contexts among them,
 and each guard names the kinds of step it met. `copyWrite` and
 `divergentCell`, which the premises exclude, fail there. The scripts are
-small, so this is a check of the statements and no proof of them. It passed
-in the `proof` check of 41facf976 (run 51393880811). Two trials with a wrong
+small, so this is a check of the statements and no proof of them. The first
+form of the relation passed in the `proof` check of 41facf976 (run 51393880811),
+and `releaseRewrite` and `markRelease` then showed it false (5ec0b0b50, run
+51474608787): it left the old value in the cell of an empty copy. The guards
+fail with that form put back (run 51482494496), with a member matched to
+itself (run 51482497523) and with one of two open sites left out (run
+51482501002). Two trials of the first form with a wrong
 relation failed five of its guards each: with the running member's contribution
 left out of the cell (4562fd732, run 51393875555) and with the first completed
 copy skipped by the reduction (6ee689327, run 51393875807).
@@ -2278,7 +2586,7 @@ names and leaves `X` open (section 8).
 | --- | --- | --- | --- | --- | --- |
 | A | 514 | `Concurrency.lean`, `ConcurrencyLemmas.lean`, `Rearrange.lean`, `ConcurrencyProof/Observables.lean` | the corrected statements of sections 1 and 2, each with its instance first; `AccumulationRecombines`, `MarkRecombines` and `AccumulationAnyTree` over a carrier; the shared statements below, each decided on the fixtures; `frameRepeats_of` (with `frameWrites_of` and `frameRecords_of` until #1197 proved those statements whole); `Confluence.Exchanges.rearrange` and `exchanges_of`; `permissionKeepsInOrder_of`, `hostEffectsFollowSharedState_of` and `nonCompletingIteration_of` | the three pieces and `ChapterTwelveRaceFree`, for the three simulation statements; the exchange statements, for `exchanges_of` | no |
 | S | 823 | `ConcurrencyProof/Judgments.lean` | `CertificateGivesDisjointness`, `NoLinearSelfHandle`, both proved (PR708) | nothing | no |
-| F1 | 824 | `ConcurrencyProof/FrameRows.lean` | `FrameRepeatsRows`: the steps of the class of rows, a row that goes on, calls, returns, makes a host call, takes an input or ends the execution, and a strand at a host call | nothing; rests on the shared lemmas of `FrameReads.lean` | yes |
+| F1 | 824 | `ConcurrencyProof/FrameRows.lean` | `FrameRepeatsRows`, proved: the steps of the class of rows, a row that goes on, calls, makes a tail transfer, returns, makes a host call, takes an input or ends the execution, the resume of a strand at a host call, and the host's production and termination | nothing; rests on the shared lemmas of `FrameReads.lean`, on `Pair` of `FrameSample.lean` and on the count of host effects of `StepCounts.lean` | yes |
 | F | 825 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/FrameReads.lean` | the corrected `ReadsAgree`, `FrameRepeatsFor` and `StepLabel` of section 3; `FrameFromEvents`, proved; the lemmas F1 to F3 share: a row, a lifecycle write and the end of an activation taken alike, and the operations of a step that keep the agreement | nothing | yes, once, in `StepWalk.lean` |
 | F2 | 1859 | `ConcurrencyProof/FrameObjects.lean` | `FrameRepeatsObjects`: creation, share, close, scope exit, the beginning and end of an atomic statement, an owed release or end of life, and the steps of a begun statement | nothing; rests on the shared lemmas of `FrameReads.lean` | yes |
 | F3 | 826 | `ConcurrencyProof/FrameSites.lean` | `FrameRepeatsSites`, proved: an overlap site under either choice, a start, a join, and the step of a strand that is joining | nothing; rests on the shared lemmas of `FrameReads.lean` and on two steps built side by side in `FrameSample.lean` (#1873) | yes |
@@ -2286,21 +2594,45 @@ names and leaves `X` open (section 8).
 | I | 827 | `ConcurrencyProof/HeldLive.lean`, `ConcurrencyProof/Invariants.lean` | `MembersJoinedByStarter`, `HolderPrefixesMembers`, `ReferencesStayInContext`, `HeldObjectsLive`, all proved | nothing | yes, once, in `HeldLive.lean`; `ReferencesStayInContext` takes the ordinary run's invariant (`MemberOrdinaryControl.lean`) |
 | G1 | 828 | `ConcurrencyProof/Guards.lean`, `ConcurrencyProof/FrameReach.lean` | `GuardHoldsAtEffect`, `GuardChangesOnlyByWrites`, both proved. `FrameReach.lean` says of no guard: a frame below another stays while that one does, a starter's frame stays while the strand it started has one, and so no step of another source ends an activation a waiting strand's frame may name (`FrameReach.kept`) | nothing; it uses `frameWrites` and `frameRecords` | yes |
 | G2 | 829 | `ConcurrencyProof/Holding.lean` | `ReadOnlyNeverWrites`, `AtomicExclusive`; `FrozenNeverChanges` is proved in `MemberObjectPlaces.lean` (#1130) | the frame statements, the invariants, `ReachableWellFormed` | yes |
-| R1 | 830 | `ConcurrencyProof/Separation.lean` | `StartedStrandIsolated`, `PermissionSeparates` | the frame statements, the invariants, `ReachableWellFormed` | no (inferred) |
+| R1 | 830 | `ConcurrencyProof/Separation.lean`, `LaunchAccesses.lean`, `StepEvents.lean` | `StartedStrandIsolated`, `PermissionSeparates`, both proved. `LaunchAccesses.lean` says of every interleaving that an access below a launched member is at its own storage or under no cell of the launch, and that two members of one site are of one launch; `StepEvents.lean` says whose events a step makes | nothing | yes, in `StepEvents.lean`; the accesses below a member go through `JoinWrites.stepMoves` |
 | R2 | 831 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/RaceFree.lean` | the six statements and the composition of [the three parts below](#the-three-parts-of-race-freedom): `chapterTwelveRaceFree_of` | `BindingsOrdered`, `StatesOrdered`, `HandlesOrdered`, `FrozenWordsOrdered` | no |
-| R2a | 1930 | `ConcurrencyProof/StrandOrder.lean` | `StrandsOrdered`, `ActivationsOrdered`, `BindingsOrdered` | nothing for the first; `StrandsOrdered`, `StartedStrandIsolated` and `PermissionSeparates` for the other two | yes (inferred) |
-| R2b | 1932 | `ConcurrencyProof/StateOrder.lean` | `StatesOrdered` | `StrandsOrdered`, `PermissionSeparates`, `AtomicExclusive` | yes (inferred) |
-| R2c | 1931 | `ConcurrencyProof/HandleOrder.lean` | `HandlesOrdered`, `FrozenWordsOrdered` | the four statements of R2a and R2b and their premises; `HandlesOrdered` for the second | yes (inferred) |
-| E | 1873 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/StrandOrigins.lean`, `StepActs.lean`, `StepCounts.lean`, `StepSquare.lean`, `FrameSample.lean` | `FrameActivationsExist`, `StepCountsFromEvents`, both proved; `StepSquare.commute`; and, as a trial of `FrameRepeatsFor` before F1 to F3, its whole conclusion for a call, a share and a start (`FrameSample.lean`), of which F3 uses the start and the lemmas on two steps side by side, and the last of F1 to F3 deletes what none of them uses | `FrameRepeats`, `EventsStayWithTheirStrand` | yes, once, in `StrandOrigins.lean`, and in `StepCounts.lean` for the ordered effects |
+| R2a | 1930 | `ConcurrencyProof/StrandOrder.lean`, `StrandTrace.lean`, `OwnProofs/ConstantsKept.lean` | `StrandsOrdered`, `ActivationsOrdered`, `BindingsOrdered`, all proved. `StrandTrace.lean` says what the trace holds of each strand's start and join | nothing; it uses R1's theorems and `StepEvents.lean` | yes: the split of `HeldLive.lean` also gives the recorded starts, and `StrandTrace.lean` splits a step at a join |
+| R2b | 1932 | `ConcurrencyProof/StateOrder.lean` | `StatementUsesOrdered`, `StatesOrdered` | `AtomicExclusive`; it uses `strandsOrdered` and `PermissionSeparates`; `StatesOrdered` is the first half of `StatementUsesOrdered` (`statesOrdered_of_statementUses`) | yes (inferred) |
+| R2c | 1931 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/HandleOrder.lean`, `HandleWitness.lean`, `HandlePlaces.lean`, `StepHistory.lean`, `StepUses.lean` | the statements `StatementUsesOrdered`, `HandlesMove` and `HoldersKeepOrder`; `HandlesOrdered` and `FrozenWordsOrdered` as `handlesOrdered_of` and `frozenWordsOrdered_of`. `StepUses.lean` gives each use of an object in a step its source | `StatementUsesOrdered`, `HandlesMove`, `HoldersKeepOrder`; `HandlesOrdered` for the second; it uses the first two theorems of R2a | yes, in `StepUses.lean` |
+| R2d | 1949 | `ConcurrencyProof/HandleMoves.lean` | `HandlesMove` | nothing | through `StepWalk.lean` (inferred) |
+| R2e | 1950 | `ConcurrencyProof/HolderOrder.lean` | `HoldersKeepOrder` | `StatementUsesOrdered`, `HandlesMove`; it uses the theorems of R1 and R2a | no (inferred) |
+| E | 1873 | `ConcurrencyLemmas.lean`, `ConcurrencyProof/StrandOrigins.lean`, `StepActs.lean`, `StepCounts.lean`, `StepSquare.lean`, `FrameSample.lean` | `FrameActivationsExist`, `StepCountsFromEvents`, both proved; `StepSquare.commute`; and, in `FrameSample.lean`, two steps built side by side (`Pair`), on which F1 and F3 build, the whole conclusion of `FrameRepeatsFor` for a start, which F3 uses, and, as a trial, that for a share, which F2 deletes where it does not use it | `FrameRepeats`, `EventsStayWithTheirStrand` | yes, once, in `StrandOrigins.lean`, and in `StepCounts.lean` for the ordered effects |
 | X | 832 | `ConcurrencyProof/Exchange.lean`, `IndependentReads.lean`, `StepKeeps.lean`, `WordAccess.lean`, `StepOrders.lean`, `StepCounts.lean` | `OrdersReadBack`, proved; `StepsExchange` and `StepsExchangeDiamond` as `stepsExchange_of` and `stepsExchangeDiamond_of`; the clause of `StepLabel.Independent` on the words a step claims | for the two exchanges alone, `FrameRepeats` and `EventsStayWithTheirStrand`; it uses the theorems of E, I and W and `FrameFromEvents` | yes, in `StepKeeps.lean` for what a strand's record keeps, in `WordAccess.lean` for the accesses at an empty word, and in `StepCounts.lean` for the ordered effects, the split E shares |
 | Y | 778 | set by item #778 | `AlikeRespectsSteps`, `EventsStayWithTheirStrand` | nothing | yes (inferred) |
-| M1 | 833 | `ConcurrencyProof/SerialLevels.lean`, `ConcurrencyProof/Serial.lean` | the relation between adjacent levels, the seven statements [below](#the-seven-parts-of-piece-1), and `SerialMatchesInOrder` (piece 1) from them (`serialMatchesInOrder_of`) | the seven statements, `TakenMemberStepsDefined` | only where a step reads the choice |
-| M2 | 834 | `ConcurrencyProof/Reorder.lean` | `TakenReordersToSerial` (piece 2), through `Confluence.Exchanges.rearrange` and `exchanges_of`, and `LateStepsLeave` (piece 3) | `StepsExchange`, `AlikeRespectsSteps`, `OrdersReadBack`, the frame statements, `SerialMatchesInOrder`, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants | no (inferred) |
+| M1 | 833 | `ConcurrencyProof/SerialLevels.lean`, `ConcurrencyProof/Serial.lean` | the relation between adjacent levels, the seven statements [below](#the-seven-parts-of-piece-1), and `SerialMatchesInOrder` (piece 1) from them (`serialMatchesInOrder_of`) | the seven statements | only where a step reads the choice |
+| M2 | 834 | `CleanupTransfers.lean`, `ConcurrencyProof/CleanupSteps.lean`, `ConcurrencyProof/Reorder.lean` | the statements of the three blocks below, each decided on the fixtures; `drainedExchanges_of`; `CleanupPremises.defined`; and `cleanupPremises_of` | the statements of `CleanupTransfers`, for `drainedExchanges_of`; `ChapterTwelveRaceFree`, for `cleanupPremises_of` | no |
+| M2a | 1869 | `CleanupTransfers.lean`, `ConcurrencyProof/CleanupMachines.lean`, `ConcurrencyProof/MemberSteps.lean` | the corrected statements of `CleanupTransfers`, those of its parts and those of a member's step, each decided on the fixtures; `distinct_of_reaches`, `drain_distinct`; `cleanupTransfers_of`, which gives `CleanupTransfers` (#1960); `MemberPair.mayPass` | the statements of M2a1 to M2a4, for `cleanupTransfers_of`; those of M2b1 and M2b2, for `MemberPair.mayPass` | no |
+| M2a1 | 1961 | `ConcurrencyProof/CleanupOrder.lean`, `CleanupReached.lean`, `CleanupSettle.lean`; states in `CleanupMachines.lean` | `CleanupsSettle`, proved, and `CleanupFinishes` from it; `Machine.SameButOwners.drained`; `cleanable_of_reaches` | the invariants, `ReachableWellFormed` | yes, in `CleanupReached.lean`, for what a strand owes |
+| M2a2 | 1962 | a file of its own; states in `CleanupMachines.lean` | `StepBesideCleanup` | `CleanupsSettle`; `Machine.SameButOwners` and `Machine.SameButOwners.drained` (`CleanupOrder.lean`), for the machines after a cleanup and the step, which may differ in who owes an inner object's cleanup; the frame statements, the invariants, `ReachableWellFormed` | yes (inferred) |
+| M2a3 | 1963 | a file of its own, and the frame proofs whose premise it widens | `DrainedStepsRespect` | `CleanupsSettle`, the frame statements, the invariants, `ReachableWellFormed`; starts after F1 and F2 | yes (inferred) |
+| M2a4 | 1964 | a file of its own | `DrainedStepsExchange`, `DrainedStepsPass` | the statements of M2a1 to M2a3, the exchange statements, the frame statements, the invariants, `ReachableWellFormed` | no (inferred) |
+| M2b1 | 1958 | a file of its own; states in `MemberSteps.lean` | `MemberStepsApart` | `StartedStrandIsolated`, `PermissionSeparates`, `ChapterTwelveRaceFree`, `AtomicExclusive`, `TakenMemberStepsDefined`, the invariants | no (inferred) |
+| M2b2 | 1959 | a file of its own; states in `MemberSteps.lean` | `MemberStepsSpare` | `StartedStrandIsolated`, `AtomicExclusive`, the invariants, `MembersNeverWait` | no (inferred) |
+| M2b | 1870 | `ConcurrencyProof/Reorder.lean` | `TakenReordersToSerial` (piece 2), through `Confluence.Exchanges.rearrange` and `drainedExchanges_of` | `CleanupTransfers`, `MemberStepsApart`, `MemberStepsSpare`, `OrdersReadBack`, the frame statements, `PermissionSeparates`, `ChapterTwelveRaceFree`, the invariants | no (inferred) |
+| M2c | 1871 | a file of its own | `LateStepsLeave` (piece 3) | the frame statements, the invariants | no (inferred) |
 | Z | 822 | `ConcurrencyProof/Theorems.lean` | each statement's theorem from the blocks' theorems, the whole frame statement of reads by `frameRepeats_of`, the three simulation statements by block A's theorems, and the table's rows including `TakenMemberStepsDefined` | every statement above and the five parts of #1031 below, with their premises proved by then | no |
 
-Blocks R1, R2 and M2 start from the statements item 833 corrected: R1, R2 and
-the parts of R2 read `CoveredIn` through `StepsFaithful`, and M2 proves pieces
-2 and 3.
+Blocks R1, R2 and M2a to M2c start from the statements items 833 and 834
+corrected: R1, R2 and the parts of R2 read `CoveredIn` through `StepsFaithful`,
+M2b and M2c prove pieces 2 and 3, M2a1 to M2a4 what M2b takes of the moved
+cleanup, and M2b1 and M2b2 what it takes of the pairs it exchanges. M2a merges
+first. The others can then be written at once, but for M2a3, which waits for F1
+and F2.
+
+One block for the whole proof of `CleanupTransfers` was replaced by these parts:
+the corrected statements would wait for 5,000 to 7,000 lines, by a guess, while
+the reordering proof was written against false ones. The corrected statements in
+one item and the four proofs in turn in another was not taken: one part held up
+would hold up the rest, and one review would cover all of them.
+
+One change with the whole proof that an overlapped execution is rearranged was
+not taken: its three parts could only be written one after another and would
+merge much later.
 
 ### The three parts of race freedom
 
@@ -2311,46 +2643,135 @@ execution, from what one step adds. `StepEstablishes` assumes the premises of
 `HandlesInOrder` before it: each object's creation happens before its later
 uses, and each use before a later end of the object's life.
 `chapterTwelveRaceFree_of` carries both through the induction. The parts are
-items of their own (#1930, #1931, #1932), which can be proved at once.
+items of their own (#1930, #1932, and #1931 with #1949 and #1950), which can be
+proved at once.
+One item for the statements and every proof was not taken: an error in a
+statement would be found late and, in a proof two to three times the first
+estimate (a guess), one part that is held up would hold up the others.
+The handle part is itself three items. One item proving it in order was not
+taken: an error in a statement would show late, while with the statements tried
+on small programs first, the two proofs can be written at once. Proving the
+order of every use in two atomic statements inside the handle part was not
+taken: the shared-state item proves the same order, and the one argument would
+be written twice.
 
 The table lists each statement, what it says, and which statement gives each
-step of its argument. The arguments are proposals: no proof of them is
-written.
+step of its argument. The first three are proved (`StrandOrder.lean`), and
+`HandleOrder.lean` proves the last two from the statements they name. The
+arguments of the other three are proposals.
 
 | Statement | Says | Argument, with what gives each step |
 | --- | --- | --- |
-| `StrandsOrdered` | of two uses, the earlier happens before the later, or a started context contains one strand and not the other, or the two are `Apart` | an invariant of the trace and the strand tree. Two contexts are separated by the one that does not prefix the other. A starter's use comes before its site, and so before a member's (`start`), or after the join, and so after it (`join`): `MembersJoinedByStarter`, proved. |
-| `ActivationsOrdered` | what a strand used before or in the step that begins an activation happens before each access to a binding of it | a strand outside the context that contains the activation has no access: `StartedStrandIsolated`. A strand inside it that is not the starter begins with that step or later: `StrandsOrdered`'s invariant, and the `start` event. |
-| `BindingsOrdered` | a step leaves no race on a binding or a named constant | `StrandsOrdered` leaves two cases. A context that separates the strands: `StartedStrandIsolated` puts the binding on one side. Two taken members: `PermissionSeparates`; the exception for an object's release is of no binding. No access writes a constant. |
-| `StatesOrdered` | a step leaves no race on a shared object's state | within one statement: `StrandsOrdered` and `PermissionSeparates`. Two statements: `AtomicExclusive`, then `atomicEnd` before the later `atomicEffect`. The creation before a statement's begin, or before the last handle's end, both of earlier steps: the assumed `HandlesInOrder`. The last end of a handle, the end of life and the release: the direct order of the first two, and one strand for the last two. |
-| `HandlesOrdered` | a step keeps `HandlesInOrder` | follow each handle by the position that holds it. A step puts a handle of `o` only where it took or shared one or created `o`: `HandlesCountedIn` before and after the step, with `FrameWrites` and `FrameRecords`, proved. A handle in a binding is reached by accesses that `BindingsOrdered` orders; one in a state, by those that `StatesOrdered` orders; one passed as an argument, by `ActivationsOrdered`; a result of a joined strand, by the `join`. The last handle's end comes before the end of life by the direct order. |
+| `StrandsOrdered` | of two uses, the earlier happens before the later, or a started context contains one strand and not the other, or the two are `Apart` | proved. Climb from each strand through the starters of members (`Under`); each climb ends at a context. Two contexts are separated by the one that does not prefix the other. Under one context, one strand is above the other or two members of one starter are. The facts of `StrandTrace.Log` below then give the `start`s down to a strand and the `join`s up from it. |
+| `ActivationsOrdered` | what a strand used before or in the step that begins an activation happens before each access to a binding of it | proved. Where a context separates the strands, `StartedStrandIsolated` leaves only the context the step starts, whose `start` follows the step's uses and comes before every event below it. Two taken members do not occur: an access to a binding of the activation is made from an origin that extends the activation's, or by the join that reads a member's copy (`StrandOrder.near`). It does not take `PermissionSeparates`. |
+| `BindingsOrdered` | a step leaves no race on a binding or a named constant | proved. `StrandsOrdered` leaves two cases. A context that separates the strands: `StartedStrandIsolated` puts the binding on one side. Two taken members: `PermissionSeparates`; the exception for an object's release is of no binding. No access writes a constant: `reaches_spares_constants`. |
+| `StatementUsesOrdered` | a step leaves no race on a shared object's state (`StatesOrdered`), and each leading use of the step that made the earlier access happens before the later access | within one statement: `StrandsOrdered` and `PermissionSeparates`. Two statements: `AtomicExclusive`, then `atomicEnd` before the later `atomicEffect`. The creation before a statement's begin, or before the last handle's end, both of earlier steps: the assumed `HandlesInOrder`. The last end of a handle, the end of life and the release: the direct order of the first two, and one strand for the last two. |
+| `HandlesMove` | a handle a step leaves somewhere new was taken elsewhere, or the step creates or shares the object or begins a statement on it; a handle taken and put nowhere is ended; a handle ended or closed was held | [below](#the-proofs-of-the-two-layers-of-the-handle-part) |
+| `HoldersKeepOrder` | the creation of a live object comes before whoever reads a holder of its handle, and each leading use of a step that used the object before whoever takes some holder's handle, or before a handle's end | [below](#the-proofs-of-the-two-layers-of-the-handle-part) |
+| `HandlesOrdered` | a step keeps `HandlesInOrder` | A use of the program reaches the object through a handle the step read or took, or through the strand's statement: `HoldersKeepOrder` puts the creation before it. A handle under a frozen value leads to that value's creation, by induction on `SelectsHandle`. When an object's life ends its count is 0, so no holder is left and `HoldersKeepOrder` puts each leading use before a `handleEnd`, which the direct order puts before the end of life. |
 | `FrozenWordsOrdered` | a step leaves no race on a frozen object's value or a word | the only write of a frozen value after its creation is its release: the creation and the end of life are ordered with every read by `HandlesOrdered`, and the release follows the end of life on its strand. No read comes between those two: `HandleSources`, in `StepsFaithful`, asks a live object with a positive count at each read. `HandlesInOrder` does not say it (`lateGuardRace`). Two accesses of a word that are both shared effects have the shared order; a word's creation and release are as for a frozen value. |
 
-Three facts a part has to prove for itself, since no statement of
+`StrandTrace.Log` holds at every machine an execution reaches (`logged`), and
+the other two parts may use it. It says of each strand `w` but the root:
+
+- the start of `w` comes before each event of `w`;
+- for a member of a taken site, its starter recorded that start, and either
+  is joining `w` still, or recorded the join after the last event of `w`, which
+  has completed;
+- between that start and that join, or the end of the trace, the starter
+  makes no use and starts only `w` and its siblings;
+- the strand that recorded an event is the longest that prefixes the event's
+  origin.
+
+No access an execution records writes a named constant
+(`reaches_spares_constants`, `OwnProofs/ConstantsKept.lean`). `StepWalk` says
+for it that the events a step appends apart from its named operations write no
+place.
+
+Two facts a part has to prove for itself, since no statement of
 `theorems.txt` gives them:
 
-- No access writes a named constant (R2a). `Access.admitted` refuses it for a
-  row. `reaches_keeps_constants` says that no constant's value changes and not
-  that the trace holds no such access, and `StepWalk` lets a step record any
-  event that names no object. The fact needs a walk that bounds the recorded
-  accesses, which #829 plans to add to `StepWalk`.
-- The order from an object's count of handles to its `handleEnd` events (R2c).
-  `ReleaseTrace` has it of a realized program only.
-- A handle inside a frozen value (R2c), by induction on `SelectsHandle`.
+- The order from an object's count of handles to its `handleEnd` events: the
+  fourth clause of `HandlesMove` (R2d). `ReleaseTrace` has it of a realized
+  program only.
+- A handle inside a frozen value, by induction on `SelectsHandle`: proved
+  (`HandleOrder.select_then`).
 
 `Fixtures/RacePartCases.lean` decides each statement's conclusion at every
 step of every interleaving of the scripts that meet the premises, among them
 one in which a started context takes the only handle of a frozen object out of
 a shared object's state, reads the value and ends the last handle
 (`frozenThroughState`). It also shows each conclusion false where a premise or
-an order is missing. This tests the statements; it proves none of them.
+an order is missing. It does the same for the three statements of the handle
+part, with the two halves of `HoldersKeepOrder` apart. This tests the
+statements; it proves none of them.
+
+#### The proofs of the two layers of the handle part
+
+A *leading use* of a step is a use that ends no handle and that no creation of
+the step comes before (`LeadingUse`). `StatementUsesOrdered` cannot speak of
+every use: a statement's completion makes `atomicEnd` and then `handleEnd`,
+and the next statement on the object is ordered after the first alone. The
+form without the restriction is false of `frozenThroughState`
+(`Fixtures/RacePartCases.lean`).
+
+What follows is a proposal for the two open statements; sizes are guesses.
+
+`HandlesMove` (#1949, 900 to 1,300 lines) takes no premise.
+
+- Relate `Held.handleList` to the places that hold a handle: the count is the
+  number of such paths, monotone and strict in them. `HandlePlaces.handle_place`
+  gives the path of a handle and `held_pos` that a holder makes the count
+  positive.
+- Then follow each kind of step by `StepWalk`. `frameWrites`, `frameRecords`
+  and `frameFromEvents` give what is untouched.
+- For the last clause, the machine refuses to end a handle of an object whose
+  count is 0, and the handle a row ends came from a place the row consumed or
+  wrote before, or from the strand's statement.
+- `MemberHandles.lean`, `HeldLive.lean`, `OwnProofs/HandleCount.lean` and
+  `OwnProofs/HandleMoves.lean` may have the lemmas already.
+
+`HoldersKeepOrder` (#1950, 800 to 1,200 lines) is an induction on the
+execution. The absence of a race and `HandlesInOrder` at the last machine give
+those of each earlier one. (A) names its half on the creation and (B) its half
+on the uses.
+
+- A step that takes or shares a holder and puts one passes on what was settled
+  or seen: its uses are one strand's, in one step, and it wrote the new place.
+  For a share, (A) goes on by `HandleOrder.settled_then`. A step that takes a
+  handle and puts none makes `handleEnd o`, and what was seen happens before it.
+- A place under a binding or a state, taken by a conflicting access:
+  `HandleOrder.seen_then`. One argument serves both roots.
+- A binding that a join drops: the joining strand's id prefixes the joined
+  one's, so their uses are not `Apart`. The first activation of a completed
+  context holds no handle; this needs a lemma from the check at the last
+  return and from isolation.
+- A guard that reads its words again, for (B): `membersNeverWait` shows the
+  strand is under no taken member, and `referencesStayInContext` covers a
+  binding reached through a reference. `HandleOrder.guard_then` is the use.
+- A handle under a frozen value `t`: (A) and (B) for `t` itself. A release of
+  the root of `t` follows `endOfLife t` on its strand.
 
 ### The seven parts of piece 1
 
-Each part is an item of its own that rests on item 833 alone, and proves one
-statement in the file that states it, under `ConcurrencyProof/`. The seven can
-be written at once. Each may use the frame statements, the member statements
-of #1031, the invariants and `ReachableWellFormed`.
+Each part is an item of its own and proves one statement in the file that
+states it, under `ConcurrencyProof/`. They rest on item 833, on item 1863, which
+corrected the relation and proved the shared statements on steps outside the
+open sites, and, where a running member's step is concerned, on item 1965. Each
+may use the frame statements, the member statements of #1031, the invariants
+and `ReachableWellFormed`.
+
+The corrected statements and every proof in one item was not taken: the
+corrections would wait for eight to fifteen thousand lines, by a guess, while
+the reordering proof was written against false statements.
+
+The lemmas the parts share come from those two items (1863 and 1965). Three
+other ways were not taken. One part writing the shared lemmas with its own proof:
+the other parts would wait longer, the corrections would reach main later and
+the review would be long. Each part writing those it needs: the same proof would
+be written three times, unified at the merge and changed in three places later.
+One item for all the shared lemmas: every part would wait for the remaining
+proofs, 2,000 lines or more by a guess, and the review would be longer.
 
 | Statement and file (add `.lean`) | What it says of two adjacent levels |
 | --- | --- |
@@ -2358,9 +2779,43 @@ of #1031, the invariants and `ReachableWellFormed`.
 | `SerialCalls` | A call, a return and a tail transfer match one step below. A member's last return is where the next member takes over. |
 | `SerialPending` | A release, an end of life and the drop of a replaced activation match the same step below. |
 | `SerialLaunch` | The step that reaches an overlap site matches the one below, which at a differing site pushes the members' frames. |
-| `SerialJoin` | A ready join of a differing site takes a step and the machine below stays related without one. Any other join matches one step, or none where the site has no member. |
+| `SerialJoin` | Split by whether the same strand waits at a join below. It does not: a join whose joined strands all completed, none included (`Machine.JoinReady`), is defined and not late, and the machine below stays related without a step. It does: the same strand joins below too. |
 | `SerialOthers` | The host's steps, the resumption of a waiting host call and the rows that start or join contexts match one step below. |
-| `SerialBack` | Taking `TakenMemberStepsDefined` and `SerialJoin`: a step below is matched by steps above; a final below whose members returned leads to a final above with the same store; and where nothing serial is left above, nothing is below, and the states no strand holds, and at a settled machine the stores, agree. |
+| `SerialBack` | Taking the six others: a step below is matched by steps above; a final below whose members returned leads to a final above with the same store; and where nothing serial is left above, nothing is below, and the states no strand holds, and at a settled machine the stores, agree. |
+
+**What the seven share.** `SerialShared.lean` states it, and
+`Fixtures/SerialShared.lean` decides each statement on the scripts but
+`SerialTurnKept`, `MemberRunsExtend` and `MemberEffect`. A site has a region, the
+roots and activations that putting it back may change (`LevelSite.region`,
+`LevelSite.actRegion`), and the relation is read region by region
+(`Machine.LevelAt`). The proofs are in the files the table names.
+
+| Statement | Proof | What it says | Used by |
+| --- | --- | --- | --- |
+| `LowerLocal` | `lowerLocal`, `SerialApart` | Putting a site back changes its region and its starter's record alone, and depends on nothing else. | all |
+| `SitesApart` | `sitesApart`, `SerialApart` | Two sites of one level open at once are of different contexts and their regions are apart. | #1864, #1865 |
+| `RelatedByRegion` | `relatedByRegion`, `SerialApart` | `LevelRelated` holds exactly where the machines agree site by site. A step of `n` alone, a site fewer and a site more are shown by it. | all |
+| `OutsideKeepsOpen` | `outsideKeepsOpen`, `SerialOutside` | A step of `n` outside a site leaves it open and leaves what putting it back gives, whether or not the level below takes a step. | #1864, #1865, #1866 |
+| `OutsideKeepsBelow` | `outsideKeepsBelow`, `SerialBelow` | Such a step below changes nothing at the site. | #1864, #1866 |
+| `SerialTurnKept` | `serialTurnKept`, `SerialBelow` | A source that is not late has its turn below exactly where it has it above. | all |
+| `OutsideRow` | `outsideRow`, `SerialOutsideRow` | A row outside every open site makes the same events and control at both levels, before its control is applied. | #1861, #1862, #1864 |
+| `OutsideStepLowers` | `outsideStepLowers`, `SerialLower` | A whole step outside every open site is a step below and keeps the relation, but for a launch the two levels treat differently and the host's termination. | #1861, #1862, #1928, #1864, #1866 |
+| `MemberStands` | `memberStands`, `SerialMember` | The starter below runs the member's frames, in its mode, owing what it owes. | #1861, #1862, #1928, #1864 |
+| `MemberRowLowers`, `MemberPendingLowers`, `MemberCleanupLowers`, `MemberRunsExtend`, `MemberEffect` | open, #1965 | A step of the running member below is the one its run `varied` takes, the runs alone go on to where they compare again, and the ordered effects are the same. | #1861, #1862, #1928, #1864, #1867 |
+
+Two of the open five are to be restated first, which was inferred from the
+definitions and shown by no script. `MemberRowLowers` relates the whole stores
+before the row's control is applied, while `MemberSite.Contributions` compares
+the two runs only after a whole step. `MemberRunsExtend` has to take as a
+premise that what the copies hold after the step can be put into the cells.
+
+No proof in the table takes an open statement as a premise. The lemmas of
+`MemberReplay*` were not generalized for this: they need completed children, a
+starter that is a member, and isolated runs.
+
+Each part keeps what no other uses: #1862 a member's last return, where the
+next member takes over; #1864 the new site; #1866 the host's termination;
+#1867 that a step below of a strand outside the open sites is one above.
 
 **The five parts of #1031.** Item #917 corrects the premises of section 4,
 keeps the five instances and both further checks, states the four component propositions in
@@ -4150,11 +4605,20 @@ these. `FrameFromEvents` is proved there whole by the walk of `StepWalk.lean`,
 which now says which activation a step drops (`Drops`) and that the events it
 appends on their own change no object (`EvKind.touchesObject`).
 
+F1's proof (#824): `FrameRows.lean` builds a step at both machines side by
+side (`FrameSample.Pair`). `controlAlike` has one case for each control of the
+class after the row, `resumeRepeats`, `produceRepeats` and `terminateRepeats`
+the steps that execute no row. Each writes only places the step's events name,
+so the agreement at those places carries the writes over. A return reads which
+values its activation holds, which `heldAlike` compares. The turn of a step
+at the second machine reads only the host's termination, at as many places as
+the step has host events (`StepCounts.strandTally`).
+
 F2's route (#1859): the seven controls of the class after `rowAlike`, namely
 create, share, close, scope exit, and the beginning and end of an atomic
 statement with the reads of its row; the three steps a strand owes, a
 release, an end of life and a drop; and a begun statement's word read, effect
-and reread. `ForgetProof.lean` splits the step function in the same cases for
+and reread. `StepCongr.lean` splits the step function in the same cases for
 two machines.
 
 F3's route (#826): `FrameRepeatsSites` is proved with no premise
@@ -4175,7 +4639,7 @@ starts now, and S has merged (PR708); Z starts when the other blocks have
 merged and item 777 has proved `ReachableWellFormed`. A block whose proof splits the step function
 by cases starts after A and part L6's model have merged: F1, F2, F3, I, G1,
 G2 and M1, by the routes of section 5. The column "Splits the step function"
-says which. With the shared statements written, X, R1, R2 and M2 take as
+says which. With the shared statements written, X, R2, M2b and M2c take as
 premises only statements, each of which the table above names, and none of
 them a step of `stepStrand`: they prove by those statements (inferred: no
 proof of them is written), so they need only A, and part L6's two host steps
@@ -4233,13 +4697,15 @@ The decidable forms hold at every machine the scripts' executions pass
 through, the creations and ends of life of `consumer`, `closeInStatement`
 and `lateRelease` among them. Item #1197 proved `FrameWrites` and
 `FrameRecords` by the walk over every kind of step, and #825
-`FrameFromEvents`; F1 to F3 prove `FrameRepeats` by cases over the controls.
+`FrameFromEvents`; F1 to F3 prove `FrameRepeats` by cases over the controls, of
+which F1's part (`FrameRepeatsRows`) and F3's (`FrameRepeatsSites`) are proved.
 
-**Shared with part L1.** Items 777, 778 and 779 have had no run on
-2026-12-07 and each splits the step function by cases. The frame lemmas are
-the ones `StepsCommute` (item 779) needs; what it needs beyond block X's
-exchange lemma is in section 6 ("The exchange"). The items of part L1 may
-then take these statements as premises instead of proving their own.
+**Shared with part L1.** Item 778's lemmas are proved by the one comparison of
+a step from two machines in `StepCongr.lean`, which `StepsIgnoreTraceAndCounts`
+shares; they take no frame lemma. The frame lemmas are the ones `StepsCommute`
+(item 779) needs; what it needs beyond block X's exchange lemma is in section 6
+("The exchange"). Item 779 may take these statements as premises instead of
+proving its own.
 
 **What the source rows give.** The construct table's rows include starts
 and atomic statements (`proof/Whitefoot/Rows.lean`, `sourceRowWith`).
@@ -4580,5 +5046,10 @@ Proofs that discharge all their premises fill their rows directly. These
 include `memberObjectPlaces`, `memberFactsRestrict`, `memberBirths`,
 `memberOtherSteps` and `memberPlacesStable`, which composes five proved
 statements.
+`cleanupsSettle` and `cleanupFinishes` fill theirs too. The rows of
+`TakenReordersToSerial`, `LateStepsLeave`, `CleanupTransfers`, its other
+clauses and parts, `MemberStepsApart` and `MemberStepsSpare` are open;
+`drainedExchanges_of`, `cleanupPremises_of`, `cleanupTransfers_of` and
+`MemberPair.mayPass` are conditional and fill none.
 Block A groups the rows of part L12 by block under comment lines that
 name each block's item and file, as part L9's rows are grouped.

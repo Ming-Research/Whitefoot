@@ -562,6 +562,10 @@ impl Env for GrownEnsures<'_> {
         }
     }
 
+    fn const_generic_name(&self, _: DeclarationId) -> Option<String> {
+        None
+    }
+
     fn const_field(&self, _: DeclarationId, _: &[u32]) -> Option<Num> {
         None
     }

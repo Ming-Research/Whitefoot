@@ -7,10 +7,9 @@ import Whitefoot.Concurrency
 # The statements of part L6
 
 The sentences of chapter 9 and of HOST-2 and HOST-3 that state a consequence
-rather than a definition, each written as a closed `Prop` and listed in
-`theorems.txt`. A statement about executions takes `RealizesCalls` and the
-premises other parts owe (`Realize.lean`), each by its name, and holds for
-every input.
+rather than a definition, each written as a closed `Prop`. A statement
+about executions takes `RealizesCalls` and the premises other parts owe
+(`Realize.lean`), each by its name, and holds for every input.
 -/
 
 namespace Kernel
@@ -89,13 +88,15 @@ def CallRowComposes : Prop :=
 
 /-- What a function's row and contract say of two places at a node holds at
 every running frame there: two resolved places `rowApart` holds apart at the
-node of the frame's function select no overlapping places. -/
+node of the frame's function select no overlapping places, where their
+subscripts, ranges and shapes are within bounds (`Realization.placeHeld`). -/
 def RowApartHolds {T K C P : Type} [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
     (p q : RPlace T),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
     rowApart f.boundary (r.states fn i) p q = true →
+    r.placeHeld m fr fn i p = true → r.placeHeld m fr fn i q = true →
     ∀ x ∈ r.selAt m fr fn i p, ∀ y ∈ r.selAt m fr fn i q, x.overlaps y = false
 
 /-- EFF-5, clause 1, and STATE-6: two places of different roots that a
@@ -154,7 +155,8 @@ Given that OWN-7's `disjoint` verdicts over the state's answers are true
 contract hold apart is (`RowApartHolds`, which `RowApartSound` gives), at
 every step of a call or of a self-tail transfer, which is judged as every call
 is [FN-10], two compared effects of which one writes name places that do not
-overlap. -/
+overlap, where the paths meet the conditions OWN-7's judgment speaks under
+(`Realization.standsAt`). -/
 def ArgumentsDoNotInterfere : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
@@ -166,6 +168,7 @@ def ArgumentsDoNotInterfere : Prop :=
     f.body = some b → (b.node i).callSite? = some site → boundaryOf prog site.callee = some callee →
     (x, y) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site) →
     (x.access.write || y.access.write) = true →
+    r.standsAt m fr fn i x.access.path = true → r.standsAt m fr fn i y.access.path = true →
     ∀ p ∈ r.placesAt m fr fn i x.access.path, ∀ q ∈ r.placesAt m fr fn i y.access.path,
       p.overlaps q = false
 

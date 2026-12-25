@@ -38,12 +38,13 @@ use super::super::goal::{
     EvaluatedValueOccurrence, GoalDatum, GoalExpression, GoalOperation, GoalProjection,
 };
 use super::super::model::{
-    BindingId, CheckedCallSeparationPositions, CheckedConversionMode, CheckedExpression,
-    CheckedFunction, CheckedIntegerOperation, CheckedStatement, FunctionId, expression_children,
+    BindingId, CheckedConversionMode, CheckedExpression, CheckedFunction,
+    CheckedIntegerOperation, CheckedStatement, FunctionId, expression_children,
 };
 use super::super::permission::visit_read_bindings;
 use super::super::places::{CapturedTerm, CapturedValue};
 use crate::NodePath;
+use crate::diagnostic_repairs::SeparationForm;
 
 /// [MSR-1] observe the measure that has no declared field to reference.
 pub(super) fn derived_measure_borrow(place: &str) -> String {
@@ -1661,7 +1662,7 @@ pub(super) fn loop_invariant_backedge(disposition: Disposition, name: &str) -> S
 }
 
 /// [EFF-5] a call whose two substituted entries no admitted family separated,
-/// by the first position the checker handed over and by whether one argument
+/// by what is not proved of them and by whether one argument
 /// supplies both entries. The facts may already refute the separation, so
 /// proving it is offered only where it can hold; changing what the call
 /// passes works either way [DIAG-1]. A position beside a window's `next` or
@@ -1671,34 +1672,37 @@ pub(super) fn loop_invariant_backedge(disposition: Disposition, name: &str) -> S
 /// supplies both entries, the callee's row can instead name their common path
 /// once.
 pub(super) fn call_separation(
-    position: Option<CheckedCallSeparationPositions>,
+    form: SeparationForm,
     one_argument: bool,
 ) -> &'static str {
-    use CheckedCallSeparationPositions as Positions;
-    match (position, one_argument) {
-        (Some(Positions::Live(_)), false) => {
+    match (form, one_argument) {
+        (SeparationForm::INDEX_AND_WINDOW, false) => {
             "when the index can be below the window's length here, prove that before this call; otherwise pass an index this call proves below it"
         }
-        (Some(Positions::Live(_)), true) => {
+        (SeparationForm::INDEX_AND_WINDOW, true) => {
             "when the index can be below the window's length here, prove that before this call; otherwise pass an index this call proves below it, or replace the callee's row entries at or below their common path with one `writes` entry of that path"
         }
-        (Some(Positions::IndexOutsideRange(..)), false) => {
+        (SeparationForm::INDEX_OUTSIDE_RANGE, false) => {
             "when the index can lie outside the range here, prove before this call that it is below the range's start or at or after its end; otherwise pass positions this call proves apart"
         }
-        (Some(Positions::IndexOutsideRange(..)), true) => {
+        (SeparationForm::INDEX_OUTSIDE_RANGE, true) => {
             "when the index can lie outside the range here, prove before this call that it is below the range's start or at or after its end; otherwise pass positions this call proves apart, or replace the callee's row entries at or below their common path with one `writes` entry of that path"
         }
-        (Some(Positions::RangeWithinLength(_)), false) => {
+        (SeparationForm::RANGE_WITHIN_LENGTH, false) => {
             "when the range can end at or below the window's length here, prove that before this call; otherwise pass a range this call proves ends there"
         }
-        (Some(Positions::RangeWithinLength(_)), true) => {
+        (SeparationForm::RANGE_WITHIN_LENGTH, true) => {
             "when the range can end at or below the window's length here, prove that before this call; otherwise pass a range this call proves ends there, or replace the callee's row entries at or below their common path with one `writes` entry of that path"
         }
-        (Some(Positions::Ranges(..)), false) => {
+        (SeparationForm::RANGES, false) => {
             "when the two ranges can lie apart here, prove before this call that one ends at or before the other starts, or that one is empty; otherwise pass ranges this call proves apart"
         }
-        (Some(Positions::Ranges(..)), true) => {
+        (SeparationForm::RANGES, true) => {
             "when the two ranges can lie apart here, prove before this call that one ends at or before the other starts, or that one is empty; otherwise pass ranges this call proves apart, or replace the callee's row entries at or below their common path with one `writes` entry of that path"
+        }
+        (SeparationForm::PLACES_APART, false) => "pass places this call proves do not overlap",
+        (SeparationForm::PLACES_APART, true) => {
+            "pass places this call proves do not overlap, or replace the callee's row entries at or below their common path with one `writes` entry of that path"
         }
         (_, false) => {
             "when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap"
@@ -1708,6 +1712,10 @@ pub(super) fn call_separation(
         }
     }
 }
+
+/// [OP-11] an exchange whose two places are not proved to be apart, or to be
+/// two of one length.
+pub(super) const EXCHANGE_SEPARATION: &str = "prove before the `swap` that the two positions are distinct, or exchange places that are equal or disjoint without an ancestor relation";
 
 /// Where an opaque struct that a constructor `call` or a destructuring `let`
 /// names comes from, which selects the repair of its refusal [TYPE-2].

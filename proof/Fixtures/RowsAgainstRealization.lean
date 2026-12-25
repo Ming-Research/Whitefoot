@@ -76,7 +76,7 @@ def rowDifferences (m : Machine SourcePt) (st : Strand SourcePt) : List (String 
         let before := rowStoreBefore firstCaseCode m st f
         let v : Valuation := fun _ => 0
         let accs := RowEvent.accesses evs
-        let want := nodeAccesses c a node.evs
+        let want := nodeAccesses (keyWidths v) c a node.evs
         let names := (accs.filterMap fun x => match x.place.root with
           | .binding _ y => if machineName y then some y else none
           | _ => none).eraseDups
@@ -91,7 +91,7 @@ def rowDifferences (m : Machine SourcePt) (st : Strand SourcePt) : List (String 
           (if accessesMatch c.tc v m.store before f.act ctl.pendingDest accs want then [] else ["accessesMatch"]) ++
           (if controlMatches c fn prog tableNodeOf v a node.evs store f.act ctl then []
             else ["controlMatches"]) ++
-          (if writesMatchSources c before accs a node.evs ctl then [] else ["writesMatchSources"]) ++
+          (if writesMatchSources (keyWidths v) c before accs a node.evs ctl then [] else ["writesMatchSources"]) ++
           (if walk then ["creation walk"] else [])
         let whole := stepRealizes cells v prog tableNodeOf noFacts fn j m.store f.act before (f :: rest)
           (.ok store evs ctl)

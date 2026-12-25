@@ -517,30 +517,6 @@ theorem control (h : Quiet Z a m) {ctl : Control P} (kind : (ctl.realizable || c
 
 /-! ## A strand that waits -/
 
-private theorem test_reads {hs : List ObjId} (t : Test) : ∀ {s : Store} {acc : List Access} {b : Bool}
-    {reads : List Access}, evalTest hs t s acc = .ok (b, reads) → (∀ x ∈ acc, x.kind = .read) →
-    ∀ x ∈ reads, x.kind = .read := by
-  induction t with
-  | read p k ih =>
-    intro s acc b reads ok before
-    simp only [evalTest] at ok
-    split at ok
-    · cases ok
-    · refine ih _ ok fun x hx => ?_
-      rcases List.mem_append.mp hx with hx | hx
-      · exact before x hx
-      · rw [List.mem_singleton.mp hx]
-    · cases ok
-  | result b =>
-    intro s acc b' reads ok before
-    simp only [evalTest, Except.ok.injEq, Prod.mk.injEq] at ok
-    rw [← ok.2]
-    exact before
-  | outside why =>
-    intro s acc b reads ok
-    simp only [evalTest] at ok
-    cases ok
-
 theorem guarded (h : Quiet Z a m) {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
     (ok : atomicStep m st o hd seen next = .next n e) : Quiet Z a n := by
   simp only [atomicStep] at ok
@@ -559,7 +535,7 @@ theorem guarded (h : Quiet Z a m) {o : ObjId} {hd : Atomic} {seen : List (Held �
         rcases List.mem_cons.mp hk with rfl | hk
         · exact plain_kind (by simp) (by simp) (by simp)
         · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hk
-          have reading := test_reads _ tested (fun _ h => by cases h) x hx
+          have reading := StepWalk.evalTest_reads tested (fun _ h => by cases h) x hx
           exact access_kind (fun ne => (ne reading).elim) (by rw [reading]; simp)
       · split at ok
         · cases ok
@@ -587,7 +563,7 @@ private theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
         ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true) ∧
       ∀ a ∈ RowEvent.accesses evs, a.kind = .consume → a.updateTarget = false →
         ∀ o, a.place ≠ ⟨.state o, []⟩ := by
-  obtain ⟨reach, agree, found, _, share, history⟩ := hfrom
+  obtain ⟨reach, agree, found, _, share, history, _⟩ := hfrom
   have stack := agree.2 run.2.1 s st found
   rw [run.2.2.2.1, frames] at stack
   obtain ⟨⟨fn, j, b, a, point, body, state, agrees⟩, _⟩ := stack

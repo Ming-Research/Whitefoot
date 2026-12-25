@@ -75,7 +75,7 @@ jobs:
       run: ${{ steps.scope.outputs.run }}
       lot: ${{ steps.scope.outputs.lot }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit }}
           fetch-depth: 0
@@ -88,7 +88,7 @@ jobs:
             echo "lot=$lot" >> "$GITHUB_OUTPUT"
             base=$(python3 -B .github/lot_manifest.py base)
           else
-            base=$(git merge-base refs/remotes/origin/main HEAD)
+            base=$(sh .github/merge-base.sh)
           fi
           if git diff --quiet "$base" HEAD -- \
             compiler/src/backend/concurrent_map.c \
@@ -128,7 +128,7 @@ jobs:
     steps:
       # The pull request's head, the revision a merge would take, rather
       # than the merge commit a pull request run checks out by default.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
       - name: Set the scratch root
@@ -157,11 +157,11 @@ jobs:
         env:
           UNIT: map sanitizers (${{ matrix.os }})
         run: |
-          python3 -B .github/junit.py stages --command map-sanitizers --job "$UNIT" --unit "$UNIT" \
+          python3 -B .github/junit.py stages --command map-sanitizers --job "$UNIT" --unit="$UNIT" \
             --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
             --record "$WHITEFOOT_TIME_BUDGET_RECORD"
           echo "artifact=stages-map-sanitizers-$(printf '%s' "$UNIT" | tr -c 'A-Za-z0-9._-' '-')" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && inputs.call && steps.stages.outcome == 'success' }}
         with:
           name: ${{ steps.stages.outputs.artifact }}
@@ -195,10 +195,12 @@ jobs:
               out.append(f'  <testsuite name={quoteattr(key)} tests="0" failures="0" errors="{int(failed)}" skipped="0">')
               if failed:
                   text = f"the job {key} ended in {result}; the run's list of jobs says which step"
-                  note = ((value or {}).get("outputs") or {}).get("note")
+                  outputs = (value or {}).get("outputs") or {}
+                  note = outputs.get("note")
                   if note:
                       text = f"{note}\n{text}"
-                  out.append(f"    <error message={quoteattr(text)}>{escape(text)}</error>")
+                  kind = ' type="recurs"' if result == "failure" and outputs.get("recurs") == "true" else ""
+                  out.append(f"    <error{kind} message={quoteattr(text)}>{escape(text)}</error>")
               out.append("  </testsuite>")
           out.append("</testsuites>")
           path = os.path.join(os.environ["RUNNER_TEMP"], "junit", "Test results.xml")
@@ -303,13 +305,13 @@ jobs:
             echo "The stage files are incomplete after a wait of $delay s."
           done
           exit 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: test-results
           path: ${{ runner.temp }}/junit
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ inputs.batch_manifest != '' }}
         with:
           name: lot-check-${{ github.run_attempt }}

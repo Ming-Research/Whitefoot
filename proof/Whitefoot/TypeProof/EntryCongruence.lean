@@ -893,7 +893,7 @@ private theorem bodyTyEq : bodyTy (inContext es cx) = post (inContext es) (bodyT
         rfl
     · rfl
   all_goals
-    simp only [exprEq, cxScope, lookupEq, localEq, cxLocals, binderEq, destrEq,
+    simp only [exprEq, cxScope, cxLocals, binderEq, destrEq,
       assignEq, callEq, atomEq, jumpEq, matchEq, ↓boolBranch]
   all_goals
     repeat' first | rfl | apply sameBind; intro a | split

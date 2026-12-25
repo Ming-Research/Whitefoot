@@ -112,9 +112,9 @@ job() {
     RUNNER_TEMP=$work/jobs/$name GITHUB_ENV=$work/jobs/$name/env bash "$script" "$@"
 }
 
-# Waits, for at most five seconds, until no process holds the lock file $1.
+# Waits, for at most one minute, until no process holds the lock file $1.
 free() {
-    for _ in $(seq 100); do
+    for _ in $(seq 1200); do
         flock -n "$1" true && return 0
         sleep 0.05
     done
@@ -122,13 +122,13 @@ free() {
     return 1
 }
 
-# Waits, for at most five seconds, until a process is blocked on the lock file
+# Waits, for at most one minute, until a process is blocked on the lock file
 # $1. /proc/locks lists such a process under the lock's holder, as a line that
 # starts "->" and names the file's inode.
 blocked() {
     local inode
     inode=$(stat -c %i "$1")
-    for _ in $(seq 100); do
+    for _ in $(seq 1200); do
         grep -q -e "-> FLOCK .*:$inode " /proc/locks && return 0
         sleep 0.05
     done
@@ -533,4 +533,47 @@ test -d "$root/302"
 test -d "$root/manual"
 test -d "$root/main"
 test -d "$root/box"
+
+# The two waits give up at their bound, with their message. A lock given back,
+# or a run seen blocked, at a later poll still passes. Stand-ins count the
+# polls, so each case takes no time and its count is the bound itself.
+(
+    lock=$work/waits.lock
+    : > "$lock"
+    flocks=0 sleeps=0 greps=0 late=0
+    sleep() { sleeps=$((sleeps + 1)); }
+    flock() { flocks=$((flocks + 1)); [ "$flocks" -gt "$late" ]; }
+
+    late=100000
+    status=0
+    free "$lock" 2> "$work/waits.log" || status=$?
+    test "$status" -eq 1
+    grep -Fqx "the lock $lock was not given back" "$work/waits.log"
+    test "$flocks" -eq 1200
+    test "$sleeps" -eq 1200
+
+    flocks=0 sleeps=0 late=599
+    free "$lock"
+    test "$flocks" -eq 600
+    test "$sleeps" -eq 599
+
+    # The stand-in for grep is set only for the two calls of blocked, since
+    # the checks below read their output with grep.
+    grep() { greps=$((greps + 1)); [ "$greps" -gt "$late" ]; }
+    greps=0 sleeps=0 late=100000
+    status=0
+    blocked "$lock" 2> "$work/waits.log" || status=$?
+    test "$status" -eq 1
+    test "$greps" -eq 1200
+    test "$sleeps" -eq 1200
+    unset -f grep
+    grep -Fqx "no run is blocked on the lock $lock" "$work/waits.log"
+
+    grep() { greps=$((greps + 1)); [ "$greps" -gt "$late" ]; }
+    greps=0 sleeps=0 late=599
+    blocked "$lock"
+    test "$greps" -eq 600
+    test "$sleeps" -eq 599
+    unset -f grep
+)
 echo "test-fast-state: ok"

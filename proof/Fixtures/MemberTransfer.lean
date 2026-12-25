@@ -608,7 +608,7 @@ theorem covered {m : M} (mem : m.members = members) (shape : traceShape m = true
   rcases atMember with own | ⟨pair, place⟩
   · exact .inl own
   · cases pair
-    refine .inr ⟨?_, ⟨.write, none, false⟩, List.mem_cons_self, rfl, fun _ => rfl,
+    refine .inr ⟨?_, ⟨.write, none, false, false⟩, List.mem_cons_self, rfl, fun _ => rfl,
       .inl rfl⟩
     intro z l entry _ _
     rw [mem] at entry
@@ -1131,9 +1131,8 @@ theorem facts {m : M} (path : Reaches code env launched m) (cover : CoveredIn vi
     inexhaustible := fun _ _ => rfl
     reached := .step _ made _ (.strand []) rfl (.step _ shared _ (.strand []) share_step
       (.step _ launched _ (.strand []) launch_step path))
-    faithful := ⟨cover, sitesFaithful m, locality m, ?_, FirstFrameTailsIn.of_noTail rows_noTail⟩
+    faithful := ⟨cover, sitesFaithful m, locality m, ?_, FirstFrameTailsIn.of_noTail rows_noTail, ?_⟩
     lawful := cellsLawful m
-    names := ?_
     sites := site_facts
     resources := ?_
     soloHandles := fun _ _ _ launch n path => by

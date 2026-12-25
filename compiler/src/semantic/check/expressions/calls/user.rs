@@ -14,8 +14,8 @@ use super::super::super::super::goal::{
     GoalProjection,
 };
 use super::super::super::super::model::{
-    BindingId, CheckedCallContract, CheckedEffectStep, CheckedEffects, CheckedExpression, CheckedMode, CheckedNominalKind,
-    CheckedRangeSource, CheckedSegmentSelect, CheckedSegmentSource,
+    BindingId, CheckedCallAccess, CheckedCallContract, CheckedEffectStep, CheckedEffects, CheckedExpression, CheckedMode, CheckedNominalKind,
+    CheckedRangeSource, CheckedReferenceEvent, CheckedSegmentSelect, CheckedSegmentSource,
     CheckedSetTarget, CheckedStatePath, CheckedType,
 };
 use super::super::super::super::places::{
@@ -26,8 +26,8 @@ use super::super::super::super::place_graph::Side;
 use super::super::super::super::places::compare::{
     Comparison, Known, Meeting, separable_by_position,
 };
-use super::super::super::separations::{ComparedEntry, OpenPairs, OpenRule, call_comparison};
-use super::super::super::contract_reads::{ContractReadStep, range_term_goal};
+use super::super::super::separations::{ComparedEntry, EventSite, OpenPairs, OpenRule, call_comparison};
+use super::super::super::contract_reads::{ContractReadStep, range_term_goal, row_call_steps};
 use super::super::super::generics::{
     GenericArgument, GenericParameterKey, HEAP_ALLOCATING_PRELUDE_FUNCTIONS,
 };
@@ -70,6 +70,8 @@ impl EntryAccess {
 /// how it was spelled.
 #[derive(Clone)]
 struct SubstitutedEntry {
+    /// The entry in the call's own terms, for the judgments a proof answers.
+    stated: CheckedCallAccess,
     /// A proof-only contract observation; compared only across arguments.
     contract_read: bool,
     /// The stop of a contract read whose place ends above a position the
@@ -93,6 +95,11 @@ struct SubstitutedEntry {
     /// actual argument, and the places one entry may name are alternatives
     /// that never conflict with each other [EFF-5].
     origin: usize,
+}
+
+/// An argument's position in its call.
+fn parameter_position(argument: usize) -> Result<u32, CheckStop> {
+    u32::try_from(argument).map_err(|_| SemanticCompilerFailure::CounterOverflow.into())
 }
 
 /// A bound call's row and contract come from the same instantiated formal.
@@ -580,7 +587,13 @@ impl<'unit> Checker<'_, 'unit> {
         // [EFF-5] would otherwise report against that row.
         let atomic_target =
             self.check_atomic_update_row(node, &actual_paths, &substituted, bindings)?;
-        let contract_reads = self.contract_read_footprint(check_context, signature)?;
+        // [OP-11] an exchange's two arguments may name one place and it has no
+        // body that relies on what its contract reads, so it compares none.
+        let contract_reads = if Checker::is_swap_row(signature) {
+            Vec::new()
+        } else {
+            self.contract_read_footprint(check_context, signature)?
+        };
         let mut compared = substituted.clone();
         let origin_start = substituted
             .iter()
@@ -705,6 +718,10 @@ impl<'unit> Checker<'_, 'unit> {
             }
             if let Some(actual) = actual_paths.get(argument).filter(|actual| !actual.is_empty()) {
                 compared.push(SubstitutedEntry {
+                    stated: CheckedCallAccess::Below {
+                        argument: parameter_position(argument)?,
+                        steps: self.types.contract_call_steps(read, signature, node),
+                    },
                     contract_read: true,
                     stop: read.stop.clone(),
                     key_set: false,
@@ -728,6 +745,9 @@ impl<'unit> Checker<'_, 'unit> {
                 continue;
             }
             compared.push(SubstitutedEntry {
+                stated: CheckedCallAccess::KeySets {
+                    argument: parameter_position(argument)?,
+                },
                 contract_read: false,
                 stop: None,
                 key_set: true,
@@ -1022,7 +1042,7 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<(), CheckStop> {
         let exchange = Checker::is_swap_row(signature);
         let formal = Checker::formal_row_places(signature)?;
-        let (comparison, met) = call_comparison(exchange);
+        let (comparison, met) = call_comparison(exchange, self.types.declarations.rule_set());
         let mut unstated = None;
         for (index, left) in entries.iter().enumerate() {
             let mut open = Vec::new();
@@ -1082,16 +1102,11 @@ impl<'unit> Checker<'_, 'unit> {
                 continue;
             }
             let compared = |entry: &SubstitutedEntry| ComparedEntry {
+                stated: entry.stated.clone(),
                 place: entry.place.clone(),
                 contract_indices: entry.contract_indices.clone(),
                 argument: entry.argument,
                 key_set: entry.key_set,
-                declared: !entry.contract_read
-                    && !entry.key_set
-                    && signature
-                        .parameters
-                        .get(entry.argument)
-                        .is_some_and(|parameter| parameter.mode.is_reference()),
             };
             let pairs = OpenPairs {
                 site: self.types.declarations.tree.path(node)?.clone(),
@@ -1126,7 +1141,7 @@ impl<'unit> Checker<'_, 'unit> {
         formal: &[ResolvedPlace],
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<(), CheckStop> {
-        let (comparison, met) = call_comparison(exchange);
+        let (comparison, met) = call_comparison(exchange, self.types.declarations.rule_set());
         let refused = |meeting: Meeting| met(meeting) && !meeting.admitted();
         let first = rights
             .iter()
@@ -1307,6 +1322,10 @@ impl<'unit> TypeContext<'unit> {
                     EntryAccess::Read
                 };
                 entries.push(SubstitutedEntry {
+                    stated: CheckedCallAccess::Below {
+                        argument: parameter_position(index)?,
+                        steps: row_call_steps(signature, &formal.steps),
+                    },
                     contract_read: false,
                     stop: None,
                     key_set: false,
@@ -1333,6 +1352,9 @@ impl<'unit> TypeContext<'unit> {
                     .is_copy_place_type(check_context, signature, index)
                     .is_none_or(|copy| !copy);
                 entries.push(SubstitutedEntry {
+                    stated: CheckedCallAccess::Value {
+                        argument: parameter_position(index)?,
+                    },
                     contract_read: false,
                     stop: None,
                     key_set: false,
@@ -1432,7 +1454,10 @@ impl<'unit> TypeContext<'unit> {
                 bindings,
                 &entry.place,
                 &event,
-                Some(self.declarations.tree.path(node)?),
+                Some(EventSite {
+                    path: self.declarations.tree.path(node)?,
+                    event: CheckedReferenceEvent::Call(entry.stated.clone()),
+                }),
             )?;
         }
         Ok(())
@@ -2035,7 +2060,11 @@ impl<'unit> TypeContext<'unit> {
             if shifts_origin || removes_selection {
                 Checker::invalidate_window_references(bindings, &window, shifts_origin);
             } else {
-                self.preserve_window_references(site, bindings, &window)?;
+                let asked = EventSite {
+                    path: site,
+                    event: CheckedReferenceEvent::Call(entry.stated.clone()),
+                };
+                self.preserve_window_references(&asked, bindings, &window)?;
             }
         }
         Ok(())

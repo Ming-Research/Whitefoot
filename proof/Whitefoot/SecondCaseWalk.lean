@@ -12,7 +12,8 @@ The walk checks each machine and accumulates the problems of every ready
 frame. A leaf has status 0, only root-strand events and no problems.
 Race freedom follows for prefixes because steps append to the trace.
 For coverage, follow each execution from the start, keeping the walk's
-arrival records equal to the execution's at the same index.
+arrival records equal to the execution's at the same index. The walk
+carries the call results along with those records.
 -/
 
 namespace Kernel
@@ -123,7 +124,7 @@ private theorem atIndex {env : Env} {ms : List (Machine SourcePt)} (ex : Executi
       ∃ (n : Nat) (k : FactsCarry),
         walk secondCaseCode ({} : Env).unordered (checked secondCaseCode) (advance secondCaseSym)
           finish n k m = true ∧ k.prev = m ∧
-        (arrivalRecords secondCaseSym.joinOf secondCaseSym.preds (fromStart ms))[i]? = some k.records ∧
+        (arrivalRecords secondCaseSym.joinOf secondCaseSym.preds secondCaseSym.opens (fromStart ms))[i]? = some k.records ∧
         ∀ sf ∈ readyOf m, readyCheck (spec secondCaseSym) k.records k.wits m sf.1 sf.2 = []
   | 0, m, hm, _ => by
     have h0 := (execution_steps ex).1

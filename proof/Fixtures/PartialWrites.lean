@@ -63,8 +63,8 @@ def prm : RowParams :=
       match src.expand path with
       | [n] => if n == "place_back" || n == "box_slots_new" then .operation n else secondCaseParams.callee src path
       | _ => secondCaseParams.callee src path
-    step := fun _ s => match s with
-      | .field "inner" => some 0
+    step := fun _ s => match s.kids with
+      | [.leaf _, .leaf f] => if f.text == "inner" then some 0 else none
       | _ => none }
 
 def tys (fn : String) : List (String × MT) :=
@@ -146,6 +146,7 @@ def sp (src : Source) : SourceStateParams setting where
     | some s => if s.stmt.prod == "invariant_stmt" then
         (RelRead.localInvariant s.stmt).map fun i => { i with rel := i.rel.measures rel (tyOf f.name) } else none
     | none => none
+  rowReading st r args := (readOccurrence MT.ownedTy? st r args).map (.occurrence (Inventory.of []) [])
 
 /-! ### Whether each call is usable, and what the headers list -/
 

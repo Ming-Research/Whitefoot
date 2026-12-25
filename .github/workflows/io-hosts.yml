@@ -36,7 +36,9 @@ name: io-hosts
 run-name: ${{ inputs.call && format('io-hosts {0} on {1}', inputs.call, inputs.runner) || '' }}
 
 on:
+  # The engine's trial branches run only the workflows written for a trial.
   push:
+    branches-ignore: ['wf-try/**']
   pull_request:
     types: [opened, reopened, ready_for_review]
   # weekly.yml calls this workflow on main's head, once a week.
@@ -118,13 +120,13 @@ jobs:
       why: ${{ steps.scope.outputs.why }}
     steps:
       # The deciding scripts, from this workflow's own revision.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: .github
           persist-credentials: false
       # The revision checked, with the history of every branch, for its change
       # from main.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
           path: checked
@@ -175,14 +177,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
 
-      # `completion-test` writes its harness under this root, and the step below
-      # runs that harness by path. Naming the root here keeps the two agreed; it
-      # is set from a step because the `runner` context is not available to a
-      # job-level `env:` block.
+      # `completion-test`, which a step below runs through make, writes its
+      # harness under this root and runs it from there. The root is set from a
+      # step because the `runner` context is not available to a job-level
+      # `env:` block.
       - name: Set the scratch root
         run: |
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
@@ -254,12 +256,12 @@ jobs:
         env:
           WF_REQUIRE_LINUX_IO_URING: '1'
         run: |
-          perl .github/run-check.pl compiler/test-build-corpus \
+          perl .github/run-check.pl compiler/test-build-driver-count \
             cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus --no-run
-          perl .github/run-check.pl compiler/test-corpus \
+          perl .github/run-check.pl compiler/test-driver-count \
             cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus \
             programs::driver_count::driver_count_matches_started_roles_under_three_cpu_affinity -- --ignored --exact
-          perl .github/run-check.pl compiler/test-corpus \
+          perl .github/run-check.pl compiler/test-busy-ring \
             cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus \
             programs::busy_ring_receive::a_tcp_receive_releases_an_atomic_computation_with_an_idle_driver -- --exact
 
@@ -279,10 +281,10 @@ jobs:
         id: stages
         if: ${{ !cancelled() && inputs.call }}
         run: |
-          python3 -B .github/junit.py stages --command io-hosts --job 'completion-linux (ubuntu-24.04)' --unit 'completion-linux (ubuntu-24.04)' \
+          python3 -B .github/junit.py stages --command io-hosts --job 'completion-linux (ubuntu-24.04)' --unit='completion-linux (ubuntu-24.04)' \
             --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
             --record "$WHITEFOOT_TIME_BUDGET_RECORD"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && inputs.call && steps.stages.outcome == 'success' }}
         with:
           name: stages-io-hosts-completion-linux
@@ -295,6 +297,11 @@ jobs:
     if: needs.scope.outputs.run == 'true' && needs.scope.outputs.needed == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
+    # Set where a compiler rejected the code, which a second run would reject
+    # again (.github/junit.py recurs): no other check of a merge compiles the
+    # Windows code. The job `Test results` marks the failure with it.
+    outputs:
+      recurs: ${{ steps.recurs.outputs.recurs }}
     env:
       # The C compiler for the runtime units and the test images: clang from
       # llvm-mingw, naming the target explicitly as every whitefootc clang
@@ -310,10 +317,10 @@ jobs:
         # to {0} and sets GITHUB_ACTION to the step's id, or to __run,
         # __run_2, ... for a step without one, so a step added without an id
         # or without a row in the table fails the final verdict for want of a
-        # budget. The three steps that say `shell: bash` below are not timed.
+        # budget. The steps that say `shell: bash` below are not timed.
         shell: bash -c 'exec perl .github/run-check.pl "$GITHUB_ACTION" bash --noprofile --norc -eo pipefail "$0"' {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.commit || github.event.pull_request.head.sha || github.sha }}
 
@@ -385,9 +392,11 @@ jobs:
           fi
           make --version
           echo "Make workers: $NUMBER_OF_PROCESSORS"
+          mkdir -p "$RUNNER_TEMP/build-logs"
           make -C compiler -j"${NUMBER_OF_PROCESSORS:?}" completion-windows-cross WINDOWS_CC="$WINDOWS_CLANG" \
             WINDOWS_LLVM_CC="$WINDOWS_CLANG" SHELL=bash \
-            COMPLETION_TMP="$(cygpath -u "$RUNNER_TEMP")/completion"
+            COMPLETION_TMP="$(cygpath -u "$RUNNER_TEMP")/completion" \
+            2>&1 | tee "$RUNNER_TEMP/build-logs/windows-test-images.log"
 
       # Both chains start after image construction and share this step's lock.
       # Each stage owns its command group and keeps its own status and timing.
@@ -400,9 +409,13 @@ jobs:
           stage_script() {
             cat > "$scratch/$1.sh"
           }
+          mkdir -p "$RUNNER_TEMP/build-logs"
+          # Each stage's output is also kept, for the step that says whether a
+          # compiler rejected the code.
           stage() {
             WHITEFOOT_CHECK_STAGE_GROUP=1 \
-              perl .github/run-check.pl "$1" bash --noprofile --norc -eo pipefail "$scratch/$1.sh"
+              perl .github/run-check.pl "$1" bash --noprofile --norc -eo pipefail "$scratch/$1.sh" \
+              2>&1 | tee "$RUNNER_TEMP/build-logs/$1.log"
           }
 
           # A MinGW UCRT image imports the C runtime through api-ms-win-crt-* or
@@ -699,6 +712,13 @@ jobs:
           if [ "$native_status" -ne 0 ]; then exit "$native_status"; fi
           exit "$programs_status"
 
+      - name: Say whether a compiler rejected the code
+        id: recurs
+        if: ${{ failure() && inputs.call && (steps.windows-test-images.outcome == 'failure' || steps.windows-checks.outcome == 'failure') }}
+        shell: bash
+        run: |
+          python -B .github/junit.py recurs --log "$(cygpath -m "$RUNNER_TEMP")"/build-logs/*.log >> "$GITHUB_OUTPUT"
+
       # Collect records outside the owned group, which a deadline may stop
       # before the launcher can finish waiting. Judge each record with its own
       # pending markers, and require both chain records once the launcher ran.
@@ -729,10 +749,10 @@ jobs:
         shell: bash
         run: |
           record=$(cygpath -w "$WHITEFOOT_TIME_BUDGET_RECORD")
-          python -B .github/junit.py stages --command io-hosts --job 'completion-windows (windows-latest)' --unit 'completion-windows (windows-latest)' \
+          python -B .github/junit.py stages --command io-hosts --job 'completion-windows (windows-latest)' --unit='completion-windows (windows-latest)' \
             --out-dir "$RUNNER_TEMP/stages" ${{ job.status == 'success' && '--require-records' || '' }} \
             --record "$record" --record "$record.native" --record "$record.programs"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && inputs.call && steps.stages.outcome == 'success' }}
         with:
           name: stages-io-hosts-completion-windows
@@ -766,10 +786,12 @@ jobs:
               out.append(f'  <testsuite name={quoteattr(key)} tests="0" failures="0" errors="{int(failed)}" skipped="0">')
               if failed:
                   text = f"the job {key} ended in {result}; the run's list of jobs says which step"
-                  note = ((value or {}).get("outputs") or {}).get("note")
+                  outputs = (value or {}).get("outputs") or {}
+                  note = outputs.get("note")
                   if note:
                       text = f"{note}\n{text}"
-                  out.append(f"    <error message={quoteattr(text)}>{escape(text)}</error>")
+                  kind = ' type="recurs"' if result == "failure" and outputs.get("recurs") == "true" else ""
+                  out.append(f"    <error{kind} message={quoteattr(text)}>{escape(text)}</error>")
               out.append("  </testsuite>")
           out.append("</testsuites>")
           path = os.path.join(os.environ["RUNNER_TEMP"], "junit", "Test results.xml")
@@ -846,13 +868,13 @@ jobs:
             echo "The stage files are incomplete after a wait of $delay s."
           done
           exit 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: test-results
           path: ${{ runner.temp }}/junit
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ inputs.batch_manifest != '' }}
         with:
           name: lot-check-${{ github.run_attempt }}

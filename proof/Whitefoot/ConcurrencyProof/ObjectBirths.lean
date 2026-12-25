@@ -372,13 +372,13 @@ theorem birthWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     StepWalk c env s (Births (P := P)) where
   pending := fun h _ ok _ _ _ _ _ _ => h.pending ok
   row := by
-    intro a r code t evs ctl y h _
+    intro a r code t evs ctl y h _ _
     exact Births.claims _ (Births.emit (m := { a with store := t }) (h.keep rfl rfl rfl rfl) y _)
-  set := fun h _ _ _ _ _ _ _ => h.keep rfl rfl rfl rfl
-  emit := fun h _ => h.emit _ _
+  set := fun h _ _ _ _ _ _ _ _ => h.keep rfl rfl rfl rfl
+  emit := fun h _ _ => h.emit _ _
   ended := fun h => h.keep rfl rfl rfl rfl
   drop := fun h _ => h.keep rfl rfl rfl rfl
-  write := fun h ok => h.write ok
+  write := fun h ok _ => h.write ok
   counts := fun h _ _ _ _ => h.keep rfl rfl rfl rfl
   call := by
     intro a m y o args h _ _
@@ -391,13 +391,13 @@ theorem birthWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     exact h.keep rfl rfl rfl rfl
   launch := fun h _ _ => Births.launch _ _ _ _ _ _ _ _ h
   inOrder := fun h _ _ => Births.inOrder _ _ _ _ _ h
-  create := fun h _ ok _ => (h.create ok).keep rfl rfl rfl rfl
-  share := fun h ok => h.share ok
-  close := fun h ok _ _ _ _ _ _ _ => (h.close ok).keep rfl rfl rfl rfl
+  create := fun h _ ok _ _ _ => (h.create ok).keep rfl rfl rfl rfl
+  share := fun h ok _ => h.share ok
+  close := fun h ok _ _ _ _ _ _ _ _ _ _ => (h.close ok).keep rfl rfl rfl rfl
   begin := fun h ok => h.begin ok
-  complete := fun h ok _ _ _ _ _ _ _ => (h.complete ok).keep rfl rfl rfl rfl
-  reduce := fun h ok => h.reductions ok
-  results := fun h ok => h.results ok
+  complete := fun h ok _ _ _ _ _ _ _ _ => (h.complete ok).keep rfl rfl rfl rfl
+  reduce := fun h ok _ => h.reductions ok
+  results := fun h ok _ => h.results ok
   commit := fun h => h.keep rfl rfl rfl rfl
 
 /-- The host's two steps create no object. -/

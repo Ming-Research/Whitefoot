@@ -100,6 +100,7 @@ pub(crate) enum Parts {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Capability {
     Yes,
+    No,
     ByParts,
     ByBound,
     NotApplicable,
@@ -684,6 +685,7 @@ impl<V: Types> Resolver<'_, V> {
         self.by_parts(ty, |this, kind, row| {
             Some(match row.cells.copy.first()? {
                 Capability::Yes => Verdict::Holds,
+                Capability::No => Verdict::Fails,
                 Capability::NotApplicable => return None,
                 Capability::ByBound => match kind {
                     Kind::Parameter { copy, .. } => Verdict::from(*copy),
@@ -827,6 +829,19 @@ impl<V: Types> Resolver<'_, V> {
                         | SharedAccess::HostHandle
                 )
             }) {
+                return Some(Some(part));
+            }
+        }
+        Some(None)
+    }
+
+    /// The first type of a path below a place of the type, the type itself
+    /// among them, whose Shared access cell is `shared handle`: a write or a
+    /// consumption of the place may end that handle [PAR-1].
+    pub(crate) fn first_shared_handle(&self, ty: V::Ty) -> Option<Option<V::Ty>> {
+        for part in self.paths_below(ty)? {
+            let (_, row) = self.described(part)?;
+            if row.cells.shared_access.contains(&SharedAccess::SharedHandle) {
                 return Some(Some(part));
             }
         }

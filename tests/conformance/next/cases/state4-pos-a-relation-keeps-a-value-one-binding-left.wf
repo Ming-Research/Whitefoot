@@ -1,0 +1,27 @@
+fn probe(x: u64, n: u64, c: Bool, d: Bool) -> r: unit pure contract {
+  requires x < n;
+  requires n <= 1000_u64;
+} {
+  let a = x;
+  let m = n;
+  if c {
+    let next_a = a + 1_u64;
+    if next_a < n {
+      set a = next_a;
+    }
+    set m = m + 1_u64;
+  }
+  if d {
+    let next_a = a + 1_u64;
+    if next_a < n {
+      set a = next_a;
+    }
+    set m = m + 1_u64;
+  }
+  invariant first: a < n;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

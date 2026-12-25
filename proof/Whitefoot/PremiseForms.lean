@@ -10,7 +10,9 @@ machines an execution passes through has a form here that decides it at one
 machine, over any code and views over any place type (`SitesOf`):
 `coveredInB` (`CoveredIn`), `siteChecks` and `sitesAtChoice` (the clauses of
 `SitesFaithfulIn` at one machine), `rowsStayLocalAt` (`RowsStayLocalIn`),
-`handlesCountedAt` (`HandlesCountedIn`), `cellsHoldAt` and `noCellsAt` (the
+`handlesCountedAt` (`HandlesCountedIn`), `frozenHoldsNoSharedAt`
+(`FrozenHoldsNoShared`), `membersEndNoOutsideSharedAt`
+(`MembersEndNoOutsideShared`), `cleanupOwnedAt` (`CleanupOwned`), `cellsHoldAt` and `noCellsAt` (the
 part of `CellsLawfulIn` a machine decides), `copyNamesAt` (`CopyNamesApart`),
 `soloLocations` (`SoloRow`), `membersReturnedB` (`MembersReturned`),
 `resourcesB` (`MemberResources`), `firstFrameChecks` (`FirstFrameTailsIn`) and
@@ -167,7 +169,7 @@ def sitesAtChoice (env : Env) (J : Judges Q) (S : SitesOf Q) (c : C) (m : Machin
   siteChecks (fun o n sv count => sv.fitsLaunch (env.overlap o n) count) J S c m &&
     wordCallsIn J S.view m
 
--- spec PAR-1 5b667647bb999256
+-- spec PAR-1 dc35131b6545d3cd
 /-- The row check of `FirstFrameTailsIn` at one machine: a strand whose
 running frame is the first frame of a member, the frame of its activation
 `(y, 0)`, makes a self-tail transfer only where that member's view has a row
@@ -281,6 +283,61 @@ def rowsStayLocalAt (c : C) (env : Env) (m : Machine P) : Bool :=
 /-- `HandlesCountedIn` at one machine. -/
 def handlesCountedAt (m : Machine P) : Bool :=
   m.objects.all fun (o, ob) => !ob.live || ob.handles == handlesHeld m o
+
+/-- `FrozenHoldsNoShared` at one machine. -/
+def frozenHoldsNoSharedAt (m : Machine P) : Bool :=
+  m.store.roots.all fun (r, h) =>
+    match r with
+    | .frozen _ | .word _ => !m.holdsShared h
+    | _ => true
+
+/-- `MembersEndNoOutsideShared` at one step, of source `s` from `m₀` to
+`m₁`. -/
+def membersEndNoOutsideSharedAt (m₀ m₁ : Machine P) (s : StepSource) : Bool :=
+  (m₁.members.all fun (y, k) =>
+    !k.taken || decide ((y, k) ∈ m₀.members) || m₁.store.roots.all fun (r, h) =>
+      match r with
+      | .binding a _ => a != (y, 0) || !m₁.holdsShared h
+      | _ => true) &&
+  m₀.members.all fun (y, k) =>
+    !k.taken || !y.isPrefixOf (m₀.originOf s.concerns) ||
+      (m₁.trace.toList.drop m₀.trace.size).all fun e =>
+        match e.kind with
+        | .access a => !a.writes || ownRootB y a.place.root || !(m₀.store.get? a.place).any m₀.holdsShared
+        | _ => true
+
+/-- `StoredHandlesLive` decided. -/
+def storedHandlesLiveB (m : Machine P) : Bool :=
+  m.store.roots.all fun h => h.2.handleList.all fun o => (m.obj? o).any Obj.live
+
+/-- What `MemberResources` says of the step a strand owes next, decided where
+the walk of a release lists the value's handles in their own order. -/
+def pendingOwnedB (m : Machine P) (st : Strand P) : Bool :=
+  match st.pending with
+  | .release p walk :: _ =>
+    (match m.store.get? p with
+     | some (.owned v) => walk v == v.handles
+     | _ => true) &&
+    m.objects.all fun (o, ob) =>
+      ob.live || p.root != ob.kind.root o || (m.store.root? p.root).isSome
+  | .endOfLife o r :: _ =>
+    r.isNone && (m.obj? o).any fun ob =>
+      ob.live && ob.handles == 0 && (m.walk? o).isSome && (m.store.root? (ob.kind.root o)).isSome
+  | _ => true
+
+/-- `CleanupOwned.objects` of object `o` with record `ob`, decided as
+`pendingOwnedB` decides a walk. -/
+def objectOwnedB (m : Machine P) (o : ObjId) (ob : Obj) : Bool :=
+  decide (ob.kind = .shared) || !ob.live ||
+    match m.walk? o, m.store.root? (ob.kind.root o) with
+    | some walk, some (.owned v) => walk v == v.handles
+    | _, _ => false
+
+/-- `CleanupOwned` at one machine. -/
+def cleanupOwnedAt (m : Machine P) : Bool :=
+  storedHandlesLiveB m && (m.objects.all fun (o, ob) => objectOwnedB m o ob) &&
+    m.strands.all fun st => st.pending.all fun x =>
+      !m.cleanupEntry x || pendingOwnedB m { st with pending := [x] }
 
 /-- The part of `CellsLawfulIn` that names no law: at each strand's site,
 each cell of an operation holds a value as the strand reaches it. -/

@@ -11,7 +11,7 @@
 
 use std::collections::BTreeSet;
 
-use super::super::kernel::property::recording::{self, Change, Deviation, Question, Record};
+use super::super::kernel::property::recording::{self, Change, Question, Record};
 use super::super::kernel::property::{
     Capacity, Declared, Kind, Modifiers, Place, PreludeStruct, Resolver, Table, Types,
 };
@@ -277,9 +277,6 @@ impl TypeContext<'_> {
             .iter()
             .zip(recording::expected_tables())
             .map(|(expected, table)| match expected.change {
-                Change::Active(deviation) => {
-                    self.deviation_answer(deviation, question, ty, original, base_table)
-                }
                 Change::Table(_) => answer(table),
                 Change::Site { .. } => original,
             })
@@ -295,41 +292,6 @@ impl TypeContext<'_> {
             new: original,
             under,
         });
-    }
-
-    /// The answer the active checker gives under `deviation`, from the
-    /// table's answer `answer` to `question` about `ty`.
-    fn deviation_answer(
-        &self,
-        deviation: Deviation,
-        question: Question,
-        ty: CheckedType,
-        answer: Option<bool>,
-        table: &Table,
-    ) -> Option<bool> {
-        match deviation {
-            // No copy, where the table gives the runtime-capacity Array its
-            // element's Copy answer [OWN-1].
-            Deviation::RuntimeArrayCopy => {
-                let CheckedType::Buffer { element } = ty else {
-                    return answer;
-                };
-                let element = self.element_type(element).ok()?;
-                let view = PropertyView(self);
-                let resolver = Resolver {
-                    table,
-                    types: &view,
-                };
-                if question == Question::Copy
-                    && answer.is_some()
-                    && answer == resolver.copy(element)
-                {
-                    Some(false)
-                } else {
-                    answer
-                }
-            }
-        }
     }
 
     /// The types this check formed: every complete nominal instance, every
@@ -370,6 +332,22 @@ impl TypeContext<'_> {
             formed.insert(signature.result);
         }
         formed
+    }
+
+    /// Whether a value of each nominal type is or holds a handle of a shared
+    /// object, by nominal id, as the table answers it [PAR-1]; a type it
+    /// cannot answer holds one.
+    #[cfg(test)]
+    pub(super) fn nominals_holding_handles(&self) -> Vec<bool> {
+        let view = PropertyView(self);
+        let resolver = Resolver {
+            table: &super::super::kernel::property::TABLE,
+            types: &view,
+        };
+        self.nominals
+            .iter()
+            .map(|nominal| resolver.first_shared_handle(CheckedType::Nominal(nominal.id)) != Some(None))
+            .collect()
     }
 
     /// Records, for every concrete type this check formed, the properties
@@ -415,6 +393,11 @@ impl TypeContext<'_> {
             }
             if let Ok(old) = self.const_eligible_type(ty) {
                 self.record_concrete_property(Question::ConstItem, ty, None, None, old, |r| r.const_item(ty));
+            }
+            if let Ok(part) = self.first_shared_handle_part(ty) {
+                self.record_concrete_property(Question::SharedHandle, ty, None, None, part.is_some(), |r| {
+                    r.first_shared_handle(ty).map(|part| part.is_some())
+                });
             }
             if let Some(shape) = self.container_shape(ty) {
                 self.record_concrete_property(
@@ -569,7 +552,6 @@ mod tests {
                     .map(|expected| match expected.change {
                         Change::Table(_) => Some(false),
                         Change::Site { .. } => answer,
-                        Change::Active(Deviation::RuntimeArrayCopy) => answer.map(|_| false),
                     })
                     .collect();
                 assert_eq!(record.under, under);
@@ -600,7 +582,7 @@ mod tests {
             let whole_checks = CONCRETENESS_CHECKS.replace(Some(0)).unwrap();
             assert_eq!(questions, [
                 Question::Copy, Question::Drop, Question::ReleaseDoesWork,
-                Question::Equality, Question::ConstItem,
+                Question::Equality, Question::ConstItem, Question::SharedHandle,
             ]);
 
             let recording = recording::Recording::start();

@@ -38,7 +38,7 @@ def Progress : Option Obj → Option Obj → Prop
     (x.live = false → y.live = false) ∧
     (y.live = false → x.live = false ∨ x.handles = 0)
 
-private theorem Progress.refl (x : Option Obj) : Progress x x := by
+theorem Progress.refl (x : Option Obj) : Progress x x := by
   cases x <;> simp [Progress]
   exact Or.inl
 
@@ -71,9 +71,9 @@ def Zero (m : Machine P) (o : ObjId) : Prop :=
 def Clean (m : Machine P) (p : Place) : Prop :=
   ∃ o b, m.obj? o = some b ∧ b.live = false ∧ b.handles = 0 ∧ p = ⟨b.kind.root o, []⟩
 
-private theorem Life.refl (m : Machine P) : Life m m := fun _ => .refl _
+theorem Life.refl (m : Machine P) : Life m m := fun _ => .refl _
 
-private theorem Life.zero (h : Life m n) (z : Zero m o) : Zero n o := by
+theorem Life.zero (h : Life m n) (z : Zero m o) : Zero n o := by
   obtain ⟨a, ha, za⟩ := z
   have g := h o
   rw [ha] at g
@@ -81,7 +81,7 @@ private theorem Life.zero (h : Life m n) (z : Zero m o) : Zero n o := by
   | none => rw [hb] at g; contradiction
   | some b => rw [hb] at g; exact ⟨b, hb, g.2.1 za⟩
 
-private theorem Life.dead (h : Life m n) (d : DeadZero m) (ho : n.obj? o = some b) (hb : b.live = false) :
+theorem Life.dead (h : Life m n) (d : DeadZero m) (ho : n.obj? o = some b) (hb : b.live = false) :
     b.handles = 0 ∧ ∃ a, m.obj? o = some a ∧ a.handles = 0 ∧ b.kind = a.kind := by
   have g := h o
   rw [ho] at g
@@ -92,7 +92,7 @@ private theorem Life.dead (h : Life m n) (d : DeadZero m) (ho : n.obj? o = some 
     have z := (g.2.2.2 hb).elim (d o a ha) id
     exact ⟨g.2.1 z, a, rfl, z, g.1⟩
 
-private theorem Life.clean (h : Life m n) {p : Place} (hp : Clean m p) : Clean n p := by
+theorem Life.clean (h : Life m n) {p : Place} (hp : Clean m p) : Clean n p := by
   obtain ⟨i, a, ha, da, za, rfl⟩ := hp
   have g := h i
   rw [ha] at g
@@ -149,7 +149,7 @@ def Owed (m : Machine P) (t : Strand P) : Pending → Prop
 /-- Every step strand `t` owes is one `Owed` admits. -/
 def Owes (m : Machine P) (t : Strand P) : Prop := ∀ q ∈ t.pending, Owed m t q
 
-private theorem Owed.life {t : Strand P} {q : Pending} (h : Owed m t q) (l : Life m n) : Owed n t q := by
+theorem Owed.life {t : Strand P} {q : Pending} (h : Owed m t q) (l : Life m n) : Owed n t q := by
   cases q with
   | release p w =>
     rcases h with clean | running
@@ -619,20 +619,20 @@ private theorem relWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
         · simp [record.completed, nonempty]
         · exact writes
   row := by
-    intro a r code t evs ctl y h _
+    intro a r code t evs ctl y h _ _
     exact ((h.store t).emit _ _).calm (calm_claims _ _)
   set := by
-    intro a m x st h _ _ owes _ admitted _ _
+    intro a m x st h _ _ owes _ admitted _ _ _
     refine h.install ?_
     intro q hq
     cases q with
     | release p w => exact Or.inr (admitted p w hq)
     | endOfLife o r => exact absurd hq (owes o r)
     | drop act => trivial
-  emit := fun h _ => h.emit _ _
+  emit := fun h _ _ => h.emit _ _
   ended := fun h => h.same rfl rfl
   drop := fun h _ => h.same rfl rfl
-  write := fun h ok => h.calm (calm_write ok)
+  write := fun h ok _ => h.calm (calm_write ok)
   counts := fun h _ _ _ _ => h.counts _ _
   call := fun h _ _ => ((h.store _).emit _ _).counts _ _
   start := by
@@ -643,10 +643,10 @@ private theorem relWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
     rfl
   launch := fun h _ _ => h.launch _ _ _ _ _ _ _
   inOrder := fun h _ _ => h.inOrder _ _ _ _
-  create := fun h _ ok _ => (h.calm (calm_create ok)).counts _ _
-  share := fun h ok => h.calm (calm_share ok)
+  create := fun h _ ok _ _ _ => (h.calm (calm_create ok)).counts _ _
+  share := fun h ok _ => h.calm (calm_share ok)
   close := by
-    intro a m n y hs h d pend x st hm ok _ _ hp _ _ _ _
+    intro a m n y hs h d pend x st hm ok _ _ hp _ _ _ _ _ _ _
     obtain ⟨calm, ends⟩ := calm_close ok
     refine (hm.calm calm).install ?_
     intro q hq
@@ -654,14 +654,14 @@ private theorem relWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (R
     exact ends st q hq
   begin := fun h ok => h.calm (calm_begin ok)
   complete := by
-    intro a m n y os pend x st hm ok _ _ hp _ _ _ _
+    intro a m n y os pend x st hm ok _ _ hp _ _ _ _ _
     obtain ⟨calm, ends⟩ := calm_complete ok
     refine (hm.calm calm).install ?_
     intro q hq
     rw [hp] at hq
     exact ends st q hq
-  reduce := fun h ok => h.calm (calm_reduces ok)
-  results := fun h ok => h.calm (calm_results ok)
+  reduce := fun h ok _ => h.calm (calm_reduces ok)
+  results := fun h ok _ => h.calm (calm_results ok)
   commit := fun h => h.same rfl rfl
 
 /-- `Rel` is closed under what the host's steps compose. -/
@@ -901,23 +901,319 @@ theorem endOfLife_ended (path : Reaches c env (Machine.start c) m) {x : Strand P
   obtain ⟨_, life, ends⟩ := end_life zero h
   exact ⟨life.deadStays, ends.ended⟩
 
+/-! ### The entries a step queues -/
+
+/-- What an entry that strand `t` owes comes from, where `t` did not owe it at
+the machine `a` the step is taken from: an end of life, of an object that had
+a handle at `a` or no record; a release, of a place the strand's own writes
+admit while it runs, or of the root of an object whose end of life the strand owed. -/
+def NewEntry (a : Machine P) (t : Strand P) : Pending → Prop
+  | .endOfLife i _ => ¬ Zero a i
+  | .release p _ => (t.completed = false ∧ ({ kind := .consume, place := p } : Access).admitted t.writes = true) ∨
+      ∃ x ∈ a.strands, x.id = t.id ∧ ∃ i r, Pending.endOfLife i r ∈ x.pending ∧
+        ∃ kind : ObjKind, p.root = kind.root i
+  | .drop _ => True
+
+/-- Each entry of a strand was owed at `a` or is new (`NewEntry`). -/
+private def Queue (a : Machine P) (t : Strand P) : Prop :=
+  ∀ q ∈ t.pending, (∃ x ∈ a.strands, x.id = t.id ∧ q ∈ x.pending) ∨ NewEntry a t q
+
+private structure Entries (a m : Machine P) : Prop where
+  rel : Rel a m
+  queue : ∀ t ∈ m.strands, Queue a t
+
+private theorem Entries.keep {a m n : Machine P} (h : Entries a m) (rel : Rel a n) (eq : n.strands = m.strands) :
+    Entries a n :=
+  ⟨rel, fun t ht => h.queue t (eq ▸ ht)⟩
+
+private theorem Entries.put {a m : Machine P} {st : Strand P} (h : ∀ t ∈ m.strands, Queue a t)
+    (rel : Rel a (m.setStrand st)) (good : Queue a st) : Entries a (m.setStrand st) := by
+  refine ⟨rel, fun t ht => ?_⟩
+  obtain ⟨z, hz, rfl⟩ := List.mem_map.mp ht
+  split
+  · exact good
+  · exact h z hz
+
+private theorem queue_launch {a m : Machine P} (h : ∀ t ∈ m.strands, Queue a t) (y o : StrandId) (site : Nat)
+    (cells : List Cell) (r : StrandReach) (i : Nat) (entries : List (P × List (String × Held))) :
+    ∀ t ∈ (startMembers m y o site cells r i entries).1.strands, Queue a t := by
+  induction entries generalizing m i with
+  | nil => exact h
+  | cons e es ih =>
+    obtain ⟨pt, args⟩ := e
+    rw [startMembers]
+    apply ih
+    intro t ht
+    rw [Machine.emit_strands] at ht
+    rcases List.mem_append.mp ht with old | new
+    · exact h t old
+    · obtain rfl := List.mem_singleton.mp new
+      intro q hq
+      exact absurd hq List.not_mem_nil
+
+/-- What an end of a handle queues at `m`: the end of life of an object that
+had a handle. -/
+private def Lasts (m : Machine P) (ps : List Pending) : Prop :=
+  ∀ q ∈ ps, ∃ i r, q = Pending.endOfLife i r ∧ ¬ Zero m i
+
+private theorem Lasts.before {m u : Machine P} {ps : List Pending} (h : Lasts u ps) (l : Life m u) :
+    Lasts m ps := by
+  intro q hq
+  obtain ⟨i, r, eq, nz⟩ := h q hq
+  exact ⟨i, r, eq, fun z => nz (l.zero z)⟩
+
+private theorem Lasts.append {m : Machine P} {ps qs : List Pending} (h : Lasts m ps) (g : Lasts m qs) :
+    Lasts m (ps ++ qs) := fun q hq => (List.mem_append.mp hq).elim (h q) (g q)
+
+private theorem handle_lasts {o : ObjId} {r : Option Place} {ps : List Pending}
+    (h : endHandle m s o r = .ok (n, ps)) : Lasts m ps := by
+  unfold endHandle at h
+  split at h <;> try contradiction
+  rename_i a ha
+  split at h <;> try contradiction
+  rename_i nz
+  simp only at h
+  split at h
+  · cases h
+    intro q hq
+    refine ⟨_, _, List.mem_singleton.mp hq, ?_⟩
+    rintro ⟨b, hb, zb⟩
+    cases Option.some.inj (ha.symm.trans hb)
+    simp [zb] at nz
+  · cases h
+    intro q hq
+    cases hq
+
+private theorem handles_lasts {os : List ObjId} : ∀ {m n : Machine P} {ps : List Pending},
+    endHandles m s os = .ok (n, ps) → Lasts m ps := by
+  induction os with
+  | nil =>
+    intro m n ps h
+    cases h
+    intro q hq
+    cases hq
+  | cons i is ih =>
+    intro m n ps h
+    rw [endHandles] at h
+    split at h <;> try contradiction
+    rename_i first
+    split at h <;> try contradiction
+    rename_i rest
+    cases h
+    exact (handle_lasts first).append ((ih rest).before (handle_end first).1.life)
+
+private theorem complete_lasts {os : List ObjId} : ∀ {m n : Machine P} {ps : List Pending},
+    completeStatement m s os = .ok (n, ps) → Lasts m ps := by
+  induction os with
+  | nil =>
+    intro m n ps h
+    cases h
+    intro q hq
+    cases hq
+  | cons i is ih =>
+    intro m n ps h
+    rw [completeStatement] at h
+    split at h <;> try contradiction
+    rename_i first
+    split at h <;> try contradiction
+    rename_i rest
+    cases h
+    exact ((handle_lasts first).append ((ih rest).before (handle_end first).1.life)).before
+      (calm_emit _ _ _).life
+
+private theorem close_lasts {w : List ObjId} {p d : Place} {ps : List Pending}
+    (h : close m s w p d = .ok (n, ps)) : Lasts m ps := by
+  simp only [close] at h
+  split at h <;> try contradiction
+  exact ((handle_lasts h).before (calm_emit _ _ _).life).before (Calm.same rfl rfl).life
+
+private theorem release_lasts {walk : Owned → List ObjId} {p : Place} {ps : List Pending}
+    (h : release walk m s p = .ok (n, ps)) : Lasts m ps := by
+  unfold release at h
+  split at h <;> try contradiction
+  split at h
+  · cases h
+    intro q hq
+    cases hq
+  · cases h
+    intro q hq
+    cases hq
+  · have base := handles_lasts h
+    split at base
+    · exact (base.before (calm_emit _ _ _).life).before (Calm.same rfl rfl).life
+    · exact ((base.before (calm_emit _ _ _).life).before (calm_emit _ _ _).life).before (Calm.same rfl rfl).life
+
+private theorem life_strands {o : ObjId} {r : Option Place} {ps : List Pending}
+    (h : Kernel.endOfLife m s o r = .ok (n, ps)) : n.strands = m.strands := by
+  unfold Kernel.endOfLife at h
+  split at h <;> try contradiction
+  simp only at h
+  split at h <;> try contradiction
+  cases r with
+  | none =>
+    simp only at h
+    split at h <;> try contradiction
+    cases h
+    exact Machine.emit_strands _ _ _
+  | some dest =>
+    simp only at h
+    split at h <;> try contradiction
+    split at h <;> try contradiction
+    split at h <;> try contradiction
+    cases h
+    exact (Machine.emit_strands _ _ _).trans (Machine.emit_strands _ _ _)
+
+private theorem life_queued {o : ObjId} {r : Option Place} {ps : List Pending}
+    (h : Kernel.endOfLife m s o r = .ok (n, ps)) :
+    ∀ q ∈ ps, ∃ (kind : ObjKind) (w : Owned → List ObjId), q = .release ⟨kind.root o, []⟩ w := by
+  unfold Kernel.endOfLife at h
+  split at h <;> try contradiction
+  simp only at h
+  split at h <;> try contradiction
+  cases r with
+  | none =>
+    simp only at h
+    split at h <;> try contradiction
+    cases h
+    exact fun q hq => ⟨_, _, List.mem_singleton.mp hq⟩
+  | some dest =>
+    simp only at h
+    split at h <;> try contradiction
+    split at h <;> try contradiction
+    split at h <;> try contradiction
+    cases h
+    exact fun q hq => absurd hq List.not_mem_nil
+
+private theorem inOrder_strands (y : StrandId) (site : Nat) : ∀ (i : Nat) (entries : List (P × List (String × Held)))
+    (m : Machine P), (inOrderMembers m y site i entries).1.strands = m.strands
+  | _, [], _ => rfl
+  | i, (entry, args) :: rest, m => by
+    rw [inOrderMembers]
+    exact inOrder_strands y site (i + 1) rest _
+
+private theorem Queue.lasts {a m : Machine P} {t : Strand P} (h : Lasts m t.pending) (l : Life a m) :
+    Queue a t := by
+  intro q hq
+  obtain ⟨i, r, rfl, nz⟩ := h q hq
+  exact .inr fun z => nz (l.zero z)
+
+/-- `Entries` is closed under every operation a step composes. -/
+private theorem entriesWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Entries (P := P)) where
+  pending := by
+    intro a n x st p es h hs ok hid hp hf ht hm record
+    have rel := (relWalk c env s).pending h.rel hs ok hid hp hf ht hm record
+    have mem : x ∈ a.strands := List.mem_of_find?_eq_some hs
+    have same : x.id = st.id := (StepWalk.found_id hs).trans hid.symm
+    have old : ∀ q ∈ st.pending, ∃ z ∈ a.strands, z.id = st.id ∧ q ∈ z.pending := fun q hq =>
+      ⟨x, mem, same, by rw [hp]; exact List.mem_cons_of_mem _ hq⟩
+    cases p with
+    | release q w =>
+      simp only [pendingStep] at ok
+      split at ok <;> try contradiction
+      rename_i done
+      cases ok
+      refine Entries.put (fun t ht => h.queue t ((calm_release done).1.strands ▸ ht)) rel fun q' hq => ?_
+      rcases List.mem_append.mp hq with new | was
+      · obtain ⟨i, r, rfl, nz⟩ := release_lasts done q' new
+        exact .inr nz
+      · exact .inl (old _ was)
+    | endOfLife o r =>
+      simp only [pendingStep] at ok
+      split at ok <;> try contradiction
+      rename_i done
+      cases ok
+      refine Entries.put (fun t ht => h.queue t (life_strands done ▸ ht)) rel fun q' hq => ?_
+      rcases List.mem_append.mp hq with new | was
+      · obtain ⟨kind, w, rfl⟩ := life_queued done _ new
+        exact .inr (.inr ⟨x, mem, same, o, r, by rw [hp]; exact List.mem_cons_self, kind, rfl⟩)
+      · exact .inl (old _ was)
+    | drop act =>
+      simp only [pendingStep] at ok
+      split at ok
+      · cases ok
+      · cases ok
+        refine Entries.put (m := (a.emit st.id (activationEnd a act)).dropActivation act)
+          (fun t ht => h.queue t (by
+            have eq : ((a.emit st.id (activationEnd a act)).dropActivation act).strands = a.strands :=
+              Machine.emit_strands _ _ _
+            exact eq ▸ ht)) rel fun q' hq => .inl (old _ hq)
+  row := fun h ok own => h.keep ((relWalk c env s).row h.rel ok own) (by rw [Machine.noteClaims_strands, Machine.emit_strands])
+  set := by
+    intro a m x st h hs hid life frames admitted advances fns takes
+    refine Entries.put h.queue ((relWalk c env s).set h.rel hs hid life frames admitted advances fns takes) fun q hq => ?_
+    cases q with
+    | release p w => exact .inr (.inl (admitted p w hq))
+    | endOfLife o r => exact absurd hq (life o r)
+    | drop act => exact .inr trivial
+  emit := fun h a b => h.keep ((relWalk c env s).emit h.rel a b) (Machine.emit_strands _ _ _)
+  ended := fun h => h.keep ((relWalk c env s).ended h.rel) rfl
+  drop := fun h d => h.keep ((relWalk c env s).drop h.rel d) rfl
+  write := fun h ok own => h.keep ((relWalk c env s).write h.rel ok own) (calm_write ok).strands
+  counts := fun h a b d e => h.keep ((relWalk c env s).counts h.rel a b d e) rfl
+  call := fun h a b => h.keep ((relWalk c env s).call h.rel a b)
+    (Machine.emit_strands _ _ _)
+  start := by
+    intro a m y o entry args dest walk h eq look from'
+    refine ⟨(relWalk c env s).start h.rel eq look from', fun t ht => ?_⟩
+    rw [Machine.emit_strands] at ht
+    rcases List.mem_append.mp ht with old | new
+    · exact h.queue t old
+    · obtain rfl := List.mem_singleton.mp new
+      intro q hq
+      exact absurd hq List.not_mem_nil
+  launch := fun h eq look => ⟨(relWalk c env s).launch h.rel eq look, queue_launch h.queue _ _ _ _ _ _ _⟩
+  inOrder := fun h eq look => h.keep ((relWalk c env s).inOrder h.rel eq look)
+    (inOrder_strands _ _ _ _ _)
+  create := fun h eq ok from' own counted => h.keep ((relWalk c env s).create h.rel eq ok from' own counted) (calm_create ok).strands
+  share := fun h ok own => h.keep ((relWalk c env s).share h.rel ok own) (calm_share ok).strands
+  close := by
+    intro a m n y hs h d pend x st hm ok look hid hp frames advances mode result own reach takes
+    refine Entries.put (fun t ht => hm.queue t ((calm_close ok).1.strands ▸ ht))
+      ((relWalk c env s).close hm.rel ok look hid hp frames advances mode result own reach takes) ?_
+    exact .lasts (by rw [hp]; exact close_lasts ok) hm.rel.life
+  begin := fun h ok => h.keep ((relWalk c env s).begin h.rel ok) (calm_begin ok).strands
+  complete := by
+    intro a m n y os pend x st hm ok look hid hp frames advances mode result takes
+    refine Entries.put (fun t ht => hm.queue t ((calm_complete ok).1.strands ▸ ht))
+      ((relWalk c env s).complete hm.rel ok look hid hp frames advances mode result takes) ?_
+    exact .lasts (by rw [hp]; exact complete_lasts ok) hm.rel.life
+  reduce := fun h ok own => h.keep ((relWalk c env s).reduce h.rel ok own) (calm_reduces ok).strands
+  results := fun h ok own => h.keep ((relWalk c env s).results h.rel ok own) (calm_results ok).strands
+  commit := fun h => h.keep ((relWalk c env s).commit h.rel) rfl
+
+private theorem entriesHost (s : StrandId) : HostWalk s (Entries (P := P)) where
+  mark := fun h => h.keep ((relHost s).mark h.rel) rfl
+  produced := by
+    intro a m x md here h hs eq is
+    exact Entries.put h.queue ((relHost s).produced here.rel h.rel hs eq is)
+      (here.queue x (List.mem_of_find?_eq_some hs))
+  hostEnded := fun h => h.keep ((relHost s).hostEnded h.rel) rfl
+
+/-- Each entry a strand owes after a step it owed before, or is new
+(`NewEntry`). -/
+theorem newEntries {src : StepSource} (path : Reaches c env (Machine.start c) m)
+    (step : stepAt c env m src = some n) :
+    ∀ t ∈ n.strands, ∀ q ∈ t.pending, (∃ x ∈ m.strands, x.id = t.id ∧ q ∈ x.pending) ∨ NewEntry m t q :=
+  ((entriesWalk c env src.concerns).source (entriesHost _)
+    ⟨(Inv.path path (Inv.start c)).rel, fun t ht _ hq => .inl ⟨t, ht, rfl, hq⟩⟩ step).queue
+
 end Export
 
 end OtherStep
 
 open OtherStep
 
-theorem memberOtherSteps : MemberOtherSteps := by
-  intro C P Q code c env J V den T m next src before after live still h y k st mem taken ne current
-  have steps : Lineage.Preserves c env next := by
-    apply Lineage.preservesOfRows after.faithful.stayLocal still
-    intro u v t turn mode pending run
-    exact turn.row after.faithful.stayLocal after.faithful.sites after.permitted
-      (Lineage.controls c env still) mode pending run
-  have state : Lineage.State c env next m :=
-    steps.state ⟨before.reached, .step _ _ _ src h (.refl _)⟩
-  have notY := concerns_ne state h still mem taken ne
-  have records := frameRecords C P c env m next src before.reached h
+/-- A step that is not of a taken member, by a strand that has not completed,
+keeps the member's record and each of its positions. The execution may end
+with the step. -/
+theorem memberKept {C P : Type} [Code C P] {c : C} {env : Env} {last m next : Machine P} {src : StepSource}
+    {y : StrandId} {k : MemberKey} {st x : Strand P} (reached : Reaches c env (Machine.start c) m)
+    (counted : HandlesCountedIn m) (state : Lineage.State c env last m) (h : stepAt c env m src = some next)
+    (hx : m.strand? src.concerns = some x) (active : x.completed = false) (mem : (y, k) ∈ m.members)
+    (taken : k.taken = true) (notY : src.concerns ≠ y) (current : m.strand? y = some st) :
+    next.strand? y = some st ∧
+      ∀ start n, MemberPosition c env m y k st start n → MemberPosition c env next y k st start n := by
+  have records := frameRecords C P c env m next src reached h
   have kept : next.strand? y = some st := by
     by_cases e : next.strand? y = m.strand? y
     · rw [e, current]
@@ -929,9 +1225,8 @@ theorem memberOtherSteps : MemberOtherSteps := by
   obtain ⟨b, a, past, launch, path, fresh, member, chosen⟩ := pos.birth
   obtain ⟨t, solo, ctrl, agree⟩ := pos.control
   obtain ⟨frames, done, reach, pending, head, run, rest⟩ := ctrl
-  obtain ⟨x, hx, active, _⟩ := (steps m next src before.reached h (.refl _) state).stepping
   have outside := origin_outside state mem taken current run hx active notY
-  have inv := Inv.path before.reached (Inv.start c)
+  have inv := Inv.path reached (Inv.start c)
   have rel := inv.step h
   have held : st.completed = false → ∀ i ∈ st.writes, ∀ a, m.obj? i = some a →
       a.live = true → a.handles ≠ 0 := by
@@ -940,7 +1235,7 @@ theorem memberOtherSteps : MemberOtherSteps := by
       unfold Strand.writes StrandReach.writeHolding at hi
       split at hi <;> first | contradiction | assumption
     obtain ⟨z, hz, _, holds⟩ := state.holder (Lineage.lookupSelf current) running i holding
-    have counted := before.faithful.counted m ⟨before.reached, .refl _⟩ i a ha alive
+    have counted := counted i a ha alive
     have inFilter : z ∈ m.strands.filter (fun st => st.holding.contains i || st.mode.begun i) :=
       List.mem_filter.mpr ⟨hz, by simp [holds]⟩
     have positive := List.length_pos_of_mem inFilter
@@ -958,5 +1253,18 @@ theorem memberOtherSteps : MemberOtherSteps := by
       stable u v i first step (suffix.tail h))
     exact ⟨last.1.symm.trans old.1, fun q cover =>
       (last.2 q cover).symm.trans (old.2 q cover)⟩
+
+theorem memberOtherSteps : MemberOtherSteps := by
+  intro C P Q code c env J V den T m next src before after live still h y k st mem taken ne current
+  have steps : Lineage.Preserves c env next := by
+    apply Lineage.preservesOfRows after.faithful.stayLocal still
+    intro u v t turn mode pending run
+    exact turn.row after.faithful.stayLocal after.faithful.sites after.permitted
+      (Lineage.controls c env still) mode pending run
+  have state : Lineage.State c env next m :=
+    steps.state ⟨before.reached, .step _ _ _ src h (.refl _)⟩
+  obtain ⟨x, hx, active, _⟩ := (steps m next src before.reached h (.refl _) state).stepping
+  exact memberKept before.reached (before.faithful.counted m ⟨before.reached, .refl _⟩) state h hx active mem
+    taken (concerns_ne state h still mem taken ne) current
 
 end Kernel

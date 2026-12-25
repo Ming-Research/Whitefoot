@@ -21,7 +21,10 @@ use crate::support::{
     append_runtime_objects_with_guard_counters, clang_link, load_module_program, require_sanitized,
     sanitized,
 };
-pub(super) use crate::support::{ProgramChild, output_within, run_command};
+// Only unix test modules take `output_within` from here.
+#[cfg(unix)]
+pub(super) use crate::support::output_within;
+pub(super) use crate::support::{ProgramChild, run_command};
 
 static NEXT_EXECUTION: AtomicU64 = AtomicU64::new(0);
 

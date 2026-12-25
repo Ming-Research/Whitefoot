@@ -43,7 +43,7 @@ theorem update {C P : Type} [Code C P] {r : RowContext C P Ty}
   have noPart : namesPart p = false := by
     cases h : namesPart p with
     | false => rfl
-    | true => simp [accessRejection, h] at access
+    | true => simp [accessRejection, placeRejection, h] at access
   obtain ⟨_, _, checked, mem, _⟩ := CallAccess.target (r := r.toRowRun) last cut pending selected matched
   obtain ⟨x, _, _, before, _⟩ := CallAccess.targetAt (r := r.toRowRun) last cut
   have roots := ((rowPrefixReferences C P Ty r (rowPrefixBindings C P Ty r).1).1 x).1

@@ -2,6 +2,7 @@ import Whitefoot.OwnProofs.CallWaits
 import Whitefoot.OwnProofs.ExitOthers
 import Whitefoot.OwnProofs.OpenBelow
 import Whitefoot.OwnProofs.WaitingKept
+import Whitefoot.OwnProofs.WritableStates
 
 /-!
 # The target an update saved, seen from its caller at the return (#1674)
@@ -55,24 +56,7 @@ theorem row_source (d : RowRun C P Ty) {p : RPlace Ty} {fa : Nat} {args : List (
     have h := under
     unfold underRow at h
     simpa using (Bool.and_eq_true_iff.mp h).1
-  have kept : CallScope.EntriesFrom d.m.store d.store d.f.act :=
-    CallScope.EntriesFrom.calls d.reached d.running (by rw [← ctl]; exact d.result)
-  have entries : ∀ name, l.known.root = .refParam name →
-      rootSel d.store d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
-    intro name root
-    obtain ⟨r, hr, _⟩ := rootCovers nd here
-    rw [root] at hr
-    cases held : d.store.root? (.binding d.f.act (entryName name)) with
-    | none =>
-      simp only [rootSel, held] at hr
-      exact absurd hr ov_mem_none
-    | some v =>
-      cases v with
-      | owned v =>
-        simp only [rootSel, held] at hr
-        exact absurd hr ov_mem_none
-      | ref x => simp only [rootSel, held, kept name _ _ held rfl]
-      | range x es => simp only [rootSel, held, kept name _ _ held rfl]
+  have entries := WritableStates.entry_selection d ctl nd here
   rcases WriteSource.location_source d under here entries with
     ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, known, root⟩ | ⟨y, o, known, root, ks, bound⟩
   · exact .inl ⟨e, mem, writes, z, hz, cover⟩
@@ -125,7 +109,7 @@ variable {R : Realized C P Ty} {m : Machine P}
 
 /-- The place an update of the frame `g` saved, seen from the store at the
 return and from the state at the node the frame resumes at. -/
-theorem site_source (reach : R.Reached m) {g site : Frame P} {prev : Machine P} {sid : StrandId}
+theorem site_source {g site : Frame P} {prev : Machine P} (before : R.Reached prev) {sid : StrandId}
     {caller : Strand P} {fi k next fa : Nat} {b : Body Ty} {node : Node Ty} {post : Store} {events : List RowEvent}
     {entry : P} {actual : List (String × Held)} {q : Place} {p : RPlace Ty} {args : List (Arg Ty)}
     {ws : List (RPlace Ty)} {a : AState Ty} (run : RunningFrame R.code R.env prev sid caller site)
@@ -137,7 +121,6 @@ theorem site_source (reach : R.Reached m) {g site : Frame P} {prev : Machine P} 
     (entries : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true →
       ∃ v ts, m.store.root? (.binding g.act (entryName x)) = some v ∧ v.targets = some ts) :
     Source b g.act a.live (StateHeld.Opened R g) m.store q := by
-  have before : R.Reached prev := ⟨reach.1, reach.2.1, run.1, reach.2.2.2⟩
   obtain ⟨node', input, output, atNode', ordinary, start, out⟩ :=
     ExitOthers.row_node before run res (fun _ h => by cases h) point body
   rw [atNode] at atNode'
@@ -154,7 +137,7 @@ theorem site_source (reach : R.Reached m) {g site : Frame P} {prev : Machine P} 
   obtain rfl := Option.some.inj state'
   rcases source with ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, root, live⟩ | st
   · have rows : rowsOnRefParams R.prog = true :=
-      (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp reach.1.2.1).2).1
+      (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp before.1.2.1).2).1
     obtain ⟨t, param⟩ := rowParameter rows (List.mem_of_getElem? body) mem
     obtain ⟨v, ts, held, targets⟩ :=
       entries _ t param (List.any_eq_true.mpr ⟨e, mem, by simp⟩)

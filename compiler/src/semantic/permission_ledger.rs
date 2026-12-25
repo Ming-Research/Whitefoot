@@ -330,6 +330,12 @@ pub(crate) fn denied_detail<Source: LedgerSource>(
             statement_name(*side),
             source.spelling(call)?
         ),
+        Denial::SharedHandle { side, write } => format!(
+            "{} writes or consumes {}, whose type holds a shared handle at `{}`, and another context can see when it ends one",
+            statement_name(*side),
+            source.spelling(&write.argument)?,
+            write.part
+        ),
         Denial::RestsOnFirst { obligation, fact } => format!(
             "the proof of {} in s2 rests on {}, which holds only once s1 completes",
             source.spelling(obligation)?,
@@ -449,6 +455,11 @@ pub(crate) fn loop_denied_detail<Source: LedgerSource>(
         LoopDenial::WaitingCall { call } => format!(
             "the body contains the waiting call {}",
             source.spelling(call)?
+        ),
+        LoopDenial::SharedHandle { write } => format!(
+            "the body writes or consumes storage that outlives the iteration, whose type holds a shared handle at `{}`, at {}, and another context can see when it ends one",
+            write.part,
+            source.spelling(&write.argument)?
         ),
         LoopDenial::RestsOnAnotherIteration {
             proof,

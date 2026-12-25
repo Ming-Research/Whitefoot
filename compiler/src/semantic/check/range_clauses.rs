@@ -200,6 +200,7 @@ impl Checker<'_, '_> {
             guards,
             conclusions,
             contract_reads: names.contract_reads.into_inner(),
+            carried: false,
         }))
     }
 
@@ -349,6 +350,7 @@ impl Checker<'_, '_> {
             guards: Vec::new(),
             conclusions: relation,
             contract_reads: names.contract_reads.into_inner(),
+            carried: false,
         }))
     }
 

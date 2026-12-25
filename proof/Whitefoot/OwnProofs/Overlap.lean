@@ -6,8 +6,7 @@ import Whitefoot.OwnProofs.Store
 
 The proofs of `OverlapSound`, `SameOrDisjointSound`, `CoverSound`,
 `ContentWriteKeepsValidity` and `WindowPartsSound`, each a theorem of
-namespace `Kernel` whose type is the statement, listed in
-`Whitefoot/theorems.txt` under this file. They are facts of the judgment and
+namespace `Kernel` whose type is the statement. They are facts of the judgment and
 of concretization at one machine, and read no other block's statement.
 `OverlapSound` reads lawful subscript cells from `RealizesProgram`
 (`LawfulCells`), the state's answers from `ProvesHolds`, the references the
@@ -79,7 +78,7 @@ theorem separatedBefore_of_prefix (tc : TypeCells Ty) (pr : Query Ty → Bool) {
 on either side of the judgment, since the two are not separated before the
 shorter ends. -/
 theorem coverSound : CoverSound := by
-  intro Ty _ tc pr a t s q hroot hpre
+  intro Ty _ tc pr a t s _ q hroot hpre
   have hsep := separatedBefore_of_prefix tc pr hroot hpre
   simp [judgeLoc, hsep]
 
@@ -2259,9 +2258,9 @@ theorem ov_sep_gp (hL : LawfulSubscripts tc) {base : RPlace Ty} {o : Option Sel}
   omega
 
 theorem ov_sep_ms {o : Option Sel} {m : Nat} {b : StepR Ty}
-    (h : (if b.isSlot && decide (m < Layout.slots) then PosV.separates else PosV.overlaps) = PosV.separates) :
+    (h : (if b.isSlot && decide (m ≠ Layout.slots) then PosV.separates else PosV.overlaps) = PosV.separates) :
     ApartO (ovStep tc val st o (.measure m)) (ovStep tc val st o b) := by
-  have hc : (b.isSlot && decide (m < Layout.slots)) = true := by
+  have hc : (b.isSlot && decide (m ≠ Layout.slots)) = true := by
     split at h
     · assumption
     · cases h
@@ -2278,12 +2277,12 @@ theorem ov_sep_ms {o : Option Sel} {m : Nat} {b : StepR Ty}
       have hx' : x = q.below [m] := ov_mem_one.mp hx
       obtain ⟨k, hk⟩ := ov_one_slot_below hb hy
       rw [hx', hk]
-      exact ov_below_apart q [] [] [k] (Nat.ne_of_lt hm)
+      exact ov_below_apart q [] [] [k] hm
 
 theorem ov_sep_sm {o : Option Sel} {m : Nat} {a : StepR Ty}
-    (h : (if a.isSlot && decide (m < Layout.slots) then PosV.separates else PosV.overlaps) = PosV.separates) :
+    (h : (if a.isSlot && decide (m ≠ Layout.slots) then PosV.separates else PosV.overlaps) = PosV.separates) :
     ApartO (ovStep tc val st o a) (ovStep tc val st o (.measure m)) := by
-  have hc : (a.isSlot && decide (m < Layout.slots)) = true := by
+  have hc : (a.isSlot && decide (m ≠ Layout.slots)) = true := by
     split at h
     · assumption
     · cases h
@@ -2300,7 +2299,7 @@ theorem ov_sep_sm {o : Option Sel} {m : Nat} {a : StepR Ty}
       have hy' : y = q.below [m] := ov_mem_one.mp hy
       obtain ⟨k, hk⟩ := ov_one_slot_below ha hx
       rw [hy', hk]
-      exact ov_below_apart q [] [k] [] (Nat.ne_of_lt hm).symm
+      exact ov_below_apart q [] [k] [] (Ne.symm hm)
 
 /-- A position the judgment separates selects, from one selection whose
 elements are slots and distinct where the place is, places of which none
@@ -3058,7 +3057,7 @@ theorem ov_premises {C P : Type} [Code C P] {R : Realized C P Ty} {m : Machine P
     {f : Frame P} {fn j : Nat} (hr : R.runs m sr f fn j) :
     LawfulCells R.tc ∧ ∀ x, R.pr fn j x = true → x.holds R.tc (R.val m f) m.store f.act = true := by
   obtain ⟨⟨hreal, hprov, _⟩, ⟨s, hrun⟩, hnode⟩ := hr
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hcells⟩ := hreal
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hcells⟩ := hreal
   exact ⟨hcells, fun x hx => hprov m s sr f fn j hrun hnode _ (KeyVals.refl _) x hx⟩
 
 /-- The path judgment at a single frame [OWN-7]. The only facts it needs

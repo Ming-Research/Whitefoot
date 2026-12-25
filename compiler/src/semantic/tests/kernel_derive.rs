@@ -9,6 +9,7 @@
 //! the relations the new formation formed, and the test asks the state.
 
 mod adversarial;
+mod held_values;
 mod invariants;
 mod joined_values;
 mod left_out;

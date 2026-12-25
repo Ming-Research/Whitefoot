@@ -12,19 +12,24 @@ between its creation and its end (`HandlesInOrder`), which the statements
 assume of the machine before the step.
 
 Each statement's own proof may take as premises only what this table names, so
-that no two of them take each other:
+that no chain of premises leads back to its start:
 
 | Statement | Item and file | May take as premises |
 | --- | --- | --- |
-| `StrandsOrdered` | #1930, `StrandOrder.lean` | nothing |
-| `ActivationsOrdered` | #1930, `StrandOrder.lean` | `StrandsOrdered`, `StartedStrandIsolated`, `PermissionSeparates` |
-| `BindingsOrdered` | #1930, `StrandOrder.lean` | the same three |
-| `StatesOrdered` | #1932, `StateOrder.lean` | `StrandsOrdered`, `PermissionSeparates`, `AtomicExclusive` |
-| `HandlesOrdered` | #1931, `HandleOrder.lean` | the four above and their premises |
-| `FrozenWordsOrdered` | #1931, `HandleOrder.lean` | `HandlesOrdered` and what it takes |
+| `StrandsOrdered` | #1930, `StrandOrder.lean` | nothing; proved |
+| `ActivationsOrdered` | #1930, `StrandOrder.lean` | nothing; proved |
+| `BindingsOrdered` | #1930, `StrandOrder.lean` | nothing; proved |
+| `StatementUsesOrdered` | #1932, `StateOrder.lean` | nothing |
+| `StatesOrdered` | #1932, `StateOrder.lean` | `StatementUsesOrdered` |
+| `HandlesMove` | #1949, `HandleMoves.lean` | nothing |
+| `HoldersKeepOrder` | #1950, `HolderOrder.lean` | `StatementUsesOrdered`, `HandlesMove` |
+| `HandlesOrdered` | #1931, `HandleOrder.lean` | `StatementUsesOrdered`, `HandlesMove`, `HoldersKeepOrder` |
+| `FrozenWordsOrdered` | #1931, `HandleOrder.lean` | `HandlesOrdered` |
 
-Every proved statement of `theorems.txt` may be used as well. What each
-statement gives the others' arguments is in
+Every statement the theorem check reports as proved may be used as well,
+`StartedStrandIsolated`, `PermissionSeparates` (both in `Separation.lean`) and
+`AtomicExclusive` (`Holding.lean`) among them. What each statement gives the
+others' arguments is in
 `research/investigations/spec-redesign/LEAN-L12-PROOF.md`, section 7.
 -/
 

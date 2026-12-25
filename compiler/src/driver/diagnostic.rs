@@ -1117,12 +1117,14 @@ pub fn rejection_kinds() -> Vec<&'static str> {
 /// [`crate::RuleSet::Draft`]: their payloads carry what a rule of the draft
 /// alone asks for, an expansion beyond the limit [FN-12], a relation not
 /// formed [REL-5], a relation instance not derived [REL-6], a goal of the new
-/// checker's not derived [OP-17, OP-4, REF-4] and a type that carries an
-/// invariant on too many paths [INV-2].
+/// checker's not derived [OP-17, OP-4, REF-4], a type that carries an
+/// invariant on too many paths [INV-2] and a type that contains itself
+/// [TYPE-2].
 #[cfg(test)]
 pub(crate) const DRAFT_ONLY_KINDS: &[&str] = &[
     "CarriedInvariantOverLimit",
     "ExpansionBeyondLimit",
+    "NominalContainsItself",
     "RelationNotFormed",
     "UndischargedRelation",
     "UnprovedObligation",
@@ -1208,6 +1210,7 @@ variant_names! {
         RecursiveNominalLayout, OwnershipJoin, OperationFamily,
         RangeArithmetic, RangeOrdinaryGoal, RangeOperationIntervals,
         RangeLoopNesting, RangeCallFootprint, PageLengthPostcondition,
+        UnresolvedPlace, UnjudgedTypeInvariant, UnjudgedConstantInvariant,
     }
 }
 
@@ -1349,6 +1352,7 @@ report_kind_fn!(report_semantic_kind, SEMANTIC_KINDS, SemanticIssueKind;
     LivenessJoinDisagreement { binding, live_predecessor, dead_predecessor, mechanical_fix };
     LinearAssignmentTarget { target_type, mechanical_fix };
     InvalidRestrictedTypePlacement { spelling, mechanical_fix };
+    NominalContainsItself { cycle, mechanical_fix };
     SwapOverCopyPlace { place_type, mechanical_fix };
     HeapTypeUnderNoHeap { spelling, mechanical_fix };
     InvalidElementMove { mechanical_fix };
@@ -1599,6 +1603,18 @@ impl Report for SemanticUnsupported {
         let Self { feature, node: _ } = self;
         if *feature == UnsupportedSemanticFeature::PageLengthPostcondition {
             fields.field("reason", &"not yet supported: a page's length in a postcondition");
+        }
+        if *feature == UnsupportedSemanticFeature::UnjudgedTypeInvariant {
+            fields.field(
+                "reason",
+                &"not yet supported: a type's invariant owed here, in a function that holds a form the new checker does not judge",
+            );
+        }
+        if *feature == UnsupportedSemanticFeature::UnjudgedConstantInvariant {
+            fields.field(
+                "reason",
+                &"not yet supported: a constant whose type declares an invariant that only the new checker judges",
+            );
         }
         feature.name()
     }
