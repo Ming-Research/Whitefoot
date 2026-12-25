@@ -441,7 +441,7 @@ theorem write {e : Event} {acc : Access} (he : e ∈ stepEvents u v) (kind : e.k
   obtain ⟨t, look, live, log⟩ := (zone.move from' step to).trace
   have ok := (log.events he).2.2
   rw [kind] at ok
-  have issued := ok.2 writes
+  have issued := Ordinary.Issued.issuable (ok.2 writes)
   obtain ⟨y, there, running, holds⟩ := guarded.there
   have alive := HeldLive.All.passed zone.counted here
   have idT : t.id = a := (foundId look).trans concerns
