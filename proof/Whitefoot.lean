@@ -317,6 +317,10 @@ import Whitefoot.ConcurrencyProof.Serial
 import Whitefoot.ConcurrencyProof.SerialBackProof
 import Whitefoot.ConcurrencyProof.CleanupSteps
 import Whitefoot.ConcurrencyProof.CleanupMachines
+import Whitefoot.ConcurrencyProof.HandleCounts
+import Whitefoot.ConcurrencyProof.HandleCells
+import Whitefoot.ConcurrencyProof.HandleRoom
+import Whitefoot.ConcurrencyProof.RecountSide
 import Whitefoot.ConcurrencyProof.CleanupOrder
 import Whitefoot.ConcurrencyProof.CleanupReached
 import Whitefoot.ConcurrencyProof.CleanupSettle
@@ -331,6 +335,8 @@ import Whitefoot.ConcurrencyProof.HostWaits
 import Whitefoot.ConcurrencyProof.StepReadings
 import Whitefoot.ConcurrencyProof.CleanupThenStep
 import Whitefoot.ConcurrencyProof.MemberSteps
+import Whitefoot.ConcurrencyProof.DrainedSquare
+import Whitefoot.ConcurrencyProof.DrainedExchange
 import Whitefoot.ConcurrencyProof.MemberBeside
 import Whitefoot.ConcurrencyProof.MemberCleanup
 import Whitefoot.ConcurrencyProof.MemberObjects

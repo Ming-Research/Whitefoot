@@ -170,6 +170,7 @@ import Fixtures.CleanupTransfer
 import Fixtures.DrainedSteps
 import Fixtures.DrainedStepsMore
 import Fixtures.CleanupMachines
+import Fixtures.ExchangeCounts
 import Fixtures.MemberPairs
 import Fixtures.CleanupCutByOrder
 import Fixtures.FrameReads
