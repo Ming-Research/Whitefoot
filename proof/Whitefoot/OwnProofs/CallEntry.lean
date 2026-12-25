@@ -554,7 +554,7 @@ private theorem WordAt.edit {q d : Place} {after : Store} (h : WordAt tc store r
   · exact h.fits
   simpa only [holdsFitExcept, StateProof.get?_put_apart put apart] using h.fits
 
-theorem ReferenceAt.advance [Code C P] {r : RowContext C P Ty} {i j : Nat} {after : Store}
+theorem ReferenceAt.advance [Code C P] {r : RowDone C P Ty} {i j : Nat} {after : Store}
     {x : Sel} (h : ReferenceAt tc store rt t v) (selected : v.sel? = some x)
     (cuts : CallReplay.Interval r i j store after)
     (edits : CallReplay.During r i j (fun a => a.before = a.after ∨
@@ -2743,7 +2743,7 @@ private inductive ArgumentOrigin (b : Body Ty) (a : AState Ty) : RPlace Ty → P
 
 /-- Match the source check to the actual argument and carry that
 same selection to the boundary used by the overlap comparison. -/
-theorem ArgumentOrigin.replay [Code C P] {d : RowContext C P Ty}
+theorem ArgumentOrigin.replay [Code C P] {d : RowDone C P Ty}
     {pre : List (Ev Ty)} {prior : List RowEvent} {i j k : Nat} {p : RPlace Ty} {v : Held}
     {s now : Store} {z : Sel} {rt : Root → Option Ty}
     (origin : ArgumentOrigin d.b sa p) (cut : d.boundary pre s prior)
@@ -3446,7 +3446,7 @@ private theorem argumentSources_at {before : Nat → Option Store} {rt : Store �
 /-- Recover the checked formation at a written argument, even when the
 call invalidates its holder. Parameter zero of an update has already
 been read or taken, and has no position in the written list. -/
-theorem RowRun.referenceSource [Code C P] (d : RowRun C P Ty)
+theorem RowWhole.referenceSource [Code C P] (d : RowWhole C P Ty)
     {e : Ev Ty} {fa i : Nat} {ws : List (RPlace Ty)} {p : RPlace Ty} {t : Ty} {name : String}
     (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
     (body : d.R.prog[fa]? = some b)
