@@ -6,7 +6,7 @@ fn put(run: &[u64]) -> result: unit writes(run) {
 }
 
 fn probe(s: &Segments<u64>) -> result: u64 writes(s) {
-  doc "REF-2, REF-4: the call writes a range of the segment one, which holds the element held names through all.";
+  doc "REF-2, REF-4: the call writes a range of the segment one, which holds the element kept names through all.";
   if s^.len == 0_u64 {
     return 0_u64;
   }
@@ -18,9 +18,9 @@ fn probe(s: &Segments<u64>) -> result: u64 writes(s) {
   if one^.len == 0_u64 {
     return 0_u64;
   }
-  let held = &all^[0_u64];
+  let kept = &all^[0_u64];
   put(run: &one^[0_u64..1_u64]);
-  return held^;
+  return kept^;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
