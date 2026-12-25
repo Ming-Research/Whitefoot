@@ -13,7 +13,7 @@ namespace Kernel
 
 /-- Use the same prefix for coverage, local derivation and translation. -/
 theorem provesHoldsOfCover : ProvesHoldsOfCover := by
-  intro C P T _ _ _ σ r c env tc prog derives stAt nodeOf val pr fromState covered sound agree
+  intro C P T _ _ _ _ σ r c env tc prog derives stAt nodeOf val pr fromState covered sound agree
   intro m s strand f fn j running point v keys q yes
   obtain ⟨⟨prior, ex⟩, all⟩ := covered m s strand f running
   have cov := all prior ex
@@ -90,7 +90,7 @@ private theorem selection_at {fn j : Nat} {b : Body String} {nd : Node String}
 answers. The selection checks hold for this program independently of the
 other conjuncts of its acceptance judgment. -/
 theorem secondCaseOwnership : SecondCaseOwnership := by
-  intro C P _ _ c env nodeOf val _accepted holes live refs bridge real objects covered sound agree
+  intro C P _ _ _ c env nodeOf val _accepted holes live refs bridge real objects covered sound agree
   intro m s st f fn j reach record clean running point
   have answers := bridge C P String secondCaseStateSetting secondCaseReading c env secondCaseCells
     secondCaseProg secondCaseDerives secondCaseStateAt nodeOf val secondCasePr

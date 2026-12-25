@@ -182,30 +182,24 @@ structure CallPremises : Prop where
 
 /-! ## Chapters 8, 10 and 11 -/
 
-/-- No strand of the machine reached a parallel group [PAR-1]. A machine keeps
-every member its execution began, so this says it of the execution up to the
-machine, as do the two kinds below. -/
-def NoMember {P : Type} (m : Machine P) : Prop := m.members = []
-
-/-- An execution up to the machine reached a parallel group, and no group's
-permission was taken: each member ran in order on the strand that reached
-it. -/
-def MembersInOrder {P : Type} (m : Machine P) : Prop := m.members ≠ [] ∧ ∀ x ∈ m.members, x.2.taken = false
+/-- No parallel group's permission was taken in the execution up to the
+machine: each member ran in order on the strand that reached its group, or no
+group was reached [PAR-1]. A machine keeps every member its execution began,
+so this says it of the whole execution so far, as does the kind below. -/
+def NoneTaken {P : Type} (m : Machine P) : Prop := ∀ x ∈ m.members, x.2.taken = false
 
 /-- An execution up to the machine took a group's permission, whose members
 are strands of their own. -/
 def MembersOverlapped {P : Type} (m : Machine P) : Prop := ∃ x ∈ m.members, x.2.taken = true
 
-/-- Each machine is of one of the three kinds. -/
-theorem memberKinds {P : Type} (m : Machine P) : NoMember m ∨ MembersInOrder m ∨ MembersOverlapped m := by
-  by_cases none : m.members = []
-  · exact .inl none
-  · by_cases taken : ∃ x ∈ m.members, x.2.taken = true
-    · exact .inr (.inr taken)
-    · refine .inr (.inl ⟨none, fun x hx => ?_⟩)
-      cases h : x.2.taken with
-      | false => rfl
-      | true => exact absurd ⟨x, hx, h⟩ taken
+/-- Each machine is of one of the two kinds. -/
+theorem memberKinds {P : Type} (m : Machine P) : NoneTaken m ∨ MembersOverlapped m := by
+  by_cases taken : ∃ x ∈ m.members, x.2.taken = true
+  · exact .inr taken
+  · refine .inl fun x hx => ?_
+    cases h : x.2.taken with
+    | false => rfl
+    | true => exact absurd ⟨x, hx, h⟩ taken
 
 /-- What the states give of the executions whose newest machine is of kind
 `K`.
@@ -236,21 +230,19 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   part L9's, #1205).
 - `sound`: the one derivation is sound (part L9, #1205).
 - `ordered`: the symbolic code read from the source lists its points in an
-  order (part L8, #1881 from the statements of its five pieces, #1910 to
-  #1914). That each of its steps is formed is a condition of acceptance
+  order (part L8, #1881 from the statements of its pieces, #1910 to #1915). That each of its steps is formed is a condition of acceptance
   (`unformedSteps`).
-- `noMember`: the executions that reach no parallel group (#1881, from the
-  same statements).
-- `inOrder`: those that reach one and take no permission, whose members run
-  in activations of their own at points whose states are the caller's
-  (#1915).
-- `overlapped`: those that take a permission (#893). -/
+- `inOrder`: the executions that take no parallel group's permission, whose
+  members, if any, are read as the statements they are of the activation that
+  reached them (`PointReading`; #1881, from the same statements).
+- `overlapped`: those that take a permission (#893). Such a member is read in
+  that activation too, but its strand has no record of the activation's entry
+  and joins; its reading is settled with what SAFE-2 says of it. -/
 structure StatePremises : Prop where
   laws : StateLaws (R.setting src)
   sound : DerivesSound (R.setting src) (R.derives src)
   ordered : SymCode.Ordered (R.symbolic src)
-  noMember : DescribedKind (R := R) src env NoMember
-  inOrder : DescribedKind (R := R) src env MembersInOrder
+  inOrder : DescribedKind (R := R) src env NoneTaken
   overlapped : DescribedKind (R := R) src env MembersOverlapped
 
 /-! ## Chapter 12 -/

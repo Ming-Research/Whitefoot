@@ -125,12 +125,13 @@ def InRow (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (prior : Lis
   ∃ st0 before after inputs,
     (SPt.of f.point, some st0, before ++ acts ++ after) ∈ (R.symbolic src).transfers (R.derives src) ∧
       R.stateAt src (SPt.of f.point) = some st0 ∧ st = st0.applyAll before ∧
-      R.Standing src m prior s f.act (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+      R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs ∧
       ActsTaken (R.setting src) st0 before (R.reading src m prior s f) a inputs held
 
 /-! ## Evaluation (#1998) -/
 
-/-- Each walk takes its acts.
+/-- Each walk takes its acts. The names of a statement are those of the
+activation it belongs to, for an overlap member the one that reached the site.
 
 - `values`: an expression that enters no function, whose value the name
   `exprActs` gives it has.
@@ -150,7 +151,7 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Ma
       exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name e = some (acts, x) →
     ∀ st a held, InRow R src m prior s f acts st a held →
     ∀ fin : WalkEnd Held, Walks (Q := SourcePt) strand.reach a.store
-        (withExpr (R.params src) (R.source src) f.act rd.names fuel e) fin →
+        (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) fin →
       WalkTaken st acts a held (fun _ v h =>
         contentIn (evalAll (R.setting src) v (st.applyAll acts)) ((st.applyAll acts).canon x) = some h) [] fin
   places : ∀ s f strand, Ready m s f → m.strand? s = some strand →
@@ -159,7 +160,7 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Ma
     ∀ p ∈ tree.own, p.prod = "place" → ∀ name acts q, placeActs rd name fuel p = some (acts, q) →
     ∀ st a held, InRow R src m prior s f acts st a held →
     ∀ fin : WalkEnd Place, Walks (Q := SourcePt) strand.reach a.store
-        (withPlace (R.params src) (R.source src) f.act rd.names fuel p) fin →
+        (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p) fin →
       WalkTaken st acts a held (fun a1 v place => a1.store.placeExists place = true →
         q.Is (st.applyAll acts) a1 v place) q.paths fin
   guards : ∀ s f strand callers o header seen next, m.strand? s = some strand → strand.pending = [] →
@@ -170,7 +171,7 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Ma
       exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name g = some (acts, x) →
     ∀ st a held, InRow R src m prior s f acts st a held →
     ∀ fin : WalkEnd Held, TestWalks [o] a.store
-        (withExpr (R.params src) (R.source src) f.act rd.names fuel g) fin →
+        (withExpr (R.params src) (R.source src) f.readAct rd.names fuel g) fin →
       WalkTaken st acts a held (fun _ v h =>
         contentIn (evalAll (R.setting src) v (st.applyAll acts)) ((st.applyAll acts).canon x) = some h) [] fin
   calls : CallsTake R src env m prior

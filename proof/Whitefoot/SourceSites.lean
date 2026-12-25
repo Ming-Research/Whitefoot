@@ -436,12 +436,6 @@ def sitesOf (prm : RowParams) (src : Source) : List SourceSite :=
 
 /-! ## The code with its sites -/
 
-/-- Phase after the call of an overlap member, which is no phase of the
-source's own rows: those are 0 to 9, `afterPartMove` to 17, and 20 and up. The
-member returns to the machine, which resumes the site only after all the members have
-returned. -/
-def memberReturnPhase : Nat := 10
-
 /-- The member's first point keeps the caller, in whose activation its
 operands are selected. -/
 def SourceSite.entry (s : SourceSite) (caller : ActId) (p : SPos) : SourcePt :=

@@ -237,6 +237,7 @@ import Whitefoot.Permission
 import Whitefoot.Sharing
 import Whitefoot.Concurrency
 import Whitefoot.SourceViews
+import Whitefoot.PointReading
 import Whitefoot.Arrivals
 import Whitefoot.RootPlaces
 import Whitefoot.StateWitness

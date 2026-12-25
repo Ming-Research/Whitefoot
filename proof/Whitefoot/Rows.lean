@@ -2,6 +2,7 @@ import Whitefoot.Constructs
 import Whitefoot.Forward
 import Whitefoot.Interpreter
 import Whitefoot.Places
+import Whitefoot.PointReading
 import Whitefoot.Interface.Deref
 import Whitefoot.Float
 import Std.Data.HashMap
@@ -193,6 +194,26 @@ structure SourcePt where
   points have no saved caller. -/
   caller : Option ActId := none
   deriving DecidableEq, Repr, Inhabited
+
+/-- Phase after the call of an overlap member, which is no phase of the
+source's own rows: those are 0 to 9, `afterPartMove` to 17, and 20 and up. The
+member returns to the machine, which resumes the site only after all the members have
+returned. -/
+def memberReturnPhase : Nat := 10
+
+/-- Whether a point is where an overlap member returns, its call made. -/
+def SourcePt.returnsMember (pt : SourcePt) : Bool := pt.caller.isSome && pt.phase == memberReturnPhase
+
+/-- A member's points are the caller's statement, read in the caller. -/
+instance : PointReading SourcePt where
+  act pt own := pt.caller.getD own
+  statement pt := if pt.caller.isSome then { pt with phase := 0, caller := none } else pt
+
+/-- A point that is no member's is read in its frame's own activation, as
+itself. -/
+theorem SourcePt.reading_plain {pt : SourcePt} (h : pt.caller = none) :
+    (∀ own, PointReading.act pt own = own) ∧ PointReading.statement pt = pt ∧ pt.returnsMember = false := by
+  simp [PointReading.act, PointReading.statement, SourcePt.returnsMember, h]
 
 /-- How a measure of a place is read [OP-15]: it is a constant of the place's
 type; it is the number of elements of the run the place's last step reaches;

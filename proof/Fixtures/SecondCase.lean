@@ -18,6 +18,9 @@ namespace SecondCaseRuns
 
 open Kernel
 
+/-- The transcription has no overlap site, so no point of it is a member's. -/
+instance : PointReading OwnFixture.Pt := {}
+
 -- A two-element array distinguishes the slot count from the four
 -- outer parts of storage. A flat four-element aggregate has no slots.
 private def twoWords := OwnFixture.storage 2 2 0 [some (u64V 7), some (u64V 9)]

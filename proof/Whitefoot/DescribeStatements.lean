@@ -5,10 +5,10 @@ import Whitefoot.StateReading
 # The pieces that say symbolic execution describes real execution (part L8)
 
 SAFE-2 rests on `Describes`: each strand that executes a row next is reached
-by a symbolic run at its point. For the executions that reach no parallel
-group, `DescribeProof/Compose.lean` proves it from the statements of this
-file, by induction on the execution. They are five pieces, each with an item
-of its own; `research/investigations/spec-redesign/S5-PREMISES.md` lists
+by a symbolic run at its point. For the executions in which no overlap site's
+permission is taken, `DescribeProof/Compose.lean` proves it from the statements
+of this file, by induction on the execution. They are six pieces, each with an
+item of its own; `research/investigations/spec-redesign/S5-PREMISES.md` lists
 what each takes and who proves it.
 
 1. `AcceptedCodeFormed` (#1910): the symbolic code of an accepted program is
@@ -27,6 +27,13 @@ what each takes and who proves it.
 5. `OthersAndAtomic` and `ObjectStatesKept` (#1914): other sources leave what
    a state reads as it was, and an unheld object's state satisfies the
    invariants of its type.
+6. `SiteStepsTaken` (#1915): an overlap site begins its members where the
+   activation that reached it stands, and a member's return leads on from the
+   point after its statement's call.
+
+A member run in order is a statement of the activation that reached its site
+[PAR-1]: every piece reads it there (`PointReading`), so none has a case for
+it, and a site's own steps are piece 6's alone.
 
 A machine's step from one point to the next passes symbolic points at which no
 machine stands: a call's continuation, invariant statements and a loop's
@@ -260,12 +267,22 @@ def reading (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine 
 where it had arrived. -/
 def lastPoint (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) :
     Option SourcePt :=
-  if prior.isEmpty then none else ((R.recordsOf src prior).bind (·.get s f.act)).map (·.last)
+  if prior.isEmpty then none else ((R.recordsOf src prior).bind (·.get (recordKey s f))).map (·.last)
+
+/-- Strand `s` begins an overlap site's first member, in frame `f`, in an
+execution's newest machine. The activation that reached the site is at that
+statement already. -/
+def Launches (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
+  ∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f ∧
+    a.how = .enter ∧ f.point.caller.isSome = true
 
 /-- Strand `s` arrives at frame `f` in an execution's newest machine: by its
-last step, or at its start. -/
+last step, or at its start. The beginning of a site's members is no arrival of
+the activation that reached it (`Launches`), so a loop's iteration whose body
+begins with a site is counted once. -/
 def Arrives (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) : Prop :=
-  ∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f
+  ∃ a ∈ arrivalsAt (fromStart ms) (ms.length - 1), a.strand = s ∧ a.frame = f ∧
+    ¬ (a.how = .enter ∧ f.point.caller.isSome = true)
 
 /-- An arrival of a run reads a machine of the execution: its store, its
 history and where the activation's roots are there. -/
@@ -300,7 +317,7 @@ inductive Traced (src : SourceProgram) (s : StrandId) (act : ActId) :
       Traced src s act ms p a inputs → Traced src s act (m :: ms) p a inputs
   | settles (m : Machine SourcePt) (prior : List (Machine SourcePt)) (f : Frame SourcePt)
       (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) :
-      Traced src s act (m :: prior) (SPt.of f.point) a inputs → Ready m s f → f.act = act →
+      Traced src s act (m :: prior) (SPt.of f.point) a inputs → Ready m s f → f.readAct = act →
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs a (R.reading src m prior s f) →
       (R.reading src m prior s f).took = a.took →
       Traced src s act (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs
@@ -312,7 +329,7 @@ settles into what the newest holds. -/
 def Standing (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
     (act : ActId) (p : SPt) (a : ArrivalAt (R.setting src)) (inputs : SValuation → Prop) : Prop :=
   ∃ a0, R.Traced src s act (m :: prior) p a0 inputs ∧
-    (a = a0 ∨ ∃ f, f.act = act ∧ SPt.of f.point = p ∧ a = R.reading src m prior s f ∧ a.took = a0.took ∧
+    (a = a0 ∨ ∃ f, f.readAct = act ∧ SPt.of f.point = p ∧ a = R.reading src m prior s f ∧ a.took = a0.took ∧
       Settles (R.symbolic src) (R.derives src) p inputs a0 a)
 
 /-- An object of the execution was made by the row at a point: before the
@@ -347,7 +364,7 @@ def Described (src : SourceProgram) (env : Env) : List (Machine SourcePt) → Pr
   | [] => True
   | m :: prior =>
     (∀ s f, Ready m s f → ∃ inputs,
-      R.Traced src s f.act (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+      R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
       VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs) ∧
     R.ObjectStatesHold src env (m :: prior)
 
@@ -361,7 +378,7 @@ the last arrival settles into the machine's. -/
 def OnTheWay (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
     (f : Frame SourcePt) (p : SPt) (a : ArrivalAt (R.setting src)) (before : SValuation → Prop)
     (q : SPt) (b : ArrivalAt (R.setting src)) (after : SValuation → Prop) : Prop :=
-  R.Traced src s f.act (m :: prior) p a before ∧
+  R.Traced src s f.readAct (m :: prior) p a before ∧
     ∃ last to_, R.Way src q b after (SPt.of f.point) last to_ ∧
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f)
 
@@ -369,7 +386,7 @@ def OnTheWay (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine
 the versions there follow the store. -/
 def ReachedFrom (src : SourceProgram) (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId)
     (f : Frame SourcePt) (start : SPt) : Prop :=
-  ∃ a0 from0 last to_, R.Traced src s f.act (m :: prior) start a0 from0 ∧
+  ∃ a0 from0 last to_, R.Traced src s f.readAct (m :: prior) start a0 from0 ∧
     R.Way src start a0 from0 (SPt.of f.point) last to_ ∧
     Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f) ∧
     VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) to_
@@ -379,7 +396,7 @@ symbolic code that names the value it returns. -/
 def EndsAt (src : SourceProgram) (ms : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt)
     (rs : List Owned) : Prop :=
   ∃ x ∈ (R.symbolic src).exits, { x.point with tag := "" } = SPt.of f.point ∧
-    ∃ last to_, R.Traced src s f.act ms x.point last to_ ∧
+    ∃ last to_, R.Traced src s f.readAct ms x.point last to_ ∧
       ∀ st, R.stateAt src x.point = some st → ∀ v, to_ v → CoversUnder (R.setting src) st last v →
         contentIn (evalAll (R.setting src) v st) (st.canon x.value) = some (.owned (packResults rs))
 
@@ -412,16 +429,16 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   contexts : ContextPremises w src env
   rows : RowPremises (R := R) src env
 
-/-- What a piece takes of one execution that reaches no parallel group: every
-machine before the newest is described. -/
+/-- What a piece takes of one execution in which no overlap site's permission is
+taken: every machine before the newest is described. -/
 structure DescribedSoFar (src : SourceProgram) (env : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
   execution : Execution (R.code src) env (m :: prior)
-  noMember : NoMember m
+  inOrder : NoneTaken m
   before : R.DescribedBefore src env prior
 
 /-- A statement of every program a piece takes, where no execution has a race,
-and of every execution of it that reaches no parallel group. -/
+and of every execution of it in which no overlap site's permission is taken. -/
 def EveryDescribed (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop) : Prop :=
   ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env),
@@ -453,7 +470,7 @@ def AcceptedCodeFormed : Prop :=
 structure OthersKeep (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
   others : ∀ m0 before, prior = m0 :: before → ∀ s f, Ready m s f → m.strand? s = m0.strand? s →
-    ∀ inputs, R.Traced src s f.act (m0 :: before) (SPt.of f.point) (R.reading src m0 before s f) inputs →
+    ∀ inputs, R.Traced src s f.readAct (m0 :: before) (SPt.of f.point) (R.reading src m0 before s f) inputs →
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs (R.reading src m0 before s f)
           (R.reading src m prior s f) ∧
         (R.reading src m prior s f).took = (R.reading src m0 before s f).took ∧
@@ -463,7 +480,7 @@ structure OthersKeep (R : Reader) (src : SourceProgram) (env : Env) (m : Machine
     Ready m0 s f → m.strand? s = some st → st.pending = [] → st.mode = .atomic o header seen next →
     st.frames = f :: callers → (∀ n later, (n :: later) <:+ (m :: prior) → before.length < later.length →
       ∀ g, ¬ Ready n s g) →
-    ∀ inputs, R.Traced src s f.act (m0 :: before) (SPt.of f.point) (R.reading src m0 before s f) inputs →
+    ∀ inputs, R.Traced src s f.readAct (m0 :: before) (SPt.of f.point) (R.reading src m0 before s f) inputs →
       Settles (R.symbolic src) (R.derives src) (SPt.of f.point) inputs (R.reading src m0 before s f)
           (R.reading src m prior s f) ∧
         (R.reading src m prior s f).took = (R.reading src m0 before s f).took
@@ -510,7 +527,7 @@ def CallsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine Source
     ∀ q before info after st inputs,
       SymCode.into (R.symbolic src) q = .continuation (SPt.of f.point) before info after →
       R.stateAt src (SPt.of f.point) = some st →
-      R.Traced src s f.act (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs →
+      R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs →
     ∀ store events c,
       execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c →
       (∀ d next, c ≠ .joinOne d next) →
@@ -522,17 +539,18 @@ def CallsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine Source
   call, its arrival is reached from a run there: the row's edge is the way,
   its acts taken as the row took them, among them that each write is apart
   from what another root reads (`PlaceApart`), and the versions of the
-  reference parameters' referents follow the store there.
+  reference parameters' referents follow the store there. The step of an
+  overlap member's return makes no edge of a row (`SiteStepsTake.returns`).
 - `ends`: a row that returns, at a point that makes no call, is at an end that
-  names what it returns.
+  names what it returns. A member's return ends no activation of the source.
 - `stops`: a strand that is stuck for a reason of an operation's reached a site
   that is undefined, at a row or in the guard of an atomic statement. -/
 structure FormsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
   arrives : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ p, R.lastPoint src prior s f = some p →
-    ¬ PassesCall (R.symbolic src) (SPt.of p) → R.ReachedFrom src m prior s f (SPt.of p)
+    p.returnsMember = false → ¬ PassesCall (R.symbolic src) (SPt.of p) → R.ReachedFrom src m prior s f (SPt.of p)
   ends : R.Described src env (m :: prior) → ∀ s f st, Ready m s f → m.strand? s = some st →
-    ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
+    f.point.returnsMember = false → ¬ PassesCall (R.symbolic src) (SPt.of f.point) →
     ∀ store events rs,
       execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events (.ret rs) →
       R.EndsAt src (m :: prior) s f rs
@@ -716,7 +734,7 @@ def EntriesAndReturns : Prop :=
 structure JoinsTake (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     (prior : List (Machine SourcePt)) : Prop where
   took : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ start a0 from0 last to_,
-    R.Traced src s f.act (m :: prior) start a0 from0 →
+    R.Traced src s f.readAct (m :: prior) start a0 from0 →
     R.Way src start a0 from0 (SPt.of f.point) last to_ →
     Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f) →
     (R.reading src m prior s f).took = last.took
@@ -755,17 +773,48 @@ def JoinsAndHeaders : Prop :=
   StepStaysCovered → AcceptedCodeFormed → OthersAndAtomic → RowTakesActs →
     EveryDescribed fun R src _ m prior => JoinsTake R src m prior
 
+/-! ## Piece 6: the steps of an overlap site (#1915) -/
+
+/-- What the steps that only an overlap site makes are of the activation that
+reached it, where its members run in order.
+
+- `launches`: the step that begins the members leaves that activation at the
+  statement it was at, now its first member's: what the state there reads, and
+  the edges the joins took, are as they were.
+- `returns`: a member's return leads from the point after its statement's call
+  to the next member's statement, or, after the last, to the one the site goes
+  on at, by what the statement's edge passes: the invariants, a loop's header
+  and a join. -/
+structure SiteStepsTake (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) : Prop where
+  launches : ∀ s f, Ready m s f → Reader.Launches (m :: prior) s f →
+    ∃ m0 before f0, prior = m0 :: before ∧ Ready m0 s f0 ∧ f0.readAct = f.readAct ∧
+      SPt.of f0.point = SPt.of f.point ∧
+      ∀ inputs, R.Traced src s f0.readAct (m0 :: before) (SPt.of f0.point) (R.reading src m0 before s f0) inputs →
+        Settles (R.symbolic src) (R.derives src) (SPt.of f0.point) inputs (R.reading src m0 before s f0)
+            (R.reading src m prior s f) ∧
+          (R.reading src m prior s f).took = (R.reading src m0 before s f0).took ∧
+          (VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f0.point) (R.reading src m0 before s f0) inputs →
+            VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f0.point) (R.reading src m prior s f) inputs)
+  returns : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ p, R.lastPoint src prior s f = some p →
+    p.returnsMember = true → R.ReachedFrom src m prior s f (SPt.of p)
+
+/-- An overlap site's own steps, where the code is formed. -/
+def SiteStepsTaken : Prop :=
+  AcceptedCodeFormed → EveryDescribed SiteStepsTake
+
 /-! ## The composition -/
 
-/-- The pieces give what part L8 owes of the executions that reach no
-parallel group: the symbolic code's points are ordered, it describes them, and no strand
+/-- The pieces give what part L8 owes of the executions in which no overlap
+site's permission is taken: the symbolic code's points are ordered, it describes them, and no strand
 of theirs is stuck for a reason of an operation's. Proved in
 `DescribeProof/Compose.lean`. -/
 def PiecesDescribe : Prop :=
   StepStaysCovered → AcceptedCodeFormed → RowTakesActs → ObjectStatesKept → ClauseReadsAvailable →
     AcceptedOperationsDefined → EntriesAndReturns → JoinsAndHeaders → OthersAndAtomic →
+    SiteStepsTaken →
   ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env),
     DescribePremises w permits src env →
-      SymCode.Ordered (R.symbolic src) ∧ DescribedKind (R := R) src env NoMember
+      SymCode.Ordered (R.symbolic src) ∧ DescribedKind (R := R) src env NoneTaken
 
 end Kernel
