@@ -1,9 +1,8 @@
-fn redo(w: &Slots<Option<Box<u64>>, 4>, n: u64) -> result: unit writes(w[0_u64..n]) contract {
+fn redo(w: &Slots<Option<Box<u64>>, 4>, m: u64, n: u64) -> result: unit writes(w[m..n]) contract {
+  requires m < n;
   requires n <= w^.len;
 } {
-  for (i in 0_u64..n) {
-    set w^[i] = None<Box<u64>>();
-  }
+  set w^[m] = None<Box<u64>>();
   return unit;
 }
 
@@ -21,7 +20,7 @@ fn probe() -> result: u64 pure {
   let seen = 0_u64;
   match &w[0_u64] {
     Some(value: kept) => {
-      redo(w: &w, n: 1_u64);
+      redo(w: &w, m: 0_u64, n: 1_u64);
       set seen = kept^.inner;
     }
     None() => {

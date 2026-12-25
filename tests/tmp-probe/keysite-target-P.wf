@@ -1,0 +1,29 @@
+struct Key {
+  bytes: Array<u8, 2>;
+  set: KeySet;
+  hits: u64;
+}
+
+fn peek(m: &ConcurrentHashMap<u8>, k: &[u8]) -> result: u64 reads(m), reads(k) {
+  let v = m^[k];
+  return k^.len;
+}
+
+fn call(m: &ConcurrentHashMap<u8>, start: Key) -> result: u64 writes(m) {
+  let w = move start;
+  let spare = key_set_new(capacity: 1_u64);
+  let k = &w.bytes[0_u64..2_u64];
+  set m^[k] = None<u8>();
+  let gone = move w;
+  return 0_u64;
+}
+
+fn probe() -> result: u64 pure {
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let got = probe();
+  let code = cvt.wrap::<u64, u8>(got);
+  return std::process::exit_status(code: code);
+}

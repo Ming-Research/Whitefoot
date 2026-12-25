@@ -1,4 +1,4 @@
-fn redo(w: &Slots<Option<Box<u64>>, 4>) -> result: unit writes(w.filled), reads(w.len) {
+fn redo(w: &Slots<Option<Box<u64>>, 4>) -> result: unit reads(w.len), writes(w.filled) {
   let n = w^.len;
   for (i in 0_u64..n) {
     set w^[i] = None<Box<u64>>();

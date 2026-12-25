@@ -1,0 +1,25 @@
+struct Key {
+  bytes: Array<u8, 2>;
+  set: KeySet;
+  hits: u64;
+}
+
+fn use1(old: Key, seen: &Option<u8>) -> result: Key pure {
+  return move old;
+}
+
+fn call(m: &ConcurrentHashMap<u8>, start: Key) -> result: u64 pure {
+  let w = move start;
+  let z = use1(old: move w, seen: &m^[&w.bytes[0_u64..2_u64]]);
+  return z.hits;
+}
+
+fn probe() -> result: u64 pure {
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let got = probe();
+  let code = cvt.wrap::<u64, u8>(got);
+  return std::process::exit_status(code: code);
+}

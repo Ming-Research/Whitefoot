@@ -37,8 +37,10 @@ jobs:
       - name: Run the accepted programs that should be refused
         run: |
           sh .github/host-toolchain.sh wait
+          sudo apt-get install -y -q libclang-rt-22-dev > /dev/null 2>&1 || echo 'no sanitizer runtime'
           bin=$(find "$PWD/compiler/target" -name whitefootc -type f | head -1)
-          for f in tests/tmp-probe/*-N.wf; do
+          for f in tests/tmp-probe/*.wf; do
+            case "$f" in *-N.wf|*value-*) ;; *) continue;; esac
             n=$(basename "$f" .wf)
             "$bin" --check "$f" > /dev/null 2>&1 || continue
             for mode in "" "--sanitize address"; do
