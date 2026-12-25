@@ -104,7 +104,7 @@ def recorded : Act traced → History → History
 
 /-- The acts taken with the histories `history` gives. -/
 def tracedAt (history : Act traced → History → History) (acts : List (Act traced)) : Option Read :=
-  (StatementInstances.takeActsWith history nothing {} acts (start traced #[]) nothing).map fun (a, v) =>
+  (StatementInstances.takeActsWith (fun act _ _ => history act) nothing {} acts (start traced #[]) nothing).map fun (a, v) =>
     readAt (({} : State traced).applyAll acts) a v u64
 
 /-- The recorded histories, with another after each write. -/

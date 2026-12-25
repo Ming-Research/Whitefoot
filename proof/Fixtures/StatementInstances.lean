@@ -93,22 +93,31 @@ theorem historyKept_same {st : State σ} {a a' : ArrivalAt σ} (h : a'.history =
 
 variable [DecidableEq σ.Ty]
 
+/-- The history after an act, by the place it changes or that of the root it
+takes out of scope, and what it puts there. -/
+abbrev HistoryOf (σ : StateSetting) := Act σ → Option Place → Option Held → σ.History → σ.History
+
+/-- An arrival whose store an act changed at `p`, to `h` there. -/
+abbrev changed (history : HistoryOf σ) (a : ArrivalAt σ) (act : Act σ) (p : Place) (h : Option Held) (s : Store) :
+    ArrivalAt σ :=
+  { a with store := s, history := history act (some p) h a.history }
+
 /-- The arrival after an act, where `ActTaken` holds of it. An atomic entry
 places its state where `later` does and leaves the store as it is, so the
 arrival before it is one of the machine that enters. `history` gives the
-history after an act that changes the store or takes a root out of scope. There is no case for the
-acts no program here makes. -/
-def takeAct (history : Act σ → σ.History → σ.History) (later : SValuation) (st : State σ) (v : SValuation)
+history after an act that changes the store or takes a root out of scope.
+There is no case for the acts no program here makes. -/
+def takeAct (history : HistoryOf σ) (later : SValuation) (st : State σ) (v : SValuation)
     (a : ArrivalAt σ) : Act σ → Option (ArrivalAt σ)
   | .write root place w ver =>
     (placeUnder σ st v root place).bind fun p =>
       (a.store.put p (written st v w)).bind fun s =>
         if formalValid st a root && attributedWrite st a root p true && placeApart st a root p &&
           storeTyped σ (st.perform (.write root place w ver))
-            { a with store := s, history := history (.write root place w ver) a.history } &&
-          historyAfter st a { a with store := s, history := history (.write root place w ver) a.history } p
+            (changed history a (.write root place w ver) p (written st v w) s) &&
+          historyAfter st a (changed history a (.write root place w ver) p (written st v w) s) p
             (written st v w) (w.event p)
-        then some { a with store := s, history := history (.write root place w ver) a.history } else none
+        then some (changed history a (.write root place w ver) p (written st v w) s) else none
   | .through ref place w ver =>
     match (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) with
     | [t] =>
@@ -116,19 +125,19 @@ def takeAct (history : Act σ → σ.History → σ.History) (later : SValuation
         (a.store.put p (written st v w)).bind fun s =>
           if referenceValid st a v ref && attributedWrite st a t.root p true && placeApart st a t.root p &&
             storeTyped σ (st.perform (.through ref place w ver))
-            { a with store := s, history := history (.through ref place w ver) a.history } &&
-            historyAfter st a { a with store := s, history := history (.through ref place w ver) a.history } p
+            (changed history a (.through ref place w ver) p (written st v w) s) &&
+            historyAfter st a (changed history a (.through ref place w ver) p (written st v w) s) p
               (written st v w) (w.event p)
-          then some { a with store := s, history := history (.through ref place w ver) a.history } else none
+          then some (changed history a (.through ref place w ver) p (written st v w) s) else none
     | _ => none
   | .declare y root x ver =>
     (a.place root).bind fun p =>
       (a.store.put p (contentIn (evalAll σ v st) (st.canon x))).bind fun s =>
         if freshB st a p && storeTyped σ (st.perform (.declare y root x ver))
-            { a with store := s, history := history (.declare y root x ver) a.history } &&
-          historyAfter st a { a with store := s, history := history (.declare y root x ver) a.history } p
+            (changed history a (.declare y root x ver) p (contentIn (evalAll σ v st) (st.canon x)) s) &&
+          historyAfter st a (changed history a (.declare y root x ver) p (contentIn (evalAll σ v st) (st.canon x)) s) p
             (contentIn (evalAll σ v st) (st.canon x)) (.write p)
-        then some { a with store := s, history := history (.declare y root x ver) a.history } else none
+        then some (changed history a (.declare y root x ver) p (contentIn (evalAll σ v st) (st.canon x)) s) else none
   | .branch c truth _ =>
     if sameHeld (contentIn (evalAll σ v st) (st.canon c)) (some (.owned (Owned.bool truth))) &&
       decide (st.tyOf (st.canon c) = some σ.truth) then some a else none
@@ -183,10 +192,10 @@ def takeAct (history : Act σ → σ.History → σ.History) (later : SValuation
   | .construct n k fs t => if newNodesB st v (.construct n k fs t) then some a else none
   | .own n t => if newNodesB st v (.own n t) then some a else none
   | .leave r =>
-    if newNodesB st v (.leave r) && historyLeft st a { a with history := history (.leave r) a.history } r
-    then some { a with history := history (.leave r) a.history } else none
+    if newNodesB st v (.leave r) && historyLeft st a { a with history := history (.leave r) (a.place r) none a.history } r
+    then some { a with history := history (.leave r) (a.place r) none a.history } else none
 
-theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : Act σ → σ.History → σ.History}
+theorem takeAct_sound (constants : ∀ x, σ.constant x = none) {history : HistoryOf σ}
     {later : SValuation} {st : State σ} {v : SValuation}
     {a b : ArrivalAt σ} {act : Act σ} (h : takeAct history later st v a act = some b) : ActTaken σ st v a b act := by
   have kept : ∀ s t : Store, ConstantsKept σ.toRelSetting s t := by
@@ -332,7 +341,7 @@ def supplied (st : State σ) (act : Act σ) (w : SValuation) : List (String × O
 
 /-- The arrival and the valuation after a list of acts, the names they make
 given the values they have in `later`, and the histories `history` gives. -/
-def takeActsWith (history : Act σ → σ.History → σ.History) (later : SValuation) :
+def takeActsWith (history : HistoryOf σ) (later : SValuation) :
     State σ → List (Act σ) → ArrivalAt σ → SValuation → Option (ArrivalAt σ × SValuation)
   | _, [], a, v => some (a, v)
   | st, act :: acts, a, v =>
@@ -344,9 +353,9 @@ def takeActsWith (history : Act σ → σ.History → σ.History) (later : SValu
 /-- The same in one history, for a setting that reads none. -/
 abbrev takeActs (later : SValuation) :
     State σ → List (Act σ) → ArrivalAt σ → SValuation → Option (ArrivalAt σ × SValuation) :=
-  takeActsWith (fun _ h => h) later
+  takeActsWith (fun _ _ _ h => h) later
 
-theorem takeActs_sound (constants : ∀ x, σ.constant x = none) {history : Act σ → σ.History → σ.History}
+theorem takeActs_sound (constants : ∀ x, σ.constant x = none) {history : HistoryOf σ}
     {later : SValuation} :
     ∀ {acts : List (Act σ)} {st : State σ} {a : ArrivalAt σ} {v : SValuation} {x : ArrivalAt σ × SValuation},
       takeActsWith history later st acts a v = some x → TakenUnder st acts a v x.1 x.2
