@@ -9,6 +9,7 @@ fn f(p: &Paged<u64>) -> r: u64 reads(p) contract {
   requires 0_u64 < p^.pages.len;
   requires 0_u64 < p^.pages[0_u64].len;
 } {
+  doc "The call bounds its result by the page's length.";
   let old = p^.pages[0_u64].len;
   let part = &p^.pages[0_u64];
   let at = pick(part: part, whole: p);

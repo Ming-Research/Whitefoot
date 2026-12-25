@@ -1,19 +1,24 @@
 fn f(root: &Shared<ConcurrentHashMap<u64>>, key: &[u8]) -> r: u64 reads(root), reads(key) waits {
-  let out = 0_u64;
+  doc "Another holder may write the entry between the statements.";
+  let known = 0_u64;
   atomic t = &root^ {
     match t^[key] {
       Some(value: first) => {
-        if first^ == 2_u64 {
-          match t^[key] {
-            Some(value: found) => {
-              set out = 10_u64 / found^;
-            }
-            None() => {
-            }
-          }
-        }
+        set known = first^;
       }
       None() => {
+      }
+    }
+  }
+  let out = 0_u64;
+  if known == 2_u64 {
+    atomic t = &root^ {
+      match t^[key] {
+        Some(value: found) => {
+          set out = 10_u64 / found^;
+        }
+        None() => {
+        }
       }
     }
   }

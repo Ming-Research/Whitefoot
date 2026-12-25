@@ -3,6 +3,7 @@ struct Root {
 }
 
 fn f(root: &Root, key: &[u8]) -> r: u64 reads(root), reads(key) {
+  doc "Both reads are of the entry under key.";
   match root^.near[key] {
     Some(value: first) => {
       if first^ == 2_u64 {

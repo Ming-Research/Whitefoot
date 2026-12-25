@@ -3,6 +3,7 @@ fn f(x: &Array<u64, 4>, y: &Array<u64, 4>, z: &Array<u64, 4>, i: u64, p: u64, q:
   requires forall one(k in 0_u64..4_u64): x^[k] == y^[k];
   requires forall two(k in 0_u64..4_u64): y^[k] == x^[k];
 } {
+  doc "Both steps state that one element of each array is equal to the other's.";
   invariant fits: p <= q {
     use one(i);
     use two(i);

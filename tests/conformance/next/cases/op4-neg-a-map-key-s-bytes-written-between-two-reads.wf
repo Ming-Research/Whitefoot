@@ -2,8 +2,9 @@ struct Root {
   near: ConcurrentHashMap<u64>;
 }
 
-fn f(root: &Root, key: &[u8]) -> r: u64 reads(root), reads(key) {
-  match root^.near[key] {
+fn f(root: &Root, bytes: &Array<u8, 4>) -> r: u64 reads(root), writes(bytes) {
+  doc "The second key begins with 7.";
+  match root^.near[&bytes^[0_u64..2_u64]] {
     Some(value: first) => {
       if first^ != 2_u64 {
         return 0_u64;
@@ -13,7 +14,8 @@ fn f(root: &Root, key: &[u8]) -> r: u64 reads(root), reads(key) {
       return 0_u64;
     }
   }
-  match root^.near[key] {
+  set bytes^[0_u64] = 7_u8;
+  match root^.near[&bytes^[0_u64..2_u64]] {
     Some(value: found) => {
       return 10_u64 / found^;
     }

@@ -2,13 +2,11 @@ struct Root {
   near: ConcurrentHashMap<u64>;
 }
 
-fn f(root: &Root, keys: &KeySet) -> r: u64 reads(root), reads(keys) contract {
-  requires 1_u64 <= keys^.len;
-} {
-  let first = &root^.near[keys^];
-  match first^[0_u64] {
-    Some(value: one) => {
-      if one^ != 2_u64 {
+fn f(root: &Root, key: &[u8]) -> r: u64 reads(root), reads(key) {
+  doc "Both reads are of the entry under key.";
+  match root^.near[key] {
+    Some(value: first) => {
+      if first^ != 2_u64 {
         return 0_u64;
       }
     }
@@ -16,8 +14,7 @@ fn f(root: &Root, keys: &KeySet) -> r: u64 reads(root), reads(keys) contract {
       return 0_u64;
     }
   }
-  let again = &root^.near[keys^];
-  match again^[0_u64] {
+  match root^.near[key] {
     Some(value: found) => {
       return 10_u64 / found^;
     }

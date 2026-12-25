@@ -2,6 +2,7 @@ fn f(p: &Box<Paged<u64>>) -> r: unit writes(p) contract {
   requires 0_u64 < p^.inner.pages.len;
   requires p^.inner.len < p^.inner.cap;
 } {
+  doc "The new element may be the page's.";
   let part = &p^.inner.pages[0_u64];
   place_back(window: &p^.inner, value: 1_u64);
   let now = p^.inner.pages[0_u64].len;

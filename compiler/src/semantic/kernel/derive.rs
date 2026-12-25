@@ -294,6 +294,16 @@ fn contradictory_from(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Re
     }
 }
 
+/// The problem of the negation of `goal` at `point`, as the derivation
+/// decides it.
+#[cfg(test)]
+pub(crate) fn negated_problem(state: &mut State<'_>, point: Point, goal: &Relation<ValueId>) -> Result<Problem, StateFailure> {
+    match form(state, point, None, &[], Some(Posed::Relation(goal)))? {
+        Some(Formed::Problems(problems)) => Ok(problems.negation),
+        _ => Err(StateFailure("the goal has no problem within the ceilings".to_owned())),
+    }
+}
+
 /// An obligation's problems at a point, or the ceiling they are over.
 enum Formed {
     Over(Ceiling),

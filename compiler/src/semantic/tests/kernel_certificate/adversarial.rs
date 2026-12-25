@@ -318,7 +318,7 @@ fn a_range_step_repeats_with_an_equality_swapped() {
                 format!("  requires forall {name}(k in 0_u64..1_u64){gap}{clause};\n")
             };
             let items = format!(
-                "fn inner(a: &Array<u64, 1>, b: &Array<u64, 1>, p: u64, q: u64) -> r: u64 reads(a), reads(b) contract {{\n{}{}}} {{\n  invariant fits: p <= q {{\n    use one(0_u64);\n    use two(0_u64);\n  }}\n  return p;\n}}\n",
+                "fn inner(a: &Array<u64, 1>, b: &Array<u64, 1>, p: u64, q: u64) -> r: u64 pure contract {{\n{}{}}} {{\n  invariant fits: p <= q {{\n    use one(0_u64);\n    use two(0_u64);\n  }}\n  return p;\n}}\n",
                 range("one", first),
                 range("two", second)
             );

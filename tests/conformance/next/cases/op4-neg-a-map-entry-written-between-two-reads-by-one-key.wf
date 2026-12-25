@@ -3,6 +3,7 @@ struct Root {
 }
 
 fn f(root: &Root, key: &[u8]) -> r: u64 reads(key), writes(root) {
+  doc "The write between the reads leaves 0 in the entry.";
   match root^.near[key] {
     Some(value: first) => {
       if first^ != 2_u64 {

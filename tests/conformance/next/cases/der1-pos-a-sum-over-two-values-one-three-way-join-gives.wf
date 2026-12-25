@@ -5,6 +5,7 @@ enum Way {
 }
 
 fn f(way: Way) -> r: unit pure {
+  doc "The largest sum an arm gives is 6.";
   let x = 0_u64;
   let y = 3_u64;
   match way {

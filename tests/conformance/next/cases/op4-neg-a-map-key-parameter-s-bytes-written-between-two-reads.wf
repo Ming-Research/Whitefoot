@@ -5,6 +5,7 @@ struct Root {
 fn f(root: &Root, key: &[u8]) -> r: u64 reads(root), writes(key) contract {
   requires 1_u64 <= key^.len;
 } {
+  doc "The bytes that key names begin with 7 at the second read.";
   match root^.near[key] {
     Some(value: first) => {
       if first^ != 2_u64 {

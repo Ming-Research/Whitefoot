@@ -1,6 +1,7 @@
 fn f(p: &Box<Paged<u64>>) -> r: unit reads(p) contract {
   requires 0_u64 < p^.inner.pages.len;
 } {
+  doc "No write separates the two reads of one page's length.";
   let old = p^.inner.pages[0_u64].len;
   let part = &p^.inner.pages[0_u64];
   let n = part^.len;
