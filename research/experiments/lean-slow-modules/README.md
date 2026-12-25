@@ -73,4 +73,6 @@ a mean of 167 module seconds in each of the 51 runs that built anything (the
 other 9 built nothing), of 4263, or about 42 s of a build on four processors.
 This is an estimate: the ratios are of modules built alone. The facts closures'
 parts are new on main and were built by 2 of those runs, so they count for
-little here; a run that rebuilds them all saves about 95 module seconds more.
+little
+in that mean; each run that rebuilds all twelve saves about 94 module seconds
+from them alone.
