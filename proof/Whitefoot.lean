@@ -1126,6 +1126,9 @@ import Whitefoot.OwnProofs.PlaceWrites
 import Whitefoot.OwnProofs.EventSelections
 import Whitefoot.OwnProofs.TakenPlaces
 import Whitefoot.OwnProofs.ExchangeEvents
+import Whitefoot.OwnProofs.PopEvents
+import Whitefoot.OwnProofs.UpdateEvents
+import Whitefoot.OwnProofs.LaterAccesses
 import Whitefoot.OwnProofs.ObjectWalks
 import Whitefoot.OwnProofs.Stops
 import Whitefoot.OwnProofs.RowStops

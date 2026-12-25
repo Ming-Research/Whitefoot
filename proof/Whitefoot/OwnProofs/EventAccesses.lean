@@ -449,6 +449,21 @@ theorem operand_access {x : Arg Ty} {left right : List (SAccess Ty)} {sa : SAcce
         obtain ⟨reads, at_⟩ := one (kind := .consume) (by simp) eq
         exact ⟨reads, p, rfl, at_⟩
 
+omit [DecidableEq Ty] in
+/-- An operand makes the reads of its place's resolution. -/
+theorem argument_reads {x : Arg Ty} {p : RPlace Ty} (hp : FirstEvent.argPlace x = some p) {sa : SAccess Ty}
+    (mem : sa ∈ resolveAccesses kw c a p) : sa ∈ RowTail.argAccesses kw c a x := by
+  cases x with
+  | ref q =>
+    obtain rfl := Option.some.inj hp
+    exact mem
+  | own u =>
+    cases u with
+    | lit v => cases hp
+    | use q m =>
+      obtain rfl := Option.some.inj hp
+      cases m <;> exact List.mem_append_left _ mem
+
 /-- What the state before an accepted operand gives of its place. -/
 theorem operand_ready {b : AState Ty} {x : Arg Ty} (clean : (FirstEvent.argStep c (b, []) x).2 = []) {p : RPlace Ty}
     (hp : FirstEvent.argPlace x = some p) : FirstEvent.Ready c b p ∧ namesPart p = false := by
@@ -539,17 +554,7 @@ theorem operand_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Ke
     have later : ∀ sb ∈ resolveAccesses oneRead d.context (d.after pre) p, sb ∈
         (x :: r).flatMap (RowTail.argAccesses oneRead d.context (d.after pre)) ++ rest oneRead 0 := by
       intro sb hsb
-      refine List.mem_append_left _ (List.mem_flatMap.mpr ⟨x, List.mem_cons_self, ?_⟩)
-      cases x with
-      | ref q =>
-        obtain rfl := Option.some.inj hp
-        exact hsb
-      | own u =>
-        cases u with
-        | lit v => cases hp
-        | use q m =>
-          obtain rfl := Option.some.inj hp
-          cases m <;> exact List.mem_append_left _ hsb
+      exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨x, List.mem_cons_self, argument_reads hp hsb⟩)
     obtain ⟨sb, sits, consumes, strikes⟩ := taken_access (kw := oneRead) (a := d.after pre) taken
     exact I.captured one mem later sits consumes strikes.hit cap
 

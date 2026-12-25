@@ -24,7 +24,7 @@ variable {d : RowPart C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} {left right 
 theorem located_at (I : Inside d pre post e) {n : Nat}
     (lt : (nodeAccesses d.widths d.context d.input pre).length + n < d.made) (at_ : (accs d pre e)[n]? = some sa) :
     ∃ (row : Row P) (s : Store) (acc : List RowEvent)
-      (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc) (a : Access),
+      (_ : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc) (a : Access),
       (RowEvent.accesses acc).length = (nodeAccesses d.widths d.context d.input pre).length + n ∧
       accessMatches d.R.tc (d.R.val d.m d.f) d.m.store s d.f.act [a.place] a sa = true ∧
       accessHeld d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act acc a sa = true := by
@@ -34,6 +34,7 @@ theorem located_at (I : Inside d pre post e) {n : Nat}
   obtain rfl := Option.some.inj index
   exact ⟨row, s, acc, path, a, size, matched, held⟩
 
+omit [DecidableEq Ty] in
 /-- What a write of a value stored is that value. -/
 theorem stored_value {o : Option Held} {v : Held} {tc : TypeCells Ty}
     (stores : (Written.value o : Written Ty).stores tc v = true) : o = some v :=
@@ -170,7 +171,6 @@ theorem exchange_value (I : Inside d pre post (.swap p q)) {k : Nat} (small : k 
     · rw [whole] at found
       rw [← found, List.length_append, List.length_singleton]
       congr 1
-      omega
   · obtain ⟨w, at_, stores⟩ := entry
       (left := lead d pre p q ++ [itsAccess d pre .read p, itsAccess d pre .read q, itsAccess d pre .write p])
       (right := []) (by rw [List.append_assoc]; rfl) (by rw [List.length_append]; rfl) T
@@ -343,7 +343,7 @@ theorem second_goes (I : Inside d pre post (.swap p q))
         ov_covers_iff.mpr ⟨rfl, List.dropLast_prefix _⟩
       have far := safe (ov_covers_trans c up)
       have near := (ov_covers_iff.mp c).2.length_le
-      have pos := List.length_pos_of_ne_nil deep
+      have pos := List.length_pos_iff.mpr deep
       simp only [List.length_dropLast] at near
       omega
     have head := edit.head free
@@ -376,11 +376,12 @@ theorem swap_goes (I : Inside d pre post (.swap p q)) (eq : accs d pre (.swap p 
   have whole : resolveAccesses d.widths d.context (d.after pre) p ++ (resolveAccesses d.widths d.context (d.after pre) q ++
       [itsAccess d pre .read p, itsAccess d pre .read q, itsAccess d pre .write p, itsAccess d pre .write q]) =
       left ++ sa :: right := (List.append_assoc _ _ _).symm.trans eq
-  rcases resolve_split I readyp partsp namedp (l₀ := []) rfl (by simp) whole eq count T with go | ⟨l, before, rest⟩
+  rcases resolve_split I readyp partsp namedp (l₀ := []) rfl (by simp) whole eq count T with go | ⟨l, before, second⟩
   · exact go
-  rcases resolve_split I readyq partsq namedq before (fun s hs => resolveAccesses_read hs) rest eq count T with
+  rcases resolve_split I readyq partsq namedq before (fun s hs => resolveAccesses_read hs) second eq count T with
     go | ⟨l', rfl, rest⟩
   · exact go
+  clear second
   have quiet : (∀ s ∈ l', s.kind = .read) → ∀ s ∈ left, s.kind = .read := by
     intro all s hs
     rw [before] at hs

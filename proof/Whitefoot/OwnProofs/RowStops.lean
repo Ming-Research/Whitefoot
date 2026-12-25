@@ -1,5 +1,8 @@
 import Whitefoot.StopStatements
 import Whitefoot.OwnProofs.FirstAccess
+import Whitefoot.OwnProofs.GuardReads
+import Whitefoot.OwnProofs.LaterAccesses
+import Whitefoot.OwnProofs.PartBoundaries
 import Whitefoot.OwnProofs.RowPart
 import Whitefoot.OwnProofs.Stops
 
@@ -11,9 +14,10 @@ its node's next (`RowPart.next`), so it is the first access of an event, a
 later one of an ordinary event, or a transfer's. The first is defined given
 what the store holds before the event (`RowPart.first_at_boundary`). The four
 statements of `OwnProofs/RowPart.lean` give the rest, and a guard's reads, so
-together they give `RowStopsExcluded` (`rowStopsExcluded_of`). What the store
-holds (`partBoundariesHold`), the transfer's (`transferAccessesDefined`) and the
-guard's (`guardReadsDefined`) are proved.
+together they give `RowStopsExcluded` (`rowStopsExcluded_of`). All four are
+proved: what the store holds (`partBoundariesHold`), the later accesses
+(`laterAccessesDefined`), a transfer's (`transferAccessesDefined`) and a guard's
+reads (`guardReadsDefined`). So is `rowStopsExcluded`.
 -/
 
 namespace Kernel
@@ -164,5 +168,9 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
             exact Test.not_stuck (fun why acc own => by simpa [guardRealizes] using own) _ _ _ header.2 reads _ bad owned
           · cases step
           · split at step <;> cases step
+
+/-- No row is stuck for a reason of chapter 7's. -/
+theorem rowStopsExcluded : RowStopsExcluded :=
+  rowStopsExcluded_of partBoundariesHold laterAccessesDefined transferAccessesDefined guardReadsDefined
 
 end Kernel
