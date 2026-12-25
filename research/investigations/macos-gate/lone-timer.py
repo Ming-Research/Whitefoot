@@ -19,7 +19,11 @@ def one(_):
     child = subprocess.Popen([image], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
     child.stdout.read(1)
     before = time.monotonic()
-    time.sleep(0.020)
+    if "--spin" in sys.argv:
+        while time.monotonic() - before < 0.020:
+            pass
+    else:
+        time.sleep(0.020)
     slept.append((time.monotonic() - before) * 1000 - 20)
     child.stdin.write(b"z")
     child.stdin.close()

@@ -7,26 +7,17 @@ permissions:
 jobs:
   timers:
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: Time the waits of the host
+      - name: Time the program when the harness waits without sleeping
         run: |
-          clang -O2 research/investigations/macos-gate/timers.c -o timers
-          ./timers
-          echo "== the job's scheduling"
-          ps -o pid,pri,nice,command -p $$
-          taskpolicy -G $$ 2>/dev/null || true
-      - name: Time the program and the harness's own sleep
-        run: |
-          mkdir v
           cargo build --manifest-path compiler/Cargo.toml --profile gate --bin whitefootc --locked >/dev/null 2>&1
-          python3 -I research/investigations/macos-gate/probe.py v
-          cp tests/programs/lone_timer_writer.wf v/full.wf
-          for name in full sleeps read nowriter; do
-            echo "== $name"
-            compiler/target/gate/whitefootc "v/$name.wf" -o "v/$name" || continue
-            python3 -I research/investigations/macos-gate/lone-timer.py "v/$name" 100 1 1
+          compiler/target/gate/whitefootc tests/programs/lone_timer_writer.wf -o lone
+          for concurrency in 1 3 8; do
+            for drivers in 1 2; do
+              python3 -I research/investigations/macos-gate/lone-timer.py ./lone 400 "$concurrency" "$drivers" --spin
+            done
           done
   static:
     runs-on: macos-15
@@ -44,6 +35,7 @@ jobs:
           sh .github/host-toolchain.sh start
           rustup component add clippy rustfmt
           cargo fetch --locked --manifest-path compiler/Cargo.toml
-          make check-group GROUP=static TOOLCHAIN_READY='sh .github/host-toolchain.sh wait' > static.log 2>&1 || echo "static failed"
+          TOOLCHAIN_READY='sh .github/host-toolchain.sh wait' make check-group GROUP=static > static.log 2>&1 || echo "static failed"
           grep -nE '^make.*Error|fail:|^error|skipped|not Linux|== END|== BUDGET|test result:' static.log | cut -c 1-250 | head -60
-          tail -n 40 static.log | cut -c 1-250
+          grep -B4 'make.*Error' static.log | cut -c 1-250 | head -60
+          tail -n 30 static.log | cut -c 1-250
