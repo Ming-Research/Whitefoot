@@ -227,6 +227,7 @@ theorem no_through {t : Term} (h1 : ∀ u, t ≠ .deref u) (h2 : ∀ u, t ≠ .e
           · cases h4
         · cases h4
   | lit b s z => rw [rel_readAt_lit] at h; cases h
+  | flt b p => rw [rel_readAt_flt] at h; cases h
   | measure u m => rw [rel_readAt_measure] at h; cases h
   | row r tys args => rw [rel_readAt_row] at h; cases h
   | add a b => rw [rel_readAt_add] at h; cases h
@@ -274,6 +275,7 @@ theorem val_of_read {t : Term} (h2 : ∀ u, t ≠ .entry u) {e : Bool} {c : Curs
   | payload u vn fl => rw [rel_evalVal_payload]; exact key
   | index u i => rw [rel_evalVal_index]; exact key
   | lit b s z => rw [rel_readAt_lit] at h; cases h
+  | flt b p => rw [rel_readAt_flt] at h; cases h
   | measure u m => rw [rel_readAt_measure] at h; cases h
   | row r tys args => rw [rel_readAt_row] at h; cases h
   | add a b => rw [rel_readAt_add] at h; cases h
