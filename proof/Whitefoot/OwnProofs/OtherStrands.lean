@@ -893,7 +893,7 @@ theorem step_quiet (hfrom : R.StepFrom m s st m') (pending : st.pending = []) (n
     exact (Quiet.refl (ExitHistory.recording reach)).guarded step
 
 /-- The roots a step's events and activations leave alone hold what they held. -/
-private theorem same_of_quiet {c : C} {env : Env} {Z : Root → Prop}
+theorem same_of_quiet {c : C} {env : Env} {Z : Root → Prop}
     (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some m') (quiet : Quiet Z m m') :
     SameOn Z m.store m'.store := by
   refine ⟨fun r hr => ?_, fun b x hz => quiet.acts b x hz⟩
@@ -916,6 +916,80 @@ private theorem same_of_quiet {c : C} {env : Env} {Z : Root → Prop}
   · have root : r = .binding b x := root
     subst root
     exact moved (quiet.acts b x hr).symm
+
+/-- A step of a strand, one it owes included, leaves every root another strand
+with a frame can read as it was. What a step owes writes no store, or consumes
+a binding of an activation of its own strand, or the root of an object whose
+life has ended, which no strand holds. -/
+theorem other_reads_kept (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
+    (hother : m.strand? t = some other) (busy : other.frames ≠ []) :
+    SameOn (Readable t other.holding) m.store m'.store := by
+  obtain ⟨reach, _, found, step, _⟩ := id hfrom
+  by_cases pending : st.pending = []
+  · exact same_of_quiet reach.2.2.1 step (step_quiet hfrom pending ne hother busy)
+  obtain ⟨_, _, next, _⟩ := ConsumeKeeps.stepBy_commit step
+  have live := (stepStrand_next_shape next).1
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
+  cases due : st.pending with
+  | nil => exact absurd due pending
+  | cons head tail =>
+    have origin := pendingHeadOrigin C P Ty R m s st head tail reach live found due
+    cases head with
+    | endOfLife o receiver =>
+      have none : receiver = none := origin
+      subst none
+      obtain ⟨m₁, pend, ends, after⟩ := ConsumeKeeps.endOfLife_step_shape step found due
+      have store : m'.store = m.store := by
+        rw [after]
+        exact (ConsumeKeeps.endOfLife_shape ends).1.store
+      rw [store]
+      exact SameOn.refl _
+    | release p walk =>
+      have unread : ¬ Readable t other.holding p.root := by
+        rcases origin with ⟨k, o, rfl⟩ | ⟨f, callers, frames, x, root, _⟩ | ⟨a, _, own, rfl, _⟩
+        · cases k with
+          | frozen => exact id
+          | word => exact id
+          | shared =>
+            intro held
+            obtain ⟨b, here, dead⟩ := ExitHistory.pendingObjectsEnded reach st mem
+              (⟨ObjKind.root .shared o, []⟩ : Place) walk .shared o (by rw [due]; exact List.mem_cons_self) rfl
+            obtain ⟨b', here', alive⟩ :=
+              reach.statementsLive other (List.mem_of_find?_eq_some hother) o (Or.inl held)
+            obtain rfl := Option.some.inj (here.symm.trans here')
+            rw [dead] at alive
+            cases alive
+        · rw [root]
+          exact OwedRetire.own_unread
+            ((ExitHistory.frame_ids reach live mem f (by rw [frames]; exact List.mem_cons_self)).trans
+              (ExitOthers.strand_id found)) ne
+        · exact OwedRetire.own_unread own ne
+      obtain ⟨m₁, pend, e, released, after⟩ := ConsumeKeeps.release_step_shape step found due
+      obtain ⟨store, put, extends', _⟩ := ConsumeKeeps.release_shape released
+      have kept := ConsumeKeeps.Released.of_put put
+      have eq : m'.store = store := by
+        rw [after]
+        exact extends'.store
+      rw [eq]
+      refine ⟨fun r hr => kept.root r ?_, fun b n _ => by rw [kept.acts]⟩
+      rintro rfl
+      exact unread hr
+    | drop a =>
+      obtain ⟨_, own, _⟩ := origin
+      obtain ⟨X, e, _, _, after⟩ := OwedRetire.drop_step_shape step found due
+      have eq : m'.store = m.store.dropActivation a := by
+        rw [after]
+        show ((m.emit s (activationEnd m a)).dropActivation a).store = _
+        rw [Machine.dropActivation_store, Machine.emit_store]
+      rw [eq]
+      refine ⟨fun r hr => RootKept.dropActivation_same m.store a ?_, fun b n hb => ?_⟩
+      · rintro x rfl
+        exact OwedRetire.own_unread own ne hr
+      · have apart : b ≠ a := by
+          rintro rfl
+          exact OwedRetire.own_unread own ne hb
+        show b ∈ m.store.acts.filter (· != a) ↔ _
+        simp [apart]
 
 end
 end OtherStrands
