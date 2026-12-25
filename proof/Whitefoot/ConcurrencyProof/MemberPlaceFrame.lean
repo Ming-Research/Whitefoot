@@ -1573,9 +1573,9 @@ theorem stepWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Progress
     obtain ⟨hn, eq⟩ := h.createObj ok
     exact hn.countFrom eq (o := o) (d := { m.counts o with creations := (m.counts o).creations + 1 })
       rfl rfl
-  share := fun h ok _ => h.shareObj ok
+  share := fun h ok _ _ => h.shareObj ok
   close := fun h ok _ _ _ _ _ _ _ _ _ _ => (h.closeObj ok).strand _
-  begin := fun h ok => h.beginAtomic ok
+  begin := fun h ok _ => h.beginAtomic ok
   complete := fun h ok _ _ _ _ _ _ _ _ => (h.complete ok).strand _
   reduce := fun h ok _ => h.reductions ok
   results := fun h ok _ => h.results ok

@@ -681,11 +681,11 @@ theorem walk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) (o : ObjId
   inOrder := fun h ho hx => Moves.inOrder ho hx _ _ _ _ h
   create := fun h ho ok from' own first => h.next ((frameWalk c env s).create h.rel ho ok from' own first)
     ((Went.create ok).trans (.same rfl rfl rfl))
-  share := fun h ok own => h.next ((frameWalk c env s).share h.rel ok own) (.share ok)
+  share := fun h ok own source => h.next ((frameWalk c env s).share h.rel ok own source) (.share ok)
   close := fun h ok hs hid hp fr adv hm hr own reach takes =>
     h.next ((frameWalk c env s).close h.rel ok hs hid hp fr adv hm hr own reach takes)
       ((Went.close ok).trans (.same rfl rfl rfl))
-  begin := fun h ok => h.next ((frameWalk c env s).begin h.rel ok) (.begins ok)
+  begin := fun h ok source => h.next ((frameWalk c env s).begin h.rel ok source) (.begins ok)
   complete := fun h ok hs hid hp fr adv hm hr takes =>
     h.next ((frameWalk c env s).complete h.rel ok hs hid hp fr adv hm hr takes)
       ((Went.complete ok).trans (.same rfl rfl rfl))

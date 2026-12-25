@@ -1,4 +1,4 @@
-import Whitefoot.ConcurrencyProof.HandleCells
+import Whitefoot.ConcurrencyProof.HandleLeaves
 import Whitefoot.ConcurrencyProof.HandleStores
 import Whitefoot.ConcurrencyProof.StorePut
 import Whitefoot.OwnProofs.StrandCount
@@ -8,8 +8,8 @@ import Whitefoot.OwnProofs.StrandCount
 `fewer` counts by holder: where each holder of a machine `a` holds a handle of
 the object in a machine `b` too, and the same result, `b` holds at least as
 many (`handlesHeld`), and more where a further holder has one. The places are
-counted by consuming one handle in both stores at a time (`stores`), the
-strands by their identities (`sums`). The rest says what the events of a step
+counted by `HandleLeaves.count_le` and `count_lt`, the strands by their
+identities (`sums`). The rest says what the events of a step
 leave of an object's count.
 
 Nothing here formalizes a sentence of the specification: it is proof
@@ -92,51 +92,6 @@ theorem sums_lt {w : α} : ∀ (xs ys : List α), (xs.map id).Nodup → Matched 
           (rest.without fun x' hx e => apart x' hx (e.symm.trans same)) there pos less'
         simp only [List.map_append, List.sum_append, List.map_cons, List.sum_cons] at ih ⊢
         omega
-
-end
-
-/-! ## The places of two stores -/
-
-section
-variable {t a b : Store} {o : ObjId} {p q : Place}
-
-/-- Under a place that is a handle no other place holds a value. -/
-theorem in_leaf (h : In t p o) (h' : In t q o) (c : p.covers q = true) : q = p := by
-  obtain ⟨root, d, path⟩ := ov_covers_iff.mp c
-  have e := StorePut.get?_append t p d
-  have g : t.get? p = some (.owned (.handle o)) := h
-  rw [g, path, ← root] at e
-  have h' : t.get? ⟨q.root, q.path⟩ = some (.owned (.handle o)) := h'
-  rw [e] at h'
-  cases d with
-  | nil =>
-    obtain ⟨r, l⟩ := p
-    obtain ⟨r', l'⟩ := q
-    obtain rfl : r' = r := root
-    obtain rfl : l = l' := (List.append_nil l).symm.trans path
-    rfl
-  | cons i d => cases h'
-
-/-- A store that holds a handle at each place another does counts as many, and
-more where it holds one at a further place. -/
-theorem stores : ∀ (k : Nat) (a b : Store), (storeHandles a).count o = k → Unique a → Unique b →
-    (∀ p, In a p o → In b p o) →
-      k ≤ (storeHandles b).count o ∧ ((∃ p, In b p o ∧ ¬ In a p o) → k < (storeHandles b).count o)
-  | 0, _, _, _, _, _, _ => ⟨Nat.zero_le _, fun ⟨_, h, _⟩ =>
-      HandleCells.count_pos (h := .owned (.handle o)) h (by simp [Held.handleList, Owned.handles])⟩
-  | k + 1, a, b, count, ua, ub, sub => by
-    obtain ⟨p, at_⟩ := HandleCells.storeAt (o := o) ua (List.count_pos_iff.mp (by omega))
-    have h : In a p o := at_
-    have h' := sub p h
-    obtain ⟨a', ua', ca, ia⟩ := HandleCells.taken (o := o) ua h
-    obtain ⟨b', ub', cb, ib⟩ := HandleCells.taken (o := o) ub h'
-    obtain ⟨le, lt⟩ := stores k a' b' (by omega) ua' ub' fun q i =>
-      (ib q).mpr ⟨sub q ((ia q).mp i).1, ((ia q).mp i).2⟩
-    refine ⟨by omega, ?_⟩
-    rintro ⟨q, i, no⟩
-    have apart : p.covers q = false := Bool.eq_false_iff.mpr fun c => no (in_leaf h' i c ▸ h)
-    have := lt ⟨q, (ib q).mpr ⟨i, apart⟩, fun j => no ((ia q).mp j).1⟩
-    omega
 
 end
 
@@ -311,14 +266,17 @@ theorem fewer (h : Kept o a b) (ca : Countable a) (cb : Countable b) :
     have := status_held.mp r
     rw [h.status] at this
     cases this
-  obtain ⟨le, lt⟩ := stores _ a.store b.store rfl ca.unique cb.unique
+  have keep : ∀ p, In a.store p o → In b.store p o :=
     fun p i => of_decide_eq_true (h.places p (decide_eq_true i))
+  have le := HandleLeaves.count_le ca.unique cb.unique keep
   obtain ⟨le', lt'⟩ := h.strands ca
   refine ⟨by omega, ?_⟩
   rintro ⟨x, held, no⟩
   cases x with
   | place p =>
-    have := lt ⟨p, of_decide_eq_true held, of_decide_eq_false no⟩
+    have more : In b.store p o := of_decide_eq_true held
+    have fresh : ¬ In a.store p o := of_decide_eq_false no
+    have := HandleLeaves.count_lt ca.unique cb.unique keep more fresh
     omega
   | result s =>
     have := lt' ⟨s, .inl ⟨held, no⟩⟩
