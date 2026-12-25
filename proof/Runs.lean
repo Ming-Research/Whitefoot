@@ -23,7 +23,7 @@ import Whitefoot.DescribeStatements
 model's fragment (`fragment-cases.txt`). Each case's source passes the
 syntactic stages of part L2 (`judgeRecord`), its derivation tree is read as
 a source (`readSource`), and the machine executes the construct table's rows
-(`Rows.lean`) under the provisional parameters of `Fixtures/Provisional.lean`.
+(`Rows.lean`) under the provisional parameters of `Fixtures/FragmentRelations.lean`.
 Each `run` case must end its execution with its expected exit status, and
 each `accept` case must reach no stuck stop within the step budget. The other
 cases are not run: a `reject` case has no execution.
@@ -776,7 +776,7 @@ def selectedEdge {σ : StateSetting} (c : Case σ) (reach : StrandReach) (act : 
     match stmtAt f.body pt.pos, pt.phase with
     | some s0, 1 =>
       let s := s0.stmt
-      let result := store.get? (Place.binding act "%result")
+      let result := store.get? (Place.binding act (hiddenName "result" pt.pos))
       match testKind? s with
       | some "if_stmt" => result.bind ofBool
       | some "match_stmt" => result.bind (ofArm ((valueForm? s).getD s))
@@ -1085,18 +1085,19 @@ def returned {σ : StateSetting} (c : Case σ) (st : Kernel.Strand WPt) (f : Ker
   let entry := List.lookup f.act w.entries
   let w := { w with entries := w.entries.filter (·.1 != f.act) }
   match execRow st.reach (directRow c.code f.point.1 f.act) store [] with
-  | .ok atExit _ (.ret [h]) =>
+  | .ok atExit _ (.ret hs) =>
     let result : List (RootEntry Fixture.fragmentSetting) :=
-      match (c.fns.find? (·.fn.name == fn)).map (·.results) with
-      | some [(x, ty)] => [{ name := x, root := .binding f.act "%exit", held := .owned h, ty }]
-      | _ => []
+      match hs, (c.fns.find? (·.fn.name == fn)).map (·.results) with
+      | [h], some [(x, ty)] => [{ name := x, root := .binding f.act "%exit", held := .owned h, ty }]
+      | _, _ => []
     judgeAll c w fn .postcondition [] f.act (entry.getD atExit) atExit result
   | _ => w
 
-/-- The value a returning frame's row returns, where it returns one. -/
+/-- What a returning frame's row returns, as the state holds a call's results:
+one value, or a list's values as the fields of one (`packResults`). -/
 def returnValue {σ : StateSetting} (c : Case σ) (st : Kernel.Strand WPt) (f : Kernel.Frame WPt) (store : Store) : Option Held :=
   match execRow st.reach (directRow c.code f.point.1 f.act) store [] with
-  | .ok _ _ (.ret [h]) => some (.owned h)
+  | .ok _ _ (.ret hs) => some (.owned (packResults hs))
   | _ => none
 
 /-- The state monitor's record after an arrival. -/
