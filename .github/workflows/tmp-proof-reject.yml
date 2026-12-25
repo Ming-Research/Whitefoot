@@ -184,7 +184,8 @@ jobs:
 
       - name: Trial break of part 0
         if: ${{ matrix.part == 0 }}
-        run: printf '\ntheorem Trial.broken : (1 : Nat) = 2 := by decide\n' >> proof/Fixtures/KernelRfl.lean
+        run: |
+          printf '\ntheorem Trial.broken : (1 : Nat) = 2 := by decide\n' >> proof/Fixtures/KernelRfl.lean
       - name: Trial delay of part 1
         if: ${{ matrix.part == 1 }}
         run: sleep 240
