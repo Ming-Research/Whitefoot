@@ -11,7 +11,8 @@ name nowhere (`RowLeaves.beside`), and its strand still owes the release of what
 the ended bindings held. The state after the whole edge has none of these roots.
 So the two stores agree at every place it reads, and its versions follow the
 machine's (`end_reads`). The state before the roots leave has at each ordinary
-root what the moment's store holds (`end_holds`).
+root what the moment's store holds (`end_holds`), and the validity of its trace
+(`end_valid`).
 -/
 
 namespace Kernel
@@ -221,6 +222,79 @@ theorem end_reads (cover : CoversUnder σ st a v) (follows : versionsFollow σ s
   exact leaves_follow _ formal follows
 
 end End
+
+/-! ## The step that ends the row -/
+
+section Step
+
+/-- Stores that agree on roots agree on fewer. -/
+theorem sameOn_fewer {Z Z' : Root → Prop} {s t : Store} (h : SameOn Z s t) (fewer : ∀ r, Z' r → Z r) : SameOn Z' s t :=
+  ⟨fun r hr => h.root r (fewer r hr), fun a n hn => h.act a n (fewer _ hn)⟩
+
+/-- The records of a row are the last events of the machine after it. -/
+theorem afterRow_events {P : Type} (m : Machine P) (s : StrandId) (t : Store) (events : List RowEvent) :
+    (m.afterRow s t events).trace = (m.emit s (events.map RowEvent.toEvKind)).trace := by
+  unfold Machine.afterRow
+  rw [ExitSeparate.noteClaims_trace]
+  simp only [Machine.emit]
+  split <;> rfl
+
+/-- Where nothing refers into the bindings that ended already, the arrival counts
+references as valid as the row's trace does, with the consumptions its strand
+owes of owners the state still has. -/
+theorem end_valid {P : Type} {σ : StateSetting} {m : Machine P} {s : StrandId} {act : ActId} {acc owed : List RowEvent}
+    {t t' : Store} {st : State σ} {a : ArrivalAt σ} {extra aside : List String} {ends : List Root}
+    (left : RowLeaves m s act acc t st a extra aside owed)
+    (away : ∀ x ∈ endedIn st act ends, Unreferred (m.afterRow s t' (acc ++ owed)).trace x) :
+    Reader.validAt st act (m.afterRow s t' (acc ++ owed)).trace ends a = true :=
+  leaves_first (fun r mem => by rw [afterRow_events]; exact left.valid r mem) away
+
+private theorem release_places (rel : List (Place × (Owned → List ObjId))) :
+    ((rel.map fun x => Pending.release (x.1.redirectBy []) x.2).filterMap fun
+      | .release p _ => some p
+      | _ => none) = rel.map (·.1) := by
+  induction rel with
+  | nil => rfl
+  | cons x rel ih => exact congrArg (x.1 :: ·) ih
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {m m1 : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs out : SValuation → Prop}
+  {strand : Strand SourcePt} {e : SymEdge (R.setting src)} {t : Store} {events : List RowEvent} {c : Control SourcePt}
+  {made : List (Act (R.setting src))} {own extra roots aside : List String} {a : ArrivalAt (R.setting src)}
+
+/-- After the step of a row that went on by an edge the strand runs at the point
+the edge goes to. With the releases it owes made, the machine's store holds what
+the arrival's does, but at the hidden bindings, those only acts have and those
+that left scope. -/
+theorem end_step (recording : m.record = true) (ready : Ready m s f) (running : m.strand? s = some strand)
+    (plain : strand.reach.redirect = [])
+    (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
+    (step : stepBy (R.code src) env m s = some m1)
+    (going : Going R src m prior s f st0 inputs strand.reach e t events c made own extra roots aside a out) :
+    ∃ st1 callers, m1.strand? s = some st1 ∧ st1.mode = .run ∧ st1.frames = { f with point := e.dst } :: callers ∧
+      Beside f.readAct (aside ++ (own ++ roots)) a.store (m1.store.emptied st1.owedPlaces) := by
+  have beside := going.left.beside
+  rcases going.leads with ⟨rfl, _⟩ | ⟨rel, rfl⟩
+  · obtain ⟨st1, callers, found, mode, frames, pending, store, _⟩ := goto_step ready running row step
+    refine ⟨st1, callers, found, mode, frames, ?_⟩
+    have owes : st1.owedPlaces = [] := by
+      unfold Strand.owedPlaces
+      rw [pending]
+      rfl
+    rw [owes, store]
+    exact sameOn_fewer beside fun r off x mem => off x (List.mem_append_left _ mem)
+  · obtain ⟨st1, callers, found, mode, frames, pending, store, _⟩ := exit_step recording ready running row step
+    refine ⟨st1, callers, found, mode, frames, ?_⟩
+    have owes : st1.owedPlaces = rel.map (·.1) := by
+      unfold Strand.owedPlaces
+      rw [pending, plain]
+      exact release_places rel
+    rw [owes, store]
+    exact (sameOn_fewer beside fun r off x mem => off x (List.mem_append_left _ mem)).trans
+      (sameOn_fewer (owed_beside plain (fun x mem => (mem_ended.1 mem).1) t) fun r off x mem =>
+        off x (List.mem_append_right _ mem))
+
+end Step
 
 end FormsProof
 

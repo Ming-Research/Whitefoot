@@ -243,7 +243,7 @@ constants. -/
 theorem rootless_roots : ∀ {acts : List (Act σ)}, DescribeProof.Formed.Rootless acts → ∀ st : State σ,
     RootsFrom st (st.applyAll acts)
   | [], _, _ => .same rfl
-  | act :: rest, h, st =>
+  | act :: _, h, st =>
     (act_roots (h act List.mem_cons_self) st).trans
       (rootless_roots (fun x mem => h x (List.mem_cons_of_mem act mem)) (st.perform act))
 
