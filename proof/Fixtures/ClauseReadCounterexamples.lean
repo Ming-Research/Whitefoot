@@ -423,7 +423,7 @@ theorem fails_other_mode :
   rcases at_ with ⟨i, j, b, node, hat, hb, hn, -, mode⟩ | ⟨i, j, b, node, r, hat, hb, hn, mem, -⟩
   · cases hat
     obtain rfl := Option.some.inj hb
-    exact absurd (mode .own rfl "r" rfl) (by decide)
+    exact absurd (mode .own rfl "r" rfl).1 (by decide)
   · cases hat; cases hb; cases hn; cases mem
 
 /-! `invariant low: x == x { use (r^ <= 3_u64); }` in the place of that

@@ -45,19 +45,21 @@ def nodeAt (prog : OwnProgram T) (at_ : Option (Nat × Nat)) : Option (Node T) :
   at_.bind fun (i, j) => (prog[i]?).bind (·.nodes[j]?)
 
 /-- `Declares`, decided. -/
-def declared (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (x : String) (mode : Option BindMode) : Bool :=
-  mode.isNone || (at_.bind fun (i, _) => (prog[i]?).bind fun b => (b.decl? x).map (·.2)) == mode
+def declared (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (x : String) (through : Bool)
+    (mode : Option BindMode) : Bool :=
+  mode.isNone || (mode != some .ref || through) &&
+    (at_.bind fun (i, _) => (prog[i]?).bind fun b => (b.decl? x).map (·.2)) == mode
 
 /-- `ReadBefore`, decided. -/
 def before (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (x : String) (through : Bool)
     (mode : Option BindMode) : Bool :=
-  declared prog at_ x mode &&
+  declared prog at_ x through mode &&
     (nodeAt prog at_).any fun n => n.reads.any fun r => placeIs r.place x through && r.after == 0 && r.left == 0
 
 /-- `ReadAfter`, decided. -/
 def after (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (gone : List String) (x : String) (through : Bool)
     (mode : Option BindMode) : Bool :=
-  declared prog at_ x mode && (nodeAt prog at_).any fun n => n.reads.any fun r => placeIs r.place x through &&
+  declared prog at_ x through mode && (nodeAt prog at_).any fun n => n.reads.any fun r => placeIs r.place x through &&
     ((n.evs.all (fun | .scopeExit _ => false | _ => true) && r.after == n.evs.length && r.left == 0) ||
       match n.evs[r.after]? with
       | some (.scopeExit scopes) => (scopes.take r.left).all (·.all gone.contains) &&

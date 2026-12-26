@@ -15,9 +15,9 @@ admits none.
 
 It says too that the body declares the binding as a reference exactly where
 its type in the symbolic state is a reference's (`State.modeOf`, `Declares`):
-chapter 7 asks of a read of an own-mode binding that it is live and of a
-reference that it is valid (`accessRejection`), and nothing of a name the body
-declares neither way.
+chapter 7 asks of a read of an own-mode binding that it is live and of a read
+through a reference that it is valid (`accessRejection`), and nothing of a
+name the body declares neither way.
 -/
 
 namespace Kernel
@@ -46,9 +46,11 @@ def State.modeOf {σ : StateSetting} (st : State σ) (x : String) : Option BindM
   ((st.rootVer x).bind st.tyOf).map fun ty => if (σ.referent ty).isSome then .ref else .own
 
 /-- The body declares the binding `p` begins at with the mode `mode`, where
-one is given. -/
+one is given, and `p` reads a reference through what it refers to: no relation
+compares references themselves [REL-5]. -/
 def Declares {Ty : Type} (b : Body Ty) (p : RPlace Ty) (mode : Option BindMode) : Prop :=
-  ∀ m, mode = some m → ∀ x, p.root = .binding x → (b.decl? x).map (·.2) = some m
+  ∀ m, mode = some m → ∀ x, p.root = .binding x → (b.decl? x).map (·.2) = some m ∧
+    (m = .ref → p.steps = [.deref])
 
 theorem declares_none {Ty : Type} (b : Body Ty) (p : RPlace Ty) : Declares b p none := fun _ h => by cases h
 
