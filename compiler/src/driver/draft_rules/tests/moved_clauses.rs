@@ -815,3 +815,65 @@ fn a_reference_operand_is_an_implicit_read() {
     assert_accepted(&program(&read("let Pair(left: kept) = p^;")), RuleSet::Draft);
     assert_accepted(&program(&affine("let kept = p^.left;")), RuleSet::Draft);
 }
+
+/// [TYPE-5, TYPE-6, FN-2, OP-7] The same fault is cited by the role it is
+/// written in: a name that is a type argument or a type name, a list that is
+/// absent or too long on a type, a call or a construction, and the arguments
+/// of an operation, whose row judges their count, kind and types itself.
+#[test]
+fn a_failed_name_and_a_wrong_list_are_cited_by_the_role_they_are_written_in() {
+    const PAIR: &str = "struct Pair {\n  left: u64;\n}\n\n";
+    const CELL: &str = "struct Cell<T: copy> {\n  value: T;\n}\n\n";
+    const SAME: &str = "fn same<T: copy>(value: T) -> r: unit pure {\n  return unit;\n}\n\n";
+    let typed = |items: &str, ty: &str| format!("{items}{}", unit_fn("probe", &format!("p: &{ty}"), "", ""));
+    let body = |items: &str, statements: &str| format!("{items}{}", unit_fn("probe", "", "", statements));
+    let made = |items: &str, form: &str| body(items, &format!("  let flag = True();\n  let kept = {form};\n"));
+    let whole = |name, items: &str, form: &'static str, rule| (name, made(items, form), Some((rule, form)));
+    hold(&[
+        ("a type name", typed("", "Missing"), Some(("TYPE-5", "Missing"))),
+        ("a type's argument", typed("", "Option<Missing>"), Some(("TYPE-6", "Missing"))),
+        ("an argument's argument", typed("", "Option<Option<Missing>>"), Some(("TYPE-6", "Missing"))),
+        ("a construction's argument", made(CELL, "Cell<Missing>(value: 1_u64)"), Some(("TYPE-6", "Missing"))),
+        ("a conversion's argument", made("", "cvt.wrap::<Missing, u8>(1_u64)"), Some(("TYPE-6", "Missing"))),
+        ("a field of a target", body("", "  set missing.left = 1_u64;\n"), Some(("TYPE-5", "missing"))),
+        (
+            "a target out of scope",
+            body("", "  if True() {\n    let inner = 1_u64;\n  }\n  set inner = 2_u64;\n"),
+            Some(("TYPE-5", "inner")),
+        ),
+        ("a type without its list", typed(CELL, "Cell"), Some(("FN-2", "Cell"))),
+        ("a list on a plain type", typed(PAIR, "Pair<u64>"), Some(("FN-2", "Pair<u64>"))),
+        whole("a call without its list", SAME, "same(value: 1_u64)", "FN-2"),
+        whole("a call's list too long", SAME, "same::<u64, u64>(value: 1_u64)", "FN-2"),
+        whole("a construction without its list", CELL, "Cell(value: 1_u64)", "TYPE-5"),
+        whole("a list on a plain construction", PAIR, "Pair<u64>(left: 1_u64)", "TYPE-5"),
+        whole("a conversion with one type", "", "cvt.wrap::<u64>(1_u64)", "OP-7"),
+        whole("a conversion with a const", "", "cvt.wrap::<u64, 3>(1_u64)", "OP-7"),
+        whole("a conversion of a type no row takes", "", "cvt.wrap::<Bool, u8>(flag)", "OP-7"),
+        whole("a reinterpretation with one type", "", "reinterpret::<u64>(1_u64)", "OP-7"),
+        whole("an infinity of an integer type", "", "finf::<u64>()", "OP-7"),
+    ]);
+}
+
+/// [TYPE-7] Condition 1 where no operation reads the operand: a reference
+/// written as a call's argument, a field's value, a target's new value, a
+/// condition, a scrutinee, a loop's endpoint and a destructuring's operand
+/// written as a consumption.
+#[test]
+fn a_reference_in_a_value_s_place_is_an_implicit_read() {
+    const PAIR: &str = "nocopy struct Pair {\n  left: u64;\n}\n\n";
+    let probe = |ty: &str, statements: &str| {
+        (format!("{PAIR}{}", unit_fn("probe", &format!("p: &{ty}"), "", statements)), Some(("TYPE-7", "p")))
+    };
+    let cases = [
+        ("a prelude call", probe("u64", "  let kept = array_filled::<u64, 2>(value: p);\n")),
+        ("a field", probe("u64", "  let kept = Pair(left: p);\n")),
+        ("a new value", probe("u64", "  let kept = 1_u64;\n  set kept = p;\n")),
+        ("a condition", probe("Bool", "  if p {\n  }\n")),
+        ("a scrutinee", probe("Option<u64>", "  match p {\n    Some(value: kept) => {\n    }\n    None() => {\n    }\n  }\n")),
+        ("an endpoint", probe("u64", "  for (i in 0_u64..p) {\n  }\n")),
+        ("a consumed destructuring", probe("Pair", "  let Pair(left: kept) = move p;\n")),
+    ]
+    .map(|(name, (items, expected))| (name, items, expected));
+    hold(&cases);
+}
