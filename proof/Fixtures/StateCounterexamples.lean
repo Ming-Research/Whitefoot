@@ -7828,7 +7828,7 @@ def later := h.withSummaries back (visit finish) arrived
 -- The header has no endpoint of its own for the run: its target names the
 -- saved reference alone.
 #guard (hdr.targetsOf hdr.nodes.length "H r").map (fun t => (t.root, t.path, t.capture, t.operands)) ==
-  [("xs", [], .saved (some .contiguous), [h.choiceName "r" "xs"])]
+  [("xs", [], .saved (runOf "xs"), [h.choiceName "r" "xs"])]
 #guard settledAt h back
 
 end ReboundRange

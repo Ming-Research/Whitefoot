@@ -8,7 +8,8 @@ known prefix of it, and the header lists what the iteration writes below that
 shape [REF-1, STATE-5]. Each arrival here comes over the back edge of a loop
 that writes through its holder: where the holder's place has the location's
 shape the header's version follows the store, and where it has another, the
-write is at a place the header does not list.
+write is at a place the header does not list, and the valuation covers no
+arrival (`RefTarget.placed`).
 -/
 
 namespace StateCounter
@@ -103,7 +104,7 @@ def belowElement := inNode [kids, .run .range, any, kids] true none [.field "f"]
 #guard runBelow.follows (.range ((item 1 cell).below [1]).run [item 0 (item 1 cell)]) (below 2 3 9) == (true, true)
 #guard belowElement.follows (reference (item 0 (item 1 cell))) (below 2 3 9) == (true, true)
 -- The holder is the run's element itself, above the array the prefix ends at.
-#guard belowElement.follows (reference (item 1 cell)) (below 2 9 4) == (true, false)
+#guard belowElement.follows (reference (item 1 cell)) (below 2 9 4) == (false, false)
 
 /-! ## Below a payload -/
 
@@ -143,7 +144,7 @@ def payload (variant : Nat) : Case trees :=
 #guard (payload 1).formed
 #guard (payload 1).follows (reference leaf) (tree 1 9) == (true, true)
 -- The cell holds the other variant, whose parts the location does not name.
-#guard (payload 0).follows (reference leaf) (tree 0 9) == (true, false)
+#guard (payload 0).follows (reference leaf) (tree 0 9) == (false, false)
 
 /-! ## A place of another type below a prefix -/
 
@@ -192,7 +193,7 @@ def anywhere : Case records :=
 #guard anywhere.follows (reference (item 0 cell)) (both 9 3) == (true, true)
 -- The holder of a node has the place of the record, whose number is the part
 -- a node's `f` is.
-#guard anywhere.follows (reference (cell.below [2])) (both 2 9) == (true, false)
+#guard anywhere.follows (reference (cell.below [2])) (both 2 9) == (false, false)
 
 /-! ## Below a range parameter -/
 
@@ -229,29 +230,8 @@ def ofRun (whole : Bool) : Case runs :=
 #guard (ofRun true).follows (passed [first]) (.fullArray [node 9 [node 3 []]]) == (true, true)
 #guard (ofRun false).follows (reference first) (.fullArray [node 9 [node 3 []]]) == (true, true)
 -- An element of the run, or the holder, is one array deeper.
-#guard (ofRun true).follows (passed [item 0 first]) (.fullArray [node 2 [node 9 []]]) == (true, false)
-#guard (ofRun false).follows (reference (item 0 first)) (.fullArray [node 2 [node 9 []]]) == (true, false)
-
-/-- What each arrival above gives and which premises it lacks. -/
-def report : List (Bool × Bool × List String × List String) :=
-  let one {σ : StateSetting} (c : Case σ) (held : Held) (now : Owned) :=
-    let r := c.follows held now
-    (r.1, r.2, (checkCovers σ c.input (c.arrival held now) (c.valued held c.before) fun _ => "").problems,
-      (checkCovers σ c.atHeader (c.arrival held now) (c.valued held now) fun _ => "").problems)
-  [one element (reference (item 1 cell)) (below 2 9 4),
-   one slice (.range (cell.below [1]).run [item 1 cell]) (below 2 9 4),
-   one nodeBelow (reference (item 0 (item 1 cell))) (below 2 3 9),
-   one runBelow (.range ((item 1 cell).below [1]).run [item 0 (item 1 cell)]) (below 2 3 9),
-   one belowElement (reference (item 0 (item 1 cell))) (below 2 3 9),
-   one belowElement (reference (item 1 cell)) (below 2 9 4),
-   one (payload 1) (reference leaf) (tree 1 9), one (payload 0) (reference leaf) (tree 0 9),
-   one anywhere (reference (item 0 cell)) (both 9 3), one anywhere (reference (cell.below [2])) (both 2 9),
-   one (ofRun true) (passed [first]) (.fullArray [node 9 [node 3 []]]),
-   one (ofRun false) (reference first) (.fullArray [node 9 [node 3 []]]),
-   one (ofRun true) (passed [item 0 first]) (.fullArray [node 2 [node 9 []]]),
-   one (ofRun false) (reference (item 0 first)) (.fullArray [node 2 [node 9 []]])]
-
-#eval show IO Unit from throw (IO.userError (toString (report.zipIdx.map fun x => s!"\n{x.2}: {repr x.1}")))
+#guard (ofRun true).follows (passed [item 0 first]) (.fullArray [node 2 [node 9 []]]) == (false, false)
+#guard (ofRun false).follows (reference (item 0 first)) (.fullArray [node 2 [node 9 []]]) == (false, false)
 
 end HeaderPartsPlaced
 

@@ -38,17 +38,6 @@ def joinLoc (ls : List HeaderLoc) (l : HeaderLoc) : List HeaderLoc :=
       else { d with steps := commonShape d.steps l.steps, cover := true }
   else ls ++ [{ l with suffix := [] }]
 
-/-- The storage steps of a shape. -/
-def shapeStorage (steps : List ShapeStep) : SPath :=
-  steps.filterMap fun
-    | .place s => some s
-    | .run _ => none
-
-/-- The storage path of a location below its root, without the steps that
-select a run: an element of a run is an element of the place the run lies
-in. -/
-def HeaderLoc.storage (l : HeaderLoc) : SPath := shapeStorage l.steps
-
 /-- The locations of a reference value of the state, over every path to the
 point, with those of each value read on the way: a run several paths slice is
 read once. A target a header saved has the location that header gives its

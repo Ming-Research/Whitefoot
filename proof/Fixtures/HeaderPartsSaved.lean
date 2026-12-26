@@ -5,10 +5,11 @@ import Fixtures.HeaderPartsGrown
 
 A reference to an element of a run has one static shape, so the header of a
 loop that rebinds it lists the written part of an element of that storage and
-nothing else [REF-1, STATE-5]. The state after the header knows of the saved
-reference only that it lies at or below the storage the run lies in
-(`RefTarget.fits`). In a type that holds values of itself, a valuation may put
-it at an element further down, where the header lists no write.
+nothing else [REF-1, STATE-5]. A valuation may give the header's version of the
+holder an element further down, as a type that holds values of itself has one,
+where the header lists no write. That is no place the location names, so the
+holder has no content (`RefTarget.placed`), and the valuation covers no
+arrival.
 -/
 
 namespace StateCounter
@@ -98,18 +99,16 @@ def follows (at_ : Place) (now : Owned) : Bool × Bool :=
 -- The saved reference is an element of the run's storage: the header's
 -- version follows the store.
 #guard follows (kid root) (content 1 9 3) == (true, true)
--- The saved reference is an element of that element's own array: all that is
--- asked holds, and the header's version does not follow the store.
-#guard follows (kid (kid root)) (content 1 2 9) == (true, false)
+-- The saved reference is an element of that element's own array.
+#guard follows (kid (kid root)) (content 1 2 9) == (false, false)
 
 /-! ## A run known by a prefix
 
 Where the entering reference and the loop's have different shapes below one
 root, the header says only that the holder lies at or below a known prefix. A
 write to an element of a run then lists the slots of every value there. The
-state asks of a run's element that it lie in a slot of the prefix's storage
-where that has elements, and nothing more where it has none, so a valuation
-may give the run the prefix's own place, which is no slot. -/
+prefix's own place is no slot, so no run has it as an element, though the
+prefix is of a type without elements. -/
 
 namespace Prefix
 
@@ -155,7 +154,7 @@ def follows (at_ : Place) (now : Owned) : Bool × Bool :=
 #guard follows (kid root) (content 1 9 3) == (true, true)
 #guard follows (kid (kid root)) (content 1 2 9) == (true, true)
 -- The run's one element is the prefix's own place.
-#guard follows root (content 9 2 3) == (true, false)
+#guard follows root (content 9 2 3) == (false, false)
 
 end Prefix
 

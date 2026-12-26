@@ -562,7 +562,7 @@ place, the contents of the names the target reads and its version's type. -/
 theorem fits_congr {v v' : SValuation} {memo memo' : List (String × Option Held)}
     {tyOf tyOf' : String → Option σ.Ty} (t : RefTarget) (hp : v.place t.root = v'.place t.root)
     (hm : ∀ y ∈ t.ver :: (t.path.subscripts ++ t.operands), contentIn memo y = contentIn memo' y)
-    (ht : tyOf t.ver = tyOf' t.ver) (h : Held) : t.fits σ v memo tyOf h = t.fits σ v' memo' tyOf' h := by
+    (ht : ∀ y ∈ t.ver :: (t.path.subscripts ++ t.operands), tyOf y = tyOf' y) (h : Held) : t.fits σ v memo tyOf h = t.fits σ v' memo' tyOf' h := by
   have hi : ∀ y ∈ t.ver :: (t.path.subscripts ++ t.operands), contentIndex memo y = contentIndex memo' y :=
     fun y hy => by
       unfold contentIndex contentValue
@@ -570,6 +570,15 @@ theorem fits_congr {v v' : SValuation} {memo memo' : List (String × Option Held
   have hpr := parent_congr (memo := memo) (memo' := memo') t.projection fun x hx =>
     hm x (List.mem_cons_of_mem _ (List.mem_append_right _
       (List.mem_append_left _ (List.mem_append_right _ hx))))
+  have hver : contentValue memo t.ver = contentValue memo' t.ver := by
+    unfold contentValue
+    rw [hm t.ver List.mem_cons_self]
+  have hchoice : t.choice.bind tyOf = t.choice.bind tyOf' := by
+    cases hc : t.choice with
+    | none => rfl
+    | some c =>
+      exact ht c (List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_append_right _
+        (by simp [choiceReads, hc]))))
   have hpast : t.past σ (contentIndex memo) = t.past σ (contentIndex memo') := by
     funext base parent ty p
     exact past_congr t (fun x hx => hi x (List.mem_cons_of_mem _ (List.mem_append_left _ hx))) base parent ty p
@@ -589,7 +598,7 @@ theorem fits_congr {v v' : SValuation} {memo memo' : List (String × Option Held
     List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _ hy)))
   unfold RefTarget.fits
   dsimp only
-  rw [hp, hpr, ht, hs, hl, hin]
+  rw [hp, hpr, ht t.ver List.mem_cons_self, hs, hl, hin, hver, hchoice]
   cases hcap : t.capture with
   | interval mode l u parent =>
     rw [hcap] at hop
@@ -617,7 +626,7 @@ theorem given_congr {v v' : SValuation} {memo memo' : List (String × Option Hel
     (hm : ∀ y ∈ t.ver :: (t.path.subscripts ++ t.operands), contentIn memo y = contentIn memo' y)
     (ht : ∀ y ∈ t.ver :: (t.path.subscripts ++ t.operands), tyOf y = tyOf' y) :
     t.given σ v memo tyOf name = t.given σ v' memo' tyOf' name := by
-  have hf := fits_congr (σ := σ) t hp hm (ht t.ver List.mem_cons_self)
+  have hf := fits_congr (σ := σ) t hp hm ht
   have hv : ∀ y ∈ t.ver :: (t.path.subscripts ++ t.operands), contentValue memo y = contentValue memo' y :=
     fun y hy => by
       unfold contentValue

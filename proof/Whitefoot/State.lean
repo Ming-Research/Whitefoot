@@ -743,13 +743,37 @@ def RefTarget.inSlot (t : RefTarget) (σ : StateSetting) (idx : String → Optio
   | some (el, q) => (σ.element el).isNone || (slotUnder σ el q).isSome
   | none => true
 
+/-- Whether the path `q` of a content of type `ty` leads to a place of the type
+`at_` that a header's location names: along the location's shape, where each
+subscript names a slot and a payload step has its variant in the content, or,
+below a known prefix, at a value the types' steps lead to there; and for a run
+one slot further, at an element. -/
+def HeaderLoc.names (σ : StateSetting) (l : HeaderLoc) (projected : Bool) (w : Owned) (ty at_ : σ.Ty) (q : Path) :
+    Bool :=
+  let last : SPath := if l.mode.isSome then [.index "*"] else []
+  (if l.cover then
+      (valuesBelow σ projected w ty l.storage).flatMap fun y =>
+        (wildParts σ (projected && y.1.isEmpty) (some y.2.1) y.2.2 last).map fun x => (y.1 ++ x.1, x.2)
+    else wildParts σ projected (some w) ty (l.storage ++ last)).any fun x => x.1 == q && σ.sameTy x.2 at_
+
+/-- Whether a header's location names the place `p` below its root, whose
+version has the content `w`. The value the iteration chose the target by has
+the type of the reference, so `at_` is what the reference refers to, or for a
+run an element of that. -/
+def RefTarget.placed (t : RefTarget) (σ : StateSetting) (l : HeaderLoc) (base : Option Place) (parent : Option Held)
+    (ty : Option σ.Ty) (w : Option Owned) (at_ : Option σ.Ty) (p : Place) : Bool :=
+  match RangeSource.versionPath ⟨t.root, "", t.projection⟩ base parent p, ty, w, at_ with
+  | some q, some ty, some w, some at_ => l.names σ t.projection.isSome w ty at_ q
+  | _, _, _, _ => false
+
 /-- Whether what a reference holds lies where its target says. The elements of
 an interval are the slots from its lower endpoint up to its upper one, in
 order, or that part of the run, or of the slots of the place, that the
 reference it was taken through leads to; those of a page, a segment or
 the whole storage are slots there; and what a header saved lies at or below
 the place of the path, an element of a run in a slot of that place where it has
-elements. A formal's run is the one the entry gives, and the place
+elements, and at a place the header's location names (`RefTarget.placed`), so
+that what is written through it is a place the header lists. A formal's run is the one the entry gives, and the place
 of a target with no capture, or of a part of a reference, is computed and so
 is not asked for here. -/
 def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : List (String × Option Held))
@@ -757,6 +781,7 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
   let idx := contentIndex memo
   let base := v.place t.root
   let parent := t.projection.bind (contentIn memo)
+  let referent := (t.choice.bind tyOf).bind σ.referent
   match t.capture, h with
   | .interval _ lo hi (some ref), .range b es _ =>
     match contentIn memo ref, idx lo, idx hi with
@@ -774,9 +799,11 @@ def RefTarget.fits (t : RefTarget) (σ : StateSetting) (v : SValuation) (memo : 
     | _, _ => false
   | .page _, .range _ es _ | .segment _, .range _ es _ | .all, .range _ es _ =>
     es.all fun p => (t.slotAt σ idx base parent (tyOf t.ver) p).isSome
-  | .saved _, .range _ es _ =>
-    es.all fun p => t.leadsTo σ idx base parent (tyOf t.ver) p && t.inSlot σ idx base parent (tyOf t.ver) p
-  | .saved _, .ref p _ => t.leadsTo σ idx base parent (tyOf t.ver) p
+  | .saved l, .range _ es _ =>
+    es.all fun p => (t.leadsTo σ idx base parent (tyOf t.ver) p && t.inSlot σ idx base parent (tyOf t.ver) p) &&
+      t.placed σ l base parent (tyOf t.ver) (contentValue memo t.ver) (referent.bind σ.element) p
+  | .saved l, .ref p _ => t.leadsTo σ idx base parent (tyOf t.ver) p &&
+      t.placed σ l base parent (tyOf t.ver) (contentValue memo t.ver) referent p
   | .plain, _ | .formal _, _ | .element .., _ => true
   | _, _ => false
 

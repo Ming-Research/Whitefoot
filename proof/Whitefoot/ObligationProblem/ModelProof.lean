@@ -3990,12 +3990,6 @@ theorem Base.run_put (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.
 
 /-! ### What a write or a call through a reference a loop rebinds keeps -/
 
-/-- The places a reference holds: its own, or the elements of its run. -/
-def heldPlaces : Held → List Place
-  | .ref p _ => [p]
-  | .range _ es _ => es
-  | _ => []
-
 /-- What a reference holds lies along the target's path: at its end for a plain
 target, in a slot there for a run of a type with elements. -/
 def HeadHeld (E : Env σ) (v : SValuation) (t : RefTarget) (cap : Held) : Prop :=
@@ -4044,17 +4038,17 @@ theorem Base.given_held (B : Base E v entry now hist) {t : RefTarget} (hproj : t
       rw [List.append_nil] at h3
       exact ⟨b, ty, q, el, [], hb, hty, rfl, h3, fun _ => rfl, fun hr => by cases hr⟩
     · cases h2
-  | saved mode =>
+  | saved l =>
     have hsaved : t.capture.isSaved = true := by rw [hcap]; rfl
     have hnot : t.capture ≠ .plain := by
       rw [hcap]
       exact fun hp => by cases hp
     unfold RefTarget.given at h
-    cases mode with
+    cases hmode : l.mode with
     | none =>
       have hrun : ¬ t.capture.isRun = true := by
         rw [hcap]
-        exact Bool.false_ne_true
+        simp [Capture.isRun, Capture.mode?, hmode]
       rw [ite_eq_right hrun, ite_eq_left hsaved] at h
       split at h
       · next p ks _ =>
@@ -4064,12 +4058,12 @@ theorem Base.given_held (B : Base E v entry now hist) {t : RefTarget} (hproj : t
           simp only [RefTarget.fits, hcap] at hf
           refine ⟨fun hp => absurd hp hnot, fun q hq => ?_⟩
           cases List.mem_singleton.1 hq
-          obtain ⟨b, ty, qp, el, r, h1, h2, h3, h4, _⟩ := leads p hf
+          obtain ⟨b, ty, qp, el, r, h1, h2, h3, h4, _⟩ := leads p (Bool.and_eq_true_iff.1 hf).1
           exact ⟨b, ty, qp, el, r, h1, h2, h3, h4, fun hp => absurd hp hnot, fun hr => absurd hr hrun⟩
         · cases h
       · cases h
     | some m =>
-      have hrun : t.capture.isRun = true := by rw [hcap]; rfl
+      have hrun : t.capture.isRun = true := by rw [hcap]; simp [Capture.isRun, Capture.mode?, hmode]
       rw [ite_eq_left hrun] at h
       split at h
       · next b0 es ks _ =>
@@ -4078,7 +4072,7 @@ theorem Base.given_held (B : Base E v entry now hist) {t : RefTarget} (hproj : t
           cases h
           simp only [RefTarget.fits, hcap] at hf
           refine ⟨fun hp => absurd hp hnot, fun q hq => ?_⟩
-          have hq' := Bool.and_eq_true_iff.1 (List.all_eq_true.1 hf q hq)
+          have hq' := Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 (List.all_eq_true.1 hf q hq)).1
           obtain ⟨b, ty, qp, el, r, h1, h2, h3, h4, h5⟩ := leads q hq'.1
           refine ⟨b, ty, qp, el, r, h1, h2, h3, h4, fun hp => absurd hp hnot, fun _ hel => ?_⟩
           have h6 := hq'.2
