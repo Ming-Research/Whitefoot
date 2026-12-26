@@ -14,8 +14,8 @@ of the test is one of the statement's (`GuardReads.attempts_checked`), so it is
 defined, and a binding it reads that holds a reference is valid in the trace.
 What takes a place, or writes, the test refuses itself.
 
-The header of the statement the strand waits at is the one its source gives it
-(`waitingHeader_of_rows`), and its whole test is checked (`guard_checked`). That
+The header of the statement the strand waits at is the one its source gives it,
+with the names of the member the strand runs (`waitingHeader_of_rows`), and its whole test is checked (`guard_checked`). That
 the test is a walk of the guard's tree, which `GuardAt` asks of where a walk
 begins, is not proved here (#2182).
 -/
@@ -245,21 +245,21 @@ theorem Evaluated.testTaken {α : Type} {check : Test → List Access → Bool} 
 /-! ## Where the test begins -/
 
 /-- The test of the statement a strand waits at is checked at every read, where
-no other strand holds the object: the header is the source's, which names no
-one-word cell. -/
+no other strand holds the object: the header is the source's, with a member's
+names, and names no one-word cell. -/
 theorem guard_checked (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
     (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (live : m.ended = none)
     (found : m.strand? s = some strand) (idle : strand.pending = []) {header : Atomic} {seen : List (Held × Nat)}
     {next : SourcePt} {callers : List (Frame SourcePt)} (mode : strand.mode = .atomic o header seen next)
     (frames : strand.frames = f :: callers)
     (alone : m.strands.any (fun y => y.id != strand.id && y.holding.contains o) = false) :
-    header = atomicHeaderAt (R.params src) (R.source src) f.point f.readAct ∧
+    header = (R.code src).headerAt f.point f.readAct ∧
       ∃ check, ReadsGood m f o check ∧
-        ((atomicHeaderAt (R.params src) (R.source src) f.point f.readAct).test (seen.map (·.1))).attemptsAll [o] check
+        (((R.code src).headerAt f.point f.readAct).test (seen.map (·.1))).attemptsAll [o] check
           m.store [] = true := by
   have mem : strand ∈ m.strands := List.mem_of_find?_eq_some found
   have own : f.readAct = f.act := read_own h free reach found (by rw [frames]; exact List.mem_cons_self)
-  have same : header = atomicHeaderAt (R.params src) (R.source src) f.point f.readAct := by
+  have same : header = (R.code src).headerAt f.point f.readAct := by
     obtain ⟨g, rest, stack, same⟩ := waitingHeader_of_rows (SiteCode.givesHeaders (R.code src)) reach mem mode
     rw [frames] at stack
     cases stack
@@ -267,7 +267,7 @@ theorem guard_checked (h : DescribePremises w permits src env) (free : RaceFreeR
     exact same
   obtain ⟨good, run⟩ := owned_reached h free reach
   have words : header.words[seen.length]? = none := by
-    rw [same, atomicHeaderBy_words]
+    rw [same, SiteCode.headerAt_words]
     rfl
   obtain ⟨check, all, each⟩ := GuardReads.attempts_checked good (h.ownership.headers free) h.ownership.named live found
     idle mode words alone frames

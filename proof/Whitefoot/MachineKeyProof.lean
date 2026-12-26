@@ -102,20 +102,29 @@ def SiteCode.headerAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Atomic :=
   | some (.member w) => w.atomic act (atomicHeaderAt c.base.params c.base.source { pt with caller := none } act)
   | _ => atomicHeaderAt c.base.params c.base.source pt act
 
+/-- Such a header names no one-word cell, as the source's names none. -/
+theorem SiteCode.headerAt_words (c : SiteCode) (pt : SourcePt) (act : ActId) : (c.headerAt pt act).words = [] := by
+  unfold SiteCode.headerAt
+  split
+  · simp [MemberAt.atomic, atomicHeaderBy_words]
+  · exact atomicHeaderBy_words ..
+
 /-- The launch of a site, a member's call and its return carry no function: a
 code with sites takes each from its source's rows. -/
-theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.params.Walks c.base.source W) :
-    RowsFixed c c.headerAt W := by
+theorem SiteCode.rowsGive (c : SiteCode) {V : (Owned → List ObjId) → Prop}
+    (rows : ∀ pt act, RowFinishes (GivenControl (atomicHeaderAt c.base.params c.base.source) V pt act)
+      (sourceRowOf c.base.params c.base.source posInfo pt act))
+    (release : ∀ pt act gone, ∀ e ∈ c.base.params.release pt act gone, V e.2) : RowsGive c c.headerAt V := by
   intro pt act
-  have plain : ∀ q, RowFinishes (FixedControl (atomicHeaderAt c.base.params c.base.source) W q act)
+  have plain : ∀ q, RowFinishes (GivenControl (atomicHeaderAt c.base.params c.base.source) V q act)
       (c.plainRow q act) := fun q =>
-    c.plainRow_finishes q act (sourceRowOf_fixed hw posInfo q act) (fun _ => True.intro)
+    c.plainRow_finishes q act (rows q act) (fun _ => True.intro)
       fun _ _ _ owed e he => by
         obtain ⟨p, gone, mem⟩ := owed e he
-        exact hw.release p act gone e mem
+        exact release p act gone e mem
   have outside : (∀ w, pt.caller ≠ some (.member w)) → ∀ ctl : Control SourcePt,
-      FixedControl (atomicHeaderAt c.base.params c.base.source) W pt act ctl →
-        FixedControl c.headerAt W pt act ctl := by
+      GivenControl (atomicHeaderAt c.base.params c.base.source) V pt act ctl →
+        GivenControl c.headerAt V pt act ctl := by
     intro none ctl h
     cases ctl with
     | atomicBegin _ header _ =>
@@ -166,7 +175,7 @@ theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.par
         exact h x hx
       | _ => exact h
   · have none : ∀ w, pt.caller ≠ some (.member w) := fun w role => member ⟨w, role⟩
-    refine c.rowAt_cases pt act (fun s _ => ?_) ((sourceRowOf_fixed hw posInfo pt act).mono (outside none))
+    refine c.rowAt_cases pt act (fun s _ => ?_) ((rows pt act).mono (outside none))
       (fun _ => (plain pt).mono (outside none)) (.finish _ True.intro)
       (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
       fun w role _ => absurd role (none w)
@@ -177,6 +186,10 @@ theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.par
       | exact .finish _ True.intro
       | exact readRefs_finishes _ (fun _ => .finish _ True.intro) _ _
       | split
+
+theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.params.Walks c.base.source W) :
+    RowsFixed c c.headerAt W :=
+  c.rowsGive (sourceRowOf_fixed hw posInfo) hw.release
 
 namespace MachineKey
 
@@ -525,19 +538,10 @@ theorem waitingHeader_of_rows [Code C P] {c : C} {hdr : P → ActId → Atomic} 
   exact header
 
 /-- The rows of a source with sites give each atomic statement its header. -/
-theorem SiteCode.givesHeaders (c : SiteCode) :
-    RowsGive c (atomicHeaderAt c.base.params c.base.source) fun _ => True := by
-  intro pt act
-  change RowFinishes _ (c.rowAt pt act)
-  unfold SiteCode.rowAt siteRow memberCallRow
-  repeat' first
-    | exact .outside _
-    | exact .finish _ True.intro
-    | (refine (sourceRowWith_fromSource _ _ _ _ _ _).mono fun ctl h => ?_
-       cases ctl
-       case atomicBegin => exact h.1
-       all_goals first | exact True.intro | exact fun _ _ => True.intro)
-    | (unfold callRow; apply RowFinishes.of_withArgs; intro)
-    | split
+theorem SiteCode.givesHeaders (c : SiteCode) : RowsGive c c.headerAt fun _ => True :=
+  c.rowsGive (fun _ _ => (sourceRowWith_fromSource _ _ _ _ _ _).mono fun ctl h => by
+    cases ctl
+    case atomicBegin => exact h.1
+    all_goals first | exact True.intro | exact fun _ _ => True.intro) fun _ _ _ _ _ => True.intro
 
 end Kernel
