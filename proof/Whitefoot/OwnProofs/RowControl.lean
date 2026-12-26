@@ -38,12 +38,18 @@ def Realized.LeftWith {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized 
   ∃ fn j b o val rt releasing, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.outAt fn j = some o ∧
     frameAgrees R.tc val m'.store m'.trace rt b f.act [] releasing o = true
 
-/-- In `m'` strand `s` has left the node of frame `f` (`LeftWith`), or waits there
-still. -/
+/-- `LeftWith` reads of the frame its point and its activation. -/
+theorem Realized.LeftWith.same {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m' : Machine P}
+    {f g : Frame P} (h : R.LeftWith m' g) (point : g.point = f.point) (act : g.act = f.act) : R.LeftWith m' f := by
+  obtain ⟨fn, j, b, o, val, rt, releasing, at', body, left, agree⟩ := h
+  exact ⟨fn, j, b, o, val, rt, releasing, by rw [← point]; exact at', body, left, by rw [← act]; exact agree⟩
+
+/-- In `m'` strand `s` runs in the activation of frame `f` and has left the
+frame's node (`LeftWith`), or waits there still. -/
 def Realized.LeftOrWaits {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m' : Machine P)
     (s : StrandId) (f : Frame P) : Prop :=
-  R.LeftWith m' f ∨ ∃ X g rest, m'.strand? s = some X ∧ X.mode ≠ .run ∧ X.frames = g :: rest ∧ g.point = f.point ∧
-    g.act = f.act
+  ∃ X g rest, m'.strand? s = some X ∧ X.frames = g :: rest ∧ g.act = f.act ∧
+    ((X.mode = .run ∧ R.LeftWith m' f) ∨ (X.mode ≠ .run ∧ g.point = f.point))
 
 namespace RowControl
 

@@ -425,12 +425,12 @@ theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {o :
   have own := SharesKept.own_strand hfrom strands (xid.trans sid)
   have before := hfrom.2.1.2 live s st hs
   rw [hp] at before
-  rcases kind with ⟨_, stack, _, still⟩ | ⟨holding, _, stack⟩
+  rcases kind with ⟨_, stack, _, still⟩ | ⟨holding, runs, stack⟩
   · have waiting : X.mode ≠ .run := by
       rw [still]
       exact nofun
     refine ⟨allAgree_replaced hfrom strands (xid.trans sid) fun _ => ?_,
-      fun _ => .inr ⟨X, g, rest, own, waiting, stack.trans hfr, rfl, rfl⟩⟩
+      fun _ => ⟨X, g, rest, own, stack.trans hfr, rfl, .inr ⟨waiting, rfl⟩⟩⟩
     obtain ⟨new, grows, apart⟩ := (quiet (StrandLocal.Readable s st.holding)).events
     have ranges : rangesWellFormed m.store = true := by
       rw [hfr] at before
@@ -447,7 +447,7 @@ theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {o :
   · suffices both : (commit n e).ended = none →
         R.StackAgrees (commit n e) [] X.frames ∧ R.LeftWith (commit n e) g from
       ⟨allAgree_replaced hfrom strands (xid.trans sid) fun ended => (both ended).1,
-        fun ended => .inl (both ended).2⟩
+        fun ended => ⟨X, _, _, own, stack, rfl, .inl ⟨runs, (both ended).2⟩⟩⟩
     intro ended
     obtain ⟨new, grows, apart⟩ := (quiet fun _ => True).events
     have carried : ∀ r, refValid m.trace r = true → refValid (commit n e).trace r = true := by
@@ -528,7 +528,7 @@ private theorem dropped_acts : ∀ (acts : List ActId) (u : Store) {a : ActId}, 
 theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {ids : List StrandId}
     {next : P} (hfr : st.frames = g :: rest) (hm : st.mode = .joining ids [] next)
     (joins : Strands.Joining R.tc R.prog R.nodeOf m.strands g ids next) :
-    R.AllAgree m' ∧ R.LeftWith m' g := by
+    R.AllAgree m' ∧ R.LeftOrWaits m' s g := by
   have reach := hfrom.1
   have hs := hfrom.2.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
@@ -538,7 +538,7 @@ theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {id
   obtain rfl := Option.some.inj (hs.symm.trans hs0)
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   have done := Hold.joining_done live hs running unspent hp hm hss
-  obtain ⟨X, strands, xid, _, _, _, _, _, _, _, stack⟩ :=
+  obtain ⟨X, strands, xid, _, _, _, _, _, _, runs, stack⟩ :=
     Strands.joining_strands live hs running unspent hp hm hfr hss
   obtain ⟨w, results, stored, emitted⟩ := joining_writes live hs running unspent hp hm hss
   have strands : (commit n e).strands = Strands.setL m.strands X := strands
@@ -623,7 +623,7 @@ theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {id
       rw [stored, traced]
       exact agree
     refine ⟨allAgree_replaced hfrom strands (xid.trans sid) fun _ => ?_,
-      fn, j, b, a, _, _, _, point, body, left, top⟩
+      X, _, _, own, stack, rfl, .inl ⟨runs, fn, j, b, a, _, _, _, point, body, left, top⟩⟩
     refine StackNext.along hfrom hfr (cs := g.children) own stack point body atNode nextAt edge left top ?_
     · exact ConsumeKeeps.suspendedAgree_valid stored (fun r valid => by rw [traced]; exact valid) rest [] g below
   · -- a join of one binding puts the strand's result there
@@ -752,7 +752,8 @@ theorem joining_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {id
       rw [types]
       exact ConsumeKeeps.frameAgrees_valid (fun _ hq => hq) reorder
         (install.agrees receives fit (wholeTargets_of_clear good (fun _ away => away) clear) before W.strand W.origin rfl)
-    refine ⟨allAgree_replaced hfrom strands (xid.trans sid) fun _ => ?_, fn, j, b, _, _, _, _, point, body, left, top⟩
+    refine ⟨allAgree_replaced hfrom strands (xid.trans sid) fun _ => ?_,
+      X, _, _, own, stack, rfl, .inl ⟨runs, fn, j, b, _, _, _, _, point, body, left, top⟩⟩
     refine StackNext.along hfrom hfr (cs := g.children) own stack point body atNode nextAt edge left top ?_
     · refine ConsumeKeeps.suspendedAgree_valid (x := y) (y := commit n e) rfl reorder rest [] g ?_
       refine localWriteBelow (R := R) (x := x) (s := s) (a := W.origin) (name := name) (v := v)

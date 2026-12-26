@@ -66,38 +66,55 @@ theorem row_leaves (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mo
     rw [eq]
     show n'.strands = _
     rw [strands, rows]
+  have leaves : ∀ {X : Strand P} {n : P} {cs : List StrandId}, m'.strand? s = some X → X.mode = .run →
+      X.frames = { f with point := n, children := cs } :: callers → R.LeftWith m' f → R.LeftOrWaits m' s f :=
+    fun at' runs stack left => ⟨_, _, _, at', stack, rfl, .inl ⟨runs, left⟩⟩
   cases ctl
   case goto n =>
-    exact .inl (goto_left (SharesKept.contextOf h.1 h.2.2.2.2.2.1 run hfr hres here ordinary) h hfr rfl)
+    exact leaves (found (goto_strands control) sid) hm rfl
+      (goto_left (SharesKept.contextOf h.1 h.2.2.2.2.2.1 run hfr hres here ordinary) h hfr rfl)
   case scopeExit => exact absurd rfl (exits _ _ _)
   case call => exact absurd rfl (calls _ _ _ _)
   case ret => exact absurd rfl (returns _)
   case create kind' walk value dest n =>
     cases kind'
     case shared =>
-      exact .inl (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres nofun
-        fun d h frames below ctl => (RowStepsAgree.create_row d h frames below ctl).2)
+      exact leaves (found (ctlCreate_strands control) sid) hm rfl
+        (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres nofun
+          fun d h frames below ctl => (RowStepsAgree.create_row d h frames below ctl).2)
     all_goals simp [Control.realizable, Control.concurrent] at kind
   case share =>
-    exact .inl (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres nofun
-      fun d h frames below ctl =>
-        (RowControl.share_agrees d rowEventsAgreeShared otherStrandsAgree h frames below ctl).2)
+    exact leaves (found (ctlShare_strands control) sid) hm rfl
+      (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres nofun
+        fun d h frames below ctl =>
+          (RowControl.share_agrees d rowEventsAgreeShared otherStrandsAgree h frames below ctl).2)
   case start =>
-    exact .inl (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres nofun
-      fun d h frames below ctl =>
-        (RowControl.start_agrees d rowEventsAgreeShared otherStrandsAgree h frames below ctl).2)
+    obtain ⟨S, strands, _⟩ := start_strands control
+    rw [rows] at strands
+    have started : ∀ {X : Strand P}, n'.strands = setL (m.strands ++ [S]) X → X.id = s → m'.strand? s = some X := by
+      intro X strands id
+      rw [eq]
+      show strandAt n'.strands s = some X
+      rw [strands]
+      exact strandAt_setL_self (strandAt_append_some h.2.2.1) (sid.trans id.symm)
+    exact leaves (started strands sid) hm rfl
+      (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres nofun
+        fun d h frames below ctl =>
+          (RowControl.start_agrees d rowEventsAgreeShared otherStrandsAgree h frames below ctl).2)
   case atomicEnd =>
-    exact .inl (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres nofun
-      fun d h frames below ctl =>
-        (RowControl.atomicEnd_agrees d rowEventsAgreeShared otherStrandsAgree h frames below ctl).2)
+    obtain ⟨_, strands⟩ := ctlAtomicEnd_strands control
+    exact leaves (found strands sid) hm rfl
+      (RowControl.ofRow (Q := fun R f => R.LeftWith m' f) h hp hm hfr hres nofun
+        fun d h frames below ctl =>
+          (RowControl.atomicEnd_agrees d rowEventsAgreeShared otherStrandsAgree h frames below ctl).2)
   case join =>
-    exact .inr ⟨_, _, _, found (join_strands control) sid, nofun, rfl, rfl, rfl⟩
+    exact ⟨_, _, _, found (join_strands control) sid, rfl, rfl, .inr ⟨nofun, rfl⟩⟩
   case joinOne =>
     obtain ⟨_, _, _, _, _, strands⟩ := joinOne_strands control
-    exact .inr ⟨_, _, _, found strands sid, nofun, rfl, rfl, rfl⟩
+    exact ⟨_, _, _, found strands sid, rfl, rfl, .inr ⟨nofun, rfl⟩⟩
   case atomicBegin =>
     obtain ⟨_, strands⟩ := ctlAtomicBegin_strands control
-    exact .inr ⟨_, _, _, found strands sid, nofun, rfl, rfl, rfl⟩
+    exact ⟨_, _, _, found strands sid, rfl, rfl, .inr ⟨nofun, rfl⟩⟩
   all_goals simp [Control.realizable, Control.concurrent] at kind
 
 /-- After a step of a strand that waits at a node, it has left the node or
@@ -114,8 +131,8 @@ theorem wait_leaves (h : R.StepFrom m s st m') (waits : st.mode ≠ .run) (stack
     have stayed : ∀ {m₃ : Machine P} {X : Strand P}, n = m₃.setStrand X → m₃.strands = m.strands → X.id = st.id →
         X.frames = st.frames → X.mode = st.mode → R.LeftOrWaits m' s g := by
       intro m₃ X moved kept id frames mode
-      refine .inr ⟨X, g, rest, SharesKept.own_strand h ?_ (id.trans (ExitOthers.strand_id found)), ?_,
-        frames.trans stack, rfl, rfl⟩
+      refine ⟨X, g, rest, SharesKept.own_strand h ?_ (id.trans (ExitOthers.strand_id found)), frames.trans stack,
+        rfl, .inr ⟨?_, rfl⟩⟩
       · rw [eq]
         show n.strands = _
         rw [moved, setStrand_strands, kept]
@@ -150,7 +167,7 @@ theorem wait_leaves (h : R.StepFrom m s st m') (waits : st.mode ≠ .run) (stack
       ⟨g', rest', ids, next, frames, mode, joins⟩ | ⟨g', rest', o, hd, seen, next, frames, mode, free, atomic⟩
     · exact absurd run waits
     · obtain ⟨rfl, rfl⟩ := List.cons.inj (stack.symm.trans frames)
-      exact .inl (OtherSteps.joining_agrees h pending frames mode joins).2
+      exact (OtherSteps.joining_agrees h pending frames mode joins).2
     · obtain ⟨rfl, rfl⟩ := List.cons.inj (stack.symm.trans frames)
       exact (OtherSteps.atomic_agrees h pending frames mode free atomic).2 live
 
