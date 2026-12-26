@@ -346,7 +346,9 @@ theorem valid_there {q : SPt} {S T : State (R.setting src)} {now : List (Act (R.
   have placed' : Reader.bindingsPlaced (S.applyAll now) act b = true := by
     rw [leavesIn_same left]
     exact List.all_eq_true.2 fun x mem => List.all_eq_true.1 placed x (leaves_roots (leavesIn_all left) x mem)
-  exact ⟨placed_down narrow placed', valid_down narrow kept (leavesIn_last left), holds_down narrow (leavesIn_holds left holds)⟩
+  have valid : Reader.validAt T act t.trace ends b = true := valid_down narrow kept (leavesIn_last left)
+  have holds' : Reader.holdsAt T t.store b = true := holds_down narrow (leavesIn_holds left holds)
+  exact ⟨placed_down narrow placed', valid, holds'⟩
 
 /-- What the way of an edge comes to at its end `d`, from the arrival `a` its
 first acts lead to in the state `S`, the valuations `out` being admitted there,
@@ -441,7 +443,7 @@ theorem legs_way (laws : StateLaws (R.setting src))
         intro x mem ended
         obtain ⟨D, stateD, narrowD⟩ := legs_narrows laws formed wf stays legs state allLater
         obtain ⟨ver, there⟩ := kept D stateD x mem ended
-        exact narrowD.roots _ there
+        exact narrowD.roots (x.1, ver) there
       · intro x mem _
         have same := (invariant_same laws formed wf at_ state into).1
         rw [split_] at same
