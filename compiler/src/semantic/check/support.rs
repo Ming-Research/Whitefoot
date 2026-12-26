@@ -18,12 +18,12 @@ impl<'unit> DeclarationInventory<'unit> {
 
     /// Whether `node` is written in a guard or a conclusion of a range clause.
     pub(super) fn in_range_relation(&self, node: NodeId) -> Result<bool, CheckStop> {
-        let mut at = Some(node);
-        while let Some(node) = at {
-            if self.tree.production(node)? == crate::Production::RangeRelation {
-                return Ok(true);
+        let mut at = node;
+        while let Some(parent) = self.tree.parent(at)? {
+            if self.tree.production(parent)? == crate::Production::RangeClause {
+                return Ok(self.tree.range_relations(parent)?.contains(&at));
             }
-            at = self.tree.parent(node)?;
+            at = parent;
         }
         Ok(false)
     }
