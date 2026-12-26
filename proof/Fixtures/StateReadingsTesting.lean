@@ -280,6 +280,8 @@ signature tells the two apart [TYPE-12]. `below` compares with the length of a
 named constant. -/
 
 def heldLines : List String := [
+  "const table: Array<u64, 4> =[2_u64, 5_u64, 9_u64, 12_u64];",
+  "",
   "fn held(a: &Array<u64, 3>) -> made: u64 reads(a.len) contract {",
   "  requires a^.len > 0_u64;",
   "  ensures made == a^.len;",
@@ -289,7 +291,7 @@ def heldLines : List String := [
   "}",
   "",
   "fn below(i: u64) -> made: u64 pure contract {",
-  "  requires i < TABLE.len;",
+  "  requires i < table.len;",
   "} {",
   "  return i;",
   "}",
@@ -365,19 +367,19 @@ theorem unmeasured_not_reading (bound : List (String × Owned)) :
   rw [(reading.contract d hd hp hr).1] at h
   simp at h
 
-/-- The second case's types with a named constant `TABLE`, an array. -/
+/-- The second case's types with a named constant `table`, an array. -/
 def tabled : RelSetting :=
   { secondCaseRelSetting with
-    constant := fun x => if x == "TABLE" then some (MT.owned (arrayTy (.int 64 false) 4), none) else none }
+    constant := fun x => if x == "table" then some (MT.owned (arrayTy (.int 64 false) 4), none) else none }
 
 /-- What `below` compares its parameter with, its names typed in `σ`. -/
 def belowSide (σ : RelSetting) (params : List (String × σ.Ty)) : Option Term :=
   ((secondCaseDecl heldSource "below").bind writtenContract).bind fun c =>
     (c.measures σ params none).requires.head?.bind lastSide
 
-#guard belowSide tabled [("i", MT.owned (.int 64 false))] == some (.measure (.name "TABLE") "len")
+#guard belowSide tabled [("i", MT.owned (.int 64 false))] == some (.measure (.name "table") "len")
 -- Where no constant has a type, the length is taken for a field.
-#guard belowSide secondCaseRelSetting [("i", MT.owned (.int 64 false))] == some (.field (.name "TABLE") "len")
+#guard belowSide secondCaseRelSetting [("i", MT.owned (.int 64 false))] == some (.field (.name "table") "len")
 
 /-- A setting in which the one type has these measures and a field `top`, and a
 value of it a payload field `kept` of its own type in the variant `Full`. -/
