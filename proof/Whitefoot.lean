@@ -1446,6 +1446,10 @@ import Whitefoot.DescribeProof.Forms.Returning.Propagating
 import Whitefoot.DescribeProof.Forms.Returning.After
 import Whitefoot.DescribeProof.Forms.Returning.Lists
 import Whitefoot.DescribeProof.Forms.Returning.Stages
+import Whitefoot.DescribeProof.Forms.Returning.Scope
+import Whitefoot.DescribeProof.Forms.Returning.ScopeWalk
+import Whitefoot.DescribeProof.Forms.Returning.ScopeNames
+import Whitefoot.DescribeProof.Forms.Returning.ScopeJoins
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Evaluating
