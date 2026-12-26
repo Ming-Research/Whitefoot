@@ -82,6 +82,25 @@ theorem fixed_exchange (q : SPos) {ck : List Tree} (h : resolveCall prm src (.no
        simp [Tree.kids, h])
     | simp [fixedType, Tree.kids, h]
 
+/-- A call of a declared function has the declared result's type. -/
+theorem fixed_call (q : SPos) {ck : List Tree} {d : DeclaredFn σ} (h : calledDecl prm sp src (.node "call" ck) = some d) :
+    fixedType prm sp src rootTy pageTy f q (.node "expr" [.node "call" ck]) = some (some d.resultTy) := by
+  have known : resolveCall prm src (.node "call" ck) ≠ .exchange := fun e => by
+    unfold calledDecl at h
+    rw [e] at h
+    cases h
+  have shape : fixedType prm sp src rootTy pageTy f q (.node "expr" [.node "call" ck]) =
+      match resolveCall prm src (.node "call" ck) with
+      | .exchange => some (sp.litTy .unit)
+      | _ => (calledDecl prm sp src (.node "call" ck)).map fun d => some d.resultTy := by
+    first
+      | rfl
+      | simp [fixedType, Tree.kids]
+  rw [shape]
+  split
+  · next e => exact absurd e known
+  · rw [h] <;> rfl
+
 /-! ## A place without a range step -/
 
 section Place
@@ -661,6 +680,21 @@ theorem callee_written (atoms : HeldAtoms m.held) : ∀ ck : List Tree,
         subst h
         rw [written_callee]
 
+omit reads laws hf map w in
+/-- The callee is the same tree in both, so it resolves alike. -/
+theorem resolve_written (atoms : HeldAtoms m.held) (ck : List Tree) :
+    resolveCall prm src (.node "call" (ck.map m.written)) = resolveCall prm src (.node "call" ck) := by
+  have found : (Tree.node "call" (ck.map m.written)).kids.find? (·.prod == "callee") =
+      (Tree.node "call" ck).kids.find? (·.prod == "callee") := callee_written atoms ck
+  unfold resolveCall
+  rw [found]
+
+omit reads laws hf map w in
+theorem called_written (atoms : HeldAtoms m.held) (ck : List Tree) :
+    calledDecl prm sp src (.node "call" (ck.map m.written)) = calledDecl prm sp src (.node "call" ck) := by
+  unfold calledDecl
+  rw [resolve_written atoms]
+
 /-- The equations of an expression whose written tree the reading types. -/
 theorem expr_typed {e : Tree} (mem : (q, m.written e) ∈ typedExprs f) :
     ExprTyped prm src rd (nameTy sp f q m rootTy) e := by
@@ -694,12 +728,8 @@ theorem expr_typed {e : Tree} (mem : (q, m.written e) ∈ typedExprs f) :
     have e : m.written (.node "expr" [.node "call" ck]) = .node "expr" [.node "call" (ck.map m.written)] := by
       rw [written_one (p := "expr") _ (by decide) (by decide), written_node (p := "call") (by decide) (by decide)]
     rw [e] at mem ⊢
-    have same : resolveCall prm src (.node "call" (ck.map m.written)) = .exchange := by
-      have found : (Tree.node "call" (ck.map m.written)).kids.find? (·.prod == "callee") =
-          (Tree.node "call" ck).kids.find? (·.prod == "callee") := callee_written w.atoms ck
-      rw [← hc]
-      unfold resolveCall
-      rw [found]
+    have same : resolveCall prm src (.node "call" (ck.map m.written)) = .exchange :=
+      (resolve_written w.atoms ck).trans hc
     obtain ⟨_, e, h⟩ := map.expr mem (fixed_exchange q same)
     rw [e, h]
 

@@ -180,6 +180,10 @@ def goneAt (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase :
   if leavingSlots prm src f pos phase = true then (heldMoves prm src f pos phase).flatMap fun m => (m.names pos).map (·.2)
   else []
 
+/-- What the roots that are no slot are: bindings, what the bindings refer to,
+and the machine's own. -/
+def Kinds (f : SourceFn) (r : String) : Prop := r ∈ bindingRoots f ∨ (∃ b, r = referentName b) ∨ Machine r
+
 theorem slots_held {phase : Nat} {m : PartMove} (h : m ∈ slotsAt prm src f pos phase) :
     m ∈ heldMoves prm src f pos phase := by
   unfold slotsAt at h
@@ -193,6 +197,7 @@ variable {rootTy : String → Option σ.Ty} {pageTy : σ.Ty → Option σ.Ty}
 structure Clean (σ : StateSetting) (f : SourceFn) (rootTy : String → Option σ.Ty) (r : String) (ty : σ.Ty) : Prop where
   binding : r ∈ bindingRoots f → rootTy r = some ty
   referent : ∀ b ∈ bindingRoots f, r = referentName b → (rootTy b).bind σ.referent = some ty
+  kind : Kinds f r
   slot : ¬Slot r
 
 /-- What a point wants of the type of a root. -/
@@ -200,11 +205,12 @@ structure Want (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f :
     (rootTy : String → Option σ.Ty) (pos : SPos) (phase : Nat) (r : String) (ty : σ.Ty) : Prop where
   binding : r ∈ bindingRoots f → rootTy r = some ty
   referent : ∀ b ∈ bindingRoots f, r = referentName b → (rootTy b).bind σ.referent = some ty
+  kind : ¬Slot r → Kinds f r
   slot : Slot r → ∃ m ∈ slotsAt prm src f pos phase, ∃ x ∈ m.held, r = binderName x.1 pos ∧
     ((pos, atomExpr (heldAtom x.2)) ∈ typedExprs f → operandTy sp f pos (heldAtom x.2) = some ty)
 
 theorem Clean.want {r : String} {ty : σ.Ty} (h : Clean σ f rootTy r ty) (pos : SPos) (phase : Nat) :
-    Want prm sp src f rootTy pos phase r ty := ⟨h.binding, h.referent, fun s => absurd s h.slot⟩
+    Want prm sp src f rootTy pos phase r ty := ⟨h.binding, h.referent, fun _ => h.kind, fun s => absurd s h.slot⟩
 
 theorem want_left {phase : Nat} {r : String} {ty : σ.Ty} (h : Want prm sp src f rootTy pos phase r ty)
     (stays : r ∉ goneAt prm src f pos phase) : Clean σ f rootTy r ty ∨
@@ -220,7 +226,7 @@ theorem want_left {phase : Nat} {r : String} {ty : σ.Ty} (h : Want prm sp src f
       rw [ite_eq_left leaves]
       refine List.mem_flatMap.2 ⟨m, slots_held hm, List.mem_map.2 ⟨(x.1, binderName x.1 pos), ?_, e.symm⟩⟩
       exact List.mem_map.2 ⟨x, hx, rfl⟩
-  · exact .inl ⟨h.binding, h.referent, s⟩
+  · exact .inl ⟨h.binding, h.referent, h.kind s, s⟩
 
 /-- Where every root has a type the point wants, the roots have the source's
 types. -/
@@ -253,12 +259,12 @@ variable {phase : Nat} {r : String} {ty : σ.Ty}
 /-- A binding's root is to have the type the source gives the binding. -/
 theorem want_binding (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (hb : r ∈ bindingRoots f)
     (h : rootTy r = some ty) : Clean σ f rootTy r ty :=
-  ⟨fun _ => h, fun b _ e => absurd e (binding_no_referent reads hf hb b), fun s => slot_no_binding reads hf s hb⟩
+  ⟨fun _ => h, fun b _ e => absurd e (binding_no_referent reads hf hb b), .inl hb, fun s => slot_no_binding reads hf s hb⟩
 
 /-- A binding's referent is to have the type the binding refers to. -/
 theorem want_referent (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {b : String}
     (h : (rootTy b).bind σ.referent = some ty) : Clean σ f rootTy (referentName b) ty := by
-  refine ⟨fun hb => absurd rfl (binding_no_referent reads hf hb b), fun b' _ e => ?_,
+  refine ⟨fun hb => absurd rfl (binding_no_referent reads hf hb b), fun b' _ e => ?_, .inr (.inl ⟨b, rfl⟩),
     fun s => absurd rfl (slot_no_referent s)⟩
   have same : some b = some b' := by rw [← referent_own b, e, referent_own]
   cases same
@@ -267,7 +273,7 @@ theorem want_referent (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
 /-- The machine's own roots may have any type. -/
 theorem want_machine (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) (m : Machine r) (ty : σ.Ty) :
     Clean σ f rootTy r ty :=
-  ⟨fun hb => absurd hb (machine_no_binding reads hf m), fun b _ e => absurd e (machine_no_referent m),
+  ⟨fun hb => absurd hb (machine_no_binding reads hf m), fun b _ e => absurd e (machine_no_referent m), .inr (.inr m),
     machine_no_slot m⟩
 
 /-- The roots a function's state begins with have the types its entry states. -/

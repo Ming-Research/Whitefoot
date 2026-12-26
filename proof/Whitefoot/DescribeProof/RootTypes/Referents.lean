@@ -24,14 +24,16 @@ theorem paren_formed :
      | _ => false) = true := by
   decide +kernel
 
-/-- A `let` with an ordinary right side writes one name. -/
-theorem let_shape {s rhs : Tree} (h : Derived s) (is : s.prod = "let_stmt")
-    (right : s.kids.find? (·.prod == "ordinary_let_rhs") = some rhs) :
-    ∃ k x o, s = .node "let_stmt" [.leaf k, .leaf x, .leaf o, rhs] ∧ x.shape = .lower := by
+/-- A `let` whose value is not a call's results or a place writes one name. -/
+theorem let_right {s r : Tree} (h : Derived s) (is : s.prod = "let_stmt") (mem : r ∈ s.kids)
+    (right : r.prod ∈ letRights) :
+    ∃ k x o, s = .node "let_stmt" [.leaf k, .leaf x, .leaf o, r] ∧ x.shape = .lower := by
   obtain ⟨ks, rfl⟩ := node_of is (by decide)
-  have right : ks.find? (·.prod == "ordinary_let_rhs") = some rhs := right
-  obtain ⟨l, rfl⟩ := node_of (eq_of_beq (by have is := List.find?_some right; exact is)) (by decide)
-  have mem := List.mem_of_find?_eq_some right
+  have mem : r ∈ ks := mem
+  cases r with
+  | leaf _ => exact absurd (show "" ∈ letRights from right) (by decide)
+  | node q l =>
+  have right : q ∈ letRights := right
   obtain ⟨pr, hp, shape⟩ := h
   have rhs : pr.rhs = .seq [.k "let", .alt [
       .seq [.term .ident, .k "=", .alt [.r "ordinary_let_rhs", .r "propagate_let_rhs", .r "value_match", .r "value_if"]],
@@ -46,7 +48,7 @@ theorem let_shape {s rhs : Tree} (h : Derived s) (is : s.prod = "let_stmt")
   obtain ⟨m, _, rfl, h2, t2⟩ := inv_seqCons t1
   cases inv_seqNil t2
   obtain ⟨y, hy, g⟩ := inv_alt h2
-  have mem : Tree.node "ordinary_let_rhs" l ∈ m := by
+  have mem : Tree.node q l ∈ m := by
     rcases List.mem_append.1 mem with mem | mem
     · cases List.mem_singleton.1 mem
     · rwa [List.append_nil] at mem
@@ -70,8 +72,19 @@ theorem let_shape {s rhs : Tree} (h : Derived s) (is : s.prod = "let_stmt")
     · cases mem
     · subst mem
       exact ⟨k, x, o, rfl, low⟩
-  · exact absurd named (by decide +kernel)
-  · exact absurd named (by decide +kernel)
+  · simp only [letRights, List.mem_cons, List.not_mem_nil, or_false] at right
+    rcases right with rfl | rfl | rfl | rfl <;> exact absurd named (by decide +kernel)
+  · simp only [letRights, List.mem_cons, List.not_mem_nil, or_false] at right
+    rcases right with rfl | rfl | rfl | rfl <;> exact absurd named (by decide +kernel)
+
+/-- A `let` with an ordinary right side writes one name. -/
+theorem let_shape {s rhs : Tree} (h : Derived s) (is : s.prod = "let_stmt")
+    (right : s.kids.find? (·.prod == "ordinary_let_rhs") = some rhs) :
+    ∃ k x o, s = .node "let_stmt" [.leaf k, .leaf x, .leaf o, rhs] ∧ x.shape = .lower :=
+  let_right h is (List.mem_of_find?_eq_some right) (by
+    have named : rhs.prod = "ordinary_let_rhs" := eq_of_beq (by have is := List.find?_some right; exact is)
+    rw [named]
+    decide)
 
 /-- Such a `let` binds its name after it. -/
 theorem let_binds {s0 rhs : Tree} {k x o : Tok} (hs : s0.stmt = .node "let_stmt" [.leaf k, .leaf x, .leaf o, rhs])
