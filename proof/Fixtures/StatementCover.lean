@@ -255,7 +255,7 @@ def misplaced (c : SiteCode) (m : Machine SourcePt) (places : List Place) : List
   let places := (listedCells m).map (·.cell)
   let sum := Place.binding ([], 0) (binderName "s" [1])
   unless places == [sum] && m.members.length == 4 do throw <| IO.userError s!"the launch: {reprStr places}"
-  unless m.store.get? sum == some (u64V 10) do throw <| IO.userError "the cell holds no value"
+  unless m.store.get? sum == some (MemberProbe.u64V 10) do throw <| IO.userError "the cell holds no value"
   unless (misplaced c m places).isEmpty do
     throw <| IO.userError s!"places that stand for others: {misplaced c m places}"
   -- With the array in the place of the sum, both kinds of access are wrong in every member.

@@ -78,76 +78,76 @@ theorem settle_run (at_ : P.redirectBy r.redirect = .binding act x) (R : Row Q) 
         · exact (ih h here).2 ok
     · simp only [settle, e, ↓reduceIte]
       constructor <;> intro ok
-      · simp only [execRow] at ok ⊢
+      · simp only [execRow] at ok
         split at ok <;> try contradiction
         rename_i d g
-        simp only [d, g]
+        simp only [execRow, d, g]
         exact (ih _ here).1 ok
-      · simp only [execRow] at ok ⊢
+      · simp only [execRow] at ok
         split at ok <;> try contradiction
         rename_i d g
-        simp only [d, g]
+        simp only [execRow, d, g]
         exact (ih _ here).2 ok
   | consume p k mark ih =>
     simp only [settle]
     constructor <;> intro ok
-    · simp only [execRow] at ok ⊢
+    · simp only [execRow] at ok
       split at ok <;> try contradiction
       rename_i d g w
-      simp only [d, g, w]
+      simp only [execRow, d, g, w]
       have ne := leaves { kind := .consume, place := p.redirectBy r.redirect, updateTarget := mark }
         (execRow_mem ok (by simp [RowEvent.accesses])) rfl
       exact (ih _ ((root?_put w ne).trans here)).1 ok
-    · simp only [execRow] at ok ⊢
+    · simp only [execRow] at ok
       split at ok <;> try contradiction
       rename_i d g w
-      simp only [d, g, w]
+      simp only [execRow, d, g, w]
       have ne := leaves { kind := .consume, place := p.redirectBy r.redirect, updateTarget := mark }
         (execRow_mem ok (by simp [RowEvent.accesses])) rfl
       exact (ih _ ((root?_put w ne).trans here)).2 ok
   | write p v n ih =>
     simp only [settle]
     constructor <;> intro ok
-    · simp only [execRow] at ok ⊢
+    · simp only [execRow] at ok
       split at ok <;> try contradiction
       rename_i d w
-      simp only [d, w]
+      simp only [execRow, d, w]
       have ne := leaves { kind := .write, place := p.redirectBy r.redirect } (execRow_mem ok (access_ofWrite _ _ _)) rfl
       exact (ih ((root?_put w ne).trans here)).1 ok
-    · simp only [execRow] at ok ⊢
+    · simp only [execRow] at ok
       split at ok <;> try contradiction
       rename_i d w
-      simp only [d, w]
+      simp only [execRow, d, w]
       have ne := leaves { kind := .write, place := p.redirectBy r.redirect } (execRow_mem ok (access_ofWrite _ _ _)) rfl
       exact (ih ((root?_put w ne).trans here)).2 ok
   | claim p u k ih =>
     simp only [settle]
     constructor <;> intro ok
-    · simp only [execRow] at ok ⊢
+    · simp only [execRow] at ok
       split at ok <;> try contradiction
       rename_i d g
       split at ok
       · rename_i same
-        simp only [d, g, same]
+        simp only [execRow, d, g, same]
         exact (ih _ here).1 ok
       · rename_i new
         split at ok <;> try contradiction
         rename_i w
-        simp only [d, g, new, w]
+        simp only [execRow, d, g, new, w]
         have ne := leaves { kind := .write, place := p.redirectBy r.redirect, claim := true }
           (execRow_mem ok (by simp [RowEvent.accesses])) rfl
         exact (ih _ ((root?_put w ne).trans here)).1 ok
-    · simp only [execRow] at ok ⊢
+    · simp only [execRow] at ok
       split at ok <;> try contradiction
       rename_i d g
       split at ok
       · rename_i same
-        simp only [d, g, same]
+        simp only [execRow, d, g, same]
         exact (ih _ here).2 ok
       · rename_i new
         split at ok <;> try contradiction
         rename_i w
-        simp only [d, g, new, w]
+        simp only [execRow, d, g, new, w]
         have ne := leaves { kind := .write, place := p.redirectBy r.redirect, claim := true }
           (execRow_mem ok (by simp [RowEvent.accesses])) rfl
         exact (ih _ ((root?_put w ne).trans here)).2 ok
@@ -212,14 +212,13 @@ theorem Gives.led (gives : Gives r V s t whole k b v s' evs ctl) (at_ : P.redire
     (all _).trans (by rw [List.append_assoc]), fun z go => ?_⟩
   obtain ⟨more', eq, all'⟩ := execRow_after _ go
   have one : more' = more := by
-    rw [List.append_assoc, List.append_assoc] at eq
+    rw [List.append_assoc] at eq
     exact (List.append_cancel_left (List.append_cancel_left eq)).symm
   subst one
   obtain ⟨last, eq', all''⟩ := execRow_after _ (run z (all' before))
   refine (run_read (k := fun _ => whole) at_ (by rw [al.acts]; exact begun) ((al.root free).trans here)).trans ?_
-  refine (all'' _).trans ?_
-  rw [eq']
-  rfl
+  exact (all'' _).trans (congrArg (fun l => RowResult.ok z
+    ([.access { kind := .read, place := .binding act x } none] ++ l) ctl) eq'.symm)
 
 /-- A read once the row has the value, of a binding at which the runs agree. -/
 theorem Gives.after (gives : Gives r V s t whole k b v s' evs ctl)
