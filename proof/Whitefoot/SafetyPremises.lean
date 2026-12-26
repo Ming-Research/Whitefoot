@@ -1,4 +1,5 @@
 import Whitefoot.Safety
+import Whitefoot.MemberKinds
 import Whitefoot.InvariantReads
 import Whitefoot.LaunchPlaces
 import Whitefoot.SourceCopies
@@ -251,25 +252,6 @@ structure CallPremises : Prop where
   exact : TypeValuesExact (w.realization src)
 
 /-! ## Chapters 8, 10 and 11 -/
-
-/-- No parallel group's permission was taken in the execution up to the
-machine: each member ran in order on the strand that reached its group, or no
-group was reached [PAR-1]. A machine keeps every member its execution began,
-so this says it of the whole execution so far, as does the kind below. -/
-def NoneTaken {P : Type} (m : Machine P) : Prop := ∀ x ∈ m.members, x.2.taken = false
-
-/-- An execution up to the machine took a group's permission, whose members
-are strands of their own. -/
-def MembersOverlapped {P : Type} (m : Machine P) : Prop := ∃ x ∈ m.members, x.2.taken = true
-
-/-- Each machine is of one of the two kinds. -/
-theorem memberKinds {P : Type} (m : Machine P) : NoneTaken m ∨ MembersOverlapped m := by
-  by_cases taken : ∃ x ∈ m.members, x.2.taken = true
-  · exact .inr taken
-  · refine .inl fun x hx => ?_
-    cases h : x.2.taken with
-    | false => rfl
-    | true => exact absurd ⟨x, hx, h⟩ taken
 
 /-- What the states give of the executions whose newest machine is of kind
 `K`.

@@ -250,6 +250,7 @@ import Whitefoot.CopyNames
 import Whitefoot.SourceNames
 import Whitefoot.SourceViews
 import Whitefoot.PointReading
+import Whitefoot.MemberKinds
 import Whitefoot.Arrivals
 import Whitefoot.RootPlaces
 import Whitefoot.StateWitness
