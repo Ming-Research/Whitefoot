@@ -4,7 +4,7 @@ use crate::{
 };
 
 use super::{
-    assert_rule, assert_rule_at, assert_rule_kind, undischarged, with_resolution, with_semantics,
+    assert_accepts, assert_rule, assert_rule_at, assert_rule_kind, undischarged, with_resolution, with_semantics,
 };
 use super::judged::{Goal, accepted_judgment, judgment};
 

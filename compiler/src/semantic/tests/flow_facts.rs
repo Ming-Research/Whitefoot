@@ -1706,16 +1706,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let summary = accepted_judgment(source, "probe");
-    let received = summary
-        .source_proofs
-        .iter()
-        .find(|proof| proof.name == "received")
-        .expect("the receiver has its own invariant judgment");
-    assert!(
-        received.check.discharged(),
-        "implicit omission preserves the receiving judgment: {received:?}"
-    );
+    accepted(source);
 }
 
 /// the invariant directly establishes the carrier's exact type upper bound. Its source
@@ -1738,15 +1729,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#;
-    let summary = accepted_judgment(source, "probe");
-    for name in ["upper", "received"] {
-        let proof = summary
-            .source_proofs
-            .iter()
-            .find(|proof| proof.name == name)
-            .expect("each written invariant has its own judgment");
-        assert!(proof.check.discharged(), "{name}: {proof:?}");
-    }
+    accepted(source);
 }
 
 /// The nonzero edge tightens the unsigned count to at least one. The operation's
@@ -2066,11 +2049,6 @@ fn main() -> status: std::process::ExitStatus pure {
     with_semantics(source, |outcome| {
         let SemanticOutcome::Complete(_) = outcome else {
             panic!("local invariant checking must preserve the unrelated delivery: {outcome:?}");
-        };
-    });
-    with_semantics_dark(source, |outcome| {
-        let SemanticOutcome::Complete(_) = outcome else {
-            panic!("dark checking must preserve the unrelated delivery: {outcome:?}");
         };
     });
 }

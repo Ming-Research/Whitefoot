@@ -2,6 +2,7 @@
 //! which is part of the element iteration i writes.
 
 use super::super::super::kernel::permission::Verdict;
+use super::super::segment_references::FUNCTIONS;
 use super::{left_overlapping, only_loop, permission_of, permitted};
 
 #[test]

@@ -29,6 +29,7 @@
 use crate::semantic::kernel::sources::obligations::RecordKind;
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
+use super::judged::{Owed, accepted_judgment};
 use super::{assert_accepts, assert_rule_at, assert_rule_kind, with_semantics};
 
 /// Stored formal roots describe the incoming storage, even after the formal

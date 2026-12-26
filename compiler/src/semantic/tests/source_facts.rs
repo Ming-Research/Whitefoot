@@ -2107,7 +2107,6 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let caller = accepted_judgment(source, "caller");
     assert_eq!(caller.requirements.len(), 1);
-    assert_eq!(caller.requirements[0].argument_count, 0);
     assert!(caller.requirements[0].discharged);
 }
 

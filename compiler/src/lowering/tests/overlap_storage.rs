@@ -232,7 +232,7 @@ fn proved_disjoint_owning_ranges_keep_recursive_overlap_and_lane_emission() {
             .find(|pair| pair.first.callee_name == "visit" && pair.second.callee_name == "visit")
             .expect("recursive sibling pair");
         assert!(pair.verdict.is_granted(), "{pair:?}");
-        let boundary = storage_of(&checked, permissions)
+        let boundary = storage_of(&checked, checked.data.permission.named("main").expect("main is judged"))
             .iter()
             .find(|boundary| {
                 boundary.first == pair.first.statement && boundary.second == pair.second.statement
@@ -295,7 +295,7 @@ fn overlapping_owning_ranges_do_not_form_a_recursive_overlap_group() {
             !pair.verdict.is_granted(),
             "overlapping writes deny PAR-1: {pair:?}"
         );
-        let boundary = storage_of(&checked, permissions)
+        let boundary = storage_of(&checked, checked.data.permission.named("main").expect("main is judged"))
             .iter()
             .find(|boundary| {
                 boundary.first == pair.first.statement && boundary.second == pair.second.statement
@@ -353,7 +353,7 @@ fn nonadjacent_owning_range_members_use_their_own_pair_proofs() {
             .collect::<Vec<_>>();
         let first = &calls[0].statement;
         let third = &calls[2].statement;
-        let boundary = storage_of(&checked, permissions)
+        let boundary = storage_of(&checked, checked.data.permission.named("main").expect("main is judged"))
             .iter()
             .find(|pair| pair.first == *first && pair.second == *third)
             .expect("nonadjacent storage pair");
@@ -555,7 +555,7 @@ fn assert_call_rooted_match_storage_boundary(
             pair.verdict.is_granted(),
             "source permission stays intact: {pair:?}"
         );
-        let boundary = storage_of(&checked, permissions)
+        let boundary = storage_of(&checked, checked.data.permission.named("main").expect("main is judged"))
             .iter()
             .find(|boundary| {
                 boundary.first == pair.first.statement && boundary.second == pair.second.statement
@@ -712,7 +712,7 @@ fn assert_conditional_storage_boundary(source: &[u8], next: &str, conflict_suffi
             pair.verdict.is_granted(),
             "source permission stays intact: {pair:?}"
         );
-        let boundary = storage_of(&checked, permissions)
+        let boundary = storage_of(&checked, checked.data.permission.named("main").expect("main is judged"))
             .iter()
             .find(|boundary| {
                 boundary.first == pair.first.statement && boundary.second == pair.second.statement
@@ -876,7 +876,7 @@ fn noncall_members_keep_pair_local_release_borrow_boundaries() {
                         && run.sites[2].callee_name == "ignore"
                 })
                 .expect("release, non-call set and final call are source-independent");
-            let boundary = storage_of(&checked, permissions)
+            let boundary = storage_of(&checked, checked.data.permission.named("main").expect("main is judged"))
                 .iter()
                 .find(|pair| {
                     pair.first == run.sites[0].statement && pair.second == run.sites[1].statement
@@ -960,7 +960,7 @@ fn noncall_displaced_owners_join_borrows_before_release() {
                 permissions.runs.iter().any(|run| run.sites.len() == 3),
                 "all three statements remain source-independent: {name}"
             );
-            let boundary = storage_of(&checked, permissions)
+            let boundary = storage_of(&checked, checked.data.permission.named("main").expect("main is judged"))
                 .iter()
                 .find(|pair| pair.second_name == "a set statement")
                 .expect("the borrow/replacement pair has storage evidence");
@@ -1159,7 +1159,7 @@ fn main() -> status: std::process::ExitStatus pure {
             })
             .expect("page borrow/growth adjacency");
         // Forwarding the page reloads no owner slot.
-        let boundary = storage_of(&checked, permissions)
+        let boundary = storage_of(&checked, checked.data.permission.named("main").expect("main is judged"))
             .iter()
             .find(|boundary| {
                 boundary.first == pair.first.statement && boundary.second == pair.second.statement
@@ -2101,7 +2101,7 @@ fn main() -> status: std::process::ExitStatus pure {{
         );
         with_checked(source.as_bytes(), |checked| {
             let judged = checked.data.permission.named("cells").unwrap();
-            assert!(judged.loops[0].verdict.is_permitted(), "{judged:?}");
+            assert!(judged.loops[0].verdict.is_granted(), "{judged:?}");
             let program = lower_checked(checked, OverlapLowering::On).expect("the loop lowers");
             program
                 .functions()
