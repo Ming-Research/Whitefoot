@@ -887,18 +887,6 @@ def RowRegion.places (σ : StateSetting) (r : RowRegion) (idx : String → Optio
   guard (parts.all fun part => part.typed && part.backed)
   (parts.filter fun p => !p.support).mapM (physicalObservation h)
 
-/-- Whether an effect row writes nothing at, above or below the path `p` of the
-window `w`, of type `ty`, which its parameter names. `rows` is what it writes
-of the parameter. The places are those the row selects in `w`. An entry whose
-offsets are a call's arguments selects none here, and then nothing is spared. -/
-def rowsSpare (σ : StateSetting) (rows : List RowRegion) (ty : σ.Ty) (w : Owned) (p : Path) : Bool :=
-  rows.all fun r => (r.parts σ (fun _ => none) ty (some w) false).all fun part =>
-    part.typed && part.backed && (part.support || pathsApart part.path p)
-
-/-- The entries a function's effect row writes of one parameter. -/
-def StateSetting.writesOf (σ : StateSetting) (fn x : String) : List RowRegion :=
-  (σ.rowWrites fn).filterMap fun (y, r) => if y == x then some r else none
-
 /-- What a reference selects in the version `w` of its root. -/
 def RangeSource.selected (src : RangeSource) (base : Option Place) (parent : Option Held) (h : Held)
     (w : Owned) : Option Owned :=

@@ -67,7 +67,6 @@ import Fixtures.ObligationProblems
 import Fixtures.DerivedObligations
 import Fixtures.DerivedObligationsTesting
 import Fixtures.HeaderFactsTesting
-import Fixtures.WindowLaws
 import Fixtures.SourcedReads
 import Fixtures.ArrayLayout
 import Fixtures.SpawnJoins

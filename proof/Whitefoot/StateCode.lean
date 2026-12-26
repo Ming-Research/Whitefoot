@@ -1747,11 +1747,8 @@ from the words that give its layout, each step names a part of its own, a
 value of a type holds a value at each part its steps name and has each
 measure of its type, a type with elements has neither fields nor payload
 fields, a lookup reads only the words the setting says it may, the words of a
-layout lie beside the slots, a type a run is formed of has an element's slot at
-its offset, an element keeps its slot while the words its slot is found from
-hold what they did, a window's parts hold no element but their own, and a named
-const's bounds hold its folded value (L3); an operation table row changes in a
-window only what its record's effect row writes there (L5, L6);
+layout lie beside the slots, and a named const's bounds hold its folded value
+(L3);
 `sameTy` is
 equality (L3); and a named const's name is a name the program writes, which
 holds none of the characters a transfer puts in each name it makes, a space,
@@ -1900,53 +1897,6 @@ structure StateLaws (σ : StateSetting) : Prop where
   selects a slot [TYPE-12] (L3). -/
   slot_inside : ∀ (ty el : σ.Ty) (a : Owned) (z n : Int), σ.typed a ty = true → σ.element ty = some el →
     σ.measure ty "len" a = some n → 0 ≤ z → z < n → (σ.slot ty a z).isSome = true
-  /-- A type a run is formed of has its slots at the part `Layout.slots`, where
-  L4's selection steps find them. Only `Array`, `Slots` and `Paged` form ranges,
-  and the subscript cell of each is `offset`: the slot of an offset is that
-  offset, in every value and in the cell L4 reads [TYPE-12, WIN-1, REF-4] (L3). -/
-  run_slots : ∀ (tc : TypeCells σ.Ty) (ty : σ.Ty), σ.rangeCells = some tc →
-    (tc.rangeKind ty ≠ none ∨ 0 < tc.pageSize ty ∨ tc.segmented ty = true → σ.slotsPath ty = [Layout.slots]) ∧
-    (tc.rangeKind ty ≠ none →
-      (∀ (a : Owned) (z : Int) (i : Nat), σ.slot ty a z = some i → Int.ofNat i = z) ∧
-        ∀ h c j, (tc.subscript ty).slot h c j = j)
-  /-- The slot of an offset below the length is found from the offset and the
-  words `layoutSupport` lists: a ring's start and capacity, and nothing for
-  another type [TYPE-12, WIN-1]. So where two contents hold the same in those
-  words, the offsets that select a slot in both select one slot exactly where
-  they are equal, whatever the two lengths are (L3). -/
-  slots_aligned : ∀ (ty : σ.Ty) (a b : Owned) (i z : Int) (p q : Nat),
-    a.tag? = b.tag? → a.partCount = b.partCount →
-    (∀ d ∈ σ.layoutSupport ty a (.slot i), a.at? d = b.at? d) →
-    σ.slot ty a i = some p → σ.slot ty b z = some q → (p = q ↔ i = z)
-  /-- The words an offset's slot is found from do not include the length, whose
-  word only bounds the offsets, so a write of the length moves no element
-  [WIN-1] (L3). -/
-  support_beside_len : ∀ (ty : σ.Ty) (a : Owned) (z : Int) (i : Nat) (p : Path),
-    σ.slot ty a z = some i → σ.measurePath ty a "len" = some p →
-    ∀ d ∈ σ.layoutSupport ty a (.slot z), pathsApart p d = true
-  /-- The parts of a window a row names hold no element but their own: `next`
-  and `free` lie past the length, and `last` is the slot of the greatest offset
-  [WIN-2] (L3, L6). -/
-  window_parts : ∀ (ty : σ.Ty) (a : Owned) (part : String) (idx : String → Option Int) (ks : List Nat)
-      (z n : Int) (k : Nat),
-    σ.rowSlots ty a (.window part) idx = some ks → σ.measure ty "len" a = some n →
-    σ.slot ty a z = some k → k ∈ ks →
-    part ≠ "next" ∧ part ≠ "free" ∧ (part = "last" → z = n - 1)
-  /-- An operation table row leaves each window it is passed as it was, but at
-  the places its record's effect row writes there [OP-17, EFF-1]: each part a
-  step reaches in the window before and after holds what it held, and each
-  measure keeps its value where the row writes none of the words it is read
-  from. It speaks of what a step reaches, for the slots no offset selects are
-  no fact of a state (L5, L6). -/
-  row_keeps : ∀ (fn op x : String) (os : List (σ.Ty × Owned)) (ws : List Owned) (r a b : Owned) (k i : Nat)
-      (ty : σ.Ty),
-    σ.rowOp fn = some op → σ.rowStored op os = some (ws, r) → (σ.rowRefs fn)[k]? = some (x, i) →
-    os[i]? = some (ty, a) → ws[k]? = some b →
-    (∀ (s : ObservationStep) (p q : Path) (el el' : σ.Ty), s.part σ a ty = some (p, el) →
-      s.part σ b ty = some (q, el') → rowsSpare σ (σ.writesOf fn x) ty a p = true → a.at? p = b.at? q) ∧
-    ∀ m, layoutPaths σ ty a (.measure m) ≠ [] →
-      (∀ d ∈ layoutPaths σ ty a (.measure m), rowsSpare σ (σ.writesOf fn x) ty a d = true) →
-      σ.measure ty m a = σ.measure ty m b
   /-- A value of a type has each measure of the type, a value of the
   measure's type [MSR-1, TYPE-12] (L3). -/
   measure_present : ∀ (ty : σ.Ty) (m : String) (a : Owned), σ.typed a ty = true → σ.hasMeasure ty m = true →
