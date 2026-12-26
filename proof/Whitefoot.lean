@@ -1344,6 +1344,7 @@ import Whitefoot.DescribeProof.Runs
 import Whitefoot.DescribeProof.StartedCalls
 import Whitefoot.DescribeProof.ExitReads
 import Whitefoot.DescribeProof.Compose
+import Whitefoot.DescribeProof.Continued
 import Whitefoot.DescribeProof.ClauseReads.InPlace
 import Whitefoot.DescribeProof.ClauseReads.Shape
 import Whitefoot.DescribeProof.ClauseReads.Uses
@@ -1378,6 +1379,8 @@ import Whitefoot.DescribeProof.Forms.Plain
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Completed
+import Whitefoot.DescribeProof.SiteEdges
+import Whitefoot.DescribeProof.Forms.Opening
 import Whitefoot.DescribeProof.Forms.Evaluating
 import Whitefoot.DescribeProof.Forms.Names
 import Whitefoot.DescribeProof.Forms.NamesKept

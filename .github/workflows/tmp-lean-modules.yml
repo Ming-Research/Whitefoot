@@ -17,7 +17,8 @@ jobs:
         Whitefoot.DescribeProof.Forms.Writing Whitefoot.DescribeProof.Forms.Entering
         Whitefoot.DescribeProof.Forms.Scopes Whitefoot.DescribeProof.Forms.Following
         Whitefoot.DescribeProof.Forms.Shared Whitefoot.ConcurrencyProof.AtomicInside
-        Fixtures.ObjectEdges
+        Fixtures.ObjectEdges Whitefoot.DescribeProof.Continued
+        Whitefoot.DescribeProof.Forms.Opening
     steps:
       - uses: actions/checkout@v7
         with:
