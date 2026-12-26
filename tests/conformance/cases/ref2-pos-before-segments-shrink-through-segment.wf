@@ -1,3 +1,13 @@
+fn trim(window: &Slots<u64, 4>) -> result: unit writes(window.last), writes(window.len) contract {
+  requires window^.len >= 1_u64;
+  ensures window^.len >= 1_u64;
+} {
+  if 1_u64 < window^.len {
+    let old = take_back(window: window);
+  }
+  return unit;
+}
+
 fn pop_if(window: &Slots<u64, 4>) -> result: u64 writes(window.last), writes(window.len) {
   if 0_u64 < window^.len {
     let taken = take_back(window: window);
@@ -18,9 +28,8 @@ fn segments_slot_through_segment_after_a_user_pop_through_segment(outer: &Segmen
     return 0_u64;
   }
   let kept = &one^[0_u64][0_u64];
-  let seen = kept^;
-  let got = pop_if(window: &one^[0_u64]);
-  return seen;
+  trim(window: &one^[0_u64]);
+  return kept^;
 }
 
 fn segments_slot_through_segment_range_after_a_user_pop_through_segment(outer: &Segments<Slots<u64, 4>>) -> result: u64 writes(outer) {

@@ -1,3 +1,13 @@
+fn trim(window: &Slots<u64, 4>) -> result: unit writes(window.last), writes(window.len) contract {
+  requires window^.len >= 1_u64;
+  ensures window^.len >= 1_u64;
+} {
+  if 1_u64 < window^.len {
+    let old = take_back(window: window);
+  }
+  return unit;
+}
+
 fn pop_if(window: &Slots<u64, 4>) -> result: u64 writes(window.last), writes(window.len) {
   if 0_u64 < window^.len {
     let taken = take_back(window: window);
@@ -68,9 +78,8 @@ fn paged_slot_through_page_after_a_user_pop_through_page(outer: &Paged<Slots<u64
     return 0_u64;
   }
   let kept = &page^[0_u64][0_u64];
-  let seen = kept^;
-  let got = pop_if(window: &page^[0_u64]);
-  return seen;
+  trim(window: &page^[0_u64]);
+  return kept^;
 }
 
 fn main() -> status: std::process::ExitStatus pure {

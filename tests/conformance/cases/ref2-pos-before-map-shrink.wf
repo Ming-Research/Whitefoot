@@ -1,3 +1,13 @@
+fn trim(window: &Slots<u64, 4>) -> result: unit writes(window.last), writes(window.len) contract {
+  requires window^.len >= 1_u64;
+  ensures window^.len >= 1_u64;
+} {
+  if 1_u64 < window^.len {
+    let old = take_back(window: window);
+  }
+  return unit;
+}
+
 fn pop_if(window: &Slots<u64, 4>) -> result: u64 writes(window.last), writes(window.len) {
   if 0_u64 < window^.len {
     let taken = take_back(window: window);
@@ -99,9 +109,11 @@ fn map_slot_through_key_set_after_a_user_pop_through_key_set(m: &ConcurrentHashM
       let kept = &bucket^[0_u64];
       match entries^[0_u64] {
         Some(value: window) => {
-          let seen = kept^;
-          let got = pop_if(window: window);
-          return seen;
+          if window^.len <= 1_u64 {
+            return 0_u64;
+          }
+          trim(window: window);
+          return kept^;
         }
         None() => {
           return 0_u64;
