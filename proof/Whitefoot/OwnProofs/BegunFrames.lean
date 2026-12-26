@@ -143,7 +143,7 @@ theorem control_frames {env : Env} {ctl : Control P} {accs : List Access} {eff e
     · cases hc
     · cases hc
       intro y mem
-      rw [Machine.emit_strands] at mem
+      rw [setCounts_strands, Machine.emit_strands] at mem
       exact .inl mem
   all_goals simp [Control.realizable, Control.concurrent] at ok
 
