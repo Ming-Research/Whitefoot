@@ -198,6 +198,22 @@ theorem owned_under {s : Store} {r : Root} {path : Path} {v : Owned} {h : Held} 
     obtain ⟨u, _, eq⟩ := Option.map_eq_some_iff.1 got
     exact ⟨u, eq.symm⟩
 
+/-- The place of a whole root that is no formal is the root's. -/
+theorem whole_place {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v) {root : String}
+    {p : Place} (plain : st.formal? root = none) (known : (st.rootVer root).isSome = true)
+    (at_ : a.place root = some p) : placeUnder σ st v root [] = some p := by
+  obtain ⟨_, places, _⟩ := covers
+  have projection : st.projectionOf root = none := by
+    unfold State.projectionOf
+    rw [plain]
+    rfl
+  obtain ⟨ver, some_⟩ := Option.isSome_iff_exists.1 known
+  have here : v.place root = some p := by rw [places]; exact at_
+  rw [placeUnder_eq, here, some_]
+  dsimp only
+  rw [projection]
+  rfl
+
 /-- What a store holds at a proper part of a root that is no formal is an owned
 value, in the binding of a root of the state. -/
 theorem part_owned {st : State σ} {a : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v) {root : String}

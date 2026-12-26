@@ -46,28 +46,29 @@ theorem ended_written {held : Held} {p : Place} (spared : held.endedBy (.consume
 
 /-! ## The acts -/
 
-/-- Each reference the arrival `b` holds in the state `T`, and counts as valid,
-the arrival `a` holds in the state `st` and counts as valid, and it is ended by
-the consumption of no place that has a value at `a` and none at `b`. -/
+/-- Each reference the arrival `b` holds in the state `T` the arrival `a` holds
+in the state `st`. Where `b` counts it as valid `a` does, and it is ended by the
+consumption of no place that has a value at `a` and none at `b`. -/
 def Comes (st : State σ) (a : ArrivalAt σ) (T : State σ) (b : ArrivalAt σ) : Prop :=
   ∀ r ∈ T.roots, ∀ q, b.place r.1 = some q → ∀ held, b.store.get? q = some held → held.targets.isNone = false →
-    σ.refValid b.history q.root = true →
-      (∃ r' ∈ st.roots, r'.1 = r.1) ∧ a.place r.1 = some q ∧ a.store.get? q = some held ∧
-        σ.refValid a.history q.root = true ∧
-          ∀ x, (a.store.get? x).isSome = true → b.store.get? x = none → held.endedBy (.consume x) = false
+    (∃ r' ∈ st.roots, r'.1 = r.1) ∧ a.place r.1 = some q ∧ a.store.get? q = some held ∧
+      (σ.refValid b.history q.root = true → σ.refValid a.history q.root = true ∧
+        ∀ x, (a.store.get? x).isSome = true → b.store.get? x = none → held.endedBy (.consume x) = false)
 
 theorem comes_same {st T : State σ} {a : ArrivalAt σ} (roots : T.roots = st.roots) : Comes st a T a :=
-  fun r mem _ at_ _ got _ valid => ⟨⟨r, roots ▸ mem, rfl⟩, at_, got, valid, fun x had gone => by
+  fun r mem _ at_ _ got _ => ⟨⟨r, roots ▸ mem, rfl⟩, at_, got, fun valid => ⟨valid, fun x had gone => by
     rw [gone] at had
-    cases had⟩
+    cases had⟩⟩
 
 theorem Comes.trans {st T U : State σ} {a b c : ArrivalAt σ} (one : Comes st a T b) (two : Comes T b U c) :
     Comes st a U c := by
-  intro r mem q at_ held got refers valid
-  obtain ⟨⟨r1, mem1, eq1⟩, at1, got1, valid1, spared1⟩ := two r mem q at_ held got refers valid
-  obtain ⟨⟨r2, mem2, eq2⟩, at2, got2, valid2, spared2⟩ :=
-    one r1 mem1 q (by rw [eq1]; exact at1) held got1 refers valid1
-  refine ⟨⟨r2, mem2, eq2.trans eq1⟩, by rw [← eq1]; exact at2, got2, valid2, fun x had gone => ?_⟩
+  intro r mem q at_ held got refers
+  obtain ⟨⟨r1, mem1, eq1⟩, at1, got1, valid1⟩ := two r mem q at_ held got refers
+  obtain ⟨⟨r2, mem2, eq2⟩, at2, got2, valid2⟩ := one r1 mem1 q (by rw [eq1]; exact at1) held got1 refers
+  refine ⟨⟨r2, mem2, eq2.trans eq1⟩, by rw [← eq1]; exact at2, got2, fun valid => ?_⟩
+  obtain ⟨valid1, spared1⟩ := valid1 valid
+  obtain ⟨valid2, spared2⟩ := valid2 valid1
+  refine ⟨valid2, fun x had gone => ?_⟩
   cases mid : b.store.get? x with
   | none => exact spared2 x had mid
   | some _ => exact spared1 x (by rw [mid]; rfl) gone
@@ -188,7 +189,7 @@ theorem consumed_comes {st : State σ} {root : String} {place : SPath} {ver : St
   obtain ⟨p, h, _, _, gives, put, ⟨_, placed, _⟩, _, _, _, after⟩ := taken
   have gives : h = none := gives
   subst gives
-  intro r mem q at_ held got refers valid
+  intro r mem q at_ held got refers
   obtain ⟨⟨n, old⟩, mem', eq⟩ := write_roots mem
   have eq : n = r.1 := eq
   subst eq
@@ -218,9 +219,10 @@ theorem consumed_comes {st : State σ} {root : String} {place : SPath} {ver : St
   rcases here held got with none_ | here
   · rw [none_] at refers
     cases refers
+  refine ⟨⟨_, mem', rfl⟩, at_, got, fun valid => ?_⟩
   rw [here, Bool.and_eq_true, Bool.not_eq_true'] at valid
   have spared : held.endedBy (.consume p) = false := valid.2
-  refine ⟨⟨_, mem', rfl⟩, at_, got, valid.1, fun x had gone => ?_⟩
+  refine ⟨valid.1, fun x had gone => ?_⟩
   cases over : p.overlaps x with
   | false =>
     rw [← StateProof.get?_put_apart put over, gone] at had
@@ -246,11 +248,11 @@ theorem act_comes (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = tr
     | _ => exact absurd eaten (by simp [eats])
   | constant name k =>
     obtain ⟨rfl, _, p, w, _, _, placed, holds, _⟩ := taken
-    intro r mem q at_ held got refers valid
+    intro r mem q at_ held got refers
     rcases constRead_roots mem with old | new
-    · exact ⟨old, at_, got, valid, fun x had gone => by
+    · exact ⟨old, at_, got, fun valid => ⟨valid, fun x had gone => by
         rw [gone] at had
-        cases had⟩
+        cases had⟩⟩
     · rw [new, placed] at at_
       cases at_
       rw [holds] at got

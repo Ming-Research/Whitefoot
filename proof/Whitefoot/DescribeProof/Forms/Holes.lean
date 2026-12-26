@@ -18,8 +18,9 @@ trace and still valid at the arrival. `Stood` asks for equal stores and equal
 validity, so it holds only before the first such part and after the last owner
 has ended.
 
-`Holed` compares the two stores apart from the places taken, and `Ahead` is
-`Stood` with such places: the row stands at a store of its own. A walk of
+`Holed` compares the two stores apart from the places taken, `Lagging` is what
+the arrival has of the row's store and records there, and `Ahead` is `Stood` with
+such places: the row stands at a store of its own. A walk of
 operands gives the same value from both stores (`beside`) where it makes no
 access that overlaps a place taken. That no later operand of an accepted program
 does is `OperandsApart`, a premise here, which #2033 proves.
@@ -467,31 +468,65 @@ variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {s : StrandId
   {strand : Strand SourcePt} {taken : List Place} {acc : List RowEvent} {s0 : Store}
 
 variable (R src m s f st0) in
-/-- The strand's row came to stand before `row`, at the store `s0` and after the
-records `acc`, while the acts `done` left the arrival `a`: the row has taken the
-places `taken`, and the acts still have an owned value at each.
+/-- The acts `done` left the arrival `a`, and the records `acc` the store `s0`,
+which has nothing at the places `taken`, where the arrival still has an owned
+value.
 
 - `holed`: the stores differ at those places alone.
-- `eaten`: a consumption of the row took each.
-- `owned`: the acts' store has an owned value there.
+- `owned`: the arrival's store has an owned value there.
 - `rooted`: a root of the state stands in the binding of each.
+- `placed`: a root that holds a reference stands in the binding of its name.
 - `valid`: a reference valid in the trace is valid at the arrival.
-- `logged`: the trace's last record of each reference the row's store holds is
+- `logged`: the trace's last record of each reference the store `s0` holds is
   of it.
 - `exact`: a reference the arrival holds and counts as valid is valid in the
   trace, or the consumption of a place taken ended it. -/
-structure Ahead (strand : Strand SourcePt) (row : Row SourcePt) (acc : List RowEvent)
-    (done : List (Act (R.setting src))) (a : ArrivalAt (R.setting src)) (taken : List Place) (s0 : Store) : Prop where
-  path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row s0 acc
+structure Lagging (acc : List RowEvent) (done : List (Act (R.setting src))) (a : ArrivalAt (R.setting src))
+    (taken : List Place) (s0 : Store) : Prop where
   holed : Holed taken s0 a.store
-  eaten : ∀ q ∈ taken, ∃ x v, RowEvent.access x v ∈ acc ∧ x.kind = .consume ∧ x.place = q
   owned : ∀ q ∈ taken, ∃ v, a.store.get? q = some (.owned v)
   rooted : ∀ q ∈ taken, ∃ r ∈ (st0.applyAll done).roots, ∃ p, a.place r.1 = some p ∧ p.root = q.root
+  placed : ∀ r ∈ (st0.applyAll done).roots, ∀ q, a.place r.1 = some q → ∀ held, a.store.get? q = some held →
+    held.targets.isNone = false → q.root = .binding f.readAct r.1
   valid : ValidWith m s f.readAct acc (st0.applyAll done) a
   logged : ExitHistory.Logged s0 (rowTrace m s acc)
   exact : ∀ r ∈ (st0.applyAll done).roots, ∀ q, a.place r.1 = some q → ∀ held, a.store.get? q = some held →
     held.targets.isNone = false → (R.setting src).refValid a.history q.root = true →
       Kernel.refValid (rowTrace m s acc) q.root = true ∨ ∃ x ∈ taken, held.endedBy (.consume x) = true
+
+/-- A root that holds a reference has no place taken under it, so the row's
+store has the reference too. -/
+theorem Lagging.reference (h : Lagging R src m s f st0 acc done a taken s0) {q : Place} {held : Held}
+    (got : a.store.get? q = some held) (refers : held.targets.isNone = false) : s0.root? q.root = some held := by
+  have root := root_of_reference got refers
+  rw [h.holed.root ?_]
+  · exact root
+  · intro x mem same
+    obtain ⟨v, there⟩ := h.owned x mem
+    obtain ⟨w, whole, _⟩ := rel_get?_owned (r := x.root) (path := x.path) there
+    rw [same, root] at whole
+    cases whole
+    cases refers
+
+/-- The trace's last record of a reference the arrival holds. -/
+theorem Lagging.last (h : Lagging R src m s f st0 acc done a taken s0) {q : Place} {held : Held}
+    (got : a.store.get? q = some held) (refers : held.targets.isNone = false) :
+    ∃ i, lastBind (rowTrace m s acc) q.root = some (i, held.targets.getD [], held.support) := by
+  cases targets : held.targets with
+  | none => simp [targets] at refers
+  | some ts =>
+    obtain ⟨i, _, last, _⟩ := h.logged _ _ _ (h.reference got refers) targets
+    exact ⟨i, last⟩
+
+variable (R src m s f st0) in
+/-- The strand's row came to stand before `row`, at the store `s0` and after the
+records `acc`, while its acts lag behind it (`Lagging`): a consumption of the
+row took each of the places `taken` (`eaten`). -/
+structure Ahead (strand : Strand SourcePt) (row : Row SourcePt) (acc : List RowEvent)
+    (done : List (Act (R.setting src))) (a : ArrivalAt (R.setting src)) (taken : List Place) (s0 : Store) : Prop
+    extends Lagging R src m s f st0 acc done a taken s0 where
+  path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row s0 acc
+  eaten : ∀ q ∈ taken, ∃ x v, RowEvent.access x v ∈ acc ∧ x.kind = .consume ∧ x.place = q
 
 /-- A row that stands where its acts do has taken nothing. -/
 theorem Stood.ahead {row : Row SourcePt} (stood : Stood R src m s f st0 strand row acc done a)
@@ -504,6 +539,7 @@ theorem Stood.ahead {row : Row SourcePt} (stood : Stood R src m s f st0 strand r
   eaten := fun _ mem => nomatch mem
   owned := fun _ mem => nomatch mem
   rooted := fun _ mem => nomatch mem
+  placed := placed
   valid := stood.valid.validWith
   logged := logged
   exact := by
@@ -520,21 +556,6 @@ theorem clear {row : Row SourcePt} (h : Ahead R src m s f st0 strand row acc don
   intro row' s' more c added next u to move reads q mem
   obtain ⟨x, v, inside, kind, rfl⟩ := h.eaten q mem
   exact apart _ _ _ _ _ _ _ (prefix_after h.path to) move reads x v (List.mem_append_left _ inside) kind
-
-/-- A root that holds a reference has no place taken under it, so the row's
-store has the reference too. -/
-theorem reference {row : Row SourcePt} (h : Ahead R src m s f st0 strand row acc done a taken s0) {q : Place}
-    {held : Held} (got : a.store.get? q = some held) (refers : held.targets.isNone = false) :
-    s0.root? q.root = some held := by
-  have root := root_of_reference got refers
-  rw [h.holed.root ?_]
-  · exact root
-  · intro x mem same
-    obtain ⟨v, there⟩ := h.owned x mem
-    obtain ⟨w, whole, _⟩ := rel_get?_owned (r := x.root) (path := x.path) there
-    rw [same, root] at whole
-    cases whole
-    cases refers
 
 /-- The row consumes a place its acts read. -/
 theorem take {p : Place} {k : Held → Row SourcePt} {s1 : Store} {v : Owned}
@@ -557,21 +578,25 @@ theorem take {p : Place} {k : Held → Row SourcePt} {s1 : Store} {v : Owned}
   have quiet : ∀ o, OtherSteps.Unbinding
       (⟨s, .access { kind := .consume, place := p.redirectBy strand.reach.redirect }, o, false⟩ : Event) :=
     fun _ _ _ _ no => nomatch no
-  refine ⟨.step h.path move, h.holed.take hp, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro q mem
+  refine ⟨⟨h.holed.take hp, ?owned, ?rooted, h.placed, ?valid, ?logged, ?exactly⟩, .step h.path move, ?eaten⟩
+  case eaten =>
+    intro q mem
     rcases List.mem_cons.1 mem with rfl | mem
     · exact ⟨_, _, List.mem_append_right _ List.mem_cons_self, rfl, rfl⟩
     · obtain ⟨x, w, inside, kind, eq⟩ := h.eaten q mem
       exact ⟨x, w, List.mem_append_left _ inside, kind, eq⟩
-  · intro q mem
+  case owned =>
+    intro q mem
     rcases List.mem_cons.1 mem with rfl | mem
     · exact ⟨v, (h.holed.same _ away).symm.trans hg⟩
     · exact h.owned q mem
-  · intro q mem
+  case rooted =>
+    intro q mem
     rcases List.mem_cons.1 mem with rfl | mem
     · exact named
     · exact h.rooted q mem
-  · refine List.all_eq_true.2 fun r mem => ?_
+  case valid =>
+    refine List.all_eq_true.2 fun r mem => ?_
     have old := List.all_eq_true.1 h.valid r mem
     show (!Kernel.refValid (rowTrace m s (acc ++ [_])) (.binding f.readAct r.1) ||
       (R.setting src).refValid a.history (.binding f.readAct r.1)) = true
@@ -585,26 +610,20 @@ theorem take {p : Place} {k : Held → Row SourcePt} {s1 : Store} {v : Owned}
         (R.setting src).refValid a.history (.binding f.readAct r.1)) = true := old
       rw [before] at old
       exact old
-  · rw [rowTrace_push recording]
+  case logged =>
+    rw [rowTrace_push recording]
     exact (h.logged.plain hp fun _ no => nomatch no).push _ (quiet _)
-  · intro r mem q at_ held got refers valid
+  case exactly =>
+    intro r mem q at_ held got refers valid
     rcases h.exact r mem q at_ held got refers valid with old | ⟨x, inside, ended⟩
     · cases ends : held.endedBy (.consume (p.redirectBy strand.reach.redirect)) with
       | true => exact .inr ⟨_, List.mem_cons_self, ends⟩
       | false =>
         refine .inl ?_
-        have last : Kernel.refValid (rowTrace m s acc) q.root = true →
-            ∃ i, lastBind (rowTrace m s acc) q.root = some (i, held.targets.getD [], held.support) := by
-          intro _
-          cases targets : held.targets with
-          | none => simp [targets] at refers
-          | some ts =>
-            obtain ⟨i, _, last, _⟩ := h.logged _ _ _ (h.reference got refers) targets
-            exact ⟨i, last⟩
         rw [rowTrace_push recording]
         show Kernel.refValid ((rowTrace m s acc).push
           ⟨s, .access { kind := .consume, place := p.redirectBy strand.reach.redirect }, m.originOf s, false⟩) q.root = true
-        rw [valid_after_change last (ev := .consume (p.redirectBy strand.reach.redirect))
+        rw [valid_after_change (fun _ => h.last got refers) (ev := .consume (p.redirectBy strand.reach.redirect))
           (by simp [invEvOf]) (quiet _) rfl, old, ends]
         rfl
     · exact .inr ⟨x, List.mem_cons_of_mem _ inside, ended⟩
