@@ -59,7 +59,6 @@ theorem readsTarget_in {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellF
   unfold State.readsTarget State.singleTarget State.hasAlternatives
   rw [targets_in wS wT sub hx]
 
-set_option linter.unusedSimpArgs false in
 /-- What `targetAt` reads of a state and a valuation. -/
 theorem targetAt_same {A B : State σ} {u w : SValuation} {s : Store} {t : RefTarget} {h : Held} {ty b : σ.Ty}
     {k k' : String} (place : w.place t.root = u.place t.root) (hk : A.rootVer t.root = some k)
