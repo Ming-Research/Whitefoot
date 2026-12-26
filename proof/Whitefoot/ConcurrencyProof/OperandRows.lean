@@ -10,7 +10,8 @@ the other (`execRow_graft`). The rewriting of a member's names passes through
 (`row_graft`).
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
-over part L2's rows, for part L12.
+over part L2's rows for #2186, which proves of a derived site what
+`CellsAccumulate` and `MemberSite.Contributions` ask.
 -/
 
 namespace Kernel

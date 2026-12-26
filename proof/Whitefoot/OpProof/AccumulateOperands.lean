@@ -10,7 +10,8 @@ type, so where it has a value and one operand is of the type, the other is too
 needs of the row: it is lawful at the type, its value at two operands of the type
 is the family's combination, and it has no value at an operand of another type
 (`accumulating_apply`). A value of such a type is an integer or a `Bool`, and owns
-no allocation (`accumulated_plain`).
+no allocation (`accumulated_plain`). #2186 uses these to prove what the members
+of a derived site leave in the cells they accumulate.
 -/
 
 namespace Kernel

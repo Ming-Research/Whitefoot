@@ -15,7 +15,11 @@ a function the statement calls reads and writes.
 
 The control is a sum that its iterations also read, which the judgment refuses.
 Its site is written by hand and the sum taken for a cell, and the steps that
-touch it otherwise are those of the statement that reads it. -/
+touch it otherwise are those of the statement that reads it.
+
+Just after the launch of a sum's members, each place their views tell as the sum
+stands for the cell the launch lists, and no other for one that overlaps it
+(`misplaced`), and the cell holds a value, as the join asks of it. -/
 
 namespace StatementCover
 
@@ -210,6 +214,50 @@ def problems (what : String) (source : Source) (later : Later) : List String :=
 #eval show IO Unit from do
   let found := shown.flatMap fun (what, source, later) => problems what source later
   unless found.isEmpty do throw <| IO.userError ("\n".intercalate found)
+
+/-! ## What the places stand for after a launch -/
+
+/-- The first machine on an execution with its sites taken that has members. -/
+def launched (c : SiteCode) : Nat → Machine SourcePt → Option (Machine SourcePt)
+  | 0, _ => none
+  | n + 1, m =>
+    if m.members.isEmpty then (nextMachines c MemberProbe.taking.unordered m)[0]?.bind (launched c n) else some m
+
+/-- The cells the site a machine has launched lists. -/
+def listedCells (m : Machine SourcePt) : List Cell :=
+  m.strands.flatMap fun st =>
+    match st.mode with
+    | .joining _ cells _ => cells
+    | _ => []
+
+/-- What the views of a machine's members get wrong of the cells `places`: an
+access told of cell `i` that stands for another place, and one of storage
+outside the member told of no cell that stands for a place overlapping one. An
+offset not evaluated yet stands for every element. -/
+def misplaced (c : SiteCode) (m : Machine SourcePt) (places : List Place) : List String :=
+  m.members.flatMap fun (y, _) =>
+    match c.ctxOf? m y with
+    | none => [s!"member {y} has no reading"]
+    | some x => (x.view.accesses.filter fun a => !a.own).filterMap fun a =>
+      let at_ := a.place.bind (stands m y y none)
+      let right := match a.use.cell?, at_ with
+        | some i, some p => places[i]? == some p
+        | none, some p => places.all fun q => !p.overlaps q
+        | _, none => false
+      if right then none else some s!"member {y}: {reprStr a.place}"
+
+#eval show IO Unit from do
+  let c := siteCodeOf (codeOf (summing [array "a" 4] [add, "    set a[i] = i;"]))
+  let some m := launched c fuel (Machine.start c) | throw <| IO.userError "no launch"
+  let places := (listedCells m).map (·.cell)
+  let sum := Place.binding ([], 0) (binderName "s" [1])
+  unless places == [sum] && m.members.length == 4 do throw <| IO.userError s!"the launch: {reprStr places}"
+  unless m.store.get? sum == some (u64V 10) do throw <| IO.userError "the cell holds no value"
+  unless (misplaced c m places).isEmpty do
+    throw <| IO.userError s!"places that stand for others: {misplaced c m places}"
+  -- With the array in the place of the sum, both kinds of access are wrong in every member.
+  let other := misplaced c m [Place.binding ([], 0) (binderName "a" [0])]
+  unless other.length == 12 do throw <| IO.userError s!"the array taken for the cell: {other}"
 
 /-! ## The control -/
 

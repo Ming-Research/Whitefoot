@@ -112,7 +112,9 @@ statement's point [SHARE-2, SHARE-3]. -/
 def GuardsAreDefined (c : C) (env : Env) : Prop := NoneStuckFor c env guardStops
 
 /-- Each join of an overlap site finds a value in each cell it reduces and in
-each copy it combines [WAIT-2]. -/
+each copy it combines [WAIT-2]. It is owed: that a member's copy holds a value
+by #2186, from the statements that write one, and that a reduced cell holds one
+by #2118. -/
 def ReductionsAreDefined (c : C) (env : Env) : Prop := NoneStuckFor c env reduceStops
 
 end Stops

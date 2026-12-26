@@ -12,7 +12,8 @@ values as the family does (`combines_table`), and the family is lawful there
 nothing where its walk is empty (`plain_value`).
 
 Nothing here formalizes a sentence of the specification: it is proof machinery
-over part L5's laws, for part L12.
+over part L5's laws for #2186, which proves of a derived site what
+`CellsAccumulate` and `MemberSite.Contributions` ask.
 -/
 
 namespace Kernel

@@ -14,8 +14,9 @@ one that begins, since `V`'s activations were there before, nor of one that
 ends, since the step leaves them there (`live`); and the bindings of `V` in the
 strand's own first activation are its copies, which a return does not check.
 
-Nothing here formalizes a sentence of the specification: it is proof
-machinery over part L1's machine, for part L12.
+Nothing here formalizes a sentence of the specification: it is proof machinery
+over part L1's machine for #2186, which proves of a derived site what
+`CellsAccumulate` and `MemberSite.Contributions` ask.
 -/
 
 namespace Kernel

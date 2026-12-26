@@ -10,8 +10,8 @@ The premises of part L12 and of `InputsDetermineContexts` that concern the
 whole code quantify over stores a walk from the entry need never see. We prove
 them on the rows.
 Every argument a starting row passes is a value [WAIT-3]. The only rows
-that give overlap sites are the rows of `siteRow`, which list no cells.
-This also settles the premise about the cells at each machine of a run.
+that give overlap sites are the rows of `siteRow`, which list the cells the
+site's members accumulate (`SourceSite.cells`).
 An atomic statement's guard names no one-word cell [SHARE-2].
 
 An ordinary call or an overlap member can still take a reference. Only the

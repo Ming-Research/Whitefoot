@@ -404,7 +404,8 @@ structure StatePremises : Prop where
   a copy (`siteCode_copiesUnnamed`).
 
 - `reduces`: a site's join finds a value in each cell it reduces and in each
-  member's copy of it. It speaks of what the rows left there (#1879).
+  member's copy of it. It speaks of what the rows left there: that a copy holds
+  a value is #2186's, and that a reduced cell holds one is #2118's.
 
 No other premise is of a reason of chapter 12's. In an accepted source contexts are
 joined, joins have results and no statement starts a host function
