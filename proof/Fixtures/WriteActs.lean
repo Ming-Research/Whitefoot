@@ -1,6 +1,8 @@
 import Fixtures.Lowering
 import Fixtures.SelectedReferences
 import Whitefoot.DescribeStatements
+import Whitefoot.FirstCaseBodies
+import Whitefoot.FirstCaseState
 import Whitefoot.SecondCaseBodies
 
 /-!
@@ -8,9 +10,9 @@ import Whitefoot.SecondCaseBodies
 
 `WriteActsListed` relates the acts of the symbolic code, read from source text,
 to an event of chapter 7's body and a path of chapter 9's. The events and paths
-here are written by hand from the source. The premise holds of the second whole
-program, whose `fill` writes through a reference parameter, of a function that
-does so and ends a binding of its own as it returns, and of a write through a run
+here are written by hand from the source. The premise holds of the two whole
+programs, the first of which writes through the binding of an atomic statement and
+the second through a reference parameter in `fill`, of a function that writes so and ends a binding of its own as it returns, and of a write through a run
 no binding holds. It fails
 where the views name another parameter or another field, though the place written
 has the same type, and there the function's row does not declare the write
@@ -22,28 +24,43 @@ namespace WriteActs
 open Kernel OwnFixture StatementInstances ArrivalMoments SelectedReferences
 open DeclaredPlaces (program pairDecl releasing)
 
-/-! ## The second whole program -/
+/-! ## The two whole programs -/
+
+/-- The nodes with an edge whose acts write through a reference, and those with
+an edge that is not listed, of these nodes with the edges that leave the point of
+each. -/
+def summary {σ : StateSetting} (prog : OwnProgram String) (written : Nat → Nat → List CodePath)
+    (edges : List ((Nat × Nat) × Option (State σ) × List (Act σ))) : List (Nat × Nat) × List (Nat × Nat) :=
+  let judged := edges.filterMap fun ((fn, j), st, acts) => st.map fun st =>
+    ((fn, j), acts.any (fun | .through .. => true | _ => false),
+      ((prog[fn]?).bind (·.nodes[j]?)).any fun node => writesListed node.evs (written fn j) st acts)
+  (((judged.filter (·.2.1)).map (·.1)).eraseDups, ((judged.filter (!·.2.2)).map (·.1)).eraseDups)
+
+private def firstEdges : List ((Nat × Nat) × Option (State firstCaseStateSetting) × List (Act firstCaseStateSetting)) :=
+  let transfers := firstCaseSym.transfers firstCaseDerives
+  firstCaseNodes.flatMap fun (pt, node) => (transfers.filter (·.1 == SPt.of pt)).map fun t => (node, t.2)
+
+-- The object's state is no reference parameter's referent, so no path is asked.
+#guard summary firstCaseBodies (fun _ _ => []) firstEdges == ([(0, 6), (1, 1)], [])
+#guard summary (firstCaseBodies.map fun b => { b with nodes := b.nodes.map fun n => { n with evs := [] } })
+  (fun _ _ => []) firstEdges == ([(0, 6), (1, 1)], [(0, 6), (1, 1)])
+
+private def secondEdges :
+    List ((Nat × Nat) × Option (State secondCaseStateSetting) × List (Act secondCaseStateSetting)) :=
+  let transfers := secondCaseSym.transfers secondCaseDerives
+  secondCaseProg.zipIdx.flatMap fun (b, fn) => (List.range b.nodes.length).flatMap fun j =>
+    (transfers.filter fun t => some t.1 == secondCasePointOf (fn, j)).map fun t => ((fn, j), t.2)
 
 /-- The path `fill` writes at its statement `set values^[i] = v`. -/
 def filled : Nat → Nat → List CodePath
   | 1, 3 => [⟨.refParam "values", [.index "i"]⟩]
   | _, _ => []
 
-/-- The nodes with an edge whose acts write through a reference, and those with
-an edge that is not listed. -/
-def summary (prog : OwnProgram String) (written : Nat → Nat → List CodePath) :
-    List (Nat × Nat) × List (Nat × Nat) :=
-  let edges := prog.zipIdx.flatMap fun (b, fn) => b.nodes.zipIdx.flatMap fun (node, j) =>
-    ((secondCaseSym.transfers secondCaseDerives).filter fun t => some t.1 == secondCasePointOf (fn, j)).filterMap
-      fun (_, st, acts) => st.map fun st =>
-        ((fn, j), acts.any (fun | .through .. => true | _ => false), writesListed node.evs (written fn j) st acts)
-  (((edges.filter (·.2.1)).map (·.1)).eraseDups, ((edges.filter (!·.2.2)).map (·.1)).eraseDups)
-
-#guard summary secondCaseProg filled == ([(1, 3)], [])
+#guard summary secondCaseProg filled secondEdges == ([(1, 3)], [])
 -- Without the path, and without the event, the write is not listed.
-#guard summary secondCaseProg (fun _ _ => []) == ([(1, 3)], [(1, 3)])
-#guard summary (secondCaseProg.map fun b => { b with nodes := b.nodes.map fun n => { n with evs := [] } }) filled ==
-  ([(1, 3)], [(1, 3)])
+#guard summary secondCaseProg (fun _ _ => []) secondEdges == ([(1, 3)], [(1, 3)])
+#guard summary (secondCaseProg.map fun b => { b with nodes := b.nodes.map fun n => { n with evs := [] } }) filled
+  secondEdges == ([(1, 3)], [(1, 3)])
 
 /-! ## Small programs -/
 
