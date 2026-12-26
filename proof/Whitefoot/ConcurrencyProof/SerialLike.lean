@@ -550,11 +550,11 @@ theorem life {y' : StrandId} {x : ObjId} {r : Option Place}
         · split
           · exact .error _ _
           · rename_i state _
-            cases put : (n₁.store.setRoot (ob.kind.root x) none).put p (some state) with
+            cases put : (n₁.store.setRoot (ob.kind.root x) none).put p (some state.received) with
             | none => exact .error _ _
             | some t =>
               obtain ⟨s, below, like⟩ := (he.setRoot (ob.kind.root x) none).put at_ put
-              have below' : (m₁.store.setRoot (ob.kind.root x) none).put p (some state) = some s := below
+              have below' : (m₁.store.setRoot (ob.kind.root x) none).put p (some state.received) = some s := below
               simp only [below']
               exact .ok (like.quietBoth y y' (quiet_two rfl rfl) (quiet_two rfl rfl)) _
 

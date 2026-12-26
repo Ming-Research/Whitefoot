@@ -1716,7 +1716,7 @@ private theorem Refs.life {m u : Machine P} {pend : List Pending} {o : ObjId} {r
             · rename_i hp
               cases he
               rw [Machine.emit_store]
-              refine Plain.put_plain ?_ hp (fun _ e => by cases e; exact h.object hv)
+              refine Plain.put_plain ?_ hp (fun _ e => by cases e; exact (Held.received_targets _).trans (h.object hv))
               exact .put_plain .refl (Store.put_root _ _ none) (fun _ e => by cases e)
 
 private theorem Filled.joined {sid : StrandId} {r : StrandReach} (ids : List StrandId) :

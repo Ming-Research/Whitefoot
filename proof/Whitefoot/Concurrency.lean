@@ -273,6 +273,11 @@ def Held.handleList : Held → List ObjId
   | .owned v => v.handles
   | _ => []
 
+theorem Held.received_handleList (h : Held) : h.received.handleList = h.handleList := by
+  cases h with
+  | owned v => simp [Held.received, Held.handleList, Owned.handles, Parts.handles]
+  | ref | range => rfl
+
 /-- Follow handles back to the objects containing them. Each nonempty
 round adds at least one new object root, even when states form a cycle. -/
 def Store.handleContainers (s : Store) (o : ObjId) : List ObjId :=

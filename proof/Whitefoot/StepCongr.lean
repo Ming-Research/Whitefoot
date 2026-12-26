@@ -462,7 +462,7 @@ theorem Congr.life (h : R a b) (o : ObjId) (r : Option Place) :
           · exact .error _
           · rename_i state _
             rcases (c.stores.put (c.stores.setRoot (c.store he) (ob.kind.root o) none) d
-              (some state)).out with ⟨e, e'⟩ | ⟨_, _, hT, e, e'⟩ <;> simp only [e, e']
+              (some state.received)).out with ⟨e, e'⟩ | ⟨_, _, hT, e, e'⟩ <;> simp only [e, e']
             · exact .error _
             · exact .ok (c.emit (c.withStore he hT) _) _
 
