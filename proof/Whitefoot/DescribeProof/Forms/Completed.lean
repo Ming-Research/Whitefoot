@@ -148,7 +148,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m m1 : Machine SourcePt
   {evs : List RowEvent} {root : String} {n : SourcePt}
 
 /-- The end of a row that completes the statement on the object the strand holds,
-whose state the root `root` stands for. -/
+whose state the root `root` stands for. The store stays as it was. -/
 theorem completed_taken {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
     (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
     (reads : ReadsTrace (R.setting src) (R.history src)) (ready : Ready m s f) (at_ : m.strand? s = some strand)
@@ -159,7 +159,8 @@ theorem completed_taken {w : Witness R} {permits : HostPermits} (h : DescribePre
     (mine : f.readAct.1 = s) {o : ObjId} (holds : strand.holding = [o]) (place : a.place root = some ⟨.state o, []⟩)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok a.store evs (.atomicEnd n))
     (step : stepBy (R.code src) env m s = some m1) :
-    ∃ a1 out, ObjectTaken R src m prior s f st0 inputs m1 n (done ++ [.leave root]) a1 out := by
+    ∃ a1 out, ObjectTaken R src m prior s f st0 inputs m1 n (done ++ [.leave root]) a1 out ∧ a1.store = a.store ∧
+      m1.store = a.store := by
   have hfrom := step_from h free reach at_ step
   obtain ⟨run, callers, frames⟩ := ready_running reach ready at_
   obtain ⟨store, trace, st1, found, mode, owes, going⟩ := complete_leaves hfrom run frames holds row
@@ -176,7 +177,7 @@ theorem completed_taken {w : Witness R} {permits : HostPermits} (h : DescribePre
     cases gone
   exact ⟨_, _, object_taken (Z := fun _ => True) reads (along.step taken) places rfl (by rw [store]; exact .refl _)
     (fun _ => trivial) (fun _ _ _ _ => trivial) (fun _ _ _ _ _ => ⟨fun _ _ => trivial, fun _ _ => trivial⟩)
-    ⟨st1, callers, found, mode, owes, going⟩⟩
+    ⟨st1, callers, found, mode, owes, going⟩, rfl, store⟩
 
 end Arrival
 

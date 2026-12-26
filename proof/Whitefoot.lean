@@ -1399,9 +1399,9 @@ import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Forms.Waiting
 import Whitefoot.DescribeProof.Forms.Owned
 import Whitefoot.DescribeProof.Forms.Placed
-import Whitefoot.DescribeProof.Forms.RootNames
 import Whitefoot.DescribeProof.Forms.Made
 import Whitefoot.DescribeProof.Forms.ObjectEnd
+import Whitefoot.DescribeProof.Forms.ObjectEdge
 import Whitefoot.DescribeProof.Forms.Shared
 import Whitefoot.DescribeProof.Forms.Entering
 import Whitefoot.DescribeProof.Forms.EdgeEnd
