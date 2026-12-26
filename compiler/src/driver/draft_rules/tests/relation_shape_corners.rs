@@ -617,6 +617,18 @@ fn a_route_s_name_is_not_another_result_s() {
             "{SPAN}fn cut(n: u64) -> (kept: Span, spare: u64) pure contract {{\n  requires n <= 9_u64;\n  ensures when {route}: {relation};\n}} {{\n  return Span::Range(low: 1_u64, high: n, mark: 0_u64), 5_u64;\n}}\n"
         )
     };
+    let signature = |name: &str| {
+        format!(
+            "fn cut(n: u64) -> (kept: Span, spare: u64) pure contract {{\n    ensures when kept is Range(low: {name}): {name} == 1_u64;\n  }}"
+        )
+    };
+    let member = |name: &str| format!("{SPAN}interface Cut {{\n  {};\n}}\n", signature(name));
+    let formal = |name: &str| {
+        let formal = signature(name).replace("\n  ", "\n");
+        format!(
+            "{SPAN}fn drive<{formal}>(n: u64) -> r: u64 pure {{\n  let (kept, spare) = cut(n: n);\n  return spare;\n}}\n"
+        )
+    };
     hold(vec![
         (
             "the control",
@@ -638,6 +650,10 @@ fn a_route_s_name_is_not_another_result_s() {
             made("Range(low: spare)", "spare == 1_u64"),
             NotAccepted(NAMES),
         ),
+        ("a member, the control", member("x"), Accept),
+        ("a member", member("spare"), NotAccepted(NAMES)),
+        ("a formal, the control", formal("x"), Accept),
+        ("a formal", formal("spare"), NotAccepted(NAMES)),
     ]);
 }
 
