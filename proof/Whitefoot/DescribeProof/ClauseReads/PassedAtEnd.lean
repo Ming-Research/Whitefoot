@@ -141,9 +141,9 @@ theorem read_passed (h : DescribePremises w permits src env start received)
   have rooted : rootTy u.root = some ty := by
     have mem := param
     rw [ctx, params'] at mem
-    obtain ⟨⟨x, t, r⟩, mem, eq⟩ := List.mem_map.1 mem
+    obtain ⟨⟨x, t, r⟩, listed, eq⟩ := List.mem_map.1 mem
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-    exact equations.parameter entered mem
+    exact equations.parameter entered listed
   have agree := agreed decl declared (entry_formed h.reads code hf entered)
   have inSig : (u.root, ty, ((R.setting src).referent ty).isSome) ∈ (decl.callSig f.name).params := by
     rw [ctx] at param
