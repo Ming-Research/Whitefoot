@@ -319,7 +319,7 @@ theorem typeUnder_walk {tc : TypeCells Ty} {T want : Ty} {q : Place}
       simpa [RowKept.walk] using h
     · split at h
       · rename_i v get
-        rw [RowKept.walk_owned (a := ⟨q.root, []⟩) (same _ get)]
+        rw [RowKept.walk_owned (q := ⟨q.root, []⟩) (same _ get)]
         exact h
       · cases h
 
