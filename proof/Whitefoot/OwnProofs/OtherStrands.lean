@@ -1186,6 +1186,7 @@ theorem other_events_apart (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
       exact OwedRetire.own_unread own ne
 
 end
+
 end OtherStrands
 
 open StrandLocal in

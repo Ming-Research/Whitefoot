@@ -451,7 +451,7 @@ theorem atomic_agrees (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {o :
       rw [grows]
       simp
   · suffices both : (commit n e).ended = none →
-        R.StackAgrees (commit n e) [] X.frames ∧ R.LeftWith (commit n e) g from
+        R.StackAgrees (commit n e) [] [] X.frames ∧ R.LeftWith (commit n e) g from
       ⟨allAgree_replaced hfrom strands (xid.trans sid) still fun ended => (both ended).1,
         fun ended => ⟨X, _, _, own, stack, rfl, .inl ⟨runs, (both ended).2⟩⟩⟩
     intro ended
