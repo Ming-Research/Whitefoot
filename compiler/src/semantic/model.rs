@@ -12,7 +12,7 @@ pub(crate) use atomic::{
 pub(crate) use mentions::{FunctionMentions, expression_children};
 pub(crate) use separation::{
     CheckedCallAccess, CheckedCallOffset, CheckedCallSeparation, CheckedCallStep,
-    CheckedHeldProtectionUse, CheckedPreservation, CheckedReferenceEvent,
+    CheckedHeldProtectionUse, CheckedPreservation, CheckedReferenceEvent, CheckedReferenceHolder,
     CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
     CheckedSeparationOccasion, EventNames, NamedBinding,
 };
