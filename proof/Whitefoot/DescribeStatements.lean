@@ -26,7 +26,7 @@ what an overlap site adds and `S5-PREMISES/2000.md` for the parts of
    its calls keep the ways to what its references select, each live reference has
    one selected target and refers to values of its type, and what the clauses read is
    there. `RowActsStatements.lean` divides `RowTakesActs` into parts (#2161, #2010,
-   #2025, #2026 and #2033),
+   #2025, #2026, #2153 and #2154),
    `ClauseReadStatements.lean` divides `ClauseReadsAvailable` (#2028 to #2030), and
    `AcceptedOperationsDefined` is #2002, proved in `DescribeProof/Operations.lean`.
 3. `EntriesAndReturns`: an activation begins, and goes on after a call, as
@@ -1038,7 +1038,8 @@ variable {R : Reader}
 a start, over the node of chapter 9's view the point stands at.
 `comparedCallsApart` (`DescribeProof/ComparedCalls.lean`) proves it at one
 machine from the answers of the states there and of the function's row
-(`RowApartHoldsAt`); #1967 takes it of the machines so far, in the induction
+(`RowApartHoldsAt`, which `RowApartSound` gives where no parallel group's
+permission was taken); #1967 takes it of the machines so far, in the induction
 that gives those answers. The start of an execution is no step: what its
 arguments meet is the trusted base's. -/
 def ComparedCallsApart (w : Witness R) (src : SourceProgram) (env : Env) (m : Machine SourcePt) : Prop :=
@@ -1072,7 +1073,7 @@ structure DescribePremises (w : Witness R) (permits : HostPermits) (src : Source
   ownership : OwnershipPremises w src env
   calls : CallPremises w src env
   contexts : ContextPremises w src env
-  rows : RowPremises (R := R) src env
+  rows : RowPremises w src env
   callsRead : ∃ tyOf : R.BodyTy → (R.setting src).Ty,
     CallReading (R.source src) (R.stateParams src) tyOf (R.functions src)
   compared : RaceFreeRuns (R.code src) env → ∀ m, NoneTaken m → ComparedCallsApart w src env m
@@ -1347,11 +1348,12 @@ inductive TakenSparing (h : Held) :
 /-- The reference value `ref` is live after some acts of an edge, which lead from
 the arrival `a0` in the state `st` to `a`, under a valuation they admit.
 
-- `held`: a valid binding of the state holds it (`referenceValid`, `State.holdersOf`).
+- `held`: a valid binding of the state holds it (`heldReferenceValid`, `State.holdersOf`).
 - `made`: one of the acts gave it its name (`Act.givesReference`), and no act
   since ends it. An act that takes a part or a run of a reference takes it of one
-  that is live there. That is asked here because an act reads an unheld
-  reference's validity of the history alone, which no act constrains for it.
+  that is live there. That is asked here because `refPart` and `sliceAt` count an
+  unheld reference whatever has happened since it was formed (`referenceValid`), and
+  `rangeAt` reads its validity of the history alone, which no act constrains for it.
 
 A reference that an act of the edge made and a later one ended is not live: a
 block whose last statement puts a reference to its own binding into an outer one
@@ -1359,7 +1361,7 @@ makes it and ends it on one edge. -/
 inductive LiveReference (st : State σ) (a0 : ArrivalAt σ) (inputs : SValuation → Prop) :
     List (Act σ) → ArrivalAt σ → (SValuation → Prop) → SValuation → String → Prop
   | held (acts : List (Act σ)) (a : ArrivalAt σ) (out : SValuation → Prop) (v : SValuation) (ref : String) :
-      referenceValid (st.applyAll acts) a v ref = true →
+      heldReferenceValid (st.applyAll acts) a v ref = true →
       (st.applyAll acts).holdersOf ref ≠ [] → LiveReference st a0 inputs acts a out v ref
   | made (before since : List (Act σ)) (act : Act σ) (b c a : ArrivalAt σ) (there after out : SValuation → Prop)
       (v : SValuation) (ref : String) (h : Held) :

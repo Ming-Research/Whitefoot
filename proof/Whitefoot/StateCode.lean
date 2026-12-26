@@ -548,8 +548,8 @@ def State.temporariesKept {σ : StateSetting} (st : State σ) (made : List Strin
       next.temporariesKept (if act.mayEnd then [] else (act.makesReference?.map next.canon).toList ++ made) acts
 
 /-- A named reference uses the history and content of its binding.
-A parent still held as a temporary can instead have its capture in
-the valuation alone. The live binding in the history must have captured
+A run's parent still held as a temporary (`rangeAt`) can instead have its
+capture in the valuation alone. The live binding in the history must have captured
 that base and those elements in order. -/
 private def validReferenceSource {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
     (memo : List (String × Option Held)) (ref : String) (allowTemporary : Bool) : Bool :=
@@ -564,12 +564,35 @@ private def validReferenceSource {σ : StateSetting} (st : State σ) (a : Arriva
   let sources := st.holdersOf ref
   if sources.isEmpty then valid ref allowTemporary else sources.any fun r => valid r.1 false
 
-/-- A through access uses the binding from which the reference value
-was read. For a directly evaluated temporary L4 supplies its own
-placement. Equal target addresses do not identify the binding. -/
-def referenceValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
+/-- Whether a valid binding holds the reference value: the binding from which
+it was read, or the one its own name places. Equal target addresses do not
+identify the binding. -/
+def heldReferenceValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
     (ref : String) : Bool :=
   validReferenceSource st a (evalAll σ v st) ref false
+
+/-- Whether an act formed the value `x` as a reference and no version of the
+state, a past one included, has held it. A read of a variable names the value the
+variable was given (`State.readVer`), so the node alone does not tell a temporary
+from what a variable held before it was bound again. A join keeps the versions of
+each of its inputs (`joinBase`). -/
+def State.temporaryReference {σ : StateSetting} (st : State σ) (x : String) : Bool :=
+  (match st.node? x with
+    | some ⟨_, .val (.ref _), _⟩ => true
+    | _ => false) &&
+  st.nodes.all fun n => match n.kind with
+    | .ver (.value y) | .ver (.write _ _ (.value y)) | .ver (.slots _ _ _ (.value y)) => y != x
+    | _ => true
+
+/-- Whether an access through a reference value may use it: a valid binding
+holds it, or it is a temporary, as the run `v[lo..hi]` in `v[lo..hi][i]` is, which
+no binding has held, so its content is all there is to ask for. The step that
+forms a temporary uses it before any event that could end it [REF-1, REF-2]. -/
+def referenceValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
+    (ref : String) : Bool :=
+  heldReferenceValid st a v ref ||
+    (st.temporaryReference (st.canon ref) && ((a.place ref).bind a.store.get?).isNone &&
+      (contentIn (evalAll σ v st) (st.canon ref)).isSome)
 
 /-- The reference a root's paths are selected through at an arrival: one to the
 place of an ordinary root, and what the parameter of a formal's referent
@@ -618,7 +641,9 @@ def rangeAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
 
 /-- Source evidence for a run taken of the one, or of the place, the reference
 value `ref` refers to: the elements its offsets select there, in order, of the
-type the new reference has, with the length the extent gives. -/
+type the new reference has, with the length the extent gives. The reference may
+be a temporary of the statement (`referenceValid`), as the one to an element is in
+`&part^[i][lo..hi]`. -/
 def sliceAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
     (name ref : String) (mode : RangeMode) (lo hi : String) (ty : σ.Ty) (extent : Term) : Bool :=
   let memo := evalAll σ v st
@@ -627,7 +652,7 @@ def sliceAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
       (st.canon hi)
   match σ.referent ty, run with
   | some target, some (.range b es ks) =>
-    validReferenceSource st a memo ref true && captureTyped σ target (some mode) a.store b (.range b es ks) &&
+    referenceValid st a v ref && captureTyped σ target (some mode) a.store b (.range b es ks) &&
       sameHeld (v.own name) (some (.range b es ks)) &&
       evalInt σ.toRelSetting (frameOf σ st memo a.entry a.store a.history) extent == some (Int.ofNat es.length)
   | _, _ => false
@@ -788,7 +813,8 @@ store has at their path, as an access through a reference does (`leadsAlike`,
 version gives. The elements a run is formed of are slots of what it is taken of
 (`TakesSlots`). A write through a reference no binding holds, such as one of the
 run of an element's place, asks that it resolves still (`TemporaryResolves`):
-`referenceValid` reads the validity of a binding, and it has none. A branch edge is taken where the
+`referenceValid` asks of it only that it has a content, whatever was written since
+it was formed. A branch edge is taken where the
 condition, a value of the truth type, holds that truth; a selection's arm
 where its facts hold, and a counted binder's edge likewise, where the reads
 `valuesFor` makes of the binder and the upper endpoint hold values
