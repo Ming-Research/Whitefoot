@@ -202,13 +202,13 @@ theorem empty_agrees (tc : TypeCells Ty) (val : Valuation) (rt : Root → Option
 end Joins
 
 theorem startAgrees : StartAgrees := by
-  intro C P Ty code dec R hr
+  intro C P Ty code dec R hr sound
   have he : R.nodeOf (Code.entry R.code) = some (0, 0) := hr.2.2.2.2.2.2.2.2.2.1
   have hp : entryTakesNothing R.prog = true := hr.2.2.2.2.2.2.2.2.2.2.1
   let f : Frame P := { point := Code.entry R.code, act := ([], 0), origin := [] }
   let st : Strand P := { id := [], frames := [f] }
   have hrun : R.Running (Machine.start R.code) [] st f :=
-    ⟨.refl _, rfl, rfl, rfl, rfl, [], rfl⟩
+    ⟨⟨sound, .refl _⟩, rfl, rfl, rfl, rfl, [], rfl⟩
   obtain ⟨fn, j, hpoint, hs⟩ := realizes_at hr hrun
   change R.nodeOf (Code.entry R.code) = _ at hpoint
   rw [he] at hpoint

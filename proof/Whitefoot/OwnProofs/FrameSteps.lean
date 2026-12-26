@@ -1645,7 +1645,7 @@ private theorem reached (reach : R.ReachedWith K m) :
   · intro _ x hx
     simp only [Machine.start, List.mem_singleton] at hx
     subst hx
-    exact Ready.run rfl ⟨⟨rfl, rfl, T.initial (reach.earlier (.refl _) reach.2.2.1)⟩, trivial⟩
+    exact Ready.run rfl ⟨⟨rfl, rfl, T.initial (reach.earlier reach.2.2.1.start reach.2.2.1.2)⟩, trivial⟩
   intro x y src hr after k step live
   have step := hr.2.2.1.honest step
   have path := hr.2.2.1

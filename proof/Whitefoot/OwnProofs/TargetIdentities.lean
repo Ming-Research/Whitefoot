@@ -804,7 +804,7 @@ theorem edgeKeepsSharing : EdgeKeepsSharing := by
     fun _ hy _ _ => Joins.shares_holder hs hy⟩
 
 theorem startShares : StartShares := by
-  intro C P Ty code dec R hr running s strand hst g hg
+  intro C P Ty code dec R hr sound running s strand hst g hg
   let f : Frame P := { point := Code.entry R.code, act := ([], 0), origin := [] }
   let st : Strand P := { id := [], frames := [f] }
   have hm : strand ∈ [st] := List.mem_of_find?_eq_some (show [st].find? (·.id == s) = _ from hst)
@@ -812,7 +812,7 @@ theorem startShares : StartShares := by
   subst strand
   have hfg : g = f := List.mem_singleton.mp hg
   subst g
-  have agree := (startAgrees C P Ty R hr).2 running s st hst
+  have agree := (startAgrees C P Ty R hr sound).2 running s st hst
   have hat : R.FrameAgreesAt (Machine.start R.code) [f] f [] (pendingPlaces st.pending) := agree.1
   obtain ⟨fn, j, b, a, hpoint, hb, ha, _⟩ := hat
   have he : R.nodeOf (Code.entry R.code) = some (0, 0) := hr.2.2.2.2.2.2.2.2.2.1

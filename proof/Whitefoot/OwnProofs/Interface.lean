@@ -3176,7 +3176,7 @@ reference variables' descriptions are joined with the header's summary where
 node 0 is a loop head (`enterHolders`). -/
 def StartAgrees : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty),
-    R.realizes → R.AllAgree (Machine.start R.code)
+    R.realizes → R.Sound → R.AllAgree (Machine.start R.code)
 
 /-- Block E (#1072): a step a strand owes after a scope exit, a release or an
 end of life, keeps the invariant. -/
@@ -3386,7 +3386,7 @@ invariant: its frame's state on entry reads below the identities of the head
 node 0 is, if it is one, under the map those identities take there. -/
 def StartShares : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty),
-    R.realizes → R.AllShare (Machine.start R.code)
+    R.realizes → R.Sound → R.AllShare (Machine.start R.code)
 
 /-- Part 5c5: a step a strand owes after a scope exit, a release or an end
 of life, keeps the second invariant. -/
@@ -3571,7 +3571,7 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m : Machine P)
     (hp : R.Reached m) : R.AgreedRun m := by
   have hreal := hp.1
-  refine hp.invariant (fun m => R.AgreedRun m) (.start (here := hp.2.2.1.start) (hStart C P Ty R hreal) (sStart C P Ty R hreal)) ?_
+  refine hp.invariant (fun m => R.AgreedRun m) (.start (here := hp.2.2.1.start) (hStart C P Ty R hreal hp.2.2.1.1) (sStart C P Ty R hreal hp.2.2.1.1)) ?_
   intro m₁ m₂ src hreached hafter history hstep
   have hr := hreached.2.2.1
   have hq : R.AllAgree m₁ ∧ R.AllShare m₁ := ⟨history.agree, history.share⟩
