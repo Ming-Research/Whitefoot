@@ -24,7 +24,7 @@ def BoundAbove (e : Event) : Prop :=
     ∀ p ∈ ts ++ b.places, Local a.1 p
 
 theorem kind_above {N : StrandId → Prop} {o : StrandId} {ids : List StrandId} {e : Event}
-    (h : Kind N o ids e.kind) : BoundAbove e := by
+    (h : Lineage.Kind N o ids e.kind) : BoundAbove e := by
   intro r ts b kind a name eq p hp
   rw [kind] at h
   have h : ∀ (a : ActId) (name : String), r = .binding a name →

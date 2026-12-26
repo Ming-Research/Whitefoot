@@ -455,9 +455,10 @@ theorem joined_passes_none (reads : R.Reads src) {q : SPt} {g : Frame SourcePt} 
   have phase : g.point.phase = 5 := own_execRow_finishes r (joinOne_phase (R.code src) g.point g.act) row
   obtain ⟨f, _, e, c, here, called, rfl, at_⟩ := continuation_edge reads into
   have joined : (SPt.of g.point).phase = 5 := by
-    simp [SPt.of, SourcePt.returnsMember, memberReturnPhase, phase]
+    simp [SPt.of, memberReturnPhase, phase]
   have same : e.src.phase = 5 := by
-    have read : (if e.src.returnsMember then 0 else e.src.phase) = 5 := (congrArg SPt.phase at_).trans joined
+    have read : (if e.src.caller.isSome && e.src.phase == memberReturnPhase then 0 else e.src.phase) = 5 :=
+      (congrArg SPt.phase at_).trans joined
     split at read
     · omega
     · exact read
