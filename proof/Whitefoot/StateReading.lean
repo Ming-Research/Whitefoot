@@ -99,6 +99,47 @@ def ProofUse.measures (σ : RelSetting) (tyOf : String → Option σ.Ty) : Proof
 def LocalInvariant.measures (σ : RelSetting) (tyOf : String → Option σ.Ty) (i : LocalInvariant) : LocalInvariant :=
   { i with rel := i.rel.measures σ tyOf, certificate := i.certificate.map (·.map (ProofUse.measures σ tyOf)) }
 
+/-! ## The invariants of a body [REL-1, STATE-5] -/
+
+/-- Each binding of a function by its key, with the type the source fixes: a
+parameter's its entry's, any other's its form's (`introduced`). These are the
+types `TypesRead.expressions` gives the bindings. -/
+def bindingTypes (src : Source) (prm : RowParams) (sp : SourceStateParams σ) (f : SourceFn) :
+    List (String × Option σ.Ty) :=
+  (((sp.entry f).map (·.params)).getD []).map (fun (x, ty, _) => (x, some ty)) ++
+    (statementsOf f).flatMap fun (pos, s) => introduced prm sp src f pos s
+
+/-- The type of a name a relation in a function's body reads, `scope` being the
+bindings in scope there by source name: its binding's, or a named constant's
+or const generic's where no binding has the name [REL-5]. -/
+def scopeNameTy (src : Source) (prm : RowParams) (sp : SourceStateParams σ) (f : SourceFn)
+    (scope : List (String × String)) (x : String) : Option σ.Ty :=
+  match scope.lookup x with
+  | some key => ((bindingTypes src prm sp f).lookup key).join
+  | none => (σ.constant x).map (·.1)
+
+/-- The bindings in scope at the header of the loop `s0` at `pos`: a counted
+loop's binder, then those in scope at the loop [GRAM-13, STATE-5]. -/
+def headerScope (f : SourceFn) (pos : SPos) (s0 : Tree) : List (String × String) :=
+  boundIn s0 0 (pos ++ [0]) ++ scopeAt f pos
+
+/-- Each loop's header has the invariants it writes, their measures read by the
+types of the names in scope there. -/
+def HeadersRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop :=
+  ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, ∃ hs : List HeaderInvariant,
+    (x.2.stmt.kids.filter (·.prod == "header_invariant")).mapM RelRead.headerInvariant = some hs ∧
+      sp.headerInvariants f x.1 =
+        hs.map (HeaderInvariant.measures σ.toRelSetting (scopeNameTy src prm sp f (headerScope f x.1 x.2)))
+
+/-- A statement is a local invariant exactly where it is written as one, its
+measures read by the types of the names in scope there. -/
+def LocalsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop :=
+  ∀ f ∈ src.fns, ∀ x ∈ statementsOf f,
+    if x.2.stmt.prod = "invariant_stmt" then
+      ∃ i : LocalInvariant, RelRead.localInvariant x.2.stmt = some i ∧
+        sp.localInvariant f x.1 = some (i.measures σ.toRelSetting (scopeNameTy src prm sp f (scopeAt f x.1)))
+    else sp.localInvariant f x.1 = none
+
 /-! ## The operation table's queries -/
 
 /-- A setting's domain queries are the operation table's [REL-1, OP-17], where
@@ -154,10 +195,14 @@ named constants hold at the start of an execution.
 - `carried`: the types carry an invariant only where a struct declares one,
   and each struct's invariants read [INV-2].
 - `headers`, `locals`: a loop's header has the invariants it writes, and a
-  statement is a local invariant exactly where it is written as one
-  [REL-1, GRAM-13].
-- `constants`: a constant folded to an integer is bound to it at the start
-  [CONST-2]. -/
+  statement is a local invariant exactly where it is written as one, each
+  measure they name read as one by the types the program gives the names in
+  scope there (`HeadersRead`, `LocalsRead`) [REL-1, GRAM-13].
+- `constants`: a named constant is bound at the start to a value of its type,
+  the integer it is folded to where it is folded to one, and its type is no
+  reference's [CONST-2].
+- `counts`: each value of `u64` is a value of the type a length is read at
+  [MSR-1]. -/
 structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams σ)
     (bound : List (String × Owned)) : Prop where
   table : ∀ (row : String) (targs : List String) (ws : List Owned) (o : Op),
@@ -201,16 +246,12 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   states : ∀ t u : σ.Ty, sp.stateOf t = some u → ∀ w, σ.typed w t = true → ∃ o, w = .handle o
   carried : (∀ d ∈ src.decls, (writtenInvariants d).isSome = true) ∧
     ((∀ d ∈ src.decls, writtenInvariants d = some []) → ∀ t : σ.Ty, σ.carries t = [])
-  headers : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, ∃ (hs : List HeaderInvariant) (tyOf : String → Option σ.Ty),
-    (x.2.stmt.kids.filter (·.prod == "header_invariant")).mapM RelRead.headerInvariant = some hs ∧
-      sp.headerInvariants f x.1 = hs.map (HeaderInvariant.measures σ.toRelSetting tyOf)
-  locals : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f,
-    if x.2.stmt.prod = "invariant_stmt" then
-      ∃ (i : LocalInvariant) (tyOf : String → Option σ.Ty), RelRead.localInvariant x.2.stmt = some i ∧
-        sp.localInvariant f x.1 = some (i.measures σ.toRelSetting tyOf)
-    else sp.localInvariant f x.1 = none
-  constants : ∀ (x : String) (ty : σ.Ty) (z : Int), σ.constant x = some (ty, some z) →
-    ∃ bits signed, (x, Owned.int bits signed z) ∈ bound ∧ σ.typed (.int bits signed z) ty = true
+  headers : HeadersRead src prm sp
+  locals : LocalsRead src prm sp
+  constants : ∀ (x : String) (ty : σ.Ty) (k : Option Int), σ.constant x = some (ty, k) →
+    σ.referent ty = none ∧ ∃ w, (x, w) ∈ bound ∧ σ.typed w ty = true ∧
+      ∀ z, k = some z → ∃ bits signed, w = .int bits signed z
+  counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true
 
 end Types
 

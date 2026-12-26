@@ -11,6 +11,11 @@ use crate::{
 use super::CheckStop;
 
 impl<'unit> DeclarationInventory<'unit> {
+    /// Whether `node` is `top` or a node below it.
+    pub(super) fn below(&self, top: NodeId, node: NodeId) -> Result<bool, CheckStop> {
+        Ok(self.tree.path(node)?.components().starts_with(self.tree.path(top)?.components()))
+    }
+
     pub(super) fn identifier(&self, node: NodeId) -> Result<String, CheckStop> {
         let terminal = self
             .tree

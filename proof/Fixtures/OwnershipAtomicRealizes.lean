@@ -52,6 +52,11 @@ private theorem row_primitive_handle (t : T) (ht : (row t).primitive = true) : (
   have h := row_all (p := fun r => !r.primitive || !r.handle) (fun _ => rfl) (by decide) t
   simpa [ht] using h
 
+/-- No primitive row is a key set. -/
+private theorem row_primitive_keySet (t : T) (ht : (row t).primitive = true) : (row t).keySet = false := by
+  have h := row_all (p := fun r => !r.primitive || !r.keySet) (fun _ => rfl) (by decide) t
+  simpa [ht] using h
+
 /-- Every subscript cell of the table says distinct offsets select distinct
 slots. -/
 private theorem subscriptOf_injective (t : T) : (subscriptOf t).injective = true := by
@@ -121,7 +126,7 @@ theorem cells_lawful : LawfulCells cells := by
     rw [row_segmented] at ht
     cases ht
   · intro t ht
-    exact ⟨row_primitive_handle t ht, rfl⟩
+    exact ⟨row_primitive_handle t ht, row_primitive_keySet t ht⟩
 
 /-- The states a lowering's rows read are the analysis's wherever its list
 agrees with the analysis (`Lowered.insAgree`). -/

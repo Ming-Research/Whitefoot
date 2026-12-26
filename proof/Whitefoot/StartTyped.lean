@@ -14,7 +14,7 @@ namespace Kernel
 
 /-- The payloads a map's entries store, in key order. -/
 def Sparse.payloads : Sparse → List Parts
-  | .nil => []
+  | .nil _ => []
   | .cell _ ps rest => ps :: rest.payloads
 
 section

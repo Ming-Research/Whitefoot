@@ -51,16 +51,16 @@ theorem launchesSeparate {c : Started SiteCode} {r : LaunchReading SourcePt Q T}
     (members : ViewsHaveTheirMembers c.code J r.views) (own7 : SeparatesAsOwn7 c.code J r) (facts : LaunchFactsHold c env J r)
     (widened : WidenedApartHolds c env J r) : LaunchesSeparate c env J r.views (launchDenotes r) := by
   have site : ∀ (m₀ : Machine SourcePt) (f : Frame SourcePt), LaunchingAt c env m₀ f →
-      ∃ s, c.code.siteAt f.point = some s ∧ f.point.caller = none ∧ f.point.phase ≠ memberReturnPhase := by
+      ∃ s, c.code.siteAt f.point = some s ∧ f.point.caller = none := by
     rintro m₀ f ⟨_, _, _, _, _, _, _, _, _, _, _, _, row⟩
-    obtain ⟨s, _, here, caller, phase, _⟩ := SiteCode.launch_row (c := c.code) row
-    exact ⟨s, here, caller, phase⟩
+    obtain ⟨s, _, here, caller, _⟩ := SiteCode.launch_row (c := c.code) row
+    exact ⟨s, here, caller⟩
   refine launchesSeparate_of_runs (fun m₀ f launching => ?_) (fun m₀ f launching => ?_) facts widened
-  · obtain ⟨s, here, caller, phase⟩ := site m₀ f launching
-    obtain ⟨⟨ms, view, _⟩, _⟩ := members f.point s here caller phase
+  · obtain ⟨s, here, caller⟩ := site m₀ f launching
+    obtain ⟨⟨ms, view, _⟩, _⟩ := members f.point s here caller
     exact ⟨ms, view⟩
-  · obtain ⟨s, here, caller, phase⟩ := site m₀ f launching
-    exact own7 f.point s here caller phase
+  · obtain ⟨s, here, caller⟩ := site m₀ f launching
+    exact own7 f.point s here caller
 
 -- The axioms the theorem depends on, printed where it is built.
 #print axioms launchesSeparate

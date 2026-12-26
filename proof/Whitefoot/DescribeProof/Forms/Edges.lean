@@ -98,8 +98,8 @@ def Went (es : List (SymEdge (R.setting src))) (t : Store) (events : List RowEve
   ∃ e ∈ es, e.call = none ∧ Leads e.dst c ∧
     ∃ (made : List (Act (R.setting src))) (roots : List String) (a : ArrivalAt (R.setting src))
       (out : SValuation → Prop), e.acts = made ++ roots.map Act.leave ∧
-      Along R src m prior s f st0 inputs made a out ∧ ValidAs m s f.act events (st0.applyAll made) a ∧
-      Beside f.act a.store t
+      Along R src m prior s f st0 inputs made a out ∧ ValidAs m s f.readAct events (st0.applyAll made) a ∧
+      Beside f.readAct a.store t
 
 /-- The store of a row that went on by an edge agrees with what the edge's acts
 leave, wherever the state after them reads, which is never the temporary of a
@@ -109,12 +109,12 @@ theorem Went.untouched (reads : ReadsTrace (R.setting src) (R.history src)) {es 
     (went : Went R src m prior s f st0 inputs es t events c) :
     ∃ e ∈ es, e.call = none ∧ Leads e.dst c ∧
       ∃ b out, ActsTaken (R.setting src) st0 e.acts (R.reading src m prior s f) b inputs out ∧
-        ∀ v, (∀ q ∈ coverPlaces (R.setting src) (st0.applyAll e.acts) v b, q.root ≠ .binding f.act displacedName) →
+        ∀ v, (∀ q ∈ coverPlaces (R.setting src) (st0.applyAll e.acts) v b, q.root ≠ .binding f.readAct displacedName) →
           Untouched (R.setting src) (st0.applyAll e.acts) v b { b with store := t } := by
   obtain ⟨e, mem, call, leads, made, roots, a, mid, acts, along, _, beside⟩ := went
   obtain ⟨h, out, leaves⟩ := taken_leaves reads roots a (st0.applyAll made) mid
   let b : ArrivalAt (R.setting src) := { a with history := h }
-  have beside : Beside f.act b.store t := beside
+  have beside : Beside f.readAct b.store t := beside
   refine ⟨e, mem, call, leads, b, out, by rw [acts]; exact along.taken.append leaves, fun v apart =>
     ⟨?_, fun _ _ _ _ => (beside.root _ fun same => by cases same).symm⟩⟩
   refine List.all_eq_true.2 fun q read => ?_
@@ -129,8 +129,8 @@ theorem does_edge {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : Source
     {established : List String} {k : Nat} {target : Option Arrival} {owns : List (String × String)}
     {es : List (SymEdge (R.setting src))} {t : Store} {first : List (Place × (Owned → List ObjId))}
     {acc : List RowEvent} (named : pt.fn = fn.name) (along : Along R src m prior s f st0 inputs done a held)
-    (valid : ValidAs m s f.act acc (st0.applyAll done) a)
-    (beside : Beside f.act a.store t)
+    (valid : ValidAs m s f.readAct acc (st0.applyAll done) a)
+    (beside : Beside f.readAct a.store t)
     (made : ∀ e ∈ mkEdge fn pt established k target done none owns, e ∈ es) :
     Does r (Went R src m prior s f st0 inputs es) Site
       (edge (fun q _ => q) prm posInfo fn act pt.pos pt.phase established target first) t acc := by
@@ -162,7 +162,7 @@ theorem does_edge {r : StrandReach} {Site : Prop} {prm : RowParams} {fn : Source
 /-- A test's row goes on by the edge it chose. -/
 theorem does_goOn {r : StrandReach} {Site : Prop} {fn : SourceFn} {P : SourcePt} {stmt : Tree} {k i : Nat}
     {target : Option Arrival} {owns : List (String × String)} {es : List (SymEdge (R.setting src))}
-    {acc : List RowEvent} (valid : ValidAs m s f.act acc (st0.applyAll done) a)
+    {acc : List RowEvent} (valid : ValidAs m s f.readAct acc (st0.applyAll done) a)
     (stays : leavesAtomic fn.body P.pos P.pos (leavePhase i) = false)
     (along : Along R src m prior s f st0 inputs done a held)
     (made : ∀ e ∈ mkEdge fn P [] k (testTarget posInfo fn P.pos P.phase [] stmt i target) done none owns, e ∈ es) :
@@ -241,13 +241,15 @@ structure AtRow (R : Reader) (src : SourceProgram) (env : Env) (entryStart : Ent
 
 variable (R src m prior s f st0 inputs strand fn pt pi rd fuel) in
 /-- The row of the statement goes on by an edge of its point, or it reached an
-undefined site. -/
+undefined site. It is the row in the activation the statement belongs to
+(`Frame.readAct`), as `exprActs` names its bindings; a member's machine row has
+the same operands (`SiteCode.member_row`). -/
 abbrev Takes (t : Store) (acc : List RowEvent) : Prop :=
   Does strand.reach
     (Went R src m prior s f st0 inputs
       (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn pt pi.stmt rd fuel))
     (R.SiteReached src)
-    (stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo pt f.act fn pi) t acc
+    (stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo pt f.readAct fn pi) t acc
 
 variable (R src m prior s f st0 inputs strand fn pt pi) in
 /-- The strand stands at the start of the statement's row, no act of an edge
@@ -255,15 +257,15 @@ taken yet. -/
 structure Begun (acc : List RowEvent) (a : ArrivalAt (R.setting src)) (held : SValuation → Prop) : Prop where
   along : Along R src m prior s f st0 inputs [] a held
   stood : Stood R src m s f st0 strand
-    (stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo pt f.act fn pi) acc [] a
+    (stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo pt f.readAct fn pi) acc [] a
 
 /-- A row that only goes on, by the one edge of its point, which has no acts
 but the roots that leave. -/
 theorem jump_takes (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel) {target : Option Arrival}
     (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn pt pi.stmt rd fuel =
       mkEdge fn pt [] 0 target [] none [])
-    (steps : stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo pt f.act fn pi =
-      edge (fun q _ => q) (R.params src) posInfo fn f.act pt.pos pt.phase [] target)
+    (steps : stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo pt f.readAct fn pi =
+      edge (fun q _ => q) (R.params src) posInfo fn f.readAct pt.pos pt.phase [] target)
     {acc : List RowEvent} (begun : Begun R src m prior s f st0 inputs strand fn pt pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn pt pi rd fuel a.store acc := by
   unfold Takes

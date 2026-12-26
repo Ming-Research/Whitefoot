@@ -73,7 +73,7 @@ theorem heldRowPlaces_ref (path : RowPath) (q : Place) {ks : List Place} :
     heldRowPlaces path (some (.ref q ks)) = [q.below path.below] := by
   simp [heldRowPlaces, Held.sel?, rowSels_one, Sel.places, RowPath.below]
 
-theorem heldRowPlaces_range (path : RowPath) (b : Place) (es : List Place) {ks : List Place} :
+theorem heldRowPlaces_range (path : RowPath) (b : RunBase) (es : List Place) {ks : List Place} :
     heldRowPlaces path (some (.range b es ks)) = if path.steps.isEmpty then es else [] := by
   unfold heldRowPlaces
   cases path.steps with
@@ -478,7 +478,7 @@ key set the reference was selected by, or above one, ends it [PRE-1]. -/
 def protectHeld (refs : List Held) (q : Place) : Bool :=
   refs.all fun h =>
     (h.targets.getD []).all (fun t => !machineRel.properPrefix q t) &&
-      !(h.base.any q.covers) && !(h.selectors.any q.covers)
+      !(h.base.any (fun b => q.covers b.toPlace)) && !(h.selectors.any q.covers)
 
 /-- A write rooted in the waiting activation is in a live binding. -/
 def liveHeld (act : ActId) (live : List String) (q : Place) : Bool :=
@@ -615,7 +615,7 @@ def keepsTests (strand origin : StrandId) (a : Access) (w : RowSelection Ty) : B
 separate validity judgment also protects the selecting key sets. -/
 def keepsPathTests (strand origin : StrandId) (a : Access) (w : RowSelection Ty) : Bool :=
   match invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ with
-  | some inv => !(w.targets.any (invalidates machineRel inv)) && !(w.held.base.any (rangePathEnds inv))
+  | some inv => !(w.targets.any (invalidates machineRel inv)) && !(w.held.base.any (fun b => rangePathEnds inv b.toPlace))
   | none => true
 
 omit [DecidableEq Ty] in
@@ -662,7 +662,7 @@ def slotWords (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (w : Row
     (w.targets.flatMap fun q =>
       match q.path.reverse with
       | _ :: k :: rest => if k == Layout.slots then words ⟨q.root, rest.reverse⟩ else []
-      | _ => []) ++ w.held.base.toList.flatMap words
+      | _ => []) ++ w.held.basePlace.toList.flatMap words
 
 /-- Whether access `a`, made in store `before`, writes no descriptor word of a
 storage the selection `w` holds a slot of through a cover, nor of its range's
@@ -771,7 +771,7 @@ def selectedIn (tc : TypeCells Ty) (val : Valuation) (s : Store) (trace : Histor
   decide (s.root? (.binding act h.name) = some w.held) && decide (w.held.targets = some w.targets) &&
     decide (w.loc ∈ h.targets) && locHolds tc val s act w.loc w.targets w.held.base &&
     w.targets.all s.placeExists && refValid trace (.binding act h.name) && holderTyped tc s rootTy b act h &&
-    (!(w.targets.all (outsideAct act) && w.held.base.all (outsideAct act)) ||
+    (!(w.targets.all (outsideAct act) && w.held.base.all (fun b => outsideAct act b.toPlace)) ||
       heldFits tc s holes b h.name w.held)
 
 /-- The clauses `selectedIn` holds. -/
@@ -782,7 +782,7 @@ theorem selectedIn_iff {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace 
       s.root? (.binding act h.name) = some w.held ∧ w.held.targets = some w.targets ∧ w.loc ∈ h.targets ∧
         locHolds tc val s act w.loc w.targets w.held.base = true ∧ w.targets.all s.placeExists = true ∧
         refValid trace (.binding act h.name) = true ∧ holderTyped tc s rootTy b act h = true ∧
-        ((w.targets.all (outsideAct act) && w.held.base.all (outsideAct act)) = true →
+        ((w.targets.all (outsideAct act) && w.held.base.all (fun b => outsideAct act b.toPlace)) = true →
           heldFits tc s holes b h.name w.held = true) := by
   unfold selectedIn
   constructor
@@ -795,7 +795,7 @@ theorem selectedIn_iff {tc : TypeCells Ty} {val : Valuation} {s : Store} {trace 
   · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩
     simp only [Bool.and_eq_true, decide_eq_true_eq]
     refine ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, ?_⟩
-    cases ho : (w.targets.all (outsideAct act) && w.held.base.all (outsideAct act)) with
+    cases ho : (w.targets.all (outsideAct act) && w.held.base.all (fun b => outsideAct act b.toPlace)) with
     | false => rfl
     | true => simpa using h8 ho
 
@@ -1375,7 +1375,7 @@ structure RowContext (C P Ty : Type) [Code C P] [DecidableEq Ty] extends RowRun 
   runs := reached.bare
   apart : ∀ (x : String) (t : Ty) (mode : BindMode) (v : Held) (q : Place) (o : ObjId), (x, t, mode) ∈ b.params →
     m.store.root? (.binding f.act (entryName x)) = some v →
-    (mode = .ref ∧ (q ∈ v.targets.getD [] ∨ v.base = some q)) ∨ q ∈ v.selectors → q.root = .state o →
+    (mode = .ref ∧ (q ∈ v.targets.getD [] ∨ v.basePlace = some q)) ∨ q ∈ v.selectors → q.root = .state o →
     b.stateApart f.act m.store o = true
   agrees : frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] input = true
   shared : ∃ G, frameShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G input
@@ -1475,7 +1475,7 @@ structure RowAccess (d : RowRun C P Ty) where
 
 /-- The number of bytes each key has in the step, which its accesses read
 one by one (`keyAccesses`). -/
-abbrev RowRun.widths (d : RowRun C P Ty) : KeyWidths := keyWidths (d.R.val d.m d.f)
+abbrev RowRun.widths (d : RowRun C P Ty) : ReadWidths := keyWidths (d.R.val d.m d.f)
 
 /-- The access index counts only accesses. In the static list it falls
 inside the event after `pre`, at the offset given by `left`. The access is at
@@ -1552,7 +1552,7 @@ theorem intro (root : s.root? (.binding d.f.act h.name) = some w.held)
     (existsAt : w.targets.all s.placeExists = true)
     (valid : refValid (d.m.afterRow d.strand s es).trace (.binding d.f.act h.name) = true)
     (typed : holderTyped d.R.tc s (d.R.rootTy d.st.frames s) d.b d.f.act h = true)
-    (fits : (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true →
+    (fits : (w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
       heldFits d.R.tc s (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name w.held = true)
     (qualified : w.held.qualified d.R.tc s (d.R.rootTy d.st.frames s) d.b h = true)
     (known : w.loc.knownTyped d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act = true) :
@@ -1584,7 +1584,7 @@ theorem typed (hs : RowSelected d h s es w) :
   (selectedIn_iff.mp hs.1).2.2.2.2.2.2.1
 
 theorem fits (hs : RowSelected d h s es w)
-    (ho : (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true) :
+    (ho : (w.targets.all (outsideAct d.f.act) && w.held.base.all (fun b => outsideAct d.f.act b.toPlace)) = true) :
     heldFits d.R.tc s (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name w.held = true :=
   (selectedIn_iff.mp hs.1).2.2.2.2.2.2.2 ho
 
@@ -1765,7 +1765,7 @@ def FormedPlacesPresentAt (d : RowContext C P Ty) (x : RowAccess d.toRowRun) : P
     held.targets = some ts → held.support = support →
     ts.all x.before.placeExists = true ∧
     (∀ q ∈ support.selectors, q.root ≠ .binding d.f.act name) ∧
-    ((ts.all (outsideAct d.f.act) && support.base.all (outsideAct d.f.act)) = true →
+    ((ts.all (outsideAct d.f.act) && support.base.all (fun b => outsideAct d.f.act b.toPlace)) = true →
       heldFits d.R.tc x.before (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl name)
         d.b name held = true)
 
@@ -1961,8 +1961,7 @@ def CoveringSelection (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : 
    | _ => False) ∧
   concretize c.tc val entry act r = some outer ∧
   concretize c.tc val (formationStore entry now act r.root) act r = some outer ∧
-  (∀ q ∈ x.places, ∃ a ∈ outer.places, a.covers q = true) ∧
-  (∀ b ∈ x.base?, outer.base? = some b ∨ ∃ a ∈ outer.places, a.covers b = true)
+  (∀ q ∈ x.places, outer.holds q = true) ∧ (∀ b ∈ x.base?, outer.base? = some b ∨ outer.holds b = true)
 
 /-- One of two roots is a reference parameter's referent and the other the
 state an atomic statement of the body opens. -/
@@ -1975,7 +1974,8 @@ it from, lies in different storage, the base of a range included. -/
 def RootsBeside (entry now : Store) (act : ActId) (p q : SRoot) : Prop :=
   ∀ u v, rootSel (formationStore entry now act p) act p = some u →
     rootSel (formationStore entry now act q) act q = some v →
-    ∀ a, a ∈ u.places ∨ u.base? = some a → ∀ b, b ∈ v.places ∨ v.base? = some b → a.root ≠ b.root
+    ∀ a, a ∈ u.places ∨ u.base?.map RunBase.toPlace = some a →
+      ∀ b, b ∈ v.places ∨ v.base?.map RunBase.toPlace = some b → a.root ≠ b.root
 
 /-- No reference parameter of the body was passed a place in a state that a
 statement binding of the activation names in the store `now` [WAIT-1]. -/
@@ -1983,7 +1983,7 @@ def StatesOpened (b : Body Ty) (entry now : Store) (act : ActId) : Prop :=
   ∀ name t binder o ks v z, (name, t, .ref) ∈ b.params → binder ∈ b.atomicBinders →
     now.root? (.binding act binder) = some (.ref ⟨.state o, []⟩ ks) →
     entry.root? (.binding act (entryName name)) = some v →
-    (z ∈ v.targets.getD [] ∨ v.base = some z) → z.root ≠ .state o
+    (z ∈ v.targets.getD [] ∨ v.basePlace = some z) → z.root ≠ .state o
 
 /-- Part 5c4c supplies the two entries for the actual question, in the
 order asked by `judge`, including `separatedBefore`'s cuts. A reference
@@ -2787,7 +2787,7 @@ def olderFramesOutside {P : Type} (store : Store) (f : Frame P) (older : List (F
   (f :: older).all (fun g => g.dests.all outside) &&
     older.all fun g =>
       g.act != f.act && (store.activation g.act).all fun h =>
-        (h.targets.getD []).all outside && h.base.toList.all outside
+        (h.targets.getD []).all outside && h.base.toList.all (fun b => outside b.toPlace)
 
 /-- The order of activations and references at every cut of a stack. -/
 def StackOrdered {P : Type} (store : Store) (frames : List (Frame P)) : Prop :=

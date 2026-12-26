@@ -16,7 +16,7 @@ awaiting a self transfer.
 
 namespace Kernel.ReleaseOwners
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 variable {Ty : Type}
 
@@ -265,8 +265,8 @@ theorem Ordered.concrete (hc : Ordered ok ls) (h : releasesMatch tc val store ac
   have mem : q ∈ selPlaces tc val store act ⟨.binding x, ss⟩ := List.contains_iff_mem.mp hq'
   rw [ov_selPlaces, ov_conc_fold] at mem
   obtain ⟨p, hp, hpq⟩ := ov_fold_covers_nd ss (fun s hs e => hd (e ▸ hs))
-    (rootSel store act (.binding x)) q mem
-  have he : p = Place.binding act x := ov_mem_one.mp hp
+    (rootSel store act (.binding x)) q (ov_places_reach mem)
+  have he : p = Place.binding act x := ov_reach_one.mp hp
   obtain ⟨r, hr, hr'⟩ := (matched hm).2 _ _ hu
   have he' : r = Place.binding act x := List.mem_singleton.mp (List.contains_iff_mem.mp hr')
   rw [(ov_covers_iff.mp hpq).1, he]
@@ -645,7 +645,7 @@ private theorem entry_ordinary {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
       simp only [hi, hx, Bool.not_true, Bool.false_or, argTyped, bindingTyped, bindingWord, he] at hty
       rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp hty).1 with part | word
       · exact typed_ordinary hn hc part
-      · obtain ⟨z, i, T, _, eq, _, _, root, _⟩ := wordTyped_iff.mp (Bool.and_eq_true_iff.mp word).2
+      · obtain ⟨z, _, T, _, eq, _, _, root, _⟩ := wordTyped_iff.mp (Bool.and_eq_true_iff.mp word).2
         rw [eq]
         exact rooted_ordinary hn hc root
     | range base es =>
@@ -659,8 +659,8 @@ private theorem entry_ordinary {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
         simp only [hel] at held
         exact typed_ordinary hn hc (List.all_eq_true.mp held q mem)
 
-/-- A row check rules out a residual dereference. Thus even a cover can
-reach a reserved root only if the static location names it directly. The
+/-- A row check rules out a residual dereference. Thus even a cover can be
+written at a reserved root only if the static location names it directly. The
 location may select in a store `w` that holds `store`'s entry binding for a
 reference parameter it is rooted at. -/
 private theorem selected_root {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
@@ -669,25 +669,14 @@ private theorem selected_root {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     (entries : Entries b store act)
     (ht : refsTyped tc store (stackRootTy prog nodeOf frames store) b act a = true)
     {pr : Query Ty → Bool} {l : Loc Ty} {p : Place} {w : Store}
-    (hu : underRow tc pr b.row true l = true) (hc : concretizesB tc val w act l p = true)
+    (hu : underRow tc pr b.row true l = true) (hc : l.stored tc val w act p = true)
     (hentry : ∀ x, l.root = .refParam x →
       w.root? (.binding act (entryName x)) = store.root? (.binding act (entryName x))) :
     Ordinary p.root ∨ ∃ x, l.root = .binding x ∧ p.root = .binding act x := by
-  have hsel : ∃ q ∈ selPlaces tc val w act l.known, q.covers p = true := by
-    cases l with
-    | path path => exact ⟨p, List.contains_iff_mem.mp hc, ov_covers_refl p⟩
-    | cover anchor _ _ _ => exact List.any_eq_true.mp hc
-  obtain ⟨q, hq, hqp⟩ := hsel
   unfold underRow at hu
   obtain ⟨hd, hr⟩ := Bool.and_eq_true_iff.mp hu
-  have hnd : ∀ s ∈ l.known.steps, s ≠ .deref := by
-    intro d hm he
-    subst d
-    simp [RPlace.hasDeref] at hd
-    exact hd hm
-  rw [ov_selPlaces, ov_conc_fold] at hq
-  obtain ⟨r, hroot, hrq⟩ := ov_fold_covers_nd _ hnd _ q hq
-  rw [(ov_covers_iff.mp hqp).1, (ov_covers_iff.mp hrq).1]
+  obtain ⟨r, hroot, hrp⟩ := storedStart (by simpa using hd) hc
+  rw [(ov_covers_iff.mp hrp).1]
   rw [Joins.known_root] at hroot
   cases h : l.root with
   | binding x =>
@@ -785,7 +774,8 @@ private theorem update_dest (hr : R.Reached m) (hb : R.prog[fn]? = some b)
     {pre : List (Ev Ty)} {p : RPlace Ty} {callee : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
     (he : node.evs = pre ++ [.update p callee args ws]) {d : Place}
     (hd : (resolve (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) p).any
-      (fun l => concretizesB R.tc (R.val m f) store f.act l d) = true) : Ordinary d.root := by
+      (fun l => concretizesB R.tc (R.val m f) store f.act l d && l.stored R.tc (R.val m f) store f.act d) = true) :
+    Ordinary d.root := by
   obtain ⟨_, _, _, _, _, cover, _, _, names, _⟩ := hr.1
   have hnames := event_names names (List.mem_of_getElem? hb) node (List.mem_of_getElem? hj)
     (.update p callee args ws) (by simp [he])
@@ -798,7 +788,7 @@ private theorem update_dest (hr : R.Reached m) (hb : R.prog[fn]? = some b)
   unfold stateBeforeLast at hl
   rw [he, drop_last] at hl
   have hrow := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hu).2 l hl
-  rcases selected_root names (caller_names hr) entries ht hrow hs (fun _ _ => rfl) with h | ⟨x, hx, heq⟩
+  rcases selected_root names (caller_names hr) entries ht hrow (Bool.and_eq_true_iff.mp hs).2 (fun _ _ => rfl) with h | ⟨x, hx, heq⟩
   · exact h
   · intro act y hy
     rw [heq] at hy
@@ -882,7 +872,11 @@ private theorem targets_resolve (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
     Targets ok (resolveAccesses kw c a p) :=
   fun _ h kind => by rw [resolveAccesses_read h] at kind; cases kind
 
-attribute [local simp] targets_resolve
+omit [DecidableEq Ty] in
+private theorem targets_valueRead (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : Targets ok (valueRead kw c a p) :=
+  fun _ h kind => by rw [valueRead_read h] at kind; cases kind
+
+attribute [local simp] targets_resolve targets_valueRead
 
 omit [DecidableEq Ty] in
 private theorem targets_leaf (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) :
@@ -1051,7 +1045,7 @@ private theorem recorded_write {dest : List Place} {before : Nat → Option Stor
   let c := ctxAt R.tc (R.pr fn) b j
   have hat : nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) := by
     simp only [nodeAt?, hb, Realized.ins_of_stateAt hb ha, Option.bind_some, id, hj] <;> rfl
-  obtain ⟨z, hz, hk, l, hl, hu, now, hc⟩ :=
+  obtain ⟨z, hz, hk, l, hl, hu, now, _, hc⟩ :=
     matchedNodeWrite hat rows hm hac (by simp [Access.writes, hw])
   have hentry : ∀ x, l.root = .refParam x →
       (formationStore m.store now f.act l.known.root).root? (.binding f.act (entryName x)) =
@@ -1218,7 +1212,12 @@ private theorem consumes_resolve (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
     Targets ok (resolveAccesses kw c a p) .consume :=
   fun _ h kind => by rw [resolveAccesses_read h] at kind; cases kind
 
-attribute [local simp] consumes_resolve
+omit [DecidableEq Ty] in
+private theorem consumes_valueRead (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
+    Targets ok (valueRead kw c a p) .consume :=
+  fun _ h kind => by rw [valueRead_read h] at kind; cases kind
+
+attribute [local simp] consumes_resolve consumes_valueRead
 
 omit [DecidableEq Ty] in
 private theorem consumes_leaf (h : Joins.Good (Joins.Allowed Written) a) (l : Leaf Ty)

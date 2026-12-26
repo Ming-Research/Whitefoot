@@ -65,7 +65,8 @@ use values::{Node, Path, Step, ValueId};
 use super::truth::Stated;
 use super::super::entailment::EntailmentCallee;
 use super::super::model::{
-    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, DerivedConstId, FunctionId, IntegerType,
+    CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, DerivedConstId,
+    FloatType, FunctionId, IntegerType,
 };
 use crate::DeclarationId;
 use crate::ir::{
@@ -114,6 +115,11 @@ impl Point {
         })
     }
 }
+
+/// Where a relation's read of a measure states its bound [STATE-2]: the
+/// point, the measure and the one that bounds it, and the variant some value
+/// holds where the bound is stated.
+type BoundedAt = (Point, ValueId, ValueId, Option<(ValueId, u32)>);
 
 /// The state of one analysis-phase function under its program's callee
 /// rows and type declarations.
@@ -213,8 +219,9 @@ pub(crate) struct State<'f> {
     /// the instruction it holds before.
     added: Vec<Vec<(usize, Arc<Fact>)>>,
     /// The measures relations read, each with the point and the measure that
-    /// bounds it there [`State::first_bounded`].
-    bounded: HashSet<(Point, ValueId, ValueId)>,
+    /// bounds it there, and the variant some value holds where the bound is
+    /// stated [`State::first_bounded`].
+    bounded: HashSet<BoundedAt>,
     /// Where the facts that flow into a point are others than those the
     /// code before it gives (`facts::Bridge`), by block, in the order they
     /// apply.
@@ -711,6 +718,25 @@ impl<'f> State<'f> {
         let mask = if width == 64 { u64::MAX } else { (1_u64 << width) - 1 };
         let bits = (value as u64) & mask;
         let constant = self.interned_row(&IrOperation::Constant(IrConstant::Integer { ty: ir, bits }), Vec::new());
+        self.values.note_type(constant, checked)?;
+        Ok(Some(constant))
+    }
+
+    /// The float constant of type `ty` whose bits are `bits`, the value the
+    /// program's own constant of that type and those bits is.
+    pub(crate) fn float_constant(
+        &mut self,
+        ty: FloatType,
+        bits: u64,
+    ) -> Result<Option<ValueId>, StateFailure> {
+        let checked = CheckedType::Float(ty);
+        let Some(ir) = self.ir_type(checked) else {
+            return Ok(None);
+        };
+        let constant = self.interned_row(
+            &IrOperation::Constant(IrConstant::Float { ty: ir, bits }),
+            Vec::new(),
+        );
         self.values.note_type(constant, checked)?;
         Ok(Some(constant))
     }

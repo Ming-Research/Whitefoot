@@ -91,7 +91,7 @@ theorem owned_plain (v : Owned) : (Held.owned v).Plain := by
 theorem ref_places {p q : Place} {ks : List Place} : p ∈ (Held.ref q ks).places ↔ p = q ∨ p ∈ ks := by
   simp [Held.places, Held.targets, Held.support, RefSupport.places, Held.base, Held.selectors]
 
-theorem range_places {p b : Place} {es ks : List Place} :
+theorem range_places {p : Place} {b : RunBase} {es ks : List Place} :
     p ∈ (Held.range b es ks).places ↔ p ∈ es ∨ p = b ∨ p ∈ ks := by
   simp [Held.places, Held.targets, Held.support, RefSupport.places, Held.base, Held.selectors]
 
@@ -101,10 +101,17 @@ theorem ref_plain {q : Place} (h : q.outsideCopies = true) : (Held.ref q).Plain 
   · exact h
   · cases hp
 
+theorem ref_plain_keys {q : Place} {ks : List Place} (h : q.outsideCopies = true)
+    (hks : ∀ p ∈ ks, p.outsideCopies = true) : (Held.ref q ks).Plain := by
+  intro p hp
+  rcases ref_places.mp hp with rfl | hp
+  · exact h
+  · exact hks p hp
+
 theorem ref_place {q : Place} {ks : List Place} (h : (Held.ref q ks).Plain) : q.outsideCopies = true :=
   h q (ref_places.mpr (.inl rfl))
 
-theorem cut_plain {b : Place} {es ks : List Place} (h : (Held.range b es ks).Plain) (i j : Nat) :
+theorem cut_plain {b : RunBase} {es ks : List Place} (h : (Held.range b es ks).Plain) (i j : Nat) :
     (Held.range b ((es.drop i).take j) ks).Plain := by
   intro p hp
   rcases range_places.mp hp with hp | hp
@@ -112,7 +119,7 @@ theorem cut_plain {b : Place} {es ks : List Place} (h : (Held.range b es ks).Pla
   · exact h p (range_places.mpr (.inr hp))
 
 theorem slots_plain {q : Place} (h : q.outsideCopies = true) (sub : Subscript) (hd cap : Nat) (offs : List Nat) :
-    (Held.range q (slotPlaces sub q hd cap offs)).Plain := by
+    (Held.range q.run (slotPlaces sub q hd cap offs)).Plain := by
   intro p hp
   rcases range_places.mp hp with hp | rfl | hp
   · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hp
@@ -182,6 +189,11 @@ end StorePlain
 
 variable {P : Type}
 
+/-- A host's input to a context, which no row of a source's code takes. -/
+def Control.takesInput : Control P → Bool
+  | .input _ _ => true
+  | _ => false
+
 /-- A row that names no copy and ends in no control that takes an input,
 whatever plain values its reads give. -/
 inductive RowPlain : Row P → Prop where
@@ -195,7 +207,7 @@ inductive RowPlain : Row P → Prop where
       (∀ old new : Held, old.Plain → u old = some new → new.Plain) →
       (∀ h : Held, h.Plain → RowPlain (k h)) → RowPlain (.claim p u k)
   | outside (why : String) : RowPlain (.outside why)
-  | finish {c : Control P} : c.outsideCopies = true → c.readsInputs = false → RowPlain (.finish c)
+  | finish {c : Control P} : c.outsideCopies = true → c.takesInput = false → RowPlain (.finish c)
 
 /-- A plain row that is defined from a plain store is defined alike with its
 operands checked against the copies' names, leaves a plain store, and ends in
@@ -204,7 +216,7 @@ theorem RowPlain.checked {r : StrandReach} {row : Row P} (plain : RowPlain row) 
     ∀ (s : Store) (acc : List RowEvent) (s' : Store) (evs : List RowEvent) (ctl : Control P), StorePlain s →
       execRow r row s acc = .ok s' evs ctl →
         execRow r row.checkCopyNames s acc = .ok s' evs ctl ∧ StorePlain s' ∧ ctl.outsideCopies = true ∧
-          ctl.readsInputs = false := by
+          ctl.takesInput = false := by
   induction plain with
   | read out _ ih =>
     intro s acc s' evs ctl hs

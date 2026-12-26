@@ -249,7 +249,7 @@ theorem entry_dead (prm : RowParams) (sp : SourceStateParams σ) (src : Source) 
         obtain ⟨_, found, _⟩ := first_before f.body 0 0 s0 this h
         rw [none'] at found
         cases found
-    have listed : listStage? prm src s0.stmt 0 = none := by simp [listStage?, inv]
+    have listed : listStage? prm src f.name s0.stmt 0 = none := by simp [listStage?, inv]
     have moved : partMove? (scopeAt f [0]) s0.stmt = none := by
       simp [partMove?, endedOwners, rowExprs, inv]
     have kind : testKind? s0.stmt = none := by simp [testKind?, valueForm?, inv]
@@ -504,9 +504,9 @@ theorem entry_point (f : SourceFn) : (entryOf f).fn = f.name ∧ (entryOf f).cal
 
 theorem of_inj {a b : SourcePt} (ha : a.caller = none) (hb : b.caller = none) (fn : a.fn = b.fn)
     (h : SPt.of a = SPt.of b) : a = b := by
+  simp only [SPt.of_plain ha, SPt.of_plain hb, SPt.mk.injEq] at h
   obtain ⟨_, ap, aph, ac⟩ := a
   obtain ⟨_, bp, bph, bc⟩ := b
-  simp only [SPt.of, SPt.mk.injEq] at h
   simp_all
 
 /-! ## No point is listed twice -/
@@ -695,7 +695,7 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
           rw [eq]
           exact tagClass_entryInvariant i
       rw [same] at tagged
-      simp [SPt.of, tagClass_empty] at tagged
+      simp [SPt.of_plain e0caller, tagClass_empty] at tagged
   have n2 : K2.Nodup := by
     refine nodup_flatMap (fun e => (e.src, e.k)) _ _ liveKeys
       (fun e _ => (chain_facts f (sp.localInvariant f) e).2.1) (fun a ha b hb x hxa hxb => ?_)
@@ -703,7 +703,7 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     obtain ⟨t', eq', tag'⟩ := m2of b hb x hxb
     rw [eq] at eq'
     have src' : SPt.of a.src = SPt.of b.src := by
-      simp only [SPt.of, SPt.mk.injEq] at eq' ⊢
+      simp only [SPt.of_plain (liveAt a ha).2.1, SPt.of_plain (liveAt b hb).2.1, SPt.mk.injEq] at eq' ⊢
       exact ⟨eq'.1, eq'.2.1, eq'.2.2.1, trivial⟩
     have same : t = t' := congrArg SPt.tag eq'
     subst same
@@ -739,17 +739,17 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
               rw [eq]
               exact tagClass_headerInvariant i
           rw [same, hy] at tagged
-          simp [SPt.of, tagClass_empty] at tagged
+          simp [SPt.of_plain (arrives e he).2.2.1, tagClass_empty] at tagged
     · obtain ⟨_, ha⟩ := m3of a x hxa
       obtain ⟨_, hb⟩ := m3of b x hxb
       rcases ha with ⟨pa, ca⟩ | ⟨t, eq, fn, caller, loop⟩
-      · rcases hb with ⟨pb, _⟩ | ⟨t', eq', _⟩
+      · rcases hb with ⟨pb, _⟩ | ⟨t', eq', _, caller', _⟩
         · exact pa.symm.trans pb
         · rw [eq'] at ca
-          simp [SPt.of, tagClass_empty] at ca
+          simp [SPt.of_plain caller', tagClass_empty] at ca
       · rcases hb with ⟨_, cb⟩ | ⟨t', eq', fn', caller', loop'⟩
         · rw [eq] at cb
-          simp [SPt.of, tagClass_empty] at cb
+          simp [SPt.of_plain caller, tagClass_empty] at cb
         · have := of_inj caller caller' (fn.trans fn'.symm) (eq.symm.trans eq')
           subst this
           rw [loop] at loop'
@@ -800,7 +800,7 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
       obtain ⟨t', eq', tag'⟩ := m5of b hb x hxb
       rw [eq] at eq'
       have src' : SPt.of a.src = SPt.of b.src := by
-        simp only [SPt.of, SPt.mk.injEq] at eq' ⊢
+        simp only [SPt.of_plain (exitAt a ha).2.1, SPt.of_plain (exitAt b hb).2.1, SPt.mk.injEq] at eq' ⊢
         exact ⟨eq'.1, eq'.2.1, eq'.2.2.1, trivial⟩
       have same : t = t' := congrArg SPt.tag eq'
       subst same
@@ -816,14 +816,15 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
         · exact exit_tag (h.symm.trans h')
       rw [of_inj (exitAt a ha).2.1 (exitAt b hb).2.1 ((exitAt a ha).1.trans (exitAt b hb).1.symm) src', k]
   -- No point is in two parts.
-  have zero : ∀ t : SourcePt, tagClass (SPt.of t).tag = 0 := fun _ => tagClass_empty
+  have zero : ∀ {t : SourcePt}, t.caller = none → tagClass (SPt.of t).tag = 0 := fun h =>
+    (congrArg (fun p : SPt => tagClass p.tag) (SPt.of_plain h)).trans tagClass_empty
   have d12 : ∀ x ∈ K1, ∀ y ∈ K2, x ≠ y := by
     intro x hx y hy same
     subst same
     have h2 := (m2 x hy).2
     rcases (m1 x hx).2 with h | h
     · omega
-    · rw [h, zero] at h2
+    · rw [h, zero e0caller] at h2
       omega
   have d13 : ∀ x ∈ K1, ∀ y ∈ K3, x ≠ y := by
     intro x hx y hy same
@@ -831,10 +832,10 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     rcases (m3 x hy).2 with h | ⟨t, q, eq, fn, caller, loop⟩
     · rcases (m1 x hx).2 with h' | h'
       · omega
-      · rw [h', zero] at h
+      · rw [h', zero e0caller] at h
         omega
     · rcases (m1 x hx).2 with h' | h'
-      · rw [eq, zero] at h'
+      · rw [eq, zero caller] at h'
         omega
       · have := of_inj caller e0caller (fn.trans e0fn.symm) (eq.symm.trans h')
         rw [this, e0loop] at loop
@@ -844,7 +845,7 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     subst same
     obtain ⟨t, eq, fn, caller, _, ne⟩ := m4 x hy
     rcases (m1 x hx).2 with h | h
-    · rw [eq, zero] at h
+    · rw [eq, zero caller] at h
       omega
     · exact ne (of_inj caller e0caller (fn.trans e0fn.symm) (eq.symm.trans h))
   have d15 : ∀ x ∈ K1, ∀ y ∈ K5, x ≠ y := by
@@ -853,22 +854,22 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     have h5 := (m5 x hy).2
     rcases (m1 x hx).2 with h | h
     · omega
-    · rw [h, zero] at h5
+    · rw [h, zero e0caller] at h5
       omega
   have d23 : ∀ x ∈ K2, ∀ y ∈ K3, x ≠ y := by
     intro x hx y hy same
     subst same
     have h2 := (m2 x hx).2
-    rcases (m3 x hy).2 with h | ⟨t, q, eq, _⟩
+    rcases (m3 x hy).2 with h | ⟨t, q, eq, _, caller, _⟩
     · omega
-    · rw [eq, zero] at h2
+    · rw [eq, zero caller] at h2
       omega
   have d24 : ∀ x ∈ K2, ∀ y ∈ K4, x ≠ y := by
     intro x hx y hy same
     subst same
     have h2 := (m2 x hx).2
-    obtain ⟨t, eq, _⟩ := m4 x hy
-    rw [eq, zero] at h2
+    obtain ⟨t, eq, _, caller, _⟩ := m4 x hy
+    rw [eq, zero caller] at h2
     omega
   have d25 : ∀ x ∈ K2, ∀ y ∈ K5, x ≠ y := by
     intro x hx y hy same
@@ -879,7 +880,7 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     obtain ⟨t', eq', tag'⟩ := m5of b hb x hxb
     rw [eq] at eq'
     have src' : SPt.of a.src = SPt.of b.src := by
-      simp only [SPt.of, SPt.mk.injEq] at eq' ⊢
+      simp only [SPt.of_plain (liveAt a ha).2.1, SPt.of_plain (exitAt b hb).2.1, SPt.mk.injEq] at eq' ⊢
       exact ⟨eq'.1, eq'.2.1, eq'.2.2.1, trivial⟩
     have same : t = t' := congrArg SPt.tag eq'
     subst same
@@ -900,7 +901,7 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     subst same
     obtain ⟨t', eq', fn', caller', loop', _⟩ := m4 x hy
     rcases (m3 x hx).2 with h | ⟨t, q, eq, fn, caller, loop⟩
-    · rw [eq', zero] at h
+    · rw [eq', zero caller'] at h
       omega
     · have := of_inj caller caller' (fn.trans fn'.symm) (eq.symm.trans eq')
       rw [this, loop'] at loop
@@ -909,16 +910,16 @@ theorem fn_nodup (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
     intro x hx y hy same
     subst same
     have h5 := (m5 x hy).2
-    rcases (m3 x hx).2 with h | ⟨t, q, eq, _⟩
+    rcases (m3 x hx).2 with h | ⟨t, q, eq, _, caller, _⟩
     · omega
-    · rw [eq, zero] at h5
+    · rw [eq, zero caller] at h5
       omega
   have d45 : ∀ x ∈ K4, ∀ y ∈ K5, x ≠ y := by
     intro x hx y hy same
     subst same
     have h5 := (m5 x hy).2
-    obtain ⟨t, eq, _⟩ := m4 x hx
-    rw [eq, zero] at h5
+    obtain ⟨t, eq, _, caller, _⟩ := m4 x hx
+    rw [eq, zero caller] at h5
     omega
   refine ⟨?_, fun x hx => ?_⟩
   · rw [keys, List.nodup_append, List.nodup_append, List.nodup_append, List.nodup_append]

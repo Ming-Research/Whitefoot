@@ -27,11 +27,13 @@ open PlaceReads FirstAccess
 section Values
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
 
-/-- A part of a map that lies in a whole value has an entry's type. -/
+/-- A part of a map that lies in a whole value has an entry's type, and the map
+is no table of numbers. -/
 theorem below_entry {q W : Place} {T u : Ty} {m : Sparse} (fixed : ∀ c, W.root ≠ .constant c)
     (typed : typedAt tc s rt T q = true) (fit : holdsFitExcept tc s T q [] = true)
     (part : typedAt tc s rt u W = true) (above : q.covers W = true) (ne : q ≠ W)
-    (parent : s.get? ⟨W.root, W.path.dropLast⟩ = some (.owned (.keyed m))) : ReturnWrites.Entry tc u := by
+    (parent : s.get? ⟨W.root, W.path.dropLast⟩ = some (.owned (.keyed m))) :
+    m.numbers = false ∧ ReturnWrites.Entry tc u := by
   obtain ⟨same, l, path⟩ := ov_covers_iff.mp above
   obtain ⟨U, declared, walkW⟩ := RowKept.typed_walk part fixed
   obtain ⟨U', declared', walkq⟩ := RowKept.typed_walk typed fun c eq => fixed c (same.trans eq)
@@ -55,7 +57,8 @@ theorem below_entry {q W : Place} {T u : Ty} {m : Sparse} (fixed : ∀ c, W.root
 theorem root_entry {W : Place} {T u : Ty} {m : Sparse} (fixed : ∀ c, W.root ≠ .constant c)
     (top : rt W.root = some T) (fit : holdsFitExcept tc s T ⟨W.root, []⟩ [] = true)
     (part : typedAt tc s rt u W = true) (deep : W.path ≠ [])
-    (parent : s.get? ⟨W.root, W.path.dropLast⟩ = some (.owned (.keyed m))) : ReturnWrites.Entry tc u := by
+    (parent : s.get? ⟨W.root, W.path.dropLast⟩ = some (.owned (.keyed m))) :
+    m.numbers = false ∧ ReturnWrites.Entry tc u := by
   refine below_entry (q := ⟨W.root, []⟩) fixed ?_ fit part (ov_covers_iff.mpr ⟨rfl, List.nil_prefix⟩) (fun eq => ?_)
     parent
   · exact EntriesTyped.typed_of_address (by simp [RowEdit.addressTy, top, RowEdit.route]) (EntriesTyped.occupied fit)
@@ -86,7 +89,7 @@ theorem target_entry (S : CutRow.Standing d pre) {l z : Place} (hole : l ∈ row
     (write : z ∈ writeEntryPlaces d.m.store d.b d.f.act) (cover : z.covers l = true) {u : Ty}
     (address : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) l = some u) {m : Sparse}
     (deep : l.path ≠ []) (parent : d.store.get? ⟨l.root, l.path.dropLast⟩ = some (.owned (.keyed m))) :
-    ReturnWrites.Entry d.R.tc u := by
+    m.numbers = false ∧ ReturnWrites.Entry d.R.tc u := by
   have fixed : ∀ c, l.root ≠ .constant c :=
     fun c eq => not_constant d write c ((ov_covers_iff.mp cover).1.symm.trans eq)
   have same : S.store.root? l.root = d.store.root? l.root :=
@@ -115,27 +118,27 @@ theorem target_entry (S : CutRow.Standing d pre) {l z : Place} (hole : l ∈ row
         typedAt d.R.tc S.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true) ∧
       (wordTyped d.R.tc d.m.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true →
         wordTyped d.R.tc S.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true) ∧
-      ((∃ m, S.store.get? ⟨r, q⟩ = some (.owned (.keyed m))) →
-        ∃ m, d.m.store.get? ⟨r, q⟩ = some (.owned (.keyed m))) := by
+      ((∃ x, S.store.get? ⟨r, q⟩ = some (.owned (.keyed x)) ∧ x.numbers = m.numbers) →
+        ∃ x, d.m.store.get? ⟨r, q⟩ = some (.owned (.keyed x)) ∧ x.numbers = m.numbers) := by
     refine S.row.toRowRun.boundary_invariant (Q := fun w =>
       (typedAt d.R.tc d.m.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true →
         typedAt d.R.tc w (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true) ∧
       (wordTyped d.R.tc d.m.store (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true →
         wordTyped d.R.tc w (RowKept.startTy S.row) t ⟨r, q ++ [i]⟩ = true) ∧
-      ((∃ m, w.get? ⟨r, q⟩ = some (.owned (.keyed m))) →
-        ∃ m, d.m.store.get? ⟨r, q⟩ = some (.owned (.keyed m)))) ⟨id, id, id⟩ (fun a before => ?_) S.row.finalBoundary
+      ((∃ x, w.get? ⟨r, q⟩ = some (.owned (.keyed x)) ∧ x.numbers = m.numbers) →
+        ∃ x, d.m.store.get? ⟨r, q⟩ = some (.owned (.keyed x)) ∧ x.numbers = m.numbers)) ⟨id, id, id⟩ (fun a before => ?_) S.row.finalBoundary
     rcases RowKept.edit_of_advance a.advance with eq | ⟨wr, edit, nc⟩
     · rw [← eq]
       exact before
     · have safe := EntriesTyped.protected_write S.row row saved target placed a wr nc
-      refine ⟨fun h => edit.typed safe (before.1 h), fun h => edit.word safe (before.2.1 h), fun ⟨m, keyed⟩ =>
+      refine ⟨fun h => edit.typed safe (before.1 h), fun h => edit.word safe (before.2.1 h), fun ⟨x, keyed, num⟩ =>
         before.2.2 ?_⟩
       have head := edit.head (q := ⟨r, q⟩) (safe _ over (by simp))
       rw [keyed] at head
       generalize a.before.get? ⟨r, q⟩ = held at head ⊢
       cases head with
-      | same => exact ⟨m, rfl⟩
-      | keyed => exact ⟨_, rfl⟩
+      | same => exact ⟨x, rfl, num⟩
+      | keyed kept => exact ⟨_, rfl, kept.symm.trans num⟩
   have rooted : d.R.rootTy d.st.frames d.store = RowKept.startTy S.row :=
     S.types.symm.trans
       (RowFormedStep.before_none S.no_holes S.row.finalBoundary S.begins_nothing S.sound.shaped).types
@@ -151,7 +154,7 @@ theorem target_entry (S : CutRow.Standing d pre) {l z : Place} (hole : l ∈ row
       exact (RowKept.word_apart fixed now part (ov_covers_refl _)).elim
   obtain ⟨typed, rfl⟩ := typed
   -- the value of a caller it is a part of
-  obtain ⟨m0, keyed⟩ := back ⟨m, (RowTail.get_congr (p := ⟨r, q⟩) same).trans parent⟩
+  obtain ⟨m0, keyed, num⟩ := back ⟨m, (RowTail.get_congr (p := ⟨r, q⟩) same).trans parent, rfl⟩
   obtain ⟨T, top, walk⟩ := RowKept.typed_walk typed fixed
   have parts : d.R.tc.primitive T = false := by
     cases prim : d.R.tc.primitive T with
@@ -164,7 +167,8 @@ theorem target_entry (S : CutRow.Standing d pre) {l z : Place} (hole : l ∈ row
   obtain ⟨T', holes, top', fit, clear⟩ := writtenRoot d.reached d.history.agree d.history d.running d.point d.body
     top parts (fun o eq => target_holding d saved target eq) write cover
   obtain rfl := Option.some.inj (top.symm.trans top')
-  refine ReturnWrites.entry_of_walk (Z := ⟨r, []⟩) fit (fun h hh => Bool.eq_false_iff.mpr fun c => ?_) walk keyed
+  refine And.imp_left num.symm.trans
+    (ReturnWrites.entry_of_walk (Z := ⟨r, []⟩) fit (fun h hh => Bool.eq_false_iff.mpr fun c => ?_) walk keyed)
   have bad := ov_covers_trans (show h.covers ⟨r, q⟩ = true from c) over
   rw [clear h hh] at bad
   cases bad
@@ -204,15 +208,16 @@ theorem entry_write (S : CutRow.Standing d pre) (B : d.Boundary pre) {now : Stor
     (refs : ∀ x, d.b.isRef x = true → now.root? (.binding d.f.act x) = d.store.root? (.binding d.f.act x)) {l : Loc Ty}
     (binder : ∀ y, l.known.root = .state y → y ∈ d.b.atomicBinders)
     (under : underRow d.R.tc (d.R.pr d.fn d.j) d.b.row true l = true) {W : Place}
-    (conc : concretizesB d.R.tc (d.R.val d.m d.f) (formationStore d.m.store now d.f.act l.known.root) d.f.act l W = true)
+    (stores : l.stored d.R.tc (d.R.val d.m d.f) (formationStore d.m.store now d.f.act l.known.root) d.f.act W = true)
     (live : ∀ y, W.root = .binding d.f.act y → y ∈ (d.after pre).live)
     (src : ∀ o, W.root = .state o → ∃ ts, StateLanding.Src S.row.toRowRun ts [] o) {u : Ty}
     (address : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) W = some u)
     (full : ∃ w, d.store.get? W = some (.owned w)) {m : Sparse} (deep : W.path ≠ [])
-    (parent : d.store.get? ⟨W.root, W.path.dropLast⟩ = some (.owned (.keyed m))) : ReturnWrites.Entry d.R.tc u := by
+    (parent : d.store.get? ⟨W.root, W.path.dropLast⟩ = some (.owned (.keyed m))) :
+    m.numbers = false ∧ ReturnWrites.Entry d.R.tc u := by
   have part := EntriesTyped.typed_of_address address full
   rcases WriteSource.location_source S.row.toRowRun
-    (st := formationStore d.m.store now d.f.act l.known.root) under conc
+    (st := formationStore d.m.store now d.f.act l.known.root) under stores
     (fun name eq => by rw [eq]; exact RowTail.rootSel_formationStore _ _ _ _) with
     ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, _, root⟩ | ⟨y, o, known, root, ks, bound⟩
   · have write := WriteSource.entry_place mem writes hz

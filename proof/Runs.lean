@@ -11,6 +11,7 @@ import Fixtures.OwnershipCases
 import Fixtures.EntryArguments
 import Fixtures.Probes
 import Fixtures.CallFragment
+import Fixtures.CallForms
 import WhitefootProof.Parser
 import Fixtures.ConcurrencyCases
 import Whitefoot.RelayCase
@@ -2164,6 +2165,17 @@ def main : IO UInt32 := do
       IO.println s!"runs: {secondFile}, the second whole program, ends with status 0"
     else problems := problems.push s!"{secondFile}: secondCaseCode ends with another status"
   | _ => problems := problems.push s!"{secondFile}: secondCaseCode does not end with a status"
+  -- Programs that call supplied and host functions, transfer to themselves or
+  -- return a call in a result list (`Fixtures/CallForms.lean`).
+  for name in CallForms.caseNames do
+    match (Kernel.Modules.Runs.expectations manifest).lookup name with
+    | none => problems := problems.push s!"calls: {name}: the manifest has no such case"
+    | some expect =>
+      let status := ((expect.getObjValAs? Int "exit").toOption).getD 0
+      let text ← IO.FS.readFile (Kernel.Modules.Runs.casesDir / s!"{name}.wf")
+      let found := CallForms.caseProblems name text status
+      if found.isEmpty then IO.println s!"runs: {name}, with its supplied and host calls, ends with status {status}"
+      problems := problems ++ found.toArray
   let (firstProblems, firstPoints, firstNotes) := firstCaseProblems
   IO.println (s!"states: the premises of StepStaysCovered decided at {firstPoints} points of the " ++
     "first concurrent case's symbolic code, which both schedules run")

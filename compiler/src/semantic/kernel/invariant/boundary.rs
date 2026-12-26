@@ -299,7 +299,6 @@ fn formed(
         site,
         clause: Some(owed.carried.invariant.spelling.clone()),
         relation: Some(owed.carried.invariant.node.clone()),
-        drafts: Vec::new(),
         stated: None,
     }))
 }
@@ -721,11 +720,7 @@ pub(crate) fn deliver(
         call,
         before,
         after,
-        results: Some(Results {
-            value,
-            list: false,
-            route: None,
-        }),
+        results: Some(Results { value, list: false }),
     };
     let mut facts = Vec::new();
     for owed in owed {
@@ -778,7 +773,6 @@ pub(crate) fn exit(
         results: Some(Results {
             value: returned,
             list: false,
-            route: None,
         }),
     };
     let leaves = leaving(state, end);
@@ -890,11 +884,7 @@ fn content_of<'b>(state: &mut State<'_>, hold: &Hold, at: Point) -> Result<Binde
     let value = state.class(content)?;
     Ok(Binder::Body {
         at,
-        results: Some(Results {
-            value,
-            list: false,
-            route: None,
-        }),
+        results: Some(Results { value, list: false }),
     })
 }
 
@@ -991,11 +981,7 @@ pub(crate) fn construction(
     let value = state.class(result)?;
     let binder = Binder::Body {
         at: point,
-        results: Some(Results {
-            value,
-            list: false,
-            route: None,
-        }),
+        results: Some(Results { value, list: false }),
     };
     let node = state.site(point);
     let site = Site {

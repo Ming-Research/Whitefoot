@@ -56,6 +56,7 @@ def listed : Callee → Callee
   | .construction t fs => .construction t fs
   | .exchange => .exchange
   | .object op => .object op
+  | .external name => .external name
 
 theorem listed_text {c : Callee} {why : String} (h : listed c = .unresolved why) : why = "a call with no callee" := by
   cases c <;> simp only [listed, Callee.unresolved.injEq, reduceCtorEq] at h
@@ -82,6 +83,10 @@ theorem listed_texts (src : Source) : ReaderTexts listedParams src where
     intro v why h
     cases h
     decide +kernel
+  supplied := by
+    intro caller at_ t entry given
+    have given : (none : Option CallTarget) = some t := given
+    cases given
 
 /-- The case's own parameters give a reason that is not listed. -/
 theorem unlisted_texts (src : Source) : ¬ ReaderTexts overlapCaseParams src := fun h =>
@@ -110,6 +115,10 @@ theorem case_names : ReaderNames overlapCaseParams overlapCaseSource where
     intro f hf
     have all : overlapCaseSource.fns.all namesPlain = true := by decide +kernel
     exact fnNames_of (List.all_eq_true.mp all f hf)
+  target := by
+    intro caller at_ t given
+    have given : (none : Option CallTarget) = some t := given
+    cases given
   release := by
     intro pt act gone _ e he
     have he : e ∈ ([] : List (Place × (Owned → List ObjId))) := he
@@ -157,7 +166,7 @@ theorem case_site {s : SourceSite} {pt : SourcePt} (h : overlapCaseCode.siteAt p
   List.mem_singleton.mp (show s ∈ overlapCaseSites from List.mem_of_find?_eq_some h)
 
 theorem case_views : ViewsHaveTheirMembers overlapCaseCode overlapCaseCode.judges (pointViews overlapCaseCode) := by
-  intro pt s here _ _
+  intro pt s here _
   obtain rfl := case_site here
   have view : pointViews overlapCaseCode pt = .run
       (((SourceSite.members overlapCaseCode.base.params overlapCaseCode.base.source
@@ -183,7 +192,7 @@ theorem short_views : ¬ ViewsHaveTheirMembers overlapCaseCode overlapCaseCode.j
   let pt : SourcePt := { fn := "main", pos := [2], phase := 0 }
   have there : (overlapCaseCode.siteAt pt).isSome = true := by decide +kernel
   obtain ⟨s, here⟩ := Option.isSome_iff_exists.mp there
-  obtain ⟨⟨ms, view, length⟩, _⟩ := h pt s here rfl (by decide)
+  obtain ⟨⟨ms, view, length⟩, _⟩ := h pt s here rfl
   obtain rfl := case_site here
   have one : runCount (shortViews pt) = 1 := by decide +kernel
   rw [view] at one

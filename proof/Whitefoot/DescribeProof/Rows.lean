@@ -1,11 +1,13 @@
+import Whitefoot.ClauseReadStatements
 import Whitefoot.RowActsStatements
+import Whitefoot.DescribeProof.ClauseReads.Entry
 
 /-!
-# The parts give that a row takes the acts of its edge (part L8)
+# The parts give the statements about rows and reads (part L8)
 
-`RowTakesActs` and `ClauseReadsAvailable` from the parts
-`RowActsStatements.lean` states, and `FormsTakeActs` from the step of a row and
-the way from it to the next arrival.
+`RowTakesActs` from the parts `RowActsStatements.lean` states,
+`ClauseReadsAvailable` from those of `ClauseReadStatements.lean`, and
+`FormsTakeActs` from the step of a row and the way from it to the next arrival.
 -/
 
 namespace Kernel
@@ -17,6 +19,17 @@ theorem rowTakesActs_of_parts (references : ReferencesSelect) (writes : WritesTa
     toFormsTake := forms covered formed typed references writes expressions others R w permits src env start received h free m prior so
     calls := (expressions covered formed typed references writes others R w permits src env start received h free m prior so).calls }
 
+theorem clauseReadsAvailable_of_parts (typed : SourceRootsTyped) (others : OthersAndAtomic) (rows : RowTakesActs)
+    (joins : JoinsAndHeaders) (references : ReferencesSelect) (roots : InvariantRootsLive)
+    (invariants : InvariantsReadThere) (returns : ReturnsReadThere) : ClauseReadsAvailable := by
+  intro covered formed R w permits src env start received h free m prior so
+  exact {
+    toEntryReads := ⟨fun _ _ _ _ _ here formed same meets _ =>
+      ClauseReads.reads_at_entry h.reads h.laws so.execution (h.ownership.counted free) here formed same meets⟩
+    toReturnReads := returns covered formed typed others rows R w permits src env start received h free m prior so
+    toInvariantReads :=
+      invariants covered formed typed others rows joins references roots R w permits src env start received h free m prior so }
+
 theorem formsTakeActs_of_halves (steps : FormsReachEdges) (arrivals : EdgesReachArrivals) : FormsTakeActs := by
   intro covered formed typed references writes expressions others R w permits src env start received h free m prior so
   have step := steps covered formed typed references writes expressions others R w permits src env start received h free m prior so
@@ -25,9 +38,5 @@ theorem formsTakeActs_of_halves (steps : FormsReachEdges) (arrivals : EdgesReach
       free m prior so
     ends := step.ends
     stops := step.stops }
-
-theorem clauseReadsAvailable_of_parts (references : ReferencesSelect) (reads : SelectedReadsAvailable) :
-    ClauseReadsAvailable :=
-  reads references
 
 end Kernel

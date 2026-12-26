@@ -13,17 +13,21 @@
 //! place of the active outcome, unless the active checker rejects the same
 //! node, or one containing it, by a rule the draft defines before REL-5 that
 //! itself rejects that form: at one node that earlier rule's rejection is
-//! the one [DIAG-4]. A formed relation, or one that stops at a compiler
-//! limit or at an earlier rule, leaves the active outcome as it is. Under the
+//! the one [DIAG-4]. A relation this formation forms and the active one
+//! refuses or stops at is the new checker's alone to judge
+//! ([`super::super::model::MovedClause`]), once what it reads is found
+//! accessible, live and valid; one that stops at a compiler limit, where the
+//! active formation refuses it, stops as unsupported. Under the
 //! active rules with no recording nothing here runs, so no verdict of theirs
 //! changes.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::PoisonError;
 
 use crate::syntax::NodeId;
 use crate::syntax::terminal::{FixedTerminal, is_generic_numeric_literal};
-use crate::syntax::views::{PlaceSuffix, SyntaxView};
+use crate::syntax::views::{PlaceSuffix, SyntaxView, TruthOperation};
 use crate::{
     DeclarationClass, DeclarationId, DeclarationRole, LexicalUseRole, Production, ResolvedTarget,
 };
@@ -36,19 +40,21 @@ use super::super::kernel::sources::contracts::{ClauseKind, Contract};
 use super::super::kernel::state::truth_tag;
 use super::super::kernel::number::Num;
 use super::super::kernel::relation::{
-    Bound, CallForm, Connective, DomainSide, Env, FormationFailure, Formed, Literal, Name,
-    Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Subscript, Sum, Unanswered, Untyped,
+    Bound, CallForm, DomainSide, Env, FormationFailure, Formed, Literal, Name,
+    Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Untyped,
     Version, WrittenComparison, WrittenText, form_atoms, form_with_text, value_failure, written_comparison,
 };
-use super::super::{RelationPlace, SemanticIssueKind, SemanticLocation, SemanticRule};
+use super::super::{
+    RelationPlace, SemanticCompilerFailure, SemanticIssueKind, SemanticLocation, SemanticRule, UnsupportedSemanticFeature,
+};
 use super::super::model::{
-    CheckedBooleanOperation, CheckedConst, CheckedConversionMode, CheckedIntegerErrorClass,
+    CheckedConst, CheckedConversionMode, CheckedIntegerErrorClass,
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedNumericType, CheckedType, CheckedValue,
     ConstOperation, FloatType, IntegerType, MeasureCell, MovedClause, NominalId, WindowShape,
 };
 use super::expressions::calls::{conversion_mode, named_float_operation, named_integer_operation};
 use super::generics::{GenericParameter, GenericSubstitution};
-use super::super::postcondition::CheckedPostconditionSelector;
+use super::super::postcondition::{CheckedPostconditionSelector, PayloadRoute};
 use super::{
     CheckContext, CheckStop, Checker, FunctionContext, FunctionSignature, LocalBinding,
     PreludeType, TypeContext,
@@ -63,6 +69,66 @@ pub(super) struct Shadow {
     record: Option<Recorded>,
     /// The draft's rejection of a refused form, under the draft's rules.
     draft: Option<DraftStop>,
+    /// Whether the relation is refused at a concrete instance of its generic
+    /// declaration, where it states nothing [REL-3].
+    inactive: bool,
+    /// Whether the active formation left the relation unformed.
+    unformed: bool,
+    /// The node of the compiler limit the new formation stopped at.
+    limit: Option<crate::NodePath>,
+    /// What the relation reads, as far as the new formation reached.
+    met: Vec<Met>,
+}
+
+/// A root or a selection a relation writes, which rules outside the relation
+/// formation judge: the formation itself asks only whether it has a value.
+#[derive(Clone, Debug)]
+enum Met {
+    /// A binding the place `place` starts at [OWN-17].
+    Root { place: NodeId, declaration: DeclarationId },
+    /// The referent of the last root [REF-2].
+    Referent,
+    /// A field the suffix `suffix` selects, a variant's where `variant` gives
+    /// its position [MOD-5].
+    Field { suffix: NodeId, nominal: NominalId, variant: Option<usize>, field: usize, name: String },
+}
+
+/// One clause or definition whose reads are judged, at `node`.
+#[derive(Clone, Copy)]
+pub(super) struct Judged<'site> {
+    pub(super) check_context: &'site CheckContext<'site>,
+    pub(super) bindings: Option<&'site HashMap<DeclarationId, LocalBinding>>,
+    pub(super) node: NodeId,
+    /// The function whose postcondition it is, the one place that reads a
+    /// value at entry [MSR-3].
+    pub(super) postcondition: Option<&'site FunctionSignature>,
+}
+
+/// Which checker judges a relation, once both have formed it.
+pub(super) enum Decided<T> {
+    /// The active checker formed it.
+    Active(T),
+    /// The new checker alone; a function it does not decide reports the stop.
+    Moves(super::super::SemanticUnsupported),
+    /// The relation states nothing at this concrete instance [REL-3], where
+    /// the active formation gave this.
+    Inactive(CheckStop),
+}
+
+/// The environment of a contract definition read at `site`.
+fn definition_site<'site>(
+    context: FunctionContext<'site, 'site>,
+    bindings: &'site HashMap<DeclarationId, LocalBinding>,
+    site: Site,
+) -> RelationSite<'site> {
+    RelationSite {
+        site,
+        check_context: context.check_context,
+        function: Some(context.function),
+        bindings: Some(bindings),
+        iterations: None,
+        binder: None,
+    }
 }
 
 /// The draft's [REL-5] rejection of a refused form, with what lets an
@@ -115,9 +181,9 @@ struct Recorded {
 }
 
 impl Shadow {
-    /// Whether the new formation formed the relation.
-    pub(super) fn formed(&self) -> bool {
-        self.formed
+    /// This formation, which no test's recording keeps.
+    pub(super) fn unrecorded(self) -> Self {
+        Self { record: None, ..self }
     }
 
     /// Records this relation with the active formation's outcome `old`, and
@@ -162,22 +228,14 @@ pub(super) fn recorded<T>(shadow: Option<Shadow>, old: Result<T, CheckStop>) -> 
     }
 }
 
-/// [`recorded`] for a range clause, which the active formation may leave
-/// unformed at a concrete instance.
-pub(super) fn recorded_optional<T>(
+/// The formations of a range clause, which the active one may leave unformed
+/// at a concrete instance.
+pub(super) fn range_formed<T>(
     shadow: Option<Shadow>,
-    old: Result<Option<T>, CheckStop>,
-) -> Result<Option<T>, CheckStop> {
-    match shadow {
-        Some(shadow) => {
-            let outcome = match &old {
-                Ok(None) => OldOutcome::Unformed,
-                other => outcome(other),
-            };
-            shadow.settled(outcome, old)
-        }
-        None => old,
-    }
+    active: Result<Option<T>, CheckStop>,
+) -> (Option<Shadow>, Result<Option<T>, CheckStop>) {
+    let unformed = matches!(active, Ok(None));
+    (shadow.map(|shadow| Shadow { unformed, ..shadow }), active)
 }
 
 /// What the site of one relation binds.
@@ -247,14 +305,21 @@ impl Checker<'_, '_> {
         if !draft && !recording::active() {
             return None;
         }
-        let formed_at = |site: &RelationSite<'_>, text: &mut _| {
-            form_with_text(node, &Environment { types: &*self.types, site }, text)
+        let met = RefCell::default();
+        let formed_at = |site: &RelationSite<'_>, text: &mut _, met| {
+            form_with_text(node, &Environment { types: &*self.types, site, met }, text)
         };
         let mut text = WrittenText::default();
-        let new = formed_at(&site, &mut text);
+        let new = formed_at(&site, &mut text, Some(&met));
         self.keep_contract(&site, node, selector, &new, &text);
         let formed = new.is_ok();
-        let draft = if draft && self.at_symbolic_instance(&site) {
+        let symbolic = self.at_symbolic_instance(&site);
+        let inactive = !symbolic && matches!(new, Err(FormationFailure::Refused { .. }));
+        let limit = match &new {
+            Err(FormationFailure::Unsupported { node, .. }) => Some(node.clone()),
+            _ => None,
+        };
+        let draft = if draft && symbolic {
             self.draft_rejection(site.site, &new)
         } else {
             None
@@ -265,13 +330,13 @@ impl Checker<'_, '_> {
             let elsewhere = Site::ALL
                 .into_iter()
                 .filter(|other| *other != site.site)
-                .map(|other| (other, formed_at(&RelationSite { site: other, ..site }, &mut WrittenText::default())))
+                .map(|other| (other, formed_at(&RelationSite { site: other, ..site }, &mut WrittenText::default(), None)))
                 .collect();
             Some(self.recorded_relation(site, node, new, text.type_bound, elsewhere))
         } else {
             None
         };
-        Some(Shadow { formed, record, draft })
+        Some(Shadow { formed, record, draft, inactive, unformed: false, limit, met: met.into_inner() })
     }
 
     /// Whether the unit's contract table is filled for the new checker's
@@ -281,42 +346,340 @@ impl Checker<'_, '_> {
         self.types.declarations.rule_set() == crate::RuleSet::Draft || recording::active()
     }
 
-    /// The active formation's `outcome` of one clause of `function`, whose
-    /// contract is kept under `node`. Under the draft's rules a clause it
-    /// stops at as unimplemented, and which the new formation formed, joins
-    /// `moved` and gives `None`; a rejection by an active rule never does.
-    /// Without `moved` every stop stands.
-    pub(super) fn unless_moved<T>(
+    /// What decides the relation written at `judged.node`, where the active
+    /// formation gave `active`. The draft's rejection stands as
+    /// [`recorded`] orders it. Under the draft's rules the new formation also
+    /// decides a form the active one refuses or stops at: one it forms is the
+    /// new checker's, and one it stops at as a compiler limit stops as
+    /// unsupported. Neither formation then has shown that the relation's
+    /// reads are ones it may make, so they are judged first.
+    pub(super) fn decided<T>(
+        &mut self,
+        judged: Judged<'_>,
+        shadow: Option<Shadow>,
+        active: Result<T, CheckStop>,
+    ) -> Result<Decided<T>, CheckStop> {
+        let Some(mut shadow) = shadow else {
+            return active.map(Decided::Active);
+        };
+        let declarations = &self.types.declarations;
+        let active = match declarations.refused_entry_former(judged.node, judged.postcondition)? {
+            Some(refusal) => Err(refusal),
+            None => active,
+        };
+        let met = std::mem::take(&mut shadow.met);
+        let (formed, inactive, limit) = (shadow.formed, shadow.inactive, shadow.limit.take());
+        let refused = shadow.draft.is_some();
+        let old = if shadow.unformed { OldOutcome::Unformed } else { outcome(&active) };
+        let stop = match shadow.settled(old, active) {
+            Ok(value) => return Ok(Decided::Active(value)),
+            Err(stop @ CheckStop::Compiler(_)) => return Err(stop),
+            Err(stop) => stop,
+        };
+        if refused || self.types.declarations.rule_set() != crate::RuleSet::Draft {
+            return Err(stop);
+        }
+        if inactive {
+            return Ok(Decided::Inactive(stop));
+        }
+        if !formed && limit.is_none() {
+            return Err(stop);
+        }
+        self.judge_reads(judged, &met)?;
+        let at = match &limit {
+            Some(limit) => self
+                .types
+                .declarations
+                .tree
+                .node_with_path(limit)
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?,
+            None => judged.node,
+        };
+        let stop = match stop {
+            CheckStop::Unsupported(stop) => stop,
+            _ => self.types.declarations.unsupported_at(UnsupportedSemanticFeature::UnjudgedClause, at)?,
+        };
+        if limit.is_some() {
+            return Err(CheckStop::Unsupported(stop));
+        }
+        Ok(Decided::Moves(stop))
+    }
+
+    /// [`Self::decided`] for a clause of the contract of `context`'s function,
+    /// whose contract is kept under `kept`: one the new checker decides joins
+    /// `moved` and gives `None`, and one that states nothing at this instance
+    /// [REL-3] gives `None` alone.
+    pub(super) fn clause_outcome<T>(
+        &mut self,
+        context: FunctionContext<'_, '_>,
+        (place, node, kept): (RelationPlace, NodeId, &crate::NodePath),
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+        (shadow, active): (Option<Shadow>, Result<T, CheckStop>),
+        moved: &mut Vec<MovedClause>,
+    ) -> Result<Option<T>, CheckStop> {
+        let judged = Judged {
+            check_context: context.check_context,
+            bindings: Some(bindings),
+            node,
+            postcondition: (place == RelationPlace::Postcondition).then_some(context.function),
+        };
+        let function = context.function.id;
+        match self.decided(judged, shadow, active)? {
+            Decided::Active(value) => Ok(Some(value)),
+            Decided::Inactive(_) => {
+                self.deactivate(function, place, kept);
+                Ok(None)
+            }
+            Decided::Moves(stop) => {
+                moved.push(self.moved_clause(function, place, kept, (stop, false))?);
+                Ok(None)
+            }
+        }
+    }
+
+    /// Notes that the relation of `function` in `place` kept under `node`
+    /// states nothing at this instance [REL-3].
+    pub(super) fn deactivate(&self, function: crate::semantic::model::FunctionId, place: RelationPlace, node: &crate::NodePath) {
+        self.types
+            .contracts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .deactivate(function, place, node);
+    }
+
+    /// The relation of `function` in `place` kept under `node`, which the new
+    /// checker alone judges: `stop` is what a function it does not decide
+    /// reports, and `recorded` says that the active checker still has records
+    /// of what the relation reads.
+    pub(super) fn moved_clause(
         &self,
-        moved: Option<&mut Vec<MovedClause>>,
         function: crate::semantic::model::FunctionId,
         place: RelationPlace,
         node: &crate::NodePath,
-        outcome: Result<T, CheckStop>,
-    ) -> Result<Option<T>, CheckStop> {
-        let (stop, moved) = match (outcome, moved) {
-            (Err(CheckStop::Unsupported(stop)), Some(moved))
-                if self.types.declarations.rule_set() == crate::RuleSet::Draft =>
-            {
-                (stop, moved)
-            }
-            (outcome, _) => return outcome.map(Some),
-        };
+        (stop, recorded): (super::super::SemanticUnsupported, bool),
+    ) -> Result<MovedClause, CheckStop> {
         let mut contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(contract) = contracts.move_clause(function, place, node) else {
+        let kept = contracts
+            .move_clause(function, place, node, recorded)
+            .and_then(|contract| Some((contract.formed.clone().ok()?, contract.subscripts.clone())));
+        let Some((relation, subscripts)) = kept else {
             return Err(CheckStop::Unsupported(stop));
         };
-        let Ok(Formed::Plain(relation)) = &contract.formed else {
-            return Err(CheckStop::Unsupported(stop));
-        };
-        moved.push(MovedClause {
+        Ok(MovedClause {
             place,
             node: node.clone(),
-            relation: relation.clone(),
-            subscripts: contract.subscripts.clone(),
+            relation,
+            subscripts,
             stop,
+        })
+    }
+
+    /// The premise a certificate's step writes at `premise`, formed anew: the
+    /// comparison, or the values a named step writes [PRF-1, PRF-2]. The
+    /// certificate's own judgment rejects one that does not form, and one a
+    /// concrete instance's types do not admit is inactive there [REL-3].
+    pub(super) fn shadow_premise(&self, site: RelationSite<'_>, premise: NodeId) -> Result<Option<Shadow>, CheckStop> {
+        if self.types.declarations.rule_set() != crate::RuleSet::Draft {
+            return Ok(None);
+        }
+        let met = RefCell::default();
+        let tree = &self.types.declarations.tree;
+        let environment = Environment { types: &*self.types, site: &site, met: Some(&met) };
+        let formed = match tree.first_child_with(premise, Production::AtomList)? {
+            Some(list) => form_atoms(&tree.children_with(list, Production::Atom)?, &environment).map(|_| ()),
+            None => form_with_text(premise, &environment, &mut WrittenText::default()).map(|_| ()),
+        };
+        // The certificate rejects a step that does not form [PRF-1], and
+        // REF-4 is defined before it.
+        let draft = match &formed {
+            Err(FormationFailure::Rangeless { node, base }) => Some(DraftStop {
+                stop: self.rangeless(node, *base),
+                node: node.clone(),
+                earlier: &[],
+                typing: false,
+            }),
+            _ => None,
+        };
+        Ok(Some(Shadow {
+            formed: formed.is_ok(),
+            record: None,
+            draft,
+            inactive: !self.at_symbolic_instance(&site) && matches!(formed, Err(FormationFailure::Refused { .. })),
+            unformed: false,
+            limit: match formed {
+                Err(FormationFailure::Unsupported { node, .. }) => Some(node),
+                _ => None,
+            },
+            met: met.into_inner(),
+        }))
+    }
+
+    /// Judges the reads of the step's premise at `judged.node` where no active
+    /// form of what it names or states is there to judge them with: the step
+    /// is the new checker's, which asks only for the values.
+    pub(super) fn judge_premise_reads(&mut self, site: RelationSite<'_>, judged: Judged<'_>) -> Result<(), CheckStop> {
+        let Some(shadow) = self.shadow_premise(site, judged.node)? else {
+            return Ok(());
+        };
+        // The certificate rejects a premise that does not form.
+        if !shadow.formed && shadow.limit.is_none() {
+            return recorded(Some(shadow), Ok(()));
+        }
+        self.judge_reads(judged, &shadow.met)
+    }
+
+    /// Judges what the relation or definition at `judged.node` reads by the
+    /// rules the relation formation does not ask, in source order: a binding
+    /// a use has consumed [OWN-17], a reference that is no longer valid
+    /// [REF-2], and a field the writing module has no access to [MOD-5]. What
+    /// a name of a definition reads is judged at the definition.
+    ///
+    /// The switch to the draft's rules (#480) runs this for every relation.
+    fn judge_reads(&mut self, judged: Judged<'_>, met: &[Met]) -> Result<(), CheckStop> {
+        let mut root = None;
+        for read in met {
+            match read {
+                Met::Root { place, declaration } => {
+                    root = None;
+                    if !self.types.declarations.below(judged.node, *place)? {
+                        continue;
+                    }
+                    let Some(local) = judged.bindings.and_then(|bindings| bindings.get(declaration)) else {
+                        continue;
+                    };
+                    self.types.declarations.require_live(local, *place)?;
+                    root = Some((*place, local));
+                }
+                Met::Referent => {
+                    let Some((place, local)) = root.take() else {
+                        continue;
+                    };
+                    self.check_reference_valid(local, place)?;
+                }
+                Met::Field { .. } => self.judge_access(judged, read)?,
+            }
+        }
+        Ok(())
+    }
+
+    /// Judges each field a type invariant of `declaration` selects
+    /// [`Self::judge_reads`]: its binder is its one root, and is live.
+    pub(super) fn judge_invariant_access(
+        &self,
+        check_context: &CheckContext<'_>,
+        declaration: DeclarationId,
+        node: NodeId,
+        shadow: Option<&Shadow>,
+    ) -> Result<(), CheckStop> {
+        let check_context = CheckContext {
+            writing_module: self
+                .types
+                .declarations
+                .resolved
+                .declaration(declaration)
+                .and_then(crate::DeclarationRecord::module),
+            ..*check_context
+        };
+        let judged = Judged { check_context: &check_context, bindings: None, node, postcondition: None };
+        for read in shadow.iter().flat_map(|shadow| &shadow.met) {
+            self.judge_access(judged, read)?;
+        }
+        Ok(())
+    }
+
+    fn judge_access(&self, judged: Judged<'_>, read: &Met) -> Result<(), CheckStop> {
+        let Met::Field { suffix, nominal, variant, field, name } = read else {
+            return Ok(());
+        };
+        if !self.types.declarations.below(judged.node, *suffix)? {
+            return Ok(());
+        }
+        self.types
+            .reject_inaccessible_field(judged.check_context, *nominal, *variant, *field, name, *suffix)
+    }
+
+    /// Judges the contract definition written as `expression`, which the
+    /// active formation gave `stop` for, by the new formation: where it has a
+    /// value in a requirement or in a postcondition, or reaches a compiler
+    /// limit in one, its reads are judged and the stop its clauses report is
+    /// given; `None` where neither has a value of it.
+    pub(super) fn definition_stop(
+        &mut self,
+        context: FunctionContext<'_, '_>,
+        expression: NodeId,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+        stop: &CheckStop,
+    ) -> Result<Option<super::super::SemanticUnsupported>, CheckStop> {
+        // Only a postcondition reads a value at entry, so a refusal at one
+        // site does not show that the definition has no value at the other.
+        let formations = [Site::Requires, Site::Ensures].map(|site| {
+            self.value_failure_in(definition_site(context, bindings, site), expression)
         });
-        Ok(None)
+        let limited = |failure: &Option<FormationFailure>| matches!(failure, Some(FormationFailure::Unsupported { .. }));
+        let Some((failure, met)) = formations
+            .iter()
+            .find(|(failure, _)| failure.is_none())
+            .or_else(|| formations.iter().find(|(failure, _)| limited(failure)))
+        else {
+            let rangeless = formations.iter().find_map(|(failure, _)| match failure {
+                Some(FormationFailure::Rangeless { node, base }) => Some(self.rangeless(node, *base)),
+                _ => None,
+            });
+            return rangeless.map_or(Ok(None), Err);
+        };
+        self.judge_reads(
+            Judged {
+                check_context: context.check_context,
+                bindings: Some(bindings),
+                node: expression,
+                postcondition: None,
+            },
+            met,
+        )?;
+        if let CheckStop::Unsupported(stop) = stop {
+            return Ok(Some(stop.clone()));
+        }
+        let at = match failure {
+            Some(FormationFailure::Unsupported { node, .. }) => self
+                .types
+                .declarations
+                .tree
+                .node_with_path(node)
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?,
+            _ => expression,
+        };
+        self.types
+            .declarations
+            .unsupported_at(UnsupportedSemanticFeature::UnjudgedClause, at)
+            .map(Some)
+    }
+
+    /// Why the new formation gives the contract definition written as
+    /// `expression` no value in a requirement nor in a postcondition; `None`
+    /// where it gives one in either.
+    pub(super) fn definition_failures(
+        &self,
+        context: FunctionContext<'_, '_>,
+        expression: NodeId,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> Option<[FormationFailure; 2]> {
+        let failure = |site| self.value_failure_in(definition_site(context, bindings, site), expression).0;
+        Some([failure(Site::Requires)?, failure(Site::Ensures)?])
+    }
+
+    /// Whether the contract definition written as `expression` has no value at
+    /// this concrete instance alone, whose types its form does not admit: the
+    /// clauses that read it are inactive there [REL-3].
+    pub(super) fn definition_inactive(
+        &self,
+        context: FunctionContext<'_, '_>,
+        expression: NodeId,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+    ) -> bool {
+        !self.at_symbolic_instance(&definition_site(context, bindings, Site::Requires))
+            && self
+                .definition_failures(context, expression, bindings)
+                .is_some_and(|failures| failures.iter().all(|failure| matches!(failure, FormationFailure::Refused { .. })))
     }
 
     /// Keeps the certificate written after a local invariant of `function`
@@ -337,13 +700,6 @@ impl Checker<'_, '_> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .add_invariant_name(name);
-    }
-
-    /// How many of the invariants the type `nominal` declares are inactive at
-    /// this instance [REL-3].
-    pub(super) fn inactive_invariants(&self, nominal: NominalId) -> usize {
-        let contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
-        contracts.invariants(nominal).iter().filter(|contract| contract.inactive).count()
     }
 
     /// Whether the unit's contract table holds each of the `count` invariants
@@ -390,7 +746,7 @@ impl Checker<'_, '_> {
         }
         let contract = |result_list: bool| Contract {
             node: selector.map_or(path, |selector| &selector.block).clone(),
-            route: selector.and_then(|selector| selector.route),
+            route: selector.and_then(|selector| selector.route).map(|route| route.tag),
             ordinal: selector.map_or(0, |selector| selector.ordinal),
             result_list,
             spelling: relation_spelling(tree, node),
@@ -402,6 +758,7 @@ impl Checker<'_, '_> {
             reads: text.reads.clone(),
             names: text.names.clone(),
             subscripts: text.subscripts.clone(),
+            payloads: text.payloads.clone(),
         };
         let mut contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
         let clause = match site.site {
@@ -517,6 +874,14 @@ impl Checker<'_, '_> {
                     typing: true,
                 });
             }
+            Err(FormationFailure::Rangeless { node, base }) => {
+                return Some(DraftStop {
+                    stop: self.rangeless(node, *base),
+                    node: node.clone(),
+                    earlier: &[],
+                    typing: false,
+                });
+            }
             Err(FormationFailure::Refused { node, reason }) => (node, *reason, None),
             Err(FormationFailure::Pending(read)) => {
                 let SemanticLocation::SourceNode(node, _) = &read.read;
@@ -562,6 +927,25 @@ impl Checker<'_, '_> {
         })
     }
 
+    /// The rejection of the range step at `node` over a base of type `base`,
+    /// which gives no range kind [REF-4].
+    fn rangeless(&self, node: &crate::NodePath, base: CheckedType) -> CheckStop {
+        let Some(at) = self.types.declarations.tree.node_with_path(node) else {
+            return SemanticCompilerFailure::InvalidCanonicalTree.into();
+        };
+        match self.types.checked_type_name(base) {
+            Ok(base) => self.types.declarations.issue_value(
+                SemanticRule::Ref4,
+                at,
+                SemanticIssueKind::RangeStepOverNoRun {
+                    base,
+                    mechanical_fix: super::repairs::RANGE_STEP_OVER_NO_RUN,
+                },
+            ),
+            Err(stop) => stop,
+        }
+    }
+
     /// The rejection of the operation or the operand at `node`, whose type
     /// meets no row, as the active formation words it: `operand` is the type
     /// the row takes there and the type found.
@@ -601,6 +985,7 @@ fn relation_spelling(tree: &SyntaxView<'_>, node: NodeId) -> String {
             tree.production(*child),
             Ok(Production::RangeClause
                 | Production::ClauseExpr
+                | Production::Relation
                 | Production::AffineExpr
                 | Production::CompareOp)
         )
@@ -624,20 +1009,21 @@ fn relation_spelling(tree: &SyntaxView<'_>, node: NodeId) -> String {
 
 impl Checker<'_, '_> {
     /// The new formation of the relation at `node` in `site`'s environment,
-    /// recorded nowhere, and each subscript it reads: a certificate step's
+    /// recorded nowhere, and what its text keeps: a certificate step's
     /// comparison [PRF-1].
     pub(super) fn form_in(
         &self,
         site: RelationSite<'_>,
         node: NodeId,
-    ) -> (Result<Formed<Read>, FormationFailure>, Vec<Subscript>) {
+    ) -> (Result<Formed<Read>, FormationFailure>, WrittenText) {
         let mut text = WrittenText::default();
         let environment = Environment {
             types: &*self.types,
             site: &site,
+            met: None,
         };
         let formed = form_with_text(node, &environment, &mut text);
-        (formed, text.subscripts)
+        (formed, text)
     }
 
     /// A certificate step's comparison at `node`, its operator as written
@@ -653,6 +1039,7 @@ impl Checker<'_, '_> {
             &Environment {
                 types: &*self.types,
                 site: &site,
+                met: None,
             },
         )
     }
@@ -660,14 +1047,17 @@ impl Checker<'_, '_> {
     /// Why the new formation gives the expression at `node` no value in
     /// `site`'s environment, as a clause that names its definition reads it;
     /// `None` where it gives one.
-    pub(super) fn value_failure_in(&self, site: RelationSite<'_>, node: NodeId) -> Option<FormationFailure> {
-        value_failure(
+    fn value_failure_in(&self, site: RelationSite<'_>, node: NodeId) -> (Option<FormationFailure>, Vec<Met>) {
+        let met = RefCell::default();
+        let failure = value_failure(
             node,
             &Environment {
                 types: &*self.types,
                 site: &site,
+                met: Some(&met),
             },
-        )
+        );
+        (failure, met.into_inner())
     }
 
     /// The new formation of the values a named certificate step writes, in
@@ -682,6 +1072,7 @@ impl Checker<'_, '_> {
             &Environment {
                 types: &*self.types,
                 site: &site,
+                met: None,
             },
         )
     }
@@ -703,7 +1094,10 @@ impl Checker<'_, '_> {
         let index = records
             .iter()
             .position(|record| record.block == selector.block)?;
-        let datums = Checker::postcondition_result_datums(&records[index], context.function, selector);
+        let datums = self
+            .types
+            .postcondition_result_datums(&records[index], context.function, selector)
+            .ok()?;
         let check_context = CheckContext {
             active_postcondition: Some(super::PostconditionCheckContext {
                 record: index,
@@ -714,7 +1108,7 @@ impl Checker<'_, '_> {
         };
         let tree = &self.types.declarations.tree;
         let clause = tree.node_with_path(&selector.block)?;
-        let expression = tree.first_child_with(clause, Production::ClauseExpr).ok()??;
+        let expression = tree.relation(clause).ok()??;
         // A postcondition is keyed by its block and carries its route.
         self.shadow_contract(
             RelationSite {
@@ -734,6 +1128,9 @@ impl Checker<'_, '_> {
 struct Environment<'env, 'unit> {
     types: &'env TypeContext<'unit>,
     site: &'env RelationSite<'env>,
+    /// Where the roots and selections the formation reaches are kept, for
+    /// [`Checker::judge_reads`].
+    met: Option<&'env RefCell<Vec<Met>>>,
 }
 
 /// The roles a place base's name is used in, by the site it is written at.
@@ -743,7 +1140,27 @@ const VALUE_ROLES: [LexicalUseRole; 3] = [
     LexicalUseRole::ProofValue,
 ];
 
+#[cfg(test)]
+thread_local! {
+    static READS_MET: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The roots and selections this thread's formations have recorded since the
+/// last call, for a test that bounds the work a chain of definitions takes.
+#[cfg(test)]
+pub(crate) fn take_reads_met() -> usize {
+    READS_MET.take()
+}
+
 impl Environment<'_, '_> {
+    fn meet(&self, met: Met) {
+        if let Some(all) = self.met {
+            #[cfg(test)]
+            READS_MET.set(READS_MET.get() + 1);
+            all.borrow_mut().push(met);
+        }
+    }
+
     fn tree_view(&self) -> &SyntaxView<'_> {
         &self.types.declarations.tree
     }
@@ -771,7 +1188,7 @@ impl Environment<'_, '_> {
         if tree.production(node).ok()? != Production::ContractDefine {
             return None;
         }
-        tree.first_child_with(node, Production::Expr).ok()?
+        tree.definition(node).ok()
     }
 
     fn parameter_root(&self, declaration: DeclarationId) -> Option<Root> {
@@ -810,7 +1227,7 @@ impl Environment<'_, '_> {
     }
 
     /// A field step: one the value's type declares [REL-2].
-    fn field(&self, ty: CheckedType, name: &str) -> Result<StepForm, Unanswered> {
+    fn field(&self, suffix: NodeId, ty: CheckedType, name: &str) -> Result<StepForm, Unanswered> {
         let CheckedType::Nominal(nominal) = ty else {
             return Err(Unanswered::Refused(Refusal::NoSuchStep));
         };
@@ -827,6 +1244,7 @@ impl Environment<'_, '_> {
                 .iter()
                 .position(|field| field.name == name)
                 .map(|ordinal| {
+                    self.meet(Met::Field { suffix, nominal, variant: None, field: ordinal, name: name.to_owned() });
                     StepForm::Field(
                         u32::try_from(ordinal).unwrap_or(u32::MAX),
                         fields[ordinal].ty,
@@ -839,7 +1257,7 @@ impl Environment<'_, '_> {
 
     /// A payload step: a field of a variant the value's type declares
     /// [REL-2].
-    fn payload(&self, ty: CheckedType, variant: &str, name: &str) -> Result<StepForm, Unanswered> {
+    fn payload(&self, suffix: NodeId, ty: CheckedType, variant: &str, name: &str) -> Result<StepForm, Unanswered> {
         let CheckedType::Nominal(nominal) = ty else {
             return Err(Unanswered::Refused(Refusal::NoSuchStep));
         };
@@ -860,6 +1278,13 @@ impl Environment<'_, '_> {
             .iter()
             .position(|field| field.name == name)
             .ok_or(Unanswered::Refused(Refusal::NoSuchStep))?;
+        self.meet(Met::Field {
+            suffix,
+            nominal,
+            variant: Some(variant.tag as usize),
+            field: ordinal,
+            name: name.to_owned(),
+        });
         Ok(StepForm::Payload {
             variant: variant.tag,
             field: u32::try_from(ordinal).unwrap_or(u32::MAX),
@@ -1179,7 +1604,7 @@ impl Env for Environment<'_, '_> {
                 (!entry).then_some(Version::AtPoint)
             }
             (Site::Requires, _) => (!entry).then_some(Version::Entry),
-            (Site::Ensures, Root::Result(_)) => (!entry).then_some(Version::Exit),
+            (Site::Ensures, Root::Result(_) | Root::Routed { .. }) => (!entry).then_some(Version::Exit),
             // [MSR-3] a postcondition reads a reference parameter whose row
             // writes it at two versions, and every other parameter at its
             // one version at entry; the entry former names the first kind.
@@ -1232,11 +1657,18 @@ impl Env for Environment<'_, '_> {
             if self.site.site != Site::Ensures {
                 return Err(unbound);
             }
-            let (ordinal, ty) = Checker::active_result_datum(self.site.check_context, &spelling)
+            let datum = Checker::active_result_datum(self.site.check_context, &spelling)
                 .ok_or(unbound)?;
             return Ok(Name::Value {
-                root: Root::Result(ordinal),
-                selected: Selected::Value(ty),
+                root: match datum.route {
+                    Some(PayloadRoute { tag, field, .. }) => Root::Routed {
+                        ordinal: datum.ordinal,
+                        variant: tag,
+                        field,
+                    },
+                    None => Root::Result(datum.ordinal),
+                },
+                selected: Selected::Value(datum.ty),
             });
         }
         let (declaration, class) = self.used(pbase, &VALUE_ROLES).ok_or(unbound)?;
@@ -1306,6 +1738,7 @@ impl Env for Environment<'_, '_> {
                     .bindings
                     .and_then(|bindings| bindings.get(&declaration))
                     .ok_or(unbound)?;
+                self.meet(Met::Root { place, declaration });
                 let root = self
                     .parameter_root(declaration)
                     .unwrap_or(Root::Local(local.binding));
@@ -1394,9 +1827,9 @@ impl Env for Environment<'_, '_> {
         let unselected = Unanswered::Preceded("TYPE-7");
         match tree.place_suffix(suffix).map_err(|_| Unanswered::Malformed)? {
             PlaceSuffix::Dereference => match selected {
-                Selected::Holder { ty, range: true } => Ok(StepForm::Referent(Selected::Run(ty))),
-                Selected::Holder { ty, range: false } => {
-                    Ok(StepForm::Referent(Selected::Value(ty)))
+                Selected::Holder { ty, range } => {
+                    self.meet(Met::Referent);
+                    Ok(StepForm::Referent(if range { Selected::Run(ty) } else { Selected::Value(ty) }))
                 }
                 _ => Err(no_step),
             },
@@ -1406,7 +1839,12 @@ impl Env for Environment<'_, '_> {
                 Selected::Value(ty) => Ok(StepForm::Element(self.element(ty)?)),
                 Selected::Holder { .. } => Err(unselected),
             },
-            PlaceSuffix::Range { .. } => Err(no_step),
+            // A relation reads one value, so no range step is a read of one;
+            // [REF-4] judges first whether the base has a run to select.
+            PlaceSuffix::Range { .. } => match selected {
+                Selected::Value(ty) if self.types.draft_range_kind(ty) == Some(false) => Err(Unanswered::Rangeless(ty)),
+                _ => Err(no_step),
+            },
             PlaceSuffix::Member(member) => {
                 let name = self
                     .member_name(member.field)
@@ -1414,7 +1852,7 @@ impl Env for Environment<'_, '_> {
                 if let Some(variant) = member.variant {
                     let variant = self.member_name(variant).ok_or(Unanswered::Malformed)?;
                     return match selected {
-                        Selected::Value(ty) => self.payload(ty, &variant, &name),
+                        Selected::Value(ty) => self.payload(suffix, ty, &variant, &name),
                         Selected::Holder { .. } => Err(unselected),
                         Selected::Run(_) | Selected::Pages(_) => Err(no_step),
                     };
@@ -1473,7 +1911,7 @@ impl Env for Environment<'_, '_> {
                                 return Ok(StepForm::Content(content));
                             }
                         }
-                        self.field(ty, &name)
+                        self.field(suffix, ty, &name)
                     }
                     Selected::Holder { .. } => Err(unselected),
                     Selected::Run(_) | Selected::Pages(_) => Err(no_step),
@@ -1519,7 +1957,7 @@ impl Env for Environment<'_, '_> {
     // The switch to the draft's rules (#480) makes this always false: it
     // drops the method and `limits_nodes`, writes `is True` in the fixtures that state a bare
     // truth value, `kernel/sources/tests/truths.rs` among them, and adds the
-    // repairs of the three refusals (`repairs::relation_not_formed`).
+    // repair of a relation of too many nodes (`repairs::relation_not_formed`).
     fn admits_bare_truth(&self) -> bool {
         self.types.declarations.rule_set() == crate::RuleSet::Active
     }
@@ -1585,21 +2023,11 @@ impl Env for Environment<'_, '_> {
             return Err(Unanswered::Refused(Refusal::NotAValue));
         };
         let spelling = crate::operation_family_spelling(operation).ok_or(Unanswered::Malformed)?;
-        let boolean = [
-            CheckedBooleanOperation::And,
-            CheckedBooleanOperation::Or,
-            CheckedBooleanOperation::ExclusiveOr,
-            CheckedBooleanOperation::Not,
-        ]
-        .into_iter()
-        .find(|operation| operation.spelling() == spelling);
-        if let Some(operation) = boolean {
-            return Ok(CallForm::Connective(match operation {
-                CheckedBooleanOperation::And => Connective::And,
-                CheckedBooleanOperation::Or => Connective::Or,
-                CheckedBooleanOperation::ExclusiveOr => Connective::Xor,
-                CheckedBooleanOperation::Not => Connective::Not,
-            }));
+        if let Some(operation) = TruthOperation::ALL
+            .into_iter()
+            .find(|operation| operation.spelling() == spelling)
+        {
+            return Ok(CallForm::Connective(operation));
         }
         // A type argument the formation reads no numeric type from selects
         // no row whose result is a value of a relation.

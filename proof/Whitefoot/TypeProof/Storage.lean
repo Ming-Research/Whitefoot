@@ -199,6 +199,9 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     size := constantSize inv
     noValue := fun t => (rowOf inv t).parts == .payloadFieldsOwned && (payloadTypes inv t).isEmpty
     readOnly := readOnlyHandle
+    run := fun t => match t with
+      | .run .. => true
+      | _ => false
     primitive := rowPrimitive
     releaseAction := releaseAction inv []
     word := Ty.u64
@@ -235,11 +238,11 @@ def ReadsBack (op : SegmentOps) : Prop :=
         descriptor st q = some (ns.length, 0, ns.sum) ∧
         ∀ val : Valuation,
           selStep tc val st (.one q) (.segAll t) =
-            some (.elems q (slotPlaces (tc.subscript t) q 0 ns.sum (offsets 0 ns.sum))) ∧
+            some (.elems q.run (slotPlaces (tc.subscript t) q 0 ns.sum (offsets 0 ns.sum))) ∧
           (∀ i n, ns[val i]? = some n →
             let a := (ns.take (val i)).sum
             selStep tc val st (.one q) (.segment t i) =
-              some (.elems q (slotPlaces (tc.subscript t) q 0 ns.sum (offsets a (a + n))))) ∧
+              some (.elems q.run (slotPlaces (tc.subscript t) q 0 ns.sum (offsets a (a + n))))) ∧
           ∀ act b, concretize tc val st act b = some (.one q) →
             lenOf tc val st act b = some ns.length ∧
             lenOf tc val st act (b.extend [.segAll t]) = some ns.sum ∧

@@ -555,9 +555,12 @@ inductive Ver where
   deriving DecidableEq
 
 /-- One lookup in a storage layout. Range capture offsets use their
-own ordered list and do not query the layout of the backing object. -/
+own ordered list and do not query the layout of the backing object. A segment
+is looked up at its position, as an element is, and any other selector of a
+row by itself. -/
 inductive LayoutQuery where
   | slot (index : Int)
+  | segment (index : Int)
   | rowSlots (sel : SRowSelection)
   | measure (name : String)
 
@@ -566,13 +569,22 @@ def LayoutQuery.lookup (z : Int) : Option String → LayoutQuery
   | none => .slot z
   | some m => .measure m
 
+/-- The query of a row's selector, where `idx` gives the positions: a segment's
+at the integer its position has. -/
+def LayoutQuery.group (idx : String → Option Int) : SRowSelection → LayoutQuery
+  | .segment x =>
+    match idx x with
+    | some z => .segment z
+    | none => .rowSlots (.segment x)
+  | sel => .rowSlots sel
+
 /-- What chapter 11's state reads from other chapters beyond what the
 relation language reads. -/
 structure StateSetting extends RelSetting where
   /-- The base, ordered elements and selecting key sets of the last range
   binding. A setting without binding history cannot witness a capture absent
   from the store. -/
-  rangeBinding : History → Root → Option (Place × List Place × List Place) := fun _ _ => none
+  rangeBinding : History → Root → Option (RunBase × List Place × List Place) := fun _ _ => none
   /-- The prelude's `Bool`, the type of a truth value (appendix A, L13). -/
   truth : Ty
   /-- The cells used by L4 to resolve REF-4 selectors, when this

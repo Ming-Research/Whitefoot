@@ -182,9 +182,9 @@ def otherValues (act : ActId) (v : Held) : List Held :=
   let gone := Place.binding act "missing"
   let refs := match v with
     | .owned _ => [Held.ref gone]
-    | .ref p ks => [.ref gone ks, .ref ⟨p.root, []⟩ ks, .ref (p.below [0]) ks, .ref p (p :: ks), .range p [p] ks]
+    | .ref p ks => [.ref gone ks, .ref ⟨p.root, []⟩ ks, .ref (p.below [0]) ks, .ref p (p :: ks), .range p.run [p] ks]
     | .range b es ks =>
-      [.range b [] ks, .range b (es.drop 1) ks, .range b es.reverse ks, .range gone es ks, .range b es (b :: ks), .ref b ks]
+      [.range b [] ks, .range b (es.drop 1) ks, .range b es.reverse ks, .range gone.run es ks, .range b es (b :: ks), .ref b ks]
   (refs ++ [.owned .unit, .owned (u 9), .owned (boxed (u 9)), .owned (empty 2), .owned (.agg false 1 .nil)]).filter
     (· != v)
 

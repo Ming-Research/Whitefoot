@@ -83,7 +83,10 @@ structure TRow where
   releaseAction : Bool := false
   state : Option String := none
   keyed : Bool := false
+  keySet : Bool := false
+  entryView : Option String := none
   readOnly : Bool := false
+  run : Bool := false
 
 /-- The types the fixtures name, each the type of a case it transcribes. -/
 def rows : List TRow := [
@@ -113,13 +116,13 @@ def rows : List TRow := [
   { name := "Array<u64>", copy := true, elem := some "u64", rangeKind := some .contiguous },
   { name := "ArrayPair", copy := true, fields := ["Array<u64>", "Array<u64>"] },
   { name := "Array<u8>", copy := true, elem := some "u8", rangeKind := some .contiguous },
-  { name := "Range<u8>", copy := true, elem := some "u8", rangeKind := some .contiguous },
-  { name := "Range<u64>", copy := true, elem := some "u64", rangeKind := some .contiguous },
-  { name := "Range<Slots<u8>>", elem := some "Slots<u8>", rangeKind := some .contiguous },
-  { name := "Range<Box<u64>>", elem := some "Box<u64>", rangeKind := some .contiguous },
+  { name := "Range<u8>", copy := true, elem := some "u8", rangeKind := some .contiguous, run := true },
+  { name := "Range<u64>", copy := true, elem := some "u64", rangeKind := some .contiguous, run := true },
+  { name := "Range<Slots<u8>>", elem := some "Slots<u8>", rangeKind := some .contiguous, run := true },
+  { name := "Range<Box<u64>>", elem := some "Box<u64>", rangeKind := some .contiguous, run := true },
   { name := "Paged<u64>", elem := some "u64", window := true, rangeKind := some .run, pageSize := 4 },
   { name := "PagedPair", fields := ["Paged<u64>", "Paged<u64>"] },
-  { name := "Run<u64>", elem := some "u64", rangeKind := some .run },
+  { name := "Run<u64>", elem := some "u64", rangeKind := some .run, run := true },
   { name := "Ring<u64>", elem := some "u64", window := true, ring := true },
   { name := "Ring<Shared>", elem := some "Shared", window := true, ring := true },
   { name := "RingSlots", fields := ["Shared", "Shared"] },
@@ -148,7 +151,7 @@ def rows : List TRow := [
   { name := "Deep", fields := ["Outer", "u64"] },
   { name := "OuterPair", fields := ["Outer", "Outer"] },
   { name := "Array<Outer>", elem := some "Outer", rangeKind := some .contiguous },
-  { name := "Range<Outer>", elem := some "Outer", rangeKind := some .contiguous },
+  { name := "Range<Outer>", elem := some "Outer", rangeKind := some .contiguous, run := true },
   { name := "E", variants := [["u64", "u64"], ["u64", "u64"]] },
   { name := "Slots<E>", elem := some "E", window := true, rangeKind := some .contiguous },
   { name := "Top", fields := ["Slots<E>", "Slots<E>"] },
@@ -167,13 +170,21 @@ def rows : List TRow := [
   { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
   { name := "Option<u8>", copy := true, variants := [[], ["u8"]] },
   { name := "Map<u8>", elem := some "Option<u8>", keyed := true, releaseAction := true },
+  { name := "KeySet", keySet := true, releaseAction := true },
+  { name := "Entries<u8>", elem := some "Option<u8>", entryView := some "Option<u8>" },
+  { name := "MapPair", fields := ["Map<u8>", "Map<u8>"] },
   { name := "Option<Three>", variants := [[], ["Box<u64>"], ["Box<u64>"]] },
   { name := "Map<Three>", elem := some "Option<Three>", keyed := true, releaseAction := true },
   { name := "Shared<Map<u8>>", handle := true, releaseAction := true, state := some "Map<u8>" },
   { name := "Option<Box<u64>>", variants := [[], ["Box<u64>"]] },
   { name := "Map<Box<u64>>", elem := some "Option<Box<u64>>", keyed := true, releaseAction := true },
+  { name := "Option<Map<u8>>", variants := [[], ["Map<u8>"]] },
+  { name := "Map<Map<u8>>", elem := some "Option<Map<u8>>", keyed := true, releaseAction := true },
+  { name := "Entries<Map<u8>>", elem := some "Option<Map<u8>>", entryView := some "Option<Map<u8>>" },
   { name := "WinNode", fields := ["Slots<WinNode>"] },
-  { name := "Slots<WinNode>", elem := some "WinNode", window := true, rangeKind := some .contiguous }]
+  { name := "Slots<WinNode>", elem := some "WinNode", window := true, rangeKind := some .contiguous },
+  { name := "HandlePair", fields := ["Shared", "Shared<u8>"] },
+  { name := "HandleChoice", variants := [["Shared"], ["Shared<u8>"]] }]
 
 /-- The row of a type, or the default row. -/
 def row (t : T) : TRow := (rows.find? (·.name == t)).getD { name := t }
@@ -205,7 +216,10 @@ def cells : TypeCells T where
   state t := (row t).state
   scalar := namedScalar
   keyed t := (row t).keyed
+  keySet t := (row t).keySet
+  entryView t := (row t).entryView
   readOnly t := (row t).readOnly
+  run t := (row t).run
 
 /-! ## Values -/
 
@@ -351,13 +365,17 @@ def stepRow (b : Body T) (act : ActId) (sel : Sel) (s : StepR T) (k : Sel → Ro
       | none => .outside "a subscript past the elements of a range"
   | .one q, .range t lo hi =>
     withSym b act lo fun l => withSym b act hi fun h' =>
-      withShape t q fun h c => k (.elems q (slotsAt t q h c (offsets l h')))
+      withShape t q fun h c => k (.elems q.run (slotsAt t q h c (offsets l h')))
   | .elems base es, .range _ lo hi =>
+    if base.keyed then .outside "a range of selected entries" else
     withSym b act lo fun l => withSym b act hi fun h' => k (.elems base ((es.drop l).take (h' - l)))
+  | .elems base es, .measure m =>
+    if m == Layout.len && base.keyed then k (.one (base.below [Layout.lengths, es.length]))
+    else .outside "a measure of a range that no place holds"
   | .one q, .page t p =>
     withSym b act p fun n => withWords q [Layout.len] fun lens =>
       let bsz := cells.pageSize t
-      withShape t q fun h c => k (.elems q (slotsAt t q h c (offsets (n * bsz) (min ((n + 1) * bsz) (lens.getD 0 0)))))
+      withShape t q fun h c => k (.elems q.run (slotsAt t q h c (offsets (n * bsz) (min ((n + 1) * bsz) (lens.getD 0 0)))))
   | .one q, .key i =>
     match b.syms.find? (·.1 == i) with
     | some (_, x) =>
@@ -404,10 +422,21 @@ def onePlace (sel : Sel) (k : Place → Row Pt) : Row Pt :=
   | .one q => k q
   | .elems _ _ => .outside "a range used as one place"
 
+/-- A place read by value: the length a range reference captured is counted
+from the reference, which alone is read. -/
+def readRow (b : Body T) (act : ActId) (p : RPlace T) (k : Held → Row Pt) : Row Pt :=
+  match p.root, isCapturedLength cells b p with
+  | .binding r, true =>
+    .read (Place.binding act r) fun h =>
+      match h with
+      | .range _ es _ => k (.owned (.int 64 false es.length))
+      | _ => .outside "a captured length of no range"
+  | _, _ => resolveRow b act p fun sel => onePlace sel fun q => .read q k
+
 /-- An operand: its resolution, then a read of a bare place or a consumption. -/
 def leafRow (b : Body T) (act : ActId) : Leaf T → (Held → Row Pt) → Row Pt
   | .lit v, k => k (.owned v)
-  | .use p .bare, k => resolveRow b act p fun sel => onePlace sel fun q => .read q k
+  | .use p .bare, k => readRow b act p k
   | .use p .move, k => resolveRow b act p fun sel => onePlace sel fun q => .consume q k
 
 /-- Operands in order. -/
@@ -516,12 +545,16 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (k : Nat) (e : 
     resolveRow b act p fun left => onePlace left fun x =>
       resolveRow b act q fun right => onePlace right fun y =>
         .read x fun a => .read y fun d => .write x d (.write y a next)
-  | .read p => resolveRow b act p fun sel => onePlace sel fun q => .read q fun _ => next
+  | .read p => readRow b act p fun _ => next
   | .formRef r p => captureRow b act p fun ks sel => .write (Place.binding act r) (sel.capture ks) next
   | .formRange r base lo hi =>
     match b.placeTy cells base with
     | some t => captureRow b act (base.extend [.range t lo hi]) fun ks sel => .write (Place.binding act r) (sel.capture ks) next
     | none => .outside "a range over a base of no known type"
+  | .formEntries r m keys _ =>
+    captureRow b act m fun ks sel => onePlace sel fun q =>
+      captureRow b act keys fun ks' sel' => onePlace sel' fun s =>
+        .mapEntries (.ref q ks) (.ref s ks') fun h => .write (Place.binding act r) h next
   | .destructure l bs cov =>
     leafRow b act l fun h =>
       let part := fun (i : Nat) => Held.owned (((ownedOf h).at? [i]).getD .unit)
@@ -692,17 +725,33 @@ literal, its own number. -/
 def valOf (vals : Vals) (act : ActId) (s : Sym) : Nat :=
   ((vals.find? (·.1 == (act, s))).map (·.2)).getD s.own
 
-/-- The symbols the written places of a node's events capture. -/
+/-- The symbols the written places of a node's events capture, and those its
+selections of map entries give their key sets. -/
 def nodeSyms (node : Node T) : List Sym :=
-  (node.evs.flatMap Ev.places).flatMap fun p =>
+  ((node.evs.flatMap Ev.places).flatMap fun p =>
     p.steps.flatMap fun
       | .index _ i | .key i | .segment _ i | .page _ i => [i]
       | .range _ lo hi => [lo, hi]
-      | _ => []
+      | _ => []) ++
+  node.evs.filterMap fun
+    | .formEntries _ _ _ i => some i
+    | _ => none
+
+/-- The code of the keys of a key set, or of the key set a reference is to
+[PRE-1]. -/
+def keySetValue (s : Store) : Held → Option Nat
+  | .owned v => (Prelude.KeySet.ofOwned v).map Prelude.KeySet.capture
+  | .ref q _ =>
+    match s.get? q with
+    | some (.owned v) => (Prelude.KeySet.ofOwned v).map Prelude.KeySet.capture
+    | _ => none
+  | .range .. => none
 
 /-- The value of a symbol captured from a binding that holds `h`: a number's
-own value, or the code of the bytes a key's reference names [OP-4]. -/
-def symValue (s : Store) : Held → Nat
+own value, the code of the bytes a key's reference names [OP-4], or that of
+a key set's keys. -/
+def symValue (s : Store) (h : Held) : Nat :=
+  (keySetValue s h).getD <| match h with
   | .range _ ps _ => Sparse.index (ps.filterMap fun p =>
       match s.get? p with
       | some (.owned v) => Prelude.KeySet.byte (some v)
@@ -772,11 +821,14 @@ leaves a value with release work in a binding of a copied type
 (`ReturnedCopiesOwnNothing`); or the last
 return of a started context meets a walk that ends other handles of the
 result than the walk of the function's result type (`StartsWalkTheirType`,
-read at the one value the walk is applied to). -/
-def premiseFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (f : Frame Pt) (here : String)
-    (res : RowResult Pt) : List Finding :=
+read at the one value the walk is applied to). And whether the row hands on a
+handle no access of its event found at that type (`RowsKeepHandleTypes`). -/
+def premiseFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt)
+    (f : Frame Pt) (here : String) (res : RowResult Pt) : List Finding :=
   match nodeAt? cells L.prog L.pr f.point.1 f.point.2, res with
-  | some (c, st0, node), .ok store _ ctl =>
+  | some (c, st0, node), .ok store evs ctl =>
+    let typed := handleTypesKeptFrom (keyWidths (valOf vals f.act)) c L.prog (rowStoreBefore L m st f)
+      (RowEvent.accesses evs) ctl 0 0 st0 node.evs
     let rels := (nodeReleases c st0 node.evs).1
     let kept := sameHandles (storeHandles m.store) (storeHandles store ++ ctl.carriedHandles)
     let tempsFit := rels.all fun (l, t) =>
@@ -811,6 +863,7 @@ def premiseFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (f : Fr
           | _, _ => true
       | _ => true
     (if kept && tempsFit then [] else [("RowsKeepHandles", here)]) ++
+      (if typed then [] else [("RowsKeepHandleTypes", here)]) ++
       (if walks then [] else [("ExitsWalkTheirType", here)]) ++
       (if copies then [] else [("ReturnedCopiesOwnNothing", here)]) ++
       (if resultWalked cells m f c.body.result ctl then [] else [("StartsWalkTheirType", here)])
@@ -1368,7 +1421,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
     let r1 : List Finding :=
       (if grounded then [] else [("ApartGround", here)]) ++
       unrealized ++ beginFindings ++ joins ++
-        lostOwners f.act here res ++ premiseFindings cells L m f here res ++
+        lostOwners f.act here res ++ premiseFindings cells L vals m st f here res ++
         stackChecksWith cells L vals m st.frames st.frames [] (pendingPlaces st.pending) none ++ afterRow ++ rows
     match (an.pass.ins[j]?).bind id with
     | none => r1
@@ -1429,17 +1482,25 @@ def headerSyms (l : Loc T) : List Sym :=
     | .header .. => true
     | _ => false
 
-/-- Every assignment of a value below `bound` to each of the symbols. -/
-def assignments (bound : Nat) : List Sym → List (List (Sym × Nat))
+/-- Whether a header identity stands for a key or for the keys of a set. -/
+def namesKeys : Sym → Bool
+  | .header _ _ _ pre _ => pre.getLast? == some .key || pre.getLast? == some .keys
+  | .at _ => false
+
+/-- Every assignment to each of the symbols of a value below `bound` or, for a
+key or the keys of a set, of one of the codes `codes`. -/
+def assignments (bound : Nat) (codes : List Nat) : List Sym → List (List (Sym × Nat))
   | [] => [[]]
-  | s :: rest => (List.range bound).flatMap fun v => (assignments bound rest).map ((s, v) :: ·)
+  | s :: rest => (List.range bound ++ if namesKeys s then codes else []).flatMap fun v =>
+      (assignments bound codes rest).map ((s, v) :: ·)
 
 /-- The valuation `vals` gives a frame, with the symbols of `asg` given its
 values. -/
 def valWith (vals : Vals) (act : ActId) (asg : List (Sym × Nat)) (s : Sym) : Nat :=
   ((asg.find? (·.1 == s)).map (·.2)).getD (valOf vals act s)
 
-/-- The first values below 5 of the header identities of one of reference
+/-- The first values below 5, or for a key or a set's keys the codes the
+activation's symbols have, of the header identities of one of reference
 variable `g`'s locations under which it selects what the variable holds in
 the machine's store, if any: a search for a valuation that makes the
 variable's description select it (`holderSelected`). With declared root
@@ -1451,7 +1512,8 @@ def selectingAsg (cells : TypeCells T) (m : Machine Pt) (vals : Vals) (act : Act
   | some held =>
     match held.targets with
     | some ts =>
-      let tries := g.targets.flatMap fun l => (assignments 5 (headerSyms l).eraseDups).map fun asg => (l, asg)
+      let codes := ((vals.filter (·.1.1 == act)).map (·.2)).eraseDups
+      let tries := g.targets.flatMap fun l => (assignments 5 codes (headerSyms l).eraseDups).map fun asg => (l, asg)
       (tries.find? fun (l, asg) =>
         let v := valWith vals act asg
         locHolds cells v m.store act l ts held.base &&

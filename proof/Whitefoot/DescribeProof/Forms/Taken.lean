@@ -59,7 +59,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 theorem standing_run {act : ActId} {p : SPt} (h : R.Standing src m prior s act p a inputs) :
     R.Run src p a inputs := by
-  obtain ⟨a0, traced, same | ⟨g, _, _, _, took, keeps⟩⟩ := h
+  obtain ⟨a0, traced, same | ⟨g, _, _, _, took, keeps, _⟩⟩ := h
   · rw [same]
     exact traced_run traced
   · exact .others p a0 a inputs (traced_run traced) keeps.1 keeps.2.1 took keeps.2.2
@@ -70,7 +70,7 @@ is `st0`, and the acts `done` are taken from there, to the arrival `a`. -/
 structure Along (done : List (Act (R.setting src))) (a : ArrivalAt (R.setting src)) (held : SValuation → Prop) :
     Prop where
   state : R.stateAt src (SPt.of f.point) = some st0
-  stands : R.Standing src m prior s f.act (SPt.of f.point) (R.reading src m prior s f) inputs
+  stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs
   taken : ActsTaken (R.setting src) st0 done (R.reading src m prior s f) a inputs held
 
 variable (R src f st0) in
@@ -84,7 +84,7 @@ theorem OnEdge.before {xs ys : List (Act (R.setting src))} (h : OnEdge R src f s
   exact ⟨ys ++ after, by rw [← List.append_assoc]; exact edge⟩
 
 theorem Along.start (state : R.stateAt src (SPt.of f.point) = some st0)
-    (stands : R.Standing src m prior s f.act (SPt.of f.point) (R.reading src m prior s f) inputs) :
+    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs) :
     Along R src m prior s f st0 inputs [] (R.reading src m prior s f) inputs :=
   ⟨state, stands, .nil _ _ _⟩
 
@@ -103,7 +103,7 @@ theorem _root_.Kernel.ValidAs.validWith {st : State (R.setting src)} {act : ActI
   rw [h r mem, Bool.not_or_self]
 
 theorem Along.inRow (h : Along R src m prior s f st0 inputs done a held) {acts : List (Act (R.setting src))}
-    {acc : List RowEvent} (valid : ValidWith m s f.act acc (st0.applyAll done) a)
+    {acc : List RowEvent} (valid : ValidWith m s f.readAct acc (st0.applyAll done) a)
     (edge : OnEdge R src f st0 (done ++ acts)) : InRow R src m prior s f acc acts (st0.applyAll done) a held := by
   obtain ⟨after, edge⟩ := edge
   exact ⟨⟨st0, done, after, inputs, edge, h.state, rfl, h.stands, h.taken⟩, valid⟩
@@ -115,7 +115,7 @@ references valid after them. -/
 structure Stood (strand : Strand SourcePt) (row : Row SourcePt) (acc : List RowEvent)
     (done : List (Act (R.setting src))) (a : ArrivalAt (R.setting src)) : Prop where
   path : RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row a.store acc
-  valid : ValidAs m s f.act acc (st0.applyAll done) a
+  valid : ValidAs m s f.readAct acc (st0.applyAll done) a
 
 /-- The strand's row stands at its start. -/
 theorem Stood.start {strand : Strand SourcePt} (reads : ReadsTrace (R.setting src) (R.history src)) :
@@ -127,7 +127,7 @@ theorem Stood.start {strand : Strand SourcePt} (reads : ReadsTrace (R.setting sr
     · simp
     · rfl
   rw [same]
-  exact (reads m.trace (.binding f.act r.1)).1
+  exact (reads m.trace (.binding f.readAct r.1)).1
 
 theorem keepsComplete_refl (t : Store) : KeepsComplete t t := fun _ _ h _ => h
 
@@ -241,7 +241,7 @@ theorem does_expr (expressions : ExpressionsTake R src env entryStart m prior) (
       some (acts, x))
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ acts))
     {k : Held → Row SourcePt}
-    (stood : Stood R src m s f st0 strand (withExpr (R.params src) (R.source src) f.act rd.names fuel e k) acc done a)
+    (stood : Stood R src m s f st0 strand (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) acc done a)
     (rest : ∀ h b out acc, Along R src m prior s f st0 inputs (done ++ acts) b out →
       ActsTaken (R.setting src) (st0.applyAll done) acts a b held out →
       Stood R src m s f st0 strand (k h) acc (done ++ acts) b →
@@ -249,10 +249,10 @@ theorem does_expr (expressions : ExpressionsTake R src env entryStart m prior) (
         contentIn (evalAll (R.setting src) v (st0.applyAll (done ++ acts))) ((st0.applyAll (done ++ acts)).canon x) =
           some h) →
       Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
-    Does strand.reach Post (R.SiteReached src) (withExpr (R.params src) (R.source src) f.act rd.names fuel e k)
+    Does strand.reach Post (R.SiteReached src) (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k)
       a.store acc := by
   obtain ⟨fin, walk, passes⟩ := ends_expr (P := SourcePt) (r := strand.reach) (R.params src) (R.source src)
-    f.act rd.names fuel e a.store
+    f.readAct rd.names fuel e a.store
   obtain ⟨value, stop⟩ := walked along edge (fun ne => absurd rfl ne)
     ((expressions.values s f strand ready at_ fn fn_ tree rd fuel pos w reads e inside name acts x gives _ a held
       acc (along.inRow stood.valid.validWith edge)).2 ⟨k, a.store, stood.path, keepsComplete_refl _⟩ fin walk)
@@ -261,8 +261,8 @@ theorem does_expr (expressions : ExpressionsTake R src env entryStart m prior) (
   subst eq
   subst store
   have passes : ∀ k, RowPrefix strand.reach
-      (withExpr (R.params src) (R.source src) f.act rd.names fuel e k) a.store (k h) b.store events := passes
-  have left : ValidOn m s f.act acc events (st0.applyAll done) a ((st0.applyAll done).applyAll acts) b := left
+      (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) a.store (k h) b.store events := passes
+  have left : ValidOn m s f.readAct acc events (st0.applyAll done) a ((st0.applyAll done).applyAll acts) b := left
   exact rest h b out (acc ++ events) along' taken
     ⟨prefix_after stood.path (passes k), by rw [State.applyAll_append]; exact left.2 stood.valid⟩
     (by rw [State.applyAll_append] at says ⊢; exact says)
@@ -279,7 +279,7 @@ theorem does_place (expressions : ExpressionsTake R src env entryStart m prior) 
     (uses : q.paths ≠ [] → ∃ act path, path ∈ q.paths ∧ act.place? = some path ∧
       OnEdge R src f st0 (done ++ acts ++ [act]))
     {k : Place → Row SourcePt}
-    (stood : Stood R src m s f st0 strand (withPlace (R.params src) (R.source src) f.act rd.names fuel p k) acc done a)
+    (stood : Stood R src m s f st0 strand (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) acc done a)
     (rest : ∀ h b out acc, Along R src m prior s f st0 inputs (done ++ acts) b out →
       ActsTaken (R.setting src) (st0.applyAll done) acts a b held out →
       Stood R src m s f st0 strand (k h) acc (done ++ acts) b →
@@ -287,10 +287,10 @@ theorem does_place (expressions : ExpressionsTake R src env entryStart m prior) 
         b.store.placeExists h = true → q.InUse (st0.applyAll (done ++ acts)) later →
           q.Is (st0.applyAll (done ++ acts)) b v h) →
       Does strand.reach Post (R.SiteReached src) (k h) b.store acc) :
-    Does strand.reach Post (R.SiteReached src) (withPlace (R.params src) (R.source src) f.act rd.names fuel p k)
+    Does strand.reach Post (R.SiteReached src) (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k)
       a.store acc := by
   obtain ⟨fin, walk, passes⟩ := ends_place (P := SourcePt) (r := strand.reach) (R.params src) (R.source src)
-    f.act rd.names fuel p a.store
+    f.readAct rd.names fuel p a.store
   obtain ⟨value, stop⟩ := walked along edge.before uses
     (expressions.places s f strand ready at_ fn fn_ tree rd fuel pos w reads p place inside name acts q gives later _ a
       held acc (along.inRow (acts := acts ++ later) stood.valid.validWith (by rw [← List.append_assoc]; exact edge))
@@ -300,8 +300,8 @@ theorem does_place (expressions : ExpressionsTake R src env entryStart m prior) 
   subst eq
   subst store
   have passes : ∀ k, RowPrefix strand.reach
-      (withPlace (R.params src) (R.source src) f.act rd.names fuel p k) a.store (k h) b.store events := passes
-  have left : ValidOn m s f.act acc events (st0.applyAll done) a ((st0.applyAll done).applyAll acts) b := left
+      (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) a.store (k h) b.store events := passes
+  have left : ValidOn m s f.readAct acc events (st0.applyAll done) a ((st0.applyAll done).applyAll acts) b := left
   exact rest h b out (acc ++ events) along' taken
     ⟨prefix_after stood.path (passes k), by rw [State.applyAll_append]; exact left.2 stood.valid⟩
     (by rw [State.applyAll_append] at says ⊢; exact says)

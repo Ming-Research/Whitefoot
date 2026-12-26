@@ -1,17 +1,20 @@
 import Whitefoot.RowReasons
+import Whitefoot.ConcurrencyProof.FirstFrames
+import Whitefoot.ConcurrencyProof.MembersNeverWait
 import Whitefoot.ConcurrencyProof.RunningFrames
 import Whitefoot.OwnProofs.Stops
+import Whitefoot.Realizes
 
 /-!
 # Why a strand of a source's code is stuck
 
 In an execution of a source's code each point a strand goes on at is of the
-source, or a member's entry at its site, no join has a cell to reduce, no
-strand is at a host call, and each begun statement's guard is one the rows
-give (`Strand.Settled`). So each reason a strand is stuck for has an owner,
-and is none of those the code excludes (`siteCode_stops`), and a reason of
-chapter 12 is of a start's join, of an atomic statement's beginning or of its
-guard (`siteCode_contextStops`).
+source, or a member's entry or return at its site, no join has a cell to
+reduce, and each begun statement's guard is one the rows give (`Strand.Settled`).
+So each reason a strand is stuck for has an owner, and is none of those the code
+excludes, where no member's next step waits (`siteCode_stops`); and a reason
+of chapter 12 is of a start and its join, of an atomic statement's beginning
+or block, or of its guard (`siteCode_contextStops`).
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
@@ -25,7 +28,7 @@ variable {C P : Type}
 def Mode.Settled (G : P → Prop) : Mode P → Prop
   | .run => True
   | .joining _ cells n => cells = [] ∧ G n
-  | .host _ _ _ _ _ => False
+  | .host _ _ _ n _ => G n
   | .atomic _ h _ n => h.Settled ∧ G n
 
 /-- Each point of a strand satisfies `G`, and its mode is one a source's code
@@ -140,7 +143,14 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
            ⟨hc, mode⟩)
       | (cases h
          exact set (keep hm (Machine.lastReturn_strands _ _ _)) ⟨fun _ mem => (by cases mem), mode⟩)
-  | tail entry args rel => exact hk.elim
+  | tail entry args rel =>
+    simp only [applyControl] at h
+    repeat' split at h
+    all_goals first
+      | (cases h; done)
+      | (cases h
+         refine set (keep hm ?_) ⟨cons hk hc, mode⟩
+         exact (OwnStep.setCounts_strands _ _ _).trans (Machine.emit_strands _ _ _))
   | start entry args dest next walk =>
     simp only [applyControl] at h
     cases h
@@ -210,9 +220,30 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     · cases h
       exact set (keep hm (OwnStep.complete_strands _ (by assumption))) ⟨cons hk hc, mode⟩
     · cases h
-  | host => exact hk.elim
+  | host fn args waits dest writes next =>
+    simp only [applyControl] at h
+    split at h
+    · split at h
+      · cases h
+      · cases h
+        refine set (keep hm ?_) ⟨hs, hk⟩
+        exact (Machine.emit_strands _ _ _).trans rfl
+    · split at h
+      · cases h
+      · rename_i wrote
+        split at h
+        · rename_i stored
+          cases h
+          exact set (keep hm ((lifecycleWrite_strands stored).trans ((writePairs_strands wrote).trans
+            ((Machine.emit_strands _ _ _).trans rfl)))) ⟨cons hk hc, mode⟩
+        · cases h
   | input => exact hk.elim
-  | endExecution => exact hk.elim
+  | endExecution fn args status =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    · cases h
+      exact keep hm ((OwnStep.setCounts_strands _ _ _).trans ((Machine.emit_strands _ _ _).trans rfl))
 
 private theorem owed {st : Strand P} {p : Pending} {e : List Effect} (h : pendingStep m st p = .next n e)
     (hm : m.SettledIn G) (hst : st.Settled G) : n.SettledIn G := by
@@ -238,15 +269,24 @@ private theorem owed {st : Strand P} {p : Pending} {e : List Effect} (h : pendin
 
 variable [Code C P] {c : C} {env : Env}
 
-private theorem own (rows : RowsSettle c G) {s : StrandId} {e : List Effect}
-    (h : stepStrand c env m s = .next n e) (hm : m.SettledIn G) : n.SettledIn G := by
+/-- Each row that a strand of a reached machine runs at a point of `G` ends in
+a settled control. -/
+def RowsRunSettled (c : C) (env : Env) (G : P → Prop) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (events : List RowEvent)
+    (k : Control P), RunningFrame c env m s st f → G f.point →
+    execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store events k → k.Settled G
+
+private theorem own (rows : RowsRunSettled c env G) (reach : Reaches c env (Machine.start c) m) {s : StrandId}
+    {e : List Effect} (h : stepStrand c env m s = .next n e) (hm : m.SettledIn G) : n.SettledIn G := by
   obtain ⟨live, ⟨st, hs, active⟩, room⟩ := stepStrand_next_shape h
   have hst : st.Settled G := hm st (List.mem_of_find?_eq_some hs)
   simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte] at h
   split at h
   · exact owed h hm hst
-  · split at h
-    · simp only [rowStep] at h
+  · rename_i owes
+    split at h
+    · rename_i mode
+      simp only [rowStep] at h
       split at h
       · cases h
       · rename_i f callers eq
@@ -259,7 +299,7 @@ private theorem own (rows : RowsSettle c G) {s : StrandId} {e : List Effect}
         · rename_i row
           refine control h (keep hm ?_) hst (frames f List.mem_cons_self)
             (fun g hg => frames g (List.mem_cons_of_mem _ hg))
-            ((rows.rows _ _ (frames f List.mem_cons_self)).exec row)
+            (rows m s st f _ _ _ ⟨reach, live, hs, owes, mode, callers, eq⟩ (frames f List.mem_cons_self) row)
           rw [Machine.noteClaims_strands, Machine.emit_strands]
     · rename_i ids cells next eq
       have mode : cells = [] ∧ G next := by
@@ -279,11 +319,18 @@ private theorem own (rows : RowsSettle c G) {s : StrandId} {e : List Effect}
               ((OwnStep.reduceCells_strands _ reduced).trans (Machine.emit_strands _ _ _)))
           · cases h
         · cases h
-    · rename_i eq
-      have mode := hst.2
-      have eq : st.mode = .host _ _ _ _ _ := eq
-      rw [eq] at mode
-      exact mode.elim
+    · rename_i k dest writes next made eq
+      have mode : G next := by
+        have mode := hst.2
+        have eq : st.mode = .host k dest writes next made := eq
+        rw [eq] at mode
+        exact mode
+      repeat' split at h
+      all_goals first
+        | (cases h; done)
+        | (cases h
+           exact set (keep hm ((lifecycleWrite_strands (by assumption)).trans (Machine.emit_strands _ _ _)))
+             (goto hst.1 mode True.intro))
     · rename_i o hd seen next eq
       have mode : hd.Settled ∧ G next := by
         have mode := hst.2
@@ -306,20 +353,36 @@ private theorem produced {s : StrandId} (h : produceStep env m s = some n) (hm :
   split at h
   · cases h
   · rename_i st hs
-    have mode := (hm st (List.mem_of_find?_eq_some hs)).2
+    have hst : st.Settled G := hm st (List.mem_of_find?_eq_some hs)
     split at h
-    · rename_i eq
+    · rename_i k dest writes next eq
+      have mode := hst.2
       rw [eq] at mode
-      exact mode.elim
+      split at h
+      · dsimp only at h
+        split at h
+        · rename_i made
+          cases h
+          obtain ⟨u, wrote, rfl⟩ := produce_writes made
+          have wide : (u.markHost m.trace.size).SettledIn G :=
+            keep hm ((writePairs_strands wrote).trans (Machine.emit_strands _ _ _))
+          refine keep (m := (u.markHost m.trace.size).setStrand
+            { st with mode := .host k dest writes next (some (env.inputs.hostOutcome st.origin k)) })
+            (set wide ?_) rfl
+          exact ⟨hst.1, mode⟩
+        · cases h
+      · cases h
     · cases h
 
-/-- Every strand of a reached machine is settled. -/
-theorem settled (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) : m.SettledIn G := by
+/-- Every strand of a reached machine is settled, where the rows its strands
+ran are. -/
+theorem settled_of_run (entry : G (Code.entry c)) (rows : RowsRunSettled c env G)
+    (reach : Reaches c env (Machine.start c) m) : m.SettledIn G := by
   refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c) (Machine.SettledIn G) ?_ ?_ reach
   · intro st hst
     obtain rfl := List.mem_singleton.mp hst
-    exact ⟨cons rows.entry (fun _ mem => by cases mem), True.intro⟩
-  intro m n src _ hm step
+    exact ⟨cons entry (fun _ mem => by cases mem), True.intro⟩
+  intro m n src reached hm step
   cases src with
   | terminate =>
     simp only [stepAt, terminateStep] at step
@@ -338,8 +401,12 @@ theorem settled (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c)
     simp only [stepBy, next] at step
     split at step
     · cases step
-      exact keep (own rows next hm) rfl
+      exact keep (own rows reached next hm) rfl
     · cases step
+
+/-- Every strand of a reached machine is settled. -/
+theorem settled (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) : m.SettledIn G :=
+  settled_of_run rows.entry (fun _ _ _ _ _ _ _ _ point row => (rows.rows _ _ point).exec row) reach
 
 /-! ## The reasons of the machine's own steps -/
 
@@ -503,7 +570,8 @@ private theorem row_fine {K : Control P → Prop} {r : StrandReach} {row : Row P
 
 private theorem control_fine {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {ctl : Control P}
     {accs : List Access} {eff : List Effect}
-    (h : applyControl env m st f callers ctl accs eff = .stop (.stuck why)) (hk : ctl.Settled G) : Fine why := by
+    (h : applyControl env m st f callers ctl accs eff = .stop (.stuck why)) (hk : ctl.Settled G)
+    (free : ¬ (st.member = true ∧ ctl.waits = true)) : Fine why := by
   cases ctl <;> first | exact hk.elim | skip
   all_goals simp only [applyControl] at h
   all_goals repeat' split at h
@@ -515,6 +583,7 @@ private theorem control_fine {env : Env} {st : Strand P} {f : Frame P} {callers 
     | (cases h; exact share_fine (by assumption))
     | (cases h; exact begin_fine (by assumption))
     | (cases h; exact complete_fine (by assumption))
+    | (cases h; exact absurd ⟨by assumption, by first | rfl | assumption⟩ free)
     | (cases h; decide +kernel)
 
 private theorem owed_fine {st : Strand P} {p : Pending} (h : pendingStep m st p = .stop (.stuck why)) :
@@ -528,9 +597,10 @@ private theorem owed_fine {st : Strand P} {p : Pending} (h : pendingStep m st p 
 
 end Reasons
 
-/-- Each reason a strand of a reached machine is stuck for is `Fine`. -/
+/-- Each reason a strand of a reached machine is stuck for is `Fine`, where it
+is no member whose next step waits. -/
 theorem fine (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m) {s : StrandId} {why : String}
-    (h : stepStrand c env m s = .stop (.stuck why)) : Fine why := by
+    (free : ¬ MemberWaits c m s) (h : stepStrand c env m s = .stop (.stuck why)) : Fine why := by
   obtain ⟨live, st, hs, active, room⟩ := Stops.stuck_at h
   have hst : st.Settled G := settled rows reach st (List.mem_of_find?_eq_some hs)
   simp only [stepStrand, live, hs, active, room, Bool.false_eq_true, ↓reduceIte] at h
@@ -538,7 +608,8 @@ theorem fine (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m)
   · exact owed_fine h
   · rename_i owes
     split at h
-    · simp only [rowStep] at h
+    · rename_i run
+      simp only [rowStep] at h
       split at h
       · rename_i none
         exact absurd none (runningFrames reach hs active owes)
@@ -552,7 +623,9 @@ theorem fine (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m)
           cases h
           exact row_fine ends row
         · rename_i row
-          exact control_fine h (ends.exec row)
+          refine control_fine h (ends.exec row) fun waits => free ?_
+          exact ⟨by simpa using live, st, f, callers, _, _, _, hs, waits.1, by simpa using active, run, owes, eq, row,
+            waits.2⟩
     · rename_i ids cells next eq
       have none : cells = [] := by
         have mode := hst.2
@@ -567,11 +640,10 @@ theorem fine (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m)
         · cases h
         · cases h
           exact results_fine (by assumption)
-    · rename_i eq
-      have mode := hst.2
-      have eq : st.mode = .host _ _ _ _ _ := eq
-      rw [eq] at mode
-      exact mode.elim
+    · repeat' split at h
+      all_goals first
+        | (cases h; done)
+        | (cases h; exact write_fine (by assumption))
     · rename_i o hd seen next eq
       have mode : hd.Settled := by
         have mode := hst.2
@@ -588,22 +660,23 @@ theorem fine (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m)
 end SourceStops
 
 /-- Each reason a strand of an execution of a source's code is stuck for has
-an owner, and is none of those the code excludes. -/
+an owner, and is none of those the code excludes, where the strand is no
+member whose next step waits. -/
 theorem siteCode_stops {c : Started SiteCode} {env : Env} (formed : SitesFormed c.code)
     (texts : ReaderTexts c.code.base.params c.code.base.source) {m : Machine SourcePt}
-    (reach : Reaches c env (Machine.start c) m) {s : StrandId} {why : String}
+    (reach : Reaches c env (Machine.start c) m) {s : StrandId} {why : String} (free : ¬ MemberWaits c m s)
     (h : stepStrand c env m s = .stop (.stuck why)) : Fine why :=
-  SourceStops.fine (siteCode_rowsSettle formed texts) reach h
+  SourceStops.fine (siteCode_rowsSettle formed texts) reach free h
 
 /-- A strand of an execution of a source's code stuck for a reason of chapter
-12's is so for one of a start's join, of an atomic statement's beginning or of
-its guard. -/
+12's, and no member whose next step waits, is so for one of a start and its
+join, of an atomic statement's beginning or block, or of its guard. -/
 theorem siteCode_contextStops {c : Started SiteCode} {env : Env} (formed : SitesFormed c.code)
     (texts : ReaderTexts c.code.base.params c.code.base.source) {m : Machine SourcePt}
-    (reach : Reaches c env (Machine.start c) m) {s : StrandId} {why : String}
+    (reach : Reaches c env (Machine.start c) m) {s : StrandId} {why : String} (free : ¬ MemberWaits c m s)
     (h : stepStrand c env m s = .stop (.stuck why)) (owner : stuckOwner why = some .contexts) :
     why ∈ joinStops ∨ why ∈ statementStops ∨ why ∈ guardStops := by
-  have fine := siteCode_stops formed texts reach h
+  have fine := siteCode_stops formed texts reach free h
   have text := context_text owner
   simp only [contextTexts, List.mem_append] at text
   rcases text with ((code | join) | statement) | guard
