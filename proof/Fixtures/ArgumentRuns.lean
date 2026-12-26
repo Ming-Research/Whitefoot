@@ -19,7 +19,7 @@ resolves step by step from a table of its roots' types, and each position has
 one value throughout (`PathsResolveByStep`, `CoverPositionsKeptAt`).
 -/
 
-namespace ArgumentPathCases
+namespace ArgumentRuns
 
 open Kernel
 open Probe (Pt v statusOwned)
@@ -201,7 +201,7 @@ def Case.keeps (x : Case) (later : Sel → Sel → Bool) (b : Beginning) (f : Fn
             (l.select o.tc values st act (fun _ => none)).any (later w)
       let passed := fun (y : String) (a : CodePath) =>
         match x.real.selectedAt b.before b.frame gn k a, rootSel b.after.store b.act (.refParam y) with
-        | some w, some w' => sameSel w w'
+        | some w, some w' => prefixSel w' w
         | _, _ => false
       site.callee != f.name || (heldWellFormed st act && f.boundary.refParams.all fun y =>
         match f.boundary.argument site.args y with
@@ -415,8 +415,20 @@ def Case.answersHold (x : Case) (m : Machine Pt) : Bool :=
   (running m).all fun (_, fr) => (x.nodeAt fr.point).all fun (fn, i, _, _) =>
     x.facts.all fun (pt, q) => pt != (x.number fn, i) || q.holds cells values m.store fr.act
 
-/-- `ReferencesHeldAt`. -/
-def referencesHeld (m : Machine Pt) : Bool := (running m).all fun (_, fr) => heldWellFormed m.store fr.act
+/-- `FramesHoldReferencesAt`. -/
+def referencesHeld (m : Machine Pt) : Bool :=
+  m.strands.all fun y => y.frames.all fun h => heldWellFormed m.store h.act
+
+/-- `PassedPathsStandAt`, of an activation a call node began. -/
+def Case.passedStand (x : Case) (b : Beginning) : Bool :=
+  (x.nodeAt b.frame.point).all fun (gn, k, _, gb) => (gb.node k).callSite?.all fun site =>
+    (x.prog.fn? site.callee).all fun f => f.boundary.refParams.all fun y =>
+      match f.boundary.argument site.args y with
+      | some (.ref paths) => paths.any fun a => x.real.standsAt b.before b.frame gn k a &&
+          match x.real.selectedAt b.before b.frame gn k a, rootSel b.after.store b.act (.refParam y) with
+          | some w, some w' => prefixSel w' w
+          | _, _ => false
+      | _ => true
 
 /-- The premises an execution does not meet, by name. An execution that stops
 before the entry returns shows nothing, so that is listed too. -/
@@ -437,7 +449,8 @@ def Case.refused (x : Case) (h : List Taken) : List String :=
     ("SiblingsKeepArguments", steps.all fun (t, p) =>
       siblingsKeep t ((lost[p]?).getD []) ((lost[p + 1]?).getD [])),
     ("AnswersHoldAt", ms.all x.answersHold),
-    ("ReferencesHeldAt", ms.all referencesHeld)]
+    ("FramesHoldReferencesAt", ms.all referencesHeld),
+    ("PassedPathsStandAt", bs.all x.passedStand)]
   (checks.filter fun c => !c.2).map (·.1)
 
 /-- What refuses each execution of a case that loses a path, every way once. -/
@@ -939,4 +952,4 @@ def unread (change : EffRow → EffRow) : List String :=
 
 end Operations
 
-end ArgumentPathCases
+end ArgumentRuns

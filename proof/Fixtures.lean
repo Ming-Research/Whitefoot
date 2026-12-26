@@ -288,4 +288,4 @@ import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards
 import Fixtures.ReadCover
 import Fixtures.CallRowCover
-import Fixtures.ArgumentPathCases
+import Fixtures.ArgumentRuns
