@@ -81,7 +81,7 @@ def resolveIn (tc : TypeCells T) (b : Body T) (crossed : List (Nat × String)) (
     match p.steps.span (!·.isBelow) with
     | (anchor, .below h x :: suffix) =>
       (stepsIn tc t anchor).bind fun a => (b.decl? x).bind fun d => (stepsIn tc d.1 suffix).map fun s =>
-        .cover ⟨p.root, a⟩ (h, x) s (crossed.contains (h, x))
+        .cover ⟨p.root, a⟩ (h, x) s { measure := crossed.contains (h, x) }
     | (steps, _) => (stepsIn tc t steps).map fun s => .path ⟨p.root, s⟩
 
 /-- A program in both views. Function `k` of chapter 7's is named `f` and its

@@ -7,7 +7,7 @@ import Whitefoot.ConcurrencyProof.MemberHandles
 A loop head's summary `R.**` stands for the places under its anchor and for
 those in the frozen values a chain of handles leads to from there [REF-1,
 SHARE-1]. `Place.enters` decides it with a bound on the chain's length;
-`Entered` is the same without one, and the bound loses no chain, since a chain
+`EnteredFrom` is the same without one, and the bound loses no chain, since a chain
 that meets no object twice meets no more objects than the store has roots.
 -/
 
@@ -26,7 +26,7 @@ inductive Leads (st : Store) : Place → List ObjId → ObjId → Prop
 
 /-- A place in the value of a frozen object that a chain of handles leads to
 from the value at `p`. -/
-def Entered (st : Store) (p q : Place) : Prop :=
+def EnteredFrom (st : Store) (p q : Place) : Prop :=
   ∃ xs o, q.root = .frozen o ∧ Leads st p xs o
 
 namespace Leads
@@ -158,8 +158,8 @@ theorem Leads.above {xs : List ObjId} (h : Leads st q xs o) (cover : p.covers q 
   | last h => exact .last (h.above cover)
   | past h rest => exact .past (h.above cover) rest
 
-theorem entered_iff : p.enters st q = true ↔ Entered st p q := by
-  unfold Place.enters Entered
+theorem entered_iff : p.enters st q = true ↔ EnteredFrom st p q := by
+  unfold Place.enters EnteredFrom
   cases q.root with
   | frozen o =>
     rw [show (leadsTo st (st.roots.length + 1) p o = true) = _ from propext Leads.iff_found]
@@ -169,28 +169,29 @@ theorem entered_iff : p.enters st q = true ↔ Entered st p q := by
     obtain ⟨_, _, eq, _⟩ := h
     cases eq
 
-theorem Entered.frozen (h : Entered st p q) : q.root.isFrozen = true := by
+theorem EnteredFrom.frozen (h : EnteredFrom st p q) : q.root.isFrozen = true := by
   obtain ⟨_, _, eq, _⟩ := h
   rw [eq]
   rfl
 
-theorem Entered.above (h : Entered st q r) (cover : p.covers q = true) : Entered st p r := by
+theorem EnteredFrom.above (h : EnteredFrom st q r) (cover : p.covers q = true) : EnteredFrom st p r := by
   obtain ⟨xs, o, eq, chain⟩ := h
   exact ⟨xs, o, eq, chain.above cover⟩
 
-theorem Entered.under (h : Entered st p q) (cover : q.covers r = true) : Entered st p r := by
+theorem EnteredFrom.under (h : EnteredFrom st p q) (cover : q.covers r = true) : EnteredFrom st p r := by
   obtain ⟨xs, o, eq, chain⟩ := h
   exact ⟨xs, o, (ov_covers_iff.mp cover).1.trans eq, chain⟩
 
 /-- What is reached from inside the value of an object a place's handle names
 is reached from the place. -/
-theorem Entered.through {x : ObjId} (h : HandleIn st p x) (rest : Entered st ⟨.frozen x, []⟩ q) : Entered st p q := by
+theorem EnteredFrom.through {x : ObjId} (h : HandleIn st p x) (rest : EnteredFrom st ⟨.frozen x, []⟩ q) :
+    EnteredFrom st p q := by
   obtain ⟨xs, o, eq, chain⟩ := rest
   exact ⟨x :: xs, o, eq, .past h chain⟩
 
 /-- What is reached from a place a chain of handles leads to is reached from
 where the chain starts. -/
-theorem Entered.trans (h : Entered st p q) (rest : Entered st q r) : Entered st p r := by
+theorem EnteredFrom.trans (h : EnteredFrom st p q) (rest : EnteredFrom st q r) : EnteredFrom st p r := by
   obtain ⟨xs, x, at_, chain⟩ := h
   have whole : Place.covers ⟨.frozen x, []⟩ q = true := ov_covers_iff.mpr ⟨at_, List.nil_prefix⟩
   obtain ⟨ys, o, eq, tail⟩ := rest.above whole
@@ -225,10 +226,10 @@ theorem enters_same {u : Store} (here : u.get? p = st.get? p)
 
 /-- A chain is one in another store with the same handles at its start and the
 frozen values it can reach. -/
-theorem Entered.carry {st' : Store} {p' : Place} (h : Entered st p q)
+theorem EnteredFrom.carry {st' : Store} {p' : Place} (h : EnteredFrom st p q)
     (start : ∀ x, HandleIn st p x → HandleIn st' p' x)
     (kept : ∀ x v, st.root? (.frozen x) = some (.owned v) → (∃ ys, Leads st p ys x) →
-      st'.root? (.frozen x) = some (.owned v)) : Entered st' p' q := by
+      st'.root? (.frozen x) = some (.owned v)) : EnteredFrom st' p' q := by
   obtain ⟨xs, o, eq, chain⟩ := h
   exact ⟨xs, o, eq, chain.carry start kept⟩
 
@@ -238,7 +239,7 @@ section
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store}
 
 /-- A place in a frozen value reached from what a selection reaches. -/
-def EnteredO (st : Store) (o : Option Sel) (q : Place) : Prop := ∃ p ∈ ovReach o, Entered st p q
+def EnteredO (st : Store) (o : Option Sel) (q : Place) : Prop := ∃ p ∈ ovReach o, EnteredFrom st p q
 
 theorem EnteredO.frozen {o : Option Sel} {q : Place} (h : EnteredO st o q) : q.root.isFrozen = true := by
   obtain ⟨_, _, h⟩ := h
