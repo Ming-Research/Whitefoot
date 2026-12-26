@@ -820,7 +820,8 @@ was passed. -/
 def memberTakes : Case := besideMember takeRow fun w => takeFrom w (goTo (1, 5))
 
 #eval expectEq "a length lowered with no element named" onlyLen.refusals [["StorageChangesNamedAt"]]
-#eval expectEq "a head moved by its own word" onlyHead.refusals [["StorageChangesNamedAt"]]
+-- No row writes a window's `head` by itself [EFF-1], so the program is refused too.
+#eval expectEq "a head moved by its own word" onlyHead.refusals [["Accepted", "StorageChangesNamedAt"]]
 #eval expectEq "a reference passed to a started call" startedWithReference.refusals [["StartArgsAreValues"]]
 #eval expectEq "a length lowered in a state" (lowersInState appendRow).refusals [["StorageChangesNamedAt"]]
 #eval expectEq "a length lowered in a state that no path of the body writes" (lowersInState []).refusals
