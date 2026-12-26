@@ -1341,10 +1341,8 @@ impl Former<'_> {
             operands.push(self.atom(*atom)?);
         }
         let types = operands.iter().map(Value::ty).collect::<Vec<_>>();
-        let form = self
-            .env
-            .call(node, &types)
-            .map_err(|answer| Failure::unselected(node, &atoms, answer))?;
+        let form = self.env.call(node, &types);
+        let form = self.selected(node, &atoms, form)?;
         let operands = self.row_operands(&form, &atoms, operands)?;
         self.applied(node, form, &atoms, operands)
     }
@@ -1359,10 +1357,8 @@ impl Former<'_> {
         operands: Vec<Value>,
     ) -> Formation<Value> {
         let types = operands.iter().map(Value::ty).collect::<Vec<_>>();
-        let form = self
-            .env
-            .infix(operator, &types)
-            .map_err(|answer| Failure::unselected(node, written, answer))?;
+        let form = self.env.infix(operator, &types);
+        let form = self.selected(node, written, form)?;
         // The grammar of a relation writes no infix operator but the exact
         // arithmetic, the comparisons and the domain queries [REL-1].
         if matches!(form, CallForm::Apply { .. }) {
@@ -1370,6 +1366,45 @@ impl Former<'_> {
         }
         let operands = self.row_operands(&form, written, operands)?;
         self.applied(node, form, written, operands)
+    }
+
+    /// The form the operation at `node` over the operands `written` has, by
+    /// the environment's answer. A row's operand that is a range binder or an
+    /// affine expression over one is refused, whichever type a row of the
+    /// family takes there: it has none [REL-3].
+    fn selected(&self, node: NodeId, written: &[NodeId], answer: Result<CallForm, Unanswered>) -> Formation<CallForm> {
+        if !matches!(answer, Ok(CallForm::Connective(_)) | Err(Unanswered::Refused(_) | Unanswered::Preceded(_))) {
+            for operand in written {
+                if self.is_over_binder(*operand)? {
+                    return Err(Failure::refused(*operand, Refusal::BinderOperand));
+                }
+            }
+        }
+        answer.map_err(|answer| Failure::unselected(node, written, answer))
+    }
+
+    /// Whether the value written at `node` is a range binder or an affine
+    /// expression with one among its terms.
+    fn is_over_binder(&self, node: NodeId) -> Formation<bool> {
+        if self.binders.is_empty() {
+            return Ok(false);
+        }
+        Ok(match self.tree().production(node)? {
+            Production::Place => {
+                let base = self.tree().first_child_with(node, Production::Pbase)?;
+                base.and_then(|base| self.env.used_declaration(base))
+                    .is_some_and(|declaration| self.binders.contains_key(&declaration))
+            }
+            Production::AffineExpr | Production::AffineTerm | Production::AffineFactor | Production::Atom => {
+                for child in self.tree().children(node)? {
+                    if self.is_over_binder(*child)? {
+                        return Ok(true);
+                    }
+                }
+                false
+            }
+            _ => false,
+        })
     }
 
     /// The operands `form` takes: `operands`, or for a row's application, a
@@ -2118,7 +2153,7 @@ fn true_tag() -> Sum<Read> {
 
 /// The read of a computed value: it names no state, so it is read at the
 /// point and is defined wherever its operands are.
-const fn computed(root: Root) -> Read {
+pub(crate) const fn computed(root: Root) -> Read {
     Read {
         root,
         steps: Vec::new(),

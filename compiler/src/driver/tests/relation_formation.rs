@@ -1129,35 +1129,27 @@ fn a_bool_equality_with_a_relation_is_their_equivalence() {
     assert_eq!(formed("lt != flag"), Relation::Not(Box::new(equal)));
 }
 
-/// [RANGE-1, OP-2] a range binder ranges over its endpoints' integer type,
-/// so a call over it selects its row at that type: `iand(k, 1_u64)` with
-/// `k in 0_u64..d^.len` is the `iand` term at u64 over the binder. The
-/// active checker's range path refuses a call in a range term, so this is a
-/// relation the new formation forms more widely.
+/// [REL-3, REL-5] a range binder has no integer type to select a row by, so a
+/// call over it is refused at that operand, and one over an element the
+/// binder selects is formed.
 #[test]
-fn a_range_binder_has_its_endpoints_type() {
-    let record = record_in(
-        "fn keep(d: &Slots<u64, 4>) -> r: unit reads(d) contract {\n  requires forall odd(k in 0_u64..d^.len): d^[k] == iand(k, 1_u64);\n} {\n  return unit;\n}\n",
-        "forall odd(k in 0_u64..d^.len)",
-    );
-    let [Relation::Atom(Atom::Compare(conclusion))] = conclusions(&record.new) else {
-        panic!("one comparison: {:?}", record.new);
+fn a_range_binder_is_no_operand_of_a_row() {
+    let formed = |conclusion: &str| {
+        record_in(
+            &format!("fn keep(d: &Slots<u64, 4>) -> r: unit reads(d) contract {{\n  requires forall odd(k in 0_u64..d^.len): {conclusion};\n}} {{\n  return unit;\n}}\n"),
+            "forall odd(k in 0_u64..d^.len)",
+        )
+        .new
     };
-    let parity = conclusion
-        .terms()
-        .iter()
-        .find_map(|(read, _)| match &read.root {
-            Root::Apply(application) => Some((**application).clone()),
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("an application term: {conclusion:?}"));
-    assert_eq!(parity.row.family, "iand");
-    assert_eq!(parity.row.types, [CheckedType::Integer(IntegerType::U64)]);
-    assert!(
-        matches!(parity.operands[0].terms.as_slice(), [(read, Num::Small(1))] if read.root == Root::Bound(0)),
-        "the binder is the first operand: {parity:?}"
-    );
-    assert_eq!(parity.operands[1], Linear::constant(1));
+    for conclusion in ["d^[k] == iand(k, 1_u64)", "imin(1_u64, k) <= d^[k]"] {
+        let made = formed(conclusion);
+        assert!(
+            matches!(made, Err(FormationFailure::Refused { reason: Refusal::BinderOperand, .. })),
+            "{conclusion}: {made:?}"
+        );
+    }
+    let made = formed("k == iand(d^[k], 1_u64)");
+    assert!(made.is_ok(), "{made:?}");
 }
 
 /// [REL-1, OP-16] `!=` of two values is the complement of their equality, and
@@ -1390,7 +1382,9 @@ fn each_refusal_names_the_condition_it_fails() {
             | Refusal::RelationAsValue
             | Refusal::TooManyNodes
             | Refusal::NoSuchStep
-            | Refusal::UnboundRoot | Refusal::PendingSpawnResult => 1,
+            | Refusal::UnboundRoot
+            | Refusal::PendingSpawnResult
+            | Refusal::BinderOperand => 1,
             Refusal::NoTwoVersions | Refusal::NotAVariant | Refusal::NotAnEqualityType => 2,
             Refusal::BinderUnread => 4,
             Refusal::ManyBinders | Refusal::ConflictingVariants => 5,
