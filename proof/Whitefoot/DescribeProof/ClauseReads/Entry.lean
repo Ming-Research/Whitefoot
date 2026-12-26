@@ -233,15 +233,10 @@ theorem entry_available (laws : StateLaws σ)
     | range b es ks =>
       simp only [captureTyped, Bool.and_eq_true, Option.any_eq_true, List.all_eq_true] at cap
       obtain ⟨⟨-, apart⟩, el, hel, each⟩ := cap
-      refine available_range laws sel root valid hrty rfl (placesApart_nodup apart) (fun p hp => (each p hp).1) hel
-        (fun p hp => ?_) (fun p hp w hw => ?_) (count_held counts laws (counted _ _ hh))
-      · obtain ⟨w, hw, -⟩ := (each p hp).2
-        rw [stores, hw, ownedAt_get hw]
-        rfl
-      · obtain ⟨w', hw', ht⟩ := (each p hp).2
-        rw [stores, hw'] at hw
-        cases hw
-        exact typed_of_typedHeld ht
+      refine available_range laws sel root valid hrty rfl (placesApart_nodup apart) (fun p hp => (each p hp).1)
+        ⟨el, hel, fun p hp => ?_⟩ (count_held counts laws (counted _ _ hh))
+      rw [stores]
+      exact (each p hp).2
 
 /-! ## Named constants -/
 
