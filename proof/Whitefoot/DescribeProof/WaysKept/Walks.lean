@@ -149,7 +149,8 @@ theorem walk_same {idx : String → Option Int} : ∀ (p : SPath) (a b : Owned) 
               cases no
             · exact yes
         dsimp only
-        rw [ite_eq_left (Bool.and_eq_true_iff.2 ⟨rfl, room_same rne heads space⟩)]
+        have ok : (([] : SPath).isEmpty && room b r) = true := Bool.and_eq_true_iff.2 ⟨rfl, room_same rne heads space⟩
+        rw [ite_eq_left ok]
     | cons s' p' =>
       rcases way with ⟨c, v, here, walk, rfl⟩ | ⟨no, _, _⟩
       · have vne : v ≠ [] := walk_ne_nil (List.cons_ne_nil _ _) walk
@@ -192,20 +193,30 @@ theorem selected_same {s t : Store} {idx : String → Option Int} {ty : σ.Ty} {
       simp only [there, walk', Option.bind_eq_bind, Option.bind_some]
       exact h
   unfold selectedPlace at found ⊢
-  dsimp only at found ⊢
-  split at found
-  · exact under _ _ _ found
-  · next i rest =>
-    obtain ⟨z, hz, found⟩ := Option.bind_eq_some_iff.1 found
-    obtain ⟨u, hu, found⟩ := Option.bind_eq_some_iff.1 found
-    obtain ⟨el, he, found⟩ := Option.bind_eq_some_iff.1 found
-    simp only [Option.bind_eq_bind, hz, hu, he, Option.bind_some]
-    split at found
-    · next q' hq =>
-      simp only [hq]
-      exact under _ _ _ found
-    · cases found
-  · cases found
+  cases h with
+  | owned _ => cases found
+  | ref p ks => exact under _ _ _ found
+  | range b es ks =>
+    cases path with
+    | nil => cases found
+    | cons x rest =>
+      cases x with
+      | field _ => cases found
+      | payload _ _ => cases found
+      | index i =>
+        obtain ⟨z, hz, found⟩ := Option.bind_eq_some_iff.1 found
+        obtain ⟨u, hu, found⟩ := Option.bind_eq_some_iff.1 found
+        obtain ⟨el, he, found⟩ := Option.bind_eq_some_iff.1 found
+        simp only [Option.bind_eq_bind, hz, hu, he, Option.bind_some]
+        cases hd : derefStep (.range b es ks) (.index z.toNat) with
+        | none =>
+          rw [hd] at found
+          cases found
+        | some x =>
+          rw [hd] at found
+          cases x with
+          | inl q' => exact under _ _ _ found
+          | inr _ => cases found
 
 /-! ## The target a held reference has in two stores -/
 
@@ -286,8 +297,8 @@ theorem target_moves {st : State σ} {v : SValuation} {s t : Store} {r : RefTarg
   have any : ∀ f : Place → Bool, (known s).any f = true → (∀ q0, f q0 = true → LiesAlong h q0) →
       (known t).any f = true := by
     intro f holds reach
-    obtain ⟨q0, eq, here⟩ := Option.any_eq_true.1 holds
-    exact Option.any_eq_true.2 ⟨q0, knows q0 eq (reach q0 here), here⟩
+    obtain ⟨q0, eq, here⟩ := (Option.any_eq_true _ _).1 holds
+    exact (Option.any_eq_true _ _).2 ⟨q0, knows q0 eq (reach q0 here), here⟩
   have runs : ∀ (b : Place) (es : List Place) (ty : σ.Ty), (∀ q0 : Place, q0.covers b = true → LiesAlong h q0) →
       runAt s b es ty = true → runAt t b es ty = true := by
     intro b es ty reach holds
