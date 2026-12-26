@@ -22,7 +22,7 @@ reference.
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 namespace StackOrder
 
 variable {C P Ty : Type}
