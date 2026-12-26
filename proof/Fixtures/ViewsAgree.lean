@@ -20,7 +20,6 @@ open Probe.Calls (Clause ent)
 /-- What chapter 9 reads of the fixtures' types: the steps `cells` gives them,
 a field written by its number. -/
 instance fixtureTypes : TypeSys T where
-  values _ _ := True
   intRange _ := none
   variants _ := none
   resultParts _ := none

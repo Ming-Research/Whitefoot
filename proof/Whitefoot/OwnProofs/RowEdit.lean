@@ -181,7 +181,7 @@ theorem part_no_word {rt : Root → Option Ty} {q : Place} {t : Ty} {i : Nat} (b
   obtain ⟨ta, _, e, el⟩ := storage_facts base
   refine Bool.eq_false_iff.mpr fun word => ?_
   obtain ⟨z, ws, u, eq, path, tu⟩ := wordPos_iff.mp word
-  obtain ⟨plain, ⟨j, rfl, how⟩ | ⟨n, e', rfl, el', keyed⟩⟩ := wordPath_shape path
+  obtain ⟨plain, ⟨j, rfl, how⟩ | ⟨n, e', rfl, el', keyed, bound⟩⟩ := wordPath_shape path
   · obtain ⟨rfl, rfl⟩ := below_one_inj eq
     obtain rfl := Option.some.inj (ta.symm.trans tu)
     rcases how with ⟨_, lt⟩ | ⟨no, _⟩
@@ -190,7 +190,7 @@ theorem part_no_word {rt : Root → Option Ty} {q : Place} {t : Ty} {i : Nat} (b
       cases no
   · rw [below_two] at eq
     obtain ⟨rfl, _⟩ := below_one_inj eq
-    have none := word_route (wordPath_length (n := n) plain el' keyed) tu (l := [Layout.lengths])
+    have none := word_route (wordPath_length (n := n) plain el' keyed bound) tu (l := [Layout.lengths])
       ⟨[n], rfl⟩ (by simp) []
     rw [List.append_nil, ta] at none
     cases none
@@ -213,12 +213,6 @@ theorem wordPos_typed {rt : Root → Option Ty} {q : Place} {t : Ty} (ty : addre
   refine Bool.eq_false_iff.mpr fun word => ?_
   rw [wordPos_untyped word] at ty
   cases ty
-
-/-- A storage's word. -/
-theorem storage_word {rt : Root → Option Ty} {q : Place} {t : Ty} {i : Nat} (base : storageAt tc s rt q = some t)
-    (lt : i < Layout.slots) : addressTy tc s rt q = some t ∧ wordPath tc t [i] = true := by
-  obtain ⟨ty, plain, e, el⟩ := storage_facts base
-  exact ⟨ty, wordPath_storage plain el lt⟩
 
 private theorem below_cut {z z' : Place} {l ws : Path} (eq : z.below l = z'.below ws) :
     (∃ c, z' = z.below c ∧ l = c ++ ws) ∨ ∃ c, z = z'.below c ∧ ws = c ++ l := by

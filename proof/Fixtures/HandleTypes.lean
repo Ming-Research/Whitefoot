@@ -249,6 +249,14 @@ private def report (l : Lowered) : Bool × Option Int × List String × List Str
     (r.of "RowsKeepHandles" ++ r.of "ExitsWalkTheirType" ++ r.of "StartsWalkTheirType").eraseDups,
     (r.of "RowsKeepHandleTypes").eraseDups, literalsWithoutHandles l.prog)
 
+/-- What the realization finds where a statement begins, at a node, on an
+object created at another type than the handle's: the creation, and, since a
+value fits one scalar type alone, the state there and the state on entry to
+the next node, where the statement is open. -/
+private def atBegin (fn node : Nat) : List String :=
+  [s!"function {fn} node {node}: creation type", s!"function {fn} node {node}: guard state",
+    s!"function {fn} node {node + 1}: open state"]
+
 #eval expectEq "handles passed on in their order"
   ([throughCall, throughUpdate, throughStart, throughReturn, throughOperation, throughAggregate, throughBegin,
     throughShare, throughTransfer].map fun l => report (l false))
@@ -256,23 +264,23 @@ private def report (l : Lowered) : Bool × Option Int × List String × List Str
 
 #eval expectEq "exchanged handles are found at the step that exchanges them, and by the realization where one begins"
   ([throughCall, throughUpdate, throughStart, throughReturn, throughOperation].map fun l => report (l true))
-  [(true, some 0, ["function 1 node 0: creation type"], [], ["function 0 node 2"], true),
-   (true, some 0, ["function 1 node 0: creation type"], [], ["function 0 node 3"], true),
-   (true, some 0, ["function 1 node 0: creation type"], [], ["function 0 node 2"], true),
-   (true, some 0, ["function 0 node 4: creation type"], [], ["function 1 node 0"], true),
-   (true, some 0, ["function 0 node 4: creation type"], [], ["function 0 node 2"], true)]
+  [(true, some 0, atBegin 1 0, [], ["function 0 node 2"], true),
+   (true, some 0, atBegin 1 0, [], ["function 0 node 3"], true),
+   (true, some 0, atBegin 1 0, [], ["function 0 node 2"], true),
+   (true, some 0, atBegin 0 4, [], ["function 1 node 0"], true),
+   (true, some 0, atBegin 0 4, [], ["function 0 node 2"], true)]
 
 #eval expectEq "a statement on another object than the handle read names"
   (report (throughBegin true))
-  (true, some 0, ["function 0 node 6: creation type"], [], ["function 0 node 6"], true)
+  (true, some 0, atBegin 0 6, [], ["function 0 node 6"], true)
 
 #eval expectEq "a further handle to another object than the handle read names"
   (report (throughShare true))
-  (true, some 0, ["function 0 node 7: creation type"], [], ["function 0 node 6"], true)
+  (true, some 0, atBegin 0 7, [], ["function 0 node 6"], true)
 
 #eval expectEq "a self-tail call's arguments of the other parameter's type"
   (report (throughTransfer true))
-  (true, some 0, ["function 1 node 3: creation type"], [], ["function 1 node 1"], true)
+  (true, some 0, atBegin 1 3, [], ["function 1 node 1"], true)
 
 -- Each result is one handle where the operands were two, or a copy of one, so
 -- the counts miss too, and only this premise tells the two results apart.
@@ -281,7 +289,7 @@ private def report (l : Lowered) : Bool × Option Int × List String × List Str
   [[], ["function 0 node 2"]]
 
 #eval expectEq "a literal handle breaks the condition on the program and no premise on the rows"
-  (report throughLiteral) (true, some 0, ["function 0 node 2: creation type"], [], [], false)
+  (report throughLiteral) (true, some 0, atBegin 0 2, [], [], false)
 
 #eval expectEq "an aggregate's exchanged parts are found at its write"
   ((report (throughAggregate true)).2.2.1.head?) (some "function 0 node 2: what it writes")

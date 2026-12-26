@@ -18,6 +18,15 @@ import Fixtures.Calls
 import Fixtures.CallsTesting
 import Fixtures.CallInvariantsTesting
 import Fixtures.RowLengthsTesting
+import Fixtures.DispatchValues
+import Fixtures.ExactFit
+import Fixtures.RowPrograms
+import Fixtures.TypedRows
+import Fixtures.FirstCaseTyped
+import Fixtures.EventReadCases
+import Fixtures.EventReads
+import Fixtures.FirstCaseReferences
+import Fixtures.TypeStops
 import Fixtures.Dedup
 import Fixtures.MemberEnds
 import Fixtures.CallStops
@@ -95,6 +104,7 @@ import Fixtures.Rows
 import Fixtures.RowReleases
 import Fixtures.RowScopesTesting
 import Fixtures.RowsRealized
+import Fixtures.DispatchTyped
 import Fixtures.Invariants
 import Fixtures.CarriedLimit
 import Fixtures.DeclaredInvariants
@@ -313,6 +323,7 @@ import Fixtures.StatementStepsCorners
 import Fixtures.StartedCalls
 import Fixtures.StateJudgments
 import Fixtures.StateJudgmentsTesting
+import Fixtures.InvariantFormationTesting
 import Fixtures.StartedCallsTesting
 import Fixtures.CallForms
 import Fixtures.CallFormsTesting
@@ -328,6 +339,8 @@ import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
 import Fixtures.SelectedReferencesTesting
 import Fixtures.SelectedReferences
+import Fixtures.TemporaryBases
+import Fixtures.TemporaryReferences
 import Fixtures.RowActsInstances
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances
@@ -339,6 +352,7 @@ import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
+import Fixtures.MovedMeasures
 import Fixtures.RangeElements
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
@@ -357,6 +371,8 @@ import Fixtures.JoinsDefined
 import Fixtures.ReadCover
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
+import Fixtures.SiblingArguments
+import Fixtures.SiblingsApplied
 import Fixtures.ReadCoverTesting
 import Fixtures.RowCuts
 import Fixtures.WrittenBack

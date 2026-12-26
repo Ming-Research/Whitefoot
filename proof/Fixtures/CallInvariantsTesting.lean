@@ -24,7 +24,6 @@ abbrev Ty := CarryProbe.T
 def word : Ty := .int 64 false
 
 local instance : TypeSys Ty where
-  values _ _ := True
   intRange _ := none
   variants _ := none
   resultParts _ := none
@@ -156,7 +155,6 @@ def zero : Stated := .range
 nothing. -/
 @[instance_reducible]
 def types (carries : Bool) : TypeSys Whitefoot.Ty where
-  values _ _ := True
   intRange _ := none
   variants _ := none
   resultParts _ := none

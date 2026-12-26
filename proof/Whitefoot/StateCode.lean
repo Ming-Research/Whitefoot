@@ -63,13 +63,12 @@ inductive Into (σ : StateSetting) (P : Type) where
 
 /-- A program's symbolic code: how each point's state arises, the points in
 an order in which each comes after the points its state is computed from,
-each loop header's next-header inputs, and the formation of each header's
-invariants [REL-5]. -/
+and each loop header's next-header inputs. Whether its invariants are formed
+[REL-5] is `formationRejections`' to judge. -/
 class SymCode (C : Type) (P : outParam Type) (σ : outParam StateSetting) where
   into : C → P → Into σ P
   order : C → List P
   nextInputs : C → P → List (P × List (Act σ))
-  formed : C → P → Option Failure
 
 /-- The points the state at a point is computed from. -/
 def Into.deps {σ : StateSetting} {P : Type} : Into σ P → List P
@@ -480,8 +479,8 @@ def runPartOf {Ty : Type} (tc : TypeCells Ty) (s : Store) (ty : Option Ty) (mode
   | .owned _ => none
 
 /-- A named reference uses the history and content of its binding.
-A parent still held as a temporary can instead have its capture in
-the valuation alone. The live binding in the history must have captured
+A run's parent still held as a temporary (`rangeAt`) can instead have its
+capture in the valuation alone. The live binding in the history must have captured
 that base and those elements in order. -/
 private def validReferenceSource {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
     (memo : List (String × Option Held)) (ref : String) (allowTemporary : Bool) : Bool :=
@@ -502,12 +501,35 @@ private def validReferenceSource {σ : StateSetting} (st : State σ) (a : Arriva
      | _ => false)
   if sources.isEmpty then valid ref allowTemporary else sources.any fun r => valid r.1 false
 
-/-- A through access uses the binding from which the reference value
-was read. For a directly evaluated temporary L4 supplies its own
-placement. Equal target addresses do not identify the binding. -/
-def referenceValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
+/-- Whether a valid binding holds the reference value: the binding from which
+it was read, or the one its own name places. Equal target addresses do not
+identify the binding. -/
+def heldReferenceValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
     (ref : String) : Bool :=
   validReferenceSource st a (evalAll σ v st) ref false
+
+/-- Whether an act formed the value `x` as a reference and no version of the
+state, a past one included, has held it. A read of a variable names the value the
+variable was given (`State.readVer`), so the node alone does not tell a temporary
+from what a variable held before it was bound again. A join keeps the versions of
+each of its inputs (`joinBase`). -/
+def State.temporaryReference {σ : StateSetting} (st : State σ) (x : String) : Bool :=
+  (match st.node? x with
+    | some ⟨_, .val (.ref _), _⟩ => true
+    | _ => false) &&
+  st.nodes.all fun n => match n.kind with
+    | .ver (.value y) | .ver (.write _ _ (.value y)) | .ver (.slots _ _ _ (.value y)) => y != x
+    | _ => true
+
+/-- Whether an access through a reference value may use it: a valid binding
+holds it, or it is a temporary, as the run `v[lo..hi]` in `v[lo..hi][i]` is, which
+no binding has held, so its content is all there is to ask for. The step that
+forms a temporary uses it before any event that could end it [REF-1, REF-2]. -/
+def referenceValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
+    (ref : String) : Bool :=
+  heldReferenceValid st a v ref ||
+    (st.temporaryReference (st.canon ref) && ((a.place ref).bind a.store.get?).isNone &&
+      (contentIn (evalAll σ v st) (st.canon ref)).isSome)
 
 /-- The reference a root's paths are selected through at an arrival: one to the
 place of an ordinary root, and what the parameter of a formal's referent
@@ -556,7 +578,9 @@ def rangeAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
 
 /-- Source evidence for a run taken of the one, or of the place, the reference
 value `ref` refers to: the elements its offsets select there, in order, of the
-type the new reference has, with the length the extent gives. -/
+type the new reference has, with the length the extent gives. The reference may
+be a temporary of the statement (`referenceValid`), as the one to an element is in
+`&part^[i][lo..hi]`. -/
 def sliceAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
     (name ref : String) (mode : RangeMode) (lo hi : String) (ty : σ.Ty) (extent : Term) : Bool :=
   let memo := evalAll σ v st
@@ -565,7 +589,7 @@ def sliceAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
       (st.canon hi)
   match σ.referent ty, run with
   | some target, some (.range b es ks) =>
-    validReferenceSource st a memo ref true && captureTyped σ target (some mode) a.store b (.range b es ks) &&
+    referenceValid st a v ref && captureTyped σ target (some mode) a.store b (.range b es ks) &&
       sameHeld (v.own name) (some (.range b es ks)) &&
       evalInt σ.toRelSetting (frameOf σ st memo a.entry a.store a.history) extent == some (Int.ofNat es.length)
   | _, _ => false
@@ -2031,6 +2055,29 @@ def SymCode.orderedOn {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] 
       let i := SymCode.into c p
       !(i.deps.isEmpty || i.incoming.any order.contains) || order.contains p
 
+/-- Whether a next-header input keeps the version of each root of a reference's
+type that the header neither summarizes nor overlays, with no root such a
+version's targets name that the entering state does not have. So a reference the
+loop does not bind again has in each iteration the targets it entered with
+[STATE-5], and a target among the bindings of the body has left scope with
+them, which ends the reference [REF-2]. -/
+def HeaderInfo.keptBy {σ : StateSetting} (h : HeaderInfo) (entering input : State σ) : Bool :=
+  entering.roots.all fun (r, ver) => ((entering.tyOf ver).bind σ.referent).isNone ||
+    h.summaries.any (·.1 == r) || h.overlayRoots.contains r ||
+    (input.rootVer r == some ver && (entering.targetsOf entering.nodes.length ver).all fun t =>
+      (input.rootVer t.root).isNone || (entering.rootVer t.root).isSome)
+
+/-- Whether the counted binder's root is its own: no name the invariants read
+but the binder's names it in the state on entering the loop. The binder is a
+binding of the loop [STATE-5], whose name is no name in scope before it
+[TYPE-6], so a binding from outside the loop has a root of its own. The
+header gives the binder's root another version than that state may have of it,
+which would change what such a name reads. Its type is the lower endpoint's, an
+integer's, so it refers to nothing and no invariant reads through it. -/
+def HeaderInfo.binderOwn {σ : StateSetting} (h : HeaderInfo) (entering : State σ) (names : List String) : Bool :=
+  h.counted.all fun b => (names.all fun y => y == b.name || entering.names.lookup y != some b.root) &&
+    (((entering.names.lookup b.lower).bind (entering.versionType · [])).bind σ.referent).isNone
+
 /-- Whether a state has the root of each reference parameter's referent it
 knows: such a referent is a root from the function's entry [STATE-6] to its
 end [STATE-3]. -/
@@ -2053,9 +2100,10 @@ def HeaderInfo.keptByNexts {σ : StateSetting} (h : HeaderInfo) (entering : Stat
 from: each act in the state the acts before it leave, a join's inputs, each
 with the referents' roots (`State.knownRooted`), a loop's header with its
 next-header inputs' states and what they keep of the entering state
-(`HeaderInfo.keptByNexts`), and a call. A further iteration reads the endpoints
-a counted loop took as it was entered, and what the invariants read, the
-counter apart, so the names that read them stand for the same roots there. -/
+(`HeaderInfo.keptByNexts`, `HeaderInfo.keptBy`), and a call. A further
+iteration reads the endpoints a counted loop took as it was entered, and what
+the invariants read, the counter apart, so the names that read them stand for
+the same roots there. -/
 def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligation → Bool)
     (lookup : P → Option (State σ)) (nexts : List (State σ)) :
     Into σ P → Bool
@@ -2075,6 +2123,7 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
         (nexts.all fun s => s.namedPlacesKnown h.endpoints &&
           (h.endpoints ++ reads.filter fun y => ((h.counted.map (·.name)) != some y)).all fun y =>
             s.names.lookup y == (st.applyAll acts).names.lookup y) &&
+        (h.binderOwn (st.applyAll acts) names && nexts.all (h.keptBy (st.applyAll acts))) &&
         h.keptByNexts (st.applyAll acts) nexts)).getD true
   | .continuation p before info after =>
     ((lookup p).map fun st =>
