@@ -14,7 +14,7 @@ function it names (`Given`).
 
 namespace Kernel.DescribeProof.CallEdges
 
-open Formed
+open _root_.Kernel.DescribeProof.Formed
 
 variable {σ : StateSetting}
 
@@ -60,10 +60,15 @@ theorem given_update {sp : SourceStateParams σ} {rd : ActReads σ} {fuel : Nat}
     (declared : sp.declared dc.callee = some dc.decl)
     (h : updateActs rd fuel dc u nm result site ver = some (acts, info, write)) : Given sp acts info := by
   unfold updateActs at h
-  simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
-  obtain ⟨_, _, _, _, ⟨_, _⟩, given, eq⟩ := h
-  cases eq
-  exact ⟨dc, _, nm, result, site, declared, given⟩
+  simp only [Option.bind_eq_bind] at h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  split at h
+  case h_4 => cases h
+  all_goals
+    simp only [Option.bind_some, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
+    obtain ⟨⟨_, _⟩, given, eq⟩ := h
+    cases eq
+    exact ⟨dc, _, nm, result, site, declared, given⟩
 
 /-- What the callee of a call is given comes from its own declaration. -/
 theorem Given.contract {sp : SourceStateParams σ} {acts : List (Act σ)} {info : CallInfo σ} (h : Given sp acts info) :
@@ -148,11 +153,11 @@ theorem calling_mk {est : List String} {k : Nat} {q : Option Arrival} {acts : Li
 theorem Calling.sited {s : Tree} {phase : Nat} {es : List (SymEdge σ)} (h : Calling sp es) (zero : phase = 0)
     (one : s.prod = "return_stmt" → ∃ e, s.kids.filter (·.prod == "expr") = [e]) :
     ∀ ed ∈ es, Sited prm sp src s phase ed := fun ed mem =>
-  ⟨fun c is => .inr ⟨zero, (h ed mem).2 c is, one⟩, fun _ _ is => by rw [(h ed mem).1] at is; cases is⟩
+  ⟨fun c is => .inr ⟨zero, (h ed mem).2 c is, one⟩, fun _ _ is => (by rw [(h ed mem).1] at is; cases is)⟩
 
 theorem Quiet.sited {s : Tree} {phase : Nat} {es : List (SymEdge σ)} (h : Quiet es) :
     ∀ ed ∈ es, Sited prm sp src s phase ed := fun ed mem =>
-  ⟨fun _ is => by rw [(h ed mem).1] at is; cases is, fun _ _ is => by rw [(h ed mem).2] at is; cases is⟩
+  ⟨fun _ is => (by rw [(h ed mem).1] at is; cases is), fun _ _ is => (by rw [(h ed mem).2] at is; cases is)⟩
 
 theorem joining_sited {s : Tree} {est : List String} {k : Nat} {q : Option Arrival} {acts : List (Act σ)}
     {call : Option (SymCall σ)} {owns : List (String × String)} {phase : Nat} (five : phase = 5) :
@@ -180,6 +185,20 @@ theorem kind_of {s : Tree} {k : String} (h : (testKind? s).getD s.prod = k) (one
     unfold testKind? at test
     split at test <;> cases test <;> first | exact absurd rfl one | exact absurd rfl two
 
+/-- A statement dispatched on as another kind than a return is no return. -/
+theorem not_return {s : Tree} {k : String} (h : (testKind? s).getD s.prod = k) (other : k ≠ "return_stmt") :
+    s.prod ≠ "return_stmt" := by
+  intro is
+  have test : testKind? s = none := by simp [testKind?, valueForm?, is]
+  rw [test] at h
+  exact other (h.symm.trans is)
+
+theorem bound_start {s e : Tree} (kind : s.prod = "let_stmt") (form : valueForm? s = none)
+    (found : ((s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun n => n.kids.find? (·.prod == "expr")) = some e) :
+    RowStart s e := by
+  obtain ⟨rhs, right, inside⟩ := Option.bind_eq_some_iff.1 found
+  exact .bound kind form right inside
+
 theorem no_value {s : Tree} (h : testKind? s = none) : valueForm? s = none := by
   cases form : valueForm? s with
   | none => rfl
@@ -204,7 +223,7 @@ theorem started_sited {s e : Tree} {phase : Nat} {rd : ActReads σ} {fuel : Nat}
     ∀ ed ∈ es.map (fun x : SymEdge σ => { x with start := some (acts, info) }), Sited prm sp src s phase ed := by
   intro ed mem
   obtain ⟨x, hx, rfl⟩ := List.mem_map.1 mem
-  refine ⟨fun _ is => by rw [show x.call = none from (quiet x hx).1] at is; cases is, fun _ _ is => ?_⟩
+  refine ⟨fun _ is => (by rw [show x.call = none from (quiet x hx).1] at is; cases is), fun _ _ is => ?_⟩
   cases is
   unfold startCall at made
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at made
@@ -356,16 +375,7 @@ theorem stmtEdges_sited {s : Tree} {rd : ActReads σ} {fuel : Nat} :
   clear leaving
   split
   all_goals
-    try
-      have ordinary : s.prod ≠ "return_stmt" := by
-        rw [(kind_of (by assumption) (by decide) (by decide)).1]
-        decide
-  all_goals
-    try
-      have tested : s.prod ≠ "return_stmt" := by
-        intro is
-        have h : (testKind? s).getD s.prod = _ := by assumption
-        simp [testKind?, valueForm?, is] at h
+    try have ordinary : s.prod ≠ "return_stmt" := not_return (by assumption) (by decide)
   all_goals
     with_reducible repeat' first
       | exact hNil
@@ -404,9 +414,8 @@ theorem stmtEdges_sited {s : Tree} {rd : ActReads σ} {fuel : Nat} :
       | (have kind := kind_of (s := s) (k := "let_stmt") (by assumption) (by decide) (by decide)
          have pass : propagated? s = none := by
            first | assumption | exact Option.eq_none_iff_forall_ne_some.2 (by assumption)
-         have found : (s.kids.find? (·.prod == "ordinary_let_rhs")).bind expr? = some _ := by assumption
-         obtain ⟨rhs, right, inside⟩ := Option.bind_eq_some_iff.1 found
-         exact hStart _ _ (by assumption) (.bound kind.1 (no_value kind.2) right inside) fun _ =>
+         exact hStart _ _ (by assumption) (bound_start kind.1 (no_value kind.2)
+             (by first | assumption | with_unfolding_all assumption)) fun _ =>
            ⟨no_value kind.2, pass, Bool.eq_false_iff.2 (by assumption)⟩)
       | split
       | (dsimp only)
@@ -503,7 +512,7 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
           refine .inr ⟨rfl, _, .inr ⟨by simpa using eleven, m, moved, rfl⟩, x, sited, ?_⟩
           subst eq
           cases called : x.call with
-          | none => exact ⟨rfl, by simp [called], fun h => absurd called h⟩
+          | none => exact ⟨rfl, rfl, fun h => absurd rfl h⟩
           | some c => exact ⟨rfl, rfl, fun _ => rfl⟩
         · have sited := stmtEdges_sited ed h
           rcases off sited has with zero | five
