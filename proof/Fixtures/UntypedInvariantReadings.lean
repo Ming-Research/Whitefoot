@@ -84,11 +84,11 @@ theorem reading_atNoType {src : Source} {prm : RowParams} {sp : SourceStateParam
       unfold localAtNoType
       rw [stmtAt_of_mem hx] <;> rfl
     by_cases hp : x.2.stmt.prod = "invariant_stmt"
-    · rw [if_pos hp] at was reads ⊢
+    · rw [ite_eq_left hp] at was reads ⊢
       obtain ⟨i, _, read, _⟩ := was
       refine ⟨i, fun _ => none, read, ?_⟩
       rw [reads, read] <;> rfl
-    · rw [if_neg hp] at reads ⊢
+    · rw [ite_eq_right hp] at reads ⊢
       exact reads
   constants := h.constants
 
