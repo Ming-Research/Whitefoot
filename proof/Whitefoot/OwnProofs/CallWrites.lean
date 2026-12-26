@@ -177,7 +177,6 @@ structure Ongoing.At (w : Ongoing R) (m : Machine P) : Prop where
   body : R.prog[w.call.fn]? = some w.body
   live : CallScope.Live w.call R w.chosen w.body m
   depth : w.below.length = w.call.depth
-  waits : w.below ≠ []
   stack : ∃ st above g, m.strand? w.call.strand = some st ∧ st.frames = above ++ g :: w.below ∧
     g.act = w.call.act ∧ (∀ k ∈ above, ∀ d ∈ k.dests, w.Allowed d) ∧
     ((∃ x ∈ w.below, Opened R x) → st.holding = w.held)
@@ -581,7 +580,7 @@ on its stack. -/
 private theorem step_at (at' : w.At m) (h : R.StepFrom m s st m')
     (stays : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length) : w.At m' := by
   obtain ⟨reach, _, found, step, _⟩ := id h
-  refine ⟨at'.body, ?_, at'.depth, at'.waits, ?_⟩
+  refine ⟨at'.body, ?_, at'.depth, ?_⟩
   · obtain ⟨n, e, taken, eq⟩ := ConsumeKeeps.stepBy_commit step
     subst eq
     exact CallScope.strandStep (u := n) reach at'.live at'.body taken fun y hy => .inl (stays y hy)
@@ -769,6 +768,27 @@ private theorem returned_frames {env : Env} {m₂ : Machine P} {g : Frame P} {re
        have hs := writePairs_strands ‹writePairs _ _ _ _ = .ok _›
        simp only [setStrand_strands, hs, Machine.dropActivation, Machine.dropActivations, Machine.emit_strands])
 
+omit [Code C P] [DecidableEq Ty] in
+private theorem emptied {m₂ : Machine P} {X : Strand P} (strands : m₂.strands = setL m.strands X)
+    (id : X.id = st.id) (empty : X.frames = []) :
+    ∃ X : Strand P, X.id = st.id ∧ X.frames = [] ∧ m₂.strands = setL m.strands X := ⟨X, id, empty, strands⟩
+
+omit [Code C P] [DecidableEq Ty] in
+/-- The last return of a strand that goes on leaves it no frame. -/
+private theorem last_return {env : Env} {m₂ : Machine P} {r : List Owned} {accs : List Access} {eff e : List Effect}
+    (h : applyControl env m st f [] (.ret r) accs eff = .next m₂ e) (live : m₂.ended = none) :
+    ∃ X : Strand P, X.id = st.id ∧ X.frames = [] ∧ m₂.strands = setL m.strands X := by
+  simp only [applyControl] at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h; unfold Machine.emit Machine.noteBindings at live; split at live <;> cases live; done)
+    | (rename_i hw; have same := lifecycleWrite_strands hw; cases h
+       exact emptied ((setStrand_strands _ _).trans (congrArg (fun xs => setL xs _) same)) rfl rfl)
+    | (cases h
+       exact emptied ((setStrand_strands _ _).trans
+         (congrArg (fun xs => setL xs _) (Machine.lastReturn_strands ..))) rfl rfl)
+
 /-- What a control of a row of the call writes, binds and ends is no kept root,
 but for the places a return writes. -/
 private theorem control_unread (at' : w.At m) (h : R.StepFrom m w.call.strand st m') (pending : st.pending = [])
@@ -855,7 +875,8 @@ private theorem control_unread (at' : w.At m) (h : R.StepFrom m w.call.strand st
 
 /-- A step of the call's own strand. -/
 private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m') (pending : st.pending = [])
-    (stays : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length) :
+    (stays : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length)
+    (goes : w.below = [] → m'.ended = none) :
     ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m' e := by
   obtain ⟨reach, _, found, step, _⟩ := id h
   obtain ⟨n, e, taken, eq⟩ := ConsumeKeeps.stepBy_commit step
@@ -931,7 +952,18 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
       | nil =>
         obtain ⟨rfl, rfl⟩ := List.cons.inj frames
         cases under : w.below with
-        | nil => exact (at'.waits under).elim
+        | nil =>
+          rw [under] at control
+          obtain ⟨X, id, empty, strands⟩ := last_return control (by
+            have now := goes under
+            rw [eq'] at now
+            exact now)
+          rw [Machine.afterRow_strands] at strands
+          have there := SharesKept.own_strand h ((congrArg Machine.strands eq').trans strands)
+            (show X.id = _ from id.trans (ExitOthers.strand_id found))
+          have deep := stays _ there
+          rw [empty] at deep
+          exact (Nat.not_lt_zero _ deep).elim
         | cons z zs =>
           rw [under] at control
           have strands := returned_frames control
@@ -991,10 +1023,25 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
 
 /-! ## From the call to its return -/
 
+/-- An execution that has not ended had not ended before. -/
+theorem goes_before {c : C} {env : Env} {d : Nat} (path : ReachesAbove c env s d m n) (live : n.ended = none) :
+    m.ended = none := by
+  cases path with
+  | refl => exact live
+  | step _ _ _ src step _ _ =>
+    cases ended : m.ended with
+    | none => rfl
+    | some v =>
+      rw [endedTakesNoStep C P c env m src (by simp [ended])] at step
+      cases step
+
 /-- A step of any strand that leaves the callee on its stack keeps the call
-under way, and spares what was there before it. -/
+under way, and spares what was there before it. Where no frame waits below the
+callee, as below a strand's first, its return would end the strand or the
+execution, which goes on (`goes`). -/
 theorem Ongoing.At.step (at' : w.At m) (h : R.StepFrom m s st m')
-    (stays : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length) :
+    (stays : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length)
+    (goes : w.below = [] → m'.ended = none) :
     w.At m' ∧ ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m' e := by
   refine ⟨step_at at' h stays, ?_⟩
   cases pending : st.pending with
@@ -1002,7 +1049,7 @@ theorem Ongoing.At.step (at' : w.At m) (h : R.StepFrom m s st m')
   | nil =>
     by_cases same : w.call.strand = s
     · subst same
-      exact own_spares at' h pending stays
+      exact own_spares at' h pending stays goes
     · obtain ⟨y, above, g, there, frames, _⟩ := at'.stack
       obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit h.2.2.2.1
       have live := (stepStrand_next_shape taken).1
@@ -1017,7 +1064,8 @@ theorem Ongoing.At.step (at' : w.At m) (h : R.StepFrom m s st m')
 /-- At each machine from one of the call to one of the call, the call is under
 way, and each event between them spares what was there before the call. -/
 theorem Ongoing.At.steps (at' : w.At m) (start : Reaches R.code R.env (Machine.start R.code) m)
-    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m n) (reach : R.Reached n) :
+    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m n) (reach : R.Reached n)
+    (goes : w.below = [] → n.ended = none) :
     w.At n ∧ ∃ new : List Event, n.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Spares e := by
   induction path with
   | refl => exact ⟨at', [], by simp, fun _ he => by cases he⟩
@@ -1033,11 +1081,12 @@ theorem Ongoing.At.steps (at' : w.At m) (start : Reaches R.code R.env (Machine.s
         have run := allAgree_of_agreeing returnAgrees R m here
         obtain ⟨now, new, grows, all⟩ :=
           at'.step ⟨here, run.agree, found, byStep, run.share, run, next.2.2.2.2⟩ deep
+            fun empty => goes_before rest (goes empty)
         exact ⟨now, new, grows, fun e he => (all e he).spares⟩
       | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
       | terminate =>
         obtain ⟨status, _, _, strands, _, _, store, trace⟩ := stepAt_terminate step
-        refine ⟨⟨at'.body, ?_, at'.depth, at'.waits, ?_⟩, [_], trace (ExitHistory.recording here), fun e he => ?_⟩
+        refine ⟨⟨at'.body, ?_, at'.depth, ?_⟩, [_], trace (ExitHistory.recording here), fun e he => ?_⟩
         · have live := at'.live
           unfold CallScope.Live at live ⊢
           rw [strands, store]
@@ -1050,7 +1099,7 @@ theorem Ongoing.At.steps (at' : w.At m) (start : Reaches R.code R.env (Machine.s
         · rw [List.mem_singleton.mp he]
           constructor <;> intros <;> contradiction
     obtain ⟨now, first, grows, all⟩ := one
-    obtain ⟨last, second, more, also⟩ := ih now (start.tail step) reach
+    obtain ⟨last, second, more, also⟩ := ih now (start.tail step) reach goes
     refine ⟨last, first ++ second, by rw [more, grows, Array.append_assoc]; simp, fun e he => ?_⟩
     exact (List.mem_append.mp he).elim (all e) (also e)
 
@@ -1059,7 +1108,7 @@ ones it writes at (`CallScope.CallWritten`). -/
 def calling (R : Realized C P Ty) (m₀ : Machine P) (s : StrandId) (st₀ : Strand P) (g₀ : Frame P)
     (callers : List (Frame P)) (store₀ : Store) (resume : P) (args : List (String × Held)) (writes : List (RPlace Ty))
     (callee : Nat) (b : Body Ty) (pos : 0 < (m₀.counts g₀.origin).acts) : Ongoing R where
-  call := ⟨s, st₀.frames.length, (g₀.origin, (m₀.counts g₀.origin).acts), callee, pos⟩
+  call := ⟨s, st₀.frames.length, (g₀.origin, (m₀.counts g₀.origin).acts), callee, .inl pos⟩
   body := b
   chosen := CallScope.CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b
   held := st₀.holding
@@ -1091,13 +1140,13 @@ theorem calling_at {m₀ m₁ : Machine P} {st₀ : Strand P} {g₀ : Frame P} {
   have pos' : 0 < (m₀.counts g₀.origin).acts := by
     rw [act] at pos
     exact pos
-  refine ⟨b, pos', body, ⟨body, ?_, by simp [calling, stack], by simp [calling], _, [], _, there, rfl, act,
+  refine ⟨b, pos', body, ⟨body, ?_, by simp [calling, stack], _, [], _, there, rfl, act,
     fun _ hk => (by cases hk), fun _ => rfl⟩⟩
-  have same : (⟨s, st₀.frames.length, (g₀.origin, (m₀.counts g₀.origin).acts), callee, pos'⟩ : CallScope.Call) =
-      ⟨s, st₀.frames.length, _, callee, pos⟩ := by
+  have same : (⟨s, st₀.frames.length, (g₀.origin, (m₀.counts g₀.origin).acts), callee, .inl pos'⟩ : CallScope.Call) =
+      ⟨s, st₀.frames.length, _, callee, .inl pos⟩ := by
     congr 1
     exact act.symm
-  show CallScope.Live ⟨s, st₀.frames.length, (g₀.origin, (m₀.counts g₀.origin).acts), callee, pos'⟩ R _ b m₁
+  show CallScope.Live ⟨s, st₀.frames.length, (g₀.origin, (m₀.counts g₀.origin).acts), callee, .inl pos'⟩ R _ b m₁
   rw [same]
   exact live
 

@@ -128,7 +128,7 @@ theorem begun {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : 
     ∃ (st₁ : Strand P) (f₁ : Frame P) (b : Body Ty) (pos : 0 < f₁.act.2), m₁.strand? s = some st₁ ∧
       st₁.frames.head? = some f₁ ∧ R.prog[callee]? = some b ∧
       f₁.act = (g₀.origin, (m₀.counts g₀.origin).acts) ∧
-      Live ⟨s, st₀.frames.length, f₁.act, callee, pos⟩ R
+      Live ⟨s, st₀.frames.length, f₁.act, callee, .inl pos⟩ R
         (CallWritten R.tc (R.val m₀ g₀) store₀ g₀.act args writes b) b m₁ := by
   obtain ⟨st₁, f₁, b, hs, hf, size, point, hb, names, bound, fresh, stacks, selected⟩ :=
     entry_places_selected after.1 run₀ point₀ row hb' hn' last called step
@@ -137,7 +137,7 @@ theorem begun {m₀ m₁ : Machine P} {s : StrandId} {st₀ : Strand P} {g₀ : 
     exact (FrameStep.inv_reaches run₀.1 (FrameStep.inv_start R.code)).first _
   have before : R.Reached m₀ := after.before (src := .strand s) run₀.1 step
   refine ⟨st₁, f₁, b, pos, hs, hf, hb, fresh, ?_⟩
-  refine initial (w := ⟨s, st₀.frames.length, f₁.act, callee, pos⟩) before run₀ row hs hf size point hb names bound
+  refine initial (w := ⟨s, st₀.frames.length, f₁.act, callee, .inl pos⟩) before run₀ row hs hf size point hb names bound
     rfl fresh stacks ?_ ?_
   · intro rest shape g hg same
     have pw := StackOrder.activationOrder after (List.mem_of_find?_eq_some hs)
@@ -189,7 +189,7 @@ theorem callAliasing : CallAliasing := by
   have started : Reaches R.code R.env (Machine.start R.code) m₁ := run₀.1.tail (s := .strand s) step
   have after : R.Reached m₁ := reach.earlier started (reaches_of_above path)
   obtain ⟨st₁, f₁, b, pos, _, _, hb, _, start⟩ := begun run₀ point₀ row hb' hn' last called step after
-  let w : Call := ⟨s, st₀.frames.length, f₁.act, callee, pos⟩
+  let w : Call := ⟨s, st₀.frames.length, f₁.act, callee, .inl pos⟩
   have live := duration (w := w) hb start path started reach
   obtain ⟨same, within⟩ := finish live run hr.2.2 len
   have body : R.prog[fn]? = some b := by rw [same]; exact hb

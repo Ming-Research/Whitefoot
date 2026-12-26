@@ -181,11 +181,11 @@ private theorem saved_present (h : R.StepFrom m s st m')
 stands changes by writes under the selected places, and a place none of them
 lies strictly above stays present. -/
 theorem Ongoing.At.move (at' : w.At m) (h : R.StepFrom m s st m')
-    (stays : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length) (old : w.Old r)
-    (there : Standing r m.store) :
+    (stays : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length)
+    (goes : w.below = [] → m'.ended = none) (old : w.Old r) (there : Standing r m.store) :
     Standing r m'.store ∧ Edits (Under w.chosen) r m.store m'.store ∧
       ∀ q, q.root = r → Spared w.chosen q → w.Present m q → w.Present m' q := by
-  obtain ⟨next, new, grows, all⟩ := at'.step h stays
+  obtain ⟨next, new, grows, all⟩ := at'.step h stays goes
   have stands := at'.standing h old there
   have rel := FrameStep.stepAt_rel (src := .strand s)
     (FrameStep.inv_reaches h.1.2.2.1 (FrameStep.inv_start R.code)) h.2.2.2.1
@@ -229,8 +229,8 @@ theorem Ongoing.At.move (at' : w.At m) (h : R.StepFrom m s st m')
 /-- **What a call does to an old root**, from one of its machines to a later
 one: writes under the places its written paths select. -/
 theorem Ongoing.At.moves (at' : w.At m) (start : Reaches R.code R.env (Machine.start R.code) m)
-    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m n) (reach : R.Reached n) (old : w.Old r)
-    (there : Standing r m.store) :
+    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m n) (reach : R.Reached n)
+    (goes : w.below = [] → n.ended = none) (old : w.Old r) (there : Standing r m.store) :
     Standing r n.store ∧ Edits (Under w.chosen) r m.store n.store ∧
       ∀ q, q.root = r → Spared w.chosen q → w.Present m q → w.Present n q := by
   induction path with
@@ -238,7 +238,8 @@ theorem Ongoing.At.moves (at' : w.At m) (start : Reaches R.code R.env (Machine.s
   | step m m' n src step deep rest ih =>
     have here : R.Reached m := reach.earlier start (CallScope.reaches_of_above (.step _ _ _ src step deep rest))
     have next : R.Reached m' := reach.earlier (start.tail step) (CallScope.reaches_of_above rest)
-    have now : w.At m' := (at'.steps start (.step _ _ _ src step deep (.refl _)) next).1
+    have now : w.At m' := (at'.steps start (.step _ _ _ src step deep (.refl _)) next
+      fun empty => goes_before rest (goes empty)).1
     have one : Standing r m'.store ∧ Edits (Under w.chosen) r m.store m'.store ∧
         ∀ q, q.root = r → Spared w.chosen q → w.Present m q → w.Present m' q := by
       cases src with
@@ -247,7 +248,8 @@ theorem Ongoing.At.moves (at' : w.At m) (start : Reaches R.code R.env (Machine.s
         obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit byStep
         obtain ⟨_, ⟨st, found, _⟩, _⟩ := stepStrand_next_shape taken
         have run := allAgree_of_agreeing returnAgrees R m here
-        exact at'.move ⟨here, run.agree, found, byStep, run.share, run, next.2.2.2.2⟩ deep old there
+        exact at'.move ⟨here, run.agree, found, byStep, run.share, run, next.2.2.2.2⟩ deep
+          (fun empty => goes_before rest (goes empty)) old there
       | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
       | terminate =>
         obtain ⟨_, _, _, strands, _, _, store, _⟩ := stepAt_terminate step
@@ -258,7 +260,7 @@ theorem Ongoing.At.moves (at' : w.At m) (start : Reaches R.code R.env (Machine.s
           show strandAt m'.strands w.call.strand = some y
           rw [strands]
           exact found
-    obtain ⟨last, more, stay⟩ := ih now (start.tail step) reach one.1
+    obtain ⟨last, more, stay⟩ := ih now (start.tail step) reach goes one.1
     exact ⟨last, one.2.1.trans more, fun q root spared present => stay q root spared (one.2.2 q root spared present)⟩
 
 /-- **What the callee's last row does to an old root**: writes under the places

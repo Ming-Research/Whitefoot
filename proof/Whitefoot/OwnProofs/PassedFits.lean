@@ -18,7 +18,7 @@ made (`bound_through`). `WritesUnder` puts the value of the passed reference's
 targets together from theirs. It asks that no write lies strictly above a
 target: of the read reference this is EFF-5's comparison (`passed_apart`), and
 of two written ones it is the comparison of the callee's row with itself
-(`written_apart`).
+(`Checked.written_apart`).
 -/
 
 namespace Kernel
@@ -172,35 +172,46 @@ theorem call_parts (d : RowDone C P Ty) {entry resume : P} {bindings : List (Str
   obtain ⟨_, _, _, _, _, _, _, _, _, _, whole, _⟩ := rowCallArguments d ctl
   exact ⟨enter, bind, whole, CheckedCall.entryApart (d := d) call last callee body (called_row callee body) bind⟩
 
-omit [DecidableEq Ty] in
-/-- No place the call writes at lies strictly above a target of a reference
-whose parameter the callee's row writes. -/
-theorem written_apart {val : Valuation} {tc : TypeCells Ty} {store : Store} {act caller : ActId}
-    {bindings : List (String × Held)} {ws : List (RPlace Ty)} {cb : Body Ty}
-    (bind : EntryBindings cb store act bindings) (whole : ∀ z ∈ bindings, ∀ r : Root, rangeHeldOk (r, z.2) = true)
-    (apart : rowsApartHeld (bindArgs store act bindings) cb act = true) {y : String} {u : Held} {us : List Place}
-    (passed : (entryName y, u) ∈ bindings) (hu : u.targets = some us) (writes : cb.writesParam y = true) :
-    ∀ c, CallScope.CallWritten tc val store caller bindings ws cb c → ∀ q ∈ us, Protected c q := by
-  rintro c ⟨_, _, _, f, inRow, cat, h, copied, hc⟩ q hq
-  have look : ∀ {x v}, (x, v) ∈ bindings → (bindArgs store act bindings).root? (.binding act x) = some v :=
-    fun mem => bind.lookup mem
+variable {R : Realized C P Ty} {m₀ m₁ n : Machine P} {s : StrandId} {st st₀ : Strand P} {f g₀ : Frame P}
+
+/-- What the maker of an activation checked of the arguments, which it bound
+over the store `before`: how they are bound, that each range is whole, that
+the body's row is apart from itself over them, that they are of the
+parameters' types, and that what the activation may write lies where its row's
+writes select. -/
+structure Checked (w : Ongoing R) (before : Store) (args : List (String × Held)) (rt : Root → Option Ty) :
+    Prop where
+  bind : EntryBindings w.body before w.call.act args
+  whole : ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true
+  apart : rowsApartHeld (bindArgs before w.call.act args) w.body w.call.act = true
+  values : ArgumentValues R.tc before rt w.body args
+  writes : ∀ c, w.chosen c → ∃ e ∈ w.body.row, e.cat = .writes ∧ ∃ h, (entryName e.path.param, h) ∈ args ∧
+    c ∈ heldRowPlaces e.path (some h)
+
+/-- No place the activation writes at lies strictly above a target of a
+reference whose parameter its row writes. -/
+theorem Checked.written_apart {w : Ongoing R} {before : Store} {args : List (String × Held)} {rt : Root → Option Ty}
+    (h : Checked w before args rt) {y : String} {u : Held} {us : List Place} (passed : (entryName y, u) ∈ args)
+    (hu : u.targets = some us) (writes : w.body.writesParam y = true) :
+    ∀ c, w.chosen c → ∀ q ∈ us, Protected c q := by
+  intro c chosen q hq
+  obtain ⟨f, inRow, cat, v, copied, hc⟩ := h.writes c chosen
   by_cases same : f.path.param = y
   · rw [same] at copied
-    obtain rfl : u = h := Option.some.inj ((look passed).symm.trans (look copied))
-    exact protected_of_proper ((below_passed (whole _ passed) hu hc).1 q hq)
+    obtain rfl : u = v := Option.some.inj ((h.bind.lookup passed).symm.trans (h.bind.lookup copied))
+    exact protected_of_proper ((below_passed (h.whole _ passed) hu hc).1 q hq)
   · obtain ⟨f', inRow', eq⟩ := List.any_eq_true.mp writes
     simp only [Bool.and_eq_true, beq_iff_eq] at eq
+    have apart := h.apart
     unfold rowsApartHeld at apart
     have one := List.all_eq_true.mp apart f inRow
     simp only [cat, bne_self_eq_false, Bool.false_or] at one
     have two := List.all_eq_true.mp one f' inRow'
     have ne : (f'.path.param == f.path.param) = false := beq_false_of_ne fun h => same (h.symm.trans eq.1)
     simp only [ne, Bool.false_or, List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at two
-    have three := List.all_eq_true.mp two.1 c (by rw [look copied]; exact hc)
-    rw [eq.1, look passed] at three
+    have three := List.all_eq_true.mp two.1 c (by rw [h.bind.lookup copied]; exact hc)
+    rw [eq.1, h.bind.lookup passed] at three
     exact rowApartFrom_protected three (ov_covers_refl c) (by rw [hu]; exact hq)
-
-variable {R : Realized C P Ty} {m₀ m₁ n : Machine P} {s : StrandId} {st st₀ : Strand P} {f g₀ : Frame P}
 
 /-- The callee's last row leaves what each reference its row reaches selects of
 its parameter's type. -/
@@ -233,10 +244,167 @@ structure FitsAcross (tc : TypeCells Ty) (before after : Store) (dests : List Pl
   atCall : selFitsExcept tc before [] t v.sel? = true
   atEnd : selFitsExcept tc after [] t v.sel? = true
 
-/-- **What a passed reference selects is of its parameter's type, at the call
-and at the callee's return.** `m₀` makes the call and `n` is the machine whose
-row is the callee's last. The machine `m₁` in which the callee begins binds the
-reference. -/
+/-- What a reference selects holds a value where it fits a type. -/
+private theorem occupied_of {tc : TypeCells Ty} {store : Store} {rt : Root → Option Ty} {t : Ty} {v : Held}
+    {ts : List Place} (value : ReferenceAt tc store rt t v) (ht : v.targets = some ts) :
+    ∀ q ∈ ts, ∃ w, store.get? q = some (.owned w) := by
+  intro q hq
+  cases v with
+  | owned => cases ht
+  | ref =>
+    cases ht
+    obtain rfl := List.mem_singleton.mp hq
+    rcases value with part | word
+    · exact EntriesTyped.occupied part.fits
+    · exact EntriesTyped.occupied word.fits
+  | range =>
+    cases ht
+    obtain ⟨_, _, _, all⟩ := value
+    exact EntriesTyped.occupied (all q hq).fits
+
+/-- **What a reference an activation was passed selects is of its parameter's
+type**, as the activation begins and once its last row has run. -/
+theorem Begun.fits {w : Ongoing R} {before store : Store} {args : List (String × Held)} {rt : Root → Option Ty}
+    {evs : List RowEvent} {out : List Owned} (h : Begun w m₁ before args) (checked : Checked w before args rt)
+    (plain : ∀ node ∈ w.body.nodes, node.transfers = false)
+    (path : ReachesAbove R.code R.env w.call.strand w.call.depth m₁ n) (reach : R.Reached n)
+    (run : RunningFrame R.code R.env n w.call.strand st f) (res : R.result n st f = .ok store evs (.ret out))
+    (ours : f.act = w.call.act) {x : String} {t : Ty} {v : Held} {ts : List Place}
+    (param : (x, t, BindMode.ref) ∈ w.body.params) (passed : (entryName x, v) ∈ args) (ht : v.targets = some ts)
+    (targets : ∀ c, w.chosen c → ∀ q ∈ ts, machineRel.properPrefix c q = false) :
+    selFitsExcept R.tc before [] t v.sel? = true ∧ selFitsExcept R.tc store [] t v.sel? = true := by
+  -- What an argument is as its entry copy is what it is as its parameter.
+  have both : ∀ {y T}, (y, T, BindMode.ref) ∈ w.body.params → ∀ {u}, (entryName y, u) ∈ args → (y, u) ∈ args := by
+    intro y T mem u copy
+    obtain ⟨u', one, two, _⟩ := entry_pair checked.bind.names checked.bind.copies mem
+    obtain rfl : u = u' := Option.some.inj ((checked.bind.lookup copy).symm.trans (checked.bind.lookup two))
+    exact one
+  obtain ⟨value, ranged⟩ := checked.values.reference x t param v (both param passed)
+  obtain ⟨atEnd, events, trace, spares⟩ := h.under.through h.reached path reach run res
+  obtain ⟨y₁, g₁, run₁, act₁⟩ := h.running
+  refine ⟨value.fits ranged, ?_⟩
+  obtain ⟨old, _⟩ := h.under.passed_old h.reached run₁ act₁ (h.root passed) ht
+  -- What the references of written parameters select fits at the end.
+  have ends : ∀ y T, (y, T, BindMode.ref) ∈ w.body.params → w.body.writesParam y = true → ∀ u,
+      (entryName y, u) ∈ args → selFitsExcept R.tc store [] T u.sel? = true := by
+    intro y T mem writes u copy
+    obtain ⟨us, hu⟩ : ∃ us, u.targets = some us := by
+      obtain ⟨u', _, two, some⟩ := entry_pair checked.bind.names checked.bind.copies mem
+      obtain rfl : u = u' := Option.some.inj ((checked.bind.lookup copy).symm.trans (checked.bind.lookup two))
+      exact Option.isSome_iff_exists.mp some
+    obtain ⟨k, _, bound, _⟩ := ExitHistory.recordedAt h.reached _ u us (h.root copy) hu
+    have still : lastBind (n.afterRow w.call.strand store evs).trace (.binding f.act (entryName y)) =
+        some (k, us, u.support) := by
+      rw [trace, ours]
+      exact Ongoing.bound_through (w := w) (.inr ⟨plain, y, rfl⟩) events bound spares
+    refine entry_selection (ExitHistory.recordedAfter reach run res) still hu ?_
+    refine last_fits reach run res ?_ h.under.body plain mem ?_
+    · obtain ⟨above, g, shape, act, here, _⟩ := atEnd.parts run.2.2.1
+      obtain ⟨others, frames⟩ := run.2.2.2.2.2
+      have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some run.2.2.1)
+      rw [frames] at shape order
+      obtain ⟨_, rfl⟩ := (front_order shape order).2.2.2 (ours.trans act.symm)
+      exact here
+    · obtain ⟨f', inRow, eq⟩ := List.any_eq_true.mp writes
+      simp only [Bool.and_eq_true] at eq
+      exact List.any_eq_true.mpr ⟨f', inRow, eq.1⟩
+  -- Each target of the passed reference, by its root.
+  have consts : ConstantsKept.ConstsSame before store := by
+    have first : ConstantsKept.ConstsSame before m₁.store := by
+      rw [h.stored]
+      exact ConstantsKept.bindArgs_consts _ _ _
+    refine (first.trans (reaches_kept (CallScope.reaches_of_above path)
+      (reaches_keeps_constants h.reached.2.2.1).2).consts).trans ?_
+    unfold Realized.result at res
+    exact ConstantsKept.execRow_consts _ _ res
+  have law : LawfulCells R.tc := CountRows.cells_lawful reach
+  have each : ∀ q ∈ ts, ∀ T, holdsFitExcept R.tc before T q [] = true →
+      (typedAt R.tc before rt T q = true ∨ wordTyped R.tc before rt T q = true) →
+      holdsFitExcept R.tc store T q [] = true := by
+    intro q hq T fit kind
+    by_cases constant : ∃ c, q.root = .constant c
+    · obtain ⟨c, eq⟩ := constant
+      exact FitEdit.fit_of_same (FrameStep.get?_of_root (by rw [eq]; exact consts c)) fit
+    have fixed : ∀ c, q.root ≠ .constant c := fun c eq => constant ⟨c, eq⟩
+    have older := old q hq
+    obtain ⟨value, there⟩ := EntriesTyped.occupied fit
+    have same : m₁.store.root? q.root = before.root? q.root := by
+      rw [h.stored]
+      refine bindArgs_other _ _ _ _ fun z eq => ?_
+      rw [eq] at older
+      exact Ongoing.young (w := w) (a := w.call.act) (x := z) (Nat.le_refl _) older
+    have present : m₁.store.holds q = true := by
+      unfold Store.holds
+      rw [FrameStep.get?_of_root same, there]
+      rfl
+    have stands : Standing q.root m₁.store := by
+      intro act name eq
+      refine (FrameStep.inv_reaches h.reached.2.2.1 (FrameStep.inv_start R.code)).bound act name ?_
+      rw [← eq]
+      cases held : m₁.store.root? q.root with
+      | some _ => rfl
+      | none =>
+        unfold Store.holds at present
+        rw [FrameStep.get?_of_root?_none held] at present
+        cases present
+    have spared : Spared w.chosen q :=
+      fun c hc => protected_of_proper (targets c hc q hq)
+    obtain ⟨_, edits, stay⟩ := h.under.moves h.reached.2.2.1 path reach (fun _ => run.2.1) older stands
+    obtain ⟨edits', stay'⟩ := atEnd.last reach (allAgree_of_agreeing returnAgrees R n reach) run res ours older
+    have whole' := ((FrameStep.Edits.same .refl same).trans edits).trans edits'
+    have holds := stay' q rfl spared (stay q rfl spared (.inl present))
+    have holes : Holes R.tc rt w.chosen q.root
+        (written m₁.store w.body w.call.act q.root) before store := by
+      -- A hole is a target of the reference a written parameter was passed.
+      have parts : ∀ z ∈ written m₁.store w.body w.call.act q.root, ∃ y T u us,
+          (y, T, BindMode.ref) ∈ w.body.params ∧ w.body.writesParam y = true ∧ (entryName y, u) ∈ args ∧
+            u.targets = some us ∧ z ∈ us := by
+        intro z hz
+        obtain ⟨⟨y, T, mem, writes, hz⟩, _⟩ := mem_written.mp hz
+        obtain ⟨u, _, copy, some⟩ := entry_pair checked.bind.names checked.bind.copies mem
+        obtain ⟨us, hu⟩ := Option.isSome_iff_exists.mp some
+        refine ⟨y, T, u, us, mem, writes, copy, hu, ?_⟩
+        simpa [heldTargets, h.root copy, hu] using hz
+      refine ⟨fun z hz => (mem_written.mp hz).2, ?_, fun z hz => ?_, fun z hz => ?_⟩
+      · intro c chosen inside
+        obtain ⟨f', inRow, cat, _, copied, hc⟩ := checked.writes c chosen
+        obtain ⟨z, hz, rfl⟩ := heldRowPlaces_target hc
+        obtain ⟨T, mem⟩ := rowParameter (reached_rows reach) (List.mem_of_getElem? h.under.body) inRow
+        refine ⟨z, mem_written.mpr ⟨⟨f'.path.param, T, mem, ?_, ?_⟩, inside⟩, ov_covers_below _ _⟩
+        · exact List.any_eq_true.mpr ⟨f', inRow, by simp [cat]⟩
+        · unfold heldTargets
+          rw [h.root copied]
+          exact hz
+      · obtain ⟨y, _, u, us, _, writes, copy, hu, hz⟩ := parts z hz
+        exact fun c hc => checked.written_apart copy hu writes c hc z hz
+      · obtain ⟨y, T, u, us, mem, writes, copy, hu, hz⟩ := parts z hz
+        have direct := both mem copy
+        exact hole_typed (checked.values.reference y T mem u direct).1
+          (fun p ks eq => checked.values.parts y T mem writes p ks (by rw [← eq]; exact direct))
+          (ends y T mem writes u copy) (by rw [hu]; exact hz)
+    rcases kind with typed | word
+    · exact WritesUnder.fits_after law fixed whole' holes rfl spared typed fit holds
+    · exact WritesUnder.word_after law fixed whole' holes rfl spared word fit
+  cases v with
+  | owned => cases ht
+  | ref q ks =>
+    obtain rfl : [q] = ts := Option.some.inj ht
+    rcases value with part | word
+    · exact each q (List.mem_singleton_self q) t part.fits (.inl part.typed)
+    · exact each q (List.mem_singleton_self q) t word.fits (.inr word.word)
+  | range base es ks =>
+    obtain rfl : es = ts := Option.some.inj ht
+    obtain ⟨_, el, elem, all⟩ := value
+    have found : R.tc.rangeElem? t = some el := by
+      cases hr : R.tc.rangeElem? t with
+      | none => simp [Held.base, hr] at ranged
+      | some _ => exact (rangeElem_eq hr).symm.trans elem
+    simp only [Held.sel?, selFitsExcept, found]
+    exact List.all_eq_true.mpr fun q hq => each q hq el (all q hq).fits (.inl (all q hq).typed)
+
+/-- `Begun.fits` of the activation a call makes: `m₀` makes the call and `n` is
+the machine whose row is the callee's last. The machine `m₁` in which the callee
+begins binds the reference. -/
 theorem passed_fits {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : Store} {evs₀ evs : List RowEvent}
     {out : List Owned} {entry resume : P} {args : List (String × Held)} {dests : List Place} {b' b : Body Ty}
     {node' : Node Ty} {e : Ev Ty} {callee : Nat} {writes : List (RPlace Ty)}
@@ -258,7 +426,6 @@ theorem passed_fits {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
         (callActuals e) (callOffset e) j) :
     (∃ r, m₁.store.root? r = some v) ∧ FitsAcross R.tc store₀ store dests t v ts := by
   have run₀ := SharesKept.running_of made pending mode stack
-  have after : R.Reached m₁ := made.next_reached
   -- The calling row as chapter 7 reads it.
   obtain ⟨fn, i, b₁, n₁, a, left, at'⟩ := SharesKept.at_of made.1 run₀ row
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans at'.point))
@@ -280,165 +447,26 @@ theorem passed_fits {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
     have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp none) _ old
     simp at no
   obtain ⟨enter, bind, whole, apart⟩ : R.nodeOf entry = some (callee, 0) ∧
-      EntryBindings b store₀ (g₀.origin, (m₀.counts g₀.origin).acts) args ∧ _ ∧ _ := call_parts d rfl last called body fresh
+      EntryBindings b store₀ (g₀.origin, (m₀.counts g₀.origin).acts) args ∧ _ ∧ _ :=
+    call_parts d rfl last called body fresh
   have targets := passed_apart d rfl last called body fresh outside param passed ht (read a at'.state)
   have values : ArgumentValues R.tc store₀ (R.rootTy st₀.frames store₀) b args :=
     callValues_of_obligations rowEventsAgreeShared otherStrandsAgree rowBoundarySelected made pending mode stack row
       enter body
-  have place := param
-  have param := List.mem_of_getElem? param
-  -- What an argument is as its entry copy is what it is as its parameter.
-  have both : ∀ {y T}, (y, T, BindMode.ref) ∈ b.params → ∀ {u}, (entryName y, u) ∈ args → (y, u) ∈ args := by
-    intro y T mem u copy
-    obtain ⟨u', one, two, _⟩ := entry_pair bind.names bind.copies mem
-    obtain rfl : u = u' := Option.some.inj ((bind.lookup copy).symm.trans (bind.lookup two))
-    exact one
-  obtain ⟨value, ranged⟩ := values.reference x t param v (both param passed)
-  -- The run of the call.
-  obtain ⟨pos, at₁, atEnd, events, trace, spares⟩ :=
-    call_run made pending mode stack row point caller node last called body path reach run res
-  let w : Ongoing R := calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos
-  obtain ⟨stored, y₁, g₁, run₁, act₁⟩ := call_entered made pending mode stack row
-  have root : ∀ {y u}, (y, u) ∈ args →
-      m₁.store.root? (.binding (g₀.origin, (m₀.counts g₀.origin).acts) y) = some u := by
-    intro y u mem
-    rw [stored]
-    exact bind.lookup mem
-  have filled : ∀ q ∈ ts, ∃ w, store₀.get? q = some (.owned w) := by
-    intro q hq
-    cases v with
-    | owned => cases ht
-    | ref =>
-      cases ht
-      obtain rfl := List.mem_singleton.mp hq
-      rcases value with part | word
-      · exact EntriesTyped.occupied part.fits
-      · exact EntriesTyped.occupied word.fits
-    | range =>
-      cases ht
-      obtain ⟨_, _, _, all⟩ := value
-      exact EntriesTyped.occupied (all q hq).fits
-  refine ⟨⟨_, root passed⟩,
-    fun dest mem gone => dest_apart d rfl last called body fresh place passed ht filled mem gone,
-    ⟨.binding g₀.act x, whole _ passed _⟩, value.fits ranged, ?_⟩
-  obtain ⟨old, _⟩ := at₁.passed_old after run₁ act₁ (root passed) ht
-  -- What the references of written parameters select fits at the end.
-  have ends : ∀ y T, (y, T, BindMode.ref) ∈ b.params → b.writesParam y = true → ∀ u, (entryName y, u) ∈ args →
-      selFitsExcept R.tc store [] T u.sel? = true := by
-    intro y T mem writes u copy
-    obtain ⟨us, hu⟩ : ∃ us, u.targets = some us := by
-      obtain ⟨u', _, two, some⟩ := entry_pair bind.names bind.copies mem
-      obtain rfl : u = u' := Option.some.inj ((bind.lookup copy).symm.trans (bind.lookup two))
-      exact Option.isSome_iff_exists.mp some
-    obtain ⟨k, _, bound, _⟩ := ExitHistory.recordedAt after _ u us (root copy) hu
-    have still : lastBind (n.afterRow s store evs).trace (.binding f.act (entryName y)) =
-        some (k, us, u.support) := by
-      rw [trace, ours]
-      exact Ongoing.bound_through (w := w) (.inr ⟨plain, y, rfl⟩) events bound spares
-    refine entry_selection (ExitHistory.recordedAfter reach run res) still hu ?_
-    refine last_fits reach run res ?_ body plain mem ?_
-    · obtain ⟨above, g, shape, act, here, _⟩ := atEnd.parts run.2.2.1
-      obtain ⟨others, frames⟩ := run.2.2.2.2.2
-      have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some run.2.2.1)
-      rw [frames] at shape order
-      obtain ⟨_, rfl⟩ := (front_order shape order).2.2.2 (ours.trans act.symm)
-      exact here
-    · obtain ⟨f', inRow, eq⟩ := List.any_eq_true.mp writes
-      simp only [Bool.and_eq_true] at eq
-      exact List.any_eq_true.mpr ⟨f', inRow, eq.1⟩
-  -- Each target of the passed reference, by its root.
-  have consts : ConstantsKept.ConstsSame store₀ store := by
-    have first : ConstantsKept.ConstsSame store₀ m₁.store := by
-      rw [stored]
-      exact ConstantsKept.bindArgs_consts _ _ _
-    refine (first.trans (reaches_kept (CallScope.reaches_of_above path)
-      (reaches_keeps_constants after.2.2.1).2).consts).trans ?_
-    unfold Realized.result at res
-    exact ConstantsKept.execRow_consts _ _ res
-  have law : LawfulCells R.tc := CountRows.cells_lawful reach
-  have each : ∀ q ∈ ts, ∀ T, holdsFitExcept R.tc store₀ T q [] = true →
-      (typedAt R.tc store₀ (R.rootTy st₀.frames store₀) T q = true ∨
-        wordTyped R.tc store₀ (R.rootTy st₀.frames store₀) T q = true) →
-      holdsFitExcept R.tc store T q [] = true := by
-    intro q hq T fit kind
-    by_cases constant : ∃ c, q.root = .constant c
-    · obtain ⟨c, eq⟩ := constant
-      exact FitEdit.fit_of_same (FrameStep.get?_of_root (by rw [eq]; exact consts c)) fit
-    have fixed : ∀ c, q.root ≠ .constant c := fun c eq => constant ⟨c, eq⟩
-    have older := old q hq
-    obtain ⟨value, there⟩ := EntriesTyped.occupied fit
-    have same : m₁.store.root? q.root = store₀.root? q.root := by
-      rw [stored]
-      refine bindArgs_other _ _ _ _ fun z eq => ?_
-      rw [eq] at older
-      exact Ongoing.young (w := w) (a := (g₀.origin, (m₀.counts g₀.origin).acts)) (x := z) (Nat.le_refl _) older
-    have present : m₁.store.holds q = true := by
-      unfold Store.holds
-      rw [FrameStep.get?_of_root same, there]
-      rfl
-    have stands : Standing q.root m₁.store := by
-      intro act name eq
-      refine (FrameStep.inv_reaches after.2.2.1 (FrameStep.inv_start R.code)).bound act name ?_
-      rw [← eq]
-      cases held : m₁.store.root? q.root with
-      | some _ => rfl
-      | none =>
-        unfold Store.holds at present
-        rw [FrameStep.get?_of_root?_none held] at present
-        cases present
-    have spared : Spared w.chosen q :=
-      fun c hc => protected_of_proper ((targets c hc).1 q hq)
-    obtain ⟨_, edits, stay⟩ := at₁.moves after.2.2.1 path reach older stands
-    obtain ⟨edits', stay'⟩ := atEnd.last reach (allAgree_of_agreeing returnAgrees R n reach) run res ours older
-    have whole' := ((FrameStep.Edits.same .refl same).trans edits).trans edits'
-    have holds := stay' q rfl spared (stay q rfl spared (.inl present))
-    have holes : Holes R.tc (R.rootTy st₀.frames store₀) w.chosen q.root
-        (written m₁.store b (g₀.origin, (m₀.counts g₀.origin).acts) q.root) store₀ store := by
-      -- A hole is a target of the reference a written parameter was passed.
-      have parts : ∀ z ∈ written m₁.store b (g₀.origin, (m₀.counts g₀.origin).acts) q.root, ∃ y T u us,
-          (y, T, BindMode.ref) ∈ b.params ∧ b.writesParam y = true ∧ (entryName y, u) ∈ args ∧
-            u.targets = some us ∧ z ∈ us := by
-        intro z hz
-        obtain ⟨⟨y, T, mem, writes, hz⟩, _⟩ := mem_written.mp hz
-        obtain ⟨u, _, copy, some⟩ := entry_pair bind.names bind.copies mem
-        obtain ⟨us, hu⟩ := Option.isSome_iff_exists.mp some
-        refine ⟨y, T, u, us, mem, writes, copy, hu, ?_⟩
-        simpa [heldTargets, root copy, hu] using hz
-      refine ⟨fun z hz => (mem_written.mp hz).2, ?_, fun z hz => ?_, fun z hz => ?_⟩
-      · rintro c ⟨_, _, _, f', inRow, cat, h, copied, hc⟩ inside
-        obtain ⟨z, hz, rfl⟩ := heldRowPlaces_target hc
-        obtain ⟨T, mem⟩ := rowParameter (reached_rows made.1) (List.mem_of_getElem? body) inRow
-        refine ⟨z, mem_written.mpr ⟨⟨f'.path.param, T, mem, ?_, ?_⟩, inside⟩, ov_covers_below _ _⟩
-        · exact List.any_eq_true.mpr ⟨f', inRow, by simp [cat]⟩
-        · unfold heldTargets
-          rw [root copied]
-          exact hz
-      · obtain ⟨y, _, u, us, _, writes, copy, hu, hz⟩ := parts z hz
-        exact fun c hc => written_apart bind whole apart copy hu writes c hc z hz
-      · obtain ⟨y, T, u, us, mem, writes, copy, hu, hz⟩ := parts z hz
-        have direct := both mem copy
-        exact hole_typed (values.reference y T mem u direct).1
-          (fun p ks eq => values.parts y T mem writes p ks (by rw [← eq]; exact direct))
-          (ends y T mem writes u copy) (by rw [hu]; exact hz)
-    rcases kind with typed | word
-    · exact WritesUnder.fits_after law fixed whole' holes rfl spared typed fit holds
-    · exact WritesUnder.word_after law fixed whole' holes rfl spared word fit
-  cases v with
-  | owned => cases ht
-  | ref q ks =>
-    obtain rfl : [q] = ts := Option.some.inj ht
-    rcases value with part | word
-    · exact each q (List.mem_singleton_self q) t part.fits (.inl part.typed)
-    · exact each q (List.mem_singleton_self q) t word.fits (.inr word.word)
-  | range base es ks =>
-    obtain rfl : es = ts := Option.some.inj ht
-    obtain ⟨_, el, elem, all⟩ := value
-    have found : R.tc.rangeElem? t = some el := by
-      cases hr : R.tc.rangeElem? t with
-      | none => simp [Held.base, hr] at ranged
-      | some _ => exact (rangeElem_eq hr).symm.trans elem
-    simp only [Held.sel?, selFitsExcept, found]
-    exact List.all_eq_true.mpr fun q hq => each q hq el (all q hq).fits (.inl (all q hq).typed)
+  have member := List.mem_of_getElem? param
+  obtain ⟨pos, begun⟩ := call_begun made pending mode stack row point caller node last called body
+  have checked : Checked (calling R m₀ s st₀ g₀ callers store₀ resume args writes callee b pos) store₀ args
+      (R.rootTy st₀.frames store₀) := by
+    refine ⟨bind, whole, apart, values, ?_⟩
+    rintro c ⟨_, _, _, f', inRow, cat, h, copied, hc⟩
+    exact ⟨f', inRow, cat, h, copied, hc⟩
+  have fits := begun.fits checked plain path reach run res ours member passed ht fun c hc => (targets c hc).1
+  obtain ⟨u, one, two, _⟩ := entry_pair bind.names bind.copies member
+  obtain rfl : v = u := Option.some.inj ((bind.lookup passed).symm.trans (bind.lookup two))
+  have filled := occupied_of (values.reference x t member v one).1 ht
+  exact ⟨⟨_, begun.root passed⟩,
+    fun dest mem gone => dest_apart d rfl last called body fresh param passed ht filled mem gone,
+    ⟨.binding g₀.act x, whole _ passed _⟩, fits.1, fits.2⟩
 
 end CallWrites
 end Kernel
