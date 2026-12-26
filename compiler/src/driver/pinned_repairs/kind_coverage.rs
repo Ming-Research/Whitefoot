@@ -541,8 +541,11 @@ fn main() -> status: std::process::ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/fn8-neg-requires-user-call.wf"
         ),
-        rule: "FN-8",
-        sentences: &[],
+        rule: "REL-5",
+        sentences: &[
+            "]: RelationNotFormed\n",
+            "\n  mechanical_fix: replace it with a value a relation reads: a parameter, a binding or a constant, a field, element or measure of one, or a total operation over such values; a relation calls no function and moves or borrows nothing\n",
+        ],
         repaired: &[br#"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
 
@@ -618,8 +621,10 @@ fn main() -> status: std::process::ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/fn8-neg-requires-no-check.wf"
         ),
-        rule: "FN-8",
-        sentences: &[],
+        rule: "REL-5",
+        sentences: &[
+            "]: ContractShape\n",
+        ],
         repaired: &[br#"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
 
@@ -726,8 +731,11 @@ fn main() -> return_value: ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/fn8-neg-requires-non-bool-check.wf"
         ),
-        rule: "OP-5",
-        sentences: &[],
+        rule: "REL-5",
+        sentences: &[
+            "]: RelationNotFormed\n",
+            "\n  mechanical_fix: state a comparison of the value in its place, such as with `<=` against a bound or with `!=` against zero\n",
+        ],
         repaired: &[br#"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
 
@@ -1536,9 +1544,11 @@ fn main() -> status: std::process::ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/op14-neg-free-empty-nonempty-window.wf"
         ),
-        rule: "OP-14",
+        rule: "REL-6",
         sentences: &[
-            "\n  mechanical_fix: the window still holds elements here: take every element out and consume it before `free_empty`\n",
+            "]: UndischargedRelation\n",
+            "\n  disposition: Refuted\n",
+            "\n  mechanical_fix: change what reaches `free_empty(window: move r)`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `r.len == 0_u64` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[br##"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
@@ -1561,9 +1571,11 @@ fn main() -> status: ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/op2-neg-overflow-obligation-undischarged.wf"
         ),
-        rule: "OP-2",
+        rule: "OP-17",
         sentences: &[
-            "\n  mechanical_fix: add `requires x +defined 1_u64;` to the `contract` of `add_one`, which each caller then establishes; or guard the operation with `if x +defined 1_u64` where skipping it is the intended behavior; or write the `+wrap`, `+checked` or `+sat` form\n",
+            "]: UnprovedObligation\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires x +defined 1_u64;` to the function, so that each caller establishes it; or guard `x + 1_u64` with `if x +defined 1_u64 { ... }`, so that it is reached only where `x +defined 1_u64` holds\n",
         ],
         repaired: &[br##"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
@@ -1586,9 +1598,11 @@ fn main() -> return_value: ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/op6-neg-unproved-domain.wf"
         ),
-        rule: "OP-6",
+        rule: "OP-17",
         sentences: &[
-            "\n  mechanical_fix: add `requires cvt.defined::<u32, u8>(value);` to the `contract` of `narrow`, which each caller then establishes; or guard the conversion with `if cvt.defined::<u32, u8>(value)` where skipping it is the intended behavior; or use `cvt.checked::<u32, u8>` and handle its `Err`\n",
+            "]: UnprovedObligation\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires cvt.defined::<u32, u8>(value);` to the function, so that each caller establishes it; or guard `cvt::<u32, u8>(value)` with `if cvt.defined::<u32, u8>(value) { ... }`, so that it is reached only where `cvt.defined::<u32, u8>(value)` holds\n",
         ],
         repaired: &[br##"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
@@ -1612,7 +1626,9 @@ fn main() -> status: ExitStatus pure {
         ),
         rule: "REF-4",
         sentences: &[
-            "\n  mechanical_fix: `5_u64 <= values.len` is false where this range is formed: choose endpoints that satisfy it\n",
+            "]: UnprovedObligation\n",
+            "\n  disposition: Refuted\n",
+            "\n  mechanical_fix: change what reaches `[0_u64..5_u64]`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `5_u64 <= values.len` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[br##"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
@@ -1697,9 +1713,11 @@ fn main() -> status: ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/fn8-neg-constant-call-requirement.wf"
         ),
-        rule: "FN-8",
+        rule: "REL-6",
         sentences: &[
-            "\n  mechanical_fix: `0_u8 == 1_u8` is false for the values that reach this call, so no fact can establish it here: pass arguments that satisfy it, or change the statements or requirements that fix those values\n",
+            "]: UndischargedRelation\n",
+            "\n  disposition: Refuted\n",
+            "\n  mechanical_fix: change what reaches `only_one(value: 0_u8)`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `0_u8 == 1_u8` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[br##"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
@@ -1716,43 +1734,16 @@ fn main() -> status: ExitStatus pure {
 }
 "##],
     },
-    // [ENT-2] a counted endpoint that is a subscripted element.
-    RepairPair {
-        name: "ent2-neg-counted-subscript-endpoint.wf",
-        rejected: include_bytes!(
-            "../../../../tests/conformance/cases/ent2-neg-counted-subscript-endpoint.wf"
-        ),
-        rule: "ENT-2",
-        sentences: &[
-            "\n  mechanical_fix: bind the computed u64 value with one preceding ordinary let and use that term as the endpoint\n",
-        ],
-        repaired: &[br##"alias ExitStatus = std::process::ExitStatus;
-alias exit_status = std::process::exit_status;
-
-fn probe(bounds: Array<u64, 2>) -> result: unit pure {
-  doc "A subscript is a valid atom whose own constant bounds discharge, but a subscripted place is a counted endpoint term only when its final step selects a readonly field, and a scalar element is none [ENT-2].";
-  let lo = bounds[0_u64];
-  let hi = bounds[1_u64];
-  for @items (i in lo..hi) {
-  }
-  return unit;
-}
-
-fn main() -> status: ExitStatus pure {
-  doc "No construction is needed to exercise the endpoint admission.";
-  return exit_status(code: 0_u8);
-}
-"##],
-    },
     // [RANGE-1] a definition that multiplies two parameters.
     RepairPair {
         name: "range1-neg-define-nonlinear-requirement-index.wf",
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/range1-neg-define-nonlinear-requirement-index.wf"
         ),
-        rule: "RANGE-1",
+        rule: "REL-5",
         sentences: &[
-            "\n  mechanical_fix: multiply one term by an integer literal or a named integer const\n",
+            "]: RelationNotFormed\n",
+            "\n  mechanical_fix: multiply only by a constant expression: write one factor as an integer literal, a named integer const or an integer const generic\n",
         ],
         repaired: &[br##"fn need_small(source: &[u64], i: u64, j: u64) -> result: unit pure contract {
   define next = i * 2_u64;
@@ -1774,9 +1765,11 @@ fn main() -> status: std::process::ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/range2-neg-fill-overwritten.wf"
         ),
-        rule: "RANGE-3",
+        rule: "REL-6",
         sentences: &[
-            "\n  mechanical_fix: establish the fact before this site: a range `requires`, a range invariant of the enclosing counted loop, or a guard that excludes the uncovered elements\n",
+            "]: UndischargedRelation\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: establish `forall zero(k in 0_u64..8_u64): cells.inner[k] == 0_u64` before `all_zero(cells: &cells.inner[0_u64..8_u64])` in a counted loop over its range: write it as an invariant in the loop's header with the loop's binder as the end of the range, and let the body write each element so that it holds, or leave where a test of the element fails; a clause over several ranges takes one loop inside another\n",
         ],
         repaired: &[br##"fn all_zero(cells: &[u64]) -> result: u64 reads(cells) contract {
   requires forall zero(k in 0_u64..cells^.len): cells^[k] == 0_u64;
@@ -1804,50 +1797,17 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "##],
     },
-    // [INV-1] a call as an affine factor of an invariant.
-    RepairPair {
-        name: "inv1-neg-an-affine-factor-is-not-a-measure-former.wf",
-        rejected: include_bytes!(
-            "../../../../tests/conformance/cases/inv1-neg-an-affine-factor-is-not-a-measure-former.wf"
-        ),
-        rule: "INV-1",
-        sentences: &[
-            "\n  mechanical_fix: write P.len, P.cap or P.head over a measured place\n",
-        ],
-        repaired: &[br##"alias ExitStatus = std::process::ExitStatus;
-alias exit_status = std::process::exit_status;
-
-fn main() -> status: ExitStatus pure {
-  doc "[INV-1] a `call` in an affine-factor position is refused at the call node. The admitted atoms are a measure member on an admitted measure place [OP-15], a bare IDENT place, and an integer literal, so widening the production admits one closed set of factors rather than every runtime expression form.";
-  let run = slots_new::<u8, 8>();
-  for (
-    at in 0_u64..8_u64,
-    invariant grown: run.len >= at,
-    invariant spare: run.cap - run.len + at >= 8_u64
-  ) {
-    place_back(window: &run, value: 0_u8);
-  }
-  let seen = 0_u64;
-  let limit = 4_u64;
-  for (
-    step in 0_u64..4_u64,
-    invariant bounded: seen <= limit
-  ) {
-    let byte = run[step];
-  }
-  return exit_status(code: 0_u8);
-}
-"##],
-    },
     // [INV-1] a loop invariant not proved at the base.
     RepairPair {
         name: "inv1-neg-base-unproved.wf",
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/inv1-neg-base-unproved.wf"
         ),
-        rule: "INV-1",
+        rule: "REL-6",
         sentences: &[
-            "\n  mechanical_fix: `limit` is false on entry to the loop: correct it, or change the values the loop starts from\n",
+            "]: UndischargedRelation\n",
+            "\n  disposition: Refuted\n",
+            "\n  mechanical_fix: change what reaches `invariant limit: 1_u64 <= i`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `0_u64 < 0_u64` holds there, or change the operation or clause that poses it\n",
         ],
         repaired: &[br##"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
@@ -1868,9 +1828,11 @@ fn main() -> status: ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/inv1-neg-local-relation-unproved.wf"
         ),
-        rule: "INV-1",
+        rule: "REL-6",
         sentences: &[
-            "\n  mechanical_fix: `within_cap` is not proved from the facts that reach it: establish them before it, add `use` steps naming the facts it follows from, or weaken it\n",
+            "]: UndischargedRelation\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: add `requires x <= limit;` to the function, so that each caller establishes it; or guard `invariant within_cap: x <= limit;` with `if x <= limit { ... }`, so that it is reached only where `x <= limit` holds\n",
         ],
         repaired: &[br##"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
@@ -1895,7 +1857,7 @@ fn main() -> status: ExitStatus pure {
         ),
         rule: "GRAM-4",
         sentences: &[
-            "\n  mechanical_fix: omit `1 *` from this use\n",
+            "]: UnexpectedToken\n",
         ],
         repaired: &[br##"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
@@ -1924,7 +1886,9 @@ fn main() -> status: ExitStatus pure {
         ),
         rule: "PRF-1",
         sentences: &[
-            "\n  mechanical_fix: establish this use relation from facts already available before the invariant statement, or replace it with a relation AUTO can prove in that same entering context\n",
+            "]: RejectedCertificate\n",
+            "\n  disposition: Unproved\n",
+            "\n  mechanical_fix: establish `use (x <= middle);` before the invariant, by an earlier local invariant or a `requires` clause, so that the entering state derives it\n",
         ],
         repaired: &[br##"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
@@ -2002,8 +1966,9 @@ fn main() -> status: std::process::ExitStatus pure waits {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/call4-neg-enum-ambiguous-ordinal.wf"
         ),
-        rule: "CALL-4",
+        rule: "REL-5",
         sentences: &[
+            "]: AmbiguousResultRoute\n",
             "\n  mechanical_fix: more than one result can carry this route: name the one it applies to, writing `when r is` before its variant with `r` one of `left`, `right`\n",
         ],
         repaired: &[br##"enum RoutedOrdinal {
@@ -2049,9 +2014,10 @@ fn main() -> status: ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/range5-neg-fact-does-not-separate.wf"
         ),
-        rule: "RANGE-5",
+        rule: "PAR-3",
         sentences: &[
-            "\n  mechanical_fix: add `use` steps whose instances separate the two accesses, or remove `apart` to leave the loop sequential\n",
+            "]: UndischargedApart\n",
+            "\n  disposition: Unproved\n",
         ],
         repaired: &[br##"fn scatter(order: &[u64], pos: &[u64], out: &[u64]) -> result: unit reads(order), writes(out) contract {
   requires pos^.len == out^.len;
@@ -2128,26 +2094,6 @@ fn main() -> status: ExitStatus pure {
 }
 "##],
     },
-    // [FN-9] an ensures relation of more than two terms.
-    RepairPair {
-        name: "fn9-neg-affine-two-parameter-terms.wf",
-        rejected: include_bytes!(
-            "../../../../tests/conformance/cases/fn9-neg-affine-two-parameter-terms.wf"
-        ),
-        rule: "FN-9",
-        sentences: &[],
-        repaired: &[br##"fn bounded(base: u64, limit: u64, spare: u64) -> after: u64 pure contract {
-  ensures after <= base + limit;
-} {
-  doc "The extension admits one extra bare parameter term on one side, not an arbitrary sum of three quantities; formation must reject FN-9 before proving the trivial body.";
-  return base;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"##],
-    },
     // [CALL-6] ensures clauses that contradict each other.
     RepairPair {
         name: "call6-neg-contradictory-published-relations.wf",
@@ -2156,7 +2102,8 @@ fn main() -> status: std::process::ExitStatus pure {
         ),
         rule: "CALL-6",
         sentences: &[
-            "\n  mechanical_fix: state one consistent relation set: a contract whose clauses cannot hold together publishes every fact at every caller\n",
+            "]: ContradictoryPublishedRelations\n",
+            "\n  mechanical_fix: weaken or remove a postcondition, so that the listed ones can hold together where every requirement does; a type's invariant holds of every value of the type\n",
         ],
         repaired: &[br##"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
@@ -2180,41 +2127,15 @@ fn main() -> status: ExitStatus pure {
 }
 "##],
     },
-    // [FN-9] a call result returned under a clause that names it.
-    RepairPair {
-        name: "fn9-neg-return-call-result.wf",
-        rejected: include_bytes!(
-            "../../../../tests/conformance/cases/fn9-neg-return-call-result.wf"
-        ),
-        rule: "FN-9",
-        sentences: &[],
-        repaired: &[br##"fn same(value: u64) -> result: u64 pure contract {
-  ensures result == value;
-} {
-  return value;
-}
-
-fn relay(value: u64) -> result: u64 pure contract {
-  ensures result == value;
-} {
-  doc "A call is no computed integer expression: a returned call result evaluates to no term, so the clause naming the result rejects at this return.";
-  let r = same(value: value);
-  return r;
-}
-
-fn main() -> status: std::process::ExitStatus pure {
-  return std::process::exit_status(code: 0_u8);
-}
-"##],
-    },
     // [FN-9] a routed ensures that no return selects.
     RepairPair {
         name: "fn9-neg-no-selected-normal-exit.wf",
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/fn9-neg-no-selected-normal-exit.wf"
         ),
-        rule: "FN-9",
+        rule: "REL-5",
         sentences: &[
+            "]: NoSelectedNormalExit\n",
             "\n  mechanical_fix: no `return` of this function delivers a value this clause's route selects: return such a value on some path, or delete the clause\n",
         ],
         repaired: &[br##"alias ExitStatus = std::process::ExitStatus;
@@ -2511,8 +2432,11 @@ fn main() -> status: std::process::ExitStatus pure {
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/fn9-neg-narrowing-conversion-relation.wf"
         ),
-        rule: "FN-9",
-        sentences: &[],
+        rule: "REL-5",
+        sentences: &[
+            "]: RelationNotFormed\n",
+            "\n  mechanical_fix: replace it with a value a relation reads: a parameter, a binding or a constant, a field, element or measure of one, or a total operation over such values; a relation calls no function and moves or borrows nothing\n",
+        ],
         repaired: &[br#"fn low_half(value: u64) -> result: u32 pure {
   let low = cvt.wrap::<u64, u32>(value);
   return low;

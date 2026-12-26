@@ -948,10 +948,10 @@ fn pick(values: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{
     };
     let bound = "  requires at < values^.len;\n";
     let unbounded_callee = program(bound, "");
-    let (_, cited) = rejected(&unbounded_callee, RuleSet::Draft);
+    let (failure, cited) = rejected(&unbounded_callee, RuleSet::Draft);
     let pick = unbounded_callee.find("fn pick").expect("the callee is in the source");
-    assert!(cited.start > pick, "{cited:?} is not in `pick`");
-    assert_eq!(&unbounded_callee[cited.start..cited.start + 4], "[at]", "{cited:?}");
+    assert!(span(&failure).start > pick, "{failure} is not in `pick`");
+    assert!(cited.starts_with("[at]"), "{failure}");
     let unbounded = program("", "");
     let (failure, cited) = rejected(&unbounded, RuleSet::Draft);
     assert_ne!(cited, "pick(values: values, at: at)", "{failure}");

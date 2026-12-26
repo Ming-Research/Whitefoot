@@ -1996,9 +1996,11 @@ impl Env for Environment<'_, '_> {
                                     consumed: 1,
                                 });
                             }
-                            // [OP-14] a measure written on a boxed window
-                            // reads the window inside.
-                            if let Some(content) = self.box_content(ty)
+                            // The prelude's one record of `free_empty`
+                            // measures a boxed window's content [OP-14]; a
+                            // program writes the content step.
+                            if tree.is_prelude_node(suffix).map_err(|_| Unanswered::Malformed)?
+                                && let Some(content) = self.box_content(ty)
                                 && present(content)
                             {
                                 return Ok(StepForm::Content(content));

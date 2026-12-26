@@ -22,7 +22,7 @@ fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "FN-9",
+        rule: "REL-5",
         sentences: SELECTOR,
         repaired: &[br#"fn invalid() -> result: unit pure {
   return unit;
@@ -39,7 +39,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "PRF-2",
         sentences: &[
             "]: InvisibleUse\n",
-            "\n  mechanical_fix: header invariant `bounded` can be named only inside its loop body [INV-1]; its conclusion survives only under the ordinary fact rules [ENT-5]: if AUTO proves this target, remove its proof block; otherwise, if an available relation with in-scope terms supplies the same premise as `bounded`, replace `bounded` in this use with `(relation)`, keeping `use` and any `k times` coefficient [PRF-1]\n",
+            "\n  mechanical_fix: header invariant `kept` can be named only inside its loop body [PRF-2]; its conclusion survives only under the ordinary fact rules [STATE-2]: if AUTO proves this target, remove its proof block; otherwise, if an available relation with in-scope terms supplies the same premise as `kept`, replace `kept` in this use with `(relation)`, keeping `use` and any `k times` coefficient [PRF-1]\n",
         ],
         repaired: &[br#"fn main() -> status: std::process::ExitStatus pure {
   let cursor = 0_u64;
@@ -80,8 +80,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "GRAM-4",
         sentences: &[
-            "]: InvisibleUse\n",
-            "\n  mechanical_fix: header invariant `first` can be named only inside its loop body [INV-1]; its conclusion survives only under the ordinary fact rules [ENT-5]: if AUTO proves this target, remove its proof block; otherwise, if an available relation with in-scope terms supplies the same premise as `first`, replace `first` in this use with `(relation)`, keeping `use` and any `k times` coefficient [PRF-1]\n",
+            "]: UnexpectedToken\n",
         ],
         repaired: &[br#"fn combine(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> result: unit pure contract {
   requires a <= b;

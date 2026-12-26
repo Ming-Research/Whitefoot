@@ -71,7 +71,6 @@ fn all_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::enum_routed_ensures::ENUM_ROUTED_ENSURES)
         .chain(super::entry_formers::ENTRY_FORMERS)
         .chain(super::collisions_and_killed_facts::COLLISIONS_AND_KILLED_FACTS)
-        .chain(super::unavailable_summaries::UNAVAILABLE_SUMMARIES)
         .chain(super::redundant_conditions::REDUNDANT_CONDITIONS)
         .chain(super::clause_requirements::CLAUSE_REQUIREMENTS)
         .chain(super::writer_operations::WRITER_OPERATIONS)

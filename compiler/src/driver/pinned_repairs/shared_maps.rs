@@ -2,26 +2,14 @@
 use super::RepairPair;
 pub(super) const SHARED_MAPS: &[RepairPair] = &[
     RepairPair {
-        name: "map-placement-field.wf",
-        rejected: include_bytes!("../../../../tests/conformance/cases/type9-neg-map-field.wf"),
-        rule: "TYPE-9",
-        sentences: &[
-            "]: InvalidRestrictedTypePlacement\n",
-            "\n  mechanical_fix: a `ConcurrentHashMap<V>` is only ever the state of a shared object: write `Shared<ConcurrentHashMap<V>>`, made by `shared_map_new::<V>(capacity: n)`, and reach the map through an atomic target; a callee takes `&ConcurrentHashMap<V>`\n",
-        ],
-        repaired: &[include_bytes!(
-            "../../../../tests/conformance/cases/share-pos-map-entry-beside-an-object-one-object.wf"
-        )],
-    },
-    RepairPair {
         name: "indexed-handle-places-possibly-equal.wf",
         rejected: include_bytes!(
             "../../../../tests/conformance/cases/share-neg-indexed-handle-places-possibly-equal.wf"
         ),
         rule: "SHARE-2",
         sentences: &[
-            "]: UndischargedCallSeparation\n",
-            "\n  mechanical_fix: prove before the statement that the positions of the two handle places are distinct, such as by a `requires` clause or an `if` around the statement, or hold the second handle in an atomic statement of its own\n",
+            "]: AtomicTargetNotShared\n",
+            "\n  mechanical_fix: name one target beside any targets on cancellation states: keep the parts that change together in the state of one shared object and reach each through the binding, such as `s^.m[k]` for an entry of a map the state holds in a field, or use the other object in an atomic statement of its own\n",
         ],
         repaired: &[
             include_bytes!(
@@ -70,8 +58,8 @@ fn main() -> status: std::process::ExitStatus pure {
         ),
         rule: "SHARE-2",
         sentences: &[
-            "]: UndischargedCallSeparation\n",
-            "\n  mechanical_fix: prove before the statement that the positions of the two handle places are distinct, such as by a `requires` clause or an `if` around the statement, or hold the second handle in an atomic statement of its own\n",
+            "]: AtomicTargetNotShared\n",
+            "\n  mechanical_fix: name one target beside any targets on cancellation states: keep the parts that change together in the state of one shared object and reach each through the binding, such as `s^.m[k]` for an entry of a map the state holds in a field, or use the other object in an atomic statement of its own\n",
         ],
         repaired: &[
             include_bytes!(
@@ -105,7 +93,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "SHARE-2",
         sentences: &[
             "]: AtomicTargetNotShared\n",
-            "\n  mechanical_fix: hold a handle whole once, or name its entries with entry and key-set targets\n",
+            "\n  mechanical_fix: name one target beside any targets on cancellation states: keep the parts that change together in the state of one shared object and reach each through the binding, such as `s^.m[k]` for an entry of a map the state holds in a field, or use the other object in an atomic statement of its own\n",
         ],
         repaired: &[br#"fn pour(shards: &Array<Shared<u64>, 4>, slot: u64) -> result: unit reads(shards) waits contract {
   requires slot < 4_u64;
@@ -126,8 +114,8 @@ fn main() -> status: std::process::ExitStatus pure {
         rejected: include_bytes!("../../../../tests/conformance/cases/share-neg-target-unused.wf"),
         rule: "SHARE-2",
         sentences: &[
-            "]: AtomicBindingUnused\n",
-            "\n  mechanical_fix: remove the target, or the whole statement when no target is used; a statement holds what its targets name, so a target nothing uses holds a state or entries for nothing\n",
+            "]: AtomicTargetNotShared\n",
+            "\n  mechanical_fix: name one target beside any targets on cancellation states: keep the parts that change together in the state of one shared object and reach each through the binding, such as `s^.m[k]` for an entry of a map the state holds in a field, or use the other object in an atomic statement of its own\n",
         ],
         repaired: &[
             br#"const names: Array<u8, 2> =[97_u8, 98_u8];

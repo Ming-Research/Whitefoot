@@ -54,7 +54,8 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "GRAM-9",
         sentences: &[
-            "\n  mechanical_fix: if the inner operation is a non-consuming, pure, total form admitted by [FN-8], bind it with a fresh preceding `define` in this contract block and use that binder in the atom position; for example, split `define wide = cvt::<u32, u64>(cvt::<u8, u32>(value));` into `define inner = cvt::<u8, u32>(value); define wide = cvt::<u32, u64>(inner);` [GRAM-2, GRAM-9]\n",
+            "]: UnexpectedToken\n",
+            "\n  mechanical_fix: bind the inner operation with a preceding `define` of this contract block, an affine expression or a call of a total operation, and write its name in the atom position: split `define wide = cvt::<u32, u64>(cvt::<u8, u32>(value));` into `define inner = cvt::<u8, u32>(value); define wide = cvt::<u32, u64>(inner);` [REL-1, GRAM-9]\n",
         ],
         repaired: &[br#"fn widen(value: u8) -> result: u64 pure contract {
   define inner = cvt::<u8, u32>(value);
@@ -700,7 +701,8 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "GRAM-5",
         sentences: &[
-            "\n  mechanical_fix: write `band(a, b)` for boolean conjunction and `bor(a, b)` for boolean disjunction; both operations are eager, so bind computed operands first with `let` in a body, or with preceding `define` bindings in a contract definition initializer when [FN-8] admits those operations [OP-1, GRAM-5, GRAM-9]\n",
+            "]: UnexpectedToken\n",
+            "\n  mechanical_fix: there is no `&&`: over values write `band(a, b)`, whose operands are atoms, so bind a computed one first with `let`; over relations, in a contract, an invariant or a range clause, write `band(a, b)`, whose operands are relations, nested to any depth [OP-17, REL-1, GRAM-9]\n",
         ],
         repaired: &[br#"fn value() -> result: Bool pure {
   let a = True();
@@ -728,11 +730,11 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "REL-1",
         sentences: &[
-            "\n  mechanical_fix: if the operations are admitted by [FN-8], split this definition initializer into preceding definitions with fresh binders and pass each binder as the operand; each initializer has one operation over two atoms [GRAM-2, GRAM-6, GRAM-9]\n",
+            "]: UnexpectedToken\n",
+            "\n  mechanical_fix: a contract computes with exact `+`, `-` and `*` over the integers, whose values no type bounds, and with no other infix operation: write the exact operation here, and keep this one for the body [REL-1, REL-2]\n",
         ],
         repaired: &[br#"fn bounded(x: u32) -> result: u32 pure contract {
-  define subtotal = 0_u32 +wrap 1_u32;
-  define total = subtotal +wrap 2_u32;
+  define total = 0_u32 + 1_u32 + 2_u32;
   requires x <= total;
 } {
   return x;
@@ -764,7 +766,8 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "REL-1",
         sentences: &[
-            "\n  mechanical_fix: a range clause admits no call, so `band` is not available there; join Bool tests with commas, each a variant relation testing one Bool datum, as in `when nodes^[k] is True, flags^[k] is True:`, and the same commas join conclusions [RANGE-1, GRAM-5]\n",
+            "]: UnexpectedToken\n",
+            "\n  mechanical_fix: there is no `&&`: over values write `band(a, b)`, whose operands are atoms, so bind a computed one first with `let`; over relations, in a contract, an invariant or a range clause, write `band(a, b)`, whose operands are relations, nested to any depth [OP-17, REL-1, GRAM-9]\n",
         ],
         repaired: &[br#"struct Node {
   live: Bool;

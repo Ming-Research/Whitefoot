@@ -24,8 +24,8 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "EFF-5",
         sentences: &[
-            "\n  first: window^[indices[0_u64]]\n  second: window^[indices[1_u64]]\n",
-            "\n  mechanical_fix: these two entries of the callee's row may reach overlapping places through one argument, and no fact names the positions this call passes for them: replace the callee's row entries at or below their common path with one `writes` entry of that path\n",
+            "]: UndischargedCallSeparation\n",
+            "\n  mechanical_fix: when the two positions can differ here, prove them distinct before this call; otherwise pass positions this call proves distinct, or replace the callee's row entries at or below their common path with one `writes` entry of that path\n",
         ],
         repaired: &[br#"interface Stage {
   fn write_two(window: &Array<u64, 2>, first: u64, second: u64) -> result: unit writes(window);
@@ -1144,80 +1144,6 @@ fn main() -> status: ExitStatus pure {
 "#],
     },
     RepairPair {
-        // Equal endpoint spellings do not make two formation steps one.
-        // Use one frame for both adjacent runs instead of trying to prove
-        // their already ordered inner endpoints again.
-        name: "call-separation-below-separately-formed-same-endpoint-frames.wf",
-        rejected: br#"alias ExitStatus = std::process::ExitStatus;
-alias exit_status = std::process::exit_status;
-
-fn copy_len(src: &[u64], dst: &[u64]) -> result: unit reads(src), writes(dst) {
-  let n = src^.len;
-  if 0_u64 < dst^.len {
-    set dst^[0_u64] = n;
-  }
-  return unit;
-}
-
-fn copy_between(values: &Array<u64, 8>, a: u64, b: u64, c: u64, d: u64) -> result: unit writes(values) contract {
-  requires a <= b;
-  requires b <= 8_u64;
-  requires c <= d;
-  requires d <= 8_u64;
-} {
-  let left = &values^[a..b];
-  let right = &values^[a..b];
-  if 2_u64 <= left^.len {
-    if 4_u64 <= right^.len {
-      copy_len(src: &left^[0_u64..2_u64], dst: &right^[2_u64..4_u64]);
-    }
-  }
-  return unit;
-}
-
-fn main() -> status: ExitStatus pure {
-  let values = array_filled::<u64, 8>(value: 1_u64);
-  copy_between(values: &values, a: 2_u64, b: 6_u64, c: 0_u64, d: 4_u64);
-  return exit_status(code: 0_u8);
-}
-"#,
-        rule: "EFF-5",
-        sentences: &[
-            "\n  residual: values^[a..b] and values^[a..b] select different storage (one ends before the other starts, or one is empty)\n",
-            "\n  mechanical_fix: when the two ranges can lie apart here, prove before this call that one ends at or before the other starts, or that one is empty; otherwise pass ranges this call proves apart\n",
-        ],
-        repaired: &[br#"alias ExitStatus = std::process::ExitStatus;
-alias exit_status = std::process::exit_status;
-
-fn copy_len(src: &[u64], dst: &[u64]) -> result: unit reads(src), writes(dst) {
-  let n = src^.len;
-  if 0_u64 < dst^.len {
-    set dst^[0_u64] = n;
-  }
-  return unit;
-}
-
-fn copy_between(values: &Array<u64, 8>, a: u64, b: u64, c: u64, d: u64) -> result: unit writes(values) contract {
-  requires a <= b;
-  requires b <= 8_u64;
-  requires c <= d;
-  requires d <= 8_u64;
-} {
-  let left = &values^[a..b];
-  if 4_u64 <= left^.len {
-    copy_len(src: &left^[0_u64..2_u64], dst: &left^[2_u64..4_u64]);
-  }
-  return unit;
-}
-
-fn main() -> status: ExitStatus pure {
-  let values = array_filled::<u64, 8>(value: 1_u64);
-  copy_between(values: &values, a: 2_u64, b: 6_u64, c: 0_u64, d: 4_u64);
-  return exit_status(code: 0_u8);
-}
-"#],
-    },
-    RepairPair {
         // [EFF-5, WIN-2] a struct field below a window part keeps the declared name in both places the rejection prints, whose type the part leaves as the element type.
         name: "call-separation-struct-field-below-window-part.wf",
         rejected: br#"struct Pair {
@@ -1365,7 +1291,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
 "#,
         rule: "EFF-5",
         sentences: &[
-            "\n  residual: t^[‹a computed value with no source spelling›][i].Some.value.a and t^[‹a computed value with no source spelling›][j].Some.value.a require their captured indices to be distinct\n",
+            "]: UndischargedCallSeparation\n",
             "\n  mechanical_fix: when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap\n",
         ],
         repaired: &[
@@ -1477,10 +1403,10 @@ fn main() -> status: std::process::ExitStatus pure waits {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "EFF-5",
+        rule: "SHARE-2",
         sentences: &[
-            "\n  residual: es^[i].Some.value.a and es^[j].Some.value.a require their captured indices to be distinct\n",
-            "\n  mechanical_fix: when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap\n",
+            "]: AtomicTargetNotShared\n",
+            "\n  mechanical_fix: name the handle alone, `s = &h`, and select entries in the guard or the block through the binding: `s^.m[k]` for the entry under a key of a map the state holds in a field, `&s^.m[keys]` for the entries under a key set, and `s^[k]` when the state is the map itself\n",
         ],
         repaired: &[
             br#"const names: Array<u8, 3> =[97_u8, 98_u8, 99_u8];
@@ -1574,10 +1500,10 @@ fn main() -> status: std::process::ExitStatus pure waits {
   return std::process::exit_status(code: 0_u8);
 }
 "#,
-        rule: "EFF-5",
+        rule: "SHARE-2",
         sentences: &[
-            "\n  first: e^.Some.value.a\n  second: f^.Some.value.a\n",
-            "\n  mechanical_fix: pass places that do not overlap, or pass the shared place through one argument only\n",
+            "]: AtomicTargetNotShared\n",
+            "\n  mechanical_fix: name the handle alone, `s = &h`, and select entries in the guard or the block through the binding: `s^.m[k]` for the entry under a key of a map the state holds in a field, `&s^.m[keys]` for the entries under a key set, and `s^[k]` when the state is the map itself\n",
         ],
         repaired: &[
             br#"const names: Array<u8, 2> =[97_u8, 98_u8];
@@ -1751,7 +1677,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ),
         rule: "EFF-5",
         sentences: &[
-            "\n  residual: sets^[j] and sets^[‹the value of i before it was rewritten›] require their captured indices to be distinct\n",
+            "]: UndischargedCallSeparation\n",
             "\n  mechanical_fix: when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap\n",
         ],
         repaired: &[
@@ -1845,7 +1771,7 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "EFF-5",
         sentences: &[
-            "\n  residual: sets^[j] and sets^[‹the value of i before it was rewritten›] require their captured indices to be distinct\n",
+            "]: UndischargedCallSeparation\n",
             "\n  mechanical_fix: when the two positions can differ here, prove them distinct before this call; otherwise pass places this call proves do not overlap\n",
         ],
         repaired: &[

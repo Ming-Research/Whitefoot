@@ -225,6 +225,10 @@ pub(crate) const DRAFT_DISJUNCTION_FIX: &str = "there is no `||`: over values wr
 /// contract definition.
 pub(crate) const DRAFT_CONTRACT_OPERAND_FIX: &str = "bind the inner operation with a preceding `define` of this contract block, an affine expression or a call of a total operation, and write its name in the atom position: split `define wide = cvt::<u32, u64>(cvt::<u8, u32>(value));` into `define inner = cvt::<u8, u32>(value); define wide = cvt::<u32, u64>(inner);` [REL-1, GRAM-9]";
 
+/// The draft's repair for an infix operation with a mode, a quotient or a
+/// remainder in a contract, whose arithmetic is exact.
+pub(crate) const EXACT_RELATION_FIX: &str = "a contract computes with exact `+`, `-` and `*` over the integers, whose values no type bounds, and with no other infix operation: write the exact operation here, and keep this one for the body [REL-1, REL-2]";
+
 pub(crate) const CHARACTER_SUFFIX_FIX: &str = "write a character literal with its mandatory suffix: `u8` for ASCII or `u32` for any Unicode scalar, such as `'a'_u8` [FORM-5, FORM-7]";
 
 pub(crate) const DECIMAL_INTEGER_FIX: &str = "write an integer literal in decimal with its mandatory type suffix, such as `255_u32` [FORM-5, FORM-7]";

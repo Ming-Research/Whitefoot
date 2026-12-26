@@ -206,7 +206,8 @@ pub(crate) enum StepForm {
     /// A paged window's pages, which a subscript selects one of.
     Pages(CheckedType),
     /// The content of a `Box`, which the same suffix then applies to: a
-    /// measure written on a boxed window reads the window inside.
+    /// measure a prelude clause writes on a boxed window reads the window
+    /// inside.
     Content(CheckedType),
 }
 
@@ -621,6 +622,9 @@ struct Former<'env> {
     written_bound: Option<Bound<Read>>,
     /// Each place the relation reads, with its text as written.
     reads: Vec<(Read, String)>,
+    /// How many bytes of the place just formed come before the measure a
+    /// prelude clause writes on a boxed window.
+    unboxed_at: Option<usize>,
     names: Vec<(String, Meaning)>,
     subscripts: Vec<Subscript>,
     payloads: Vec<PayloadRead>,
@@ -649,6 +653,7 @@ impl<'env> Former<'env> {
             binder_read: false,
             written_bound: None,
             reads: Vec::new(),
+            unboxed_at: None,
             names: Vec::new(),
             subscripts: Vec::new(),
             payloads: Vec::new(),
@@ -1745,9 +1750,11 @@ impl Former<'_> {
     }
 
     /// Keeps the text of the place `place` where it is written whole and
-    /// reads one value; the suffixes of a `define`'s use, `following`, are
+    /// reads one value, with the content step a prelude clause leaves out,
+    /// which a program writes; the suffixes of a `define`'s use, `following`, are
     /// written elsewhere.
     fn note_read(&mut self, place: NodeId, following: &[NodeId], value: &Value) -> Formation<()> {
+        let unboxed_at = self.unboxed_at.take();
         let read = match value {
             Value::Integer(sum, _) => sum.as_single_term(),
             Value::Place(read, _) => Some(read.clone()),
@@ -1756,7 +1763,10 @@ impl Former<'_> {
         if let Some(read) = read.filter(|_| following.is_empty())
             && !self.reads.iter().any(|(noted, _)| *noted == read)
         {
-            let text = self.tree().source_spelling(place)?;
+            let mut text = self.tree().source_spelling(place)?;
+            if let Some(at) = unboxed_at {
+                text.insert_str(at, ".inner");
+            }
             self.reads.push((read, text));
         }
         Ok(())
@@ -1964,6 +1974,7 @@ impl Former<'_> {
             match (step, offset) {
                 (StepForm::Content(content), _) => {
                     // The same suffix applies again, to the content.
+                    self.unboxed_at = Some(self.selected_text(pbase, &suffixes[..position])?.len());
                     read.steps.push(Step::Field(0));
                     selected = Selected::Value(content);
                     self.nodes = nodes;
