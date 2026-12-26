@@ -10,7 +10,9 @@ are that a state inside the function reads (`RegionsListed`). Two of them differ
 the entry also compares what a clause reads at the function's entry version
 alone, and EFF-5 compares two entries of one parameter, each by the path the row
 declares. `EntryListed` says of the entry's regions what `ParameterListed` says of
-a state's, with the entry of the row each region is.
+a state's, with the entry of the row each region is. It speaks of the program
+alone. `EntryPositionsRead` says of one activation that the two readings give each
+position of them one value.
 -/
 
 namespace Kernel
@@ -56,14 +58,40 @@ structure EntryListed [TypeSys T] [ContractReads K] (σ : StateSetting) (tc : Ty
 
 /-- `EntryListed` of each reference parameter of each function that has a body, at the
 node the function begins in: `entries` gives the point and the signature of each. The
-parameter's type is the one its body of chapter 7 gives it. -/
+parameter's type is the one its body of chapter 7 gives it. A row that goes on after a
+selection of many elements is left out, as `RegionsListed` leaves it out. Item #2170 owes
+it, with `RegionsListed`. -/
 def EntryRegionsListed [TypeSys T] [ContractReads K] (σ : StateSetting) (tc : TypeCells T)
     (entries : List (SourcePt × EntrySig σ)) (nodeOf : SourcePt → Option (Nat × Nat)) (bodies : OwnProgram T)
     (prog : Prog T K) (states : String → Nat → OverlapAt T) (vm : ViewMap) : Prop :=
   ∀ p sig, (p, sig) ∈ entries → ∀ fn j, nodeOf p = some (fn, j) → ∀ body f b n o, bodies[fn]? = some body →
     viewAt prog states vm fn j = some (f, b, n, o) →
-      ∀ x ty rty, (x, ty, true) ∈ sig.params → σ.referent ty = some rty →
+      ∀ x ty rty, (x, ty, true) ∈ sig.params → σ.referent ty = some rty → SelectionsEnd (formalReads σ sig x) = true →
         ∃ t, (x, t, BindMode.ref) ∈ body.params ∧ EntryListed σ tc f.boundary o (formalReads σ sig x) rty t
+
+/-- The value of each term a clause of the parameter `d` names a position by, as a caller
+compares the arguments `params` in the store `s` the activation begins in
+(`comparedApart`). -/
+abbrev entryIndex (σ : StateSetting) (sig : EntrySig σ) (s : Store) (params : List (RootEntry σ.toRelSetting))
+    (d : FormalReads) : Term → Option Int :=
+  frozenIndex (entryRoots σ sig) s (params.map fun e => (entryVerName e.name, some e.held)) d
+
+/-- The positions of the regions a caller compares, at an activation that was given
+`params` and begins in the store `s`. The entry reads each parameter's argument itself,
+where `ParametersReach.positions` speaks of what a run's states read of it later.
+
+- `positions`: each has the value of the symbol chapter 9's path has there, where it has
+  a value (`PositionsRead`). A requirement may name one by a term, as `i + 1`.
+- `counted`: each position of a row is a natural number.
+- `known`: no clause names a position by a name that has no value. -/
+structure EntryPositionsRead [TypeSys T] [ContractReads K] (σ : StateSetting) (own : Boundary T K) (o : OverlapAt T)
+    (val : Valuation) (sig : EntrySig σ) (params : List (RootEntry σ.toRelSetting)) (s : Store) : Prop where
+  positions : ∀ r d, (r, d) ∈ (entryRoots σ sig).known →
+    CoversRead own o (positionTerms σ d) (entryIndex σ sig s params d) val
+  counted : ∀ r d, (r, d) ∈ (entryRoots σ sig).known → ∀ row ∈ d.rows, ∀ n ∈ row.positions,
+    ∃ k : Nat, entryIndex σ sig s params d (.name n) = some (k : Int)
+  known : ∀ r d, (r, d) ∈ (entryRoots σ sig).known →
+    ∀ region ∈ (clausesOf d).regions σ (entryIndex σ sig s params d) true, ObservationStep.missing ∉ region
 
 end RegionReads
 end Kernel

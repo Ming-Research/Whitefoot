@@ -1472,8 +1472,10 @@ def Term.direct : Term → Bool
 
 /-- The step of a kept position. One that a read gives may have no value, in the
 form formation gives it: a range clause owes no definedness of what its guards
-and conclusions read, and states nothing where such a read selects no slot. No
-element is then read at the position, and the step is one below every offset. -/
+and conclusions read, and states nothing where such a read selects no slot [REL-4].
+No element is then read at the position, and the step is one below every offset. The
+rule is the same for a read outside a range clause, whose definedness is owed apart
+from this. -/
 def keptStep (eval : Term → Option Int) (t : Term) : ObservationStep :=
   match eval t.norm with
   | some z => .index z

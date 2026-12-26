@@ -374,9 +374,7 @@ theorem comparedApart_entry (laws : StateLaws σ) (lawful : LawfulCells o.tc)
     (entries : OwnEntriesApart own o val s act) {sig : EntrySig σ} {params : List (RootEntry σ.toRelSetting)}
     (each : ∀ r d, (r, d) ∈ (entryRoots σ sig).known →
       ∃ e ty t u x, params.find? (fun y => y.name == d.parameter) = some e ∧ σ.referent e.ty = some ty ∧
-        EntryAt σ o.tc rt val own o s act
-          (frozenIndex (entryRoots σ sig) s (params.map fun e => (entryVerName e.name, some e.held)) d) d ty t u e.held
-          x) : comparedApart σ sig s params = true := by
+        EntryAt σ o.tc rt val own o s act (entryIndex σ sig s params d) d ty t u e.held x) : comparedApart σ sig s params = true := by
   have made : ∃ parts, comparisonParts σ sig s params = some parts ∧ ∀ p ∈ parts, Origin own o val s act p := by
     refine flatten_all (F := _) fun ⟨r, d⟩ mem => ?_
     obtain ⟨e, ty, t, u, x, found, referent, E⟩ := each r d mem

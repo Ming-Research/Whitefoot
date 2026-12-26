@@ -41,7 +41,7 @@ open StateProof.Extend (fresh_name wellFormed_iff)
 /-- What chapters 7 and 9 say at the node of the row of the frame `f`, which stands at
 the node `j` of the body `i`: chapter 9's function `fn` with its body `b`, node `n` and
 answers `o` there, each pair of places the function's row holds apart being apart in
-the machine's store. -/
+the machine's store, and the entries of one parameter that EFF-5 compares. -/
 structure NodeRow (R : Reader) (w : Witness R) (src : SourceProgram) (m : Machine SourcePt) (f : Frame SourcePt)
     (i j : Nat) (body : Body R.BodyTy) (fn : Fn R.BodyTy R.Clause) (b : BodyView R.BodyTy) (n : Nat)
     (o : OverlapAt R.BodyTy) : Prop where
@@ -52,6 +52,7 @@ structure NodeRow (R : Reader) (w : Witness R) (src : SourceProgram) (m : Machin
   lawful : LawfulCells (R.cells src)
   whole : letI := R.bodyTypes src; RowApartOn (fun _ => True) fn.boundary o (w.callVal m f) m.store f.act
   below : letI := R.bodyTypes src; RowRangesApartOn fn.boundary o (w.callVal m f) m.store f.act
+  own : letI := R.bodyTypes src; OwnEntriesApart fn.boundary o (w.callVal m f) m.store f.act
   params : body.params = fn.boundary.bodyParams
   eff2 : eff2Check (R.functions src) fn.boundary b = none
   bound : n < b.nodes.length
@@ -105,7 +106,7 @@ theorem nodeRow_of (h : DescribePremises w permits src env start received) (free
   obtain ⟨_, _, _, _, _, _, _, _, lawful⟩ := h.ownership.realizes free
   exact ⟨i, j, body, fn, b, _, _, point, hb, view, at_.cells, lawful,
     h.apart free m inOrder s st f _ _ fn running site hf, h.ranges free m inOrder s st f _ _ fn running site hf,
-    params, eff2, at_.bound⟩
+    h.own free m inOrder s st f _ _ fn running site hf, params, eff2, at_.bound⟩
 
 /-- A reference parameter of chapter 7's body is one of chapter 9's boundary. -/
 theorem refParam_of {T K : Type} {b : Boundary T K} {y : String} {t : T} (h : (y, t, BindMode.ref) ∈ b.bodyParams) :

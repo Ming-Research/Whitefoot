@@ -117,6 +117,20 @@ def plainStep : StepR T → Bool
 /-- A value has the shape of a window of type `b`, but at its slots. -/
 def Shaped (tc : TypeCells T) (b : T) (a : Owned) : Prop := windowShapedExcept tc b a (fun _ => true) = true
 
+/-- What the reference parameters `params` of the activation `act` lead to in the store
+`s` has the type the parameter's type gives, or that of a word of a window's layout,
+which has no parts; and the values below it are whole. `rt` types the store's roots. -/
+def ParametersTyped [DecidableEq T] (tc : TypeCells T) (rt : Root → Option T) (s : Store) (act : ActId)
+    (params : List (String × T × BindMode)) : Prop :=
+  ∀ y t, (y, t, BindMode.ref) ∈ params → ∀ x, rootSel s act (.refParam y) = some x →
+    ∃ u, (match x with
+        | .one _ => t = u
+        | .elems base _ => tc.elem t = some u ∧ (tc.entryView t = none → base.keyed = false)) ∧
+      ∀ q ∈ x.places,
+        (RowEdit.addressTy tc s rt q = some u ∨ (tc.primitive u || tc.handle u) = true) ∧
+        ∀ c v val, q.covers c = true → RowEdit.addressTy tc s rt c = some v → ownedAt s c = some val →
+          ∃ k, fitsF tc k v val [] = true
+
 /-- The steps are of the types they are taken from: a field of a struct, a
 payload field of an enum's variant, and a subscript, a range, a page, a segment
 or a part of a window of the step's own type. Those that select many elements,
