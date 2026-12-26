@@ -609,6 +609,7 @@ theorem boundary (ordinary : d.node.transfers = false) : d.Boundary pre := by
 
 /-! ## A valid reference's places hold values -/
 
+omit [DecidableEq Ty] in
 /-- A part of a type, or a descriptor word, at or under a typed place that fits
 fits too, where what is above it holds values. -/
 theorem fits_under {tc : TypeCells Ty} (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty} {a q : Place} {T : Ty}

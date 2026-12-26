@@ -255,7 +255,7 @@ theorem fits_at (law : LawfulCells tc) {Z W : Place} {T t : Ty} {h : Held} (atZ 
     obtain ⟨w, here, _⟩ := Option.bind_eq_some_iff.mp whole
     simp [Store.holds, rel_get?_of_root top here]
   rcases atZ with tyZ | ⟨eqT, wordZ⟩
-  · obtain ⟨v', at', fit'⟩ := CutRow.fits_under law fit tyZ cover (at_.imp (fun ty => ⟨_, ty⟩) (·.2)) above (.inl holds)
+  · obtain ⟨v', at', fit'⟩ := CutRow.Standing.fits_under law fit tyZ cover (at_.imp (fun ty => ⟨_, ty⟩) (·.2)) above (.inl holds)
     rw [placeAt_type at_ at']
     exact value_of_fit fit' get
   · rcases at_ with ty | ⟨eqt, word⟩

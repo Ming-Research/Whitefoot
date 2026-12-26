@@ -419,11 +419,15 @@ theorem argument_takes {kw : ReadWidths} {x : Arg Ty} {s : SAccess Ty} (mem : s 
     cases l with
     | lit v => cases mem
     | use p m =>
-      rcases List.mem_append.mp mem with h | h
-      · exact absurd (resolveAccesses_read h) nonread
-      · cases m with
-        | bare => exact absurd (valueRead_read h) nonread
-        | move => rw [List.mem_singleton.mp h]
+      cases m with
+      | bare =>
+        rcases List.mem_append.mp mem with h | h
+        · exact absurd (resolveAccesses_read h) nonread
+        · exact absurd (valueRead_read h) nonread
+      | move =>
+        rcases List.mem_append.mp mem with h | h
+        · exact absurd (resolveAccesses_read h) nonread
+        · rw [List.mem_singleton.mp h]
 
 /-- An operand judged after others, which an event evaluates after the accesses
 `lead`. -/
@@ -644,17 +648,17 @@ theorem binding_event (J : EventJudged c a e) (assign : ∀ p s, e ≠ .assign p
   | pop b x => exact absurd rfl (pop b x)
   | init x s =>
     rcases leaves_split s.leaves (fun _ _ => [⟨.write, [bindingLoc x], false, none, none⟩]) (fun _ _ => rfl) clean
-      (fun p m mem => source_place mem) eq H with go | ⟨l, _, rest⟩
+      (fun p m mem => by exact source_place mem) eq H with go | ⟨l, _, rest⟩
     · exact go
     · exact writes_go H rest (whole_one x)
   | share x s t =>
     rcases leaves_split s.leaves (fun _ _ => []) (fun _ _ => (List.append_nil _).symm) clean
-      (fun p m mem => source_place mem) eq H with go | ⟨l, _, rest⟩
+      (fun p m mem => by exact source_place mem) eq H with go | ⟨l, _, rest⟩
     · exact go
     · exact writes_go H rest (by simp)
   | start f args x =>
     rcases leaves_split args (fun _ _ => []) (fun _ _ => (List.append_nil _).symm) clean
-      (fun p m mem => source_place mem) eq H with go | ⟨l, _, rest⟩
+      (fun p m mem => by exact source_place mem) eq H with go | ⟨l, _, rest⟩
     · exact go
     · exact writes_go H rest (by simp)
   | ret ss r =>
