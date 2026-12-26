@@ -5,23 +5,24 @@
 use super::{assert_accepted, judge, rejected};
 use crate::RuleSet;
 
-const ITEM: &str = "struct Item {\n  a: u64;\n  cells: Array<u64, 2>;\n  runs: Box<Segments<u64>>;\n}\n\nfn ignore(value: &u64) -> result: unit pure {\n  return unit;\n}\n\n";
+const ITEM: &str = "struct Item {\n  a: u64;\n  cells: Array<u64, 2>;\n  runs: Box<Segments<u64>>;\n  paged: Box<Paged<u64>>;\n}\n\nfn ignore(value: &u64) -> result: unit pure {\n  return unit;\n}\n\n";
 
 /// A function over a window `r` of the shape `shape` whose body is `body`.
 fn probe(shape: &str, row: &str, body: &str) -> String {
     format!(
-        "{ITEM}fn probe(r: &{shape}<Item, 4>, i: u64) -> result: unit {row} contract {{\n  requires i < r^.len;\n  requires 0_u64 < r^[i].runs.inner.len;\n}} {{\n{body}  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        "{ITEM}fn probe(r: &{shape}<Item, 4>, i: u64) -> result: unit {row} contract {{\n  requires i < r^.len;\n  requires 0_u64 < r^[i].runs.inner.len;\n  requires 0_u64 < r^[i].paged.inner.pages.len;\n}} {{\n{body}  return unit;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n"
     )
 }
 
 /// Each formation with the row the draft asks for.
-const FORMED: [(&str, &str, &str); 7] = [
+const FORMED: [(&str, &str, &str); 8] = [
     ("an element", "  let e = &r^[i];\n", "reads(r[i])"),
     ("a field", "  let e = &r^[i].a;\n", "reads(r[i].a)"),
     ("a call's argument", "  ignore(value: &r^[i].a);\n", "reads(r[i].a)"),
     ("a range below an element", "  let e = &r^[i].cells[0_u64..1_u64];\n", "reads(r[i].cells)"),
     ("a segment below an element", "  let e = &r^[i].runs.inner[0_u64];\n", "reads(r[i].runs.inner)"),
     ("every element of the segments below", "  let e = &r^[i].runs.inner.all;\n", "reads(r[i].runs.inner)"),
+    ("a page below an element", "  let e = &r^[i].paged.inner.pages[0_u64];\n", "reads(r[i].paged.inner)"),
     ("a field of a reference", "  let e = &r^[i];\n  let f = &e^.a;\n", "reads(r[i])"),
 ];
 
