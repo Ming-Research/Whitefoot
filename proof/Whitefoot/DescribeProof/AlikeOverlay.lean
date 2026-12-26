@@ -20,7 +20,8 @@ open StateProof
 with `x`, and `z` holds what `x` does at those places, `z` is alike with `x`
 too. -/
 theorem alike_taken : ∀ (n : Nat) {N R : PlaceSet} {free : Path → Bool} {at_ : Path}
-    {o y z x : Owned}, x.size ≤ n → Differs N R o y → Differs N R o z → Takes N z x → Roomy R z x → Mix o x z →
+    {o y z x : Owned}, x.size ≤ n → DiffersAt N R o y → DiffersAt N R o z → TakesAt N z x →
+    Roomy R z x → Mix o x z →
       ownedAlike free at_ y x = true → ownedAlike free at_ z x = true := by
   intro n
   induction n with

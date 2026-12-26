@@ -6,16 +6,16 @@ import Whitefoot.StateProof.Header.Observed
 
 An iteration of a loop writes the places its header lists and nothing else, so
 the content of a root at the end of one differs from the content on entering
-the loop only there. `Differs` says so of two contents, of the parts at the
+the loop only there. `DiffersAt` says so of two contents, of the parts at the
 paths `N` admits and below them. A sequence may be longer in the second
 content, with vacant parts behind, at the paths `R` admits, as a growth leaves
 it. A path is read with the tag of each value it steps into (`tagsTo`), since a
 payload step names a part only of its own variant.
 
-- `Differs.trans`, `Differs.mono`: one change after another, and more places.
-- `Differs.tags`: below no place of `N` the two contents have the same tags
+- `DiffersAt.trans`, `DiffersAt.mono`: one change after another, and more places.
+- `DiffersAt.tags`: below no place of `N` the two contents have the same tags
   along a path.
-- `Differs.within`: a content with one part replaced by one that differs from it.
+- `DiffersAt.within`: a content with one part replaced by one that differs from it.
 -/
 
 namespace Kernel
@@ -35,23 +35,24 @@ def placesBelow (N : PlaceSet) (s : List (Option Nat × Nat)) : PlaceSet :=
 
 /-- The second content is the first but at the places of `N` and below them,
 and at a place of `R` its sequence may be longer, by vacant parts. -/
-inductive Differs : PlaceSet → PlaceSet → Owned → Owned → Prop where
-  | named {N R : PlaceSet} {a b : Owned} (here : N []) : Differs N R a b
-  | same {N R : PlaceSet} (a : Owned) : Differs N R a a
+inductive DiffersAt : PlaceSet → PlaceSet → Owned → Owned → Prop where
+  | named {N R : PlaceSet} {a b : Owned} (here : N []) : DiffersAt N R a b
+  | same {N R : PlaceSet} (a : Owned) : DiffersAt N R a a
   | parts {N R : PlaceSet} {hp : Bool} {t : Nat} {ps qs : Parts}
       (room : ps.length = qs.length ∨ (R [] ∧ ps.length ≤ qs.length))
       (one : ∀ i, ¬ N [(some t, i)] → ((ps.get? i).join = none ↔ (qs.get? i).join = none))
       (kids : ∀ i u v, (ps.get? i).join = some u → (qs.get? i).join = some v →
-        Differs (placesBelow N [(some t, i)]) (placesBelow R [(some t, i)]) u v) :
-      Differs N R (.agg hp t ps) (.agg hp t qs)
+        DiffersAt (placesBelow N [(some t, i)]) (placesBelow R [(some t, i)]) u v) :
+      DiffersAt N R (.agg hp t ps) (.agg hp t qs)
 
-/-- `Differs` of contents that may be absent. -/
+/-- `DiffersAt` of contents that may be absent. -/
 def SlotDiffers (N R : PlaceSet) (x y : Option Owned) : Prop :=
-  N [] ∨ (x = none ∧ y = none) ∨ ∃ u v, x = some u ∧ y = some v ∧ Differs N R u v
+  N [] ∨ (x = none ∧ y = none) ∨ ∃ u v, x = some u ∧ y = some v ∧ DiffersAt N R u v
 
 variable {N R N' R' : PlaceSet}
 
-theorem Differs.trans {a b : Owned} (first : Differs N R a b) : ∀ {c : Owned}, Differs N R b c → Differs N R a c := by
+theorem DiffersAt.trans {a b : Owned} (first : DiffersAt N R a b) :
+    ∀ {c : Owned}, DiffersAt N R b c → DiffersAt N R a c := by
   induction first with
   | named here => exact fun _ => .named here
   | same a => exact fun next => next
@@ -74,15 +75,15 @@ theorem Differs.trans {a b : Owned} (first : Differs N R a b) : ∀ {c : Owned},
           cases hu
         | some v => exact ih i u v hu hv (kids' i v w hv hw)
 
-theorem Differs.mono {a b : Owned} (h : Differs N R a b) : ∀ {N' R' : PlaceSet},
-    (∀ r, N r → N' r) → (∀ r, R r → R' r ∨ N' r) → Differs N' R' a b := by
+theorem DiffersAt.mono {a b : Owned} (h : DiffersAt N R a b) : ∀ {N' R' : PlaceSet},
+    (∀ r, N r → N' r) → (∀ r, R r → R' r ∨ N' r) → DiffersAt N' R' a b := by
   induction h with
   | named here => exact fun more _ => .named (more _ here)
   | same a => exact fun _ _ => .same a
   | @parts N R hp t ps qs room one kids ih =>
     intro N' R' more rooms
     have rest : (ps.length = qs.length ∨ (R' [] ∧ ps.length ≤ qs.length)) →
-        Differs N' R' (.agg hp t ps) (.agg hp t qs) := fun room => .parts room (fun i n => one i fun m => n (more _ m))
+        DiffersAt N' R' (.agg hp t ps) (.agg hp t qs) := fun room => .parts room (fun i n => one i fun m => n (more _ m))
       fun i u v hu hv => ih i u v hu hv (fun r => more _) fun r => rooms _
     rcases room with h | ⟨r, h⟩
     · exact rest (.inl h)
@@ -111,7 +112,7 @@ theorem tagsTo_append : ∀ (p : Path) (w : Option Owned) (q : Path),
 
 /-- Along a path that leads into no place of `N` the two contents have the
 same tags. -/
-theorem Differs.tags {a b : Owned} (h : Differs N R a b) : (∀ r s, N r → N (r ++ s)) → ∀ p : Path,
+theorem DiffersAt.tags {a b : Owned} (h : DiffersAt N R a b) : (∀ r s, N r → N (r ++ s)) → ∀ p : Path,
     N (tagsTo (some a) p) ∨ tagsTo (some a) p = tagsTo (some b) p := by
   induction h with
   | named here => exact fun closed p => .inl (closed [] _ here)
@@ -139,15 +140,15 @@ theorem Differs.tags {a b : Owned} (h : Differs N R a b) : (∀ r s, N r → N (
 
 /-- A content with a part replaced differs from it where the new part differs
 from the old one. No value above the part is a map. -/
-theorem Differs.within : ∀ (rest : Path) (i : Nat) {N R : PlaceSet} {a b : Owned} {v : Option Owned},
+theorem DiffersAt.within : ∀ (rest : Path) (i : Nat) {N R : PlaceSet} {a b : Owned} {v : Option Owned},
     a.setAt (i :: rest) v = some b →
     (∀ (q : Path) (m : Sparse), q <+: i :: rest → q ≠ i :: rest → a.at? q ≠ some (.keyed m)) →
     SlotDiffers (placesBelow N (tagsTo (some a) (i :: rest))) (placesBelow R (tagsTo (some a) (i :: rest)))
-      (a.at? (i :: rest)) v → Differs N R a b := by
+      (a.at? (i :: rest)) v → DiffersAt N R a b := by
   have step : ∀ {N R : PlaceSet} {hp : Bool} {t i : Nat} {ps : Parts} {b : Owned}
       {v : Option Owned}, (Owned.agg hp t ps).setAt [i] v = some b →
       SlotDiffers (placesBelow N [(some t, i)]) (placesBelow R [(some t, i)]) (ps.get? i).join v →
-      Differs N R (.agg hp t ps) b := by
+      DiffersAt N R (.agg hp t ps) b := by
     intro N R hp t i ps b v h inner
     obtain ⟨qs, hs, rfl⟩ := WinFacts.setAt_one_agg h
     have mine : (qs.get? i).join = v := by rw [WinFacts.get?_set?_self ps i v qs hs]; rfl
@@ -213,7 +214,7 @@ def Fits (z x : Owned) (p : Path) : Prop :=
     z.at? q = some (.agg hp t ps) ∧ i < ps.length ∧ x.at? q = some (.agg hp' t' qs)
 
 /-- The value `z` holds what `x` does at the places of `N`. -/
-def Takes (N : PlaceSet) (z x : Owned) : Prop :=
+def TakesAt (N : PlaceSet) (z x : Owned) : Prop :=
   ∀ p, N (tagsTo (some z) p) → Fits z x p → z.at? p = x.at? p
 
 /-- The sequences of `z` at the places of `R` are as long as those of `x`. -/
@@ -221,9 +222,9 @@ def Roomy (R : PlaceSet) (z x : Owned) : Prop :=
   ∀ p hp t ps qs, R (tagsTo (some z) p) → z.at? p = some (.agg hp t ps) → x.at? p = some (.agg hp t qs) →
     qs.length ≤ ps.length
 
-theorem Takes.child {hp hp' : Bool} {t t' i : Nat} {rs xs : Parts} {w u : Owned}
-    (h : Takes N (.agg hp t rs) (.agg hp' t' xs)) (hw : (rs.get? i).join = some w) (hu : (xs.get? i).join = some u) :
-    Takes (placesBelow N [(some t, i)]) w u := by
+theorem TakesAt.child {hp hp' : Bool} {t t' i : Nat} {rs xs : Parts} {w u : Owned}
+    (h : TakesAt N (.agg hp t rs) (.agg hp' t' xs)) (hw : (rs.get? i).join = some w) (hu : (xs.get? i).join = some u) :
+    TakesAt (placesBelow N [(some t, i)]) w u := by
   have atw : (Owned.agg hp t rs).at? [i] = some w := (at_part hp t rs i).trans hw
   have atu : (Owned.agg hp' t' xs).at? [i] = some u := (at_part hp' t' xs i).trans hu
   intro p n fits
@@ -254,11 +255,11 @@ theorem Roomy.child {hp hp' : Bool} {t t' i : Nat} {rs xs : Parts} {w u : Owned}
     exact h2
 
 /-- What differs from a sequence is one, of the same tag. -/
-theorem Differs.from_agg {hp : Bool} {t : Nat} {ps : Parts} {b : Owned} (h : Differs N R (.agg hp t ps) b) :
+theorem DiffersAt.from_agg {hp : Bool} {t : Nat} {ps : Parts} {b : Owned} (h : DiffersAt N R (.agg hp t ps) b) :
     N [] ∨ ∃ qs, b = .agg hp t qs ∧ (ps.length = qs.length ∨ (R [] ∧ ps.length ≤ qs.length)) ∧
       (∀ i, ¬ N [(some t, i)] → ((ps.get? i).join = none ↔ (qs.get? i).join = none)) ∧
       ∀ i u v, (ps.get? i).join = some u → (qs.get? i).join = some v →
-        Differs (placesBelow N [(some t, i)]) (placesBelow R [(some t, i)]) u v := by
+        DiffersAt (placesBelow N [(some t, i)]) (placesBelow R [(some t, i)]) u v := by
   cases h with
   | named here => exact .inl here
   | same =>
@@ -269,11 +270,11 @@ theorem Differs.from_agg {hp : Bool} {t : Nat} {ps : Parts} {b : Owned} (h : Dif
   | parts room one kids => exact .inr ⟨_, rfl, room, one, kids⟩
 
 /-- And so is what a sequence differs from. -/
-theorem Differs.to_agg {hp : Bool} {t : Nat} {qs : Parts} {a : Owned} (h : Differs N R a (.agg hp t qs)) :
+theorem DiffersAt.to_agg {hp : Bool} {t : Nat} {qs : Parts} {a : Owned} (h : DiffersAt N R a (.agg hp t qs)) :
     N [] ∨ ∃ ps, a = .agg hp t ps ∧ (ps.length = qs.length ∨ (R [] ∧ ps.length ≤ qs.length)) ∧
       (∀ i, ¬ N [(some t, i)] → ((ps.get? i).join = none ↔ (qs.get? i).join = none)) ∧
       ∀ i u v, (ps.get? i).join = some u → (qs.get? i).join = some v →
-        Differs (placesBelow N [(some t, i)]) (placesBelow R [(some t, i)]) u v := by
+        DiffersAt (placesBelow N [(some t, i)]) (placesBelow R [(some t, i)]) u v := by
   cases h with
   | named here => exact .inl here
   | same =>
@@ -284,7 +285,7 @@ theorem Differs.to_agg {hp : Bool} {t : Nat} {qs : Parts} {a : Owned} (h : Diffe
   | parts room one kids => exact .inr ⟨_, rfl, room, one, kids⟩
 
 /-- A content that is no sequence differs from another only as a whole. -/
-theorem Differs.plain {a b : Owned} (h : Differs N R a b) (no : ∀ hp t ps, a ≠ .agg hp t ps) : N [] ∨ a = b := by
+theorem DiffersAt.plain {a b : Owned} (h : DiffersAt N R a b) (no : ∀ hp t ps, a ≠ .agg hp t ps) : N [] ∨ a = b := by
   cases h with
   | named here => exact .inl here
   | same => exact .inr rfl
