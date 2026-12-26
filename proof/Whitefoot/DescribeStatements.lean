@@ -213,11 +213,13 @@ def Parts.nodePaths : Nat → Parts → List Path
   | k, .full v r => (Owned.nodePaths v).map (k :: ·) ++ Parts.nodePaths (k + 1) r
 
 /-- Those of a map's cells, counted from index `k`: each cell's own, a hole's
-too, and those of its payload. -/
+too, that of the first part under it, and those of its payload. An index with no
+cell may hold a value of one part (`EntryFill.parts`), and another content with one
+default may have a cell there whose payload holds none. -/
 def Sparse.nodePaths : Nat → Sparse → List Path
   | _, .nil _ => []
   | k, .cell gap ps r =>
-    ([k + gap] :: (Parts.nodePaths 0 ps).map ((k + gap) :: ·)) ++ Sparse.nodePaths (k + gap + 1) r
+    ([k + gap] :: [k + gap, 0] :: (Parts.nodePaths 0 ps).map ((k + gap) :: ·)) ++ Sparse.nodePaths (k + gap + 1) r
 end
 
 /-- Whether `free` admits a path or one above it. -/

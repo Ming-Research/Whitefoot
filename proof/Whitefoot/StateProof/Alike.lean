@@ -70,68 +70,104 @@ theorem cell_listed {ps : Parts} {l : Path} (mem : l = [] ∨ l ∈ Parts.nodePa
         refine List.mem_append_left _ ?_
         rcases mem with rfl | mem
         · exact List.mem_cons_self
-        · exact List.mem_cons_of_mem _ (List.mem_map.mpr ⟨l, mem, rfl⟩)
+        · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_map.mpr ⟨l, mem, rfl⟩))
       · rename_i ne
         have rest := cell_listed mem r (k + gap + 1) (i - (gap + 1)) h
         rw [show k + gap + 1 + (i - (gap + 1)) = k + i by omega] at rest
         exact List.mem_append_right _ rest
 
-theorem absent_listed {b : Bool} {n : Nat} {q : Path} (h : q ∈ (Sparse.absent b n).nodePaths) : q = [] := by
-  cases b <;> simpa [Sparse.absent, Owned.nodePaths, Parts.nodePaths] using h
+/-- What an index with no cell holds has one part at most. -/
+theorem absent_listed {k : EntryDefault} {n : Nat} {q : Path} (h : q ∈ (Sparse.absent k n).nodePaths) :
+    q = [] ∨ q = [0] := by
+  revert h
+  cases k with
+  | map b => cases b <;> simp +contextual [Sparse.absent, Owned.nodePaths, Parts.nodePaths]
+  | filled w => cases w <;> simp +contextual [Sparse.absent, EntryFill.parts, Owned.nodePaths, Parts.nodePaths]
 
-/-- A path listed of a part, below the part, is listed of the whole. -/
-theorem below_listed : ∀ (p : Path) (w c : Owned) (q : Path), w.at? p = some c → q ≠ [] → q ∈ c.nodePaths →
-    p ++ q ∈ w.nodePaths
-  | [], w, c, q, h, _, mem => by
-    have same : w = c := by simpa [Owned.at?] using h
-    subst same
-    exact mem
-  | i :: p, .agg heap tag ps, c, q, h, ne, mem => by
+/-- Where an index is listed of a map, so is the first part under it. -/
+theorem first_listed : ∀ (s : Sparse) (k i : Nat), [i] ∈ Sparse.nodePaths k s → [i, 0] ∈ Sparse.nodePaths k s
+  | .nil _, _, _, h => by simp [Sparse.nodePaths] at h
+  | .cell gap ps r, k, i, h => by
+    simp only [Sparse.nodePaths] at h ⊢
+    rcases List.mem_append.1 h with here | later
+    · refine List.mem_append_left _ ?_
+      have eq : i = k + gap := by
+        rcases List.mem_cons.1 here with e | here
+        · exact (List.cons.inj e).1
+        rcases List.mem_cons.1 here with e | here
+        · exact (List.cons.inj e).1
+        · obtain ⟨_, _, e⟩ := List.mem_map.1 here
+          exact (List.cons.inj e).1.symm
+      rw [eq]
+      exact List.mem_cons_of_mem _ List.mem_cons_self
+    · exact List.mem_append_right _ (first_listed r _ i later)
+
+/-- A path listed of a part is listed of the whole under the part's index, but for
+an index of a map with no cell. -/
+theorem part_listed {w a : Owned} {i : Nat} {q : Path} (h : w.at? [i] = some a) (mem : q ∈ a.nodePaths) :
+    i :: q ∈ w.nodePaths ∨ (∃ s, w = .keyed s) ∧ (q = [] ∨ q = [0]) := by
+  cases w with
+  | agg heap tag ps =>
     rw [Owned.at?] at h
     split at h
     · rename_i v hv
-      have rest := parts_listed (below_listed p v c q h ne mem) ps 0 i hv
+      obtain rfl : v = a := by simpa [Owned.at?] using h
+      have rest := parts_listed mem ps 0 i hv
       rw [Nat.zero_add] at rest
       simp only [Owned.nodePaths]
-      exact List.mem_cons_of_mem _ rest
+      exact .inl (List.mem_cons_of_mem _ rest)
     · cases h
-  | i :: p, .keyed s, c, q, h, ne, mem => by
+  | keyed s =>
     rw [Owned.at?] at h
     split at h
     · rename_i v hv
-      have rest := below_listed p v c q h ne mem
-      have some_ : ∃ ps, s.find? i = some ps ∧ p ++ q ∈ Parts.nodePaths 0 ps := by
-        have nonempty : p ++ q ≠ [] := by
-          intro e
-          exact ne (List.append_eq_nil_iff.1 e).2
-        unfold Sparse.get at hv
-        cases found : s.find? i with
-        | none =>
-          rw [found] at hv
-          obtain rfl := Option.some.inj hv
-          exact absurd (absent_listed rest) nonempty
-        | some ps =>
-          rw [found] at hv
-          cases ps with
-          | nil => simp [Sparse.unpack] at hv
-          | vacant r =>
-            obtain rfl := Option.some.inj hv
-            simp only [Owned.nodePaths] at rest
-            exact ⟨_, rfl, (List.mem_cons.1 rest).resolve_left nonempty⟩
-          | full u r =>
-            obtain rfl := Option.some.inj hv
-            simp only [Owned.nodePaths] at rest
-            exact ⟨_, rfl, (List.mem_cons.1 rest).resolve_left nonempty⟩
-      obtain ⟨ps, found, inside⟩ := some_
-      have listed := cell_listed (.inr inside) s 0 i found
-      rw [Nat.zero_add] at listed
-      simp only [Owned.nodePaths]
-      exact List.mem_cons_of_mem _ listed
+      obtain rfl : v = a := by simpa [Owned.at?] using h
+      unfold Sparse.get at hv
+      cases found : s.find? i with
+      | none =>
+        rw [found] at hv
+        obtain rfl := Option.some.inj hv
+        exact .inr ⟨⟨s, rfl⟩, absent_listed mem⟩
+      | some ps =>
+        rw [found] at hv
+        by_cases empty : ps = .nil
+        · subst empty
+          cases hv
+        rw [Sparse.unpack_present empty] at hv
+        obtain rfl := Option.some.inj hv
+        have inside : q = [] ∨ q ∈ Parts.nodePaths 0 ps := by
+          rcases Sparse.present_cases s.numbers ps with eq | ⟨eq, _⟩
+          · rw [eq] at mem
+            simpa only [Owned.nodePaths, List.mem_cons] using mem
+          · rw [eq] at mem
+            simp only [Owned.nodePaths, Parts.nodePaths, List.mem_singleton] at mem
+            exact .inl mem
+        have listed := cell_listed inside s 0 i found
+        rw [Nat.zero_add] at listed
+        simp only [Owned.nodePaths]
+        exact .inl (List.mem_cons_of_mem _ listed)
     · cases h
-  | _ :: _, .int .., _, _, h, _, _ => by simp [Owned.at?] at h
-  | _ :: _, .float .., _, _, h, _, _ => by simp [Owned.at?] at h
-  | _ :: _, .unit, _, _, h, _, _ => by simp [Owned.at?] at h
-  | _ :: _, .handle _, _, _, h, _, _ => by simp [Owned.at?] at h
+  | _ => simp [Owned.at?] at h
+
+/-- Where an index is listed of one of two contents with one node, so is each path
+of the part either has there. -/
+theorem below_listed {x y a : Owned} {i : Nat} {q : Path} (node : x.node = y.node)
+    (listed : [i] ∈ x.nodePaths ++ y.nodePaths) (h : x.at? [i] = some a) (mem : q ∈ a.nodePaths) :
+    i :: q ∈ x.nodePaths ++ y.nodePaths := by
+  rcases part_listed h mem with inside | ⟨⟨s, rfl⟩, rfl | rfl⟩
+  · exact List.mem_append_left _ inside
+  · exact listed
+  · have first : ∀ t : Sparse, [i] ∈ (Owned.keyed t).nodePaths → [i, 0] ∈ (Owned.keyed t).nodePaths := by
+      intro t here
+      simp only [Owned.nodePaths] at here ⊢
+      rcases List.mem_cons.1 here with e | here
+      · cases e
+      · exact List.mem_cons_of_mem _ (first_listed t 0 i here)
+    rcases List.mem_append.1 listed with here | here
+    · exact List.mem_append_left _ (first s here)
+    · cases y with
+      | keyed t => exact List.mem_append_right _ (first t here)
+      | _ => simp [Owned.node] at node
 
 /-- A part that is not listed is none, but for an index of a map with no cell,
 which holds the map's default. -/
@@ -172,53 +208,63 @@ it. -/
 abbrev At (free : Path → Bool) (x y : Owned) (q : Path) : Prop :=
   (∃ p, p <+: q ∧ free p = true) ∨ (x.at? q).map Owned.node = (y.at? q).map Owned.node
 
+/-- Two contents that hold alike at the paths they list do at every path. -/
+theorem listed_alike : ∀ (q : Path) (g : Path → Bool) (x y : Owned),
+    (∀ r ∈ x.nodePaths ++ y.nodePaths, At g x y r) → At g x y q
+  | [], _, x, _, h => h [] (List.mem_append_left _ (nil_listed x))
+  | i :: q, g, x, y, h => by
+    by_cases whole : g [] = true
+    · exact .inl ⟨[], List.nil_prefix, whole⟩
+    have node : x.node = y.node := by
+      rcases h [] (List.mem_append_left _ (nil_listed x)) with ⟨p, above, f⟩ | same
+      · obtain rfl := List.prefix_nil.1 above
+        exact absurd f whole
+      · simpa [Owned.at?] using same
+    have cut : ∀ w : Owned, w.at? (i :: q) = (w.at? [i]).bind fun v => v.at? q := fun w => rel_at?_append w [i] q
+    by_cases mem : [i] ∈ x.nodePaths ++ y.nodePaths
+    · rcases h [i] mem with ⟨p, above, f⟩ | here
+      · exact .inl ⟨p, above.trans (List.prefix_append [i] q), f⟩
+      cases hx : x.at? [i] with
+      | none =>
+        cases hy : y.at? [i] with
+        | none => exact .inr (by rw [cut, cut, hx, hy])
+        | some b => simp [hx, hy] at here
+      | some a =>
+        cases hy : y.at? [i] with
+        | none => simp [hx, hy] at here
+        | some b =>
+          have other : [i] ∈ y.nodePaths ++ x.nodePaths := List.mem_append.2 (List.mem_append.1 mem).symm
+          have inner := listed_alike q (fun p => g (i :: p)) a b fun r hr => by
+            have listed : i :: r ∈ x.nodePaths ++ y.nodePaths := by
+              rcases List.mem_append.1 hr with hr | hr
+              · exact below_listed node mem hx hr
+              · exact List.mem_append.2 (List.mem_append.1 (below_listed node.symm other hy hr)).symm
+            rcases h (i :: r) listed with ⟨p, above, f⟩ | same
+            · cases p with
+              | nil => exact absurd f whole
+              | cons j p =>
+                obtain ⟨rfl, above⟩ := List.cons_prefix_cons.1 above
+                exact .inl ⟨p, above, f⟩
+            · refine .inr ?_
+              rw [show x.at? (i :: r) = (x.at? [i]).bind fun v => v.at? r from rel_at?_append x [i] r,
+                show y.at? (i :: r) = (y.at? [i]).bind fun v => v.at? r from rel_at?_append y [i] r, hx, hy] at same
+              exact same
+          rcases inner with ⟨p, above, f⟩ | same
+          · exact .inl ⟨i :: p, List.cons_prefix_cons.2 ⟨rfl, above⟩, f⟩
+          · refine .inr ?_
+            rw [cut, cut, hx, hy]
+            exact same
+    · have apart := unlisted_same node (fun inside => mem (List.mem_append_left _ inside))
+        fun inside => mem (List.mem_append_right _ inside)
+      exact .inr (by rw [cut, cut, apart])
+
 theorem ownedAlike_iff {x y : Owned} : ownedAlike free x y = true ↔ ∀ q, At free x y q := by
   constructor
-  · intro h
-    have listed : ∀ q ∈ x.nodePaths ++ y.nodePaths, At free x y q := by
-      intro q mem
-      have here := List.all_eq_true.1 h q mem
-      rcases (Bool.or_eq_true _ _).mp here with f | same
-      · exact .inl (freeAt_iff.1 f)
-      · exact .inr (of_decide_eq_true same)
-    have upTo : ∀ (n : Nat) (q : Path), q.length ≤ n → At free x y q := by
-      intro n
-      induction n with
-      | zero =>
-        intro q le
-        obtain rfl : q = [] := List.length_eq_zero_iff.1 (Nat.le_zero.1 le)
-        exact listed [] (List.mem_append_left _ (nil_listed x))
-      | succ n ih =>
-        intro q le
-        by_cases mem : q ∈ x.nodePaths ++ y.nodePaths
-        · exact listed q mem
-        by_cases ne : q = []
-        · subst ne
-          exact listed [] (List.mem_append_left _ (nil_listed x))
-        obtain ⟨p, i, rfl⟩ := snoc_of_ne ne
-        have shorter : p.length ≤ n := by
-          simp only [List.length_append, List.length_cons, List.length_nil] at le
-          omega
-        rcases ih p shorter with ⟨r, above, f⟩ | same
-        · exact .inl ⟨r, above.trans (List.prefix_append p [i]), f⟩
-        refine .inr ?_
-        rw [rel_at?_append, rel_at?_append]
-        cases hx : x.at? p with
-        | none =>
-          cases hy : y.at? p with
-          | none => rfl
-          | some b => simp [hx, hy] at same
-        | some a =>
-          cases hy : y.at? p with
-          | none => simp [hx, hy] at same
-          | some b =>
-            have node : a.node = b.node := by simpa [hx, hy] using same
-            have ha : [i] ∉ a.nodePaths := fun inside =>
-              mem (List.mem_append_left _ (below_listed p x a [i] hx (List.cons_ne_nil _ _) inside))
-            have hb : [i] ∉ b.nodePaths := fun inside =>
-              mem (List.mem_append_right _ (below_listed p y b [i] hy (List.cons_ne_nil _ _) inside))
-            simp only [Option.bind_some, unlisted_same node ha hb]
-    exact fun q => upTo q.length q (Nat.le_refl _)
+  · intro h q
+    refine listed_alike q free x y fun r mem => ?_
+    rcases (Bool.or_eq_true _ _).mp (List.all_eq_true.1 h r mem) with f | same
+    · exact .inl (freeAt_iff.1 f)
+    · exact .inr (of_decide_eq_true same)
   · intro h
     refine List.all_eq_true.2 fun q _ => ?_
     rcases h q with f | same

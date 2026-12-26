@@ -32,7 +32,10 @@ namespace Regions
 
 def hi : RowRegion := { path := [.field "hi"] }
 
-abbrev fields : StateSetting := rows [] [("b", hi)]
+/-- The probes' setting with this row, where a pair carries no invariant. -/
+abbrev fields : StateSetting :=
+  { rows [] [("b", hi)] with
+    toRelSetting := { (rows [] [("b", hi)]).toRelSetting with carries := fun _ => [] } }
 
 /-- A function of one reference, to `t`, in a setting. -/
 def one (σ : StateSetting) (t : σ.Ty) : EntrySig σ :=
@@ -188,8 +191,8 @@ theorem refused : ¬ Listed "lo" := by
   have seen : Seen fields cells (Shaped cells) (fun _ => none) (fun _ => 0) T.pair [.field "hi"] [.field 0] :=
     goes.1
   obtain ⟨u, at_⟩ := seen_field seen
-  have index := congrArg (Option.map Prod.fst) (at_.symm.trans field_hi)
-  simp at index
+  have index : some 0 = some 1 := congrArg (Option.map Prod.fst) (at_.symm.trans field_hi)
+  exact absurd index (by decide)
 
 /-! ### An entry that goes on after a selection of many elements -/
 
