@@ -31,6 +31,21 @@ strand holds.
 
 namespace Kernel
 
+/-- What the strand owes the release of is, under a binding root, a binding of
+the running frame or of an activation a self-tail transfer replaced. -/
+theorem owedBindingStepAgrees : OwedBindingStepAgrees := by
+  intro hO hN C P Ty _ _ R m m' s st f callers p walk tail hfrom hp hfr ⟨b, y, root⟩
+  obtain ⟨reach, _, hst, hstep, _⟩ := id hfrom
+  obtain ⟨_, _, hs, _⟩ := ConsumeKeeps.stepBy_commit hstep
+  obtain ⟨hend, _⟩ := stepStrand_next_shape hs
+  rcases pendingHeadOrigin C P Ty R m s st _ tail reach hend hst hp with
+    ⟨k, o, rfl⟩ | ⟨g, below, frames, hbr⟩ | ⟨_, none_, _⟩ | hrep
+  · cases k <;> cases root
+  · exact owedRunningStepAgrees hO hN hfrom hp frames hbr
+  · rw [none_] at hfr
+    cases hfr
+  · exact owedReplacedStepAgrees hO replacedReleaseHoldsNoRef hfrom hp hrep
+
 /-- Block E (#1072, #1630): `OwedStepAgrees`, where every frame selects only
 states its strand holds. -/
 theorem owedStepAgrees_of_stateRootsHeld : StateRootsHeld → OwedStepAgrees := by
@@ -47,8 +62,9 @@ theorem owedStepAgrees_of_stateRootsHeld : StateRootsHeld → OwedStepAgrees := 
     | release p walk =>
       rcases origin with hobj | ⟨f, callers, hfr, hbr⟩ | ⟨a, hnil, ha, rfl, _⟩ | hrep
       · exact owedObjectReleaseAgrees exitStackOrigins hS awaitedStatesHeld C P Ty R m m' s st p walk tail hfrom hp hobj
-      · exact owedBindingStepAgrees exitStackOrigins wholeBindingReleaseHoldsNoRef C P Ty R m m' s st f callers
-          p walk tail hfrom hp hfr hbr
+      · obtain ⟨x, root, _⟩ := hbr
+        exact owedBindingStepAgrees exitStackOrigins wholeBindingReleaseHoldsNoRef C P Ty R m m' s st f callers
+          p walk tail hfrom hp hfr ⟨f.act, x, root⟩
       · exact owedDiscardAgrees hS C P Ty R m m' s st a walk tail hfrom hp hnil ha
       · exact owedReplacedStepAgrees exitStackOrigins replacedReleaseHoldsNoRef hfrom hp hrep
     | drop a =>

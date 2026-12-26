@@ -12,7 +12,7 @@ owes after a scope exit or a self-tail transfer keeps the frame invariant.
 of an object's root, of a binding of the running frame, of a binding of an
 activation a transfer replaced, or of the result a context with no frame left
 discards, or the retirement of an activation. This file takes the releases of a
-binding, of the running frame (`owedBindingStepAgrees`) or of a replaced
+binding, of the running frame (`owedRunningStepAgrees`) or of a replaced
 activation (`owedReplacedStepAgrees`), and proves both from the consumed-root
 lemma of `OwnProofs/ConsumeKeeps.lean`. The release of an object's root, of a
 discarded result and the steps that change no store are other statements.
@@ -90,18 +90,23 @@ def ReplacedReleaseHoldsNoRef : Prop :=
     R.Reached m → m.ended = none → m.strand? s = some st → st.pending = Pending.release p walk :: tail →
     ExitFacts.replacedRelease R st.frames s p tail → ConsumeKeeps.NoRef p.root m.store
 
-/-- Block E (#1634): a step that releases a binding of the running frame, which
-the strand owes after a scope exit, keeps the invariant. -/
+/-- Block E (#1634): a step that releases a place under a binding root, which
+the strand owes after a scope exit or a self-tail transfer, keeps the
+invariant. -/
 def OwedBindingStepAgrees : Prop :=
   ExitStackOrigins → WholeBindingReleaseHoldsNoRef →
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (callers : List (Frame P)) (p : Place) (walk : Owned → List ObjId)
     (tail : List Pending),
     R.StepFrom m s st m' → st.pending = Pending.release p walk :: tail → st.frames = f :: callers →
-    ExitFacts.bindingRelease R m.store f p tail → R.AllAgree m'
+    (∃ (a : ActId) (x : String), p.root = .binding a x) → R.AllAgree m'
 
-theorem owedBindingStepAgrees : OwedBindingStepAgrees := by
-  intro hO hN C P Ty _ _ R m m' s st f callers p walk tail hfrom hp hfr hbr
+/-- A step that releases a binding of the running frame keeps the invariant. -/
+theorem owedRunningStepAgrees (hO : ExitStackOrigins) (hN : WholeBindingReleaseHoldsNoRef) {C P Ty : Type}
+    [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    {f : Frame P} {callers : List (Frame P)} {p : Place} {walk : Owned → List ObjId} {tail : List Pending}
+    (hfrom : R.StepFrom m s st m') (hp : st.pending = Pending.release p walk :: tail)
+    (hfr : st.frames = f :: callers) (hbr : ExitFacts.bindingRelease R m.store f p tail) : R.AllAgree m' := by
   have hfrom' := hfrom
   obtain ⟨hreach, _, hst, hstep, _⟩ := hfrom
   obtain ⟨_, _, hs, _⟩ := ConsumeKeeps.stepBy_commit hstep
