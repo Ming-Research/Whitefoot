@@ -258,7 +258,9 @@ theorem literal_taken (given : OperandPremises env start received m prior s f K 
     | succ fuel' =>
       have kids : (Tree.node "atom" [.leaf t]).kids = [.leaf t] := rfl
       exact literal_evaluated h.laws (along.formed h.accepts h.reads h.laws).1 kids type
-        (fun v ty value given => h.reads.literals d decl t mem v ty value (by rw [← litTy]; exact given)) gives
+        (fun v ty value given =>
+          have typed := h.reads.literals d decl t mem v ty value (by rw [← litTy]; exact given)
+          Bool.and_eq_true_iff.2 ⟨StateProof.inTypeRange_of_typed h.laws typed, typed⟩) gives
         (along.formed h.accepts h.reads h.laws).2 stands
 
 theorem move_taken (given : OperandPremises env start received m prior s f K fn rd q written) {fuel : Nat} {o : Tok} {p : Tree}

@@ -598,13 +598,13 @@ private theorem edge_not_report (mk : SourcePt → List Passed → P) (prm : Row
 /-- An assignment's write over its target `q`, with the read of the value it
 displaces. -/
 private def displace (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
-    (jump : List (Place × (Owned → List ObjId)) → Row P) (v : Held) (q : Place) : Row P :=
+    (jump : List (Place × (Owned → List ObjId)) → Row P) (v : Held) (q : KeyedPlace) : Row P :=
   match prm.displaced src pt act with
   | none => .outside "whether an assignment's target holds a value waits for part L4"
-  | some .vacant => .write q v (jump [])
+  | some .vacant => .write q.place v (jump [])
   | some (.held walk) =>
-    .read q fun o => .write (Place.binding act displacedName) o
-      (.write q v (jump [(Place.binding act displacedName, walk)]))
+    .read q.place fun o => .write (Place.binding act displacedName) o
+      (.write q.place v (jump [(Place.binding act displacedName, walk)]))
 
 /-- The continuation of the right side of an assignment. -/
 private def assign (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) (pi : PosInfo)
@@ -665,7 +665,7 @@ private theorem set_row (mk : SourcePt → List Passed → P) (prm : RowParams) 
 
 private theorem displace_not_report (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
     (R : StrandReach) (sp : String) (jump : List (Place × (Owned → List ObjId)) → Row P)
-    (next : ∀ rel s acc, ¬ Reports sp (execRow R (jump rel) s acc)) (v : Held) (q : Place) (s : Store)
+    (next : ∀ rel s acc, ¬ Reports sp (execRow R (jump rel) s acc)) (v : Held) (q : KeyedPlace) (s : Store)
     (acc : List RowEvent) : ¬ Reports sp (execRow R (displace prm src pt act jump v q) s acc) := by
   have write : ∀ (p : Place) (h : Held) (row : Row P), (∀ s acc, ¬ Reports sp (execRow R row s acc)) →
       ∀ s acc, ¬ Reports sp (execRow R (.write p h row) s acc) := by
@@ -693,7 +693,7 @@ private theorem assign_not_report (prm : RowParams) (src : Source) (pt : SourceP
   unfold assign
   split
   · rename_i p _
-    rcases (paths (P := P) (Q := Place) prm src act pi.scope R false pi.fuel).2.1 p
+    rcases (paths (P := P) (Q := KeyedPlace) prm src act pi.scope R false pi.fuel).2.1 p
         (displace prm src pt act jump v) (fun q => .finish (.goto q)) (by simp) s acc with
       stop | ⟨q, u, es, _, eq, _⟩
     · exact other_not_report stop sp

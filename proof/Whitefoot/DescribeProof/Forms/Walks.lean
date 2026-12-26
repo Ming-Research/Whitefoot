@@ -190,11 +190,10 @@ theorem heldMark_names (a b : Held) (h : heldMark (P := P) a = heldMark b) : a =
   exact h
 
 theorem placeMark_names (a b : KeyedPlace) (h : placeMark (P := P) a = placeMark b) : a = b := by
-  simp only [placeMark, KeyedPlace.borrowed, Control.endExecution.injEq, true_and, Held.ref.injEq] at h
-  cases a
-  cases b
-  cases h.1
-  cases h.2
+  obtain ⟨p, ks⟩ := a
+  obtain ⟨q, js⟩ := b
+  have same : Held.ref p ks = Held.ref q js := heldMark_names _ _ h
+  cases same
   rfl
 
 /-! ## The walks of a source's rows -/
