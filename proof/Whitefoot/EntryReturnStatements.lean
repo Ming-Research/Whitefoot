@@ -69,8 +69,9 @@ found as it was before the call (`lookupsKept`); that the call brings into view
 no part on which the version and the store differed (`shownAlike`); and where the
 state finds each reference the return's clauses read through
 (`ReturnSelectionSource`). `atEnd` is the machine in which the call ended
-(`CallEnds`): the return has its history, and the clauses read its store
-through the parameters. -/
+(`CallEnds`): the return has its history, the clauses read its store through the
+parameters, and each place the call writes holds after it what that machine
+holds there. -/
 structure StoreKept (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
     (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
     (events : List RowEvent) (c : Control SourcePt) (st : State (R.setting src))
@@ -86,6 +87,8 @@ structure StoreKept (R : Reader) (src : SourceProgram) (prior : List (Machine So
   ended : CallEnds R src prior s made earlier g store events params atEnd c
   history : a2.history = R.history src atEnd.trace
   reads : ∀ e ∈ params, ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p
+  written : ∀ v, args v → CoversUnder (R.setting src) st a1 v →
+    ∀ w ∈ callPlaces (R.setting src) st info v a1.store, a2.store.get? w.2 = atEnd.store.get? w.2
 
 /-- What a call guarantees the caller, and how the caller goes on from the
 arrival `a2` after it: the result is one of the callee's result type, the
@@ -143,7 +146,7 @@ structure BodyKept (R : Reader) (src : SourceProgram) (prior : List (Machine Sou
 /-! ## What each part takes -/
 
 /-- A part takes what `EntriesAndReturns` takes, and that each reference read
-through selects one target (`ReferencesSelect`, #2009). -/
+through selects one target (`ReferencesSelect`, #2096). -/
 def OfEntries (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop) : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → ReferencesSelect →
