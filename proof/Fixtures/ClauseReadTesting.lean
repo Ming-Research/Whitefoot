@@ -47,7 +47,7 @@ def nodeAt (prog : OwnProgram T) (at_ : Option (Nat × Nat)) : Option (Node T) :
 /-- `Declares`, decided. -/
 def declared (prog : OwnProgram T) (at_ : Option (Nat × Nat)) (x : String) (through : Bool)
     (mode : Option BindMode) : Bool :=
-  mode.isNone || (mode != some .ref || through) &&
+  mode.isNone || (mode == some .ref) == through &&
     (at_.bind fun (i, _) => (prog[i]?).bind fun b => (b.decl? x).map (·.2)) == mode
 
 /-- `ReadBefore`, decided. -/

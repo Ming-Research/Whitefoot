@@ -46,11 +46,12 @@ def State.modeOf {σ : StateSetting} (st : State σ) (x : String) : Option BindM
   ((st.rootVer x).bind st.tyOf).map fun ty => if (σ.referent ty).isSome then .ref else .own
 
 /-- The body declares the binding `p` begins at with the mode `mode`, where
-one is given, and `p` reads a reference through what it refers to: no relation
-compares references themselves [REL-5]. -/
+one is given, and `p` reads through the binding exactly where that is a
+reference: a relation selects a referent of a reference alone, and reads no
+reference itself [REL-5]. -/
 def Declares {Ty : Type} (b : Body Ty) (p : RPlace Ty) (mode : Option BindMode) : Prop :=
   ∀ m, mode = some m → ∀ x, p.root = .binding x → (b.decl? x).map (·.2) = some m ∧
-    (m = .ref → p.steps = [.deref])
+    p.steps = if m = .ref then [.deref] else []
 
 theorem declares_none {Ty : Type} (b : Body Ty) (p : RPlace Ty) : Declares b p none := fun _ h => by cases h
 
