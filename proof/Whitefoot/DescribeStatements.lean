@@ -1198,12 +1198,10 @@ binding of the activation and no store its entry, so every root keeps its
 place, and they pass no join, so the arrival keeps what the joins took.
 
 `store`, `events` and `c` are what the row ended with. The store after the
-acts, `a1`'s, is that one but at two kinds of place: where an in-place update
-took its target's value, which the acts read and the return puts back
-(`Access.updateTarget`) [OP-12], and where the row wrote a result after the
-acts, which only a call made in place does. A destination of another call
-holds what it held, so what the callee's requirements read of it, as in
-`set x = f(&x)`, is what the body finds. Where the row enters a body or starts a call,
+acts, `a1`'s, is that one but where the row wrote a result after them, which
+only a call made in place does, and at the call's destinations: an in-place
+update takes its target's value, which the acts read, and leaves it to the
+return to put one there [OP-12]. Where the row enters a body or starts a call,
 its activation's arguments are the values; where it carries the call out in
 place, the operation it ran had them as operands. It is said of no row that evaluates none
 (`Control.evaluatesArguments`). -/
@@ -1211,11 +1209,11 @@ def ArgumentsGiven (R : Reader) (src : SourceProgram) (st : State (R.setting src
     (before : List (Act (R.setting src))) (info : CallInfo (R.setting src)) (a : ArrivalAt (R.setting src))
     (inputs : SValuation → Prop) (store : Store) (events : List RowEvent) (c : Control SourcePt)
     (a1 : ArrivalAt (R.setting src)) (values : SValuation → Prop) : Prop :=
+  let dests := match c with | .call _ _ ds _ => ds | _ => []
   ActsTaken (R.setting src) st before a a1 inputs values ∧ a1.entry = a.entry ∧ a1.place = a.place ∧
     a1.took = a.took ∧
-    (∀ q : Place, (∀ x ∈ RowEvent.accesses events,
-        (x.updateTarget || c.passed.isNone && x.kind == .write) = true → x.place.overlaps q = false) →
-      a1.store.get? q = store.get? q) ∧
+    (∀ q : Place, (∀ x ∈ RowEvent.accesses events, x.kind = .write → x.place.overlaps q = false) →
+      (∀ d ∈ dests, d.overlaps q = false) → a1.store.get? q = store.get? q) ∧
     ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
         match c with
