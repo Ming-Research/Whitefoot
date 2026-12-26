@@ -14,9 +14,6 @@ fn probe(outer: &Slots<Slots<u64, 4>, 4>, first: u64) -> result: u64 writes(oute
     return 0_u64;
   }
   let part = &outer^[0_u64..2_u64];
-  if part^.len < 2_u64 {
-    return 0_u64;
-  }
   let j = first;
   if part^[0_u64].len <= j {
     return 0_u64;

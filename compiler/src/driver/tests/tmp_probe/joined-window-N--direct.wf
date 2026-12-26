@@ -23,6 +23,9 @@ fn probe(outer: &Slots<Slots<u64, 4>, 4>, other: Bool) -> result: u64 writes(out
   if other {
     set window = &outer^[1_u64];
   }
+  if window^.len == 0_u64 {
+    return 0_u64;
+  }
   trim(window: window);
   return kept^;
 }

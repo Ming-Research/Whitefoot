@@ -30,13 +30,12 @@ fn beside_segment(s: &Segments<u64>) -> result: unit writes(s) {
     return unit;
   }
   let one = &s^[0_u64];
-  if one^.len == 0_u64 {
-    return unit;
-  }
   let all = &s^.all;
   let count = all^.len;
   for (i in 0_u64..count) {
-    set all^[i] = one^[0_u64];
+    if 0_u64 < one^.len {
+      set all^[i] = one^[0_u64];
+    }
   }
   return unit;
 }
@@ -44,12 +43,11 @@ fn beside_segment(s: &Segments<u64>) -> result: unit writes(s) {
 fn two_formations(s: &Segments<u64>) -> result: unit writes(s) {
   let first = &s^.all;
   let second = &s^.all;
-  if second^.len == 0_u64 {
-    return unit;
-  }
   let count = first^.len;
   for (i in 0_u64..count) {
-    set first^[i] = second^[0_u64];
+    if 0_u64 < second^.len {
+      set first^[i] = second^[0_u64];
+    }
   }
   return unit;
 }
@@ -80,7 +78,7 @@ fn fixed(s: &Segments<u64>) -> result: unit writes(s) {
 fn overlapping_ranges(s: &Segments<u64>) -> result: unit writes(s) {
   let all = &s^.all;
   let count = all^.len;
-  for (i in 0_u64..count) {
+  for (i in 0_u64..8_u64) {
     let end = i + 2_u64;
     if end <= count {
       let r = &all^[i..end];
@@ -94,7 +92,7 @@ fn overlapping_ranges(s: &Segments<u64>) -> result: unit writes(s) {
 fn overlapping_range_beside_index(s: &Segments<u64>) -> result: unit writes(s) {
   let all = &s^.all;
   let count = all^.len;
-  for (i in 0_u64..count) {
+  for (i in 0_u64..8_u64) {
     let end = i + 2_u64;
     if end <= count {
       let r = &all^[i..end];

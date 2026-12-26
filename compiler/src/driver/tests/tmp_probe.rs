@@ -24,7 +24,7 @@ fn verdicts(part: &str) {
                 |failure| {
                     let text = failure.to_string();
                     let lines: Vec<_> = text.lines().filter(|line| !line.starts_with("  mechanical_fix")).collect();
-                    lines.join(" | ").chars().take(260).collect::<String>()
+                    lines.join(" ").chars().take(90).collect::<String>()
                 },
                 |()| "accept".to_owned(),
             )
