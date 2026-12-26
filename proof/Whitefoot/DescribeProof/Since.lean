@@ -44,15 +44,15 @@ theorem release_events {walk : Owned → List ObjId} {m1 : Machine P} {p : Place
     | some store =>
       have first : (({ m with store := store } : Machine P).emit s
             [.access { kind := .consume, place := p }]).trace =
-          m.trace ++ [({ strand := s, kind := .access { kind := .consume, place := p },
-            origin := ({ m with store := store } : Machine P).originOf s } : Event)].toArray := by
+          m.trace ++ [(⟨s, .access { kind := .consume, place := p },
+            ({ m with store := store } : Machine P).originOf s, false⟩ : Event)].toArray := by
         unfold Machine.emit
         simp [recording]
       suffices follows : ConsumeKeeps.Extends ConsumeKeeps.InertKind (({ m with store := store } : Machine P).emit s
           [.access { kind := .consume, place := p }]) m1 by
         obtain ⟨rest, trace, kinds⟩ := follows.trace ((Machine.emit_record _ s _).trans recording)
-        refine ⟨{ strand := s, kind := .access { kind := .consume, place := p },
-          origin := ({ m with store := store } : Machine P).originOf s }, rest, ?_, rfl,
+        refine ⟨⟨s, .access { kind := .consume, place := p },
+          ({ m with store := store } : Machine P).originOf s, false⟩, rest, ?_, rfl,
           fun x hx => unbinding_of_inert (kinds x hx)⟩
         rw [trace, first, Array.append_assoc]
         simp
@@ -160,7 +160,7 @@ theorem runs_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
   have here : ∃ st', x.strand? s = some st' ∧ st'.mode = .run ∧ st'.frames = g :: callers ∧
       ∃ new : List Event, x.trace = x.trace ++ new.toArray ∧ (∀ e ∈ new, Elsewhere act e) ∧
         ∀ p walk, Pending.release p walk ∈ st.pending → OwedOrMade st'.pending new p walk :=
-    ⟨st, found0, mode0, frames0, [], by simp, fun _ h => by cases h, fun _ _ h => .inl h⟩
+    ⟨st, found0, mode0, frames0, [], by simp, fun _ h => (by cases h), fun _ _ h => .inl h⟩
   intro before
   induction before with
   | nil =>
@@ -304,8 +304,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env}
 theorem afterRow_more {P : Type} {n : Machine P} (recording : n.record = true) (s : StrandId) (store : Store)
     (events more : List RowEvent) :
     (n.afterRow s store (events ++ more)).trace = (n.afterRow s store events).trace ++
-      (more.map fun x => ({ strand := s, kind := x.toEvKind,
-        origin := ({ n with store := store } : Machine P).originOf s } : Event)).toArray := by
+      (more.map fun x => (⟨s, x.toEvKind,
+        ({ n with store := store } : Machine P).originOf s, false⟩ : Event)).toArray := by
   unfold Machine.afterRow
   rw [ExitSeparate.noteClaims_trace, ExitSeparate.noteClaims_trace]
   unfold Machine.emit
@@ -382,14 +382,14 @@ theorem exit_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : Strand
     have at_ : X.frames = { g with point := next } :: callers := by rw [hX]
     cases gone with
     | nil =>
-      refine ⟨X, callers, ?_, run, at_, owes, [], ?_, fun _ h => by cases h, fun h => absurd rfl h⟩
+      refine ⟨X, callers, ?_, run, at_, owes, [], ?_, fun _ h => (by cases h), fun h => absurd rfl h⟩
       · rw [ExitOthers.commit_strand?, hX]
         exact FrameStep.strand?_setStrand_self _ (y := strand) sid (strands _ kept)
       · show (n.afterRow s store events).trace = _
         simp
     | cons x xs =>
-      refine ⟨X, callers, ?_, run, at_, owes, [{ strand := s, kind := .scopeEnd ((x :: xs).map (Root.binding g.act)),
-        origin := (n.afterRow s store events).originOf s }], ?_, fun e he => ?_,
+      refine ⟨X, callers, ?_, run, at_, owes, [⟨s, .scopeEnd ((x :: xs).map (Root.binding g.act)),
+        (n.afterRow s store events).originOf s, false⟩], ?_, fun e he => ?_,
         fun _ => ⟨_, List.mem_singleton.mpr rfl, rfl⟩⟩
       · rw [ExitOthers.commit_strand?, hX]
         exact FrameStep.strand?_setStrand_self _ (y := strand) sid
@@ -459,7 +459,7 @@ theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremise
         have ended := terminate_ended step
         rw [live1] at ended
         cases ended
-    obtain ⟨st1, callers, found1, mode1, frames1, owes, scopes, trace1, quiet1, scoped⟩ :=
+    obtain ⟨st1, callers, found1, mode1, frames1, owes, scopes, trace1, quiet1, scopeEnds⟩ :=
       exit_step record row.ready row.running row.row mine
     obtain ⟨st2, found2, _, _, new, trace2, quiet2, owed⟩ :=
       runs_since (R := w.realized src env) (act := f.act) good found1 mode1 frames1 row.own prior m ex sub ready.1
@@ -511,7 +511,7 @@ theorem moment_from {w : Witness R} {permits : HostPermits} (h : DescribePremise
         by_cases some_ : names = []
         · subst some_
           exact spares_none rfl
-        · obtain ⟨e', he', kind⟩ := scoped some_
+        · obtain ⟨e', he', kind⟩ := scopeEnds some_
           refine spares_scopes kind rfl (fun y hy => ?_)
             (spared e' (List.mem_append_left _ he') (quiet1 e' he')).1
           rw [row.own]
