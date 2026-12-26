@@ -1363,7 +1363,7 @@ theorem covered_noProper {t g : RPlace Ty} {f : RowEntry} {name : String} {b : B
     (hy : Selected c.tc val now act G (.path t) y) (rootT : t.root = g.root) (pre : t.steps <+: g.steps)
     (coverG : entryCovers c.tc c.proves name b g f = true) {r : RPlace Ty}
     (entryU : concretize c.tc val entry act r = some u) (hv : concretize c.tc val entry act f.path.place = some v)
-    (beside : ApartAt u v) (clear : clearOfLength c.tc val entry act r f.path.place = true)
+    (beside : u.Apart v) (clear : clearOfLength c.tc val entry act r f.path.place = true)
     (underU : Encloses (some u) x.places x.base?) : NoProper x y := by
   have hv := (rowPath_now (tc := c.tc) (val := val) f.path roots).trans hv
   have aboveG := covered_steps (covered_prefix coverG).1
