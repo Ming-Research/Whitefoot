@@ -200,6 +200,68 @@ theorem starts_index {path : SPath} (h : State.startsAtOffset path = true) : ∃
   | nil => cases h
   | cons st more => cases st <;> first | exact ⟨_, _, rfl⟩ | cases h
 
+/-- The first of the steps up to a run and on, and those below the referent it
+selects where it does. -/
+theorem cut_steps {held : Bool} {path : SPath} (notRef : isReferentStep s = false) (reach : Below above held path) :
+    ((above ++ s :: rest).take 1).any isReferentStep = held ∧
+      (if held = true then (above ++ s :: rest).drop 1 else above ++ s :: rest) =
+        (if held = true then above.drop 1 else above) ++ s :: rest := by
+  constructor
+  · cases above with
+    | nil =>
+      have h : false = held := reach.1
+      show (isReferentStep s || false) = held
+      rw [notRef, ← h]
+      rfl
+    | cons a l => exact reach.1
+  · cases held with
+    | false => rfl
+    | true =>
+      cases above with
+      | nil => cases reach.1
+      | cons a l => rfl
+
+/-- The type the source gives a place that goes on from a run: what its path
+reaches from what the run's borrow refers to. -/
+theorem selected_after (fit : Fit s) (hk : p.kids = .node "pbase" [.leaf x] :: (above ++ s :: rest))
+    (hb : (scopeAt f q).lookup x.text = some b) (no : ∀ a ∈ above, hasNode a.kids "range_tail" = false)
+    (range : hasNode s.kids "range_tail" = true) {held : Bool} {path path' : SPath} (reach : Below above held path)
+    {run : RunBorrow} (forms : runBorrow? (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))) = some run)
+    (as : StepsAs rest path') : selectedTy sp rootTy pageTy f q p = some (reachedTy pageTy
+      (sp.exprTy f q (borrowOf (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))))) true (anyOffset path')) := by
+  have within := run_within hk no range
+  obtain ⟨many, notRef⟩ := range_many fit range
+  have base : run.base = .node p.prod (.node "pbase" [.leaf x] :: above) := by
+    rw [run_base forms]
+    show Tree.node p.prod ((Tree.node "pbase" [.leaf x] :: above) ++ [s]).dropLast = _
+    rw [List.dropLast_concat]
+  have parts : placeParts f q (.node p.prod (.node "pbase" [.leaf x] :: above)) = some (b, held, anyOffset path) :=
+    parts_below rfl hb reach
+  obtain ⟨first, steps⟩ := cut_steps (rest := rest) notRef reach
+  obtain ⟨wild, one, _⟩ := as.wildPath
+  have dropped : p.kids.drop (Tree.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))).kids.length = rest := by
+    rw [hk]
+    show (above ++ s :: rest).drop (above ++ [s]).length = _
+    rw [List.append_cons above s rest]
+    exact drop_own _ _
+  unfold selectedTy
+  rw [parts_many hk (by
+    rw [first, steps, List.any_append, List.any_cons, many]
+    simp)]
+  show afterRunTy sp pageTy f q p = _
+  unfold afterRunTy
+  rw [within]
+  show (runBorrow? (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s])))).bind _ = _
+  rw [forms, Option.bind_some]
+  show (placeParts f q run.base).bind _ = _
+  rw [base, parts, Option.bind_some]
+  show (if (p.kids.drop (Tree.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))).kids.length).any
+      selectsMany = true then none
+    else (wildPath (p.kids.drop (Tree.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))).kids.length)).bind
+      fun path => some (reachedTy pageTy
+        (sp.exprTy f q (borrowOf (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))))) true path)) = _
+  rw [dropped, one, wild] <;> rfl
+
 /-- The source gives a place that goes on from a run the type its path reaches
 from what the run's borrow refers to. -/
 theorem selected_run (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
@@ -219,7 +281,7 @@ theorem selected_run (reads : StateReading src prm sp bound) (laws : StateLaws �
   have fs : Fit s := (fp.kid (k := s) (by
     rw [hk]
     exact List.mem_cons_of_mem _ (List.mem_append_right _ List.mem_cons_self))).self
-  obtain ⟨many, notRef⟩ := range_many fs range
+  obtain ⟨_, notRef⟩ := range_many fs range
   obtain ⟨t1, t2⟩ := run_typed fit le he hk within
   have borrowed := all _ t1
   have based := all _ (t2 run forms)
@@ -234,22 +296,7 @@ theorem selected_run (reads : StateReading src prm sp bound) (laws : StateLaws �
   have parts : placeParts f q (.node p.prod (.node "pbase" [.leaf x] :: above)) = some (b, held, anyOffset path) :=
     parts_below rfl hb reach
   -- The place's steps, below the referent its first one selects.
-  have first : ((above ++ s :: rest).take 1).any isReferentStep = held := by
-    cases above with
-    | nil =>
-      have h : false = held := reach.1
-      show (isReferentStep s || false) = held
-      rw [notRef, ← h]
-      rfl
-    | cons a l => exact reach.1
-  have steps : (if held = true then (above ++ s :: rest).drop 1 else above ++ s :: rest) =
-      (if held = true then above.drop 1 else above) ++ s :: rest := by
-    cases held with
-    | false => rfl
-    | true =>
-      cases above with
-      | nil => cases reach.1
-      | cons a l => rfl
+  obtain ⟨first, steps⟩ := cut_steps (rest := rest) notRef reach
   have placed := base_steps (f := f) (q := q) hk hb
   rw [first, steps] at placed
   obtain ⟨t0, ht0, sel⟩ := map.selects _ typed p rfl _ _ _ placed
@@ -287,30 +334,7 @@ theorem selected_run (reads : StateReading src prm sp bound) (laws : StateLaws �
     have goes : reachedPath pageTy t (anyOffset (.index i :: path2)) = some u := by
       rw [reached_index, hel, Option.bind_some]
       exact reached_of_path pageTy (after el (h4.symm.trans hel)) as2 below
-    obtain ⟨wild, one, _⟩ := StepsAs.wildPath (ss := next :: rest2) (path := .index i :: path2) ⟨sub, as2⟩
-    have dropped : p.kids.drop (Tree.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))).kids.length =
-        next :: rest2 := by
-      rw [hk]
-      show (above ++ s :: next :: rest2).drop (above ++ [s]).length = _
-      rw [List.append_cons above s (next :: rest2)]
-      exact drop_own _ _
-    unfold selectedTy
-    rw [parts_many hk (by
-      rw [first, steps, List.any_append, List.any_cons, many]
-      simp)]
-    show afterRunTy sp pageTy f q p = _
-    unfold afterRunTy
-    rw [within]
-    show (runBorrow? (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s])))).bind _ = _
-    rw [forms, Option.bind_some]
-    show (placeParts f q run.base).bind _ = _
-    rw [base, parts, Option.bind_some]
-    show (if (p.kids.drop (Tree.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))).kids.length).any
-        selectsMany = true then none
-      else (wildPath (p.kids.drop (Tree.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))).kids.length)).bind
-        fun path => some (reachedTy pageTy
-          (sp.exprTy f q (borrowOf (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))))) true path)) = _
-    rw [dropped, one, wild]
+    rw [selected_after fs hk hb no range reach forms (path' := .index i :: path2) ⟨sub, as2⟩]
     show some ((startTy (sp.exprTy f q _) true).bind fun t => reachedPath pageTy t _) = _
     rw [borrow]
     show some ((σ.referent ty).bind fun t => reachedPath pageTy t _) = _

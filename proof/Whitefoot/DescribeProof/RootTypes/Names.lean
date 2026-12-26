@@ -210,7 +210,7 @@ theorem words {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceS
     · cases hp
   · cases hx
 
-theorem Words.at (W : Words f) {s : Tree} (h : stmtAt f.body pos = some s) : Each Fit s.stmt :=
+theorem Words.stmt (W : Words f) {s : Tree} (h : stmtAt f.body pos = some s) : Each Fit s.stmt :=
   down_stmt (each_down Fit) (down_stmtAt (each_down Fit) W.body h)
 
 theorem target_word {s : Tree} (fit : Each Fit s.stmt) : ∀ p ∈ atomicTargets s, p.1.toList.head? ≠ some '#' := by
@@ -261,7 +261,12 @@ theorem guarded {p : Prop} [Decidable p] {α : Type} {k : Unit → Option α} {v
     (h : ((guard p : Option Unit) >>= k) = some v) : p ∧ k () = some v := by
   by_cases hp : p
   · exact ⟨hp, by simpa [guard, hp] using h⟩
-  · simp [guard, hp] at h
+  · have e : (guard p : Option Unit) = none := by
+      unfold guard
+      rw [if_neg hp] <;> rfl
+    rw [e] at h
+    have h : (none : Option α) = some v := h
+    cases h
 
 theorem or_some {α : Type} {a b : Option α} {v : α} (h : (a <|> b) = some v) : a = some v ∨ b = some v := by
   cases a with
@@ -311,7 +316,7 @@ theorem source_of {positions : List SPos} {r : String} {p : Tree} {payload : SPa
     have h := Option.some.inj h
     cases h
     exact ⟨mem, s, hs, .inr ⟨e, k, a, v, field, b, h1, h2, hm, h3, List.mem_of_find?_eq_some h4,
-      eq_of_beq (List.find?_some h4), rfl⟩⟩
+      eq_of_beq (by have is := List.find?_some h4; exact is), rfl⟩⟩
 
 theorem arms_fit {s : Tree} (fit : Each Fit s.stmt) : ∀ a ∈ armsOf s, Each Fit a := by
   intro a ha
@@ -335,7 +340,7 @@ theorem held_source (W : Words f) {r : String} (hr : r.toList.head? = some '#') 
   | some v =>
     obtain ⟨at_, p, payload⟩ := v
     obtain ⟨_, s, hs, h⟩ := source_of h
-    have fit := W.at hs
+    have fit := W.stmt hs
     rcases h with ⟨⟨_, w, x, rest, _, _, _, hk, same, _⟩, _⟩ | ⟨_, k, a, _, _, b, _, _, ha, _, hb, same, _⟩
     · rw [← same] at hr
       have mem : Tree.leaf x ∈ s.stmt.kids := by
@@ -348,7 +353,7 @@ theorem held_source (W : Words f) {r : String} (hr : r.toList.head? = some '#') 
         rw [List.getElem_zipIdx] at e
         cases e
         exact List.getElem_mem _
-      exact absurd (binder_head hr) (binder_word (arms_fit (down_stmt (each_down Fit) fit) a mem) _ hb)
+      exact absurd (binder_head hr) (binder_word (arms_fit (down_stmt (each_down Fit) fit) a mem) (_, b) hb)
 
 theorem held_static (W : Words f) {r : String} (hr : r.toList.head? = some '#') : (staticRefs f q).lookup r = none := by
   cases h : (staticRefs f q).lookup r with
@@ -366,7 +371,7 @@ theorem held_static (W : Words f) {r : String} (hr : r.toList.head? = some '#') 
         split at mem
         · obtain ⟨⟨x, t⟩, hx, e⟩ := List.mem_map.1 mem
           cases e
-          exact absurd (binder_head hr) (target_word (down_stmt (each_down Fit) (W.at hs)) _ hx)
+          exact absurd (binder_head hr) (target_word (down_stmt (each_down Fit) (W.stmt hs)) (x, t) hx)
         · cases mem
       · cases mem
 
@@ -563,12 +568,12 @@ theorem row_typed (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
   · next s0 hs =>
     dsimp only at mem
     have plain : HeldRead prm sp src f pt.pos ⟨[], [], s0⟩ :=
-      ⟨.nil, fun _ h => by cases h, fun _ _ h => by cases h⟩
+      ⟨.nil, fun _ h => (by simp at h), fun _ _ h => (by simp at h)⟩
     have own : ∀ e, (PartMove.mk [] [] s0).written e = e := written_none rfl
     rcases List.mem_cons.1 mem with mem | mem
     · cases mem
       refine walk_typed (m := ⟨[], [], s0⟩) reads laws hf map
-        ⟨fun _ => rfl, fun e => by rw [own], rfl, rfl, plain.atoms, plain.same⟩ (by rw [own]; exact typed) h wf formed
+        ⟨fun _ => rfl, fun e => (congrArg (sp.exprTy f _) (own e)).symm, rfl, rfl, plain.atoms, plain.same⟩ (by rw [own]; exact typed) h wf formed
         (rooted_names W here roots plain (.inr rfl) (fun _ => rfl) rfl)
     · rcases List.mem_append.1 mem with mem | mem
       · obtain ⟨m, hm, e⟩ := List.mem_map.1 mem
@@ -584,7 +589,7 @@ theorem row_typed (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
           rw [ha] at ht
           rw [ha, List.mem_singleton.1 ht]
         refine walk_typed (m := ⟨[], [], s0⟩) reads laws hf map
-          ⟨fun z => ?_, fun e => by rw [own], rfl, rfl, plain.atoms, fun _ _ h => by cases h⟩
+          ⟨fun z => ?_, fun e => (congrArg (sp.exprTy f _) (own e)).symm, rfl, rfl, plain.atoms, fun _ _ h => (by simp at h)⟩
           (by rw [own]; exact typed) h wf formed (rooted_guard here roots hs is one rfl rfl rfl)
         rw [guard_scope hs is one] <;> rfl
 

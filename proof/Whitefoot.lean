@@ -1330,6 +1330,8 @@ import Whitefoot.DescribeProof.RootTypes.Written
 import Whitefoot.DescribeProof.RootTypes.Evaluated
 import Whitefoot.DescribeProof.RootTypes.Typed
 import Whitefoot.DescribeProof.RootTypes.Names
+import Whitefoot.DescribeProof.RootTypes.Operands
+import Whitefoot.DescribeProof.RootTypes.Referents
 import Whitefoot.TypeProof.PreludeSignatures
 
 /-!

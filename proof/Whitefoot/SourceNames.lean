@@ -593,7 +593,8 @@ theorem update (hs : Fns src) {s : Tree} (h : s.Clean) {u : UpdateCall} (eq : up
 
 /-! ## Moves of a part -/
 
-private theorem folded {A B : Type} {I : B → Prop} {f : B → A → B} :
+/-- What each step of a fold keeps, the fold keeps. -/
+theorem folded {A B : Type} {I : B → Prop} {f : B → A → B} :
     ∀ (l : List A) (b : B), I b → (∀ b, ∀ a ∈ l, I b → I (f b a)) → I (l.foldl f b)
   | [], _, h, _ => h
   | a :: l, b, h, step =>
