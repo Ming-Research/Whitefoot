@@ -4,7 +4,8 @@ import Whitefoot.SourceSites
 
 Each program is read from its lines, and the sites the judgments of [PAR-1] and
 [PAR-2] derive for it (`sitesOf`) are compared with the ones listed. Most come
-in pairs that differ in one line, on which the permission rests. A line marked
+in pairs that differ in one line, on which the permission rests; a binding that
+several members write is accumulated by one row or one mark [PAR-4]. A line marked
 #2138 is a limit of the model, not the draft's answer: [PAR-1] permits the
 site, and the model does not derive it yet. -/
 
@@ -23,8 +24,17 @@ def mainOf (body : List String) : Source :=
 its form. -/
 abbrev Listed := SPos × Nat × SiteForm
 
+/-- The second case's parameters, with the operation `imin` and the prelude's
+`True` resolved, which that case names nowhere. -/
+def params : RowParams :=
+  { secondCaseParams with callee := fun src path =>
+      match src.expand path with
+      | ["imin"] => .operation "imin"
+      | ["True"] => .construction 1 []
+      | _ => secondCaseParams.callee src path }
+
 def derived (src : Source) : List Listed :=
-  (sitesOf secondCaseParams src).map fun s => (s.first, s.count, s.form)
+  (sitesOf params src).map fun s => (s.first, s.count, s.form)
 
 def array (x : String) (n : Nat) : String := s!"  let {x} = array_filled::<u64, {n}>(value: 0_u64);"
 def times (n : Nat) (body : List String) : List String := [s!"  for (i in 0_u64..{n}_u64) \{"] ++ body ++ ["  }"]
@@ -59,6 +69,42 @@ def through (x : String) : Source :=
 def taking (callee : String) : Source :=
   programOf ["fn one() -> result: u64 pure {", "  return 1_u64;", "}", "fn main() -> result: u64 pure {",
     s!"  let x = {callee}();", "  let y = 0_u64;", "  return y;", "}"]
+
+/-- `main` with other functions before it. -/
+def mainWith (others body : List String) : Source :=
+  programOf (["alias exit_status = std::process::exit_status;"] ++ others ++
+    ["fn main() -> status: std::process::ExitStatus pure {"] ++ body ++ ["  return exit_status(code: 0_u8);", "}"])
+
+/-- A loop of four iterations after `let s = 10;` and the lines `before`. -/
+def summing (before body : List String) : Source := mainOf (before ++ ["  let s = 10_u64;"] ++ times 4 body)
+
+/-- Each iteration adds its number to `s`. -/
+def add : String := "    set s = s +wrap i;"
+
+/-- A function whose own binding has the name of the cell. -/
+def twice : List String :=
+  ["fn twice(k: u64) -> result: u64 pure {", "  let s = k;", "  set s = s +wrap k;", "  return s;", "}"]
+
+/-- A function that only reads its argument's referent. -/
+def look : List String := ["fn look(r: &u64) -> result: u64 reads(r) {", "  let v = r^;", "  return v;", "}"]
+
+/-- `total` adds what its reference parameter leads to, three times. -/
+def totalling : Source :=
+  mainWith (["fn total(r: &u64) -> result: u64 reads(r) {", "  let s = 0_u64;"] ++
+      times 3 ["    let v = r^;", "    set s = s +wrap v;"] ++ ["  return s;", "}"])
+    ["  let a = 7_u64;", "  let t = total(r: &a);"]
+
+/-- Two iterations, each of an inner loop that adds. -/
+def nested : Source :=
+  mainOf ("  let s = 10_u64;" :: times 2 ["    for (j in 0_u64..3_u64) {", "      set s = s +wrap j;", "    }"])
+
+/-- A conditional that writes `s` and runs `inside`, beside another statement:
+no other member touches `s`, and the run is a site whatever is done with it. -/
+def beside (inside other : List String) : Source :=
+  mainOf (["  let c = 0_u64;", "  let s = 1_u64;", "  let y = 0_u64;", "  let z = 5_u64;", "  let r = &s;",
+    "  if c == 0_u64 {"] ++ inside ++ ["  }"] ++ other)
+
+def addOne : String := "    set s = s +wrap 1_u64;"
 
 /-- The run of the first two statements. -/
 def lets : Listed := ([0], 2, .run)
@@ -108,12 +154,50 @@ def expected : List (String × Source × List Listed) := [
   ("a call of a function with no source body (#2138)", taking "host_one", []),
   ("a call of a function with one", taking "one", [lets]),
   ("the same without the reference", mainOf (words ++ ["  let z = 1_u64;", "  set y = 1_u64;"]),
-    [([0], 3, .run)])]
+    [([0], 3, .run)]),
+  ("iterations that add to one binding", summing [] [add], [([1], 1, .loop)]),
+  ("and write their own element", summing [array "a" 4] [add, "    set a[i] = i;"],
+    [lets, ([2], 1, .loop), ([2, 0, 0], 2, .run)]),
+  ("the old value as the right operand", summing [] ["    set s = i +wrap s;"], [([1], 1, .loop)]),
+  ("a row written as a call", summing [] ["    let k = i +wrap 4_u64;", "    set s = imin(s, k);"], [([1], 1, .loop)]),
+  ("one mark", summing [] ["    if i == 2_u64 {", "      set s = 7_u64;", "    }"], [([1], 1, .loop)]),
+  ("a mark that is a construction with no field",
+    mainOf ("  let b = 0_u64 == 1_u64;" :: times 4 ["    if i == 2_u64 {", "      set b = True();", "    }"]),
+    [([1], 1, .loop)]),
+  ("two bindings, by two rows", summing ["  let t = 1_u64;"] [add, "    set t = t *wrap 3_u64;"],
+    [lets, ([2], 1, .loop), ([2, 0, 0], 2, .run)]),
+  ("adjacent statements that add to one binding",
+    mainOf ["  let s = 1_u64;", "  set s = s +wrap 2_u64;", "  set s = 3_u64 +wrap s;"], [([1], 2, .run)]),
+  ("iterations of a loop inside an iteration", nested, [([1], 1, .loop), ([1, 0, 0], 1, .loop)]),
+  ("a callee's own binding of the same name",
+    mainWith twice ("  let s = 10_u64;" :: times 4 ["    let v = twice(k: i);", "    set s = s +wrap v;"]),
+    [([1], 1, .loop)]),
+  ("a read through a reference parameter", totalling, [([1], 1, .loop)]),
+  ("a sum its members also read", summing [array "a" 4] [add, "    set a[i] = s;"], [lets]),
+  ("a sum a member's condition reads", summing [] ["    if s < 100_u64 {", "      set s = s +wrap 1_u64;", "    }"], []),
+  ("a sum of itself", summing [] ["    set s = s +wrap s;"], []),
+  ("a sum of another cell", summing ["  let t = 1_u64;"] ["    set s = s +wrap t;", "    set t = t +wrap 1_u64;"], [lets]),
+  ("a sum a member forms a reference to", summing [] ["    let r = &s;", add], []),
+  ("a sum passed to a call",
+    mainWith look ("  let s = 10_u64;" :: times 4 ["    let v = look(r: &s);", "    set s = s +wrap 1_u64;"]), []),
+  ("two rows on one binding", summing [] [add, "    set s = s *wrap 3_u64;"], []),
+  ("two marks", summing [] ["    if i == 2_u64 {", "      set s = 7_u64;", "    } else {", "      set s = 8_u64;", "    }"], []),
+  ("a mark and a row", summing [] [add, "    set s = 7_u64;"], []),
+  ("a sum whose row is partial", summing [] ["    set s = s + i;"], []),
+  ("a signed saturating sum, which is not associative",
+    mainOf ("  let s = 1_i64;" :: times 4 ["    set s = s +sat 1_i64;"]), []),
+  ("a site beside a binding its member reads", beside [addOne, "    set y = s;"] ["  set z = 2_u64;"],
+    [([0], 4, .run), ([5], 2, .run)]),
+  ("beside one its member writes otherwise", beside [addOne, "    set s = z;"] ["  let k = 2_u64;"],
+    [([0], 4, .run), ([5], 2, .run)]),
+  ("beside one its member reads through an outer reference",
+    beside [addOne, "    set y = r^;"] ["  if z == 5_u64 {", "    let k = 1_u64;", "  }"],
+    [([0], 4, .run), ([5], 2, .run)])]
 
 /-- Of a call of a function with no source body the view has a write with no
 place, which is what keeps it out of a site (#2138). -/
 def writesUnplaced (src : Source) : Bool :=
-  ((src.fn? "main").bind fun f => memberOf secondCaseParams src f [] (.statement [0] [0])).any fun m =>
+  ((src.fn? "main").bind fun f => memberOf params src f [] (.statement [0] [0])).any fun m =>
     m.1.accesses.any fun a => a.use == .write && a.place.isNone
 
 #guard writesUnplaced (taking "host_one")

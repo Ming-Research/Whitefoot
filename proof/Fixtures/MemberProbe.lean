@@ -38,7 +38,7 @@ def movedOut (f : SourceFn) : List String :=
 releases each binding it leaves but the reference variables and those moved
 out: none of a program here holds a handle. -/
 def codeOf (source : Source) : SourceCodeK :=
-  { source, params := { secondCaseParams with
+  { source, params := { DerivedSites.params with
       release := fun pt act gone =>
         let kept := match source.fn? pt.fn with
           | some f => gone.filter (isReference f 8) ++ f.refParams.map entryName ++ movedOut f
@@ -199,6 +199,36 @@ def programs : List Program := [
       ["  let b = 0_u64;", "  let c = 0_u64;", "  put(s: &b, v: r^);", "  put(s: &c, v: r^);"]
       ["fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}"],
     watch := [("a", [0], u64V 7)] },
+  { name := "iterations that add to one binding", source := summing [] [add], watch := [("s", [0], u64V 16)] },
+  { name := "and write their own element", source := summing [array "a" 4] [add, "    set a[i] = i;"],
+    watch := [("s", [1], u64V 16), ("a", [0], cells [0, 1, 2, 3])] },
+  { name := "the old value as the right operand", source := summing [] ["    set s = i +wrap s;"],
+    watch := [("s", [0], u64V 16)] },
+  { name := "a row written as a call",
+    source := summing [] ["    let k = i +wrap 4_u64;", "    set s = imin(s, k);"], watch := [("s", [0], u64V 4)] },
+  { name := "one mark", source := summing [] ["    if i == 2_u64 {", "      set s = 7_u64;", "    }"],
+    watch := [("s", [0], u64V 7)] },
+  { name := "a mark no member makes", source := summing [] ["    if i == 9_u64 {", "      set s = 7_u64;", "    }"],
+    watch := [("s", [0], u64V 10)] },
+  { name := "two bindings, by two rows",
+    source := summing ["  let t = 1_u64;"] [add, "    set t = t *wrap 3_u64;"],
+    watch := [("s", [1], u64V 16), ("t", [0], u64V 81)] },
+  { name := "adjacent statements that add to one binding",
+    source := mainOf ["  let s = 1_u64;", "  set s = s +wrap 2_u64;", "  set s = 3_u64 +wrap s;"],
+    watch := [("s", [0], u64V 6)], every := true },
+  { name := "iterations of a loop inside an iteration", source := nested, watch := [("s", [0], u64V 16)] },
+  { name := "a callee's own binding of the same name",
+    source := mainWith twice ("  let s = 10_u64;" :: times 4 ["    let v = twice(k: i);", "    set s = s +wrap v;"]),
+    watch := [("s", [0], u64V 22)] },
+  { name := "a sum of what a reference parameter leads to", source := totalling, watch := [("t", [1], u64V 21)] },
+  { name := "a site beside a binding its member reads",
+    source := beside [addOne, "    set y = s;"] ["  set z = 2_u64;"],
+    watch := [("s", [1], u64V 2), ("y", [2], u64V 2), ("z", [3], u64V 2)] },
+  { name := "beside one its member writes otherwise",
+    source := beside [addOne, "    set s = z;"] ["  let k = 2_u64;"], watch := [("s", [1], u64V 5)] },
+  { name := "beside one its member reads through an outer reference",
+    source := beside [addOne, "    set y = r^;"] ["  if z == 5_u64 {", "    let k = 1_u64;", "  }"],
+    watch := [("s", [1], u64V 2), ("y", [2], u64V 2)] },
   moved 1]
 
 /-- Whether a program stops before its end, in order and with its site taken,
@@ -218,7 +248,7 @@ def differs (p : Program) (site : SourceSite) : Bool :=
   let ends := fun (env : Env) => picks.map fun pick =>
     (along c env.unordered pick (fun _ => true) ps fuel true (last ps (ps.map fun _ => none) start) start).map (·.2.1)
   let expected := some (p.watch.map fun (_, _, v) => some v)
-  !sitePermitted secondCaseParams p.source site && (ends {}).all (· == expected) && (ends taking).any (· != expected) &&
+  !sitePermitted DerivedSites.params p.source site && (ends {}).all (· == expected) && (ends taking).any (· != expected) &&
     (ends taking).all (·.isSome)
 
 def controls : List (Program × SourceSite) := [
