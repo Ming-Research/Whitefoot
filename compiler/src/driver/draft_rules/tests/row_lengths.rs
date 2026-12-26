@@ -7,7 +7,7 @@
 use super::{judge, rejected};
 use crate::RuleSet;
 
-const TYPES: &str = "struct Held {\n  items: Slots<u64, 4>;\n  other: u64;\n}\n\nstruct Outer {\n  held: Slots<Held, 2>;\n}\n\nstruct Named {\n  next: u64;\n  cap: u64;\n}\n\n";
+const TYPES: &str = "struct Held {\n  items: Slots<u64, 4>;\n  other: u64;\n}\n\nstruct Outer {\n  kept: Slots<Held, 2>;\n}\n\nstruct Named {\n  next: u64;\n  cap: u64;\n}\n\n";
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
 /// A function parameter `f` over `w` of the type `ty` whose row is `row`.
@@ -28,8 +28,8 @@ const REFUSED: [(&str, &str, &str); 19] = [
     ("&Slots<Held, 4>", "reads(w.last.other)", "reads(w.last.other)"),
     ("&Paged<u64>", "writes(w.pages[k])", "writes(w.pages[k])"),
     ("&Paged<u64>", "reads(w.pages[k].len)", "reads(w.pages[k].len)"),
-    ("&Outer", "writes(w.held.last.items.last), writes(w.held.len)", "writes(w.held.last.items.last)"),
-    ("&Outer", "writes(w.held.last.items.last), writes(w.held.last.items.len)", "writes(w.held.last.items.last)"),
+    ("&Outer", "writes(w.kept.last.items.last), writes(w.kept.len)", "writes(w.kept.last.items.last)"),
+    ("&Outer", "writes(w.kept.last.items.last), writes(w.kept.last.items.len)", "writes(w.kept.last.items.last)"),
     ("&Slots<u64, 4>", "writes(w.cap)", "writes(w.cap)"),
     ("&Ring<u64, 4>", "writes(w.head)", "writes(w.head)"),
     ("&Ring<u64, 4>", "writes(w.head), writes(w.len)", "writes(w.head)"),
@@ -52,8 +52,8 @@ const ADMITTED: [(&str, &str); 13] = [
     ("&Ring<u64, 4>", "reads(w.head)"),
     ("&Paged<u64>", "reads(w.len), writes(w.pages[k])"),
     ("&Paged<u64>", "reads(w.pages.len), writes(w.pages[k])"),
-    ("&Outer", "writes(w.held.last.items.last), writes(w.held.last.items.len), writes(w.held.len)"),
-    ("&Outer", "reads(w.held), writes(w.held.last.items.last)"),
+    ("&Outer", "writes(w.kept.last.items.last), writes(w.kept.last.items.len), writes(w.kept.len)"),
+    ("&Outer", "reads(w.kept), writes(w.kept.last.items.last)"),
     ("&Named", "writes(w.cap), writes(w.next)"),
     ("&Array<u64, 4>", "reads(w.len)"),
 ];
@@ -125,7 +125,7 @@ fn a_window_passed_twice_is_refused_at_the_row_without_the_length() {
 fn every_kind_of_declaration_is_judged() {
     let member = format!("interface Stage {{\n  fn f(w: &Slots<u64, 4>) -> result: unit writes(w.filled);\n}}\n{MAIN}");
     let caller = format!("interface Stage {{\n  fn f(w: &Slots<u64, 4>) -> result: unit writes(w.filled), writes(w.len);\n}}\n\nfn call<interface Stage>(s: &Slots<u64, 4>) -> result: unit writes(s.filled) {{\n  Stage::f(w: s);\n  return unit;\n}}\n{MAIN}");
-    let itself = format!("fn again(s: &Slots<u64, 4>, n: u64) -> result: unit writes(s.last) {{\n  if n > 0_u64 {{\n    again(s: s, n: n - 1_u64);\n  }}\n  return unit;\n}}\n{MAIN}");
+    let itself = format!("fn again(s: &Slots<u64, 4>, n: u64) -> result: unit writes(s.last) {{\n  if n > 0_u64 {{\n    let less = n - 1_u64;\n    again(s: s, n: less);\n  }}\n  return unit;\n}}\n{MAIN}");
     let mut wrong = Vec::new();
     for (name, source, entry) in [
         ("a member", member, "writes(w.filled)"),
