@@ -418,6 +418,18 @@ def unknownItem : Tree := .node "item" [.node "other_decl" []]
 #guard (unreadIn file unknownItem).map (·.form) == [.node "other_decl"]
 #guard (unreadIn file (.node "item" [])).map (·.form) == [.node "item"]
 
+/-- A tree whose field binds have lost their binder. -/
+partial def withoutBinders : Tree → Tree
+  | .leaf t => .leaf t
+  | .node p ks => .node p (if p == "fieldbind" then ks.take 2 else ks.map withoutBinders)
+
+/-- The forms left unread of a body whose field binds have no binder. -/
+def unboundIn (body : String) : List ReadRecords.Form :=
+  ((itemsOf (fnOf body []).1).map withoutBinders).flatMap fun i => (unreadIn file i).map (·.form)
+
+#guard unboundIn "let S(a: x) = s;" == [.node "fieldbind"]
+#guard unboundIn "match o { Some(value: y) => { } None() => { } }" == [.node "fieldbind"]
+
 /-! ## The uses of written paths -/
 
 /-- The paths a text's record keeps, each with its domain and role. -/
