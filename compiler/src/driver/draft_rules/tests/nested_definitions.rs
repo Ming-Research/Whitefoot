@@ -121,18 +121,18 @@ fn a_row_over_a_nested_definition_is_typed() {
         ("iand(width, 1_u8)", Some(("TYPE-5", "1_u8"))),
         ("width + 1_u64", None),
         // No infix operator of a relation, whatever its operands [REL-1].
-        ("width +wrap 1_u64", Some(("FN-8", "define bad = width +wrap 1_u64;"))),
-        ("width +sat 1_u8", Some(("FN-8", "define bad = width +sat 1_u8;"))),
+        ("width +wrap 1_u64", Some(("REL-1", "+wrap"))),
+        ("width +sat 1_u8", Some(("REL-1", "+sat"))),
         ("ishl.wrap(width, 1_u32)", None),
         ("ishl.wrap(width, 1_u64)", Some(("TYPE-5", "1_u64"))),
         ("cvt.wrap::<u64, u8>(width)", None),
         ("cvt.wrap::<u32, u8>(width)", Some(("TYPE-5", "width"))),
         ("reinterpret::<u64, i64>(width)", None),
-        ("reinterpret::<u64, i32>(width)", Some(("OP-1", "reinterpret::<u64, i32>(width)"))),
-        ("ineg.wrap(width)", Some(("OP-1", "ineg.wrap(width)"))),
-        ("fneg(width)", Some(("OP-1", "fneg(width)"))),
-        ("iand(width)", Some(("OP-1", "iand(width)"))),
-        ("iand(width, 1_u64, 2_u64)", Some(("OP-1", "2_u64"))),
+        ("reinterpret::<u64, i32>(width)", Some(("OP-7", "reinterpret::<u64, i32>(width)"))),
+        ("ineg.wrap(width)", Some(("OP-7", "ineg.wrap(width)"))),
+        ("fneg(width)", Some(("OP-7", "fneg(width)"))),
+        ("iand(width)", Some(("OP-7", "iand(width)"))),
+        ("iand(width, 1_u64, 2_u64)", Some(("OP-7", "2_u64"))),
     ] {
         for width in [PLAIN, READ] {
             verify(&format!("  define width = {width};\n  define bad = {value};\n{bounds}"), expected);

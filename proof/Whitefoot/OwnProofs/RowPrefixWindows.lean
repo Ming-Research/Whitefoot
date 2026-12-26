@@ -17,7 +17,7 @@ current selections, including the base of an empty range.
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 section
 variable {Ty : Type} [DecidableEq Ty]

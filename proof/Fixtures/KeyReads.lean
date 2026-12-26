@@ -78,7 +78,7 @@ def passed (readsKey : Bool) : Lowered :=
 
 /-- The locations and the key reads of the first `n` accesses of the use's
 node, with `kw` reads of each key's bytes. -/
-private def listed (kw : KeyWidths) (use : Use) (n : Nat) : Option (List (List (Loc T) × Option KeyRead)) := do
+private def listed (kw : ReadWidths) (use : Use) (n : Nat) : Option (List (List (Loc T) × Option KeyRead)) := do
   let L := keyed use 1 3
   let (c, a, node) ← nodeAt? cells L.prog L.pr 0 4
   let first := (nodeAccesses kw c a node.evs).take n

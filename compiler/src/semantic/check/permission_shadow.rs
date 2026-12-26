@@ -16,7 +16,8 @@ use super::super::kernel::permission::recording::{
 use super::super::loop_permission::LoopVerdict;
 use super::super::model::{CheckedExpression, CheckedFunction, CheckedLoopId, CheckedStatement};
 use super::super::permission::own_footprints::own_footprints;
-use super::super::permission::{PermissionMetadata, PermissionSignature, PermissionSite, PermissionVerdict};
+use super::super::overlap::storage::CalleeBoundary;
+use super::super::permission::{PermissionMetadata, PermissionSite, PermissionVerdict};
 use super::super::range_judgment::{RangeIssue, RangeJudgment};
 use super::Checker;
 use crate::NodePath;
@@ -58,7 +59,7 @@ impl Checker<'_, '_> {
     pub(super) fn record_permission_verdicts(
         &self,
         functions: &[CheckedFunction],
-        signatures: &[PermissionSignature],
+        signatures: &[CalleeBoundary],
         permission: &PermissionMetadata,
     ) {
         if !recording::active() {

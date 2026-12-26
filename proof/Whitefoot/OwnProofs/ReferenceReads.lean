@@ -51,7 +51,7 @@ resolution of `p` is of a variable the resolution goes through, or of the
 binding a subscript of `p` is captured from. The binding holds something, as
 where the read is defined: a key's byte may be read at a place that holds
 nothing (`keyHeld`). -/
-theorem reference_named {kw : KeyWidths} {dests : List Place}
+theorem reference_named {kw : ReadWidths} {dests : List Place}
     (at_ : acc.place = Place.binding act r) (untyped : rt (.binding act r) = none) (read : acc.kind = .read)
     (there : s.get? (Place.binding act r) ≠ none)
     (value : ∀ v, s.get? (Place.binding act r) ≠ some (.owned v))

@@ -45,23 +45,32 @@ def SparesStates (k : EvKind) : Prop :=
   (∀ rs, k = .scopeEnd rs → ∀ o, Root.state o ∉ rs)
 
 /-- An event of this kind binds, writes, consumes or ends no root `Z` names,
-and takes no object's state away whole. -/
+takes no object's state away whole, and completes no atomic statement. -/
 def KindApart (Z : Root → Prop) (k : EvKind) : Prop :=
   ((∀ q ts b, k = .refBind q ts b → ¬ Z q) ∧
     (∀ a, k = .access a → a.kind ≠ .read → ¬ Z a.place.root) ∧
-    (∀ rs, k = .scopeEnd rs → ∀ x ∈ rs, ¬ Z x)) ∧ SparesStates k
+    (∀ rs, k = .scopeEnd rs → ∀ x ∈ rs, ¬ Z x)) ∧ SparesStates k ∧ ∀ o, k ≠ .atomicEnd o
+
+/-- An event apart from the roots `Z` names, which takes no object's state away
+whole, and completes a statement only as a strand whose bindings `Z` does not
+name. -/
+def EventApart (Z : Root → Prop) (e : Event) : Prop :=
+  EvApart Z e ∧ SparesStates e.kind ∧ ∀ o, e.kind = .atomicEnd o → ∀ a x, a.1 = e.strand → ¬ Z (.binding a x)
 
 variable {Z : Root → Prop}
 
+private theorem eventApart_of_kind {e : Event} (h : KindApart Z e.kind) : EventApart Z e :=
+  ⟨⟨h.1.1, h.1.2.1, h.1.2.2, fun o ends => (h.2.2 o ends).elim⟩, h.2.1, fun o ends => (h.2.2 o ends).elim⟩
+
 private theorem plain_kind {k : EvKind} (bind : ∀ q ts b, k ≠ .refBind q ts b) (access : ∀ a, k ≠ .access a)
-    (scope : ∀ rs, k ≠ .scopeEnd rs) : KindApart Z k :=
+    (scope : ∀ rs, k ≠ .scopeEnd rs) (completes : ∀ o, k ≠ .atomicEnd o := by simp) : KindApart Z k :=
   ⟨⟨fun q ts b h => (bind q ts b h).elim, fun a h => (access a h).elim, fun rs h => (scope rs h).elim⟩,
-    fun a h => (access a h).elim, fun rs h => (scope rs h).elim⟩
+    ⟨fun a h => (access a h).elim, fun rs h => (scope rs h).elim⟩, completes⟩
 
 private theorem access_kind {a : Access} (h : a.kind ≠ .read → ¬ Z a.place.root) (stays : a.kind ≠ .consume) :
     KindApart Z (.access a) := by
-  refine ⟨⟨fun _ _ _ e => (by cases e), fun b e => ?_, fun _ e => (by cases e)⟩, fun b e => ?_,
-    fun _ e => (by cases e)⟩
+  refine ⟨⟨fun _ _ _ e => (by cases e), fun b e => ?_, fun _ e => (by cases e)⟩, ⟨fun b e => ?_,
+    fun _ e => (by cases e)⟩, fun _ e => (by cases e)⟩
   · cases e
     exact h
   · cases e
@@ -69,8 +78,8 @@ private theorem access_kind {a : Access} (h : a.kind ≠ .read → ¬ Z a.place.
 
 private theorem scope_kind {rs : List Root} (h : ∀ x ∈ rs, ¬ Z x) (states : ∀ x ∈ rs, ∀ o, x ≠ Root.state o) :
     KindApart Z (.scopeEnd rs) := by
-  refine ⟨⟨fun _ _ _ e => (by cases e), fun _ e => (by cases e), fun ss e => ?_⟩, fun _ e => (by cases e),
-    fun ss e => ?_⟩
+  refine ⟨⟨fun _ _ _ e => (by cases e), fun _ e => (by cases e), fun ss e => ?_⟩, ⟨fun _ e => (by cases e),
+    fun ss e => ?_⟩, fun _ e => (by cases e)⟩
   · cases e
     exact h
   · cases e
@@ -81,8 +90,8 @@ private theorem bind_kind {act : ActId} {args : List (String × Held)} (h : ∀ 
   intro k hk
   obtain ⟨⟨x, v⟩, _, eq⟩ := List.mem_filterMap.mp hk
   obtain ⟨ts, _, rfl⟩ := Option.map_eq_some_iff.mp eq
-  refine ⟨⟨fun q us b e => ?_, fun _ e => (by cases e), fun _ e => (by cases e)⟩, fun _ e => (by cases e),
-    fun _ e => (by cases e)⟩
+  refine ⟨⟨fun q us b e => ?_, fun _ e => (by cases e), fun _ e => (by cases e)⟩, ⟨fun _ e => (by cases e),
+    fun _ e => (by cases e)⟩, fun _ e => (by cases e)⟩
   cases e
   exact h x
 
@@ -142,7 +151,7 @@ formed. -/
 structure Quiet (Z : Root → Prop) (m n : Machine P) : Prop where
   record : n.record = true
   acts : ∀ a x, Z (.binding a x) → (a ∈ n.store.acts ↔ a ∈ m.store.acts)
-  events : ∃ new : List Event, n.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart Z e ∧ SparesStates e.kind
+  events : ∃ new : List Event, n.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, EventApart Z e
   ranges : rangesWellFormed m.store = true → rangesWellFormed n.store = true
 
 namespace Quiet
@@ -174,7 +183,7 @@ theorem emit (h : Quiet Z a m) (y : StrandId) (ks : List EvKind) (apart : ∀ k 
     simp
   · rcases List.mem_append.mp he with he | he
     · exact quiet e he
-    · exact apart _ (kinds e he)
+    · exact eventApart_of_kind (apart _ (kinds e he))
   · rw [Machine.emit_store]
     exact h.ranges
 
@@ -183,6 +192,16 @@ theorem stored (h : Quiet Z a m) {t : Store}
     (ranges : rangesWellFormed m.store = true → rangesWellFormed t = true) :
     Quiet Z a ({ m with store := t } : Machine P) :=
   ⟨h.record, fun b x hz => (acts b x hz).trans (h.acts b x hz), h.events, fun old => ranges (h.ranges old)⟩
+
+/-- The mark that the host made the events of a step changes the kind of none. -/
+theorem marked (h : Quiet Z m n) : Quiet Z m (n.markHost m.trace.size) := by
+  obtain ⟨new, after, apart⟩ := h.events
+  refine ⟨h.record, h.acts, ⟨new.map fun e => { e with byHost := true }, ?_, fun e he => ?_⟩, h.ranges⟩
+  · apply Array.ext'
+    rw [Machine.markHost_append (m := m) (n := n) (es := new) (by rw [after]; simp)]
+    simp
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp he
+    exact apart x hx
 
 /-- A lifecycle write of an owned value. Nothing writes a constant. -/
 theorem write (h : Quiet Z a m) {p : Place} {v : Owned} (ok : lifecycleWrite m y holding p (.owned v) = .ok n)
@@ -320,7 +339,32 @@ private theorem handleEnded (h : Quiet Z a m) {o : ObjId} {ps : List Pending}
     | (cases ok; done)
     | (cases ok; exact (h.replaced _ _).emit _ _ (plain_one (plain_kind (by simp) (by simp) (by simp))))
 
+/-- A strand whose bindings `Z` does not name completes its statement on an
+object whose state `Z` does not name either. -/
+private theorem completes (h : Quiet Z a m) {o : ObjId} (own : ∀ b x, b.1 = y → ¬ Z (.binding b x))
+    (state : ¬ Z (.state o)) : Quiet Z a (m.emit y [.atomicEnd o]) := by
+  obtain ⟨old, before, quiet⟩ := h.events
+  have after : (m.emit y [.atomicEnd o]).trace =
+      m.trace ++ [(⟨y, .atomicEnd o, m.originOf y, false⟩ : Event)].toArray := by
+    unfold Machine.emit
+    simp [h.record]
+  refine ⟨(Machine.emit_record m y _).trans h.record, ?_, ⟨old ++ [⟨y, .atomicEnd o, m.originOf y, false⟩], ?_,
+    fun e he => ?_⟩, ?_⟩
+  · rw [Machine.emit_store]
+    exact h.acts
+  · rw [after, before, Array.append_assoc]
+    simp
+  · rcases List.mem_append.mp he with he | he
+    · exact quiet e he
+    · rw [List.mem_singleton.mp he]
+      refine ⟨⟨nofun, nofun, nofun, fun o' eq => ?_⟩, ⟨nofun, nofun⟩, fun _ _ b x same => own b x same⟩
+      cases eq
+      exact state
+  · rw [Machine.emit_store]
+    exact h.ranges
+
 theorem completed (h : Quiet Z a m) {os : List ObjId} {ps : List Pending}
+    (own : ∀ b x, b.1 = y → ¬ Z (.binding b x)) (states : ∀ o ∈ os, ¬ Z (.state o))
     (ok : completeStatement m y os = .ok (n, ps)) : Quiet Z a n := by
   induction os generalizing m ps with
   | nil => simp only [completeStatement] at ok; cases ok; exact h
@@ -333,8 +377,8 @@ theorem completed (h : Quiet Z a m) {os : List ObjId} {ps : List Pending}
       · cases ok
       · rename_i w ws rest
         cases ok
-        exact ih ((h.emit _ [.atomicEnd o] (plain_one (plain_kind (by simp) (by simp) (by simp)))).handleEnded
-          ended) rest
+        exact ih ((h.completes own (states o List.mem_cons_self)).handleEnded ended)
+          (fun x hx => states x (List.mem_cons_of_mem _ hx)) rest
 
 private theorem drops_store (acts : List ActId) (s : Store) (own : ∀ b ∈ acts, ∀ x, ¬ Z (.binding b x)) :
     (∀ b x, Z (.binding b x) → (b ∈ (acts.foldl Store.dropActivation s).acts ↔ b ∈ s.acts)) ∧
@@ -389,6 +433,9 @@ structure Unread (Z : Root → Prop) (m : Machine P) (f : Frame P) (callers : Li
     ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true
   given : ∀ entry args dest n walk, ctl = .start entry args dest n walk →
     ∀ z ∈ args, ∀ r : Root, rangeHeldOk (r, z.2) = true
+  read : ∀ d n, ctl = .input d n → ¬ Z d.root
+  hosts : ∀ name args waits d ws n, ctl = .host name args waits d ws n →
+    ∀ q ∈ d :: ws, (∀ c, q.root ≠ .constant c) → ¬ Z q.root
 
 variable {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {accs : List Access}
   {eff e : List Effect}
@@ -439,7 +486,8 @@ private theorem returned (h : Quiet Z a m) {r : List Owned} (straight : st.redir
          exact h.same rfl rfl rfl)
 
 theorem control (h : Quiet Z a m) {ctl : Control P} (kind : (ctl.realizable || ctl.concurrent) = true)
-    (straight : st.redirect = []) (un : Unread Z m f callers ctl)
+    (straight : st.redirect = []) (un : Unread Z m f callers ctl) (vals : HostCalls.supplied env m f.origin ctl)
+    (mine : ∀ b x, b.1 = st.id → ¬ Z (.binding b x)) (held : ∀ o ∈ st.holding, ¬ Z (.state o))
     (ok : applyControl env m st f callers ctl accs eff = .next n e) : Quiet Z a n := by
   cases ctl
   case goto =>
@@ -511,8 +559,64 @@ theorem control (h : Quiet Z a m) {ctl : Control P} (kind : (ctl.realizable || c
     split at ok
     · rename_i ends
       cases ok
-      exact (h.completed ends).installed _
+      exact (h.completed mine held ends).installed _
     · cases ok
+  case input dest next =>
+    simp only [applyControl] at ok
+    split at ok
+    · rename_i written
+      cases ok
+      obtain ⟨w, eq⟩ := owned_of_plain
+        (show (env.inputs.inputValue f.origin (m.counts f.origin).inputs).targets = none from vals)
+      rw [eq, Strand.reached_nil straight] at written
+      exact (h.write written fun _ => un.read _ _ rfl).same rfl rfl rfl
+    · cases ok
+  case host name args waits dest writes next =>
+    have apart := un.hosts _ _ _ _ _ _ rfl
+    simp only [applyControl] at ok
+    cases waits with
+    | true =>
+      simp only [↓reduceIte] at ok
+      split at ok
+      · cases ok
+      · cases ok
+        refine Quiet.installed (Quiet.emit ?_ _ _ (plain_one (plain_kind (by simp) (by simp) (by simp)))) _
+        exact h.same rfl rfl rfl
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte] at ok
+      split at ok
+      · cases ok
+      · rename_i first
+        split at ok
+        · rename_i second
+          cases ok
+          have given := HostCalls.host_pairs (at' := st.reached) vals
+          obtain ⟨w, eq⟩ := owned_of_plain given.1
+          rw [eq, Strand.reached_nil straight] at second
+          refine Quiet.installed (Quiet.write (Quiet.pairs (Quiet.emit ?_ _ _
+            (plain_one (plain_kind (by simp) (by simp) (by simp)))) first ?_ ?_) second
+            (apart dest List.mem_cons_self)) _
+          · exact h.same rfl rfl rfl
+          · exact fun z hz => owned_of_plain (given.2 z hz)
+          · rintro ⟨p, v⟩ hz
+            obtain ⟨hp, _⟩ := List.of_mem_zip hz
+            obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
+            show (∀ c, (st.reached q).root ≠ .constant c) → ¬ Z (st.reached q).root
+            rw [Strand.reached_nil straight]
+            exact apart q (List.mem_cons_of_mem _ hq)
+        · cases ok
+  case endExecution name args status dest =>
+    simp only [applyControl] at ok
+    split at ok
+    · cases ok
+    · cases ok
+      refine Quiet.same (m := ({ m with ended := some status } : Machine P).emit st.id
+        [.hostCall name args (m.counts f.origin).hostCalls, .ended]) ?_ rfl rfl rfl
+      refine Quiet.emit (m := { m with ended := some status }) (h.same rfl rfl rfl) _ _ fun k hk => ?_
+      rcases List.mem_cons.mp hk with rfl | hk
+      · exact plain_kind (by simp) (by simp) (by simp)
+      · rw [List.mem_singleton.mp hk]
+        exact plain_kind (by simp) (by simp) (by simp)
   all_goals simp [Control.realizable, Control.concurrent] at kind
 
 /-! ## A strand that waits -/
@@ -565,7 +669,7 @@ private theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
         ∀ o, a.place ≠ ⟨.state o, []⟩ := by
   obtain ⟨reach, agree, found, _, share, history, _⟩ := hfrom
   have stack := agree.2 run.2.1 s st found
-  rw [run.2.2.2.1, frames] at stack
+  rw [Strand.awaited_run run.2.2.2.2.1, run.2.2.2.1, frames] at stack
   obtain ⟨⟨fn, j, b, a, point, body, state, agrees⟩, _⟩ := stack
   rw [← frames] at agrees
   have old := ExitOthers.rangesWellFormed_of_frameAgrees agrees
@@ -645,6 +749,19 @@ private theorem share_own {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf
     exact ⟨_, last.1.1⟩
   · cases last
 
+/-- A root that is no constant, that a frame of strand `s` reaches and whose
+state the strand holds is nothing another strand reads. -/
+private theorem reached_unread (reach : R.Reached m) (live : m.ended = none) (found : m.strand? s = some st)
+    (ne : t ≠ s) (hother : m.strand? t = some other) (own : f.act.1 = s) {r : Root}
+    (within : ExitFacts.accessible f.act r) (held : ExitFacts.stateHeld st.holding r) :
+    (∀ c, r ≠ .constant c) → ¬ Readable t other.holding r := by
+  intro plain
+  cases r with
+  | binding b x => exact OwedRetire.own_unread (within.1.trans own) ne
+  | constant c => exact (plain c rfl).elim
+  | state o => exact (atomicStackHolds C P Ty R m s st reach live found).2.2 t other ne hother o held
+  | _ => exact id
+
 /-- What a row's control writes, binds and ends is nothing another strand reads. -/
 private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env m s st f)
     (frames : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl) (ne : t ≠ s)
@@ -707,7 +824,7 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code
     | nil => exact (waits rfl).elim
     | cons g rest =>
       have stack := agree.2 live s st found
-      rw [frames] at stack
+      rw [Strand.awaited_run run.2.2.2.2.1, frames] at stack
       obtain ⟨_, _, _, ⟨_, ready⟩, _⟩ := stack
       obtain ⟨_, _, _, _, _, _, _, position⟩ := ready d hd
       rcases typedAt_stack_root (Bool.and_eq_true_iff.mp position).1 with
@@ -720,6 +837,12 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code
         exact (atomicStackHolds C P Ty R m s st reach live found).2.2 t other ne hother o held
   · exact passed
   · exact given
+  · rintro d n rfl
+    obtain ⟨x, _, _, rfl, _⟩ := controlMatches_input matched
+    exact own f head x
+  · rintro name args waits d ws n rfl q hq
+    exact reached_unread reach live found ne hother (ids f head) (StackOrder.hostPlaces reach run res q hq)
+      (StateHeld.host_held atomicStackHolds reach run frames res q hq)
 
 /-- The row of a step, its records and the store it leaves. -/
 private theorem row_quiet (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env m s st f)
@@ -730,7 +853,7 @@ private theorem row_quiet (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
   obtain ⟨reach, agree, found, _⟩ := hfrom
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have stack := agree.2 run.2.1 s st found
-  rw [run.2.2.2.1, frames] at stack
+  rw [Strand.awaited_run run.2.2.2.2.1, run.2.2.2.1, frames] at stack
   obtain ⟨⟨fn, j, b, a, point, body, state, agrees⟩, _⟩ := stack
   rw [← frames] at agrees
   have fid : f.act.1 = s :=
@@ -748,7 +871,8 @@ private theorem row_quiet (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
   · obtain ⟨new, after, kinds⟩ := ExitSeparate.afterRow_new m st.id store evs recording
     refine ⟨new, after, fun e he => ?_⟩
     obtain ⟨ev, hev, kind⟩ := kinds e he
-    refine ⟨ExitOthers.evApart_of_rowApart (records ev hev) kind, fun a access takes mark => ?_, fun rs ends => ?_⟩
+    refine ⟨ExitOthers.evApart_of_rowApart (records ev hev) kind,
+      ⟨fun a access takes mark => ?_, fun rs ends => ?_⟩, fun o ends => ?_⟩
     · rw [kind] at access
       cases ev with
       | access b v =>
@@ -756,6 +880,8 @@ private theorem row_quiet (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
         subst access
         exact spares _ (List.mem_filterMap.mpr ⟨_, hev, rfl⟩) takes mark
       | refBind => simp [RowEvent.toEvKind] at access
+    · rw [kind] at ends
+      cases ev <;> simp [RowEvent.toEvKind] at ends
     · rw [kind] at ends
       cases ev <;> simp [RowEvent.toEvKind] at ends
   · rw [Machine.afterRow_store]
@@ -845,7 +971,7 @@ theorem step_quiet (hfrom : R.StepFrom m s st m') (pending : st.pending = []) (n
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
   rcases shape.mode with mode | ⟨g, rest, ids, next, frames, mode, joins⟩ |
-      ⟨g, rest, o, hd, seen, next, frames, mode, _, _⟩
+      ⟨g, rest, o, hd, seen, next, frames, mode, _, _⟩ | ⟨g, rest, k, dest, writes, produced, frames, mode⟩
   · rw [stepStrand_row live found going supplied pending mode] at step
     unfold rowStep at step
     rw [show ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach from rfl] at step
@@ -854,20 +980,67 @@ theorem step_quiet (hfrom : R.StepFrom m s st m') (pending : st.pending = []) (n
     | cons f callers =>
       have run : RunningFrame R.code R.env m s st f :=
         ⟨reach.2.2.1, live, found, pending, mode, callers, frames⟩
+      have sid : st.id = s := ExitOthers.strand_id found
       cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
       | stuck why => simp [frames, res] at step
       | ok store evs ctl =>
         obtain ⟨un, kind⟩ := unread hfrom run frames res ne hother
         simp only [frames, res] at step
         exact Quiet.control (st := { st with frames := f :: callers, steps := st.steps + 1 })
-          (row_quiet hfrom run frames res ne hother) kind shape.redirect un step
+          (row_quiet hfrom run frames res ne hother) kind shape.redirect un
+          (HostCalls.supplied_counts (funext (Machine.afterRow_counts _ _ _ _))
+            (HostCalls.supplied_at reach.1 run going res))
+          (fun b x same => OwedRetire.own_unread (same.trans sid) ne)
+          ((atomicStackHolds C P Ty R m s st reach live found).2.2 t other ne hother) step
   · exact joining_quiet reach found mode frames pending joins ne hother busy step
   · simp only [stepStrand, live, found, going, supplied, pending, mode, Bool.false_eq_true, ↓reduceIte] at step
     exact (Quiet.refl (ExitHistory.recording reach)).guarded step
+  · obtain ⟨vals, given⟩ := HostCalls.supplied_waiting reach.1 reach.2.2.1 mem mode
+    obtain ⟨v, m₁, out, written, rfl⟩ := HostCalls.resume_step live found going supplied pending mode step
+    obtain ⟨w, eq⟩ : ∃ w, v = .owned w := by
+      rcases given with none' | some'
+      · rw [none'] at out
+        cases out
+      · rw [some'] at out
+        cases out
+        exact Quiet.owned_of_plain (HostCalls.host_pairs (at' := st.reached) vals).1
+    obtain ⟨g', _, frames', within⟩ := StackOrder.waitingPlaces reach mem mode
+    have own : g'.act.1 = s :=
+      (ExitHistory.frame_ids reach live mem g' (by rw [frames']; exact List.mem_cons_self)).trans
+        (ExitOthers.strand_id found)
+    rw [eq, Strand.reached_nil shape.redirect] at written
+    refine Quiet.installed (Quiet.write ((Quiet.refl (ExitHistory.recording reach)).emit s _
+      (Quiet.plain_one (plain_kind (by simp) (by simp) (by simp)))) written ?_) _
+    exact reached_unread reach live found ne hother own (within dest List.mem_cons_self)
+      (StateHeld.waiting_held atomicStackHolds reach mem mode dest List.mem_cons_self)
+
+/-- The host's production of the outcome strand `s` waits for. -/
+theorem production_quiet (reach : R.Reached m) (record : m.record = true)
+    (step : stepAt R.code R.env m (.host s) = some m') (ne : t ≠ s) (hother : m.strand? t = some other) :
+    Quiet (Readable t other.holding) m m' := by
+  obtain ⟨st, k, dest, writes, next, n, live, found, going, mode, produced, rfl⟩ := Strands.stepAt_host step
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
+  have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
+  obtain ⟨u, written, rfl⟩ := HostCalls.produce_step produced
+  obtain ⟨vals, _⟩ := HostCalls.supplied_waiting reach.1 reach.2.2.1 mem mode
+  obtain ⟨g, rest, frames, within⟩ := StackOrder.waitingPlaces reach mem mode
+  have own : g.act.1 = s :=
+    (ExitHistory.frame_ids reach live mem g (by rw [frames]; exact List.mem_cons_self)).trans
+      (ExitOthers.strand_id found)
+  have whole : Quiet (Readable t other.holding) m u := by
+    refine Quiet.pairs ((Quiet.refl record).emit s _
+      (Quiet.plain_one (plain_kind (by simp) (by simp) (by simp)))) written (fun z hz => ?_) fun z hz => ?_
+    · exact Quiet.owned_of_plain ((HostCalls.host_pairs (at' := st.reached) vals).2 z hz)
+    · obtain ⟨p, hp, eq⟩ := List.mem_map.mp (List.of_mem_zip (a := z.1) (b := z.2) hz).1
+      rw [← eq, Strand.reached_nil shape.redirect]
+      exact reached_unread reach live found ne hother own (within p (List.mem_cons_of_mem _ hp))
+        (StateHeld.waiting_held atomicStackHolds reach mem mode p (List.mem_cons_of_mem _ hp))
+  exact (whole.marked.installed
+    { st with mode := .host k dest writes next (some (R.env.inputs.hostOutcome st.origin k)) }).same rfl rfl rfl
 
 /-- The roots a step's events and activations leave alone hold what they held. -/
-private theorem same_of_quiet {c : C} {env : Env} {Z : Root → Prop}
-    (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some m') (quiet : Quiet Z m m') :
+theorem same_of_quiet {c : C} {env : Env} {Z : Root → Prop} {src : StepSource}
+    (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some m') (quiet : Quiet Z m m') :
     SameOn Z m.store m'.store := by
   refine ⟨fun r hr => ?_, fun b x hz => quiet.acts b x hz⟩
   apply Classical.byContradiction
@@ -877,7 +1050,7 @@ private theorem same_of_quiet {c : C} {env : Env} {Z : Root → Prop}
     unfold stepEvents
     rw [after]
     simp
-  rcases frameWrites C P c env m m' (.strand s) ⟨r, []⟩ reach step changed with
+  rcases frameWrites C P c env m m' src ⟨r, []⟩ reach step changed with
     ⟨e, he, a, kind, writes, meets⟩ | ⟨b, x, root, moved⟩
   · rw [events] at he
     have away := (apart e he).1.2.1 a kind (by simpa [Access.writes] using writes)
@@ -899,7 +1072,7 @@ theorem other_reads_kept (hfrom : R.StepFrom m s st m') (ne : t ≠ s)
     SameOn (Readable t other.holding) m.store m'.store := by
   obtain ⟨reach, _, found, step, _⟩ := id hfrom
   by_cases pending : st.pending = []
-  · exact same_of_quiet reach.2.2.1 step (step_quiet hfrom pending ne hother busy)
+  · exact same_of_quiet (src := .strand s) reach.2.2.1 step (step_quiet hfrom pending ne hother busy)
   obtain ⟨_, _, next, _⟩ := ConsumeKeeps.stepBy_commit step
   have live := (stepStrand_next_shape next).1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
@@ -997,7 +1170,7 @@ theorem otherStrandsAgree : OtherStrandsAgree := by
       obtain ⟨new, after, apart⟩ := quiet.events
       rw [← frames]
       exact ExitOthers.stackAgrees_of_unread stateRootsHeld reach live step hother kept rfl
-        (OtherStrands.same_of_quiet reach.2.2.1 step quiet) ranges ((quiet.ranges ranges).trans ranges.symm)
+        (OtherStrands.same_of_quiet (src := .strand s) reach.2.2.1 step quiet) ranges ((quiet.ranges ranges).trans ranges.symm)
         ⟨new, [], by rw [after]; simp, fun e he => (apart e he).1, fun _ h => by cases h⟩ old
   · exact (owedStepAgrees C P Ty R m m' s st hfrom pending).2 going t other kept
 

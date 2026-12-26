@@ -1,0 +1,22 @@
+fn emptied(old: Box<Slots<u64>>) -> result: Box<Slots<u64>> pure {
+  clear(window: &old.inner);
+  return move old;
+}
+
+fn probe(v: &Slots<Box<Slots<u64>>, 2>, i: u64) -> result: unit writes(v) contract {
+  requires v^.len == 2_u64;
+  requires i < 2_u64;
+} {
+  doc "The update commits an emptied window, so the length read before it bounds no subscript through the reference after it.";
+  let s = &v^[i];
+  if s^.inner.len != 1_u64 {
+    return unit;
+  }
+  set v^[i] = emptied(old: move v^[i]);
+  let got = s^.inner[0_u64];
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

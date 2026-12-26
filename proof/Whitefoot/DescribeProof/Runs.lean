@@ -24,10 +24,11 @@ variable {R : Reader} {src : SourceProgram} {env : Env}
 
 theorem return_run {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] {c : C}
     {derives : State σ → Obligation → Bool} {p q : P} {a b : ArrivalAt σ} {before after : SValuation → Prop}
-    {ended : σ.History} (run : SymRun σ c derives p a before) (back : SymReturn c derives p a before ended q b after) :
+    {a1 a2 : ArrivalAt σ} {args : SValuation → Prop} (run : SymRun σ c derives p a before)
+    (back : SymReturn c derives p a before a1 args a2 q b after) :
     SymRun σ c derives q b after := by
   cases back with
-  | mk _ _ pre post info st _ a1 a2 _ _ args _ params result into at_ acts returned entry posts invs rest =>
+  | mk _ _ pre post info st _ _ _ _ _ _ _ params result into at_ acts returned entry posts invs rest =>
     exact .continuation q p pre post info st a a1 a2 b before args after params result into at_ run acts returned
       entry posts invs rest
 
@@ -37,9 +38,9 @@ theorem traced_run {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {
   induction h with
   | entry ms p sig a into arrival _ => exact .entry p sig a into arrival
   | along ms p q a b before after _ _ run _ => exact run
-  | returned ms p q a b before after ended _ back _ ih => exact return_run ih back
+  | returned ms p q a b before after a1 args a2 _ back _ ih => exact return_run ih back
   | later m ms p a inputs _ ih => exact ih
-  | settles m prior f a inputs _ _ _ keeps took ih =>
+  | settles m prior f a inputs _ _ _ keeps _ took ih =>
     exact .others _ a _ inputs ih keeps.1 keeps.2.1 took keeps.2.2
 
 /-- A run that reads an execution reads every longer one. -/

@@ -60,16 +60,17 @@ theorem leaf_found {l : Leaf Ty} {left more : List (SAccess Ty)}
     obtain rfl := Option.some.inj val
     exact (lits v rfl).good
   | use p m =>
-    obtain ⟨sa, eq, place, _, _⟩ := leaf_snoc (kw := d.widths) d.context (d.captures pre).input p m
-    rw [eq, List.append_assoc] at founds
-    refine founds.right 0 sa rfl p u h place (by simpa [leafTyped] using ty) ?_
-    rw [← val]
-    show _ = foundAt d.snapshot (RowEvent.accesses d.events) ((d.captures pre).accesses + left.length +
-      (leafAccesses d.widths d.context (d.captures pre).input (.use p m)).length - 1)
-    rw [eq]
-    congr 1
-    simp only [List.length_append, List.length_cons, List.length_nil]
-    omega
+    rcases leaf_split d.widths d.context (d.captures pre).input p m with ⟨kind, _, eq, gives⟩ | ⟨_, _, _, _, gives⟩
+    · rw [eq, List.append_assoc] at founds
+      refine founds.right 0 _ rfl p u h rfl (by simpa [leafTyped] using ty) ?_
+      rw [← val, gives, List.length_append]
+      congr 1
+      omega
+    · -- a captured length is a number, which holds no handle
+      rw [gives] at val
+      obtain ⟨_, _, count⟩ := Option.bind_eq_some_iff.mp val
+      obtain ⟨_, rfl⟩ := capturedCount_some count
+      exact (bare_of_handles (by simp [Owned.handles])).good
 
 theorem leaves_found : ∀ (ls : List (Leaf Ty)) {left more : List (SAccess Ty)},
     Founds d H pre left (ls.flatMap (leafAccesses d.widths d.context (d.captures pre).input) ++ more) →

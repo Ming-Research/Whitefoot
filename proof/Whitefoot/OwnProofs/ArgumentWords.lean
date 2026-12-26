@@ -53,45 +53,11 @@ theorem PassesArgs.direct {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} 
   | own => simp [actual, param] at one
   | ref => cases steps <;> simp [actual, param, argumentReferentTyped] at one
 
-omit [DecidableEq Ty] in
-/-- An argument for a parameter the callee's row writes crosses no measure
-[TYPE-2]. -/
-theorem PassesArgs.noMeasure {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat}
-    {a : AState Ty} {p : RPlace Ty} {x : String} {t : Ty} {mode : BindMode}
-    (h : PassesArgs prog e cb args off) (clean : writesMeasure prog a e = false) (actual : args[i]? = some (.ref p))
-    (param : cb.params[i + off]? = some (x, t, mode)) (written : cb.writesParam x = true) :
-    (resolve a p).any Loc.throughMeasure = false := by
-  have idx : i < args.length := (List.getElem?_eq_some_iff.mp actual).1
-  cases through : (resolve a p).any Loc.throughMeasure with
-  | false => rfl
-  | true =>
-    exfalso
-    rcases h with ⟨f, ws, dest, tail, rfl, rfl, body⟩ | ⟨q, f, ws, rfl, rfl, body⟩
-    · simp only [Nat.add_zero] at param
-      simp only [writesMeasure, List.any_eq_false, List.mem_range] at clean
-      have here := clean i idx
-      simp [actual, body, param, written, through] at here
-    · simp only [writesMeasure, Bool.or_eq_false_iff] at clean
-      have here := List.any_eq_false.mp clean.2 i (List.mem_range.mpr idx)
-      simp [actual, body, param, written, through] at here
-
-omit [DecidableEq Ty] in
-/-- `noMeasure` at one location of the argument. -/
-theorem PassesArgs.noMeasure_at {prog : OwnProgram Ty} {e : Ev Ty} {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat}
-    {a : AState Ty} {p : RPlace Ty} {x : String} {t : Ty} {mode : BindMode} {l : Loc Ty}
-    (h : PassesArgs prog e cb args off) (clean : writesMeasure prog a e = false) (actual : args[i]? = some (.ref p))
-    (param : cb.params[i + off]? = some (x, t, mode)) (written : cb.writesParam x = true)
-    (mem : l ∈ resolve a p) : l.throughMeasure = false :=
-  Bool.eq_false_iff.mpr (List.any_eq_false.mp (h.noMeasure clean actual param written) l mem)
-
 /-- A location at a reference parameter that a row covers for a write is at a
 parameter the row writes. -/
 theorem writesParam_of_under {tc : TypeCells Ty} {pr : Query Ty → Bool} {b : Body Ty} {l : Loc Ty} {y : String}
     (under : underRow tc pr b.row true l = true) (root : l.root = .refParam y) : b.writesParam y = true := by
-  unfold underRow at under
-  have under := (Bool.and_eq_true_iff.mp under).2
-  rw [root] at under
-  obtain ⟨f, hf, covers⟩ := List.any_eq_true.mp under
+  obtain ⟨f, hf, covers⟩ := underRow_write under root
   simp only [entryCovers, Bool.and_eq_true, beq_iff_eq, Bool.not_true, Bool.false_or] at covers
   exact List.any_eq_true.mpr ⟨f, hf, by simp [covers.1.1.1, covers.1.1.2]⟩
 
@@ -150,7 +116,8 @@ theorem RowContext.argument_plain (d : RowContext C P Ty) {pre post : List (Ev T
       obtain ⟨ws, row⟩ := passes.calledRow
       rw [row] at called
       rw [input]
-      exact List.all_eq_true.mp called _ sub
+      have entries := List.all_eq_true.mp called _ sub
+      exact List.all_eq_true.mpr fun u hu => underRow_of_entry (List.all_eq_true.mp entries u hu)
     rw [RowComparison.resolve_row_subst] at cover
     have under := List.all_eq_true.mp cover _ (List.mem_map_of_mem hl)
     rw [writesParam_of_under under

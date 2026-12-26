@@ -317,7 +317,7 @@ end
 def Term.norm (t : Term) : Term := t.normAt false
 
 mutual
--- spec REL-4 f7d6d0047151e4eb
+-- spec REL-4 3a2001c04aa248ee
 /-- The reads a term in formation's form forms: each read with its prefixes,
 down to its root, and the reads of its subscripts and of a row's operands,
 each read after its prefixes and its subscripts' reads, left to right. A

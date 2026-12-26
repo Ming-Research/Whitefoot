@@ -93,15 +93,21 @@ fn a_step_names_a_loop_s_range_invariant_over_a_nested_subscript() {
 }
 
 /// A step that names a plain loop invariant alone is no form of the draft's
-/// [PRF-1], so where that invariant reads a nested subscript the program
-/// stops.
+/// grammar [GRAM-4], whatever that invariant reads.
 #[test]
-fn a_step_that_names_a_plain_loop_invariant_over_a_nested_subscript_stops() {
+fn a_step_that_names_a_plain_loop_invariant_over_a_nested_subscript_is_refused() {
     let body = format!(
         "  let n = 0_u64;\n  loop @l (\n    invariant low: 0_u64 <= {READ}\n  ) {{\n    set n = n +wrap 1_u64;\n    if n > 4_u64 {{\n      break @l;\n    }}\n    invariant again: 0_u64 <= n {{\n      use low;\n    }}\n  }}\n"
     );
     let named = probe(BOUNDS, &body);
-    assert_verdicts(&[("the run's length", by_the_run(&named), Stops), ("its element's", named, Stops)]);
+    assert_verdicts(&[
+        (
+            "the run's length",
+            by_the_run(&named),
+            Rejected("GRAM-4", ";"),
+        ),
+        ("its element's", named, Rejected("GRAM-4", ";")),
+    ]);
 }
 
 /// A loop with a separation certificate leaves its function to the active

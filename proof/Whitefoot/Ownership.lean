@@ -105,6 +105,9 @@ inductive Arg (Ty : Type) where
 - `joinOne x`: the activation joins the strand whose result goes to the
   binding `x`, where [WAIT-3] places that join; `x` holds the result from here
   on.
+- `input x t`: `x` is bound to a value of type `t` that is an input of the
+  execution and no host call's outcome [EXEC-7]. The step's control writes it,
+  after the row.
 - `handle x h`: `x` is bound to a further handle to the object the handle at
   `h` names, a share of the object [EXEC-2].
 - `atomicBegin x h guard`: an atomic statement begins on the object the
@@ -139,18 +142,40 @@ inductive Ev (Ty : Type) where
   | start (f : Nat) (args : List (Leaf Ty)) (dest : Option String)
   | join
   | joinOne (x : String)
+  | input (x : String) (t : Ty)
   | handle (x : String) (h : RPlace Ty)
   | atomicBegin (x : String) (h : RPlace Ty) (guard : List (RPlace Ty))
   | atomicEnd (x : String)
 
+/-- A place that a relation written in the body reads [REL-3], or a step of a
+local invariant's certificate [PRF-1], and where in
+its node the relation is judged. A read of a binding is written
+`⟨.binding x, []⟩`, and one through a reference variable `⟨.binding r, [.deref]⟩`
+with the steps that name its keys.
+
+The relation stands after the node's first `after` events. Where the next is a
+scope exit, it stands after the ends of the innermost `left` of that exit's
+scopes: an edge that leaves several blocks passes the invariants at the end of
+each before it leaves that block. -/
+structure ClauseRead (Ty : Type) where
+  place : RPlace Ty
+  after : Nat := 0
+  left : Nat := 0
+
 /-- A node of the structural graph: its events, its forward successors, the
-loop head its backedge returns to, if any, and, at a counted loop's head, the
-counted binder. -/
+loop head its backedge returns to, if any, at a counted loop's head the
+counted binder, and what the loop's invariants and the local invariants judged
+at the node read, the steps of a local invariant's certificate included. A read of a relation is no event: it does nothing when the
+program runs. The reads leave out what is no binding of the body's own (a
+named constant, a clause's bound variable) and the loop's counted binder. An
+entry's and a return's clauses read what a caller passed, whatever the body
+binds the parameter to since [MSR-3], and are no reads of the body. -/
 structure Node (Ty : Type) where
   evs : List (Ev Ty) := []
   succ : List Nat := []
   back : Option Nat := none
   counted : Option String := none
+  reads : List (ClauseRead Ty) := []
 
 /-- What an entry of an effect row declares of its path [EFF-1]. -/
 inductive RowCat where
@@ -182,6 +207,13 @@ structure RowEntry where
   path : RowPath
   deriving DecidableEq, Repr
 
+/-- A host function as its caller sees it beside its signature: its qualified
+name in its host module [HOST-3], and whether a call of it waits [WAIT-2]. -/
+structure HostSig where
+  name : String
+  waits : Bool
+  deriving DecidableEq, Repr
+
 /-- A function body: its parameters and its other bindings with their types
 and modes (a reference variable's type is its referent's), the named
 constants it reads, the binding each captured symbol is read from at its
@@ -203,6 +235,9 @@ structure Body (Ty : Type) where
   them, since a row's written paths are those of a function that declares the
   same row. -/
   rowCalls : List Nat := []
+  /-- The host function whose signature this is, if it is one's: a host module
+  has no implementation record, so the body has no node (`hostsFormed`). -/
+  host : Option HostSig := none
 
 /-- A program: its functions, function 0 the entry. -/
 abbrev OwnProgram (Ty : Type) := List (Body Ty)

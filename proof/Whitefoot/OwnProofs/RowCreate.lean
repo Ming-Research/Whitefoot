@@ -58,14 +58,48 @@ theorem last_push (t : History) (e : Event) (r : Root) :
   cases e with
   | mk s k a _ => cases k <;> rfl
 
-/-- A new event that neither binds nor invalidates the reference keeps
-validity. The index recorded for the binding is unchanged. -/
+/-- An event that completes no atomic statement completes none a reference was
+formed under. -/
+theorem completes_none {r : Root} {ts : List Place} {base : RefSupport} {e : Event}
+    (h : ∀ o, e.kind ≠ .atomicEnd o) : completesState r ts base e = false := by
+  unfold completesState
+  split
+  · rename_i o kind
+    exact absurd kind (h o)
+  · rfl
+
+/-- The completion of a statement ends no reference that lies in no object's
+state. -/
+theorem completes_away {r : Root} {ts : List Place} {base : RefSupport} {e : Event}
+    (h : ∀ q ∈ ts ++ base.places, ∀ o, q.root ≠ .state o) : completesState r ts base e = false := by
+  unfold completesState
+  split
+  · rename_i o _
+    have none : ((ts ++ base.places).any fun q => q.root == .state o) = false :=
+      List.any_eq_false.mpr fun q hq hit => h q hq o (beq_iff_eq.mp hit)
+    rw [none, Bool.and_false]
+  · rfl
+
+/-- The completion of a statement by another strand ends no reference of this
+one. -/
+theorem completes_other {r : Root} {ts : List Place} {base : RefSupport} {e : Event}
+    (h : ∀ o, e.kind = .atomicEnd o → r.strand? ≠ some e.strand) : completesState r ts base e = false := by
+  unfold completesState
+  split
+  · rename_i o kind
+    rw [beq_false_of_ne (h o kind), Bool.false_and]
+  · rfl
+
+/-- A new event that neither binds nor invalidates the reference, and does not
+complete its statement, keeps validity. The index recorded for the binding is
+unchanged. -/
 theorem valid_push {t : History} {r : Root} {i : Nat} {ts : List Place} {base : RefSupport}
     (hb : lastBind t r = some (i, ts, base)) (hv : refValid t r = true) (e : Event)
     (same : lastBind (t.push e) r = lastBind t r)
     (ok : ∀ ev, invEvOf (fun _ => none) e = some ev →
       ts.any (invalidates machineRel ev) = false ∧ base.endedBy ev = false ∧
-        (match ev with | .scopeEnd rs => rs.contains r | _ => false) = false) :
+        (match ev with | .scopeEnd rs => rs.contains r | _ => false) = false)
+    (calm : completesState r ts base e = false := by rfl) :
     refValid (t.push e) r = true := by
   simp only [refValid, refValidWith, same, hb, List.all_eq_true, List.mem_filter,
     List.mem_range, Array.size_push] at hv ⊢
@@ -74,7 +108,7 @@ theorem valid_push {t : History} {r : Root} {i : Nat} {ts : List Place} {base : 
   · rw [get_old t e lt]
     exact hv k ⟨lt, hk.2⟩
   · subst k
-    simp only [get_new]
+    simp only [get_new, calm, Bool.not_false, Bool.true_and]
     cases h : invEvOf (fun _ => none) e with
     | none => rfl
     | some ev =>
@@ -487,7 +521,7 @@ theorem write_valid {d : Place} {r : Root} {i : Nat} {ks : List Place}
     (hv : refValid t r = true) (ht : ∀ q ∈ ts, q.root ≠ d.root ∨ q = d)
     (hr : ∀ q, base = some q → q.root ≠ d.root) (hk : ∀ q ∈ ks, q.root ≠ d.root) (s a : StrandId) :
     refValid (t.push ⟨s, written d, a, false⟩) r = true := by
-  apply valid_push hb hv _ (by simp [last_push, written])
+  refine valid_push hb hv _ (by simp [last_push, written]) ?_
   intro ev he
   change some (.write d : InvEv Place Root) = some ev at he
   cases he
@@ -957,6 +991,43 @@ theorem selected_whole (sel : locHolds tc val u act (.path (wholeOf name)) ts ba
     ts = [Place.binding act name] ∧ base = none := by
   simpa [locHolds, locSelects, Sel.matchesCapture, wholeOf, concretize, rootSel, Loc.boundedAt,
     Loc.known, boundedIn, shapedAlong] using sel
+
+/-- A write of a whole binding leaves selecting the binding, of the references
+the analysis holds valid, only those to the whole of it, where none of them
+selects inside it. -/
+theorem wholeTargets_of_clear {allow : SRoot → Prop} (hg : Joins.Good allow out) (off : ∀ r, allow r → r ≠ .state name)
+    (clear : ∀ z ∈ out.holders, z.invalid = none → ∀ x, u.root? (.binding act z.name) = some x →
+      x.selectsInside (Place.binding act name) = false) :
+    WholeTargets tc val u act out name := by
+  intro z hz hv l hl
+  obtain ⟨nd, root⟩ := hg.holders.paths z hz l hl
+  refine ⟨nd, by rw [Joins.known_root]; exact off _ root, ?_⟩
+  intro same x ts hx ht hit
+  have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp hit).1
+  have start := Joins.enclose_prefix (tc := tc) (v := val) (st := u) l.known.steps
+    (rootSel u act l.known.root) nd encl
+  rw [same] at start
+  have roots : RootsAt (· = Root.binding act name) (rootSel u act (.binding name)) :=
+    RootsAt.one (p := Place.binding act name) rfl
+  have avoid := clear z hz hv x hx
+  cases x with
+  | owned => cases ht
+  | range q es =>
+    have hr : q.root = Root.binding act name := roots q (start.2 q rfl)
+    obtain ⟨⟨r, path⟩, _⟩ := q
+    change r = _ at hr
+    subst hr
+    simp [Held.selectsInside, Place.covers, Place.binding] at avoid
+  | ref q =>
+    have eq : [q] = ts := Option.some.inj ht
+    subst ts
+    have hr : q.root = Root.binding act name := roots q.run (.inl (start.1 q List.mem_cons_self))
+    obtain ⟨r, path⟩ := q
+    change r = _ at hr
+    subst hr
+    have hp : path = [] := by simpa [Held.selectsInside, Place.covers, Place.binding] using avoid
+    subst hp
+    exact ⟨rfl, rfl⟩
 
 omit [DecidableEq Ty] in
 /-- Where the one location of a valid holder rooted at the binding is the

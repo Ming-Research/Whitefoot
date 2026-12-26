@@ -590,7 +590,7 @@ fn main() -> status: std::process::ExitStatus pure {
         // `i` and neither argument writes the window's length.
         name: "call-separation-index-beside-next-two-arguments.wf",
         rejected: br#"interface Stage {
-  fn step(x: &Slots<u64, 4>, w: &Slots<u64, 4>, i: u64) -> result: u64 reads(x[i]), writes(w.next);
+  fn step(x: &Slots<u64, 4>, w: &Slots<u64, 4>, i: u64) -> result: u64 reads(x[i]), reads(w.len), writes(w.next);
 }
 
 fn outer<interface Stage>(r: &Slots<u64, 4>, k: u64) -> result: u64 writes(r) {
@@ -608,7 +608,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
         repaired: &[
             br#"interface Stage {
-  fn step(x: &Slots<u64, 4>, w: &Slots<u64, 4>, i: u64) -> result: u64 reads(x[i]), writes(w.next);
+  fn step(x: &Slots<u64, 4>, w: &Slots<u64, 4>, i: u64) -> result: u64 reads(x[i]), reads(w.len), writes(w.next);
 }
 
 fn outer<interface Stage>(r: &Slots<u64, 4>, k: u64) -> result: u64 writes(r) contract {
@@ -623,7 +623,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#,
             br#"interface Stage {
-  fn step(x: &Slots<u64, 4>, w: &Slots<u64, 4>, i: u64) -> result: u64 reads(x[i]), writes(w.next);
+  fn step(x: &Slots<u64, 4>, w: &Slots<u64, 4>, i: u64) -> result: u64 reads(x[i]), reads(w.len), writes(w.next);
 }
 
 fn outer<interface Stage>(r: &Slots<u64, 4>, k: u64) -> result: u64 writes(r) contract {
@@ -948,7 +948,7 @@ fn main() -> status: std::process::ExitStatus pure {
         // The range-beside-`next` question from two arguments.
         name: "call-separation-range-beside-next-two-arguments.wf",
         rejected: br#"interface Stage {
-  fn step(x: &Slots<u64, 4>, w: &Slots<u64, 4>, lo: u64, hi: u64) -> result: u64 reads(x[lo..hi]), writes(w.next);
+  fn step(x: &Slots<u64, 4>, w: &Slots<u64, 4>, lo: u64, hi: u64) -> result: u64 reads(x[lo..hi]), reads(w.len), writes(w.next);
 }
 
 fn outer<interface Stage>(r: &Slots<u64, 4>, a: u64, b: u64) -> result: u64 writes(r) {
@@ -966,7 +966,7 @@ fn main() -> status: std::process::ExitStatus pure {
         ],
         repaired: &[
             br#"interface Stage {
-  fn step(x: &Slots<u64, 4>, w: &Slots<u64, 4>, lo: u64, hi: u64) -> result: u64 reads(x[lo..hi]), writes(w.next);
+  fn step(x: &Slots<u64, 4>, w: &Slots<u64, 4>, lo: u64, hi: u64) -> result: u64 reads(x[lo..hi]), reads(w.len), writes(w.next);
 }
 
 fn outer<interface Stage>(r: &Slots<u64, 4>, a: u64, b: u64) -> result: u64 writes(r) {
@@ -982,7 +982,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#,
             br#"interface Stage {
-  fn step(x: &Slots<u64, 4>, w: &Slots<u64, 4>, lo: u64, hi: u64) -> result: u64 reads(x[lo..hi]), writes(w.next);
+  fn step(x: &Slots<u64, 4>, w: &Slots<u64, 4>, lo: u64, hi: u64) -> result: u64 reads(x[lo..hi]), reads(w.len), writes(w.next);
 }
 
 fn outer<interface Stage>(r: &Slots<u64, 4>, a: u64, b: u64) -> result: u64 writes(r) {
@@ -1226,7 +1226,7 @@ fn main() -> status: ExitStatus pure {
 }
 
 interface Stage {
-  fn touch(a: &Slots<Pair, 4>, b: &Slots<Pair, 4>) -> result: u64 reads(a.last.a), writes(b.last.a);
+  fn touch(a: &Slots<Pair, 4>, b: &Slots<Pair, 4>) -> result: u64 reads(a.last.a), reads(a.len), reads(b.len), writes(b.last.a);
 }
 
 fn outer<interface Stage>(items: &Slots<Pair, 4>) -> result: u64 writes(items) {
@@ -1250,10 +1250,10 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 interface Stage {
-  fn touch(a: &Slots<Pair, 4>, b: &Slots<Pair, 4>) -> result: u64 reads(a.last.a), writes(b.last.a);
+  fn touch(a: &Slots<Pair, 4>, b: &Slots<Pair, 4>) -> result: u64 reads(a.last.a), reads(a.len), reads(b.len), writes(b.last.a);
 }
 
-fn outer<interface Stage>(items: &Slots<Pair, 4>, other: &Slots<Pair, 4>) -> result: u64 reads(items.last.a), writes(other.last.a) {
+fn outer<interface Stage>(items: &Slots<Pair, 4>, other: &Slots<Pair, 4>) -> result: u64 reads(items.last.a), reads(items.len), reads(other.len), writes(other.last.a) {
   let y = Stage::touch(a: items, b: other);
   return y;
 }
@@ -1273,7 +1273,7 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 interface Stage {
-  fn touch(a: &Slots<Shape, 4>, b: &Slots<Shape, 4>) -> result: u64 reads(a.last.Box2.h), writes(b.last.Box2.h);
+  fn touch(a: &Slots<Shape, 4>, b: &Slots<Shape, 4>) -> result: u64 reads(a.last.Box2.h), reads(a.len), reads(b.len), writes(b.last.Box2.h);
 }
 
 fn outer<interface Stage>(items: &Slots<Shape, 4>) -> result: u64 writes(items) {
@@ -1297,10 +1297,10 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 
 interface Stage {
-  fn touch(a: &Slots<Shape, 4>, b: &Slots<Shape, 4>) -> result: u64 reads(a.last.Box2.h), writes(b.last.Box2.h);
+  fn touch(a: &Slots<Shape, 4>, b: &Slots<Shape, 4>) -> result: u64 reads(a.last.Box2.h), reads(a.len), reads(b.len), writes(b.last.Box2.h);
 }
 
-fn outer<interface Stage>(items: &Slots<Shape, 4>, other: &Slots<Shape, 4>) -> result: u64 reads(items.last.Box2.h), writes(other.last.Box2.h) {
+fn outer<interface Stage>(items: &Slots<Shape, 4>, other: &Slots<Shape, 4>) -> result: u64 reads(items.last.Box2.h), reads(items.len), reads(other.len), writes(other.last.Box2.h) {
   let y = Stage::touch(a: items, b: other);
   return y;
 }

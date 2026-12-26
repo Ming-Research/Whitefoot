@@ -66,7 +66,7 @@ def FactSource.text : FactSource → String
   | .call => "a call"
   | .invariant => "a local invariant"
 
--- spec STATE-1 05d452202c647548
+-- spec STATE-1 59f4085a10290ab4
 /-- A fact: a relation of chapter 10 over the names of the state's values,
 the condition over the branches taken under which it holds, and the row of
 STATE-2 it entered by. `id` is the fact's own name, by which a join tells a
@@ -111,7 +111,7 @@ structure SNode (σ : StateSetting) where
   kind : NodeKind
   ty : σ.Ty
 
--- spec STATE-1 05d452202c647548
+-- spec STATE-1 59f4085a10290ab4
 -- spec STATE-3 18d539ec46601c5f
 /-- The state at a program point. `nodes` are its values and versions,
 newest first, each naming only older ones; `roots` gives each root
@@ -682,8 +682,8 @@ def RowRegion.region (eval : Term → Option Int) (r : RowRegion) : ObservationP
 /-- A terminal content or measure, or the support of a selection.
 Support records success and the layout or tag used at that step.
 Only a whole-value observation compares the whole subtree. `lookup` marks the
-word of the length by which an element is looked up: the position looked up,
-and whether the length admits it (`lookupOf`). -/
+word of the length by which an element or a segment is looked up: the position
+looked up, and whether the length admits it (`lookupOf`). -/
 structure ObservedPart where
   path : Path
   value : Option Owned := none
@@ -713,26 +713,31 @@ def lengthAdmits (w : Option Owned) (z : Int) : Bool :=
   | some (.int _ _ n) => decide (0 ≤ z ∧ z < n)
   | _ => false
 
-/-- What the lookup of an element takes of the word that holds the length:
-whether the length admits the position [WIN-1]. The length overlaps no element
-[WIN-2], so an element observed says no more of it. Any other word, and any
-word of another query, is taken whole. -/
+/-- What the lookup of an element or a segment takes of the word that holds the
+length: whether the length admits the position [WIN-1]. The length, which
+counts the segments of a run of them [OP-13], overlaps no element [WIN-2], so
+an element or a segment observed says no more of it. Any other word, a
+segment's boundaries among them, and any word of another query is taken
+whole. -/
 def lookupOf (σ : StateSetting) (ty : σ.Ty) (a : Owned) (q : LayoutQuery) (p : Path) : Option (Int × Bool) :=
   match q with
-  | .slot z => if σ.measurePath ty a "len" = some p then some (z, lengthAdmits (a.at? p) z) else none
+  | .slot z | .segment z => if σ.measurePath ty a "len" = some p then some (z, lengthAdmits (a.at? p) z) else none
   | _ => none
 
 /-- The value an observation lists of a word of a layout: none of the length an
-element is looked up by (`lookupOf`). -/
+element or a segment is looked up by (`lookupOf`). -/
 def listedValue (σ : StateSetting) (ty : σ.Ty) (a : Owned) (q : LayoutQuery) (p : Path) : Option Owned :=
   if (lookupOf σ ty a q p).isSome then none else a.at? p
 
 /-- The layout query must have the same result on re-resolution,
-including a failed lookup and the address of each descriptor. -/
+including a failed lookup and the address of each descriptor. A segment's is
+that of every name whose position is the one looked up. -/
 def SameLayout (σ : StateSetting) (ty : σ.Ty) (a b : Owned) (q : LayoutQuery) : Prop :=
   layoutPaths σ ty a q = layoutPaths σ ty b q ∧
     match q with
     | .slot z => σ.slot ty a z = σ.slot ty b z
+    | .segment z => ∀ (x : String) (idx : String → Option Int), idx x = some z →
+        σ.rowSlots ty a (.segment x) idx = σ.rowSlots ty b (.segment x) idx
     | .rowSlots sel => ∀ idx, σ.rowSlots ty a sel idx = σ.rowSlots ty b sel idx
     | .measure m => σ.measurePath ty a m = σ.measurePath ty b m ∧ σ.measure ty m a = σ.measure ty m b
 
@@ -853,7 +858,7 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
         | _ => σ.rowSlots (if projected then σ.projectionTy ty else ty) a sel idx
       let deps := match sel with
         | .interval .. => []
-        | _ => dependencies (.rowSlots sel)
+        | _ => dependencies (.group idx sel)
       deps ++ (match positions with
       | none => [{ absent with typed := false }]
       | some positions => absent :: positions.flatMap fun i => match sel with
@@ -1156,7 +1161,7 @@ node after the older ones it names. -/
 def evalAll (σ : StateSetting) (v : SValuation) (st : State σ) : List (String × Option Held) :=
   st.nodes.foldr (fun n memo => (n.name, evalNode σ v memo st.tyOf n) :: memo) []
 
--- spec STATE-1 05d452202c647548
+-- spec STATE-1 59f4085a10290ab4
 /-- What the frame of a state's values binds a value to: its content, or,
 where it has none, the content `defaultHeld` gives its type. STATE-1's
 valuation is free where a value's definition gives nothing at the arrival,
@@ -1178,7 +1183,7 @@ def frameEntry (σ : StateSetting) (memo : List (String × Option Held)) (n : SN
     (frameHeld σ memo n).map fun h => { name := n.name, root := .binding ([], 0) n.name, held := h, ty := n.ty }
   | .ver _ => none
 
--- spec STATE-1 05d452202c647548
+-- spec STATE-1 59f4085a10290ab4
 /-- The frame a state's facts are read in under a valuation: each value the
 state names, bound to its content, with its type (`frameEntry`); the stores
 are the arrival's. Constant selections can read either store. -/
@@ -1199,7 +1204,7 @@ def Stated.names : Stated → List String
     ((c.binders.flatMap fun b => b.lo.names ++ b.hi.names) ++ c.guards.flatMap Rel.names ++
       c.concl.flatMap Rel.names).eraseDups.filter (!bound.contains ·)
 
--- spec STATE-1 05d452202c647548
+-- spec STATE-1 59f4085a10290ab4
 -- spec STATE-2 9a18167327358c30
 /-- Each fact of a state whose condition holds is true under a valuation, in
 the frame of the state's values and these stores, and each value a fact of a
@@ -1287,11 +1292,6 @@ def captureContents (s : Store) : Held → Option Owned
   | .range _ es _ => some (projectRange s es)
   | _ => none
 
-/-- Whether no place of a list is another's or lies within another. -/
-def placesApart : List Place → Bool
-  | [] => true
-  | p :: ps => ps.all (fun q => !p.overlaps q) && placesApart ps
-
 /-- Whether a reference's value is one captured at a place, with values of
 the type there. The elements of a range lie apart, as the slots of one run
 do (L4), so a write within one leaves every other as it was. -/
@@ -1358,7 +1358,7 @@ def RootAgreement {σ : StateSetting} (st : State σ) (memo : List (String × Op
     (st.has (entryVerName root) = true → entry.get? p = contentIn memo (entryVerName root) ∧
       ∀ h ty, entry.get? p = some h → st.tyOf (entryVerName root) = some ty → typedHeld σ h ty = true)
 
--- spec STATE-1 05d452202c647548
+-- spec STATE-1 59f4085a10290ab4
 /-- STATE-1's meaning of a state for a frame of chapter 10, under a
 valuation. The valuation chooses among each join's inputs. The frame
 has no bound variables and binds exactly the readable names to their
@@ -1392,7 +1392,7 @@ structure ArrivalAt (σ : StateSetting) where
   place : String → Option Place
   took : String → Option Nat
 
--- spec STATE-1 05d452202c647548
+-- spec STATE-1 59f4085a10290ab4
 /-- STATE-1 for one arrival, under a valuation consistent with it: the
 valuation's places and join choices are the arrival's. Each root has
 a place and satisfies the same store comparisons as in ModelsUnder.
@@ -1449,8 +1449,8 @@ def frameReads (σ : StateSetting) (f : RelFrame σ.toRelSetting) (ts : List Ter
 /-- What the reads of a list reach holds values at an arrival: in the point
 frame of every valuation that covers it, each read reaches what the frame
 holds. A consumed place is read nowhere [OWN-17], and a reference that is
-read is valid, which part L4 gives (its `NoHoleObserved` is the statement
-nearest to it). -/
+read is valid [REF-2]: `InvariantRootsLive` says it of what the invariants
+read, from chapter 7's judgment of those reads. -/
 def ReadsHeld (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (ts : List Term) : Prop :=
   ∀ v, CoversUnder σ st a v → frameReads σ (pointFrame σ st v a) ts = true
 
@@ -1556,7 +1556,7 @@ def checkCarried (σ : StateSetting) (st : State σ) (a : ArrivalAt σ) (v : SVa
     st.carried.flatMap fun c =>
       problemUnless (decideStated σ.toRelSetting fr (.rel c.rel)) s!"the carried form {c.id} is not true"
 
--- spec STATE-1 1bd97dd118f67560
+-- spec STATE-1 c03912870898eb85
 /-- A state is contradictory when no valuation that chooses among its joins'
 inputs makes its facts true. -/
 def Contradictory (σ : StateSetting) (st : State σ) : Prop :=
@@ -1569,7 +1569,7 @@ def falsumRel : Rel := .cmp .lt (.lit 8 false 0) (.lit 8 false 0)
 it in a state exactly where it finds the state contradictory [DER-1]. -/
 def Obligation.falsum : Obligation := .holds .localInvariant 0 (.rel falsumRel) none
 
--- spec STATE-1 1bd97dd118f67560
+-- spec STATE-1 c03912870898eb85
 /-- Whether a state is contradictory, as a rule asks it: the one derivation
 finds it so [DER-1]. -/
 def contradictoryIn {σ : StateSetting} (derives : State σ → Obligation → Bool) (st : State σ) : Bool :=

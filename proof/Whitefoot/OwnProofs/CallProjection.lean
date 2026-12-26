@@ -571,35 +571,6 @@ theorem extendSuffix (resolved : l.suffixResolved) (steps : List RowStep) :
       cases a <;> cases he
 
 omit [DecidableEq Ty] in
-/-- A row suffix never starts a new dereference. It extends the path
-or the relative suffix of each location of the actual. -/
-theorem resolve_row_subst (sa : AState Ty) (p : RPlace Ty) (d : RowPath) :
-    resolve sa (d.subst p) =
-      (resolve sa p).map (·.extend (d.steps.map RowStep.toStepR)) := by
-  obtain ⟨r, xs⟩ := p
-  cases r with
-  | binding x =>
-    cases xs with
-    | nil =>
-      cases hd : d.steps with
-      | nil => simp [RowPath.subst, RPlace.extend, hd, resolve, Loc.extend]
-      | cons a rest =>
-        cases a <;> simp [RowPath.subst, RPlace.extend, hd, resolve, Loc.extend, RowStep.toStepR]
-    | cons a rest =>
-      cases a with
-      | deref =>
-        simp only [RowPath.subst, RPlace.extend, List.cons_append, resolve]
-        cases sa.holders.find? (·.name == x) with
-        | none => rfl
-        | some g =>
-          rw [List.map_map]
-          apply congrArg (fun f : Loc Ty → Loc Ty => g.targets.map f)
-          funext l
-          cases l <;> simp [Function.comp_apply, Loc.extend, RPlace.extend, List.append_assoc]
-      | _ => rfl
-  | _ => rfl
-
-omit [DecidableEq Ty] in
 theorem stepsFrom_row (tc : TypeCells Ty) (val : Valuation) (u : Store)
     (x : Sel) (ss : List RowStep) :
     stepsFrom tc val u x (ss.map RowStep.toStepR) = rowReach ss (some x) := by

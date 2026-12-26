@@ -21,7 +21,7 @@ theorem viewsRealize : ViewsRealize := by
   obtain ⟨inv, p, const2, reads⟩ := h.constArgs
   obtain ⟨_, copyAt, exchanges⟩ := h.exchanges
   have cl := clauses h.agree.program
-  have typed := callsTyped_of_views h.agree calls h.read h.events
+  have typed := callsTyped_of_views h.agree calls h.read h.formations h.events
   obtain ⟨formed, names, entry, takes, steps, selects, others⟩ := rest
   refine ⟨own, formed, programArgs_of_views h.agree h.calls typed exchanges, typed,
     tailArgs_of_views h.agree calls,
@@ -44,8 +44,12 @@ theorem viewsRealize : ViewsRealize := by
   exact ⟨b, hb, apartGround_of_views h.agree h.rows hb hn hg hv answer one two⟩
 
 theorem viewsCoverWrites : ViewsCoverWrites := by
-  intro C P T K _ _ _ R prog r vm agree runs real formed
-  exact rowWrites_of_views agree runs real formed
+  intro C P T K _ _ _ R prog r vm agree runs real
+  exact rowKind_of_views true agree runs real
+
+theorem viewsCoverReads : ViewsCoverReads := by
+  intro C P T K _ _ _ R prog r vm agree runs real
+  exact rowKind_of_views false agree runs real
 
 theorem viewsOverlapSound : ViewsOverlapSound := by
   intro C P T _ _ c env r m cells answers held
