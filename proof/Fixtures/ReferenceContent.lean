@@ -58,6 +58,15 @@ def parent : List (String × Held) := [("r", run "xs" [2, 3, 4])]
 #guard refused sliced "s" (run "xs" [4, 5]) parent
 #guard refused sliced "s" (run "xs" [3, 4]) [("r", run "xs" [0, 1, 2])]
 
+/-- `let p = &xs; let s = &p[1..3];`: the slots 1 and 2 of the place `p` leads
+to. -/
+def throughPlace : Cx := (base.perform (.form "p" "xs" [] runTy none)).perform
+  (.slice "s" "s size" "p" .contiguous "one" "three" runTy (lit 2))
+#guard holds throughPlace "s" (run "xs" [1, 2])
+#guard refused throughPlace "s" (run "xs" [0, 1])
+#guard refused throughPlace "s" (run "ys" [1, 2])
+#guard refused throughPlace "s" (.range (pl "ys") [slot "xs" 1, slot "xs" 2])
+
 /-! ### What a loop's header holds for a reference the loop rebinds -/
 
 def target (path : SPath) (capture : Capture) (choice : Option String := none) : RefTarget :=
