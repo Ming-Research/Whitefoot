@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.Edges
+import Whitefoot.ConcurrencyProof.PlainPoints
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.Others
 import Whitefoot.DescribeProof.Transfers
@@ -11,7 +12,7 @@ import Whitefoot.DescribeProof.Expressions.Listed
 next. `Here` is what a row and the edges of its point take of that: the
 statement at the point, the state there, the run, and that the row is the
 source's, since no row of an accepted program begins an overlap site
-(`Others.never_launches`). `here_of` gives it. Acceptance asks that the code
+(`never_launches`). `here_of` gives it. Acceptance asks that the code
 goes on from each point the program reaches (`incompleteFlow`), so the point
 has an edge (`point_edge`), and the code then has a transfer for each edge of
 it (`Here.listed`).
@@ -193,6 +194,20 @@ open DescribeProof
 variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt}
 
+/-- No row of an execution begins an overlap site where the program realizes its
+node view: the view has no control for one (`PlainPoints.overlap_unrealized`). -/
+theorem never_launches {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
+    (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
+    {st : Strand SourcePt} {callers : List (Frame SourcePt)} (live : m.ended = none) (found : m.strand? s = some st)
+    (owes : st.pending = []) (runs : st.mode = .run) (frames : st.frames = f :: callers) {store : Store}
+    {events : List RowEvent} {ms : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt} :
+    execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] ≠ .ok store events (.overlap ms cells next) := by
+  intro row
+  obtain ⟨fn, j, _, real⟩ := realizes_at (codeRealizes h.accepts h.ownership free)
+    (show RunningFrame (R.code src) env m s st f from ⟨reach, live, found, owes, runs, callers, frames⟩)
+  rw [row] at real
+  exact PlainPoints.overlap_unrealized real
+
 variable (R src m prior s f) in
 /-- The strand executes the row of the statement `s0` of the function `fn`
 next, in the state `st0`, and `inputs` are the valuations of a run that stands
@@ -239,7 +254,7 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
     plain := ((reached_strands (codeRealizes h.accepts h.ownership free) reach).2.2 strand
       (List.mem_of_find?_eq_some at_)).redirect
     fn_ := by rw [named]; exact Formed.found_fn h.reads mem
-    own := Others.ready_own h free reach ready
+    own := (SourcePt.reading_plain caller).1 f.act
     wellFormed := Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ _ state
     formed := fun acts => DescribeProof.transfers_formed R src h.accepts h.reads _ _ _
     admits := ⟨v, holds, covers⟩
@@ -254,7 +269,6 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
     obtain ⟨_, g, fnz, entries⟩ := h.contexts.sites z (List.mem_of_find?_eq_some site)
     obtain ⟨ms, all, _⟩ := RowReasons.mapM_ok_each (entries f.act)
     have launch : z.positions.mapM (siteMember (R.params src) (R.source src) z g f.act) = .ok ms := all
-    have never := Others.never_launches h free reach s strand f callers
     right
     rw [row]
     unfold siteRow at row ⊢
@@ -263,11 +277,13 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
     | none => rfl
     | some x =>
       simp only [next] at row
-      refine absurd (⟨_, _, _, rfl⟩ : Control.Launches (.overlap ms [] _)) (never m.store [] _ running at_ owes mode
-        frames ?_)
-      show execRow strand.reach ((R.code src).rowAt f.point f.act) m.store [] = _
-      rw [row]
-      rfl
+      have ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+          .ok m.store [] (.overlap ms [] { fn := z.fn, pos := (stmtContinuation posInfo g x.1 x.2).1.1,
+            phase := (stmtContinuation posInfo g x.1 x.2).1.2 }) := by
+        show execRow strand.reach ((R.code src).rowAt f.point f.act) m.store [] = _
+        rw [row]
+        rfl
+      exact absurd ran (never_launches h free reach running at_ owes mode frames)
 
 namespace Here
 
