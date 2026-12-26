@@ -395,6 +395,19 @@ theorem value_everywhere (laws : StateLaws σ) {st : State σ} {acts : List (Act
       have settled := covered w' ⟨v, batch, holds, covers, fresh, one, out'⟩ covers'
       exact ((out.2 x value).symm.trans (out'.2 x value)).trans settled
     · exact ih more wf' formed.2 value covered
+  | known st act acts a a' a'' prior y g out known_ _ rest ih =>
+    intro _ wf formed value covered
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    have wf' := (Identities.perform_ok laws wf formed.1).2
+    by_cases more : acts = []
+    · subst more
+      cases rest
+      rintro w ⟨⟨v, batch, holds, covers, fresh, one, out⟩, content⟩
+      obtain ⟨w', covers', out'⟩ := act_covered laws wf formed.1 (coversUnder_supply batch fresh covers) one
+      have settled := covered w' ⟨⟨v, batch, holds, covers, fresh, one, out'⟩,
+        ((out'.2 y known_).symm.trans (out.2 y known_)).trans content⟩ covers'
+      exact ((out.2 x value).symm.trans (out'.2 x value)).trans settled
+    · exact ih more wf' formed.2 value covered
 
 end FormsProof
 

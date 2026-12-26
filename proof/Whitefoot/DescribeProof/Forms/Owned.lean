@@ -4,9 +4,9 @@ import Whitefoot.DescribeProof.Forms.Held
 # A value of its own that an edge makes (part L8, #2123)
 
 The edge of an object's creation or share names the handle by a value of its
-own (`Act.own`), and the root that holds it is declared after it. `own_open`
-says that no run takes these two acts where the type has two values: the run
-admits every value of the type for the name, and the store holds one.
+own (`Act.own`), which can have any content of its type (`own_taken`). A run
+takes the act with the handle its row made (`taken_own`), and each valuation it
+admits from there on has that content (`own_known`).
 -/
 
 namespace Kernel
@@ -58,46 +58,31 @@ theorem supply_unmade {st : State σ} {name : String} (unmade : st.has name = fa
   have ne : n.name ≠ name := ValueActs.not_named unmade mem
   simp [List.lookup, beq_eq_false_iff_ne.2 ne]
 
-/-- No run that admits a valuation makes a value of its own and declares a root
-that holds it, where the value's type has two contents: the declaration is to
-hold of both, in one store. -/
-theorem own_open (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true) {name y root ver : String} {ty : σ.Ty}
-    (formed : (Act.own name ty).formedIn st = true) {a b : ArrivalAt σ} {prior out : SValuation → Prop} {v : SValuation}
-    (holds : prior v) (covers : CoversUnder σ st a v) {g h : Held} (two : g ≠ h) (typedG : typedHeld σ g ty = true)
-    (typedH : typedHeld σ h ty = true) :
-    ¬ ActsTaken σ st [.own name ty, .declare y root name ver] a b prior out := by
-  intro taken
+/-- A run makes a value of its own with a content it knows, one of the value's
+type. -/
+theorem taken_own {st : State σ} {name : String} {ty : σ.Ty} (formed : (Act.own name ty).formedIn st = true) {h : Held}
+    (typed : typedHeld σ h ty = true) (a : ArrivalAt σ) (prior : SValuation → Prop) :
+    ActsTaken σ st [.own name ty] a a prior (FromKnown st (.own name ty) a a prior name h) := by
   have fresh : st.fresh name = true := formed
-  obtain ⟨unmade, unaliased, _, _⟩ := fresh_parts fresh
-  cases taken with
-  | cons _ _ _ _ a' _ _ _ here rest =>
-    cases rest with
-    | cons _ _ _ _ c _ _ _ next _ =>
-      obtain ⟨_, _, same, _⟩ := here v holds covers
-      subst same
-      have each : ∀ w : Held, typedHeld σ w ty = true → ∃ p, c.place root = some p ∧ c.store.get? p = some w := by
-        intro w typed
-        have one := own_taken unmade v typed a'
-        have covered := coversUnder_supply _ (supply_unmade unmade (some w)) covers
-        obtain ⟨u, covers', output⟩ := act_covered laws wf formed covered one
-        obtain ⟨batch, free, p, place, put, _⟩ :=
-          next u ⟨v, _, holds, covers, supply_unmade unmade (some w), one, output⟩ covers'
-        refine ⟨p, place, ?_⟩
-        have canon : (st.perform (.own name ty)).canon name = name := by
-          refine ValueActs.canon_unaliased ?_
-          show (st.addValue name .own ty).aliases.lookup name = none
-          rw [addValue_aliases]
-          exact Option.isNone_iff_eq_none.1 unaliased
-        have value : (st.perform (.own name ty)).isVal name = true :=
-          Extend.addValue_isVal fun made => by rw [unmade] at made; cases made
-        rw [canon, evalAll_supply u _ batch free, ← output.2 name value, own_content unmade v typed] at put
-        exact get?_put_self put
-      obtain ⟨p, place, one⟩ := each g typedG
-      obtain ⟨q, place', other⟩ := each h typedH
-      rw [place] at place'
-      cases place'
-      rw [one] at other
-      exact two (Option.some.inj other)
+  have unmade := (fresh_parts fresh).1
+  have value : (st.perform (.own name ty)).isVal name = true :=
+    Extend.addValue_isVal fun made => by rw [unmade] at made; cases made
+  exact .known st _ [] a a a prior name h _ value
+    (fun v _ _ => ⟨_, supply_unmade unmade (some h), own_taken unmade v typed a, own_content unmade v typed⟩) (.nil _ a _)
+
+/-- The value has that content under each valuation the run then admits. -/
+theorem own_known {st : State σ} {name : String} {ty : σ.Ty} (formed : (Act.own name ty).formedIn st = true) {h : Held}
+    {a : ArrivalAt σ} {prior : SValuation → Prop} {w : SValuation}
+    (from_ : FromKnown st (.own name ty) a a prior name h w) :
+    contentIn (evalAll σ w (st.perform (.own name ty))) ((st.perform (.own name ty)).canon name) = some h := by
+  have fresh : st.fresh name = true := formed
+  have canon : (st.perform (.own name ty)).canon name = name := by
+    refine ValueActs.canon_unaliased ?_
+    show (st.addValue name .own ty).aliases.lookup name = none
+    rw [addValue_aliases]
+    exact Option.isNone_iff_eq_none.1 (fresh_parts fresh).2.1
+  rw [canon]
+  exact from_.2
 
 end FormsProof
 

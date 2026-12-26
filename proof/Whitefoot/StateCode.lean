@@ -767,9 +767,22 @@ def FromAct {σ : StateSetting} (st : State σ) (act : Act σ) (a a' : ArrivalAt
     (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧
     ActTaken σ st (v.supply batch) a a' act ∧ ActOutput st act (v.supply batch) w
 
+/-- The constraint after an act of which the run knows more: that the value `x`
+the state then has is `h`. -/
+def FromKnown {σ : StateSetting} (st : State σ) (act : Act σ) (a a' : ArrivalAt σ)
+    (prior : SValuation → Prop) (x : String) (h : Held) (w : SValuation) : Prop :=
+  FromAct st act a a' prior w ∧ contentIn (evalAll σ w (st.perform act)) x = some h
+
 /-- Every compatible incoming witness can be prepared with fresh
 inputs for this act. Its successor must respect that act's evidence.
-The empty list passes on exactly the incoming constraint. -/
+The empty list passes on exactly the incoming constraint.
+
+A run may know the content of a value its act makes (`known`), as a run past a
+call knows the result the call returned (`FromCall`). An object's creation and
+its share name the handle by a value of its own (`Act.own`), whose content the
+act leaves open: without this constructor the acts after it would have to hold of
+each handle, and the declaration of the root that holds the one the row made
+holds of that one alone. -/
 inductive ActsTaken (σ : StateSetting) : State σ → List (Act σ) → ArrivalAt σ → ArrivalAt σ →
     (SValuation → Prop) → (SValuation → Prop) → Prop
   | nil (st : State σ) (a : ArrivalAt σ) (prior : SValuation → Prop) :
@@ -779,6 +792,14 @@ inductive ActsTaken (σ : StateSetting) : State σ → List (Act σ) → Arrival
       (∀ v, prior v → CoversUnder σ st a v → ∃ batch : List (String × Option Held),
         (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧ ActTaken σ st (v.supply batch) a a' act) →
       ActsTaken σ (st.perform act) acts a' a'' (FromAct st act a a' prior) out →
+      ActsTaken σ st (act :: acts) a a'' prior out
+  | known (st : State σ) (act : Act σ) (acts : List (Act σ)) (a a' a'' : ArrivalAt σ)
+      (prior : SValuation → Prop) (x : String) (h : Held) (out : SValuation → Prop) :
+      (st.perform act).isVal x = true →
+      (∀ v, prior v → CoversUnder σ st a v → ∃ batch : List (String × Option Held),
+        (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧ ActTaken σ st (v.supply batch) a a' act ∧
+          contentIn (evalAll σ (v.supply batch) (st.perform act)) x = some h) →
+      ActsTaken σ (st.perform act) acts a' a'' (FromKnown st act a a' prior x h) out →
       ActsTaken σ st (act :: acts) a a'' prior out
 
 /-- The frame of a function's entry arrival: each parameter by its name,

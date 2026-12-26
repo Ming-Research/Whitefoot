@@ -83,6 +83,13 @@ theorem acts_covered (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)
     obtain ⟨w, covered, output⟩ := act_covered laws wf formed.1 (coversUnder_supply batch fresh covers) one
     exact ih ((transfersExtend σ (fun _ _ => false) laws).2.1 st act wf formed.1).2 formed.2
       ⟨w, ⟨v, batch, holds, covers, fresh, one, output⟩, covered⟩
+  | known st act acts a a' a'' prior x h out value here rest ih =>
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    obtain ⟨v, holds, covers⟩ := some_
+    obtain ⟨batch, fresh, one, content⟩ := here v holds covers
+    obtain ⟨w, covered, output⟩ := act_covered laws wf formed.1 (coversUnder_supply batch fresh covers) one
+    exact ih ((transfersExtend σ (fun _ _ => false) laws).2.1 st act wf formed.1).2 formed.2
+      ⟨w, ⟨⟨v, batch, holds, covers, fresh, one, output⟩, (output.2 x value).symm.trans content⟩, covered⟩
 
 theorem acts_keep (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ}
     {prior out : SValuation → Prop} (taken : ActsTaken σ st acts a b prior out) (wf : st.WellFormed = true)
@@ -100,6 +107,16 @@ theorem acts_keep (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} {
       formed.2 ⟨w, ⟨v, batch, holds, covers, fresh, one, output⟩, covered⟩
     exact ⟨entry'.trans entry, took'.trans took, fun r off => (place' r fun x mem => off x (List.mem_cons_of_mem _ mem)).trans
       (place r (off act List.mem_cons_self))⟩
+  | known st act acts a a' a'' prior x h out value here rest ih =>
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    obtain ⟨v, holds, covers⟩ := some_
+    obtain ⟨batch, fresh, one, content⟩ := here v holds covers
+    obtain ⟨w, covered, output⟩ := act_covered laws wf formed.1 (coversUnder_supply batch fresh covers) one
+    obtain ⟨entry, took, place⟩ := act_keeps one
+    obtain ⟨entry', took', place'⟩ := ih ((transfersExtend σ (fun _ _ => false) laws).2.1 st act wf formed.1).2
+      formed.2 ⟨w, ⟨⟨v, batch, holds, covers, fresh, one, output⟩, (output.2 x value).symm.trans content⟩, covered⟩
+    exact ⟨entry'.trans entry, took'.trans took, fun r off => (place' r fun x mem => off x (List.mem_cons_of_mem _ mem)).trans
+      (place r (off act List.mem_cons_self))⟩
 
 /-- Where a run admits a valuation after the acts it admitted one before them,
 and the arrival has kept its entry, its joins and the places the acts do not
@@ -114,6 +131,13 @@ theorem acts_back {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ} {p
     obtain ⟨⟨w, from_, _⟩, entry', took', place'⟩ := ih some_
     obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_
     obtain ⟨batch, _, one⟩ := here v holds covers
+    obtain ⟨entry, took, place⟩ := act_keeps one
+    exact ⟨⟨v, holds, covers⟩, entry'.trans entry, took'.trans took, fun r off =>
+      (place' r fun x mem => off x (List.mem_cons_of_mem _ mem)).trans (place r (off act List.mem_cons_self))⟩
+  | known st act acts a a' a'' prior x h out _ here rest ih =>
+    obtain ⟨⟨w, from_, _⟩, entry', took', place'⟩ := ih some_
+    obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_.1
+    obtain ⟨batch, _, one, _⟩ := here v holds covers
     obtain ⟨entry, took, place⟩ := act_keeps one
     exact ⟨⟨v, holds, covers⟩, entry'.trans entry, took'.trans took, fun r off =>
       (place' r fun x mem => off x (List.mem_cons_of_mem _ mem)).trans (place r (off act List.mem_cons_self))⟩

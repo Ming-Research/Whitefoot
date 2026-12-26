@@ -38,6 +38,9 @@ theorem taken_split {st : State σ} (xs : List (Act σ)) {ys : List (Act σ)} {a
     | cons _ _ _ _ a' _ _ _ here rest =>
       obtain ⟨b, mid, one, two⟩ := ih rest
       exact ⟨b, mid, .cons st x xs a a' b prior mid here one, two⟩
+    | known _ _ _ _ a' _ _ y h _ value here rest =>
+      obtain ⟨b, mid, one, two⟩ := ih rest
+      exact ⟨b, mid, .known st x xs a a' b prior y h mid value here one, two⟩
 
 /-- One act, taken under every valuation admitted so far. -/
 theorem taken_one {st : State σ} {act : Act σ} {a b : ArrivalAt σ} {prior : SValuation → Prop}

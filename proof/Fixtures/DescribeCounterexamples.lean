@@ -62,6 +62,9 @@ theorem place_kept {σ : StateSetting} {st : State σ} {acts : List (Act σ)} {a
   | cons st act acts a a' a'' prior out _ _ ih =>
     obtain ⟨hp, _, v, _, hv, _, _, ht, _⟩ := ih (fun x hx => hr x (List.mem_cons_of_mem _ hx)) hw
     exact ⟨hp.trans (place_kept_by_act ht (hr act List.mem_cons_self)), v, hv⟩
+  | known st act acts a a' a'' prior x h out _ _ _ ih =>
+    obtain ⟨hp, _, ⟨v, _, hv, _, _, ht, _⟩, _⟩ := ih (fun x hx => hr x (List.mem_cons_of_mem _ hx)) hw
+    exact ⟨hp.trans (place_kept_by_act ht (hr act List.mem_cons_self)), v, hv⟩
 
 /-- A program whose `main` begins with these statements. -/
 def mainWith (body : List String) : Source :=
