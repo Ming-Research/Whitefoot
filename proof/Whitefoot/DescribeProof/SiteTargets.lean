@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.SiteResume
 import Whitefoot.DescribeProof.SitePlaces
+import Whitefoot.DescribeProof.SiteReturn
 
 /-!
 # Where a site's activation stands after a member's return (part L8, #2024)
@@ -103,8 +104,8 @@ theorem leads_next {s : SourceSite} {f : SourceFn} {before after : List SPos} {p
     rw [split, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
     rfl)
   obtain ⟨more, there⟩ := at_ (k := before.length + 1) (r := q) (by
-    rw [split, List.getElem?_append_right (Nat.le_succ _), Nat.add_sub_cancel_left]
-    rfl)
+    rw [split, List.getElem?_append_right (Nat.le_succ _)]
+    simp)
   refine ⟨_, _, here, by rw [there, Nat.add_assoc], ?_⟩
   simp only [SourceSite.leadsOn, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at leads
   rcases leads with last | next

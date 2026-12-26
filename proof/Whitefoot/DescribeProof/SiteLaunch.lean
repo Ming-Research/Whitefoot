@@ -486,7 +486,10 @@ theorem launched_at (known : SourceRows c) (reach : Reaches c env (Machine.start
     have after := (strand?_same same arr.strand).trans
       (strand?_setStrand_self u (st := { z with mode := .host k dest writes next (some v) }) named
         ((strand?_same strands arr.strand).trans hz))
-    have now_ : y.frames = z.frames := congrArg Strand.frames (Option.some.inj (found.symm.trans after))
+    have now_ : y.frames = z.frames := by
+      have eq := Option.some.inj (found.symm.trans after)
+      subst eq
+      rfl
     have then_ : x.frames = z.frames := congrArg Strand.frames (Option.some.inj (hx.symm.trans hz))
     rw [now_, then_] at more
     exact Nat.lt_irrefl _ more
