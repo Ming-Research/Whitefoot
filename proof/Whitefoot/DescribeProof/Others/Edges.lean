@@ -397,6 +397,7 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
       | with_reducible exact hSucceeded _
       | with_reducible exact hFailed _
       | with_reducible exact hListed _ (by assumption)
+      | exact hListed _ rfl
       | with_reducible exact fun _ => no_call
       | with_reducible exact hUpdate (by assumption)
       | with_reducible exact closed_rootless (target_rootless (by assumption))
@@ -436,9 +437,7 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
       | exact closed_cons rfl closed_nil
       | split
       | (dsimp only)
-  all_goals first
-    | exact fun _ l => absurd at_ l.twelve
-    | skip
+  all_goals exact fun _ l => absurd at_ l.twelve
 
 theorem listEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ)
     (fuel : Nat) (es : List Tree) (i : Nat) (second : Bool) (flat : Flat f.body) :
