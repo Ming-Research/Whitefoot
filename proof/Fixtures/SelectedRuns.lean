@@ -35,9 +35,8 @@ theorem referentThereB_sound {σ : StateSetting} {s : Store} {ty : σ.Ty} {h : H
   | owned _ => cases there
   | ref p _ =>
     have one : ((ownedAt s p).any fun w => typedHeld σ (.owned w) ty) = true := there
-    cases held : ownedAt s p with
-    | none => rw [held] at one; cases one
-    | some w => rw [held] at one; exact ⟨w, held, one⟩
+    obtain ⟨w, held, one⟩ := any_some one
+    exact ⟨w, held, one⟩
   | range b es _ =>
     simp only [referentThereB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at there
     obtain ⟨⟨apart, inside⟩, typed⟩ := there
@@ -46,11 +45,10 @@ theorem referentThereB_sound {σ : StateSetting} {s : Store} {ty : σ.Ty} {h : H
     | none => rw [elem] at typed; cases typed
     | some el =>
       rw [elem] at typed
-      refine ⟨el, rfl, fun p at_ => ?_⟩
+      refine ⟨el, elem, fun p at_ => ?_⟩
       have one : ((ownedAt s p).any fun w => typedHeld σ (.owned w) el) = true := List.all_eq_true.1 typed p at_
-      cases held : ownedAt s p with
-      | none => rw [held] at one; cases one
-      | some w => rw [held] at one; exact ⟨w, rfl, one⟩
+      obtain ⟨w, held, one⟩ := any_some one
+      exact ⟨w, held, one⟩
 
 /-- Where a root's valid reference refers to no value of its type, after some acts
 of an edge, and how many references were judged. A control has `spoil` change the
@@ -82,7 +80,7 @@ def elsewhere : Held → Held
 not select its target or refers to no value of its type, and a control that does
 not fail. -/
 def wrong (text : String) (prm : RowParams := DeclaredPlaces.params) : List String :=
-  let live := fun (fs : List Failure) => (fs.filter fun f => f.live && f.known).map Failure.text
+  let live := fun (fs : List SelectedReferences.Failure) => (fs.filter fun f => f.live && f.known).map SelectedReferences.Failure.text
   (match failures prm text with
     | .error e => [e]
     | .ok fs => live fs) ++

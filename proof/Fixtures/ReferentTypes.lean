@@ -116,7 +116,7 @@ end
 theorem not_lawful : ¬ StateLaws (ordered []) := fun laws =>
   absurd (laws.part_replaced (pairV 1 2 0) (u 9) (pairV 9 2 0) T.pair u64 [0]
     (by decide +kernel) (show TypeLeads (ordered []) (tagsIn (pairV 1 2 0)) T.pair ([0] ++ []) u64 from
-      .cons [0] [] u64 u64 (.field "lo" 0 u64 rfl) (.nil _ _)) (by decide +kernel)
+      TypeLeads.cons (σ := ordered []) (ty := T.pair) [0] [] u64 u64 (.field "lo" 0 u64 rfl) (.nil _ _)) (by decide +kernel)
     (by decide +kernel) (by decide +kernel)) (by decide +kernel)
 
 end ReferentTypes
