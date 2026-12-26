@@ -88,6 +88,9 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     intro acts c h
     exact good_both (hQuiet _ _ _ _ (rootless_append h (rootless_one rfl)))
       (hQuiet _ _ _ _ (rootless_append h (rootless_one rfl)))
+  have hSteps : ∀ v m steps est, (steps, est) ∈ armSteps v m → ArmStep s pt.pos v m steps := fun v m steps est mem =>
+    arm_steps (x := (steps, est)) (pattern := armPattern) (A := fun k => nm s!"arm {k}")
+      (N := fun k tag => nm s!"arm {k} {tag}") mem
   have hArms : ∀ acts after v m, (∀ steps, ArmStep s pt.pos v m steps → ∀ p,
       Good p (Clean σ f rootTy) st (acts ++ steps ++ after)) →
       AllGood (Clean σ f rootTy) st (armEdges acts after v m) := by
@@ -95,7 +98,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     simp only [armEdges]
     refine good_flat fun ⟨⟨steps, est⟩, k⟩ hx => ?_
     have mem := mem_index hx
-    exact made_good (h steps (arm_steps (x := (steps, est)) mem) _)
+    exact made_good (h steps (hSteps _ _ _ _ mem) _)
   have hEnding : ∀ (k : Nat) acts, Good False (Clean σ f rootTy) st acts →
       AllGood (Clean σ f rootTy) st (ending k acts none) := fun _ _ h => ending_good h
   have hReturning : ∀ (k : Nat) acts, Good False (Clean σ f rootTy) st acts →
@@ -253,11 +256,12 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     obtain ⟨_, made⟩ := guarded made
     cases made
     rw [found, Option.bind_some] at called
-    refine listed_good laws w val (machine "%results" (by decide)) fun r x mem => ?_
+    refine listed_good (A := fun x => nm s!"result {x}") (V := fun x => nm s!"version {x}")
+      (root := fun x => binderName x pt.pos) laws w val (machine "%results" (by decide)) fun r x mem => ?_
     obtain ⟨ty, u, ev, path, b⟩ := X.types.listed is tuple c g as found hg r x mem
     cases ev.decl called
     exact ⟨u, path, b.clean reads hf, b.apart reads hf (by decide) _⟩
-  clear_value onEdge ending returning returningCall returned site apart listed
+  clear_value onEdge ending returning returningCall returned site apart listed armSteps armEdges
   by_cases leaving : leavePhase 0 ≤ pt.phase
   · rw [ite_eq_left leaving]
     exact hQuiet _ _ _ _ rootless_nil
@@ -389,7 +393,8 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     · split
       · next made =>
         dsimp only
-        exact hReturningQuiet _ _ (rootless_append (parts_rootless made) (toList_rootless fun _ => rfl))
+        exact hReturningQuiet _ _ (rootless_append
+          (parts_rootless (N := fun i => nm s!"value {i}") made) (toList_rootless fun _ => rfl))
       · exact good_nil
   -- A match, on what it evaluates and on the result of its call.
   · have now := X.now at_
@@ -401,7 +406,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
         · exact hCallQuiet _ _ _ _ _ rootless_nil
         · refine good_flat fun ⟨⟨steps, est⟩, k⟩ hx => hWith _ _ _ _ _ _ fun t w val => ?_
           have mem := mem_index hx
-          exact result_arm reads laws hf X.types dispatched found called w val (arm_steps (x := (steps, est)) mem)
+          exact result_arm reads laws hf X.types dispatched found called w val (hSteps _ _ _ _ mem)
       · split
         · next acts v made =>
           exact hArms _ _ _ _ fun steps arm p => evaluated_arm reads laws hf X now dispatched found made rfl arm
