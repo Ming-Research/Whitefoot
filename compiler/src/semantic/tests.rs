@@ -79,6 +79,7 @@ mod operation_table;
 mod options;
 mod ordinary_effects;
 mod originating_acceptance;
+pub(crate) mod overlap;
 mod owned_places;
 mod permission;
 mod place_graph;

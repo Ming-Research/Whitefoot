@@ -16,6 +16,7 @@ import Fixtures.Orders
 import Fixtures.CallFragment
 import Fixtures.Calls
 import Fixtures.CallsTesting
+import Fixtures.RowLengthsTesting
 import Fixtures.Dedup
 import Fixtures.MemberEnds
 import Fixtures.CallStops
@@ -154,6 +155,7 @@ import Fixtures.OwnershipCounterexamples
 import Fixtures.MeasureReferences
 import Fixtures.MapMeasuresTesting
 import Fixtures.MeasureReferencesTesting
+import Fixtures.RangeMeasures
 import Fixtures.MapMeasures
 import Fixtures.TailSelections
 import Fixtures.OwnershipHeldFit
@@ -279,6 +281,8 @@ import Fixtures.ReaderConditions
 import Fixtures.LaunchConditions
 import Fixtures.StateReadings
 import Fixtures.StateReadingsTesting
+import Fixtures.UntypedInvariantReadings
+import Fixtures.InvariantTypesTesting
 import Fixtures.StatePlacesTesting
 import Fixtures.VersionsFollow
 import Fixtures.StatementStepsTesting
@@ -302,6 +306,7 @@ import Fixtures.ClauseReadTesting
 import Fixtures.UnreachedReads
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
+import Fixtures.RangeElements
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
 import Fixtures.StartedArguments

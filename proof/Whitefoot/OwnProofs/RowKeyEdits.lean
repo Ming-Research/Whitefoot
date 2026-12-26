@@ -19,7 +19,7 @@ and the access's own location names no identity of a key set
 
 namespace Kernel.RowKeyEdits
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 open Joins RowShares KeySets
 

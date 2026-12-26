@@ -353,13 +353,24 @@ def capturedShorter (base : RunBase) : Bool :=
 
 private def leaf (s : String) : Tree := .leaf { shape := .punct, text := s, start := 0, stop := 0 }
 
-/-- `entries^.len` as a place's tree. -/
-private def lenTree : Tree :=
-  .node "place" [.node "pbase" [leaf "entries"], .node "pstep" [leaf "^"], .node "pstep" [leaf ".", leaf "len"]]
+/-- `x^.len` as a place's tree. -/
+def lenTree (x : String) : Tree :=
+  .node "place" [.node "pbase" [leaf x], .node "pstep" [leaf "^"], .node "pstep" [leaf ".", leaf "len"]]
 
-private def entriesParams : RowParams :=
+private def measuredParams (kind : MeasureRead) : RowParams :=
   { operation := fun _ _ _ => .error "none", callee := fun _ _ => .unresolved "none", release := fun _ _ _ => [],
-    step := fun _ _ => none, outcome := fun _ _ => .error "none", measure := fun _ _ => some .entries }
+    step := fun _ _ => none, outcome := fun _ _ => .error "none", measure := fun _ _ => some kind }
+
+/-- What an atom gives on `st`, and its row's accesses before the write that
+keeps the value. A length in the atom is one of the reference variable `x` and
+the kind `kind`. -/
+def atomRow (kind : MeasureRead) (act : ActId) (st : Store) (x : String) (atom : Tree) :
+    Option (Option Held × List Access) :=
+  let row : Row Unit := withAtom (measuredParams kind) default act [(x, x)] 20 atom fun h =>
+    .write (.binding act "n") h (.finish (.goto ()))
+  match execRow {} row st [] with
+  | .ok s es _ => some (s.root? (.binding act "n"), (RowEvent.accesses es).dropLast)
+  | .stuck _ => none
 
 private def act : ActId := ([], 0)
 private def map : Place := .binding act "table"
@@ -371,16 +382,12 @@ entries, and the places its row reads. -/
 private def atomGives (atom : Tree) : Option (Option Held × List Place) :=
   let st : Store := { acts := [act], roots := [(map.root, .owned (.emptyMap 0)), (keysPlace.root, .owned twoKeys.owned),
     (entriesPlace.root, .range map.keyedBase [map.entry [], map.entry [0, 255]] [keysPlace])] }
-  let row : Row Unit := withAtom entriesParams default act [("entries", "entries")] 20 atom fun h =>
-    .write (.binding act "n") h (.finish (.goto ()))
-  match execRow {} row st [] with
-  | .ok s es _ => some (s.root? (.binding act "n"),
-      ((RowEvent.accesses es).filter (·.kind == .read)).map (·.place))
-  | .stuck _ => none
+  (atomRow .entries act st "entries" atom).map fun (h, as) =>
+    (h, (as.filter (·.kind == .read)).map (·.place))
 
-#guard atomGives (.node "atom" [lenTree]) ==
+#guard atomGives (.node "atom" [lenTree "entries"]) ==
   some (some (.owned (u 2)), [entriesPlace, map.below [Layout.lengths, 2]])
-#guard atomGives (.node "atom" [.node "borrow_expr" [leaf "&", lenTree]]) ==
+#guard atomGives (.node "atom" [.node "borrow_expr" [leaf "&", lenTree "entries"]]) ==
   some (some (.ref (map.below [Layout.lengths, 2]) [keysPlace]), [entriesPlace])
 
 end MapMeasures

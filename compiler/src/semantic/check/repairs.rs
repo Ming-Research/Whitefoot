@@ -41,7 +41,7 @@ use super::super::model::{
     BindingId, CheckedConversionMode, CheckedExpression, CheckedFunction,
     CheckedIntegerOperation, CheckedStatement, FunctionId, expression_children,
 };
-use super::super::permission::visit_read_bindings;
+use super::super::overlap::recognize::visit_read_bindings;
 use super::super::places::{CapturedTerm, CapturedValue};
 use crate::NodePath;
 use crate::diagnostic_repairs::SeparationForm;

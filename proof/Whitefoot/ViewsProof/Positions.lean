@@ -116,7 +116,7 @@ theorem resolve_position {st : AState Ty} {p : RPlace Ty} {m : Nat} {x : StepR T
 
 /-- Of the reads that resolve a place, each of a descriptor word but `len` is
 at a word a position of a location the place resolves to reads. -/
-theorem resolveAccesses_position {kw : KeyWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {sa : SAccess Ty}
+theorem resolveAccesses_position {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {sa : SAccess Ty}
     (mem : sa ∈ resolveAccesses kw c st p) {q : RPlace Ty} {w : Nat} (word : sa.place = some (q.extend [.measure w]))
     (other : w ≠ Layout.len) : ∀ l ∈ sa.locs, ∃ l' ∈ resolve st p, l ∈ l'.positionReads c.tc := by
   unfold resolveAccesses at mem

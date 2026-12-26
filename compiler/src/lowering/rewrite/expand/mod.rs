@@ -35,7 +35,7 @@ use std::collections::HashMap;
 use super::{RewriteFailure, expect_phase};
 use crate::lowering::builder::{AtomicLedger, LoweringContext};
 use crate::semantic::{
-    CheckedFunction, CheckedLoopId, CheckedStatement, CheckedType, FunctionPermissions,
+    CheckedFunction, CheckedLoopId, CheckedStatement, CheckedType, FunctionOverlap,
 };
 use crate::ir::IrCheckedType;
 use crate::{
@@ -243,7 +243,7 @@ pub(crate) fn expand(
     storages: &super::Storages,
     context: &LoweringContext<'_>,
     overlap: OverlapLowering,
-    permissions: Option<&FunctionPermissions>,
+    permissions: Option<&FunctionOverlap>,
 ) -> Result<Layout, RewriteFailure> {
     expect_phase(function, IrPhase::Attached)?;
     let tail_entry = if checked
