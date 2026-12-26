@@ -48,9 +48,11 @@ theorem Dead.accThrough {left : Bool} {eval : List Owned → Except String Owned
     {k : Held → Row Q} (dead : ∀ h, Dead (k h)) : Dead (accThrough left eval P E k) := by
   unfold Varied.accThrough
   split
-  · exact fun h => Dead.through (fun q o => Dead.graft (fun v => Dead.operated (fun u => dead _) o v) E) h
+  · exact fun h => Dead.through (k := fun q => .read q fun o => graft (Varied.operated true eval k o) E)
+      (fun _ o => Dead.graft (fun v => Dead.operated (fun _ => dead _) o v) E) h
   · exact Dead.graft (k := fun h => .read P (Varied.through fun q => .read q fun o => Varied.operated false eval k o h))
-      (fun h => fun w => Dead.through (fun q o => Dead.operated (fun u => dead _) o h) w) E
+      (fun h w => Dead.through (k := fun q => .read q fun o => Varied.operated false eval k o h)
+        (fun _ o => Dead.operated (fun _ => dead _) o h) w) E
 
 /-! ## Going on from the place the reference leads to -/
 
@@ -149,16 +151,15 @@ theorem withAtom_through {t star : Tok} {step : Tree} {p : String} (n : Nat) (fo
     (whole : step.kids = [.leaf star]) (k : Held → Row Q) :
     withAtom prm src act scope (n + 4) (.node "atom" [referent t step]) k =
       .read (.binding act p) (through fun q => .read q k) := by
-  have last : namedLast? (referent t step) = none := by simp [namedLast?, referent, Tree.kids, whole]
-  have plain : measured? prm src (referent t step) = none := by
-    unfold measured?
-    rw [last]
-    rfl
   have goes := withPlace_through (prm := prm) (src := src) (act := act) n found whole (fun q => Row.read q k)
-  unfold referent at plain goes ⊢
-  rw [withAtom]
-  simp only [Tree.kids, plain]
-  exact goes
+  cases step with
+  | leaf => cases whole
+  | node name ks =>
+    cases (show ks = [.leaf star] from whole)
+    unfold referent at goes ⊢
+    rw [withAtom]
+    simp only [Tree.kids]
+    exact goes
 
 /-- One operation over what a reference leads to and an operand, in either order. -/
 theorem operation_through {caller : String} {e operand step : Tree} {t star : Tok} {p row : String} {left : Bool}
