@@ -159,11 +159,37 @@ def pairJudges : Judges Q := judges (byOwn7 pairState)
 -- The judgment permits the two members to overlap.
 #guard (pairReading.views (0, 1)).permits pairJudges
 
-/-- What a launching machine shows: the point of the launch, well-formed
-references, the state's answer true, the slots the two calls reach, and a
+/-- Whether a store holds no reference. -/
+def holdsNoReference (store : Store) : Bool :=
+  store.roots.all fun r => match r.2 with
+    | .owned _ => true
+    | _ => false
+
+/-- A store with no reference meets `heldWellFormed`, which the kernel does
+not evaluate: it searches each binding's name for a prefix. -/
+theorem heldWellFormed_of_none {store : Store} {act : ActId} (h : holdsNoReference store = true) :
+    heldWellFormed store act = true := by
+  have each := List.all_eq_true.mp h
+  refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr ?_, List.all_eq_true.mpr ?_⟩
+  · rintro ⟨root, held⟩ mem
+    have owned := each _ mem
+    cases held with
+    | owned v =>
+      cases root with
+      | binding a n => exact Bool.or_eq_true_iff.mpr (.inr rfl)
+      | _ => rfl
+    | _ => cases owned
+  · rintro ⟨root, held⟩ mem
+    have owned := each _ mem
+    cases held with
+    | owned v => rfl
+    | _ => cases owned
+
+/-- What a launching machine shows: the point of the launch, a store with no
+reference, the state's answer true, the slots the two calls reach, and a
 trace with no race. -/
 def launchOk (m : Machine Pt) (f : Frame Pt) : Bool :=
-  f.point == (0, 1) && heldWellFormed m.store f.act &&
+  f.point == (0, 1) && holdsNoReference m.store &&
     (Query.ltLen 0 w).holds SuffixCounter.tcA (pairReading.val m f) m.store f.act &&
     (standsB pairReading m f (Loc.path wNext).duringCall &&
       (placesB pairReading m f (Loc.path wNext).duringCall).contains (slot wPlace 2)) &&
@@ -199,8 +225,9 @@ theorem pairFacts : LaunchFactsHold pairCode takeAll pairJudges pairReading := b
   intro m₀ f ⟨reached, _, _, _, _, _, site⟩
   have ok := pair_launch reached site
   simp only [launchOk, Bool.and_eq_true] at ok
-  obtain ⟨⟨⟨⟨⟨_, held⟩, below⟩, _⟩, _⟩, _⟩ := ok
-  refine ⟨SuffixCounter.lawfulA, fun q _ says => ?_, fun _ _ _ answered _ _ => ?_, held⟩
+  obtain ⟨⟨⟨⟨⟨_, noReference⟩, below⟩, _⟩, _⟩, _⟩ := ok
+  refine ⟨SuffixCounter.lawfulA, fun q _ says => ?_, fun _ _ _ answered _ _ => ?_,
+    heldWellFormed_of_none noReference⟩
   · have e : q = .ltLen 0 w := beq_iff_eq.mp (show (q == Query.ltLen 0 w) = true from says)
     subst e
     exact below
