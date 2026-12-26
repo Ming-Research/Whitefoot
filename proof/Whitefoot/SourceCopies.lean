@@ -1033,10 +1033,13 @@ theorem SiteCode.rowAt_plain {c : SiteCode} (names : ReaderNames c.base.params c
       · exact finishRet
       · exact siteRow_plain names _ act
 
-/-- No step of an execution of a source's code names a member's copy. -/
-theorem siteCode_copiesUnnamed {c : SiteCode} {env : Env} (names : ReaderNames c.base.params c.base.source) :
+/-- No step of an execution of a source's code names a member's copy, whatever
+its entry receives, where the caller keeps no binding under such a name. -/
+theorem siteCode_copiesUnnamed {c : Started SiteCode} {env : Env}
+    (names : ReaderNames c.code.base.params c.code.base.source) (caller : c.start.CallerPlain) :
     CopiesAreUnnamed (P := SourcePt) c env := by
   intro m m' src _ _ _ n y taken
-  exact copyNamesApart_of_plainRows (SiteCode.rowAt_plain names) taken.1 y
+  exact copyNamesApart_of_plainRows (c := c) caller
+    (fun pt act => SiteCode.rowAt_plain (c := c.code) names pt act) taken.1 y
 
 end Kernel

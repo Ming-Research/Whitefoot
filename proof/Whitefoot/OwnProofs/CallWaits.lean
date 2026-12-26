@@ -1592,7 +1592,7 @@ theorem RowDone.updateNotConstant (d : RowDone C P Ty)
   have agree := all.2 ended d.strand d.st found
   rw [frames] at agree stack
   obtain ⟨_, suspended⟩ := agree
-  exact writesNotConstant d.reached callers [] d.f _ suspended stack d.fn d.j d.b d.point d.body r write c
+  exact writesNotConstant callers [] d.f _ suspended stack d.fn d.j d.b d.point d.body r write c
     ((ov_covers_iff.mp covers).1.symm.trans root)
 
 /-- A reached entry target outside the activation that a written place

@@ -378,21 +378,21 @@ private theorem produced {s : StrandId} (h : produceStep env m s = some n) (hm :
       exact mode.elim
     · cases h
 
-private theorem start : (Machine.start c : Machine P).Plain := by
+private theorem start (caller : (Code.entryStart (P := P) c).CallerPlain) : (Machine.start c : Machine P).Plain := by
   refine ⟨fun r h found => ?_, fun st hst => ?_⟩
   · unfold Store.root? at found
     obtain ⟨⟨r', h'⟩, e, rfl⟩ := Option.map_eq_some_iff.mp found
-    obtain ⟨_, v, _, _, eq⟩ := Machine.start_root_mem (List.mem_of_find?_eq_some e)
-    show Held.Plain h'
-    rw [eq]
-    exact owned_plain v
+    intro p hp
+    obtain ⟨_, _, _, admits⟩ := Machine.start_selects (List.mem_of_find?_eq_some e) hp
+    exact caller.admits admits
   · obtain rfl := List.mem_singleton.mp hst
     exact new rfl rfl
 
 /-- Every reached machine is plain. -/
-theorem plain (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) (reach : Reaches c env (Machine.start c) m) :
+theorem plain (caller : (Code.entryStart (P := P) c).CallerPlain)
+    (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) (reach : Reaches c env (Machine.start c) m) :
     m.Plain := by
-  refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c) Machine.Plain start ?_ reach
+  refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c) Machine.Plain (start caller) ?_ reach
   intro m n src _ hm step
   cases src with
   | terminate =>
@@ -417,12 +417,13 @@ theorem plain (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) (reach : Reach
 
 end CopiesUnnamed
 
-/-- Where every row of a code is plain, no row a strand runs names a member's
-copy. -/
+/-- Where every row of a code is plain, and so is each name the entry's caller
+gives a binding, no row a strand runs names a member's copy. -/
 theorem copyNamesApart_of_plainRows [Code C P] {c : C} {env : Env} {m : Machine P}
+    (caller : (Code.entryStart (P := P) c).CallerPlain)
     (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) (reach : Reaches c env (Machine.start c) m) (y : StrandId) :
     CopyNamesApart c m y := by
   intro st f fs store evs ctl _ _ _ _ run
-  exact ((rows f.point f.act).checked _ _ _ _ _ (CopiesUnnamed.plain rows reach).store run).1
+  exact ((rows f.point f.act).checked _ _ _ _ _ (CopiesUnnamed.plain caller rows reach).store run).1
 
 end Kernel

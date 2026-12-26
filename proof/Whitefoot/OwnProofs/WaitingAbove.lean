@@ -103,7 +103,7 @@ theorem at_top (T : FrameSteps.Tracking R K) (reach : R.ReachedWith K m) (run : 
 
 /-- The event of a call's node calls the function whose entry the control
 names. -/
-private theorem call_event {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+private theorem call_event {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId} {entry n : P}
     {args : List (String × Held)} {dests : List Place}
     (h : controlMatches c fn prog nodeOf val st0 evs store act (.call entry args dests n) = true) :
@@ -122,7 +122,7 @@ private theorem call_event {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeO
   · contradiction
 
 omit [Code C P] [DecidableEq Ty] in
-private theorem edge_mem {fn : Nat} {node : Node Ty} {nodeOf : P → Option (Nat × Nat)} {n : P}
+private theorem edge_mem {fn : Nat} {node : Node Ty} {nodeOf : NodeMap P Ty} {n : P}
     (edge : Strands.EdgeTo nodeOf fn node n) :
     ∃ k, nodeOf n = some (fn, k) ∧ (k ∈ node.succ ∨ node.back = some k) := by
   obtain ⟨k, hk, next⟩ := edge

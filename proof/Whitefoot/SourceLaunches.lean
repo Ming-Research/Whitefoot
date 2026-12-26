@@ -133,9 +133,9 @@ theorem siteCode_noTail (c : SiteCode) (pt : SourcePt) (act : ActId) : (Code.row
       exact rfl
 
 /-- A member's first frame makes no self-tail transfer, whatever the views. -/
-theorem firstFramesMakeNoTail {Q : Type} (c : SiteCode) (env : Env) (views : SourcePt → SiteView Q) :
+theorem firstFramesMakeNoTail {Q : Type} (c : Started SiteCode) (env : Env) (views : SourcePt → SiteView Q) :
     FirstFramesMakeNoTail c env views :=
-  fun _ _ _ _ _ _ => FirstFrameTailsIn.of_noTail fun pt act => siteCode_noTail c pt act
+  fun _ _ _ _ _ _ => FirstFrameTailsIn.of_noTail fun pt act => siteCode_noTail c.code pt act
 
 private theorem mapM_ok_length {A B E : Type} {f : A → Except E B} :
     ∀ {l : List A} {ys : List B}, l.mapM f = .ok ys → ys.length = l.length
@@ -162,17 +162,17 @@ private theorem mapM_ok_length {A B E : Type} {f : A → Except E B} :
 /-- Each launch of a source's code fits the view of the place it is made
 from, where the reader's sites are of call statements and its views have their
 members. -/
-theorem siteCode_launchesFit {Q : Type} {c : SiteCode} {env : Env} {J : Judges Q}
-    {views : SourcePt → SiteView Q} (formed : SitesFormed c) (read : ViewsHaveTheirMembers c J views)
+theorem siteCode_launchesFit {Q : Type} {c : Started SiteCode} {env : Env} {J : Judges Q}
+    {views : SourcePt → SiteView Q} (formed : SitesFormed c.code) (read : ViewsHaveTheirMembers c.code J views)
     (den : Machine SourcePt → Frame SourcePt → Nat → Q → Place → Prop) :
     LaunchesFitTheirViews c env J views den := by
   intro _ m _ _ _ _ m₀ st f callers s' accs members cells next passed there mode pending frames row
   obtain ⟨start, rest⟩ := passed
   have site : AtSite c m₀ st f members cells next :=
     ⟨strand?_of_nodup (strandIds_nodup start) there, pending, mode, ⟨callers, frames⟩, s', accs, row⟩
-  obtain ⟨s, _, here, caller, phase, _, entries, none, _⟩ := SiteCode.launch_row row
+  obtain ⟨s, _, here, caller, phase, _, entries, none, _⟩ := SiteCode.launch_row (c := c.code) row
   subst none
-  rw [LaunchViews.viewsAt_atSite (siteCode_sitesAnyStore c) views start rest site]
+  rw [LaunchViews.viewsAt_atSite (c := c) (siteCode_sitesAnyStore c.code) views start rest site]
   obtain ⟨⟨ms, view, length⟩, plain⟩ := read f.point s here caller phase
   have two := (formed s (List.mem_of_find?_eq_some here)).1
   have count : members.length = s.count := by

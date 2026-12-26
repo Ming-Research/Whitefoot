@@ -175,13 +175,13 @@ def WalkAt (L : Lowered) (fn j : Nat) (c : Control Pt) : Prop :=
   (∀ k w v d n, c = .create k w v d n →
     ∃ (b : Body T) (node : Node T) (x : String) (s : Src T) (t : T),
       L.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧ node.evs.getLast? = some (.share x s t) ∧
-        w = releaseWalk cells t) ∧ StartWalkAgrees cells L.prog (fun p : Pt => some p) c
+        w = releaseWalk cells t) ∧ StartWalkAgrees cells L.prog { node := fun p : Pt => some p } c
 
 /-- The row of a node's last event creates only at a `share` event, with the
 derived walk of the type it names. -/
 theorem fin_lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node : Node T)
     (st : AState T) (rel : List (Place × (Owned → List ObjId))) (ends : List String) (k : Nat) (e : Ev T) :
-    RowFinishes (fun ctl => CreatesFrom e ctl ∧ StartWalkAgrees cells L.prog (fun p : Pt => some p) ctl)
+    RowFinishes (fun ctl => CreatesFrom e ctl ∧ StartWalkAgrees cells L.prog { node := fun p : Pt => some p } ctl)
       (lastRow L c b fn act node st rel ends k e) := by
   unfold lastRow
   dsimp only
@@ -224,7 +224,7 @@ derived walk of the type it names. -/
 theorem fin_evsRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node : Node T)
     (rel : List (Place × (Owned → List ObjId))) (ends : List String) :
     ∀ (k : Nat) (st : AState T) (evs : List (Ev T)),
-      RowFinishes (fun ctl => CreatesLast evs ctl ∧ StartWalkAgrees cells L.prog (fun p : Pt => some p) ctl)
+      RowFinishes (fun ctl => CreatesLast evs ctl ∧ StartWalkAgrees cells L.prog { node := fun p : Pt => some p } ctl)
         (evsRow L c b fn act node rel ends k st evs)
   | _, _, [] => .finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩
   | i, st, [e] => (fin_lastRow L c b fn act node st rel ends i e).mono fun _ hc =>
@@ -240,7 +240,7 @@ theorem fin_evsRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActI
 /-- What a creation or start at a node's row carries, from its events' last. -/
 theorem walkAt_of_last (L : Lowered) (fn j : Nat) {b : Body T} {node : Node T}
     (hb : L.prog[fn]? = some b) (hn : b.nodes[j]? = some node) :
-    ∀ ctl, CreatesLast node.evs ctl ∧ StartWalkAgrees cells L.prog (fun p : Pt => some p) ctl →
+    ∀ ctl, CreatesLast node.evs ctl ∧ StartWalkAgrees cells L.prog { node := fun p : Pt => some p } ctl →
       WalkAt L fn j ctl :=
   fun _ hc => ⟨fun k w v d n h =>
     let ⟨x, s, t, he, hw⟩ := hc.1 k w v d n h
@@ -270,7 +270,7 @@ theorem lowering_walkAt (L : Lowered) (hL : L.patch = []) (pt : Pt) (act : ActId
 /-- The lowering, with no row patched, carries at every creation the derived
 walk of the type its node's sharing names. -/
 theorem lowering_creationsWalkTheirType (L : Lowered) (hL : L.patch = []) (env : Env) :
-    CreationsWalkTheirType L env cells L.prog (fun p => some p) := by
+    CreationsWalkTheirType L env cells L.prog { node := fun p => some p } := by
   intro m s st f store evs k w v d n _ hx
   obtain ⟨b, node, x, src, t, hb, hn, he, hw⟩ :=
     (own_execRow_finishes st.reach (lowering_walkAt L hL f.point f.act) hx).1 k w v d n rfl

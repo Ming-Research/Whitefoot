@@ -293,14 +293,16 @@ theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     exact h
   refine reaches_invariant (fun m => ∀ o w, (o, w) ∈ m.walks →
       ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m o t ∧ w = releaseWalk R.tc t)
-    (by simp [Machine.start]) ?_ hr
+    (by
+      intro o w hw
+      obtain ⟨i, x, rfl, get, rfl⟩ := Machine.start_walk_mem hw
+      obtain ⟨_, t, typed, _, walk⟩ := (StartState.realized hreal).objects i x get
+      exact ⟨t, .inl ⟨i, x, rfl, get, typed⟩, walk⟩) ?_ hr
   intro m m' s hrm ih hstep o w hw
   have oldRecord (mem : (o, w) ∈ m.walks) :
       ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m' o t ∧ w = releaseWalk R.tc t := by
-    obtain ⟨t, ⟨a, b, id, st, f, store, es, k, walk, v, d, n, fn, j, body, node, x, src,
-      run, result, point, hb, hn, share, key, step, tail⟩, eq⟩ := ih o w mem
-    exact ⟨t, ⟨a, b, id, st, f, store, es, k, walk, v, d, n, fn, j, body, node, x, src,
-      run, result, point, hb, hn, share, key, step, tail.tail hstep⟩, eq⟩
+    obtain ⟨t, made, eq⟩ := ih o w mem
+    exact ⟨t, made.later hstep, eq⟩
   cases s
   case host => exact (Strands.StrandsShape.no_production (reached_strands hreal hrm) hstep).elim
   case terminate =>
@@ -348,7 +350,7 @@ theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
             obtain ⟨key, same⟩ := Prod.mk.inj (List.mem_singleton.mp fresh)
             change o = (f.origin, ((m.afterRow st.id store evs).counts f.origin).creations) at key
             rw [Machine.afterRow_counts] at key
-            exact ⟨t, ⟨m, _, s, st, f, store, evs, _, _, _, _, _, fn, j, b, node, x, src,
+            exact ⟨t, .inr ⟨m, _, s, st, f, store, evs, _, _, _, _, _, fn, j, b, node, x, src,
               hrun, hex, point, hb, hn, share, key, taken, .refl _⟩, same.trans ht⟩
           · contradiction
     | joining ids cells next =>

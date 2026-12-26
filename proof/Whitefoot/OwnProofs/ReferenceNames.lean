@@ -368,10 +368,18 @@ def nameTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tra
   childrenWait _ _ := trivial
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
-  initial _ := by
+  initial reach := by
     rintro fn j b pt hb x r ⟨held, ts, get, ht, _⟩
-    obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root?_some get
-    cases ht
+    have he : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
+    change R.nodeOf (Code.entry R.code) = some (fn, j) at pt
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (he.symm.trans pt))
+    obtain ⟨_, arg, _⟩ := StartState.reference get ht
+    obtain ⟨y, t, par, rfl | rfl⟩ := StartState.reference_names reach.1 hb arg (by rw [ht]; rfl)
+    · have nodup := StateRuns.names_nodup reach hb
+      unfold Body.boundNames at nodup
+      have look := (SelfTransfer.lookup_param _ b.locals (List.nodup_append.mp nodup).1 par).1
+      exact .inl ⟨t, by rw [Body.decl?, look]; rfl⟩
+    · exact .inr (.inl ⟨y, rfl⟩)
   landing reach run _ res _ input := by
     obtain ⟨_, _, _, body, names, stays⟩ := row_names reach run res input
     exact lands_of body names stays

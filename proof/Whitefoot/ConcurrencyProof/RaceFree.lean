@@ -39,10 +39,19 @@ variable {C P : Type} [Code C P] {c : C} {env : Env}
 
 /-! ## The order of handles along an execution -/
 
-/-- An execution starts with no event, so with every object's uses in order. -/
+/-- An execution starts with events of the root context alone, which happen in
+the order they are in, so with every object's uses in order. -/
 theorem handlesInOrder_start (c : C) : HandlesInOrder (Machine.start c : Machine P) := by
-  intro o i j e e' _ hi _
-  simp [Machine.start] at hi
+  intro o i j e e' hij hi hj
+  have first : e.strand = [] :=
+    (Machine.start_event (List.mem_of_getElem? ((Array.getElem?_toList).trans hi))).1
+  have second : e'.strand = [] :=
+    (Machine.start_event (List.mem_of_getElem? ((Array.getElem?_toList).trans hj))).1
+  have before : HappensBefore (Machine.start c : Machine P).trace i j := by
+    refine (hb_iff_transGen _ i j).mpr (.single ?_)
+    unfold direct
+    simp [hi, hj, first, second, hij]
+  exact ⟨fun _ _ => before, fun _ _ => before⟩
 
 /-- The uses of each object are in order at every machine passed on the way to
 one at which they are. -/
@@ -115,9 +124,6 @@ theorem chapterTwelveRaceFree_of (bindings : BindingsOrdered) (states : StatesOr
             (states C P Q c env J V den u w src sound permitted values start first here h.1 h.2)
             (frozenWords C P Q c env J V den u w src sound permitted values start first here h.1 h.2),
           handles C P Q c env J V den u w src sound permitted values start first here h.1 h.2⟩
-  refine (key reach (.refl _) whole ⟨?_, handlesInOrder_start c⟩).1
-  intro race
-  obtain ⟨i, j, _, hj, _, _⟩ := races_elim race
-  simp [Machine.start] at hj
+  exact (key reach (.refl _) whole ⟨start_raceFree c, handlesInOrder_start c⟩).1
 
 end Kernel

@@ -3,6 +3,7 @@ import Whitefoot.Sparse
 import Whitefoot.Prelude.Maps
 import Whitefoot.Prelude.MapRows
 import Whitefoot.Store
+import Whitefoot.Start
 import Whitefoot.Step
 import Whitefoot.Strand
 import Whitefoot.Execution
@@ -127,6 +128,7 @@ import Whitefoot.StateSummaries
 import Whitefoot.StateSourceCode
 import Whitefoot.StateStatements
 import Whitefoot.StateProof.Basics
+import Whitefoot.StateProof.Beside
 import Whitefoot.StateProof.Growing
 import Whitefoot.StateProof.Selections
 import Whitefoot.StateProof.Values
@@ -811,6 +813,7 @@ import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.ReleaseWalks
 import Whitefoot.OwnProofs.HandleCount
 import Whitefoot.OwnProofs.StrandJoins
+import Whitefoot.OwnProofs.CallerShaped
 import Whitefoot.OwnProofs.ReturnPlaces
 import Whitefoot.OwnProofs.HandleMoves
 import Whitefoot.OwnProofs.StrandCount
@@ -846,6 +849,8 @@ import Whitefoot.OwnProofs.WaitingValid
 import Whitefoot.OwnProofs.OtherSteps
 import Whitefoot.OwnProofs.SharesBound
 import Whitefoot.OwnProofs.SharesReached
+import Whitefoot.OwnProofs.StartAgrees
+import Whitefoot.OwnProofs.StartStore
 import Whitefoot.OwnProofs.CountedRuns
 import Whitefoot.OwnProofs.StepShares
 import Whitefoot.OwnProofs.StepSharesBinds
@@ -885,6 +890,10 @@ import Whitefoot.PartUpdates
 import Whitefoot.OpProof.Windows
 import Whitefoot.OpProof.Singles
 import Whitefoot.OpProof.Compose
+import Whitefoot.OpProof.JudgedDomain
+import Whitefoot.OperandViews
+import Whitefoot.StateProof.OperandViews
+import Whitefoot.StateProof.DomainAtom
 import Whitefoot.Interfaces
 import Whitefoot.Boundary
 import Whitefoot.RelLink
@@ -1222,6 +1231,8 @@ import Whitefoot.OwnProofs.RowStops
 import Whitefoot.OwnProofs.HandleStops
 import Whitefoot.OwnProofs.ReleaseStops
 import Whitefoot.TargetLayout
+import Whitefoot.StartTyped
+import Whitefoot.OwnTypes
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
 import Whitefoot.LaunchViewsProof
@@ -1277,6 +1288,9 @@ import Whitefoot.DescribeProof.Formed.Edges
 import Whitefoot.DescribeProof.Formed.Order
 import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeProof.Formed
+import Whitefoot.StateProof.JudgedViews
+import Whitefoot.DescribeProof.Transfers
+import Whitefoot.DescribeProof.Operations
 import Whitefoot.DescribeProof.Formed.Inputs
 import Whitefoot.TypeProof.PreludeSignatures
 

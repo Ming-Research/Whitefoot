@@ -201,7 +201,7 @@ theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Na
             intro s'
             simp only [Realized.rootTy, stackRootTy]
             cases hf : st.frames.find? (·.act == k.act) with
-            | none => rfl
+            | none => exact absurd (beq_self_eq_true _) (List.find?_eq_none.mp hf k (sub k hk))
             | some y =>
               have act : y.act = k.act := by simpa using List.find?_some hf
               have same := (ExitActs.frames_unique reach mem mem (List.mem_of_find?_eq_some hf) (sub k hk) act).2
@@ -297,7 +297,15 @@ theorem root_suffix (reach : R.Reached m) (mem : st ∈ m.strands) (suf : gs <:+
   | binding a x =>
     simp only [Realized.rootTy, stackRootTy] at h ⊢
     cases hf : gs.find? (·.act == a) with
-    | none => simp [hf] at h
+    | none =>
+      simp only [hf] at h
+      cases full : st.frames.find? (·.act == a) with
+      | none => exact h
+      | some y =>
+        have act : y.act = a := by simpa using List.find?_some full
+        have away := StackOrder.callerTy_none reach mem (List.mem_of_find?_eq_some full) x
+        rw [act, h] at away
+        cases away
     | some k =>
       have order := StackOrder.activationOrder reach mem
       rw [← eq] at order

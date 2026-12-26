@@ -332,7 +332,7 @@ theorem one_held (reach : Reaches c env (Machine.start c) m) :
   refine reaches_invariant (fun u : Machine P => ∀ y ∈ u.strands, ∀ o ∈ y.holding, ∀ w ∈ y.holding, o = w)
     ?_ ?_ reach
   · intro y hy o ho
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     cases ho
   · intro u v src before ih step y hy o ho w hw
@@ -758,23 +758,17 @@ theorem word_next (reach : Reaches c env (Machine.start c) m) (step : stepAt c e
   · rw [root] at eq
     cases eq
 
-/-- A handle in a word was there at the start. -/
-theorem word_old (reach : Reaches c env (Machine.start c) m) (rows : RowsStayLocalIn c env m) {p : Place}
-    (root : p.root = .word w) (h : In m.store p o) : In (Machine.start c : Machine P).store p o := by
-  have key : RowsStayLocalIn c env m → In m.store p o → In (Machine.start c : Machine P).store p o := by
-    refine reaches_invariant (c := c) (env := env) (fun u : Machine P => RowsStayLocalIn c env u →
-      In u.store p o → In (Machine.start c : Machine P).store p o) (fun _ h => h) ?_ reach
-    intro u v src before ih step rows h
-    exact ih (MemberRestriction.localRows (.step _ _ _ _ step (.refl _)) rows) (word_next before step rows root h)
+/-- A handle in a word was there at each earlier machine. -/
+theorem word_back {u : Machine P} (start : Reaches c env (Machine.start c) u) (path : Reaches c env u m)
+    (rows : RowsStayLocalIn c env m) {p : Place} (root : p.root = .word w) (h : In m.store p o) :
+    In u.store p o := by
+  have key : RowsStayLocalIn c env m → In m.store p o → In u.store p o := by
+    refine reaches_invariant (c := c) (env := env) (fun x : Machine P => RowsStayLocalIn c env x →
+      In x.store p o → In u.store p o) (fun _ h => h) ?_ path
+    intro x y src before ih step rows h
+    exact ih (MemberRestriction.localRows (.step _ _ _ _ step (.refl _)) rows)
+      (word_next (Lineage.append start before) step rows root h)
   exact key rows h
-
-/-- The start holds no word. -/
-theorem start_word {p : Place} (root : p.root = .word w) : ¬ In (Machine.start c : Machine P).store p o := by
-  intro h
-  obtain ⟨v, mem, _⟩ := HandleSteps.In.work h
-  obtain ⟨_, _, _, eq, _⟩ := Machine.start_root_mem mem
-  rw [root] at eq
-  cases eq
 
 end HolderOrder
 end Kernel

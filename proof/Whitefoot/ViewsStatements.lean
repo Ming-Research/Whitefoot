@@ -52,10 +52,10 @@ gives: the bodies' form and names, the entry, each step of a running frame,
 what the store owes to two places held apart (`CutEntriesApart`, #1891 and
 #814), and what a run keeps. #1225 owes the entry's node with the steps. -/
 def RealizesRest {C P T : Type} [Code C P] [DecidableEq T] (c : C) (env : Env) (tc : TypeCells T)
-    (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))
+    (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : NodeMap P T)
     (val : Machine P → Frame P → Valuation) : Prop :=
   programFormed tc pr bodies = true ∧ namesFormed bodies = true ∧
-  nodeOf (Code.entry c) = some (0, 0) ∧ entryTakesNothing bodies = true ∧
+  nodeOf (Code.entry c) = some (0, 0) ∧ EntryRealized c tc bodies nodeOf ∧
   (∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P), RunningFrame c env m s st f →
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
       stepRealizes tc (val m f) bodies nodeOf pr fn j m.store f.act (rowStoreBefore c m st f) st.frames
@@ -74,7 +74,7 @@ the reading of a program (#762) proves. -/
 def ViewsRealize : Prop :=
   ∀ (C P T K : Type) [Code C P] [DecidableEq T] [TypeSys T] [ContractReads K] (c : C) (env : Env)
     (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (prog : Prog T K)
-    (states : String → Nat → OverlapAt T) (vm : ViewMap) (nodeOf : P → Option (Nat × Nat))
+    (states : String → Nat → OverlapAt T) (vm : ViewMap) (nodeOf : NodeMap P T)
     (val : Machine P → Frame P → Valuation),
     accepted tc pr bodies = true → Accepted prog states → ViewPremises tc pr bodies prog states vm →
     RealizesRest c env tc pr bodies nodeOf val → RealizesProgram c env tc pr bodies nodeOf val

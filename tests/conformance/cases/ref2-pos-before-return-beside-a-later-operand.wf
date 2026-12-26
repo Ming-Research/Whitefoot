@@ -1,0 +1,49 @@
+nocopy struct Own {
+  n: u64;
+  bytes: Array<u8, 2>;
+  keys: KeySet;
+  cell: Box<u64>;
+}
+
+fn copy_in_a_result_after_the_move_of_its_owner(start: Own, other: Own) -> (first: Own, second: u64) pure {
+  let w = move start;
+  let o = move other;
+  let r = &o.n;
+  return move w, r^;
+}
+
+fn field_read_in_a_result_after_the_move_of_its_owner(start: Own, other: Own) -> (first: Own, second: u64) pure {
+  let w = move start;
+  let o = move other;
+  let p = &o;
+  return move w, p^.n;
+}
+
+fn subscript_offset_in_a_result_after_the_move_of_its_owner(start: Own, other: Own) -> (first: Own, second: u64) pure {
+  let w = move start;
+  let o = move other;
+  let a = array_filled::<u64, 4>(value: 3_u64);
+  let r = &o.n;
+  if 4_u64 <= r^ {
+    return move w, 0_u64;
+  }
+  return move w, a[r^];
+}
+
+fn map_key_in_a_result_after_the_move_of_its_owner(m: &ConcurrentHashMap<u64>, start: Own, other: Own) -> (first: Own, second: Option<u64>) reads(m) {
+  let w = move start;
+  let o = move other;
+  let k = &o.bytes[0_u64..2_u64];
+  return move w, m^[k];
+}
+
+fn box_content_read_in_a_result_after_the_move_of_its_owner(start: Own, other: Own) -> (first: Own, second: u64) pure {
+  let w = move start;
+  let o = move other;
+  let c = &o.cell;
+  return move w, c^.inner;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

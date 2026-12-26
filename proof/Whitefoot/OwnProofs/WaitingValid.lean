@@ -522,7 +522,7 @@ private theorem run_valid (reach : R.Reached m) (run : R.AgreedRun m) : Valid R 
   induction run with
   | start _ _ =>
     intro y mem o g x waits
-    simp only [Machine.start, List.mem_singleton] at mem
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at mem
     subst mem
     obtain ⟨⟨_, _, _, mode⟩, _⟩ := waits
     cases mode

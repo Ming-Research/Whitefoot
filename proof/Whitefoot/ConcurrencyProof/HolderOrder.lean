@@ -354,10 +354,11 @@ def Kept (c : C) (env : Env) (m : Machine P) (o : ObjId) (i : Nat) : Prop :=
 puts it at, or comes before the end of a handle that the step makes. -/
 theorem taken_kept (t : Turn c env J V den m m' src) (runs : m'.ended = none) (was : m.liveAt o = true)
     (live : m'.liveAt o = true) (held : m.heldAt o h = true) (plain : Plain h)
-    (takes : m.takes m' src o h = true) (w : Comes m m' i) : Kept c env m' o i := by
+    (takes : m.takes m' src o h = true) (first : (Machine.start c : Machine P).trace.size ≤ i)
+    (w : Comes m m' i) : Kept c env m' o i := by
   by_cases put : ∃ h', m'.heldAt o h' = true ∧ Plain h' ∧ m.puts m' src o h' = true
   · obtain ⟨h', held', plain', puts⟩ := put
-    exact .inl ⟨h', held', plain', seen_of_settled t.next (taken_settled t runs w held' plain' puts)⟩
+    exact .inl ⟨h', held', plain', seen_of_settled t.next first (taken_settled t runs w held' plain' puts)⟩
   · have kept (h' : HandleHolder) (after : m'.heldAt o h' = true) : m.heldAt o h' = true := by
       rcases HandleSteps.holders_gain t.reach t.step h' after with was | puts
       · exact was
@@ -408,6 +409,26 @@ theorem size_le (start : Reaches c env (Machine.start c) m₀) (path : Reaches c
 
 /-! ## The creation -/
 
+/-- An object that a step made has no holder in a word: the place its creation
+wrote is no word's, and no later step puts a handle in one. -/
+theorem made_plain (g : Good c env J V den m) (runs : m.ended = none)
+    (first : (Machine.start c : Machine P).trace.size ≤ i) (hi : m.trace[i]? = some e)
+    (made : e.kind = .create o) (held : m.heldAt o h = true) : Plain h := by
+  intro p u eq r
+  subst eq
+  obtain ⟨m₀, m₁, s, on, low, there⟩ := locate g.reach i e first hi
+  have start := on.before.tail on.step
+  have t := (g.back start on.after).turn on.before on.step
+  have open' : m₁.ended = none := by
+    cases on.after with
+    | refl => exact runs
+    | step _ b _ _ next rest => exact ((g.back (start.tail next) rest).turn start next).running
+  have here := word_back start on.after g.faithful.stayLocal r (of_decide_eq_true held)
+  obtain ⟨_, _, _, same, ⟨hs, adm⟩, _⟩ := sole_holder (h := .place p) on.before on.step
+    (t.faithful.counted m₁ ⟨start, .refl _⟩) open' low there made (decide_eq_true here)
+  cases same
+  exact (ChildEvents.admitted_write_not_object rfl rfl adm).2 r
+
 /-- The creation of an object is settled for the holder the creating step
 leaves. -/
 theorem created_settled (t : Turn c env J V den m m' src) (runs : m'.ended = none) (low : m.trace.size ≤ j)
@@ -433,12 +454,6 @@ theorem creations_settled (g : Good c env J V den m) (runs : m.ended = none)
       exact absurd (inside hi) (Nat.not_lt.mpr first)
     · intro x y src before ih step g runs o live i e first hi made h held
       have t := g.turn before step
-      -- A handle in a word is of an object of the start, so not of `o`.
-      have plain {z : Machine P} (reach : Reaches c env (Machine.start c) z) (rows : RowsStayLocalIn c env z)
-          {h : HandleHolder} (held : z.heldAt o h = true) : Plain h := by
-        intro p u eq r
-        subst eq
-        exact start_word r (word_old reach rows r (of_decide_eq_true held))
       by_cases old : i < x.trace.size
       · have hi' := (getElem?_of_prefix t.pre old).symm.trans hi
         have there := create_old before hi' made
@@ -447,12 +462,13 @@ theorem creations_settled (g : Good c env J V den m) (runs : m.ended = none)
         by_cases kept : x.heldAt o h = true
         · exact settled_next t (past h kept)
         have puts := (HandleSteps.holders_gain before step h held).resolve_left kept
+        have plain := made_plain g runs first hi made held
         by_cases some' : ∃ h', x.heldAt o h' = true ∧ x.takes y src o h' = true
         · obtain ⟨h', held', takes⟩ := some'
           have w := past h' held'
           refine taken_settled t runs (taken_comes t old
-            (plain before t.before.stayLocal held') takes (seen_of_settled (o := o) before w).1 ?_) held
-            (plain t.next t.faithful.stayLocal held) puts
+            (made_plain (g.back before (.step _ _ _ _ step (.refl _))) t.running first hi' made held') takes
+            (seen_of_settled (o := o) before first w).1 ?_) held plain puts
           intro p u eq r l d a low hl kl _ cov
           subst eq
           simp only [SettledFor, r] at w
@@ -471,7 +487,7 @@ theorem creations_settled (g : Good c env J V den m) (runs : m.ended = none)
             have order := (g.order o i l e d (Nat.lt_of_lt_of_le old low) hi hl).1 made using'
             obtain ⟨k, lead, w⟩ := lead_before before step old low hl (use_of_object using')
               (fun _ eq => by rcases kd with k | k <;> (rw [k] at eq; cases eq)) order
-            exact put_settled t runs lead (.inr w) held (plain t.next t.faithful.stayLocal held) puts
+            exact put_settled t runs lead (.inr w) held plain puts
       · have low := Nat.le_of_not_lt old
         exact created_settled t runs low hi made held (leading_create before step low hi made) (.inl rfl)
   exact key g runs o live i e first hi made h held
@@ -548,12 +564,13 @@ theorem first_kept (t : Turn c env J V den m m' src) (runs : m'.ended = none) (l
       (t.faithful.counted m' ⟨t.next, .refl _⟩) runs lowq hq made held
     cases same
     exact .inl ⟨_, held, plain_place fun _ => (ChildEvents.admitted_write_not_object rfl rfl adm).2,
-      seen_of_settled t.next (created_settled t runs lowq hq made held lead (.inl rfl))⟩
+      seen_of_settled t.next (Nat.le_trans (start_size t.reach) lead.1)
+        (created_settled t runs lowq hq made held lead (.inl rfl))⟩
   · rcases holder live with ⟨h, held, plain, w⟩ | ⟨q, d, lowq, hq, ends⟩
     · rcases HandleSteps.holders_lose t.reach t.step h held with still | takes
       · exact .inl ⟨h, still, plain, w i lead⟩
       · exact taken_kept t runs (live_before t.reach t.step live there) live held plain takes
-          (.inl ⟨i, lead, .inl rfl⟩)
+          (Nat.le_trans (start_size t.reach) lead.1) (.inl ⟨i, lead, .inl rfl⟩)
     · obtain ⟨lowi, b, hi, use, other, _⟩ := lead
       obtain ⟨r, d', lt, hr, kind⟩ := ending_last t.reach t.step lowi hi other lowq hq ends
       exact .inr ⟨r, d', hr, kind, .inr (own_before t lowi hi use hr (by rw [kind]; rfl) lt)⟩
@@ -584,7 +601,8 @@ theorem uses_kept : ∀ (N : Nat) (m : Machine P), Good c env J V den m →
         · have old : i < x.trace.size := by
             obtain ⟨_, _, hi, _⟩ := lead
             exact Nat.lt_of_lt_of_le (inside hi) (size_le start path)
-          refine taken_kept t runs was live held plain takes (taken_comes t old plain takes w.1 ?_)
+          refine taken_kept t runs was live held plain takes
+            (Nat.le_trans (start_size on.before) lead.1) (taken_comes t old plain takes w.1 ?_)
           intro p v eq r l d a low hl kl writes cov
           have most := size_le (begin'.tail step) rest
           exact released_after gy t (fun b gb short => ih b gb (by omega)) (w.2 p v eq r) low hl kl writes
@@ -613,6 +631,6 @@ theorem holdersKeepOrder : HoldersKeepOrder := by
   intro C P Q _ c env J V den m sound permitted values reach faithful free order runs o live
   obtain ⟨settled, kept⟩ :=
     HolderOrder.holders_keep ⟨sound, permitted, values, reach, faithful, free, order⟩ runs live
-  exact ⟨fun i e hi made h held => settled i e (Nat.zero_le _) hi made h held, kept⟩
+  exact ⟨settled, kept⟩
 
 end Kernel

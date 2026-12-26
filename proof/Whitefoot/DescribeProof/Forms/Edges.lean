@@ -79,7 +79,8 @@ def goOn (P : SourcePt) (q : Option Arrival) : Row SourcePt :=
 
 section Edges
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {m : Machine SourcePt}
+  {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)}
 
@@ -216,11 +217,11 @@ variable {strand : Strand SourcePt} {fn : SourceFn} {pt : SourcePt} {pi : PosInf
 
 /-- What a form is read by: the strand's row at the point of its frame, and
 the edges of that point. -/
-structure AtRow (R : Reader) (src : SourceProgram) (env : Env) (m : Machine SourcePt) (prior : List (Machine SourcePt))
-    (s : StrandId) (f : Frame SourcePt) (st0 : State (R.setting src)) (strand : Strand SourcePt) (fn : SourceFn)
-    (pt : SourcePt) (pi : PosInfo) (rd : ActReads (R.setting src)) (fuel : Nat) : Prop where
-  expressions : ExpressionsTake R src env m prior
-  writes : WritesTake R src env m prior
+structure AtRow (R : Reader) (src : SourceProgram) (env : Env) (entryStart : EntryStart) (m : Machine SourcePt)
+    (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) (st0 : State (R.setting src))
+    (strand : Strand SourcePt) (fn : SourceFn) (pt : SourcePt) (pi : PosInfo) (rd : ActReads (R.setting src)) (fuel : Nat) : Prop where
+  expressions : ExpressionsTake R src env entryStart m prior
+  writes : WritesTake R src env entryStart m prior
   ready : Ready m s f
   at_ : m.strand? s = some strand
   fn_ : (R.source src).fn? f.point.fn = some fn
@@ -258,7 +259,7 @@ structure Begun (acc : List RowEvent) (a : ArrivalAt (R.setting src)) (held : SV
 
 /-- A row that only goes on, by the one edge of its point, which has no acts
 but the roots that leave. -/
-theorem jump_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel) {target : Option Arrival}
+theorem jump_takes (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel) {target : Option Arrival}
     (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn pt pi.stmt rd fuel =
       mkEdge fn pt [] 0 target [] none [])
     (steps : stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo pt f.act fn pi =

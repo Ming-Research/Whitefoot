@@ -142,7 +142,7 @@ private theorem find_eq {α : Type} {f g : α → Bool} (xs : List α)
 omit [DecidableEq Ty] in
 /-- A put keeps the declared types of the stack's roots unless it writes a
 whole binding of an atomic statement of a frame. -/
-theorem stackRootTy_put {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {frames : List (Frame P)}
+theorem stackRootTy_put {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {frames : List (Frame P)}
     {s t : Store} {p : Place} {v : Option Held} (hp : s.put p v = some t)
     (apart : p.path = [] → ∀ g ∈ frames, ∀ b, ((nodeOf g.point).bind fun (fn, _) => prog[fn]?) = some b →
       ∀ n ∈ b.atomicBinders, p.root ≠ .binding g.act n) :
@@ -263,7 +263,9 @@ private theorem typed_binder (d : RowRun C P Ty) {s : Store} {g : Frame P} {b : 
   obtain ⟨t', decl⟩ := binder_ref d hprog hn
   simp only [Realized.rootTy, stackRootTy] at typed
   cases hf : d.st.frames.find? (·.act == g.act) with
-  | none => simp [hf] at typed
+  | none =>
+    have away := List.find?_eq_none.mp hf g hg
+    simp at away
   | some h =>
     have hact : h.act = g.act := by simpa using List.find?_some hf
     obtain rfl := frames_unique d h (List.mem_of_find?_eq_some hf) g hg hact

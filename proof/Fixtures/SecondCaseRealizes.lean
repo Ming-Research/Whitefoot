@@ -80,7 +80,7 @@ private theorem waiting {m : M} {t : StrandId} {st : Strand Pt} {f g : F} {rest 
   rfl
 
 private theorem kept (env : Env) :
-    CapturesKept secondCaseLowered env secondCaseCells secondCasePr secondCaseProg some valuation := by
+    CapturesKept secondCaseLowered env secondCaseCells secondCasePr secondCaseProg { node := some } valuation := by
   intro m m' s t t' st st' g g' reach hs ht _ ht' _
   refine ⟨fun _ _ fn j b a _ hb ha => carry fn j b a hb ha _ _ _ _ _,
     fun _ _ _ _ _ _ fn j b a _ hb ha => carry fn j b a hb ha _ _ _ _ _, ?_⟩
@@ -93,16 +93,16 @@ private theorem kept (env : Env) :
 
 private theorem row_ok {env : Env} {m : M} {s : StrandId} {st : Strand Pt} {f : F}
     (run : RunningFrame secondCaseLowered env m s st f) :
-    frameRealizedB secondCaseLowered secondCaseCells secondCaseProg secondCasePr some
+    frameRealizedB secondCaseLowered secondCaseCells secondCaseProg secondCasePr { node := some }
       (valuation m f) ins m st f = true ∧ noCreation (rowResult m st f) = true ∧
-    frameFactsB secondCaseLowered secondCaseCells secondCaseProg secondCasePr some ins m st f = true := by
+    frameFactsB secondCaseLowered secondCaseCells secondCaseProg secondCasePr { node := some } ins m st f = true := by
   have h := live_node run.1 run.2.1
   unfold node at h
   have both := Bool.and_eq_true_iff.mp (runningAll_at (Bool.and_eq_true_iff.mp h).2 run)
   exact ⟨(Bool.and_eq_true_iff.mp both.1).1, (Bool.and_eq_true_iff.mp both.1).2, both.2⟩
 
 private theorem no_create (env : Env) :
-    CreationsWalkTheirType secondCaseLowered env secondCaseCells secondCaseProg some := by
+    CreationsWalkTheirType secondCaseLowered env secondCaseCells secondCaseProg { node := some } := by
   intro m s st f store evs k w v d n run h
   have hc := (row_ok run).2.1
   unfold rowResult at hc
@@ -111,7 +111,7 @@ private theorem no_create (env : Env) :
 
 private theorem no_statements {env : Env} {m : M} (reach : Reaches secondCaseLowered env start m)
     (live : m.ended = none) {st : Strand Pt} (mem : st ∈ m.strands) :
-    guardStateFit secondCaseCells secondCaseProg some m st = true ∧ beginCapture secondCaseLowered m st = none := by
+    guardStateFit secondCaseCells secondCaseProg { node := some } m st = true ∧ beginCapture secondCaseLowered m st = none := by
   have ok := live_node reach live
   simp only [node, Bool.and_eq_true] at ok
   have absent := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok.1.1.2 st mem)).1
@@ -133,7 +133,7 @@ theorem statements_live (env : Env) : StatementObjectsLive (P := Pt) secondCaseL
 /-- What a run passes of the shared states: no strand has a statement, and
 each row was checked. -/
 theorem facts {env : Env} {m : M} (reach : Reaches secondCaseLowered env start m) :
-    MachineFacts secondCaseLowered env secondCaseCells secondCasePr secondCaseProg some m := by
+    MachineFacts secondCaseLowered env secondCaseCells secondCasePr secondCaseProg { node := some } m := by
   refine ⟨statements_live env m reach, fun s st f fn j run point => ?_,
     ⟨fun live st mem f after o capture => ?_, fun live st mem => (no_statements reach live mem).1,
       fun s st f fn j run point => ?_⟩⟩
@@ -149,12 +149,13 @@ private theorem no_apart {fn j : Nat} {p q : RPlace String}
   split at hd <;> simp [Query.toObligation, Query.toValues] at hd
 
 theorem realizes (env : Env) :
-    RealizesProgram secondCaseLowered env secondCaseCells secondCasePr secondCaseProg some valuation := by
+    RealizesProgram secondCaseLowered env secondCaseCells secondCasePr secondCaseProg { node := some } valuation := by
   have h := static_ok
   unfold staticPremises at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := h
-  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, rfl, h10, ?_,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h
+  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, rfl,
+    .empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel), ?_,
     no_create env, kept env, lawful⟩
   intro m s st f run
   obtain ⟨fn, j, hp, hstep, hjoin⟩ := frameRealizedB_spec ins_eq (row_ok run).1

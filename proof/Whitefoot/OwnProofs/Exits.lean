@@ -162,7 +162,7 @@ variable {P Ty : Type} [DecidableEq Ty]
 /-- The control of a scope exit goes on at a successor or the loop head of
 its node. -/
 theorem next_of_scopeExit {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
-    {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
+    {nodeOf : NodeMap P Ty} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
     {u : Store} {act : ActId} {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     (hn : c.body.nodes[c.node]? = some node)
     (hc : controlMatches c fn prog nodeOf val st0 node.evs u act (.scopeExit es rs n) = true) :

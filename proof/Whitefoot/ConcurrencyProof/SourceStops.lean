@@ -40,9 +40,9 @@ structure RowsSettle [Code C P] (c : C) (G : P → Prop) : Prop where
   entry : G (Code.entry c)
   rows : ∀ pt act, G pt → RowEnds (Control.Settled G) Fine (Code.rowAt c pt act)
 
-theorem siteCode_rowsSettle {c : SiteCode} (formed : SitesFormed c)
-    (texts : ReaderTexts c.base.params c.base.source) : RowsSettle c c.Placed :=
-  ⟨c.entry_placed, fun _ act placed => SiteCode.rowAt_ends formed texts placed act⟩
+theorem siteCode_rowsSettle {c : Started SiteCode} (formed : SitesFormed c.code)
+    (texts : ReaderTexts c.code.base.params c.code.base.source) : RowsSettle c c.code.Placed :=
+  ⟨c.code.entry_placed, fun _ act placed => SiteCode.rowAt_ends (c := c.code) formed texts placed act⟩
 
 namespace SourceStops
 
@@ -589,8 +589,8 @@ end SourceStops
 
 /-- Each reason a strand of an execution of a source's code is stuck for has
 an owner, and is none of those the code excludes. -/
-theorem siteCode_stops {c : SiteCode} {env : Env} (formed : SitesFormed c)
-    (texts : ReaderTexts c.base.params c.base.source) {m : Machine SourcePt}
+theorem siteCode_stops {c : Started SiteCode} {env : Env} (formed : SitesFormed c.code)
+    (texts : ReaderTexts c.code.base.params c.code.base.source) {m : Machine SourcePt}
     (reach : Reaches c env (Machine.start c) m) {s : StrandId} {why : String}
     (h : stepStrand c env m s = .stop (.stuck why)) : Fine why :=
   SourceStops.fine (siteCode_rowsSettle formed texts) reach h
@@ -598,8 +598,8 @@ theorem siteCode_stops {c : SiteCode} {env : Env} (formed : SitesFormed c)
 /-- A strand of an execution of a source's code stuck for a reason of chapter
 12's is so for one of a start's join, of an atomic statement's beginning or of
 its guard. -/
-theorem siteCode_contextStops {c : SiteCode} {env : Env} (formed : SitesFormed c)
-    (texts : ReaderTexts c.base.params c.base.source) {m : Machine SourcePt}
+theorem siteCode_contextStops {c : Started SiteCode} {env : Env} (formed : SitesFormed c.code)
+    (texts : ReaderTexts c.code.base.params c.code.base.source) {m : Machine SourcePt}
     (reach : Reaches c env (Machine.start c) m) {s : StrandId} {why : String}
     (h : stepStrand c env m s = .stop (.stuck why)) (owner : stuckOwner why = some .contexts) :
     why ∈ joinStops ∨ why ∈ statementStops ∨ why ∈ guardStops := by

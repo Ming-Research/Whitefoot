@@ -31,7 +31,7 @@ def shares (tc : TypeCells T) (L : Lowered) (m : Machine Pt) (st : Strand Pt) : 
   st.frames.all fun f =>
     match nodeAt? tc L.prog L.pr f.point.1 f.point.2 with
     | some (c, a, _) =>
-      targetsShared tc Sym.own m.store (stackRootTy L.prog (fun p => some p) st.frames m.store)
+      targetsShared tc Sym.own m.store (stackRootTy L.prog { node := fun p => some p } st.frames m.store)
         c.body f.act (fun _ => none) a
     | none => false
 
@@ -59,7 +59,7 @@ def staticsBesideTyping (tc : TypeCells T) (L : Lowered) : Bool :=
   accepted tc L.pr L.prog && programFormed tc L.pr L.prog && programArgsApart tc L.pr L.prog &&
     tailArgsFromParams tc L.pr L.prog && rowsCover tc L.pr L.prog && writesFromRows L.prog &&
     refArgsApart tc L.pr L.prog && namesFormed L.prog &&
-    entryTakesNothing L.prog && noReboundHolders tc L.pr L.prog &&
+    entryHasNoParameter L.prog && noReboundHolders tc L.pr L.prog &&
     constantsHeld tc L.prog (Machine.start L : Machine Pt).store && L.insAgree
 
 /-- Check the rows independently of the static premises, using the same
@@ -67,9 +67,9 @@ analysis at each visit to a node across interleavings. -/
 def realized (tc : TypeCells T) (L : Lowered) : Bool :=
   let ins := L.prog.zipIdx.map fun (b, i) => (analyzeBody tc (L.pr i) b).pass.ins
   walk L env (fun m => envFree L m && m.record &&
-    realizedAt L tc L.prog L.pr (fun p => some p) Sym.own (fun fn _ => ins.getD fn []) m)
-    (Created.next L tc L.prog fun p => some p) (fun a _ => a.ok) 40
-    (Created.start L tc L.prog fun p => some p) (Machine.start L)
+    realizedAt L tc L.prog L.pr { node := fun p => some p } Sym.own (fun fn _ => ins.getD fn []) m)
+    (Created.next L tc L.prog { node := fun p => some p }) (fun a _ => a.ok) 40
+    (Created.start L tc L.prog { node := fun p => some p }) (Machine.start L)
 
 /-- Whether the row the root strand's first frame is about to run fails the
 check of the open state at the row's exit (`openStateFit`). -/
@@ -254,7 +254,7 @@ def endRefused (L : Lowered) : Bool :=
   let ins := L.prog.zipIdx.map fun (b, i) => (analyzeBody statusCells (L.pr i) b).pass.ins
   (untilPoint L (2, 1) 18 (Machine.start L)).any fun m =>
     beforeEnd m && source statusCells L m && stateUnfit statusCells L m &&
-      !realizedAt L statusCells L.prog L.pr (fun p => some p) Sym.own (fun fn _ => ins.getD fn []) m
+      !realizedAt L statusCells L.prog L.pr { node := fun p => some p } Sym.own (fun fn _ => ins.getD fn []) m
 
 #guard [interference true, interference false, outsideBlock true skippedEnd,
   outsideBlock false skippedEnd].all endRefused

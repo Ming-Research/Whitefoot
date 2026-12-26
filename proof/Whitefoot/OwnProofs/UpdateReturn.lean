@@ -530,7 +530,9 @@ theorem untyped (n : String) (s : Store) : d.R.rootTy callers s (.binding d.f.ac
   rw [k.stack] at order
   simp only [Realized.rootTy, stackRootTy]
   cases found : callers.find? (·.act == d.f.act) with
-  | none => rfl
+  | none =>
+    exact StackOrder.callerTy_none d.reached (List.mem_of_find?_eq_some d.running.2.2.1)
+      (by rw [k.stack]; exact List.mem_cons_self) n
   | some g =>
     have act : g.act = d.f.act := by simpa using List.find?_some found
     have lt := ((List.pairwise_cons.mp order).1 g (List.mem_of_find?_eq_some found)).2

@@ -203,11 +203,12 @@ theorem caller {g : Frame P} {rest : List (Frame P)}
               · exact .inr ⟨o, root⟩
           have quiet := return_dest_quiet T.reach T.run T.running T.row.hfr rfl T.res mem target
           have all := T.write dropped put (fun a x root => by
-            have act := return_act T.run T.running T.row.hfr rfl mem root
-            obtain ⟨k, hk, rfl⟩ := List.mem_map.mp act
-            exact ExitHistory.frame_ids T.reach T.live T.row.hmem k (by
+            have top : f ∈ st.frames := by
               rw [T.row.hfr]
-              exact List.mem_cons_of_mem _ hk)) (by
+              exact List.mem_cons_self
+            have near := (StackOrder.destsBelow T.reach T.row.hmem f top d mem).1
+            rw [root] at near
+            exact near.1.trans (ExitHistory.frame_ids T.reach T.live T.row.hmem f top)) (by
             rw [nstore]
             exact quiet_back (fun _ h => Store.root?_of_dropActivation h) quiet)
           exact all.weaken (fun _ h => h) (fun _ h => h) fun o => by simp [Held.handleList]

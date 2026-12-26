@@ -313,11 +313,12 @@ private theorem waiting_quiet {R : Realized C P Ty} {m : Machine P} {frames : Li
       exact hole_quiet hg hp hx
     · exact waiting_quiet hx hs.2.2.2 (List.mem_append_left _ hp) hm
 
-/-- The place of a return in a binding is a waiting frame's. -/
-theorem return_act (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
+/-- The place of a return in a binding is a waiting frame's or the entry's
+caller's. -/
+theorem return_act (reach : R.Reached m) (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
     (stack : st.frames = f :: callers) {g : Frame P} {rest : List (Frame P)} (split : callers = g :: rest)
     {q : Place} (hq : q ∈ f.dests) {a : ActId} {x : String} (root : q.root = .binding a x) :
-    a ∈ callers.map Frame.act := by
+    a ∈ callers.map Frame.act ∨ CallerAct R a := by
   obtain ⟨_, waiting⟩ := running_agrees run running stack
   obtain ⟨_, _, _, t, _, _, _, ready⟩ :=
     pending_of_suspended callers [] f waiting [] f g rest (by rw [split]; rfl) q hq
@@ -335,8 +336,9 @@ theorem return_act (run : R.AgreedRun m) (running : RunningFrame R.code R.env m 
   · rename_i k hk
     have act : k.act = a := by simpa using List.find?_some hk
     rw [← act]
-    exact List.mem_map_of_mem (List.mem_of_find?_eq_some hk)
-  · cases some_
+    exact .inl (List.mem_map_of_mem (List.mem_of_find?_eq_some hk))
+  · obtain ⟨_, typed⟩ := Option.isSome_iff_exists.mp some_
+    exact .inr (StackOrder.callerAct_of_typed reach typed)
 
 /-- After the row of a return the places it writes own nothing. -/
 theorem return_dest_quiet (reach : R.Reached m) (run : R.AgreedRun m)
@@ -345,13 +347,15 @@ theorem return_dest_quiet (reach : R.Reached m) (run : R.AgreedRun m)
     (res : R.result m st f = .ok store evs ctl) {q : Place} (hq : q ∈ f.dests)
     (root : (∃ a x, q.root = .binding a x) ∨ ∃ o, q.root = .state o) : Quiet store q := by
   rcases root with ⟨a, x, root⟩ | ⟨o, root⟩
-  · obtain ⟨agrees, waiting⟩ := running_agrees run running stack
+  · rcases return_act reach run running stack split hq root with here | outer
+    rotate_left
+    · exact return_quiet reach run running stack res hq (.inr ⟨a, x, root, outer⟩)
+    obtain ⟨agrees, waiting⟩ := running_agrees run running stack
     have after := suspendedFramesAgree C P Ty R m s st f callers store evs ctl reach running stack agrees waiting
       run res
-    have quiet := waiting_quiet (R := R.valuedAt m) root after (List.mem_append_right _ hq)
-      (return_act run running stack split hq root)
+    have quiet := waiting_quiet (R := R.valuedAt m) root after (List.mem_append_right _ hq) here
     rwa [Machine.afterRow_store] at quiet
-  · exact return_quiet reach run running stack res hq root
+  · exact return_quiet reach run running stack res hq (.inl ⟨o, root⟩)
 
 /-- A row takes the handles its control carries from the store. -/
 theorem row_moves (reach : R.Reached m) (run : R.AgreedRun m) (keeps : RowsKeepHandles R)

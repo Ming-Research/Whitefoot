@@ -49,6 +49,10 @@ A join bounds the first 512 integers and lengths in a value, its fields, `Box` c
 - rejected: an agent proposed bounding every integer and length, with no ceiling; the overseer rejected it for the owner, because the bounds double with each level of nested structs, and past 4,096 every later proof is refused (data: `research/investigations/payload-bounds-at-joins/RESULTS.md`).
 - rejected: an agent proposed always bounding the length of a range the arms choose; the architect rejected it for the owner, because no surveyed program is refused for it, one written invariant gives the bound, and each such join would prove more bounds.
 
+### decision joins-bound-the-length-of-a-joined-reference
+A join bounds the length of a joined run reference as it bounds any other length, in the draft's STATE-4, the new derivation and the Lean state model.
+- rejected: an agent proposed excepting such a length in the draft; the overseer rejected it for the owner, because the rule would gain an exception and proofs over two such lengths would be refused (data: `research/investigations/spec-redesign/written-gaps-1974/README.md`).
+
 ### decision a-row-asks-the-theory-step-whether-its-point-is-contradictory
 Only an operation row asks whether its point is contradictory before it publishes, by the theory step with no split; no verdict asks whether a proved goal's state is.
 - replaced: asking the whole state for a contradiction before each source publishes and at each proved goal was on main; the owner changed it, because q-guarded-goals' and q-steps' literals grew 7.35 to 7.73 times per doubling (data: `research/investigations/one-derivation-on-values/RESULTS.md`).
@@ -62,6 +66,10 @@ The new derivation first runs its own decision on the given literals connected t
 ### decision join-choices-are-probed-never-split
 A join's choice is probed and never split into cases, in the draft's DER-1 step 4, its Lean model and the new derivation alike.
 - rejected: an agent proposed trying a join's cases nested up to k levels like other open items; the architect rejected it for the owner, because the draft's rule and Lean proof would change and the checking work would grow.
+
+### decision a-join-has-one-choice
+A join has one choice, whose cases each give all of its joined values their values on one input, in the draft's DER-1, its Lean model and the new derivation alike.
+- replaced: a choice for each joined value, in the Lean model, was on main; the overseer changed it for the owner, because a sum over two values of one three-way join, which the checker proves, stayed open in the model (data: `research/investigations/spec-redesign/written-gaps-1974/README.md`).
 
 ### decision near-values-only-grow
 A join's choice is near through values that only grow along a branch, compared by name, in the draft's DER-1 step 4, its Lean model and the new derivation's search alike.

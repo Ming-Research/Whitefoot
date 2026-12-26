@@ -423,11 +423,12 @@ def callEnd {P : Type} : Control P → Option (CallEnd P)
 /-- Code `c'` is code `c` with the call at node `j` of function `fn`
 deduplicated with the call at node `i` of the same activation: it copies the
 results that call's destinations `src` hold to its own destinations `dst` and
-goes on where the call would resume. Every other row, the entry and the named
-constants are `c`'s. -/
+goes on where the call would resume. Every other row, the entry, what it
+receives and the named constants are `c`'s. -/
 def DedupedAt {T C P : Type} [Code C P] (c c' : C) (r : Realization T P) (fn : String) (i j : Nat) :
     Prop :=
   Code.entry c' = Code.entry c ∧ Code.consts (P := P) c' = Code.consts (P := P) c ∧
+  Code.entryStart (P := P) c' = Code.entryStart (P := P) c ∧
   (∀ pt act, r.site pt ≠ some (fn, j) → Code.rowAt c' pt act = Code.rowAt c pt act) ∧
   ∀ pt act, r.site pt = some (fn, j) →
     ∃ (src dst : List Place) (resume : P), src.length = dst.length ∧

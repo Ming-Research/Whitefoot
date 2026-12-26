@@ -236,7 +236,7 @@ end Records
 
 /-! ## The readings of an execution's machines -/
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- The record of an activation at an execution's newest machine. -/
 def recordOf (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) (s : StrandId) (act : ActId) :
@@ -255,7 +255,8 @@ theorem recordsOf_cons (m m0 : Machine SourcePt) (before : List (Machine SourceP
 /-- A step that leaves a strand's record as it was leaves the arrival records
 of its activations as they were. -/
 theorem recordOf_same {m m0 : Machine SourcePt} {before : List (Machine SourcePt)} {s : StrandId}
-    (ex : Execution (R.code src) env (m :: m0 :: before)) (same : m.strand? s = m0.strand? s) (act : ActId) :
+    (ex : Execution (R.started src start received) env (m :: m0 :: before))
+    (same : m.strand? s = m0.strand? s) (act : ActId) :
     recordOf R src (m :: m0 :: before) s act = recordOf R src (m0 :: before) s act := by
   have nd := strandIds_nodup (execution_reaches ex _ _ (fromStart_last m (m0 :: before)))
   unfold recordOf
@@ -290,16 +291,17 @@ theorem recordsOf_some (m : Machine SourcePt) :
 
 /-- The activation of a strand that executes a row next has a record. -/
 theorem ready_recorded : ∀ {prior : List (Machine SourcePt)} {m : Machine SourcePt} {s : StrandId}
-    {f : Frame SourcePt}, Execution (R.code src) env (m :: prior) → Ready m s f →
+    {f : Frame SourcePt}, Execution (R.started src start received) env (m :: prior) → Ready m s f →
       (recordOf R src (m :: prior) s f.act).isSome = true
   | [], m, s, f, ex, ready => by
-    have start : m = Machine.start (R.code src) := ex
+    have begun : m = Machine.start (R.started src start received) := ex
     obtain ⟨_, st, found, _, _, _, rest, frames⟩ := ready
     obtain ⟨a, mem, strand, frame⟩ := startArrivals_of found frames
     exact arrivalsInto_arrived (joinOf := (R.symbolic src).joinOf) (preds := (R.symbolic src).preds)
       (opens := (R.symbolic src).opens) m (startArrivals m) [] ⟨a, mem, strand, by rw [frame]⟩
   | m0 :: before, m, s, f, ex, ready => by
-    have ex' : (∃ from_, stepAt (R.code src) env m0 from_ = some m) ∧ Execution (R.code src) env (m0 :: before) := ex
+    have ex' : (∃ from_, stepAt (R.started src start received) env m0 from_ = some m) ∧
+        Execution (R.started src start received) env (m0 :: before) := ex
     obtain ⟨⟨from_, step⟩, earlier⟩ := ex'
     by_cases same : m.strand? s = m0.strand? s
     · exact recordOf_later (ready_recorded earlier (ready_of_same (running_of_stepAt step) ready same))
@@ -492,19 +494,21 @@ theorem arrival_kept {m m' : Machine SourcePt} {prior prior' : List (Machine Sou
 
 /-- Part L4's premises hold at every machine of an execution of an accepted
 program that no execution races in. -/
-theorem owned_reached {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) :
-    (w.realized src env).Reached m ∧ (w.realized src env).AgreedRun m := by
-  have all := reached_of_realizes (R := w.realized src env) (codeRealizes h.accepts h.ownership free)
+theorem owned_reached {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) :
+    (w.realized src env start received).Reached m ∧ (w.realized src env start received).AgreedRun m := by
+  have all := reached_of_realizes (R := w.realized src env start received) (codeRealizes h.accepts h.ownership free)
     (h.ownership.holds free) h.ownership.constants (h.ownership.handles free) (h.ownership.walks free)
     (h.ownership.starts free) h.ownership.waits (h.ownership.contents free) m reach
   exact ⟨all.1, all.2.2.1⟩
 
 /-- Two machines of an execution hold the same at every named constant. -/
 theorem constants_kept {τ : RelSetting} {m m' : Machine SourcePt}
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
-    (reach' : Reaches (R.code src) env (Machine.start (R.code src)) m') : ConstantsKept τ m.store m'.store :=
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (reach' : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m') :
+    ConstantsKept τ m.store m'.store :=
   fun x _ _ _ => ((reaches_keeps_constants reach).1 x).trans ((reaches_keeps_constants reach').1 x).symm
 
 /-- A step of an accepted program's execution that leaves a ready strand's
@@ -512,9 +516,11 @@ record as it was, so one of another strand or of the host, leaves what the
 state at its point reads as it was, and the versions follow the store still:
 the clause `others` of `OthersKeep` but for the hidden slots, where each root of
 that state is placed under a root the strand can read. -/
-theorem others_kept {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
-    (ex : Execution (R.code src) env (m :: m0 :: before)) {s : StrandId} {f : Frame SourcePt} {st : Strand SourcePt}
+theorem others_kept {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m m0 : Machine SourcePt} {before : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: m0 :: before)) {s : StrandId} {f : Frame SourcePt}
+    {st : Strand SourcePt}
     (ready : Ready m s f) (same : m.strand? s = m0.strand? s) (found : m0.strand? s = some st)
     (placed : ∀ state, R.stateAt src (SPt.of f.point) = some state →
       ∀ x ∈ state.roots, ∀ p, (R.reading src m0 before s f).place x.1 = some p → Readable s st.holding p.root)
@@ -525,7 +531,8 @@ theorem others_kept {w : Witness R} {permits : HostPermits} (h : DescribePremise
       (VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m0 before s f) inputs →
         VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m (m0 :: before) s f)
           inputs) := by
-  have both : (∃ from_, stepAt (R.code src) env m0 from_ = some m) ∧ Execution (R.code src) env (m0 :: before) := ex
+  have both : (∃ from_, stepAt (R.started src start received) env m0 from_ = some m) ∧
+      Execution (R.started src start received) env (m0 :: before) := ex
   obtain ⟨⟨from_, step⟩, earlier⟩ := both
   have reach' := execution_reaches ex _ _ (fromStart_last m (m0 :: before))
   have reach := execution_reaches earlier _ _ (fromStart_last m0 before)

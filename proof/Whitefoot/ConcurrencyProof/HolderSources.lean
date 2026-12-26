@@ -54,8 +54,9 @@ theorem plain_place (h : ∀ u, p.root ≠ .word u) : Plain (.place p) := fun _ 
   cases eq
   exact h u
 
-/-- What is settled for a holder is seen at it. -/
+/-- What is settled for a holder is seen at it, for an event of a step. -/
 theorem seen_of_settled (reach : Reaches c env (Machine.start c) m) {h : HandleHolder}
+    (first : (Machine.start c : Machine P).trace.size ≤ i)
     (w : SettledFor c env m i h) : Seen c env m o i h := by
   have access {p : Place} (w : BeforeAccessOf c env m (·.writes = true) p i) :
       BeforeAccessOf c env m (fun _ => True) p i := by
@@ -64,7 +65,9 @@ theorem seen_of_settled (reach : Reaches c env (Machine.start c) m) {h : HandleH
   have used {u : ObjId} (w : ∃ (k : Nat) (e : Event), m.trace[k]? = some e ∧ e.kind = .create u ∧
       AtOrBefore m.trace i k) : UsedUnended c env m u i := by
     obtain ⟨k, e, hk, made, before⟩ := w
-    obtain ⟨m₀, m₁, s, on, low, there⟩ := locate reach k e hk
+    obtain ⟨m₀, m₁, s, on, low, there⟩ :=
+      locate reach k e (Nat.le_trans first (before.elim (fun eq => Nat.le_of_eq eq)
+        fun hb => Nat.le_of_lt (StrandOrder.hb_lt hb))) hk
     exact ⟨m₀, m₁, s, k, on, ⟨e, mem_events low there, by rw [made]; exact create_uses u⟩,
       leading_create on.before on.step low there made, before,
       unended_new on.before (create_new on.before on.step low there made).1⟩

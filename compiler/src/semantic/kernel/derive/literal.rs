@@ -234,6 +234,16 @@ impl Literal {
         self.lin.atoms()
     }
 
+    /// Writes an equality or a disequality over the one of its expression
+    /// and its negation that has a positive first number, so that two that
+    /// swap their sides are one literal [PRF-1].
+    pub(crate) fn orient(&mut self) {
+        let first = self.lin.terms.first().map_or(&self.lin.constant, |(_, coefficient)| coefficient);
+        if matches!(self.rel, Rel::Eq | Rel::Ne) && first.is_negative() {
+            self.lin = self.lin.scaled(&Num::from(-1_i128));
+        }
+    }
+
     /// The one literal that holds wherever this does not: an equality's
     /// disequality and an exclusion's inclusion among them, which
     /// [`Self::negation`] gives by cases.

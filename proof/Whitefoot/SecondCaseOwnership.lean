@@ -24,6 +24,7 @@ theorem provesHoldsOfCover : ProvesHoldsOfCover := by
     rw [ha] at cov
     have he := ha
     unfold ArrivalReading.aligned at he
+    have point : nodeOf f.point = some (fn, j) := point
     rw [point] at he
     cases hs : stAt fn j with
     | none => simp [hs] at he

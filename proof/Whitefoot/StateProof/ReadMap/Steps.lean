@@ -169,7 +169,8 @@ abbrev OP (σ : StateSetting) (L : ObservationPath) (path : Path) (ty : σ.Ty) (
 /-- The descriptor parts an observation lists ahead of a selection. -/
 theorem deps_desc (path : Path) (ty : σ.Ty) (a : Owned) (q : LayoutQuery) :
     ∀ p ∈ (layoutPaths σ ty a q).map (fun r =>
-      ({ path := path ++ r, value := a.at? r, support := true, descriptor := true } : ObservedPart)),
+      ({ path := path ++ r, value := listedValue σ ty a q r, support := true, descriptor := true,
+         lookup := lookupOf σ ty a q r } : ObservedPart)),
       p.descriptor = true := by
   intro p hp
   obtain ⟨r, -, rfl⟩ := List.mem_map.1 hp
