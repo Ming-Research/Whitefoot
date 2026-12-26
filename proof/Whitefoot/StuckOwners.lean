@@ -103,7 +103,7 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a member with no call",
      .exact "a member that moves a part of a binding",
      .exact "a member that is no call of a function of the source",
-     .exact "no function of the site",
+     .exact "a site in no function of the source",
      .exact "a member with no call of a function of the source",
      .exact "a member that is no expression statement"]),
    (.operations,
