@@ -304,6 +304,8 @@ theorem make_tested {k : String} (kind : (testKind? s).getD s.prod = k) (test : 
     · have kind : s.prod = k := kind
       exact test.elim (fun is => .inl (kind.trans is)) fun is => .inr (.inl (kind.trans is))
 
+end Making
+
 /-- Close `Making` from the facts the edges' dispatch leaves. -/
 local macro "making" : tactic => `(tactic| first
   | exact make_tuple (by assumption) (by assumption) (by assumption)
@@ -315,8 +317,6 @@ local macro "making" : tactic => `(tactic| first
   | exact make_returned (by assumption) (by assumption) (by assumption)
   | exact make_tested (by assumption) (by decide) (by first | assumption | with_unfolding_all assumption)
       (by assumption))
-
-end Making
 
 /-- A start that a binding or an expression statement stands for. -/
 theorem started_sited {s e : Tree} {phase : Nat} {rd : ActReads σ} {fuel : Nat} {launch : String → String}
