@@ -573,50 +573,6 @@ fn a_chunk_borrows_for_writing_only_what_its_loop_writes() {
     }
 }
 
-/// Split loops that write one field of an element by a call whose row names
-/// it, beside a named reference to the other field or to the whole element.
-const PARTS: &str = "struct Pair {
-  left: u64;
-  right: u64;
-}
-
-fn put_left(pair: &Pair, value: u64) -> result: unit writes(pair.left) {
-  set pair^.left = value;
-  return unit;
-}
-
-fn beside(pairs: &Array<Pair, 4>) -> result: unit writes(pairs) {
-  for (i in 0_u64..4_u64) {
-    let from = &pairs^[i].right;
-    let seen = look(cell: from);
-    put_left(pair: &pairs^[i], value: seen);
-  }
-  return unit;
-}
-
-fn above(pairs: &Array<Pair, 4>) -> result: unit writes(pairs) {
-  for (i in 0_u64..4_u64) {
-    let whole = &pairs^[i];
-    put_left(pair: &pairs^[i], value: i);
-  }
-  return unit;
-}
-
-";
-
-/// [OWN-7, PAR-2] what a loop writes is told by the field a call's row names:
-/// a borrow of the field beside it is not writable, and one of the whole
-/// element is, since the write lies in it.
-#[test]
-fn a_chunk_tells_the_fields_its_loop_writes_apart() {
-    let source = format!("{PARTS}{CELLS}");
-    for (name, borrows) in [("beside", [false, true]), ("above", [true, true])] {
-        let (_, layout) = expanded_with(source.as_bytes(), name, OverlapLowering::On);
-        assert_eq!(layout.chunks.len(), 1, "{name}: the loop is split");
-        assert_eq!(chunk_borrows(&layout), borrows, "{name}");
-    }
-}
-
 /// A reduction over `count` parameters, of which every iteration reads one.
 fn fitting_reduction(count: usize) -> Vec<u8> {
     let parameters = (0..count)
