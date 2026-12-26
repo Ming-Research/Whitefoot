@@ -10,7 +10,7 @@ const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  re
 
 /// The paths of a parameter `w` of the type `&Paged<Held>`, in the canonical
 /// order.
-const PATHS: [&str; 9] = [
+const PATHS: [&str; 10] = [
     "w",
     "w.cap",
     "w.last",
@@ -20,6 +20,7 @@ const PATHS: [&str; 9] = [
     "w.len",
     "w.pages.len",
     "w.pages[k]",
+    "w.pages[k].len",
 ];
 
 type Entry<'path> = (bool, &'path str);
@@ -54,7 +55,7 @@ fn windows(path: &str) -> Vec<&str> {
 /// failed one is cited at, and words of that condition's sentence.
 fn answer<'path>(entries: &[Entry<'path>]) -> Option<(Entry<'path>, &'static str)> {
     for (at, &(write, path)) in entries.iter().enumerate() {
-        if write && [".cap", ".head", ".pages.len"].iter().any(|end| path.ends_with(end)) {
+        if write && [".cap", ".head", ".pages.len", ".pages[k].len"].iter().any(|end| path.ends_with(end)) {
             return Some(((write, path), "names no measure but"));
         }
         if entries[..at].iter().any(|other| other.0 == write && word(other.1) == word(path)) {
@@ -211,12 +212,23 @@ fn with_the_replacement(ty: &str, row: &str, category: &str) -> String {
 }
 
 /// [DIAG-5] a repair carried out as it directs lets EFF-1 succeed: a read of
-/// the page count beside its write is under the `writes(w.len)` that takes
-/// the write's place, so the repair says that it goes too.
+/// the page count beside its write, or beside a write of a page's length, is
+/// under the `writes(w.len)` that takes the write's place, so the repair says
+/// that it goes too.
 #[test]
 fn the_repair_of_a_written_page_count_leaves_no_covered_read() {
-    let row = with_the_replacement("&Paged<u64>", "reads(w.pages.len), writes(w.pages.len)", "reads");
-    assert_accepted(&formals("&Paged<u64>", &[row]), RuleSet::Draft);
+    let mut wrong = Vec::new();
+    for (ty, row) in [
+        ("&Paged<u64>", "reads(w.pages.len), writes(w.pages.len)"),
+        ("&Paged<u64>", "reads(w.pages.len), writes(w.pages[k].len)"),
+        ("&Box<Paged<u64>>", "reads(w.inner.pages.len), writes(w.inner.next), writes(w.inner.pages[k].len)"),
+    ] {
+        let repaired = with_the_replacement(ty, row, "reads");
+        if let Err(failure) = judge(&formals(ty, std::slice::from_ref(&repaired)), RuleSet::Draft) {
+            wrong.push(format!("{row} over {ty}, repaired as {repaired}: {failure}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
 }
 
 /// [DIAG-5] the entry the repair of a written measure writes is itself
@@ -260,8 +272,10 @@ fn no_small_rows_repair_writes_a_refused_entry() {
     let mut valid = Vec::new();
     for row in &rows {
         let (cited, _) = answer(row).expect("a refused row");
+        // The length of a page changes only with its window's [EFF-1].
+        let changed = word(&cited.1.replace(".pages[k].len", ".len"));
         let covers = |entry: &Entry<'_>| {
-            *entry != cited && entry.0 && at_or_below(&word(cited.1), &word(entry.1))
+            *entry != cited && entry.0 && at_or_below(&changed, &word(entry.1))
         };
         if row.iter().any(covers) {
             continue;
