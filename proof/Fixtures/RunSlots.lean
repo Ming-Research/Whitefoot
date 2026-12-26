@@ -19,6 +19,11 @@ The fourth clause says that each subscript on the path of the selected target is
 a value of `u64` (`SubscriptsCounted`), and is decided of the same roots of runs
 with a literal, a loop's binder and a header's own subscript, below a parameter
 and below a run.
+
+The fifth says that a root whose reference has only known places holds a value,
+also once its use has ended. It is decided of every such root of runs that move
+the owner a reference refers into, before a loop that binds the reference again
+and in one that does not.
 -/
 
 namespace RunSlots
@@ -209,6 +214,59 @@ theorem key_leads_nowhere (I : ChapterInput) {t : Ty} (keyed : I.cells.keyed t =
   simp [pathTy, none']
 
 end RunSlots.Subscripts
+
+/-! ## The value a reference variable keeps -/
+
+namespace RunSlots.Values
+
+open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments SelectedReferences
+
+/-- A root at a point of a run. -/
+structure HeldRoot where
+  /-- Whether every path to the point gives it a known place (`placesKnown`),
+  which no version but a reference's has. -/
+  known : Bool
+  /-- Whether its binding is valid. -/
+  valid : Bool
+  /-- Whether a loop's header gave it a target. -/
+  ofHeader : Bool
+  present : Bool
+  deriving BEq, Repr
+
+def heldRoots {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : ArrivalAt σ) (v : SValuation) : List HeldRoot :=
+  let memo := evalAll σ v st
+  st.roots.map fun (root, ver) =>
+    { known := st.placesKnown ver, valid := (a.place root).any fun p => σ.refValid a.history p.root
+      ofHeader := (st.targetsOf st.nodes.length ver).any (·.choice.isSome), present := (contentIn memo ver).isSome }
+
+def rootsAlong (text : String) : Except String (List HeldRoot) := do
+  let r ← followRun DeclaredPlaces.params text
+  let found ← r.carries.mapM fun (k : FactsCarry) => do
+    let some f := atPoint k.prev | return []
+    let st ← r.stateOf f
+    return heldRoots st (r.read k f) (r.value k f)
+  return found.flatten
+
+/-- The owner `r` refers into moves away before the loop that binds `r` again:
+the header takes a reference whose use has ended. -/
+def endedEntering := program purseDecl ["  let s = make_purse(first: 6_u64);", "  let k = 7_u64;", "  let r = &s.count;",
+  "  let Purse(count: c, token: t) = move s;", "  let Token(number: n, mark: m) = move t;",
+  "  for (i in 0_u64..2_u64) {", "    set r = &k;", "    let b = r^;", "  }", "  let e = k;"]
+
+/-- Every root with known places holds a value, and some root is as each of
+`seen` asks. -/
+def expectPresent (what text : String) (seen : List (HeldRoot → Bool)) : IO Unit :=
+  expectRun what (fun rs => rs.all (fun r => !r.known || r.present) && seen.all fun f => rs.any f) (rootsAlong text)
+
+-- The owner that moved away has no value, so the clause could not leave out
+-- what it asks of the places.
+#eval expectPresent "endedEntering" endedEntering
+  [fun r => r.known && !r.valid && !r.ofHeader, fun r => r.known && !r.valid && r.ofHeader,
+   fun r => r.known && r.valid && r.ofHeader, fun r => !r.known && !r.present]
+#eval expectPresent "movedLater" movedLater [fun r => r.known && !r.valid]
+#eval expectPresent "rebound" rebound [fun r => r.known && r.valid && r.ofHeader]
+
+end RunSlots.Values
 
 /-! ## A ring whose elements begin past the first slot -/
 

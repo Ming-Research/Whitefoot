@@ -1512,6 +1512,10 @@ reference asks this of it already.
   `u64`. The state gives a subscript no type, and the selected target says only
   that it selects a slot. A header that saves the reference gives its own
   subscripts these values.
+- The fifth is of each root whose version's places are known, also one whose use
+  has ended [REF-2]: it holds a value. A use of a reference copies it, so its
+  binding keeps it until its scope ends. A header takes the reference of
+  each root it summarizes from here, ended or not.
 
 What the store has at that place is `TypesReferents`'. -/
 def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
@@ -1538,12 +1542,14 @@ def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine 
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
       (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
       RunInSlots (R.setting src) (st.applyAll pre) v ver h) ∧
-    ∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
+    (∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
       (R.setting src).refValid a1.history p.root = true →
       contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
       (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
-      SubscriptsCounted (R.setting src) (st.applyAll pre) v a1.store ver h ty
+      SubscriptsCounted (R.setting src) (st.applyAll pre) v a1.store ver h ty) ∧
+    ∀ root ver, (root, ver) ∈ (st.applyAll pre).roots → (st.applyAll pre).placesKnown ver = true →
+      ∃ h, contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h
 
 /-- #2161. It is to be proved from what an act leaves of the history
 (`historyAfter`) and `DescribePremises.validity`. What other activations leave
