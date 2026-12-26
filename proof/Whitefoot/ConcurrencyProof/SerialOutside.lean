@@ -282,7 +282,7 @@ theorem apart_keeps (all : Everywhere (P := P) c env J T) (reach : Reaches c env
   obtain ⟨st', look', idle', mode', frames'⟩ := site.waiting
   refine ⟨?_, ⟨st', same.starter.trans look', idle', mode', frames'⟩,
     fun t ht => site.reach t (same.starter.symm.trans ht), site.children,
-    ⟨site.ordered.1, fun z hz => ?_⟩, site.used, site.whole, fun x hx => site.stored x ?_, ?_⟩
+    ⟨site.ordered.1, fun z hz => ?_⟩, site.used, site.whole, fun x hx => site.stored x ?_, fun x hx y hy out => ?_, ?_⟩
   · obtain ⟨a, b, c', d, e, f, g, h, rest⟩ := site.launch
     exact ⟨a, b, c', d, e, f, g, h, rest.tail step⟩
   · obtain ⟨x, hx⟩ := site.ordered.2 z hz
@@ -290,6 +290,12 @@ theorem apart_keeps (all : Everywhere (P := P) c env J T) (reach : Reaches c env
   · have hx' : x ∈ joinedParts v.store (ended o v) 0 o.site.cells := hx
     rw [stored_same same] at hx'
     exact hx'
+  · have out : x ∉ joinedParts v.store (ended o v) 0 o.site.cells := out
+    rw [stored_same same] at out
+    rw [split_same members] at hy
+    have listed := (split_mem (o := o) (n := n) (x := y) (.inl hy)).1
+    exact (FrameStep.get?_of_root (q := x.copy (y.id, 0))
+      (same.roots _ (region_member listed (List.prefix_refl _) _))).trans (site.idle x hx y hy out)
   · intro z later first
     rw [split_same members] at first
     obtain ⟨rest, ⟨k, starts, pos⟩, copies, r, cs, red, hold, alone, record, trace, fits⟩ := site.running z later first

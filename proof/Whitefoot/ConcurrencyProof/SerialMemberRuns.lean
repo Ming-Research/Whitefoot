@@ -513,7 +513,8 @@ theorem open_after (h : Runner c env J T L n os o x st k) (mem : o ∈ os)
   obtain ⟨st', look, idle, mode, frames⟩ := h.site.waiting
   have look' := kept look (starter_other h)
   refine ⟨by rw [← h.starts.1]; exact h.level, ⟨?_, ⟨st', look', idle, mode, frames⟩, fun w hw => ?_,
-    h.site.children, ⟨h.site.ordered.1, fun z hz => ?_⟩, h.site.used, h.site.whole, fun X hX => ?_, ?_⟩⟩
+    h.site.children, ⟨h.site.ordered.1, fun z hz => ?_⟩, h.site.used, h.site.whole, fun X hX => ?_,
+    fun X hX w hw out => ?_, ?_⟩⟩
   · obtain ⟨p₁, p₂, p₃, p₄, p₅, p₆, p₇, p₈, path⟩ := h.site.launch
     exact ⟨p₁, p₂, p₃, p₄, p₅, p₆, p₇, p₈, path.tail step'⟩
   · obtain rfl : st' = w := Option.some.inj (look'.symm.trans hw)
@@ -528,6 +529,17 @@ theorem open_after (h : Runner c env J T L n os o x st k) (mem : o ∈ os)
     have hX : X ∈ joinedParts n'.store (ended o n') 0 o.site.cells := hX
     rw [ends, joinedParts_congr (alike h mem first step B.matched).copy] at hX
     exact h.site.stored X hX
+  · have done := (split_after h first step now active).1
+    have ends : ended o n' = ended o n := by
+      unfold ended
+      rw [done]
+    have hw : w ∈ (o.split n').1 := hw
+    rw [done] at hw
+    have same := (alike h mem first step B.matched).copy
+    have out : X ∉ joinedParts n'.store (ended o n') 0 o.site.cells := out
+    rw [ends, joinedParts_congr same] at out
+    exact (FrameStep.get?_of_root (q := X.copy (w.id, 0))
+      (same _ (List.mem_map.mpr ⟨w, hw, rfl⟩) X.index)).trans (h.site.idle X hX w hw out)
   · intro z later' first'
     have eq : z :: later' = x' :: later := first'.symm.trans after
     obtain ⟨rfl, rfl⟩ := List.cons.inj eq

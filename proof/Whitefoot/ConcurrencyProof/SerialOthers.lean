@@ -152,7 +152,7 @@ theorem source_lowers (faithful : ChoiceFaithful (P := P) c env J T) (pair : Lev
     ⟨y, look, active, fun ids cells next mode pending =>
       SerialLower.waiting_of_clear (idle ids cells next mode pending)⟩ early).2.1
   rw [stays] at kept ⊢
-  refine ⟨kept, .of_each fun ps => ?_⟩
+  refine ⟨kept, LevelRelated.of_each fun ps => ?_⟩
   obtain ⟨os, sites, holds, held⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related ps
   obtain ⟨m', below, shared, sites', holds'⟩ := outsideStepLowers C P Q c env J T L m n n' os src faithful pair
     sites holds host (apart' os sites holds).1 early (fun launch => absurd launch kind) step
@@ -307,7 +307,7 @@ theorem terminate_lowers (faithful : ChoiceFaithful (P := P) c env J T) (pair : 
     intro t _
     simp [facts.inexhaustible t.id t.steps]
   obtain ⟨k, status, input, le, rfl⟩ := terminate_at step
-  refine ⟨root_early allM pair.inside.reaches liveM, .of_each fun ps => ?_⟩
+  refine ⟨root_early allM pair.inside.reaches liveM, LevelRelated.of_each fun ps => ?_⟩
   obtain ⟨os, sites, holds, held⟩ := sites_of ⟨faithful, pair.outside⟩ pair.related ps
   refine ⟨terminated m status,
     terminate_of liveM room input (by rw [shared.taken.2.1]; exact le),

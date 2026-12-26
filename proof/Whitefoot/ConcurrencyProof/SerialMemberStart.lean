@@ -323,6 +323,44 @@ theorem near (h : Runner c env J T L n os o x st k) :
   cells := fun _ hc _ _ root => cell_off h hc root h.listed
   under := fun a ha => h.known.own x.id h.listed x h.look a ha
 
+/-- A store the member `z` starts from alone where each of the chosen parts
+holds in its copy what `s` holds at the part: the launch's with other copies of
+`z`'s. -/
+structure StartFrom (T : Place → Owned → Prop) (b : MemberSite P) (parts : List CellPart) (z : StrandId)
+    (s t : Store) : Prop where
+  legal : b.CopyStarts T z t
+  values : ∀ X ∈ parts, t.get? (X.copy (z, 0)) = s.get? (b.starter.reached X.cell)
+  others : ∀ r, (∀ j, r ≠ (copyPlace (z, 0) j).root) → t.root? r = b.start.store.root? r
+
+/-- A member has such a start, where the chosen parts hold what a copy may start
+from: every other element of a family starts as at the launch. -/
+theorem start_from {b : MemberSite P} {V : Views Q} {den : Denotes Q} {z : StrandId} {k : MemberKey}
+    (facts : MemberFacts c env J V den T n) (occ : b.Occurs c env n) (starts : b.Starts z k)
+    {parts : List CellPart} (inside : ∀ X ∈ parts, X.In b.cells)
+    (whole : ∀ X : CellPart, X.In b.cells → X.sub = [] → X ∈ parts) {s : Store}
+    (values : ∀ X ∈ parts, X.family.Starts (T X.cell) (s.get? (b.starter.reached X.cell)) ∧
+      (s.get? (b.starter.reached X.cell) = none ∨
+        ∃ w, s.get? (b.starter.reached X.cell) = some (.owned w) ∧ T X.cell w)) :
+    ∃ t, StartFrom T b parts z s t := by
+  have chosen : ∀ X : CellPart, X.In b.cells → X.sub = [] ∨ X ∈ parts → X ∈ parts := fun X hX how =>
+    how.elim (whole X hX) id
+  obtain ⟨init, copies⟩ := Segments.vary (z := z) (used := parts)
+    (value := fun X => s.get? (b.starter.reached X.cell))
+    (fun i cl at_ => JoinProtection.copyRoot facts.faithful.names occ starts at_)
+    ((facts.sites b occ).2 z k starts.2.2.2.2.2.2 starts.2.2.2.2.2.1).1 inside
+    fun X hX how => (values X (chosen X hX how)).2.imp id fun ⟨v, eq, _⟩ => ⟨v, eq⟩
+  refine ⟨_, ⟨.inr ⟨init, rfl⟩, fun X hX => ?_⟩, fun X hX => (copies X (inside X hX)).1 (.inr hX),
+    fun r off => Segments.copyStore_root_other fun j _ => off j⟩
+  suffices ok : Segments.Legal (T X.cell) X.family
+      ((Segments.copyStore b.start.store z init b.cells.length).get? (X.copy (z, 0))) from
+    ⟨ok.1, ok.2, (copies X hX).2.2.imp id fun there => there (List.contains_iff_mem.mpr (born occ starts).2)⟩
+  by_cases how : X.sub = [] ∨ X ∈ parts
+  · rw [(copies X hX).1 how]
+    exact values X (chosen X hX how)
+  · obtain ⟨family, free⟩ := not_or.mp how
+    rw [(copies X hX).2.1 family free]
+    exact Segments.legal_initial (JoinProtection.partLawful facts occ X hX).1
+
 /-- The activation that holds a cell exists while the member runs. -/
 theorem cell_live (h : Runner c env J T L n os o x st k) {cl : CellPart} (hc : cl ∈ o.parts)
     {a : ActId} {name : String} (root : (o.site.starter.reached cl.cell).root = .binding a name) :
@@ -475,8 +513,8 @@ theorem lowered_root {q : Machine P} {r : Root}
     exact reg
 
 /-- The root of a cell exists after the reductions. -/
-theorem cell_root (h : Runner c env J T L n os o x st k) {q : Machine P} (red : o.reduced n = some q) {cl : Cell}
-    (hc : cl ∈ o.site.cells) : q.store.rootExists (o.site.starter.reached cl.cell).root = true := by
+theorem cell_root (h : Runner c env J T L n os o x st k) {q : Machine P} (red : o.reduced n = some q) {cl : CellPart}
+    (hc : cl ∈ o.parts) : q.store.rootExists (o.site.starter.reached cl.cell).root = true := by
   cases root : (o.site.starter.reached cl.cell).root with
   | binding a name =>
     refine List.contains_iff_mem.mpr ((reduced_acts red).mpr ⟨cell_live h hc root, fun gone => ?_⟩)

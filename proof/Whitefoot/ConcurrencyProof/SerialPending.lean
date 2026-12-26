@@ -489,7 +489,7 @@ theorem serialPending : SerialPending := by
     | true =>
       obtain ⟨n₁, e, raw⟩ := stepBy_next (show stepBy c (env.below (L + 1)) n z = some n' from step)
       obtain rfl := ReplaySteps.commitOf step raw
-      refine .of_each_over n₁.touches fun ps sub => ?_
+      refine LevelRelated.of_each_over n₁.touches fun ps sub => ?_
       obtain ⟨os, o, x, later, y, run, rfl, frames, _, held⟩ :=
         SerialMemberEffect.runs_member faithful pair level early raw ps
       obtain ⟨_, _, h⟩ := SerialMember.runner faithful run

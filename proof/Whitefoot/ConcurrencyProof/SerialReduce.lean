@@ -79,6 +79,75 @@ theorem like_wrote {parts : List CellPart} (apart : CopiesApart r acts parts)
   rw [(other _ ne).1, (other _ ne).2]
   exact same.copy a ha j
 
+/-! ## One reduction, evaluated -/
+
+theorem write_held {hs : List ObjId} {p : Place} {v : Held} (ok : lifecycleWrite m y hs p v = .ok n) :
+    n.store.get? p = some v := by
+  simp only [lifecycleWrite] at ok
+  split at ok
+  · rename_i t _ put
+    cases ok
+    rw [FrameStep.emit_store]
+    exact StateProof.get?_put_self put
+  · cases ok
+
+/-- The value a copy that holds one gives. -/
+def operand (h : Option Held) : Option Owned :=
+  match h with
+  | some (.owned w) => some w
+  | _ => none
+
+/-- The values the copies of a part hold. -/
+def copyValues (s : Store) (acts : List ActId) (x : CellPart) : List Owned :=
+  acts.filterMap fun a => operand (s.get? (x.copy a))
+
+theorem reduce_op {e : Owned} {op : Owned → Owned → Owned} {x : CellPart} {u : Owned}
+    (fam : x.family = .op e op) (held : m.store.get? (x.cell.redirectBy r.redirect) = some (.owned u)) :
+    reduceCell m y r acts x =
+      if (copyValues m.store acts x).length != acts.length then .error "a member's copy holds no value"
+      else lifecycleWrite (m.emit y (EvKind.access { kind := .read, place := x.cell.redirectBy r.redirect } ::
+          acts.map fun a => EvKind.access { kind := .read, place := x.copy a })) y r.writeHolding
+        (x.cell.redirectBy r.redirect) (.owned ((copyValues m.store acts x).foldl op u)) := by
+  unfold reduceCell
+  first
+    | (simp only [fam, held]; done)
+    | (simp only [fam, held]; rfl)
+
+theorem reduce_mark {v : Owned} {x : CellPart} (fam : x.family = .mark v) :
+    reduceCell m y r acts x =
+      if (acts.any fun a => (m.store.get? (x.copy a)).isSome) = true then
+        lifecycleWrite (m.emit y (acts.map fun a => EvKind.access { kind := .read, place := x.copy a })) y
+          r.writeHolding (x.cell.redirectBy r.redirect) (.owned v)
+      else .ok (m.emit y (acts.map fun a => EvKind.access { kind := .read, place := x.copy a })) := by
+  unfold reduceCell
+  first
+    | (simp only [fam]; done)
+    | (simp only [fam]; rfl)
+
+/-- What an operation's reduction that is defined read and left. -/
+theorem reduced_op {e : Owned} {op : Owned → Owned → Owned} {x : CellPart} (fam : x.family = .op e op)
+    (ok : reduceCell m y r acts x = .ok n) : ∃ u, m.store.get? (x.cell.redirectBy r.redirect) = some (.owned u) ∧
+      (copyValues m.store acts x).length = acts.length ∧
+      n.store.get? (x.cell.redirectBy r.redirect) = some (.owned ((copyValues m.store acts x).foldl op u)) := by
+  cases held : m.store.get? (x.cell.redirectBy r.redirect) with
+  | none =>
+    unfold reduceCell at ok
+    simp [fam, held] at ok
+  | some h =>
+    cases h with
+    | owned u =>
+      rw [reduce_op fam held] at ok
+      split at ok
+      · cases ok
+      · rename_i count
+        exact ⟨u, rfl, by simpa using count, write_held ok⟩
+    | ref _ =>
+      unfold reduceCell at ok
+      simp [fam, held] at ok
+    | range _ _ =>
+      unfold reduceCell at ok
+      simp [fam, held] at ok
+
 /-- `same_cell`, where the stores agree at the cells alone. -/
 theorem like_cell {parts : List CellPart} (apart : CopiesApart r acts parts)
     (same : Alike r acts parts m.store m'.store) {cl : CellPart} (mem : cl ∈ parts)
@@ -87,43 +156,40 @@ theorem like_cell {parts : List CellPart} (apart : CopiesApart r acts parts)
   have cell : m'.store.get? (cl.cell.redirectBy r.redirect) = m.store.get? (cl.cell.redirectBy r.redirect) :=
     ((same.cell cl mem).1.2 _ (ov_covers_refl _)).symm
   have copy : ∀ a ∈ acts, m'.store.get? (cl.copy a) = m.store.get? (cl.copy a) := fun a ha =>
-    FrameStep.get?_of_root (p := cl.copy a) (same.copy a ha cl.index)
-  obtain ⟨i, below, p, family⟩ := cl
-  cases family with
+    FrameStep.get?_of_root (q := cl.copy a) (same.copy a ha cl.index)
+  cases fam : cl.family with
   | op e op =>
-    have values : (acts.filterMap fun a => match m'.store.get? ⟨.binding a (copyName i), below⟩ with
-        | some (.owned w) => some w
-        | _ => none) = acts.filterMap fun a => match m.store.get? ⟨.binding a (copyName i), below⟩ with
-        | some (.owned w) => some w
-        | _ => none :=
-      WinFacts.filterMap_congr_mem _ fun a ha => by rw [copy a ha]
-    simp only [reduceCell] at ok cell ⊢
+    have values : copyValues m'.store acts cl = copyValues m.store acts cl := by
+      unfold copyValues
+      exact WinFacts.filterMap_congr_mem _ fun a ha => by rw [copy a ha]
+    obtain ⟨u, held, _⟩ := reduced_op fam ok
+    rw [reduce_op fam held] at ok
     split at ok
-    · rename_i held
-      split at ok
-      · cases ok
-      · rename_i count
-        obtain ⟨n', wrote, done⟩ := like_wrote (y' := y') apart (same.emit (y := y) (y' := y') _
-          (EvKind.access { kind := .read, place := p.redirectBy r.redirect } ::
-            acts.map fun a => EvKind.access { kind := .read, place := ⟨.binding a (copyName i), below⟩ })) mem ok
-        rw [cell, held]
-        erw [values]
-        exact ⟨n', (ite_eq_right count).trans wrote, done⟩
     · cases ok
-  | mark x =>
-    have marks : (acts.any fun a => (m'.store.get? ⟨.binding a (copyName i), below⟩).isSome) =
-        acts.any fun a => (m.store.get? ⟨.binding a (copyName i), below⟩).isSome :=
+    · rename_i count
+      obtain ⟨n', wrote, done⟩ := like_wrote (y' := y') apart (same.emit (y := y) (y' := y') _
+        (EvKind.access { kind := .read, place := cl.cell.redirectBy r.redirect } ::
+          acts.map fun a => EvKind.access { kind := .read, place := cl.copy a })) mem ok
+      refine ⟨n', ?_, done⟩
+      rw [reduce_op fam (cell.trans held), values]
+      exact (ite_eq_right count).trans wrote
+  | mark v =>
+    have marks : (acts.any fun a => (m'.store.get? (cl.copy a)).isSome) =
+        acts.any fun a => (m.store.get? (cl.copy a)).isSome :=
       any_like _ fun a ha => by rw [copy a ha]
-    simp only [reduceCell] at ok ⊢
-    rw [marks]
+    rw [reduce_mark fam] at ok
     split at ok
     · rename_i test
-      simp only [test, ↓reduceIte]
-      exact like_wrote apart (same.emit _ _) mem ok
+      obtain ⟨n', wrote, done⟩ := like_wrote (y' := y') apart (same.emit (y := y) (y' := y') _
+        (acts.map fun a => EvKind.access { kind := .read, place := cl.copy a })) mem ok
+      refine ⟨n', ?_, done⟩
+      rw [reduce_mark fam, marks]
+      exact (ite_eq_left test).trans wrote
     · rename_i test
       cases ok
-      simp only [test]
-      exact ⟨_, rfl, same.emit _ _⟩
+      refine ⟨_, ?_, same.emit _ (acts.map fun a => EvKind.access { kind := .read, place := cl.copy a })⟩
+      rw [reduce_mark fam, marks]
+      exact ite_eq_right test
 
 theorem like_parts {parts : List CellPart} (apart : CopiesApart r acts parts) :
     ∀ {cs : List CellPart} {m m' n : Machine P}, (∀ cl ∈ cs, cl ∈ parts) →

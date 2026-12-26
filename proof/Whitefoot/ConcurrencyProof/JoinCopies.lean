@@ -368,7 +368,7 @@ theorem copyPart_same {cells : List Cell} {x x' : CellPart} (hx : x.In cells) (h
   exact hx.same hx' index (l := l) (l' := l') ⟨[], by rw [List.append_nil]; exact e.trans e'.symm⟩
 
 /-- Finitely many places lie under the copies of finitely many parts. -/
-private theorem coveredParts {cells : List Cell} {G : CellPart → Prop} (inside : ∀ x, G x → x.In cells) :
+theorem coveredParts {cells : List Cell} {G : CellPart → Prop} (inside : ∀ x, G x → x.In cells) :
     ∀ L : List Place, ∃ used : List CellPart, (∀ x ∈ used, G x) ∧
       ∀ (x : CellPart) (y : StrandId), G x → ∀ p ∈ L, (x.copy (y, 0)).covers p = true → x ∈ used
   | [] => ⟨[], fun _ h => absurd h List.not_mem_nil, fun _ _ _ _ h => absurd h List.not_mem_nil⟩

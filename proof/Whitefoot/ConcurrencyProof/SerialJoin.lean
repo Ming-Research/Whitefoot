@@ -506,8 +506,8 @@ theorem serialJoin : SerialJoin := by
   intro C P Q _ c env J T L m n faithful pair
   have at_ := serialJoin_at faithful pair
   exact ⟨fun s ready away => ⟨((at_ []).1 s ready away).1,
-      .of_each_above fun ps => ((at_ ps).1 s ready away).2⟩,
+      LevelRelated.of_each_above fun ps => ((at_ ps).1 s ready away).2⟩,
     fun s n' early kind step join => ⟨((at_ []).2 s n' early kind step join).1,
-      .of_each fun ps => ((at_ ps).2 s n' early kind step join).2⟩⟩
+      LevelRelated.of_each fun ps => ((at_ ps).2 s n' early kind step join).2⟩⟩
 
 end Kernel

@@ -74,7 +74,8 @@ waits at its join in `n`: one for each position of the running member. With
 `fits` false they need not meet the clause on what the copies hold. -/
 def openAt (fits : Bool) (c : C) (env : Env) (n : Machine P) (l : Launch P) : List (LevelSite P) :=
   let site := l.1
-  let base : LevelSite P := { site, ids := l.2, actual := site.start, varied := site.start }
+  let base : LevelSite P := { site, parts := joinedParts site.start.store [] 0 site.cells, ids := l.2, actual := site.start,
+    varied := site.start }
   match (base.split n).2, base.reduced n with
   | [], some _ => [base]
   | z :: later, some r =>

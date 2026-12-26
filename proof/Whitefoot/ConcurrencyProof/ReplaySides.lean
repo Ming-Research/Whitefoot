@@ -937,7 +937,7 @@ theorem paired (facts : MemberFacts c env J V den T m) (occ : b.Occurs c env m)
   obtain ⟨_, actual, rel⟩ := (facts.sites b occ).2 z key starts.2.2.2.2.2.2 starts.2.2.2.2.2.1
   obtain ⟨_, u₀, path, strand, trace, origins, objects, kept⟩ := rel s b.start.store legal actual u run
   obtain ⟨acts, values, clear, leaves⟩ := kept
-  exact ⟨u₀, path, strand, trace, origins, objects.1, acts, values, fun e he a ha =>
+  refine ⟨u₀, path, strand, trace, origins, objects.1, acts, values, fun e he a ha =>
     ⟨(clear e he a ha).1, fun i hi root => ?_⟩, leaves⟩
   obtain ⟨x, inside, index, cover⟩ := (clear e he a ha).2 i hi root
   exact ⟨x, ⟨inside, .inr ⟨z, key, u₀, starts.2.2.2.2.2.2, starts.2.2.2.2.2.1, path, e,

@@ -184,13 +184,15 @@ theorem Machine.touches_key {n : Machine P} {r : Root} {k : Nat} (hk : k ∈ n.s
   cases found : n.store.roots.find? (·.1 == r) with
   | none =>
     have empty : n.store.get? ⟨r, []⟩ = none := by
-      rw [Store.get?_root]
-      unfold Store.root?
-      rw [found]
-      rfl
+      have none_ : n.store.root? r = none := by
+        unfold Store.root?
+        rw [found]
+        rfl
+      simp only [Store.get?, none_]
     simp [Store.storedKeys, empty] at hk
   | some e =>
-    have eq : e.1 = r := beq_iff_eq.mp (List.find?_some found)
+    have hit := List.find?_some found
+    have eq : e.1 = r := beq_iff_eq.mp hit
     refine ⟨e, List.mem_of_find?_eq_some found, List.mem_map.mpr ⟨k, ?_, ?_⟩⟩
     · rw [eq]
       exact hk
@@ -213,7 +215,8 @@ runs `MemberSite.Contributions` compares. What each copy holds there, nothing
 included, can be put into its cell: a copy is a whole binding and may hold a
 reference, while a cell may be a part of a value, which holds none. The site is
 compared at parts a join may combine alone, at every cell that is one place and
-at every element for which a member that completed left something. -/
+at every element for which a member that completed left something. At the others
+the copies of the members that completed read as they started. -/
 structure LevelSite.Open (c : C) (env : Env) (T : Place → Owned → Prop) (o : LevelSite P)
     (n : Machine P) : Prop where
   launch : o.site.Occurs c env n
@@ -225,6 +228,9 @@ structure LevelSite.Open (c : C) (env : Env) (T : Place → Owned → Prop) (o :
   used : ∀ x ∈ o.parts, o.site.Uses c env x
   whole : ∀ x : CellPart, x.In o.site.cells → x.sub = [] → x ∈ o.parts
   stored : ∀ x ∈ joinedParts n.store ((o.split n).1.map fun x => (x.id, 0)) 0 o.site.cells, x ∈ o.parts
+  idle : ∀ x ∈ o.parts, ∀ y ∈ (o.split n).1,
+    x ∉ joinedParts n.store ((o.split n).1.map fun x => (x.id, 0)) 0 o.site.cells →
+      n.store.get? (x.copy (y.id, 0)) = x.family.initialCopy
   running : ∀ z later, (o.split n).2 = z :: later →
     (∀ x ∈ later, o.site.start.strand? x.id = some x) ∧
     (∃ k, o.site.Starts z.id k ∧ MemberPosition c env n z.id k z o.site.start o.actual) ∧
@@ -300,7 +306,7 @@ theorem LevelRelated.of_each_over {c : C} {env : Env} {T : Place → Owned → P
     {next : Option (Machine P)} {A : Prop} (qs : List Place)
     (h : ∀ ps : List Place, (∀ p ∈ qs, p ∈ ps) → A ∧ ∃ m, next = some m ∧ LevelRelatedAt c env T L ps m n) :
     A ∧ ∃ m, next = some m ∧ LevelRelated c env T L m n := by
-  refine ⟨(h qs fun _ hp => hp).1, .of_each fun ps => ?_⟩
+  refine ⟨(h qs fun _ hp => hp).1, LevelRelated.of_each fun ps => ?_⟩
   obtain ⟨_, m, eq, related⟩ := h (ps ++ qs) fun _ hp => List.mem_append_right _ hp
   exact ⟨m, eq, related.mono fun _ hp => List.mem_append_left _ hp⟩
 
