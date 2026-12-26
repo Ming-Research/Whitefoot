@@ -44,9 +44,44 @@ def bindingRoots (f : SourceFn) : List String :=
         (if s.stmt.prod == "for_stmt" then countedCaptures pos else [])
     | none => []
 
+/-- The type of a name a clause reads: one of `names`, or a named constant or
+const generic [REL-5]. -/
+def namesTy (σ : RelSetting) (names : List (String × σ.Ty)) (x : String) : Option σ.Ty :=
+  match names.lookup x with
+  | some ty => some ty
+  | none => (σ.constant x).map (·.1)
+
+/-- The names a postcondition's route binds, each with the type of the payload
+field it stands for, `result` being the result's type [REL-3]. -/
+def Route.names (σ : RelSetting) (result : Option σ.Ty) (rt : Route) : List (String × σ.Ty) :=
+  rt.binds.filterMap fun b =>
+    (result.bind fun ty => σ.payloadField ty rt.variant b.field).map fun p => (b.bound, p.2)
+
+/-- A contract with each last step of a read that names a measure read as one
+(`Stated.measures`). The names of its clauses have the types of the
+function's signature: its parameters `params`, its result, in the
+postconditions alone, and what a route binds. -/
+def Contract.measures (σ : RelSetting) (params : List (String × σ.Ty)) (result : Option σ.Ty) (c : Contract) :
+    Contract :=
+  { c with
+    requires := c.requires.map (Stated.measures σ (namesTy σ params))
+    ensures := c.ensures.map fun e =>
+      let routed := match e.route with
+        | some rt => rt.names σ result
+        | none => []
+      let names := routed ++ params ++ (result.map fun ty => (c.result, ty)).toList
+      { e with body := e.body.measures σ (namesTy σ names) } }
+
 section Types
 
 variable {σ : StateSetting}
+
+/-- The contract a function's declaration writes, its measures read by the
+types with which the function is entered and declared. -/
+def readContract (sp : SourceStateParams σ) (decl : Tree) : Option Contract :=
+  (writtenContract decl).bind fun c => (sp.entry (readFn decl)).map fun sig =>
+    c.measures σ.toRelSetting (sig.params.map fun (x, ty, _) => (x, ty))
+      ((sp.declared (readFn decl).name).map (·.resultTy))
 
 /-- A header invariant with each last step that names a measure read as one
 (`Rel.measures`). -/
@@ -85,8 +120,11 @@ named constants hold at the start of an execution.
   reading, and no two functions and no two bindings of one function have one
   key.
 - `entry`, `contract`, `declared`: each function is entered with its declared
-  parameters, by value or by reference, and its written contract, and a call
-  of it reads the same [FN-1, REL-3, CALL-6].
+  parameters, by value or by reference, and its written contract, each measure
+  the contract names read as one by the types of the signature and the named
+  constants (`readContract`) [TYPE-12]; a function of one result is declared,
+  which gives the result's type; and a call of it reads the same [FN-1, REL-3,
+  CALL-6].
 - `literals`: a literal is a value of the type it is given.
 - `types`: the types of the parameters, the results, the bindings, the
   expressions and the objects' states are those the source writes
@@ -134,7 +172,8 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   entry : ∀ f ∈ src.fns, ∃ sig, sp.entry f = some sig ∧ sig.fn = f.name ∧
     sig.params.map (·.1) = f.params ∧ ∀ p ∈ sig.params, p.2.2 = f.refParams.contains p.1
   contract : ∀ d ∈ src.decls, d.prod = "fn_decl" → (readFn d).results.length = 1 →
-    (sp.entry (readFn d)).map (·.contract) = writtenContract d ∧ (writtenContract d).isSome = true
+    (sp.entry (readFn d)).map (·.contract) = readContract sp d ∧ (writtenContract d).isSome = true ∧
+      (sp.declared (readFn d).name).isSome = true
   declared : ∀ f ∈ src.fns, ∀ d, sp.declared f.name = some d → ∃ sig, sp.entry f = some sig ∧
     d.params = f.params ∧ d.contract = sig.contract ∧
     d.ctx.params = sig.params.map (fun (x, ty, _) => (x, ty)) ∧ d.ctx.results.map (·.2) = [d.resultTy]

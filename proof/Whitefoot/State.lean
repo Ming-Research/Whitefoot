@@ -805,13 +805,16 @@ def RowRegion.region (eval : Term → Option Int) (r : RowRegion) : ObservationP
 
 /-- A terminal content or measure, or the support of a selection.
 Support records success and the layout or tag used at that step.
-Only a whole-value observation compares the whole subtree. -/
+Only a whole-value observation compares the whole subtree. `lookup` marks the
+word of the length by which an element is looked up: the position looked up,
+and whether the length admits it (`lookupOf`). -/
 structure ObservedPart where
   path : Path
   value : Option Owned := none
   number : Option Int := none
   support : Bool := false
   descriptor : Bool := false
+  lookup : Option (Int × Bool) := none
   backed : Bool := true
   typed : Bool := true
   deriving DecidableEq
@@ -826,6 +829,27 @@ def layoutPaths (σ : StateSetting) (ty : σ.Ty) (a : Owned) (q : LayoutQuery) :
     | .measure name => name
     | _ => "len"
   (σ.measurePath ty a m).toList ++ σ.layoutSupport ty a q
+
+/-- Whether a content is a length that admits a position: an integer above it,
+the position being none below zero. -/
+def lengthAdmits (w : Option Owned) (z : Int) : Bool :=
+  match w with
+  | some (.int _ _ n) => decide (0 ≤ z ∧ z < n)
+  | _ => false
+
+/-- What the lookup of an element takes of the word that holds the length:
+whether the length admits the position [WIN-1]. The length overlaps no element
+[WIN-2], so an element observed says no more of it. Any other word, and any
+word of another query, is taken whole. -/
+def lookupOf (σ : StateSetting) (ty : σ.Ty) (a : Owned) (q : LayoutQuery) (p : Path) : Option (Int × Bool) :=
+  match q with
+  | .slot z => if σ.measurePath ty a "len" = some p then some (z, lengthAdmits (a.at? p) z) else none
+  | _ => none
+
+/-- The value an observation lists of a word of a layout: none of the length an
+element is looked up by (`lookupOf`). -/
+def listedValue (σ : StateSetting) (ty : σ.Ty) (a : Owned) (q : LayoutQuery) (p : Path) : Option Owned :=
+  if (lookupOf σ ty a q p).isSome then none else a.at? p
 
 /-- The layout query must have the same result on re-resolution,
 including a failed lookup and the address of each descriptor. -/
@@ -897,7 +921,8 @@ def observePath (σ : StateSetting) (idx : String → Option Int) :
       | some a =>
         if projected then [] else
           (layoutPaths σ ty a q).map fun p =>
-            ({ path := path ++ p, value := a.at? p, support := true, descriptor := true } : ObservedPart)
+            ({ path := path ++ p, value := listedValue σ ty a q p, support := true, descriptor := true,
+               lookup := lookupOf σ ty a q p } : ObservedPart)
     let atSlot := fun (slot : Option Nat) (el : σ.Ty) =>
       match slot with
       | some i => { absent with number := some (Int.ofNat i) } ::
