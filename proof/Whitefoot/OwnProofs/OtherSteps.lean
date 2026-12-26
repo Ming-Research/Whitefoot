@@ -340,7 +340,9 @@ private theorem stack_more {frames : List (Frame P)} {releasing : List Place} (h
     exact ⟨⟨fn, j, b, a, point, body, state,
       ConsumeKeeps.frameAgrees_valid (fun _ no => by cases no) (fun _ valid => valid) agree⟩, waits⟩
 
-private theorem allAgree_replaced (hfrom : R.StepFrom m s st m') {X : Strand P}
+/-- A step that replaces its own strand's record keeps the agreement where the
+new stack agrees. -/
+theorem allAgree_replaced (hfrom : R.StepFrom m s st m') {X : Strand P}
     (strands : m'.strands = Strands.setL m.strands X) (id : X.id = s)
     (quiet : X.awaited = []) (stack : m'.ended = none → R.StackAgrees m' [] [] X.frames) : R.AllAgree m' := by
   refine RowControl.allAgree_of_others otherStrandsAgree hfrom (SharesKept.own_strand hfrom strands id)

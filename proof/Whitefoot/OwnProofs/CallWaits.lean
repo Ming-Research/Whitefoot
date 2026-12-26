@@ -2154,15 +2154,13 @@ private theorem RowDone.consumedApart (last : d.node.evs.getLast? = some e)
   exact (Bool.not_eq_true' _).mp apart
 
 /-- The boundary witnesses share the row's targets in the store there. -/
-private theorem RowDone.sharedAtCut (d : RowDone C P Ty)
+theorem RowDone.sharedAt (d : RowDone C P Ty) {pre : List (Ev Ty)}
     {G : TargetMap} {u : Store} {prior : List RowEvent}
     (hg : targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store)
       d.b d.f.act G d.input = true)
-    (cut : d.boundary d.node.evs.dropLast u prior) :
+    (cut : d.boundary pre u prior) :
     targetsShared d.R.tc (d.R.val d.m d.f) u (d.R.rootTy d.st.frames u) d.b d.f.act G
-      (stateBeforeLast d.context d.input d.node.evs) = true := by
-  unfold stateBeforeLast
-  rw [← (d.toRowRun.capturePositions _).2.2.1]
+      (d.captures pre).input = true := by
   apply List.all_eq_true.mpr
   intro h hm
   cases hi : h.invalid with
@@ -2172,6 +2170,18 @@ private theorem RowDone.sharedAtCut (d : RowDone C P Ty)
       RowShares.rowBoundaryWitnesses C P Ty d G hg _ _ _ cut h hm hi
     simp only [Option.isSome_none, Bool.false_or, root, targets, Bool.and_eq_true, List.any_eq_true]
     exact ⟨qual, w.loc, member, ⟨holds, known⟩, below⟩
+
+/-- So before the last event, in the state the calls are judged in. -/
+private theorem RowDone.sharedAtCut (d : RowDone C P Ty)
+    {G : TargetMap} {u : Store} {prior : List RowEvent}
+    (hg : targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store)
+      d.b d.f.act G d.input = true)
+    (cut : d.boundary d.node.evs.dropLast u prior) :
+    targetsShared d.R.tc (d.R.val d.m d.f) u (d.R.rootTy d.st.frames u) d.b d.f.act G
+      (stateBeforeLast d.context d.input d.node.evs) = true := by
+  unfold stateBeforeLast
+  rw [← (d.toRowRun.capturePositions _).2.2.1]
+  exact d.sharedAt hg cut
 
 /-- A reference argument reaches the callee with every key set it depends on
 live. Each was live at the boundary before the call's event (`backed`), and the call's own accesses clear only what it

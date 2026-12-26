@@ -116,7 +116,7 @@ private theorem frame_retyped (h : Here d callers above g rest fn r b a) (quiet 
   exact carries.agrees old
 
 /-- So for every frame that waits below the running one. -/
-private theorem below_retyped (stack : d.st.frames = d.f :: callers)
+theorem below_retyped (stack : d.st.frames = d.f :: callers)
     (before : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) (quiet : d.node.beginsAtomic = false)
     (nd : (d.store.roots.map (·.1)).Nodup) {N : Machine P} (store : N.store = d.store) :
     ∀ (rest : List (Frame P)) (holes : List Place) (above : Frame P), (above :: rest) <:+ d.st.frames →

@@ -19,14 +19,14 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The call event of a node whose step ends in a self-tail transfer, the exits
 after it, and what the step checks of the values it passes, read from the row
-itself. The activation the values are bound in is any the store does not
+itself with the node's own reading of its call. The activation the values are bound in is any the store does not
 use. -/
 theorem RowDone.checkedTail (d : RowDone C P Ty) {entry : P} {bindings : List (String × Held)}
     {rel : List (Place × (Owned → List ObjId))} (ctl : d.ctl = .tail entry bindings rel) :
     ∃ pre post ws dest eargs, d.node.evs = pre ++ .call d.fn eargs ws dest true :: post ∧
       (∀ y ∈ post, y.isScopeExit = true) ∧ (∃ fresh, EntryBindings d.b d.store fresh bindings) ∧
       CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act (d.captures pre).input d.b bindings
-        eargs 0 := by
+        eargs 0 ∧ tailCallArgs d.context d.input d.node.evs = some ((d.captures pre).input, eargs) := by
   have res := d.ran
   rw [ctl] at res
   obtain ⟨_, names, nodup, copies, a, st, eargs, state, first, matched⟩ :=
@@ -45,7 +45,8 @@ theorem RowDone.checkedTail (d : RowDone C P Ty) {entry : P} {bindings : List (S
   obtain ⟨fresh, free⟩ := unused_act d.store
   exact ⟨pre, post, ws, dest, eargs, events, exits,
     ⟨fresh, free, by rw [← names]; exact nodup, names, copies⟩,
-    typed.1.1, call_actuals (ws := ws) (dest := dest) clean, fun _ hk => absurd hk (Nat.not_lt_zero _), matched⟩
+    ⟨typed.1.1, call_actuals (ws := ws) (dest := dest) clean, fun _ hk => absurd hk (Nat.not_lt_zero _), matched⟩,
+    first⟩
 
 /-- From the boundary before a self-tail call's event to the end of the row,
 the stores agree but at the activation's own-mode bindings. -/
@@ -69,7 +70,7 @@ theorem RowDone.tailKeys (d : RowDone C P Ty) {entry : P} {bindings : List (Stri
       ∀ g ∈ (d.captures pre).input.holders, g.invalid = none →
         ∃ w, RowSelected d.toRowRun g before prior w ∧ selectorRootsLive before w.held = true) :
     ∀ n v, (n, v) ∈ bindings → selectorRootsLive d.store v = true := by
-  obtain ⟨pre, post, ws, dest, eargs, events, exits, ⟨fresh, bind⟩, call⟩ := d.checkedTail ctl
+  obtain ⟨pre, post, ws, dest, eargs, events, exits, ⟨fresh, bind⟩, call, _⟩ := d.checkedTail ctl
   have hp : pre <+: d.node.evs := ⟨_, events.symm⟩
   obtain ⟨before, prior, cut⟩ := d.toRowRun.boundary_exists pre hp
   have agree := d.tailAgree events exits cut
@@ -126,7 +127,7 @@ theorem RowDone.tailKeys (d : RowDone C P Ty) {entry : P} {bindings : List (Stri
 theorem RowDone.tailRanges (d : RowDone C P Ty) {entry : P} {bindings : List (String × Held)}
     {rel : List (Place × (Owned → List ObjId))} (ctl : d.ctl = .tail entry bindings rel) :
     ∀ z ∈ bindings, ∀ r : Root, rangeHeldOk (r, z.2) = true := by
-  obtain ⟨_, _, _, _, _, _, _, ⟨_, bind⟩, call⟩ := d.checkedTail ctl
+  obtain ⟨_, _, _, _, _, _, _, ⟨_, bind⟩, call, _⟩ := d.checkedTail ctl
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
   have ranges := (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d.toRowContext)).2
   rintro ⟨n, v⟩ mem

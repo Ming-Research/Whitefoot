@@ -320,7 +320,7 @@ theorem RowDone.tailValues (d : RowDone C P Ty) (selected : RowBoundarySelected)
     ArgumentValues d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b bindings ∧
       ∀ x t, (x, t, BindMode.ref) ∈ d.b.params → ∀ v, (x, v) ∈ bindings → ∃ z, v.sel? = some z ∧
         argPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b x t z = true := by
-  obtain ⟨pre, post, ws, dest, eargs, events, exits, ⟨_, bind⟩, call⟩ := d.checkedTail ctl
+  obtain ⟨pre, post, ws, dest, eargs, events, exits, ⟨_, bind⟩, call, _⟩ := d.checkedTail ctl
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
   obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨_, events.symm⟩
   have early := d.tailAgree events exits cut
