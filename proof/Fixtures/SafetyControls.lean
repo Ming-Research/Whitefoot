@@ -597,6 +597,7 @@ def lendingStates (src : Source) : SourceStateParams lendingSetting where
   stateOf := firstCaseStateOf
   headerInvariants _ _ := []
   localInvariant _ _ := none
+  separation _ _ := none
   rowReading _ _ _ := none
 
 def lendingReader : Reader :=
@@ -969,6 +970,7 @@ def carryingStates : SourceStateParams carryingSetting where
   stateOf := firstCaseStateOf
   headerInvariants _ _ := []
   localInvariant _ _ := none
+  separation _ _ := none
   rowReading _ _ _ := none
 
 /-- The map that gives `Shared<u8>` the cells' type for it and any type that
