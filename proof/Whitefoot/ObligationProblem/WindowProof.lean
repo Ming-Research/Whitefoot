@@ -929,7 +929,8 @@ theorem len_bound {g : String → Mem} : ∀ (P : List String) (T cty : σ.Ty) (
     | none =>
       have h3 : (labelStep L (.field f)).getD (.sel L.length) = .sel L.length := by
         simp only [labelStep, Label.ofStep, Option.bind_some, hl, Option.map_none, Option.getD_none]
-      have hne : (stepsOf L g (P.map .field) ++ [.sel ((labelAt L (.measure "len")).getD L.length)]).isEmpty = false := by
+      have hne : (stepsOf L g (P.map .field) ++
+          [PathVal.sel ((labelAt L (.measure "len")).getD L.length)]).isEmpty = false := by
         cases stepsOf L g (P.map .field) <;> rfl
       rw [h3, leaf_stop partStep_past hne] at hx
       omega
