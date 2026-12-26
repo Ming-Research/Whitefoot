@@ -559,8 +559,9 @@ theorem goes_on {made atEnd : Machine SourcePt} {c : Control SourcePt} (h : ∀ 
 arguments are evaluated at, with the history of the machine in which the call's
 own evaluation left the strand (`StoreKept`), and what the callee's declaration
 promises holds there. -/
-theorem kept {w : Witness R} {permits : HostPermits} {env : Env} (h : DescribePremises w permits src env)
-    (covered : StepStaysCovered) {ms prior : List (Machine SourcePt)} (ex : Execution (R.code src) env ms)
+theorem kept {w : Witness R} {permits : HostPermits} {env : Env}
+    {entryStart : EntryStart} {received : entryStart.Formed} (h : DescribePremises w permits src env entryStart received)
+    (covered : StepStaysCovered) {ms prior : List (Machine SourcePt)} (ex : Execution (R.started src entryStart received) env ms)
     (within : prior <:+ ms) {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {c : Control SourcePt}
     (row : CallRow R src prior s act made earlier g strand store events c)
@@ -611,7 +612,7 @@ theorem kept {w : Witness R} {permits : HostPermits} {env : Env} (h : DescribePr
       (a1.store.get? ⟨.constant x, []⟩).isSome = true := by
     intro x hx
     obtain ⟨⟨ty, k⟩, hk⟩ := Option.isSome_iff_exists.1 hx
-    obtain ⟨w, there, _⟩ := EntryRows.constant_there (env := env) h.reads hk
+    obtain ⟨w, there, _⟩ := EntryRows.constant_there (env := env) (received := received) h.reads hk
     have same : a1.store.get? ⟨.constant x, []⟩ = some (.owned w) :=
       ((StateProof.acts_keepConstants at_.taken hv).2.2 x ty k hk).symm.trans (there made reach)
     rw [same]

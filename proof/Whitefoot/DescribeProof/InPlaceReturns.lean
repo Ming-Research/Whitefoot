@@ -63,16 +63,17 @@ theorem given_in_place {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt
 /-- The row by which an activation left a call's point last, where it entered no
 body and joined no started call: it is at no join's phase, evaluated the call's
 arguments, and started no call. -/
-theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env} (h : DescribePremises w permits src env)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env m prior) {s : StrandId} {act : ActId}
+theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env}
+    {entryStart : EntryStart} {received : entryStart.Formed} (h : DescribePremises w permits src env entryStart received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior) {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {c : Control SourcePt}
     (row : CallRow R src prior s act made earlier g strand store events c)
     (noJoin : ∀ dest next, c ≠ .joinOne dest next) (call : PassesCall (R.symbolic src) (SPt.of g.point)) :
     (SPt.of g.point).phase ≠ 5 ∧ c.evaluatesArguments = true ∧
       ∀ entry passed dest next walk, c ≠ .start entry passed dest next walk := by
-  have ex : Execution (R.code src) env (made :: earlier) :=
+  have ex : Execution (R.started src entryStart received) env (made :: earlier) :=
     execution_suffix _ made earlier so.execution (row.before.trans (List.suffix_cons _ _))
   have reach := newest_reached ex
   have caller := Others.ready_plain h free reach row.ready
@@ -104,9 +105,10 @@ theorem row_in_place {w : Witness R} {permits : HostPermits} {env : Env} (h : De
 /-- What a call that the row made in place leaves its caller, from any
 continuation of the call and wherever its arguments are evaluated
 (`InPlaceCalls.kept`). -/
-theorem returned {w : Witness R} {permits : HostPermits} {env : Env} (h : DescribePremises w permits src env)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env m prior) {s : StrandId} {act : ActId}
+theorem returned {w : Witness R} {permits : HostPermits} {env : Env}
+    {entryStart : EntryStart} {received : entryStart.Formed} (h : DescribePremises w permits src env entryStart received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (so : DescribedSoFar (R := R) src env entryStart received m prior) {s : StrandId} {act : ActId}
     {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
     {store : Store} {events : List RowEvent} {c : Control SourcePt}
     (row : CallRow R src prior s act made earlier g strand store events c)

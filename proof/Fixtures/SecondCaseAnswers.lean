@@ -68,7 +68,7 @@ private theorem unkeyed {store : Store} {act : ActId} {val v : Valuation} {offse
 /-- Independent of the interpretation of the obligation: use only the
 operands and the last conjunct of the test, evaluated on the actual machine. -/
 theorem direct (env : Env) :
-    ProvesHolds secondCaseLowered env secondCaseCells secondCasePr some valuation := by
+    ProvesHolds secondCaseLowered env secondCaseCells secondCasePr { node := some } valuation := by
   intro m s strand f fn j run point v keys q yes
   have hp : f.point = (fn, j) := Option.some.inj point
   obtain ⟨prior, ex⟩ := ReadyArrivalsProof.execution_of_reaches run.1
@@ -166,7 +166,7 @@ theorem agrees (env : Env) :
   exact lt
 
 theorem answers (env : Env) :
-    ProvesHolds secondCaseLowered env secondCaseCells secondCasePr some valuation :=
+    ProvesHolds secondCaseLowered env secondCaseCells secondCasePr { node := some } valuation :=
   provesHoldsOfCover Lowered Pt String secondCaseStateSetting reading secondCaseLowered env
     secondCaseCells secondCaseProg secondCaseDerives noHeads secondCaseStateAt some valuation secondCasePr
     secondCase_fromState (covered env) (sound env) (agrees env)

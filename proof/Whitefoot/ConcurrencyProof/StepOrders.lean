@@ -111,8 +111,25 @@ structure Counted (m : Machine P) : Prop where
   ends : m.ended = none → m.ends = m.trace.toList.countP (ordered .ending)
   handles : ∀ o, endedOf m o = m.trace.toList.countP (ordered (.handleEnd o))
 
+/-- The start makes no ordered effect: its events create and share objects and
+bind references. -/
+theorem start_unordered (c : C) (x : Effect) :
+    (Machine.start c : Machine P).trace.toList.countP (ordered x) = 0 := by
+  refine List.countP_eq_zero.mpr fun e he => ?_
+  obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨_, _, _, _, _, k⟩⟩ := Machine.start_event he <;>
+    cases x <;> simp [ordered, Event.shared, Event.host, k]
+
+/-- No handle has ended at the start. -/
+theorem start_endedOf (c : C) (o : ObjId) : endedOf (Machine.start c : Machine P) o = 0 := by
+  cases h : (Machine.start c : Machine P).obj? o with
+  | none => simp [endedOf, h]
+  | some b =>
+    obtain ⟨_, _, _, _, rfl⟩ := Machine.start_obj?_some h
+    exact endedOf_of h
+
 theorem counted_start (c : C) : Counted (Machine.start c : Machine P) :=
-  ⟨rfl, rfl, rfl, fun _ => rfl, fun _ => rfl⟩
+  ⟨rfl, (start_unordered c _).symm, (start_unordered c _).symm, fun _ => (start_unordered c _).symm,
+    fun o => (start_endedOf c o).trans (start_unordered c _).symm⟩
 
 theorem Counted.commit (h : Counted m) (t : Tally y m b es) (live : m.ended = none) :
     Counted (Kernel.commit b es) := by
