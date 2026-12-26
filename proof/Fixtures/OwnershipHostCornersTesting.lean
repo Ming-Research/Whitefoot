@@ -104,20 +104,24 @@ def writesFields (waits : Bool) : Lowered := { prog := [
 /-- `read_next(factory: &HandleFactory, input: &InputStream,
 destination: &[u8], start: u64, deadline: Option<..>, cancel: &CancelWatch)
 -> Result<..> reads(cancel), writes(factory), writes(input),
-writes(destination)`: owned arguments stand between references. -/
+writes(destination)`: owned arguments stand between references. The watch is a
+struct that holds a handle, and the host is passed a path to it. -/
 def readsNext (waits : Bool) : Lowered :=
   let r := at_ "values" [.range "Array<u8>" 0 2]
   { prog := [
       { result := some "Status",
-        locals := [("factory", "HandleFactory", .own), ("input", "InputStream", .own), ("cancel", "CancelWatch", .own),
-          ("values", "Array<u8>", .own), ("got", "Opt<u64>", .own)],
+        locals := [("factory", "HandleFactory", .own), ("input", "InputStream", .own),
+          ("state", "Shared<CancelState>", .own), ("view", "SharedRead<CancelState>", .own),
+          ("cancel", "CancelWatch", .own), ("values", "Array<u8>", .own), ("got", "Opt<u64>", .own)],
         nodes := [
           nd [.init "factory" (.leaf (lit opaqueValue)), .init "input" (.leaf (lit opaqueValue)),
-            .init "cancel" (.leaf (lit opaqueValue)), .init "values" (.leaf (lit (full (List.replicate 2 (byte 0)))))]
-            [1],
+            .init "values" (.leaf (lit (full (List.replicate 2 (byte 0)))))] [1],
+          nd [.share "state" (.agg false 0 [lit (bool false)]) "CancelState"] [2],
+          nd [.handle "view" (B "state")] [3],
+          nd [.init "cancel" (.agg false 0 [mv (B "view")])] [4],
           nd [.call 1 [.ref (B "factory"), .ref (B "input"), .ref r, .own (lit (u 0)), .own (lit none64),
-            .ref (B "cancel")] [B "factory", B "input", r] (some "got") false] [2],
-          nd [.scopeExit [["factory", "input", "cancel", "values", "got"]]] [3],
+            .ref (B "cancel")] [B "factory", B "input", r] (some "got") false] [5],
+          nd [.scopeExit [["factory", "input", "state", "cancel", "values", "got"]]] [6],
           nd [retStatus 0] []] },
       { params := [("factory", "HandleFactory", .ref), ("input", "InputStream", .ref),
           ("destination", "Range<u8>", .ref), ("start", "u64", .own), ("deadline", "Opt<u64>", .own),
