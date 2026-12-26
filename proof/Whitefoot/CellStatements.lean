@@ -306,16 +306,20 @@ theorem sitesOf_cellStatement {prm : RowParams} {src : Source} {s : SourceSite} 
 
 /-! ## The steps that touch a cell -/
 
-/-- What the places of a member's reading stand for, where they are told of the
-cells `places` and of nothing else: an access of cell `i` stands for that cell,
-and one told of no cell for no place that overlaps one. The first is
-`CellsStandForThemselves`. The second is owed by #762 for a binding, and by #814
-for a reference parameter no assignment rebinds, whose target lies outside the
-activation it was passed to. -/
-structure CellsApart (x : MemberCtx) (den : SitePlace → Place → Prop) (places : List Place) : Prop where
-  cell : ∀ a ∈ x.accesses, ∀ i, a.use.cell? = some i → ∀ q z, a.place = some q → den q z → places[i]? = some z
-  other : ∀ a ∈ x.accesses, a.own = false → a.use.cell? = none → ∀ q z, a.place = some q → den q z →
+/-- What the places of member `k`'s reading stand for, where they are told of
+the cells `places` and of nothing else: an access of cell `i` stands for that
+cell, and one told of no cell for no place that overlaps one; and no word a
+place is found through is of a cell, which holds an integer or a `Bool` and no
+`head`, `cap` or boundary. The first is `CellsStandForThemselves`. The others
+are owed by #762 for a binding, and by #814 for a reference parameter no
+assignment rebinds, whose target lies outside the activation it was passed
+to. -/
+structure CellsApart (x : MemberCtx) (R : PlaceReading SitePlace) (k : Nat) (places : List Place) : Prop where
+  cell : ∀ a ∈ x.accesses, ∀ i, a.use.cell? = some i → ∀ q z, a.place = some q → R k q z → places[i]? = some z
+  other : ∀ a ∈ x.accesses, a.own = false → a.use.cell? = none → ∀ q z, a.place = some q → R k q z →
     ∀ c ∈ places, z.overlaps c = false
+  words : ∀ a ∈ x.accesses, a.own = false → ∀ q w, a.place = some q → R.words k q w →
+    ∀ c ∈ places, w.overlaps c = false
 
 theorem SiteCode.tells_accesses {c : SiteCode} {x : MemberCtx} {pt : SourcePt} {a : FootAccess SitePlace}
     (h : a ∈ c.tells x pt) : ∃ p ∈ x.member.positions x.f, a ∈ x.statementAccesses p ∧
@@ -358,7 +362,7 @@ theorem siteCode_touchesAccumulate {base : SourceCodeK} {s : SourceSite}
     (covers : StatementCovers (siteCodeOf base) den u u' y v k pt)
     (reading : (siteCodeOf base).ctxOf? u y = some (s.ctx base.params base.source f m)) {places : List Place}
     (length : places.length = (s.cells base.params base.source).length)
-    (apart : CellsApart (s.ctx base.params base.source f m) (den k.origin k.site k.index) places)
+    (apart : CellsApart (s.ctx base.params base.source f m) (den k.origin k.site) k.index places)
     (outside : ∀ c ∈ places, ¬ OwnRoot y c.root) {i : Nat} {c : Place} (cell : places[i]? = some c)
     {j : Nat} {e : Event} {a : Access} (new : u.trace.size ≤ j) (there : u'.trace[j]? = some e)
     (kind : e.kind = .access a) (program : u'.objectReleaseAt j = false) (inside : y <+: e.origin)
@@ -382,7 +386,7 @@ theorem siteCode_touchesAccumulate {base : SourceCodeK} {s : SourceSite}
   · cases reading.symm.trans ctx
     obtain ⟨p, position, told', where_⟩ := SiteCode.tells_accesses htold
     have among : told ∈ (s.ctx base.params base.source f m).accesses := List.mem_flatMap.mpr ⟨p, position, told'⟩
-    rcases place with none_ | ⟨r, z, some_, stands, cover⟩
+    rcases place with none_ | ⟨r, z, some_, stands, cover⟩ | ⟨_, r, z, some_, word, cover, _⟩
     · exact absurd none_ (sitesOf_placed site fn member (by omega) told among)
     · cases use : told.use.cell? with
       | none =>
@@ -397,6 +401,9 @@ theorem siteCode_touchesAccumulate {base : SourceCodeK} {s : SourceSite}
         obtain ⟨t, w, stmt, made, of⟩ := sitesOf_cellStatement site fn member below position told' use
         have now := when_.resolve_left (by rw [use]; exact Option.some_ne_none n)
         exact ⟨q, p, t, w, z, n, at_, now.1, now.2, stmt, made, of, here, cover, where_⟩
+    · have no := apart.words told among notOwn r z some_ word c mem
+      rw [Place.covers_overlaps cover touch] at no
+      cases no
 
 #print axioms siteCode_touchesAccumulate
 
