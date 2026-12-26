@@ -198,6 +198,20 @@ def localInv (rels : List Written) (pos : SPos) : Option LocalInvariant :=
     | some (.rel r) => some { name := w.name, rel := r, certificate := none }
     | _ => none
 
+/-- A loop's separation certificate, its measures read: its two names and the
+loop's binder are `u64`s, and another name has its type in scope at the loop. -/
+def separationOf (fi : FnInfo) (pos : SPos) (d : TypeDecls) : Option SeparationCertificate := do
+  let s ← stmtAt fi.fn.body pos
+  let c ← RelRead.separation s.stmt
+  let counted := [c.lower, c.higher] ++ bindsIn s.stmt 0
+  let tyOf : String → Option Whitefoot.Ty := fun x =>
+    if counted.contains x then some (Whitefoot.Ty.int .u64) else (fi.scopeTys pos).lookup x
+  let read := Term.measures (fragmentSettingOf d) tyOf
+  return { c with steps := c.steps.map fun
+    | .cmp op a b => .cmp op (read a) (read b)
+    | .named n args => .named n (args.map read)
+    | .scaled m op a b => .scaled m op (read a) (read b) }
+
 /-- What the library's symbolic code reads of a fragment source, each
 function's relations read once: its entry, its declared functions, typing
 by `FnInfo`'s binding types and `exprTy`, and its relations. The fragment's
@@ -226,7 +240,7 @@ def sourceParams (src : Source) (fis : List FnInfo) (d : TypeDecls := {}) :
     stateOf := sharedState,
     headerInvariants := fun f q => headerInvs (relsOf f) q,
     localInvariant := fun f pos => localInv (relsOf f) pos,
-    separation := fun f pos => (stmtAt f.body pos).bind fun s => RelRead.separation s.stmt,
+    separation := fun f pos => (rels.lookup f.name).bind fun (fi, _) => separationOf fi pos d,
     rowReading := fun st r args =>
       if (rowKeyParts r).1 == "array_filled" then some .always
       else (readOccurrence kernelTy? st r args).map (.occurrence (Inventory.of []) []) }

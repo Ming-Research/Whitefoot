@@ -202,18 +202,21 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
       rfl
     exact ⟨fun d hd => by rw [none d hd]; rfl, fun _ => carries⟩
   headers := by
+    unfold HeadersRead
     intro f hf x hx
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.noHeader f hf) x hx
-    refine ⟨[], fun _ => Option.none, ?_, headers f x.1⟩
+    refine ⟨[], ?_, headers f x.1⟩
     rw [List.isEmpty_iff.mp h]
     rfl
   locals := by
+    unfold LocalsRead
     intro f hf x hx
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.noLocal f hf) x hx
     have hne : x.2.stmt.prod ≠ "invariant_stmt" := by simpa using h
     rw [ite_eq_right hne]
     exact locals f x.1
   separations := by
+    unfold SeparationsRead
     intro f hf x hx
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.noSeparation f hf) x hx
     rw [Option.isNone_iff_eq_none.mp h]

@@ -104,6 +104,65 @@ def SeparationCertificate.measures (σ : RelSetting) (tyOf : String → Option �
     SeparationCertificate :=
   { c with steps := c.steps.map (ProofUse.measures σ tyOf) }
 
+/-! ## The invariants of a body [REL-1, STATE-5] -/
+
+/-- Each binding of a function by its key, with the type the source fixes: a
+parameter's its entry's, any other's its form's (`introduced`). These are the
+types `TypesRead.expressions` gives the bindings. -/
+def bindingTypes (src : Source) (prm : RowParams) (sp : SourceStateParams σ) (f : SourceFn) :
+    List (String × Option σ.Ty) :=
+  (((sp.entry f).map (·.params)).getD []).map (fun (x, ty, _) => (x, some ty)) ++
+    (statementsOf f).flatMap fun (pos, s) => introduced prm sp src f pos s
+
+/-- The type of a name a relation in a function's body reads, `scope` being the
+bindings in scope there by source name: its binding's, or a named constant's
+or const generic's where no binding has the name [REL-5]. -/
+def scopeNameTy (src : Source) (prm : RowParams) (sp : SourceStateParams σ) (f : SourceFn)
+    (scope : List (String × String)) (x : String) : Option σ.Ty :=
+  match scope.lookup x with
+  | some key => ((bindingTypes src prm sp f).lookup key).join
+  | none => (σ.constant x).map (·.1)
+
+/-- The bindings in scope at the header of the loop `s0` at `pos`: a counted
+loop's binder, then those in scope at the loop [GRAM-13, STATE-5]. -/
+def headerScope (f : SourceFn) (pos : SPos) (s0 : Tree) : List (String × String) :=
+  boundIn s0 0 (pos ++ [0]) ++ scopeAt f pos
+
+/-- Each loop's header has the invariants it writes, their measures read by the
+types of the names in scope there. -/
+def HeadersRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop :=
+  ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, ∃ hs : List HeaderInvariant,
+    (x.2.stmt.kids.filter (·.prod == "header_invariant")).mapM RelRead.headerInvariant = some hs ∧
+      sp.headerInvariants f x.1 =
+        hs.map (HeaderInvariant.measures σ.toRelSetting (scopeNameTy src prm sp f (headerScope f x.1 x.2)))
+
+/-- A statement is a local invariant exactly where it is written as one, its
+measures read by the types of the names in scope there. -/
+def LocalsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop :=
+  ∀ f ∈ src.fns, ∀ x ∈ statementsOf f,
+    if x.2.stmt.prod = "invariant_stmt" then
+      ∃ i : LocalInvariant, RelRead.localInvariant x.2.stmt = some i ∧
+        sp.localInvariant f x.1 = some (i.measures σ.toRelSetting (scopeNameTy src prm sp f (scopeAt f x.1)))
+    else sp.localInvariant f x.1 = none
+
+/-- The type of a name a step of the separation certificate `c` of the loop
+`s0` at `pos` reads: each of the certificate's two names stands for a value of
+the binder [PAR-3], a `u64` [GRAM-13], and any other name has its type at the
+loop's header. -/
+def separationNameTy (src : Source) (prm : RowParams) (sp : SourceStateParams σ) (f : SourceFn) (pos : SPos)
+    (s0 : Tree) (c : SeparationCertificate) (x : String) : Option σ.Ty :=
+  if x == c.lower || x == c.higher then some (σ.int 64 false)
+  else scopeNameTy src prm sp f (headerScope f pos s0) x
+
+/-- A loop has a separation certificate exactly where its statement writes one,
+the measures its steps name read by the types of the names in scope there. -/
+def SeparationsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop :=
+  ∀ f ∈ src.fns, ∀ x ∈ statementsOf f,
+    match x.2.stmt.kids.find? (·.prod == "apart_clause") with
+    | some n => ∃ c : SeparationCertificate, RelRead.apartClause n = some c ∧
+        sp.separation f x.1 = some (c.measures σ.toRelSetting (separationNameTy src prm sp f x.1 x.2 c))
+    | none => sp.separation f x.1 = none
+
 /-! ## The operation table's queries -/
 
 /-- A setting's domain queries are the operation table's [REL-1, OP-17], where
@@ -159,10 +218,12 @@ named constants hold at the start of an execution.
 - `carried`: the types carry an invariant only where a struct declares one,
   and each struct's invariants read [INV-2].
 - `headers`, `locals`: a loop's header has the invariants it writes, and a
-  statement is a local invariant exactly where it is written as one
-  [REL-1, GRAM-13].
+  statement is a local invariant exactly where it is written as one, each
+  measure they name read as one by the types the program gives the names in
+  scope there (`HeadersRead`, `LocalsRead`) [REL-1, GRAM-13].
 - `separations`: a loop has a separation certificate exactly where its
-  statement writes one [PAR-3].
+  statement writes one, its measures read in the same way (`SeparationsRead`)
+  [PAR-3].
 - `constants`: a named constant is bound at the start to a value of its type,
   the integer it is folded to where it is folded to one, and its type is no
   reference's [CONST-2].
@@ -211,19 +272,9 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
   states : ∀ t u : σ.Ty, sp.stateOf t = some u → ∀ w, σ.typed w t = true → ∃ o, w = .handle o
   carried : (∀ d ∈ src.decls, (writtenInvariants d).isSome = true) ∧
     ((∀ d ∈ src.decls, writtenInvariants d = some []) → ∀ t : σ.Ty, σ.carries t = [])
-  headers : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, ∃ (hs : List HeaderInvariant) (tyOf : String → Option σ.Ty),
-    (x.2.stmt.kids.filter (·.prod == "header_invariant")).mapM RelRead.headerInvariant = some hs ∧
-      sp.headerInvariants f x.1 = hs.map (HeaderInvariant.measures σ.toRelSetting tyOf)
-  locals : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f,
-    if x.2.stmt.prod = "invariant_stmt" then
-      ∃ (i : LocalInvariant) (tyOf : String → Option σ.Ty), RelRead.localInvariant x.2.stmt = some i ∧
-        sp.localInvariant f x.1 = some (i.measures σ.toRelSetting tyOf)
-    else sp.localInvariant f x.1 = none
-  separations : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f,
-    match x.2.stmt.kids.find? (·.prod == "apart_clause") with
-    | some n => ∃ (c : SeparationCertificate) (tyOf : String → Option σ.Ty), RelRead.apartClause n = some c ∧
-        sp.separation f x.1 = some (c.measures σ.toRelSetting tyOf)
-    | none => sp.separation f x.1 = none
+  headers : HeadersRead src prm sp
+  locals : LocalsRead src prm sp
+  separations : SeparationsRead src prm sp
   constants : ∀ (x : String) (ty : σ.Ty) (k : Option Int), σ.constant x = some (ty, k) →
     σ.referent ty = none ∧ ∃ w, (x, w) ∈ bound ∧ σ.typed w ty = true ∧
       ∀ z, k = some z → ∃ bits signed, w = .int bits signed z
