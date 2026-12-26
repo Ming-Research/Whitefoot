@@ -5,6 +5,7 @@
 
 use super::{Apart, BOUNDED_APART, FunctionRecord, MAIN, concrete, concrete_of, function, judged, kind, only_loop, report};
 use crate::OverlapLowering;
+use crate::semantic::places::ResolvedPlace;
 use crate::semantic::overlap::{Permitted, ProgramOverlap, Split};
 use crate::lowering::tests::with_checked;
 use crate::lowering::tests::overlap_storage::{DISPLACED_OWNERS, IGNORED_OWNING_RANGE, OWNING_RANGE_VISIT, SWAPPED_SIBLINGS};
@@ -341,10 +342,14 @@ fn last_alone_status(cases: &[LastAlone]) -> (Result<Option<i32>, String>, Vec<S
         let splits = cases
             .iter()
             .map(|(name, ..)| {
-                let id = checked.data.functions.iter().find(|function| function.name == *name).expect("the function is checked").id;
-                let [counted] = table.function(id).expect("the table has the function").loops.as_slice() else {
+                let checked = checked.data.functions.iter().find(|function| function.name == *name).expect("the function is checked");
+                let [counted] = table.function(checked.id).expect("the table has the function").loops.as_slice() else {
                     panic!("{name} has one permitted loop");
                 };
+                // The new checker lists no written places, so a chunk keeps
+                // the writes of every borrow.
+                let passed = ResolvedPlace::binding(checked.parameters[0].binding);
+                assert!(counted.writes_overlap(&passed), "{name}: what is written is not known");
                 counted.split.clone()
             })
             .collect();
