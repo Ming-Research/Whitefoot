@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use super::super::number::Num;
-use super::literal::{Lin, Literal, Rel};
+use super::literal::{DomainOf, Lin, Literal, Rel};
 use super::points::{Point, Trail};
 use super::theory::{AtomKind, Exclusions, Parts, Solved, Tags, Theory, TheoryWork, ZERO, eliminate_along, tightened};
 
@@ -26,7 +26,7 @@ pub(crate) struct Held<'a> {
     bounds: Vec<Rc<Bound>>,
     exclusions: Vec<Rc<Excluded>>,
     included: Vec<Rc<(Literal, Tags)>>,
-    domains: BTreeMap<(u32, bool), Tags>,
+    domains: BTreeMap<(DomainOf, bool), Tags>,
 }
 
 /// An inequality `lin <= 0` of the set.
@@ -83,13 +83,15 @@ impl<'a> Held<'a> {
     }
 
     /// Whether the solutions fix `literal`, a domain atom counting as fixed
-    /// where it or its opposite is in the set: whether it holds, with the
-    /// trials that rests on.
+    /// where one that is it over the solutions, or that one's opposite, is in
+    /// the set: whether it holds, with the trials that rests on.
     pub(crate) fn fixes(&self, literal: &Literal) -> Option<(bool, Tags)> {
-        if let Rel::Domain { key, positive } = literal.rel {
-            return [positive, !positive]
-                .into_iter()
-                .find_map(|held| Some((held == positive, self.domains.get(&(key, held))?.clone())));
+        if let Rel::Domain { atom, positive } = &literal.rel {
+            return self.domains.iter().find_map(|((other, held), tags)| {
+                let mut why = self.solved.one(atom, other)?;
+                why.union(tags);
+                Some((held == positive, why))
+            });
         }
         let (lin, why) = self.solved.substituted(&literal.lin);
         if !lin.is_constant() {
@@ -127,7 +129,7 @@ impl<'a> Held<'a> {
     /// `point`, at which every inequality of the set is true, moved so that
     /// every literal of the set and of `more` is: for each that is false, one
     /// atom as little as that one needs. `None` where no such moves serve.
-    /// Domain atoms are not looked at.
+    /// Domain atoms are not looked at ([`Self::tells_domains_apart`]).
     pub(super) fn moved(&self, mut point: Point, more: &[&Literal]) -> Option<Point> {
         let holds = |point: &Point, literal: &Literal| point.holds(literal) != Some(false);
         // The literals made true, which stay so.
@@ -187,6 +189,29 @@ impl<'a> Held<'a> {
         }
     }
 
+    /// Whether each two domain atoms of the set of one row and of opposite
+    /// polarity differ in an operand at the point. Where they do, no literal
+    /// that is true there makes the two one [DER-1].
+    pub(super) fn tells_domains_apart(&self, point: &Point) -> bool {
+        self.opposed().all(|((left, _), (right, _))| {
+            left.operands
+                .iter()
+                .zip(right.operands.iter())
+                .any(|(left, right)| point.value(left) != point.value(right))
+        })
+    }
+
+    /// Each negated domain atom of the set with each one of its row that is
+    /// not, and the trials each rests on.
+    fn opposed(&self) -> impl Iterator<Item = ((&DomainOf, &Tags), (&DomainOf, &Tags))> {
+        self.domains.iter().filter(|((_, positive), _)| !positive).flat_map(move |((denied, _), denied_tags)| {
+            self.domains
+                .iter()
+                .filter(move |((held, positive), _)| *positive && held.row == denied.row)
+                .map(move |((held, _), tags)| ((denied, denied_tags), (held, tags)))
+        })
+    }
+
     fn bounds_hold(&self, point: &Point) -> bool {
         self.bounds.iter().all(|bound| !point.value(&bound.written).is_positive())
     }
@@ -221,6 +246,7 @@ impl<'a> Held<'a> {
         read: &mut usize,
     ) -> Option<Tags> {
         let mut equalities = Vec::new();
+        let first_domain = self.domains.len();
         let first_bound = self.bounds.len();
         let first_exclusion = self.exclusions.len();
         let first_included = self.included.len();
@@ -241,13 +267,13 @@ impl<'a> Held<'a> {
                     because: Tags::default(),
                 })),
                 Rel::Included(_) => self.included.push(Rc::new((literal.clone(), tags.clone()))),
-                Rel::Domain { key, positive } => {
-                    if let Some(other) = self.domains.get(&(*key, !positive)) {
+                Rel::Domain { atom, positive } => {
+                    if let Some(other) = self.domains.get(&(atom.clone(), !positive)) {
                         let mut why = other.clone();
                         why.union(tags);
                         return Some(why);
                     }
-                    self.domains.entry((*key, *positive)).or_insert_with(|| tags.clone());
+                    self.domains.entry((atom.clone(), *positive)).or_insert_with(|| tags.clone());
                 }
             }
         }
@@ -262,6 +288,18 @@ impl<'a> Held<'a> {
             // The first literals: two reads can be written at one subscript.
             let solved = Rc::make_mut(&mut self.solved);
             rewritten = solved.take(self.atoms, Vec::new());
+        }
+        // Two atoms written alike were compared as they came in.
+        if (rewritten || self.domains.len() > first_domain) && !self.solved.solution.is_empty() {
+            let clash = self.opposed().find_map(|((denied, denied_tags), (held, tags))| {
+                let mut why = self.solved.one(denied, held)?;
+                why.union(denied_tags);
+                why.union(tags);
+                Some(why)
+            });
+            if clash.is_some() {
+                return clash;
+            }
         }
         let mut excluded = false;
         for (index, exclusion) in self.exclusions.iter_mut().enumerate() {
@@ -281,7 +319,7 @@ impl<'a> Held<'a> {
             exclusion.because = because;
         }
         for (index, included) in self.included.iter().enumerate() {
-            if index < first_included && !rewritten {
+            if index < first_included && !rewritten && !excluded {
                 continue;
             }
             let (literal, tags) = included.as_ref();
@@ -291,6 +329,13 @@ impl<'a> Held<'a> {
             let (lin, mut because) = self.solved.substituted(&literal.lin);
             if set.is_empty() || (lin.is_constant() && set.binary_search(&lin.constant).is_err()) {
                 because.union(tags);
+                return Some(because);
+            }
+            // The exclusion of the same set from the same expression.
+            let denied = |exclusion: &&Rc<Excluded>| exclusion.literal.rel == Rel::Excluded(set.clone()) && exclusion.solved == lin;
+            if let Some(exclusion) = self.exclusions.iter().find(denied) {
+                because.union(tags);
+                because.union(&exclusion.because);
                 return Some(because);
             }
         }

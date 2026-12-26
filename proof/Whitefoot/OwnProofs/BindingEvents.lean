@@ -57,7 +57,7 @@ theorem writes_go (I : Inside d pre post e) (T : Tries d acc value sa) {tail l :
   exact bound_goes I T write locs
 
 /-- The operands an event passes, and what it does after them. -/
-theorem args_split (I : Inside d pre post e) (xs : List (Arg Ty)) (rest : KeyWidths → Nat → List (SAccess Ty))
+theorem args_split (I : Inside d pre post e) (xs : List (Arg Ty)) (rest : ReadWidths → Nat → List (SAccess Ty))
     (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
       xs.flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++ rest kw k)
     (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
@@ -74,7 +74,7 @@ theorem args_split (I : Inside d pre post e) (xs : List (Arg Ty)) (rest : KeyWid
 
 /-- The operands of the values an event computes, and what it does after
 them. -/
-theorem leaves_split (I : Inside d pre post e) (ls : List (Leaf Ty)) (rest : KeyWidths → Nat → List (SAccess Ty))
+theorem leaves_split (I : Inside d pre post e) (ls : List (Leaf Ty)) (rest : ReadWidths → Nat → List (SAccess Ty))
     (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
       ls.flatMap (leafAccesses kw d.context (d.after pre)) ++ rest kw k)
     (clean : (useLeaves d.context (d.after pre) ls).2 = []) (places : ∀ p m, .use p m ∈ ls → p ∈ e.places)
@@ -111,7 +111,7 @@ theorem resolve_split (I : Inside d pre post e) {p : RPlace Ty} (ready : FirstEv
       · exact reads s hs
       · exact resolveAccesses_read (inside ▸ List.mem_append_left _ hs)
     exact .inl ((bare_usable I eq count quiet ready parts named).resolves (by rw [inside]; simp) (by rw [eq]; simp) T
-      fun _ => by simp)
+      (fun _ => by simp) (by simp))
   · exact .inr after
 
 /-- The same with the read or the consumption of the place itself. -/
@@ -243,7 +243,15 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
           | use q m => exact hp⟩)) eq count T with go | ⟨l, _, rest⟩
     · exact go
     · exact writes_go I T rest (whole_if (whole_map (tempName "arg") _))
-  | read p => exact read (by simp [Ev.places]) (by simpa [evStep] using clean) whole (by simp)
+  | read p =>
+    have ok : accessRejection d.context (d.after pre) p = none := by simpa [evStep] using clean
+    have here : resolveAccesses d.widths d.context (d.after pre) p ++ valueRead d.widths d.context (d.after pre) p =
+        left ++ sa :: right := whole
+    rcases valueRead_cases d.widths d.context (d.after pre) p with none_ | one
+    · rw [none_] at here
+      exact form (named p (by simp [Ev.places])) (FirstEvent.access ok) (no_part ok) here (by simp)
+    · rw [one] at here
+      exact read (by simp [Ev.places]) ok here (by simp)
   | test p v => exact read (by simp [Ev.places]) (by simpa [evStep] using clean) whole (by simp)
   | branch p => exact read (by simp [Ev.places]) (by simpa [evStep] using clean) whole (by simp)
   | handle x p => exact read (by simp [Ev.places]) (by simpa [evStep] using clean) whole (by simp)
@@ -301,15 +309,15 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
           obtain rfl := Option.some.inj eq
           exact (Bool.and_eq_true_iff.mp typed).1
         · cases typed
-      refine form ⟨shape, n.root, ?_⟩ (FirstEvent.formation ok) (RowPrefixReferencesProof.formation_checks ok).1 whole
-        (whole_one r)
-      intro s hs i hi'
+      refine form ⟨no_deref shape, n.root, fun s hs i hi' => ?_,
+        fun i hi => n.keyed i ((List.mem_append.mp hi).resolve_right (by simp))⟩ (FirstEvent.formation ok)
+        (RowPrefixReferencesProof.formation_checks ok).1 whole (whole_one r)
       rcases List.mem_append.mp hs with hs | hs
       · exact n.syms s hs i hi'
       · rw [List.mem_singleton.mp hs] at hi'
         exact (RowPart.named_at I.named I.split).2 i (List.mem_append_right _ hi')
   | transfer f n => exact absurd rfl (List.any_eq_false.mp I.ordinary _ I.mem)
-  | storeRef | scopeExit | join | joinOne | atomicEnd => exact absurd whole (by simp [accs, evAccesses])
+  | storeRef | scopeExit | join | joinOne | input | atomicEnd => exact absurd whole (by simp [accs, evAccesses])
 
 end EventCut
 end Kernel

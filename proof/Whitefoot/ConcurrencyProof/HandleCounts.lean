@@ -84,6 +84,10 @@ theorem setObj (h : Re u d a b) (o : ObjId) (ob : Obj) :
 theorem setCounts (h : Re u d a b) (s : StrandId) (c : Counts) : Re u d (a.setCounts s c) (b.setCounts s c) := by
   obtain rfl := h; rfl
 
+theorem noteLaunch (h : Re u d a b) (o : StrandId) (site : Nat) (pt : P) :
+    Re u d (a.noteLaunch o site pt) (b.noteLaunch o site pt) := by
+  obtain rfl := h; rfl
+
 theorem push (h : Re u d a b) (st : Strand P) :
     Re u d { a with strands := a.strands ++ [st] } { b with strands := b.strands ++ [st] } := by
   obtain rfl := h; rfl
@@ -864,11 +868,11 @@ theorem Re.control (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.outstan
     simp only [applyControl, h.counts]
     split
     · obtain ⟨hp, hi⟩ := start hc st.id f.origin c.sites cs st.reach 0 ms
-      refine hp.install no ?_
+      refine (hp.noteLaunch _ _ _).install no ?_
       rw [hi]
     · obtain ⟨hp, hi⟩ := inOrder hc f.origin c.sites 0 ms
       rw [hi]
-      exact (hp.emit _ _).install no rfl
+      exact ((hp.emit _ _).noteLaunch _ _ _).install no rfl
   | create kind w v p =>
     simp only [applyControl, h.counts]
     rcases (h.create st.id st.writes (fresh f.origin) kind w v (st.reached p)).out with
@@ -960,7 +964,7 @@ theorem Re.control (h : Re u d a b) (fine : Fine u d a) (same : ∀ z, a.outstan
       ⟨_, _, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
     · exact goes_stop
     · exact (he.setCounts _ _).install no rfl
-  | endExecution fn args status =>
+  | endExecution fn args status _ =>
     simp only [applyControl, h.counts]
     split
     · exact goes_stop

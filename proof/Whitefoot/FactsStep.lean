@@ -65,14 +65,14 @@ the problem of its edge: where its point has a state and its activation a
 witness, the one edge of the code from the activation's last point to this
 one sets it (`Wit.after`), no edge or more than one being a
 problem; where either is missing, the witness begins again. `records` are the
-records after the step into `m`. -/
-def witAt (F : FactsSpec σ) (records : ArrivalState SourcePt) (m : Machine SourcePt) (wits : List (ActId × Wit)) (a : StepArrival SourcePt) :
+records after the step into `m`, and `now` is the history there. -/
+def witAt (F : FactsSpec σ) (records : ArrivalState SourcePt) (now : σ.History) (m : Machine SourcePt) (wits : List (ActId × Wit)) (a : StepArrival SourcePt) :
     Wit × List String :=
   match stateAt F.sym F.derives (SPt.of a.frame.point), wits.lookup a.frame.act with
   | some st, some w =>
     match F.sym.arrive w.last a.frame.point with
     | [x] =>
-      let read := arrivalRead σ F.hist F.referent (some records) a.strand a.frame m
+      let read := arrivalRead σ (fun _ => now) F.referent (some records) a.strand a.frame m
       ({ w.after (stateAt F.sym F.derives) st x read (witnessValuation F.src read a.frame.act a.frame.point)
             (rootHeldBy F.referent read.entry m.store read.place a.frame.act) with
           last := a.frame.point }, [])
@@ -85,32 +85,32 @@ def witAt (F : FactsSpec σ) (records : ArrivalState SourcePt) (m : Machine Sour
 
 /-- The witnesses after the arrivals `as` into machine `m`, in order, and the
 problem of each arrival's edge with its strand. -/
-def witsAfter (F : FactsSpec σ) (records : ArrivalState SourcePt) (m : Machine SourcePt) (wits : List (ActId × Wit))
-    (as : List (StepArrival SourcePt)) : List (ActId × Wit) × List (StrandId × String) :=
+def witsAfter (F : FactsSpec σ) (records : ArrivalState SourcePt) (now : σ.History) (m : Machine SourcePt)
+    (wits : List (ActId × Wit)) (as : List (StepArrival SourcePt)) : List (ActId × Wit) × List (StrandId × String) :=
   as.foldl (fun (acc : List (ActId × Wit) × List (StrandId × String)) (a : StepArrival SourcePt) =>
-    ((a.frame.act, (witAt F records m acc.1 a).1) :: acc.1.filter (fun (p : ActId × Wit) => p.1 != a.frame.act),
-      acc.2 ++ (witAt F records m acc.1 a).2.map fun t => (a.strand, t))) (wits, [])
+    ((a.frame.act, (witAt F records now m acc.1 a).1) :: acc.1.filter (fun (p : ActId × Wit) => p.1 != a.frame.act),
+      acc.2 ++ (witAt F records now m acc.1 a).2.map fun t => (a.strand, t))) (wits, [])
 
 /-- The problems of the cover of strand `s` in frame `f` of machine `m`, read
-from the records `records` as `readyArrivals` reads it, under the witness of
+from the records `records` and the history `now` as `readyArrivals` reads it, under the witness of
 its activation: none where its point's state covers it by `checkCovers`. -/
-def readyCheck (F : FactsSpec σ) (records : ArrivalState SourcePt) (wits : List (ActId × Wit))
+def readyCheck (F : FactsSpec σ) (records : ArrivalState SourcePt) (now : σ.History) (wits : List (ActId × Wit))
     (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) : List String :=
   match stateAt F.sym F.derives (SPt.of f.point) with
   | none => ["no state"]
   | some st =>
-    (checkCovers σ st (arrivalRead σ F.hist F.referent (some records) s f m)
-      (witnessValuation F.src (arrivalRead σ F.hist F.referent (some records) s f m) f.act f.point
+    (checkCovers σ st (arrivalRead σ (fun _ => now) F.referent (some records) s f m)
+      (witnessValuation F.src (arrivalRead σ (fun _ => now) F.referent (some records) s f m) f.act f.point
         ((wits.lookup f.act).getD { last := f.point }))
       fun _ => "").problems
 
 /-- The problems of every ready strand of machine `m`: its arrival's edge's,
 then its cover's. -/
-def readyProblems (F : FactsSpec σ) (records : ArrivalState SourcePt) (wits : List (ActId × Wit))
+def readyProblems (F : FactsSpec σ) (records : ArrivalState SourcePt) (now : σ.History) (wits : List (ActId × Wit))
     (found : List (StrandId × String)) (arrived : List StrandId) (m : Machine SourcePt) : List FactsProblem :=
   (readyOf m).flatMap fun (sf : StrandId × Frame SourcePt) =>
     (((found.filter fun (p : StrandId × String) => p.1 == sf.1).map (·.2)) ++
-        readyCheck F records wits m sf.1 sf.2).map
+        readyCheck F records now wits m sf.1 sf.2).map
       fun t => ({ point := sf.2.point, strand := sf.1, arrived := arrived.contains sf.1, text := t } : FactsProblem)
 
 /-- The carry after the arrivals `as` into machine `m`, from the records,
@@ -119,11 +119,11 @@ def factsFrom (F : FactsSpec σ) (records : ArrivalState SourcePt) (wits : List 
     (problems : List FactsProblem) (as : List (StepArrival SourcePt)) (m : Machine SourcePt) : FactsCarry :=
   { prev := m,
     records := arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens records as m,
-    wits := (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens records as m) m wits as).1,
+    wits := (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens records as m) (F.hist m.trace) m wits as).1,
     problems := problems ++
-      readyProblems F (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens records as m)
-        (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens records as m) m wits as).1
-        (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens records as m) m wits as).2 (as.map (·.strand)) m }
+      readyProblems F (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens records as m) (F.hist m.trace)
+        (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens records as m) (F.hist m.trace) m wits as).1
+        (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens records as m) (F.hist m.trace) m wits as).2 (as.map (·.strand)) m }
 
 /-- The carry at an execution's start machine `m`: its arrivals are each
 strand's running frame. -/
@@ -142,7 +142,7 @@ section Proofs
 open ReadyArrivalsProof
 
 section
-variable {P : Type} [BEq P] {joinOf : P → Option String} {preds : P → List P} {opens : P → List (String × String)}
+variable {P : Type} [BEq P] [PointReading P] {joinOf : P → Option String} {preds : P → List P} {opens : P → List (String × String)}
 
 theorem recordsAfter_succ :
     ∀ (rest : List (Machine P)) (w : ArrivalState P) (m : Machine P) (j : Nat) {x y : Machine P}
@@ -220,10 +220,10 @@ variable {σ : StateSetting}
 
 /-- Where no problem is found of a ready strand, its point's state covers
 it. -/
-theorem readyCheck_covers {F : FactsSpec σ} {records : ArrivalState SourcePt} {wits : List (ActId × Wit)}
-    {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} (h : readyCheck F records wits m s f = []) :
+theorem readyCheck_covers {F : FactsSpec σ} {records : ArrivalState SourcePt} {now : σ.History} {wits : List (ActId × Wit)}
+    {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} (h : readyCheck F records now wits m s f = []) :
     ∃ st, stateAt F.sym F.derives (SPt.of f.point) = some st ∧
-      Covers σ st (arrivalRead σ F.hist F.referent (some records) s f m) := by
+      Covers σ st (arrivalRead σ (fun _ => now) F.referent (some records) s f m) := by
   unfold readyCheck at h
   split at h
   · simp at h
@@ -233,7 +233,7 @@ theorem readyCheck_covers {F : FactsSpec σ} {records : ArrivalState SourcePt} {
 /-- Where every execution is covered, so is every ready strand of every
 machine of each, read from some records. -/
 theorem covered_of_execution {C P C' P' : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] [Code C' P']
-    [BEq P'] {sym : C} {code : C'} {env : Env} {derives : State σ → Obligation → Bool}
+    [BEq P'] [PointReading P'] {sym : C} {code : C'} {env : Env} {derives : State σ → Obligation → Bool}
     {hist : Array Event → σ.History} {joinOf : P' → Option String} {preds : P' → List P'} {opens : P' → List (String × String)}
     {referent : String → Option String} {pointOf : P' → P}
     (cov : CoveredRuns σ sym code env derives hist joinOf preds opens referent pointOf) {ms : List (Machine P')}

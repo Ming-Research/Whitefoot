@@ -1,6 +1,5 @@
 import Whitefoot.SecondCase
 import Whitefoot.FirstCaseState
-import Whitefoot.ObligationProblem.Derives
 import Whitefoot.StateReading
 
 /-!
@@ -46,6 +45,18 @@ def arrayOf? : MT → Option (Ty × Nat)
   | .owned (.named (.prelude "Array") [t] [.lit n] _) => some (t, n)
   | _ => none
 
+/-- The element type of the plain sequence a range's private projection is. -/
+def runOf? : MT → Option Ty
+  | .owned (.run _ e) => some e
+  | _ => none
+
+/-- How many elements a value of a type with elements has: an array its
+type's length, a plain sequence its parts. -/
+def lengthOf? (t : MT) (w : Owned) : Option Nat :=
+  match runOf? t with
+  | some _ => w.partCount
+  | none => (arrayOf? t).map Prod.snd
+
 /-- Whether a type is the integer type of a width and signedness. -/
 def MT.isInt (t : MT) (bits : Nat) (signed : Bool) : Bool :=
   match t with
@@ -68,10 +79,10 @@ def secondCaseTyped (v : Owned) (t : MT) : Bool :=
 
 /-- What the relation language reads of the program's types: the first
 case's, with an array's element type, slot map and `len` measure
-[TYPE-12]. -/
+[TYPE-12], and those of the plain sequence a range's projection is. -/
 def secondCaseRelSetting : RelSetting where
   Ty := MT
-  sameTy := MT.agrees
+  sameTy := MT.same
   named s := (intSuffixes.find? (·.1 == s)).map fun (_, bits, signed) => MT.owned (.int bits signed)
   int b s := MT.owned (.int b s)
   float w := some (MT.owned (.float w))
@@ -99,19 +110,16 @@ def secondCaseRelSetting : RelSetting where
     match t with
     | .ref (.one t) => some (MT.owned t)
     | _ => none
-  element t := (arrayOf? t).map fun (e, _) => MT.owned e
-  slot t w z :=
-    match arrayOf? t, w.arraySlots with
-    | some (_, n), some ps =>
-      if decide (0 ≤ z) && decide (z < (n : Int)) && ps.length == n then some z.toNat else none
-    | _, _ => none
-  hasMeasure t m := (arrayOf? t).isSome && m == "len"
-  measure t m _ :=
-    match arrayOf? t with
-    | some (_, n) => if m == "len" then some (n : Int) else none
-    | none => none
-  History := Unit
-  refValid _ _ := true
+  element t :=
+    match runOf? t with
+    | some e => some (MT.owned e)
+    | none => (arrayOf? t).map fun (e, _) => MT.owned e
+  slotsPath t := if (runOf? t).isSome then [] else [Layout.slots]
+  slot t w z := (lengthOf? t w).bind fun n => if 0 ≤ z ∧ z.toNat < n then some z.toNat else none
+  hasMeasure t m := ((runOf? t).isSome || (arrayOf? t).isSome) && m == "len"
+  measure t m w := if m == "len" then (lengthOf? t w).map Int.ofNat else none
+  History := ValidityDigest
+  refValid := ValidityDigest.valid
   rowType r targs tys :=
     match targs.mapM MT.ownedTy?, tys.mapM MT.ownedTy? with
     | some ts, some us => (opRowType (Inventory.of []) [] r ts us).map MT.owned
@@ -136,8 +144,13 @@ def secondCaseWhole : RowRegion := { path := [] }
 def secondCaseStateSetting : StateSetting :=
   { toRelSetting := secondCaseRelSetting
     truth := MT.owned Ty.bool
+    rangeBinding := ValidityDigest.range
+    projectionTy := fun t =>
+      match arrayOf? t with
+      | some (e, _) => .owned (.run false e)
+      | none => t
     typed := secondCaseTyped
-    range := mtRange
+    range := MT.range
     rowCmp := cmpOfRow
     rowTruth := truthOfRow
     rowFacts := exactRowFacts
@@ -212,9 +225,12 @@ def secondCaseResult (src : Source) (name : String) : Option (String × Ty) :=
       | .leaf x :: rest => (secondCaseTypeAmong src rest).map (x.text, ·)
       | _ => none).head?
 
-/-- The contract of the function named at an entry or a call [REL-6]. -/
+/-- The contract of the function named at an entry or a call [REL-6], each
+measure it names read as one. -/
 def secondCaseContract (src : Source) (name : String) : Option Contract :=
-  (secondCaseDecl src name).bind writtenContract
+  (secondCaseDecl src name).bind fun d => (writtenContract d).map
+    (Contract.measures secondCaseRelSetting ((secondCaseParamTys src name).map fun (x, ty, _) => (x, ty))
+      ((secondCaseResult src name).map fun (_, t) => MT.owned t))
 
 /-- The functions a call of the program may name, each by the name its
 callee resolves to: the source's functions with their contracts, and

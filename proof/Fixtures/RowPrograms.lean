@@ -141,7 +141,7 @@ def types : SourceTypes Cell where
   truth := .truth
   row := rowType
   construction _ := none
-  runs _ _ := false
+  runs _ _ := none
 
 theorem fits_scalar {t : Cell} (prim : cells.primitive t = true) (v : Owned) :
     fitsTy cells t v = true ↔ cells.scalar t v = true := by
@@ -269,7 +269,7 @@ theorem formed_of {bytes : Bytes} {tree : Tree} {toks : List Tok}
     (parses : judgeRecord .source bytes = .derived tree toks)
     (main : ((readSource tree).fn? "main").isSome = true)
     (placed : ((readSource tree).fns.all fun f =>
-      (positionsIn ((f.body.map (·.tokens.length)).sum + 1) f.body []).all fun pos =>
+      (bodyPositions f.body).all fun pos =>
         (stmtAt f.body pos).all fun s => statementPlaced f pos s.stmt) = true) :
     SourceFormed prm (readSource tree) where
   derived := by
@@ -317,5 +317,9 @@ theorem formed_of {bytes : Bytes} {tree : Tree} {toks : List Tok}
     have h : (.error whyOutside : Except String (Bool × Owned)) = .error why := h
     cases h
     decide +kernel
+  supplied := by
+    intro caller offset t entry h
+    have h : (none : Option CallTarget) = some t := h
+    cases h
 
 end Probe.TypedRows

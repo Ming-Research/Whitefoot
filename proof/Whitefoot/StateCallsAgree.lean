@@ -14,13 +14,10 @@ refuses (`Fixtures/CallViews.lean`).
 
 `CallReading` says that the boundaries are read from the source, as
 `StateReading` says it of the symbolic code. `stateCallsAgree` gives from the
-two that both views name the same parameters, row entries and contract reads.
+two that both views name the same parameters, row entries, regions and contract
+reads.
 The paths of the two are compared by the tokens that write them, as `RowsRead`
-compares the rows.
-
-`LookupLengthsRead` is a limit and no condition of a reading: it leaves out
-the functions of which `PlaceApart` is false though EFF-5 accepts their calls,
-until the item that corrects `PlaceApart` removes it (#1997).
+compares the rows, and the entries also by what each selects.
 -/
 
 namespace Kernel
@@ -43,9 +40,21 @@ namespace Boundary
 variable {T K : Type}
 
 /-- The entries of one category of a boundary's row, in order, each its
-parameter and the tokens after it, as `writtenEffects` reads a declaration. -/
+parameter and the tokens after it (`Entry.spell`), as `writtenEffects` reads a
+declaration. -/
 def rowEntries (b : Boundary T K) (cat : Cat) : List (String × List String) :=
-  (b.row.filter (·.cat == cat)).map fun e => (e.root, stepTokens e.steps)
+  (b.row.filter (·.cat == cat)).map fun e => (e.root, e.spell.suffixes.flatMap EffStep.rowTokens)
+
+/-- The same entries, each its parameter and its steps. -/
+def entriesOf (b : Boundary T K) (cat : Cat) : List (String × List RStep) :=
+  (b.row.filter (·.cat == cat)).map fun e => (e.root, e.steps)
+
+/-- Whether the regions the setting gives the function `name` are the entries of
+its row, in order: those read below each reference parameter, and those written,
+each with its parameter. -/
+def regionsRead (σ : StateSetting) (name : String) (b : Boundary T K) : Bool :=
+  (b.refParams.all fun x => regionsWritten ((σ.rowPaths name x).map (x, ·)) ((b.entriesOf .reads).filter (·.1 == x))) &&
+    regionsWritten (σ.rowWrites name) (b.entriesOf .writes)
 
 /-- The paths below the parameter `x` a contract's reads are compared by, each
 ending before the first position EFF-5 widens [EFF-5]. -/
@@ -194,6 +203,15 @@ setting's.
   and of its type, a reference's its referent's.
 - `reads`, `writes`: the row's entries of each category are those written, in
   order [EFF-1].
+- `regions`: each of those entries selects what the setting's region for it
+  does, a field, a measure, a part of a window, an element or a run of them
+  (`Boundary.regionsRead`), which their tokens do not tell apart. No region has
+  two selections, so none stands for `s[i].len`, `p.pages[k].len`,
+  `part[lo..hi].last` or a part inside a part, and none is written as the page
+  count `p.pages.len`, whose word is the length's. No setting's rows are read
+  from a declaration with such an entry (`RowsRead`), though EFF-2 asks a
+  function that reads the length of a segment for `reads(s[i].len)`. The reading
+  of a program owes the clause (#762).
 - `contract`: below each reference parameter the paths EFF-5 compares as
   contract reads are those of the clauses the declaration writes and of the
   invariants its parameters take. -/
@@ -205,6 +223,7 @@ structure BoundaryRead [ContractReads K] (d : Tree) (sig : EntrySig σ) (tyOf : 
     (if q.2.2 then σ.referent q.2.1 else some q.2.1) = some (tyOf p.type)
   reads : b.rowEntries .reads = writtenEffects d "reads"
   writes : b.rowEntries .writes = writtenEffects d "writes"
+  regions : b.regionsRead σ (readFn d).name = true
   contract : ((readFn d).refParams.all fun x =>
     samePaths ((writtenSig d sig).contractPaths x) (b.contractPaths x)) = true
 
@@ -217,9 +236,10 @@ instance [ContractReads K] [DecidableEq σ.Ty] (d : Tree) (sig : EntrySig σ) (t
       (∀ p ∈ b.params, ∀ q ∈ sig.params, q.1 = p.name →
         (if q.2.2 then σ.referent q.2.1 else some q.2.1) = some (tyOf p.type)) ∧
       (b.rowEntries .reads = writtenEffects d "reads") ∧ (b.rowEntries .writes = writtenEffects d "writes") ∧
+      (b.regionsRead σ (readFn d).name = true) ∧
       ((readFn d).refParams.all fun x =>
         samePaths ((writtenSig d sig).contractPaths x) (b.contractPaths x)) = true)
-    ⟨fun ⟨a, b, c, d, e, f⟩ => ⟨a, b, c, d, e, f⟩, fun ⟨a, b, c, d, e, f⟩ => ⟨a, b, c, d, e, f⟩⟩
+    ⟨fun ⟨a, b, c, d, e, f, g⟩ => ⟨a, b, c, d, e, f, g⟩, fun ⟨a, b, c, d, e, f, g⟩ => ⟨a, b, c, d, e, f, g⟩⟩
 
 /-- The boundaries chapter 9 judges a program's calls by are those its source
 writes: each function of the source has one there, read from its declaration
@@ -250,7 +270,7 @@ theorem callReading_sound [ContractReads K] [DecidableEq σ.Ty] {src : Source} {
 /-! ## The two views agree -/
 
 /-- Chapter 9's boundary `b` of a function and the states' signature `sig` of
-it name the same parameters, row entries and contract reads. `contract` is
+it name the same parameters, row entries, regions and contract reads. `contract` is
 stated in the direction EFF-5's judgment is used in: what the states compare,
 chapter 9 compared. -/
 structure CallViewsAgree [ContractReads K] (name : String) (sig : EntrySig σ) (tyOf : T → σ.Ty) (b : Boundary T K) :
@@ -263,6 +283,7 @@ structure CallViewsAgree [ContractReads K] (name : String) (sig : EntrySig σ) (
     ((b.rowEntries .reads).filter (·.1 == x)).map fun e => some e.2
   writes : (σ.rowWrites name).map (fun w => (w.1, w.2.rowTokens)) =
     (b.rowEntries .writes).map fun e => (e.1, some e.2)
+  regions : b.regionsRead σ name = true
   contract : ∀ p ∈ b.params, p.mode ≠ .owned → ∀ path ∈ sig.contractPaths p.name, path ∈ b.contractPaths p.name
 
 /-- The signature by which a call of a declared function is compared
@@ -300,7 +321,7 @@ private theorem agree_of {d : Tree} (hd : d ∈ src.decls) (hp : d.prod = "fn_de
   cases hs
   have mode : ∀ p ∈ b.params, (p.mode != .owned) = (readFn d).refParams.contains p.name := fun p hp => (at_.modes p hp).1
   refine
-    { params := ?_, modes := ?_, types := ?_, reads := ?_, writes := ?_, contract := ?_ }
+    { params := ?_, modes := ?_, types := ?_, reads := ?_, writes := ?_, regions := at_.regions, contract := ?_ }
   · rw [params, names, at_.params]
   · intro q hq p hp' e
     rw [params] at hq
@@ -355,53 +376,5 @@ theorem stateCallsAgree (reading : StateReading src prm sp bound) (calls : CallR
 end Agree
 
 end Reading
-
-/-! ## The limit on lookups beside a length -/
-
-section Limit
-
-variable {T K : Type}
-
-/-- Whether a step selects by a place's length: an element, a run, a page or a
-part of a window [REF-4, WIN-2]. -/
-def RStep.looksUp : RStep → Bool
-  | .part _ => true
-  | s => s.isPosition
-
-/-- The places a path looks something up in, each by the steps to it. -/
-def lookupBases : List RStep → List (List RStep)
-  | [] => []
-  | s :: rest => (if s.looksUp then [[]] else []) ++ (lookupBases rest).map (s :: ·)
-
-/-- The measures a row writes through the parameter `y` [MSR-1]. -/
-def Boundary.measuresWritten (b : Boundary T K) (y : String) : List String :=
-  b.row.filterMap fun e =>
-    if e.cat == .writes && e.root == y then
-      match e.steps.getLast? with
-      | some (.measure m) => some m
-      | _ => none
-    else none
-
-/-- Whether each lookup through one reference parameter reads openly the
-measures another one's row may write: for each place `p` a path of `x` that
-EFF-5 compares looks something up in, and each measure `m` written through
-another parameter, `x` has a compared path that is `p.m`, or `p` or a place
-around it as a whole. A call that passes one window for both is then refused
-by EFF-5 [EFF-5]. -/
-def Boundary.lengthsRead [ContractReads K] (b : Boundary T K) : Bool :=
-  b.refParams.all fun x => b.refParams.all fun y => x == y || (b.measuresWritten y).all fun m =>
-    let paths := (b.row.filter (·.root == x)).map (·.steps) ++ b.contractSteps x
-    (paths.flatMap lookupBases).all fun p => paths.any fun q => q.isPrefixOf p || q == p ++ [.measure m]
-
-/-- The limit until #1997: every function of the source reads openly the
-length its lookups use where another parameter's row may write it. `PlaceApart`
-refuses a write of a length beside an element another root shows, though the
-two overlap nowhere [WIN-2], so of a function outside the limit the store after
-a call is not described. Only the proof of `CallWritesApart` (#1993) may use
-it. -/
-def LookupLengthsRead [ContractReads K] (src : Source) (functions : Prog T K) : Bool :=
-  src.fns.all fun f => (boundaryOf functions f.name).all Boundary.lengthsRead
-
-end Limit
 
 end Kernel

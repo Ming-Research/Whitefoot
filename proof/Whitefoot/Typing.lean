@@ -23,7 +23,7 @@ statement: the walk is the reconstruction TYPE-5 states.
 namespace Kernel
 
 open Modules (genericBinders Program ModId FileId DeclView Site Rejection StmtW StmtKind ArmHead ArmW Param FnSigW PlaceW PStep
-  IndexW AtomW ExprW CallW TyW WTok Target DeclRef FieldView Sig MemberView STok Generic indexed)
+  AtomW ExprW CallW TyW WTok Target DeclRef FieldView Sig MemberView STok Generic indexed)
 
 /-! ## Modes and types -/
 
@@ -405,43 +405,7 @@ def referenceFault (e : ExprW) (admits : Ty → Bool) (expected : Option String)
     else expected.map fun x => condRej "TYPE-5" 4 e.site [x, k.text]
   | _ => none
 
-/-! ### The atoms a place's steps evaluate -/
-
-/-- A name written as an offset is a place base at its own site. -/
-def Modules.IndexW.use? (pt : Point) : IndexW → Option NameUse
-  | .lit _ _ _ => none
-  | .name x site => some (placeBaseUse { base := x, site } pt)
-
-/-- An offset atom as an expression, for the reports a value's position gives. -/
-def Modules.IndexW.expr : IndexW → ExprW
-  | .lit n suffix site => .atom (.lit (toString n) [.prim suffix] site)
-  | .name x site => .atom (.read { base := x, site })
-
--- spec TYPE-5 6a25bcd48f61acd8
-/-- The failed lookups of the names a place writes in its offsets, each a
-place base's [TYPE-5]. The names resolve whatever the place's own base or an
-earlier step gives. -/
-def offsetMisses (sc : NameScope) (pt : Point) (p : PlaceW) : List Rejection :=
-  (p.steps.flatMap PStep.offsets).filterMap fun i =>
-    (i.use? pt).bind fun use =>
-      match lookup sc use with
-      | .error miss => missRejection use miss
-      | .ok _ => none
-
-/-- An offset atom's mode and type: a literal's suffix's, or its binding's. A
-suffix that is no primitive type is a type parameter's, and no position of an
-offset takes one; it stands here as `unit`. -/
-def indexMT (cx : TCtx) (pt : Point) (i : IndexW) : Option MT :=
-  match i with
-  | .lit _ suffix _ => some (.owned ((primTy suffix).getD .unit))
-  | .name x site =>
-    match lookup cx.sc (placeBaseUse { base := x, site } pt) with
-    | .ok found => (foundTy cx found).map (·.mt)
-    | .error _ => none
-
-/-- A place's steps, each with the modes and types of its offset atoms. -/
-def typedSteps (cx : TCtx) (pt : Point) (p : PlaceW) : List (PStep × List (Option MT)) :=
-  p.steps.map fun st => (st, st.offsets.map (indexMT cx pt))
+/-! ### The types a place's steps select -/
 
 /-- The mode and type of an offset that has a type of `offsetTypes`. -/
 def offsetMT : Ty → MT
@@ -451,6 +415,11 @@ def offsetMT : Ty → MT
 /-- Whether an offset is a key-set place [OP-4]. -/
 def MT.isKeySet : MT → Bool
   | .owned t => t == keySetTy
+  | _ => false
+
+/-- Whether an atom moves its place's value out. -/
+def Modules.AtomW.isMove : AtomW → Bool
+  | .move _ => true
   | _ => false
 
 /-- How a whole place is used: whether it is written, and the use that a
@@ -475,9 +444,11 @@ def useBefore (rest : List PStep) (whole : SubscriptUse) : SubscriptUse :=
 admits no subscript, a run selector or a key-set offset in a position
 `positionFault` refuses, and an offset outside its cell's offset types. A
 reference to a value the cell admits is TYPE-7's. The view gives a selector no
-site of its own, so a failure there stands at the offset. The bounds
+site of its own, so a failure there stands at the offset. A key-set offset is
+the set's place, so a `move` of it, which hands the set over, is refused as an
+offset of no admitted type. The bounds
 obligation is `judgeOp4`'s. An offset with no type has its own report. -/
-def subscriptFault (inv : Inventory) (page : Bool) (t : Ty) (use : SubscriptUse) (i : IndexW)
+def subscriptFault (inv : Inventory) (page : Bool) (t : Ty) (use : SubscriptUse) (i : AtomW)
     (offset : Option MT) : Option Rejection :=
   let op4 (at_ : String) (f : SubscriptFailure) : Option Rejection :=
     (Verdict.reject "OP-4" .semantic at_ (.subscript f) (some .given)).toRejection i.site
@@ -488,18 +459,18 @@ def subscriptFault (inv : Inventory) (page : Bool) (t : Ty) (use : SubscriptUse)
     | some (at_, f) => op4 at_ f
     | none =>
       offset.bind fun mt =>
-        if types.any fun u => (offsetMT u).agrees mt then none
-        else (referenceFault i.expr types.contains none mt).or (op4 "offset" (.offset types))
+        if (types.any fun u => (offsetMT u).agrees mt) && !(i.isMove && mt.isKeySet) then none
+        else (referenceFault (.atom i) types.contains none mt).or (op4 "offset" (.offset types))
 
 -- spec TYPE-5 dc54966e6daff01b
 -- spec TYPE-5 3cf191879aa21a64
 /-- A range step's endpoints, each of the owned type `u64`: a reference to one
 is TYPE-7's, and any other pair TYPE-5's condition 4 at the endpoint. -/
-def endpointFaults (bounds : List IndexW) (types : List (Option MT)) : List Rejection :=
+def endpointFaults (bounds : List AtomW) (types : List (Option MT)) : List Rejection :=
   (bounds.zip types).filterMap fun (i, m) =>
     m.bind fun mt =>
       if (MT.owned Ty.u64).agrees mt then none
-      else (referenceFault i.expr (· == Ty.u64) none mt).or (some (condRej "TYPE-5" 4 i.site [Ty.u64.text, mt.text]))
+      else (referenceFault (.atom i) (· == Ty.u64) none mt).or (some (condRej "TYPE-5" 4 i.site [Ty.u64.text, mt.text]))
 
 /-- Whether the page selector `pages` follows a place of the type [TYPE-10]. -/
 def hasPages (inv : Inventory) (t : Ty) : Bool := (rowOf inv t).subscript.contains .page
@@ -543,13 +514,13 @@ place is used: an assignment's target is written, and there a step through a rea
 there, or through a measure, is TYPE-2's condition 3; the use of a subscript
 that ends the place is OP-4's. A step from a place whose declared type does not read
 selects a place with no type either, and so does an offset atom with no
-type, whose name `offsetMisses` reports or whose binding no statement typed.
+type. `offsets` holds each step's offset atoms' modes and types
+(`placeOffsets`).
 A range step over a base with no range kind selects no place of a type
 either, and is refused where the reference forms [REF-4]. -/
-def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (how : PlaceUse) : TM (Option PlaceTy) := do
+def walkTy (cx : TCtx) (pt : Point) (p : PlaceW) (how : PlaceUse) (offsets : List (List (Option MT))) :
+    TM (Option PlaceTy) := do
   let use := placeBaseUse p pt
-  emitAll .resolution (offsetMisses cx.sc pt p)
-  let steps := typedSteps cx pt p
   match lookup cx.sc use with
   | .error miss =>
     match missRejection use miss with
@@ -563,7 +534,7 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (how : PlaceUse) : TM (Option 
       let mut cur := s0
       let mut ok := true
       let mut k := 0
-      for x in steps do
+      for x in p.steps.zip offsets do
         if ok then
           let rest := p.steps.drop (k + 1)
           match x.1, cur.mt with
@@ -646,7 +617,7 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (how : PlaceUse) : TM (Option 
             ok := false
           | _, .unread _ => cur := { cur with mt := .unread false }
         k := k + 1
-      pure (if ok && steps.all (fun x => x.2.all (·.isSome)) then some cur else none)
+      pure (if ok && offsets.all (·.all (·.isSome)) then some cur else none)
 
 /-! ## Atoms and expressions -/
 
@@ -658,16 +629,118 @@ def Modules.PlaceW.selectsRun (p : PlaceW) : Bool :=
   | some (.range _ _) | some (.index _) | some (.field "all") => true
   | _ => false
 
+/-- The mode and type of an atom that reads or moves its place, whose steps'
+offsets have the types `offsets`: the place's. A run referent has no value of
+its own, which is TYPE-7's condition 2. -/
+def placeReadTy (cx : TCtx) (pt : Point) (p : PlaceW) (offsets : List (List (Option MT))) : TM (Option MT) := do
+  match ← walkTy cx pt p {} offsets with
+  | some { mt := .owned (.run pg e), .. } =>
+    emit .semantic (condRej "TYPE-7" 2 p.site [(Ty.run pg e).text])
+    pure none
+  | some pl => pure (some pl.mt)
+  | none => pure none
+
+/-- The mode and type of the borrow `&p`, a reference to its place, and a run
+reference where the place is a run selector. A borrow of a complete run is
+TYPE-7's condition 2. -/
+def borrowTy (cx : TCtx) (pt : Point) (p : PlaceW) (offsets : List (List (Option MT))) : TM (Option MT) := do
+  -- MSR-1: a borrow whose complete place selects a measure no field
+  -- declares. The page count is the measure `pages.len` of the place the
+  -- page selector follows [TYPE-10].
+  let measured : Option (List PStep × String) :=
+    match p.steps.reverse with
+    | .field "len" :: .field "pages" :: before => some (before.reverse, "pages.len")
+    | .field name :: before => some (before.reverse, name)
+    | _ => none
+  if let some (steps, name) := measured then
+    let base : PlaceW := { p with steps := steps }
+    let use := useBefore (p.steps.drop steps.length) .other
+    match (Id.run ((walkTy cx pt base { subscript := use } (offsets.take steps.length)).run {})).1 with
+    | some { mt := .owned t, .. } =>
+      if let some r := (judgeMsr1Borrow cx.inv t name).toRejection p.site then emit .semantic r
+    | _ => pure ()
+  match ← walkTy cx pt p { subscript := .borrowPlace } offsets with
+  | some { mt := .owned (.run pg e), .. } =>
+    if p.selectsRun then pure (some (.ref (.run pg e)))
+    else
+      emit .semantic (condRej "TYPE-7" 2 p.site [(Ty.run pg e).text, "a borrow of the complete run"])
+      pure none
+  | some { mt := .owned t, .. } => pure (some (.ref (.one t)))
+  | some { mt := .ref k, .. } => pure (some (.ref k))
+  | some { mt := .unread _, .. } => pure (some (.unread true))
+  | none => pure none
+
+/-- The type of a literal written as an offset, its suffix's: a primitive type
+or a type parameter of the declaration `d` [FORM-5]. No position of an offset
+takes any other, which stands here as `unit`; `checkOffsetLiterals` reports a
+suffix that no literal takes. -/
+def literalOffset (d : DeclView) : TyW → Ty
+  | [.prim suffix] => (primTy suffix).getD .unit
+  | [.name q 0] =>
+    match q.comps with
+    | [x] => if (typeBinders d.header.generics).contains x then .param (typeParamIndex d x) else .unit
+    | _ => .unit
+  | _ => .unit
+
+mutual
+-- spec TYPE-5 6a25bcd48f61acd8
+/-- The mode and type of an atom written as an offset or a range bound, a
+place with steps and offsets of its own included. Its place's base is looked
+up where it is written, and each failure stands at the atom that has it
+[TYPE-5]. -/
+def offsetTy (cx : TCtx) (pt : Point) : AtomW → TM (Option MT)
+  | .lit _ suffix _ => pure (some (.owned (literalOffset cx.sc.d suffix)))
+  | .read p => do
+    let offsets ← placeOffsets cx pt p
+    placeReadTy cx pt p offsets
+  | .move p => do
+    let offsets ← placeOffsets cx pt p
+    placeReadTy cx pt p offsets
+  | .borrow p => do
+    let offsets ← placeOffsets cx pt p
+    borrowTy cx pt p offsets
+
+/-- The modes and types of the offset atoms of each step of a place, in
+written order. They are judged whatever the place's own base or an earlier
+step gives. -/
+def placeOffsets (cx : TCtx) (pt : Point) : PlaceW → TM (List (List (Option MT)))
+  | ⟨_, steps, _⟩ => stepsOffsets cx pt steps
+
+def stepsOffsets (cx : TCtx) (pt : Point) : List PStep → TM (List (List (Option MT)))
+  | [] => pure []
+  | st :: rest => do
+    let first ← stepOffsets cx pt st
+    let more ← stepsOffsets cx pt rest
+    pure (first :: more)
+
+/-- A subscript's offset, or a range step's lower and then its upper bound. -/
+def stepOffsets (cx : TCtx) (pt : Point) : PStep → TM (List (Option MT))
+  | .index i => do
+    let offset ← offsetTy cx pt i
+    pure [offset]
+  | .range lo hi => do
+    let lower ← offsetTy cx pt lo
+    let upper ← offsetTy cx pt hi
+    pure [lower, upper]
+  | .field _ => pure []
+  | .payload _ _ => pure []
+  | .referent => pure []
+end
+
+/-- A place's mode and type (`walkTy`), after its offset atoms'. -/
+def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (how : PlaceUse) : TM (Option PlaceTy) := do
+  let offsets ← placeOffsets cx pt p
+  walkTy cx pt p how offsets
+
 -- spec FN-2 7a64fd0d3c0c2b6e
 -- spec FN-2 36bde1be445b54b8
 -- spec TYPE-7 2326ca7f0b052300
 /-- An atom's mode and type: a literal carries its suffix, a generic numeric
 literal's being a type parameter, which must carry the integer or the float
-bound [FN-2]; a read or a move takes its place's; a borrow forms a reference
-to its place, a run reference where the place is a run selector. A run
-referent used other than as the base of an element subscript, a range step
-or its length measure, a borrow of the complete run included, is TYPE-7's
-condition 2. -/
+bound [FN-2]; a read or a move takes its place's (`placeReadTy`); a borrow forms a
+reference to its place (`borrowTy`). A run referent used other than as the
+base of an element subscript, a range step or its length measure, a borrow of
+the complete run included, is TYPE-7's condition 2. -/
 def atomTy (cx : TCtx) (pt : Point) : AtomW → TM (Option MT)
   | .lit text suffix site => do
     if suffix.isEmpty then pure (some (.owned .unit))
@@ -681,39 +754,9 @@ def atomTy (cx : TCtx) (pt : Point) : AtomW → TM (Option MT)
           pure none
       | some ty => pure (some (.owned ty))
       | none => pure none
-  | .read p | .move p => do
-    match ← placeTy cx pt p {} with
-    | some { mt := .owned (.run pg e), .. } =>
-      emit .semantic (condRej "TYPE-7" 2 p.site [(Ty.run pg e).text])
-      pure none
-    | some pl => pure (some pl.mt)
-    | none => pure none
-  | .borrow p => do
-    -- MSR-1: a borrow whose complete place selects a measure no field
-    -- declares. The page count is the measure `pages.len` of the place the
-    -- page selector follows [TYPE-10].
-    let measured : Option (List PStep × String) :=
-      match p.steps.reverse with
-      | .field "len" :: .field "pages" :: before => some (before.reverse, "pages.len")
-      | .field name :: before => some (before.reverse, name)
-      | _ => none
-    if let some (steps, name) := measured then
-      let base : PlaceW := { p with steps := steps }
-      let use := useBefore (p.steps.drop steps.length) .other
-      match (Id.run ((placeTy cx pt base { subscript := use }).run {})).1 with
-      | some { mt := .owned t, .. } =>
-        if let some r := (judgeMsr1Borrow cx.inv t name).toRejection p.site then emit .semantic r
-      | _ => pure ()
-    match ← placeTy cx pt p { subscript := .borrowPlace } with
-    | some { mt := .owned (.run pg e), .. } =>
-      if p.selectsRun then pure (some (.ref (.run pg e)))
-      else
-        emit .semantic (condRej "TYPE-7" 2 p.site [(Ty.run pg e).text, "a borrow of the complete run"])
-        pure none
-    | some { mt := .owned t, .. } => pure (some (.ref (.one t)))
-    | some { mt := .ref k, .. } => pure (some (.ref k))
-    | some { mt := .unread _, .. } => pure (some (.unread true))
-    | none => pure none
+  | .read p => offsetTy cx pt (.read p)
+  | .move p => offsetTy cx pt (.move p)
+  | .borrow p => offsetTy cx pt (.borrow p)
 
 -- spec TYPE-5 3cf191879aa21a64
 /-- An expression in a position that fixes a mode and type: a mismatch is
@@ -1880,11 +1923,21 @@ def statementFaults (cx : TCtx) (pt : Point) (s : StmtW) : List Rejection :=
       ((exprMT cx pt x.1).bind (referenceFault x.1 returned none)).toList
   | _ => []
 
+/-- Judges each literal a statement writes in an offset, at any depth, as a
+literal anywhere else (`atomTy`): its suffix resolves as a type name, and a
+type parameter has the integer or the float bound [TYPE-5, FN-2]. The place it
+is in takes its type from `literalOffset`. -/
+def checkOffsetLiterals (cx : TCtx) (pt : Point) (s : StmtW) : TM Unit := do
+  for a in s.offsetLiterals do
+    discard <| atomTy cx pt a
+
 /-- Reports each reference a statement writes where a value is required and
-no expected type is compared (`expect`). -/
+no expected type is compared (`expect`), and each literal in an offset that
+its suffix refuses (`checkOffsetLiterals`). -/
 def checkReferences (cx : TCtx) (pt : Point) (s : StmtW) : TM Unit := do
   for r in statementFaults cx pt s ++ s.exprs.flatMap (operandFaults cx pt) do
     emit .semantic r
+  checkOffsetLiterals cx pt s
 
 /-- A step of an assignment's evaluation [SET-1]: its right side; the target's
 base or the `k`-th step of its target, from its base outward, a subscript's

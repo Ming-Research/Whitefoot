@@ -37,8 +37,18 @@ structure SPt where
   tag : String := ""
   deriving DecidableEq, Repr, Hashable
 
-/-- The machine point of the symbolic code at a point of the rows. -/
-def SPt.of (pt : SourcePt) : SPt := { fn := pt.fn, pos := pt.pos, phase := pt.phase }
+/-- The point of the symbolic code at a point of the rows. An overlap member is
+its statement: at its entry the statement's point, and at its return the point
+after the statement's call, which is the call of its one edge
+(`SymEdge.callPoint`). -/
+def SPt.of (pt : SourcePt) : SPt :=
+  { fn := pt.fn, pos := pt.pos, phase := if pt.returnsMember then 0 else pt.phase,
+    tag := if pt.returnsMember then "call 0" else "" }
+
+/-- A point that is no member's is its own. -/
+theorem SPt.of_plain {pt : SourcePt} (h : pt.caller = none) :
+    SPt.of pt = { fn := pt.fn, pos := pt.pos, phase := pt.phase } := by
+  simp [SPt.of, SourcePt.returnsMember, h]
 
 /-- The point after an edge's call, from which the edge's walk goes on. -/
 def SymEdge.callPoint {σ : StateSetting} (e : SymEdge σ) : SPt := { SPt.of e.src with tag := s!"call {e.k}" }
@@ -68,19 +78,24 @@ def passChain {σ : StateSetting} (f : SourceFn) (inv : SPos → Option LocalInv
     | none => passChain f inv base label start rest (j + 1) pts
 
 /-- A state in which a relation is read before it enters a state: the point
-before it with the acts that reach it, and the relations read. The machine
+before it with the acts that reach it, the relations read, and the steps of a
+local invariant's certificate, which are judged in the same state [PRF-1]. A
+step's reads are made for chapter 7 alone (`InvariantReadsListed`): no state
+keeps what a step states. The machine
 passes an invariant statement or a loop's header without stopping, so the
 reads are made in the state at the end of the edge that reaches it. -/
 structure ReadSite (σ : StateSetting) where
   input : SPt × List (Act σ)
   clauses : List Stated
+  steps : List ProofUse := []
 
 /-- The local invariants among a chain's points, each read in the state
 before it. -/
 def localReads {σ : StateSetting} (pts : List (SPt × Into σ SPt)) : List (ReadSite σ) :=
   pts.filterMap fun (_, into) =>
     match into with
-    | .invariant p acts inv _ => some { input := (p, acts), clauses := [.rel inv.rel] }
+    | .invariant p acts inv _ =>
+      some { input := (p, acts), clauses := [.rel inv.rel], steps := inv.certificate.getD [] }
     | _ => none
 
 /-- A header supplies a version for each written root whose binding it does
@@ -262,7 +277,7 @@ def forkOf (prm : RowParams) (src : Source) (f : SourceFn) (srcs : List SourcePt
     let phase := match stmtAt f.body pos with
       | some s0 =>
         let s := s0.stmt
-        if (testKind? s).isSome then testPhase prm src (scopeAt f pos) s else 0
+        if (testKind? s).isSome then testPhase prm src f.name (scopeAt f pos) s else 0
       | none => 0
     some { fn := f.name, pos, phase }
 
@@ -462,8 +477,8 @@ structure FnCode (σ : StateSetting) where
 
 /-- The phases the rows of the statement at `pos` may run in: those of any
 statement; for a return, two for each expression of its result list
-(`listStage?`); and for a test, one for each of its edges that leaves a scope
-(`leavePhase`). -/
+(`listStage?`); and for a test, one for each of its edges, for those that take
+a row of their own (`leavePhase`). -/
 def stmtPhases (f : SourceFn) (pos : SPos) : List Nat :=
   let listed := match (stmtAt f.body pos).map (·.stmt) with
     | some s => if s.prod == "return_stmt" then (s.kids.filter (·.prod == "expr")).length else 0

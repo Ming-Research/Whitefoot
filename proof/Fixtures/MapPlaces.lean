@@ -130,8 +130,8 @@ private def keySetSample : Owned := .agg true 0 (Parts.ofList [
 
 private def first := Place.binding act "keys"
 private def second := Place.binding act "other"
-private def captured (selector : Place) : Held := .range base [entry] [selector]
-private def emptyView (selector : Place) : Held := .range base [] [selector]
+private def captured (selector : Place) : Held := .range base.keyedBase [entry] [selector]
+private def emptyView (selector : Place) : Held := .range base.keyedBase [] [selector]
 private def element (selector : Place) : Held := .ref entry [selector]
 
 /-- The trace comes from the actual bindings. A write of the same key set
@@ -294,6 +294,10 @@ private def separated (p q : RPlace Ty) : Bool :=
 #guard separated (entryAt 0 1) (entryAt 0 2)
 #guard !separated (entryAt 0 1) (entryAt 3 2)
 #guard !separated (entryAt 0 1) (tablePath.extend [.key 2])
+-- A map's descriptor word lies apart from the entries, but the length of a
+-- selection lies in the map's table of numbers (`StepR.clearOf`).
+#guard separated (entryAt 0 1) (tablePath.extend [.measure Layout.cap])
+#guard !separated (entryAt 0 1) (tablePath.extend [.measure Layout.lengths])
 
 private def two : Prelude.KeySet := { keys := [[], [0,255]] }
 #guard selectionMatches two first false
@@ -333,8 +337,8 @@ private def direct := Ev.formRef "one" (tablePath.extend [.key 0])
 #guard !sourcesAt (.run false item) keySetTy pick
 #guard !sourcesAt (.run false item) keySetTy direct
 #guard !sourcesAt (mapOf Ty.u8) Ty.unit pick
-#guard !RowEdit.selectionTyped tc initial (fun _ => some (mapOf Ty.u8)) (.run false item) (.elems base [])
-#guard !RowEdit.selectionTyped tc initial (fun _ => some (.run false item)) viewTy (.elems base [])
+#guard !RowEdit.selectionTyped tc initial (fun _ => some (mapOf Ty.u8)) (.run false item) (.elems base.keyedBase [])
+#guard !RowEdit.selectionTyped tc initial (fun _ => some (.run false item)) viewTy (.elems base.keyedBase [])
 
 private def invalidAfter (written : RPlace Ty) : Bool := Id.run do
   let s := selectionEvents.foldl (fun st e => (evStep selectionCtx st e).1) (entryState selectionBody)
@@ -348,22 +352,15 @@ private def invalidAfter (written : RPlace Ty) : Bool := Id.run do
 #guard invalidAfter (wholeOf "keys")
 #guard !invalidAfter (wholeOf "other")
 
-/-! ### The two measures the statements of part L4 leave out
+/-! ### A key set's measures and the length of selected entries
 
-A reference to a storage's `len`, `cap` or `head` is covered
-(`Fixtures/MeasureReferences.lean`). Two measures are
-not; #1916 owns both.
+`keys.len` and `keys.bytes`, borrowed or read by value, are descriptor words
+(`wordPath`), and every premise on the program holds of their uses. A key set's
+third word is its allocation and no measure.
 
-`keySetMeasuresOutside`: a key set's `len` and `bytes`, borrowed or read by
-value. The program premise on typed places admits a measure only at a type with
-elements (`measureStepTyped`), and a key set's keys are no elements, so
-`callsTyped` refuses the program and nothing else does.
-
-`entriesLengthOutside`: the length of a captured selection of entries,
-`&entries^.len`. The machine holds a selection as its base and its places, so
-its length has no place of its own: every program premise holds, and the
-step that forms the reference does not realize its node, for the resolution of
-the source selects nothing (`resolveFormation`). -/
+`&entries^.len` selects the place of the map that holds the number of the
+selected entries (`Layout.lengths`). An ordinary range's length has no place
+of its own, and a range step forms none among selected entries. -/
 
 /-- The conjuncts of `RealizesProgram` on the program alone that `prog`
 misses, by name. -/
@@ -385,15 +382,15 @@ private def measureUse (t : Ty) (evs : List (Ev Ty)) : OwnProgram Ty :=
 private def measureOf (i : Nat) : RPlace Ty := ⟨.binding "keys", [.measure i]⟩
 private def borrowed (i : Nat) : List (Ev Ty) := [.formRef "n" (measureOf i), .read ⟨.binding "n", [.deref]⟩]
 
-/-- `keySetMeasuresOutside`: word 0 is `len` and word 1 is `bytes`. -/
-private def keySetMeasuresMissed : List (List String) :=
-  [borrowed 0, [.read (measureOf 0)], borrowed 1, [.read (measureOf 1)]].map
-    fun evs => missedBy (measureUse keySetTy evs)
+private def usesOf (i : Nat) : List (List (Ev Ty)) := [borrowed i, [.read (measureOf i)]]
 
-#guard keySetMeasuresMissed == List.replicate 4 ["callsTyped"]
--- The control: the same uses of a storage's `len` and `cap`.
-#guard [borrowed 0, [.read (measureOf 0)], borrowed 1, [.read (measureOf 1)]].all fun evs =>
+-- Word 0 is `len` and word 1 is `bytes`.
+#guard (usesOf 0 ++ usesOf 1).all fun evs => missedBy (measureUse keySetTy evs) == []
+#guard (usesOf 2).all fun evs => missedBy (measureUse keySetTy evs) == ["callsTyped"]
+-- A storage has a third word, `head`, and no fourth.
+#guard (usesOf 0 ++ usesOf 1 ++ usesOf 2).all fun evs =>
   missedBy (measureUse (Ty.prelude "Ring" [Ty.u8]) evs) == []
+#guard (usesOf 3).all fun evs => missedBy (measureUse (Ty.prelude "Ring" [Ty.u8]) evs) == ["callsTyped"]
 
 /-! A map's row gives it no measure [TYPE-12], though its value holds its
 capacity as a word: the premise refuses each use, where a check that asked only
@@ -402,8 +399,8 @@ for a type with elements took it. -/
   missedBy (measureUse (mapOf Ty.u8) evs) == ["callsTyped"]
 #guard (tc.elem (mapOf Ty.u8)).isSome && !measureStepTyped tc (mapOf Ty.u8) Layout.cap true
 
-/-- `entriesLengthOutside`: whether the formation `&picked^.len` is typed, and
-what its source selects once the machine holds the selection of two keys. -/
+/-- `&picked^.len`, which is typed and selects the place that holds 2 once the
+machine holds the selection of two keys. -/
 private def entriesLength : RPlace Ty := ⟨.binding "picked", [.deref, .measure Layout.len]⟩
 private def entriesBody : Body Ty :=
   { selectionBody with locals := selectionBody.locals ++ [("n", Ty.u64, .ref)] }
@@ -411,8 +408,14 @@ private def entriesBody : Body Ty :=
 #guard layoutTyped tc entriesBody entriesLength
 private def heldSelection : Store :=
   { acts := [act], roots := [(localMap.root, .owned (.emptyMap 0)),
-      ((Place.binding act "picked").root, .range localMap [localMap.entry [], localMap.entry [0, 255]] [first])] }
-#guard (resolveFormation { ctx with body := entriesBody } (fun _ => 0) heldSelection act [] entriesLength).isNone
+      ((Place.binding act "picked").root, .range localMap.keyedBase [localMap.entry [], localMap.entry [0, 255]] [first])] }
+#guard match resolveFormation { ctx with body := entriesBody } (fun _ => 0) heldSelection act [] entriesLength with
+  | some (.one q) => q == localMap.below [Layout.lengths, 2] &&
+      heldSelection.get? q == some (.owned (.int 64 false 2))
+  | _ => false
+-- An ordinary range of the same places has a length no place holds.
+#guard (selStep tc (fun _ => 0) heldSelection (.elems localMap.run [localMap.entry []]) (.measure Layout.len)).isNone
+#guard (selStep tc (fun _ => 0) heldSelection (.elems localMap.keyedBase [localMap.entry []]) (.range viewTy 0 0)).isNone
 -- The control: an entry of the same selection is selected.
 #guard (resolveFormation { ctx with body := entriesBody } (fun _ => 0) heldSelection act []
   ⟨.binding "picked", [.deref, .index viewTy 0]⟩).isSome
@@ -424,7 +427,7 @@ private def heldSelection : Store :=
   | some (.one q) => q == localMap.entry [97]
   | _ => false
 
-private def selected : Held := .range base [atKey [], atKey [0, 255]] [first]
+private def selected : Held := .range base.keyedBase [atKey [], atKey [0, 255]] [first]
 private def viewBody : Body Ty := { params := [("view", viewTy, .ref)] }
 private def viewCtx : Ctx Ty := { ctx with body := viewBody }
 private def viewStore : Store :=
@@ -457,7 +460,7 @@ cases. The shared object's state is held during each row. -/
 
 private def names : Place := ⟨.constant "names", []⟩
 private def slot (i : Nat) := names.below (Layout.slotPath i)
-private def sliceAt (i : Nat) := Held.range names [slot i]
+private def sliceAt (i : Nat) := Held.range names.run [slot i]
 private def namesStore (b : Int) : Store :=
   let array := Owned.fullArray [.int 8 false 97, .int 8 false b]
   initial.setRoot names.root (some (.owned array))
@@ -509,7 +512,7 @@ private def fillFromArgument : Bool := Id.run do
   let st := ((namesStore 98).setRoot first.root (some (.owned set))).setRoot arg.root (some (.ref first))
   let row : Row Unit := twoKeys fun a b =>
     .read arg fun keys => .mapEntries (.ref base) keys fun selection =>
-      if selection == .range base [a, b] [first] then
+      if selection == .range base.keyedBase [a, b] [first] then
         .write dst selection (fillEntries (selection.targets.getD []))
       else .outside "selection disagrees with the two byte keys"
   let .ok s es (.ret [.int 8 false status]) := execRow { holding := [object] } row st [] | return false

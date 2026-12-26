@@ -99,6 +99,13 @@ structure TypeCells (Ty : Type) where
   entryOrder : EntryOrder := {}
   /-- A handle through which the object's state is only read [SHARE-1]. -/
   readOnly : Ty → Bool := fun _ => false
+  /-- Whether a reference to the type names a run of elements, whose length
+  the reference holds and no place does [REF-4]. Realization lists no read of
+  that length (`lengthOmitted`), so a type set here whose reference holds one
+  place, such as an array, would let a step leave out the read of its `len`
+  word; one left unset would leave a program that reads the length outside
+  the statements of part L4. -/
+  run : Ty → Bool := fun _ => false
 
 def TypeCells.drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
   tc.dropStatus t == .allowed
@@ -111,11 +118,10 @@ theorem TypeCells.declaredNodrop_excludes_drop {Ty : Type} (tc : TypeCells Ty) (
   unfold TypeCells.declaredNodrop TypeCells.drop
   cases tc.dropStatus t <;> decide
 
-/-- Whether a storage of type `t` has part `i` beside its slots: a descriptor
-word, or the boundaries of a run of segments [OP-13]. A map's storage has
-none: its row gives it no measure [TYPE-12]. -/
-def TypeCells.partBeside {Ty : Type} (tc : TypeCells Ty) (t : Ty) (i : Nat) : Bool :=
-  !tc.keyed t && (decide (i < Layout.slots) || (tc.segmented t && i == Layout.bounds))
+/-- Whether part `i` of a storage of type `t` holds the boundaries of a run of
+segments [OP-13], which a map's storage never has. -/
+def TypeCells.boundsPart {Ty : Type} (tc : TypeCells Ty) (t : Ty) (i : Nat) : Bool :=
+  tc.segmented t && !tc.keyed t && i == Layout.bounds
 
 /-- The element total of a run of segments: its `cap` word, part 1, which
 counts the elements of its run apart from the segment count its `len` holds

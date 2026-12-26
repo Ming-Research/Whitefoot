@@ -67,7 +67,7 @@ structure RowSite (P T : Type) where
   val : Valuation
   entry : Store
   history : History
-  runs : String → Bool
+  runs : String → Option Bool
 
 namespace RowSite
 variable (d : RowSite P T)
@@ -106,9 +106,10 @@ structure Judged : Prop where
 end RowSite
 
 /-- Each reference variable of a body that a store holds a reference in holds
-a run of elements exactly where the declaration says so [REF-4]. -/
-def RefsKinded (tc : TypeCells T) (b : Body T) (runs : String → Bool) (s : Store) (act : ActId) : Prop :=
-  ∀ (x : String) (κ : Kind T) (h : Held), bindingKind b runs x = some κ → κ = .ref ∨ κ = .run →
+a run of elements exactly where the declaration says so, and selected entries
+of a map exactly where it says these [REF-4]. -/
+def RefsKinded (tc : TypeCells T) (b : Body T) (runs : String → Option Bool) (s : Store) (act : ActId) : Prop :=
+  ∀ (x : String) (κ : Kind T) (h : Held), bindingKind b runs x = some κ → κ = .ref ∨ (∃ entries, κ = .run entries) →
     s.root? (.binding act x) = some h → κ.admits tc h
 
 /-- What the store `s` holds before an event, after the events `pre` of the
@@ -199,7 +200,7 @@ declared to hold them (`RefsKinded`), and so does the store at each cut of the
 row it runs. The frame invariant judges what a reference selects by its
 declared type, which a run of one element and a reference to one place may
 share, so it does not say which of the two a variable holds. -/
-def ReferencesKinded (R : Realized C P T) (runs : Nat → String → Bool) : Prop :=
+def ReferencesKinded (R : Realized C P T) (runs : Nat → String → Option Bool) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (fn j : Nat) (b : Body T),
     Reaches R.code R.env (Machine.start R.code) m → m.ended = none → m.strand? s = some st → st.pending = [] →
     st.frames = f :: callers → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →

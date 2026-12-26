@@ -33,11 +33,12 @@ namespace Kernel
 /-! ## What a held value is -/
 
 /-- What a held value is: a value of a type, a reference to one place, or a
-reference to a run of elements [REF-4]. -/
+reference to a run of elements [REF-4], which are consecutive elements or the
+selected entries of a map, whose number the map keeps (`Layout.lengths`). -/
 inductive Kind (T : Type) where
   | value (t : T)
   | ref
-  | run
+  | run (entries : Bool)
   deriving DecidableEq, Repr
 
 section
@@ -48,7 +49,7 @@ length and a subscript of it read [OP-15]. -/
 def Kind.admits (tc : TypeCells T) : Kind T → Held → Prop
   | .value t, .owned v => fitsTy tc t v = true
   | .ref, .ref _ _ => True
-  | .run, .range _ es _ => fitsTy tc tc.word (.int 64 false es.length) = true
+  | .run entries, .range b es _ => b.keyed = entries ∧ fitsTy tc tc.word (.int 64 false es.length) = true
   | _, _ => False
 
 /-- `Kind.admits` where chapter 7's view may give no kind, as at a byte of a
@@ -61,14 +62,17 @@ def Kind.admitsAt (tc : TypeCells T) : Option (Kind T) → Held → Prop
 abbrev Tape (T : Type) := List (Option (Kind T))
 
 /-- What a binding of a body holds whole: a value of its declared type, a
-reference, or a reference to a run where `runs` says so of its name; the
+reference, or a reference to a run where `runs` says of its name which; the
 temporary of a self-tail call's argument holds what the parameter does
 [FN-10]. -/
-def bindingKind (b : Body T) (runs : String → Bool) (x : String) : Option (Kind T) :=
+def bindingKind (b : Body T) (runs : String → Option Bool) (x : String) : Option (Kind T) :=
   let held : String → T × BindMode → Kind T := fun y d =>
     match d.2 with
     | .own => .value d.1
-    | .ref => if runs y then .run else .ref
+    | .ref =>
+      match runs y with
+      | some entries => .run entries
+      | none => .ref
   if isArgName x then
     ((List.range b.params.length).find? fun i => tempName "arg" i == x).bind fun i =>
       b.params[i]?.map fun p => held p.1 p.2
@@ -85,7 +89,7 @@ def placeTyAt (b : Body T) (tc : TypeCells T) (p : RPlace T) : Option T :=
 it: a binding read whole, or a place below one by its type. No kind is given
 of a key's bytes, nor of the boundaries of a run of segments, which are no
 word. -/
-def accessKind (c : Ctx T) (runs : String → Bool) (sa : SAccess T) : Option (Kind T) :=
+def accessKind (c : Ctx T) (runs : String → Option Bool) (sa : SAccess T) : Option (Kind T) :=
   match sa.place with
   | some p =>
     match p.root, p.steps with
@@ -99,17 +103,22 @@ def accessKind (c : Ctx T) (runs : String → Bool) (sa : SAccess T) : Option (K
     | _, _ => none
 
 /-- What the reads and consumptions of a list of accesses give, in order. -/
-def tapeOf (c : Ctx T) (runs : String → Bool) (accs : List (SAccess T)) : Tape T :=
+def tapeOf (c : Ctx T) (runs : String → Option Bool) (accs : List (SAccess T)) : Tape T :=
   (accs.filter (·.kind != .write)).map (accessKind c runs)
 
+/-- How many reads each captured key's bytes take. The reads the walk is told
+of leave out the read of a captured length, as realization lists them
+(`keyWidths`): the read of the reference gives it. -/
+abbrev KeyWidths := Sym → Nat
+
 /-- What the reads and consumptions of a node's row give, in order. -/
-def nodeTape (kw : KeyWidths) (c : Ctx T) (runs : String → Bool) (st0 : AState T) (node : Node T) : Tape T :=
-  tapeOf c runs (nodeAccesses kw c st0 node.evs)
+def nodeTape (kw : KeyWidths) (c : Ctx T) (runs : String → Option Bool) (st0 : AState T) (node : Node T) : Tape T :=
+  tapeOf c runs (nodeAccesses ⟨kw, false⟩ c st0 node.evs)
 
 /-- What the reads of the guard of a node's atomic statement give, in
 order. -/
-def guardTape (kw : KeyWidths) (c : Ctx T) (runs : String → Bool) (st0 : AState T) (node : Node T) : Tape T :=
-  tapeOf c runs (guardReads kw c st0 node)
+def guardTape (kw : KeyWidths) (c : Ctx T) (runs : String → Option Bool) (st0 : AState T) (node : Node T) : Tape T :=
+  tapeOf c runs (guardReads ⟨kw, false⟩ c st0 node)
 
 /-! ## What the walk reads of typing -/
 
@@ -126,8 +135,9 @@ structure SourceTypes (T : Type) where
   /-- The type a construction's call node makes a value of [TYPE-5]. -/
   construction : Tree → Option T
   /-- Whether a reference binding of a function, by the index of its body,
-  holds a run of elements [REF-4]. -/
-  runs : Nat → String → Bool
+  holds a run of elements, and then whether these are selected entries of a
+  map [REF-4]. -/
+  runs : Nat → String → Option Bool
 
 /-- The types of the fields a value of a type has at a tag, for a struct or
 an enum: those `fitsTy` fits its parts to. -/
@@ -166,13 +176,15 @@ end
 
 /-! ## The walk -/
 
-/-- Whether the type of the value a statement took through phase 1 has copy:
-the first result of the function its expression calls, or the handle an object
-operation made, which has none (`resumed` of `stmtRow`). -/
-def resultCopy (prm : RowParams) (src : Source) (s : Tree) : Option Bool :=
-  match (rowExprs s).head?.bind (callOf prm src) with
-  | some (g, _) => prm.copyResult g 0
-  | none => some false
+/-- Whether the type of the value a statement of the function `caller` took
+through phase 1 has copy: the first result of the function its expression
+calls, the result of the one with no source body it calls, or the handle an
+object operation made, which has none (`resumed` of `stmtRow`). -/
+def resultCopy (prm : RowParams) (src : Source) (caller : String) (s : Tree) : Option Bool :=
+  match (rowExprs s).head?.bind (callOf prm src), (rowExprs s).head?.bind (instanceOf? prm src caller none) with
+  | some (g, _), _ => prm.copyResult g 0
+  | none, some (t, _) => some t.copy
+  | none, none => some false
 
 /-- How a walk ends early: at a text of chapter 6's, a typing fault, or at
 another part's, which that part excludes. -/
@@ -230,18 +242,25 @@ def slot (tc : TypeCells T) (sub : Subscript) : Walk T Unit := do
 def between (tc : TypeCells T) (sub? : Option Subscript) (base lo hi : Kind T) : Walk T (Kind T) :=
   if lo = .value tc.word ∧ hi = .value tc.word then
     match base with
-    | .run => pure .run
+    | .run entries => pure (.run entries)
     | .ref =>
       match sub? with
-      | some sub => do slot tc sub; pure .run
+      | some sub => do slot tc sub; pure (.run false)
       | none => outside "a run of a base with no subscript"
     | .value _ => outside "a referent step of a value that is no reference"
   else outside "a run endpoint that is no u64"
 
 /-- The number of elements of a run (`withCount`). -/
 def count (tc : TypeCells T) : Kind T → Walk T (Kind T)
-  | .run => pure (.value tc.word)
+  | .run _ => pure (.value tc.word)
   | _ => outside "a length of a value that is no range reference"
+
+/-- The read of a reference to selected entries, from whose number the row goes
+on (`withEntriesLength`). -/
+def selected : Walk T Unit := do
+  match ← next with
+  | .run true => pure ()
+  | _ => outside "a length of a value that is no reference to selected entries"
 
 variable (x : SourceTypes T) (tc : TypeCells T) (prm : RowParams) (src : Source) (scope : List (String × String))
 
@@ -259,7 +278,13 @@ def atom : Nat → Tree → Walk T (Kind T)
     | [.node "borrow_expr" [_, p]] =>
       match runBorrow? p with
       | some r => runOf fuel r
-      | none => do place fuel p; pure .ref
+      | none =>
+        match measured? prm src p with
+        | some (b, .entries) =>
+          match referentHolder? b with
+          | some holder => do place fuel holder; selected; pure .ref
+          | none => outside "a length of a place that selects no entries"
+        | _ => do place fuel p; pure .ref
     | [p] =>
       match measured? prm src p with
       | some (b, .constant n) => do place fuel b; wordOf tc n
@@ -271,6 +296,10 @@ def atom : Nat → Tree → Walk T (Kind T)
           match referentHolder? b with
           | some holder => do place fuel holder; let κ ← next; count tc κ
           | none => outside "a length of a place that is no run"
+      | some (b, .entries) =>
+        match referentHolder? b with
+        | some holder => do place fuel holder; selected; next
+        | none => outside "a length of a place that selects no entries"
       | none => do place fuel p; next
     | _ => outside "an atom of no form"
 
@@ -312,8 +341,9 @@ def steps : Nat → List Tree → Walk T Unit
     | [.leaf _] => do
       match ← next, rest with
       | .ref, _ => steps fuel rest
-      | .run, s' :: more => if hasNode s'.kids "range_tail" then rangeStep fuel .run s' more else element fuel (s' :: more)
-      | .run, [] => outside "a range reference's referent read whole"
+      | .run entries, s' :: more =>
+        if hasNode s'.kids "range_tail" then rangeStep fuel (.run entries) s' more else element fuel (s' :: more)
+      | .run _, [] => outside "a range reference's referent read whole"
       | .value _, _ => outside "a referent step of a value that is no reference"
     | .leaf _ :: a :: more =>
       if hasNode more "range_tail" then rangeStep fuel .ref s rest
@@ -411,6 +441,7 @@ def expr (fuel : Nat) (e : Tree) : Walk T (Kind T) :=
       | _ => outside "the exchange takes two references"
     | .function _ => outside "a function call outside a call position"
     | .object _ => outside "an object's creation or share in a guard"
+    | .external name => outside s!"no instance of {name} at a call position here"
     | .unresolved why => outside why
   | _ => outside "an expression of no form"
 
@@ -426,6 +457,43 @@ def exprs (fuel : Nat) : List Tree → Walk T (List (Kind T))
 callee (`callRow`). -/
 def args (fuel : Nat) (as : List (String × Tree)) : Walk T (List (Kind T)) :=
   atoms x tc prm src scope fuel (as.map (·.2))
+
+/-- The passing of arguments to parameters, each in its mode (`passArgs`). -/
+def pass : List (String × PassMode) → List (Kind T) → Walk T Unit
+  | [], [] => pure ()
+  | (_, mode) :: ps, κ :: κs => do
+    pass ps κs
+    match mode, κ with
+    | .owned, .value _ | .ref, .ref | .rangeRef, .run _ => pure ()
+    | _, _ => outside "an argument whose value is not of its parameter's mode"
+  | _, _ => outside "a call whose arguments are not one for each parameter"
+
+/-- The call of a function with no source body on its arguments
+(`enterTarget`): one that ends the execution takes one value, its status. -/
+def enter (t : CallTarget) (κs : List (Kind T)) : Walk T Unit := do
+  pass t.params κs
+  match t.kind with
+  | .host _ _ true =>
+    let values := κs.filter fun
+      | .value _ => true
+      | _ => false
+    if values.length = 1 then pure () else outside "the end of the execution by a call without one status"
+  | _ => pure ()
+
+/-- A call of a function with no source body (`targetRow`). -/
+def target (fuel : Nat) (t : CallTarget) (as : List Tree) : Walk T Unit := do
+  let κs ← atoms x tc prm src scope fuel as
+  enter t κs
+
+/-- A starting call of a supplied function (`startTargetRow`). -/
+def startTarget (fuel : Nat) (t : CallTarget) (as : List Tree) : Walk T Unit := do
+  let κs ← atoms x tc prm src scope fuel as
+  pass t.params κs
+  if (valueTypes κs).isNone then outside "a starting call's argument that is a reference"
+  else
+    match t.kind with
+    | .supplied _ => pure ()
+    | .host .. => outside "a start of a host function"
 
 /-- What an object operation does with its argument (`ObjectOp.apply`). -/
 def apply (op : ObjectOp) (κ : Kind T) : Walk T Unit :=
@@ -446,28 +514,42 @@ def object (fuel : Nat) (op : ObjectOp) (as : List Tree) : Walk T Unit :=
     apply tc op κ
   | _ => outside "an object's creation or share with other than one argument"
 
-/-- The evaluation of an expression that may enter a function or make an
-object: then the row ends there, and otherwise it goes on from the value. -/
-def evalThen (fuel : Nat) (e : Tree) (k : Kind T → Walk T Unit) : Walk T Unit :=
+/-- The evaluation of an expression in the function `caller` that may enter a
+function or make an object: then the row ends there, and otherwise it goes on
+from the value. -/
+def evalThen (caller : String) (fuel : Nat) (e : Tree) (k : Kind T → Walk T Unit) : Walk T Unit :=
   match callOf prm src e, objectOf prm src e with
   | some (_, as), _ => discard (args x tc prm src scope fuel as)
   | none, some (op, as) => object x tc prm src scope fuel op as
-  | none, none => do
-    let κ ← expr x tc prm src scope fuel e
-    k κ
+  | none, none =>
+    match instanceOf? prm src caller none e with
+    | some (t, as) => target x tc prm src scope fuel t as
+    | none => do
+      let κ ← expr x tc prm src scope fuel e
+      k κ
 
 /-- A value taken back out of the binding that holds it (`takeOne`). -/
 def takeOne : Option Bool → Walk T (Kind T)
   | some _ => next
   | none => outside "whether a held result's type has copy waits for part L3"
 
-/-- The result of a function a statement called, or the object it made, taken
-back from its binding (`resumed` of `stmtRow`). -/
-def resumed (s : Tree) (k : Kind T → Walk T Unit) : Walk T Unit := do
-  let κ ← takeOne (resultCopy prm src s)
+/-- The result of a function a statement of the function `caller` called, or
+the object it made, taken back from its binding (`resumed` of `stmtRow`). -/
+def resumed (caller : String) (s : Tree) (k : Kind T → Walk T Unit) : Walk T Unit := do
+  let κ ← takeOne (resultCopy prm src caller s)
   k κ
 
-/-- The values a return holds, taken back from their bindings (`takeHeld`). -/
+/-- The parts of a result list a function with no source body returned as one
+value, one for each of `n` binders: the fields of its struct type. -/
+def spread (n : Nat) : Kind T → Walk T Unit
+  | .value t =>
+    match tc.variants t, fieldTypes tc t 0 with
+    | [], some ts => if n = ts.length then pure () else outside "a result list of another length"
+    | _, _ => untyped
+  | _ => outside "a result list that is a reference"
+
+/-- The values a return holds for the declared results of these indices, taken
+back from their bindings (`takeHeld`). -/
 def takeHeld (f : SourceFn) : List Nat → Walk T Unit
   | [] => pure ()
   | i :: rest => do
@@ -498,24 +580,18 @@ def dispatch : Kind T → Walk T Unit
   | _ => outside "a scrutinee that is a reference its expression does not form"
 
 /-- The evaluation of a match's scrutinee, then its dispatch. -/
-def matchOn (fuel : Nat) (e : Tree) : Walk T Unit :=
+def matchOn (caller : String) (fuel : Nat) (e : Tree) : Walk T Unit :=
   match scrutineeThrough? e with
   | some p => do
     place x tc prm src scope fuel p
     let κ ← next
     dispatch κ
-  | none => evalThen x tc prm src scope fuel e dispatch
+  | none => evalThen x tc prm src scope caller fuel e dispatch
 
 /-- A starting call's arguments [WAIT-3]. -/
 def start (fuel : Nat) (as : List (String × Tree)) : Walk T Unit := do
   let κs ← args x tc prm src scope fuel as
   if (valueTypes κs).isNone then outside "a starting call's argument that is a reference"
-
-/-- The values of a result list's slots from the `n` that remain
-(`takeList`). -/
-def list : Nat → Walk T Unit
-  | 0 => pure ()
-  | n + 1 => do skip; list n
 
 /-- The row of a statement (`stmtRow`). An edge, a write and a return ask
 nothing of a value's type. The activation decides, as in the row, which
@@ -525,23 +601,25 @@ def stmt (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Walk T Un
   let fuel := pi.fuel
   let scope := pi.scope
   let expr? : Tree → Option Tree := fun n => n.kids.find? (·.prod == "expr")
-  let evalThen := evalThen x tc prm src scope fuel
-  let matchOn := matchOn x tc prm src scope fuel
+  let evalThen := evalThen x tc prm src scope pt.fn fuel
+  let matchOn := matchOn x tc prm src scope pt.fn fuel
   let done : Kind T → Walk T Unit := fun _ => pure ()
-  let resumed := resumed prm src s
+  let resumed := resumed prm src pt.fn s
   let returnsOne : Kind T → Walk T Unit := fun _ => returns f 1
   let takeKept := takeHeld prm f (List.range f.results.length)
   if leavePhase 0 ≤ pt.phase then pure ()
   else match s.prod, pt.phase with
   | _, 4 => takeKept
   | _, 9 =>
-    if (prm.release pt act (returnScope posInfo f s pt.pos pt.phase (takenAt prm src f.body s pt.pos pt.phase))).isEmpty
+    if (prm.release pt act (returnScope posInfo f s pt.pos pt.phase (takenAt prm src pt.fn f.body s pt.pos pt.phase))).isEmpty
     then takeKept else pure ()
   | _, 5 | _, 6 | _, 7 | _, 8 | _, 12 | _, 14 => pure ()
   | "return_stmt", 13 | "let_stmt", 13 => pure ()
   | "let_stmt", ph =>
     match formOf s, valueForm? s with
     | some (_, "tuple"), _ =>
+      let target? := (s.kids.find? (·.prod == "call")).bind fun c =>
+        instanceOf? prm src pt.fn none (.node "expr" [c])
       if ph == 0 then
         match s.kids.find? (·.prod == "call") with
         | some c =>
@@ -549,8 +627,12 @@ def stmt (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Walk T Un
           | some (g, as) =>
             if (bindsAfter s).length != g.results.length then outside "a result list of another length"
             else discard (args x tc prm src scope fuel as)
-          | none => outside "a result list bound from no function"
+          | none =>
+            match target? with
+            | some (t, as) => target x tc prm src scope fuel t as
+            | none => outside "a result list bound from no function"
         | none => outside "a result list bound from no call"
+      else if target?.isSome then resumed (spread tc (bindsAfter s).length)
       else pure ()
     | some (_, "destructure"), _ =>
       let ty : List String := match s.kids with
@@ -579,6 +661,10 @@ def stmt (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Walk T Un
           | some e =>
             match callOf prm src e, spawnOf prm src e, objectOf prm src e with
             | none, some (_, as), _ => start x tc prm src scope fuel as
+            | none, none, none =>
+              match instanceOf? prm src pt.fn none e, instanceOf? prm src pt.fn (some "spawn") e with
+              | none, some (t, as) => startTarget x tc prm src scope fuel t as
+              | _, _ => evalThen e done
             | _, _, _ => evalThen e done
           | none => outside "a binding with no expression"
       | none, some rhs =>
@@ -607,11 +693,20 @@ def stmt (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Walk T Un
         discard (args x tc prm src scope fuel u.rest)
       else pure ()
     | none =>
-      if ph == 0 then
-        match expr? s with
-        | some e => evalThen e store
-        | none => outside "an assignment with no right side"
-      else resumed store
+      match targetUpdateOf? prm src pt.fn s with
+      | some u =>
+        if ph == 0 then do
+          place x tc prm src scope fuel u.place
+          let κ ← next
+          let κs ← atoms x tc prm src scope fuel u.rest
+          enter u.target (κ :: κs)
+        else pure ()
+      | none =>
+        if ph == 0 then
+          match expr? s with
+          | some e => evalThen e store
+          | none => outside "an assignment with no right side"
+        else resumed store
   | "expr_stmt", 1 => pure ()
   | "expr_stmt", 3 =>
     match s.kids.head?.bind fun c => callOf prm src (.node "expr" [c]) with
@@ -625,27 +720,40 @@ def stmt (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Walk T Un
   | "expr_stmt", 15 =>
     match s.kids.head?.bind fun c => objectOf prm src (.node "expr" [c]) with
     | some _ => pure ()
-    | none => outside "a handle no operation of the statement makes"
+    | none =>
+      match s.kids.head?.bind fun c => instanceOf? prm src pt.fn none (.node "expr" [c]) with
+      | some _ => pure ()
+      | none => outside "a result of no call to release"
   | "expr_stmt", _ =>
     match s.kids with
     | c :: _ =>
       let e := Tree.node "expr" [c]
       match callOf prm src e, spawnOf prm src e with
       | none, some (_, as) => start x tc prm src scope fuel as
+      | none, none =>
+        match objectOf prm src e, instanceOf? prm src pt.fn none e, instanceOf? prm src pt.fn (some "spawn") e with
+        | none, none, some (t, as) => startTarget x tc prm src scope fuel t as
+        | _, _, _ => evalThen e done
       | _, _ => evalThen e done
     | [] => outside "an expression statement with no call"
   | "return_stmt", ph =>
     let es := s.kids.filter (·.prod == "expr")
-    if ph == 0 then
+    if ph == 0 || ph == 16 then
       match es with
-      | [e] => evalThen e returnsOne
-      | _ =>
-        if es.any (fun e => (callOf prm src e).isSome) then outside "a result list holding a call waits for part L13"
-        else do
-          let κs ← exprs x tc prm src scope fuel es
-          returns f κs.length
+      | [e] =>
+        match tailArgs prm src f e with
+        | some as =>
+          if (atomicAround f.body pt.pos).isSome then outside whyTailInAtomic
+          else if ph == 0 && startsWhole f.body then pure ()
+          else do
+            let κs ← atoms x tc prm src scope fuel as
+            pass f.modes κs
+        | none => evalThen e returnsOne
+      | _ => do
+        let κs ← exprs x tc prm src scope fuel es
+        returns f κs.length
     else if ph == 17 then do
-      list es.length
+      takeHeld prm f (List.range es.length)
       returns f es.length
     else resumed returnsOne
   | "give_stmt", ph =>
@@ -697,15 +805,18 @@ atoms it holds decide. -/
 def hold (pi : PosInfo) (m : PartMove) : Walk T Unit :=
   discard (args x tc prm src pi.scope pi.fuel m.held)
 
-/-- One expression of a result list that makes a handle (`listRow`). -/
+/-- One expression of a result list that holds a call or makes a handle
+(`listRow`). -/
 def listed (pt : SourcePt) (pi : PosInfo) (es : List Tree) (i : Nat) (second : Bool) : Walk T Unit :=
   match es[i]? with
   | none => outside "a result list's stage past its expressions"
   | some e =>
     let value : List (String × String) → Tree → Walk T Unit := fun scope e =>
-      match objectOf prm src e with
-      | some (op, as) => object x tc prm src scope pi.fuel op as
-      | none => discard (expr x tc prm src scope pi.fuel e)
+      match callOf prm src e, instanceOf? prm src pt.fn none e, objectOf prm src e with
+      | some (_, as), _, _ => discard (args x tc prm src scope pi.fuel as)
+      | none, some (t, as), _ => target x tc prm src scope pi.fuel t as
+      | none, none, some (op, as) => object x tc prm src scope pi.fuel op as
+      | none, none, none => discard (expr x tc prm src scope pi.fuel e)
     match partMove? pi.scope (.node "return_stmt" [e]) with
     | none => value pi.scope e
     | some m =>
@@ -733,12 +844,12 @@ variable {T : Type} [DecidableEq T] (x : SourceTypes T) (tc : TypeCells T)
 def sourceWalk (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) : Walk T Unit :=
   match pt.caller, src.fn? pt.fn with
   | some _, _ => .outside "a member entry without its site"
-  | none, none => .outside s!"no function {pt.fn}"
+  | none, none => .outside (if pt.fn = suppliedFn then whyUnlinked else noFunctionText pt.fn)
   | none, some f =>
     match posInfo f pt.pos with
     | none => .outside whyNormalExit
     | some pi =>
-      match listStage? prm src pi.stmt pt.phase with
+      match listStage? prm src pt.fn pi.stmt pt.phase with
       | some (es, i, second) => .listed x tc prm src pt pi es i second
       | none =>
         match rowStmt pt pi, partMove? pi.scope pi.stmt with
@@ -752,9 +863,12 @@ def memberWalk (prm : RowParams) (src : Source) (pt : SourcePt) : Walk T Unit :=
   | none => .outside whyNormalExit
   | some pi =>
     if pi.stmt.prod == "expr_stmt" then
-      match pi.stmt.kids.head?.bind (fun call => callOf prm src (.node "expr" [call])) with
-      | some (_, as) => discard (Walk.args x tc prm src pi.scope pi.fuel as)
-      | none => .outside "a member with no call of a function of the source"
+      match partMove? pi.scope pi.stmt with
+      | some _ => .outside "a member that moves a part of a binding"
+      | none =>
+        match pi.stmt.kids.head?.bind (fun call => callOf prm src (.node "expr" [call])) with
+        | some (_, as) => discard (Walk.args x tc prm src pi.scope pi.fuel as)
+        | none => .outside "a member with no call of a function of the source"
     else .outside "a member that is no expression statement"
 
 /-- The walk of the row at a point of a source's code (`SiteCode.rowAt`). The
@@ -762,7 +876,9 @@ launch of a site and a member's return read nothing. -/
 def codeWalk (code : SiteCode) (pt : SourcePt) (act : ActId) : Walk T Unit :=
   match code.siteAt pt with
   | none => sourceWalk x tc code.base.params code.base.source pt act
-  | some _ => if pt.caller.isSome then memberWalk x tc code.base.params code.base.source pt else pure ()
+  | some _ =>
+    if pt.caller.isSome && pt.phase != memberReturnPhase then memberWalk x tc code.base.params code.base.source pt
+    else pure ()
 
 /-- The walk of the guard of the atomic statement at a point
 (`atomicHeader`). -/
@@ -811,7 +927,7 @@ def sourceOperand (code : SiteCode) (pt : SourcePt) (act : ActId)
         match if isMatch then scrutineeThrough? e else none with
         | some p => withPlace prm src act pi.scope pi.fuel p fun q => .read q fun h => k (some q, h)
         | none => withExpr prm src act pi.scope pi.fuel e fun h => k (none, h)
-      else takeOne (Place.binding act (hiddenName "result" pt'.pos)) (resultCopy prm src pi.stmt) fun h => k (none, h)
+      else takeOne (Place.binding act (hiddenName "result" pt'.pos)) (resultCopy prm src pt'.fn pi.stmt) fun h => k (none, h)
 
 /-- The walk of `sourceOperand`. -/
 def operandWalk {T : Type} [DecidableEq T] (x : SourceTypes T) (tc : TypeCells T) (code : SiteCode)
@@ -828,6 +944,6 @@ def operandWalk {T : Type} [DecidableEq T] (x : SourceTypes T) (tc : TypeCells T
         match if isMatch then scrutineeThrough? e else none with
         | some p => do Walk.place x tc prm src pi.scope pi.fuel p; Walk.next
         | none => Walk.expr x tc prm src pi.scope pi.fuel e
-      else Walk.takeOne (resultCopy prm src pi.stmt)
+      else Walk.takeOne (resultCopy prm src pt'.fn pi.stmt)
 
 end Kernel

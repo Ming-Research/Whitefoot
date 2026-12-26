@@ -79,8 +79,8 @@ def flags : St := stateAtEntry stSetting (sig [("a", .bool, false), ("b", .bool,
 #guard !derived flags (.rel (.isV (n "b") false "False"))
 
 /-- `let q = p;`, and `q == p` as the goal. A goal needs the converse of what a
-fact does, that values whose compared integers agree are equal, which no law
-of `StateLaws` states (#1880). -/
+fact does, that values whose compared integers agree are equal: the law
+`equal_values` of `StateLaws`, which the derivation does not use yet (#2084). -/
 def copied : St := (stateAtEntry stSetting (sig [("p", .pair, false), ("r", .pair, false)])).applyAll
   [.read "v" "p" [], .declare "q" "q" "v" "q0"]
 #guard limit copied (.rel (eq (n "q") (n "p")))

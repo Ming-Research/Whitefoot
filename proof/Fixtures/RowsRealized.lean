@@ -2,6 +2,7 @@ import Lean
 import Std.Data.HashMap.Lemmas
 import Fixtures.Dedup
 import Fixtures.Provisional
+import Whitefoot.SourceRowsRealize
 import Whitefoot.TypingWalk
 
 /-!
@@ -81,7 +82,8 @@ def boolExpr (b : Bool) : Lean.Expr :=
 /-- The term of a function of a source. -/
 def fnExpr (f : SourceFn) : Lean.Expr :=
   Lean.mkAppN (Lean.mkConst ``SourceFn.mk) #[Lean.mkStrLit f.name, stringsExpr f.params, stringsExpr f.results,
-    listExpr (Lean.mkConst ``Tree) (f.body.map treeExpr), boolExpr f.waits, stringsExpr f.refParams, stringsExpr f.resultTypes]
+    listExpr (Lean.mkConst ``Tree) (f.body.map treeExpr), boolExpr f.waits, stringsExpr f.refParams,
+    stringsExpr f.rangeParams, stringsExpr f.resultTypes]
 
 /-- The term of a source. -/
 def sourceExpr (s : Source) : Lean.Expr :=
@@ -333,11 +335,6 @@ macro "row_step" : tactic =>
     | refine ReachesWith.claim _ _ _ fun _ => ?_
     | refine ReachesWith.outside _ ?_
     | split))
-
-/-- The reading of a literal's text fails for no reason chapter 9's judgments exclude. -/
-theorem literalValue_error {t : Tok} {why : String} (h : literalValue t = .error why) : ¬ L6Stuck why := by
-  unfold literalValue at h
-  repeat' (first | split at h | (cases h <;> (unfold L6Stuck; decide)))
 
 /-- The fixture's operation rows fail for no reason chapter 9's judgments exclude. -/
 theorem operation_error {row : String} {targs : List String} {vs : List Owned} {why : String}

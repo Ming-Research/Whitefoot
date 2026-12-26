@@ -70,6 +70,7 @@ private theorem row_below {K : Machine P → Prop} (reach : R.ReachedWith K m) (
     cases kind
     · exact old edge.1
     all_goals exact edge.elim
+  case endExecution => exact old edge
   all_goals first
     | exact old edge.1
     | exact edge.elim
@@ -116,6 +117,9 @@ def belowTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tr
     case share => exact to edge.2
     case atomicBegin => exact ⟨to edge.1, trivial⟩
     case atomicEnd => exact to edge.1
+    case input => exact to edge.2
+    case host => exact to edge.2
+    case endExecution => exact True.intro
     all_goals exact edge.elim
   call {m s st f callers u es entry n args dests N} reach run stack res _ _ hN _ := by
     rw [hN]
@@ -184,18 +188,19 @@ of the frame names. -/
 theorem entry_apart {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
     {fn j : Nat} {b : Body Ty} (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     {x : String} {v : Held} {q : Place} {o : ObjId} (saved : m.store.root? (.binding f.act (entryName x)) = some v)
-    (uses : (q ∈ v.targets.getD [] ∨ v.base = some q) ∨ q ∈ v.selectors) (root : q.root = .state o) :
+    (uses : (q ∈ v.targets.getD [] ∨ v.basePlace = some q) ∨ q ∈ v.selectors) (root : q.root = .state o) :
     b.stateApart f.act m.store o = true := by
   obtain ⟨ts, targets⟩ : ∃ ts, v.targets = some ts := by
     cases v with
-    | owned w => simp [Held.targets, Held.base, Held.selectors] at uses
+    | owned w => simp [Held.targets, Held.basePlace, Held.base, Held.selectors] at uses
     | ref p ks => exact ⟨_, rfl⟩
     | range b es ks => exact ⟨_, rfl⟩
   have used : ExitFacts.UsesState ts v.support o := by
     rw [targets, Option.getD_some] at uses
     rcases uses with (mem | base) | key
     · exact .inl (.inl ⟨q, mem, root⟩)
-    · exact .inl (.inr ⟨q, base, root⟩)
+    · obtain ⟨b, held, rfl⟩ := Option.map_eq_some_iff.mp base
+      exact .inl (.inr ⟨b, held, root⟩)
     · exact .inr ⟨q, key, root⟩
   obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAt reach _ v ts saved targets
   have named : StateHeld.Names m.trace f o := .inl ⟨x, k, ts, v.support, last, used⟩
@@ -210,16 +215,17 @@ theorem entry_apart {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : 
   · rfl
 
 /-- Two paths are answered apart where whatever they select lies apart. -/
-private theorem query_of_beside {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
+private theorem query_of_selections {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
     {s : Store} {act : ActId} {p q : RPlace Ty}
-    (h : ∀ x y, concretize tc val s act p = some x → concretize tc val s act q = some y → x.beside y) :
+    (h : ∀ x y, concretize tc val s act p = some x → concretize tc val s act q = some y →
+      RowComparison.ApartAt x y) :
     (Query.apart p q).holds tc val s act = true := by
   cases hp : concretize tc val s act p with
   | none => simp [Query.holds, hp]
   | some x =>
     cases hq : concretize tc val s act q with
     | none => simp [Query.holds, hp, hq]
-    | some y => exact RowComparison.apart_of_beside hp hq (h x y hp hq)
+    | some y => exact RowComparison.query_of_apart hp hq (h x y hp hq)
 
 end OpenBelow
 
@@ -243,18 +249,14 @@ theorem parameterStateApart : ParameterStateApart := by
     cases r with
     | refParam n => simp only [formationStore, rootSel, Store.root?_setRoot_self]
     | _ => rfl
-  have beside : ∀ x y, concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act p = some x →
-      concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act q = some y → x.beside y := by
+  have apart : ∀ x y, concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act p = some x →
+      concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act q = some y → ApartAt x y := by
     intro x y hx hy
     obtain ⟨u, hu, ux⟩ := under_root np hx
     obtain ⟨v, hv, vy⟩ := under_root nq hy
     rw [hp] at hu
     rw [hq] at hv
-    have ne := roots u v ((restored _).trans hu) ((restored _).trans hv)
-    exact beside_under ⟨fun a ha b hb => ov_overlaps_of_root (ne a (.inl ha) b (.inl hb)),
-      fun a ha b hb => (ov_no_prefix_of_apart (ov_overlaps_of_root (ne a (.inl ha) b (.inr hb)))).2,
-      fun b hb a ha => (ov_no_prefix_of_apart
-        (ov_overlaps_of_root (Ne.symm (ne a (.inr ha) b (.inl hb))))).2⟩ ux vy
-  exact ⟨query_of_beside beside, query_of_beside fun y x hy hx => RowComparison.swap (beside x y hx hy)⟩
+    exact apart_under (apart_of_roots (roots u v ((restored _).trans hu) ((restored _).trans hv))) ux vy
+  exact ⟨query_of_selections apart, query_of_selections fun y x hy hx => (apart x y hx hy).swap⟩
 
 end Kernel

@@ -244,6 +244,8 @@ structure Congr (s : StrandId) (R : Machine P → Machine P → Prop) (T : Store
     R { a with objects := a.objects ++ [(o, v)], walks := a.walks ++ [(o, w)] }
       { b with objects := b.objects ++ [(o, v)], walks := b.walks ++ [(o, w)] }
   setCounts : ∀ {a b : Machine P}, R a b → ∀ (x : StrandId) (c : Counts), R (a.setCounts x c) (b.setCounts x c)
+  note : ∀ {a b : Machine P}, R a b → ∀ (o : StrandId) (site : Nat) (pt : P),
+    R (a.noteLaunch o site pt) (b.noteLaunch o site pt)
   push : ∀ {a b : Machine P}, R a b → ∀ st : Strand P,
     R { a with strands := a.strands ++ [st] } { b with strands := b.strands ++ [st] }
   key : ∀ {a b : Machine P}, R a b → ∀ x : StrandId × MemberKey,
@@ -703,12 +705,12 @@ theorem Congr.control (h : R a b) (env : Env) (st : Strand P) (hid : st.id = s) 
     simp only [applyControl, c.counts h, changeSteps_reach]
     split
     · obtain ⟨hp, hi⟩ := c.start hc f.origin q.sites cs st.reach 0 ms
-      refine c.install hp ?_ rfl
+      refine c.install (c.note hp _ _ _) ?_ rfl
       rw [hi]
       exact ⟨_, rfl, hk⟩
     · obtain ⟨hp, hi⟩ := c.inOrder hc f.origin q.sites 0 ms
       rw [hi]
-      exact c.install (c.emit hp _) ⟨_, rfl, hk⟩ rfl
+      exact c.install (c.note (c.emit hp _) _ _ _) ⟨_, rfl, hk⟩ rfl
   | create kind w v d =>
     simp only [applyControl, c.counts h, changeSteps_writes, changeSteps_reached]
     rcases (c.create h st.writes (f.origin, (b.counts f.origin).creations) kind w v (st.reached d)).out with
@@ -782,7 +784,7 @@ theorem Congr.control (h : R a b) (env : Env) (st : Strand P) (hid : st.id = s) 
       ⟨_, hl, hr⟩ | ⟨_, _, he, hl, hr⟩ <;> simp only [hl, hr]
     · exact .stop _
     · exact c.install (c.setCounts he _ _) ⟨_, rfl, hk⟩ rfl
-  | endExecution fn args status =>
+  | endExecution fn args status _ =>
     simp only [applyControl, c.counts h]
     split
     · exact .stop _

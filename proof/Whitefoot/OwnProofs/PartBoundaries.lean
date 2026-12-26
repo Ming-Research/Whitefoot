@@ -614,7 +614,7 @@ activation together: a range's elements are its base's. -/
 theorem all_outside {tc : TypeCells Ty} {u : Store} {rt : Root → Option Ty} {b : Body Ty} {act : ActId}
     {g : Holder Ty} {held : Held} {ts : List Place} {q : Place} (targets : held.targets = some ts)
     (qualified : held.qualified tc u rt b g = true) (mem : q ∈ ts) (out : outsideAct act q = true) :
-    (ts.all (outsideAct act) && held.base.all (outsideAct act)) = true := by
+    (ts.all (outsideAct act) && held.base.all (fun b => outsideAct act b.toPlace)) = true := by
   cases held with
   | owned v => cases targets
   | ref p ks =>
@@ -634,7 +634,7 @@ theorem all_outside {tc : TypeCells Ty} {u : Store} {rt : Root → Option Ty} {b
       intro y z eq
       unfold outsideAct
       rw [eq]
-    have outBase : outsideAct act base = true := (same (root q mem)).symm.trans out
+    have outBase : outsideAct act base.toPlace = true := (same (root q mem)).symm.trans out
     simp only [Held.base, Option.all_some, outBase, Bool.and_true, List.all_eq_true]
     exact fun y hy => (same (root y hy)).trans outBase
 
@@ -712,22 +712,25 @@ theorem holder_fit (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after pr
     · exact ⟨u, .inl tq, RowHeldFit.project law fit ta tq cover above occ⟩
     -- a descriptor word is a part of the value its storage holds
     have atWord := word
-    obtain ⟨z, i, t, rfl, lt, base, dense⟩ := wordPos_iff.mp word
+    obtain ⟨z, ws, t, rfl, path, base⟩ := wordPos_iff.mp word
     have cover' : a.covers z = true := by
-      rcases cover_one cover with over | rfl
+      rcases RowEdit.word_over path base (.inl ⟨T, ta⟩) cover with over | rfl
       · exact over
       · have none := RowHeldFit.word_covers_none atWord ta
         rw [ov_covers_refl] at none
         cases none
     have upTo : ∀ n, n ≤ z.path.length → d.store.holds ⟨z.root, z.path.take n⟩ = true := by
       intro n le
-      have held := above n (by simp only [Place.below, List.length_append, List.length_singleton]; omega)
-      rwa [show (z.below [i]).path.take n = z.path.take n from List.take_append_of_le_length le] at held
+      have held := above n (by
+        have := List.length_pos_iff.mpr (wordPath_ne path)
+        simp only [Place.below, List.length_append]
+        omega)
+      rwa [show (z.below ws).path.take n = z.path.take n from List.take_append_of_le_length le] at held
     have here : d.store.holds z = true := by
       have held := upTo z.path.length (Nat.le_refl _)
       rwa [List.take_length] at held
-    exact ⟨_, .inr ⟨rfl, atWord⟩, RowHeldFit.word_fit law base dense lt (RowHeldFit.project law fit ta
-      (RowEdit.storage_facts base).1 cover' (fun n lt => upTo n (Nat.le_of_lt lt)) (.inl here))⟩
+    exact ⟨_, .inr ⟨rfl, atWord⟩, RowHeldFit.word_fit law path (RowHeldFit.project law fit ta base cover'
+      (fun n lt => upTo n (Nat.le_of_lt lt)) (.inl here))⟩
   have whole : ∀ {r : Root} {T : Ty}, d.R.rootTy d.st.frames d.store r = some T →
       RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) ⟨r, []⟩ = some T := by
     intro r T ty
@@ -826,9 +829,9 @@ theorem holder_fit (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after pr
         rcases placed with ⟨u, tq⟩ | below
         · rw [RowHeldFit.word_covers_none atWord tq] at cover
           cases cover
-        · obtain ⟨z, i, t', rfl, _, base, _⟩ := wordPos_iff.mp below
-          rcases cover_one cover with over | eq
-          · rw [RowHeldFit.word_covers_none atWord (RowEdit.storage_facts base).1] at over
+        · obtain ⟨z, ws, t', rfl, path, base⟩ := wordPos_iff.mp below
+          rcases RowEdit.word_over path base (.inr atWord) cover with over | eq
+          · rw [RowHeldFit.word_covers_none atWord base] at over
             cases over
           · exact same eq
       · obtain ⟨t, o, rfl, ty, fit⟩ := h.open_at opened

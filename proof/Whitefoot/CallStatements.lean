@@ -78,7 +78,7 @@ def CallRowComposes : Prop :=
     execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
     (∀ a ∈ RowEvent.accesses evs, OutsideActivation fr.act a.place →
       ∃ e ∈ f.boundary.row, (a.writes = true → e.cat = .writes) ∧
-        ∃ q ∈ r.placesAt m fr fn i ⟨.refParam e.root, e.steps⟩, q.covers a.place = true) ∧
+        ∃ q ∈ r.accessPlaces a.writes m fr fn i ⟨.refParam e.root, e.steps⟩, q.covers a.place = true) ∧
     ∀ (rs : List Owned) (g : Frame P) (rest : List (Frame P)) (gn : String) (k : Nat) (gf : Fn T K),
       ctl = .ret rs → st.frames = fr :: g :: rest → r.site g.point = some (gn, k) →
       prog.fn? gn = some gf →

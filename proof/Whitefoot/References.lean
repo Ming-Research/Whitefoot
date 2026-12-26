@@ -823,7 +823,8 @@ argument reaches a place another argument consumes, the update's target
 included, is [EFF-5]'s comparison of the call's accesses, part L6's. A
 starting call's arguments are moved or copied into the call, as a call's
 owned arguments are, and its binding stays dead until its join, which writes
-it whole: the binding holds the call's result from the join on [WAIT-3]. A
+it whole: the binding holds the call's result from the join on [WAIT-3]. An
+input's binding is written whole in the same way. A
 further handle reads the handle it shares and writes its binding whole
 [EXEC-2]. An atomic statement reads its handle once, as it begins, and binds
 its binding to a reference to the whole state, a root of its own that the
@@ -897,7 +898,7 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
   | .transfer _ _ => (st, [])
   | .start _ args _ => useLeaves c st args
   | .join => (st, [])
-  | .joinOne x => ((writeEffect c st (wholeOf x)).bind x, [])
+  | .joinOne x | .input x _ => ((writeEffect c st (wholeOf x)).bind x, [])
   | .handle x h => ((writeEffect c st (wholeOf x)).bind x, (accessRejection c st h).toList)
   | .atomicBegin x h g =>
     let st' := st.bindRef x [.path ⟨.state x, []⟩]
@@ -1513,6 +1514,32 @@ def measureRejections (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (prog
           (evStep c acc.2 e).1)) ([], st)).1
     | _, _ => []
 
+/-- The state a relation is judged in, from the state on entry to its node:
+after the events before it, and after the ends of the scopes of the node's
+exit that end before it (`ClauseRead`). -/
+def clauseState (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) (r : ClauseRead Ty) : AState Ty :=
+  let here := (evs.take r.after).foldl (fun s e => (evStep c s e).1) st
+  match r.left, evs[r.after]? with
+  | n + 1, some (.scopeExit scopes) => (evStep c here (.scopeExit (scopes.take (n + 1)))).1
+  | _, _ => here
+
+-- spec REF-2 901c3b6dca889f0b
+-- spec OWN-17 6e670303949d3738
+/-- The reads that the relations of a body make of a dead binding or through
+an invalid reference, each judged as any access is (`accessRejection`) in the
+state of its relation, over the settled pass. At a loop's head that state is
+the summary, which covers the arrival on entry and each repetition. The
+relation's instance is derived elsewhere [REL-6]; whether the reference is
+valid is a judgment of ownership and no fact of the state [REF-2]. -/
+def clauseRejections (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) (po : PassOut Ty) :
+    List OwnRejection :=
+  (List.range b.nodes.length).flatMap fun j =>
+    match (po.ins[j]?).bind id, b.nodes[j]? with
+    | some st, some node =>
+      let c : Ctx Ty := { tc, pr, body := b, node := j, counted := countedAt b j }
+      node.reads.filterMap fun r => accessRejection c (clauseState c st node.evs r) r.place
+    | _, _ => []
+
 /-- Whether an atomic update's first argument consumes its target: it does
 unless the target's type has copy, when the spelling reads it [OP-12,
 OWN-16]. -/
@@ -1557,7 +1584,8 @@ def checkOwnership (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) 
     match prog[f]? with
     | some b =>
       let an := analyzeBody tc (pr f) b
-      an.rejections ++ measureRejections tc (pr f) prog b an.pass ++ updateArgumentRejections tc (pr f) b an.pass
+      an.rejections ++ measureRejections tc (pr f) prog b an.pass ++ updateArgumentRejections tc (pr f) b an.pass ++
+        clauseRejections tc (pr f) b an.pass
     | none => []
 
 -- spec OWN-8 84435b1d7435c227

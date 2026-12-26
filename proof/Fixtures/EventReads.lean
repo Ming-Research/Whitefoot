@@ -82,14 +82,13 @@ def taken : Lowered :=
 theorem taken_agree : taken.insAgree = true := by decide +kernel
 
 theorem taken_walk :
-    walk taken ({} : Env).unordered (realizedTest taken) (fun _ _ => ()) raceFreeEnd 12 () (Machine.start taken) =
-      true := by
+    walk taken ({} : Env).unordered (realizedTest taken) (createdAlong taken) typedEnd 12 (createdStart taken)
+      (Machine.start taken) = true := by
   decide +kernel
 
 theorem taken_realizes (env : Env) :
     RealizesProgram taken env cells taken.pr taken.prog (fun p => some p) (fun _ _ => Sym.own) := by
-  refine realizes_of_walk (types := fun _ => taken.prog.creationTypes) (by decide +kernel) rfl
-    (fun env => lowering_creationsWalkTheirType taken rfl env) cells_lawful (fun _ _ _ _ created => created.declared)
+  refine realizes_of_walk (by decide +kernel) rfl (lowering_creationsWalkTheirType taken rfl) cells_lawful
     (by decide +kernel) (insOf_eq taken taken_agree) taken_walk (realizedTest_parts taken) ?_ env
   -- The program asks for no separation, so no answer needs a ground.
   intro m _ _ _ _ _ _ fn j _ p q yes
@@ -103,11 +102,8 @@ def takenRun : Realized Lowered Pt T :=
 theorem taken_reached {m : Machine Pt} (reach : Reaches taken ({} : Env).unordered (Machine.start taken) m) :
     takenRun.Reached m :=
   Realized.reached_of_premises (R := takenRun)
-    (runPremises_of_walk taken_realizes taken_walk (realizedTest_parts taken)
-      (fun x h => by
-        simp only [realizedTest, Bool.and_eq_true] at h
-        exact h.2)
-      (fun _ x h => by simpa [raceFreeEnd] using h) (fun _ _ _ => rfl) (by decide +kernel) _ m reach)
+    (runPremises_of_walk taken_realizes (insOf_eq taken taken_agree) taken_walk (realizedTest_parts taken)
+      (realizedTest_live taken) typedEnd_ok typedEnd_raceFree (fun _ _ _ => rfl) (by decide +kernel) _ m reach)
 
 /-- The event has consumed `a` when it reads the subscript. -/
 theorem subscript_after_consumption :

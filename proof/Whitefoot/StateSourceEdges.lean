@@ -35,7 +35,8 @@ root that holds each, but for what the call writes. Production by production:
   the machine and says which value the activation returns (`SymEdge.exit`);
 * a conditional's two edges and a `match`'s one edge for each arm, only where
   every arm gives one, which establishes the payload binders of its arm. An
-  edge that leaves a scope does so from a point of its own (`leavePhase`). An
+  edge that leaves a scope, or enters a block that runs no statement, goes on
+  from a point of its own (`leavePhase`), so no two edges go to one point. An
   arm labelled by a const gives one where the const's value is known;
 * a `let`, `set`, call, delivery, `return`, conditional or `match` that moves
   a part of a binding: an edge that ends the binding, then its own edges
@@ -265,9 +266,9 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
   let callEdge := callEdgeWith []
   -- Edge `k` of a test goes on where the row that makes the test does
   -- (`testTarget`): the roots an edge leaves, leave on the row of its own.
-  let taken := takenNames prm src s pt.pos
+  let taken := takenNames prm src f.name s pt.pos
   let onEdge := fun (established : List String) (k : Nat) =>
-    testTarget posInfo f pt.pos pt.phase (established ++ if pt.phase == 1 then taken else []) k
+    testTarget posInfo f pt.pos pt.phase (established ++ if pt.phase == 1 then taken else []) s k
       (testEdge f.body pt.pos s next k)
   let branches := fun (acts : List (Act σ)) (c : String) =>
     edge 0 (onEdge [] 0) (acts ++ [.branch c true (nm "true")]) none [] ++
@@ -312,7 +313,7 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
   -- the way: at phase 4 each binding in scope whose value the return releases
   -- is consumed [STOR-3].
   let returned : List (Arrival × List (Act σ)) :=
-    (leavesVia prm f s pt (takenAt prm src f.body s pt.pos pt.phase)).toList.map fun p =>
+    (leavesVia prm f s pt (takenAt prm src f.name f.body s pt.pos pt.phase)).toList.map fun p =>
       (((pt.pos, p), []),
         if p == 4 then (releasedRoots prm pt (returnScope posInfo f s pt.pos pt.phase [])).map fun r =>
           .write r [] .consumed (nm s!"{r} released")
@@ -566,7 +567,7 @@ def stmtEdges {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) 
         | none => []
     | _, _ => []
   | "set_stmt", 1 =>
-    if (updateOf prm src s).isSome then edge 0 next [] none []
+    if (updateOf prm src s).isSome || (targetUpdateOf? prm src f.name s).isSome then edge 0 next [] none []
     else
       match s.kids.find? (·.prod == "place") with
       | some p =>
@@ -793,7 +794,7 @@ def symEdgesOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
     let rd : ActReads σ :=
       { names := scope, referent := referentAt f pt.pos, place := referentPlaceAt f pt.pos, litTy := sp.litTy, exprTy := sp.exprTy f pt.pos,
         measure := measured? prm src }
-    if let some (es, i, second) := listStage? prm src s pt.phase then
+    if let some (es, i, second) := listStage? prm src f.name s pt.phase then
       listEdges prm sp src f pt rd fuel es i second
     else
     match partMove? scope s with

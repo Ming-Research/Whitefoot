@@ -158,7 +158,7 @@ evaluates once no other holds the object, gives a value of the kind chapter
 7's view gives its place. It follows from `EventReadsTyped` (`readsTyped_of`). -/
 def ReadsTyped {T C P : Type} [DecidableEq T] [Code C P] (c : C) (env : Env) (tc : TypeCells T)
     (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) (nodeOf : P → Option (Nat × Nat))
-    (runs : Nat → String → Bool) : Prop :=
+    (runs : Nat → String → Option Bool) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (x : Strand P) (f : Frame P) (fs : List (Frame P)),
     Reaches c env (Machine.start c) m → m.ended = none → m.strand? s = some x → x.completed = false → x.pending = [] →
     x.frames = f :: fs →
@@ -201,18 +201,23 @@ def statementPlaced (f : SourceFn) (pos : SPos) (s : Tree) : Bool :=
 - `placed`: each statement of a function's body stands where its rows know
   it (`statementPlaced`).
 - `callee`, `operation`, `outcome`: what the rows' parameters give is no
-  reason of the grammar's. -/
+  reason of the grammar's.
+- `supplied`: the entry they give for a supplied definition is a point of no
+  function of the source and of no member, so the code's own row there says
+  only that it links none (`whyUnlinked`) [PRE-1]. -/
 structure SourceFormed (prm : RowParams) (src : Source) : Prop where
   derived : ∀ d ∈ src.decls, ∃ (kind : RecordKind) (bs : Bytes) (tree : Tree) (toks : List Tok),
     judgeRecord kind bs = .derived tree toks ∧ ∃ item ∈ tree.kids, d ∈ item.kids
   functions : ∀ f ∈ src.fns, ∃ d ∈ src.decls, d.prod = "fn_decl" ∧ readFn d = f
   main : (src.fn? "main").isSome = true
-  placed : ∀ f ∈ src.fns, ∀ pos ∈ positionsIn ((f.body.map (·.tokens.length)).sum + 1) f.body [],
+  placed : ∀ f ∈ src.fns, ∀ pos ∈ bodyPositions f.body,
     (stmtAt f.body pos).all (fun s => statementPlaced f pos s.stmt) = true
   callee : ∀ (path : List String) (why : String), prm.callee src path = .unresolved why → stuckOwner why ≠ some .form
   operation : ∀ (row : String) (targs : List String) (vs : List Owned) (why : String),
     prm.operation row targs vs = .error why → stuckOwner why ≠ some .form
   outcome : ∀ (v : Owned) (why : String), prm.outcome src v = .error why → stuckOwner why ≠ some .form
+  supplied : ∀ (caller : String) (offset : Nat) (t : CallTarget) (entry : SourcePt),
+    prm.target caller offset = some t → t.kind = .supplied entry → entry.fn = suppliedFn ∧ entry.caller = none
 
 /-- Every way a guard's test can end is a verdict or a text that `out` admits,
 whatever values its reads give. -/

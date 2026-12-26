@@ -78,6 +78,22 @@ theorem RowControl.handle_receiver {C P Ty : Type} [Code C P] [DecidableEq Ty] (
 
 namespace RowControl
 
+/-- What the write of an owned value does to the machine: the value is at the
+place, and the trace gains the write. -/
+theorem owned_write {P : Type} {x mc : Machine P} {s : StrandId} {holding : List ObjId} {v : Owned} {p : Place}
+    (recOn : x.record = true) (ok : lifecycleWrite x s holding p (.owned v) = .ok mc) :
+    x.store.put p (some (.owned v)) = some mc.store ∧
+      mc.trace = x.trace.push ⟨s, Creation.written p, x.originOf s, false⟩ := by
+  refine ⟨StoreSame.lifecycleWrite_put ok, ?_⟩
+  simp only [lifecycleWrite] at ok
+  split at ok
+  · rename_i t _ put
+    cases ok
+    refine resultTrace (ended := { x with store := t }) (s := s) recOn ?_
+    cases p with
+    | mk r path => cases path <;> rfl
+  · cases ok
+
 /-- What a share does to the machine: the strands stay, the handle is written
 to its place, and the trace gains the share and the write. -/
 theorem share_ok {P : Type} {x mc : Machine P} {s : StrandId} {holding : List ObjId} {o : ObjId} {p : Place}
@@ -129,29 +145,121 @@ theorem push_append (t : History) (e : Event) : t.push e = t ++ [e].toArray := b
   apply Array.ext'
   simp
 
+omit [Code C P] [DecidableEq Ty] in
+/-- An object no reference names stays one after events that end no
+reference. -/
+theorem tracked_inert {o : ObjId} {u : Store} : ∀ (evs : List Event) (t : History), Creation.Tracked o u t →
+    (∀ x ∈ evs, ConsumeKeeps.InertKind x.kind) → Creation.Tracked o u (t ++ evs.toArray)
+  | [], t, h, _ => by simpa using h
+  | e :: evs, t, h, inert => by
+    rw [ConsumeKeeps.append_cons_toArray]
+    refine tracked_inert evs _ (h.push e fun r ts b same => ?_) fun x hx => inert x (List.mem_cons_of_mem _ hx)
+    have here := inert e List.mem_cons_self
+    rw [same] at here
+    exact here
+
+/-- A row that ends by writing an owned value to an own-mode binding, after
+events that end no reference, keeps the invariant, where each reference valid
+after the row that selects under the binding selects the whole of it. The
+strand goes on along an edge of the row's node. -/
+theorem binding_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
+    (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f :: callers)
+    (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {name : String} {ty : Ty} {v : Owned} {n : P}
+    (decl : d.b.decl? name = some (ty, .own)) (pending : d.ctl.pendingDest = [Place.binding d.f.act name])
+    (released : d.ctl.releasedPlaces = []) (binder : d.ctl.waitingBinder d.node = none)
+    (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node n)
+    (receives : Creation.Receiver (d.R.rootTy d.st.frames d.store) d.b d.output d.f.act name ty)
+    (whole : Creation.WholeTargets d.R.tc (d.R.val d.m d.f) d.store d.f.act d.output name)
+    (fit : fitsTy d.R.tc ty v = true) {mc : Machine P} {e : List Effect}
+    (eq : m' = commit (mc.setStrand
+      { d.st with steps := d.st.steps + 1, frames := { d.f with point := n } :: callers }) e)
+    (strands : mc.strands = d.m.strands)
+    (put : d.store.put (Place.binding d.f.act name) (some (.owned v)) = some m'.store) {mid : History}
+    (event : ∃ evs : List Event, mid = (rowMachine d).trace ++ evs.toArray ∧
+      ∀ x ∈ evs, ConsumeKeeps.InertKind x.kind) {sid a : StrandId}
+    (trace : m'.trace = mid.push ⟨sid, Creation.written (Place.binding d.f.act name), a, false⟩) :
+    d.R.AllAgree m' := by
+  have pend := d.running.2.2.2.1
+  have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
+  have after := after_row d row
+  have below := waits_after_row d frames waits
+  have ranges : rangesWellFormed d.store = true := ExitOthers.rangesWellFormed_of_frameAgrees after
+  rw [pending, released, binder] at after
+  rw [pending] at below
+  have own : d.b.isOwn name = true := by simp [Body.isOwn, decl]
+  have store : m'.store = d.store.setRoot (.binding d.f.act name) (some (.owned v)) := by
+    have whole := put
+    rw [Place.binding, Store.put_root] at whole
+    exact (Option.some.inj whole).symm
+  -- no reference names some object, which stands for the one a creation makes
+  obtain ⟨u, free⟩ := Creation.tracked_unused (u := d.store) (t := (rowMachine d).trace) fun r x ts hr ht => by
+    obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.ran _ _ _ hr ht
+    exact ⟨i, last⟩
+  have tracked : Creation.Tracked u d.store mid := by
+    obtain ⟨evs, rfl, inert⟩ := event
+    exact tracked_inert evs _ free inert
+  have outside : passedRefsOutside d.store d.f.act = true := by
+    have parts := after
+    simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at parts
+    exact parts.1.2.2.1
+  have order := StackOrder.activationOrder d.reached mem
+  rw [frames] at order
+  have older : ∀ g ∈ callers, g.act.2 < d.f.act.2 := fun g hg => ((List.pairwise_cons.mp order).1 g hg).2
+  have types : d.R.rootTy d.st.frames m'.store = d.R.rootTy d.st.frames d.store :=
+    WaitingCreate.landed_types d.reached mem frames rfl d.point d.body own put
+  refine allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
+    (fun _ t x old new => none_started h eq strands rfl t x old new)
+  refine stack_quiet (Strand.awaited_run d.running.2.2.2.2.1) ?_
+  show d.R.StackAgrees m' [] (pendingPlaces d.st.pending) _
+  have settled : pendingPlaces d.st.pending = [] := by rw [pend]; rfl
+  rw [settled]
+  refine advance d h frames (cs := d.f.children) goes (acting_found h eq strands rfl) rfl ?_ ?_
+  · -- the running frame
+    rw [types]
+    have install : Creation.Installed u d.f.act name d.store m'.store mid v :=
+      ⟨store, tracked, outside, receives.user⟩
+    exact install.agrees receives fit whole (ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) event after) sid a trace
+  · -- the frames that wait
+    let between : Machine P := { rowMachine d with store := d.store, trace := mid }
+    have held : (d.R.valuedAt d.m).SuspendedAgree between d.st.frames [Place.binding d.f.act name] d.f callers :=
+      waits_inert d (n := rowMachine d) (m' := between)
+        (Machine.afterRow_store d.m d.strand d.store d.events).symm event below
+    refine localWriteBelow (R := d.R) (x := between) (s := sid) (a := a) (name := name) (v := v)
+      (d := Place.binding d.f.act name) (fun _ h => List.mem_singleton.mp h) rfl receives.user store trace ?_ ?_ ?_ ranges types older held
+    · rintro ⟨r, x⟩ hx low
+      cases x with
+      | owned => exact True.intro
+      | ref q =>
+        obtain ⟨b, y, rfl, sel⟩ := StackOrder.refsAfterRow d.reached d.running d.ran hx (ts := [q]) rfl
+        exact WaitingCreate.below_of_accessible (sel.1 q (List.mem_singleton_self q)) low
+      | range q es =>
+        obtain ⟨b, y, rfl, sel⟩ := StackOrder.refsAfterRow d.reached d.running d.ran hx (ts := es) rfl
+        have base := sel.2 q (by simp [Held.support, RefSupport.places, Held.base])
+        exact ⟨WaitingCreate.below_of_accessible base low,
+          fun z hz => WaitingCreate.below_of_accessible (sel.1 z hz) low⟩
+    · exact keysAfterRow d.reached d.running d.ran _
+    · intro r x ts hr ht
+      obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt h.next_reached _ _ _ hr ht
+      exact ⟨i, last⟩
+
 theorem share_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     (h : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f :: callers)
     (waits : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {o : ObjId} {dest : Place} {n : P}
     (ctl : d.ctl = .share o dest n) : d.R.AllAgree m' := by
   have pend := d.running.2.2.2.1
-  have mem : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
   have res := d.ran
-  have after := after_row d row
-  have below := waits_after_row d frames waits
   have goes := control_edge d
-  have ranges : rangesWellFormed d.store = true := ExitOthers.rangesWellFormed_of_frameAgrees after
   obtain ⟨name, g, last, target⟩ := share_event d ctl
-  rw [ctl] at res after below goes
+  rw [ctl] at res goes
   -- the event's binding is an own-mode one of a handle type, written and bound last
   have typed := typed_last_event d.reached.1.2.2.2.1 d.body d.atNode last
   obtain ⟨ty, decl, handle⟩ : ∃ ty, d.b.decl? name = some (ty, .own) ∧ d.R.tc.handle ty = true := by
     simp only [evTyped] at typed
     split at typed
     · rename_i tx th decl place
-      simp only [Bool.and_eq_true, beq_iff_eq] at typed
-      exact ⟨tx, decl, by rw [typed.2]; exact typed.1.1⟩
+      simp only [Bool.and_eq_true] at typed
+      exact ⟨tx, decl, further_handle typed.1 typed.2⟩
     · cases typed
-  have own : d.b.isOwn name = true := by simp [Body.isOwn, decl]
   have out : ∃ u, d.output = (writeEffect d.context u (wholeOf name)).bind name := by
     rw [d.output_after, Creation.last_event last, List.foldl_append]
     exact ⟨_, rfl⟩
@@ -173,71 +281,17 @@ theorem share_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
   have put : d.store.put (Place.binding d.f.act name) (some (.owned (.handle o))) = some m'.store := by
     rw [eq]
     exact stored
-  have store : m'.store = d.store.setRoot (.binding d.f.act name) (some (.owned (.handle o))) := by
-    have whole := put
-    rw [Place.binding, Store.put_root] at whole
-    exact (Option.some.inj whole).symm
   obtain ⟨sid, a, trace⟩ : ∃ sid a : StrandId, m'.trace = ((rowMachine d).trace.push ⟨sid, .share o, a, false⟩).push
       ⟨sid, Creation.written (Place.binding d.f.act name), a, false⟩ := by
     rw [target, WaitingCreate.append_one, WaitingCreate.append_one] at traced
     refine ⟨d.st.id, (d.m.afterRow d.strand d.store d.events).originOf d.st.id, ?_⟩
     rw [eq]
     exact traced
-  let mid : History := (rowMachine d).trace.push ⟨sid, .share o, a, false⟩
-  have event : ∃ evs : List Event, mid = (rowMachine d).trace ++ evs.toArray ∧
-      ∀ x ∈ evs, ConsumeKeeps.InertKind x.kind := by
-    refine ⟨[⟨sid, .share o, a, false⟩], push_append _ _, fun x hx => ?_⟩
-    rw [List.mem_singleton.mp hx]
-    exact trivial
-  rw [target] at after below
-  -- no reference names some object, which stands for the one a creation makes
-  obtain ⟨u, free⟩ := Creation.tracked_unused (u := d.store) (t := (rowMachine d).trace) fun r x ts hr ht => by
-    obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAfter d.reached d.running d.ran _ _ _ hr ht
-    exact ⟨i, last⟩
-  have tracked : Creation.Tracked u d.store mid := free.push _ (by intro _ _ _ same; cases same)
-  have outside : passedRefsOutside d.store d.f.act = true := by
-    have parts := after
-    simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at parts
-    exact parts.1.2.2.1
-  have order := StackOrder.activationOrder d.reached mem
-  rw [frames] at order
-  have older : ∀ g ∈ callers, g.act.2 < d.f.act.2 := fun g hg => ((List.pairwise_cons.mp order).1 g hg).2
-  have types : d.R.rootTy d.st.frames m'.store = d.R.rootTy d.st.frames d.store :=
-    WaitingCreate.landed_types d.reached mem frames rfl d.point d.body own put
-  refine allAgree_of_others others h (acting_found h eq strands rfl) (fun _ => ?_)
-    (fun _ t x old new => none_started h eq strands rfl t x old new)
-  show d.R.StackAgrees m' (pendingPlaces d.st.pending) _
-  have settled : pendingPlaces d.st.pending = [] := by rw [pend]; rfl
-  rw [settled]
-  refine advance d h frames (cs := d.f.children) goes.2 (acting_found h eq strands rfl) rfl ?_ ?_
-  · -- the running frame
-    rw [types]
-    have install : Creation.Installed u d.f.act name d.store m'.store mid (.handle o) :=
-      ⟨store, tracked, outside, receives.user⟩
-    exact install.agrees receives (by simp [fitsTy, fitsF, handle]) (whole _ _)
-      (ConsumeKeeps.frameAgrees_inert (fun _ hq => hq) event after) sid a trace
-  · -- the frames that wait
-    let between : Machine P := { rowMachine d with store := d.store, trace := mid }
-    have held : (d.R.valuedAt d.m).SuspendedAgree between d.st.frames [Place.binding d.f.act name] d.f callers :=
-      waits_inert d (n := rowMachine d) (m' := between)
-        (Machine.afterRow_store d.m d.strand d.store d.events).symm event below
-    refine localWriteBelow (R := d.R) (x := between) (s := sid) (a := a) (name := name) (v := .handle o)
-      (d := Place.binding d.f.act name) (fun _ h => List.mem_singleton.mp h) rfl receives.user store trace ?_ ?_ ?_ ranges types older held
-    · rintro ⟨r, x⟩ hx low
-      cases x with
-      | owned => exact True.intro
-      | ref q =>
-        obtain ⟨b, y, rfl, sel⟩ := StackOrder.refsAfterRow d.reached d.running d.ran hx (ts := [q]) rfl
-        exact WaitingCreate.below_of_accessible (sel.1 q (List.mem_singleton_self q)) low
-      | range q es =>
-        obtain ⟨b, y, rfl, sel⟩ := StackOrder.refsAfterRow d.reached d.running d.ran hx (ts := es) rfl
-        have base := sel.2 q (by simp [Held.support, RefSupport.places, Held.base])
-        exact ⟨WaitingCreate.below_of_accessible base low,
-          fun z hz => WaitingCreate.below_of_accessible (sel.1 z hz) low⟩
-    · exact keysAfterRow d.reached d.running d.ran _
-    · intro r x ts hr ht
-      obtain ⟨i, _, last, _⟩ := ExitHistory.recordedAt h.next_reached _ _ _ hr ht
-      exact ⟨i, last⟩
+  refine binding_agrees d row others h frames waits decl (by rw [ctl, target]; rfl) (by rw [ctl]; rfl)
+    (by rw [ctl]; rfl) goes.2 receives (whole _ _) (by simp [fitsTy, fitsF, handle]) eq strands put
+    ⟨[⟨sid, .share o, a, false⟩], push_append _ _, fun x hx => ?_⟩ trace
+  rw [List.mem_singleton.mp hx]
+  exact trivial
 
 end RowControl
 

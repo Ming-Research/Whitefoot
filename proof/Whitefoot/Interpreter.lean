@@ -389,7 +389,8 @@ a row's is (`Strand.writes`), so a member reaches the same places under
 either choice and a read-only statement's block writes its state through no
 step.
 
-A host call that waits becomes outstanding and the strand waits legally
+A host call that waits becomes outstanding, its frame moves to the point it
+resumes at, as a call moves its caller's, and the strand waits legally
 until the host produces its outcome (`produceStep`); one that does not wait
 completes in its own step, its outcome produced at once, and may be in a
 member. A host call that ends the execution (`endExecution`) does not
@@ -532,11 +533,11 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     let m := m.setCounts o { c with sites := c.sites + 1 }
     if env.overlap o c.sites then
       let (m', ids) := startMembers m s o c.sites cells st.reach 0 members
-      .next (m'.setStrand { st with mode := .joining ids cells next }) eff
+      .next ((m'.noteLaunch o c.sites f.point).setStrand { st with mode := .joining ids cells next }) eff
     else
       let (m', fs) := inOrderMembers m o c.sites 0 members
       let m' := m'.emit s ((fs.zip members).flatMap fun (g, (_, args)) => bindEvents g.act args)
-      .next (m'.setStrand { st with frames := fs ++ here next }) eff
+      .next ((m'.noteLaunch o c.sites f.point).setStrand { st with frames := fs ++ here next }) eff
   | .create kind walk value dest next =>
     let c := m.counts o
     match create m s st.writes (o, c.creations) kind walk value (st.reached dest) with
@@ -585,7 +586,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       if st.member then .stop (.stuck whyMemberHost)
       else
         .next ((m.emit s [.hostCall fn args k]).setStrand
-          { st with mode := .host k dest writes next none }) (eff ++ [.host])
+          { st with frames := here next, mode := .host k dest writes next none }) (eff ++ [.host])
     else
       -- A host call that does not wait completes in its own step: the host
       -- produces its outcome and the context resumes with it at once.
@@ -604,7 +605,7 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
       .next ((m.setCounts o { c with inputs := c.inputs + 1 }).setStrand
         { st with frames := here next }) eff
     | .error e => .stop (.stuck e)
-  | .endExecution fn args status =>
+  | .endExecution fn args status _ =>
     if st.member then .stop (.stuck whyMemberHost)
     else
       let c := m.counts o

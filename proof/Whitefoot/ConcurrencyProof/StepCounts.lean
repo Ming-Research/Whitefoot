@@ -273,6 +273,10 @@ theorem Tally.setStrand (h : Tally y m n es) (st : Strand P) : Tally y m (n.setS
 theorem Tally.setCounts (h : Tally y m n es) (o : StrandId) (k : Counts) : Tally y m (n.setCounts o k) es :=
   h.more (.silent rfl rfl rfl rfl rfl rfl)
 
+theorem Tally.noteLaunch (h : Tally y m n es) (o : StrandId) (site : Nat) (pt : P) :
+    Tally y m (n.noteLaunch o site pt) es :=
+  h.more (.silent rfl rfl rfl rfl rfl rfl)
+
 /-- An object's record changes, but for the ends of its handles. -/
 theorem Tally.setObj (h : Tally y m n es) {o : ObjId} {ob ob' : Obj} (found : n.obj? o = some ob)
     (same : ob'.ended = ob.ended) : Tally y m (n.setObj o ob') es := by
@@ -665,9 +669,9 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
   case overlap entries cells next =>
     split at ok
     · cases ok
-      exact adds_none ((h.setCounts _ _).launch.setStrand _)
+      exact adds_none (((h.setCounts _ _).launch.noteLaunch _ _ _).setStrand _)
     · cases ok
-      refine adds_none (((h.setCounts _ _).inOrder.emit ?_).setStrand _)
+      refine adds_none ((((h.setCounts _ _).inOrder.emit ?_).noteLaunch _ _ _).setStrand _)
       intro k hk
       obtain ⟨⟨frame, _, args⟩, _, hb⟩ := List.mem_flatMap.mp hk
       exact plainArgs frame.act args k hb
@@ -749,7 +753,7 @@ theorem controls {env : Env} {st : Strand P} {f : Frame P} {callers : List (Fram
       cases ok
       exact adds_none (((h.write hw).setCounts _ _).setStrand _)
     · cases ok
-  case endExecution fn args status =>
+  case endExecution fn args status dest =>
     split at ok
     · cases ok
     · cases ok

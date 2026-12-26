@@ -4,7 +4,7 @@ use crate::syntax::grammar::{
 };
 use crate::syntax::terminal::TerminalPredicate;
 
-use crate::ClassifiedToken;
+use crate::{ClassifiedToken, RuleSet};
 
 use super::outcome::{
     FinalizeCompilerFailure, FinalizeLimit, FinalizeLimits, FinalizeResourceFailure,
@@ -204,9 +204,18 @@ pub(crate) enum ShapeResult {
     Compiler(FinalizeCompilerFailure),
 }
 
+/// Which derivation a node's completed children are checked against.
+#[derive(Clone, Copy)]
+pub(crate) struct ExpectedShape {
+    pub(crate) rules: RuleSet,
+    pub(crate) production: Production,
+    /// A [PRE-1] declaration head, an internal `fn_sig` node with the
+    /// `fn_decl` header; see `grammar::prelude_signature_children`.
+    pub(crate) prelude_signature: bool,
+}
+
 fn verify(
-    production: Production,
-    prelude_signature: bool,
+    shape: ExpectedShape,
     children: &[Completed],
     source_tokens: &[ClassifiedToken],
     tasks: &mut Vec<ShapeTask>,
@@ -222,16 +231,18 @@ fn verify(
     .map_err(|_| FinalizeCompilerFailure::CounterOverflow)?;
     let mut child_cursor = 0_usize;
     tasks.clear();
-    // A [PRE-1] declaration head uses an internal `fn_sig` node with the
-    // `fn_decl` header; see `grammar::prelude_signature_children`.
-    if prelude_signature {
-        let spliced = crate::syntax::grammar::prelude_signature_children()
+    if shape.prelude_signature {
+        let spliced = crate::syntax::grammar::prelude_signature_children(shape.rules)
             .ok_or(FinalizeCompilerFailure::InvalidGrammarData)?;
         for child in spliced.iter().rev() {
             push_task(tasks, ShapeTask::Execute(*child), limits)?;
         }
     } else {
-        push_task(tasks, ShapeTask::Execute(production.root()), limits)?;
+        let root = shape
+            .production
+            .root(shape.rules)
+            .ok_or(FinalizeCompilerFailure::InvalidGrammarData)?;
+        push_task(tasks, ShapeTask::Execute(root), limits)?;
     }
     while let Some(task) = tasks.pop() {
         work.spend(1)?;
@@ -366,23 +377,14 @@ fn verify(
 }
 
 pub(crate) fn verify_production_shape(
-    production: Production,
-    prelude_signature: bool,
+    shape: ExpectedShape,
     children: &[Completed],
     source_tokens: &[ClassifiedToken],
     tasks: &mut Vec<ShapeTask>,
     limits: FinalizeLimits,
     work: &mut FinalizeWork,
 ) -> ShapeResult {
-    match verify(
-        production,
-        prelude_signature,
-        children,
-        source_tokens,
-        tasks,
-        limits,
-        work,
-    ) {
+    match verify(shape, children, source_tokens, tasks, limits, work) {
         Ok(()) => ShapeResult::Complete,
         Err(ShapeFailure::Resource(failure)) => ShapeResult::Resource(failure),
         Err(ShapeFailure::Compiler(failure)) => ShapeResult::Compiler(failure),

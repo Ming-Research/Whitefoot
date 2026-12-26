@@ -13,11 +13,13 @@ use super::super::state::StateFailure;
 use super::instances::{
     ATOMS, Ceiling, Clause, Conclusion, INSTANCES, Key, Reads, Template, TemplateLiteral,
 };
+use super::held::Held;
 use super::literal::{AtomId, Lin, Literal, Rel};
 use super::search::{Choice, Given, JoinChoice, Problem, Rule, Verdict};
 use super::theory::{AtomKind, Theory, TheoryWork, Unit};
 
 mod levels;
+mod near;
 mod properties;
 mod reference;
 
@@ -277,15 +279,87 @@ fn exclusions_refute_at_a_member_and_split_over_their_gaps() {
 #[test]
 fn a_domain_atom_contradicts_its_other_polarity() {
     let both = Problem {
-        given: given(vec![Literal::domain(4, true), Literal::domain(4, false)]),
+        given: given(vec![Literal::domain(4, Vec::<Lin>::new(), true), Literal::domain(4, Vec::<Lin>::new(), false)]),
         ..Problem::default()
     };
     assert!(contradictory(&both));
     let other_row = Problem {
-        given: given(vec![Literal::domain(4, true), Literal::domain(5, false)]),
+        given: given(vec![Literal::domain(4, Vec::<Lin>::new(), true), Literal::domain(5, Vec::<Lin>::new(), false)]),
         ..Problem::default()
     };
     assert!(!contradictory(&other_row));
+}
+
+/// [DER-1] step 3: an exclusion and the negation of an exclusion with the
+/// same set are contradictory together where their expressions agree at every
+/// solution, by an equality too, whichever comes first; for another set or
+/// another value they are not. The theory step finds it asked of the whole
+/// set and of literals added one by one, with no case tried.
+#[test]
+fn an_exclusion_contradicts_its_negation() {
+    let (v, w) = (0, 1);
+    let outside = Literal::excluded(x(v), [n(1), n(4)]);
+    let within = |value, set: [i128; 2]| Literal::included(value, set.map(n));
+    let one_more = Literal::equal(&x(w), &lin(&[(v, 1)], 0));
+    let cases = [
+        (vec![outside.clone(), within(x(v), [1, 4])], true),
+        (vec![outside.clone(), one_more.clone(), within(x(w), [1, 4])], true),
+        (vec![outside.clone(), within(x(w), [1, 4]), one_more], true),
+        (vec![outside.clone(), within(x(v), [1, 5])], false),
+        (vec![outside, within(x(w), [1, 4])], false),
+    ];
+    let atoms = plain(2);
+    let theory = Theory { atoms: &atoms };
+    for (literals, expected) in cases {
+        for literals in [literals.clone(), literals.into_iter().rev().collect()] {
+            let units = literals.iter().cloned().map(Unit::given).collect::<Vec<_>>();
+            let whole = theory.contradiction(&units, &mut TheoryWork::default()).is_some();
+            assert_eq!(whole, expected, "{literals:?}");
+            let bounded = theory.bounds(&units, &x(v), &mut TheoryWork::default());
+            assert_eq!(bounded.is_none(), expected, "{literals:?}");
+            let mut held = Held::new(&atoms);
+            let mut added = false;
+            for unit in &units {
+                added = added || held.add([(&unit.literal, &unit.tags)], false, None, &mut TheoryWork::default()).is_some();
+            }
+            assert_eq!(added, expected, "one by one: {literals:?}");
+        }
+    }
+}
+
+/// [DER-1] step 3: the components of two domain atoms are the same where they
+/// agree at every solution, whether an equality or two reads at one subscript
+/// makes them so, given or in the one case left of a choice; a trial's
+/// equality refutes with them too.
+#[test]
+fn a_domain_atom_s_operands_are_compared_over_the_solutions() {
+    // Atoms 0 to 2 are plain; 3 and 4 read one version at 0 + 1 and at 1.
+    let atoms = || {
+        let read = |subscript| AtomKind::Read { base: 0, subscripts: vec![subscript] };
+        vec![AtomKind::Plain, AtomKind::Plain, AtomKind::Plain, read(lin(&[(0, 1)], 1)), read(x(1))]
+    };
+    let opposed = |left: Lin, right: Lin| vec![Literal::domain(4, [left, x(2)], true), Literal::domain(4, [right, x(2)], false)];
+    let next = Literal::equal(&x(1), &lin(&[(0, 1)], 1));
+    let problem = |literals: Vec<Literal>, choices: Vec<Choice>| Problem { atoms: atoms(), given: given(literals), choices, ..Problem::default() };
+    for (left, right) in [(lin(&[(0, 1)], 1), x(1)), (x(3), x(4))] {
+        let pair = opposed(left, right);
+        let with = [pair.as_slice(), std::slice::from_ref(&next)].concat();
+        let mut last = with.clone();
+        last.rotate_right(1);
+        for literals in [with, last] {
+            assert!(contradictory(&problem(literals.clone(), Vec::new())), "{literals:?}");
+        }
+        assert!(!contradictory(&problem(pair.clone(), Vec::new())), "{pair:?}");
+        // The equality is the one case left of a choice, and not where two are.
+        let choice = |other: Literal| vec![Choice { alternatives: vec![vec![next.clone()], vec![other]], join: None }];
+        let far = Literal::equal(&x(2), &c(5));
+        let low = Literal::at_most(&x(2), &c(4));
+        let one_left = [pair.as_slice(), std::slice::from_ref(&low)].concat();
+        assert!(contradictory(&problem(one_left, choice(far.clone()))), "{pair:?}");
+        assert!(!contradictory(&problem(pair.clone(), choice(far))), "{pair:?}");
+    }
+    let apart = opposed(lin(&[(0, 1)], 2), x(1));
+    assert!(!contradictory(&problem([apart.as_slice(), &[next]].concat(), Vec::new())));
 }
 
 /// [DER-1] step 3: each inequality is tightened as it is written and

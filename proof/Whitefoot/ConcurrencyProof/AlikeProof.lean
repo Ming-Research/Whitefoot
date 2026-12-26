@@ -361,6 +361,7 @@ theorem likeCongr (w : Counting ok) (s : StrandId) : Congr (P := P) s (Like ok t
         by_cases e : y = x
         · rw [e, StepWalk.counts_setCounts, StepWalk.counts_setCounts]
         · rw [StepWalk.counts_setCounts_other _ _ e, StepWalk.counts_setCounts_other _ _ e, h.counts] }
+  note h _ _ _ := { h with }
   push {a b} h st :=
     { h with
       order := by

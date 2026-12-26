@@ -1304,11 +1304,16 @@ fn main() -> status: ExitStatus pure {
   let w = move v;
   let p = &w.values[1_u64];
   let seen = p^;
-  if seen == 6_u64 {
+  let seen_probe = opaque_u64(value: seen);
+  if seen_probe == 6_u64 {
   } else {
     return exit_status(code: 1_u8);
   }
   return exit_status(code: 0_u8);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }
 "##],
     },
@@ -1458,11 +1463,16 @@ fn main() -> status: ExitStatus pure {
   place_back(window: &r, value: move cell);
   let taken = take_back(window: &r);
   let seen = taken.inner;
-  if seen == 4_u64 {
+  let seen_probe = opaque_u64(value: seen);
+  if seen_probe == 4_u64 {
   } else {
     return exit_status(code: 1_u8);
   }
   return exit_status(code: 0_u8);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }
 "##],
     },

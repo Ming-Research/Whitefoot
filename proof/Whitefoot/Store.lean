@@ -74,6 +74,28 @@ def redirectBy (redirect : List (Place × Place)) (p : Place) : Place :=
 
 end Place
 
+/-- Whether no place of a list is another's or lies within another. -/
+def placesApart : List Place → Bool
+  | [] => true
+  | p :: ps => ps.all (fun q => !p.overlaps q) && placesApart ps
+
+-- spec REF-4 24d878c64e78a798
+/-- The base of selected elements, the place the selecting step applies to, and
+whether that step selected entries of a map by their keys. Such entries lie in
+no run of storage: a range step selects none of them, and the map keeps their
+number (`Layout.lengths`). -/
+structure RunBase extends Place where
+  keyed : Bool
+  deriving DecidableEq, Repr
+
+instance : Coe RunBase Place := ⟨RunBase.toPlace⟩
+
+/-- The base of a run of consecutive elements. -/
+def Place.run (p : Place) : RunBase := ⟨p, false⟩
+
+/-- The base of entries selected by their keys. -/
+def Place.keyedBase (p : Place) : RunBase := ⟨p, true⟩
+
 -- spec EXEC-2 5c21334b05565431
 /-- What a root or an argument holds: an owned value, or, for a reference
 variable, the place of its one target, a path [REF-1]; or, for a reference
@@ -86,7 +108,7 @@ are dependencies of validity, never additional targets. -/
 inductive Held where
   | owned (v : Owned)
   | ref (p : Place) (selectors : optParam (List Place) [])
-  | range (base : Place) (elems : List Place) (selectors : optParam (List Place) [])
+  | range (base : RunBase) (elems : List Place) (selectors : optParam (List Place) [])
   deriving DecidableEq
 
 /-- The places a reference selects: its one target, or its elements; `none`
@@ -98,9 +120,12 @@ def Held.targets : Held → Option (List Place)
 
 /-- The base of a range reference, the place its range step applies to;
 `none` for a plain reference or an owned value. -/
-def Held.base : Held → Option Place
+def Held.base : Held → Option RunBase
   | .range b _ _ => some b
   | _ => none
+
+/-- The place of the base of a range reference. -/
+abbrev Held.basePlace (h : Held) : Option Place := h.base.map RunBase.toPlace
 
 def Held.selectors : Held → List Place
   | .owned _ => []
@@ -109,13 +134,13 @@ def Held.selectors : Held → List Place
 /-- The paths that support a reference independently of its targets.
 An empty selection retains both the map and the selecting set. -/
 structure RefSupport where
-  base : Option Place
+  base : Option RunBase
   selectors : List Place
   deriving DecidableEq, Repr
 
 def Held.support (h : Held) : RefSupport := ⟨h.base, h.selectors⟩
 
-def RefSupport.places (b : RefSupport) : List Place := b.base.toList ++ b.selectors
+def RefSupport.places (b : RefSupport) : List Place := b.base.toList.map (·.toPlace) ++ b.selectors
 
 -- spec EXEC-3 1799a0a2f8272729
 /-- The three kinds of access: a read gives the value a place holds, a write

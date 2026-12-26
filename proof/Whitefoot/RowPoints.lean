@@ -294,10 +294,8 @@ theorem controlOn {f : Frame P} {fs : List (Frame P)} {ctl : Control P} {accs : 
       · cases h
         refine On.set ?_ ?_
         · exact On.keep on ((Machine.emit_strands (m.setCounts _ _) _ _).trans rfl)
-        refine ⟨?_, goes next (mem_next List.mem_cons_self)⟩
-        show ∀ g ∈ st.frames, Arrives c g.point
-        rw [frames]
-        exact above here
+        have at_ := goes next (mem_next List.mem_cons_self)
+        exact ⟨above at_, at_⟩
     · split at h
       · cases h
       · rename_i hp

@@ -105,7 +105,7 @@ end Start
 /-! ## Events that read nothing past their accesses -/
 
 section Static
-variable {Ty : Type} [DecidableEq Ty] {kw : KeyWidths} {c : Ctx Ty}
+variable {Ty : Type} [DecidableEq Ty] {kw : ReadWidths} {c : Ctx Ty}
 
 /-- Events none of which ends its step or is a self-tail call make their
 accesses before any index past them. -/
@@ -140,7 +140,7 @@ section Run
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The data of a running frame's row that `EventReadsTyped` reads. -/
-def site (d : RowPart C P Ty) (runs : String → Bool) : RowSite P Ty where
+def site (d : RowPart C P Ty) (runs : String → Option Bool) : RowSite P Ty where
   tc := d.R.tc
   pr := d.R.pr
   prog := d.R.prog
@@ -164,8 +164,8 @@ theorem judged {R : Realized C P Ty} {m : Machine P} (reached : R.Reached m)
   obtain ⟨accepted, formed, apart, calls, tails, rows, writes, refs, names, _, _, _, _, _, law⟩ := reached.1
   exact ⟨accepted, formed, apart, calls, tails, rows, writes, refs, names, transfers, named, law⟩
 
-theorem entered (d : RowPart C P Ty) (runs : String → Bool) (transfers : transfersFollowTailCalls d.R.prog = true)
-    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) : (site d runs).Entered where
+theorem entered (d : RowPart C P Ty) (runs : String → Option Bool)
+    (transfers : transfersFollowTailCalls d.R.prog = true) (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) : (site d runs).Entered where
   bodies := judged d.reached transfers named
   top := d.running.2.2.2.2.2
   point := d.point
@@ -175,7 +175,7 @@ theorem entered (d : RowPart C P Ty) (runs : String → Bool) (transfers : trans
   agrees := d.agrees
   shared := d.shared
 
-theorem answered (d : RowPart C P Ty) (runs : String → Bool) : (site d runs).Judged where
+theorem answered (d : RowPart C P Ty) (runs : String → Option Bool) : (site d runs).Judged where
   answers := d.reached.2.1 _ _ _ _ _ _ d.running d.point
   grounds := by
     intro p q yes
@@ -217,7 +217,7 @@ theorem standing_exact {d : RowPart C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty
 
 /-- What the store of a run holds before an event that makes an access is what
 `EventReadsTyped` asks of it. -/
-theorem facts_at {d : RowPart C P Ty} {runs : String → Bool} {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem facts_at {d : RowPart C P Ty} {runs : String → Option Bool} {pre post : List (Ev Ty)} {e : Ev Ty}
     (split : d.node.evs = pre ++ e :: post) (at_ : d.At pre)
     (some_ : evAccesses d.widths d.context (d.after pre) pre.length e ≠ []) (boundary : d.Boundary pre)
     (refs : RefsKinded d.R.tc d.b runs d.store d.f.act) :
@@ -268,7 +268,7 @@ theorem event_index {d : RowPart C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty} {
 
 /-- A cut inside an event lies after a boundary, and between the two the row
 has made the first of the event's accesses. -/
-theorem moves_from (d : RowPart C P Ty) (runs : String → Bool) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem moves_from (d : RowPart C P Ty) (runs : String → Option Bool) {pre post : List (Ev Ty)} {e : Ev Ty}
     (split : d.node.evs = pre ++ e :: post) {row : Row P} {u : Store} {acc : List RowEvent}
     (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u acc) :
     ∀ (left right : List (SAccess Ty)),
@@ -371,7 +371,7 @@ theorem argument_kept (d : RowPart C P Ty) (moves : d.node.transfers = true) {ro
       · exact entry_ne_argument _ _ (name locs)
 
 /-- What a transfer's row takes is of the kind its parameter is passed. -/
-theorem transfer_typed (d : RowPart C P Ty) {runs : String → Bool} (moves : d.node.transfers = true)
+theorem transfer_typed (d : RowPart C P Ty) {runs : String → Option Bool} (moves : d.node.transfers = true)
     (refs : RefsKinded d.R.tc d.b runs d.store d.f.act) {a : Access} {sa : SAccess Ty} {h : Held}
     (index : (nodeAccesses d.widths d.context d.input d.node.evs)[d.made]? = some sa)
     (matched : accessMatches d.R.tc (d.R.val d.m d.f) d.m.store d.store d.f.act [a.place] a sa = true)
@@ -392,7 +392,7 @@ theorem transfer_typed (d : RowPart C P Ty) {runs : String → Bool} (moves : d.
   | some κ =>
     cases κ with
     | ref => exact refs _ _ _ is (.inl rfl) stored
-    | run => exact refs _ _ _ is (.inr rfl) stored
+    | run _ => exact refs _ _ _ is (.inr ⟨_, rfl⟩) stored
     | value t =>
       have param : d.b.params[i]? = some d.b.params[i] := List.getElem?_eq_getElem lt
       unfold bindingKind at is
@@ -443,7 +443,7 @@ and what `EventReadsTyped` asks before that event holds of the run: what the
 store held there, and that the row has made the event's earlier accesses since. -/
 theorem event_stands (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     (transfers : transfersFollowTailCalls d.R.prog = true)
-    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : String → Bool}
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : String → Option Bool}
     (refs : ∀ (row : Row P) (u : Store) (acc : List RowEvent),
       RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u acc →
         RefsKinded d.R.tc d.b runs u d.f.act)
@@ -473,7 +473,7 @@ theorem event_stands (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
 is of that access's kind. -/
 theorem read_typed (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     (transfers : transfersFollowTailCalls d.R.prog = true)
-    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : String → Bool}
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : String → Option Bool}
     (refs : ∀ (row : Row P) (u : Store) (acc : List RowEvent),
       RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u acc →
         RefsKinded d.R.tc d.b runs u d.f.act)
@@ -498,7 +498,7 @@ theorem read_typed (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : P
 
 omit [DecidableEq Ty] in
 /-- The kinds of the accesses from one on. -/
-theorem tape_step [DecidableEq Ty] {c : Ctx Ty} {runs : String → Bool} {accs : List (SAccess Ty)} {n : Nat}
+theorem tape_step [DecidableEq Ty] {c : Ctx Ty} {runs : String → Option Bool} {accs : List (SAccess Ty)} {n : Nat}
     {sa : SAccess Ty} (at_ : accs[n]? = some sa) :
     tapeOf c runs (accs.drop n) = (if sa.kind = .write then [] else [accessKind c runs sa]) ++
       tapeOf c runs (accs.drop (n + 1)) := by
@@ -511,7 +511,7 @@ theorem tape_step [DecidableEq Ty] {c : Ctx Ty} {runs : String → Bool} {accs :
 accesses from there on. -/
 theorem row_answers (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     (transfers : transfersFollowTailCalls d.R.prog = true)
-    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : String → Bool}
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : String → Option Bool}
     (refs : ∀ (row : Row P) (u : Store) (acc : List RowEvent),
       RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u acc →
         RefsKinded d.R.tc d.b runs u d.f.act) :
@@ -579,7 +579,7 @@ theorem row_answers (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : 
 /-- What an evaluation of a guard's test reads is of the kinds of its node's
 guard reads, where each of those is. -/
 theorem test_answers {tc : TypeCells Ty} {o : ObjId} {s : Store} {check : Test → List Access → Bool} {c : Ctx Ty}
-    {runs : String → Bool} {accs : List (SAccess Ty)}
+    {runs : String → Option Bool} {accs : List (SAccess Ty)}
     (each : ∀ (p : Place) (k : Held → Test) (acc : List Access), check (.read p k) acc = true →
       ∃ sa, accs[acc.length]? = some sa ∧ sa.kind ≠ .write ∧ ∀ h,
         ({ kind := .read, place := p } : Access).defined s [o] = true → s.get? p = some h →
@@ -625,7 +625,7 @@ their nodes do, each read of a row and of a guard gives a value of the kind
 chapter 7's view gives its place, once each event's reads do from the facts
 before it. -/
 theorem readsTyped_of (core : EventReadsTyped) (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C P]
-    [DecidableEq Ty] {R : Realized C P Ty} {runs : Nat → String → Bool}
+    [DecidableEq Ty] {R : Realized C P Ty} {runs : Nat → String → Option Bool}
     (reached : ∀ m, Reaches R.code R.env (Machine.start R.code) m → R.Reached m) (attempts : RowsAttemptTheirNode R)
     (headers : HeadersMatchTheirStatements R) (transfers : transfersFollowTailCalls R.prog = true)
     (named : programPlacesNamed R.tc R.pr R.prog = true) (refs : ReferencesKinded R runs) :
@@ -635,7 +635,7 @@ theorem readsTyped_of (core : EventReadsTyped) (boundaries : PartBoundariesHold)
   · have running : RunningFrame R.code R.env m s x f := ⟨reach, live, look, none_, run, fs, frames⟩
     obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of (reached m reach) running
     let d := RowPart.ofPrefix (reached m reach) attempts running point body atNode state .entry
-    exact ⟨fn, j, d.context, input, node, d.widths, point, d.nodeAtRow, row_answers core d boundaries transfers named
+    exact ⟨fn, j, d.context, input, node, d.widths.key, point, d.nodeAtRow, row_answers core d boundaries transfers named
       ((refs m s x f fs fn j b reach live look none_ frames point body).2 run) _ _ _ .entry⟩
   · have here := reached m reach
     have words : h.words[seen.length]? = none := List.getElem?_eq_none_iff.mpr all
@@ -657,7 +657,7 @@ theorem readsTyped_of (core : EventReadsTyped) (boundaries : PartBoundariesHold)
       shared := ⟨G, shared⟩ }
     have header := headers m s x f fs o h seen next fn j _ a node reach live look none_ waits words others frames point
       found
-    refine ⟨fn, j, ctxAt R.tc (R.pr fn) b j, a, node, keyWidths (R.val m f), point, found,
+    refine ⟨fn, j, ctxAt R.tc (R.pr fn) b j, a, node, (keyWidths (R.val m f)).key, point, found,
       by simp [Node.beginsAtomic, only], ?_⟩
     refine test_answers (accs := guardReads (keyWidths (R.val m f)) (ctxAt R.tc (R.pr fn) b j) a node)
       (fun q k acc ok => ?_) _ [] header.2

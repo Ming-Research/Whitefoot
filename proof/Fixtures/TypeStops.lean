@@ -65,7 +65,7 @@ def types : SourceTypes Ty where
   truth := Ty.bool
   row row targs ts := (targs.mapM numTyNamed?).bind fun tys => opRowType inventory [] row tys ts
   construction _ := none
-  runs _ _ := false
+  runs _ _ := none
 
 /-- What the reads before the stop give, and which condition refuses the
 program. -/

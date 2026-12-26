@@ -186,6 +186,11 @@ private theorem storeChange (m : Machine P) (store : Store) (ended : List Root) 
   ⟨fun h _ _ => ⟨h.record, h.bounds, h.seen, h.fresh, h.members, h.keyed, h.flags, h.frames,
       h.pending, h.idle⟩, fun h => h, fun _ _ h => h, .refl m⟩
 
+private theorem noteAdvance (m : Machine P) (o : StrandId) (site : Nat) (pt : P) :
+    Advances s m (m.noteLaunch o site pt) :=
+  ⟨fun h _ _ => ⟨h.record, h.bounds, h.seen, h.fresh, h.members, h.keyed, h.flags, h.frames,
+      h.pending, h.idle⟩, fun h => h, fun _ _ h => h, .refl m⟩
+
 private theorem dropAdvance (x : Machine P) (acts : List ActId) :
     Advances s x (x.dropActivations acts) :=
   storeChange x _ _
@@ -986,10 +991,10 @@ private theorem controlInv {env : Env} {st : Strand P} {f : Frame P} {fs : List 
     have a : Advances st.id m m' := grow _ _ _ (Nat.le_refl _) (Nat.le_refl _)
     split at step
     · cases step
-      exact h.finish b l (a.trans (forkAdvance _ _ _ _ _ _ _ _)) _ rfl fl kept (by simp [empty])
+      exact h.finish b l ((a.trans (forkAdvance _ _ _ _ _ _ _ _)).trans (noteAdvance _ _ _ _)) _ rfl fl kept (by simp [empty])
     · cases step
       obtain ⟨g, j⟩ := inOrderAdvance (s := st.id) m' o c.sites 0 ms
-      exact h.finish b l ((a.trans g).trans (emit _ _)) _ rfl fl (StackOK.prepend (here next) j)
+      exact h.finish b l (((a.trans g).trans (emit _ _)).trans (noteAdvance _ _ _ _)) _ rfl fl (StackOK.prepend (here next) j)
         (by simp [empty])
   case create =>
     split at step <;> try contradiction
@@ -1039,7 +1044,7 @@ private theorem controlInv {env : Env} {st : Strand P} {f : Frame P} {fs : List 
     · split at step
       · contradiction
       cases step
-      refine h.finish b l ((grow _ _ _ ?_ ?_).trans (emit _ _)) _ rfl fl kept (by simp [empty]) <;>
+      refine h.finish b l ((grow _ _ _ ?_ ?_).trans (emit _ _)) _ rfl fl (here _) (by simp [empty]) <;>
         exact Nat.le_refl _
     · split at step <;> try contradiction
       next u e =>
