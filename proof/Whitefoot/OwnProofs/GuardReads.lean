@@ -171,11 +171,12 @@ theorem guardReadsDefined : GuardReadsDefined := by
     rcases List.mem_append.mp (List.mem_of_find?_eq_some found) with old | new
     · have old : z ∈ a.holders := (List.mem_filter.mp old).1
       obtain ⟨v, sel, root, selects, places, good⟩ := holder_good agree shared old valid
-      refine ⟨v, sel, name ▸ root, selects, fun d hd => ⟨(good d hd).1, (good d hd).2.1, ?_, fun w word => ?_⟩⟩
-      swap
-      · obtain ⟨T, typed⟩ := (good d hd).2.2
+      have cell : ∀ d ∈ sel.places, ∀ w, d.root ≠ .word w := by
+        intro d hd w word
+        obtain ⟨T, typed⟩ := (good d hd).2.2
         rw [word] at typed
         cases show (none : Option Ty) = some T from typed
+      refine ⟨v, sel, name ▸ root, selects, fun d hd => ⟨(good d hd).1, (good d hd).2.1, ?_, cell d hd⟩⟩
       have away := (((stateRootsHeld C P Ty R m s st reach live hs f top).2 fn j b a point body state).1 z old valid
         v sel.places root places).1 d hd
       rw [free] at away

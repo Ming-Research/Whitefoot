@@ -420,7 +420,6 @@ theorem guardWritesOf_nil {prm : RowParams} {src : Source} {s g : Tree} (h : gua
         rw [found]
         exact exchange
       · cases exchange
-    dsimp only at silent
     rw [callee] at silent
     cases silent
 
