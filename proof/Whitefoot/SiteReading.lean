@@ -77,7 +77,8 @@ def SiteOffset.isRead : SiteOffset → Bool
 its binder has on the machine (`binderName`). The symbol `Sym.at i` in its
 steps is its offset number `i`. A place below a reference parameter says its
 function, and one with offsets says too whose they are: the function, and the
-member that makes the access, after the members it lies in. `mayHold` says that a value of the place may hold a shared handle. -/
+member that makes the access, after the members it lies in. `mayHold` says that
+a value of the place may hold a shared handle. -/
 structure SitePlace where
   place : RPlace String
   offsets : List SiteOffset := []

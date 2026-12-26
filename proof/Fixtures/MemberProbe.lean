@@ -196,10 +196,10 @@ def programs : List Program := [
     watch := [("a", [0], cells [0, 1, 2])] },
   { name := "a loop that copies from one parameter to another",
     source := programOf (["alias exit_status = std::process::exit_status;",
-      "fn copy(a: &Array<u64, 3>, b: &Array<u64, 3>) -> result: unit reads(b), writes(a) {"] ++
+      "fn pour(a: &Array<u64, 3>, b: &Array<u64, 3>) -> result: unit reads(b), writes(a) {"] ++
       times 3 ["    let x = b^[i];", "    set a^[i] = x;"] ++
       ["  return unit;", "}", "fn main() -> status: std::process::ExitStatus pure {", array "a" 3,
-        "  let b = array_filled::<u64, 3>(value: 5_u64);", "  copy(a: &a, b: &b);",
+        "  let b = array_filled::<u64, 3>(value: 5_u64);", "  pour(a: &a, b: &b);",
         "  return exit_status(code: 0_u8);", "}"]),
     watch := [("a", [0], cells [5, 5, 5])] },
   { name := "two calls that read through a reference",
