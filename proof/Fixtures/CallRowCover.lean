@@ -2,7 +2,7 @@ import Fixtures.ReadCover
 import Whitefoot.Realize
 
 /-!
-# What a row entry reaches (#508)
+# What a row entry reaches [EFF-2]
 
 `CallRowComposes` puts each access of a step under a place an entry of the
 function's row reaches in the store the access is made in

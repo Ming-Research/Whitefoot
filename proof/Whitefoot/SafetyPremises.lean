@@ -298,7 +298,7 @@ structure StatePremises : Prop where
 /-- What `ChapterTwelveRaceFree` takes beside the trusted base (part L12).
 
 - `separation`: what the judges separate is apart (part L9 for the
-  derivation, part L10 for a certificate's steps, #508).
+  derivation, part L10 for a certificate's steps, #2067).
 - `faithful`: a step from a machine whose trace has no race reaches one
   whose execution is faithful to the sites and views: the effect cover of
   its trace (parts L4 and L6), the sites and the places its frames name,

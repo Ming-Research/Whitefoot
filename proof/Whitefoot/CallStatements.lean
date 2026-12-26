@@ -70,14 +70,20 @@ entry of the caller's row where the call names it, since the caller's node
 contributes the target's path, which its body exhibits, and the destination
 is a place of that path (`DestinationsRealized`). The frame a call begins
 keeps the places the call named, whatever a position of the path holds when
-it returns. A host's writes are `HostCallWithinRow`'s. -/
+it returns. A host's writes are `HostCallWithinRow`'s.
+
+An entry states a path its body exhibits below it by their written steps, so
+the place it reaches is above the exhibited one only where paths resolve step
+by step (`PathsResolveByStep`), which speaks of the nodes a body's entry
+reaches: hence the premises on where control goes. -/
 def CallRowComposes : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
     (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat)
     (f : Fn T K) (b : BodyView T) (store : Store) (evs : List RowEvent) (ctl : Control P),
-    Accepted prog r.states → RealizesCalls c env prog r → RowCoverHyp c env prog r →
-    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) →
+    Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
+    MembersRealized c prog r → SuppliedCodeConfined c prog r → PathsResolveByStep prog r →
+    RowCoverHyp c env prog r → RunningFrame c env m s st fr → r.site fr.point = some (fn, i) →
     prog.fn? fn = some f → f.body = some b →
     execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
     (∀ (n : Nat) (a : Access) (now : Store), (RowEvent.accesses evs)[n]? = some a →
