@@ -42,7 +42,7 @@ def Acts {P : Type} (m : Machine P) (s : StrandId) (act : ActId) : Prop :=
 end DescribeProof.RootsLive
 
 open DescribeProof.RootsLive in
-/-- A call leaves what a relation after it may read (#2030). The row at the
+/-- A call leaves what a relation after it may read (#2135). The row at the
 machine `x` makes a call in the activation `f.act`, and `y` is the first machine
 at which the strand runs in that activation again. Each binding `z` usable in
 the state the call's node leaves stands at `y`: the callee ends none of its
