@@ -243,7 +243,7 @@ end Decided
 /-! ### The two views of the callee
 
 Chapter 9's boundary of each callee below and the signature the states compare
-by name the same parameters, entries and contract reads. A program's have it
+by name the same parameters, entries, regions and contract reads. A program's have it
 from `CallReading`, by `stateCallsAgree`. -/
 
 /-- The setting's type of each of the boundary's. -/
@@ -299,6 +299,7 @@ theorem views : CallViewsAgree "grow" (sig reads writes) typeOf (callee row) whe
   types := by decide +kernel
   reads := reads_agree (by decide +kernel) (by decide +kernel)
   writes := by decide +kernel
+  regions := by decide +kernel
   contract := by decide +kernel
 
 /-- Chapter 9's judgment of the call holds in the store. -/
@@ -346,6 +347,7 @@ theorem views : CallViewsAgree "grow" (sig reads writes) typeOf (callee row) whe
   types := by decide +kernel
   reads := reads_agree (by decide +kernel) (by decide +kernel)
   writes := by decide +kernel
+  regions := by decide +kernel
   contract := by decide +kernel
 
 theorem judged : ArgumentsApart (realization true 0 2) (machine filled) frame "main" 0 (site "w" "w") (callee row)

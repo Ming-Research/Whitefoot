@@ -775,9 +775,16 @@ substitution. In particular the spellings i and j are distinct
 even when their arguments happen to hold the same integer. -/
 abbrev DeclaredStep := Sum SStep SRowSelection
 
+/-- The step a selection is in a declared path. A segment is written as an
+element is, and two of them are compared by their positions as two elements
+are. -/
+def SRowSelection.declared : SRowSelection → List DeclaredStep
+  | .whole => []
+  | .segment i => [.inl (.index i)]
+  | sel => [.inr sel]
+
 def RowRegion.declared (r : RowRegion) : List DeclaredStep :=
-  r.path.map Sum.inl ++ (if r.selection == .whole then [] else [Sum.inr r.selection]) ++
-    r.suffix.map Sum.inl
+  r.path.map Sum.inl ++ r.selection.declared ++ r.suffix.map Sum.inl
 
 def DeclaredStep.fixedOverlap : DeclaredStep → DeclaredStep → Bool
   | .inl (.payload x _), .inl (.payload y _) => x != y

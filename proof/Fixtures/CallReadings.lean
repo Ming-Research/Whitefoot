@@ -8,7 +8,8 @@ import Fixtures.CallViews
 `CallReading` holds of the second whole program, whose `main` calls `fill` and
 `total`, with chapter 9's view of its functions written here by hand. The other
 boundaries are of small programs and each has one thing altered: the clause of
-`BoundaryRead` meant for it refuses it, and no other does.
+`BoundaryRead` meant for it refuses it, and no other does. An entry left out
+is left out of the regions too, so two clauses refuse that boundary.
 -/
 
 namespace CallReadings
@@ -78,6 +79,7 @@ def unmet {σ : StateSetting} {T K : Type} [ContractReads K] [DecidableEq σ.Ty]
       (if q.2.2 then σ.referent q.2.1 else some q.2.1) = some (tyOf p.type) then [] else ["types"]) ++
   (if b.rowEntries .reads = writtenEffects d "reads" then [] else ["reads"]) ++
   (if b.rowEntries .writes = writtenEffects d "writes" then [] else ["writes"]) ++
+  (if b.regionsRead σ (readFn d).name then [] else ["regions"]) ++
   (if ((readFn d).refParams.all fun x =>
       samePaths ((writtenSig d sig).contractPaths x) (b.contractPaths x)) = true then [] else ["contract"])
 
@@ -147,7 +149,7 @@ open CallViews.DroppedWrite in
 #guard judged text "shift" fixtureTy (shift written) == some ([], true)
 
 open CallViews.DroppedWrite in
-#guard judged text "shift" fixtureTy (shift [Probe.Calls.ent .reads "a" []]) == some (["writes"], false)
+#guard judged text "shift" fixtureTy (shift [Probe.Calls.ent .reads "a" []]) == some (["writes", "regions"], false)
 
 /-! ### A mode, a clause's read and an invariant's read
 
@@ -220,7 +222,37 @@ def lastRows : Rows := { reads := [("a", region (.window "last")), ("a", region 
 #guard judged (rowText "reads(a.last), reads(a.len)") "part" id
   (parted [("a", [.part .last]), ("a", [.measure "len"])]) [] lastRows == some ([], true)
 #guard judged (rowText "reads(a.last), reads(a.len)") "part" id
-  (parted [("a", [.field "last"]), ("a", [.measure "len"])]) [] lastRows == some ([], true)
+  (parted [("a", [.field "last"]), ("a", [.measure "len"])]) [] lastRows == some (["regions"], false)
+
+/-! Each kind of entry that names slots by the length stands beside that length,
+as EFF-1 asks, and a boundary with the same selections is the source's. A
+segment is written as an element is, and its boundary says no more. -/
+
+/-- The boundary with these entries through `a` is read from the declaration
+with the row `row`, over the setting's regions `regions`. -/
+def reads (row : String) (regions : List RowRegion) (steps : List (List RStep)) : Bool :=
+  judged (rowText row) "part" id (parted (steps.map ("a", ·))) [] (some { reads := regions.map ("a", ·) }) ==
+    some ([], true)
+
+/-- The length beside another region. -/
+def withLen (r : RowRegion) : List RowRegion := [r, region (.measure "len")]
+
+#guard [WinPart.next, .last, .filled, .free].all fun w =>
+  reads s!"reads(a.{partWord w}), reads(a.len)" (withLen (region (.window (partWord w)))) [[.part w], [.measure "len"]]
+#guard reads "reads(a.pages[i]), reads(a.len)" (withLen (region (.page "i"))) [[.page "i"], [.measure "len"]]
+#guard reads "reads(a[i]), reads(a.len)" (withLen (region (.segment "i"))) [[.index "i"], [.measure "len"]]
+#guard reads "reads(a[i]), reads(a.len)" (withLen { path := [.index "i"] }) [[.index "i"], [.measure "len"]]
+#guard reads "reads(a[i..j]), reads(a.len)" (withLen (region (.interval "i" "j"))) [[.range "i" "j"], [.measure "len"]]
+-- Written entries carry their parameters, and a region of one is not one of the other.
+#guard judged (rowText "writes(a.next), writes(b.len)") "part" id
+  (parted [] [("a", [.part .next]), ("b", [.measure "len"])]) []
+  (some { writes := [("a", region (.window "next")), ("b", region (.measure "len"))] }) == some ([], true)
+#guard judged (rowText "writes(a.next), writes(b.len)") "part" id
+  (parted [] [("a", [.part .next]), ("b", [.measure "len"])]) []
+  (some { writes := [("b", region (.window "next")), ("b", region (.measure "len"))] }) == some (["regions"], false)
+-- A length taken for a field, and an element of a run taken for the run.
+#guard !reads "reads(a.len)" [region (.measure "len")] [[.field "len"]]
+#guard !reads "reads(a[i..j])" [region (.interval "i" "j")] [[.index "i"]]
 
 end Altered
 
