@@ -92,13 +92,15 @@ def scripts : List (String × StopSite × Script) :=
    (whyResultReleaseWork, .ret, ⟨[does (.call 1 [] [] 2), does (.ret [boxed (u 1)])]⟩),
    ("a release of a place whose root does not admit its consumption", .scopeExit,
       ⟨[does (.scopeExit [] [(⟨.constant "k", []⟩, Owned.handles)] 1)]⟩),
+   ("a release of a place whose root does not admit its consumption", .tail,
+      ⟨[does (.tail 1 [] [(⟨.constant "k", []⟩, Owned.handles)])]⟩),
    ("a release of a place that holds no value", .release, ⟨[releases ["x"] 1, releases [] 1]⟩),
    (whyTailRelease, .tailDrop, ⟨[writes "x" (boxed (u 1)) (.tail 1 [] []), releases [] 1]⟩)]
 
 /-- The reasons of rows and guards, each with the lowered program that gives
 it (`OwnershipStuckRows.lean`). -/
 def lowerings : List (String × StopSite × Lowered) :=
-  [(noRead, .row, readsMissing), (noConsumption, .row, jumpsToTransfer),
+  [(noRead, .row, readsMissing), (noConsumption, .row, consumesMissing),
    (whyReturnRef, .row, returnsReference), (whyWriteUndefined, .row, storesReference),
    ("a claim of a place that names no part", .row, claimsField),
    ("a claim of a place that does not exist, holds no value or does not admit it", .row, claimsFresh),

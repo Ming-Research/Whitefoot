@@ -110,15 +110,14 @@ def throughTransfer (bad : Bool) : Lowered :=
       { params := [("more", "bool", .own), ("h", "Shared", .own), ("g", "Shared<u8>", .own)]
         locals := [("w", "u64", .ref)]
         nodes := [
-          nd [.branch (B "more")] [1, 3],
+          nd [.branch (B "more")] [1, 2],
           nd [.call 1 (.own (lit (bool false)) ::
               if bad then [.own (mv (B "g")), .own (mv (B "h"))] else [.own (mv (B "h")), .own (mv (B "g"))])
-            [] [] true, .scopeExit [["more", "h", "g"]]] [2],
-          nd [.transfer 1 3] [],
-          nd [.atomicBegin "w" (B "h") []] [4],
-          nd [.atomicEnd "w"] [5],
-          nd [.scopeExit [["w"]]] [6],
-          nd [.scopeExit [["more", "h", "g"]]] [7],
+            [] [] true, .scopeExit [["more", "h", "g"]]] [],
+          nd [.atomicBegin "w" (B "h") []] [3],
+          nd [.atomicEnd "w"] [4],
+          nd [.scopeExit [["w"]]] [5],
+          nd [.scopeExit [["more", "h", "g"]]] [6],
           nd [retUnit] []] }] }
 
 /-- The nodes that take the pair `p` apart and begin a statement on its first

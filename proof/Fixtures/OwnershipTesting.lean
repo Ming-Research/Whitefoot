@@ -417,15 +417,14 @@ def exactArgument (L : Lowered) (pt : Pt) (i : Nat) : Option (Bool × Bool) := d
   let .ok store _ ctl := res | none
   let b ← L.prog[pt.1]?
   let node ← b.nodes[pt.2]?
-  let (args, tail, off) ← node.evs.findSome? fun e =>
+  let (args, off) ← node.evs.findSome? fun e =>
     match e with
-    | .call _ args _ _ tail => some (args, tail, 0)
-    | .update _ _ args _ => some (args, false, 1)
+    | .call _ args _ _ _ => some (args, 0)
+    | .update _ _ args _ => some (args, 1)
     | _ => none
   let .ref p ← args[i]? | none
-  let h ← if tail then store.root? (.binding f.act (tempName "arg" i)) else
-    match ctl with
-    | .call _ actual _ _ => actual[i + off]?.map Prod.snd
+  let h ← match ctl with
+    | .call _ actual _ _ | .tail _ actual _ => actual[i + off]?.map Prod.snd
     | _ => none
   let matchesAt := fun s => (resolvePlace cells b Sym.own s f.act p).any h.selects
   return (matchesAt m.store, matchesAt store)
@@ -616,11 +615,10 @@ def passBoth : Lowered :=
     { params := [("more", "bool", .own), ("other", "Pair", .ref), ("p", "Pair", .ref)],
       row := [rowWrites "p"],
       nodes := [
-        nd [.branch (B "more")] [1, 3],
+        nd [.branch (B "more")] [1, 2],
         nd [.call 1 [.own (lit (bool false)), .ref (via "other"), .ref (via "p")] [via "p"] [] true,
-          .scopeExit [["more", "other", "p"]]] [2],
-        nd [.transfer 1 3] [],
-        nd [.assign (via "p" [.field 0]) (.leaf (lit (u 5))), .scopeExit []] [4],
+          .scopeExit [["more", "other", "p"]]] [],
+        nd [.assign (via "p" [.field 0]) (.leaf (lit (u 5))), .scopeExit []] [3],
         nd [retUnit] []] }] }
 
 /-- Put the reference read from other into p's argument temporary.
@@ -2383,13 +2381,12 @@ def tailPageWith (part : RPlace T) : Lowered :=
         ("q", "Paged<u64>", .ref), ("s", "Range<u64>", .ref)],
       locals := [("r", "Paged<u64>", .ref)], row := [rowReads "p", rowReads "q"],
       nodes := [
-        nd [.branch (B "more")] [1, 6],
+        nd [.branch (B "more")] [1, 5],
         nd [.branch (B "more")] [2, 3],
         nd [.formRef "r" (via "p")] [4],
         nd [.formRef "r" (via "q")] [4],
         nd [.call 1 [.own (lit (bool false)), .ref (via "p"), .ref (via "q"), .ref part] [] [] true,
-          .scopeExit [["more", "p", "q", "s", "r"]]] [5],
-        nd [.transfer 1 4] [], nd [retUnit] []] }] }
+          .scopeExit [["more", "p", "q", "s", "r"]]] [], nd [retUnit] []] }] }
 
 def tailPageArg := tailPageWith (via "r" [.page "Paged<u64>" 0])
 

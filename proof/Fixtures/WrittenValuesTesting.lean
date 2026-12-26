@@ -291,11 +291,10 @@ def boxesChangedOver (transfer : Bool) : Probe where
     { params := [("more", "bool", .own), ("a", "Box<u64>", .own), ("p", "u64", .ref), ("b", "Box<u64>", .own)],
       row := [rowReads "p"],
       nodes := [
-        nd [.branch (B "more")] [1, 3],
+        nd [.branch (B "more")] [1, 2],
         nd [.call 1 [.own (lit (bool false)), .own (mv (B "b")), .ref (via "p"), .own (mv (B "a"))] [] [] true,
-          .scopeExit [["more", "a", "p", "b"]]] [2],
-        nd [.transfer 1 4] [],
-        nd [.scopeExit [["more", "a", "p", "b"]]] [4],
+          .scopeExit [["more", "a", "p", "b"]]] [],
+        nd [.scopeExit [["more", "a", "p", "b"]]] [3],
         nd [retUnit] []] }] }
   -- The call writes the flag, `b`, the reference and `a`; the transfer the
   -- same, and the binding of the reference's entry target before the last.

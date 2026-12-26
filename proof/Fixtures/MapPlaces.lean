@@ -207,38 +207,16 @@ private def aliasMatches (v : Held) : Bool :=
 #guard !(argsMatch ctx (fun _ => 0) incoming act (entryState body) [item] [.ref viaArg] [element second])
 #guard !entryArgsMatch body [("argument", element first), (entryName "argument", element second)]
 
--- Both the argument and its temporary agree on the key set. The incoming
--- parameter's entry binding is the independent witness for inheritance.
-private def passingSelector (q : Place) :=
+-- A self-tail call's reference passes the key set its argument was reached
+-- through. The incoming parameter's entry binding is the independent witness
+-- for inheritance.
+private def passingSelector (q : Place) : Bool :=
   let s := incoming.setRoot (.binding act "argument") (some (element q))
-  let support := (element q).support
-  let prep : Ev Ty := .call 0 [.ref viaArg] [] [] true
-  let input := entryState body
-  (argsMatch ctx (fun _ => 0) s act input [item] [.ref viaArg] [element q],
-   transferBindMatches ctx (fun _ => 0) s s act input [prep] []
-     (.binding act (tempName "arg" 0)) [entry] support)
+  callArgsMatch ctx [body] (fun _ => 0) s act (entryState body) [.call 0 [.ref viaArg] [] [] true, .scopeExit []] []
+    (.tail (0, 0) [("argument", element q), (entryName "argument", element q)] [] : Control (Nat × Nat))
 
-#guard passingSelector first == (true, true)
-#guard passingSelector second == (false, false)
-
--- Both self-tail preparations read the same reference. The second
--- overwrites the temporary with the correct selector. A wrong first
--- selector must still fail at the first write, even with equal targets.
-private def repeatedPreparation (early : Held) : Bool :=
-  let arg := Root.binding act (tempName "arg" 0)
-  let middle := incoming.setRoot arg (some early)
-  let last := middle.setRoot arg (some (element first))
-  let before : Nat → Option Store := fun
-    | 0 | 1 => some incoming
-    | 2 | 3 => some middle
-    | 4 => some last
-    | _ => none
-  let prepare : Ev Ty := .call 0 [.ref viaArg] [] [] true
-  eventSelectionsMatch ctx (fun _ => 0) act before [] (entryState body) 0 0 [prepare, prepare]
-
-#guard repeatedPreparation (element first)
-#guard !repeatedPreparation (element second)
-#guard !repeatedPreparation (.ref entry)
+#guard passingSelector first
+#guard !passingSelector second
 
 -- A selection is indexed in the order of the captured keys. Neither an
 -- empty view nor one with adjacent offsets becomes ordinary run storage.

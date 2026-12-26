@@ -130,11 +130,10 @@ def f5 : Lowered := { prog := [
       nd [retStatus 0] []] },
   { params := [("more", "bool", .own)], locals := [("x", "u64", .own)], results := ["u64"],
     nodes := [
-      nd [.branch (B "more")] [1, 4],
+      nd [.branch (B "more")] [1, 3],
       nd [.start 2 [lit (u 3)] (some "x")] [2],
-      nd [.call 1 [.own (lit (bool false))] [] [] true, .scopeExit [["more"]]] [3],
-      nd [.transfer 1 1] [],
-      nd [.joinOne "x"] [5],
+      nd [.call 1 [.own (lit (bool false))] [] [] true, .scopeExit [["more"]]] [],
+      nd [.joinOne "x"] [4],
       nd [.ret [.leaf (bare (B "x"))] none] []] },
   echo] }
 

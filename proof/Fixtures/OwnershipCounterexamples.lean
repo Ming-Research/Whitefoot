@@ -897,36 +897,27 @@ def holeArg : Lowered :=
 #eval expectEq "holeArg's first unrealized step" (firstUnrealized holeArg) (some "function 0 node 1: what it leaves")
 #guard !((checkRun holeArg).of "NoHoleObserved").isEmpty
 
-/-! ## An owned argument temporary of another shape than its parameter's type
+/-! ## An owned argument of a self-tail call of another shape than its parameter's type
 
 A check of a clause, not an instance. The self-tail call of `selfTransfer`
-writes a `u64` to the temporary `$arg1` that the transfer moves into the
-parameter `left: Box<u64>`. On the model as first written the transfer's step
-did not realize its node, since it leaves `left` live holding a value of
-another shape (`fitsAfter`), so no statement was false of this code. The frame
-at the transfer's node, before that step, holds a temporary its parameter's
-type does not take, which the frame invariant does not admit (`fitsIn`), so a
-step that leaves it must not realize its node: an owned argument temporary is
-now of its parameter's type's shape where the tail call writes it
-(`fitsAfter`), and holds the argument's value there (`evWrites`), which is
-checked first, and the tail call's step is the first not to realize its
-node. -/
+passes a `u64` for the parameter `left: Box<u64>`. The activation it begins
+would hold a value its parameter's type does not take, which the frame
+invariant does not admit (`fitsIn`), so the step must not realize its node: a
+tail transfer passes its call event's arguments (`callArgsMatch`), and each
+owned one fits its parameter's type (`argsMatch`). -/
 
-/-- `selfTransfer` with the tail call's row writing `5` to `$arg1`. -/
+/-- `selfTransfer` with the tail call's row passing `5` for `left`. -/
 def misfitTailArg : Lowered :=
   { selfTransfer.low with
-    patch := [((1, 4), patchRow (fun p v =>
-      match p with
-      | ⟨.binding _ "$arg1", []⟩ => .owned (u 5)
-      | _ => v) id)] }
+    patch := [((1, 4), patchRow (fun _ v => v) (tailBinds fun x v => if x == "left" then .owned (u 5) else v))] }
 
 #guard premisesHold misfitTailArg
 #eval expectEq "misfitTailArg's first unrealized step" (firstUnrealized misfitTailArg)
-  (some "function 1 node 4: what it writes")
+  (some "function 1 node 4: what it leaves")
 #guard writesAndFits misfitTailArg (1, 4) ==
-  some (false, [("fitsAfter", false), ("pendingFit", true), ("retFits", true), ("openStateFit", true)])
-#eval expectEq "misfitTailArg's first frames that do not agree" (((checkRun misfitTailArg).of "FrameAgrees").take 2)
-  ["function 1 node 5", "function 1 node 0"]
+  some (true, [("fitsAfter", true), ("pendingFit", true), ("retFits", true), ("openStateFit", true)])
+#eval expectEq "misfitTailArg's first frame that does not agree" (((checkRun misfitTailArg).of "FrameAgrees").head?)
+  (some "function 1 node 0")
 
 /-! ## A reference argument of another type than its parameter's
 
@@ -1037,22 +1028,18 @@ def slotsAsArray : Lowered :=
 /-! ## A self-tail call that passes a reference to its own storage
 
 A check of a premise, not an instance. `f(more, r: &Box<u64>)` passes `&x`, a
-local box of its own, through its self-tail call; the scope exit after the
-call releases `x`, and the transfer moves the reference into `r`. The code is
-the lowering, unchanged. On the model as first written every step realized
-its node and no statement was false of the run: `x`'s root still exists,
-holding no value, so `r`, valid by the judgment, selects an existing place,
-and the read through it at node 4 is not defined. Now every step before the
-transfer realizes its node, and after the release of `x` the frame at the
-transfer's node does not agree: its temporary `$arg1` refers to a place
-holding no value (`fitsIn`). Only the transfer's step, which leaves `r` and
-its entry target selecting that place (`fitsAfter`), does not realize its
-node. The obligations prove
-the invariant one step at a time, so the one for the release of `x` needs a
-premise that excludes it: `RealizesProgram` takes self-tail calls that pass
-only places under the function's reference parameters (`tailArgsFromParams`,
-FN-10's second condition), which this call does not; the transfer of
-`selfTransferRange`, which passes `bytes^`, does. -/
+local box of its own, through its self-tail call; the transfer releases `x`
+and ends the activation that holds it, and `r` of the next activation selects
+the place. The code is the lowering, unchanged. Every step realizes its node,
+since at the transfer `x` is still there and the argument names it, and after
+the release the frame of the new activation does not agree: `r` refers to a
+place holding no value (`fitsIn`), and the read through it at node 3 is not
+defined. The obligations prove the invariant one step at a time, so the one
+for that release needs a premise that excludes it: `RealizesProgram` takes
+self-tail calls that pass only places under the function's reference
+parameters (`tailArgsFromParams`, FN-10's second condition), which this call
+does not; the self-tail call of `selfTransferRange`, which passes `bytes^`,
+does. -/
 
 /-- `main` passes `&y` to `f(true, &y)`, which passes `&x` to itself. -/
 def ownArgThroughTail : Lowered :=
@@ -1066,25 +1053,22 @@ def ownArgThroughTail : Lowered :=
     { params := [("more", "bool", .own), ("r", "Box<u64>", .ref)],
       locals := [("x", "Box<u64>", .own)], row := [rowReads "r"],
       nodes := [
-        nd [.branch (B "more")] [1, 4],
+        nd [.branch (B "more")] [1, 3],
         nd [.init "x" (.leaf (lit (boxed (u 5))))] [2],
         nd [.call 1 [.own (lit (bool false)), .ref (B "x")] [] [] true,
-          .scopeExit [["x"], ["more", "r"]]] [3],
-        nd [.transfer 1 2] [],
-        nd [.read (via "r")] [5],
-        nd [.scopeExit [["more", "r"]]] [6],
+          .scopeExit [["x"], ["more", "r"]]] [],
+        nd [.read (via "r")] [4],
+        nd [.scopeExit [["more", "r"]]] [5],
         nd [retUnit] []] }] }
 
 #guard programPremisesHold ownArgThroughTail && callsTyped cells ownArgThroughTail.prog
-#eval expectEq "ownArgThroughTail's frames that do not agree at the transfer"
-  ((checkRunUntil ownArgThroughTail (· == (1, 3))).of "FrameAgrees")
-  ["function 1 node 3"]
-#eval expectEq "ownArgThroughTail's first unrealized step" (firstUnrealized ownArgThroughTail)
-  (some "function 1 node 3: what it leaves")
-#guard ((checkRun ownArgThroughTail).of "ValidReferenceExists").isEmpty
+#guard ((checkRunUntil ownArgThroughTail (· == (1, 2))).of "FrameAgrees").isEmpty
+#eval expectEq "ownArgThroughTail's first frame that does not agree"
+  (((checkRun ownArgThroughTail).of "FrameAgrees").head?) (some "function 1 node 0")
+#eval expectEq "ownArgThroughTail's first unrealized step" (firstUnrealized ownArgThroughTail) none
 #guard (checkRun ownArgThroughTail).stuck ownArgThroughTail
 #eval expectEq "where ownArgThroughTail stops" ((rootFrame (checkRun ownArgThroughTail).machine).map (·.2.point))
-  (some (1, 4))
+  (some (1, 3))
 #guard !tailArgsFromParams cells ownArgThroughTail.pr ownArgThroughTail.prog
 #guard tailArgsFromParams cells selfTransferRange.low.pr selfTransferRange.low.prog
 
@@ -1151,36 +1135,35 @@ that did not agree were the callee's after the rebinding and, by the
 argument clause, the caller's (`function 1 node 3`, `function 0 node 2: what
 it passed`, at the commit `LEAN-L4.md` names). Each reference parameter now
 keeps the target it was passed on entry in a binding of its own
-(`entryName`), which a call binds beside it (`Body.boundNames`) and a self
-transfer writes beside it, and `rootSel` reads it; the run is clean
+(`entryName`), which a call and a self-tail transfer bind beside it
+(`Body.boundNames`), and `rootSel` reads it; the run is clean
 (`acceptedRuns`). -/
 
 #guard premisesHold rebindParam.low
 #guard realizedThroughout (checkRun rebindParam.low) && ((checkRun rebindParam.low).of "FrameAgrees").isEmpty
 
-/-- `exchangeTransfer` with its transfer writing `dst`'s reference, which
-`$arg2` passes, into the binding that keeps `src`'s entry target. -/
+/-- `exchangeTransfer` with its self-tail call binding the entry target of
+`src` to what `dst`'s argument selects. -/
 def swappedEntry : Lowered :=
   { exchangeTransfer.low with
-    patch := [((1, 4), patchRow (fun p v =>
-      match p with
-      | ⟨.binding _ x, []⟩ => if x == entryName "src" then .ref (Place.binding ([], 0) "x") else v
-      | _ => v) id)] }
+    patch := [((1, 3), patchRow (fun _ v => v)
+      (tailBinds fun x v => if x == entryName "src" then .ref (Place.binding ([], 0) "x") else v))] }
 
-/-- Whether, at the first step at `pt`, the step leaves each reference
-parameter and its entry target holding the same reference (`entryHeld`). -/
-def entryHeldAt (L : Lowered) (pt : Pt) : Option Bool :=
-  match stepAt L pt, nodeAt? cells L.prog L.pr pt.1 pt.2 with
-  | some (_, f, .ok store _ _), some (c, _, node) => some (entryHeld c store f.act node.evs)
+/-- Whether, at the first step at `pt`, the self-tail transfer binds each
+reference parameter and its entry target to the same reference
+(`entriesPaired`). -/
+def entriesPairedAt (L : Lowered) (pt : Pt) : Option Bool :=
+  match stepAt L pt, L.prog[pt.1]? with
+  | some (_, _, .ok _ _ (.tail _ args _)), some b => some (entriesPaired b args)
   | _, _ => none
 
-/- A check of the clause on a self transfer: `exchangeTransfer`'s transfer
-leaves `src` and its entry target holding one reference, and `swappedEntry`'s
-does not, so its step is the first not to realize its node. -/
-#guard entryHeldAt exchangeTransfer.low (1, 4) == some true
-#guard entryHeldAt swappedEntry (1, 4) == some false
+/- A check of the clause on a self-tail call: `exchangeTransfer`'s transfer
+binds `src` and its entry target to one reference, and `swappedEntry`'s does
+not, so its step is the first not to realize its node. -/
+#guard entriesPairedAt exchangeTransfer.low (1, 3) == some true
+#guard entriesPairedAt swappedEntry (1, 3) == some false
 #eval expectEq "swappedEntry's first unrealized step" (firstUnrealized swappedEntry)
-  (some "function 1 node 4: what it leaves")
+  (some "function 1 node 3: what it leaves")
 
 /-- `delegatePair` with `main`'s call binding the entry target of `f`'s `r`
 to `x`, which its argument `&y` does not select, while `r` is bound to `y`. -/
@@ -2534,23 +2517,18 @@ end OwedExamples
 `ReleasedExactlyOnce` with its premises. The judgment agrees liveness at a
 join only for the bindings in scope in every predecessor (`joinLive`), at a
 loop head only for those in scope where the loop is entered
-(`loopAgreement`), and judges nothing at a transfer; the construct table
+(`loopAgreement`), and judges nothing at a self-tail call; the construct table
 closes a binding's scope before the edge that leaves it. In `joinScope` the
 box `x` is in scope on one arm of a branch only, so it is out of scope after
 the join and its scope exit does not release it; in `backedgeScope` the box
 `b`, bound in a loop's body, is live on the backedge and out of scope after
-the loop; in `transferLocal` the box `spare` is live at a self transfer and
-out of scope in the next iteration. In `argAtReturn` a self-tail call's
-argument temporary, which only its transfer consumes, holds a box at a
-return in the same node. Every step realizes its node and every premise
-holds; a scope exit ends a box it does not release, or a return leaves one
-in its activation. The program's form now has scopes agree where edges meet
+the loop; in `transferLocal` the box `spare` is live after a self-tail call's
+scope exit, which does not list it. Every step realizes its node and every
+other premise holds; a scope exit or a self-tail transfer ends a box it does
+not release, or a return leaves one in its activation. The program's form has
+scopes agree where edges meet and leaves no owner live after a self-tail call
 (`scopesClosed` in `programFormed`), which the frame invariant reads too and
-the first three graphs do not have, and `programReleasesOwners` has every
-self-tail call followed by its transfer (`tailCallsTransfer`), which
-`argAtReturn` does not. The node's form now has only scope exits come after a
-self-tail call (`tailCallEnds`) [FN-10], so `argAtReturn`'s return node is not
-formed either, and its other premises hold. -/
+the three graphs do not have. -/
 
 /-- `x` initialized on the branch's first arm only, then the arms join. -/
 def joinScope : Lowered :=
@@ -2589,27 +2567,12 @@ def transferLocal : Lowered :=
     { params := [("more", "bool", .own)], locals := [("spare", "Box<u64>", .own), ("high", "u64", .own)],
       results := ["u64"],
       nodes := [
-        nd [.branch (B "more")] [1, 4],
+        nd [.branch (B "more")] [1, 3],
         nd [.init "spare" (.leaf (lit (boxed (u 1))))] [2],
-        nd [.call 1 [.own (lit (bool false))] [] [] true, .scopeExit [["more"]]] [3],
-        nd [.transfer 1 1] [],
-        nd [.init "high" (.leaf (lit (u 7)))] [5],
-        nd [.scopeExit [["more"]]] [6],
+        nd [.call 1 [.own (lit (bool false))] [] [] true, .scopeExit [["more"]]] [],
+        nd [.init "high" (.leaf (lit (u 7)))] [4],
+        nd [.scopeExit [["more"]]] [5],
         nd [.ret [.leaf (bare (B "high"))] none] []] }] }
-
-/-- `take(b)`, whose one node passes its parameter to a self-tail call and
-returns in place of the transfer. -/
-def argAtReturn : Lowered :=
-  { prog := [{
-      locals := [("b", "Box<u64>", .own), ("seen", "u64", .own)],
-      nodes := [
-        nd [.init "b" (.leaf (lit (boxed (u 1))))] [1],
-        nd [.call 1 [.own (mv (B "b"))] [] ["seen"] false] [2],
-        nd [.scopeExit [["b", "seen"]]] [3],
-        nd [retStatus 0] []] },
-    { params := [("x", "Box<u64>", .own)], results := ["u64"],
-      nodes := [
-        nd [.call 1 [.own (mv (B "x"))] [] [] true, .ret [.leaf (lit (u 7))] none] []] }] }
 
 #guard firstPremisesHold joinScope
 #guard resultsLandDead cells joinScope.pr joinScope.prog && !scopesClosed cells joinScope.pr joinScope.prog
@@ -2622,10 +2585,6 @@ def argAtReturn : Lowered :=
 #guard resultsLandDead cells transferLocal.pr transferLocal.prog &&
   !scopesClosed cells transferLocal.pr transferLocal.prog
 #guard programReleasesOwners cells transferLocal.pr transferLocal.prog && stepPremisesHold transferLocal
-#guard !premisesHold argAtReturn && (premisesMissed argAtReturn).isEmpty
-#eval expectEq "argAtReturn's nodes not formed" (unformedNodes argAtReturn) [(1, 0)]
-#guard !programReleasesOwners cells argAtReturn.pr argAtReturn.prog && !tailCallsTransfer argAtReturn.prog
-#guard stepPremisesHold argAtReturn
 #eval expectEq "joinScope's owners lost" ((checkRun joinScope).of "ReleasedExactlyOnce")
   ["function 0 node 4: a scope exit ends an owner it does not release",
    "function 0 node 5: a return leaves an owner in its activation"]
@@ -2633,9 +2592,8 @@ def argAtReturn : Lowered :=
   ["function 0 node 4: a scope exit ends an owner it does not release",
    "function 0 node 5: a return leaves an owner in its activation"]
 #eval expectEq "transferLocal's owners lost" ((checkRun transferLocal).of "ReleasedExactlyOnce")
-  ["function 1 node 6: a return leaves an owner in its activation"]
-#eval expectEq "argAtReturn's owners lost" ((checkRun argAtReturn).of "ReleasedExactlyOnce")
-  ["function 1 node 0: a return leaves an owner in its activation"]
+  ["function 1 node 2: a self-tail transfer leaves an owner it does not release"]
+#guard (checkRun transferLocal).stuck transferLocal
 
 /-! ## Owners a scope exit ends without their handles
 
@@ -2645,19 +2603,17 @@ and its row writes a ring whose `len` is 1 and whose slot outside the window
 holds the first handle: the binding has left scope after the node, so no
 clause judges the shape of what the row leaves there, and the walk of
 `Ring<Shared>`, which visits the window's slots, ends the second handle only.
-In `tempInScopeExit` a self-tail call's node lists its argument temporary
-`$arg1`, which holds the box the call passes, among the bindings its scope
-exit ends, and the exit, which releases only declared bindings, does not
-release it. Every step realizes its node and every premise holds; the first
-run ends with the first handle never ended, and the second ends an owner its
-scope exit does not release. Realization now also checks that an
+In `tempInScopeExit` a scope exit lists a temporary, `$old1`, among the
+bindings it ends. Every step realizes its node and every other premise
+holds; the first run ends with the first handle never ended. Realization now also checks that an
 initialization writes its source's value (`writesMatchSources`), which
 refuses `misfitAtExit`'s ring initialization as well. The statement now takes walks that end exactly
 the handles of the values they meet (`ExitsWalkTheirType`), which the release
 of `r` does not, and scope exits that list only declared bindings
 (`scopesNameDeclared` in `programReleasesOwners`), which the second graph
-does not. `RealizesProgram`'s names premise, which block F's part 1 (#819)
-added, refuses the second graph too: `$arg1` is a name the machine gives a
+does not, since a scope exit releases only declared bindings.
+`RealizesProgram`'s names premise, which block F's part 1 (#819)
+added, refuses the second graph too: `$old1` is a name the machine gives a
 binding (`namesFormed`), so it is the one premise the graph misses. -/
 
 /-- `ringRelease false`, its ring's initialization and its scope exit in one
@@ -2678,7 +2634,7 @@ def misfitAtExit : Lowered :=
       | .owned _ => .owned (storage 1 2 1 [some (.handle ([], 0)), some (.handle ([], 1))])
       | v => v) id)] }
 
-/-- `step(true, b)`, whose self-tail call's scope exit lists `$arg1`. -/
+/-- `step(true, b)`, whose self-tail call's scope exit lists `$old1`. -/
 def tempInScopeExit : Lowered :=
   { prog := [{
       locals := [("b", "Box<u64>", .own), ("seen", "u64", .own)],
@@ -2690,24 +2646,12 @@ def tempInScopeExit : Lowered :=
     { params := [("more", "bool", .own), ("x", "Box<u64>", .own)], locals := [("high", "u64", .own)],
       results := ["u64"],
       nodes := [
-        nd [.branch (B "more")] [1, 3],
+        nd [.branch (B "more")] [1, 2],
         nd [.call 1 [.own (lit (bool false)), .own (mv (B "x"))] [] [] true,
-          .scopeExit [["more", "x", "$arg1"]]] [2],
-        nd [.transfer 1 2] [],
-        nd [.init "high" (.leaf (lit (u 7)))] [4],
-        nd [.scopeExit [["more", "x"]]] [5],
+          .scopeExit [["more", "x", "$old1"]]] [],
+        nd [.init "high" (.leaf (lit (u 7)))] [3],
+        nd [.scopeExit [["more", "x"]]] [4],
         nd [.ret [.leaf (bare (B "high"))] none] []] }] }
-
-/-- `programReleasesOwners` as first corrected, before `scopesNameDeclared`. -/
-def returnsAndTransfers (L : Lowered) : Bool :=
-  (programEvsAll cells L.pr L.prog fun _ b c st e =>
-    match e with
-    | .ret .. =>
-      (evStep c st e).1.live.all fun x =>
-        match b.decl? x with
-        | some (t, .own) => cells.primitive t
-        | _ => true
-    | _ => true) && tailCallsTransfer L.prog
 
 #guard premisesHold misfitAtExit && programReleasesOwners cells misfitAtExit.pr misfitAtExit.prog
 -- The ring's initialization writes another ring than its source's, which
@@ -2718,11 +2662,9 @@ def returnsAndTransfers (L : Lowered) : Bool :=
 #guard handleLost misfitAtExit ([], 0)
 #eval expectEq "misfitAtExit's exits whose walks miss a handle" ((checkRun misfitAtExit).of "ExitsWalkTheirType")
   ["function 0 node 3"]
-#guard missesOnly tempInScopeExit ["namesFormed"] && returnsAndTransfers tempInScopeExit
+#guard missesOnly tempInScopeExit ["namesFormed"]
 #guard !scopesNameDeclared tempInScopeExit.prog && !programReleasesOwners cells tempInScopeExit.pr tempInScopeExit.prog
 #guard stepPremisesHold tempInScopeExit && (checkRun tempInScopeExit).exit == some 0
-#eval expectEq "tempInScopeExit's owners lost" ((checkRun tempInScopeExit).of "ReleasedExactlyOnce")
-  ["function 1 node 1: a scope exit ends an owner it does not release"]
 
 /-! ## Two displacing assignments, or two covering destructurings, in one node
 
@@ -3010,22 +2952,15 @@ def recaptureLoop (before : Sym) : Lowered :=
 #eval expectEq "recaptureLoop's run, one symbol before and in the loop"
   ((checkRun (recaptureLoop 200)).findings, (checkRun (recaptureLoop 200)).exit) ([], some 0)
 
-/-! ## A self transfer that writes a value of another shape into a parameter
+/-! ## A self-tail call that passes a value of another shape
 
-`GotoStepAgrees` and `FramesAgree`. `f(more, left)` releases `left` at its
-entry and, while `more` holds, transfers to itself with a new box. The
-transfer's step in `misfitTransfer` writes a `u64` into `left: Box<u64>`. It
-makes the transfer's accesses, and it leaves what the node gives: the state
-after the transfer's node holds no parameter live, since the tail call's
-scope exit ended them, so no clause reads `left`. The entry's step releases
-`left` whatever it holds, so it realizes its node too. At the entry, after
-the transfer, `left` is live and holds no `Box<u64>`: the frame does not
-agree. What a step leaves now includes that after a transfer each value
-parameter holds a value of its type and each reference parameter the
-reference its argument temporary held (`transferLeaves`), and what it writes
-that a value parameter receives what its temporary held (`evWrites`), which
-is checked first, so the transfer's step is the first not to realize its
-node. -/
+`FramesAgree`. `f(more, left)` releases `left` at its entry and, while `more`
+holds, calls itself with a new box. The self-tail call of `misfitTransfer`
+passes a `u64` for `left: Box<u64>`. The entry's step releases `left` whatever
+it holds, so it realizes its node, and the frame does not agree there. A
+transfer passes each value parameter a value of its type and the call's
+argument (`callArgsMatch`), so the self-tail call's step is the first not to
+realize its node. -/
 
 /-- `main` calls `f(true, box)`; `f` releases `left` and, while `more`
 holds, transfers to `f(false, box)`. -/
@@ -3040,88 +2975,80 @@ def releasingTransfer : Lowered :=
     { params := [("more", "bool", .own), ("left", "Box<u64>", .own)],
       nodes := [
         nd [.scopeExit [["left"]]] [1],
-        nd [.branch (B "more")] [2, 4],
-        nd [.call 1 [.own (lit (bool false)), .own (lit (boxed (u 3)))] [] [] true, .scopeExit [["more"]]] [3],
-        nd [.transfer 1 2] [],
-        nd [.scopeExit [["more"]]] [5],
+        nd [.branch (B "more")] [2, 3],
+        nd [.call 1 [.own (lit (bool false)), .own (lit (boxed (u 3)))] [] [] true, .scopeExit [["more"]]] [],
+        nd [.scopeExit [["more"]]] [4],
         nd [retUnit] []] }] }
 
-/-- `releasingTransfer` with the transfer's row writing `5` into `left`. -/
+/-- `releasingTransfer` with the self-tail call's row passing `5` for `left`. -/
 def misfitTransfer : Lowered :=
   { releasingTransfer with
-    patch := [((1, 3), patchRow (fun p v =>
-      match p with
-      | ⟨.binding _ "left", []⟩ => .owned (u 5)
-      | _ => v) id)] }
+    patch := [((1, 2), patchRow (fun _ v => v) (tailBinds fun x v => if x == "left" then .owned (u 5) else v))] }
 
 #guard premisesHold releasingTransfer
 #eval expectEq "releasingTransfer's run"
   ((checkRun releasingTransfer).findings, (checkRun releasingTransfer).exit) ([], some 0)
 #eval expectEq "misfitTransfer's first unrealized step" (firstUnrealized misfitTransfer)
-  (some "function 1 node 3: what it writes")
-#eval expectEq "misfitTransfer's frames that do not agree" ((checkRun misfitTransfer).of "FrameAgrees")
-  ["function 1 node 0"]
+  (some "function 1 node 2: what it leaves")
+#eval expectEq "misfitTransfer's first frame that does not agree" (((checkRun misfitTransfer).of "FrameAgrees").head?)
+  (some "function 1 node 0")
 
-/-! ## An owner initialized in the transfer node
+/-! ## An owner a self-tail call's node leaves in an undeclared binding
 
-`GotoStepAgrees`. After the tail call's scope exit, the transfer node
-initializes a box in a binding the body does not declare. No ordinary edge
-leads from that node to a state with the binding live. The transfer goes
-straight to the entry, which owns only its parameters [FN-10]. The run
-has no reference, captured symbol, creation or proof query. A transfer is now
-its node's only event (`nodeFormed`), so the program is not formed. -/
+`ReleasedExactlyOnce` and `ReleaseStopsExcluded`. The node initializes a box
+in a binding the body does not declare before its self-tail call. The
+transfer releases only declared bindings, so the activation it replaces still
+holds the box and cannot end. An initialization's binding is declared
+(`nodeFormed`), so the program is not formed. -/
 
 def transferExtraOwner : Lowered :=
   let b := releasingTransfer.prog.getD 1 {}
-  let transfer := nd [.init "spare" (.leaf (lit (boxed (u 1)))), .transfer 1 2] []
+  let evs := ((b.nodes.getD 2 (nd [] [])).evs)
   { releasingTransfer with
-    prog := releasingTransfer.prog.set 1 { b with nodes := b.nodes.set 3 transfer } }
+    prog := releasingTransfer.prog.set 1
+      { b with nodes := b.nodes.set 2 (nd (.init "spare" (.leaf (lit (boxed (u 1)))) :: evs) []) } }
 
 #guard accepted cells transferExtraOwner.pr transferExtraOwner.prog
 #guard programArgsApart cells transferExtraOwner.pr transferExtraOwner.prog
 #eval expectEq "transferExtraOwner's other premises" (premisesMissed transferExtraOwner) []
-#guard realizedThroughout (checkRun transferExtraOwner)
-#guard ((checkRunUntil transferExtraOwner (· == (1, 3))).of "FrameAgrees").isEmpty
-#eval expectEq "transferExtraOwner's first frame disagreement"
-  ((checkRun transferExtraOwner).of "FrameAgrees").head? (some "function 1 node 0")
+#guard realizedThroughout (checkRun transferExtraOwner) && (checkRun transferExtraOwner).stuck transferExtraOwner
+#eval expectEq "transferExtraOwner's owners lost" ((checkRun transferExtraOwner).of "ReleasedExactlyOnce")
+  ["function 1 node 2: a self-tail transfer leaves an owner it does not release"]
 #guard !programFormed cells transferExtraOwner.pr transferExtraOwner.prog
-#eval expectEq "transferExtraOwner's nodes not formed" (unformedNodes transferExtraOwner) [(1, 3)]
+#eval expectEq "transferExtraOwner's nodes not formed" (unformedNodes transferExtraOwner) [(1, 2)]
 
-/-! ## An owner left in a temporary by the transfer's node
+/-! ## An owner left in a temporary by a self-tail call's node
 
-`GotoStepAgrees`. The transfer's node has only declared value binders and
-leaves none of them live. A selection of variant 0 of a struct covers field 0:
-the struct has no variant, so the node owes the covered field no release
-[OWN-13], and the lowering still writes the field, a box, to its temporary
-before it hands the parameters over. No row is patched. A transfer is now its
-node's only event (`nodeFormed`), so the program is not formed, and a
-selection names a variant its operand's type has (`evTyped`), so the program's
-events are not typed (`callsTyped`) [OWN-13]. -/
+`ReleasedExactlyOnce` and `ReleaseStopsExcluded`. The node has only declared
+value binders and leaves none of them live. A selection of variant 0 of a
+struct covers field 0: the struct has no variant, so the node owes the covered
+field no release [OWN-13], and the lowering still writes the field, a box, to
+its temporary, which the activation holds when it is to end. No row is
+patched. A selection names a variant its operand's type has (`evTyped`), so
+the program's events are not typed (`callsTyped`) [OWN-13]. -/
 
 def transferCover : Lowered :=
   let b := releasingTransfer.prog.getD 1 {}
-  let transfer := nd [.init "parcel" (.agg false 0 [lit (boxed (u 1))]),
-      .select (mv (B "parcel")) 0 [] [0], .transfer 1 2] []
-  let f := { b with locals := [("parcel", "Holder", .own)], nodes := b.nodes.set 3 transfer }
+  let evs : List (Ev T) := [.init "parcel" (.agg false 0 [lit (boxed (u 1))]), .select (mv (B "parcel")) 0 [] [0],
+    .call 1 [.own (lit (bool false)), .own (lit (boxed (u 3)))] [] [] true, .scopeExit [["parcel"], ["more"]]]
+  let f := { b with locals := [("parcel", "Holder", .own)], nodes := b.nodes.set 2 (nd evs []) }
   { releasingTransfer with prog := releasingTransfer.prog.set 1 f }
 
 #guard accepted cells transferCover.pr transferCover.prog
 #guard programArgsApart cells transferCover.pr transferCover.prog
-#eval expectEq "transferCover's other premises" (premisesMissed transferCover) ["callsTyped"]
-#guard realizedThroughout (checkRun transferCover)
-#guard ((checkRunUntil transferCover (· == (1, 3))).of "FrameAgrees").isEmpty
-#eval expectEq "transferCover's first frame disagreement"
-  ((checkRun transferCover).of "FrameAgrees").head? (some "function 1 node 0")
-#guard (match stepAt transferCover (1, 3) with
-  | some (_, f, .ok store _ (.goto (1, 0))) =>
+#eval expectEq "transferCover's premises missed"
+  (programFormed cells transferCover.pr transferCover.prog, premisesMissed transferCover) (true, ["callsTyped"])
+#guard realizedThroughout (checkRun transferCover) && (checkRun transferCover).stuck transferCover
+#eval expectEq "transferCover's owners lost" ((checkRun transferCover).of "ReleasedExactlyOnce")
+  ["function 1 node 2: a self-tail transfer leaves an owner it does not release"]
+#guard (match stepAt transferCover (1, 2) with
+  | some (_, f, .ok store _ (.tail (1, 0) _ _)) =>
     (match store.root? (.binding f.act (coverName 1 0)) with
      | some (.owned v) => v == boxed (u 1)
      | _ => false)
   | _ => false)
-#guard !programFormed cells transferCover.pr transferCover.prog
-#eval expectEq "transferCover's nodes not formed" (unformedNodes transferCover) [(1, 3)]
 
-/-! ## A covered field of a struct selected as a variant, with no transfer
+/-! ## A covered field of a struct selected as a variant, with no self-tail call
 
 `RowOwnersLive`. `transferCover`'s selection in a node of
 its own, which a scope exit ends: the covered box is in a temporary no release
@@ -3142,14 +3069,14 @@ def structArm : Lowered :=
 #eval expectEq "structArm's rows after which the frame does not agree"
   ((checkRun structArm).of "RowEventsAgree") ["function 0 node 1", "function 0 node 2"]
 
-/-! ## A transfer's node whose live binding is of a type that is primitive and holds a handle
+/-! ## A self-tail call that leaves live a binding of a type that is primitive and holds a handle
 
-`GotoStepAgrees`. The program's form lets a transfer's node leave an own-mode
+`ReleaseStopsExcluded`. The program's form lets a self-tail call leave an own-mode
 binding of a primitive type live (`scopesClosed`), since a primitive value owns
 nothing. `handleWordCells` are the fixtures' cells with `Shared`, the type of a
 handle, also primitive: a handle fits the type and its release does work. Under
-them `liveHandleTransfer` is formed, and its transfer leaves `h` holding a
-handle the entry's state holds dead. The run is the lowering's under the
+them `liveHandleTransfer` is formed, and the activation its transfer replaces
+holds the handle in `h` and cannot end. The run is the lowering's under the
 fixtures' cells, which the cells' `primitive` does not change here: no node
 writes a place a reference names. The cells are now lawful only where no
 primitive type is a handle (`LawfulCells`, TYPE-1), the clause item 942 added
@@ -3165,11 +3092,10 @@ def liveHandleTransfer : Lowered :=
     { params := [("more", "bool", .own)],
       locals := [("h", "Shared", .own)],
       nodes := [
-        nd [.branch (B "more")] [1, 4],
+        nd [.branch (B "more")] [1, 3],
         nd [.share "h" (.leaf (lit (u 0))) "u64"] [2],
-        nd [.call 1 [.own (lit (bool false))] [] [] true, .scopeExit [["more"]]] [3],
-        nd [.transfer 1 1] [],
-        nd [.scopeExit [["more"]]] [5],
+        nd [.call 1 [.own (lit (bool false))] [] [] true, .scopeExit [["more"]]] [],
+        nd [.scopeExit [["more"]]] [4],
         nd [retUnit] []] }] }
 
 #guard handleWordCells.primitive "Shared" && handleWordCells.handle "Shared"
@@ -3180,9 +3106,9 @@ def liveHandleTransfer : Lowered :=
 #guard accepted cells liveHandleTransfer.pr liveHandleTransfer.prog
 #guard !scopesClosed cells liveHandleTransfer.pr liveHandleTransfer.prog
 #guard realizedThroughout (checkRun liveHandleTransfer)
-#guard ((checkRunUntil liveHandleTransfer (· == (1, 3))).of "FrameAgrees").isEmpty
-#eval expectEq "liveHandleTransfer's first frame disagreement"
-  ((checkRun liveHandleTransfer).of "FrameAgrees").head? (some "function 1 node 0")
+#eval expectEq "liveHandleTransfer's owners lost" ((checkRun liveHandleTransfer).of "ReleasedExactlyOnce")
+  ["function 1 node 2: a self-tail transfer leaves an owner it does not release"]
+#guard (checkRun liveHandleTransfer).stuck liveHandleTransfer
 
 example : ¬ LawfulCells handleWordCells := by
   intro h
@@ -3237,8 +3163,8 @@ a store to a place of `r`'s referent type and keeps `r` valid; the step
 writes the value into `r`'s binding, which then holds no reference. Every
 step realized its node. A formed node now writes no value into a reference
 variable's binding (`nodeFormed`, `Ev.valueWrites`), so the program is not
-formed. Since item 920 a step writes unchanged a reference it read only at a
-transfer's node (`transferBindMatches`), and the assignment's step keeps the value
+formed. A step writes a reference only where an event of its node forms it
+(`refBindsMatch`), and the assignment's step keeps the value
 it displaces, `r`'s reference, in a temporary (`$old`), so that step realizes
 no node either. -/
 
@@ -3358,9 +3284,9 @@ row that reads both bindings and writes each with what the other held;
 `swapRefVarsUnlowered` is the program with no such row, whose run stops at
 that node. A formed node now writes no value into a reference variable's
 binding (`nodeFormed`, `Ev.valueWrites`), which refuses the node of the
-writing event in each of the four programs (`unformedNodes`, below). Since
-item 920 a step writes unchanged a reference it read only at a transfer's
-node (`transferBindMatches`), so `swapRefVars`' exchange realizes no node either. -/
+writing event in each of the four programs (`unformedNodes`, below). A step
+writes a reference only where an event of its node forms it
+(`refBindsMatch`), so `swapRefVars`' exchange realizes no node either. -/
 
 /-- `r = &x`, then `r` initialized with `2`. -/
 def initIntoRefVar : Lowered :=
@@ -3438,26 +3364,18 @@ def writeProbe (L : Lowered) : Bool × Bool × List String × List String :=
   (false, ["function 0 node 3"], ["function 0 node 4"])
 #guard leavesAt swapRefVars (0, 3) == some false
 
-/-! ## A self transfer that passes two references crosswise
+/-! ## A self-tail call that passes two references crosswise
 
-`GotoStepAgrees` and `FramesAgree`. `twoKindsTransfer`'s `f` takes `p: &u64`
-and `q: &u8` and transfers to itself once, passing each on as itself.
-`crossedTransfer`'s transfer writes into `p` and its entry target what the
-argument temporary of `q` held, and into `q` and its entry target what that of
-`p` held. Each reference it writes is one the step consumed, written unchanged
-(`transferBindMatches`), each parameter and its entry target hold one reference
-(`entryHeld`), and each entry target holds a word, which fits either type
-(`fitsIn`), so every step used to realize its node. At the entry after the transfer
-`main`'s frame no longer held what it passed (`argsHeld`, the clause for
-waiting frames as first written): `p`'s target is its `u8`, which no argument
-of type `&u64` gives. Under the clause as block F's part 1 (#819) corrected
-it, which reads only the references the frames hold, `f`'s own frame does not
-agree there: its entry target for `p` is a `u8`, no part of type `u64` of its
-root (`refsTyped`). What a step leaves now
-includes that after a transfer each reference parameter holds the reference
-its own argument temporary held (`transferLeaves`), so the transfer's step is
-the first not to realize its node. Two parameters of types of different shapes
-crossed so are refused by `fitsIn` already. -/
+`FramesAgree`. `twoKindsTransfer`'s `f` takes `p: &u64` and `q: &u8` and calls
+itself once, passing each on as itself. `crossedTransfer`'s transfer binds
+`p` and its entry target to what `q` held, and `q` and its entry target to
+what `p` held. Each parameter and its entry target hold one reference
+(`entriesPaired`), and each entry target holds a word, which fits either type
+(`fitsIn`), but the frame of the new activation does not agree: its entry
+target for `p` is a `u8`, no part of type `u64` of its root (`refsTyped`). A
+transfer passes each reference parameter what its own argument names
+(`callArgsMatch`), so the self-tail call's step is the first not to realize
+its node. -/
 
 /-- `main` passes `&x`, a `u64`, and `&y`, a `u8`, to `f`, which reads both
 and transfers to itself once with `&p^` and `&q^`. -/
@@ -3472,49 +3390,39 @@ def twoKindsTransfer : Lowered :=
     { params := [("more", "bool", .own), ("p", "u64", .ref), ("q", "u8", .ref)],
       row := [rowReads "p", rowReads "q"],
       nodes := [
-        nd [.branch (B "more")] [1, 3],
+        nd [.branch (B "more")] [1, 2],
         nd [.call 1 [.own (lit (bool false)), .ref (via "p"), .ref (via "q")] [] [] true,
-          .scopeExit [["more", "p", "q"]]] [2],
-        nd [.transfer 1 3] [],
-        nd [.scopeExit [["more", "p", "q"]]] [4],
+          .scopeExit [["more", "p", "q"]]] [],
+        nd [.scopeExit [["more", "p", "q"]]] [3],
         nd [retUnit] []] }] }
 
-/-- `twoKindsTransfer` with its transfer passing `p` the reference `q`'s
-argument temporary held, `main`'s `y`, and `q` the one `p`'s held, `main`'s
-`x`. -/
+/-- `twoKindsTransfer` with its self-tail call passing `p` a reference to
+`main`'s `y`, and `q` one to `main`'s `x`. -/
 def crossedTransfer : Lowered :=
   { twoKindsTransfer with
-    patch := [((1, 2), patchRow (fun p v =>
-      match p with
-      | ⟨.binding _ x, []⟩ =>
-        if x == "p" || x == entryName "p" then .ref (Place.binding ([], 0) "y")
-        else if x == "q" || x == entryName "q" then .ref (Place.binding ([], 0) "x")
-        else v
-      | _ => v) id)] }
+    patch := [((1, 1), patchRow (fun _ v => v) (tailBinds fun x v =>
+      if x == "p" || x == entryName "p" then .ref (Place.binding ([], 0) "y")
+      else if x == "q" || x == entryName "q" then .ref (Place.binding ([], 0) "x")
+      else v))] }
 
 #guard premisesHold twoKindsTransfer
 #eval expectEq "twoKindsTransfer's run"
   ((checkRun twoKindsTransfer).findings, (checkRun twoKindsTransfer).exit) ([], some 0)
 #eval expectEq "crossedTransfer's first unrealized step" (firstUnrealized crossedTransfer)
-  (some "function 1 node 2: what it leaves")
+  (some "function 1 node 1: what it leaves")
 #guard ((checkRun crossedTransfer).of "FrameAgrees").contains "function 1 node 0"
 
-/-! ## A transfer as its node's only event, over the transcribed cases
+/-! ## The nodes of self-tail calls, over the transcribed cases
 
-`GotoStepAgrees`. Of three conditions on the graph compared on
-`transferExtraOwner` and `transferCover` (item 920's section of
-`research/investigations/spec-redesign/LEAN-L4.md`), only that a transfer is
-its node's only event refused both, and it is now a clause of `nodeFormed`.
-Every transcribed case is formed under it (`unformed`, in
-`OwnershipCases.lean`), at least one of them with a transfer's node, and so
-are `releasingTransfer` and `twoKindsTransfer` (`premisesHold`). -/
+Every transcribed case is formed (`unformed`, in `OwnershipCases.lean`), and
+at least one of them has a self-tail call's node. -/
 
-#guard labeled.any fun (_, c) => c.low.prog.any (·.nodes.any Node.transfers)
+#guard labeled.any fun (_, c) => c.low.prog.any (·.nodes.any Node.tailCalls)
 
 /-! ## A row entry on an owned parameter
 
-`GotoStepAgrees`. A row is declared only on reference parameters [EFF-1]:
-after a transfer the frame invariant compares the entries of two parameters
+`FramesAgree`. A row is declared only on reference parameters [EFF-1]:
+at a function's entry the frame invariant compares the entries of two parameters
 below the targets the parameters were passed (`rowsApartHeld`), which an owned
 parameter has none of. The program's form now says so (`rowsOnRefParams`);
 `ownRowEntry` meets every other clause of it. -/
@@ -3534,140 +3442,44 @@ def ownRowEntry : Lowered :=
   scopesClosed cells ownRowEntry.pr ownRowEntry.prog && resultsLandDead cells ownRowEntry.pr ownRowEntry.prog
 #guard !rowsOnRefParams ownRowEntry.prog && !programFormed cells ownRowEntry.pr ownRowEntry.prog
 
-/-! ## A claim in place of a reference parameter's write
-
-`GotoStepAgrees` and `StaticValidityIsRefValid`. The tail call's scope exit
-ended `p`, and the transfer binds it again [REF-2, FN-10]. A claim is an
-access of a one-word cell's word that reads the value the word holds and may
-write one [SHARE-3]; the machine admits it at a binding, records it as a
-write and records no reference with it. `claimedTransfer` writes the same
-reference and `claimAtHandoff false` leaves the old one in place. Neither
-records the new binding that the transfer needs [REF-1, FN-10]. -/
-
-/-- Replace the first whole write to x by a claim. -/
-def claimWholeWrite (x : String) (write : Bool) : Row Pt → Row Pt
-  | .read p k => .read p fun h => claimWholeWrite x write (k h)
-  | .consume p k mark => .consume p (fun h => claimWholeWrite x write (k h)) mark
-  | .write p v next =>
-    if (match p with
-        | ⟨.binding _ y, []⟩ => y == x
-        | _ => false) then
-      .claim p (fun _ => if write then some v else none) (fun _ => next)
-    else .write p v (claimWholeWrite x write next)
-  | row => row
-
-def claimAtHandoff (write : Bool) : Lowered :=
-  { twoKindsTransfer with patch := [((1, 2), claimWholeWrite "p" write)] }
-
-def claimedTransfer : Lowered := claimAtHandoff true
-
-def claimKeepsParameter : Lowered := claimAtHandoff false
-
-/-- Inspect the trace on either side of the handoff, with the same target
-in the parameter and its entry binding. -/
-def handoffRecord (L : Lowered) : Option (Bool × Bool × Bool) := do
-  let (m, f, .ok _ _ _) ← stepAt L (1, 2) | none
-  let (m', g) ← stepAfter L (1, 2)
-  let p := Root.binding f.act "p"
-  guard (g.point == (1, 0) && g.act == f.act && entryHeldAt L (1, 2) == some true)
-  guard (heldTargets m.store p == [Place.binding ([], 0) "x"] &&
-    heldTargets m'.store p == heldTargets m.store p && (lastBind m.trace p).isSome)
-  return (refValid m.trace p, lastBind m.trace p == lastBind m'.trace p, refValid m'.trace p)
-
-#guard handoffRecord twoKindsTransfer == some (false, false, true)
-
-def checkHandoffClaim (L : Lowered) (label : String) : IO Unit := do
-  let r := checkRun L
-  expectEq (label ++ " before the transfer") ((checkRunUntil L (· == (1, 2))).of "FrameAgrees") []
-  expectEq (label ++ " at the handoff and re-entry") (premisesHold L, handoffRecord L,
-    (r.of "FrameAgrees").head?, (r.of "StaticValidityIsRefValid").head?)
-    (true, some (false, true, false), some "function 1 node 0", some "function 1 node 0: p")
-  expectEq label (r.of "realizes") ["function 1 node 2"]
-
-#eval checkHandoffClaim claimedTransfer "claim writes the reference"
-#eval checkHandoffClaim claimKeepsParameter "claim keeps the old reference"
-
 /-! ## A tail argument copied from another reference the step read
 
-`GotoStepAgrees`. `ownParamTransfer` forms `r = &k` to its own parameter `k`
-and reads it in the node of its tail call, which passes `&p^` on. A reference
-a step wrote could be any one it read, written unchanged, as when a
-transfer moves a temporary into a parameter. `copiedTailRef`'s tail
-call writes into `p`'s argument temporary the reference it read from `r`. The
-temporary's target, `k`, holds a `u64` and is a `u64` of its root, so every
-clause on temporaries held up to the transfer, which leaves `p`'s entry
-target a binding of its own activation. `k` stays in scope to the return, so
-that the entry target holds a `u64` at every later step and each of them
-realizes its node (`fitsIn`). A reference the step read is now written
-unchanged only at a transfer's node (`transferBindMatches`), and a tail call's
-temporary holds what its argument's place names (`tailArgsHeld`), so the tail
-call's step is the first not to realize its node; and the frame invariant now
-holds a temporary's targets outside its activation (`passedRefsOutside`), so
-the frame does not agree at the transfer's node. -/
+`FramesAgree`. `ownParamTransfer` forms `r = &k` to its own parameter `k`
+and reads it in the node of its tail call, which passes `&p^` on.
+`copiedTailRef`'s tail call passes for `p` the reference it read from `r`. The
+activation that holds `k` ends after the transfer, so the frame of the next
+one does not agree: its `p` and the entry target of `p` name a place that is
+gone. A transfer passes what its argument's place names (`callArgsMatch`), so
+the tail call's step is the first not to realize its node. -/
 
-/-- `main` calls `f(true, &x, initial)`. Then `f` forms `r = &k` and transfers to
-`f(false, &p^, 7)`, leaving `k` in scope to its return. -/
-def transferWithK (initial : Nat) : Lowered :=
+/-- `main` calls `f(true, &x, 5)`. Then `f` forms `r = &k` and transfers to
+`f(false, &p^, 7)`. -/
+def ownParamTransfer : Lowered :=
   { prog := [{
       locals := [("x", "u64", .own)],
       nodes := [
         nd [.init "x" (.leaf (lit (u 1)))] [1],
-        nd [.call 1 [.own (lit (bool true)), .ref (B "x"), .own (lit (u initial))] [] [] false] [2],
+        nd [.call 1 [.own (lit (bool true)), .ref (B "x"), .own (lit (u 5))] [] [] false] [2],
         nd [.scopeExit [["x"]]] [3],
         nd [retStatus 0] []] },
     { params := [("more", "bool", .own), ("p", "u64", .ref), ("k", "u64", .own)],
       locals := [("r", "u64", .ref), ("alias", "u64", .ref)],
       row := [rowReads "p"],
       nodes := [
-        nd [.branch (B "more")] [1, 4],
+        nd [.branch (B "more")] [1, 3],
         nd [.formRef "r" (B "k")] [2],
         nd [.formRef "alias" (via "r"),
           .call 1 [.own (lit (bool false)), .ref (via "p"), .own (lit (u 7))] [] [] true,
-          .scopeExit [["r", "alias"], ["more", "p"]]] [3],
-        nd [.transfer 1 3] [],
-        nd [.scopeExit [["more", "p"]]] [5],
+          .scopeExit [["r", "alias"], ["more", "p"]]] [],
+        nd [.scopeExit [["more", "p"]]] [4],
         nd [retUnit] []] }] }
 
-def ownParamTransfer : Lowered := transferWithK 5
-
-/-- At the transfer the reference parameter `p` still needs its ordinary
-write. The scalar parameter `k` can take its argument by a claim, including
-one with no update when it already holds that value. -/
-def claimTransfersValue : Lowered :=
-  { ownParamTransfer with patch := [((1, 3), claimWholeWrite "k" true)] }
-
-def claimKeepsScalarParameter : Lowered :=
-  { transferWithK 7 with patch := [((1, 3), claimWholeWrite "k" false)] }
-
-/-- Check the actual claim and the captured argument so an unapplied row
-patch cannot make the positive control pass. -/
-def scalarClaimAtTransfer (L : Lowered) (initial : Nat) (written : Option Nat) : Bool :=
-  match stepAt L (1, 3) with
-  | some (m, f, .ok store evs (.goto (1, 0))) =>
-    let k := Place.binding f.act "k"
-    (m.store.get? k).map natOf == some initial &&
-      (m.store.get? (Place.binding f.act (tempName "arg" 2))).map natOf == some 7 &&
-      (store.get? k).map natOf == some 7 &&
-      evs.any fun
-        | .access a v => a.claim && a.place == k && v.map natOf == written
-        | _ => false
-  | _ => false
-
-#guard premisesHold claimTransfersValue && scalarClaimAtTransfer claimTransfersValue 5 (some 7)
-#eval expectEq "a claim updates a scalar parameter at a transfer"
-  ((checkRun claimTransfersValue).findings, (checkRun claimTransfersValue).exit) ([], some 0)
-#guard premisesHold claimKeepsScalarParameter && scalarClaimAtTransfer claimKeepsScalarParameter 7 none
-#eval expectEq "a claim keeps an equal scalar parameter at a transfer"
-  ((checkRun claimKeepsScalarParameter).findings, (checkRun claimKeepsScalarParameter).exit) ([], some 0)
-
-/-- `ownParamTransfer` with its tail call writing into `p`'s argument
-temporary the reference to `k` it read from `r`. -/
+/-- `ownParamTransfer` with its tail call passing for `p` the reference to its
+own `k` it read from `r`. -/
 def copiedTailRef : Lowered :=
   { ownParamTransfer with
-    patch := [((1, 2), patchRow (fun p v =>
-      match p.root with
-      | .binding a x => if x == tempName "arg" 1 then .ref (Place.binding a "k") else v
-      | _ => v) id)] }
+    patch := [((1, 2), patchRow (fun _ v => v) (tailBinds fun x v =>
+      if x == "p" || x == entryName "p" then .ref (Place.binding ([], 1) "k") else v))] }
 
 #guard premisesHold ownParamTransfer
 #eval expectEq "ownParamTransfer's run"
@@ -3676,22 +3488,19 @@ def copiedTailRef : Lowered :=
   (some "function 1 node 2: what it leaves")
 #guard ((checkRunUntil copiedTailRef (· == (1, 2))).of "FrameAgrees").isEmpty
 #eval expectEq "copiedTailRef's first frame disagreement"
-  ((checkRun copiedTailRef).of "FrameAgrees").head? (some "function 1 node 3")
-#eval expectEq "copiedTailRef's references valid by the analysis and not by the trace"
-  ((checkRun copiedTailRef).of "StaticValidityIsRefValid") []
+  ((checkRun copiedTailRef).of "FrameAgrees").head? (some "function 1 node 0")
+#eval expectEq "copiedTailRef's reference valid by the analysis and not by the trace"
+  ((checkRun copiedTailRef).of "StaticValidityIsRefValid").head? (some "function 1 node 0: p")
 
 /-! ## A tail argument copied from an empty range of the activation's own storage
 
-`GotoStepAgrees` and `StaticValidityIsRefValid`. As `copiedTailRef`, with a
+`FramesAgree` and `StaticValidityIsRefValid`. As `copiedTailRef`, with a
 range of no element: `emptyRangeTransfer` forms `r = &x[0..0]` over its own
 parameter `x`, so `r` holds the base `x` and no
-element place. `copiedTailRange`'s tail call writes that range into `p`'s
-argument temporary. A range of no element selects no place, so no clause on
-what a temporary selects reads it, and the transfer writes `x` after it binds
-`p`, which ends by the trace a range whose base is `x` [REF-2]. As for
-`copiedTailRef`, the tail call's step is now the first not to realize its
-node, and the frame does not agree at the transfer's node: the temporary's
-base is a binding of its own activation (`passedRefsOutside`). -/
+element place. `copiedTailRange`'s tail call passes that range for `p`. A range
+of no element selects no place, and the end of the activation that holds `x`
+ends by the trace a range whose base is `x` [REF-2]. As for `copiedTailRef`,
+the tail call's step is the first not to realize its node. -/
 
 def emptyRangeTransfer : Lowered :=
   { prog := [{
@@ -3706,22 +3515,19 @@ def emptyRangeTransfer : Lowered :=
       locals := [("r", "Range<u64>", .ref), ("alias", "Range<u64>", .ref)],
       row := [rowReads "p"],
       nodes := [
-        nd [.branch (B "more")] [1, 4],
+        nd [.branch (B "more")] [1, 3],
         nd [.formRange "r" (B "x") 0 0] [2],
         nd [.formRef "alias" (via "r"),
           .call 1 [.own (lit (bool false)), .ref (via "p"), .own (lit (full []))] [] [] true,
-          .scopeExit [["r", "alias"], ["more", "p", "x"]]] [3],
-        nd [.transfer 1 3] [],
-        nd [.scopeExit [["more", "p", "x"]]] [5],
+          .scopeExit [["r", "alias"], ["more", "p", "x"]]] [],
+        nd [.scopeExit [["more", "p", "x"]]] [4],
         nd [retUnit] []] }],
     facts := [(1, .le 0 0), (1, .leLen 0 (B "x"))] }
 
 def copiedTailRange : Lowered :=
   { emptyRangeTransfer with
-    patch := [((1, 2), patchRow (fun p v =>
-      match p.root with
-      | .binding a x => if x == tempName "arg" 1 then .range (Place.binding a "x").run [] else v
-      | _ => v) id)] }
+    patch := [((1, 2), patchRow (fun _ v => v) (tailBinds fun x v =>
+      if x == "p" || x == entryName "p" then .range (Place.binding ([], 1) "x").run [] else v))] }
 
 #guard premisesHold emptyRangeTransfer
 #eval expectEq "a legitimate empty range before a tail transfer"
@@ -3730,22 +3536,20 @@ def copiedTailRange : Lowered :=
   (some "function 1 node 2: what it leaves")
 #guard ((checkRunUntil copiedTailRange (· == (1, 2))).of "FrameAgrees").isEmpty
 #eval expectEq "copiedTailRange's first frame disagreement"
-  ((checkRun copiedTailRange).of "FrameAgrees").head? (some "function 1 node 3")
+  ((checkRun copiedTailRange).of "FrameAgrees").head? (some "function 1 node 0")
 #eval expectEq "copiedTailRange's invalid reference"
   ((checkRun copiedTailRange).of "StaticValidityIsRefValid").head? (some "function 1 node 0: p")
 
 /-! ## A tail argument that is a joined reference, written with the other branch's target
 
-`GotoStepAgrees`, a check of a premise. `joinedTailRef`'s `f` binds `r = &p^`
+A check of a clause. `joinedTailRef`'s `f` binds `r = &p^`
 on one edge and `r = &q^` on the other, and its tail call passes `&r^` for
 `p`. The run takes the first edge, so `r` holds `main`'s `x`.
-`otherBranchTemporary`'s tail call writes into `p`'s argument temporary the
-place the other edge would have bound, `main`'s `y`. A tail call's temporary
-takes a reference that one of its argument's locations selects
-(`transferBindMatches`), and after the join `r` has both locations, so the clause
-alone admitted the step; the temporary now holds what the argument's place
-names in the store the step leaves (`tailArgsHeld`), `main`'s `x`, so the tail
-call's step is the first not to realize its node. Every frame agrees
+`otherBranchArgument`'s tail call passes for `p` the place the other edge
+would have bound, `main`'s `y`. After the join `r` has both locations, so a
+clause that only asked for a place one of them selects would admit the step;
+the transfer passes what the argument's place names in the store the row
+leaves (`callArgsMatch`), `main`'s `x`, so the tail call's step is the first not to realize its node. Every frame agrees
 throughout: the clause is owed to REF-1, and no statement about the frames'
 agreement is false of the run. -/
 
@@ -3763,33 +3567,29 @@ def joinedTailRef : Lowered :=
       locals := [("r", "u64", .ref)],
       row := [rowReads "p", rowReads "q"],
       nodes := [
-        nd [.branch (B "more")] [1, 6],
+        nd [.branch (B "more")] [1, 5],
         nd [.branch (B "more")] [2, 3],
         nd [.formRef "r" (via "p")] [4],
         nd [.formRef "r" (via "q")] [4],
         nd [.call 1 [.own (lit (bool false)), .ref (via "r"), .ref (via "q")] [] [] true,
-          .scopeExit [["r"], ["more", "p", "q"]]] [5],
-        nd [.transfer 1 3] [],
-        nd [.scopeExit [["more", "p", "q"]]] [7],
+          .scopeExit [["r"], ["more", "p", "q"]]] [],
+        nd [.scopeExit [["more", "p", "q"]]] [6],
         nd [retUnit] []] }] }
 
-/-- `joinedTailRef` with its tail call writing into `p`'s argument temporary
-a reference to `main`'s `y`, the target of the edge the run did not take. -/
-def otherBranchTemporary : Lowered :=
+/-- `joinedTailRef` with its tail call passing for `p` a reference to `main`'s `y`, the target of the edge the run did not take. -/
+def otherBranchArgument : Lowered :=
   { joinedTailRef with
-    patch := [((1, 4), patchRow (fun p v =>
-      match p.root with
-      | .binding _ x => if x == tempName "arg" 1 then .ref (Place.binding ([], 0) "y") else v
-      | _ => v) id)] }
+    patch := [((1, 4), patchRow (fun _ v => v) (tailBinds fun x v =>
+      if x == "p" || x == entryName "p" then .ref (Place.binding ([], 0) "y") else v))] }
 
 #guard premisesHold joinedTailRef
 #eval expectEq "joinedTailRef's run" ((checkRun joinedTailRef).findings, (checkRun joinedTailRef).exit) ([], some 0)
-#eval expectEq "otherBranchTemporary's first unrealized step" (firstUnrealized otherBranchTemporary)
+#eval expectEq "otherBranchArgument's first unrealized step" (firstUnrealized otherBranchArgument)
   (some "function 1 node 4: what it leaves")
-#guard ((checkRun otherBranchTemporary).of "FrameAgrees").isEmpty
-#guard (match stepAt otherBranchTemporary (1, 5) with
-  | some (_, f, .ok store _ (.goto (1, 0))) =>
-    (match store.root? (.binding f.act "p") with
+#guard ((checkRun otherBranchArgument).of "FrameAgrees").isEmpty
+#guard (match stepAt otherBranchArgument (1, 4) with
+  | some (_, _, .ok _ _ (.tail (1, 0) args _)) =>
+    (match args.lookup "p" with
      | some (.ref q _) => q == Place.binding ([], 0) "y"
      | _ => false)
   | _ => false)
@@ -4328,14 +4128,13 @@ def emptyRangeArgs : Lowered :=
     { params := [("p", "Range<u64>", .ref), ("q", "Range<u64>", .ref), ("more", "bool", .own)],
       locals := [("r", "Range<u64>", .ref)],
       nodes := [
-        nd [.branch (B "more")] [1, 6],
+        nd [.branch (B "more")] [1, 5],
         nd [.branch (B "more")] [2, 3],
         nd [.formRef "r" (via "p")] [4],
         nd [.formRef "r" (via "q")] [4],
         nd [.call 1 [.ref (via "r"), .ref (via "q"), .own (lit (bool false))] [] [] true,
-          .scopeExit [["p", "q", "r", "more"]]] [5],
-        nd [.transfer 1 3] [],
-        nd [.scopeExit [["p", "q", "more"]]] [7],
+          .scopeExit [["p", "q", "r", "more"]]] [],
+        nd [.scopeExit [["p", "q", "more"]]] [6],
         nd [retUnit] []] }],
     facts := [(0, .le 0 0), (0, .leLen 0 (B "a")), (0, .leLen 0 (B "b"))] }
 
@@ -9382,8 +9181,7 @@ def tailDestination : Lowered :=
   { prog := [{
       locals := [("x", "u64", .own)], results := ["u64"],
       nodes := [
-        nd [.call 0 [] [] ["x"] true, .scopeExit [["x"]]] [1],
-        nd [.transfer 0 0] []] }] }
+        nd [.call 0 [] [] ["x"] true, .scopeExit [["x"]]] []] }] }
 
 #guard !premisesHold tailDestination
 #guard !callsTyped cells tailDestination.prog
@@ -11166,11 +10964,10 @@ def tailLengthWrite : Lowered :=
     { params := [("more", "bool", .own), ("p", "Range<u64>", .ref), ("q", "u64", .ref)],
       row := [rowReads "p", rowReads "q", rowWrites "p" [.measure Layout.len]],
       nodes := [
-        nd [.branch (B "more")] [1, 3],
+        nd [.branch (B "more")] [1, 2],
         nd [.call 1 [.own (lit (bool false)), .ref (via "p"), .ref (via "p" [.index "Range<u64>" 0])]
-          [via "p" [.measure Layout.len]] [] true, exit] [2],
-        nd [.transfer 1 3] [],
-        nd [exit] [4],
+          [via "p" [.measure Layout.len]] [] true, exit] [],
+        nd [exit] [3],
         nd [retUnit] []] }],
     nodeFacts := [((0, 1), .le 0 1), ((0, 1), .leLen 1 (B "a"))] }
 
@@ -11198,11 +10995,10 @@ def tailLengthRead (slot : Bool) : Lowered :=
                  ("r", "Range<u64>", .ref)],
       row := [rowReads "p" [.measure Layout.len], rowWrites "q", rowWrites "r"],
       nodes := [
-        nd [.branch (B "more")] [1, 3],
+        nd [.branch (B "more")] [1, 2],
         nd [.call 1 [.own (lit (bool false)), .ref (via "r"), .ref target, .ref next]
-          [target, next] [] true, exit] [2],
-        nd [.transfer 1 4] [],
-        nd [.assign (via "q") (.leaf (lit (u 8))), exit] [4],
+          [target, next] [] true, exit] [],
+        nd [.assign (via "q") (.leaf (lit (u 8))), exit] [3],
         nd [retUnit] []] }],
     nodeFacts := [((0, 1), .le 0 0), ((0, 1), .le 0 1), ((0, 1), .leLen 0 (B "a")),
       ((0, 1), .leLen 1 (B "a")), ((1, 1), .le 0 0), ((1, 1), .leLen 0 r),
