@@ -33,7 +33,7 @@ it, at a call node of a call of `fn`, or at another node of `fn`. -/
 inductive Began (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) : Machine P → ActId → String → Prop
   | start {m : Machine P} {fn : String} {f : Fn T K} {b : BodyView T} :
       AtNode prog r (Code.entry c : P) fn b.entry f b → Reaches c env (Machine.start c) m →
-      Began prog r c env m ([], 0) fn
+      Began prog r c env m (startFrame (P := P) c).act fn
   | call {m₀ m₁ m : Machine P} {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId} {gn : String} {k : Nat}
       {gf : Fn T K} {gb : BodyView T} {site : CallSite} :
       Began prog r c env m₀ g.act gn → BeginsAt c env m₀ s st g m₁ act → AtNode prog r g.point gn k gf gb →

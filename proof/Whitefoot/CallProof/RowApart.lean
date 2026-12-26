@@ -9,8 +9,8 @@ activation began (`Began`). `Setting.apart` is its claim: the covers of the
 activation's function are apart in the store in question (`CoversApart`), with
 the references the activation was passed read as they were. The caller's
 judgment gives it at a call node (`Linked.coversApart`), the starter's covers
-at an overlapped run's member and the trusted base at the entry
-(`covers_transfer`).
+at an overlapped run's member (`covers_transfer`), and the judgment of the
+call that starts the execution at the entry (`entry_apart`).
 -/
 
 namespace Kernel
@@ -112,7 +112,8 @@ theorem Setting.apart (H : Setting prog c r env m) {n : Machine P} {act : ActId}
       exact used
     have referents := (H.passed _ here n s st fr fn i f b path run rfl at').2.2 same
     rw [same] at referents
-    refine covers_transfer (H.entry fn f b at₀) (H.paths.cells _ _ _ _) ?_ (refs referents)
+    obtain ⟨e, made, still⟩ := H.entry
+    refine covers_transfer (entry_apart (made fn f b at₀) (H.cells _ _) (still fn f b at₀)) (H.paths.cells _ _ _ _) ?_ (refs referents)
     intro w cv x ts mem root res
     obtain ⟨us, res', shapes⟩ := alike at₀.fn at₀.body reached (entry_reachable b) mem root res
     exact ⟨us, res', shapes, ((H.kept n path).1 s st fr fn i f b run at').2.2 same w cv x ts us mem res res'⟩

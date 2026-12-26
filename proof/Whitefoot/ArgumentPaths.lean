@@ -212,8 +212,10 @@ structure BeginsAt [Code C P] (c : C) (env : Env) (m₀ : Machine P) (s : Strand
   fresh : ∀ y ∈ m₀.strands, ∀ h ∈ y.frames, h.act ≠ act
   begun : ∃ y ∈ m₁.strands, ∃ h ∈ y.frames, h.act = act
 
-/-- The frame an execution begins with. -/
-def startFrame [Code C P] (c : C) : Frame P := { point := Code.entry c, act := ([], 0), origin := [] }
+/-- The frame an execution begins with, that of the entry's activation. -/
+def startFrame [Code C P] (c : C) : Frame P :=
+  (((Machine.start c : Machine P).strands.head?).bind (·.frames.head?)).getD
+    { point := Code.entry c, act := ([], 0), origin := [] }
 
 /-- Owed by the reading of a program (#762): what place resolution [REF-1] and
 the reading's names give of the paths chapter 9 compares, at the points of a
@@ -307,7 +309,7 @@ def CoverPositionsKeptAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (e
       (r.states fn i).resolve cv = some (.path ⟨.refParam x, ts⟩) →
       (r.states fn k).resolve cv = some (.path ⟨.refParam x, us⟩) →
       SamePositions (r.val n fr) (r.val m₀ g) ts us) ∧
-    (fr.act = ([], 0) → ∀ w cv x ts us, (w, cv) ∈ comparedCovers f.boundary →
+    (fr.act = (startFrame (P := P) c).act → ∀ w cv x ts us, (w, cv) ∈ comparedCovers f.boundary →
       (r.states fn i).resolve cv = some (.path ⟨.refParam x, ts⟩) →
       (r.states fn b.entry).resolve cv = some (.path ⟨.refParam x, us⟩) →
       SamePositions (r.val n fr) (r.val (Machine.start c) (startFrame c)) ts us)
@@ -374,8 +376,8 @@ def ActivationKeepsArguments [DecidableEq T] [ContractReads K] [Code C P] (c : C
     (∀ m₀ s₀ st₀ g m₁ k, BeginsAt c env m₀ s₀ st₀ g m₁ fr.act → Reaches c env m₁ n →
       AtNode prog r g.point fn k f b → (b.node k).callSite? = none →
       SameReferents f.boundary m.store n.store fr.act m₀.store g.act) ∧
-    (fr.act = ([], 0) →
-      SameReferents f.boundary m.store n.store fr.act (Machine.start c : Machine P).store ([], 0))
+    (fr.act = (startFrame (P := P) c).act →
+      SameReferents f.boundary m.store n.store fr.act (Machine.start c : Machine P).store (startFrame (P := P) c).act)
 
 /-- An open statement's content (`ArgumentsStillSelect`), of the store of one
 machine `m`: each activation in use there (`InUse`) keeps its arguments
@@ -384,19 +386,99 @@ def ArgumentsStillSelectAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) 
     (r : Realization T P) (m : Machine P) : Prop :=
   ∀ act, InUse c env m act → ActivationKeepsArguments c env prog r m act
 
-/-- A condition on the trusted base that starts the entry with its invocation
-inputs [PROG-3], as chapter 9's proofs read it; part L14 states that condition
-of the arguments themselves (`EntryMeets`, `Safety.lean`). What the entry was
-passed keeps its covers apart (`CoversApart`) in the store of machine `m`, as
-the caller of every other activation proves of its arguments [EFF-5]: the
-places its row and contract name at its body's entry node, bases of ranges and
-the storage a path cut short ends at included. It is the base of
-`RowApartSound`'s induction over activations. -/
+/-! ## The call that starts an execution [PROG-3] -/
+
+/-- The caller of the entry: no function of the program, it has no reference
+parameter, so no row of its own holds two places apart (`rowApart`). -/
+def Boundary.outside : Boundary T K :=
+  { params := [], results := [], row := [], waits := false, requires := [], ensures := [], supplied := false }
+
+/-- The ordinary call that starts an execution [PROG-3], as its caller states
+it: the call, with the paths of its arguments; what the caller's state answers
+and resolves at it; the values of its positions; the activation whose bindings
+its paths are rooted at; and the path each reference passed was formed from. -/
+structure EntryCall (T : Type) where
+  site : CallSite
+  state : OverlapAt T
+  val : Valuation
+  act : ActId
+  passed : String → CodePath
+
+/-- What a call that passed the referents of activation `act` in store `start`
+still selects in store `now`, read as `ActivationKeepsArguments` reads a call
+of the program: the path of each argument a cover names selects, within its
+bounds and shapes, what the parameter's referent begins, and the caller's
+references are well formed. -/
+def EntryCall.Selects [DecidableEq T] [ContractReads K] (e : EntryCall T) (callee : Boundary T K) (start : Store)
+    (act : ActId) (now : Store) : Prop :=
+  heldWellFormed (start.recall now e.act) e.act = true ∧
+  ∀ w cv x u, (w, cv) ∈ comparedCovers callee → cv.root = .refParam x → rootSel start act (.refParam x) = some u →
+    (∃ paths, callee.argument e.site.args x = some (.ref paths)) ∧
+    (u.RootsIn fun R => start.recalls now act R = false ∧ start.recalls now e.act R = false) ∧
+    ∃ l u', e.state.resolve (e.passed x) = some l ∧
+      l.heldAt e.state.tc e.val (start.recall now e.act) e.act (fun _ => none) = true ∧
+      l.targetHeld e.state.tc e.val (start.recall now e.act) e.act (fun _ => none) = true ∧
+      l.select e.state.tc e.val (start.recall now e.act) e.act (fun _ => none) = some u' ∧ u.IsPrefix u'
+
+/-- The start is the ordinary call `e` of a function with boundary `callee`,
+which reads its paths as `o` and its positions as `v` at its entry node, and
+whose activation `act` begins in store `start`. PROG-3 has the implementation
+establish what any caller must; each clause names the rule it is of.
+
+- `judged`: every compared pair of the substituted row and contract reads, one
+  a write, is proved disjoint [EFF-5].
+- `answers`: what that proof takes of the caller's state is true [EFF-5].
+- `chosen`, `selects`: each reference passed is formed from a path of its
+  argument, within its bounds, and selects its storage [REF-1, REF-4].
+- `owned`: the caller passes storage of its own bindings, or a named constant
+  for a parameter the row does not write [CONST-2].
+- `cells`, `rooted`, `steps`: the caller and the callee read one table of cells
+  and resolve paths step by step, as `PathsResolveByStep` says of a call of the
+  program, and a position the call substituted has the callee's value
+  [EFF-1, EFF-5]. -/
+structure EntryCall.Made [DecidableEq T] [ContractReads K] (e : EntryCall T) (callee : Boundary T K)
+    (o : OverlapAt T) (v : Valuation) (start : Store) (act : ActId) : Prop where
+  judged : eff5Check (e.state.withRow (Boundary.outside : Boundary T K)) callee e.site = none
+  answers : ∀ q, e.state.pr q = true → q.holds e.state.tc e.val start e.act = true
+  chosen : ∀ y paths, callee.argument e.site.args y = some (.ref paths) → e.passed y ∈ paths
+  selects : e.Selects callee start act start
+  owned : ∀ y, (∃ x, (e.passed y).root = .binding x) ∨
+    (∃ k, (e.passed y).root = .constant k) ∧ ∀ w ∈ callee.row, w.root = y → w.cat ≠ .writes
+  cells : o.tc = e.state.tc
+  rooted : ∀ a l, e.state.resolve a = some l → l.known.root = a.root
+  steps : ∀ w cv q x ts l', ComparedAs callee e.site.args e.passed w cv q → (w, cv) ∈ comparedCovers callee →
+    cv.root = .refParam x → o.resolve cv = some (.path ⟨.refParam x, ts⟩) → e.state.resolve q = some l' →
+    .deref ∉ ts ∧ ∃ l us, e.state.resolve (e.passed x) = some l ∧ l' = l.extend us ∧
+      SameFrom l.endsMany ts us ∧ SamePositions v e.val ts us
+
+/-- A condition on the trusted base that starts the entry [PROG-3]: the start
+is the ordinary call `e` of the entry (`EntryCall.Made`). It speaks of the
+start alone. -/
+def EntryCallMade [DecidableEq T] [ContractReads K] [Code C P] (c : C) (prog : Prog T K) (r : Realization T P)
+    (e : EntryCall T) : Prop :=
+  ∀ (fn : String) (f : Fn T K) (b : BodyView T), AtNode prog r (Code.entry c : P) fn b.entry f b →
+    e.Made f.boundary (r.states fn b.entry) (r.val (Machine.start c) (startFrame c)) (Machine.start c : Machine P).store
+      (startFrame (P := P) c).act
+
+/-- What the entry was passed is still what the paths of the call `e` select in
+the store of machine `m`, as `ArgumentsStillSelectAt` says of a call of the
+program. No step before `m` takes that storage away, for the reason it takes
+none of another call's arguments: the call judged the entry's row against
+them. -/
+def EntryCallKeptAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (prog : Prog T K) (r : Realization T P)
+    (e : EntryCall T) (m : Machine P) : Prop :=
+  ∀ (fn : String) (f : Fn T K) (b : BodyView T), AtNode prog r (Code.entry c : P) fn b.entry f b →
+    e.Selects f.boundary (Machine.start c : Machine P).store (startFrame (P := P) c).act m.store
+
+/-- The base of `RowApartSound`'s induction over activations: the start is an
+ordinary call (`EntryCallMade`, the trusted base's) whose arguments' paths
+still select what it passed in the store of machine `m` (`EntryCallKeptAt`).
+`entry_apart` proves from the two that the covers of the entry's row and
+contract are apart there (`CoversApart`), as it is proved of every other
+call. -/
 def EntryReferentsApartAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (prog : Prog T K)
     (r : Realization T P) (m : Machine P) : Prop :=
-  ∀ (fn : String) (f : Fn T K) (b : BodyView T), AtNode prog r (Code.entry c : P) fn b.entry f b →
-    CoversApart f.boundary (r.states fn b.entry) (r.val (Machine.start c) (startFrame c))
-      ((Machine.start c : Machine P).store.recall m.store ([], 0)) ([], 0)
+  ∃ e : EntryCall T, EntryCallMade c prog r e ∧ EntryCallKeptAt c prog r e m
 
 /-- Owed by #1225, from the reading of a body (#762) and part L4 [SHARE-2,
 WAIT-1]: at a running frame of machine `m`, what a reference parameter of its

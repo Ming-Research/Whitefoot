@@ -122,8 +122,8 @@ the compared path does (`PathsResolveByStep`, `CoverPositionsKeptAt`), a window
 part that moved since the call included. So the call's judgment, applied to
 that store, keeps the covers apart (`CoversApart`), with the hypothesis at the
 caller for the answers of the caller's own row. An overlapped run's member has
-its starter's covers [WAIT-2], and the entry's first activation those of
-`EntryReferentsApartAt`. A parameter written beside a named constant is apart
+its starter's covers [WAIT-2], and the entry's first activation those the call
+that started it compared [PROG-3] (`EntryReferentsApartAt`). A parameter written beside a named constant is apart
 since no call passes a constant to a parameter its callee writes
 (`ConstArgsUnwritten`, CONST-2), and one beside the state an atomic statement
 of the function opens by `ParametersMissOpenedStatesAt`. -/
