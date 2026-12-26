@@ -607,22 +607,29 @@ def SiteCode.views (c : SiteCode) : Views SitePlace := fun o n =>
     | none => .run []
   else .run []
 
-/-- The place a view's place stands for at a site the root context's first
-activation reaches: the binding of that activation it names, where a statement
-of a run that is its member makes the access itself (`SitePlace.direct`). What a
-statement inside a member accesses may be reached under a condition only, and no
-place is given for it here. A binding is found through no word. -/
-def siteDenotes : Denotes SitePlace := fun o _ =>
-  { place := fun _ q x => o = [] ∧ q.direct = true ∧ ∃ r, q.place = ⟨.binding r, []⟩ ∧ x = Place.binding ([], 0) r
+/-- The place a view's place stands for at a site the root context reaches in
+the entry's activation `act` (`EntryStart.act`): the binding of that activation it
+names, where a statement of a run that is its member makes the access itself
+(`SitePlace.direct`). What a statement inside a member accesses may be reached
+under a condition only, and no place is given for it here. A binding is found
+through no word. -/
+def siteDenotesIn (act : ActId) : Denotes SitePlace := fun o _ =>
+  { place := fun _ q x => o = [] ∧ q.direct = true ∧ ∃ r, q.place = ⟨.binding r, []⟩ ∧ x = Place.binding act r
     words := fun _ _ _ => False
     found := fun _ _ _ _ => False }
 
-/-- `siteDenotes` as a function: the place a view's place stands for, if
-any (`sitePlace_eq_some_iff`). -/
-def sitePlace? (o : StrandId) (_ _ : Nat) (q : SitePlace) : Option Place :=
+/-- `siteDenotesIn` as a function: the place a view's place stands for, if
+any (`sitePlaceIn_eq_some_iff`). -/
+def sitePlaceIn? (act : ActId) (o : StrandId) (_ _ : Nat) (q : SitePlace) : Option Place :=
   match o, q.direct, q.place with
-  | [], true, ⟨.binding r, []⟩ => some (Place.binding ([], 0) r)
+  | [], true, ⟨.binding r, []⟩ => some (Place.binding act r)
   | _, _, _ => none
+
+/-- The places a view stands for where the entry receives nothing, so that
+its activation is the root context's first. -/
+def siteDenotes : Denotes SitePlace := siteDenotesIn ([], 0)
+
+def sitePlace? : StrandId → Nat → Nat → SitePlace → Option Place := sitePlaceIn? ([], 0)
 
 /-! ## The code with sites and the code without -/
 
