@@ -1,0 +1,25 @@
+fn below_two(x: u64) -> result: u64 pure contract {
+  requires x < 2_u64;
+} {
+  return x;
+}
+
+fn replace(r: &Ring<u64>, i: u64) -> result: u64 reads(r.cap), reads(r.head), writes(r[i]) contract {
+  requires i < r^.len;
+  requires r^.head < 2_u64;
+  requires r^.cap < 2_u64;
+} {
+  set r^[i] = 5_u64;
+  let head = r^.head;
+  let cap = r^.cap;
+  let first = below_two(x: head);
+  let second = below_two(x: cap);
+  return first +wrap second;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let r = box_ring_new::<u64>(capacity: 1_u64);
+  place_back(window: &r.inner, value: 1_u64);
+  let got = replace(r: &r.inner, i: 0_u64);
+  return std::process::exit_status(code: 0_u8);
+}

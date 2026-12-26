@@ -58,16 +58,18 @@ pub(super) const fn entry_outside_postcondition_repair() -> &'static str {
 
 /// [REL-5] a written form the draft's rules do not form, by how it fails
 /// the rule's condition: each sentence names the source change at the
-/// refused form that lets the relation form. A bare truth value and a relation
-/// compared with `==` or `!=` have none: the accepted forms write `is True`
-/// and truth rows applied to relations, which the active grammar does not
-/// admit in a clause, so no program carries those repairs out. A relation of
-/// too many nodes, which the active rules accept, has none yet either. The
-/// switch to the draft's rules (#480) adds them with the programs that do.
+/// refused form that lets the relation form. A relation of too many nodes,
+/// which the active rules accept, has none yet (#480).
 pub(super) const fn relation_not_formed(reason: super::super::RelationRefusal) -> Option<&'static str> {
     use super::super::RelationRefusal;
     Some(match reason {
-        RelationRefusal::BareTruth | RelationRefusal::RelationAsValue | RelationRefusal::TooManyNodes => return None,
+        RelationRefusal::TooManyNodes => return None,
+        RelationRefusal::BareTruth => {
+            "name the truth value the relation states: write it followed by `is True`, or by `is False` for its negation"
+        }
+        RelationRefusal::RelationAsValue => {
+            "combine relations with truth rows, each side being a relation such as `flag is True`: write `bnot(bxor(a, b))` for `a == b`, and `bxor(a, b)` for `a != b`"
+        }
         RelationRefusal::Product => {
             "multiply only by a constant expression: write one factor as an integer literal, a named integer const or an integer const generic"
         }
@@ -185,6 +187,68 @@ pub(super) fn text_length_repair(byte_length: u64, declared_length: u64) -> Stri
 pub(super) fn effect_row_repair(expected: &str) -> String {
     format!(
         "declare the row as `{expected}`, which covers every access the body makes and no other"
+    )
+}
+
+/// [EFF-1] a write entry for a measure other than a window's `len`: `instead`
+/// is the entry a function that changes the measure writes in its place, and
+/// none where the row writes that already. Where that is a paged window's
+/// length, `page_count` is the path of its page count, one path with the
+/// length though it is not spelled below it. `windows`
+/// are those of which `instead` names a part or a page and whose length no
+/// entry before this one names.
+pub(super) fn written_measure_repair(
+    path: &str,
+    instead: Option<&str>,
+    page_count: Option<&str>,
+    windows: &[&str],
+) -> String {
+    match instead {
+        Some(instead) => {
+            let count = page_count.map_or_else(String::new, |count| format!(" or for `{count}`"));
+            let lengths = if windows.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    ", and also name {}, each unless another entry names that length or its window, with `reads` where the function leaves the length as it is and with `writes` where it changes it",
+                    lengths_of(windows)
+                )
+            };
+            format!(
+                "if the function changes `{path}`, replace this entry with `writes({instead})`, placed among the `writes` entries by the bytes of the paths, and delete each other entry at or below `{instead}`{count}{lengths}; otherwise delete this entry, and write `pure` where no entry is left"
+            )
+        }
+        None => "delete this entry: another `writes` entry of the row covers the change".to_owned(),
+    }
+}
+
+/// The lengths of `windows`, as a sentence lists them.
+fn lengths_of(windows: &[&str]) -> String {
+    windows
+        .iter()
+        .map(|window| format!("`{window}.len`"))
+        .collect::<Vec<_>>()
+        .join(" and ")
+}
+
+/// [EFF-1] a part or a page of a window whose length the row does not name.
+/// Whether the length is read or written is not told by the entry: a page
+/// written at an index computed in the body only reads it, and a function
+/// that reads a page may also append.
+pub(super) fn unnamed_length_repair(
+    windows: &[&str],
+    reading: &str,
+    writing: &str,
+    entry: &str,
+) -> String {
+    let lengths = lengths_of(windows);
+    let each = if windows.len() > 1 {
+        ", choosing `reads` or `writes` for each of these lengths on its own"
+    } else {
+        ""
+    };
+    format!(
+        "name {lengths}: declare the row as `{reading}` where the function leaves the length as it is, as when it selects a page or replaces an element, or as `{writing}` where it changes the length{each}; or, where the function reaches no such part, delete `{entry}`, and write `pure` where no entry is left"
     )
 }
 

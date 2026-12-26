@@ -225,7 +225,8 @@ declarations being those of `inv`, read from L3's cells only; none where `t`
 does not supply the step [EFF-1, MSR-1, TYPE-10, WIN-2, REF-4]. A field is
 one of its struct's declared fields, and a payload field one of its
 variant's, each at the type's arguments; a measure is one the type's Measures
-cell names; an index selects the element type where the Subscript cell gives
+cell names, the page count apart, whose path names the length's word [EFF-1,
+OP-15]; an index selects the element type where the Subscript cell gives
 a subscript, and a range the range reference the type forms; a page, where
 the Subscript cell gives pages, selects a run of the elements; and a window
 part, where the Measures cell gives both `len` and `cap` [WIN-1], selects an
@@ -243,7 +244,7 @@ loop-header summary, so no row names one [EFF-1]. -/
 def l3Step (inv : Inventory) : Ty → RStep → Option Ty
   | .param _, _ => none
   | _, .below _ _ => none
-  -- spec EFF-1 f9aab5ae9061f59f
+  -- spec EFF-1 716df975ff366d8c
   | .run p e, s =>
     match s with
     | .measure "len" => some Ty.u64
@@ -260,7 +261,7 @@ def l3Step (inv : Inventory) : Ty → RStep → Option Ty
       ((d.variants.find? (·.name == v)).bind fun x => x.fields.find? (·.name == n)).map
         (·.ty.subst ts cs fs)
     | _, _ => none
-  | t, .measure n => if (measuresOf inv t).any (·.name == n) then some Ty.u64 else none
+  | t, .measure n => if (measuresOf inv t).any (fun m => m.name == n && m != .pageCount) then some Ty.u64 else none
   | t, .index _ => if (rowOf inv t).subscript.any (· != .noSubscript) then elementType inv t else none
   | t, .range _ _ => rangeReference inv t
   | t, .page _ =>
