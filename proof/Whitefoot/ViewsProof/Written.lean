@@ -57,7 +57,7 @@ theorem contributed_covers {P : Type} {tc : TypeCells T} {pr : Nat → Nat → Q
     (selects : concretizesB tc (r.val m fr) (formationStore m.store now fr.act l.known.root) fr.act l q = true)
     (stored : write = true →
       l.stored tc (r.val m fr) (formationStore m.store now fr.act l.known.root) fr.act q = true)
-    (passed : PassedIn (r.states (vm.name k) (vm.node k j)).opened now fr.act q) :
+    (passed : PassedIn (r.states (vm.name k) (vm.node k j)).openedNames now fr.act q) :
     ∃ y ∈ contributed, (write = true → y.write = true) ∧ ∃ x, y.path.root = .refParam x ∧
       ∀ n ≤ (anchorSteps y.path.steps).length, ∃ z ∈ r.reachedAt m now fr (vm.name k) (vm.node k j) write
         { y.path with steps := y.path.steps.take n }, z.covers q = true := by
@@ -183,7 +183,7 @@ theorem access_covered {R : Realized C P T} {prog : Prog T K} {r : Realization T
     (result : execRow st.reach (Code.rowAt R.code fr.point fr.act) m.store [] = .ok store evs ctl) {n : Nat}
     {a : Access} {now : Store} (at_ : (RowEvent.accesses evs)[n]? = some a)
     (before : rowStoreBefore R.code m st fr n = some now)
-    (passed : PassedIn (r.states fn i).opened now fr.act a.place) :
+    (passed : PassedIn (r.states fn i).openedNames now fr.act a.place) :
     f ∈ prog ∧ i < v.nodes.length ∧ ∃ y ∈ nodeContributes prog v i, (a.writes = true → y.write = true) ∧
       ∃ x, y.path.root = .refParam x ∧ ∀ n ≤ (anchorSteps y.path.steps).length,
         ∃ q ∈ r.reachedAt m now fr fn i a.writes { y.path with steps := y.path.steps.take n },
@@ -285,7 +285,7 @@ theorem rowDeclared_of_views [TypeSys T] {R : Realized C P T} {prog : Prog T K} 
     (hf : prog.fn? fn = some f) (hv : f.body = some v)
     (result : execRow st.reach (Code.rowAt R.code fr.point fr.act) m.store [] = .ok store evs ctl) :
     ∀ (n : Nat) (a : Access) (now : Store), (RowEvent.accesses evs)[n]? = some a →
-      rowStoreBefore R.code m st fr n = some now → PassedIn (r.states fn i).opened now fr.act a.place →
+      rowStoreBefore R.code m st fr n = some now → PassedIn (r.states fn i).openedNames now fr.act a.place →
       ∃ e ∈ f.boundary.row, (a.writes = true → e.cat = .writes) ∧
         ∃ q ∈ r.reachedAt m now fr fn i a.writes ⟨.refParam e.root, e.steps⟩, q.covers a.place = true := by
   intro n a now at_ before passed

@@ -218,7 +218,18 @@ which one of its parameters may name. -/
 def besideOpened [DecidableEq T] (self : Boundary T K) (o : OverlapAt T) (p q : RPlace T) : Bool :=
   !p.hasDeref && !q.hasDeref &&
     match p.root, q.root with
-    | .refParam x, .state s => self.refParams.contains x && o.opened.contains s
+    | .refParam x, .state s => self.refParams.contains x && o.openedNames.contains s
+    | _, _ => false
+
+/-- Whether `p` and `q` are rooted at states that atomic statements of the
+body open, declared with different types, and neither path holds a referent
+step: an object keeps the type it was created with [SHARE-1], so the two
+bindings name different objects. Two states of one type may be one object,
+which a statement may name twice [SHARE-2]. -/
+def statesApart [DecidableEq T] (o : OverlapAt T) (p q : RPlace T) : Bool :=
+  !p.hasDeref && !q.hasDeref &&
+    match p.root, q.root with
+    | .state s, .state u => o.opened.any fun (x, t) => x == s && o.opened.any fun (y, t') => y == u && t != t'
     | _, _ => false
 
 -- spec EFF-5 ef20ed75fd602de5
@@ -233,7 +244,7 @@ L12's permission judgment take their answers as a parameter with no boundary
 in reach, and read this answer once their answer at a node is built from the
 same row; until then they answer that such places overlap, which refuses more
 and admits no pair this answer refuses. A place that holds a referent step is
-apart from none: the step may select another root's storage. Three cases are
+apart from none: the step may select another root's storage. Four cases are
 apart.
 - The places are rooted at different reference parameters, each lies under a
   path a caller compares at its parameter (`comparedCovers`: an entry of the
@@ -257,6 +268,9 @@ apart.
   (`besideOpened`): a statement begins only where its strand holds no state,
   so nothing passed to the function names the state it opens [WAIT-1]. No row
   entry is needed.
+- They are rooted at two states that atomic statements of the body open, of
+  different declared types, neither path with a referent step
+  (`statesApart`). No row entry is needed.
 
 Part L6's
 statement `RowApartSound` says this answer is true where each cover selects
@@ -275,6 +289,7 @@ def rowApart [DecidableEq T] [ContractReads K] (self : Boundary T K) (o : Overla
   | .constant _, .refParam _ => under q true
   | .refParam _, .state _ => besideOpened self o p q
   | .state _, .refParam _ => besideOpened self o q p
+  | .state _, .state _ => statesApart o p q
   | _, _ => false
 
 /-- The state at a node of `self`'s body with its answer to `Query.apart` the

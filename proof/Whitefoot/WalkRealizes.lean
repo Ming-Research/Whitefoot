@@ -102,7 +102,7 @@ def frameFactsB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat →
   | none => true
 
 /-- What a walk checks of the state at a strand: the contents when a guard
-can be evaluated, and that the object of a begin has a record. It needs no
+can be evaluated, and that each object of a begin has a record. It needs no
 contents to begin waiting. The types a begin names are judged against the
 creations on the walked path (`beginsTyped`). -/
 def strandStatesB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
@@ -110,7 +110,7 @@ def strandStatesB (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P
   guardStateFit tc prog nodeOf m st &&
     match beginCapture c m st with
     | none => true
-    | some (_, _, o) => m.walks.any (·.1 == o)
+    | some (_, _, os) => os.all fun o => m.walks.any (·.1 == o)
 
 /-- Realization at running frames, and what a machine passed owes of the
 shared states there and at all guard attempts (`MachineFacts`). -/
@@ -161,14 +161,14 @@ structure Created (Ty : Type) where
   made : List (ObjId × Ty) := []
   ok : Bool := true
 
-/-- Whether each begin a strand's next step makes is on an object `made`
-holds and at every type `made` gives it (`beginAtType`). -/
+/-- Whether each begin a strand's next step makes is on objects `made` holds,
+each at every type `made` gives it (`beginAtType`). -/
 def beginsTyped (c : C) (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (made : List (ObjId × Ty)) (m : Machine P) : Bool :=
   m.strands.all fun st =>
     match beginCapture c m st with
     | none => true
-    | some (f, after, o) =>
+    | some (f, after, os) => os.all fun o =>
       made.any (·.1 == o) && made.all fun x => x.1 != o || beginAtType tc prog nodeOf st.frames f after o x.2
 
 /-- The carried value at the next machine of a path. -/

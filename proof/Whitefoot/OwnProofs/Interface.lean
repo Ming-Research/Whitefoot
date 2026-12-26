@@ -297,20 +297,18 @@ def ownersLive (store : Store) (b : Body Ty) (act : ActId) (holes releasing : Li
 
 /-- The new binder at a begin waits for this object. No other control
 defers a content check past the row. -/
-def Control.waitingBinder {P : Type} (ctl : Control P) (node : Node Ty) : Option (String × Place) :=
+def Control.waitingBinder {P : Type} (ctl : Control P) (node : Node Ty) : List (String × Place) :=
   match ctl with
-  | .atomicBegin o .. =>
+  | .atomicBegin o hd _ =>
     match node.evs with
-    | [.atomicBegin x ..] => some (x, ⟨.state o, []⟩)
-    | _ => none
-  | _ => none
+    | [.atomicBegin x _ g] => (x, ⟨.state o, []⟩) :: (g.beside.zip hd.beside).map fun ((y, _), i) => (y, ⟨.state i, []⟩)
+    | _ => []
+  | _ => []
 
-/-- Only the new binder can defer the fit of the captured object. This
+/-- Only the new binders can defer the fit of the captured objects. This
 list is used for referent contents alone, never ownership or effects. -/
-abbrev referentHoles (waiting : Option (String × Place)) (name : String) (holes : List Place) : List Place :=
-  match waiting with
-  | none => holes
-  | some (x, q) => if x == name then q :: holes else holes
+abbrev referentHoles (waiting : List (String × Place)) (name : String) (holes : List Place) : List Place :=
+  (waiting.filterMap fun (x, q) => if x == name then some q else none) ++ holes
 
 /-- Whether the frame of activation `act` agrees with the analysis's state
 `a` at a node of body `b`, in a store and a trace, but at the places `holes`
@@ -334,7 +332,7 @@ Only a begin's row result supplies `waiting`. A waiting machine checks
 ordinary agreement with the state on entry to the node. -/
 def frameAgrees (tc : TypeCells Ty) (val : Valuation) (store : Store) (trace : History)
     (rootTy : Root → Option Ty) (b : Body Ty) (act : ActId) (holes releasing : List Place) (a : AState Ty)
-    (waiting : Option (String × Place) := none) :
+    (waiting : List (String × Place) := []) :
     Bool :=
   fitsIn tc store b act holes a &&
   ownersLive store b act holes releasing a &&
@@ -851,12 +849,13 @@ def rowHoles (entry : Store) (b : Body Ty) (act : ActId) (dests : List Place) : 
 
 /-- The places whose contents can change partway through a row. Only
 strict descendants of these entry targets need the extra occupancy
-argument. A waiting begin has no open state on entry. -/
+argument. Every state of the open statement is one, a state it only reads
+included. A waiting begin has no open state on entry. -/
 def rowEntryTargets (entry : Store) (b : Body Ty) (act : ActId) (j : Nat) : List Place :=
-  rowHoles entry b act [] ++ (b.openState j entry act).toList
+  rowHoles entry b act [] ++ b.openState j entry act
 
 /-- The places a row's occupancy is asked of (`slotFilled`): those in its
-activation, and those strictly under a reached entry target or the state of
+activation, and those strictly under a reached entry target or a state of
 the statement open on entry. The shape of what a reference selects elsewhere
 outside the activation says it is there. -/
 def OccupancyAsked (entry : Store) (b : Body Ty) (act : ActId) (j : Nat) (q : Place) : Prop :=
@@ -867,7 +866,7 @@ its state. The row's end checks that state via `openStateFit`. -/
 def selectionHoles {P : Type} (entry : Store) (b : Body Ty) (act : ActId) (j : Nat)
     (node : Node Ty) (ctl : Control P) (name : String) : List Place :=
   rowHoles entry b act ctl.pendingDest ++
-    referentHoles (ctl.waitingBinder node) name (b.openState j entry act).toList
+    referentHoles (ctl.waitingBinder node) name (b.openState j entry act)
 
 /-- Whether the reference variable `h` of activation `act` of body `b` has the
 selection `w` in store `s` and trace `trace`: its binding holds `w.held`,
@@ -2076,6 +2075,12 @@ def CoveringSelection (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : 
   concretize c.tc val (formationStore entry now act r.root) act r = some outer ∧
   (∀ q ∈ x.places, outer.holds q = true) ∧ (∀ b ∈ x.base?, outer.base? = some b ∨ outer.holds b = true)
 
+/-- The roots are states two bindings of the body's atomic statements open,
+declared with different types: an object keeps the type it was created with
+[SHARE-1], so the bindings name different objects. -/
+def StatesBeside (b : Body Ty) (p q : SRoot) : Prop :=
+  ∃ x y, p = .state x ∧ q = .state y ∧ x ∈ b.atomicBinders ∧ y ∈ b.atomicBinders ∧ b.decl? x ≠ b.decl? y
+
 /-- One of two roots is a reference parameter's referent and the other the
 state an atomic statement of the body opens. -/
 def ParameterBesideState (p q : SRoot) : Prop :=
@@ -2109,7 +2114,7 @@ def RowComparisons (c : Ctx Ty) (val : Valuation) (entry now : Store) (act : Act
       ((∃ r s a b u v, CoveringSelection c val entry now act p x r a u ∧
         CoveringSelection c val entry now act q y s b v ∧ (a = true ∨ b = true) ∧
         (Query.apart r s).holds c.tc val entry act = true) ∨
-      (ParameterBesideState p.root q.root ∧ RootsBeside entry now act p.root q.root))
+      ((ParameterBesideState p.root q.root ∨ StatesBeside c.body p.root q.root) ∧ RootsBeside entry now act p.root q.root))
 
 def Sel.missesBase (x y : Sel) : Prop :=
   ∀ w ∈ x.places, ∀ b ∈ y.base?, w.covers b = false
@@ -2837,15 +2842,15 @@ def RowBoundarySelected : Prop :=
             q.covers t = true → t ≠ q → slotFilled d.R.tc s (d.R.rootTy d.st.frames s) t = true) ∧
           selectorRootsLive s w.held = true
 
-/-- At a row's end, the declared type the stack gives the object whose state
-the statement open on entry holds (`rootTy`) is that statement binding's
-declared type [SHARE-2]. Each begin checks every statement binding on the
+/-- At a row's end, the declared type the stack gives an object whose state
+the statement open on entry holds (`rootTy`) is the declared type of each of
+the statement's bindings that names it [SHARE-2]. Each begin checks every statement binding on the
 stack that names the object against its creation (`beginAtType`); this
 carries that agreement to the end of a row the statement stays open
 across. `RowHeldFit` reads it to type the places under the open state. -/
 def OpenStateRootTyped : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (x : String) (t : Ty) (q : Place),
-    d.b.openBinder d.j = some x → d.b.decl? x = some (t, .ref) → boundState d.m.store d.f.act x = some q →
+    x ∈ d.b.openBinders d.j → d.b.decl? x = some (t, .ref) → boundState d.m.store d.f.act x = some q →
     d.R.rootTy d.st.frames d.store q.root = some t
 
 /-- Part 6c3: in the input, output and every event prefix of a node

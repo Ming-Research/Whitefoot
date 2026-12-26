@@ -459,8 +459,9 @@ def evAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty
   | .join => []
   | .joinOne _ => []
   | .handle _ h => resolveAccesses kw c st h ++ [⟨.read, resolve st h, false, some h, none⟩]
-  | .atomicBegin x h _ =>
-    resolveAccesses kw c st h ++ [⟨.read, resolve st h, false, some h, none⟩, ⟨.write, [bindingLoc x], false, none, none⟩]
+  | .atomicBegin x h g =>
+    ((g.named x h).flatMap fun (_, q) => resolveAccesses kw c st q ++ [⟨.read, resolve st q, false, some q, none⟩]) ++
+      (g.named x h).map fun (y, _) => ⟨.write, [bindingLoc y], false, none, none⟩
   | .atomicEnd _ => []
 
 /-- The accesses of a node's events from the one at index `k` on, each judged
@@ -884,7 +885,7 @@ def Ev.names : Ev Ty → List String
   | .join => []
   | .joinOne x => [x]
   | .handle x h => x :: h.root.name?.toList
-  | .atomicBegin x h g => x :: h.root.name?.toList ++ g.flatMap fun q => q.root.name?.toList
+  | .atomicBegin x h g => ((g.named x h).flatMap fun (y, q) => y :: q.root.name?.toList) ++ g.guard.flatMap fun q => q.root.name?.toList
   | .atomicEnd x => [x]
 
 /-- The reference variables whose loop-head identities (`Sym.header`) the
@@ -1321,10 +1322,11 @@ def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) 
       tc.handle th && (tc.state th).isSome && (tx == th || readOnlyHandleOf tc tx th)
     | _, _ => false
   | .atomicBegin x h g =>
-    match b.decl? x, b.placeTy tc h with
-    | some (tx, .ref), some th =>
-      tc.handle th && tc.state th == some tx && g.all (stepsTyped tc b) && g.all (layoutTyped tc b)
-    | _, _ => false
+    ((g.named x h).all fun (y, q) =>
+      match b.decl? y, b.placeTy tc q with
+      | some (tx, .ref), some th => tc.handle th && tc.state th == some tx
+      | _, _ => false) &&
+      g.guard.all (stepsTyped tc b) && g.guard.all (layoutTyped tc b)
   | .start f args dest =>
     match prog[f]? with
     | some cb =>
@@ -1346,7 +1348,7 @@ def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) 
 
 /-- The places an atomic statement's guard reads, through its binding. -/
 def Ev.guardPlaces : Ev Ty → List (RPlace Ty)
-  | .atomicBegin _ _ g => g
+  | .atomicBegin _ _ g => g.guard
   | _ => []
 
 /-- Whether the symbol of each key step a place writes is captured from a
@@ -1555,9 +1557,9 @@ def Body.isRefParam (b : Body Ty) (x : String) : Bool :=
 
 /-- The bindings of a body's atomic statements. -/
 def Body.atomicBinders (b : Body Ty) : List String :=
-  b.nodes.flatMap fun node => node.evs.filterMap fun
-    | .atomicBegin x _ _ => some x
-    | _ => none
+  b.nodes.flatMap fun node => node.evs.flatMap fun
+    | .atomicBegin x h g => (g.named x h).map (·.1)
+    | _ => []
 
 /-- Whether a node is the end of the atomic statement whose binding is `x`,
 and nothing else. -/
@@ -1665,7 +1667,7 @@ def Body.atomicsFormed (b : Body Ty) : Bool :=
         (match node.evs with
          | [.atomicEnd x] =>
            node.back.isNone && !node.succ.isEmpty &&
-             node.succ.all fun k => ((b.nodes[k]?).map (·.exitsAlone x)).getD false
+             node.succ.all fun k => (b.statementBinders x).all fun y => ((b.nodes[k]?).map (·.exitsAlone y)).getD false
          | _ => true) &&
         binders.all fun x =>
           !node.evs.any (fun e =>
@@ -1673,7 +1675,9 @@ def Body.atomicsFormed (b : Body Ty) : Bool :=
             | .scopeExit scopes => scopes.flatten.contains x
             | _ => false) ||
           (node.exitsAlone x && (backPreds b j).isEmpty &&
-            (preds b j).all fun i => ((b.nodes[i]?).map (·.endsAtomic x)).getD false)
+            (preds b j).all fun i => ((b.nodes[i]?).map fun n => match n.evs with
+              | [.atomicEnd y] => (b.statementBinders y).contains x
+              | _ => false).getD false)
 
 /-- Whether a program has the form part L2's construct table gives it: every
 reached node is formed (`programNodesFormed`), every edge of every body is the
@@ -1893,6 +1897,7 @@ def apartGround (tc : TypeCells Ty) (pr : Query Ty → Bool) (b : Body Ty)
     | .refParam x, .constant c => besideConst x p c
     | .constant c, .refParam y => besideConst y q c
     | .refParam x, .state s | .state s, .refParam x => b.isRefParam x && b.atomicBinders.contains s
+    | .state s, .state u => b.atomicBinders.contains s && b.atomicBinders.contains u && b.decl? s != b.decl? u
     | _, _ => false
 
 /-- Whether a written path is structural: its place's declared type has
@@ -1937,7 +1942,7 @@ They are accesses of the statement and none of the row that begins it, so
 def Ev.guardAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) : Ev Ty → List (SAccess Ty)
   | .atomicBegin x h g =>
     let inside := (evStep c st (.atomicBegin x h g)).1
-    g.flatMap fun p => resolveAccesses kw c inside p ++ valueRead kw c inside p
+    g.guard.flatMap fun p => resolveAccesses kw c inside p ++ valueRead kw c inside p
   | _ => []
 
 /-- Whether every function's effect row covers what its body reaches through
@@ -2195,13 +2200,12 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (no
      | some (.handle x h) => dest == Place.binding act x && handleNames o h && next n
      | _ => false)
   | .atomicBegin o hd n =>
-    -- An event of this chapter binds one state, so a statement that names a
-    -- state beside its target realizes no node, though the machine runs it.
-    -- #2125 extends the event.
-    (rels.isEmpty && hd.beside.isEmpty) &&
+    rels.isEmpty &&
     (match evs.getLast? with
-     | some (.atomicBegin x h _) =>
-       store.root? (.binding act x) == some (.ref ⟨.state o, []⟩) && handleNames o h && next n
+     | some (.atomicBegin x h g) =>
+       (store.root? (.binding act x) == some (.ref ⟨.state o, []⟩) && handleNames o h &&
+         (g.beside.length == hd.beside.length && (g.beside.zip hd.beside).all fun ((y, q), i) =>
+           store.root? (.binding act y) == some (.ref ⟨.state i, []⟩) && handleNames i q)) && next n
      | _ => false)
   | .atomicEnd n =>
     rels.isEmpty &&
@@ -2884,8 +2888,8 @@ compares with the handle the statement read [SHARE-2]. -/
 def atomicBindMatches (act : ActId) (evs : List (Ev Ty)) (r : Root) (ts : List Place) (base : RefSupport) :
     Bool :=
   match evs.getLast? with
-  | some (.atomicBegin x _ _) =>
-    r == .binding act x && base == ⟨none, []⟩ &&
+  | some (.atomicBegin x h g) =>
+    ((g.named x h).any fun (y, _) => r == .binding act y) && base == ⟨none, []⟩ &&
       (match ts with
        | [⟨.state _, []⟩] => true
        | _ => false)
@@ -2896,8 +2900,8 @@ even when the store still holds the same reference from an earlier visit.
 This binding has no written formation path in the source captures. -/
 def atomicBindingRecorded (act : ActId) (evs : List (Ev Ty)) (rows : List RowEvent) : Bool :=
   match evs with
-  | [.atomicBegin ..] => rows.any fun
-    | .refBind r ts base => atomicBindMatches act evs r ts base
+  | [.atomicBegin x h g] => (g.named x h).all fun (y, _) => rows.any fun
+    | .refBind r ts base => r == .binding act y && atomicBindMatches act evs r ts base
     | .access .. => false
   | _ => true
 
@@ -3387,18 +3391,27 @@ def boundState (s : Store) (act : ActId) (x : String) : Option Place :=
   | some (.ref ⟨.state o, []⟩) => some ⟨.state o, []⟩
   | _ => none
 
-/-- Which statement, if any, is open on entry to the node. -/
+/-- Which statement, if any, is open on entry to the node, by its target's
+binding. -/
 def Body.openBinder (b : Body Ty) (j : Nat) : Option String :=
   (b.opensOnEntry[j]?).join.join
 
-/-- Only the statement open at entry owns a state during this row.
-Bindings that survive a scope exit do not put the state in this list. -/
-def Body.openState (b : Body Ty) (j : Nat) (s : Store) (act : ActId) : Option Place :=
-  (b.openBinder j).bind (boundState s act)
+/-- Every binding of the statement open on entry to the node, its target's
+first [SHARE-2]. -/
+def Body.openBinders (b : Body Ty) (j : Nat) : List String :=
+  match b.openBinder j with
+  | some x => b.statementBinders x
+  | none => []
 
-/-- At row exit check the whole captured state, allowing the actual
-destination of a consuming update to await its result [OP-12]. An end
-hands back a complete value [SHARE-3]. -/
+/-- The states of the statement open at entry, the only states the strand
+holds during this row. Bindings that survive a scope exit do not put a state
+in this list. -/
+def Body.openState (b : Body Ty) (j : Nat) (s : Store) (act : ActId) : List Place :=
+  (b.openBinders j).filterMap (boundState s act)
+
+/-- At row exit check each captured state whole, allowing the actual
+destination of a consuming update, which lies in the target's state, to await
+its result [OP-12]. An end hands back complete values [SHARE-3]. -/
 def openStateFit {P : Type} (c : Ctx Ty) (entry after : Store) (act : ActId)
     (node : Node Ty) (ctl : Control P) : Bool :=
   match c.body.openBinder c.node with
@@ -3407,13 +3420,13 @@ def openStateFit {P : Type} (c : Ctx Ty) (entry after : Store) (act : ActId)
     | .atomicEnd _ => false
     | _ => true
   | some x =>
-    match c.body.decl? x, boundState entry act x with
-    | some (t, .ref), some q =>
-      let holes := match node.evs.getLast?, ctl with
-        | some (.update p ..), .call _ _ [d] _ => if targetConsumed c p then [d] else []
-        | _, _ => []
-      holdsFitExcept c.tc after t q holes
-    | _, _ => false
+    let holes := match node.evs.getLast?, ctl with
+      | some (.update p ..), .call _ _ [d] _ => if targetConsumed c p then [d] else []
+      | _, _ => []
+    (c.body.statementBinders x).all fun y =>
+      match c.body.decl? y, boundState entry act y with
+      | some (t, .ref), some q => holdsFitExcept c.tc after t q holes
+      | _, _ => false
 
 /-- What the access at index `n` of the row found at its place: the value
 there in the store just before it. -/
@@ -3632,7 +3645,7 @@ def evWrites (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → O
   | .formRef _ _ | .formEntries _ _ _ _ => [.reference .bound]
   | .formRange _ b _ _ => if (c.body.placeTy c.tc b).isSome then [.reference .bound] else []
   | .selectRef _ _ bs => bs.map fun _ => .reference .bound
-  | .atomicBegin _ _ _ => [.reference .bound]
+  | .atomicBegin x h g => (g.named x h).map fun _ => .reference .bound
   | .update _ _ _ _ | .read _ | .test _ _ | .branch _ | .ret _ _ | .storeRef _ _ | .share _ _ _
   | .scopeExit _ | .start _ _ _ | .join | .joinOne _ | .handle _ _ | .atomicEnd _ => []
 
@@ -3982,34 +3995,40 @@ def CreatedAs {C P : Type} [Code C P] (c : C) (env : Env) (prog : OwnProgram Ty)
     o = (f.origin, (before.counts f.origin).creations) ∧ stepBy c env before s = some next ∧
     Reaches c env next m
 
-/-- At a begin, take the actual control's object and the bindings in
-the store left by this row. The object need not be available yet. -/
+/-- At a begin, take the actual control's objects, its target and those
+beside it, and the bindings in the store left by this row. The objects need
+not be available yet. -/
 def beginCapture {C P : Type} [Code C P] (c : C) (m : Machine P) (st : Strand P) :
-    Option (Frame P × Store × ObjId) :=
+    Option (Frame P × Store × List ObjId) :=
   match st.pending, st.mode, st.frames with
   | [], .run, f :: _ =>
     match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
-    | .ok store _ (.atomicBegin o ..) => some (f, store, o)
+    | .ok store _ (.atomicBegin o h _) => some (f, store, h.held o)
     | _ => none
   | _, _, _ => none
 
-/-- The statement at the top frame's point. -/
+/-- The statement at the top frame's point: its bindings, each with the place
+of its handle. -/
 def statementAt {P : Type} (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat)) (f : Frame P) :
-    Option (Body Ty × String × RPlace Ty) := do
+    Option (Body Ty × List (String × RPlace Ty)) := do
   let (fn, j) ← nodeOf f.point
   let b ← prog[fn]?
   let node ← b.nodes[j]?
-  let .atomicBegin x p _ ← node.evs.getLast? | none
-  return (b, x, p)
+  let .atomicBegin x p g ← node.evs.getLast? | none
+  return (b, g.named x p)
 
-/-- Check the handle, the new binding and all declarations available to
-`stackRootTy`. A representation or a release walk can fit several types. -/
+/-- For one object of a begin and a type it was created with, check that some
+binding of the statement names the object, and the handle and the declaration
+of each that does, and all declarations available to `stackRootTy`. A
+representation or a release walk can fit several types. -/
 def beginAtType {P : Type} (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (frames : List (Frame P)) (f : Frame P) (store : Store) (o : ObjId) (t : Ty) : Bool :=
   match statementAt prog nodeOf f with
   | none => false
-  | some (b, x, p) =>
-    (b.placeTy tc p).bind tc.state == some t && b.decl? x == some (t, .ref) &&
+  | some (b, named) =>
+    (named.any fun (x, _) => boundState store f.act x == some ⟨.state o, []⟩) &&
+    (named.all fun (x, p) => boundState store f.act x != some ⟨.state o, []⟩ ||
+      (b.placeTy tc p).bind tc.state == some t && b.decl? x == some (t, .ref)) &&
     frames.all fun g =>
       ((nodeOf g.point).bind fun (fn, _) => prog[fn]?).all fun body =>
         body.atomicBinders.all fun y =>
@@ -4017,17 +4036,20 @@ def beginAtType {P : Type} (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : 
 
 /-- The cut immediately before `atomicStep` calls `evalTest`, including
 tests that are false and attempts that read the words again [SHARE-3].
-Another holder can still be restoring the state while this strand waits. -/
+Another holder can still be restoring a state while this strand waits. Each
+state of the statement fits the type of a binding that names it. -/
 def guardStateFit {P : Type} (tc : TypeCells Ty) (prog : OwnProgram Ty)
     (nodeOf : P → Option (Nat × Nat)) (m : Machine P) (st : Strand P) : Bool :=
   match st.pending, st.mode with
   | [], .atomic o h seen _ =>
     (h.words[seen.length]?).isSome || (h.held o).any (fun i => m.strands.any fun x => x.id != st.id && x.holding.contains i) ||
       match st.frames.head?.bind (statementAt prog nodeOf) with
-      | some (b, x, _) =>
-        match b.decl? x with
-        | some (t, .ref) => holdsFitExcept tc m.store t ⟨.state o, []⟩ []
-        | _ => false
+      | some (b, named) =>
+        (h.held o).all fun i => named.any fun (x, _) =>
+          (st.frames.head?.bind fun f => boundState m.store f.act x) == some ⟨.state i, []⟩ &&
+            match b.decl? x with
+            | some (t, .ref) => holdsFitExcept tc m.store t ⟨.state i, []⟩ []
+            | _ => false
       | none => false
   | _, _ => true
 
@@ -4310,10 +4332,10 @@ created with wherever a statement is about to read it or hand it back
 structure ContentsFit {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (m : Machine P) : Prop extends StatesFit c env tc pr prog nodeOf m where
-  /-- A begin names an object some creation made, at each type a creation on a
-  path to `m` made it with (`beginAtType`). Key membership is required even
-  before recovering a creation from realization. -/
-  beginType : m.ended = none → ∀ st ∈ m.strands, ∀ f after o, beginCapture c m st = some (f, after, o) →
+  /-- A begin names objects some creation made, each at every type a creation
+  on a path to `m` made it with (`beginAtType`). Key membership is required
+  even before recovering a creation from realization. -/
+  beginType : m.ended = none → ∀ st ∈ m.strands, ∀ f after os, beginCapture c m st = some (f, after, os) → ∀ o ∈ os,
     m.walks.any (·.1 == o) = true ∧
       ∀ t, CreatedAs c env prog nodeOf m o t → beginAtType tc prog nodeOf st.frames f after o t = true
 

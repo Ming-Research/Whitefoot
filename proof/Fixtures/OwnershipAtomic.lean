@@ -76,7 +76,7 @@ def firstMain (handle : String := handleM) : Body T :=
       nd [.branch (B "more")] [3, 11] none (some "index"),
       nd [.handle handle (B cellM)] [4],
       nd [.start 1 [mv (B handle)] (some pendingM)] [5],
-      nd [.atomicBegin valueM (B cellM) []] [6],
+      nd [.atomicBegin valueM (B cellM) {}] [6],
       nd [.assign (via valueM) (.leaf (lit (u 1))), .scopeExit []] [7],
       nd [.atomicEnd valueM] [8],
       nd [.scopeExit [[valueM]]] [9],
@@ -91,7 +91,7 @@ def firstMain (handle : String := handleM) : Body T :=
 def firstWait : Body T :=
   { params := [("cell", "Shared", .own)], locals := [(valueW, "u64", .ref)], result := some "unit",
     nodes := [
-      nd [.atomicBegin valueW (B "cell") [via valueW]] [1],
+      nd [.atomicBegin valueW (B "cell") { guard := [via valueW] }] [1],
       nd [.assign (via valueW) (.leaf (lit (u 2))), .scopeExit []] [2],
       nd [.atomicEnd valueW] [3],
       nd [.scopeExit [[valueW]]] [4],
@@ -138,7 +138,7 @@ def movedHandle : Lowered := { prog := [
   { locals := [("h", "Shared", .own), ("g", "Shared", .own), ("v", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.init "g" (.leaf (mv (B "h")))] [3],
       nd [.assign (via "v") (.leaf (lit (u 1))), .scopeExit []] [4],
       nd [.atomicEnd "v"] [5],
@@ -155,7 +155,7 @@ def atomicA : Lowered := { prog := [
   { locals := [("h", "Shared", .own), ("b", "Box<u64>", .own), ("v", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.init "b" (.leaf (lit (boxed (u 1)))), .atomicBegin "v" (B "h") []] [2],
+      nd [.init "b" (.leaf (lit (boxed (u 1)))), .atomicBegin "v" (B "h") {}] [2],
       nd [.assign (via "v") (.leaf (lit (u 1))), .scopeExit []] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
@@ -177,7 +177,7 @@ def atomicB (exitFirst : Bool) : Body T :=
   { locals := [("h", "Shared", .own), ("z", "u64", .own), ("v", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       if exitFirst then nd [.scopeExit [["v"]]] [3] else nd [.atomicEnd "v"] [3],
       nd [.init "z" (.leaf (lit (u 1)))] [4],
       if exitFirst then nd [.atomicEnd "v"] [5] else nd [.scopeExit [["v"]]] [5],
@@ -213,7 +213,7 @@ def atomicD : Lowered := { prog := [
   { locals := [("h", "Shared", .own), ("v", "Box<u64>", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.atomicEnd "v"] [3],
       nd [.scopeExit [["v"]]] [4],
       nd [.scopeExit [["h"]]] [5],
@@ -233,7 +233,7 @@ def atomicE : Body T :=
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.init "z" (.leaf (lit (u 1)))] [2],
-      nd [.atomicBegin "v" (B "h") []] [3],
+      nd [.atomicBegin "v" (B "h") {}] [3],
       nd [.formRef "v" (B "z")] [4],
       nd [.atomicEnd "v"] [5],
       nd [.scopeExit [["v"]]] [6],
@@ -248,7 +248,7 @@ def atomicF : Body T :=
   { locals := [("h", "Shared", .own), ("v", "u64", .ref), ("r", "u64", .ref), ("y", "u64", .own)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.formRef "r" (via "v")] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
@@ -277,7 +277,7 @@ def atomicG : Lowered := { prog := [
   { locals := [("h", "Shared", .own), ("v", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.call 1 [.own (mv (B "h"))] [] none false] [3],
       nd [.assign (via "v") (.leaf (lit (u 1))), .scopeExit []] [4],
       nd [.atomicEnd "v"] [5],
@@ -293,7 +293,7 @@ def atomicH : Lowered := { prog := [
   { locals := [("h", "Shared", .own), ("v", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (boxed (u 1)))) "Box<u64>"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.atomicEnd "v"] [3],
       nd [.scopeExit [["v"]]] [4],
       nd [.scopeExit [["h"]]] [5],

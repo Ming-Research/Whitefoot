@@ -29,7 +29,7 @@ def guardedBy (seen : List PathAccess) : Both where
       { params := [("cell", "Shared", .own), ("on", "bool", .ref)], locals := [("v", "u64", .ref)],
         row := [rowReads "on"],
         nodes := [
-          nd [.atomicBegin "v" (B "cell") [via "v", via "on"]] [1],
+          nd [.atomicBegin "v" (B "cell") { guard := [via "v", via "on"] }] [1],
           nd [.assign (via "v") (.leaf (lit (u 2))), .scopeExit []] [2],
           nd [.atomicEnd "v"] [3],
           nd [.scopeExit [["v"]]] [4],

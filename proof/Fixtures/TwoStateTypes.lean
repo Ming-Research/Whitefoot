@@ -33,10 +33,10 @@ def bothMain : Body T :=
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.share "k" (.leaf (lit outerValue)) "Outer"] [2],
-      nd [.atomicBegin "v" (B "h") []] [3],
+      nd [.atomicBegin "v" (B "h") {}] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
-      nd [.atomicBegin "w" (B "k") []] [6],
+      nd [.atomicBegin "w" (B "k") {}] [6],
       nd [.atomicEnd "w"] [7],
       nd [.scopeExit [["w"]]] [8],
       nd [.scopeExit [["h", "k"]]] [9],
@@ -56,19 +56,19 @@ def branchMain : Body T :=
       nd [.share "h" (.leaf (lit (bool false))) "bool"] [1],
       nd [.handle "g" (B "h")] [2],
       nd [.start 1 [mv (B "g")] (some "p")] [3],
-      nd [.atomicBegin "v" (B "h") []] [4],
+      nd [.atomicBegin "v" (B "h") {}] [4],
       nd [.init "c" (.leaf (bare (via "v")))] [5],
       nd [.atomicEnd "v"] [6],
       nd [.scopeExit [["v"]]] [7],
       nd [.joinOne "p"] [8],
       nd [.branch (B "c")] [9, 14],
       nd [.share "a" (.leaf (lit (u 0))) "u64"] [10],
-      nd [.atomicBegin "x" (B "a") []] [11],
+      nd [.atomicBegin "x" (B "a") {}] [11],
       nd [.atomicEnd "x"] [12],
       nd [.scopeExit [["x"], ["a"], ["h", "g", "p", "c"]]] [13],
       nd [retStatus 0] [],
       nd [.share "b" (.leaf (lit outerValue)) "Outer"] [15],
-      nd [.atomicBegin "y" (B "b") []] [16],
+      nd [.atomicBegin "y" (B "b") {}] [16],
       nd [.atomicEnd "y"] [17],
       nd [.scopeExit [["y"], ["b"], ["h", "g", "p", "c"]]] [18],
       nd [retStatus 0] []] }
@@ -78,7 +78,7 @@ releases nothing while the root context runs beside it. -/
 def branchSet : Body T :=
   { params := [("cell", "Shared<bool>", .own)], locals := [("w", "bool", .ref)], result := some "Shared<bool>"
     nodes := [
-      nd [.atomicBegin "w" (B "cell") []] [1],
+      nd [.atomicBegin "w" (B "cell") {}] [1],
       nd [.assign (via "w") (.leaf (lit (bool true))), .scopeExit []] [2],
       nd [.atomicEnd "w"] [3],
       nd [.scopeExit [["w"]]] [4],
@@ -108,7 +108,7 @@ private def typedWalk (L : Lowered) (n : Nat) (a : Created T) (m : Machine Pt) :
 /-- The machines, along every path from `m`, where a next step first begins on
 the object the branch creates, each with the value carried to it. -/
 private partial def atBranchBegin (a : Created T) (m : Machine Pt) : List (Created T × Machine Pt) :=
-  if m.strands.any fun st => (beginCapture branchTypes m st).any (·.2.2 == branchObject) then [(a, m)]
+  if m.strands.any fun st => (beginCapture branchTypes m st).any (·.2.2.contains branchObject) then [(a, m)]
   else (nextMachines branchTypes ({} : Env).unordered m).flatMap fun m' =>
     atBranchBegin (createdAlong branchTypes a m') m'
 

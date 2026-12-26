@@ -106,9 +106,9 @@ summary's location, with the mark whether it crossed a measure (`Loc.cover`),
 which the state holds and no written step shows. A path with no resolution is compared as overlapping
 every place.
 `opened` is the bindings of the atomic statements of the point's function,
-wherever in its body they stand (part L4's `Body.atomicBinders`): a root
-`.state x` is the state a statement of that function opens only for an `x` of
-these. The reading of a body (#762) gives them. It is
+wherever in its body they stand (part L4's `Body.atomicBinders`), each with
+the declared type of its state: a root `.state x` is the state a statement of
+that function opens only for an `x` of these. The reading of a body (#762) gives them. It is
 the one judgment of overlap that every access, effect, validity, fact and
 permission judgment asks; chapter 9 asks it of a call's compared pairs
 [EFF-5] and has no overlap relation of its own. -/
@@ -116,7 +116,10 @@ structure OverlapAt (T : Type) where
   tc : TypeCells T
   pr : Query T → Bool
   resolve : CodePath → Option (Loc T)
-  opened : List String
+  opened : List (String × T)
+
+/-- The bindings of the atomic statements of the point's function. -/
+def OverlapAt.openedNames {T : Type} (o : OverlapAt T) : List String := o.opened.map (·.1)
 
 /-- Whether OWN-7's judgment proves two paths disjoint at the point. -/
 def OverlapAt.disjoint {T : Type} [DecidableEq T] (o : OverlapAt T) (p q : CodePath) : Bool :=

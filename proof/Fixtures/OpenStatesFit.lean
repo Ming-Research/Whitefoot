@@ -18,20 +18,19 @@ namespace OwnFixture.OpenStatesFit
 
 open Kernel OwnCounter
 
-/-- The frames of a stack that are inside a statement, each with the type its
-binding declares, the state it names and the places the frames above it write
+/-- The frames of a stack that are inside a statement, each once for every
+binding of the statement, with the type the binding declares, the state it names and the places the frames above it write
 on their return. `above` holds those places of the frames already passed. -/
 def openStates (L : Lowered) (s : Store) :
     List Place → List (Frame Pt) → List (Frame Pt × T × Place × List Place)
   | _, [] => []
   | above, g :: older =>
-    let here : Option (Frame Pt × T × Place × List Place) := do
-      let b ← L.prog[g.point.1]?
-      let x ← b.openBinder g.point.2
-      let (t, .ref) ← b.decl? x | none
-      let q ← boundState s g.act x
-      return (g, t, q, above)
-    here.toList ++ openStates L s (above ++ g.dests) older
+    let here : List (Frame Pt × T × Place × List Place) := (L.prog[g.point.1]?).toList.flatMap fun b =>
+      (b.openBinders g.point.2).filterMap fun x => do
+        let (t, .ref) ← b.decl? x | none
+        let q ← boundState s g.act x
+        return (g, t, q, above)
+    here ++ openStates L s (above ++ g.dests) older
 
 /-- The points of the frames inside a statement whose state does not have its
 declared type, but, where `exempt`, at the places the frames above write on
@@ -72,7 +71,7 @@ def opened (inside : Ev T) (callees : List (Body T)) : Lowered :=
   { prog := { locals := [("h", "Shared<Outer>", .own), ("v", "Outer", .ref)]
               nodes := [
                 nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
-                nd [.atomicBegin "v" (B "h") []] [2],
+                nd [.atomicBegin "v" (B "h") {}] [2],
                 nd [inside] [3],
                 nd [.atomicEnd "v"] [4],
                 nd [.scopeExit [["v"]]] [5],

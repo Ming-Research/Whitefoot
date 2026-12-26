@@ -122,7 +122,7 @@ def real : Realization String SourcePt where
     if n = "main" then some (atMain [0] 0) else if n = "wait_until_set" then some (atWait [0] 0) else none
   states _ _ := { tc := firstCaseCells, pr := fun _ => false,
                   resolve := fun p => if p.steps.isEmpty then some (.path ⟨p.root, []⟩) else none,
-                  opened := [FirstCaseBody.value, FirstCaseBody.waitValue] }
+                  opened := [(FirstCaseBody.value, "u64"), (FirstCaseBody.waitValue, "u64")] }
   val _ _ := firstCaseValues
   variantOf _ _ := none
   okTag := 0

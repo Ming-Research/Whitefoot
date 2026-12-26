@@ -118,7 +118,7 @@ def reboundBinding : Lowered := { prog := [
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.init "n" (.leaf (lit (u 0)))] [2],
-      nd [.atomicBegin "v" (B "h") []] [3],
+      nd [.atomicBegin "v" (B "h") {}] [3],
       nd [.assign (via "v") (.leaf (lit (u 1))), .scopeExit []] [4],
       nd [.formRef "v" (B "n")] [5],
       nd [.assign (via "v") (.leaf (lit (u 2))), .scopeExit []] [6],
@@ -134,7 +134,7 @@ def reboundAlias : Lowered := { prog := [
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.init "n" (.leaf (lit (u 0)))] [2],
-      nd [.atomicBegin "$state v" (B "h") []] [3],
+      nd [.atomicBegin "$state v" (B "h") {}] [3],
       nd [.formRef "v" (via "$state v")] [4],
       nd [.assign (via "v") (.leaf (lit (u 1))), .scopeExit []] [5],
       nd [.formRef "v" (B "n")] [6],
@@ -169,7 +169,7 @@ def stateWrittenWhole (answered kept : Bool) : Lowered := {
     { params := [("p", "Shared<Outer>", .ref), ("q", "u64", .ref)],
       locals := [("v", "Outer", .ref), ("r", "u64", .ref)], row := [rowReads "p"],
       nodes := [
-        nd [.atomicBegin "v" (via "p") []] [1],
+        nd [.atomicBegin "v" (via "p") {}] [1],
         nd ((if kept then [.formRef "r" (via "v" [.field 1])] else []) ++
           [.assign (via "v") (.leaf (lit (strct [strct [u 3], u 4]))), .scopeExit []]) [2],
         nd (if kept then [.read (via "r")] else [.call 2 [.ref (via "q")] [] none false]) [3],

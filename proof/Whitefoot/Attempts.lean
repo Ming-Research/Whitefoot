@@ -350,7 +350,7 @@ def programPlacesNamed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bo
 handle. -/
 def Body.readsOnly (tc : TypeCells Ty) (b : Body Ty) (x : String) : Bool :=
   b.nodes.any fun node => node.evs.any fun
-    | .atomicBegin y h _ => y == x && (b.placeTy tc h).any tc.readOnly
+    | .atomicBegin y h g => (y == x && (b.placeTy tc h).any tc.readOnly) || g.beside.any (·.1 == x)
     | _ => false
 
 /-- Whether no reached event writes or consumes a part of the state of a

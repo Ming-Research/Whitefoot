@@ -806,6 +806,12 @@ theorem swapOperandAccess {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
   | none => rfl
   | some r => simp [swapOperandRejection, he] at h
 
+/-- The bindings of the atomic statement whose target's binding is `x`. -/
+def Body.statementBinders (b : Body Ty) (x : String) : List String :=
+  x :: b.nodes.flatMap fun node => node.evs.flatMap fun
+    | .atomicBegin y _ g => if y == x then g.beside.map (·.1) else []
+    | _ => []
+
 -- spec OWN-1 21ecc9441b4e2467
 -- spec OWN-13 a2309c4330f73041
 /-- The judgments and the effect of one event. A binding an event
@@ -900,10 +906,11 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
   | .joinOne x => ((writeEffect c st (wholeOf x)).bind x, [])
   | .handle x h => ((writeEffect c st (wholeOf x)).bind x, (accessRejection c st h).toList)
   | .atomicBegin x h g =>
-    let st' := st.bindRef x [.path ⟨.state x, []⟩]
-    (st', (accessRejection c st h).toList ++ g.filterMap (accessRejection c st'))
+    let st' := (g.named x h).foldl (fun s (y, _) => s.bindRef y [.path ⟨.state y, []⟩]) st
+    (st', (g.named x h).filterMap (fun (_, q) => accessRejection c st q) ++ g.guard.filterMap (accessRejection c st'))
   | .atomicEnd x =>
-    (st.invalidate c (.other fun t => t.root == .state x) "its atomic statement completed", [])
+    (st.invalidate c (.other fun t => (c.body.statementBinders x).any fun y => t.root == .state y)
+      "its atomic statement completed", [])
 
 /-! ## The pass over a body -/
 
@@ -1374,7 +1381,8 @@ def Ev.places : Ev Ty → List (RPlace Ty)
   | .pop p _ => [p]
   | .branch p => [p]
   | .start _ args _ => args.filterMap fun | .use p _ => some p | .lit _ => none
-  | .handle _ h | .atomicBegin _ h _ => [h]
+  | .handle _ h => [h]
+  | .atomicBegin x h g => (g.named x h).map (·.2)
   | _ => []
 
 /-- The reference variables an event can bind, the root its locations can
@@ -1387,7 +1395,7 @@ def Ev.refBounds : Ev Ty → List String × List SRoot × Nat
   | .formRange r p _ _ => ([r], [p.root], p.steps.length + 1)
   | .formEntries r p keys _ => ([r], [p.root, keys.root], p.steps.length + 1 + keys.steps.length)
   | .selectRef p _ bs => (bs.map (·.1), [p.root], bs.length * (p.steps.length + 1))
-  | .atomicBegin x _ _ => ([x], [.state x], 0)
+  | .atomicBegin x h g => ((g.named x h).map (·.1), (g.named x h).map fun (y, _) => .state y, 0)
   | _ => ([], [], 0)
 
 -- spec REF-1 23cf75bd3b605832

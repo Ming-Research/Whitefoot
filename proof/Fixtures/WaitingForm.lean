@@ -36,7 +36,7 @@ private def verdicts (l : Lowered) : Bool × Bool × Bool × Bool :=
 private def begins : Body T :=
   { params := [("cell", "Shared", .own)], locals := [("w", "u64", .ref)],
     nodes := [
-      nd [.atomicBegin "w" (B "cell") []] [1],
+      nd [.atomicBegin "w" (B "cell") {}] [1],
       nd [.atomicEnd "w"] [2],
       nd [.scopeExit [["w"], ["cell"]]] [3],
       nd [retUnit] []] }
@@ -54,7 +54,7 @@ private def callsInside : Body T :=
   { locals := [("h", "Shared", .own), ("v", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.call 1 [.own (mv (B "h"))] [] none false] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"], ["h"]]] [5],
@@ -65,7 +65,7 @@ private def callsAfter : Body T :=
   { locals := [("h", "Shared", .own), ("v", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.atomicEnd "v"] [3],
       nd [.scopeExit [["v"]]] [4],
       nd [.call 1 [.own (mv (B "h"))] [] none false] [5],

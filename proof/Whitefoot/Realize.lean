@@ -762,7 +762,7 @@ def RowKindCovered [DecidableEq T] [Code C P] (write : Bool) (c : C) (env : Env)
     f.body = some b → execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
     ∀ (n : Nat) (a : Access) (now : Store), (RowEvent.accesses evs)[n]? = some a →
       rowStoreBefore c m st fr n = some now → a.writes = write →
-        PassedIn (r.states fn i).opened now fr.act a.place →
+        PassedIn (r.states fn i).openedNames now fr.act a.place →
       ∃ e ∈ exhibited prog f.boundary b, (write = true → e.write = true) ∧
         ∃ q ∈ r.reachedAt m now fr fn i write e.path, q.covers a.place = true
 
@@ -827,6 +827,22 @@ def ParametersMissOpenedStates [DecidableEq T] [Code C P] (c : C) (env : Env) (p
     (p q : RPlace T),
     RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
     besideOpened f.boundary (r.states fn i) p q = true →
+    ∀ a ∈ r.selAt m fr fn i p, ∀ b ∈ r.selAt m fr fn i q, a.overlaps b = false
+
+/-- Owed by #1225, from the reading of a body (#762) and part L4 [SHARE-1,
+SHARE-2]: at a running frame no path rooted at one state an atomic statement
+of the function opens selects a place that a path rooted at another of a
+different declared type selects, neither path with a referent step
+(`statesApart`). An object keeps the type it was created with. Part L4's
+`apartGround` accepts the same pairs in chapter 7's view of the same program.
+`RowApartSound` takes it for the case of two opened states, which no call
+compared. -/
+def OpenedStatesApart [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K)
+    (p q : RPlace T),
+    RunningFrame c env m s st fr → r.site fr.point = some (fn, i) → prog.fn? fn = some f →
+    statesApart (r.states fn i) p q = true →
     ∀ a ∈ r.selAt m fr fn i p, ∀ b ∈ r.selAt m fr fn i q, a.overlaps b = false
 
 /-- The paths of a call's arguments that EFF-5 compared for the callee's

@@ -2325,7 +2325,7 @@ private def atomicShell : Lowered := { prog := [{
     ("taken", "Box<u64>", .own)],
   nodes := [
     nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-    nd [.atomicBegin "v" (B "h") []] [2],
+    nd [.atomicBegin "v" (B "h") {}] [2],
     nd [.init "r" (.agg false 0 [lit (boxed (u 1)), mv (B "h")])] [3],
     nd [.init "taken" (.leaf (mv (at_ "r" [.field 0]))), .scopeExit []] [4],
     nd [.atomicEnd "v"] [5],
@@ -2386,7 +2386,7 @@ private def two : Lowered := { prog := [{
   nodes := [
     nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
     nd [.share "k" (.leaf (lit (u 1))) "u64"] [2],
-    nd [.atomicBegin "v" (B "h") []] [3],
+    nd [.atomicBegin "v" (B "h") {}] [3],
     nd [.init "u" (.leaf (mv (B "k")))] [4],
     nd [.scopeExit [["h", "k", "u"]]] [5],
     nd [.atomicEnd "v"] [6],
@@ -2426,7 +2426,7 @@ private def three : Lowered := { prog := [{
     nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
     nd [.share "k" (.leaf (lit (u 1))) "u64"] [2],
     nd [.share "n" (.leaf (lit (u 2))) "u64"] [3],
-    nd [.atomicBegin "v" (B "h") []] [4],
+    nd [.atomicBegin "v" (B "h") {}] [4],
     nd [.init "u" (.leaf (mv (B "k")))] [5],
     nd [.init "w" (.leaf (mv (B "n")))] [6],
     nd [.scopeExit [["h", "k", "n", "u", "w"]]] [7],
@@ -6277,7 +6277,7 @@ def atomicTwice : Lowered :=
         nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
         nd [.handle "g" (B "h")] [2],
         nd [.init "again" (.leaf (lit (bool true))), .formRef "r" (B "h")] [3],
-        nd [.atomicBegin "v" (via "r") []] [4],
+        nd [.atomicBegin "v" (via "r") {}] [4],
         nd [.read (via "v")] [5],
         nd [.atomicEnd "v"] [6],
         nd [.scopeExit [["v"]]] [7],
@@ -6317,7 +6317,7 @@ private def guardedEntryRecords : Option (List Bool) := do
   let l : Lowered := { prog := [{
     locals := [("h", "Shared", .own), ("v", "u64", .ref)],
     nodes := [nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") [via "v"]] [2],
+      nd [.atomicBegin "v" (B "h") { guard := [via "v"] }] [2],
       nd [.atomicEnd "v"] [3], nd [.scopeExit [["v"], ["h"]]] [4], nd [retStatus 0] []] }] }
   let (m, f, .ok store rows ctl) ← stepAt l (0, 1) | none
   let (c, a, node) ← nodeAt? cells l.prog l.pr 0 1
@@ -8170,7 +8170,7 @@ def stateFieldUpdate : Lowered :=
         nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
         nd [.handle "g" (B "h")] [2],
         nd [.start 1 [mv (B "g")] none] [3],
-        nd [.atomicBegin "v" (B "h") []] [4],
+        nd [.atomicBegin "v" (B "h") {}] [4],
         nd [.update (via "v" [.field 1]) 2 [] []] [5],
         nd [.atomicEnd "v"] [6],
         nd [.scopeExit [["v"]]] [7],
@@ -8179,7 +8179,7 @@ def stateFieldUpdate : Lowered :=
         nd [retStatus 0] []] },
     { params := [("h", "Shared<Outer>", .own)], locals := [("w", "Outer", .ref)], result := some "unit",
       nodes := [
-        nd [.atomicBegin "w" (B "h") []] [1],
+        nd [.atomicBegin "w" (B "h") {}] [1],
         nd [.atomicEnd "w"] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [.scopeExit [["h"]]] [4],
@@ -11104,7 +11104,7 @@ private def savedRangeState : Option (List Bool) := do
     params := [("p", "bool", .ref), ("q", "Range<u64>", .ref)]
     row := [rowReads "p", rowReads "q" [.measure Layout.len]]
     locals := ("w", "ArrayPair", .ref) :: c.body.locals
-    nodes := c.body.nodes ++ [nd [.atomicBegin "w" (B "g") []] []] }
+    nodes := c.body.nodes ++ [nd [.atomicBegin "w" (B "g") {}] []] }
   let q : Place := ⟨.state ([], 0), []⟩
   let other : Place := ⟨.state ([1], 0), []⟩
   let saved := Root.binding f.act (entryName "q")
@@ -11296,7 +11296,7 @@ def shadowStateType (mismatch : Bool) : Lowered :=
       locals := [("h", "Shared", .own), ("v", "u64", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.call 1 [.own (mv (B "h")), .ref (via "v")] [] none false] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
@@ -11306,7 +11306,7 @@ def shadowStateType (mismatch : Bool) : Lowered :=
       locals := [("w", state, .ref)],
       row := [rowReads "p"],
       nodes := [
-        nd [.atomicBegin "w" (B "cell") []] [1],
+        nd [.atomicBegin "w" (B "cell") {}] [1],
         nd [.atomicEnd "w"] [2],
         nd [.scopeExit [["w"]]] [3],
         nd [.scopeExit [["cell", "p"]]] [4],
