@@ -23,12 +23,13 @@ namespace Kernel
 /-- The judgment never separates a binding from itself, whatever a certificate
 adds. -/
 theorem siteSeparate_binding (prm : RowParams) (src : Source) (ask : Option (List Stated)) {p q : SitePlace}
-    {r : String} (hp : p.place = ⟨.binding r, []⟩) (hq : q.place = ⟨.binding r, []⟩) :
+    {r : String} (hp : p.place = ⟨.binding r, []⟩ ∧ p.current = none)
+    (hq : q.place = ⟨.binding r, []⟩ ∧ q.current = none) :
     siteSeparate prm src ask p q = .unproved := by
   have same : ∀ shared answers, separatedBy shared answers p q = false := by
     intro shared answers
     unfold separatedBy SitePlace.loc
-    rw [hp, hq]
+    rw [hp.1, hp.2, hq.1, hq.2]
     show (judge siteCells answers ⟨.binding r, []⟩ ⟨.binding r, []⟩ == .disjoint) = false
     rw [judge_self]
     rfl
@@ -59,8 +60,8 @@ theorem siteCode_separationSound (c : SiteCode) : SeparationSound c.judges c.vie
 a view's place to. -/
 theorem sitePlace_eq_some_iff (o : StrandId) (n k : Nat) (q : SitePlace) (x : Place) :
     sitePlace? o n k q = some x ↔ siteDenotes o n k q x := by
-  show sitePlace? o n k q = some x ↔ (o = [] ∧ ∃ r, q.place = ⟨.binding r, []⟩ ∧ x = Place.binding ([], 0) r)
-  obtain ⟨⟨root, steps⟩, offsets, fn, path, mayHold⟩ := q
+  show sitePlace? o n k q = some x ↔ (o = [] ∧ ∃ r, (q.place = ⟨.binding r, []⟩ ∧ q.current = none) ∧ x = Place.binding ([], 0) r)
+  obtain ⟨⟨⟨root, steps⟩, offsets, current⟩, fn, path, mayHold⟩ := q
   cases o with
   | cons a o =>
     constructor
@@ -71,10 +72,11 @@ theorem sitePlace_eq_some_iff (o : StrandId) (n k : Nat) (q : SitePlace) (x : Pl
   | nil =>
     constructor
     · intro h
-      cases root <;> cases steps <;> cases h
-      exact ⟨rfl, _, rfl, rfl⟩
-    · rintro ⟨-, r, h, rfl⟩
+      cases root <;> cases steps <;> cases current <;> cases h
+      exact ⟨rfl, _, ⟨rfl, rfl⟩, rfl⟩
+    · rintro ⟨-, r, ⟨h, h'⟩, rfl⟩
       cases h
+      cases h'
       rfl
 
 /-- A code with sites whose every site's view is permitted under its judges

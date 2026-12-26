@@ -59,6 +59,7 @@ variable (c : MemberCtx) (p : SPos)
 
 theorem placeAccess (k : AccessKind) (t : Tree) : NoCells (c.placeAccess p (Kernel.footUse k) t) := by
   unfold MemberCtx.placeAccess
+  refine flatMap fun q _ => ?_
   split
   · exact one (footUse k)
   · exact append (one (footUse k)) (one rfl)
@@ -75,6 +76,7 @@ theorem throughRead (t : Tree) : NoCells (c.throughRead p t) := by
 
 theorem borrowAccess (t : Tree) : NoCells (c.borrowAccess p t) := by
   unfold MemberCtx.borrowAccess
+  refine flatMap fun q _ => ?_
   split
   · exact nil
   · exact one rfl
@@ -83,14 +85,11 @@ theorem calleeRow (name : String) (args : List (String × Tree)) : NoCells (c.ca
   unfold MemberCtx.calleeRow
   split
   · exact unresolved
-  · refine map fun e => ?_
+  · refine flatMap fun e _ => map fun q => ?_
     have use : (if e.writes = true then Use.write else Use.read).cell? = none := by split <;> rfl
-    dsimp only
     split
     · exact use
-    · split
-      · exact use
-      · exact use
+    · exact use
 
 theorem dependencyReads (g : SourceFn) (args : List (String × Tree)) : NoCells (c.dependencyReads p g args) :=
   map fun _ => rfl

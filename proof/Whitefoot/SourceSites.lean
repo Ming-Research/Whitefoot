@@ -570,14 +570,14 @@ def SiteCode.views (c : SiteCode) : Views SitePlace := fun o n =>
 /-- The place a view's place stands for at a site the root context's first
 activation reaches: the binding of that activation it names. -/
 def siteDenotes : Denotes SitePlace := fun o _ _ q x =>
-  o = [] ∧ ∃ r, q.place = ⟨.binding r, []⟩ ∧ x = Place.binding ([], 0) r
+  o = [] ∧ ∃ r, (q.place = ⟨.binding r, []⟩ ∧ q.current = none) ∧ x = Place.binding ([], 0) r
 
 /-- `siteDenotes` as a function: the place a view's place stands for, if
 any (`sitePlace_eq_some_iff`). -/
 def sitePlace? (o : StrandId) (_ _ : Nat) (q : SitePlace) : Option Place :=
-  match o, q.place with
-  | [], ⟨.binding r, []⟩ => some (Place.binding ([], 0) r)
-  | _, _ => none
+  match o, q.place, q.current with
+  | [], ⟨.binding r, []⟩, none => some (Place.binding ([], 0) r)
+  | _, _, _ => none
 
 /-! ## The code with sites and the code without -/
 

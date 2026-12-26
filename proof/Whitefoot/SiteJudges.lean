@@ -240,10 +240,11 @@ def certifiedOn (f : SourceFn) (path : List SoloMember) : Option CertifiedAt :=
 /-! ## The questions about two places -/
 
 /-- The value an offset has in the states of a member's points: a captured one
-where the reference was formed. -/
+where the reference was formed. Of one a loop's header gives a target nothing is
+known there. -/
 def SiteOffset.value? {σ : StateSetting} (fn : String) (states : List (SPt × State σ)) : SiteOffset → Option String
-  | .lit _ => none
-  | .value r p | .captured r p _ _ _ => (states.lookup { fn, pos := p }).bind fun st => (st.rootVer r).bind st.valueOf
+  | .lit _ | .header .. => none
+  | .value r p | .captured r p _ => (states.lookup { fn, pos := p }).bind fun st => (st.rootVer r).bind st.valueOf
 
 /-- The points of the member where it evaluates the offsets of a place. -/
 def SitePlace.points (p : SitePlace) : List SPt :=
@@ -256,8 +257,8 @@ otherwise the one that has any on both, since the other's are none. -/
 def sitePairOf (src : Source) (p q : SitePlace) : Option SitePair :=
   let of := fun (x : SitePlace) (first second : List SoloMember) =>
     (src.fn? x.fn).map fun f => { f, first, second : SitePair }
-  if p.offsets.isEmpty then of q q.path q.path
-  else if q.offsets.isEmpty then of p p.path p.path
+  if p.path.isEmpty then of q q.path q.path
+  else if q.path.isEmpty then of p p.path p.path
   else if p.fn == q.fn then of p p.path q.path
   else none
 
@@ -328,24 +329,29 @@ def SiteOffset.valueWith {A : Type} {σ : StateSetting} (states : Option ((Strin
     (p : SitePlace) (f : (String → Bool) → State σ → Nat → String → A) (o : SiteOffset) : Option A := do
   let (shared, states) ← states
   let at_ ← match o with
-    | .value _ q | .captured _ q _ _ _ => some q
-    | .lit _ => none
+    | .value _ q | .captured _ q _ => some q
+    | .lit _ | .header .. => none
   let here ← states.lookup { fn := p.fn, pos := at_ }
   return f shared here (here.nodes.length + 1) (← o.value? p.fn states)
 
-/-- The key of an offset of a place (`valueKey`). -/
+/-- The key of an offset of a place (`valueKey`). A loop's header gives one
+target of a variable one offset of each number. -/
 def SiteOffset.key {σ : StateSetting} (states : Option ((String → Bool) × List (SPt × State σ))) (p : SitePlace)
     (o : SiteOffset) : Option (List String) :=
   match o with
   | .lit n => some ["literal", toString 64, toString false, toString (n : Int)]
+  | .header loop holder root i => some ["header", toString loop, holder, reprStr root, toString i]
   | _ => (o.valueWith states p valueKey).join
 
 /-- The keys of the offsets of a place. -/
 def SitePlace.keys (prm : RowParams) (src : Source) (p : SitePlace) : List (Option (List String)) :=
   p.offsets.map (SiteOffset.key (p.states prm src) p)
 
+/-- The steps a place has below its current target. -/
+def SitePlace.suffix (p : SitePlace) : List (StepR String) := (p.current.map (·.steps)).getD []
+
 /-- Whether a place goes through a range. -/
-def SitePlace.ranged (p : SitePlace) : Bool := p.place.steps.any selectsRun
+def SitePlace.ranged (p : SitePlace) : Bool := (p.place.steps ++ p.suffix).any selectsRun
 
 /-- For each offset of the second of two places, the first offset of the first
 one that is the same value, if one is. It is read only of two places through
@@ -360,19 +366,24 @@ def sameOffsets (prm : RowParams) (src : Source) (p q : SitePlace) : List (Optio
 has no key (`unfollowed`). -/
 def rangeUnfollowed (prm : RowParams) (src : Source) (p : SitePlace) : Bool :=
   let states := p.states prm src
-  p.place.steps.any fun
+  (p.place.steps ++ p.suffix).any fun
     | .range _ lo hi => p.offsets.zipIdx.any fun (o, i) =>
         (lo == .at i || hi == .at i) && (o.valueWith states p unfollowed).getD (o matches .value .. | .captured ..)
     | _ => false
 
 /-- A state with each offset of a place named (`SitePair.offsetName`), or none
 where one has no value, or where a captured one's is none the launch's state
-has. A literal needs no name. -/
-def nameOffsets {σ : StateSetting} (shared : String → Bool) (second : Bool) (states : List (SPt × State σ))
+has. A literal needs no name, and one a loop's header gives a target is a `u64`
+of which nothing is known, one value on both sides. -/
+def nameOffsets {σ : StateSetting} (u64 : σ.Ty) (shared : String → Bool) (second : Bool) (states : List (SPt × State σ))
     (p : SitePlace) (st : State σ) : Option (State σ) :=
   p.offsets.zipIdx.foldlM (init := st) fun st (o, i) =>
     match o with
     | .lit _ => some st
+    | .header loop holder root n =>
+      let v := s!"%header {loop} {holder} {reprStr root} {n}"
+      let st := if st.isVal v then st else st.addValue v .own u64
+      some (boundTo st (SitePair.offsetName second i) v)
     | _ => (o.value? p.fn states).bind fun v =>
       let known := shared v || o.isRead
       let v := if shared v then v else sideTag second ++ v
@@ -418,8 +429,8 @@ def pairState (prm : RowParams) (src : Source) (certified : Bool) (p q : SitePla
     | none => []
   let shared := fun x => launch.has x && !own.contains x
   let st ← s.state prm src (fun second => (if second then q else p).points) lower
-  let st ← nameOffsets shared false (s.states prm src false) p st
-  let st ← nameOffsets shared true (s.states prm src true) q st
+  let st ← nameOffsets (MT.owned (.int 64 false)) shared false (s.states prm src false) p st
+  let st ← nameOffsets (MT.owned (.int 64 false)) shared true (s.states prm src true) q st
   match certified, binder with
   | true, some (v, _) => (certifiedOn s.f s.first).bind fun l => l.named prm src v st
   | _, _ => some st
@@ -474,8 +485,13 @@ def siteCells : TypeCells String where
   releaseAction := fun _ => false
   word := "u64"
 
-/-- The location a view's place names. -/
-def SitePlace.loc (p : SitePlace) : Loc String := .path p.place
+/-- The location a view's place names: a path, or what a loop's header says of
+a current target. Which of its projections crossed a measure is not said, since
+no place of this reading selects one. -/
+def SitePlace.loc (p : SitePlace) : Loc String :=
+  match p.current with
+  | none => .path p.place
+  | some t => .cover p.place (0, targetName t.loop t.holder) t.steps false
 
 /-- OWN-7's judgment of two places of two members by answers to its questions,
 each side's symbols its own but for the offsets that are one value
@@ -668,12 +684,14 @@ def omits {σ : StateSetting} (shared : String → Bool) (launch here : State σ
       | _ => true
 
 /-- Whether the reading of two places of two iterations is not all the draft
-has to compare them with: two parameters the row does not separate, a state or
+has to compare them with: two parameters the row does not separate, a target
+that a loop's header gave a variable, of which the draft may know more, a state or
 a value that is not formed, an end of a range that may be one value with another
 (`rangeUnfollowed`), or a state that leaves out something of the offsets
 (`omits`). -/
 def pairPartial (prm : RowParams) (src : Source) (p q : SitePlace) : Bool :=
   if p.place.root != q.place.root then !rowSeparates src p q
+  else if [p, q].any fun x => x.current.isSome || x.offsets.any (· matches .header ..) then true
   else if p.offsets.isEmpty && q.offsets.isEmpty then false
   else
     match sitePairOf src p q with
@@ -707,7 +725,7 @@ def mayAccumulate (w : SitePlace) : Bool :=
   let written := (c.member.positions l.f).filterMap fun p =>
     match c.stmt? p with
     | some (.node "set_stmt" (_ :: t :: _ :: e :: _)) =>
-      if (c.placeAt p t).map c.name == some w then some (p, e) else none
+      if (c.placesAt p t).any fun q => q.map c.name == some w then some (p, e) else none
     | _ => none
   !written.isEmpty && written.all fun (p, e) =>
     match e with
@@ -761,7 +779,7 @@ gives:
 - an obligation of the iteration it does not prove, since the facts it would add
   are then missing too;
 - an invariant anywhere in the function, whose facts it does not read (#2148);
-- a step that names a range fact (#2148) or a type's invariant (#2149);
+- a step that names a range fact (#2148) or a type's invariant (#2167);
 - two accesses left overlapping that may accumulate one cell (#2115), or whose
   offsets the reading compares without all that the states say of them, such as
   the facts and values that depend on a branch taken, or that are made where the
