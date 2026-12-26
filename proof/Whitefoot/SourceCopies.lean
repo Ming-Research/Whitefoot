@@ -785,6 +785,10 @@ private theorem target_of {p q : Place} {v : Held} {n : Row P} (h : q.Open) :
 private theorem apart_of {p : Place} {n : Row P} (h : ¬ p.Displaced) : p.Displaced → n.TargetOpen :=
   fun is => absurd is h
 
+/-- A write at a place that is no temporary. -/
+private theorem write_open {p : Place} {v : Held} {n : Row P} (h : p.Open) (value : v.Plain) (next : RowPlain n) :
+    RowPlain (.write p v n) := .write h.outside value (apart_of h.kept) next
+
 /-- No scrutinee is matched through a reference. -/
 private theorem nowhere : ∀ q, (none : Option Place) = some q → q.Open := fun _ e => by cases e
 
@@ -991,7 +995,6 @@ local macro "target_open" : tactic => `(tactic|
     | with_reducible exact apart_of (Place.Open.kept (by assumption))
     | with_reducible exact apart_of hidden_kept
     | with_reducible exact target_of (by assumption)
-    | exact apart_of (Place.Open.kept (binding_open (binder_open (by name_plain) _)))
     | exact target_of (binding_open (binder_open (by name_plain) _)))
 
 set_option maxHeartbeats 16000000 in
@@ -1047,6 +1050,9 @@ private theorem stmtRow_plain (rd : ReaderNames prm src) (hf : FnNames f) {pt : 
            | exact armWrites hc rfl (through := some _) (selected (by lightly assumption))
            | exact partWrites hc
            | exact packedWrites (listBindings hc))
+    | (with_reducible refine write_open (binding_open (binder_open ?_ _)) ?_ ?_
+       · name_plain
+       · value_plain)
     | (with_reducible refine .write ?_ ?_ ?_ ?_
        · place_plain
        · value_plain
