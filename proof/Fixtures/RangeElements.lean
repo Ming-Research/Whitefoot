@@ -105,9 +105,9 @@ def exprTys : List (String × MT) :=
     ("p^[k..j][k].deep.pages[k]", page), ("&p^[k..j][k].deep.pages[k]", pageRef),
     ("p^[k..j][k].deep", paged), ("&p^[k..j][k].deep[k..j]", pageRef), ("p^[k..j][k].deep[k..j][k]", word)]
 
-/-- Whether the reading, with the types `alter` gives in place of its own,
-meets the function's equations. -/
-def typedWith (alter : List (String × Option MT)) : Bool :=
+/-- Whether the reading, with the types `alter` gives in place of its own and
+`roots` those of bindings, meets the function's equations. -/
+def typedWith (alter : List (String × Option MT)) (roots : List (String × Option MT) := []) : Bool :=
   let sp : SourceStateParams runs := {
     entry := fun _ => some
       { fn := "parts", params := [("p", shelfRef, true), ("k", word, false), ("j", word, false)],
@@ -120,11 +120,13 @@ def typedWith (alter : List (String × Option MT)) : Bool :=
     headerInvariants := fun _ _ => [],
     localInvariant := fun _ _ => none,
     rowReading := fun _ _ _ => none }
-  src.fns.all fun f => givesB (typeEquations prm sp src f bound shelfPageTy)
+  src.fns.all fun f => givesB (typeEquations prm sp src f
+    (fun b => (roots.lookup b).getD (bound b)) shelfPageTy)
 
 #guard typedWith []
-#guard !typedWith [("p^[k..j][k].mark", some paged)]
-#guard !typedWith [("p^.pages[k][k..j][k].mark", some paged)]
+-- The element's field, and the binding that takes it, read at another type.
+#guard !typedWith [("p^[k..j][k].mark", some paged), ("a", some paged)] [(binderName "a" [0], some paged)]
+#guard !typedWith [("p^.pages[k][k..j][k].mark", some paged)] [(binderName "b" [1], some paged)]
 #guard !typedWith [("p^[k..j][k].deep.pages[k]", some leaf)]
 -- The place the second run is taken of is an element's part too.
 #guard !typedWith [("p^[k..j][k].deep", some word)]
