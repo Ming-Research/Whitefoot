@@ -19,7 +19,7 @@ variable {T K Q : Type}
 /-- A run launched from a point of a source's code has the view of its
 statements, and the state of the node there. -/
 theorem runsViewedAt [DecidableEq T] [ContractReads K] {c : SiteCode} {env : Env} {prog : Prog T K}
-    {r : Realization T SourcePt} {J : Judges Q} {R : CallReading SourcePt Q T} {m : Machine SourcePt}
+    {r : Realization T SourcePt} {J : Judges Q} {R : RunReading SourcePt Q T} {m : Machine SourcePt}
     (read : ViewsHaveTheirMembers c J R.views)
     (runs : ∀ pt s fn i f b, c.siteAt pt = some s → AtNode prog r pt fn i f b → s.form = .run)
     (states : ∀ pt s fn i f b, c.siteAt pt = some s → AtNode prog r pt fn i f b →
@@ -42,12 +42,12 @@ theorem runsViewedAt [DecidableEq T] [ContractReads K] {c : SiteCode} {env : Env
 
 /-- What the judges separate at a launch of a source's code, OWN-7's judgment
 separates there. -/
-theorem separatesAt_launch [DecidableEq T] {c : SiteCode} {J : Judges Q} {R : CallReading SourcePt Q T}
+theorem separatesAt_launch [DecidableEq T] {c : SiteCode} {J : Judges Q} {R : RunReading SourcePt Q T}
     (own7 : SeparatesAsOwn7 c J R.launch) {m : Machine SourcePt} {st : Strand SourcePt} {g : Frame SourcePt}
     {members : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt}
     (site : AtSite c m st g members cells next) : R.SeparatesAt J g.point := by
   obtain ⟨_, _, _, _, _, _, row⟩ := site
   obtain ⟨s, here, _⟩ := SiteCode.launch_row row
-  exact CallReading.separatesAt_of (own7 g.point s here)
+  exact RunReading.separatesAt_of (own7 g.point s here)
 
 end Kernel
