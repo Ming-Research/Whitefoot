@@ -2310,8 +2310,8 @@ derived walk with the same change of walk as in `walkOnShell` at node 3.
 The latter also ends the statement's handle when it reaches the empty owner.
 The binding `v` still names the state at the entry to node 4 [SHARE-2].
 The object a strand's atomic statement holds or has begun on lives at every
-machine of a realized run whose rows keep the handles, whose waiting is formed
-and whose states' contents fit (`StatementObjectsLive`, `reached_of_realizes`),
+machine of a realized run whose rows keep the handles and their types, whose
+literals hold none, whose waiting is formed and whose states' contents fit (`StatementObjectsLive`, `reached_of_realizes`),
 which this lowering and `twice` below break at the end of life, before the
 statement completes. The step after the state release fails its check of the
 open state too, as the statement's state is gone at its row's end
