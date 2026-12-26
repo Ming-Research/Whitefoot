@@ -16,18 +16,6 @@ impl<'unit> DeclarationInventory<'unit> {
         Ok(self.tree.path(node)?.components().starts_with(self.tree.path(top)?.components()))
     }
 
-    /// Whether `node` is written in a guard or a conclusion of a range clause.
-    pub(super) fn in_range_relation(&self, node: NodeId) -> Result<bool, CheckStop> {
-        let mut at = Some(node);
-        while let Some(node) = at {
-            if self.tree.production(node)? == crate::Production::RangeRelation {
-                return Ok(true);
-            }
-            at = self.tree.parent(node)?;
-        }
-        Ok(false)
-    }
-
     pub(super) fn identifier(&self, node: NodeId) -> Result<String, CheckStop> {
         let terminal = self
             .tree

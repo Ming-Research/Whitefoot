@@ -230,6 +230,41 @@ def known : Loc Ty → RPlace Ty
 
 end Loc
 
+/-- The descriptor words that say which places a step selects from a storage,
+beside its captured values: `head` and `cap` where the type's subscript reads
+them, and for a window part; `cap`, the element total, for the selector `all`;
+and the boundaries of a run for one of its segments [REF-4]. The length a
+measure step names, as a location's last step, is with a run's element total,
+which only a write of the whole storage changes. A step's own read of `len`,
+a part's or a page's, is not one of these: the draft attributes that read to
+the path that names it. -/
+def StepR.positionWords (tc : TypeCells Ty) (last : Bool) : StepR Ty → List Nat
+  | .index t _ | .range t _ _ | .page t _ => if (tc.subscript t).reads then [Layout.head, Layout.cap] else []
+  | .part _ _ => [Layout.head, Layout.cap]
+  | .segAll _ => [Layout.cap]
+  | .segment _ _ => [Layout.bounds]
+  | .measure w => if last && w == Layout.len then [Layout.cap] else []
+  | _ => []
+
+/-- The words the steps read, each as the steps before the one that reads it
+followed by the word. -/
+def positionSteps (tc : TypeCells Ty) (s : List (StepR Ty)) : List (List (StepR Ty)) :=
+  (List.range s.length).flatMap fun k =>
+    match s[k]? with
+    | some x => (x.positionWords tc (k + 1 == s.length)).map fun w => s.take k ++ [.measure w]
+    | none => []
+
+/-- The descriptor words that say which places a location selects
+(`StepR.positionWords`), as locations: of a path, those of its steps; of a
+cover, those of its anchor and those its suffix reads below the target. An
+access at a location reads them first [EXEC-5], and a row that names the
+location by a position says nothing of them [EFF-2]. -/
+def Loc.positionReads (tc : TypeCells Ty) : Loc Ty → List (Loc Ty)
+  | .path p => (positionSteps tc p.steps).map fun s => .path { p with steps := s }
+  | .cover a t suf measured =>
+    ((positionSteps tc a.steps).map fun s => .path { a with steps := s }) ++
+      (positionSteps tc suf).map fun s => .cover a t s measured
+
 /-- Whether a step names a measure: a storage's descriptor word. -/
 def StepR.isMeasure : StepR Ty → Bool
   | .measure _ => true
@@ -276,7 +311,7 @@ empty. -/
 def indexApart (pr : Query Ty → Bool) (i lo hi : Sym) : Bool :=
   pr (.lt i lo) || pr (.le hi i) || pr (.le hi lo)
 
--- spec WIN-2 b23458f7e6b57ec7
+-- spec WIN-2 82abe75799d4a20a
 /-- Two named parts of one window: `next` is contained in `free` and `last` in
 `filled`, and `filled` and `free` do not overlap, so every other pair of
 distinct parts is separated. -/
@@ -362,7 +397,7 @@ def RPlace.elemsDistinct (tc : TypeCells Ty) (p : RPlace Ty) : Bool :=
 
 -- spec OWN-7 18ea38e63dd9d22d
 -- spec OWN-7 ce6ae9bf7178ddf2
--- spec OWN-7 a69d9d94e47beae4
+-- spec OWN-7 976ee5051ac7b5bd
 -- spec WIN-2 eb711f57bdc99c4e
 /-- One position of two paths whose predecessors are all transparent; `base`
 is the place the position's steps step from. Two field steps of different
@@ -370,8 +405,8 @@ fields separate; two payload steps of one variant separate by field, and of
 different variants select the same storage and overlap; two index steps follow
 `indexPair`; two page steps separate where their indices are proved distinct;
 ranges and an index beside a range separate where proved apart. A window's
-named parts and a measure, a word of the descriptor that overlaps no slot,
-answer by [WIN-2]'s fixed data, a page step being contained in `filled`.
+named parts answer by [WIN-2]'s fixed data, a page step being contained in
+`filled`, and a measure, a word of the descriptor, overlaps no slot [OWN-7].
 Every other pair overlaps. Two steps that select slots and carry different
 base types overlap (`typesDiffer`): the machine selects each step's slots by
 its own type's subscript cell, and two steps of one storage carry its one
@@ -847,6 +882,15 @@ theorem Sel.matchesCapture_self (x : Sel) (steps : List (StepR Ty))
     · simp only [matchesCapture, places, base?, last, Bool.false_eq_true, ite_false]
       simp
 
+/-- How a parameter receives its argument, or an expression gives a value
+[FN-1]: an owned value, a reference, or a reference of either range-reference
+kind [TYPE-8], which part L3 defines. -/
+inductive PassMode where
+  | owned
+  | ref
+  | rangeRef
+  deriving DecidableEq, Repr
+
 /-- The binding of an activation that holds the reference its reference
 parameter `x` was passed on entry. The parameter's own binding is a reference
 variable, which an assignment may rebind [REF-1], while a path rooted at the
@@ -1036,6 +1080,14 @@ theorem Sel.places_reach {x : Sel} {q : Place} (h : q ∈ x.places) : q ∈ x.re
   | elems b es =>
     have mem : q ∈ es := h
     by_cases k : b.keyed = true <;> simp [Sel.reach, k, mem]
+
+/-- What an access through a selection may lie under: a write under a place it
+selects, and a read also under the numbers of a map, where the length of
+selected entries is (`Sel.reach`). No program writes a length [TYPE-2]. -/
+def Sel.accessed (write : Bool) : Sel → List Place :=
+  match write with
+  | true => Sel.places
+  | false => Sel.reach
 
 /-- Whether a place lies under a selection: under one of its places, or, for
 selected entries of a map, under one of the map's lengths, where the length of

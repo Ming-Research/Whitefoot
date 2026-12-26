@@ -123,13 +123,23 @@ theorem fin_onePlace {sel : Sel} {k : Place → Row Pt} (hk : ∀ q, RowFinishes
   | one q => exact hk q
   | elems _ _ => exact .outside _
 
+theorem fin_readRow {b : Body T} {act : ActId} {p : RPlace T} {k : Held → Row Pt}
+    (hk : ∀ h, RowFinishes Q (k h)) : RowFinishes Q (readRow b act p k) := by
+  unfold readRow
+  split
+  · exact .read _ _ fun h => by
+      cases h with
+      | range base es ks => exact hk _
+      | _ => exact .outside _
+  · exact fin_resolveRow fun _ => fin_onePlace fun _ => .read _ _ hk
+
 theorem fin_leafRow {b : Body T} {act : ActId} (l : Leaf T) {k : Held → Row Pt}
     (hk : ∀ h, RowFinishes Q (k h)) : RowFinishes Q (leafRow b act l k) := by
   cases l with
   | lit v => exact hk _
   | use p sp =>
     cases sp with
-    | bare => exact fin_resolveRow fun _ => fin_onePlace fun _ => .read _ _ hk
+    | bare => exact fin_readRow hk
     | move => exact fin_resolveRow fun _ => fin_onePlace fun _ => .consume _ _ hk
 
 theorem fin_leavesRow {b : Body T} {act : ActId} :
@@ -162,6 +172,7 @@ theorem fin_evRow {c : Ctx T} {b : Body T} {act : ActId} {st : AState T} {k : Na
         split <;> first
           | exact .read _ _ fun _ => .write _ _ _ (.write _ _ _ h)
           | exact .write _ _ _ h
+    | exact fin_readRow fun _ => h
     | exact fin_resolveRow fun _ => fin_onePlace fun _ => .read _ _ fun _ => h
     | exact fin_captureRow fun _ _ => .write _ _ _ h
     | exact fin_captureRow fun _ _ => fin_onePlace fun _ => fin_captureRow fun _ _ => fin_onePlace fun _ =>

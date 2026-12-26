@@ -743,7 +743,7 @@ theorem says_access {r : Root} {t u : History} (says : SaysOf r t u) (a : Access
   have quiet : OtherSteps.Unbinding (made d a) := fun _ _ _ h => by simp [made] at h
   obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
   rw [OtherSteps.last_unbinding quiet] at last
-  obtain ⟨old, spares⟩ := OtherSteps.valid_of_push last quiet valid
+  obtain ⟨old, spares, _⟩ := OtherSteps.valid_of_push last quiet valid
   obtain ⟨there, i₁, i₂, ts', base', at₁, at₂⟩ := says old
   rw [last] at at₁
   cases at₁

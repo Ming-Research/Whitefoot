@@ -28,6 +28,8 @@ use crate::NodePath;
 use crate::ir::IrFunction;
 use crate::semantic::entailment::EntailmentCallee;
 use crate::semantic::permission::own_footprints::OwnFootprint;
+use crate::semantic::overlap::storage::CalleeBoundary;
+use crate::semantic::overlap::{FunctionOverlap, Permitted, ProgramOverlap};
 use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedNominal, CheckedType, DerivedConst};
 
 /// An obligation's identity across the two checkers: the README's KEY.
@@ -76,6 +78,15 @@ struct Group {
     old_runs: Option<BTreeMap<u32, Vec<Vec<NodePath>>>>,
     /// Each function's statements' own footprints, by its id.
     footprints: BTreeMap<u32, Vec<OwnFootprint>>,
+    lowered: Option<Lowered>,
+}
+
+/// What lowering's table was formed from for the active checker, and that
+/// table.
+struct Lowered {
+    functions: Vec<CheckedFunction>,
+    rows: Vec<CalleeBoundary>,
+    overlap: ProgramOverlap,
 }
 
 /// One inventory's functions as judged.
@@ -139,6 +150,10 @@ pub(crate) struct FunctionRecord {
     /// How the access list covers the active checker's footprints, where
     /// the group recorded them.
     pub(crate) coverage: Option<Result<Coverage, StateFailure>>,
+    /// The table lowering reads for the function, formed from the active
+    /// checker's permission and from this one's; none where the active
+    /// checker did not judge it.
+    pub(crate) overlaps: Option<[FunctionOverlap; 2]>,
     /// Each node's spelling, where the group was spelled.
     pub(crate) spellings: HashMap<NodePath, Spelling>,
 }
@@ -334,6 +349,22 @@ pub(crate) fn record_footprints(footprints: BTreeMap<u32, Vec<OwnFootprint>>) {
     }
 }
 
+/// Keeps the table lowering reads in this thread's group, with the functions
+/// and the boundaries it was formed from.
+pub(crate) fn record_overlap(functions: &[CheckedFunction], rows: &[CalleeBoundary], overlap: &ProgramOverlap) {
+    let Some(Sink(recorded, Some(group))) = current() else {
+        return;
+    };
+    let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(group) = recorded.groups.get_mut(group) {
+        group.lowered = Some(Lowered {
+            functions: functions.to_vec(),
+            rows: rows.to_vec(),
+            overlap: overlap.clone(),
+        });
+    }
+}
+
 /// The module source of a node, as the KEY names it: its source's file name.
 pub(crate) fn module_of(display_path: &str) -> String {
     display_path
@@ -387,6 +418,7 @@ fn judge_group(group: Group) -> GroupRecord {
         bodies: &group.bodies,
         boundaries: &group.boundaries,
         handles: &group.handles,
+        rows: group.lowered.as_ref().map_or(&[], |lowered| &lowered.rows),
     };
     let mut functions = Vec::new();
     let (mut summaries, mut summaries_again) = (Summaries::new(&program), Summaries::new(&program));
@@ -409,8 +441,22 @@ fn judge_group(group: Group) -> GroupRecord {
                 .footprints
                 .get(id)
                 .map(|footprints| coverage(&program, body, footprints)),
+            overlaps: None,
             spellings,
         });
+    }
+    if let Some(lowered) = &group.lowered {
+        let mut permitted = vec![Permitted::default(); lowered.functions.len()];
+        for (id, record) in group.bodies.keys().zip(&functions) {
+            if let (Some(permitted), Ok(permissions)) = (permitted.get_mut(*id as usize), &record.permissions) {
+                *permitted = permissions.permitted();
+            }
+        }
+        let formed = ProgramOverlap::of(&lowered.functions, &lowered.rows, permitted);
+        for (id, record) in group.bodies.keys().zip(&mut functions) {
+            let table = |overlap: &ProgramOverlap| overlap.functions.get(*id as usize).cloned();
+            record.overlaps = table(&lowered.overlap).zip(table(&formed)).map(|(active, new)| [active, new]);
+        }
     }
     GroupRecord {
         functions,
@@ -430,8 +476,7 @@ mod tests {
                 second: NodePath { components: vec![1] },
                 verdict: Verdict::Granted,
             }],
-            loops: Vec::new(),
-            runs: Vec::new(),
+            ..Permissions::default()
         }
     }
 

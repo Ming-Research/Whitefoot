@@ -82,10 +82,10 @@ def textOf : ReasonText → String
 #guard stuckOwner "a site in no function of the source" == some .contexts
 
 -- A form the document admits and no row runs is no chapter's to exclude: a
--- tail transfer, a reference argument of a supplied function, and the name of
--- a constant.
+-- call in a guard, a supplied definition the code does not link, and the
+-- name of a constant.
 #guard ["a function call outside a call position",
-    "an operation on a reference", "the name LIMIT is not in scope",
+    whyUnlinked, "the name LIMIT is not in scope",
     "an atomic statement naming other than one handle"].all (stuckOwner · == some .unmodeled)
 
 end Kernel.StuckOwnersTest

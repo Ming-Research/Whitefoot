@@ -31,11 +31,6 @@ arguments are evaluated at (`ArgumentsAt`), the machine in which the call
 ended (`CallEnds`) and the arrival after the call: the second and the fourth
 part give one, and the third speaks of any that is `StoreKept`, so neither
 proof needs the other's.
-
-Only the proof of `CallWritesApart` may use the limit
-`DescribePremises.lengths`, until #2070 removes it. The three parts that take
-the statement rest on the limit through it alone, `ReturnsGiveGuarantees` for
-the join of a started call.
 -/
 
 namespace Kernel
@@ -74,8 +69,9 @@ found as it was before the call (`lookupsKept`); that the call brings into view
 no part on which the version and the store differed (`shownAlike`); and where the
 state finds each reference the return's clauses read through
 (`ReturnSelectionSource`). `atEnd` is the machine in which the call ended
-(`CallEnds`): the return has its history, and the clauses read its store
-through the parameters. -/
+(`CallEnds`): the return has its history, the clauses read its store through the
+parameters, and each place the call writes holds after it what that machine
+holds there. -/
 structure StoreKept (R : Reader) (src : SourceProgram) (prior : List (Machine SourcePt)) (s : StrandId)
     (made : Machine SourcePt) (earlier : List (Machine SourcePt)) (g : Frame SourcePt) (store : Store)
     (events : List RowEvent) (c : Control SourcePt) (st : State (R.setting src))
@@ -91,6 +87,8 @@ structure StoreKept (R : Reader) (src : SourceProgram) (prior : List (Machine So
   ended : CallEnds R src prior s made earlier g store events params atEnd c
   history : a2.history = R.history src atEnd.trace
   reads : ∀ e ∈ params, ∀ p ∈ heldPlaces e.held, a2.store.get? p = atEnd.store.get? p
+  written : ∀ v, args v → CoversUnder (R.setting src) st a1 v →
+    ∀ w ∈ callPlaces (R.setting src) st info v a1.store, a2.store.get? w.2 = atEnd.store.get? w.2
 
 /-- What a call guarantees the caller, and how the caller goes on from the
 arrival `a2` after it: the result is one of the callee's result type, the
@@ -148,7 +146,7 @@ structure BodyKept (R : Reader) (src : SourceProgram) (prior : List (Machine Sou
 /-! ## What each part takes -/
 
 /-- A part takes what `EntriesAndReturns` takes, and that each reference read
-through selects one target (`ReferencesSelect`, #2009). -/
+through selects one target (`ReferencesSelect`, #2096). -/
 def OfEntries (S : ∀ (_ : Reader) (_ : SourceProgram) (_ : Env) (_ : EntryStart) (_ : Machine SourcePt)
     (_ : List (Machine SourcePt)), Prop) : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → ReferencesSelect →
@@ -177,13 +175,11 @@ of the caller reads, in the store before the call and in the one after it, and
 each element another root looks up is found after the call where it was before
 it (`lookupsKept`), since a length the call writes takes no element from view
 or into it that EFF-5 was shown lies below it. It is EFF-5's judgment of the
-caller's own arguments and of this call. A window part, a page or a segment
-that another root reads beside a length the call writes, and an element beside
-another measure the call writes, are what the limit
-`DescribePremises.lengths` is for: `PlaceApart` compares the words they are
-looked up by, and EFF-5 does not [WIN-2]. It is one statement for a call that
-ran a body, a started call at its join and a call made in place, so that #2070
-changes one place. -/
+caller's own arguments and of this call. `PlaceApart` compares the length a
+window part or a page of another root lies by, and so does EFF-5, since an
+accepted row names that length, and the measures a row writes are lengths alone
+(`rowLengths`). It is one statement for a call that ran a body, a started call
+at its join and a call made in place. -/
 def CallWriteApart (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →

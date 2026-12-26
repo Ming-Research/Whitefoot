@@ -121,6 +121,18 @@ reaches such a place only through a reference. -/
 def OutsideActivation (act : ActId) (q : Place) : Prop :=
   ∃ a x, q.root = .binding a x ∧ a ≠ act
 
+/-- Whether activation `act` names the whole state of object `o` in store `s` by
+one of `binders`, the bindings of its own atomic statements [SHARE-2]. -/
+def OpensState (binders : List String) (s : Store) (act : ActId) (o : ObjId) : Prop :=
+  ∃ x ∈ binders, ∃ ks, s.root? (.binding act x) = some (.ref ⟨.state o, []⟩ ks)
+
+/-- A place activation `act` reaches only through a reference its caller passed
+it: one of another activation's storage, or of the state of an object that none
+of its own atomic statements names. A caller passes a reference into a state it
+has open, so an effect row speaks of both [EFF-2]. -/
+def PassedIn (binders : List String) (s : Store) (act : ActId) (q : Place) : Prop :=
+  OutsideActivation act q ∨ ∃ o, q.root = .state o ∧ ¬ OpensState binders s act o
+
 /-- Whether a binding's name is that of the binding holding the target a
 reference parameter was passed on entry (`entryName`). -/
 def isEntryName (n : String) : Bool := n.toList.take "$in".toList.length == "$in".toList
@@ -425,6 +437,70 @@ def Control.carriedHandles {P : Type} : Control P → List ObjId
   | .create _ _ v _ _ => v.handles
   | _ => []
 
+/-! ## The types of the handles a row hands on -/
+
+section
+variable {Ty : Type} [DecidableEq Ty]
+
+/-- The typed handles an event's own accesses found: at each that does not
+write and is at a written place, those the value found there holds at the
+place's type. A place's resolution reads only words, so the accesses of a
+begin and of a further handle find the handle they read and no other. -/
+def handlesFound (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs : List Access)
+    (k n : Nat) (e : Ev Ty) : List (ObjId × Ty) :=
+  (evAccesses kw c st k e).zipIdx.flatMap fun (sa, i) =>
+    match sa.kind, sa.place.bind (c.body.placeTy c.tc), foundAt before accs (n + i) with
+    | .write, _, _ => []
+    | _, some t, some h => h.typedHandles c.tc t
+    | _, _, _ => []
+
+/-- The typed handles an event hands on that its written accesses do not say
+the origin of: those of the value an operation gives, which its last access
+leaves or the creation's control carries; those of the arguments of a call, an
+update and a start, a self-tail call's as its last accesses leave them in their
+temporaries; those of a returned value; and the object of a further
+handle or of a begun statement, at the state type of the handle it is written
+to read. -/
+def handlesHandedOn {P : Type} (kw : ReadWidths) (c : Ctx Ty) (prog : OwnProgram Ty) (st : AState Ty)
+    (before : Nat → Option Store) (accs : List Access) (ctl : Control P) (k n : Nat) (e : Ev Ty) :
+    List (ObjId × Ty) :=
+  match e, ctl with
+  | .init _ (.op t _), _ | .assign _ (.op t _), _ =>
+    ((leftAt before accs (n + (evAccesses kw c st k e).length - 1)).map (·.typedHandles c.tc t)).getD []
+  | .share _ (.op t _) _, .create _ _ v _ _ => typedHandles c.tc t v
+  | .call f _ _ _ false, .call _ args _ _ | .update _ f _ _, .call _ args _ _ | .start f _ _, .start _ args _ _ _ =>
+    handlesPassed c.tc prog f args
+  | .call f args _ _ true, _ =>
+    (List.range args.length).flatMap fun i =>
+      match (paramTys prog f)[i]?, leftAt before accs (n + (evAccesses kw c st k e).length - args.length + i) with
+      | some t, some h => h.typedHandles c.tc t
+      | _, _ => []
+  | .ret _ _, .ret [v] => (c.body.result.map (typedHandles c.tc · v)).getD []
+  | .handle _ h, .share o _ _ | .atomicBegin _ h _, .atomicBegin o _ _ =>
+    (((c.body.placeTy c.tc h).bind c.tc.state).map (o, ·)).toList
+  | _, _ => []
+
+/-- Whether each typed handle an event of a node hands on (`handlesHandedOn`)
+is one its own accesses found (`handlesFound`). The events are those from
+index `k` on, the row having made `n` accesses before them, as
+`writesMatchSourcesFrom` counts them. -/
+def handleTypesKeptFrom {P : Type} (kw : ReadWidths) (c : Ctx Ty) (prog : OwnProgram Ty) (before : Nat → Option Store)
+    (accs : List Access) (ctl : Control P) : Nat → Nat → AState Ty → List (Ev Ty) → Bool
+  | _, _, _, [] => true
+  | k, n, st, e :: es =>
+    (handlesHandedOn kw c prog st before accs ctl k n e).all (handlesFound kw c st before accs k n e).contains &&
+      handleTypesKeptFrom kw c prog before accs ctl (k + 1) (n + (evAccesses kw c st k e).length) (evStep c st e).1 es
+
+/-- Whether no operand of a program is a literal that is or holds a handle. No
+source literal does; #762 owes this of the bodies part L2 lowers, since a
+literal's shape (`fitsTy`) says nothing of the object it names. A named
+constant holds none (`Code.consts_static`). -/
+def literalsWithoutHandles (prog : OwnProgram Ty) : Bool :=
+  prog.all fun b => b.nodes.all fun node => node.evs.all fun e => e.operands.all fun l =>
+    l.lit?.all (·.handles.isEmpty)
+
+end
+
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
@@ -447,6 +523,25 @@ def RowsKeepHandles (R : Realized C P Ty) : Prop :=
       R.stateAt fn j = some a →
       ∀ (x : String) (t : Ty), ((bindingLoc x : Loc Ty), t) ∈ (nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs).1 →
         b.decl? x = none → ∀ v, store.root? (.binding f.act x) = some (.owned v) → fitsTy R.tc t v = true
+
+/-- Every row step of a running frame hands on only handles its events' own
+accesses found, each at the type it was found at (`handleTypesKeptFrom`): in
+an operation's result, in the arguments of a call, an update and a start, in a
+returned value, and as the object of a further handle or of a statement begun.
+Realization holds these values to their shapes, and a handle's shape does not
+say what type its object was created at; what an assignment, an exchange, a
+selection and an aggregate write, realization follows to what the row found
+(`evWrites`). It speaks of one row and of no frame's agreement. The operation
+table's rows owe it for the operations, and the construct table for the rest,
+in #1225. -/
+def RowsKeepHandleTypes (R : Realized C P Ty) : Prop :=
+  ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
+    (node : Node Ty) (store : Store) (evs : List RowEvent) (ctl : Control P),
+    RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
+    nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
+    R.result m st f = .ok store evs ctl →
+    handleTypesKeptFrom (keyWidths (R.val m f)) c R.prog (rowStoreBefore R.code m st f) (RowEvent.accesses evs) ctl
+      0 0 a node.evs = true
 
 /-- The store a scope exit's `k`th release meets: the row's, each place an
 earlier release of the exit names consumed. -/

@@ -263,9 +263,9 @@ theorem reaches_of_mem {C P : Type} [Code C P] {c : C} {env : Env} {ms : List (M
   exact ReadyArrivalsProof.execution_reaches ex i m hi
 
 /-- The field `ReadsThere.entry` of an execution whose ranges are counted. -/
-theorem reads_at_entry {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (reads : R.Reads src) (laws : StateLaws (R.setting src))
-    {start : EntryStart} {received : start.Formed} (ex : Execution (R.started src start received) env (m :: prior))
+theorem reads_at_entry {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (ex : Execution (R.started src start received) env (m :: prior))
     (counted : RangesCounted (P := SourcePt) (R.started src start received) env)
     {act : ActId} {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
     (here : R.AtMachine src (m :: prior) act a) (formed : sig.formed = true) (same : a.entry = a.store)

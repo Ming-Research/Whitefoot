@@ -68,6 +68,7 @@ pub(crate) use relation_shadow::take_reads_met;
 pub(super) use match_diagnostics::capture_match_sites;
 #[cfg(test)]
 pub(super) use nominal_instances::judged as object_judgments;
+pub(in crate::semantic) use expressions::calls::named_float_operation;
 pub(crate) use receipts::ProofReceipts;
 pub(crate) use repairs::{
     executable_caller_repair, executable_runner_repair, header_invariant_scope_repair,
@@ -95,8 +96,10 @@ use super::model::{
     CheckedStatement, CheckedType, CheckedValue, DerivedConst, DerivedConstId, FunctionId,
     NominalId, ValueInitializerKind, evaluate_const_operation,
 };
-use super::permission::{PermissionSignature, analyze_permission, plan_permission_separations};
-use super::permission_ledger::{LedgerSource, prepare_storage_ledger, render_ledger};
+use super::overlap::ProgramOverlap;
+use super::overlap::storage::{CalleeBoundary, LedgerSource, prepare_storage_ledger};
+use super::permission::{analyze_permission, plan_permission_separations};
+use super::permission_ledger::render_ledger;
 use super::places::{Listing, PlaceSets, Places, ResolvedPlace};
 use super::postcondition::{CheckedPostcondition, CheckedPostconditionSelector};
 use super::tree::TreeView;
@@ -149,7 +152,7 @@ struct CheckContext<'scope> {
     writing_module: Option<crate::ModuleId>,
     template_spelling_authority: bool,
     active_postcondition: Option<PostconditionCheckContext>,
-    active_result_datums: &'scope [(String, u32, CheckedType)],
+    active_result_datums: &'scope [ensures::ResultDatum],
     pending_reads: Option<&'scope spawn::PendingReads>,
 }
 
@@ -527,6 +530,17 @@ impl PlaceAccess {
         }
         self
     }
+}
+
+/// The places an expression with `accesses` selects, without those its
+/// offsets and other operands read.
+fn selected_places(accesses: &[PlaceAccess]) -> Places {
+    Places::join(
+        accesses
+            .iter()
+            .filter(|access| access.role == AccessRole::Selected)
+            .map(|access| access.place.clone()),
+    )
 }
 
 impl TypedExpression {
@@ -1454,7 +1468,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .signatures
             .iter()
             .map(|signature| {
-                Ok(PermissionSignature {
+                Ok(CalleeBoundary {
                     name: signature.name.clone(),
                     decision_cell: self.types.decision_cell_boundary(signature.id)?,
                     parameter_declarations: signature
@@ -1644,7 +1658,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             &self.types.checked_constants,
             self.types.declarations.resolved,
         );
-        let mut permission = analyze_permission(
+        let (permission, permitted) = analyze_permission(
             &functions,
             &permission_signatures,
             &shared_handles::HandleTypes::new(self.types),
@@ -1653,8 +1667,11 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         );
         #[cfg(test)]
         self.record_permission_verdicts(&functions, &permission_signatures, &permission);
+        let mut overlap = ProgramOverlap::of(&functions, &permission_signatures, permitted);
+        #[cfg(test)]
+        super::kernel::permission::recording::record_overlap(&functions, &permission_signatures, &overlap);
         prepare_storage_ledger(
-            &mut permission,
+            &mut overlap,
             &PermissionLedgerSource {
                 tree: &self.types.declarations.tree,
             },
@@ -1733,7 +1750,11 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             contract_queries: self.analysis.contract_queries.clone(),
             postcondition_schedule,
             generic_requirements: self.analysis.generic_requirements.clone(),
+            #[cfg(test)]
             permission,
+            #[cfg(test)]
+            boundaries: permission_signatures,
+            overlap,
             permission_ledger,
             lock_ledger_sources,
             target_ledger_sources: self.types.declarations.target_ledger_sources.borrow().clone(),

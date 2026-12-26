@@ -107,6 +107,13 @@ structure TypeCells (Ty : Type) where
   entryOrder : EntryOrder := {}
   /-- A handle through which the object's state is only read [SHARE-1]. -/
   readOnly : Ty → Bool := fun _ => false
+  /-- Whether a reference to the type names a run of elements, whose length
+  the reference holds and no place does [REF-4]. Realization lists no read of
+  that length (`lengthOmitted`), so a type set here whose reference holds one
+  place, such as an array, would let a step leave out the read of its `len`
+  word; one left unset would leave a program that reads the length outside
+  the statements of part L4. -/
+  run : Ty → Bool := fun _ => false
 
 def TypeCells.drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
   tc.dropStatus t == .allowed

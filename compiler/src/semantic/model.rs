@@ -1589,13 +1589,6 @@ impl CheckedIntegerOperation {
         )
     }
 
-    pub(crate) const fn is_comparison(self) -> bool {
-        matches!(
-            self,
-            Self::Equal | Self::NotEqual | Self::Less | Self::LessEqual | Self::Greater | Self::GreaterEqual
-        )
-    }
-
     pub(crate) const fn operand_count(self) -> usize {
         match self {
             Self::AbsoluteWrap
@@ -3749,8 +3742,14 @@ pub(crate) struct CheckedProgramData {
     /// Read-only [PAR-1 candidate] permission table: which sibling call pairs
     /// may be overlapped, and which of those are actualizable. Acceptance
     /// never reads it, and it is identical facts-on and facts-off. The
-    /// permission ledger and the overlap lowering are its consumers.
+    /// permission ledger below is rendered from it.
+    #[cfg(test)]
     pub(crate) permission: super::permission::PermissionMetadata,
+    /// Each function's callable boundary, which `overlap` was formed with.
+    #[cfg(test)]
+    pub(crate) boundaries: Vec<super::overlap::storage::CalleeBoundary>,
+    /// What the overlap lowering reads [PAR-1, PAR-2].
+    pub(crate) overlap: super::overlap::ProgramOverlap,
     /// The rendered non-normative permission ledger, one line per analyzed
     /// source site in source order, each marked with whether an ordinary
     /// compile reports it. This is developer output only: the driver hands the

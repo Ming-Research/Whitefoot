@@ -172,23 +172,34 @@ def beforeEnd (m : Machine Pt) : Bool :=
   (m.strand? []).any fun st => st.holding == [([], 0)] &&
     st.frames.head?.any fun f => f.point == (2, 1)
 
+/-- Whether the root strand's frames disagree with the machine while each other
+strand's agree. -/
+def callerDisagrees (L : Lowered) (m : Machine Pt) : Bool :=
+  m.record && m.ended.isNone && m.strands.all fun st => agrees statusCells L m st == (st.id != [])
+
+/-- The callee's end completes the caller's statement: the strand holds the
+object no more, and the caller's reference into the state ends with it
+[SHARE-2], which the caller's code still has as valid. So the caller's frame
+disagrees with the machine from this step on, before another strand writes the
+state. -/
 def endDropsHolding (L : Lowered) : Bool :=
   (atStep L (List.replicate 8 [])).any fun m =>
     beforeEnd m && source statusCells L m && (stepBy L env m []).any fun n =>
-      (n.strand? []).any fun st => st.holding.isEmpty && source statusCells L n &&
-        refValid n.trace parentRef
+      (n.strand? []).any fun st => st.holding.isEmpty && callerDisagrees L n &&
+        !refValid n.trace parentRef
 
+/-- The started call then writes the state, the whole of it or the field alone
+that the caller's reference is to. Neither write makes the caller's frame agree
+again. -/
 def otherStep (whole : Bool) : Bool :=
   let L := interference whole
   (atStep L (List.replicate 13 [] ++ [[0], [0]])).any fun m =>
-    source statusCells L m && exits L m [0] (1, 1) && refValid m.trace parentRef &&
+    callerDisagrees L m && exits L m [0] (1, 1) && !refValid m.trace parentRef &&
       ((m.strand? []).any fun st => st.holding.isEmpty) &&
       ((m.strand? [0]).any fun st => st.holding == [([], 0)]) &&
       (stepBy L env m [0]).any fun n =>
-        n.record && n.ended.isNone && n.store.root? (.state ([], 0)) == some (.owned (status 1)) &&
-          ((n.strand? [0]).any (agrees statusCells L n)) &&
-          ((n.strand? []).any fun st => agrees statusCells L n st == !whole) &&
-          refValid n.trace parentRef == !whole
+        callerDisagrees L n && n.store.root? (.state ([], 0)) == some (.owned (status 1)) &&
+          !refValid n.trace parentRef
 
 #guard skippedEnd.opensOnEntry[1]? == some none
 #guard skippedEnd.opensOnEntry[3]? == some (some none)
@@ -234,13 +245,11 @@ def waitingCaller (whole : Bool) : Bool :=
   (untilPoint L (2, 1) 18 (Machine.start L)).any fun before =>
     beforeEnd before && source statusCells L before &&
     (steps L before [[], [0], [0]]).any fun m =>
-      source statusCells L m && exits L m [0] (1, 1) &&
+      callerDisagrees L m && exits L m [0] (1, 1) &&
       ((m.strand? []).any fun st =>
         st.holding.isEmpty && st.frames.map (·.point) == [(2, 2), (0, 7)]) &&
       (stepBy L env m [0]).any fun n =>
-        n.record && n.ended.isNone && refValid n.trace parentRef == !whole &&
-        ((n.strand? []).any fun st => agrees statusCells L n st == !whole) &&
-        ((n.strand? [0]).any (agrees statusCells L n))
+        callerDisagrees L n && !refValid n.trace parentRef
 
 #guard rejectedGraph (outsideBlock true skippedEnd)
 #guard waitingCaller true

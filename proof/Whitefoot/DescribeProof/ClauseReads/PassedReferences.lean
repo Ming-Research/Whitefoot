@@ -54,7 +54,7 @@ theorem points_plain (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) :
     m.SettledIn fun pt : SourcePt => pt.caller = none := by
-  refine SourceStops.settled_runs (c := R.started src start received) (env := env) ⟨?_, ?_⟩ reach
+  refine SourceStops.settled_of_run (c := R.started src start received) (env := env) ?_ ?_ reach
   · show (R.code src).base.source.entryPt.caller = none
     unfold Source.entryPt
     split

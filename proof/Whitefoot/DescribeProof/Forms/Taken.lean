@@ -59,7 +59,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart
 
 theorem standing_run {act : ActId} {p : SPt} (h : R.Standing src m prior s act p a inputs) :
     R.Run src p a inputs := by
-  obtain ⟨a0, traced, same | ⟨g, _, _, _, took, keeps⟩⟩ := h
+  obtain ⟨a0, traced, same | ⟨g, _, _, _, took, keeps, _⟩⟩ := h
   · rw [same]
     exact traced_run traced
   · exact .others p a0 a inputs (traced_run traced) keeps.1 keeps.2.1 took keeps.2.2

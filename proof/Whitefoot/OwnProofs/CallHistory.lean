@@ -256,8 +256,8 @@ theorem EarlierRefs.endValid {m : Machine P} {act : ActId}
       rw [history_cons]
       simp
     rw [List.map_cons, List.map_nil, one]
-    apply Creation.valid_push last hv ⟨s, .scopeEnd (a :: roots), m.originOf s, false⟩
-      (by simp [Creation.last_push])
+    refine Creation.valid_push last hv ⟨s, .scopeEnd (a :: roots), m.originOf s, false⟩
+      (by simp [Creation.last_push]) ?_
     intro ev hit
     change some (.scopeEnd (a :: roots) : InvEv Place Root) = some ev at hit
     cases hit

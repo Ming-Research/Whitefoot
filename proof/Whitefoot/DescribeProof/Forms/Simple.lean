@@ -117,6 +117,7 @@ theorem expr_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) (.node "expr" [c]) = none)
     (spawn : spawnOf (R.params src) (R.source src) (.node "expr" [c]) = none)
     (object : objectOf (R.params src) (R.source src) (.node "expr" [c]) = none)
+    (library : ∀ marked, instanceOf? (R.params src) (R.source src) name marked (.node "expr" [c]) = none)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, valueForm?, kind]
@@ -140,7 +141,7 @@ theorem expr_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
     have stood := begun.stood
     revert stood
     rw [edges]
-    simp only [stmtRow, early0, kind, kids, call, spawn, object, next, row.scope, row.fuels, ↓reduceIte]
+    simp only [stmtRow, early0, kind, kids, call, spawn, object, library, next, row.scope, row.fuels, ↓reduceIte]
     intro stood
     refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge_ stood ?_
     intro h b out acc along _ stood _
@@ -198,6 +199,7 @@ theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) e = none)
     (spawn : spawnOf (R.params src) (R.source src) e = none)
     (object : objectOf (R.params src) (R.source src) e = none)
+    (library : ∀ marked, instanceOf? (R.params src) (R.source src) name marked e = none)
     (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
   have test : testKind? pi.stmt = none := by simp [testKind?, noValue, kind]
@@ -223,8 +225,8 @@ theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
     have stood := begun.stood
     revert stood
     rw [edges]
-    simp only [stmtRow, early0, kind, form, noValue, kids, right, expr, call, spawn, object, next, row.scope, row.fuels,
-      Nat.zero_ne_one, beq_iff_eq, ↓reduceIte]
+    simp only [stmtRow, early0, kind, form, noValue, kids, right, expr, call, spawn, object, library, next, row.scope,
+      row.fuels, Nat.zero_ne_one, beq_iff_eq, ↓reduceIte]
     intro stood
     refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
       edge_.before stood ?_

@@ -94,8 +94,7 @@ theorem lastTermination (reach : Reaches c env (Machine.start c) m) (over : Host
   obtain ⟨e, he, status, kind⟩ := over
   rcases reach.last with rfl | ⟨u, src, before, step⟩
   · obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨_, _, _, _, _, k⟩⟩ := Machine.start_event he <;>
-      · rw [kind] at k
-        cases k
+      (rw [k] at kind; cases kind)
   · have live := live_of_step step
     have quiet : ¬ HostTerminated u := by
       rintro ⟨e, he, status, kind⟩

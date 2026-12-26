@@ -523,6 +523,14 @@ theorem mixed_ref {x : String} {t : T}
   · exact h
   · cases h
 
+/-- Object 0 of `mixedStart` starts with the state type every pair listed
+names. -/
+theorem mixed_started {l : List (ObjId × T)}
+    (all : l.all (fun p => decide (p = (([], 0), "u64"))) = true) {o : ObjId} {u : T} (mem : (o, u) ∈ l) :
+    StartedAs (P := Pt) (⟨mixed, mixedStart, mixedStart_formed⟩ : Started Lowered) startTypes o u := by
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (of_decide_eq_true (List.all_eq_true.mp all _ mem))
+  exact ⟨0, _, rfl, rfl, rfl⟩
+
 /-- What part L4 asks of an entry's start is met by one that passes a
 reference, a number and a handle. -/
 theorem mixed_realized : Realized mixed mixedStart mixedStart_formed where
@@ -550,6 +558,23 @@ theorem mixed_realized : Realized mixed mixedStart mixedStart_formed where
       cases get
       exact ⟨rfl, "u64", rfl, by decide +kernel, rfl⟩
     | i + 1, get => simp at get
+  heldByCaller := by
+    intro x t v type mem o u held
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+    obtain rfl : "u8" = t := Option.some.inj type
+    exact mixed_started (by decide +kernel) held
+  heldByObjects := by
+    intro i t x type get o u held
+    have get : [object "u64" 1 (u 5)][i]? = some x := get
+    match i, type, get with
+    | 0, type, get =>
+      cases get
+      obtain rfl : "u64" = t := Option.some.inj type
+      exact mixed_started (by decide +kernel) held
+    | i + 1, _, get => simp at get
+  heldByArgs := by
+    intro o u held
+    exact mixed_started (l := handlesPassed cells mixed.prog 0 mixedStart.args) (by decide +kernel) held
   args := by
     intro b body
     obtain rfl := Option.some.inj body
@@ -604,6 +629,18 @@ example : ¬ Realized mixed wrongType wrongType_formed := by
   have eq : v = .agg false 0 .nil := by simpa using here
   subst eq
   exact absurd fits (by decide +kernel)
+
+-- A handle whose type names another state type than its object's: `Shared`
+-- names a `u64`, and the object starts as a `u8`.
+def otherState : EntryStart := { mixedStart with objects := [object "u8" 1 (.int 8 false 5)] }
+theorem otherState_formed : otherState.Formed := formed_of_check (by decide +kernel)
+example : ¬ EntryRealized (P := Pt) (⟨mixed, otherState, otherState_formed⟩ : Started Lowered) cells mixed.prog
+    { startTypes with object := fun i => if i == 0 then some "u8" else none } := by
+  intro h
+  have passed : (([], 0), "u64") ∈ handlesPassed cells mixed.prog 0 otherState.args := by decide +kernel
+  obtain ⟨i, _, _, _, type⟩ := h.heldByArgs _ _ passed
+  have type : (if i == 0 then some "u8" else none) = some "u64" := type
+  split at type <;> simp at type
 
 -- An object that is not a shared one.
 def frozenObject : EntryStart := { mixedStart with objects := [{ object "u64" 1 (u 5) with kind := .frozen }] }
