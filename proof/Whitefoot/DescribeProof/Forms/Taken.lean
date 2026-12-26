@@ -135,7 +135,8 @@ theorem Stood.start {strand : Strand SourcePt} (reads : ReadsTrace (R.setting sr
   rw [same]
   exact (reads m.trace (.binding f.readAct r.1)).1
 
-theorem keepsComplete_refl (t : Store) : KeepsComplete t t := fun _ _ h _ => h
+theorem keepsComplete_refl (t : Store) : KeepsComplete t t :=
+  ⟨fun _ _ h _ => h, fun _ _ _ h h' _ => Option.some.inj (h.symm.trans h')⟩
 
 theorem keepsReferences_refl {σ : StateSetting} (st : State σ) (act : ActId) (t : Store) :
     KeepsReferences st act t t := fun _ _ _ h _ => h
@@ -298,8 +299,9 @@ theorem does_place (expressions : ExpressionsTake R src env m prior) (ready : Re
   obtain ⟨fin, walk, passes⟩ := ends_place (P := SourcePt) (r := strand.reach) (R.params src) (R.source src)
     f.readAct rd.names fuel p a.store
   obtain ⟨value, stop⟩ := walked along edge.before uses
-    (expressions.places s f strand ready at_ fn fn_ tree rd fuel pos w reads p place inside name acts q gives later _ a
-      held acc (along.inRow (acts := acts ++ later) stood.valid.validWith (by rw [← List.append_assoc]; exact edge))
+    (expressions.places s f strand ready at_ fn fn_ tree rd fuel pos w reads fuel (Nat.le_refl _) p place inside
+      name acts q gives later _ a held acc
+      (along.inRow (acts := acts ++ later) stood.valid.validWith (by rw [← List.append_assoc]; exact edge))
       ⟨k, a.store, stood.path, keepsComplete_refl _⟩ fin walk)
   refine does_walk walk (fun t' events h eq => ?_) stop
   obtain ⟨b, out, along', taken, store, left, says⟩ := value t' events h eq

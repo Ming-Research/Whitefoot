@@ -12,7 +12,7 @@ that edge's first acts lead to. Together with what holds of that arrival and the
 row's trace, the bindings that leave scope and the state at the next point
 (`Closes`), it gives `EdgeTakenBy` (`going_taken`): the bindings leave in any
 order (`leaves_chain`), and the machine after the step holds what the state reads
-there (`end_step`, `end_reads`).
+there (`end_step`, `end_same`, `end_follows`).
 -/
 
 namespace Kernel
@@ -118,6 +118,13 @@ theorem going_taken (reads : ReadsTrace (R.setting src) (R.history src)) (record
     R.EdgeTakenBy src m prior s f g m1 st1 { trace := rowTrace m s t events owed, store := rowStore t owed }
       ((own ++ roots).map (Root.binding f.readAct)) inputs := by
   subst owes
+  have eq : st0.applyAll e.acts = (st0.applyAll made).applyAll ((extra ++ roots).map Act.leave) := by
+    rw [going.acts, State.applyAll_append]
+  have ended : ∀ x ∈ goneNames st0 e own roots,
+      ∀ y ∈ ((st0.applyAll made).applyAll ((extra ++ roots).map Act.leave)).roots, y.1 ≠ x := by
+    intro x mem
+    rw [← eq]
+    exact (mem_gone.1 mem).2
   obtain ⟨st2, _, found', _, _, beside⟩ := end_step recording ready running plain row step unjoined going
   obtain rfl := Option.some.inj (found'.symm.trans found)
   have left := going.left
@@ -147,7 +154,7 @@ theorem going_taken (reads : ReadsTrace (R.setting src) (R.history src)) (record
     going.along.state, going.along.stands, started, closes.gives, going.acts, going.along.taken,
     fun root mem pos => going.early root mem fn fn_ pos, fun root mem o at_ => ?_,
     end_holds left closes.places closes.empty closes.away, fun gone' perm => ?_, fun next state r mem ended => ?_,
-    fun r _ => going.places r, fun r mem => ?_, fun v holds covers => ?_⟩
+    fun r _ => going.places r, fun r mem => ?_, ?_, fun v holds covers => ?_⟩
   · obtain ⟨_, eq, place, _⟩ := ofGone _ mem
     cases eq
     rw [place] at at_
@@ -164,17 +171,13 @@ theorem going_taken (reads : ReadsTrace (R.setting src) (R.history src)) (record
     · exact absurd (List.mem_append_right _ hn) off
   · rw [noState] at mem
     cases mem
-  · have eq : st0.applyAll e.acts = (st0.applyAll made).applyAll ((extra ++ roots).map Act.leave) := by
-      rw [going.acts, State.applyAll_append]
-    have ended : ∀ x ∈ goneNames st0 e own roots,
-        ∀ y ∈ ((st0.applyAll made).applyAll ((extra ++ roots).map Act.leave)).roots, y.1 ≠ x := by
-      intro x mem
-      rw [← eq]
-      exact (mem_gone.1 mem).2
-    have kept := end_reads covers (closes.follows v holds covers) beside
+  · have same := end_same beside (fun x mem => List.mem_append_left roots mem) left.apart ended closes.places
+    rw [← eq] at same
+    exact same
+  · have kept := end_follows covers (closes.follows v holds covers) beside
       (fun x mem => List.mem_append_left roots mem) left.apart ended closes.places closes.formal
     rw [← eq] at kept
-    exact ⟨kept.1, kept.2, closes.slots _ found v holds⟩
+    exact ⟨kept, closes.slots _ found v holds⟩
 
 /-- The consumptions the state at the next point says the strand owes
 (`Reader.leftView`) are those the state after the edge does. -/
