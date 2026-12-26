@@ -47,13 +47,13 @@ theorem route_legs {c : SrcCode σ} {f : SourceFn} {p d : SPt} {all : List (Act 
     exact ⟨gone, .refl _, .last _ _ _ _ enters⟩
   | via p all now later q d enters tagged spread left _ ih =>
     intro made gone parts first
-    obtain ⟨keep, scoped, taken, rest⟩ := spread
+    obtain ⟨keep, named, taken, rest⟩ := spread
     have none' : ∀ a ∈ made, keep a = false := by
       intro a mem
       cases kept : keep a with
       | false => rfl
       | true =>
-        obtain ⟨r, pos, rfl, inScope⟩ := scoped a kept
+        obtain ⟨r, pos, rfl, inScope⟩ := named a kept
         exact absurd inScope (first r mem pos)
     have whole : made.filter (fun a => !keep a) = made :=
       List.filter_eq_self.2 fun a mem => by simp [none' a mem]
@@ -86,7 +86,7 @@ structure Narrows (S T : State σ) : Prop where
 theorem Narrows.refl (S : State σ) : Narrows S S := ⟨fun x mem => ⟨x.2, mem⟩, fun _ => rfl⟩
 
 theorem Narrows.trans {S T U : State σ} (h : Narrows S T) (g : Narrows T U) : Narrows S U :=
-  ⟨fun x mem => (g.roots x mem).elim fun _ mem => h.roots _ mem, fun r => (g.formal r).trans (h.formal r)⟩
+  ⟨fun x mem => (g.roots x mem).elim fun ver mem => h.roots (x.1, ver) mem, fun r => (g.formal r).trans (h.formal r)⟩
 
 /-- A root that has left scope is no reference parameter's. -/
 theorem left_formal? (st : State σ) (root : String) : (st.leave root).formal? root = none := by
@@ -123,7 +123,7 @@ theorem option_all {α : Type} {p : α → Bool} {o : Option α} : o.all p = tru
 
 theorem placed_down {S T : State σ} (h : Narrows S T) {act : ActId} {a : ArrivalAt σ}
     (placed : Reader.bindingsPlaced S act a = true) : Reader.bindingsPlaced T act a = true :=
-  List.all_eq_true.2 fun x mem => (h.roots x mem).elim fun _ there => List.all_eq_true.1 placed _ there
+  List.all_eq_true.2 fun x mem => (h.roots x mem).elim fun ver there => List.all_eq_true.1 placed (x.1, ver) there
 
 theorem holds_down {S T : State σ} (h : Narrows S T) {s : Store} {a : ArrivalAt σ}
     (holds : Reader.holdsAt S s a = true) : Reader.holdsAt T s a = true := by
@@ -138,8 +138,8 @@ theorem holds_down {S T : State σ} (h : Narrows S T) {s : Store} {a : ArrivalAt
 roots, where none of the ended bindings is among the roots lost. -/
 theorem ended_down {S T : State σ} (h : Narrows S T) {act : ActId} {ends : List Root}
     (kept : ∀ x ∈ S.roots, Root.binding act x.1 ∈ ends → ∃ ver, (x.1, ver) ∈ T.roots) :
-    Reader.endedIn T act ends = Reader.endedIn S act ends := by
-  unfold Reader.endedIn
+    endedIn T act ends = endedIn S act ends := by
+  unfold endedIn
   refine List.filter_congr fun e mem => ?_
   show (T.roots.all fun x => e != Root.binding act x.1) = S.roots.all fun x => e != Root.binding act x.1
   rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
@@ -155,14 +155,14 @@ theorem ended_down {S T : State σ} (h : Narrows S T) {act : ActId} {ends : List
       rw [same] at this
       simp at this
   · intro all x there
-    exact (h.roots x there).elim fun _ here => all _ here
+    exact (h.roots x there).elim fun ver here => all (x.1, ver) here
 
 theorem valid_down {S T : State σ} (h : Narrows S T) {act : ActId} {t : Array Event} {ends : List Root}
     {a : ArrivalAt σ} (kept : ∀ x ∈ S.roots, Root.binding act x.1 ∈ ends → ∃ ver, (x.1, ver) ∈ T.roots)
     (valid : Reader.validAt S act t ends a = true) : Reader.validAt T act t ends a = true := by
   unfold Reader.validAt at valid ⊢
   rw [ended_down h kept]
-  exact List.all_eq_true.2 fun x mem => (h.roots x mem).elim fun _ there => List.all_eq_true.1 valid _ there
+  exact List.all_eq_true.2 fun x mem => (h.roots x mem).elim fun ver there => List.all_eq_true.1 valid (x.1, ver) there
 
 /-! ## The leavings -/
 

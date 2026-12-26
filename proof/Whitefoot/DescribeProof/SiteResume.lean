@@ -60,7 +60,7 @@ theorem go_closed (edges : List (SourcePt × SourcePt)) : ∀ (n : Nat) (seen : 
     simp only [reachableGo] at from_ ⊢
     split at from_
     · rename_i empty
-      rw [if_pos empty]
+      rw [ite_eq_left empty]
       by_cases there : e.2 ∈ seen
       · exact there
       · exfalso
@@ -68,7 +68,7 @@ theorem go_closed (edges : List (SourcePt × SourcePt)) : ∀ (n : Nat) (seen : 
           List.mem_eraseDups.2 (List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, by simp [from_, there]⟩, rfl⟩)
         exact List.eq_nil_iff_forall_not_mem.1 (List.isEmpty_iff.1 empty) _ more
     · rename_i nonempty
-      rw [if_neg nonempty]
+      rw [ite_eq_right nonempty]
       refine go_closed edges n _ ?_ e he from_
       obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ fun h => nonempty (List.isEmpty_iff.2 h)
       obtain ⟨e0, mem, rfl⟩ := List.mem_map.1 (List.mem_eraseDups.1 hx)
@@ -88,10 +88,11 @@ theorem reached_point {p : SourcePt} (h : p = entryOf f ∨ ∃ e ∈ liveEdges 
   rcases h with rfl | ⟨e, he, rfl⟩
   · exact reachable_seen _ _ _ _ (List.mem_singleton.2 rfl)
   · obtain ⟨mem, live⟩ := List.mem_filter.1 he
-    have closed := go_closed ((fnEdges prm sp src f).2.map fun e => (e.src, e.dst)) _ [entryOf f]
-      (Nat.lt_succ_of_le (List.length_filter_le _ _)) (e.src, e.dst) (List.mem_map.2 ⟨e, mem, rfl⟩)
-      (List.contains_iff_mem.1 live)
-    exact closed
+    have live : (reachable (entryOf f) (fnEdges prm sp src f).2).contains e.src = true := live
+    have pair : (e.src, e.dst) ∈ (fnEdges prm sp src f).2.map fun e => (e.src, e.dst) := List.mem_map.2 ⟨e, mem, rfl⟩
+    have from_ := List.contains_iff_mem.1 live
+    unfold reachable reachableVia at from_ ⊢
+    exact go_closed _ _ _ (Nat.lt_succ_of_le (List.length_filter_le _ _)) _ pair from_
 
 theorem entry_phase : (entryOf f).phase = 0 := by
   unfold entryOf entryWith
@@ -105,7 +106,8 @@ theorem released_position {pos : SPos} (kind : prodAt f.body pos = some "expr_st
   rcases h with h | ⟨e, he, dst⟩
   · have := congrArg SourcePt.phase h
     rw [entry_phase] at this
-    exact absurd (this : (3 : Nat) = 0) (by decide)
+    have no : (3 : Nat) = 0 := this
+    omega
   · have mem := (List.mem_filter.1 he).1
     rw [fnEdges_eq] at mem
     obtain ⟨mem, noExit⟩ := List.mem_filter.1 mem
