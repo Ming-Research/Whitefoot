@@ -237,32 +237,36 @@ def running (m : Machine SourcePt) : List StrandId :=
 
 /-- What the views of a machine's members get wrong of the cells `places`: an
 access told of cell `i` that stands for another place, and one of storage
-outside the member told of no cell that stands for a place overlapping one. An
-offset not evaluated yet stands for every element. -/
-def misplaced (c : SiteCode) (m : Machine SourcePt) (places : List Place) : List String :=
+outside the member told of no cell that stands for a place overlapping one. Each
+is given by its member and whether it is told of a cell. An offset not evaluated
+yet stands for every element. -/
+def misplaced (c : SiteCode) (m : Machine SourcePt) (places : List Place) :
+    List (StrandId × Bool × String) :=
   (running m).flatMap fun y =>
     match c.ctxOf? m y with
-    | none => [s!"member {y} has no reading"]
+    | none => [(y, false, "no reading")]
     | some x => (x.view.accesses.filter fun a => !a.own).filterMap fun a =>
       let at_ := a.place.bind (stands m y y none)
       let right := match a.use.cell?, at_ with
         | some i, some p => places[i]? == some p
         | none, some p => places.all fun q => !p.overlaps q
         | _, none => false
-      if right then none else some s!"member {y}: {reprStr a.place}"
+      if right then none else some (y, a.use.cell?.isSome, reprStr a.place)
 
 #eval show IO Unit from do
   let c := siteCodeOf (codeOf (summing [array "a" 4] [add, "    set a[i] = i;"]))
   let some m := launched c fuel (Machine.start c) | throw <| IO.userError "no launch"
   let places := (listedCells m).map (·.cell)
   let sum := Place.binding ([], 0) (binderName "s" [1])
-  unless places == [sum] && (running m).length == 4 do throw <| IO.userError s!"the launch: {reprStr places}, {running m}"
+  unless places == [sum] && (running m).length == 4 do
+    throw <| IO.userError s!"the launch: {reprStr places}, {running m}"
   unless m.store.get? sum == some (MemberProbe.u64V 10) do throw <| IO.userError "the cell holds no value"
   unless (misplaced c m places).isEmpty do
     throw <| IO.userError s!"places that stand for others: {misplaced c m places}"
   -- With the array in the place of the sum, both kinds of access are wrong in every member.
   let other := misplaced c m [Place.binding ([], 0) (binderName "a" [0])]
-  unless other.length == 12 do throw <| IO.userError s!"the array taken for the cell: {other}"
+  unless (running m).all (fun y => [true, false].all fun cell => other.any fun x => x.1 == y && x.2.1 == cell) do
+    throw <| IO.userError s!"the array taken for the cell: {other}"
 
 /-! ## The control -/
 

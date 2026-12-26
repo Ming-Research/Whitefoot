@@ -103,45 +103,45 @@ def SiteCode.headerAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Atomic :=
     w.atomic act (atomicHeaderAt c.marking.base.params c.marking.base.source { pt with caller := none } act)
   | _ => atomicHeaderAt c.base.params c.base.source pt act
 
+/-- Outside a member it is the source's own. -/
+theorem SiteCode.headerAt_source (c : SiteCode) {pt : SourcePt} (none : ∀ w, pt.caller ≠ some (.member w))
+    (act : ActId) : c.headerAt pt act = atomicHeaderAt c.base.params c.base.source pt act := by
+  unfold SiteCode.headerAt
+  split
+  · rename_i w role
+    exact absurd role (none w)
+  · rfl
+
 /-- The launch of a site, a member's call and its return carry no function: a
-code with sites takes each from its source's rows. -/
-theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.params.Walks c.base.source W) :
-    RowsFixed c c.headerAt W := by
+code with sites takes each from its source's rows, a member from those of
+`SiteCode.marking`. -/
+private theorem SiteCode.rowsGive_of (c : SiteCode) {V : (Owned → List ObjId) → Prop}
+    (source : ∀ q act, RowFinishes (GivenControl (atomicHeaderAt c.base.params c.base.source) V q act)
+      (sourceRowOf c.base.params c.base.source posInfo q act))
+    (marking : ∀ q act, RowFinishes (GivenControl (atomicHeaderAt c.marking.base.params c.marking.base.source) V q act)
+      (sourceRowOf c.marking.base.params c.marking.base.source posInfo q act))
+    (release : ∀ p act gone, ∀ e ∈ c.base.params.release p act gone, V e.2) : RowsGive c c.headerAt V := by
   intro pt act
-  have plain : ∀ q, RowFinishes (FixedControl (atomicHeaderAt c.base.params c.base.source) W q act)
+  have plain : ∀ q, RowFinishes (GivenControl (atomicHeaderAt c.base.params c.base.source) V q act)
       (c.plainRow q act) := fun q =>
-    c.plainRow_finishes q act (sourceRowOf_fixed hw posInfo q act) (fun _ => True.intro)
+    c.plainRow_finishes q act (source q act) (fun _ => True.intro)
       fun _ _ _ owed e he => by
         obtain ⟨p, gone, mem⟩ := owed e he
-        exact hw.release p act gone e mem
-  have walks : c.marking.base.params.Walks c.marking.base.source W := by
-    refine ⟨hw.create, hw.release, hw.remaining, hw.resultRelease, hw.target, fun pt act w eq => ?_, hw.discarded,
-      hw.handleWalk⟩
-    have eq : (if c.marks pt.fn pt.pos then some TargetValue.vacant else c.base.params.displaced c.base.source pt act) =
-        some (.held w) := eq
-    split at eq
-    · cases eq
-    · exact hw.displaced pt act w eq
-  have marked : ∀ q, RowFinishes (FixedControl (atomicHeaderAt c.marking.base.params c.marking.base.source) W q act)
+        exact release p act gone e mem
+  have marked : ∀ q, RowFinishes (GivenControl (atomicHeaderAt c.marking.base.params c.marking.base.source) V q act)
       (c.marking.plainRow q act) := fun q =>
-    c.marking.plainRow_finishes q act (sourceRowOf_fixed walks posInfo q act) (fun _ => True.intro)
+    c.marking.plainRow_finishes q act (marking q act) (fun _ => True.intro)
       fun _ _ _ owed e he => by
         obtain ⟨p, gone, mem⟩ := owed e he
-        exact hw.release p act gone e mem
+        exact release p act gone e mem
   have outside : (∀ w, pt.caller ≠ some (.member w)) → ∀ ctl : Control SourcePt,
-      FixedControl (atomicHeaderAt c.base.params c.base.source) W pt act ctl →
-        FixedControl c.headerAt W pt act ctl := by
+      GivenControl (atomicHeaderAt c.base.params c.base.source) V pt act ctl →
+        GivenControl c.headerAt V pt act ctl := by
     intro none ctl h
     cases ctl with
     | atomicBegin _ header _ =>
       have h : header = atomicHeaderAt c.base.params c.base.source pt act := h
-      show header = c.headerAt pt act
-      rw [h]
-      unfold SiteCode.headerAt
-      split
-      · rename_i w role
-        exact absurd role (none w)
-      · rfl
+      exact h.trans (c.headerAt_source none act).symm
     | _ => exact h
   by_cases member : ∃ w, pt.caller = some (.member w)
   · obtain ⟨w, role⟩ := member
@@ -182,7 +182,7 @@ theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.par
         exact h x hx
       | _ => exact h
   · have none : ∀ w, pt.caller ≠ some (.member w) := fun w role => member ⟨w, role⟩
-    refine c.rowAt_cases pt act (fun s _ => ?_) ((sourceRowOf_fixed hw posInfo pt act).mono (outside none))
+    refine c.rowAt_cases pt act (fun s _ => ?_) ((source pt act).mono (outside none))
       (fun _ => (plain pt).mono (outside none)) (.finish _ True.intro)
       (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
       fun w role _ => absurd role (none w)
@@ -193,6 +193,18 @@ theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.par
       | exact .finish _ True.intro
       | exact readRefs_finishes _ (fun _ => .finish _ True.intro) _ _
       | split
+
+theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.params.Walks c.base.source W) :
+    RowsFixed c c.headerAt W := by
+  have walks : c.marking.base.params.Walks c.marking.base.source W := by
+    refine ⟨hw.create, hw.release, hw.remaining, hw.resultRelease, hw.target, fun pt act w eq => ?_, hw.discarded,
+      hw.handleWalk⟩
+    have eq : (if c.marks pt.fn pt.pos then some TargetValue.vacant else c.base.params.displaced c.base.source pt act) =
+        some (.held w) := eq
+    split at eq
+    · cases eq
+    · exact hw.displaced pt act w eq
+  exact c.rowsGive_of (sourceRowOf_fixed hw posInfo) (sourceRowOf_fixed walks posInfo) hw.release
 
 namespace MachineKey
 
@@ -540,20 +552,18 @@ theorem waitingHeader_of_rows [Code C P] {c : C} {hdr : P → ActId → Atomic} 
   rw [waits] at header
   exact header
 
-/-- The rows of a source with sites give each atomic statement its header. -/
+/-- The rows of a source with sites give each atomic statement its header, with
+the names of the member it is a statement of. -/
 theorem SiteCode.givesHeaders (c : SiteCode) :
-    RowsGive c (atomicHeaderAt c.base.params c.base.source) fun _ => True := by
-  intro pt act
-  change RowFinishes _ (c.rowAt pt act)
-  unfold SiteCode.rowAt siteRow memberCallRow
-  repeat' first
-    | exact .outside _
-    | exact .finish _ True.intro
-    | (refine (sourceRowWith_fromSource _ _ _ _ _ _).mono fun ctl h => ?_
-       cases ctl
-       case atomicBegin => exact h.1
-       all_goals first | exact True.intro | exact fun _ _ => True.intro)
-    | (unfold callRow; apply RowFinishes.of_withArgs; intro)
-    | split
+    RowsGive c c.headerAt fun _ => True := by
+  have give : ∀ (prm : RowParams) (src : Source) (q : SourcePt) (act : ActId),
+      RowFinishes (GivenControl (atomicHeaderAt prm src) (fun _ => True) q act) (sourceRowOf prm src posInfo q act) := by
+    intro prm src q act
+    apply (sourceRowWith_fromSource (fun q _ => q) prm src posInfo q act).mono
+    intro ctl h
+    cases ctl
+    case atomicBegin => exact h.1
+    all_goals first | exact True.intro | exact fun _ _ => True.intro
+  exact c.rowsGive_of (give _ _) (give _ _) fun _ _ _ _ _ => True.intro
 
 end Kernel
