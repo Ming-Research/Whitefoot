@@ -51,6 +51,7 @@ theorem InUse.before {m m₀ m₁ : Machine P} {s : StrandId} {st : Strand P} {g
     InUse c env m g.act := by
   obtain ⟨y, hy, h, hh, from_⟩ := used
   refine ⟨y, hy, h, hh, ?_⟩
+  generalize h.act = last at from_ ⊢
   induction from_ with
   | self => exact .step .self begins path
   | step _ begins' path' ih => exact .step ih begins' path'
