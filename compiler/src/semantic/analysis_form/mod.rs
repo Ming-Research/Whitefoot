@@ -23,7 +23,7 @@ use std::collections::HashMap;
 pub(crate) use joins::remove_parameters_of_one_definition;
 
 use super::SemanticCompilerFailure;
-use super::entailment::EntailmentCallee;
+use super::calls::EntailmentCallee;
 use super::model::{CheckedConstant, CheckedFunction, CheckedLoopId, CheckedNominal, CheckedType, DerivedConst};
 use crate::NodePath;
 use crate::ir::{
@@ -39,9 +39,6 @@ pub(crate) struct AnalysisInputs<'a> {
     /// The relations the new formation formed for each function's contract,
     /// which the new checker's sources read.
     pub(crate) contracts: &'a super::kernel::sources::contracts::ContractTable,
-    /// The rules the unit is judged under: under the draft's, the new
-    /// checker judges each function's records [`crate::RuleSet::Draft`].
-    pub(crate) rule_set: crate::RuleSet,
     /// The program's named constants, by constant id.
     pub(crate) constants: &'a [CheckedConstant],
     /// The resolved state of the standard cancellation source, for the
@@ -108,15 +105,10 @@ pub(crate) struct SourceNames<'a> {
 pub(crate) type ConstGenericNames = std::sync::Arc<std::collections::HashMap<crate::DeclarationId, String>>;
 
 /// What the new checker gave of one function under the draft's rules: its
-/// fact sources judged by the one derivation, or what stopped them, and the
-/// invariants it owes that only the new checker judges.
+/// fact sources judged by the one derivation, or what stopped them.
 #[derive(Clone, Debug)]
 pub(crate) struct DraftRun {
     pub(crate) sources: Result<super::kernel::sources::Sources, DraftStop>,
-    /// Each carried invariant the function owes with no record of the active
-    /// checker's: where the function keeps the active verdict, nothing else
-    /// judged them.
-    pub(crate) unrecorded: Vec<super::kernel::invariant::positions::Unrecorded>,
     /// The verdict of each separation certificate, by its loop [PAR-3].
     pub(crate) certificates: std::collections::BTreeMap<super::model::CheckedLoopId, super::kernel::permission::Apart>,
 }
@@ -150,46 +142,61 @@ fn certificates(
 #[derive(Clone, Debug)]
 pub(crate) enum DraftStop {
     /// Its state did not form.
-    State,
+    State(SemanticCompilerFailure),
     /// A type at one of its positions carries an invariant on more paths than
     /// the limit allows, which rejects the function [INV-2].
     OverLimit(Box<super::kernel::invariant::positions::OverLimit>),
 }
 
-/// Builds `function`'s analysis phase and, in a build with debug assertions,
-/// checks it against the phase's invariants; under the draft's rules the new
-/// checker judges its records over it, and where a compiler test records,
-/// its state is formed and kept for the overlap permission. The form is
-/// dropped here.
+impl From<SemanticCompilerFailure> for DraftStop {
+    fn from(failure: SemanticCompilerFailure) -> Self {
+        Self::State(failure)
+    }
+}
+
+/// [INV-2] whether the type at each position of `function`, whose analysis
+/// phase is `form`, is within the limit on carried invariants: the state of a
+/// function with a type over it does not form.
+fn within_limit(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) -> Result<(), DraftStop> {
+    match super::kernel::invariant::positions::over_limit(function, form, inputs) {
+        Some(over) => Err(DraftStop::OverLimit(Box::new(over))),
+        None => Ok(()),
+    }
+}
+
+/// Builds the analysis phase of `function`, which has a body, and, in a
+/// build with debug assertions, checks it against the phase's invariants.
+/// Where a compiler test records, its state is formed and kept for the
+/// overlap permission.
 pub(crate) fn check_form(
     function: &CheckedFunction,
     inputs: &AnalysisInputs<'_>,
-) -> Result<Option<DraftRun>, SemanticCompilerFailure> {
-    if function.body.is_none() {
-        return Ok(None);
-    }
+) -> Result<IrFunction, SemanticCompilerFailure> {
     let form = build(function, inputs)?;
     validated(function, &form)?;
     #[cfg(test)]
     super::kernel::state::recording::observe(function, &form, inputs);
     #[cfg(test)]
     super::kernel::permission::recording::observe(function, &form, inputs);
-    Ok((inputs.rule_set == crate::RuleSet::Draft).then(|| {
-        if let Some(over) = super::kernel::invariant::positions::over_limit(function, &form, inputs) {
-            return DraftRun {
-                sources: Err(DraftStop::OverLimit(Box::new(over))),
-                unrecorded: Vec::new(),
-                certificates: std::collections::BTreeMap::new(),
-            };
-        }
-        let judged =
-            super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On, DRAFT_VACUITY);
-        DraftRun {
-            sources: judged.map(|(sources, _)| sources).map_err(|_| DraftStop::State),
-            unrecorded: super::kernel::invariant::positions::unrecorded(function, &form, inputs),
-            certificates: certificates(function, &form, inputs),
-        }
-    }))
+    Ok(form)
+}
+
+/// What the new checker gives of `function`, which has a body, over its
+/// analysis phase, which is dropped here.
+pub(crate) fn judge_form(function: &CheckedFunction, inputs: &AnalysisInputs<'_>) -> Result<DraftRun, SemanticCompilerFailure> {
+    let form = check_form(function, inputs)?;
+    if let Err(over) = within_limit(function, &form, inputs) {
+        return Ok(DraftRun {
+            sources: Err(over),
+            certificates: std::collections::BTreeMap::new(),
+        });
+    }
+    let judged =
+        super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On, DRAFT_VACUITY);
+    Ok(DraftRun {
+        sources: judged.map(|(sources, _)| sources).map_err(|why| DraftStop::State(SemanticCompilerFailure::state(function.id, why))),
+        certificates: certificates(function, &form, inputs),
+    })
 }
 
 /// In a build with debug assertions, checks `form`, the analysis phase of
@@ -253,15 +260,14 @@ impl<'a> ProgramAnalysis<'a> {
 
     /// Builds `function`'s analysis phase, as the checker built it before
     /// its proof analysis. The build names no source text, no supplied
-    /// definition, no contract and no rule set: only the new checker's keys,
-    /// payloads, recorded states and judgments read them, so none is given.
+    /// definition and no contract: only the new checker's keys, payloads,
+    /// recorded states and judgments read them, so none is given.
     pub(crate) fn build(&self, function: &CheckedFunction) -> Result<IrFunction, SemanticCompilerFailure> {
         build(
             function,
             &AnalysisInputs {
                 callees: &self.callees,
                 contracts: &super::kernel::sources::contracts::ContractTable::default(),
-                rule_set: crate::RuleSet::Active,
                 constants: self.constants,
                 #[cfg(test)]
                 cancel_state: None,

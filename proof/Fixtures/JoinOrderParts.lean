@@ -35,12 +35,12 @@ theorem atOneJoin {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {
     (inputs : MemberJoinInputs) (objects : MemberJoinObjects) (storage : MemberJoinStorage)
     (sources : MemberChildSources)
     (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t) :
-    ∃ u s, (∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-        cl.family.CopyChain (T cl.cell) (returnedCopies m.store ids i)
-          (m.store.get? (st.reached cl.cell)) (u.store.get? (st.reached cl.cell))) ∧
+    ∃ u s, (∀ x : CellPart, b.Uses c env x →
+        x.family.CopyChain (T x.cell) (returnedCopies m.store ids x)
+          (m.store.get? (st.reached x.cell)) (u.store.get? (st.reached x.cell))) ∧
       (∀ o, y <+: o → m.counts o = u.counts o) ∧ u.strand? y = some s ∧ MemberControl next u t s ∧
-      ((∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
-        next.store.get? (st.reached cl.cell) = u.store.get? (st.reached cl.cell)) →
+      ((∀ x : CellPart, b.Uses c env x →
+        next.store.get? (st.reached x.cell) = u.store.get? (st.reached x.cell)) →
       ∀ p, MemberRetained next u s p → OutsidePreserves c env start next y p →
         PlaceAgrees next.store u.store p) := by
   obtain ⟨u, ordered⟩ := memberJoinOrder_of memberJoinStart memberJoinPaths inputs objects
@@ -48,9 +48,9 @@ theorem atOneJoin {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {
     C P Q c env J V den T m ctx.facts y k st b ids n start after next t ctx.ready ctx.paused
     ctx.launch ctx.launched ctx.available ctx.step ctx.reduced
   obtain ⟨s, present, control, held⟩ := ordered.control
-  refine ⟨u, s, fun i cl hi => ?_, ordered.counts, present, control, held⟩
-  rw [ordered.initial i cl hi]
-  exact ordered.segments.chain i cl hi
+  refine ⟨u, s, fun x used => ?_, ordered.counts, present, control, held⟩
+  rw [ordered.initial x used]
+  exact ordered.segments.chain x used
 
 #print axioms joinTransfers
 #print axioms atOneJoin

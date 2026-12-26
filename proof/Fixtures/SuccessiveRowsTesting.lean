@@ -20,8 +20,8 @@ state read before is in
   element.
 - `Appended`: `extend` appends twice. A store with the call's places taken from
   the one `extend` ended in is all `ReturnsKeepStore` asks for: it holds the
-  caller's content outside them (`CallReturned`) and reads as the callee left
-  it (`BodyKept.settled`). With the one slot `next` names at the call no store
+  caller's content outside them (`CallReturned`) and the window as the callee
+  left it (`BodyKept.kept`). With the one slot `next` names at the call no store
   does.
 - `Returns`: what `CallReturned` asks of the store, and the cover of the state
   after the writes, for calls that append twice, take twice and append three
@@ -122,11 +122,6 @@ def slot (k : Nat) : Place := (pl "v").below [Layout.slots, k]
 def single : List (String × Place) := [("v", (pl "v").below [Layout.len]), ("v", slot 1)]
 def a2 : ArrivalAt calls := { a1 with store := stored [7, 8, 9] }
 
-theorem reads_window (a : ArrivalAt calls) (same : a.place = a1.place) : pl "v" ∈ coverPlaces calls after v a := by
-  have at1 : pl "v" ∈ coverPlaces calls after v a1 := by decide +kernel
-  unfold coverPlaces at at1 ⊢
-  rwa [same]
-
 theorem taken : takenFrom a2.store (places.map (·.2)) a1.store = some a2.store := by
   have h : ((takenFrom a2.store (places.map (·.2)) a1.store).any fun s => sameStore s a2.store) = true := by
     decide +kernel
@@ -134,19 +129,18 @@ theorem taken : takenFrom a2.store (places.map (·.2)) a1.store = some a2.store 
   rw [e, sameStore_eq h]
 
 /-- The store `extend` ended in, with the caller's content at every place apart
-from the written ones, reads as `extend` left it. -/
+from the written ones, has the window as `extend` left it. -/
 theorem store_kept : (∀ p, (∀ w ∈ places, ¬ w.2.overlaps p) → a2.store.get? p = a1.store.get? p) ∧
-    Untouched calls after v a2 { a2 with store := stored [7, 8, 9] } := by
-  refine ⟨fun p apart => takenFrom_apart taken fun q hq => ?_, by decide +kernel, fun _ _ _ _ => rfl⟩
+    a2.store.get? (pl "v") = (stored [7, 8, 9]).get? (pl "v") := by
+  refine ⟨fun p apart => takenFrom_apart taken fun q hq => ?_, rfl⟩
   obtain ⟨w, hw, e⟩ := List.mem_map.mp hq
   exact e ▸ apart w hw
 
 /-- With the one slot alone, no arrival after the call keeps every place apart
-from the written ones and reads as the store in which `extend` ended does. -/
-theorem no_store (a2 : ArrivalAt calls) (same : a2.place = a1.place)
+from the written ones and has the window as `extend` left it. -/
+theorem no_store (a2 : ArrivalAt calls)
     (outside : ∀ p, (∀ w ∈ single, ¬ w.2.overlaps p) → a2.store.get? p = a1.store.get? p)
-    (settled : Untouched calls after v a2 { a2 with store := stored [7, 8, 9] }) : False := by
-  have whole := sameHeld_eq (List.all_eq_true.mp settled.1 _ (reads_window a2 same))
+    (whole : a2.store.get? (pl "v") = (stored [7, 8, 9]).get? (pl "v")) : False := by
   have kept : a2.store.get? (slot 2) = a1.store.get? (slot 2) := outside _ (by decide +kernel)
   have below := StorePut.get?_append a2.store (pl "v") [Layout.slots, 2]
   rw [whole, ← StorePut.get?_append] at below
