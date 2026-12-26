@@ -321,10 +321,10 @@ fn main() -> status: std::process::ExitStatus pure {
 /// The signatures of `functions` as written, none releasing storage.
 pub(super) fn signatures_of(
     functions: &[super::super::model::CheckedFunction],
-) -> Vec<super::super::permission::PermissionSignature> {
+) -> Vec<super::super::overlap::storage::CalleeBoundary> {
     functions
         .iter()
-        .map(|function| super::super::permission::PermissionSignature {
+        .map(|function| super::super::overlap::storage::CalleeBoundary {
             name: function.name.clone(),
             decision_cell: false,
             parameter_declarations: function
@@ -541,7 +541,7 @@ fn main() -> status: std::process::ExitStatus pure {
                 matches!(arguments[0], CheckedExpression::Binding { consume_root, .. } if consume_root != copy)
             );
             assert_eq!(
-                super::super::permission::conditional_call(&conditional).is_some(),
+                super::super::overlap::conditional_call(&conditional).is_some(),
                 copy
             );
         });

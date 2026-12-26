@@ -20,10 +20,8 @@
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
 use super::super::entailment::{DerivationRootKind, ObligationFamily};
-use super::super::loop_permission::{
-    LoopActualization, LoopCombine, LoopDenial, LoopPermission, LoopVerdict, SplitAdvice,
-};
-use super::super::permission::PermissionMetadata;
+use super::super::loop_permission::{LoopDenial, LoopPermission, LoopVerdict, SplitAdvice};
+use super::super::overlap::{LoopActualization, LoopCombine};
 use super::{with_semantics, with_semantics_dark};
 
 mod dispatch;
@@ -35,6 +33,9 @@ pub(super) mod keys;
 mod segments;
 mod split_advice;
 mod split_advice_corners;
+mod table;
+
+use table::{Judged, Table};
 
 /// A loop that only reads its handle still changes the shared control verdict.
 /// Without the boundary judgment its empty write footprint permits a split.
@@ -60,28 +61,28 @@ fn main() -> result: unit pure {
     ));
 }
 
-fn permission_of(source: &[u8]) -> PermissionMetadata {
+fn permission_of(source: &[u8]) -> Table {
     with_semantics(source, |outcome| {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("loop permission fixture must check: {outcome:?}");
         };
-        program.data.permission.clone()
+        Table::of(program)
     })
 }
 
-fn dark_permission_of(source: &[u8]) -> PermissionMetadata {
+fn dark_permission_of(source: &[u8]) -> Table {
     with_semantics_dark(source, |outcome| {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("dark loop permission fixture must check: {outcome:?}");
         };
-        program.data.permission.clone()
+        Table::of(program)
     })
 }
 
 /// The only counted loop of one function. Every fixture below keeps its
 /// interesting function to a single loop so the assertion cannot drift onto a
 /// neighbour; the nesting fixtures name their loops by ordinal instead.
-fn only_loop<'table>(table: &'table PermissionMetadata, name: &str) -> &'table LoopPermission {
+fn only_loop<'table>(table: &'table Table, name: &str) -> &'table Judged {
     let judged = &loops(table, name);
     assert_eq!(
         judged.len(),
@@ -91,13 +92,14 @@ fn only_loop<'table>(table: &'table PermissionMetadata, name: &str) -> &'table L
     judged[0]
 }
 
-fn loops<'table>(table: &'table PermissionMetadata, name: &str) -> Vec<&'table LoopPermission> {
-    table
-        .named(name)
-        .unwrap_or_else(|| panic!("no permission table for {name}"))
-        .loops
+fn loops<'table>(table: &'table Table, name: &str) -> Vec<&'table Judged> {
+    let function = table
+        .permission
+        .functions
         .iter()
-        .collect()
+        .position(|function| function.function == name)
+        .unwrap_or_else(|| panic!("no permission table for {name}"));
+    table.loops[function].iter().collect()
 }
 
 /// The denial of one loop, asserted to cite the expected condition.
@@ -118,7 +120,7 @@ fn denied(source: &[u8], function: &str, condition: u8) -> LoopDenial {
     denial(only_loop(&table, function), condition).clone()
 }
 
-fn permitted(source: &[u8], function: &str) -> LoopPermission {
+fn permitted(source: &[u8], function: &str) -> Judged {
     let table = permission_of(source);
     let judged = only_loop(&table, function).clone();
     assert_eq!(
@@ -364,7 +366,8 @@ fn runtime_preheader_products_expand_transparent_stride_handles() {
             let SemanticOutcome::Complete(program) = outcome else {
                 panic!("runtime partition must check: {outcome:?}");
             };
-            let judged = only_loop(&program.data.permission, "partition");
+            let table = Table::of(program);
+            let judged = only_loop(&table, "partition");
             assert_eq!(judged.verdict, LoopVerdict::PermittedEligible);
             assert_eq!(
                 judged.actualization,
@@ -2048,7 +2051,7 @@ type VerdictShape = (
     (&'static str, usize),
 );
 
-fn verdict_shape(judged: &LoopPermission) -> VerdictShape {
+fn verdict_shape(judged: &Judged) -> VerdictShape {
     (
         judged.verdict.denied_condition(),
         judged.actualization,
@@ -3328,7 +3331,7 @@ fn indexed_histogram_and_extrema_carry_private_root_contracts() {
         let SemanticOutcome::Complete(program) = outcome else {
             panic!("the indexed program must check: {outcome:?}");
         };
-        program.data.permission.clone()
+        Table::of(program)
     });
     for name in ["histogram", "extrema"] {
         let judged = only_loop(&table, name);
@@ -3687,7 +3690,8 @@ fn indexed_calls_retain_family_substitutions_and_ledger_wording() {
             ("composed", "forward"),
             ("nested_owner", "mark"),
         ] {
-            let judged = only_loop(&program.data.permission, function);
+            let table = Table::of(program);
+            let judged = only_loop(&table, function);
             assert_eq!(judged.verdict, LoopVerdict::PermittedEligible, "{judged:?}");
             assert_eq!(judged.combines, vec!["ior"]);
             assert_eq!(judged.indexed.len(), 1);
@@ -3720,7 +3724,8 @@ fn indexed_calls_retain_family_substitutions_and_ledger_wording() {
                 vec![mapped]
             );
         }
-        let paired = only_loop(&program.data.permission, "two_roots");
+        let table = Table::of(program);
+        let paired = only_loop(&table, "two_roots");
         assert_eq!(paired.verdict, LoopVerdict::PermittedEligible, "{paired:?}");
         assert_eq!(paired.indexed.len(), 2);
         assert_eq!(paired.indexed[0].calls[0].argument, 0);
@@ -3808,7 +3813,8 @@ fn copied_cells_and_helper_calls_deny_the_first_failed_indexed_condition() {
 
 #[test]
 fn indexed_summary_cache_reuses_successes_and_cycle_denials_per_parameter() {
-    use super::super::permission::{PermissionSignature, Program};
+    use super::super::overlap::storage::CalleeBoundary;
+    use super::super::permission::Program;
     for (source, recursive) in [
         (
             include_bytes!("../../../../tests/conformance/cases/par2-pos-indexed-helper-call.wf")
@@ -3830,7 +3836,7 @@ fn indexed_summary_cache_reuses_successes_and_cycle_denials_per_parameter() {
             let functions = &checked.data.functions;
             let signatures = functions
                 .iter()
-                .map(|function| PermissionSignature {
+                .map(|function| CalleeBoundary {
                     name: function.name.clone(),
                     decision_cell: false,
                     parameter_declarations: function

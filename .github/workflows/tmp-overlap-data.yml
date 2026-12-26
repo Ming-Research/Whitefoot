@@ -1,0 +1,56 @@
+name: tmp-overlap-data
+# Builds, lints and tests this work's change (item #2102). Removed before merge.
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: toolchain
+        run: |
+          sh .github/host-toolchain.sh start
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sh .github/host-toolchain.sh wait
+      - name: clippy
+        run: |
+          status=0
+          perl .github/run-check.pl tmp-clippy cargo clippy --manifest-path compiler/Cargo.toml --all-targets --keep-going --locked --offline -- -D warnings > "$RUNNER_TEMP/log" 2>&1 || status=$?
+          grep -aE '^(error|warning)' -A9 "$RUNNER_TEMP/log" | cut -c1-220 | head -700 || true
+          tail -5 "$RUNNER_TEMP/log"
+          exit $status
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {tag: semantic, args: 'semantic::'}
+          - {tag: lowering, args: 'lowering::'}
+          - {tag: backend, args: 'backend::'}
+          - {tag: driver, args: 'driver::'}
+    name: ${{ matrix.tag }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      CARGO_PROFILE_GATE_LTO: 'off'
+      WHITEFOOT_CHECK_TIMEOUT: '3300'
+    steps:
+      - uses: actions/checkout@v7
+      - name: toolchain
+        run: |
+          sh .github/host-toolchain.sh start
+          sudo sysctl -w kernel.core_pattern=core
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sh .github/host-toolchain.sh wait
+      - name: run
+        run: |
+          status=0
+          perl .github/run-check.pl tmp-tests cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- ${{ matrix.args }} > "$RUNNER_TEMP/log" 2>&1 || status=$?
+          grep -aE '^error' -A9 "$RUNNER_TEMP/log" | cut -c1-220 | head -60 || true
+          grep -aE '^test .*FAILED|^test result' "$RUNNER_TEMP/log" | head -200 || true
+          grep -aE '^failures:' -A400 "$RUNNER_TEMP/log" | cut -c1-900 | head -400 || true
+          exit $status
