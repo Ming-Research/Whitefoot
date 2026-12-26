@@ -30,7 +30,7 @@ get, and the value of each captured symbol at a frame. -/
 structure RowNodes where
   cells : TypeCells String
   prog : OwnProgram String
-  nodeOf : SourcePt → Option (Nat × Nat)
+  nodeOf : NodeMap SourcePt String
   answers : Nat → Nat → Query String → Bool
   values : Machine SourcePt → Frame SourcePt → Valuation
 

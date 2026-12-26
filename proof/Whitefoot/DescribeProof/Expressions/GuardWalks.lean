@@ -91,7 +91,7 @@ end Ends
 
 /-! ## The walk of a guard -/
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {w : Witness R} {permits : HostPermits}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R} {permits : HostPermits}
   {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
   {prior : List (Machine SourcePt)} {o : ObjId} {E : Prop}
 
@@ -247,8 +247,8 @@ theorem Evaluated.testTaken {α : Type} {check : Test → List Access → Bool} 
 /-- The test of the statement a strand waits at is checked at every read, where
 no other strand holds the object: the header is the source's, which names no
 one-word cell. -/
-theorem guard_checked (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (live : m.ended = none)
+theorem guard_checked (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (live : m.ended = none)
     (found : m.strand? s = some strand) (idle : strand.pending = []) {header : Atomic} {seen : List (Held × Nat)}
     {next : SourcePt} {callers : List (Frame SourcePt)} (mode : strand.mode = .atomic o header seen next)
     (frames : strand.frames = f :: callers)
@@ -260,7 +260,8 @@ theorem guard_checked (h : DescribePremises w permits src env) (free : RaceFreeR
   have mem : strand ∈ m.strands := List.mem_of_find?_eq_some found
   have own : f.readAct = f.act := read_own h free reach found (by rw [frames]; exact List.mem_cons_self)
   have same : header = atomicHeaderAt (R.params src) (R.source src) f.point f.readAct := by
-    obtain ⟨g, rest, stack, same⟩ := waitingHeader_of_rows (SiteCode.givesHeaders (R.code src)) reach mem mode
+    obtain ⟨g, rest, stack, same⟩ := waitingHeader_of_rows (c := R.started src start received)
+      (SiteCode.givesHeaders (R.code src)) reach mem mode
     rw [frames] at stack
     cases stack
     rw [own]

@@ -872,7 +872,10 @@ theorem window_kept : ∀ q < 5, keepsStorage (ms q).store (ms (q + 1)).store wi
 
 /-- The one storage a path passed steps through is the window. -/
 theorem storage_at {q : Nat} (lt : q < 5) {act : ActId} {w : Place}
-    (h : real.ArgumentStorage code takeAll prog ms q act w) : w = windowAt := by
+    (h : real.ArgumentStorage code takeAll prog entryCall ms q act w) : w = windowAt := by
+  rcases h with h | ⟨_, paths, _, arg, _⟩
+  rotate_left
+  · cases (show CallArg.ref paths ∈ ([] : List CallArg) from arg)
   obtain ⟨j, s, st, g, gn, k, gf, gb, site, paths, a, less, begins, at₀, node, arg, mem, l, l', step, ts, res, _, _,
     through, _, sel⟩ := h
   rcases begins_at begins with ⟨here, pt, _, _⟩ | ⟨_, pt, _⟩ | ⟨here, pt, _, _⟩
@@ -905,7 +908,7 @@ theorem storage_at {q : Nat} (lt : q < 5) {act : ActId} {w : Place}
       rfl
     · exact absurd e (by decide)
 
-theorem changes : ∀ q, q < 5 → StorageChangesNamedAt code takeAll prog real ms q := by
+theorem changes : ∀ q, q < 5 → StorageChangesNamedAt code takeAll prog real entryCall ms q := by
   intro q lt act w _ storage
   obtain rfl := storage_at lt storage
   exact .inl fun _ _ => keeps_of (window_kept q lt)
@@ -1023,7 +1026,8 @@ theorem append_beside : ActivationPathsKept code takeAll prog real ms 5 ([0], 1)
   exact siblings 4 (.strand [1]) [1] [0] { origin := [], site := 0, index := 1, taken := true }
     { origin := [], site := 0, index := 0, taken := true } ([0], 1) (by decide) (steps (k := 4) (by decide))
     (by decide +kernel) (by decide +kernel) rfl rfl rfl rfl (by decide) (List.prefix_refl _) (List.prefix_refl _)
-    (used (by decide) (Nat.le_refl _)) ((given.before (q := 4) (by decide)).kept _ (used (Nat.le_refl _) (by decide)))
+    (used (by decide) (Nat.le_refl _))
+    ((given.before (q := 4) (by decide)).kept.called _ (used (Nat.le_refl _) (by decide)))
 
 #print axioms CallProof.siblingsKeepArguments
 #print axioms CallProof.argumentsStillSelect

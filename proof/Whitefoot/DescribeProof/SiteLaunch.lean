@@ -217,10 +217,10 @@ private theorem inOrder_acts (o : StrandId) (site : Nat) : ∀ (es : List (Sourc
     · exact ⟨_, rfl⟩
     · exact inOrder_acts o site rest _ (i + 1) g mem
 
-private theorem launch_own (known : SourceRows c)
-    (points : ∀ st ∈ a.strands, ∀ f ∈ st.frames, c.Good f.point) {e : List Effect}
-    (h : stepStrand c env a s = .next n e) (none_ : NoneTaken n) (good : Good c a) (hs : a.strand? s = some x) :
-    Low s x n ∨ ∃ f0 callers site fn ms next, LaunchStep c env a n s x f0 callers site fn ms next := by
+private theorem launch_own {b : Started SiteCode} (known : SourceRows b)
+    (points : ∀ st ∈ a.strands, ∀ f ∈ st.frames, b.code.Good f.point) {e : List Effect}
+    (h : stepStrand b env a s = .next n e) (none_ : NoneTaken n) (good : Good b.code a) (hs : a.strand? s = some x) :
+    Low s x n ∨ ∃ f0 callers site fn ms next, LaunchStep b.code env a n s x f0 callers site fn ms next := by
   obtain ⟨live, ⟨st, hs', active⟩, room⟩ := stepStrand_next_shape h
   obtain rfl : x = st := Option.some.inj (hs.symm.trans hs')
   have id : x.id = s := foundId hs
@@ -295,7 +295,7 @@ private theorem launch_own (known : SourceRows c)
             · exact .inl (low_control h id fr rfl strands hs settled straight)
             · right
               refine ⟨f, callers, site, fn, ms, next, ?_⟩
-              obtain ⟨finish, kept, silent, _⟩ := sourceSiteArguments c f.point site f.act x.reach a.store store [] evs
+              obtain ⟨finish, kept, silent, _⟩ := sourceSiteArguments b.code f.point site f.act x.reach a.store store [] evs
                 ms [] next at_ caller (SiteCode.siteAt_phase at_ caller) row
               subst kept
               subst silent
@@ -337,10 +337,10 @@ private theorem launch_own (known : SourceRows c)
                     exact congrArg (· ++ new.toArray) (quiet rfl)
                 · refine ⟨((M.setCounts f.origin { M.counts f.origin with
                       sites := (M.counts f.origin).sites + 1 }).counts f.origin).started, fun y hy => ?_⟩
-                  have found : ∀ {b : Machine SourcePt} {z : Strand SourcePt}, (b.setStrand z).strand? s = some y →
-                      b.strands = a.strands → z.id = s → y = z := by
-                    intro b z hy sameb idz
-                    rw [strand?_setStrand_self b idz ((strand?_same sameb s).trans hs)] at hy
+                  have found : ∀ {u : Machine SourcePt} {z : Strand SourcePt}, (u.setStrand z).strand? s = some y →
+                      u.strands = a.strands → z.id = s → y = z := by
+                    intro u z hy sameb idz
+                    rw [strand?_setStrand_self u idz ((strand?_same sameb s).trans hs)] at hy
                     exact (Option.some.inj hy).symm
                   have eq := found hy (by
                     rw [Machine.noteLaunch_strands, Machine.emit_strands, OwnStep.inOrderMembers_strands,
@@ -380,10 +380,10 @@ private theorem launch_own (known : SourceRows c)
 
 /-- An arrival at a member's entry above more frames than the strand had is the
 launch of its site. -/
-theorem launched_at (known : SourceRows c) (reach : Reaches c env (Machine.start c) a)
-    {src : StepSource} (step : stepAt c env a src = some n) (none_ : NoneTaken n) {arr : StepArrival SourcePt}
+theorem launched_at {b : Started SiteCode} (known : SourceRows b) (reach : Reaches b env (Machine.start b) a)
+    {src : StepSource} (step : stepAt b env a src = some n) (none_ : NoneTaken n) {arr : StepArrival SourcePt}
     (mem : arr ∈ stepArrivals a n) (enter : arr.how = .enter) (member : arr.frame.point.caller.isSome = true) :
-    ∃ x f0 callers site fn ms next, LaunchStep c env a n arr.strand x f0 callers site fn ms next := by
+    ∃ x f0 callers site fn ms next, LaunchStep b.code env a n arr.strand x f0 callers site fn ms next := by
   have reach' := reach.tail step
   have noneBefore : NoneTaken a := fun w hw => none_ w (members_of_reaches reach ((Reaches.refl a).tail step) hw)
   have was := good known reach noneBefore
@@ -420,7 +420,7 @@ theorem launched_at (known : SourceRows c) (reach : Reaches c env (Machine.start
           exfalso
           have fresh : a.strand? y'.id = none := fresh
           rw [id] at fresh
-          have inv : Inv a := inv_reaches reach (inv_start c)
+          have inv : Inv a := inv_reaches reach (inv_start b)
           have all := everyone reach
           rcases moved inv all step with over | ⟨x, z, hx, mv⟩
           · subst over
@@ -467,7 +467,7 @@ theorem launched_at (known : SourceRows c) (reach : Reaches c env (Machine.start
       have kept : n.strand? arr.strand = a.strand? arr.strand := by
         by_cases same : n.strand? arr.strand = a.strand? arr.strand
         · exact same
-        · have := ((frameRecords SiteCode SourcePt c env a n src reach step).1 arr.strand (Ne.symm here) same).1
+        · have := ((frameRecords (Started SiteCode) SourcePt b env a n src reach step).1 arr.strand (Ne.symm here) same).1
           rw [hx] at this
           cases this
       rw [found, hx] at kept
@@ -495,7 +495,7 @@ theorem launched_at (known : SourceRows c) (reach : Reaches c env (Machine.start
     exact Nat.lt_irrefl _ more
   | strand t =>
     obtain rfl : t = arr.strand := mine
-    have by_ : stepBy c env a arr.strand = some n := step
+    have by_ : stepBy b env a arr.strand = some n := step
     obtain ⟨n', e, next⟩ := stepBy_next by_
     simp only [stepBy, next] at by_
     split at by_

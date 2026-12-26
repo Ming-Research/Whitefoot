@@ -35,8 +35,8 @@ def waitingCall : Lowered :=
 
 /-- The test at each machine of the walk. -/
 def fitsTest (m : Machine Pt) : Bool :=
-  realizedAt waitingCall cells waitingCall.prog waitingCall.pr (fun p => some p) Sym.own waitingCall.insOf m &&
-    m.strands.all (strandValuesFit waitingCall nine cells waitingCall.prog waitingCall.pr (fun p => some p)
+  realizedAt waitingCall cells waitingCall.prog waitingCall.pr { node := fun p => some p } Sym.own waitingCall.insOf m &&
+    m.strands.all (strandValuesFit waitingCall nine cells waitingCall.prog waitingCall.pr { node := fun p => some p }
       Sym.own m)
 
 theorem waitingCall_walk :
@@ -45,9 +45,11 @@ theorem waitingCall_walk :
   decide +kernel
 
 theorem waitingCall_realizes :
-    RealizesProgram waitingCall nine cells waitingCall.pr waitingCall.prog (fun p => some p)
+    RealizesProgram waitingCall nine cells waitingCall.pr waitingCall.prog { node := fun p => some p }
       (fun _ _ => Sym.own) := by
-  refine realizes_of_walk_under (by decide +kernel) rfl (lowering_creationsWalkTheirType waitingCall rfl nine)
+  refine realizes_of_walk_under (by decide +kernel) rfl
+    (.empty rfl (fun _ => rfl) (by decide +kernel) (by decide +kernel))
+    (lowering_creationsWalkTheirType waitingCall rfl nine)
     cells_lawful (by decide +kernel) (insOf_eq waitingCall (by decide +kernel)) waitingCall_walk ?_ ?_
   · intro m h
     exact Bool.and_eq_true_iff.mp h

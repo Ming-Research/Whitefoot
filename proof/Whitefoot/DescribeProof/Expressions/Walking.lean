@@ -121,15 +121,15 @@ theorem validWith_kept {P : Type} {σ : StateSetting} {m : Machine P} {s : Stran
   rw [roots]
   exact valid
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {w : Witness R} {permits : HostPermits}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R} {permits : HostPermits}
   {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
   {prior : List (Machine SourcePt)}
 
 /-- A strand's row walks the expressions of its point. Where it takes a place,
 its edge's act does by what the writes take (`WritesTake`). -/
-def rowWalking (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
-    (reach : Reaches (R.code src) env (Machine.start (R.code src)) m) (ready : Ready m s f)
-    (found : m.strand? s = some strand) (plain : strand.reach.redirect = []) (writes : WritesTake R src env m prior)
+def rowWalking (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (ready : Ready m s f)
+    (found : m.strand? s = some strand) (plain : strand.reach.redirect = []) (writes : WritesTake R src env start m prior)
     (E : Prop) : Walking (R.setting src) SourcePt f.readAct E where
   Ends := fun t W e => Walks strand.reach t W e
   Stands := fun row acc st a => RowAt R src m s f strand E row acc st a

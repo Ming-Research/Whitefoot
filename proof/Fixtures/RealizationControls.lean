@@ -75,7 +75,7 @@ theorem firstRefused_reaches {c : C} {env : Env} {name : String} :
 derivation, node map or valuation. -/
 theorem realizes_nothing {Ty : Type} [DecidableEq Ty] {c : C} {env : Env} {name : String} {k : Nat}
     (h : firstRefused c env k (Machine.start c) = some name) (tc : TypeCells Ty)
-    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
+    (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) (nodeOf : NodeMap P Ty)
     (val : Machine P → Frame P → Valuation) : ¬ RealizesProgram c env tc pr prog nodeOf val := by
   intro hreal
   obtain ⟨m, hr, hm⟩ := firstRefused_reaches k _ h
@@ -143,12 +143,12 @@ variable {Ty : Type} [DecidableEq Ty]
 /-- The conformance case's site, where no member overlaps and where each
 does. -/
 theorem overlap_refused (taken : Bool) (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty)
-    (nodeOf : SourcePt → Option (Nat × Nat)) (val : Machine SourcePt → Frame SourcePt → Valuation) :
+    (nodeOf : NodeMap SourcePt Ty) (val : Machine SourcePt → Frame SourcePt → Valuation) :
     ¬ RealizesProgram overlapCaseCode { overlap := fun _ _ => taken } tc pr prog nodeOf val :=
   realizes_nothing (name := "overlap") (k := 8) (by cases taken <;> decide +kernel) tc pr prog nodeOf val
 
 variable (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty)
-  (nodeOf : Pt → Option (Nat × Nat)) (val : Machine Pt → Frame Pt → Valuation)
+  (nodeOf : NodeMap Pt Ty) (val : Machine Pt → Frame Pt → Valuation)
 
 theorem tail_refused : ¬ RealizesProgram tails three tc pr prog nodeOf val :=
   realizes_nothing (name := "tail") (k := 8) (by decide +kernel) tc pr prog nodeOf val

@@ -219,13 +219,15 @@ theorem siteCode_rowsKeepFirst (c : SiteCode) : RowsKeepFirst c c.MemberPoint :=
           · exact .outside _
 
 /-- A member's first frame makes no self-tail transfer, whatever the views. -/
-theorem firstFramesMakeNoTail {Q : Type} (c : SiteCode) (env : Env) (views : SourcePt → SiteView Q) :
+theorem firstFramesMakeNoTail {Q : Type} (c : Started SiteCode) (env : Env) (views : SourcePt → SiteView Q) :
     FirstFramesMakeNoTail c env views := by
   intro _ _ _ _ _ _ m₀ st f callers s' accs ctl y k passed there _ _ frames row tail member act
-  have own : c.MemberPoint f.point :=
-    (firstFrames (siteCode_rowsKeepFirst c) passed.1 st there).frames f (by rw [frames]; exact List.mem_cons_self)
+  have rows : RowsKeepFirst c c.code.MemberPoint :=
+    ⟨(siteCode_rowsKeepFirst c.code).begins, (siteCode_rowsKeepFirst c.code).stays⟩
+  have own : c.code.MemberPoint f.point :=
+    (firstFrames rows passed.1 st there).frames f (by rw [frames]; exact List.mem_cons_self)
       ⟨by rw [act], k, by rw [act]; exact member⟩
-  have stays := own_execRow_finishes st.reach ((siteCode_rowsKeepFirst c).stays f.point f.act own) row
+  have stays := own_execRow_finishes st.reach (rows.stays f.point f.act own) row
   cases ctl <;> first | exact (stays : False).elim | (cases tail; done)
 
 /-- An evaluation of a list's entries that ends gives one value for each. -/
@@ -254,17 +256,17 @@ theorem mapM_ok_length {A B E : Type} {f : A → Except E B} :
 /-- Each launch of a source's code fits the view of the place it is made
 from, where the reader's sites are of call statements and its views have their
 members. -/
-theorem siteCode_launchesFit {Q : Type} {c : SiteCode} {env : Env} {J : Judges Q}
-    {views : SourcePt → SiteView Q} (formed : SitesFormed c) (read : ViewsHaveTheirMembers c J views)
+theorem siteCode_launchesFit {Q : Type} {c : Started SiteCode} {env : Env} {J : Judges Q}
+    {views : SourcePt → SiteView Q} (formed : SitesFormed c.code) (read : ViewsHaveTheirMembers c.code J views)
     (den : Machine SourcePt → Frame SourcePt → PlaceReading Q) :
     LaunchesFitTheirViews c env J views den := by
   intro _ m _ _ _ _ m₀ st f callers s' accs members cells next passed there mode pending frames row
   obtain ⟨start, rest⟩ := passed
   have site : AtSite c m₀ st f members cells next :=
     ⟨strand?_of_nodup (strandIds_nodup start) there, pending, mode, ⟨callers, frames⟩, s', accs, row⟩
-  obtain ⟨s, _, here, caller, _, _, entries, none, _⟩ := SiteCode.launch_row row
+  obtain ⟨s, _, here, caller, _, _, entries, none, _⟩ := SiteCode.launch_row (c := c.code) row
   subst none
-  rw [LaunchViews.viewsAt_atSite (siteCode_sitesAnyStore c) views start rest site]
+  rw [LaunchViews.viewsAt_atSite (c := c) (siteCode_sitesAnyStore c.code) views start rest site]
   obtain ⟨⟨ms, view, length⟩, plain⟩ := read f.point s here caller
   have two := (formed s (List.mem_of_find?_eq_some here)).1
   have count : members.length = s.count := by

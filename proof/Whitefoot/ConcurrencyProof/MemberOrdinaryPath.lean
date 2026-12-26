@@ -119,16 +119,19 @@ theorem State.initial (m : Machine P) (c : C) : State m (Machine.start c) := by
     simp at this
   have idx : Index (Machine.start c) := by
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-    · simp [Machine.start, Machine.strand?]
-    · simpa [Machine.start] using empty
-    · simpa [Machine.start] using empty
-    · simp [Machine.start]
-    · simp [Compatible, Machine.start]
-    · simp [Machine.start, Machine.obj?]
+    · simp [Machine.start, Machine.startAt, Machine.strand?]
+    · simpa [Machine.start, Machine.startAt] using empty
+    · simpa [Machine.start, Machine.startAt] using empty
+    · simp [Machine.start, Machine.startAt]
+    · simp [Compatible, Machine.start, Machine.startAt]
+    · exact fun o h => Nat.lt_of_not_le fun le => h (Machine.start_obj?_none.mpr le)
   refine ⟨idx, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro r h mem
-    obtain ⟨_, v, _, _, rfl⟩ := Machine.start_root_mem mem
-    exact .owned _ _ _
+    intro p hp
+    obtain ⟨x, e, _, adm⟩ := Machine.start_selects mem hp
+    refine ⟨_, x, e, fun a n root => ?_⟩
+    obtain ⟨rfl, _⟩ := EntryStart.admits_binding adm root
+    exact .refl
   · intro a ha
     cases List.mem_singleton.mp ha
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -137,10 +140,10 @@ theorem State.initial (m : Machine P) (c : C) : State m (Machine.start c) := by
       exact ⟨rfl, prefixSelf _, .refl, by simp, by simp⟩
     · simp [Copies, Strand.reach]
     all_goals simp
-  · simp [Machine.start]
-  · simp [Machine.start]
-  · simp [Machine.start]
-  · simp [Machine.start]
+  · simp [Machine.start, Machine.startAt]
+  · simp [Machine.start, Machine.startAt]
+  · simp [Machine.start, Machine.startAt]
+  · simp [Machine.start, Machine.startAt]
 
 /-- The same induction finds the context and the actual holder behind
 arbitrarily many inherited reaches. -/
@@ -392,7 +395,7 @@ theorem loggedAlong (adv : Advances c env m) (pre : Reaches c env (Machine.start
 /-- Every access an execution made on the way to the endpoint. -/
 theorem logged (adv : Advances c env m) (reach : Reaches c env (Machine.start c) m) :
     Logged m m :=
-  loggedAlong adv (.refl _) reach (.refl _) (by simp [Logged, Machine.start])
+  loggedAlong adv (.refl _) reach (.refl _) fun _ he a kind => absurd kind (Machine.start_event_access he a)
 
 theorem onPath (facts : MemberFacts c env J V den T m) (adv : Advances c env m) :
     OnPath c env m := by

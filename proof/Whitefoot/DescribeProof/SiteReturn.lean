@@ -79,12 +79,12 @@ private theorem ends_valid {act : ActId} (name : String) : ∀ (new : List Event
 
 /-- The step from a machine at which a member's frame returns next, where it
 does not keep the strand's record. -/
-theorem return_step (known : SourceRows c) (reach : Reaches c env (Machine.start c) a)
+theorem return_step {b : Started SiteCode} (known : SourceRows b) (reach : Reaches b env (Machine.start b) a)
     (none_ : NoneTaken a) {g : Frame SourcePt} (ready : Ready a s g) {act : ActId}
     (called : g.point.caller = some act) (returns : g.point.returnsMember = true) {from_ : StepSource}
-    (step : stepAt c env a from_ = some n) (live : n.ended = none) (changed : ¬ n.strand? s = a.strand? s)
+    (step : stepAt b env a from_ = some n) (live : n.ended = none) (changed : ¬ n.strand? s = a.strand? s)
     (bound : ∀ e ∈ a.trace.toList, BoundAbove e) :
-    ∃ f : Frame SourcePt, Below c act g.point f ∧ MemberFrame c act g ∧ Ready n s f ∧
+    ∃ f : Frame SourcePt, Below b.code act g.point f ∧ MemberFrame b.code act g ∧ Ready n s f ∧
       SameOn (AboveOrigin act.1) a.store n.store ∧
       ∀ name, refValid n.trace (.binding act name) = refValid a.trace (.binding act name) := by
   obtain ⟨going, x, hs, active, owes, mode, callers, fr⟩ := ready
@@ -97,7 +97,7 @@ theorem return_step (known : SourceRows c) (reach : Reaches c env (Machine.start
   have own : from_.concerns = s := by
     by_cases own : from_.concerns = s
     · exact own
-    · have := ((frameRecords SiteCode SourcePt c env a n from_ reach step).1 s (Ne.symm own) changed).1
+    · have := ((frameRecords (Started SiteCode) SourcePt b env a n from_ reach step).1 s (Ne.symm own) changed).1
       rw [hs] at this
       cases this
   cases from_ with
@@ -115,7 +115,7 @@ theorem return_step (known : SourceRows c) (reach : Reaches c env (Machine.start
   | strand t =>
     have ts : t = s := own
     subst ts
-    have taken : stepBy c env a t = some n := step
+    have taken : stepBy b env a t = some n := step
     obtain ⟨n', es, next⟩ := stepBy_next taken
     have same : commit n' es = n := by
       simp only [stepBy, next] at taken
@@ -124,7 +124,7 @@ theorem return_step (known : SourceRows c) (reach : Reaches c env (Machine.start
       · cases taken
     subst same
     obtain ⟨_, _, room⟩ := stepStrand_next_shape next
-    have row : rowStep c env a { x with steps := x.steps + 1 } = .next n' es := by
+    have row : rowStep b env a { x with steps := x.steps + 1 } = .next n' es := by
       simpa only [stepStrand, going, hs, active, room, Bool.false_eq_true, ↓reduceIte, owes, mode] using next
     simp only [rowStep] at row
     split at row
@@ -137,7 +137,7 @@ theorem return_step (known : SourceRows c) (reach : Reaches c env (Machine.start
       split at row
       · cases row
       · rename_i store evs ctl ran
-        obtain ⟨kept, silent, rfl⟩ := return_row called returns ran
+        obtain ⟨kept, silent, rfl⟩ := return_row (c := b.code) called returns ran
         subst kept
         subst silent
         replace row : ∃ M : Machine SourcePt, M.strands = a.strands ∧ M.store = a.store ∧ M.trace = a.trace ∧
@@ -207,13 +207,13 @@ theorem Below.reads {act : ActId} {pt : SourcePt} {f : Frame SourcePt} (h : Belo
 
 section Execution
 
-variable {R : Reader} {src : SourceProgram}
+variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
 
 /-- Where an activation arrives again and stood last at a member's return, the
 newest step is that return, from the machine before. -/
-theorem returned (known : MemberStacks.SourceRows (R.code src))
-    (rows : ∀ last : Machine SourcePt, RowsStayLocalIn (R.code src) env last) {m : Machine SourcePt}
-    {prior : List (Machine SourcePt)} (ex : Execution (R.code src) env (m :: prior)) (none_ : NoneTaken m)
+theorem returned (known : MemberStacks.SourceRows (R.started src start received))
+    (rows : ∀ last : Machine SourcePt, RowsStayLocalIn (R.started src start received) env last) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior)) (none_ : NoneTaken m)
     {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f) {p : SourcePt}
     (point : R.lastPoint src prior s f = some p) (returns : p.returnsMember = true) :
     ∃ made earlier g, prior = made :: earlier ∧ LeftFrom prior s f.readAct made earlier g ∧ g.point = p ∧

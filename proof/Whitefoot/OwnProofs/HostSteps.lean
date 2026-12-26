@@ -285,12 +285,19 @@ theorem hostResumeShares : HostResumeShares := by
 
 theorem stepsKeepStates : StepsKeepStates := by
   intro C P Ty _ _ R m m' src reach after history step
-  exact OpenStates.steps_fit reach after history step
-    (fun s st f callers store evs name args waits d ws n from_ run stack res =>
-      HostSites.call_fits from_ run stack res)
-    (fun s st from_ owes waits => HostSites.resume_fits from_ owes waits) fun s eq => by
-      subst eq
-      exact HostSites.production_fits reach history step
+  constructor
+  · exact OpenStates.steps_fit reach after history step
+      (fun s st f callers store evs name args waits d ws n from_ run stack res =>
+        HostSites.call_fits from_ run stack res)
+      (fun s st from_ owes waits => HostSites.resume_fits from_ owes waits) fun s eq => by
+        subst eq
+        exact HostSites.production_fits reach history step
+  · exact ReturnPlaces.steps_kept reach after history step
+      (fun s st f callers store evs name args waits d ws n from_ run stack res =>
+        HostSites.call_lent from_ run stack res)
+      (fun s st from_ owes waits => HostSites.resume_lent from_ owes waits) fun s eq => by
+        subst eq
+        exact HostSites.production_lent reach history step
 
 theorem hostStepsAgree : HostStepsAgree := by
   intro C P Ty _ _ R m m' src reach history hsrc hstep

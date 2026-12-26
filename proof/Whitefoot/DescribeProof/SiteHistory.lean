@@ -39,7 +39,21 @@ theorem bound_along (rows : RowsStayLocalIn c env last) (reach : Reaches c env (
     Reaches c env m last → ∀ e ∈ m.trace.toList, BoundAbove e := by
   refine reaches_invariant (c := c) (env := env)
     (fun m : Machine P => Reaches c env m last → ∀ e ∈ m.trace.toList, BoundAbove e) ?_ ?_ reach
-  · exact fun _ e he => by cases he
+  · intro _ e he r ts b kind a name eq p hp a' name' root
+    obtain ⟨_, _, _, ⟨_, _, _, k | k⟩ | ⟨x, v, us, arg, targets, k⟩⟩ := Machine.start_event he
+    · rw [k] at kind
+      cases kind
+    · rw [k] at kind
+      cases kind
+    · rw [k] at kind
+      cases kind
+      have admits : (Code.entryStart (P := P) c).admits p.root := by
+        refine (Code.entryStart_formed (P := P) c).refs _ arg p ?_
+        rcases List.mem_append.mp hp with hp | hp
+        · exact .inl (by show p ∈ v.targets.getD []; rw [targets]; exact hp)
+        · exact .inr hp
+      rw [(EntryStart.admits_binding admits root).1]
+      exact List.nil_prefix
   · intro a b src before ih step rest e he
     obtain ⟨places, tended⟩ := (PlacesAbove.along rows before (.step _ _ _ _ step rest)).1
     obtain ⟨_, ids, made, _⟩ := PlacesAbove.one rows before places tended step rest

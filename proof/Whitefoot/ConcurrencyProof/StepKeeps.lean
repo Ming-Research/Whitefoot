@@ -667,7 +667,8 @@ theorem sound (reach : Reaches c env (Machine.start c) m) : ∀ t y, m.strand? t
     (fun m : Machine P => ∀ t y, m.strand? t = some y → Sound m t y) ?_ ?_ reach
   · intro t y hy
     have mem : y ∈ (Machine.start c : Machine P).strands := List.mem_of_find?_eq_some hy
-    have eq : y = { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] } :=
+    have eq : y = { id := [], frames :=
+        [{ point := Code.entry c, act := (Code.entryStart (P := P) c).act, origin := [] }] } :=
       List.mem_singleton.mp mem
     subst eq
     exact ⟨⟨fun h => absurd rfl h, fun _ h => by simp [Mode.begun] at h⟩, fun i hi => (by cases hi),
@@ -730,8 +731,8 @@ theorem bareResult (reach : Reaches c env (Machine.start c) m) (ht : m.strand? t
     (fun m : Machine P => ∀ t y, m.strand? t = some y → y.resultTo = none → y.result = none) ?_ ?_ reach
   · intro t y hy _
     have mem : y ∈ (Machine.start c : Machine P).strands := List.mem_of_find?_eq_some hy
-    rw [show y = { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] } from
-      List.mem_singleton.mp mem]
+    rw [show y = { id := [], frames := [{ point := Code.entry c, act := (Code.entryStart (P := P) c).act, origin := [] }] }
+      from List.mem_singleton.mp mem]
   · intro m n src reach ih step t y hy to
     have inv := inv_reaches reach (inv_start c)
     by_cases live : src = .terminate
@@ -757,8 +758,8 @@ theorem memberResult (reach : Reaches c env (Machine.start c) m) (ht : m.strand?
     (fun m : Machine P => ∀ t y, m.strand? t = some y → y.member = true → y.resultTo = none) ?_ ?_ reach
   · intro t y hy _
     have mem : y ∈ (Machine.start c : Machine P).strands := List.mem_of_find?_eq_some hy
-    rw [show y = { id := [], frames := [{ point := Code.entry c, act := ([], 0), origin := [] }] } from
-      List.mem_singleton.mp mem]
+    rw [show y = { id := [], frames := [{ point := Code.entry c, act := (Code.entryStart (P := P) c).act, origin := [] }] }
+      from List.mem_singleton.mp mem]
   · intro m n src reach ih step t y hy isMember
     have inv := inv_reaches reach (inv_start c)
     by_cases live : src = .terminate

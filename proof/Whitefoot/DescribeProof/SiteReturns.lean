@@ -19,7 +19,7 @@ namespace SiteSteps
 
 open _root_.Kernel.DescribeProof.Formed ReadyArrivalsProof FormsProof SitePlaces Others StrandLocal
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
 
 /-- What a test of an optional value asks: that each value there passes it. -/
 private theorem all_of_some {α : Type} {p : α → Bool} : ∀ {o : Option α}, (∀ x, o = some x → p x = true) → o.all p = true
@@ -85,12 +85,12 @@ theorem reading_holds {σ : StateSetting} (st : State σ) {o : StrandId} {a : Ar
 /-- `SiteStepsTake.returns`: a member's return leads on by its statement's
 edge, which makes no act. -/
 theorem returns (accepts : R.Accepts src) (reads : R.Reads src)
-    (known : MemberStacks.SourceRows (R.code src)) (sites : SitesFormed (R.code src))
-    (rows : ∀ last : Machine SourcePt, RowsStayLocalIn (R.code src) env last) (laws : StateLaws (R.setting src))
+    (known : MemberStacks.SourceRows (R.started src start received)) (sites : SitesFormed (R.code src))
+    (rows : ∀ last : Machine SourcePt, RowsStayLocalIn (R.started src start received) env last) (laws : StateLaws (R.setting src))
     (formed : CodeFormed (R.setting src) (R.symbolic src) (R.derives src))
     (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (validity : ReadsTrace (R.setting src) (R.history src)) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-    (so : DescribedSoFar (R := R) src env m prior) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
+    (so : DescribedSoFar (R := R) src env start received m prior) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {p : SourcePt} (point : R.lastPoint src prior s f = some p)
     (member : p.returnsMember = true) : R.ReachedFrom src m prior s f (SPt.of p) := by
   have ex := so.execution
@@ -158,7 +158,7 @@ theorem returns (accepts : R.Accepts src) (reads : R.Reads src)
     obtain ⟨_, x, found, _⟩ := left.2.1
     exact ⟨x, found⟩
   obtain ⟨store, events, ctl, ran⟩ := left_row ex left (arrives_any arrives) ready.1 running
-  obtain rfl := (MemberStacks.return_row called member ran).2.2
+  obtain rfl := (MemberStacks.return_row (c := R.code src) called member ran).2.2
   have row : CallRow R src (made :: earlier) s f.readAct made earlier g strand store events (.ret []) :=
     { before := left.1, ready := left.2.1, own, last := left.2.2.2, running, row := ran }
   have moment : R.Moment src m (made :: earlier) s f m.view [] := by
@@ -182,7 +182,7 @@ theorem returns (accepts : R.Accepts src) (reads : R.Reads src)
       subst atMade
       obtain rfl := ready_frame left.2.1 there
       obtain ⟨_, _, _, _, _, _, _, _, ran'⟩ := begun
-      cases (MemberStacks.return_row called member ran').2.2
+      cases (MemberStacks.return_row (c := R.code src) called member ran').2.2
     · exact shorter
   · intro state _ v _ _
     rw [resumed.slots]
@@ -220,10 +220,10 @@ theorem rows_local {C P : Type} [Code C P] {c : C} {env : Env} (places : RowsNam
 /-- Where an overlap site's members run in order, the site's own steps are
 those of the activation that reached it. -/
 theorem _root_.Kernel.siteStepsTaken : SiteStepsTaken := by
-  intro formed parts R w permits src env h free m prior so
+  intro formed parts R w permits src env start received h free m prior so
   have code := formed R src h.accepts h.reads
   have rows := rows_local (P := SourcePt) h.contexts.places free
-  have known : MemberStacks.SourceRows (R.code src) := .of h.accepts.contexts h.contexts.sites h.rows.texts
+  have known : MemberStacks.SourceRows (R.started src start received) := .of h.accepts.contexts h.contexts.sites h.rows.texts
   have wf := accepted_wellFormed R src h.accepts h.reads h.laws
   exact {
     launches := fun s f ready launch =>

@@ -775,7 +775,10 @@ theorem first_step {l : Loc FTy} {step : StepR FTy} {ts ss : List (StepR FTy)} {
 
 /-- The one storage a path passed steps through is the window. -/
 theorem storage_at {twice : Bool} {q : Nat} {act : ActId} {w : Place}
-    (h : real.ArgumentStorage (code twice) {} prog (ms twice) q act w) : w = v ([], 0) "a" := by
+    (h : real.ArgumentStorage (code twice) {} prog entryCall (ms twice) q act w) : w = v ([], 0) "a" := by
+  rcases h with h | ⟨_, paths, _, arg, _⟩
+  rotate_left
+  · cases (show CallArg.ref paths ∈ ([] : List CallArg) from arg)
   obtain ⟨j, s, st, g, gn, k, gf, gb, site, paths, a, _, begins, at₀, node, arg, mem, l, l', step, ts, res, _, _,
     through, _, sel⟩ := h
   obtain ⟨_, _, _, rfl⟩ := begins_at begins
@@ -799,7 +802,7 @@ theorem storage_at {twice : Bool} {q : Nat} {act : ActId} {w : Place}
   rfl
 
 theorem changes (twice : Bool) :
-    ∀ q, q < 3 → StorageChangesNamedAt (code twice) {} prog real (ms twice) q := by
+    ∀ q, q < 3 → StorageChangesNamedAt (code twice) {} prog real entryCall (ms twice) q := by
   intro q lt act w _ storage
   obtain rfl := storage_at storage
   exact .inl fun _ _ => keeps_of (window_kept twice q lt)

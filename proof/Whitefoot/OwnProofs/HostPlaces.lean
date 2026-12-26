@@ -456,20 +456,20 @@ theorem source_apart (stack : d.st.frames = d.f :: callers)
     obtain ⟨y, hy, below⟩ := foot
     exact (List.pairwise_cons.mp order.opened).1 y hy opened below
 
-/-- A place the running frame may write overlaps no place in a state that every
-write of its row is apart from, where a frame below has that state open. -/
+/-- A place the running frame may write overlaps no place in a root outside
+the frame that every write of its row is apart from, if a frame below has the
+state such a place is in open. -/
 theorem source_off (stack : d.st.frames = d.f :: callers)
     (src : UpdateReturn.Source d.b d.f.act live (StateHeld.Opened d.R d.f) d.m.store q)
-    (away : (WaitingKept.limits d).apart z) {o : ObjId} (state : z.root = .state o)
-    (low : ∃ x ∈ callers, StateHeld.Opened d.R x) : q.overlaps z = false := by
+    (away : (WaitingKept.limits d).apart z) (plain : ∀ c, z.root ≠ .constant c)
+    (own : ∀ y, z.root ≠ .binding d.f.act y)
+    (low : ∀ o, z.root = .state o → ∃ x ∈ callers, StateHeld.Opened d.R x) : q.overlaps z = false := by
   by_cases same : q.root = z.root
   case neg => exact ov_overlaps_of_root same
-  rcases src with entry | ⟨y, root, _⟩ | ⟨_, _, opened⟩
-  · exact away.2 q entry fun c h => by
-      rw [same, state] at h
-      cases h
-  · cases root.symm.trans (same.trans state)
-  · obtain ⟨x, hx, other⟩ := low
+  rcases src with entry | ⟨y, root, _⟩ | ⟨o, root, opened⟩
+  · exact away.2 q entry fun c h => plain c (same.symm.trans h)
+  · exact (own y (same.symm.trans root)).elim
+  · obtain ⟨x, hx, other⟩ := low o (same.symm.trans root)
     have order := (WaitingWrites.order_of d.reached d.running.2.1 d.running.2.2.1).opened
     rw [stack] at order
     exact ((List.pairwise_cons.mp order).1 x hx opened other).elim

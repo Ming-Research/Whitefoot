@@ -2,6 +2,7 @@ import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.RowSteps
+import Whitefoot.OwnProofs.StartStore
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.Consequences
 import Whitefoot.RelProofs
@@ -351,7 +352,7 @@ theorem stateAt_running {C P : Type} [Code C P] {R : Realized C P Ty}
 omit [DecidableEq Ty] in
 /-- The declared types of a stack's roots do not change when its running
 frame moves to another node of its function. -/
-theorem stackRootTy_point {P : Type} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {f : Frame P}
+theorem stackRootTy_point {P : Type} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty} {f : Frame P}
     {n : P} {callers : List (Frame P)} {fn j k : Nat} (hj : nodeOf f.point = some (fn, j))
     (hk : nodeOf n = some (fn, k)) :
     stackRootTy prog nodeOf ({ f with point := n } :: callers) = stackRootTy prog nodeOf (f :: callers) := by
@@ -534,7 +535,7 @@ theorem singleton [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty} {f
 /-- An ordinary goto follows a graph edge. A self transfer restarts
 at zero, independently of the node's list of successors. -/
 theorem target [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn j : Nat} {b : Body Ty}
-    {node : Node Ty} {pr : Nat → Query Ty → Bool} {nodeOf : P → Option (Nat × Nat)}
+    {node : Node Ty} {pr : Nat → Query Ty → Bool} {nodeOf : NodeMap P Ty}
     {val : Valuation} {a : AState Ty} {store : Store} {act : ActId} {next : P}
     (hn : b.nodes[j]? = some node)
     (h : controlMatches (ctxAt tc pr b j) fn prog nodeOf val a node.evs store act (.goto next) = true)
