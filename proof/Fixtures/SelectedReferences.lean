@@ -410,6 +410,13 @@ would be valid in its own binding, and the state has no target it selects. -/
 -- The copy is live and selects no target, but its place is not known.
 #eval expect "copiedUnknown" (fun fs => fs.any (·.live) && fs.all fun f => !(f.live && f.known))
   (failures DeclaredPlaces.params copiedUnknown)
+
+/-- So the referent of the copy is no place in use, though no step of its path and no
+root of the code's says so. With the rest of `PlaceAt.InUse` alone a walk of it would
+owe `PlaceAt.Is`, which asks for the target selected. -/
+theorem unknown_unused {σ : StateSetting} {st : State σ} {ref : String} (unknown : st.placesKnown ref = false)
+    (later : List (Act σ)) : ¬ ({ through := some ref } : PlaceAt).InUse st later := fun used =>
+  Bool.false_ne_true (unknown.symm.trans (used.2.2 rfl ref rfl))
 -- The edge of `let q = p;` stops at the read of `p`, after the block that ended it.
 #eval expectStuckRead "copiedEnded" "main [3] 0 to [4] 0" "p@[1]" (failures DeclaredPlaces.params copiedEnded)
 
