@@ -686,7 +686,9 @@ impl Builder<'_> {
                             variant: tag,
                             field: binder.field,
                         });
-                        let path = self.borrow(parts, binder.ty, binder_node, true, mode, None, Places::default())?;
+                        // The dispatch read the whole scrutinee.
+                        let path =
+                            self.borrow(parts, binder.ty, binder_node, true, mode, false, None, Places::default())?;
                         self.bind(binder.binding, path, binder_node)?;
                     }
                     _ => {
@@ -943,6 +945,7 @@ impl Builder<'_> {
                 target_node,
                 false,
                 CheckedMode::Reference,
+                false,
                 None,
                 Places::default(),
             )?;

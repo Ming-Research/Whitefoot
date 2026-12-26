@@ -257,7 +257,7 @@ theorem whole_content {s : State σ} (hw : s.WellFormed = true) {v : SValuation}
     {n : SNode σ} (hn : n ∈ s.nodes) (_hk : ∃ sv, n.kind = .val sv) (h : HoldsRead s ver [] n) {x : Held}
     (hc : contentIn (evalAll σ v s) ver = some x) (hr : inTypeRange σ x n.ty = true) :
     contentIn (evalAll σ v s) n.name = some x := by
-  rcases h with h | ⟨_, m, hm, hname, hmk⟩
+  rcases h.whole_cases rfl with h | ⟨m, hm, hname, hmk⟩
   · rw [node_content hw v hn, evalNode_val h]
     have h1 : nodeContent σ v (evalAll σ v s) s.tyOf n = some x := by
       unfold nodeContent
@@ -325,8 +325,8 @@ theorem whole_version (hl : StateLaws σ) {t s : State σ} (hw : s.WellFormed = 
     have hcan : (t.readVer n.name ver []).canon n.name = n.name :=
       hg.canon_self hw ((grow_readVer hfree ver []).has hh)
     have hcn : contentIn (evalAll σ v s) n.name = some x :=
-      whole_content hw hmem ⟨_, hk⟩ (Or.inl hk) hc (by rw [hnt]; exact hin)
-    refine ⟨n, (grow_readVer hfree ver []).mem n hn, hcan.symm, hnt, ⟨_, hk⟩, Or.inl hk, hcn, fun f hf => ?_⟩
+      whole_content hw hmem ⟨_, hk⟩ (.read hk) hc (by rw [hnt]; exact hin)
+    refine ⟨n, (grow_readVer hfree ver []).mem n hn, hcan.symm, hnt, ⟨_, hk⟩, .read hk, hcn, fun f hf => ?_⟩
     rw [readVer_eq, hty'] at hf
     dsimp only at hf
     cases ho : olderRead t ver (SPath.canonical [] t.canon) ty with
@@ -448,7 +448,7 @@ theorem targetsOf_node {t : State σ} (hw : t.WellFormed = true) {n : SNode σ} 
 theorem targets_read {t : State σ} (hw : t.WellFormed = true) {ver : String} {n : SNode σ} (hn : n ∈ t.nodes)
     (h : HoldsRead t ver [] n) :
     t.targetsOf t.nodes.length n.name = t.targetsOf t.nodes.length ver := by
-  rcases h with h | ⟨_, m, hm, hname, hmk⟩
+  rcases h.whole_cases rfl with h | ⟨m, hm, hname, hmk⟩
   · rw [targetsOf_node hw hn, h]
     rfl
   · rw [← hname, targetsOf_node hw hm, hmk]
