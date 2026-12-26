@@ -23,7 +23,7 @@ open Kernel OwnFixture ViewsFixture Probe.Calls
 lie: under each cut of a path its body exhibits, a write's a written one; under
 an entry of its row, a write's a `writes` entry; and under a place such an entry
 selects, with no word a position reads and no number of a map's entries. -/
-structure Counts where
+structure Tally where
   passed : Nat
   cuts : Nat
   declared : Nat
@@ -36,7 +36,7 @@ instance : ToString Tally where
 /-- The counts of `accs`, each a place with the store it is accessed in, at node
 `j` in frame `f` of machine `m`. `row` stands in for the declared row. -/
 def countIn (x : Both) (m : Machine Pt) (f : Frame Pt) (j : Nat) (write : Bool) (accs : List (Store × Place))
-    (row : Option EffRow) : Option Counts := do
+    (row : Option EffRow) : Option Tally := do
   let g ← x.prog.fn? (fnName 1)
   let b ← g.body
   let paths := ((exhibited x.prog g.boundary b).filter fun e => !write || e.write).map (·.path)
@@ -58,7 +58,7 @@ def machineAt (x : Both) (j : Nat) : Machine Pt :=
   (checkFrom x.tc x.low (· == (1, j)) 400 (Machine.start x.low) [] [] [] [] []).machine
 
 /-- The counts of the reads, or the writes, of that step's row. -/
-def ofStep (x : Both) (j : Nat := 0) (write : Bool := false) (row : Option EffRow := none) : Option Counts := do
+def ofStep (x : Both) (j : Nat := 0) (write : Bool := false) (row : Option EffRow := none) : Option Tally := do
   let m := machineAt x j
   let (st, f) ← rootFrame m
   guard (f.point == (1, j))
@@ -70,7 +70,7 @@ def ofStep (x : Both) (j : Nat := 0) (write : Bool := false) (row : Option EffRo
 
 /-- The counts of the reads of the guard of the atomic statement `f1`'s node `j`
 begins, which the machine evaluates in the store of the statement's point. -/
-def ofGuard (x : Both) (j : Nat := 0) (row : Option EffRow := none) : Option Counts := do
+def ofGuard (x : Both) (j : Nat := 0) (row : Option EffRow := none) : Option Tally := do
   let m := machineAt x j
   let (_, f) ← rootFrame m
   guard (f.point == (1, j))
