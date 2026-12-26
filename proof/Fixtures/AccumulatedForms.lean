@@ -228,7 +228,7 @@ instance : Code Forced SourcePt where
 /-- The loop at `first` of a source, or the two statements there, with `s`, its
 first binding, made a cell. -/
 def forced (src : Source) (first : SPos) (how : CellBy) (run : Bool := false) : Forced :=
-  { code := ⟨codeOf src, [{ fn := "main", first, form := if run then .run else .loop, count := if run then 2 else 0 }]⟩,
+  { code := ⟨codeOf src, [{ fn := "main", first, form := if run then .run else .loop, count := if run then 2 else 1 }]⟩,
     cells := how.family?.toList.map fun family => { cell := Place.binding ([], 0) (binderName "s" [0]), family } }
 
 def byRow (row : String) : CellBy :=
