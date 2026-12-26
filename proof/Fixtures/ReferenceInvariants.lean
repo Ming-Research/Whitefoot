@@ -25,7 +25,7 @@ private def accepted (a : Nat) (body : String) : Option Bool :=
       | _ => none
     !headers.isEmpty && headers.all fun (q, e, acts, h) =>
       (stateAt c srcDerives e).any fun st =>
-        !h.invariants.isEmpty && (headerRejection srcDerives h (SymCode.formed c q) (st.applyAll acts)
+        !h.invariants.isEmpty && (headerRejection srcDerives h (st.applyAll acts)
           ((SymCode.nextInputs c q).filterMap fun (p, acts) => (stateAt c srcDerives p).map (·.applyAll acts))).isNone
 
 #guard accepted 1 "let t = 1_u64;" == some true

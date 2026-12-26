@@ -7,8 +7,9 @@ The judgments of acceptance that read part L8's states, beside a call's
 (`callRejections`): the Domain of each operation row an act applies [OP-17],
 the bound of each subscript [OP-4], the endpoints of each run of elements
 [REF-4], what each end of an activation owes [REL-6], each invariant
-statement, each type invariant [INV-2] and the definedness of the reads of
-each function's requirements [REL-4]. Every one asks the one derivation in
+statement, each type invariant [INV-2], the definedness of the reads of
+each function's requirements [REL-4] and the formation of each invariant's
+relation [REL-5]. Every one but the last asks the one derivation in
 the state before the act, after the acts before it on the same edge; a
 subscript's bound is asked where its offset has its value. Each
 operand of an instance is a binding of its own there (`State.bindOperand`),
@@ -27,12 +28,14 @@ namespace Kernel
 variable {σ : StateSetting}
 
 /-- Why a site is refused: its point has no state, what it does is not read,
-an operation's judgment rejects it, or an obligation is not derived. -/
+an operation's judgment rejects it, an obligation is not derived, or a
+relation written there is not formed. -/
 inductive SiteFault where
   | noState
   | unread (what : String)
   | operation (verdict : Verdict)
   | obligation (o : Obligation)
+  | unformed (failure : Failure)
 
 /-- A refusal at a point of the symbolic code. -/
 structure SiteRejection where
@@ -400,15 +403,61 @@ def typeInvariantRejections (c : SrcCode σ) (derives : State σ → Obligation 
     refusedAt p faults
   formed ++ objects ++ left
 
+/-! ## The invariants' relations -/
+
+-- spec REL-3 8d6169e0b9eb2ddb
+/-- What a state gives a place in a body for a relation written there: each
+name in scope with its root's type, and the named constants the relation
+reads. -/
+def State.placeCtx (st : State σ) (s : Stated) : PlaceCtx σ.toRelSetting :=
+  { live := (st.names.map (·.1)).eraseDups.filterMap fun x =>
+      (((st.names.lookup x).bind st.rootVer).bind st.tyOf).map (x, ·)
+    consts := s.names.filter fun x => (σ.constant x).isSome }
+
+/-- The relations a symbolic code's invariants write, with their place, the
+point they are written at and the state they are read in, `states` giving the
+state at a point: a loop's in the state its header gives the names in scope,
+its counter's among them, and an invariant statement's in the state it stands
+in. -/
+def SrcCode.invariantSites (c : SrcCode σ) (derives : State σ → Obligation → Bool)
+    (states : SPt → Option (State σ)) : List (SPt × PlaceKind × Option (State σ) × List Stated) :=
+  c.table.filterMap fun (q, into) =>
+    match into with
+    | .header e acts h =>
+      if h.stated.isEmpty then none
+      else some (q, .headerInvariant, (states e).map fun st => headerValues σ derives (st.applyAll acts) h, h.stated)
+    | .invariant p acts inv _ => some (q, .localInvariant, (states p).map (·.applyAll acts), [.rel inv.rel])
+    | _ => none
+
+-- spec REL-5 4471771a61086c4a
+-- spec MSR-3 40c25f7548a22d8f
+/-- The relations of a list of sites that are not formed at their place
+[REL-5]. The former `entry(..)` is a postcondition's alone [MSR-3], so no
+invariant reads a parameter at the function's entry through it. -/
+def unformedAt (sites : List (SPt × PlaceKind × Option (State σ) × List Stated)) : List SiteRejection :=
+  sites.flatMap fun (q, k, st, ss) =>
+    refusedAt q (match st with
+      | none => [.noState]
+      | some st => ss.filterMap fun s =>
+        (statedFailure σ.toRelSetting (st.placeCtx s) k s).map SiteFault.unformed)
+
+/-- The invariants of a symbolic code whose relation is not formed where it is
+written, a loop header's and an invariant statement's. No other judgment
+reads their formation. -/
+def formationRejections (c : SrcCode σ) (derives : State σ → Obligation → Bool) : List SiteRejection :=
+  unformedAt (c.invariantSites derives (stateAt c derives))
+
 /-! ## Together -/
 
 -- spec ERR-4 2dfbfc6bfeaeb4d0
-/-- Everything the states of a symbolic code refuse but its calls' and its
-loop headers' obligations (`callRejections`, `HeadersAccepted`). -/
+/-- Everything the states of a symbolic code refuse but its calls' obligations
+and those of its loop headers' batches (`callRejections`, `HeadersAccepted`).
+That a header's invariants are formed is judged here, by
+`formationRejections`. -/
 def stateRejections (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ)
     (derives : State σ → Obligation → Bool) : List SiteRejection :=
   rowRejections sp c derives ++ subscriptRejections c derives ++ rangeRejections c derives ++
     exitRejections sp src c derives ++ invariantRejections c derives ++ typeInvariantRejections c derives ++
-    entryRejections c derives
+    entryRejections c derives ++ formationRejections c derives
 
 end Kernel

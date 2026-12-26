@@ -634,7 +634,6 @@ instance {σ : StateSetting} : SymCode (SrcCode σ) SPt σ where
   into c q := ((c.table.find? (·.1 == q)).map (·.2)).getD (.step q [])
   order c := c.order
   nextInputs c q := (c.nexts.lookup q).getD []
-  formed _ _ := none
 
 namespace FnCode
 

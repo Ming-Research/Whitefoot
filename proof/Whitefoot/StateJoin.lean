@@ -1492,18 +1492,15 @@ def HeaderInfo.formedIn {σ : StateSetting} (h : HeaderInfo) (entering : State �
           | _, _ => false)
 
 -- spec STATE-5 3f713fde3b9ba3ad
-/-- The judgment of a loop's invariants, in its order: their names and
-formation first [REL-5], which `formed` gives, then the base batch, then
-each next-header input's batch in source order, every member derived in
+/-- The judgment of the batches of a loop's invariants, in its order: the base
+batch, then each next-header input's in source order, every member derived in
 that input's state and none adding a fact for another member or input; an
-instance not derived rejects [REL-6]. -/
+instance not derived rejects [REL-6]. That the invariants are formed [REL-5]
+is `formationRejections`' to judge. -/
 def headerRejection {σ : StateSetting} (derives : State σ → Obligation → Bool) (h : HeaderInfo)
-    (formed : Option Failure) (entering : State σ) (nexts : List (State σ)) : Option (Failure ⊕ Rejection6) :=
-  match formed with
-  | some f => some (.inl f)
-  | none =>
-    let D := stateDerivation σ derives
-    let batches := (baseBatchState entering h) :: nexts.map fun s => nextBatchState s h
-    batches.findSome? fun s => (rejectAt D s h.name h.batch).map Sum.inr
+    (entering : State σ) (nexts : List (State σ)) : Option Rejection6 :=
+  let D := stateDerivation σ derives
+  let batches := (baseBatchState entering h) :: nexts.map fun s => nextBatchState s h
+  batches.findSome? fun s => rejectAt D s h.name h.batch
 
 end Kernel

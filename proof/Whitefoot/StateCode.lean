@@ -63,13 +63,12 @@ inductive Into (σ : StateSetting) (P : Type) where
 
 /-- A program's symbolic code: how each point's state arises, the points in
 an order in which each comes after the points its state is computed from,
-each loop header's next-header inputs, and the formation of each header's
-invariants [REL-5]. -/
+and each loop header's next-header inputs. Whether its invariants are formed
+[REL-5] is `formationRejections`' to judge. -/
 class SymCode (C : Type) (P : outParam Type) (σ : outParam StateSetting) where
   into : C → P → Into σ P
   order : C → List P
   nextInputs : C → P → List (P × List (Act σ))
-  formed : C → P → Option Failure
 
 /-- The points the state at a point is computed from. -/
 def Into.deps {σ : StateSetting} {P : Type} : Into σ P → List P

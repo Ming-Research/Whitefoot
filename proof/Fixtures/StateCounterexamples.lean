@@ -184,7 +184,6 @@ instance : SymCode Code Unit cx where
   into _ _ := .entry (sigOf [])
   order _ := []
   nextInputs _ _ := []
-  formed _ _ := none
 
 -- `SymRun.entry` gives a run at the point for every arrival whose entry
 -- store is its store: the signature has no parameter and no requirement.
@@ -202,7 +201,6 @@ instance : SymCode Listed Unit cx where
   into _ _ := .entry (sigOf [])
   order _ := [()]
   nextInputs _ _ := []
-  formed _ _ := none
 
 #guard SymCode.orderedOn Listed.only [()]
 #guard (stateAt Listed.only never ()).isSome
@@ -595,7 +593,7 @@ def a : ArrivalAt cx :=
 def v : SValuation := val a []
 
 #guard covers entering a v
-#guard (headerRejection never h none entering []).isNone
+#guard (headerRejection never h entering []).isNone
 #guard contentBad hdr a v
 #guard !summaryHolds entering h v a
 
@@ -703,7 +701,7 @@ def base : List (String × Owned) := [("entry lo", u 5), ("entry hi", u 9)]
 #guard covers entering a0 (val a0 base)
 #guard covers hdr a0 (val a0 base [("L i value", o 5)])
 #guard covers input a1 (val a1 base)
-#guard (headerRejection never h none entering [input]).isNone
+#guard (headerRejection never h entering [input]).isNone
 #guard factBad hdr a1 (val a1 base [("L i value", o 0)])
 #guard !contentBad hdr a1 (val a1 base [("L i value", o 0)])
 #guard !nextBinder entering h a0 a1
@@ -1223,7 +1221,7 @@ def v1 : SValuation := val a1 [("entry x", u 3)]
 #guard covers entering a0 v0
 #guard covers hdr a0 v0
 #guard covers ({} : Cx) a1 v1
-#guard (headerRejection never h none entering [({} : Cx)]).isNone
+#guard (headerRejection never h entering [({} : Cx)]).isNone
 #guard factBad hdr a1 v1 && !contentBad hdr a1 v1
 #guard !tookKept entering a0 a1
 
@@ -1625,7 +1623,7 @@ def vI (a : ArrivalAt cxI) (own : List (String × Held)) : SValuation :=
   { base := fun x => [("entry x", u 4)].lookup x, own := fun x => own.lookup x, took := a.took, place := a.place }
 def probsAt (st : CxI) (a : ArrivalAt cxI) (v : SValuation) : List String := (checkCovers cxI st a v (fun _ => "")).problems
 
-#guard (headerRejection derivesI h none entering [input]).isNone
+#guard (headerRejection derivesI h entering [input]).isNone
 #guard (probsAt entering a0 (vI a0 [])).isEmpty
 #guard (probsAt hdr a0 (vI a0 [("L x", o 4)])).isEmpty
 #guard (probsAt input a1 (vI a1 [])).isEmpty
@@ -1639,7 +1637,7 @@ def input3 : CxI := entering.applyAll [.lit "three" (u 3) u64, .write "x" [] (.v
 def a3 : ArrivalAt cxI := { a0 with store := storeOf [("x", o 3)] }
 
 #guard h.formedIn entering [input3]
-#guard (headerRejection derivesI h none entering [input3]).isNone
+#guard (headerRejection derivesI h entering [input3]).isNone
 #guard (probsAt hdr a3 (vI a3 [("L x", o 3)])).isEmpty
 
 end InvariantRoots
@@ -2447,7 +2445,7 @@ def v : SValuation :=
 def fails (st : State two) : List String := (checkCovers two st a v (fun _ => "")).problems
 
 #guard (entering i64).WellFormed && (fails (entering i64)).isEmpty
-#guard (headerRejection deriveLen h none (entering i64) []).isNone
+#guard (headerRejection deriveLen h (entering i64) []).isNone
 #guard frameReads two (pointFrame two (baseBatchState (entering i64) h) v a)
   ((baseBatchState (entering i64) h).readsFor h.stated)
 #guard (fails (headerValues two deriveLen (entering i64) h)).isEmpty
@@ -3680,7 +3678,7 @@ open ConsumedInvariant (entered st a v aKept vKept)
 def h : HeaderInfo :=
   { name := "L", writes := [], invariants := [.rel "bounded" (.cmp .le (n "s") (lit 18446744073709551615))] }
 
-#guard h.formedIn st [] && (headerRejection derives h none st []).isNone
+#guard h.formedIn st [] && (headerRejection derives h st []).isNone
 #guard covered st a v
 #guard !covered (header stSetting derives st h) a v
 #guard (problems (header stSetting derives st h) a v).any (·.startsWith "the fact v s1:type")
@@ -3903,7 +3901,7 @@ def st : Cx := entering.applyAll [.write "hi" [] .consumed "hi1"]
 def a : ArrivalAt cx := { a0 with store := storeOf [("lo", o 5), ("i", o 5)] }
 def v : SValuation := val a base [("L i value", o 5)]
 
-#guard st.WellFormed && h.formedIn st [] && (headerRejection never h none st []).isNone
+#guard st.WellFormed && h.formedIn st [] && (headerRejection never h st []).isNone
 #guard covers st a v && !covers (header cx never st h) a v
 #guard (probs (header cx never st h) a v).any (·.startsWith "the fact v hi1:type")
 #guard !frameReads cx (pointFrame cx st v a) (st.valueReads h.endpoints)
@@ -3925,7 +3923,7 @@ def h : HeaderInfo := { ConsumedHeader.h with writes := [("s", { path := [] })] 
 def hdr := header stSetting derives entered h
 def kept := witness aKept [("entry s", u 3)] [("L s", o 3)]
 
-#guard h.formedIn entered [st] && (headerRejection derives h none entered [st]).isNone
+#guard h.formedIn entered [st] && (headerRejection derives h entered [st]).isNone
 #guard covered entered aKept vKept && covered hdr aKept kept
 #guard covered st a v && !covered hdr a v
 #guard (problems hdr a v).any (·.endsWith "names a value with no content")
@@ -6720,7 +6718,6 @@ instance : SymCode Graph Point cx where
     | .cycle => [.start]
     | .complete => [.start, .arm, .merge]
   nextInputs _ _ := []
-  formed _ _ := none
 
 def points : List Point := [.start, .arm, .merge]
 #guard (stateAt Graph.cycle never Point.start).isSome && (stateAt Graph.cycle never Point.merge).isNone
@@ -8421,20 +8418,20 @@ example (st input : Cx) (here : ArrivalAt cx) (out : SValuation → Prop)
 -- Use the edge's witness both for the inner batch and for the
 -- constraint passed to the next point. The input may be a back edge.
 example (piece : HeaderCoversEveryIteration) (σ : StateSetting) (derives : State σ → Obligation → Bool)
-    (entering input : State σ) (loop : HeaderInfo) (formed : Option Failure) (nexts : List (State σ))
+    (entering input : State σ) (loop : HeaderInfo) (nexts : List (State σ))
     (here : ArrivalAt σ) (out : SValuation → Prop) (v : SValuation)
     (sound : DerivesSound σ derives) (laws : StateLaws σ)
     (wf : entering.WellFormed = true) (wn : ∀ s ∈ nexts, s.WellFormed = true)
     (valid : loop.formedIn entering nexts = true)
     (apart : (headerValues σ derives entering loop).bindingsApart
       (loop.stated.flatMap Stated.names).eraseDups = true)
-    (accepted : headerRejection derives loop formed entering nexts = none)
+    (accepted : headerRejection derives loop entering nexts = none)
     (arrived : HeaderArrival σ entering loop nexts input here v)
     (reached : out v) (covered : CoversUnder σ input here v)
     (reads : ReadsAvailable σ (headerValues σ derives entering loop) here loop.stated
       (FromHeader entering input loop here out)) :
     ∃ w, CoversUnder σ (header σ derives entering loop) here w ∧ FromHeader entering input loop here out w := by
-  obtain ⟨w, hw, kept, selected, owns, _⟩ := piece σ derives entering loop formed nexts here sound laws
+  obtain ⟨w, hw, kept, selected, owns, _⟩ := piece σ derives entering loop nexts here sound laws
     wf wn valid apart accepted input v out reached arrived reads
   exact ⟨w, hw, v, reached, covered, kept, selected, owns⟩
 
