@@ -176,7 +176,7 @@ section Holding
 variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
   {done acts : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt}
-  {fn : SourceFn} {pt : SourcePt} {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat}
+  {fn : SourceFn} {pt : SourcePt} {pi : PosInfo} {stmt : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
   {written : Tree → Tree} {taken : List Place} {acc : List RowEvent} {s0 : Store}
   {Post : Store → List RowEvent → Control SourcePt → Prop}
 
@@ -193,7 +193,7 @@ inductive HeldAtom (fn : SourceFn) (pos : SPos) (rd : ActReads (R.setting src)) 
       Walked fn pos written (.node "place" (.node "pbase" [.leaf x] :: steps)) →
       HeldAtom fn pos rd written ended (.node ap [.leaf w, .node "place" (.node "pbase" [.leaf x] :: steps)])
 
-theorem AtPoint.formal? (row : AtPoint R src m s f st0 strand fn pt pi rd fuel)
+theorem AtReads.formal? (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
     (edge : OnEdge R src f st0 (done ++ acts)) (each : ∀ act ∈ acts, holding act = true) {r : String}
     (plain : (st0.applyAll done).formal? r = none) : (st0.applyAll (done ++ acts)).formal? r = none := by
   obtain ⟨after, listed⟩ := edge
@@ -210,7 +210,7 @@ theorem holding_eats {acts : List (Act (R.setting src))} (eating : Eating acts) 
 
 /-- The operands a row holds, each evaluated and bound. The parts it took are
 of the owners `ended`, one at least of each owner a held operand is a part of. -/
-theorem does_holds (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel written) (recording : m.record = true)
+theorem does_holds (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written) (recording : m.record = true)
     (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store)
     (places : ∀ n, n + 1 = fuel → PlacesAt R src m prior s f strand fn rd written n) {pos : SPos}
     {nm : String → String} {ended : List String} {next : Row SourcePt}
@@ -270,7 +270,7 @@ theorem does_holds (row : AtRow R src env m prior s f st0 strand fn pt pi rd fue
         ⟨(same1 _).trans ((stands _).trans (reading_place (binder_own _ _))), (value1 w holds covers).symm⟩) ahead1
         fun b2 out2 s2 acc2 along2 ahead2 same2 => ?_
       refine ih others (fun e mem => atoms e (List.mem_cons_of_mem _ mem)) along2 edge
-        (fun c mem => row.toAtPoint.formal? bound (fun act mem => by rw [List.mem_singleton.1 mem]; rfl) (plain1 c mem))
+        (fun c mem => row.formal? bound (fun act mem => by rw [List.mem_singleton.1 mem]; rfl) (plain1 c mem))
         (fun r => by rw [same2, same1, stands]) ahead2 fun b3 out3 s3 acc3 taken3 along3 plain3 stands3 ahead3 sub3 from3
           moved3 => ?_
       refine rest b3 out3 s3 acc3 taken3 along3 plain3 stands3 ahead3 (fun q mem => sub3 q (sub1 q mem))
@@ -289,7 +289,7 @@ theorem does_holds (row : AtRow R src env m prior s f st0 strand fn pt pi rd fue
       refine does_ahead_atom row recording apart inside atom along bound.before ahead
         fun h b out s1 acc along1 ahead1 same1 value1 => ?_
       exact after along1 ahead1 same1 value1
-        (fun c mem => row.toAtPoint.formal? bound.before (holding_eats (atom_eats atom)) (plain c mem))
+        (fun c mem => row.formal? bound.before (holding_eats (atom_eats atom)) (plain c mem))
         (fun _ mem => mem) (fun _ mem => .inl mem) fun y part => by rw [whole_] at part; cases part
     | part ap w y steps root some_ owned bare look inside_ walked =>
       have part : movedPart? (.node ap [.leaf w, .node "place" (.node "pbase" [.leaf y] :: steps)]) = some y.text := by
@@ -320,7 +320,7 @@ theorem does_holds (row : AtRow R src env m prior s f st0 strand fn pt pi rd fue
         simp only [withAtom, Tree.kids]
       rw [walk] at ahead ⊢
       refine does_ahead_moved row recording apart (places n rfl) walked rfl place atRoot through steps_ along reads
-        (row.toAtPoint.formal? reads.before (holding_eats ((walks_eat rd n).place _ _ _ place)) (plain root inside_))
+        (row.formal? reads.before (holding_eats ((walks_eat rd n).place _ _ _ place)) (plain root inside_))
         ahead fun u b out s1 acc h along1 ahead1 at1 same1 value1 => ?_
       have under : h.root = .binding f.readAct root := by
         obtain ⟨p, at_, eq⟩ := at1
@@ -329,7 +329,7 @@ theorem does_holds (row : AtRow R src env m prior s f st0 strand fn pt pi rd fue
         exact eq.symm
       rw [← parts] at along1 ahead1 value1
       refine after along1 ahead1 same1 value1
-        (fun c mem => row.toAtPoint.formal? bound.before (holding_eats (atom_eats atom)) (plain c mem))
+        (fun c mem => row.formal? bound.before (holding_eats (atom_eats atom)) (plain c mem))
         (fun _ mem => List.mem_cons_of_mem _ mem)
         (fun q mem => (List.mem_cons.1 mem).elim (fun eq => .inr ⟨root, inside_, by rw [eq]; exact under⟩) .inl)
         fun z moved c look' => ?_
@@ -341,7 +341,8 @@ theorem does_holds (row : AtRow R src env m prior s f st0 strand fn pt pi rd fue
 
 /-- The first row of a statement that moves a part goes on by the edge whose
 acts hold the operands and end the owners. -/
-theorem hold_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel written) (recording : m.record = true)
+theorem hold_takes (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+    (scope : pi.scope = rd.names) (fuels : pi.fuel = fuel) (recording : m.record = true)
     (reads : ReadsTrace (R.setting src) (R.history src))
     (apart : OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store)
     (places : ∀ n, n + 1 = fuel → PlacesAt R src m prior s f strand fn rd written n) {move : PartMove} {second : Nat}
@@ -363,7 +364,7 @@ theorem hold_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd fue
   unfold holdRow at ahead ⊢
   rw [remains] at ahead ⊢
   dsimp only at ahead ⊢
-  rw [row.scope, row.fuels] at ahead ⊢
+  rw [scope, fuels] at ahead ⊢
   have stands : ∀ r, a.place r = (R.reading src m prior s f).place r := fun r => by rw [along.begins]
   refine does_holds row recording apart places own _ move.held held_ atoms along edge plain stands ahead
     fun b out s1 acc taken along1 plain1 stands1 ahead1 _ from1 moved1 => does_finish ?_
