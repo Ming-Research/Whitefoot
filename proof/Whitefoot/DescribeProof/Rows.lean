@@ -12,15 +12,17 @@ import Whitefoot.DescribeProof.ClauseReads.Entry
 
 namespace Kernel
 
-theorem rowTakesActs_of_parts (ways : WaysKept) (references : ReferencesSelect) (writes : WritesTakeActs)
-    (expressions : ExpressionsTakeActs) (forms : FormsTakeActs) : RowTakesActs := by
+theorem rowTakesActs_of_parts (ways : WaysKept) (references : ReferencesSelect) (referents : ReferentsTyped)
+    (writes : WritesTakeActs) (expressions : ExpressionsTakeActs) (forms : FormsTakeActs) : RowTakesActs := by
   intro covered formed typed others R w permits src env h free m prior so
   have ways := ways covered formed typed
   exact {
     toFormsTake :=
-      forms covered formed typed ways references writes expressions others R w permits src env h free m prior so
+      forms covered formed typed ways references referents writes expressions others R w permits src env h free m prior
+        so
     calls :=
-      (expressions covered formed typed ways references writes others R w permits src env h free m prior so).calls }
+      (expressions covered formed typed ways references referents writes others R w permits src env h free m prior
+        so).calls }
 
 theorem clauseReadsAvailable_of_parts (typed : SourceRootsTyped) (others : OthersAndAtomic) (rows : RowTakesActs)
     (joins : JoinsAndHeaders) (ways : WaysKept) (references : ReferencesSelect) (referents : ReferentsTyped)
@@ -36,12 +38,12 @@ theorem clauseReadsAvailable_of_parts (typed : SourceRootsTyped) (others : Other
         permits src env h free m prior so }
 
 theorem formsTakeActs_of_halves (steps : FormsReachEdges) (arrivals : EdgesReachArrivals) : FormsTakeActs := by
-  intro covered formed typed ways references writes expressions others R w permits src env h free m prior so
+  intro covered formed typed ways references referents writes expressions others R w permits src env h free m prior so
   have step :=
-    steps covered formed typed ways references writes expressions others R w permits src env h free m prior so
+    steps covered formed typed ways references referents writes expressions others R w permits src env h free m prior so
   exact {
-    arrives := arrivals covered formed typed ways references writes expressions others steps R w permits src env h free
-      m prior so
+    arrives := arrivals covered formed typed ways references referents writes expressions others steps R w permits src
+      env h free m prior so
     ends := step.ends
     stops := step.stops }
 

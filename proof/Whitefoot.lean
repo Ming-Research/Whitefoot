@@ -1452,6 +1452,7 @@ import Whitefoot.DescribeProof.Expressions.GuardWalks
 import Whitefoot.DescribeProof.Forms.MovedRead
 import Whitefoot.DescribeProof.Expressions.FoundPlaces
 import Whitefoot.DescribeProof.Expressions.TargetReads
+import Whitefoot.DescribeProof.Expressions.Operands
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
