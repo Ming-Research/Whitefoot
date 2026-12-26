@@ -1,6 +1,7 @@
 import Whitefoot.DescribeProof.ClauseReads.RootsSites
 import Whitefoot.DescribeProof.VersionsKept
 import Whitefoot.DescribeProof.Forms.Start
+import Whitefoot.DescribeProof.SiteWays
 
 /-!
 # The way of the symbolic code along an edge (part L8, #2026)
@@ -42,26 +43,44 @@ theorem spread_all (f : SourceFn) (all : List (Act σ)) : Spread f all all [] :=
   ⟨fun _ => false, fun _ h => absurd h Bool.false_ne_true, (List.filter_eq_self.2 fun _ _ => rfl).symm,
     (List.filter_eq_nil_iff.2 fun _ _ => Bool.false_ne_true).symm⟩
 
+/-- The join's input a transfer from `p` to `d` takes, by the join's name and the
+input's place among them, or none where no join is at `d`. -/
+def TakesInput (c : SrcCode σ) (p : SPt) (acts : List (Act σ)) (d : SPt) : Option (String × Nat) → Prop
+  | none => ∀ j fork ins, SymCode.into c d ≠ .join j fork ins
+  | some (j, i) => ∃ fork ins, SymCode.into c d = .join j fork ins ∧ ins[i]? = some (p, acts)
+
+/-- The input that the machine records at the join of the point `d`, where one
+is there, on arriving from the point `from_`. -/
+def RecordsInput (c : SrcCode σ) (from_ d : SourcePt) : Option (String × Nat) → Prop
+  | none => c.joinOf d = none
+  | some (j, i) => c.joinOf d = some j ∧ (c.preds d).findIdx? (· == from_) = some i
+
 /-- The code's way from `p` to the point `d`, the acts from `p` on being
 `acts`. It passes no point of the machine between the two, and acts are left to
-later transfers by an invariant statement alone. -/
-inductive Route (c : SrcCode σ) (f : SourceFn) : SPt → List (Act σ) → SPt → Prop
-  | last (p : SPt) (acts : List (Act σ)) (d : SPt) : Enters c p acts d → Route c f p acts d
-  | via (p : SPt) (all now later : List (Act σ)) (q d : SPt) : Enters c p now q → q.tag ≠ "" → Spread f all now later →
+later transfers by an invariant statement alone. It enters a loop's header only
+where `H`, and `End` holds of the join's input its last transfer takes. -/
+inductive Route (c : SrcCode σ) (f : SourceFn) (H : Prop) (End : Option (String × Nat) → Prop) :
+    SPt → List (Act σ) → SPt → Prop
+  | last (p : SPt) (acts : List (Act σ)) (d : SPt) (used : Option (String × Nat)) : Enters c p acts d →
+      (∀ e eacts h, SymCode.into c d = .header e eacts h → H) → TakesInput c p acts d used → End used →
+      Route c f H End p acts d
+  | via (p : SPt) (all now later : List (Act σ)) (q d : SPt) : Enters c p now q →
+      (∀ e eacts h, SymCode.into c q = .header e eacts h → H) → q.tag ≠ "" → Spread f all now later →
       (later = [] ∨ ∃ inv site, SymCode.into c q = .invariant p now inv site) →
-      Route c f q later d → Route c f p all d
+      Route c f H End q later d → Route c f H End p all d
 
 /-! ## A walk -/
 
 /-- The code goes on from the start of a walk as it does from its end: each
 invariant statement of the walk is a point of its own, whose transfer takes the
 acts of roots no more in its scope. -/
-theorem chain_route (c : SrcCode σ) (f : SourceFn) (inv : SPos → Option LocalInvariant) (base : SPt) (label : String)
+theorem chain_route (c : SrcCode σ) (f : SourceFn) (H : Prop) (End : Option (String × Nat) → Prop)
+    (inv : SPos → Option LocalInvariant) (base : SPt) (label : String)
     (tagged : ∀ j : Nat, s!"{label} invariant {j}" ≠ "") (d : SPt) :
     ∀ (passed : List Passed) (start : SPt × List (Act σ)) (j : Nat) (pts : List (SPt × Into σ SPt)),
       (∀ x ∈ (passChain f inv base label start passed j pts).1, SymCode.into c x.1 = x.2) →
-      Route c f (passChain f inv base label start passed j pts).2.1.1
-        (passChain f inv base label start passed j pts).2.1.2 d → Route c f start.1 start.2 d := by
+      Route c f H End (passChain f inv base label start passed j pts).2.1.1
+        (passChain f inv base label start passed j pts).2.1.2 d → Route c f H End start.1 start.2 d := by
   intro passed
   induction passed with
   | nil => intro start j pts _ h; simpa [passChain] using h
@@ -98,7 +117,8 @@ theorem chain_route (c : SrcCode σ) (f : SourceFn) (inv : SPos → Option Local
         have rest := ih _ _ _ whole h
         have here := whole ({ base with tag := s!"{label} invariant {j}" },
           .invariant start.1 (start.2.partition keep).2 i s!"invariant {ipos}") (by rw [list]; simp)
-        refine .via _ _ _ _ _ _ (.invariant i _ here) (tagged j) ⟨keep, plain, ?_, ?_⟩
+        refine .via _ _ _ _ _ _ (.invariant i _ here)
+          (fun _ _ _ eq => by rw [here] at eq; cases eq) (tagged j) ⟨keep, plain, ?_, ?_⟩
           (.inr ⟨i, _, here⟩) rest
         · rw [List.partition_eq_filter_filter]
           rfl
@@ -137,20 +157,6 @@ theorem edge_live (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt}
 
 /-! ## The way along an edge -/
 
-theorem joined_shape {σ : StateSetting} {prm : RowParams} {src : Source} {f : SourceFn} {chains : List (EdgeChain σ)}
-    {t : SourcePt} {r} (h : joinedOf prm src f chains t = some r) :
-    (∃ p acts, r.1.2 = .step p acts) ∨ ∃ j fork ins, r.1.2 = .join j fork ins := by
-  unfold joinedOf at h
-  dsimp only at h
-  split at h
-  · cases h
-  · cases h
-    exact .inl ⟨_, _, rfl⟩
-  · split at h
-    · cases h
-      exact .inr ⟨_, _, _, rfl⟩
-    · cases h
-
 /-- Each point of the code's table has a state. -/
 theorem listed_stated (accepts : R.Accepts src) (reads : R.Reads src) {x} (h : x ∈ (R.symbolic src).table) :
     ∃ st, R.stateAt src x.1 = some st :=
@@ -181,10 +187,13 @@ theorem nextInputs_listed (reads : R.Reads src) {H : SPt} {ins : List (SPt × Li
   rfl
 
 /-- The code has a way with the edge's acts along each edge without a call that
-a function reaches. -/
+a function reaches. It enters a header where the edge passes one, and takes the
+join's input that the machine records. -/
 theorem edge_route (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns)
     {e : SymEdge (R.setting src)} (he : e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f)
-    (called : e.call = none) : Route (R.symbolic src) f (SPt.of e.src) e.acts (SPt.of e.dst) := by
+    (called : e.call = none) :
+    Route (R.symbolic src) f ((headerOf e.passed).isSome = true) (RecordsInput (R.symbolic src) e.src e.dst)
+      (SPt.of e.src) e.acts (SPt.of e.dst) := by
   obtain ⟨settled, table, _, nexts⟩ := part_nexts R src f
   obtain ⟨sig, entry, _⟩ := reads.entry f hf
   have whole : ∀ x ∈ (buildFn (R.params src) (R.stateParams src) (R.source src) f settled).table,
@@ -206,10 +215,11 @@ theorem edge_route (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
         e.passed 0 []) := by
     unfold chainOf
     rw [called]
-  suffices rest : Route (R.symbolic src) f (chainOf f ((R.stateParams src).localInvariant f) e).2.2.1.1
+  suffices rest : Route (R.symbolic src) f ((headerOf e.passed).isSome = true)
+      (RecordsInput (R.symbolic src) e.src e.dst) (chainOf f ((R.stateParams src).localInvariant f) e).2.2.1.1
       (chainOf f ((R.stateParams src).localInvariant f) e).2.2.1.2 (SPt.of e.dst) by
     rw [shape] at chainIn rest
-    refine chain_route (R.symbolic src) f ((R.stateParams src).localInvariant f) (SPt.of e.src) s!"edge {e.k}"
+    refine chain_route (R.symbolic src) f _ _ ((R.stateParams src).localInvariant f) (SPt.of e.src) s!"edge {e.k}"
       (fun j same => ?_) (SPt.of e.dst) e.passed (SPt.of e.src, e.acts) 0 [] chainIn rest
     have three := tagClass_edgeInvariant e.k j
     rw [same, tagClass_empty] at three
@@ -237,9 +247,10 @@ theorem edge_route (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
         (List.mem_flatMap.2 ⟨part, hp, hx⟩)))
     obtain ⟨e0, he0, passes0, after, info, points, at', _, _⟩ := headerPart_whole found
     have goal : SPt.of e.dst = SPt.of e0.dst := congrArg SPt.of (header_dst he he0 passes passes0)
-    have onward : Route (R.symbolic src) f (headerPt f q) [] (SPt.of e.dst) := by
+    have onward : Route (R.symbolic src) f ((headerOf e.passed).isSome = true)
+        (RecordsInput (R.symbolic src) e.src e.dst) (headerPt f q) [] (SPt.of e.dst) := by
       rw [points] at partIn
-      refine chain_route (R.symbolic src) f ((R.stateParams src).localInvariant f) (headerPt f q) "header"
+      refine chain_route (R.symbolic src) f _ _ ((R.stateParams src).localInvariant f) (headerPt f q) "header"
         (fun j same => ?_) (SPt.of e.dst) after (headerPt f q, []) 0 [] (fun x hx => ?_) ?_
       · have four := tagClass_headerInvariant j
         have same : s!"header invariant {j}" = "" := same
@@ -247,8 +258,11 @@ theorem edge_route (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
         cases four
       · exact partIn x (List.mem_append_left _ (List.mem_cons_of_mem _ hx))
       · rw [goal]
-        exact .last _ _ _ (.step (partIn _ (List.mem_append_right _ (List.mem_singleton.2 rfl))))
-    refine .via _ _ _ _ (headerPt f q) _ ?_ (show "header" ≠ "" by decide) (spread_all f _) (.inl rfl) onward
+        have into := partIn _ (List.mem_append_right _ (List.mem_singleton.2 rfl))
+        exact .last _ _ _ none (.step into) (fun _ _ _ _ => by simp [passes])
+          (fun _ _ _ eq => by rw [into] at eq; cases eq) (header_unjoined reads hf he passes)
+    refine .via _ _ _ _ (headerPt f q) _ ?_ (fun _ _ _ _ => by simp [passes])
+      (show "header" ≠ "" by decide) (spread_all f _) (.inl rfl) onward
     rcases headerPart_takes _ _ _ f settled found he passes with ⟨info', ht⟩ | taken
     · exact .headerEnter info' (partIn _ ht)
     · refine .headerNext _ _ info (partIn _ (by rw [points]; exact List.mem_append_left _ List.mem_cons_self)) ?_
@@ -261,18 +275,16 @@ theorem edge_route (accepts : R.Accepts src) (reads : R.Reads src) {f : SourceFn
       exact taken
   · -- The walk ends at the edge's destination.
     have passes : headerOf e.passed = none := (alike e' he' dst).trans headed
-    have taken := joined_takes _ _ _ f is he rfl passes
     have into := whole _ mem
     have value : r.1.2 = i := by rw [eq]
-    refine .last _ _ _ ?_
-    rcases joined_shape is with ⟨p, acts, step⟩ | ⟨j, fork, ins, join⟩
-    · rw [step] at taken
-      have last := List.mem_singleton.1 taken
-      rw [last]
-      exact .step (into.trans (value.symm.trans step))
-    · rw [join] at taken
-      obtain ⟨k, at'⟩ := List.getElem?_of_mem taken
-      exact .join j fork ins k (into.trans (value.symm.trans join)) at'
+    rcases edge_joined reads hf he passes (entry_later (g := f) rfl good.2 later) entry is with
+      ⟨step, alone⟩ | ⟨j, fork, ins, k, join, at', named, index⟩
+    · have step := into.trans (value.symm.trans step)
+      exact .last _ _ _ none (.step step) (fun _ _ _ eq => by rw [step] at eq; cases eq)
+        (fun _ _ _ eq => by rw [step] at eq; cases eq) alone
+    · have join := into.trans (value.symm.trans join)
+      exact .last _ _ _ (some (j, k)) (.join j fork ins k join at') (fun _ _ _ eq => by rw [join] at eq; cases eq)
+        ⟨fork, ins, join, at'⟩ ⟨named, index⟩
 
 end Source
 

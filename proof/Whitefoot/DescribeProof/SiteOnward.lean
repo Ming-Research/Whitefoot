@@ -34,18 +34,6 @@ theorem header_entered {σ : StateSetting} {c : SrcCode σ} {derives : State σ 
   obtain ⟨est, at_, _⟩ := Option.map_eq_some_iff.1 made
   exact ⟨est, at_⟩
 
-/-- The transfer by which an arrival comes to a point is one the code enters it
-by. -/
-theorem arriving_enters {σ : StateSetting} {c : SrcCode σ} {derives : State σ → Obligation → Bool} {p q : SPt}
-    {acts : List (Act σ)} {st : State σ} {a b : ArrivalAt σ} {out after : SValuation → Prop}
-    (goes : Arriving c derives p acts st a out q b after) : Enters c p acts q := by
-  cases goes with
-  | step into => exact .step into
-  | join j fork inputs i into input => exact .join j fork inputs i into input
-  | headerEnter h into => exact .headerEnter h into
-  | headerNext e eacts h est into next _ => exact .headerNext e eacts h into next
-  | invariant inv site into => exact .invariant inv site into
-
 /-- The state at the point `q`, where it has one, has no root that `S` lacks. -/
 def NarrowsAt (R : Reader) (src : SourceProgram) (S : State (R.setting src)) (q : SPt) : Prop :=
   ∀ T, R.stateAt src q = some T → Narrows S T

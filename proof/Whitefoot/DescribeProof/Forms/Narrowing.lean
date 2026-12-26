@@ -211,6 +211,18 @@ theorem enters_narrows (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     have kept := readMeasures_kept ((st.applyAll acts).localInvariant derives inv site)
     exact narrows_same two whole (kept.roots.trans quiet.roots) (kept.known.trans quiet.known)
 
+/-- The transfer by which an arrival comes to a point is one the code enters it
+by. -/
+theorem arriving_enters {p q : SPt} {acts : List (Act σ)} {st : State σ} {a b : ArrivalAt σ}
+    {out after : SValuation → Prop}
+    (goes : Arriving c derives p acts st a out q b after) : Enters c p acts q := by
+  cases goes with
+  | step into => exact .step into
+  | join j fork inputs i into input => exact .join j fork inputs i into input
+  | headerEnter h into => exact .headerEnter h into
+  | headerNext e eacts h est into next _ => exact .headerNext e eacts h into next
+  | invariant inv site into => exact .invariant inv site into
+
 /-- After an invariant statement the state has the very roots its transfer's
 acts leave. -/
 theorem invariant_same (laws : StateLaws σ) (formed : CodeFormed σ c derives)
