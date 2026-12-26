@@ -61,7 +61,7 @@ def derivesAt (p : Prog) (pos : SPos) (x : String) (n : Int) : Bool :=
     [Cmp.ge, .le].all fun op =>
       p.derives st (.holds .localInvariant 0 (.rel (.cmp op (.name x) (.lit 8 false n))) none)).getD false
 
-private def stirred : Prog :=
+def stirred : Prog :=
   { what := "a host call that does not wait and writes through a reference", env := ends 0 9 [codeV 4] [.owned (codeV 50)]
     text := FirstCaseCorners.textOf (mainOf ["  let x = 1_u8;", "  let y = 2_u8;",
       "  let a = std::probe::stir(left: &x, into: &y);", "  let t = x;", "  let u = y;", exits "9_u8"])
@@ -70,11 +70,9 @@ private def stirred : Prog :=
 /-- What is wrong of the facts on both sides of a host call, the third
 statement of `main`: it reads through `x` and writes through `y`. -/
 private def factProblems (p : Prog) : List String :=
-  let x := binderName "x" [0]
-  let y := binderName "y" [1]
-  FirstCaseCorners.problem (derivesAt p [2] y 2) s!"{p.what}: the value before the call is not derived" ++
-    FirstCaseCorners.problem (derivesAt p [3] x 1) s!"{p.what}: the call loses a value it only reads" ++
-    FirstCaseCorners.problem (!derivesAt p [3] y 2) s!"{p.what}: a value from before the call is derived of what it wrote"
+  FirstCaseCorners.problem (derivesAt p [2] "y" 2) s!"{p.what}: the value before the call is not derived" ++
+    FirstCaseCorners.problem (derivesAt p [3] "x" 1) s!"{p.what}: the call loses a value it only reads" ++
+    FirstCaseCorners.problem (!derivesAt p [3] "y" 2) s!"{p.what}: a value from before the call is derived of what it wrote"
 
 #eval report "host calls" [stirred]
 #eval FirstCaseCorners.expectNone "facts over a host call" <|
@@ -94,18 +92,18 @@ private def leaving (after : List String) : Prog :=
 
 /-! ## The state a close hands back -/
 
-private def bound : String × Stated := ("m", .rel (.cmp .le (.field (.name "m") "value") (.lit 8 false 9)))
+private def bound : String × Stated := ("m", .rel (.cmp .le (.field (.name "m") "inner") (.lit 8 false 9)))
 
 /-- The caller adds to a field of the state the close hands back, a sum that
 is in range by the invariant of the state's type alone. -/
 private def metered (marker : String) (carried : Bool) : Prog :=
   { what := s!"a {marker}close of a state with{if carried then "" else " no"} invariant", env := ends 0 205
-    text := FirstCaseCorners.textOf (["struct Meter {", "  value: u8;", "}", ""] ++ mainOf ["  let made = Meter(value: 5_u8);",
+    text := FirstCaseCorners.textOf (["struct Meter {", "  inner: u8;", "}", ""] ++ mainOf ["  let made = Meter(inner: 5_u8);",
       "  let h = shared_new::<Meter>(value: made);", s!"  let r = {marker}shared_close::<Meter>(shared: move h);",
-      "  let n = match r {", "    Some(value: v) => {", "      let t = v.value + 200_u8;", "      give t;", "    }",
+      "  let n = match r {", "    Some(value: v) => {", "      let t = v.inner + 200_u8;", "      give t;", "    }",
       "    None() => {", "      give 0_u8;", "    }", "  }", exits "n"] " waits")
     picks := [("shared_new", [ownTy "Meter"], []), ("shared_close", [ownTy "Meter"], [])]
-    own := [("Meter", record [("value", u8)])], carried := if carried then [(ownTy "Meter", bound)] else []
+    own := [("Meter", record [("inner", u8)])], carried := if carried then [(ownTy "Meter", bound)] else []
     tys := owned ["made", "v"] (ownTy "Meter") ++ owned ["h"] (shared (ownTy "Meter")) ++
       owned ["r"] (optional (ownTy "Meter")) ++ owned ["t", "n"] u8 }
 
@@ -125,9 +123,12 @@ theorem declared_contract {app : Specialization} {σ : StateSetting} {ty : MT �
   · cases h
   · split at h
     · split at h
-      · cases h
-      · cases h
-        rfl
+      all_goals
+        split at h
+        · cases h
+        · simp only [Option.some.injEq] at h
+          subst h
+          simp_all [Contract.promising]
     · cases h
 
 /-- So a contract with one more postcondition is another: the condition fails
@@ -147,12 +148,15 @@ theorem promising_more (c : Contract) (more : List Ensures) (e : Ensures) :
 /-! ## What the definitions do -/
 
 /-- The machine at whose entry a frame runs the definition of index `i`, and
-that of its return, each with the frame. -/
+that of its return, each with the frame. A frame that waits at the entry while
+another strand steps is one run. -/
 def definitionRuns (l : Linked) (ms : List (Machine SourcePt)) (i : Nat) :
     List ((Machine SourcePt × StrandId × Frame SourcePt) × (Machine SourcePt × Store × List Owned)) :=
   let at_ := ms.flatMap fun m => (readyOf m).filterMap fun (s, f) =>
     if f.point.fn == suppliedFn && f.point.pos == [i] then some (m, s, f) else none
-  (at_.filter fun (_, _, f) => f.point.phase == 0).filterMap fun (m, s, f) =>
+  let entries := (at_.filter fun (_, _, f) => f.point.phase == 0).foldl (init := []) fun done x =>
+    if done.any fun y => y.2.1 == x.2.1 && y.2.2.act == x.2.2.act then done else done ++ [x]
+  entries.filterMap fun (m, s, f) =>
     (at_.findSome? fun (m', s', f') => if s' == s && f'.act == f.act then
       match rowOf l m' s' f' with
       | some (.ok store _ (.ret rs)) => some (m', store, rs)

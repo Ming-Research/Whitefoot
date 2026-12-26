@@ -93,7 +93,8 @@ def params (handles : List (String × String)) : Kernel.RowParams :=
   { Fixture.params with
     callee
     -- `Fixture.params` gives a supplied function's result no type, so the one
-    -- field of a box is found by its name, which no program here declares.
+    -- field of a box is found by its name, which no other type of these programs
+    -- gives a field but its first.
     step := fun src s => match s.kids with
       | [.leaf _, .leaf f] =>
         if f.text == "inner" then some 0 else Fixture.params.step src s

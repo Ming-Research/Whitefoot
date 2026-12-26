@@ -1,0 +1,124 @@
+import Fixtures.SuppliedCallConditions
+import Whitefoot.DescribeStatements
+
+/-!
+# Where a call of a library or host function ends (#2023)
+
+`CallEnds` says in which machine of an execution the call a row made has ended.
+Its cases for a function with no source body are met here on runs of the code
+linked with the definitions the calls name:
+
+- `body`: a definition that runs in its caller's strand, by its last row;
+- `joined`: a definition that runs in a strand of its own, by its last row, which
+  can come before the row that joins it;
+- `host`: a host call, by the machine that has what the host wrote (`HostWrote`).
+
+`CallEnds` is stated of `Reader.code`, which links no definition yet
+(`whyUnlinked`, #1872), so `endsOf` lists the machines that meet the case of a
+row over the linked code's own machines. Each call has one, what it holds is what
+the caller reads next, and the machine the caller's row leaves before the call
+does anything is none of them.
+-/
+
+namespace SuppliedCallEnds
+
+open Kernel Fixture CallForms CallFormsTesting SuppliedCallStates SuppliedCallConditions
+
+/-- A call a row of the caller made: the case of `CallEnds` its control is of,
+the machine it was made in, the row's own events made, and what the caller goes
+on from. -/
+structure Made where
+  kind : String
+  after : Machine SourcePt
+  ends : List (Machine SourcePt)
+  moment : Machine SourcePt
+
+/-- The machines after the last row of each strand and frame of which `is` holds
+(`FrameReturns`). -/
+def returnsIn (l : Linked) (ms : List (Machine SourcePt)) (is : StrandId → Strand SourcePt → Bool) :
+    List (Machine SourcePt) :=
+  ms.flatMap fun n => (readyOf n).filterMap fun (t, h) => do
+    let under ← n.strand? t
+    guard (is t under)
+    match rowOf l n t h with
+    | some (.ok store events (.ret _)) => some (n.afterRow t store events)
+    | _ => none
+
+/-- The calls of functions with no source body that rows of `main` made, each
+with the machines in which it ended. -/
+def endsOf (p : Prog) (l : Linked) : List Made :=
+  let ms := p.run l
+  let at_ := fun (s : StrandId) (act : ActId) (n : Machine SourcePt) => (readyOf n).any fun (t, f) => t == s && f.act == act
+  ms.zipIdx.flatMap fun (made, i) => (readyOf made).filterMap fun (s, g) => do
+    guard (g.point.fn == "main")
+    let strand ← made.strand? s
+    let later := ms.drop (i + 1)
+    let during := later.takeWhile fun n => !at_ s g.act n
+    let moment ← later.find? (at_ s g.act)
+    match rowOf l made s g with
+    | some (.ok store events (.call (.enter _) _ _ _)) =>
+      some { kind := "body", after := made.afterRow s store events, moment
+             ends := returnsIn l during fun t under => t == s && match under.frames with
+               | _ :: below :: _ => below.act == g.act
+               | _ => false }
+    | some (.ok store events (.joinOne dest _)) =>
+      some { kind := "joined", after := made.afterRow s store events, moment
+             ends := returnsIn l (ms.take (i + 1) ++ during) fun t under =>
+               g.children.contains t && under.frames.length == 1 && under.resultTo == some dest }
+    | some (.ok store events (.host fn args waits dest writes _)) =>
+      let call := (made.counts g.origin).hostCalls
+      let v := p.env.inputs.hostOutcome g.origin call
+      let given := (writes.map strand.reached).zip (p.env.inputs.hostWrites g.origin call)
+      let ends := if waits then
+          ((during.zip (during.drop 1)).filter fun (before, end_) =>
+            (before.strand? s).any (fun st => match st.mode with
+              | .host k d _ _ none => k == call && d == dest
+              | _ => false) &&
+            (end_.strand? s).any (fun st => match st.mode with
+              | .host k d _ _ (some w) => k == call && d == dest && w == v
+              | _ => false) &&
+            given.all fun (q, _) => end_.store.get? q == (hostWritten before.store given).get? q).map (·.2)
+        else
+          match writePairs ((made.afterRow s store events).emit s
+              [.hostNow fn args call v (given.map Prod.snd) (RowEvent.accesses events)]) s strand.writes given with
+          | .ok m => [m]
+          | .error _ => []
+      some { kind := if waits then "host, waiting" else "host", after := made.afterRow s store events, ends, moment }
+    | _ => none
+
+/-- What fails of the `n`-th call of a program: its case, that it has one end,
+that the caller goes on with what that end holds at `place`, and that the
+machine after the caller's row is another, which at `place` holds what was there
+before (`changes`) or has fewer events. -/
+def endProblems (p : Prog) (n : Nat) (kind : String) (place : Place) (changes : Bool := true) : List String :=
+  let problem := fun ok why => FirstCaseCorners.problem ok s!"{p.what}, call {n}: {why}"
+  match p.linked.bind fun l => (endsOf p l)[n]? with
+  | none => [s!"{p.what}: no call {n}"]
+  | some made =>
+    problem (made.kind == kind) s!"it is of the case {made.kind}" ++
+      match made.ends with
+      | [atEnd] =>
+        problem (atEnd.store.get? place == made.moment.store.get? place) "the caller goes on with another value" ++
+          problem (atEnd.trace.size != made.after.trace.size) "the call ends in its caller's row" ++
+          problem (!changes || atEnd.store.get? place != made.after.store.get? place)
+            "the caller's row holds what the call wrote"
+      | found => [s!"{p.what}, call {n}: {found.length} ends"]
+
+private def inMain (x : String) (i : Nat) : Place := .binding ([], 0) (binderName x [i])
+
+private def form (what : String) : Prog := (forms.find? (·.what == what)).getD { what, text := "" }
+
+-- `slots_new` and `place_back`; the second writes through its reference.
+#eval FirstCaseCorners.expectNone "a definition in its caller's strand" <|
+  endProblems (placing 1) 1 "body" (inMain "w" 0)
+
+-- `shared_new`, then the join of the close, whose definition writes nothing the
+-- caller reads. Its end is found by its result's destination.
+#eval FirstCaseCorners.expectNone "a started definition" <|
+  endProblems (form "a started close") 1 "joined" (inMain "h" 0) (changes := false)
+
+#eval FirstCaseCorners.expectNone "host calls" <|
+  endProblems stirred 0 "host" (inMain "y" 1) ++
+    endProblems (form "a waiting host call of three results") 0 "host, waiting" (inMain "y" 1)
+
+end SuppliedCallEnds
