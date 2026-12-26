@@ -1386,6 +1386,7 @@ import Whitefoot.DescribeProof.Forms.Plain
 import Whitefoot.DescribeProof.Forms.Scopes
 import Whitefoot.DescribeProof.Forms.Coded
 import Whitefoot.DescribeProof.Forms.Completed
+import Whitefoot.DescribeProof.Forms.AtomicPhases
 import Whitefoot.DescribeProof.Forms.Opening
 import Whitefoot.DescribeProof.Forms.Began
 import Whitefoot.DescribeProof.Forms.Inside

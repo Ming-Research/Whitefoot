@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.AtomicPhases
 import Whitefoot.DescribeProof.Forms.Start
 import Whitefoot.SyntaxProof.ReferentOperand
 
@@ -467,10 +468,6 @@ theorem listEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       · split
         · exact mkEdge_closed (partMove_closed (by assumption))
         · exact shut_nil
-
-theorem whole_atomic {scope : List (String × String)} {s : Tree} (kind : s.prod = "atomic_stmt") :
-    partMove? scope s = none := by
-  simp [partMove?, endedOwners, rowExprs, kind]
 
 /-- The acts of a point's edges open no state, but where the point is an atomic
 statement's first. -/

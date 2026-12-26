@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.Began
+import Whitefoot.DescribeProof.Forms.Opening
 
 /-!
 # Where the state of an atomic statement's object is, inside its block (part L8, #2123)

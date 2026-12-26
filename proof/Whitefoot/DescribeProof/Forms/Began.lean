@@ -1,7 +1,8 @@
 import Whitefoot.ConcurrencyProof.AtomicInside
 import Whitefoot.DescribeProof.Continued
 import Whitefoot.DescribeProof.Entries
-import Whitefoot.DescribeProof.Forms.Opening
+import Whitefoot.DescribeProof.Forms.AtomicPhases
+import Whitefoot.DescribeProof.Forms.Start
 import Whitefoot.OwnProofs.ExitHoldWait
 
 /-!
@@ -108,20 +109,6 @@ theorem atomicRow_binds (fn : src.fn? p.fn = some f) (plain : p.caller = none) (
     · exact .write _ _ _ ⟨x, target, by rw [← stmt]; exact targets, rfl, _, _, _, rfl, rfl⟩
     · exact .outside _
   all_goals exact .outside _
-
-/-- An atomic statement has no edge at the phase after a part move, since it moves
-none. -/
-theorem no_second {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
-    {pt : SourcePt} {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (kind : s0.stmt.prod = "atomic_stmt")
-    (phase : pt.phase = 11) : symEdgesOf prm sp src f pt = [] := by
-  obtain ⟨name, pos, ph, caller⟩ := pt
-  dsimp only at stands phase
-  subst phase
-  have listed : listStage? prm src f.name s0.stmt 11 = none := by simp [listStage?, kind]
-  have test : testKind? s0.stmt = none := by simp [testKind?, valueForm?, kind]
-  have early11 : (leavePhase 0 ≤ 11) = False := eq_false (by decide)
-  simp only [symEdgesOf, stands, listed, Opening.whole_atomic kind, stmtEdges, early11, test, kind,
-    Option.getD_none, ↓reduceIte]
 
 end Rows
 
