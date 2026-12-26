@@ -300,8 +300,6 @@ private theorem launch_own (texts : ReaderTexts c.base.params c.base.source) {e 
                   exact SameOn.refl _
                 · refine Exists.imp (fun new made => ⟨made.1.trans ?_, fun e he q ts b kind => ?_⟩)
                     (OtherSteps.emit_appends _ _ _)
-                  · rw [inOrder_trace]
-                    exact congrArg (· ++ new.toArray) (quiet rfl)
                   · have among := made.2 e he
                     rw [kind] at among
                     obtain ⟨⟨g, _, args⟩, pair, bound⟩ := List.mem_flatMap.mp among
@@ -310,6 +308,8 @@ private theorem launch_own (texts : ReaderTexts c.base.params c.base.source) {e 
                     obtain ⟨us, _, eq⟩ := Option.map_eq_some_iff.mp made'
                     cases eq
                     exact ⟨d, 0, y, by rw [← act]⟩
+                  · rw [inOrder_trace]
+                    exact congrArg (· ++ new.toArray) (quiet rfl)
                 · refine ⟨((M.setCounts f.origin { M.counts f.origin with
                       sites := (M.counts f.origin).sites + 1 }).counts f.origin).started, fun y hy => ?_⟩
                   have found : ∀ {b : Machine SourcePt} {z : Strand SourcePt}, (b.setStrand z).strand? s = some y →

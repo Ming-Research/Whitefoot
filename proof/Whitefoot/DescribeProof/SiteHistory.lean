@@ -92,7 +92,8 @@ theorem valid_end {t : History} (bound : ∀ e ∈ t.toList, BoundAbove e) {e : 
     intro p hp r hr
     obtain ⟨a, y, rfl, far⟩ := apart r hr
     exact beq_eq_false_iff_ne.mpr fun eq => far (above p hp a y eq)
-  refine Creation.valid_push last valid e same fun ev is => ?_
+  refine Creation.valid_push last valid e same (fun ev is => ?_)
+    (Creation.completes_none fun o ends => by rw [kind] at ends; cases ends)
   have event : ev = .scopeEnd roots := by
     unfold invEvOf at is
     rw [kind] at is
@@ -120,7 +121,8 @@ theorem valid_nothing {t : History} {e : Event} (kind : e.kind = .scopeEnd []) (
   rw [Bool.eq_iff_iff]
   refine ⟨valid_before same, fun valid => ?_⟩
   obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
-  refine Creation.valid_push last valid e same fun ev is => ?_
+  refine Creation.valid_push last valid e same (fun ev is => ?_)
+    (Creation.completes_none fun o ends => by rw [kind] at ends; cases ends)
   have event : ev = .scopeEnd [] := by
     unfold invEvOf at is
     rw [kind] at is

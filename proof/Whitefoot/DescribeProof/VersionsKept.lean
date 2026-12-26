@@ -744,18 +744,18 @@ def PartsFollow (c : SrcCode σ) (derives : State σ → Obligation → Bool) (p
 valuations `out` that the acts `acts` of its edge leave, from the state `st` at
 `p`: `SymStep` without those acts taken. -/
 inductive Arriving (c : SrcCode σ) (derives : State σ → Obligation → Bool) (p : SPt) (acts : List (Act σ))
-    (st : State σ) (a' : ArrivalAt σ) (out : SValuation → Prop) : SPt → ArrivalAt σ → (SValuation → Prop) → Prop
-  | step (q : SPt) : SymCode.into c q = .step p acts → Arriving c derives p acts st a' out q a' out
-  | join (q : SPt) (j : String) (fork : SPt) (inputs : List (SPt × List (Act σ))) (i : Nat) :
+    (st : State σ) (a' : ArrivalAt σ) (out : SValuation → Prop) (q : SPt) : ArrivalAt σ → (SValuation → Prop) → Prop
+  | step : SymCode.into c q = .step p acts → Arriving c derives p acts st a' out q a' out
+  | join (j : String) (fork : SPt) (inputs : List (SPt × List (Act σ))) (i : Nat) :
       SymCode.into c q = .join j fork inputs → inputs[i]? = some (p, acts) →
       Arriving c derives p acts st a' out q { a' with took := fun x => if x == j then some i else a'.took x }
         (fun w => ∃ v, out v ∧ CoversUnder σ (st.applyAll acts) a' v ∧ w = v.atJoin (st.applyAll acts) a' j i)
-  | headerEnter (q : SPt) (h : HeaderInfo) : SymCode.into c q = .header p acts h →
+  | headerEnter (h : HeaderInfo) : SymCode.into c q = .header p acts h →
       Arriving c derives p acts st a' out q a' (FromHeader (st.applyAll acts) (st.applyAll acts) h a' out)
-  | headerNext (q e : SPt) (eacts : List (Act σ)) (h : HeaderInfo) (est : State σ) :
+  | headerNext (e : SPt) (eacts : List (Act σ)) (h : HeaderInfo) (est : State σ) :
       SymCode.into c q = .header e eacts h → (p, acts) ∈ SymCode.nextInputs c q → stateAt c derives e = some est →
       Arriving c derives p acts st a' out q a' (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out)
-  | invariant (q : SPt) (inv : LocalInvariant) (site : String) : SymCode.into c q = .invariant p acts inv site →
+  | invariant (inv : LocalInvariant) (site : String) : SymCode.into c q = .invariant p acts inv site →
       Arriving c derives p acts st a' out q a' (FromInput (st.applyAll acts) a' out)
 
 theorem Arriving.transfer {p q : SPt} {acts : List (Act σ)} {st : State σ} {a a' b : ArrivalAt σ}
@@ -763,12 +763,12 @@ theorem Arriving.transfer {p q : SPt} {acts : List (Act σ)} {st : State σ} {a 
     (taken : ActsTaken σ st acts a a' prior out) (goes : Arriving c derives p acts st a' out q b after) :
     SymStep c derives p a prior q b after := by
   cases goes with
-  | step _ into => exact .step _ _ _ _ _ _ _ _ into at_ taken
-  | join _ j fork inputs i into input => exact .join _ j fork inputs i _ _ _ _ _ _ _ into input at_ taken
-  | headerEnter _ h into => exact .headerEnter _ _ _ h _ _ _ _ _ into at_ taken
-  | headerNext _ e eacts h est into next entering =>
+  | step into => exact .step _ _ _ _ _ _ _ _ into at_ taken
+  | join j fork inputs i into input => exact .join _ j fork inputs i _ _ _ _ _ _ _ into input at_ taken
+  | headerEnter h into => exact .headerEnter _ _ _ h _ _ _ _ _ into at_ taken
+  | headerNext e eacts h est into next entering =>
     exact .headerNext _ _ e _ eacts h _ est _ _ _ _ into next entering at_ taken
-  | invariant _ inv site into => exact .invariant _ _ _ inv site _ _ _ _ _ into at_ taken
+  | invariant inv site into => exact .invariant _ _ _ inv site _ _ _ _ _ into at_ taken
 
 /-- Where the versions follow the store after the acts of the edge a transfer
 takes, they follow it at the point it leads to. -/
@@ -784,7 +784,7 @@ theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
   obtain ⟨nexts, among, formedIn⟩ := formed_nexts formed state
   subst eq
   cases goes with
-  | step _ into =>
+  | step into =>
     rw [into] at made formedIn
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some] at formedIn
@@ -794,7 +794,7 @@ theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     have kept := readMeasures_kept (st.applyAll acts)
     exact follows_same two more.1 more.2.1.1.1 kept.roots kept.known (fun _ _ => rfl)
       (acted w from_ (covers_down laws two cover)) cover
-  | join _ j fork inputs i into input =>
+  | join j fork inputs i into input =>
     rw [into] at made formedIn
     simp only [transferRule] at made
     simp only [Into.formedIn, Bool.and_eq_true] at formedIn
@@ -831,7 +831,7 @@ theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
       refine follows_join laws joined.1 (List.all_eq_true.1 joined.2) wfs place (a := a')
         (b := { a' with took := fun x => if x == j then some i else a'.took x }) rfl (by simp)
         (Identities.keeps_atJoin unnamed u a' i) (acted u hu covers) cover
-  | headerEnter _ info into =>
+  | headerEnter info into =>
     rw [into] at made formedIn
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn
@@ -844,7 +844,7 @@ theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
       ⟨two, rfl, fun rv hrv => ⟨rv.2, hrv, rfl⟩, fun _ _ _ _ => rfl⟩ rooted (fun _ h => h) (fun _ _ h _ _ => h) covers
       follows kept own cover fun r d ver formal written inPart mem value =>
         enters_inPart laws derives two formedIn.1.1.2 rooted covers follows kept formal written inPart mem value
-  | headerNext _ e eacts info est into next entering =>
+  | headerNext e eacts info est into next entering =>
     have follow := parts e eacts acts info est st _ into next entering at_ state
     rw [into] at made formedIn
     simp only [transferRule, entering, Option.map_some, Option.some.injEq] at made
@@ -874,7 +874,7 @@ theorem versions_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
       · exact absurd one apart
       · cases one
       · exact one
-  | invariant _ inv site into =>
+  | invariant inv site into =>
     rw [into] at made formedIn
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formedIn
