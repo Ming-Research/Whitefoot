@@ -296,6 +296,9 @@ import Fixtures.DescribeCounterexamples
 import Fixtures.ReturnEndCounterexamples
 import Fixtures.JoinRecords
 import Fixtures.ReferenceCounterexamples
+import Fixtures.SettingLaws
+import Fixtures.ValidityDigest
+import Fixtures.ChapterSetting
 import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
 import Fixtures.SelectedReferencesTesting
@@ -319,6 +322,7 @@ import Fixtures.FormedElements
 import Fixtures.ViewsCases
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards
+import Fixtures.JoinsDefined
 import Fixtures.ReadCover
 import Fixtures.CallRowCover
 import Fixtures.ReadCoverTesting
