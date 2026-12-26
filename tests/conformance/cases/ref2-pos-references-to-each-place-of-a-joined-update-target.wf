@@ -1,0 +1,37 @@
+fn next(old: Box<u64>) -> result: Box<u64> pure {
+  let count = old.inner;
+  return box_new::<u64>(value: count +wrap 1_u64);
+}
+
+fn turn(c: Bool) -> result: u64 pure {
+  let x = box_new::<u64>(value: 10_u64);
+  let w = box_new::<u64>(value: 20_u64);
+  let low = &x;
+  let high = &w;
+  let r = &x;
+  if c {
+    set r = &w;
+  }
+  for (k in 0_u64..3_u64) {
+    set r^ = next(old: move r^);
+    set r = &w;
+  }
+  let left = low^.inner;
+  let right = high^.inner;
+  let shifted = left *wrap 100_u64;
+  return shifted +wrap right;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let no = False();
+  let first = turn(c: no);
+  if first != 1122_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let yes = True();
+  let second = turn(c: yes);
+  if second != 1023_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
