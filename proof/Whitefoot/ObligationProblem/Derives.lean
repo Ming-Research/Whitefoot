@@ -153,7 +153,8 @@ def heldType (st : State σ) (us : List ReadUse) (ask : List Rel → Rel → Boo
     (heldType st us ask t).bind fun ty => (σ.element ty).bind fun el =>
       let ks := ((heldType st us ask i).map fun e => heldRels σ e i).getD []
       let len := lenBelow σ ty t
-      if ask ks (.cmp .le (.lit 64 false 0) i) && ask (len.1 ++ ks) (.cmp .lt i len.2) then some el else none
+      if σ.selectsElement ty && ask ks (.cmp .le (.lit 64 false 0) i) && ask (len.1 ++ ks) (.cmp .lt i len.2) then some el
+      else none
   | _ => none
 
 /-- Whether such a read, or a measure of one, has a value. -/

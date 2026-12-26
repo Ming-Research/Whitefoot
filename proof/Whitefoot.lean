@@ -1262,6 +1262,9 @@ import Whitefoot.DescribeProof.Formed.Keys
 import Whitefoot.DescribeProof.Formed
 import Whitefoot.DescribeProof.Formed.Inputs
 import Whitefoot.TypeProof.PreludeSignatures
+import Whitefoot.ValidityDigest
+import Whitefoot.ValidityDigestProof
+import Whitefoot.ChapterSetting
 
 /-!
 The model of the redesigned specification in `spec/next/`

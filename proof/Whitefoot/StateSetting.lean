@@ -624,6 +624,12 @@ structure StateSetting extends RelSetting where
   bounds [STATE-4]. A fixture lowers it. -/
   partCeiling : Nat := 512
 
+/-- Whether a subscript of a type selects one element: it does unless the type
+is a run of segments, where it selects a segment [TYPE-12, REF-4]. A setting
+that gives no cells has no such type. -/
+def StateSetting.selectsElement (σ : StateSetting) (ty : σ.Ty) : Bool :=
+  σ.rangeCells.all fun tc => !tc.segmented ty
+
 -- spec STATE-3 488362a04e61e213
 /-- Whether the results of row `r` at two lists of operands are one value:
 the operands are one in order, or in the other order where the row's two

@@ -1,0 +1,213 @@
+import Whitefoot.ChapterSetting
+
+/-!
+# The chapters' setting at values written out
+
+`StateLaws` holds of a setting that answers "none" to every question of a
+type's parts, so the laws alone do not show that `chapterSetting` reads the
+values a program has. Here the answers for one value of each kind of type are
+written by hand from TYPE-12, WIN-1, WIN-2, REF-4 and OP-13, and the same value
+with one thing wrong is refused.
+-/
+
+namespace ChapterSettingCases
+
+open Kernel
+
+/-- `struct Pair { head: Array<u8, 2>, tail: u16 }`,
+`enum Shape { Dot, Rect(width: u8, height: u8) }` and an enum of no variant. -/
+def own : List (String × Decl) :=
+  [("Pair", { fields := [{ name := "head", ty := Ty.prelude "Array" [Ty.u8] [.lit 2] },
+      { name := "tail", ty := .int 16 false }] }),
+    ("Shape", { kind := .enum, variants := [{ name := "Dot" },
+      { name := "Rect", fields := [{ name := "width", ty := Ty.u8 }, { name := "height", ty := Ty.u8 }] }] }),
+    ("Never", { kind := .enum })]
+
+def input : ChapterInput where
+  inv := Inventory.of own
+  order := {}
+  consts x := if x == "limit" then some (.owned Ty.u64, some 9) else none
+  rowPaths _ _ := []
+  rowWrites _ := []
+  rowOp _ := none
+  rowStored _ _ := none
+  component f := [f]
+  Carried := Unit
+  carries _ := []
+  carriedClause _ := ("w", .rel (.cmp .eq (.lit 8 false 0) (.lit 8 false 0)))
+  accessible _ _ := true
+  partDepth := 2
+
+def σ : StateSetting := input.chapterSetting
+
+def ownTy (n : String) : Ty := .named (.program bundleModule n) [] [] []
+def byte (n : Int) : Owned := .int 8 false n
+def full (ns : List Int) : List (Option Owned) := ns.map fun n => some (byte n)
+
+/-- A storage value of the machine's layout, `slots` its slots. -/
+def storage (len cap head : Int) (slots : List (Option Owned)) : Owned :=
+  .agg false 0 (Parts.ofList [some (.int 64 false len), some (.int 64 false cap), some (.int 64 false head),
+    some (.agg false 0 (Parts.ofList slots))])
+
+def noIdx : String → Option Int := fun _ => none
+def at_ (z : Int) : String → Option Int := fun _ => some z
+
+def typed (t : Ty) (w : Owned) : Bool := σ.typed w (.owned t)
+def slots (t : Ty) (w : Owned) (zs : List Int) : List (Option Nat) := zs.map (σ.slot (.owned t) w)
+def measures (t : Ty) (w : Owned) : List (Option Int) :=
+  ["len", "cap", "head", "pages.len", "bytes"].map fun m => σ.measure (.owned t) m w
+def rows (t : Ty) (w : Owned) (sel : SRowSelection) (idx : String → Option Int := noIdx) : Option (List Nat) :=
+  σ.rowSlots (.owned t) w sel idx
+
+/-- Each offset below the length selects a slot that holds a value
+(`slot_inside`, `part_present`), and none from there on (`slot_outside`). -/
+def inside (t : Ty) (w : Owned) : Bool :=
+  match σ.measure (.owned t) "len" w with
+  | some n => (List.range (n.toNat + 2)).all fun k =>
+      ((σ.slot (.owned t) w k).any fun i => (w.at? (σ.toRelSetting.slotPath (.owned t) i)).isSome) == decide (k < n.toNat)
+  | none => false
+
+/-! ## An array of constant length -/
+
+def arrayT : Ty := Ty.prelude "Array" [Ty.u8] [.lit 3]
+def array : Owned := storage 3 3 0 (full [5, 6, 7])
+
+#guard typed arrayT array && inside arrayT array
+#guard slots arrayT array [-1, 0, 2, 3] == [none, some 0, some 2, none]
+#guard measures arrayT array == [some 3, none, none, none, none]
+#guard rows arrayT array .all == some [0, 1, 2]
+-- The type gives the length, and a value of another length has none.
+#guard fixedLen σ (.owned arrayT) (.name "x") matches some (.lit 64 false 3)
+#guard !typed arrayT (storage 2 2 0 (full [5, 6]))
+#guard σ.measure (.owned arrayT) "len" (storage 7 7 0 (full [5, 6, 7])) == none
+#guard slots arrayT (storage 7 7 0 (full [5, 6, 7])) [0] == [none]
+-- An element out of its range, of another width, or missing.
+#guard !typed arrayT (storage 3 3 0 (full [5, 256, 7]))
+#guard !typed arrayT (storage 3 3 0 [some (byte 5), some (.int 16 false 6), some (byte 7)])
+#guard !typed arrayT (storage 3 3 0 [some (byte 5), none, some (byte 7)])
+
+/-! ## A window of vacant room -/
+
+def slotsT : Ty := Ty.prelude "Slots" [Ty.u8]
+def window : Owned := storage 2 4 0 (full [5, 6] ++ [none, none])
+
+#guard typed slotsT window && inside slotsT window
+#guard slots slotsT window [0, 1, 2] == [some 0, some 1, none]
+#guard measures slotsT window == [some 2, some 4, none, none, none]
+#guard [SRowSelection.window "next", .window "last", .window "filled", .window "free", .all].map (rows slotsT window) ==
+  [some [2], some [1], some [0, 1], some [2, 3], some [0, 1]]
+#guard rows slotsT (storage 4 4 0 (full [5, 6, 7, 8])) (.window "next") == some []
+#guard !typed slotsT (storage 2 4 0 (full [5, 6, 7] ++ [none]))
+#guard !typed slotsT (storage 2 3 0 (full [5, 6] ++ [none, none]))
+-- With a constant capacity, another capacity is no value's.
+#guard typed (Ty.prelude "Slots" [Ty.u8] [.lit 4]) window && !typed (Ty.prelude "Slots" [Ty.u8] [.lit 5]) window
+#guard σ.measure (.owned (Ty.prelude "Slots" [Ty.u8] [.lit 1])) "len" window == none
+
+/-! ## A circular window that wraps -/
+
+def ringT : Ty := Ty.prelude "Ring" [Ty.u8]
+def ring : Owned := storage 3 4 2 [some (byte 7), none, some (byte 5), some (byte 6)]
+
+#guard typed ringT ring && inside ringT ring
+#guard slots ringT ring [0, 1, 2, 3] == [some 2, some 3, some 0, none]
+#guard measures ringT ring == [some 3, some 4, some 2, none, none]
+#guard [SRowSelection.window "next", .window "last", .all].map (rows ringT ring) == [some [1], some [0], some [2, 3, 0]]
+#guard !typed ringT (storage 3 4 1 [some (byte 7), none, some (byte 5), some (byte 6)])
+
+/-! ## Segments, some of them empty -/
+
+def segmentsT : Ty := Ty.prelude "Segments" [Ty.u8]
+def segments : Owned := L3.segmentsMake [2, 0, 1] (byte 7)
+def hollow : Owned := L3.segmentsMake [0, 0, 0] (byte 7)
+
+#guard typed segmentsT segments && typed segmentsT hollow
+#guard measures segmentsT segments == [some 3, none, none, none, none]
+#guard [0, 1, 2, 3].map (fun k => rows segmentsT segments (.segment "i") (at_ k)) ==
+  [some [0, 1], some [], some [2], some []]
+#guard rows segmentsT segments .all == some [0, 1, 2]
+-- Boundaries that do not add up to the elements.
+#guard rows segmentsT (.agg false 0 (Parts.ofList [some (.int 64 false 1), some (.int 64 false 1), some (.int 64 false 0),
+    some (.agg false 0 (Parts.ofList (full [7]))),
+    some (.agg false 0 (Parts.ofList [some (.int 64 false 0), some (.int 64 false 2)]))])) (.segment "i") (at_ 0) == some []
+
+/-- An offset below the length of a run of segments selects a segment and no
+slot, so the law `slot_inside` is of the types whose subscript selects one
+element. -/
+theorem segments_have_no_slot :
+    σ.typed hollow (.owned segmentsT) = true ∧ (σ.element (.owned segmentsT)).isSome = true ∧
+      σ.measure (.owned segmentsT) "len" hollow = some 3 ∧ (σ.slot (.owned segmentsT) hollow 1).isSome = false ∧
+      σ.selectsElement (.owned segmentsT) = false := by
+  decide +kernel
+
+#guard [arrayT, slotsT, ringT].all fun t => σ.selectsElement (.owned t)
+
+/-! ## Pages -/
+
+/-- An element of 1024 bytes, four of which fill a page [OP-13]. -/
+def pagedT : Ty := Ty.prelude "Paged" [Ty.prelude "Array" [Ty.u64] [.lit 128]]
+def paged : Owned := storage 5 8 0 []
+
+#guard measures pagedT paged == [some 5, some 8, none, some 2, none]
+#guard [0, 1, 2, -1].map (fun k => rows pagedT paged (.page "i") (at_ k)) ==
+  [some [0, 1, 2, 3], some [4], some [], none]
+#guard rows slotsT window (.page "i") (at_ 0) == none
+
+/-! ## A struct and an enum -/
+
+def pairT : Ty := ownTy "Pair"
+def pair : Owned := .agg false 0 (Parts.ofList [some (storage 2 2 0 (full [5, 6])), some (.int 16 false 300)])
+
+#guard typed pairT pair
+#guard σ.field (.owned pairT) "tail" matches some (1, .owned (.int 16 false))
+#guard (σ.field (.owned pairT) "len").isNone && (σ.field (.owned arrayT) "len").isNone
+#guard (σ.partSteps (.owned pairT)).map (·.1) == [.field "head", .field "tail"]
+#guard !typed pairT (.agg true 0 (Parts.ofList [some (storage 2 2 0 (full [5, 6])), some (.int 16 false 300)]))
+#guard !typed pairT (.agg false 1 (Parts.ofList [some (storage 2 2 0 (full [5, 6])), some (.int 16 false 300)]))
+#guard !typed pairT (.agg false 0 (Parts.ofList [some (storage 2 2 0 (full [5, 256])), some (.int 16 false 300)]))
+#guard !typed pairT (.agg false 0 (Parts.ofList [some (storage 2 2 0 (full [5, 6])), none]))
+
+def shapeT : Ty := ownTy "Shape"
+def shape : Owned := .agg false 1 (Parts.ofList (full [3, 4]))
+
+#guard typed shapeT shape && typed shapeT (.agg false 0 .nil)
+#guard σ.variants (.owned shapeT) == some ["Dot", "Rect"] && σ.variants (.owned pairT) == none
+#guard σ.payloadField (.owned shapeT) "Rect" "height" matches some (1, .owned (.int 8 false))
+#guard (σ.payloadField (.owned shapeT) "Dot" "height").isNone
+#guard !typed shapeT (.agg false 2 .nil) && !typed shapeT (.agg false 0 (Parts.ofList (full [3, 4])))
+#guard !typed (ownTy "Never") (.agg false 0 .nil)
+#guard σ.variants σ.truth == some ["False", "True"] && σ.typed (Owned.bool true) σ.truth
+#guard typed (Ty.prelude "Box" [slotsT]) (.agg true 0 (Parts.ofList [some window]))
+#guard !typed (Ty.prelude "Box" [slotsT]) (.agg false 0 (Parts.ofList [some window]))
+
+/-! ## A key set -/
+
+def keys : Owned := Prelude.KeySet.owned { capacity := 4, bytes := 64, keys := [[], [1, 2]] }
+
+#guard typed keySetTy keys && measures keySetTy keys == [some 2, none, none, none, some 64]
+#guard ["len", "bytes"].all fun m => σ.measure (.owned keySetTy) m keys == Prelude.KeySet.measure keys m
+
+/-! ## Two values that hold the same variants and integers (`equal_values`) -/
+
+/-- Without its premise that the type is an equality type the law fails at a
+float: `1.0` is no value equal to itself there. -/
+theorem float_not_equal :
+    σ.typed (.float 32 0x3F800000) (.owned (.float 32)) = true ∧ σ.isEquality (.owned (.float 32)) = false ∧
+      eqValue (.float 32 0x3F800000) (.float 32 0x3F800000) = false := by
+  decide +kernel
+
+-- A NaN has one encoding.
+#guard typed (.float 32) (.float 32 0x7FC00000) && !typed (.float 32) (.float 32 0x7FC00001)
+
+/-- Without its premise that no part has elements it fails at two arrays, whose
+elements no step into a field reaches. -/
+theorem array_not_equal :
+    σ.typed array (.owned arrayT) = true ∧ σ.typed (storage 3 3 0 (full [5, 6, 8])) (.owned arrayT) = true ∧
+      σ.isEquality (.owned arrayT) = true ∧ (σ.element (.owned arrayT)).isSome = true ∧
+      (σ.partSteps (.owned arrayT)).isEmpty = true ∧ eqValue array (storage 3 3 0 (full [5, 6, 8])) = false := by
+  decide +kernel
+
+/-! ## A constant -/
+
+#guard σ.constBounds "limit" == some (9, 9) && σ.constBounds "other" == none
+
+end ChapterSettingCases
