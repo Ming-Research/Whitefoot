@@ -1340,6 +1340,7 @@ import Whitefoot.DescribeProof.Forms.Owned
 import Whitefoot.DescribeProof.Forms.Placed
 import Whitefoot.DescribeProof.Forms.RootNames
 import Whitefoot.DescribeProof.Forms.Made
+import Whitefoot.DescribeProof.Forms.Entering
 import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
