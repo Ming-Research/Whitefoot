@@ -480,3 +480,5 @@
 {"id":"ref2-neg-reference-into-an-updated-slot-after-the-update","target":{"kind":"reject","rule":"REF-2"},"rules":["REF-2","OP-12"],"class":"renumbered","why":"The verdict and the cited rules are unchanged."}
 {"id":"ref2-pos-update-through-a-joined-reference","target":{"kind":"run","exit":0},"rules":["REF-2","REF-1","OP-12"],"class":"renumbered","why":"The verdict and the cited rules are unchanged."}
 {"id":"ref2-neg-reference-into-a-joined-update-target-after-the-update","target":{"kind":"reject","rule":"REF-2"},"rules":["REF-2","REF-1","OP-12"],"class":"renumbered","why":"The verdict and the cited rules are unchanged."}
+{"id":"ref2-pos-reference-to-a-slot-after-an-update-at-another-offset","target":{"kind":"run","exit":0},"rules":["REF-2","OP-12"],"class":"renumbered","why":"The verdict and the cited rules are unchanged."}
+{"id":"ref2-neg-reference-into-a-slot-after-an-update-at-another-offset","target":{"kind":"reject","rule":"REF-2"},"rules":["REF-2","OP-12"],"class":"renumbered","why":"The verdict and the cited rules are unchanged."}
