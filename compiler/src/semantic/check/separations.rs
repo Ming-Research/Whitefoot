@@ -732,9 +732,11 @@ impl TypeContext<'_> {
                         // Several paths of either side need no care here. A
                         // call handed another window left this one as it was,
                         // or that window's own path meets the reference too.
+                        // A write of an index's source supersedes it in every
+                        // reference [REF-1], so two that still read one source
+                        // hold one value here.
                         let same = handed.root == window.root
-                            && handed.contains(&window)
-                            && window.contains(handed);
+                            && handed.same_storage_while(&window, true);
                         let argument_window = same
                             .then(|| argument_window(&preservation.happened))
                             .flatten();
