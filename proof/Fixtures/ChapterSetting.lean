@@ -151,10 +151,29 @@ def hollow : Owned := L3.segmentsMake [0, 0, 0] (byte 7)
 #guard [0, 1, 2, 3].map (fun k => rows segmentsT segments (.segment "i") (at_ k)) ==
   [some [0, 1], some [], some [2], some []]
 #guard rows segmentsT segments .all == some [0, 1, 2]
+
+/-- A run of segments of the machine's layout, `bounds` its boundaries. -/
+def run (len cap head : Int) (elements bounds : List (Option Owned)) : Owned :=
+  .agg false 0 (Parts.ofList [some (.int 64 false len), some (.int 64 false cap), some (.int 64 false head),
+    some (.agg false 0 (Parts.ofList elements)), some (.agg false 0 (Parts.ofList bounds))])
+def words (ns : List Int) : List (Option Owned) := ns.map fun n => some (.int 64 false n)
+
+#guard run 3 3 0 (full [7, 7, 7]) (words [0, 2, 2, 3]) == segments
+#guard typed segmentsT (run 3 3 0 (full [5, 6, 7]) (words [0, 2, 2, 3]))
 -- Boundaries that do not add up to the elements.
-#guard rows segmentsT (.agg false 0 (Parts.ofList [some (.int 64 false 1), some (.int 64 false 1), some (.int 64 false 0),
-    some (.agg false 0 (Parts.ofList (full [7]))),
-    some (.agg false 0 (Parts.ofList [some (.int 64 false 0), some (.int 64 false 2)]))])) (.segment "i") (at_ 0) == some []
+#guard rows segmentsT (run 1 1 0 (full [7]) (words [0, 2])) (.segment "i") (at_ 0) == some []
+#guard !typed segmentsT (run 1 1 0 (full [7]) (words [0, 2]))
+-- Boundaries that go back, do not start at zero, are of another width, are
+-- none, or are not one more than the segments.
+#guard [words [0, 2, 1, 3], words [1, 2, 2, 3], [0, 2, 2, 3].map fun n => some (.int 32 false n), [],
+    words [0, 2, 3], words [0, 2, 2, 3, 3]].all fun bounds => !typed segmentsT (run 3 3 0 (full [5, 6, 7]) bounds)
+#guard !typed segmentsT (run 2 3 0 (full [5, 6, 7]) (words [0, 2, 2, 3]))
+-- An element out of its range, or missing.
+#guard !typed segmentsT (run 3 3 0 (full [5, 256, 7]) (words [0, 2, 2, 3]))
+#guard !typed segmentsT (run 3 3 0 [some (byte 5), none, some (byte 7)] (words [0, 2, 2, 3]))
+-- Only a circular window has a head.
+#guard !typed segmentsT (run 3 3 1 (full [5, 6, 7]) (words [0, 2, 2, 3]))
+#guard !typed arrayT (storage 3 3 1 (full [5, 6, 7])) && !typed slotsT (storage 2 4 1 (full [5, 6] ++ [none, none]))
 
 /-- An offset below the length of a run of segments selects a segment and no
 slot, so the law `slot_inside` is of the types whose subscript selects one
