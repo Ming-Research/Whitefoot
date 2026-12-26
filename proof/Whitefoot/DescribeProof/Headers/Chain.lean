@@ -17,14 +17,13 @@ namespace Kernel
 namespace DescribeProof.Headers
 
 open StateProof StateProof.Iterations
-open RootsLive (RootsKept)
 
 variable {σ : StateSetting}
 
 /-- What a step of another source leaves untouched is what the comparison with
 the arrival on entering the loop is of. -/
 theorem fromFirst_untouched (laws : StateLaws σ) {entering T : State σ} {h : HeaderInfo} {nexts : List (State σ)}
-    (wf : entering.WellFormed = true) (wfT : T.WellFormed = true) (keeps : RootsKept entering T)
+    (wf : entering.WellFormed = true) (wfT : T.WellFormed = true) (keeps : RootsLive.RootsKept entering T)
     (parts : HeaderParts entering h nexts) {a0 a a' : ArrivalAt σ} {v0 u : SValuation}
     (F : FromFirst entering h a0 v0 a u) (before : CoversUnder σ T a u) (after : CoversUnder σ T a' u)
     (entry : a'.entry = a.entry) (place : a'.place = a.place) (same : Untouched σ T u a a') :
