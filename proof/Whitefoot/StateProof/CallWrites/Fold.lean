@@ -340,7 +340,7 @@ theorem step_reached (laws : StateLaws σ) {st S : State σ} (w : WF st) {info :
       ∀ old before src row, n.kind = .ver (.region old before src row) → u.own n.name = input src.root) :
     Reached st u input F (fun r x => Q r x ∨ PathsOf st u s e r x) (writeStep info st.roots S (e, k)) := by
   obtain ⟨href, hpos⟩ := entry_reads w hf he
-  have F := entry_formed laws w hf W R.inv he
+  have formed := entry_formed laws w hf W R.inv he
   have C0 := Same.of_kept w.wellFormed R.inv.wf.wellFormed R.inv.rooted.adds.nodes u
   obtain ⟨pre, post, hts, hpre, hsel, hpost⟩ := List.filter_eq_cons_iff.1 hone
   have hpost' := List.filter_eq_nil_iff.1 hpost
@@ -369,7 +369,7 @@ theorem step_reached (laws : StateLaws σ) {st S : State σ} (w : WF st) {info :
     rw [hS']
     unfold writeStep
     rw [entry_targets w W R.inv href]
-  obtain ⟨A, C, _, hmine, hothers, ⟨o', hnode⟩, hver⟩ := writeThrough_contents R.inv.wf F hts hselt hno hr hty hSe
+  obtain ⟨A, C, _, hmine, hothers, ⟨o', hnode⟩, hver⟩ := writeThrough_contents R.inv.wf formed hts hselt hno hr hty hSe
   have I' : ThroughInv st S' := ⟨R.inv.rooted.trans A.inv.rooted, A.inv.wf, fun y hy =>
     (A.inv.new y hy).elim (fun h => (R.inv.new y h).imp id fun h => A.inv.rooted.adds.kept.isVer h) Or.inr⟩
   have C' := Same.of_kept w.wellFormed A.inv.wf.wellFormed I'.rooted.adds.nodes u
@@ -382,7 +382,7 @@ theorem step_reached (laws : StateLaws σ) {st S : State σ} (w : WF st) {info :
       cases hh : st.has (State.writtenVersion (info.writeName k) pre.length) with
       | false => rfl
       | true =>
-        have h1 := (F.names pre.length hlt).1.new
+        have h1 := (formed.names pre.length hlt).1.new
         rw [R.inv.rooted.adds.kept.has hh] at h1
         cases h1
     have h2 := hin _ hm hn o' _ (S.rangeSource t.root e.1) e.2 rfl

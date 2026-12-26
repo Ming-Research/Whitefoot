@@ -10829,7 +10829,8 @@ theorem not_from {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a a' 
 end AfterCall
 
 /-! A call of the prelude's `place_back`, an operation table row, whose `next`
-is the one slot, in a function that observes that slot itself. The call fills the slot after the last element and grows the
+is the one slot, in a function that observes that slot itself. The function's
+own row declares `next`, which covers every free slot of a call it makes. The call fills the slot after the last element and grows the
 length, so the next slot is another one after it, vacant in the version and
 in the store. Where the version has a value there, the return is refused. -/
 namespace Appended
@@ -10841,6 +10842,8 @@ def env : StateSetting :=
     rowOp := fun f => if f == "append" then some "place_back" else none
     rowSlots := fun ty w sel idx => if sel == .window "next" then
         (IndexSupport.lengthWord w).map fun n => [n.toNat + 1]
+      else if sel == .window "free" then
+        (IndexSupport.lengthWord w).map fun n => w.partNumbers.filter (n.toNat < ·)
       else (layout rows).rowSlots ty w sel idx }
 def info : CallInfo env :=
   { callee := "append", values := [], refs := [("p", "&p")], ctx := { params := [("p", T.ref (T.arr u64))] },
