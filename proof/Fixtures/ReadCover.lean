@@ -313,6 +313,35 @@ exhibits, and the views do not agree. -/
 #eval expectEq "a write of a state left out of the view"
   ((stateWritten []).refusedBy, accessesUnder (stateWritten []) 0 true) (["accesses"], some (1, 0, 0))
 
+/-- `f1(cell: move c)`, whose row is empty and whose body opens the state `v` of
+`cell` and sets it. -/
+def ownState : Both where
+  low := { prog := [{
+      locals := [("c", "Shared", .own)],
+      nodes := [
+        nd [.share "c" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.call 1 [.own (mv (B "c"))] [] none false] [2],
+        nd [.scopeExit [["c"]]] [3],
+        nd [retStatus 0] []] },
+      { params := [("cell", "Shared", .own)], locals := [("v", "u64", .ref)],
+        nodes := [
+          nd [.atomicBegin "v" (B "cell") []] [1],
+          nd [.assign (via "v") (.leaf (lit (u 2))), .scopeExit []] [2],
+          nd [.atomicEnd "v"] [3],
+          nd [.scopeExit [["v"]]] [4],
+          nd [.scopeExit [["cell"]]] [5],
+          nd [retUnit] []] }] }
+  prog := [
+    fn 0 (bnd [] []) [step 1, (callTo 1 [moveArg (own "c")], [2], []), step 3, done],
+    fn 1 (bnd [valP "cell" "Shared"] []) [step 1, step 2, step 3, step 4, step 5, done]]
+  nodes := [[0, 1, 2, 3], [0, 1, 2, 3, 4, 5]]
+
+/- A write in the state the function's own statement opens is at no place it was
+passed, and an empty row is right. -/
+#eval expectNone "a write of the state the function opens" ownState.failures
+#eval expectEq "a write of the state the function opens: the run, and the writes at places it was passed"
+  ((checkRun ownState.low).findings.take 3, accessesUnder ownState 1 true) ([], some (0, 0, 0))
+
 end States
 
 /-! ## A guard -/
@@ -365,10 +394,6 @@ def guardUnder (x : ViewsFixture.Both) : Option (Nat × Nat × Nat) := do
 #eval expectNone "a guard's read of an element" (guardedElement [rd (par "r" [.index "i"])]).failures
 #eval expectEq "a guard's reads of an element" (guardUnder (guardedElement [])) (some (3, 1, 3))
 #eval expectEq "a guard's read of an element left out" (guardedElement []).refusedBy ["accesses"]
-/- The block's write is in the state its own statement opens, which no row names. -/
-#eval expectEq "a write of the state the function opens"
-  (accessesUnder (guardedElement [rd (par "r" [.index "i"])]) 1 true) (some (0, 0, 0))
-
 end Guards
 
 /-! ## A reference variable of another type
