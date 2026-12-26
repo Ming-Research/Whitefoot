@@ -671,15 +671,6 @@ pub(crate) fn unrecorded(function: &CheckedFunction) -> Vec<u32> {
         .collect()
 }
 
-/// Where a judgment the walk reached compares a place the state does not
-/// name, which leaves its rule's question without an answer.
-pub(crate) fn unresolved(sources: &Sources) -> Option<&NodePath> {
-    sources.unanswered.iter().find_map(|(_, why)| match why {
-        Unsupported::UnresolvedPlace(site) => Some(site),
-        _ => None,
-    })
-}
-
 /// Whether `walk`, which need not be over, proves each judgment of the
 /// separation `record`, one no rule of the draft judges never.
 pub(crate) fn proved(walk: &Walk<'_>, record: &ObligationRecord) -> bool {

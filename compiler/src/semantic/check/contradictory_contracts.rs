@@ -20,7 +20,7 @@ use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::goal::CheckedRequirement;
 use crate::semantic::kernel::invariant::positions::LimitSite;
 use crate::semantic::kernel::sources::contracts::{ContractTable, DeclaredContract};
-use crate::semantic::kernel::sources::contradiction::{Contradicted, DeclaredInvariant, Judged, Missing, Route};
+use crate::semantic::kernel::sources::contradiction::{Contradicted, DeclaredInvariant, Judged, Missing, Route, Unjudged};
 use crate::semantic::model::{
     BindingId, CheckedFunction, CheckedMode, CheckedNominalKind, CheckedParameter, CheckedType, FunctionId, NominalId,
 };
@@ -93,8 +93,23 @@ impl TypeContext<'_> {
         Ok(())
     }
 
-    /// The rejection or the stop the judgment of `function`'s contract gives.
-    pub(super) fn contract_verdict(&self, function: &CheckedFunction) -> Result<(), CheckStop> {
+    /// The rejection the judgment of `function`'s contract gives.
+    pub(super) fn contract_rejection(&self, function: &CheckedFunction) -> Result<(), CheckStop> {
+        self.of_contract(function, Self::rejection_of)
+    }
+
+    /// The stop of `function`'s contract, which is not rejected, where its
+    /// judgment is without something.
+    pub(super) fn contract_stop(&self, function: &CheckedFunction) -> Result<(), CheckStop> {
+        self.of_contract(function, Self::stop_of)
+    }
+
+    /// What `read` gives of the judgment of `function`'s contract.
+    fn of_contract(
+        &self,
+        function: &CheckedFunction,
+        read: impl Fn(&Self, &FunctionSignature, &Judged) -> Result<(), CheckStop>,
+    ) -> Result<(), CheckStop> {
         let Some(run) = self.contract_runs.get(&function.id) else {
             return Ok(());
         };
@@ -103,7 +118,7 @@ impl TypeContext<'_> {
             .get(function.id.0 as usize)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
         match run {
-            Ok(run) => self.verdict_of(signature, run),
+            Ok(run) => read(self, signature, run),
             // [INV-2] a call of a function whose definition the build
             // supplies is refused where it is written.
             Err(DraftStop::OverLimit(over)) if matches!(over.site, LimitSite::Construct(_)) => Ok(()),
@@ -183,7 +198,8 @@ impl TypeContext<'_> {
         .map_err(|stop| self.draft_stop(&stop))?;
         #[cfg(test)]
         questions::note(&signature.name, &run);
-        self.verdict_of(signature, &run)
+        self.rejection_of(signature, &run)?;
+        self.stop_of(signature, &run)
     }
 
     /// [REL-3, REL-4] Judges, under the draft's rules, what each requirement of
@@ -316,21 +332,29 @@ impl TypeContext<'_> {
             .take_declaration(signature.id)
     }
 
-    fn verdict_of(&self, signature: &FunctionSignature, judged: &Judged) -> Result<(), CheckStop> {
-        let Some(contradicted) = &judged.contradicted else {
+    /// [CALL-6] The stop of a contract whose judgment is without a clause, or
+    /// without a fact the derivation does not express: a contradiction may
+    /// stand on it, or the requirements alone may be contradictory with it.
+    fn stop_of(&self, signature: &FunctionSignature, judged: &Judged) -> Result<(), CheckStop> {
+        let missing = judged.contradicted.as_ref().and_then(|contradicted| contradicted.missing.as_ref());
+        let clause = match (missing, &judged.unjudged) {
+            (Some(Missing::Written(clause)), _) | (None, Some(Unjudged::Clause(clause))) => Some(clause),
+            (Some(Missing::OfType), _) | (None, Some(Unjudged::State)) => None,
+            (None, None) => return Ok(()),
+        };
+        let node = match clause {
+            Some(clause) => self.declarations.tree.node_with_path(clause).ok_or(SemanticCompilerFailure::InvalidResolution)?,
+            None => signature.node,
+        };
+        self.declarations.unsupported(UnsupportedSemanticFeature::ContractConsistency, node)
+    }
+
+    /// [CALL-6] The rejection of a contract found contradictory whatever its
+    /// judgment is without.
+    fn rejection_of(&self, signature: &FunctionSignature, judged: &Judged) -> Result<(), CheckStop> {
+        let Some(contradicted) = judged.contradicted.as_ref().filter(|contradicted| contradicted.missing.is_none()) else {
             return Ok(());
         };
-        if let Some(missing) = &contradicted.missing {
-            let node = match missing {
-                Missing::Written(clause) => self
-                    .declarations
-                    .tree
-                    .node_with_path(clause)
-                    .ok_or(SemanticCompilerFailure::InvalidResolution)?,
-                Missing::OfType => signature.node,
-            };
-            return self.declarations.unsupported(UnsupportedSemanticFeature::ContractConsistency, node);
-        }
         self.declarations.issue_node(
             SemanticRule::Call6,
             signature.node,

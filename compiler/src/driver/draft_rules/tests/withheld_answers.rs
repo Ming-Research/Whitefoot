@@ -9,6 +9,8 @@ use crate::{CompilationFailureKind, RuleSet};
 
 const TABLE: &str = "const table: Array<u64, 4> =[9_u64, 5_u64, 2_u64, 7_u64];\n\n";
 const LOW: &str = "forall low(j in 0_u64..4_u64): rows^[j] <= 7_u64";
+/// The same clause under another name, for a scope that has [`LOW`].
+const STILL: &str = "forall still(j in 0_u64..4_u64): rows^[j] <= 7_u64";
 
 /// `probe` with `parameters`, `clauses` and `body`.
 fn probe(parameters: &str, clauses: &str, body: &str) -> String {
@@ -64,12 +66,12 @@ fn a_function_with_an_unanswered_record_is_never_accepted() {
         ),
         (
             "a range header invariant",
-            probe(rows, &format!("  requires {LOW};\n"), &header(LOW)),
+            probe(rows, &format!("  requires {LOW};\n"), &header(STILL)),
             &[OwnKind::RangeHeaderInvariant],
         ),
         (
             "a range postcondition",
-            probe(rows, &format!("  requires {LOW};\n  ensures {LOW};\n"), ""),
+            probe(rows, &format!("  requires {LOW};\n  ensures {STILL};\n"), ""),
             &[OwnKind::RangePostcondition],
         ),
         (
@@ -105,7 +107,7 @@ fn a_declaration_with_an_unanswered_record_is_never_accepted() {
     };
     let promise = ["requires n <= 5_u64;", "ensures r <= 5_u64;"];
     let (member, function) = (contract(promise, "  "), contract(promise, ""));
-    let (requires, ensures) = (format!("requires {LOW};"), format!("ensures {LOW};"));
+    let (requires, ensures) = (format!("requires {LOW};"), format!("ensures {STILL};"));
     let ranged = [requires.as_str(), ensures.as_str()];
     let (ranged_member, ranged_function) = (contract(ranged, "  "), contract(ranged, ""));
     hold(&[

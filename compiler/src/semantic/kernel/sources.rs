@@ -182,6 +182,7 @@ pub(crate) enum Slot {
 
 impl Slot {
     /// Each answer the record has.
+    #[cfg(test)]
     pub(crate) fn answers(&self) -> Vec<&Answer> {
         match self {
             Self::One(answer) => vec![answer.as_ref()],

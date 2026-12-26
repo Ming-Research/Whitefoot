@@ -16,7 +16,8 @@
 //!
 //! The parameters and the results are asked first, then the body's
 //! constructs in the order the analysis phase reaches them, and the first
-//! type over the limit is the function's refusal. A construction a `const`
+//! type over the limit is the function's refusal; where none is, the first at
+//! a call of a function whose body the build checks is. A construction a `const`
 //! item writes is in no function; `judge_constant_limit` judges it.
 
 use std::sync::Arc;
@@ -330,6 +331,7 @@ pub(crate) fn over_limit(
             }
         }
     }
+    let mut called = None;
     for block in &form.blocks {
         for (instruction, origin) in block.instructions.iter().zip(&block.origins) {
             let IrInstruction::Analysis(instruction) = instruction else {
@@ -347,9 +349,7 @@ pub(crate) fn over_limit(
                     let site = LimitSite::CalleeResult { callee, ordinal: given.ordinal };
                     ((given.ty.into(), CheckedMode::Own), site)
                 });
-                if let Some(over) = taken.chain(given).find_map(|(position, site)| judge(position, site)) {
-                    return Some(over);
-                }
+                called = called.or_else(|| taken.chain(given).find_map(|(position, site)| judge(position, site)));
                 continue;
             }
             let closed = match instruction {
@@ -372,5 +372,5 @@ pub(crate) fn over_limit(
             }
         }
     }
-    None
+    called
 }

@@ -250,10 +250,10 @@ fn a_binding_over_a_conclusion_the_derivation_lacks_is_not_accepted() {
         (name, failure.kind_name().map(str::to_owned))
     });
     let expected = [
-        ("a query, unbound", "RelationForm"),
-        ("a query promised", "RelationForm"),
+        ("a query, unbound", "ContractConsistency"),
+        ("a query promised", "ContractConsistency"),
         ("a query required", "UnjudgedBinding"),
-        ("an operation promised", "UnjudgedClause"),
+        ("an operation promised", "ContractConsistency"),
         ("an operation required", "UnjudgedBinding"),
     ];
     assert_eq!(stops, expected.map(|(name, kind)| (name, Some(kind.to_owned()))));

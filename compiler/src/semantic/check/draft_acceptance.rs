@@ -208,8 +208,9 @@ impl TypeContext<'_> {
     /// contradictory [CALL-6], and each read of its requirements is defined
     /// where those before it hold [REL-3, REL-4].
     fn declaration_verdict(&self, function: &CheckedFunction) -> Result<(), CheckStop> {
-        self.contract_verdict(function)?;
+        self.contract_rejection(function)?;
         self.judge_declared_reads(function)?;
+        self.contract_stop(function)?;
         #[cfg(test)]
         log::decided(self, function, true);
         Ok(())
@@ -224,7 +225,7 @@ impl TypeContext<'_> {
             return Err(self.draft_stop(stop));
         }
         // [CALL-6] the contract is judged before anything its body owes.
-        self.contract_verdict(function)?;
+        self.contract_rejection(function)?;
         let sources = run.sources.as_ref().map_err(|stop| self.draft_stop(stop))?;
         // An unmatched record is one the active checker formed of a type's
         // invariant that the carried set does not owe at the record's site
@@ -242,7 +243,10 @@ impl TypeContext<'_> {
         }
         let signature = self.signatures.get(function.id.0 as usize).ok_or(defect)?;
         let gaps = Gaps::of(function, sources, self.declarations.tree.path(signature.node)?).ok_or(defect)?;
-        let reported = self.reported(function, sources, &run.certificates, &gaps)?;
+        let reported = match self.reported(function, sources, &run.certificates, &gaps)? {
+            Ok(()) => self.contract_stop(function),
+            rejected => rejected,
+        };
         #[cfg(test)]
         {
             match &reported {

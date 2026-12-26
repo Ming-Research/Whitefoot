@@ -21,7 +21,7 @@ use super::super::super::goal::{
 use super::super::super::model::{
     BindingId, CheckedBoundPostcondition, CheckedCallContract, CheckedContractFrame,
     CheckedContractQuery, CheckedEffectStep, CheckedExpression, CheckedFunction, CheckedParameter,
-    CheckedStatePath, CheckedType, ContractQueryId, FunctionId, MovedClause,
+    CheckedStatePath, CheckedType, ContractQueryId, FunctionId,
 };
 use super::super::super::kernel::sources::contracts::DeclaredContract;
 use super::super::super::places::{

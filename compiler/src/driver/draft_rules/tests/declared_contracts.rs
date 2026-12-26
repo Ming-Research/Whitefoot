@@ -64,14 +64,13 @@ fn a_function_s_requirements_are_judged_in_its_module_s_interface() {
     });
 }
 
-/// The draft's grammar has no `held` requirement, whose rule is retired
-/// (`spec/next/rules/retired.tsv`), so no separation of held states reaches
-/// the draft's acceptance.
+/// The draft has no `held` requirement, whose rule is retired
+/// (`spec/next/rules/retired.tsv`): the word is a call of a function no one
+/// declares [OP-7], so no separation of held states reaches the draft's
+/// acceptance.
 #[test]
-fn a_held_requirement_is_no_form_of_the_draft_s_grammar() {
+fn a_held_requirement_is_no_form_of_the_draft() {
     let source = format!("fn observe(left: &u64) -> result: u64 reads(left) contract {{\n  requires held(left);\n}} {{\n  return left^;\n}}\n{MAIN}");
     let failure = judge(&source, RuleSet::Draft).expect_err("the draft has no such clause");
-    assert_eq!(failure.stage(), CompilationStage::Parsing, "{failure}");
-    let active = judge(&source, RuleSet::Active);
-    assert!(active.as_ref().err().is_none_or(|failure| failure.stage() != CompilationStage::Parsing), "{active:?}");
+    assert_eq!((failure.stage(), failure.rule_id()), (CompilationStage::Resolution, Some("OP-7")), "{failure}");
 }

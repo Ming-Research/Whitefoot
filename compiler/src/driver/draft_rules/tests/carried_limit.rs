@@ -75,9 +75,9 @@ fn each_position_refuses_a_type_over_the_limit_at_its_node() {
 #[test]
 fn a_type_over_the_limit_is_refused_where_a_contract_writes_it() {
     let calls = |result: &str| {
-        format!("fn early() -> r: unit pure {{\n  let made = grow();\n  return unit;\n}}\n\nfn grow() -> made: {result} pure {{\n  loop {{\n  }}\n}}\n")
+        format!("fn early() -> r: unit pure {{\n  let made = plant();\n  return unit;\n}}\n\nfn plant() -> made: {result} pure {{\n  loop {{\n  }}\n}}\n")
     };
-    refused(&calls("Fork9"), "Fork9", "fn grow()");
+    refused(&calls("Fork9"), "Fork9", "fn plant()");
     let ensures = "contract {\n  ensures r <= 3_u64;\n}";
     refused(&format!("fn keep(tree: &Fork9) -> r: u64 pure {ensures} {{\n  return 0_u64;\n}}\n"), "Fork9", "tree: &Fork9");
     let member = "contract {\n    ensures r <= 3_u64;\n  }";
