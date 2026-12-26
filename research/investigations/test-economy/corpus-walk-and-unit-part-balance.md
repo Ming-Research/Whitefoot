@@ -168,15 +168,26 @@ WHERE e.unit = 'unittests src/lib.rs'
 GROUP BY g;
 ```
 
-The corpus rest tests in both periods rose 26 s, and these readings do not
-separate why. Times are elapsed times of tests that run together, so more
-tests lengthen each. Some of the largest rises are in tests whose input grew:
-the documentation examples (10.8 to 13.0 s) and the canonical corpus
-re-rendering (4.4 to 6.3 s). Others are container programs (13.8 to 16.7 s
-for the indexed memberships). The `compiler/test-corpus-rest` stage of the
-same readings rose on each CPU model in both sets: 79.8 to 106.6 s on EPYC
-7763, 56.7 to 78.3 s on EPYC 9V45 and 51.3 to 72.9 s on Xeon 6975P-C, from one
-to three runs in each cell.
+The engine sets mix CPU models, so their 26 s rise in the corpus rest tests
+of both periods was measured again on one Xeon 6975P-C runner, three rounds
+([51910221522](https://github.com/Ming-Research/Whitefoot/actions/runs/51910221522)).
+The corpus-rest tests present at `db42f3478` and at this work's head (268
+names, 266 reporting) summed 199.4 s at `db42f3478` alone, 209.3 s at the head
+alone and 208.9 s at the head with its 66 later tests. So they are 5% slower,
+and running the new tests beside them does not lengthen them; the new tests
+raise the part's wall time from 55.5 to 70.9 s (53.0 s at `db42f3478`). Of the
+9.9 s:
+
+- 1.9 s is `a_periodic_sleeping_reader_progresses_beside_one_busy_writer`,
+  rewritten after `db42f3478` from two runs to 24 runs that each wait for a
+  late byte (`7f821f0f8`, PR1526): more checked, on purpose.
+- 1.3 s is the canonical corpus re-rendering, whose `.wf` files under `tests`,
+  `lib` and `docs` went from 4,258 to 5,938.
+- 0.6 s is the documentation examples, whose marked blocks went from 349 to
+  369.
+- The other 6.1 s is about 3% of the remaining tests, the size of the change
+  the same-input compiler comparison found above; no one test carries it (the
+  largest are container programs, 1.6, 0.9 and 0.5 s).
 
 ### What changed
 
