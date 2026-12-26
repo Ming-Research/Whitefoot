@@ -170,6 +170,9 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     handle := rowHandle inv
     state := stateType inv
     readOnly := readOnlyHandle
+    run := fun t => match t with
+      | .run .. => true
+      | _ => false
     primitive := rowPrimitive
     releaseAction := releaseAction inv []
     word := Ty.u64
