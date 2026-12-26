@@ -187,7 +187,7 @@ theorem Edits.changes {S : Place → Option Held → Prop} {r : Root} {s t : Sto
     by_cases same : u.get? q = t.get? q
     · exact ih (by rwa [same] at hq)
     · exact ⟨p, w, here, put_overlaps put same⟩
-  | same _ eq ih => exact ih (by rwa [get?_of_root (by rw [root]; exact eq)] at hq)
+  | same _ eq ih => exact ih fun kept => hq ((get?_of_root (root.symm ▸ eq)).trans kept)
 
 /-- Every binding that holds a value belongs to an activation that exists. -/
 def Bound (t : Store) : Prop :=
