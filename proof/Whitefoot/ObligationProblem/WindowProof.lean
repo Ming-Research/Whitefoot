@@ -39,27 +39,13 @@ theorem admits_neg (w : Option Owned) {x : Int} (h : x < 0) : lengthAdmits w x =
   · exact decide_eq_false fun h1 => by omega
   · rfl
 
-theorem admits_below (laws : StateLaws σ) {ty : σ.Ty} {a : Owned} {p : Path} {n x : Int}
-    (hp : σ.measurePath ty a "len" = some p) (hn : σ.measure ty "len" a = some n) (h0 : 0 ≤ x) (hx : x < n) :
-    lengthAdmits (a.at? p) x = true := by
-  rw [laws.len_word ty a p n x hp hn]
-  exact decide_eq_true ⟨h0, hx⟩
-
 /-- An offset below both lengths selects one slot in two contents that find
 their slots by the same words. -/
 theorem slot_back (laws : StateLaws σ) {ty el : σ.Ty} (he : σ.element ty = some el) {a o : Owned}
     (hw : SameWindow σ ty a o) {x n : Int} {k : Nat} (h : σ.slot ty o x = some k)
     (hn : σ.measure ty "len" a = some n) (hx : x < n) : σ.slot ty a x = some k := by
-  obtain ⟨n', hn', h0, hx'⟩ := slot_within laws he h
-  have h1 := laws.slot_admitted ty a o x hw.tag hw.count
-    (fun p hp => (admits_below laws hp hn h0 hx).trans
-      (admits_below laws ((laws.len_path ty a o).symm.trans hp) hn' h0 hx').symm)
-    fun p hp hne => by
-      have hp' : p ∈ (σ.measurePath ty a "len").toList ++ σ.layoutSupport ty a (.slot x) := hp
-      rcases List.mem_append.1 hp' with h2 | h2
-      · exact absurd (Option.mem_toList.1 h2) hne
-      · exact hw.support x p h2
-  exact h1.2.trans h
+  obtain ⟨n', hn', _, hx'⟩ := slot_within laws he h
+  exact (laws.slot_within_both ty a o x n n' hw.tag hw.count (hw.support x) hn hn' hx hx').trans h
 
 /-! ## The parts an entry writes -/
 
@@ -345,9 +331,8 @@ theorem rowPart_hit (laws : StateLaws σ) (hoff : ∀ b : ZBound, val { b with o
         exact ⟨b, hb, hle⟩
       by_cases h0 : 0 ≤ x
       · obtain ⟨⟨n, hn, h1⟩, n', hn', h2⟩ := hends rfl x h0 hx
-        exact (admits_below laws hp hn h0 h1).trans
-          (admits_below laws ((laws.len_path ty z o).trans hp) hn' h0 h2).symm
-      · rw [admits_neg _ (Int.not_le.1 h0), admits_neg _ (Int.not_le.1 h0)]
+        exact .inr ⟨n, n', hn, hn', h1, h2⟩
+      · exact .inl (by rw [admits_neg _ (Int.not_le.1 h0), admits_neg _ (Int.not_le.1 h0)])
     · rw [ite_eq_right fun he => hm (beq_iff_eq.1 he)]
       show Hit σ o z ty [] (some (m, fun x => ∀ bs, (none : Option (List ZBound)) = some bs → ∃ b ∈ bs, val b ≤ x)) false r
       exact .word hp fun _ _ h => by cases h

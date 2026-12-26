@@ -901,7 +901,8 @@ theorem heldType_held (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc :
         have hel : el = ty := Option.some.inj h
         subst hel
         unfold insideLen at hc
-        rw [Bool.and_eq_true] at hc
+        rw [Bool.and_eq_true, Bool.and_eq_true] at hc
+        obtain ⟨whole, hc⟩ := hc
         have H := heldType_held laws hm hsrc hask hbs t ty0 h0
         have a1 := inScope_true (hask _ _ (knownAt_owed hks) hc.1)
         have a2 := inScope_true (hask _ _ (knownAt_owed ((H.and hks).mono fun g hg r hr =>
@@ -913,7 +914,7 @@ theorem heldType_held (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc :
         obtain ⟨n, hn, _⟩ := laws.measure_present ty0 "len" w ht (laws.element_len ty0 el he)
         have hl := lenBelow_val laws hr ho hn
         have hzn : z < n := by simpa [evalRel, hz, hl, Cmp.eval] using a2
-        obtain ⟨k, hk⟩ := Option.isSome_iff_exists.1 (laws.slot_inside ty0 el w z n ht he hn hz0 hzn)
+        obtain ⟨k, hk⟩ := Option.isSome_iff_exists.1 (laws.slot_inside ty0 el w z n ht he whole hn hz0 hzn)
         have hp : (ObservationStep.index z).part σ w ty0 = some (σ.toRelSetting.slotPath ty0 k, el) := by
           simp only [ObservationStep.part, he, hk]
         obtain ⟨w', ha⟩ := Option.isSome_iff_exists.1 (laws.part_present ty0 el w (.index z) _ ht hp)

@@ -1748,6 +1748,28 @@ of it has a const's name. -/
 def ConstantsRead (σ : RelSetting) (f : RelFrame σ) : Prop :=
   ConstantsInStore σ f ∧ ∀ x, (σ.constant x).isSome = true → List.lookup x f.bound = none ∧ f.lookup x = none
 
+/-- An operation table row leaves each window it is passed as it was, but at
+the places its record's effect row writes there [OP-17, EFF-1]. Where the row
+does not write the window whole, the window stays an aggregate of its variant
+and number of parts; each word a lookup reads, in the window or in a content of
+its variant and number of parts, that the row does not write holds what it
+held, and so does each part a step reaches before and after; and an offset
+below both lengths reaches a part in both. It speaks of what a step reaches,
+for the slots no offset selects are no fact of a state (L5, L6). -/
+def RowKeeps (σ : StateSetting) : Prop :=
+  ∀ (fn op x : String) (os : List (σ.Ty × Owned)) (ws : List Owned) (r a b : Owned) (k i : Nat)
+    (ty : σ.Ty),
+  σ.rowOp fn = some op → σ.rowStored op os = some (ws, r) → (σ.rowRefs fn)[k]? = some (x, i) →
+  os[i]? = some (ty, a) → ws[k]? = some b →
+  (∀ row ∈ σ.writesOf fn x, row ≠ { path := [], selection := .whole, suffix := [] }) →
+  (a.tag?.isSome = true ∧ a.tag? = b.tag? ∧ a.partCount = b.partCount) ∧
+  (∀ (c : Owned) (q : LayoutQuery), c.tag? = a.tag? → c.partCount = a.partCount → ∀ d ∈ layoutPaths σ ty c q,
+    rowsSpare σ (σ.writesOf fn x) ty a d = true → a.at? d = b.at? d) ∧
+  (∀ (s : ObservationStep) (p q : Path) (el el' : σ.Ty), s.part σ a ty = some (p, el) →
+    s.part σ b ty = some (q, el') → rowsSpare σ (σ.writesOf fn x) ty a p = true → a.at? p = b.at? q) ∧
+  ∀ (z n n' : Int), (σ.element ty).isSome = true → σ.measure ty "len" a = some n → σ.measure ty "len" b = some n' →
+    0 ≤ z → z < n → z < n' → (σ.slot ty a z).isSome = true ∧ (σ.slot ty b z).isSome = true
+
 /-- What part L8 takes from the parts that define its setting, each owed by
 the part named: the theory step is sound, `theorySup` its least bound, and a
 recorded supremum holds where the relations it was computed from hold, each
@@ -1768,7 +1790,8 @@ a measure lies in a word inside its value, the parts of a value lie apart from o
 from the words that give its layout, each step names a part of its own, a
 value of a type holds a value at each part its steps name and has each
 measure of its type, a type with elements has neither fields nor payload
-fields, a lookup reads only the words the setting says it may, the words of a
+fields, two values of an equality type that hold the same variants and
+integers are equal, a lookup reads only the words the setting says it may, the words of a
 layout lie beside the slots, a type a run is formed of has an element's slot at
 its offset, an element keeps its slot while the words its slot is found from
 hold what they did, a window's parts hold no element but their own, and a named
@@ -1918,9 +1941,11 @@ structure StateLaws (σ : StateSetting) : Prop where
   each slot an offset selects [TYPE-12] (L3). -/
   part_present : ∀ (ty el : σ.Ty) (a : Owned) (s : ObservationStep) (p : Path),
     σ.typed a ty = true → s.part σ a ty = some (p, el) → (a.at? p).isSome = true
-  /-- In a value of a type with elements each offset below the measure `len`
-  selects a slot [TYPE-12] (L3). -/
+  /-- In a value of a type whose subscript selects one element, each offset
+  below the measure `len` selects a slot [TYPE-12] (L3). The `len` of a run of
+  segments counts segments, each of which may be empty. -/
   slot_inside : ∀ (ty el : σ.Ty) (a : Owned) (z n : Int), σ.typed a ty = true → σ.element ty = some el →
+    σ.selectsElement ty = true →
     σ.measure ty "len" a = some n → 0 ≤ z → z < n → (σ.slot ty a z).isSome = true
   /-- A type a run is formed of has its slots at the part `Layout.slots`, where
   L4's selection steps find them. Only `Array`, `Slots` and `Paged` form ranges,
@@ -1949,10 +1974,13 @@ structure StateLaws (σ : StateSetting) : Prop where
   [WIN-1] (L3). -/
   support_beside_len : ∀ (ty : σ.Ty) (a : Owned) (z : Int) (p : Path), σ.measurePath ty a "len" = some p →
     ∀ d ∈ σ.layoutSupport ty a (.slot z), pathsApart p d = true
-  /-- The word of the length is the length the measure reads, so it admits the
-  offsets below that [MSR-1] (L3). -/
-  len_word : ∀ (ty : σ.Ty) (a : Owned) (p : Path) (n z : Int), σ.measurePath ty a "len" = some p →
-    σ.measure ty "len" a = some n → lengthAdmits (a.at? p) z = decide (0 ≤ z ∧ z < n)
+  /-- An offset below the lengths of two contents that hold the same in the words
+  its slot is found from selects one slot in both: beyond bounding the offsets,
+  the length finds no element [WIN-1] (L3). -/
+  slot_within_both : ∀ (ty : σ.Ty) (a b : Owned) (z n n' : Int), a.tag? = b.tag? → a.partCount = b.partCount →
+    (∀ d ∈ σ.layoutSupport ty a (.slot z), a.at? d = b.at? d) →
+    σ.measure ty "len" a = some n → σ.measure ty "len" b = some n' → z < n → z < n' →
+    σ.slot ty a z = σ.slot ty b z
   /-- The parts of a window a row names hold no element but their own: `next`
   and `free` lie past the length, and `last` is the slot of the greatest offset
   [WIN-2] (L3, L6). -/
@@ -1961,30 +1989,22 @@ structure StateLaws (σ : StateSetting) : Prop where
     σ.rowSlots ty a (.window part) idx = some ks → σ.measure ty "len" a = some n →
     σ.slot ty a z = some k → k ∈ ks →
     part ≠ "next" ∧ part ≠ "free" ∧ (part = "last" → z = n - 1)
-  /-- An operation table row leaves each window it is passed as it was, but at
-  the places its record's effect row writes there [OP-17, EFF-1]. Where the row
-  does not write the window whole, the window stays an aggregate of its variant
-  and number of parts; each word a lookup reads, in the window or in a content of
-  its variant and number of parts, that the row does not write holds what it
-  held, and so does each part a step reaches before and after; and an offset
-  below both lengths reaches a part in both. It speaks of what a step reaches,
-  for the slots no offset selects are no fact of a state (L5, L6). -/
-  row_keeps : ∀ (fn op x : String) (os : List (σ.Ty × Owned)) (ws : List Owned) (r a b : Owned) (k i : Nat)
-      (ty : σ.Ty),
-    σ.rowOp fn = some op → σ.rowStored op os = some (ws, r) → (σ.rowRefs fn)[k]? = some (x, i) →
-    os[i]? = some (ty, a) → ws[k]? = some b →
-    (∀ row ∈ σ.writesOf fn x, row ≠ { path := [], selection := .whole, suffix := [] }) →
-    (a.tag?.isSome = true ∧ a.tag? = b.tag? ∧ a.partCount = b.partCount) ∧
-    (∀ (c : Owned) (q : LayoutQuery), c.tag? = a.tag? → c.partCount = a.partCount → ∀ d ∈ layoutPaths σ ty c q,
-      rowsSpare σ (σ.writesOf fn x) ty a d = true → a.at? d = b.at? d) ∧
-    (∀ (s : ObservationStep) (p q : Path) (el el' : σ.Ty), s.part σ a ty = some (p, el) →
-      s.part σ b ty = some (q, el') → rowsSpare σ (σ.writesOf fn x) ty a p = true → a.at? p = b.at? q) ∧
-    ∀ (z n n' : Int), (σ.element ty).isSome = true → σ.measure ty "len" a = some n → σ.measure ty "len" b = some n' →
-      0 ≤ z → z < n → z < n' → (σ.slot ty a z).isSome = true ∧ (σ.slot ty b z).isSome = true
+  row_keeps : RowKeeps σ
   /-- A value of a type has each measure of the type, a value of the
   measure's type [MSR-1, TYPE-12] (L3). -/
   measure_present : ∀ (ty : σ.Ty) (m : String) (a : Owned), σ.typed a ty = true → σ.hasMeasure ty m = true →
     ∃ z, σ.measure ty m a = some z ∧ inTypeRange σ (.owned (.int 64 false z)) (σ.int 64 false) = true
+  /-- Two values of an equality type are equal [OP-16] where, along the steps
+  into fields and payload fields, they hold the same variants and the same
+  integers, and those steps reach all they hold, no part having elements (L3).
+  An equality type has no float among its parts, and a float is not told from
+  another by what the steps compare. -/
+  equal_values : ∀ (ty : σ.Ty) (a b : Owned), σ.isEquality ty = true → σ.typed a ty = true → σ.typed b ty = true →
+    (∀ (q : SPath) (u : σ.Ty), q.subscripts = [] → pathTy σ ty q = some u → σ.element u = none) →
+    (∀ (q : SPath) (p : Path) (u : σ.Ty) (x y : Owned), q.subscripts = [] →
+      walkPath σ (fun _ => none) a ty q = some (p, u) → a.at? p = some x → b.at? p = some y →
+      x.tag? = y.tag? ∧ (Val.ofOwned x).asInt = (Val.ofOwned y).asInt) →
+    eqValue a b = true
   same_ty : ∀ a b : σ.Ty, σ.sameTy a b = true → a = b
   same_ty_refl : ∀ a : σ.Ty, σ.sameTy a a = true
   const_names : ∀ x, (σ.constant x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']

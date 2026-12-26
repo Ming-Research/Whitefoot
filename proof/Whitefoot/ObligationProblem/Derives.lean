@@ -207,7 +207,7 @@ def heldType (st : State σ) (us : List ReadUse) (ask : List Stated → Stated �
       let len := Term.measure t "len"
       if insideLen ask bs gs ks ([.paired len len], len) i then some el else none
     | none => (heldType st us ask bs gs t).bind fun ty => (σ.element ty).bind fun el =>
-      if insideLen ask bs gs ks (lenBelow σ ty t) i then some el else none
+      if σ.selectsElement ty && insideLen ask bs gs ks (lenBelow σ ty t) i then some el else none
   | _ => none
 
 /-- Whether such a read, or a measure of one, has a value. -/
