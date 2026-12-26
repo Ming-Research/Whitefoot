@@ -1,6 +1,7 @@
 import Fixtures.Provisional
 import Fixtures.Prelude
 import Fixtures.PreludeCalls
+import Fixtures.ProbeCallEdges
 import Fixtures.PreludeCallsTesting
 import Fixtures.PreludeRealization
 import Fixtures.MapPlaces

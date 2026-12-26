@@ -36,12 +36,13 @@ private def report (what text : String) (picks : List Pick) (code : Int) (out : 
       let dec := fun (ps : List (String × Whitefoot.Ty)) (r : Whitefoot.Ty) =>
         ({ params := ps.map (·.1), contract := { params := ps.map (·.1), result := "result", requires := [], ensures := [] },
            resultTy := r, ctx := { params := ps, results := [("result", r)] } } : DeclaredFn (sourceStateSettingOf d))
-      let sp := { sp with declared := fun n =>
-        if n == "place_back" then some (dec [("window", .named ["&", "u8"]), ("value", .int .u8)] .unit)
-        else if n == "slots_new" then some (dec [] (.named ["Slots", "u8"]))
-        else if n == "std::probe::triple" then
-          some (dec [("left", .named ["&", "u8"]), ("n", .int .u8), ("into", .named ["&", "u8"])] (.int .u8))
-        else sp.declared n }
+      let given : List (String × DeclaredFn (sourceStateSettingOf d)) := [
+        ("place_back", dec [("window", .named ["&", "u8"]), ("value", .int .u8)] .unit),
+        ("slots_new", dec [] (.named ["Slots", "u8"])),
+        ("std::probe::triple",
+          dec [("left", .named ["&", "u8"]), ("n", .int .u8), ("into", .named ["&", "u8"])] (.int .u8))]
+      let declared := fun n => (given.lookup n).orElse fun _ => sp.declared n
+      let sp := { sp with declared := declared }
       let c := Kernel.srcCode l.prm sp l.src
       let states := Kernel.statesOf c srcDerives
       let env := answering ((out.zipIdx.map fun (v, i) => (([], i), v)))
