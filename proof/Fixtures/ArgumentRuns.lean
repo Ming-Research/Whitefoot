@@ -1213,6 +1213,29 @@ def shortAtLaunch : Case :=
   { memberAppends with
     code := (initial (window 3 8) :: ((memberAppends.code[0]?).getD []).drop 1) :: memberAppends.code.drop 1 }
 
+/-- `memberAppends`, whose `h(w)` creates a shared object after the run of two
+members and opens it in an atomic statement. PAR-1 refuses a member that
+contains a waiting step, and neither member does. `OverlapAt.opened` names the
+atomic statements of the whole function, so it is not empty at the members'
+own nodes. -/
+def opensAfterRun : Case :=
+  { memberAppends with
+    prog := memberAppends.prog.modify 1 fun f => { f with
+      body := bodyOf [node [1, 2, 3], (callTo 2 [.ref [par "w" [.index "i"]]], [3], []),
+        (callTo 3 [.ref [par "w"]], [3], []), node [4], node [5], node [6], finished] }
+    code := memberAppends.code.set 1
+      [into "w" fun w => .finish (.overlap [((1, 1), bound [("w", .ref w)]), ((1, 2), bound [("w", .ref w)])] [] (1, 3)),
+        into "w" fun w => call 2 [("x", .ref (slot w 3))] (1, 7),
+        into "w" fun w => call 3 [("w", .ref w)] (1, 7),
+        fun act => .finish (.create .shared Owned.handles (strct [window 1 8]) (v act "h") (1, 4)),
+        fun act => .read (v act "h") fun h =>
+          match h with
+          | .owned (.handle o) => .write (v act "s") (.ref ⟨.state o, []⟩) (.finish (.atomicBegin o {} (1, 5)))
+          | _ => .outside "not a handle",
+        fun _ => .finish (.atomicEnd (1, 6)), leave, leave]
+    ends := [(1, 7), (3, 3)]
+    opened := [(1, "s")] }
+
 /-- A member that launches a run of its own from its own node. -/
 def launchesItself : Case where
   prog := [main [node [1, 3], node [2, 3], node [3]]]
@@ -1250,6 +1273,12 @@ def broken : List (String × Case) :=
 
 #eval expectNone "premises that do not refuse the case that breaks them"
   ((broken.filter fun x => !x.2.failures.contains x.1).map (·.1))
+
+/- `MembersOpenNoStateAt` asks too much: a program that meets every other
+premise and keeps its paths does not meet it, because the frames of its members
+stand in a function with an atomic statement elsewhere. -/
+#eval expectEq "an atomic statement after the run"
+  (memberAppends.failures, opensAfterRun.failures, opensAfterRun.idleRows) ([], ["MembersOpenNoStateAt"], [])
 
 /- The caller may take the element once the call has returned. Asked of every
 activation that ever ran, the conclusion would be false of this program, which
