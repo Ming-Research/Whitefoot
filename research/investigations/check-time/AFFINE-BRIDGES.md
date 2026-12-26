@@ -381,7 +381,8 @@ sample on the pinned Halo check and inspect duration before repeating.
 Retain the current reuse code as the comparison base. Instrument counters
 separately from uninstrumented timing, and use a byte-identical base twin to
 separate noise in any precise performance claim. Hosted evidence remains
-exploratory; precise timing uses the 14900K through CI.
+exploratory; precise timing is a measurement on the NUC. (The i9-14900K, which
+this line first named, times nothing now.)
 
 The missing observations are M, E and residual atom lengths per fixed view;
 candidate attempts/DIRECT calls split into initial, single, pair and final
@@ -675,5 +676,5 @@ paired user+system CPU ratio head/base is 0.600 (range 0.599-0.607; medians
 so the attribution stands. The gate passed on the same revision
 (https://github.com/Ming-Research/Whitefoot/actions/runs/38384700155). The
 temporary measurement workflow and its budget rows were then removed. A paired
-14900K comparison against the release before #361 remains the completion
-measurement.
+comparison against the release before #361 remains the completion measurement;
+it was to run on the 14900K, which times nothing now, so it is taken on the NUC.

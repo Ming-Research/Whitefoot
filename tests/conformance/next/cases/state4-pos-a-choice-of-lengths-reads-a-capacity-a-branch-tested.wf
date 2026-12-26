@@ -1,0 +1,25 @@
+fn probe(a: &Slots<u64>, b: &Slots<u64>, f2: Bool, f3: Bool) -> result: unit reads(a), reads(b) contract {
+  requires a^.cap <= 100_u64;
+} {
+  let left = a^.len;
+  let right = b^.len;
+  let limit = b^.cap;
+  let m1 = left;
+  if limit <= 100_u64 {
+    set m1 = right;
+  }
+  let m2 = left;
+  if limit <= 100_u64 {
+    set m2 = right;
+  }
+  let most = m1;
+  if f3 {
+    set most = m2;
+  }
+  invariant last: most <= 100_u64;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

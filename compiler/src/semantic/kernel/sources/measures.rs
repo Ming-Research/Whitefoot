@@ -8,8 +8,8 @@ use super::Walk;
 use super::super::derive::Outcome;
 use super::obligations::RecordKind;
 use super::operations::{relation, sum};
-use crate::ir::{IrPlaceId, IrStep, IrValueId};
-use crate::semantic::kernel::relation::Written;
+use crate::ir::{IrAnalysisCall, IrPlaceId, IrStep, IrValueId};
+use crate::semantic::kernel::relation::{Read, Step as ReadStep, Written};
 use crate::semantic::kernel::state::facts::Fact;
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State, StateFailure, fixed_measure_const};
@@ -17,6 +17,16 @@ use crate::semantic::model::{CheckedConst, CheckedMeasure, CheckedType, IntegerT
 
 fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Fact {
     Fact::Relation(relation(&sum(left, 0), written, &sum(right, constant)))
+}
+
+/// [STATE-2] a measure is at most the one beside it that bounds it. As where
+/// the derivation gives the bound itself (`Former::measured`), it connects the
+/// two and gives a join no state form, so a chain of reads and joins carries
+/// nothing for each earlier read.
+fn at_most(measure: ValueId, bound: ValueId) -> Fact {
+    Fact::Measured {
+        relation: relation(&sum(&[(measure, 1)], 0), Written::LessEqual, &sum(&[(bound, 1)], 0)),
+    }
 }
 
 /// The facts of the read at `point` of `place` into `result`.
@@ -34,12 +44,67 @@ pub(crate) fn read(
     let mut facts = constant_facts(state, value);
     if let Some((IrStep::Measure(measure), prefix)) = ir_place.steps.split_last() {
         facts.extend(measure_facts(state, point, place, prefix.len(), *measure, value)?);
+        // [STATE-2] a value that is no read of its own takes its cell's bound
+        // where it is read; the derivation gives it of every other. A
+        // relation's reads take it by [`relation_reads`].
+        if state.bound_beside(value)?.is_none()
+            && let Some(measured) = state.place_type(point, place, prefix.len())?.and_then(CheckedType::measured)
+            && let Some(greater) = measure.bounded_by(measured)
+            && let Some(bound) = state.place_measure(point, place, prefix.len(), greater)?
+        {
+            facts.push(at_most(value, bound));
+        }
     }
     let after = Point {
         block: point.block,
         index: point.index + 1,
     };
     Walk::publish(state, after, facts);
+    Ok(())
+}
+
+/// [STATE-2] what its cell states of each measure among `reads`, those a
+/// relation makes, each from the point `at` gives it: what [`read`] gives of
+/// a program's read, where the derivation gives nothing of the value. `value`
+/// gives what a read names.
+pub(crate) fn relation_reads(
+    state: &mut State<'_>,
+    reads: &[Read],
+    at: impl Fn(&Read) -> Point,
+    mut value: impl FnMut(&mut State<'_>, &Read) -> Result<Option<ValueId>, StateFailure>,
+) -> Result<(), StateFailure> {
+    for read in reads {
+        let (prefix, measure) = match read.steps.as_slice() {
+            [prefix @ .., ReadStep::Pages, ReadStep::Measure(_)] => (prefix, CheckedMeasure::Pages),
+            [prefix @ .., ReadStep::Measure(measure)] => (prefix, *measure),
+            _ => continue,
+        };
+        let Some(measured) = value(state, read)? else {
+            continue;
+        };
+        if state.bound_beside(measured)?.is_some() {
+            continue;
+        }
+        let mut other = Read {
+            steps: prefix.to_vec(),
+            ..read.clone()
+        };
+        let Some(greater) = value(state, &other)?
+            .and_then(|whole| state.type_of(whole))
+            .and_then(CheckedType::measured)
+            .and_then(|kind| measure.bounded_by(kind))
+        else {
+            continue;
+        };
+        other.steps.push(ReadStep::Measure(greater));
+        let Some(bound) = value(state, &other)? else {
+            continue;
+        };
+        let point = at(read);
+        if state.first_bounded(point, measured, bound) {
+            state.add(point, at_most(measured, bound));
+        }
+    }
     Ok(())
 }
 
@@ -58,8 +123,9 @@ fn constant_facts(state: &mut State<'_>, value: ValueId) -> Vec<Fact> {
 }
 
 /// [MSR-1] a measure read of the place's first `keep` steps: the constant
-/// its cell fixes. A window's length at most its capacity holds of every
-/// read of a length, and the derivation gives it where it reads one.
+/// its cell fixes. What its cell states of it beside another measure of the
+/// value holds of every read of the measure, and the derivation gives it
+/// where it reads one (`Former::measured`).
 fn measure_facts(
     state: &mut State<'_>,
     point: Point,
@@ -82,10 +148,33 @@ fn measure_facts(
     })
 }
 
+/// [STATE-2] the facts a read of a length has, for each window whose measures
+/// the storage row of `call` changes, at `after`, the point behind the call:
+/// the length is no less than 0 and at most the capacity. The derivation gives
+/// them of a length that is an atom of its own; the length a row gives is a
+/// sum, whose bounds hold only where the call ran. A measure read through a
+/// reference that may name several windows is no sum itself, and equals the
+/// one the row's Result cell names over what the call's own arguments read.
+pub(crate) fn stored(
+    state: &mut State<'_>,
+    call: &IrAnalysisCall,
+    (before, after): (Point, Point),
+) -> Result<Vec<Fact>, StateFailure> {
+    let mut facts = Vec::new();
+    for (measure, given) in state.measures_given(call, (before, after))? {
+        facts.push(holds(&[(measure, 1)], Written::Equal, &[(given, 1)], 0));
+    }
+    for (length, capacity) in state.measures_after(call, after)? {
+        facts.push(Fact::Relation(relation(&sum(&[], 0), Written::LessEqual, &sum(&[(length, 1)], 0))));
+        facts.push(holds(&[(length, 1)], Written::LessEqual, &[(capacity, 1)], 0));
+    }
+    Ok(facts)
+}
+
 /// The length of a reference formed at `point` into `result`, a value of the
 /// reference [REF-4]: a range's is `hi - lo`, once both its formation
 /// records are proved; an entries view's over a key set is the set's
-/// [SHARE-2].
+/// [PRE-1].
 pub(crate) fn borrow(
     walk: &mut Walk<'_>,
     state: &mut State<'_>,

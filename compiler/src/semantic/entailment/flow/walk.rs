@@ -1780,8 +1780,11 @@ impl Analyzer<'_, '_> {
                     );
                 }
                 // [TYPE-11, ENT-2] the rebinding the checker found under the
-                // draft's rules, whose one target is the statement's.
-                let rebound = targets.iter().find_map(|target| {
+                // draft's rules, of the target whose state carries the
+                // invariants. A state that settles once carries none, so
+                // rebinding its binding leaves nothing unproved.
+                let mut carrying = targets.iter().filter(|target| !target.invariants.is_empty());
+                let rebound = carrying.find_map(|target| {
                     target.rebound.as_ref().map(|rebinding| ReboundBinding {
                         name: self.input.binding_name(target.binding),
                         rebinding: rebinding.clone(),
@@ -2172,28 +2175,28 @@ impl Analyzer<'_, '_> {
                     .all(|batch| batch.disposition == TargetDisposition::Proved);
 
                 let mut kills = LoopKills::default();
-                let body_reaches_head = self.input.collect_continuing_loop_kills(
+                self.input.collect_continuing_loop_kills(
                     body,
                     true,
                     &mut LoopReachability::for_loop(*id),
                     &mut kills,
                 );
-                if body_reaches_head {
-                    // The hidden update is a continuing write exactly when
-                    // normal body fallthrough can reach it.
-                    kills.push_event_group(vec![KillEvent::Write {
-                        place: ResolvedPlace {
-                            atomic_aliases: Vec::new(),
-                            root: PlaceRoot::Binding(*binder),
-                            path: Vec::new(),
-                        },
-                        element: false,
-                        source: node_path.clone(),
-                        relocation: false,
-                        narrowed: None,
-                    }]);
-                    kills.set_bindings.insert(*binder);
-                }
+                // [ENT-5] the header's binder is any value of its range,
+                // whether or not a path of the body reaches the hidden
+                // update: iterations that overlap [PAR-2] each start with
+                // their own.
+                kills.push_event_group(vec![KillEvent::Write {
+                    place: ResolvedPlace {
+                        atomic_aliases: Vec::new(),
+                        root: PlaceRoot::Binding(*binder),
+                        path: Vec::new(),
+                    },
+                    element: false,
+                    source: node_path.clone(),
+                    relocation: false,
+                    narrowed: None,
+                }]);
+                kills.set_bindings.insert(*binder);
                 self.reasoning()
                     .apply_loop_kills(state, &kills, Some(snapshot));
 

@@ -32,6 +32,8 @@ that the target exists.
 
 namespace Kernel
 
+variable {kw : KeyWidths}
+
 section
 variable {P : Type}
 
@@ -270,6 +272,25 @@ theorem rowStep_of_stepFrom {R : Realized C P Ty} {m m' : Machine P} {s : Strand
   rw [← hid]
   exact hss
 
+/-- A strand that runs rows and owes no step has a frame, whose row is
+defined, wherever it steps. -/
+theorem row_of_stepFrom {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run) :
+    ∃ f callers store evs ctl, st.frames = f :: callers ∧ R.result m st f = .ok store evs ctl := by
+  obtain ⟨m'', e, hss⟩ := stepBy_next hfrom.2.2.2.1
+  obtain ⟨hend, ⟨st', hst', hcomp⟩, hexh⟩ := stepStrand_next_shape hss
+  obtain rfl := Option.some.inj (hfrom.2.2.1.symm.trans hst')
+  rw [stepStrand_row hend hst' hcomp hexh hp hm] at hss
+  have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
+  unfold rowStep at hss
+  rw [hreach] at hss
+  cases hfr : st.frames with
+  | nil => simp [hfr] at hss
+  | cons f callers =>
+    cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
+    | stuck why => simp [hfr, hex] at hss
+    | ok store evs ctl => exact ⟨f, callers, store, evs, ctl, rfl, hex⟩
+
 /-- The machine a realized row step that goes on at `n` leaves: the machine
 just after its row, its strand's running frame at `n`, committed. -/
 theorem goto_machine {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
@@ -470,7 +491,7 @@ structure TransferRow (P Ty : Type) [DecidableEq Ty] where
   names : ∀ x t mode, (x, t, mode) ∈ c.body.params → machineName x = false
   run : execRow reach row m.store [] = .ok store es (.goto next)
   matchesRow : accessesMatch c.tc val m.store stores act [] (RowEvent.accesses es)
-    (evAccesses c a 0 (.transfer fn c.body.params.length)) = true
+    (evAccesses (keyWidths val) c a 0 (.transfer fn c.body.params.length)) = true
   binds : ∀ x t, (x, t, .ref) ∈ c.body.params → ∀ u v, RowEvent.access u v ∈ es →
     u.place = Place.binding act x → u.claim = false
   entry : entryHeld c store act [.transfer fn c.body.params.length] = true
@@ -747,7 +768,7 @@ private theorem matched {tc : TypeCells Ty} {val : Valuation} {st : Store} {bf :
 omit [DecidableEq Ty] in
 private theorem at_binding {tc : TypeCells Ty} {val : Valuation} {st now : Store} {act : ActId}
     {u : Access} {k : AccessKind} {y : String}
-    (h : accessMatches tc val st now act [] u ⟨k, [bindingLoc y], false, none⟩ = true) :
+    (h : accessMatches tc val st now act [] u ⟨k, [bindingLoc y], false, none, none⟩ = true) :
     u.kind = k ∧ u.place = Place.binding act y := by
   simp only [accessMatches, Bool.and_eq_true, List.any_cons, List.any_nil, Bool.or_false] at h
   exact ⟨beq_iff_eq.mp h.1.1.1,
@@ -788,8 +809,8 @@ theorem shape {u : Access} (hu : u ∈ RowEvent.accesses d.es) :
 
 private theorem consumes (hi : i < d.c.body.params.length) :
     ∃ u ∈ RowEvent.accesses d.es, u.place = Place.binding d.act (tempName "arg" i) := by
-  have hm : (⟨.consume, [bindingLoc (tempName "arg" i)], false, none⟩ : SAccess Ty) ∈
-      evAccesses d.c d.a 0 (.transfer d.fn d.c.body.params.length) :=
+  have hm : (⟨.consume, [bindingLoc (tempName "arg" i)], false, none, none⟩ : SAccess Ty) ∈
+      evAccesses (keyWidths d.val) d.c d.a 0 (.transfer d.fn d.c.body.params.length) :=
     List.mem_flatMap.mpr ⟨i, List.mem_range.mpr hi, List.mem_cons_self⟩
   obtain ⟨u, hu, _, ok⟩ := (matched d.matchesRow).2 _ hm
   exact ⟨u, hu, (at_binding ok).2⟩
@@ -797,8 +818,8 @@ private theorem consumes (hi : i < d.c.body.params.length) :
 private theorem writes (hp : (x, t, .ref) ∈ d.c.body.params) :
     ∃ u ∈ RowEvent.accesses d.es, u.place = Place.binding d.act x := by
   obtain ⟨_, j, _, hj⟩ := d.param hp
-  have hm : (⟨.write, [bindingLoc x], false, none⟩ : SAccess Ty) ∈
-      evAccesses d.c d.a 0 (.transfer d.fn d.c.body.params.length) := by
+  have hm : (⟨.write, [bindingLoc x], false, none, none⟩ : SAccess Ty) ∈
+      evAccesses (keyWidths d.val) d.c d.a 0 (.transfer d.fn d.c.body.params.length) := by
     simp only [evAccesses]
     refine List.mem_flatMap.mpr ⟨j, List.mem_range.mpr (List.getElem?_eq_some_iff.mp hj).1, ?_⟩
     rw [hj]
@@ -1266,13 +1287,24 @@ of the argument, including those of parameters the row does not reach. -/
 private theorem typed_copy (hi : d.c.body.params[i]? = some (x, t, .ref)) {h : Held}
     (hh : d.m.store.root? (.binding d.act (tempName "arg" i)) = some h) {y : String}
     (hy : d.store.root? (.binding d.act y) = some h) :
-    bindingTyped d.c.tc d.store d.rt d.act t y = true := by
+    argTyped d.c.tc d.store d.rt d.c.body d.act x t y = true := by
   have hb := d.before
   simp only [frameAgrees, refsTyped, Bool.and_eq_true] at hb
   have old := List.all_eq_true.mp hb.1.2.1.2.1 i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
   rw [hi] at old
   have typed := (Bool.and_eq_true_iff.mp old).2
   have outside := (d.argument_outside hh).1
+  unfold argTyped at typed ⊢
+  rcases Bool.or_eq_true_iff.mp typed with typed | word
+  rotate_left
+  · obtain ⟨free, word⟩ := Bool.and_eq_true_iff.mp word
+    refine Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨free, ?_⟩))
+    rw [bindingWord_moved hh hy]
+    · exact word
+    rintro p ks rfl
+    have ho : outsideAct d.act p = true := by simpa [Held.targets] using outside
+    exact ⟨rfl, by simp only [Store.get?_root, d.toTransferRow.outside_root ho]⟩
+  refine Bool.or_eq_true_iff.mpr (.inl ?_)
   unfold bindingTyped at typed ⊢
   rw [hh] at typed
   rw [hy]
@@ -1303,15 +1335,16 @@ private theorem typed : refsTyped d.c.tc d.store d.rt d.c.body d.act (entryState
     | ref =>
       obtain ⟨_, hh, _, he, _⟩ := d.toTransferRow.reference hi
       exact Bool.and_eq_true_iff.mpr ⟨Bool.or_eq_true_iff.mpr (.inr (d.typed_copy hi hh he)),
-        by simp [bindingTyped, d.toTransferRow.cleared lt]⟩
+        by simp [argTyped, bindingTyped, d.toTransferRow.cleared lt]⟩
   · intro holder hm
-    obtain ⟨_, hp, _⟩ := entry_holder _ _ hm
+    obtain ⟨_, hp, targets⟩ := entry_holder _ _ hm
     obtain ⟨decl, j, _, hj⟩ := d.toTransferRow.param hp
     obtain ⟨_, hh, hy, _, _⟩ := d.toTransferRow.reference hj
     apply Bool.or_eq_true_iff.mpr
     right
-    rw [holderTyped, decl]
-    exact d.typed_copy hj hh hy
+    have copied := d.typed_copy hj hh hy
+    rw [holderTyped, decl, targets]
+    simpa [argTyped, Loc.mayWord, Loc.throughMeasure, Loc.known] using copied
 
 /-- A read of a target outside this activation still finds the same
 owned value. Existence also requires the root fact of the reached store. -/
@@ -1401,7 +1434,7 @@ private theorem selection (hi : d.c.body.params[i]? = some (x, t, .ref)) {h : He
     have eq : es = ts := Option.some.inj ht
     subst ts
     cases he : d.c.tc.rangeElem? t with
-    | none => simp [TransferRow.arg_name, index, hh, hi, Held.sel?, selFitsExcept, he] at fit
+    | none => simp [Held.sel?, selFitsExcept, he] at fit
     | some u =>
       have old : (es.all fun q => holdsFitExcept d.c.tc d.m.store u q []) = true := by
         simpa [TransferRow.arg_name, index, hh, hi, Held.sel?, selFitsExcept, he] using fit
@@ -1530,7 +1563,7 @@ private theorem avoids {u : Access} {v : Option Held} (hu : RowEvent.access u v 
       apply List.any_eq_false.mpr
       intro b h
       have diff := ne b (List.all_eq_true.mp hb b h)
-      rcases he with rfl | rfl <;> simp [rangePathEnds, invalidates, rangePathRel, Place.covers, diff, Ne.symm diff]
+      rcases he with rfl | rfl <;> simp [rangePathEnds, invalidates, rangePathRel, Place.covers, diff]
     rcases he with rfl | rfl <;> exact clear
 
 /-- Even an unchanged parameter gets a binding in this row. Its selection

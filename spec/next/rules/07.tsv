@@ -8,7 +8,7 @@ OWN-1	9-9	keep	OWN-1	S4
 OWN-1	10-10	merge	OWN-17	S4	a consumption kills the whole binding
 OWN-1	11-11	keep	OWN-1	S4	an exchange is not a consumption
 OWN-1	12-12	merge	OWN-17	S4	revival by a reinitializing assignment
-REF-1	all	keep	REF-1	S4	held origin and protected cover leave with HOLD-1; the loop-header summary stays here, and a reference whose backedges contributed a location in a binding not live at the header is not valid there
+REF-1	all	keep	REF-1	S4	held origin and protected cover leave with HOLD-1; the loop-header summary stays here and gives each root one static path shape or one cover, by one rule for entering and continuing locations and for the key sets a holder depends on, and a reference whose backedges contributed a location in a binding not live at the header is not valid there
 REF-2	all	keep	REF-2	S4	
 REF-3	all	keep	REF-3	S4	the sentence on where FN-1 forms no candidate is FN-1's own (chapter 9), as DIAG-4's precedence at one node reads it from the rule's own text
 REF-4	1-2	keep	REF-4	S4	admission by the reference-origin column

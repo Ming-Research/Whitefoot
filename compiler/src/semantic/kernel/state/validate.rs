@@ -5,6 +5,8 @@
 //! value is formed); each condition names an arm its join has or compares
 //! integers of one known type, and a fact names only values defined where it holds.
 
+use std::collections::HashSet;
+
 use super::facts::Fact;
 use super::graph::Def;
 use super::values::{Condition, Node, Taken, Unread, ValueId};
@@ -32,7 +34,7 @@ impl State<'_> {
     pub(crate) fn validate(&mut self) -> Result<(), StateFailure> {
         for node in self.values.nodes() {
             match node {
-                Node::Select { join, arms } => {
+                Node::Select { join, arms } | Node::OverCeiling(Unread::Joined { join, arms }) => {
                     let edges = self.graph.arms(join.index()).len();
                     if arms.len() != edges {
                         return Err(StateFailure(format!(
@@ -77,7 +79,7 @@ impl State<'_> {
         }
         let entries = self.entry_facts()?;
         for block in self.graph.order.clone() {
-            for fact in entries.get(block).map_or(&[][..], Vec::as_slice) {
+            for fact in entries.get(block).into_iter().flatten() {
                 self.check_fact(fact, At::Entry(block))?;
             }
         }
@@ -85,22 +87,35 @@ impl State<'_> {
     }
 
     fn check_fact(&self, fact: &Fact, at: At) -> Result<(), StateFailure> {
-        if let Fact::Guarded {
-            join,
-            excluded,
-            fact,
-        } = fact
-        {
-            for (arm, edge) in self.graph.arms(join.index()).iter().enumerate() {
-                if !excluded.contains(&arm) {
-                    self.check_fact(fact, At::End(edge.from))?;
+        let Fact::Guarded { condition, fact } = fact else {
+            return self.check_named(fact, at);
+        };
+        let mut seen = HashSet::from([*condition]);
+        let mut pending = vec![*condition];
+        while let Some(condition) = pending.pop() {
+            let condition = self.condition(condition)?;
+            let edges = self.graph.arms(condition.join.index());
+            for (arms, further) in &condition.alternatives {
+                for arm in arms {
+                    let edge = edges
+                        .get(*arm)
+                        .ok_or_else(|| StateFailure(format!("a fact {fact:?} is under an arm the join {condition:?} lacks")))?;
+                    if further.is_none() {
+                        self.check_named(fact, At::End(edge.from))?;
+                    }
                 }
+                pending.extend(further.filter(|further| seen.insert(*further)));
             }
-            return Ok(());
         }
+        Ok(())
+    }
+
+    /// Whether what `fact`, under no join's condition, names is defined at
+    /// `at`.
+    fn check_named(&self, fact: &Fact, at: At) -> Result<(), StateFailure> {
         for value in fact.values() {
             let mut anchors = Vec::new();
-            self.anchors(value, &mut anchors);
+            self.anchors(value, &mut HashSet::new(), &mut anchors);
             for anchor in anchors {
                 if !self.anchored(anchor, at) {
                     return Err(StateFailure(format!(
@@ -112,24 +127,29 @@ impl State<'_> {
         Ok(())
     }
 
-    fn anchors(&self, value: ValueId, anchors: &mut Vec<Anchor>) {
-        let path_anchors = |path: &[super::values::Step], anchors: &mut Vec<Anchor>| {
+    /// What the definition of `value` names, each value in `seen` once.
+    fn anchors(&self, value: ValueId, seen: &mut HashSet<ValueId>, anchors: &mut Vec<Anchor>) {
+        if !seen.insert(value) {
+            return;
+        }
+        let path_anchors = |path: &[super::values::Step], seen: &mut HashSet<ValueId>, anchors: &mut Vec<Anchor>| {
             for step in path {
                 match *step {
                     super::values::Step::Index(index)
                     | super::values::Step::Key(index)
+                    | super::values::Step::Entries(index)
                     | super::values::Step::Page(index)
                     | super::values::Step::Tail(index) => {
-                        self.anchors(index, anchors);
+                        self.anchors(index, seen, anchors);
                     }
                     super::values::Step::Range { start, end } => {
-                        self.anchors(start, anchors);
-                        self.anchors(end, anchors);
+                        self.anchors(start, seen, anchors);
+                        self.anchors(end, seen, anchors);
                     }
                     super::values::Step::Part {
                         length: Some(length),
                         ..
-                    } => self.anchors(length, anchors),
+                    } => self.anchors(length, seen, anchors),
                     _ => {}
                 }
             }
@@ -138,22 +158,22 @@ impl State<'_> {
             Node::Opaque(value) => anchors.push(Anchor::Value(*value)),
             Node::Operation { operands, .. } => {
                 for operand in operands {
-                    self.anchors(*operand, anchors);
+                    self.anchors(*operand, seen, anchors);
                 }
             }
             Node::Construct { fields, .. } => {
                 for field in fields {
-                    self.anchors(*field, anchors);
+                    self.anchors(*field, seen, anchors);
                 }
             }
-            Node::Entry { path, .. } => path_anchors(path, anchors),
+            Node::Entry { path, .. } => path_anchors(path, seen, anchors),
             Node::Leaf { content, path } | Node::Header { content, path } | Node::Fresh { content, path } => {
                 anchors.push(Anchor::Value(*content));
-                path_anchors(path, anchors);
+                path_anchors(path, seen, anchors);
             }
             Node::Sub { value, path } => {
-                self.anchors(*value, anchors);
-                path_anchors(path, anchors);
+                self.anchors(*value, seen, anchors);
+                path_anchors(path, seen, anchors);
             }
             Node::Cond {
                 conditions,
@@ -165,41 +185,46 @@ impl State<'_> {
                         anchors.push(Anchor::Join(join.index()));
                     }
                     for operand in condition.operands() {
-                        self.anchors(operand, anchors);
+                        self.anchors(operand, seen, anchors);
                     }
                 }
-                self.anchors(*then, anchors);
-                self.anchors(*otherwise, anchors);
+                self.anchors(*then, seen, anchors);
+                self.anchors(*otherwise, seen, anchors);
             }
             Node::Target { content, .. } => anchors.push(Anchor::Value(*content)),
             Node::ReadBack { read, .. }
             | Node::OverCeiling(Unread::Place(read) | Unread::Element { window: read, .. }) => {
-                self.anchors(read.reference, anchors);
-                path_anchors(&read.path, anchors);
+                self.anchors(read.reference, seen, anchors);
+                path_anchors(&read.path, seen, anchors);
                 anchors.extend(read.contents.iter().map(|(_, content)| Anchor::Value(*content)));
                 if let Node::OverCeiling(Unread::Element { taken, below, .. }) = self.values.node(value) {
-                    path_anchors(below, anchors);
+                    path_anchors(below, seen, anchors);
                     if let Taken::At(index) = taken {
-                        self.anchors(*index, anchors);
+                        self.anchors(*index, seen, anchors);
                     }
                 }
             }
             Node::OverCeiling(Unread::Leaf { content, path }) => {
                 anchors.push(Anchor::Value(*content));
-                path_anchors(path, anchors);
+                path_anchors(path, seen, anchors);
             }
-            Node::Select { join, .. } => anchors.push(Anchor::Join(join.index())),
+            Node::OverCeiling(Unread::Below { value, path }) => {
+                self.anchors(*value, seen, anchors);
+                path_anchors(path, seen, anchors);
+            }
+            Node::OverCeiling(Unread::Joined { join, .. }) | Node::Select { join, .. } => anchors.push(Anchor::Join(join.index())),
             Node::Sum { terms, .. } => {
                 for (value, _) in terms {
-                    self.anchors(*value, anchors);
+                    self.anchors(*value, seen, anchors);
                 }
             }
-            Node::InIteration { value, .. } => self.anchors(*value, anchors),
+            Node::InIteration { value, .. } => self.anchors(*value, seen, anchors),
             Node::Constant(_)
             | Node::ConstGeneric(_)
             | Node::DerivedConst(_)
             | Node::NamedConst(_)
             | Node::Unspecified
+            | Node::UnspecifiedEnd { .. }
             | Node::Iteration(_)
             | Node::Binder(_) => {}
             #[cfg(test)]
@@ -214,14 +239,43 @@ impl State<'_> {
             At::End(block) => (block, false),
         };
         match anchor {
-            Anchor::Join(join) => self.graph.dominates(join, block),
+            Anchor::Join(join) => self.reached_through(join, block),
             Anchor::Value(value) => match self.graph.defs.get(value.index()).copied().flatten() {
-                Some(Def::Parameter { block: defined, .. }) => self.graph.dominates(defined, block),
+                Some(Def::Parameter { block: defined, .. }) => self.reached_through(defined, block),
                 Some(Def::Instruction { block: defined, .. }) => {
-                    self.graph.dominates(defined, block) && !(entry && defined == block)
+                    self.reached_through(defined, block) && !(entry && defined == block)
                 }
                 None => false,
             },
         }
+    }
+
+    /// Whether every arrival at `block` passed `defined`: it dominates
+    /// `block`, or every arm the joins on the way do not leave out [STATE-4]
+    /// comes through it. Of the blocks that dominate `block`, the join asked
+    /// is the first after the fork `defined` is below.
+    fn reached_through(&self, defined: usize, block: usize) -> bool {
+        let mut asked = HashSet::from([block]);
+        let mut pending = vec![block];
+        while let Some(block) = pending.pop() {
+            if self.graph.dominates(defined, block) {
+                continue;
+            }
+            if self.graph.dominates(block, defined) {
+                return false;
+            }
+            let mut join = block;
+            while let Some(fork) = self.graph.idom_of(join)
+                && !self.graph.dominates(fork, defined)
+            {
+                join = fork;
+            }
+            let left_out = crate::ir::IrBlockId::from_index(join).map_or(&[][..], |join| self.left_out(join));
+            let arms = self.graph.arms(join);
+            let taken = arms.iter().enumerate().filter(|(arm, _)| !left_out.contains(arm));
+            // A block asked before is one an arm of its own comes back to.
+            pending.extend(taken.map(|(_, edge)| edge.from).filter(|from| asked.insert(*from)));
+        }
+        true
     }
 }

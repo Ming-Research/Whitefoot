@@ -3,7 +3,7 @@
 The page that states Whitefoot's safety claims with the specification rules and conformance cases behind each, and the check that holds the page to them.
 
 ### decision safety-claims-live-on-one-checked-page
-`docs/safety-claims.md` names for each safety claim the specification rules and conformance cases it rests on, and `make static` holds every citation to the specification and the manifest.
+`docs/safety-claims.md` names for each safety claim its specification rules and conformance cases, and `make static` holds every citation to the specification, manifest and coverage annotations.
 - replaced: safety claims spread over the README, the constitution and articles, citing rules nothing reads, was on main; the owner changed it, because a reader checking a claim needs the path from claim to rule to case in one place, and a checked page turns red when a rule or case it cites changes.
 - rejected: an agent proposed a `claims` field on each manifest case; the owner rejected it, because it puts claim assignment into the conformance evidence and its schema, which only the specification's verdicts may change, and spreads one claim over thousands of manifest lines.
 - rejected: an agent proposed the page with no check; the owner rejected it, because the page would then be a record nothing reads, and a safety page that has drifted states a claim the specification no longer makes.

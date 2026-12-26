@@ -1,4 +1,4 @@
-import Fixtures.Provisional
+import Fixtures.FragmentRelations
 import Whitefoot.FirstCase
 
 /-!
@@ -14,8 +14,8 @@ loop left by a break past an erased invariant with a proof block, and a
 subscript of an array an operation fills. Each runs on
 the machine under the provisional parameters, and its `#guard` fails the
 build when it ends with another exit status. Then a subscript through a
-range reference, one row on a store written by hand, since no row forms
-such a reference yet. Last, a starting call's row, on a store written by
+range reference, one row on a store written by hand, whose elements are in
+an order no borrow of an array forms. Last, a starting call's row, on a store written by
 hand: it passes a value argument and is not defined for a reference.
 -/
 
@@ -138,8 +138,8 @@ def exchangeOwners (second : String) : String :=
 /-- The integer the binding `byte` holds after the row of
 `let byte = source^[i];` runs with `source` holding a range reference whose
 elements are elements 2 and 0 of the array `a`, in that order [REF-4]; or
-why the row is stuck. No row forms a range reference yet, so the store is
-written by hand. -/
+why the row is stuck. A borrow of an array takes elements in the order they
+are stored, so this store is written by hand. -/
 def rangeRead (offset : String) : Except String Int :=
   let src := "fn pick(source: &[u8]) -> result: u8 reads(source) {\n  let byte = source^[" ++ offset ++
     "];\n  return byte;\n}\n"

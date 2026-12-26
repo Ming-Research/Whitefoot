@@ -1,0 +1,95 @@
+const letters: Array<u8, 16> =[97_u8, 98_u8, 99_u8, 100_u8, 101_u8, 102_u8, 103_u8, 104_u8, 105_u8, 106_u8, 107_u8, 108_u8, 109_u8, 110_u8, 111_u8, 112_u8];
+
+fn total(entries: &Entries<u8>) -> result: u64 reads(entries) {
+  let sum = 0_u64;
+  for (round in 0_u64..1000_u64) {
+    set sum = sum +wrap entries^.len;
+  }
+  return sum;
+}
+
+fn fill(keys: &KeySet) -> result: unit writes(keys) {
+  for (low in 0_u64..16_u64) {
+    for (high in low..17_u64) {
+      key_set_insert(keys: keys, key: &letters[low..high]);
+    }
+  }
+  return unit;
+}
+
+fn own_set(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>) -> result: u64 reads(m), writes(sets) {
+  doc "Writes the round's own key set, then selects the entries by it.";
+  let sum = 0_u64;
+  for (at in 0_u64..sets^.len) {
+    fill(keys: &sets^[at]);
+    let own = &sets^[at];
+    let count = total(entries: &m^[own^]);
+    set sum = sum +wrap count;
+  }
+  return sum;
+}
+
+fn last_set(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>) -> result: u64 reads(m), writes(sets) {
+  doc "Writes the round's own key set, then selects by the first, which round 0 writes.";
+  let sum = 0_u64;
+  if 0_u64 < sets^.len {
+    for (at in 0_u64..sets^.len) {
+      fill(keys: &sets^[at]);
+      let first = &sets^[0_u64];
+      let count = total(entries: &m^[first^]);
+      set sum = sum +wrap count;
+    }
+  }
+  return sum;
+}
+
+fn read_own_set(m: &ConcurrentHashMap<u8>, sets: &Slots<KeySet, 4>) -> result: u64 reads(m), reads(sets) {
+  doc "Selects the entries by the round's own key set, which nothing writes.";
+  let sum = 0_u64;
+  for (at in 0_u64..sets^.len) {
+    let own = &sets^[at];
+    let count = total(entries: &m^[own^]);
+    set sum = sum +wrap count;
+  }
+  return sum;
+}
+
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
+  doc "Loops over a window of key sets inside a statement on a map, in the form the number of arguments picks: each round writes its own set and selects by it, or selects by the first, or writes none. The status is 1 where the sum is not the sequential one.";
+  let argument_count = std::text::args_count(args: &inputs.args);
+  let std::process::Inputs(cwd: directory, handles: factory, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let form = argument_count -wrap 1_u64;
+  let store = shared_map_new::<u8>(capacity: 64_u64);
+  let keys = key_set_new(capacity: 2_u64);
+  key_set_insert(keys: &keys, key: &letters[0_u64..1_u64]);
+  let second = key_set_new(capacity: 2_u64);
+  let third = key_set_new(capacity: 2_u64);
+  let fourth = key_set_new(capacity: 2_u64);
+  let sets = slots_new::<KeySet, 4>();
+  place_back(window: &sets, value: move keys);
+  place_back(window: &sets, value: move second);
+  place_back(window: &sets, value: move third);
+  place_back(window: &sets, value: move fourth);
+  let expected = if form == 2_u64 {
+    give 1000_u64;
+  } else {
+    give 548000_u64;
+  }
+  let seen = 0_u64;
+  atomic t = &store {
+    if form == 0_u64 {
+      set seen = own_set(m: t, sets: &sets);
+    } else if form == 1_u64 {
+      set seen = last_set(m: t, sets: &sets);
+    } else {
+      set seen = read_own_set(m: t, sets: &sets);
+    }
+  }
+  if seen == expected {
+    return std::process::exit_status(code: 0_u8);
+  }
+  return std::process::exit_status(code: 1_u8);
+}

@@ -39,6 +39,12 @@ it empties the destination, so before it the destination holds its value
 def boundaryHoles (d : RowContext C P Ty) (pre : List (Ev Ty)) : List Place :=
   if pre.length < d.node.evs.length then [] else d.ctl.pendingDest
 
+/-- The node goes on after the events `pre`: it has another event, and the row
+has no destination to write yet. It is so of every boundary but a completed
+row's last (`EndShaped`). -/
+def InnerBoundary (d : RowContext C P Ty) (pre : List (Ev Ty)) : Prop :=
+  boundaryHoles d pre = [] ∧ pre.length < d.whole.evs.length
+
 /-- The key sets a reference of the activation depends on are held in store
 `s`, whatever the reference selects, and none lies in a reference variable of
 the activation [PRE-1]. A formation through the reference records them again. -/
@@ -65,6 +71,12 @@ def BoundaryShaped (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) : Pr
   (∀ x t q, d.b.openBinder d.j = some x → d.b.decl? x = some (t, .ref) →
     d.b.openState d.j d.m.store d.f.act = some q →
     holdsFitExcept d.R.tc s t q (boundaryHoles d pre) = true)
+
+/-- The last boundary of a row: the node goes on after it, as where the row was
+cut before the node's end, or the row's end is shaped, as where it completed
+(`RowShape.endShaped`). -/
+def EndShaped (d : RowContext C P Ty) : Prop :=
+  InnerBoundary d d.node.evs ∨ ∀ s prior, d.boundary d.node.evs s prior → BoundaryShaped d d.node.evs s
 
 /-- What the fit of a selection outside the activation leaves alone at the
 event boundary `pre`: the places `selectionHoles` exempts, the row's pending
@@ -97,7 +109,7 @@ the live bindings' and the reached entry targets' fits (`fitsIn`), and
 (`RowShape.rowShapeStart_of_openState`). `rowShapeStart` proves it. -/
 def RowShapeStart : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (s : Store) (prior : List RowEvent),
-    d.boundary [] s prior → BoundaryShaped d [] s
+    EndShaped d → d.boundary [] s prior → BoundaryShaped d [] s
 
 /-- On entry to a row the state of the statement open there has the shape of
 the type its binding declares, every part filled [SHARE-2, WIN-1]. The
@@ -121,12 +133,12 @@ no vacant slot by the boundary's occupancy (`BoundaryOccupied`)
 def RowShapeStep : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (s s' : Store) (prior prior' : List RowEvent),
-    d.node.evs = pre ++ e :: post → d.boundary pre s prior → d.boundary (pre ++ [e]) s' prior' →
+    EndShaped d → d.node.evs = pre ++ e :: post → d.boundary pre s prior → d.boundary (pre ++ [e]) s' prior' →
     BoundaryShaped d pre s → BoundarySelected d pre s prior → RowOccupied.BoundaryOccupied d pre s →
     BoundaryShaped d (pre ++ [e]) s'
 
 /-- Where the boundary before an event is shaped, its valid references
-selected and the parameters' key sets held, `RowFormedPlacesPresent`'s conclusion holds at each access of the
+selected and occupied and the parameters' key sets held, `RowFormedPlacesPresent`'s conclusion holds at each access of the
 event (`FormedPlacesPresentAt`): a place a formation selects exists, from the
 fit and typed path of what it starts at, and fits outside the activation
 [REF-1, REF-4, OP-4, WIN-1]. `RowFormedStep.rowFormedStep` proves it. -/
@@ -135,6 +147,7 @@ def RowFormedStep : Prop :=
     (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (s : Store) (prior : List RowEvent),
     d.node.evs = pre ++ e :: post → d.boundary pre s prior →
     BoundaryShaped d pre s → EntryKeySetsHeld d s → BoundarySelected d pre s prior →
+    RowOccupied.BoundaryOccupied d pre s →
     ∀ x : RowAccess d.toRowRun,
       (d.captures pre).accesses ≤ (RowEvent.accesses x.prior).length →
       (RowEvent.accesses x.prior).length < (d.captures (pre ++ [e])).accesses →
@@ -160,6 +173,7 @@ section Composition
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
+omit [DecidableEq Ty] in
 /-- A name an event binds is a name the event names. -/
 theorem boundRef_name {e : Ev Ty} {x : String} (h : x ∈ e.boundRefs) : x ∈ e.names := by
   cases e with
@@ -188,7 +202,7 @@ theorem bound_user (d : RowRun C P Ty) {name : String} (mem : name ∈ d.node.ev
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
   have hall := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp names d.b (List.mem_of_getElem? d.body))).2
   have hx := List.all_eq_true.mp hall name (List.mem_append.mpr (.inr (List.mem_flatMap.mpr
-    ⟨d.node, List.mem_of_getElem? d.atNode, List.mem_flatMap.mpr ⟨e, he, boundRef_name hb⟩⟩)))
+    ⟨d.whole, List.mem_of_getElem? d.atWhole, List.mem_flatMap.mpr ⟨e, d.mem_whole he, boundRef_name hb⟩⟩)))
   simpa using hx
 
 end Composition

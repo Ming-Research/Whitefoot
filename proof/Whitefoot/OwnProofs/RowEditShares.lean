@@ -32,7 +32,7 @@ judgment leaves each possible target there equal to or disjoint from the written
 def Answers (c : Ctx Ty) (h : Holder Ty) (sa : SAccess Ty) (l' : Loc Ty)
     (reach : List (StepR Ty) → Prop) : Prop :=
   ((sa.kind = .write ∨ (sa.kind = .consume ∧ sa.updateTarget = true)) →
-    (∀ l ∈ h.targets, mayProperPrefix c.tc c.proves l' l = false) ∨
+    (∀ l ∈ h.targets, mayProperPrefixAt c l' l = false) ∨
     (∃ s, reach s ∧ ∀ l ∈ h.targets, exchangeVerdict c.tc c.proves l' (l.extend s) ≠ .overlap) ∨
     (∃ (p : RPlace Ty) (t : Ty), sa.place = some p ∧ c.body.placeTy c.tc p = some t ∧
       c.tc.primitive t = true ∧ ∀ i, p.steps.getLast? ≠ some (.measure i)) ∨
@@ -109,7 +109,6 @@ structure Case (d : RowContext C P Ty) where
     (d.captures pre).input = true
   member : h ∈ (d.captures pre).input.holders
   answers : ∀ l' ∈ sa.locs, AnswersAt d x h sa l'
-  popKept : ∀ p dest, e = .pop p dest → h ∈ (evStep d.context (d.captures pre).input e).1.holders
   valid : h.invalid = none
   named : h.name ∉ e.boundRefs
   witness : w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G x.before (d.R.rootTy d.st.frames x.before) d.b h
@@ -117,7 +116,7 @@ structure Case (d : RowContext C P Ty) where
 theorem lawful (d : RowContext C P Ty) : LawfulCells d.R.tc := by
   have all := d.reached.1
   unfold RealizesProgram at all
-  exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+  exact all.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
 namespace Case
 
@@ -130,33 +129,6 @@ theorem ranges (k : Case d) : rangesWellFormed k.x.before = true := by
 theorem resolved (k : Case d) :
     .deref ∉ k.w.loc.known.steps ∧ k.w.loc.suffixResolved :=
   RowEdit.witness_resolved k.boundary.1 k.member k.witness.1.2.2.1
-
-/-- The accepted program raises no rejection at the event. -/
-theorem clean (k : Case d) : (evStep d.context (d.captures k.pre).input k.e).2 = [] := by
-  obtain ⟨post, _, _, events, _⟩ := k.atEvent
-  have ok := event_not_rejected d.reached.1.1 (RowEditEvents.node_at d.toRowRun) k.pre k.e post events
-  rw [← (d.capturePositions k.pre).2.2.1] at ok
-  exact ok
-
-/-- An end take ends every reference into its window's filled slots, whatever
-location a surviving reference was formed at [OP-10]. -/
-theorem pop (k : Case d) :
-    ∀ p dest, k.e = .pop p dest → ∀ l ∈ resolve (d.captures k.pre).input p, ∀ t,
-      d.b.placeTy d.R.tc p = some t →
-      atOrAbove k.w.loc l = true ∨
-        overlapsLoc d.R.tc d.context.proves k.w.loc (l.extend [.part t .filled]) = false := by
-  intro p dest he l hl t ht
-  have ok := k.clean
-  rw [he] at ok
-  have checked : accessRejection d.context (d.captures k.pre).input p = none := by
-    cases hr : accessRejection d.context (d.captures k.pre).input p with
-    | none => rfl
-    | some r => simp [evStep, popStep, hr] at ok
-  have kept : k.h ∈ (evStep d.context (d.captures k.pre).input (.pop p dest)).1.holders := by
-    rw [← he]
-    exact k.popKept p dest he
-  exact RowEditAccess.pop_survives d.context (d.captures k.pre).input p dest k.h t k.valid checked ht
-    kept l hl k.w.loc k.witness.1.2.2.1
 
 end Case
 
@@ -180,25 +152,16 @@ theorem rootTy_none (d : RowContext C P Ty) (s : Store) {y : String}
     | own => exact absurd hd (decl t)
     | ref => simp [Realized.rootTy, stackRootTy, frames, d.point, d.body, hd]
 
-/-- The access's tests, bindings and classification give `RowEditShares` through the proved walk.
-The pop clause is the other input. -/
+/-- The access's tests, bindings and classification give `RowEditShares` through the proved walk. -/
 theorem assemble (walk : RowEditWalk) {d : RowContext C P Ty} (k : Case d)
     (editRoots : k.x.access.kind ≠ .read → d.R.rootTy d.st.frames k.x.after = d.R.rootTy d.st.frames k.x.before)
     (tests : keepsPathTests d.strand (d.m.originOf d.strand) k.x.access k.w = true)
     (binds : RowEdit.bindingsKept d.f.act k.h.name k.w.loc.root k.x.access)
     (slots : slotWordsKept d.R.tc k.x.before (d.R.rootTy d.st.frames k.x.before) k.x.access k.w = true)
     (classified : RowEdit.classified d.R.tc k.x.before (d.R.rootTy d.st.frames k.x.before) k.x.access
-      (k.w.loc.storageStep d.R.tc (d.R.val d.m d.f) k.x.before d.f.act k.G))
-    (pop : ∀ p dest, k.e = .pop p dest → ∀ l ∈ resolve (d.captures k.pre).input p, ∀ t,
-      d.b.placeTy d.R.tc p = some t →
-      atOrAbove k.w.loc l = true ∨
-        overlapsLoc d.R.tc d.context.proves k.w.loc (l.extend [.part t .filled]) = false) :
+      (k.w.loc.storageStep d.R.tc (d.R.val d.m d.f) k.x.before d.f.act k.G)) :
     k.x.KeepsPath k.h k.w ∧
       k.w.observations d.R.tc (d.R.val d.m d.f) d.f.act k.G k.x.before k.x.after k.x.access ∧
-      (∀ p dest, k.e = .pop p dest → ∀ l ∈ resolve (d.captures k.pre).input p, ∀ t,
-        d.b.placeTy d.R.tc p = some t →
-        atOrAbove k.w.loc l = true ∨
-          overlapsLoc d.R.tc d.context.proves k.w.loc (l.extend [.part t .filled]) = false) ∧
       k.w.Witness d.R.tc (d.R.val d.m d.f) d.f.act k.G k.x.after (d.R.rootTy d.st.frames k.x.after) d.b k.h := by
   obtain ⟨noDeref, suffix⟩ := k.resolved
   have step := walk P Ty d.R.tc (d.R.val d.m d.f) (d.R.rootTy d.st.frames k.x.before) d.b d.f.act d.strand
@@ -209,11 +172,12 @@ theorem assemble (walk : RowEditWalk) {d : RowContext C P Ty} (k : Case d)
     by_cases read : k.x.access.kind = .read
     · rw [k.x.advance.read_store read]
     · exact editRoots read
-  exact ⟨⟨tests, kept, slots⟩, observed, pop,
+  exact ⟨⟨tests, kept, slots⟩, observed,
     by rw [roots]; exact witness⟩
 
 
 
+omit [DecidableEq Ty] in
 theorem loc_root_known (l : Loc Ty) : l.root = l.known.root := by
   cases l <;> rfl
 
@@ -259,7 +223,7 @@ that write a place of its window are left to `RowPopShares`. -/
 theorem event_answers {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty}
     (events : d.node.evs = pre ++ e :: post) :
     ∃ evs, RowEditEvents.Survives d.context (d.captures pre).input e evs ∧
-      ∀ sa ∈ evAccesses d.context (d.captures pre).input pre.length e,
+      ∀ sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e,
         (∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none) →
           ∀ l' ∈ sa.locs, RowEditEvents.AnswersIn d.context e sa l' evs := by
   have ev : e ∈ d.node.evs := by rw [events]; simp
@@ -269,7 +233,7 @@ theorem event_answers {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev 
     rw [he] at no
     exact no (by simp [Ev.isTransfer])
   have clean : (evStep d.context (d.captures pre).input e).2 = [] := by
-    have ok := event_not_rejected d.reached.1.1 (RowEditEvents.node_at d.toRowRun) pre e post events
+    have ok := event_not_rejected d.reached.1.1 d.nodeAtRow pre e _ (d.whole_split events)
     rw [← (d.capturePositions pre).2.2.1] at ok
     exact ok
   exact RowEditEvents.cert_event d.context (d.captures pre).input pre.length e
@@ -293,8 +257,8 @@ theorem answered_place {d : RowContext C P Ty} {pre : List (Ev Ty)} {e : Ev Ty}
   | none =>
     right
     obtain ⟨post, left, right, _, inside, _⟩ := atEvent
-    have mem : sa ∈ evAccesses d.context (d.captures pre).input pre.length e := by simp [inside]
-    obtain ⟨y0, rfl⟩ := RowKept.bound_event d.context (d.captures pre).input pre.length e sa mem hp l' hl'
+    have mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e := by simp [inside]
+    obtain ⟨y0, rfl⟩ := RowKept.bound_event d.context (d.captures pre).input pre.length e sa mem hp snr l' hl'
     refine ⟨y0, ?_, (cert _ hl').2.2.1 snr y0 hp rfl⟩
     have at' := (Bool.and_eq_true_iff.mp selects).1
     simpa [bindingLoc, concretizesB, concretize, rootSel, Sel.places] using at'
@@ -320,7 +284,7 @@ theorem access_place {d : RowContext C P Ty} (x : RowAccess d.toRowRun) (nr : x.
   · obtain ⟨⟨p, dest, rfl⟩, nonread, place⟩ := take
     exact .inr ⟨pre, p, dest, post, sa, events, atEvent, nonread, place⟩
   · obtain ⟨evs, _, ans⟩ := event_answers events
-    have mem : sa ∈ evAccesses d.context (d.captures pre).input pre.length e := by simp [inside]
+    have mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e := by simp [inside]
     refine .inl ⟨e, by rw [events]; simp, answered_place atEvent (ans sa mem fun p dest pop => ?_) nr⟩
     by_cases read : sa.kind = .read
     · exact .inl read
@@ -391,7 +355,7 @@ namespace Case
 variable {d : RowContext C P Ty}
 
 theorem sa_mem (k : Case d) :
-    k.sa ∈ evAccesses d.context (d.captures k.pre).input k.pre.length k.e := by
+    k.sa ∈ evAccesses d.widths d.context (d.captures k.pre).input k.pre.length k.e := by
   obtain ⟨post, left, right, _, access, _⟩ := k.atEvent
   simp [access]
 
@@ -409,8 +373,9 @@ theorem event_mem (k : Case d) : k.e ∈ d.node.evs := by
   rw [he]
   simp
 
-/-- A static access with no written place selects whole bindings. -/
-theorem bound (k : Case d) : k.sa.place = none → ∀ l ∈ k.sa.locs, ∃ y, l = bindingLoc y :=
+/-- A static access with no written place that is no read selects whole
+bindings. -/
+theorem bound (k : Case d) : k.sa.place = none → k.sa.kind ≠ .read → ∀ l ∈ k.sa.locs, ∃ y, l = bindingLoc y :=
   RowKept.bound_event d.context (d.captures k.pre).input k.pre.length k.e k.sa k.sa_mem
 
 theorem kind_eq (k : Case d) : k.x.access.kind = k.sa.kind := by
@@ -467,7 +432,7 @@ theorem apart (k : Case d) (answers : ∀ l' ∈ k.sa.locs, AnswersAt d k.x k.h 
           exact (ov_root_range k.ranges stored).1
       have written := (RowComparison.selected hy).extend nd hz
       have below := RowComparison.selects_of_selected written (RowComparison.suffix_extend suffix nd)
-      have each := RowComparison.equalOrApart (k.compare.2.1 _ _ _ _ _ hx below).2.2 k.ranges
+      have each := RowComparison.equalOrApart (k.compare.2 _ _ _ _ _ hx below).2.2 k.ranges
         (RowComparison.selected hx) written (pairs _ member)
       have t := RowComparison.noProper_of_reached sibs
         (RowComparison.encloses_steps nd hz (RowComparison.encloses_self y)) reached each
@@ -705,15 +670,11 @@ theorem conclude (k : Case d)
     (editRoots : k.x.access.kind ≠ .read → d.R.rootTy d.st.frames k.x.after = d.R.rootTy d.st.frames k.x.before) :
     k.x.KeepsPath k.h k.w ∧
       k.w.observations d.R.tc (d.R.val d.m d.f) d.f.act k.G k.x.before k.x.after k.x.access ∧
-      (∀ p dest, k.e = .pop p dest → ∀ l ∈ resolve (d.captures k.pre).input p, ∀ t,
-        d.b.placeTy d.R.tc p = some t →
-        atOrAbove k.w.loc l = true ∨
-          overlapsLoc d.R.tc d.context.proves k.w.loc (l.extend [.part t .filled]) = false) ∧
       k.w.Witness d.R.tc (d.R.val d.m d.f) d.f.act k.G k.x.after (d.R.rootTy d.st.frames k.x.after)
         d.b k.h := by
   obtain ⟨evs, _, cert⟩ := k.certificate
   exact assemble RowEdit.rowEditWalk k editRoots (k.tests_of k.answers) (k.binds cert)
-    (k.slots k.answers cert) (k.classified cert) k.pop
+    (k.slots k.answers cert) (k.classified cert)
 
 end Case
 
@@ -721,17 +682,16 @@ end Case
 each of its static accesses. -/
 theorem answers_of_survives {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty}
     {sa : SAccess Ty} {h : Holder Ty} (events : d.node.evs = pre ++ e :: post)
-    (mem : sa ∈ evAccesses d.context (d.captures pre).input pre.length e)
+    (mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e)
     (popOnly : ∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none)
     (survives : h ∈ (evStep d.context (d.captures pre).input e).1.holders) (valid : h.invalid = none)
     {reach : List (StepR Ty) → Prop} : ∀ l' ∈ sa.locs, Answers d.context h sa l' reach := by
   obtain ⟨evs, sv, ans⟩ := event_answers events
   exact fun l' hl' => Answers.of_in sv valid survives (ans sa mem popOnly l' hl')
 
-/-- `RowEditShares` for a reference that has the judgment's answers for the access's locations,
-and survives the event where it is an end take. The row induction uses it at an assignment's
-write, whose holder the write itself may end, and at an exchange's first write, for the reference
-its second operand goes through. -/
+/-- `RowEditShares` for a reference that has the judgment's answers for the access's locations.
+The row induction uses it at an assignment's write, whose holder the write itself may end, and at
+an exchange's first write, for the reference its second operand goes through. -/
 theorem sharesOfAnswers (d : RowContext C P Ty) (pre : List (Ev Ty)) (e : Ev Ty) (s : Store)
     (prior : List RowEvent) (G : TargetMap) (x : RowAccess d.toRowRun) (sa : SAccess Ty)
     (h : Holder Ty) (w : RowSelection Ty)
@@ -747,17 +707,12 @@ theorem sharesOfAnswers (d : RowContext C P Ty) (pre : List (Ev Ty)) (e : Ev Ty)
       (d.captures pre).input = true)
     (member : h ∈ (d.captures pre).input.holders)
     (answers : ∀ l' ∈ sa.locs, AnswersAt d x h sa l')
-    (popKept : ∀ p dest, e = .pop p dest → h ∈ (evStep d.context (d.captures pre).input e).1.holders)
     (valid : h.invalid = none) (named : h.name ∉ e.boundRefs)
     (witness : w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G x.before (d.R.rootTy d.st.frames x.before) d.b h) :
     x.KeepsPath h w ∧ w.observations d.R.tc (d.R.val d.m d.f) d.f.act G x.before x.after x.access ∧
-      (∀ p dest, e = .pop p dest → ∀ l ∈ resolve (d.captures pre).input p, ∀ t,
-        d.b.placeTy d.R.tc p = some t →
-        atOrAbove w.loc l = true ∨
-          overlapsLoc d.R.tc d.context.proves w.loc (l.extend [.part t .filled]) = false) ∧
       w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G x.after (d.R.rootTy d.st.frames x.after) d.b h :=
   let k : Case d := ⟨pre, e, s, prior, G, x, sa, h, w, boundary, prefixFacts, atEvent, facts, popOnly,
-    compare, select, beginReads, shared, member, answers, popKept, valid, named, witness⟩
+    compare, select, beginReads, shared, member, answers, valid, named, witness⟩
   k.conclude roots
 
 /-- The access proof of the row induction. `RowPopShares` covers the end take's
@@ -769,9 +724,9 @@ theorem rowEditShares : RowEditShares := by
   intro boundary prefixFacts atEvent facts popOnly compare select roots beginReads shared member survives
     valid named witness
   obtain ⟨post, _, _, events, access, _⟩ := id atEvent
-  have mem : sa ∈ evAccesses d.context (d.captures pre).input pre.length e := by simp [access]
+  have mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e := by simp [access]
   exact sharesOfAnswers d pre e s prior G x sa h w boundary prefixFacts atEvent facts popOnly compare select
     roots beginReads shared member (answers_of_survives events mem popOnly survives valid)
-    (fun _ _ _ => survives) valid named witness
+    valid named witness
 
 end Kernel.RowEditAccess

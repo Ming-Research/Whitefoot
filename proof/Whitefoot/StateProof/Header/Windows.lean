@@ -254,39 +254,83 @@ structure MachineWindow (σ : StateSetting) (t : σ.Ty) : Prop where
   len : ∀ w, σ.measurePath t w "len" = some [Layout.len]
   cap : ∀ w, σ.measurePath t w "cap" = some [Layout.cap]
 
-theorem withPartOf_of {o h z x : Owned} {q : Path} (hx : h.at? q = some x) (hz : o.setAt q (some x) = some z) :
-    withPartOf o h q = z := by
-  simp only [withPartOf, hx, hz, Option.getD_some]
+theorem takeFrom_of {o h z x : Owned} {i : Nat} (hx : h.at? [i] = some x) (hz : o.setAt [i] (some x) = some z) :
+    takeFrom h o [i] = z := by
+  simp [takeFrom, Owned.takePart, Owned.at?, hx, hz]
 
-theorem withSlotsOf_same {o h : Owned} {pre : Path} {a c : Bool} {b d : Nat} {ps qs : Parts}
-    (ho : o.at? pre = some (.agg a b ps)) (hh : h.at? pre = some (.agg c d qs)) (hl : ps.length = qs.length) :
-    withSlotsOf o h pre = o := by
-  unfold withSlotsOf
+theorem roomFrom_same {o h : Owned} {q : Path} {a c : Bool} {b d : Nat} {ps qs : Parts}
+    (ho : o.at? q = some (.agg a b ps)) (hh : h.at? q = some (.agg c d qs)) (hl : ps.length = qs.length) :
+    roomFrom h o q = o := by
+  unfold roomFrom
   rw [ho, hh]
-  exact ite_eq_left hl
+  exact ite_eq_right fun h => absurd h.2.2 (by omega)
 
-theorem overlayWord_at {o h : Owned} {t : σ.Ty} {m : String} {s i : Nat} (hs : σ.slotsPath t = [s])
-    (hm : σ.measurePath t h m = some [i]) : overlayWord σ o h t m = withPartOf (withSlotsOf o h [s]) h [i] := by
-  simp only [overlayWord, hs, hm]
+/-- The overlay of a window's measure takes its word, the window's slot
+sequence as long as the later one's. -/
+theorem word_overlay {o h : Owned} {t : σ.Ty} {m : String} {s i : Nat} (hs : σ.slotsPath t = [s])
+    (hm : ∀ w, σ.measurePath t w m = some [i]) :
+    overlayPlace σ false o h t { path := [], word := some m } = takeFrom h (roomFrom h o [s]) [i] := by
+  simp [overlayPlace, ChangedPlace.partsIn, ChangedPlace.roomsIn, ChangedPlace.fromEach, ChangedPlace.partsFrom,
+    ChangedPlace.roomsFrom, wildParts, hs, hm, Owned.at?]
 
-theorem overlayWith_snd (k : Owned → Owned → Owned) (hk : ∀ a b, k a b = b) (ps qs : Parts) :
-    Parts.overlayWith k ps qs = qs :=
-  parts_ext _ _ (overlayWith_length k ps qs) fun i => by
-    rw [overlayWith_get]
-    generalize (ps.get? i).join = a
-    generalize (qs.get? i).join = b
-    cases a <;> cases b <;> simp [overlayOne, hk]
-
-/-- An overlay of every slot takes the slot aggregate whole. -/
-theorem overlay_slots {o h z : Owned} {t : σ.Ty} {s : Nat} {a c : Bool} {b d : Nat} {ps qs : Parts}
-    (hs : σ.slotsPath t = [s]) (he : (σ.element t).isSome = true) (ho : o.at? [s] = some (.agg a b ps))
-    (hh : h.at? [s] = some (.agg c d qs)) (hz : o.setAt [s] (some (.agg c d qs)) = some z) :
-    overlayAt σ none false o h t [.index "*"] = z := by
+/-- The overlay of any element takes the slot sequence whole. -/
+theorem slots_overlay {o h : Owned} {t : σ.Ty} {s : Nat} (hs : σ.slotsPath t = [s])
+    (he : (σ.element t).isSome = true) :
+    overlayPlace σ false o h t { path := [.index "*"] } = takeFrom h o [s] := by
   obtain ⟨el, hel⟩ := Option.isSome_iff_exists.1 he
-  have hk : Parts.overlayWith (fun a b => overlayAt σ none false a b el []) ps qs = qs :=
-    overlayWith_snd _ (fun a b => by simp [overlayAt]) ps qs
-  rw [overlayAt]
-  simp only [Bool.false_eq_true, ↓reduceIte, hs, hel, ho, hh, hk, List.isEmpty_cons, hz, Option.getD_some]
+  simp [overlayPlace, ChangedPlace.partsIn, ChangedPlace.roomsIn, ChangedPlace.fromEach, ChangedPlace.partsFrom,
+    ChangedPlace.roomsFrom, wildParts, slotsBelow, hs, hel]
+
+/-! A cell's window is its part 0, so an overlay below it is the window's. -/
+
+theorem rebox_at (w : Owned) (q : Path) : (rebox w).at? (0 :: q) = w.at? q := by
+  simp [rebox, Owned.at?, Parts.get?]
+
+theorem rebox_set (w : Owned) (i : Nat) (q : Path) (x : Option Owned) :
+    (rebox w).setAt (0 :: i :: q) x = (w.setAt (i :: q) x).map rebox := by
+  simp only [rebox, Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, Parts.get?]
+  cases w.setAt (i :: q) x <;> rfl
+
+theorem rebox_room (h w : Owned) (i : Nat) (q : Path) :
+    roomFrom (rebox h) (rebox w) (0 :: i :: q) = rebox (roomFrom h w (i :: q)) := by
+  unfold roomFrom
+  rw [rebox_at, rebox_at]
+  cases w.at? (i :: q) with
+  | none => rfl
+  | some c =>
+    cases h.at? (i :: q) with
+    | none => cases c <;> rfl
+    | some d =>
+      cases c
+      case agg hp t ps =>
+        cases d
+        case agg hp' t' qs =>
+          dsimp only
+          by_cases hc : hp = hp' ∧ t = t' ∧ ps.length < qs.length
+          · rw [ite_eq_left hc, ite_eq_left hc, rebox_set]
+            cases w.setAt (i :: q) (some (.agg hp t (ps.withRoom (qs.length - ps.length)))) <;> rfl
+          · rw [ite_eq_right hc, ite_eq_right hc]
+        all_goals rfl
+      all_goals rfl
+
+theorem rebox_take (h w : Owned) (i : Nat) (q : Path) :
+    takeFrom (rebox h) (rebox w) (0 :: i :: q) = rebox (takeFrom h w (i :: q)) := by
+  show (if ((rebox h).at? (0 :: (i :: q).dropLast)).isSome = true then
+      ((rebox w).setAt (0 :: i :: q) ((rebox h).at? (0 :: i :: q))).getD (rebox w) else rebox w) =
+    rebox (if (h.at? (i :: q).dropLast).isSome = true then (w.setAt (i :: q) (h.at? (i :: q))).getD w else w)
+  rw [rebox_at, rebox_at, rebox_set]
+  by_cases hc : (h.at? (i :: q).dropLast).isSome = true
+  · rw [ite_eq_left hc, ite_eq_left hc]
+    cases w.setAt (i :: q) (h.at? (i :: q)) <;> rfl
+  · rw [ite_eq_right hc, ite_eq_right hc]
+
+theorem box_overlay {tb tw : σ.Ty} (hinner : σ.field tb "inner" = some (0, tw)) {m : String} {s i : Nat}
+    (hs : σ.slotsPath tw = [s]) (hm : ∀ w, σ.measurePath tw w m = some [i]) (w w' : Owned) :
+    overlayPlace σ false (rebox w) (rebox w') tb { path := [.field "inner"], word := some m } =
+      rebox (overlayPlace σ false w w' tw { path := [], word := some m }) := by
+  rw [word_overlay hs hm, ← rebox_take, ← rebox_room]
+  simp [overlayPlace, ChangedPlace.partsIn, ChangedPlace.roomsIn, ChangedPlace.fromEach, ChangedPlace.partsFrom,
+    ChangedPlace.roomsFrom, wildParts, hinner, hs, hm, rebox_at, Owned.at?]
 
 theorem slots_length (v : View) : v.slots.length = v.cap := by simp [View.slots]
 
@@ -309,8 +353,8 @@ taken from the new one. -/
 theorem grown_overlay {t : σ.Ty} (hσ : MachineWindow σ t) {w w' : Owned} {v : View} {c : Nat}
     (hv : (WindowLayout.machine false).view w = some v) (hw : StoredWords w) (hle : v.cap ≤ c)
     (hs : (WindowLayout.machine false).store w { elems := v.elems, cap := c, head := 0 } = some w') :
-    overlayWord σ w w' t "cap" = w' := by
-  obtain ⟨hlen, _, heap0, tag0, ps0, h0, _, hold⟩ := machine_view hv
+    overlayPlace σ false w w' t { path := [], word := some "cap" } = w' := by
+  obtain ⟨hlen, _, heap0, tag0, ps0, h0, hlen0, hold⟩ := machine_view hv
   have hold := hold rfl
   have hfit : v.elems.length ≤ c := Nat.le_trans (view_wf hv).1 hle
   obtain ⟨w1, w2, w3, heap, tag, ps, h1, h2, _, h3, h4, h5⟩ := machine_steps hs
@@ -331,24 +375,27 @@ theorem grown_overlay {t : σ.Ty} (hσ : MachineWindow σ t) {w w' : Owned} {v :
   have hnew := slots_grown v.elems c hfit
   have s' := at_set h5
   have c' : w'.at? [Layout.cap] = some (u64V c) := (at_other h5 (by decide)).trans (at_set h2)
-  generalize Parts.ofList (View.slots { elems := v.elems, cap := c, head := 0 }) = qs at hnew s' h5
-  rw [overlayWord_at hσ.slots (hσ.cap w')]
+  have hcount : ps.length ≤ (Parts.ofList (View.slots { elems := v.elems, cap := c, head := 0 })).length := by
+    rw [ofList_length, slots_length, hps, hlen0]
+    exact hle
+  generalize Parts.ofList (View.slots { elems := v.elems, cap := c, head := 0 }) = qs at hnew s' h5 hcount
+  rw [word_overlay hσ.slots hσ.cap]
   by_cases hl : ps.length = qs.length
   · have hpq : ps = qs := parts_ext _ _ hl fun i => (hjoin i).trans (hnew i).symm
     have e : w2 = w' := by
       rw [hpq] at h4
       exact Option.some.inj ((Owned.setAt_of_at? [] w2 _ _ h4).symm.trans h5)
-    rw [withSlotsOf_same s0 s' hl, withPartOf_of c' h2, e]
-  · have hm : Parts.overlayWith (fun a _ => a) ps qs = qs :=
-      parts_ext _ _ (overlayWith_length _ ps qs) fun i => by
-        rw [overlayWith_get, hjoin i, hnew i]
-        cases v.elems[i]? <;> rfl
+    rw [roomFrom_same s0 s' hl, takeFrom_of c' h2, e]
+  · have hlt : ps.length < qs.length := by omega
+    have hm : ps.withRoom (qs.length - ps.length) = qs :=
+      parts_ext _ _ (by rw [withRoom_length]; omega) fun i => by
+        rw [withRoom_get, hjoin i, hnew i]
     obtain ⟨u, hu, hz⟩ := setAt_comm (by decide) h2 h5
-    have e : withSlotsOf w w' [Layout.slots] = u := by
-      unfold withSlotsOf
+    have e : roomFrom w' w [Layout.slots] = u := by
+      unfold roomFrom
       rw [s0, s']
-      simp only [hl, ↓reduceIte, hm, hu, Option.getD_some]
-    rw [e, withPartOf_of c' hz]
+      simp [hlt, hm, hu]
+    rw [e, takeFrom_of c' hz]
 
 /-- The ring a front row stores is the ring before it with the length, the
 head and every slot taken from the new one: its capacity is the old one. -/
@@ -379,13 +426,13 @@ theorem front_overlay {t : σ.Ty} (hσ : MachineWindow σ t)
   have l' : w'.at? [Layout.len] = some (u64V v'.len) :=
     (at_other h5 (by decide)).trans ((at_other h3 (by decide)).trans (at_set h1))
   have d' : w'.at? [Layout.head] = some (u64V v'.head) := (at_other h5 (by decide)).trans (at_set h3)
-  have a1 : overlayWord σ w w' t "len" = w1 := by
-    rw [overlayWord_at hσ.slots (hσ.len w'), withSlotsOf_same s0 s' hl, withPartOf_of l' h1]
-  have a2 : overlayWord σ w1 w' t "head" = w3 := by
-    rw [overlayWord_at hσ.slots (hhead w'), withSlotsOf_same s1 s' hl, withPartOf_of d' h3]
-  show overlayAt σ none false (overlayWord σ (overlayWord σ w w' t "len") w' t "head") w' t [.index "*"] = w'
-  rw [a1, a2]
-  exact overlay_slots hσ.slots hσ.element h4 s' h5
+  have a1 : overlayPlace σ false w w' t { path := [], word := some "len" } = w1 := by
+    rw [word_overlay hσ.slots hσ.len, roomFrom_same s0 s' hl, takeFrom_of l' h1]
+  have a2 : overlayPlace σ false w1 w' t { path := [], word := some "head" } = w3 := by
+    rw [word_overlay hσ.slots hhead, roomFrom_same s1 s' hl, takeFrom_of d' h3]
+  show overlayPlace σ false (overlayPlace σ false (overlayPlace σ false w w' t { path := [], word := some "len" }) w' t
+    { path := [], word := some "head" }) w' t { path := [.index "*"] } = w'
+  rw [a1, a2, slots_overlay hσ.slots hσ.element, takeFrom_of s' h5]
 
 /-! ## The rows -/
 
@@ -437,11 +484,8 @@ theorem growTo_changes {tb tw : σ.Ty} (hσ : MachineWindow σ tw) (hinner : σ.
   subst eL
   refine ⟨rebox w', hres, ?_⟩
   rw [rebox_of_unbox hb]
-  show overlayAt σ (some "cap") false (rebox w) (rebox w') tb [.field "inner"] = rebox w'
-  rw [overlayAt]
-  simp only [hinner]
-  show rebox (overlayWord σ w w' tw "cap") = rebox w'
-  rw [grown_overlay hσ hview (hw w hb) hle hst]
+  show overlayPlace σ false (rebox w) (rebox w') tb { path := [.field "inner"], word := some "cap" } = rebox w'
+  rw [box_overlay hinner hσ.slots hσ.cap, grown_overlay hσ hview (hw w hb) hle hst]
 
 /-- `grow` changes the capacity of the window in its cell and nothing else:
 the cell it leaves is the cell before it with the listed place taken from the

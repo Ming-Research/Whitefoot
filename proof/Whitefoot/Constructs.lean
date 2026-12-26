@@ -213,9 +213,9 @@ def constructTable : List ConstructRow := [
     effect := .differs ["EFF-2"], footprint := .differs ["PAR-2"] },
   -- spec TABLE.construct a858c8e65f60ee99
   plainRow "break_stmt" "" .always [] .breakTarget ["TYPE-6", "STOR-3"] "GRAM-13",
-  -- spec TABLE.construct 4abeced7991339a0
+  -- spec TABLE.construct b439079b22d98a5e
   plainRow "continue_stmt" "" .always [] .continueTarget ["TYPE-6", "OWN-11", "REL-6", "SHARE-3"] "GRAM-13",
-  -- spec TABLE.construct 2fd344c066e51b46
+  -- spec TABLE.construct 4e8d98d71b6ac307
   plainRow "atomic_stmt" "" .always [.read] .waitingStep ["SHARE-2", "SHARE-3", "WAIT-1"] "SHARE-2",
   -- spec TABLE.construct a1be938cb615c5b0
   plainRow "invariant_stmt" "" .always [] .erased ["REL-6", "DER-1", "PRF-1"] "REL-6",
@@ -228,7 +228,7 @@ def constructTable : List ConstructRow := [
     ["OWN-16", "OWN-1", "OWN-17", "WIN-3", "PROV-7"] "OWN-16",
   -- spec TABLE.construct ebcf12c817770310
   plainRow "place" "" .always [.read] .evaluation ["OWN-17", "OWN-16", "TYPE-7", "OP-15"] "OWN-1",
-  -- spec TABLE.construct bfb3058d6c0464c5
+  -- spec TABLE.construct 9d5f372873c92e09
   plainRow "borrow_expr" "" .always [] .evaluation ["REF-1", "REF-2", "REF-3", "REF-4"] "REF-1",
   -- spec TABLE.construct 02cd03a848056953
   plainRow "psuffix" "field" .always [] .evaluation ["TYPE-5", "MOD-5", "TYPE-7"] "TYPE-5",

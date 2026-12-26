@@ -501,6 +501,7 @@ theorem lin_shape {σ : RelSetting} : ∀ (t : Term) (l : Lin), Term.lin σ t = 
       refine ⟨scale_distinct c dx, fun p hp z hz => names_two.2.2.2 (Or.inl ?_)⟩
       obtain ⟨q, hq, e⟩ := List.mem_map.1 (scale_atoms hp)
       exact nx q hq z (e ▸ hz)
+  | .flt .., l, h => atom_shape (by simpa only [Term.lin] using h)
   | .name _, l, h => atom_shape (by simpa only [Term.lin] using h)
   | .entry _, l, h => atom_shape (by simpa only [Term.lin] using h)
   | .field .., l, h => atom_shape (by simpa only [Term.lin] using h)
@@ -588,7 +589,7 @@ theorem evalInt_scaled {t : Term} {c z : Int} :
   · rename_i h
     have hc : c = 1 := by simpa using h
     subst hc
-    simp [eq_comm]
+    simp
   · rw [evalInt_mul]
     constructor
     · rintro ⟨x, y, hx, hy, rfl⟩
@@ -727,6 +728,7 @@ theorem lin_sound (hr : ConstantsRead σ f) : ∀ (t : Term) (l : Lin) (z : Int)
         cases h1
         rfl
       exact ⟨allInt_scale a1, by rw [scale_val, v1, hcw, Int.mul_comm]⟩
+  | .flt .., l, z, h, hz => atom_sound (by simpa only [Term.lin] using h) hz
   | .name _, l, z, h, hz => atom_sound (by simpa only [Term.lin] using h) hz
   | .entry _, l, z, h, hz => atom_sound (by simpa only [Term.lin] using h) hz
   | .field .., l, z, h, hz => atom_sound (by simpa only [Term.lin] using h) hz

@@ -66,6 +66,7 @@ use sources::{bound_place, capture_counted_preheader};
 use super::reliance;
 
 use results::{ResultDemand, ResultEvidence};
+pub(crate) use judge::separation_form;
 pub(crate) use sources::computed_integer_image;
 use sources::{MeasureCarry, ValueImage};
 use std::cell::RefCell;
@@ -2614,12 +2615,16 @@ mod indexed_goal_kill_tests {
             requirement_places: Vec::new(),
             routed_requirements: Vec::new(),
             postconditions: Vec::new(),
+            moved_clauses: Vec::new(),
             range_facts: Default::default(),
             body: None,
             reference_origins: Vec::new(),
+            entry_reference_statements: Vec::new(),
+            reference_key_sets: Vec::new(),
             body_disposition: Default::default(),
             allocates: false,
             call_separations: Vec::new(),
+            separations: Vec::new(),
             permission_separation_queries: Vec::new(),
             waiting: crate::semantic::model::CheckedWaiting::default(),
             obligations: Vec::new(),
@@ -2753,6 +2758,7 @@ mod range_argument_kill_tests {
         CapturedRange {
             start: literal(occurrence, start),
             end: literal(occurrence + 1, end),
+            all: false,
         }
     }
 
@@ -2867,15 +2873,19 @@ mod range_argument_kill_tests {
             requirement_places: Vec::new(),
             routed_requirements: Vec::new(),
             postconditions: Vec::new(),
+            moved_clauses: Vec::new(),
             range_facts: Default::default(),
             body: None,
             reference_origins: reference_origins
                 .iter()
                 .map(|places| sets.all(places))
                 .collect(),
+            entry_reference_statements: Vec::new(),
+            reference_key_sets: Vec::new(),
             body_disposition: Default::default(),
             allocates: false,
             call_separations: Vec::new(),
+            separations: Vec::new(),
             permission_separation_queries: Vec::new(),
             waiting: crate::semantic::model::CheckedWaiting::default(),
             obligations: Vec::new(),
@@ -2942,6 +2952,7 @@ mod range_argument_kill_tests {
             let shared = CapturedRange {
                 start: CapturedValue::unknown(),
                 end: CapturedValue::unknown(),
+                all: false,
             };
             analyzer.reasoning().file_range_image(
                 &carrier,

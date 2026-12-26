@@ -26,7 +26,8 @@ theorem kind_clause {st : State σ} (hw : st.WellFormed = true) {n : SNode σ} (
       | .val (.read ver path) =>
         st.isVer ver && ((st.tyOf ver).bind fun ty => pathTy σ ty path).any fun ty => σ.sameTy ty n.ty
       | .val (.refRead reads _) => reads.all fun r =>
-        st.isVer r.version && ((st.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy n.ty)
+        st.isVer r.version && (r.source.isSome ||
+          ((st.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy n.ty))
       | _ => true) = true := by
   have h := wf_kinds hw
   unfold State.nodeKinds at h

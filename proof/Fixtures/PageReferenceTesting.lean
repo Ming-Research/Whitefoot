@@ -1,15 +1,17 @@
 import Fixtures.OwnershipProbes
 
 /-!
-# Tests of references into a window after a call, against the draft
+# Tests of references into a window after a call or an end take, against the draft
 
 Each body's verdict is what `spec/next/kernel-spec.md` gives it. A call of a
 user function whose row writes a window's `last` or `filled` part ends a
 reference into the window whose bound is not proved in the state after the
-call, and no other; a reference to the window itself stays valid [OP-10]. A
-reference variable's target is the union of what its incoming edges name, and
-every check holds for each member; a variable a loop rebinds has the header's
-identities [REF-1]. These bodies reach what the straight-line probes of
+call, and no other. An end take ends every reference into the window, whatever
+bound it was formed under. After either, a reference to the window itself
+stays valid, whether or not its index is proved equal to the one the operation
+names [OP-10, OWN-7]. A reference variable's target is the union of what its
+incoming edges name, and every check holds for each member; a variable a loop
+rebinds has the header's identities [REF-1]. These bodies reach what the straight-line probes of
 `OwnershipProbes.lean` do not: joins, loops, aliases, windows inside pages,
 calls that change two windows, and insertions.
 
@@ -349,6 +351,63 @@ def direct (L : Lowered) : Lowered := { L with prog := L.prog.map fun b => { b w
 #eval expect "take_back beside a reference to a window itself" (direct besideWindow) (rules (direct besideWindow)) []
 #eval expect "take_back beside a range of the elements that hold the windows" (direct besideRange)
   (rules (direct besideRange) (les := [(1, 3)])) []
+
+/-! ## An end take written as a place operation, at an index written again [OP-10, OWN-7]
+
+The place form of `take_back` removes the last element of the window it names.
+It ends every reference into that window formed before it, whatever bound
+still holds, and a reference to the window itself stays valid. Two index paths
+of one shape name one place or disjoint ones, so a reference to the window at
+`x^[1].inner` is never into the one at `x^[2].inner`. -/
+
+/-- `held` formed at `formed` below the parameter `x` of type `t`, an end take
+at `called`, then a read through `held`. -/
+def taken (t : T) (formed called : List (StepR T)) (heldTy : T) (read : List (StepR T)) : Lowered := { prog := [
+  { params := [("x", t, .ref)], row := [rowWrites "x"],
+    locals := [("held", heldTy, .ref), ("last", "u64", .own)],
+    nodes := [
+      nd [.formRef "held" (via "x" formed)] [1],
+      nd [.pop (via "x" called) "last"] [2],
+      nd [.read (via "held" read)] [3],
+      nd [.scopeExit [["x", "held", "last"]]] [4],
+      nd [retUnit] []] }] }
+
+/-- The verdict is `want` both where nothing relates the two indices and where
+the derivation proves them equal. -/
+def expectTaken (name : String) (L : Lowered) (want : List String) : IO Unit := do
+  expect name L (rules L (les := [(5, 6), (7, 8)])) want
+  expect s!"{name}, the indices proved equal" L
+    (rules L (les := [(5, 6), (7, 8), (1, 2), (2, 1)])) want
+
+def len : List (StepR T) := [.measure Layout.len]
+#eval expectTaken "an end take beside a reference to a window itself"
+  (taken rows (row 1) (row 2) "Paged<u64>" len) []
+#eval expectTaken "an end take beside a reference to the element that holds a window"
+  (taken rows [.index rows 1] (row 2) "Box<Paged<u64>>" (.field 0 :: len)) []
+#eval expectTaken "an end take beside a range of the elements that hold the windows"
+  (taken rows [.range rows 5 6] (row 2) rows ([.index rows 9, .field 0] ++ len)) []
+#eval expectTaken "an end take beside a window reached through a range"
+  (taken rows (throughRange 1) (row 2) "Paged<u64>" len) []
+#eval expectTaken "an end take through a range beside a window written directly"
+  (taken rows (row 1) (twoRanges 2) "Paged<u64>" len) []
+#eval expectTaken "an end take at a flat index beside a window in a page"
+  (taken outer (inner 4 1) [.index outer 2] "Paged<u64>" len) []
+#eval expectTaken "an end take beside a page of the windows"
+  (taken outer [.page outer 4] [.index outer 2] "Range<Paged<u64>>" (.index "Range<Paged<u64>>" 9 :: len)) []
+
+-- The controls: a reference that may be into the window ends, whatever bound is proved.
+#eval expectTaken "an end take beside an element of a window at another index"
+  (taken rows (row 1 ++ [third]) (row 2) "u64" []) ["REF-2"]
+#eval expectTaken "an end take beside a page of a window at another index"
+  (taken rows (row 1 ++ [page 3]) (row 2) "Range<u64>" [elem 9]) ["REF-2"]
+#eval expectTaken "an end take beside a range of a window at another index"
+  (taken rows (row 1 ++ [.range "Paged<u64>" 7 8]) (row 2) "Range<u64>" [elem 9]) ["REF-2"]
+#eval expectTaken "an end take beside an empty range of a window at another index"
+  (taken rows (row 1 ++ [.range "Paged<u64>" 7 7]) (row 2) "Range<u64>" len) ["REF-2"]
+#eval expectTaken "an end take beside an element of a window reached through a range"
+  (taken rows (throughRange 1 ++ [third]) (row 2) "u64" []) ["REF-2"]
+#eval expectTaken "an end take beside a page of a window in a page"
+  (taken outer (inner 4 1 ++ [page 3]) [.index outer 2] "Range<u64>" [elem 9]) ["REF-2"]
 
 /-! ## A cursor whose target a loop leaves unknown [REF-1, REF-2] -/
 

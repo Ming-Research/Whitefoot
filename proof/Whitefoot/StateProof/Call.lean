@@ -114,7 +114,7 @@ theorem isV_name_same {τ : RelSetting} {f g : RelFrame τ} {x y : String} {e e'
     simp only [readAt, hfb, List.lookup, hf]
   have hrg : readAt τ g false (.name y) = some (.held e'.root e'.held, e'.ty, false) := by
     simp only [readAt, hgb, List.lookup, hg]
-  rw [RelSubst.evalRel_isV, RelSubst.evalRel_isV, hrf, hrg]
+  rw [RelSubst.evalRel_isV f (.name x) neg vr rfl, RelSubst.evalRel_isV g (.name y) neg vr rfl, hrf, hrg]
   show RelSubst.isVOf τ neg vr (.held e.root e.held, e.ty, false) =
     RelSubst.isVOf τ neg vr (.held e'.root e'.held, e'.ty, false)
   unfold RelSubst.isVOf
@@ -171,6 +171,28 @@ theorem mapSource_of_mem_carriedPosts {info : CallInfo σ} (hf : info.clausesFor
         have hform : carriedFormed σ info.returnCtx ty c = true := hx''
         exact ⟨(σ.carriedClause c).1, ty, (σ.carriedClause c).2, .deref (.name x),
           Option.isNone_iff_eq_none.mp hform, Or.inr ⟨x, rty, rfl, hp, ht⟩, rfl⟩
+
+/-- The values a table row gives keep the nodes of the call's writes. -/
+theorem callValued_nodes (st : State σ) (info : CallInfo σ) :
+    ∀ n ∈ (callWritten σ st info).nodes, n ∈ (callValued σ st info).nodes := by
+  unfold callValued
+  split
+  · have fold : ∀ (l : List (Nat × TableTarget)) (c : TableCall) (t : State σ),
+        ∀ n ∈ t.nodes, n ∈ (l.foldl (storedStep info.site c) t).nodes := by
+      intro l c
+      induction l with
+      | nil => exact fun _ _ hn => hn
+      | cons x l ih =>
+        intro t n hn
+        refine ih _ n ?_
+        unfold storedStep
+        split
+        · split
+          · exact addNode_keeps _ _ _ _ n hn
+          · exact hn
+        · exact hn
+    exact fold _ _ _
+  · exact fun _ h => h
 
 theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCovered)
     (hreads : CallReadMapAgrees) : CallContinuationCovered := by
@@ -231,7 +253,7 @@ theorem callContinuationCovered_of (hmap : ReadMapMeans) (hwrites : CallWritesCo
         (fun _ hv => by cases hv) _ body hb)).1 (hinv s hs)
   obtain ⟨hcont, hcov⟩ := coversUnder_callContinuation hc' hP hI
   refine ⟨w', hcov, fun n hn => (hkw n hn).trans (hk' n hn), ?_, fun n hn hnew old before src row hk =>
-    (how n hn).trans (hiw n hn hnew old before src row hk)⟩
+    (how n (callValued_nodes st info n hn)).trans (hiw n hn hnew old before src row hk)⟩
   rw [evalAll_of_nodes w' hcont]
   exact hcontent
 

@@ -11,16 +11,42 @@ pub(crate) type Record = (&'static str, PreludeSource, &'static str);
 
 /// The prelude records a unit is formed with under `rule_set`, in order.
 /// The draft's records are the active ones with `shared_map_new` replaced by
-/// `map_new` in its place, so both lists have one length and one order.
+/// `map_new` in its place and two records' effect rows in [EFF-1]'s order, so
+/// both lists have one length and one order.
 pub(crate) fn declarations(rule_set: RuleSet) -> impl Iterator<Item = &'static Record> {
-    DECLARATIONS.iter().map(move |record| match rule_set {
-        RuleSet::Draft if record.0 == SHARED_MAP_NEW => &DRAFT_MAP_NEW,
-        RuleSet::Active | RuleSet::Draft => record,
+    DECLARATIONS.iter().map(move |record| match (rule_set, record.0) {
+        (RuleSet::Draft, SHARED_MAP_NEW) => &DRAFT_MAP_NEW,
+        (RuleSet::Draft, PLACE_BACK) => &DRAFT_PLACE_BACK,
+        (RuleSet::Draft, INSERT_AT) => &DRAFT_INSERT_AT,
+        (RuleSet::Active | RuleSet::Draft, _) => record,
     })
 }
 
-/// The path of the active record the draft replaces.
+/// The paths of the active records the draft replaces.
 const SHARED_MAP_NEW: &str = "prelude/shared_map_new.wf";
+const PLACE_BACK: &str = "prelude/place_back.wf";
+const INSERT_AT: &str = "prelude/insert_at.wf";
+
+/// [EFF-1] the draft orders one parameter's entries by their paths.
+static DRAFT_PLACE_BACK: Record = (
+    PLACE_BACK,
+    PreludeSource::Function,
+    r#"fn place_back<W, T>(window: &W, value: T) -> result: unit writes(window.len), writes(window.next) contract {
+  requires window^.len < window^.cap;
+  ensures window^.len == entry(window)^.len + 1_u64;
+};
+"#,
+);
+static DRAFT_INSERT_AT: Record = (
+    INSERT_AT,
+    PreludeSource::Function,
+    r#"fn insert_at<W, T>(window: &W, index: u64, value: T) -> result: unit writes(window.filled), writes(window.len), writes(window.next) contract {
+  requires index <= window^.len;
+  requires window^.len < window^.cap;
+  ensures window^.len == entry(window)^.len + 1_u64;
+};
+"#,
+);
 
 /// [SHARE-1] under the draft's rules a map is an ordinary affine value, made
 /// alone and placed wherever an affine value may be.
@@ -599,7 +625,7 @@ mod tests {
         let ResolutionOutcome::Complete(resolved) = resolved else {
             panic!("ordinary prelude resolution: {resolved:?}");
         };
-        let checked = check_semantics(&resolved);
+        let checked = check_semantics(&resolved, crate::VerdictScope::BUNDLE);
         let SemanticOutcome::Complete(checked) = checked else {
             panic!("ordinary declaration and owned transfer: {checked:?}");
         };
@@ -686,5 +712,14 @@ mod tests {
             .map(|(_, _, source)| *source)
             .collect();
         assert_eq!(carried, stated);
+    }
+
+    /// [PRE-1] each record the draft replaces is a record of its appendix A.
+    #[test]
+    fn the_drafts_own_records_are_its_appendix_text() {
+        let appendix = include_str!("../../spec/next/kernel-appendix.md");
+        for (path, _, text) in [&super::DRAFT_MAP_NEW, &super::DRAFT_PLACE_BACK, &super::DRAFT_INSERT_AT] {
+            assert!(appendix.contains(text), "{path} is not the draft's text");
+        }
     }
 }

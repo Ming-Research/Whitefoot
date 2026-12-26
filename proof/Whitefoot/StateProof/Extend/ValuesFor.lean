@@ -146,7 +146,7 @@ theorem mapLeg_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h : Ma
   split
   · have hk := unused_apart st ("observation " ++ name) []
     have hs := addNode_wf w (name := st.unused ("observation " ++ name)) (k := .val .own)
-      (ty := if (t.capture != .plain) = true then σ.projectionTy target else target)
+      (ty := if t.capture.isRun = true then σ.projectionTy target else target)
       fun _ => nodeOk_unused hl st [] (plain_pre (pre := "observation ") ⟨by decide, by decide⟩ name)
         (fun y hy => by cases hy) rfl
     exact ⟨h.input hs (i := ⟨_, x, atEntry⟩) hk.2.1 (addNode_has st _ _ _) rfl, hs.1,
@@ -165,17 +165,38 @@ theorem mapLeg_inv (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap} (h : Ma
           · exact rangeSource_has w t.root href' y hy') rfl
     exact ⟨h.step hs rfl, hs.1, some_has (addNode_has st _ _ _)⟩
   next h4 =>
-  have hplain : (t.capture != .plain) = false := by
-    cases hc : (t.capture != .plain) with
-    | false => rfl
-    | true => exact absurd hc h4
+  have hrun : t.capture.isRun = false := by simpa using h4
+  split
+  · have hs := addNode_wf w (name := st.unused ("slot " ++ name))
+      (k := .val (.slot ver (st.rangeSource t.root (t.capture.source ref)) t.capture.below))
+      (ty := target)
+      fun _ => nodeOk_unused hl st [] (plain_pre (pre := "slot ") ⟨by decide, by decide⟩ name)
+        (fun y hy => by
+          have hy' : y ∈ ver :: (st.rangeSource t.root (t.capture.source ref)).ref ::
+            ((st.rangeSource t.root (t.capture.source ref)).projection.toList ++ t.capture.below.subscripts) := hy
+          have hr := rangeSource_has w t.root (ht.source w href')
+          rcases List.mem_cons.1 hy' with hy' | hy'
+          · rw [hy']
+            exact has_of_isVer hver
+          rcases List.mem_cons.1 hy' with hy' | hy'
+          · exact hr y (by rw [hy']; exact List.mem_cons_self)
+          rcases List.mem_append.1 hy' with hy' | hy'
+          · exact hr y (List.mem_cons_of_mem _ hy')
+          · exact ht.below y hy') rfl
+    exact ⟨h.step hs rfl, hs.1, some_has (addNode_has st _ _ _)⟩
+  next h5 =>
+  have hplain : t.capture = .plain := by simpa using h5
+  have hpt : st.placeTy ver t = (st.tyOf ver).bind fun base => pathTy σ base t.path := by
+    unfold State.placeTy
+    rw [hplain]
   have htyped : ((st.tyOf ver).bind fun base => pathTy σ base t.path).any (σ.sameTy target) = true := by
-    cases ha : ((st.tyOf ver).bind fun base => pathTy σ base t.path).any (σ.sameTy target) with
+    rw [← hpt]
+    cases ha : (st.placeTy ver t).any (σ.sameTy target) with
     | true => rfl
     | false =>
       refine absurd ?_ h3
-      rw [ha, hplain]
-      simp
+      rw [ha, hrun, hplain]
+      exact Bool.or_true _
   obtain ⟨sel, hsel, hsame⟩ : ∃ sel, (st.tyOf ver).bind (fun base => pathTy σ base t.path) = some sel ∧
       σ.sameTy target sel = true := by
     cases hs : (st.tyOf ver).bind (fun base => pathTy σ base t.path) with
@@ -267,9 +288,28 @@ def entryLeg (st : State σ) (m : ReadMap) (x ref : String) (t : RefTarget) (tar
 /-- The captured length `State.mapSelections` reads. -/
 def capturedLength (st : State σ) (ref : String) (t : RefTarget) (current initial : Option String) :
     State σ × Option String :=
-  if t.capture == .plain || (current.isNone && initial.isNone) then (st, none)
-  else (st.addValue (st.unused ("length " ++ ref)) (.extent (st.canon ref)) (σ.int 64 false),
-    some (st.unused ("length " ++ ref)))
+  if !t.capture.isRun || (current.isNone && initial.isNone) then (st, none)
+  else lengthRead st ref
+
+theorem lengthNode_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {ref : String} (href : st.has ref = true) :
+    QuietWF st (st.lengthNode ref).1 := by
+  unfold State.lengthNode
+  dsimp only
+  split
+  · exact ⟨Quiet.refl st, w⟩
+  · exact addNode_wf w fun _ => nodeOk_unused hl st []
+      (plain_pre (pre := "length ") ⟨by decide, by decide⟩ ref) (fun y hy => by
+        have hy' : y ∈ [st.canon ref] := hy
+        rw [List.mem_singleton.1 hy', w.canon href]
+        exact href) rfl
+
+theorem lengthNode_has (hl : StateLaws σ) (st : State σ) (ref : String) :
+    (st.lengthNode ref).1.has (st.lengthNode ref).2 = true := has_of_mem (lengthNode_mem hl st ref)
+
+theorem lengthRead_wf (hl : StateLaws σ) {st : State σ} (w : WF st) {ref : String} (href : st.has ref = true) :
+    QuietWF st (lengthRead st ref).1 := by
+  have h := lengthNode_wf hl w href
+  exact h.trans (addTypeFacts_wf h.2 _ _ (h.2.isVal_of_kind (lengthNode_mem hl st ref) rfl)).quiet
 
 /-- The targets that guard a selection of `t`. -/
 def guardsOf (t : RefTarget) : List RefTarget := if t.choice.isNone && t.cond.isEmpty then [] else [t]
@@ -332,14 +372,8 @@ theorem mapSelections_step (hl : StateLaws σ) {st0 st : State σ} {m : ReadMap}
         unfold capturedLength
         split
         · exact ⟨L2.inv, Quiet.refl _, none_has⟩
-        · have w2 : WF r2.1 := L2.inv.wf
-          have hs := addValue_wf w2 (name := r2.1.unused ("length " ++ ref)) (sv := .extent (r2.1.canon ref))
-            (ty := σ.int 64 false) fun _ => nodeOk_unused hl r2.1 []
-              (plain_pre (pre := "length ") ⟨by decide, by decide⟩ ref) (fun y hy => by
-                have hy' : y ∈ [r2.1.canon ref] := hy
-                rw [List.mem_singleton.1 hy', w2.canon ref2]
-                exact ref2) rfl
-          exact ⟨L2.inv.step hs rfl, hs.1, some_has (addValue_has_name _ _ _ _)⟩
+        · have hs := lengthRead_wf hl L2.inv.wf ref2
+          exact ⟨L2.inv.step hs rfl, hs.1, some_has ((lengthRead_typed r2.1 ref).has (lengthNode_has hl r2.1 ref))⟩
       generalize e3 : capturedLength r2.1 ref t r1.2.2 r2.2.2 = r3 at L3
       have hg : ∀ {T : State σ}, TargetOk T t → ∀ u ∈ guardsOf t, TargetOk T u := by
         intro T hT u hu
@@ -404,10 +438,9 @@ def alternativeLength (x ref : String) (ts : List RefTarget) (isRange : Bool) (r
   let (s, m) := r
   if !isRange || ((m.deref x).isNone && (m.entryDeref x).isNone) then (s, m)
   else
-    let z := s.unused ("length " ++ ref)
-    let s := s.addNode z (.val (.extent (s.canon ref))) (σ.int 64 false)
-    let (s, len) := s.guardRead ts (some z)
-    (s, { m with length := fun y => if y == x then len else m.length y })
+    let z := s.lengthNode ref
+    let len := z.1.guardRead ts (some z.2)
+    (len.1, { m with length := fun y => if y == x then len.2 else m.length y })
 
 theorem mapAlternatives_eq (st : State σ) (m : ReadMap) (x ref : String) (entryVers : String → Option String) :
     st.mapAlternatives m x ref entryVers =
@@ -416,7 +449,7 @@ theorem mapAlternatives_eq (st : State σ) (m : ReadMap) (x ref : String) (entry
       | none => (st, m)
       | some ty =>
         let ts := st.targetsOf st.nodes.length ref
-        let isRange := ts.all (·.capture != .plain)
+        let isRange := ts.all (·.capture.isRun)
         let ty := if isRange then σ.projectionTy ty else ty
         alternativeLength x ref ts isRange
           ([false, true].foldl (alternativeStep st ts x ref ty entryVers) (st, m)) := rfl
@@ -465,12 +498,12 @@ theorem mapAlternatives_step (hl : StateLaws σ) {st0 st : State σ} {m : ReadMa
       generalize st.targetsOf st.nodes.length ref = ts at hts ⊢
       have hf := foldl_inv (fun r : State σ × ReadMap => Quiet st r.1 ∧ MapInv st0 r) [false, true]
         (g := alternativeStep st ts x ref
-          (if (ts.all (·.capture != .plain)) = true then σ.projectionTy ty else ty) entryVers)
+          (if (ts.all (·.capture.isRun)) = true then σ.projectionTy ty else ty) entryVers)
         (fun r b _ hr => by
           obtain ⟨s, m'⟩ := r
           exact alternativeStep_inv hl hr.1 hr.2 hts b) (st, m) ⟨Quiet.refl st, h⟩
       generalize List.foldl (alternativeStep st ts x ref
-          (if (ts.all (·.capture != .plain)) = true then σ.projectionTy ty else ty) entryVers) (st, m) [false, true] = r at hf ⊢
+          (if (ts.all (·.capture.isRun)) = true then σ.projectionTy ty else ty) entryVers) (st, m) [false, true] = r at hf ⊢
       obtain ⟨s, m'⟩ := r
       obtain ⟨hq, hi⟩ := hf
       have hs' : WF s := hi.wf
@@ -479,15 +512,10 @@ theorem mapAlternatives_step (hl : StateLaws σ) {st0 st : State σ} {m : ReadMa
       dsimp only
       split
       · exact ⟨hi, hq⟩
-      · have hs := addNode_wf hs' (name := s.unused ("length " ++ ref)) (k := .val (.extent (s.canon ref)))
-          (ty := σ.int 64 false) fun _ => nodeOk_unused hl s []
-            (plain_pre (pre := "length ") ⟨by decide, by decide⟩ ref) (fun y hy => by
-              have hy' : y ∈ [s.canon ref] := hy
-              rw [List.mem_singleton.1 hy', hs'.canon hrs]
-              exact hrs) rfl
-        have hz := addNode_has s (s.unused ("length " ++ ref)) (.val (.extent (s.canon ref))) (σ.int 64 false)
+      · have hs := lengthNode_wf hl hs' hrs
+        have hz := lengthNode_has hl s ref
         have G := guardRead_inv hl (hi.step hs (m' := m') rfl) (ts := ts)
-          (src := some (s.unused ("length " ++ ref)))
+          (src := some (s.lengthNode ref).2)
           (fun t ht => (hts t ht).mono (hq.trans hs.1).adds.kept) (some_has hz)
         exact ⟨G.inv.step ⟨Quiet.refl _, G.inv.wf⟩ rfl, (hq.trans hs.1).trans G.quiet⟩
 

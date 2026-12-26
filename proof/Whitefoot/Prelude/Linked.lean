@@ -168,6 +168,13 @@ private theorem extendWindow_ends (q : Place) (a b : Owned) (i : Option Nat) (ne
     · row_ends
   · row_ends
 
+private theorem shortenWindow_ends (q : Place) (a b : Owned) (next : Row P)
+    (h : Fine ctl next) : Fine ctl (shortenWindow q a b next) := by
+  unfold shortenWindow
+  split
+  · exact foldr_ends (fun _ _ hr => .consume _ _ fun _ => hr) (.write _ _ _ h) _
+  · row_ends
+
 private theorem writeWindows_ends (op : WinOp) (at_ : Option Nat) (ws : List (Place × Owned)) :
     ∀ (i : Nat) (vs : List Owned) (next : Row P), Fine ctl next →
       Fine ctl (writeWindows op at_ i ws vs next) := by
@@ -190,14 +197,16 @@ private theorem writeWindows_ends (op : WinOp) (at_ : Option Nat) (ws : List (Pl
       dsimp only
       split
       · exact .write _ _ _ (ih _ _ _ h)
-      · exact extendWindow_ends _ _ _ _ _ (ih _ _ _ h)
+      · split
+        · exact shortenWindow_ends _ _ _ _ (ih _ _ _ h)
+        · exact extendWindow_ends _ _ _ _ _ (ih _ _ _ h)
 
 private theorem natArg_ends (v : Held) (k : Nat → Row P) (h : ∀ n, Fine ctl (k n)) : Fine ctl (natArg v k) := by
   unfold natArg
   row_ends
   exact h _
 
-private theorem takeArgs_ends (a : ActId) (ps : List (Param Ty)) (k : List Held → Row P)
+private theorem takeArgs_ends (a : ActId) (ps : List (BoundaryParam Ty)) (k : List Held → Row P)
     (h : ∀ hs, Fine ctl (k hs)) : Fine ctl (takeArgs a ps k) := by
   induction ps generalizing k with
   | nil => exact h []
@@ -273,8 +282,8 @@ private theorem decision_ends (h : Held) (wish : Option Owned) : Fine (Ends next
     · row_ends
   · row_ends
 
-private theorem exit_ends (hc : cont) (roots : List Root) (work : List (Place × (Owned → List ObjId))) :
-    Fine (Ends next cont) (.finish (.scopeExit roots work next)) :=
+private theorem exit_ends (hc : cont) (ends : List String) (work : List (Place × (Owned → List ObjId))) :
+    Fine (Ends next cont) (.finish (.scopeExit ends work next)) :=
   .finish _ (.inl ⟨trivial, rfl, fun _ hn => ⟨List.mem_singleton.mp hn, hc⟩⟩)
 
 private theorem clearMap_ends (hc : cont) (a : ActId) (m : Held) (walk : Owned → List ObjId) :
@@ -340,8 +349,8 @@ private theorem window_ends (tc : TypeCells Ty) (row : WindowRow) (tys : List Ty
       · row_ends
     · exact ret_ends _
 
-private theorem freeEmpty_ends (hc : cont) (tc : TypeCells Ty) (t : Ty) (q : Place) :
-    Fine (Ends next cont) (freeEmpty tc t q next) := by
+private theorem freeEmpty_ends (hc : cont) (tc : TypeCells Ty) (t : Ty) (a : ActId) (x : String) :
+    Fine (Ends next cont) (freeEmpty tc t a x next) := by
   unfold freeEmpty
   refine .read _ _ fun _ => ?_
   split
@@ -404,7 +413,7 @@ private structure Stays (d : Definition P) (fn : Fn Ty RelClause) (entry next : 
   first : ∀ a, Fine (Ends next (d.after.isSome = true)) (d.first a)
   after : ∀ row, d.after = some row → ∀ a, Fine (Ends next True) (row a)
 
-private theorem object_stays {fn : Fn Ty RelClause} (one : fn.boundary.results.length = 1) (p : Param Ty)
+private theorem object_stays {fn : Fn Ty RelClause} (one : fn.boundary.results.length = 1) (p : BoundaryParam Ty)
     (op : ObjectOp) (entry next : P) : Stays (objectDefinition fn p op entry next) fn entry next := by
   refine ⟨rfl, rfl, one, fun a => ?_, fun row h a => ?_⟩
   · unfold objectDefinition
@@ -434,7 +443,7 @@ private theorem two_stays {fn : Fn Ty RelClause} (one : fn.boundary.results.leng
 
 private theorem leave_ends {next : P} (_ : ActId) : Fine (Ends next True) (ret .unit) := ret_ends _
 
-private theorem object_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {p : Param Ty} {entry next : P}
+private theorem object_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {p : BoundaryParam Ty} {entry next : P}
     {d : Definition P} (one : fn.boundary.results.length = 1)
     (h : supplyObject tc fn p entry next = some d) : Stays d fn entry next := by
   unfold supplyObject at h
@@ -463,7 +472,7 @@ private theorem window_supply {tc : TypeCells Ty} {fn : Fn Ty RelClause} {types 
   · split at h
     · split at h
       · obtain rfl := Option.some.inj h
-        exact two_stays one _ _ (fun _ => freeEmpty_ends trivial _ _ _) leave_ends
+        exact two_stays one _ _ (fun _ => freeEmpty_ends trivial _ _ _ _) leave_ends
       · cases h
     · split at h
       · obtain rfl := Option.some.inj h

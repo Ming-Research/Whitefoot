@@ -3,16 +3,16 @@
 //! them on the graph that holds what the places share once, so its work grows
 //! with the levels.
 
-use super::with_semantics;
+use super::{with_semantics, with_semantics_under};
 use crate::semantic::places::sets::counted::{self, Work};
-use crate::{SemanticOutcome, SemanticRule};
+use crate::{RuleSet, SemanticOutcome, SemanticRule};
 
 /// A function that writes both of its references.
 const PUT: &str = "fn put(first: &u64, second: &u64) -> result: unit writes(first), writes(second) {\n  set first^ = 1_u64;\n  set second^ = 2_u64;\n  return unit;\n}\n\n";
 
 /// The structs of a descent through one of two fields at each level, down to
 /// `leaf`.
-fn field_types(levels: usize, leaf: &str) -> String {
+pub(super) fn field_types(levels: usize, leaf: &str) -> String {
     (1..=levels)
         .map(|level| {
             let below = if level == 1 {
@@ -26,7 +26,7 @@ fn field_types(levels: usize, leaf: &str) -> String {
 }
 
 /// The references `name` takes at each level of that descent.
-fn field_steps(levels: usize, name: &str) -> String {
+pub(super) fn field_steps(levels: usize, name: &str) -> String {
     (0..levels)
         .rev()
         .map(|level| {
@@ -357,4 +357,54 @@ fn an_update_through_a_joined_reference_grows_with_its_levels() {
     };
     grows_with_the_levels("update", shape);
     asks_nothing("update", shape);
+}
+
+/// [REF-1] under the draft's rules a loop header takes one place for each root
+/// from the places a rebound reference enters with, so it lists one at every
+/// depth of a descent, where the active rules list each place.
+#[test]
+fn a_loop_header_lists_one_place_of_a_descent_under_the_drafts_rules() {
+    let body = "  for (i in 0_u64..n) {\n    set q0^ = i;\n    set q0 = &q1^.a;\n  }\n";
+    for (rule_set, levels, listed) in [
+        (RuleSet::Draft, 6, 1),
+        (RuleSet::Draft, 9, 1),
+        // The count sees a list.
+        (RuleSet::Active, 6, 64),
+    ] {
+        let source = fields(levels, "u64", body);
+        counted::take();
+        with_semantics_under(source.as_bytes(), rule_set, |outcome| {
+            assert!(
+                matches!(outcome, SemanticOutcome::Complete(_)),
+                "{source}\n{outcome:?}"
+            );
+        });
+        let work = counted::take();
+        assert_eq!(work.header, listed, "{rule_set:?}, {levels} levels: {work:?}");
+    }
+}
+
+/// [REF-1, REF-2, PRE-1] a loop header that joins two entering places to one
+/// cover ends a reference to a third place below it, for the places a holder
+/// names and for the key sets it follows. The active rules keep both entering
+/// places, so they accept both programs until the switch. The ledger holds the
+/// first program's verdict under the draft's rules alone, and no case for key
+/// sets.
+#[test]
+fn a_third_place_ends_at_a_header_entered_on_two_only_under_the_drafts_rules() {
+    let named = include_str!(
+        "../../../../tests/conformance/next/cases/ref2-neg-loop-entered-on-two-fields-covers-a-third.wf"
+    );
+    let followed = "const names: Array<u8, 2> =[97_u8, 98_u8];\n\nstruct Keys {\n  a: KeySet;\n  b: KeySet;\n  c: KeySet;\n}\n\nfn count(m: &ConcurrentHashMap<u8>, keys: &Keys, pick: Bool) -> result: u64 reads(m), reads(keys.a), reads(keys.b), writes(keys.c) {\n  let chosen = &m^[keys^.a];\n  if pick {\n    set chosen = &m^[keys^.b];\n  }\n  for (i in 0_u64..2_u64) {\n    set chosen = &m^[keys^.a];\n  }\n  key_set_insert(keys: &keys^.c, key: &names[0_u64..1_u64]);\n  return chosen^.len;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
+    for source in [named, followed] {
+        with_semantics_under(source.as_bytes(), RuleSet::Active, |outcome| {
+            assert!(matches!(outcome, SemanticOutcome::Complete(_)), "{source}\n{outcome:?}");
+        });
+        with_semantics_under(source.as_bytes(), RuleSet::Draft, |outcome| {
+            let SemanticOutcome::SourceIssue { issue, .. } = &outcome else {
+                panic!("{source}\n{outcome:?}");
+            };
+            assert_eq!(issue.rule(), SemanticRule::Ref2, "{source}\n{outcome:?}");
+        });
+    }
 }

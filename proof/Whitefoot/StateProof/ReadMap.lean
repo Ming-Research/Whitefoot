@@ -30,7 +30,7 @@ theorem checkedValues_stable {σ : StateSetting} {m : ReadMap} {s body : Stated}
   · exfalso
     have h3 : (if ((s.toValues m avoid).stable && (s.toValues m avoid).scoped) = true then
         pure () else failure : Option Unit) = some _ := h1
-    rw [if_neg hp] at h3
+    rw [ite_eq_right hp] at h3
     cases h3
 
 theorem shaped_source {σ : StateSetting} (hL : StateLaws σ) {ctx : PlaceCtx σ.toRelSetting} {k : PlaceKind}

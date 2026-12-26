@@ -13,7 +13,7 @@
 //! variable names (`leave_out_rebound`).
 
 use super::{
-    Access, CheckedFunction, CheckedStatement, Footprint, PermissionSignature, PlaceMap, PlaceRoot, PlaceStep,
+    Access, CheckedFunction, CheckedStatement, Footprint, NoHandles, PermissionSignature, PlaceMap, PlaceRoot, PlaceStep,
     Program, ResolvedPlace, collect_match_dispatch_reads, push_nested_blocks, set_target_place, visit_read_bindings,
 };
 use crate::NodePath;
@@ -42,6 +42,9 @@ pub(crate) struct OwnAccess {
     /// The reference variable of several places the access may go through,
     /// with the steps below what the variable names.
     pub(crate) through: Option<(BindingId, Vec<PlaceStep>)>,
+    /// The reference variable of several places whose key set the access may
+    /// read [SHARE-2].
+    pub(crate) key_set_of: Option<BindingId>,
 }
 
 /// What a binding used as an access's root names.
@@ -55,7 +58,7 @@ pub(crate) enum Held {
 /// Every statement's own footprint in `function`, at any depth.
 pub(crate) fn own_footprints(function: &CheckedFunction, signatures: &[PermissionSignature]) -> Vec<OwnFootprint> {
     let places = PlaceMap::for_function(function);
-    let program = Program::new(&[], signatures);
+    let program = Program::new(&[], signatures, &NoHandles);
     let mut footprints = Vec::new();
     let mut blocks = vec![function.body.as_deref().unwrap_or_default()];
     while let Some(block) = blocks.pop() {
@@ -258,6 +261,10 @@ fn own_access(places: &PlaceMap, named: &[BindingId], written: bool, place: &Res
             (path.root == place.root).then(|| (*binding, below.to_vec()))
         })
     });
+    let key_set_of = named
+        .iter()
+        .copied()
+        .find(|binding| !written && places.reference_key_sets(*binding).contains(place));
     OwnAccess {
         written,
         roots: std::iter::once(place.root)
@@ -266,5 +273,6 @@ fn own_access(places: &PlaceMap, named: &[BindingId], written: bool, place: &Res
         held,
         path: place.path.clone(),
         through,
+        key_set_of,
     }
 }

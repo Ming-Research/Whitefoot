@@ -190,9 +190,9 @@ impl<'unit> Checker<'_, 'unit> {
                     .get_mut(&declaration)
                     .and_then(|local| local.reference.as_mut())
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-                reference.paths = described.clone();
+                reference.paths = described;
                 reference.anchors = anchors;
-                self.body.record_reference_origins(token.owner, &described);
+                self.body.record_reference(token.owner, reference);
             }
         }
         // [REF-1] a write the backedge carries reaches this header again, so
@@ -229,7 +229,8 @@ impl<'unit> Checker<'_, 'unit> {
         for local in bindings.values_mut() {
             if superseded.contains(&crate::semantic::places::CapturedTerm::Binding(
                 local.binding,
-            )) {
+            )) || local.mode.is_reference()
+            {
                 local.call_value = false;
             }
         }
@@ -926,6 +927,16 @@ impl<'unit> Checker<'_, 'unit> {
             loop_depth,
             AffineProofOwner::InvariantTarget,
         )?;
+        if relation.reads_a_computed_place() {
+            // Only the draft's checker has a value for such a measure.
+            if self.types.declarations.rule_set() == crate::RuleSet::Active {
+                return self
+                    .types
+                    .declarations
+                    .unsupported(crate::UnsupportedSemanticFeature::CompositeValues, node);
+            }
+            self.body.computed_invariants.insert(declaration.id());
+        }
 
         Ok(CheckedLoopInvariant {
             loop_id,
@@ -1652,15 +1663,11 @@ impl<'unit> TypeContext<'unit> {
         endpoint: &CheckedExpression,
     ) -> Result<bool, CheckStop> {
         match endpoint {
-            CheckedExpression::ArrayMeasure { .. } | CheckedExpression::RangeMeasure { .. } => {
-                return Ok(true);
-            }
-            // A measure over a place with any other offset is no term.
-            CheckedExpression::BufferMeasure { root, .. } => return Ok(root.has_term_offsets()),
-            CheckedExpression::ContainerMeasure { root, .. } => return Ok(root.has_term_offsets()),
-            CheckedExpression::RangeElementMeasure { place, .. } => {
-                return Ok(place.has_term_offsets());
-            }
+            CheckedExpression::ArrayMeasure { .. }
+            | CheckedExpression::RangeMeasure { .. }
+            | CheckedExpression::BufferMeasure { .. }
+            | CheckedExpression::ContainerMeasure { .. }
+            | CheckedExpression::RangeElementMeasure { .. } => return Ok(endpoint.measures_a_term()),
             CheckedExpression::ReadStorage { root, .. }
                 if root.readonly_field_term(&self.nominals) =>
             {

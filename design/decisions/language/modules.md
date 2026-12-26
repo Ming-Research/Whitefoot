@@ -3,12 +3,14 @@
 How a program is split into modules: the module graph and its file, what a module's verdict depends on, entries, and cached checking.
 
 ### decision a-program-is-a-graph-of-modules
-A program is a closed graph of modules, each checked on its own against the interfaces it names, and it composes only when every declared function has a verified body [MOD-1, MOD-8].
+A program is a closed graph of modules, each checked on its own against the interfaces its dependencies reach, and it composes only when every declared function has a verified body [MOD-1, MOD-8].
 - replaced: One closed compilation unit with no modules or separate compilation was on main; the owner changed it, because large projects and agents writing interfaces and bodies in parallel need checked modules, and a boundary composed with checked evidence trusts no unverified restatement.
 - rejected: an agent proposed accepting an exported declaration with no currently verified implementation; the owner rejected it, because publishing and linking cannot prove that the implementation meets the declared contract.
 
 ### decision a-module-verdict-reads-only-interfaces
-A module's source verdict depends only on its own records, the graph, the prelude and the interfaces of the modules it may name, never on another module's bodies [MOD-8].
+A module's source verdict depends only on its own records, the graph, the prelude and the interfaces its row reaches, directly or through other rows, never on another module's bodies [MOD-8].
+- replaced: Reading only the interfaces of the modules a module may name was on main; the architect changed it for the owner, because a value of a type two rows away is used by that type's fields and modifiers, which only its own module's interface states.
+- rejected: an agent proposed requiring a module's row to list the module of every type whose values it uses; the architect rejected it for the owner, because graphs would need more dependencies written and programs accepted before could be refused.
 - rejected: an agent proposed checking each module only together with its dependencies' complete bodies; the owner rejected it, because an implementer could not verify a module while a dependency's body is missing or failing, and one module's edit could change another's verdict.
 
 ### decision one-graph-file-declares-module-dependencies

@@ -53,6 +53,8 @@ paths = [
   ":(glob)compiler/tests/**",
   ":(glob)tests/conformance/cases/**",
   "tests/conformance/manifest.jsonl",
+  "tests/conformance/annotations.jsonl",
+  ":(glob)tests/conformance/next/**",
   "tests/conformance/test_runner.py",
   ":(glob)tests/codegen/**",
   ":(glob)tests/programs/**",
@@ -63,9 +65,13 @@ paths = [
   ":(glob).github/test-*.sh",
 ]
 # The data the tests expect: the verdict each conformance case requires, which
-# changes only with the specification (AGENTS.md, "Specification and test
-# integrity").
-expected = ["tests/conformance/manifest.jsonl"]
+# changes only with the specification, and each entry of the draft's verdict
+# ledger (AGENTS.md, "Specification and test integrity").
+expected = [
+  "tests/conformance/manifest.jsonl",
+  "tests/conformance/annotations.jsonl",
+  ":(glob)tests/conformance/next/ledger/**",
+]
 
 # The batch manifest input for the workflows in [ci.fast] and [ci.full].
 # The engine checks a lot's last commit before merging its works together.
@@ -96,10 +102,11 @@ test_stop_input = ""
 budget_input = "budget_seconds"
 # A run not complete by then is cancelled, and said as what it found. The
 # workflow's job that builds and runs the tests stops at 20 minutes
-# (`tests_job_minutes` in fast.yml), including the build; the job `proof` may
-# run for 90, and its build is stopped before that
-# (.github/proof-check.sh).
-too_long = "95m"
+# (`tests_job_minutes` in fast.yml), including the build. The check `proof` runs
+# up to four jobs one after another, of at most 10, 60, 90 and 5 minutes: the
+# choice of the start, the parts of a divided Lean build, the job that judges it
+# and the results. `proof-room.sh` counts divided checks over the same time.
+too_long = "170m"
 
 [ci.full]
 # Every check a merge needs (AGENTS.md, "Branch and main boundary" and
@@ -109,7 +116,8 @@ too_long = "95m"
 # concurrent map's sanitizers each check only where the change touches their
 # paths; and design readiness checks the change log of the specification. The
 # engine starts them together on the commit to merge and can repeat a run when
-# needed.
+# needed. `ahead` names those the engine may also start early, on the next
+# queued lot's commit; such a run is never a pass.
 workflows = [
   "gate.yml",
   "io-hosts.yml",
@@ -118,6 +126,20 @@ workflows = [
   "map-sanitizers.yml",
   "design-readiness.yml",
 ]
+ahead = ["proof.yml"]
+# While a work waits, the engine runs each `precheck` workflow on it before its
+# turn, on a throw-away commit that never merges and on main's ref. A precheck's
+# pass is not the merge check: the work's turn still runs every workflow above.
+# Each `precheck` name must also be in `workflows`. An early run (`ahead`) is
+# written into the first work of the next lot that has no precheck running, and
+# is not written while every work of that lot has one.
+precheck = ["proof.yml"]
+# At most this many works are checked before their turn at once. A run that
+# replaces one whose base has moved is not counted: the replaced run is
+# cancelled as its round stops, and GitHub ends it after the engine's cancel
+# request, so for a while more than this many may run. A check before its turn
+# keeps no Lean build or module timings (proof.yml).
+precheck_most = 8
 # The fast workflow runs this check beside the workflows above, on the same
 # commit; where it fails, the engine cancels those still running and runs it
 # again on the commit and on main's head to judge the work by it. Only
@@ -130,9 +152,11 @@ runners = ["github"]
 # As for the fast workflow: libtest cannot stop one test, and the results carry
 # each test's seconds.
 test_stop_input = ""
-# How long one of the workflows may take, its wait for a runner included. Its
-# longest job, the Lean model's in proof.yml, may take 90 minutes.
-too_long = "100m"
+# How long one of the workflows may take, its wait for a runner included. The
+# longest, proof.yml, runs four jobs one after another, of at most 10, 60,
+# 90 and 5 minutes: the choice, the parts of a divided Lean build, the job that
+# judges it and the results.
+too_long = "170m"
 # After a lot's check passes, the engine publishes a check run named
 # `wf-agents check` on the lot's last commit. On a push to main, Gate, I/O hosts
 # and sanitizers reuse the results when `.github/lot-check.py` verifies the
@@ -187,10 +211,10 @@ start_every = { "weekly.yml" = "7d" }
 # `$HOME/.cache/whitefoot-measure` by `.github/measure-build-cache.sh`, so only
 # the first slice that needs a commit pays for building it.
 #
-# The timing workflows that are none of these stay as the owner starts them
-# (`par-suite` and the competitor comparison of `io-bench` and `scale-echo`, on
-# the whole 14900K), and the scoreboard of `compute-bench` runs on hosted
-# machines.
+# The manual timing workflows that are none of these run on hosted machines:
+# the scoreboard of `compute-bench`, and `par-suite`, which is a trend there and
+# gives no verdict. The competitor comparison and the echo sweep have scripts
+# and no workflow. Nothing is timed on the 14900K.
 
 [ci.measure.compute-regression]
 about = """whether a change makes one of the five compute kernels (`tests/programs/compute`) slower or faster: the piece `KERNEL-wWIDTH`, a kernel's image at 1, 2 and (on four CPUs) 4 workers, each side built from its own commit with its own compiler (`measure/compute-regression`); `arguments`: `kernels=a,b`, and `control=slow`, the known-slowdown control, whose candidate repeats real work in each call and so must read slower than the base"""
@@ -293,7 +317,7 @@ file = "measurement.csv"
 metrics = { wall = "s" }
 
 [ci.measure.compare-firn]
-about = """requests per second and server CPU microseconds per request of the Firn server, `firn-test` of Firn-wf at the commit `.github/measure-programs.pin` names, built by each side's compiler, against redis-benchmark: the piece `TEST-dDEPTH-cCPUS`, a test of redis-benchmark's default suite (mset, set and get, the default, or ping_inline, ping_mbulk, incr, lpush, rpush, lpop, rpop, sadd, hset, spop, zadd, zpopmin, lrange_100, lrange_300, lrange_500, lrange_600) at a pipeline depth (16, 1) on 1 or 2 server CPUs, the server's CPUs on distinct physical cores and four client CPUs (`measure/compare-firn`). A reading at depth 16 is five server launches added together, because a launch runs at one of two rates about 8 in a hundred apart (`research/experiments/compare-firn-nuc`). `client_busy` is the busiest client CPU's time over its wall time; the server's busy share of its CPUs is `rps * us_per_request / (CPUS * 1e6)`. On a host where the client needs CPU 0's core for two server CPUs, such as the NUC, depth 1 on two is left out by default and refused when asked (the client bounds the rate; comparing it takes a larger host such as the i9-14900K, with the owner's approval), and there GET and SET at depth 16 on two run with their clients busy 99 to 100 in a hundred, so a speed-up may read small, while MSET's clients have room (51 to 67 in a hundred busy). SET and GET at depth 1 on one CPU also run with clients near their limit (96 to 97 in a hundred busy), so a speed-up there may read small too; read `client_busy` beside it. `arguments`: `tests=`, `depths=`, `cpus=`; a request naming `depths=` or `cpus=` gets every combination of its words and the defaults or is refused before anything is built"""
+about = """requests per second and server CPU microseconds per request of the Firn server, `firn-test` of Firn-wf at the commit `.github/measure-programs.pin` names, built by each side's compiler, against redis-benchmark: the piece `TEST-dDEPTH-cCPUS`, a test of redis-benchmark's default suite (mset, set and get, the default, or ping_inline, ping_mbulk, incr, lpush, rpush, lpop, rpop, sadd, hset, spop, zadd, zpopmin, lrange_100, lrange_300, lrange_500, lrange_600) at a pipeline depth (16, 1) on 1 or 2 server CPUs, the server's CPUs on distinct physical cores and four client CPUs (`measure/compare-firn`). A reading at depth 16 is five server launches added together, because a launch runs at one of two rates about 8 in a hundred apart (`research/experiments/compare-firn-nuc`). `client_busy` is the busiest client CPU's time over its wall time; the server's busy share of its CPUs is `rps * us_per_request / (CPUS * 1e6)`. GET, SET and MSET at depth 1 are driven by `redis-load`, a client that costs less CPU a request than redis-benchmark and checks every reply, so that the server is what bounds `rps` (`research/experiments/compare-firn-nuc`); every other piece by redis-benchmark, and the two clients' numbers are not to be set beside each other. On a host where the client needs CPU 0's core for two server CPUs, such as the NUC, depth 1 on two is measured for GET, SET and MSET only and refused for another test, and there GET and SET at depth 16 on two run with their clients busy 99 to 100 in a hundred, so a speed-up may read small, while MSET's clients have room (51 to 67 in a hundred busy). A redis-benchmark test at depth 1 on one CPU may run with clients near their limit too; read `client_busy` beside it. A request that names neither `depths=` nor `cpus=` leaves depth 1 on two server CPUs out, because its pieces do not fit with the others in the hour; a piece a request ended for time is settled by a request of fewer pieces. `arguments`: `tests=`, `depths=`, `cpus=`; a request naming `depths=` or `cpus=` gets every combination of its words and the defaults or is refused before anything is built"""
 workflow = "measure.yml"
 runners = ["nuc"]
 # Two server CPUs and four client CPUs at most.
@@ -403,7 +427,7 @@ delete_branch = false
 # `publish_runs` of [ci.full] to false. If the engine cannot write the record
 # (for example, the GitHub App lacks Checks write permission), no lot merges.
 # Fix publication or have the owner merge the rollback outside the engine.
-lot_most = 2
+lot_most = 4
 
 # The paths that govern the project's agents and checks, which the owner
 # changes: where a work's change touches one, the work says why, and the

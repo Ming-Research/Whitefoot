@@ -1,0 +1,11 @@
+fn probe(a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], i: u64) -> r: u64 reads(b) contract {
+  requires i < b^.len;
+  requires b^[i].len < a^.len;
+} {
+  invariant low: 0_u64 <= a^[b^[i].len].len;
+  return b^[i].len;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

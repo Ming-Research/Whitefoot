@@ -171,7 +171,7 @@ theorem ret_member {r : List Owned} (member : st.member = true)
 
 /-- A scope exit goes on at its successor, owing the releases it names
 through the strand's redirects. -/
-theorem scopeExit_exact {ends : List Root} {rel : List (Place × (Owned → List ObjId))} {next : P}
+theorem scopeExit_exact {ends : List String} {rel : List (Place × (Owned → List ObjId))} {next : P}
     (h : applyControl env m1 st f callers (.scopeExit ends rel next) accs eff = .next m₂ e) :
     m₂.strands = setL m1.strands { st with
       frames := { f with point := next } :: callers,
@@ -257,7 +257,7 @@ theorem pending_strands {st : Strand P} {p : Pending} {e : List Effect}
       cases h
       obtain ⟨_, same, ends⟩ := JoinWrites.releaseLog (W := fun _ => True) rel trivial
       refine .inl ⟨pend, fun a mem => ?_, fun _ eq => (by cases eq), ?_⟩
-      · obtain ⟨_, _, eq⟩ := ends _ mem
+      · obtain ⟨_, eq⟩ := ends _ mem
         cases eq
       · rw [Strands.setStrand_strands, same]
     · cases h
@@ -289,7 +289,7 @@ theorem endHandle_noDrop {s : StrandId} {o : ObjId} {r : Option Place} {pend : L
     (h : endHandle m s o r = .ok (n, pend)) : ∀ a, Pending.drop a ∉ pend := by
   intro a mem
   obtain ⟨_, _, ends⟩ := JoinWrites.endHandleLog (W := fun _ => True) h
-  obtain ⟨_, _, eq⟩ := ends _ mem
+  obtain ⟨_, _, eq, _⟩ := ends _ mem
   cases eq
 
 theorem close_noDrop {s : StrandId} {hs : List ObjId} {handle dest : Place} {pend : List Pending}

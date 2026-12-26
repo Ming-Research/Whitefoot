@@ -1,0 +1,61 @@
+struct Leaf {
+  value: u64;
+  invariant small(leaf): leaf.value <= 9_u64;
+}
+
+struct Fork1 {
+  left: Leaf;
+  right: Leaf;
+}
+
+struct Fork2 {
+  left: Fork1;
+  right: Fork1;
+}
+
+struct Fork3 {
+  left: Fork2;
+  right: Fork2;
+}
+
+struct Fork4 {
+  left: Fork3;
+  right: Fork3;
+}
+
+struct Fork5 {
+  left: Fork4;
+  right: Fork4;
+}
+
+struct Fork6 {
+  left: Fork5;
+  right: Fork5;
+}
+
+struct Fork7 {
+  left: Fork6;
+  right: Fork6;
+}
+
+struct Fork8 {
+  left: Fork7;
+  right: Fork7;
+}
+
+struct Fork9 {
+  left: Fork8;
+  right: Fork8;
+}
+
+fn end(cell: Shared<Fork9>) -> result: unit pure waits {
+  let closed = spawn shared_close::<Fork9>(shared: move cell);
+  match closed {
+    Some(value: state) => {
+      return unit;
+    }
+    None() => {
+      return unit;
+    }
+  }
+}

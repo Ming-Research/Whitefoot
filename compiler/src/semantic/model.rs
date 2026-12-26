@@ -4,9 +4,18 @@ pub(crate) use super::cell_content::{CellContent, ExclusiveContent};
 
 mod atomic;
 mod mentions;
+mod separation;
 mod subscript;
-pub(crate) use atomic::{CheckedTarget, CheckedTargetKind, first_rebinding};
+pub(crate) use atomic::{
+    CheckedStateParts, CheckedStateWrite, CheckedTarget, CheckedTargetKind, first_rebinding,
+};
 pub(crate) use mentions::{FunctionMentions, expression_children};
+pub(crate) use separation::{
+    CheckedCallAccess, CheckedCallOffset, CheckedCallSeparation, CheckedCallStep,
+    CheckedHeldProtectionUse, CheckedPreservation, CheckedReferenceEvent, CheckedReferenceHolder,
+    CheckedReferencePreservationUse, CheckedSeparation, CheckedSeparationJudgment,
+    CheckedSeparationOccasion, EventNames, NamedBinding,
+};
 pub(crate) use subscript::CheckedPlaceSubscript;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -231,6 +240,16 @@ pub(crate) struct CheckedAffineRelation {
     pub(crate) equality: bool,
 }
 
+impl CheckedAffineRelation {
+    /// Whether a side reads a measure whose place is no [ENT-2] term, for
+    /// which the flow has no value.
+    pub(crate) fn reads_a_computed_place(&self) -> bool {
+        [&self.left, &self.right].into_iter().flat_map(CheckedAffineExpression::postorder).any(|factor| {
+            matches!(&factor.kind, CheckedAffineExpressionKind::Measure(measure) if !measure.measures_a_term())
+        })
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedLoopInvariant {
     pub(crate) loop_id: CheckedLoopId,
@@ -328,6 +347,18 @@ pub(crate) enum ConstOperation {
 }
 
 impl ConstOperation {
+    /// The operation a bare operator spells.
+    pub(crate) fn of(operator: &[u8]) -> Option<Self> {
+        match operator {
+            b"+" => Some(Self::Add),
+            b"-" => Some(Self::Subtract),
+            b"*" => Some(Self::Multiply),
+            b"/" => Some(Self::Divide),
+            b"%" => Some(Self::Remainder),
+            _ => None,
+        }
+    }
+
     pub(crate) const fn spelling(self) -> &'static str {
         match self {
             Self::Add => "+",
@@ -830,6 +861,19 @@ impl CheckedMeasure {
         }
     }
 
+    /// The measure of the same value that bounds this one from above in every
+    /// state, where the measured type has it [TYPE-12]: a length and a head
+    /// are at most the capacity, a page count at most the length. A type with
+    /// no capacity bounds neither its length nor its head.
+    pub(crate) fn bounded_by(self, measured: MeasuredKind) -> Option<Self> {
+        let beside = match self {
+            Self::Length | Self::Head => Self::Capacity,
+            Self::Pages => Self::Length,
+            Self::Capacity | Self::Bytes => return None,
+        };
+        (self.cell(measured) != MeasureCell::Absent && beside.cell(measured) != MeasureCell::Absent).then_some(beside)
+    }
+
     /// The [MSR-1] member spelling of this measure: a measure is read as a
     /// member of the measured place, `p.len`, and the v0.59 `len_of(p)`
     /// former is not a v0.60 spelling [OP-15, TYPE-10].
@@ -890,7 +934,7 @@ impl CheckedMeasure {
             ) => MeasureCell::ExactRuntime,
             // Front-moving operations publish a Ring's window origin
             // two-sidedly [MSR-1, OP-10]. Key-set additions publish len
-            // two-sidedly, a key already held adding none [SHARE-1].
+            // two-sidedly, a key already held adding none [PRE-1].
             (MeasuredKind::ConstantRing | MeasuredKind::RuntimeRing, Self::Head)
             | (MeasuredKind::KeySet, Self::Length) => MeasureCell::Bounded,
             // `head` is absent on every row but the two `Ring` rows, and
@@ -1504,6 +1548,13 @@ impl CheckedIntegerOperation {
         )
     }
 
+    pub(crate) const fn is_comparison(self) -> bool {
+        matches!(
+            self,
+            Self::Equal | Self::NotEqual | Self::Less | Self::LessEqual | Self::Greater | Self::GreaterEqual
+        )
+    }
+
     pub(crate) const fn operand_count(self) -> usize {
         match self {
             Self::AbsoluteWrap
@@ -1900,6 +1951,22 @@ impl CheckedSegmentSelect {
             Self::Page(index) => super::places::PlaceStep::Page(index.captured),
             Self::All(range) => super::places::PlaceStep::Range(*range),
         }
+    }
+
+    /// The steps from the `Segments` or `Paged` place to the length that
+    /// evaluating this selection reads [REF-4, OP-15]. Selecting a page reads
+    /// `p.len` wherever it is written. A segment's length and, for `all`,
+    /// `s.len` are read where the selection forms a reference, which captures
+    /// its length, and by no direct access through the selection [OP-4].
+    pub(crate) fn length_read(&self, forms_reference: bool) -> Option<Vec<super::places::PlaceStep>> {
+        let mut steps = match self {
+            Self::Page(_) => Vec::new(),
+            Self::One(_) if forms_reference => vec![self.place_step()],
+            Self::All(_) if forms_reference => Vec::new(),
+            Self::One(_) | Self::All(_) => return None,
+        };
+        steps.push(super::places::PlaceStep::Measure(CheckedMeasure::Length));
+        Some(steps)
     }
 }
 
@@ -2526,6 +2593,9 @@ pub(crate) enum CheckedExpression {
     BorrowRangeIndex {
         carrier: NodePath,
         place: Box<CheckedRangeElementPlace>,
+        /// As [`Self::BorrowAddressed`] has them.
+        writable: bool,
+        write_places: super::places::Places,
     },
     /// One [MSR-1] measure of a storage shape [TYPE-9], read as its [OP-1]
     /// reader row. One quantity, one name, term and reader alike.
@@ -2557,6 +2627,9 @@ pub(crate) enum CheckedExpression {
         /// The `Segments<T>` or `Paged<T>` place.
         root: CheckedSegmentSource,
         segment: CheckedSegmentSelect,
+        /// Whether this is a written reference, and not the run a direct
+        /// access selects, which [`CheckedRangeRoot::formation`] holds [OP-4].
+        forms_reference: bool,
         element: CheckedElement,
         element_type: CheckedType,
     },
@@ -2572,7 +2645,10 @@ pub(crate) enum CheckedExpression {
         carrier: NodePath,
         root: CheckedContainerRoot,
         /// Whether ordinary ownership and the function's row permit writes
-        /// through every resolved target at this formation [SET-1, EFF-2].
+        /// through every resolved target at this formation [SET-1, EFF-2],
+        /// and the call it is formed as an argument of, if any, may write
+        /// through it by its row. A map's entries are selected to write, and
+        /// the map may change, only where this holds [SHARE-2].
         writable: bool,
         /// Resolved places at formation, including every alternative
         /// of a reference. Split lowering refines captured places from the
@@ -2626,6 +2702,17 @@ pub(crate) enum CheckedExpression {
 }
 
 impl CheckedExpression {
+    /// Whether a measure's place is an [ENT-2] term, as one with a computed
+    /// subscript offset is not; true for an expression that is no measure.
+    pub(crate) fn measures_a_term(&self) -> bool {
+        match self {
+            Self::BufferMeasure { root, .. } => root.has_term_offsets(),
+            Self::ContainerMeasure { root, .. } => root.has_term_offsets(),
+            Self::RangeElementMeasure { place, .. } => place.has_term_offsets(),
+            _ => true,
+        }
+    }
+
     /// Exact PRV-1 carrier node for a positive explicit-dataflow edge.
     pub(crate) const fn carrier(&self) -> Option<&NodePath> {
         match self {
@@ -3133,6 +3220,24 @@ pub(crate) struct CheckedHeldCall {
     pub(crate) atomic: Option<NodePath>,
 }
 
+/// A clause of a function's contract the active formation stops at as a form
+/// it does not implement and the draft's formation forms, under the draft's
+/// rules. The active checker judges it nowhere, so only the new checker's
+/// answers may accept a program that depends on it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct MovedClause {
+    pub(crate) place: super::RelationPlace,
+    /// The node its contract is kept under: a requirement's expression, or a
+    /// postcondition's block.
+    pub(crate) node: NodePath,
+    pub(crate) relation: super::kernel::relation::Relation<super::kernel::relation::Read>,
+    /// Each subscript the relation's reads form.
+    pub(crate) subscripts: Vec<super::kernel::relation::Subscript>,
+    /// The active formation's stop, which a function that keeps the active
+    /// verdict reports.
+    pub(crate) stop: super::SemanticUnsupported,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedFunction {
     /// A function-kind hypothesis belongs to symbolic template checking.
@@ -3190,6 +3295,9 @@ pub(crate) struct CheckedFunction {
     /// constructs this metadata; the shared entailment flow proves every
     /// clause at every selected exit.
     pub(crate) postconditions: Vec<super::postcondition::CheckedPostcondition>,
+    /// The clauses among neither list, `requires` before `ensures`, each in
+    /// source order; none under the active rules.
+    pub(crate) moved_clauses: Vec<MovedClause>,
     /// [RANGE-1] every range clause of the function: its range `requires`,
     /// each loop's range invariants, each counted loop's cross-iteration
     /// certificate, and the certificates the range judgment found to hold.
@@ -3201,6 +3309,15 @@ pub(crate) struct CheckedFunction {
     /// never mutable reference-holder links to expand again. This inventory is
     /// not authority for the holder's target at any particular program point.
     pub(crate) reference_origins: Vec<super::places::Places>,
+    /// Under the draft's rules, the statements that may begin while an
+    /// earlier named reference to an entry of a map, or below one, is still
+    /// valid [REF-2]: an entry a statement on this list left `None` is kept,
+    /// since that reference may name it. Empty under the active rules, whose
+    /// maps keep every entry a hold's statement wrote until the hold ends.
+    pub(crate) entry_reference_statements: Vec<NodePath>,
+    /// [SHARE-2] the key sets each reference holder depends on, gathered as
+    /// `reference_origins` is and indexed alike.
+    pub(crate) reference_key_sets: Vec<super::places::Places>,
     /// Whether the independently established body-entry requirements close to
     /// a contradiction. The contradiction is retained proof metadata.
     pub(crate) body_disposition: CheckedBodyDisposition,
@@ -3211,6 +3328,8 @@ pub(crate) struct CheckedFunction {
     /// the pairwise comparison could not separate by syntax alone, each
     /// submitted to the entailment fragment where the call is walked.
     pub(crate) call_separations: Vec<CheckedCallSeparation>,
+    /// The judgments those questions list the pairs of paths of, each once.
+    pub(crate) separations: Vec<CheckedSeparation>,
     /// Finite optional [PAR-1] range questions planned from the complete
     /// structural footprints before entailment walks their first statements.
     pub(crate) permission_separation_queries: Vec<super::permission::PermissionSeparationQuery>,
@@ -3246,6 +3365,25 @@ pub(crate) struct CheckedWaiting {
     /// the block, or at block end [WAIT-3]. Proof annotations at any depth
     /// have no part in choosing the site.
     pub(crate) context_awaits: Vec<CheckedContextAwait>,
+    /// [OP-5] The deletions of a conditional's test that would make a bound
+    /// start of `context_starts` be joined later.
+    pub(crate) moved_joins: Vec<CheckedMovedJoin>,
+}
+
+/// [OP-5, WAIT-3] deleting the test of `link` and keeping its `keep` branch
+/// would join a bound start after an executable statement it is joined before.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CheckedMovedJoin {
+    /// The `if_stmt`, the later link of a value chain, or the `let_stmt` of a
+    /// value chain's first link.
+    pub(crate) link: NodePath,
+    pub(crate) keep: bool,
+    /// Whether the start stands before the statement that holds the test,
+    /// and not in the kept branch's own block.
+    pub(crate) earlier: bool,
+    /// Whether the condition is evaluated in a statement of its own in front
+    /// of what is left, as a repair leaves one that calls a function.
+    pub(crate) condition_stays: bool,
 }
 
 /// [WAIT-3] where one bound context start is joined.
@@ -3273,76 +3411,6 @@ impl CheckedContextAwait {
         }
         index
     }
-}
-
-/// One position question the checker could not settle by syntax.
-///
-/// A mandatory call-effect pair [EFF-5], a write's preservation of a later
-/// reference use [REF-2] or two handle places of one atomic statement
-/// [SHARE-2] requires separation [OWN-7]. A window selection additionally
-/// requires its captured bound to survive a call [OP-10].
-/// The checker holds the actual argument spellings and the live
-/// reference state, so it owns the comparison; what it cannot do is discharge
-/// the index or range goal, which is the fixed [ENT-6] families' work under
-/// [MSR-4]'s disposition. This record is that handover, and the diagnostic it
-/// carries cites EFF-5 or OP-11 at the call, SHARE-2 at the target, or REF-2
-/// at the reference use.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedCallSeparation {
-    /// The call, set commit or atomic statement whose proof context answers
-    /// the query: after call transfer for WindowBound, before the write otherwise.
-    pub(crate) site: NodePath,
-    /// The rule whose separation this is, when no reference use names one.
-    pub(crate) occasion: CheckedSeparationOccasion,
-    /// A demanded REF-2 use; preservation is proved at `site` in its occasion
-    /// context and diagnosed at this later use.
-    pub(crate) reference_use: Option<CheckedReferencePreservationUse>,
-    /// HOLD-1 uses the same position families, retaining its call diagnostic.
-    pub(crate) held_use: Option<CheckedHeldProtectionUse>,
-    pub(crate) positions: Vec<CheckedCallSeparationPositions>,
-    /// Erased index expressions instantiated in this call's entry state.
-    /// Their captures serve only this separation, never runtime evaluation.
-    pub(crate) contract_indices: Vec<(super::places::CapturedValue, super::goal::GoalExpression)>,
-    /// The window a position beside one of its parts reads `r.len` of
-    /// [WIN-2]: the place both paths reach above the divergence.
-    pub(crate) window: Option<super::places::ResolvedPlace>,
-    /// The substituted paths as the diagnostic renders them, ending at the
-    /// first differing range frames when their separation is the question.
-    pub(crate) left_spelling: String,
-    pub(crate) right_spelling: String,
-    /// Whether one reference argument supplies both paths [EFF-5], so that
-    /// passing only one of them is no repair [DIAG-1].
-    pub(crate) one_argument: bool,
-}
-
-/// Which judgment asks a [`CheckedCallSeparation`].
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum CheckedSeparationOccasion {
-    /// A captured window-selection bound [OP-10], judged after this call's
-    /// kills and published exit relations rather than in its entry state.
-    WindowBound,
-    /// Two entries of one call's substituted row [EFF-5].
-    Call,
-    /// Exchange's possible ancestry is refused by OP-11, rather than EFF-5.
-    Exchange,
-    /// Two targets of one atomic statement whose handle places overlap
-    /// unless their positions differ, where one is a whole target [SHARE-2].
-    /// The site is the atomic statement, judged when it begins, and the
-    /// diagnostic cites the later target.
-    AtomicTargets(NodePath),
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedReferencePreservationUse {
-    pub(crate) site: NodePath,
-    pub(crate) binder: String,
-    pub(crate) event: &'static str,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct CheckedHeldProtectionUse {
-    pub(crate) site: NodePath,
-    pub(crate) requirement: NodePath,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -3382,15 +3450,28 @@ impl CheckedCallSeparationPositions {
     /// A candidate reading an unnamed value is never proved, and a pair with
     /// no other candidate is one no named position separates [EFF-5, OWN-7].
     pub(crate) fn names_its_values(self) -> bool {
-        use super::places::{CaptureId, CapturedRange, CapturedTerm, CapturedValue};
+        use super::places::{CaptureId, CapturedTerm};
+        self.reads_only(|index| {
+            !matches!(
+                (index.capture, index.term),
+                (CaptureId::Source(_), CapturedTerm::Opaque)
+            )
+        })
+    }
+
+    /// Whether every value this candidate's proof reads was evaluated: the
+    /// new checker gives each such value one of its state, an opaque index
+    /// included, and none to the unknown marker.
+    pub(crate) fn captures_its_values(self) -> bool {
+        self.reads_only(|_| true)
+    }
+
+    /// Whether the candidate reads no unknown marker, and `admits` each
+    /// index it reads.
+    fn reads_only(self, admits: impl Fn(super::places::CapturedValue) -> bool) -> bool {
+        use super::places::{CapturedRange, CapturedValue};
         let captured = |value: CapturedValue| value != CapturedValue::unknown();
-        let named = |index: CapturedValue| {
-            captured(index)
-                && !matches!(
-                    (index.capture, index.term),
-                    (CaptureId::Source(_), CapturedTerm::Opaque)
-                )
-        };
+        let named = |index: CapturedValue| captured(index) && admits(index);
         let named_range = |range: CapturedRange| captured(range.start) && captured(range.end);
         match self {
             Self::Indices(left, right) => named(left) && named(right),
@@ -3442,6 +3523,9 @@ pub(crate) struct CheckedEffects {
 
 #[derive(Debug)]
 pub(crate) struct CheckedProgramData {
+    /// The rules the program was judged under, which decide what a map is:
+    /// a shared object's whole state, or an ordinary value.
+    pub(crate) rule_set: crate::RuleSet,
     pub(crate) nominals: Vec<CheckedNominal>,
     /// [BLK-4, DIAG-2] retained confinement for each complete nominal,
     /// including phantom brands. Structural types carry their region and

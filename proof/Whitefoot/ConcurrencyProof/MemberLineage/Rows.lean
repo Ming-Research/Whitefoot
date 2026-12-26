@@ -22,7 +22,7 @@ structure Executing (c : C) (env : Env) (last m n u : Machine P) (st : Strand P)
   turn : Turn c env last m n st
   frames : st.frames = f :: fs
   pending : st.pending = []
-  quiet : Quiet st.origin [] m u
+  quiet : Quiet Any st.origin [] m u
   operands : Operands env m f.origin ctl
   waits : ctl.waits = true → st.member = false
   launch : ∀ entries cells next, ctl = .overlap entries cells next →
@@ -51,7 +51,9 @@ theorem Executing.go (r : Executing c env last m n u st f fs ctl) (pt : P) :
     Edit m st { running st with frames := { f with point := pt } :: fs } :=
   Edit.go (ps := []) r.turn.ok r.frames pt (by simp [Queue])
 
-theorem Turn.contextOfWait (d : Turn c env last m n st) (facts : MemberFacts c env J V den T last)
+theorem State.contextOfWait (h : State c env last m) (get : m.strand? st.id = some st)
+    (live : st.completed = false) (path : PassesThrough c env last m)
+    (sites : SitesFaithfulIn c J V den env last) (permitted : PermittedChoice J V env)
     (mode : st.mode = .run) (pending : st.pending = []) (frames : st.frames = f :: fs)
     {store : Store} {evs : List RowEvent}
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl)
@@ -59,17 +61,25 @@ theorem Turn.contextOfWait (d : Turn c env last m n st) (facts : MemberFacts c e
   cases member : st.member with
   | false => rfl
   | true =>
-    obtain ⟨key, tk⟩ := d.state.marked _ d.get member
-    obtain ⟨b, occurs, starts, _⟩ := d.state.launch _ d.get d.live _ tk
-    have sub := (d.ok.stack.frame f (by rw [frames]; exact List.mem_cons_self)).owner.under
-    have barred := facts.faithful.sites.2.1 m st f fs store evs ctl st.id key d.path
-      (List.mem_of_find?_eq_some d.get) mode pending frames row wait tk.1 sub
+    obtain ⟨key, tk⟩ := h.marked _ get member
+    obtain ⟨b, occurs, starts, _⟩ := h.launch _ get live _ tk
+    have sub := ((h.get get).stack.frame f (by rw [frames]; exact List.mem_cons_self)).owner.under
+    have barred := sites.2.1 m st f fs store evs ctl st.id key path
+      (List.mem_of_find?_eq_some get) mode pending frames row wait tk.1 sub
     obtain ⟨origin, site, _, index, _⟩ := starts
-    have ok := MemberSite.unbarred occurs facts.faithful.sites facts.permitted index
+    have ok := MemberSite.unbarred occurs sites permitted index
     rw [site, origin] at barred
     simp [Member.barred, barred] at ok
 
--- spec PAR-1 5b667647bb999256
+theorem Turn.contextOfWait (d : Turn c env last m n st) (sites : SitesFaithfulIn c J V den env last)
+    (permitted : PermittedChoice J V env)
+    (mode : st.mode = .run) (pending : st.pending = []) (frames : st.frames = f :: fs)
+    {store : Store} {evs : List RowEvent}
+    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl)
+    (wait : ctl.waits = true) : st.member = false :=
+  d.state.contextOfWait d.get d.live d.path sites permitted mode pending frames row wait
+
+-- spec PAR-1 dc35131b6545d3cd
 /-- A taken member's self-tail transfer is not from its first frame: the
 transfer's owed drop is of the activation it leaves, so the member's first
 activation `(y, 0)`, whose bindings hold the copies of the cells it
@@ -98,7 +108,8 @@ def Controls (c : C) (env : Env) (last : Machine P) : Prop :=
     Yields n (applyControl env u (running st) f fs ctl accs eff) →
       Advance c env last m n st.id
 
-theorem Turn.row (d : Turn c env last m n st) (facts : MemberFacts c env J V den T last)
+theorem Turn.row (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env last)
+    (sites : SitesFaithfulIn c J V den env last) (permitted : PermittedChoice J V env)
     (controls : Controls c env last) (mode : st.mode = .run) (pending : st.pending = [])
     (run : Yields n (rowStep c env m { st with steps := st.steps + 1 })) :
     Advance c env last m n st.id := by
@@ -112,16 +123,16 @@ theorem Turn.row (d : Turn c env last m n st) (facts : MemberFacts c env J V den
   split at run
   · cases run
   · rename_i store evs control row
-    have src := facts.faithful.stayLocal.1 m st f fs store evs control (d.taken mode)
+    have src := localRows.1 m st f fs store evs control (d.taken mode)
       (List.mem_of_find?_eq_some d.get) mode pending frames row
     have act := (d.ok.stack.frame f (by rw [frames]; exact List.mem_cons_self)).origin
     have origin : st.origin = f.origin := by rw [Strand.origin, frames]
     have safe := d.ok.safe
     rw [origin] at safe
-    obtain ⟨ops, q⟩ := rowQuiet d.state.roots act safe row src
+    obtain ⟨ops, q⟩ := rowQuiet (N := Any) d.state.roots act safe row src
     rw [← origin] at q
     refine controls m n _ st f fs control _ _
-      ⟨d, frames, pending, q, ops, d.contextOfWait facts mode pending frames row, ?_⟩ run
+      ⟨d, frames, pending, q, ops, d.contextOfWait sites permitted mode pending frames row, ?_⟩ run
     intro entries cells next eq take
     subst control
     exact ⟨store, d.before, d.get, mode, pending, ⟨fs, frames⟩, ⟨evs, row⟩, take, d.rowRun mode, d.after⟩

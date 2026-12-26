@@ -308,6 +308,25 @@ pub struct IrAnalysisTables {
 }
 
 impl IrAnalysisTables {
+    /// [STATE-5] Whether `role`, a parameter's of `block`, is the binder of
+    /// the counted loop `block` heads. The binder holds a value of its own
+    /// there whether or not a backedge returns to the header, so this
+    /// parameter stands where any other with one incoming definition is
+    /// replaced by it.
+    pub(crate) fn counted_binder(&self, block: usize, role: &IrParameterRole) -> bool {
+        let binder = u32::try_from(block)
+            .ok()
+            .and_then(|block| self.loops.get(&block))
+            .and_then(|inputs| inputs.binder);
+        match (binder, role.of) {
+            (Some(binder), IrParameterOf::Content(root)) => self
+                .roots
+                .get(root.index())
+                .is_some_and(|root| root.key == IrRootKey::Storage(CheckedPlaceRoot::Binding(binder))),
+            _ => false,
+        }
+    }
+
     /// Whether the tables hold nothing but source nodes, as in the run
     /// phase.
     pub(crate) fn only_nodes(&self) -> bool {
@@ -380,6 +399,11 @@ pub enum IrProof {
     Postcondition { record: u32, value: IrValueId },
     /// One other obligation record of the checked function, owed here.
     Obligation { record: u32 },
+    /// One separation judgment of the checked function, answered here: right
+    /// before the call or the write whose places it compares, or, for what a
+    /// call leaves of a window, where what the call ensures holds [EFF-5,
+    /// REF-2, OP-11].
+    Separation { judgment: u32 },
 }
 
 /// The cells of one indexed family a range split keeps private to each leaf
@@ -485,7 +509,11 @@ pub enum IrAnalysisInstruction {
         value: IrValueId,
         step: IrStep,
     },
-    /// One atomic target's state held for the statement [SHARE-2].
+    /// One atomic target's state held for the statement [SHARE-2]. In the
+    /// analysis phase `root` is that state's storage, and the borrow and the
+    /// rebinding after the hold give the target's binding the path to it; from
+    /// the attached phase on `root` is the binding's, whose content is the
+    /// state's address.
     Hold {
         root: IrRootId,
         handle: IrValueId,
@@ -606,7 +634,7 @@ pub enum IrAtomicStep {
     /// state checks: a statement's only target, which parks at once, or one
     /// of several entered in the watch `record`.
     Watch {
-        target: IrRootId,
+        target: IrAtomicUnit,
         test: Option<super::IrWakeTest>,
         site: crate::SourceDescription,
         record: Option<crate::IrRecord>,
@@ -621,9 +649,9 @@ pub enum IrAtomicStep {
     },
     /// The release of each target object the statement counted a handle of.
     Drops { targets: Vec<IrRootId> },
-    /// A map target's table, read from the state its hold gave `root`, and
+    /// A map target's table, read from the state its hold gave its root, and
     /// how the statement takes it.
-    Table { root: IrRootId, take: IrTableTake },
+    Table { unit: IrAtomicUnit, take: IrTableTake },
     /// The address of the entry the map target `root` names, its binding's
     /// content from here on: given before each statement of the block, and
     /// the guard, that reaches the binding.
@@ -655,12 +683,24 @@ pub enum IrTableTake {
     },
 }
 
+/// What one lock of an atomic statement covers [SHARE-2, SHARE-3]: a
+/// target's object, or, for a map target, its map; or, where a state's maps
+/// have locks of their own, one of them.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct IrAtomicUnit {
+    /// The root whose hold gave the state.
+    pub(crate) root: IrRootId,
+    /// The map, by its place among the maps the state holds at paths of
+    /// struct fields, in declaration order.
+    pub(crate) map: Option<u32>,
+}
+
 /// The targets of one lock group, in order, each with whether the
 /// statement's block or guard may write its state, and the record a group
 /// of several targets is taken and given up through.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IrAtomicGroup {
-    pub(crate) targets: Vec<(IrRootId, bool)>,
+    pub(crate) targets: Vec<(IrAtomicUnit, bool)>,
     pub(crate) record: Option<crate::IrRecord>,
 }
 
@@ -912,7 +952,8 @@ impl IrAnalysisInstruction {
                 IrProof::Requirement { .. }
                 | IrProof::LoopInvariant { .. }
                 | IrProof::SourceProof(_)
-                | IrProof::Obligation { .. },
+                | IrProof::Obligation { .. }
+                | IrProof::Separation { .. },
             ) => Vec::new(),
             Self::Write { value, .. } | Self::Rebind { value, .. } => vec![value],
             Self::Call { call, .. } | Self::ContextStart { call, .. } => {
@@ -959,7 +1000,8 @@ impl IrAnalysisInstruction {
                 IrProof::Requirement { .. }
                 | IrProof::LoopInvariant { .. }
                 | IrProof::SourceProof(_)
-                | IrProof::Obligation { .. },
+                | IrProof::Obligation { .. }
+                | IrProof::Separation { .. },
             ) => Vec::new(),
             Self::Write { value, .. } | Self::Rebind { value, .. } => vec![value],
             Self::Call { call, .. } | Self::ContextStart { call, .. } => call

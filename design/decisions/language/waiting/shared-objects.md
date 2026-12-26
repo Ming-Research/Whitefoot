@@ -28,6 +28,7 @@ A `DecisionCell` is an opaque owning handle that `decision_cell_share` shares, w
 Guard admission and optional overlap refuse a callable whose declared boundary, with its contained types and callable parameters, can reach a `DecisionCell`.
 - rejected: an agent proposed recognizing only direct prelude calls on a cell; the owner rejected it, because a helper could then hide a changing verdict from guard wake dependencies and from source-order preservation.
 - rejected: an agent proposed inferring the cell's effects from implementation bodies; the owner rejected it, because module checking cannot depend on another module's body.
+- replaced: letting a guard read the cell, each claim waking the statements that wait on it, in the draft, was on main; the owner changed it, because the compiler and runtime would need a new wake at every verdict, while a verdict to wait for can be kept in the shared object.
 
 ### decision atomic-statement-is-a-waiting-call
 An atomic statement counts as a waiting call, and its guard and block contain no call to a waiting function and no atomic statement.
@@ -44,6 +45,12 @@ An atomic statement names each object it holds as a target, `&h`, `&h[key]` or `
 - rejected: an agent proposed a form that proves two handles distinct before a statement holds them together; the owner rejected it, because no static rule can decide it, since `shared_share` makes handles at run time, while merging the targets makes that case correct.
 - rejected: an agent proposed a run-time failure when two targets name one object; the owner rejected it, because the language has no run-time failure.
 - rejected: an agent proposed ordering every object by identity alone and taking every target when the statement begins; the owner rejected it, because a conditional logging tail would then hold its log object through a block that may never reach it.
+
+### decision draft-statement-names-one-unsettled-object
+Under the draft an atomic statement names at most one object whose state can change more than once, and any number whose state settles once, such as a cancellation.
+- replaced: One object for each draft statement was on main; the overseer changed it for the owner, because a wait for data or a cancellation then had no spelling with a watch, and existing programs, Firn's input wait among them, would have to be rewritten.
+- rejected: an agent proposed any number of read-only shares beside one written object; the overseer rejected it for the owner, because a statement would again read several ordinary objects at once, which the runtime must then always hold, and taking that back is hard.
+- rejected: an agent proposed a readable `fired` on the watch, each read at its own point; the overseer rejected it for the owner, because two reads in one statement may then differ, no fact from the guard holds in the block, and every existing program changes.
 
 ### decision shared-handle-ends-by-release-or-close
 A shared handle is `nocopy`, `shared_share` or `shared_read_share` makes another, and a handle ends by its release or by `shared_close`; the last to end gives the state to its close or releases it.
@@ -85,7 +92,12 @@ A guard reaches no path that is or holds a self-changing host handle, which one 
 - rejected: an agent proposed keeping the handle factory readable in guards and waking a guard when the limit is raised; the owner rejected it, because another process can change the limit with no write that wakes a guard.
 
 ### decision begun-statement-eventually-takes-effect
-A begun atomic statement with no guard, or whose guard is true from some point on, eventually takes effect while every context keeps reaching its completion or a wait.
+A begun atomic statement whose guard is absent or true from some point on takes effect while every guard and block ends and at most as many contexts as drivers compute without end.
+- replaced: Promising it only while every context keeps reaching its completion or a wait was on main; the owner changed it, because one context computing without waiting then withdrew the promise from every other, and a looping script left a one-driver server unserved.
+- rejected: an agent proposed bounding only the contexts' next steps by the driver count, keeping every context's reaching a wait as the statements' condition; the owner rejected it, because one context computing outside any block would then withdraw the promise from every atomic statement.
+- replaced: Making a context's next step depend on every block ending too was on main; the overseer changed it for the owner, because a statement that waits for an entry or a second object now gives its thread up, so an endless block stops only the statements that wait for it.
+- rejected: an agent proposed promising effect beside an endless block to every statement but those needing a key it needs; the overseer rejected it for the owner, because a later rule that every loop in an atomic block is proved to end lets the checker guarantee that blocks end.
+- rejected: an agent proposed the same promise with the whole object, a map included, as the exemption; the overseer rejected it for the owner, because a later rule that every loop in an atomic block is proved to end lets the checker guarantee that blocks end.
 - rejected: an agent proposed withholding weak fairness, so a statement whose guard stays true may lose the object to others forever; the owner rejected it, because a consumer and its producer must not finish only on a schedule the implementation happened to choose.
 - rejected: an agent proposed strong fairness, so a statement whose guard is true only now and then takes effect; the owner rejected it, because such a guard can be missed on every schedule without the runtime seeing it, and a writer can make the guard stay true instead.
 - rejected: an agent proposed starting, while a guard waits, every call around it that the overlap permission covers; the owner rejected it, because `spawn` states where a context starts and a call that is not spawned runs in order, so no start the writer cannot see is needed.

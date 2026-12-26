@@ -7,9 +7,10 @@ import Whitefoot.Rows
 # Provisional parameters for the construct table's rows
 
 `Whitefoot/Rows.lean` runs the construct table's rows with what parts L4, L5,
-L6 and L13 give as parameters (`Kernel.Params`). Part L5 gives its operations
-(`tableOperation`); until parts L4, L6 and L13 give theirs, `params` here
-stands in for them, so that the machine runs the conformance cases of the older
+L6 and L13 give as parameters (`Kernel.RowParams`). Part L5 gives its operations
+(`tableOperation`); until parts L4, L6 and L13 give theirs, `params`
+(`FragmentRelations.lean`, which types what a source selects) stands in for
+them, made of what is here, so that the machine runs the conformance cases of the older
 model's fragment through the front end and the rows of part L2 (`Runs.lean`).
 It computes every operation of the table by part L5's rows, resolves a callee
 by the aliases and functions of the source, the prelude's variants and the few
@@ -82,17 +83,9 @@ def callee (src : Source) (path : List String) : Callee :=
 def outcome (_ : Source) (v : Owned) : Except String (Bool × Owned) :=
   forwardOutcome Prelude.okTag Prelude.errTag v
 
-/-- The path step of a field or a payload field: its index among the declared
-fields. The rows give no type at a step, so a name declared at two indices
-has none. -/
-def declaredStep (src : Source) (s : FieldStep) : Option Nat :=
-  let found : List Nat := match s with
-    | .field f => src.structs.filterMap fun (_, fs) => fs.findIdx? (· == f)
-    | .payload v f => src.enums.flatMap fun (_, vs) =>
-        vs.filterMap fun (w, fs) => if w == v then fs.findIdx? (· == f) else none
-  match found.eraseDups with
-  | [i] => some i
-  | _ => none
+/-- The tag and the fields of the prelude's variant of a name. -/
+def preludeVariant (v : String) : Option (Nat × List String) :=
+  (Prelude.constructor? v).map fun c => (c.tag, c.variant.fields.map (·.name))
 
 /-- The const items a source declares of an integer type, each written as a
 literal or as the name of another const [CONST-2]. -/
@@ -112,20 +105,10 @@ def integerConsts (src : Source) : List ConstItem :=
 def integerConst (src : Source) (x : String) : Option Owned :=
   ((evalConsts (Inventory.of []) [] (integerConsts src)).find? (·.1 == x)).map (·.2.2)
 
-/-- The provisional parameters. -/
-def params : Params where
-  operation := operation
-  callee := callee
-  release := fun _ _ _ => []
-  -- No type of these cases holds a handle, so nothing in what is left ends one.
-  remaining := fun _ act ended => some (ended.map fun r => (Place.binding act r, fun _ => []))
-  step := declaredStep
-  -- The fragment uses only direct offsets into array storage.
-  subscript := fun _ _ => some directSubscript
-  outcome := outcome
-  constant := integerConst
-
-/-- The code of a source under the provisional parameters. -/
-def codeOf (src : Source) : SourceCode := { source := src, params }
+/-- Whether a declared result is taken back by a read: by the spelling of its
+type, for the primitive types. A value of any other type is consumed, which
+differs from a read only in what its hidden binding holds afterwards. -/
+def copyResult (g : SourceFn) (i : Nat) : Option Bool :=
+  (g.resultTypes[i]?).map fun t => t == "unit" || t == "Bool" || intSuffixes.any (·.1 == t)
 
 end Fixture

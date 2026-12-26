@@ -1,0 +1,36 @@
+fn stop(x: u64) -> r: u64 pure contract {
+  ensures r > x;
+} {
+  if x < 7_u64 {
+    return 7_u64;
+  }
+  loop {
+    continue;
+  }
+}
+
+fn probe(i: u64, n: u64, q: u64, c: Bool) -> r: unit pure {
+  if i >= n {
+    if q >= 7_u64 {
+      let never = stop(x: q);
+    } else {
+      return unit;
+    }
+  }
+  let a = i;
+  let b = n;
+  if c {
+    if a < 100_u64 {
+      if b < 100_u64 {
+        set a = a + 1_u64;
+        set b = b + 1_u64;
+      }
+    }
+  }
+  invariant below: a < b;
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

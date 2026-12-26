@@ -205,7 +205,8 @@ private theorem Dead.control (hD : ∀ y : Machine P, y.objects = n.objects → 
     split at hc
     · cases hc
       rw [setStrand_strands]
-      have same : (if ends.isEmpty then m else m.emit st.id [.scopeEnd ends]).strands = m.strands := by
+      have same : (if (ends.map (Root.binding f.act)).isEmpty then m
+        else m.emit st.id [.scopeEnd (ends.map (Root.binding f.act))]).strands = m.strands := by
         split
         · rfl
         · exact Machine.emit_strands ..
@@ -329,12 +330,13 @@ ended. A scope exit queues only releases of bindings, and an end of life ends
 the life of its object before it queues the release of its root. -/
 theorem pendingObjectsEnded [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
     (reach : R.Reached m) : PendingObjectsEnded m := by
-  refine reaches_invariant (fun m => PendingObjectsEnded m) ?_ ?_ reach.2.2.1
+  refine reach.invariant (fun m => PendingObjectsEnded m) ?_ ?_
   · intro x hx p w k o hm
     simp only [Machine.start, List.mem_singleton] at hx
     subst hx
     simp at hm
-  intro x y src path h step
+  intro x y src hr _ h step
+  have path := hr.2.2.1
   have ds := OtherStep.deadStays_step path step
   have lifted : Dead (EndedAt y) x.strands := fun t ht => QueueEnded.lift (h t ht) ds
   have hD : ∀ z : Machine P, z.objects = y.objects → ∀ o, EndedAt z o → EndedAt y o := by
@@ -357,7 +359,6 @@ theorem pendingObjectsEnded [DecidableEq Ty] {R : Realized C P Ty} {m : Machine 
     simp only [hs] at step
     split at step
     · obtain rfl := Option.some.inj step
-      have hr : R.Reached x := ⟨reach.1, reach.2.1, path, reach.2.2.2⟩
       exact Dead.strand (R := R) (n := z) lifted hr hD hs
     · cases step
 

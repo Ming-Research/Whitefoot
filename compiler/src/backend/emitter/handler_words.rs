@@ -152,7 +152,7 @@ fn census(
     };
     let frontiers = RecursiveFrontiers::new(program, &frontier_clones);
     let owner_scopes = storage_alias::OwnerScopePlan::new(program);
-    let cleanup = cleanup::CleanupPlan::new(program)?;
+    let cleanup = cleanup::CleanupPlan::new(program, target)?;
     // A function with a dispatch loop belongs to no recursive group, so its
     // planning emitter needs none (compiler/recursive-environment).
     let environments = call_entries::EnvironmentPlan::default();

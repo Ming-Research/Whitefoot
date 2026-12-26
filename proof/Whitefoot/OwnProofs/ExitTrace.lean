@@ -280,7 +280,7 @@ private theorem Kept.release (h : Kept m) {p : Place} {walk : Owned → List Obj
   · cases he
 
 private theorem Kept.life [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
-    (h : Kept m) (reach : R.Reached m) {o : ObjId} {recv : Option Place}
+    (h : Kept m) {K : Machine P → Prop} (reach : R.ReachedWith K m) {o : ObjId} {recv : Option Place}
     (he : endOfLife m s o recv = .ok (n, ps)) : Kept n := by
   simp only [endOfLife] at he
   split at he
@@ -441,7 +441,7 @@ private theorem Kept.join (h : Kept m) (sid : StrandId) (ids : List StrandId) (r
 
 variable [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
 
-private theorem Kept.after (h : Kept m) (reach : R.Reached m) {st : Strand P} {f : Frame P}
+private theorem Kept.after (h : Kept m) {K : Machine P → Prop} (reach : R.ReachedWith K m) {st : Strand P} {f : Frame P}
     {es : List RowEvent} {ctl : Control P} (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl) (id : StrandId) :
     Kept (m.afterRow id u es) ∧ (ctl.realizable || ctl.concurrent) = true := by
@@ -455,7 +455,7 @@ private theorem Kept.after (h : Kept m) (reach : R.Reached m) {st : Strand P} {f
   rw [Machine.afterRow_store, RowKept.trace_after _ h.1]
   exact h.2.row res claims
 
-private theorem Kept.strand (h : Kept m) (reach : R.Reached m) {e : List Effect}
+private theorem Kept.strand (h : Kept m) {K : Machine P → Prop} (reach : R.ReachedWith K m) {e : List Effect}
     (step : stepStrand R.code R.env m s = .next n e) : Kept n := by
   have shape := reached_strands reach.1 reach.2.2.1
   obtain ⟨hend, ⟨st, hs, hc⟩, hex⟩ := stepStrand_next_shape step
@@ -527,13 +527,14 @@ private theorem Kept.strand (h : Kept m) (reach : R.Reached m) {e : List Effect}
         | (cases step; exact h)
         | (cases step; apply Kept.install; exact h.emit _ _ (by simp))
 
-private theorem kept (reach : R.Reached m) : Kept m := by
-  refine reaches_invariant Kept ?_ ?_ reach.2.2.1
+private theorem kept {K : Machine P → Prop} (reach : R.ReachedWith K m) : Kept m := by
+  refine reach.invariant Kept ?_ ?_
   · refine ⟨rfl, ?_⟩
     intro r x ts hx ht
     obtain ⟨_, w, _, _, rfl⟩ := Machine.start_root?_some hx
     simp [Held.targets] at ht
-  intro x y src path h step
+  intro x y src hr _ h step
+  have path := hr.2.2.1
   cases src with
   | host => exact (Strands.StrandsShape.no_production (reached_strands reach.1 path) step).elim
   | terminate =>
@@ -559,14 +560,13 @@ private theorem kept (reach : R.Reached m) : Kept m := by
       · exact (Option.some.inj step).symm
       · cases step
     subst eq
-    have hr : R.Reached x := ⟨reach.1, reach.2.1, path, reach.2.2.2⟩
     exact h.strand (n := z) hr hs
 
-theorem recording (reach : R.Reached m) : m.record = true := (kept reach).1
+theorem recording {K : Machine P → Prop} (reach : R.ReachedWith K m) : m.record = true := (kept reach).1
 
-theorem recordedAt (reach : R.Reached m) : Logged m.store m.trace := (kept reach).2
+theorem recordedAt {K : Machine P → Prop} (reach : R.ReachedWith K m) : Logged m.store m.trace := (kept reach).2
 
-theorem recordedAfter (reach : R.Reached m) {st : Strand P} {f : Frame P}
+theorem recordedAfter {K : Machine P → Prop} (reach : R.ReachedWith K m) {st : Strand P} {f : Frame P}
     {es : List RowEvent} {ctl : Control P} (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl) :
     Logged u (m.afterRow s u es).trace := by
@@ -579,8 +579,8 @@ theorem recordedBefore {d : RowRun C P Ty} (x : RowAccess d) :
     Logged x.before (d.m.afterRow d.strand x.before x.prior).trace := by
   rw [RowKept.trace_after _ (recording d.reached)]
   obtain ⟨_, whole⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
-  exact (recordedAt d.reached).upto x.path fun b y hb =>
-    StackOrder.claims_plain d.stepChecks.1 b y (by rw [whole]; simp [hb])
+  exact (recordedAt d.reached).upto x.path fun b y hb claim =>
+    Option.isNone_iff_eq_none.mp (d.claims b (some y) (by rw [whole]; simp [hb]) claim)
 
 theorem recordsAt (reach : R.Reached m) (act : ActId) (state : AState Ty) :
     records m.store m.trace act state (accessible act) := by

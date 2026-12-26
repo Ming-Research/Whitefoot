@@ -5,7 +5,8 @@ use std::fmt::Write;
 use crate::target::TargetLayout;
 use crate::{IrReleaseClass, IrShared, IrVariant, IrWindowShape};
 
-use super::union_enums::{is_memory_only, variant_field_gep};
+use super::memory_only::{first_class_type_name, is_memory_only};
+use super::union_enums::variant_field_gep;
 use super::{BackendFailure, IrNominalId, IrNominalKind, IrProgram, IrType};
 
 /// The types of one program and the run types among them whose release walk
@@ -17,6 +18,7 @@ use super::{BackendFailure, IrNominalId, IrNominalKind, IrProgram, IrType};
 /// runs and cycles; its deterministic inventory fixes helper identities
 /// without a depth cap.
 pub(super) struct CleanupPlan {
+    target: TargetLayout,
     types: Vec<IrType>,
     run_types: Vec<IrType>,
 }
@@ -25,7 +27,7 @@ impl CleanupPlan {
     /// Collects the inventory of `program`. A plan describes only the program
     /// it was built from: an emission of another program, such as the same IR
     /// after its nominals' storage changed, builds its own.
-    pub(super) fn new(program: &IrProgram) -> Result<Self, BackendFailure> {
+    pub(super) fn new(program: &IrProgram, target: TargetLayout) -> Result<Self, BackendFailure> {
         let types = program_types(program)?;
         let mut run_types = Vec::new();
         for ty in types.iter().copied() {
@@ -37,7 +39,11 @@ impl CleanupPlan {
                 run_types.push(ty);
             }
         }
-        Ok(Self { types, run_types })
+        Ok(Self {
+            target,
+            types,
+            run_types,
+        })
     }
 
     /// Every type reachable from the program, in [`program_types`] order.
@@ -76,13 +82,13 @@ pub(super) fn emit_resource_drop_helpers(
         }
 
         let mut output = FunctionBody::default();
-        // A memory-only enum's helper takes its address
-        // (compiler/payload-enum-layout); every other takes the value.
-        let by_address = is_memory_only(program, ty)?;
+        // A memory-only value's helper takes its address
+        // (`memory_only`); every other takes the value.
+        let by_address = is_memory_only(cleanup.target, program, ty)?;
         let parameter = if by_address {
             "ptr".to_owned()
         } else {
-            output.type_name(program, ty)?
+            first_class_type_name(cleanup.target, program, &mut output, ty)?
         };
         let symbol = drop_helper_symbol(nominal);
         let mut signature = Signature::new(
@@ -220,7 +226,7 @@ fn emit_shared_drop_helper(
         )
         .map_err(|_| BackendFailure::TextEmission)?;
         // The state is released in place: a memory-only state is never
-        // loaded (compiler/payload-enum-layout), and any other is loaded by
+        // loaded (`memory_only`), and any other is loaded by
         // the place job itself.
         let mut temporary = 0_u32;
         emit_cleanup_jobs(
@@ -267,7 +273,7 @@ pub(super) fn program_uses_shared(program: &IrProgram, cleanup: &CleanupPlan) ->
 /// The runtime's shared-object entries (`completion/bridge.h`).
 pub(super) fn shared_runtime_declarations() -> Module {
     let mut module = Module::default();
-    let declarations: [(&str, &str, &[&str]); 54] = [
+    let declarations: [(&str, &str, &[&str]); 56] = [
         ("wf__frozen_new", "ptr", &["i64"]),
         ("wf__frozen_share", "void", &["ptr"]),
         ("wf__frozen_release", "i32", &["ptr"]),
@@ -283,9 +289,11 @@ pub(super) fn shared_runtime_declarations() -> Module {
         ("wf__shared_acquire", "i32", &["ptr", "i32", "ptr"]),
         ("wf_snapshot_atomic_begin", "void", &[]),
         ("wf_snapshot_atomic_end", "void", &[]),
+        ("wf_snapshot_atomic_pause", "void", &["ptr"]),
+        ("wf_snapshot_atomic_resume", "void", &["ptr"]),
         ("wf__shared_unlock", "void", &["ptr", "i32"]),
         ("wf__shared_unlock_unwritten", "void", &["ptr", "i32"]),
-        ("wf__shared_take", "void", &["ptr", "i32"]),
+        ("wf__shared_take", "i32", &["ptr", "i32", "ptr"]),
         ("wf__shared_watch", "i32", &["ptr", "i32", "ptr", "ptr", "ptr"]),
         ("wf__shared_map_new", "ptr", &["i64", "i64", "i64"]),
         (
@@ -318,11 +326,11 @@ pub(super) fn shared_runtime_declarations() -> Module {
         (
             "wf__table_lock_entry",
             "ptr",
-            &["ptr", "ptr", "i64", "i32", "ptr"],
+            &["ptr", "ptr", "i64", "i32", "ptr", "ptr"],
         ),
         ("wf__table_unlock_entry", "void", &["ptr", "i32"]),
         ("wf__table_unlock_entry_unwritten", "void", &["ptr", "i32"]),
-        ("wf__atomic_group_take", "void", &["ptr", "i64"]),
+        ("wf__atomic_group_take", "i32", &["ptr", "i64", "ptr"]),
         ("wf__atomic_group_acquire", "i32", &["ptr", "i64", "ptr"]),
         (
             "wf__atomic_group_release",
@@ -345,7 +353,7 @@ pub(super) fn shared_runtime_declarations() -> Module {
         ("wf__table_hold_key", "i64", &["ptr", "ptr", "i64"]),
         ("wf__table_hold_keys", "i64", &["ptr", "ptr"]),
         ("wf__table_hold_whole", "void", &["ptr"]),
-        ("wf__table_hold_take", "void", &["ptr"]),
+        ("wf__table_hold_take", "i32", &["ptr", "i32", "ptr"]),
         ("wf__table_hold_slot", "ptr", &["ptr", "i64"]),
         (
             "wf__table_hold_release",
@@ -367,17 +375,46 @@ pub(super) fn shared_runtime_declarations() -> Module {
         ("wf__watch_table", "void", &["ptr", "ptr"]),
         ("wf__watch_park", "i32", &["ptr", "ptr", "ptr"]),
     ];
+    declare_all(&mut module, &declarations);
+    module
+}
+
+/// The runtime's entries for maps as ordinary values, which only a program
+/// under the draft's rules has.
+pub(super) fn map_value_declarations() -> Module {
+    let mut module = Module::default();
+    declare_all(
+        &mut module,
+        &[
+            (
+                "wf__map_new",
+                "ptr",
+                &["i64", "i64", "i64", "i64", "i32", "i64"],
+            ),
+            ("wf__map_own_entry", "ptr", &["ptr", "ptr", "i64", "i32"]),
+            ("wf__map_own_entries", "void", &["ptr", "ptr", "i32"]),
+            ("wf__map_settle", "void", &["ptr"]),
+            ("wf__map_take_contents", "ptr", &["ptr"]),
+            ("wf__map_clear", "void", &["ptr", "ptr"]),
+            ("wf__statement_begin", "void", &["ptr"]),
+            ("wf__statement_end", "void", &["ptr"]),
+        ],
+    );
+    module
+}
+
+/// Declares each function by its name, result type and parameter types.
+fn declare_all(module: &mut Module, declarations: &[(&str, &str, &[&str])]) {
     for (name, result, parameters) in declarations {
         module.declare(Signature::new(
-            name,
-            result,
+            *name,
+            *result,
             parameters
                 .iter()
                 .map(|ty| Parameter::unnamed(*ty))
                 .collect(),
         ));
     }
-    module
 }
 
 /// [PROV-6, WIN-1] one run's release: its window is visited, in ascending
@@ -411,9 +448,9 @@ fn emit_run_drop_helper(
     let symbol = run_drop_helper_symbol(program, ty)?;
     // A runtime-capacity block is reached only through the `Box` that owns
     // it [TYPE-9], so its helper takes the block pointer. A memory-only run
-    // (compiler/payload-enum-layout) is released from its address too; every
+    // (`memory_only`) is released from its address too; every
     // other run is a value and its helper takes that value.
-    let by_address = is_memory_only(program, ty)?;
+    let by_address = is_memory_only(cleanup.target, program, ty)?;
     let parameter = if by_address
         || matches!(
             ty,
@@ -421,7 +458,7 @@ fn emit_run_drop_helper(
         ) {
         "ptr".to_owned()
     } else {
-        run_llvm.clone()
+        first_class_type_name(cleanup.target, program, &mut output, ty)?
     };
     let mut signature = Signature::new(
         symbol,
@@ -455,7 +492,7 @@ fn emit_run_drop_helper(
         IrType::Array { element, length } => {
             writeln!(
                 output,
-                "  %storage = alloca {run_llvm}\n  store {run_llvm} %value, ptr %storage\n  %pointer = getelementptr inbounds {run_llvm}, ptr %storage, i64 0, i64 0\n  %capacity = add i64 {length}, 0\n  %length = add i64 {length}, 0\n  %origin = add i64 0, 0"
+                "  %storage = alloca {run_llvm}\n  store {parameter} %value, ptr %storage\n  %pointer = getelementptr inbounds {run_llvm}, ptr %storage, i64 0, i64 0\n  %capacity = add i64 {length}, 0\n  %length = add i64 {length}, 0\n  %origin = add i64 0, 0"
             )
             .map_err(|_| BackendFailure::TextEmission)?;
             element
@@ -492,13 +529,13 @@ fn emit_run_drop_helper(
         } => {
             let slots = if shape == IrWindowShape::Ring { 2 } else { 1 };
             let origin = if shape == IrWindowShape::Ring {
-                format!("extractvalue {run_llvm} %value, 1")
+                format!("extractvalue {parameter} %value, 1")
             } else {
                 "add i64 0, 0".to_owned()
             };
             writeln!(
                 output,
-                "  %storage = alloca {run_llvm}\n  store {run_llvm} %value, ptr %storage\n  %pointer = getelementptr inbounds {run_llvm}, ptr %storage, i64 0, i32 {slots}, i64 0\n  %capacity = add i64 {length}, 0\n  %length = extractvalue {run_llvm} %value, 0\n  %origin = {origin}"
+                "  %storage = alloca {run_llvm}\n  store {parameter} %value, ptr %storage\n  %pointer = getelementptr inbounds {run_llvm}, ptr %storage, i64 0, i32 {slots}, i64 0\n  %capacity = add i64 {length}, 0\n  %length = extractvalue {parameter} %value, 0\n  %origin = {origin}"
             )
             .map_err(|_| BackendFailure::TextEmission)?;
             element
@@ -547,14 +584,12 @@ fn emit_run_drop_helper(
     };
     let mut temporary = 0_u32;
     // A memory-only element is released where it lies.
-    let element = if is_memory_only(program, element_ty)? {
+    let element = if is_memory_only(cleanup.target, program, element_ty)? {
         CleanupOperand::Address("%element.pointer".to_owned())
     } else {
-        writeln!(
-            output,
-            "  %element = load {element_llvm}, ptr %element.pointer"
-        )
-        .map_err(|_| BackendFailure::TextEmission)?;
+        let loaded = first_class_type_name(cleanup.target, program, &mut output, element_ty)?;
+        writeln!(output, "  %element = load {loaded}, ptr %element.pointer")
+            .map_err(|_| BackendFailure::TextEmission)?;
         CleanupOperand::Value("%element".to_owned())
     };
     emit_cleanup(
@@ -769,7 +804,7 @@ pub(super) fn drop_helper_symbol(nominal: &crate::IrNominal) -> String {
 
 /// What a release reads: a first-class value, or the address of a value
 /// that stays in its storage. A memory-only value
-/// (compiler/payload-enum-layout) is always released from its address.
+/// (`memory_only`) is always released from its address.
 pub(super) enum CleanupOperand {
     Value(String),
     Address(String),
@@ -863,7 +898,8 @@ fn emit_cleanup_jobs(
             } => {
                 let value = next_temporary(temporary)?;
                 {
-                    let emitted_type_0 = output.type_name(program, aggregate_ty)?;
+                    let emitted_type_0 =
+                        first_class_type_name(cleanup.target, program, output, aggregate_ty)?;
                     writeln!(
                         output,
                         "  %{value} = extractvalue {} {aggregate}, {index}",
@@ -923,9 +959,9 @@ fn emit_cleanup_jobs(
                 if !type_requires_cleanup(program, ty)? {
                     continue;
                 }
-                if !is_memory_only(program, ty)? {
+                if !is_memory_only(cleanup.target, program, ty)? {
                     let loaded = next_temporary(temporary)?;
-                    let emitted = output.type_name(program, ty)?;
+                    let emitted = first_class_type_name(cleanup.target, program, output, ty)?;
                     writeln!(output, "  %{loaded} = load {emitted}, ptr {address}")
                         .map_err(|_| BackendFailure::TextEmission)?;
                     jobs.push(CleanupJob::Value {
@@ -981,8 +1017,8 @@ fn emit_cleanup_jobs(
                 }
             }
             // A memory-only value never reaches a release as a first-class
-            // value (compiler/payload-enum-layout).
-            CleanupJob::Value { ty, .. } if is_memory_only(program, ty)? => {
+            // value (`memory_only`).
+            CleanupJob::Value { ty, .. } if is_memory_only(cleanup.target, program, ty)? => {
                 return Err(BackendFailure::InvalidIr);
             }
             CleanupJob::Value { ty, operand } => match ty {
@@ -1115,7 +1151,7 @@ fn emit_cleanup_jobs(
                             }
                             // A memory-only referent is released in the
                             // cell before the cell itself.
-                            if is_memory_only(program, *referent)? {
+                            if is_memory_only(cleanup.target, program, *referent)? {
                                 if *release == IrReleaseClass::General {
                                     jobs.push(CleanupJob::FreePointer {
                                         pointer: operand.clone(),
@@ -1130,7 +1166,12 @@ fn emit_cleanup_jobs(
                             }
                             let loaded = next_temporary(temporary)?;
                             {
-                                let emitted_type_0 = output.type_name(program, *referent)?;
+                                let emitted_type_0 = first_class_type_name(
+                                    cleanup.target,
+                                    program,
+                                    output,
+                                    *referent,
+                                )?;
                                 writeln!(
                                     output,
                                     "  %{loaded} = load {}, ptr {operand}",

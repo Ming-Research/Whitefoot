@@ -34,9 +34,10 @@ covered by `checkCovers` under the key's records and witness
 (`readyCheck`); and each step of a strand under the environment that names
 no termination ended the execution or visibly changed the strand's record
 (`stepVisible`), arrived over one edge of the code each where it arrived, and
-reaches a key of the set. `factsClosure` gathers the set from the start's key
-by those steps. Only the checks on the set bear on the proof; the gathering
-and its fuel bound nothing.
+reaches a key of the set. `keyTree` searches from the start's key by those
+steps, within its fuel, and `keysAlong` lists the keys of a tree; a check
+split in parts (`closedFactsPart`) reads them from a literal tree. Only the
+checks on the list bear on the proof; how its tree was found does not.
 
 The proof follows an execution under every environment with every order
 open (`closedFacts_members`): each machine that has not ended is the machine
@@ -112,9 +113,9 @@ theorem stepArrivals_congr {a a' b b' : Machine P} (ha : a.strands = a'.strands)
   rw [ha, hb, he]
 
 /-- The records after arrivals read the machine's store only. -/
-theorem arrivalsInto_store [BEq P] {joinOf : P → Option String} {preds : P → List P}
+theorem arrivalsInto_store [BEq P] {joinOf : P → Option String} {preds : P → List P} {opens : P → List (String × String)}
     {w : ArrivalState P} {as : List (StepArrival P)} {m m' : Machine P} (h : m.store = m'.store) :
-    arrivalsInto joinOf preds w as m = arrivalsInto joinOf preds w as m' := by
+    arrivalsInto joinOf preds opens w as m = arrivalsInto joinOf preds opens w as m' := by
   unfold arrivalsInto arrivalStep
   rw [h]
 
@@ -216,12 +217,12 @@ theorem freshWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       · cases ok
       · cases ok
         exact ((FreshSteps.refl a).keep (Machine.emit_strands _ _ _)).set hs hid
-  row := fun h _ => h.keep (by rw [Machine.noteClaims_strands, Machine.emit_strands])
-  set := fun h hs hid _ _ _ _ _ => h.set hs hid
-  emit := fun h _ => h.keep (Machine.emit_strands _ _ _)
+  row := fun h _ _ => h.keep (by rw [Machine.noteClaims_strands, Machine.emit_strands])
+  set := fun h hs hid _ _ _ _ _ _ => h.set hs hid
+  emit := fun h _ _ => h.keep (Machine.emit_strands _ _ _)
   ended := fun h => h.keep rfl
-  drop := fun h => h.keep rfl
-  write := fun h ok => h.keep (lifecycleWrite_strands ok)
+  drop := fun h _ _ => h.keep rfl
+  write := fun h ok _ => h.keep (lifecycleWrite_strands ok)
   counts := fun h _ _ _ _ => h.keep rfl
   call := fun h _ _ => h.keep (by rw [OwnStep.setCounts_strands, Machine.emit_strands] <;> rfl)
   start := by
@@ -234,13 +235,13 @@ theorem freshWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     rw [Machine.emit_strands, OwnStep.setCounts_strands] <;> rfl
   launch := fun h _ _ => FreshSteps.launch _ _ _ _ _ _ _ _ h
   inOrder := fun h _ _ => h.keep (OwnStep.inOrderMembers_strands _ _ _ _ _)
-  create := fun h _ ok _ => h.keep (by rw [OwnStep.setCounts_strands, create_strands ok])
-  share := fun h ok => h.keep (OwnStep.share_strands ok)
-  close := fun h ok hs hid _ _ _ _ _ => (h.keep (OwnStep.close_strands ok)).set hs hid
-  begin := fun h ok => h.keep (OwnStep.begin_strands ok)
-  complete := fun h ok hs hid _ _ _ _ _ => (h.keep (OwnStep.complete_strands _ ok)).set hs hid
-  reduce := fun h ok => h.keep (OwnStep.reduceCells_strands _ ok)
-  results := fun h ok => h.keep (OwnStep.joinResults_strands _ ok)
+  create := fun h _ ok _ _ _ => h.keep (by rw [OwnStep.setCounts_strands, create_strands ok])
+  share := fun h ok _ _ => h.keep (OwnStep.share_strands ok)
+  close := fun h ok hs hid _ _ _ _ _ _ _ _ => (h.keep (OwnStep.close_strands ok)).set hs hid
+  begin := fun h ok _ => h.keep (OwnStep.begin_strands ok)
+  complete := fun h ok hs hid _ _ _ _ _ _ => (h.keep (OwnStep.complete_strands _ ok)).set hs hid
+  reduce := fun h ok _ => h.keep (OwnStep.reduceCells_strands _ ok)
+  results := fun h ok _ => h.keep (OwnStep.joinResults_strands _ ok)
   commit := fun h => h.keep rfl
 
 /-! ## A step from a machine with its trace reduced -/
@@ -375,11 +376,6 @@ def FactsKey.memIn (same : Machine SourcePt → Machine SourcePt → Bool) (S : 
     (k : FactsKey) : Bool :=
   S.any fun e => same e.m k.m && decide (e.records = k.records) && decide (e.wits = k.wits)
 
-/-- Each step of a strand of machine `m` the inputs allow, with the
-strand. -/
-def strandSteps {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) : List (StrandId × Machine P) :=
-  m.strands.filterMap fun st => (stepBy c env m st.id).map (st.id, ·)
-
 section Closure
 
 variable {σ : StateSetting} {C : Type} [Code C SourcePt]
@@ -387,15 +383,16 @@ variable {σ : StateSetting} {C : Type} [Code C SourcePt]
 /-- The key of an execution's start `m`. -/
 def startKey (F : FactsSpec σ) (m : Machine SourcePt) : FactsKey :=
   { m := m.dropTrace,
-    records := arrivalsInto F.sym.joinOf F.sym.preds [] (startArrivals m) m,
-    wits := (witsAfter F m [] (startArrivals m)).1 }
+    records := arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens [] (startArrivals m) m,
+    wits := (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens [] (startArrivals m) m) m [] (startArrivals m)).1 }
 
 /-- The key a step from `M`, the machine the checks read of key `e`, to `x`
 reaches. -/
 def edgeKey (F : FactsSpec σ) (e : FactsKey) (M x : Machine SourcePt) : FactsKey :=
   { m := x.dropTrace,
-    records := arrivalsInto F.sym.joinOf F.sym.preds e.records (stepArrivals M x) x,
-    wits := (witsAfter F x e.wits (stepArrivals M x)).1 }
+    records := arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals M x) x,
+    wits := (witsAfter F (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals M x) x) x e.wits
+      (stepArrivals M x)).1 }
 
 /-- The checks at key `e` of the set `S`, on the machine `fix` gives of it:
 it passes `node`; each ready strand is covered under the key's records and
@@ -409,7 +406,8 @@ def keyChecks (F : FactsSpec σ) (c : C) (env : Env) (node : Machine SourcePt �
   node M &&
     (readyOf M).all (fun sf => (readyCheck F e.records e.wits M sf.1 sf.2).isEmpty) &&
     (strandSteps c env M).all fun sx =>
-      stepVisible M sx.2 sx.1 && (witsAfter F sx.2 e.wits (stepArrivals M sx.2)).2.isEmpty &&
+      stepVisible M sx.2 sx.1 &&
+        (witsAfter F (edgeKey F e M sx.2).records sx.2 e.wits (stepArrivals M sx.2)).2.isEmpty &&
         FactsKey.memIn same S (edgeKey F e M sx.2)
 
 /-- Whether the keys `S` pass the checks at each, the start's key among
@@ -419,42 +417,58 @@ def closedFacts (F : FactsSpec σ) (c : C) (env : Env) (node : Machine SourcePt 
     (S : List FactsKey) : Bool :=
   S.all (keyChecks F c env node fix same S) && FactsKey.memIn same S (startKey F (Machine.start c))
 
-/-- Gathering finishes with the keys met, or runs out of fuel. -/
-inductive FactsGathered where
-  | closed (S : List FactsKey)
-  | outOfFuel
+/-! ## The keys listed as a tree
 
-/-- Add each key of `ks` to those met, `sf.1`, and to those to step from,
-`sf.2`, unless one alike was met. -/
-def addKeys (same : Machine SourcePt → Machine SourcePt → Bool) (sf : List FactsKey × List FactsKey)
-    (ks : List FactsKey) : List FactsKey × List FactsKey :=
-  ks.foldl (fun sf k => if FactsKey.memIn same sf.1 k then sf else (sf.1 ++ [k], sf.2 ++ [k])) sf
+A check split in parts reads its keys from a tree, so that no part gathers
+them: each entry names an earlier key and which of that key's steps reaches the
+next one. `closedFacts` judges whatever list the tree gives, so how the tree
+was found is not part of any proof. -/
 
-/-- Take at most `fuel` keys in order from `frontier`, queueing the new keys
-their strands' steps reach. -/
-def gatherKeys (F : FactsSpec σ) (c : C) (env : Env) (fix : Machine SourcePt → Machine SourcePt)
-    (same : Machine SourcePt → Machine SourcePt → Bool) : Nat → List FactsKey → List FactsKey → FactsGathered
-  | _, seen, [] => .closed seen
-  | 0, _, _ :: _ => .outOfFuel
-  | n + 1, seen, e :: frontier =>
-    let sf := addKeys same (seen, frontier)
-      ((strandSteps c env (fix e.m)).map fun sx => edgeKey F e (fix e.m) sx.2)
-    gatherKeys F c env fix same n sf.1 sf.2
+/-- Append the key that step `p.2` of key `p.1` of `S` reaches, if there is
+one. -/
+def keyStep (F : FactsSpec σ) (c : C) (env : Env) (fix : Machine SourcePt → Machine SourcePt)
+    (S : List FactsKey) (p : Nat × Nat) : List FactsKey :=
+  match S[p.1]? with
+  | none => S
+  | some e =>
+    match (strandSteps c env (fix e.m))[p.2]? with
+    | none => S
+    | some sx => S ++ [edgeKey F e (fix e.m) sx.2]
 
-/-- The keys the strands' steps reach from the start of `c`, within
-`fuel`. -/
-def factsClosure (F : FactsSpec σ) (c : C) (env : Env) (fix : Machine SourcePt → Machine SourcePt)
-    (same : Machine SourcePt → Machine SourcePt → Bool) (fuel : Nat) : FactsGathered :=
-  gatherKeys F c env fix same fuel [startKey F (Machine.start c)] [startKey F (Machine.start c)]
+/-- The keys of a tree: the start's key, then one for each entry. -/
+def keysAlong (F : FactsSpec σ) (c : C) (env : Env) (fix : Machine SourcePt → Machine SourcePt)
+    (tree : List (Nat × Nat)) : List FactsKey :=
+  tree.foldl (keyStep F c env fix) [startKey F (Machine.start c)]
 
-/-- Whether the keys `factsClosure` gathers within `fuel` pass
-`closedFacts`. -/
-def factsCloses (F : FactsSpec σ) (c : C) (env : Env) (node : Machine SourcePt → Bool)
+/-- The tree of the keys met from the `i`-th of `S` on, stepping from at most
+`fuel` of them. -/
+def keyTreeFrom (F : FactsSpec σ) (c : C) (env : Env) (fix : Machine SourcePt → Machine SourcePt)
+    (same : Machine SourcePt → Machine SourcePt → Bool) :
+    Nat → Nat → List FactsKey → List (Nat × Nat) → List (Nat × Nat)
+  | 0, _, _, tree => tree
+  | n + 1, i, S, tree =>
+    match S[i]? with
+    | none => tree
+    | some e =>
+      let next := (strandSteps c env (fix e.m)).zipIdx.foldl (fun st sx =>
+        let k := edgeKey F e (fix e.m) sx.1.2
+        if FactsKey.memIn same st.1 k then st else (st.1 ++ [k], st.2 ++ [(i, sx.2)])) (S, tree)
+      keyTreeFrom F c env fix same n (i + 1) next.1 next.2
+
+/-- The tree of the keys the strands' steps reach from the start of `c`, met
+breadth first, stepping from at most `fuel` of them. -/
+def keyTree (F : FactsSpec σ) (c : C) (env : Env) (fix : Machine SourcePt → Machine SourcePt)
+    (same : Machine SourcePt → Machine SourcePt → Bool) (fuel : Nat) : List (Nat × Nat) :=
+  keyTreeFrom F c env fix same fuel 0 [startKey F (Machine.start c)] []
+
+/-- The part `k` of the `n` that `closedFacts` splits into: the checks at the
+keys of `S` whose place in the list leaves `k` when divided by `n`, and that
+the start's key is among them. -/
+def closedFactsPart (F : FactsSpec σ) (c : C) (env : Env) (node : Machine SourcePt → Bool)
     (fix : Machine SourcePt → Machine SourcePt) (same : Machine SourcePt → Machine SourcePt → Bool)
-    (fuel : Nat) : Bool :=
-  match factsClosure F c env fix same fuel with
-  | .closed S => closedFacts F c env node fix same S
-  | .outOfFuel => false
+    (S : List FactsKey) (n k : Nat) : Bool :=
+  (S.zipIdx.all fun e => if e.2 % n = k then keyChecks F c env node fix same S e.1 else true) &&
+    FactsKey.memIn same S (startKey F (Machine.start c))
 
 /-- A node check that reads no environment and finds no strand with copies. -/
 def envFreeNoCopies (c : C) (m : Machine SourcePt) : Bool :=
@@ -481,7 +495,7 @@ def FactsClosureCovered : Prop :=
     (∀ m n, same m n = true → fix m = fix n) →
     (∀ m t, fix { m with trace := t } = { fix m with trace := t }) →
     (∀ env m, Reaches c env (Machine.start c) m → fix m = m) →
-    ∀ env : Env, CoveredRuns σ F.sym c env.unordered F.derives F.hist F.sym.joinOf F.sym.preds F.referent SPt.of
+    ∀ env : Env, CoveredRuns σ F.sym c env.unordered F.derives F.hist F.sym.joinOf F.sym.preds F.sym.opens F.referent SPt.of
 
 /-! ## What a passing set proves -/
 
@@ -493,12 +507,17 @@ variable {σ : StateSetting} {C : Type} [Code C SourcePt] {F : FactsSpec σ} {c 
   {node : Machine SourcePt → Bool} {fix : Machine SourcePt → Machine SourcePt}
   {same : Machine SourcePt → Machine SourcePt → Bool} {S : List FactsKey}
 
-theorem closedFacts_of_closes {fuel : Nat} (h : factsCloses F c env node fix same fuel = true) :
-    ∃ S, closedFacts F c env node fix same S = true := by
-  unfold factsCloses at h
-  split at h
-  · exact ⟨_, h⟩
-  · contradiction
+/-- A list of keys passes every check where each part does. -/
+theorem closedFacts_of_parts {n : Nat} (pos : 0 < n)
+    (h : ∀ k, k < n → closedFactsPart F c env node fix same S n k = true) :
+    closedFacts F c env node fix same S = true := by
+  unfold closedFactsPart at h
+  simp only [Bool.and_eq_true] at h
+  refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr fun e he => ?_, (h 0 pos).2⟩
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
+  have at_ := List.all_eq_true.mp (h (i % n) (Nat.mod_lt _ pos)).1 (e, i)
+    (List.mk_mem_zipIdx_iff_getElem?.mpr hi)
+  simpa using at_
 
 theorem memIn_spec (h1 : ∀ m n, same m n = true → fix m = fix n) {k : FactsKey}
     (h : FactsKey.memIn same S k = true) :
@@ -520,11 +539,6 @@ theorem keyChecks_of (hS : closedFacts F c env node fix same S = true) {e : Fact
     keyChecks F c env node fix same S e = true :=
   List.all_eq_true.mp (Bool.and_eq_true_iff.mp hS).1 e he
 
-theorem mem_strandSteps {m x : Machine SourcePt} {s : StrandId} (h : stepBy c env m s = some x) :
-    (s, x) ∈ strandSteps c env m := by
-  obtain ⟨st, hst, hid⟩ := strand_of_stepBy h
-  exact List.mem_filterMap.mpr ⟨st, hst, by simp [hid, h]⟩
-
 /-- A machine an execution reaches, with its trace reduced, is its own
 `fix`. -/
 theorem fix_dropTrace (h2 : ∀ m t, fix { m with trace := t } = { fix m with trace := t })
@@ -544,7 +558,7 @@ theorem closedFacts_members (hS : closedFacts F c ({} : Env).unordered node fix 
     (ex : Execution c env.unordered ms) :
     ∀ (i : Nat) (m : Machine SourcePt), (fromStart ms)[i]? = some m → m.ended = none →
       ∃ e ∈ S, fix e.m = m.dropTrace ∧
-        (arrivalRecords F.sym.joinOf F.sym.preds (fromStart ms))[i]? = some e.records
+        (arrivalRecords F.sym.joinOf F.sym.preds F.sym.opens (fromStart ms))[i]? = some e.records
   | 0, m, hm, _ => by
     have h0 := (execution_steps ex).1
     rw [h0] at hm
@@ -585,12 +599,12 @@ theorem closedFacts_members (hS : closedFacts F c ({} : Env).unordered node fix 
     · have sa : stepArrivals m m' = stepArrivals m.dropTrace x :=
         stepArrivals_congr rfl (congrArg Machine.strands hdt : x.dropTrace.strands = m'.dropTrace.strands).symm
           (by rw [hxend, hend'])
-      have ai : arrivalsInto F.sym.joinOf F.sym.preds e.records (stepArrivals m.dropTrace x) m' =
-          arrivalsInto F.sym.joinOf F.sym.preds e.records (stepArrivals m.dropTrace x) x :=
+      have ai : arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals m.dropTrace x) m' =
+          arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals m.dropTrace x) x :=
         arrivalsInto_store (congrArg Machine.store hdt : x.dropTrace.store = m'.dropTrace.store).symm
       rw [arrivalRecords_succ hm hm' hr, hre']
-      show some (arrivalsInto F.sym.joinOf F.sym.preds e.records (stepArrivals m m') m') =
-        some (arrivalsInto F.sym.joinOf F.sym.preds e.records (stepArrivals m.dropTrace x) x)
+      show some (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals m m') m') =
+        some (arrivalsInto F.sym.joinOf F.sym.preds F.sym.opens e.records (stepArrivals m.dropTrace x) x)
       rw [sa, ai]
 
 /-- Each machine of an execution under any environment with every order
@@ -637,7 +651,7 @@ theorem closedFacts_covered (hS : closedFacts F c ({} : Env).unordered node fix 
     (h1 : ∀ m n, same m n = true → fix m = fix n)
     (h2 : ∀ m t, fix { m with trace := t } = { fix m with trace := t })
     (h3 : ∀ env m, Reaches c env (Machine.start c) m → fix m = m) (env : Env) :
-    CoveredRuns σ F.sym c env.unordered F.derives F.hist F.sym.joinOf F.sym.preds F.referent SPt.of := by
+    CoveredRuns σ F.sym c env.unordered F.derives F.hist F.sym.joinOf F.sym.preds F.sym.opens F.referent SPt.of := by
   intro ms ex x hx
   obtain ⟨i, m, s, f, hm, hr, rfl⟩ := mem_readyArrivals_of hx
   have hend : m.ended = none := by

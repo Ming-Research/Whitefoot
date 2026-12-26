@@ -11,7 +11,8 @@ and a call (`callEntryAgrees_of_obligations`, `CallSteps.lean`).
 `otherStrandsAgree` gives the frames of every strand but the stepping one, and
 `RowControl.allAgree_of_others` joins them with the stepping strand's. Its
 waiting frames keep their agreement over the row (`suspendedFramesAgree`), and
-`next_agrees` carries its running frame along the edge the step takes.
+`StackNext.moved` or `StackNext.along` carries its running frame to the node the
+step goes to.
 
 A creation writes the running frame's store twice after the row. The first
 write is at the new object's state, which no frame reads
@@ -34,57 +35,22 @@ namespace RowStepsAgree
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- A step that goes on at a node of the same function keeps the invariant
-where its running frame agrees at that node and its waiting frames agree. -/
+where the stack it leaves its strand agrees. -/
 private theorem next_agrees {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
-    {f : Frame P} {callers : List (Frame P)} {n : P} {fn j k : Nat} {b : Body Ty}
-    (hfrom : R.StepFrom m s st m') (run : RunningFrame R.code R.env m s st f)
-    (hfr : st.frames = f :: callers) {M : Machine P} {e : List Effect}
+    {f : Frame P} {callers : List (Frame P)} {n : P}
+    (hfrom : R.StepFrom m s st m') (pend : st.pending = []) {M : Machine P} {e : List Effect}
     (left : m' = commit (M.setStrand
       { st with steps := st.steps + 1, frames := { f with point := n } :: callers }) e)
     (strands : M.strands = m.strands)
-    (hj : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b) (hk : R.nodeOf n = some (fn, k))
-    (top : ∀ a, R.stateAt fn k = some a →
-      CapturesCarried R.tc (reboundAt b k) a (R.val m f) (R.val m' { f with point := n }) m'.store f.act →
-      frameAgrees R.tc (R.val m' { f with point := n }) m'.store m'.trace (R.rootTy st.frames m'.store)
-        b f.act [] [] a = true)
-    (rest : (R.valuedAt m).SuspendedAgree m' st.frames [] f callers) : R.AllAgree m' := by
-  have real := hfrom.1.1
-  have reach := hfrom.1.2.2.1
-  have step := hfrom.2.2.2.1
-  have hst := hfrom.2.2.1
-  have hp := run.2.2.2.1
-  have hm := run.2.2.2.2.1
+    (stack : ∀ X : Strand P, m'.strand? s = some X → X.frames = { f with point := n } :: callers →
+      R.StackAgrees m' [] X.frames) : R.AllAgree m' := by
   have here := RowControl.acting_found hfrom left strands rfl
-  refine RowControl.allAgree_of_others otherStrandsAgree hfrom here (fun ended => ?_)
+  refine RowControl.allAgree_of_others otherStrandsAgree hfrom here (fun _ => ?_)
     (fun _ t x old new => RowControl.none_started hfrom left strands rfl t x old new)
-  let g := { f with point := n }
-  let z := { st with steps := st.steps + 1, frames := g :: callers }
-  have run' : RunningFrame R.code R.env m' s z g :=
-    ⟨reach.tail (s := .strand s) step, ended, here, hp, hm, callers, rfl⟩
-  obtain ⟨fn', k', b', a, _, point, body, input, _⟩ := stateAt_running real run'
-  have eqp : (fn, k) = (fn', k') := Option.some.inj (hk.symm.trans point)
-  obtain ⟨ef, ek⟩ := Prod.mk.inj eqp
-  subst fn'
-  subst k'
-  obtain rfl := Option.some.inj (hb.symm.trans body)
-  have carried : CapturesCarried R.tc (reboundAt b k) a (R.val m f) (R.val m' g) m'.store f.act :=
-    ((capturesKept_of_realizes real m m' s s s st z f g reach step hst (by rw [hfr]; exact List.mem_cons_self)
-      here rfl).1 callers rfl fn k b a hk hb (Realized.ins_of_stateAt hb input)).1
-  have types : R.rootTy (g :: callers) = R.rootTy st.frames := by
-    rw [hfr]
-    exact stackRootTy_point hj hk
-  change R.StackAgrees m' (pendingPlaces st.pending) (g :: callers)
-  rw [hp]
-  change R.FrameAgreesAt m' (g :: callers) g [] [] ∧ R.SuspendedAgree m' (g :: callers) [] g callers
-  constructor
-  · refine ⟨fn, k, b, a, hk, hb, input, ?_⟩
-    rw [types]
-    exact top a input carried
-  · apply (suspendedAgree_after (R := R) (f' := g) real reach step hst hfr here rfl
-      (g :: callers) []).mp
-    have above := (suspendedAgree_point (R := R.valuedAt m) (m := m') (frames := st.frames)
-      hj hk [] callers).mpr rest
-    exact Creation.stack_types (R := R.valuedAt m) (fs := st.frames) types [] g callers above
+  have now := stack _ here rfl
+  show R.StackAgrees m' (pendingPlaces st.pending) _
+  rw [pend]
+  exact now
 
 /-- While a transfer binds the parameters, its old state has no live
 own-mode binding beyond primitives. This follows from scope closure
@@ -113,20 +79,6 @@ private theorem transfer_live {R : Realized C P Ty} {fn j : Nat} {b : Body Ty}
   intro x hx t hdecl
   simpa [hdecl] using List.all_eq_true.mp tx.2 x hx
 
-/-- The frames of the stepping strand before a step of its running frame. -/
-private theorem frames_before {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
-    {f : Frame P} {callers : List (Frame P)} (hfrom : R.StepFrom m s st m') (hp : st.pending = [])
-    (hm : st.mode = .run) (hfr : st.frames = f :: callers) :
-    RunningFrame R.code R.env m s st f ∧
-      R.FrameAgreesAt m st.frames f [] [] ∧ R.SuspendedAgree m st.frames [] f callers := by
-  obtain ⟨_, _, hss⟩ := stepBy_next hfrom.2.2.2.1
-  have live := (stepStrand_next_shape hss).1
-  refine ⟨⟨hfrom.1.2.2.1, live, hfrom.2.2.1, hp, hm, callers, hfr⟩, ?_⟩
-  have stack := hfrom.2.1.2 live s st hfrom.2.2.1
-  rw [hp] at stack
-  rw [hfr] at stack ⊢
-  exact stack
-
 end RowStepsAgree
 
 open RowStepsAgree in
@@ -142,9 +94,9 @@ theorem gotoStepAgrees : GotoStepAgrees := by
     rw [left]
     rfl
   have real := hfrom.1.1
-  obtain ⟨run, frame, callersAgree⟩ := frames_before hfrom hp hm hfr
+  obtain ⟨run, frame, callersAgree⟩ := StackNext.before hfrom hp hm hfr
   have hw := suspendedFramesAgree C P Ty R m s st f callers store evs (.goto n) hfrom.1 run hfr frame
-    callersAgree hfrom.2.2.2.2.2 hres
+    callersAgree hfrom.2.2.2.2.2.1 hres
   obtain ⟨fn, j, b, a, hj, hb, ha, before⟩ := frame
   obtain ⟨g, i, hg, hz⟩ := realizes_at real run
   rw [hj] at hg
@@ -165,16 +117,23 @@ theorem gotoStepAgrees : GotoStepAgrees := by
   simp only [stepActs, Bool.and_eq_true] at acts
   obtain ⟨k, hk, kind⟩ := SelfTransfer.target (tc := R.tc) (pr := R.pr fn) hn acts.2 single
   have lt := (List.getElem?_eq_some_iff.mp hn).1
-  refine next_agrees hfrom run hfr left (Machine.afterRow_strands m s store evs) hj hb hk ?_ ?_
-  · intro a' ha' carried
+  obtain ⟨_, pass⟩ := Joins.final_pass real.1 real.2.1 hb
+  have reaches : k < b.nodes.length := by
+    rcases kind with ⟨_, edge⟩ | ⟨_, rfl⟩
+    · exact ExitHistory.edge_lt (R := R) real.2.1 hb hn edge
+    · exact Nat.lt_of_le_of_lt (Nat.zero_le j) lt
+  obtain ⟨a', ha'⟩ : ∃ a', R.stateAt fn k = some a' :=
+    ⟨_, Realized.stateAt_of (R := R) hb (pass.atNode reaches).before⟩
+  refine next_agrees hfrom hp left (Machine.afterRow_strands m s store evs) fun X found now =>
+    StackNext.moved hfrom hfr (cs := f.children) found now hj hb hk ha' ?_ ?_
+  · intro carried
     rw [hs] at carried ⊢
     rw [ht]
     rcases kind with ⟨ordinary, edge⟩ | ⟨transfers, rfl⟩
-    · obtain ⟨_, pass⟩ := Joins.final_pass real.1 real.2.1 hb
-      have ho := Realized.outAt_of (R := R) hb (pass.atNode lt).after
+    · have ho := Realized.outAt_of (R := R) hb (pass.atNode lt).after
       exact edgeKeepsAgreement C P Ty R fn j k b node _ a' _ _ _ _ _ _ [] [] real.1 real.2.1 hb hn edge ho ha'
         carried (rowEventsAgreeShared C P Ty R m s st f fn j b node a _ store evs (.goto n) hfrom.1 run hj hb hn
-          ordinary ha ho before (Realized.shares_of_running hfrom.2.2.2.2.1 run hj hb ha) hfrom.2.2.2.2.2 hres)
+          ordinary ha ho before (Realized.shares_of_running hfrom.2.2.2.2.1 run hj hb ha) hfrom.2.2.2.2.2.1 hres)
     · have event := single transfers
       have live := transfer_live (R := R) real.1 real.2.1 hb hn ha event
       have fit := (stepLeaves_parts leaves).fitsAfter
@@ -197,7 +156,7 @@ theorem gotoStepAgrees : GotoStepAgrees := by
         toTransferRow := SelfTransfer.TransferRow.ofStep R s j real hfrom.2.1.1 hb transfers event hres
           checked leaves
         rt := R.rootTy st.frames m.store, roots, cells := ?_, rows := ?_, oldLive := live, before, fit }
-      · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, cells⟩ := real
+      · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, cells⟩ := real
         exact cells
       · intro e' hmemb
         have hrow := List.all_eq_true.mp wf.2.1 b (List.mem_of_getElem? hb)
@@ -238,7 +197,7 @@ private theorem created_tracked {R : Realized C P Ty} {m : Machine P} {s : Stran
 
 /-- The running frame agrees with the state after its node once both writes
 of a creation are made. -/
-private theorem created_frame (d : RowContext C P Ty) {callers : List (Frame P)} {m' : Machine P}
+private theorem created_frame (d : RowDone C P Ty) {callers : List (Frame P)} {m' : Machine P}
     (frames : d.st.frames = d.f :: callers) {w : Owned → List ObjId} {x : Owned} {dest : Place} {n : P} {o : ObjId}
     (res : d.R.result d.m d.st d.f = .ok d.store d.events (.create .shared w x dest n))
     (written : WaitingCreate.Step d.R d.m m' d.strand d.st d.f callers d.store d.events x dest o n)
@@ -257,7 +216,8 @@ private theorem created_frame (d : RowContext C P Ty) {callers : List (Frame P)}
     (share_output last (d.output_after.trans (Joins.passEvents_fst _ _ _).symm)) m'.store
   have middle := WaitingCreate.running_state d.reached d.running frames res fresh d.point d.body d.atNode d.ordinary
     last d.state d.out ((d.m.afterRow d.strand d.store d.events).originOf d.strand) after
-  have types := WaitingCreate.handle_types d.reached d.running frames target d.point d.body own written.stored
+  have types := WaitingCreate.landed_types d.reached (List.mem_of_find?_eq_some d.running.2.2.1) frames target
+    d.point d.body own written.stored
   obtain ⟨o', track⟩ := created_tracked d.reached d.running res o x
     ((d.m.afterRow d.strand d.store d.events).originOf d.strand)
   have outside : passedRefsOutside (d.store.setRoot (.state o) (some (.owned x))) d.f.act = true := by
@@ -272,16 +232,15 @@ private theorem created_frame (d : RowContext C P Ty) {callers : List (Frame P)}
   rw [target, ← types] at middle
   exact install.agrees receives (by simp [fitsTy, fitsF, handle]) (whole _ _) middle _ _ trace
 
-private theorem create_row (d : RowContext C P Ty) {callers : List (Frame P)} {m' : Machine P}
+private theorem create_row (d : RowDone C P Ty) {callers : List (Frame P)} {m' : Machine P}
     (hfrom : d.R.StepFrom d.m d.strand d.st m') (frames : d.st.frames = d.f :: callers)
     (below : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) {w : Owned → List ObjId} {x : Owned} {dest : Place}
     {n : P} (ctl : d.ctl = .create .shared w x dest n) : d.R.AllAgree m' := by
-  have real := d.reached.1
   have hp := d.running.2.2.2.1
   have hm := d.running.2.2.2.2.1
-  have res := d.result
+  have res := d.ran
   have after := RowControl.after_row d rowEventsAgreeShared
-  have acts := d.toRowRun.stepChecks.1
+  have acts := d.toRowWhole.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
   have control := acts.2
   rw [ctl] at res after control
@@ -292,11 +251,9 @@ private theorem create_row (d : RowContext C P Ty) {callers : List (Frame P)} {m
       d.running frames ⟨d.fn, d.j, d.b, d.input, d.point, d.body, d.state, d.agrees⟩ below d.history res)
   have top := created_frame d frames res (WaitingCreate.step_of hfrom d.running frames res)
     (Hold.unheld d.reached d.running.2.2.1 d.f.origin) last target after
-  refine next_agrees hfrom d.running frames left
-    ((create_strands made).trans (Machine.afterRow_strands d.m d.strand d.store d.events)) d.point d.body next ?_ rest
-  intro a' ha' carried
-  exact edgeKeepsAgreement C P Ty d.R d.fn d.j k d.b d.node _ a' _ _ _ _ _ _ [] [] real.1 real.2.1 d.body d.atNode
-    edge d.out ha' carried top
+  exact next_agrees hfrom hp left
+    ((create_strands made).trans (Machine.afterRow_strands d.m d.strand d.store d.events)) fun X found now =>
+    StackNext.along hfrom frames (cs := d.f.children) found now d.point d.body d.atNode next edge d.out top rest
 
 end RowStepsAgree
 

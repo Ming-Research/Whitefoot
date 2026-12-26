@@ -25,8 +25,9 @@ All on 2026-09-30:
   threads, Dragonfly 2.0.0 and Garnet. Redis 8 and Valkey 8 are not
   obtainable on this host: neither is packaged for it, and the network policy
   refuses their source archives.
-- **The host** is this 4-CPU one; the owner's i9-14900K measures the result
-  once the work is done.
+- **The host** is this 4-CPU one; the owner's i9-14900K was to measure the
+  result once the work was done. It times nothing now, and its readings are not
+  compared directly with the NUC's.
 - **Scaling past two cores** is a later investigation: one shared keyspace is
   one lock, and a sharded keyspace raises a language question, a command over
   several keys in several shards, that this stage does not answer.
@@ -114,7 +115,8 @@ slowest there.
 2. **Deployment.** Complete standalone application workloads under the
    [deployment direction](#deployment-direction), with the remaining work
    tracked under [firn in the TODO](../../../docs/todo.md#firn).
-3. **Scaling.** The keyspace past two cores, measured on the i9-14900K.
+3. **Scaling.** The keyspace past two cores, measured on a machine with the
+   cores for it, which the project does not have now.
 
 ## Deployment direction
 

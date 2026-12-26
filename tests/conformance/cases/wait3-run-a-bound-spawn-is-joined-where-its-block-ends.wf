@@ -1,0 +1,40 @@
+fn hold(handle: Shared<u64>, rounds: u64) -> seen: u64 pure waits {
+  let sum = 0_u64;
+  for (i in 0_u64..rounds) {
+    atomic count = &handle {
+      set count^ = count^ +wrap i;
+      set sum = count^;
+    }
+  }
+  return sum;
+}
+
+fn last_after_block(flag: Bool, rounds: u64) -> last: Bool pure waits {
+  let kept = shared_new::<u64>(value: 0_u64);
+  let second = shared_share::<u64>(shared: &kept);
+  if flag {
+    let seen = spawn hold(handle: move second, rounds: rounds);
+  } else {
+    release::<Shared<u64>>(value: move second);
+  }
+  let closed = shared_close::<u64>(shared: move kept);
+  match closed {
+    Some(value: state) => {
+      return True();
+    }
+    None() => {
+      return False();
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let flag = True();
+  for (round in 0_u64..8_u64) {
+    let last = last_after_block(flag: flag, rounds: 20000_u64);
+    if bnot(last) {
+      return std::process::exit_status(code: 1_u8);
+    }
+  }
+  return std::process::exit_status(code: 0_u8);
+}

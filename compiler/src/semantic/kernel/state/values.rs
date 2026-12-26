@@ -31,9 +31,14 @@ pub(crate) enum Step {
     Deref,
     /// An element at an integer offset.
     Index(ValueId),
-    /// The entry a shared map's key selects, or the run of entries its key
-    /// set selects [SHARE-1, SHARE-2]: a subscript that is no integer.
+    /// The entry a shared map's key selects [TYPE-12]: a subscript that is no
+    /// integer.
     Key(ValueId),
+    /// The run of a shared map's entries one formation of `&m^[ks]` selects
+    /// [SHARE-2], by the value of the borrow of the key set it was formed
+    /// with: each formation evaluates its own, so two of them are two runs,
+    /// which may share entries at any two positions [REF-1, OWN-7].
+    Entries(ValueId),
     Page(ValueId),
     Range { start: ValueId, end: ValueId },
     /// Every element of a `Segments` run.
@@ -59,7 +64,9 @@ impl Step {
     /// The values the step names.
     pub(crate) fn values(&self) -> Vec<ValueId> {
         match *self {
-            Self::Index(value) | Self::Key(value) | Self::Page(value) | Self::Tail(value) => vec![value],
+            Self::Index(value) | Self::Key(value) | Self::Entries(value) | Self::Page(value) | Self::Tail(value) => {
+                vec![value]
+            }
             Self::Range { start, end } => vec![start, end],
             Self::Part { length, .. } => length.into_iter().collect(),
             Self::Field(_) | Self::Payload { .. } | Self::Deref | Self::All | Self::Measure(_) | Self::Tag => Vec::new(),
@@ -148,6 +155,9 @@ pub(crate) enum TargetPart {
         kinds: Vec<StepKind>,
         endpoint: usize,
     },
+    /// The same of the key sets the reference follows [SHARE-2], which have a
+    /// description of their own.
+    KeySet(Box<Self>),
 }
 
 /// A read of the place a reference names, where it may be one of several
@@ -182,6 +192,12 @@ pub(crate) enum Unread {
     Element { window: Reading, taken: Taken, below: Path },
     /// What a content holds at a path.
     Leaf { content: IrValueId, path: Path },
+    /// The part of a joined or conditional value at a path, or of a join
+    /// that stopped: every arm of it at that path.
+    Below { value: ValueId, path: Path },
+    /// What a join gives whose inputs are named `arms`, numbered as
+    /// `Graph::arms` orders the join's arms (`unread`).
+    Joined { join: IrBlockId, arms: Vec<ValueId> },
 }
 
 impl Unread {
@@ -190,7 +206,17 @@ impl Unread {
         match self {
             Self::Place(read) => vec![&read.path],
             Self::Element { window, below, .. } => vec![&window.path, below],
-            Self::Leaf { path, .. } => vec![path],
+            Self::Leaf { path, .. } | Self::Below { path, .. } => vec![path],
+            Self::Joined { .. } => Vec::new(),
+        }
+    }
+
+    /// The values it is a part of or joins, which decide it too.
+    pub(crate) fn values(&self) -> &[ValueId] {
+        match self {
+            Self::Place(_) | Self::Element { .. } | Self::Leaf { .. } => &[],
+            Self::Below { value, .. } => std::slice::from_ref(value),
+            Self::Joined { arms, .. } => arms,
         }
     }
 }
@@ -275,6 +301,9 @@ pub(crate) enum Node {
     /// A subscript of unknown value: only a loop header's comparison of the
     /// paths a loop writes reads it.
     Unspecified,
+    /// The unknown steps of a loop's written place, of which only what they
+    /// end at is known: a value of `ty`, or a run of its elements.
+    UnspecifiedEnd { ty: CheckedType, run: bool },
     /// The binder of a counted loop in its first or second iteration, 1 or
     /// 2: the value a separation certificate's `i` or `j` names [PAR-3]. A
     /// problem over two iterations reads it as the loop's binder in that
@@ -290,7 +319,7 @@ pub(crate) enum Node {
 }
 
 /// The interned values of one state.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Values {
     nodes: Vec<Node>,
     ids: HashMap<Node, ValueId>,

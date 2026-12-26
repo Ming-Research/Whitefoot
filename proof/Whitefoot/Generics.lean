@@ -1,4 +1,5 @@
 import Whitefoot.BindingKeys
+import Whitefoot.ContractPlaces
 import Whitefoot.Typing
 import Whitefoot.Equality
 
@@ -18,7 +19,7 @@ open Modules (Program ModId FileId DeclView Site Rejection StmtW StmtKind Param 
 
 /-! ## CONST-1 -/
 
--- spec CONST-1 4a66afa32ec8f36c
+-- spec CONST-1 5eff265dd4ac5ce8
 /-- The parameters of a type or interface after FN-3 expansion.
 Read a source declaration's generic list in its own scope, and a
 prelude or host form's type parameters and then its const parameters, each
@@ -208,7 +209,7 @@ inductive ConstFault where
   | outside (v : Int) (range : Ty)
   | zeroDivisor
 
--- spec CONST-1 642e304bb7b7a78d
+-- spec CONST-1 a7c31c6ee487b275
 /-- What a fault adds to its rejection's payload after the spelling: for a
 value, the value and the range it leaves. -/
 def ConstFault.payload : ConstFault → List String
@@ -351,8 +352,8 @@ def constResolution (sc : NameScope) : List Staged :=
 -- spec CONST-1 189a03f95758b836
 -- spec CONST-1 2383bb9063a99517
 -- spec CONST-1 37abda90e5fb4ac7
--- spec CONST-1 7c8d728741833ab4
--- spec CONST-1 642e304bb7b7a78d
+-- spec CONST-1 7c8d5f8741831a6b
+-- spec CONST-1 a7c31c6ee487b275
 /-- CONST-1 on a const argument written for a parameter of type P, as its
 fence writes it: at most one operation over two terms, a decimal literal or
 a name. An operator with a mode word is condition 2; a name declared with
@@ -430,7 +431,7 @@ def concreteArg (s : String) : Bool :=
 -- spec FN-3 2d8f2340016cb7ff
 -- spec FN-3 c5977790f6f7c7ad
 -- spec FN-3 d1386dbbfa36515e
--- spec FN-3 145cfc482123b1b7
+-- spec FN-3 d0b75c9aef31218e
 -- spec FN-3 2178c70e628856fa
 -- spec FN-3 5cb1d07f9afe2221
 /-- FN-3 on a declaration's generic list and on an interface's members: each
@@ -735,16 +736,21 @@ def rowByPosition (ps : List Param) (row : List STok) : List STok :=
 -- spec FN-4 967533470823d0be
 -- spec FN-4 9c20f2bcadc8d83c
 -- spec FN-4 26bb17d38e573148
--- spec FN-4 90e03707dc816058
--- spec FN-4 d9e19a316e6de581
+-- spec FN-4 2389ce372b6a0904
+-- spec FN-4 90e04c07dc818407
+-- spec FN-4 2f34d01b63cdf350
+-- spec FN-4 ea022a642d0b1896
 /-- FN-4: an actual against its instantiated formal. Parameter and result
 counts, modes and exact types agree in order, binder spellings taking no
 part (condition 1); the actual's declared row is a subset of the formal's
 after normalization (condition 2); an actual that waits needs a formal that
-waits (condition 3). -/
+waits (condition 3); and each place the actual's requirements and
+postconditions read lies at or below a path that the formal's row or contract
+names at the parameter of the same position (condition 4), the formal's paths
+being `named` and the actual's reads `reads`. -/
 def refines (l3 : L3Params) (site : Site) (what : String)
-    (formal actual : List MT × List MT) (formalRow actualRow : List STok) (formalWaits actualWaits : Bool) :
-    Option Rejection :=
+    (formal actual : List MT × List MT) (formalRow actualRow : List STok) (formalWaits actualWaits : Bool)
+    (named reads : List Modules.NamedPlace) : Option Rejection :=
   let pairs (a b : List MT) : Option Nat :=
     if a.length != b.length then some (min a.length b.length)
     else ((indexed (a.zip b)).find? fun (_, x, y) => !x.agrees y).map (·.1)
@@ -756,16 +762,25 @@ def refines (l3 : L3Params) (site : Site) (what : String)
     | none =>
       if !l3.rowSubset actualRow formalRow then some (condRej "FN-4" 2 site [what, "row"])
       else if actualWaits && !formalWaits then some (condRej "FN-4" 3 site [what, "waits"])
-      else none
+      else match reads.find? fun r => !named.any (·.covers r) with
+        | some r => some (condRej "FN-4" 4 site [what, r.text])
+        | none => none
 
 structure InstantiatedSignature where
   types : List MT × List MT
   row : List STok
   waits : Bool
+  /-- The paths its row names. -/
+  paths : List Modules.NamedPlace
+  /-- The places its requirements and postconditions read [EFF-5]. -/
+  reads : List Modules.NamedPlace
 
 def instantiateSignature (sc : NameScope) (ps rs : List Param) (row : List STok)
-    (waits : Bool) (ts : List Ty) (cs : List CArg) (fs : List FnTy) : InstantiatedSignature :=
-  ⟨sigMTs sc ps rs ts cs fs, rowByPosition ps row, waits⟩
+    (waits : Bool) (clauses : List Modules.Clause) (ts : List Ty) (cs : List CArg) (fs : List FnTy) : InstantiatedSignature :=
+  ⟨sigMTs sc ps rs ts cs fs, rowByPosition ps row, waits, Modules.rowPlaces ps row,
+    Modules.contractPlaces ps
+      ((Modules.genericBinders sc.d.header.generics).map fun b =>
+        (b, ((CArg.param (constParamIndex sc.d b)).subst cs).text)) (reprStr sc.f) clauses⟩
 
 /-- A generated formal's types are written in its interface. Substitute
 the introduction's binders, then the enclosing declaration's arguments. An
@@ -785,7 +800,7 @@ def fnFormalSignature (sc : NameScope) (position : Nat) (args : List XArg) :
       isc.d.members.map fun m => (isc, some m.sig, σ, ρ, [])
     | none => []
   let (src, some sig, σ, ρ, φ) ← slots[position]? | none
-  return instantiateSignature src sig.params sig.results sig.row sig.waits σ ρ φ
+  return instantiateSignature src sig.params sig.results sig.row sig.waits sig.clauses σ ρ φ
 
 /-- A forwarded actual keeps its function parameter's signature or the
 selected declaration and the arguments read in the binding. A prelude
@@ -795,12 +810,12 @@ def actualSignature (sc : NameScope) : XArg → Option InstantiatedSignature
   | .entry (.decl m n) args _ => do
     let (f, d) ← (Modules.inventory sc.p m).find? fun (_, d) => d.name == n && d.kind == .func
     let src := NameScope.of sc.pr sc.l3 sc.p m f d
-    return instantiateSignature src d.header.params d.header.results d.header.row d.header.waits
+    return instantiateSignature src d.header.params d.header.results d.header.row d.header.waits d.header.clauses
       (XArg.types args) (XArg.consts args) (XArg.fns args)
   | .entry (.prel n) args _ => do
     let f ← Prelude.function? n
     let sig := f.header
-    return instantiateSignature f.scope sig.params sig.results sig.row sig.waits
+    return instantiateSignature f.scope sig.params sig.results sig.row sig.waits sig.clauses
       (XArg.types args) (XArg.consts args) (XArg.fns args)
   | _ => none
 
@@ -808,9 +823,10 @@ def refineActual (sc : NameScope) (site : Site) (name : String)
     (formal : InstantiatedSignature) (actual : XArg) : Option Rejection := do
   let actual ← actualSignature sc actual
   refines sc.l3 site name formal.types actual.types formal.row actual.row formal.waits actual.waits
+    (formal.paths ++ formal.reads) actual.reads
 
 -- spec FN-4 3647217b8e342a30
--- spec FN-4 b2d5cf4c97f1b2bd
+-- spec FN-4 c8e3557cf70cc29b
 -- spec FN-4 95d13577b33fbdcd
 /-- Each entry of a binding against its member's formal, the binding's
 written application put for the interface's header parameters. The formal's
@@ -828,7 +844,7 @@ def entryFaults (sc : NameScope) (d : DeclView) : List Staged :=
           let mem ← i.members.find? (·.name == e.member)
           let [actual] ← (resolveFns sc none e.site [entryItem e]).run' [] | none
           let sig := mem.sig
-          let formal := instantiateSignature isc sig.params sig.results sig.row sig.waits (XArg.types app)
+          let formal := instantiateSignature isc sig.params sig.results sig.row sig.waits sig.clauses (XArg.types app)
             (XArg.consts app) (XArg.fns app)
           (refineActual sc e.site e.member formal actual).map fun r => (Modules.Stage.semantic, r)
       | _, _ => []

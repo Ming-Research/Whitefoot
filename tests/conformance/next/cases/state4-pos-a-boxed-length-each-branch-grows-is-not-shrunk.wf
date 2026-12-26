@@ -1,0 +1,23 @@
+fn add_to(log: &Box<Slots<u8>>, first: Bool, second: Bool) -> result: unit writes(log) contract {
+  requires log^.inner.len <= 8_u64;
+  requires log^.inner.cap >= 16_u64;
+  ensures log^.inner.len >= entry(log)^.inner.len;
+} {
+  if first {
+    place_back(window: &log^.inner, value: 1_u8);
+  } else {
+    place_back(window: &log^.inner, value: 2_u8);
+    place_back(window: &log^.inner, value: 3_u8);
+  }
+  if second {
+    place_back(window: &log^.inner, value: 4_u8);
+  } else {
+    place_back(window: &log^.inner, value: 5_u8);
+    place_back(window: &log^.inner, value: 6_u8);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

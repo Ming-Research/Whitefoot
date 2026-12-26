@@ -242,12 +242,6 @@ writeln!(self.output, "  %{pointer} = getelementptr inbounds {}, ptr {address}, 
         length: IrValueId,
         stored: Option<IrValueId>,
     ) -> Result<(), BackendFailure> {
-        let element_type = self.output.type_name(
-            self.program,
-            self.program
-                .element(element)
-                .ok_or(BackendFailure::InvalidIr)?,
-        )?;
         let stride = self.buffer_element_stride(element)?;
         let header = self.buffer_header_size(block)?;
         let nonnull = self.next_temporary()?;
@@ -310,11 +304,11 @@ writeln!(self.output, "  %{pointer} = getelementptr inbounds {}, ptr {address}, 
         if let Some(value) = stored {
             self.store_value_at(value, &element_pointer)?;
         } else {
-            writeln!(
-                self.output,
-                "  store {element_type} zeroinitializer, ptr {element_pointer}"
-            )
-            .map_err(|_| BackendFailure::TextEmission)?;
+            let element = self
+                .program
+                .element(element)
+                .ok_or(BackendFailure::InvalidIr)?;
+            self.zero_value_at(element, &element_pointer)?;
         }
         {
             write!(

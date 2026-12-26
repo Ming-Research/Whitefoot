@@ -224,7 +224,7 @@ theorem bare_named {d : DeclView} (shape : SourceRecord.shape d = true) {j : Nat
   split at ha
   · rename_i he
     exfalso
-    simp only [Bool.and_eq_true, List.isEmpty_iff] at he
+    simp only [List.isEmpty_iff] at he
     exact hb he.1
   · have tp : (SourceRecord.pathShape c.callee && Modules.isTypeId (c.callee.comps.getLast?.getD "")) = true := ha
     have it := (Bool.and_eq_true_iff.mp tp).2
@@ -818,7 +818,7 @@ namespace Kernel
 /-- A module's restricted input has the original's const slot reports, and its
 CONST-2 passing carries to the original program. -/
 theorem moduleConstantReports : ModuleConstantReports :=
-  fun _ _ _ _ C m hm L E T _ O =>
+  fun _ _ _ _ C _ hm L E T _ O =>
     ⟨fun f d hd => L3.ModuleInput.slots_agree C L E hm f d hd,
       L3.ModuleInput.constants_transport C L E T O hm⟩
 

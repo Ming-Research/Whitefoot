@@ -16,6 +16,7 @@ open ExitFacts BinderSet Pr Strands ControlSame
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
 
+omit [DecidableEq Ty] in
 /-- A node whose last event ends a statement is in a body with atomic events. -/
 theorem hasAtomic_of_end {b : Body Ty} {j : Nat} {node : Node Ty} {x : String}
     (hn : b.nodes[j]? = some node) (hl : node.evs.getLast? = some (Ev.atomicEnd x)) :
@@ -45,6 +46,7 @@ theorem atomicEnd_out {n : P}
       by rw [setStrand_strands, OwnStep.complete_strands _ hc]⟩
   · cases h
 
+omit [Code C P] [DecidableEq Ty] in
 theorem atomicEnd_inv {n : P} (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.atomicEnd n) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers

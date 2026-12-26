@@ -314,9 +314,7 @@ private def parameterLoop := program (pairDecl ++ "fn settle(slot: &Pair) -> res
 the root's element at the run's start, not the root's element 0 [REF-4]. -/
 
 /-- What the edge of `let x = part^[0_u64];` reads, where `part` is `borrow`:
-by root and path length. It is read off the statement's own edges, as the
-symbolic code has no edge for the `let` that forms a run and so no point
-after it. -/
+by root and path length, read off the statement's own edges. -/
 private def readBelow (borrow : String) : Option (List (String × Nat)) := do
   let tree ← treeOf (program "" ["  let v = array_filled::<u64, 3>(value: 1_u64);", s!"  let part = {borrow};",
     "  let x = part^[0_u64];", "  let y = x;"])
@@ -333,7 +331,7 @@ private def otherReferences : List String :=
   expect "the header lists a part of a parameter's referent"
     ((treeOf parameterLoop).any fun tree =>
       match SymCode.into (symOf tree) { fn := "settle", pos := [1], tag := "header" } with
-      | .header _ _ h => h.writes.map (fun (r, p) => (r, pathText p.path ++ p.word.toList)) == [(referentName "slot", [".left"])]
+      | .header _ _ h => h.writes.map (fun (r, p) => (r, placeText p)) == [(referentName "slot", [".left"])]
       | _ => false) ++
   expect "a call through a binder outside a loop replaces the payload's value"
     (derivedValues (program (choiceDecl ++ bumpDecl) ([taken, "  let r = &m;"] ++ takenArm "r^" ["      bump(slot: a);"] ++

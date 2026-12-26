@@ -16,7 +16,7 @@ covers a key set of a frame below it (`StackKeys`).
   (`SelfTransfer.Handoff.argument_keys`), and it keeps those of the frames that
   wait below it, which are apart from all it may write
   (`WaitingKept.Here.entry_key_kept`).
-* A call passes only live key sets (`RowContext.argumentKeys`), and the place it
+* A call passes only live key sets (`RowDone.argumentKeys`), and the place it
   saves for its result covers no live one: it is a binding of the calling
   activation, or it holds no release work and a live key set is release work
   (`dest_quiet`).
@@ -117,11 +117,13 @@ theorem StackKeys.push (h : StackKeys R s gs) (live : ∀ q, Key R s c q → Bac
     · exact h.live g hg
   clear := List.pairwise_cons.mpr ⟨clear, h.clear⟩
 
+omit [Code C P] [DecidableEq Ty] in
 /-- Another frame for the head, of the same saved places and arguments. -/
 theorem StackKeys.head (h : StackKeys R s (f :: gs)) (dests : f'.dests = f.dests)
     (back : ∀ q, Key R s f' q → Key R s f q) : StackKeys R s (f' :: gs) :=
   h.tail.push (fun q key => h.live f List.mem_cons_self q (back q key)) (by rw [dests]; exact h.below)
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A change of the store that installs no reference in an entry binding and
 keeps the live key sets keeps the stack's. -/
 theorem StackKeys.keep (h : StackKeys R s gs) (came : ∀ g ∈ gs, EntriesFrom s t g.act)
@@ -249,11 +251,12 @@ end Places
 
 section Row
 
-variable (d : RowContext C P Ty) {callers : List (Frame P)} {g : Frame P} {q : Place}
+variable (d : RowDone C P Ty) {callers : List (Frame P)} {g : Frame P} {q : Place}
 
 /-- The key sets the running frame was passed are held on entry to its row,
 where they are live: they lie outside the activation. -/
-theorem entry_sets (live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store q) : EntryKeySetsHeld d d.m.store := by
+theorem entry_sets (d : RowContext C P Ty) (live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store q) :
+    EntryKeySetsHeld d d.m.store := by
   intro p hp held root
   obtain ⟨_, _, _, apart⟩ := d.shared
   have key : ∀ q ∈ held.selectors, EntryKey d.m.store d.b d.f.act q := fun q hq => ⟨p, hp, held, root, hq⟩
@@ -264,7 +267,7 @@ theorem entry_sets (live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store q
 
 theorem running_live (live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store q) :
     ∀ q, Key d.R d.store d.f q → Backed d.store q := by
-  have after := RowBoundary.entry_keys d (entry_sets d live) d.finalBoundary
+  have after := RowBoundary.entry_keys d.toRowContext (entry_sets d.toRowContext live) d.finalBoundary
   rintro q ⟨fn, j, b, point, body, p, hp, e, saved, he⟩
   rw [d.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
@@ -277,7 +280,7 @@ theorem running_entries : EntriesFrom d.m.store d.store d.f.act := by
   have same := d.toRowRun.boundary_invariant
     (Q := fun v => ∀ name, v.root? (.binding d.f.act (entryName name)) =
       d.m.store.root? (.binding d.f.act (entryName name)))
-    (fun _ => rfl) (fun x before name => (RowPrefixReferencesProof.entry_binding d x name).trans (before name))
+    (fun _ => rfl) (fun x before name => (RowPrefixReferencesProof.entry_binding d.toRowContext x name).trans (before name))
     d.finalBoundary
   intro x w ts saved _
   exact (same x).symm.trans saved
@@ -333,7 +336,7 @@ theorem dest_quiet {dest : Place} (hd : dest ∈ d.ctl.pendingDest) :
   · cases w with
     | owned v =>
       have quiet : v.releaseWork = false :=
-        RowOwners.primitive_quiet (RowEdits.lawful d.toRowRun) primitive (fits v value)
+        RowOwners.primitive_quiet (RowEdits.lawful d.toRowWhole) primitive (fits v value)
       have work : v.releaseWork = true := work
       rw [quiet] at work
       cases work
@@ -346,7 +349,7 @@ theorem passed_live (live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store 
     (ctl : d.ctl = .call entry args dests resume) : ∀ n v, (n, v) ∈ args → selectorRootsLive d.store v = true :=
   d.argumentKeys ctl fun before prior cut g hg valid => by
     obtain ⟨w, selected, held, _⟩ :=
-      (RowBoundary.boundary_sound d (entry_sets d live) _ _ before prior rfl cut).selected g hg valid
+      (RowBoundary.boundary_sound d.toRowContext (entry_sets d.toRowContext live) (RowShape.endShaped d) _ _ before prior rfl cut).selected g hg valid
     exact ⟨w, selected, held.1⟩
 
 end Row
@@ -449,7 +452,7 @@ theorem row_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m
     rw [rf.body] at body
     obtain rfl := Option.some.inj body
     have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-    let d : RowContext C P Ty :=
+    let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
         atNode := rf.hn, ordinary := kind, state
@@ -461,7 +464,7 @@ theorem row_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m
       .inr (running_entries d), fun dest hd => dest_quiet d hd, fun entry args dests resume eq => ?_,
       fun entry args dest n walk eq => ?_⟩
     · exact passed_live d live eq
-    · have passed := StackOrder.arguments d.toRowRun
+    · have passed := StackOrder.arguments d.toRowWhole
       have eq : d.ctl = .start entry args dest n walk := eq
       rw [eq] at passed
       exact passed
@@ -593,6 +596,7 @@ private theorem pairs_backed {sid : StrandId} {holding : List ObjId} {q : Place}
       exact pairs_backed rest n1 n' h (fun pv hpv => off pv (List.mem_cons_of_mem _ hpv))
         ((edit.head (by rw [miss]; exact Bool.false_ne_true)).backed back)
 
+omit [Code C P] [DecidableEq Ty] in
 /-- The last return of a stack writes no root in which an argument's key set
 lies. -/
 theorem last_backed {r : List Owned} {q : Place} (S : Hold.RowStep R m st f [] u (.ret r) M1 fn j b node)
@@ -659,6 +663,7 @@ theorem set_keys {st' : Strand P} {extra : List (Strand P)} (hs : m₂.strands =
     · exact others y h (by rw [← id]; exact ne)
     · exact added y h
 
+omit [Code C P] [DecidableEq Ty] in
 theorem set_keys_one {st' : Strand P} (hs : m₂.strands = setL m.strands st') (id : st'.id = st.id)
     (others : ∀ y ∈ m.strands, y.id ≠ st.id → StackKeys R m₂.store y.frames)
     (own : StackKeys R m₂.store st'.frames) : KeysHeld R m₂ :=
@@ -867,6 +872,7 @@ section Waits
 
 variable {s : StrandId} {st : Strand P} {m₂ : Machine P} {e : List Effect}
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A step that installs no reference and writes no root in which an argument's
 key set lies, and moves the stepping strand's head at most within its function,
 keeps the key sets. -/
@@ -923,7 +929,7 @@ theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
           obtain ⟨ob, found, dead⟩ := ExitHistory.pendingObjectsEnded reach st mem
             (⟨ObjKind.root .shared o, []⟩ : Place) walk .shared o (by rw [hp]; exact List.mem_cons_self) rfl
           obtain ⟨ob', found', alive⟩ :=
-            statementObjectsLive_of_realizes reach.1 m reach.2.2.1 y hy o (.inl read)
+            reach.statementsLive y hy o (.inl read)
           rw [found] at found'
           obtain rfl := Option.some.inj found'
           rw [dead] at alive
@@ -978,7 +984,7 @@ theorem joining_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
     (h : stepStrand R.code R.env m s = .next m₂ e) : KeysHeld R m₂ := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have shape := (reached_inv1 reach.1 reach.2.2.1).1
-  obtain ⟨st', hstr, hid, _, _, _, hfr'⟩ := joining_out hend hs hc hx hp hm hfr h
+  obtain ⟨st', hstr, hid, _, _, _, hfr', _⟩ := joining_out hend hs hc hx hp hm hfr h
   have waited := joining_done hend hs hc hx hp hm h
   have ended : ∀ i ∈ ids, ∀ y, m.strand? i = some y → y.completed = true := by
     intro i hi y hy
@@ -1023,6 +1029,7 @@ theorem joining_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
     rw [hfr']
     exact held.head rfl fun _ key => key.moved (f' := { g with point := next }) rfl hn1 hb hn2
 
+omit [DecidableEq Ty] in
 /-- A guard and the effect of an atomic statement write nothing. -/
 theorem atomic_keys (old : KeysHeld R m) {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
     {g : Frame P} {rest : List (Frame P)} (hend : m.ended = none) (hs : m.strand? s = some st)
@@ -1093,7 +1100,7 @@ theorem step_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R 
 /-- At every machine of an agreed run the key sets each frame's arguments
 depend on are live, and no place a frame writes on its return covers one of a
 frame below it. -/
-theorem keysHeld {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun m) :
+theorem keysHeld (reach : R.Reached m) (run : R.AgreedRun m) :
     KeysHeld R m := by
   induction run with
   | start _ _ =>
@@ -1105,7 +1112,7 @@ theorem keysHeld {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun 
     obtain ⟨_, _, _, root, _⟩ := Machine.start_root?_some saved
     cases root
   | @step m m' src run step _ _ old =>
-    have here : R.Reached m := ⟨reach.1, reach.2.1, reaches_of_agreed run, reach.2.2.2⟩
+    have here : R.Reached m := reach.before (reaches_of_agreed run) step
     have carry : ∀ {x y : Machine P}, y.strands = x.strands → y.store = x.store → KeysHeld R x → KeysHeld R y := by
       intro x y hs ht held z hz
       rw [hs] at hz
@@ -1123,11 +1130,11 @@ theorem keysHeld {m₀ : Machine P} (reach : R.Reached m₀) (run : R.AgreedRun 
         · exact (Option.some.inj next).symm
         · cases next
       rw [eq]
-      exact carry (x := u) rfl rfl (step_keys here run old hu)
+      exact carry (x := u) rfl rfl (step_keys here run (old here) hu)
     | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
     | terminate =>
       obtain ⟨_, _, _, hs, _, _, ht, _⟩ := stepAt_terminate step
-      exact carry hs ht old
+      exact carry hs ht (old here)
 
 /-- On entry to a row the key sets each reference parameter was passed with are
 held [PRE-1]. The row keeps them (`RowShape.entry_keys_kept`), so they are held
@@ -1148,8 +1155,8 @@ theorem rowBoundarySelected : RowBoundarySelected := by
   refine ⟨fun t ht out filled => entryOccupancyKept C P Ty d pre s prior cut t ht out filled,
     fun h mem valid => ?_⟩
   obtain ⟨w, selected, held, _, filled⟩ :=
-    (boundary_sound d (EntryKeys.entryKeySetsHeld d) _ pre s prior rfl cut).selected h mem valid
-  exact ⟨w, selected, filled, inner_entry d cut mem valid selected, held.1⟩
+    (boundary_sound d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext) (RowShape.endShaped d) _ pre s prior rfl cut).selected h mem valid
+  exact ⟨w, selected, filled, inner_entry d.toRowContext cut mem valid selected, held.1⟩
 
 /-- The last boundary is the row's end, where the binding alone decides what
 a selection holds. -/
@@ -1159,7 +1166,7 @@ theorem rowSelectedOccupied : RowSelectedOccupied := by
     rw [(d.toRowRun.capturePositions d.node.evs).2.2.1, ← d.output_after]
     exact mem
   obtain ⟨w', selected', _, _, filled⟩ :=
-    (boundary_sound d (EntryKeys.entryKeySetsHeld d) _ _ _ _ rfl d.finalBoundary).selected h final valid
+    (boundary_sound d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext) (RowShape.endShaped d) _ _ _ _ rfl d.finalBoundary).selected h final valid
   have held : w.held = w'.held := Option.some.inj (selected.root.symm.trans selected'.root)
   have targets : w.targets = w'.targets := by
     have places := selected.places
@@ -1170,20 +1177,21 @@ theorem rowSelectedOccupied : RowSelectedOccupied := by
 /-- What a last binding selects is counted filled. -/
 theorem rowBindingOccupied : RowBindingOccupied :=
   RowOccupied.rowBindingOccupied_of_boundaries fun _ _ _ _ _ d pre s prior cut =>
-    ⟨(boundary_sound d (EntryKeys.entryKeySetsHeld d) _ pre s prior rfl cut).occupied, entryInnerFilled d cut⟩
+    ⟨(boundary_sound d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext) (RowShape.endShaped d) _ pre s prior
+      rfl cut).occupied, entryInnerFilled d.toRowContext cut⟩
 
 /-- The places a formation selects exist, and fit outside the activation. -/
 theorem rowFormedPlacesPresent : RowFormedPlacesPresent := by
   intro C P Ty _ _ d x
   obtain ⟨pre, e, sa, post, left, right, events, inside, count⟩ := x.positions.1
   obtain ⟨s, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨e :: post, events.symm⟩
-  have B := boundary_sound d (EntryKeys.entryKeySetsHeld d) _ pre s prior rfl cut
+  have B := boundary_sound d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext) (RowShape.endShaped d) _ pre s prior rfl cut
   have next := RowShares.accesses_event d.toRowRun pre e
   have len := congrArg List.length inside
   simp only [List.length_append, List.length_cons] at len
   exact RowFormedStep.rowFormedStep C P Ty d pre e post s prior events cut B.shaped
-    (entry_keys d (EntryKeys.entryKeySetsHeld d) cut)
-    (B.fits (EntryKeys.entryKeySetsHeld d) events cut) x (by omega) (by omega)
+    (entry_keys d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext) cut)
+    (B.fits (EntryKeys.entryKeySetsHeld d.toRowContext) events cut) B.occupied x (by omega) (by omega)
 
 /-- The last binding of a surviving reference gives its selection. -/
 theorem rowLastBinding : RowLastBinding :=

@@ -525,7 +525,7 @@ theorem field_single {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
 
 /-- Each written field's expansion holds an argument whose type is the
 field's type. -/
-theorem field_arg {enc : Encoding} (lr : LookupByRoleOnly) (faithful : EncodingFaithful enc)
+theorem field_arg {enc : Encoding} (_lr : LookupByRoleOnly) (faithful : EncodingFaithful enc)
     (reports : ModuleReports pr l3 p m) (source : SourceFormat p) {file : FileId} {d : DeclView}
     (hd : (file, d) ∈ moduleDecls p m)
     {x : FieldView} (hx : x ∈ d.fields) {ys : List Argument}

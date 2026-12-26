@@ -1,4 +1,4 @@
-import Whitefoot.StateAcceptance
+import Whitefoot.StateJudgments
 import Whitefoot.StateStatements
 import Whitefoot.StatementsL3
 import Whitefoot.SourceSites
@@ -85,9 +85,9 @@ structure Reader where
   source : SourceProgram → Source
   /-- What the rows read of the operation table, name resolution, release,
   places and typing. -/
-  params : SourceProgram → Params
+  params : SourceProgram → RowParams
   /-- The overlap sites of the source [PAR-1, PAR-2]. -/
-  sites : SourceProgram → List Site
+  sites : SourceProgram → List SourceSite
   /-- Chapter 5: the views of the records. -/
   modules : SourceProgram → Modules.Program
   moduleParams : Modules.Params
@@ -109,30 +109,29 @@ structure Reader where
   views : SourceProgram → Views OverlapPlace
   certified : SourceProgram → List (CertifiedLoop OverlapPlace)
   /-- Chapters 8, 10 and 11: the setting of the states, what the symbolic
-  code reads of typing, calls and relations, the one derivation, the history
-  a reference's validity reads, and the rejections the states give of an
-  operation's domain, a subscript, an exit and a local invariant. -/
+  code and the judgments of its states read of typing, calls, relations and
+  the operation table, the one derivation, and the history a reference's
+  validity reads. -/
   setting : SourceProgram → StateSetting
   stateParams : (p : SourceProgram) → SourceStateParams (setting p)
   derives : (p : SourceProgram) → State (setting p) → Obligation → Bool
   history : (p : SourceProgram) → Array Event → (setting p).History
-  stateRejections : (p : SourceProgram) → (SPt → Option (State (setting p))) → List Rejection
+  /-- The types the views of chapters 7 and 9 give a body's places, values
+  and declarations. -/
+  BodyTy : Type
+  bodyTyEq : DecidableEq BodyTy
   /-- Chapter 7: the type cells, the ownership bodies and the derivation's
   answers at each function's nodes. -/
-  OwnTy : Type
-  ownTyEq : DecidableEq OwnTy
-  cells : SourceProgram → TypeCells OwnTy
-  bodies : SourceProgram → OwnProgram OwnTy
-  answers : SourceProgram → Nat → Nat → Query OwnTy → Bool
+  cells : SourceProgram → TypeCells BodyTy
+  bodies : SourceProgram → OwnProgram BodyTy
+  answers : SourceProgram → Nat → Nat → Query BodyTy → Bool
   /-- Chapter 9: the functions with their boundaries and nodes, and what
   OWN-7's judgment reads at each node. -/
-  CallTy : Type
-  callTyEq : DecidableEq CallTy
-  callTypes : TypeSys CallTy
+  bodyTypes : TypeSys BodyTy
   Clause : Type
   clauseReads : ContractReads Clause
-  functions : SourceProgram → Prog CallTy Clause
-  nodeStates : SourceProgram → String → Nat → OverlapAt CallTy
+  functions : SourceProgram → Prog BodyTy Clause
+  nodeStates : SourceProgram → String → Nat → OverlapAt BodyTy
   layout : SourceProgram → PointLayout SourcePt
   /-- The declaration of each function whose definition the build supplies,
   as its caller reads it, with its result's type and the type of each place
@@ -145,7 +144,7 @@ structure Reader where
   execution [EXEC-7]. -/
   inputTy : (p : SourceProgram) → SourcePt → Option (setting p).Ty
 
-attribute [instance] Reader.ownTyEq Reader.callTyEq Reader.callTypes Reader.clauseReads
+attribute [instance] Reader.bodyTyEq Reader.bodyTypes Reader.clauseReads
 
 namespace Reader
 
@@ -178,10 +177,15 @@ delivers its values where GIVE-1 asks; the modules' check, which holds the
 judgments of chapters 3 to 6 and 10 on the records, accepts; and each judgment
 that reads a view of the bodies rejects nothing. An obligation the
 derivation does not derive is among the rejections, so nothing is accepted
-unproved. A projection that leaves out a reachable point or a call gives no
-verdict, so it accepts nothing (`complete`). A call that `spawn` starts owes
+unproved. A projection that leaves out a reachable point or a call, has a
+step its states do not follow, or does not tell a join's inputs apart, gives
+no verdict, so it accepts nothing (`complete`); the theorems over accepted
+programs then say nothing of a program whose steps these definitions cannot
+yet express, though the draft may accept it. A call that `spawn` starts owes
 its callee's requirements at its start, as every other call does where it is
-made (`requirements`). An obligation of a function, an operation, a bound, a reference or
+made (`requirements`). Every other obligation the states decide, of an
+operation, a subscript, a run, an end, an invariant and an entry, is derived
+or refused, and one that cannot be read is refused (`states`). An obligation of a function, an operation, a bound, a reference or
 a separation is one of these judgments' [ERR-4]; an expected failure is a
 value of its operation and enters none. A program is accepted only when every
 one succeeds, so nothing holds of a program part of which is judged [DIAG-4].
@@ -200,10 +204,12 @@ structure Accepts (src : SourceProgram) : Prop where
   complete : incompleteFlow (R.params src) (R.source src) (R.symbolic src)
       (statesOf (R.symbolic src) (R.derives src)) = [] ∧
     missingCalls (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) = [] ∧
-    unformedCalls (R.symbolic src) (statesOf (R.symbolic src) (R.derives src)) = []
+    unformedCalls (R.symbolic src) (statesOf (R.symbolic src) (R.derives src)) = [] ∧
+    unformedSteps (R.symbolic src) (R.derives src) (statesOf (R.symbolic src) (R.derives src)) = [] ∧
+    sharedInputs (R.symbolic src) = []
   headers : HeadersAccepted (R.setting src) (R.symbolic src) (R.derives src)
   requirements : callRejections (R.symbolic src) (R.derives src) = []
-  states : R.stateRejections src (R.stateAt src) = []
+  states : stateRejections (R.stateParams src) (R.source src) (R.symbolic src) (R.derives src) = []
   contexts : sourceRejections (R.params src) (R.source src) (R.typing src) = []
   certificates : ∀ l ∈ R.certified src, (R.judges src).certificate l = none
 
@@ -463,7 +469,7 @@ valuation STATE-1 gives the arrival, each root's version is what the store
 holds and each fact whose condition holds is true (`Covers`). -/
 def FactsHoldAt (src : SourceProgram) (env : Env) (start : EntryStart) : Prop :=
   ∀ ms, ExecutionFrom (R.code src) env (R.startOf src start) ms →
-    ∀ x ∈ arrivalsOf (R.setting src) (R.history src) (R.symbolic src).joinOf (R.symbolic src).preds
+    ∀ x ∈ arrivalsOf (R.setting src) (R.history src) (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens
         referentBinding (fromStart ms),
       ∃ st, R.stateAt src (SPt.of x.1) = some st ∧ Covers (R.setting src) st x.2
 

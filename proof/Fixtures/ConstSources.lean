@@ -1,4 +1,5 @@
 import Fixtures.Chapter6
+import Fixtures.KernelRfl
 import Fixtures.VerdictInputs
 import Whitefoot.OpTable
 import Whitefoot.TypeProof.ArgumentChecks
@@ -114,30 +115,22 @@ private theorem argumentsPass_sound (pr : Params) (l3 : Kernel.L3Params) (p : Pr
   obtain ⟨init, args⟩ := simpleNames_resolved (Kernel.NameScope.of pr l3 p m f d) names
   exact ⟨init, args, faults⟩
 
-/-- A declaration of the unit, with no call and no initializer, in a
-program that passes the checks above. -/
+/-- A declaration of the unit in a program that passes the checks above. -/
 def kindReady (sc : Kernel.NameScope) : Bool :=
   decide (sc.m ∈ sc.p.unitModules) &&
     (Kernel.moduleDecls sc.p sc.m).any (fun x => decide (x = (sc.f, sc.d))) &&
-    argumentsPass sc.pr sc.l3 sc.p && sc.d.writtenCalls.isEmpty && sc.d.initializerCalls.isEmpty
+    argumentsPass sc.pr sc.l3 sc.p
 
-/-- Such a declaration makes no construction, so its arguments have the
-kinds and scope `kindChecks_of_scope` gives (#1415). -/
+/-- Such a declaration's arguments have the kinds and scope
+`kindChecks_of_scope` gives (#1415). -/
 theorem kindChecks_ready {pr : Params} {l3 : Kernel.L3Params} {p : Program} {m : ModId}
     {f : FileId} {d : DeclView} (ok : kindReady (Kernel.NameScope.of pr l3 p m f d) = true) :
     Kernel.L3.KindChecks (Kernel.NameScope.of pr l3 p m f d) := by
-  simp only [kindReady, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, List.any_eq_true] at ok
-  obtain ⟨⟨⟨⟨hm, x, hd, same⟩, pass⟩, calls⟩, inits⟩ := ok
+  simp only [kindReady, Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at ok
+  obtain ⟨⟨hm, x, hd, same⟩, pass⟩ := ok
   rw [same] at hd
-  refine Kernel.L3.kindChecks_of_scope (Kernel.L3.ApplicationReports.inRecord hm hd)
-    (argumentsPass_sound _ _ _ pass) ?_
-  intro s id xs h
-  obtain ⟨pt, c, site, _⟩ := h
-  rcases site with ⟨i, _, mem⟩ | ⟨_, mem⟩
-  · rw [calls] at mem
-    cases mem
-  · rw [inits] at mem
-    cases mem
+  exact Kernel.L3.kindChecks_of_scope (Kernel.L3.ApplicationReports.inRecord hm hd)
+    (argumentsPass_sound _ _ _ pass)
 
 namespace BindingScope
 open Kernel.L3
@@ -405,12 +398,17 @@ private def context (valid : Bool) (d : DeclView) :=
         fullArgument sc (header sc) (.typeParam j) == valid
     | _ => false
 
+private theorem paramRead {sc : Kernel.NameScope} {s : Site}
+    (plain : Kernel.groupTarget sc none s (here "T") = none)
+    (typed : Kernel.shapeTy sc none s (tyN "T") = .ok (.param 0)) :
+    Expands sc none s [tyN "T"] [.typeParam 0] :=
+  .atom _ _ _ (tyN "T") (.param 0) (.typeParam 0)
+    (by intro q k rest eq; cases eq; exact plain) typed (by intro _ _ _ _ h; cases h) rfl
+
 set_option maxRecDepth 4096 in
 private theorem written (valid : Bool) :
-    ItemAt (context valid iface) none member.site (tyN "T") (.typeParam 0) := by
-  refine ⟨[.typeParam 0], ?_, List.mem_cons_self ..⟩
-  exact .atom _ _ _ (tyN "T") (.param 0) (.typeParam 0)
-    (by intro q k rest eq; cases eq; rfl) rfl (by intro _ _ _ _ h; cases h) rfl
+    ItemAt (context valid iface) none member.site (tyN "T") (.typeParam 0) :=
+  ⟨[.typeParam 0], paramRead (by kernel_rfl) (by kernel_rfl), List.mem_cons_self ..⟩
 
 set_option maxRecDepth 4096 in
 example : MemberUse (context false (caller false)) (caller false).site (.typeParam 1) :=
@@ -695,18 +693,21 @@ private theorem branchFault (name : String) (n : Nat) (s : Site) :
     Kernel.typeApplicationFault (scope (branch name n)) none s (here "Box") [] =
       some (nominalRejection s (.prelude "Box") [.ty] []) := by
   have found : Kernel.lookup (scope (branch name n)) (Kernel.typeNameUse (here "Box") none s) =
-      .ok (.target (.prelude "Box" .typeName) .nominalType) := rfl
+      .ok (.target (.prelude "Box" .typeName) .nominalType) := by kernel_rfl
   have params : Kernel.nominalParams (scope (branch name n)) (here "Box") none =
-      [.ty "" .none] := rfl
+      [.ty "" .none] := by kernel_rfl
   simp only [Kernel.typeApplicationFault, found, params] <;> rfl
 
 set_option maxRecDepth 4096 in
 private theorem branchReport (name : String) (n : Nat) :
     NominalReport (argumentFaults (scope (branch name n))) (pos (branch name n))
       (.prelude "Box") [.ty] [] := by
-  refine NominalReport.of_fault (o := pos (branch name n)) (q := here "Box") (items := []) rfl
-    ⟨[.name (here "I") 1], [], [], rfl, rfl, .inl (by decide : (1 : Nat) ≠ 0), rfl, rfl,
-      boxRead (branch name n) (pos (branch name n)).site rfl rfl⟩ (branchFault name n _)
+  have plain (s : Site) : Kernel.groupTarget (scope (branch name n)) none s (here "Box") = none := by
+    kernel_rfl
+  have read := boxRead (branch name n) (pos (branch name n)).site (plain _) (by kernel_rfl)
+  exact NominalReport.of_fault (o := pos (branch name n)) (q := here "Box") (items := []) (by kernel_rfl)
+    ⟨[.name (here "I") 1], [], [], rfl, rfl, .inl (by decide : (1 : Nat) ≠ 0), plain _, rfl, read⟩
+    (branchFault name n _)
 
 example : ∀ d ∈ [left, right],
     NominalReport (argumentFaults (scope d)) (pos d) (.prelude "Box") [.ty] [] := by
@@ -1623,9 +1624,9 @@ private def convertThrough (name : String) : Program :=
 #guard VerdictInputs.clean fixtureParams l3Fixture (convertThrough "B")
 #guard (VerdictInputs.atUse fixtureParams l3Fixture (convertThrough "Missing") (cat 50 75)).contains "TYPE-5"
 
-private def noCallResult (p : Program) (l3 := l3Fixture) : Bool :=
+private def noCallResult (p : Program) : Bool :=
   (Kernel.moduleDecls p Kernel.bundleModule).any fun (f, d) =>
-    let sc := Kernel.NameScope.of fixtureParams l3 p Kernel.bundleModule f d
+    let sc := Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule f d
     let cx := Kernel.TCtx.of sc (Kernel.Inventory.ofProgram sc.pr sc.l3 p)
     d.name == "f" && d.writtenCalls.any fun (i, c) =>
       (Id.run ((Kernel.callTy cx (some i) c).run {})).1.1.isNone
@@ -1645,7 +1646,7 @@ private def missingType : Program :=
     (arg := some (cat 60 67)) (argOffset := 2)
 
 #guard onlyLookup missingType "condition 1" "Missing" (cat 60 67)
-#guard noCallResult missingType { l3Fixture with opResult := fun _ _ _ => some .u8 }
+#guard noCallResult missingType
 
 -- The same holds for a source function's and a prelude signature's
 -- written list. The valid forms have no resolution report, so each
@@ -1711,18 +1712,16 @@ private def operandCall (callee : String) (targs : List TyW) (arg : Option Site 
     (arg := some (cat 58 65)))
   [(["condition 1", "Missing"], cat 58 65), lostAt]
 
--- FN-3 supplies both written types of cvt from one binding. The
--- supplier returns a result only for the complete OP-7 row in order.
+-- FN-3 supplies both written types of cvt from one binding. The table
+-- has a result only for the complete OP-7 row in order.
 private def conversionRow (grouped : Bool) : Bool :=
   let args := [tyP "u8", tyP "u64"]
   let group := ifaceView "Types" [] (cat 3 8) [{ name := "S" }, { name := "D" }]
   let b := bindingView "B" "Types" args [] (cat 10 18)
   let p := program { (convert false) with targs := if grouped then [tyN "B"] else args } [] [group, b]
-  let l3 := { l3Fixture with opResult := fun op ts operands =>
-    if op == "cvt" && ts == [.u8, .u64] && operands == [.u8] then some .u64 else none }
-  source p && VerdictInputs.clean fixtureParams l3 p &&
+  source p && VerdictInputs.clean fixtureParams l3Fixture p &&
     (Kernel.moduleDecls p Kernel.bundleModule).any fun (f, d) =>
-      let sc := Kernel.NameScope.of fixtureParams l3 p Kernel.bundleModule f d
+      let sc := Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule f d
       let cx := Kernel.TCtx.of sc (Kernel.Inventory.ofProgram sc.pr sc.l3 p)
       d.name == "f" && d.writtenCalls.any fun (i, c) =>
         match (Id.run ((Kernel.callTy cx (some i) c).run {})).1.1 with
@@ -1731,23 +1730,6 @@ private def conversionRow (grouped : Bool) : Bool :=
 
 #guard conversionRow false
 #guard conversionRow true
-
--- The supplier premise reads the list callTy passes. A supplier wrong
--- only at the binding's complete list fails it. One wrong only at a list
--- that no call passes, as the failed expansion's surviving `u8`, does not.
-private def suppliedAt (wrong : List Kernel.Ty) (p : Program) : Kernel.L3Params :=
-  let inv := Kernel.Inventory.ofProgram fixtureParams l3Fixture p
-  { l3Fixture with opResult := fun op ts operands =>
-      if op == "cvt" && ts == wrong then some .u8 else Kernel.opRowType inv [] op ts operands }
-
-private def groupedConversion : Program :=
-  program { (convert false) with targs := [tyN "B"] } []
-    [ifaceView "Types" [] (cat 3 8) [{ name := "S" }, { name := "D" }],
-     bindingView "B" "Types" [tyP "u8", tyP "u64"] [] (cat 10 18)]
-
-#guard Kernel.L3.externalResults fixtureParams (suppliedAt [.int 16 false] groupedConversion) groupedConversion
-#guard !Kernel.L3.externalResults fixtureParams (suppliedAt [.u8, .u64] groupedConversion) groupedConversion
-#guard Kernel.L3.externalResults fixtureParams (suppliedAt [.u8] missingType) missingType
 
 -- A bad application has no result, but it still has operands. Their
 -- place lookups precede the semantic rejection of the application.
@@ -3027,9 +3009,8 @@ end Heads
 /-! ## A member construction of the paged run's name
 
 `let s = Run::v();` names the prelude's `Run`, which has no inventory row
-and so no header. The draft states no rejection of such a callee: the
-argument checks pass, no fault is reported and the program is accepted,
-so `ConstructionKnown` fails for `main` (#1415). -/
+and so no header. TYPE-5's condition 8 rejects it, so a program that passes
+the argument checks holds no such construction. -/
 namespace RunMember
 
 private def call : CallW := callW (here "Run") (cat 40 50) (member := some "v")
@@ -3042,26 +3023,16 @@ private def prog : Program := constructed [.decl body]
 private def mainScope : Kernel.NameScope :=
   Kernel.NameScope.of fixtureParams l3Fixture prog Kernel.bundleModule constructedFile body
 
-#guard argumentsPass fixtureParams l3Fixture prog
-#guard (Kernel.L3.argumentFaults mainScope).isEmpty
+#guard !argumentsPass fixtureParams l3Fixture prog
 #guard (Kernel.L3.nominalHeader mainScope (.prelude "Run")).isNone
 #guard match runProbe prog with
-  | .accept => true
+  | .reject r => r.rule == "TYPE-5" && r.site == cat 40 50 && r.payload == ["condition 8", "Run", "v"]
   | _ => false
 
-example : ¬ Kernel.L3.ConstructionKnown mainScope := by
-  intro known
-  have first : (0, call) ∈ mainScope.d.writtenCalls :=
-    List.mem_of_getElem? (l := mainScope.d.writtenCalls) (i := 0) (a := (0, call)) (by rfl)
-  have h := known call.site (.prelude "Run") []
-    ⟨some 0, call, .inl ⟨0, rfl, first⟩, rfl, ⟨some "v", rfl⟩, .nil _ _ _⟩
-  have noHeader : (Kernel.L3.nominalHeader mainScope (.prelude "Run")).isSome = false := by rfl
-  rw [noHeader] at h
-  cases h
-
--- With a const argument, `let x = Run<3>::V();` leaves an application
--- whose head declares no parameter to receive it (#1385). The control
--- names a variant of an enum with a const parameter.
+-- With a const argument, `let x = Run<3>::V();` is an application whose
+-- head declares no parameter to receive it (#1385). TYPE-5's condition 8
+-- rejects it, and that is its one report. The control names a variant of an
+-- enum with a const parameter.
 private def chosen : DeclView :=
   { kind := .enum, name := "Chosen", site := cat 21 22,
     header := { generics := [{ kind := "const", name := "k", ty := tyP "u64" }] },
@@ -3080,14 +3051,18 @@ private def constReads (name : String) (arg : TyW) (value : Kernel.CArg) (receiv
      | _ => false) &&
     (d.constSlots sc).map (fun a => (a.head, a.position, a.receiver)) == [(0, 0, receiver)]
 
+private def undeclared (p : Program) : Bool :=
+  (VerdictInputs.reports fixtureParams l3Fixture p).any fun rs =>
+    rs.map (fun (_, r) => (r.rule, r.payload)) == [("TYPE-5", ["condition 8", "Run", "V"])]
+
 #guard VerdictInputs.sourceRecords (constProg "Chosen")
 #guard VerdictInputs.clean fixtureParams l3Fixture (constProg "Chosen")
 #guard constReads "Chosen" [.const three] (.lit 3) (some Kernel.Ty.u64)
 #guard VerdictInputs.sourceRecords (constProg "Run")
-#guard VerdictInputs.clean fixtureParams l3Fixture (constProg "Run")
+#guard undeclared (constProg "Run")
 #guard constReads "Run" [.const three] (.lit 3) none
 #guard VerdictInputs.sourceRecords (constProg "Run" CallHeads.symbolic)
-#guard VerdictInputs.clean fixtureParams l3Fixture (constProg "Run" CallHeads.symbolic)
+#guard undeclared (constProg "Run" CallHeads.symbolic)
 #guard constReads "Run" CallHeads.symbolic (.param 0) none
 
 example (d : DeclView) (j : Nat) (ty : Kernel.Ty) :
@@ -3106,34 +3081,15 @@ example (d : DeclView) (j : Nat) (ty : Kernel.Ty) :
   rw [absent] at found
   cases found
 
--- ConstructionKnown excludes that program: its construction names the
--- prelude's `Run`, which has no header.
-private def constScope : Kernel.NameScope :=
-  Kernel.NameScope.of fixtureParams l3Fixture (constProg "Run") Kernel.bundleModule constructedFile
-    (((constProg "Run").view constructedFile).decls.getD 2 chosen)
-
-#guard constScope.d.name == "f"
-
-example : ¬ Kernel.L3.ConstructionKnown constScope := by
-  intro known
-  let c : CallW := { callW (here "Run") (cat 50 75) (member := some "V") with bare := [[.const three]] }
-  have first : (0, c) ∈ constScope.d.writtenCalls :=
-    List.mem_of_getElem? (l := constScope.d.writtenCalls) (i := 0) (a := (0, c)) (by rfl)
-  have h := known c.site (.prelude "Run") [.constant (.lit 3)]
-    ⟨some 0, c, .inl ⟨0, rfl, first⟩, rfl, ⟨some "V", rfl⟩, .const _ _ _ _ _ (by rfl)⟩
-  have noHeader : (Kernel.L3.nominalHeader constScope (.prelude "Run")).isSome = false := by rfl
-  rw [noHeader] at h
-  cases h
-
 -- `Run::V::<3>()` writes the argument after the member, where TYPE-5
--- admits none. Without a header the construction gives no report, and
--- the list's head, the type name `Run`, is no callable.
+-- admits none. `Run` has no header, so condition 8 gives its one report,
+-- and the list's head, the type name `Run`, is no callable.
 private def extraProg (name : String) (arg : TyW := [.const three]) : Program :=
   CallHeads.program (callW (here name) (cat 50 75) [] [arg] (some "V")) [] [chosen]
 
 #guard VerdictInputs.sourceRecords (extraProg "Run")
-#guard VerdictInputs.clean fixtureParams l3Fixture (extraProg "Run")
-#guard argumentsPass fixtureParams l3Fixture (extraProg "Run")
+#guard undeclared (extraProg "Run")
+#guard !argumentsPass fixtureParams l3Fixture (extraProg "Run")
 #guard (slotsOf fixtureParams l3Fixture (extraProg "Run") "f").map
   (fun a => (a.head, a.position, a.receiver)) == [(0, 0, none)]
 #guard !VerdictInputs.clean fixtureParams l3Fixture (extraProg "Chosen")
@@ -3170,4 +3126,55 @@ example (sc : Kernel.NameScope) (q : Path) (r : DeclRef) (e : DeclView) (v : Str
   simp [Kernel.L3.ReceivesConst, target]
 
 end RunMember
+
+/-! ## A type whose interface record its module does not list
+
+A lookup reads the interface record of a registered module directly, and
+the inventory reads the records the module lists. Where the host holds no
+file of that name, `Shape(size: 1_u8)` resolves to a struct with no header,
+though every argument check passes. `ConstructionHeaders` takes
+`InterfacesRecorded` for this reason, which every source program gives. -/
+namespace UnlistedInterface
+
+open Kernel.Modules.Fixtures.VerdictInputs (vectorFile vectorMod)
+
+private def call : CallW := callW (here "Shape") (cat 40 60) [("size", lit "1" "u8" (cat 50 54))]
+
+private def body : DeclView :=
+  mainCalling [stmt (.letE "s" (.call call)) (cat 40 61)]
+
+private def prog (listed : Bool) : Program :=
+  let shape : DeclView :=
+    { kind := .struct, name := "Shape", isPublic := true, site := ⟨vectorFile, 0, 30⟩,
+      fields := [{ name := "size", ty := tyP "u8", isPublic := true, site := ⟨vectorFile, 15, 23⟩ }] }
+  let p := bundleProgram constructedFile
+    { items := caseAliases (cat 0 1) (cat 1 2) ++
+        [.aliasItem { name := "Shape", upper := true, path := stdP ["collections", "vector", "Shape"], site := cat 2 3 },
+         .decl body] }
+    [(vectorFile, { items := [.decl shape] })]
+  if listed then p
+  else { p with host := { p.host with files := p.host.files.filter (· != vectorFile) } }
+
+private def mainScope (listed : Bool) : Kernel.NameScope :=
+  Kernel.NameScope.of fixtureParams l3Fixture (prog listed) Kernel.bundleModule constructedFile body
+
+private def shapeId : Kernel.DeclId := .program vectorMod "Shape"
+
+#guard [true, false].all fun listed =>
+  argumentsPass fixtureParams l3Fixture (prog listed) &&
+    Kernel.L3.SourceRecord.interfaceRecorded (prog listed) vectorMod == listed &&
+    (Kernel.L3.nominalHeader (mainScope listed) shapeId).isSome == listed
+
+example : ¬ Kernel.L3.ConstructionKnown (mainScope false) := by
+  intro known
+  have first : (0, call) ∈ (mainScope false).d.writtenCalls :=
+    List.mem_of_getElem? (l := (mainScope false).d.writtenCalls) (i := 0) (a := (0, call)) (by rfl)
+  have h := known call.site shapeId []
+    ⟨some 0, call, .inl ⟨0, rfl, first⟩, rfl, ⟨none, by rfl⟩, .nil _ _ _⟩
+  have noHeader : (Kernel.L3.nominalHeader (mainScope false) shapeId).isSome = false := by rfl
+  rw [noHeader] at h
+  cases h
+
+end UnlistedInterface
+
 end Kernel.Modules.Fixtures.ConstSources

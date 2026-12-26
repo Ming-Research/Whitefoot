@@ -29,9 +29,10 @@ use super::super::references::{
     OWN1_ROOTED_CONSUME, ReferenceSelection, SelectedType, WIN3_NO_TAKE,
 };
 use super::super::separations::BindingNames;
+use crate::semantic::kernel::sources::separations::OpenPlace;
 use super::super::write_admission::WriteAdmission;
 
-use super::super::{CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression};
+use super::super::{AccessRole, CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression};
 use super::{PlaceUseContext, PlaceUseOptions, ResolvedPlaceSet};
 
 struct CheckerPlaceNames<'a, 'unit> {
@@ -321,7 +322,7 @@ impl<'unit> Checker<'_, 'unit> {
         {
             return Err(stop);
         }
-        self.check_commit_places_live(&place.resolved.members, use_node)?;
+        self.check_commit_read(&place.resolved.members, use_node)?;
         // [OP-15, MSR-1] a measure is a read-only `own u64` member of the
         // measured place: it reads that place's descriptor storage and
         // nothing below it, so it is neither a copy nor an affine use of the
@@ -364,7 +365,7 @@ impl<'unit> Checker<'_, 'unit> {
                     effects,
                     accesses: vec![PlaceAccess {
                         place: place.resolved.members,
-                        selected: true,
+                        role: AccessRole::Selected,
                     }],
                 });
             }
@@ -384,7 +385,7 @@ impl<'unit> Checker<'_, 'unit> {
                 effects,
                 accesses: vec![PlaceAccess {
                     place: place.resolved.members,
-                    selected: true,
+                    role: AccessRole::Selected,
                 }],
             });
         }
@@ -510,7 +511,7 @@ impl<'unit> Checker<'_, 'unit> {
             effects,
             accesses: vec![PlaceAccess {
                 place: place.resolved.members,
-                selected: true,
+                role: AccessRole::Selected,
             }],
         })
     }
@@ -674,15 +675,7 @@ impl<'unit> Checker<'_, 'unit> {
             .get(&declaration)
             .cloned()
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        if !local.live {
-            return self.types.declarations.issue_node(
-                SemanticRule::Own1,
-                node,
-                SemanticIssueKind::UseAfterMove {
-                    mechanical_fix: "introduce a new `let` binding before reuse",
-                },
-            );
-        }
+        self.types.declarations.require_live(&local, node)?;
         let place = self.local_place(carrier, &local)?;
         self.elaborate_place_members(check_context, carrier, suffixes, place, bindings)
     }
@@ -1718,7 +1711,7 @@ impl<'unit> TypeContext<'unit> {
             effects: EffectSet::NONE,
             accesses: vec![PlaceAccess {
                 place: self.places.one(&ResolvedPlace::binding(local.binding)),
-                selected: true,
+                role: AccessRole::Selected,
             }],
         })
     }
@@ -2220,28 +2213,13 @@ impl<'unit> TypeContext<'unit> {
         place: &ResolvedPlace,
         bindings: &dyn BindingNames,
     ) -> Result<String, CheckStop> {
-        let mut range = false;
-        let mut prefix = 0;
-        let (rendered, ty) = match place.root {
-            PlaceRoot::Binding(binding) => {
-                match bindings.named(binding) {
-                    Some(local) => {
-                        let name = self.declarations.declaration_spelling(local.declaration)?;
-                        prefix = self.atomic_index_prefix(local.declaration, place)?;
-                        range = local.mode.is_range();
-                        if local.mode.is_reference() {
-                            (format!("{name}^"), Some(local.ty))
-                        } else {
-                            (name, Some(local.ty))
-                        }
-                    }
-                    None => (described("a binding with no source spelling"), None),
-                }
-            }
-            PlaceRoot::Constant(constant) => {
-                let constant = self.constant(constant)?;
-                (constant.name.clone(), Some(constant.declared_type))
-            }
+        let (rendered, ty, range) = self.render_root(place.root, bindings)?;
+        let prefix = match place.root {
+            PlaceRoot::Binding(binding) => match bindings.named(binding) {
+                Some(local) => self.atomic_index_prefix(local.declaration, place)?,
+                None => 0,
+            },
+            PlaceRoot::Constant(_) => 0,
         };
         crate::semantic::place_render::render_place_projections(
             &CheckerPlaceNames { types: self, bindings },
@@ -2351,6 +2329,54 @@ impl<'unit> TypeContext<'unit> {
 }
 
 impl<'unit> TypeContext<'unit> {
+    /// The text of a place's root, with its type and whether it is a run;
+    /// no type for a binding `bindings` does not name.
+    fn render_root(
+        &self,
+        root: PlaceRoot,
+        bindings: &dyn BindingNames,
+    ) -> Result<(String, Option<CheckedType>, bool), CheckStop> {
+        Ok(match root {
+            PlaceRoot::Binding(binding) => match bindings.named(binding) {
+                Some(local) => {
+                    let mut name = self.declarations.declaration_spelling(local.declaration)?;
+                    if local.mode.is_reference() {
+                        name.push('^');
+                    }
+                    (name, Some(local.ty), local.mode.is_range())
+                }
+                None => (described("a binding with no source spelling"), None, false),
+            },
+            PlaceRoot::Constant(constant) => {
+                let constant = self.constant(constant)?;
+                (constant.name.clone(), Some(constant.declared_type), false)
+            }
+        })
+    }
+
+    /// The text of a place the new checker left open.
+    pub(in crate::semantic::check) fn render_open_place(
+        &self,
+        place: &OpenPlace,
+        bindings: &dyn BindingNames,
+    ) -> Result<String, CheckStop> {
+        let (rendered, ty, range) = self.render_root(place.root, bindings)?;
+        crate::semantic::place_render::render_place_projections(
+            &CheckerPlaceNames { types: self, bindings },
+            rendered,
+            ty,
+            range,
+            0,
+            // Without the root's type no step has a name.
+            place
+                .steps
+                .iter()
+                .filter(|_| ty.is_some())
+                .cloned()
+                .map(crate::semantic::place_render::PlaceProjection::Selected),
+        )
+    }
+
     /// The value one index step or range endpoint captured, as the source
     /// names it [REF-1]: an [OP-4] offset is a `u64`, so a literal carries
     /// that suffix [FORM-5].

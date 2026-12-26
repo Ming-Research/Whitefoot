@@ -5,20 +5,15 @@
 //! redundant rejection remains. Each round that changes a source deletes a
 //! test, a certificate or a row entry and adds none, so the request ends.
 //!
-//! Two of its deletions of a decided value `if` [OP-5, GIVE-1] depart from
-//! the draft's DIAG-3, which says each round adds no source and the request
-//! ends only when no redundant rejection remains. Where the kept branch
-//! delivers through an `if` with no final `else` before more statements,
-//! the request writes those statements as that `if`'s `else`, adding the
-//! `else` and its braces. Where no deletion leaves the `let` a value form,
-//! the request leaves the test in place and lists it, and ends when only
-//! such tests are left, so a redundant rejection remains. The draft does not
-//! yet say what its repair is in these cases, so both are this request's
-//! provisional reading, not settled language behaviour
-//! (`research/investigations/redundancy-on-values/RESULTS.md`, the section on
-//! value `if`s).
+//! A deletion writes nothing in the place of what it deletes, so it carries
+//! out no decided condition [OP-5]: one whose kept branch leaves the `let` no
+//! form it can take or would declare a name twice, and one whose deletion
+//! would lose a call the condition makes or delay a release that does work or
+//! a join. Such a test stays in place, is listed for a person to rewrite as
+//! the repair's words direct, and stops nothing; the request ends when none
+//! but such tests is left.
 //!
-//! A rejection whose disposition is not redundant stops it: before any
+//! A rejection that is neither redundant nor decided stops it: before any
 //! deletion nothing is written, and after a round the rounds done are
 //! written and the rejection reported. The request lists, and deletes
 //! none of, the statements its deletions leave unreachable [FN-11], which
@@ -42,8 +37,8 @@ use crate::resolution::{DeclarationRole, ResolvedTarget};
 use crate::semantic::kernel::redundancy::{Deletion, Repair};
 use crate::syntax::NodeId;
 use crate::syntax::grammar::Production;
-use crate::syntax::terminal::TerminalPredicate;
-use crate::syntax::views::{ConditionalAlternative, SyntaxView};
+use crate::syntax::kept_branch::{self, Bound, Left};
+use crate::syntax::views::{ConditionalAlternative, SyntaxView, SyntaxViewFailure};
 use crate::{ResolutionOutcome, RuleSet, SourceBundle, SourceInput, SyntaxCoordinate, resolve};
 
 /// The bytes `start..end` of the input whose ordinal is `source`.
@@ -56,10 +51,10 @@ pub(crate) struct Span {
 
 /// One judgment of the whole unit.
 pub(crate) struct Judgment {
-    /// The repair of each rejection whose disposition is redundant.
+    /// The repair of each rejection whose disposition is redundant or
+    /// decided.
     pub(crate) redundant: Vec<Repair<Span>>,
-    /// A rejection whose disposition is not redundant, which stops the
-    /// request.
+    /// A rejection that is neither, which stops the request.
     pub(crate) other: Option<CompilationFailure>,
 }
 
@@ -70,7 +65,7 @@ pub(crate) struct Outcome {
     pub(crate) sources: Vec<Vec<u8>>,
     /// The rounds done; none writes nothing.
     pub(crate) rounds: usize,
-    /// The rejection whose disposition is not redundant that stopped it.
+    /// The rejection, neither redundant nor decided, that stopped it.
     pub(crate) rejection: Option<CompilationFailure>,
     /// Each statement a deletion left unreachable, as `path: statement`.
     pub(crate) unreachable: Vec<String>,
@@ -78,9 +73,11 @@ pub(crate) struct Outcome {
     /// where a round's sources do not resolve as one program, so no `let`
     /// could be listed.
     pub(crate) unread: Option<Vec<String>>,
-    /// Each decided value `if` left in place, as `path: if condition`,
-    /// because its kept branch delivers through a form that deleting the
-    /// test leaves no value form for [GIVE-1].
+    /// Each decided test left in place, as `path: if condition`: deleting it
+    /// alone would leave its kept branch no form the `let` can take [GIVE-1],
+    /// would declare a name twice [TYPE-6], or would lose a call the condition
+    /// makes or delay a release that does work or a join [OP-5]. The last
+    /// judgment's that no other rejection stopped.
     pub(crate) undeleted: Vec<String>,
 }
 
@@ -91,7 +88,7 @@ pub(crate) struct Applied {
     pub(crate) sources: Vec<Vec<u8>>,
     /// Each statement a deletion left unreachable, as `path: statement`.
     pub(crate) unreachable: Vec<String>,
-    /// Each decided value `if` no deletion could resolve, as
+    /// Each decided test, which no deletion alone resolves [OP-5], as
     /// `path: if condition`.
     pub(crate) undeleted: Vec<String>,
     /// The bytes of the inputs the edits made delete outright, not carried
@@ -113,9 +110,8 @@ pub(crate) enum Carried {
 /// Runs the request over `inputs`, with `judge` judging the whole unit
 /// before each round [DIAG-3].
 ///
-/// A round that leaves only decided value `if`s no deletion can resolve
-/// ends it, with them listed, though their rejections remain: a provisional
-/// reading of DIAG-3, as the module's documentation says.
+/// It ends when no redundant rejection remains, with each decided test
+/// listed, whose rejection remains.
 ///
 /// # Errors
 ///
@@ -142,15 +138,12 @@ pub(crate) fn delete_redundant(
             outcome.rejection = Some(other);
             return Ok(outcome);
         }
+        outcome.undeleted.clear();
         if judgment.redundant.is_empty() {
             return Ok(outcome);
         }
         let applied = apply(&current, &judgment.redundant, Carried::Deletion, limits)?;
-        for test in applied.undeleted {
-            if !outcome.undeleted.contains(&test) {
-                outcome.undeleted.push(test);
-            }
-        }
+        outcome.undeleted = applied.undeleted;
         let next = applied.sources;
         if next == outcome.sources {
             if outcome.undeleted.is_empty() {
@@ -177,6 +170,11 @@ fn with_bytes<'b>(inputs: &[SourceInput<'b>], sources: &'b [Vec<u8>]) -> Vec<Sou
         .zip(sources)
         .map(|(input, bytes)| input.with_bytes(bytes))
         .collect()
+}
+
+/// A syntax view a canonical source cannot give.
+fn shape(_: SyntaxViewFailure) -> CompilationFailure {
+    defect("a source's syntax has no such shape")
 }
 
 fn defect(message: &str) -> CompilationFailure {
@@ -235,7 +233,10 @@ impl Edit {
 
 /// Carries out `repairs` over `inputs`, each changed source rendered in its
 /// canonical form, with each statement a deletion leaves unreachable as
-/// `path: statement`. Of two deletions that overlap, the earlier is made and
+/// `path: statement`. Of the repairs of which a round carries out one, the
+/// first that deletes is made. No two deletions of a round make a name compete
+/// that neither does alone: a name one moves out of its block meets every
+/// later declaration as `inputs` has it, the ones other tests hold included. Of two deletions that overlap, the earlier is made and
 /// the later waits for the next round's judgment. An `else` the deletions
 /// leave empty is deleted, and one they leave holding only an `if`
 /// statement is written as the chain's next link [GRAM-6].
@@ -266,10 +267,23 @@ pub(crate) fn apply(
         .map(|unit| SyntaxView::new(unit).map_err(|_| defect("a source's syntax has no view")))
         .collect::<Result<Vec<_>, _>>()?;
     let sources = Sources { inputs, views: &views };
+    let mut carried_one = false;
     for repair in repairs {
-        let Some(deletion) = sources.deletion(&repair.deletion)? else {
-            if let Deletion::ResolveValueIf { link, .. } = &repair.deletion {
-                let node = sources.at(*link, &[Production::ValueIf])?;
+        if repair.one_a_round && carried_one {
+            continue;
+        }
+        // [OP-5] a decided condition, for any of its reasons, is left.
+        let decided = match &repair.deletion {
+            Deletion::RemoveTest { link, keep } | Deletion::ResolveValueIf { link, keep } => {
+                let left = sources.left(*link, *keep, &repair.then_unreachable)?;
+                repair.is_decided(&left)
+            }
+            Deletion::RemoveUseBlock { .. } | Deletion::RemoveRowEntry { .. } => false,
+        };
+        let deletion = if decided { None } else { sources.deletion(&repair.deletion)? };
+        let Some(deletion) = deletion else {
+            if let Deletion::RemoveTest { link, .. } | Deletion::ResolveValueIf { link, .. } = &repair.deletion {
+                let node = sources.at(*link, &[Production::IfStmt, Production::ValueIf])?;
                 let bytes = sources.bytes(link.source, node)?;
                 let test = bytes.split(|byte| *byte == b'{').next().unwrap_or_default().trim_ascii();
                 undeleted.push(format!(
@@ -280,6 +294,7 @@ pub(crate) fn apply(
             }
             continue;
         };
+        carried_one |= repair.one_a_round;
         for (source, edit) in deletion {
             edits[source].push(edit);
         }
@@ -393,15 +408,7 @@ impl Sources<'_, '_, '_> {
 
     /// Every node of a source, parents first.
     fn nodes(&self, source: usize) -> Result<Vec<NodeId>, CompilationFailure> {
-        let view = &self.views[source];
-        let mut found = Vec::new();
-        let mut stack = vec![view.root()];
-        while let Some(node) = stack.pop() {
-            found.push(node);
-            let children = view.children(node).map_err(|_| defect("a node has no children"))?;
-            stack.extend(children.iter().rev().copied());
-        }
-        Ok(found)
+        self.nodes_under(source, self.views[source].root())
     }
 
     /// The innermost node of one of `productions` whose extent is `span`,
@@ -431,6 +438,25 @@ impl Sources<'_, '_, '_> {
             }
         }
         Err(defect("a repair's site names no construct of its kind"))
+    }
+
+    fn nodes_under(&self, source: usize, node: NodeId) -> Result<Vec<NodeId>, CompilationFailure> {
+        kept_branch::nodes_under(&self.views[source], node).map_err(shape)
+    }
+
+    /// What deleting the test of the link at `link` and keeping its `keep`
+    /// branch leaves of that branch.
+    fn left(&self, link: Span, keep: bool, then_unreachable: &[Span]) -> Result<Left, CompilationFailure> {
+        let source = link.source;
+        let node = self.at(link, &[Production::IfStmt, Production::ValueIf])?;
+        let gone = |statement: NodeId| {
+            self.extent(source, statement).is_ok_and(|(start, end)| {
+                then_unreachable
+                    .iter()
+                    .any(|gone| gone.source == source && gone.start <= start && end <= gone.end)
+            })
+        };
+        kept_branch::left(&self.views[source], node, keep, &gone).map_err(shape)
     }
 
     /// The statements' bytes, one per line.
@@ -491,9 +517,10 @@ impl Sources<'_, '_, '_> {
                     }));
                 }
                 [only] => {
-                    let inner = self.inner(source, *only)?;
+                    let inner = kept_branch::form_of(&self.views[source], *only).map_err(shape)?;
                     if self.production(source, inner)? != Production::IfStmt
-                        || (production == Production::ValueIf && self.chain(source, inner)?.1.is_none())
+                        || (production == Production::ValueIf
+                            && !kept_branch::has_final_else(&self.views[source], inner).map_err(shape)?)
                     {
                         continue;
                     }
@@ -517,7 +544,7 @@ impl Sources<'_, '_, '_> {
     }
 
     /// The edits one deletion makes, by source; `None` for a decided value
-    /// `if` whose kept branch delivers through a form no deletion can bind.
+    /// `if` whose kept branch leaves no form the binding can take.
     fn deletion(&self, deletion: &Deletion<Span>) -> Result<Option<Vec<(usize, Edit)>>, CompilationFailure> {
         match deletion {
             Deletion::RemoveTest { link, keep } => {
@@ -547,8 +574,8 @@ impl Sources<'_, '_, '_> {
     }
 
     /// The edit that deletes the test of the link `node`, keeping the branch
-    /// `keep` selects; `None` where the link binds a `let` that no deletion
-    /// can bind to what the kept branch delivers.
+    /// `keep` selects; `None` where the link binds a `let` that can take no
+    /// form the kept branch leaves.
     fn test(&self, site: Span, node: NodeId, keep: bool, value: bool) -> Result<Option<Edit>, CompilationFailure> {
         let source = site.source;
         let (start, end) = self.extent(source, node)?;
@@ -601,7 +628,7 @@ impl Sources<'_, '_, '_> {
         };
         let kept = kept.unwrap_or_default();
         let carried = extents(&kept)?;
-        let statement = self.statement(source, node)?;
+        let statement = kept_branch::statement_of(&self.views[source], node).map_err(shape)?;
         let (start, end) = self.extent(source, statement)?;
         if !value {
             return Ok(Some(edit(start, end, self.statements(source, &kept)?, carried)));
@@ -611,244 +638,35 @@ impl Sources<'_, '_, '_> {
         // delivers. A branch none of whose statements delivers never reaches
         // the binding's continuation, and its statements take the `let`'s
         // place.
-        let Some(first) = kept
-            .iter()
-            .map(|statement| self.delivering(source, *statement))
-            .collect::<Result<Vec<_>, _>>()?
-            .iter()
-            .position(|delivering| *delivering)
-        else {
+        let Some(first) = kept_branch::first_delivering(&self.views[source], &kept).map_err(shape)? else {
             return Ok(Some(edit(start, end, self.statements(source, &kept)?, carried)));
         };
-        let Some(initializer) = self.initializer(source, &kept[first..])? else {
+        let Some(bound) = kept_branch::binds(&self.views[source], &kept[first..]).map_err(shape)? else {
             return Ok(None);
         };
         let mut text = self.statements(source, &kept[..first])?;
         text.extend_from_slice(&self.inputs[source].bytes()[start..link.start]);
-        text.extend(initializer);
+        text.extend(self.initializer(source, bound)?);
         // The initializer carries every kept statement from the first that
         // delivers on, a lone `give` without its keyword, which no use reads.
         Ok(Some(edit(start, end, text, carried)))
     }
 
-    /// What a `let` binds for the statements `rest` of a kept value branch,
-    /// the first of which delivers [GIVE-1]: a lone `give`'s datum; a lone
-    /// `if` with an `else`, or a lone `match`, as the binding's value form;
-    /// and an `if` chain every then branch of which never continues,
-    /// followed by statements, with those statements moved to the end of its
-    /// final `else`, or written as its `else` where it has none, which adds
-    /// the `else` and its braces. `None` for any other: a delivery through a
-    /// `loop`, an `atomic` block, or a branch that can continue before more
-    /// statements has no value form that deleting the test leaves. Both
-    /// departures from the draft's DIAG-3 are provisional, as the module's
-    /// documentation says.
-    fn initializer(&self, source: usize, rest: &[NodeId]) -> Result<Option<Vec<u8>>, CompilationFailure> {
-        let Some((&first, after)) = rest.split_first() else {
-            return Ok(None);
-        };
-        let inner = self.inner(source, first)?;
-        let bytes = self.bytes(source, inner)?;
-        match self.production(source, inner)? {
-            Production::GiveStmt if after.is_empty() => {
-                let datum = bytes
+    /// The source of what a `let` binds for `bound`.
+    fn initializer(&self, source: usize, bound: Bound) -> Result<Vec<u8>, CompilationFailure> {
+        match bound {
+            Bound::Give(give) => {
+                let datum = self
+                    .bytes(source, give)?
                     .strip_prefix(b"give")
                     .and_then(|rest| rest.trim_ascii().strip_suffix(b";"))
                     .ok_or_else(|| defect("a delivery is not a `give`"))?;
                 let mut text = datum.trim_ascii().to_vec();
                 text.push(b';');
-                Ok(Some(text))
+                Ok(text)
             }
-            Production::MatchStmt if after.is_empty() => Ok(Some(bytes.to_vec())),
-            Production::IfStmt => {
-                let (thens_end, last) = self.chain(source, inner)?;
-                match (after.is_empty(), last) {
-                    (true, Some(_)) => Ok(Some(bytes.to_vec())),
-                    (false, None) if thens_end => {
-                        let mut text = bytes.to_vec();
-                        text.extend_from_slice(b" else ");
-                        text.extend(self.braced(source, after)?);
-                        Ok(Some(text))
-                    }
-                    (false, Some(_)) if thens_end => {
-                        // The final `else` block's closing brace ends the
-                        // chain; the statements go before it.
-                        let Some((b'}', open)) = bytes.split_last() else {
-                            return Err(defect("a chain does not end at its final block"));
-                        };
-                        let mut text = open.to_vec();
-                        text.push(b'\n');
-                        text.extend(self.statements(source, after)?);
-                        text.push(b'}');
-                        Ok(Some(text))
-                    }
-                    _ => Ok(None),
-                }
-            }
-            _ => Ok(None),
+            Bound::Form(form) => Ok(self.bytes(source, form)?.to_vec()),
         }
-    }
-
-    /// Of the `if` chain whose first link is `node`: whether every link's
-    /// then branch never continues [GIVE-1], and the chain's final link
-    /// when the chain ends in a braced `else`.
-    fn chain(&self, source: usize, node: NodeId) -> Result<(bool, Option<NodeId>), CompilationFailure> {
-        let mut link = node;
-        let mut thens_end = true;
-        loop {
-            let blocks = self.views[source]
-                .conditional_blocks(link)
-                .map_err(|_| defect("a link has no blocks"))?;
-            thens_end &= self.block_ends(source, &blocks.then_statements)?;
-            match blocks.alternative {
-                ConditionalAlternative::Absent => return Ok((thens_end, None)),
-                ConditionalAlternative::Block(_) => return Ok((thens_end, Some(link))),
-                ConditionalAlternative::Chain(next) => link = next,
-            }
-        }
-    }
-
-    /// Whether a block's statements never continue past it: its final
-    /// statement never does [GIVE-1].
-    fn block_ends(&self, source: usize, statements: &[NodeId]) -> Result<bool, CompilationFailure> {
-        match statements.last() {
-            Some(last) => self.ends(source, *last),
-            None => Ok(false),
-        }
-    }
-
-    /// Whether a statement never continues to the next, by GIVE-1's
-    /// structural last-statement recursion: a `give`, `return`, `break` or
-    /// `continue`; an `if` with an `else` both of whose branches never
-    /// continue; a `match` none of whose arms does; an `atomic` block that
-    /// never does; and a `loop` no `break` resolves to, which has no edge to
-    /// its normal successor [FN-1].
-    fn ends(&self, source: usize, statement: NodeId) -> Result<bool, CompilationFailure> {
-        let inner = self.inner(source, statement)?;
-        let children = |node: NodeId| -> Result<Vec<NodeId>, CompilationFailure> {
-            Ok(self.views[source]
-                .children(node)
-                .map_err(|_| defect("a node has no children"))?
-                .to_vec())
-        };
-        let statements = |node: NodeId| -> Result<Vec<NodeId>, CompilationFailure> {
-            Ok(children(node)?
-                .into_iter()
-                .filter(|child| self.production(source, *child).is_ok_and(|production| production == Production::Stmt))
-                .collect())
-        };
-        match self.production(source, inner)? {
-            Production::GiveStmt | Production::ReturnStmt | Production::BreakStmt | Production::ContinueStmt => Ok(true),
-            Production::IfStmt => {
-                let (thens_end, last) = self.chain(source, inner)?;
-                let Some(last) = last else {
-                    return Ok(false);
-                };
-                let ConditionalAlternative::Block(final_block) = self.views[source]
-                    .conditional_blocks(last)
-                    .map_err(|_| defect("a link has no blocks"))?
-                    .alternative
-                else {
-                    return Err(defect("a chain's final link has no braced `else`"));
-                };
-                Ok(thens_end && self.block_ends(source, &final_block)?)
-            }
-            Production::MatchStmt => {
-                for arm in children(inner)? {
-                    if self.production(source, arm)? == Production::Arm && !self.block_ends(source, &statements(arm)?)? {
-                        return Ok(false);
-                    }
-                }
-                Ok(true)
-            }
-            Production::AtomicStmt => self.block_ends(source, &statements(inner)?),
-            Production::LoopStmt => Ok(!self.exits(source, inner)?),
-            _ => Ok(false),
-        }
-    }
-
-    /// Whether a `break` resolves to the loop `node` [TYPE-6], giving it an
-    /// edge to its normal successor [FN-1]: an unlabeled `break` whose
-    /// nearest enclosing loop is `node`, or a labeled one for which `node` is
-    /// the nearest enclosing loop that writes its label. A `break` that ends
-    /// an inner loop, or leaves `node` for an outer one, does not.
-    fn exits(&self, source: usize, node: NodeId) -> Result<bool, CompilationFailure> {
-        for candidate in self.nodes_under(source, node)? {
-            if self.production(source, candidate)? != Production::BreakStmt {
-                continue;
-            }
-            let label = self.label(source, candidate)?;
-            let mut current = candidate;
-            while current != node {
-                current = self
-                    .parent(source, current)?
-                    .ok_or_else(|| defect("a `break` stands outside its loop"))?;
-                if matches!(self.production(source, current)?, Production::LoopStmt | Production::ForStmt)
-                    && (label.is_none() || self.label(source, current)? == label)
-                {
-                    if current == node {
-                        return Ok(true);
-                    }
-                    break;
-                }
-            }
-        }
-        Ok(false)
-    }
-
-    /// The label a loop or a `break` writes, if any.
-    fn label(&self, source: usize, node: NodeId) -> Result<Option<Vec<u8>>, CompilationFailure> {
-        let view = &self.views[source];
-        view.direct_token_with(node, TerminalPredicate::Label)
-            .map_err(|_| defect("a node has two labels"))?
-            .map(|token| {
-                view.token_bytes(token)
-                    .map(<[u8]>::to_vec)
-                    .map_err(|_| defect("a label has no bytes"))
-            })
-            .transpose()
-    }
-
-    /// Whether a statement of a value branch holds a `give` that delivers to
-    /// the branch's binding: one no nested value initializer holds [GIVE-1].
-    fn delivering(&self, source: usize, statement: NodeId) -> Result<bool, CompilationFailure> {
-        for node in self.nodes_under(source, statement)? {
-            if self.production(source, node)? != Production::GiveStmt {
-                continue;
-            }
-            let mut current = node;
-            let mut nested = false;
-            while current != statement {
-                current = self
-                    .parent(source, current)?
-                    .ok_or_else(|| defect("a `give` stands outside its statement"))?;
-                nested |= matches!(self.production(source, current)?, Production::ValueIf | Production::ValueMatch);
-            }
-            if !nested {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-
-    /// The statement node that holds `node`.
-    fn statement(&self, source: usize, node: NodeId) -> Result<NodeId, CompilationFailure> {
-        let mut current = node;
-        while self.production(source, current)? != Production::Stmt {
-            current = self
-                .parent(source, current)?
-                .ok_or_else(|| defect("a link stands in no statement"))?;
-        }
-        Ok(current)
-    }
-
-    /// The node of a statement's own form, such as its `give_stmt`.
-    fn inner(&self, source: usize, statement: NodeId) -> Result<NodeId, CompilationFailure> {
-        self.views[source]
-            .children(statement)
-            .map_err(|_| defect("a statement has no children"))?
-            .first()
-            .copied()
-            .ok_or_else(|| defect("a statement has no form"))
     }
 
     /// The edits that delete an effect-row entry from its row and, where the
@@ -900,18 +718,6 @@ impl Sources<'_, '_, '_> {
             Some(parent) => Ok(self.production(source, parent)? == Production::Item),
             None => Ok(false),
         }
-    }
-
-    fn nodes_under(&self, source: usize, node: NodeId) -> Result<Vec<NodeId>, CompilationFailure> {
-        let view = &self.views[source];
-        let mut found = Vec::new();
-        let mut stack = vec![node];
-        while let Some(node) = stack.pop() {
-            found.push(node);
-            let children = view.children(node).map_err(|_| defect("a node has no children"))?;
-            stack.extend(children.iter().rev().copied());
-        }
-        Ok(found)
     }
 
     /// The edit that deletes one entry with its separator, or writes `pure`

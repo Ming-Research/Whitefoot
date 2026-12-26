@@ -1,6 +1,5 @@
-//! [OP-5, PRF-1, DER-3] The redundancy check judges conditions on the
-//! stand-in's facts and reads certificate verdicts from the fact sources'
-//! walk. It repeats both judgments on fresh states for each function kept
+//! [OP-5, PRF-1, DER-3] The redundancy check reads the conditions
+//! and certificates the fact sources' walk decides. It repeats both judgments on fresh states for each function kept
 //! by the shared corpus check (`kernel_corpus::corpus`). A difference fails
 //! the test. Judgments not posed are counted by reason. The active checker
 //! still decides acceptance.
@@ -26,7 +25,7 @@ fn the_redundancy_judgments_repeat_over_the_corpus() {
     let mut differing = Vec::new();
     let mut rows = vec!["case\tactive\tredundant\tadmitted\tnot_posed\tstopped\tfound".to_owned()];
     let (mut redundant, mut admitted, mut stopped) = (0, 0, 0);
-    let (mut no_edge, mut concrete, mut no_target) = (0, 0, 0);
+    let (mut concrete, mut no_target) = (0, 0);
     let (mut retired, mut earlier, mut unsupported) = (0, 0, 0);
     for case in corpus() {
         let (refusal, judged) = (&case.refusal, &case.redundancy);
@@ -49,7 +48,6 @@ fn the_redundancy_judgments_repeat_over_the_corpus() {
         stopped += judged.stopped.len();
         for (_, reason) in &judged.not_posed {
             match reason {
-                NotPosed::NoEdgeRelation => no_edge += 1,
                 NotPosed::ConcreteInstance => concrete += 1,
                 NotPosed::NoTarget => no_target += 1,
                 NotPosed::RetiredStep => retired += 1,
@@ -73,7 +71,7 @@ fn the_redundancy_judgments_repeat_over_the_corpus() {
     }
     if let Some(path) = std::env::var_os("WHITEFOOT_REDUNDANCY_RECORD") {
         rows.push(format!(
-            "# totals\tredundant {redundant}\tadmitted {admitted}\tnot posed: no edge relation {no_edge}, concrete instance {concrete}, no target {no_target}, retired step {retired}, rejected earlier {earlier}, unsupported {unsupported}\tstopped {stopped}"
+            "# totals\tredundant {redundant}\tadmitted {admitted}\tnot posed: concrete instance {concrete}, no target {no_target}, retired step {retired}, rejected earlier {earlier}, unsupported {unsupported}\tstopped {stopped}"
         ));
         std::fs::write(path, rows.join("\n") + "\n").expect("the record is written");
     }

@@ -17,7 +17,7 @@ namespace Kernel.RowEditEvents
 variable {Ty : Type} [DecidableEq Ty]
 
 /-- No measure is on any location a place resolves to. -/
-def Kept (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : Prop :=
+def Kept (_c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : Prop :=
   ∀ l ∈ resolve a p, l.throughMeasure = false
 
 /-- What the program's form says of one event. -/
@@ -33,12 +33,6 @@ structure EvFacts (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) : Prop where
 section Program
 
 variable {C P : Type} [Code C P]
-
-/-- The node of a run is the one `nodeAt?` gives. -/
-theorem node_at (d : RowRun C P Ty) :
-    nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.node) := by
-  simp only [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, Option.bind_some, id, d.atNode]
-  rfl
 
 /-- The binders of an atomic statement of the body are reference variables. -/
 theorem atomic_ref (d : RowRun C P Ty) {x : String} (hx : x ∈ d.b.atomicBinders) :
@@ -58,16 +52,13 @@ theorem atomic_ref (d : RowRun C P Ty) {x : String} (hx : x ∈ d.b.atomicBinder
 theorem ev_facts (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     (h : d.node.evs = pre ++ e :: post) : EvFacts d.context (d.captures pre).input e := by
   have he : e ∈ d.node.evs := by rw [h]; simp
-  have hn : d.node ∈ d.b.nodes := List.mem_of_getElem? d.atNode
-  obtain ⟨_, hform, _, htyped, _, _, _, _, hnames, hmeasures, _⟩ := d.reached.1
-  have hnode : nodeFormed d.context d.input d.node.evs = true :=
-    nodeFormed_of_programFormed hform (node_at d.toRowRun)
+  have hn : d.whole ∈ d.b.nodes := List.mem_of_getElem? d.atWhole
+  obtain ⟨hacc, _, _, htyped, _, _, _, _, hnames, _⟩ := d.reached.1
+  have hnode : nodeFormed d.context d.input d.node.evs = true := d.toRowRun.binding_formed
   have ins := Realized.ins_of_stateAt d.body d.state
   have cap : (d.captures pre).input = pre.foldl (fun st e => (evStep d.context st e).1) d.input :=
     (d.capturePositions pre).2.2.1
-  unfold measuresKept at hmeasures
-  have chk := RowOwners.evs_check _ hmeasures d.body d.atNode ins h
-  dsimp only at chk
+  have chk := measuresUnwritten_of_accepted hacc d.body d.atWhole ins (d.whole_split h)
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · simp only [nodeFormed, Bool.and_eq_true] at hnode
     have all := List.all_eq_true.mp hnode.1.1.1.2 e he
@@ -93,32 +84,29 @@ theorem ev_facts (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
   · exact fun x hx => RowBinding.binding_declared (d := d.toRowRun) he hx
   · intro x hh g eq
     subst eq
-    have typed := (callsTyped_at htyped d.body hn he).1
+    have typed := (callsTyped_at htyped d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole he)).1
     simp only [evTyped] at typed
     split at typed <;> first | contradiction | exact ⟨_, ‹_›⟩
   · intro p s eq
     subst eq
-    dsimp only at chk
+    simp only [writesMeasure, List.any_eq_false, Bool.not_eq_true] at chk
     intro l hl
     rw [cap] at hl
-    have := List.all_eq_true.mp chk l hl
-    simpa using this
+    exact chk l hl
   · intro p f args ws eq
     subst eq
-    dsimp only at chk
+    simp only [writesMeasure, Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true] at chk
     intro l hl
     rw [cap] at hl
-    have := List.all_eq_true.mp (Bool.and_eq_true_iff.mp chk).1 l hl
-    simpa using this
+    exact chk.1 l hl
   · intro p q eq
     subst eq
-    dsimp only at chk
-    have both := Bool.and_eq_true_iff.mp chk
+    simp only [writesMeasure, Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true] at chk
     refine ⟨fun l hl => ?_, fun l hl => ?_⟩
     · rw [cap] at hl
-      simpa using List.all_eq_true.mp both.1 l hl
+      exact chk.1 l hl
     · rw [cap] at hl
-      simpa using List.all_eq_true.mp both.2 l hl
+      exact chk.2 l hl
 
 end Program
 

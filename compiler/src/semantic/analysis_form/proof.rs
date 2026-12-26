@@ -6,12 +6,19 @@
 //! every return instead, as [`IrProof::Postcondition`]. A record of a
 //! requirement's read is owed at the entry before that requirement, in the
 //! state its earlier ones give [REL-3]. Any other record whose site the body
-//! never reaches is placed at the entry, after the requirements.
+//! never reaches is placed at the entry, after the requirements: the record of
+//! a postcondition's read is one, and the new checker answers it at each exit
+//! that owes it and reads nothing from this placement.
+//!
+//! A record that a judgment of places makes is owed where the reference is
+//! used or the call stands, and its judgment is answered where the places
+//! met: as one [`IrProof::Separation`] right before the call or the write,
+//! or after the call where it is about what the call leaves of a window.
 
 use std::collections::HashMap;
 
 use super::super::SemanticCompilerFailure;
-use super::super::model::CheckedFunction;
+use super::super::model::{CheckedFunction, CheckedPreservation, CheckedSeparationJudgment};
 use super::super::RelationPlace;
 use super::super::obligations::{ObligationSubject, OwedIn};
 use super::Builder;
@@ -44,7 +51,55 @@ pub(super) fn record_sites(function: &CheckedFunction) -> (HashMap<&NodePath, Ve
     (sites, postconditions)
 }
 
+/// The judgments of places answered before their call or write, by site, and
+/// those answered after their call.
+pub(super) fn separation_sites(function: &CheckedFunction) -> [HashMap<&NodePath, Vec<u32>>; 2] {
+    let mut before: HashMap<&NodePath, Vec<u32>> = HashMap::new();
+    let mut after: HashMap<&NodePath, Vec<u32>> = HashMap::new();
+    for (index, separation) in (0..).zip(&function.separations) {
+        let sites = match &separation.judgment {
+            CheckedSeparationJudgment::Call { .. }
+            | CheckedSeparationJudgment::Preserved {
+                bound: CheckedPreservation::Prefix { .. },
+                ..
+            } => &mut before,
+            CheckedSeparationJudgment::Preserved {
+                bound: CheckedPreservation::WindowBound,
+                ..
+            } => &mut after,
+            // No answer of the new checker's is asked for these.
+            CheckedSeparationJudgment::Held | CheckedSeparationJudgment::AtomicTargets => continue,
+        };
+        sites.entry(&separation.site).or_default().push(index);
+    }
+    [before, after]
+}
+
 impl Builder<'_> {
+    /// Answers here every judgment of the call or write at `site` whose
+    /// places it reads before it happens.
+    pub(super) fn separate_before(&mut self, site: &NodePath) -> Result<(), SemanticCompilerFailure> {
+        let judgments = self.separations[0].remove(site);
+        self.separate(site, judgments)
+    }
+
+    /// Answers here every judgment of what the call at `site` left.
+    pub(super) fn separate_after(&mut self, site: &NodePath) -> Result<(), SemanticCompilerFailure> {
+        let judgments = self.separations[1].remove(site);
+        self.separate(site, judgments)
+    }
+
+    fn separate(&mut self, site: &NodePath, judgments: Option<Vec<u32>>) -> Result<(), SemanticCompilerFailure> {
+        let Some(judgments) = judgments else {
+            return Ok(());
+        };
+        let node = self.node(site)?;
+        for judgment in judgments {
+            self.emit(node, IrAnalysisInstruction::Proof(IrProof::Separation { judgment }));
+        }
+        Ok(())
+    }
+
     /// Owes here every record of a read of the requirement `clause` writes.
     pub(super) fn requirement_records(&mut self, clause: &NodePath) -> Result<(), SemanticCompilerFailure> {
         let function = self.function;

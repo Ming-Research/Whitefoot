@@ -16,6 +16,10 @@ end of life queues only its object's root, and a close gives a state only to
 a place whose root admits the write (`PendingApart`). The proof is one walk
 over every kind of step (`StepWalk`).
 
+For the same reasons no access an execution records writes a place under a
+constant's root (`reaches_spares_constants`), a queued release and a close's
+receiver included, whose events no admission is asked of when they are made.
+
 So the store the execution starts with holding the program's named constants
 (`constantsHeld`) holds of every store the execution reaches
 (`constantsHeld_reached`).
@@ -41,6 +45,11 @@ def Pending.apart : Pending → Prop
   | .release p _ => p.root.isConstant = false
   | .endOfLife _ r => ∀ d, r = some d → d.root.isConstant = false
   | .drop _ => True
+
+/-- An event that is no write of a place under a named constant's root. -/
+def EvKind.spares : EvKind → Prop
+  | .access a => a.writes = true → a.place.root.isConstant = false
+  | _ => True
 
 namespace ConstantsKept
 
@@ -153,6 +162,147 @@ theorem execRow_consts (r : StrandReach) (row : Row P) {s s' : Store} {acc evs :
   | outside => cases h
   | finish => cases h; exact ConstsSame.refl _
 
+/-! ## Events that write no constant -/
+
+theorem spares_of_still {k : EvKind} (h : k.writes = false) : k.spares := by
+  cases k with
+  | access a =>
+    intro w
+    have h : a.writes = false := h
+    rw [h] at w
+    cases w
+  | _ => exact True.intro
+
+theorem spares_access {a : Access} (h : a.place.root.isConstant = false) : (EvKind.access a).spares :=
+  fun _ => h
+
+theorem spares_read (p : Place) : (EvKind.access { kind := .read, place := p }).spares :=
+  spares_of_still (by simp [EvKind.writes, Access.writes])
+
+theorem spares_one {k : EvKind} (h : k.spares) : ∀ x ∈ [k], x.spares := by
+  intro x hx
+  rw [List.mem_singleton.mp hx]
+  exact h
+
+theorem spares_cons {k : EvKind} {ks : List EvKind} (h : k.spares) (hs : ∀ x ∈ ks, x.spares) :
+    ∀ x ∈ k :: ks, x.spares := by
+  intro x hx
+  rcases List.mem_cons.mp hx with rfl | hx
+  · exact h
+  · exact hs x hx
+
+theorem spares_reads (acts : List ActId) (i : Nat) :
+    ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := copyPlace a i }), k.spares := by
+  intro k hk
+  obtain ⟨a, _, rfl⟩ := List.mem_map.mp hk
+  exact spares_read _
+
+/-- The events of a write of a place under a root that is no constant's. -/
+theorem spares_ofWrite {a : Access} {p : Place} {v : Held} (h : a.place.root.isConstant = false) :
+    ∀ e ∈ RowEvent.ofWrite a p v, e.toEvKind.spares := by
+  intro e he
+  unfold RowEvent.ofWrite at he
+  split at he
+  · rcases List.mem_cons.mp he with rfl | he
+    · exact spares_access h
+    · rw [List.mem_singleton.mp he]
+      exact True.intro
+  · rw [List.mem_singleton.mp he]
+    exact spares_access h
+
+theorem spares_append {acc evs : List RowEvent} (h : ∀ e ∈ acc, e.toEvKind.spares)
+    (h' : ∀ e ∈ evs, e.toEvKind.spares) : ∀ e ∈ acc ++ evs, e.toEvKind.spares :=
+  fun e he => (List.mem_append.mp he).elim (h e) (h' e)
+
+theorem spares_push {acc : List RowEvent} (h : ∀ e ∈ acc, e.toEvKind.spares) {a : Access} {v : Option Held}
+    (ha : (EvKind.access a).spares) : ∀ e ∈ acc ++ [.access a v], e.toEvKind.spares := by
+  refine spares_append h fun e he => ?_
+  rw [List.mem_singleton.mp he]
+  exact ha
+
+/-- A row records no write of a constant: each write, consumption and claim
+it makes is admitted. -/
+theorem execRow_spares (r : StrandReach) (row : Row P) {s s' : Store} {acc evs : List RowEvent}
+    {ctl : Control P} (h : execRow r row s acc = .ok s' evs ctl) (old : ∀ e ∈ acc, e.toEvKind.spares) :
+    ∀ e ∈ evs, e.toEvKind.spares := by
+  induction row generalizing s acc with
+  | read p k ih =>
+    simp only [execRow] at h
+    split at h
+    · exact ih _ h (spares_push old (spares_read _))
+    · cases h
+  | consume p k mark ih =>
+    simp only [execRow] at h
+    split at h
+    · rename_i _ _ hd _ _
+      exact ih _ h (spares_push old (spares_access (Access.defined_not_constant hd (by simp))))
+    · cases h
+  | write p v next ih =>
+    simp only [execRow] at h
+    split at h
+    · rename_i _ hd _
+      exact ih h (spares_append old (spares_ofWrite (Access.defined_not_constant hd (by simp))))
+    · cases h
+  | claim p u k ih =>
+    simp only [execRow] at h
+    split at h
+    · rename_i _ hd _
+      have more := fun v => spares_push (v := v) old (spares_access (Access.defined_not_constant hd (by simp)))
+      split at h
+      · exact ih _ h (more _)
+      · split at h
+        · exact ih _ h (more _)
+        · cases h
+    · cases h
+  | outside => cases h
+  | finish => cases h; exact old
+
+/-- Whether no access a machine has recorded writes a constant. -/
+def Spares (m : Machine P) : Prop := ∀ e ∈ m.trace.toList, e.kind.spares
+
+theorem Spares.of_trace {m n : Machine P} (eq : n.trace = m.trace) (h : Spares m) : Spares n := by
+  intro e he
+  rw [eq] at he
+  exact h e he
+
+private theorem trace_append (b : Array Event) (l : List Event) : (b ++ l.toArray).toList = b.toList ++ l := by
+  simp
+
+theorem Spares.emit {m : Machine P} {y : StrandId} {ks : List EvKind} (hs : ∀ k ∈ ks, k.spares)
+    (h : Spares m) : Spares (m.emit y ks) := by
+  have eq : (m.emit y ks).trace = m.trace ∨ (m.emit y ks).trace =
+      m.trace ++ (ks.map fun k => ({ strand := y, kind := k, origin := m.originOf y } : Event)).toArray := by
+    unfold Machine.emit
+    split
+    · exact .inr rfl
+    · exact .inl rfl
+  rcases eq with eq | eq
+  · exact h.of_trace eq
+  · intro e he
+    rw [eq, trace_append] at he
+    rcases List.mem_append.mp he with old | new
+    · exact h e old
+    · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp new
+      exact hs k hk
+
+theorem Spares.claims {m : Machine P} (h : Spares m) (accs : List Access) : Spares (m.noteClaims accs) := by
+  induction accs generalizing m with
+  | nil => exact h
+  | cons a as ih =>
+    unfold Machine.noteClaims at ih ⊢
+    rw [List.foldl_cons]
+    apply ih
+    split <;> (try split) <;> exact h
+
+theorem Spares.mark {m : Machine P} (h : Spares m) (n : Nat) : Spares (m.markHost n) := by
+  intro e he
+  simp only [Machine.markHost, Array.toList_append, Array.toList_map, Array.toList_extract,
+    List.extract_eq_take_drop] at he
+  rcases List.mem_append.mp he with old | new
+  · exact h e (List.mem_of_mem_drop (List.mem_of_mem_take old))
+  · obtain ⟨d, hd, rfl⟩ := List.mem_map.mp new
+    exact h d (List.mem_of_mem_drop (List.mem_of_mem_take hd))
+
 /-! ## Steps owed -/
 
 /-- Whether every step every strand of a machine owes touches no constant. -/
@@ -193,31 +343,43 @@ theorem PendingApart.append {m n : Machine P} {new : Strand P} (h : PendingApart
     intro _ he
     cases he
 
-/-- A machine that keeps another's constants and strands. -/
+/-- A machine that keeps another's constants and strands, and records no write
+of a constant where the other did not. -/
 structure Keeps (m n : Machine P) : Prop where
   consts : ConstsSame m.store n.store
   strands : n.strands = m.strands
+  clean : Spares m → Spares n
 
-theorem Keeps.refl (m : Machine P) : Keeps m m := ⟨ConstsSame.refl _, rfl⟩
+theorem Keeps.refl (m : Machine P) : Keeps m m := ⟨ConstsSame.refl _, rfl, fun h => h⟩
 
 theorem Keeps.trans {m n u : Machine P} (h₁ : Keeps m n) (h₂ : Keeps n u) : Keeps m u :=
-  ⟨h₁.consts.trans h₂.consts, h₂.strands.trans h₁.strands⟩
+  ⟨h₁.consts.trans h₂.consts, h₂.strands.trans h₁.strands, fun h => h₂.clean (h₁.clean h)⟩
 
-theorem Keeps.emit (m : Machine P) (y : StrandId) (ks : List EvKind) : Keeps m (m.emit y ks) :=
-  ⟨ConstsSame.of_eq (Machine.emit_store _ _ _), Machine.emit_strands _ _ _⟩
+theorem emit_consts (m : Machine P) (y : StrandId) (ks : List EvKind) :
+    ConstsSame m.store (m.emit y ks).store :=
+  ConstsSame.of_eq (Machine.emit_store _ _ _)
+
+theorem Keeps.emit (m : Machine P) (y : StrandId) (ks : List EvKind) (hs : ∀ k ∈ ks, k.spares) :
+    Keeps m (m.emit y ks) :=
+  ⟨emit_consts _ _ _, Machine.emit_strands _ _ _, Spares.emit hs⟩
+
+/-- An event that is no access. -/
+theorem Keeps.one (m : Machine P) (y : StrandId) (k : EvKind) (h : k.writes = false) :
+    Keeps m (m.emit y [k]) :=
+  Keeps.emit _ _ _ (spares_one (spares_of_still h))
 
 theorem Keeps.setObj (m : Machine P) (o : ObjId) (ob : Obj) : Keeps m (m.setObj o ob) :=
-  ⟨ConstsSame.refl _, rfl⟩
+  ⟨ConstsSame.refl _, rfl, fun h => h⟩
 
 theorem Keeps.setCounts (m : Machine P) (o : StrandId) (c : Counts) : Keeps m (m.setCounts o c) :=
-  ⟨ConstsSame.refl _, rfl⟩
+  ⟨ConstsSame.refl _, rfl, fun h => h⟩
 
 theorem Keeps.store {m : Machine P} {t : Store} (h : ConstsSame m.store t) :
     Keeps m ({ m with store := t } : Machine P) :=
-  ⟨h, rfl⟩
+  ⟨h, rfl, fun h => h⟩
 
 theorem Keeps.dropActivation (m : Machine P) (act : ActId) : Keeps m (m.dropActivation act) :=
-  ⟨Store.dropActivation_consts _ _, rfl⟩
+  ⟨Store.dropActivation_consts _ _, rfl, fun h => h⟩
 
 theorem lifecycleWrite_keeps {m n : Machine P} {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
     (ok : lifecycleWrite m y hs p v = .ok n) : Keeps m n := by
@@ -225,23 +387,28 @@ theorem lifecycleWrite_keeps {m n : Machine P} {y : StrandId} {hs : List ObjId} 
   split at ok
   · rename_i store hd hp
     cases ok
-    exact (Keeps.store (Store.put_consts hp (Access.defined_not_constant hd (by simp)))).trans
-      (Keeps.emit _ _ _)
+    have root : p.root.isConstant = false := Access.defined_not_constant hd (by simp)
+    refine (Keeps.store (Store.put_consts hp root)).trans (Keeps.emit _ _ _ fun k hk => ?_)
+    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hk
+    exact spares_ofWrite (a := { kind := .write, place := p }) root e he
   · cases ok
 
 theorem create_keeps {m n : Machine P} {y : StrandId} {hs : List ObjId} {o : ObjId} {k : ObjKind}
     {w : Owned → List ObjId} {v : Owned} {p : Place}
     (ok : Kernel.create m y hs o k w v p = .ok n) : Keeps m n := by
   simp only [Kernel.create] at ok
-  refine Keeps.trans ?_ ((Keeps.emit _ _ _).trans (lifecycleWrite_keeps ok))
-  exact ⟨Store.setRoot_consts _ (ObjKind.root_not_constant k o), rfl⟩
+  have root := ObjKind.root_not_constant k o
+  have evs : ∀ e ∈ [EvKind.create o, .access { kind := .write, place := ⟨k.root o, []⟩ }], e.spares :=
+    spares_cons (spares_of_still rfl) (spares_one (spares_access root))
+  refine Keeps.trans ?_ ((Keeps.emit _ _ _ evs).trans (lifecycleWrite_keeps ok))
+  exact ⟨Store.setRoot_consts _ root, rfl, fun h => h⟩
 
 theorem share_keeps {m n : Machine P} {y : StrandId} {hs : List ObjId} {o : ObjId} {p : Place}
     (ok : Kernel.share m y hs o p = .ok n) : Keeps m n := by
   unfold Kernel.share at ok
   split at ok
   · split at ok
-    · exact ((Keeps.setObj _ _ _).trans (Keeps.emit _ _ _)).trans (lifecycleWrite_keeps ok)
+    · exact ((Keeps.setObj _ _ _).trans (Keeps.one _ _ (.share o) rfl)).trans (lifecycleWrite_keeps ok)
     · cases ok
   · cases ok
 
@@ -251,7 +418,7 @@ theorem begin_keeps {m n : Machine P} {y : StrandId} {o : ObjId} (ok : beginStat
   split at ok
   · split at ok
     · cases ok
-      exact (Keeps.setObj _ _ _).trans (Keeps.emit _ _ _)
+      exact (Keeps.setObj _ _ _).trans (Keeps.one _ _ (.atomicBegin o) rfl)
     · cases ok
   · cases ok
 
@@ -269,7 +436,7 @@ theorem endHandle_keeps {m n : Machine P} {y : StrandId} {o : ObjId} {r : Option
     · cases ok
     · split at ok
       · cases ok
-        refine ⟨(Keeps.setObj _ _ _).trans (Keeps.emit _ _ _), ?_⟩
+        refine ⟨(Keeps.setObj _ _ _).trans (Keeps.one _ _ (.handleEnd o) rfl), ?_⟩
         intro e he
         obtain rfl := List.mem_singleton.mp he
         intro d hd
@@ -277,7 +444,7 @@ theorem endHandle_keeps {m n : Machine P} {y : StrandId} {o : ObjId} {r : Option
         · exact hr d hd
         · cases hd
       · cases ok
-        exact ⟨(Keeps.setObj _ _ _).trans (Keeps.emit _ _ _), fun _ he => by cases he⟩
+        exact ⟨(Keeps.setObj _ _ _).trans (Keeps.one _ _ (.handleEnd o) rfl), fun _ he => by cases he⟩
 
 theorem endHandles_keeps : ∀ {os : List ObjId} {m n : Machine P} {y : StrandId} {ps : List Pending},
     endHandles m y os = .ok (n, ps) → Keeps m n ∧ ∀ e ∈ ps, e.apart
@@ -313,7 +480,7 @@ theorem complete_keeps : ∀ {os : List ObjId} {m n : Machine P} {y : StrandId} 
         cases ok
         have a := endHandle_keeps (fun _ h => by cases h) first
         have b := complete_keeps rest
-        exact ⟨((Keeps.emit _ _ _).trans a.1).trans b.1,
+        exact ⟨((Keeps.one _ _ (.atomicEnd o) rfl).trans a.1).trans b.1,
           fun e he => (List.mem_append.mp he).elim (a.2 e) (b.2 e)⟩
 
 /-- A close consumes an admitted handle place and gives the object's state,
@@ -323,10 +490,13 @@ theorem close_keeps {m n : Machine P} {y : StrandId} {hs : List ObjId} {hd d : P
   simp only [Kernel.close] at ok
   split at ok
   · rename_i x t dfd adm get put
+    have hn : hd.root.isConstant = false :=
+      Access.defined_not_constant (a := { kind := .consume, place := hd }) dfd (by simp)
+    have evs : ∀ e ∈ [EvKind.access { kind := .consume, place := hd }, .close x], e.spares :=
+      spares_cons (spares_access hn) (spares_one (spares_of_still rfl))
     have dn : d.root.isConstant = false := Access.admitted_not_constant (a := { kind := .write, place := d }) adm (by simp)
     have k := endHandle_keeps (fun d' e => by cases e; exact dn) ok
-    exact ⟨((Keeps.store (Store.put_consts put (Access.defined_not_constant dfd (by simp)))).trans
-      (Keeps.emit _ _ _)).trans k.1, k.2⟩
+    exact ⟨((Keeps.store (Store.put_consts put hn)).trans (Keeps.emit _ _ _ evs)).trans k.1, k.2⟩
   · cases ok
   · cases ok
 
@@ -337,7 +507,8 @@ theorem release_keeps {m n : Machine P} {walk : Owned → List ObjId} {y : Stran
   simp only [Kernel.release] at ok
   split at ok
   · rename_i x t get put
-    have base := (Keeps.store (Store.put_consts put hp)).trans (Keeps.emit _ y [.access { kind := .consume, place := p }])
+    have base := (Keeps.store (Store.put_consts put hp)).trans (Keeps.emit _ y [.access { kind := .consume, place := p }]
+      (spares_one (spares_access hp)))
     cases x with
     | owned v =>
       simp only at ok
@@ -345,7 +516,7 @@ theorem release_keeps {m n : Machine P} {walk : Owned → List ObjId} {y : Stran
       · have e := endHandles_keeps ok
         exact ⟨base.trans e.1, e.2⟩
       · have e := endHandles_keeps ok
-        exact ⟨(base.trans (Keeps.emit _ _ _)).trans e.1, e.2⟩
+        exact ⟨(base.trans (Keeps.emit _ _ _ (spares_one (k := .free v.allocations) True.intro))).trans e.1, e.2⟩
     | _ =>
       cases ok
       exact ⟨base, fun _ he => by cases he⟩
@@ -360,7 +531,7 @@ theorem endOfLife_keeps {m n : Machine P} {y : StrandId} {o : ObjId} {r : Option
   | none => simp [endOfLife, ho] at ok
   | some ob =>
     have base := (Keeps.setObj m o { ob with live := false }).trans
-      (Keeps.emit _ y [.endOfLife o r.isSome])
+      (Keeps.one _ y (.endOfLife o r.isSome) rfl)
     cases r with
     | none =>
       simp only [endOfLife, ho] at ok
@@ -386,27 +557,38 @@ theorem endOfLife_keeps {m n : Machine P} {y : StrandId} {o : ObjId} {r : Option
             · cases ok
             · rename_i t hput
               cases ok
-              refine ⟨base.trans ((Keeps.store ?_).trans (Keeps.emit _ _ _)), fun _ he => by cases he⟩
+              have evs : ∀ e ∈ [EvKind.access { kind := .consume, place := ⟨ob.kind.root o, []⟩ },
+                  .access { kind := .write, place := rr }], e.spares :=
+                spares_cons (spares_access (ObjKind.root_not_constant _ _)) (spares_one (spares_access dn))
+              refine ⟨base.trans ((Keeps.store ?_).trans (Keeps.emit _ _ _ evs)), fun _ he => by cases he⟩
               exact (Store.setRoot_consts none (ObjKind.root_not_constant _ _)).trans
                 (Store.put_consts hput dn)
 
 /-! ## One walk over every kind of step -/
 
 /-- What a step keeps of the machine `a` it is taken from: every constant,
-and every step owed touching no constant, on `a` and on the machine built so
-far. -/
+every step owed touching no constant, on `a` and on the machine built so far,
+and that no access recorded writes a constant. -/
 structure Kept (a m : Machine P) : Prop where
   consts : ConstsSame a.store m.store
   before : PendingApart a
   now : PendingApart m
+  clean : Spares a → Spares m
+
+theorem Kept.refl {a : Machine P} (h : PendingApart a) : Kept a a := ⟨ConstsSame.refl _, h, h, fun c => c⟩
 
 theorem Kept.keeps {a m n : Machine P} (h : Kept a m) (k : Keeps m n) : Kept a n :=
-  ⟨h.consts.trans k.consts, h.before, h.now.of_strands k.strands⟩
+  ⟨h.consts.trans k.consts, h.before, h.now.of_strands k.strands, fun c => k.clean (h.clean c)⟩
+
+/-- The events of a start and of the parameters it binds. -/
+theorem spares_start (child : StrandId) (act : ActId) (args : List (String × Held)) :
+    ∀ k ∈ EvKind.start child :: bindEvents act args, k.spares :=
+  spares_cons (spares_of_still rfl) fun k hk => spares_of_still (StepWalk.stillArgs act args k hk)
 
 /-- Steps owed that a step queues touch no constant. -/
 theorem Kept.install {a m : Machine P} {st : Strand P} (h : Kept a m) (hs : ∀ e ∈ st.pending, e.apart) :
     Kept a (m.setStrand st) :=
-  ⟨h.consts, h.before, h.now.set hs⟩
+  ⟨h.consts, h.before, h.now.set hs, fun c => h.clean c⟩
 
 theorem bindArgs_keeps (m : Machine P) (act : ActId) (args : List (String × Held)) :
     Keeps m ({ m with store := bindArgs m.store act args } : Machine P) :=
@@ -419,8 +601,8 @@ theorem Kept.launch {a : Machine P} {y o : StrandId} {site : Nat} {cells : List 
   | (entry, args) :: rest, m, k, h => by
     rw [startMembers_cons]
     refine Kept.launch rest _ (k + 1) ?_
-    refine ⟨h.consts.trans ?_, h.before, ?_⟩
-    · exact (bindArgs_consts _ _ _).trans (Keeps.emit _ _ _).consts
+    refine ⟨h.consts.trans ?_, h.before, ?_, fun c => Spares.emit (spares_start _ _ _) (h.clean c)⟩
+    · exact (bindArgs_consts _ _ _).trans (emit_consts _ _ _)
     · refine PendingApart.of_strands (Machine.emit_strands _ _ _) ?_
       exact PendingApart.append h.now rfl rfl
 
@@ -430,7 +612,7 @@ theorem Kept.inOrder {a : Machine P} {o : StrandId} {site : Nat} :
   | [], _, _, h => h
   | (entry, args) :: rest, m, i, h => by
     rw [inOrderMembers_cons]
-    exact Kept.inOrder rest _ (i + 1) (h.keeps ⟨bindArgs_consts _ _ _, rfl⟩)
+    exact Kept.inOrder rest _ (i + 1) (h.keeps ⟨bindArgs_consts _ _ _, rfl, fun c => c⟩)
 
 theorem reduceCell_keeps {m n : Machine P} {y : StrandId} {r : StrandReach} {acts : List ActId} {i : Nat}
     {cl : Cell} (ok : reduceCell m y r acts i cl = .ok n) : Keeps m n := by
@@ -439,12 +621,12 @@ theorem reduceCell_keeps {m n : Machine P} {y : StrandId} {r : StrandReach} {act
   · split at ok
     · split at ok
       · cases ok
-      · exact (Keeps.emit _ _ _).trans (lifecycleWrite_keeps ok)
+      · exact (Keeps.emit _ _ _ (spares_cons (spares_read _) (spares_reads _ _))).trans (lifecycleWrite_keeps ok)
     · cases ok
   · split at ok
-    · exact (Keeps.emit _ _ _).trans (lifecycleWrite_keeps ok)
+    · exact (Keeps.emit _ _ _ (spares_reads _ _)).trans (lifecycleWrite_keeps ok)
     · cases ok
-      exact Keeps.emit _ _ _
+      exact Keeps.emit _ _ _ (spares_reads _ _)
 
 theorem reduceCells_keeps {y : StrandId} {r : StrandReach} {acts : List ActId} :
     ∀ {cells : List Cell} {m n : Machine P} {i : Nat}, reduceCells m y r acts i cells = .ok n → Keeps m n
@@ -467,8 +649,8 @@ theorem joinResults_keeps {y : StrandId} {r : StrandReach} :
       | exact joinResults_keeps ok
       | (rename_i _ hw; exact (lifecycleWrite_keeps hw).trans (joinResults_keeps ok))
 
-/-- Every kind of step keeps every constant, and the steps owed touch no
-constant. -/
+/-- Every kind of step keeps every constant and records no write of one, and
+the steps owed touch no constant. -/
 theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     StepWalk c env s (Kept (P := P)) where
   pending := by
@@ -486,7 +668,7 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
         cases ok
         have k := release_keeps hd rel
         refine (Kept.install ⟨h.consts.trans k.1.consts, h.before,
-          h.before.of_strands k.1.strands⟩ ?_)
+          h.before.of_strands k.1.strands, fun c => k.1.clean (h.clean c)⟩ ?_)
         intro e he
         exact (List.mem_append.mp he).elim (k.2 e) (tail e)
       · cases ok
@@ -497,7 +679,7 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
         cases ok
         have k := endOfLife_keeps hd life
         refine (Kept.install ⟨h.consts.trans k.1.consts, h.before,
-          h.before.of_strands k.1.strands⟩ ?_)
+          h.before.of_strands k.1.strands, fun c => k.1.clean (h.clean c)⟩ ?_)
         intro e he
         exact (List.mem_append.mp he).elim (k.2 e) (tail e)
       · cases ok
@@ -506,17 +688,22 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       split at ok
       · cases ok
       · cases ok
-        exact (h.keeps ((Keeps.emit _ _ _).trans (Keeps.dropActivation _ _))).install tail
+        exact (h.keeps ((Keeps.emit _ _ _ fun k hk => spares_of_still (StepWalk.stillExit _ _ k hk)).trans
+          (Keeps.dropActivation _ _))).install tail
   row := by
-    intro a r code t evs ctl y h ok
-    refine ⟨h.consts.trans ?_, h.before, ?_⟩
+    intro a r code t evs ctl y h ok _
+    refine ⟨h.consts.trans ?_, h.before, ?_, fun s => ?_⟩
     · intro x
       simp only [Machine.noteClaims_store, Machine.emit_store]
       exact execRow_consts r code ok x
     · refine PendingApart.of_strands ?_ h.now
       simp only [Machine.noteClaims_strands, Machine.emit_strands]
+    · refine Spares.claims (Spares.emit (m := { a with store := t }) ?_ (h.clean s)) _
+      intro k hk
+      obtain ⟨e, he, rfl⟩ := List.mem_map.mp hk
+      exact execRow_spares r code ok (fun _ h => absurd h List.not_mem_nil) e he
   set := by
-    intro a m x st h _ _ owes _ admitted _ _
+    intro a m x st h _ _ owes _ admitted _ _ _
     refine h.install ?_
     intro e he
     cases e with
@@ -525,44 +712,55 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       exact Access.admitted_not_constant adm (by simp)
     | endOfLife o r => exact absurd he (owes o r)
     | drop _ => trivial
-  emit := fun h _ => h.keeps (Keeps.emit _ _ _)
-  ended := fun h => ⟨h.consts, h.before, h.now⟩
-  drop := fun h => h.keeps (Keeps.dropActivation _ _)
-  write := fun h ok => h.keeps (lifecycleWrite_keeps ok)
+  emit := fun h _ still => h.keeps (Keeps.emit _ _ _ fun k hk => spares_of_still (still k hk))
+  ended := fun h => ⟨h.consts, h.before, h.now, fun c => h.clean c⟩
+  drop := fun h _ _ => h.keeps (Keeps.dropActivation _ _)
+  write := fun h ok _ => h.keeps (lifecycleWrite_keeps ok)
   counts := fun h _ _ _ _ => h.keeps (Keeps.setCounts _ _ _)
-  call := fun h _ _ => h.keeps (((bindArgs_keeps _ _ _).trans (Keeps.emit _ _ _)).trans (Keeps.setCounts _ _ _))
+  call := fun h _ _ => h.keeps (((bindArgs_keeps _ _ _).trans
+    (Keeps.emit _ _ _ fun k hk => spares_of_still (StepWalk.stillArgs _ _ k hk))).trans (Keeps.setCounts _ _ _))
   start := by
     intro a m y o entry args dest walk h _ _ _
-    refine ⟨h.consts.trans ?_, h.before, ?_⟩
-    · exact (bindArgs_consts _ _ _).trans (Keeps.emit _ _ _).consts
+    refine ⟨h.consts.trans ?_, h.before, ?_, fun c => Spares.emit (spares_start _ _ _) (h.clean c)⟩
+    · exact (bindArgs_consts _ _ _).trans (emit_consts _ _ _)
     · refine PendingApart.of_strands (Machine.emit_strands _ _ _) ?_
       exact PendingApart.append h.now rfl rfl
   launch := fun h _ _ => Kept.launch _ _ _ h
   inOrder := fun h _ _ => Kept.inOrder _ _ _ h
-  create := fun h _ ok _ => (h.keeps (create_keeps ok)).keeps (Keeps.setCounts _ _ _)
-  share := fun h ok => h.keeps (share_keeps ok)
+  create := fun h _ ok _ _ _ => (h.keeps (create_keeps ok)).keeps (Keeps.setCounts _ _ _)
+  share := fun h ok _ _ => h.keeps (share_keeps ok)
   close := by
-    intro a m n y hs hd d pend x st h ok _ _ hp _ _ _ _
+    intro a m n y hs hd d pend x st h ok _ _ hp _ _ _ _ _ _ _
     have k := close_keeps ok
     exact (h.keeps k.1).install (by rw [hp]; exact k.2)
-  begin := fun h ok => h.keeps (begin_keeps ok)
+  begin := fun h ok _ => h.keeps (begin_keeps ok)
   complete := by
-    intro a m n y os pend x st h ok _ _ hp _ _ _ _
+    intro a m n y os pend x st h ok _ _ hp _ _ _ _ _
     have k := complete_keeps ok
     exact (h.keeps k.1).install (by rw [hp]; exact k.2)
-  reduce := fun h ok => h.keeps (reduceCells_keeps ok)
-  results := fun h ok => h.keeps (joinResults_keeps ok)
-  commit := fun h => ⟨h.consts, h.before, h.now⟩
+  reduce := fun h ok _ => h.keeps (reduceCells_keeps ok)
+  results := fun h ok _ => h.keeps (joinResults_keeps ok)
+  commit := fun h => ⟨h.consts, h.before, h.now, fun c => h.clean c⟩
 
 /-- The host's steps keep every constant: a production writes only through a
 call's arguments, by lifecycle writes, and sets the record of the strand
 whose call it concerns in another mode, with the steps it owes. -/
 theorem constantsHost (s : StrandId) : HostWalk s (Kept (P := P)) where
-  mark := fun h => ⟨h.consts, h.before, h.now⟩
+  mark := fun h => ⟨h.consts, h.before, h.now, fun c => (h.clean c).mark _⟩
   produced := by
     intro a m x md _ h hs _ _
     exact h.install (fun e he => h.before x (List.mem_of_find?_eq_some hs) e he)
-  hostEnded := fun h => ⟨h.consts, h.before, h.now⟩
+  hostEnded := by
+    intro a m v h
+    refine ⟨h.consts, h.before, h.now, fun c e he => ?_⟩
+    dsimp only at he
+    split at he
+    · rw [Array.toList_push] at he
+      rcases List.mem_append.mp he with old | new
+      · exact h.clean c e old
+      · rw [List.mem_singleton.mp new]
+        exact True.intro
+    · exact h.clean c e he
 
 /-- The start owes no step. -/
 theorem pendingApart_start [Code C P] (c : C) : PendingApart (Machine.start c : Machine P) := by
@@ -575,23 +773,38 @@ theorem pendingApart_start [Code C P] (c : C) : PendingApart (Machine.start c : 
 end ConstantsKept
 
 open ConstantsKept in
+/-- What each step keeps, an execution keeps. -/
+theorem reaches_kept [Code C P] {c : C} {env : Env} {m n : Machine P} (path : Reaches c env m n) :
+    PendingApart m → Kept m n := by
+  induction path with
+  | refl => exact Kept.refl
+  | step u u' u'' src first _ ih =>
+    intro h
+    have k := (constantsWalk c env src.concerns).source (constantsHost src.concerns) (Kept.refl h) first
+    have g := ih k.now
+    exact ⟨k.consts.trans g.consts, h, g.now, fun c => g.clean (k.clean c)⟩
+
+open ConstantsKept in
 /-- Every machine an execution reaches holds what its start holds at every
 named constant's root, and owes no step that touches one. -/
 theorem reaches_keeps_constants [Code C P] {c : C} {env : Env} {m : Machine P}
     (hr : Reaches c env (Machine.start c) m) :
-    ConstsSame (Machine.start c : Machine P).store m.store ∧ PendingApart m := by
-  have key : ∀ {m₁ m₂ : Machine P}, Reaches c env m₁ m₂ →
-      ConstsSame (Machine.start c : Machine P).store m₁.store → PendingApart m₁ →
-      ConstsSame (Machine.start c : Machine P).store m₂.store ∧ PendingApart m₂ := by
-    intro m₁ m₂ path
-    induction path with
-    | refl => exact fun hc hp => ⟨hc, hp⟩
-    | step u u' u'' s first _ ih =>
-      intro hc hp
-      have k := (constantsWalk c env s.concerns).source (constantsHost s.concerns)
-        ⟨ConstsSame.refl _, hp, hp⟩ first
-      exact ih (hc.trans k.consts) k.now
-  exact key hr (ConstsSame.refl _) (pendingApart_start c)
+    ConstsSame (Machine.start c : Machine P).store m.store ∧ PendingApart m :=
+  have k := reaches_kept hr (pendingApart_start c)
+  ⟨k.consts, k.now⟩
+
+open ConstantsKept in
+/-- No access an execution records writes a place under a named constant's
+root. -/
+theorem reaches_spares_constants [Code C P] {c : C} {env : Env} {m : Machine P}
+    (hr : Reaches c env (Machine.start c) m) {e : Event} (he : e ∈ m.trace.toList) {a : Access}
+    (kind : e.kind = .access a) (writes : a.writes = true) (x : String) : a.place.root ≠ .constant x := by
+  intro root
+  have h := (reaches_kept hr (pendingApart_start c)).clean (fun _ none => absurd none List.not_mem_nil) e he
+  rw [kind] at h
+  have no : a.place.root.isConstant = false := h writes
+  rw [root] at no
+  cases no
 
 open ConstantsKept in
 /-- A store with every named constant of one that holds the program's holds
