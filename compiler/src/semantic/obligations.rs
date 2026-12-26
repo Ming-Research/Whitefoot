@@ -12,10 +12,39 @@
 //! family is mapped to its rule once, where the record is formed.
 
 use super::{RelationPlace, SemanticRule};
-use super::entailment::{FunctionEntailment, ObligationFamily, PostconditionDisposition};
+use super::entailment::{FunctionEntailment, PostconditionDisposition};
 use super::model::FunctionId;
 use super::postcondition::PayloadRoute;
 use crate::NodePath;
+
+/// The [ENT-6] obligation family one outcome belongs to.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum ObligationFamily {
+    /// A subscript bounds obligation `i < P.len` [OP-4, WIN-1].
+    Bounds,
+    /// One canonical `.defined` goal for a proof-required exact integer
+    /// operation [OP-2, ENT-6].
+    IntegerDomain,
+    /// One exact numeric conversion's `cvt.defined` domain [OP-6].
+    ConversionDomain,
+    /// One range-reference formation goal `lo <= hi` or `hi <= x.len`,
+    /// submitted under [MSR-4] exactly as every other consumer's obligation
+    /// is [REF-4].
+    RangeFormation,
+    /// Two range steps of a compared pair of paths must be disjoint, by the
+    /// four non-strict orderings [OWN-7] submits under [ENT-6] [EFF-5]. The
+    /// number is the query's position in the function's call separations.
+    CallSeparation(u32),
+    /// Disjoint positions exclude proper ancestry at an exchange [OP-11]. The
+    /// number is the query's position in the function's call separations.
+    ExchangeSeparation(u32),
+    /// Two handle places of one atomic statement, one of a whole target,
+    /// must select different storage [SHARE-2, OWN-7]. The number is the
+    /// query's position in the function's call separations.
+    AtomicTargetSeparation(u32),
+    /// A REF-2 use depends on this event-site separation query.
+    ReferencePreservation(u32),
+}
 
 /// One mandatory obligation of a checked function.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -89,13 +118,29 @@ pub(crate) enum ObligationSubject {
     },
     /// One source-written loop invariant's induction [INV-1].
     LoopInvariant {
-        inputs: Vec<super::entailment::LoopInductionInput>,
+        inputs: Vec<LoopInductionInput>,
     },
     /// One local invariant, proved by AUTO or by its written certificate
     /// [INV-1, PRF-1].
     SourceProof,
     /// One ensures relation, proved at every selected normal exit [FN-9].
     Postcondition { relation_ordinal: u32 },
+}
+
+/// How control reaches the next header of a loop [INV-1].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum LoopInductionRoute {
+    Fallthrough,
+    Continue { statement: NodePath },
+}
+
+/// One edge into the next header of a loop, at which its invariants are
+/// owed again [INV-1].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct LoopInductionInput {
+    pub(crate) site: NodePath,
+    pub(crate) branch: String,
+    pub(crate) route: LoopInductionRoute,
 }
 
 /// The judgment that answered one record, by its position in the engine's
@@ -160,9 +205,10 @@ impl RecordAnswer {
 #[cfg(test)]
 mod tests {
     use super::super::entailment::{
-        DerivationId, FunctionEntailment, FunctionPostconditionProof, ObligationFamily,
-        ObligationOutcome, PostconditionAggregate, answer_records,
+        DerivationId, FunctionEntailment, FunctionPostconditionProof, ObligationOutcome,
+        PostconditionAggregate, answer_records,
     };
+    use super::super::obligations::ObligationFamily;
     use super::super::model::{CheckedBodyDisposition, CheckedFunction, CheckedMode, CheckedType};
     use super::{FunctionId, ObligationRecord, ObligationSubject, OwedIn, RecordAnswer};
     use crate::{NodePath, SemanticRule};
@@ -198,7 +244,6 @@ mod tests {
             routed_requirements: Vec::new(),
             postconditions: Vec::new(),
             moved_clauses: Vec::new(),
-            stopped_definition: None,
             range_facts: Default::default(),
             body: body.then(Vec::new),
             reference_origins: Vec::new(),
@@ -349,7 +394,7 @@ mod tests {
         let function = function(vec![relation(&[5])], true);
         let uninhabited = FunctionEntailment {
             body_disposition: CheckedBodyDisposition::Uninhabited {
-                contradiction: DerivationId(0),
+                contradiction: Some(DerivationId(0)),
             },
             ..FunctionEntailment::default()
         };

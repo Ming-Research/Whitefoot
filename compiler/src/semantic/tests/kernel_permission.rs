@@ -24,7 +24,7 @@ use crate::semantic::places::WindowPart;
 use crate::semantic::kernel::state::StateFailure;
 use crate::semantic::kernel::state::accesses::AccessKind;
 use crate::semantic::kernel::permission::recording::{FunctionRecord, GroupRecord, Recording};
-use crate::semantic::kernel::permission::report::lines;
+use crate::semantic::kernel::permission::report::texts;
 use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::permission::{
     AccessSite, Accumulation, Apart, Disposition, LoopPermission, Overlapping, Permissions, Verdict,
@@ -103,7 +103,7 @@ fn function<'r>(functions: &'r [FunctionRecord], name: &str) -> (&'r FunctionRec
 /// took.
 fn report(functions: &[FunctionRecord], name: &str) -> String {
     let (record, permissions) = function(functions, name);
-    let mut report = lines(permissions, |node| record.spell(node));
+    let mut report = texts(permissions, |node| record.spell(node));
     report.push(record.counts.to_string());
     report.join("\n")
 }
@@ -451,7 +451,7 @@ fn the_report_names_each_pair_and_loop_with_its_reason() {
     );
     assert_eq!(kind(&permissions.loops[1].verdict), "Refuted");
     assert_eq!(
-        lines(permissions, |node| record.spell(node)),
+        texts(permissions, |node| record.spell(node)),
         [
             "PAR-1 `let cells = box_array_filled::<u64>(count: 4_u64, value: 0_u64);` (line 2) then `let total = 0_u64;` (line 3): granted",
             "PAR-1 `let total = 0_u64;` (line 3) then `for (i in 0_u64..4_u64) { set total = total +wrap i; }` (line 4): not granted: the write `let total = 0_u64;` (line 3) and the read `total` (line 5) meet",

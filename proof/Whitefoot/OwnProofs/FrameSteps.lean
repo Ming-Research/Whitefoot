@@ -482,7 +482,7 @@ private theorem join_silent [Code C P] {c : C} {env : Env} {sid : StrandId} {st 
     split at step
     · rename_i m₄ h₄
       cases step
-      simp only [reduceCells] at h₃
+      simp only [reduceCells_nil] at h₃
       cases h₃
       rw [installed_trace, drops_trace]
       refine ((emit_silent (by rfl) sid _ (by simp)).trans (joined_silent h₄ ?_)).trans ?_
@@ -1484,7 +1484,7 @@ theorem unrecorded (reach : R.ReachedWith K m) : ∀ a, ¬ FrameStep.Allocated m
     · obtain rfl := Option.some.inj step
       rcases step_quiet (n := z) hr hs a with quiet | ⟨begun, _⟩ | ⟨w, hw, g, hg, eq⟩
       · exact (quiet name).trans before
-      · exact (absent begun.1).elim
+      · exact (absent begun).elim
       · refine (older ?_).elim
         rw [eq]
         refine ⟨StackOrder.counted hr hw hg, ?_⟩

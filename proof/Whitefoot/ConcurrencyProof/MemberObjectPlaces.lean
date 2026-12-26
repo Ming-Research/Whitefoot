@@ -630,15 +630,13 @@ private theorem closed {handle dest : Place} {hs : List ObjId} {ps : List Pendin
 private theorem Quiet.reduce {reach : StrandReach} {acts : List ActId} {i : Nat}
     {cells : List Cell} (target : RootTarget o r) (away : Away r reach.writeHolding)
     (h : reduceCells m s reach acts i cells = .ok n) : Quiet o r m n := by
-  induction cells generalizing m i with
-  | nil => simp only [reduceCells, Except.ok.injEq] at h; subst n; exact .refl _
-  | cons cl cells ih =>
-    rw [reduceCells] at h
-    split at h <;> try contradiction
-    rename_i u hu
-    refine Quiet.trans ?_ (ih h)
+  refine reduceCells_keeps (R := Quiet o r m) h (fun ks reads => Quiet.emit s ?_) (fun a b x _ before hu => ?_)
+  · intro k hk
+    obtain ⟨_, _, _, rfl⟩ := reads k hk
+    simp [NoWrite]
+  · refine before.trans ?_
     have copies : ∀ L : Prop, ∀ k ∈ acts.map
-        (fun a => EvKind.access {kind := .read, place := copyPlace a i}), NoWrite L r k := by
+        (fun a => EvKind.access {kind := .read, place := x.copy a}), NoWrite L r k := by
       intro L k hk
       obtain ⟨a, _, rfl⟩ := List.mem_map.mp hk
       simp [NoWrite]
