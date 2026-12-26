@@ -191,11 +191,7 @@ theorem carried_kept {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev T
     unfold Handed at handed
     generalize d.ctl = ctl at handed mem
     cases ctl with
-    | ret vs =>
-      rcases vs with _ | ⟨v, _ | ⟨w, vs⟩⟩
-      · exact (List.not_mem_nil mem).elim
-      · exact handed p mem
-      · exact (List.not_mem_nil mem).elim
+    | ret vs => exact handed p mem
     | _ => exact (List.not_mem_nil mem).elim
   | atomicBegin x h g => exact (List.any_eq_false.mp S.before.noBegin _ S.mem rfl).elim
   | _ => exact (List.not_mem_nil mem).elim

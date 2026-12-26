@@ -18,7 +18,7 @@ def ringCaller : Body T where
   locals := [("w", "Ring<u64>", .own)]
   nodes := [
     nd [.init "w" (.leaf (lit (storage 3 4 1 [none, some (u 3), some (u 4), some (u 5)])))] [1],
-    nd [.call 1 [.ref (B "w"), .own (lit (u 0))] [] none false] [2],
+    nd [.call 1 [.ref (B "w"), .own (lit (u 0))] [] [] false] [2],
     nd [.scopeExit [["w"]]] [3],
     nd [retStatus 0] []]
 
@@ -54,7 +54,7 @@ def renamed : Both :=
 
 /-- `f2(&r^[i])`, where `f2` has an empty row. -/
 def passed (contributes : List PathAccess) : Both :=
-  ringFn [rowReads "r"] readsElement (.call 2 [.ref element] [] none false)
+  ringFn [rowReads "r"] readsElement (.call 2 [.ref element] [] [] false)
     (callTo 2 [.ref [par "r" [.index "i"]]]) contributes
     [nd [.scopeExit [["i"]]] [2], nd [retUnit] []] [step 2, done]
     [({ params := [("x", "u64", .ref)], nodes := [nd [retUnit] []] }, fn 2 (bnd [refP "x" "u64"] []) [done])]
