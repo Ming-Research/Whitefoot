@@ -20,6 +20,7 @@ import Fixtures.RowLengthsTesting
 import Fixtures.Dedup
 import Fixtures.MemberEnds
 import Fixtures.CallStops
+import Fixtures.CallStatementRuns
 import Fixtures.MemberStops
 import Fixtures.CallPlaces
 import Fixtures.CallViews
@@ -27,6 +28,7 @@ import Fixtures.CallReadings
 import Fixtures.ComparedCalls
 import Fixtures.CallConditions
 import Fixtures.ArgumentPaths
+import Fixtures.ArgumentsApplied
 import Fixtures.ArgumentPathsTesting
 import Fixtures.ContractPositionsTesting
 import Fixtures.Determinism
@@ -71,6 +73,8 @@ import Fixtures.SourceStates
 import Fixtures.ObligationProblems
 import Fixtures.DerivedObligations
 import Fixtures.DerivedObligationsTesting
+import Fixtures.KeptFactsTesting
+import Fixtures.KeptFactsCornersTesting
 import Fixtures.HeaderFactsTesting
 import Fixtures.SourcedReads
 import Fixtures.ArrayLayout
@@ -319,6 +323,10 @@ import Fixtures.RowActsInstances
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances
 import Fixtures.ClauseReadTesting
+import Fixtures.CertificateReadTesting
+import Fixtures.CertificateTypesTesting
+import Fixtures.LoopFormsTesting
+import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
@@ -337,6 +345,7 @@ import Fixtures.ViewsGuards
 import Fixtures.JoinsDefined
 import Fixtures.ReadCover
 import Fixtures.CallRowCover
+import Fixtures.ArgumentRuns
 import Fixtures.ReadCoverTesting
 import Fixtures.FormedTypes
 import Fixtures.HandleTypes

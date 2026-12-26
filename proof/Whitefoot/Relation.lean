@@ -197,6 +197,14 @@ structure LocalInvariant where
   rel : Rel
   certificate : Option (List ProofUse)
 
+/-- An `apart_clause`, the separation certificate of a counted loop [PAR-3]:
+its two names, of which the first stands for the lower of two iterations and
+the second for the higher, and its `proof_use` steps in source order. -/
+structure SeparationCertificate where
+  lower : String
+  higher : String
+  steps : List ProofUse
+
 -- spec REL-1 a894097c7581c3d4
 /-- A domain atom: the domain predicate of one row of the operation table,
 the row's selected type arguments in order, the identities of its operand
@@ -455,6 +463,16 @@ def hasEntry : Term → Bool
   | .index t _ => hasEntry t
   | .measure t _ => hasEntry t
   | _ => false
+
+/-- The read with the entry former taken off its spine. -/
+def dropEntry : Term → Term
+  | .entry t => dropEntry t
+  | .field t f => .field (dropEntry t) f
+  | .payload t v f => .payload (dropEntry t) v f
+  | .deref t => .deref (dropEntry t)
+  | .index t i => .index (dropEntry t) i
+  | .measure t m => .measure (dropEntry t) m
+  | t => t
 
 -- spec REL-2 c6f8891273b45f51
 /-- The one mathematical integer a constant expression folds to, exactly and

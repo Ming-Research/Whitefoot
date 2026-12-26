@@ -5,8 +5,9 @@
 //! not; [STATE-3, OWN-7] say which element a row's write leaves. Each accepted
 //! program stands beside one that breaks the one fact it rests on.
 
+use super::expansion::Modules;
 use super::{MAIN, judge, span};
-use crate::RuleSet;
+use crate::{CompilerLimits, RuleSet};
 use crate::semantic::draft_decisions::{Decision, decisions};
 
 #[derive(Clone, Copy, Debug)]
@@ -219,4 +220,35 @@ fn a_member_bound_through_another_binding_is_judged() {
         ("what the function gives", program("r <= n + 1_u64"), Accept),
         ("more than it gives", program("r == n"), Reject("REL-6", "high = First::low;")),
     ]);
+}
+
+/// [FN-4, REL-6, MOD-8] an interface of another module is judged at the entry
+/// that binds it, a read of its promise without a bound too, whose subscript
+/// stands in the other module.
+#[test]
+fn an_interface_of_another_module_is_judged_at_the_entry() {
+    let judged = |formal: &str, actual: &str| {
+        let parameters = "(rows: &Array<Slots<u8, 8>, 4>, i: u64) -> r: u64";
+        let interface = format!("public interface Make {{\n  fn make{parameters} reads(rows) contract {{\n{formal}  }};\n}}\n");
+        let main = format!(
+            "fn keep{parameters} pure contract {{\n  ensures {actual};\n}} {{\n  return 0_u64;\n}}\n\nbinding Bound : pkg::data::Make {{\n  make = keep;\n}}\n{MAIN}"
+        );
+        Modules::new(
+            "pkg::data: [];\npkg: [pkg::data, std::process];\n\nentry main = pkg::main;\n",
+            &[("data/module.wfm", &interface), ("main.wf", &main)],
+        )
+        .with(|graph, inputs| crate::check_module_program_under(graph, inputs, CompilerLimits::default(), RuleSet::Draft))
+    };
+    let (bound, promise) = ("    requires i < 4_u64;\n", "    ensures r <= rows^[i].len;\n");
+    let holds = judged(&format!("{bound}{promise}"), "r == 0_u64");
+    assert!(holds.is_ok(), "{holds:?}");
+    for (name, formal, actual) in [
+        ("no bound of the read", promise.to_owned(), "r == 0_u64"),
+        ("a weaker promise", format!("{bound}{promise}"), "r <= 1_u64"),
+    ] {
+        let failure = judged(&formal, actual).expect_err(name);
+        let text = failure.to_string();
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{name}: {text}");
+        assert!(text.starts_with("main.wf:") && text.contains("make = keep;"), "{name}: {text}");
+    }
 }
