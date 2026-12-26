@@ -524,7 +524,9 @@ theorem matched_back (R : Root s0.stmt) (kind : (matched s).prod = "match_stmt" 
       have hc : tl.find? (·.prod == "expr") = some c := hc
       have found : rowExprs (.node "let_stmt" [.leaf k, .leaf x, .leaf o, .node "value_match" tl]) =
           (tl.find? (·.prod == "expr")).toList := by
-        unfold rowExprs
+        show (match tl.find? (·.prod == "expr") with
+          | some e => some e
+          | none => (none : Option Tree)).toList = _
         cases tl.find? (·.prod == "expr") <;> rfl
       rw [shape, whole, found, hc]
       exact List.mem_singleton.2 rfl
@@ -974,7 +976,7 @@ theorem types_second {scope : List (String × String)} (moves : partMove? scope 
         | none =>
           rw [written_unheld whole held] at atom
           cases atom
-          exact absurd moved (by decide)
+          exact absurd (show false = true from moved) (by decide)
         | some a =>
           rw [written_held whole held] at atom
           subst atom
