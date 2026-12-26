@@ -1,4 +1,5 @@
 import Whitefoot.StateCall
+import Whitefoot.TypeSteps
 import Whitefoot.Interpreter
 import Whitefoot.Realizes
 import Whitefoot.Interface.Relations
@@ -1957,11 +1958,13 @@ structure StateLaws (σ : StateSetting) : Prop where
     σ.typed w ty = true → walkPath σ idx w ty path = some (q, ty') → w.at? q = some w' → σ.typed w' ty' = true
   /-- A value's type says of each part only that it is of the part's type, so a
   value with a part replaced by another of that type is of its type still
-  [TYPE-12] (L3). Without it a write through one reference to a part of what
-  another refers to could leave no value of the type there
-  (`Fixtures/ReferentTypes.lean`). -/
-  part_replaced : ∀ (idx : String → Option Int) (w w' w'' : Owned) (ty ty' : σ.Ty) (path : SPath) (q : Path),
-    σ.typed w ty = true → walkPath σ idx w ty path = some (q, ty') → σ.typed w' ty' = true →
+  [TYPE-12] (L3). The part is any that steps of the type lead to, a slot no offset
+  selects included, for a reference may refer to an element that a later length
+  leaves out. Without it a write through one reference to a part of what another
+  refers to could leave no value of the type there (`Fixtures/ReferentTypes.lean`,
+  `Fixtures/ReplacedSlots.lean`). -/
+  part_replaced : ∀ (w w' w'' : Owned) (ty ty' : σ.Ty) (q : Path),
+    σ.typed w ty = true → TypeLeads σ (tagsIn w) ty q ty' → (w.at? q).isSome = true → σ.typed w' ty' = true →
     w.setAt q (some w') = some w'' → σ.typed w'' ty = true
   measures : ∀ (ty : σ.Ty) (m : String) (x y : Term) (f : RelFrame σ.toRelSetting) (w : Owned) (z : Int),
     evalVal σ.toRelSetting f x = some (Val.ofOwned w) → σ.measure ty m w = some z →

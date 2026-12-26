@@ -181,13 +181,15 @@ root. -/
 theorem declares {done : List (Act (R.setting src))} (along : Along R src m prior s f st0 inputs done a held)
     (rootless : Rootless done) {x root v ver : String} (own : referentBinding root = none) {h : Held}
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
-      contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h) :
+      contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) = some h ∧
+        ValueTyped (st0.applyAll done) w v) :
     ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
       WrittenAt (st0.applyAll done) w a (Place.binding f.readAct root) (some h) (.declare x root v ver) ∧
         WriteStands (st0.applyAll done) w a (.declare x root v ver) := by
   intro w holds covers
   obtain ⟨_, _, _, place⟩ := acts_back along.taken ⟨w, holds, covers⟩
-  exact ⟨⟨own, (place root (unplaced rootless root)).trans (reading_place own), (value w holds covers).symm, rfl⟩, trivial⟩
+  exact ⟨⟨own, (place root (unplaced rootless root)).trans (reading_place own), (value w holds covers).1.symm, rfl⟩,
+    (value w holds covers).2⟩
 
 theorem let_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel)
     (kind : pi.stmt.prod = "let_stmt") (form : formOf pi.stmt = none) (noValue : valueForm? pi.stmt = none)

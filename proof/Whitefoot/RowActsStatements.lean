@@ -162,6 +162,11 @@ expression `e`, where it gives one. -/
 def TypedAfter (rd : ActReads σ) (st : State σ) (acts : List (Act σ)) (e : Tree) (x : String) : Prop :=
   ∀ t, rd.exprTy e = some t → (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some t
 
+/-- What the name `x` stands for has a content of its node's type, where it has
+one. -/
+def ValueTyped (st : State σ) (v : SValuation) (x : String) : Prop :=
+  ∀ h t, contentIn (evalAll σ v st) (st.canon x) = some h → st.tyOf (st.canon x) = some t → typedHeld σ h t = true
+
 end Taken
 
 /-! ## Part of the way along an edge -/
@@ -298,6 +303,8 @@ site.
   `exprActs` gives it has. However the walk ends, the acts give that name a
   node of the type the reading gives the expression (`TypedAfter`), which is
   what a condition, a scrutinee, an argument and an operation are formed by.
+  The value is one of the node's type (`ValueTyped`), so a write of it leaves
+  one there.
 - `places`: a place, found where the store has one there and the edge still
   uses it (`PlaceAt.InUse`), `later` being acts of the edge after the walk's.
   It is walked with the fuel of the reading or less, as the place inside an
@@ -330,7 +337,8 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Ma
           (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) fin →
         WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll acts) a1)
           (fun _ v h =>
-            contentIn (evalAll (R.setting src) v (st.applyAll acts)) ((st.applyAll acts).canon x) = some h) [] fin)
+            contentIn (evalAll (R.setting src) v (st.applyAll acts)) ((st.applyAll acts).canon x) = some h ∧
+              ValueTyped (st.applyAll acts) v x) [] fin)
   places : ∀ s f strand, Ready m s f → m.strand? s = some strand →
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
     ∀ tree rd fuel q w,
@@ -395,11 +403,15 @@ referents are written through references alone. A consumption takes a whole
 binding: a part is moved by a write of what is left. A write through a
 reference leaves a value, and the reference is valid and resolves in the store
 [REF-2], which is what the walk that found the place says of it
-(`PlaceAt.Is`). -/
+(`PlaceAt.Is`). A value written, or given to a new binding, is one of its
+type (`ValueTyped`), as its evaluation says. -/
 def WriteStands {σ : StateSetting} (st : State σ) (v : SValuation) (a : ArrivalAt σ) : Act σ → Prop
-  | .write root path w _ => referentBinding root = none ∧ (w = .consumed → path = [])
+  | .write root path w _ =>
+    referentBinding root = none ∧ (w = .consumed → path = []) ∧ ∀ x, w = .value x → ValueTyped st v x
   | .through ref _ w _ =>
-    w ≠ .consumed ∧ referenceValid st a v ref = true ∧ TemporaryResolves σ st v a.store ref
+    w ≠ .consumed ∧ referenceValid st a v ref = true ∧ TemporaryResolves σ st v a.store ref ∧
+      ∀ x, w = .value x → ValueTyped st v x
+  | .declare _ _ x _ => ValueTyped st v x
   | _ => True
 
 /-- Whether an act is a write of the function's own, at a place or through a
