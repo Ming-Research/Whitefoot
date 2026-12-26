@@ -379,3 +379,4 @@ import Fixtures.WrittenBack
 import Fixtures.HostWritesPassed
 import Fixtures.FormedTypes
 import Fixtures.HandleTypes
+import Fixtures.TailTransfers

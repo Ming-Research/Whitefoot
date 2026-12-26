@@ -17,7 +17,7 @@ the call step leaves (`entry_places_selected`). Where every place a frame's
 step writes to a binding of another activation only under such a place
 (`writes_under_call`). A write rooted at an object's state is not among
 these (`OutsideActivation`). `Aliasing.lean` follows these selections through
-the call's duration, including preparations and self transfers.
+the call's duration, self transfers included.
 -/
 
 namespace Kernel

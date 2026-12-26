@@ -226,7 +226,7 @@ theorem ref_takes {y : String} {sa : SAccess Ty} (locs : sa.locs = [bindingLoc y
   obtain ⟨t, hd⟩ := ref
   cases (named.decl d.body hd).2
 
-/-- A temporary the body does not declare, and no argument's, takes any
+/-- A temporary the body does not declare takes any
 value. -/
 theorem temp_takes {y : String} {sa : SAccess Ty} (locs : sa.locs = [bindingLoc y]) (none_ : d.b.decl? y = none)
     {h : Held} : Takes d H pre sa h :=

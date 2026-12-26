@@ -31,8 +31,8 @@ the instance.
 the commits at which every instance was checked against the statements as
 first written. Other sections check clauses and premises that no statement
 as first written needed, but the frame invariant does: the clauses on call
-arguments and on what a reference parameter selects, the clause on argument
-temporaries (`misfitTailArg`), the premise on what a self transfer passes
+arguments and on what a reference parameter selects, the clause on the values
+a self-tail call passes (`misfitTailArg`), the premise on what a self transfer passes
 (`ownArgThroughTail`), the clauses on the entry targets a call binds and a
 self transfer passes (`crossedEntry`, `swappedEntry`), the clause on what a
 self transfer passes its parameters (`crossedTransfer`), the clause on the
