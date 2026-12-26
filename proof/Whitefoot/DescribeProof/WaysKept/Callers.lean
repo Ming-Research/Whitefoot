@@ -100,7 +100,7 @@ theorem called_heads (h : DescribePremises w permits src env) (free : RaceFreeRu
     quiet.trans (FrameSteps.row_quiet (R := w.realized src env) reachedEnd closing ran s other)
   -- The execution takes one machine to the other.
   have path : StepHeads.Path made n := by
-    refine reaches_heads (suffix_reaches later n (execution_suffix ms n later ex within) ?_) invMade
+    refine reaches_heads (suffix_reaches (earlier := earlier) later n (execution_suffix ms n later ex within) ?_) invMade
     refine List.suffix_of_suffix_length_le row.before before ?_
     simp only [List.length_cons]
     omega
@@ -111,7 +111,7 @@ theorem called_heads (h : DescribePremises w permits src env) (free : RaceFreeRu
     exact TransferArguments.row_acts ran
   obtain ⟨i, _, bound, _⟩ := ExitHistory.recordedAt reachedMade _ _ _ root refers
   have reaches := (StackOrder.targetsAt reachedMade root refers).1 z mem
-  have same := (ov_covers_iff.mp above).1
+  have same : q.root = z.root := (ov_covers_iff.mp above).1.symm
   by_cases live : StepHeads.Alive made (n.afterRow s last events') z
   · exact path.valid valid ((quiet x).trans bound) (OtherSteps.last_below bound) mem live above lt
   · -- The activation has ended before the call, and neither store has its bindings.
