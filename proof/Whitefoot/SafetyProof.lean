@@ -150,6 +150,10 @@ theorem codeRealizes (accepts : R.Accepts src) (h : OwnershipPremises w src env)
     (R.functions src) (R.nodeStates src) w.views w.nodeOf w.ownVal accepts.ownership accepts.calls h.views
     (h.realizes free)
 
+/-- Chapter 12's judgments reject nothing of the source the code is of. -/
+theorem sourceJudged (accepts : R.Accepts src) :
+    sourceRejections (R.code src).base.params (R.code src).base.source (R.typing src) = [] := accepts.contexts
+
 /-- No strand is stuck for a reason of chapter 12's: at a join or for what the
 code is, for what acceptance judges (`siteCode_contextStops`), and where an
 atomic statement begins or at its guard, for that and what the bodies and
@@ -159,15 +163,16 @@ theorem contextStopsExcluded (accepts : R.Accepts src) (own : OwnershipPremises 
     (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (free : RaceFreeRuns (R.code src) env) : StopsExcluded (R.code src) env .contexts := by
   intro m s why reach stuck owner
-  have settle := siteCode_rowsSettle accepts.contexts h.sites h.follow texts
-  rcases siteCode_contextStops accepts.contexts h.sites h.follow texts reach stuck owner with statement | guard
+  have settle := siteCode_rowsSettle (c := R.code src) (sourceJudged accepts) h.sites h.follow texts
+  rcases siteCode_contextStops (c := R.code src) (sourceJudged accepts) h.sites h.follow texts reach stuck owner
+    with statement | guard
   · exact StatementStops.statementStops_never (R := w.realized src env) settle (codeRealizes accepts own free)
       (own.holds free) own.constants (own.handles free) (own.walks free) (own.starts free) own.waits
       (own.contents free) reach stuck statement
   · exact StatementStops.guardStops_never (R := w.realized src env) settle (codeRealizes accepts own free)
       (own.holds free) own.constants (own.handles free) (own.walks free) (own.starts free) own.waits
       (own.contents free) (own.headers free) own.transfers own.named
-      (SiteCode.rowAt_guardReads accepts.contexts texts) reach stuck guard
+      (SiteCode.rowAt_guardReads (c := R.code src) (sourceJudged accepts) texts) reach stuck guard
 
 /-- No strand is stuck: each reason's part excludes it. -/
 theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProgress)
@@ -187,7 +192,8 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
   intro m reach s why stuck
   cases owner : stuckOwner why with
   | none =>
-    exact (siteCode_stops accepts.contexts h.contexts.sites h.contexts.follow h.rows.texts reach stuck).1 owner
+    exact (siteCode_stops (c := R.code src) (sourceJudged accepts) h.contexts.sites h.contexts.follow h.rows.texts reach
+      stuck).1 owner
   | some o =>
     cases o with
     | form => exact h.rows.form m s why reach stuck owner
