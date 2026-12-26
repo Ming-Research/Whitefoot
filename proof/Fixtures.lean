@@ -91,6 +91,7 @@ import Fixtures.Lowering
 import Fixtures.OwnershipCases
 import Fixtures.Interface
 import Fixtures.OverlapOracle
+import Fixtures.LaunchPlaces
 import Fixtures.OwnershipProbes
 import Fixtures.PageReferenceTesting
 import Fixtures.Derivation
@@ -265,6 +266,7 @@ import Fixtures.SiteViews
 import Fixtures.SourceHandles
 import Fixtures.ContextParts
 import Fixtures.ReaderConditions
+import Fixtures.LaunchConditions
 import Fixtures.StateReadings
 import Fixtures.StateReadingsTesting
 import Fixtures.StatePlacesTesting

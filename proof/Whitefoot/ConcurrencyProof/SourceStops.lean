@@ -6,8 +6,8 @@ import Whitefoot.OwnProofs.Stops
 # Why a strand of a source's code is stuck
 
 In an execution of a source's code each point a strand goes on at is of the
-source, or a member's entry at its site, no join has a cell to reduce, no
-strand is at a host call, and each begun statement's guard is one the rows
+source, or a member's entry or return at its site, no join has a cell to
+reduce, no strand is at a host call, and each begun statement's guard is one the rows
 give (`Strand.Settled`). So each reason a strand is stuck for has an owner,
 and is none of those the code excludes (`siteCode_stops`), and a reason of
 chapter 12 is of a start's join, of an atomic statement's beginning or of its
