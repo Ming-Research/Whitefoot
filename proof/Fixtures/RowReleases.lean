@@ -29,7 +29,7 @@ def nameOf : Root → String
 /-- A control as a check states it. -/
 def shape : Control SourcePt → String
   | .scopeExit ends rel next =>
-    s!"ends {ends.map nameOf} releasing {rel.map fun r => nameOf r.1.root} to {next.pos} {next.phase}"
+    s!"ends {ends} releasing {rel.map fun r => nameOf r.1.root} to {next.pos} {next.phase}"
   | .goto next => s!"goes to {next.pos} {next.phase}"
   | .call _ _ dests _ => s!"calls into {dests.map fun d => nameOf d.root}"
   | .ret rs => s!"returns {rs.length}"

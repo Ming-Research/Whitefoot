@@ -197,14 +197,16 @@ def OutsideRow : Prop :=
 
 /-- A serial step of a source outside every open site is a step of the level
 below, and the same sites relate the machines after it. A launch counts where
-the two levels treat its site alike; the host's termination does not. -/
+the two levels treat its site alike: its origin is not of length `L`, or `env`
+does not take the site. The host's termination does not count. -/
 def OutsideStepLowers : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
     (m n n' : Machine P) (os : List (LevelSite P)) (s : StepSource),
     ChoiceFaithful (P := P) c env J T → LevelPair c env T L m n → n.LevelSites c env T L os →
     m.LevelAt L n os → s ≠ .terminate → (∀ o ∈ os, o.Outside s) →
     ¬ AfterIncomplete n (n.originOf s.concerns) →
-    (serialKind c n s = .launch → (n.originOf s.concerns).length ≠ L) →
+    (serialKind c n s = .launch → (n.originOf s.concerns).length ≠ L ∨
+      env.overlap (n.originOf s.concerns) (n.counts (n.originOf s.concerns)).sites = false) →
     stepAt c (env.below (L + 1)) n s = some n' →
       ∃ m', stepAt c (env.below L) m s = some m' ∧ m'.LevelShared n' ∧ n'.LevelSites c env T L os ∧
         m'.LevelAt L n' os

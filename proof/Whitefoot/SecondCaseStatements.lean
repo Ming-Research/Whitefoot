@@ -132,14 +132,14 @@ def SecondCaseOwnership : Prop :=
     (val : Machine P → Frame P → Valuation),
     SecondCaseAccepted → NoHoleObserved → ConsumedNotReused → ValidReferenceExists → ProvesHoldsOfCover →
     RealizesProgram c env secondCaseCells secondCasePr secondCaseProg nodeOf val →
-    StatementObjectsLive (P := P) c env →
     RunningCovered secondCaseReading c env nodeOf secondCaseStateAt →
     LocalDerivationSound secondCaseReading c env nodeOf secondCaseStateAt secondCaseProg secondCasePr
       secondCaseDerives →
     QueryAgrees secondCaseReading c env nodeOf secondCaseStateAt secondCaseProg secondCasePr secondCaseCells val →
     ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat),
-      Reaches c env (Machine.start c) m → m.record = true → ¬ Race m.trace →
-      RunningFrame c env m s st f → nodeOf f.point = some (fn, j) →
+      Reaches c env (Machine.start c) m →
+      PassedFacts c env secondCaseCells secondCasePr secondCaseProg nodeOf m → m.record = true →
+      ¬ Race m.trace → RunningFrame c env m s st f → nodeOf f.point = some (fn, j) →
       (∀ (b : Body String) (nd : Node String), secondCaseProg[fn]? = some b → b.nodes[j]? = some nd →
         ∀ e ∈ nd.evs.head?.toList, ∀ p ∈ e.places, ∀ (base : RPlace String) (t : String) (i : Sym),
           p = base.extend [.index t i] →

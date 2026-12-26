@@ -719,7 +719,7 @@ private def endpointAnswers : Query String → Bool :=
       nodes := [cNode [.formRange "left" (cWhole "values") 0 1] [1],
                 cNode [.assign (cWhole "i") (.leaf (.lit (cU64 1)))] [2],
                 cNode [.formRange "right" (cWhole "values") 2 3] []] }
-  prOfStates secondCaseDerives [b] (fun _ _ => some endpointState) 0 2
+  prOfStates secondCaseDerives noHeads [b] (fun _ _ => some endpointState) 0 2
 
 #guard endpointState.canon "old" == "three" && endpointState.canon "new" == "one"
 #guard endpointAnswers (.le 2 2)
@@ -863,7 +863,7 @@ def mismatches (facts : List (Nat × Query String)) : List (Pt × Query String) 
       | _ => false
   | _, _ => false
 #guard (mismatches secondCaseFacts).isEmpty
-#guard analysesAgree (prOfStates secondCaseDerives secondCaseProg secondCaseStateAt) secondCaseFacts
+#guard analysesAgree (prOfStates secondCaseDerives noHeads secondCaseProg secondCaseStateAt) secondCaseFacts
 #guard secondCaseDecision.accepts
 
 -- The page-count question of OP-4 is the offset below the page count measure

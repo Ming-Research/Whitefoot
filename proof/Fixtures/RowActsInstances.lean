@@ -31,28 +31,32 @@ section Stops
 
 variable {σ : StateSetting}
 
-/-- Whether an act selects an element past the end of a run. -/
+/-- Whether an act selects an element past the end of a run, by an offset that
+holds a value of its type. -/
 def pastRun (st : State σ) (v : SValuation) (act : Act σ) : Bool :=
   act.place?.any fun p =>
     match p.path with
     | .index i :: _ =>
-      (runElements st (evalAll σ v st) p.base).any fun es =>
+      st.startsInRun p.base && (runElements st (evalAll σ v st) p.base).any fun es =>
         match contentIn (evalAll σ v st) (st.canon i) with
-        | some (.owned (.int 64 false z)) => decide ((es.length : Int) ≤ z)
+        | some (.owned (.int 64 false z)) =>
+          (st.tyOf (st.canon i)).any (typedHeld σ (.owned (.int 64 false z))) && decide ((es.length : Int) ≤ z)
         | _ => false
     | _ => false
 
 theorem pastRun_sound {st : State σ} {v : SValuation} {act : Act σ} (h : pastRun st v act = true) :
-    SiteUndefined σ st v act := by
+    ∃ names, PastRun σ st v act names := by
   simp only [pastRun, Option.any_eq_true] at h
   obtain ⟨p, hp, h⟩ := h
   split at h
   · rename_i i rest path
-    simp only [Option.any_eq_true] at h
-    obtain ⟨es, run, h⟩ := h
+    simp only [Bool.and_eq_true, Option.any_eq_true] at h
+    obtain ⟨starts, es, run, h⟩ := h
     split at h
     · rename_i z offset
-      exact .inr (.inl ⟨p, i, rest, es, z, hp, path, run, offset, of_decide_eq_true h⟩)
+      simp only [Bool.and_eq_true, Option.any_eq_true] at h
+      obtain ⟨⟨ty, hty, typed⟩, past⟩ := h
+      exact ⟨_, p, i, rest, es, z, hp, path, rfl, starts, run, ⟨offset, ty, hty, typed⟩, of_decide_eq_true past⟩
     · cases h
   · cases h
 
@@ -151,8 +155,8 @@ def past : String := "a subscript past the elements of a range reference"
 -- With `i` in the run both find one place, and nothing is undefined.
 #guard walked 0 1 == some { covered := true, row := "found", taken := true, readsB := true, undefined := [false, false] }
 -- Where `k` is past `b` too, the row stops at `i` all the same, and the acts
--- are not taken: that `b[k]` is there comes from acceptance alone, which
--- derived the bound in the state before it.
+-- are not all taken. The walk asks only for those up to the value of `i`
+-- (`UnreachedReads.lean`).
 #guard walked 5 9 == some { covered := true, row := past, taken := false, readsB := true, undefined := [true, true] }
 
 end Subscripts
@@ -235,6 +239,36 @@ def tests : List Tested := carried.filterMap tested
 -- The act that binds the reference puts there what the statement's row did,
 -- so the store has the same contents in another order.
 #guard tests.any fun t => t.value && !t.sameList
+
+/-- What `OthersKeep.guarded` says at one machine of the object the started
+context waits for: none where the context does not wait or another strand holds
+the object; else the integer its state is there, and whether the state, with
+`content` read in its place, is a value of the type the statement's act names
+and satisfies the clauses `carried` over it. -/
+def guarded (content : Owned → Owned) (carried : List (String × Stated)) (k : FactsCarry) : Option (Int × Bool) := do
+  let strand ← k.prev.strand? [0]
+  let .atomic o _ _ _ := strand.mode | none
+  guard (k.prev.strands.all fun y => y.id == [0] || !y.holding.contains o)
+  let .step _ acts := SymCode.into firstCaseSym (SPt.of (sp "wait_until_set" [0, 0, 0])) | none
+  let ty ← acts.findSome? fun | .atomic _ _ ty _ => some ty | _ => none
+  let some (.owned w) := k.prev.store.get? { root := .state o, path := [] } | none
+  let z ← intOf w
+  let w := content w
+  return (z, typedHeld firstCaseStateSetting (.owned w) ty && carried.all fun (x, clause) =>
+    decideStated firstCaseStateSetting.toRelSetting
+      { entry := k.prev.store, now := k.prev.store, history := (),
+        roots := [{ name := x, root := .state o, held := .owned w, ty }] } clause)
+
+def guardedAt (content : Owned → Owned) (carried : List (String × Stated)) : List (Int × Bool) :=
+  (Guard.carried.filterMap (guarded content carried)).eraseDups
+
+-- The state is a `u64` at each machine where the context waits, before `main`
+-- writes it and after.
+#guard guardedAt id [] == [(0, true), (1, true)]
+-- A content that is no `u64` is refused.
+#guard guardedAt (fun _ => Owned.bool true) [] == [(0, false), (1, false)]
+-- Were the type to carry that the state is zero, `main`'s write would break it.
+#guard guardedAt id [("w", .rel (.cmp .eq (.name "w") (.lit 64 false 0)))] == [(0, true), (1, false)]
 
 end Guard
 

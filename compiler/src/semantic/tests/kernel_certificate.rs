@@ -434,7 +434,7 @@ fn verdict_and_record(fixture: &Fixture) -> (Outcome, Slot) {
     };
     let outcome = row.verdict.clone().expect("the certificate is posed");
     let slot = sources.answers.swap_remove(local_record(&fixture.kept, &row.node));
-    if !matches!(outcome, Outcome::Unsupported(_)) {
+    if !matches!(outcome, Outcome::Unsupported { .. }) {
         let Slot::One(answer) = &slot else {
             panic!("the walk answers the record: {slot:?}, {:?}", sources.unanswered);
         };
@@ -514,6 +514,35 @@ fn a_redundant_certificate_rejects_before_a_repeated_step() {
     assert!(!contradictory(&mut state, point).expect("decided").0);
 }
 
+/// [PRF-1, DER-3] a certificate for a conjunction is redundant where the
+/// basis decides each part, and needed where one part is not known: `b` is
+/// bounded inside the branch and not before it.
+#[test]
+fn a_certificate_for_known_parts_is_redundant() {
+    let fixture = fixture(
+        "fn inner(a: u64, b: u64) -> r: u64 pure contract {\n  requires a <= 4_u64;\n} {\n  invariant first: a <= 4_u64 {\n    use (a <= 4_u64);\n  }\n  if b <= 6_u64 {\n    invariant second: b <= 6_u64;\n  }\n  return a;\n}\n",
+        "inner",
+    );
+    let (mut state, _) = fixture.sources();
+    let (outside, first) = invariant_point(&fixture.kept, "first");
+    let (inside, second) = invariant_point(&fixture.kept, "second");
+    let steps = fixture.steps(&first).expect("the steps are posed");
+    let mut goals = vec![fixture.target(&mut state, outside, &first).goal];
+    goals.push(fixture.target(&mut state, inside, &second).goal);
+    let target = Target {
+        node: first,
+        spelling: "band(a <= 4_u64, b <= 6_u64)".to_owned(),
+        parts: vec!["a <= 4_u64".to_owned(), "b <= 6_u64".to_owned()],
+        goal: Relation::And(goals),
+    };
+    let mut judged = |point| {
+        certificate::judge(&mut state, &mut One::new(Shortcuts::On), point, &target, &steps, false).expect("judged")
+    };
+    assert_eq!(prf1(&judged(inside)).condition, Condition::Redundant);
+    let before = judged(outside);
+    assert!(matches!(before, Outcome::TargetNotDerived(_)), "{before:?}");
+}
+
 /// The certificate of `fits` with one step whose target the basis decides
 /// from the requirement, so that it is redundant [DER-3].
 const REDUNDANT: &str = "fn inner(j: u64, n: u64) -> r: u64 pure contract {\n  requires j < n;\n} {\n  invariant fits: j < n {\n    use (j < n);\n  }\n  return j;\n}\n";
@@ -581,7 +610,7 @@ fn an_unknown_name_rejects_before_redundancy() {
         }
         steps.push(step);
     });
-    assert!(matches!(outcome, Outcome::Unsupported(_)), "{outcome:?}");
+    assert!(matches!(outcome, Outcome::Unsupported { .. }), "{outcome:?}");
 }
 
 /// [PRF-1, REL-5] a step that does not form rejects at the node the
@@ -627,7 +656,7 @@ fn a_step_that_does_not_form_rejects_before_redundancy() {
     let mut steps = fixture.steps(&node).expect("the steps are posed");
     steps.push(unread.clone());
     let stateless = certificate::form(&steps);
-    assert!(matches!(stateless, Some(Outcome::Unsupported(_))), "{stateless:?}");
+    assert!(matches!(stateless, Some(Outcome::Unsupported { .. })), "{stateless:?}");
     let (outcome, _) = fixture.judge("fits", |steps| steps.push(unread));
     assert_eq!(Some(outcome), stateless);
 }
@@ -646,7 +675,7 @@ fn a_named_step_whose_lookups_pass_stops_after_the_count() {
     let open = fixture(&scaled("    use n times (p < k);\n    use (j < n);\n"), "inner");
     let found = requirement(&open);
     let (outcome, _) = open.judge("fits", |steps| steps.push(named_step(&found, true, false, 0)));
-    assert!(matches!(outcome, Outcome::Unsupported(_)), "{outcome:?}");
+    assert!(matches!(outcome, Outcome::Unsupported { .. }), "{outcome:?}");
     let (outcome, _) = open.judge("fits", |steps| steps.resize(STEPS + 1, named_step(&found, true, false, 0)));
     assert_eq!(prf1(&outcome).condition, Condition::Count { steps: STEPS + 1 });
 }
@@ -759,7 +788,7 @@ fn a_repeated_step_rejects_at_the_later() {
 fn a_product_folds_only_to_a_multiplication_on_every_path() {
     // No multiplication of n by j.
     let outcome = verdict(&scaled("    use n times (j < n);\n    use n times (p < k);\n"));
-    assert_eq!(prf1(&outcome).condition, Condition::Fold { term: 1 });
+    assert_eq!(prf1(&outcome).condition, Condition::Fold { term: 1, iteration: false });
     assert_eq!(prf1(&outcome).repair.first().map(Alternative::kind), Some("bind-product"));
     // The multiplication of n by p in one arm only.
     assert!(matches!(prf1(&verdict(ONE_ARM)).condition, Condition::Fold { .. }));
@@ -907,7 +936,7 @@ fn a_multiplied_comparison_of_non_integers_fails_at_its_fold() {
     let open = fixture(&scaled("    use n times (p < k);\n    use (j < n);\n"), "inner");
     let (outcome, _) = open.judge("fits", non_integers);
     let payload = prf1(&outcome);
-    assert_eq!(payload.condition, Condition::Fold { term: 1 }, "{outcome:?}");
+    assert_eq!(payload.condition, Condition::Fold { term: 1, iteration: false }, "{outcome:?}");
     assert_eq!(payload.step.as_deref(), Some("use n times (p < k);"));
     assert_eq!(
         payload.repair,

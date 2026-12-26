@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use super::{Fixture, Slot, fixture, fixture_of, invariant_point, prf1, verdict, verdict_and_record};
 use crate::NodePath;
+use crate::ir::IrBlockId;
 use crate::semantic::kernel::certificate::recording::WrittenPremise;
 use crate::semantic::kernel::certificate::rejection::{Condition, Disposition, Rejection};
 use crate::semantic::kernel::certificate::{Named, Outcome, Premise, Step};
@@ -19,6 +20,7 @@ use crate::semantic::kernel::relation::{
     Arguments, Atom, DomainSide, Formed, FormationFailure, Linear, Operand, Read, ReadCheck, ReadCondition, Refusal, Relation, Root,
     Shared, Step as ReadStep, Version,
 };
+use crate::semantic::kernel::state::State;
 use crate::semantic::kernel::state::facts::{ClauseName, Fact};
 use crate::semantic::kernel::sources::payloads;
 use crate::semantic::model::{CheckedStatement, CheckedType, IntegerType, NominalId};
@@ -528,7 +530,7 @@ fn a_named_header_fact_requires_the_entire_batch() {
 ";
     assert_eq!(verdict(items), Outcome::Holds);
     let failed = items.replace("10_u64\n  )", "10_u64,\n    invariant zero: i == 0_u64\n  )");
-    assert!(matches!(verdict(&failed), Outcome::Unsupported(_)));
+    assert!(matches!(verdict(&failed), Outcome::Unsupported { .. }));
 }
 
 /// [PRF-2] The argument is the element itself at a constant index.
@@ -1015,6 +1017,12 @@ fn a_fact_is_held_past_a_join() {
     assert_eq!(verdict(items), Outcome::Holds);
 }
 
+/// `fact` where the join at `join` was reached by none of the arms `excluded`.
+fn but_on(state: &State<'_>, join: IrBlockId, excluded: &[usize], fact: Fact) -> Fact {
+    let arms = (0..state.arm_sources(join).len()).filter(|arm| !excluded.contains(arm)).collect();
+    state.on_arms(join, arms, fact).expect("a condition")
+}
+
 /// [PRF-1] a range fact the lexical lookup finds, held under a join's
 /// condition alone, leaves the step to its derivation, and the same fact under
 /// none holds the step. The walk holds a requirement and an enclosing loop's
@@ -1054,7 +1062,7 @@ fn a_lexical_fact_under_a_condition_leaves_its_step_to_derivation() {
                 let fact = if excluded.is_empty() {
                     fact
                 } else {
-                    Fact::Guarded { join: point.block, excluded, fact: Box::new(fact) }
+                    but_on(state, point.block, &excluded, fact)
                 };
                 state.add(point, fact);
             },
@@ -1228,7 +1236,7 @@ fn a_step_whose_fact_is_not_held_without_a_condition_is_derived() {
                 let fact = if excluded.is_empty() {
                     fact
                 } else {
-                    Fact::Guarded { join: point.block, excluded: excluded.to_vec(), fact: Box::new(fact) }
+                    but_on(state, point.block, excluded, fact)
                 };
                 state.add(point, fact);
             },

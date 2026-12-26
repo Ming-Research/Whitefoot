@@ -95,7 +95,7 @@ pub(crate) fn coverage(
                     .and_then(|node| owners.get(node));
                 if let Some(owner) = owner {
                     reached.insert(*owner);
-                    accesses[*owner].extend(state.accesses(Point { block, index })?);
+                    accesses[*owner].extend(state.every_access(Point { block, index })?);
                     break;
                 }
                 region = current.parent;

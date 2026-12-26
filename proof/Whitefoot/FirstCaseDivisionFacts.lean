@@ -3,6 +3,7 @@ import Whitefoot.FactsStep
 import Whitefoot.FirstCaseState
 import Whitefoot.OpJudgments
 import Whitefoot.WalkChoice
+import Whitefoot.ObligationProblem.Translate
 
 /-!
 # The division as judged (part L14)
@@ -13,10 +14,9 @@ its obligation, the Domain relation of `u64`'s `/` over its operands
 (`divRel`, `b != 0`), is derived or it is not [OP-17]. This file reads that
 occurrence from the state the variant's symbolic code gives the division's
 point (`divisionSiteAt`): the first application of `/` on an edge from the
-point, in the point's state with the acts before it on that edge. Part L9's
-one derivation is stood in for by `stateDerive`, which derives a comparison
-of an operand with an integer where the state states it, under no
-condition, of that operand's value, and nothing else.
+point, in the point's state with the acts before it on that edge. What is derived
+there is what the one derivation derives over that state's values
+(`rowDerived`).
 
 `DeriveSoundAt` is one reading of the obligation on the machine, for both
 variants: where it is derived, no strand of any execution, under any
@@ -29,7 +29,7 @@ stopped because the row's Domain fails.
   obligation, and OP-17 rejects the occurrence under every one.
 - `GuardedDivisionDerived` (proved in `FirstCaseProof/DivisionClosure.lean`):
   OP-17 accepts the guarded variant's
-  occurrence under the stand-in, and `DeriveSoundAt` holds of the stand-in
+  occurrence under the one derivation, and `DeriveSoundAt` holds of it
   there. `divisionSafe_of_covered`, for any code, gives that soundness from
   cover: the state at the division states that the value read of the
   divisor's version is not 0 and not negative (`divisorGuarded`), and that the
@@ -41,9 +41,8 @@ stopped because the row's Domain fails.
   variant. The guarded variant's cover is the facts closure's (part L8), so
   the statement is proved with it.
 
-Two things are not proved: that part L9's one derivation derives the
-guarded variant's obligation, which `stateDerive` stands for, and that the
-theory step finds no state of the variants contradictory.
+The states are those of the first case's setting, whose theory step is the
+one derivation's (`firstCaseStateSetting`).
 -/
 
 namespace Kernel
@@ -97,19 +96,12 @@ def State.statesCmp {σ : StateSetting} (st : State σ) (op : Cmp) (x : String) 
       | .rel (.cmp op' (.name y) (.lit _ _ k')) => op' == op && y == x && k' == k
       | _ => false
 
-/-- The position of the operand a row's relation names `x` (`opdName`). -/
-def opdIndex? (x : String) : Option Nat := [0, 1, 2].find? (opdName · == x)
-
-/-- A stand-in for part L9's one derivation at an occurrence whose operands
-are the terms `opds` of state `st`: a comparison of an operand with an
-integer is derived where the state states it, under no condition, of that
-operand's value; nothing else is derived. -/
-def stateDerive {σ : StateSetting} (st : State σ) (opds : List Term) : Rel → DerivedAs
-  | .cmp op (.name a) (.lit _ _ k) =>
-    match (opdIndex? a).bind fun i => opds[i]? with
-    | some (.name x) => if st.statesCmp op x k then .derived else .unproved
-    | _ => .unproved
-  | _ => .unproved
+/-- What the one derivation gives of a row's relation at an occurrence whose
+operands are the terms `opds` of state `st`: the relation over those operands
+in place of the names the row has for them (`opdName`). -/
+def rowDerived (st : State firstCaseStateSetting) (opds : List Term) (r : Rel) : DerivedAs :=
+  if ObligationProblem.derivesValues st [] [] (.rel (r.substMany (opds.zipIdx.map fun (t, i) => (opdName i, t))))
+  then .derived else .unproved
 
 /-- Whether state `st` holds, under no condition, the positive domain atom
 of the row spelled `q` over the operands `opds` [REL-1]. -/
@@ -122,7 +114,7 @@ def stateHasFact {σ : StateSetting} (st : State σ) (q : String) (opds : List T
 
 /-- What OP-17 reads at an occurrence of `/`: its operands' integer type,
 each operand's value where the state before its step holds it as one value,
-and the stand-in derivation and fact test in that state. -/
+and the one derivation and the fact test in that state. -/
 structure DivisionSite where
   ty : IntTy
   consts : List (Option Owned)
@@ -158,7 +150,7 @@ def divisionSiteAt (sym : SrcCode firstCaseStateSetting)
       some { ty := t,
              consts := names.map fun x =>
                (constantOf st' (st'.termOf x)).map fun z => Owned.int t.bits t.signed z,
-             derive := stateDerive st' opds,
+             derive := rowDerived st' opds,
              hasFact := stateHasFact st' Op.divDefined.spelling opds }
     | none => none
   | _, _ => none
@@ -177,7 +169,7 @@ def DeriveSoundAt (c : SourceCodeK) (pt : SourcePt) (t : IntTy) (derive : Rel �
         stepStrand c env.unordered m s ≠ .stop (.stuck divisionDomainFails)
 
 /-- The guarded variant's occurrence of `/`, read from its state at the
-division, is accepted by OP-17 under the stand-in derivation of that state,
+division, is accepted by OP-17 under the one derivation in that state,
 and that derivation is sound there. -/
 def GuardedDivisionDerived : Prop :=
   ∃ d, divisionSiteAt (codeSym guardedDivisionCode) firstCaseDerives divisionPoint = some d ∧
@@ -841,8 +833,8 @@ theorem guardedDivision_bindingRefers :
       (bindingRefers · valueBinding (referentName valueBinding)) = some true := by
   decide +kernel
 
-/-- OP-17 accepts the guarded variant's occurrence of `/` under the stand-in
-derivation of its state. -/
+/-- OP-17 accepts the guarded variant's occurrence of `/` under the one
+derivation in its state. -/
 theorem guardedDivision_accepted :
     (divisionSiteAt (codeSym guardedDivisionCode) firstCaseDerives divisionPoint).map
       (fun d => (judgeOp17 (Inventory.of []) [] d.derive d.hasFact d.occ).accepts) = some true := by
@@ -856,7 +848,7 @@ theorem Verdict.eq_accept_of_accepts {v : Verdict} (h : v.accepts = true) : v = 
 /-- Where every environment's executions of the guarded variant are covered
 by the states of its symbolic code, and no strand of a machine of them that
 has not ended has copies, OP-17 accepts its occurrence of `/` under the
-stand-in derivation, which is sound there. -/
+one derivation, which is sound there. -/
 theorem guardedDivisionDerived_of_covered {hist : Array Event → firstCaseStateSetting.History}
     (cov : ∀ env : Env,
       CoveredRuns firstCaseStateSetting (codeSym guardedDivisionCode) guardedDivisionCode env.unordered
@@ -886,9 +878,9 @@ theorem unguardedDivision_notGuarded :
       (divisorGuarded · (referentName valueBinding)) = some false := by
   decide +kernel
 
-/-- Control: under the stand-in derivation of the unguarded variant's state,
+/-- Control: under the one derivation in the unguarded variant's state,
 OP-17 does not accept its occurrence of `/`. -/
-theorem unguardedDivision_standInRejects :
+theorem unguardedDivision_rejected :
     (divisionSiteAt (codeSym unguardedDivisionCode) firstCaseDerives divisionPoint).map
       (fun d => (judgeOp17 (Inventory.of []) [] d.derive d.hasFact d.occ).accepts) = some false := by
   decide +kernel

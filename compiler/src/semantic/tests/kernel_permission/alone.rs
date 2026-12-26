@@ -50,6 +50,20 @@ const BOUND: &str = "fn alone(value: u64, flag: Bool, other: Bool, cells: &[u64]
 }
 ";
 
+/// The bound of the join before both statements proves the second's write.
+const BOUND_BEFORE: &str = "fn alone(value: u64, flag: Bool, cells: &[u64]) -> result: u64 writes(cells) contract {
+  requires cells^.len == 4_u64;
+} {
+  let at = 0_u64;
+  if flag {
+    set at = 3_u64;
+  }
+  let one = settled(value: value);
+  set cells^[at] = 1_u64;
+  return one;
+}
+";
+
 /// The join inside the second statement leaves an arm out by the first's.
 const LEFT_OUT: &str = "fn alone(value: u64, flag: Bool, other: Bool, cells: &[u64]) -> result: u64 writes(cells) contract {
   requires cells^.len == 4_u64;
@@ -845,6 +859,26 @@ fn a_run_s_work_grows_at_most_five_fold_when_its_statements_double() {
     grows_at_most_five_fold("a run", [4, 8, 16], sized, |count| [count - 1, 1, 0]);
 }
 
+/// [PAR-1, PAR-2] a statement judged alone begins with what holds at the first
+/// of those it is overlapped with, and no fact is copied for it: the record of
+/// the judgment counts what joins went through, what blocks added and what was
+/// copied, of the facts of points, blocks and edges and of the joins' bounds.
+#[test]
+fn a_statement_judged_alone_copies_no_fact() {
+    for (name, source) in [
+        ("a run", format!("{SETTLED}{BOUND}")),
+        ("a run after a join", format!("{SETTLED}{BOUND_BEFORE}")),
+        ("loops in runs", in_runs(PROVED_TWICE)),
+    ] {
+        let functions = concrete(&source);
+        let (record, _) = function(&functions, "alone");
+        let shown = report(&functions, "alone");
+        let counts = record.counts;
+        assert!(counts.values > 0 && counts.joined > 0 && counts.placed > 0, "{name}: {shown}");
+        assert_eq!(counts.copied, 0, "{name}: {shown}");
+    }
+}
+
 /// [PAR-1] pairs one inside the other: each call is overlapped with the
 /// branch that holds the next.
 #[test]
@@ -896,6 +930,35 @@ fn adjacent_loops_work_grows_at_most_five_fold_when_they_double() {
         )
     };
     grows_at_most_five_fold("adjacent loops", [4, 8, 16], sized, |count| [count - 1, 1, count]);
+}
+
+/// [PAR-4] the places one iteration accumulates, any two of which may be one
+/// cell, each read copied into a binding first. Following what the values
+/// read reach walks instructions, in proportion to the places. A read's value
+/// names every write before it, and the state that holds these values is
+/// copied for each statement judged alone, so the values copied are bounded by
+/// the cube of the places.
+#[test]
+fn accumulated_places_walk_at_most_three_times_as_much_when_they_double() {
+    let sized = |count| {
+        format!(
+            "fn alone(hist: &Array<u64, 8>{}) -> result: unit {}writes(hist) contract {{\n{}}} {{\n  let count = a1^.len;\n  for (k in 0_u64..count) {{\n{}  }}\n  return unit;\n}}\n",
+            each(count, |at| format!(", a{at}: &[u64]")),
+            each(count, |at| format!("reads(a{at}), ")),
+            each(count, |at| format!("  requires a1^.len <= a{at}^.len;\n")),
+            each(count, |at| format!("    let x{at} = a{at}^[k];\n    if x{at} < 8_u64 {{\n      let old{at} = hist^[x{at}];\n      set hist^[x{at}] = old{at} +wrap 1_u64;\n    }}\n")),
+        )
+    };
+    let mut report = Vec::new();
+    for count in [4, 8, 16] {
+        let (now, functions) = work(&sized(count));
+        let (_, permissions) = function(&functions, "alone");
+        assert_eq!(kind(&permissions.loops[0].verdict), "granted", "{}", super::report(&functions, "alone"));
+        report.push(now);
+    }
+    eprintln!("accumulated places: instructions, values, theory calls, literals: {report:?}");
+    let within = report.windows(2).all(|pair| (0..4).all(|at| pair[1][at] <= [3, 8, 5, 5][at] * pair[0][at].max(1)));
+    assert!(within, "{report:?}");
 }
 
 /// [PAR-1] an outer pair each of whose writes is apart by the call before it

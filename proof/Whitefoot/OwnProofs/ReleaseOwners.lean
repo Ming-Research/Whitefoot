@@ -409,10 +409,10 @@ private theorem exit_releases (row : RowEventsAgree) (frames : R.ReachableFrames
     (run : RunningFrame R.code R.env m s st f) (hn : R.nodeOf f.point = some (fn, j))
     (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
     (hf : nodeFormed (ctxAt R.tc (R.pr fn) b j) a node.evs = true)
-    {ends : List Root} {next : P} (hres : R.result m st f = .ok store evs (.scopeExit ends rs next))
+    {ends : List String} {next : P} (hres : R.result m st f = .ok store evs (.scopeExit ends rs next))
     (hc : controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) a node.evs store
       f.act (.scopeExit ends rs next) = true)
-    (r : Root) (he : r ∈ ends) (v : Owned) (hv : store.root? r = some (.owned v))
+    (r : Root) (he : r ∈ ends.map (Root.binding f.act)) (v : Owned) (hv : store.root? r = some (.owned v))
     (hw : v.releaseWork = true) : (⟨r, []⟩ : Place) ∈ rs.map Prod.fst := by
   let c := ctxAt R.tc (R.pr fn) b j
   unfold controlMatches at hc
@@ -721,7 +721,8 @@ private theorem formation_names {prog : OwnProgram Ty} (hn : namesFormed prog = 
       | cases hx
       | exact h x (by simp [Ev.names, hx, SRoot.name?])
 
-private theorem good_in (hr : R.Reached m) (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node)
+private theorem good_in {K : Machine P → Prop} (hr : R.ReachedWith K m) (hb : R.prog[fn]? = some b)
+    (hj : b.nodes[j]? = some node)
     (ha : R.stateAt fn j = some a) : Joins.Good (Joins.Allowed Written) a := by
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := hr.1
   obtain ⟨_, pass⟩ := Joins.final_pass_for hr.1.1 hr.1.2.1 hb
@@ -731,7 +732,8 @@ private theorem good_in (hr : R.Reached m) (hb : R.prog[fn]? = some b) (hj : b.n
   rw [(pass.atNode lt).before] at hi
   exact Option.some.inj (Option.some.inj hi) ▸ (pass.goodAt lt).1
 
-private theorem good_before (hr : R.Reached m) (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node)
+private theorem good_before {K : Machine P → Prop} (hr : R.ReachedWith K m) (hb : R.prog[fn]? = some b)
+    (hj : b.nodes[j]? = some node)
     (ha : R.stateAt fn j = some a) {pre post : List (Ev Ty)} (he : node.evs = pre ++ post) :
     Joins.Good (Joins.Allowed Written) (afterEvents (ctxAt R.tc (R.pr fn) b j) a pre) := by
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := hr.1
@@ -2999,8 +3001,8 @@ theorem rowReleases {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C 
     {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} (run : RunningFrame R.code R.env m s st f)
     (hn : R.nodeOf f.point = some (fn, j)) {store : Store} {evs : List RowEvent} {ctl : Control P}
     (result : R.result m st f = .ok store evs ctl) :
-    (∀ (ends : List Root) (rel : List (Place × (Owned → List ObjId))) (n : P),
-      ctl = .scopeExit ends rel n → ∀ r ∈ ends, ∀ v, store.root? r = some (.owned v) →
+    (∀ (ends : List String) (rel : List (Place × (Owned → List ObjId))) (n : P),
+      ctl = .scopeExit ends rel n → ∀ r ∈ ends.map (Root.binding f.act), ∀ v, store.root? r = some (.owned v) →
         v.releaseWork = true → (⟨r, []⟩ : Place) ∈ rel.map (·.1)) ∧
     (∀ h, ctl = .ret h → ∀ x v, store.root? (.binding f.act x) = some (.owned v) →
       v.releaseWork = false) := by

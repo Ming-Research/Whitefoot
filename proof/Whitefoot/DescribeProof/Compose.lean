@@ -13,10 +13,10 @@ site's members, and `SiteStepsTake.launches` carries the run of the activation
 that reached the site; or arrived in the last step. Then its arrival is reached
 from an entry, a row's point, a call's continuation or a member's return
 (`RowsTake`, `EntersAndReturns`, `SiteStepsTake.returns`), and the transfers on
-that way are a run, one after another (`way_traced`): each asks beside its
-acts only what `JoinsTake` and `ReadsThere` say of it. The run ends at the
-machine's arrival by `SymRun.others`, the edges the joins took being the
-record's (`JoinsTake.took`).
+that way are a run, one after another (`way_traced`): each asks beside its acts
+only what `JoinsTake` and `ReadsThere` say of it. The run ends at the machine's
+arrival by `SymRun.others`, the edges the joins took being the record's
+(`JoinsTake.took`).
 -/
 
 namespace Kernel
@@ -31,7 +31,7 @@ variable {R : Reader} {src : SourceProgram} {env : Env}
 
 theorem return_run {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] {c : C}
     {derives : State σ → Obligation → Bool} {p q : P} {a b : ArrivalAt σ} {before after : SValuation → Prop}
-    (run : SymRun σ c derives p a before) (back : SymReturn c derives p a before q b after) :
+    {ended : σ.History} (run : SymRun σ c derives p a before) (back : SymReturn c derives p a before ended q b after) :
     SymRun σ c derives q b after := by
   cases back with
   | mk _ _ pre post info st _ a1 a2 _ _ args _ params result into at_ acts returned entry posts invs rest =>
@@ -44,7 +44,7 @@ theorem traced_run {s : StrandId} {act : ActId} {ms : List (Machine SourcePt)} {
   induction h with
   | entry ms p sig a into arrival _ => exact .entry p sig a into arrival
   | along ms p q a b before after _ _ run _ => exact run
-  | returned ms p q a b before after _ back ih => exact return_run ih back
+  | returned ms p q a b before after ended _ back _ ih => exact return_run ih back
   | later m ms p a inputs _ ih => exact ih
   | settles m prior f a inputs _ _ _ keeps took ih =>
     exact .others _ a _ inputs ih keeps.1 keeps.2.1 took keeps.2.2
@@ -72,17 +72,17 @@ theorem step_run {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads
     exact .join q j fork inputs i p acts st a a' before out into input at_ run taken
   | headerEnter _ _ acts h st _ _ _ out into at_ taken =>
     obtain ⟨binder, summaries, apart⟩ := joins.enters s f ready arrives q p acts h st a b before out into at_ taken way
-    obtain ⟨available, endpoints, clauses, _⟩ :=
+    obtain ⟨available, endpoints, clauses, sources⟩ :=
       reads.enters s f ready arrives q p acts h st a b before out into at_ taken way
     exact .headerEnter q p acts h st a b before out into at_ run taken binder summaries apart available endpoints
-      clauses
+      clauses sources
   | headerNext _ _ e acts eacts h st est _ _ _ out into next entering at_ taken =>
     obtain ⟨previous, earlier, before_, kept, binder, counts, took, summaries⟩ :=
       joins.goesOn s f ready arrives q p e acts eacts h st est a b before out into next entering at_ taken way
-    obtain ⟨available, held, _⟩ :=
+    obtain ⟨available, held, sources⟩ :=
       reads.goesOn s f ready arrives q p e acts eacts h st est a b before out into next entering at_ taken way
     exact .headerNext q p e acts eacts h st est previous a b earlier before out into next entering at_ before_ run
-      taken kept binder counts took available summaries held
+      taken kept binder counts took available summaries held sources
   | invariant _ _ acts inv site st _ _ _ out into at_ taken =>
     obtain ⟨available, held⟩ :=
       reads.invariants s f ready arrives q p acts inv site st a b before out into at_ taken way
@@ -93,29 +93,32 @@ theorem step_run {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads
 theorem way_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads : ReadsThere R src m prior)
     (joins : JoinsTake R src m prior) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {p r : SPt} {a last : ArrivalAt (R.setting src)}
-    {before to_ : SValuation → Prop} (way : R.Way src p a before r last to_) :
+    {before to_ : SValuation → Prop} {t : Array Event} {ends : List Root}
+    (moment : R.Moment src m prior s f t ends)
+    (way : R.WayIn src f.readAct t ends p a before r last to_) :
     r = SPt.of f.point → R.Traced src s f.readAct (m :: prior) p a before →
       Settles (R.symbolic src) (R.derives src) r to_ last (R.reading src m prior s f) →
       R.Traced src s f.readAct (m :: prior) r last to_ := by
   induction way with
   | nil p a inputs => intro _ traced _; exact traced
-  | cons p q r a b last before here to_ step rest ih =>
+  | cons p q r a b last before here to_ step valid rest ih =>
     intro point traced settles
     subst point
-    have run := step_run reads joins ready arrives step ⟨traced, last, to_, rest, settles⟩
+    have run := step_run reads joins ready arrives step ⟨traced, t, ends, moment, valid, last, to_, rest, settles⟩
     exact ih rfl (.along _ p q a b before here traced step run) settles
 
 /-- An arrival reached from a run at a point is a run's, whose versions
-follow the store. -/
+follow the store and whose hidden slots hold what it names. -/
 theorem reached_traced {m : Machine SourcePt} {prior : List (Machine SourcePt)} (reads : ReadsThere R src m prior)
     (joins : JoinsTake R src m prior) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f)
     (arrives : Reader.Arrives (m :: prior) s f) {start : SPt} (h : R.ReachedFrom src m prior s f start) :
     ∃ inputs, R.Traced src s f.readAct (m :: prior) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
-      VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs := by
-  obtain ⟨a0, from0, last, to_, traced, way, settles, follow⟩ := h
-  have took := joins.took s f ready arrives start a0 from0 last to_ traced way settles
-  exact ⟨to_, .settles m prior f last to_ (way_traced reads joins ready arrives way rfl traced settles) ready rfl
-    settles took, follow⟩
+      VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f.point) (R.reading src m prior s f) inputs ∧
+      R.SlotsHold src f (R.reading src m prior s f) inputs := by
+  obtain ⟨a0, from0, last, to_, traced, ⟨t, ends, moment, way⟩, settles, follow, slots⟩ := h
+  have took := joins.took s f ready arrives start a0 from0 last to_ traced (way.mono fun _ _ _ => trivial) settles
+  exact ⟨to_, .settles m prior f last to_ (way_traced reads joins ready arrives moment way rfl traced settles) ready rfl
+    settles took, follow, slots⟩
 
 /-! ## The newest machine -/
 
@@ -180,20 +183,20 @@ theorem newest_described {m : Machine SourcePt} {prior : List (Machine SourcePt)
   refine ⟨fun s f ready => ?_, pieces.objects⟩
   rcases same_or_arrives so.execution ready with ⟨m0, before, eq, ready0, same⟩ | launch | arrives
   · have described : R.Described src env (m0 :: before) := so.before _ (by rw [eq]; exact List.suffix_refl _)
-    obtain ⟨inputs, traced, follow⟩ := described.1 s f ready0
-    obtain ⟨settles, took, keeps⟩ := pieces.others.others m0 before eq s f ready same inputs traced
-    refine ⟨inputs, .settles m prior f _ inputs ?_ ready rfl settles took, keeps follow⟩
+    obtain ⟨inputs, traced, follow, slots⟩ := described.1 s f ready0
+    obtain ⟨settles, took, keeps, held⟩ := pieces.others.others m0 before eq s f ready same inputs traced
+    refine ⟨inputs, .settles m prior f _ inputs ?_ ready rfl settles took, keeps follow, held slots⟩
     rw [eq]
     exact .later m (m0 :: before) _ _ inputs traced
   · obtain ⟨m0, before, f0, eq, ready0, act, point, keeps⟩ := pieces.sites.launches s f ready launch
     have described : R.Described src env (m0 :: before) := so.before _ (by rw [eq]; exact List.suffix_refl _)
-    obtain ⟨inputs, traced, follow⟩ := described.1 s f0 ready0
-    obtain ⟨settles, took, follows⟩ := keeps inputs traced
+    obtain ⟨inputs, traced, follow, slots⟩ := described.1 s f0 ready0
+    obtain ⟨settles, took, follows, held⟩ := keeps inputs traced
     rw [act, point] at traced
     rw [point] at settles
     have followed := follows follow
     rw [point] at followed
-    refine ⟨inputs, .settles m prior f _ inputs ?_ ready rfl settles took, followed⟩
+    refine ⟨inputs, .settles m prior f _ inputs ?_ ready rfl settles took, followed, held slots⟩
     rw [eq]
     exact .later m (m0 :: before) _ _ inputs traced
   · cases point : R.lastPoint src prior s f with
@@ -206,8 +209,7 @@ theorem newest_described {m : Machine SourcePt} {prior : List (Machine SourcePt)
         exact reached_traced pieces.reads pieces.joins ready arrives reached
       · cases site : p.returnsMember with
         | true =>
-          exact reached_traced pieces.reads pieces.joins ready arrives
-            (pieces.sites.returns s f ready arrives p point site)
+          exact reached_traced pieces.reads pieces.joins ready arrives (pieces.sites.returns s f ready arrives p point site)
         | false =>
           exact reached_traced pieces.reads pieces.joins ready arrives
             (pieces.rows.arrives s f ready arrives p point site call)
@@ -334,11 +336,11 @@ theorem piecesDescribe : PiecesDescribe := by
   have formed_ := formed R src h.accepts h.reads
   have pieces : RaceFreeRuns (R.code src) env → ∀ m prior, DescribedSoFar (R := R) src env m prior →
       PiecesAt R src env m prior := fun free m prior so =>
-    { others := others R w permits src env h free m prior so
+    { others := others covered formed R w permits src env h free m prior so
       rows := rows covered formed others R w permits src env h free m prior so
       objects := objects covered formed others rows R w permits src env h free m prior so
       reads := reads covered formed R w permits src env h free m prior so
-      enters := enters others rows reads R w permits src env h free m prior so
+      enters := enters covered formed others rows reads R w permits src env h free m prior so
       joins := joins covered formed others rows R w permits src env h free m prior so
       sites := sites formed R w permits src env h free m prior so }
   refine ⟨formed_.1, { describes := ?_, stops := ?_ }⟩
