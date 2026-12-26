@@ -252,41 +252,6 @@ theorem readsKept_storeRoot {st : State σ} {a a' : ArrivalAt σ} {v : SValuatio
 
 /-! ## A put and the shape above it -/
 
-/-- A put of a part keeps an aggregate at each place strictly above it. -/
-theorem setAt_above : ∀ (q : Path) (i : Nat) (rest : Path) (w w' : Owned) (x : Option Owned),
-    w.setAt (q ++ i :: rest) x = some w' →
-      ∃ a b, w.at? q = some a ∧ w'.at? q = some b ∧ a.setAt (i :: rest) x = some b
-  | [], i, rest, w, w', x, h => ⟨w, w', by simp [Owned.at?], by simp [Owned.at?], h⟩
-  | k :: q, i, rest, w, w', x, h => by
-    cases w
-    case agg hp tg ps =>
-      have hne : (q ++ i :: rest).isEmpty = false := by cases q <;> rfl
-      simp only [List.cons_append, Owned.setAt, hne, Bool.false_eq_true, ↓reduceIte] at h
-      split at h
-      next child hchild =>
-        split at h
-        next changed hchanged =>
-          obtain ⟨ps', hps, rfl⟩ := WinFacts.map_some h
-          obtain ⟨a, b, h1, h2, h3⟩ := setAt_above q i rest child changed x hchanged
-          have hnew := WinFacts.get?_set?_self ps k (some changed) ps' hps
-          exact ⟨a, b, by simp only [Owned.at?, hchild, h1], by simp only [Owned.at?, hnew, h2], h3⟩
-        next => cases h
-      next => cases h
-    case keyed m =>
-      have hne : (q ++ i :: rest).isEmpty = false := by cases q <;> rfl
-      simp only [List.cons_append, Owned.setAt, hne, Bool.false_eq_true, ↓reduceIte] at h
-      split at h
-      next child hchild =>
-        split at h
-        next changed hchanged =>
-          obtain ⟨m', rfl, same⟩ := Sparse.set_spec h
-          obtain ⟨a, b, h1, h2, h3⟩ := setAt_above q i rest child changed x hchanged
-          have hnew : m'.get k = some changed := by rw [same, ite_eq_left rfl]
-          exact ⟨a, b, by simp only [Owned.at?, hchild, h1], by simp only [Owned.at?, hnew, h2], h3⟩
-        next => cases h
-      next => cases h
-    all_goals simp [Owned.setAt] at h
-
 /-- A put that is not at or above a place keeps whether the place holds an
 owned value, the value's tag and its number of parts, and a value it changes
 is of a variant. -/
@@ -1945,8 +1910,11 @@ theorem readInto_new {st : State σ} {root ver name : String} {ty : σ.Ty} {k : 
     rfl
   unfold State.readInto
   simp only [hroot, hproj]
-  unfold State.readVer
-  simp only [hpath, hty, hver, Option.bind_some, pathTy]
+  rw [Growing.readVer_eq]
+  simp only [hpath, hty, Option.bind_some, pathTy]
+  rw [Growing.olderRead_whole]
+  unfold State.olderAt
+  simp only [hver]
   rw [← hadd]
   split
   · rename_i x hx
