@@ -377,7 +377,7 @@ theorem accumulating_row {pt : SourcePt} {f : SourceFn} {pi : PosInfo} {x r : St
         cases write
         refine ⟨true, row, spelled, rfl, ?_⟩
         refine (?_ : _ = Row.read (.binding act r) fun o => graft (operated true (prm.operation row [])
-          (assignedRow prm src info mk pt act f pi r) o) (withAtom prm src act pi.scope pi.fuel b back))
+          (assignedRow prm src info mk pt act f pi r) o) (withAtom prm src act pi.scope pi.fuel _ back))
         rw [fuel]
         exact (withAtom_whole n (beq_iff_eq.mp old) found _).trans
           (congrArg _ (funext fun o => withAtom_graft _ _ _))
