@@ -32,10 +32,16 @@ namespace CallsUnwritten
 
 variable {prm : RowParams} {src : Source} {act : ActId} {scope : List (String × String)} {fuel : Nat}
 
-private theorem rel : OperandRelation (fun r (_ : Row P) => CallsUnwritten r) where
+private theorem rel : OperandRelation (fun (r _ : Row P) => CallsUnwritten r) where
   outside := fun why => .outside why
   read := fun p k _ h => .read p k h
   consume := fun p k _ _ h => .consume p k h
+
+theorem of_ite {c : Prop} [Decidable c] {a b : Row P} (yes : c → CallsUnwritten a) (no : ¬ c → CallsUnwritten b) :
+    CallsUnwritten (if c then a else b) := by
+  split
+  · exact yes ‹_›
+  · exact no ‹_›
 
 theorem of_withAtom {n : Tree} {k : Held → Row P} (hk : ∀ h, CallsUnwritten (k h)) :
     CallsUnwritten (withAtom prm src act scope fuel n k) :=
@@ -81,6 +87,7 @@ private theorem stmtRow_unwritten (mk : SourcePt → List Passed → P) (prm : R
     (info : PosLookup) (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) :
     CallsUnwritten (stmtRow mk prm src info pt act f pi) := by
   simp only [stmtRow, callRow, updateRow, takeUpdated, ObjectOp.apply]
+  refine CallsUnwritten.of_ite (fun _ => ?_) (fun _ => ?_)
   -- Follow the row to a call, or to a part that ends with none.
   repeat' first
     | exact .outside _

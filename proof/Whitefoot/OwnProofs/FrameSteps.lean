@@ -1326,12 +1326,11 @@ private theorem control_quiet {env : Env} {ctl : Control P} {accs : List Access}
     cases hc
     by_cases eq : a = (f.origin, (m.counts f.origin).acts)
     · refine .inr ⟨?_, fun old => ?_⟩
-      on_goal 2 =>
-        subst eq
+      · rw [installed, counts_store, Machine.emit_store]
+        rw [PlaceFrame.bind_acts, ← eq]
+        exact List.mem_cons_self
+      · subst eq
         exact Nat.lt_irrefl _ old.1
-      rw [installed, counts_store, Machine.emit_store]
-      rw [PlaceFrame.bind_acts, ← eq]
-      exact List.mem_cons_self
     · left
       rw [installed_trace, counts_trace]
       exact bind_quiet (by rfl) _ _ args [] (by simp) eq
@@ -1340,12 +1339,11 @@ private theorem control_quiet {env : Env} {ctl : Control P} {accs : List Access}
     cases hc
     by_cases eq : a = (f.origin ++ [(m.counts f.origin).started], 0)
     · refine .inr ⟨?_, fun old => ?_⟩
-      on_goal 2 =>
-        subst eq
+      · rw [installed, Machine.emit_store, counts_store]
+        rw [PlaceFrame.bind_acts, ← eq]
+        exact List.mem_cons_self
+      · subst eq
         exact Nat.lt_irrefl _ (old.2 f.origin _ (List.prefix_refl _))
-      rw [installed, Machine.emit_store, counts_store]
-      rw [PlaceFrame.bind_acts, ← eq]
-      exact List.mem_cons_self
     · left
       rw [installed_trace]
       exact bind_quiet (by rfl) _ _ args [.start _] (by simp) eq
@@ -1534,7 +1532,7 @@ theorem control_after {es : List RowEvent} {ctl : Control P} {m' : Machine P} (r
     have ran : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok u es ctl := res
     simp only [frames, ran] at hs
     obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
-    rw [res] at hz
+    rw [ran] at hz
     obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hz
     simp only [stepActs, Bool.and_eq_true] at acts
     have vals := HostCalls.supplied_counts (m' := m.afterRow st.id u es)
