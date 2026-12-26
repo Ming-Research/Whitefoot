@@ -354,15 +354,16 @@ theorem for_next_takes (row : AtRow R src env m prior s f st0 strand fn ⟨name,
           (row.places along4 edge4 rootless) along4 stood.valid
         rw [header_row row.toAtPoint stands quiet] at goes
         exact goes
-      · intro stood
+      · rename_i walk _
+        intro stood
         refine does_displaced row along3 edge4 fit written3 spare
           (unnamed_after (fun act mem => rootless act (List.mem_append_left [_] mem)) unnamed)
           (unnamed_after rootless unnamed) stood fun d out4 t acc2 along4 left => ?_
         have goes := row.goesWith (k := 0) (target := some ((pos, 2), [.header pos])) (owns := [])
-          (fun y mem q ph n hn same => by
+          (first := [(Place.binding f.readAct displacedName, walk)]) (fun y mem q ph n hn same => by
             rw [List.mem_singleton.1 mem] at same
             exact (row.bindings q ph n hn).2 (Root.binding.inj same).2.symm)
-          rootless.within (row.places along4 edge4 rootless) along4 (left _)
+          rootless.within (row.places along4 edge4 rootless) along4 (left walk)
         rw [header_row row.toAtPoint stands quiet] at goes
         exact goes
 

@@ -268,7 +268,7 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w 
     have row : (R.code src).rowAt f.point f.act = siteRow (R.params src) (R.source src) z f.act := by
       simp only [SiteCode.rowAt, site, caller]
       rfl
-    obtain ⟨_, g, fnz, entries⟩ := h.contexts.sites z (List.mem_of_find?_eq_some site)
+    obtain ⟨_, _, g, fnz, entries⟩ := h.contexts.sites z (List.mem_of_find?_eq_some site)
     obtain ⟨ms, all, _⟩ := RowReasons.mapM_ok_each (entries f.act)
     have launch : z.positions.mapM (siteMember (R.params src) (R.source src) z g f.act) = .ok ms := all
     right

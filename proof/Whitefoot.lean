@@ -1376,6 +1376,8 @@ import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Writing
 import Whitefoot.DescribeProof.Forms.Counted
 import Whitefoot.DescribeProof.Forms.CounterStep
+import Whitefoot.DescribeProof.Forms.CounterTest
+import Whitefoot.DescribeProof.Forms.Resumed
 import Whitefoot.DescribeProof.Forms.Taken
 import Whitefoot.DescribeProof.Forms.Stores
 import Whitefoot.DescribeProof.Forms.Unreferred

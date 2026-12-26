@@ -4,6 +4,7 @@ import Whitefoot.DescribeProof.Forms.Holes
 import Whitefoot.DescribeProof.Forms.MovedRead
 import Whitefoot.DescribeProof.Forms.Moving
 import Whitefoot.DescribeProof.Forms.Unreferred
+import Whitefoot.StateProof.ExitView
 
 /-!
 # A binding only the acts have (part L8, #2124)
@@ -20,7 +21,7 @@ namespace Kernel
 
 namespace FormsProof
 
-open DescribeProof StateProof StateProof.Growing DescribeProof.Formed
+open DescribeProof StateProof StateProof.Growing StateProof.ValueActs DescribeProof.Formed
 
 section Spared
 
@@ -187,7 +188,7 @@ theorem declared_root {st : State σ} {y root x ver : String} {ty : σ.Ty} (type
         (st.perform (.declare y root x ver)).tyOf ver = some ty := by
   have eq : st.perform (.declare y root x ver) =
       { (st.addNode ver (.ver (.value (st.canon x))) ty).setRoot root ver with names := (y, root) :: st.names } :=
-    declare_eq st y root x ver typed
+    ExitProof.declare_eq st y root x ver typed
   rw [eq]
   refine ⟨?_, setRoot_rootVer_self _ _ _, ?_⟩
   · rw [formal?_eq]
@@ -238,76 +239,52 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {
   {fn : SourceFn} {stmt : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree}
   {acc : List RowEvent}
 
-/-- **The payload of a value's variant, read in a binding only the acts have.**
-The acts enter the arm of the value's variant, put the value into the binding
-`o` and read the payload there. The arrival's store then holds the value at
-`o`, where the row's has nothing, its places are those before the acts, and it
-has the history of the row's trace. -/
-theorem outcome_read (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
-    (history : ReadsTrace (R.setting src) (R.history src)) {v o site ver pay variant field : String}
-    {pats : List ArmPattern} {k tag i : Nat} {heap : Bool} {parts : Parts} {names : List String} {y : Owned}
-    {ty el : (R.setting src).Ty}
-    (edge : OnEdge R src f st0
-      (done ++ [.arm v pats k site, .declare o o v ver, .read pay o [.payload variant field]]))
+/-- The acts enter the arm of a value's variant and put the value into the
+binding `o`. The arrival's store then holds the value at `o`, where the row's
+has nothing, its places are those before the acts, and it has the history of
+the row's trace. The state has the binding, of the function's own, at the
+version `ver`. -/
+theorem outcome_held (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+    (history : ReadsTrace (R.setting src) (R.history src)) {v o site ver variant : String}
+    {pats : List ArmPattern} {k tag : Nat} {heap : Bool} {parts : Parts} {names : List String}
+    {ty : (R.setting src).Ty}
+    (edge : OnEdge R src f st0 (done ++ [.arm v pats k site] ++ [.declare o o v ver]))
     (along : Along R src m prior s f st0 inputs done a held) (pattern : pats[k]? = some (.variant variant))
     (typed : (st0.applyAll done).tyOf ((st0.applyAll done).canon v) = some ty)
     (variants : (R.setting src).variants ty = some names) (index : indexIn variant names = some tag)
-    (payload : (R.setting src).payloadField ty variant field = some (i, el)) (part : parts.get? i = some (some y))
     (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
       contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) =
         some (.owned (.agg heap tag parts)))
     (at_ : a.place o = some (Place.binding f.readAct o)) (spares : Spares (st0.applyAll done) f.readAct a o)
     (valid : ValidAs m s f.readAct acc (st0.applyAll done) a) :
-    ∃ b out, Along R src m prior s f st0 inputs
-        (done ++ [.arm v pats k site, .declare o o v ver, .read pay o [.payload variant field]]) b out ∧
+    ∃ b out, Along R src m prior s f st0 inputs (done ++ [.arm v pats k site] ++ [.declare o o v ver]) b out ∧
       b.place = a.place ∧
       b.store = a.store.setRoot (.binding f.readAct o) (some (.owned (.agg heap tag parts))) ∧
       b.history = R.history src (m.emit s (acc.map RowEvent.toEvKind)).trace ∧
-      Spares (st0.applyAll (done ++ [.arm v pats k site, .declare o o v ver, .read pay o [.payload variant field]]))
-        f.readAct b o ∧
-      ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll
-          (done ++ [.arm v pats k site, .declare o o v ver, .read pay o [.payload variant field]])) b w →
-        contentIn (evalAll (R.setting src) w (st0.applyAll
-            (done ++ [.arm v pats k site, .declare o o v ver, .read pay o [.payload variant field]])))
-          ((st0.applyAll
-            (done ++ [.arm v pats k site, .declare o o v ver, .read pay o [.payload variant field]])).canon pay) =
-          some (.owned y) := by
-  have lists : done ++ [.arm v pats k site, .declare o o v ver, .read pay o [.payload variant field]] =
-      done ++ [.arm v pats k site] ++ [.declare o o v ver] ++ [.read pay o [.payload variant field]] := by
-    simp only [List.append_assoc, List.cons_append, List.nil_append]
-  rw [lists] at edge ⊢
-  -- The states on the way are well formed, and their acts are.
-  have formed : ∀ xs ys, xs ++ ys = done ++ [.arm v pats k site] ++ [.declare o o v ver] ++
-      [.read pay o [.payload variant field]] → st0.actsFormed xs = true := by
-    intro xs ys eq
+      Spares (st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver])) f.readAct b o ∧
+      (st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver])).formal? o = none ∧
+      (st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver])).rootVer o = some ver ∧
+      (st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver])).tyOf ver = some ty := by
+  have formed2 : st0.actsFormed (done ++ [.arm v pats k site] ++ [.declare o o v ver]) = true := by
     obtain ⟨after, there⟩ := edge
-    rw [← eq, List.append_assoc] at there
-    exact row.formed xs _ there
-  have one : ∀ xs act, st0.actsFormed (xs ++ [act]) = true →
-      (st0.applyAll xs).WellFormed = true ∧ act.formedIn (st0.applyAll xs) = true ∧
-        (st0.applyAll xs).actsFormed [act] = true := by
-    intro xs act all
-    rw [actsFormed_append, Bool.and_eq_true] at all
-    refine ⟨acts_wellFormed row.laws row.wellFormed all.1, ?_, all.2⟩
-    simpa only [State.actsFormed, Bool.and_true] using all.2
+    exact row.formed _ after there
+  rw [actsFormed_append, Bool.and_eq_true] at formed2
+  obtain ⟨formed1, declares⟩ := formed2
+  rw [actsFormed_append, Bool.and_eq_true] at formed1
+  obtain ⟨formed0, arming⟩ := formed1
+  have wf0 := acts_wellFormed row.laws row.wellFormed formed0
   have perform : ∀ xs act, st0.applyAll (xs ++ [act]) = (st0.applyAll xs).perform act := fun xs act => by
     rw [State.applyAll_append]
     rfl
-  obtain ⟨wf0, armed, arming⟩ := one done (.arm v pats k site)
-    (formed _ ([.declare o o v ver] ++ [.read pay o [.payload variant field]]) (by simp only [List.append_assoc]))
-  obtain ⟨_, declares, _⟩ := one (done ++ [.arm v pats k site]) (.declare o o v ver)
-    (formed _ [.read pay o [.payload variant field]] rfl)
-  obtain ⟨wf2, reads, _⟩ := one (done ++ [.arm v pats k site] ++ [.declare o o v ver])
-    (.read pay o [.payload variant field]) (formed _ [] (List.append_nil _))
   -- The arm of the value's variant.
   have isVal : (st0.applyAll done).isVal ((st0.applyAll done).canon v) = true := by
-    simp only [Act.formedIn, Bool.and_eq_true] at armed
-    exact armed.1
+    simp only [State.actsFormed, Act.formedIn, Bool.and_eq_true] at arming
+    exact arming.1.1
   have taken1 := taken_arm (site := site) wf0 pattern isVal typed variants index (a := a) (prior := held)
     fun w holds covers => ⟨heap, parts, value w holds covers⟩
   have along1 := along.step taken1
-  obtain ⟨facts, shape⟩ := (arm_addsFacts (st0.applyAll done) v pats k site).shape
   have roots1 : (st0.applyAll (done ++ [.arm v pats k site])).roots = (st0.applyAll done).roots := by
+    obtain ⟨facts, shape⟩ := (arm_addsFacts (st0.applyAll done) v pats k site).shape
     rw [perform]
     show ((st0.applyAll done).arm v pats k site).roots = _
     rw [shape]
@@ -322,41 +299,77 @@ theorem outcome_read (row : AtReads R src env m prior s f st0 strand fn stmt rd 
     rw [State.applyAll_append]
     exact type_kept row.laws wf0 arming (rootless_one rfl) typed
   have valid1 : ValidAs m s f.readAct acc (st0.applyAll (done ++ [.arm v pats k site])) a := fun r mem =>
-    valid r (roots1 ▸ mem)
+    valid r (by rw [roots1] at mem; exact mem)
   have spares1 : Spares (st0.applyAll (done ++ [.arm v pats k site])) f.readAct a o := fun r mem =>
-    spares r (roots1 ▸ mem)
+    spares r (by rw [roots1] at mem; exact mem)
   -- The binding comes to exist.
+  have quiet : (Act.declare o o v ver : Act (R.setting src)).writes = true → False := fun no => by cases no
   obtain ⟨c, out, taken2, store, placed, _⟩ := row.writes.takes s f strand row.ready row.at_ (.declare o o v ver)
-    (st0.applyAll (done ++ [.arm v pats k site])) a _ acc (along1.inRow valid1.validWith edge.before) trivial
+    (st0.applyAll (done ++ [.arm v pats k site])) a _ acc (along1.inRow valid1.validWith edge) trivial
     (Place.binding f.readAct o) (some (.owned (.agg heap tag parts)))
     (a.store.setRoot (.binding f.readAct o) (some (.owned (.agg heap tag parts))))
-    (fun w holds covers => ⟨at_, (value1 w holds covers).symm⟩) (fun no => absurd no Bool.false_ne_true) rfl
+    (fun w holds covers => ⟨at_, (value1 w holds covers).symm⟩) (fun no => (quiet no).elim) rfl
   have at' : c.place o = some (Place.binding f.readAct o) := by
     rw [placed]
     exact at_
-  have taken2 := declare_aside (h := R.history src (m.emit s (acc.map RowEvent.toEvKind)).trace) taken2 at' spares1
+  have taken3 := declare_aside (h := R.history src (m.emit s (acc.map RowEvent.toEvKind)).trace) taken2 at' spares1
     value1 fun r mem => (history _ _).1.trans (valid1 r mem).symm
-  obtain ⟨b, isB⟩ : ∃ b : ArrivalAt (R.setting src),
-      b = { c with history := R.history src (m.emit s (acc.map RowEvent.toEvKind)).trace } := ⟨_, rfl⟩
-  rw [← isB] at taken2
-  have store : b.store = a.store.setRoot (.binding f.readAct o) (some (.owned (.agg heap tag parts))) := by
-    rw [isB]
-    exact store
-  have placed : b.place = a.place := by
-    rw [isB]
-    exact placed
-  have along2 := along1.step taken2
-  have spares2 : Spares (st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver])) f.readAct b o := by
-    rw [perform]
+  refine ⟨_, _, along1.step taken3, placed, store, rfl, ?_, ?_⟩
+  · rw [perform (done ++ [.arm v pats k site])]
     exact spares_declared at_ spares1 store placed
-  -- The payload is read there.
-  obtain ⟨plain, now, typed2⟩ : (st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver])).formal? o = none ∧
-      (st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver])).rootVer o = some ver ∧
-        (st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver])).tyOf ver = some ty := by
-    rw [perform (done ++ [.arm v pats k site])]
+  · rw [perform (done ++ [.arm v pats k site])]
     refine declared_root typed1 ?_
-    simp only [Act.formedIn, Bool.and_eq_true] at declares
-    exact (fresh_parts declares.1.1).1
+    simp only [State.actsFormed, Act.formedIn, Bool.and_eq_true] at declares
+    exact (fresh_parts declares.1.1.1).1
+
+/-- **The payload of a value's variant, read in a binding only the acts have.**
+After the acts of `outcome_held` the payload is read from the binding `o`. The
+arrival stays, and the read's name has the payload. -/
+theorem outcome_read (row : AtReads R src env m prior s f st0 strand fn stmt rd fuel written)
+    (history : ReadsTrace (R.setting src) (R.history src)) {v o site ver pay variant field : String}
+    {pats : List ArmPattern} {k tag i : Nat} {heap : Bool} {parts : Parts} {names : List String} {y : Owned}
+    {ty el : (R.setting src).Ty}
+    (edge : OnEdge R src f st0 (done ++ [.arm v pats k site] ++ [.declare o o v ver] ++
+      [.read pay o [.payload variant field]]))
+    (along : Along R src m prior s f st0 inputs done a held) (pattern : pats[k]? = some (.variant variant))
+    (typed : (st0.applyAll done).tyOf ((st0.applyAll done).canon v) = some ty)
+    (variants : (R.setting src).variants ty = some names) (index : indexIn variant names = some tag)
+    (payload : (R.setting src).payloadField ty variant field = some (i, el)) (part : parts.get? i = some (some y))
+    (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
+      contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) =
+        some (.owned (.agg heap tag parts)))
+    (at_ : a.place o = some (Place.binding f.readAct o)) (spares : Spares (st0.applyAll done) f.readAct a o)
+    (valid : ValidAs m s f.readAct acc (st0.applyAll done) a) :
+    ∃ b out, Along R src m prior s f st0 inputs (done ++ [.arm v pats k site] ++ [.declare o o v ver] ++
+        [.read pay o [.payload variant field]]) b out ∧
+      b.place = a.place ∧
+      b.store = a.store.setRoot (.binding f.readAct o) (some (.owned (.agg heap tag parts))) ∧
+      b.history = R.history src (m.emit s (acc.map RowEvent.toEvKind)).trace ∧
+      Spares (st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver] ++
+        [.read pay o [.payload variant field]])) f.readAct b o ∧
+      ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver] ++
+          [.read pay o [.payload variant field]])) b w →
+        contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver] ++
+            [.read pay o [.payload variant field]])))
+          ((st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver] ++
+            [.read pay o [.payload variant field]])).canon pay) = some (.owned y) := by
+  obtain ⟨b, out, along2, placed, store, past, spares2, plain, now, typed2⟩ :=
+    outcome_held row history edge.before along pattern typed variants index value at_ spares valid
+  -- From here the acts before the read are any.
+  generalize done ++ [.arm v pats k site] ++ [.declare o o v ver] = before at *
+  have formed : st0.actsFormed (before ++ [.read pay o [.payload variant field]]) = true := by
+    obtain ⟨after, there⟩ := edge
+    exact row.formed _ after there
+  rw [actsFormed_append, Bool.and_eq_true] at formed
+  have wf := acts_wellFormed row.laws row.wellFormed formed.1
+  have reads : (Act.read pay o [.payload variant field] : Act (R.setting src)).formedIn (st0.applyAll before) = true := by
+    have reads := formed.2
+    unfold State.actsFormed at reads
+    exact (Bool.and_eq_true_iff.1 reads).1
+  have same : st0.applyAll (before ++ [.read pay o [.payload variant field]]) =
+      (st0.applyAll before).perform (.read pay o [.payload variant field]) := by
+    rw [State.applyAll_append]
+    rfl
   have whole : b.store.get? (Place.binding f.readAct o) = some (.owned (.agg heap tag parts)) := by
     rw [store]
     exact Store.root?_setRoot_self _ _ _
@@ -364,23 +377,19 @@ theorem outcome_read (row : AtReads R src env m prior s f st0 strand fn stmt rd 
   have got : b.store.get? ⟨.binding f.readAct o, [i]⟩ = some (.owned y) := by
     rw [store]
     simp only [Store.get?, Store.root?_setRoot_self, inner, Option.map_some]
-  have place := fun w (_ : FromAct (st0.applyAll (done ++ [.arm v pats k site])) (.declare o o v ver) a b
-      (FromAct (st0.applyAll done) (.arm v pats k site) a a held) w)
-      (covers : CoversUnder (R.setting src)
-        (st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver])) b w) =>
+  have place : ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll before) b w →
+      placeUnder (R.setting src) (st0.applyAll before) w o [.payload variant field] =
+        some ⟨.binding f.readAct o, [i]⟩ := fun w _ covers =>
     payload_place covers plain now typed2 (by rw [placed]; exact at_) whole variants index payload part
-  have taken3 := taken_one (σ := R.setting src)
-    (st := st0.applyAll (done ++ [.arm v pats k site] ++ [.declare o o v ver]))
-    (act := .read pay o [.payload variant field]) (a := b) (b := b)
-    (prior := FromAct (st0.applyAll (done ++ [.arm v pats k site])) (.declare o o v ver) a b
-      (FromAct (st0.applyAll done) (.arm v pats k site) a a held)) fun w holds covers =>
-    ⟨[], fun _ _ => rfl, (read_taken row.laws wf2 reads covers plain (place w holds covers) got).1⟩
-  refine ⟨b, _, along2.step taken3, placed, store, by rw [isB], ?_, fun w from_ _ => ?_⟩
+  have taken3 := taken_one (σ := R.setting src) (st := st0.applyAll before)
+    (act := .read pay o [.payload variant field]) (a := b) (b := b) (prior := out) fun w holds covers =>
+      ⟨[], fun _ _ => rfl, (read_taken row.laws wf reads covers plain (place w holds covers) got).1⟩
+  refine ⟨b, _, along2.step taken3, placed, store, past, ?_, fun w from_ _ => ?_⟩
   · intro r mem
-    rw [perform, (Extend.perform_quietWF row.laws (Extend.wellFormed_iff.1 wf2) _ reads rfl).1.roots] at mem
+    rw [same, (Extend.perform_quietWF row.laws (Extend.wellFormed_iff.1 wf) _ reads rfl).1.roots] at mem
     exact spares2 r mem
-  · rw [perform]
-    exact read_value row.laws wf2 reads plain place got from_
+  · rw [same]
+    exact read_value row.laws wf reads plain place got from_
 
 end Outcome
 

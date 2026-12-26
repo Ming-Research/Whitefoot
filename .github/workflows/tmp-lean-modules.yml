@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 40
     env:
       TARGETS: >-
-        Whitefoot.DescribeProof.Forms.Returning.Aside Whitefoot.DescribeProof.Forms.CounterStep
+        Whitefoot.DescribeProof.Forms.Returning.Aside Whitefoot.DescribeProof.Forms.Start
     steps:
       - uses: actions/checkout@v7
         with:
