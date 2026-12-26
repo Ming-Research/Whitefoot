@@ -31,7 +31,7 @@ A join takes state forms only from comparisons its fork's facts state under no c
 ### decision a-measure-s-bound-gives-no-state-form
 What a measure's cell states of it where it is read gives a later join every form but a state form, in the draft's STATE-4, its Lean model and the new derivation alike.
 - rejected: an agent proposed giving no form at all from it; the overseer rejected it for the owner, because programs that set one field to a length and another to its capacity, accepted before, would then need an invariant.
-- rejected: an agent proposed giving state forms from it too; the overseer rejected it for the owner, because the work of two chains then grew 5.9 and 7.4 times per doubling, past the 5 allowed (data: `research/investigations/join-carry-cost/RESULTS.md`).
+- replaced: giving state forms from it too, in the draft and its Lean model, was on main; the overseer changed it for the owner, because in the new derivation two chains' work then grew up to 7.4 times per doubling, past the 5 allowed (data: `research/investigations/join-carry-cost/RESULTS.md`).
 
 ### decision each-place-that-held-a-value-keeps-its-relations
 A join keeps a fork value's relations for each place that held it, their other old values replaced by the first place or kept, in the draft's STATE-4, its Lean model and the new derivation alike.
@@ -70,7 +70,7 @@ The new derivation first runs its own decision on the given literals connected t
 
 ### decision an-exclusion-and-its-negation-contradict
 The theory step finds an exclusion and the negation of the same exclusion contradictory, in the draft's DER-1 step 3, its Lean model and the new derivation alike.
-- rejected: an agent proposed that the checker and the Lean model not take an inclusion already known as holding; the overseer rejected it for the owner, because that adds a special case to both and changes no program's verdict.
+- replaced: the draft not finding the two contradictory was on main; the overseer changed it for the owner, because following it would add a special case to the checker and the Lean model, which took a known inclusion as holding, and would change no program's verdict.
 
 ### decision join-choices-are-probed-never-split
 A join's choice is probed and never split into cases, in the draft's DER-1 step 4, its Lean model and the new derivation alike.

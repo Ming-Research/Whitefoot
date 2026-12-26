@@ -156,7 +156,7 @@ Each conclusion of a range clause holds where its own reads and the reads of the
 
 ### decision range-reads-need-valid-references
 In the draft, each read of a range clause names a live variable through valid references; only a subscript out of range or another variant's payload makes a conclusion state nothing.
-- rejected: an agent proposed that a guard's or conclusion's read through an ended reference state nothing; the overseer rejected it for the owner, because a wrong condition would pass silently, ordinary invariants refuse the same read, and REF-2 would need an exception.
+- replaced: a guard's or conclusion's read through an ended reference stating nothing was on main; the overseer changed it for the owner, because a wrong condition would pass silently, ordinary invariants refuse the same read, and REF-2 would need an exception.
 
 ### decision impossible-conclusion-error
 A conclusion whose instance needs two variants of one element, or a variant its guard excludes, is a hard error, elements being compared only as identically written projections.
