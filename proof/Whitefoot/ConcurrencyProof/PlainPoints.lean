@@ -88,8 +88,20 @@ theorem rows_plain {c : SiteCode} {env : Env} (accepts : sourceRejections c.base
 end PlainPoints
 
 /-- Every frame of a machine of an execution of an accepted and realized program
-stands at a point that is no member's call, so that its statement is read in the
-frame's own activation. -/
+stands at a point of the source with no caller, or at the point where a site
+would be launched. -/
+theorem barePoints {Ty : Type} [DecidableEq Ty] {ty : SourceTyping} {c : SiteCode} {env : Env}
+    (accepts : sourceRejections c.base.params c.base.source ty = []) (formed : SitesFormed c) (follow : SitesFollow c)
+    (texts : ReaderTexts c.base.params c.base.source) {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
+    {prog : OwnProgram Ty} {nodeOf : SourcePt → Option (Nat × Nat)}
+    {val : Machine SourcePt → Frame SourcePt → Valuation} (real : RealizesProgram c env tc pr prog nodeOf val)
+    {m : Machine SourcePt} (reach : Reaches c env (Machine.start c) m) :
+    ∀ st ∈ m.strands, ∀ f ∈ st.frames, RowReasons.Bare c f.point :=
+  fun st mem => (SourceStops.settled_of_run (.inl c.entry_caller)
+    (PlainPoints.rows_plain accepts formed follow texts real) reach st mem).1
+
+/-- Such a point is no member's call, so the statement of each frame is read in
+the frame's own activation. -/
 theorem plainPoints {Ty : Type} [DecidableEq Ty] {ty : SourceTyping} {c : SiteCode} {env : Env}
     (accepts : sourceRejections c.base.params c.base.source ty = []) (formed : SitesFormed c) (follow : SitesFollow c)
     (texts : ReaderTexts c.base.params c.base.source) {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
@@ -98,9 +110,7 @@ theorem plainPoints {Ty : Type} [DecidableEq Ty] {ty : SourceTyping} {c : SiteCo
     {m : Machine SourcePt} (reach : Reaches c env (Machine.start c) m) :
     ∀ st ∈ m.strands, ∀ f ∈ st.frames, f.readAct = f.act := by
   intro st mem f frame
-  have entry : RowReasons.Bare c (Code.entry c) := .inl c.entry_caller
-  have rows := PlainPoints.rows_plain accepts formed follow texts real
-  have point := (SourceStops.settled_of_run entry rows reach st mem).1 f frame
+  have point := barePoints accepts formed follow texts real reach st mem f frame
   show (f.point.callAct?).getD ((f.point.inside.map (·.base)).getD f.act) = f.act
   rcases point with plain | ⟨_, _, launched, _⟩
   · simp only [SourcePt.callAct?, SourcePt.inside, plain, Option.map_none, Option.getD_none]
@@ -116,13 +126,11 @@ theorem plainPoints_running {Ty : Type} [DecidableEq Ty] {ty : SourceTyping} {c 
     {val : Machine SourcePt → Frame SourcePt → Valuation} (real : RealizesProgram c env tc pr prog nodeOf val)
     {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
     (run : RunningFrame c env m s st f) : f.point.caller = none := by
-  have entry : RowReasons.Bare c (Code.entry c) := .inl c.entry_caller
-  have rows := PlainPoints.rows_plain accepts formed follow texts real
   have mine : f ∈ st.frames := by
     obtain ⟨_, _, _, _, _, _, frames⟩ := run
     rw [frames]
     exact List.mem_cons_self
-  have point := (SourceStops.settled_of_run entry rows run.1 st (List.mem_of_find?_eq_some run.2.2.1)).1 f mine
+  have point := barePoints accepts formed follow texts real run.1 st (List.mem_of_find?_eq_some run.2.2.1) f mine
   rcases point with plain | ⟨_, _, role, launched⟩
   · exact plain
   · exfalso

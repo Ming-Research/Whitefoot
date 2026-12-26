@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
-      TARGETS: +Whitefoot.MemberSteps +Whitefoot.MemberReaders +Whitefoot.SourceSitesFollow +Whitefoot.ConcurrencyProof.PlainPoints +Whitefoot.DescribeProof.Complete +Whitefoot.DescribeProof.Compose +Whitefoot.ConcurrencyProof.SourceJoins +Whitefoot.SourceCopies +Fixtures.MemberProbe +Fixtures.OverlapStates +Fixtures.OverlapFacts +Whitefoot.SafetyProof +Fixtures.SafetyControls +Whitefoot.DescribeProof.SiteReturns +Whitefoot.DescribeProof.MemberFrames
+      TARGETS: +Fixtures.TmpEnded +Whitefoot.ConcurrencyProof.PlainPoints
     steps:
       - uses: actions/checkout@v7
         with:
