@@ -97,7 +97,7 @@ theorem before_stands {w : Witness R} {permits : HostPermits} (h : DescribePremi
   have clean := clause_not_rejected h.accepts.ownership at_ mem
   have before := usable_before (usable_of_clean clean root declared)
   have usable : Usable b a x := before
-  have read : f.readAct = f.act := Others.ready_own h free reach ready
+  have read : f.readAct = f.act := Others.read_ready h free reach ready
   have stands := stands_ready (R := w.realized src env) run running point' body' state usable
   rw [← read] at stands
   have back := moment_back h free ex ready arrives moment S x

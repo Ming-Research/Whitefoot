@@ -23,7 +23,7 @@ what an overlap site adds and `S5-PREMISES/2000.md` for the parts of
    of its edge, a stop for a reason of an operation's is a run up to a site
    that is undefined, which acceptance excludes, each live reference has one
    selected target, and what the clauses read is there. `RowActsStatements.lean`
-   divides the first into parts (#2010, #2025, #2026, #2033 and #2096),
+   divides the first into parts (#2096, #2010, #2025, #2026 and #2033),
    `ClauseReadStatements.lean` the third (#2028 to #2030), and the last is
    #2002, proved in `DescribeProof/Operations.lean`.
 3. `EntriesAndReturns`: an activation begins, and goes on after a call, as
@@ -384,12 +384,12 @@ return (`here`): each point
 between the first and the last is one at which no machine stands, a call's
 continuation, an invariant statement or a loop's header, whose tag says so
 (`SPt.tag`). `passes` holds of each point after the first and the arrival
-there, as in `SymChain`.
+there, as in `SymChain`, and of the only one where the way passes none, so
+always of the last.
 
 - `here`: the way passes no transfer. A member's return stands at the
   continuation of its statement's call (`SPt.of`), so the way of the step into
-  it ends where it starts, and no other point a machine stands at has a tag.
-  The arrival there is the last, so `passes` holds of it too. -/
+  it ends where it starts, and no other point a machine stands at has a tag. -/
 inductive StepWay (src : SourceProgram) (passes : SPt → ArrivalAt (R.setting src) → Prop) :
     SPt → ArrivalAt (R.setting src) → (SValuation → Prop) → SPt → ArrivalAt (R.setting src) →
       (SValuation → Prop) → Prop
@@ -1626,8 +1626,8 @@ reached it, where its members run in order.
 - `launches`: the step that begins the members leaves that activation at the
   statement it was at, now its first member's: what the state there reads,
   the edges the joins took and what the hidden slots hold are as they were, no
-  reference of its roots becomes valid (`ValidFrom`), and the step starts no
-  call, so the arguments of those started before are kept.
+  reference of the state's roots becomes valid (`ValidFrom`), and the step
+  starts no call, so the arguments of those started before are kept.
 - `returns`: a member's return leads from the point after its statement's call
   to the next member's statement, or, after the last, to the one the site goes
   on at, by what the statement's edge passes: the invariants, a loop's header
@@ -1640,12 +1640,12 @@ structure SiteStepsTake (R : Reader) (src : SourceProgram) (_ : Env) (m : Machin
       ∀ inputs, R.Traced src s f0.readAct (m0 :: before) (SPt.of f0.point) (R.reading src m0 before s f0) inputs →
         Settles (R.symbolic src) (R.derives src) (SPt.of f0.point) inputs (R.reading src m0 before s f0)
             (R.reading src m prior s f) ∧
+          R.ValidFrom src f0.readAct (SPt.of f0.point) (R.reading src m0 before s f0) (R.reading src m prior s f) ∧
           (R.reading src m prior s f).took = (R.reading src m0 before s f0).took ∧
           (VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f0.point) (R.reading src m0 before s f0) inputs →
             VersionsFollowStore (R.symbolic src) (R.derives src) (SPt.of f0.point) (R.reading src m prior s f) inputs) ∧
           (R.SlotsHold src f0 (R.reading src m0 before s f0) inputs →
             R.SlotsHold src f (R.reading src m prior s f) inputs) ∧
-          R.ValidFrom src f0.readAct (SPt.of f0.point) (R.reading src m0 before s f0) (R.reading src m prior s f) ∧
           (R.StartedHold src (m0 :: before) s f0 inputs → R.StartedHold src (m :: prior) s f inputs)
   returns : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ p, R.lastPoint src prior s f = some p →
     p.returnsMember = true → R.ReachedFrom src m prior s f (SPt.of p)

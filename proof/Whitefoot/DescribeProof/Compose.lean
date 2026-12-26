@@ -290,13 +290,13 @@ theorem newest_described {m : Machine SourcePt} {prior : List (Machine SourcePt)
   · obtain ⟨m0, before, f0, eq, ready0, act, point, keeps⟩ := pieces.sites.launches s f ready launch
     have described : R.Described src env (m0 :: before) := so.before _ (by rw [eq]; exact List.suffix_refl _)
     obtain ⟨inputs, traced, follow, slots, started⟩ := described.1 s f0 ready0
-    obtain ⟨settles, took, follows, held, valid, starts⟩ := keeps inputs traced
-    rw [act, point] at traced
-    rw [point] at settles valid
-    rw [act] at valid
+    obtain ⟨settles, valid, took, follows, held, starts⟩ := keeps inputs traced
+    rw [act, point] at traced valid
+    rw [point] at settles
     have followed := follows follow
     rw [point] at followed
-    refine ⟨inputs, .settles m prior f _ inputs ?_ ready rfl settles valid took, followed, held slots, starts started⟩
+    refine ⟨inputs, .settles m prior f _ inputs ?_ ready rfl settles valid took, followed, held slots,
+      starts started⟩
     rw [eq]
     exact .later m (m0 :: before) _ _ inputs traced
   · cases point : R.lastPoint src prior s f with
