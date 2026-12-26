@@ -125,6 +125,59 @@ def guardedCapacity : ViewsFixture.Both :=
 #eval expectEq "a capacity read through a reference a loop moves, a view that says an element is read: refused"
   (refused (ReadCover.cursorAt (.measure Layout.cap) (.index "i"))) true
 
+/-! ## Reads by name where the reading differs in form -/
+
+/- The guard's own read, named as it is, is accepted. -/
+#eval expectEq "a guard reads a ring's capacity, a view that says so"
+  (let right : PathAccess := rd (par "r" [.measure "cap"])
+   { guardedCapacity with prog := guardedCapacity.prog.map fun f =>
+      { f with body := f.body.map fun b => { b with contributes := fun i => (b.contributes i).map fun _ => right } } }).refusedBy
+  []
+
+/-- `f2(r^.cap)`, a copied argument, in a node that contributes `seen`. -/
+def capacityCopied (seen : List PathAccess) : ViewsFixture.Both :=
+  ringFn [rowReads "r"] readsElement (.call 2 [.own (bare (via "r" [.measure Layout.cap]))] [] none false)
+    (callTo 2 [copyArg (par "r" [.measure "cap"])]) seen
+    [nd [.scopeExit [["i"]]] [2], nd [retUnit] []] [step 2, done]
+    [({ params := [("x", "u64", .own)], nodes := [nd [.scopeExit [["x"]]] [1], nd [retUnit] []] },
+      fn 2 (bnd [valP "x" "u64"] []) [step 1, done])]
+
+#eval expectEq "a capacity copied as an argument: named, told as an element"
+  ([[rd (par "r" [.measure "cap"])], elementRead].map fun seen => refused (capacityCopied seen)) [false, true]
+
+/-- `segmentFormed` where `&s^[i]` is an argument of a function with an empty row. -/
+def segmentPassed (seen : List PathAccess) : ViewsFixture.Both :=
+  let x := segmentFormed (rowReads "s") [ent .reads "s" [.index "i", .measure "len"]] seen
+  let passes : Ev T → Ev T := fun
+    | .formRef _ p => .call 2 [.ref p] [] none false
+    | e => e
+  { x with
+    low := { x.low with prog := (x.low.prog.map fun b =>
+        { b with nodes := b.nodes.map fun n => { n with evs := n.evs.map passes } }) ++
+      [{ params := [("a", "Range<u64>", .ref)], nodes := [nd [.scopeExit [["a"]]] [1], nd [retUnit] []] }] }
+    prog := x.prog.take 1 ++ [
+      fn 1 (bnd [refP "s" "Segments<u64>", valP "i" "u64", valP "j" "u64"] [ent .reads "s" [.index "i", .measure "len"]])
+        [(callTo 2 [.ref [par "s" [.index "i"]]], [1], seen), step 2, done],
+      fn 2 (bnd [refP "a" "Range<u64>"] []) [step 1, done]]
+    nodes := x.nodes ++ [[0, 1]] }
+
+/-- `ReadCover.cursorAll` where the loop forms `&cur^[i]`. -/
+def cursorSegment (seen : List PathAccess) : ViewsFixture.Both :=
+  let x := ReadCover.cursorAll seen
+  let segment : Ev T → Ev T := fun
+    | .formRef "a" _ => .formRef "a" (via "cur" [.segment "Segments<u64>" (.at 100)])
+    | e => e
+  { x with low := { x.low with prog := x.low.prog.map fun b =>
+      { b with nodes := b.nodes.map fun n => { n with evs := n.evs.map segment } } } }
+
+#eval expectEq "a segment passed as an argument: its length, another's, none"
+  ([[rd (par "s" [.index "i", .measure "len"])], [rd (par "s" [.index "j", .measure "len"])], []].map fun seen =>
+    refused (segmentPassed seen)) [false, true, true]
+#eval expectEq "a segment formed through a reference a loop moves: its length, another's, the count, none"
+  ([[rd (par "t" [.below 2 "cur", .index "i", .measure "len"])], [rd (par "t" [.below 2 "cur", .index "j", .measure "len"])],
+    [rd (par "t" [.below 2 "cur", .measure "len"])], []].map fun seen => refused (cursorSegment seen))
+  [false, true, true, true]
+
 /-! ## The words a position lists -/
 
 /-- The descriptor words `resolveAccesses` reads for a place of `main`, and those
