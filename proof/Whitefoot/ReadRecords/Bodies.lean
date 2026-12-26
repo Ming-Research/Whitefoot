@@ -45,6 +45,12 @@ def labelOf (n : Tree) : Option String := (leaf? n .label).map fun t => charsTex
 /-- The first of a list of children that one of some productions gives. -/
 def childOf (n : Tree) (ps : List String) : Option Tree := n.kids.find? fun k => ps.contains k.prod
 
+/-- The names of the struct a `let_stmt` takes apart. -/
+def structNames (n : Tree) : List Tok :=
+  match child? n "type_path" with
+  | some q => pathNames (leaves q)
+  | none => (leaf? n .typeid).toList
+
 /-- A `let_stmt` whose initializer is no value block. -/
 def readLet (w : Where) (n : Tree) : Got (Option StmtKind) :=
   match child? n "call", child? n "place", childOf n ["ordinary_let_rhs", "propagate_let_rhs"] with
@@ -52,9 +58,7 @@ def readLet (w : Where) (n : Tree) : Got (Option StmtKind) :=
     let r := readCall w c
     (r.1.map (.letList (((leaves n).filter (satisfies · .ident)).map (·.text))), r.2)
   | none, some p, _ =>
-    let names := match child? n "type_path" with
-      | some q => pathNames (leaves q)
-      | none => (leaf? n .typeid).toList
+    let names := structNames n
     let q := pathOf names
     let site := spanOf w.file names
     let src := readPlace w p

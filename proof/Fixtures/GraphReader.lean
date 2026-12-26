@@ -1,5 +1,4 @@
 import Whitefoot.ReadRecords.Graphs
-import Whitefoot.ReadRecords.Program
 
 /-!
 # A case's directory as a module program

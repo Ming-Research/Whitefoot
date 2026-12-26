@@ -1,4 +1,5 @@
 import Whitefoot.ReadRecords.Values
+import Whitefoot.Front
 import Whitefoot.Modules.Graph
 
 /-!
@@ -8,6 +9,12 @@ import Whitefoot.Modules.Graph
 namespace Kernel.ReadRecords
 
 open Modules (FileId EntryDecl GraphRecord)
+
+/-- The tree of a record's bytes, when they derive. -/
+def treeOf (kind : RecordKind) (bs : Bytes) : Option Tree :=
+  match judgeRecord kind bs with
+  | .derived t _ => some t
+  | _ => none
 
 /-- A `module_path`: its root and the names below it. -/
 def modulePath (n : Tree) : Modules.Path :=

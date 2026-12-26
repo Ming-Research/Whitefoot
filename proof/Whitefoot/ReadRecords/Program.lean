@@ -1,6 +1,5 @@
 import Whitefoot.ReadRecords.Graphs
 import Whitefoot.ReadRecords.Items
-import Whitefoot.Front
 import Whitefoot.Safety
 import Whitefoot.TypeProof.SourceFormat
 
@@ -14,12 +13,6 @@ gives nothing here, and its own judgment refuses it.
 namespace Kernel.ReadRecords
 
 open Modules (FileId ModId)
-
-/-- The tree of a record's bytes, when they derive. -/
-def treeOf (kind : RecordKind) (bs : Bytes) : Option Tree :=
-  match judgeRecord kind bs with
-  | .derived t _ => some t
-  | _ => none
 
 /-- The records of one kind that derive, with their trees. -/
 def treesOf (src : SourceProgram) (kind : RecordKind) : List (FileId × Tree) :=

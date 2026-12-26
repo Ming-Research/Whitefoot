@@ -71,9 +71,9 @@ theorem calls_exprs {s : StmtW} {c : CallW} (h : c ∈ s.calls) : .call c ∈ s.
   | brk => cases h
   | cont => cases h
 
-theorem offsets_ok {a l : AtomW} (h : AtomOk a) (m : l ∈ (match a with
+theorem offsets_ok {a l : AtomW} (m : l ∈ (match a with
     | .lit .. => []
-    | .read p | .move p | .borrow p => p.offsetLiterals : List AtomW)) : LitOk l := by
+    | .read p | .move p | .borrow p => p.offsetLiterals : List AtomW)) (h : AtomOk a) : LitOk l := by
   cases a with
   | lit => cases m
   | read p => exact h l (by rw [AtomW.literals]; exact m)
@@ -92,7 +92,7 @@ theorem StmtOk.literals {s : StmtW} (h : StmtOk s) : ∀ a ∈ s.literalAtoms, L
   · unfold StmtW.offsetLiterals at ha
     rcases List.mem_append.mp ha with ha | ha
     · obtain ⟨b, hb, m⟩ := List.mem_flatMap.mp ha
-      exact offsets_ok (own b hb) m
+      exact offsets_ok m (own b hb)
     · have t := h.target
       unfold TargetOk at t
       split at ha
@@ -229,9 +229,8 @@ theorem childOf_some {n k : Tree} {p : String} {ps : List String} (h : child? n 
 
 /-- The type a destructuring names. -/
 theorem destructured {n p : Tree} (h : Good n) (hq : n.prod = "let_stmt") (hp : child? n "place" = some p) :
-    ∃ pre x, (match child? n "type_path" with
-      | some q => pathNames (leaves q)
-      | none => (leaf? n .typeid).toList) = pre ++ [x] ∧ Front pre ∧ Word x .typeid := by
+    ∃ pre x, structNames n = pre ++ [x] ∧ Front pre ∧ Word x .typeid := by
+  unfold structNames
   cases hc : child? n "type_path" with
   | some q => exact type_path_names (h.child hc).good (h.child hc).prod
   | none =>
@@ -529,7 +528,7 @@ theorem blocks_ok : ∀ fuel : Nat,
           have := f.size
           exact ⟨f.good, f.prod, by omega⟩
       have hp : (Tree.node q ls).prod = q := rfl
-      generalize Tree.node q ls = n at good sub inside hp ⊢
+      generalize Tree.node q ls = n at good sub inside hp sz ⊢
       rw [stmtAt]
       simp only [Tree.kids]
       rcases List.mem_append.mp qs with qs | qs
