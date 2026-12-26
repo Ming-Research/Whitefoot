@@ -61,10 +61,11 @@ theorem position_info (stands : stmtAt fn.body pt.pos = some s0) :
 /-- A point whose row is its own statement's: no stage of a returned list, and
 no part moved. -/
 theorem statement_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
-    (stands : stmtAt fn.body pt.pos = some s0) (listed : listStage? prm src s0.stmt pt.phase = none)
+    (stands : stmtAt fn.body pt.pos = some s0) (listed : listStage? prm src pt.fn s0.stmt pt.phase = none)
     (moved : partMove? (scopeAt fn pt.pos) s0.stmt = none) :
     ∃ pi, ReadAt prm sp src fn pt s0 pi (actReads prm sp src fn pt) (s0.stmt.tokens.length * 4 + 8) id := by
   obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
+  have named : pt.fn = fn.name := (by simpa using List.find?_some fn_ : fn.name = pt.fn).symm
   refine ⟨pi, {
     row := fun act => ?_
     edges := ?_
@@ -78,7 +79,7 @@ theorem statement_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn
   · unfold sourceRowOf sourceRowWith
     simp only [caller, fn_, info, stmt, scope, listed, moved]
   · unfold symEdgesOf
-    simp only [stands, listed, moved, stmt]
+    simp only [stands, ← named, listed, moved, stmt]
     rfl
   · unfold rowReads
     rw [stands, stmt]
@@ -91,9 +92,10 @@ theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (s
     ∃ pi rd fuel written, ReadAt prm sp src fn pt s0 pi rd fuel written := by
   have same := group
   obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
+  have named : pt.fn = fn.name := (by simpa using List.find?_some fn_ : fn.name = pt.fn).symm
   unfold pointGroup at group
   simp only [fn_, Option.bind_some, info, stmt, scope] at group
-  cases listed : listStage? prm src s0.stmt pt.phase with
+  cases listed : listStage? prm src pt.fn s0.stmt pt.phase with
   | some x =>
     exfalso
     obtain ⟨es, i, second⟩ := x
@@ -142,14 +144,14 @@ theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (s
                 rfl
             rw [plain]
           · unfold symEdgesOf
-            simp only [stands, listed, moved, zero, after, Bool.false_eq_true, ↓reduceIte]
+            simp only [stands, ← named, listed, moved, zero, after, Bool.false_eq_true, ↓reduceIte]
             rfl
           · unfold rowReads
             rw [stands]
             refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
             unfold heldMoves
             rw [stands]
-            simp [listed, moved]
+            simp [← named, listed, moved]
 
 section Begins
 
