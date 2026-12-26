@@ -1,64 +1,31 @@
 name: tmp-walk-time-2078
-# Item #2078: (1) on one case set, is each corpus walk slower with the newer
-# compiler; (2) what does one walk part cost when its cases run on every
-# processor instead of one at a time. Removed once read.
+# Item #2078: build and run time of a unit part at optimization level 3 (what
+# parts 2 to 4 use) and s (what part 1 uses). Removed once read.
 on:
   push:
     branches: ['wf-try/**']
 jobs:
   compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: build the test programs
+      - name: build and run unit parts 2 and 3 at each level
         env:
           CARGO_PROFILE_GATE_LTO: 'off'
           CARGO_INCREMENTAL: '0'
         run: |
           sh .github/host-toolchain.sh start
           sudo sysctl -w kernel.core_pattern=core
-          git worktree add ../old db42f347849f59f38cd0b4ce71d95c159311d8ba
-          git worktree add ../new c47edade5a383a63c2b6037af89e3ec110236952
-          git worktree add ../par c47edade5a383a63c2b6037af89e3ec110236952
-          python3 -I - <<'PY'
-          import pathlib, shutil
-          old = pathlib.Path('../old/tests/conformance')
-          new = pathlib.Path('../new/tests/conformance')
-          shutil.rmtree(new)
-          shutil.copytree(old, new)
-          rows = (old / 'manifest.jsonl').read_text().splitlines(True)
-          is_case = lambda r: r.strip() == '' or r.startswith('#') or '"id"' in r
-          (new / 'manifest.jsonl').write_text(''.join(r for r in rows if is_case(r)))
-          (new / 'annotations.jsonl').write_text(''.join(r for r in rows if not is_case(r)))
-
-          path = pathlib.Path('../par/compiler/tests/conformance/adapter.rs')
-          text = path.read_text()
-          before = '(named.is_none() && sanitizer().is_some()).then(|| {'
-          assert before in text
-          text = text.replace(before, 'named.is_none().then(|| {')
-          before = '.map_or(1, usize::from)\n            .div_ceil(2);\n        run_cases(&walked'
-          assert before in text
-          text = text.replace(before, '.map_or(1, usize::from)\n            .div_ceil(if sanitizer().is_some() { 2 } else { 1 });\n        run_cases(&walked')
-          path.write_text(text)
-          PY
-          for side in old new par; do
-            cargo test --manifest-path ../$side/compiler/Cargo.toml --profile gate --locked --test corpus --no-run
-          done
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
           sh .github/host-toolchain.sh wait
-      - name: one walk part, cases one at a time and on every processor
-        env:
-          CARGO_PROFILE_GATE_LTO: 'off'
-          CARGO_INCREMENTAL: '0'
-        run: |
-          for round in 1 2; do
-            for side in new:serial par:parallel; do
-              tree=${side%:*}
-              # The first tree holds today's cases again for this measurement.
-              if test $tree = new; then (cd ../new && git checkout -q -- tests/conformance); fi
-              echo "== ${side#*:} walk part 2 of 3, round $round"
-              (cd ../$tree/compiler && /usr/bin/time -f "seconds wall %e user %U sys %S" perl ../.github/shard-tests.pl corpus walk-2/3 cargo 2>&1 | grep -E '^seconds|^test result|panicked|test shards|^error' | head -30) || true
+          lscpu | grep 'Model name'
+          for level in 3 s 3 s; do
+            rm -rf compiler/target
+            echo "== level $level"
+            export CARGO_PROFILE_GATE_OPT_LEVEL=$level
+            make -C compiler test-build-unit 2>&1 | grep -E '^real|^== END|Finished|^error' || exit 1
+            for part in 2 3; do
+              make -C compiler test-unit SHARD=$part/4 2>&1 | grep -E '^real|^== END|^test result|panicked|^error' || true
             done
           done
