@@ -13,10 +13,8 @@ jobs:
     timeout-minutes: 40
     env:
       TARGETS: >-
-        Whitefoot.ConcurrencyProof.AtomicInside Whitefoot.DescribeProof.Others.Open
-        Whitefoot.DescribeProof.Others.Nesting Whitefoot.DescribeProof.Others.Stages
-        Whitefoot.DescribeProof.Others.LastBegan Whitefoot.DescribeProof.Forms.Came
-        Whitefoot.DescribeProof.Forms.Inside Whitefoot.DescribeProof.Others.Holds
+        Whitefoot.DescribeProof.Others.Holds Whitefoot.DescribeProof.RootTypes.Proved
+        Whitefoot.DescribeProof.Others.Edges Whitefoot.DescribeProof.Others.Roots
     steps:
       - uses: actions/checkout@v7
         with:
