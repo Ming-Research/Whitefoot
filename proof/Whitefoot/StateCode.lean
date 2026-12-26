@@ -463,14 +463,21 @@ def selectionAt {Ty : Type} (tc : TypeCells Ty) (s : Store) (base : Place)
       | _ => []))
   | _ => none
 
-/-- The run of the elements from the offset `lo` up to `hi` of the run the
-reference value `parent` refers to [REF-4]. -/
-def runPartOf (get : String → Option Held) (parent lo hi : String) : Option Held := do
-  let some (.range b es ks) := get parent | none
-  let some (.owned (.int _ _ l)) := get lo | none
-  let some (.owned (.int _ _ h)) := get hi | none
-  guard (0 ≤ l ∧ l ≤ h ∧ h ≤ Int.ofNat es.length)
-  return .range b ((es.drop l.toNat).take (h.toNat - l.toNat)) ks
+/-- The run of the elements from the offset `lo` up to `hi` of what the
+reference value `parent` refers to [REF-4]: of a run, among its elements; of
+one place, of the type `ty`, among those the store `s` holds there. -/
+def runPartOf {Ty : Type} (tc : TypeCells Ty) (s : Store) (ty : Option Ty) (mode : RangeMode)
+    (get : String → Option Held) (parent lo hi : String) : Option Held := do
+  match ← get parent with
+  | .range b es ks =>
+    let some (.owned (.int _ _ l)) := get lo | none
+    let some (.owned (.int _ _ h)) := get hi | none
+    guard (0 ≤ l ∧ l ≤ h ∧ h ≤ Int.ofNat es.length)
+    return .range b ((es.drop l.toNat).take (h.toNat - l.toNat)) ks
+  | .ref p ks =>
+    let some (.range b es _) := selectionAt tc s p (← ty) get (.interval mode lo hi none) | none
+    return .range b es ks
+  | .owned _ => none
 
 /-- A named reference uses the history and content of its binding.
 A parent still held as a temporary can instead have its capture in
@@ -547,13 +554,16 @@ def rangeAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
     sameHeld (v.own name) (some h) &&
     evalInt σ.toRelSetting f extent == some (Int.ofNat n)
 
-/-- Source evidence for a run taken of the one the reference value `ref`
-refers to: the elements its offsets select there, in order, of the type the
-reference has, with the length the extent gives. -/
+/-- Source evidence for a run taken of the one, or of the place, the reference
+value `ref` refers to: the elements its offsets select there, in order, of the
+type the new reference has, with the length the extent gives. -/
 def sliceAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
     (name ref : String) (mode : RangeMode) (lo hi : String) (ty : σ.Ty) (extent : Term) : Bool :=
   let memo := evalAll σ v st
-  match σ.referent ty, runPartOf (contentIn memo) (st.canon ref) (st.canon lo) (st.canon hi) with
+  let run := σ.rangeCells.bind fun tc =>
+    runPartOf tc a.store ((st.tyOf (st.canon ref)).bind σ.referent) mode (contentIn memo) (st.canon ref) (st.canon lo)
+      (st.canon hi)
+  match σ.referent ty, run with
   | some target, some (.range b es ks) =>
     validReferenceSource st a memo ref true && captureTyped σ target (some mode) a.store b (.range b es ks) &&
       sameHeld (v.own name) (some (.range b es ks)) &&
@@ -995,10 +1005,9 @@ def parentIn (memo : List (String × Option Held)) (proj : Option String) (p : P
 
 /-- Resolve the captured path to physical storage. For a range, the
 array is the one the path names, and each logical slot must be in it and in
-the backing root or parent capture. The array holds a value where the root is
+the backing root or at or below a slot of the parent capture. The array holds a value where the root is
 not a range formal: the version of a range formal has a content whatever its
-array holds. That version lists the elements of its capture alone, so no slot
-below one of them has a place in it.
+array holds. That version lists the elements of its capture.
 An ordinary path has the type and address given by its source. A path below an
 element of a run has those of the element, the run its parent captured being
 such a range.
@@ -1017,7 +1026,7 @@ def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
     decide es.Nodup && (σ.element ty).isSome &&
       known.any (t.capture.leadsTo · b) && ((st.projectionOf t.root).isSome || (ownedAt s b).isSome) &&
       es.all fun q => b.covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone) &&
-        (src.relative (some p) (some parent) q).isSome
+        (src.versionPath (some p) (some parent) q).isSome
   match h with
   | .ref q _ =>
     if t.capture == .plain then

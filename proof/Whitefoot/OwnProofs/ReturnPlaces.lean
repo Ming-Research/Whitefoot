@@ -250,14 +250,14 @@ theorem row_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : Vacant R m
         rw [eq]
         exact hz
       have value : d.store.get? z = some v := value
-      rcases RowOwners.dest_holds d hz' with ⟨y, own⟩ | empty | ⟨u, prim, shape⟩
+      rcases RowOwners.dest_holds d hz' with ⟨y, own⟩ | empty | ⟨_, _, copied⟩
       · exact (outer_binding reach (List.mem_of_find?_eq_some running.2.2.1)
           (by rw [stack]; exact List.mem_cons_self) out y (congrArg Place.root own)).elim
       · rw [empty] at value
         cases value
       · cases v with
         | ref | range => rfl
-        | owned v => exact RowOwners.primitive_quiet (RowEdits.lawful d.toRowWhole) prim (shape v value)
+        | owned v => exact (copied.value v value).2
 
 /-- A strand reads each place a frame of it writes on its return. -/
 theorem dest_read (reach : R.Reached m) (live : m.ended = none) {y : Strand P} (hy : y ∈ m.strands) {k : Frame P}

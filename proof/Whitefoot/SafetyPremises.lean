@@ -175,6 +175,9 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env) (start :
 - `invariantReads`: the bodies list what the loops' invariants and the local
   invariants read, their certificates' steps included, which chapter 7 judges
   there (`InvariantReadsListed`; #762).
+- `copies`: what a return leaves in a binding of a copied type owns nothing
+  (`ReturnedCopiesOwnNothing`; part L2, #1225). `owners` lets such a binding be
+  live at a return, since a returned copy is read and not moved.
 - `handles`, `walks`, `starts` and `edges`: a row neither makes nor drops a
   handle, a scope exit and a start carry the derived walks, and a node's moves
   out of a part leave what its releases need (`RowsKeepHandles`,
@@ -209,6 +212,7 @@ structure OwnershipPremises : Prop where
   states : readOnlyStatesKept (R.cells src) (R.answers src) (R.bodies src) = true
   results : resultsReceived (R.cells src) (R.bodies src) = true
   owners : programReleasesOwners (R.cells src) (R.answers src) (R.bodies src) = true
+  copies : RaceFreeRuns (R.started src start received) env → ReturnedCopiesOwnNothing (w.realized src env start received)
   handles : RaceFreeRuns (R.started src start received) env → RowsKeepHandles (w.realized src env start received)
   walks : RaceFreeRuns (R.started src start received) env → ExitsWalkTheirType (w.realized src env start received)
   starts : RaceFreeRuns (R.started src start received) env → StartsWalkTheirType (w.realized src env start received)
