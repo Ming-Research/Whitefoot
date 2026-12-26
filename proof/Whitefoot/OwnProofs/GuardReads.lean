@@ -449,7 +449,7 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
         rcases AState.mem_bindStates.mp (List.mem_of_find?_eq_some found) with ⟨old, _⟩ | ⟨w, hw, eq⟩
         · rw [← name]
           exact .inl (kept z old ok)
-        · rw [← eq] at name
+        · rw [eq] at name
           rw [← show w.1 = y from name]
           exact .inr (begins w.1 (List.mem_map.mpr ⟨w, hw, rfl⟩))
       · simp only [Bool.and_eq_true, List.all_eq_true] at checked

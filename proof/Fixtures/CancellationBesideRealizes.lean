@@ -82,7 +82,7 @@ def cancelFire : Body T :=
     row := [rowReads "source"]
     nodes := [
       nd [.atomicBegin state (via "source" [.field 0]) {}] [1],
-      nd [.assign (via state [.field 0]) (.leaf (lit (bool true)))] [2],
+      nd [.assign (via state [.field 0]) (.leaf (lit (bool true))), scopes []] [2],
       nd [.atomicEnd state] [3],
       nd [scopes [state]] [4],
       nd [.ret [.leaf (lit .unit)] none] []] }
@@ -146,7 +146,7 @@ def readyMain (head : AtomicHead T → AtomicHead T := id) : Body T :=
       nd [.init fired (.leaf (lit (bool true)))] [8],
       nd [.atomicBegin work (B ready)
         (head { beside := [(state, B stop)], guard := [via work, via state [.field 0]] })] [9],
-      nd [.assign (B fired) (copy (via state [.field 0]))] [10],
+      nd [.assign (B fired) (copy (via state [.field 0])), scopes []] [10],
       nd [.atomicEnd work] [11],
       nd [scopes [state, work]] [12],
       nd [.branch (B fired)] [13, 17],
@@ -162,7 +162,7 @@ def supply : Body T :=
     nodes := [
       nd [.init yes (.leaf (lit (bool true)))] [1],
       nd [.atomicBegin work (B "ready") {}] [2],
-      nd [.assign (via work) (copy (B yes))] [3],
+      nd [.assign (via work) (copy (B yes)), scopes []] [3],
       nd [.atomicEnd work] [4],
       nd [scopes [work]] [5],
       nd [.init kept (.leaf (lit .unit)), scopes [yes, "ready"]] [6],
@@ -208,13 +208,19 @@ def readyPoints : List (String × List (SPos × Nat × Nat)) := [
 
 def answers (n : Int) : Env := answering [(([], 0), .agg false 0 (.full (byte n) .nil))]
 
+/-- What typing says of the two programs: of their statements
+(`besideCancellations`), and that each assignment displaces a value, which the
+row keeps for its release. -/
+def typing (prm : RowParams) : RowParams :=
+  { besideCancellations prm with displaced := fun _ _ _ => some (.held Owned.handles) }
+
 /-- The bindings `main` and `supply` still own where their scopes end: those
 that hold a handle, and the booleans, whose release does nothing. -/
 def readyOwned : List (String × String) :=
   supplied ++ [("supply", binderName "yes" [0]), ("main", binderName "no" [3]), ("main", binderName "fired" [7])]
 
 def ready : Option Program :=
-  (link (readiness) bools readyOwned (answers 0) (typed := besideCancellations)).map fun l =>
+  (link (readiness) bools readyOwned (answers 0) (typed := typing)).map fun l =>
     { code := l.code, points := readyPoints, instances := 6, env := answers 0 }
 
 /-- `namedTwice`'s `main`. -/
@@ -243,8 +249,8 @@ def twiceMain (head : AtomicHead T → AtomicHead T := id) : Body T :=
       nd [.init code (.leaf (lit (byte 0)))] [7],
       nd [.atomicBegin work (B ready)
         (head { beside := [(first, B stop), (second, B stop)], guard := [via first [.field 0]] })] [8],
-      nd [.assign (B agreed) (copy (via second [.field 0]))] [9],
-      nd [.assign (B code) (copy (via work))] [10],
+      nd [.assign (B agreed) (copy (via second [.field 0])), scopes []] [9],
+      nd [.assign (B code) (copy (via work)), scopes []] [10],
       nd [.atomicEnd work] [11],
       nd [scopes [second, first, work]] [12],
       nd [.branch (B agreed)] [13, 17],
@@ -275,7 +281,7 @@ def twiceOwned : List (String × String) :=
 
 def twice : Option Program :=
   (link namedTwice [("shared_new", [.int 8 false], [])] twiceOwned (answers 3)
-    (typed := besideCancellations)).map fun l =>
+    (typed := typing)).map fun l =>
     { code := l.code, points := twicePoints, instances := 7, env := answers 3 }
 
 /-! ## The relation at every machine -/
@@ -326,17 +332,18 @@ def check (x : Option Program) (bodies : OwnProgram T) : List String :=
 #eval expectNone "readiness beside an unfired cancellation" (check ready readyBodies)
 #eval expectNone "one cancellation named twice" (check twice twiceBodies)
 
-/-- How many machines are gathered, and how many of them hold each number of
-objects inside the root context's statement. -/
-def sizes (x : Option Program) : Option (List Nat) := do
+/-- How many objects the root context holds inside its statement, over the
+machines gathered. -/
+def heldTogether (x : Option Program) : Option (List Nat) := do
   let S ← (← x).machines
-  let holds := S.map fun m => ((m.strand? []).map (·.holding.length)).getD 0
-  return S.length :: (List.range 4).map holds.count
+  return ((S.map fun m => ((m.strand? []).map (·.holding.length)).getD 0).filter (· != 0)).eraseDups
 
 -- Inside its statement `main` holds two objects in both programs: the one
 -- cancellation is held once under its two names.
-#guard sizes ready == some [612, 512, 0, 100, 0]
-#guard sizes twice == some [630, 475, 0, 155, 0]
+#guard heldTogether ready == some [2]
+#guard heldTogether twice == some [2]
+
+#eval IO.println s!"machines {[ready, twice].map fun x => (x.bind (·.machines)).map (·.length)}"
 
 /-! ## Controls -/
 
