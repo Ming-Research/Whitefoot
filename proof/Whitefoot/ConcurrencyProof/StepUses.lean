@@ -513,8 +513,11 @@ inductive Src (c : C) (m : Machine P) (x : Strand P) (known : ObjId → Prop) (b
   | begin {f callers store evs t o h next} (ran : Ran c m x f callers store evs (.atomicBegin t h next))
       (named : o ∈ h.held t)
       (seen : ∀ b ∈ RowEvent.accesses evs, .access b ∈ before) : Src c m x known before (.atomicBegin o)
-  | create {o : ObjId} (fresh : m.obj? o = none) (there : known o) : Src c m x known before (.create o)
-  | made {o : ObjId} (kind : ObjKind) (after : .create o ∈ before) (last : ∃ pre, before = pre ++ [.create o]) :
+  | create {o : ObjId} {f callers store evs kind walk value dest next} (fresh : m.obj? o = none) (there : known o)
+      (ran : Ran c m x f callers store evs (.create kind walk value dest next)) : Src c m x known before (.create o)
+  | made {o : ObjId} {f callers store evs walk value dest next} (kind : ObjKind) (after : .create o ∈ before)
+      (last : ∃ pre, before = pre ++ [.create o])
+      (ran : Ran c m x f callers store evs (.create kind walk value dest next)) :
       Src c m x known before (.access { kind := .write, place := ⟨kind.root o, []⟩ })
   | word {o h seen next p w} (owes : x.pending = []) (mode : x.mode = .atomic o h seen next)
       (here : h.words[seen.length]? = some p) (root : p.root = .word w) :
@@ -786,11 +789,11 @@ theorem rowPath {es : List Effect} (recs : m.record = true)
       | [], right =>
         simp only [List.nil_append, List.cons.injEq] at right
         obtain ⟨rfl, _⟩ := right
-        exact ⟨.create absent there, .inr (.inl (by simpa using row_clean evs))⟩
+        exact ⟨.create absent there ran, .inr (.inl (by simpa using row_clean evs))⟩
       | [d], right =>
         simp only [List.cons_append, List.nil_append, List.cons.injEq] at right
         obtain ⟨rfl, rfl, _⟩ := right
-        exact ⟨.made kind (by simp) ⟨_, rfl⟩, .inr (.inr ⟨_, kind, _, rfl, row_clean evs, rfl⟩)⟩
+        exact ⟨.made kind (by simp) ⟨_, rfl⟩ ran, .inr (.inr ⟨_, kind, _, rfl, row_clean evs, rfl⟩)⟩
       | d :: d' :: mid, right =>
         simp at right
     · cases mid with
@@ -798,7 +801,7 @@ theorem rowPath {es : List Effect} (recs : m.record = true)
         simp only [List.append_nil] at left
         simp only [List.nil_append, List.cons.injEq] at right
         obtain ⟨rfl, _⟩ := right
-        exact ⟨.create absent there, .inr (.inl (left ▸ row_clean evs))⟩
+        exact ⟨.create absent there ran, .inr (.inl (left ▸ row_clean evs))⟩
       | cons d mid =>
         simp only [List.cons_append, List.cons.injEq] at right
         obtain ⟨rfl, _⟩ := right

@@ -561,7 +561,7 @@ theorem noSource (shared : OfShared u o) (own : z <+: o.1) {q : Place} (held : u
 theorem uses (shared : OfShared n o) (he : e ∈ stepEvents u n) {f : Bool}
     (use : e.kind.objectUse = some (o, f)) : ¬ z <+: o.1 := by
   intro own
-  obtain ⟨j, low, hj⟩ := MemberObjects.index he
+  obtain ⟨j, low, hj⟩ := HandleOrder.step_index he
   have uses : e.kind.usesObject o = true := by
     unfold EvKind.usesObject
     split
