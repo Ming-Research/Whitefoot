@@ -1479,6 +1479,17 @@ def RunInSlots (σ : StateSetting) (st : State σ) (v : SValuation) (ref : Strin
       t.inSlot σ (contentIndex (evalAll σ v st)) (v.place t.root) (t.projection.bind (contentIn (evalAll σ v st)))
         ((st.rootVer t.root).bind st.tyOf) q = true
 
+/-- Each subscript on the path of the target that leads to what a reference
+holds is a value of `u64` [OP-4]. The key of a map's entry is no such subscript:
+a map has no elements (`StateSetting.element`), so no path through a key leads
+to a place. -/
+def SubscriptsCounted (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (ref : String) (h : Held)
+    (ty : σ.Ty) : Prop :=
+  ∀ t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)),
+    targetAt σ st v s t h ty = true → ∀ x ∈ t.path.subscripts, ∃ z,
+      contentIn (evalAll σ v st) x = some (.owned (.int 64 false z)) ∧
+      typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) = true
+
 /-- Along a run of an activation, each live reference whose target the state
 reads has exactly one selected target, and it resolves to the place the
 reference holds (`SelectedSource`): at a point, and after some of the acts of
@@ -1497,6 +1508,10 @@ reference asks this of it already.
   storage has elements (`RefTarget.inSlot`). The selected target does not say it:
   `targetAt` asks only that each element lies below that place. A loop's header
   that saves the run takes it from here (`SummaryInputs`).
+- The fourth is of the subscripts on that target's path: each is a value of
+  `u64`. The state gives a subscript no type, and the selected target says only
+  that it selects a slot. A header that saves the reference gives its own
+  subscripts these values.
 
 What the store has at that place is `TypesReferents`'. -/
 def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
@@ -1517,12 +1532,18 @@ def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine 
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
       (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
       SelectedSource (R.setting src) (st.applyAll pre) v a1.store ver h ty) ∧
+    (∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
+      (R.setting src).refValid a1.history p.root = true →
+      contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
+      (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
+      (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
+      RunInSlots (R.setting src) (st.applyAll pre) v ver h) ∧
     ∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
       (R.setting src).refValid a1.history p.root = true →
       contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
       (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
-      RunInSlots (R.setting src) (st.applyAll pre) v ver h
+      SubscriptsCounted (R.setting src) (st.applyAll pre) v a1.store ver h ty
 
 /-- #2161. It is to be proved from what an act leaves of the history
 (`historyAfter`) and `DescribePremises.validity`. What other activations leave

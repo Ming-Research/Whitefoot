@@ -1,5 +1,6 @@
 import Fixtures.SelectedReferences
 import Fixtures.HeaderFactsTesting
+import Whitefoot.ChapterSetting
 
 /-!
 # Where the elements of a run a reference variable holds lie
@@ -13,6 +14,11 @@ header and by the header of a loop after it, and empty.
 A ring has no range step [REF-4], so no reference holds a run of one. What the
 clause asks does not depend on which offset a slot has, and so not on where a
 ring's elements begin.
+
+The fourth clause says that each subscript on the path of the selected target is
+a value of `u64` (`SubscriptsCounted`), and is decided of the same roots of runs
+with a literal, a loop's binder and a header's own subscript, below a parameter
+and below a run.
 -/
 
 namespace RunSlots
@@ -114,6 +120,94 @@ def expectSlots (what text : String) (seen : List (HeldRun → Bool)) (called : 
 #eval expectSlots "ofParameter" ofParameter [fun r => r.ofParameter && r.saved] (called := true)
 
 end RunSlots
+
+/-! ## The subscripts on a reference's path -/
+
+namespace RunSlots.Subscripts
+
+open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments SelectedReferences
+
+/-- The path of the target a reference variable selects at a point of a run. -/
+structure HeldPath where
+  subscripts : Nat
+  saved : Bool
+  /-- Whether it goes through what a reference parameter refers to. -/
+  ofParameter : Bool
+  /-- Whether it is of an element of a run. -/
+  ofRun : Bool
+  counted : Bool
+  /-- Whether the same numbers would count at another width. -/
+  narrow : Bool
+  deriving BEq, Repr
+
+/-- The paths the fourth clause of `SelectsReferences` speaks of at an arrival. -/
+def heldPaths {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : ArrivalAt σ) (v : SValuation) : List HeldPath :=
+  let memo := evalAll σ v st
+  st.roots.flatMap fun (root, ver) =>
+    let found : Option (List HeldPath) := do
+      let ty ← (st.tyOf ver).bind σ.referent
+      guard (st.readsTarget ver && st.placesKnown ver)
+      let p ← a.place root
+      guard (σ.refValid a.history p.root)
+      let h ← contentIn memo ver
+      let selected : List RefTarget := (st.targetsOf st.nodes.length ver).filter fun t =>
+        t.selected v memo && targetAt σ st v a.store t h ty
+      return selected.map fun (t : RefTarget) =>
+        let counts := fun (bits : Nat) => t.path.subscripts.all fun x =>
+          match contentIn memo x with
+          | some (.owned (.int b s z)) =>
+            (bits != 64 || (b == 64 && !s)) && typedHeld σ (.owned (.int bits false z)) (σ.int 64 false)
+          | _ => false
+        { subscripts := t.path.subscripts.length, saved := t.capture.isSaved
+          ofParameter := (st.formal? t.root).isSome
+          ofRun := match t.capture with
+            | .element .. => true
+            | _ => false
+          counted := counts 64, narrow := counts 32 }
+    found.getD []
+
+def pathsAlong (text : String) : Except String (List HeldPath) := do
+  let r ← followRun DeclaredPlaces.params text
+  let found ← r.carries.mapM fun (k : FactsCarry) => do
+    let some f := atPoint k.prev | return []
+    let st ← r.stateOf f
+    return heldPaths st (r.read k f) (r.value k f)
+  return found.flatten
+
+/-- A literal, a loop's binder, and what a header saved of either. -/
+def written := program "" (lines ([four, "let r = &v[1_u64];"] ++ twice "i" ["set r^ = 9_u64;", "set r = &v[i];"] ++
+  ["set r^ = 8_u64;"] ++ reads))
+
+/-- The same below a parameter. -/
+def ofParameter := program ("fn work(part: &Array<u64, 4>) -> made: u64 writes(part) {\n" ++
+    "".intercalate (lines (["let r = &part^[1_u64];"] ++ twice "i" ["set r^ = 9_u64;", "set r = &part^[i];"]) |>.map (· ++ "\n")) ++
+    "  return 3_u64;\n}\n\n")
+  (lines ([four, "work(part: &v);"] ++ reads))
+
+/-- An element of a run of an array that is itself an element. -/
+def belowRun := program "" (lines ([four, "let w = array_filled::<Array<u64, 4>, 2>(value: v);", "let k = 1_u64;",
+  "let s = &w[k][0_u64..3_u64];", "let r = &s^[1_u64];", "set r^ = 9_u64;", "let e = w[k][1_u64];", "let g = e;"]))
+
+def expectCounted (what text : String) (seen : List (HeldPath → Bool)) : IO Unit :=
+  expectRun what (fun ps => ps.all (fun p => p.counted && (p.subscripts == 0 || !p.narrow)) &&
+    seen.all fun f => ps.any f) (pathsAlong text)
+
+#eval expectCounted "written" written
+  [fun p => p.subscripts == 1 && !p.saved, fun p => p.subscripts == 1 && p.saved]
+#eval expectCounted "ofParameter" ofParameter
+  [fun p => p.ofParameter && p.subscripts == 1 && !p.saved, fun p => p.ofParameter && p.subscripts == 1 && p.saved]
+#eval expectCounted "belowRun" belowRun [fun p => p.ofRun && p.subscripts == 1, fun p => !p.ofRun && p.subscripts == 1]
+
+/-- The entry of a map under a key is no element: a type with keys has none, so
+no path through one leads to a place, and the clause asks nothing of the key. -/
+theorem key_leads_nowhere (I : ChapterInput) {t : Ty} (keyed : I.cells.keyed t = true) (key : String) (rest : SPath) :
+    I.element (.owned t) = none ∧ pathTy I.chapterSetting (.owned t) (.index key :: rest) = none := by
+  have none_ : I.element (.owned t) = none := by simp [ChapterInput.element, keyed]
+  refine ⟨none_, ?_⟩
+  have none' : I.chapterSetting.element (.owned t) = none := none_
+  simp [pathTy, none']
+
+end RunSlots.Subscripts
 
 /-! ## A ring whose elements begin past the first slot -/
 
