@@ -191,6 +191,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
       h.ownership.transfers h.ownership.named h.ownership.states h.ownership.results
       (h.ownership.handles free) (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
       h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents free)
+      (h.ownership.types free) h.ownership.literals
   have ctx : StopsExcluded (R.code src) env .contexts := contextStopsExcluded choice h.contexts h.rows.texts free
   intro m reach s why stuck
   cases owner : stuckOwner why with
