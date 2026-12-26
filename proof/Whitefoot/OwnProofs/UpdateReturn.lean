@@ -351,7 +351,8 @@ theorem callers_here (stack : d.st.frames = d.f :: callers)
   let ⟨fn, r, b, a, here, share, agree⟩ :=
     Suspended.here_at d stack callers [] d.f (by rw [stack]; exact List.suffix_refl _)
       (fun _ entry => .inl (entry_writes (view := id) entry))
-      (fun _ entry => .inl (entry_writes (view := parts d.R) entry)) before (by rw [← stack]; exact suffix)
+      (fun _ entry => .inl (entry_writes (view := parts d.R) entry)) (entry_not_constant d stack before)
+      before (by rw [← stack]; exact suffix)
   ⟨fn, r, b, a, here, share.imp fun _ held => held.1, agree⟩
 
 /-! ### The place before the write -/

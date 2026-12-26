@@ -91,19 +91,6 @@ section Written
 variable {Ty : Type} [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
-/-- A place whose last step names a stored word has the word's type. -/
-theorem measure_ty {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty} {i : Nat} {T : Ty}
-    (last : p.steps.getLast? = some (.measure i)) (h : b.placeTy tc p = some T) : T = tc.word := by
-  obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp last
-  unfold Body.placeTy at h
-  obtain ⟨t, _, ht⟩ := Option.bind_eq_some_iff.mp h
-  unfold stepsTy at ht
-  rw [hys, List.foldl_append] at ht
-  simp only [List.foldl_cons, List.foldl_nil] at ht
-  obtain ⟨_, _, e⟩ := Option.bind_eq_some_iff.mp ht
-  exact (Option.some.inj e).symm
-
-omit [DecidableEq Ty] in
 /-- A stored word a typed place names is a descriptor word [TYPE-12]. -/
 theorem measure_bound {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty} {i : Nat} {T : Ty}
     (last : p.steps.getLast? = some (.measure i)) (h : b.placeTy tc p = some T)

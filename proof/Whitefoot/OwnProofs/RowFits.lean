@@ -152,12 +152,12 @@ theorem kept_fit (respects : Respects d k) (under : ∀ a ∈ k.under, a ∈ row
         · exact (word_slots eq word).elim
     · intro h mem c t e cover eq address el w held
       rcases List.mem_append.mp mem with pending | old
-      · rcases RowOwners.dest_holds d pending with ⟨y, own⟩ | empty | ⟨u, prim, shape⟩
+      · rcases RowOwners.dest_holds d pending with ⟨y, own⟩ | empty | ⟨_, _, copied⟩
         · have len := congrArg (fun q : Place => q.path.length) (own.symm.trans eq)
           simp [Place.binding, Place.below] at len
         · rw [empty] at held
           cases held
-        · exact slotsPart_of_primitive prim (shape _ held)
+        · exact copied_slots copied eq (by rw [copied.roots]; exact address) el held
       · obtain ⟨_, typedH⟩ := holes h old
         have fixed : ∀ k, h.root ≠ .constant k := by
           rw [eq]

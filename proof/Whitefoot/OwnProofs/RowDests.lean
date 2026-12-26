@@ -7,17 +7,20 @@ import Whitefoot.OwnProofs.StructuralRow
 
 A call or an update leaves its control a place to write when the callee
 returns (`Control.pendingDest`). An update's target lies, outside the
-activation, under a `writes` entry (`dest_origin`), but it can have a
-primitive type, and then no check compares it with the references of the
-frames that wait. It is still above no place that the row keeps and that has
-a typed address or a storage's slots below it (`dest_above`). Such a target
-holds a value when the update selects it (`dest_held`), and held one when the
-row started, because the row keeps what lies above a kept place. That value
-is an aggregate or, at a map's slots, the map's contents (`slotsPart`): it has
-its type's shape, and a type with a part under it is not primitive
-(`above_parts`). The row leaves the place such a value too, while
-a place its control writes later holds, when the row ends, nothing or a
-primitive's value (`RowOwners.dest_holds`).
+activation, under a `writes` entry (`dest_origin`). It is above no place that
+the row keeps and that has a typed address or a storage's slots below it
+(`dest_above`), so it ends no reference a waiting frame holds.
+
+Such a target holds a value when the update selects it (`dest_held`), and held
+one when the row started, because the row keeps what lies above a kept place.
+That value is an aggregate or, at a map's slots, the map's contents
+(`slotsPart`): it has its type's shape, and a type with a part under it is not
+primitive (`above_parts`). The row leaves the place such a value too. When the
+row ends, a target its first argument moved holds nothing, and a copied one a
+value of its type (`RowOwners.dest_holds`). If that type is primitive, the
+value has no parts. Otherwise the target lies under a structural entry
+(`copied_origin`), and those entries replace no proper ancestor of a kept
+place.
 -/
 
 namespace Kernel
@@ -172,21 +175,14 @@ end Above
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowDone C P Ty} {k : Limits} {z w q : Place}
 
-/-- A place the row's control writes later has an origin of a write of the
-row: a result goes to a binding of the activation, and the row covers an
-update's target for a write. -/
-theorem dest_origin (d : RowDone C P Ty) {q : Place} (hq : q ∈ d.ctl.pendingDest) :
-    WriteSource.Origin d.toRowRun q := by
-  have acts := d.stepChecks.1
-  simp only [stepActs, Bool.and_eq_true] at acts
-  rcases RowOwners.pending_shape acts.2 hq with ⟨_, y, _, _, eq⟩ | ⟨p, f, args, ws, last, _, hit⟩
-  · exact .own y (by rw [eq]; rfl)
-  obtain ⟨l, hl, here⟩ := List.any_eq_true.mp hit
-  obtain ⟨_, _, _, _, _, covered, _⟩ := d.reached.1
-  have all := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp covered).2 d.body d.atNode
-    (Realized.ins_of_stateAt d.body d.state) (StructuralRow.split_last last)
-  have under : underRow d.context.tc d.context.proves d.context.body.row true l = true :=
-    List.all_eq_true.mp (Bool.and_eq_true_iff.mp all).2 l hl
+/-- A place a location of an update's target selects has an origin among
+entries that cover the location for a write. -/
+private theorem target_origin (d : RowDone C P Ty) {row : List RowEntry} {q : Place} {p : RPlace Ty} {f : Nat}
+    {args : List (Arg Ty)} {ws : List (RPlace Ty)} (last : d.node.evs.getLast? = some (.update p f args ws))
+    {l : Loc Ty} (hl : l ∈ resolve (stateBeforeLast d.context d.input d.node.evs) p)
+    (here : concretizesB d.R.tc (d.R.val d.m d.f) d.store d.f.act l q = true)
+    (under : underRow d.context.tc d.context.proves row true l = true) :
+    WriteSource.OriginIn d.toRowRun row q := by
   have refs := (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).2.1
   rcases WriteSource.location_source d.toRowRun under here (fun name _ => refs name) with
     ⟨e, mem, hw, z, hz, cover⟩ | ⟨y, _, root⟩ | ⟨y, o, root, proot, bound⟩
@@ -205,23 +201,45 @@ theorem dest_origin (d : RowDone C P Ty) {q : Place} (hq : q ∈ d.ctl.pendingDe
     rw [only] at last
     simp at last
 
-/-- The control of a step whose node ends with an update calls. -/
-theorem update_call {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
-    {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId} {ctl : Control P}
-    (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) (pending : ctl.pendingDest = [q])
-    {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
-    (last : evs.getLast? = some (.update p f args ws)) :
-    ∃ entry actual resume, ctl = .call entry actual [q] resume := by
-  unfold controlMatches at hc
-  generalize nodeReleases c st0 evs = pair at hc
-  obtain ⟨rels, ends⟩ := pair
-  cases ctl
-  case call entry actual dests resume =>
-    have eq : dests = [q] := pending
-    rw [eq]
-    exact ⟨entry, actual, resume, rfl⟩
-  case create kind walk value dest n => cases kind <;> simp [last] at hc
-  all_goals first | (simp [last] at hc; done) | (simp [Control.pendingDest] at pending; done)
+/-- A place the row's control writes later has an origin of a write of the
+row: a result goes to a binding of the activation, and the row covers an
+update's target for a write. -/
+theorem dest_origin (d : RowDone C P Ty) {q : Place} (hq : q ∈ d.ctl.pendingDest) :
+    WriteSource.Origin d.toRowRun q := by
+  have acts := d.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  rcases RowOwners.pending_shape acts.2 hq with ⟨_, y, _, _, eq⟩ | ⟨p, f, args, ws, last, _, hit⟩
+  · exact .own y (by rw [eq]; rfl)
+  obtain ⟨l, hl, here⟩ := List.any_eq_true.mp hit
+  obtain ⟨_, _, _, _, _, covered, _⟩ := d.reached.1
+  have all := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp covered).2 d.body d.atNode
+    (Realized.ins_of_stateAt d.body d.state) (StructuralRow.split_last last)
+  exact target_origin d last hl here (List.all_eq_true.mp (Bool.and_eq_true_iff.mp all).2 l hl)
+
+/-- A copied target whose type is not primitive has an origin among the
+structural entries of the row (`structuralWritesCovered`). -/
+private theorem copied_origin (d : RowDone C P Ty) {q : Place} {p : RPlace Ty} {t : Ty}
+    (copied : RowOwners.Copied d q p t) (parts : d.R.tc.primitive t = false) :
+    WriteSource.OriginIn d.toRowRun (d.b.structuralRow d.R.tc).row q := by
+  obtain ⟨f, args, ws, last⟩ := copied.last
+  have acts := d.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  have hq : q ∈ d.ctl.pendingDest := by
+    rw [copied.pending]
+    exact List.mem_singleton_self _
+  rcases RowOwners.pending_shape acts.2 hq with ⟨_, y, _, _, eq⟩ | ⟨p', f', args', ws', last', _, hit⟩
+  · exact .own y (by rw [eq]; rfl)
+  obtain ⟨rfl, _⟩ := Ev.update.inj (Option.some.inj (last.symm.trans last'))
+  obtain ⟨l, hl, here⟩ := List.any_eq_true.mp hit
+  obtain ⟨_, _, _, _, _, covered, _⟩ := d.reached.1
+  have rows := (Bool.and_eq_true_iff.mp covered).1
+  unfold structuralWritesCovered at rows
+  have checked := RowOwners.evs_check _ rows d.body d.atNode
+    (Realized.ins_of_stateAt d.body d.state) (StructuralRow.split_last last)
+  have structural : d.b.structural d.R.tc p = true := by simp [Body.structural, copied.type, parts]
+  have all := (Bool.and_eq_true_iff.mp checked).2
+  simp only [structural, Bool.not_true, Bool.false_or] at all
+  exact target_origin d last hl here (List.all_eq_true.mp all l hl)
 
 /-- A place the row's control writes later, above a kept place, is a binding
 of the activation or held a value when the row started. -/
@@ -270,14 +288,17 @@ private theorem target_shape (d : RowDone C P Ty) {a : Place} (mem : a ∈ rowHo
 
 /-- A place the row's control writes later is above no kept place, where it
 covers a typed address that is below it or has a type with parts. -/
-theorem dest_above (respects : Respects d k) (hq : q ∈ d.ctl.pendingDest) (outside : Outside d q.root)
-    (kept : k.kept z) (above : q.covers z = true) (lt : q.path.length < z.path.length) {T : Ty}
+theorem dest_above (respects : Respects d k) (writes : ∀ p, Entry d p → ∀ c, p.root ≠ .constant c)
+    (hq : q ∈ d.ctl.pendingDest) (outside : Outside d q.root) (kept : k.kept z)
+    (above : q.covers z = true) (lt : q.path.length < z.path.length) {T : Ty}
     (address : RowEdit.addressTy d.R.tc d.m.store (startTy d.toRowContext) w = some T) (cover : q.covers w = true)
     (plain : (d.R.tc.primitive T || d.R.tc.handle T) = false ∨ q.path.length < w.path.length) : False := by
   have notOwn : ∀ y, q ≠ Place.binding d.f.act y := fun y eq => outside.own y (congrArg Place.root eq)
   have held := (dest_held respects hq kept above lt).resolve_left fun ⟨y, eq⟩ => notOwn y eq
-  obtain ⟨e, he, writes, r, hr, over⟩ := outside.entry (dest_origin d hq)
-  obtain ⟨a, mem, rfl, _⟩ := entry_hole d.toRowContext he writes hr []
+  have entry := outside.entry (dest_origin d hq)
+  have nc := writes q entry
+  obtain ⟨e, he, write, r, hr, over⟩ := entry
+  obtain ⟨a, mem, rfl, _⟩ := entry_hole d.toRowContext he write hr []
   have top := ov_covers_trans (ov_covers_below a _) over
   obtain ⟨x, U, coverA, addressX, fit⟩ := target_shape d mem ⟨T, address⟩ (ov_covers_trans top cover)
   have start := above_parts (lawful d.toRowWhole) fit addressX (ov_covers_trans coverA top) address cover plain held
@@ -286,12 +307,16 @@ theorem dest_above (respects : Respects d k) (hq : q ∈ d.ctl.pendingDest) (out
       cases same with
       | same => exact old
       | agg | keyed => exact ⟨_, rfl, rfl⟩) start
-  rcases RowOwners.dest_holds d hq with ⟨y, own⟩ | empty | ⟨t, prim, shape⟩
+  rcases RowOwners.dest_holds d hq with ⟨y, own⟩ | empty | ⟨p, t, copied⟩
   · exact notOwn y own
   · rw [empty] at value
     cases value
-  · rw [slotsPart_of_primitive prim (shape _ value)] at parts
-    cases parts
+  · cases prim : d.R.tc.primitive t with
+    | true =>
+      rw [slotsPart_of_primitive prim (copied.value _ value).1] at parts
+      cases parts
+    | false =>
+      exact structural_protected respects kept (copied_origin d copied prim) nc q above lt (ov_covers_refl q)
 
 end RowEdits
 end Kernel

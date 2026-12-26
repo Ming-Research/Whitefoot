@@ -139,8 +139,9 @@ abbrev RangeMode := RangeKind
 elements, or the place `below` what the reference value `parent` refers to:
 a run, and `below` starts with the offset of one of its elements [REF-4], or
 one place a header saved. An
-interval uses the values of its two endpoints at formation. A
-subrange also records the earlier selection it slices. A loop's header knows
+interval uses the values of its two endpoints at formation, and records the
+reference value it is taken through, if any: to an earlier selection it slices,
+or to the one place whose elements it selects. A loop's header knows
 a run, or a place at or below a known one, only as the reference its holder
 has in the iteration (`saved`), with the kind of the run where it is one. -/
 inductive Capture where

@@ -761,7 +761,9 @@ row drops or makes a handle, or leaves a temporary its node releases of
 another shape than the release's type (`RowsKeepHandles`); or a walk its scope
 exit carries ends other handles than its type's derived walk, or than the
 handles the value holds, at the value the release meets, each release
-consuming its place before the next (`ExitsWalkTheirType`); or the last
+consuming its place before the next (`ExitsWalkTheirType`); or its return
+leaves a value with release work in a binding of a copied type
+(`ReturnedCopiesOwnNothing`); or the last
 return of a started context meets a walk that ends other handles of the
 result than the walk of the function's result type (`StartsWalkTheirType`,
 read at the one value the walk is applied to). -/
@@ -791,8 +793,20 @@ def premiseFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (f : Fr
               | _ => true
             (acc.1 && ok, (acc.2.put q none).getD acc.2)) (true, store)).1
       | _ => true
+    let copies : Bool :=
+      match ctl with
+      | .ret _ =>
+        (store.activationRoots f.act).all fun r =>
+          match r, store.root? r with
+          | .binding _ x, some (.owned v) =>
+            (match c.body.decl? x with
+             | some (t, .own) => copyOwnsNothing cells t v
+             | _ => true)
+          | _, _ => true
+      | _ => true
     (if kept && tempsFit then [] else [("RowsKeepHandles", here)]) ++
       (if walks then [] else [("ExitsWalkTheirType", here)]) ++
+      (if copies then [] else [("ReturnedCopiesOwnNothing", here)]) ++
       (if resultWalked cells m f c.body.result ctl then [] else [("StartsWalkTheirType", here)])
   | _, _ => []
 

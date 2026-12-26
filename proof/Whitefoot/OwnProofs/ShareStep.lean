@@ -148,8 +148,8 @@ theorem share_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
     simp only [evTyped] at typed
     split at typed
     · rename_i tx th decl place
-      simp only [Bool.and_eq_true, beq_iff_eq] at typed
-      exact ⟨tx, decl, by rw [typed.2]; exact typed.1.1⟩
+      simp only [Bool.and_eq_true] at typed
+      exact ⟨tx, decl, further_handle typed.1 typed.2⟩
     · cases typed
   have own : d.b.isOwn name = true := by simp [Body.isOwn, decl]
   have out : ∃ u, d.output = (writeEffect d.context u (wholeOf name)).bind name := by

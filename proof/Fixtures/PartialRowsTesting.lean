@@ -650,7 +650,7 @@ def anyStop (L : Lowered) : Nat → Machine Pt → Option String
 premise added to that statement is removed here. -/
 def notTakenLater : List String :=
   ["resultsReceived", "programReleasesOwners", "releaseInputsFormed", "RowsKeepHandles",
-    "ExitsWalkTheirType", "StartsWalkTheirType"]
+    "ExitsWalkTheirType", "StartsWalkTheirType", "ReturnedCopiesOwnNothing"]
 
 /-- Where a run is stuck for a reason of chapter 7's at an access of an event
 past its first, every boundary before an event of the row holding what

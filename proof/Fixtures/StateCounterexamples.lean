@@ -4969,8 +4969,8 @@ def mappedAt (st : Cx) (v : SValuation) (i : Int) (term : Term) : Bool :=
 def logical : RangeSource := ⟨"p^", "s", some "p"⟩
 def parentHeld : Option Held := some (.range (pl "xs") [slot 0, slot 1])
 def childHeld : Option Held := some (.range (pl "xs") [slot 1])
-#guard logical.relative none parentHeld (slot 1) == some [1]
-#guard (logical.relative none childHeld (slot 0)).isNone
+#guard logical.versionPath none parentHeld (slot 1) == some [1]
+#guard (logical.versionPath none childHeld (slot 0)).isNone
 #guard (logical.contents none parentHeld childHeld (some projected)).any (·.same (projV [7]))
 -- A call that writes the whole subrange takes only its slot of the
 -- returned capture, whatever the entries before it left there.

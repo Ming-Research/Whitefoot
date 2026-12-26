@@ -132,6 +132,23 @@ def runPartWritten : String := "pick(v: &Array<u64, 4>) -> r: u64 reads(v), writ
     | .slice .. => true
     | _ => false
 
+/-- A run up to `hi` of the array a reference bound again names, whose place
+the code does not know: formed from the reference's value as `resliced`'s, it
+has the four elements of the array to select among [REF-4]. -/
+def ofRebound (hi : Nat) : String :=
+  fnProgram "part_of(a: &Array<u64, 4>, b: &Array<u64, 4>) -> r: u64 reads(a), reads(b)" []
+    ["let slot = a;", "set slot = b;", s!"let sub = &slot^[0_u64..{hi}_u64];", "return 0_u64;"]
+
+/-- The same of an element of a run the function forms. -/
+def ofElement (hi : Nat) : String :=
+  fnProgram "part_of(v: &Array<Array<u64, 4>, 2>) -> r: u64 reads(v)" []
+    ["let run = &v^[0_u64..2_u64];", s!"let sub = &run^[1_u64][0_u64..{hi}_u64];", "return 0_u64;"]
+
+#guard [ofRebound 4, ofElement 4].all fun text => (treeOf text).any fun tree =>
+  ((symOf tree).transfers srcDerives).any fun (_, _, acts) => acts.any fun
+    | .slice .. => true
+    | _ => false
+
 def functions : List Judged :=
   withAndWithout "a division by a divisor that may be zero" "half(a: u64, b: u64) -> r: u64 pure"
     ["requires b >= 1_u64"] ["return a / b;"] { row := 1 } ++
@@ -148,6 +165,10 @@ def functions : List Judged :=
     (always := ["requires hi <= 4_u64"]) ++
   [{ what := "a run past a run bound again", text := resliced 3, refused := { range := 1 } },
    { what := "a run in a run bound again", text := resliced 2 },
+   { what := "a run past an array a rebound reference names", text := ofRebound 5, refused := { range := 1 } },
+   { what := "a run of an array a rebound reference names", text := ofRebound 4 },
+   { what := "a run past an element", text := ofElement 5, refused := { range := 1 } },
+   { what := "a run of an element", text := ofElement 4 },
    { what := "a subscript past a local run", text := throughRun runPart [] 2, refused := { subscript := 1 } },
    { what := "a subscript in a local run", text := throughRun runPart [] 1 },
    { what := "a subscript past a local run after a write",

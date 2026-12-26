@@ -91,7 +91,7 @@ theorem targets_step (x : RowAccess d.toRowRun) (typed : TargetsTyped d x.before
 
 /-- A place with an origin among the structural entries covers no proper
 ancestor of a kept place. -/
-private theorem structural_protected (respects : Respects d k) (kept : k.kept z)
+theorem structural_protected (respects : Respects d k) (kept : k.kept z)
     (origin : WriteSource.OriginIn d.toRowRun (d.b.structuralRow d.R.tc).row p) (nc : ∀ c, p.root ≠ .constant c) :
     Protected p z := by
   by_cases root : p.root = z.root
