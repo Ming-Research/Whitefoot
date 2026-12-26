@@ -274,6 +274,30 @@ theorem destructured {n p : Tree} (h : Good n) (hq : n.prod = "let_stmt") (hp : 
         rw [e1, e2, e3, ex] at hc
         simp [child?, Tree.kids, Tree.prod] at hc
 
+theorem fieldBinds_ok {w : Where} {n : Tree} (h : Good n) : Fine w.file (fieldBinds w n).2 := by
+  unfold fieldBinds gather
+  refine fine_join fun m hm => ?_
+  obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hm
+  cases hl : child? n "fieldbind_list" with
+  | none =>
+    rw [hl] at hb
+    cases hb
+  | some l =>
+    rw [hl] at hb
+    have f := (h.child hl).good.childIn (p := "fieldbind") hb
+    have s := f.good.rhs f.prod (e := .seq [.term .ident, k ":", .term .ident]) (by decide +kernel)
+    obtain ⟨x, b1, e1, _, h1⟩ := seq_term s
+    obtain ⟨c, b2, e2, _, h2⟩ := seq_term h1
+    obtain ⟨y, b3, e3, _, h3⟩ := seq_term h2
+    cases inv_seqNil h3
+    have lv : leaves b = [x, c, y] := by
+      show toksOf b.kids = _
+      rw [e1, e2, e3]
+      rfl
+    unfold readFieldBind
+    rw [lv]
+    exact fine_empty _
+
 theorem readLet_ok {w : Where} {n : Tree} (h : Good n) (hq : n.prod = "let_stmt")
     (value : childOf n ["value_if", "value_match"] = none ∨ leaf? n .ident = none) :
     GivesStmt w.file (readLet w n) := by
@@ -292,11 +316,11 @@ theorem readLet_ok {w : Where} {n : Tree} (h : Good n) (hq : n.prod = "let_stmt"
       dsimp only
       rw [nm]
       have fu := pathUse_fine w .typeName (pathOf (pre ++ [x])) (site := spanOf w.file (pre ++ [x])) rfl
-      refine ⟨_, rfl, (fu.append (fine_roots _ _)).append fine, fun scope site => ⟨fun e he => (by cases he), ok,
+      refine ⟨_, rfl, ((fu.append (fine_roots _ _)).append (fieldBinds_ok h)).append fine, fun scope site => ⟨fun e he => (by cases he), ok,
         front_type front wx, rfl⟩, fun r hr scope site => ⟨fun e he => (by cases he), ?_⟩⟩
       intro q xs bs rest src moved e
       cases e
-      exact pathUse_covered (w := w) rfl (within_append.mp (within_append.mp hr).1).1
+      exact pathUse_covered (w := w) rfl (within_append.mp (within_append.mp (within_append.mp hr).1).1).1
     | none =>
       obtain ⟨x, hx⟩ : ∃ x, leaf? n .ident = some x := by
         rcases h.oneOf hq [.ident] ["place"] (by decide +kernel) with ⟨y, hy, t, e⟩ | ⟨p, hp, k', e⟩
@@ -397,16 +421,16 @@ theorem headerProofs_ok {w : Where} {n : Tree} (h : Good n) : Fine w.file (heade
 
 /-! ## Statements with blocks -/
 
-theorem armHead_ok {n : Tree} (h : Good n) (hq : n.prod = "arm") : ∃ v, armHead n = some v ∧ HeadOk v := by
+theorem armHead_ok {w : Where} {n : Tree} (h : Good n) (hq : n.prod = "arm") : Gives w.file HeadOk (armHead w n) := by
   unfold armHead
   cases h1 : leaf? n .typeid with
-  | some v => exact ⟨_, rfl, trivial⟩
+  | some v => exact ⟨_, rfl, fieldBinds_ok h, trivial⟩
   | none =>
     cases h2 : leaf? n .literal with
-    | some t => exact ⟨_, rfl, literal_ok (h.word h2).sat⟩
+    | some t => exact ⟨_, rfl, fine_empty _, literal_ok (h.word h2).sat⟩
     | none =>
       cases h3 : leaf? n .ident with
-      | some x => exact ⟨_, rfl, trivial⟩
+      | some x => exact ⟨_, rfl, fine_empty _, trivial⟩
       | none =>
         have other : writes n "else" = true := by
           rcases h.oneOf hq [.typeid, .literal, .ident, .fixed "else"] [] (by decide +kernel) with ⟨y, hy, t, e⟩ | ⟨p, no, _⟩
@@ -419,14 +443,15 @@ theorem armHead_ok {n : Tree} (h : Good n) (hq : n.prod = "arm") : ∃ v, armHea
           · cases no
         dsimp only
         rw [ite_eq_left other]
-        exact ⟨_, rfl, trivial⟩
+        exact ⟨_, rfl, fine_empty _, trivial⟩
 
 theorem readHead_ok {w : Where} {n : Tree} (h : Good n) (hq : n.prod = "arm") :
     Gives w.file (fun x : ArmHead × Modules.Site => HeadOk x.1) (readHead w n) := by
-  obtain ⟨v, e, ok⟩ := armHead_ok h hq
+  obtain ⟨v, e, fine, ok⟩ := armHead_ok (w := w) h hq
   unfold readHead
+  dsimp only
   rw [e]
-  exact ⟨_, rfl, fine_empty _, ok⟩
+  exact ⟨_, rfl, fine, ok⟩
 
 theorem readCounted_ok {w : Where} {n : Tree} (h : Good n) (hq : n.prod = "for_stmt") (inner : Nat) :
     GivesStmt w.file (readCounted w n inner) := by

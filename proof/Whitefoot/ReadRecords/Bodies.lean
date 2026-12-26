@@ -33,11 +33,15 @@ def Block.unread (w : Where) (n : Tree) (k : Nat) : Block := { next := k, met :=
 
 /-! ## Statements without blocks -/
 
+/-- A field and its binder. -/
+def readFieldBind (w : Where) (n : Tree) : Got (Option (String × String)) :=
+  match leaves n with
+  | [f, _, x] => (some (f.text, x.text), {})
+  | _ => missing w n
+
 /-- A destructuring's or an arm's pairs of a field and its binder. -/
-def fieldBinds (n : Tree) : List (String × String) :=
-  ((((child? n "fieldbind_list").map (children · "fieldbind")).getD []).map leaves).filterMap fun
-    | [f, _, x] => some (f.text, x.text)
-    | _ => none
+def fieldBinds (w : Where) (n : Tree) : Got (List (String × String)) :=
+  gather (readFieldBind w) (((child? n "fieldbind_list").map (children · "fieldbind")).getD [])
 
 /-- A LABEL's name, without its `@`. -/
 def labelOf (n : Tree) : Option String := (leaf? n .label).map fun t => charsText (t.text.toList.drop 1)
@@ -62,9 +66,10 @@ def readLet (w : Where) (n : Tree) : Got (Option StmtKind) :=
     let q := pathOf names
     let site := spanOf w.file names
     let src := readPlace w p
-    (some (.letDestr q [] (fieldBinds n) (writes n "..") src.1 (writes n "move")),
+    let bs := fieldBinds w n
+    (some (.letDestr q [] bs.1 (writes n "..") src.1 (writes n "move")),
       pathUse w .typeName q site ++
-      { roots := [{ cls := .destructuring, head := some { tok := .name q 0, sites := { argument := site } } }] } ++ src.2)
+      { roots := [{ cls := .destructuring, head := some { tok := .name q 0, sites := { argument := site } } }] } ++ bs.2 ++ src.2)
   | none, none, some r =>
     match leaf? n .ident with
     | some x =>
@@ -124,18 +129,17 @@ def branches (n : Tree) : List Tree × List Tree :=
   (first.filter (·.prod == "stmt"), (n.kids.drop first.length).filter (·.prod == "stmt"))
 
 /-- An arm's head: a variant's, a literal, a const's name or `else`. -/
-def armHead (n : Tree) : Option ArmHead :=
+def armHead (w : Where) (n : Tree) : Got (Option ArmHead) :=
   match leaf? n .typeid, leaf? n .literal, leaf? n .ident with
-  | some v, _, _ => some (.variant v.text (fieldBinds n) (writes n ".."))
-  | none, some t, _ => let (text, suffix) := literalParts t; some (.lit text suffix)
-  | none, none, some x => some (.name x.text)
-  | none, none, none => if writes n "else" then some .otherwise else none
+  | some v, _, _ => let bs := fieldBinds w n; (some (.variant v.text bs.1 (writes n "..")), bs.2)
+  | none, some t, _ => let (text, suffix) := literalParts t; (some (.lit text suffix), {})
+  | none, none, some x => (some (.name x.text), {})
+  | none, none, none => if writes n "else" then (some .otherwise, {}) else missing w n
 
 /-- An arm's head with the arm's span. -/
 def readHead (w : Where) (n : Tree) : Got (Option (ArmHead × Modules.Site)) :=
-  match armHead n with
-  | some h => (some (h, nodeSpan w.file n), {})
-  | none => missing w n
+  let h := armHead w n
+  (h.1.map (·, nodeSpan w.file n), h.2)
 
 /-- A counted loop, `inner` being its block: its label, its binder and its two
 bounds. -/
@@ -161,7 +165,8 @@ def blockAt : Nat → Where → List Nat → Nat → List Tree → Block
       { stmts := b.stmts ++ r.stmts, next := r.next, met := b.met ++ r.met }
 
 /-- A `stmt`. An `invariant` statement leaves none in the record. An `atomic`
-statement is reported: the view has no form for it. -/
+statement is reported whole, and nothing in it is read: the view has no form
+for it. -/
 def stmtAt : Nat → Where → List Nat → Nat → Tree → Block
   | 0, w, _, k, n => .unread w n k
   | fuel + 1, w, scope, k, s =>
