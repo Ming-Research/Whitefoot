@@ -241,7 +241,10 @@ theorem place_keeps {p : RPlace T} {x : Sel} (plain : PlainSteps p.steps)
   obtain ⟨nd, z, hz, steps⟩ := steps_of_stands h
   obtain ⟨x', steps', pre⟩ := steps_keeps plain nd
     (fun as a bs w e hw reads => kept as a bs w e
-      (stands_of_steps (fun m => nd (by rw [e]; exact List.mem_append_left _ m)) hz hw).2 reads) steps
+      (stands_of_steps (fun m => nd (by
+        have e : ts = as ++ a :: bs := e
+        rw [e]
+        exact List.mem_append_left _ m)) hz hw).2 reads) steps
   exact ⟨x', stands_of_steps nd (root.trans hz) steps', pre⟩
 
 theorem encloses_prefix {y y' : Sel} {ts : List Place} {base : Option Place} (pre : y.IsPrefix y')
@@ -308,9 +311,9 @@ theorem location_keeps {l : Loc T} {targets : Nat × String → Option Sel} {x :
         exact ⟨⟨sy'.1, no⟩, held_steps walk⟩
       · simp only [Loc.targetHeld, e, Option.any_some, Bool.and_eq_true]
         refine ⟨target.1, cover_iff.mpr ?_⟩
-        rw [sy'.2]
+        rw [show concretize tc val u act a = some y' from sy'.2]
         have enc := cover_iff.mp target.2
-        rw [sy.2] at enc
+        rw [show concretize tc val s act a = some y from sy.2] at enc
         exact encloses_prefix py enc
       · simp only [Loc.select, e]
         exact fold_steps walk
