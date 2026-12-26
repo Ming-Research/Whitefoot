@@ -35,7 +35,7 @@ use crate::semantic::entailment::integer_value;
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
     Atom, CompareAtom, CompareOp, DomainAtom, DomainSide, Linear, Read, Relation, Root, Step as ReadStep,
-    Version,
+    Version, WholeAtom,
 };
 use crate::semantic::kernel::state::constants::ConstantStep;
 use crate::semantic::kernel::state::facts::{ClauseRoots, Fact, Selected, relation_keys};
@@ -1622,11 +1622,7 @@ fn written(
             format!("{left} {op} {right}")
         }
         Relation::Atom(Atom::Domain(atom)) => spell_domain(walk, state, point, atom)?,
-        Relation::Atom(Atom::Whole(atom)) => {
-            let [left, right] = atom.operands();
-            let (left, right) = (spell_linear(walk, state, point, left, None)?, spell_linear(walk, state, point, right, None)?);
-            format!("{left} {} {right}", if atom.equal() { "==" } else { "!=" })
-        }
+        Relation::Atom(Atom::Whole(atom)) => spell_whole(walk, state, point, atom)?,
     }))
 }
 
@@ -1744,6 +1740,18 @@ fn spell_linear(
     } else {
         format!("{text} - {}", literal(ty, &constant.neg()))
     })
+}
+
+/// The equality of two values compared whole, or that they differ.
+fn spell_whole(
+    walk: &Walk<'_>,
+    state: &mut State<'_>,
+    point: Point,
+    atom: &WholeAtom<ValueId>,
+) -> Result<String, StateFailure> {
+    let [left, right] = atom.operands();
+    let (left, right) = (spell_linear(walk, state, point, left, None)?, spell_linear(walk, state, point, right, None)?);
+    Ok(format!("{left} {} {right}", if atom.equal() { "==" } else { "!=" }))
 }
 
 /// A domain atom: a binary row written between its operands, any other

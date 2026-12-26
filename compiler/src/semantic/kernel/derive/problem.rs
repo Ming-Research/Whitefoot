@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::super::number::Num;
-use super::super::relation::{DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow, Shared};
+use super::super::relation::{DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow, Shared, WholeAtom};
 use super::super::state::conditions::ConditionId;
 use super::super::state::facts::{ClauseRoots, Fact, FamilySum, Instance, Selected};
 use super::super::state::loops::CountedLoop;
@@ -597,6 +597,12 @@ impl<'s, 'f> Former<'s, 'f> {
         let next = u32::try_from(self.domain_rows.len()).unwrap_or(u32::MAX);
         let row = *self.domain_rows.entry(atom.row.clone()).or_insert(next);
         Ok(Literal::domain(row, operands, atom.positive == positive))
+    }
+
+    fn whole(&mut self, atom: &WholeAtom<ValueId>, positive: bool) -> Result<Literal, StateFailure> {
+        self.problem.unlisted |= atom.unlisted();
+        let [left, right] = atom.operands();
+        Ok(Literal::whole(self.lin_of(left)?, self.lin_of(right)?, atom.equal() == positive))
     }
 
     /// Adds alternatives that hold, as [`hold`] does.

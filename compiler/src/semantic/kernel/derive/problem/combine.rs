@@ -129,11 +129,7 @@ impl Former<'_, '_> {
             // `signed` leaves no negation.
             Relation::Not(inner) => self.member(inner, !positive)?,
             Relation::Atom(Atom::Domain(atom)) => self.domain(atom, positive)?,
-            Relation::Atom(Atom::Whole(atom)) => {
-                self.problem.unlisted |= atom.unlisted();
-                let [left, right] = atom.operands();
-                Literal::whole(self.lin_of(left)?, self.lin_of(right)?, atom.equal() == positive)
-            }
+            Relation::Atom(Atom::Whole(atom)) => self.whole(atom, positive)?,
             Relation::Atom(Atom::Compare(atom)) => {
                 let lin = self.sum(atom.terms(), atom.constant())?;
                 let literal = match atom.op() {

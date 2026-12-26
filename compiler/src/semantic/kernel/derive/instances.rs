@@ -134,7 +134,7 @@ impl Template {
 pub(crate) struct TemplateLiteral {
     pub(crate) lin: Template,
     pub(crate) rel: Rel,
-    pub(crate) whole: Option<Whole>,
+    pub(crate) whole: Option<Box<Whole>>,
 }
 
 /// The other side of two values a clause compares whole [REL-1].

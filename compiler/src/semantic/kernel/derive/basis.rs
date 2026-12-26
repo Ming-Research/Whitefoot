@@ -190,7 +190,7 @@ impl Terms {
                 let of = |positive| Relation::Atom(Atom::Domain(DomainAtom { positive, operands: operands.clone(), ..atom.clone() }));
                 self.atom(of(atom.positive == positive), of(atom.positive != positive))
             }
-            Relation::Atom(Atom::Whole(atom)) => {
+            Relation::Atom(Atom::Whole(_)) => {
                 let holds = relation.map_keys(&mut |value| over_values(former.state, &[(*value, Num::ONE)], &Num::ZERO).linear());
                 let fails = holds.denied();
                 if positive { self.atom(holds, fails) } else { self.atom(fails, holds) }

@@ -30,7 +30,7 @@ use std::collections::{BTreeSet, HashSet};
 use super::super::super::number::Num;
 use super::super::super::relation::{
     Atom, Bound, CompareOp, Linear, RangeClause, RangePart, Read, ReadCheck, ReadCondition,
-    Relation, Root, Shared, Step as ReadStep,
+    Relation, Root, Shared, Step as ReadStep, WholeAtom,
 };
 use super::super::super::state::conditions::ConditionId;
 use super::super::super::state::facts::{ClauseRoots, Instance};
@@ -424,19 +424,29 @@ impl Former<'_, '_> {
                 }
                 Some(vec![TemplateLiteral::any(ways, positive)])
             }
-            Relation::Atom(Atom::Whole(atom)) => {
-                let [left, right] = atom.operands();
-                let (Some(lin), Some(other)) = (self.linear(at, roots, left)?, self.linear(at, roots, right)?) else {
-                    return Ok(None);
-                };
-                Some(vec![TemplateLiteral {
-                    lin,
-                    rel: if atom.equal() == positive { Rel::Eq } else { Rel::Ne },
-                    whole: Some(Whole { other, unlisted: atom.unlisted() }),
-                }])
-            }
+            Relation::Atom(Atom::Whole(atom)) => self.clause_whole(at, roots, atom, positive)?,
             Relation::Atom(Atom::Domain(_)) => None,
         })
+    }
+
+    /// The one literal of an equality of two values compared whole, or of its
+    /// negation where not `positive`.
+    fn clause_whole(
+        &mut self,
+        at: Point,
+        roots: &ClauseRoots,
+        atom: &WholeAtom<Read>,
+        positive: bool,
+    ) -> Result<Option<Vec<TemplateLiteral>>, StateFailure> {
+        let [left, right] = atom.operands();
+        let (Some(lin), Some(other)) = (self.linear(at, roots, left)?, self.linear(at, roots, right)?) else {
+            return Ok(None);
+        };
+        Ok(Some(vec![TemplateLiteral {
+            lin,
+            rel: if atom.equal() == positive { Rel::Eq } else { Rel::Ne },
+            whole: Some(Box::new(Whole { other, unlisted: atom.unlisted() })),
+        }]))
     }
 
     /// Adds the literal of each member of the disjunction that `relation`, or

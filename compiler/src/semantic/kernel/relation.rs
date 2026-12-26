@@ -155,7 +155,8 @@ pub(crate) enum Relation<K> {
 pub(crate) enum Atom<K> {
     Compare(CompareAtom<K>),
     Domain(DomainAtom<K>),
-    Whole(WholeAtom<K>),
+    /// Boxed, so that a relation takes no more room where it is walked.
+    Whole(Box<WholeAtom<K>>),
 }
 
 /// The equality of two values compared whole, or its negation: of two arrays
@@ -458,7 +459,7 @@ fn whole_atom<K: Ord>(mut operands: [Linear<K>; 2], equal: bool, unlisted: bool)
         return if equal { Relation::True } else { Relation::False };
     }
     operands.sort_unstable();
-    Relation::Atom(Atom::Whole(WholeAtom { operands, equal, unlisted }))
+    Relation::Atom(Atom::Whole(Box::new(WholeAtom { operands, equal, unlisted })))
 }
 
 /// `left written right` as [DER-1] writes it: `a < b` as `a - b + 1 <= 0`,
@@ -606,11 +607,15 @@ impl<K: Ord + Clone> Relation<K> {
                 operands: atom.operands.iter().map(|operand| operand.map_keys(map)).collect(),
                 positive: atom.positive,
             })),
-            Self::Atom(Atom::Whole(atom)) => {
-                let [left, right] = &atom.operands;
-                whole_atom([left.map_keys(map), right.map_keys(map)], atom.equal, atom.unlisted)
-            }
+            Self::Atom(Atom::Whole(atom)) => atom.map_keys(map),
         }
+    }
+}
+
+impl<K: Ord + Clone> WholeAtom<K> {
+    fn map_keys<L: Ord + Clone>(&self, map: &mut impl FnMut(&K) -> Linear<L>) -> Relation<L> {
+        let [left, right] = &self.operands;
+        whole_atom([left.map_keys(map), right.map_keys(map)], self.equal, self.unlisted)
     }
 }
 
@@ -646,10 +651,10 @@ impl<K: Clone> Relation<K> {
                 op: CompareOp::Ne,
                 ..atom.clone()
             })),
-            Self::Atom(Atom::Whole(atom)) => Self::Atom(Atom::Whole(WholeAtom {
+            Self::Atom(Atom::Whole(atom)) => Self::Atom(Atom::Whole(Box::new(WholeAtom {
                 equal: !atom.equal,
-                ..atom.clone()
-            })),
+                ..WholeAtom::clone(atom)
+            }))),
             _ => Self::Not(Box::new(self.clone())),
         }
     }

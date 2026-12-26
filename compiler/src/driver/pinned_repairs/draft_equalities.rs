@@ -88,7 +88,7 @@ fn need_pair(p: Pair, q: Pair) -> r: unit pure contract {
 
 fn probe(a: Wide, b: Wide, p: Pair, q: Pair) -> r: unit pure {
   if a == b {
-    if p == q {
+    if band(p.x == q.x, p.y == q.y) {
       need_pair(p: p, q: q);
     }
   }
@@ -102,7 +102,7 @@ fn main() -> status: std::process::ExitStatus pure {
         rule: "REL-6",
         sentences: &[
             "\n  disposition: OverAtoms\n",
-            "\n  mechanical_fix: move the computation whose values reach `need_pair(p: p, q: q)` into a function of its own whose `ensures` gives only what `p == q` reads of its result, and call that function in its place, so that fewer facts reach the goal\n",
+            "\n  mechanical_fix: move the computation whose values reach `need_pair(p: p, q: q)` into a function of its own whose `ensures` gives only what `band(p.x == q.x, p.y == q.y)` reads of its result, and call that function in its place, so that fewer facts reach the goal\n",
         ],
         repaired: &[
             wide!(r#"struct Pair {
@@ -122,7 +122,7 @@ fn same(a: Wide, b: Wide) -> r: Bool pure {
 
 fn probe(a: Wide, b: Wide, p: Pair, q: Pair) -> r: unit pure {
   if same(a: a, b: b) {
-    if p == q {
+    if band(p.x == q.x, p.y == q.y) {
       need_pair(p: p, q: q);
     }
   }
