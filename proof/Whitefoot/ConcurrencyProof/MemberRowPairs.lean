@@ -494,8 +494,8 @@ theorem rowsApart (match' : MemberPrefixesMatch) (facts : MemberFacts c env J V 
     exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9.tail (s := .strand s) step⟩
   have far := (LaunchAccesses.rowNews facts₁.faithful.sites facts₁.permitted facts₁.faithful.names launch₁
     starts facts.reached step (.refl _) kept runs.look runs.under runs.empty).2 e he a kind
-  exact JoinSiblingsApart.viewsApart facts.separation facts.faithful.sites facts.permitted launch starts
-    starts' ne memberR memberL covA covD writing
+  exact JoinSiblingsApart.viewsApart facts.separation facts.faithful.positions facts.faithful.sites
+    facts.permitted launch starts starts' ne memberR memberL covA covD writing
     fun own cl hc both => far.resolve_left own cl hc both.1
 
 end MemberRowPairs
