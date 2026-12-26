@@ -304,7 +304,7 @@ structure StatePremises : Prop where
 (`ContextParts.lean`, part L12).
 
 - `separation`: what the judges separate is apart (part L9 for the
-  derivation, part L10 for a certificate's steps, #508).
+  derivation, part L10 for a certificate's steps, #2067).
 - `covered`: the views list what their members access (#1920).
 - `places`: rows name places of their frames (#1921).
 - `waits`: a member waits, or reads a one-word cell of others, only where its
