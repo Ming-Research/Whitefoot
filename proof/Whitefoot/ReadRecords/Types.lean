@@ -73,9 +73,12 @@ def CalleeParts.path (c : CalleeParts) : List Tok := c.names ++ (c.pack.map pack
 def CalleeParts.whole (c : CalleeParts) : List Tok := c.path ++ c.member.toList
 
 /-- The path a callee looks up at module level, in its domain: a group or a
-type by its own name, and a function by the complete path. -/
-def CalleeParts.lookup (w : Where) (c : CalleeParts) : Met :=
-  pathUse w (if c.pack.isSome then .typeName else .callable) (pathOf c.path) (spanOf w.file c.path)
+type by its own name, and a function by the complete path. A function argument
+and a binding's entry (`argument`) name a function wherever they write no
+member, so a type's name there is looked up as one [FN-3]. -/
+def CalleeParts.lookup (w : Where) (c : CalleeParts) (argument : Bool := false) : Met :=
+  pathUse w (if (if argument then c.member.isSome else c.pack.isSome) then .typeName else .callable)
+    (pathOf c.path) (spanOf w.file c.path)
 
 /-- The span of a group's application: its path and its arguments. -/
 def CalleeParts.applied (w : Where) (c : CalleeParts) : Site :=
@@ -122,7 +125,7 @@ def typeAt : Nat → Where → Tree → Got (List Spelled)
            sites := { argument := nodeSpan w.file n },
            qualifier := if parts.member.isSome then some (parts.applied w) else none } ::
             (own.1.flatten ++ args.1.flatten),
-          parts.lookup w ++ own.2 ++ args.2)
+          parts.lookup w true ++ own.2 ++ args.2)
       | none => ([], unreadNode w n)
     else if n.prod == "rtype" || n.prod == "targ" then
       match n.kids with
@@ -163,12 +166,12 @@ structure CalleeRead where
   bare : List (List Spelled) := []
   deriving Inhabited
 
-def readCallee (w : Where) (n : Tree) : Got (Option CalleeRead) :=
+def readCallee (w : Where) (n : Tree) (argument : Bool := false) : Got (Option CalleeRead) :=
   match child? n "callee" with
   | some c =>
     let parts := partsOf c
     let bare := readTargs w (parts.pack.bind (child? · "targs"))
-    (some { parts, bare := bare.1 }, parts.lookup w ++ bare.2)
+    (some { parts, bare := bare.1 }, parts.lookup w argument ++ bare.2)
   | none => missing w n
 
 end Kernel.ReadRecords

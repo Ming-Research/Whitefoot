@@ -149,7 +149,7 @@ def readInterface (w : Where) (n : Tree) (x : Tok) : Got DeclView :=
 
 /-- A `fn_bind`. Its head spans the function and its arguments. -/
 def readEntry (w : Where) (n : Tree) : Got (Option BindEntry) :=
-  let c := readCallee w n
+  let c := readCallee w n true
   match leaf? n .ident, c.1, child? n "callee" with
   | some x, some r, some k =>
     let list := child? n "targs"
