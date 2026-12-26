@@ -43,7 +43,7 @@ name. Overlap of other statements under PAR-1 is outside this derivation.
 
 The parts of the model this reads that are not built yet stand in here, each
 on the side that refuses more: a member's obligations [DER-1] are proved only
-when its callee has no contract and its arguments select no step, which part
+when its callee has no requirement and its arguments select no step, which part
 L9 replaces; a call's boundary reaches a one-word cell [TYPE-12] unless every
 parameter and result type of its callee is a scalar, which part L3 replaces;
 and the derivation's answers to the overlap judgment's questions (`Query`)
@@ -275,10 +275,12 @@ def boundaryNodesOf (src : Source) (name : String) : List BNode :=
 
 /-- Whether the stand-in for part L9 proves every obligation of a call of
 function `name` with these arguments [DER-1]: its declaration has no
-contract, and no argument selects a step, whose evaluation may be partial. -/
+requirement, and no argument selects a step, whose evaluation may be partial.
+A postcondition is the callee's to prove and no obligation of the call
+[CALL-6]. -/
 def obligationsFree (src : Source) (name : String) (args : List (String × Tree)) : Bool :=
   (match src.fnDecl? name with
-   | some d => !hasNode d.kids "contract_block"
+   | some d => !(d.kids.any fun k => k.prod == "contract_block" && hasNode k.kids "requires_clause")
    | none => false) &&
     args.all fun (_, a) => !(a.subtrees.any (·.prod == "psuffix"))
 
