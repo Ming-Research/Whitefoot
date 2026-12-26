@@ -1,0 +1,323 @@
+import Fixtures.OwnershipStopsTesting
+
+/-!
+# Programs that read and claim a decision cell's word (#2120)
+
+A supplied function that reads or claims a one-word cell is a body of its own
+with one node: the event `Ev.decide`, which reads the handle its parameter
+names and then the word of the cell [SHARE-3], and a return of what the word
+holds after. The lowering runs the row the construct table gives those
+functions (`Prelude.decision`).
+
+`claimsTwice` creates a cell, claims it, claims it again and loses, reads it
+through a further handle and releases both handles. `claimsInStatement` puts
+the cell in an object's state, claims it in an atomic statement through a
+helper whose row is `reads(cell)`, and reads the verdict through a further
+handle. Each realizes its program under every environment, from the kernel's
+walk of its code, and every machine it reaches meets the premises of the
+statements about runs. Its other premises are checked along its run
+(`OwnStopsTesting.missed`).
+
+The rest are programs one clause refuses, each checked at that clause.
+-/
+
+namespace OwnDecisions
+
+open Kernel OwnFixture OwnStopsTesting
+
+/-- The verdicts [PRE-1]. -/
+def openState : Owned := .agg false 0 .nil
+def written : Owned := .agg false 1 .nil
+def killed : Owned := .agg false 2 .nil
+
+-- They are the values the supplied functions give and compare.
+#guard ["Open", "Written", "Killed"].map (Prelude.variantValue · []) == [some openState, some written, some killed]
+
+/-- A function that claims the word of the cell its parameter names for the
+value `wish`, or reads it, with an event that is a claim or not as `claims`
+says. -/
+def deciding (claims : Bool) (wish : Option Owned) : Body T :=
+  { params := [("cell", "DecisionCell", .ref)], row := [rowReads "cell"], result := some "DecisionState",
+    nodes := [nd [.decide (via "cell") claims,
+      .ret (some (.op "DecisionState" (wish.toList.map lit))) none] []] }
+
+/-- `decision_cell_read`, and a claim for `wish`: `claim_written` and
+`claim_killed` [PRE-1]. -/
+def reading : Body T := deciding false none
+def claiming (wish : Owned) : Body T := deciding true (some wish)
+
+/-! ## Accepted -/
+
+/-- Create a cell, claim it for `Written`, claim it for `Killed` and lose, and
+read it through a further handle. The status is 0 where all three saw
+`Written`. -/
+def twiceMain : Body T :=
+  { result := some "Status",
+    locals := [("c", "DecisionCell", .own), ("d", "DecisionCell", .own), ("first", "DecisionState", .own),
+      ("second", "DecisionState", .own), ("seen", "DecisionState", .own)],
+    nodes := [
+      nd [.share "c" (.leaf (lit openState)) "DecisionState"] [1],
+      nd [.handle "d" (B "c")] [2],
+      nd [.call 1 [.ref (B "c")] [] (some "first") false] [3],
+      nd [.call 2 [.ref (B "c")] [] (some "second") false] [4],
+      nd [.call 3 [.ref (B "d")] [] (some "seen") false] [5],
+      nd [.test (B "first") 1] [6, 10],
+      nd [.test (B "second") 1] [7, 10],
+      nd [.test (B "seen") 1] [8, 10],
+      nd [.scopeExit [["c", "d", "first", "second", "seen"]]] [9],
+      nd [retStatus 0] [],
+      nd [.scopeExit [["c", "d", "first", "second", "seen"]]] [11],
+      nd [retStatus 1] []] }
+
+/-- The program with `first` as its first claim. -/
+def twice (first : Body T) : OwnProgram T := [twiceMain, first, claiming killed, reading]
+
+def claimsTwice : Lowered :=
+  { prog := twice (claiming written),
+    ins := [(0, lit% (analyzeBody cells (noFacts 0) twiceMain).pass.ins),
+      (1, lit% (analyzeBody cells (noFacts 1) (claiming written)).pass.ins),
+      (2, lit% (analyzeBody cells (noFacts 2) (claiming killed)).pass.ins),
+      (3, lit% (analyzeBody cells (noFacts 3) reading).pass.ins)] }
+
+/-- An object holds the cell and a byte. Its statement claims the cell in the
+state through `accepting`, and reads it through the further handle `obs`. -/
+def statementMain : Body T :=
+  { result := some "Status",
+    locals := [("cell", "DecisionCell", .own), ("obs", "DecisionCell", .own), ("shared", "Shared<Verdict>", .own),
+      ("state", "Verdict", .ref), ("won", "DecisionState", .own), ("seen", "DecisionState", .own)],
+    nodes := [
+      nd [.share "cell" (.leaf (lit openState)) "DecisionState"] [1],
+      nd [.handle "obs" (B "cell")] [2],
+      nd [.share "shared" (.agg false 0 [mv (B "cell"), lit (.int 8 false 7)]) "Verdict"] [3],
+      nd [.atomicBegin "state" (B "shared") []] [4],
+      nd [.call 1 [.ref (via "state" [.field 0])] [] (some "won") false] [5],
+      nd [.call 3 [.ref (B "obs")] [] (some "seen") false] [6],
+      nd [.atomicEnd "state"] [7],
+      nd [.scopeExit [["state"]]] [8],
+      nd [.test (B "won") 1] [9, 11],
+      nd [.test (B "seen") 1] [10, 11],
+      nd [.scopeExit [["cell", "obs", "shared", "won", "seen"]]] [12],
+      nd [.scopeExit [["cell", "obs", "shared", "won", "seen"]]] [13],
+      nd [retStatus 0] [],
+      nd [retStatus 1] []] }
+
+/-- A helper with the row `reads(cell)` that claims the cell. -/
+def accepting : Body T :=
+  { params := [("cell", "DecisionCell", .ref)], row := [rowReads "cell"], locals := [("won", "DecisionState", .own)],
+    result := some "DecisionState",
+    nodes := [
+      nd [.call 2 [.ref (via "cell")] [] (some "won") false] [1],
+      nd [.ret (some (.leaf (bare (B "won")))) none] []] }
+
+def claimsInStatement : Lowered :=
+  { prog := [statementMain, accepting, claiming written, reading],
+    ins := [(0, lit% (analyzeBody cells (noFacts 0) statementMain).pass.ins),
+      (1, lit% (analyzeBody cells (noFacts 1) accepting).pass.ins),
+      (2, lit% (analyzeBody cells (noFacts 2) (claiming written)).pass.ins),
+      (3, lit% (analyzeBody cells (noFacts 3) reading).pass.ins)] }
+
+/-- Each run's status, its stop, its findings and the premises of
+`OwnershipPremises` it misses. -/
+def ran (L : Lowered) : Option Nat × Option String × List Finding × List String :=
+  let r := checkRun L
+  (r.exit, (OwnStops.stop L).map (·.1), r.findings, missed L)
+
+#eval expectEq "a cell claimed twice, and one claimed in a statement" ([claimsTwice, claimsInStatement].map ran)
+  (List.replicate 2 (some 0, none, [], []))
+
+/-- What the kernel checks of a program that asks the derivation nothing. -/
+structure Walked (L : Lowered) : Prop where
+  static : staticPremises cells L.pr L.prog = true
+  rebound : noReboundHolders cells L.pr L.prog = true
+  agree : L.insAgree = true
+  consts : constantsHeld cells L.prog (Machine.start L : Machine Pt).store = true
+  walked : walk L ({} : Env).unordered (realizedTest L) (createdAlong L) typedEnd 80 (createdStart L)
+    (Machine.start L) = true
+
+theorem Walked.realizes {L : Lowered} (h : Walked L) (plain : L.patch = []) (quiet : ∀ fn j q, L.pr fn j q = false)
+    (env : Env) : RealizesProgram L env cells L.pr L.prog (fun p => some p) (fun _ _ => Sym.own) := by
+  refine realizes_of_walk h.static rfl (lowering_creationsWalkTheirType L plain) cells_lawful h.rebound
+    (insOf_eq L h.agree) h.walked (realizedTest_parts L) ?_ env
+  intro m _ _ _ _ _ _ fn j _ p q yes
+  rw [quiet] at yes
+  cases yes
+
+/-- Every machine an execution reaches meets the premises of the statements
+about runs, the word of each cell with a handle among them. -/
+theorem Walked.premises {L : Lowered} (h : Walked L) (plain : L.patch = [])
+    (quiet : ∀ fn j q, L.pr fn j q = false) (env : Env) (m : Machine Pt)
+    (reach : Reaches L env (Machine.start L) m) :
+    RunPremises L env cells L.pr L.prog (fun p => some p) (fun _ _ => Sym.own) m :=
+  runPremises_of_walk (h.realizes plain quiet) (insOf_eq L h.agree) h.walked (realizedTest_parts L)
+    (realizedTest_live L) typedEnd_ok typedEnd_raceFree quiet h.consts (realizedTest_words L) env m reach
+
+theorem claimsTwice_walked : Walked claimsTwice where
+  static := by decide +kernel
+  rebound := by decide +kernel
+  agree := by decide +kernel
+  consts := by decide +kernel
+  walked := by decide +kernel
+
+theorem claimsInStatement_walked : Walked claimsInStatement where
+  static := by decide +kernel
+  rebound := by decide +kernel
+  agree := by decide +kernel
+  consts := by decide +kernel
+  walked := by decide +kernel
+
+/-- The program that claims a cell twice realizes its program. -/
+theorem claimsTwice_realizes (env : Env) :
+    RealizesProgram claimsTwice env cells claimsTwice.pr claimsTwice.prog (fun p => some p) (fun _ _ => Sym.own) :=
+  claimsTwice_walked.realizes rfl (fun _ _ _ => rfl) env
+
+/-- The program that claims a cell in an atomic statement realizes its program. -/
+theorem claimsInStatement_realizes (env : Env) :
+    RealizesProgram claimsInStatement env cells claimsInStatement.pr claimsInStatement.prog (fun p => some p)
+      (fun _ _ => Sym.own) :=
+  claimsInStatement_walked.realizes rfl (fun _ _ _ => rfl) env
+
+example (env : Env) (m : Machine Pt) (reach : Reaches claimsTwice env (Machine.start claimsTwice) m) :
+    WordsThere cells claimsTwice.prog (fun p => some p) m :=
+  ((claimsTwice_walked.premises rfl (fun _ _ _ => rfl) env m reach).2.2.2.2.2.2 m reach (.refl _)).words
+
+/-- info: 'OwnDecisions.claimsTwice_realizes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms claimsTwice_realizes
+
+/-- info: 'OwnDecisions.claimsInStatement_realizes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms claimsInStatement_realizes
+
+/-! ## Refused -/
+
+/-- Of each access of the row at the first step at `pt`, whether it is its
+node's (`accessMatches`) and whether it is at the written place, or the word,
+of its node's (`accessHeld`). -/
+def accessesAt (L : Lowered) (pt : Pt) : Option (List (Bool × Bool)) := do
+  let (m, f, .ok _ rows ctl) ← OwnCounter.stepAt L pt | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells L.prog L.pr pt.1 pt.2
+  let val := valOf [] f.act
+  let before := rowStoreBefore L m st f
+  let pairs := (RowEvent.accesses rows).zip (nodeAccesses (keyWidths val) c a node.evs)
+  return (List.range pairs.length).filterMap fun n =>
+    match pairs[n]?, before n with
+    | some (x, sa), some now =>
+      some (accessMatches cells val m.store now f.act ctl.pendingDest x sa,
+        accessHeld c val m.store now (stackRootTy L.prog some st.frames now) f.act (rows.take n) x sa)
+    | _, _ => none
+
+-- A claim described as a read and a read described as a claim: the word access
+-- is at the described cell's word and is not the described access.
+#eval expectEq "a claim, a claim described as a read, a read, a read described as a claim"
+  ([claiming written, deciding false (some written), reading, deciding true none].map fun b =>
+    accessesAt { prog := twice b } (1, 0))
+  [some [(true, true), (true, true), (true, true)], some [(true, true), (true, true), (false, true)],
+   some [(true, true), (true, true), (true, true)], some [(true, true), (true, true), (false, true)]]
+
+/-- A body that reads the handle twice and names no word. Its row's third
+access is a read or a claim of the cell's word, or the second read of the
+parameter. -/
+def readsHandle : Body T :=
+  { deciding false none with nodes := [nd [.read (via "cell"), .read (via "cell"),
+      .ret (some (.leaf (lit openState))) none] []] }
+
+def reachesWord (word : Option Bool) : Lowered :=
+  { prog := twice readsHandle,
+    patch := match word with
+      | none => []
+      | some claims => [((1, 0), fun
+        | .read p _ => .read p fun h =>
+          match h with
+          | .ref q _ => .read q fun x =>
+            match x with
+            | .owned (.handle o) =>
+              let last : Held → Row Pt := fun _ => .read q fun _ => .finish (.ret [openState])
+              if claims then .claim ⟨.word o, []⟩ (fun _ => some (.owned written)) last else .read ⟨.word o, []⟩ last
+            | _ => .outside "no handle"
+          | _ => .outside "no reference"
+        | row => row)] }
+
+-- No location of a node without the event names a word.
+#eval expectEq "a read of a parameter, and a read and a claim of a word no location names"
+  ([none, some false, some true].map fun w => ((accessesAt (reachesWord w) (1, 0)).map fun l => l.map (·.1)))
+  [some [true, true, true, true], some [true, true, false, true], some [true, true, false, true]]
+
+-- The attempt itself is refused there.
+#eval expectEq "a claim attempted at a node with no decision"
+  ([reachesWord none, reachesWord (some true), claimsTwice].map fun L =>
+    (OwnStops.unattempted L 60 (Machine.start L) []).eraseDups) [[], [(1, 0)], []]
+
+/-- After a branch `r` may name either of two cells' handles; it names `a`.
+The row claims the word of the cell whose handle it read, or of `b`'s. -/
+def eitherCell (other : Bool) : Lowered :=
+  { prog := [
+      { result := some "Status",
+        locals := [("a", "DecisionCell", .own), ("b", "DecisionCell", .own), ("flag", "bool", .own),
+          ("r", "DecisionCell", .ref)],
+        nodes := [
+          nd [.share "a" (.leaf (lit openState)) "DecisionState"] [1],
+          nd [.share "b" (.leaf (lit openState)) "DecisionState"] [2],
+          nd [.init "flag" (.leaf (lit (bool true)))] [3],
+          nd [.branch (B "flag")] [4, 5],
+          nd [.formRef "r" (B "a")] [6],
+          nd [.formRef "r" (B "b")] [6],
+          nd [.decide (via "r") true] [7],
+          nd [.scopeExit [["a", "b", "flag", "r"]]] [8],
+          nd [retStatus 0] []] }],
+    patch := [((0, 6), fun _ => .read (Place.binding ([], 0) "r") fun h =>
+      match h with
+      | .ref q _ => .read q fun x =>
+        match x with
+        | .owned (.handle o) =>
+          .claim ⟨.word (if other then ([], 1) else o), []⟩ (fun _ => some (.owned written)) fun _ =>
+            .finish (.goto (0, 7))
+        | _ => .outside "no handle"
+      | _ => .outside "no reference")] }
+
+-- The access matches the event in either case, and only the one at the word of
+-- the handle the row read is the event's.
+#eval expectEq "a claim of the cell whose handle was read, and of the other cell"
+  ([false, true].map fun other => accessesAt (eitherCell other) (0, 6))
+  [some [(true, true), (true, true), (true, true)], some [(true, true), (true, true), (true, false)]]
+#eval expectEq "the same, realized and the status"
+  ([false, true].map fun other =>
+    let r := checkRun (eitherCell other)
+    (r.of "realizes", r.exit))
+  [([], some 0), (["function 0 node 6"], some 0)]
+
+/-- The type of the event's handle: only a cell's handle type has a word. -/
+def decidesOn (t : T) : Bool :=
+  let b : Body T := { reading with params := [("cell", t, .ref)] }
+  [false, true].all fun claim => evTyped cells [b] 0 b (.decide (via "cell") claim)
+
+#eval expectEq "a decision on a cell's handle, a frozen object's, a shared object's and a word"
+  (["DecisionCell", "Frozen<DecisionState>", "Shared<DecisionState>", "u64"].map decidesOn) [true, false, false, false]
+
+/-- Whether the claim of `claimsTwice` for the value `wish`, the first or the
+one after it, leaves a value of the word's type (`writesHeld`). -/
+def claimLeaves (wish : Owned) (second : Bool) : Option Bool := do
+  let L : Lowered :=
+    { prog := if second then [twiceMain, claiming written, claiming wish, reading] else twice (claiming wish) }
+  let fn := if second then 2 else 1
+  let (m, f, .ok _ rows _) ← OwnCounter.stepAt L (fn, 0) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells L.prog L.pr fn 0
+  let e ← node.evs.head?
+  let val := valOf [] f.act
+  let before := rowStoreBefore L m st f
+  let accs := RowEvent.accesses rows
+  return writesHeld cells before accs 0 (evAccesses (keyWidths val) c a 0 e)
+    (evWrites (keyWidths val) c a before accs 0 0 e)
+
+-- A claim that loses leaves what the word held, so its own value is not there.
+#eval expectEq "a claim of a verdict, of a number and of a fourth variant, and one of a number that loses"
+  [claimLeaves written false, claimLeaves (u 1) false, claimLeaves (.agg false 3 .nil) false, claimLeaves (u 1) true]
+  [some true, some false, some false, some true]
+
+-- The row must cover the read of the handle.
+#eval expectEq "a function that claims, with its row and with none"
+  ([claiming written, { claiming written with row := [] }].map fun b => rowsCover cells (noFacts ·) (twice b))
+  [true, false]
+
+end OwnDecisions

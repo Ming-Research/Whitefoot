@@ -10,6 +10,9 @@ keeps a word for (`words_there`). The list of the creations on a path to the
 machine has that object as a cell (`Typed`), an object keeps the kind it was
 created with (`listed_kind`), and an object a stored handle names has a handle
 that has not ended, so it lives (`Count`).
+
+`words_tested` is the same from a test of one machine (`wordsThereB`), for a walk
+of a program that names a cell.
 -/
 
 namespace Kernel
@@ -133,6 +136,48 @@ theorem words_there (bare : R.ReachedWith (fun _ => True) m) (trail : Trail R m 
   obtain rfl := Option.some.inj (found.symm.trans found')
   obtain rfl : k = .word := is.symm.trans kind
   exact there
+
+/-- Whether the store has the word of each cell that a handle under a root
+names whose type a strand's stack gives. -/
+def wordsThereB (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat)) (m : Machine P) : Bool :=
+  m.strands.all fun st => m.store.roots.all fun (r, h) =>
+    (stackRootTy prog nodeOf st.frames m.store r).all fun T =>
+      (h.typedHandles tc T).all fun (o, k, _) => k != .word || (m.store.root? (.word o)).isSome
+
+/-- The test gives that each such word is there, at a machine an execution
+reaches. -/
+theorem words_tested {c : C} {env : Env} {tc : TypeCells Ty} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
+    (reach : Reaches c env (Machine.start c) m) (test : wordsThereB tc prog nodeOf m = true) :
+    WordsThere tc prog nodeOf m := by
+  intro _ st mem q o t get address names
+  obtain ⟨handle, names⟩ := Bool.and_eq_true_iff.mp names
+  obtain ⟨u, object⟩ : ∃ u, tc.object t = some (.word, u) := by
+    cases object : tc.object t with
+    | none => simp [object] at names
+    | some p =>
+      obtain ⟨k, u⟩ := p
+      obtain rfl : k = .word := by simpa [object] using names
+      exact ⟨u, rfl⟩
+  have there := (rel_placeExists_of_get (fun r some_ => by
+    obtain ⟨h, root⟩ := Option.isSome_iff_exists.mp some_
+    exact (PlaceFrame.reached reach).2.1 r h (StrandLocal.mem_of_root? root)) get).1
+  obtain ⟨T, root, walk⟩ := address_walk address there
+  have held : (o, .word, u) ∈ Held.typedHandles tc t (.owned (.handle o)) :=
+    mem_typed.mpr ⟨[], t, by simp [Owned.at?], by simp [typeAtPath], handle, object⟩
+  have good : Good tc (((m.store.root? q.root).map (Held.typedHandles tc T)).getD []) m.store q.root T :=
+    good_root fun v here o u mem => by
+      rw [here]
+      exact mem
+  have listed := good.read walk get o _ held
+  cases here : m.store.root? q.root with
+  | none =>
+    rw [here] at listed
+    exact (List.not_mem_nil listed).elim
+  | some v =>
+    rw [here] at listed
+    have all := List.all_eq_true.mp (List.all_eq_true.mp test st mem) _ (StrandLocal.mem_of_root? here)
+    simp only [root, Option.all_some] at all
+    simpa using List.all_eq_true.mp all _ listed
 
 end HandleTypes
 end Kernel

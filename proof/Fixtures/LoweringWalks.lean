@@ -263,6 +263,37 @@ theorem fin_lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : Act
               | exact .write _ _ _ (.finish _ ⟨(by intro _ _ _ _ _ h; cases h), True.intro⟩)
               | exact .outside _)
 
+/-- The row of a read or a claim of a cell's word only returns. -/
+theorem fin_decisionRow (act : ActId) (h : RPlace T) (s : Src T) :
+    RowFinishes (fun ctl => ∃ vs, ctl = .ret vs) (decisionRow act h s) := by
+  have returns : ∀ (cell : Held) (wish : Option Owned),
+      RowFinishes (fun ctl => ∃ vs, ctl = .ret vs) (Prelude.decision (P := Pt) cell wish) := by
+    intro cell wish
+    have done : ∀ x : Held, RowFinishes (fun ctl => ∃ vs, ctl = .ret vs)
+        (match x with
+          | .owned v => Prelude.ret (P := Pt) v
+          | _ => .outside "invalid decision word") := by
+      intro x
+      cases x with
+      | owned v => exact .finish _ ⟨_, rfl⟩
+      | ref _ _ => exact .outside _
+      | range _ _ _ => exact .outside _
+    unfold Prelude.decision
+    split
+    · refine .read _ _ fun x => ?_
+      split
+      · dsimp only
+        split
+        · exact .read _ _ fun x => done x
+        · exact .claim _ _ _ fun x => done _
+      · exact .outside _
+    · exact .outside _
+  unfold decisionRow
+  split
+  · exact .read _ _ fun _ => returns _ _
+  · exact .read _ _ fun _ => returns _ _
+  · exact .outside _
+
 /-- A node's events create only at their last, a `share` event, with the
 derived walk of the type it names. -/
 theorem fin_evsRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node : Node T)
@@ -275,8 +306,14 @@ theorem fin_evsRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActI
       ⟨fun k w v d n h =>
         let ⟨x, s, t, he, hw⟩ := hc.1 k w v d n h
         ⟨x, s, t, by simp [he], hw⟩, hc.2⟩
-  | i, st, e :: e' :: es =>
-    fin_evRow ((fin_evsRow L c b fn act node rel ends (i + 1) (evStep c st e).1 (e' :: es)).mono
+  | i, st, e :: e' :: es => by
+    rw [evsRow.eq_def]
+    dsimp only
+    split
+    · refine (fin_decisionRow act _ _).mono fun _ hc => ?_
+      obtain ⟨_, rfl⟩ := hc
+      exact ⟨fun _ _ _ _ _ h => (by cases h), True.intro⟩
+    · exact fin_evRow ((fin_evsRow L c b fn act node rel ends (i + 1) (evStep c st e).1 (e' :: es)).mono
       fun _ hc => ⟨fun k w v d n h =>
         let ⟨x, s, t, he, hw⟩ := hc.1 k w v d n h
         ⟨x, s, t, by first | exact he | simpa using he, hw⟩, hc.2⟩)

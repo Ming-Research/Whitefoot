@@ -2,6 +2,7 @@ import Lean
 import Whitefoot.OwnLiterals
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.Prelude.MapRows
+import Whitefoot.Prelude.Supplied
 import Whitefoot.Walk
 
 /-!
@@ -183,7 +184,13 @@ def rows : List TRow := [
   { name := "WinNode", fields := ["Slots<WinNode>"] },
   { name := "Slots<WinNode>", elem := some "WinNode", window := true, rangeKind := some .contiguous },
   { name := "HandlePair", fields := ["Shared", "Shared<u8>"] },
-  { name := "HandleChoice", variants := [["Shared"], ["Shared<u8>"]] }]
+  { name := "HandleChoice", variants := [["Shared"], ["Shared<u8>"]] },
+  { name := "DecisionState", copy := true, variants := [[], [], []] },
+  { name := "DecisionCell", handle := true, releaseAction := true, object := some (.word, "DecisionState") },
+  { name := "Frozen<DecisionState>", handle := true, releaseAction := true, object := some (.frozen, "DecisionState") },
+  { name := "Shared<DecisionState>", handle := true, releaseAction := true, object := some (.shared, "DecisionState") },
+  { name := "Verdict", fields := ["DecisionCell", "u8"] },
+  { name := "Shared<Verdict>", handle := true, releaseAction := true, object := some (.shared, "Verdict") }]
 
 /-- The row of a type, or the default row. -/
 def row (t : T) : TRow := (rows.find? (·.name == t)).getD { name := t }
@@ -218,18 +225,6 @@ def cells : TypeCells T where
   entryView t := (row t).entryView
   readOnly t := (row t).readOnly
   run t := (row t).run
-
-/-- No type of the table is a one-word cell's handle type. -/
-theorem cells_wordless : ∀ t, cells.namesWord t = false := by
-  intro t
-  have none_ : (cells.object t).any (·.1 == .word) = false := by
-    show ((rows.find? (·.name == t)).getD { name := t }).object.any (·.1 == .word) = false
-    cases found : rows.find? (·.name == t) with
-    | none => rfl
-    | some r =>
-      have all : rows.all (fun r => !r.object.any (·.1 == .word)) = true := by decide +kernel
-      simpa using List.all_eq_true.mp all r (List.mem_of_find?_eq_some found)
-  rw [TypeCells.namesWord, none_, Bool.and_false]
 
 /-! ## Values -/
 
@@ -634,7 +629,8 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
     moves (List.range n)
   | .share x s t =>
     leavesRow b act s.leaves fun hs =>
-      .finish (.create .shared (releaseWalk cells t) (ownedOf (srcValue s hs)) (Place.binding act x) next)
+      let kind := (((b.decl? x).bind fun d => cells.object d.1).map (·.1)).getD .shared
+      .finish (.create kind (releaseWalk cells t) (ownedOf (srcValue s hs)) (Place.binding act x) next)
   | .start f args dest =>
     leavesRow b act args fun hs =>
       let walk := startResultWalk cells L.prog[f]? dest.isSome
@@ -672,13 +668,26 @@ def lastRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (nod
         .finish (.goto (fn, succAt node (if tag == v then 0 else 1)))
   | e => evRow c b act st k e (.finish (.goto next))
 
+/-- The row of a node that reads or claims the word of the cell a reference
+variable names and returns what it holds after: the one the supplied functions
+of [PRE-1] run (`Prelude.decision`). A claim's value is the literal operand of
+the operation the node returns; with none the word is read. -/
+def decisionRow (act : ActId) (h : RPlace T) (s : Src T) : Row Pt :=
+  match h, s with
+  | ⟨.binding r, [.deref]⟩, .op _ [] => .read (Place.binding act r) fun cell => Prelude.decision cell none
+  | ⟨.binding r, [.deref]⟩, .op _ [.lit v] => .read (Place.binding act r) fun cell => Prelude.decision cell (some v)
+  | _, _ => .outside "a decision this lowering does not lower"
+
 /-- The events of a node in order from its event at index `k`, the last
 ending with its control. -/
 def evsRow (L : Lowered) (c : Ctx T) (b : Body T) (fn : Nat) (act : ActId) (node : Node T)
     (rel : List (Place × (Owned → List ObjId))) (ends : List String) : Nat → AState T → List (Ev T) → Row Pt
   | _, _, [] => .finish (.goto (fn, succAt node 0))
   | k, st, [e] => lastRow L c b fn act node st rel ends k e
-  | k, st, e :: es => evRow c b act st k e (evsRow L c b fn act node rel ends (k + 1) (evStep c st e).1 es)
+  | k, st, e :: es =>
+    match e, es with
+    | .decide h _, [.ret (some s) _] => decisionRow act h s
+    | _, _ => evRow c b act st k e (evsRow L c b fn act node rel ends (k + 1) (evStep c st e).1 es)
 
 /-- The states on entry to the nodes of function `fn`, whose body is `b`:
 those `ins` lists for it, or the analysis's. -/
