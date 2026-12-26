@@ -368,6 +368,8 @@ import Fixtures.JoinsDefined
 import Fixtures.ReadCover
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
+import Fixtures.SiblingArguments
+import Fixtures.SiblingsApplied
 import Fixtures.ReadCoverTesting
 import Fixtures.RowCuts
 import Fixtures.WrittenBack

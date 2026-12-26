@@ -6,8 +6,9 @@ import Whitefoot.DescribeStatements
 
 `comparedCallsApart` gives `ComparedCallsApart` at a machine from the answers
 of the states there and of the functions' rows (`RowApartHoldsAt`, which
-`rowApartSound` proves). An induction over an execution takes it at each
-machine once it has the answers there.
+`rowApartSound` gives where no parallel group's permission was taken,
+`KeptRowApartAt.all`). An induction over an execution takes it at each machine
+once it has the answers there.
 -/
 
 namespace Kernel
