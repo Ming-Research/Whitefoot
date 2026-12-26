@@ -1,0 +1,33 @@
+# Temporary: the shortened waits of test-proof-check.sh on a loaded macOS runner
+# (item 2075). Not for merge.
+name: tmp-proof-macos
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  busy:
+    name: changed test on a busy macOS ${{ matrix.sample }}
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        sample: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: The changed test, alone and with every processor busy
+        run: |
+          export WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot
+          # The fix of item 2072, without which the test stops on macOS.
+          perl -pi -e 's/^.*fail "a hosted runner has no GNU tar"$/    :/' .github/test-proof-check.sh
+          perl -pi -e 's/(my \$held = "x" x \(\$mib << 20\)); sleep 1/$1/; s/WHITEFOOT_PROOF_BUILD_TIMEOUT=3 FAKE_LAKE_FINISHED/WHITEFOOT_PROOF_BUILD_TIMEOUT=1 FAKE_LAKE_FINISHED/' .github/test-proof-check.sh
+          git diff
+          run() { s=$(perl -MTime::HiRes=time -e 'print time'); bash .github/test-proof-check.sh > "$RUNNER_TEMP/t.log" 2>&1; r=$?; echo "$1 exit=$r $(perl -MTime::HiRes=time -e "printf '%.1f', time - $s") s"; [ $r = 0 ] || tail -5 "$RUNNER_TEMP/t.log"; }
+          set +e
+          run alone
+          pids=
+          for i in $(seq $(( $(sysctl -n hw.ncpu) * 2 ))); do perl -e 'alarm 1800; 1 while 1' & pids="$pids $!"; done
+          for i in $(seq 8); do run busy$i; done
+          kill $pids
