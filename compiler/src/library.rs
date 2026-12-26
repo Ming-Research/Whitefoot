@@ -137,6 +137,13 @@ fn records_under(rule_set: crate::RuleSet) -> impl Iterator<Item = (&'static str
     })
 }
 
+/// Each of [`RECORDS`] as the draft states it, by its path below the library's
+/// own root, where the library's own graph [`GRAPH`] places it.
+#[cfg(test)]
+pub(crate) fn draft_records() -> impl Iterator<Item = (&'static str, &'static str)> {
+    records_under(crate::RuleSet::Draft).map(|(path, text)| (path.trim_start_matches("std/"), text))
+}
+
 /// The symbol of the build's definition of the host function whose symbol
 /// base is `base`. The draft's `release_map_reserve` receives a reference to
 /// the map and the active one a reference to a handle, so each has a

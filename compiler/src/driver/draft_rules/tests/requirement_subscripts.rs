@@ -7,7 +7,7 @@
 //! derivation with the new one, is the second reference: it must accept and
 //! reject the same contracts, at the same bytes, citing OP-4.
 
-use super::{MAIN, cited_span, judge, rejected, span};
+use super::{KEPT, MAIN, cited_span, judge, rejected, span};
 use crate::{CompilationFailure, RuleSet};
 use crate::semantic::draft_decisions::{Decision, decisions};
 
@@ -271,9 +271,8 @@ fn a_requirement_over_an_element_reaches_only_that_element_in_the_body_under_the
 }
 
 /// [REL-3, REL-4, REL-6] a definition's subscript is owed by the relation
-/// that reads it, a requirement before a postcondition, and a function an
-/// equality of too many parts leaves to the active verdict cites the same
-/// rule.
+/// that reads it, a requirement before a postcondition, and a function a
+/// certificate leaves to the active verdict cites the same rule.
 #[test]
 fn a_kept_function_s_unbounded_subscript_names_the_relation_that_reads_it_under_the_draft_rules() {
     let width = "  define width = rows^[at].len;\n";
@@ -287,15 +286,15 @@ fn a_kept_function_s_unbounded_subscript_names_the_relation_that_reads_it_under_
         ),
         (ROWS, "", format!("{width}  ensures result <= width;\n"), "Postcondition", "ensures result <= width;"),
         (
-            "(rows: &[Slots<u8, 8>], at: u64, left: Array<u8, 4097>, right: Array<u8, 4097>)",
-            // [OP-16] of more parts than one relation holds.
-            "  let same = left == right;\n",
+            "(rows: &[Slots<u8, 8>], at: u64, out: &[u64])",
+            KEPT,
             READ.to_owned(),
             "Requirement",
             "requires rows^[at].len >= 1_u64;",
         ),
     ] {
-        let source = probe(head, "pure", &contract, body);
+        let row = if body.is_empty() { "pure" } else { "writes(out)" };
+        let source = probe(head, row, &contract, body);
         let ((failure, cited), made) = decisions(|| rejected(&source, RuleSet::Draft));
         let text = failure.to_string();
         let kept = made

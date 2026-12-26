@@ -4,19 +4,12 @@
 //! formation refuses each, and the new checker alone judges it.
 
 use super::expansion::Modules;
-use super::{MAIN, assert_accepted, judge, rejected};
+use super::{KEPT, MAIN, assert_accepted, judge, rejected};
 use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::semantic::take_reads_met;
 use crate::{CompilationFailure, CompilationFailureKind, CompilerLimits, RuleSet};
 
 const TABLE: &str = "const table: Array<u64, 4> =[9_u64, 5_u64, 2_u64, 7_u64];\n\n";
-
-/// A body whose equality has more parts than the new checker lists [OP-16],
-/// which leaves its function to the active verdict.
-const KEEPS_ACTIVE: &str = "  let left = array_filled::<u8, 4097>(value: 0_u8);
-  let right = array_filled::<u8, 4097>(value: 1_u8);
-  let same = left == right;
-";
 
 /// A function that returns `unit`.
 fn unit_fn(name: &str, parameters: &str, clauses: &str, body: &str) -> String {
@@ -295,69 +288,94 @@ fn a_moved_clause_reads_no_private_field() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// A form the draft admits and the compiler does not judge stops as
-/// unsupported, never accepted and never the active rejection: a moved clause
-/// in a function the new checker does not decide or in its callee, and a
-/// product with a const generic, whose factor no affine sum holds.
+/// The active checker judged neither the clause nor the call that owes it, so
+/// a function that keeps its verdict stops at a moved clause, its own or its
+/// callee's, neither accepted nor rejected.
 #[test]
-fn a_clause_the_compiler_does_not_judge_stops_as_unsupported() {
+fn a_moved_clause_of_a_function_that_keeps_the_active_verdict_stops() {
     let bounded = "  requires n <= table[1_u64];\n";
-    stops("own clause", &format!("{TABLE}{}", unit_fn("probe", "n: u64", bounded, KEEPS_ACTIVE)));
-    stops(
-        "callee's clause",
-        &format!(
-            "{TABLE}{}{}",
-            unit_fn("need", "n: u64", bounded, ""),
-            unit_fn("probe", "", "", &format!("{KEEPS_ACTIVE}  need(n: 5_u64);\n"))
-        ),
-    );
-    let use_it = unit_fn("use_it", "", "", "  probe::<2>(x: 1_u64);\n");
-    let generic = |clauses: &str, body: &str| format!("{TABLE}{}{use_it}", unit_fn("probe<const n: u64>", "x: u64", clauses, body));
-    stops("product in a local invariant", &generic("", "  invariant low: n * x <= n * x;\n"));
+    let kept = |parameters: &str, clauses: &str, body: &str| {
+        unit_fn("probe", &format!("{parameters}out: &[u64]"), clauses, &format!("{KEPT}{body}"))
+            .replacen(" pure", " writes(out)", 1)
+    };
+    stops("own clause", &format!("{TABLE}{}", kept("n: u64, ", bounded, "")));
+    let need = unit_fn("need", "n: u64", bounded, "");
+    stops("callee's clause", &format!("{TABLE}{need}{}", kept("", "", "  need(n: 5_u64);\n")));
+}
+
+/// [REL-3, REL-4, REL-6] a type's invariant over a product with a const generic,
+/// or over the equality of long arrays, bounds no subscript of a later one,
+/// whose read is owed at the declaration; an earlier invariant that bounds it
+/// does, beside either.
+#[test]
+fn a_type_s_invariant_over_a_product_or_a_long_equality_bounds_no_later_read() {
+    let product = |bound: &str| {
+        format!(
+            "struct Row<const n: u64> {{\n  cells: Array<u64, n>;\n  at: u64;\n{bound}  invariant scaled(v): n * v.at < n;\n  invariant low(v): v.cells[v.at] <= 9_u64;\n}}\n\n{}",
+            unit_fn("keep", "row: Row<4>", "", "")
+        )
+    };
+    let equality = |bound: &str| {
+        format!("struct Held {{\n  rows: Array<Array<u32, 5000>, 4>;\n  cells: Array<u64, 4>;\n  at: u64;\n{bound}  invariant(v): forall zero(k in 0_u64..4_u64) when v^.rows[k] == v^.rows[0_u64]: v^.cells[k] == 0_u64;\n  invariant low(v): v.cells[v.at] <= 9_u64;\n}}\n")
+    };
+    let unbounded = Some(("REL-6", "[v.at]"));
+    hold(&[
+        ("product", product(""), unbounded),
+        ("product, bounded", product("  invariant inside(v): v.at < n;\n"), None),
+        ("equality", equality(""), unbounded),
+        ("equality, bounded", equality("  invariant inside(v): v.at < 4_u64;\n"), None),
+    ]);
+}
+
+/// [REL-2] a product with a const generic is a value of a local invariant and
+/// of a contract's definition, whether or not a clause reads the definition.
+#[test]
+fn a_product_with_a_const_generic_is_a_value() {
+    let generic = |clauses: &str, body: &str, x: u8| {
+        let use_it = unit_fn("use_it", "", "", &format!("  probe::<2>(x: {x}_u64);\n"));
+        format!("{TABLE}{}{use_it}", unit_fn("probe<const n: u64>", "x: u64", clauses, body))
+    };
+    let same = "  invariant low: n * x <= n * x;\n";
+    let more = "  invariant low: n * x + 1_u64 <= n * x;\n";
     let product = "  define p = n * table[0_u64];\n";
-    stops("product a requirement reads", &generic(&format!("{product}  requires x <= p;\n"), ""));
-    stops("product no clause reads", &generic(&format!("{product}  requires x <= 9_u64;\n"), ""));
+    let read = format!("{product}  requires x <= p;\n");
+    let unread = format!("{product}  requires x <= 9_u64;\n");
+    hold(&[
+        ("local invariant", generic("", same, 1), None),
+        ("local invariant fails", generic("", more, 1), Some(("REL-6", more.trim()))),
+        ("definition a requirement reads", generic(&read, "", 18), None),
+        ("definition a requirement reads, fails", generic(&read, "", 19), Some(("REL-6", "probe::<2>(x: 19_u64)"))),
+        ("definition no clause reads", generic(&unread, "", 9), None),
+    ]);
 }
 
-/// [REL-3, REL-6] a type's invariant that the new checker has no form of stops
-/// the declaration there, before a later one is judged without its fact: one
-/// neither formation forms, at the generic struct's symbolic instance, and one
-/// the active formation forms.
+/// [FN-4, REL-6] a binding whose formal or actual states a constant's element
+/// or a range clause is judged as one call: the formal's requirements hold and
+/// the actual's are owed.
 #[test]
-fn a_type_s_unformed_invariant_stops_before_a_later_read_is_judged() {
-    let product = format!(
-        "struct Row<const n: u64> {{\n  cells: Array<u64, n>;\n  at: u64;\n  invariant scaled(v): n * v.at < n;\n  invariant low(v): v.cells[v.at] <= 9_u64;\n}}\n\n{}",
-        unit_fn("keep", "row: Row<4>", "", "")
-    );
-    let equality = "struct Held {\n  rows: Array<Array<u32, 5000>, 4>;\n  cells: Array<u64, 4>;\n  at: u64;\n  invariant(v): forall zero(k in 0_u64..4_u64) when v^.rows[k] == v^.rows[0_u64]: v^.cells[k] == 0_u64;\n  invariant low(v): v.cells[v.at] <= 9_u64;\n}\n".to_owned();
-    let mut wrong = Vec::new();
-    for (stated, items) in [("invariant scaled(v)", product), ("invariant(v): forall zero", equality)] {
-        let source = program(&items);
-        match judge(&source, RuleSet::Draft) {
-            Err(failure) if failure.kind_name() == Some("UnjudgedClause") && source[super::span(&failure)].starts_with(stated) => {}
-            Err(failure) => wrong.push(format!("== {stated}: {failure}")),
-            Ok(_) => wrong.push(format!("== {stated}: accepted")),
-        }
-    }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-}
-
-/// [FN-4] a binding whose formal or actual states a form only the new
-/// formation forms, or whose formal states a range clause, stops as
-/// unsupported: the implication between the two contracts is not judged yet.
-#[test]
-fn a_binding_of_a_new_form_stops_as_unsupported() {
+fn a_binding_of_a_new_form_is_judged_as_a_call() {
     let bind = |formal: &str, actual: &str| {
         let actual = if actual.is_empty() { String::new() } else { format!(" contract {{\n{actual}}}") };
         format!("{TABLE}fn drive<fn build(a: &Array<u64, 4>, n: u64) -> r: u64 pure contract {{\n{formal}}}>(n: u64) -> r: u64 pure {{\n  return n;\n}}\n\nfn twice(a: &Array<u64, 4>, n: u64) -> r: u64 pure{actual} {{\n  return n;\n}}\n\nfn probe() -> r: u64 pure {{\n  let got = drive::<fn twice>(n: 3_u64);\n  return got;\n}}\n")
     };
     let constant = "  requires n <= table[1_u64];\n";
+    let less = "  requires n <= table[2_u64];\n";
     let range = "  requires forall low(j in 0_u64..4_u64): a^[j] <= 9_u64;\n";
+    let wider = "  requires forall low(j in 0_u64..4_u64): a^[j] <= 10_u64;\n";
     let plain = "  requires n <= 5_u64;\n";
-    assert_accepted(&program(&bind(plain, plain)), RuleSet::Draft);
-    stops("formal's range clause", &bind(range, ""));
-    stops("formal's constant", &bind(constant, ""));
-    stops("actual's constant", &bind(plain, constant));
+    let owed = Some(("REL-6", "fn twice"));
+    hold(&[
+        ("no new form", bind(plain, plain), None),
+        ("formal's range clause", bind(range, ""), None),
+        ("formal's constant", bind(constant, plain), None),
+        ("formal's constant, which allows more", bind(constant, less), owed),
+        ("actual's constant", bind(plain, constant), None),
+        ("actual's constant, which allows less", bind(plain, less), owed),
+        ("both range clauses", bind(range, wider), None),
+        ("both range clauses, the actual's stronger", bind(wider, range), owed),
+        // The formal names no place of `a`, which FN-4 judges first.
+        ("actual's range clause alone", bind(plain, range), Some(("FN-4", "fn twice"))),
+    ]);
 }
 
 /// [REF-4, REL-5] a range step over a base with no range kind is REF-4's
