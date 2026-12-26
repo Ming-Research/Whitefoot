@@ -17,7 +17,7 @@ namespace Kernel
 
 namespace FormsProof
 
-open DescribeProof.Formed DescribeProof.RootTypes StateProof StateProof.Extend StateProof.Growing
+open DescribeProof DescribeProof.Formed DescribeProof.RootTypes StateProof StateProof.Extend StateProof.Growing
 
 section Tables
 
