@@ -124,16 +124,24 @@ private theorem Spares.of_access {e : Event} {a : Access} (kind : e.kind = .acce
 /-- What an event of a step to `m'` leaves of the roots there before the call: it
 spares them, and a value it takes from one of their places to write a later one
 there (`Access.updateTarget`) leaves the place saved in the running frame, which
-is a later one than the callee's. -/
-structure Leaves (w : Ongoing R) (m' : Machine P) (e : Event) : Prop where
+is a later one than the callee's. A change of a kept root is one the strand's
+row makes, or the write of a result to a place a frame above the callee's
+saved (`source`). -/
+structure Leaves (w : Ongoing R) (m m' : Machine P) (e : Event) : Prop where
   spares : w.Spares e
+  source : EvApart w.Kept e ∨
+    (∃ st f callers store evs ctl ev, m.strand? w.call.strand = some st ∧ st.pending = [] ∧ st.mode = .run ∧
+      st.frames = f :: callers ∧ R.result m st f = .ok store evs ctl ∧ ev ∈ evs ∧ e.kind = ev.toEvKind) ∨
+    ∃ st k above g d, m.strand? w.call.strand = some st ∧ st.frames = k :: above ++ g :: w.below ∧ d ∈ k.dests ∧
+      e.kind = .access ⟨.write, d, false, false⟩
   takes : ∀ a, e.kind = .access a → a.kind = .consume → a.updateTarget = true → w.Old a.place.root →
     ∃ X k rest, m'.strand? w.call.strand = some X ∧ X.frames = k :: rest ∧ w.call.depth + 1 < X.frames.length ∧
       a.place ∈ k.dests
 
 omit [Code C P] [DecidableEq Ty] in
-theorem Leaves.of_apart {e : Event} (h : EvApart w.Kept e) : w.Leaves m' e where
+theorem Leaves.of_apart {e : Event} (h : EvApart w.Kept e) : w.Leaves m m' e where
   spares := .of_apart h
+  source := .inl h
   takes a kind take _ old := (h.2.1 a kind (by rw [take]; decide) (.inl old)).elim
 
 omit [Code C P] [DecidableEq Ty] in
@@ -222,14 +230,19 @@ theorem front_order {above below rest : List (Frame P)} {g f : Frame P}
 /-- A place under one a frame of the call may write is one the call may write:
 from the frame that runs down to the callee, each frame's writes are covered by
 what the frame below it may write, or lie in roots no frame further down
-names. -/
-private theorem writes_allowed (reach : R.Reached m) (body : R.prog[w.call.fn]? = some w.body)
-    (within : CallScope.Within w.chosen w.body w.call.act m.store) {frames : List (Frame P)} {g : Frame P}
+names. This holds of all the entries, and of the structural ones among
+themselves (`view`). -/
+theorem writes_under {view : Body Ty → Body Ty} {S : Place → Prop} (of : ∀ b, CallScope.Part R.tc b (view b))
+    (covers : ∀ {g above : Frame P} {fn r : Nat} {b : Body Ty} {a : AState Ty},
+      WaitingWrites.Waits R m g above fn r b a → ∀ q, WaitingWrites.Writes R m view above q →
+        coverHeld g.act (b.openBinder r).isSome (writeEntryPlaces m.store (view b) g.act) q = true)
+    (reach : R.Reached m) (body : R.prog[w.call.fn]? = some w.body)
+    (within : CallScope.Within S (view w.body) w.call.act m.store) {frames : List (Frame P)} {g : Frame P}
     (act : g.act = w.call.act) (point : ∃ j, R.nodeOf g.point = some (w.call.fn, j)) :
     ∀ (above : List (Frame P)) {holes : List Place} {f : Frame P} {rest : List (Frame P)},
       f :: rest = above ++ g :: w.below → WaitingWrites.Order R (f :: rest) →
-      R.SuspendedAgree m frames holes f rest → ∀ {q p : Place}, WaitingWrites.Writes R m id f q →
-      q.covers p = true → w.Allowed p := by
+      R.SuspendedAgree m frames holes f rest → ∀ {q p : Place}, WaitingWrites.Writes R m view f q →
+      q.covers p = true → w.Old p.root → CallScope.Under S p := by
   intro above
   induction above with
   | nil =>
@@ -240,10 +253,10 @@ private theorem writes_allowed (reach : R.Reached m) (body : R.prog[w.call.fn]? 
     rw [point] at point'
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
     obtain rfl := Option.some.inj (body.symm.trans body')
-    have mem : q ∈ writeEntryPlaces m.store w.body f.act := mem
+    have mem : q ∈ writeEntryPlaces m.store (view w.body) f.act := mem
     have bodies := List.mem_of_getElem? body
     obtain ⟨x, hx, hw, name, slot, held, root, sel⟩ :=
-      (writeEntry_iff (.whole (tc := R.tc)) (reached_rows reach) bodies (reached_names reach bodies)).mp mem
+      (writeEntry_iff (of w.body) (reached_rows reach) bodies (reached_names reach bodies)).mp mem
     rw [act] at root
     obtain ⟨c, hc, over⟩ := within x hx hw name slot held root q sel
     exact ⟨c, hc, ov_covers_trans over cover⟩
@@ -256,7 +269,7 @@ private theorem writes_allowed (reach : R.Reached m) (body : R.prog[w.call.fn]? 
       obtain ⟨_, waits, _, agrees⟩ := agrees
       obtain ⟨fn', r, b', a, wait⟩ := WaitingWrites.waits_of reach waits
       obtain ⟨later, _, young', _⟩ := front_order tail order.tail.acts
-      have cov := (wait.allows q writes).1
+      have cov := covers wait q writes
       have root : p.root = q.root := (ov_covers_iff.mp cover).1
       unfold coverHeld at cov
       rcases Bool.or_eq_true_iff.mp cov with own | covered
@@ -279,6 +292,15 @@ private theorem writes_allowed (reach : R.Reached m) (body : R.prog[w.call.fn]? 
         | word o => rw [hr] at old; exact old
       · obtain ⟨q', hq', over⟩ := List.any_eq_true.mp covered
         exact ih tail order.tail agrees ⟨fn', r, b', wait.point, wait.body, hq'⟩ (ov_covers_trans over cover) old
+
+private theorem writes_allowed (reach : R.Reached m) (body : R.prog[w.call.fn]? = some w.body)
+    (within : CallScope.Within w.chosen w.body w.call.act m.store) {frames : List (Frame P)} {g : Frame P}
+    (act : g.act = w.call.act) (point : ∃ j, R.nodeOf g.point = some (w.call.fn, j)) (above : List (Frame P))
+    {holes : List Place} {f : Frame P} {rest : List (Frame P)} (shape : f :: rest = above ++ g :: w.below)
+    (order : WaitingWrites.Order R (f :: rest)) (agrees : R.SuspendedAgree m frames holes f rest) {q p : Place}
+    (writes : WaitingWrites.Writes R m id f q) (cover : q.covers p = true) : w.Allowed p :=
+  writes_under (view := id) (fun _ => .whole) (fun wait q hq => (wait.allows q hq).1) reach body within act point above
+    shape order agrees writes cover
 
 /-- The callee's frame `g` lies in the running stack `frames`, whose running
 frame is `f`, over the frames that wait below it. -/
@@ -683,7 +705,7 @@ object's life, releases the state of an object whose life has ended or a binding
 of its running frame, or retires the last activation of a strand with no frame. -/
 private theorem owed_spares (at' : w.At m) (h : R.StepFrom m s st m') {p : Pending} {tail : List Pending}
     (pending : st.pending = p :: tail) :
-    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m' e := by
+    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m m' e := by
   obtain ⟨reach, agree, found, step, _⟩ := id h
   obtain ⟨_, _, taken, _⟩ := ConsumeKeeps.stepBy_commit step
   have live := (stepStrand_next_shape taken).1
@@ -880,7 +902,7 @@ private theorem control_unread (at' : w.At m) (h : R.StepFrom m w.call.strand st
 private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m') (pending : st.pending = [])
     (stays : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length)
     (goes : w.below = [] → m'.ended = none) :
-    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m' e := by
+    ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m m' e := by
   obtain ⟨reach, _, found, step, _⟩ := id h
   obtain ⟨n, e, taken, eq⟩ := ConsumeKeeps.stepBy_commit step
   obtain ⟨live, ⟨st', found', going⟩, supplied⟩ := stepStrand_next_shape taken
@@ -888,7 +910,7 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
   have acts : st ∈ m.strands := List.mem_of_find?_eq_some found
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st acts
   have calm : ∀ {k : Machine P}, OtherStrands.Quiet w.Kept k n →
-      ∃ new : List Event, m'.trace = k.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m' e := by
+      ∃ new : List Event, m'.trace = k.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m m' e := by
     intro k quiet
     obtain ⟨new, grows, apart⟩ := quiet.events
     exact ⟨new, by rw [eq]; exact grows, fun e he => .of_apart (apart e he).1⟩
@@ -905,10 +927,12 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
     have quiet : OtherStrands.Quiet w.Kept (m.afterRow w.call.strand store evs) (m.afterRow w.call.strand store evs) :=
       .refl ((Machine.afterRow_record _ _ _ _).trans recording)
     obtain ⟨first, grows, rows⟩ := ExitSeparate.afterRow_new m w.call.strand store evs recording
-    have row : ∀ e ∈ first, w.Leaves m' e := by
+    have row : ∀ e ∈ first, w.Leaves m m' e := by
       intro e he
       obtain ⟨ev, mem, kind⟩ := rows e he
-      refine ⟨at'.row reach h.2.2.2.2.2.1 run res mem kind, fun x is take mark old => ?_⟩
+      refine ⟨at'.row reach h.2.2.2.2.2.1 run res mem kind,
+        .inr (.inl ⟨st, f, callers, store, evs, ctl, ev, found, pending, mode, stack, res, mem, kind⟩),
+        fun x is take mark old => ?_⟩
       have mem : x ∈ RowEvent.accesses evs := by
         rw [kind] at is
         cases ev with
@@ -937,8 +961,8 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
         simp only [List.length_cons]
         omega
     have joined : (∃ new : List Event, n'.trace = (m.afterRow w.call.strand store evs).trace ++ new.toArray ∧
-        ∀ e ∈ new, w.Leaves m' e) →
-        ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m' e := by
+        ∀ e ∈ new, w.Leaves m m' e) →
+        ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m m' e := by
       rintro ⟨second, more, rest⟩
       refine ⟨first ++ second, ?_, fun e he => ?_⟩
       · rw [eq']
@@ -994,7 +1018,8 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
           rcases List.mem_append.mp he with he | he
           · exact .of_apart (apart e he).1
           · obtain ⟨d, hd, kind⟩ := writes e he
-            refine ⟨Spares.of_access kind fun _ old => ?_, fun a is take => by
+            refine ⟨Spares.of_access kind fun _ old => ?_,
+              .inr (.inr ⟨st, f, above, g, d, found, stack, hd, kind⟩), fun a is take => by
               rw [kind] at is
               cases is
               cases take⟩
@@ -1071,7 +1096,7 @@ execution, which goes on (`goes`). -/
 theorem Ongoing.At.step (at' : w.At m) (h : R.StepFrom m s st m')
     (stays : ∀ y, m'.strand? w.call.strand = some y → w.call.depth < y.frames.length)
     (goes : w.below = [] → m'.ended = none) :
-    w.At m' ∧ ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m' e := by
+    w.At m' ∧ ∃ new : List Event, m'.trace = m.trace ++ new.toArray ∧ ∀ e ∈ new, w.Leaves m m' e := by
   refine ⟨step_at at' h stays, ?_⟩
   cases pending : st.pending with
   | cons p tail => exact owed_spares at' h pending
