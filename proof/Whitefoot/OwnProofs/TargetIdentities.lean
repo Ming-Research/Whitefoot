@@ -123,7 +123,7 @@ theorem IdsBelow.window (ha : IdsBelow n a) (c : Ctx Ty) (p : RPlace Ty) (w : Ty
   exact fold_inv (IdsBelow n) ha (fun _ h _ _ => h.invalidate _ _ _)
 
 theorem IdsBelow.call (ha : IdsBelow n a) (c : Ctx Ty) (args : List (Arg Ty)) (ws : List (RPlace Ty))
-    (d : Option String) : IdsBelow n (callStep c a args ws d).1 := by
+    (d : List String) : IdsBelow n (callStep c a args ws d).1 := by
   unfold callStep
   generalize he : args.foldl _ (a, ([] : List OwnRejection)) = z
   have hz : IdsBelow n z.1 := by
@@ -137,11 +137,9 @@ theorem IdsBelow.call (ha : IdsBelow n a) (c : Ctx Ty) (args : List (Arg Ty)) (w
   | mk s rs =>
     have hw : IdsBelow n (ws.foldl (writeEffect c) s) :=
       fold_inv (IdsBelow n) (show IdsBelow n s from hz) (fun _ h _ _ => h.write _ _)
-    cases d <;> simp only
-    · exact fold_inv (IdsBelow n) hw (fun _ h _ _ => h.window _ _ _ _)
-    · apply IdsBelow.bind
-      apply IdsBelow.write
-      exact fold_inv (IdsBelow n) hw (fun _ h _ _ => h.window _ _ _ _)
+    simp only
+    exact fold_inv (IdsBelow n) (fold_inv (IdsBelow n) hw (fun _ h _ _ => h.window _ _ _ _))
+      (fun _ h _ _ => (h.write _ _).bind _)
 
 theorem IdsBelow.pop (ha : IdsBelow n a) (c : Ctx Ty) (p : RPlace Ty) (x : String) :
     IdsBelow n (popStep c a p x).1 := by
@@ -175,7 +173,7 @@ theorem IdsBelow.event (ha : IdsBelow n a) (c : Ctx Ty) (e : Ev Ty) :
     split <;> first | exact h | skip
     split <;> first | exact h | exact h.write _ _ | exact (h.bind _).write _ _
   | update p f args ws =>
-    have h := ha.call c args ws none
+    have h := ha.call c args ws []
     simp only [evStep]
     split
     · exact ha
@@ -214,7 +212,7 @@ theorem IdsBelow.event (ha : IdsBelow n a) (c : Ctx Ty) (e : Ev Ty) :
     apply fold_inv (IdsBelow n) (ha.leaf c _)
     exact fun _ h _ _ => (h.write _ _).bind _
   | call => exact ha.call _ _ _ _
-  | ret s r => cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
+  | ret s r => cases r <;> exact ha.leaves c (s.flatMap Src.leaves)
   | pop => exact ha.pop _ _ _
   | scopeExit => exact (ha.invalidate _ _ _).exit _
 
@@ -819,7 +817,7 @@ theorem startShares : StartShares := by
   change R.nodeOf (Code.entry R.code) = _ at hpoint
   rw [he] at hpoint
   cases hpoint
-  have hp : entryTakesNothing R.prog = true := hr.2.2.2.2.2.2.2.2.2.2.1
+  have hp : entryTakesNothing R.prog = true := hr.2.2.2.2.2.2.2.2.2.2.1.1
   have hem : b.params = [] := by simpa [entryTakesNothing, hb] using hp
   have hn := (TargetIdentities.analysis_input (Realized.ins_of_stateAt hb ha)).1
   have hin := Realized.stateAt_of (R := R) hb (Joins.entry_empty R.tc (R.pr 0) b hem hn)

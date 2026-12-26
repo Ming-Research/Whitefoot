@@ -110,7 +110,7 @@ def passState (viaHolder : Bool) : Lowered := { prog := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.atomicBegin "v" (B "h") []] [2],
       nd [.formRef "r" (via "v")] [3],
-      nd [.call 1 [.ref (via (if viaHolder then "r" else "v"))] [] none false] [4],
+      nd [.call 1 [.ref (via (if viaHolder then "r" else "v"))] [] [] false] [4],
       nd [.atomicEnd "v"] [5],
       nd [.scopeExit [["v"]]] [6],
       nd [.scopeExit [["r", "h"]]] [7],
@@ -142,21 +142,21 @@ def selfPass : Lowered := { prog := [
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.atomicBegin "v" (B "h") []] [2],
-      nd [.call 1 [.own (lit (bool true)), .ref (via "v")] [] (some "total") false] [3],
+      nd [.call 1 [.own (lit (bool true)), .ref (via "v")] [] ["total"] false] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
       nd [.scopeExit [["h", "total"]]] [6],
       nd [retStatus 0] []] },
   { params := [("more", "bool", .own), ("p", "u64", .ref)],
-    locals := [("seen", "u64", .own)], result := some "u64", row := [rowReads "p"],
+    locals := [("seen", "u64", .own)], results := ["u64"], row := [rowReads "p"],
     nodes := [
       nd [.branch (B "more")] [1, 3],
-      nd [.call 1 [.own (lit (bool false)), .ref (via "p")] [] none true,
+      nd [.call 1 [.own (lit (bool false)), .ref (via "p")] [] [] true,
         .scopeExit [["more", "p"]]] [2],
       nd [.transfer 1 2] [],
       nd [.init "seen" (.leaf (bare (via "p")))] [4],
       nd [.scopeExit [["more", "p"]]] [5],
-      nd [.ret (some (.leaf (bare (B "seen")))) none] []] }] }
+      nd [.ret [.leaf (bare (B "seen"))] none] []] }] }
 
 #guard statics cells selfPass && realized cells selfPass
 #guard heldEverywhere cells selfPass
@@ -462,7 +462,7 @@ def joinInCallee (one : Bool) : Lowered := { prog := [
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
       nd [.atomicBegin "v" (B "h") []] [2],
-      nd [.call 1 [.ref (via "v")] [] none false] [3],
+      nd [.call 1 [.ref (via "v")] [] [] false] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
       nd [.scopeExit [["h"]]] [6],
@@ -530,8 +530,8 @@ def updateState : Lowered := { prog := [
       nd [.scopeExit [["v"]]] [5],
       nd [.scopeExit [["h"]]] [6],
       nd [retStatus 0] []] },
-  { params := [("old", "Inner", .own)], result := some "Inner",
-    nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+  { params := [("old", "Inner", .own)], results := ["Inner"],
+    nodes := [nd [.ret [.leaf (mv (B "old"))] none] []] }] }
 
 #guard statics cells updateState && realized cells updateState
 #guard heldEverywhere cells updateState
