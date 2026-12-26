@@ -297,6 +297,15 @@ theorem Passing.has {n j : Nat} {act : ActId} {f : Fn T K} {x : String} {u : Sel
 section
 variable {e : EntryCall T} {n j : Nat} {act : ActId} {f : Fn T K} {x : String} {u : Sel} {w : Place}
 
+/-- How the activation of a running frame began, and that its body reaches the
+frame's node. -/
+theorem Setting.known (H : Setting prog c r env e ms n) {t : Nat} {s : StrandId} {st : Strand P} {fr : Frame P}
+    {fn : String} {i : Nat} {fd : Fn T K} {bd : BodyView T} (le : t ≤ n) (run : RunningFrame c env (ms t) s st fr)
+    (at' : AtNode prog r fr.point fn i fd bd) : Began prog r c env ms t fr.act fn ∧ i ∈ reachableVertices bd := by
+  obtain ⟨began, _, _, there, reached⟩ := H.laid.began H.paths.selfTail (H.run.before le) run at'.site
+  obtain ⟨_, _, _, rfl⟩ := at'.same there
+  exact ⟨began, reached⟩
+
 /-- No written cover of a running frame of `a` names the storage, at any turn
 so far. -/
 def Spared (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (ms : Nat → Machine P) (n : Nat) (w : Place)
@@ -318,10 +327,7 @@ theorem Setting.unnamed (H : Setting prog c r env e ms n) (states : ∀ q, q ≤
       (r.targets (ms t) g) a.path w := by
   intro reaches
   obtain ⟨_, _, _, _, _, _, _, _, begins, _⟩ := P'.begins
-  have reached : k ∈ reachableVertices gb := by
-    obtain ⟨_, f', b', at', reached⟩ := H.laid.began H.paths.selfTail (H.run.before le) run at₀.site
-    obtain ⟨_, _, _, rfl⟩ := at₀.same at'
-    exact reached
+  have reached := (H.known le run at₀).2
   have after : j < t := begun_later H.run begins P'.lt from_ le (running_allocated run)
   obtain ⟨v, hv, roots⟩ := reaches_root (H.paths.rooted gn k a.path) reaches
   rw [rootSel_recall] at hv
@@ -359,19 +365,11 @@ theorem Setting.spared (H : Setting prog c r env e ms n) (refs : ReferencesKept 
     (written : ∀ g ∈ prog, g.boundary.NamesNoSummary) (P' : Passing prog r c env ms n j act f x u w) {a : ActId}
     (h : BegunFrom c env ms n act a) : InUse c env ms n a → Spared prog r c env ms n w a := by
   obtain ⟨s₁, st₁, g₁, gn₁, k₁, gf₁, gb₁, site₁, begins₁, at₁, node₁, callee₁⟩ := P'.begins
-  -- What a running frame's activation is, and where its body reaches.
-  have known : ∀ {t : Nat} {s : StrandId} {st : Strand P} {fr : Frame P} {fn : String} {i : Nat} {fd : Fn T K}
-      {bd : BodyView T}, t ≤ n → RunningFrame c env (ms t) s st fr → AtNode prog r fr.point fn i fd bd →
-      Began prog r c env ms t fr.act fn ∧ i ∈ reachableVertices bd := by
-    intro t s st fr fn i fd bd le run at'
-    obtain ⟨began, _, _, there, reached⟩ := H.laid.began H.paths.selfTail (H.run.before le) run at'.site
-    obtain ⟨_, _, _, rfl⟩ := at'.same there
-    exact ⟨began, reached⟩
   induction h with
   | self =>
     intro used t s st fr fn i fd bd le run same at' names
     subst same
-    obtain ⟨began, reached⟩ := known le run at'
+    obtain ⟨began, reached⟩ := H.known le run at'
     have after : j < t := begun_later H.run begins₁ P'.lt .self le (running_allocated run)
     have fn_ : fn = site₁.callee := began.callee H.run begins₁ P'.lt at₁ node₁ le
     subst fn_
@@ -388,7 +386,7 @@ theorem Setting.spared (H : Setting prog c r env e ms n) (refs : ReferencesKept 
     intro used t s st fr fn i fd bd le run same at' names
     subst same
     have below := ih (InUse.before used begins lt)
-    obtain ⟨began, reached⟩ := known le run at'
+    obtain ⟨began, reached⟩ := H.known le run at'
     rcases began.how with first | ⟨_, _, st₀, _, gn, k, gf, gb, site, begins', at₀, reached₀, node, lt', rfl⟩ |
         ⟨_, _, st₀, _, k, gf, gb, begins', at₀, _, node, lt'⟩
     · exact begun_not_first H.run begins lt first
@@ -405,7 +403,7 @@ theorem Setting.spared (H : Setting prog c r env e ms n) (refs : ReferencesKept 
     · obtain ⟨rfl, rfl, rfl⟩ := begins_once H.run begins lt begins' (Nat.lt_of_lt_of_le lt' le)
       obtain rfl : gf = fd := Option.some.inj (at₀.fn.symm.trans at'.fn)
       obtain rfl : gb = bd := Option.some.inj (at₀.body.symm.trans at'.body)
-      obtain ⟨_, reached₀⟩ := known (Nat.le_of_lt lt) begins'.running at₀
+      obtain ⟨_, reached₀⟩ := H.known (Nat.le_of_lt lt) begins'.running at₀
       refine below j' s' st₀ g fn k gf gb (Nat.le_of_lt lt) begins'.running rfl at₀
         (names_transfer names (H.paths.cells _ _ _ _) ?_ (same_referents
           ((H.passed.called _ used t s st fr fn i gf gb le run rfl at').2.1 j' s' st₀ g k begins' lt' at₀ node)))

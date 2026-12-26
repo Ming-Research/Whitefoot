@@ -921,6 +921,7 @@ import Whitefoot.Judge
 import Whitefoot.Host
 import Whitefoot.Realize
 import Whitefoot.ArgumentPaths
+import Whitefoot.SiblingStatements
 import Whitefoot.ArgumentStatements
 import Whitefoot.Renaming
 import Whitefoot.CallStatements
@@ -943,6 +944,9 @@ import Whitefoot.CallProof.Beginnings
 import Whitefoot.CallProof.RowApart
 import Whitefoot.CallProof.Named
 import Whitefoot.CallProof.Climb
+import Whitefoot.CallProof.Touches
+import Whitefoot.CallProof.Launches
+import Whitefoot.CallProof.Members
 import Whitefoot.CallProof.Kept
 import Whitefoot.CallProof.Arguments
 import Whitefoot.Problem

@@ -170,6 +170,22 @@ theorem compared_effect {w : Bool} {c q : CodePath} {x : String} {paths : List C
     simp only [found, supplied]
     exact List.mem_flatMap.mpr ⟨ch rd.param, here, List.mem_map.mpr ⟨_, chosen_choice mem rd.others, rfl⟩⟩
 
+omit [ContractReads K] in
+/-- What a call shows for an entry of the callee's row, at a path the call
+passes for the entry's parameter. -/
+theorem row_access {e : Entry} {paths : List CodePath} {a : CodePath} (he : e ∈ callee.row)
+    (arg : callee.argument args e.root = some (.ref paths)) (mem : a ∈ paths) :
+    ∃ x ∈ callAccesses callee args, x.access = { write := e.cat == .writes,
+      path := { a with steps := a.steps ++ e.steps.map (substStep callee args) } } := by
+  unfold Boundary.argument at arg
+  obtain ⟨i, found, supplied⟩ := Option.bind_eq_some_iff.mp arg
+  refine ⟨CallEffect.mk i ⟨e.cat == .writes, { a with
+      steps := a.steps ++ e.steps.map (substStep callee args) }⟩ (some e.steps), ?_, rfl⟩
+  unfold callAccesses Boundary.substRow
+  refine List.mem_append_left _ (List.mem_flatMap.mpr ⟨e, he, ?_⟩)
+  simp only [found, supplied]
+  exact List.mem_map.mpr ⟨a, mem, rfl⟩
+
 /-- Two effects of a call that different arguments supply, one a write, are
 compared and judged disjoint, in one order or the other. -/
 theorem compared_disjoint [DecidableEq T] {st : OverlapAt T} {site : CallSite} {a b : CallEffect}
@@ -715,6 +731,44 @@ def Reached (og : OverlapAt T) (vg : Valuation) (S : Store) (ga : ActId) (tg : N
     ∃ (l : Loc T) (X' : Sel), l.CutOf l' ∧ (len ≤ n → l = l') ∧ l.heldAt og.tc vg S ga tg = true ∧
       l.targetHeld og.tc vg S ga tg = true ∧ l.select og.tc vg S ga tg = some X' ∧ X.IsPrefix X'
 
+/-- The path compared for a cover goes on from the argument's location by steps
+read alike, and what a beginning of the cover's path selects is selected, or
+begun, by the same beginning of it. -/
+theorem Linked.goes {args : List CallArg} (L : Linked ok og vg S ga tg callee args o v s a ch) {w : Bool}
+    {c q : CodePath} {x : String} {ts : List (StepR T)} {u u' : Sel} {l l' : Loc T}
+    (as_ : ComparedAs callee args ch w c q) (mem : (w, c) ∈ comparedCovers callee) (root : c.root = .refParam x)
+    (res : o.resolve c = some (.path ⟨.refParam x, ts⟩)) (hu : rootSel s a (.refParam x) = some u)
+    (hl : og.resolve (ch x) = some l) (held : l.heldAt og.tc vg S ga tg = true)
+    (target : l.targetHeld og.tc vg S ga tg = true) (sel : l.select og.tc vg S ga tg = some u') (pre : u.IsPrefix u')
+    (hl' : og.resolve q = some l') :
+    ∃ us, l' = l.extend us ∧ SameFrom l.endsMany ts us ∧ .deref ∉ us ∧
+      ∀ n X, (⟨.refParam x, ts.take n⟩ : RPlace T).Stands o.tc v s a X →
+        ∃ X', (l.extend (us.take n)).heldAt og.tc vg S ga tg = true ∧
+          (l.extend (us.take n)).targetHeld og.tc vg S ga tg = true ∧
+          (l.extend (us.take n)).select og.tc vg S ga tg = some X' ∧ X.IsPrefix X' := by
+  obtain ⟨_, roots, _⟩ := L.passed w c x u mem root hu
+  obtain ⟨nd, l₀, us, hl₀, rfl, shapes, vals⟩ := L.steps w c q x ts l' as_ mem root res hl'
+  have same : l = l₀ := Option.some.inj (hl.symm.trans hl₀)
+  subst same
+  have nd' : .deref ∉ us := from_deref shapes nd
+  refine ⟨us, rfl, shapes, nd', fun n X hX => ?_⟩
+  obtain ⟨_, z, hz, st⟩ := steps_of_stands hX
+  have same : u = z := Option.some.inj (hu.symm.trans hz)
+  subst same
+  have cut : .deref ∉ us.take n := fun m => nd' (List.mem_of_mem_take m)
+  -- An argument that ends in a range is a range, and so is the parameter's referent.
+  have elems : l.endsMany = true → ∃ b es, u = .elems b es := fun many => by
+    obtain ⟨b, es, rfl⟩ := location_many many sel
+    cases u with
+    | one => cases pre
+    | elems b' es' => exact ⟨b', es', rfl⟩
+  have st' := steps_alike (from_take shapes n) (positions_take vals n) elems
+    (fun m => nd (List.mem_of_mem_take m)) roots st
+  rw [L.cells] at st'
+  obtain ⟨X', sX, pX⟩ := steps_prefix pre cut st'
+  obtain ⟨held', sel'⟩ := location_extend held sel cut sX
+  exact ⟨X', held', (ViewsProof.targetHeld_extend l _).trans target, sel', pX⟩
+
 /-- The effect of the call compared for a cover whose parameter has a
 referent: where the path compared resolves, it goes on from the argument's
 location by steps read alike, and what a beginning of the cover's path selects
@@ -737,7 +791,7 @@ theorem Linked.lands {args : List CallArg} (L : Linked ok og vg S ga tg callee a
             (l.extend (us.take n)).targetHeld og.tc vg S ga tg = true ∧
             (l.extend (us.take n)).select og.tc vg S ga tg = some X' ∧ X.IsPrefix X' := by
   obtain ⟨c, mem, root, res⟩ := hc
-  obtain ⟨⟨paths, arg⟩, roots, selects⟩ := L.passed w c x u mem root hu
+  obtain ⟨⟨paths, arg⟩, _, selects⟩ := L.passed w c x u mem root hu
   obtain ⟨l, u', hl, held, target, sel, pre⟩ := selects kx
   obtain ⟨q, as_⟩ := (cover_compared mem).2 args ch
   obtain ⟨e, path, write, found, in_⟩ := compared_effect as_ root arg L.chosen
@@ -755,27 +809,7 @@ theorem Linked.lands {args : List CallArg} (L : Linked ok og vg S ga tg callee a
   refine ⟨e, l, u', write, found, by rw [write]; exact in_, by rw [path]; exact start, ⟨paths, arg⟩,
     by rw [path]; exact entry, hl, held, target, sel, pre, fun l' hl' => ?_⟩
   rw [path] at hl'
-  obtain ⟨nd, l₀, us, hl₀, rfl, shapes, vals⟩ := L.steps w c q x ts l' as_ mem root res hl'
-  have same : l = l₀ := Option.some.inj (hl.symm.trans hl₀)
-  subst same
-  have nd' : .deref ∉ us := from_deref shapes nd
-  refine ⟨us, rfl, shapes, nd', fun n X hX => ?_⟩
-  obtain ⟨_, z, hz, st⟩ := steps_of_stands hX
-  have same : u = z := Option.some.inj (hu.symm.trans hz)
-  subst same
-  have cut : .deref ∉ us.take n := fun m => nd' (List.mem_of_mem_take m)
-  -- An argument that ends in a range is a range, and so is the parameter's referent.
-  have elems : l.endsMany = true → ∃ b es, u = .elems b es := fun many => by
-    obtain ⟨b, es, rfl⟩ := location_many many sel
-    cases u with
-    | one => cases pre
-    | elems b' es' => exact ⟨b', es', rfl⟩
-  have st' := steps_alike (from_take shapes n) (positions_take vals n) elems
-    (fun m => nd (List.mem_of_mem_take m)) roots st
-  rw [L.cells] at st'
-  obtain ⟨X', sX, pX⟩ := steps_prefix pre cut st'
-  obtain ⟨held', sel'⟩ := location_extend held sel cut sX
-  exact ⟨X', held', (ViewsProof.targetHeld_extend l _).trans target, sel', pX⟩
+  exact L.goes as_ mem root res hu hl held target sel pre hl'
 
 /-- The effect of the call compared for a cover whose parameter has a
 referent. -/
@@ -1133,16 +1167,9 @@ theorem caller_names {self callee : Boundary T K} {b : BodyView T} {k : Nat} {si
     (arg : callee.argument site.args x = some (.ref paths)) (mem : a ∈ paths) (root : a.root = .refParam y)
     (named : callee.RowNames x) : self.RowNames y := by
   obtain ⟨e, he, rfl⟩ := named
-  unfold Boundary.argument at arg
-  obtain ⟨i, found, supplied⟩ := Option.bind_eq_some_iff.mp arg
-  have shown : CallEffect.mk i ⟨e.cat == .writes, { a with
-      steps := a.steps ++ e.steps.map (substStep callee site.args) }⟩ (some e.steps) ∈
-      callAccesses callee site.args := by
-    unfold callAccesses Boundary.substRow
-    refine List.mem_append_left _ (List.mem_flatMap.mpr ⟨e, he, ?_⟩)
-    simp only [found, supplied]
-    exact List.mem_map.mpr ⟨a, mem, rfl⟩
-  obtain ⟨e', he', name, _⟩ := stated_by_row exact_ (call_bound node) (call_contributes node resolved shown) root
+  obtain ⟨_, shown, is⟩ := row_access he arg mem
+  obtain ⟨e', he', name, _⟩ := stated_by_row exact_ (call_bound node) (call_contributes node resolved shown)
+    (by rw [is]; exact root)
   exact ⟨e', he', name⟩
 
 omit [DecidableEq T] in

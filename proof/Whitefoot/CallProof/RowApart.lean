@@ -154,6 +154,24 @@ theorem Setting.linked {e : EntryCall T} (H : Setting prog c r env e ms p) {j n 
     exact ((H.kept _ here₀).1 s st fr site.callee i f b run at').1 _ s₀ st₀ g _ gn k gf gb site ch w cv q x ts l
       us begins to_ at₀ node rfl named compared root res hl hq
 
+/-- Where a function's covers are apart, a pair of locations that true answers
+separated at an earlier turn is separated on grounds that are true in the store
+of turn `p`. -/
+theorem Setting.truly {e : EntryCall T} (H : Setting prog c r env e ms p) {j : Nat} {s : StrandId} {st : Strand P}
+    {g : Frame P} {gn : String} {k : Nat} {gf : Fn T K} {gb : BodyView T} {l l' : Loc T} (le : j ≤ p)
+    (run : RunningFrame c env (ms j) s st g) (at₀ : AtNode prog r g.point gn k gf gb)
+    (apart : CoversApart (ParamKept (ms p) gf.boundary) gf.boundary (r.states gn k) (r.val (ms j) g)
+      ((ms j).store.recall (ms p).store g.act) g.act)
+    (held : heldWellFormed ((ms j).store.recall (ms p).store g.act) g.act = true)
+    (sep : SeparatedByTrue (r.states gn k).tc ((r.states gn k).withRow gf.boundary).pr (r.val (ms j) g) (ms j).store
+      g.act l l') (kept : RootsKept (ParamKept (ms p) gf.boundary) l.known.root l'.known.root) :
+    Grounded (r.states gn k) (r.val (ms j) g) (ms j).store ((ms j).store.recall (ms p).store g.act) g.act l l' := by
+  refine grounded apart (fun w cv x l _ root res => (H.paths.rooted _ _ _ _ res).trans root) ?_ (H.cells gn k) held
+    sep kept
+  intro x a u v param opened hu hv
+  rw [rootSel_recall] at hu hv
+  exact (H.kept _ (H.run.reaches le (Nat.le_refl _))).2 s st g gn k gf x a u v run at₀.site at₀.fn param opened hu hv
+
 /-- The covers of an activation in use at turn `p`, at each turn at which its
 frame runs, are apart in the store of turn `p`. -/
 theorem Setting.apart {e : EntryCall T} (H : Setting prog c r env e ms p) {q : Nat} {act : ActId} {fn : String}
@@ -183,19 +201,8 @@ theorem Setting.apart {e : EntryCall T} (H : Setting prog c r env e ms p) {q : N
     intro path used s st fr i f b run same at' reached
     subst same
     have lt : j < p := Nat.lt_of_lt_of_le after path
-    have path₀ : Reaches c env (ms j) (ms p) := H.run.reaches (Nat.le_of_lt lt) (Nat.le_refl _)
     have on : Reaches c env (ms (j + 1)) (ms p) := H.run.reaches lt (Nat.le_refl _)
     have I := ih (Nat.le_of_lt lt) (InUse.before used begins lt) s₀ st₀ g k gf gb begins.running rfl at₀ reached₀
-    have rooted : ∀ w cv x l, (w, cv) ∈ comparedCovers gf.boundary → cv.root = .refParam x →
-        (r.states gn k).resolve cv = some l → l.known.root = .refParam x :=
-      fun w cv x l _ root res => (H.paths.rooted _ _ _ _ res).trans root
-    have misses : ∀ x a u v, gf.boundary.refParams.contains x = true → (r.states gn k).opened.contains a = true →
-        rootSel ((ms j).store.recall (ms p).store g.act) g.act (.refParam x) = some u →
-        rootSel ((ms j).store.recall (ms p).store g.act) g.act (.state a) = some v →
-        u.RootsIn fun R => v.RootsIn fun R' => R ≠ R' := by
-      intro x a u v param opened hu hv
-      rw [rootSel_recall] at hu hv
-      exact (H.kept _ path₀).2 s₀ st₀ g gn k gf x a u v begins.running at₀.site at₀.fn param opened hu hv
     obtain ⟨held, ch, linked⟩ := H.linked begins at₀ reached₀ node after path used run at' reached
     have passes := (H.laid.node at₀.fn at₀.body reached₀).2
     rw [fn_name at₀.fn] at passes
@@ -214,7 +221,7 @@ theorem Setting.apart {e : EntryCall T} (H : Setting prog c r env e ms p) {q : N
       (fun w hw => .inl ⟨w, hw, rfl⟩) plain ok (fun _ _ res => H.paths.rooted _ _ _ _ res)
       (passed_roots (constArgs_site H.consts at₀.fn at₀.body node) resolved
         (accepted_row H.laid.accepted at₀.fn at₀.body) node linked.chosen I.constant)
-    refine grounded I rooted misses (H.cells gn k) held (H.answers _ (.strand s₀) _ begins.step on s₀ st₀ g gn k gf gb site
+    refine H.truly (Nat.le_of_lt lt) begins.running at₀ I held (H.answers _ (.strand s₀) _ begins.step on s₀ st₀ g gn k gf gb site
       _ _ _ _ _ begins.running at₀ node resolved mem write hl hr sep) fun a b ea eb => ⟨?_, ?_⟩
     · exact H.kept_passed at₀ node at'.fn argx (linked.chosen _ _ argx)
         (starts.1.symm.trans ((H.paths.rooted _ _ _ _ hl).symm.trans ea)) kx

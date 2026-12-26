@@ -1,4 +1,4 @@
-import Whitefoot.ArgumentPaths
+import Whitefoot.SiblingStatements
 import Whitefoot.Concurrency
 import Whitefoot.ViewsAgree
 
@@ -19,8 +19,9 @@ shown at a node names, the window's last elements among what may name it
 (`OverlapAt.NamesStorage`): a row that only writes `len` is judged beside
 `a[3]` as one that keeps the elements [WIN-2]. `ReferencesKept` and
 `PassedStatesHeld` say what a frame's references are while it lives, and
-`SiblingsKeepArguments` takes from part L12 what no row says: that the members
-of an overlapped run leave each other's arguments alone.
+the premises on the runs of an execution (`PermittedChoice`, `RunsRead`) say of
+the members of an overlapped run what no row says: where they may overlap, the
+judgment of the run keeps their accesses apart (`SiblingsKeepArguments`).
 -/
 
 namespace Kernel
@@ -178,13 +179,14 @@ def PassedStatesHeldAt [Code C P] (c : C) (env : Env) (r : Realization T P) (ms 
         (r.states fn i).opened.contains a = true → rootSel (ms p).store h.act (.state a) = some v →
         u.RootsIn fun R => v.RootsIn fun R' => R ≠ R'
 
-/-- Owed by part L12's judgment of an overlapped run [PAR-1, PAR-2], which
-#2095 proves: a step under one taken member of a run, however deep, keeps the
-paths passed for each activation in use under another member of it
-(`ActivationPathsKept`), at every turn of the execution before turn `p`. The
-members' accesses are disjoint where they may overlap, and no row of either
-says so. Two members were taken, so it speaks of the parameters the rows name
-(`ParamKept`): PAR-1 leaves a read of a contract out of what it compares. -/
+/-- A step under one taken member of a run, however deep, keeps the paths passed
+for each activation in use under another member of it (`ActivationPathsKept`),
+at every turn of the execution before turn `p` [PAR-1, PAR-2]. The members'
+accesses are disjoint where they may overlap, and no row of either says so. Two
+members were taken, so it speaks of the parameters the rows name (`ParamKept`):
+PAR-1 leaves a read of a contract out of what it compares.
+`CallProof.siblingsKeepArguments` proves it from the premises of
+`ArgumentsStillSelect`. -/
 def SiblingsKeepArguments [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) : Prop :=
   ∀ (q : Nat) (src : StepSource) (y z : StrandId) (key key' : MemberKey) (act : ActId),
@@ -211,7 +213,9 @@ is one step of the execution.
 The premises are chapter 9's, those of `RowApartSound` among them, and speak of
 the machines up to turn `p` of the execution `ms`. Of the states' answers it
 takes, at each call, the truth of those that separate the call's arguments
-(`CallsJudgedTrulyAt`). Of chapter 7's judgments it takes two facts, that the
+(`CallsJudgedTrulyAt`). Of the runs whose permission the execution took it
+takes that the judges `J` permit them by the views of `R`, and what those views
+say (`RunsRead`). Of chapter 7's judgments it takes two facts, that the
 paths stand as the call begins (`PassedPathsStandAt`) and that the references
 each frame holds are well formed (`FramesHoldReferencesAt`), and not that
 chapter 7 accepts the calls: its rows end before a window part, so it holds
@@ -219,14 +223,16 @@ chapter 7 accepts the calls: its rows end before a window part, so it holds
 and `&a` to a callee that appends to the second is one this statement speaks
 of. -/
 def ArgumentsStillSelect : Prop :=
-  ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
-    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (e : EntryCall T) (ms : Nat → Machine P) (p : Nat),
+  ∀ (T K C P Q : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
+    (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (e : EntryCall T) (J : Judges Q)
+    (R : LaunchReading P Q T) (ms : Nat → Machine P) (p : Nat),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
     MembersRealized c prog r → SuppliedCodeConfined c prog r → ConstArgsUnwritten prog →
     PathsResolveByStep prog r → (∀ fn i, LawfulCells (r.states fn i).tc) →
     (∀ f ∈ prog, f.boundary.NamesNoSummary) → StartArgsAreValues (P := P) c →
     EntryCallMade c prog r e → RunTo c env ms p → RowsStayLocalIn c env (ms p) → ReferencesKept c env prog r ms p →
-    SiblingsKeepArguments c env prog r ms p → PassedPathsStandAt c env prog r (ms p) →
+    PermittedChoice J (viewsAt c R.views (ms p)) env → RunsRead c env prog r J R ms p →
+    PassedPathsStandAt c env prog r (ms p) →
     (∀ q, q ≤ p → PassedStatesHeldAt c env r ms q) → (∀ q, q < p → StorageChangesNamedAt c env prog r ms q) →
     (∀ q, q ≤ p → FramesHoldReferencesAt (ms q)) →
     (∀ n, Reaches c env n (ms p) →
