@@ -1817,7 +1817,7 @@ theorem formRange_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
     (hc : CoversUnder σ st a v) (htk : ActTaken σ st v a a' (.formRange name len root path ty sel e)) :
     ∃ u, CoversUnder σ (st.perform (.formRange name len root path ty sel e)) a' u ∧
       ActOutput st (.formRange name len root path ty sel e) v u := by
-  obtain ⟨rfl, hn, _, hrange⟩ := htk
+  obtain ⟨rfl, hn, _, hrange, _⟩ := htk
   have hf' := hf
   simp only [Act.formedIn, Bool.and_eq_true] at hf'
   have hrun : (sel.canonical st.canon).isRun = true := by
@@ -1852,7 +1852,7 @@ theorem slice_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ}
     (hc : CoversUnder σ st a v) (htk : ActTaken σ st v a a' (.slice name len ref mode lo hi ty e)) :
     ∃ u, CoversUnder σ (st.perform (.slice name len ref mode lo hi ty e)) a' u ∧
       ActOutput st (.slice name len ref mode lo hi ty e) v u := by
-  obtain ⟨rfl, hn, hslice⟩ := htk
+  obtain ⟨rfl, hn, hslice, _⟩ := htk
   have hf' := hf
   simp only [Act.formedIn, Bool.and_eq_true] at hf'
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, _⟩, h6⟩, _⟩, _⟩, _⟩ := hf'

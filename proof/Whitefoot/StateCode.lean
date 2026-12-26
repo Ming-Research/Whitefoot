@@ -488,6 +488,45 @@ def State.holdersOf {σ : StateSetting} (st : State σ) (ref : String) : List (S
      | some ⟨_, .ver (.value y), _⟩ | some ⟨_, .ver (.write _ [] (.value y)), _⟩ => x == y
      | _ => false)
 
+/-- The reference value an act binds, or takes a part or a run of. -/
+def Act.usesReference? {σ : StateSetting} : Act σ → Option String
+  | .declare _ _ x _ | .write _ _ (.value x) _ | .through _ _ (.value x) _ => some x
+  | .refPart _ ref .. | .slice _ _ ref .. => some ref
+  | .formRange _ _ _ _ _ (.interval _ _ _ parent) _ => parent
+  | _ => none
+
+/-- The name an act gives a reference value it makes or reads. -/
+def Act.makesReference? {σ : StateSetting} : Act σ → Option String
+  | .form name .. | .formRange name .. | .refPart name .. | .slice name .. | .read name .. => some name
+  | _ => none
+
+/-- Whether an act can end a reference, or change what no root of the state reads. -/
+def Act.mayEnd {σ : StateSetting} : Act σ → Bool
+  | .write .. | .through .. | .leave .. | .atomic .. => true
+  | _ => false
+
+/-- Whether a write puts no reference anywhere but in a binding, whole: no field, element
+or referent of a parameter holds one [REF-1]. -/
+def State.bindsWhole {σ : StateSetting} (st : State σ) : Act σ → Bool
+  | .write root place (.value x) _ =>
+    ((st.tyOf (st.canon x)).bind σ.referent).isNone || place.isEmpty && (st.formal? root).isNone
+  | .through _ _ (.value x) _ => ((st.tyOf (st.canon x)).bind σ.referent).isNone
+  | _ => true
+
+/-- Whether each reference value the acts bind, or take a part or a run of, is held by a
+binding of the state or is one of `made`: those the acts before gave a name, with no
+act since that can end one. `referenceValid` says nothing of a reference no binding
+holds, so a use of one that ended would pass for a live one's. The write through
+one has a condition of its own (`TemporaryResolves`), since an exchange writes one
+place before it writes through the reference to the other [OP-11]. -/
+def State.temporariesKept {σ : StateSetting} (st : State σ) (made : List String) : List (Act σ) → Bool
+  | [] => true
+  | act :: acts =>
+    let next := st.perform act
+    act.usesReference?.all (fun x => ((st.tyOf (st.canon x)).bind σ.referent).isNone ||
+      !(st.holdersOf x).isEmpty || made.contains (st.canon x)) && st.bindsWhole act &&
+      next.temporariesKept (if act.mayEnd then [] else (act.makesReference?.map next.canon).toList ++ made) acts
+
 /-- A named reference uses the history and content of its binding.
 A parent still held as a temporary can instead have its capture in
 the valuation alone. The live binding in the history must have captured
@@ -637,6 +676,76 @@ def historyKept {σ : StateSetting} (st : State σ) (a a' : ArrivalAt σ) : Bool
   st.roots.all fun (r, _) => (a.place r).all fun q => (a.store.get? q).all fun held =>
     held.targets.isNone || σ.refValid a'.history q.root == σ.refValid a.history q.root
 
+/-- The held value a reference's path begins from: the capture a range
+formal's root indexes, or the root's own place. -/
+def parentIn (memo : List (String × Option Held)) (proj : Option String) (p : Place) : Option Held :=
+  match proj with
+  | some r => contentIn memo r
+  | none => some (.ref p)
+
+/-- Resolve the captured path to physical storage. For a range, the
+array is the one the path names, and each logical slot must be in it and in
+the backing root or at or below a slot of the parent capture. The array holds a value where the root is
+not a range formal: the version of a range formal has a content whatever its
+array holds. That version lists the elements of its capture.
+An ordinary path has the type and address given by its source. A path below an
+element of a run has those of the element, the run its parent captured being
+such a range.
+No comparison with a generated read node is made here. -/
+def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
+    (s : Store) (t : RefTarget) (h : Held) (ty : σ.Ty) : Bool := Id.run do
+  let some p := v.place t.root | return false
+  let some ver := st.rootVer t.root | return false
+  if !st.isVer ver then return false
+  let some baseTy := st.tyOf ver | return false
+  let memo := evalAll σ v st
+  let some parent := parentIn memo (st.projectionOf t.root) p | return false
+  let src := st.rangeSource t.root ""
+  let known := if t.path.isEmpty then some p else selectedPlace σ s (contentIndex memo) baseTy parent t.path
+  let runAt := fun (b : Place) (es : List Place) (ty : σ.Ty) =>
+    decide es.Nodup && (σ.element ty).isSome &&
+      known.any (t.capture.leadsTo · b) && ((st.projectionOf t.root).isSome || (ownedAt s b).isSome) &&
+      es.all fun q => b.covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone) &&
+        (src.versionPath (some p) (some parent) q).isSome
+  match h with
+  | .ref q _ =>
+    if t.capture == .plain then
+      return (pathTy σ baseTy t.path).any (σ.sameTy ty) &&
+        selectedPlace σ s (contentIndex memo) baseTy parent t.path == some q
+    if t.capture.isSaved then
+      return !t.capture.isRun && known.any (·.covers q) && (src.versionPath (some p) (some parent) q).isSome
+    let .element source below := t.capture | return false
+    let some sourceTy := (st.tyOf source).bind σ.referent | return false
+    let some held := contentIn memo source | return false
+    return (pathTy σ sourceTy below).any (σ.sameTy ty) &&
+      selectedPlace σ s (contentIndex memo) sourceTy held below == some q &&
+      match held with
+      | .range b es _ => runAt b es sourceTy && b != q
+      | .ref p' _ => known.any (·.covers p') && (src.versionPath (some p) (some parent) p').isSome
+      | _ => false
+  | .range b es _ => return t.capture.isRun && runAt b es ty
+  | _ => return false
+
+/-- The capture in the frame must agree with the unique active
+path, including the choice of a backing root at a header. -/
+def SelectedSource (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store)
+    (ref : String) (h : Held) (ty : σ.Ty) : Prop :=
+  ∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
+    targetAt σ st v s t h ty = true
+
+/-- The elements of a run that a reference of the type `ref` names are slots of the
+value, of the type `base`, that the run is taken of. Another place below that value can
+hold one of the same type. -/
+def TakesSlots (σ : StateSetting) (base ref : Option σ.Ty) (run : Option Held) : Prop :=
+  ∃ ty el b es ks, base = some ty ∧ σ.element ty = some el ∧ (ref.bind σ.referent).bind σ.element = some el ∧
+    run = some (.range b es ks) ∧ ∀ e ∈ es, ∃ k, e = b.below (σ.toRelSetting.slotPath ty k)
+
+/-- A reference value that no binding of the state holds resolves in the store as one of
+a binding does (`SelectedSource`). -/
+def TemporaryResolves (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store) (ref : String) : Prop :=
+  st.holdersOf ref = [] → ∀ h t ty, contentIn (evalAll σ v st) (st.canon ref) = some h →
+    st.tyOf (st.canon ref) = some t → σ.referent t = some ty → SelectedSource σ st v s ref h ty
+
 /-- The concrete effect of one act on an arrival, under the valuation of the
 state before it: a write puts what it leaves at the place it names, or, for a
 write through a reference, at the place of the path whose condition holds; a
@@ -646,7 +755,11 @@ formals. The resulting store has typed observations, and the history after it
 counts as valid the references this change of the store leaves valid
 (`historyAfter`). A write and the formation of a reference name the place the
 store has at their path, as an access through a reference does (`leadsAlike`,
-`throughPlace`). A branch edge is taken where the
+`throughPlace`). A new root has a store root to itself, whose whole content its
+version gives. The elements a run is formed of are slots of what it is taken of
+(`TakesSlots`). A write through a reference no binding holds, such as one of the
+run of an element's place, asks that it resolves still (`TemporaryResolves`):
+`referenceValid` reads the validity of a binding, and it has none. A branch edge is taken where the
 condition, a value of the truth type, holds that truth; a selection's arm
 where its facts hold, and a counted binder's edge likewise, where the reads
 `valuesFor` makes of the binder and the upper endpoint hold values
@@ -679,13 +792,14 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
       throughPlace σ st v a.store ref t place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
       a.store.put p h = some a'.store ∧ a.sameBut a' ∧
       attributedWrite st a t.root p true = true ∧ PlaceApart st a t.root p ∧
-      StoreTyped σ (st.perform (.through ref place w ver)) a' ∧ historyAfter st a a' p h (w.event p) = true
+      StoreTyped σ (st.perform (.through ref place w ver)) a' ∧ historyAfter st a a' p h (w.event p) = true ∧
+      TemporaryResolves σ st v a.store ref
   | .declare y root x ver =>
     ∃ p, a'.place root = some p ∧ a.store.put p (contentIn (evalAll σ v st) (st.canon x)) = some a'.store ∧
       a'.entry = a.entry ∧ a'.took = a.took ∧ (∀ r, r ≠ root → a'.place r = a.place r) ∧
       ConstantsKept σ.toRelSetting a.store a'.store ∧
       FreshPlacement st a p ∧ StoreTyped σ (st.perform (.declare y root x ver)) a' ∧
-      historyAfter st a a' p (contentIn (evalAll σ v st) (st.canon x)) (.write p) = true
+      historyAfter st a a' p (contentIn (evalAll σ v st) (st.canon x)) (.write p) = true ∧ p.path = []
   | .branch c truth _ =>
     contentIn (evalAll σ v st) (st.canon c) = some (.owned (Owned.bool truth)) ∧
       st.tyOf (st.canon c) = some σ.truth ∧ a' = a
@@ -738,11 +852,14 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
         throughPlace σ st v a.store ref t path = some p
   | .slice name len ref mode lo hi ty e =>
     a' = a ∧ NewNodesTaken σ st v (.slice name len ref mode lo hi ty e) ∧
-      sliceAt σ st v a name ref mode lo hi ty (st.canonTerm e) = true
+      sliceAt σ st v a name ref mode lo hi ty (st.canonTerm e) = true ∧
+      ((∀ b es ks, contentIn (evalAll σ v st) (st.canon ref) ≠ some (.range b es ks)) →
+        TakesSlots σ ((st.tyOf (st.canon ref)).bind σ.referent) (some ty) (v.own name))
   | .formRange name len root path ty sel e =>
     a' = a ∧ NewNodesTaken σ st v (.formRange name len root path ty sel e) ∧
       (∃ tc, σ.rangeCells = some tc ∧ LawfulCells tc) ∧
-      rangeAt σ st v a name root path ty sel (st.canonTerm e) = true
+      rangeAt σ st v a name root path ty sel (st.canonTerm e) = true ∧
+      TakesSlots σ (st.versionType root path) (some ty) (v.own name)
   | .atomic root ver ty site =>
     ∃ p, AtomicPlacement st a a' root p ∧
       a'.store.get? p = contentIn (evalAll σ v (st.perform (.atomic root ver ty site))) ver ∧
@@ -755,7 +872,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
         Holds σ.toRelSetting
           (frameOf σ (st.perform (.atomic root ver ty site))
             (evalAll σ v (st.perform (.atomic root ver ty site))) a'.entry a'.store a'.history) fact.stated) ∧
-      historyKept st a a' = true
+      historyKept st a a' = true ∧ p.path = []
   | .measureThrough name ref path m =>
     let next := st.perform (.measureThrough name ref path m)
     a' = a ∧ NewNodesTaken σ st v (.measureThrough name ref path m) ∧ referenceValid st a v ref = true ∧
@@ -987,63 +1104,6 @@ def EntryArrival (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Pr
   (∀ s ∈ sig.contract.requires, Holds σ.toRelSetting (entryFrame σ sig a) s) ∧
   InvariantsAtEntry σ sig a ∧
   ∀ u ∈ entryUses σ sig, u.available σ (entryFrame σ sig a)
-
-/-- The held value a reference's path begins from: the capture a range
-formal's root indexes, or the root's own place. -/
-def parentIn (memo : List (String × Option Held)) (proj : Option String) (p : Place) : Option Held :=
-  match proj with
-  | some r => contentIn memo r
-  | none => some (.ref p)
-
-/-- Resolve the captured path to physical storage. For a range, the
-array is the one the path names, and each logical slot must be in it and in
-the backing root or at or below a slot of the parent capture. The array holds a value where the root is
-not a range formal: the version of a range formal has a content whatever its
-array holds. That version lists the elements of its capture.
-An ordinary path has the type and address given by its source. A path below an
-element of a run has those of the element, the run its parent captured being
-such a range.
-No comparison with a generated read node is made here. -/
-def targetAt (σ : StateSetting) (st : State σ) (v : SValuation)
-    (s : Store) (t : RefTarget) (h : Held) (ty : σ.Ty) : Bool := Id.run do
-  let some p := v.place t.root | return false
-  let some ver := st.rootVer t.root | return false
-  if !st.isVer ver then return false
-  let some baseTy := st.tyOf ver | return false
-  let memo := evalAll σ v st
-  let some parent := parentIn memo (st.projectionOf t.root) p | return false
-  let src := st.rangeSource t.root ""
-  let known := if t.path.isEmpty then some p else selectedPlace σ s (contentIndex memo) baseTy parent t.path
-  let runAt := fun (b : Place) (es : List Place) (ty : σ.Ty) =>
-    decide es.Nodup && (σ.element ty).isSome &&
-      known.any (t.capture.leadsTo · b) && ((st.projectionOf t.root).isSome || (ownedAt s b).isSome) &&
-      es.all fun q => b.covers q && (t.path.isEmpty || (st.projectionOf t.root).isNone) &&
-        (src.versionPath (some p) (some parent) q).isSome
-  match h with
-  | .ref q _ =>
-    if t.capture == .plain then
-      return (pathTy σ baseTy t.path).any (σ.sameTy ty) &&
-        selectedPlace σ s (contentIndex memo) baseTy parent t.path == some q
-    if t.capture.isSaved then
-      return !t.capture.isRun && known.any (·.covers q) && (src.versionPath (some p) (some parent) q).isSome
-    let .element source below := t.capture | return false
-    let some sourceTy := (st.tyOf source).bind σ.referent | return false
-    let some held := contentIn memo source | return false
-    return (pathTy σ sourceTy below).any (σ.sameTy ty) &&
-      selectedPlace σ s (contentIndex memo) sourceTy held below == some q &&
-      match held with
-      | .range b es _ => runAt b es sourceTy && b != q
-      | .ref p' _ => known.any (·.covers p') && (src.versionPath (some p) (some parent) p').isSome
-      | _ => false
-  | .range b es _ => return t.capture.isRun && runAt b es ty
-  | _ => return false
-
-/-- The capture in the frame must agree with the unique active
-path, including the choice of a backing root at a header. -/
-def SelectedSource (σ : StateSetting) (st : State σ) (v : SValuation) (s : Store)
-    (ref : String) (h : Held) (ty : σ.Ty) : Prop :=
-  ∃ t, (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
-    targetAt σ st v s t h ty = true
 
 /-- Physical sources for the names of a batch of clauses. The
 activation-entry leg, when requested, uses its entry version. The
@@ -1980,18 +2040,38 @@ def Into.formedIn {σ : StateSetting} {P : Type} (derives : State σ → Obligat
     st.actsFormed acts && (st.applyAll acts).bindingsApart (Stated.rel inv.rel).names &&
       (st.applyAll acts).namedPlacesKnown (Stated.rel inv.rel).readNames).getD true
 
+/-- The edges into a point whose acts a state of the table takes, each with its source. -/
+def Into.edges {σ : StateSetting} {P : Type} : Into σ P → List (P × List (Act σ))
+  | .entry _ => []
+  | .step p acts | .header p acts _ | .continuation p acts _ _ | .invariant p acts _ _ => [(p, acts)]
+  | .join _ _ ins => ins
+
+/-- The reference values an edge into a point makes are used before an act can end
+them (`State.temporariesKept`), on the way to the point, on a back edge and after a
+call, where the one the call returned is new. -/
+def SymCode.temporariesKept {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] (c : C)
+    (lookup : P → Option (State σ)) (p : P) : Bool :=
+  let into : Into σ P := SymCode.into c p
+  ((into.edges ++ SymCode.nextInputs c p).all fun (q, acts) => (lookup q).all (·.temporariesKept [] acts)) &&
+    match into with
+    | .continuation q before info after => (lookup q).all fun st =>
+      let next := callContinuation σ (st.applyAll before) info
+      next.temporariesKept [next.canon info.result] after
+    | _ => true
+
 /-- A back edge contributes its own acts before the input to a header.
 It is checked with the completed table, outside the forward order. -/
 def SymCode.formedAt {C P : Type} {σ : StateSetting} [BEq P] [SymCode C P σ] (c : C)
     (derives : State σ → Obligation → Bool) (lookup : P → Option (State σ)) (p : P) : Bool :=
   let edges := SymCode.nextInputs c p
-  (edges.all fun (q, acts) => (lookup q).all (·.actsFormed acts)) &&
+  ((edges.all fun (q, acts) => (lookup q).all (·.actsFormed acts)) && SymCode.temporariesKept c lookup p) &&
     Into.formedIn derives lookup (edges.filterMap fun (q, acts) => (lookup q).map (·.applyAll acts))
       (SymCode.into c p)
 
 /-- A symbolic code is formed: its order is (`SymCode.Ordered`), and the
 transfer into each point it lists is formed in the states before it, a
-header's with its next-header inputs' states. -/
+header's with its next-header inputs' states, and uses no reference its acts
+could have ended (`SymCode.temporariesKept`). -/
 def CodeFormed {C P : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] (c : C)
     (derives : State σ → Obligation → Bool) : Prop :=
   SymCode.Ordered c ∧ ∀ p ∈ SymCode.order c,

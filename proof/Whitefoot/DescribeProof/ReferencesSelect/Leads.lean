@@ -1,3 +1,4 @@
+import Whitefoot.LedPlaces
 import Whitefoot.StateProof.Edges
 import Whitefoot.StateProof.Beside
 import Whitefoot.StateProof.Selections
@@ -24,26 +25,8 @@ open StateProof StateProof.Writes
 
 variable {σ : StateSetting}
 
-/-- One step of the type `ty` reaches the part `t`, of the type `el`, of a value
-with the tag `tag`. -/
-inductive PartStep (σ : StateSetting) (tag : Option Nat) (ty : σ.Ty) : Path → σ.Ty → Prop
-  | field (f : String) (i : Nat) (el : σ.Ty) : σ.field ty f = some (i, el) → PartStep σ tag ty [i] el
-  | payload (vn f : String) (vs : List String) (i : Nat) (el : σ.Ty) : σ.variants ty = some vs →
-      σ.payloadField ty vn f = some (i, el) → tag.isSome = true → indexIn vn vs = tag → PartStep σ tag ty [i] el
-  | slot (k : Nat) (el : σ.Ty) : σ.element ty = some el → PartStep σ tag ty (σ.toRelSetting.slotPath ty k) el
-
-/-- Steps of the type `ty` lead to the path `q`, which has the type `el`, in a
-value whose parts have the tags `tags`. -/
-inductive Leads (σ : StateSetting) : (Path → Option Nat) → σ.Ty → Path → σ.Ty → Prop
-  | nil (tags : Path → Option Nat) (ty : σ.Ty) : Leads σ tags ty [] ty
-  | cons {tags : Path → Option Nat} {ty : σ.Ty} (t q : Path) (mid el : σ.Ty) : PartStep σ (tags []) ty t mid →
-      Leads σ (fun r => tags (t ++ r)) mid q el → Leads σ tags ty (t ++ q) el
-
 /-- The tag of the value at each path of a value. -/
 def tagsIn (a : Owned) : Path → Option Nat := fun p => (a.at? p).bind Owned.tag?
-
-/-- The tag of the value at each path below a place of a store. -/
-def tagsAt (s : Store) (b : Place) : Path → Option Nat := fun p => (ownedAt s (b.below p)).bind Owned.tag?
 
 /-! ## Paths apart -/
 
@@ -110,18 +93,20 @@ theorem part_element {a : Owned} {ty el : σ.Ty} {z : Int} {t : Path}
   | some _ => rfl
   | none => simp [ObservationStep.part, he] at h
 
-/-- Some value of the tag has the part a field step reaches. -/
-theorem part_of_field {tag : Option Nat} {ty el : σ.Ty} {t : Path} (h : PartStep σ tag ty t el)
-    (plain : (σ.element ty) = none) : ∃ (o : ObservationStep),
-      ObservationStep.part σ (match tag with | some n => .agg false n .nil | none => .int 0 false 0) ty o = some (t, el) := by
+/-- A step of a type without elements reaches the part an observation names, in every
+value of the tag. -/
+theorem part_of_step {tag : Option Nat} {ty el : σ.Ty} {t : Path} (h : PartStep σ tag ty t el)
+    (plain : σ.element ty = none) : ∃ o : ObservationStep, ∀ a : Owned, a.tag? = tag →
+      ObservationStep.part σ a ty o = some (t, el) := by
   cases h with
-  | field f i _ hf => exact ⟨.field f, by simp [ObservationStep.part, hf]⟩
-  | payload vn f vs i _ hv hf c1 c2 =>
-    refine ⟨.payload vn f, ?_⟩
-    cases tag with
-    | none => cases c1
-    | some n => simp [ObservationStep.part, hv, hf, Owned.tag?, c2]
+  | field f i _ hf => exact ⟨.field f, fun a _ => by simp [ObservationStep.part, hf]⟩
+  | payload vn f vs i _ hv hf c1 c2 => exact ⟨.payload vn f, fun a ha => by simp [ObservationStep.part, hv, hf, ha, c1, c2]⟩
   | slot _ _ he => rw [plain] at he; cases he
+
+theorem value_of_tag (tag : Option Nat) : ∃ a : Owned, a.tag? = tag := by
+  cases tag with
+  | none => exact ⟨.unit, rfl⟩
+  | some n => exact ⟨.agg false n .nil, rfl⟩
 
 /-- A type with elements has no other steps. -/
 theorem partStep_slot (laws : StateLaws σ) {tag : Option Nat} {ty el : σ.Ty} {t : Path} (h : PartStep σ tag ty t el)
@@ -147,9 +132,10 @@ theorem partStep_apart (laws : StateLaws σ) {tag : Option Nat} {ty el el' : σ.
     (h : PartStep σ tag ty t el) (h' : PartStep σ tag ty t' el') : (t = t' ∧ el = el') ∨ pathsApart t t' = true := by
   cases he : σ.element ty with
   | none =>
-    obtain ⟨o, part⟩ := part_of_field h he
-    obtain ⟨o', part'⟩ := part_of_field h' he
-    exact (step_apart laws part).1 o' t' el' part'
+    obtain ⟨a, ha⟩ := value_of_tag tag
+    obtain ⟨o, part⟩ := part_of_step h he
+    obtain ⟨o', part'⟩ := part_of_step h' he
+    exact (step_apart laws (part a ha)).1 o' t' el' (part' a ha)
   | some _ =>
     obtain ⟨k, rfl, e⟩ := partStep_slot laws h (by rw [he]; rfl)
     obtain ⟨k', rfl, e'⟩ := partStep_slot laws h' (by rw [he]; rfl)
@@ -170,6 +156,14 @@ theorem partStep_word (laws : StateLaws σ) {tag : Option Nat} {ty el : σ.Ty} {
   exact apart_below [k] (laws.slots_beside ty el a none z he w word)
 
 /-! ## The steps to a path -/
+
+/-- The first of the steps to a path. -/
+theorem leads_first {tags : Path → Option Nat} {ty el : σ.Ty} {q : Path} (h : Leads σ tags ty q el) :
+    (q = [] ∧ ty = el) ∨ ∃ t u mid, q = t ++ u ∧ PartStep σ (tags []) ty t mid ∧
+      Leads σ (fun r => tags (t ++ r)) mid u el := by
+  cases h with
+  | nil => exact .inl ⟨rfl, rfl⟩
+  | cons t u mid _ step rest => exact .inr ⟨t, u, mid, rfl, step, rest⟩
 
 /-- The steps to a path pass on what is below a part. -/
 theorem leads_append {tags : Path → Option Nat} {ty mid el : σ.Ty} {p q : Path} (h : Leads σ tags ty p mid)

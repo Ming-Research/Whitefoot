@@ -1,7 +1,7 @@
 import Fixtures.StateCounterexamples
 import Fixtures.StatementInstances
 import Whitefoot.DescribeStatements
-import Whitefoot.StateProof.Beside
+import Whitefoot.DescribeProof.ReferencesSelect.Leads
 
 /-!
 # A parameter that refers to a descriptor word
@@ -98,63 +98,51 @@ def after (done : List (Act σ)) (z : Int) : Option (Bool × Bool × Option Bool
 
 /-! ## What `ArgumentsLed` says of it -/
 
-/-- Steps from an array of words to a word pass a slot. -/
-theorem through_slot {idx : String → Option Int} {path : SPath} {w : Owned} {q : Path}
-    (walk : walkPath σ idx w (T.arr u64) path = some (q, u64)) :
-    ∃ k r, q = σ.toRelSetting.slotPath (T.arr u64) k ++ r := by
-  cases path with
-  | nil =>
-    simp only [walkPath] at walk
-    have same : T.arr u64 = u64 := congrArg Prod.snd (Option.some.inj walk)
-    exact absurd same (by decide)
-  | cons s rest =>
-    obtain ⟨o, tp, el, first, part, ends⟩ := StateProof.Writes.walk_uncons walk
-    have slot : ∃ k, tp = σ.toRelSetting.slotPath (T.arr u64) k := by
-      cases s with
-      | field f =>
-        obtain rfl : ObservationStep.field f = o := Option.some.inj first
-        exact nomatch (show (none : Option (Path × σ.Ty)) = some (tp, el) from part)
-      | payload vn f =>
-        obtain rfl : ObservationStep.payload vn f = o := Option.some.inj first
-        exact nomatch (show (none : Option (Path × σ.Ty)) = some (tp, el) from part)
-      | index x =>
-        obtain ⟨z, _, rfl⟩ := Option.map_eq_some_iff.1 first
-        have elem : σ.element (T.arr u64) = some u64 := rfl
-        cases at_ : σ.slot (T.arr u64) w z with
-        | none =>
-          have shown : ObservationStep.part σ w (T.arr u64) (.index z) = none := by
-            simp only [ObservationStep.part, elem, at_]
-          exact nomatch shown.symm.trans part
-        | some k =>
-          have shown : ObservationStep.part σ w (T.arr u64) (.index z) =
-              some (σ.toRelSetting.slotPath (T.arr u64) k, u64) := by
-            simp only [ObservationStep.part, elem, at_]
-            rfl
-          exact ⟨k, (congrArg Prod.fst (Option.some.inj (shown.symm.trans part))).symm⟩
-    obtain ⟨k, rfl⟩ := slot
-    rcases ends with ⟨_, r, _, _, eq⟩ | ⟨_, eq, _⟩
-    · exact ⟨k, r, eq⟩
-    · exact ⟨k, [], by rw [eq, List.append_nil]⟩
+/-- No step of an array of words leads to the word of its length. -/
+theorem not_to_length {tags : Path → Option Nat} : ¬ Leads σ tags (T.arr u64) [Layout.len] u64 := by
+  intro way
+  rcases DescribeProof.ReferencesSelect.leads_first way with ⟨empty, _⟩ | ⟨t, u, mid, path, step, _⟩
+  · cases empty
+  · cases step with
+    | field f i _ found => exact nomatch (show (none : Option (Nat × σ.Ty)) = some (i, mid) from found)
+    | payload vn f vs i _ _ found _ _ => exact nomatch (show (none : Option (Nat × σ.Ty)) = some (i, mid) from found)
+    | slot k _ _ =>
+      have short := congrArg List.length path
+      have two : (σ.toRelSetting.slotPath (T.arr u64) k).length = 2 := rfl
+      rw [List.length_append, two] at short
+      simp only [List.length_singleton] at short
+      omega
+
+/-- The word of a measure is a proper part of its value. -/
+theorem word_ne_nil {ty : σ.Ty} {w : Owned} {m : String} {z : Path} (word : σ.measurePath ty w m = some z) :
+    z ≠ [] := by
+  rintro rfl
+  change tMeasurePath ty w m = some [] at word
+  unfold tMeasurePath at word
+  split at word <;> simp at word
 
 /-- The entry with `p` at the length is not one an activation begins with. -/
 theorem not_led : ¬ ArgumentsLed σ sig entered := by
-  intro led
-  have both := led "p" (T.ref u64) "r" (T.ref (T.arr u64)) (.head _) (.tail _ (.head _))
-    ⟨{ path := [] }, .head _⟩ (pl "p") (.ref len) u64 (pl "r") (.ref (pl "obj")) (T.arr u64)
-    (by decide +kernel) (by decide +kernel) rfl (by decide +kernel) (by decide +kernel) rfl
-    (len, u64) (.head _) (pl "obj", T.arr u64) (.head _)
-  obtain ⟨idx, path, w, q, _, walk, eq⟩ := both.1 (by decide +kernel)
-  obtain ⟨k, r, whole⟩ := through_slot walk
-  have one : [Layout.len] = q := congrArg Place.path eq
-  have short := congrArg List.length (one.trans whole)
-  rw [List.length_append] at short
-  have two : (σ.toRelSetting.slotPath (T.arr u64) k).length = 2 := rfl
-  rw [two] at short
-  simp only [List.length_singleton] at short
-  omega
+  rintro ⟨types, _, led⟩
+  have array := led "r" (T.ref (T.arr u64)) (pl "r") (.ref (pl "obj")) (T.arr u64) (.tail _ (.head _))
+    (by decide +kernel) (by decide +kernel) rfl (pl "obj", T.arr u64) (.head _)
+  have root : types (pl "obj").root = some (T.arr u64) := by
+    rcases array with ⟨ty, typed, way⟩ | ⟨_, d, el, w, m, z, _, _, word, eq⟩
+    · rcases DescribeProof.ReferencesSelect.leads_first way with ⟨_, same⟩ | ⟨t, u, mid, path, step, _⟩
+      · exact typed.trans (congrArg some same)
+      · have none_ : t ++ u = [] := Eq.symm path
+        exact absurd (List.append_eq_nil_iff.1 none_).1 (DescribeProof.ReferencesSelect.partStep_ne_nil step)
+    · have none_ : d.path ++ z = [] := (congrArg Place.path eq).symm
+      exact absurd (List.append_eq_nil_iff.1 none_).2 (word_ne_nil word)
+  rcases led "p" (T.ref u64) (pl "p") (.ref len) u64 (.head _) (by decide +kernel) (by decide +kernel) rfl
+    (len, u64) (.head _) with ⟨ty, typed, way⟩ | ⟨unwritten, _⟩
+  · have same : ty = T.arr u64 := Option.some.inj (typed.symm.trans root)
+    subst same
+    exact not_to_length way
+  · exact unwritten { path := [] } (.head _)
 
 /-- Steps lead from the array to its first element. -/
-theorem element_led : LedTo σ entered.store (pl "obj") (T.arr u64) ((pl "obj").below [Layout.slots, 0]) u64 :=
-  ⟨fun _ => some 0, [.index "i"], arrV [1, 2], [Layout.slots, 0], by decide +kernel, by decide +kernel, rfl⟩
+theorem element_led : PlaceLed σ (fun _ => some (T.arr u64)) entered.store ((pl "obj").below [Layout.slots, 0]) u64 :=
+  ⟨T.arr u64, rfl, .cons (σ.toRelSetting.slotPath (T.arr u64) 0) [] u64 u64 (.slot 0 u64 rfl) (.nil _ _)⟩
 
 end WordReferents

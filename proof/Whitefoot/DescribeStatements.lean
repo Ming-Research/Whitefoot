@@ -3,6 +3,7 @@ import Whitefoot.StateCallsAgree
 import Whitefoot.ComparedCalls
 import Whitefoot.RowPrefix
 import Whitefoot.SourceRootTypes
+import Whitefoot.LedPlaces
 
 /-!
 # The pieces that say symbolic execution describes real execution (part L8)
@@ -1374,18 +1375,6 @@ def ReferentThere (σ : StateSetting) (s : Store) (ty : σ.Ty) (h : Held) : Prop
           ∀ x, ownedAt s p = some x → typedHeld σ (.owned x) el = true
     | _ => False
 
-/-- Steps of a type lead in the store from the place `t`, which holds a value of
-the type `ty`, to the place `p`, a part of the type `el`. -/
-def LedTo (σ : StateSetting) (s : Store) (t : Place) (ty : σ.Ty) (p : Place) (el : σ.Ty) : Prop :=
-  ∃ (idx : String → Option Int) (path : SPath) (w : Owned) (q : Path),
-    ownedAt s t = some w ∧ walkPath σ idx w ty path = some (q, el) ∧ p = t.below q
-
-/-- The place `p` is a word of the layout of a value that steps lead to from
-`t`. -/
-def WordBelow (σ : StateSetting) (s : Store) (t : Place) (ty : σ.Ty) (p : Place) : Prop :=
-  ∃ (d : Place) (el : σ.Ty) (w : Owned) (query : LayoutQuery), LedTo σ s t ty d el ∧ ownedAt s d = some w ∧
-    ∃ z ∈ layoutPaths σ el w query, p = d.below z
-
 /-- The places a reference to the type `ty` selects, each with the type of what
 it holds. -/
 def Held.typedPlaces {σ : StateSetting} (ty : σ.Ty) : Held → List (Place × σ.Ty)
@@ -1393,31 +1382,18 @@ def Held.typedPlaces {σ : StateSetting} (ty : σ.Ty) : Held → List (Place × 
   | .ref p _ => [(p, ty)]
   | .range _ es _ => (σ.element ty).toList.flatMap fun el => es.map fun p => (p, el)
 
-/-- The places `u` and `t`, each with the type of what it holds, lie beside each
-other, or steps lead in the store from the one to the other. Where `t` is below
-`u`, it may be a word of a layout. -/
-def PlacesLed (σ : StateSetting) (s : Store) (u t : Place × σ.Ty) : Prop :=
-  (t.1.covers u.1 = true → LedTo σ s t.1 t.2 u.1 u.2) ∧
-    (u.1.covers t.1 = true → LedTo σ s u.1 u.2 t.1 t.2 ∨ WordBelow σ s u.1 u.2 t.1)
-
-/-- What a function is passed for a reference parameter `x` its row writes
-through lies beside what it is passed for another, or steps lead from the one
-to the other. So a write through `x` is of no word of a layout above a place
-the other selects. A parameter that is only read may refer to such a word
-[TYPE-2]: below a place of `x` one may select a word. -/
+/-- The places an activation begins with are ones that steps of types lead to: with a
+type for each root of the store, each parameter's binding has a root to itself, of the
+parameter's type, and what is passed for a reference parameter `x` refers to places
+that steps lead to from the types of their roots (`PlaceLed`). A write below such a
+place is then of no word of a layout. A parameter the row does not write through may
+refer to the word of a measure [TYPE-2]. -/
 def ArgumentsLed (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
-  ∀ x tx y ty, (x, tx, true) ∈ sig.params → (y, ty, true) ∈ sig.params →
-    (∃ row, (x, row) ∈ σ.rowWrites sig.fn) →
-    ∀ px hx rx py hy ry, a.place x = some px → a.store.get? px = some hx → σ.referent tx = some rx →
-      a.place y = some py → a.store.get? py = some hy → σ.referent ty = some ry →
-    ∀ u ∈ hx.typedPlaces rx, ∀ t ∈ hy.typedPlaces ry, PlacesLed σ a.store u t
-
-/-- A root of the state, whose binding is valid before a call and after it,
-holds a reference that selects `c` or a place in it. -/
-def HeldThrough (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) (c : Place) : Prop :=
-  ∃ root ver at_ h q, (root, ver) ∈ st.roots ∧ a.place root = some at_ ∧ σ.refValid a.history at_.root = true ∧
-    σ.refValid a'.history at_.root = true ∧ contentIn (evalAll σ v st) ver = some h ∧ q ∈ heldPlaces h ∧
-    c.covers q = true
+  ∃ T : Root → Option σ.Ty,
+    (∀ x ty isRef p, (x, ty, isRef) ∈ sig.params → a.place x = some p → p.path = [] ∧ T p.root = some ty) ∧
+    ∀ x tx p h ty, (x, tx, true) ∈ sig.params → a.place x = some p → a.store.get? p = some h →
+      σ.referent tx = some ty → ∀ u ∈ h.typedPlaces ty, PlaceLed σ T a.store u.1 u.2 ∨
+        (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1
 
 /-- What the acts of an activation leave open of the ways to what its
 references select, since the machine did it in another activation.
@@ -1434,10 +1410,9 @@ references select, since the machine did it in another activation.
   nothing out, and the callee's row writes no prefix of the target [OP-12]. So a
   reference to a value the target is part of refers to a whole value before the
   call and after it, until the act that writes the result.
-- `beside`: a call leaves what the reference parameters refer to as
-  `ArgumentsLed` has it, while valid references lead there (`HeldThrough`). A
-  write of the function's own through one of them is then of no word above a
-  place another one leads to, after the call as before it.
+  Nor does the call change the tag of a value above a place the reference holds
+  (`tagAt`), for a write of a whole variant ends what refers into it. So steps lead
+  still to the place, and to each place above it.
 
 Between a strand's own rows the state's reads say it: `Untouched` compares the
 whole content of each root and of each formal's referent. -/
@@ -1459,23 +1434,9 @@ structure KeepsWays (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine So
         t.selected v (evalAll (R.setting src) v (st.applyAll before)) = true →
         ∀ ty, targetAt (R.setting src) (st.applyAll before) v a1.store t h ty = true →
           targetAt (R.setting src) (st.applyAll before) v a2.store t h ty = true) ∧
-      ∀ t ty, (st.applyAll before).tyOf ver = some t → (R.setting src).referent t = some ty →
-        ReferentThere (R.setting src) a1.store ty h → ReferentThere (R.setting src) a2.store ty h
-  beside : ∀ s act p q (a a1 a2 b : ArrivalAt (R.setting src)) inputs args out,
-    R.Traced src s act (m :: prior) p a inputs →
-    SymReturn (R.symbolic src) (R.derives src) p a inputs a1 args a2 q b out →
-    R.CallEnded src s act (m :: prior) p q a a1 args a2 →
-    ∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
-      R.stateAt src p = some st →
-    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-    ∀ x dx vx tx hx y dy vy ty hy, (st.applyAll before).formal? x = some dx → dx.writes ≠ [] →
-      (st.applyAll before).rootVer x = some vx → (st.applyAll before).tyOf vx = some tx → a1.capture dx = some hx →
-      (st.applyAll before).formal? y = some dy → (st.applyAll before).rootVer y = some vy →
-      (st.applyAll before).tyOf vy = some ty → a1.capture dy = some hy →
-    ∀ u ∈ hx.typedPlaces tx, ∀ t ∈ hy.typedPlaces ty,
-      HeldThrough (R.setting src) (st.applyAll before) v a1 a2 u.1 →
-      HeldThrough (R.setting src) (st.applyAll before) v a1 a2 t.1 →
-      PlacesLed (R.setting src) a1.store u t → PlacesLed (R.setting src) a2.store u t
+      (∀ t ty, (st.applyAll before).tyOf ver = some t → (R.setting src).referent t = some ty →
+        ReferentThere (R.setting src) a1.store ty h → ReferentThere (R.setting src) a2.store ty h) ∧
+      ∀ p ∈ heldPlaces h, ∀ d : Place, d.covers p = true → d ≠ p → tagAt a2.store d = tagAt a1.store d
 
 /-- #2136. It is to be proved of the machine's own steps, from chapter 7's typing
 of the store, and so takes no statement of what a row's acts are: those rest on

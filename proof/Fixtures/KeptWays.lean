@@ -11,7 +11,7 @@ WIN-1]. Here each runs on the machine from a window whose elements wrap around
 the end of its storage, where it may be one, and with each reference to an
 element that the caller can hold. The events of the call then end the reference
 (`ended`), or its offset still leads to its slot, by the setting the chapters
-give (`stray` is empty).
+give, and each value above the slot has the tag it had.
 
 `take_front` moves the start, so there the offsets lead to other slots. It
 writes the whole window, which ends every reference into it: without that event
@@ -34,6 +34,10 @@ def held (cap head : Nat) (xs : List Nat) : Owned :=
 /-- The path to the element at an offset of a window. -/
 def way (t : Ty) (w : Owned) (z : Nat) : Option Path :=
   (walkPath σ (at_ z) w (.owned t) [.index "z"]).map (·.1)
+
+/-- Whether the values above a part have in `w'` the tags they have in `w`. -/
+def tagsKept (w w' : Owned) (q : Path) : Bool :=
+  (List.range q.length).all fun i => (w'.at? (q.take i)).bind Owned.tag? == (w.at? (q.take i)).bind Owned.tag?
 
 /-- One operation: its name, its type arguments, the bindings with their types
 before it, and its arguments. -/
@@ -58,7 +62,7 @@ def refs (c : Case) : Option (List (Bool × Bool)) := do
       let at_ := (here x).below q
       let ended := events.any fun e => (invEvOf (fun _ => none) e).any fun ev => invalidates machineRel ev at_
       let there := match m.store.get? (here x) with
-        | some (.owned w') => way t w' z == some q
+        | some (.owned w') => way t w' z == some q && tagsKept w w' q
         | _ => false
       (ended, there)
 
@@ -99,6 +103,8 @@ def lead (w : Owned) (p : SPath) : Option Path := (walkPath σ noIdx w (.owned s
 
 #guard lead rect width == some [0] && lead dot width == none
 #guard invalidates machineRel (.write (here "e")) ((here "e").below [0])
+-- The tag above the payload changes, and there is none above the enum.
+#guard !tagsKept rect dot [0] && tagsKept rect dot []
 #guard lead rect [] == lead dot [] && !invalidates machineRel (.write (here "e")) (here "e")
 
 end KeptWays
