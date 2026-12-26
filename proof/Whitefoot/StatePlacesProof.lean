@@ -129,88 +129,6 @@ theorem placeSelects_of_read {src : Source} {prm : RowParams} {subscripted : σ.
   | none => rw [ht] at h'; exact Bool.noConfusion h'
   | some t => rw [ht] at h'; exact ⟨t, rfl, stepsSelect_of_read fields measures slots steps t h'⟩
 
-/-! ## The bindings an edge releases -/
-
-/-- The bindings the symbolic code releases among those that leave are the ones
-the rows have a walk for at the point. -/
-theorem releasedRoots_filter {prm : RowParams} {pt : SourcePt} {walk : String → Option (Owned → List ObjId)}
-    (h : ∀ (act : ActId) (gone : List String),
-      prm.release pt act gone = gone.filterMap fun b => (walk b).map fun w => (Place.binding act b, w))
-    (gone : List String) : releasedRoots prm pt gone = gone.filter fun b => (walk b).isSome := by
-  unfold releasedRoots
-  rw [h]
-  induction gone with
-  | nil => rfl
-  | cons b gone ih =>
-    cases e : walk b with
-    | none =>
-      have skip : (b :: gone).filterMap (fun b => (walk b).map fun w => (Place.binding ([], 0) b, w)) =
-          gone.filterMap (fun b => (walk b).map fun w => (Place.binding ([], 0) b, w)) := by
-        simp only [List.filterMap_cons, e, Option.map_none]
-      have off : ((b :: gone).filter fun b => (walk b).isSome) = gone.filter fun b => (walk b).isSome := by
-        simp only [List.filter_cons, e, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-      rw [skip, off]
-      exact ih
-    | some w =>
-      have take : (b :: gone).filterMap (fun b => (walk b).map fun w => (Place.binding ([], 0) b, w)) =
-          (Place.binding ([], 0) b, w) :: gone.filterMap (fun b => (walk b).map fun w => (Place.binding ([], 0) b, w)) := by
-        simp only [List.filterMap_cons, e, Option.map_some]
-      have on : ((b :: gone).filter fun b => (walk b).isSome) = b :: gone.filter fun b => (walk b).isSome := by
-        simp only [List.filter_cons, e, Option.isSome_some, ↓reduceIte]
-      rw [take, on]
-      exact congrArg (List.cons b) ih
-
-/-- The rows release the places of the bindings the symbolic code does, in its
-order. -/
-theorem ReleasesEach.places {prm : RowParams} (each : ReleasesEach prm) (pt : SourcePt) (act : ActId)
-    (gone : List String) :
-    (prm.release pt act gone).map (·.1) = (releasedRoots prm pt gone).map (Place.binding act) := by
-  obtain ⟨walk, h⟩ := each pt
-  rw [releasedRoots_filter h, h]
-  induction gone with
-  | nil => rfl
-  | cons b gone ih =>
-    cases e : walk b with
-    | none =>
-      have skip : (b :: gone).filterMap (fun b => (walk b).map fun w => (Place.binding act b, w)) =
-          gone.filterMap (fun b => (walk b).map fun w => (Place.binding act b, w)) := by
-        simp only [List.filterMap_cons, e, Option.map_none]
-      have off : ((b :: gone).filter fun b => (walk b).isSome) = gone.filter fun b => (walk b).isSome := by
-        simp only [List.filter_cons, e, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-      rw [skip, off]
-      exact ih
-    | some w =>
-      have take : (b :: gone).filterMap (fun b => (walk b).map fun w => (Place.binding act b, w)) =
-          (Place.binding act b, w) :: gone.filterMap (fun b => (walk b).map fun w => (Place.binding act b, w)) := by
-        simp only [List.filterMap_cons, e, Option.map_some]
-      have on : ((b :: gone).filter fun b => (walk b).isSome) = b :: gone.filter fun b => (walk b).isSome := by
-        simp only [List.filter_cons, e, Option.isSome_some, ↓reduceIte]
-      rw [take, on]
-      exact congrArg (List.cons (Place.binding act b)) ih
-
-/-- What leaves together is released one part after the other. -/
-theorem ReleasesEach.append {prm : RowParams} (each : ReleasesEach prm) (pt : SourcePt) (act : ActId)
-    (xs ys : List String) : prm.release pt act (xs ++ ys) = prm.release pt act xs ++ prm.release pt act ys := by
-  obtain ⟨walk, h⟩ := each pt
-  rw [h, h, h, List.filterMap_append]
-
-/-- The same of the bindings the symbolic code releases. -/
-theorem ReleasesEach.roots_append {prm : RowParams} (each : ReleasesEach prm) (pt : SourcePt) (xs ys : List String) :
-    releasedRoots prm pt (xs ++ ys) = releasedRoots prm pt xs ++ releasedRoots prm pt ys := by
-  obtain ⟨walk, h⟩ := each pt
-  rw [releasedRoots_filter h, releasedRoots_filter h, releasedRoots_filter h, List.filter_append]
-
-/-- A released place is that of a binding that leaves. -/
-theorem ReleasesEach.leaving {prm : RowParams} (each : ReleasesEach prm) (pt : SourcePt) (act : ActId)
-    (gone : List String) {x : Place × (Owned → List ObjId)} (mem : x ∈ prm.release pt act gone) :
-    ∃ r ∈ gone, x.1 = Place.binding act r := by
-  have there : x.1 ∈ (prm.release pt act gone).map (·.1) := List.mem_map_of_mem mem
-  rw [each.places] at there
-  obtain ⟨r, released, eq⟩ := List.mem_map.1 there
-  obtain ⟨walk, h⟩ := each pt
-  rw [releasedRoots_filter h] at released
-  exact ⟨r, (List.mem_filter.1 released).1, eq.symm⟩
-
 /-- A program that constructs, matches and destructures no value and propagates
 nothing asks of its places alone. -/
 theorem PlacesRead.of_places {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
@@ -257,7 +175,6 @@ theorem PlacesRead.of_places {src : Source} {prm : RowParams} {sp : SourceStateP
     rw [he] at none_
     exact absurd none_ (by simp)
   releases := releases
-  leaving := leaving
   remains := by
     intro pt act ended left h
     rw [remains] at h
@@ -274,7 +191,7 @@ theorem PlacesRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStatePa
     (remains : ∀ (pt : SourcePt) (act : ActId) (ended : List String), prm.remaining pt act ended = none) :
     PlacesRead src prm sp := by
   refine PlacesRead.of_places PageTypes.none types (fun f hf x hx p hp => ?_) facts.noConstruction facts.noParts
-    facts.single releases leaving remains
+    facts.single releases remains
   have h := List.all_eq_true.mp (List.all_eq_true.mp facts.places f hf) x hx
   unfold exprPlaceRead at h
   rw [hp] at h

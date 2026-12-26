@@ -175,7 +175,7 @@ theorem Here.atPoint (h : Here R src m prior s f strand fn s0 st0 inputs) {w : W
     plain := h.reach_plain
     named := h.named
     pos := rfl
-    released := fun pt gone => premises.reads.places.leaving pt f.readAct gone
+    released := fun pt gone _ mem => premises.reads.places.releases.leaving pt f.readAct gone mem
     bindings := fun q ph => leaving_own (params_own premises.reads h.mem) _ _ q ph
     scope := read.scope
     fuels := read.fuels
