@@ -288,9 +288,10 @@ theorem roots_apart (reads : StateReading src prm sp bound) (hf : fn ∈ src.fns
     obtain ⟨e, inner, rfl⟩ := List.mem_map.1 mem
     have outer_or := scope_where (fun s q e mem => by
       split at mem
-      · obtain ⟨x, mem, rfl⟩ := List.mem_map.1 mem
-        simp only [countedCaptures, List.mem_cons, List.not_mem_nil, or_false] at mem
-        rcases mem with rfl | rfl <;> exact ⟨_, rfl⟩
+      · obtain ⟨x, one, eq⟩ := List.mem_map.1 mem
+        rw [← eq]
+        simp only [countedCaptures, List.mem_cons, List.not_mem_nil, or_false] at one
+        rcases one with one | one <;> exact ⟨_, one⟩
       · cases mem) b fn.body [] i _ even e inner
     rcases outer_or with outer | ⟨z, h, t, eq, apart⟩
     · obtain ⟨p, param, rfl⟩ := List.mem_map.1 outer
