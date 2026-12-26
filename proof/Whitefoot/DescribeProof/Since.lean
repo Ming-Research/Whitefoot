@@ -266,6 +266,46 @@ theorem own_step (reach : R.Reached m) (found : m.strand? s = some st) (mode : s
       rw [frames] at none_
       cases none_
 
+omit [DecidableEq Ty] in
+/-- The host gives an outcome only to a strand that waits for one. -/
+theorem not_supplied (found : m.strand? s = some st) (quiet : ¬ st.atHost) {from_ : StepSource}
+    (step : stepAt R.code R.env m from_ = some m') : from_ ≠ .host s := by
+  rintro rfl
+  obtain ⟨z, _, _, _, _, _, hz, _, _, _, mode, _⟩ := HostCalls.produced_strands step
+  obtain rfl := Option.some.inj (found.symm.trans hz)
+  exact quiet ⟨_, _, _, _, _, mode⟩
+
+omit [Code C P] [DecidableEq Ty] in
+theorem not_at_host (run : st.mode = .run) : ¬ st.atHost := fun ⟨_, _, _, _, _, mode⟩ => by
+  cases run.symm.trans mode
+
+omit [Code C P] [DecidableEq Ty] in
+/-- A strand that comes to a row does not wait for the host. -/
+theorem ready_away {f : Frame P} (ready : Ready m s f) (found : m.strand? s = some st) : ¬ st.atHost := by
+  obtain ⟨_, _, found', _, _, mode, _⟩ := ready
+  obtain rfl := Option.some.inj (found.symm.trans found')
+  exact not_at_host mode
+
+/-- The step of another source leaves a strand's record as it was, but where the
+host gives the strand an outcome. -/
+theorem record_kept (reach : R.Reached m) (found : m.strand? s = some st) {from_ : StepSource}
+    (other : from_ ≠ .strand s) (away : from_ ≠ .host s) (step : stepAt R.code R.env m from_ = some m') (live : m'.ended = none) :
+    m'.strand? s = m.strand? s := by
+  apply Classical.byContradiction
+  intro changed
+  have ne : s ≠ from_.concerns := by
+    intro eq
+    cases from_ with
+    | strand t => exact other (by rw [show s = t from eq])
+    | host t => exact away (by rw [show s = t from eq])
+    | terminate =>
+      have ended := terminate_ended step
+      rw [live] at ended
+      cases ended
+  have gone := ((frameRecords C P R.code R.env m m' from_ reach.2.2.1 step).1 s ne changed).1
+  rw [found] at gone
+  cases gone
+
 /-- From the machine `x`, at which the strand runs in an activation, to a later
 one before which it came to no row of it. -/
 theorem runs_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n → R.Reached n ∧ R.AgreedRun n)
@@ -334,28 +374,10 @@ theorem runs_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
           · exact .inl due
           · exact .inr ⟨e, List.mem_append_right _ he, kind⟩
         · exact .inr ⟨e, List.mem_append_left _ he, kind⟩
-    · have unhosted : from_ ≠ .host s := by
-        rintro rfl
-        obtain ⟨z, _, _, _, _, _, hz, _, _, _, waiting, _⟩ := HostCalls.produced_strands step
-        cases found.symm.trans hz
-        cases mode.symm.trans waiting
-      obtain ⟨more, trace', quiet'⟩ := source_elsewhere reach run next step live mine found busy
-      have same : y.strand? s = y0.strand? s := by
-        apply Classical.byContradiction
-        intro changed
-        have ne : s ≠ from_.concerns := by
-          intro eq
-          cases from_ with
-          | strand t => exact mine (by rw [show s = t from eq])
-          | host t => exact unhosted (by rw [show s = t from eq])
-          | terminate =>
-            have ended := terminate_ended step
-            rw [live] at ended
-            cases ended
-        have gone := ((frameRecords C P R.code R.env y0 y from_ reach.2.2.1 step).1 s ne changed).1
-        rw [found] at gone
-        cases gone
-      have kept := source_keeps reach run next step mine unhosted found busy
+    · obtain ⟨more, trace', quiet'⟩ := source_elsewhere reach run next step live mine found busy
+      have away := not_supplied (R := R) found (not_at_host mode) step
+      have same : y.strand? s = y0.strand? s := record_kept reach found mine away step live
+      have kept := source_keeps reach run next step mine away found busy
       refine ⟨st1, same.trans found, mode, frames, fun b => (since b).trans (.kept (kept.root _ strand)),
         new ++ more, ?_, fun e he => ?_, fun p walk mem => ?_⟩
       · rw [trace', trace, Array.append_assoc]
@@ -625,29 +647,11 @@ theorem moment_back {w : Witness R} {permits : HostPermits} (h : DescribePremise
     have record := ExitHistory.recording owned
     have own : g.act = f.readAct := (coming n earlier row.before g row.ready).symm.trans row.own
     have mine : stepBy (R.code src) env n s = some n1 := by
-      cases from_ with
-      | strand z =>
-        by_cases same : s = z
-        · rw [same]
-          exact step
-        · have gone := ((frameRecords _ _ (R.code src) env n n1 (.strand z) reach step).1 s same changed).1
-          rw [row.running] at gone
-          cases gone
-      | host z =>
-        exfalso
-        by_cases same : s = z
-        · subst same
-          obtain ⟨x, _, _, _, _, _, hx, _, _, _, waiting, _⟩ := HostCalls.produced_strands step
-          obtain ⟨_, y, hy, _, _, run, _⟩ := row.ready
-          cases hx.symm.trans hy
-          cases run.symm.trans waiting
-        · have gone := ((frameRecords _ _ (R.code src) env n n1 (.host z) reach step).1 s same changed).1
-          rw [row.running] at gone
-          cases gone
-      | terminate =>
-        have ended := terminate_ended step
-        rw [live1] at ended
-        cases ended
+      by_cases same : from_ = .strand s
+      · subst same
+        exact step
+      · have away := not_supplied (R := w.realized src env) row.running (ready_away row.ready row.running) step
+        exact absurd (record_kept (R := w.realized src env) owned row.running same away step live1) changed
     obtain ⟨st1, callers, found1, mode1, frames1, due1, store1, scopes, trace1, quiet1, scopeEnds⟩ :=
       exit_step record row.ready row.running row.row mine
     have owes : ∀ x ∈ rel, Pending.release (x.1.redirectBy strand.reach.redirect) x.2 ∈ st1.pending := fun x mem => by
