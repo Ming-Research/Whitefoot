@@ -915,7 +915,8 @@ theorem rowFree [Code C P] {c : C} {env : Env} {m₁ : Machine P} {st next : Str
   have control := (Goes.walk c env s _).controls (Goes.refl _) found frames raw hid owed rfl origin rfl
     mode rfl (fun _ all => own_execRow_finishes _ all row) active rfl rfl
     (fun y => by rw [Strands.noteClaims_counts, StepWalk.counts_emit] <;> rfl) owed mode rfl
-  have quiet₁ := quiet.back control (opened.goes step)
+  have quiet₁ : Quiet V b ((({ m with store := t } : Machine P).emit st.id (evs.map RowEvent.toEvKind)).noteClaims
+      (RowEvent.accesses evs)) := quiet.back control (opened.goes step)
   have free : ∀ z ∈ RowEvent.accesses evs, V z.place.root = false := by
     intro z hz
     obtain ⟨v, hv⟩ : ∃ v, RowEvent.access z v ∈ evs := by
