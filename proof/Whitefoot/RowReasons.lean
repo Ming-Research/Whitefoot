@@ -695,7 +695,7 @@ private theorem siteMember_call {prm : RowParams} {src : Source} {s : SourceSite
           · cases h
         · cases h
 
-private theorem mapM_ok_each {A B E : Type} {f : A → Except E B} :
+theorem mapM_ok_each {A B E : Type} {f : A → Except E B} :
     ∀ {l : List A}, (∀ x ∈ l, ∃ y, f x = .ok y) →
       ∃ ys, l.mapM f = .ok ys ∧ ∀ y ∈ ys, ∃ x ∈ l, f x = .ok y
   | [], _ => ⟨[], by rw [List.mapM_nil]; rfl, by simp⟩
@@ -803,7 +803,5 @@ theorem SiteCode.entry_caller (c : SiteCode) : (Code.entry c : SourcePt).caller 
   split
   · exact entryWith_caller _
   · rfl
-
-theorem SiteCode.entry_placed (c : SiteCode) : c.Placed (Code.entry c) := .inl c.entry_caller
 
 end Kernel

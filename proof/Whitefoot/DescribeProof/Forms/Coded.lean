@@ -500,7 +500,9 @@ theorem live_listed {sig : EntrySig σ} (entry : sp.entry f = some sig)
       · have hp := List.mem_filterMap.2 ⟨q, hq, found⟩
         rcases headerPart_takes prm sp src f settled found he ((alike e' he' dst).trans headed) with
           ⟨info, ht⟩ | taken
-        · refine .inl ⟨_, ?_, List.mem_singleton.2 rfl⟩
+        · refine .inl ⟨(({ fn := f.name, pos := q, tag := "header" } : SPt),
+            (.header (chainOf f (sp.localInvariant f) e).2.2.1.1 (chainOf f (sp.localInvariant f) e).2.2.1.2 info :
+              Into σ SPt)), ?_, List.mem_singleton.2 rfl⟩
           rw [table]
           exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
             (List.mem_flatMap.2 ⟨part, hp, ht⟩)))

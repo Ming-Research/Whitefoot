@@ -1,6 +1,7 @@
 import Whitefoot.ClauseReadStatements
 import Whitefoot.RowActsStatements
 import Whitefoot.DescribeProof.ClauseReads.Entry
+import Whitefoot.ConcurrencyProof.StepReasons
 
 /-!
 # The parts give the statements about rows and reads (part L8)
@@ -29,6 +30,29 @@ theorem clauseReadsAvailable_of_parts (typed : SourceRootsTyped) (others : Other
     toReturnReads := returns covered formed typed others rows R w permits src env h free m prior so
     toInvariantReads :=
       invariants covered formed typed others rows joins references roots R w permits src env h free m prior so }
+
+/-- Each step is of the group of its row's point, and a stop for an
+operation's domain is a row's or a guard's (`StepReasons.stop_operations`). -/
+theorem formsReachEdges_of_groups (plain : PlainFormsReachEdges) (taking : TakingFormsReachEdges)
+    (sharing : SharingFormsReachEdges) (returning : ReturningFormsReachEdges) : FormsReachEdges := by
+  intro covered formed typed references writes expressions others R w permits src env h free m prior so
+  have each : ∀ group, GroupTakesEdges group R src env m prior := fun group => by
+    have of : GroupReachesEdges group := by
+      cases group
+      · exact plain
+      · exact taking
+      · exact sharing
+      · exact returning
+    exact of covered formed typed references writes expressions others R w permits src env h free m prior so
+  exact {
+    goes := fun described s f ready => (each _).goes described s f ready rfl
+    enters := (each .sharing).enters rfl
+    ends := fun described s f st ready => (each _).ends described s f st ready rfl
+    stops := fun described s why stop owner => by
+      rcases StepReasons.stop_operations stop owner with
+        ⟨f, st, ready, at_, row⟩ | ⟨st, o, header, seen, next, at_, active, owes, mode, _, test⟩
+      · exact (each _).stops described s f st why ready rfl at_ row owner
+      · exact (each .sharing).guards rfl described s st o header seen next why at_ active owes mode test owner }
 
 theorem formsTakeActs_of_halves (steps : FormsReachEdges) (arrivals : EdgesReachArrivals) : FormsTakeActs := by
   intro covered formed typed references writes expressions others R w permits src env h free m prior so
