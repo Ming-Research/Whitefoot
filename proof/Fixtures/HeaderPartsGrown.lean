@@ -1,4 +1,5 @@
 import Fixtures.CallValues
+import Fixtures.SourceStates
 import Whitefoot.DescribeStatements
 
 /-!
@@ -75,6 +76,18 @@ def follows (now head written : Owned) : Bool × Bool :=
 -- A cell with more slots than the call asks for, which the row does not grow:
 -- all that is asked holds, and the header's version does not follow the store.
 #guard follows (cell [1, 2] 5) (cell [] 9) (cell [1, 2] 5) == (true, false)
+
+/-- What the iteration's versions of the cell write that `listed` does not
+take in. The reference refers to the whole of the cell. -/
+def unlisted (listed : List ChangedPlace) : List String :=
+  Fixture.unlistedWrites (input.nodes.take (input.nodes.length - entering.nodes.length)) listed
+    (fun root _ row => if root == "w^" then (row.changed []).map ([·]) else none)
+    ((input.rootVer "w^").getD "") ((entering.rootVer "w^").getD "")
+
+-- The iteration writes the capacity and nothing else that the header has to
+-- list, though the call gives the whole cell a version of its own.
+#guard (unlisted [capacity]).isEmpty
+#guard (unlisted [{ path := [.field "inner"], word := some "len" }]).length == 1
 
 end HeaderPartsGrown
 

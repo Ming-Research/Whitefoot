@@ -557,7 +557,8 @@ def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
   { code, fns, rels, count, referent, past, keepsTrace, history := past #[], targets, hops, entryReads,
     premises := fun _ =>
       let (ps, points) := sym.premiseProblems derives fun q => states[q]?
-      (edgesTogether sym ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?), points)
+      (edgesTogether sym ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?) ++
+        Fixture.writeGaps sym (fun q => states[q]?), points)
     formation := fun _ =>
       let sites := sym.invariantSites derives fun q => states[q]?
       ((unformedAt sites code.source.namesAt).map fun r =>
@@ -1589,9 +1590,11 @@ def headerPartProblems : List String :=
       let silent := { sym with table := sym.table.map fun (q, i) =>
         (q, match i with | .header e acts h => .header e acts { h with writes := [] } | i => i) }
       let case_ := Case.ofSym (Fixture.codeOf src) silent Fixture.srcDerives referentBinding (fun _ => ()) false [] [] 0
-      if (watchRun case_).2.cover.drifted.isEmpty then
+      (if (watchRun case_).2.cover.drifted.isEmpty then
         [s!"the header parts, {what} probe: headers that list no write have every version follow the store"]
-      else []
+      else []) ++
+      (if (case_.premises ()).1.any fun p => (p.splitOn "the header does not list").length > 1 then []
+      else [s!"the header parts, {what} probe: headers that list no write are taken to list what the inputs write"])
     | _ => []
 
 /-- A `match` on the scrutinee `scrutinee` over the binding `m`, an own
