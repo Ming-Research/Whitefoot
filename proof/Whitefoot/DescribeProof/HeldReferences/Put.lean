@@ -107,7 +107,7 @@ theorem carried_put (laws : StateLaws σ) {S T : State σ} (wS : S.WellFormed = 
   · exact tracked_move wS wT sub formals keeps took (fun r _ => by rw [place]) has
       (fun tg _ _ _ _ k b hk hb => types tg.root k b hk hb) (tracked_put laws al led put spares was)
   · have off := sp.held h rfl x.1 (places_held mem)
-    exact ⟨placed_put led put one off, word_before led put one off⟩
+    exact ⟨placed_put led put one off, word_before one off⟩
 
 /-! ## The arrival after a write -/
 

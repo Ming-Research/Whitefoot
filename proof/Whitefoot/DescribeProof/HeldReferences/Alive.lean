@@ -156,8 +156,7 @@ theorem places_held {h : Held} {ty : σ.Ty} {x : Place × σ.Ty} (mem : x ∈ h.
 
 /-- A place that is a word after a write at a place steps lead to, and that the write does
 not lie above, was one before it. -/
-theorem word_before {s t : Store} {A : Place → σ.Ty → Prop} {p : Place} {tp : σ.Ty} (led : Reached σ s A p tp)
-    {y : Option Held} (put : s.put p y = some t) {x : Place × σ.Ty} (at_ : Placed σ s A x)
+theorem word_before {s t : Store} {A : Place → σ.Ty → Prop} {p : Place} {x : Place × σ.Ty} (at_ : Placed σ s A x)
     (off : p.covers x.1 = true → p = x.1) (word : Wordlike σ t (Spared p A) x.1) : Wordlike σ s A x.1 := by
   rcases at_ with one | one
   · have still : Reached σ t (Spared p A) x.1 x.2 := ⟨x.1, x.2, ⟨one, off⟩, ledFrom_self t _ _⟩
@@ -172,7 +171,7 @@ theorem settled_put (laws : StateLaws σ) {st : State σ} {v : SValuation} {s t 
     (was : Settled σ st v s A tg h ty) : Settled σ st v t (Spared p A) tg h ty := by
   refine ⟨targetAt_moved ?_ ?_ ?_ was.at_, fun x mem => placed_put led put (was.places x mem)
     (spares.held h rfl x.1 (places_held mem)), fun x mem word => was.word x mem
-      (word_before led put (was.places x mem) (spares.held h rfl x.1 (places_held mem)) word), ?_, ?_⟩
+      (word_before (was.places x mem) (spares.held h rfl x.1 (places_held mem)) word), ?_, ?_⟩
   · intro p0 ver baseTy parent q0 x hp hr hty hb ne sel mem over
     refine source_kept laws al led put sel (fun _ z hz above =>
       was.base ne p0 ver baseTy parent hp hr hty hb z hz ⟨x, mem, covers_through above over⟩)
@@ -427,7 +426,6 @@ theorem write_led {st : State σ} (wf : st.WellFormed = true) {a : ArrivalAt σ}
       simpa using alike
     rw [same] at under
     unfold formalPlace at under
-    dsimp only at under
     rw [formal] at under
     obtain ⟨_, eq, under⟩ := Option.bind_eq_some_iff.1 under
     obtain rfl := Option.some.inj eq
