@@ -292,7 +292,8 @@ def runElements {σ : StateSetting} (st : State σ) (memo : List (String × Opti
   | _ => none
 
 /-- The endpoints of the run of elements an act forms by them, and the
-reference to the run it is taken of, where it is a part of one. -/
+reference it is taken through, where it is a part of a run or of one place whose
+root the code does not know. -/
 def Act.interval? {σ : StateSetting} : Act σ → Option (String × String × Option String)
   | .formRange _ _ _ _ _ (.interval _ lo hi parent) _ => some (lo, hi, parent)
   | .slice _ _ ref _ lo hi _ _ => some (lo, hi, some ref)
