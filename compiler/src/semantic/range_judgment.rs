@@ -27,6 +27,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::NodePath;
 
+use super::calls::for_each_call;
 use super::model::{CheckedFunction, CheckedLoopId, CheckedNominal};
 
 /// One range judgment failure.
@@ -138,75 +139,6 @@ pub(crate) fn takes_part(
         },
     );
     calls
-}
-
-/// What [`for_each_call`] visits a call with: its callee, its call node and,
-/// at a call through a function parameter, the formal's contract [FN-5].
-pub(crate) type CallVisitor<'v> =
-    dyn FnMut(super::model::FunctionId, &crate::NodePath, Option<&super::model::CheckedCallContract>) + 'v;
-
-/// Visits every ordinary call in `statements`.
-pub(crate) fn for_each_call(statements: &[super::model::CheckedStatement], visit: &mut CallVisitor<'_>) {
-    use super::model::{CheckedStatement, expression_children};
-    fn expression(value: &super::model::CheckedExpression, visit: &mut CallVisitor<'_>) {
-        if let super::model::CheckedExpression::UserCall { function, call, formal_contract, .. } = value {
-            visit(*function, call, formal_contract.as_deref());
-        }
-        for child in expression_children(value) {
-            expression(child, visit);
-        }
-    }
-    for statement in statements {
-        match statement {
-            CheckedStatement::Let { value, .. }
-            | CheckedStatement::DestructuringLet { value, .. }
-            | CheckedStatement::Set { value, .. }
-            | CheckedStatement::Evaluate { value, .. }
-            | CheckedStatement::DropExpression { value, .. }
-            | CheckedStatement::Return { value, .. }
-            | CheckedStatement::Give { value, .. } => expression(value, visit),
-            CheckedStatement::PropagateLet { scrutinee, .. } => expression(scrutinee, visit),
-            CheckedStatement::Match {
-                scrutinee, arms, ..
-            }
-            | CheckedStatement::ValueMatchLet {
-                scrutinee, arms, ..
-            } => {
-                expression(scrutinee, visit);
-                for arm in arms {
-                    for_each_call(&arm.body, visit);
-                }
-            }
-            CheckedStatement::Loop { body, .. } => for_each_call(body, visit),
-            CheckedStatement::CountedRange {
-                lower, upper, body, ..
-            } => {
-                expression(lower, visit);
-                expression(upper, visit);
-                for_each_call(body, visit);
-            }
-            CheckedStatement::Atomic {
-                targets,
-                guard,
-                body,
-                ..
-            } => {
-                for target in targets
-                    .iter()
-                    .flat_map(crate::semantic::CheckedTarget::expressions)
-                {
-                    expression(target, visit);
-                }
-                if let Some(guard) = guard {
-                    expression(guard, visit);
-                }
-                for_each_call(body, visit);
-            }
-            CheckedStatement::Proof(_)
-            | CheckedStatement::Break { .. }
-            | CheckedStatement::Continue { .. } => {}
-        }
-    }
 }
 
 /// Judges every selected function of a checked program, dense by function.

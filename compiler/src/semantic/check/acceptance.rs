@@ -16,9 +16,10 @@ use crate::{
 };
 
 use super::super::entailment::{
-    CallGoalDisposition, FunctionEntailment, ObligationFamily, PostconditionDisposition,
-    RangeEndpointReading, SourceProofCertificateFailure, TermRead, separation_form,
+    CallGoalDisposition, FunctionEntailment, PostconditionDisposition, RangeEndpointReading,
+    SourceProofCertificateFailure, TermRead, separation_form,
 };
+use super::super::obligations::ObligationFamily;
 use super::super::goal::{GoalExpression, GoalOperation};
 use super::super::model::{
     CheckedFunction, CheckedNumericType, CheckedReferencePreservationUse, FunctionId,
@@ -663,7 +664,7 @@ impl<'unit> TypeContext<'unit> {
         // writer's, so a write by one leaves the ordinary repair.
         let editable = self.editable_functions()?;
         let mut callees = std::collections::HashMap::new();
-        crate::semantic::range_judgment::for_each_call(
+        crate::semantic::calls::for_each_call(
             function.body.as_deref().unwrap_or_default(),
             &mut |callee, call, _| {
                 callees.insert(call.clone(), callee);

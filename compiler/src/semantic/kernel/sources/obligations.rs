@@ -14,7 +14,7 @@ use crate::diagnostic_repairs::described;
 use crate::ir::{
     IrAnalysisInstruction, IrBlockId, IrConversionMode, IrInstruction, IrOperation, IrPlaceId, IrProof, IrStep, IrValueId,
 };
-use crate::semantic::entailment::ObligationFamily;
+use crate::semantic::obligations::ObligationFamily;
 use crate::semantic::kernel::invariant::identity;
 use crate::semantic::kernel::relation::Written;
 use crate::semantic::kernel::state::{Point, State, StateFailure};

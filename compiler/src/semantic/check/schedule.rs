@@ -12,10 +12,10 @@ use crate::semantic::SemanticCompilerFailure;
 use crate::semantic::analysis_form::{
     AnalysisInputs, ConstGenericNames, SourceNames, Taken, check_form,
 };
+use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::entailment::{
-    ComponentPostconditions, EntailmentCallee, EntailmentContext, PostconditionSchedule,
-    VerifiedPostconditionSummary, analyze_function, analyze_function_candidate,
-    postcondition_schedule,
+    ComponentPostconditions, EntailmentContext, PostconditionSchedule, VerifiedPostconditionSummary,
+    analyze_function, analyze_function_candidate, postcondition_schedule,
 };
 use crate::semantic::tree::TreeView;
 use crate::DeclarationId;

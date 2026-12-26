@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use super::super::SemanticCompilerFailure;
-use super::super::entailment::EntailmentCallee;
+use super::super::calls::EntailmentCallee;
 use super::super::kernel::derive::Shortcuts;
 use super::super::kernel::sources::contracts::ContractTable;
 use super::super::kernel::sources::{self, Sources};

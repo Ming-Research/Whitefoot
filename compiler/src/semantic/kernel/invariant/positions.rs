@@ -29,7 +29,7 @@ use super::limit::{CarriedSet, Excess};
 use crate::NodePath;
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrFunction, IrInstruction, IrType, IrValueId};
 use crate::semantic::analysis_form::AnalysisInputs;
-use crate::semantic::entailment::{EntailmentCallee, Entries};
+use crate::semantic::calls::{EntailmentCallee, Entries};
 use crate::semantic::kernel::relation::Step;
 use crate::semantic::kernel::state::{GivenResult, StorageRow, Types};
 use crate::semantic::model::{CheckedFunction, CheckedMode, CheckedNominalKind, CheckedType, NominalId};

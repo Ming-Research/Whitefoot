@@ -16,7 +16,7 @@ use super::super::state::{Point, State, StateFailure, Types};
 use super::{Carried, Subject, lift};
 use crate::DeclarationId;
 use crate::ir::IrFunction;
-use crate::semantic::entailment::EntailmentCallee;
+use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::model::{FunctionId, NominalId};
 
 /// One step from a constant's value to a part its declaration writes.

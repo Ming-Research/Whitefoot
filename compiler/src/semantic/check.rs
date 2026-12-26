@@ -87,7 +87,8 @@ use crate::{
     SemanticRule, VerdictScope,
 };
 
-use super::entailment::{EntailmentCallee, collect_statement_calls, finalize_function_entailment};
+use super::calls::{EntailmentCallee, collect_statement_calls};
+use super::entailment::finalize_function_entailment;
 use super::goal::{
     CheckedCallRequirement, CheckedRequirement, ConcreteGoal, GoalDatum, GoalExpression,
     GoalOperation, GoalProjection,

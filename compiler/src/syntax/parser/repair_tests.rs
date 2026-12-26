@@ -29,7 +29,7 @@ fn outcome_from(source: &[u8], entry: Production) -> ParseOutcome {
     };
     let TerminalOutcome::Complete(classified) = classify_terminals(
         &lexed,
-        ACTIVE_KERNEL_SPEC_HASH,
+        lexed.source_bundle().rule_set().grammar_hash(),
         TerminalLimits { max_tokens: 1024 },
     ) else {
         panic!("repair fixture must classify");

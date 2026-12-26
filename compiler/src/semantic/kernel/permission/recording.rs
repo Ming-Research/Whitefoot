@@ -26,7 +26,7 @@ use super::judge::permissions;
 use super::{Body, Boundary, Permissions, Program, Sourced};
 use crate::NodePath;
 use crate::ir::IrFunction;
-use crate::semantic::entailment::EntailmentCallee;
+use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::permission::own_footprints::OwnFootprint;
 use crate::semantic::overlap::storage::CalleeBoundary;
 use crate::semantic::overlap::{FunctionOverlap, Permitted, ProgramOverlap};

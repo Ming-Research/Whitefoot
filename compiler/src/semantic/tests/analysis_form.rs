@@ -12,7 +12,7 @@ use crate::ir::{
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::analysis_form::{AnalysisInputs, build};
-use crate::semantic::entailment::EntailmentCallee;
+use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::model::{BindingId, CheckedFunction, CheckedStatement, CheckedType};
 use crate::semantic::obligations::ObligationSubject;
 

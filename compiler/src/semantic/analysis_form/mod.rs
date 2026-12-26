@@ -23,7 +23,7 @@ use std::collections::HashMap;
 pub(crate) use joins::remove_parameters_of_one_definition;
 
 use super::SemanticCompilerFailure;
-use super::entailment::EntailmentCallee;
+use super::calls::EntailmentCallee;
 use super::model::{CheckedConstant, CheckedFunction, CheckedLoopId, CheckedNominal, CheckedType, DerivedConst};
 use crate::NodePath;
 use crate::ir::{

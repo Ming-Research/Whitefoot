@@ -117,8 +117,9 @@ use super::state::{
 };
 use super::term::{
     CountedCaptureSide, MeasureBound, MeasurePlacement, PlaceRoot, TermId, TermKind, TermTable,
-    ZERO, integer_value, type_range,
+    ZERO, type_range,
 };
+use super::integer_value;
 use super::{
     BoundsRequest, CallGoalDisposition, CallGoalEvidence, CallGoalOutcome, CallTransport,
     ContractGoalOutcome, CountedDerivationSet, EntailmentContext, FunctionEntailment,
@@ -1607,7 +1608,7 @@ fn run_analyzer(mut analyzer: Analyzer<'_, '_>) -> AnalysisRun {
     // record. A callee's range postcondition is owed at its own exits, so a
     // call to a callee with no range requirement owes no range fact here.
     let mut range_calls = Vec::new();
-    super::super::range_judgment::for_each_call(
+    super::super::calls::for_each_call(
         function.body.as_deref().unwrap_or_default(),
         &mut |callee, call, _| {
             if analyzer

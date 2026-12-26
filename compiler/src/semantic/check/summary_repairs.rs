@@ -1,8 +1,9 @@
 //! Explanation of unavailable callee summaries, read only after rejection.
 
 use super::{CheckStop, Checker, TypeContext, repairs};
+use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::entailment::{
-    ComponentPostconditions, EntailmentCallee, EntailmentContext, VerifiedPostconditionSummary,
+    ComponentPostconditions, EntailmentContext, VerifiedPostconditionSummary,
     postcondition_schedule, unavailable_summary_discharges_record,
 };
 use crate::semantic::model::{CheckedContractQuery, CheckedFunction};

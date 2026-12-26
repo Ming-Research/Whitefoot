@@ -67,7 +67,7 @@ use crate::diagnostic_repairs::redundant::condition_fix;
 use crate::syntax::{NodeId, SyntaxCoordinate, kept_branch};
 use crate::{NodePath, Production};
 use crate::semantic::analysis_form::DraftStop;
-use crate::semantic::entailment::ObligationFamily;
+use crate::semantic::obligations::ObligationFamily;
 use crate::semantic::kernel::certificate::Outcome as Certificate;
 use crate::semantic::kernel::certificate::rejection::{Disposition as CertificateDisposition, Rejection};
 use crate::semantic::kernel::derive::Outcome;
@@ -81,7 +81,8 @@ use crate::semantic::kernel::sources::{Answer, Claim, DecidedCondition, Drafted,
 use crate::semantic::model::{CheckedFunction, CheckedLoopId, CheckedSeparationJudgment, MovedClause};
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
 use crate::semantic::range_facts::CheckedRangeLoop;
-use crate::semantic::range_judgment::{RangeJudgment, for_each_call};
+use crate::semantic::calls::for_each_call;
+use crate::semantic::range_judgment::RangeJudgment;
 use crate::semantic::{
     DerivedDisposition, RelationPlace, SemanticCompilerFailure, SemanticIssue, SemanticIssueKind, SemanticLocation,
     SemanticRule, SemanticUnsupported, StaticObligationDisposition, UnsupportedSemanticFeature,

@@ -1026,7 +1026,7 @@ impl Checker<'_, '_> {
         let CheckedValue::Integer { ty, bits } = read else {
             return None;
         };
-        Some(crate::semantic::entailment::integer_value(*ty, *bits))
+        Some(crate::semantic::constant_conversion::integer_value(*ty, *bits))
     }
 }
 

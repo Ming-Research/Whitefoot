@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use crate::syntax::grammar::Production;
 use crate::syntax::parser::{DerivationElement, ParseOutcome, parse};
 use crate::{
-    ACTIVE_KERNEL_SPEC_HASH, CompilerLimits, LexOutcome, SourceBundle, SourceInput,
+    CompilerLimits, LexOutcome, SourceBundle, SourceInput,
     TerminalOutcome, classify_terminals, lex,
 };
 
@@ -84,7 +84,7 @@ fn forbidden_forms(source: &[u8]) -> Option<Forbidden> {
         return None;
     };
     let TerminalOutcome::Complete(classified) =
-        classify_terminals(&lexed, ACTIVE_KERNEL_SPEC_HASH, limits.terminals)
+        classify_terminals(&lexed, lexed.source_bundle().rule_set().grammar_hash(), limits.terminals)
     else {
         return None;
     };

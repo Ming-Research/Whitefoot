@@ -27,7 +27,7 @@ use crate::semantic::check::contradictory_contracts::declared_parameters;
 use crate::semantic::check::generics::{GenericParameterKey, GenericSubstitution};
 use crate::semantic::check::schedule::CheckerNames;
 use crate::semantic::check::{CheckStop, FunctionSignature, TypeContext, repairs};
-use crate::semantic::entailment::EntailmentCallee;
+use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::sources::Sources;
 use crate::semantic::kernel::sources::contracts::{ContractTable, DeclaredContract, FormalContractId};

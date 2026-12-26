@@ -36,10 +36,11 @@ use crate::semantic::check::{AnalysisState, DeclarationInventory, TypeContext};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::{CheckStop, CheckedFunctionInventory, Checker};
+use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::entailment::{
-    DerivationId, EntailmentCallee, FunctionEntailment, FunctionPostconditionProof,
-    IterationReliance, PermissionEvidence, PermissionRangePartition, PostconditionAggregate,
-    PostconditionSchedule, Reliance,
+    DerivationId, FunctionEntailment, FunctionPostconditionProof, IterationReliance,
+    PermissionEvidence, PermissionRangePartition, PostconditionAggregate, PostconditionSchedule,
+    Reliance,
 };
 use crate::semantic::model::{
     CheckedBodyDisposition, CheckedContractQuery, CheckedFunction, CheckedType, IntegerType,

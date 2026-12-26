@@ -64,7 +64,7 @@ use facts::Fact;
 use values::{Node, Path, Step, ValueId};
 
 use super::truth::Stated;
-use super::super::entailment::EntailmentCallee;
+use super::super::calls::EntailmentCallee;
 use super::super::model::{
     CheckedConst, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, DerivedConstId,
     FloatType, FunctionId, IntegerType,

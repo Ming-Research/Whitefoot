@@ -19,7 +19,7 @@ use super::{CheckStop, CheckedFunctionInventory, FunctionSignature, TypeContext}
 use crate::syntax::NodeId;
 use crate::semantic::analysis_form::self_call::{ContractInputs, ContractRun, judge_contract, judge_entry};
 use crate::semantic::analysis_form::{AnalysisInputs, ConstGenericNames, SourceNames};
-use crate::semantic::entailment::EntailmentCallee;
+use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::goal::CheckedRequirement;
 use crate::semantic::kernel::sources::contracts::{ContractTable, DeclaredContract};
 use crate::semantic::kernel::sources::contradiction::{Contradicted, DeclaredInvariant, Missing, Route};

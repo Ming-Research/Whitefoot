@@ -17,7 +17,7 @@ use super::targets::{Offset, Placed, Raw, RawPath, Target};
 use super::types::Named;
 use super::values::{Path, Step};
 use super::{Point, State, StateFailure};
-use crate::semantic::entailment::Entries;
+use crate::semantic::calls::Entries;
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrPlaceId, IrRootId, IrStep, IrValueId};
 use crate::semantic::model::{CheckedEffectStep, CheckedMeasure, CheckedType, IntegerType};
 use crate::semantic::place_graph::PlaceId;

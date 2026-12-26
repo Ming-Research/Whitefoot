@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::{
     CheckedFunction, CheckedNominalKind, CheckedProgram, CheckedProgramData, CheckedType,
-    FunctionId, FunctionMentions, NominalId, entailment,
+    FunctionId, FunctionMentions, NominalId, calls,
 };
 
 /// What one entry selects and requires [PROG-3, MOD-9, STOR-8].
@@ -137,7 +137,7 @@ impl CheckedProgram {
             .get(function.0 as usize)
             .and_then(|checked| checked.body.as_deref())
         {
-            entailment::collect_statement_calls(function, body, &mut calls);
+            calls::collect_statement_calls(function, body, &mut calls);
         }
         calls.into_iter().map(|call| call.callee).collect()
     }
@@ -221,7 +221,7 @@ impl CheckedProgram {
         if !requires.first().copied().unwrap_or(false) {
             return None;
         }
-        let components = entailment::strongly_connected_components(&successors);
+        let components = calls::strongly_connected_components(&successors);
         let mut component_of = vec![0; closure.len()];
         for (component, members) in components.iter().enumerate() {
             for member in members {

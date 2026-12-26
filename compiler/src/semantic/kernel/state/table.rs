@@ -35,7 +35,7 @@ use super::unread::Inputs;
 use super::values::{Condition, Node, Path, Step, Taken, Unread, ValueId, Values};
 use super::super::number::Num;
 use super::{Point, State, StateFailure};
-use crate::semantic::entailment::Entries;
+use crate::semantic::calls::Entries;
 use crate::IrOperation;
 use crate::ir::{
     IrAnalysisCall, IrAnalysisInstruction, IrInstruction, IrIntegerOperation, IrParameterOf, IrPlaceId, IrRootId,

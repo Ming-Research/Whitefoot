@@ -31,7 +31,7 @@ use crate::ir::{
 };
 use crate::semantic::RelationPlace;
 use crate::semantic::check::floats::float_value_spelling;
-use crate::semantic::entailment::integer_value;
+use crate::semantic::constant_conversion::integer_value;
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
     Atom, CompareAtom, CompareOp, DomainAtom, DomainSide, Linear, Read, Relation, Root, Step as ReadStep,

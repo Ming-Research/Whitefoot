@@ -1,7 +1,8 @@
 use crate::semantic::check::CheckContext;
 use crate::semantic::check::FunctionContext;
 use crate::semantic::check::{DeclarationInventory, TypeContext};
-use crate::semantic::entailment::{computed_integer_image, integer_value};
+use crate::semantic::constant_conversion::integer_value;
+use crate::semantic::entailment::computed_integer_image;
 use std::collections::{HashMap, HashSet};
 
 use crate::FixedTerminal;

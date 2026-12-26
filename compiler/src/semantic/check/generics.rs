@@ -19,7 +19,8 @@ use crate::{
     SemanticRule,
 };
 
-use super::super::entailment::{EntailmentCallee, finalize_function_entailment};
+use super::super::calls::EntailmentCallee;
+use super::super::entailment::finalize_function_entailment;
 use super::super::model::{
     CheckedConst, CheckedGenericRequirement, CheckedNominalKind, CheckedType, IntegerType,
     NominalId,

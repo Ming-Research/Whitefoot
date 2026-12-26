@@ -45,7 +45,7 @@ use crate::ir::{
     IrAnalysisCall, IrAnalysisInstruction, IrBlock, IrInstruction, IrProof, IrRegionId, IrRootId, IrValueId,
 };
 use crate::lowering::{WaitSiteKind, wait_sites};
-use crate::semantic::entailment::EntailmentCallee;
+use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::model::{CheckedFunction, CheckedNominalKind, CheckedType, FunctionId, NominalId};
 
 /// One carried invariant a site owes or gives: the value it is read of, and
