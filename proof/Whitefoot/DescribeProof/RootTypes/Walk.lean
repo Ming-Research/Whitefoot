@@ -75,12 +75,14 @@ theorem chainOf_none (f : SourceFn) (inv : SPos → Option LocalInvariant) (e : 
   rw [called]
 
 theorem chainOf_some (f : SourceFn) (inv : SPos → Option LocalInvariant) (e : SymEdge σ) {c : SymCall σ}
-    (called : e.call = some c) : ∃ keep : Act σ → Bool, (∀ a, lets a = false → keep a = false) ∧
+    (called : e.call = some c) : ∃ keep : Act σ → Bool, (∀ a, lets a = false ∨ e.passed = [] → keep a = false) ∧
       chainOf f inv e = (e, passChain f inv (SPt.of e.src) s!"edge {e.k}"
         (e.callPoint, (c.after.partition keep).1) e.passed 0
         [(e.callPoint, .continuation (SPt.of e.src) e.acts c.info (c.after.partition keep).2)]) := by
   refine ⟨fun | .leave _ => !e.passed.isEmpty | _ => false, fun a h => ?_, ?_⟩
-  · cases a <;> first | rfl | exact absurd h (by simp [lets])
+  · rcases h with h | h
+    · cases a <;> first | rfl | exact absurd h (by simp [lets])
+    · cases a <;> first | rfl | (rw [h] <;> rfl)
   · unfold chainOf
     rw [called]
     first | done | rfl
@@ -90,7 +92,7 @@ the chain. -/
 theorem chain_from (S : SPt → Prop) (f : SourceFn) (inv : SPos → Option LocalInvariant) (e : SymEdge σ)
     (src : S (SPt.of e.src)) (each : ∀ t, ChainTag e.k t → S { SPt.of e.src with tag := t }) :
     (∀ x ∈ (chainOf f inv e).2.1, (∃ c keep, e.call = some c ∧ x.1 = e.callPoint ∧
-        (∀ a, lets a = false → keep a = false) ∧
+        (∀ a, lets a = false ∨ e.passed = [] → keep a = false) ∧
         x.2 = .continuation (SPt.of e.src) e.acts c.info (c.after.partition keep).2) ∨
       ∃ q now i site, x.2 = .invariant q now i site ∧ S q) ∧ S (chainOf f inv e).2.2.1.1 := by
   have invariants : ∀ n : Nat, S { SPt.of e.src with tag := s!"{s!"edge {e.k}"} invariant {n}" } :=
@@ -261,10 +263,10 @@ structure At (want : SPos → Nat → String → σ.Ty → Prop) (Res : SPos →
   leave. -/
 structure EdgeKeeps (want : SPos → Nat → String → σ.Ty → Prop) (Res : SPos → Nat → State σ → Prop)
     (gone : List String) (e : SymEdge σ) (st : State σ) : Prop where
-  acts : e.call = none → Does (want e.src.pos e.src.phase) gone (Res e.dst.pos e.dst.phase) st e.acts
+  acts : e.call = none → Does (e.passed ≠ []) (want e.src.pos e.src.phase) gone (Res e.dst.pos e.dst.phase) st e.acts
   before : ∀ c, e.call = some c → st.actsFormed e.acts = true → AllWanted (want e.src.pos e.src.phase) st e.acts
   after : ∀ c, e.call = some c → st.actsFormed e.acts = true → c.info.formedIn (st.applyAll e.acts) = true →
-    Does (want e.src.pos e.src.phase) gone (Res e.dst.pos e.dst.phase)
+    Does (e.passed ≠ []) (want e.src.pos e.src.phase) gone (Res e.dst.pos e.dst.phase)
       (callContinuation σ (st.applyAll e.acts) c.info) c.after
 
 variable (sig : EntrySig σ) (c : SrcCode σ) (derives : State σ → Obligation → Bool)
@@ -342,8 +344,8 @@ theorem edge_ready (hl : StateLaws σ) (P : Placed prm sp src f settled c derive
     (chainIn : ∀ x ∈ (chainOf f (sp.localInvariant f) e).2.1, x ∈ (buildFn prm sp src f settled).table)
     (here : ∀ s, stateAt c derives (SPt.of e.src) = some s → At want Res e.src.pos e.src.phase s) :
     (∀ x ∈ (chainOf f (sp.localInvariant f) e).2.1, ∀ q now i site, x.2 = .invariant q now i site →
-      Ready c derives (want e.src.pos e.src.phase) [] (fun _ => True) (q, now)) ∧
-    Ready c derives (want e.src.pos e.src.phase) (gone e) (Res e.dst.pos e.dst.phase)
+      Ready c derives False (want e.src.pos e.src.phase) [] (fun _ => True) (q, now)) ∧
+    Ready c derives False (want e.src.pos e.src.phase) (gone e) (Res e.dst.pos e.dst.phase)
       (chainOf f (sp.localInvariant f) e).2.2.1 := by
   cases called : e.call with
   | none =>
@@ -369,7 +371,11 @@ theorem edge_ready (hl : StateLaws σ) (P : Placed prm sp src f settled c derive
       have A := here s0 h0
       have K := O.edge e he s0 h0 A
       obtain ⟨core, left, e', plain', cond⟩ := K.after call called hf hi
-      obtain ⟨e1, e2⟩ := partition_leaving plain e' plain'
+      have off : ∀ a ∈ core, keep a = false := fun a ha => plain a (by
+        by_cases none_ : e.passed = []
+        · exact .inr none_
+        · exact .inl (plain' none_ a ha))
+      obtain ⟨e1, e2⟩ := partition_leaving e' off
       have w1 := applyAll_wf hl A.wf hf
       have w2 := (callContinuation_quiet hl w1 hi).2
       have t1 := Typed.applyAll hl A.wf hf (K.before call called hf) A.typed
@@ -380,10 +386,10 @@ theorem edge_ready (hl : StateLaws σ) (P : Placed prm sp src f settled c derive
       rw [FormsProof.actsFormed_append, Bool.and_eq_true] at ha'
       obtain ⟨all, off, q⟩ := cond ha'.1
       have w3 := applyAll_wf hl w2 ha'.1
-      have now : Pending (want e.src.pos e.src.phase) [] (fun _ => True)
+      have now : Pending False (want e.src.pos e.src.phase) [] (fun _ => True)
           (callContinuation σ (s0.applyAll e.acts) call.info)
           (core ++ leaving (left.filter fun r => !keep (.leave r))) :=
-        ⟨w2, t2, core, _, rfl, plain', fun _ => ⟨all, fun _ h => by simp at h, trivial⟩⟩
+        ⟨w2, t2, core, _, rfl, False.elim, fun _ => ⟨all, fun _ h => by simp at h, trivial⟩⟩
       have done := now.done hl stable_true ha
       dsimp only
       rw [e1]
@@ -407,12 +413,12 @@ theorem still_ready (hl : StateLaws σ) (P : Placed prm sp src f settled c deriv
       x ∈ (buildFn prm sp src f settled).table)
     (typed : ∀ s, stateAt c derives b = some s → Typed clean s) :
     (∀ x ∈ (passChain (σ := σ) f (sp.localInvariant f) b label (b, []) rest 0 []).1,
-      ∀ q now i site, x.2 = .invariant q now i site → Ready c derives clean [] (fun _ => True) (q, now)) ∧
-    Ready c derives clean [] (fun _ => True)
+      ∀ q now i site, x.2 = .invariant q now i site → Ready c derives False clean [] (fun _ => True) (q, now)) ∧
+    Ready c derives False clean [] (fun _ => True)
       (passChain (σ := σ) f (sp.localInvariant f) b label (b, []) rest 0 []).2.1 :=
   chain_walked hl stable_true f _ _ _ rest _ 0 [] (fun x hx _ hst => P.came (chainIn x hx) hst)
     (fun _ hx => by cases hx) fun s hs =>
-      ⟨P.wf _ _ hs, typed s hs, [], [], rfl, plain_nil, fun _ => ⟨trivial, fun _ h => by simp at h, trivial⟩⟩
+      ⟨P.wf _ _ hs, typed s hs, [], [], rfl, fun _ => plain_nil, fun _ => ⟨trivial, fun _ h => by simp at h, trivial⟩⟩
 
 /-! ## The states of the points -/
 
@@ -483,7 +489,7 @@ theorem rootAt_versionType {st : State σ} (w : WF st) {r : String} {ty : σ.Ty}
 /-- The state after an edge's last acts has what its target wants. -/
 theorem edge_arrives (hl : StateLaws σ) (O : WalkOk prm sp src f settled sig c derives want clean Res gone)
     {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) {s : State σ} {acts : List (Act σ)}
-    (ready : Pending (want e.src.pos e.src.phase) (gone e) (Res e.dst.pos e.dst.phase) s acts)
+    (ready : Pending False (want e.src.pos e.src.phase) (gone e) (Res e.dst.pos e.dst.phase) s acts)
     (hf : s.actsFormed acts = true) : At want Res e.dst.pos e.dst.phase (s.applyAll acts) ∧
       (Formed.headerOf e.passed ≠ none → Typed clean (s.applyAll acts)) := by
   obtain ⟨w, q, typed⟩ := ready.done hl (O.stable _ _) hf
@@ -810,8 +816,8 @@ theorem fine_acts (hl : StateLaws σ) {p : SPt} {o : Option (State σ)} {acts : 
   rw [e, FormsProof.actsFormed_append, Bool.and_eq_true] at hf
   exact applyAll_wf hl w hf.1
 
-theorem Ready.fine (hl : StateLaws σ) {W : String → σ.Ty → Prop} {off : List String} {Q : State σ → Prop}
-    {x : SPt × List (Act σ)} (h : Ready c derives W off Q x) (fn : x.1.fn = f.name)
+theorem Ready.fine (hl : StateLaws σ) {passes : Prop} {W : String → σ.Ty → Prop} {off : List String} {Q : State σ → Prop}
+    {x : SPt × List (Act σ)} (h : Ready c derives passes W off Q x) (fn : x.1.fn = f.name)
     (imp : ∀ r ty, W r ty → want x.1.pos x.1.phase r ty) : Fine f want (x.1, stateAt c derives x.1, x.2) := by
   refine ⟨fn, fun st hs hf pre post e => ?_⟩
   dsimp only at hs hf e
@@ -934,7 +940,10 @@ theorem lists_typed (hl : StateLaws σ) (P : Placed prm sp src f settled c deriv
           rw [SPt.of_plain caller]
           obtain ⟨w, typed⟩ := call_typed hl A.wf A.typed hf (K.before call called hf) hi
           obtain ⟨core, left, e', plain', cond⟩ := K.after call called hf hi
-          have e2 := (partition_leaving plain e' plain').2
+          have e2 := (partition_leaving e' fun a ha => plain a (by
+            by_cases none_ : e.passed = []
+            · exact .inr none_
+            · exact .inl (plain' none_ a ha))).2
           rw [e2] at ha ⊢
           rw [FormsProof.actsFormed_append, Bool.and_eq_true] at ha
           exact ⟨w, typed, AllWanted.append.2 ⟨(cond ha.1).1, leaving_wanted _ _⟩⟩

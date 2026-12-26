@@ -202,36 +202,37 @@ theorem rootAt_leaving : ∀ (gone : List String) (st : State σ) (r : String),
 
 /-- Acts parted by a test no act but a root's leaving passes: those that pass
 are leaves, and the others are the rest of the acts, in order. -/
-theorem partition_leaving {keep : Act σ → Bool} (plain : ∀ a, lets a = false → keep a = false)
-    {acts core : List (Act σ)} {left : List String} (e : acts = core ++ leaving left) (none' : Formed.Plain core) :
+theorem partition_leaving {keep : Act σ → Bool} {acts core : List (Act σ)} {left : List String}
+    (e : acts = core ++ leaving left) (none' : ∀ a ∈ core, keep a = false) :
     (acts.partition keep).1 = leaving (left.filter fun r => keep (.leave r)) ∧
       (acts.partition keep).2 = core ++ leaving (left.filter fun r => !keep (.leave r)) := by
   rw [List.partition_eq_filter_filter, e]
-  have h1 : core.filter keep = [] := List.filter_eq_nil_iff.2 fun a ha => by simp [plain a (none' a ha)]
-  have h2 : core.filter (not ∘ keep) = core := List.filter_eq_self.2 fun a ha => by simp [plain a (none' a ha)]
+  have h1 : core.filter keep = [] := List.filter_eq_nil_iff.2 fun a ha => by simp [none' a ha]
+  have h2 : core.filter (not ∘ keep) = core := List.filter_eq_self.2 fun a ha => by simp [none' a ha]
   simp only [List.filter_append, h1, h2, List.nil_append, leaving, List.filter_map]
   exact ⟨rfl, rfl⟩
 
 /-! ## A walk -/
 
-/-- What the acts still to make at a point do from its state `s`: `core`, which
-let no root leave, make the types `want` has, and then the roots `rest` leave.
-Each root of `gone` leaves then or has left, and `Q` holds once the core is
-made. -/
-def Does (want : String → σ.Ty → Prop) (gone : List String) (Q : State σ → Prop) (s : State σ)
+/-- What the acts still to make at a point do from its state `s`: `core` make the
+types `want` has, and then the roots `rest` leave. Each root of `gone` leaves
+then or has left, and `Q` holds once the core is made. The core lets no root
+leave where the walk goes on through invariant statements (`passes`), which may
+part the acts. -/
+def Does (passes : Prop) (want : String → σ.Ty → Prop) (gone : List String) (Q : State σ → Prop) (s : State σ)
     (acts : List (Act σ)) : Prop :=
-  ∃ core rest, acts = core ++ leaving rest ∧ Formed.Plain core ∧ (s.actsFormed core = true →
+  ∃ core rest, acts = core ++ leaving rest ∧ (passes → Formed.Plain core) ∧ (s.actsFormed core = true →
     AllWanted want s core ∧ (∀ r ∈ gone, r ∈ rest ∨ rootAt (s.applyAll core) r = none) ∧ Q (s.applyAll core))
 
 /-- The acts still to make at a point whose state has the types `want` has. -/
-structure Pending (want : String → σ.Ty → Prop) (gone : List String) (Q : State σ → Prop) (s : State σ)
+structure Pending (passes : Prop) (want : String → σ.Ty → Prop) (gone : List String) (Q : State σ → Prop) (s : State σ)
     (acts : List (Act σ)) : Prop where
   wf : WF s
   typed : Typed want s
-  parts : Does want gone Q s acts
+  parts : Does passes want gone Q s acts
 
-theorem Does.wanted {want : String → σ.Ty → Prop} {gone : List String} {Q : State σ → Prop} {s : State σ}
-    {acts : List (Act σ)} (h : Does want gone Q s acts) (hf : s.actsFormed acts = true) : AllWanted want s acts := by
+theorem Does.wanted {passes : Prop} {want : String → σ.Ty → Prop} {gone : List String} {Q : State σ → Prop} {s : State σ}
+    {acts : List (Act σ)} (h : Does passes want gone Q s acts) (hf : s.actsFormed acts = true) : AllWanted want s acts := by
   obtain ⟨core, rest, e, _, all⟩ := h
   subst e
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at hf
@@ -247,14 +248,14 @@ theorem typed_along (hl : StateLaws σ) {want : String → σ.Ty → Prop} {s : 
   exact Typed.applyAll hl w hf.1 (AllWanted.append.1 all).1 typed
 
 /-- Each state on the way through the acts has the types `want` has. -/
-theorem Pending.along (hl : StateLaws σ) {want : String → σ.Ty → Prop} {gone : List String} {Q : State σ → Prop}
-    {s : State σ} {acts : List (Act σ)} (h : Pending want gone Q s acts) {pre post : List (Act σ)}
+theorem Pending.along (hl : StateLaws σ) {passes : Prop} {want : String → σ.Ty → Prop} {gone : List String} {Q : State σ → Prop}
+    {s : State σ} {acts : List (Act σ)} (h : Pending passes want gone Q s acts) {pre post : List (Act σ)}
     (e : acts = pre ++ post) (hf : s.actsFormed acts = true) : Typed want (s.applyAll pre) :=
   typed_along hl h.wf h.typed (h.parts.wanted hf) e hf
 
 /-- After the acts the roots `gone` are gone. -/
-theorem Pending.done (hl : StateLaws σ) {want : String → σ.Ty → Prop} {gone : List String} {Q : State σ → Prop}
-    (stable : Stable Q) {s : State σ} {acts : List (Act σ)} (h : Pending want gone Q s acts)
+theorem Pending.done (hl : StateLaws σ) {passes : Prop} {want : String → σ.Ty → Prop} {gone : List String} {Q : State σ → Prop}
+    (stable : Stable Q) {s : State σ} {acts : List (Act σ)} (h : Pending passes want gone Q s acts)
     (hf : s.actsFormed acts = true) : WF (s.applyAll acts) ∧ Q (s.applyAll acts) ∧
       ∀ r ty, rootAt (s.applyAll acts) r = some ty → want r ty ∧ r ∉ gone := by
   have typed := h.along hl (List.append_nil acts).symm hf
@@ -277,20 +278,26 @@ theorem Pending.done (hl : StateLaws σ) {want : String → σ.Ty → Prop} {gon
 has them, and only the roots `rest` are still to leave. -/
 theorem pending_left (hl : StateLaws σ) {want : String → σ.Ty → Prop} {gone rest : List String} {Q : State σ → Prop}
     (stable : Stable Q) {t s : State σ} (w : WF t) (typed : Typed want t)
-    (off : ∀ r ∈ gone, r ∈ rest ∨ rootAt t r = none) (q : Q t) (m : Measured t s) :
-    Pending want gone Q s (leaving rest) := by
+    (off : ∀ r ∈ gone, r ∈ rest ∨ rootAt t r = none) (q : Q t) (m : Measured t s)
+    {passes : Prop} : Pending passes want gone Q s (leaving rest) := by
   have g := m (fun t => WF t ∧ Typed want t ∧ (∀ r ∈ gone, r ∈ rest ∨ rootAt t r = none) ∧ Q t)
     (fun t ⟨h1, h2, h3, h4⟩ =>
       ⟨(readMeasures_more hl h1).wf, fun r ty hr => h2 r ty ((rootAt_measures hl h1 r).symm.trans hr),
         fun r hr => (h3 r hr).imp_right fun h => (rootAt_measures hl h1 r).trans h,
         stable _ _ (keeps_measures hl h1) h4⟩)
     ⟨w, typed, off, q⟩
-  exact ⟨g.1, g.2.1, [], rest, rfl, plain_nil, fun _ => ⟨trivial, g.2.2.1, g.2.2.2⟩⟩
+  exact ⟨g.1, g.2.1, [], rest, rfl, fun _ => plain_nil, fun _ => ⟨trivial, g.2.2.1, g.2.2.2⟩⟩
+
+theorem Pending.mono {passes passes' : Prop} {want : String → σ.Ty → Prop} {gone : List String} {Q : State σ → Prop}
+    {s : State σ} {acts : List (Act σ)} (h : Pending passes want gone Q s acts) (to : passes' → passes) :
+    Pending passes' want gone Q s acts := by
+  obtain ⟨core, rest, e, plain, cond⟩ := h.parts
+  exact ⟨h.wf, h.typed, core, rest, e, fun p => plain (to p), cond⟩
 
 /-- The acts still to make at a point, in whatever state it has. -/
-def Ready (c : SrcCode σ) (derives : State σ → Obligation → Bool) (want : String → σ.Ty → Prop) (gone : List String)
-    (Q : State σ → Prop) (x : SPt × List (Act σ)) : Prop :=
-  ∀ s, stateAt c derives x.1 = some s → Pending want gone Q s x.2
+def Ready (c : SrcCode σ) (derives : State σ → Obligation → Bool) (passes : Prop) (want : String → σ.Ty → Prop)
+    (gone : List String) (Q : State σ → Prop) (x : SPt × List (Act σ)) : Prop :=
+  ∀ s, stateAt c derives x.1 = some s → Pending passes want gone Q s x.2
 
 /-- Each invariant statement of a walk takes an earlier point of it by acts
 that keep the types `want` has, and so does its end, where the roots `gone`
@@ -301,18 +308,20 @@ theorem chain_walked (hl : StateLaws σ) {c : SrcCode σ} {derives : State σ �
     ∀ (passed : List Passed) (start : SPt × List (Act σ)) (j : Nat) (pts : List (SPt × Into σ SPt)),
       (∀ x ∈ (passChain f inv base label start passed j pts).1,
         ∀ st, stateAt c derives x.1 = some st → From c derives (fun _ _ => True) st x.2) →
-      (∀ x ∈ pts, ∀ q now i site, x.2 = .invariant q now i site → Ready c derives want [] (fun _ => True) (q, now)) →
-      Ready c derives want gone Q start →
+      (∀ x ∈ pts, ∀ q now i site, x.2 = .invariant q now i site → Ready c derives False want [] (fun _ => True) (q, now)) →
+      Ready c derives (passed ≠ []) want gone Q start →
       (∀ x ∈ (passChain f inv base label start passed j pts).1, ∀ q now i site, x.2 = .invariant q now i site →
-        Ready c derives want [] (fun _ => True) (q, now)) ∧
-      Ready c derives want gone Q (passChain f inv base label start passed j pts).2.1 := by
+        Ready c derives False want [] (fun _ => True) (q, now)) ∧
+      Ready c derives False want gone Q (passChain f inv base label start passed j pts).2.1 := by
   intro passed
   induction passed with
-  | nil => exact fun start j pts _ old known => ⟨by simpa [passChain] using old, by simpa [passChain] using known⟩
+  | nil =>
+    exact fun start j pts _ old known =>
+      ⟨by simpa [passChain] using old, fun s hs => (known s hs).mono False.elim⟩
   | cons p rest ih =>
     intro start j pts from_ old known
     cases p with
-    | header q => exact ⟨by simpa [passChain] using old, by simpa [passChain] using known⟩
+    | header q => exact ⟨by simpa [passChain] using old, fun s hs => (known s hs).mono False.elim⟩
     | invariant ipos =>
       cases found : inv ipos with
       | none =>
@@ -320,7 +329,7 @@ theorem chain_walked (hl : StateLaws σ) {c : SrcCode σ} {derives : State σ �
             passChain f inv base label start rest (j + 1) pts := by
           simp only [passChain, found]
         rw [step] at from_ ⊢
-        exact ih start (j + 1) pts from_ old known
+        exact ih start (j + 1) pts from_ old fun s hs => (known s hs).mono fun _ => List.cons_ne_nil _ _
       | some i =>
         obtain ⟨keep, plain, step⟩ : ∃ keep : Act σ → Bool, (∀ a, lets a = false → keep a = false) ∧
             passChain f inv base label start (.invariant ipos :: rest) j pts =
@@ -335,25 +344,27 @@ theorem chain_walked (hl : StateLaws σ) {c : SrcCode σ} {derives : State σ �
             rfl
         -- The acts split into those made now and the roots that leave later.
         have parts := fun core left (e : start.2 = core ++ leaving left) (none' : Formed.Plain core) =>
-          partition_leaving plain e none'
-        have first : Ready c derives want [] (fun _ => True) (start.1, (start.2.partition keep).2) := by
+          partition_leaving e fun a ha => plain a (none' a ha)
+        have first : Ready c derives False want [] (fun _ => True) (start.1, (start.2.partition keep).2) := by
           intro s hs
           have K := known s hs
           obtain ⟨core, left, e, none', cond⟩ := K.parts
-          exact ⟨K.wf, K.typed, core, _, (parts core left e none').2, none',
+          have none' := none' (List.cons_ne_nil _ _)
+          exact ⟨K.wf, K.typed, core, _, (parts core left e none').2, fun _ => none',
             fun hf => ⟨(cond hf).1, fun _ h => by simp at h, trivial⟩⟩
         rw [step] at from_ ⊢
         obtain ⟨new, list, _⟩ := passChain_facts f inv base label rest
           ({ base with tag := s!"{label} invariant {j}" }, (start.2.partition keep).1) (j + 1)
           (pts ++ [({ base with tag := s!"{label} invariant {j}" },
             .invariant start.1 (start.2.partition keep).2 i s!"invariant {ipos}")])
-        have here : Ready c derives want gone Q
+        have here : Ready c derives (rest ≠ []) want gone Q
             ({ base with tag := s!"{label} invariant {j}" }, (start.2.partition keep).1) := by
           intro st hst
           obtain ⟨s, hs, _, hf, m⟩ := from_ ({ base with tag := s!"{label} invariant {j}" },
             .invariant start.1 (start.2.partition keep).2 i s!"invariant {ipos}") (by rw [list]; simp) st hst
           have K := known s hs
           obtain ⟨core, left, e, none', cond⟩ := K.parts
+          have none' := none' (List.cons_ne_nil _ _)
           obtain ⟨e1, e2⟩ := parts core left e none'
           have now := (first s hs).done hl stable_true hf
           dsimp only at now
