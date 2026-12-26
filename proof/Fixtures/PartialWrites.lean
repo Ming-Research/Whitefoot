@@ -52,6 +52,8 @@ def setting : StateSetting :=
     measureFacts := fun _ _ _ _ => []
     rowPaths := fun _ _ => []
     rowWrites := fun f => ((spec f).bind Prelude.Specialization.writes).getD []
+    -- Element `k` is slot `k`, so finding it reads the length alone.
+    lookupReads := fun _ k m => k.getD "len" == m
     theoryContra := ObligationProblem.contra rel
     theorySup := ObligationProblem.sup rel }
 

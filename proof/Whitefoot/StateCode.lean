@@ -1695,7 +1695,9 @@ a measure lies in a word inside its value, the parts of a value lie apart from o
 from the words that give its layout, each step names a part of its own, a
 value of a type holds a value at each part its steps name and has each
 measure of its type, a type with elements has neither fields nor payload
-fields, and a named const's bounds hold its folded value (L3);
+fields, a lookup reads only the words the setting says it may, the words of a
+layout lie beside the slots, and a named const's bounds hold its folded value
+(L3);
 `sameTy` is
 equality (L3); and a named const's name is a name the program writes, which
 holds none of the characters a transfer puts in each name it makes, a space,
@@ -1783,6 +1785,21 @@ structure StateLaws (σ : StateSetting) : Prop where
   value, so a call that writes only a measure leaves the value one of its
   type's range. -/
   measure_inside : ∀ (ty : σ.Ty) (a : Owned) (m : String), σ.measurePath ty a m ≠ some []
+  /-- The words that find a slot or a measure lie apart from a measure's word
+  where the setting says that the lookup does not read it (L3). -/
+  lookup_reads : ∀ (ty : σ.Ty) (a : Owned) (k : Option String) (z : Int) (m : String) (p : Path),
+    σ.lookupReads ty k m = false → σ.measurePath ty a m = some p →
+    ∀ d ∈ layoutPaths σ ty a (.lookup z k), pathsApart p d = true
+  /-- In a type with elements, the words that find a slot or a measure lie
+  beside the slot sequence, so no element is one (L3). -/
+  slots_beside : ∀ (ty el : σ.Ty) (a : Owned) (k : Option String) (z : Int), σ.element ty = some el →
+    ∀ d ∈ layoutPaths σ ty a (.lookup z k), pathsApart (σ.slotsPath ty) d = true
+  /-- A value stored in another keeps its slots beside their descriptor. Only
+  the private projection is its own slot sequence, and no part is of its type
+  (L3). -/
+  part_slots : ∀ (ty el : σ.Ty), ((∃ f i, σ.field ty f = some (i, el)) ∨
+    (∃ vn f i, σ.payloadField ty vn f = some (i, el)) ∨ σ.element ty = some el) →
+    (σ.element el).isSome = true → σ.slotsPath el ≠ []
   /-- A selector admitted on a range uses the ordered capture and
   positions. The elements it names cannot depend on the selected values. -/
   projection_row_slots : ∀ (ty el : σ.Ty) (a b : Owned) (sel : SRowSelection) idx,
