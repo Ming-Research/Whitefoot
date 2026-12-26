@@ -1,4 +1,4 @@
-import Whitefoot.OwnStatements
+import Whitefoot.StatementHeaders
 import Whitefoot.StuckOwners
 
 /-!
@@ -9,11 +9,9 @@ nothing of a row that is stuck, since such a row makes no step. The
 statements of part L4 on stuck reasons need the comparison for those rows
 too: each access a row attempts is its node's next, whether or not the store
 lets it happen. `RowsAttemptTheirNode` says so, beside `RealizesProgram`,
-and does not say that an attempted access is defined, but for one read: a
-read of a byte of a map's key is compared with the key's value, so it is asked
-to find that byte (`keyHeld`). A completed row that makes no
-claim and realizes its node meets it (`attempts_of_realized`), so it adds
-nothing about the rows `RealizesProgram` already judges.
+and does not say that an attempted access is defined. A completed row that
+makes no claim and realizes its node meets it (`attempts_of_realized`), so it
+adds nothing about the rows `RealizesProgram` already judges.
 
 The other premises here are read of what no row shows: whether an atomic
 statement's header is read-only as its handle is, and which place each read of
@@ -102,7 +100,7 @@ def writeEntryAt : Nat → List (SAccess Ty) → List (Written Ty) → Option (W
 
 /-- What the static access at index `m` of the events from index `k` on
 leaves at its place, `n` accesses having been made before them. -/
-def nodeWriteAt (kw : KeyWidths) (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access) :
+def nodeWriteAt (kw : ReadWidths) (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access) :
     Nat → Nat → AState Ty → List (Ev Ty) → Nat → Option (Written Ty)
   | _, _, _, [], _ => none
   | k, n, st, e :: es, m =>
@@ -147,7 +145,7 @@ def rowSourcesTo (c : Ctx Ty) (prog : OwnProgram Ty) (val : Valuation) (entry : 
 `accs` made so far, for a row that may end early: an event's accesses are
 counted from index `n`, and a selection's operand is taken by its first ones.
 A selection whose operand is still to be read is not judged. -/
-def variantsHeldTo (kw : KeyWidths) (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access) :
+def variantsHeldTo (kw : ReadWidths) (c : Ctx Ty) (before : Nat → Option Store) (accs : List Access) :
     Nat → Nat → AState Ty → List (Ev Ty) → Bool
   | _, _, _, [] => true
   | k, n, st, e :: es =>
@@ -174,8 +172,8 @@ itself is not one of chapter 7's.
 
 The access is not said to be defined: whether its place exists, holds a value
 and admits it is what the statements on stuck reasons conclude. The read of a
-byte of a map's key is the one exception: `keyHeld` compares what it finds with
-the key's byte, so there the premise itself asks for the value. -/
+byte of a map's key is compared with that byte where its place holds a value
+(`keyHeld`). -/
 def attemptRealizes {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (nodeOf : P → Option (Nat × Nat))
     (r : StrandReach) (frames : List (Frame P)) (val : Valuation) (entry : Store) (act : ActId)
     (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty)
@@ -233,15 +231,9 @@ def Test.attemptsAll (holding : List ObjId) (check : Test → List Access → Bo
 section
 variable {Ty : Type} [DecidableEq Ty]
 
-/-- Whether a node's atomic statement names a read-only handle [SHARE-1]. -/
-def readOnlyStatement (c : Ctx Ty) (node : Node Ty) : Bool :=
-  match node.evs with
-  | [.atomicBegin _ h _] => (c.body.placeTy c.tc h).any c.tc.readOnly
-  | _ => false
-
 /-- The reads the guard of a node's atomic statement makes at the point, in
 order (`Ev.guardAccesses`). -/
-def guardReads (kw : KeyWidths) (c : Ctx Ty) (st0 : AState Ty) (node : Node Ty) : List (SAccess Ty) :=
+def guardReads (kw : ReadWidths) (c : Ctx Ty) (st0 : AState Ty) (node : Node Ty) : List (SAccess Ty) :=
   match node.evs with
   | [e] => e.guardAccesses kw c st0
   | _ => []
@@ -287,6 +279,11 @@ def HeadersMatchTheirStatements (R : Realized C P Ty) : Prop :=
     h.readOnly = readOnlyStatement c node ∧ (h.test (seen.map (·.1))).attemptsAll [o]
       (guardRealizes c R.prog R.nodeOf st.frames (R.val m f) m.store f.act a node) m.store [] = true
 
+theorem HeadersMatchTheirStatements.readOnly {R : Realized C P Ty} (h : HeadersMatchTheirStatements R) :
+    HeadersReadOnly R :=
+  fun m s st f callers o hd seen next fn j c a node path live found due mode words free frames point at' =>
+    (h m s st f callers o hd seen next fn j c a node path live found due mode words free frames point at').1
+
 end
 
 /-! ## The form of a program's transfers, places, states and results -/
@@ -315,6 +312,20 @@ def Ev.captures (e : Ev Ty) : List Sym :=
     | .formRange _ _ lo hi => [lo, hi]
     | _ => []
 
+/-- The captured values a step takes as offsets or endpoints: all but the
+reference a map's key is read through [OP-4]. -/
+def StepR.offsets : StepR Ty → List Sym
+  | .key _ => []
+  | s => s.syms
+
+/-- The captured values an event's places take as offsets or endpoints, those
+its guard reads included. -/
+def Ev.offsets (e : Ev Ty) : List Sym :=
+  ((e.places ++ e.guardPlaces).flatMap (·.steps.flatMap StepR.offsets)) ++
+    match e with
+    | .formRange _ _ lo hi => [lo, hi]
+    | _ => []
+
 variable [DecidableEq Ty]
 
 /-- Whether none of the accesses reads one of the bindings `xs` after an
@@ -335,9 +346,13 @@ def AState.readable (st : AState Ty) (x : String) : Bool :=
 is rooted at a binding or a named constant, and each captured value it is
 resolved with is read from a binding that holds one then: a live binding or a
 valid reference variable before the event (`AState.readable`), consumed by no
-earlier access of it [OWN-17, REF-2]. Chapter 7's analysis judges a place's
-own root and the reference a map's key is read through, not the binding a
-subscript's value is read from. That no write is of a constant [CONST-2] is
+earlier access of it [OWN-17, REF-2]. An offset or endpoint is the value of an
+integer binding, never a reference variable's, so a subscript read through a
+reference, `xs[r^]`, is a read of `r^` before the event and its symbol has no
+binding: a consumption that ends `r` leaves `r` itself, which the other two
+conditions do not see. Chapter 7's analysis judges a place's own root and the
+reference a map's key is read through, not the binding a subscript's value is
+read from. That no write is of a constant [CONST-2] is
 `rowsCover`'s. Part L2's construct table gives a program this form once #762
 reads both views of it from one source. -/
 def programPlacesNamed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
@@ -346,14 +361,8 @@ def programPlacesNamed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bo
       | .binding _ | .constant _ => true
       | _ => false) &&
     (e.captures.all fun i => (b.syms.find? (·.1 == i)).all fun s => st.readable s.2) &&
+    (e.offsets.all fun i => (b.syms.find? (·.1 == i)).all fun s => !b.isRef s.2) &&
     readsKept (e.captures.filterMap fun i => (b.syms.find? (·.1 == i)).map (·.2)) (evAccesses oneRead c st 0 e)
-
-/-- Whether a body's atomic statement with the binding `x` names a read-only
-handle. -/
-def Body.readsOnly (tc : TypeCells Ty) (b : Body Ty) (x : String) : Bool :=
-  b.nodes.any fun node => node.evs.any fun
-    | .atomicBegin y h _ => y == x && (b.placeTy tc h).any tc.readOnly
-    | _ => false
 
 /-- Whether no reached event writes or consumes a part of the state of a
 statement on a read-only handle: by an access of its own, by a callee's

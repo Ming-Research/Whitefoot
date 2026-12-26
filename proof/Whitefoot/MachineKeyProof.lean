@@ -36,6 +36,7 @@ structure RowParams.Walks (prm : RowParams) (src : Source) (W : Owned → List O
   release : ∀ pt act gone, ∀ e ∈ prm.release pt act gone, e.2 = W
   remaining : ∀ pt act ended rel, prm.remaining pt act ended = some rel → ∀ e ∈ rel, e.2 = W
   resultRelease : ∀ pt f w, prm.resultRelease pt f = some w → w = W
+  target : ∀ caller at_ t, prm.target caller at_ = some t → t.release = W
   displaced : ∀ pt act w, prm.displaced src pt act = some (.held w) → w = W
   discarded : ∀ pt g ws, prm.discarded pt g = some ws → ∀ w ∈ ws, w = W
   handleWalk : prm.handleWalk = W
@@ -47,25 +48,35 @@ theorem sourceRowOf_fixed {prm : RowParams} {src : Source} {W : Owned → List O
   apply (sourceRowWith_fromSource (fun q _ => q) prm src info pt act).mono
   intro ctl h
   cases ctl <;> try exact True.intro
-  case atomicBegin => exact h
-  case tail => cases h
+  case atomicBegin => exact h.1
+  case tail =>
+    obtain ⟨_, _, _, q, gone, rfl⟩ := h
+    exact hw.release q act gone
   case create =>
     obtain ⟨path, eq⟩ := h
     exact hw.create path _ _ eq
   case start =>
-    obtain ⟨_, q, f, _, eq⟩ := h
-    intro w someWalk
-    rw [eq] at someWalk
-    split at someWalk
-    · exact hw.resultRelease q f w someWalk
-    · cases someWalk
+    obtain ⟨_, ⟨q, f, _, eq⟩ | ⟨caller, at_, t, _, given, _, eq⟩⟩ := h
+    · intro w someWalk
+      rw [eq] at someWalk
+      split at someWalk
+      · exact hw.resultRelease q f w someWalk
+      · cases someWalk
+    · intro w someWalk
+      rw [eq] at someWalk
+      split at someWalk
+      · cases someWalk
+        exact hw.target caller at_ t given
+      · cases someWalk
   case scopeExit =>
     intro e he
-    rcases h e he with ⟨q, gone, mem⟩ | ⟨q, eq⟩ | ⟨q, g, ws, eq, mem⟩ | ⟨q, ended, rest, eq, mem⟩ | eq
+    rcases h e he with ⟨q, gone, mem⟩ | ⟨q, eq⟩ | ⟨q, g, ws, eq, mem⟩ | ⟨q, ended, rest, eq, mem⟩ |
+      ⟨caller, at_, t, given, eq⟩ | eq
     · exact hw.release q act gone e mem
     · exact hw.displaced q act _ eq
     · exact hw.discarded q g ws eq _ mem
     · exact hw.remaining q act ended rest eq e mem
+    · exact eq.trans (hw.target caller at_ t given)
     · exact eq.trans hw.handleWalk
 
 theorem sourceRowsFixed (c : SourceCodeK) {W : Owned → List ObjId}
@@ -86,19 +97,19 @@ theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.par
   split
   · exact sourceRowOf_fixed hw posInfo pt act
   · split
-    · unfold memberCallRow
-      repeat' first
-        | exact .outside _
-        | exact .finish _ True.intro
-        | (unfold callRow; apply RowFinishes.of_withArgs; intro)
-        | split
     · split
       · exact .finish _ True.intro
-      · unfold siteRow
+      · unfold memberCallRow
         repeat' first
           | exact .outside _
           | exact .finish _ True.intro
+          | (unfold callRow; apply RowFinishes.of_withArgs; intro)
           | split
+    · unfold siteRow
+      repeat' first
+        | exact .outside _
+        | exact .finish _ True.intro
+        | split
 
 namespace MachineKey
 
@@ -401,6 +412,7 @@ private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
   reduce := fun k ok _ h => (k h).keep (OwnStep.reduceCells_strands _ ok) (cells_walks _ _ _ _ ok)
   results := fun k ok _ h => (k h).keep (OwnStep.joinResults_strands _ ok) (results_walks _ _ _ ok)
   commit := fun k h => (k h).keep rfl rfl
+  note := fun k h => (k h).keep rfl rfl
 
 /-- Production changes the host mode and keeps the strand's queue.
 The host may also end the execution at any point. -/

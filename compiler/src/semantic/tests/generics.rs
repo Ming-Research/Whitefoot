@@ -2007,11 +2007,11 @@ fn nominal_physical_families_keep_result_list_ordinal_names() {
   value: T;
 }
 
-fn general(value: Wrapped<Box<u64>>, spare: Box<u64>) -> (back: Wrapped<Box<u64>>, spare: Box<u64>) pure {
+fn general(value: Wrapped<Box<u64>>, spare: Box<u64>) -> (back: Wrapped<Box<u64>>, rest: Box<u64>) pure {
   return move value, move spare;
 }
 
-fn renamed(value: Wrapped<Box<u64>>, spare: Box<u64>) -> (other: Wrapped<Box<u64>>, spare: Box<u64>) pure {
+fn renamed(value: Wrapped<Box<u64>>, spare: Box<u64>) -> (other: Wrapped<Box<u64>>, rest: Box<u64>) pure {
   return move value, move spare;
 }
 

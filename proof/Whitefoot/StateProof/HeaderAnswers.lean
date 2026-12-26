@@ -153,7 +153,7 @@ theorem headAnswersAgree : HeadAnswersAgree := by
 
 /-- `LocalValuesSound` of a run whose arrivals' states are well formed and
 whose stores hold the named constants. -/
-theorem localValuesSound {C P : Type} [Code C P] [BEq P] (laws : StateLaws σ) (r : ArrivalReading σ P) (c : C)
+theorem localValuesSound {C P : Type} [Code C P] [BEq P] [PointReading P] (laws : StateLaws σ) (r : ArrivalReading σ P) (c : C)
     (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ))
     (heads : Nat → Nat → Option String) (prog : OwnProgram T) (pr : Nat → Nat → Query T → Bool)
     (formed : AtRunningArrivals r c env nodeOf stAt fun _ _ _ _ st _ => st.WellFormed = true)
@@ -161,8 +161,9 @@ theorem localValuesSound {C P : Type} [Code C P] [BEq P] (laws : StateLaws σ) (
       ConstantsInStore σ.toRelSetting (frameOf σ st (evalAll σ v st) a.entry a.store a.history)) :
     LocalValuesSound r c env nodeOf stAt heads prog pr := by
   intro m s strand f run prior ex fn j st a ha b q goal _ _ _ _ hd v hv
-  exact valueDerivationSound σ st [] [] goal v a.entry a.store a.history laws hd
+  exact valueDerivationSound σ st [] [] [] [] goal v a.entry a.store a.history laws hd
     (formed m s strand f run prior ex fn j st a ha) hv.2.2.1 hv.2.2.2.2
     (constants m s strand f run prior ex fn j st a ha v hv) (fun _ h => by cases h) (fun _ h => by cases h)
+    (fun _ h => by cases h) (fun _ h => by cases h)
 
 end Kernel.StateProof.Identities

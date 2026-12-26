@@ -34,8 +34,9 @@ frame `f`, after the entries `es` of the site the row reaches are executed in
 order. -/
 def launched (u : Machine P) (t : Strand P) (f : Frame P) (fs : List (Frame P))
     (es : List (P × List (String × Held))) (next : P) : Machine P :=
-  ((inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).1.emit t.id
-      (bindings (inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).2 es)).setStrand
+  (((inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).1.emit t.id
+      (bindings (inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).2 es)).noteLaunch
+        f.origin (u.counts f.origin).sites f.point).setStrand
     { t with frames := (inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).2 ++
         { f with point := next } :: fs }
 
@@ -74,11 +75,13 @@ theorem launched_store (u : Machine P) (t : Strand P) :
   FrameStep.emit_store _ _ _
 
 theorem launched_strands (u : Machine P) (t : Strand P) (z : StrandId) :
-    ((inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).1.emit t.id
-      (bindings (inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).2 es)).strand? z =
+    (((inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).1.emit t.id
+      (bindings (inOrderMembers (atSite u f.origin) f.origin (u.counts f.origin).sites 0 es).2 es)).noteLaunch
+        f.origin (u.counts f.origin).sites f.point).strand? z =
       u.strand? z :=
   ReplayControl.strand?_congr
-    ((Machine.emit_strands _ _ _).trans (OwnStep.inOrderMembers_strands _ _ _ _ _)) z
+    ((Machine.noteLaunch_strands _ _ _ _).trans
+      ((Machine.emit_strands _ _ _).trans (OwnStep.inOrderMembers_strands _ _ _ _ _))) z
 
 theorem launched_trace (u : Machine P) (t : Strand P) :
     (launched u t f fs es next).trace =

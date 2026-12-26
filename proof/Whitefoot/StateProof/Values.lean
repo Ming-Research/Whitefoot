@@ -1,6 +1,7 @@
 import Whitefoot.CoverCheck
 import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.CallReads
+import Whitefoot.StateProof.Fits
 
 /-!
 # Piece 1 of part L8's proofs: the acts that make values (#894)
@@ -678,7 +679,7 @@ theorem read_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} 
     (hf : (Act.read name root path : Act σ).formedIn st = true) (hc : CoversUnder σ st a v)
     (htk : ActTaken σ st v a a' (.read name root path)) :
     ∃ u, CoversUnder σ (st.perform (.read name root path)) a' u ∧ ActOutput st (.read name root path) v u := by
-  obtain ⟨rfl, _, _, _, hcont⟩ := htk
+  obtain ⟨rfl, _, _, _, _, hcont⟩ := htk
   have hf' := hf
   simp only [Act.formedIn, Bool.and_eq_true] at hf'
   have hfr : st.fresh name = true := hf'.1.1
@@ -1208,7 +1209,7 @@ theorem slot_read (hl : StateLaws σ) {st T : State σ} {a : ArrivalAt σ} {v : 
   have hof := versionOf_of_agreement hl hag
   obtain ⟨d, hf, hm, rfl⟩ := projection_formal hpr
   obtain ⟨hhc, hrt⟩ := formal_base hl hw hag hpr hty
-  obtain ⟨es, _, _, V, hh, _, _, hV, _⟩ := versionOf_projected hof hf hm hty
+  obtain ⟨_, es, _, _, V, hh, _, _, hV, _⟩ := versionOf_projected hof hf hm hty
   have hsrc : st.rangeSource root d.capture = ⟨root, d.capture, some d.capture⟩ := by
     unfold State.rangeSource
     rw [hpr, canon_of_has hw hhc]
@@ -1653,7 +1654,26 @@ theorem form_some_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
       rw [h3]
     · rw [hpr1] at hpr
       rw [hcan] at hread
-      have h1 := holdsRead_content hw' (hsT nx hnx) (holdsRead_sub hsT hread) hx
+      have hver : path.canonical st.canon ≠ [] → (contentValue (evalAll σ v T) ver).isSome = true := by
+        intro hp
+        have h2 := hplace
+        rw [placeUnder_eq, hv] at h2
+        cases hpl : v.place root with
+        | none => rw [hpl] at h2; cases h2
+        | some p0 =>
+          rw [hpl] at h2
+          dsimp only at h2
+          rw [hpr] at h2
+          dsimp only at h2
+          rw [ite_eq_right (by simpa using hp)] at h2
+          unfold contentValue
+          rw [content_cases v hw hw' hsub (Or.inl hverH)]
+          cases hcv : contentIn (evalAll σ v st) ver with
+          | none => rw [hcv] at h2; cases h2
+          | some h => cases h with
+            | owned w => rfl
+            | _ => rw [hcv] at h2; cases h2
+      have h1 := holdsRead_content hl hw' (hsT nx hnx) (holdsRead_sub hsT hread) hver hx
       rw [readContent_sub v hw hw' hsub hverH hsubs'] at h1
       exact version_read hl hw hc hv hty0 (hvrc.trans (hvr1.symm.trans hr)) (fun y hy => canon_of_has hw (hsubs' y hy)) hpr
         hplace h1
@@ -1706,11 +1726,14 @@ theorem ranged_content {T : State σ} (hw : T.WellFormed = true) {v : SValuation
   dsimp only at h1
   split at h1
   · next u hu =>
+    unfold RefTarget.given at h1
     rw [ite_eq_left (hb u (List.mem_of_find?_eq_some hu))] at h1
     split at h1
     · next b es ks ho =>
-      rw [ho]
-      exact h1
+      split at h1
+      · rw [ho]
+        exact h1
+      · cases h1
     · cases h1
   · cases h1
 
@@ -1817,7 +1840,7 @@ theorem formRange_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
     exact hc
   | some ver =>
     refine formRun_covered
-      (ts := [⟨[], root, ver, path.canonical st.canon, sel.canonical st.canon, none, none⟩]) (ty := ty) hl hw hwT.2 hwT.1.1.1 hf'.1.1.1.1.1.1 hf'.1.1.1.1.1.2
+      (ts := [⟨[], root, ver, path.canonical st.canon, sel.canonical st.canon, st.projectionOf root, none⟩]) (ty := ty) hl hw hwT.2 hwT.1.1.1 hf'.1.1.1.1.1.1 hf'.1.1.1.1.1.2
       (bne_iff_ne.1 hf'.1.1.1.1.2) hf'.1.2 (fun t ht => ?_) ?_ (fun n hm h => (hn n hm h).1) (rangeAt_spec hrange) hc
     · rw [List.mem_singleton.1 ht]
       exact hrun
@@ -1825,7 +1848,7 @@ theorem formRange_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
       unfold State.formRange
       rw [hv]
 
-/-- A part of a run a reference value refers to. -/
+/-- A run taken of the run, or of the place, a reference value refers to. -/
 theorem slice_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ}
     {v : SValuation} {name len ref lo hi : String} {mode : RangeMode} {ty : σ.Ty} {e : Term}
     (hw : st.WellFormed = true) (hf : (Act.slice name len ref mode lo hi ty e).formedIn st = true)
@@ -1835,7 +1858,7 @@ theorem slice_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State σ}
   obtain ⟨rfl, hn, hslice⟩ := htk
   have hf' := hf
   simp only [Act.formedIn, Bool.and_eq_true] at hf'
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, _⟩, h6⟩, _⟩, _⟩, _⟩, _⟩ := hf'
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, _⟩, _⟩, h6⟩, _⟩, _⟩, _⟩ := hf'
   have hwT := perform_wf hT hl hw hf
   refine ⟨v, formRun_covered (ts := (st.targetsOf st.nodes.length ref).filterMap
       (st.sliceTarget (st.canon ref) mode (st.canon lo) (st.canon hi))) hl hw hwT.2 hwT.1.1.1 h1 h2
@@ -2142,7 +2165,7 @@ theorem constant_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State 
     rw [h2, hbase] at h1
     exact h1
   have hx : contentIn (evalAll σ v T) nx.name = some (.owned w) := by
-    rcases hxread with h | ⟨_, m, hm, hmn, hmk⟩
+    rcases hxread.whole_cases rfl with h | ⟨m, hm, hmn, hmk⟩
     · rw [node_content hw' v (hRT nx hnx), evalNode_val h]
       have h1 : nodeContent σ v (evalAll σ v T) T.tyOf nx = some (.owned w) := by
         obtain ⟨nm, kind, t⟩ := nx

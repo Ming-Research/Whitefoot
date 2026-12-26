@@ -142,7 +142,12 @@ theorem theory_shift (hfm : DerFMDecidesRational) (ch : TheoryChoice) (reads : L
         · exact absurd h (hl e')
         · exact Or.inr h
     refine (theory_eq_true hfm hs').mpr ?_
-    rcases (theory_eq_true hfm hs).mp h with
+    rcases (theory_eq_true hfm hs).mp h with hx | h
+    · obtain ⟨g, s, g', s', h1, h2, h3⟩ := exclClash_iff.mp hx
+      exact Or.inl (exclClash_iff.mpr ⟨g, s, g', s', (mem _ (by intro _ h; cases h)).1 h1,
+        (mem _ (by intro _ h; cases h)).1 h2, h3⟩)
+    refine Or.inr ?_
+    rcases h with
       hd | hd | ⟨g, hg, h0⟩ | ⟨g, s, hg, h1, h2⟩ | ⟨g, s, hg, h1, h2⟩ | hf
     · obtain ⟨p, c, c', h1, h2, h3⟩ := domClash_iff.mp hd
       exact Or.inl (domClash_iff.mpr ⟨p, c, c', (mem _ (by intro _ h; cases h)).1 h1,

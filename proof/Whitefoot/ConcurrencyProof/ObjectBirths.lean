@@ -399,6 +399,7 @@ theorem birthWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   reduce := fun h ok _ => h.reductions ok
   results := fun h ok _ => h.results ok
   commit := fun h => h.keep rfl rfl rfl rfl
+  note := fun h => h.keep rfl rfl rfl rfl
 
 /-- The host's two steps create no object. -/
 theorem birthHost (s : StrandId) : HostWalk s (Births (P := P)) where

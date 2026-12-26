@@ -143,11 +143,17 @@ narrower set:
   from the problem's own literals (`openPairs`). A value is
   named only where its atom occurs (`Ctx.nearAtoms`): an atom the solutions
   make one value with a near one is not near through it. So the near atoms
-  only grow as literals are added. A choice names the value it defines, the values
+  only grow as literals are added. A choice names each value it defines, the values
   its join's inputs' facts name and the values all of its cases name, its
   selector apart, a condition counting as a fact of its input; the model
   fixes them when the choice is opened (`openChoice`), so a case probing
   drops still counts, as the inputs it stands for do not change.
+- **One choice for each join.** Steps 1 and 2 open a joined value by the cases
+  of its join (`openChoice`), one entry for each value. Where the decision
+  reads them (`Elab.ctxWith`, `Elab.undecided`), the entries of one join are
+  its one choice (`byJoin`): each case joins the cases of one input, told by
+  their selector equalities, and the choice names what any entry names. So a
+  relation over two values that one join gives is judged input by input.
 - **A family's values from an exclusion.** An exclusion or membership
   compares its expression with each member of its set.
 - **Reads in a fact's subscripts.** A range fact's read may be subscripted by

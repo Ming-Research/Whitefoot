@@ -1,0 +1,20 @@
+fn renewed(old: u64, holder: &Array<u64, 2>) -> result: u64 writes(holder) {
+  set holder^ = array_filled::<u64, 2>(value: 0_u64);
+  return old;
+}
+
+fn turn(c: Bool) -> result: unit pure {
+  doc "The updated element is in either array, and the callee writes one of them whole, a proper prefix of the element's place.";
+  let x = array_filled::<u64, 2>(value: 1_u64);
+  let w = array_filled::<u64, 2>(value: 2_u64);
+  let r = &x;
+  if c {
+    set r = &w;
+  }
+  set r^[0_u64] = renewed(old: r^[0_u64], holder: &x);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

@@ -89,13 +89,17 @@ def TruthRow.tag : TruthRow → String
 
 /-- A relation as text, with each comparison as DER-1 writes it and each term
 in the form formation gives it (`Term.norm`): two relations have one key
-exactly when they are written identically once so written. -/
+exactly when they are written identically once so written, an equality and a
+disequality being keyed by the lesser text of their expression and of that
+with the sides swapped, its negation [PRF-1]. -/
 def Rel.writtenKey : Rel → String
   | .truth1 r a => s!"(truth1 {r.tag} {Rel.writtenKey a})"
   | .truth2 r a b => s!"(truth2 {r.tag} {Rel.writtenKey a} {Rel.writtenKey b})"
   | .cmp op a b =>
     let w := Cmp.written op a b
-    s!"(cmp {w.2.cmp.tag} {w.1.norm.key})"
+    let key := w.1.norm.key
+    let swapped := (Cmp.written op b a).1.norm.key
+    s!"(cmp {w.2.cmp.tag} {if w.2 != .le && swapped < key then swapped else key})"
   | .defined q a b => s!"(defined {q.quote} {a.norm.key} {b.norm.key})"
   | .isV t neg v => s!"(is {t.norm.key} {neg} {v.quote})"
   | .paired a b => s!"(paired {a.norm.key} {b.norm.key})"
@@ -251,7 +255,7 @@ def firstOfEarliestStage {α : Type} (stage : α → Modules.Stage) : List α �
     | some b => if (stage b).index < (stage a).index then some b else some a
     | none => some a
 
--- spec PRF-1 dbd6cee8b0923dc8
+-- spec PRF-1 911a16600f63205f
 -- spec PRF-1 ae736e85554c87af
 /-- The type of a multiplicity's name, looked up in the resolution stage: a
 live binding at the invariant, a live parameter or another, or a named const
@@ -310,7 +314,7 @@ def boundValueFailure (sc : Scope σ) (name : String) (args : List Term) : Optio
 
 -- spec PRF-1 5dd46bff47c13006
 -- spec PRF-1 722ce8c0897c8b2b
--- spec PRF-1 dbd6cee8b0923dc8
+-- spec PRF-1 911a16600f63205f
 -- spec PRF-1 ae736e85554c87af
 /-- A step's formation, as a local invariant's relation forms [REL-5], and
 its multiplicity. A comparison forms as that comparison. A scaled step's
@@ -367,7 +371,7 @@ def formSteps (C : CertSetting σ D) (sc : Scope σ) (steps : List ProofUse) :
     | .ok s => some s
     | .error _ => none)
 
--- spec PRF-1 03a02565f6f6e6f1
+-- spec PRF-1 1a0eae339473aedc
 /-- The first step that states a comparison or instance an earlier step
 states, once each is written as DER-1 writes it, whatever their
 multiplicities: the earlier step's index and its own. Each step's written
@@ -381,7 +385,7 @@ def repeatedStep (formed : List FormedStep) : Option (Nat × Nat) :=
       | none => go (seen.insert s.key s.index) rest
   go {} formed
 
--- spec PRF-1 dbd6cee8b0923dc8
+-- spec PRF-1 911a16600f63205f
 /-- The result an application of the exact multiplication row folds a product
 of `n` with a value `w` to: one the state holds on every path to the step,
 with its domain derived, or one of the loop's body at the iteration `w` names
@@ -400,7 +404,7 @@ def foldOrFail (C : CertSetting σ D) (st : D.State) (m : String) (w : Term) : E
   | some r => .ok r
   | none => .error w
 
--- spec PRF-1 dbd6cee8b0923dc8
+-- spec PRF-1 911a16600f63205f
 /-- `n * e` with `n` distributed over `e`'s sums, differences and constant
 factors: a constant `c` of `e` gives `c * n`, and each value `w` of `e` the
 result its product with `n` folds to (`foldValue`). The error is the first
@@ -429,7 +433,7 @@ def scaleTerm (C : CertSetting σ D) (st : D.State) (m : String) : Term → Exce
     else foldOrFail C st m (.mul a b)
   | t => if (t.foldConst σ).isSome then .ok (.mul t (.name m)) else foldOrFail C st m t
 
--- spec PRF-1 dbd6cee8b0923dc8
+-- spec PRF-1 911a16600f63205f
 /-- What a scaled step states before its products fold: `n * e <= 0` or
 `n * e == 0`, for its comparison written as `e <= 0` or `e == 0`. A `!=`,
 which DER-1 writes as a disequality, states nothing scaled: formation
@@ -441,7 +445,7 @@ def scaledRel (m : String) (op : Cmp) (a b : Term) : Option Rel :=
   | (_, .ne) => none
 
 -- spec PRF-1 5dd46bff47c13006
--- spec PRF-1 dbd6cee8b0923dc8
+-- spec PRF-1 911a16600f63205f
 /-- What a comparison step or a scaled step states, with no product folded:
 a comparison is itself. A named step's relation is its instance, which
 PRF-2's lookups give (`lookupNamed`). -/
@@ -474,7 +478,7 @@ def PrfRejection.notDerivedAt (C : CertSetting σ D) (st : D.State) (i : Nat) (o
     disposition := some (C.outcome st o).1, residual := some (C.outcome st o).2 }
 
 -- spec PRF-1 70a4956c8c68dbc7
--- spec PRF-1 dbd6cee8b0923dc8
+-- spec PRF-1 911a16600f63205f
 /-- Each step judged in the entering state on its own, in source order. A named
 step owes the definedness of its written values' reads, and where the state
 holds its fact without a condition its relation is the instance the state
@@ -523,7 +527,7 @@ def StepJudge.at (C : CertSetting σ D) (sc : Scope σ) (st : D.State) : StepJud
   derive := deriveSteps C st
   written := sc.concrete.isNone
 
--- spec PRF-1 03a02565f6f6e6f1
+-- spec PRF-1 1a0eae339473aedc
 -- spec FN-2 07534810e7f6d4a9
 /-- The repeated step a certificate rejects for, which is judged of the
 written body and not again at a concrete instance. -/
@@ -531,7 +535,7 @@ def StepJudge.repeated (S : StepJudge) (formed : List FormedStep) : Option (Nat 
   if S.written then repeatedStep formed else none
 
 -- spec PRF-1 70a4956c8c68dbc7
--- spec PRF-1 03a02565f6f6e6f1
+-- spec PRF-1 1a0eae339473aedc
 -- spec PRF-1 941dff16565563be
 -- spec PRF-1 465c4b7ef7a18625
 -- spec FN-2 07534810e7f6d4a9

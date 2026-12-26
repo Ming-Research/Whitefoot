@@ -28,6 +28,11 @@ The new derivation's join takes an arm form from each comparison over fork value
 A join takes state forms only from comparisons its fork's facts state under no condition on a join, route or "when G:", in the draft's STATE-4, its Lean model and the new derivation alike.
 - rejected: an agent proposed also using facts under such a condition, each bound recorded under it; the overseer rejected it for the owner, because rule and checker would need a bound with conditions, more of them at each join, and the checking cost would have to be measured again.
 
+### decision a-measure-s-bound-gives-no-state-form
+What a measure's cell states of it where it is read gives a later join every form but a state form, in the draft's STATE-4, its Lean model and the new derivation alike.
+- rejected: an agent proposed giving no form at all from it; the overseer rejected it for the owner, because programs that set one field to a length and another to its capacity, accepted before, would then need an invariant.
+- replaced: giving state forms from it too, in the draft and its Lean model, was on main; the overseer changed it for the owner, because in the new derivation two chains' work then grew up to 7.4 times per doubling, past the 5 allowed (data: `research/investigations/join-carry-cost/RESULTS.md`).
+
 ### decision each-place-that-held-a-value-keeps-its-relations
 A join keeps a fork value's relations for each place that held it, their other old values replaced by the first place or kept, in the draft's STATE-4, its Lean model and the new derivation alike.
 - replaced: keeping them for the first place that held the value alone was on main; the owner changed it, because `b < n` was refused where `a` and `b` both held `x`, and swapping their declarations refused `a` instead (data: `research/investigations/downstream-gaps/README.md`).
@@ -49,6 +54,10 @@ A join bounds the first 512 integers and lengths in a value, its fields, `Box` c
 - rejected: an agent proposed bounding every integer and length, with no ceiling; the overseer rejected it for the owner, because the bounds double with each level of nested structs, and past 4,096 every later proof is refused (data: `research/investigations/payload-bounds-at-joins/RESULTS.md`).
 - rejected: an agent proposed always bounding the length of a range the arms choose; the architect rejected it for the owner, because no surveyed program is refused for it, one written invariant gives the bound, and each such join would prove more bounds.
 
+### decision joins-bound-the-length-of-a-joined-reference
+A join bounds the length of a joined run reference as it bounds any other length, in the draft's STATE-4, the new derivation and the Lean state model.
+- rejected: an agent proposed excepting such a length in the draft; the overseer rejected it for the owner, because the rule would gain an exception and proofs over two such lengths would be refused (data: `research/investigations/spec-redesign/written-gaps-1974/README.md`).
+
 ### decision a-row-asks-the-theory-step-whether-its-point-is-contradictory
 Only an operation row asks whether its point is contradictory before it publishes, by the theory step with no split; no verdict asks whether a proved goal's state is.
 - replaced: asking the whole state for a contradiction before each source publishes and at each proved goal was on main; the owner changed it, because q-guarded-goals' and q-steps' literals grew 7.35 to 7.73 times per doubling (data: `research/investigations/one-derivation-on-values/RESULTS.md`).
@@ -59,9 +68,17 @@ The new derivation first runs its own decision on the given literals connected t
 - rejected: an agent proposed porting ENT-6's AUTO and MSR-4's steps to values as written; the owner rejected it, because a second linear prover proves part of what the theory step does, with twice the code and one more Lean ground (data: `research/investigations/derivation-shortcuts/RESULTS.md`).
 - rejected: an agent proposed a difference closure before the shortcut, if it could save 1% of a build; the architect rejected it for the owner, because on Firn, Halo and Snowghost it could save at most 0.84% (data: `research/investigations/derivation-shortcuts/DOWNSTREAM.md`).
 
+### decision an-exclusion-and-its-negation-contradict
+The theory step finds an exclusion and the negation of the same exclusion contradictory, in the draft's DER-1 step 3, its Lean model and the new derivation alike.
+- replaced: the draft not finding the two contradictory was on main; the overseer changed it for the owner, because following it would add a special case to the checker and the Lean model, which took a known inclusion as holding, and would change no program's verdict.
+
 ### decision join-choices-are-probed-never-split
 A join's choice is probed and never split into cases, in the draft's DER-1 step 4, its Lean model and the new derivation alike.
 - rejected: an agent proposed trying a join's cases nested up to k levels like other open items; the architect rejected it for the owner, because the draft's rule and Lean proof would change and the checking work would grow.
+
+### decision a-join-has-one-choice
+A join has one choice, whose cases each give all of its joined values their values on one input, in the draft's DER-1, its Lean model and the new derivation alike.
+- replaced: a choice for each joined value, in the Lean model, was on main; the overseer changed it for the owner, because a sum over two values of one three-way join, which the checker proves, stayed open in the model (data: `research/investigations/spec-redesign/written-gaps-1974/README.md`).
 
 ### decision near-values-only-grow
 A join's choice is near through values that only grow along a branch, compared by name, in the draft's DER-1 step 4, its Lean model and the new derivation's search alike.

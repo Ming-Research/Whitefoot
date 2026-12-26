@@ -1,0 +1,68 @@
+struct Node {
+  value: u64;
+  next: Option<Box<Node>>;
+}
+
+fn renew(old: Option<Box<Node>>, value: u64) -> result: Option<Box<Node>> pure {
+  let node = Node(value: value, next: move old);
+  let boxed = box_new::<Node>(value: move node);
+  return Some<Box<Node>>(value: move boxed);
+}
+
+fn digits(a: &Node) -> result: u64 reads(a) {
+  let total = 0_u64;
+  let cursor = a;
+  for (i in 0_u64..4_u64) {
+    let shifted = total *wrap 10_u64;
+    set total = shifted +wrap cursor^.value;
+    match cursor^.next {
+      Some(value: child) => {
+        set cursor = &child^.inner;
+      }
+      None() => {
+        break;
+      }
+    }
+  }
+  return total;
+}
+
+fn insert(a: &Node, c: Bool) -> result: unit writes(a) {
+  let r = &a^.next;
+  match a^.next {
+    Some(value: b) => {
+      if c {
+        set r = &b^.inner.next;
+      }
+    }
+    None() => {
+    }
+  }
+  set r^ = renew(old: move r^, value: 5_u64);
+  return unit;
+}
+
+fn turn(c: Bool) -> result: u64 pure {
+  let none = None<Box<Node>>();
+  let last = Node(value: 2_u64, next: move none);
+  let tail = box_new::<Node>(value: move last);
+  let some = Some<Box<Node>>(value: move tail);
+  let a = Node(value: 1_u64, next: move some);
+  insert(a: &a, c: c);
+  let seen = digits(a: &a);
+  return seen;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let no = False();
+  let first = turn(c: no);
+  if first != 152_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let yes = True();
+  let second = turn(c: yes);
+  if second != 125_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

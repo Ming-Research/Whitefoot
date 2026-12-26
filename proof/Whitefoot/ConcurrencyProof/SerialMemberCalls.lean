@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.SerialMemberClose
 import Whitefoot.ConcurrencyProof.SerialMemberShared
+import Whitefoot.ConcurrencyProof.SerialRowShared
 
 /-!
 # A member's call, return to a caller and tail transfer
@@ -10,7 +11,7 @@ is read once (`Turned`): it begins an activation, or ends one and writes the
 results to the destinations. The starter begins the same activation with the
 same arguments (`MemberSite.Beside.begin`), or ends the same one and writes each
 result at the place the member's destination stands for
-(`MemberSite.Beside.drop`, `writes_beside`).
+(`MemberSite.Beside.drop`, `beside_puts`).
 
 The member's row in `n` may end in another control of the kind than the run
 `varied`'s, since it read its own copies. The two leave the member the same
@@ -22,6 +23,7 @@ namespace Kernel.SerialMemberCalls
 open SerialSites SerialMember SerialMemberStart SerialMemberTwin SerialMemberStep SerialMemberClose
 open SerialBeside (Near Lands)
 open ReplayKeep (OnSite)
+open SerialRowShared (Same same_emit same_writes like_same)
 
 /-! ## What the controls do -/
 
@@ -29,48 +31,21 @@ section control
 variable {P : Type} {env : Env} {m n u v m₂ n₂ : Machine P} {t t' : Strand P} {f : Frame P}
   {fs fs' : List (Frame P)} {ctl ctl' : Control P} {accs : List Access} {eff e : List Effect}
 
-/-- `u` is `m` but for the store and events that are not the host's. -/
-def Aside (m u : Machine P) : Prop :=
-  ∃ store trace endedBindings, u = { m with store, trace, endedBindings } ∧
-    Kernel.history trace = Kernel.history m.trace
+theorem same_ended (m : Machine P) (y : StrandId) (act : ActId) : Same m (ReplayTurn.ended m y act) :=
+  (same_emit m y (SerialStep.quietOne m act)).trans
+    ⟨rfl, ⟨rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-theorem Aside.trans (a : Aside m u) (b : Aside u v) : Aside m v := by
-  obtain ⟨_, _, _, rfl, h⟩ := a
-  obtain ⟨s, t, e, rfl, h'⟩ := b
-  exact ⟨s, t, e, rfl, h'.trans h⟩
+/-- A row leaves every strand's record. -/
+theorem row_look {i : StrandId} (s : StrandId) (store : Store) (evs : List RowEvent) (look : m.strand? i = some t) :
+    (ReplaySteps.rowMachine m s store evs).strand? i = some t :=
+  (StrandOrigins.strand?_same (ReplaySteps.rowMachine_strands _ s store evs) _).trans look
 
-theorem aside_changed {W : Root → Prop} (h : SerialJoins.Changed W m u) : Aside m u :=
-  ⟨_, _, _, h.rest, h.history⟩
-
-theorem aside_writes {y : StrandId} {hs : List ObjId} : ∀ (ps : List (Place × Held)) {m u : Machine P},
-    writePairs m y hs ps = .ok u → Aside m u
-  | [], m, u, ok => by
-    simp only [writePairs] at ok
-    cases ok
-    exact ⟨m.store, m.trace, m.endedBindings, rfl, rfl⟩
-  | (p, h) :: ps, m, u, ok => by
-    simp only [writePairs] at ok
-    split at ok
-    · rename_i w first
-      exact (aside_changed (SerialJoins.changed_write first)).trans (aside_writes ps ok)
-    · cases ok
-
-theorem aside_ended (m : Machine P) (y : StrandId) (act : ActId) : Aside m (ReplayTurn.ended m y act) :=
-  (aside_changed (SerialJoins.changed_emit (fun _ => False) m y (SerialStep.quietOne m act))).trans
-    ⟨((m.emit y (activationEnd m act)).dropActivation act).store, (m.emit y (activationEnd m act)).trace,
-      ((m.emit y (activationEnd m act)).dropActivation act).endedBindings, rfl, rfl⟩
-
-theorem Aside.strands (a : Aside m u) : u.strands = m.strands := by
-  obtain ⟨_, _, _, rfl, _⟩ := a
-  rfl
-
-theorem like_aside {G : StrandId → Bool} {L : Nat} {S : StrandId}
-    (h : SerialLike.Like (fun _ => False) (fun _ => False) G L S m n) (a : Aside m u) (b : Aside n v) :
-    SerialLike.Like (fun _ => False) (fun _ => False) G L S u v := by
-  obtain ⟨s, _, _, rfl, h₁⟩ := a
-  obtain ⟨s', _, _, rfl, h₂⟩ := b
-  exact (h.store (s := s) (t := s') (fun _ no => no.elim) fun _ no => no.elim).trace
-    (by rw [h₁, h₂]; exact h.history)
+theorem frees_none (n : Machine P) (empty : t.pending = []) : n.Frees t = fun _ => False := by
+  funext r
+  refine propext ⟨?_, False.elim⟩
+  rintro ⟨_, _, _, _, pend, _⟩
+  rw [empty] at pend
+  cases pend
 
 /-- The arguments of the activation a control begins. -/
 def begun : Control P → Option (List (String × Held))
@@ -232,7 +207,7 @@ theorem Turned.strand (h : Turned m t f fs ctl m₂) {t₀ : Strand P} (look : m
     exact (Strands.setCounts_strands _ _ _).trans (Machine.emit_strands _ _ _)
   | returns r x _ ok =>
     exact FrameStep.strand?_setStrand_self _ rfl ((StrandOrigins.strand?_same
-      ((aside_ended m t.id f.act).trans (aside_writes _ ok)).strands _).trans look)
+      ((same_ended m t.id f.act).trans (same_writes ok)).strands _).trans look)
 
 /-- Two machines that share what `LevelShared` names share it after two such
 controls that both begin an activation, or neither. -/
@@ -254,13 +229,13 @@ theorem turned_like {G : StrandId → Bool} {L : Nat} {S : StrandId}
       rw [ha] at same
       cases same
   | returns r x _ ok =>
-    have left := (aside_ended m t.id f.act).trans (aside_writes _ ok)
+    have left := (same_ended m t.id f.act).trans (same_writes ok)
     cases b with
     | begins args' hb =>
       rw [hb] at same
       cases same
     | returns r' x' _ ok' =>
-      exact ⟨x, x', like_aside h left ((aside_ended n t'.id f.act).trans (aside_writes _ ok')), rfl, rfl,
+      exact ⟨x, x', like_same h left ((same_ended n t'.id f.act).trans (same_writes ok')), rfl, rfl,
         left.strands⟩
 
 end control
@@ -367,43 +342,60 @@ end logs
 
 section stores
 variable {P : Type} {b : MemberSite P} {z : StrandId} {base : Store} {acts : ActId → Prop}
-  {freed : Root → Prop} {s s' : StrandId} {hs hs' : List ObjId}
+  {freed : Root → Prop}
+
+/-- Writing `ps` in turn, each at a place that exists, takes the first store to
+the second. -/
+def Puts : Store → List (Place × Held) → Store → Prop
+  | s, [], t => t = s
+  | s, x :: ps, t => ∃ u, s.placeExists x.1 = true ∧ s.put x.1 (some x.2) = some u ∧ Puts u ps t
+
+theorem Puts.append : ∀ {ps qs : List (Place × Held)} {s t u : Store}, Puts s ps t → Puts t qs u →
+    Puts s (ps ++ qs) u
+  | [], _, _, _, _, a, b => by
+    obtain rfl := a
+    exact b
+  | _ :: _, _, _, _, _, ⟨v, live, put, rest⟩, b => ⟨v, live, put, rest.append b⟩
+
+theorem puts_writes {y : StrandId} {hs : List ObjId} : ∀ (ps : List (Place × Held)) {m u : Machine P},
+    writePairs m y hs ps = .ok u → Puts m.store ps u.store
+  | [], m, u, ok => by
+    simp only [writePairs] at ok
+    cases ok
+    show _ = _
+    rfl
+  | (p, h) :: ps, m, u, ok => by
+    simp only [writePairs] at ok
+    split at ok
+    · rename_i w first
+      obtain ⟨defined, store, put, rfl⟩ := ReplayKeep.lifecycle_parts first
+      have rest := puts_writes ps ok
+      rw [Machine.emit_store] at rest
+      exact ⟨store, ReplayRows.defined_exists defined, put, rest⟩
+    · cases ok
 
 /-- The same values written at places and at those they stand for. -/
-theorem writes_beside (near : Near b z acts) : ∀ (ps : List (Place × Held)) {log : List Access}
-    {m n m' n' : Machine P}, (∀ y ∈ log, OnSite b z y.place) → (∀ x ∈ ps, Lands b z x.1) →
-    b.Beside z base acts log freed m.store n.store →
-    writePairs m s hs (ps.map fun x => (b.onStack z x.1, x.2)) = .ok m' → writePairs n s' hs' ps = .ok n' →
-    b.Beside z base acts (log ++ ps.map fun x => writeAt x.1) freed m'.store n'.store
-  | [], log, m, n, m', n', _, _, S, okM, okN => by
-    simp only [List.map_nil, writePairs] at okM okN
-    cases okM
-    cases okN
+theorem beside_puts (near : Near b z acts) :
+    ∀ {ps : List (Place × Held)} {log : List Access} {s t s' t' : Store},
+      b.Beside z base acts log freed t s →
+      (∀ a ∈ log, OnSite b z a.place) → (∀ x ∈ ps, Lands b z x.1) → Puts s ps s' →
+      Puts t (ps.map fun x => (b.onStack z x.1, x.2)) t' →
+      b.Beside z base acts (log ++ ps.map fun x => writeAt x.1) freed t' s'
+  | [], log, _, _, _, _, S, _, _, ps, pt => by
+    obtain rfl := ps
+    obtain rfl := pt
     rw [List.map_nil, List.append_nil]
     exact S
-  | (p, h) :: ps, log, m, n, m', n', sites, lands, S, okM, okN => by
-    simp only [List.map_cons, writePairs] at okM okN
-    split at okM
-    case h_2 => cases okM
-    rename_i u first
-    split at okN
-    case h_2 => cases okN
-    rename_i v first'
-    obtain ⟨defined, store, put, rfl⟩ := ReplayKeep.lifecycle_parts first
-    obtain ⟨defined', store', put', rfl⟩ := ReplayKeep.lifecycle_parts first'
-    have land := lands _ List.mem_cons_self
-    have one := S.put near sites (x := writeAt p) land rfl (ReplayRows.defined_exists defined')
-      (ReplayRows.defined_exists defined) put' put
-    have sites' : ∀ y ∈ log ++ [writeAt p], OnSite b z y.place := by
-      intro y hy
-      rcases List.mem_append.mp hy with old | new
-      · exact sites y old
+  | x :: _, log, _, _, _, _, S, sites, lands, ⟨_, es, ps, rs⟩, ⟨_, et, pt, rt⟩ => by
+    have land := lands x List.mem_cons_self
+    have one := S.put near sites (x := writeAt x.1) land rfl es et ps pt
+    have all := beside_puts near one (fun a ha => by
+      rcases List.mem_append.mp ha with old | new
+      · exact sites a old
       · rw [List.mem_singleton.mp new]
-        exact land.1
-    have rest := writes_beside near ps sites' (fun x hx => lands x (List.mem_cons_of_mem _ hx))
-      (by rw [Machine.emit_store, Machine.emit_store]; exact one) okM okN
-    rw [List.append_assoc] at rest
-    exact rest
+        exact land.1) (fun q hq => lands q (List.mem_cons_of_mem _ hq)) rs rt
+    rw [List.append_assoc] at all
+    exact all
 
 variable {m n m₂ n₂ : Machine P} {t t' : Strand P} {f : Frame P} {fs fs' : List (Frame P)} {ctl : Control P}
   {log : List Access}
@@ -466,7 +458,7 @@ theorem turned_beside (near : Near b z acts) (recordM : FrameStep.Inv m) (inv : 
         exact S.drop near sites own (.inl (inside more))
       rw [ReplayTurn.zipMap (σ := b.onStack z) (a := t'.reached) (d := t.reached) f.dests _ stands] at ok'
       show b.Beside z base acts _ freed y.store x.store
-      refine writes_beside near _ sites (fun x hx => ?_) dropped ok' ok
+      refine beside_puts near dropped sites (fun x hx => ?_) (puts_writes _ ok) (puts_writes _ ok')
       refine ⟨written _ logs (writeAt x.1) (List.mem_map.mpr ⟨x, hx, rfl⟩), ?_⟩
       obtain ⟨p, q⟩ := x
       obtain ⟨d, hd, eq⟩ := List.mem_map.mp (List.of_mem_zip hx).1
@@ -559,20 +551,17 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     refine (ReplaySteps.rowMachine_counts _ _ _ _ _).trans (Eq.trans ?_ (h.position.counts _ origin).symm)
     unfold Machine.counts
     rw [h.twin.origins]
-  have lookRow : ∀ {w : Machine P} {i : StrandId} {r : Strand P} (s : StrandId) (store : Store)
-      (evs : List RowEvent), w.strand? i = some r → (ReplaySteps.rowMachine w s store evs).strand? i = some r :=
-    fun s store evs look => (StrandOrigins.strand?_same (ReplaySteps.rowMachine_strands _ s store evs) _).trans look
   have lookV' : o.varied.strand? v.id = some v := by rw [idV]; exact lookV
   have lookA' : o.actual.strand? v.id = some v := by rw [idV, ← tv]; exact lookA
   have turnA := turned calls last ctlA
-  have strandA : uc.strand? v.id = _ := turnA.strand (lookRow v.id storeA evs lookA')
+  have strandA : uc.strand? v.id = _ := turnA.strand (row_look v.id storeA evs lookA')
   have twins : wc.strand? v.id = uc.strand? v.id := by
     rw [idV]
     exact tw.strand
   have last' : fs = [] → ∀ r, ctl' ≠ .ret r := by
     rintro rfl r rfl
     obtain ⟨res, over⟩ := last_strand (t := { v with steps := v.steps + 1 }) memberT namedV ctlV
-      (lookRow v.id alone evs' lookV')
+      (row_look v.id alone evs' lookV')
     have no : true = v.completed :=
       congrArg Strand.completed (Option.some.inj (over.symm.trans (twins.trans strandA)))
     rw [activeV] at no
@@ -585,7 +574,7 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     have no := (List.append_eq_nil_iff.mp none_).2
     simp only [Strand.goto, eq] at no
     cases no) down
-  have same := (turnV.strand (lookRow v.id alone evs' lookV')).symm.trans (twins.trans strandA)
+  have same := (turnV.strand (row_look v.id alone evs' lookV')).symm.trans (twins.trans strandA)
   rw [countsV, countsA] at same
   have same := Option.some.inj same
   have stacks : stack f fs (n.counts f.origin).acts ctl' = stack f fs (n.counts f.origin).acts ctl :=
@@ -667,12 +656,7 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
       (RowEvent.accesses evs' ++ log') (fun _ => False) m₁.store wc.store := by
     rw [← acts]
     exact stores
-  have none : n.Frees x = fun _ => False := by
-    funext r
-    refine propext ⟨?_, False.elim⟩
-    rintro ⟨_, _, _, _, pend, _⟩
-    rw [empty] at pend
-    cases pend
+  have none := frees_none n empty
   have idY : y.id = o.site.starter.id := Lineage.foundId run.starter
   refine member_lowers (x' := after { x with steps := x.steps + 1 } f fs (n.counts f.origin).acts ctl')
     (y' := after { y with steps := y.steps + 1 } f
@@ -680,7 +664,7 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
       (n.counts f.origin).acts ctl')
     faithful run early step raw low (by rw [eqU, eqV]; exact like_shared both _ _ e)
     (by rw [eqU, eqV]; exact both.members) ?_ h.live (fun v₁ goes => ?_) (fun r freed => ?_) ?_ ?_ fun s other => ?_
-  · have found := turnN.strand (lookRow x.id above evs h.look)
+  · have found := turnN.strand (row_look x.id above evs h.look)
     rw [countsN, record] at found
     exact found
   · rcases goes with ⟨⟨r, _, _, look, pend, _⟩, _⟩ | ⟨_, move⟩
@@ -693,7 +677,7 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
       exact ⟨_, (rowLogs.trans logs).events, stores'⟩
   · rw [none] at freed
     exact freed.elim
-  · have found := turnM.strand (lookRow y.id below _ (by rw [idY]; exact run.starter))
+  · have found := turnM.strand (row_look y.id below _ (by rw [idY]; exact run.starter))
     rw [countsM] at found
     rw [← idY]
     exact found

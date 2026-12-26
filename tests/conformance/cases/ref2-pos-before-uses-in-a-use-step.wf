@@ -1,0 +1,20 @@
+fn use_step_through_a_reference_its_owner_replaced(start: Box<Slots<u64>>, fresh: Box<Slots<u64>>, scale: u64, low: u64, high: u64) -> result: u64 pure contract {
+  requires scale <= 1000_u64;
+  requires high <= 1000_u64;
+  requires low <= high;
+} {
+  let bottom = scale * low;
+  let top = scale * high;
+  let w = move start;
+  let r = &w.inner;
+  invariant ordered: bottom <= top {
+    use scale times (low <= high);
+    use (r^.len <= r^.len);
+  }
+  set w = move fresh;
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

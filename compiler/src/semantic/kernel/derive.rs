@@ -282,7 +282,7 @@ pub(crate) fn contradictory(state: &mut State<'_>, point: Point) -> Result<(bool
     Ok((contradictory, work))
 }
 
-#[cfg(test)]
+/// [`contradictory`] with the facts `extra` beside those that hold there.
 pub(crate) fn contradictory_with(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Result<bool, StateFailure> {
     Ok(contradictory_from(state, point, extra)?.0)
 }
@@ -296,6 +296,16 @@ fn contradictory_from(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Re
             census::problem("contradiction", &problems.negation);
             Ok(problems.negation.contradictory())
         }
+    }
+}
+
+/// The problem of the negation of `goal` at `point`, as the derivation
+/// decides it.
+#[cfg(test)]
+pub(crate) fn negated_problem(state: &mut State<'_>, point: Point, goal: &Relation<ValueId>) -> Result<Problem, StateFailure> {
+    match form(state, point, None, &[], Some(Posed::Relation(goal)))? {
+        Some(Formed::Problems(problems)) => Ok(problems.negation),
+        _ => Err(StateFailure("the goal has no problem within the ceilings".to_owned())),
     }
 }
 
@@ -586,7 +596,7 @@ fn decide_with(
     // where no tuple of its ranges meets its guards: each other tuple's
     // problem names every conclusion [DER-2].
     if let Some(Posed::Clause(clause, at, roots)) = goal
-        && clause.conclusions.len() > ATOMS
+        && (clause.conclusions.len() > ATOMS || clause.conclusions.iter().any(Relation::names_unlisted))
     {
         let empty = RangeClause {
             conclusions: vec![compare(&Sum::constant(Num::ONE), Written::LessEqual, &Sum::constant(Num::from(0)))],
@@ -1001,9 +1011,7 @@ pub(crate) fn basis_with<'x>(
 ) -> Result<(bool, TheoryWork), StateFailure> {
     let facts = facts.into_iter().collect::<Vec<_>>();
     let asked = relation.map(Asked::Relation);
-    let Some((mut basis, ids)) = Basis::new(state, point, &facts, asked.as_slice(), &mut |_, _, _| Ok(None))? else {
-        return Ok((false, TheoryWork::default()));
-    };
+    let (mut basis, ids) = Basis::new(state, point, &facts, asked.as_slice(), &mut |_, _, _| Ok(None))?;
     let decided = match ids.as_slice() {
         [id] => basis.decides(*id),
         _ => basis.contradictory(),

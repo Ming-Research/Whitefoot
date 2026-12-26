@@ -25,31 +25,18 @@ section
 
 variable {T K P : Type}
 
-/-- The path that ends after `n` steps of this one. -/
-def CodePath.upTo (p : CodePath) (n : Nat) : CodePath := { p with steps := p.steps.take n }
-
-/-- The last step of a location: of its path, or of a loop-header summary's
-suffix, which holds the steps after the summary. -/
-def Loc.last? : Loc T → Option (StepR T)
-  | .path p => p.steps.getLast?
-  | .cover _ _ suffix _ => suffix.getLast?
-
-/-- Where a step's position is the value the call names `v`, the resolved
-step's symbol stands for `z` [EFF-2]. -/
-def PositionIs (val : Valuation) (v : String) (z : Int) : RStep → StepR T → Prop
-  | .index p, .index _ s | .index p, .segment _ s | .page p, .page _ s => p = v → (val s : Int) = z
-  | .range a b, .range _ lo hi => (a = v → (val lo : Int) = z) ∧ (b = v → (val hi : Int) = z)
-  | _, _ => True
-
 /-- EFF-5's judgment of one call, in the store of the machine that makes it:
 `site` is the call at node `i` of `fn`, `callee` its boundary and `args` what
 the step passes.
 
 - `apart`: two compared effects of which one writes name places that do not
   overlap, where both stand.
-- `around`: a write that stands covers no place above one it is compared with.
-  A lookup that fails shows the value it was made in and nothing of its
-  element, so the element's path need not stand.
+- `around`: a write that stands covers no storage a standing part of a path it
+  is compared with ends at: its one place, or the base of its range
+  (`Sel.clears`). A lookup that fails shows the value it was made in and
+  nothing of its element, so the element's path need not stand. The elements
+  of a range that a part ends at are not asked of: one range passed for two
+  parameters may be read at one element and written at another.
 - `positions`: a position of a compared path that is a by-value argument is
   the integer passed for it. -/
 structure ArgumentsApart [DecidableEq T] [ContractReads K] (r : Realization T P) (m : Machine P) (fr : Frame P)
@@ -62,9 +49,9 @@ structure ArgumentsApart [DecidableEq T] [ContractReads K] (r : Realization T P)
         (keySetReads site) ∨
       (y, x) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site)) →
     y.access.write = true → r.standsAt m fr fn i y.access.path = true →
-    ∀ n, r.standsAt m fr fn i (x.access.path.upTo n) = true →
-    ∀ p ∈ r.placesAt m fr fn i (x.access.path.upTo n), ∀ q ∈ r.placesAt m fr fn i y.access.path,
-      q.covers p = false
+    ∀ n z, r.standsAt m fr fn i (x.access.path.upTo n) = true →
+    r.selectedAt m fr fn i (x.access.path.upTo n) = some z → ∀ q ∈ r.placesAt m fr fn i y.access.path,
+      q.covers z.storage = false
   positions : ∀ (k : Nat) (move : Bool) (place : Option CodePath) (offsets : List CodePath) (v : String)
       (bits : Nat) (signed : Bool) (z : Int),
     site.args[k]? = some (.byValue move place offsets v) →

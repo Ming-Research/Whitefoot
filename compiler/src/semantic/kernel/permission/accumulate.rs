@@ -237,7 +237,7 @@ fn called(instruction: &IrInstruction) -> Option<u32> {
 fn has_measure(value: &CheckedValue) -> bool {
     match value {
         CheckedValue::Array { .. } => true,
-        CheckedValue::Struct { fields, .. } => fields.iter().any(has_measure),
+        CheckedValue::Struct { fields, .. } | CheckedValue::Enum { fields, .. } => fields.iter().any(has_measure),
         _ => value.ty().measured().is_some(),
     }
 }
@@ -398,6 +398,7 @@ fn storage_free(
             .iter()
             .all(|field| storage_free(state, *field, seen)),
         Node::Sum { terms, .. } => terms.iter().all(|(value, _)| storage_free(state, *value, seen)),
+        Node::Product(factors) => factors.iter().all(|factor| storage_free(state, *factor, seen)),
         Node::Opaque(defined) => literal(state, *defined).is_some(),
         _ => false,
     };
@@ -450,7 +451,9 @@ fn constant(state: &State<'_>, value: ValueId) -> Option<CheckedValue> {
     fn fixed(value: &CheckedValue) -> bool {
         match value {
             CheckedValue::ConstGeneric { .. } | CheckedValue::NumericIdentity { .. } => false,
-            CheckedValue::Array { elements: values, .. } | CheckedValue::Struct { fields: values, .. } => {
+            CheckedValue::Array { elements: values, .. }
+            | CheckedValue::Struct { fields: values, .. }
+            | CheckedValue::Enum { fields: values, .. } => {
                 values.iter().all(fixed)
             }
             CheckedValue::Unit | CheckedValue::Bool(_) | CheckedValue::Integer { .. } | CheckedValue::Float { .. } => true,
@@ -524,6 +527,7 @@ fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<
         }
         Node::Select { arms, .. } => operands.extend(arms.iter().copied()),
         Node::Sum { terms, .. } => operands.extend(terms.iter().map(|(value, _)| *value)),
+        Node::Product(factors) => operands.extend(factors.iter().copied()),
         Node::InIteration { value, .. } => operands.push(*value),
         Node::ReadBack { read, written } => {
             operands.extend([*written, read.reference]);

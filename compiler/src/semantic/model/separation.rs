@@ -37,6 +37,10 @@ pub(crate) struct CheckedCallSeparation {
     /// The window a position beside one of its parts reads `r.len` of
     /// [WIN-2]: the place both paths reach above the divergence.
     pub(crate) window: Option<super::super::places::ResolvedPlace>,
+    /// Where a WindowBound's window is the very one the call was handed, how
+    /// the call names it: the callee's promises are published over that
+    /// spelling, which a range in the argument keeps apart from `window`.
+    pub(crate) argument_window: Option<CheckedArgumentWindow>,
     /// The substituted paths as the diagnostic renders them, ending at the
     /// first differing range frames when their separation is the question.
     pub(crate) left_spelling: String,
@@ -48,6 +52,13 @@ pub(crate) struct CheckedCallSeparation {
     /// belongs to, by position: more than one where they ask the same of two
     /// references that name one place.
     pub(crate) judgments: Vec<u32>,
+}
+
+/// A window as a place below one argument of a call.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CheckedArgumentWindow {
+    pub(crate) argument: u32,
+    pub(crate) below: Vec<super::super::goal::GoalProjection>,
 }
 
 /// One judgment of places the structural checker leaves to a proof, in its

@@ -655,7 +655,7 @@ impl Judging<'_, '_, '_> {
                             CheckedAffineExpressionKind::Measure(value)
                             | CheckedAffineExpressionKind::Field(value) => {
                                 let mut in_scope = true;
-                                crate::semantic::permission::visit_read_bindings(
+                                crate::semantic::overlap::recognize::visit_read_bindings(
                                     value,
                                     &mut |binding| in_scope &= admitted(binding),
                                 );

@@ -38,7 +38,7 @@ theorem parts_incomplete : ∀ (ps : Parts) (i : Nat) (x : Option Owned) (ys : P
 
 theorem entries_incomplete (qs : Parts) (hole : (qs.length != 0 && qs.complete) = false) :
     ∀ (s : Sparse) (i : Nat), (s.put i (some qs)).complete = false
-  | .nil, i => by
+  | .nil _, i => by
     simp only [Sparse.put, Sparse.complete, hole, Bool.false_and]
   | .cell k ps tail, i => by
     unfold Sparse.put
@@ -47,6 +47,10 @@ theorem entries_incomplete (qs : Parts) (hole : (qs.length != 0 && qs.complete) 
     · split
       · simp only [Sparse.complete, hole, Bool.false_and]
       · simp only [Sparse.complete, entries_incomplete qs hole tail (i - (k + 1)), Bool.and_false]
+
+/-- What an index with no cell holds is complete. -/
+theorem absent_complete (numbers : Bool) (i : Nat) : (Sparse.absent numbers i).complete = true := by
+  cases numbers <;> simp [Sparse.absent, Owned.complete, Parts.complete]
 
 theorem entry_incomplete {s : Sparse} {i : Nat} {x : Option Owned} {w : Owned} (h : s.set? i x = some w)
     (hole : ∀ v, x = some v → v.complete = false) : w.complete = false := by
@@ -57,15 +61,18 @@ theorem entry_incomplete {s : Sparse} {i : Nat} {x : Option Owned} {w : Owned} (
   split at packed
   · cases packed
     exact entries_incomplete _ rfl s i
-  · have none_ := hole _ rfl
-    simp [Owned.complete, Parts.complete] at none_
   · cases packed
     have part := hole _ rfl
     simp only [Owned.complete] at part
     exact entries_incomplete _ (by rw [part, Bool.and_false]) s i
   · cases packed
     exact entries_incomplete _ (by simp [Parts.complete]) s i
-  · cases packed
+  · split at packed
+    · rename_i eq
+      have part := hole _ rfl
+      rw [eq, absent_complete] at part
+      cases part
+    · cases packed
 
 /-- A value a part of which was consumed is not complete. -/
 theorem consumed_incomplete : ∀ (rest : Path) (i : Nat) (w w' : Owned),
@@ -124,12 +131,13 @@ theorem get?_below {s : Store} {r : Root} {path : Path} (gone : s.get? ⟨r, pat
         simpa [Store.get?, root] using below
       | _ => simp [Store.get?, root]
 
-/-- Every complete value that is there after a consumption was there before
-it. -/
-theorem KeepsComplete.of_consume {s t : Store} {p : Place} (h : s.put p none = some t) : KeepsComplete t s := by
-  intro q x got whole
+/-- What a store holds at a place after a consumption is apart from it, or the
+place is above it and held the value whose part was consumed. -/
+theorem at_consumed {s t : Store} {p q : Place} {x : Held} (h : s.put p none = some t) (got : t.get? q = some x) :
+    p.overlaps q = false ∨ ∃ (i : Nat) (rest : Path) (v v' : Owned), s.get? q = some (.owned v) ∧ x = .owned v' ∧
+      v.setAt (i :: rest) none = some v' := by
   cases apart : p.overlaps q with
-  | false => rw [← StateProof.get?_put_apart h apart]; exact got
+  | false => exact .inl rfl
   | true =>
     obtain ⟨r, path⟩ := p
     obtain ⟨r', tail⟩ := q
@@ -145,32 +153,114 @@ theorem KeepsComplete.of_consume {s t : Store} {p : Place} (h : s.put p none = s
         rw [gone] at got
         cases got
       | cons i rest =>
-        exfalso
+        refine .inr ⟨i, rest, ?_⟩
         cases tail with
         | nil =>
-          obtain ⟨y, v, v', none_, _, set, rfl⟩ := StateProof.put_part h
+          obtain ⟨y, v, v', none_, there, set, rfl⟩ := StateProof.put_part h
           cases y with
           | some _ => cases none_
           | none =>
             simp only [Store.get?, Store.root?_setRoot_self, Option.some.injEq] at got
-            subst got
-            have hole := consumed_incomplete rest i v v' set
-            simp only [Held.complete, hole] at whole
-            cases whole
+            exact ⟨v, v', there, got.symm, set⟩
         | cons k ks =>
-          obtain ⟨y, v, v', none_, _, set, rfl⟩ := StateProof.put_part h
+          obtain ⟨y, v, v', none_, root, set, rfl⟩ := StateProof.put_part h
           cases y with
           | some _ => cases none_
           | none =>
             simp only [Store.get?, Store.root?_setRoot_self] at got
-            rcases StateProof.Writes.put_child (List.cons_ne_nil k ks) set with ⟨e, _⟩ | ⟨a, b, _, there, _, below⟩
+            rcases StateProof.Writes.put_child (List.cons_ne_nil k ks) set with
+              ⟨e, _⟩ | ⟨a, b, before, there, _, below⟩
             · cases e
             · rw [there] at got
               simp only [Option.map_some, Option.some.injEq] at got
-              subst got
-              have hole := consumed_incomplete rest i a b below
-              simp only [Held.complete, hole] at whole
-              cases whole
+              exact ⟨a, b, by simp [Store.get?, root, before], got.symm, below⟩
+
+theorem entry_parts {s : Sparse} {i : Nat} {x : Option Owned} {w : Owned} (h : s.set? i x = some w) :
+    (Held.owned w).isLeaf = false := by
+  unfold Sparse.set? at h
+  obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+  rfl
+
+/-- Only a value with parts has a part to consume, and it has its other parts
+after. -/
+theorem consumed_parts {v v' : Owned} {i : Nat} {rest : Path} (h : v.setAt (i :: rest) none = some v') :
+    (Held.owned v).isLeaf = false ∧ (Held.owned v').isLeaf = false := by
+  cases v with
+  | agg hp tg ps =>
+    refine ⟨rfl, ?_⟩
+    simp only [Owned.setAt] at h
+    split at h
+    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+      rfl
+    · split at h
+      · split at h
+        · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+          rfl
+        · cases h
+      · cases h
+  | keyed s =>
+    refine ⟨rfl, ?_⟩
+    simp only [Owned.setAt] at h
+    split at h
+    · exact entry_parts h
+    · split at h
+      · split at h
+        · exact entry_parts h
+        · cases h
+      · cases h
+  | _ => simp [Owned.setAt] at h
+
+/-- Every complete value that is there after a consumption was there before
+it. -/
+theorem _root_.Kernel.KeepsComplete.of_consume {s t : Store} {p : Place} (h : s.put p none = some t) :
+    KeepsComplete t s := by
+  constructor
+  · intro q x got whole
+    rcases at_consumed h got with apart | ⟨i, rest, v, v', _, rfl, set⟩
+    · rw [← StateProof.get?_put_apart h apart]
+      exact got
+    · simp only [Held.complete, consumed_incomplete rest i v v' set] at whole
+      cases whole
+  · intro q x y got before leaf
+    rcases at_consumed h got with apart | ⟨i, rest, v, v', there, rfl, set⟩
+    · rw [StateProof.get?_put_apart h apart, before] at got
+      exact (Option.some.inj got).symm
+    · obtain rfl := Option.some.inj (there.symm.trans before)
+      rw [(consumed_parts set).1] at leaf
+      cases leaf
+
+/-- A row and an act that consume the same part keep what the arrival has of
+the row's store. -/
+theorem _root_.Kernel.KeepsComplete.consume {s t s' t' : Store} {p : Place} (keeps : KeepsComplete s t)
+    (one : s.put p none = some s') (two : t.put p none = some t') : KeepsComplete s' t' := by
+  constructor
+  · intro q x got whole
+    rcases at_consumed one got with apart | ⟨i, rest, v, v', _, rfl, set⟩
+    · rw [StateProof.get?_put_apart one apart] at got
+      rw [StateProof.get?_put_apart two apart]
+      exact keeps.kept q x got whole
+    · simp only [Held.complete, consumed_incomplete rest i v v' set] at whole
+      cases whole
+  · intro q x y got there leaf
+    rcases at_consumed two there with apart | ⟨i, rest, v, v', _, rfl, set⟩
+    · rw [StateProof.get?_put_apart one apart] at got
+      rw [StateProof.get?_put_apart two apart] at there
+      exact keeps.leaves q x y got there leaf
+    · rw [(consumed_parts set).2] at leaf
+      cases leaf
+
+/-- Where the row's store holds an owned value at a root, the arrival holds no
+reference there. -/
+theorem _root_.Kernel.KeepsComplete.kinds {s t : Store} (keeps : KeepsComplete s t) (r : Root) (h h' : Held)
+    (here : s.root? r = some h) (there : t.root? r = some h') (none_ : h.targets = none) : h'.targets = none := by
+  cases leaf : h'.isLeaf with
+  | true =>
+    rw [← keeps.leaves ⟨r, []⟩ h h' (by rw [Store.get?_root]; exact here) (by rw [Store.get?_root]; exact there) leaf]
+    exact none_
+  | false =>
+    cases h' with
+    | owned _ => rfl
+    | _ => cases leaf
 
 end DescribeProof
 end Kernel

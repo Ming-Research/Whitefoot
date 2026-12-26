@@ -1,0 +1,36 @@
+import Whitefoot.CallProof.Arguments
+import Whitefoot.DescribeStatements
+
+/-!
+# The judgment of a call at one machine
+
+`comparedCallsApart` gives `ComparedCallsApart` at a machine from the answers
+of the states there and of the functions' rows (`RowApartHoldsAt`, which
+`rowApartSound` gives where no parallel group's permission was taken,
+`KeptRowApartAt.all`). An induction over an execution takes it at each machine
+once it has the answers there.
+-/
+
+namespace Kernel
+namespace DescribeProof
+
+variable {R : Reader}
+
+theorem comparedCallsApart {w : Witness R} {src : SourceProgram} {env : Env} {m : Machine SourcePt}
+    (accepted : letI := R.bodyTypes src; Accepted (R.functions src) (w.realization src).states)
+    (realized : RealizesCalls (R.code src) env (R.functions src) (w.realization src))
+    (paths : PathsResolveByStep (R.functions src) (w.realization src))
+    (cells : ∀ fn i, LawfulCells ((w.realization src).states fn i).tc)
+    (written : ∀ f ∈ R.functions src, f.boundary.NamesNoSummary)
+    (answers : AnswersHoldAt (R.code src) env (w.realization src) m) (held : ReferencesHeldAt (R.code src) env m)
+    (targets : CoverTargetsHeldAt (R.code src) env (R.functions src) (w.realization src) m)
+    (rows : RowApartHoldsAt (R.code src) env (R.functions src) (w.realization src) m) :
+    ComparedCallsApart w src env m := by
+  intro s st fr fn i site callee store evs ctl args run at_ node resolved ran passed
+  obtain ⟨f, b, hf, hb, call⟩ := node
+  letI := R.bodyTypes src
+  exact CallProof.argumentsApart accepted realized paths cells written answers held targets rows run at_ hf hb call
+    resolved ran passed
+
+end DescribeProof
+end Kernel

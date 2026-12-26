@@ -1,0 +1,16 @@
+fn probe(start: u64) -> result: u64 pure {
+  doc "REF-2: The arm that declares the referent ends when it gives the reference.";
+  let spare = start;
+  let last = &spare;
+  let r = if start == 0_u64 {
+    let y = 5_u64;
+    give &y;
+  } else {
+    give &spare;
+  }
+  return r^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
