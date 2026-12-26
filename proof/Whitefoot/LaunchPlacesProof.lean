@@ -98,35 +98,37 @@ theorem launchWordsApart_of_runs {c : C} {r : LaunchReading P Q T}
     cases Option.some.inj (el.symm.trans el')
     exact (ViewsProof.wordOf sl.held sl.target ex reads esel mem).beside x px
 
-private theorem site_of {c : SiteCode} {m₀ : Machine SourcePt} {f : Frame SourcePt}
-    (launching : LaunchingAt c env m₀ f) : ∃ s, c.siteAt f.point = some s ∧ f.point.caller = none := by
+private theorem site_of {c : Started SiteCode} {m₀ : Machine SourcePt} {f : Frame SourcePt}
+    (launching : LaunchingAt c env m₀ f) : ∃ s, c.code.siteAt f.point = some s ∧ f.point.caller = none := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, row⟩ := launching
-  obtain ⟨s, _, here, caller, _⟩ := SiteCode.launch_row row
+  obtain ⟨s, _, here, caller, _⟩ := SiteCode.launch_row (c := c.code) row
   exact ⟨s, here, caller⟩
 
-private theorem runs_of {c : SiteCode} {views : SourcePt → SiteView Q} (members : ViewsHaveTheirMembers c J views)
-    (m₀ : Machine SourcePt) (f : Frame SourcePt) (launching : LaunchingAt c env m₀ f) :
+private theorem runs_of {c : Started SiteCode} {views : SourcePt → SiteView Q}
+    (members : ViewsHaveTheirMembers c.code J views) (m₀ : Machine SourcePt) (f : Frame SourcePt) (launching : LaunchingAt c env m₀ f) :
     ∃ ms, views f.point = .run ms := by
   obtain ⟨s, here, caller⟩ := site_of launching
   obtain ⟨⟨ms, view, _⟩, _⟩ := members f.point s here caller
   exact ⟨ms, view⟩
 
-private theorem own7_of {c : SiteCode} {r : LaunchReading SourcePt Q T} (own7 : SeparatesAsOwn7 c J r)
+private theorem own7_of {c : Started SiteCode} {r : LaunchReading SourcePt Q T} (own7 : SeparatesAsOwn7 c.code J r)
     (m₀ : Machine SourcePt) (f : Frame SourcePt) (launching : LaunchingAt c env m₀ f) :
     SeparatesAt J r f.point := by
   obtain ⟨s, here, caller⟩ := site_of launching
   exact own7 f.point s here caller
 
-/-- For a source's code with sites, whose views have their members. -/
-theorem launchesSeparate {c : SiteCode} {r : LaunchReading SourcePt Q T}
-    (members : ViewsHaveTheirMembers c J r.views) (own7 : SeparatesAsOwn7 c J r) (facts : LaunchFactsHold c env J r)
-    (widened : WidenedApartHolds c env J r) : LaunchesSeparate c env J r.views (launchDenotes r) :=
+/-- For a source's code with sites, whose views have their members, whatever
+its entry receives. -/
+theorem launchesSeparate {c : Started SiteCode} {r : LaunchReading SourcePt Q T}
+    (members : ViewsHaveTheirMembers c.code J r.views) (own7 : SeparatesAsOwn7 c.code J r)
+    (facts : LaunchFactsHold c env J r) (widened : WidenedApartHolds c env J r) :
+    LaunchesSeparate c env J r.views (launchDenotes r) :=
   launchesSeparate_of_runs (runs_of members) (own7_of own7) facts widened
 
 /-- `launchWordsApart_of_runs` for a source's code with sites. -/
-theorem launchWordsApart {c : SiteCode} {r : LaunchReading SourcePt Q T}
-    (members : ViewsHaveTheirMembers c J r.views) (own7 : SeparatesAsOwn7 c J r) (facts : LaunchFactsHold c env J r)
-    (widened : WidenedApartHolds c env J r) (spared : WritesSpareWords c env r) :
+theorem launchWordsApart {c : Started SiteCode} {r : LaunchReading SourcePt Q T}
+    (members : ViewsHaveTheirMembers c.code J r.views) (own7 : SeparatesAsOwn7 c.code J r)
+    (facts : LaunchFactsHold c env J r) (widened : WidenedApartHolds c env J r) (spared : WritesSpareWords c env r) :
     LaunchWordsApart c env J r.views (launchDenotes r) :=
   launchWordsApart_of_runs (runs_of members) (own7_of own7) facts widened spared
 

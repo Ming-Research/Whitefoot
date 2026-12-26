@@ -155,7 +155,7 @@ theorem memberPrefixPositions_of (restrict : MemberFactsRestrict) (births : Memb
   refine familyAlong restrict births other places ordinary join facts live facts.reached rfl
     (.refl _) (fun _ _ => Machine.start c) ?_
   intro y k member _
-  simp [Machine.start] at member
+  simp [Machine.start, Machine.startAt] at member
 
 theorem memberPrefixInduction : MemberPrefixInduction := fun ordinary join =>
   memberPrefixPositions_of memberFactsRestrict memberBirths memberOtherSteps memberPlacesStable
