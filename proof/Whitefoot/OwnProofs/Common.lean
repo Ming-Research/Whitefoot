@@ -24,7 +24,7 @@ no step changes them is `ConstantsKept.lean`'s.
 
 namespace Kernel
 
-variable {kw : KeyWidths}
+variable {kw : ReadWidths}
 
 /-- The nested walk runs at the moved field's position. Its members and
 the siblings on either side account for the whole walk. -/
@@ -207,7 +207,7 @@ theorem stepRealizes_sources {P : Type} {tc : TypeCells Ty} {val : Valuation} {p
 /-- The same traversal covers the elements and the base of a range,
 including a range with no elements. -/
 theorem Held.allStates_at {v : Held} {test : ObjId → Bool} {q : Place} {o : ObjId}
-    (all : v.allStates test = true) (target : q ∈ v.targets.getD [] ∨ v.base = some q)
+    (all : v.allStates test = true) (target : q ∈ v.targets.getD [] ∨ v.basePlace = some q)
     (root : q.root = .state o) : test o = true := by
   simp only [Held.allStates, Bool.and_eq_true] at all
   rcases target with hm | hb
@@ -222,7 +222,7 @@ theorem atomicSources_holder {c : Ctx Ty} {entry after : Store} {act : ActId}
     {a : AState Ty} {node : Node Ty} {callers : Bool} {h : Holder Ty} {v : Held} {q : Place}
     (sources : atomicSources c entry after act a node callers = true) (beginning : node.beginsAtomic = true)
     (mem : h ∈ a.holders) (valid : h.invalid = none) (saved : entry.root? (.binding act h.name) = some v)
-    (target : q ∈ v.targets.getD [] ∨ v.base = some q) (o : ObjId) : q.root ≠ .state o := by
+    (target : q ∈ v.targets.getD [] ∨ v.basePlace = some q) (o : ObjId) : q.root ≠ .state o := by
   unfold atomicSources at sources
   have begun := (Bool.and_eq_true_iff.mp sources).1
   simp only [beginning, Bool.not_true, Bool.false_or, Bool.and_eq_true] at begun
@@ -240,7 +240,7 @@ private theorem atomicSources_entry_checks {c : Ctx Ty} {entry after : Store} {a
     {a : AState Ty} {node : Node Ty} {callers : Bool} {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
     (sources : atomicSources c entry after act a node callers = true) (mem : (x, t, .ref) ∈ c.body.params)
     (saved : entry.root? (.binding act (entryName x)) = some v)
-    (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
+    (target : q ∈ v.targets.getD [] ∨ v.basePlace = some q) (root : q.root = .state o) :
     node.beginsAtomic = false ∧
     c.body.stateApart act entry o = true ∧ c.body.stateApart act after o = true := by
   unfold atomicSources at sources
@@ -257,7 +257,7 @@ theorem atomicSources_entry {c : Ctx Ty} {entry after : Store} {act : ActId}
     {a : AState Ty} {node : Node Ty} {callers : Bool} {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
     (sources : atomicSources c entry after act a node callers = true) (mem : (x, t, .ref) ∈ c.body.params)
     (saved : entry.root? (.binding act (entryName x)) = some v)
-    (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
+    (target : q ∈ v.targets.getD [] ∨ v.basePlace = some q) (root : q.root = .state o) :
     c.body.stateApart act entry o = true ∧ c.body.stateApart act after o = true :=
   (atomicSources_entry_checks sources mem saved target root).2
 
@@ -267,7 +267,7 @@ theorem atomicSources_noBegin {c : Ctx Ty} {entry after : Store} {act : ActId}
     {a : AState Ty} {node : Node Ty} {callers : Bool} {x : String} {t : Ty} {v : Held} {q : Place} {o : ObjId}
     (sources : atomicSources c entry after act a node callers = true) (mem : (x, t, .ref) ∈ c.body.params)
     (saved : entry.root? (.binding act (entryName x)) = some v)
-    (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
+    (target : q ∈ v.targets.getD [] ∨ v.basePlace = some q) (root : q.root = .state o) :
     node.beginsAtomic = false :=
   (atomicSources_entry_checks sources mem saved target root).1
 
@@ -962,7 +962,7 @@ omit [DecidableEq Ty] in
 /-- A location holds a reference in a store under two valuations equal on the
 symbols of its known prefix alike (`locHolds`). -/
 theorem locHolds_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store} {act : ActId} (l : Loc Ty)
-    (ts : List Place) (base : Option Place) (h : ∀ i ∈ l.known.steps.flatMap StepR.syms, v i = w i) :
+    (ts : List Place) (base : Option RunBase) (h : ∀ i ∈ l.known.steps.flatMap StepR.syms, v i = w i) :
     locHolds tc v st act l ts base = locHolds tc w st act l ts base := by
   have hb : l.boundedAt tc v st act = l.boundedAt tc w st act := by
     unfold Loc.boundedAt

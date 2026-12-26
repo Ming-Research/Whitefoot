@@ -16,6 +16,7 @@ import Fixtures.Orders
 import Fixtures.CallFragment
 import Fixtures.Calls
 import Fixtures.CallsTesting
+import Fixtures.RowLengthsTesting
 import Fixtures.Dedup
 import Fixtures.MemberEnds
 import Fixtures.MemberStops
@@ -148,7 +149,10 @@ import Fixtures.WindowVectors
 import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
 import Fixtures.MeasureReferences
+import Fixtures.MapMeasuresTesting
 import Fixtures.MeasureReferencesTesting
+import Fixtures.RangeMeasures
+import Fixtures.MapMeasures
 import Fixtures.TailSelections
 import Fixtures.OwnershipHeldFit
 import Fixtures.WrittenValuesTesting
@@ -186,6 +190,7 @@ import Fixtures.NodeSteps
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
+import Fixtures.HostTermination
 import Fixtures.ConcurrencyLemmas
 import Fixtures.CleanupTransfer
 import Fixtures.HandlePremises
@@ -273,6 +278,8 @@ import Fixtures.ReaderConditions
 import Fixtures.LaunchConditions
 import Fixtures.StateReadings
 import Fixtures.StateReadingsTesting
+import Fixtures.UntypedInvariantReadings
+import Fixtures.InvariantTypesTesting
 import Fixtures.StatePlacesTesting
 import Fixtures.VersionsFollow
 import Fixtures.StatementStepsTesting
@@ -286,10 +293,17 @@ import Fixtures.ReturnEndCounterexamples
 import Fixtures.JoinRecords
 import Fixtures.ReferenceCounterexamples
 import Fixtures.ArrivalMoments
+import Fixtures.AtomicArrivals
+import Fixtures.SelectedReferencesTesting
+import Fixtures.SelectedReferences
 import Fixtures.RowActsInstances
+import Fixtures.ClauseReadCounterexamples
+import Fixtures.ClauseReadInstances
+import Fixtures.ClauseReadTesting
 import Fixtures.UnreachedReads
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
+import Fixtures.RangeElements
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
 import Fixtures.StartedArguments
@@ -301,3 +315,7 @@ import Fixtures.FormedElements
 import Fixtures.ViewsCases
 import Fixtures.ViewsRefused
 import Fixtures.ViewsGuards
+import Fixtures.ReadCover
+import Fixtures.ReadCoverTesting
+import Fixtures.FormedTypes
+import Fixtures.HandleTypes

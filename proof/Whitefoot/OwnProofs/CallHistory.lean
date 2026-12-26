@@ -52,7 +52,7 @@ in its own bindings, but only values in an older binding. -/
 def EarlierRefs (n : Nat) (store : Store) : Prop :=
   ∀ z ∈ store.roots, RootBelow n z.1 → SelectionBelow n z.2.sel?
 
-private def TargetsBelow (n : Nat) (ts : List Place) (base : Option Place) : Prop :=
+private def TargetsBelow (n : Nat) (ts : List Place) (base : Option RunBase) : Prop :=
   (∀ q ∈ ts, RootBelow n q.root) ∧ ∀ b, base = some b → RootBelow n b.root
 
 section
@@ -107,7 +107,7 @@ private theorem EarlierRefs.step (h : EarlierRefs n st) {o : Option Sel}
           exact h.get ho he
         · exact ho
       rcases ov_one_shape (tc := tc) (val := val) (st := st) p s hs with
-        he | ⟨k, rest, he⟩ | ⟨es, he, slots⟩
+        he | ⟨k, rest, he⟩ | ⟨_, es, he, slots⟩
       · rw [he]; trivial
       · rw [he]; exact ho
       · rw [he]
@@ -118,10 +118,11 @@ private theorem EarlierRefs.step (h : EarlierRefs n st) {o : Option Sel}
       by_cases hs : s = .deref
       · subst s; exact ho
       rcases ov_elems_shape (tc := tc) (val := val) (st := st) b es s hs with
-        he | ⟨q, hq, he⟩ | ⟨es', sub, he⟩
+        he | ⟨q, hq, he⟩ | ⟨es', sub, he⟩ | ⟨_, _, he⟩
       · rw [he]; trivial
       · rw [he]; exact ho.2 q hq
       · rw [he]; exact ⟨ho.1, fun q hq => ho.2 q (sub.subset hq)⟩
+      · rw [he]; exact ho.1
 
 private theorem EarlierRefs.path (h : EarlierRefs n st) (ha : act.2 < n) (p : RPlace Ty) :
     SelectionBelow n (concretize tc val st act p) := by
@@ -253,8 +254,8 @@ theorem EarlierRefs.endValid {m : Machine P} {act : ActId}
       rw [history_cons]
       simp
     rw [List.map_cons, List.map_nil, one]
-    apply Creation.valid_push last hv ⟨s, .scopeEnd (a :: roots), m.originOf s, false⟩
-      (by simp [Creation.last_push])
+    refine Creation.valid_push last hv ⟨s, .scopeEnd (a :: roots), m.originOf s, false⟩
+      (by simp [Creation.last_push]) ?_
     intro ev hit
     change some (.scopeEnd (a :: roots) : InvEv Place Root) = some ev at hit
     cases hit
@@ -264,7 +265,8 @@ theorem EarlierRefs.endValid {m : Machine P} {act : ActId}
     · refine List.any_eq_false.mpr fun q hq ended => ?_
       have low : RootBelow act.2 q.root := by
         rcases List.mem_append.mp hq with hb | hk
-        · exact below.2 q (by simpa [Held.support] using hb)
+        · obtain ⟨b, hm, rfl⟩ := List.mem_map.mp hb
+          exact below.2 b (Option.mem_toList.mp hm)
         · exact keys r w hr hw q hk
       exact Bool.false_ne_true ((away q low).symm.trans ended)
 
@@ -560,7 +562,7 @@ private theorem pageBound (p : RPlace Ty) (t : Ty) (k : Nat) :
       simp only [Option.any_some, Sel.pageBound, h.word hq]
 
 include ha hr in
-private theorem location (l : Loc Ty) (ts : List Place) (base : Option Place) :
+private theorem location (l : Loc Ty) (ts : List Place) (base : Option RunBase) :
     locHolds tc val v act l ts base = locHolds tc val u act l ts base := by
   have hc : concretizesB tc val v act l = concretizesB tc val u act l := by
     funext q

@@ -1396,16 +1396,17 @@ structure Zone where
   word : Option (String × Option (List ZBound)) := none
 
 /-- Where the elements of a run lie: the container a path of the version `ver`
-leads to, and the offsets there. -/
+leads to, and the offsets there, from the first bound up to the second, where
+the state says them. -/
 structure RunAt where
   root : String
   ver : String
   path : SPath
-  lo : ZBound
-  hi : ZBound
+  span : Option (ZBound × ZBound)
 
-/-- The runs a range reference may refer to. There are none for a reference
-whose target is no interval. -/
+/-- The runs a range reference may refer to. The offsets of an interval are its
+endpoints'. A page, a segment or the whole storage has some of the elements of
+its container, at offsets the state does not say. -/
 def Env.runsOf (E : Env σ) : Nat → String → Option (List RunAt)
   | 0, _ => none
   | n + 1, x =>
@@ -1414,10 +1415,12 @@ def Env.runsOf (E : Env σ) : Nat → String → Option (List RunAt)
     | some ⟨_, .val (.ref ts), _⟩ => (ts.mapM fun (t : RefTarget) =>
         (match t.capture, t.projection with
         | .interval _ l h none, none =>
-          some [{ root := t.root, ver := t.ver, path := t.path, lo := { names := [l] }, hi := { names := [h] } }]
+          some [{ root := t.root, ver := t.ver, path := t.path, span := some ({ names := [l] }, { names := [h] }) }]
         | .interval _ l h (some r), none =>
           (E.runsOf n r).map fun (us : List RunAt) =>
-            us.map fun (u : RunAt) => { u with lo := u.lo.plus l, hi := u.lo.plus h }
+            us.map fun (u : RunAt) => { u with span := u.span.map fun b => (b.1.plus l, b.1.plus h) }
+        | .page _, none | .segment _, none | .all, none =>
+          some [{ root := t.root, ver := t.ver, path := t.path, span := none }]
         | _, _ => none : Option (List RunAt))).map List.flatten
     | _ => none
 
@@ -1442,16 +1445,18 @@ the type `r` they are read at. -/
 def fieldsBelow (σ : StateSetting) (ty : σ.Ty) (r : Option σ.Ty) (more : SPath) : List ZoneStep :=
   if r.any (fun t => σ.sameTy t ty) && (fieldsAt σ ty (fieldSteps more)).isSome then (fieldSteps more).map .field else []
 
-/-- The part of a run at the offset `k`, or all of it, and the fields below. -/
+/-- The part of a run at the offset `k`, or all of it, and the fields below. It
+is any element of the container where the offsets are not said. -/
 def RunAt.zone (u : RunAt) (σ : StateSetting) (ty : σ.Ty) (el : Option σ.Ty) (k : Option String) (more : SPath) : Zone :=
   { steps := runSteps σ (fun cty =>
       match σ.element cty with
       | some e =>
-        (if slotIsOffset σ cty then
+        (match if slotIsOffset σ cty then u.span else none with
+        | some (lo, hi) =>
           match k with
-          | some x => ZoneStep.exactly (u.lo.plus x)
-          | none => .span u.lo (some u.hi)
-        else .any) :: fieldsBelow σ e el more
+          | some x => ZoneStep.exactly (lo.plus x)
+          | none => .span lo (some hi)
+        | none => .any) :: fieldsBelow σ e el more
       | none => []) ty u.path }
 
 /-- The version a write or a call through a range makes its own from, the

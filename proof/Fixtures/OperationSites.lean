@@ -242,7 +242,7 @@ def a : ArrivalAt fours :=
 def v : SValuation :=
   { base := fun _ => none, took := a.took, place := a.place
     own := fun x => if x == "ref" then
-        some (.range (pl "b") [(pl "b").below [Layout.slots, 0], (pl "b").below [Layout.slots, 1]] [])
+        some (.range (pl "b").run [(pl "b").below [Layout.slots, 0], (pl "b").below [Layout.slots, 1]] [])
       else none }
 
 def pre : List (Act fours) := [.lit "i" (u 3) u64]

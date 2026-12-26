@@ -824,7 +824,7 @@ theorem heldType_held (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc :
         rw [Bool.and_eq_true] at hc
         have H := runType_held (gs := gs) hm hsrc hbs h0
         -- a range has a length, the number of its elements
-        have len : ∀ {g : RelFrame σ.toRelSetting} {s : Store} {b : Place} {es ks : List Place} {e : Bool},
+        have len : ∀ {g : RelFrame σ.toRelSetting} {s : Store} {b : RunBase} {es ks : List Place} {e : Bool},
             readAt σ.toRelSetting g false t = some (.through s (.range b es ks), ty0, e) →
               evalVal σ.toRelSetting g (.measure t "len") = some (.int es.length) := by
           intro g s b es ks e hr

@@ -15,7 +15,7 @@ namespace StateCounter.ReferenceContent
 open Kernel RelProbe StateProbe
 
 def slot (root : String) (i : Nat) : Place := (pl root).below [Layout.slots, i]
-def run (root : String) (is : List Nat) : Held := .range (pl root) (is.map (slot root))
+def run (root : String) (is : List Nat) : Held := .range (pl root).run (is.map (slot root))
 def runTy : T := T.ref (T.arr u64)
 def words : Owned := arrV [10, 11, 12, 13, 14, 15]
 def base : Cx := ({} : Cx).applyAll
@@ -65,7 +65,7 @@ def throughPlace : Cx := (base.perform (.form "p" "xs" [] runTy none)).perform
 #guard holds throughPlace "s" (run "xs" [1, 2])
 #guard refused throughPlace "s" (run "xs" [0, 1])
 #guard refused throughPlace "s" (run "ys" [1, 2])
-#guard refused throughPlace "s" (.range (pl "ys") [slot "xs" 1, slot "xs" 2])
+#guard refused throughPlace "s" (.range (pl "ys").run [slot "xs" 1, slot "xs" 2])
 
 /-! ### What a loop's header holds for a reference the loop rebinds -/
 
@@ -83,9 +83,9 @@ def saved : Cx := summarized (target [.index "two"] (.saved none)) (T.ref u64)
 -- A saved run: each element lies in the array of the path, at any offsets.
 def savedRun : Cx := summarized (target [] (.saved (some .contiguous))) runTy
 #guard holds savedRun "h" (run "xs" [0, 1]) && holds savedRun "h" (run "xs" [3, 4])
-#guard refused savedRun "h" (.range (pl "xs") [slot "xs" 0, slot "ys" 1])
+#guard refused savedRun "h" (.range (pl "xs").run [slot "xs" 0, slot "ys" 1])
 -- The array itself is no element of it.
-#guard refused savedRun "h" (.range (pl "xs") [pl "xs"])
+#guard refused savedRun "h" (.range (pl "xs").run [pl "xs"])
 
 -- A plain target names the place itself.
 def plain : Cx := summarized (target [.index "two"] .plain) (T.ref u64)

@@ -425,7 +425,7 @@ fn a_header_s_nested_read_follows_the_writes_of_its_body() {
 /// the draft's a local invariant over one is judged, owing that the outer
 /// subscript is in bounds [REL-6], which the types of `x` and `y` show; a
 /// step scaled by a literal or naming a plain invariant is no form of the
-/// draft's [PRF-1] and stops.
+/// draft's grammar [GRAM-4].
 #[test]
 fn no_shape_of_a_nested_measure_offset_ends_the_compiler() {
     let head = "a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], c: &[u64], p: &Paged<u64>, x: Array<Slots<u8, 8>, 9>, y: Array<Slots<u8, 8>, 4>";
@@ -440,10 +440,30 @@ fn no_shape_of_a_nested_measure_offset_ends_the_compiler() {
         ("x[y[0_u64].len].len", Accepted),
     ] {
         for (statement, rule, drafted) in [
-            (format!("  invariant low: 0_u64 <= {read};\n"), "INV-1", judged),
-            (format!("  invariant low: 0_u64 <= 2_u64 * {read} + 1_u64;\n"), "INV-1", judged),
-            (format!("  invariant low: 0_u64 <= 1_u64 {{\n    use 2 times (0_u64 <= {read});\n  }}\n"), "PRF-1", Stops),
-            (format!("  for (\n    k in 0_u64..4_u64,\n    invariant low: 0_u64 <= {read}\n  ) {{\n    invariant again: 0_u64 <= k {{\n      use low;\n    }}\n  }}\n"), "INV-1", Stops),
+            (
+                format!("  invariant low: 0_u64 <= {read};\n"),
+                "INV-1",
+                judged,
+            ),
+            (
+                format!("  invariant low: 0_u64 <= 2_u64 * {read} + 1_u64;\n"),
+                "INV-1",
+                judged,
+            ),
+            (
+                format!(
+                    "  invariant low: 0_u64 <= 1_u64 {{\n    use 2 times (0_u64 <= {read});\n  }}\n"
+                ),
+                "PRF-1",
+                Rejected("GRAM-4", "2"),
+            ),
+            (
+                format!(
+                    "  for (\n    k in 0_u64..4_u64,\n    invariant low: 0_u64 <= {read}\n  ) {{\n    invariant again: 0_u64 <= k {{\n      use low;\n    }}\n  }}\n"
+                ),
+                "INV-1",
+                Rejected("GRAM-4", ";"),
+            ),
         ] {
             let source = format!("{}{MAIN}", function("probe", head, "u64", "pure", bounds, &format!("{statement}  return 0_u64;\n")));
             for rules in [RuleSet::Active, RuleSet::Draft] {
@@ -471,15 +491,22 @@ fn no_shape_of_a_nested_measure_offset_ends_the_compiler() {
 }
 
 /// A type invariant is a contract clause of its type: a nested subscript in
-/// one is never accepted unjudged and never ends the compiler.
+/// one stops under the active rules, which have no judge of it, and under the
+/// draft's the invariant holds of each value the type takes [INV-2]. The inner
+/// length is at most 8, below the outer array's 9.
 #[test]
-fn a_type_invariant_s_nested_subscript_is_not_accepted_unjudged() {
-    let items = "struct Pair {\n  a: Array<Slots<u8, 8>, 9>;\n  b: Array<Slots<u8, 8>, 4>;\n  invariant low(pair): pair.a[pair.b[0_u64].len].len <= 3_u64;\n}\n\nfn probe(pair: &Pair) -> r: u64 pure {\n  return 0_u64;\n}\n";
-    for rules in [RuleSet::Active, RuleSet::Draft] {
-        let verdict = std::panic::catch_unwind(|| judge(&format!("{items}{MAIN}"), rules));
-        let failure = verdict.expect("the compiler does not panic").expect_err("nothing judges the clause");
-        assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{rules:?} {failure}");
-    }
+fn a_type_invariant_s_nested_subscript_is_judged_by_the_draft_alone() {
+    let source = |bound: &str| {
+        format!(
+            "struct Pair {{\n  a: Array<Slots<u8, 8>, 9>;\n  b: Array<Slots<u8, 8>, 4>;\n  invariant low(pair): pair.a[pair.b[0_u64].len].len <= {bound}_u64;\n}}\n\nfn probe(pair: Pair) -> r: unit pure {{\n  invariant inner: pair.a[pair.b[0_u64].len].len <= 3_u64;\n  return unit;\n}}\n{MAIN}"
+        )
+    };
+    let failure = judge(&source("3"), RuleSet::Active).expect_err("nothing judges the clause");
+    assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{failure}");
+    super::assert_accepted(&source("3"), RuleSet::Draft);
+    let source = source("4");
+    let (failure, _) = super::rejected(&source, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
 }
 
 /// [REL-4, INV-1] a page's length below a nested selector is read in a local

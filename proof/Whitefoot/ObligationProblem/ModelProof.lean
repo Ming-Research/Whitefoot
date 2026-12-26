@@ -3326,13 +3326,14 @@ theorem Base.zone_touches (B : Base E v entry now hist) {f : RelFrame σ.toRelSe
         rw [Bool.and_eq_true]
         exact ⟨h4, h3⟩
 
-/-- The elements `es` lie at the run `u`, in order from an offset of it. -/
+/-- The elements `es` lie at the run `u`, in order from its first offset where
+that is said. -/
 def RunHeld (E : Env σ) (v : SValuation) (u : RunAt) (es : List Place) : Prop :=
   ∀ (i : Nat) (p : Place), es[i]? = some p → ∃ b ty qp cty m, v.place u.root = some b ∧ E.st.tyOf u.ver = some ty ∧
     p = ⟨b.root, b.path ++ qp⟩ ∧
     afterPath σ (contentIndex (evalAll σ v E.st)) ty u.path qp = some (cty, σ.slotsPath cty ++ [m]) ∧
-    Int.ofNat m = u.lo.val E.labels (E.mem v (evalAll σ v E.st)) + Int.ofNat i ∧
-    Int.ofNat m < u.hi.val E.labels (E.mem v (evalAll σ v E.st))
+    ∀ s, u.span = some s → Int.ofNat m = s.1.val E.labels (E.mem v (evalAll σ v E.st)) + Int.ofNat i ∧
+      Int.ofNat m < s.2.val E.labels (E.mem v (evalAll σ v E.st))
 
 /-- What a range reference holds lies at one of its runs. -/
 theorem Base.runs_held (B : Base E v entry now hist) : ∀ (n : Nat) (x : String) {us : List RunAt},
@@ -3380,6 +3381,20 @@ theorem Base.runs_held (B : Base E v entry now hist) : ∀ (n : Nat) (x : String
               exact ⟨b, es, ks, rfl, hf⟩
             · cases h5
           · cases h5
+        have whole : t.capture.isRun = true → t.projection = none →
+            [(⟨t.root, t.ver, t.path, none⟩ : RunAt)] ∈ uss →
+            (∀ b es ks, t.fits σ v (evalAll σ v E.st) E.st.tyOf (.range b es ks) =
+              es.all fun p => (t.slotAt σ (contentIndex (evalAll σ v E.st)) (v.place t.root)
+                (t.projection.bind (contentIn (evalAll σ v E.st))) (E.st.tyOf t.ver) p).isSome) →
+            ∃ b es ks, cap = .range b es ks ∧ ∃ u ∈ uss.flatten, RunHeld E v u es := by
+          intro hrun hproj hm hfits
+          obtain ⟨b, es, ks, he, hf⟩ := key hrun
+          refine ⟨b, es, ks, he, _, List.mem_flatten.2 ⟨_, hm, List.mem_singleton_self _⟩, fun i p hp => ?_⟩
+          rw [hfits] at hf
+          obtain ⟨m, hm'⟩ := Option.isSome_iff_exists.1 (List.all_eq_true.1 hf p (List.mem_of_getElem? hp))
+          obtain ⟨b0, tt, qp, cty, hb, ht', rfl, hafter⟩ := slotAt_spec hproj hm'
+          exact ⟨b0, tt, qp, cty, m, hb, ht', rfl, hafter, fun s hs => by
+            cases (show (none : Option (ZBound × ZBound)) = some s from hs)⟩
         split at h2
         · next mode l u hcapt hproj =>
           cases h2
@@ -3395,7 +3410,9 @@ theorem Base.runs_held (B : Base E v entry now hist) : ∀ (n : Nat) (x : String
             obtain ⟨m, hm', h10⟩ := Option.map_eq_some_iff.1 h9.symm
             obtain ⟨b0, tt, qp, cty, hb, ht', rfl, hafter⟩ := slotAt_spec hproj h10.symm
             obtain ⟨h11, h12⟩ := offsets_at hm'
-            refine ⟨b0, tt, qp, cty, m, hb, ht', rfl, hafter, ?_, ?_⟩
+            refine ⟨b0, tt, qp, cty, m, hb, ht', rfl, hafter, fun s hs => ?_⟩
+            obtain rfl := Option.some.inj hs
+            refine ⟨?_, ?_⟩
             · show Int.ofNat m = ZBound.val E.labels (E.mem v (evalAll σ v E.st)) { names := [l] } + Int.ofNat i
               have e1 : Int.ofNat l'.toNat = l' := Int.toNat_of_nonneg h6
               have e2 : Int.ofNat (i + l'.toNat) = Int.ofNat i + Int.ofNat l'.toNat := rfl
@@ -3426,11 +3443,15 @@ theorem Base.runs_held (B : Base E v entry now hist) : ∀ (n : Nat) (x : String
             split at hp
             · next hi =>
               rw [List.getElem?_drop] at hp
-              obtain ⟨b0, tt, qp, cty, m, h9, h10, h11, h12, h13, _⟩ := hheld _ p hp
-              refine ⟨b0, tt, qp, cty, m, h9, h10, h11, h12, ?_, ?_⟩
+              obtain ⟨b0, tt, qp, cty, m, h9, h10, h11, h12, h13⟩ := hheld _ p hp
+              refine ⟨b0, tt, qp, cty, m, h9, h10, h11, h12, fun s hs => ?_⟩
+              obtain ⟨⟨lo, hi⟩, hspan, rfl⟩ := Option.map_eq_some_iff.1 hs
+              have h13 := (h13 _ hspan).1
+              dsimp only at h13
+              refine ⟨?_, ?_⟩
               · have e1 : Int.ofNat l'.toNat = l' := Int.toNat_of_nonneg h6
                 have e2 : Int.ofNat (l'.toNat + i) = Int.ofNat l'.toNat + Int.ofNat i := rfl
-                show Int.ofNat m = ZBound.val _ _ (w.lo.plus l) + Int.ofNat i
+                show Int.ofNat m = ZBound.val _ _ (lo.plus l) + Int.ofNat i
                 rw [val_plus, B.index hl, h13, e2, e1]
                 omega
               · have e1 : Int.ofNat l'.toNat = l' := Int.toNat_of_nonneg h6
@@ -3441,7 +3462,7 @@ theorem Base.runs_held (B : Base E v entry now hist) : ∀ (n : Nat) (x : String
                     Int.ofNat_sub (by omega)
                   rw [h15, h14, e1]
                 have e4 : Int.ofNat i < Int.ofNat (u'.toNat - l'.toNat) := Int.ofNat_lt.2 hi
-                show Int.ofNat m < ZBound.val _ _ (w.lo.plus u)
+                show Int.ofNat m < ZBound.val _ _ (lo.plus u)
                 rw [val_plus, B.index hu, h13, e2, e1]
                 rw [e3] at e4
                 omega
@@ -3450,6 +3471,15 @@ theorem Base.runs_held (B : Base E v entry now hist) : ∀ (n : Nat) (x : String
             obtain ⟨_, _, _, he1, _⟩ := B.runs_held n r h3 hr
             cases he1
           · cases hf
+        · next i hcapt hproj =>
+          cases h2
+          exact whole ((congrArg Capture.isRun hcapt).trans rfl) hproj hm fun _ _ _ => by simp only [RefTarget.fits, hcapt]
+        · next i hcapt hproj =>
+          cases h2
+          exact whole ((congrArg Capture.isRun hcapt).trans rfl) hproj hm fun _ _ _ => by simp only [RefTarget.fits, hcapt]
+        · next hcapt hproj =>
+          cases h2
+          exact whole ((congrArg Capture.isRun hcapt).trans rfl) hproj hm fun _ _ _ => by simp only [RefTarget.fits, hcapt]
         · cases h2
       · cases h5
     · cases h
@@ -3517,14 +3547,14 @@ theorem Base.run_changed (B : Base E v entry now hist) {n : SNode σ} (hn : n �
               Hit σ o w n.ty (z.steps.map (·.sem (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))))
                 (z.wordAt (ZBound.val E.labels (E.mem v (evalAll σ v E.st)))) false (qp ++ r) := by
         intro es u hu hheld i p r hp hoff hr
-        obtain ⟨b, ty, qp, cty, m, hb, hty, he, hafter, hlo, hhi⟩ := hheld i p hp
+        obtain ⟨b, ty, qp, cty, m, hb, hty, he, hafter, hspan⟩ := hheld i p hp
         have h1 := List.all_eq_true.1 hall u hu
         rw [Bool.and_eq_true, beq_iff_eq] at h1
         have hty' := named_ty B.laws h1.2
         rw [hty] at hty'
         cases hty'
         refine ⟨b, qp, by rw [← h1.1]; exact hb, he, _, List.mem_map.2 ⟨u, hu, rfl⟩, fun o w => ?_⟩
-        exact run_hit B.laws hidx hafter hlo (Int.natCast_nonneg i) hhi hoff hr o w
+        exact run_hit B.laws hidx hafter hspan (Int.natCast_nonneg i) hoff hr o w
       obtain ⟨name, kind, ty⟩ := n
       cases kind with
       | val _ => cases hwrite
@@ -3812,7 +3842,7 @@ theorem Base.run_put (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.
         obtain ⟨p', hp, hpe⟩ := Option.map_eq_some_iff.1
           (show (es[z.toNat]?).map Sum.inl = some (Sum.inl p) from hd)
         cases hpe
-        obtain ⟨b, ty', qp, cty, m, hb, hty', hpp, hafter, _, _⟩ := hheld _ _ hp
+        obtain ⟨b, ty', qp, cty, m, hb, hty', hpp, hafter, _⟩ := hheld _ _ hp
         have h4 := List.all_eq_true.1 hroots u hu
         rw [Bool.and_eq_true, beq_iff_eq] at h4
         have h5 := named_ty B.laws h4.2

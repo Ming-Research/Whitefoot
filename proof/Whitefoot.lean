@@ -250,6 +250,7 @@ import Whitefoot.RowReasons
 import Whitefoot.CopyNames
 import Whitefoot.SourceNames
 import Whitefoot.SourceViews
+import Whitefoot.PointReading
 import Whitefoot.Arrivals
 import Whitefoot.RootPlaces
 import Whitefoot.StateWitness
@@ -407,6 +408,7 @@ import Whitefoot.ConcurrencyProof.ReorderOrders
 import Whitefoot.ConcurrencyProof.ReorderRuns
 import Whitefoot.ConcurrencyProof.LateSteps
 import Whitefoot.ConcurrencyProof.Observables
+import Whitefoot.ConcurrencyProof.HostTermination
 import Whitefoot.ConcurrencyProof.MemberHandles
 import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 import Whitefoot.ConcurrencyProof.MemberLineage.Locality
@@ -514,6 +516,7 @@ import Whitefoot.ConcurrencyProof.FrameReach
 import Whitefoot.ConcurrencyProof.StrandOrigins
 import Whitefoot.ConcurrencyProof.RunningFrames
 import Whitefoot.ConcurrencyProof.SourceStops
+import Whitefoot.ConcurrencyProof.PlainPoints
 import Whitefoot.ConcurrencyProof.CopiesUnnamed
 import Whitefoot.SourceCopies
 import Whitefoot.ConcurrencyProof.DeterminismSteps
@@ -693,6 +696,13 @@ import Whitefoot.OwnProofs.RowComparison
 import Whitefoot.OwnProofs.RowPopComparison
 import Whitefoot.OwnProofs.RowPop
 import Whitefoot.OwnProofs.RowLastBinding
+import Whitefoot.OwnProofs.TypedHandles
+import Whitefoot.OwnProofs.CreationTrail
+import Whitefoot.OwnProofs.TypedRoots
+import Whitefoot.OwnProofs.RowFound
+import Whitefoot.OwnProofs.EventHandles
+import Whitefoot.OwnProofs.TransferHandles
+import Whitefoot.OwnProofs.RowTyped
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.ExitStacks
 import Whitefoot.OwnProofs.ExitExclusive
@@ -792,6 +802,7 @@ import Whitefoot.OwnProofs.CallCover
 import Whitefoot.OwnProofs.StructuralRow
 import Whitefoot.OwnProofs.Narrowing
 import Whitefoot.OwnProofs.FitEdit
+import Whitefoot.OwnProofs.SourceHandles
 import Whitefoot.OwnProofs.RowReads
 import Whitefoot.OwnProofs.RowKeeps
 import Whitefoot.OwnProofs.RowShape
@@ -1233,6 +1244,7 @@ import Whitefoot.OwnProofs.ReleaseStops
 import Whitefoot.TargetLayout
 import Whitefoot.Safety
 import Whitefoot.SafetyMachine
+import Whitefoot.InvariantReads
 import Whitefoot.LaunchViewsProof
 import Whitefoot.SourceLaunches
 import Whitefoot.ViewsProof.DuringCall
@@ -1240,6 +1252,7 @@ import Whitefoot.LaunchPlacesProof
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyProof
 import Whitefoot.StateCallsAgree
+import Whitefoot.StateCallLengths
 import Whitefoot.ComparedCalls
 import Whitefoot.StateProof.ComparedCalls
 import Whitefoot.ViewsProof.Overlap
@@ -1251,16 +1264,20 @@ import Whitefoot.ViewsProof.Pairs
 import Whitefoot.ViewsProof.Arguments
 import Whitefoot.ViewsProof.Consumed
 import Whitefoot.ViewsProof.Constants
+import Whitefoot.ViewsProof.Positions
 import Whitefoot.ViewsProof.Covered
 import Whitefoot.ViewsTyped
+import Whitefoot.ViewsProof.Formed
 import Whitefoot.ViewsProof.Typed
 import Whitefoot.ViewsProof.Written
+import Whitefoot.ViewsProof.Guarded
 import Whitefoot.ViewsProof.Grounds
 import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized
 import Whitefoot.SourceRootTypes
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
+import Whitefoot.ClauseReadStatements
 import Whitefoot.DescribeProof.History
 import Whitefoot.DescribeProof.Complete
 import Whitefoot.DescribeProof.Rows
@@ -1269,6 +1286,10 @@ import Whitefoot.DescribeProof.Runs
 import Whitefoot.DescribeProof.StartedCalls
 import Whitefoot.DescribeProof.ExitReads
 import Whitefoot.DescribeProof.Compose
+import Whitefoot.DescribeProof.ClauseReads.InPlace
+import Whitefoot.DescribeProof.ClauseReads.Shape
+import Whitefoot.DescribeProof.ClauseReads.Uses
+import Whitefoot.DescribeProof.ClauseReads.Entry
 import Whitefoot.DescribeProof.Walks
 import Whitefoot.DescribeProof.Forms.Walks
 import Whitefoot.DescribeProof.Forms.Writing
@@ -1287,6 +1308,7 @@ import Whitefoot.DescribeProof.CallerRecords
 import Whitefoot.DescribeProof.PassedArguments
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.DescribeProof.Others
+import Whitefoot.DescribeProof.Since
 import Whitefoot.DescribeProof.Formed.Arrivals
 import Whitefoot.DescribeProof.Formed.Targets
 import Whitefoot.DescribeProof.Formed.Later

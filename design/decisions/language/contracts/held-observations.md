@@ -1,9 +1,9 @@
 # Held observations
 
-The `requires held` contract: a callable that reads several referents as one observation inside its caller's atomic statement.
+The `requires held` contract, which only the active rules have: a callable that reads several referents as one observation inside its caller's atomic statement.
 
 ### decision held-clause-names-reference-parameters
-A `requires held` clause names reference parameters whose referents share one caller-held atomic statement and stay unchanged at its effect point.
+Under the active rules alone, a `requires held` clause names reference parameters whose referents share one caller-held atomic statement and stay unchanged at its effect point.
 - rejected: an agent proposed admitting a capture by its operation, as a privileged or directly written call; the owner rejected it, because it cannot be forwarded through the ordinary callable contract and breaks the constitution's principle on external interaction unless that is amended.
 - rejected: an agent proposed ordinary read-only reference effects alone for the held promise; the owner rejected it, because they admit an unheld private reference and do not protect the referents against writes elsewhere in the surrounding statement.
 

@@ -514,18 +514,19 @@ def ringRows : TypeCells T := { cells with
 #guard !derived (nestedRows ringRows) (.rel (eq (row "i" 3) (lit 5)))
 
 /-- `let s = &xs.page(1);`, the segment 1 or the whole of `xs`, whose pages have
-four elements, and `set s^[0] = 1;`. -/
+four elements, and `set s^[0] = 9;`. -/
 def captured (sel : Capture) (count : Int) : State (within { cells with pageSize := fun _ => 4 }) :=
   (entered [("xs", .arr u64, false)] [.rel (eq (len (n "xs")) (lit 9)), all "a" (len (n "xs")) (le (at_ "xs" "a") (lit 5))]
     { cells with pageSize := fun _ => 4 }).applyAll
-  [.lit "zero" (u 0) u64, .lit "one" (u 1) u64, .formRange "rs" "rn" "xs" [] (.ref (.arr u64)) sel (lit count),
-   .through "rs" [.index "zero"] (.value "one") "xs1"]
--- A page, a segment and the whole storage are no interval of the state, so a
--- write through one keeps nothing.
-#guard limit (captured (.page "one") 4) (.rel (le (element 1) (lit 5)))
-#guard [captured (.page "one") 4, captured (.segment "one") 4, captured .all 9].all (limit · (.rel (eq (len (n "xs")) (lit 9))))
+  [.lit "zero" (u 0) u64, .lit "one" (u 1) u64, .lit "nine" (u 9) u64,
+   .formRange "rs" "rn" "xs" [] (.ref (.arr u64)) sel (lit count), .through "rs" [.index "zero"] (.value "nine") "xs1"]
+-- The state does not say at which offsets the elements of a page, a segment or
+-- the whole storage lie, so a write through one may have changed any element,
+-- one before the page among them, and leaves the length.
 #guard [captured (.page "one") 4, captured (.segment "one") 4, captured .all 9].all fun st =>
-  !derived st (.rel (eq (len (n "xs")) (lit 8))) && !derived st (.rel (le (element 4) (lit 1)))
+  derived st (.rel (eq (len (n "xs")) (lit 9))) && derived st (.rel (le (element 1) (lit 9))) &&
+    !derived st (.rel (le (element 4) (lit 5)))
+#guard limit (captured (.page "one") 4) (.rel (le (element 1) (lit 5)))
 
 /-- `let s = &xs[2..5]; loop { setSecond(q: s); set s = &xs[a..b]; }` at the loop's
 head, whose invariants say `xs[1] <= 5` and `ys[1] <= 5`. -/

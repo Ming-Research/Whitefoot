@@ -422,7 +422,8 @@ theorem run_hit (laws : StateLaws σ) {g : String → Mem} {idx : String → Opt
     (hidx : ∀ x n, idx x = some n → g x [] = n) {u : RunAt} {ty cty : σ.Ty} {qp r : Path} {m : Nat} {i : Int}
     {k : Option String} {more : SPath} {elTy : Option σ.Ty}
     (h : afterPath σ idx ty u.path qp = some (cty, σ.slotsPath cty ++ [m]))
-    (hlo : Int.ofNat m = ZBound.val L g u.lo + i) (hi0 : 0 ≤ i) (hhi : Int.ofNat m < ZBound.val L g u.hi)
+    (hspan : ∀ s, u.span = some s → Int.ofNat m = ZBound.val L g s.1 + i ∧ Int.ofNat m < ZBound.val L g s.2)
+    (hi0 : 0 ≤ i)
     (hk : ∀ x, k = some x → i = g x [])
     (hr : ∀ e, elTy = some e → ∀ t e', fieldsAt σ e (fieldSteps more) = some (t, e') → t <+: r) (o w : Owned) :
     Hit σ o w ty ((u.zone σ ty elTy k more).steps.map (·.sem (ZBound.val L g))) none false (qp ++ r) := by
@@ -438,22 +439,28 @@ theorem run_hit (laws : StateLaws σ) {g : String → Mem} {idx : String → Opt
       refine Hit.step ?_ (fun o' w' _ _ => below.1 o' w') fun h0 => ⟨by rw [below.2 h0]; rfl, rfl, rfl⟩
       by_cases ho : slotIsOffset σ cty = true
       · rw [ite_eq_left ho]
-        cases k with
-        | none =>
-          refine ⟨he, m, rfl, fun n hn => ?_⟩
-          have h2 := offset_slot laws ho hn
-          refine ⟨by omega, fun b hb => ?_⟩
-          cases hb
-          omega
-        | some x =>
-          refine ⟨he, m, rfl, fun n hn => ?_⟩
-          have h2 := offset_slot laws ho hn
-          have h3 := hk x rfl
-          have h4 := val_plus (L := L) g u.lo x
-          have h5 := val_next (L := L) g (u.lo.plus x)
-          refine ⟨by omega, fun b hb => ?_⟩
-          cases hb
-          omega
+        cases hs : u.span with
+        | none => exact ⟨he, m, rfl, fun _ _ => trivial⟩
+        | some s =>
+          obtain ⟨lo, hi⟩ := s
+          obtain ⟨hlo, hhi⟩ := hspan _ hs
+          dsimp only at hlo hhi ⊢
+          cases k with
+          | none =>
+            refine ⟨he, m, rfl, fun n hn => ?_⟩
+            have h2 := offset_slot laws ho hn
+            refine ⟨by omega, fun b hb => ?_⟩
+            cases hb
+            omega
+          | some x =>
+            refine ⟨he, m, rfl, fun n hn => ?_⟩
+            have h2 := offset_slot laws ho hn
+            have h3 := hk x rfl
+            have h4 := val_plus (L := L) g lo x
+            have h5 := val_next (L := L) g (lo.plus x)
+            refine ⟨by omega, fun b hb => ?_⟩
+            cases hb
+            omega
       · rw [ite_eq_right ho]
         exact ⟨he, m, rfl, fun _ _ => trivial⟩
   · intro h0

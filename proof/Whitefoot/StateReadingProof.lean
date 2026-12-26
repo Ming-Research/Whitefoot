@@ -141,7 +141,8 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
     (references : ∀ t u : σ.Ty, sp.refOf t = some u → σ.referent u = some t)
     (states : ∀ t u : σ.Ty, sp.stateOf t = some u → ∀ w, σ.typed w t = true → ∃ o, w = .handle o)
     (carries : ∀ t : σ.Ty, σ.carries t = []) (headers : ∀ f pos, sp.headerInvariants f pos = [])
-    (locals : ∀ f pos, sp.localInvariant f pos = none) (constants : ∀ x, σ.constant x = none) :
+    (locals : ∀ f pos, sp.localInvariant f pos = none) (constants : ∀ x, σ.constant x = none)
+    (counts : ∀ z : Int, inRange 64 false z = true → σ.typed (.int 64 false z) (σ.int 64 false) = true) :
     StateReading (readSource tree) prm sp bound where
   table := table
   operation := operation
@@ -197,21 +198,24 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
       rfl
     exact ⟨fun d hd => by rw [none d hd]; rfl, fun _ => carries⟩
   headers := by
+    unfold HeadersRead
     intro f hf x hx
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.noHeader f hf) x hx
-    refine ⟨[], fun _ => Option.none, ?_, headers f x.1⟩
+    refine ⟨[], ?_, headers f x.1⟩
     rw [List.isEmpty_iff.mp h]
     rfl
   locals := by
+    unfold LocalsRead
     intro f hf x hx
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.noLocal f hf) x hx
     have hne : x.2.stmt.prod ≠ "invariant_stmt" := by simpa using h
     rw [ite_eq_right hne]
     exact locals f x.1
   constants := by
-    intro x ty z h
+    intro x ty k h
     rw [constants x] at h
     exact absurd h (by simp)
+  counts := counts
 
 end Facts
 
@@ -235,6 +239,13 @@ theorem mtTyped_shared {w : Owned} {t : List Ty} {c : List CArg} {f : List FnTy}
     cases heq
     exact absurd h (by simp [show (Ty.named (.prelude "Shared") t c f == exitStatusTy) = false from rfl])
   · exact absurd h (by simp)
+
+/-- Each value of `u64` is a value of the type. -/
+theorem mtTyped_u64 {z : Int} (h : inRange 64 false z = true) :
+    mtTyped (.int 64 false z) (.owned (.int 64 false)) = true := by
+  simp [inRange] at h
+  simp [mtTyped, mtRange]
+  omega
 
 theorem ownedTy_some {t : MT} {u : Ty} (h : t.ownedTy? = some u) : t = .owned u := by
   cases t with
@@ -444,7 +455,7 @@ theorem firstCaseReading (bound : List (String × Owned)) :
     StateReading firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) bound := by
   refine StateReading.of_facts (tree := firstCaseTree) firstCaseReadingFacts ?_ firstCase_table (fun _ _ => rfl)
     (fun path row hc _ => firstCase_total path row hc) ?_ ?_ firstCase_lengths ?_ ?_ firstCaseTypes_read firstCasePlaces_read firstCaseRows_read ?_ ?_
-    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
+    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
   · obtain ⟨toks, h⟩ := firstCaseParses
     exact ⟨_, _, toks, h⟩
   · refine ⟨MT.ownedTy?, ?_, firstCaseQueries, fun _ _ _ _ _ _ h => occurrence_of_map h⟩
@@ -560,7 +571,7 @@ theorem secondCaseReadingTrue (bound : List (String × Owned)) :
   refine StateReading.of_facts (tree := secondCaseTree) secondCaseReadingFacts ?_ secondCase_table
     (fun _ _ => rfl) (fun path row hc _ => secondCase_total path row hc) ?_ ?_
     secondCase_lengths ?_ ?_ secondCaseTypes_read secondCasePlaces_read secondCaseRows_read ?_ ?_
-    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl)
+    (fun _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) (fun _ => mtTyped_u64)
   · obtain ⟨toks, h⟩ := secondCaseParses
     exact ⟨_, _, toks, h⟩
   · refine ⟨MT.ownedTy?, ?_, secondCaseQueries, ?_⟩

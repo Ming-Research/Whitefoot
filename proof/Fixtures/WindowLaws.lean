@@ -241,7 +241,7 @@ holding one element and two empty slots. -/
 def readable (slots : List Nat) (first : Owned := u 5) : Bool :=
   let s := storeOf [("xs", .owned (window [first] 3))]
   let es := slots.map fun i => (⟨rootOf "xs", [Layout.slots, i]⟩ : Place)
-  SourcedReads.heldRead StateCounter.cx s (projectRange s es) (T.arr u64) (.range (pl "xs") es [])
+  SourcedReads.heldRead StateCounter.cx s (projectRange s es) (T.arr u64) (.range (pl "xs").run es [])
 
 #guard readable [0] && readable []
 -- An element with no value, and one of another type.

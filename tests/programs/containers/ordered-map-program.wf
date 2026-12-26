@@ -537,7 +537,7 @@ fn ordered_test_owned_unordered_visit(env: &OrderedOwnerLedger, key: &OrderedOwn
   return unit;
 }
 
-fn ordered_test_owned_snapshot(env: &OrderedOwnerLedger, key: &OrderedOwnedNode, value: &OrderedOwnedNode) -> result: OrderedOwnedNode reads(key), writes(value), writes(env) {
+fn ordered_test_owned_snapshot(env: &OrderedOwnerLedger, key: &OrderedOwnedNode, value: &OrderedOwnedNode) -> result: OrderedOwnedNode reads(key), writes(env), writes(value) {
   set env^.callbacks = env^.callbacks +wrap 1_u64;
   if key^.child.inner.serial != 34_u64 {
     ordered_test_fail(model: &env^.model);

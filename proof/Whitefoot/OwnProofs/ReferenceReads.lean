@@ -28,14 +28,14 @@ theorem reference_not_placed (at_ : acc.place = Place.binding act r) (untyped : 
   simp only [accessHeld, placed] at held
   split at held
   · rename_i sel fresh
-    obtain ⟨within, typed⟩ := Bool.and_eq_true_iff.mp held
+    obtain ⟨within, typed⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1
     have mem := List.contains_iff_mem.mp within
     by_cases last : ∃ i, p.steps.getLast? = some (.measure i)
     · obtain ⟨i, last⟩ := last
-      obtain ⟨q, _, eq, _⟩ := RowShape.fresh_measure last fresh mem
+      obtain ⟨q, _, _, eq, there, _⟩ := RowShape.fresh_measure last fresh mem
       rw [at_] at eq
-      have path := congrArg Place.path eq
-      simp [Place.binding, Place.below] at path
+      have root : q.root = .binding act r := (congrArg Place.root eq).symm
+      simp [RowEdit.addressTy, root, untyped] at there
     · unfold RowEdit.editTyped at typed
       rw [ite_eq_left (by rw [read]; rfl)] at typed
       split at typed
@@ -51,7 +51,7 @@ resolution of `p` is of a variable the resolution goes through, or of the
 binding a subscript of `p` is captured from. The binding holds something, as
 where the read is defined: a key's byte may be read at a place that holds
 nothing (`keyHeld`). -/
-theorem reference_named {kw : KeyWidths} {dests : List Place}
+theorem reference_named {kw : ReadWidths} {dests : List Place}
     (at_ : acc.place = Place.binding act r) (untyped : rt (.binding act r) = none) (read : acc.kind = .read)
     (there : s.get? (Place.binding act r) ≠ none)
     (value : ∀ v, s.get? (Place.binding act r) ≠ some (.owned v))
