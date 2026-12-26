@@ -31,7 +31,8 @@ for m in order: closure[m] = set(imports[m]).union(*[closure[i] for i in imports
 under = {m for m in order if m.startswith('Whitefoot.OwnProofs')}
 low = under.union(*[closure[m] for m in under])
 above = {m for m in order if m not in low and closure[m] & under}
-home = {'own': low, 'others': set(order) - low - above, 'users': above}[os.environ['PART']]
+target = 'Fixtures.ObjectControls'
+home = {'trial': closure[target] | {target}, 'own': low, 'others': set(order) - low - above, 'users': above}[os.environ['PART']]
 need = home.union(*[closure[m] for m in home])
 order = [m for m in order if m in need]
 kept = {}
@@ -122,7 +123,7 @@ for m in order:
     if m not in home or m in base or not l.exists() or (m not in new and m not in failed): continue
     text = l.read_text()
     text = '\n'.join(x for x in text.split('\n'))
-    if not text.strip(): continue
+    if not text.strip() or (os.environ['PART'] == 'trial' and not m.startswith('Fixtures')): continue
     bad += 1
     print(f'===== {src[m].relative_to(root)}')
     parts = re.split(r'(?m)^(?=\S+\.lean:\d+:\d+: )', text)
