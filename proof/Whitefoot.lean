@@ -1510,6 +1510,7 @@ import Whitefoot.DescribeProof.Expressions.AtomForms
 import Whitefoot.DescribeProof.Expressions.OperationRow
 import Whitefoot.DescribeProof.Expressions.OperandTrees
 import Whitefoot.DescribeProof.Expressions.Operations
+import Whitefoot.DescribeProof.Expressions.Arguments
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
