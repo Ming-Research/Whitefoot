@@ -1063,8 +1063,7 @@ type Terms = [(ValueId, Num)];
 /// Whether `value` exists at the fork and is no join's joined value, nor one
 /// read back.
 fn plain_at_fork(state: &State<'_>, value: ValueId, at_fork: &AtFork) -> bool {
-    let _ = branches::written(state, value);
-    at_fork.has(state, value)
+    state.join_of(branches::written(state, value)).is_none() && at_fork.has(state, value)
 }
 
 /// The form a comparison an input states gives a part where every other value
