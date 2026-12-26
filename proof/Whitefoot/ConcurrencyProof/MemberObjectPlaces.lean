@@ -74,9 +74,14 @@ structure Valid (o : ObjId) (r : Root) (m : Machine P) : Prop extends ValidAny o
 
 theorem initialAny [Code C P] (c : C) (root : RootTarget o r) :
     ValidAny o r (Machine.start c) := by
-  refine ⟨root, rfl, fun h => (h rfl).elim, fun h => (h rfl).elim, ?_,
-    fun _ => by first | exact Nat.zero_le _ | simp [Machine.counts, Machine.start]⟩
-  simp [Machine.start, Thread, Frames, HeldAway, Mode.begun]
+  have none : life (Machine.start c : Machine P) o = none ↔ (Machine.start c : Machine P).obj? o = none := by
+    unfold life
+    exact Option.map_eq_none_iff
+  refine ⟨root, rfl,
+    fun h => Nat.lt_of_not_le fun le => h (none.mpr (Machine.start_obj?_none.mpr le)),
+    fun h => Machine.start_created fun e => h (none.mpr e), ?_,
+    fun h => Machine.start_obj?_none.mp (none.mp h)⟩
+  simp [Machine.start, Machine.startAt, Thread, Frames, HeldAway, Mode.begun]
 
 theorem initial [Code C P] (c : C) (target : Target o r) :
     Valid o r (Machine.start c) :=

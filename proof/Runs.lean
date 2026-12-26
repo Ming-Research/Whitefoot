@@ -9,6 +9,7 @@ import SpecText
 import Overlay
 import Fixtures.Types
 import Fixtures.OwnershipCases
+import Fixtures.EntryArguments
 import Fixtures.Probes
 import Fixtures.RecordSites
 import Whitefoot.ReadRecords.Program
@@ -2031,6 +2032,7 @@ def main : IO UInt32 := do
     |>.map (fun l => ofChars (l.toList.filter (!·.isWhitespace)))
     |>.filter fun l => !l.isEmpty && !l.startsWith "#"
   let breakFree ← IO.FS.readFile "../tests/conformance/cases/ent5-pos-break-free-inner-return-kill.wf"
+  let labelRepeated ← IO.FS.readFile "../tests/conformance/cases/reject-sysentry-label-repeated.wf"
   -- One entry a line, in name order: a new entry goes at its name's place.
   let mut problems : Array String := List.toArray <| []
     ++ armScopeEndProbeProblems
@@ -2038,6 +2040,7 @@ def main : IO UInt32 := do
     ++ declaredTypeProbeProblems
     ++ headerWritesProbeProblems breakFree
     ++ joinProbeProblems
+    ++ OwnFixture.EntryArguments.labelRepeatedProblems labelRepeated
     ++ matchCornerProbeProblems
     ++ matchProbeProblems
     ++ monitorProbeProblems
