@@ -27,6 +27,25 @@ On item 1103's branch a constant of a generic struct with an invariant, or of
 a struct whose invariant relates sums, stops as unsupported, whether its
 values satisfy the invariant or not (run 51507146156).
 
+The same forms again on 2026-12-25, with main at c012c30e5 and item 1855's
+branch at 21d47537e merged (runs 51875169792 and 51875892055): every row that
+was run again gave the verdict above. The range clause of an interface's
+member was run only as a requirement. Further forms of those runs:
+
+| Form | Verdict under the draft's rules |
+| --- | --- |
+| `ensures r <= iand(a^[i].len, 1_u64)` | FN-9 |
+| `define low = iand(i, table[0_u64])` with a constant `table` | FN-8 |
+| a local invariant that reads `b.inner` after `let c = move b`, alone or before `table[1_u64]` | INV-1, for the form and not for the move |
+| `invariant k: n * x <= n * x` with a const generic `n` | INV-1 |
+| a constant of a source enum | CONST-2 |
+| a constant of a generic struct with an invariant, or of one whose invariant relates a sum | unsupported, `UnjudgedConstantInvariant` |
+| a constant whose values fail a plain comparison | TYPE-11 |
+
+One of the 150 ready lines reached its target,
+`const2-neg-enum-const-with-a-window-payload`. Its refusal is the one every
+enum constant gets, whatever its payload, so it does not show the payload's.
+
 ## The trial
 
 Based on item 1855's branch at 77427d51d. For a requirement, a postcondition
@@ -41,10 +60,10 @@ alone. Run 51510029794.
   four elements was rejected at REL-6 in the requirement.
 - `requires source^[i] == 1_u64` with `i` bounded was accepted, and without a
   bound rejected at REL-6.
-- 39 of the 125 ready lines of `../spec-redesign/T3-READY-LINES.jsonl` and
-  `../spec-redesign/T4-READY-LINES.jsonl` that name a verdict and have a case
-  file gave their target. The base branch was not run over the ready lines, so
-  a line of this table may need only item 1855.
+- 39 of the 125 ready lines of items 483 and 484 (now
+  `tests/conformance/next/ready/t3.jsonl` and `t4.jsonl`) that named a verdict
+  and had a case file gave their target. The base was not run over them then;
+  run 51875892055 shows that the merged base reaches only the last.
 
 | Ready line | Target reached |
 | --- | --- |
