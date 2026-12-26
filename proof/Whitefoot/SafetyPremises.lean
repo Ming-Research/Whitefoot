@@ -370,7 +370,10 @@ structure StatePremises : Prop where
   With it, and with `places`, by which the host supplies values, no step names
   a copy (`siteCode_copiesUnnamed`).
 
-No premise is of a reason of chapter 12's. In an accepted source contexts are
+- `reduces`: a site's join finds a value in each cell it reduces and in each
+  member's copy of it. It speaks of what the rows left there (#1879).
+
+No other premise is of a reason of chapter 12's. In an accepted source contexts are
 joined, joins have results and no statement starts a host function
 (`siteCode_joinsDefined`); acceptance and the ownership premises give that
 statements begin on live objects outside every other and hold no self-tail
@@ -394,6 +397,7 @@ structure ContextPremises : Prop where
   views : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src)
   cells : CellsStandForThemselves (R.code src) env (R.views src) (launchDenotes (w.launchReading src))
   names : ReaderNames (R.code src).base.params (R.code src).base.source
+  reduces : ReductionsAreDefined (P := SourcePt) (R.code src) env
 
 /-! ## The other reasons a row gives -/
 

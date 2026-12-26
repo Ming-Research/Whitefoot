@@ -194,7 +194,8 @@ theorem guardsDefined (accepts : R.Accepts src) (own : OwnershipPremises w src e
 /-- No strand is stuck for a reason of chapter 12's: at a join or for what the
 code is, for what acceptance judges (`siteCode_contextStops`), and where an
 atomic statement begins or at its guard, for that and what the bodies and
-their states say. No member waits, by the choice. -/
+their states say, and where a site's members are reduced, for what its cells
+hold (`ReductionsAreDefined`). No member waits, by the choice. -/
 theorem contextStopsExcluded (accepts : R.Accepts src) (own : OwnershipPremises w src env)
     (choice : PermittedLaunches (R.code src) env (R.judges src) (R.views src) (Machine.start (R.code src)))
     (h : ContextPremises w src env)
@@ -202,9 +203,10 @@ theorem contextStopsExcluded (accepts : R.Accepts src) (own : OwnershipPremises 
     (free : RaceFreeRuns (R.code src) env) : StopsExcluded (R.code src) env .contexts := by
   intro m s why reach stuck owner
   rcases siteCode_contextStops (c := R.code src) (sourceJudged accepts) h.sites h.follow texts reach
-      (noMemberWaits choice h free reach s) stuck owner with statement | guard
+      (noMemberWaits choice h free reach s) stuck owner with statement | guard | reduce
   · exact statementsDefined accepts own h texts free m s why reach stuck statement
   · exact guardsDefined accepts own h texts free m s why reach stuck guard
+  · exact h.reduces free m s why reach stuck reduce
 
 /-- No strand is stuck: each reason's part excludes it. -/
 theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProgress)

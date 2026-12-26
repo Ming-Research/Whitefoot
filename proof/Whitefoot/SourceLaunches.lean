@@ -48,13 +48,16 @@ theorem SiteCode.rowAt_straight (c : SiteCode) (pt : SourcePt) (act : ActId) :
     fun _ => sourceRowWith_straight _ _ _ _ _ _
   have plain : ∀ q, RowFinishes Control.Straight (c.plainRow q act) := fun q =>
     c.plainRow_finishes q act (source q) (fun _ => True.intro) fun _ _ _ _ => True.intro
+  have marked : ∀ q, RowFinishes Control.Straight (c.marking.plainRow q act) := fun q =>
+    c.marking.plainRow_finishes q act (sourceRowWith_straight _ _ _ _ _ _) (fun _ => True.intro)
+      fun _ _ _ _ => True.intro
   exact c.rowAt_cases pt act
     (K := fun r => RowFinishes Control.Straight r ∨
       ∃ s, c.siteAt pt = some s ∧ r = siteRow c.base.params c.base.source s pt act)
     (fun s site => .inr ⟨s, site, rfl⟩) (.inl (source pt)) (fun _ => .inl (plain pt))
     (.inl (.finish _ True.intro))
     (fun _ _ _ _ => .inl (memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro))
-    fun w _ _ => .inl (w.row_finishes act (fun _ => w.control_straight act) (plain _))
+    fun w _ _ => .inl (w.row_finishes act (fun _ => w.control_straight act) (marked _))
 
 /-- The members a site launches from a point: the entries `siteMember` gives a
 run's statements, or iterations of a counted loop, each with a value of its

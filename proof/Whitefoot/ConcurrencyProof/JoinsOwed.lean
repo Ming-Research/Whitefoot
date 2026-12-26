@@ -906,7 +906,8 @@ leave no context, a join finds the one it names, and a joined one has its
 binding's result. -/
 theorem joined (rows : w.Kept c G) (settle : RowsSettle c G) (reach : Reaches c env (Machine.start c) m)
     {s : StrandId} {why : String} (h : SourceStops.MachineStop c env m s why) :
-    (MemberWaits c m s ∧ why = whyMemberHost) ∨ why ∈ statementStops ∨ why ∈ guardStops := by
+    (MemberWaits c m s ∧ why = whyMemberHost) ∨ why ∈ statementStops ∨ why ∈ guardStops ∨
+      why ∈ reduceStops := by
   have ok := all rows settle reach
   -- The running frame's contexts, and its row's control.
   have runs : ∀ {st : Strand P} {f : Frame P} {callers : List (Frame P)}, RunningFrame c env m s st f →
@@ -921,7 +922,8 @@ theorem joined (rows : w.Kept c G) (settle : RowsSettle c G) (reach : Reaches c 
   cases h with
   | member waits eq => exact .inl ⟨waits, eq⟩
   | beginning _ _ _ _ mem => exact .inr (.inl mem)
-  | guard _ _ _ _ _ _ _ mem => exact .inr (.inr mem)
+  | guard _ _ _ _ _ _ _ mem => exact .inr (.inr (.inl mem))
+  | reducing _ _ mem => exact .inr (.inr (.inr mem))
   | leaving running eq row children left_ =>
     obtain ⟨at_, keeps⟩ := runs running eq
     have kept := own_execRow_finishes _ keeps row

@@ -183,9 +183,14 @@ theorem case_views : ViewsHaveTheirMembers overlapCaseCode overlapCaseCode.judge
       (((SourceSite.members overlapCaseCode.base.params overlapCaseCode.base.source
         { fn := "main", first := [2], count := 2 }).getD []).map (·.1)) := by
     simp only [pointViews, here, SourceSite.view, Option.getD_some]
-  refine ⟨⟨_, view, by decide +kernel⟩, fun i => ?_⟩
-  rw [view]
-  exact run_acc_none _ (by decide +kernel) i
+  have none : SourceSite.cells overlapCaseCode.base.params overlapCaseCode.base.source
+      { fn := "main", first := [2], count := 2 } = [] :=
+    List.eq_nil_of_length_eq_zero (by decide +kernel)
+  dsimp only
+  rw [none]
+  refine ⟨⟨_, view, by decide +kernel⟩, fun i => ?_, fun i x h => by simp at h⟩
+  rw [view, run_acc_none _ (by decide +kernel) i]
+  simp
 
 /-- The same views, each without its first member. -/
 def shortViews (pt : SourcePt) : SiteView SitePlace :=

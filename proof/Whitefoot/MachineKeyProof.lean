@@ -105,6 +105,20 @@ theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.par
       fun _ _ _ owed e he => by
         obtain ⟨p, gone, mem⟩ := owed e he
         exact hw.release p act gone e mem
+  have walks : c.marking.base.params.Walks c.marking.base.source W := by
+    refine ⟨hw.create, hw.release, hw.remaining, hw.resultRelease, hw.target, fun pt act w eq => ?_, hw.discarded,
+      hw.handleWalk⟩
+    have eq : (if c.marks pt.fn pt.pos then some TargetValue.vacant else c.base.params.displaced c.base.source pt act) =
+        some (.held w) := eq
+    split at eq
+    · cases eq
+    · exact hw.displaced pt act w eq
+  have marked : ∀ q, RowFinishes (FixedControl (atomicHeaderAt c.base.params c.base.source) W q act)
+      (c.marking.plainRow q act) := fun q =>
+    c.marking.plainRow_finishes q act (sourceRowOf_fixed walks posInfo q act) (fun _ => True.intro)
+      fun _ _ _ owed e he => by
+        obtain ⟨p, gone, mem⟩ := owed e he
+        exact hw.release p act gone e mem
   have outside : (∀ w, pt.caller ≠ some (.member w)) → ∀ ctl : Control SourcePt,
       FixedControl (atomicHeaderAt c.base.params c.base.source) W pt act ctl →
         FixedControl c.headerAt W pt act ctl := by
@@ -140,7 +154,7 @@ theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.par
       cases call
     · rw [role] at role'
       cases role'
-      refine w.row_finishes act (fun ctl h => ?_) (plain _)
+      refine w.row_finishes act (fun ctl h => ?_) (marked _)
       cases ctl with
       | atomicBegin _ header _ =>
         have h : header = atomicHeaderAt c.base.params c.base.source { pt with caller := .none } act := h

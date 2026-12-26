@@ -366,10 +366,9 @@ end RowFinishes
 
 /-! ## The construct table and the site rows -/
 
-/-- What a source row guarantees at a start and at an overlap site. -/
+/-- What a source row guarantees at a start. -/
 def Control.Plain : Control P → Prop
   | .start _ args _ _ _ => ∀ a ∈ args, ∃ v, a.2 = .owned v
-  | .overlap _ cells _ => cells = []
   | _ => True
 
 /-- A whole-statement start accounts for a `join`. A `joinOne` is at an
@@ -831,7 +830,7 @@ theorem siteRow_finishes (prm : RowParams) (src : Source) (s : SourceSite) (pt :
   dsimp only
   repeat' first
     | exact .outside _
-    | exact .finish _ rfl
+    | exact .finish _ True.intro
     | exact readRefs_finishes _ (fun _ => .finish _ True.intro) _ _
     | split
 
@@ -867,10 +866,6 @@ theorem MemberAt.control_plainEnds (w : MemberAt) (own : ActId) {c : Control Sou
     show w.held own b.2 = _
     rw [eq]
     rfl
-  | overlap ms cells q =>
-    have none : cells = [] := h
-    subst none
-    rfl
   | _ => exact True.intro
 
 theorem SiteCode.rowAt_finishes (c : SiteCode) (pt : SourcePt) (act : ActId) :
@@ -879,9 +874,12 @@ theorem SiteCode.rowAt_finishes (c : SiteCode) (pt : SourcePt) (act : ActId) :
     fun _ => sourceRowWith_finishes _ _ _ _ _ _
   have plain : ∀ q, RowFinishes Control.Plain (c.plainRow q act) := fun q =>
     c.plainRow_finishes q act (source q) (fun _ => True.intro) fun _ _ _ _ => True.intro
+  have marked : ∀ q, RowFinishes Control.Plain (c.marking.plainRow q act) := fun q =>
+    c.marking.plainRow_finishes q act (sourceRowWith_finishes _ _ _ _ _ _) (fun _ => True.intro)
+      fun _ _ _ _ => True.intro
   exact c.rowAt_cases pt act (fun _ _ => siteRow_finishes _ _ _ _ _) (source pt) (fun _ => plain pt)
     (.finish _ True.intro) (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
-    fun w _ _ => w.row_finishes act (fun _ => w.control_plainEnds act) (plain _)
+    fun w _ _ => w.row_finishes act (fun _ => w.control_plainEnds act) (marked _)
 
 theorem MemberAt.control_namesNoWord (w : MemberAt) (own : ActId) {c : Control SourcePt} (h : c.NamesNoWord) :
     (w.control own c).NamesNoWord := by
@@ -899,9 +897,12 @@ theorem SiteCode.rowAt_namesNoWord (c : SiteCode) (pt : SourcePt) (act : ActId) 
     fun _ => sourceRowWith_namesNoWord _ _ _ _ _ _
   have plain : ∀ q, RowFinishes Control.NamesNoWord (c.plainRow q act) := fun q =>
     c.plainRow_finishes q act (source q) (fun _ => True.intro) fun _ _ _ _ => True.intro
+  have marked : ∀ q, RowFinishes Control.NamesNoWord (c.marking.plainRow q act) := fun q =>
+    c.marking.plainRow_finishes q act (sourceRowWith_namesNoWord _ _ _ _ _ _) (fun _ => True.intro)
+      fun _ _ _ _ => True.intro
   refine c.rowAt_cases pt act (fun s _ => ?_) (source pt) (fun _ => plain pt)
     (.finish _ True.intro) (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
-    fun w _ _ => w.row_finishes act (fun _ => w.control_namesNoWord act) (plain _)
+    fun w _ _ => w.row_finishes act (fun _ => w.control_namesNoWord act) (marked _)
   unfold siteRow
   dsimp only
   repeat' first
@@ -919,17 +920,5 @@ theorem siteCode_guardsNameNoWord (c : SiteCode) : GuardsNameNoWord c := by
 theorem siteCode_startArgsAreValues (c : SiteCode) : StartArgsAreValues c := by
   intro pt act r s s' accs entry args dest next walk h
   exact own_execRow_finishes r (c.rowAt_finishes pt act) h
-
-theorem siteCode_cellsAccumulate (c : SiteCode) (T : Place → Owned → Prop) : CellsAccumulate c T := by
-  intro env m m₀ m₁ m₂ st st₁ f g callers rest s' accs members cells next k i cl w₁ w₂ store₁ store₂
-    _ _ _ _ _ hrow _ _ _ _ _ _ _ hcell
-  have empty : cells = [] := own_execRow_finishes st.reach (c.rowAt_finishes f.point f.act) hrow
-  simp [empty] at hcell
-
-theorem siteCode_cellsLawfulIn (c : SiteCode) (T : Place → Owned → Prop) (env : Env)
-    (m : Machine SourcePt) : CellsLawfulIn c T env m := by
-  intro m₀ st f callers s' accs members cells next cl _ _ _ _ _ hrow hcell
-  have empty : cells = [] := own_execRow_finishes st.reach (c.rowAt_finishes f.point f.act) hrow
-  simp [empty] at hcell
 
 end Kernel

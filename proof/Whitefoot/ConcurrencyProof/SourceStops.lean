@@ -9,11 +9,10 @@ import Whitefoot.Realizes
 # Why a strand of a source's code is stuck
 
 In an execution of a source's code each point a strand goes on at is of the
-source, or a member's entry or return at its site, no join has a cell to
-reduce, and each begun statement's guard is one the rows give (`Strand.Settled`).
+source, or a member's entry or return at its site, and each begun statement's guard is one the rows give (`Strand.Settled`).
 So each reason a strand is stuck for has an owner, and is none of those the code
 excludes, where no member's next step waits (`SourceStops.fine`); and it is one
-a row may give, or one the machine gives at a start's join, at an atomic
+a row may give, or one the machine gives at a start's join, at a site's join, at an atomic
 statement's beginning, at its guard or where a member waits
 (`SourceStops.stopped`). `SourceJoins.lean` gives both of the code of an
 accepted source.
@@ -29,7 +28,7 @@ variable {C P : Type}
 /-- What a mode of a source's code goes on at, and with. -/
 def Mode.Settled (G : P → Prop) : Mode P → Prop
   | .run => True
-  | .joining _ cells n => cells = [] ∧ G n
+  | .joining _ _ n => G n
   | .host _ _ _ n _ => G n
   | .atomic _ h _ n => h.Settled ∧ G n
 
@@ -300,7 +299,7 @@ private theorem own (rows : RowsRunSettled c env G) (reach : Reaches c env (Mach
             (rows m s st f _ _ _ ⟨reach, live, hs, owes, mode, callers, eq⟩ (frames f List.mem_cons_self) row)
           rw [Machine.noteClaims_strands, Machine.emit_strands]
     · rename_i ids cells next eq
-      have mode : cells = [] ∧ G next := by
+      have mode : G next := by
         have mode := hst.2
         have eq : st.mode = .joining ids cells next := eq
         rw [eq] at mode
@@ -312,7 +311,7 @@ private theorem own (rows : RowsRunSettled c env G) (reach : Reaches c env (Mach
           split at h
           · rename_i joined
             cases h
-            refine set (keep hm ?_) (goto hst.1 mode.2 True.intro)
+            refine set (keep hm ?_) (goto hst.1 mode True.intro)
             exact (Machine.emit_strands _ _ _).trans ((OwnStep.joinResults_strands _ joined).trans
               ((OwnStep.reduceCells_strands _ reduced).trans (Machine.emit_strands _ _ _)))
           · cases h
@@ -501,6 +500,30 @@ private theorem begin_reason {o : ObjId} (h : beginStatement m s o = .error why)
 
 /-- A join is stuck for a write, or for a joined strand that has a place for
 its result and left none. -/
+private theorem reduce_reason {s : StrandId} {r : StrandReach} {acts : List ActId} {why : String} :
+    ∀ (i : Nat) (cells : List Cell) (m : Machine P), reduceCells m s r acts i cells = .error why →
+      RowFine why ∨ why ∈ reduceStops
+  | _, [], _, h => by cases h
+  | i, cl :: cells, m, h => by
+    unfold reduceCells at h
+    split at h
+    · exact reduce_reason (i + 1) cells _ h
+    · rename_i failed
+      cases h
+      unfold reduceCell at failed
+      dsimp only at failed
+      split at failed
+      · split at failed
+        · split at failed
+          · cases failed
+            exact .inr (by decide +kernel)
+          · exact .inl (write_fine failed)
+        · cases failed
+          exact .inr (by decide +kernel)
+      · split at failed
+        · exact .inl (write_fine failed)
+        · cases failed
+
 private theorem results_reason {r : StrandReach} :
     ∀ {ids : List StrandId} {m : Machine P}, joinResults m s r ids = .error why → RowFine why ∨
       why = whyNoResult ∧ ∃ i ∈ ids, ∃ x, m.strand? i = some x ∧ x.resultTo.isSome = true ∧ x.result = none
@@ -722,6 +745,8 @@ inductive MachineStop (c : C) (env : Env) (m : Machine P) (s : StrandId) (why : 
       m.strand? s = some st → st.mode = .joining ids cells next → i ∈ ids → m.strand? i = some x →
       x.completed = true → x.resultTo.isSome = true → x.result = none → why = whyNoResult →
       MachineStop c env m s why
+  | reducing {st : Strand P} {ids : List StrandId} {cells : List Cell} {next : P} : m.strand? s = some st →
+      st.mode = .joining ids cells next → why ∈ reduceStops → MachineStop c env m s why
   | guard {st : Strand P} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} : m.ended = none →
       m.strand? s = some st → st.pending = [] → st.mode = .atomic o hd seen next → hd.words = [] →
       m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false →
@@ -763,16 +788,16 @@ theorem stopped (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c)
           · exact .inr (.joining running eq row
               (fun i mem x found => no i mem x ((afterRow_strand m st.id _ _ i).trans found)) rfl)
     · rename_i ids cells next eq
-      have none : cells = [] := by
-        have mode := hst.2
-        have eq : st.mode = .joining ids cells next := eq
-        rw [eq] at mode
-        exact mode.1
-      subst none
-      simp only [reduceCells] at h
+      have eq : st.mode = .joining ids cells next := eq
       split at h
       · cases h
       · rename_i waits
+        split at h
+        rotate_left
+        · rename_i failed
+          cases h
+          exact (reduce_reason _ _ _ failed).imp id (.reducing hs eq)
+        rename_i reduced
         split at h
         · cases h
         · rename_i failed
@@ -780,7 +805,7 @@ theorem stopped (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c)
           rcases results_reason failed with fine | ⟨rfl, i, mem, x, found, to, no⟩
           · exact .inl fine
           · have found : m.strand? i = some x := by
-              simpa only [Machine.strand?, Machine.emit_strands] using found
+              simpa only [Machine.strand?, OwnStep.reduceCells_strands _ reduced, Machine.emit_strands] using found
             have done : x.completed = true := by
               have no := List.find?_eq_none.mp waits i mem
               simpa [found] using no
@@ -820,6 +845,9 @@ theorem fine (rows : RowsSettle c G) (reach : Reaches c env (Machine.start c) m)
       exact all why mem
     | guard _ _ _ _ _ _ _ mem =>
       have all : ∀ r ∈ guardStops, Fine r := by decide +kernel
+      exact all why mem
+    | reducing _ _ mem =>
+      have all : ∀ r ∈ reduceStops, Fine r := by decide +kernel
       exact all why mem
     | leaving _ _ _ _ left_ => rcases left_ with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide +kernel
     | joining _ _ _ _ eq | received _ _ _ _ _ _ _ eq =>

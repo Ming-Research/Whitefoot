@@ -134,6 +134,9 @@ theorem statementStops_never (reach : Reaches R.code R.env (Machine.start R.code
     | guard _ _ _ _ _ _ _ mem =>
       have apart : ∀ r ∈ guardStops, r ∉ statementStops := by decide +kernel
       exact apart why mem
+    | reducing _ _ mem =>
+      have apart : ∀ r ∈ reduceStops, r ∉ statementStops := by decide +kernel
+      exact apart why mem
 
 /-- SHARE-2 and SHARE-3: no strand is stuck at the guard of an atomic
 statement, where the code's guards only read. -/
@@ -149,6 +152,9 @@ theorem guardStops_never (headers : HeadersMatchTheirStatements R)
   · cases stop with
     | beginning _ _ _ _ mem =>
       have apart : ∀ r ∈ statementStops, r ∉ guardStops := by decide +kernel
+      exact apart why mem
+    | reducing _ _ mem =>
+      have apart : ∀ r ∈ reduceStops, r ∉ guardStops := by decide +kernel
       exact apart why mem
     | leaving _ _ _ _ left_ => rcases left_ with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> decide +kernel
     | member _ eq | joining _ _ _ _ eq | received _ _ _ _ _ _ _ eq =>

@@ -80,7 +80,7 @@ at the launch of a site inside it, is the source's row at the same point, its
 names moved to the activations they belong to. -/
 def MemberRuns (c : SiteCode) (w : MemberAt) : Prop :=
   ∀ (q : SourcePt) (own : ActId), c.siteAt q = none → q.caller = some (.member w) → q.phase ≠ memberReturnPhase →
-    Code.rowAt c q own = w.row own (c.plainRow { q with caller := none } own)
+    Code.rowAt c q own = w.row own (c.marking.plainRow { q with caller := none } own)
 
 namespace SiteCode
 
@@ -347,14 +347,14 @@ def SourceSiteArguments : Prop :=
       (before after : Store) (acc events : List RowEvent) ms cells next,
     c.siteAt pt = some s → s.form = .run →
     execRow r (Code.rowAt c pt caller) before acc = .ok after events (.overlap ms cells next) →
-    Code.rowAt c pt caller = .finish (.overlap ms [] next) ∧
-    after = before ∧ events = acc ∧ cells = [] ∧
+    Code.rowAt c pt caller = .finish (.overlap ms cells next) ∧
+    after = before ∧ events = acc ∧ cells = s.launchCells c.base.params c.base.source pt caller ∧
     (∃ f, c.base.source.fn? s.fn = some f ∧ ms.length = s.positions.length ∧
       ∀ (k : Nat) (h : k < ms.length) (h' : k < s.positions.length),
         SiteCode.Entered c s f pt.inside caller pt.refs s.positions[k] ms[k]) ∧
     ∀ (m : Machine SourcePt) (st o : StrandId) (site : Nat),
       (inOrderMembers m o site 0 ms).2.map Frame.point = ms.map Prod.fst ∧
-      (startMembers m st o site [] r 0 ms).1.strands.map (fun t => t.frames.map Frame.point) =
+      (startMembers m st o site cells r 0 ms).1.strands.map (fun t => t.frames.map Frame.point) =
         m.strands.map (fun t => t.frames.map Frame.point) ++ (ms.map Prod.fst).map (fun q => [q])
 
 theorem sourceSiteArguments : SourceSiteArguments := by

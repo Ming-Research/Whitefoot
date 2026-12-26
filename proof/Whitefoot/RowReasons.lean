@@ -31,8 +31,7 @@ machine gives the first at a member's waiting host call or end of the
 execution; `membersNeverWait` excludes it, from the choice, the waits and the
 places. What the code is excludes the others. -/
 def codeStops : List String :=
-  [whyMemberHost, "a strand with no activation", "a member's copy holds no value",
-   "a reduced cell that holds no value", "a member entry without its site",
+  [whyMemberHost, "a strand with no activation", "a member entry without its site",
    "no statement at a member's position", "a member that moves a part of a binding",
    "a site in no function of the source", "a member with no call of a function of the source",
    "a member that is no expression statement"]
@@ -67,8 +66,11 @@ def guardStops : List String :=
    "a guard's test reads a one-word cell at the point",
    "a guard that writes, consumes or claims"]
 
+/-- The reasons of the reduction at an overlap site's join [WAIT-2]. -/
+def reduceStops : List String := ["a member's copy holds no value", "a reduced cell that holds no value"]
+
 /-- Every reason `stopTable` gives chapter 12. -/
-def contextTexts : List String := codeStops ++ joinStops ++ statementStops ++ guardStops
+def contextTexts : List String := codeStops ++ joinStops ++ statementStops ++ guardStops ++ reduceStops
 
 theorem context_text {why : String} (h : stuckOwner why = some .contexts) : why ∈ contextTexts := by
   unfold stuckOwner at h
@@ -107,6 +109,10 @@ def StatementsAreDefined (c : C) (env : Env) : Prop := NoneStuckFor c env statem
 statement's point [SHARE-2, SHARE-3]. -/
 def GuardsAreDefined (c : C) (env : Env) : Prop := NoneStuckFor c env guardStops
 
+/-- Each join of an overlap site finds a value in each cell it reduces and in
+each copy it combines [WAIT-2]. -/
+def ReductionsAreDefined (c : C) (env : Env) : Prop := NoneStuckFor c env reduceStops
+
 end Stops
 
 /-- A reason with an owner that is none of those a source's code excludes. -/
@@ -116,7 +122,7 @@ abbrev Fine (why : String) : Prop := stuckOwner why ≠ none ∧ why ∉ codeSto
 an accepted source's does (`RowStands`). The machine gives the others of them,
 at the row's control, at a join or at a guard. The third of `guardStops` is a
 guard's row's alone (`rowTest`). -/
-def machineStops : List String := statementStops ++ guardStops ++ joinStops
+def machineStops : List String := statementStops ++ guardStops ++ (joinStops ++ reduceStops)
 
 /-- A reason a row of a source's code gives itself. -/
 abbrev RowFine (why : String) : Prop := Fine why ∧ why ∉ machineStops
@@ -198,8 +204,7 @@ def Test.Fine : Test → Prop
 no one-word cell before the point. -/
 def Atomic.Settled (h : Atomic) : Prop := h.words = [] ∧ ∀ vs, (h.test vs).Fine
 
-/-- A control of a source's code: the points it goes on at satisfy `G`, a site
-accumulates no cell, and it is no close and no input, which no row makes. -/
+/-- A control of a source's code: the points it goes on at satisfy `G`, and it is no close and no input, which no row makes. -/
 def Control.Settled (G : P → Prop) : Control P → Prop
   | .goto n => G n
   | .call e _ _ r => G e ∧ G r
@@ -208,7 +213,7 @@ def Control.Settled (G : P → Prop) : Control P → Prop
   | .start e _ _ n _ => G e ∧ G n
   | .join n => G n
   | .joinOne _ n => G n
-  | .overlap ms cells n => (∀ e ∈ ms, G e.1) ∧ cells = [] ∧ G n
+  | .overlap ms _ n => (∀ e ∈ ms, G e.1) ∧ G n
   | .create _ _ _ _ n => G n
   | .share _ _ n => G n
   | .close _ _ _ => False
@@ -1010,9 +1015,8 @@ private theorem control_placed {w : MemberAt} (hw : c.hasMember w = true) (own :
   | call _ _ _ _ => exact ⟨entries _ _ _ _ rfl, next_placed hw h.2⟩
   | start _ _ _ _ _ => exact ⟨h.1.placed, next_placed hw h.2⟩
   | overlap ms cells next =>
-    obtain ⟨members, none, after⟩ := h
-    subst none
-    refine ⟨fun e he => ?_, rfl, next_placed hw after⟩
+    obtain ⟨members, after⟩ := h
+    refine ⟨fun e he => ?_, next_placed hw after⟩
     obtain ⟨x, hx, rfl⟩ := List.mem_map.mp he
     exact next_placed hw (members x hx)
   | atomicBegin _ header _ =>
@@ -1073,6 +1077,18 @@ theorem plainRow_ends (texts : ReaderTexts c.base.params c.base.source) {pt : So
     · split
       · exact ends_edge (mk := fun q _ => q) fun _ _ none => .inl none
       · exact source
+
+/-- The reader's parameters give the same texts where a member's marks displace
+no value. -/
+theorem marking_texts (texts : ReaderTexts c.base.params c.base.source) :
+    ReaderTexts c.marking.base.params c.marking.base.source :=
+  ⟨texts.operation, texts.callee, texts.outcome, texts.supplied, texts.host⟩
+
+/-- And a statement stands there as it does in the source. -/
+theorem marking_stands {f : SourceFn} {pt : SourcePt} {s : Tree}
+    (h : RowStands c.base.params c.base.source f pt s) :
+    RowStands c.marking.base.params c.marking.base.source f pt s :=
+  ⟨h.binds, h.whole, h.host, h.tail⟩
 
 theorem inRun_of {s : SourceSite} (hs : s ∈ c.sites) (form : s.form = .run) {p : SPos}
     (hp : p ∈ s.positions) : c.inRun s.fn p = true :=
@@ -1154,11 +1170,11 @@ private theorem siteRow_ends (formed : SitesFormed c) {s : SourceSite} {pt : Sou
             let w := loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))
             .finish (.overlap ((List.range (upper - lower).toNat).map fun (k : Nat) =>
                 (w.next { fn := s.fn, pos := first.1, phase := first.2 },
-                  (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: (w.inputs ++ pt.refs))) []
-              (backTo pt.inside { fn := s.fn, pos := s.first, phase := leavePhase 1 }))
+                  (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: (w.inputs ++ pt.refs)))
+              (s.launchCells c.base.params c.base.source pt act) (backTo pt.inside { fn := s.fn, pos := s.first, phase := leavePhase 1 }))
           | _, _, _ => .outside whyNormalExit) := by
       split
-      · refine .finish _ ⟨fun e he => ?_, rfl, backTo_placed held rfl⟩
+      · refine .finish _ ⟨fun e he => ?_, backTo_placed held rfl⟩
         obtain ⟨_, _, rfl⟩ := List.mem_map.mp he
         exact next_placed (region _) (.inl rfl)
       · exact .outside _ (by decide +kernel)
@@ -1179,7 +1195,7 @@ private theorem siteRow_ends (formed : SitesFormed c) {s : SourceSite} {pt : Sou
       exact ⟨relaunch_site site form refs, held⟩
     split
     · exact .outside _ (by decide +kernel)
-    · refine .finish _ ⟨fun e he => ?_, rfl, backTo_placed held rfl⟩
+    · refine .finish _ ⟨fun e he => ?_, backTo_placed held rfl⟩
       obtain ⟨p, hp, eq⟩ := each e he
       have run := inRun_of hs form hp
       obtain ⟨pi, info, ⟨called, moves, entry⟩ | entry⟩ := siteMember_entry eq
@@ -1235,7 +1251,7 @@ theorem SiteCode.rowAt_ends {c : SiteCode} (formed : SitesFormed c)
     intro ctl h
     cases ctl with
     | call _ _ _ _ | start _ _ _ _ _ => exact ⟨h.1.placed, h.2.placed⟩
-    | overlap _ _ _ => exact ⟨fun e he => (h.1 e he).placed, h.2.1, h.2.2.placed⟩
+    | overlap _ _ _ => exact ⟨fun e he => (h.1 e he).placed, h.2.placed⟩
     | atomicBegin _ _ _ => exact ⟨h.1, h.2.placed⟩
     | ret _ | endExecution _ _ _ _ => exact True.intro
     | close _ _ _ | input _ _ => exact h.elim
@@ -1271,7 +1287,8 @@ theorem SiteCode.rowAt_ends {c : SiteCode} (formed : SitesFormed c)
         · exact .finish _ True.intro
         · rename_i on
           refine w.row_ends act (fun ctl h => control_placed placed act h ?_) (by decide +kernel)
-            (plainRow_ends texts rfl (stands (.inr ⟨⟨w, role⟩, by simpa using on⟩)) act)
+            (plainRow_ends (c := c.marking) (marking_texts texts) rfl (fun f pi s fn info rows =>
+              marking_stands (stands (.inr ⟨⟨w, role⟩, by simpa using on⟩) f pi s fn info rows)) act)
           intro e _ _ _ eq
           subst eq
           exact h.1.placed
