@@ -15,7 +15,8 @@ use super::super::derive::Outcome;
 use super::super::relation::{Formed as FormedRelation, Relation};
 use super::super::sources::contracts::{Binder, Contract, clause_measures, owed_reads, relation_bounds, selection_goal};
 use super::super::sources::derivation::Derivation;
-use super::super::sources::obligations::{DraftKind, Formed, RecordKind};
+use super::super::sources::obligations::{Formed, RecordKind};
+use super::super::sources::own::OwnKey;
 use super::super::sources::{Certified, Claim, Goal, Slot, Unsupported, Walk, payloads};
 use super::super::state::facts::{ClauseName, Fact};
 use super::super::state::{Point, State, StateFailure};
@@ -59,9 +60,9 @@ pub(crate) fn record(
     }
     // One the active checker has no form of has no record of its reads.
     let moved = if contract.moved { contract.selections() } else { Vec::new() };
-    for selection in moved {
+    for (read, selection) in moved.into_iter().enumerate() {
         let formed = selection_goal(walk, state, &binder, RelationPlace::LocalInvariant, contract, selection, &[])?;
-        bounded &= walk.draft_bound(state, derivation, point, DraftKind::MovedLocalReads, (&entry.site, formed))?;
+        bounded &= walk.draft_bound(state, derivation, OwnKey::read(point, &contract.node, read), formed)?;
     }
     let (claim, fact) = match relation {
         FormedRelation::Plain(relation) => match binder.instance(state, relation)? {

@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 use std::sync::PoisonError;
 
+use super::super::active_rules::ActiveRules;
 use super::super::analysis_form::self_call::{self, ContractInputs};
 use super::super::kernel::derive::Outcome;
 use super::super::kernel::derive::instances::Ceiling;
@@ -839,8 +840,8 @@ impl Checker<'_, '_> {
     /// limit [INV-2]. Judged once the invariants are formed, since an
     /// invariant may name a constant.
     pub(super) fn judge_constant_invariants(&self, items: &[NodeId]) -> Result<(), CheckStop> {
-        let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
-        if self.types.type_invariants.is_empty() && !draft {
+        let active = ActiveRules::of(self.types.declarations.rule_set());
+        if self.types.type_invariants.is_empty() && active.is_some() {
             return Ok(());
         }
         for node in self.types.declarations.constant_order(items)? {
@@ -863,10 +864,9 @@ impl Checker<'_, '_> {
                 .tree
                 .first_child_with(node, Production::Cvalue)?
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-            if draft {
-                self.types.judge_constructions(value_node, constant)?;
-            } else {
-                self.judge_constant_value(value_node, &constant.value)?;
+            match active {
+                Some(active) => self.judge_constant_value(active, value_node, &constant.value)?,
+                None => self.types.judge_constructions(value_node, constant)?,
             }
         }
         Ok(())
@@ -875,7 +875,7 @@ impl Checker<'_, '_> {
     /// One written `cvalue` and its value: nested constructions first, then
     /// this one's own invariants. A `cvalue` naming another constant writes
     /// no construction here; that constant's declaration judged its own.
-    fn judge_constant_value(&self, node: NodeId, value: &CheckedValue) -> Result<(), CheckStop> {
+    fn judge_constant_value(&self, active: ActiveRules, node: NodeId, value: &CheckedValue) -> Result<(), CheckStop> {
         let (
             nested,
             CheckedValue::Struct {
@@ -900,7 +900,7 @@ impl Checker<'_, '_> {
             return Ok(());
         }
         for (child, child_value) in nested.iter().zip(nested_values) {
-            self.judge_constant_value(*child, child_value)?;
+            self.judge_constant_value(active, *child, child_value)?;
         }
         let CheckedValue::Struct {
             ty: CheckedType::Nominal(nominal),
@@ -917,6 +917,7 @@ impl Checker<'_, '_> {
             .flatten()
         {
             if let Some(issue) = crate::semantic::range_judgment::judge_constant_invariant(
+                active,
                 clause,
                 value,
                 self.types.declarations.tree.path(node)?,
@@ -1029,7 +1030,7 @@ impl Checker<'_, '_> {
         let CheckedValue::Integer { ty, bits } = read else {
             return None;
         };
-        Some(crate::semantic::entailment::integer_value(*ty, *bits))
+        Some(crate::semantic::constant_conversion::integer_value(*ty, *bits))
     }
 }
 
