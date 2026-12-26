@@ -75,15 +75,6 @@ def Realization.reachedAt [DecidableEq T] (r : Realization T P) (m : Machine P) 
     ((l.select (r.states fn i).tc (r.val m fr) (formationStore m.store now fr.act l.root) fr.act
       (r.targets m fr)).map (Sel.accessed write)).getD []
 
-/-- The places an access through path `a` may lie under at frame `fr` of
-machine `m`: a write under those the path selects, and a read also under the
-number of the entries it selects (`OverlapAt.readPlaces`). -/
-def Realization.accessPlaces [DecidableEq T] (r : Realization T P) (write : Bool) (m : Machine P) (fr : Frame P)
-    (fn : String) (i : Nat) (a : CodePath) : List Place :=
-  match write with
-  | true => r.placesAt m fr fn i a
-  | false => (r.states fn i).readPlaces (r.val m fr) m.store fr.act (r.targets m fr) a
-
 /-- Whether path `a` meets, at frame `fr` of machine `m` and node `i` of
 function `fn`, the conditions under which OWN-7's judgment speaks of its
 places: it resolves, its subscripts, ranges and shapes are within bounds in
