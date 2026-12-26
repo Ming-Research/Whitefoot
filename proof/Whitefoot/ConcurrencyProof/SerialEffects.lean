@@ -32,12 +32,12 @@ def added : Control P → List Effect
 
 theorem effects_added (h : applyControl env m st f fs ctl accs eff = .next n e)
     (stays : ∀ k, ctl ≠ .atomicEnd k) (keeps : ∀ a b k, ctl ≠ .close a b k)
-    (goes : ∀ fn args s, ctl ≠ .endExecution fn args s) (inside : (st.id.isEmpty && fs.isEmpty) = false) :
+    (goes : ∀ fn args s d, ctl ≠ .endExecution fn args s d) (inside : (st.id.isEmpty && fs.isEmpty) = false) :
     e = eff ++ added ctl := by
   cases ctl
   case atomicEnd k => exact absurd rfl (stays k)
   case close a b k => exact absurd rfl (keeps a b k)
-  case endExecution a b s => exact absurd rfl (goes a b s)
+  case endExecution a b s d => exact absurd rfl (goes a b s d)
   all_goals
     simp only [applyControl, inside, Bool.false_eq_true, ↓reduceIte] at h
     (repeat' split at h) <;> first
@@ -193,13 +193,13 @@ theorem same_rows {s₁ s₂ : Store} {evs₁ evs₂ : List RowEvent} {ctl₁ ct
     (recordU : u.record = true) (recordV : u'.record = true) (before : u'.trace = u.trace)
     (after : w'.trace = w.trace) (member : st.member = true) (named : st.id.isEmpty = false)
     (quiet : ctl₁.waits = false) (stays₁ : ∀ k, ctl₁ ≠ .atomicEnd k) (stays₂ : ∀ k, ctl₂ ≠ .atomicEnd k) :
-    (∀ a b k, ctl₂ ≠ .close a b k) ∧ (∀ fn args s, ctl₂ ≠ .endExecution fn args s) ∧
+    (∀ a b k, ctl₂ ≠ .close a b k) ∧ (∀ fn args s d, ctl₂ ≠ .endExecution fn args s d) ∧
       ofRow evs₂ ++ added ctl₂ = ofRow evs₁ ++ added ctl₁ ∧
       ∀ i, claimed (RowEvent.accesses evs₂) i = claimed (RowEvent.accesses evs₁) i := by
   have same := same_effects (row_tally recordU left) (row_tally recordV right) before after
   have inside : (st.id.isEmpty && fs.isEmpty) = false := by rw [named]; rfl
   have one := effects_added left stays₁ (by rintro a b k rfl; simp [Control.waits] at quiet)
-    (by rintro a b s rfl; simp [Control.waits] at quiet) inside
+    (by rintro a b s d rfl; simp [Control.waits] at quiet) inside
   have keeps : ∀ a b k, ctl₂ ≠ .close a b k := by
     rintro a b k rfl
     obtain ⟨o, mem⟩ := close_ends right
@@ -208,8 +208,8 @@ theorem same_rows {s₁ s₂ : Store} {evs₁ evs₂ : List RowEvent} {ctl₁ ct
     · obtain ⟨_, _, eq⟩ := List.mem_map.mp row
       cases eq
     · cases ctl₁ <;> simp [added] at more
-  have goes : ∀ fn args s, ctl₂ ≠ .endExecution fn args s := by
-    rintro fn args s rfl
+  have goes : ∀ fn args s d, ctl₂ ≠ .endExecution fn args s d := by
+    rintro fn args s d rfl
     simp [applyControl, member] at right
   have two := effects_added right stays₂ keeps goes inside
   refine ⟨keeps, goes, two.symm.trans (same.trans one), fun i => ?_⟩

@@ -1071,12 +1071,12 @@ private theorem ownerRoot (h : R.Reached m) {now : Store} {frames : List (Frame 
 the waiting frames from the writer, each frame either has the statement open
 that holds the object or covers the written place by one it writes itself.
 The state has the type of the open statement's binding but at the results the
-frames above that statement's frame save (`OpenStates.openFit`), and each
+frames above that statement's frame save (`Realized.OpenFit`), and each
 frame between keeps its written place apart from those. -/
 private theorem stateRoot (h : R.Reached m) {now : Store} {frames : List (Frame P)} {objects : List ObjId}
     {z : Place} {o : ObjId} (root : z.root = .state o) (ho : o ∈ objects)
-    (fits : OpenStates.StatesFit R m.store frames objects [])
-    (typed : ∀ younger g older, frames = younger ++ g :: older → ∀ t, OpenStates.OpenAs R g t →
+    (fits : R.StackStatesFit m.store frames objects [])
+    (typed : ∀ younger g older, frames = younger ++ g :: older → ∀ t, R.OpenAs g t →
       ∀ o ∈ objects, R.rootTy frames m.store (.state o) = some t) :
     ∀ (callers younger : List (Frame P)) (above : Frame P) (k : Nat),
       frames = younger ++ above :: callers →
@@ -1135,7 +1135,7 @@ private theorem stateRoot (h : R.Reached m) {now : Store} {frames : List (Frame 
           have label : (bg.opensOnEntry[r]?).bind id = some (some x) := label
           have binder := BinderSet.label_binder r (Pr.label_lt label) x label
           obtain ⟨t, decl⟩ := Guards.binder_ref h.1.2.2.2.1 gb binder
-          have inside : OpenStates.OpenAs R g t :=
+          have inside : R.OpenAs g t :=
             ⟨fn, r, bg, x, gpoint, gb, StateLanding.atomic_of_binder binder, label, decl⟩
           have fit := fits _ g rest next t inside o ho
           rw [List.nil_append] at fit
@@ -1184,17 +1184,13 @@ theorem openBinder_of_label {b : Body Ty} {j : Nat} {x : String} (label : ExitFa
     rw [eq]
     rfl
 
-/-- An object whose state a call passes a reference into or saves its
-destination in is the one the statement open at the call holds, or one the
-frame names. -/
-theorem RowDone.callState (d : RowDone C P Ty) {entry resume : P} {args : List (String × Held)}
-    {dests : List Place} (ctl : d.ctl = .call entry args dests resume) {o : ObjId}
-    (used : (∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ ExitFacts.UsesState ts v.support o) ∨
-      ∃ q ∈ dests, q.root = .state o) :
+/-- An object the strand holds where a statement is open is the one that
+statement holds. -/
+private theorem RowDone.openHeld (d : RowDone C P Ty) {o : ObjId}
+    (origin : (o ∈ d.st.holding ∧ StateHeld.Opened d.R d.f) ∨ StateHeld.Names d.m.trace d.f o) :
     d.b.openState d.j d.m.store d.f.act = some ⟨.state o, []⟩ ∨ StateHeld.Names d.m.trace d.f o := by
   obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
-  rcases (StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.ran).uses entry args dests
-      resume ctl o used with ⟨held, fn, j, b, x, point, body, label⟩ | named
+  rcases origin with ⟨held, fn, j, b, x, point, body, label⟩ | named
   · left
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans d.point))
     obtain rfl := Option.some.inj (body.symm.trans d.body)
@@ -1214,6 +1210,28 @@ theorem RowDone.callState (d : RowDone C P Ty) {entry resume : P} {args : List (
     rw [saved]
   · exact .inr named
 
+/-- An object whose state a call passes a reference into or saves its
+destination in is the one the statement open at the call holds, or one the
+frame names. -/
+theorem RowDone.callState (d : RowDone C P Ty) {entry resume : P} {args : List (String × Held)}
+    {dests : List Place} (ctl : d.ctl = .call entry args dests resume) {o : ObjId}
+    (used : (∃ y v ts, (y, v) ∈ args ∧ v.targets = some ts ∧ ExitFacts.UsesState ts v.support o) ∨
+      ∃ q ∈ dests, q.root = .state o) :
+    d.b.openState d.j d.m.store d.f.act = some ⟨.state o, []⟩ ∨ StateHeld.Names d.m.trace d.f o := by
+  obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
+  exact d.openHeld ((StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.ran).uses entry args
+    dests resume ctl o used)
+
+/-- An object whose state a place a call to the host names is in is the one
+the statement open at the call holds, or one the frame names. -/
+theorem RowDone.hostState (d : RowDone C P Ty) {name : String} {args : List Owned} {waits : Bool}
+    {dest : Place} {writes : List Place} {n : P} (ctl : d.ctl = .host name args waits dest writes n) {o : ObjId}
+    {q : Place} (mem : q ∈ dest :: writes) (root : q.root = .state o) :
+    d.b.openState d.j d.m.store d.f.act = some ⟨.state o, []⟩ ∨ StateHeld.Names d.m.trace d.f o := by
+  obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
+  exact d.openHeld ((StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.ran).hosts name args
+    waits dest writes n ctl o ⟨q, mem, root⟩)
+
 /-- Under a place the running frame's row writes outside its activation, each
 place's root, where it has parts, fits its type but at places that do not cover
 that place: a waiting frame that owns the root keeps it so (`ownerRoot`), and
@@ -1228,9 +1246,10 @@ theorem writtenRoot {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} {b
   have whole := h.stack running.2.1 running.2.2.1
   have stack := whole
   rw [frames] at stack
+  have mode := running.2.2.2.2.1
   have suspended : R.SuspendedAgree m st.frames [] f callers := by
     have agree := all.2 running.2.1 s st running.2.2.1
-    rw [running.2.2.2.1, frames] at agree
+    rw [Strand.awaited_run mode, frames] at agree
     rw [frames]
     exact agree.2
   cases root : z.root with
@@ -1239,8 +1258,9 @@ theorem writtenRoot {s : StrandId} {st : Strand P} {f : Frame P} {fn j : Nat} {b
       (fun g hg => by rw [frames]; exact List.mem_cons_of_mem _ hg) suspended stack (fun _ hd => by cases hd)
       fn j b point body q write cover
   | state o =>
-    have fits := (OpenStates.openFit h history st mem).1
-    have typed : ∀ younger g older, st.frames = younger ++ g :: older → ∀ t, OpenStates.OpenAs R g t →
+    have fits := (history.fits st mem).1
+    rw [Strand.awaited_run mode] at fits
+    have typed : ∀ younger g older, st.frames = younger ++ g :: older → ∀ t, R.OpenAs g t →
         ∀ o ∈ st.holding, R.rootTy st.frames m.store (.state o) = some t :=
       fun younger g older split t opened o ho => OpenStates.state_type h mem
         ((Hold.hold_inv h).sh st mem) (fun _ hk => hk)

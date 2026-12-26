@@ -1292,11 +1292,6 @@ def captureContents (s : Store) : Held → Option Owned
   | .range _ es _ => some (projectRange s es)
   | _ => none
 
-/-- Whether no place of a list is another's or lies within another. -/
-def placesApart : List Place → Bool
-  | [] => true
-  | p :: ps => ps.all (fun q => !p.overlaps q) && placesApart ps
-
 /-- Whether a reference's value is one captured at a place, with values of
 the type there. The elements of a range lie apart, as the slots of one run
 do (L4), so a write within one leaves every other as it was. -/

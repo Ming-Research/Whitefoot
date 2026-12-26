@@ -353,6 +353,20 @@ private theorem Logged.startArgs (h : Logged u t) (child : StrandId) (args : Lis
 
 private theorem Kept.install (h : Kept m) (x : Strand P) : Kept (m.setStrand x) := h
 
+private theorem Kept.counted (h : Kept m) (o : StrandId) (k : Counts) : Kept (m.setCounts o k) := h
+
+/-- What the host does is recorded with the host as its source, which changes
+no selection the trace records. -/
+private theorem Kept.mark (h : Kept m) (n : Nat) : Kept (m.markHost n) := by
+  refine ⟨h.1, fun r x ts hr ht => ?_⟩
+  obtain ⟨i, low, last, e, at', kind⟩ := h.2 r x ts hr ht
+  have kinds := HostCalls.mark_kinds m n
+  refine ⟨i, low, (HostCalls.lastBind_kinds kinds r).trans last, ?_⟩
+  have same := congrArg (fun l : List EvKind => l[i]?) kinds
+  simp only [List.getElem?_map, Array.getElem?_toList, at', Option.map_some] at same
+  obtain ⟨e', found, eq⟩ := Option.map_eq_some_iff.mp same
+  exact ⟨e', found, eq.trans kind⟩
+
 private theorem Kept.control (h : Kept m) {env : Env} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {ctl : Control P} {accs : List Access} {eff e : List Effect}
     (ok : (ctl.realizable || ctl.concurrent) = true)
@@ -422,6 +436,39 @@ private theorem Kept.control (h : Kept m) {env : Env} {st : Strand P} {f : Frame
       apply Kept.install
       exact h.complete he
     · cases hc
+  case input =>
+    simp only [applyControl] at hc
+    split at hc
+    · rename_i he
+      cases hc
+      exact ((h.lifecycle he).counted _ _).install _
+    · cases hc
+  case host name args waits dest writes n =>
+    simp only [applyControl] at hc
+    cases waits with
+    | true =>
+      simp only [↓reduceIte] at hc
+      split at hc
+      · cases hc
+      · cases hc
+        exact ((h.counted _ _).emit _ _ (by simp)).install _
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte] at hc
+      split at hc
+      · cases hc
+      · rename_i he
+        split at hc
+        · rename_i he'
+          cases hc
+          exact ((((h.counted _ _).emit _ _ (by simp)).pairs he).lifecycle he').install _
+        · cases hc
+  case endExecution name args status dest =>
+    simp only [applyControl] at hc
+    split at hc
+    · cases hc
+    · cases hc
+      have ended : Kept ({ m with ended := some status } : Machine P) := h
+      exact (ended.emit _ _ (by simp)).counted _ _
   all_goals simp [Control.realizable, Control.concurrent] at ok
 
 private theorem Kept.join (h : Kept m) (sid : StrandId) (ids : List StrandId) (reach : StrandReach)
@@ -490,7 +537,8 @@ private theorem Kept.strand (h : Kept m) {K : Machine P → Prop} (reach : R.Rea
         exact h.drop st.id act
   | nil =>
     rcases (shape.2.2 st hmem).mode with mode | ⟨g, rest, ids, next, hfr, mode, _⟩ |
-        ⟨g, rest, o, hd, seen, next, hfr, mode, _, _⟩
+        ⟨g, rest, o, hd, seen, next, hfr, mode, _, _⟩ |
+        ⟨g, rest, k, dest, writes, produced, hfr, mode⟩
     · rw [stepStrand_row hend hs hc hex hp mode] at step
       have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
       unfold rowStep at step
@@ -526,6 +574,8 @@ private theorem Kept.strand (h : Kept m) {K : Machine P → Prop} (reach : R.Rea
         | (cases step; done)
         | (cases step; exact h)
         | (cases step; apply Kept.install; exact h.emit _ _ (by simp))
+    · obtain ⟨_, _, _, written, rfl⟩ := HostCalls.resume_step hend hs hc hex hp mode step
+      exact ((h.emit _ _ (by simp)).lifecycle written).install _
 
 private theorem kept {K : Machine P → Prop} (reach : R.ReachedWith K m) : Kept m := by
   refine reach.invariant Kept ?_ ?_
@@ -536,7 +586,11 @@ private theorem kept {K : Machine P → Prop} (reach : R.ReachedWith K m) : Kept
   intro x y src hr _ h step
   have path := hr.2.2.1
   cases src with
-  | host => exact (Strands.StrandsShape.no_production (reached_strands reach.1 path) step).elim
+  | host =>
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, given, rfl⟩ := Strands.stepAt_host step
+    obtain ⟨_, written, rfl⟩ := HostCalls.produce_step given
+    have kept := ((h.emit _ _ (by simp)).pairs written).mark x.trace.size
+    exact kept
   | terminate =>
     simp only [stepAt] at step
     split at step
