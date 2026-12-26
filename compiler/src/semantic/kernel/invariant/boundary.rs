@@ -299,7 +299,6 @@ fn formed(
         site,
         clause: Some(owed.carried.invariant.spelling.clone()),
         relation: Some(owed.carried.invariant.node.clone()),
-        drafts: Vec::new(),
         stated: None,
     }))
 }

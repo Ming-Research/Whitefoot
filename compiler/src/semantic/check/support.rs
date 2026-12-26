@@ -11,6 +11,23 @@ use crate::{
 use super::CheckStop;
 
 impl<'unit> DeclarationInventory<'unit> {
+    /// Whether `node` is `top` or a node below it.
+    pub(super) fn below(&self, top: NodeId, node: NodeId) -> Result<bool, CheckStop> {
+        Ok(self.tree.path(node)?.components().starts_with(self.tree.path(top)?.components()))
+    }
+
+    /// Whether `node` is written in a guard or a conclusion of a range clause.
+    pub(super) fn in_range_relation(&self, node: NodeId) -> Result<bool, CheckStop> {
+        let mut at = node;
+        while let Some(parent) = self.tree.parent(at)? {
+            if self.tree.production(parent)? == crate::Production::RangeClause {
+                return Ok(self.tree.range_relations(parent)?.contains(&at));
+            }
+            at = parent;
+        }
+        Ok(false)
+    }
+
     pub(super) fn identifier(&self, node: NodeId) -> Result<String, CheckStop> {
         let terminal = self
             .tree

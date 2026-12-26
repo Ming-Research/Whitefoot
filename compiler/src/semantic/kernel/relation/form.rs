@@ -106,6 +106,9 @@ pub(crate) enum Unanswered {
     /// An operation's operands or written type arguments meet no row of its
     /// family [OP-7].
     Untyped(Untyped),
+    /// A range step over a base of this type, which gives no range kind
+    /// [REF-4].
+    Rangeless(CheckedType),
     /// The environment's own state broke an invariant: a compiler failure,
     /// never a source verdict.
     Malformed,
@@ -216,6 +219,8 @@ pub(crate) struct WrittenText {
     pub(crate) names: Vec<(String, Meaning)>,
     /// Each subscript the relation's reads form, its `define`s' included.
     pub(crate) subscripts: Vec<Subscript>,
+    /// Each payload selection the relation's reads write, the same.
+    pub(crate) payloads: Vec<PayloadRead>,
 }
 
 /// One subscript of a relation's read, which owes its bound [REL-4] even
@@ -229,6 +234,60 @@ pub(crate) struct Subscript {
     pub(crate) base_text: String,
     pub(crate) offset: Linear<Read>,
     pub(crate) offset_text: String,
+}
+
+/// One payload selection of a relation's read, which owes that the value it
+/// selects from holds its variant [REL-4], even where the relation states
+/// nothing of the read's value.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct PayloadRead {
+    /// The suffix that writes it.
+    pub(crate) node: NodePath,
+    /// The read it selects from, and that read's text.
+    pub(crate) base: Read,
+    pub(crate) base_text: String,
+    /// The number and the name of the variant.
+    pub(crate) variant: u32,
+    pub(crate) name: String,
+    /// How many of the relation's subscripts are read before it.
+    after: usize,
+}
+
+impl PayloadRead {
+    /// That the value holds the variant.
+    pub(crate) fn held(&self) -> Relation<Read> {
+        compare(
+            &Sum::term(projected(self.base.clone(), Step::Tag)),
+            Written::Equal,
+            &Sum::constant(Num::from(i128::from(self.variant))),
+        )
+    }
+
+    /// The same as written.
+    pub(crate) fn text(&self) -> String {
+        format!("{} is {}", self.base_text, self.name)
+    }
+}
+
+/// One selection a relation's read makes, which owes that it is defined.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Selection<'r> {
+    Subscript(&'r Subscript),
+    Payload(&'r PayloadRead),
+}
+
+/// The selections of a relation's reads, in the order they are owed [REL-4].
+pub(crate) fn selections<'r>(subscripts: &'r [Subscript], payloads: &'r [PayloadRead]) -> Vec<Selection<'r>> {
+    let mut found = Vec::with_capacity(subscripts.len() + payloads.len());
+    let mut payloads = payloads.iter().peekable();
+    for (position, subscript) in subscripts.iter().enumerate() {
+        while let Some(payload) = payloads.next_if(|payload| payload.after <= position) {
+            found.push(Selection::Payload(payload));
+        }
+        found.push(Selection::Subscript(subscript));
+    }
+    found.extend(payloads.map(Selection::Payload));
+    found
 }
 
 /// Forms the relation written at `node`: a clause's relation, a
@@ -257,6 +316,7 @@ pub(crate) fn form_with_text(
         reads: former.reads,
         names: former.names,
         subscripts: former.subscripts,
+        payloads: former.payloads,
     };
     Ok(formed)
 }
@@ -312,9 +372,15 @@ pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Arguments, F
 }
 
 /// Why the `define` expression at `node` has no value a relation can name;
-/// `None` where it has one.
+/// `None` where it has one, or is a reference or a run, below which a relation
+/// that names the definition reads [REL-1].
 pub(crate) fn value_failure(node: NodeId, env: &dyn Env) -> Option<FormationFailure> {
-    Former::new(env).define(node, &[]).err().map(|failure| failure.at(env.tree(), node))
+    let mut former = Former::new(env);
+    let failure = former.define(node, &[], false).err()?;
+    if matches!(failure.kind, FailureKind::Preceded(_)) && former.stands_for(node, failure.node).unwrap_or(false) {
+        return None;
+    }
+    Some(failure.at(env.tree(), node))
 }
 
 /// The comparison a step writes at `node`, `affine_expr compare_op
@@ -338,6 +404,7 @@ enum FailureKind {
     Refused(Refusal),
     Preceded(&'static str),
     Untyped(Option<(CheckedType, CheckedType)>),
+    Rangeless(CheckedType),
     Unsupported(Limit),
     Malformed,
 }
@@ -378,6 +445,7 @@ impl Failure {
                     FailureKind::Untyped(Some((expected, found)))
                 }
                 Unanswered::Untyped(Untyped::Row | Untyped::Extra(_)) => FailureKind::Untyped(None),
+                Unanswered::Rangeless(base) => FailureKind::Rangeless(base),
                 Unanswered::Malformed => FailureKind::Malformed,
             },
         }
@@ -405,6 +473,7 @@ impl Failure {
             FailureKind::Refused(reason) => FormationFailure::Refused { node, reason },
             FailureKind::Preceded(rule) => FormationFailure::Preceded { node, rule },
             FailureKind::Untyped(operand) => FormationFailure::Untyped { node, operand },
+            FailureKind::Rangeless(base) => FormationFailure::Rangeless { node, base },
             FailureKind::Unsupported(limit) => FormationFailure::Unsupported { node, limit },
             FailureKind::Malformed => FormationFailure::Malformed { node },
         }
@@ -483,6 +552,10 @@ impl Variants {
     }
 }
 
+/// How a `define` is used: its expression, the suffixes written after its name,
+/// whether the use is in a row's operand, and whether it is at entry.
+type DefineUse = (NodeId, Vec<NodeId>, bool, bool);
+
 struct Former<'env> {
     env: &'env dyn Env,
     /// Each operation applied so far, by [`Shared::address`], with the call or
@@ -494,14 +567,14 @@ struct Former<'env> {
     /// The `define`s being expanded, innermost last.
     defines: Vec<NodeId>,
     /// The value of each `define` formed so far with the suffixes its use
-    /// wrote, and whether that use is in a row's operand, whose value is
-    /// another than the relation's: so each is formed at most twice however
-    /// often it is named. What forming one records, the reads, names and
+    /// wrote, whether that use is in a row's operand, whose value is
+    /// another than the relation's, and whether it is at entry: so each is
+    /// formed at most four times however often it is named. What forming one records, the reads, names and
     /// subscripts it meets, is recorded once by the first use. Emptied where
     /// a range endpoint or a range relation begins, which record their own.
     /// Beside each value are the nodes it stands for, which every use outside
     /// an operand counts [REL-2].
-    defined: HashMap<(NodeId, Vec<NodeId>, bool), (Value, usize)>,
+    defined: HashMap<DefineUse, (Value, usize)>,
     /// Whether a row's operand is being formed: the value the program has
     /// where it computes what is written, each `+`, `-`, `*` and conversion a
     /// row of its own and each subscript below it such a value too, since two
@@ -532,6 +605,7 @@ struct Former<'env> {
     reads: Vec<(Read, String)>,
     names: Vec<(String, Meaning)>,
     subscripts: Vec<Subscript>,
+    payloads: Vec<PayloadRead>,
     /// The expression nodes formed so far of the relation or the part of a
     /// range clause being formed, where they are limited [REL-2].
     nodes: Option<usize>,
@@ -559,6 +633,7 @@ impl<'env> Former<'env> {
             reads: Vec::new(),
             names: Vec::new(),
             subscripts: Vec::new(),
+            payloads: Vec::new(),
             nodes: env.limits_nodes().then_some(0),
         }
     }
@@ -806,7 +881,7 @@ impl Former<'_> {
             return Err(Failure::refused(node, Refusal::NoTwoVersions));
         };
         self.count(node)?;
-        let exit = match self.place(place, &[])? {
+        let exit = match self.place(place, &[], false)? {
             Value::Place(read, _) => read,
             Value::Integer(sum, _) => match sum.as_single_term() {
                 Some(read) => read,
@@ -1270,7 +1345,7 @@ impl Former<'_> {
         let Some(place) = self.tree().first_child_with(node, Production::Place)? else {
             return Err(Failure::refused(node, Refusal::NotAValue));
         };
-        self.place(place, &[])
+        self.place(place, &[], false)
     }
 
     /// A call: its operands, formed first, select the row it applies.
@@ -1306,6 +1381,11 @@ impl Former<'_> {
             .env
             .infix(operator, &types)
             .map_err(|answer| Failure::unselected(node, written, answer))?;
+        // The grammar of a relation writes no infix operator but the exact
+        // arithmetic, the comparisons and the domain queries [REL-1].
+        if matches!(form, CallForm::Apply { .. }) {
+            return Err(Failure::refused(node, Refusal::NotAValue));
+        }
         let operands = self.row_operands(&form, written, operands)?;
         self.applied(node, form, written, operands)
     }
@@ -1328,6 +1408,7 @@ impl Former<'_> {
         let read_checks = std::mem::take(&mut self.read_checks);
         let variants = std::mem::take(&mut self.variants);
         let subscripts = std::mem::take(&mut self.subscripts);
+        let payloads = std::mem::take(&mut self.payloads);
         let nodes = self.nodes.take();
         self.in_operand = true;
         let formed = written.iter().map(|atom| self.atom(*atom)).collect();
@@ -1336,6 +1417,7 @@ impl Former<'_> {
         self.read_checks = read_checks;
         self.variants = variants;
         self.subscripts = subscripts;
+        self.payloads = payloads;
         self.nodes = nodes;
         formed
     }
@@ -1411,12 +1493,12 @@ impl Former<'_> {
 
     /// A `place`, followed by `following` suffixes a `define` written with
     /// suffixes adds after its own expression.
-    fn place(&mut self, place: NodeId, following: &[NodeId]) -> Formation<Value> {
+    fn place(&mut self, place: NodeId, following: &[NodeId], at_entry: bool) -> Formation<Value> {
         let pbase = self
             .tree()
             .first_child_with(place, Production::Pbase)?
             .ok_or(SyntaxViewFailure::InvalidCanonicalTree)?;
-        let entry = self.tree().has_fixed(pbase, FixedTerminal::Entry)?;
+        let entry = at_entry || self.tree().has_fixed(pbase, FixedTerminal::Entry)?;
         let mut suffixes = self.tree().children_with(place, Production::Psuffix)?;
         suffixes.extend_from_slice(following);
         if entry {
@@ -1499,7 +1581,7 @@ impl Former<'_> {
                 if self.defines.contains(&expression) {
                     return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
                 }
-                let named = (expression, suffixes, self.in_operand);
+                let named = (expression, suffixes, self.in_operand, entry);
                 if let Some((value, nodes)) = self.defined.get(&named) {
                     let (value, nodes) = (value.clone(), *nodes);
                     self.count_all(place, nodes)?;
@@ -1509,13 +1591,17 @@ impl Former<'_> {
                 self.defines.push(expression);
                 #[cfg(test)]
                 tallies::add(Tally::Define);
-                let value = self.define(expression, &named.1);
+                let value = self.define(expression, &named.1, entry);
                 self.defines.pop();
                 // The nodes a definition stands for are past the count where
                 // the relation names it.
                 let value = value.map_err(|mut failure| {
                     if matches!(failure.kind, FailureKind::Refused(Refusal::TooManyNodes)) {
                         failure.node = Some(place);
+                    }
+                    // What has no value at entry is refused at the former.
+                    if entry && matches!(failure.kind, FailureKind::Refused(Refusal::NoTwoVersions)) {
+                        failure.node = Some(pbase);
                     }
                     failure
                 })?;
@@ -1592,20 +1678,34 @@ impl Former<'_> {
     }
 
     /// A `define`'s expression, substituted where it is named. Steps written
-    /// after a definition apply only to one that is a read [REL-2].
-    fn define(&mut self, expression: NodeId, suffixes: &[NodeId]) -> Formation<Value> {
+    /// after a definition apply only to one that is a read [REL-2],
+    /// and so does `entry`, an entry former written around the name [REL-1]:
+    /// `entry(t)` is `entry(n)` where `t` is `n`.
+    fn define(&mut self, expression: NodeId, suffixes: &[NodeId], entry: bool) -> Formation<Value> {
+        if entry {
+            let place = self.defined_place(expression)?;
+            // Only a place, and one no former reads at entry already, stands
+            // inside a former.
+            let place = place.ok_or_else(|| Failure::refused(expression, Refusal::NoTwoVersions))?;
+            if self.tree().first_child_with(place, Production::Pbase)?.is_none_or(|pbase| {
+                self.tree().has_fixed(pbase, FixedTerminal::Entry).unwrap_or(true)
+            }) {
+                return Err(Failure::refused(expression, Refusal::NoTwoVersions));
+            }
+            return self.place(place, suffixes, true);
+        }
         match self.tree().production(expression)? {
             Production::AffineExpr => {
                 if suffixes.is_empty() {
                     return self.expression(expression);
                 }
                 match self.tree().sole_place(expression)? {
-                    Some(place) => self.place(place, suffixes),
+                    Some(place) => self.place(place, suffixes, false),
                     None => Err(Failure::refused(expression, Refusal::NoSuchStep)),
                 }
             }
             Production::Relation => match self.tree().relation_form(expression)? {
-                RelationForm::Affine(value) => self.define(value, suffixes),
+                RelationForm::Affine(value) => self.define(value, suffixes, false),
                 _ if suffixes.is_empty() => self.relation_value(expression),
                 _ => Err(Failure::refused(expression, Refusal::NoSuchStep)),
             },
@@ -1626,7 +1726,7 @@ impl Former<'_> {
                             return Err(Failure::refused(expression, Refusal::NotAValue));
                         }
                         match self.tree().first_child_with(child, Production::Place)? {
-                            Some(place) => self.place(place, suffixes),
+                            Some(place) => self.place(place, suffixes, false),
                             None => Err(Failure::refused(expression, Refusal::NoSuchStep)),
                         }
                     }
@@ -1637,6 +1737,45 @@ impl Former<'_> {
             }
             _ => Err(Failure::refused(expression, Refusal::NotAValue)),
         }
+    }
+
+    /// The place a `define`'s expression is, where it is a single place.
+    fn defined_place(&self, expression: NodeId) -> Formation<Option<NodeId>> {
+        match self.tree().production(expression)? {
+            Production::AffineExpr => return Ok(self.tree().sole_place(expression)?),
+            Production::Relation => {
+                return match self.tree().relation_form(expression)? {
+                    RelationForm::Affine(value) => Ok(self.tree().sole_place(value)?),
+                    _ => Ok(None),
+                };
+            }
+            _ => {}
+        }
+        let [atom] = self.tree().children(expression)? else {
+            return Ok(None);
+        };
+        if self.tree().production(*atom)? != Production::Atom || self.tree().has_fixed(*atom, FixedTerminal::Move)? {
+            return Ok(None);
+        }
+        Ok(self.tree().first_child_with(*atom, Production::Place)?)
+    }
+
+    /// Whether the `define` expression `expression` is the place `at`, or
+    /// names, through other definitions, the one that is.
+    fn stands_for(&self, mut expression: NodeId, at: Option<NodeId>) -> Formation<bool> {
+        while let Some(place) = self.defined_place(expression)? {
+            if Some(place) == at {
+                return Ok(true);
+            }
+            let Some(pbase) = self.tree().first_child_with(place, Production::Pbase)? else {
+                break;
+            };
+            let Ok(Name::Define(named)) = self.env.name(place, pbase) else {
+                break;
+            };
+            expression = named;
+        }
+        Ok(false)
     }
 
     /// `atom op atom` in a `define`'s expression.
@@ -1698,15 +1837,11 @@ impl Former<'_> {
             let next = suffixes.get(position + 1).copied();
             let nodes = self.nodes;
             let offset = match self.tree().place_suffix(suffix)? {
-                // A read selects one value, and a range step selects many.
-                PlaceSuffix::Range { .. } => {
-                    return Err(Failure::refused(suffix, Refusal::NoSuchStep));
-                }
                 PlaceSuffix::Index { offset } => {
                     let sum = self.integer_atom(offset)?;
                     Some(sum.linear())
                 }
-                PlaceSuffix::Dereference | PlaceSuffix::Member(_) => None,
+                PlaceSuffix::Dereference | PlaceSuffix::Member(_) | PlaceSuffix::Range { .. } => None,
             };
             let step = self
                 .env
@@ -1752,6 +1887,7 @@ impl Former<'_> {
                     if self.in_range_relation {
                         self.variants.require(read.clone(), variant);
                     }
+                    self.note_payload(pbase, &suffixes[..position], suffix, &read, variant)?;
                     read.steps.push(Step::Payload { variant, field });
                     selected = Selected::Value(ty);
                 }
@@ -1835,6 +1971,43 @@ impl Former<'_> {
         Ok(())
     }
 
+    /// Keeps the payload selection `suffix` of `base`, as
+    /// [`Self::note_subscript`] keeps a subscript.
+    fn note_payload(
+        &mut self,
+        pbase: NodeId,
+        prefix: &[NodeId],
+        suffix: NodeId,
+        base: &Read,
+        variant: u32,
+    ) -> Formation<()> {
+        let node = self.tree().path(suffix)?.clone();
+        if self.payloads.iter().any(|payload| payload.node == node && payload.base == *base) {
+            return Ok(());
+        }
+        self.payloads.push(PayloadRead {
+            node,
+            base: base.clone(),
+            base_text: self.selected_text(pbase, prefix)?,
+            variant,
+            name: self.variant_name(suffix)?,
+            after: self.subscripts.len(),
+        });
+        Ok(())
+    }
+
+    /// The variant the payload selection `suffix` names.
+    fn variant_name(&self, suffix: NodeId) -> Formation<String> {
+        let tree = self.tree();
+        let PlaceSuffix::Member(member) = tree.place_suffix(suffix)? else {
+            return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
+        };
+        let token = member.variant.ok_or(SyntaxViewFailure::InvalidCanonicalTree)?;
+        Ok(std::str::from_utf8(tree.token_bytes(token)?)
+            .map_err(|_| SyntaxViewFailure::InvalidCanonicalTree)?
+            .to_owned())
+    }
+
     /// The text of the place `pbase` with the suffixes `prefix`.
     fn selected_text(&self, pbase: NodeId, prefix: &[NodeId]) -> Formation<String> {
         let mut text = self.tree().source_spelling(pbase)?;
@@ -1854,12 +2027,7 @@ impl Former<'_> {
         let base = self.selected_text(pbase, prefix)?;
         let name = match tree.place_suffix(suffix)? {
             PlaceSuffix::Index { offset } => tree.source_spelling(offset)?,
-            PlaceSuffix::Member(member) => {
-                let token = member.variant.ok_or(SyntaxViewFailure::InvalidCanonicalTree)?;
-                std::str::from_utf8(tree.token_bytes(token)?)
-                    .map_err(|_| SyntaxViewFailure::InvalidCanonicalTree)?
-                    .to_owned()
-            }
+            PlaceSuffix::Member(_) => self.variant_name(suffix)?,
             _ => return Err(SyntaxViewFailure::InvalidCanonicalTree.into()),
         };
         let checks = self.read_checks.as_mut().expect("collecting read obligations");

@@ -491,15 +491,22 @@ fn no_shape_of_a_nested_measure_offset_ends_the_compiler() {
 }
 
 /// A type invariant is a contract clause of its type: a nested subscript in
-/// one is never accepted unjudged and never ends the compiler.
+/// one stops under the active rules, which have no judge of it, and under the
+/// draft's the invariant holds of each value the type takes [INV-2]. The inner
+/// length is at most 8, below the outer array's 9.
 #[test]
-fn a_type_invariant_s_nested_subscript_is_not_accepted_unjudged() {
-    let items = "struct Pair {\n  a: Array<Slots<u8, 8>, 9>;\n  b: Array<Slots<u8, 8>, 4>;\n  invariant low(pair): pair.a[pair.b[0_u64].len].len <= 3_u64;\n}\n\nfn probe(pair: &Pair) -> r: u64 pure {\n  return 0_u64;\n}\n";
-    for rules in [RuleSet::Active, RuleSet::Draft] {
-        let verdict = std::panic::catch_unwind(|| judge(&format!("{items}{MAIN}"), rules));
-        let failure = verdict.expect("the compiler does not panic").expect_err("nothing judges the clause");
-        assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{rules:?} {failure}");
-    }
+fn a_type_invariant_s_nested_subscript_is_judged_by_the_draft_alone() {
+    let source = |bound: &str| {
+        format!(
+            "struct Pair {{\n  a: Array<Slots<u8, 8>, 9>;\n  b: Array<Slots<u8, 8>, 4>;\n  invariant low(pair): pair.a[pair.b[0_u64].len].len <= {bound}_u64;\n}}\n\nfn probe(pair: Pair) -> r: unit pure {{\n  invariant inner: pair.a[pair.b[0_u64].len].len <= 3_u64;\n  return unit;\n}}\n{MAIN}"
+        )
+    };
+    let failure = judge(&source("3"), RuleSet::Active).expect_err("nothing judges the clause");
+    assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{failure}");
+    super::assert_accepted(&source("3"), RuleSet::Draft);
+    let source = source("4");
+    let (failure, _) = super::rejected(&source, RuleSet::Draft);
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
 }
 
 /// [REL-4, INV-1] a page's length below a nested selector is read in a local

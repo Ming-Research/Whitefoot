@@ -496,7 +496,7 @@ impl State<'_> {
         let (at, mut path) = match &base {
             ReadBase::Value(value) => match self.values.named(*value) {
                 Some(named) => (named, Vec::new()),
-                None if steps.is_empty() => return Ok(Some(*value)),
+                None if matches!(steps, [] | [ReadStep::WholeSelection]) => return Ok(Some(*value)),
                 None => return Ok(None),
             },
             ReadBase::Root { root, path, .. } => {
@@ -561,7 +561,10 @@ impl State<'_> {
                         Step::Index(index)
                     }
                 }
-                ReadStep::Referent | ReadStep::WholeSelection => return Ok(None),
+                // The whole selection is the value it selects [MSR-3],
+                // whatever its type.
+                ReadStep::WholeSelection => continue,
+                ReadStep::Referent => return Ok(None),
             };
             at = self.types.step(at, &step, |value| self.values.named(value))?;
             path.push(step);

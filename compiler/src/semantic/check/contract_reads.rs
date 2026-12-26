@@ -2,14 +2,15 @@
 //! ordinary typed FN-8/FN-9/RANGE-1 clauses and TYPE-11 templates; no body,
 //! runtime effect, reference invalidation or caller fact depends on these.
 
+use super::relation_shadow::Shadow;
 use super::requires::{ExpandedClauseDatum, ExpandedClauseExpression};
 use super::*;
 use crate::semantic::{RelationPlace, SemanticUnsupported, UnsupportedSemanticFeature};
 use crate::semantic::kernel::invariant::limit::CarriedSet;
 use crate::semantic::kernel::invariant::{Subject, carried_reads, positions};
 use crate::semantic::kernel::number::Num;
-use crate::semantic::kernel::relation::{Linear, Read, Root, Selected, Step, Version};
-use crate::semantic::kernel::sources::contracts::read_reads;
+use crate::semantic::kernel::relation::{Formed, Linear, Read, Root, Selected, Step, Version};
+use crate::semantic::kernel::sources::contracts::{clause_reads, read_reads};
 use crate::semantic::kernel::state::Types;
 use crate::semantic::kernel::state::facts::relation_keys;
 use crate::semantic::model::{CheckedCallOffset, CheckedCallStep, CheckedEffectStep, CheckedMeasure, MovedClause};
@@ -165,7 +166,7 @@ impl Checker<'_, '_> {
             .filter(|_| !unsupplied_window)
         {
             let mut moved = Vec::new();
-            let checked = self.check_requires_moving(
+            let checked = self.check_requires(
                 context,
                 block,
                 &mut bindings.clone(),
@@ -190,9 +191,7 @@ impl Checker<'_, '_> {
                 );
             }
             let selectors = self.postcondition_selectors_for_signature(signature)?;
-            for postcondition in
-                self.check_range_postconditions(context, &selectors, &bindings, true)?
-            {
+            for postcondition in self.check_range_postconditions(context, &selectors, &bindings, &mut moved)? {
                 collect_range_clause(
                     &postcondition.clause,
                     signature,
@@ -208,22 +207,21 @@ impl Checker<'_, '_> {
             {
                 // The new checker's sources read a callee's postconditions
                 // at a call checked before the callee's body: its relation
-                // is kept in the unit's contract table here, with no record
-                // and no rejection, which the body's own check gives.
-                let _ = self.shadow_postcondition(context, &selector, &bindings);
+                // is kept in the unit's contract table here, with no record,
+                // and with no rejection where the active formation expands it,
+                // which the body's own check gives.
+                let shadow = self.shadow_postcondition(context, &selector, &bindings).map(Shadow::unrecorded);
                 let expanded = self.expand_postcondition_clause(
                     context,
                     &selector,
                     &mut bindings.clone(),
                     &mut counters,
                 );
-                if let Some((expression, _)) = self.unless_moved(
-                    Some(&mut moved),
-                    signature.id,
-                    RelationPlace::Postcondition,
-                    &selector.block,
-                    expanded,
-                )? {
+                let settled = match expanded {
+                    Ok(expanded) => Some(expanded),
+                    refused => self.postcondition_outcome(context, &selector, &bindings, (shadow, refused), &mut moved)?,
+                };
+                if let Some((expression, _)) = settled {
                     collect_expanded(&expression, signature, ClauseState::Exit, &mut reads);
                 }
             }
@@ -357,14 +355,21 @@ impl Checker<'_, '_> {
             RelationPlace::Postcondition => ClauseState::Exit,
             _ => ClauseState::Entry,
         };
-        let mut keys = Vec::new();
-        relation_keys(&clause.relation, &mut keys);
-        for subscript in &clause.subscripts {
-            keys.extend(subscript.offset.terms.iter().map(|(read, _)| read.clone()));
-        }
         let mut formed = Vec::new();
-        for key in &keys {
-            read_reads(key, &mut formed);
+        match &clause.relation {
+            Formed::Plain(relation) => {
+                let mut keys = Vec::new();
+                relation_keys(relation, &mut keys);
+                for key in &keys {
+                    read_reads(key, &mut formed);
+                }
+            }
+            Formed::Forall(clause) => formed = clause_reads(clause),
+        }
+        for subscript in &clause.subscripts {
+            for (read, _) in &subscript.offset.terms {
+                read_reads(read, &mut formed);
+            }
         }
         // A subscript's base is selected from and not itself read, so it adds
         // only what its own subscripts read.
@@ -392,7 +397,7 @@ impl Checker<'_, '_> {
                 Selected::Value(parameter.ty)
             };
             let stated = self.stated_steps(signature, state, referent, steps)?;
-            let stop = (!stated.whole).then(|| clause.stop.clone());
+            let stop = (!stated.whole && !stated.widened).then(|| clause.stop.clone());
             add_stopped_read(signature, ordinal, stated.steps, stop, reads);
         }
         Ok(())

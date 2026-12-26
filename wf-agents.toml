@@ -134,6 +134,11 @@ ahead = ["proof.yml"]
 # written into the first work of the next lot that has no precheck running, and
 # is not written while every work of that lot has one.
 precheck = ["proof.yml"]
+# The input in which the engine tells each full workflow the kind of its run:
+# `check` (the merge check, a run on main's head or a step of the search for a
+# failed lot), `precheck` or `ahead`. Every workflow above declares it, with
+# `check` as its default; proof.yml tells a precheck by it.
+kind_input = "kind"
 # At most this many works are checked before their turn at once. A run that
 # replaces one whose base has moved is not counted: the replaced run is
 # cancelled as its round stops, and GitHub ends it after the engine's cancel
@@ -427,7 +432,7 @@ delete_branch = false
 # `publish_runs` of [ci.full] to false. If the engine cannot write the record
 # (for example, the GitHub App lacks Checks write permission), no lot merges.
 # Fix publication or have the owner merge the rollback outside the engine.
-lot_most = 4
+lot_most = 6
 
 # The paths that govern the project's agents and checks, which the owner
 # changes: where a work's change touches one, the work says why, and the

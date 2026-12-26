@@ -447,9 +447,10 @@ impl<'unit> SyntaxView<'unit> {
     /// Whether a `type`, `cvalue` or destructuring target names a nominal:
     /// directly by its TYPEID, or through a qualified `type_path` [MOD-5].
     pub(crate) fn names_nominal(&self, node: NodeId) -> Result<bool, SyntaxViewFailure> {
-        Ok(self
-            .direct_token_with(node, TerminalPredicate::TypeIdentifier)?
-            .is_some()
+        // A constant's type-owned variant writes two: its owner and its member.
+        Ok(!self
+            .direct_tokens_matching(node, &[TerminalPredicate::TypeIdentifier])?
+            .is_empty()
             || self.first_child_with(node, Production::TypePath)?.is_some())
     }
 

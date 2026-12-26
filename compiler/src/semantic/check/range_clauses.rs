@@ -28,7 +28,7 @@ use crate::{
 
 use super::super::model::{
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedType, CheckedValue, IntegerType,
-    MeasureCell, WindowShape,
+    MeasureCell, MovedClause, WindowShape,
 };
 use super::super::postcondition::CheckedPostconditionSelector;
 use super::super::range_facts::{
@@ -39,7 +39,7 @@ use super::super::range_facts::{
 };
 use super::super::kernel::relation::recording::Site;
 use super::ensures::ResultDatum;
-use super::relation_shadow::{RelationSite, recorded_optional};
+use super::relation_shadow::{Judged, RelationSite, range_formed};
 use super::{CheckContext, CheckStop, Checker, FunctionContext, LocalBinding};
 
 /// How a function's type parameters stand in the clauses formed for it
@@ -208,15 +208,14 @@ impl Checker<'_, '_> {
     /// [FN-9] relation whose two sides are range terms.
     ///
     /// The active formation names one field of a route, so a clause of
-    /// several is the new formation's alone and gives no range fact here.
-    /// `for_reads` forms its range clause all the same, whose bound fields
-    /// then share one root: only its reads of parameters are of use.
+    /// several is the new formation's alone: its range clause joins `moved`,
+    /// and it gives no range fact here.
     pub(super) fn check_range_postconditions(
         &mut self,
         context: FunctionContext<'_, '_>,
         selectors: &[CheckedPostconditionSelector],
         bindings: &HashMap<DeclarationId, LocalBinding>,
-        for_reads: bool,
+        moved: &mut Vec<MovedClause>,
     ) -> Result<Vec<CheckedRangePostcondition>, CheckStop> {
         let FunctionContext {
             check_context,
@@ -286,22 +285,17 @@ impl Checker<'_, '_> {
                     range,
                     Some(selector),
                 );
-                let formed = if several_fields && !for_reads {
-                    if shadow
-                        .as_ref()
-                        .is_some_and(super::relation_shadow::Shadow::formed)
-                    {
-                        Ok(None)
-                    } else {
-                        self.types.declarations.unsupported(
-                            crate::semantic::UnsupportedSemanticFeature::RelationForm,
-                            range,
-                        )
-                    }
+                let formed = if several_fields {
+                    self.types.declarations.unsupported(
+                        crate::semantic::UnsupportedSemanticFeature::RelationForm,
+                        range,
+                    )
                 } else {
                     self.check_range_clause(context, range, bindings)
                 };
-                if let Some(clause) = recorded_optional(shadow, formed)? {
+                let settled =
+                    self.postcondition_outcome(context, selector, bindings, range_formed(shadow, formed), moved)?;
+                if let Some(clause) = settled.flatten() {
                     out.push(CheckedRangePostcondition {
                         clause,
                         route,
@@ -380,8 +374,8 @@ impl Checker<'_, '_> {
     /// The draft's [REL-4] says that a guard's or a conclusion's read owes
     /// nothing, and its [REF-2] refuses every use of an invalid reference;
     /// until #2036 settles which holds there, the draft's rules let it pass.
-    fn range_read_needs_valid_reference(&self, names: &RangeNames) -> bool {
-        !names.in_relation || self.types.declarations.rule_set() == crate::RuleSet::Active
+    pub(super) fn range_read_needs_valid_reference(&self, in_relation: bool) -> bool {
+        !in_relation || self.types.declarations.rule_set() == crate::RuleSet::Active
     }
 
     /// How the function's type parameters stand in its range clauses.
@@ -443,6 +437,15 @@ impl Checker<'_, '_> {
         };
         names.iterations.insert(first.id(), 0);
         names.iterations.insert(second.id(), 1);
+        let site = RelationSite {
+            site: Site::LocalInvariant,
+            check_context,
+            function: Some(context.function),
+            bindings: Some(bindings),
+            iterations: Some([first.id(), second.id()]),
+            binder: None,
+        };
+        let judged = |node| Judged { check_context, bindings: Some(bindings), node, postcondition: None };
         let mut uses = Vec::new();
         for step in self
             .types
@@ -452,7 +455,7 @@ impl Checker<'_, '_> {
         {
             // [PRF-1] The draft's certificate also takes a comparison and a
             // multiplied one; the new checker reads them from the written
-            // steps.
+            // steps, and what they read is judged here.
             if self.types.declarations.rule_set() == crate::RuleSet::Draft {
                 let premise = self.types.declarations.tree.step_premise(step)?;
                 if self
@@ -462,6 +465,9 @@ impl Checker<'_, '_> {
                     .first_child_with(premise, Production::AtomList)?
                     .is_none()
                 {
+                    if self.types.declarations.tree.first_child_with(premise, Production::AffineExpr)?.is_some() {
+                        self.judge_premise_reads(site, judged(premise))?;
+                    }
                     continue;
                 }
             }
@@ -501,8 +507,11 @@ impl Checker<'_, '_> {
                 return Err(SemanticCompilerFailure::InvalidResolution.into());
             };
             // [RANGE-1] a use of a fact that states nothing at this concrete
-            // instance instantiates nothing.
+            // instance instantiates nothing, and one of a fact the new
+            // checker alone judges is that checker's: only what the step's
+            // values read is judged here.
             if self.body.unformed_range_facts.contains(&declaration) {
+                self.judge_premise_reads(site, judged(premise))?;
                 continue;
             }
             let Some(arity) = facts.get(&declaration).copied() else {
@@ -1297,7 +1306,7 @@ impl Checker<'_, '_> {
                 self.types.declarations.tree.place_suffix(*first)?,
                 PlaceSuffix::Dereference
             )
-            && self.range_read_needs_valid_reference(names)
+            && self.range_read_needs_valid_reference(names.in_relation)
         {
             self.check_reference_valid(local, place)?;
         }

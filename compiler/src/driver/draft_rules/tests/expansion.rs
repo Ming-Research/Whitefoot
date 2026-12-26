@@ -262,13 +262,13 @@ fn work_does_not_grow_with_a_nested_bindings_written_size() {
 }
 
 /// A module program's records by path, whose graph is `graph`.
-struct Modules {
+pub(super) struct Modules {
     graph: String,
     records: Vec<(String, String)>,
 }
 
 impl Modules {
-    fn new(graph: &str, records: &[(&str, &str)]) -> Self {
+    pub(super) fn new(graph: &str, records: &[(&str, &str)]) -> Self {
         let mut records = records
             .iter()
             .map(|(path, text)| ((*path).to_owned(), (*text).to_owned()))
@@ -284,7 +284,7 @@ impl Modules {
         }
     }
 
-    fn with<Verdict>(
+    pub(super) fn with<Verdict>(
         &self,
         judge: impl FnOnce(&crate::ModuleGraph, &[SourceInput<'_>]) -> Verdict,
     ) -> Verdict {

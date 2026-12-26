@@ -3,7 +3,6 @@ use crate::semantic::check::DeclarationInventory;
 use crate::semantic::check::FunctionContext;
 use crate::semantic::check::TypeContext;
 use std::collections::{HashMap, HashSet};
-use std::sync::PoisonError;
 
 use crate::syntax::NodeId;
 use crate::syntax::terminal::FixedTerminal;
@@ -20,7 +19,7 @@ use super::super::super::entailment::affine::{
 use super::super::super::model::{
     CheckedAffineExpression, CheckedAffineExpressionKind, CheckedAffineRelation, CheckedExpression,
     CheckedMeasure, CheckedMode, CheckedProofMultiplicity, CheckedProofUse, CheckedProofUseSource,
-    CheckedSourceProof, CheckedStatement, CheckedType, CheckedValue, IntegerType, MovedClause, NominalId, WindowShape,
+    CheckedSourceProof, CheckedStatement, CheckedType, CheckedValue, IntegerType, NominalId, WindowShape,
 };
 use super::super::super::{RelationPlace, SemanticUnsupported};
 use super::super::references::RequiredReferent;
@@ -30,8 +29,8 @@ use super::super::super::kernel::certificate::recording::{
     self as certificate_recording, Retired, WrittenCertificate, WrittenPremise, WrittenStep,
 };
 use super::super::super::kernel::relation::recording::Site;
-use super::super::super::kernel::relation::{DomainSide, FormationFailure, Formed, Operand, Read, Root, Version};
-use super::super::relation_shadow::{RelationSite, recorded};
+use super::super::super::kernel::relation::{DomainSide, FormationFailure, Operand, Read, Root, Version};
+use super::super::relation_shadow::{Decided, Judged, RelationSite, Shadow};
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding};
 use super::StatementResult;
 
@@ -68,10 +67,9 @@ impl<'unit> Checker<'_, 'unit> {
     /// or a relation one of its steps writes. The flow has no value for a
     /// measure below a computed subscript offset, which a contract clause
     /// stops at too; [`Self::admit_measure_offsets`] has rejected the offsets
-    /// the active rules do not admit. Nor has it a form of a relation wider
-    /// than one comparison. Under the draft's rules the new checker has both,
-    /// so the first such stop of the invariant is kept in `stopped` and the
-    /// relation formed, the wider one as [`Self::vacuous_relation`].
+    /// the active rules do not admit. Under the draft's rules the new checker
+    /// has one, so the first such stop of the invariant is kept in `stopped`
+    /// and the relation formed.
     #[allow(clippy::too_many_arguments)]
     fn check_local_relation(
         &mut self,
@@ -83,21 +81,8 @@ impl<'unit> Checker<'_, 'unit> {
         owner: AffineProofOwner,
         stopped: &mut Option<SemanticUnsupported>,
     ) -> Result<CheckedAffineRelation, CheckStop> {
-        let formed = self.check_ordered_affine_relation(
-            context,
-            node,
-            bindings,
-            allowed_values,
-            loop_depth,
-            owner,
-        );
-        let relation = match self.types.declarations.wider_relation(formed)? {
-            Ok(relation) => relation,
-            Err(stop) => {
-                *stopped = stopped.take().or(Some(stop));
-                return self.types.declarations.vacuous_relation(node);
-            }
-        };
+        let relation =
+            self.check_ordered_affine_relation(context, node, bindings, allowed_values, loop_depth, owner)?;
         if relation.reads_a_computed_place() {
             let declarations = &self.types.declarations;
             match declarations.unsupported(crate::UnsupportedSemanticFeature::CompositeValues, node) {
@@ -110,36 +95,21 @@ impl<'unit> Checker<'_, 'unit> {
         Ok(relation)
     }
 
-    /// Leaves the invariant of `function` at `node`, a loop header's or a
-    /// local one's by `place`, whose relation or a step of whose certificate
-    /// the flow has no value for, to the new checker, which formed it: a
-    /// function that keeps the active verdict reports `stop`.
-    pub(super) fn move_invariant(
+    /// What the active checker reads of a relation one of the local
+    /// invariant's own parts writes, at `judged.node`. Where the new checker
+    /// alone judges the part, `stopped` keeps its stop, the first.
+    fn local_part<T>(
         &mut self,
-        function: crate::semantic::model::FunctionId,
-        place: RelationPlace,
-        node: &crate::NodePath,
-        stop: SemanticUnsupported,
-    ) -> Result<(), CheckStop> {
-        let contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
-        let contract = match place {
-            RelationPlace::LoopHeaderInvariant => contracts.header_invariant(function, node),
-            _ => contracts.local_invariant(function, node),
-        };
-        let Some(contract) = contract else {
-            return Err(CheckStop::Unsupported(stop));
-        };
-        let Ok(Formed::Plain(relation)) = &contract.formed else {
-            return Err(CheckStop::Unsupported(stop));
-        };
-        self.body.moved_invariants.push(MovedClause {
-            place,
-            node: node.clone(),
-            relation: relation.clone(),
-            subscripts: contract.subscripts.clone(),
-            stop,
-        });
-        Ok(())
+        judged: Judged<'_>,
+        shadow: Option<Shadow>,
+        active: Result<T, CheckStop>,
+        stopped: &mut Option<SemanticUnsupported>,
+    ) -> Result<Decided<T>, CheckStop> {
+        let decided = self.decided(judged, shadow, active)?;
+        if let Decided::Moves(stop) = &decided {
+            *stopped = stopped.take().or_else(|| Some(stop.clone()));
+        }
+        Ok(decided)
     }
 
     pub(super) fn check_local_invariant(
@@ -171,17 +141,16 @@ impl<'unit> Checker<'_, 'unit> {
         if certificate_recording::active() || self.keeps_contracts() {
             self.shadow_certificate(context, node, &name, bindings, None);
         }
-        let shadow = self.shadow_relation(
-            RelationSite {
-                site: Site::LocalInvariant,
-                check_context,
-                function: Some(context.function),
-                bindings: Some(bindings),
-                iterations: None,
-                binder: None,
-            },
-            node,
-        );
+        let site = RelationSite {
+            site: Site::LocalInvariant,
+            check_context,
+            function: Some(context.function),
+            bindings: Some(bindings),
+            iterations: None,
+            binder: None,
+        };
+        let judged = |node| Judged { check_context, bindings: Some(bindings), node, postcondition: None };
+        let shadow = self.shadow_relation(site, node);
         let mut stopped = None;
         let formed = self.check_local_relation(
             context,
@@ -192,7 +161,26 @@ impl<'unit> Checker<'_, 'unit> {
             AffineProofOwner::InvariantTarget,
             &mut stopped,
         );
-        let target = recorded(shadow, formed)?;
+        let target = match self.local_part(judged(node), shadow, formed, &mut stopped)? {
+            Decided::Active(target) => Some(target),
+            Decided::Moves(_) => None,
+            // [REL-3] it owes nothing here and states no fact, and its
+            // certificate has no target: the block keeps no statement of it.
+            Decided::Inactive(_) => {
+                let node_path = self.types.declarations.tree.path(node)?.clone();
+                self.deactivate(context.function.id, RelationPlace::LocalInvariant, &node_path);
+                self.body.inactive_invariants.insert(declaration.id());
+                let inactive = CheckedSourceProof {
+                    node_path,
+                    declaration: declaration.id(),
+                    name,
+                    target: None,
+                    uses: Vec::new(),
+                };
+                return Ok(Checker::continuing_statement(CheckedStatement::Proof(inactive), EffectSet::NONE));
+            }
+        };
+        let target_moves = target.is_none();
         let premise_nodes = self
             .types
             .declarations
@@ -221,7 +209,8 @@ impl<'unit> Checker<'_, 'unit> {
                     .invariant_use_multiplicity(check_context, premise_node, bindings)?
             };
             let source = if relation_form {
-                CheckedProofUseSource::Relation(self.check_local_relation(
+                let shadow = self.shadow_premise(site, premise)?;
+                let formed = self.check_local_relation(
                     context,
                     premise,
                     bindings,
@@ -229,7 +218,13 @@ impl<'unit> Checker<'_, 'unit> {
                     loop_depth,
                     AffineProofOwner::ProofUse,
                     &mut stopped,
-                )?)
+                );
+                match self.local_part(judged(premise), shadow, formed, &mut stopped)? {
+                    Decided::Active(relation) => CheckedProofUseSource::Relation(relation),
+                    Decided::Moves(_) => CheckedProofUseSource::Moved,
+                    // [PRF-1] an inactive step states nothing.
+                    Decided::Inactive(_) => continue,
+                }
             } else {
                 let usage = self.types.declarations.use_at(
                     check_context,
@@ -246,16 +241,27 @@ impl<'unit> Checker<'_, 'unit> {
                     .first_child_with(premise, Production::AtomList)?
                     .is_some();
                 if instance || self.body.range_facts.declares(declaration) {
-                    match self.check_local_range_use(
+                    let shadow = if instance { self.shadow_premise(site, premise)? } else { None };
+                    let formed = self.check_local_range_use(
                         context,
                         premise_node,
                         premise,
                         declaration,
                         bindings,
-                    )? {
-                        Some(instance) => CheckedProofUseSource::Range(instance),
-                        None => continue,
+                    );
+                    match self.local_part(judged(premise), shadow, formed, &mut stopped)? {
+                        Decided::Active(Some(instance)) => CheckedProofUseSource::Range(instance),
+                        // The fact has no active form, so nothing has judged
+                        // what the step's values read.
+                        Decided::Active(None) => {
+                            self.judge_premise_reads(site, judged(premise))?;
+                            continue;
+                        }
+                        Decided::Moves(_) => CheckedProofUseSource::Moved,
+                        Decided::Inactive(_) => continue,
                     }
+                } else if self.body.inactive_invariants.contains(&declaration) {
+                    continue;
                 } else if self.body.computed_invariants.contains(&declaration) {
                     return self
                         .types
@@ -274,12 +280,10 @@ impl<'unit> Checker<'_, 'unit> {
 
         let node_path = self.types.declarations.tree.path(node)?.clone();
         if let Some(stop) = stopped {
-            self.move_invariant(
-                context.function.id,
-                RelationPlace::LocalInvariant,
-                &node_path,
-                stop,
-            )?;
+            // Where the target has an active form, its records owe its reads.
+            let kept = (stop, !target_moves);
+            let clause = self.moved_clause(context.function.id, RelationPlace::LocalInvariant, &node_path, kept)?;
+            self.body.moved_invariants.push(clause);
             self.body.computed_invariants.insert(declaration.id());
         }
         Ok(Checker::continuing_statement(
@@ -396,10 +400,11 @@ impl<'unit> Checker<'_, 'unit> {
         let written = if decimal {
             WrittenPremise::Retired(Retired::DecimalMultiplicity)
         } else if comparison {
-            let (formed, subscripts) = self.form_in(site, premise);
+            let (formed, text) = self.form_in(site, premise);
             WrittenPremise::Comparison {
                 formed,
-                subscripts,
+                subscripts: text.subscripts,
+                payloads: text.payloads,
                 shape: self.written_comparison_in(site, premise),
             }
         } else if multiplied {
@@ -1454,48 +1459,6 @@ fn checked_affine_expression(source: &CheckedAffineExpression) -> Option<AffineE
 }
 
 impl<'unit> DeclarationInventory<'unit> {
-    /// The flow's stop at an invariant whose relation is wider than one
-    /// comparison, where the draft's rules leave it to the new checker; any
-    /// other failure of `formed` stands.
-    pub(super) fn wider_relation(
-        &self,
-        formed: Result<CheckedAffineRelation, CheckStop>,
-    ) -> Result<Result<CheckedAffineRelation, SemanticUnsupported>, CheckStop> {
-        match formed {
-            Err(CheckStop::Unsupported(stop))
-                if self.rule_set() == crate::RuleSet::Draft
-                    && stop.feature == crate::UnsupportedSemanticFeature::RelationForm =>
-            {
-                Ok(Err(stop))
-            }
-            formed => formed.map(Ok),
-        }
-    }
-
-    /// What the flow holds in place of the invariant at `node`, which it has
-    /// no form of: `0 <= 0`, which states nothing. The new checker judges the
-    /// invariant itself.
-    pub(super) fn vacuous_relation(
-        &self,
-        node: NodeId,
-    ) -> Result<CheckedAffineRelation, CheckStop> {
-        let node_path = self.tree.path(node)?.clone();
-        let zero = CheckedAffineExpression {
-            node_path: node_path.clone(),
-            kind: CheckedAffineExpressionKind::Constant {
-                value: 0,
-                ty: IntegerType::U64,
-            },
-        };
-        Ok(CheckedAffineRelation {
-            node_path,
-            left: zero.clone(),
-            right: zero,
-            bound: 0,
-            equality: false,
-        })
-    }
-
     /// [INV-1] the `compare_op` between the two affine expressions selects
     /// the proof-domain relation: the four ordered symbols normalize to one
     /// bounded `<=`, `==` in an invariant target normalizes to the bound pair
