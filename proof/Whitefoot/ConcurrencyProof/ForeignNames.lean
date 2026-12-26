@@ -212,7 +212,7 @@ theorem compared (h : act ∈ u.stepActs v src.concerns) : Mine m t act.1 := by
 theorem scope (he : e ∈ stepEvents u v) {rs : List Root} (kind : e.kind = .scopeEnd rs) {r : Root}
     (hr : r ∈ rs) : ∃ (act : ActId) (name : String), r = .binding act name ∧ Mine m t act.1 := by
   obtain ⟨ids, made, edges⟩ := S.kinds
-  have fine := (made e he).resolve_right fun ⟨_, _, _, _, bind, _⟩ => by rw [kind] at bind; cases bind
+  have fine := (made e he).resolve_right fun ⟨_, _, _, _, bound, _⟩ => by rw [kind] at bound; cases bound
   rw [kind] at fine
   obtain ⟨act, name, eq, home⟩ := fine r hr
   refine ⟨act, name, eq, ?_⟩
@@ -225,14 +225,14 @@ theorem scope (he : e ∈ stepEvents u v) {rs : List Root} (kind : e.kind = .sco
 /-- A strand the step starts was not there. -/
 theorem starts (he : e ∈ stepEvents u v) {z : StrandId} (kind : e.kind = .start z) : ¬ Present m z := by
   obtain ⟨ids, made, _⟩ := S.kinds
-  have fine := (made e he).resolve_right fun ⟨_, _, _, _, bind, _⟩ => by rw [kind] at bind; cases bind
+  have fine := (made e he).resolve_right fun ⟨_, _, _, _, bound, _⟩ => by rw [kind] at bound; cases bound
   rw [kind] at fine
   exact fine.2
 
 /-- A strand the step joins had completed. -/
 theorem ends (he : e ∈ stepEvents u v) {z : StrandId} (kind : e.kind = .join z) : CompletedIn m z := by
   obtain ⟨ids, made, edges⟩ := S.kinds
-  have fine := (made e he).resolve_right fun ⟨_, _, _, _, bind, _⟩ => by rw [kind] at bind; cases bind
+  have fine := (made e he).resolve_right fun ⟨_, _, _, _, bound, _⟩ => by rw [kind] at bound; cases bound
   rw [kind] at fine
   exact (edges z fine).2.1
 
@@ -254,10 +254,9 @@ theorem foreign (T : Two c env m s t x y) (values : StartArgsAreValues c) (he : 
       unfold Event.names
       rw [access]
       exact root
-  clear names he e
   intro e he names plain
   have fine : Kind (fun z => ¬ Present m z) (m.originOf t) ids e.kind :=
-    plain.elim (fun plain => (made e he).resolve_right fun ⟨_, _, _, _, bind, _⟩ => plain _ _ _ bind) id
+    plain.elim (fun plain => (made e he).resolve_right fun ⟨_, _, _, _, bound, _⟩ => plain _ _ _ bound) id
   have own := ownerOf S.reach S.look
   have child : act.1 ∈ ids → False := fun h =>
     T.apart a (.inr ⟨⟨y, S.look, (edges _ h).1⟩, (edges _ h).2.1⟩)
