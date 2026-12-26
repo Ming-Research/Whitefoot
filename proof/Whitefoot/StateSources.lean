@@ -988,8 +988,9 @@ def valueReads (st : State σ) (xs : List String) : List Term :=
       | none => []
     | none => []
 
-/-- TYPE-6 separates each binding that this conversion reads from the
-constants. An unrelated occurrence of a constant needs no binding. -/
+/-- Each binding that this conversion reads has a name apart from the setting's
+constants: by TYPE-6 where the two compete, and otherwise by the names the
+reader gives the constants (`ChapterInput.consts`). An unrelated occurrence of a constant needs no binding. -/
 def bindingsApart (st : State σ) (xs : List String) : Bool :=
   (st.valueReads xs).all fun t => match t with
     | .name x => (σ.constant x).isNone
