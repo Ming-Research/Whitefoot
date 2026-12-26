@@ -353,7 +353,16 @@ def evTempReleases (c : Ctx Ty) (st : AState Ty) (k : Nat) : Ev Ty → List (Loc
   | .start _ args _ => args.flatMap (leafSiblings c)
   | _ => []
 
--- spec OP-4 793310626ac4556f
+omit [DecidableEq Ty] in
+/-- A target its first argument reads (`targetConsumed`) has a type with copy. -/
+theorem copied_target {c : Ctx Ty} {p : RPlace Ty} (h : targetConsumed c p = false) :
+    ∃ t, c.body.placeTy c.tc p = some t ∧ c.tc.copy t = true := by
+  unfold targetConsumed at h
+  cases hp : c.body.placeTy c.tc p with
+  | none => simp [hp] at h
+  | some t => exact ⟨t, rfl, by simpa [hp] using h⟩
+
+-- spec OP-4 1ef4cff8277c0fbb
 -- spec WIN-4 56f19b02bc1b8760
 /-- The accesses of one event, in the order its step makes them. An
 assignment over a live owned place reads the old value into a temporary and
@@ -1182,6 +1191,21 @@ def srcTyped (tc : TypeCells Ty) (b : Body Ty) (t : Ty) : Src Ty → Bool
       | some fs => parts.length == fs.length && (parts.zip fs).all fun (l, f) => leafTyped tc b f l
       | none => false
 
+/-- Whether `t` is the read-only handle type `shared_read` gives of an object
+whose writable handle has type `h`: `SharedRead<T>` for `Shared<T>`
+[SHARE-1]. -/
+def readOnlyHandleOf (tc : TypeCells Ty) (t h : Ty) : Bool :=
+  tc.handle t && tc.readOnly t && !tc.readOnly h && tc.state t == tc.state h
+
+/-- A further handle's binding has a handle type. -/
+theorem further_handle {tc : TypeCells Ty} {t h : Ty} (handle : tc.handle h = true ∧ (tc.state h).isSome = true)
+    (typed : (t == h || readOnlyHandleOf tc t h) = true) : tc.handle t = true := by
+  rcases Bool.or_eq_true_iff.mp typed with same | read
+  · rw [eq_of_beq same]
+    exact handle.1
+  · simp only [readOnlyHandleOf, Bool.and_eq_true] at read
+    exact read.1.1.1
+
 /-- Whether an event of function `fn`, whose body is `b`, is typed as its
 callee's signature says: a call's arguments (`argsTyped`), a call's
 destination of the callee's result type, a self-tail call and its transfer
@@ -1201,7 +1225,8 @@ binder of its field's type and each covered index a field whose type gives
 its release (`armFieldsTyped`) [OWN-13, TYPE-8]; a creation's
 binding of a handle type whose state type is the type of the value the object
 is created with, and a further handle's binding of the type of the handle it
-shares [EXEC-2]; and an atomic statement's binding declared with the state
+shares or, of a writable one, of the read-only handle type of the same state
+(`readOnlyHandleOf`) [EXEC-2, SHARE-1]; and an atomic statement's binding declared with the state
 type of the handle it reads, the type of the place its path names, with its
 guard's places typed as an event's are [SHARE-2]; and an exchange's two
 places of one type [OP-11]. An end take names its window and implicitly selects
@@ -1290,7 +1315,8 @@ def evTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) (fn : Nat) (b : Body Ty) 
     | none => false
   | .handle x h =>
     match b.decl? x, b.placeTy tc h with
-    | some (tx, .own), some th => tc.handle th && (tc.state th).isSome && tx == th
+    | some (tx, .own), some th =>
+      tc.handle th && (tc.state th).isSome && (tx == th || readOnlyHandleOf tc tx th)
     | _, _ => false
   | .atomicBegin x h g =>
     match b.decl? x, b.placeTy tc h with
@@ -1490,16 +1516,17 @@ def scopesClosed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (p
           | _, _ => true
         joins && backs && transfer
 
-/-- Whether every result a control writes lands on a place that owns
-nothing, which part L2's construct table owes, since realization does not
-judge which values a step overwrites: the binding a creation or a further
-handle writes its handle to, the destination of a call that is no self-tail call, and the binding a
-join writes a joined strand's result to, is not live before the event or is
-of a primitive type; and an update's target, which its
-callee's return writes, is consumed by its first argument (`targetConsumed`)
-or is of a primitive type. -/
+/-- Whether every result a control writes, other than an update's, lands on a
+place that owns nothing, which part L2's construct table owes, since
+realization does not judge which values a step overwrites: the binding a
+creation or a further handle writes its handle to, the destination of a call
+that is no self-tail call, and the binding a join writes a joined strand's
+result to, is not live before the event or is of a primitive type. An update's target, which its callee's return writes,
+asks nothing here: its first argument consumes it unless its type has copy
+(`targetConsumed`), and what a copied target holds is checked where the
+control leaves (`pendingFit`) [OP-12]. -/
 def resultsLandDead (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
-  programEvsAll tc pr prog fun _ b c st e =>
+  programEvsAll tc pr prog fun _ b _ st e =>
     let primitive := fun (x : String) =>
       match b.decl? x with
       | some (t, _) => tc.primitive t
@@ -1508,7 +1535,6 @@ def resultsLandDead (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool)
     | .share x _ _ | .handle x _ => !st.live.contains x || primitive x
     | .call _ _ _ (some d) false => !st.live.contains d || primitive d
     | .joinOne x => !st.live.contains x || primitive x
-    | .update p .. => targetConsumed c p || ((b.placeTy tc p).map tc.primitive).getD false
     | _ => true
 
 /-- Whether every entry of every body's effect row names a reference
@@ -1648,8 +1674,9 @@ def Body.atomicsFormed (b : Body Ty) : Bool :=
 /-- Whether a program has the form part L2's construct table gives it: every
 reached node is formed (`programNodesFormed`), every edge of every body is the
 structural graph's (`Body.edgesFormed`), its scopes agree where its edges meet
-(`scopesClosed`), and every result a control writes lands on a place that owns
-nothing (`resultsLandDead`); its rows name only reference parameters
+(`scopesClosed`), and every result a control writes, other than an update's,
+lands on a place that owns nothing (`resultsLandDead`); a copied update target
+is checked as the program runs (`pendingFit`); its rows name only reference parameters
 (`rowsOnRefParams`), the form chapter 6 gives a row; and its atomic statements
 are formed (`Body.atomicsFormed`). -/
 def programFormed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
@@ -3190,10 +3217,18 @@ def stepActs {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (nodeOf :
     accessesMatch c.tc val st before act ctl.pendingDest (RowEvent.accesses evs) (nodeAccesses (keyWidths val) c st0 node.evs) &&
     controlMatches c fn prog nodeOf val st0 node.evs store act ctl
 
-/-- A control's result may overwrite a live primitive binding or a copied
-update target because its old value has primitive shape [TYPE-1, OP-12]: a
-call's return, a creation's or a further handle's handle, or a joined
-strand's result (`resultsLandDead`). Check that shape even for a value
+/-- Whether a value `v` of type `t` leaves nothing to release where `t` is
+copied. Copying a value duplicates no owner, so a copied type's value holds no
+heap object, no object handle and no referenced key set [OWN-1, TYPE-1]. The
+type cells are given (`TypeCells`), so a value alone does not say so. -/
+def copyOwnsNothing (tc : TypeCells Ty) (t : Ty) (v : Owned) : Bool :=
+  !tc.copy t || !v.releaseWork
+
+/-- A control's result may overwrite a live primitive binding because its old
+value has primitive shape [TYPE-1]: a call's return, a creation's or a further
+handle's handle, or a joined strand's result (`resultsLandDead`). It may
+overwrite a copied update target because the old value has the target's shape
+and owns nothing (`copyOwnsNothing`) [OP-12]. Check this even for a value
 written earlier in this row, where the destination is exempt from
 `fitsAfter`. A vacant place needs no value to fit. -/
 def pendingFit (c : Ctx Ty) (store : Store) (st : AState Ty) (es : List (Ev Ty))
@@ -3207,7 +3242,13 @@ def pendingFit (c : Ctx Ty) (store : Store) (st : AState Ty) (es : List (Ev Ty))
   match es.getLast? with
   | some (.call _ _ _ (some x) false) | some (.share x _ _) | some (.handle x _) | some (.joinOne x) =>
     !(stateBeforeLast c st es).live.contains x || (c.body.decl? x).any fun d => fit d.1
-  | some (.update p ..) => targetConsumed c p || (c.body.placeTy c.tc p).any fit
+  | some (.update p ..) =>
+    targetConsumed c p || (c.body.placeTy c.tc p).any fun t =>
+      dests.all fun q =>
+        match store.get? q with
+        | none => true
+        | some (.owned v) => fitsTy c.tc t v && copyOwnsNothing c.tc t v
+        | _ => false
   | _ => true
 
 /-- Activation `act` holds no reference prepared for its own self transfer

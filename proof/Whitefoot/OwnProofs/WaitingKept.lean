@@ -33,9 +33,10 @@ depends on (`Here.protects`). It
 is asked of structural entries only, since a write at a primitive type has no
 place below it and is at no key set. A key set the frame's own arguments were
 passed with is kept by the condition its call began under (`entryKeysApart`,
-`Here.key_kept`) [EFF-5, PRE-1]. A place the row's control writes later can have such a type:
-that no valid reference selects a place inside it follows from the values the
-store holds (`RowEdits.dest_above`, `Here.selects_no_dest`).
+`Here.key_kept`) [EFF-5, PRE-1]. No valid reference selects a place inside one
+the row's control writes later (`Here.selects_no_dest`): where such a place has
+a primitive type, this follows from the values the store holds
+(`RowEdits.dest_above`).
 -/
 
 namespace Kernel
@@ -489,7 +490,8 @@ theorem state_paths {R : Realized C P Ty} {m : Machine P} {fn j : Nat} {b : Body
 /-- Frame `g`, at node `r` of body `b` in state `a`, waits below the frame
 `above`, and each place an entry of the running row covers is under one
 `above` may write, or in a root the frames from `g` down do not name, and so
-for the structural entries of the two. -/
+for the structural entries of the two. None of those places is in a named
+constant. -/
 structure Here (d : RowDone C P Ty) (callers : List (Frame P)) (above g : Frame P) (rest : List (Frame P))
     (fn r : Nat) (b : Body Ty) (a : AState Ty) : Prop where
   stack : d.st.frames = d.f :: callers
@@ -497,6 +499,7 @@ structure Here (d : RowDone C P Ty) (callers : List (Frame P)) (above g : Frame 
   waits : Waits d.R d.m g above fn r b a
   apart : ∀ p, RowEdits.Entry d p → WaitingWrites.Apart d.R d.m id above (g :: rest) p
   structural : ∀ p, RowEdits.Structural d p → WaitingWrites.Apart d.R d.m (parts d.R) above (g :: rest) p
+  writes : ∀ p, RowEdits.Entry d p → ∀ c, p.root ≠ .constant c
 
 /-- A place shorter than a key set's slots that covers them covers the set. -/
 private theorem above_slots {x y : Place} (cover : x.covers (y.below [Layout.slots]) = true)
@@ -797,11 +800,11 @@ theorem dest_left (hq : q ∈ above.dests) {t : Ty}
           rw [nil, ← sameRoot]
           rfl
         rw [eq] at hl
-        rcases RowOwners.dest_holds d hl with ⟨y, own⟩ | empty | ⟨u', prim', shape⟩
+        rcases RowOwners.dest_holds d hl with ⟨y, own⟩ | empty | ⟨_, _, copied⟩
         · exact (out.own y (congrArg Place.root own)).elim
         · rw [empty] at value
           cases value
-        · exact RowOwners.primitive_quiet law prim' (shape v value)
+        · exact (copied.value v value).2
   · left
     refine ⟨out, fun p entry nc => ?_⟩
     cases over : p.overlaps (Place.binding g.act x) with
@@ -949,11 +952,11 @@ theorem carries (left : ∀ q ∈ L, Left d q)
       · cases v with
         | ref | range => rfl
         | owned v =>
-          rcases RowOwners.dest_holds d pending with ⟨y, own⟩ | empty | ⟨u, prim, shape⟩
+          rcases RowOwners.dest_holds d pending with ⟨y, own⟩ | empty | ⟨_, _, copied⟩
           · exact (out y own).elim
           · rw [empty] at value
             cases value
-          · exact RowOwners.primitive_quiet (lawful d.toRowWhole) prim (shape v value)
+          · exact (copied.value v value).2
       · rcases (left q hole).2.2 with apart | quiet
         · rw [(chain d).value apart] at value
           have was := List.all_eq_true.mp (Bool.and_eq_true_iff.mp own).2 q hole
@@ -1015,13 +1018,13 @@ theorem selects_no_dest {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.inval
         have kept := keptTargets _ hx
         rw [below_two] at cover ne lt kept
         rcases cover_one ((cover_one cover).resolve_right (fun eq => ne eq.symm)) with above | rfl
-        · exact dest_above (respects d) hq out kept cover lt address above (.inl plain)
-        · exact dest_table (respects d) hq out kept cover lt address plain el keyed
-      exact dest_above (respects d) hq (outside _ cover (.inl ⟨_, hx, rfl⟩)) (keptTargets _ hx) cover lt address
+        · exact dest_above (respects d) h.writes hq out kept cover lt address above (.inl plain)
+        · exact dest_table (respects d) h.writes hq out kept cover lt address plain el keyed
+      exact dest_above (respects d) h.writes hq (outside _ cover (.inl ⟨_, hx, rfl⟩)) (keptTargets _ hx) cover lt address
         ((cover_one cover).resolve_right (fun eq => ne eq.symm)) (.inl plain)
     obtain ⟨T, address⟩ := address
-    exact dest_above (respects d) hq (outside x cover (.inl ⟨x, hx, rfl⟩)) (keptTargets x hx) cover lt address cover
-      (.inr lt)
+    exact dest_above (respects d) h.writes hq (outside x cover (.inl ⟨x, hx, rfl⟩)) (keptTargets x hx) cover lt
+      address cover (.inr lt)
   | range o es =>
     have ho : o ∈ w.held.base := by
       rw [held]
@@ -1030,7 +1033,7 @@ theorem selects_no_dest {z : Holder Ty} (mem : z ∈ a.holders) (valid : z.inval
     have cover : q.covers o = true := inside
     obtain ⟨T, storage⟩ := base o ho
     obtain ⟨address, plain, _⟩ := RowEdit.storage_facts storage
-    exact dest_above (respects d) hq (outside o cover (.inr ⟨o, ho, rfl⟩)) (keptBase o ho)
+    exact dest_above (respects d) h.writes hq (outside o cover (.inr ⟨o, ho, rfl⟩)) (keptBase o ho)
       (ov_covers_trans cover (ov_covers_below o _))
       (Nat.lt_of_le_of_lt (ov_covers_iff.mp cover).2.length_le below_lt) address cover (.inl plain)
 

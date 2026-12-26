@@ -2,6 +2,7 @@ import Whitefoot.Constructs
 import Whitefoot.Forward
 import Whitefoot.Interpreter
 import Whitefoot.Places
+import Whitefoot.PointReading
 import Whitefoot.Interface.Deref
 import Whitefoot.Float
 import Std.Data.HashMap
@@ -188,10 +189,31 @@ structure SourcePt where
   fn : String
   pos : SPos
   phase : Nat := 0
-  /-- At a member's entry, resolve operands in the activation that reached
-  the site. Ordinary source points have no saved caller. -/
+  /-- At a member's entry and return, the activation that reached the site,
+  whose statement the member is: its operands resolve there. Ordinary source
+  points have no saved caller. -/
   caller : Option ActId := none
   deriving DecidableEq, Repr, Inhabited
+
+/-- Phase after the call of an overlap member, which is no phase of the
+source's own rows: those are 0 to 9, `afterPartMove` to 17, and 20 and up. The
+member returns to the machine, which resumes the site only after all the members have
+returned. -/
+def memberReturnPhase : Nat := 10
+
+/-- Whether a point is where an overlap member returns, its call made. -/
+def SourcePt.returnsMember (pt : SourcePt) : Bool := pt.caller.isSome && pt.phase == memberReturnPhase
+
+/-- A member's points are the caller's statement, read in the caller. -/
+instance : PointReading SourcePt where
+  act pt own := pt.caller.getD own
+  statement pt := if pt.caller.isSome then { pt with phase := 0, caller := none } else pt
+
+/-- A point that is no member's is read in its frame's own activation, as
+itself. -/
+theorem SourcePt.reading_plain {pt : SourcePt} (h : pt.caller = none) :
+    (∀ own, PointReading.act pt own = own) ∧ PointReading.statement pt = pt ∧ pt.returnsMember = false := by
+  simp [PointReading.act, PointReading.statement, SourcePt.returnsMember, h]
 
 /-- What the target of an assignment holds once its right side has been
 evaluated [WIN-4, SET-1]: a value the assignment displaces, with the walk of
@@ -1331,11 +1353,12 @@ mutual
 -- spec TABLE.construct c51b75732f0b7220
 -- spec TABLE.construct 18c4208b99c1e6df
 -- spec TABLE.construct ebcf12c817770310
--- spec TABLE.construct 9d5f372873c92e09
+-- spec TABLE.construct 70fd2a77dcdd3123
 /-- Go on from the value of an atom: a literal's value; a `move`, which
 consumes its place; a place, which reads it; a borrow, a reference naming
-its place, which reads or writes nothing of the referent [GRAM-13], or, of a
-run of elements, naming those its endpoints select (`withRunOf`). A place that
+its place, for which this step reads only the words that select it, or, of a
+run of elements, naming those its endpoints select (`withRunOf`), the reads
+its formation makes being REF-1's and REF-4's [GRAM-13]. A place that
 ends in a measure reads only the storage that holds the measure: none for a
 constant, its word for a stored one, for a run's length the reference to
 the run, and for the length of selected entries the reference to them and the

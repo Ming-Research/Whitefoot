@@ -71,11 +71,9 @@ starter's join, where the stores differ as they do when another strand ends
 the execution there (`Machine.Settled`). The statements that start from an execution of the
 permitted choice (`PermissionKeepsInOrder` (b), `HostEffectsFollowSharedState`,
 `NonCompletingIteration`, and the pieces of their simulation) speak of one the host has not terminated;
-`Fixtures/ConcurrencyCounterexamples.lean` shows both cases. No statement yet
-says what overlap permission promises of an execution the host terminates:
-an observation of part L6 asks part L12's owner for one, with those two cases
-as its witnesses. Until then a program the host may terminate inside an
-overlapped run is outside these statements. -/
+`Fixtures/ConcurrencyCounterexamples.lean` shows both cases. What overlap
+permission promises of an execution the host terminates is
+`TerminatedFollowsInOrder`'s. -/
 def HostTerminated {P : Type} (m : Machine P) : Prop :=
   ∃ e ∈ m.trace.toList, ∃ status, e.kind = .hostTermination status
 
@@ -92,9 +90,12 @@ abbrev Views (Q : Type) := StrandId → Nat → SiteView Q
 
 /-- Which concrete places a view's place stands for, at a site and for one
 of its members by its place among them. `den o n k p x` holds of the places
-`x` that member `k` reaches at the view place `p` when it runs alone from its
-launch, which is what its own facts up to that access describe [PAR-1]; of a
-place on a path the member does not take it holds of none. -/
+`x` that member `k` may reach at the view place `p` when it runs alone from
+its launch [PAR-1]. For a member that is a call, `p` is a path of the call's
+row, read in the launch's store with a last `next` or `last` as every slot
+the call's steps may reach there (`launchDenotes`), since those steps move
+what `p` names; read in the store before each access instead, what the
+judgment separates may be one slot (`Fixtures/LaunchPlaces.lean`). -/
 abbrev Denotes (Q : Type) := StrandId → Nat → Nat → Q → Place → Prop
 
 /-- Machine `m₀` is one that an execution under `env` reaching `m` passes
@@ -123,9 +124,8 @@ its places stand for, at any two distinct members of a site; one it proves
 with the relations of a certificate's steps holds where the first place is
 the lower iteration's, since the certificate's first name stands for that
 iteration [PAR-3]. Those are the
-places each of the two reaches when run alone from the launch (`Denotes`), so
-the facts a member itself establishes on the way to its access, and the
-conditions of its branches, hold of them [PAR-1]. Where one member executed
+places each of the two may reach when run alone from the launch (`Denotes`),
+all the places of a call member read in the launch's store. Where one member executed
 overlapped lies inside another, both sites are taken: the inner one is
 launched where the members before the enclosing one may not have run, and the
 enclosing one's accesses include those its inner members make where the
@@ -1562,6 +1562,63 @@ def NonCompletingIteration : Prop :=
       (∀ o, UntouchedLate m o → m'.store.root? (.state o) = m.store.root? (.state o)) ∧
       (∀ e ∈ late, AfterIncomplete m e.origin) ∧ Merge (history m'.trace) late merged ∧
       HostOrderAdmits m merged (history m.trace)
+
+/-- The event of the host's termination of an execution with a status
+[HOST-2]: its source is the host, and it concerns no context's call
+(`terminateStep`). -/
+def Event.termination (status : Held) : Event :=
+  { strand := [], kind := .hostTermination status, origin := [], byHost := true }
+
+/-- `env` with the host's termination, with status `status`, once `k` host
+effects have taken effect (`Inputs.termination`). -/
+def Env.terminatedAt (env : Env) (k : Nat) (status : Held) : Env :=
+  { env with inputs := { env.inputs with termination := some (k, status) } }
+
+-- spec HOST-1 d37c71d1e88fc3e3
+-- spec HOST-2 ae59ce969aa9552d
+-- spec EXEC-7 95f49dab2e4546a8
+/-- What overlap permission promises of an execution the host terminates
+[HOST-2], also while members of a taken site run. Of every execution of the
+permitted choice that the host terminated (`HostTerminated`), whose inputs'
+orders name every ordered effect it took [EXEC-7], let `u` be the machine the
+termination was taken from. The history at `u` is the history of an execution
+that overlaps nothing, under an environment that reorders only taken members'
+places in the orders, merged with host effects `late` of members an earlier
+member of whose site has not completed, and rearranged only as
+`HostOrderAdmits` allows. The host terminates that execution at once, with the
+same status, and each history ends with the termination's event.
+
+The history before the termination need not be a prefix of what an execution
+in order observes: [HOST-1] lets an independent member's host effect come
+while an earlier member has not completed, and the termination may follow it
+at once (`terminatedHosts`, `Fixtures/HostTermination.lean`). So `late` is set
+aside first.
+
+The execution in order is terminated after as many host effects as its history
+holds, which is `late.length` fewer than `u`'s: a machine's count of host
+effects is the length of its history, a merge adds two lengths, and
+`HostOrderAdmits` keeps them. Where nothing is late the termination thus keeps
+its place, and the two executions' inputs differ only in the places of taken
+members.
+
+Only the history and the end are compared, because nothing else of an
+execution is observable [EXEC-7]: after the termination no strand takes a step
+that could read what the members left in the store. -/
+def TerminatedFollowsInOrder : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
+    (T : Place → Owned → Prop) (m : Machine P),
+    ChoiceFaithful (P := P) c env J T → HandlesFaithful (P := P) c env →
+    Reaches c env (Machine.start c) m → OrdersCover env m →
+    HostTerminated m →
+    ∃ (u : Machine P) (status : Held) (env' : Env) (m' n : Machine P) (late merged : List Event),
+      Reaches c env (Machine.start c) u ∧ ¬ HostTerminated u ∧ stepAt c env u .terminate = some m ∧
+      m.ended = some status ∧ history m.trace = history u.trace ++ [Event.termination status] ∧
+      MemberReordering u env env' ∧
+      Reaches c (env'.inOrder.terminatedAt m'.hostDone status) (Machine.start c) m' ∧
+      stepAt c (env'.inOrder.terminatedAt m'.hostDone status) m' .terminate = some n ∧
+      n.ended = some status ∧ history n.trace = history m'.trace ++ [Event.termination status] ∧
+      (∀ e ∈ late, AfterIncomplete u e.origin) ∧ Merge (history m'.trace) late merged ∧
+      HostOrderAdmits u merged (history u.trace)
 
 /-- (PAR-4) The in-order value of a cell that the members accumulate through
 a row lawful at the cell's type `T`, each member contributing `cs` of that

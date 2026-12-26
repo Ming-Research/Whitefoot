@@ -209,6 +209,11 @@ The conformance walk generates each accept case with an entry [MOD-9], overlap o
 A single-source conformance rejection may assert a half-open byte span, and the ordinary and cached adapters compare its source, span and cited rule from the same rejection.
 - replaced: Comparing only the cited rule was on main; the owner changed it, because a rule match alone missed a report marked at a type argument where PROV-6 selects the whole call [DIAG-1].
 
+### decision reference-table-pairs-paths-orders-and-forms
+`tests/conformance/reference-table.jsonl` pairs an event's path spelling with the reference's, a statement's own take or write with its later uses, and lists each event and use form once.
+- rejected: an agent proposed one table of statement forms by reference forms; the architect rejected it for the owner, because the known misses lie in how two paths relate and in the order within a statement, which it cannot show (data: `research/investigations/reference-validity-table/README.md`).
+- rejected: an agent proposed keeping that table beside the three; the architect rejected it for the owner, because it has the most cases, each new form is added in two places, and one shared function decides the extra cells, so they find nothing new.
+
 ### decision gate-linux-uses-one-pinned-llvm
 The gate's Linux jobs on GitHub's hosted x86-64 runners use one LLVM major from apt.llvm.org, pinned in `.github/llvm-major` for the gate and the releases; raising the pin is its own change.
 - replaced: Ubuntu's default clang was on main; the owner changed it, because the owner wants a recent clang held at one version, and under Ubuntu 24.04's clang 18 no gate job reached the `preserve_none` dispatch path (data: `research/investigations/match-dispatch/DESIGN.md`).
@@ -354,11 +359,12 @@ A formal Lean check estimated at 300 s or more builds on eight machines; a last 
 - rejected: a reviewer agent proposed GitHub's `fail-fast` to stop the other parts; the architect rejected it for the owner, because a download or machine fault would stop them too and lose what they built (data: `research/investigations/test-economy/lean-split-build.md`).
 - rejected: an agent proposed cancelling the other parts only on a Lean rejection; the architect rejected it for the owner, because the job running checked code would need write access to cancel the run (data: `research/investigations/test-economy/lean-split-build.md`).
 
-### decision wide-fast-lean-checks-build-on-six-machines
-A fast Lean check estimated at 600 s or more builds on six machines while they are free and under eight others are divided; the job `proof` joins and judges it, and any other uses one machine.
+### decision wide-fast-lean-checks-build-on-the-machines-that-are-free
+A fast Lean check of an estimated 600 s or more, given its machine at once, builds on six, else three, while `fast.yml` then holds at most 72 jobs; `proof` judges it, any other uses one.
 - replaced: Building every fast Lean check on one machine was on main; the architect changed it for the owner, because a check of 1,710 s is estimated to take 1,070 s on six (data: `research/investigations/test-economy/lean-split-fast.md`).
 - rejected: an agent proposed four machines with fourteen checks divided at once; the architect rejected it for the owner, because a check saves less, closer to the 20% it must save to merge (data: `research/investigations/test-economy/lean-split-fast.md`).
 - rejected: an agent proposed eight machines with six checks divided at once; the architect rejected it for the owner, because it saves about as much time as six with more jobs over the 120 GitHub runs at once (data: `research/investigations/test-economy/lean-split-fast.md`).
+- replaced: At most eight divided checks at once, six machines or one, was on main; the architect changed it for the owner, because 73 of 80 long checks met the limit while GitHub's machines were mostly free (data: `research/investigations/test-economy/lean-split-fast.md`).
 
 ### decision lean-compiles-each-module-with-one-thread
 Every Lean build compiles each module with one thread, so that two machines make the same bytes for a module; Lake still compiles several modules at once.

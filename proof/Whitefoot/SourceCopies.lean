@@ -1031,11 +1031,13 @@ private theorem memberCallRow_plain (rd : ReaderNames prm src) (pt : SourcePt) (
     have hp := posInfo_plain (fnOf rd.source fn) info
     split
     · split
-      · rename_i called
-        obtain ⟨c, hc, called⟩ := Option.bind_eq_some_iff.mp called
-        have cc := kid hp.stmt (List.mem_of_mem_head? (Option.mem_def.mpr hc))
-        exact plain_callRow hp.scope (call rd.source called (single cc)) noDests
       · exact .outside _
+      · split
+        · rename_i called
+          obtain ⟨c, hc, called⟩ := Option.bind_eq_some_iff.mp called
+          have cc := kid hp.stmt (List.mem_of_mem_head? (Option.mem_def.mpr hc))
+          exact plain_callRow hp.scope (call rd.source called (single cc)) noDests
+        · exact .outside _
     · exact .outside _
 
 end SourceCopies
@@ -1050,10 +1052,10 @@ theorem SiteCode.rowAt_plain {c : SiteCode} (names : ReaderNames c.base.params c
   split
   · exact sourceRowWith_plain names pt act
   · split
-    · exact memberCallRow_plain names pt _
     · split
       · exact finishRet
-      · exact siteRow_plain names _ act
+      · exact memberCallRow_plain names pt _
+    · exact siteRow_plain names _ act
 
 /-- No step of an execution of a source's code names a member's copy. -/
 theorem siteCode_copiesUnnamed {c : SiteCode} {env : Env} (names : ReaderNames c.base.params c.base.source) :

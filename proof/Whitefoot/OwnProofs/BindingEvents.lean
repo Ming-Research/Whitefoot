@@ -243,15 +243,7 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
           | use q m => exact hp⟩)) eq count T with go | ⟨l, _, rest⟩
     · exact go
     · exact writes_go I T rest (whole_if (whole_map (tempName "arg") _))
-  | read p =>
-    have ok : accessRejection d.context (d.after pre) p = none := by simpa [evStep] using clean
-    have here : resolveAccesses d.widths d.context (d.after pre) p ++ valueRead d.widths d.context (d.after pre) p =
-        left ++ sa :: right := whole
-    rcases valueRead_cases d.widths d.context (d.after pre) p with none_ | one
-    · rw [none_] at here
-      exact form (named p (by simp [Ev.places])) (FirstEvent.access ok) (no_part ok) here (by simp)
-    · rw [one] at here
-      exact read (by simp [Ev.places]) ok here (by simp)
+  | read p => exact read (by simp [Ev.places]) (by simpa [evStep] using clean) whole (by simp)
   | test p v => exact read (by simp [Ev.places]) (by simpa [evStep] using clean) whole (by simp)
   | branch p => exact read (by simp [Ev.places]) (by simpa [evStep] using clean) whole (by simp)
   | handle x p => exact read (by simp [Ev.places]) (by simpa [evStep] using clean) whole (by simp)
@@ -309,17 +301,13 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
           obtain rfl := Option.some.inj eq
           exact (Bool.and_eq_true_iff.mp typed).1
         · cases typed
-      refine form ⟨no_deref shape, n.root, ?_, ?_⟩ (FirstEvent.formation ok)
+      refine form ⟨no_deref shape, n.root, fun s hs i hi' => ?_,
+        fun i hi => n.keyed i ((List.mem_append.mp hi).resolve_right (by simp))⟩ (FirstEvent.formation ok)
         (RowPrefixReferencesProof.formation_checks ok).1 whole (whole_one r)
-      · intro s hs i hi'
-        rcases List.mem_append.mp hs with hs | hs
-        · exact n.syms s hs i hi'
-        · rw [List.mem_singleton.mp hs] at hi'
-          exact (RowPart.named_at I.named I.split).2 i (List.mem_append_right _ hi')
-      · intro i hs
-        rcases List.mem_append.mp hs with hs | hs
-        · exact n.keyed i hs
-        · cases List.mem_singleton.mp hs
+      rcases List.mem_append.mp hs with hs | hs
+      · exact n.syms s hs i hi'
+      · rw [List.mem_singleton.mp hs] at hi'
+        exact (RowPart.named_at I.named I.split).2 i (List.mem_append_right _ hi')
   | transfer f n => exact absurd rfl (List.any_eq_false.mp I.ordinary _ I.mem)
   | storeRef | scopeExit | join | joinOne | atomicEnd => exact absurd whole (by simp [accs, evAccesses])
 

@@ -29,6 +29,7 @@ use super::super::postcondition::{
 };
 use super::generics::GenericArgument;
 use super::publication;
+use super::super::model::MovedClause;
 use super::requires::{
     ClauseKind, ClausePlaces, ExpandedClauseDatum, ExpandedClauseExpression, StoppedDefinitions,
 };
@@ -746,10 +747,30 @@ impl<'unit> Checker<'_, 'unit> {
         selector: &CheckedPostconditionSelector,
         bindings: &mut HashMap<DeclarationId, LocalBinding>,
         counters: &mut ControlCounters<'_>,
-    ) -> Result<(RelationTemplate, Vec<PostconditionFormedPlace>), CheckStop> {
+        moved: &mut Vec<MovedClause>,
+    ) -> Result<Option<(RelationTemplate, Vec<PostconditionFormedPlace>)>, CheckStop> {
         let shadow = self.shadow_postcondition(context, selector, bindings);
         let formed = self.form_postcondition_clause(context, selector, bindings, counters);
-        super::relation_shadow::recorded(shadow, formed)
+        self.postcondition_outcome(context, selector, bindings, (shadow, formed), moved)
+    }
+
+    /// [`Self::clause_outcome`] of the postcondition `selector` selects.
+    pub(super) fn postcondition_outcome<T>(
+        &mut self,
+        context: FunctionContext<'_, '_>,
+        selector: &CheckedPostconditionSelector,
+        bindings: &HashMap<DeclarationId, LocalBinding>,
+        formed: (Option<super::relation_shadow::Shadow>, Result<T, CheckStop>),
+        moved: &mut Vec<MovedClause>,
+    ) -> Result<Option<T>, CheckStop> {
+        let clause = self
+            .types
+            .declarations
+            .tree
+            .node_with_path(&selector.block)
+            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        let place = (crate::semantic::RelationPlace::Postcondition, clause, &selector.block);
+        self.clause_outcome(context, place, bindings, formed, moved)
     }
 
     fn form_postcondition_clause(
@@ -1091,7 +1112,7 @@ impl<'unit> Checker<'_, 'unit> {
                         &mut clause_places,
                     ),
                 };
-                stopped.settle(self.types, definition, formed, true)?;
+                self.settle_definition(context, definition, formed, bindings, &mut stopped)?;
             }
             let expression = self
                 .types
@@ -1746,7 +1767,9 @@ impl<'unit> DeclarationInventory<'unit> {
         Ok(Some((usage.origin.clone(), ty)))
     }
     /// [MSR-3] entry state belongs only to a callable's postconditions,
-    /// including in templates no concrete function instance reaches.
+    /// including in templates no concrete function instance reaches. Under
+    /// the draft's rules a relation and a contract's definition are asked
+    /// where they are formed, [`Self::refused_entry_former`].
     pub(super) fn check_entry_positions(&self) -> Result<(), CheckStop> {
         for base in self
             .tree
@@ -1756,18 +1779,28 @@ impl<'unit> DeclarationInventory<'unit> {
                 continue;
             }
             let mut ancestor = self.tree.parent(base)?;
-            let mut in_ensures = false;
+            let mut admitted = false;
             while let Some(node) = ancestor {
                 match self.tree.production(node)? {
+                    Production::ContractDefine
+                    | Production::RequiresClause
+                    | Production::HeaderInvariant
+                    | Production::InvariantStmt
+                    | Production::TypeInvariant
+                        if self.rule_set() == crate::RuleSet::Draft =>
+                    {
+                        admitted = true;
+                        break;
+                    }
                     Production::EnsuresClause => {
-                        in_ensures = true;
+                        admitted = true;
                         break;
                     }
                     Production::FnDecl | Production::FnSig => break,
                     _ => ancestor = self.tree.parent(node)?,
                 }
             }
-            if !in_ensures {
+            if !admitted {
                 return self.reject_entry_outside_postcondition(base);
             }
         }
@@ -1812,10 +1845,16 @@ impl<'unit> DeclarationInventory<'unit> {
     /// `entry` selects proof state, never an executable place expression.
     /// Its argument is a reference parameter the row writes [MSR-3]; range
     /// postconditions read that same entry storage [RANGE-1].
+    ///
+    /// Under the draft's rules each clause is asked where it is formed,
+    /// [`Self::refused_entry_former`].
     pub(super) fn check_entry_formers(
         &self,
         function: &FunctionSignature,
     ) -> Result<(), CheckStop> {
+        if self.rule_set() == crate::RuleSet::Draft {
+            return Ok(());
+        }
         for base in self
             .tree
             .descendants_with(function.node, Production::Pbase)?
@@ -1841,53 +1880,89 @@ impl<'unit> DeclarationInventory<'unit> {
             if nested {
                 continue;
             }
-            // entry names only a declaration-boundary place: projection
-            // reads are checked by the ordinary FN-9 fragment judgment, and
-            // indexed selections are not part of its projection language.
-            for suffix in self.tree.children_with(base, Production::Psuffix)? {
-                if matches!(
-                    self.tree.place_suffix(suffix)?,
-                    crate::syntax::views::PlaceSuffix::Index { .. }
-                        | crate::syntax::views::PlaceSuffix::Range { .. }
-                ) {
-                    return self.issue_node(
-                        SemanticRule::Msr3,
-                        base,
-                        SemanticIssueKind::InvalidEntryFormer {
-                            mechanical_fix: "select a fragment integer or measure of a written reference parameter by fields and dereferences",
-                        },
-                    );
-                }
+            self.check_entry_former(function, base)?;
+        }
+        Ok(())
+    }
+
+    /// The active refusal of the relation or definition at `node` for a read
+    /// at entry it writes, `None` where the active rules admit each:
+    /// `postcondition` is the function whose postcondition it is. Only the
+    /// draft's rules ask it here, where the new formation can answer.
+    pub(super) fn refused_entry_former(
+        &self,
+        node: NodeId,
+        postcondition: Option<&FunctionSignature>,
+    ) -> Result<Option<CheckStop>, CheckStop> {
+        if self.rule_set() != crate::RuleSet::Draft {
+            return Ok(None);
+        }
+        for base in self.tree.descendants_with(node, Production::Pbase)? {
+            if !self.tree.has_fixed(base, FixedTerminal::Entry)? {
+                continue;
             }
-            // Clause uses remain provisional until selector admission. This
-            // parameter check runs outside an active clause; positions have
-            // already been checked across the complete source tree.
-            let path = self.tree.path(base)?;
-            let usage = self
-                .resolved
-                .lexical_uses_at(base)
-                .chain(
-                    self.resolved
-                        .postconditions()
-                        .iter()
-                        .flat_map(|record| &record.provisional_uses)
-                        .filter(|usage| usage.origin().node() == path),
-                )
-                .find(|usage| usage.role() == LexicalUseRole::PlaceBase)
-                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            let parameter = function.parameters.iter().find(|parameter| {
-                matches!(usage.target(), ResolvedTarget::Source { declaration, .. }
-                    if declaration == parameter.declaration)
-            });
-            if !parameter.is_some_and(|p| parameter_has_exit_state(function, p)) {
+            let admitted = match postcondition {
+                Some(function) => self.check_entry_former(function, base),
+                None => self.reject_entry_outside_postcondition(base),
+            };
+            match admitted {
+                Ok(()) => {}
+                Err(refusal @ CheckStop::Issue(_)) => return Ok(Some(refusal)),
+                Err(stop) => return Err(stop),
+            }
+        }
+        Ok(None)
+    }
+
+    /// The admission of the one entry former at `base`
+    /// [`Self::check_entry_formers`].
+    fn check_entry_former(&self, function: &FunctionSignature, base: NodeId) -> Result<(), CheckStop> {
+        // entry names only a declaration-boundary place: projection
+        // reads are checked by the ordinary FN-9 fragment judgment, and
+        // indexed selections are not part of its projection language.
+        for suffix in self.tree.children_with(base, Production::Psuffix)? {
+            if matches!(
+                self.tree.place_suffix(suffix)?,
+                crate::syntax::views::PlaceSuffix::Index { .. }
+                    | crate::syntax::views::PlaceSuffix::Range { .. }
+            ) {
                 return self.issue_node(
                     SemanticRule::Msr3,
                     base,
                     SemanticIssueKind::InvalidEntryFormer {
-                        mechanical_fix: "use entry only on an exclusive parameter in ensures",
+                        mechanical_fix: "select a fragment integer or measure of a written reference parameter by fields and dereferences",
                     },
                 );
             }
+        }
+        // Clause uses remain provisional until selector admission. This
+        // parameter check runs outside an active clause; positions have
+        // already been checked across the complete source tree.
+        let path = self.tree.path(base)?;
+        let usage = self
+            .resolved
+            .lexical_uses_at(base)
+            .chain(
+                self.resolved
+                    .postconditions()
+                    .iter()
+                    .flat_map(|record| &record.provisional_uses)
+                    .filter(|usage| usage.origin().node() == path),
+            )
+            .find(|usage| usage.role() == LexicalUseRole::PlaceBase)
+            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        let parameter = function.parameters.iter().find(|parameter| {
+            matches!(usage.target(), ResolvedTarget::Source { declaration, .. }
+                if declaration == parameter.declaration)
+        });
+        if !parameter.is_some_and(|p| parameter_has_exit_state(function, p)) {
+            return self.issue_node(
+                SemanticRule::Msr3,
+                base,
+                SemanticIssueKind::InvalidEntryFormer {
+                    mechanical_fix: "use entry only on an exclusive parameter in ensures",
+                },
+            );
         }
         Ok(())
     }
@@ -2747,7 +2822,7 @@ impl<'unit> TypeContext<'unit> {
                     GoalProjection::Page(index.captured.goal_identity())
                 }
                 super::super::model::CheckedSegmentSelect::All(range) => {
-                    GoalProjection::Range(*range)
+                    GoalProjection::Range(range.goal_identity())
                 }
             });
             place.ty = root.element_type;
@@ -3654,6 +3729,9 @@ impl<'unit> TypeContext<'unit> {
             .get(ordinal as usize)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
 
+        // [REL-3] the draft gives every result and every field a route binds a
+        // datum, whatever its type: the relation's formation judges its use.
+        let any_datum = self.declarations.rule_set() == crate::RuleSet::Draft;
         let routed = record.class == PostconditionSelectorClass::Variant;
         let selected_variant = self.postcondition_route_variant(declared.ty, record.variant_target)?;
         let symbolic_enum = symbolic && matches!(declared.ty, CheckedType::Generic(_));
@@ -3675,7 +3753,7 @@ impl<'unit> TypeContext<'unit> {
         });
         let (admission, result_type) = if routed {
             match selected_field {
-                Some((_, _, _, ty)) if self.type_supplies_data(ty, symbolic)? => {
+                Some((_, _, _, ty)) if any_datum || self.type_supplies_data(ty, symbolic)? => {
                     (SelectorAdmissionType::Payload, ty)
                 }
                 // Retain the field-specific diagnostic for a missing or
@@ -3695,6 +3773,7 @@ impl<'unit> TypeContext<'unit> {
                 CheckedType::Generic(_) if symbolic => {
                     (SelectorAdmissionType::Symbolic, declared.ty)
                 }
+                ty if any_datum => (SelectorAdmissionType::Aggregate, ty),
                 _ => (SelectorAdmissionType::Invalid, declared.ty),
             }
         };
