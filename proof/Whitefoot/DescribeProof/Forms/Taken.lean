@@ -329,14 +329,17 @@ theorem does_place (expressions : ExpressionsTake R src env m prior) (ready : Re
     (by rw [State.applyAll_append] at says ⊢; exact says)
 
 /-- A write whose act names its place, where the store has one there, and its
-content. -/
-theorem does_write (writes : WritesTake R src env m prior) (ready : Ready m s f) (at_ : m.strand? s = some strand)
+content, which has the place's type. What follows is given the act taken by
+itself too, over which the values named before it are kept. -/
+theorem does_write_taken (writes : WritesTake R src env m prior) (ready : Ready m s f) (at_ : m.strand? s = some strand)
     (plain : strand.reach.redirect = []) {act : Act (R.setting src)} {p : Place} {h : Held} {next : Row SourcePt}
     (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ [act]))
+    (typed : act.WritesTyped (st0.applyAll done))
     (written : a.store.placeExists p = true → ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
       WrittenAt (st0.applyAll done) v a p (some h) act)
     (stood : Stood R src m s f st0 strand (.write p h next) acc done a)
     (rest : ∀ b out acc, Along R src m prior s f st0 inputs (done ++ [act]) b out →
+      ActsTaken (R.setting src) (st0.applyAll done) [act] a b held out →
       Stood R src m s f st0 strand next acc (done ++ [act]) b → a.store.put p (some h) = some b.store →
       b.place = a.place →
       Does strand.reach Post (R.SiteReached src) next b.store acc) :
@@ -365,16 +368,32 @@ theorem does_write (writes : WritesTake R src env m prior) (ready : Ready m s f)
           (RowEvent.ofWrite { kind := .write, place := p } p h) next store :=
         .write (by rw [same]) hd hp
       obtain ⟨b, out, taken, eqs, placed, left⟩ := writes.takes s f strand ready at_ act (st0.applyAll done) a held acc
-        (along.inRow stood.valid.validWith edge) p (some h) store (written exists_)
+        (along.inRow stood.valid.validWith edge) typed p (some h) store (written exists_)
         (fun _ => .inl ⟨_, _, _, _, _, _, stood.path, move, by simp, rfl⟩) hp
       have valid := left _ store (Or.inl ⟨_, _, _, _, stood.path, move, by simp, rfl⟩) (keepsReferences_refl _ _ _)
-      have rest := rest b out (acc ++ RowEvent.ofWrite { kind := .write, place := p } p h) (along.step taken)
+      have rest := rest b out (acc ++ RowEvent.ofWrite { kind := .write, place := p } p h) (along.step taken) taken
         ⟨by rw [eqs]; exact .step stood.path move, by rw [State.applyAll_append]; exact valid.2 stood.valid⟩
         (by rw [eqs]; exact hp) placed
       rw [eqs] at rest
       refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd, hp] at eq
       · exact rest.1 t' events c eq
       · exact rest.2 why eq
+
+/-- The same where nothing is asked of the act by itself. -/
+theorem does_write (writes : WritesTake R src env m prior) (ready : Ready m s f) (at_ : m.strand? s = some strand)
+    (plain : strand.reach.redirect = []) {act : Act (R.setting src)} {p : Place} {h : Held} {next : Row SourcePt}
+    (along : Along R src m prior s f st0 inputs done a held) (edge : OnEdge R src f st0 (done ++ [act]))
+    (typed : act.WritesTyped (st0.applyAll done))
+    (written : a.store.placeExists p = true → ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
+      WrittenAt (st0.applyAll done) v a p (some h) act)
+    (stood : Stood R src m s f st0 strand (.write p h next) acc done a)
+    (rest : ∀ b out acc, Along R src m prior s f st0 inputs (done ++ [act]) b out →
+      Stood R src m s f st0 strand next acc (done ++ [act]) b → a.store.put p (some h) = some b.store →
+      b.place = a.place →
+      Does strand.reach Post (R.SiteReached src) next b.store acc) :
+    Does strand.reach Post (R.SiteReached src) (.write p h next) a.store acc :=
+  does_write_taken writes ready at_ plain along edge typed written stood fun b out acc along' _ stood put place =>
+    rest b out acc along' stood put place
 
 end Rules
 

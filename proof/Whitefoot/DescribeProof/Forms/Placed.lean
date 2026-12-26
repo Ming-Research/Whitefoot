@@ -202,7 +202,8 @@ theorem taken_object (writes : WritesTake R src env m prior) (ready : Ready m s 
     rw [state1]
     exact own_known formed from_
   have row := along1.inRow (acts := [.declare y root name ver]) valid1 (by simpa using edge)
-  obtain ⟨a1, out, taken, stored, places, _⟩ := writes.takes s f strand ready at_ _ _ a _ acc row p (some h) store
+  obtain ⟨a1, out, taken, stored, places, _⟩ := writes.takes s f strand ready at_ _ _ a _ acc row trivial p (some h)
+    store
     (fun v from_ _ => ⟨place, (content v from_).symm⟩) (fun wrong => nomatch wrong) put
   obtain ⟨out', taken'⟩ := declared_with (H := H) taken fun v q from_ _ at1 => by
     rw [places, place] at at1
