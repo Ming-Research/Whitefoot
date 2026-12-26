@@ -213,8 +213,9 @@ The check holds:
   draft's records, every difference included, under the draft's rules
   (`compiler/src/library.rs`).
 - Each body's header is that of a function the module's record declares, which
-  has one body. The Lean model runs `std::time`'s bodies from its own text of
-  them, which `lake exe syntax` in `proof/` compares with the appendix's.
+  has one body. The Lean model runs a call of one of `std::time`'s from
+  its own text of the bodies, which `lake exe syntax` in `proof/` compares with
+  the appendix's.
 - Each opaque struct of a record has exactly one row in its module's table,
   every row names one, and each of its two cells is `yes` or `no`.
 - Outside the three tables and the grammar, `kernel-spec.md` names no struct,
