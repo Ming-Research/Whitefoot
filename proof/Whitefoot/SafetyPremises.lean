@@ -134,18 +134,18 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
   two fields and acceptance (`viewsRealize`). Of `CapturesKept`,
   `HeadDescriptionSelects` and `HeadIdentitiesKept` prove what it asks of the
   identities of loop heads, read from the state (`identityVal`), where chapter
-  7's descriptions and the state's summaries have the same targets (#1880),
+  7's descriptions and the state's summaries have the same targets (#2088),
   the state at each head covers its arrivals (`StepStaysCovered`, open, #893)
   and the holder holds one place. It is still owed for the symbols a formation
   captures (`Sym.at`), which need that the lowering gives each formation its
   own (#1225); for the paths a summary holds no separate offsets of, a run's
   two ends, a cover's anchor and those below a captured range, a captured
-  element or a whole parameter (#1880); and as a function of the machine and
-  the frame, where those statements speak of a run (#1880). #762 reads both
+  element or a whole parameter (#2088); and as a function of the machine and
+  the frame, where those statements speak of a run (#2088). #762 reads both
   views from one source.
 - `holds`: what the state answers of a body's paths is true (parts L8 and
   L9; `ProvesHoldsOfCover` gives it where the answers are the states', which
-  #762 reads; #1880 owes its premises).
+  #762 reads; #2088 owes its premises).
 - `counted`: each range a machine holds has a count that is a `u64`, whether
   or not a frame runs there (`RangesCounted`; part L4, #814).
 - `constants`: the code gives each named constant a value of its declared
@@ -291,7 +291,9 @@ structure DescribedKind (K : Machine SourcePt → Prop) : Prop where
 acceptance (part L8), and what chapter 8 concludes from covered states.
 
 - `laws`: the operation table, the theory step and the type properties meet
-  the laws the states read (parts L3 and L5, #1880). `theoryFieldsSound`
+  the laws the states read (parts L3 and L5). `ChapterInput.stateLaws` gives
+  them of the chapters' setting, from the laws of rows (#2085) and of types and
+  parts (#2084) still open. `theoryFieldsSound`
   gives the theory's laws of a setting whose theory step and least bound are
   `ObligationProblem.contra` and `ObligationProblem.sup`.
 - `sound`: the one derivation is sound. `stateDerivationSound` gives it from
@@ -299,7 +301,7 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   Soundness takes two things of an arrival. The stores hold the named
   constants as the setting folds them: `storesFold_of_run` gives it along a
   run. Each reference an obligation reads through points where the state
-  records (`FrameSources`): #1880 owes it at the frames of a run, and
+  records (`FrameSources`): #2088 owes it at the frames of a run, and
   `inOrder` says who owes it elsewhere.
 - `ordered`: the symbolic code read from the source lists its points in an
   order (part L8, #1881 from the statements of its pieces, #1910 to #1912,
@@ -333,7 +335,7 @@ structure StatePremises : Prop where
 - `own7`, `facts` and `apart`: what the judges separate, OWN-7's judgment
   separates at the launch (#762); there the cells are lawful, the state's
   answers true and the references well formed (`LaunchFactsHold`: #762 for the
-  state, #1880 and #1881 for its answers, #814 for the references, #1967 for
+  state, #2088 and #1881 for its answers, #814 for the references, #1967 for
   the induction that gives them of each launching machine); and two places of
   different roots the state answers apart are apart as the calls reach them
   (`WidenedApartHolds`, #2018). `launchesSeparate` proves from the three that
