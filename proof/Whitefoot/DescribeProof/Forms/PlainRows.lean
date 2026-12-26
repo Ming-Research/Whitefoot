@@ -156,7 +156,7 @@ theorem opening_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd 
     simp only [letRights, List.mem_cons, List.not_mem_nil, or_false] at right
     rcases right with rfl | rfl | rfl | rfl
     · obtain ⟨e, u, rfl⟩ := right_kids shapes
-      have noValue : valueForm? pi.stmt = none := by simp [valueForm?, kind, kids, Tree.prod]
+      have noValue : valueForm? pi.stmt = none := by simp [valueForm?, kids, Tree.prod]
       obtain ⟨call, declared, spawn, object⟩ := calls (.node "expr" e)
         (by simp [rowExprs, kind, kids, letRights, node_prod, node_kids, leaf_prod])
       exact let_takes row kind form noValue passed kids (rhs := .node "ordinary_let_rhs" [.node "expr" e, .leaf u])
