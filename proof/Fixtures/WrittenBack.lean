@@ -11,8 +11,8 @@ puts each of them that the caller was passed (`Control.callWrites`) under a
 place an entry of the caller's row names at the call. Here they are counted on runs, as
 `Fixtures/RowCuts.lean` counts the accesses of a step.
 
-The lowering has no host call, so the control of that case is given here, and
-only chapter 9 judges it. That a position read after it moved names another
+The control of the host's case is written out here instead of lowered, and only
+chapter 9 judges that case. That a position read after it moved names another
 place is `CallConditions.MovedPosition`.
 
 The two conditions the proof takes of the written paths, `writtenPathsResolve`
