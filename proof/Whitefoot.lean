@@ -959,9 +959,11 @@ import Whitefoot.ObligationProblem.Interp
 import Whitefoot.ObligationProblem.KeptProof
 import Whitefoot.ObligationProblem.HeaderProof
 import Whitefoot.ObligationProblem.ZoneProof
+import Whitefoot.ObligationProblem.WindowProof
 import Whitefoot.ObligationProblem.ModelProof
 import Whitefoot.ObligationProblem.SameProof
 import Whitefoot.ObligationProblem.FactProof
+import Whitefoot.ObligationProblem.LeftProof
 import Whitefoot.ObligationProblem.ClauseProof
 import Whitefoot.ObligationProblem.ValuesProof
 import Whitefoot.ObligationProblem.Derives
@@ -1364,6 +1366,14 @@ import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
 import Whitefoot.DescribeProof.Formed.Inputs
 import Whitefoot.TypeProof.PreludeSignatures
+import Whitefoot.ValidityDigest
+import Whitefoot.ValidityDigestProof
+import Whitefoot.ChapterSetting
+import Whitefoot.ChapterSettingProof.Parts
+import Whitefoot.ChapterSettingProof.Layout
+import Whitefoot.ChapterSettingProof.Windows
+import Whitefoot.ChapterSettingLaws
+import Whitefoot.WholeCaseSettings
 
 /-!
 The model of the redesigned specification in `spec/next/`

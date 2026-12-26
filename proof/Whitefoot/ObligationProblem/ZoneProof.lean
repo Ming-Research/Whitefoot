@@ -18,23 +18,6 @@ open StateProof
 
 variable {σ : StateSetting} {L : Labels} {val : ZBound → Int}
 
-/-! ## Contents with some parts replaced -/
-
-theorem Changed.beside {P : Path → Prop} {o w : Owned} (h : Changed P o w) : Beside o w P fun _ => False := by
-  induction h with
-  | refl o => exact ⟨fun _ _ _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩
-  | @set o m w p y hp hne hw _ ih =>
-    obtain ⟨i, rest, rfl⟩ := List.exists_cons_of_ne_nil hne
-    have hr := (setAt_reads rest i _ _ _ hw).2
-    refine ⟨fun q h1 h2 => (ih.beside q h1 h2).trans (hr q (h1 _ hp).1 (h1 _ hp).2),
-      fun q h1 => (ih.top q h1).trans (set_top hw (h1 _ hp)), fun q h1 h2 => (ih.shape q h1 h2).trans ?_⟩
-    by_cases hq : q <+: i :: rest
-    · exact CallWrites.setAt_shape_above hw hq fun he => h1 _ hp ⟨[], by rw [List.append_nil]; exact he.symm⟩
-    · rw [CallWrites.shapeAt_some, CallWrites.shapeAt_some, hr q (h1 _ hp) hq]
-  | whole hp _ _ =>
-    exact ⟨fun _ h1 _ => absurd List.nil_prefix (h1 _ hp).1, fun _ h1 => absurd List.nil_prefix (h1 _ hp),
-      fun _ h1 _ => absurd List.nil_prefix (h1 _ hp)⟩
-
 /-! ## What a changed place means -/
 
 def ZoneStep.sem (val : ZBound → Int) : ZoneStep → ZStep
@@ -413,12 +396,34 @@ theorem val_next (g : String → Mem) (b : ZBound) : ZBound.val L g b.next = ZBo
   rw [← Int.add_assoc]
   exact foldr_add (fun x => g x []) _ 1 b.names
 
+/-- A part below a value at or below the fields a row names there is at their
+place. -/
+theorem fieldsBelow_hit (laws : StateLaws σ) {e : σ.Ty} {elTy : Option σ.Ty} {more : SPath} {r : Path}
+    (hr : ∀ e', elTy = some e' → ∀ t u, fieldsAt σ e' (fieldSteps more) = some (t, u) → t <+: r) :
+    (∀ o w, Hit σ o w e ((fieldsBelow σ e elTy more).map (·.sem val)) none false r) ∧
+      (r = [] → fieldsBelow σ e elTy more = []) := by
+  unfold fieldsBelow
+  split
+  · next hc =>
+    rw [Bool.and_eq_true] at hc
+    obtain ⟨hc1, hc2⟩ := hc
+    cases elTy with
+    | none => cases hc1
+    | some e1 =>
+      have h2 : e1 = e := laws.same_ty _ _ hc1
+      subst h2
+      obtain ⟨⟨t, e'⟩, hf⟩ := Option.isSome_iff_exists.1 hc2
+      have h3 := fields_hit (val := val) _ e1 e' t r hf (hr e1 rfl t e' hf)
+      exact ⟨h3.1, fun h0 => by rw [h3.2 h0]; rfl⟩
+  · exact ⟨fun o w => .here o w e r, fun _ => rfl⟩
+
 /-- A part at or below an element of a run is at the run's place. -/
 theorem run_hit (laws : StateLaws σ) {g : String → Mem} {idx : String → Option Int}
     (hidx : ∀ x n, idx x = some n → g x [] = n) {u : RunAt} {ty cty : σ.Ty} {qp r : Path} {m : Nat} {i : Int}
     {k : Option String} {more : SPath} {elTy : Option σ.Ty}
     (h : afterPath σ idx ty u.path qp = some (cty, σ.slotsPath cty ++ [m]))
-    (hlo : Int.ofNat m = ZBound.val L g u.lo + i) (hi0 : 0 ≤ i) (hhi : Int.ofNat m < ZBound.val L g u.hi)
+    (hspan : ∀ s, u.span = some s → Int.ofNat m = ZBound.val L g s.1 + i ∧ Int.ofNat m < ZBound.val L g s.2)
+    (hi0 : 0 ≤ i)
     (hk : ∀ x, k = some x → i = g x [])
     (hr : ∀ e, elTy = some e → ∀ t e', fieldsAt σ e (fieldSteps more) = some (t, e') → t <+: r) (o w : Owned) :
     Hit σ o w ty ((u.zone σ ty elTy k more).steps.map (·.sem (ZBound.val L g))) none false (qp ++ r) := by
@@ -430,45 +435,103 @@ theorem run_hit (laws : StateLaws σ) {g : String → Mem} {idx : String → Opt
     | some e =>
       dsimp only
       rw [List.map_cons]
-      have below : (∀ o w, Hit σ o w e ((fieldsBelow σ e elTy more).map (·.sem (ZBound.val L g))) none false r) ∧
-          (r = [] → fieldsBelow σ e elTy more = []) := by
-        unfold fieldsBelow
-        split
-        · next hc =>
-          rw [Bool.and_eq_true] at hc
-          obtain ⟨hc1, hc2⟩ := hc
-          cases elTy with
-          | none => cases hc1
-          | some e1 =>
-            have h2 : e1 = e := laws.same_ty _ _ hc1
-            subst h2
-            obtain ⟨⟨t, e'⟩, hf⟩ := Option.isSome_iff_exists.1 hc2
-            have h3 := fields_hit (val := ZBound.val L g) _ e1 e' t r hf (hr e1 rfl t e' hf)
-            exact ⟨h3.1, fun h0 => by rw [h3.2 h0]; rfl⟩
-        · exact ⟨fun o w => .here o w e r, fun _ => rfl⟩
+      have below := fieldsBelow_hit (val := ZBound.val L g) laws (e := e) hr
       refine Hit.step ?_ (fun o' w' _ _ => below.1 o' w') fun h0 => ⟨by rw [below.2 h0]; rfl, rfl, rfl⟩
       by_cases ho : slotIsOffset σ cty = true
       · rw [ite_eq_left ho]
-        cases k with
-        | none =>
-          refine ⟨he, m, rfl, fun n hn => ?_⟩
-          have h2 := offset_slot laws ho hn
-          refine ⟨by omega, fun b hb => ?_⟩
-          cases hb
-          omega
-        | some x =>
-          refine ⟨he, m, rfl, fun n hn => ?_⟩
-          have h2 := offset_slot laws ho hn
-          have h3 := hk x rfl
-          have h4 := val_plus (L := L) g u.lo x
-          have h5 := val_next (L := L) g (u.lo.plus x)
-          refine ⟨by omega, fun b hb => ?_⟩
-          cases hb
-          omega
+        cases hs : u.span with
+        | none => exact ⟨he, m, rfl, fun _ _ => trivial⟩
+        | some s =>
+          obtain ⟨lo, hi⟩ := s
+          obtain ⟨hlo, hhi⟩ := hspan _ hs
+          dsimp only at hlo hhi ⊢
+          cases k with
+          | none =>
+            refine ⟨he, m, rfl, fun n hn => ?_⟩
+            have h2 := offset_slot laws ho hn
+            refine ⟨by omega, fun b hb => ?_⟩
+            cases hb
+            omega
+          | some x =>
+            refine ⟨he, m, rfl, fun n hn => ?_⟩
+            have h2 := offset_slot laws ho hn
+            have h3 := hk x rfl
+            have h4 := val_plus (L := L) g lo x
+            have h5 := val_next (L := L) g (lo.plus x)
+            refine ⟨by omega, fun b hb => ?_⟩
+            cases hb
+            omega
       · rw [ite_eq_right ho]
         exact ⟨he, m, rfl, fun _ _ => trivial⟩
   · intro h0
     simp at h0
+
+/-- A place a target's path leads to, by the path from the root's place. -/
+theorem past_spec {t : RefTarget} (hproj : t.projection = none) {idx : String → Option Int} {base : Option Place}
+    {parent : Option Held} {ty : Option σ.Ty} {p : Place} {el : σ.Ty} {q : Path}
+    (h : t.past σ idx base parent ty p = some (el, q)) :
+    ∃ b tt qp, base = some b ∧ ty = some tt ∧ p = ⟨b.root, b.path ++ qp⟩ ∧
+      afterPath σ idx tt t.path qp = some (el, q) := by
+  unfold RefTarget.past RefTarget.start at h
+  rw [hproj] at h
+  cases base with
+  | none => cases h
+  | some b =>
+    cases ty with
+    | none => cases h
+    | some tt =>
+      dsimp only at h
+      split at h
+      · next hc =>
+        obtain ⟨qp, rfl⟩ := covers_split hc
+        dsimp only at h
+        rw [List.drop_left] at h
+        exact ⟨b, tt, qp, rfl, rfl, rfl, h⟩
+      · cases h
+
+/-- A part at or below a place a header's target gives is in the target's
+zone: `r` is what the place has below the target's path, `s` the part's path
+from the place. -/
+theorem head_hit (laws : StateLaws σ) {g : String → Mem} {idx : String → Option Int}
+    (hidx : ∀ x n, idx x = some n → g x [] = n) {t : RefTarget} {ty el : σ.Ty} {qp r s : Path} {rt : Option σ.Ty}
+    {more : SPath} (h : afterPath σ idx ty t.path qp = some (el, r)) (hplain : t.capture = .plain → r = [])
+    (hrun : t.capture.isRun = true → (σ.element el).isSome = true → (slotUnder σ el r).isSome = true)
+    (hs : t.capture = .plain → ∀ e, rt = some e → ∀ u e', fieldsAt σ e (fieldSteps more) = some (u, e') → u <+: s)
+    (o w : Owned) :
+    Hit σ o w ty ((t.headZone σ ty rt more).steps.map (·.sem (ZBound.val L g))) none false (qp ++ s) := by
+  refine (runSteps_hit laws hidx ?_ ?_ t.path ty (qp ++ s) (after_append s _ _ _ _ _ h)).1 o w
+  · intro o w
+    split
+    · next hp =>
+      have hp := beq_iff_eq.1 hp
+      rw [hplain hp, List.nil_append]
+      exact (fieldsBelow_hit laws (hs hp)).1 o w
+    · split
+      · next hr =>
+        rw [Bool.and_eq_true] at hr
+        obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 hr.2
+        obtain ⟨k, hk⟩ := Option.isSome_iff_exists.1 (hrun hr.1 hr.2)
+        have hsplit := slotUnder_split hk
+        generalize r.drop ((σ.slotsPath el).length + 1) = d at hsplit
+        have hp : r ++ s = (σ.slotsPath el ++ [k]) ++ (d ++ s) := by
+          rw [hsplit]
+          simp
+        rw [hp]
+        exact Hit.step (st := .elems fun _ => True) ⟨he, k, rfl, fun _ _ => trivial⟩
+          (fun o' w' _ _ => .here o' w' e _) fun _ => ⟨rfl, rfl, rfl⟩
+      · exact .here o w el _
+  · intro h0
+    obtain ⟨h1, h2⟩ := List.append_eq_nil_iff.1 h0
+    split
+    · next hp => exact (fieldsBelow_hit (val := ZBound.val L g) laws (hs (beq_iff_eq.1 hp))).2 h2
+    · split
+      · next hr =>
+        rw [Bool.and_eq_true] at hr
+        obtain ⟨k, hk⟩ := Option.isSome_iff_exists.1 (hrun hr.1 hr.2)
+        have hsplit := congrArg List.length (slotUnder_split hk)
+        rw [h1] at hsplit
+        simp at hsplit
+      · rfl
 
 /-- An element the slot of a target selects lies along the target's path. -/
 theorem slotAt_spec {t : RefTarget} (hproj : t.projection = none) {idx : String → Option Int} {base : Option Place}
@@ -481,28 +544,14 @@ theorem slotAt_spec {t : RefTarget} (hproj : t.projection = none) {idx : String 
   · next cty q hq =>
     split at h
     · next hlen =>
-      unfold RefTarget.past RefTarget.start at hq
-      rw [hproj] at hq
-      cases base with
-      | none => cases hq
-      | some b =>
-        cases ty with
-        | none => cases hq
-        | some tt =>
-          dsimp only at hq
-          split at hq
-          · next hc =>
-            obtain ⟨qp, rfl⟩ := covers_split hc
-            dsimp only at hq
-            rw [List.drop_left] at hq
-            refine ⟨b, tt, qp, cty, rfl, rfl, rfl, ?_⟩
-            have h1 := slotUnder_split h
-            have h2 : q.drop ((σ.slotsPath cty).length + 1) = [] := by
-              rw [← hlen]
-              exact List.drop_length
-            rw [h2] at h1
-            rw [hq, h1]
-          · cases hq
+      obtain ⟨b, tt, qp, h3, h4, h5, h6⟩ := past_spec hproj hq
+      refine ⟨b, tt, qp, cty, h3, h4, h5, ?_⟩
+      have h1 := slotUnder_split h
+      have h2 : q.drop ((σ.slotsPath cty).length + 1) = [] := by
+        rw [← hlen]
+        exact List.drop_length
+      rw [h2] at h1
+      rw [h6, h1]
     · cases h
   · cases h
 
@@ -528,6 +577,26 @@ theorem walk_fields {idx : String → Option Int} {path : SPath} {w : Owned} {ty
   obtain ⟨r, _, h3⟩ := Option.map_eq_some_iff.1 h2
   cases h3
   exact List.prefix_append _ _
+
+/-- A path that continues the one place of a reference leads to a part at or
+below it. -/
+theorem place_at {src : RangeSource} {idx : String → Option Int} {base : Option Place} {parent : Option Held}
+    {p : Place} {ty : Option σ.Ty} {version : Option Owned} {path : SPath} {r : Place × Path}
+    (h : src.placeAddress σ idx base parent p ty version path = some r) :
+    ∃ q s, src.versionPath base parent p = some q ∧ r.2 = q ++ s := by
+  unfold RangeSource.placeAddress at h
+  obtain ⟨q, hq, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨el, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨w, _, h⟩ := Option.bind_eq_some_iff.1 h
+  refine ⟨q, ?_⟩
+  split at h
+  · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+    cases h
+    exact ⟨[], hq, (List.append_nil _).symm⟩
+  · obtain ⟨c, _, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨⟨tail, _⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
+    cases h
+    exact ⟨tail, hq, rfl⟩
 
 theorem element_none {src : RangeSource} {idx : String → Option Int} {base : Option Place} {parent : Option Held}
     {ty : Option σ.Ty} {version : Option Owned} {path : SPath} {r : Place × Path}

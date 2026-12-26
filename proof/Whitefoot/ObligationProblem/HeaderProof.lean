@@ -187,18 +187,24 @@ def StepPart (σ : StateSetting) (o : Owned) (ty : σ.Ty) : ZStep → Path → �
   | .payload v f, t, el => (ObservationStep.payload v f).part σ o ty = some (t, el)
   | .elems I, t, el => σ.element ty = some el ∧ ∃ k, t = σ.slotsPath ty ++ [k] ∧ ∀ x, σ.slot ty o x = some k → I x
 
+/-- What of the length bears on an offset is alike in two values: the word at `p`
+admits it in both or in neither, or it is below both lengths. -/
+def LenKept (σ : StateSetting) (ty : σ.Ty) (p : Path) (o z : Owned) (x : Int) : Prop :=
+  lengthAdmits (o.at? p) x = lengthAdmits (z.at? p) x ∨
+    ∃ n n', σ.measure ty "len" o = some n ∧ σ.measure ty "len" z = some n' ∧ x < n ∧ x < n'
+
 /-- The parts of a value `o` a place leads to, `z` being the value after the
 change: each at or below the value, a measure's word (or, for `true`, the slot
 sequence beside it), and the whole slot sequence for a last subscript. The
-word of the length bears on the lookup of an offset only by whether it admits
-the offset, so a change of it is one of the offsets that `o` and `z` admit
-unlike. -/
+word of the length bears on the lookup of an offset only by whether the offset
+is below the length, so a change of it is one of the offsets that are not
+(`LenKept`). -/
 inductive Hit (σ : StateSetting) : Owned → Owned → σ.Ty → List ZStep → Option ZWord → Bool → Path → Prop where
   | here (o z : Owned) (ty : σ.Ty) (p : Path) : Hit σ o z ty [] none false p
   | word {o z : Owned} {ty : σ.Ty} {m : String} {I : Int → Prop} {p : Path} : σ.measurePath ty o m = some p →
       (∀ x, I x) → Hit σ o z ty [] (some (m, I)) false p
   | len {o z : Owned} {ty : σ.Ty} {I : Int → Prop} {p : Path} : σ.measurePath ty o "len" = some p →
-      (∀ x, ¬ I x → lengthAdmits (o.at? p) x = lengthAdmits (z.at? p) x) → Hit σ o z ty [] (some ("len", I)) false p
+      (∀ x, ¬ I x → LenKept σ ty p o z x) → Hit σ o z ty [] (some ("len", I)) false p
   | room {o z : Owned} {ty el : σ.Ty} {m : String} {I : Int → Prop} : σ.element ty = some el → (∀ x, I x) →
       Hit σ o z ty [] (some (m, I)) true (σ.slotsPath ty)
   | slots {o z : Owned} {ty el : σ.Ty} {I : Int → Prop} : σ.element ty = some el → (∀ x, I x) →
@@ -322,11 +328,11 @@ theorem stepTy_part {o : Owned} {ty el : σ.Ty} {st : ZStep} {t : Path} (h : Ste
   | elems I => exact h.1
 
 /-- Where a subscript touches no place, a changed part lies apart from the words
-its slot is found by, or is the length, which admits the offset as before. -/
+its slot is found by, or is the length, which bears on the offset as before. -/
 theorem hit_sub (laws : StateLaws σ) {o z : Owned} {ty : σ.Ty} {S : List ZStep} {w : Option ZWord} {r : Bool} {p : Path}
     {x : Int} {q : List PathVal} (h : Hit σ o z ty S w r p) (hn : ¬ Touches σ L ty S w (.sub x :: q)) :
     (∀ d ∈ layoutPaths σ ty o (.lookup x none), pathsApart p d = true) ∨
-      (σ.measurePath ty o "len" = some p ∧ lengthAdmits (o.at? p) x = lengthAdmits (z.at? p) x) := by
+      (σ.measurePath ty o "len" = some p ∧ LenKept σ ty p o z x) := by
   have reads : ∀ {m : String} {I : Int → Prop}, ¬ Touches σ L ty [] (some (m, I)) (.sub x :: q) → I x →
       σ.lookupReads ty none m = false := by
     intro m I h1 h2
@@ -485,8 +491,17 @@ theorem leaf_beside (laws : StateLaws σ) : ∀ (q : List PathVal) (o z : Owned)
       -- an offset that no change touches selects the slot it did
       have hslot : ∀ x, s = .sub x → σ.slot ty z x = σ.slot ty o x := by
         rintro x rfl
+        -- the words the slot is found from beside the length
+        have hsup : ∀ d ∈ σ.layoutSupport ty o (.slot x), o.at? d = z.at? d := fun d hd => hword d fun h1 h2 => by
+          rcases hit_sub laws h1 h2 with h3 | ⟨h3, _⟩
+          · exact h3 d (show d ∈ (σ.measurePath ty o "len").toList ++ σ.layoutSupport ty o (.slot x) from
+              List.mem_append_right _ hd)
+          · exact laws.support_beside_len ty o x _ h3 d hd
+        by_cases below : ∃ n n', σ.measure ty "len" o = some n ∧ σ.measure ty "len" z = some n' ∧ x < n ∧ x < n'
+        · obtain ⟨n, n', h1, h2, h3, h4⟩ := below
+          exact (laws.slot_within_both ty o z x n n' htag.symm hcount hsup h1 h2 h3 h4).symm
         have h1 : SameLayout σ ty o z (.slot x) := by
-          refine laws.slot_admitted ty o z x htag.symm hcount (fun p hp => ?_) fun d hd hne => hword d fun h1 h2 => ?_
+          refine laws.slot_admitted ty o z x htag.symm hcount (fun p hp => ?_) fun d hd hne => ?_
           · by_cases hex : lengthAdmits (o.at? p) x = lengthAdmits (z.at? p) x
             · exact hex
             · have hd : p ∈ layoutPaths σ ty o (.slot x) := by
@@ -497,14 +512,11 @@ theorem leaf_beside (laws : StateLaws σ) : ∀ (q : List PathVal) (o z : Owned)
               · exact h3 p hd
               · rw [hp] at h3
                 cases h3
-                exact absurd h4 hex
-          · rcases hit_sub laws h1 h2 with h3 | ⟨h3, _⟩
-            · exact h3 d hd
-            · refine laws.support_beside_len ty o x _ h3 d ?_
-              have hd' : d ∈ (σ.measurePath ty o "len").toList ++ σ.layoutSupport ty o (.slot x) := hd
-              rcases List.mem_append.1 hd' with h4 | h4
-              · exact absurd (Option.mem_toList.1 h4) hne
-              · exact h4
+                exact absurd (h4.resolve_right below) hex
+          · have hd' : d ∈ (σ.measurePath ty o "len").toList ++ σ.layoutSupport ty o (.slot x) := hd
+            rcases List.mem_append.1 hd' with h4 | h4
+            · exact absurd (Option.mem_toList.1 h4) hne
+            · exact hsup d h4
         exact h1.2.symm
       cases hst : partStep L s with
       | none =>

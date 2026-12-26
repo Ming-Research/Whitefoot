@@ -547,11 +547,15 @@ theorem fits_congr {v v' : SValuation} {memo memo' : List (String × Option Held
     funext base parent ty p
     unfold RefTarget.leadsTo
     rw [hpast]
+  have hin : t.inSlot σ (contentIndex memo) = t.inSlot σ (contentIndex memo') := by
+    funext base parent ty p
+    unfold RefTarget.inSlot
+    rw [hpast]
   have hop : ∀ y ∈ t.capture.operands, y ∈ t.ver :: (t.path.subscripts ++ t.operands) := fun y hy =>
     List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_append_left _ hy)))
   unfold RefTarget.fits
   dsimp only
-  rw [hp, hpr, ht, hs, hl]
+  rw [hp, hpr, ht, hs, hl, hin]
   cases hcap : t.capture with
   | interval mode l u parent =>
     rw [hcap] at hop
@@ -646,14 +650,16 @@ theorem targets_congr (v : SValuation) {memo memo' : List (String × Option Held
     (hm : ∀ y ∈ ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.operands), contentIn memo y = contentIn memo' y)
     (ht : ∀ y ∈ ts.flatMap fun t => t.ver :: (t.path.subscripts ++ t.operands), tyOf y = tyOf' y) :
     ts.find? (RefTarget.selected v memo) = ts.find? (RefTarget.selected v memo') ∧
+      activeChoice v memo ts = activeChoice v memo' ts ∧
       ∀ t ∈ ts, t.given σ v memo tyOf name = t.given σ v memo' tyOf' name := by
-  refine ⟨?_, fun t h => given_congr t rfl rfl (fun y hy => hm y (List.mem_flatMap.2 ⟨t, h, hy⟩))
-    (fun y hy => ht y (List.mem_flatMap.2 ⟨t, h, hy⟩))⟩
-  apply listFind?_congr ts
-  intro t ht
-  unfold RefTarget.selected
-  rw [choiceHolds_congr (memo := memo) (memo' := memo') t.choice (fun x hx =>
-    hm x (List.mem_flatMap.2 ⟨t, ht, by simp [RefTarget.operands, hx]⟩))]
+  have hs : ∀ t ∈ ts, t.selected v memo = t.selected v memo' := by
+    intro t ht
+    unfold RefTarget.selected
+    rw [choiceHolds_congr (memo := memo) (memo' := memo') t.choice (fun x hx =>
+      hm x (List.mem_flatMap.2 ⟨t, ht, by simp [RefTarget.operands, hx]⟩))]
+  exact ⟨listFind?_congr ts hs, activeChoice_congr ts hs, fun t h =>
+    given_congr t rfl rfl (fun y hy => hm y (List.mem_flatMap.2 ⟨t, h, hy⟩))
+      (fun y hy => ht y (List.mem_flatMap.2 ⟨t, h, hy⟩))⟩
 
 /-- What a node's definition gives it reads only the contents and the types
 of the nodes it reads. -/
@@ -760,14 +766,14 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
       have h3 := hv x List.mem_cons_self
       simp only [nodeContent, h2, h3]
     | ref ts =>
-      obtain ⟨hs, hg⟩ := targets_congr (σ := σ) v ts nm hm ht
+      obtain ⟨hs, _, hg⟩ := targets_congr (σ := σ) v ts nm hm ht
       simp only [nodeContent, ← hs]
       cases hf : ts.find? (RefTarget.selected v memo) with
       | none => rfl
       | some t => exact hg t (List.mem_of_find?_eq_some hf)
     | summary ts =>
-      obtain ⟨hs, hg⟩ := targets_congr (σ := σ) v ts nm hm ht
-      simp only [nodeContent, ← hs]
+      obtain ⟨hs, ha, hg⟩ := targets_congr (σ := σ) v ts nm hm ht
+      simp only [nodeContent, ← hs, ← ha]
       cases hf : ts.find? (RefTarget.selected v memo) with
       | none => rfl
       | some t =>
@@ -3155,15 +3161,17 @@ theorem nodeContent_retook (v : SValuation) (j : String) (k : Option Nat) (memo 
         given_congr t rfl rfl (fun _ _ => rfl) (fun _ _ => rfl)
       simp only [nodeContent, hf, hg]
     | summary ts =>
-      have hf : ts.find? (RefTarget.selected (retookV v j k) memo) = ts.find? (RefTarget.selected v memo) := by
-        apply listFind?_congr ts
+      have hs : ∀ t ∈ ts, t.selected (retookV v j k) memo = t.selected v memo := by
         intro t ht
         have h' := List.any_eq_false.1 hn t ht
         have hc : condNamesJoin t.cond j = false := by simpa using h'
         simp only [RefTarget.selected, holds_retook v j k t.cond hc]
+      have hf : ts.find? (RefTarget.selected (retookV v j k) memo) = ts.find? (RefTarget.selected v memo) :=
+        listFind?_congr ts hs
+      have ha : activeChoice (retookV v j k) memo ts = activeChoice v memo ts := activeChoice_congr ts hs
       have hg : ∀ t : RefTarget, t.given σ (retookV v j k) memo tyOf nm = t.given σ v memo tyOf nm := fun t =>
         given_congr t rfl rfl (fun _ _ => rfl) (fun _ _ => rfl)
-      simp only [nodeContent, hf, hg] <;> rfl
+      simp only [nodeContent, hf, ha, hg] <;> rfl
     | handed call =>
       have h := tableGives_congr (σ := σ) (v := retookV v j k) (v' := v) (memo := memo) (memo' := memo) (tyOf := tyOf)
         (tyOf' := tyOf) call (fun _ _ => rfl) (fun _ _ => rfl)

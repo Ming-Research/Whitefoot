@@ -1,0 +1,548 @@
+import Whitefoot.ObligationProblem.Derives
+import Whitefoot.StateRows
+import Whitefoot.StateSourceCode
+import Whitefoot.TypeProof.Segments
+import Whitefoot.Typing
+import Whitefoot.ValidityDigest
+
+/-!
+# The setting the chapters' own definitions give (parts L3 to L9)
+
+The statements of parts L7 and L8 hold of every setting that meets
+`StateLaws`. `chapterSetting` is the one a program has: each field is a
+definition of the part that owns it, over the program's inventory, or a named
+input of `ChapterInput` that another part fills. It mentions no program.
+
+* **Types.** `Ty` is part L3's modes and types, `MT`, compared exactly.
+  `MT.agrees` is no equality: a type that does not read agrees with every type.
+* **Parts and slots.** A field's, a payload's and an element's type, and the
+  slot of an offset, come from the `TypeCells` chapter 7 reads
+  (`ChapterInput.cells`), so an offset has one slot in both chapters. A map has
+  no `len`, so its entries are no elements here, nor are those of a view of
+  them. A type that holds the run a reference names is no type of a program,
+  and has no such part.
+* **Words.** `MeasureCell.read` reads a measure from its word, bounded as the
+  type's Measures cell bounds it: a constant measure is the type's constant
+  whatever the word holds, and a length is at most a constant capacity. So what
+  the cell states of a measure (`MeasureCell.facts`) holds of every value, one
+  that is none of its type too, and a length bears on a subscript only by
+  whether it admits the offset. In a value of the type the measure is the word itself, since
+  `typed` admits no other word (`MeasureCell.admits`). The facts name the
+  measure alone, and not all the cell states: the law `measures` speaks of any
+  value in any frame that holds it, where another measure of the value may have
+  no reading. `LEAN-L8/1880.md` lists the facts left out.
+* **Layout.** The words a lookup reads are fixed by the type (`layoutWords`),
+  and each lookup reads no others.
+* **History.** The digest of the trace (`ValidityDigest`), which answers as
+  the trace does.
+-/
+
+namespace Kernel
+
+/-! ## The cells over modes -/
+
+/-- The cells of a value's type, over modes and types. A reference is copied
+and has no part. -/
+def TypeCells.overModes (tc : TypeCells Ty) : TypeCells MT where
+  copy
+    | .owned t => tc.copy t
+    | .ref _ => true
+    | .unread _ => false
+  dropStatus
+    | .owned t => tc.dropStatus t
+    | .ref _ => .allowed
+    | .unread _ => .unavailable
+  fields
+    | .owned t => (tc.fields t).map .owned
+    | _ => []
+  variants
+    | .owned t => (tc.variants t).map (·.map .owned)
+    | _ => []
+  elem
+    | .owned t => (tc.elem t).map .owned
+    | _ => none
+  window
+    | .owned t => tc.window t
+    | _ => false
+  subscript
+    | .owned t => tc.subscript t
+    | _ => { injective := false, reads := false, slot := fun _ _ i => i }
+  rangeKind
+    | .owned t => tc.rangeKind t
+    | _ => none
+  pageSize
+    | .owned t => tc.pageSize t
+    | _ => 0
+  segmentExtent
+    | .owned t => tc.segmentExtent t
+    | _ => fun _ _ => none
+  segmented
+    | .owned t => tc.segmented t
+    | _ => false
+  handle
+    | .owned t => tc.handle t
+    | _ => false
+  primitive
+    | .owned t => tc.primitive t
+    | _ => false
+  releaseAction
+    | .owned t => tc.releaseAction t
+    | _ => false
+  word := .owned tc.word
+  state
+    | .owned t => (tc.state t).map .owned
+    | _ => none
+  canHoldElements
+    | .owned t => tc.canHoldElements t
+    | _ => false
+  keyed
+    | .owned t => tc.keyed t
+    | _ => false
+  keySet
+    | .owned t => tc.keySet t
+    | _ => false
+  entryView
+    | .owned t => (tc.entryView t).map .owned
+    | _ => none
+  entryOrder := tc.entryOrder
+  readOnly
+    | .owned t => tc.readOnly t
+    | _ => false
+  run
+    | .owned t => tc.run t
+    | _ => false
+
+/-! ## Words and measures -/
+
+/-- The number a value holds at part `i`, whatever its width. -/
+def Owned.numberAt (w : Owned) (i : Nat) : Option Nat :=
+  match w.at? [i] with
+  | some (.int _ _ z) => if 0 ≤ z then some z.toNat else none
+  | _ => none
+
+/-- The number a value holds at part `i`, where that is a `u64`. -/
+def Owned.wordAt (w : Owned) (i : Nat) : Option Nat :=
+  match w.at? [i] with
+  | some (.int 64 false z) => if 0 ≤ z ∧ z < 2 ^ 64 then some z.toNat else none
+  | _ => none
+
+/-- The part of a value that holds a measure's word. A page count is computed
+from the length, and a run's length is the number of its elements. -/
+def MeasureCell.part : MeasureCell → Option Nat
+  | .lenConstant | .lenExact | .lenBounded | .pageCount => some Layout.len
+  | .capConstant | .capExact | .bytesBounded => some Layout.cap
+  | .headBounded => some Layout.head
+  | .runLen | .noMeasure => none
+
+/-- A stored number as a measure's cell bounds it, beside the type's other
+measures `cells` and its constant capacity `cap`, where it has one [TYPE-12]:
+a constant measure is the capacity, and an exact length or a head is at most
+a constant one. -/
+def MeasureCell.bounded (cells : List MeasureCell) (cap : Option Nat) (n : Nat) : MeasureCell → Nat
+  | .lenConstant | .capConstant => cap.getD n
+  | .lenExact | .headBounded => if cells.contains .capConstant then (cap.map (min n)).getD n else n
+  | _ => n
+
+/-- What a measure's cell states of its value in every state, for a type with
+a constant capacity (`MeasureCell.bounded`). What `MeasureCell.Bounds` states
+beside another measure of the value, a runtime capacity or the length of a
+page count, is left out (`LEAN-L8/1880.md`). -/
+def MeasureCell.facts (cells : List MeasureCell) (cap : Option Nat) (y : Term) : MeasureCell → List Rel
+  | .lenConstant | .capConstant => (cap.map fun (c : Nat) => Rel.cmp .eq y (.lit 64 false c)).toList
+  | .lenExact | .headBounded =>
+    if cells.contains .capConstant then (cap.map fun (c : Nat) => Rel.cmp .le y (.lit 64 false c)).toList else []
+  | _ => []
+
+/-- A measure's value in a value: the type's constant where the measure is
+one, its word as the cell bounds it, the page count of a length at pages of
+`page` elements, or a run's number of elements. -/
+def MeasureCell.read (cells : List MeasureCell) (cap : Option Nat) (page : Nat) (w : Owned) (c : MeasureCell) :
+    Option Nat :=
+  let word := c.part.bind fun i => (w.numberAt i).map fun n => c.bounded cells cap n
+  match c with
+  | .runLen => some w.partCount
+  | .pageCount => (w.numberAt Layout.len).map (Kernel.pageCount page)
+  | .lenConstant | .capConstant => cap.or word
+  | _ => word
+
+/-- Whether a value's word for a measure is a `u64` within the cell's
+bounds. -/
+def MeasureCell.admits (cells : List MeasureCell) (cap : Option Nat) (w : Owned) (c : MeasureCell) : Bool :=
+  c.part.all fun i => (w.wordAt i).any fun n => c.bounded cells cap n == n
+
+/-! ## What other parts fill -/
+
+/-- What a program and the parts still to come give the setting. -/
+structure ChapterInput where
+  /-- The declarations a type may name (L3). -/
+  inv : Inventory
+  /-- The order in which a release takes a map's entries (L4). -/
+  order : EntryOrder
+  /-- The type of each named const and const generic, and the integer it folds
+  to where it is one (`evalConsts`, L3). -/
+  consts : String → Option (MT × Option Int)
+  /-- What a function's effect row names below a parameter (L6). -/
+  rowPaths : String → String → List RowRegion
+  /-- The entries a function's effect row writes (L6). -/
+  rowWrites : String → List (String × RowRegion)
+  /-- The operation table row a function is the record of (L5). -/
+  rowOp : String → Option String
+  /-- What such a row gives its windows and its result (L5). -/
+  rowStored : String → List (MT × Owned) → Option (List Owned × Owned)
+  /-- The reference parameters of a row's record in order, each with its place
+  among the operands (L6). -/
+  rowRefs : String → List (String × Nat)
+  /-- The functions of a function's component of the call graph (L6). -/
+  component : String → List String
+  /-- The invariants the program's types carry, each a clause (L11). -/
+  Carried : Type
+  carries : MT → List Carried
+  carriedClause : Carried → String × Stated
+  /-- The fields accessible where the relations are written [MOD-5] (L13). -/
+  accessible : MT → String → Bool
+  /-- The most parts below one another in a value of the program's types (L3). -/
+  partDepth : Nat
+
+namespace ChapterInput
+
+variable (I : ChapterInput)
+
+/-- The cells chapter 7 reads. -/
+def cells : TypeCells Ty := { L3.actualCells I.inv L3.segmentOps.lengths with entryOrder := I.order }
+
+/-! ## Parts -/
+
+/-- A part's type, which is no reference's run. -/
+def _root_.Kernel.partMode : Ty → Option MT
+  | .run .. => none
+  | t => some (.owned t)
+
+/-- A field of a type that holds its fields, a `Box`'s content among them: its
+place among the declared ones, and its type. An enum's row holds payload
+fields. -/
+def field : MT → String → Option (Nat × MT)
+  | .owned t, f =>
+    if (rowOf I.inv t).parts == .payloadFieldsOwned then none else
+      (I.inv.declOf t).bind fun d => (indexIn f (d.fields.map (·.name))).bind fun i =>
+        ((I.cells.fields t)[i]?).bind fun u => (partMode u).map fun m => (i, m)
+  | _, _ => none
+
+/-- The variants of an enum, by its row, in the order of their tags. -/
+def tagged : MT → Option (List Variant)
+  | .owned (.named id ts cs fs) =>
+    if (rowOf I.inv (.named id ts cs fs)).parts == .payloadFieldsOwned then (I.inv.find? id).map (·.variantsByTag id)
+    else none
+  | _ => none
+
+def variants (t : MT) : Option (List String) := (I.tagged t).map (·.map (·.name))
+
+/-- A field of a variant: its place among the variant's, and its type. -/
+def payloadField : MT → String → String → Option (Nat × MT)
+  | .owned t, vn, f =>
+    (I.tagged (.owned t)).bind fun vs => (indexIn vn (vs.map (·.name))).bind fun k =>
+      (vs[k]?).bind fun v => (indexIn f (v.fields.map (·.name))).bind fun i =>
+        ((I.cells.variants t)[k]?).bind fun us => (us[i]?).bind fun u => (partMode u).map fun m => (i, m)
+  | _, _, _ => none
+
+/-- The names a type's fields and its variants' are declared under. -/
+def partNames : MT → List SStep
+  | .owned t =>
+    match I.inv.declOf t with
+    | some d => d.fields.map (fun f => SStep.field f.name) ++
+        d.variants.flatMap fun v => v.fields.map fun f => SStep.payload v.name f.name
+    | none => []
+  | _ => []
+
+/-- The steps to the parts one step below a value, each with its type, in the
+order declared [STATE-4]. A `Box` declares its content. -/
+def partSteps (ty : MT) : List (SStep × MT) :=
+  (I.partNames ty).filterMap fun s =>
+    match s with
+    | .field f => (I.field ty f).map fun e => (s, e.2)
+    | .payload vn f => (I.payloadField ty vn f).map fun e => (s, e.2)
+    | .index _ => none
+
+/-- The element type of a storage or a run. -/
+def element : MT → Option MT
+  | .owned t => if I.cells.keyed t || (I.cells.entryView t).isSome then none else (I.cells.elem t).bind partMode
+  | _ => none
+
+/-! ## Measures and slots -/
+
+/-- The cell of a type's measure of a name. -/
+def measureCell : MT → String → Option MeasureCell
+  | .owned t, m => (measuresOf I.inv t).find? (·.name == m)
+  | _, _ => none
+
+def measureNat : MT → String → Owned → Option Nat
+  | .owned t, m, w =>
+    (I.measureCell (.owned t) m).bind fun c =>
+      c.read (measuresOf I.inv t) (constCapacityOf t) (I.cells.pageSize t) w
+  | _, _, _ => none
+
+def measureFacts : MT → String → Term → List Rel
+  | .owned t, m, y =>
+    ((I.measureCell (.owned t) m).map fun c => c.facts (measuresOf I.inv t) (constCapacityOf t) y).getD []
+  | _, _, _ => []
+
+/-- Where a value keeps a measure. -/
+def measurePath (ty : MT) (m : String) : Option Path := (I.measureCell ty m).bind fun c => c.part.map ([·])
+
+/-- Whether a type is the run a reference names, whose value is its elements
+alone, in order. -/
+def _root_.Kernel.MT.isRun : MT → Bool
+  | .owned (.run ..) => true
+  | _ => false
+
+/-- A circular window's capacity and head, which tell its slots [WIN-1]. -/
+def headWords : MT → List Path
+  | .owned t => if (I.cells.subscript t).reads then [[Layout.cap], [Layout.head]] else []
+  | _ => []
+
+/-- The words a lookup reads beside the measured one [WIN-1]: a circular
+window's capacity and head, for a subscript and for the length that bounds
+it; for a segment the boundaries, beside the capacity and the head; and for
+any other selector of a row every word, with the boundaries. A run has no
+words. -/
+def layoutWords (ty : MT) (q : LayoutQuery) : List Path :=
+  if ty.isRun || (I.element ty).isNone then [] else
+    match q with
+    | .slot _ => I.headWords ty
+    | .measure m => if m == "len" then I.headWords ty else []
+    | .segment _ => [[Layout.cap], [Layout.head], [Layout.bounds]]
+    | .rowSlots _ => [[Layout.len], [Layout.cap], [Layout.head], [Layout.bounds]]
+
+/-- Every word a lookup reads. -/
+def lookupPaths (ty : MT) (q : LayoutQuery) : List Path :=
+  let m := match q with
+    | .measure name => name
+    | _ => "len"
+  (I.measurePath ty m).toList ++ I.layoutWords ty q
+
+/-- The slot of a subscript [WIN-1]: of an offset below the length, the slot
+the type's cell gives, and in a circular window none at or past its capacity,
+where the slots would repeat. An offset into a run of segments selects a segment, which is no
+slot. -/
+def slot : MT → Owned → Int → Option Nat
+  | .owned t, w, z =>
+    if (I.element (.owned t)).isNone || I.cells.segmented t then none else
+      (I.measureNat (.owned t) "len" w).bind fun n =>
+        if 0 ≤ z ∧ z.toNat < n then
+          if (I.cells.subscript t).reads then
+            (w.wordAt Layout.cap).bind fun c => (w.wordAt Layout.head).bind fun h =>
+              if z.toNat < c then some ((I.cells.subscript t).slot h c z.toNat) else none
+          else some z.toNat
+        else none
+  | _, _, _ => none
+
+/-- An offset a position gives. -/
+def offsetAt (idx : String → Option Int) (x : String) : Option Nat :=
+  (idx x).bind fun z => if 0 ≤ z then some z.toNat else none
+
+/-- The offsets a row's selector names in a storage of capacity `c` [REF-4,
+WIN-2]. An interval's are the positions themselves. Words that say a window
+holds more than its capacity give it no parts, for in a ring the slot of its
+last offset would be an earlier element's [WIN-1]. A segment lies where the
+boundaries say, and the count of segments says only whether there is one at the
+position [OP-13]. -/
+def rowOffsets (t : Ty) (w : Owned) (c : Nat) (idx : String → Option Int) : SRowSelection → Option (List Nat)
+  | .page i =>
+    if I.cells.pageSize t = 0 then none else
+      (w.wordAt Layout.len).bind fun n =>
+        (offsetAt idx i).map fun k => offsets (k * I.cells.pageSize t) (min ((k + 1) * I.cells.pageSize t) n)
+  | .segment i =>
+    if I.cells.segmented t then
+      (offsetAt idx i).map fun (k : Nat) =>
+        if lengthAdmits (w.at? [Layout.len]) k then
+          ((I.cells.segmentExtent t w k).map fun (a, b) => offsets a b).getD []
+        else []
+    else none
+  | .window p =>
+    (w.wordAt Layout.len).bind fun n =>
+      if I.cells.window t && decide (n ≤ c) then (windowPart? p).map fun part => partOffsets part n c else none
+  | .all => (w.wordAt Layout.len).map fun n => offsets 0 (filledEnd I.cells t n c)
+  | _ => none
+
+/-- The slots a row's selector names. Every element of a run is a slot of its
+own. -/
+def rowSlots : MT → Owned → SRowSelection → (String → Option Int) → Option (List Nat)
+  | .owned t, w, sel, idx =>
+    if (I.element (.owned t)).isNone then none
+    else if (MT.owned t).isRun then
+      match sel with
+      | .all => some (List.range w.partCount)
+      | _ => none
+    else
+      (w.wordAt Layout.head).bind fun h => (w.wordAt Layout.cap).bind fun c =>
+        (I.rowOffsets t w c idx sel).map (·.map ((I.cells.subscript t).slot h c))
+  | _, _, _, _ => none
+
+/-- The type of a range's private projection: the run of the elements. -/
+def projectionTy (ty : MT) : MT :=
+  match I.element ty with
+  | some (.owned e) => .owned (.run false e)
+  | _ => ty
+
+/-! ## Values -/
+
+/-- Whether a run of segments has the boundaries of its segments [OP-13]: one
+more than its `len`, each a `u64`, the first zero, none below the one before
+it, and the last the number of its elements. -/
+def _root_.Kernel.Owned.boundaried (w : Owned) : Bool :=
+  (L3.segmentsLengths w).any fun ns =>
+    w.wordAt Layout.len == some ns.length && w.wordAt Layout.cap == some ns.sum &&
+      w.at? [Layout.bounds] ==
+        some (.agg false 0 (Parts.ofList ((L3.boundariesOf ns).map fun (b : Nat) => some (Owned.int 64 false b))))
+
+/-- Whether the words of a storage value are ones its type admits: the three
+are numbers, the head at most the capacity in a circular window [WIN-1] and
+zero in any other storage, each measure's is within the bounds of its cell, and
+a run of segments has their boundaries. -/
+def describes (t : Ty) (w : Owned) : Bool :=
+  (w.wordAt Layout.len).isSome &&
+    ((w.wordAt Layout.head).any fun h => (w.wordAt Layout.cap).any fun c =>
+      if (I.cells.subscript t).reads then decide (h ≤ c) else h == 0) &&
+    (measuresOf I.inv t).all (MeasureCell.admits (measuresOf I.inv t) (constCapacityOf t) w) &&
+    (!I.cells.segmented t || w.boundaried)
+
+/-- What a value of a type is beyond its shape (`fitsTy`), at every level: an
+integer has its type's width and sign and lies in its range, and a float is an
+encoding of its format; a storage's words are the ones its type admits; a node
+is an allocation exactly for a `Box`, a map and a key set; a struct has tag 0;
+and an enum holds one of its variants, so one with none has no value. The fuel
+is the value's size, which every step down consumes. -/
+def proper : Nat → Ty → Owned → Bool
+  | 0, _, _ => false
+  | n + 1, t, v =>
+    match v with
+    | .int b s z => t == .int b s && inRange b s z
+    | .float w x => t == .float w && (FloatFmt.ofWidth? w).any fun f => isFloatValue f x
+    | .unit => t == .unit
+    | .handle _ => I.cells.handle t
+    | .keyed _ => false
+    | .agg heap tag parts =>
+      match I.cells.elem t with
+      | some e =>
+        tag == 0 && heap == I.cells.keyed t &&
+          (match parts with
+           | .full _ (.full _ (.full _ (.full (.keyed s) _))) =>
+             I.cells.keyed t && s.fits (fun w _ => proper n e w) [] 0
+           | .full _ (.full _ (.full _ (.full (.agg h k slots) _))) =>
+             !h && k == 0 && I.describes t v && slotsFitF (fun w _ => proper n e w) [] 0 slots
+           | _ => false)
+      | none =>
+        if (rowOf I.inv t).parts == .payloadFieldsOwned then
+          !heap && ((I.cells.variants t)[tag]?).any fun fs => partsFitF (fun u w _ => proper n u w) [] 0 fs parts
+        else
+          tag == 0 && heap == (isCell I.inv t || I.cells.keySet t) &&
+            if I.cells.keySet t then
+              (measuresOf I.inv t).all (MeasureCell.admits (measuresOf I.inv t) none v)
+            else partsFitF (fun u w _ => proper n u w) [] 0 (I.cells.fields t) parts
+
+/-- Whether a value is a value of a type [TYPE-12]. No value is a run. -/
+def typed (w : Owned) : MT → Bool
+  | .owned t => !(MT.owned t).isRun && fitsTy I.cells t w && I.proper (w.size + 1) t w
+  | _ => false
+
+/-- An integer type's least and greatest value. -/
+def _root_.Kernel.MT.range : MT → Option (Int × Int)
+  | .owned (.int bits signed) =>
+    if signed then some (-((2 : Int) ^ (bits - 1)), (2 : Int) ^ (bits - 1) - 1)
+    else some (0, (2 : Int) ^ bits - 1)
+  | _ => none
+
+/-- Two modes and types are one. -/
+def _root_.Kernel.MT.same : MT → MT → Bool
+  | .owned a, .owned b => a.beq b
+  | .ref (.one a), .ref (.one b) => a.beq b
+  | .ref (.run p a), .ref (.run q b) => p == q && a.beq b
+  | .unread a, .unread b => a == b
+  | _, _ => false
+
+/-! ## The setting -/
+
+/-- What the relation language reads. -/
+def relSetting : RelSetting where
+  Ty := MT
+  sameTy := MT.same
+  named s := (numTyNamed? s).map .owned
+  int b s := .owned (.int b s)
+  float w := some (.owned (.float w))
+  isInteger
+    | .owned (.int ..) => true
+    | _ => false
+  unsigned
+    | .owned (.int _ false) => true
+    | _ => false
+  isEquality
+    | .owned t => decideEq I.inv [] t
+    | _ => false
+  variants := I.variants
+  field := I.field
+  payloadField := I.payloadField
+  accessible := I.accessible
+  referent
+    | .ref (.one t) => some (.owned t)
+    | .ref (.run p e) => some (.owned (.run p e))
+    | _ => none
+  element := I.element
+  slotsPath ty := if ty.isRun then [] else [Layout.slots]
+  slot := I.slot
+  hasMeasure ty m := (I.measureCell ty m).isSome
+  measure ty m w := (I.measureNat ty m w).map Int.ofNat
+  History := ValidityDigest
+  refValid := ValidityDigest.valid
+  rowType r targs tys :=
+    match targs.mapM MT.ownedTy?, tys.mapM MT.ownedTy? with
+    | some ts, some us => (opRowType I.inv [] r ts us).map .owned
+    | _, _ => none
+  rowTotal r targs :=
+    match targs.mapM MT.ownedTy? with
+    | some ts => opRowTotal [] r ts
+    | none => false
+  rowQuery := opRowQuery
+  rowValue r targs tys vs :=
+    match targs.mapM MT.ownedTy?, tys.mapM MT.ownedTy? with
+    | some ts, some us => opRowValue r ts us vs
+    | _, _ => none
+  constant := I.consts
+  Carried := I.Carried
+  carries := I.carries
+
+/-- The setting of a program. -/
+def chapterSetting : StateSetting where
+  toRelSetting := I.relSetting
+  rangeBinding := ValidityDigest.range
+  truth := .owned Ty.bool
+  rangeCells := some I.cells.overModes
+  projectionTy := I.projectionTy
+  typed := I.typed
+  range := MT.range
+  rowCmp := cmpOfRow
+  rowTruth := truthOfRow
+  rowFacts := exactRowFacts
+  commutes := exactRowCommutes
+  apply r ws := (tableOperation (rowKeyParts r).1 (rowKeyParts r).2 ws).toOption
+  measureFacts ty m _ y := I.measureFacts ty m y
+  constBounds x := (I.consts x).bind fun (_, z) => z.map fun z => (z, z)
+  rowPaths := I.rowPaths
+  rowSlots := I.rowSlots
+  measurePath ty _ m := I.measurePath ty m
+  layoutSupport ty _ q := I.layoutWords ty q
+  lookupReads ty k m :=
+    (I.measurePath ty m).all fun p => (I.lookupPaths ty (.lookup 0 k)).any fun d => !pathsApart p d
+  rowWrites := I.rowWrites
+  rowOp := I.rowOp
+  rowStored := I.rowStored
+  rowRefs := I.rowRefs
+  component := I.component
+  carriedClause := I.carriedClause
+  theoryContra := ObligationProblem.contra I.relSetting
+  theorySup := ObligationProblem.sup I.relSetting
+  partSteps := I.partSteps
+  partDepth := I.partDepth
+  partCeiling := 512
+
+end ChapterInput
+
+end Kernel

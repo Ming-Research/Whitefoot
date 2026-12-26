@@ -58,6 +58,15 @@ def parent : List (String × Held) := [("r", run "xs" [2, 3, 4])]
 #guard refused sliced "s" (run "xs" [4, 5]) parent
 #guard refused sliced "s" (run "xs" [3, 4]) [("r", run "xs" [0, 1, 2])]
 
+/-- `let p = &xs; let s = &p[1..3];`: the slots 1 and 2 of the place `p` leads
+to. -/
+def throughPlace : Cx := (base.perform (.form "p" "xs" [] runTy none)).perform
+  (.slice "s" "s size" "p" .contiguous "one" "three" runTy (lit 2))
+#guard holds throughPlace "s" (run "xs" [1, 2])
+#guard refused throughPlace "s" (run "xs" [0, 1])
+#guard refused throughPlace "s" (run "ys" [1, 2])
+#guard refused throughPlace "s" (.range (pl "ys").run [slot "xs" 1, slot "xs" 2])
+
 /-! ### What a loop's header holds for a reference the loop rebinds -/
 
 def target (path : SPath) (capture : Capture) (choice : Option String := none) : RefTarget :=
@@ -75,6 +84,8 @@ def saved : Cx := summarized (target [.index "two"] (.saved none)) (T.ref u64)
 def savedRun : Cx := summarized (target [] (.saved (some .contiguous))) runTy
 #guard holds savedRun "h" (run "xs" [0, 1]) && holds savedRun "h" (run "xs" [3, 4])
 #guard refused savedRun "h" (.range (pl "xs").run [slot "xs" 0, slot "ys" 1])
+-- The array itself is no element of it.
+#guard refused savedRun "h" (.range (pl "xs").run [pl "xs"])
 
 -- A plain target names the place itself.
 def plain : Cx := summarized (target [.index "two"] .plain) (T.ref u64)
@@ -86,6 +97,15 @@ def ended : Cx := (base.addNode "c" (.val .own) (T.ref u64)).addNode "h"
   (.val (.summary [target [.index "two"] .plain (some "c")])) (T.ref u64)
 #guard holds ended "h" (.ref (slot "xs" 3))
 #guard refused ended "h" (.ref (slot "xs" 3)) [("c", .ref (slot "xs" 3))]
+
+-- Two targets chosen at once give no content, as at no arrival.
+def two : Cx := ((base.addNode "c" (.val .own) (T.ref u64)).addNode "d" (.val .own) (T.ref u64)).addNode "h"
+  (.val (.summary [target [.index "two"] .plain (some "c"),
+    { target [.index "two"] .plain (some "d") with root := "ys", ver := "ys0" }])) (T.ref u64)
+#guard holds two "h" (.ref (slot "xs" 2)) [("c", .ref (slot "xs" 2))]
+#guard holds two "h" (.ref (slot "ys" 2)) [("d", .ref (slot "ys" 2))]
+#guard refused two "h" (.ref (slot "ys" 2)) [("c", .ref (slot "xs" 2))]
+#guard refused two "h" (.ref (slot "xs" 2)) [("c", .ref (slot "xs" 2)), ("d", .ref (slot "ys" 2))]
 
 /-! ### A range parameter's own reference is the one the entry gives -/
 

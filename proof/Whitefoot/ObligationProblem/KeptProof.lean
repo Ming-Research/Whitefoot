@@ -5,11 +5,14 @@ import Whitefoot.ObligationProblem.HeaderProof
 # What a call's version keeps
 
 `leadPath` is the part a symbolic path leads to in a content, with a field's
-part the same in every content. A change at or below a place that `leadsPast`
-passes leaves the path leading where it led (`lead_set`, `overlay_lead`), and
-the changed parts lie below the place they are named by (`Lies`). Replacing
-parts at and below the part a path leads to leaves a value's integers along
-every path apart from it (`changed_leaf`).
+part the same in every content. A path finds in a later content what it finds in
+an earlier one where the words and the parts it is found by are the same
+(`Aligned`): a change at or below a place that `leadsPast` passes, or of the
+length of a container (`lenPast`), leaves that so (`aligned_set`,
+`overlay_aligned`). The changed parts lie below the place they are named by
+(`Lies`, `WordBelow`). A part below the one such a path leads to is a changed
+place of the path's own steps (`aligned_hit`), so replacing it leaves a value's
+integers along every path that does not take them (`hit_leaf`).
 -/
 
 namespace Kernel.ObligationProblem
@@ -144,25 +147,17 @@ theorem lead_some {w : Option Owned} {ty el : σ.Ty} {s : SStep} {rest : SPath} 
   cases h4
   exact ⟨e.1, e.2, r.1, h1, h3, rfl⟩
 
-/-- Two contents lead a path to one part where the first step takes the same
-part and the rest leads from it to the same. -/
-theorem lead_congr {w w' : Option Owned} {ty : σ.Ty} {s : SStep} {rest : SPath}
-    (h1 : stepPart σ val w' ty s = stepPart σ val w ty s)
-    (h2 : ∀ t el, stepPart σ val w ty s = some (t, el) →
-      leadPath σ val (w'.bind fun x => x.at? t) el rest = leadPath σ val (w.bind fun x => x.at? t) el rest) :
-    leadPath σ val w' ty (s :: rest) = leadPath σ val w ty (s :: rest) := by
-  rw [lead_cons, lead_cons, h1]
-  cases h : stepPart σ val w ty s with
-  | none => rfl
-  | some e => exact congrArg (Option.map _) (h2 e.1 e.2 h)
-
 /-- A path of fields leads to one part in every content. -/
 theorem lead_static : ∀ {path : SPath}, path.all isField = true → ∀ (w w' : Option Owned) (ty : σ.Ty),
     leadPath σ val w ty path = leadPath σ val w' ty path
   | [], _, _, _, _ => rfl
   | .field f :: rest, h, w, w', ty => by
     have h' : rest.all isField = true := by simpa [isField] using h
-    exact lead_congr rfl fun t el _ => lead_static h' _ _ el
+    rw [lead_cons, lead_cons]
+    show ((σ.field ty f).map _).bind _ = ((σ.field ty f).map _).bind _
+    cases σ.field ty f with
+    | none => rfl
+    | some e => exact congrArg (Option.map _) (lead_static h' _ _ e.2)
   | .payload _ _ :: _, h, _, _, _ => Bool.noConfusion (show false = true from h)
   | .index _ :: _, h, _, _, _ => Bool.noConfusion (show false = true from h)
 
@@ -397,111 +392,301 @@ theorem payload_part {o : Owned} {ty el : σ.Ty} {u f g : String} {j : Nat} {r :
     · cases h
   · cases h
 
-/-- A change at or below a place a path is not changed by leaves the path
-leading where it led. -/
-theorem lead_set (laws : StateLaws σ) : ∀ (path S : SPath) (ty : σ.Ty) (p : Path) (o z : Owned) (y : Option Owned),
-    leadsPast path S = true → Lies σ ty S p → p ≠ [] → o.setAt p y = some z →
-    leadPath σ val (some z) ty path = leadPath σ val (some o) ty path
-  | [], _, _, _, _, _, _, _, _, _, _ => rfl
-  | s :: path, [], _, _, _, _, _, h, _, _, _ => lead_static (past_nil h) _ _ _
-  | s :: path, s2 :: S, ty, p, o, z, y, h, hl, hp, hw => by
-    have htag : o.tag? = z.tag? := by
+/-! ### A path in two contents -/
+
+/-- What tells where the elements of a container lie is the same in both: the
+variant, the number of parts and the words a slot is found from. The lengths may
+differ. -/
+structure SameWindow (σ : StateSetting) (ty : σ.Ty) (a b : Owned) : Prop where
+  tag : a.tag? = b.tag?
+  count : a.partCount = b.partCount
+  support : ∀ z, ∀ d ∈ σ.layoutSupport ty a (.slot z), a.at? d = b.at? d
+
+theorem SameWindow.refl (ty : σ.Ty) (a : Owned) : SameWindow σ ty a a := ⟨rfl, rfl, fun _ _ _ => rfl⟩
+
+/-- Whether a path is found in the content `b` by what it is found by in `a`.
+An element the path takes may lie past the length of `b`. -/
+def Aligned (σ : StateSetting) (val : String → Int) : SPath → Option Owned → Option Owned → σ.Ty → Prop
+  | [], _, _, _ => True
+  | .field f :: rest, a, b, ty => ∀ i el, σ.field ty f = some (i, el) →
+      Aligned σ val rest (a.bind fun x => x.at? [i]) (b.bind fun x => x.at? [i]) el
+  | .payload u f :: rest, a, b, ty =>
+      stepPart σ val b ty (.payload u f) = stepPart σ val a ty (.payload u f) ∧
+        ∀ t el, stepPart σ val a ty (.payload u f) = some (t, el) →
+          Aligned σ val rest (a.bind fun x => x.at? t) (b.bind fun x => x.at? t) el
+  | .index x :: rest, a, b, ty => ∀ a', a = some a' → ∃ b', b = some b' ∧ SameWindow σ ty a' b' ∧
+      ∀ t el, stepPart σ val a ty (.index x) = some (t, el) → Aligned σ val rest (a'.at? t) (b'.at? t) el
+
+theorem aligned_fields : ∀ {path : SPath}, path.all isField = true → ∀ (a b : Option Owned) (ty : σ.Ty),
+    Aligned σ val path a b ty
+  | [], _, _, _, _ => trivial
+  | .field f :: rest, h, a, b, ty => fun _ el _ =>
+    aligned_fields (path := rest) (by simpa [isField] using h) _ _ el
+  | .payload _ _ :: _, h, _, _, _ => Bool.noConfusion (show false = true from h)
+  | .index _ :: _, h, _, _, _ => Bool.noConfusion (show false = true from h)
+
+theorem aligned_refl : ∀ (path : SPath) (a : Option Owned) (ty : σ.Ty), Aligned σ val path a a ty
+  | [], _, _ => trivial
+  | .field _ :: rest, _, _ => fun _ el _ => aligned_refl rest _ el
+  | .payload _ _ :: rest, _, _ => ⟨rfl, fun _ el _ => aligned_refl rest _ el⟩
+  | .index _ :: rest, _, ty => fun a' ha => ⟨a', ha, .refl ty a', fun _ el _ => aligned_refl rest _ el⟩
+
+/-- A path that goes on by fields is found where its start is. -/
+theorem aligned_append {S : SPath} (hS : S.all isField = true) : ∀ (path : SPath) (a b : Option Owned) (ty : σ.Ty),
+    Aligned σ val path a b ty → Aligned σ val (path ++ S) a b ty
+  | [], a, b, ty, _ => aligned_fields hS a b ty
+  | .field _ :: rest, _, _, _, h => fun i el hf => aligned_append hS rest _ _ el (h i el hf)
+  | .payload _ _ :: rest, _, _, _, h => ⟨h.1, fun t el ht => aligned_append hS rest _ _ el (h.2 t el ht)⟩
+  | .index _ :: rest, _, _, _, h => fun a' ha => by
+    obtain ⟨b', hb, hw, hr⟩ := h a' ha
+    exact ⟨b', hb, hw, fun t el ht => aligned_append hS rest _ _ el (hr t el ht)⟩
+
+/-- Below some fields a path is aligned where the rest of it is at their part. -/
+theorem aligned_below : ∀ (fs : List String) (path : SPath) (a b : Option Owned) (ty : σ.Ty),
+    Aligned σ val (fs.map SStep.field ++ path) a b ty ↔ ∀ t el, fieldsAt σ ty fs = some (t, el) →
+      Aligned σ val path (a.bind fun x => x.at? t) (b.bind fun x => x.at? t) el
+  | [], path, a, b, ty => by
+    refine ⟨fun h t el ht => ?_, fun h => ?_⟩
+    · cases ht
+      rw [Writes.bind_at_nil, Writes.bind_at_nil]
+      exact h
+    · have h1 := h [] ty rfl
+      rw [Writes.bind_at_nil, Writes.bind_at_nil] at h1
+      exact h1
+  | f :: fs, path, a, b, ty => by
+    have two : ∀ (w : Option Owned) (i : Nat) (t : Path),
+        ((w.bind fun x => x.at? [i]).bind fun x => x.at? t) = w.bind fun x => x.at? (i :: t) := by
+      intro w i t
+      cases w with
+      | none => rfl
+      | some w => exact (rel_at?_append w [i] t).symm
+    refine ⟨fun h t el ht => ?_, fun h i el hf => (aligned_below fs path _ _ el).2 fun t el' ht => ?_⟩
+    · obtain ⟨i, el1, t', h1, h2, rfl⟩ := fieldsAt_cons ht
+      have h3 := (aligned_below fs path _ _ el1).1 (h i el1 h1) t' el h2
+      rwa [two, two] at h3
+    · rw [two, two]
+      refine h (i :: t) el' ?_
+      unfold fieldsAt
+      rw [hf]
+      show (fieldsAt σ el fs).map _ = _
+      rw [ht]
+      rfl
+
+/-- The parts a change of which leaves a path found by what it was: beside the
+path, below a part it takes, and in a container it takes an element of, a slot,
+the slot sequence and the length. The path goes on by fields where what the part
+it takes holds may be another. -/
+def Spares (σ : StateSetting) : SPath → σ.Ty → Path → Prop
+  | [], _, _ => True
+  | .field f :: rest, ty, p => rest.all isField = true ∨
+      ∃ g i el p', σ.field ty g = some (i, el) ∧ p = i :: p' ∧ (f = g → Spares σ rest el p')
+  | .payload u f :: rest, ty, p =>
+      ∃ g i el p', σ.payloadField ty u g = some (i, el) ∧ p = i :: p' ∧ (f = g → Spares σ rest el p')
+  | .index _ :: rest, ty, p =>
+      (∃ k el p', σ.element ty = some el ∧ p = σ.slotsPath ty ++ k :: p' ∧ Spares σ rest el p') ∨
+        (rest.all isField = true ∧ p ≠ [] ∧
+          (((σ.element ty).isSome = true ∧ p = σ.slotsPath ty) ∨ ∃ a, σ.measurePath ty a "len" = some p))
+
+theorem spares_fields {ty : σ.Ty} {p : Path} : ∀ {path : SPath}, path.all isField = true → Spares σ path ty p
+  | [], _ => trivial
+  | .field _ :: _, h => .inl (by simpa [isField] using h)
+  | .payload _ _ :: _, h => Bool.noConfusion (show false = true from h)
+  | .index _ :: _, h => Bool.noConfusion (show false = true from h)
+
+theorem spares_nil {ty : σ.Ty} : ∀ {path : SPath}, Spares σ path ty [] → path.all isField = true
+  | [], _ => rfl
+  | .field _ :: _, h => by
+    rcases h with h | ⟨_, _, _, _, _, h, _⟩
+    · simpa [isField] using h
+    · cases h
+  | .payload _ _ :: _, h => by
+    obtain ⟨_, _, _, _, _, h, _⟩ := h
+    cases h
+  | .index _ :: _, h => by
+    rcases h with ⟨_, _, _, _, h, _⟩ | ⟨_, h, _⟩
+    · simp at h
+    · exact absurd rfl h
+
+/-- A part at or below a place that `leadsPast` passes is one of them. -/
+theorem spares_lies : ∀ (path S : SPath) (ty : σ.Ty) (p : Path), leadsPast path S = true → Lies σ ty S p →
+    Spares σ path ty p
+  | [], _, _, _, _, _ => trivial
+  | _ :: _, [], _, _, h, _ => spares_fields (past_nil h)
+  | .field f :: path, .field g :: S, ty, p, h, hl => by
+    rcases hl with ⟨t, el, p', ⟨i, hg, rfl⟩, rfl, hl⟩ | ⟨_, ⟨x, hx⟩, _⟩
+    · refine .inr ⟨g, i, el, p', hg, rfl, fun he => spares_lies path S el p' ?_ hl⟩
+      simpa [leadsPast, he] using h
+    · cases hx
+  | .payload u f :: path, .payload u' g :: S, ty, p, h, hl => by
+    by_cases hu : u = u'
+    · subst hu
+      rcases hl with ⟨t, el, p', ⟨i, hg, rfl⟩, rfl, hl⟩ | ⟨_, ⟨x, hx⟩, _⟩
+      · refine ⟨g, i, el, p', hg, rfl, fun he => spares_lies path S el p' ?_ hl⟩
+        simpa [leadsPast, he] using h
+      · cases hx
+    · simp [leadsPast, hu] at h
+  | .index _ :: path, .index _ :: S, ty, p, h, hl => by
+    have h : leadsPast path S = true := h
+    rcases hl with ⟨t, el, p', ⟨he, k, rfl⟩, rfl, hl⟩ | ⟨rfl, _, he, hp, hne⟩
+    · exact .inl ⟨k, el, p', he, by simp, spares_lies path S el p' h hl⟩
+    · exact .inr ⟨past_nil h, hne, .inl ⟨he, hp⟩⟩
+  | .field _ :: _, .payload _ _ :: _, _, _, h, _ => Bool.noConfusion (show false = true from h)
+  | .field _ :: _, .index _ :: _, _, _, h, _ => Bool.noConfusion (show false = true from h)
+  | .payload _ _ :: _, .field _ :: _, _, _, h, _ => Bool.noConfusion (show false = true from h)
+  | .payload _ _ :: _, .index _ :: _, _, _, h, _ => Bool.noConfusion (show false = true from h)
+  | .index _ :: _, .field _ :: _, _, _, h, _ => Bool.noConfusion (show false = true from h)
+  | .index _ :: _, .payload _ _ :: _, _, _, h, _ => Bool.noConfusion (show false = true from h)
+
+/-- The word of the length of a container a place leads to, and the slot
+sequence beside it. -/
+def WordBelow (σ : StateSetting) : σ.Ty → SPath → Path → Prop
+  | ty, [], p => p ≠ [] ∧
+      (((σ.element ty).isSome = true ∧ p = σ.slotsPath ty) ∨ ∃ a, σ.measurePath ty a "len" = some p)
+  | ty, s :: S, p => ∃ t el p', StepLies σ ty s t el ∧ p = t ++ p' ∧ WordBelow σ el S p'
+
+theorem spares_word : ∀ (path S : SPath) (ty : σ.Ty) (p : Path), lenPast path S = true → WordBelow σ ty S p →
+    Spares σ path ty p
+  | [], _, _, _, _, _ => trivial
+  | .index _ :: _, [], _, _, h, hw => .inr ⟨h, hw.1, hw.2⟩
+  | .field _ :: _, [], _, _, h, _ => spares_fields h
+  | .payload _ _ :: _, [], _, _, h, _ => spares_fields h
+  | .field f :: path, .field g :: S, ty, p, h, hw => by
+    obtain ⟨t, el, p', ⟨i, hg, rfl⟩, rfl, hw⟩ := hw
+    refine .inr ⟨g, i, el, p', hg, rfl, fun he => spares_word path S el p' ?_ hw⟩
+    simpa [lenPast, he] using h
+  | .payload u f :: path, .payload u' g :: S, ty, p, h, hw => by
+    by_cases hu : u = u'
+    · subst hu
+      obtain ⟨t, el, p', ⟨i, hg, rfl⟩, rfl, hw⟩ := hw
+      refine ⟨g, i, el, p', hg, rfl, fun he => spares_word path S el p' ?_ hw⟩
+      simpa [lenPast, he] using h
+    · simp [lenPast, hu] at h
+  | .index _ :: path, .index _ :: S, ty, p, h, hw => by
+    obtain ⟨t, el, p', ⟨he, k, rfl⟩, rfl, hw⟩ := hw
+    exact .inl ⟨k, el, p', he, by simp, spares_word path S el p' h hw⟩
+  | .field _ :: _, .payload _ _ :: _, _, _, h, _ => Bool.noConfusion (show false = true from h)
+  | .field _ :: _, .index _ :: _, _, _, h, _ => Bool.noConfusion (show false = true from h)
+  | .payload _ _ :: _, .field _ :: _, _, _, h, _ => Bool.noConfusion (show false = true from h)
+  | .payload _ _ :: _, .index _ :: _, _, _, h, _ => Bool.noConfusion (show false = true from h)
+  | .index _ :: _, .field _ :: _, _, _, h, _ => Bool.noConfusion (show false = true from h)
+  | .index _ :: _, .payload _ _ :: _, _, _, h, _ => Bool.noConfusion (show false = true from h)
+
+theorem word_lead : ∀ (S : SPath) (w : Option Owned) (ty el : σ.Ty) (t r : Path),
+    leadPath σ val w ty S = some (t, el) → WordBelow σ el [] r → WordBelow σ ty S (t ++ r)
+  | [], _, _, _, _, _, h, hr => by
+    cases h
+    exact hr
+  | s :: S, w, ty, el, t, r, h, hr => by
+    obtain ⟨t1, el1, t2, h1, h2, rfl⟩ := lead_some h
+    exact ⟨t1, el1, t2 ++ r, stepPart_lies h1, List.append_assoc _ _ _, word_lead S _ el1 el t2 r h2 hr⟩
+
+theorem word_steps {pj : Bool} {ty t : σ.Ty} {S : SPath} {q : Path} (h : StepsTo σ pj ty S q t) :
+    pj = false → ∀ r : Path, WordBelow σ t [] r → WordBelow σ ty S (q ++ r) := by
+  induction h with
+  | here => exact fun _ _ hr => hr
+  | field hf _ ih => exact fun _ r hr => ⟨[_], _, _, ⟨_, hf, rfl⟩, rfl, ih rfl r hr⟩
+  | payload hf _ ih => exact fun _ r hr => ⟨[_], _, _, ⟨_, hf, rfl⟩, rfl, ih rfl r hr⟩
+  | index k he _ ih =>
+    intro hpj r hr
+    subst hpj
+    exact ⟨σ.slotsPath _ ++ [k], _, _, ⟨he, k, rfl⟩, by simp, ih rfl r hr⟩
+
+/-- A change of a part a path spares leaves the path found by what it was. -/
+theorem aligned_set (laws : StateLaws σ) : ∀ (path : SPath) (ty : σ.Ty) (p : Path) (a : Option Owned) (o z : Owned)
+    (y : Option Owned), Aligned σ val path a (some o) ty → Spares σ path ty p → p ≠ [] → o.setAt p y = some z →
+    Aligned σ val path a (some z) ty
+  | [], _, _, _, _, _, _, _, _, _, _ => trivial
+  | s :: path, ty, p, a, o, z, y, ha, hs, hp, hw => by
+    have htag : o.tag? = z.tag? ∧ o.partCount = z.partCount := by
       obtain ⟨i, rest, rfl⟩ := List.exists_cons_of_ne_nil hp
-      exact (setAt_shape hw).1
-    -- below the part both steps take
-    have child : ∀ {t p' : Path} {el : σ.Ty}, t ≠ [] → p = t ++ p' → Lies σ el S p' → leadsPast path S = true →
-        leadPath σ val (z.at? t) el path = leadPath σ val (o.at? t) el path := by
-      intro t p' el ht he hl' hpast
+      exact setAt_shape hw
+    -- below the part both the change and the path take
+    have child : ∀ {t p' : Path} {el : σ.Ty} {A : Option Owned}, t ≠ [] → p = t ++ p' → Spares σ path el p' →
+        Aligned σ val path A (o.at? t) el → Aligned σ val path A (z.at? t) el := by
+      intro t p' el A ht he hs' h
       rw [he] at hw
-      rcases Writes.put_child ht hw with ⟨h1, _⟩ | ⟨a, b, h1, h2, h3, h4⟩
-      · rw [h1] at hl'
-        rw [lies_nil hl'] at hpast
-        exact lead_static (past_nil hpast) _ _ _
-      · rw [h1, h2]
-        exact lead_set laws path S el p' a b y hpast hl' h3 h4
+      rcases Writes.put_child ht hw with ⟨h1, _⟩ | ⟨c, d, h1, h2, h3, h4⟩
+      · rw [h1] at hs'
+        exact aligned_fields (spares_nil hs') _ _ _
+      · rw [h1] at h
+        rw [h2]
+        exact aligned_set laws path el p' A c d y h hs' h3 h4
     have beside : ∀ {t t2 p' : Path}, p = t2 ++ p' → t2 ≠ [] → pathsApart t2 t = true → z.at? t = o.at? t := by
       intro t t2 p' he h1 h2
       rw [he] at hw
       exact (Writes.keeps_of_setAt laws ty h1 hw).other t h2
     cases s with
     | field f =>
-      cases s2 with
-      | field g =>
-        refine lead_congr rfl fun t el ht => ?_
-        obtain ⟨i, h1, rfl⟩ := stepPart_lies ht
-        rcases hl with ⟨t2, el2, p', ⟨j, h2, rfl⟩, he, hl'⟩ | ⟨_, ⟨x, hx⟩, _⟩
-        · by_cases hfg : f = g
-          · subst hfg
-            rw [h1] at h2
-            cases h2
-            exact child (List.cons_ne_nil _ _) he hl' (by simpa [leadsPast] using h)
-          · rcases (Writes.step_apart laws (field_part (o := o) h2)).1 _ _ _ (field_part h1) with ⟨h3, _⟩ | h3
-            · cases h3
-              exact absurd (laws.parts_distinct ty o _ _ _ _ _ (field_part h1) (field_part h2)) fun e =>
-                hfg (ObservationStep.field.inj e)
-            · exact congrArg (fun a => leadPath σ val a el path) (beside he (List.cons_ne_nil _ _) h3)
-        · cases hx
-      | payload _ _ => exact Bool.noConfusion (show false = true from h)
-      | index _ => exact Bool.noConfusion (show false = true from h)
+      intro i el hf
+      have h0 : Aligned σ val path (a.bind fun x => x.at? [i]) (o.at? [i]) el := ha i el hf
+      show Aligned σ val path (a.bind fun x => x.at? [i]) (z.at? [i]) el
+      rcases hs with hall | ⟨g, j, el2, p', hg, he, hs⟩
+      · exact aligned_fields hall _ _ _
+      · by_cases hfg : f = g
+        · subst hfg
+          rw [hf] at hg
+          cases hg
+          exact child (List.cons_ne_nil _ _) he (hs rfl) h0
+        · rcases (Writes.step_apart laws (field_part (o := o) hg)).1 _ _ _ (field_part hf) with ⟨h3, h4⟩ | h3
+          · cases h3
+            subst h4
+            exact absurd (laws.parts_distinct ty o _ _ _ _ _ (field_part hf) (field_part hg)) fun e =>
+              hfg (ObservationStep.field.inj e)
+          · rw [beside (t2 := [j]) he (List.cons_ne_nil _ _) h3]
+            exact h0
     | payload u f =>
-      cases s2 with
-      | payload u' g =>
-        by_cases hu : u = u'
-        · subst hu
-          refine lead_congr ?_ fun t el ht => ?_
-          · show (ObservationStep.payload u f).part σ z ty = (ObservationStep.payload u f).part σ o ty
-            simp only [ObservationStep.part, htag]
-          · have ht' : (ObservationStep.payload u f).part σ o ty = some (t, el) := ht
-            obtain ⟨i, h1, rfl⟩ := stepPart_lies ht
-            rcases hl with ⟨t2, el2, p', ⟨j, h2, rfl⟩, he, hl'⟩ | ⟨_, ⟨x, hx⟩, _⟩
-            · by_cases hfg : f = g
-              · subst hfg
-                rw [h1] at h2
-                cases h2
-                exact child (List.cons_ne_nil _ _) he hl' (by simpa [leadsPast] using h)
-              · have hq := payload_part ht' h2
-                rcases (Writes.step_apart laws hq).1 _ _ _ ht' with ⟨h3, _⟩ | h3
-                · cases h3
-                  exact absurd (laws.parts_distinct ty o _ _ _ _ _ ht' hq) fun e =>
-                    hfg (ObservationStep.payload.inj e).2
-                · exact congrArg (fun a => leadPath σ val a el path) (beside he (List.cons_ne_nil _ _) h3)
-            · cases hx
-        · simp [leadsPast, hu] at h
-      | field _ => exact Bool.noConfusion (show false = true from h)
-      | index _ => exact Bool.noConfusion (show false = true from h)
+      obtain ⟨h1, h2⟩ := ha
+      have hstep : stepPart σ val (some z) ty (.payload u f) = stepPart σ val (some o) ty (.payload u f) := by
+        show (ObservationStep.payload u f).part σ z ty = (ObservationStep.payload u f).part σ o ty
+        simp only [ObservationStep.part, htag.1]
+      refine ⟨hstep.trans h1, fun t el ht => ?_⟩
+      have h0 : Aligned σ val path (a.bind fun x => x.at? t) (o.at? t) el := h2 t el ht
+      show Aligned σ val path (a.bind fun x => x.at? t) (z.at? t) el
+      have ht' : (ObservationStep.payload u f).part σ o ty = some (t, el) := h1.trans ht
+      obtain ⟨g, j, el2, p', hg, he, hs⟩ := hs
+      by_cases hfg : f = g
+      · subst hfg
+        obtain ⟨i, h3, rfl⟩ := stepPart_lies ht
+        rw [h3] at hg
+        cases hg
+        exact child (List.cons_ne_nil _ _) he (hs rfl) h0
+      · have hq := payload_part ht' hg
+        rcases (Writes.step_apart laws hq).1 _ _ _ ht' with ⟨h3, h4⟩ | h3
+        · subst h3 h4
+          exact absurd (laws.parts_distinct ty o _ _ _ _ _ ht' hq) fun e => hfg (ObservationStep.payload.inj e).2
+        · rw [beside (t2 := [j]) he (List.cons_ne_nil _ _) h3]
+          exact h0
     | index x =>
-      cases s2 with
-      | index x2 =>
-        have h : leadsPast path S = true := h
-        have apart : ∀ d ∈ layoutPaths σ ty o (.slot (val x)), pathsApart p d = true := by
-          intro d hd
-          rcases hl with ⟨t2, el2, p', ⟨he2, k, rfl⟩, rfl, _⟩ | ⟨_, _, he2, rfl, _⟩
-          · exact apart_extend p' (apart_extend [k] (laws.slots_beside ty el2 o none (val x) he2 d hd))
-          · obtain ⟨el2, he2⟩ := Option.isSome_iff_exists.1 he2
-            exact laws.slots_beside ty el2 o none (val x) he2 d hd
-        have hlay : SameLayout σ ty o z (.slot (val x)) := by
-          obtain ⟨i, rest, hi⟩ := List.exists_cons_of_ne_nil hp
-          rw [hi] at hw
-          refine layout_setAt laws ty _ hw fun q hq => ?_
-          rw [← hi]
-          exact Writes.pathsApart_iff.1 (apart q hq)
-        have hslot : σ.slot ty o (val x) = σ.slot ty z (val x) := hlay.2
-        refine lead_congr ?_ fun t el ht => ?_
-        · show (ObservationStep.index (val x)).part σ z ty = (ObservationStep.index (val x)).part σ o ty
-          simp only [ObservationStep.part, hslot]
-        · obtain ⟨h1, k, rfl⟩ := stepPart_lies ht
-          rcases hl with ⟨t2, el2, p', ⟨h2, k2, rfl⟩, he, hl'⟩ | ⟨h2, _, _⟩
-          · rw [h1] at h2
-            cases h2
-            by_cases hk : k2 = k
-            · subst hk
-              exact child (by simp) he hl' h
-            · exact congrArg (fun a => leadPath σ val a el path)
-                (beside he (by simp) (Writes.slotPath_apart ty hk))
-          · rw [h2] at h
-            exact lead_static (past_nil h) _ _ _
-      | field _ => exact Bool.noConfusion (show false = true from h)
-      | payload _ _ => exact Bool.noConfusion (show false = true from h)
+      intro a' ha'
+      obtain ⟨o', ho, hwin, hrest⟩ := ha a' ha'
+      cases ho
+      refine ⟨z, rfl, ⟨hwin.tag.trans htag.1, hwin.count.trans htag.2, fun i d hd => ?_⟩, fun t el ht => ?_⟩
+      · refine (hwin.support i d hd).trans ?_
+        have hd' : d ∈ layoutPaths σ ty a' (.lookup i none) := List.mem_append_right _ hd
+        rcases hs with ⟨k, el2, p', he, hpe, _⟩ | ⟨_, _, ⟨he, hpe⟩ | ⟨b, hb⟩⟩
+        · exact (beside (p' := p') (t2 := σ.slotsPath ty ++ [k]) (by rw [hpe]; simp) (by simp)
+            (apart_extend [k] (laws.slots_beside ty el2 a' none i he d hd'))).symm
+        · obtain ⟨el2, he⟩ := Option.isSome_iff_exists.1 he
+          exact (beside (p' := []) (List.append_nil p).symm hp
+            (by rw [hpe]; exact laws.slots_beside ty el2 a' none i he d hd')).symm
+        · rw [laws.len_path ty b a'] at hb
+          exact (beside (p' := []) (List.append_nil p).symm hp (laws.support_beside_len ty a' i p hb d hd)).symm
+      · have h0 := hrest t el ht
+        have hpart : (ObservationStep.index (val x)).part σ a' ty = some (t, el) := by
+          rw [ha'] at ht
+          exact ht
+        rcases hs with ⟨k, el2, p', he, hpe, hs⟩ | ⟨hall, _⟩
+        · obtain ⟨he', k', hk⟩ := stepPart_lies ht
+          rw [he] at he'
+          cases he'
+          have hpe' : p = (σ.slotsPath ty ++ [k]) ++ p' := by rw [hpe]; simp
+          by_cases hkk : k = k'
+          · subst hkk
+            rw [hk] at h0 ⊢
+            exact child (by simp) hpe' hs h0
+          · rw [beside hpe' (by simp) (by rw [hk]; exact Writes.slotPath_apart ty hkk)]
+            exact h0
+        · exact aligned_fields hall _ _ _
 
 /-! ## A content with some parts replaced -/
 
@@ -518,19 +703,29 @@ theorem Changed.mono {P Q : Path → Prop} (hPQ : ∀ p, P p → Q p) {o w : Own
   | set hp hne hw _ ih => exact .set (hPQ _ hp) hne hw ih
   | whole hp _ ih => exact .whole (hPQ _ hp) ih
 
-/-- Changes at or below a place a path is not changed by leave the path leading
-where it led. -/
-theorem changed_lead (laws : StateLaws σ) {path S : SPath} {ty : σ.Ty} {P : Path → Prop}
-    (hpast : leadsPast path S = true) (hP : ∀ p, P p → Lies σ ty S p) {o w : Owned} (h : Changed P o w) :
-    leadPath σ val (some w) ty path = leadPath σ val (some o) ty path := by
+theorem Changed.beside {P : Path → Prop} {o w : Owned} (h : Changed P o w) : Beside o w P fun _ => False := by
   induction h with
-  | refl => rfl
-  | set hp hne hw _ ih => exact ih.trans (lead_set laws path S ty _ _ _ _ hpast (hP _ hp) hne hw)
-  | whole hp _ ih =>
-    refine ih.trans (lead_static ?_ _ _ _)
-    have h1 := hpast
-    rw [lies_nil (hP _ hp)] at h1
-    exact past_nil h1
+  | refl o => exact ⟨fun _ _ _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩
+  | @set o m w p y hp hne hw _ ih =>
+    obtain ⟨i, rest, rfl⟩ := List.exists_cons_of_ne_nil hne
+    have hr := (setAt_reads rest i _ _ _ hw).2
+    refine ⟨fun q h1 h2 => (ih.beside q h1 h2).trans (hr q (h1 _ hp).1 (h1 _ hp).2),
+      fun q h1 => (ih.top q h1).trans (set_top hw (h1 _ hp)), fun q h1 h2 => (ih.shape q h1 h2).trans ?_⟩
+    by_cases hq : q <+: i :: rest
+    · exact CallWrites.setAt_shape_above hw hq fun he => h1 _ hp ⟨[], by rw [List.append_nil]; exact he.symm⟩
+    · rw [CallWrites.shapeAt_some, CallWrites.shapeAt_some, hr q (h1 _ hp) hq]
+  | whole hp _ _ =>
+    exact ⟨fun _ h1 _ => absurd List.nil_prefix (h1 _ hp).1, fun _ h1 => absurd List.nil_prefix (h1 _ hp),
+      fun _ h1 _ => absurd List.nil_prefix (h1 _ hp)⟩
+
+/-- Changes of parts a path spares leave the path found by what it was. -/
+theorem aligned_changed (laws : StateLaws σ) {path : SPath} {ty : σ.Ty} {P : Path → Prop} {a : Option Owned}
+    (hP : ∀ p, P p → Spares σ path ty p) {o w : Owned} (h : Changed P o w) :
+    Aligned σ val path a (some o) ty → Aligned σ val path a (some w) ty := by
+  induction h with
+  | refl => exact id
+  | set hp hne hw _ ih => exact fun ha => ih (aligned_set laws path ty _ a _ _ _ ha (hP _ hp) hne hw)
+  | whole hp _ ih => exact fun _ => ih (aligned_fields (spares_nil (hP _ hp)) _ _ _)
 
 theorem concrete_cons {s : SStep} {rest : SPath} {p : List PathVal} (h : concrete L val (s :: rest) = some p) :
     ∃ pv ps, p = pv :: ps ∧ partStep L pv = some (obsStep val s) ∧ concrete L val rest = some ps := by
@@ -562,65 +757,120 @@ theorem concrete_cons {s : SStep} {rest : SPath} {p : List PathVal} (h : concret
         cases h
         exact ⟨.sel n, q, rfl, by simp only [partStep, labelAt_spec hn, obsStep], rfl⟩
 
-/-- A part at or below the one a path leads to can be replaced without changing
-the integers along a path apart from it. -/
-theorem lead_put_apart (laws : StateLaws σ) (hL : L.Nodup) : ∀ (path : SPath) (p q : List PathVal) (w w' : Owned)
-    (y : Option Owned) (ty el : σ.Ty) (t r : Path), leadPath σ val (some w) ty path = some (t, el) →
-    concrete L val path = some p → w.setAt (t ++ r) y = some w' → isPrefix p q = false → isPrefix q p = false →
-    leaf σ L q w' ty = leaf σ L q w ty
-  | [], p, _, _, _, _, _, _, _, _, _, hc, _, h, _ => by
+/-- Changes at parts some places lead to leave the integers along a path that
+touches none of them. -/
+theorem hit_leaf (laws : StateLaws σ) {ty : σ.Ty} (hs : SlotsBeside σ ty) {P : Path → Prop} {o w : Owned}
+    {q : List PathVal} (h : Changed P o w)
+    (hP : ∀ p, P p → ∃ S x, Hit σ o w ty S x false p ∧ ¬ Touches σ L ty S x q) : leaf σ L q w ty = leaf σ L q o ty :=
+  leaf_beside laws q o w ty _ _ h.beside hs hP fun _ h => h.elim
+
+/-- The step of a place that takes what a step of a path does. -/
+def exactStep (val : String → Int) : SStep → ZStep
+  | .field f => .field f
+  | .payload u f => .payload u f
+  | .index x => .elems fun z => z = val x
+
+/-- A part below the one a path leads to in one content is, in another the path
+is aligned in, at the place of the path's own steps. -/
+theorem aligned_hit (laws : StateLaws σ) : ∀ (path : SPath) (a : Option Owned) (o w : Owned) (ty el : σ.Ty) (t r : Path),
+    Aligned σ val path a (some o) ty → leadPath σ val a ty path = some (t, el) →
+    Hit σ o w ty (path.map (exactStep val)) none false (t ++ r)
+  | [], _, o, w, ty, _, t, r, _, _ => .here o w ty (t ++ r)
+  | s :: path, a, o, w, ty, el, t, r, ha, hl => by
+    obtain ⟨t1, el1, t2, h1, h2, rfl⟩ := lead_some hl
+    rw [List.append_assoc]
+    have hnil : t2 ++ r = [] → path.map (exactStep val) = [] ∧ (none : Option ZWord) = none ∧ false = false := by
+      intro he
+      refine ⟨?_, rfl, rfl⟩
+      cases path with
+      | nil => rfl
+      | cons s1 path => exact absurd (List.append_eq_nil_iff.1 he).1 (lead_ne (List.cons_ne_nil _ _) h2)
+    cases s with
+    | field f =>
+      obtain ⟨i, hf, rfl⟩ := stepPart_lies h1
+      refine Hit.step (st := .field f) (field_part hf) (fun o' w' ho _ => ?_) hnil
+      have h3 : Aligned σ val path (a.bind fun x => x.at? [i]) (o.at? [i]) el1 := ha i el1 hf
+      rw [ho] at h3
+      exact aligned_hit laws path _ o' w' el1 el t2 r h3 h2
+    | payload u f =>
+      refine Hit.step (st := .payload u f) (ha.1.trans h1) (fun o' w' ho _ => ?_) hnil
+      have h3 : Aligned σ val path (a.bind fun x => x.at? t1) (o.at? t1) el1 := ha.2 t1 el1 h1
+      rw [ho] at h3
+      exact aligned_hit laws path _ o' w' el1 el t2 r h3 h2
+    | index x =>
+      obtain ⟨a', rfl, h3⟩ := Option.bind_eq_some_iff.1 h1
+      obtain ⟨o', ho, hwin, hrest⟩ := ha a' rfl
+      cases ho
+      have h3 : (ObservationStep.index (val x)).part σ a' ty = some (t1, el1) := h3
+      simp only [ObservationStep.part] at h3
+      split at h3
+      · next el' k he hk =>
+        cases h3
+        refine Hit.step (st := .elems fun z => z = val x) ⟨he, k, rfl, fun z hz => ?_⟩ (fun o' w' ho _ => ?_) hnil
+        · exact ((laws.slots_aligned ty a' o (val x) z k k hwin.tag hwin.count (hwin.support (val x)) hk hz).1 rfl).symm
+        · have h4 := hrest _ el1 h1
+          rw [ho] at h4
+          exact aligned_hit laws path _ o' w' el1 el t2 r h4 h2
+      · cases h3
+
+/-- A path takes the steps of a place only where it starts with them. -/
+theorem touches_exact (hL : L.Nodup) : ∀ (path : SPath) (p q : List PathVal) (ty : σ.Ty),
+    concrete L val path = some p → Touches σ L ty (path.map (exactStep val)) none q → isPrefix p q = true
+  | [], _, _, _, hc, _ => by
     cases hc
-    cases h
-  | s :: path, p, q, w, w', y, ty, el, t, r, hl, hc, hw, h1, h2 => by
+    simp only [isPrefix]
+  | s :: path, p, q, ty, hc, ht => by
     obtain ⟨pv, ps, rfl, hs, hps⟩ := concrete_cons hc
-    obtain ⟨t1, el1, t2, h3, h4, rfl⟩ := lead_some hl
-    rw [stepPart_some] at h3
     cases q with
-    | nil => cases h2
+    | nil => simp [Touches] at ht
     | cons s' q =>
-      have hne := Writes.part_ne_nil h3
-      have hw' : w.setAt (t1 ++ (t2 ++ r)) y = some w' := by
-        rw [← List.append_assoc]
-        exact hw
-      by_cases he : pv = s'
-      · subst he
-        have h1' : isPrefix ps q = false := by simpa [isPrefix] using h1
-        have h2' : isPrefix q ps = false := by simpa [isPrefix] using h2
-        have hk := Writes.keeps_of_setAt laws ty hne hw'
-        rcases Writes.put_child hne hw' with ⟨h5, _⟩ | ⟨a, b, h5, h6, _, h7⟩
-        · cases path with
-          | nil =>
-            cases hps
-            cases h1'
-          | cons s1 path1 =>
-            exact absurd (List.append_eq_nil_iff.1 h5).1 (lead_ne (List.cons_ne_nil _ _) h4)
-        · have h4' : leadPath σ val (some a) el1 path = some (t2, el) := by
-            rw [← h5]
-            exact h4
-          rw [leaf_step hs ((part_kept laws h3 hk).trans h3) h6, leaf_step hs h3 h5]
-          exact lead_put_apart laws hL path ps q a b y el1 el t2 r h4' hps h7 h1' h2'
-      · exact leaf_off laws hL hs h3 hw' he
+      simp only [List.map_cons, Touches] at ht
+      obtain ⟨hm, el, _, ht⟩ := ht
+      have wide : ∀ {s1 : PathVal}, partStep L s1 = some (obsStep val s) → StepMatches L s.wide s1 := by
+        intro s1 h
+        cases s with
+        | field f => exact h
+        | payload u f => exact h
+        | index x => exact ⟨val x, partStep_index h, trivial⟩
+      have hs' : partStep L s' = some (obsStep val s) := by
+        cases s with
+        | field f => exact hm
+        | payload u f => exact hm
+        | index x =>
+          obtain ⟨z, rfl, hz⟩ := hm
+          show some (ObservationStep.index z) = some (.index (val x))
+          rw [hz]
+      have he : pv = s' := by
+        have h1 := (matches_shape hL (wide hs)).symm.trans (matches_shape hL (wide hs'))
+        cases pv with
+        | sub z =>
+          cases s' with
+          | sub z' =>
+            have h2 := hs.trans hs'.symm
+            simp only [partStep, Option.some.injEq, ObservationStep.index.injEq] at h2
+            rw [h2]
+          | sel n => simp [PathVal.shape] at h1
+        | sel n =>
+          cases s' with
+          | sub z => simp [PathVal.shape] at h1
+          | sel m =>
+            simp only [PathVal.shape, List.cons.injEq, Option.some.injEq, and_true] at h1
+            rw [h1]
+      subst he
+      simp only [isPrefix, beq_self_eq_true, Bool.true_and]
+      exact touches_exact hL path ps q el hps ht
 
 /-- Changes at and below the part a path leads to leave the integers along each
-path apart from it. -/
+path that does not take its steps. -/
 theorem changed_leaf (laws : StateLaws σ) (hL : L.Nodup) {path : SPath} {p : List PathVal} {ty el : σ.Ty} {t : Path}
-    (hne : path ≠ []) (hc : concrete L val path = some p) {o w : Owned} (h : Changed (fun x => ∃ r, x = t ++ r) o w) :
-    leadPath σ val (some o) ty path = some (t, el) → ∀ q, isPrefix p q = false → isPrefix q p = false →
-      leaf σ L q w ty = leaf σ L q o ty := by
-  induction h with
-  | refl =>
-    intro _ _ _ _
-    rfl
-  | set hp hne' hw _ ih =>
-    intro hl q h1 h2
-    obtain ⟨r, rfl⟩ := hp
-    have h3 := lead_set (val := val) laws path path ty _ _ _ _ (past_self path) (lead_below r hl) hne' hw
-    rw [ih (h3.trans hl) q h1 h2]
-    exact lead_put_apart laws hL path p q _ _ _ ty el t r hl hc hw h1 h2
-  | whole hp _ _ =>
-    intro hl
-    obtain ⟨r, hr⟩ := hp
-    exact absurd (List.append_eq_nil_iff.1 hr.symm).1 (lead_ne hne hl)
+    (hs : SlotsBeside σ ty) (hc : concrete L val path = some p) {a : Option Owned} {o w : Owned}
+    (ha : Aligned σ val path a (some o) ty) (hl : leadPath σ val a ty path = some (t, el))
+    (h : Changed (fun x => ∃ r, x = t ++ r) o w) (q : List PathVal) (hq : isPrefix p q = false) :
+    leaf σ L q w ty = leaf σ L q o ty := by
+  refine hit_leaf laws hs h fun x hx => ?_
+  obtain ⟨r, rfl⟩ := hx
+  exact ⟨_, _, aligned_hit laws path a o w ty el t r ha hl, fun ht =>
+    Bool.noConfusion (hq.symm.trans (touches_exact hL path p q ty hc ht))⟩
 
 /-- The parts an entry takes from a call's content. -/
 theorem fold_changed {P : Path → Prop} {at_ : Place → Option Path} {post : Owned} :
@@ -778,22 +1028,55 @@ theorem takes_changed {P : Path → Prop} {h : Owned} : ∀ (l : List Path) (w :
     · rw [e] at hrest ⊢
       exact .set hq (List.cons_ne_nil _ _) hz hrest
 
-/-- A header's overlay leaves a path leading where it led, where it is past each
+/-- A header's overlay leaves a path found by what it was, where it is past each
 changed place. -/
-theorem overlay_lead (laws : StateLaws σ) {ty : σ.Ty} (hs : SlotsBeside σ ty) {h : Owned} {path : SPath} :
-    ∀ (pats : List ChangedPlace) (o : Owned),
-      (∀ c ∈ pats, leadsPast path c.known = true) →
-      leadPath σ val (some (headerOverlay σ false o h ty pats)) ty path = leadPath σ val (some o) ty path
-  | [], _, _ => rfl
-  | c :: pats, o, hc => by
-    refine (overlay_lead laws hs pats (overlayPlace σ false o h ty c) fun c' h' =>
-      hc c' (List.mem_cons_of_mem _ h')).trans ?_
+theorem overlay_aligned (laws : StateLaws σ) {ty : σ.Ty} (hs : SlotsBeside σ ty) {h : Owned} {path : SPath}
+    {a : Option Owned} : ∀ (pats : List ChangedPlace) (o : Owned), (∀ c ∈ pats, changePast path c = true) →
+      Aligned σ val path a (some o) ty → Aligned σ val path a (some (headerOverlay σ false o h ty pats)) ty
+  | [], _, _, ha => ha
+  | c :: pats, o, hc, ha => by
+    refine overlay_aligned laws hs pats (overlayPlace σ false o h ty c)
+      (fun c' h' => hc c' (List.mem_cons_of_mem _ h')) ?_
     unfold overlayPlace
-    refine changed_lead laws (P := Lies σ ty c.known) (hc c List.mem_cons_self) (fun _ hp => hp) (Changed.trans
+    refine aligned_changed laws (P := fun p => Spares σ path ty p) (fun _ hp => hp) (Changed.trans
       (rooms_changed (c.roomsIn σ false o ty) o fun p hp => ?_)
-      (takes_changed (c.partsIn σ false o ty) _ fun p hp => ?_))
-    · exact each_lies (f := fun pj o ty => c.roomsFrom σ pj o ty) rooms_lies hp
-    · exact each_lies (f := fun pj o ty => c.partsFrom σ pj o ty) (parts_lies laws hs) hp
+      (takes_changed (c.partsIn σ false o ty) _ fun p hp => ?_)) ha
+    all_goals
+      have hpast := hc c List.mem_cons_self
+      unfold changePast at hpast
+      rw [Bool.or_eq_true] at hpast
+      rcases hpast with hpast | hpast
+    · exact spares_lies path _ ty p hpast (each_lies (f := fun pj o ty => c.roomsFrom σ pj o ty) rooms_lies hp)
+    · simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, beq_iff_eq] at hpast
+      obtain ⟨⟨habove, hword⟩, hpast⟩ := hpast
+      unfold ChangedPlace.roomsIn ChangedPlace.fromEach at hp
+      rw [habove] at hp
+      have hp : p ∈ c.roomsFrom σ false o ty := hp
+      unfold ChangedPlace.roomsFrom at hp
+      rw [hword] at hp
+      obtain ⟨x, hx, hp⟩ := List.mem_filterMap.1 hp
+      by_cases hel : (σ.element x.2).isSome = true
+      · rw [ite_eq_left hel] at hp
+        obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 hp
+        have hst := HeaderPlaces.wildParts_steps _ _ _ _ x hx
+        exact spares_word path _ ty _ hpast
+          (word_steps hst rfl _ ⟨steps_slots laws hst hs hel, .inl ⟨hel, rfl⟩⟩)
+      · rw [ite_eq_right hel] at hp
+        cases hp
+    · exact spares_lies path _ ty p hpast (each_lies (f := fun pj o ty => c.partsFrom σ pj o ty) (parts_lies laws hs) hp)
+    · simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, beq_iff_eq] at hpast
+      obtain ⟨⟨habove, hword⟩, hpast⟩ := hpast
+      unfold ChangedPlace.partsIn ChangedPlace.fromEach at hp
+      rw [habove] at hp
+      have hp : p ∈ c.partsFrom σ false o ty := hp
+      rw [HeaderPlaces.partsFrom_word hword] at hp
+      obtain ⟨x, hx, hp⟩ := List.mem_flatMap.1 hp
+      obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 hp)
+      obtain ⟨b, _, hq⟩ := Option.bind_eq_some_iff.1 hq
+      refine spares_word path _ ty _ hpast
+        (word_steps (HeaderPlaces.wildParts_steps _ _ _ _ x hx) rfl _ ⟨fun he => ?_, .inr ⟨b, hq⟩⟩)
+      rw [he] at hq
+      exact laws.measure_inside _ _ _ hq
 
 /-- A path starts with the fields before its first other step. -/
 theorem fieldSteps_split : ∀ path : SPath, ∃ S, path = (fieldSteps path).map .field ++ S

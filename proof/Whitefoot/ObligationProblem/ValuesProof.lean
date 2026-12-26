@@ -1,4 +1,5 @@
 import Whitefoot.ObligationProblem.ClauseProof
+import Whitefoot.ObligationProblem.LeftProof
 import Whitefoot.DerivationProof.Compose
 
 /-!
@@ -49,6 +50,7 @@ theorem settleEach_same {α β : Type} (tr : Env σ → α → Tr σ β) : ∀ (
 theorem fill_same (facts : List Fact) (held : List Stated) (shown : Bool) (goal : Stated) (E : Env σ) :
     Same E (E.fill facts held shown goal) := by
   unfold Env.fill
+  refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
   refine Same.trans ?_ (settleEach_same _ _ _)
@@ -153,6 +155,19 @@ theorem saidTr_ok {rs : List (Der.Atom × Int × Int)} {f : Fact} {c ls : List L
     split at hl <;> exact (List.mem_filter.1 hl).1
   · cases h
 
+/-- What a problem states of the parts versions left as they were holds. -/
+theorem Base.left_facts (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
+    (hJ : Below E f v (evalAll σ v E.st) J) : ∀ l ∈ E.leftFacts, l.holds J := by
+  intro l hl
+  obtain ⟨k, _, hl⟩ := List.mem_flatMap.1
+    (show l ∈ E.keys.flatMap (fun k => orNone (leftTr E E.defs (plainDefs E.defs) k)) from hl)
+  obtain ⟨ls, ho, hl⟩ := orNone_mem hl
+  refine B.left_holds hJ (fun d hd => ?_) ho l hl
+  obtain ⟨n, hn, h⟩ := List.mem_flatMap.1 (show d ∈ E.reached.flatMap (fun n => orNone (verTr E n)) from hd)
+  obtain ⟨ds, ho, h⟩ := orNone_mem h
+  exact B.passes hJ (reached_mem hn) ho d h
+
+/-- The facts of a problem hold. -/
 theorem Base.problem_facts (B : Base E v entry now hist) {J : Interp}
     (hJ : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) J) {facts : List Fact}
     (hfacts : FactsTrue E v entry now hist facts) {more : List Lit} (hmore : ∀ l ∈ more, l.holds J)
@@ -185,9 +200,11 @@ theorem Base.problem_facts (B : Base E v entry now hist) {J : Interp}
   · obtain ⟨l, hl, rfl⟩ := List.mem_map.1 h
     rcases List.mem_append.1 (List.mem_filter.1 hl).1 with hl | hl
     · rcases List.mem_append.1 hl with hl | hl
-      · exact hmore l hl
-      · obtain ⟨ls, ho, hl⟩ := orNone_mem hl
-        exact B.typed_facts hJ ho l hl
+      · rcases List.mem_append.1 hl with hl | hl
+        · exact hmore l hl
+        · obtain ⟨ls, ho, hl⟩ := orNone_mem hl
+          exact B.typed_facts hJ ho l hl
+      · exact B.left_facts hJ l hl
     · obtain ⟨n, hn, hl⟩ := List.mem_flatMap.1 hl
       obtain ⟨ls, ho, hl⟩ := orNone_mem hl
       exact B.node_facts hJ (reached_mem hn) ho l hl
@@ -420,7 +437,7 @@ theorem Base.goal_holds (B : Base E v entry now hist) {J : Interp}
       · next hn => cases hds; exact hn
       · cases hds
     obtain ⟨b, hb⟩ := D.need rfl ds hn fun d hd => h1 d (List.mem_append_left _ hd)
-    have h2 := (D.truth b hb).1.1 (h1 x.lit (List.mem_append_right _ (List.mem_singleton.2 rfl)))
+    have h2 := (D.truth (.inr ⟨ds, hn, fun d hd => h1 d (List.mem_append_left _ hd)⟩) b hb).1.1 (h1 x.lit (List.mem_append_right _ (List.mem_singleton.2 rfl)))
     show evalRel _ _ r = some true
     rw [hb, h2]
   | range c =>

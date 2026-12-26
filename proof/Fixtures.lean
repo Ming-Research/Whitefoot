@@ -67,6 +67,7 @@ import Fixtures.ObligationProblems
 import Fixtures.DerivedObligations
 import Fixtures.DerivedObligationsTesting
 import Fixtures.KeptFactsTesting
+import Fixtures.KeptFactsCornersTesting
 import Fixtures.HeaderFactsTesting
 import Fixtures.WindowLaws
 import Fixtures.SourcedReads
@@ -296,6 +297,9 @@ import Fixtures.DescribeCounterexamples
 import Fixtures.ReturnEndCounterexamples
 import Fixtures.JoinRecords
 import Fixtures.ReferenceCounterexamples
+import Fixtures.SettingLaws
+import Fixtures.ValidityDigest
+import Fixtures.ChapterSetting
 import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
 import Fixtures.SelectedReferencesTesting

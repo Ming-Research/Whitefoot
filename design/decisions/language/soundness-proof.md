@@ -477,7 +477,7 @@ The first concurrent case reads symbolic code from the source and states coverag
 - rejected: an agent proposed extending symbolic execution with steps by other strands and using the general statement for the case; the overseer rejected it for the owner, because this would change the shared statements of part L8 and require its unfinished proofs.
 
 ### decision lean-facts-closure-keeps-arrivals-with-the-machine
-The Lean facts closure groups machines with their step counts, arrival records and witnesses, then checks each normalized machine and every outgoing edge once, in six parts by place in the list.
+The Lean facts closure groups machines with step counts, arrivals, witnesses and a digest of which references are valid, then checks each normalized machine and outgoing edge once, in six parts.
 - rejected: an agent proposed splitting the checks by initial scheduling choices; the architect rejected it for the owner, because this keeps the cost of checking repeated states and would require larger build budgets (data: `research/investigations/places-and-progress/FIRST-CASE-PROOF.md`).
 
 ### decision first-concurrent-case-uses-the-merge-build-for-limits
@@ -886,6 +886,15 @@ A code of the Lean model carries what its entry receives, as it carries its name
 ### decision lean-starts-may-hold-shared-objects
 An entry's arguments in the Lean model may hold handles of shared objects, which the implementation created before it calls the entry and whose handles are counted from the start.
 - rejected: an agent proposed starts with no shared object; the overseer rejected it for the owner, because the guarantees would say nothing of programs the checker accepts and a build can select as the entry, and no rule rejects them.
+
+### decision lean-state-says-where-references-lead
+In the Lean state a reference to a run, or one a loop's header saved, has content only where it leads to the place the state records for it.
+- rejected: an agent proposed that the derivation's soundness take as a premise that each past reference leads where the state records it; the architect rejected it for the owner, because forming a reference already proves it, and kept in the state it needs no premise.
+
+### decision lean-range-elements-hold-typed-values
+The Lean model takes, of a range reference a clause reads through, that each element of the range holds a value of the element type.
+- replaced: taking that each element holds a typed value or nothing was on main; the architect changed it for the owner, because the draft guarantees that elements have values, and a reference to a single place is stated the same way.
+- rejected: an agent proposed using only what holds at a function's entry; the architect rejected it for the owner, because after a call that changes elements the model would still refuse reads the draft accepts.
 
 ### decision lean-ownership-and-call-views-agree-by-a-condition
 The Lean model keeps chapter 7's and chapter 9's descriptions of a program apart, and `ViewsAgree` says item by item that they describe the same program.

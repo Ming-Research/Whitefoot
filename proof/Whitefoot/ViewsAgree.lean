@@ -574,7 +574,7 @@ def constantsUnwritten (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool
 node in both, and both give the symbols captured there one value. The reading
 of a program (#762) owes the first two clauses, of the layout and the map it
 gives. The third is a condition on the choice of `Witness.ownVal` and
-`Witness.callVal`: #1880 owes one valuation that meets both
+`Witness.callVal`: #2088 owes one valuation that meets both
 chapters' statements. -/
 def RunsAgree {P : Type} (vm : ViewMap) (nodeOf : P → Option (Nat × Nat)) (r : Realization T P)
     (val : Machine P → Frame P → Valuation) : Prop :=

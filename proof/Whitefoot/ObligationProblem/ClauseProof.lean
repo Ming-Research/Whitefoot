@@ -651,24 +651,147 @@ theorem Base.schema_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
                 exact hq
               · cases hd'
             have D := relTr_den B.laws R g0 y hy'
-            obtain ⟨b, hb⟩ := D.need rfl d hyn fun l hl =>
+            have hmet : ∀ l ∈ d, l.holds _ := fun l hl =>
               hcs l (List.mem_append_left _ (List.mem_flatten.2 ⟨d, hd, hl⟩))
-            have h1 := (D.truth b hb).1.1 (hguards y.lit (List.mem_append_right _ (List.mem_map_of_mem hy)))
+            obtain ⟨b, hb⟩ := D.need rfl d hyn hmet
+            have h1 := (D.truth (.inr ⟨d, hyn, hmet⟩) b hb).1.1 (hguards y.lit (List.mem_append_right _ (List.mem_map_of_mem hy)))
             rw [hb, h1]
           have D := relTr_den B.laws R r x hx
-          obtain ⟨b, hb⟩ := D.need rfl ds1 hn fun l hl => hcs l (List.mem_append_right _ hl)
+          have hmet : ∀ l ∈ ds1, l.holds _ := fun l hl => hcs l (List.mem_append_right _ hl)
+          obtain ⟨b, hb⟩ := D.need rfl ds1 hn hmet
           have ht := hconc r hr (fun t ht => by
             rcases List.mem_append.1 ht with ht | ht
             · obtain ⟨g0, hg0, ht⟩ := List.mem_flatMap.1 ht
               exact rel_valued g0 true (hgv g0 hg0) t ht
             · exact rel_valued r b hb t ht) hgv
-          exact ((D.truth true ht).1).2 rfl
+          exact ((D.truth (.inr ⟨ds1, hn, hmet⟩) true ht).1).2 rfl
         · cases hc1
       · cases h
   · cases h
 
+theorem indexIn_lt {x : String} : ∀ {l : List String} {n : Nat}, indexIn x l = some n → n < l.length
+  | [], n, h => by simp [indexIn] at h
+  | y :: ys, n, h => by
+    unfold indexIn at h
+    split at h
+    · cases h
+      exact Nat.succ_pos _
+    · obtain ⟨m, hm, rfl⟩ := Option.map_eq_some_iff.1 h
+      exact Nat.succ_lt_succ (indexIn_lt hm)
+
+theorem bor_true {τ : RelSetting} {g : RelFrame τ} {a b : Rel} (h : evalRel τ g (.truth2 .bor a b) = some true) :
+    evalRel τ g a = some true ∨ evalRel τ g b = some true := by
+  cases hp : evalRel τ g a with
+  | none => simp [evalRel, hp] at h
+  | some p =>
+    cases hq : evalRel τ g b with
+    | none => simp [evalRel, hp, hq] at h
+    | some q => simpa [evalRel, hp, hq] using h
+
+/-- The term of a relation that says it holds one of some variants holds one. -/
+theorem variantOf_true {τ : RelSetting} {g : RelFrame τ} {t : Term} (r : Rel) :
+    variantOf r = some t → evalRel τ g r = some true → ∃ vn, evalRel τ g (.isV t false vn) = some true := by
+  induction r with
+  | isV u neg vn =>
+    intro h he
+    cases neg with
+    | false =>
+      simp only [variantOf, Option.some.injEq] at h
+      exact ⟨vn, h ▸ he⟩
+    | true => simp [variantOf] at h
+  | truth2 k a b iha _ =>
+    intro h he
+    cases k with
+    | bor =>
+      cases b with
+      | isV u neg vn =>
+        cases neg with
+        | false =>
+          simp only [variantOf] at h
+          split at h
+          · next hb =>
+            obtain ⟨t', ht, hbeq⟩ := opt_any hb
+            have hsame := rel_term_beq_eq _ _ hbeq
+            subst hsame
+            cases h
+            rcases bor_true he with he | he
+            · exact iha ht he
+            · exact ⟨vn, he⟩
+          · cases h
+        | true => simp [variantOf] at h
+      | _ => simp [variantOf] at h
+    | _ => simp [variantOf] at h
+  | _ =>
+    intro h
+    simp [variantOf] at h
+
+/-- A term that holds a variant has a value whose tag lies in the bounds of its
+type's variants. -/
+theorem tagBounds_hold (laws : StateLaws σ) {C : Ctx} {g : RelFrame σ.toRelSetting} {J : Interp}
+    (R : RelReading E C g J) {t : Term} {vn : String} {bs : List Lit} (h : tagBounds E C t = .ok bs)
+    (he : evalRel σ.toRelSetting g (.isV t false vn) = some true) :
+    (∀ l ∈ bs, l.holds J) ∧ ∃ u, evalVal σ.toRelSetting g t = some u ∧ MadeAs.tag.Of g t u := by
+  unfold tagBounds at h
+  obtain ⟨y, hy, h⟩ := bind_ok h
+  have D := termTr_den laws R.toReading t y hy
+  split at h
+  · next v p ty hs =>
+    have hk : t.isRow = false := by
+      cases t with
+      | row q tys args =>
+        unfold termTr at hy
+        obtain ⟨_, _, hy⟩ := bind_ok hy
+        obtain ⟨_, _, hy⟩ := bind_ok hy
+        cases pure_ok hy
+        cases hs
+      | _ => rfl
+    have A := D.part hs
+    split at h
+    · next v0 vs hvs =>
+      obtain ⟨a, ha, h⟩ := bind_ok h
+      cases pure_ok h
+      rw [RelSubst.evalRel_isV _ t false vn hk] at he
+      cases h1 : readAt σ.toRelSetting g false t with
+      | none => simp [h1] at he
+      | some r =>
+        obtain ⟨c, ty0, e⟩ := r
+        obtain ⟨_, rfl, h2⟩ := A.read c ty0 e h1
+        simp only [h1, Option.bind_some, RelSubst.isVOf, hvs] at he
+        cases h3 : c.value? with
+        | none => simp [h3] at he
+        | some w =>
+          cases hn : indexIn vn (v0 :: vs) with
+          | none => simp [h3, hn] at he
+          | some n =>
+            cases h4 : w.tag? with
+            | none => simp [h3, hn, h4] at he
+            | some tag =>
+              have htn : tag = n := by simpa [h3, hn, h4] using he
+              have h5 := R.toReading.tag ha (h2 w h3).1
+              rw [h4] at h5
+              have h5' : J.val a = (tag : Int) := h5
+              have hlt : n < vs.length + 1 := indexIn_lt hn
+              refine ⟨fun l hl => ?_, Val.ofOwned w, by rw [A.val, h1]; exact valueOf_of h3,
+                fun h => (by cases h), fun _ c1 ty1 e1 w1 j1 j2 => ?_⟩
+              · rcases List.mem_cons.1 hl with rfl | hl
+                · simp only [Lit.holds, Der.Affine.sub_def, Der.Affine.eval_sub, Der.Affine.eval_var,
+                    Der.Affine.eval_ofConst, h5']
+                  omega
+                · rw [List.mem_singleton.1 hl]
+                  simp only [Lit.holds, Der.Affine.sub_def, Der.Affine.eval_sub, Der.Affine.eval_var,
+                    Der.Affine.eval_ofConst, h5']
+                  omega
+              · rw [h1] at j1
+                cases j1
+                rw [h3] at j2
+                cases j2
+                rw [h4]
+                rfl
+    · cases h
+  · cases h
+
 theorem heldLits_hold (laws : StateLaws σ) {C : Ctx} {g : RelFrame σ.toRelSetting} {J : Interp}
-    (R : RelReading E C g J) {r : Rel} {ls : List Lit} (h : heldLits E C r = .ok ls)
+    (R : RelReading E C g J) (hneeds : C.needs = false) {r : Rel} {ls : List Lit} (h : heldLits E C r = .ok ls)
     (hr : evalRel σ.toRelSetting g r = some true) : ∀ l ∈ ls, l.holds J := by
   unfold heldLits at h
   split at h
@@ -687,7 +810,7 @@ theorem heldLits_hold (laws : StateLaws σ) {C : Ctx} {g : RelFrame σ.toRelSett
     obtain ⟨⟨m, hm⟩, n, hn⟩ := ints
     intro l hl
     rcases List.mem_cons.1 hl with rfl | hl
-    · exact (((relTr_den laws R _ x hx).truth true hr).1).2 rfl
+    · exact (((relTr_den laws R _ x hx).truth (.inl hneeds) true hr).1).2 rfl
     · rcases List.mem_append.1 hl with hl | hl
       · exact madeTr_holds laws R.toReading.needed a .int la hla _ hm (MadeAs.of_int _ _) l hl
       · exact madeTr_holds laws R.toReading.needed b .int lb hlb _ hn (MadeAs.of_int _ _) l hl
@@ -697,7 +820,18 @@ theorem heldLits_hold (laws : StateLaws σ) {C : Ctx} {g : RelFrame σ.toRelSett
       | none => simp [evalRel, ha] at hr
       | some u => exact madeTr_holds laws R.toReading.needed a .value ls h _ ha (MadeAs.of_value _ _)
     · cases h
-  · cases h
+  · split at h
+    · next t hv =>
+      obtain ⟨bs, hbs, h⟩ := bind_ok h
+      obtain ⟨lt, hlt, h⟩ := bind_ok h
+      cases pure_ok h
+      obtain ⟨vn, he⟩ := variantOf_true _ hv hr
+      obtain ⟨hb, u, hu, hof⟩ := tagBounds_hold laws R hbs he
+      intro l hl
+      rcases List.mem_append.1 hl with hl | hl
+      · exact hb l hl
+      · exact madeTr_holds laws R.toReading.needed t .tag lt hlt u hu hof l hl
+    · cases h
 
 theorem discharge_holds {J : Interp} {ls : List Lit} (hls : ∀ m ∈ ls, m.holds J) (l : Lit) (h : l.holds J) :
     (discharge ls l).holds J := by
@@ -729,6 +863,50 @@ theorem movesOf_atom {s : Schema} {p : Der.Atom × Affine} (h : p ∈ movesOf s)
 `J`. -/
 def movedAt (m : List (Der.Atom × Affine)) (J : Interp) : Interp :=
   { J with val := fun a => (Der.substGet m a).eval J.val }
+
+theorem movedRange_atom (m : List (Der.Atom × Affine)) (w : Der.BVar) : (movedRange m w).atom = w.atom := by
+  unfold movedRange
+  dsimp only
+  split
+  · split <;> rfl
+  · rfl
+
+/-- A variable in its moved range has a value before the move that is in its
+range. -/
+theorem movedRange_in {m : List (Der.Atom × Affine)} {w : Der.BVar} {J : Interp}
+    (h1 : (movedRange m w).lo.eval J.val ≤ J.val (movedRange m w).atom)
+    (h2 : ∀ h, (movedRange m w).hi = some h → J.val (movedRange m w).atom < h.eval J.val) :
+    w.lo.eval (movedAt m J).val ≤ (movedAt m J).val w.atom ∧
+      ∀ h, w.hi = some h → (movedAt m J).val w.atom < h.eval (movedAt m J).val := by
+  have hb : ∀ e : Affine, (e.bind (Der.substGet m)).eval J.val = e.eval (movedAt m J).val := fun e => by
+    rw [Der.Affine.eval_bind]
+    rfl
+  obtain ⟨atom, lo, hi⟩ := w
+  have hs : (Der.substGet m atom).eval J.val = (movedAt m J).val atom := rfl
+  rw [movedRange_atom] at h1 h2
+  unfold movedRange at h1 h2
+  dsimp only at h1 h2 ⊢
+  cases hi with
+  | none =>
+    dsimp only at h1
+    simp only [Der.Affine.add_def, Der.Affine.sub_def, Der.Affine.eval_add, Der.Affine.eval_sub,
+      Der.Affine.eval_var, hb, hs] at h1
+    exact ⟨by omega, fun h hh => by cases hh⟩
+  | some h =>
+    dsimp only at h1 h2
+    cases hc : (Affine.var atom + Der.substGet m atom).atoms.contains atom with
+    | true =>
+      simp only [hc, ↓reduceIte] at h1 h2
+      have h3 := h2 _ rfl
+      simp only [Der.Affine.add_def, Der.Affine.sub_def, Der.Affine.eval_add, Der.Affine.eval_sub,
+        Der.Affine.eval_var, hb, hs] at h1 h3
+      exact ⟨by omega, fun h' hh => by cases hh; omega⟩
+    | false =>
+      simp only [hc, Bool.false_eq_true, ↓reduceIte] at h1 h2
+      have h3 := h2 _ rfl
+      simp only [Der.Affine.add_def, Der.Affine.sub_def, Der.Affine.eval_add, Der.Affine.eval_sub,
+        Der.Affine.eval_var, Der.Affine.eval_ofConst, hb, hs] at h1 h3
+      exact ⟨by omega, fun h' hh => by cases hh; omega⟩
 
 /-- The schema of a clause that holds with its reads defined holds. -/
 theorem Base.held_holds (B : Base E v entry now hist) {I : Interp} (hI : Below E (frameOf σ E.st (evalAll σ v E.st) entry now hist) v (evalAll σ v E.st) I)
@@ -764,9 +942,9 @@ theorem Base.held_holds (B : Base E v entry now hist) {I : Interp} (hI : Below E
     have hnd0 : (vars.map (·.atom) ++ ls.map (·.atom)).Nodup := by
       have h1 : (movedBy m s0).vars.map (·.atom) = vars.map (·.atom) := by
         rw [← hv0]
-        show (s0.vars.map _).map _ = _
+        show (s0.vars.map (movedRange m)).map _ = _
         rw [List.map_map]
-        rfl
+        exact List.map_congr_left fun w _ => movedRange_atom m w
       have h2 : (movedBy m s0).reads.map (·.atom) = ls.map (·.atom) := by
         rw [← hr0]
         show (s0.reads.map _).map _ = _
@@ -788,6 +966,7 @@ theorem Base.held_holds (B : Base E v entry now hist) {I : Interp} (hI : Below E
         ((movedBy m s0).atTuple I xs) := by
       refine below_tuple hI (fun w hw => ?_) fun r hr => ?_
       · obtain ⟨w0, hw0, rfl⟩ := List.mem_map.1 (show w ∈ s0.vars.map _ from hw)
+        rw [movedRange_atom]
         exact hvars w0 (hv0 ▸ hw0)
       · obtain ⟨r0, hr0', rfl⟩ := List.mem_map.1 (show r ∈ s0.reads.map _ from hr)
         exact hbase r0 (hr0 ▸ hr0')
@@ -803,18 +982,7 @@ theorem Base.held_holds (B : Base E v entry now hist) {I : Interp} (hI : Below E
     have hrange : InRanges (movedAt m J') vars := by
       intro w hw
       obtain ⟨h1, h2⟩ := hrange' _ (List.mem_map_of_mem (hv0.symm ▸ hw : w ∈ s0.vars))
-      have hmove : ∀ e : Affine, (e.bind (Der.substGet m) + (Affine.var w.atom - Der.substGet m w.atom)).eval J'.val =
-          e.eval (movedAt m J').val + (J'.val w.atom - (movedAt m J').val w.atom) := by
-        intro e
-        show (Affine.add (e.bind (Der.substGet m)) (Affine.sub (Affine.var w.atom) (Der.substGet m w.atom))).eval J'.val = _
-        rw [Der.Affine.eval_add, Der.Affine.eval_sub, Der.Affine.eval_bind, Der.Affine.eval_var]
-        rfl
-      dsimp only at h1 h2
-      rw [hmove] at h1
-      refine ⟨by omega, fun h hh => ?_⟩
-      have h3 := h2 _ (by rw [hh]; rfl)
-      rw [hmove] at h3
-      omega
+      exact movedRange_in h1 h2
     have hguards : ∀ g ∈ gs.map (·.lit), g.holds (movedAt m J') := fun g hg =>
       (Der.Lit.holds_subst m J' g).1 (hguards' _ (List.mem_map_of_mem (show g ∈ s0.guards by rw [← hs0]; exact hg)))
     obtain ⟨cl0, hcl0, rfl⟩ := List.mem_map.1 (show cl ∈ s0.concls.map _ from hcl)
@@ -851,14 +1019,15 @@ theorem Base.held_holds (B : Base E v entry now hist) {I : Interp} (hI : Below E
           exact hq
         · cases hd'
       have D := relTr_den B.laws R g0 y hy'
-      obtain ⟨b, hb⟩ := D.need rfl d hyn fun l hl => hcs l (List.mem_flatten.2 ⟨d, hd, hl⟩)
-      have h1 := (D.truth b hb).1.1 (hguards y.lit (List.mem_map_of_mem hy))
+      have hmet : ∀ l ∈ d, l.holds _ := fun l hl => hcs l (List.mem_flatten.2 ⟨d, hd, hl⟩)
+      obtain ⟨b, hb⟩ := D.need rfl d hyn hmet
+      have h1 := (D.truth (.inr ⟨d, hyn, hmet⟩) b hb).1.1 (hguards y.lit (List.mem_map_of_mem hy))
       rw [hb, h1]
     have hall : ∀ m' ∈ ks.flatten, m'.holds (movedAt m J') := by
       intro m' hm'
       obtain ⟨k, hk, hm'⟩ := List.mem_flatten.1 hm'
       obtain ⟨r, hr, hk'⟩ := skipAll_mem hks k hk
-      exact heldLits_hold B.laws (reading_of B U') hk' (hconc r hr hgv) m' hm'
+      exact heldLits_hold B.laws (reading_of B (U'.asks false)) rfl hk' (hconc r hr hgv) m' hm'
     exact discharge_holds hall l (hall l hl)
   · cases h
 
@@ -905,10 +1074,11 @@ theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
         have hl' : l ∈ gs.map (·.lit) := hl
         obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hl'
         obtain ⟨g0, hg0, hy'⟩ := tr_mapM_mem hgs' hy
-        exact ((relTr_den B.laws R0 g0 y hy').truth true (hg g0 hg0)).1.2 rfl) _ hcl D.facts
+        exact ((relTr_den B.laws R0 g0 y hy').truth (.inl rfl) true (hg g0 hg0)).1.2 rfl) _ hcl D.facts
       have h2 := holds_and.1 h1
-      obtain ⟨b, hb⟩ := D.need rfl ds1 hn fun l hl => h2 l (List.mem_append_left _ hl)
-      have h3 := (D.truth b hb).1.1 (h2 x.lit (List.mem_append_right _ (List.mem_singleton.2 rfl)))
+      have hmet : ∀ l ∈ ds1, l.holds _ := fun l hl => h2 l (List.mem_append_left _ hl)
+      obtain ⟨b, hb⟩ := D.need rfl ds1 hn hmet
+      have h3 := (D.truth (.inr ⟨ds1, hn, hmet⟩) b hb).1.1 (h2 x.lit (List.mem_append_right _ (List.mem_singleton.2 rfl)))
       rw [hb, h3]
     · cases hc1
 

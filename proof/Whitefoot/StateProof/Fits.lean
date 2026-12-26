@@ -380,12 +380,11 @@ theorem selectionAt_run (hl : StateLaws σ) {tc : TypeCells σ.Ty} (hcells : σ.
           case isFalse => cases hsrc
           have he : (Sel.elems b1 es1, es1.length) = (src, n) := Option.some.inj hsrc
           cases he
-          have hpart : (if b1.keyed then none else some (Sel.elems b1 ((es1.drop z1.toNat).take (z2.toNat - z1.toNat)))) =
-              some (Sel.elems b' es) := hsel
-          split at hpart
-          case isTrue => cases hpart
-          have he : Sel.elems b1 ((es1.drop z1.toNat).take (z2.toNat - z1.toNat)) = .elems b' es :=
-            Option.some.inj hpart
+          have hsel' : (if b1.keyed then none else
+              some (Sel.elems b1 ((es1.drop z1.toNat).take (z2.toNat - z1.toNat)))) = some (.elems b' es) := hsel
+          split at hsel'
+          case isTrue => cases hsel'
+          have he := Option.some.inj hsel'
           cases he
           have hres : ∃ es' ks l u, contentIn memo ref = some (.range b' es' ks) ∧
               contentIndex memo lo = some l ∧ contentIndex memo hi = some u ∧ 0 ≤ l ∧ l ≤ u ∧
@@ -836,10 +835,13 @@ theorem leadsTo_of (hl : StateLaws σ) {memo : List (String × Option Held)} {S 
       exact hbelow hsel (Or.inr ⟨c, b, es, ks, hproj, hcont, rfl⟩)
 
 /-- What a loop's holder refers to lies at or below the place its target's path
-names, each element of a run it holds among them. -/
+names, each element of a run it holds among them, where each element of such a
+run lies in a slot of its storage. -/
 theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : Store} {t : RefTarget} {g : Held}
     {ty : σ.Ty} (hsaved : t.capture.isSaved = true) (hproj : t.projection = st.projectionOf t.root)
     (hty : ∀ ver, st.rootVer t.root = some ver → st.tyOf t.ver = st.tyOf ver)
+    (hslot : ∀ b es ks, g = .range b es ks → ∀ q ∈ es, t.inSlot σ (contentIndex (evalAll σ v st)) (v.place t.root)
+      (t.projection.bind (contentIn (evalAll σ v st))) (st.tyOf t.ver) q = true)
     (h : targetAt σ st v S t g ty = true) : t.fits σ v (evalAll σ v st) st.tyOf g = true := by
   obtain ⟨p, ver, baseTy, hp, hver, _, hbase, hs⟩ := sourceAt_of_targetAt (v' := v) (memo := evalAll σ v st)
     (tyOf := st.tyOf) h (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
@@ -850,6 +852,7 @@ theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : 
     | saved m => exact ⟨m, rfl⟩
     | _ => rw [hc] at hsaved; cases hsaved
   obtain ⟨m, hcap⟩ := hcap
+  rw [hp, htv] at hslot
   unfold RefTarget.fits
   dsimp only
   rw [hcap, hp, htv]
@@ -867,13 +870,15 @@ theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : 
     dsimp only
     obtain ⟨_, _, _, parent, hpar, ⟨q0, hk, hcov⟩, _, hall⟩ := hs
     refine List.all_eq_true.2 fun q hq => ?_
+    rw [Bool.and_eq_true]
+    refine ⟨?_, hslot b es ks rfl q hq⟩
     obtain ⟨h1, _, h3⟩ := hall q hq
     refine leadsTo_of hl hpar hk ?_ fun c hc => versionPath_range (src := ⟨t.root, "", t.projection⟩) hc (h3 "")
-    obtain ⟨r1, base⟩ := covers_split hcov
-    obtain ⟨r2, rfl⟩ := covers_split h1
+    obtain ⟨r1, hr1⟩ := covers_split hcov
+    obtain ⟨r2, hr2⟩ := covers_split h1
     have h4 := covers_append q0 (r1 ++ r2)
     rw [← List.append_assoc] at h4
-    rw [base]
+    rw [hr2, hr1]
     exact h4
 
 end StateProof

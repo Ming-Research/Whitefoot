@@ -536,6 +536,39 @@ theorem paired_true {t : Term} {x : Val} (h : evalVal σ.toRelSetting f t = some
   | int z => simp [evalRel, h]
   | other w => simp [evalRel, h, same_refl w]
 
+/-- A term that has a value of a type with variants holds one of them. -/
+theorem variant_held (laws : StateLaws σ) {t : Term} {ty : σ.Ty} (h : PlaceHeld f t ty) {v : String}
+    {vs : List String} (hvs : σ.variants ty = some (v :: vs)) :
+    evalRel σ.toRelSetting f (vs.foldl (fun r w => .truth2 .bor r (.isV t false w)) (.isV t false v)) = some true := by
+  obtain ⟨_, s, q, e, w, hr, ho, ht⟩ := h
+  obtain ⟨hp, tg, ps, rfl, hlt⟩ := laws.variants w ty (v :: vs) ht hvs
+  have hval : (Cursor.place s q).value? = some (.agg hp tg ps) := (Frozen.place_value s q).trans ho
+  have hrow : t.isRow = false := by
+    cases t with
+    | row _ _ _ => simp [readAt] at hr
+    | _ => rfl
+  have hatom : ∀ u k, indexIn u (v :: vs) = some k → evalRel σ.toRelSetting f (.isV t false u) = some (tg == k) := by
+    intro u k hk
+    rw [RelSubst.evalRel_isV _ t false u hrow]
+    simp only [hr, Option.bind_some, RelSubst.isVOf, hvs, hval, hk, Owned.tag?, Bool.false_eq_true, ↓reduceIte]
+  have hsome : ∀ u ∈ v :: vs, ∃ c, evalRel σ.toRelSetting f (.isV t false u) = some c := by
+    intro u hu
+    obtain ⟨k, hk⟩ := indexIn_of_mem (v :: vs) u hu
+    exact ⟨_, hatom u k hk⟩
+  obtain ⟨c0, hc0⟩ := hsome v List.mem_cons_self
+  obtain ⟨c, hc, hb0, hws⟩ := evalRel_foldl_bor (fun u => Rel.isV t false u) vs _ c0 hc0
+    (fun u hu => hsome u (List.mem_cons_of_mem _ hu))
+  have htrue : evalRel σ.toRelSetting f (.isV t false (v :: vs)[tg]) = some true := by
+    rw [hatom _ tg (indexIn_getElem (v :: vs) (laws.variants_distinct ty _ hvs) tg hlt), beq_self_eq_true]
+  have hct : c = true := by
+    rcases List.mem_cons.1 (List.getElem_mem hlt) with heq | hin
+    · rw [heq, hc0] at htrue
+      cases htrue
+      exact hb0 rfl
+    · exact hws _ hin htrue
+  rw [hct] at hc
+  exact hc
+
 /-- What a term that has a value of a type states of it holds. -/
 theorem heldRels_true (laws : StateLaws σ) {t : Term} {ty : σ.Ty} (h : PlaceHeld f t ty) :
     ∀ r ∈ heldRels σ ty t, evalRel σ.toRelSetting f r = some true := by
@@ -554,8 +587,14 @@ theorem heldRels_true (laws : StateLaws σ) {t : Term} {ty : σ.Ty} (h : PlaceHe
   | none =>
     cases hvs : σ.variants ty with
     | some vs =>
-      simp only [heldRels, hrange, hvs] at hr
-      cases hr
+      cases vs with
+      | nil =>
+        simp only [heldRels, hrange, hvs] at hr
+        cases hr
+      | cons v vs =>
+        simp only [heldRels, hrange, hvs] at hr
+        rw [List.mem_singleton.1 hr]
+        exact variant_held laws h hvs
     | none =>
       simp only [heldRels, hrange, hvs] at hr
       rw [List.mem_singleton.1 hr]
@@ -766,8 +805,9 @@ theorem heldType_held (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc :
       subst hel'
       have hrow : t.isRow = false := by
         cases t <;> first | rfl | (unfold heldType at h0; cases h0)
-      refine ((heldType_held laws hm hsrc hask hbs t ty0 h0).and
-        (inScope_true (hask _ _ (fun _ hx => by cases hx) hc))).mono fun g hg => ?_
+      have H := heldType_held laws hm hsrc hask hbs t ty0 h0
+      refine (H.and (inScope_true (hask _ _ (knownAt_owed (H.mono fun g hg => heldRels_true laws hg)) hc))).mono
+        fun g hg => ?_
       obtain ⟨⟨_, s, q, e, w, hr, ho, ht⟩, hv⟩ := hg
       have hval : (Cursor.place s q).value? = some w := (Frozen.place_value s q).trans ho
       have hop : variantOperand σ.toRelSetting g t = some (ty0, w) := by
@@ -861,7 +901,8 @@ theorem heldType_held (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc :
         have hel : el = ty := Option.some.inj h
         subst hel
         unfold insideLen at hc
-        rw [Bool.and_eq_true] at hc
+        rw [Bool.and_eq_true, Bool.and_eq_true] at hc
+        obtain ⟨whole, hc⟩ := hc
         have H := heldType_held laws hm hsrc hask hbs t ty0 h0
         have a1 := inScope_true (hask _ _ (knownAt_owed hks) hc.1)
         have a2 := inScope_true (hask _ _ (knownAt_owed ((H.and hks).mono fun g hg r hr =>
@@ -873,7 +914,7 @@ theorem heldType_held (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc :
         obtain ⟨n, hn, _⟩ := laws.measure_present ty0 "len" w ht (laws.element_len ty0 el he)
         have hl := lenBelow_val laws hr ho hn
         have hzn : z < n := by simpa [evalRel, hz, hl, Cmp.eval] using a2
-        obtain ⟨k, hk⟩ := Option.isSome_iff_exists.1 (laws.slot_inside ty0 el w z n ht he hn hz0 hzn)
+        obtain ⟨k, hk⟩ := Option.isSome_iff_exists.1 (laws.slot_inside ty0 el w z n ht he whole hn hz0 hzn)
         have hp : (ObservationStep.index z).part σ w ty0 = some (σ.toRelSetting.slotPath ty0 k, el) := by
           simp only [ObservationStep.part, he, hk]
         obtain ⟨w', ha⟩ := Option.isSome_iff_exists.1 (laws.part_present ty0 el w (.index z) _ ht hp)
@@ -950,7 +991,7 @@ theorem heldOf_owed (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : F
       refine ((heldFacts_true laws hm hsrc hask hbs t).and ih).mono fun g hg r hr => ?_
       rw [List.flatMap_cons] at hr
       exact (List.mem_append.1 hr).elim (hg.1 r) (hg.2 r)
-  exact knownAt_owed (each (distinctTerms reads))
+  exact knownAt_owed (each _)
 
 /-- Clauses that hold with their reads defined. -/
 def AllOwed (f : RelFrame σ.toRelSetting) (hs : List Stated) : Prop := ∀ s ∈ hs, StatedOwed σ.toRelSetting f s
@@ -988,7 +1029,9 @@ theorem heldIn_owed (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : F
     refine heldIn_owed laws hm hsrc hask ss _ ?_
     cases s with
     | rel r => exact hh.append (heldOf_owed laws hm hsrc (hask hs hh) (bs := []) (gs := []) trivial _)
-    | range c => exact heldUnder_owed laws hm hsrc hask c c.binders hs [] hh trivial
+    | range c =>
+      exact heldUnder_owed laws hm hsrc hask c c.binders _ []
+        (hh.append (heldOf_owed laws hm hsrc (hask hs hh) (bs := []) (gs := []) trivial _)) trivial
 
 end Frame
 

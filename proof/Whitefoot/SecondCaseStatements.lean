@@ -112,7 +112,7 @@ def SecondCaseEnds : Prop :=
 /-- Every ready strand of every execution of the rows' code is covered by the
 state part L8 derives at its point [STATE-1]. -/
 def SecondCaseCovered : Prop :=
-  ∀ env, CoveredRuns secondCaseStateSetting secondCaseSym secondCaseCode env secondCaseDerives (fun _ => ())
+  ∀ env, CoveredRuns secondCaseStateSetting secondCaseSym secondCaseCode env secondCaseDerives ValidityDigest.ofTrace
     secondCaseSym.joinOf secondCaseSym.preds secondCaseSym.opens referentBinding SPt.of
 
 /-- A code's realized run of the program's transcription, with part L8's
