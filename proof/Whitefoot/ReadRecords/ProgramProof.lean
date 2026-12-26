@@ -4,8 +4,8 @@ import Whitefoot.ReadRecords.GraphsProof
 /-!
 # The program read from a build's input is in the source format (GRAM-2)
 
-`readProgram_format` has no hypothesis, and `unreadProgram_reported` says what
-an entry of the unread list can be.
+`readProgram_format` has no hypothesis, and `source_unread` says what a
+source record can leave unread.
 -/
 
 namespace Kernel.ReadRecords

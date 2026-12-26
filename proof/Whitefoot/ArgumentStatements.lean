@@ -99,7 +99,7 @@ def Realization.ArgumentStorage [DecidableEq T] [Code C P] (r : Realization T P)
     (gb.node k).callSite? = some site ∧ .ref paths ∈ site.args ∧ a ∈ paths ∧
     (r.states gn k).StepsThrough (r.val (ms j) g) (ms j).store (ms p).store g.act (r.targets (ms j) g) a w
 
-/-- Owed by the reading of a program (#2081), the operations' rows (#2094) and
+/-- Owed by the reading of a program (#2170), the operations' rows (#2094) and
 part L4's paths that stand: where the step after turn `p` does not keep a
 storage that an argument's path steps through (`Realization.ArgumentStorage`)
 of an activation still in use after it, the step is one of a strand that owes
@@ -145,7 +145,7 @@ def StorageChangesNamedAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog :
 def Machine.hasFrame (m : Machine P) (act : ActId) : Prop := ∃ y ∈ m.strands, ∃ h ∈ y.frames, h.act = act
 
 /-- Owed by part L4's frame invariant (#814) and the reading of a program
-(#2081): what the references of an execution's activations are up to its turn
+(#2170): what the references of an execution's activations are up to its turn
 `p` [REF-1].
 
 - `entries`: while an activation has a frame, each binding that keeps what a
@@ -166,7 +166,7 @@ structure ReferencesKept [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : R
     rootSel (ms (j + 1)).store act (.refParam x) = some u → rootSel (ms j).store g.act (.refParam x) = some u
 
 /-- Owed by #1225 with `ParametersMissOpenedStatesAt`, from the reading of a
-body (#2081) and part L4 [SHARE-2, SHARE-3, WAIT-1]: a state that a reference
+body (#2170) and part L4 [SHARE-2, SHARE-3, WAIT-1]: a state that a reference
 parameter of an activation refers to is one an atomic statement below the
 activation holds, and it holds it while the activation is in use. So at turn
 `p`, each strand of the activation's context that has a frame begun from the
