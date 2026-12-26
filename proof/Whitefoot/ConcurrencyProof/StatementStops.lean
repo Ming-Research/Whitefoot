@@ -148,7 +148,7 @@ theorem guardStops_never (headers : HeadersMatchTheirStatements R)
     | @guard st o hd seen next live found due mode words alone test _ =>
       obtain ⟨_, _, _, _, f, callers, _, _, _, _, ran, frames⟩ :=
         StepHistory.beganAt reach s st o hd seen next found mode
-      have only : ∀ vs, (hd.test vs).OnlyReads := (guards f.point f.act).exec ran.row
+      have only : ∀ vs, (hd.test vs).OnlyReads := own_execRow_finishes _ (guards f.point f.act) ran.row
       exact reads_only _ (only _) (guardReadsDefined C P Ty R m s st f callers o hd seen next here headers
         transfers named live found due mode (by simp [words]) alone frames) test
 
