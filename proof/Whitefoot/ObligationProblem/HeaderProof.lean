@@ -633,14 +633,14 @@ theorem rooms_hit (laws : StateLaws σ) {o : Owned} {ty : σ.Ty} {c : ChangedPla
     rw [hw] at h
     obtain ⟨x, hx, hp⟩ := List.mem_filterMap.1 h
     by_cases hel : (σ.element x.2).isSome = true
-    · rw [if_pos hel] at hp
+    · rw [ite_eq_left hel] at hp
       obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 hp
       obtain ⟨el, he⟩ := Option.isSome_iff_exists.1 hel
       have hne := steps_slots laws (HeaderPlaces.wildParts_steps _ _ _ _ x hx) hs hel
       have h1 := wild_hit (S2 := []) (w := some m) (r := true) (p := σ.slotsPath x.2) (fun e => absurd e hne)
         c.path o ty x hx fun _ _ => .room he
       rwa [List.append_nil] at h1
-    · rw [if_neg hel] at hp
+    · rw [ite_eq_right hel] at hp
       cases hp
 
 /-- Each value at or below another is one some path leads to. -/
