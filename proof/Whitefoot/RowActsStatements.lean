@@ -296,7 +296,8 @@ site.
   (`Fixtures/RowActsInstances.lean`). What chapter 7 says of a guard's reads is
   said of the machine's store, while no other strand holds the object
   (`HeadersMatchTheirStatements`), as where a statement is tested
-  (`atomicStep`). The test is not part of a row, so its records are none.
+  (`atomicStep`). The execution has not ended there, as chapter 7 asks too.
+  The test is not part of a row, so its records are none.
 - `handles`: the place of an atomic statement's handle, found again for a
   strand that waits at the statement, from an arrival with no record of a row
   (`InRow`). The edge into the block finds it before it binds the statement's
@@ -333,7 +334,8 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Ma
       WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll acts) a1)
         (fun a1 v place => a1.store.placeExists place = true → at_.InUse (st.applyAll acts) later →
           at_.Is (st.applyAll acts) a1 v place) at_.paths fin
-  guards : ∀ s f strand callers o header seen next, m.strand? s = some strand → strand.pending = [] →
+  guards : m.ended = none →
+    ∀ s f strand callers o header seen next, m.strand? s = some strand → strand.pending = [] →
     strand.mode = .atomic o header seen next → strand.frames = f :: callers →
     m.strands.any (fun y => y.id != strand.id && y.holding.contains o) = false →
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
@@ -347,7 +349,8 @@ structure ExpressionsTake (R : Reader) (src : SourceProgram) (env : Env) (m : Ma
       ∀ fin : WalkEnd Held, TestWalks [o] a.store
           (withExpr (R.params src) (R.source src) f.readAct rd.names fuel g) fin →
         WalkTaken st acts a held (fun _ _ => True) (fun _ v h => StandsFor rd (st.applyAll acts) g x v h) [] fin)
-  handles : ∀ s f strand callers o header seen next, m.strand? s = some strand → strand.pending = [] →
+  handles : m.ended = none →
+    ∀ s f strand callers o header seen next, m.strand? s = some strand → strand.pending = [] →
     strand.mode = .atomic o header seen next → strand.frames = f :: callers →
     ∀ fn, (R.source src).fn? f.point.fn = some fn →
     ∀ tree rd fuel q w,

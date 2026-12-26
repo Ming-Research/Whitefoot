@@ -75,7 +75,7 @@ def readings : List (SPos × Bool) :=
 the acts give its value a node of that type. -/
 theorem truth {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (takes : ExpressionsTake R src env m prior) {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
-    {callers : List (Frame SourcePt)} {o header seen next} (here : m.strand? s = some strand)
+    {callers : List (Frame SourcePt)} {o header seen next} (live : m.ended = none) (here : m.strand? s = some strand)
     (idle : strand.pending = []) (waits : strand.mode = .atomic o header seen next)
     (runs : strand.frames = f :: callers)
     (alone : m.strands.any (fun y => y.id != strand.id && y.holding.contains o) = false)
@@ -87,8 +87,8 @@ theorem truth {R : Reader} {src : SourceProgram} {env : Env} {m : Machine Source
     (given : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name g =
       some (acts, x)) {st a held} (row : InRow R src m prior s f [] acts st a held) :
     (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some (R.setting src).truth :=
-  (takes.guards s f strand callers o header seen next here idle waits runs alone fn found tree rd fuel q w reads g guard
-    listed name acts x given st a held row).1 _ condition
+  (takes.guards live s f strand callers o header seen next here idle waits runs alone fn found tree rd fuel q w reads g
+    guard listed name acts x given st a held row).1 _ condition
 
 end Guard
 
