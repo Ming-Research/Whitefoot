@@ -193,18 +193,18 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
       (fun p m mem => source_place mem) eq count T with go | ⟨l, _, rest⟩
     · exact go
     · exact writes_go I T rest (by simp)
-  | ret s r =>
-    cases s with
-    | none => exact absurd whole (by simp [accs, evAccesses])
-    | some s =>
-      have ok : (useLeaves d.context (d.after pre) s.leaves).2 = [] := by
-        cases r with
-        | none => exact clean
-        | some r => simp [evStep] at clean
-      rcases leaves_split I s.leaves (fun _ _ => []) (fun _ _ => (List.append_nil _).symm) ok
-        (fun p m mem => List.mem_append_left _ (source_place mem)) eq count T with go | ⟨l, _, rest⟩
-      · exact go
-      · exact writes_go I T rest (by simp)
+  | ret ss r =>
+    have ok : (useLeaves d.context (d.after pre) (ss.flatMap Src.leaves)).2 = [] := by
+      cases r with
+      | none => exact clean
+      | some r => simp [evStep] at clean
+    rcases leaves_split I (ss.flatMap Src.leaves) (fun _ _ => []) (fun _ _ => (List.append_nil _).symm) ok
+      (fun p m mem => by
+        obtain ⟨s, hs, inside⟩ := List.mem_flatMap.mp mem
+        exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨s, hs, source_place inside⟩)) eq count T with
+      go | ⟨l, _, rest⟩
+    · exact go
+    · exact writes_go I T rest (by simp)
   | select l v bs cov =>
     simp only [evStep, List.append_eq_nil_iff] at clean
     rcases leaves_split I [l] (fun _ k => bs.map (fun (x, _) => ⟨.write, [bindingLoc x], false, none, none⟩) ++

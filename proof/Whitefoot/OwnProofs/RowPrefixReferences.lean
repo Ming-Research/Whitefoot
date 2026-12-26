@@ -950,7 +950,7 @@ theorem temporary_recorded (checked : (!d.node.evs.any Ev.checksSavedSelections 
     (acts : stepActs d.context d.fn d.R.prog d.R.nodeOf d.st.frames (d.R.val d.m d.f) d.m.store d.f.act d.snapshot
       d.input d.node d.store d.events d.ctl = true)
     {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)}
-    {writes : List (RPlace Ty)} {dest : Option String} {i : Nat} {p : RPlace Ty} {sa : AState Ty}
+    {writes : List (RPlace Ty)} {dest : List String} {i : Nat} {p : RPlace Ty} {sa : AState Ty}
     (events : d.node.evs = pre ++ .call fn args writes dest true :: post) (arg : args[i]? = some (.ref p))
     (first : tailCallArgs d.context d.input d.node.evs = some (sa, args))
     (named : isArgName (tempName "arg" i) = true) {prepared : Store}
