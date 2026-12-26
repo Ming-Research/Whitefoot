@@ -1,0 +1,6 @@
+fn level<T: drop>() -> result: u8 pure {
+  doc "One level of the chain.";
+  let left = pkg::m9::level::<Option<T>>();
+  let right = pkg::m9::level::<Box<T>>();
+  return left;
+}

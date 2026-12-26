@@ -75,12 +75,12 @@ the one the trusted base owes among the trusted base's conditions.
 | `ReturnsLeaveNoReleaseWork` | L4, STOR-3, LIV-1, FN-10, DIAG-2 | no return or self-tail transfer leaves a value whose release does work (`whyTailRelease` among them) |
 | `DestinationsExist` | L4, REF-1 | every destination a step writes exists and admits the write |
 | `ChildrenJoinedBeforeLeave` | L12, WAIT-3 | an activation joins the contexts it started before it leaves |
-| `ResolvedOverlapSound` | L4, OWN-7 (L4's `OverlapSound`, read through chapter 9's nodes) | a `disjoint` verdict of L4's `judge` over the state's own answers is true of the places the two paths name at a running frame |
-| `RowCoverHyp` | L4, the effect-cover lemma (L4's `EffectCover`, read through chapter 9's nodes) | every access of the row a running frame executes, at a place of another activation, lies under a place of a path its body exhibits, a write under a written path; L4's `EffectCover` gives the write half and no statement of L4 gives the read half |
-| `ConstArgsUnwritten` | L3, CONST-2 | no call passes a named constant to a reference parameter its callee's row writes (`constArgsUnwritten`, from whose call nodes #762's reading fills L3's `ConstProgram.writes`) |
+| `ResolvedOverlapSound` | L4, OWN-7 (L4's `OverlapSound`, read through chapter 9's nodes) | a `disjoint` verdict of L4's `judgeLoc` over the state's own answers is true of the places the two paths name at a running frame, for paths that meet L4's conditions there (`Realization.standsAt`); `viewsOverlapSound` proves it at a machine from `LawfulCells`, the answers' truth and well-formed held references (#814) |
+| `RowCoverHyp` | L4, the effect-cover lemma (read through chapter 9's nodes) | every access of the row a running frame executes, at a place of another activation, lies under a place of a path its body exhibits, a write under a written path; `viewsCoverWrites` proves the write half where the two views agree, and #508 owes the read half (`ViewsCoverReads`) |
+| `ConstArgsUnwritten` | L3, CONST-2 | no call passes a named constant to a reference parameter its callee's row writes (`constArgsUnwritten`); `constArgs_of_const2` gives it from CONST-2's judgment of a const program that lists `constWritesOf` of the calls, which #762's reading fills |
 | `CoversSelectCallPlaces` | #762's reading and L4's valuation; EFF-1, REF-1, STATE-6 | a cover of a function's own paths (`comparedCovers`) selects, at every running frame of an activation a call, a start or a self-tail transfer began, within the places of the paths EFF-5 compared for it at the call (`coverCompared`); in the entry's first activation within the places it selected at the body's entry node; and in an overlapped run's member, an activation begun at a node that is no call node and run at nodes of the starter's function, within the places the same cover selected at the starter's frame at that step (`coversWithin`) |
 | `EntryReferentsApart` | the trusted base that starts the entry with its invocation inputs [PROG-3] | in the entry's first activation, at its body's entry node, two places the entry's row and contract hold apart select no overlapping places |
-| `ParametersMissOpenedStates` | #762's reading and L4 (`ParameterStateApart`); SHARE-2, WAIT-1 | at a running frame, no path rooted at a reference parameter of its function selects a place that a path rooted at the state one of the function's atomic statements opens selects, neither path with a referent step (`besideOpened`) |
+| `ParametersMissOpenedStates` | #1225, from #762's reading and L4 (`ParameterStateApart`); SHARE-2, WAIT-1 | at a running frame, no path rooted at a reference parameter of its function selects a place that a path rooted at the state one of the function's atomic statements opens selects, neither path with a referent step (`besideOpened`) |
 | `ArgsUnchangedBetween` | L4, L8 | the two calls of a deduplication receive equal argument values |
 | `ResultsKeptBetween` | L4, L8 | wherever a frame reaches the deduplicated node, the same activation earlier completed the first call, and no access since writes a place overlapping its destinations |
 | `ResultUntouched` | L2 (GRAM-13, ERR-3), L4 (OWN-1, OWN-7, REF-3, STOR-3), L12 (WAIT-2, WAIT-3, PAR-1) | between the exit's write and the return sink's consumption, no step of this path accesses any place overlapping the reached temporary or begins or ends its binding's activation [EXEC-2, EXEC-3] |
@@ -92,12 +92,16 @@ the one the trusted base owes among the trusted base's conditions.
 | `LicensedStartsNone` | L2, L3; EFF-3, WAIT-3 | no such row starts a context; an overlap site is admitted |
 
 Both premises use L4's places (`OverlapAt.places`) under the realization's
-valuation. Applying L4's results requires #762's map between the two views
-of a body. For `ResolvedOverlapSound`, L4's frame invariant supplies
-`heldWellFormed` and L3 supplies `LawfulCells` through `RealizesProgram`.
-The common reading must also establish `boundsHold` and `shapedAlong` in
-the current store for both paths of every resolved pair judged disjoint.
-For `RowCoverHyp`, L4's `EffectCover` covers only writes.
+valuation. Applying L4's results takes the agreement of the two views of a
+program (`ViewsAgree`; [LEAN-L4/1877.md](LEAN-L4/1877.md)). For
+`ResolvedOverlapSound`, L4's frame invariant supplies `heldWellFormed` and L3
+supplies `LawfulCells` through `RealizesProgram`. Its paths stand within
+bounds and shapes in the current store (`boundsHold`, `shapedAlong`), as L4's
+`OverlapSound` asks: a row may name an element the body reads only under a
+test of the index, so no reading of a program gives this of every compared
+pair. `RowCoverHyp` starts from the access of a node each machine write
+matches (`matchedNodeWrite`), since L4's `EffectCover` gives an entry of
+chapter 7's row, which ends before a position that `exhibited` keeps.
 A path's places are read at each step, so a range whose endpoints change in
 a loop names each iteration's places.
 
@@ -115,9 +119,11 @@ places are apart, the way it asks whether two positions are. A node of a
 function answers it by the function's row and contract (`rowApart`): two
 places at different reference parameters are apart when each lies under a
 path every caller compared across the two arguments, an entry of the row or
-a read of the function's own requirements (`selfFootprint`; its
-postconditions are left out, since a call through a function parameter
-compares only the formal's contract [FN-4]), and at least one is
+a read of the function's own contract (`selfFootprint`; its postconditions
+count, since a call through a function parameter compares the formal's row
+and contract, which name every place an actual's contract reads, as part L3's
+`refines` judges [FN-4]), and
+at least one is
 under a `writes` entry; a place under a `writes` entry is apart from a named
 constant, since no call passes a constant to a written parameter (CONST-2).
 A referent is apart from a state an atomic statement of the function opens,
@@ -127,13 +133,12 @@ binding of one of its own statements, neither path with a referent step
 (`besideOpened`), the pairs L4's `apartGround` accepts: a parameter may name a
 state its caller opened. The premise speaks of the same pairs
 (`ParametersMissOpenedStates`, which part L4's `ParameterStateApart` proves of a
-realized step). Chapter 9's
-judgments read this answer through `OverlapAt.withRow`; L4's validity
+step of a realized run, from the run alone: it takes no fact of
+`MachineFacts`). Chapter 9's judgments read this answer through `OverlapAt.withRow`; L4's validity
 relations and L12's permission judgment take their answers as a parameter,
-with no boundary in reach, and read this answer once #762 builds a node's
-answers from the one resolved program: a node's answers are then
-`(r.states fn i).withRow` of its function. Until then they
-answer that such places overlap, which refuses more. The answer is true by
+with no boundary in reach. `ViewsAgree` asks that chapter 7's answers at a
+node be `(r.states fn i).withRow` of its function, which #762 gives when it
+reads a node's answers. The answer is true by
 `RowApartSound`, an induction over activations whose base is
 `EntryReferentsApart` at the entry node, carried to the entry's other nodes
 and to every begun activation by `CoversSelectCallPlaces`: an activation a
@@ -146,7 +151,7 @@ stored `head` and `cap`, a page, `all` and a window part from the stored
 `len`, a segment from the stored value, a referent step from a stored
 reference) selects other places later than at the call, so
 `CoversSelectCallPlaces` is false of such correct code, `two(v: &Slots<u8,
-4>)` with the row `writes(v.next), writes(v.len)` calling `place_back` twice
+4>)` with the row `writes(v.len), writes(v.next)` calling `place_back` twice
 among it, and the statement says nothing of a program that reaches one. The
 restated premise and statement, the compared side read as the argument's
 referent fixed at the call with the cover's steps in the later store, an
@@ -274,10 +279,10 @@ start and makes no shared access gives no step taken there one.
   nodes is `BodyView` and `NodeView` beside L4's `Body` and `Node`, a call's
   argument `CallArg` beside L4's `Arg`, and an access of a path `PathAccess`
   beside L4's `SAccess`. `RealizesCalls` and L4's `RealizesProgram` are
-  stated over two views of a body that no part relates yet (L4's `Program`
+  stated over two views of a body (L4's `Program`
   of event nodes numbered from the entry, L6's `Prog` of chapter 9's node
-  kinds by function name), so neither can be a conjunct of the other until
-  #762 reads both from one resolved program; `ResolvedOverlapSound`
+  kinds by function name), which `ViewsAgree` relates and #762 reads;
+  `ResolvedOverlapSound`
   and `RowCoverHyp` are L4's `OverlapSound` and `EffectCover` read through
   L6's view for the same reason. The machine's return and call now carry
   result lists: a return carries one value per declared result, a value and
@@ -295,13 +300,13 @@ start and makes no shared access gives no step taken there one.
   L4's correction also gave `RealizesProgram` five premises beside
   `programArgsApart`: `callsTyped`, `tailArgsFromParams`, `rowsCover`,
   `writesFromRows` and `refArgsApart`. Like `programArgsApart`, each is L4's
-  own reading of rules of calls over chapter 7's view, and follows from
-  judgments of the same program once #762 reads both views from it:
+  own reading of rules of calls over chapter 7's view. `viewsRealize`
+  derives each but `writesFromRows`, a clause of the agreement, from
+  judgments of the same program where the two views agree:
   `tailArgsFromParams` from FN-10 (`fn10Check`), `rowsCover` from EFF-1 and
-  EFF-2 (`eff1Check`, `eff2Check`) once each path or cover anchor in L4
-  resolves to the path read by L6 [REF-1] (see "Block F's cover" in
-  `LEAN-L4.md`), `writesFromRows` and `refArgsApart` from
-  EFF-5 (`eff5Check`), and `callsTyped` from judgments of several parts: one
+  EFF-2 (`eff1Check`, `eff2Check`), each path or cover anchor in L4
+  being the path read by L6 [REF-1] (see "Block F's cover" in
+  `LEAN-L4.md`), `refArgsApart` from EFF-5 (`eff5Check`), and `callsTyped` from judgments of several parts: one
   argument per parameter from GRAM-8 (part L2's `namesFailures`, which
   refuses a call that does not name its callee's parameters in declared
   order, so a missing or extra argument needs no item of its own), the
@@ -428,8 +433,9 @@ against the host's production of an outcome:
   same instance makes `HostEffectsFollowSharedState` false, which no ended
   or final form names, and the two instances make the pieces
   `SerialMatchesInOrder` (b) and `TakenReordersToSerial` false.
-  - Corrected: the three statements take `¬ HostTerminated m`, and the
-    pieces take it through `TakenFaithful.notTerminated`, so they say what
+  - Corrected: the three statements take `¬ HostTerminated m`, and so do the
+    pieces (`TakenFaithful.notTerminated`, and `SerialMatchesInOrder` (b)
+    of its serial execution), so they say what
     they said before the machine had the termination;
     `Fixtures/ConcurrencyCounterexamples.lean` shows both instances, and
     `LEAN-L12-PROOF.md` lists them. No statement yet says what overlap
@@ -584,26 +590,19 @@ against the host's production of an outcome:
   runs has one from the root context's run, which holds every machine an
   execution reaches. No statement of parts L1 or L12 yet says that code
   that starts no overlapped run gives no strand a copy.
-- **EFF-1's canonical order.** The rule states the order, every read entry
-  before every write entry, each in written argument order, and its
-  rejection line names three other conditions and not the order. A row in
-  another order is a second spelling of the same row, which the rule's own
-  sentence on the one spelling excludes, and the verdict of
-  `eff1-neg-wrong-order-row`, with no ledger entry, is a rejection by EFF-1.
-  So the model's judgment checks the order as a fourth condition, after the
-  three, at the first entry in written order that differs from the canonical
-  row's entry at that place; the rejection line gives this condition no site
-  or payload, and that site is the model's choice. The rejection line is the
-  text to change.
+- **EFF-1's order of conditions.** The rule judges each entry in written
+  order: a read entry stands after no write entry, then its root, its steps,
+  its place in the order of its category (`Entry.after`) and a repeated path.
+  The entries another entry covers come after every entry has passed those. A
+  read entry after a write entry, and an entry out of its category's order,
+  are rejected at the complete row.
 - **EFF-1's steps by type.** Each field named below an effect path's root is
-  a deferred use EFF-1 judges by its owner's type (draft line 1038), and a
-  path continues only through the steps its root's type supplies (lines 1723
-  and 1724), so a row naming `values.cap` of an `Array` or `values.head` of a
-  `Slots` is rejected by EFF-1, as the manifest's three cases say. The model's
-  judgment checks it right after the root, at the entry, with the first step
-  not supplied (`Eff1Why.stepNotSupplied`), reading each step's type by
-  `TypeSys.step`; the rejection line names no condition or payload for it,
-  and that site is the model's choice. A source generic supplies no window
+  a deferred use EFF-1 judges by its owner's type, and a path continues only
+  through the steps its root's type supplies, so a row naming `values.cap` of
+  an `Array` or `values.head` of a `Slots` is rejected by EFF-1 at the entry,
+  as the manifest's three cases say. The model's judgment checks it right
+  after the root, with the first step not supplied (`Eff1Why.stepNotSupplied`),
+  reading each step's type by `TypeSys.step`. A source generic supplies no window
   part; PRE-1's window parameter is the compiler's, and the rows over it are
   the operation table's window rows, judged at each call at the operand's
   type (OP-10), which `eff1Check` does not judge.

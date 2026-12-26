@@ -1,0 +1,39 @@
+alias ExitStatus = std::process::ExitStatus;
+alias exit_status = std::process::exit_status;
+
+struct S0<T: drop> {
+  left: Option<Box<S1<Option<T>>>>;
+  right: Option<Box<S1<Box<T>>>>;
+}
+
+struct S1<T: drop> {
+  left: Option<Box<S2<Option<T>>>>;
+  right: Option<Box<S2<Box<T>>>>;
+}
+
+struct S2<T: drop> {
+  left: Option<Box<S3<Option<T>>>>;
+  right: Option<Box<S3<Box<T>>>>;
+}
+
+struct S3<T: drop> {
+  left: Option<Box<S4<Option<T>>>>;
+  right: Option<Box<S4<Box<T>>>>;
+}
+
+struct S4<T: drop> {
+  item: T;
+}
+
+interface Reader<A: drop> {
+  fn read(part0: S0<Option<A>>) -> result: u8 pure;
+}
+
+fn build<interface Reader<R>>() -> result: u8 pure {
+  return 0_u8;
+}
+
+fn main() -> status: ExitStatus pure {
+  doc "build introduces Reader, whose member names S0 at one type.";
+  return exit_status(code: 0_u8);
+}

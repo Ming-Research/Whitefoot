@@ -14,15 +14,23 @@ const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  re
 const APART: &str = ",\n    apart(i, j) {\n    }\n";
 
 /// The permissions of `name` in the accepted program `source`.
-fn permissions(source: &str, name: &str) -> FunctionPermissions {
-    let source = format!("{source}{MAIN}");
-    with_semantics(source.as_bytes(), |outcome| match outcome {
-        SemanticOutcome::Complete(program) => program
-            .data
-            .permission
+pub(super) fn permissions(source: &str, name: &str) -> FunctionPermissions {
+    accepted(source, |data| {
+        data.permission
             .named(name)
             .expect("a checked function has permissions")
-            .clone(),
+            .clone()
+    })
+}
+
+/// What `read` reads of the accepted program `source`.
+pub(super) fn accepted<T>(
+    source: &str,
+    read: impl FnOnce(&super::super::model::CheckedProgramData) -> T,
+) -> T {
+    let source = format!("{source}{MAIN}");
+    with_semantics(source.as_bytes(), |outcome| match outcome {
+        SemanticOutcome::Complete(program) => read(&program.data),
         other => panic!("expected acceptance, got {other:?}"),
     })
 }
@@ -249,7 +257,7 @@ const NESTED_CERTIFICATE: &str = r#"fn nested(count: u64, order: &[u64]) -> resu
 }
 "#;
 
-const NESTED_PAIR: &str = r#"fn stamp(part: &[u64], value: u64) -> result: unit writes(part) {
+pub(super) const NESTED_PAIR: &str = r#"fn stamp(part: &[u64], value: u64) -> result: unit writes(part) {
   let n = part^.len;
   for (i in 0_u64..n) {
     set part^[i] = value;
@@ -333,7 +341,7 @@ fn built(count: u64, out: &[u64]) -> result: u64 writes(out) contract {
 
 /// `zeroes` is well formed because `settled` returned, and the first two
 /// statements of the body share no storage.
-const CONSTRUCTED_AFTER: &str = r#"struct Zeroes {
+pub(super) const CONSTRUCTED_AFTER: &str = r#"struct Zeroes {
   cells: Array<u64, 1>;
   invariant(c): forall zero(k in 0_u64..c^.cells.len): c^.cells[k] == 0_u64;
 }
@@ -627,9 +635,36 @@ fn a_loop_whose_invariant_a_certificate_inside_uses_is_refused_alone() {
     permitted(&judged, 1);
 }
 
+/// Both cannot overlap: a later iteration may run the pair before the
+/// iterations that establish what separates it. The loop does.
 #[test]
-fn a_loop_whose_invariant_separates_two_overlapping_statements_is_refused() {
+fn two_statements_a_permitted_loops_invariant_separates_do_not_overlap() {
     let judged = permissions(NESTED_PAIR, "nested");
+    let pair = judged
+        .pairs
+        .iter()
+        .find(|pair| pair.first.callee_name == "stamp" && pair.second.callee_name == "stamp")
+        .expect("the two calls are adjacent");
+    assert!(
+        matches!(
+            pair.verdict,
+            PermissionVerdict::Denied(Denial::SeparationRestsOnIteration { .. })
+        ),
+        "{judged:?}"
+    );
+    assert!(judged.runs.is_empty(), "{judged:?}");
+    permitted(&judged, 0);
+    // A loop another rule refuses is sequential, so the pair keeps what its
+    // invariant says.
+    let sequential = NESTED_PAIR.replace(
+        "    let reached = p + a;\n",
+        "    if p == 900_u64 {\n      return 1_u64;\n    }\n    let reached = p + a;\n",
+    );
+    let judged = permissions(&sequential, "nested");
+    assert!(
+        matches!(refused(&judged, 0), LoopDenial::Exit { .. }),
+        "{judged:?}"
+    );
     assert!(
         judged
             .pairs
@@ -639,9 +674,7 @@ fn a_loop_whose_invariant_separates_two_overlapping_statements_is_refused() {
                 && pair.verdict.is_eligible()),
         "{judged:?}"
     );
-    rests_on_another(&judged, 0, IterationProof::Separation);
-    // Where the two statements may not overlap anyway, the loop needs no
-    // separation of them.
+    // Nor does the loop's permission depend on whether the two may overlap.
     let ordered = NESTED_PAIR
         .replace(
             "fn stamp(part: &[u64], value: u64) -> result: unit writes(part) {",
@@ -783,11 +816,10 @@ fn what_a_call_ensures_is_a_fact_only_where_one_iteration_proves_its_requirement
     assert!(pair.contains("what `settled(n: k, seen: seen)`"), "{pair}");
     permitted(&permissions(CALLED_ALONE, "trail"), 0);
     // One iteration has the range fact where the function requires it.
-    let required = CALLED_RANGE
-        .replace(
-            "  requires count <= seen^.len;\n",
-            "  requires count <= seen^.len;\n  requires forall known(x in 0_u64..seen^.len): seen^[x] == 0_u64;\n",
-        );
+    let required = CALLED_RANGE.replace(
+        "  requires count <= seen^.len;\n",
+        "  requires count <= seen^.len;\n  requires forall known(x in 0_u64..seen^.len): seen^[x] == 0_u64;\n",
+    );
     assert_ne!(required, CALLED_RANGE);
     permissions(&required, "trail");
 }

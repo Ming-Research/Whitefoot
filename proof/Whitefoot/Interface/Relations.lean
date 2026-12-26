@@ -65,7 +65,10 @@ def rangePathEnds : InvEv Place Root → Place → Bool
 release's consumption included, roots leaving scope, or a window-selection
 invalidation, which `opInv` gives [OP-10]; part L5 states which window
 operations make one and what they reach (`WinOp.invalidation`). The effect
-of taking an in-place update's first argument is a write [OP-12]. -/
+of taking an in-place update's first argument is a write [OP-12]: the callee's
+result fills the place again before the next node. The update's own later
+arguments are evaluated before that, and the analysis judges them after a
+consumption (`laterArgumentRejections`). -/
 def invEvOf (opInv : Event → Option (Place → Bool)) (e : Event) : Option (InvEv Place Root) :=
   match e.kind with
   | .access a =>
@@ -89,7 +92,7 @@ def lastBind (h : History) (r : Root) : Option (Nat × List Place × RefSupport)
 
 -- REF-2 also ends the capture when its selecting set itself is written.
 -- Window invalidation can affect a nested selector just as it can a target.
--- spec PRE-1 9bbe4bdafe57ebd3
+-- spec PRE-1 55d6688b3ba9e87f
 def RefSupport.endedBy (b : RefSupport) (ev : InvEv Place Root) : Bool :=
   match ev with
   | .other hit => b.selectors.any hit

@@ -1,0 +1,17 @@
+fn none(pages: u64) -> result: unit pure contract {
+  requires pages == 0_u64;
+} {
+  return unit;
+}
+
+fn probe(p: &Paged<u64>) -> result: unit reads(p) contract {
+  requires p^.len == 0_u64;
+} {
+  let pages = p^.pages.len;
+  none(pages: pages);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

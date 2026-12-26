@@ -1,0 +1,48 @@
+fn spread(count: u64, steps: u64, seen: &[u64], out: &[u64]) -> result: u64 reads(seen), writes(out) contract {
+  requires count <= 1000000_u64;
+  requires steps <= seen^.len;
+} {
+  for (
+    k in 0_u64..count,
+    apart(a, b) {
+    }
+  ) {
+    let base = k * 4_u64;
+    if base < out^.len {
+      set out^[base] = k;
+    }
+    if k < 1_u64 {
+      let total = 0_u64;
+      for (
+        j in 0_u64..steps,
+        invariant forall low(x in 0_u64..j): seen^[x] < 4_u64
+      ) {
+        if 0_u64 < j {
+          let before = j - 1_u64;
+          let at = seen^[before];
+          if at < 1000000_u64 {
+            let p = base + at;
+            if p < out^.len {
+              let v = out^[p];
+              set total = total +wrap v;
+            }
+          }
+        }
+        let near = seen^[j];
+        if near >= 4_u64 {
+          loop @spin {
+            let idle = 0_u64;
+          }
+        }
+      }
+      if base < out^.len {
+        set out^[base] = total;
+      }
+    }
+  }
+  return 0_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

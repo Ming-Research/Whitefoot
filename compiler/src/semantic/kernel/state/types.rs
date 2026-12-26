@@ -5,9 +5,10 @@
 use super::super::relation::Parts;
 use super::{StateFailure, truth_tag};
 use super::values::{Step, ValueId};
+use crate::release::{ReleaseQuery, ReleaseShape, has_release};
 use crate::semantic::model::{
     CheckedConst, CheckedConstant, CheckedElement, CheckedField, CheckedNominal, CheckedNominalKind, CheckedShared, CheckedType, DerivedConst,
-    IntegerType, MeasureCell, MeasuredKind,
+    IntegerType, MeasureCell, MeasuredKind, WindowShape,
 };
 
 /// What a path names: a value of one checked type; the number of the variant
@@ -93,13 +94,66 @@ impl Types<'_> {
         }
     }
 
+    /// Whether the release of a value of `ty`, a type with no copy
+    /// capability, does work [TYPE-12, STOR-3]: a type parameter's may, since
+    /// an instance's does.
+    pub(crate) fn release_does_work(&self, ty: CheckedType) -> Result<bool, StateFailure> {
+        let undeclared = || StateFailure(format!("a release of a type with no declaration: {ty:?}"));
+        has_release(ty, ReleaseQuery::Scope, |current| {
+            Ok(match current {
+                CheckedType::KeySet => ReleaseShape::KeySet,
+                CheckedType::Nominal(_) => match self.nominal(current).ok_or_else(undeclared)? {
+                    CheckedNominalKind::Box { .. } => ReleaseShape::Box,
+                    CheckedNominalKind::Shared { .. } => ReleaseShape::Shared,
+                    CheckedNominalKind::Struct { fields } => {
+                        ReleaseShape::Owned(fields.iter().map(|field| field.ty).collect())
+                    }
+                    CheckedNominalKind::Enum { variants } => ReleaseShape::Owned(
+                        variants.iter().flat_map(|variant| variant.fields.iter().map(|field| field.ty)).collect(),
+                    ),
+                    CheckedNominalKind::Opaque => ReleaseShape::Empty,
+                },
+                CheckedType::Window {
+                    shape: WindowShape::Paged,
+                    ..
+                } => ReleaseShape::Paged,
+                CheckedType::Array { element: held, length } => ReleaseShape::Repeated {
+                    element: self.element(held)?,
+                    statically_empty: length.value() == Some(0),
+                    runtime_backing: false,
+                },
+                CheckedType::Window {
+                    element: held, capacity, ..
+                } => ReleaseShape::Repeated {
+                    element: self.element(held)?,
+                    statically_empty: capacity.and_then(CheckedConst::value) == Some(0),
+                    runtime_backing: capacity.is_none(),
+                },
+                CheckedType::Buffer { element: held } | CheckedType::Segments { element: held } => ReleaseShape::Repeated {
+                    element: self.element(held)?,
+                    statically_empty: false,
+                    runtime_backing: true,
+                },
+                CheckedType::Entries { element: held } => ReleaseShape::Borrowed(self.element(held)?),
+                CheckedType::Generic(_) => ReleaseShape::Unknown { may_release: true },
+                CheckedType::Unit
+                | CheckedType::Bool
+                | CheckedType::Integer(_)
+                | CheckedType::Float(_)
+                | CheckedType::GenericInt(_)
+                | CheckedType::GenericFloat(_) => ReleaseShape::Empty,
+            })
+        })
+    }
+
     /// Whether `ty` is a `Box` [TYPE-9], whose content a path reaches by
     /// [`Step::Deref`].
     pub(super) fn is_box(&self, ty: CheckedType) -> bool {
         matches!(self.nominal(ty), Some(CheckedNominalKind::Box { .. }))
     }
 
-    /// Whether `at` is a shared map, whose subscript is a [`Step::Key`].
+    /// Whether `at` is a shared map, whose subscript is a [`Step::Key`] or
+    /// a [`Step::Entries`].
     pub(super) fn is_map(&self, at: Named) -> bool {
         matches!(
             at,
@@ -113,9 +167,20 @@ impl Types<'_> {
         )
     }
 
+    /// The step the subscript of value `subscript` takes of a shared map,
+    /// where `named` is what the subscript is: a key set selects a run of
+    /// entries [SHARE-2] and a key one entry [SHARE-1].
+    pub(super) fn map_step(subscript: ValueId, named: Option<Named>) -> Step {
+        if named == Some(Named::Value(CheckedType::KeySet)) {
+            Step::Entries(subscript)
+        } else {
+            Step::Key(subscript)
+        }
+    }
+
     /// Whether one reference may name both: places of one type, or a run of
     /// elements and an `Entries` parameter's storage of the same elements,
-    /// which is such a run [SHARE-2]. A step names the same below either.
+    /// which is such a run [PRE-1]. A step names the same below either.
     pub(super) fn one_referent(&self, left: Named, right: Named) -> bool {
         let run = |named: Named| match named {
             Named::Run(element) => Some(element),
@@ -125,9 +190,9 @@ impl Types<'_> {
         left == right || run(left).is_some_and(|element| run(right) == Some(element))
     }
 
-    /// What `step` names below `at`, where `named` gives what a key, or the
-    /// place a [`Step::Tail`] ends at, is read at. A step `at` has no such part for is a defect of the table or of
-    /// the analysis phase.
+    /// What `step` names below `at`, where `named` gives what the place a
+    /// [`Step::Tail`] ends at is read at. A step `at` has no such part for is
+    /// a defect of the table or of the analysis phase.
     pub(super) fn step(
         &self,
         at: Named,
@@ -170,17 +235,16 @@ impl Types<'_> {
             (Named::Value(ty), Step::Index(_)) => {
                 Named::Value(self.element(ty.storage_element().ok_or_else(none)?)?)
             }
-            // [SHARE-1, SHARE-2] a key selects one entry of a keyed table,
+            // [TYPE-12] a key selects one entry of a keyed table,
             // and a key set the run of entries of its keys.
-            (Named::Value(ty), Step::Key(index)) => match self.nominal(ty) {
+            (Named::Value(ty), Step::Key(_) | Step::Entries(_)) => match self.nominal(ty) {
                 Some(CheckedNominalKind::Shared {
                     shape: CheckedShared::Map { entry },
                     ..
-                }) if named(index) == Some(Named::Value(CheckedType::KeySet)) => Named::Run(*entry),
-                Some(CheckedNominalKind::Shared {
-                    shape: CheckedShared::Map { entry },
-                    ..
-                }) => Named::Value(*entry),
+                }) => match step {
+                    Step::Entries(_) => Named::Run(*entry),
+                    _ => Named::Value(*entry),
+                },
                 _ => return Err(none()),
             },
             (Named::Run(element), Step::Index(_)) => Named::Value(element),
@@ -213,6 +277,7 @@ impl Types<'_> {
                 | Step::Deref
                 | Step::All
                 | Step::Key(_)
+                | Step::Entries(_)
                 | Step::Tag,
             ) => {
                 return Err(none());
@@ -233,6 +298,27 @@ impl Types<'_> {
     /// The type of the element `element` names, where the program names it.
     pub(crate) fn element_type(&self, element: CheckedElement) -> Option<CheckedType> {
         self.elements.get(element.index()).copied()
+    }
+
+    /// The element of a run that a step or a formation may select over what
+    /// `at` names: a range, a page, a window part, a segment or the entries of
+    /// a key set.
+    pub(super) fn run_element(&self, at: Named) -> Result<Option<CheckedType>, StateFailure> {
+        Ok(match at {
+            Named::Run(element) => Some(element),
+            Named::Tag(_) => None,
+            Named::Value(ty) => match (ty.storage_element(), self.nominal(ty)) {
+                (Some(element), _) => Some(self.element(element)?),
+                (
+                    None,
+                    Some(CheckedNominalKind::Shared {
+                        shape: CheckedShared::Map { entry },
+                        ..
+                    }),
+                ) => Some(*entry),
+                _ => None,
+            },
+        })
     }
 
     fn element(&self, element: CheckedElement) -> Result<CheckedType, StateFailure> {

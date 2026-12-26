@@ -89,20 +89,74 @@ theorem settle_eq_runPass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (
     · exact ⟨start, true, rfl⟩
     · exact ih _
 
-/-- Acceptance excludes both pass and backedge rejections in each body. -/
-theorem body_not_rejected {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
+/-- Acceptance leaves no kind of rejection of any body. -/
+private theorem body_clean {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
     {prog : OwnProgram Ty} {fn : Nat} {b : Body Ty} (ha : accepted tc pr prog = true)
-    (hb : prog[fn]? = some b) : (analyzeBody tc (pr fn) b).rejections = [] := by
+    (hb : prog[fn]? = some b) :
+    (analyzeBody tc (pr fn) b).rejections = [] ∧
+      measureRejections tc (pr fn) prog b (analyzeBody tc (pr fn) b).pass = [] ∧
+      updateArgumentRejections tc (pr fn) b (analyzeBody tc (pr fn) b).pass = [] := by
   simp only [accepted, Bool.and_eq_true] at ha
   have hnil : checkOwnership tc pr prog = [] := List.isEmpty_iff.mp ha.1
   have hf := (List.getElem?_eq_some_iff.mp hb).1
-  cases hr : (analyzeBody tc (pr fn) b).rejections with
-  | nil => rfl
-  | cons r rs =>
-    have hm : r ∈ checkOwnership tc pr prog := by
-      unfold checkOwnership
-      exact List.mem_flatMap.mpr ⟨fn, List.mem_range.mpr hf, by simp [hb, hr]⟩
-    simp [hnil] at hm
+  unfold checkOwnership at hnil
+  have one := List.flatMap_eq_nil_iff.mp hnil fn (List.mem_range.mpr hf)
+  simp only [hb] at one
+  obtain ⟨both, later⟩ := List.append_eq_nil_iff.mp one
+  obtain ⟨own, measures⟩ := List.append_eq_nil_iff.mp both
+  exact ⟨own, measures, later⟩
+
+/-- Acceptance excludes both pass and backedge rejections in each body. -/
+theorem body_not_rejected {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
+    {prog : OwnProgram Ty} {fn : Nat} {b : Body Ty} (ha : accepted tc pr prog = true)
+    (hb : prog[fn]? = some b) : (analyzeBody tc (pr fn) b).rejections = [] :=
+  (body_clean ha hb).1
+
+/-- A fold that collects what `f` gives of each event, in the state its
+predecessors leave, and is empty at the end gave nothing at any event. -/
+private theorem collected_nil {R : Type} (c : Ctx Ty) (f : AState Ty → Ev Ty → List R) (evs : List (Ev Ty))
+    (acc : List R × AState Ty)
+    (h : (evs.foldl (fun (acc : List R × AState Ty) e => (acc.1 ++ f acc.2 e, (evStep c acc.2 e).1)) acc).1 = []) :
+    acc.1 = [] ∧ ∀ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)), evs = pre ++ e :: post →
+      f (pre.foldl (fun s e => (evStep c s e).1) acc.2) e = [] := by
+  induction evs generalizing acc with
+  | nil =>
+    refine ⟨h, fun pre e post eq => ?_⟩
+    cases pre <;> cases eq
+  | cons x xs ih =>
+    obtain ⟨nil, rest⟩ := ih _ h
+    obtain ⟨before, here⟩ := List.append_eq_nil_iff.mp nil
+    refine ⟨before, fun pre e post eq => ?_⟩
+    cases pre with
+    | nil =>
+      cases eq
+      exact here
+    | cons y ys =>
+      cases eq
+      exact rest ys e post rfl
+
+/-- No event of a reached node of an accepted program writes a place that may
+be a descriptor word or lie through one: no assignment's or update's target,
+no operand of an exchange, and no reference argument at a parameter the
+callee's row writes [TYPE-2]. It is a consequence of the judgment of this
+chapter and no premise. -/
+theorem measuresUnwritten_of_accepted {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
+    {prog : OwnProgram Ty} {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
+    (ha : accepted tc pr prog = true) (hb : prog[fn]? = some b) (hj : b.nodes[j]? = some node)
+    (hi : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a))
+    {pre post : List (Ev Ty)} {e : Ev Ty} (h : node.evs = pre ++ e :: post) :
+    writesMeasure prog (pre.foldl (fun s e => (evStep (ctxAt tc (pr fn) b j) s e).1) a) e = false := by
+  have clean := (body_clean ha hb).2.1
+  unfold measureRejections at clean
+  have lj := (List.getElem?_eq_some_iff.mp hj).1
+  have node := List.flatMap_eq_nil_iff.mp clean j (List.mem_range.mpr lj)
+  simp only [hi, hj, Option.bind_some, id] at node
+  have here := (collected_nil (ctxAt tc (pr fn) b j)
+    (fun s e => if writesMeasure prog s e then
+      [(ctxAt tc (pr fn) b j).reject "TYPE-2" "a write to or through a measure"] else []) _ _ node).2 pre e post h
+  cases w : writesMeasure prog (pre.foldl (fun s e => (evStep (ctxAt tc (pr fn) b j) s e).1) a) e with
+  | false => rfl
+  | true => simp [w] at here
 
 /-- What `nodeAt?` gives: the body, the analysis's state on entry to the node,
 the node, and the node's context. -/

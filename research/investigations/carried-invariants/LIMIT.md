@@ -114,7 +114,7 @@ type the first step on a shortest way to one of them.
 | `CarryLimitTotal` | a root carries at most 16 · E · D nonempty items, and a program at most that times its positions |
 | `ForkCarries` | the boxed fork of n levels has P = 2ⁿ and W = 3n |
 | `CarryLimitRejectionDecides` | over a program's positions the verdict names the first whose type is over the limit |
-| `BoundaryTypesCarry` | the types judged at a function's boundary are those REL-3's type invariant row reads an invariant from; a range reference's run is none of them |
+| `BoundaryTypesCarry` | the types judged at a function's boundary are those REL-3's type invariant row reads an invariant from; the run a range reference names is one of them |
 
 The bounds count a comparison of two types as one unit and are stated in the
 graph's size. Reading them in the size of the written program needs bounds on

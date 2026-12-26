@@ -11,12 +11,12 @@ is entered from, and the header's state reads what that batch read: so each
 invariant holds in the header's point frame, and publishing it over the
 header's values keeps the arrival covered [STATE-5].
 
-- `stated_name_read` and `rootRead_name` pair the names a clause reads with
-  the reads of roots it makes, which are what `DerivesSound` asks to hold
-  values.
+- `stated_name_read` pairs a name a clause reads with a read of a root it
+  makes, which is what `DerivesSound` asks to hold a value.
 - `Batch` says what an arrival's input gives: its batch's state covers the
-  arrival, derives every obligation of the invariants, and its reads of roots
-  hold values (`inputBatch`).
+  arrival, derives every obligation of the invariants, its reads of roots
+  hold values, and its references point where that state records
+  (`inputBatch`).
 - `SameReads` says that a state gives each name the invariants read the root,
   and each root the type, that the entering state gives it, and the counted
   binder what the store holds at the binder's place. Each batch's state
@@ -26,8 +26,10 @@ header's values keeps the arrival covered [STATE-5].
 - The two frames give the counted binder one content at two places, `b + 1`'s
   or the lower endpoint's and the binder's own. No clause tells them apart,
   because the content is an integer, which selects no referent (`Meets`).
-  `reroot` gives the batch's frame the header's places; the batch's state
-  describes it too, since `Models` does not read them.
+  `reroot` gives the batch's frame the header's places where a content is
+  owned. The batch's state describes it too, since `Models` does not read
+  them, and no read changes (`readAt_alike`), so the references keep their
+  sources (`frameSources_reroot`).
 - `invariants_hold` is the step from the batch to the header's frame, and
   `headerInvariantsCovered` publishes the invariants through `valuesFor`.
 -/
@@ -76,6 +78,7 @@ theorem root_occ : ∀ {t : Term} {y : String}, t.root? = some y → y ∈ Frame
   | .index t _, _, h => List.mem_append_left _ (root_occ (t := t) h)
   | .measure t _, _, h => root_occ (t := t) h
   | .lit .., _, h => by simp [Term.root?] at h
+  | .flt .., _, h => by simp [Term.root?] at h
   | .row .., _, h => by simp [Term.root?] at h
   | .add .., _, h => by simp [Term.root?] at h
   | .sub .., _, h => by simp [Term.root?] at h
@@ -196,72 +199,6 @@ theorem stated_name_read {s : Stated} {y : String} (h : y ∈ s.names) : ∃ t �
       obtain ⟨t, ht, hy⟩ := rel_names_read h1
       exact done t hy (Or.inl (List.mem_append_right _ (List.mem_flatMap.2 ⟨r, hr, ht⟩)))
 
-/-- Where each binder's range reads only the binders before it, a read of a
-root is of a name no binder binds. -/
-theorem scopedRoots_free {vars : List String} {leaf : List Term} :
-    ∀ (bs : List Binder) (bound : List String), scopedFrom vars bound bs = true →
-      (∀ x ∈ vars, x ∈ bound ∨ x ∈ bs.map (·.var)) → ∀ t ∈ scopedRoots bound leaf bs,
-        ∃ y, t.rootName? = some y ∧ y ∉ vars ∧ (t ∈ leaf ∨ ∃ b ∈ bs, t ∈ b.lo.reads ++ b.hi.reads)
-  | [], bound, _, hall, t, ht => by
-    obtain ⟨h1, y, h2, h3⟩ := mem_rootReadsOf.1 ht
-    exact ⟨y, h2, fun hy => (hall y hy).elim h3 (fun h => by simp at h), Or.inl h1⟩
-  | b :: bs, bound, hs, hall, t, ht => by
-    simp only [scopedFrom, Bool.and_eq_true, List.all_eq_true] at hs
-    obtain ⟨hb, hs⟩ := hs
-    have ht' : t ∈ rootReadsOf bound (b.lo.reads ++ b.hi.reads) ++ scopedRoots (b.var :: bound) leaf bs := ht
-    rcases List.mem_append.1 ht' with ht | ht
-    · obtain ⟨h1, y, h2, h3⟩ := mem_rootReadsOf.1 ht
-      refine ⟨y, h2, fun hy => ?_, Or.inr ⟨b, List.mem_cons_self, h1⟩⟩
-      have hn : y ∈ b.lo.names ++ b.hi.names := by
-        rcases List.mem_append.1 h1 with h | h
-        · exact List.mem_append_left _ (term_read_name h h2)
-        · exact List.mem_append_right _ (term_read_name h h2)
-      have h4 := hb y hn
-      rw [List.contains_iff_mem.2 hy] at h4
-      cases h5 : bound.contains y with
-      | true => exact h3 (List.contains_iff_mem.1 h5)
-      | false =>
-        rw [h5] at h4
-        cases h4
-    · obtain ⟨y, h2, h3, h4⟩ := scopedRoots_free bs (b.var :: bound) hs (fun x hx => by
-        rcases hall x hx with h | h
-        · exact Or.inl (List.mem_cons_of_mem _ h)
-        · rw [List.map_cons] at h
-          rcases List.mem_cons.1 h with h | h
-          · rw [h]
-            exact Or.inl List.mem_cons_self
-          · exact Or.inr h) t ht
-      refine ⟨y, h2, h3, ?_⟩
-      rcases h4 with h4 | ⟨c, hc, h4⟩
-      · exact Or.inl h4
-      · exact Or.inr ⟨c, List.mem_cons_of_mem _ hc, h4⟩
-
-/-- A scoped clause's read of a root is of a name the clause reads. -/
-theorem rootRead_name {s : Stated} (hs : s.scoped = true) {t : Term} (ht : t ∈ s.rootReads) :
-    ∃ y ∈ s.names, t.rootName? = some y := by
-  cases s with
-  | rel r =>
-    obtain ⟨h1, y, h2, _⟩ := mem_rootReadsOf.1 ht
-    exact ⟨y, rel_read_name h1 h2, h2⟩
-  | range c =>
-    obtain ⟨y, h1, h2, h3⟩ := scopedRoots_free c.binders [] hs (fun x hx => Or.inr hx) t ht
-    refine ⟨y, List.mem_filter.2 ⟨List.mem_eraseDups.2 ?_, ?_⟩, h1⟩
-    · rcases h3 with h3 | ⟨b, hb, h3⟩
-      · rcases List.mem_append.1 h3 with h3 | h3
-        · obtain ⟨r, hr, h3⟩ := List.mem_flatMap.1 h3
-          exact List.mem_append_left _ (List.mem_append_right _
-            (List.mem_flatMap.2 ⟨r, hr, rel_read_name h3 h1⟩))
-        · obtain ⟨r, hr, h3⟩ := List.mem_flatMap.1 h3
-          exact List.mem_append_right _ (List.mem_flatMap.2 ⟨r, hr, rel_read_name h3 h1⟩)
-      · refine List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨b, hb, ?_⟩))
-        rcases List.mem_append.1 h3 with h3 | h3
-        · exact List.mem_append_left _ (term_read_name h3 h1)
-        · exact List.mem_append_right _ (term_read_name h3 h1)
-    · show (!(c.binders.map (·.var)).contains y) = true
-      cases hc : (c.binders.map (·.var)).contains y with
-      | false => rfl
-      | true => exact absurd (List.contains_iff_mem.1 hc) h2
-
 /-! ## Two frames that read a name alike -/
 
 section Frames
@@ -290,28 +227,50 @@ def Meets (f g : RelFrame τ) (y : String) : Prop :=
     ∃ e e', f.lookup y = some e ∧ g.lookup y = some e' ∧ e'.held = e.held ∧ e'.ty = e.ty ∧
       (e'.root = e.root ∨ ∃ w, e.held = .owned w)
 
-/-- A root at the place `g` gives its name. -/
+/-- An owned root at the place `g` gives its name; any other as it is. -/
 def rootAs (g : RelFrame τ) (e : RootEntry τ) : RootEntry τ :=
-  { e with root := ((g.lookup e.name).map (·.root)).getD e.root }
+  match e.held with
+  | .owned _ => { e with root := ((g.lookup e.name).map (·.root)).getD e.root }
+  | _ => e
 
-/-- A frame with each root at the place `g` gives its name. -/
+theorem rootAs_same (g : RelFrame τ) (e : RootEntry τ) :
+    (rootAs g e).name = e.name ∧ (rootAs g e).held = e.held ∧ (rootAs g e).ty = e.ty ∧
+      ((rootAs g e).root = e.root ∨ ∃ w, e.held = .owned w) := by
+  obtain ⟨n, r, h, ty⟩ := e
+  cases h with
+  | owned w => exact ⟨rfl, rfl, rfl, Or.inr ⟨w, rfl⟩⟩
+  | _ => exact ⟨rfl, rfl, rfl, Or.inl rfl⟩
+
+/-- A frame with each owned root at the place `g` gives its name. -/
 def reroot (g f : RelFrame τ) : RelFrame τ := { f with roots := f.roots.map (rootAs g) }
 
 theorem reroot_lookup (g f : RelFrame τ) (y : String) : (reroot g f).lookup y = (f.lookup y).map (rootAs g) := by
   show (f.roots.map (rootAs g)).find? (·.name == y) = (f.roots.find? (·.name == y)).map (rootAs g)
-  rw [List.find?_map] <;> rfl
+  rw [List.find?_map]
+  have he : ((fun x : RootEntry τ => x.name == y) ∘ rootAs g) = fun x => x.name == y := by
+    funext e
+    show ((rootAs g e).name == y) = (e.name == y)
+    rw [(rootAs_same g e).1]
+  rw [he]
 
 /-- Where two frames read a name alike, the first at the second's places
 gives it the second's root. -/
 theorem reroot_meets {g f : RelFrame τ} {y : String} (h : Meets f g y) : (reroot g f).lookup y = g.lookup y := by
   rw [reroot_lookup]
-  rcases h with ⟨h1, h2⟩ | ⟨e, e', h1, h2, h3, h4, _⟩
+  rcases h with ⟨h1, h2⟩ | ⟨e, e', h1, h2, h3, h4, h5⟩
   · rw [h1, h2] <;> rfl
-  · have hr : (rootAs g e).root = e'.root := by
-      show ((g.lookup e.name).map (·.root)).getD e.root = e'.root
-      rw [lookup_name h1, h2] <;> rfl
+  · obtain ⟨s1, s2, s3, s4⟩ := rootAs_same g e
+    have hr : (rootAs g e).root = e'.root := by
+      rcases h5 with h5 | ⟨w, hw⟩
+      · rcases s4 with s4 | ⟨w, hw⟩
+        · exact s4.trans h5.symm
+        · simp only [rootAs, hw]
+          rw [lookup_name h1, h2] <;> rfl
+      · simp only [rootAs, hw]
+        rw [lookup_name h1, h2] <;> rfl
     rw [h1, h2]
-    exact congrArg some (entry_eq ((lookup_name h1).trans (lookup_name h2).symm) hr h3.symm h4.symm)
+    exact congrArg some (entry_eq (s1.trans ((lookup_name h1).trans (lookup_name h2).symm)) hr
+      (s2.trans h3.symm) (s3.trans h4.symm))
 
 theorem readAt_name_some {f : RelFrame τ} (hb : f.bound = []) {y : String} {e : RootEntry τ}
     (h : f.lookup y = some e) (a : Bool) :
@@ -342,58 +301,380 @@ theorem stepDeref_owned (f : RelFrame τ) (a : Bool) (r : Root) (w : Owned) (ty 
     stepDeref τ f a (.held r (.owned w), ty, e) = none := by
   cases hr : τ.referent ty <;> simp [stepDeref, hr, derefStep]
 
-theorem readHolds_roots {f : RelFrame τ} {rs : List (RootEntry τ)} {t : Term}
-    (h : ∀ y ∈ Frames.occ t, RootsAgree f rs y) : readHolds τ f t = readHolds τ { f with roots := rs } t := by
-  unfold readHolds
-  rw [readAt_roots f rs t false h, evalVal_roots f rs t h]
+/-! ### Moving an owned root changes no read
 
-/-- Where two frames read a name alike, a read of its root that reaches what
-the first holds does so with the root at the second's place. -/
-theorem readHolds_reroot {g f : RelFrame τ} {t : Term} {y : String} (hb : f.bound = []) (ht : t.rootName? = some y)
-    (hm : Meets f g y) (h : readHolds τ f t = true) : readHolds τ (reroot g f) t = true := by
-  have hsame : (reroot g f).lookup y = f.lookup y → readHolds τ (reroot g f) t = true := by
-    intro he
-    have h1 := readHolds_roots (f := f) (rs := (reroot g f).roots) (t := t) fun z hz => by
-      rw [rootName_occ ht z hz]
-      exact fun _ => he.symm
-    exact h1.symm.trans h
-  have hl := reroot_meets hm
-  rcases hm with ⟨h1, h2⟩ | ⟨e, e', h1, h2, h3, h4, h5⟩
-  · exact hsame (hl.trans (h2.trans h1.symm))
-  · rcases h5 with h5 | ⟨w, hw⟩
-    · refine hsame (hl.trans (h2.trans (Eq.trans ?_ h1.symm)))
-      exact congrArg some (entry_eq ((lookup_name h2).trans (lookup_name h1).symm) h5 h3 h4)
-    · have hl' := hl.trans h2
-      have hb' : (reroot g f).bound = [] := hb
-      have gone : ∀ a e0, (some ((.held e.root e.held, e.ty, e0) : ReadSoFar τ)).bind (stepDeref τ f a) = none := by
-        intro a e0
-        rw [hw]
-        exact stepDeref_owned f a e.root w e.ty e0
-      rcases rootName_cases ht with rfl | rfl | rfl | rfl
-      · unfold readHolds
-        rw [readAt_name_some hb' hl'] <;> rfl
-      · unfold readHolds
-        rw [rel_readAt_entry, readAt_name_some hb' hl'] <;> rfl
-      · exfalso
-        have hr : readAt τ f false (.deref (.name y)) = none := by
-          rw [rel_readAt_deref, readAt_name_some hb h1]
-          exact gone false false
-        unfold readHolds at h
-        rw [rel_evalVal_deref, hr] at h
-        have h' : false = true := h
-        cases h'
-      · exfalso
-        have hr : readAt τ f false (.deref (.entry (.name y))) = none := by
-          rw [rel_readAt_deref, rel_readAt_entry, readAt_name_some hb h1]
-          exact gone false true
-        unfold readHolds at h
-        rw [rel_evalVal_deref, hr] at h
-        have h' : false = true := h
-        cases h'
+An owned content selects no referent, and only a referent selection reads
+where a root is. -/
+
+/-- Two reads so far are alike: the same, or one owned content at two roots. -/
+def AlikeRead (a b : ReadSoFar τ) : Prop :=
+  a = b ∨ ∃ r r' w ty e, a = (.held r (.owned w), ty, e) ∧ b = (.held r' (.owned w), ty, e)
+
+def AlikeReads : Option (ReadSoFar τ) → Option (ReadSoFar τ) → Prop
+  | none, none => True
+  | some a, some b => AlikeRead a b
+  | _, _ => False
+
+theorem alikeReads_refl (o : Option (ReadSoFar τ)) : AlikeReads o o := by
+  cases o with
+  | none => trivial
+  | some a => exact Or.inl rfl
+
+/-- A step that reads an owned content alike at every root keeps two reads
+alike. -/
+theorem AlikeReads.bind {a b : Option (ReadSoFar τ)} (h : AlikeReads a b)
+    (step : ReadSoFar τ → Option (ReadSoFar τ))
+    (hs : ∀ r r' w ty e, AlikeReads (step (.held r (.owned w), ty, e)) (step (.held r' (.owned w), ty, e))) :
+    AlikeReads (a.bind step) (b.bind step) := by
+  cases a with
+  | none =>
+    cases b with
+    | none => trivial
+    | some b => exact h.elim
+  | some a =>
+    cases b with
+    | none => exact h.elim
+    | some b =>
+      rcases h with rfl | ⟨r, r', w, ty, e, rfl, rfl⟩
+      · exact alikeReads_refl _
+      · exact hs r r' w ty e
+
+theorem AlikeReads.value {a b : Option (ReadSoFar τ)} (h : AlikeReads a b) : relValueOf a = relValueOf b := by
+  cases a with
+  | none =>
+    cases b with
+    | none => rfl
+    | some b => exact h.elim
+  | some a =>
+    cases b with
+    | none => exact h.elim
+    | some b =>
+      rcases h with rfl | ⟨r, r', w, ty, e, rfl, rfl⟩
+      · rfl
+      · rfl
+
+theorem AlikeReads.measure {a b : Option (ReadSoFar τ)} (h : AlikeReads a b) (m : String) :
+    relMeasureOf τ m a = relMeasureOf τ m b := by
+  cases a with
+  | none =>
+    cases b with
+    | none => rfl
+    | some b => exact h.elim
+  | some a =>
+    cases b with
+    | none => exact h.elim
+    | some b =>
+      rcases h with rfl | ⟨r, r', w, ty, e, rfl, rfl⟩
+      · rfl
+      · rfl
+
+theorem alike_field (fl : String) (r r' : Root) (w : Owned) (ty : τ.Ty) (e : Bool) :
+    AlikeReads (stepField τ fl (.held r (.owned w), ty, e)) (stepField τ fl (.held r' (.owned w), ty, e)) :=
+  alikeReads_refl _
+
+theorem alike_payload (v fl : String) (r r' : Root) (w : Owned) (ty : τ.Ty) (e : Bool) :
+    AlikeReads (stepPayload τ v fl (.held r (.owned w), ty, e))
+      (stepPayload τ v fl (.held r' (.owned w), ty, e)) :=
+  alikeReads_refl _
+
+theorem alike_index (z : Int) (r r' : Root) (w : Owned) (ty : τ.Ty) (e : Bool) :
+    AlikeReads (stepIndex τ z (.held r (.owned w), ty, e)) (stepIndex τ z (.held r' (.owned w), ty, e)) :=
+  alikeReads_refl _
+
+theorem alike_deref (f : RelFrame τ) (a : Bool) (r r' : Root) (w : Owned) (ty : τ.Ty) (e : Bool) :
+    AlikeReads (stepDeref τ f a (.held r (.owned w), ty, e)) (stepDeref τ f a (.held r' (.owned w), ty, e)) := by
+  rw [stepDeref_owned, stepDeref_owned]
+  trivial
+
+/-- Two lists of roots read a name alike in a frame: neither has it, or both
+give it one content and type, at one root unless the content is owned. -/
+def RootsAlike (f : RelFrame τ) (rs : List (RootEntry τ)) : Prop :=
+  ∀ y, Meets f { f with roots := rs } y
+
+theorem RootsAlike.tyOf {f : RelFrame τ} {rs : List (RootEntry τ)} (h : RootsAlike f rs) :
+    f.tyOf = ({ f with roots := rs } : RelFrame τ).tyOf := by
+  funext x
+  cases hb : List.lookup x f.bound with
+  | some z => simp only [RelFrame.tyOf, hb]
+  | none =>
+    rcases h x with ⟨h1, h2⟩ | ⟨e, e', h1, h2, _, h4, _⟩
+    · simp only [RelFrame.tyOf, hb, h1, h2]
+    · simp only [RelFrame.tyOf, hb, h1, h2, h4]
+
+theorem readAt_name_alike {f : RelFrame τ} {rs : List (RootEntry τ)} (h : RootsAlike f rs) (a : Bool)
+    (x : String) : AlikeReads (readAt τ f a (.name x)) (readAt τ { f with roots := rs } a (.name x)) := by
+  cases hb : List.lookup x f.bound with
+  | some z =>
+    simp only [readAt, hb]
+    trivial
+  | none =>
+    rcases h x with ⟨h1, h2⟩ | ⟨e, e', h1, h2, h3, h4, h5⟩
+    · simp only [readAt, hb, h1, h2]
+      exact alikeReads_refl _
+    · simp only [readAt, hb, h1, h2]
+      rcases h5 with h5 | ⟨w, hw⟩
+      · rw [h3, h4, h5]
+        exact alikeReads_refl _
+      · rw [h3, h4, hw]
+        exact Or.inr ⟨_, _, _, _, _, rfl, rfl⟩
+
+theorem AlikeReads.flag {a b : Option (ReadSoFar τ)} (h : AlikeReads a b) (z : Bool) :
+    AlikeReads (a.map (relFlag z)) (b.map (relFlag z)) := by
+  cases a with
+  | none =>
+    cases b with
+    | none => trivial
+    | some b => exact h.elim
+  | some a =>
+    cases b with
+    | none => exact h.elim
+    | some b =>
+      rcases h with rfl | ⟨r, r', w, ty, e, rfl, rfl⟩
+      · exact Or.inl rfl
+      · exact Or.inr ⟨r, r', w, ty, z, rfl, rfl⟩
+
+mutual
+theorem readAt_alike {f : RelFrame τ} {rs : List (RootEntry τ)} (h : RootsAlike f rs) :
+    ∀ (t : Term) (a : Bool), AlikeReads (readAt τ f a t) (readAt τ { f with roots := rs } a t)
+  | .name x, a => readAt_name_alike h a x
+  | .entry t, _ => by
+    rw [rel_readAt_entry, rel_readAt_entry]
+    exact (readAt_alike h t true).flag true
+  | .field t fl, a => by
+    rw [rel_readAt_field, rel_readAt_field]
+    exact (readAt_alike h t a).bind _ (alike_field fl)
+  | .payload t v fl, a => by
+    rw [rel_readAt_payload, rel_readAt_payload]
+    exact (readAt_alike h t a).bind _ (alike_payload v fl)
+  | .deref t, a => by
+    rw [rel_readAt_deref, rel_readAt_deref]
+    exact (readAt_alike h t a).bind (stepDeref τ f a) (alike_deref f a)
+  | .index t i, a => by
+    have hi := evalVal_alike h i
+    cases hz : (evalVal τ f i).bind Val.asInt with
+    | none =>
+      rw [rel_readAt_index_none τ f hz, rel_readAt_index_none τ _ (by rw [← hi]; exact hz)]
+      trivial
+    | some z =>
+      rw [rel_readAt_index_some τ f hz, rel_readAt_index_some τ _ (by rw [← hi]; exact hz)]
+      exact (readAt_alike h t a).bind _ (alike_index z)
+  | .lit .., _ => by
+    simp only [rel_readAt_lit]
+    trivial
+  | .flt .., _ => by
+    simp only [rel_readAt_flt]
+    trivial
+  | .measure .., _ => by
+    simp only [rel_readAt_measure]
+    trivial
+  | .row .., _ => by
+    simp only [rel_readAt_row]
+    trivial
+  | .add .., _ => by
+    simp only [rel_readAt_add]
+    trivial
+  | .sub .., _ => by
+    simp only [rel_readAt_sub]
+    trivial
+  | .mul .., _ => by
+    simp only [rel_readAt_mul]
+    trivial
+
+theorem evalVal_alike {f : RelFrame τ} {rs : List (RootEntry τ)} (h : RootsAlike f rs) :
+    ∀ (t : Term), evalVal τ f t = evalVal τ { f with roots := rs } t
+  | .lit .. => rfl
+  | .flt .. => rfl
+  | .name x => by
+    cases hb : List.lookup x f.bound with
+    | some z => simp only [evalVal, hb]
+    | none =>
+      rcases h x with ⟨h1, h2⟩ | ⟨e, e', h1, h2, h3, _, _⟩
+      · simp only [evalVal, hb, h1, h2] <;> rfl
+      · simp only [evalVal, hb, h1, h2, h3]
+  | .entry t => evalVal_entry_alike h t
+  | .field t fl => by
+    rw [rel_evalVal_field, rel_evalVal_field, rel_readAt_field, rel_readAt_field]
+    exact ((readAt_alike h t false).bind _ (alike_field fl)).value
+  | .payload t v fl => by
+    rw [rel_evalVal_payload, rel_evalVal_payload, rel_readAt_payload, rel_readAt_payload]
+    exact ((readAt_alike h t false).bind _ (alike_payload v fl)).value
+  | .deref t => by
+    rw [rel_evalVal_deref, rel_evalVal_deref, rel_readAt_deref, rel_readAt_deref]
+    exact ((readAt_alike h t false).bind (stepDeref τ f false) (alike_deref f false)).value
+  | .index t i => by
+    have hi := evalVal_alike h i
+    rw [rel_evalVal_index, rel_evalVal_index]
+    cases hz : (evalVal τ f i).bind Val.asInt with
+    | none => rw [rel_readAt_index_none τ f hz, rel_readAt_index_none τ _ (by rw [← hi]; exact hz)]
+    | some z =>
+      rw [rel_readAt_index_some τ f hz, rel_readAt_index_some τ _ (by rw [← hi]; exact hz)]
+      exact ((readAt_alike h t false).bind _ (alike_index z)).value
+  | .measure t m => by
+    rw [rel_evalVal_measure, rel_evalVal_measure]
+    exact (readAt_alike h t false).measure m
+  | .row r tys args => by
+    have hv := evalVals_alike h args
+    have ht := h.tyOf
+    simp only [evalVal, hv, ht]
+  | .add x y => by
+    have hx := evalVal_alike h x
+    have hy := evalVal_alike h y
+    simp only [evalVal, hx, hy]
+  | .sub x y => by
+    have hx := evalVal_alike h x
+    have hy := evalVal_alike h y
+    simp only [evalVal, hx, hy]
+  | .mul x y => by
+    have hx := evalVal_alike h x
+    have hy := evalVal_alike h y
+    simp only [evalVal, hx, hy]
+
+theorem evalVal_entry_alike {f : RelFrame τ} {rs : List (RootEntry τ)} (h : RootsAlike f rs) :
+    ∀ (t : Term), evalVal τ f (.entry t) = evalVal τ { f with roots := rs } (.entry t)
+  | .entry t => by
+    rw [rel_evalVal_entry_entry, rel_evalVal_entry_entry]
+    exact evalVal_entry_alike h t
+  | .measure t m => by
+    rw [rel_evalVal_entry_measure, rel_evalVal_entry_measure]
+    exact (readAt_alike h t true).measure m
+  | .name x => by
+    rw [Frames.evalVal_entry_name, Frames.evalVal_entry_name]
+    exact (readAt_name_alike h true x).value
+  | .field t fl => by
+    rw [rel_evalVal_entry_field, rel_evalVal_entry_field, rel_readAt_field, rel_readAt_field]
+    exact ((readAt_alike h t true).bind _ (alike_field fl)).value
+  | .payload t v fl => by
+    rw [rel_evalVal_entry_payload, rel_evalVal_entry_payload, rel_readAt_payload, rel_readAt_payload]
+    exact ((readAt_alike h t true).bind _ (alike_payload v fl)).value
+  | .deref t => by
+    rw [rel_evalVal_entry_deref, rel_evalVal_entry_deref, rel_readAt_deref, rel_readAt_deref]
+    exact ((readAt_alike h t true).bind (stepDeref τ f true) (alike_deref f true)).value
+  | .index t i => by
+    have hi := evalVal_alike h i
+    rw [rel_evalVal_entry_index, rel_evalVal_entry_index]
+    cases hz : (evalVal τ f i).bind Val.asInt with
+    | none => rw [rel_readAt_index_none τ f hz, rel_readAt_index_none τ _ (by rw [← hi]; exact hz)]
+    | some z =>
+      rw [rel_readAt_index_some τ f hz, rel_readAt_index_some τ _ (by rw [← hi]; exact hz)]
+      exact ((readAt_alike h t true).bind _ (alike_index z)).value
+  | .lit .. => by simp only [rel_evalVal_entry_lit]
+  | .flt .. => by simp only [rel_evalVal_entry_flt]
+  | .row .. => by simp only [rel_evalVal_entry_row]
+  | .add .. => by simp only [rel_evalVal_entry_add]
+  | .sub .. => by simp only [rel_evalVal_entry_sub]
+  | .mul .. => by simp only [rel_evalVal_entry_mul]
+
+theorem evalVals_alike {f : RelFrame τ} {rs : List (RootEntry τ)} (h : RootsAlike f rs) :
+    ∀ (ts : Terms), evalVals τ f ts = evalVals τ { f with roots := rs } ts
+  | .nil => rfl
+  | .cons t rest => by
+    have ht := evalVal_alike h t
+    have hr := evalVals_alike h rest
+    simp only [evalVals, ht, hr]
+end
+
+theorem reroot_alike (g f : RelFrame τ) : RootsAlike f (reroot g f).roots := by
+  intro y
+  have hl : ({ f with roots := (reroot g f).roots } : RelFrame τ).lookup y = (f.lookup y).map (rootAs g) :=
+    reroot_lookup g f y
+  cases h : f.lookup y with
+  | none => exact Or.inl ⟨h, by rw [hl, h] <;> rfl⟩
+  | some e =>
+    obtain ⟨_, s2, s3, s4⟩ := rootAs_same g e
+    exact Or.inr ⟨e, rootAs g e, h, by rw [hl, h] <;> rfl, s2, s3, s4⟩
+
+/-- A read of a root that reaches what a frame holds does so with the owned
+roots moved. -/
+theorem readHolds_reroot {g f : RelFrame τ} {t : Term} (h : readHolds τ f t = true) :
+    readHolds τ (reroot g f) t = true := by
+  have hr : AlikeReads (readAt τ f false t) (readAt τ (reroot g f) false t) := readAt_alike (reroot_alike g f) t false
+  have hv : evalVal τ f t = evalVal τ (reroot g f) t := evalVal_alike (reroot_alike g f) t
+  unfold readHolds at h ⊢
+  generalize readAt τ f false t = a at h hr
+  generalize readAt τ (reroot g f) false t = b at hr ⊢
+  cases a with
+  | none =>
+    cases b with
+    | none =>
+      dsimp only at h ⊢
+      rw [← hv]
+      exact h
+    | some b => exact hr.elim
+  | some a =>
+    cases b with
+    | none => exact hr.elim
+    | some b =>
+      rcases hr with rfl | ⟨r, r', w, ty, e, rfl, rfl⟩
+      · rw [← hv]
+        exact h
+      · rfl
+
+/-- What holds under a prefix of binders in a frame holds with the owned
+roots moved. -/
+theorem underBinders_alike {rs : List (RootEntry τ)} {P Q : RelFrame τ → Prop}
+    (hPQ : ∀ f : RelFrame τ, RootsAlike f rs → P f → Q { f with roots := rs }) :
+    ∀ (bs : List Binder) (f : RelFrame τ), RootsAlike f rs →
+      underBinders τ P f bs → underBinders τ Q { f with roots := rs } bs
+  | [], f, h, H => hPQ f h H
+  | b :: bs, f, h, H => by
+    simp only [underBinders] at H ⊢
+    intro lo hi hlo hhi z h1 h2
+    have e : ∀ t, evalInt τ f t = evalInt τ { f with roots := rs } t := fun t => by
+      unfold evalInt
+      rw [evalVal_alike h t]
+    exact underBinders_alike hPQ bs (f.bind b.var z) h
+      (H lo hi ((e b.lo).trans hlo) ((e b.hi).trans hhi) z h1 h2)
 
 end Frames
 
 variable {σ : StateSetting}
+
+/-- A read available in a frame is available with the owned roots moved. -/
+theorem available_reroot {g f : RelFrame σ.toRelSetting} {u : ReadUse} (H : u.available σ f) :
+    u.available σ (reroot g f) := by
+  have ha := reroot_alike g f
+  unfold ReadUse.available at H ⊢
+  cases hs : u.selection with
+  | none =>
+    simp only [hs] at H ⊢
+    refine ⟨readHolds_reroot H.1, fun e he hr => ?_⟩
+    rw [reroot_lookup] at he
+    obtain ⟨e0, he0, rfl⟩ := rel_map_some he
+    obtain ⟨_, s2, s3, _⟩ := rootAs_same g e0
+    rw [s2]
+    rw [s3] at hr
+    exact H.2 e0 he0 hr
+  | some b =>
+    simp only [hs] at H ⊢
+    obtain ⟨e, ty, w, he, hv, hty, hcap, hsh, hub⟩ := H
+    obtain ⟨_, s2, s3, s4⟩ := rootAs_same g e
+    have hroot : (rootAs g e).root = e.root := by
+      rcases s4 with s4 | ⟨w', hw'⟩
+      · exact s4
+      · rw [hw'] at hsh
+        exact hsh.elim
+    refine ⟨rootAs g e, ty, w, by rw [reroot_lookup, he] <;> rfl, by rw [hroot]; exact hv, by rw [s3]; exact hty,
+      by rw [s2]; exact hcap, by rw [s2]; exact hsh, ?_⟩
+    rw [s2]
+    refine underBinders_alike ?_ u.scope f ha hub
+    intro k hk hp
+    have he : ∀ t, evalInt σ.toRelSetting { k with roots := f.roots.map (rootAs g) } t =
+        evalInt σ.toRelSetting k t := fun t =>
+      congrArg (fun x => Option.bind x Val.asInt) (evalVal_alike hk t).symm
+    have he' : ∀ t, evalInt σ.toRelSetting { k with roots := (reroot g f).roots } t =
+        evalInt σ.toRelSetting k t := he
+    first
+      | (simp only [he]; exact hp)
+      | (simp only [he']; exact hp)
+      | (dsimp only at hp ⊢; simp only [he, he']; exact hp)
+
+/-- The sources of a batch of reads stay with the owned roots moved. -/
+theorem frameSources_reroot {st : State σ} {v : SValuation} {g f : RelFrame σ.toRelSetting} {us : List ReadUse}
+    (h : FrameSources σ st v f us) : FrameSources σ st v (reroot g f) us := by
+  refine ⟨h.1, fun u hu => ⟨available_reroot (h.2 u hu).1, fun atEntry hsel r ver h1 h2 h3 => ?_⟩⟩
+  obtain ⟨e, ty, he, hty, hsrc⟩ := (h.2 u hu).2 atEntry hsel r ver h1 h2 h3
+  obtain ⟨_, s2, s3, _⟩ := rootAs_same g e
+  exact ⟨rootAs g e, ty, by rw [reroot_lookup, he] <;> rfl, by rw [s3]; exact hty, by rw [s2]; exact hsrc⟩
 
 /-- A state describes a frame wherever its roots are. -/
 theorem models_reroot {st : State σ} {f : RelFrame σ.toRelSetting} {v : SValuation} (g : RelFrame σ.toRelSetting)
@@ -403,12 +684,16 @@ theorem models_reroot {st : State σ} {f : RelFrame σ.toRelSetting} {v : SValua
   refine ⟨h1, h2, fun e he => ?_, fun e he => ?_, fun x r ver hd n1 n2 n3 => ?_, h6, h7⟩
   · have he' : e ∈ f.roots.map (rootAs g) := he
     obtain ⟨e0, he0, rfl⟩ := List.mem_map.1 he'
+    obtain ⟨s1, s2, s3, _⟩ := rootAs_same g e0
+    rw [s1, s2, s3]
     exact h3 e0 he0
   · have he' : e ∈ f.roots.map (rootAs g) := he
     obtain ⟨e0, he0, rfl⟩ := List.mem_map.1 he'
+    obtain ⟨_, s2, s3, _⟩ := rootAs_same g e0
+    rw [s2, s3]
     exact h4 e0 he0
   · obtain ⟨e, he, hn⟩ := h5 x r ver hd n1 n2 n3
-    exact ⟨rootAs g e, List.mem_map.2 ⟨e, he, rfl⟩, hn⟩
+    exact ⟨rootAs g e, List.mem_map.2 ⟨e, he, rfl⟩, (rootAs_same g e).1.trans hn⟩
 
 /-! ## What a point frame gives a name -/
 
@@ -597,7 +882,7 @@ theorem batch_derived {derives : State σ → Obligation → Bool} {h : HeaderIn
     dsimp only at hr
     intro s hs o ho
     have h1 : (rejectAt (stateDerivation σ derives) s h.name h.batch).map Sum.inr =
-        (none : Option (Failure ⊕ Rejection6)) := RelSubst.findSome_none hr s hs
+        (none : Option (Failure ⊕ Rejection6)) := List.findSome?_eq_none_iff.1 hr s hs
     have h2 := Option.map_eq_none_iff.1 h1
     unfold rejectAt at h2
     have h3 : firstUnderived (stateDerivation σ derives) s h.batch = none := Option.map_eq_none_iff.1 h2
@@ -605,13 +890,15 @@ theorem batch_derived {derives : State σ → Obligation → Bool} {h : HeaderIn
     simpa using h4
 
 /-- What an arrival's input gives the invariants: the state `st` its batch is
-derived in covers the arrival, derives each obligation, and each clause's
-reads of roots hold values in its point frame. -/
+derived in covers the arrival, derives each obligation, each clause's
+reads of roots hold values in its point frame, and each reference the clauses
+read through points where that state records. -/
 structure Batch (derives : State σ → Obligation → Bool) (entering : State σ) (h : HeaderInfo)
     (nexts : List (State σ)) (a : ArrivalAt σ) (st : State σ) (v : SValuation) : Prop where
   covers : CoversUnder σ st a v
   derived : ∀ o ∈ h.batch, derives st o = true
   reads : ∀ s ∈ h.stated, ∀ t ∈ s.rootReads, readHolds σ.toRelSetting (pointFrame σ st v a) t = true
+  sources : ReadSources σ st v a (h.stated.flatMap Stated.readUses)
   apart : st.bindingsApart (clauseNames h) = true
   same : SameReads entering h nexts a st
 
@@ -630,16 +917,16 @@ theorem inputBatch {derives : State σ → Obligation → Bool} {entering : Stat
   have hder := batch_derived hr
   obtain ⟨n1, n2⟩ := formed_names hf
   cases harr with
-  | base a v hc _ hb _ _ hreads =>
+  | base a v hc _ hb _ _ hreads _ hsrc =>
     have hcb := base_covers hw h hc
-    refine ⟨baseBatchState entering h, hcb, hder _ List.mem_cons_self, fun s hs t ht => ?_, n1, ?_⟩
+    refine ⟨baseBatchState entering h, hcb, hder _ List.mem_cons_self, fun s hs t ht => ?_, hsrc, n1, ?_⟩
     · exact List.all_eq_true.1 (hreads v hcb) t (List.mem_append_right _ (List.mem_flatMap.2 ⟨s, hs, ht⟩))
     · refine sameReads_withBinder (fun _ _ _ => rfl) (fun r ev ty h1 h2 => ⟨ev, h1, h2⟩)
         fun b rl ru vl vu tl hc' cok => ?_
       obtain ⟨p, q, hp, hq, hpq⟩ := hb b hc'
       have hq' : a.place rl = some q := by simpa [cok.nameLower] using hq
       exact ⟨rl, vl, q, p, by rw [hc']; exact cok.nameLower, cok.verLower, cok.tyLower, hq', hp, hpq.symm⟩
-  | next previous prev a input u v _ hst hc _ _ hb _ _ _ hreads =>
+  | next previous prev a input u v _ hst hc _ _ hb _ _ _ hreads _ hsrc =>
     have hcb : CoversUnder σ (nextBatchState input h) a v := by
       refine withBinder_covers (hnexts input hst) hc h fun r hr => ?_
       obtain ⟨b, hb', hx⟩ := Option.map_eq_some_iff.1 hr
@@ -647,7 +934,7 @@ theorem inputBatch {derives : State σ → Obligation → Bool} {entering : Stat
       rw [← hx]
       exact (cok.next input hst).1
     refine ⟨nextBatchState input h, hcb, hder _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨input, hst, rfl⟩)),
-      fun s hs t ht => ?_, (n2 input hst).1, ?_⟩
+      fun s hs t ht => ?_, hsrc, (n2 input hst).1, ?_⟩
     · exact List.all_eq_true.1 (hreads v hcb) t
         (List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨s, hs, ht⟩)))
     · refine sameReads_withBinder (n2 input hst).2 (fun r ev ty h1 h2 => ?_) fun b rl ru vl vu tl hc' cok => ?_
@@ -680,14 +967,14 @@ theorem headerArrival_constant {entering : State σ} (hw : entering.WellFormed =
       (∀ b, h.counted = some b → y ≠ b.name) → ∀ r, entering.names.lookup y = some r →
         entering.rootVer r = none → σ.constant y ≠ none := by
   induction ha with
-  | base a v hc _ _ _ _ hreads =>
+  | base a v hc _ _ _ _ hreads _ _ =>
     intro y hy hne r hn hv
     have hcb := base_covers hw h hc
     refine reads_constant (f := pointFrame σ (baseBatchState entering h) v a) rfl (fun s hs t ht =>
       List.all_eq_true.1 (hreads v hcb) t (List.mem_append_right _ (List.mem_flatMap.2 ⟨s, hs, ht⟩))) hy ?_
     exact point_none (Or.inr ⟨r, (withBinder_names entering _ hne).trans hn,
       (withBinder_rootVer entering h _ r).trans hv⟩)
-  | next _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih => exact ih
+  | next _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ih => exact ih
 
 /-! ## The header's state reads what each batch read -/
 
@@ -886,12 +1173,14 @@ theorem invariants_hold {derives : State σ → Obligation → Bool} (hd : Deriv
     have hreads : frameReads σ (reroot (pointFrame σ (headerValues σ derives entering h) w a) (pointFrame σ st v a))
         (Obligation.holds .headerInvariant j s none).rootReads = true := by
       refine List.all_eq_true.2 fun t ht => ?_
-      obtain ⟨y, hy, hty⟩ := rootRead_name hsc ht
-      exact readHolds_reroot rfl hty (hM y (hin y hy)) (B.reads s hs t ht)
+      exact readHolds_reroot (B.reads s hs t ht)
     have hhold : Holds σ.toRelSetting
         (reroot (pointFrame σ (headerValues σ derives entering h) w a) (pointFrame σ st v a)) s :=
-      hd st (.holds .headerInvariant j s none) _ (B.derived _ hj)
-        ⟨v, models_reroot _ (coversUnder_models B.covers)⟩ hreads
+      hd st (.holds .headerInvariant j s none) _ v (B.derived _ hj)
+        (models_reroot _ (coversUnder_models B.covers)) hreads
+        (frameSources_reroot (frameSources_of_covers B.covers fun u hu =>
+          B.sources u (List.mem_flatMap.2 ⟨s, hs, hu⟩)))
+        (constantsInStore_stores (headerArrival_folds harr) rfl rfl)
     exact (holds_roots _ (pointFrame σ (headerValues σ derives entering h) w a).roots s
       (statedAgree_of_names _ _ s hsc fun y hy => reroot_meets (hM y (hin y hy)))).1 hhold
 

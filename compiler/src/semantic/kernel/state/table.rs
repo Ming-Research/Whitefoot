@@ -25,11 +25,11 @@
 use std::collections::HashMap;
 
 use super::accesses::{AccessKind, Accessed};
-use super::compare::{Meet, Overlap, compare, in_bases, may_overlap};
+use super::compare::{Meet, Overlap, Tails, compare, in_bases, may_change, may_overlap};
 use super::graph::Def;
-use super::rows::{MeasureAfter, StorageRow, Term};
+use super::rows::{GivenResult, MeasureAfter, StorageRow, Term};
 use super::targets::{Arm, Naming, Offset, Placed, Raw, RawPath, Target, WriteFold};
-use super::types::Named;
+use super::types::{Named, Types};
 use super::unread::Inputs;
 use super::values::{Condition, Node, Path, Step, Taken, Unread, ValueId, Values};
 use super::super::number::Num;
@@ -133,6 +133,7 @@ impl State<'_> {
     fn class_of(&mut self, value: IrValueId) -> Result<ValueId, StateFailure> {
         let form = self.form;
         match self.graph.defs.get(value.index()).copied().flatten() {
+            None if self.is_content(value) => self.leaf(value, Vec::new()),
             None => Err(StateFailure(format!("value {} has no definition", value.0))),
             Some(Def::Parameter { block, slot }) => {
                 let role = form.blocks[block]
@@ -295,8 +296,60 @@ impl State<'_> {
         };
         Ok(match handed {
             Some(handed) => handed,
-            None => self.values.intern(Node::Opaque(value)),
+            None => self.own_result(call, value)?,
         })
+    }
+
+    /// A new value for a call's result, with the argument it holds where the
+    /// callee is a construction given one [STATE-3, OP-13].
+    fn own_result(&mut self, call: &IrAnalysisCall, value: IrValueId) -> Result<ValueId, StateFailure> {
+        let result = self.values.intern(Node::Opaque(value));
+        if call.formal_effects.is_none()
+            && let Some(given) = self.callees.get(call.callee.0 as usize).and_then(|callee| callee.given_result)
+            && let Some(position) = given.argument()
+        {
+            let argument = call
+                .arguments
+                .get(position)
+                .ok_or_else(|| StateFailure(format!("callee {} lacks argument {position}", call.callee.0)))?;
+            let held = self.class(argument.value)?;
+            self.given.insert(result, (given, held));
+        }
+        Ok(result)
+    }
+
+    /// Where `path` below `value` leads into what a construction was given:
+    /// that argument's value and the path below it.
+    pub(super) fn given_below(&mut self, value: ValueId, path: &[Step]) -> Result<Option<(ValueId, Path)>, StateFailure> {
+        let (result, above) = match self.values.node(value) {
+            Node::Sub { value, path } => (*value, path.as_slice()),
+            _ => (value, [].as_slice()),
+        };
+        let Some((given, held)) = self.given.get(&result).copied() else {
+            return Ok(None);
+        };
+        let full = [above, path].concat();
+        let full = self.element_path(&full)?;
+        Ok(given.below(&full).map(|rest| (held, rest.to_vec())))
+    }
+
+    /// The content of the box or the frozen object `value`, a construction's
+    /// result.
+    pub(crate) fn given_content(&self, value: ValueId) -> Option<ValueId> {
+        match self.given.get(&value) {
+            Some((GivenResult::Content, held)) => Some(*held),
+            _ => None,
+        }
+    }
+
+    /// Whether `value` is a construction's result that holds an argument, or
+    /// a part of one's own.
+    pub(super) fn is_given(&self, value: ValueId) -> bool {
+        let result = match self.values.node(value) {
+            Node::Sub { value, .. } => *value,
+            _ => value,
+        };
+        self.given.contains_key(&result)
     }
 
     /// The element a taking storage row hands over: the last filled one, the
@@ -441,9 +494,9 @@ impl State<'_> {
 
     /// What `content`'s definition says of `path`.
     pub(super) fn look(&mut self, content: IrValueId, path: &[Step]) -> Result<Looked, StateFailure> {
-        // A freed binder is one iteration's value, as a loop header's binder
-        // is, and not the value the entry binds [PAR-2].
-        if self.freed_binder == Some(content) {
+        // A counted loop's binder at its header is a value of its own, and not
+        // the value the entry passes, also where no backedge returns [STATE-5].
+        if self.graph.binders.contains(&content) {
             return Ok(Looked::Value(self.header_value(content, path)?));
         }
         let form = self.form;
@@ -455,7 +508,8 @@ impl State<'_> {
             .ok_or_else(|| StateFailure(format!("value {} is no content", content.0)))?;
         let previous = self.graph.previous.get(&content).copied();
         match self.graph.defs.get(content.index()).copied().flatten() {
-            None => Err(StateFailure(format!("content {} has no definition", content.0))),
+            // One an overlapped member begins with (`Graph::resume`).
+            None => Ok(Looked::Value(self.fresh(content, path)?)),
             Some(Def::Parameter { block, slot }) => {
                 if self.graph.is_header(block) {
                     self.header(content, block, slot, root, path)
@@ -487,6 +541,9 @@ impl State<'_> {
                 let IrInstruction::Analysis(instruction) = &form.blocks[block].instructions[index] else {
                     return Err(StateFailure(format!("content {} is no analysis result", content.0)));
                 };
+                if self.reaches_states_held_together(root, instruction) {
+                    return Ok(Looked::Value(self.fresh(content, path)?));
+                }
                 match instruction {
                     IrAnalysisInstruction::EntryContent { root, .. } => {
                         let path = self.element_path(path)?;
@@ -510,6 +567,22 @@ impl State<'_> {
                 }
             }
         }
+    }
+
+    /// Whether `instruction` writes `root`, a state an atomic statement
+    /// holds, and may write another state that statement holds: two targets
+    /// of one statement may name one object, so a write through one target
+    /// may change what the other's root holds.
+    pub(super) fn reaches_states_held_together(&self, root: IrRootId, instruction: &IrAnalysisInstruction) -> bool {
+        if !matches!(instruction, IrAnalysisInstruction::Write { .. } | IrAnalysisInstruction::Call { .. }) {
+            return false;
+        }
+        self.held_in.get(&root).is_some_and(|statement| {
+            instruction
+                .new_contents()
+                .iter()
+                .any(|write| write.root != root && self.held_in.get(&write.root) == Some(statement))
+        })
     }
 
     /// A write's new content at `path`.
@@ -726,6 +799,16 @@ impl State<'_> {
                 continue;
             }
             let below = match meet {
+                // A page count changes with the length's word and is not the
+                // length written there [TYPE-12]: the row gives it no value.
+                Meet::Equal
+                    if matches!(
+                        (read.last(), place.last()),
+                        (Some(Step::Measure(read)), Some(Step::Measure(written))) if read != written
+                    ) =>
+                {
+                    None
+                }
                 Meet::Equal => Some(read.len()),
                 Meet::Below(position) => Some(position),
                 Meet::Prefix | Meet::Stop => None,
@@ -1538,6 +1621,25 @@ impl State<'_> {
         Ok(self.values.intern(Node::Header { content, path }))
     }
 
+    /// Whether the loop whose header gives `content` changes a place below
+    /// `path` there, so that parts of its value differ in what gives them
+    /// [STATE-5].
+    pub(crate) fn loop_changes_below(&mut self, content: IrValueId, path: &[Step]) -> Result<bool, StateFailure> {
+        let Some(root) = self.graph.content_roots.get(&content).copied() else {
+            return Ok(false);
+        };
+        let Some(Def::Parameter { block, .. }) = self.graph.defs.get(content.index()).copied().flatten() else {
+            return Ok(false);
+        };
+        if !self.graph.is_header(block) {
+            return Ok(false);
+        }
+        Ok(match self.loop_writes(block, root)? {
+            Some(writes) => self.lies_above(root, path, &writes),
+            None => false,
+        })
+    }
+
     /// Whether no write of the loop at `block` may reach `path` below `root`.
     pub(super) fn untouched(&mut self, block: usize, root: IrRootId, path: &[Step]) -> Result<bool, StateFailure> {
         Ok(match self.loop_writes(block, root)? {
@@ -1547,19 +1649,74 @@ impl State<'_> {
                     .iter()
                     .map(|form| self.places.path(root, form))
                     .collect::<Vec<_>>();
-                writes.iter().all(|written| {
-                    reads
-                        .iter()
-                        .any(|read| !may_overlap(&mut self.places, *read, *written))
-                })
+                for written in &writes {
+                    if reads.iter().any(|read| !may_overlap(&mut self.places, *read, *written)) {
+                        continue;
+                    }
+                    // Every form names the read's own storage, so one that no
+                    // write changes keeps it.
+                    let mut kept = false;
+                    for form in &forms {
+                        kept = kept || self.kept_by(root, form, *written)?;
+                    }
+                    if !kept {
+                        return Ok(false);
+                    }
+                }
+                true
             }
             None => false,
         })
     }
 
+    /// Whether no place of `written`, whose unknown steps stand for every
+    /// path from the known ones to a place of the type they end at, may
+    /// change what `path` below `root` finds [STATE-5].
+    fn kept_by(&mut self, root: IrRootId, path: &[Step], written: PlaceId) -> Result<bool, StateFailure> {
+        // Unknown steps of the read itself have no position a written step
+        // can be compared at.
+        if path.iter().any(|step| matches!(step, Step::Tail(_))) {
+            return Ok(false);
+        }
+        let Some(start) = self.root_named(root)? else {
+            return Ok(false);
+        };
+        let mut named = vec![start];
+        let mut last = start;
+        for step in path {
+            last = self.types.step(last, step, |value| self.values.named(value))?;
+            named.push(last);
+        }
+        // A number, a truth value and a variant's number have no part.
+        let below = !matches!(
+            last,
+            Named::Value(CheckedType::Integer(_) | CheckedType::Bool | CheckedType::Float(_) | CheckedType::Unit)
+                | Named::Tag(_)
+        );
+        let mut stands = HashMap::new();
+        for step in self.places.steps_along(written) {
+            let Step::Tail(identity) = step else {
+                continue;
+            };
+            let Some(end) = self.values.named(identity) else {
+                return Ok(false);
+            };
+            let mut positions = Vec::new();
+            for (position, at) in named.iter().enumerate() {
+                // A run is formed over any storage of its elements.
+                let run = matches!(end, Named::Run(element) if self.types.run_element(*at)? == Some(element));
+                if *at == end || run {
+                    positions.push(position);
+                }
+            }
+            stands.insert(identity, positions);
+        }
+        Ok(!may_change(&mut self.places, root, path, written, &Tails { stands, below }))
+    }
+
     /// The places an instruction of `header`'s loop changes through an access
     /// that may reach `root`, their subscripts unspecified; `None` where one
-    /// is not known.
+    /// is not known or may write the root's object as another atomic target's.
     pub(super) fn loop_writes(&mut self, header: usize, root: IrRootId) -> Result<Option<Vec<PlaceId>>, StateFailure> {
         if let Some(writes) = self.loop_written.get(&(header, root)) {
             return Ok(writes.clone());
@@ -1599,11 +1756,21 @@ impl State<'_> {
                     }
                     _ => None,
                 };
+                // The write may be of this root's object through the other
+                // target, at a place no access of this root names.
+                if self.reaches_states_held_together(root, instruction) {
+                    return Ok(None);
+                }
                 let slot = self.unspecified();
                 let changed = row.and_then(|row| row.changes(slot)).unwrap_or_else(|| vec![Vec::new()]);
                 let mut reached = false;
+                let mut resolved = false;
                 for access in self.accesses_with(Point::at(block, index)?, Subscripts::Unspecified)? {
-                    if access.kind != AccessKind::Write || !access.place.may_reach(root) {
+                    if access.kind != AccessKind::Write {
+                        continue;
+                    }
+                    if !access.place.may_reach(root) {
+                        resolved |= matches!(access.place, Accessed::Places { .. });
                         continue;
                     }
                     match access.place {
@@ -1620,7 +1787,7 @@ impl State<'_> {
                         Accessed::Unresolved { .. } => return Ok(None),
                     }
                 }
-                if !reached {
+                if !reached && !resolved {
                     return Ok(None);
                 }
             }
@@ -1646,7 +1813,8 @@ impl State<'_> {
     ///
     /// `start` is what the path's root names. The path is walked down it as
     /// it is converted, so that a subscript of a shared map becomes a
-    /// [`Step::Key`] and every other subscript an integer [`Step::Index`].
+    /// [`Step::Key`] or a [`Step::Entries`] and every other subscript an
+    /// integer [`Step::Index`].
     pub(super) fn convert(
         &mut self,
         start: Option<Named>,
@@ -1690,7 +1858,7 @@ impl State<'_> {
                         Offset::Ir(offset) => self.value_type(offset).map(Named::Value),
                         Offset::Value(offset) => self.values.named(offset),
                     };
-                    Step::Key(value)
+                    Types::map_step(value, named)
                 } else {
                     Step::Index(value)
                 }
@@ -1706,11 +1874,29 @@ impl State<'_> {
             Raw::Tag => Step::Tag,
             Raw::Tail(identity) => {
                 named = self.values.named(identity);
-                Step::Tail(self.subscript(Offset::Value(identity), subscripts)?)
+                let steps = match (subscripts, named) {
+                    // Where nothing selects, only the type the steps end at.
+                    (Subscripts::Unspecified, Some(end)) => self.unspecified_at(end)?,
+                    _ => self.subscript(Offset::Value(identity), subscripts)?,
+                };
+                Step::Tail(steps)
             }
         };
         let below = self.types.step(at, &step, |_| named)?;
         Ok((step, below))
+    }
+
+    /// The unknown steps that end at what `end` names, where no subscript has
+    /// a value.
+    fn unspecified_at(&mut self, end: Named) -> Result<ValueId, StateFailure> {
+        let (ty, run) = match end {
+            Named::Value(ty) => (ty, false),
+            Named::Run(ty) => (ty, true),
+            Named::Tag(_) => return Ok(self.unspecified()),
+        };
+        let value = self.values.intern(Node::UnspecifiedEnd { ty, run });
+        self.values.note_named(value, end)?;
+        Ok(value)
     }
 
     fn subscript(&mut self, offset: Offset, subscripts: Subscripts) -> Result<ValueId, StateFailure> {
@@ -1801,6 +1987,9 @@ impl State<'_> {
         {
             return Ok(self.values.intern(Node::Constant(i128::from(tag))));
         }
+        if let Some((held, rest)) = self.given_below(value, &path)? {
+            return self.sub(held, rest);
+        }
         let joined = |base: &Path| {
             let mut full = base.clone();
             full.extend_from_slice(&path);
@@ -1875,7 +2064,8 @@ impl State<'_> {
             | Node::InIteration { .. }
             | Node::Binder(_)
             | Node::Target { .. }
-            | Node::Unspecified => Ok(self.values.intern(Node::Sub { value, path })),
+            | Node::Unspecified
+            | Node::UnspecifiedEnd { .. } => Ok(self.values.intern(Node::Sub { value, path })),
             #[cfg(test)]
             Node::WaitParameter(_) => Ok(self.values.intern(Node::Sub { value, path })),
         }

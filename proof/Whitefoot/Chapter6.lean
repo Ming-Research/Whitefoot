@@ -7,7 +7,7 @@ import Whitefoot.LayoutReports
 Every judgment of chapter 6, those of `Names.lean`, `Declarations.lean`,
 `Typing.lean` and `Generics.lean` and TYPE-9's, MSR-1's and CONST-2's of
 `Judgments.lean`, is a module judgment of part L13 at its stage of DIAG-4
-(`chapter6Judgments` in `ModuleInputs.lean`, which gives each only the
+(`chapter6Judgments` in `ExpansionLimit.lean`, which gives each only the
 module's own records and the interfaces it reaches), and the conditions judged at a concrete instance are
 the instance check of an entry's composition (`chapter6InstanceCheck`). A
 program's verdict is part L13's `check` with them, on the program whose
@@ -271,27 +271,28 @@ def resultTemplates (cx : TCtx) (callee : Option CalleeIs) : List Ty :=
 
 /-- Follow a result's formal parameter, including through a nested type.
 The placement summary names each parameter together with its destination.
-A refusal already present in the template has no supplying actual. -/
-def supplyingArgument (inv : Inventory) (args : List (Ty × Site))
+A refusal already present in the template has no supplying actual. `S` is
+the inventory's `placeSummaries`, here and in the definitions below. -/
+def supplyingArgument (inv : Inventory) (S : PlaceTable) (args : List (Ty × Site))
     (part u : Ty) (s : ValuePlace) : Option Site := do
   if let .param k := part then return (← args[k]?).2
   guard (!part.paramsIn.isEmpty)
-  let openPart := placeSumAt inv part s
+  let openPart := placeSumIn inv S part s
   guard openPart.refused.isNone
-  let fault ← (placeSumAt inv u s).refused
+  let fault ← misplacedIn inv S u s
   openPart.needs.findSome? fun n => do
     let (actual, atSite) ← args[n / siteCount]?
     let dest ← ValuePlace.all[n % siteCount]?
-    guard ((placeSumAt inv actual dest).refused == some fault)
+    guard (misplacedIn inv S actual dest == some fault)
     return atSite
 
-def resultSite (inv : Inventory) (site : Site) (args : List (Ty × Site))
+def resultSite (inv : Inventory) (S : PlaceTable) (site : Site) (args : List (Ty × Site))
     (template : Option Ty) (j : Nat) (u : Ty) (s : ValuePlace) : Type9At × Site :=
   let origin : Option Site := do
     let t ← template
     if let .param k := t then return (← args[k]?).2
     let (part, _) ← (placeStepTys inv t)[j]?
-    supplyingArgument inv args part u s
+    supplyingArgument inv S args part u s
   match origin with
   | some atSite => (.targ, atSite)
   | none => (.call, site)
@@ -322,7 +323,7 @@ def bindingTemplates (inv : Inventory) (kind : StmtKind) (results : List Ty)
 /-- A binding checks the entire result, including its parts. Keep the
 written argument of a refusal even when the binding is checked first.
 An argument without its own span keeps the binding's fallback site. -/
-def bindingSites (cx : TCtx) (i : Nat) (kind : StmtKind) (sub : Ty → Ty)
+def bindingSites (cx : TCtx) (S : PlaceTable) (i : Nat) (kind : StmtKind) (sub : Ty → Ty)
     (bindings : List LocatedQuestion) : List LocatedQuestion := Id.run do
   if bindings.isEmpty || cx.sc.d.argumentSites.isEmpty then return bindings
   let call : Option CallW := match kind with
@@ -337,7 +338,7 @@ def bindingSites (cx : TCtx) (i : Nat) (kind : StmtKind) (sub : Ty → Ty)
     let origin : Option Site := do
       let .value u := q.placed | none
       let part ← templates[k]?
-      let s ← supplyingArgument cx.inv args part u .binding
+      let s ← supplyingArgument cx.inv S args part u .binding
       guard (s != c.site)
       return s
     match origin with
@@ -372,8 +373,8 @@ def exchangeCopy (cx : TCtx) (i : Nat) (c : CallW) : Bool :=
 /-- A move asks about the transferred value itself at its destination.
 A reference supplies no owned value. Other intermediates contribute the
 places their Parts cell assigns. -/
-def intermediateQuestions (cx : TCtx) (i : Nat) (stmt : StmtW) (sub : Ty → Ty) :
-    List LocatedQuestion :=
+def intermediateQuestions (cx : TCtx) (S : PlaceTable) (i : Nat) (stmt : StmtW)
+    (sub : Ty → Ty) : List LocatedQuestion :=
   let atom (a : AtomW) := (Id.run ((atomTy cx (some i) a).run {})).1
   let parts (ts : List Ty) (at_ : Type9At) (site : Site) :=
     ts.flatMap fun t => partQuestions cx.inv (sub t) (fun _ _ _ => (at_, site))
@@ -407,7 +408,7 @@ def intermediateQuestions (cx : TCtx) (i : Nat) (stmt : StmtW) (sub : Ty → Ty)
       let templates := resultTemplates cx callee
       let args := callTypeSites cx i c sub
       exchange ++ e.atoms.flatMap (operand dest) ++ (indexed ts).flatMap fun (k, t) =>
-        partQuestions cx.inv (sub t) (resultSite cx.inv c.site args templates[k]?)
+        partQuestions cx.inv (sub t) (resultSite cx.inv S c.site args templates[k]?)
 
 /-- The rawArgSites index counts every function argument, including
 nested ones, before filtering for exchanges. In rawItems the signatures
@@ -474,7 +475,7 @@ def nominalPlacementQuestions (sc : NameScope) (σ : List Ty) (ρ : List CArg) (
 /-- Interleave raw function arguments with the types enclosing them
 before the body, then with the expressions of each statement. References
 take no place, but their written types can still contain an exchange. -/
-def declarationQuestions (cx : TCtx) (args : Option (List Ty × List CArg × List FnTy))
+def declarationQuestions (cx : TCtx) (S : PlaceTable) (args : Option (List Ty × List CArg × List FnTy))
     (fields : List LocatedQuestion) : List LocatedQuestion :=
   let d := cx.sc.d
   let sub := match args with | some (σ, ρ, φ) => Ty.subst σ ρ φ | none => id
@@ -507,25 +508,35 @@ def declarationQuestions (cx : TCtx) (args : Option (List Ty × List CArg × Lis
         match lt.mt with
         | .owned t => ask t .binding d.site
         | _ => []
-    inSourceOrder (bindingSites cx i stmt.kind sub bindings ++
-      (rawAt (some i)).map Prod.snd ++ intermediateQuestions cx i stmt sub)
+    inSourceOrder (bindingSites cx S i stmt.kind sub bindings ++
+      (rawAt (some i)).map Prod.snd ++ intermediateQuestions cx S i stmt sub)
 
 /-- Signature and body placements for a function inspection. Nominal
 fields have their own inspection at an instance. -/
 def functionQuestions (cx : TCtx) (args : Option (List Ty × List CArg × List FnTy)) : List LocatedQuestion :=
-  declarationQuestions cx args []
+  declarationQuestions cx (placeSummaries cx.inv) args []
 
-def type9Questions (sc : NameScope) (cx : TCtx) : List LocatedQuestion :=
+/-- The questions of a declaration, its fields before the rest. -/
+def type9QuestionsIn (sc : NameScope) (cx : TCtx) (S : PlaceTable) : List LocatedQuestion :=
   let fields := sc.d.fields.flatMap fun f =>
     match elabTy! sc none f.ty with
     | .run .. => []
     | t =>
       let s := if f.payload then ValuePlace.payloadField else .field
       [((⟨.value t, s, .type⟩, f.site) : LocatedQuestion)]
-  declarationQuestions cx none fields
+  declarationQuestions cx S none fields
 
+/-- `type9QuestionsIn` under the placement summaries. -/
+def type9Questions (sc : NameScope) (cx : TCtx) : List LocatedQuestion :=
+  type9QuestionsIn sc cx (placeSummaries cx.inv)
+
+/-- The first refusal among the questions, as a report at its site. -/
+def placementReportsIn (inv : Inventory) (S : PlaceTable) (qs : List LocatedQuestion) : List Rejection :=
+  (qs.findSome? fun (q, site) => (judgeType9In inv S [q]).toRejection site).toList
+
+/-- `placementReportsIn` under the placement summaries. -/
 def placementReports (inv : Inventory) (qs : List LocatedQuestion) : List Rejection :=
-  (qs.findSome? fun (q, site) => (judgeType9 inv [q]).toRejection site).toList
+  placementReportsIn inv (placeSummaries inv) qs
 
 /-- A const declaration has no function parameters. Every written function
 argument must name an ordinary function or a binding's member, and its own
@@ -1021,6 +1032,19 @@ theorem constReports_nil {inv : Inventory} {ds : List (FileId × DeclView)}
   dsimp only
   cases judgeConst2 inv cp <;> simp
 
+-- spec CONST-1 e97b2787941f539c
+/-- CONST-1's condition 5 on the const parameters a declaration writes: each
+is declared with an integer type. A type that does not read is no integer
+type; one whose reading already has a report keeps that report alone. -/
+def constParamFaults (sc : NameScope) : List Staged :=
+  (sc.d.header.generics.filter (·.kind == "const")).flatMap fun g =>
+    let fault : List Staged := [(.semantic, condRej "CONST-1" 5 (g.site.getD sc.d.site)
+      [g.name, argumentSpelling g.ty])]
+    match elabTy sc none sc.d.site g.ty with
+    | .ok t => if t.intRange?.isSome then [] else fault
+    | .error none => fault
+    | .error (some _) => []
+
 /-- `inv` is the inventory of the nominal declarations `nominals`, which
 also supply TYPE-2's starts and source fields; `order` ranks their records
 as the bound unit does. -/
@@ -1030,11 +1054,13 @@ def moduleChecks (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
   let ds := moduleDecls p m
   let scopes := ds.map fun (f, d) => (NameScope.of pr l3 p m f d, d)
   let typedAll := scopes.map fun (sc, d) => (sc, d, typeDeclState sc inv)
+  -- One table answers every placement question of the module.
+  let places := placeSummaries inv
   let perDecl := typedAll.flatMap fun (sc, d, st, cx) =>
     let consts := (d.constSlots sc).flatMap ConstSlot.faults
-    let t9 := (placementReports inv (type9Questions sc cx)).map
+    let t9 := (placementReportsIn inv places (type9QuestionsIn sc cx places)).map
       fun r => (Modules.Stage.semantic, r)
-    argumentReports sc inv st.staged ++ consts ++ t9
+    argumentReports sc inv st.staged ++ consts ++ t9 ++ constParamFaults sc
   let cycles := (layoutCycleFaults pr l3 p inv nominals order m).map fun r => (Modules.Stage.semantic, r)
   let written := typedAll.flatMap fun (_, _, st, _) => st.constWrites
   let cp := constProgramOf pr l3 p inv m written
@@ -1092,7 +1118,7 @@ is fixed at instantiation, so the instance reads a mathematical constant.
 And TYPE-9 at the instance: a type argument takes every place its parameter
 takes in the instantiated function's signature and typed body. -/
 def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (typed : Program) (i : Inst) : List Rejection :=
-  -- As in chapter6Judgments (ModuleInputs.lean), look up and type the written declaration.
+  -- As in chapter6Judgments (ExpansionLimit.lean), look up and type the written declaration.
   -- Derived calls belong to the walk that selected this instance.
   let p := typed.untyped
   match L3.instanceScope pr l3 p i.fn with
@@ -1101,8 +1127,9 @@ def chapter6InstanceCheck (pr : Modules.Params) (l3 : L3Params) (typed : Program
     let inv := Inventory.ofProgram pr l3 p
     match instanceArgs inv (typeBinders sc.d.header.generics).length i.tys, instanceFns inv i.fns with
     | some (σ, ρ), some φ =>
+      let places := placeSummaries inv
       L3.constQuestions sc ρ ++
-        placementReports inv (functionQuestions (typeDecl sc inv).2 (some (σ, ρ, φ)))
+        placementReportsIn inv places (declarationQuestions (typeDecl sc inv).2 places (some (σ, ρ, φ)) [])
     | _, _ => []
 
 /-! ## The view fields typing fills -/

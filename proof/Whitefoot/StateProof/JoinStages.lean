@@ -5,8 +5,8 @@ import Whitefoot.StateProof.Values
 
 `join` (`StateJoin.lean`) is made in stages: what it takes from its inputs
 (`joinBase`), the joined versions (`joinVersions`), the joined values of the
-places whose inputs differ (`joinPlaces`), and the bounds and carried forms
-(`joinBounds`). These lemmas say of each stage which parts of the state it
+places whose inputs differ (`joinPlaces`), the bounds and carried forms
+(`joinBounds`), and the bounds of the parts of joined values (`verParts`). These lemmas say of each stage which parts of the state it
 keeps, adds to or sets, so that a proof about a join reads them instead of
 unfolding it:
 
@@ -36,15 +36,6 @@ open CallReads (Prefixed prefixed_append prefixed_more unused_prefixed)
 variable {σ : StateSetting}
 
 /-! ### Tests that two things are one -/
-
-theorem listSame_eq {α : Type} {eq : α → α → Bool} (h : ∀ a b, eq a b = true → a = b) :
-    ∀ l l' : List α, State.listSame eq l l' = true → l = l'
-  | [], [], _ => rfl
-  | [], _ :: _, h' => by simp [State.listSame] at h'
-  | _ :: _, [], h' => by simp [State.listSame] at h'
-  | a :: as, b :: bs, h' => by
-    simp only [State.listSame, Bool.and_eq_true] at h'
-    rw [h a b h'.1, listSame_eq h as bs h'.2]
 
 theorem listSame_left {α : Type} {eq : α → α → Bool} :
     ∀ l l' : List α, State.listSame eq l l' = true → ∀ a ∈ l, ∃ b ∈ l', eq a b = true
@@ -118,14 +109,6 @@ theorem rel_same_eq : ∀ a b : Rel, Rel.same a b = true → a = b
       rw [rel_term_beq_eq t t' h]
     | _ => simp [Rel.same] at h
 
-theorem binder_same_eq (a b : Binder) (h : (a.var == b.var && a.lo.beq b.lo && a.hi.beq b.hi) = true) :
-    a = b := by
-  obtain ⟨x, l, u⟩ := a
-  obtain ⟨x', l', u'⟩ := b
-  simp only [Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨⟨h1, h2⟩, h3⟩ := h
-  rw [h1, rel_term_beq_eq l l' h2, rel_term_beq_eq u u' h3]
-
 theorem stated_same_eq (a b : Stated) (h : Stated.same a b = true) : a = b := by
   cases a with
   | rel r =>
@@ -151,13 +134,6 @@ theorem fact_same_eq (f g : Fact) (h : Fact.same f g = true) : f = g := by
   simp only [Fact.same, Bool.and_eq_true, beq_iff_eq] at h
   obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
   rw [h1, h2, stated_same_eq s s' h3, h4, h5]
-
-theorem readUse_same_eq (a b : ReadUse) (h : ReadUse.same a b = true) : a = b := by
-  obtain ⟨sc, r, t, sel⟩ := a
-  obtain ⟨sc', r', t', sel'⟩ := b
-  simp only [ReadUse.same, Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
-  rw [h1, h2, rel_term_beq_eq t t' h3, listSame_eq binder_same_eq sc sc' h4]
 
 theorem formals_same_eq (a b : FormalReads) (h : FormalReads.same a b = true) : a = b := by
   obtain ⟨p, c, m, ps, bv, r, rd, wr, rq, po⟩ := a
@@ -407,14 +383,23 @@ def versionsOf (j : String) (fork : State σ) (inputs : List (State σ)) (first 
 
 /-- What the join has made once its places are done. -/
 def placesOf (j : String) (fork : State σ) (inputs : List (State σ)) (first : State σ) : JoinPlaced σ :=
-  joinPlaces j fork (joinRemaining σ inputs) (joinedRoots (liveInputs σ inputs) first)
+  joinPlaces j fork (joinRemaining σ inputs) (declaredOrder first (joinedRoots (liveInputs σ inputs) first))
     (versionsOf j fork inputs first)
+
+/-- Ordering roots by their declarations keeps them. -/
+theorem mem_declaredOrder {st : State σ} {rs : List (String × String)} {q : String × String} :
+    q ∈ declaredOrder st rs ↔ q ∈ rs :=
+  List.mem_mergeSort
+
+theorem declaredOrder_nodup {st : State σ} {rs : List (String × String)} (h : (rs.map (·.1)).Nodup) :
+    ((declaredOrder st rs).map (·.1)).Nodup :=
+  ((List.mergeSort_perm rs _).map _).nodup_iff.2 h
 
 /-- A join of some inputs, by its stages over the first input it is made
 from. -/
 theorem join_stages {j : String} {fork : State σ} {inputs : List (State σ)} (hne : inputs ≠ []) :
     ∃ k first, (k, first) ∈ liveInputs σ inputs ∧
-      join σ j fork inputs = if (joinRemaining σ inputs).isEmpty then (placesOf j fork inputs first).1
+      joinWhole σ j fork inputs = if (joinRemaining σ inputs).isEmpty then (placesOf j fork inputs first).1
         else joinBounds σ j fork (joinRemaining σ inputs) (placesOf j fork inputs first).2.1
           (placesOf j fork inputs first).2.2 (placesOf j fork inputs first).1 := by
   cases h : liveInputs σ inputs with
@@ -422,7 +407,7 @@ theorem join_stages {j : String} {fork : State σ} {inputs : List (State σ)} (h
   | cons p rest =>
     obtain ⟨k, first⟩ := p
     refine ⟨k, first, List.mem_cons_self, ?_⟩
-    simp only [Kernel.join, placesOf, versionsOf, h]
+    simp only [Kernel.joinWhole, placesOf, versionsOf, h]
 
 /-! ### The nodes of the inputs together -/
 
@@ -657,7 +642,7 @@ theorem joinPlace_grows (j : String) (fork : State σ) (remaining : List (Nat ×
   · next ty _ =>
     obtain ⟨h1, h2⟩ := bindingPlace_grows j fork remaining acc rv.1 ty
     obtain ⟨h3, h4⟩ := foldl_placed_grows (measurePlace_grows j fork remaining rv.1)
-      (measuredPlaces remaining rv.1) (bindingPlace j fork remaining acc rv.1 ty)
+      (measuredPlaces remaining rv.1 ty) (bindingPlace j fork remaining acc rv.1 ty)
     exact ⟨h1.trans h3, h2.trans h4⟩
   · exact ⟨Grows.refl _, NewNamed.refl _ _⟩
 
@@ -745,13 +730,14 @@ theorem joinBounds_facts (j : String) (fork : State σ) (remaining : List (Nat �
 /-- What the stages after the joined versions do to a join's state. -/
 theorem join_grows {j : String} {fork : State σ} {inputs : List (State σ)} (hne : inputs ≠ []) :
     ∃ k first, (k, first) ∈ liveInputs σ inputs ∧
-      Grows (placesOf j fork inputs first).1 (join σ j fork inputs) ∧
-      Grows (versionsOf j fork inputs first) (join σ j fork inputs) ∧
-      NewNamed j (versionsOf j fork inputs first) (join σ j fork inputs) ∧
-      ∀ f ∈ (join σ j fork inputs).facts, f ∈ (placesOf j fork inputs first).1.facts ∨
+      Grows (placesOf j fork inputs first).1 (joinWhole σ j fork inputs) ∧
+      Grows (versionsOf j fork inputs first) (joinWhole σ j fork inputs) ∧
+      NewNamed j (versionsOf j fork inputs first) (joinWhole σ j fork inputs) ∧
+      ∀ f ∈ (joinWhole σ j fork inputs).facts, f ∈ (placesOf j fork inputs first).1.facts ∨
         (f.source = .join ∧ Prefixed j f.id) := by
   obtain ⟨k, first, hm, he⟩ := join_stages (j := j) (fork := fork) hne
-  obtain ⟨h1, h2⟩ := joinPlaces_grows j fork (joinRemaining σ inputs) (joinedRoots (liveInputs σ inputs) first)
+  obtain ⟨h1, h2⟩ := joinPlaces_grows j fork (joinRemaining σ inputs)
+    (declaredOrder first (joinedRoots (liveInputs σ inputs) first))
     (versionsOf j fork inputs first)
   refine ⟨k, first, hm, ?_⟩
   rw [he]
@@ -764,15 +750,62 @@ theorem join_grows {j : String} {fork : State σ} {inputs : List (State σ)} (hn
 
 /-- The join a join's state records first is the join itself, over the
 inputs the basis did not leave out. -/
-theorem join_head {j : String} {fork : State σ} {inputs : List (State σ)} (hne : inputs ≠ []) :
-    ([], j, (joinRemaining σ inputs).map (·.1)) ∈ (join σ j fork inputs).joins := by
+theorem joinWhole_head {j : String} {fork : State σ} {inputs : List (State σ)} (hne : inputs ≠ []) :
+    ([], j, (joinRemaining σ inputs).map (·.1)) ∈ (joinWhole σ j fork inputs).joins := by
   obtain ⟨k, first, _, _, h, _, _⟩ := join_grows (j := j) (fork := fork) hne
   have hv := joinVersions_made j inputs (joinedRoots (liveInputs σ inputs) first)
     (joinBase j fork inputs (joinRemaining σ inputs) (liveInputs σ inputs) first)
-  have he : (join σ j fork inputs).joins =
+  have he : (joinWhole σ j fork inputs).joins =
       (joinBase j fork inputs (joinRemaining σ inputs) (liveInputs σ inputs) first).joins := h.joins.trans hv.joins
   rw [he]
   exact List.mem_append.2 (Or.inl (List.mem_cons.2 (Or.inl rfl)))
+
+/-! ### The bounds of parts -/
+
+theorem addRead_grows (st : State σ) (id : String) (c : Cond) (s : Stated) (src : FactSource)
+    (route : Option (String × String)) : Grows st (st.addRead id c s src route) := by
+  unfold State.addRead
+  split
+  · exact addFact_grows _ _ _ _ _ _
+  · exact Grows.refl st
+
+theorem placePart_grows (ver : String) (acc : State σ × List (PartKey × String)) (k : PartKey) :
+    Grows acc.1 (placePart ver acc k).1 := by
+  unfold placePart
+  dsimp only
+  repeat' split
+  all_goals first
+    | exact Grows.refl _
+    | exact addNode_grows _ _ _ _
+
+theorem foldl_placePart_grows (ver : String) : ∀ (l : List PartKey) (acc : State σ × List (PartKey × String)),
+    Grows acc.1 (l.foldl (placePart ver) acc).1
+  | [], acc => Grows.refl acc.1
+  | k :: l, acc => by
+    rw [List.foldl_cons]
+    exact (placePart_grows ver acc k).trans (foldl_placePart_grows ver l (placePart ver acc k))
+
+theorem addPart_grows (ver : String) (st : State σ) (b : (PartForm × Int) × Nat) : Grows st (addPart ver st b) :=
+  addRead_grows _ _ _ _ _ _
+
+theorem verParts_grows (fork : State σ) (remaining : List (Nat × State σ)) (st : State σ) (ver : JoinedVer σ) :
+    Grows st (verParts σ fork remaining st ver) := by
+  unfold verParts
+  split
+  · exact Grows.refl st
+  · exact (foldl_placePart_grows ver.1 _ (st, [])).trans (foldl_grows (addPart_grows ver.1) _ _)
+
+/-- The last stage of a join only adds to the state. -/
+theorem join_whole_grows (j : String) (fork : State σ) (inputs : List (State σ)) :
+    Grows (joinWhole σ j fork inputs) (join σ j fork inputs) :=
+  foldl_grows (verParts_grows fork (joinRemaining σ inputs)) _ _
+
+/-- The join a join's state records first is the join itself, over the
+inputs the basis did not leave out. -/
+theorem join_head {j : String} {fork : State σ} {inputs : List (State σ)} (hne : inputs ≠ []) :
+    ([], j, (joinRemaining σ inputs).map (·.1)) ∈ (join σ j fork inputs).joins := by
+  rw [(join_whole_grows j fork inputs).joins]
+  exact joinWhole_head hne
 
 /-! ### What `joinFormed` checks -/
 

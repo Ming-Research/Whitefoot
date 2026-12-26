@@ -32,6 +32,7 @@ pub(crate) use places::{
 mod postcondition;
 mod range_facts;
 mod range_judgment;
+mod storage_depth;
 mod tree;
 
 #[cfg(test)]
@@ -45,7 +46,7 @@ pub(crate) use check::check_semantics_arithmetic_obligations;
 #[cfg(test)]
 pub(crate) use check::check_semantics_division_obligations;
 #[cfg(test)]
-pub(crate) use check::{DraftKept, draft_decisions};
+pub(crate) use check::{DraftKept, draft_decisions, take_expansion_work};
 pub(crate) use check::{
     ProofReceipts, check_semantics_with_receipts, executable_caller_repair,
     executable_runner_repair, header_invariant_scope_repair,
@@ -54,7 +55,7 @@ pub(crate) use entry::{EntryRejection, EntryRequest};
 
 /// Each checked function's analysis phase, built again for the rewrites
 /// that take it to the run phase.
-pub(crate) use analysis_form::ProgramAnalysis;
+pub(crate) use analysis_form::{ProgramAnalysis, remove_parameters_of_one_definition};
 
 /// What the analysis phase's build reads beside its function, which a
 /// compiler test that visits each built function receives.
@@ -274,6 +275,10 @@ pub enum SemanticRule {
     /// An operation whose domain the new checker does not derive [OP-17];
     /// cited only under the draft's rules [`crate::RuleSet::Draft`].
     Op17,
+    /// More argument lists at a declaration than the open applications on
+    /// the way allow [FN-12]; cited only under the draft's rules
+    /// [`crate::RuleSet::Draft`].
+    Fn12,
     /// A type that carries a declared invariant on more paths than its limit
     /// allows [INV-2]; cited only under the draft's rules
     /// [`crate::RuleSet::Draft`].
@@ -361,6 +366,7 @@ impl SemanticRule {
             Self::Rel5 => "REL-5",
             Self::Rel6 => "REL-6",
             Self::Op17 => "OP-17",
+            Self::Fn12 => "FN-12",
             Self::Inv2 => "INV-2",
         }
     }
@@ -369,7 +375,13 @@ impl SemanticRule {
     /// `spec/next/` and of no active specification, outside the active
     /// definition order.
     #[cfg(test)]
-    pub(crate) const DRAFT_ONLY: [Self; 4] = [Self::Op17, Self::Rel5, Self::Rel6, Self::Inv2];
+    pub(crate) const DRAFT_ONLY: [Self; 5] = [
+        Self::Op17,
+        Self::Rel5,
+        Self::Rel6,
+        Self::Fn12,
+        Self::Inv2,
+    ];
 
     /// The first rule in the active specification's definition order.
     #[cfg(test)]
@@ -460,7 +472,12 @@ impl SemanticRule {
             Self::Range3 => Self::Range4,
             Self::Range4 => Self::Range5,
             // The draft-only rules follow no active rule.
-            Self::Range5 | Self::Rel5 | Self::Rel6 | Self::Op17 | Self::Inv2 => return None,
+            Self::Range5
+            | Self::Rel5
+            | Self::Rel6
+            | Self::Op17
+            | Self::Fn12
+            | Self::Inv2 => return None,
         })
     }
 
@@ -552,7 +569,8 @@ impl SemanticRule {
             Self::Op17 => 71,
             Self::Rel5 => 72,
             Self::Rel6 => 73,
-            Self::Inv2 => 74,
+            Self::Fn12 => 74,
+            Self::Inv2 => 75,
         }
     }
 }
@@ -598,6 +616,39 @@ pub struct NonExhaustiveMatchSite {
     /// Declared variants with no written arm, in declaration order.
     pub missing_variants: Vec<String>,
 }
+
+/// Whose verdict a check of a unit is [MOD-8].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum VerdictScope {
+    /// One module's, on its own records and the interfaces it reads.
+    Module(crate::ModuleId),
+    /// A program entry's composition, after every selected module's verdict.
+    Composition,
+}
+
+impl VerdictScope {
+    /// A source bundle's verdict is its root module's [PROG-2].
+    pub const BUNDLE: Self = Self::Module(crate::ModuleId::BUNDLE_ROOT);
+}
+
+/// One open application on the way to a declaration that too many argument
+/// lists reach [FN-12].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExpansionApplication {
+    /// Its number in the rejection, from 1, which the routes name.
+    pub number: u32,
+    /// The declaration that writes it.
+    pub writer: String,
+    /// The declaration it applies.
+    pub target: String,
+    /// A place that writes it.
+    pub at: SemanticLocation,
+}
+
+/// Argument lists that arrive at one declaration, each as the numbers of the
+/// applications that lead to it, in order [FN-12].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExpansionRoutes(pub Vec<Vec<u32>>);
 
 /// One non-discharged static source obligation disposition [ENT-6].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -859,6 +910,14 @@ pub enum SemanticIssueKind {
         /// The repair [DIAG-1].
         mechanical_fix: &'static str,
     },
+    /// [FN-4] a supplied function whose contract reads a place that neither
+    /// the formal's row nor its contract names.
+    UnnamedSuppliedRead {
+        /// The place, as the supplied function's clause spells it.
+        place: String,
+        /// The repair [DIAG-1].
+        mechanical_fix: &'static str,
+    },
     /// [FN-3] an interface application in an argument list whose written
     /// arguments are not, in order, the binders one in-scope introduction of
     /// that interface declares: a literal, a primitive or other concrete
@@ -950,6 +1009,17 @@ pub enum SemanticIssueKind {
         /// The exact placement-restricted type.
         spelling: String,
         /// Exact restructuring required by TYPE-9.
+        mechanical_fix: String,
+    },
+    /// [TYPE-2] a nominal type is among its own owned parts other than
+    /// through a `Box`, so its layout would be read from itself. Printed only
+    /// under the draft's rules [`crate::RuleSet::Draft`]; the active rules
+    /// stop as unsupported there.
+    NominalContainsItself {
+        /// The nominal types on the cycle in order, beginning at the one that
+        /// declares the reported field.
+        cycle: Vec<String>,
+        /// Exact restructuring required by TYPE-2.
         mechanical_fix: String,
     },
     /// [OP-11] `swap` was written over a copy place. `swap` exists because no
@@ -1166,6 +1236,9 @@ pub enum SemanticIssueKind {
         residual: String,
         /// The truth the condition is decided to have.
         decided: String,
+        /// Whether deleting the test alone repairs it, `redundant`, or not,
+        /// `decided` [DIAG-1], which only the draft's rules tell apart.
+        disposition: Option<&'static str>,
         /// The source facts of the proofs that decided it.
         facts: Vec<String>,
         /// The repair [DIAG-1]: delete the test and its dead branch.
@@ -1241,6 +1314,15 @@ pub enum SemanticIssueKind {
         second: String,
         mechanical_fix: &'static str,
     },
+    /// The callee's contract reads a place below one reference parameter of
+    /// the enclosing function, and the call writes through another, but the
+    /// enclosing function's row and contract do not name the read place, so
+    /// its callers never compare the two [EFF-5].
+    UnpassedContractRead {
+        unnamed: String,
+        written: String,
+        mechanical_fix: &'static str,
+    },
     /// The row of the callee of an [OP-12] atomic in-place update reaches a
     /// prefix of the updated place: it writes it, moves out of it, or frees
     /// it, any of which would make the old value's transfer and the result's
@@ -1293,7 +1375,10 @@ pub enum SemanticIssueKind {
     UndischargedApart {
         /// The first access pair left overlapping.
         pair: String,
-        mechanical_fix: &'static str,
+        /// What the draft's one derivation found of the pair [PAR-3].
+        disposition: Option<DerivedDisposition>,
+        /// The draft's rules give one only where the pair is refuted.
+        mechanical_fix: Option<String>,
     },
     /// A proof reads the binding before its own join [WAIT-3].
     PendingSpawnResult {
@@ -1343,17 +1428,41 @@ pub enum SemanticIssueKind {
         declared_at: Option<SemanticLocation>,
         join: Option<SemanticLocation>,
         /// The repair [DIAG-5]; none for a bare truth value
-        /// ([`RelationRefusal::BareTruth`]).
+        /// ([`RelationRefusal::BareTruth`]), a relation compared as a value
+        /// ([`RelationRefusal::RelationAsValue`]) or a relation of too many
+        /// nodes ([`RelationRefusal::TooManyNodes`]).
         mechanical_fix: Option<String>,
     },
     /// An operation's domain [OP-17], a subscript's bounds [OP-4] or a
-    /// range formation's conjunct [REF-4] the new checker does not derive, or
-    /// a local invariant's certificate it rejects [PRF-1, PRF-2], cited only under the draft's rules [`crate::RuleSet::Draft`].
+    /// range formation's conjunct [REF-4] the new checker does not derive,
+    /// cited only under the draft's rules [`crate::RuleSet::Draft`].
     UnprovedObligation {
-        /// The obligation, spelled; a certificate's payload [PRF-1, PRF-2].
+        /// The obligation, spelled.
         obligation: String,
-        /// What the derivation found; none where a certificate fails a
-        /// condition that derives nothing, such as its count of steps.
+        /// What the derivation found.
+        disposition: DerivedDisposition,
+        /// The repair [DIAG-5].
+        mechanical_fix: String,
+    },
+    /// The certificate of a local invariant or of a counted loop's separation
+    /// the new checker rejects at its steps or as a whole [PRF-1, PRF-2],
+    /// cited only under the draft's rules [`crate::RuleSet::Draft`].
+    RejectedCertificate {
+        /// The step as written; none for the certificate as a whole and for a
+        /// step's name [PRF-2].
+        step: Option<String>,
+        /// The condition that fails.
+        condition: String,
+        /// The result a step reads before its join, its declaration and the
+        /// join, as written [REL-3].
+        binding: Option<String>,
+        declared_at: Option<String>,
+        join: Option<String>,
+        /// The goal of the derivation the condition asks for, and what is
+        /// left of it; none where the condition derives nothing.
+        goal: Option<String>,
+        residual: Option<String>,
+        /// What that derivation found.
         disposition: Option<DerivedDisposition>,
         /// The repair [DIAG-5].
         mechanical_fix: String,
@@ -1544,6 +1653,21 @@ pub enum SemanticIssueKind {
         /// forwarding it unchanged at the same position and kind.
         changed_argument: String,
         /// Required FN-6 restructuring.
+        mechanical_fix: &'static str,
+    },
+    /// From the rejected declaration, more argument lists arrive at
+    /// `declaration` than 16 for each open application on the way [FN-12],
+    /// cited only under the draft's rules [`crate::RuleSet::Draft`].
+    ExpansionBeyondLimit {
+        /// The declaration the argument lists arrive at.
+        declaration: String,
+        /// The number of argument lists it may have.
+        allowance: u64,
+        /// Every open application on the way, in source order.
+        applications: Vec<ExpansionApplication>,
+        /// One argument list more than the allowance.
+        routes: ExpansionRoutes,
+        /// How to bring the lists within the limit.
         mechanical_fix: &'static str,
     },
     /// A statement follows a structurally terminating statement.
@@ -1874,10 +1998,28 @@ pub enum UnsupportedSemanticFeature {
     /// RANGE-2 forgets only what the body can write.
     RangeLoopNesting,
     /// A call's retained formal row has an unresolved index capture, or a
-    /// query needs a reference frame the range walk cannot version precisely.
+    /// query needs a reference frame the range walk cannot version precisely,
+    /// or a contract names a position whose value at the call this checker
+    /// cannot compare with the one a call inside the body reads.
     RangeCallFootprint,
     /// A page's length in a postcondition has no return-site measure term yet.
     PageLengthPostcondition,
+    /// A place a call or a reference's preservation compares that the new
+    /// checker's state cannot name [EFF-5, OP-11, REF-2]. The rules give every
+    /// such place, so reaching here is a checker gap.
+    UnresolvedPlace,
+    /// Under the draft's rules, a type invariant a function owes [REL-3, INV-2]
+    /// that neither checker judges: the new checker leaves the function to the
+    /// active one, which has no record of it.
+    UnjudgedTypeInvariant,
+    /// Under the draft's rules, a constant whose type declares an invariant the
+    /// active checker has no form of: one of a generic struct, or of a relation
+    /// wider than TYPE-11's comparison. The new checker judges no constant.
+    UnjudgedConstantInvariant,
+    /// Under the draft's rules, a loop's separation certificate [PAR-3] that
+    /// the new checker neither holds nor rejects: a fact or a form of it is one
+    /// the checker cannot judge yet.
+    UnjudgedSeparationCertificate,
 }
 
 /// Exact source node at which an unimplemented compiler family was required.

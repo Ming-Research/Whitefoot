@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::super::forms_of;
 use super::{LEAVES, nominal, subscript};
-use crate::semantic::kernel::invariant::limit::{CarriedSet, Excess, carried};
+use crate::semantic::kernel::invariant::limit::{CarriedSet, Excess, Owner, carried};
 use crate::semantic::kernel::relation::Step;
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::model::{CheckedNominalKind, CheckedType};
@@ -127,6 +127,28 @@ fn a_segments_element_is_carried_through_two_subscripts() {
         vec![vec![Step::Field(0), Step::Field(0), subscript(0), subscript(1)]],
         "Leaf's invariant through the box, a segment and its element, and Strip's nowhere"
     );
+}
+
+/// [INV-2] the run a `&[T]` names carries its element's invariants one
+/// subscript below it, counts that subscript among the steps on a way to them,
+/// and carries nothing that two subscripts of the element already reach.
+#[test]
+fn a_run_is_a_type_of_one_subscript() {
+    let form = form_of(&fork("Fork", "Leaf", 9), "Fork9");
+    let set = |ty| form.contracts.carried(Owner::Run(nominal(&form, ty)), form.types());
+    let CarriedSet::Within(two) = &*set("Fork1") else {
+        panic!("two paths are within the limit");
+    };
+    let paths = two.iter().map(|item| item.path.clone()).collect::<Vec<_>>();
+    assert_eq!(paths, vec![vec![subscript(0), Step::Field(0)], vec![subscript(0), Step::Field(1)]]);
+    let nine = set("Fork9");
+    assert_eq!((excess(&nine).ways, excess(&nine).allowance()), (19, 304));
+
+    let form = form_of("struct Rows {\n  leaves: Box<Segments<Leaf>>;\n}\n\n", "Rows");
+    let rows = nominal(&form, "Rows");
+    assert_eq!(carried(rows, form.types(), &form.contracts).len(), 1);
+    let set = form.contracts.carried(Owner::Run(rows), form.types());
+    assert!(matches!(&*set, CarriedSet::Within(none) if none.is_empty()), "{set:?}");
 }
 
 /// [INV-2] a path meets no type twice: from a storage type whose element

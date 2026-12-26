@@ -1,5 +1,8 @@
 //! The canonical comparison atom [REL-1]: one relation, one atom.
 
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+
 use super::*;
 use crate::Production;
 use crate::semantic::tests::with_resolved_semantics;
@@ -455,6 +458,37 @@ fn exact_integers_satisfy_their_definitions_past_i128() {
     assert_eq!(Num::from(i128::MIN).minus(&one).small(), None);
 }
 
+/// A shared value is equal, ordered and hashed as the value it holds is,
+/// whether two places hold one of it or each its own.
+#[test]
+fn a_shared_value_is_equal_and_ordered_as_its_value() {
+    let linear = |key: &'static str, constant: i128| Linear {
+        terms: vec![(key, Num::ONE)],
+        constant: Num::from(constant),
+    };
+    let values = [
+        linear("x", 0),
+        linear("x", 1),
+        linear("y", 0),
+        linear("x", 0),
+    ];
+    let hashed = |shared: &Shared<Linear<&'static str>>| {
+        let mut hasher = DefaultHasher::new();
+        shared.hash(&mut hasher);
+        hasher.finish()
+    };
+    for left in &values {
+        for right in &values {
+            let (one, other) = (Shared::new(left.clone()), Shared::new(right.clone()));
+            assert_eq!(one.cmp(&other), left.cmp(right));
+            assert_eq!(one == other, left == right);
+            assert_eq!(hashed(&one) == hashed(&other), left == right);
+        }
+        let one = Shared::new(left.clone());
+        assert!(one == one.clone());
+    }
+}
+
 /// The environment of a postcondition of `grown(rows: &[Slots<u8, 8>],
 /// at: u64) -> r: u64`, whose row writes `rows`. It answers by the names the
 /// clause writes, with no checker behind it, so it also forms an entry former
@@ -528,6 +562,10 @@ impl Env for GrownEnsures<'_> {
         }
     }
 
+    fn const_generic_name(&self, _: DeclarationId) -> Option<String> {
+        None
+    }
+
     fn const_field(&self, _: DeclarationId, _: &[u32]) -> Option<Num> {
         None
     }
@@ -542,6 +580,10 @@ impl Env for GrownEnsures<'_> {
 
     fn admits_bare_truth(&self) -> bool {
         false
+    }
+
+    fn limits_nodes(&self) -> bool {
+        true
     }
 
     fn variant(&self, _: CheckedType, _: NodeId) -> Result<u32, Unanswered> {
@@ -591,7 +633,7 @@ fn a_subscript_inside_the_entry_former_and_after_it_form_one_read() {
     };
     let at = Linear::term(read(1, Version::Entry, Vec::new()));
     let rows = read(0, Version::Entry, vec![Step::Referent]);
-    let width = read(0, Version::Entry, vec![Step::Referent, Step::Index(at.clone()), Step::Measure(CheckedMeasure::Length)]);
+    let width = read(0, Version::Entry, vec![Step::Referent, Step::Index(Shared::new(at.clone())), Step::Measure(CheckedMeasure::Length)]);
     let result = Read {
         root: Root::Result(0),
         ..read(0, Version::Exit, Vec::new())

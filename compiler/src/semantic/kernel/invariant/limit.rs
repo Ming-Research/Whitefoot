@@ -17,7 +17,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use super::super::relation::{Linear, Step};
+use super::super::relation::{Linear, Shared, Step};
 use super::super::sources::contracts::ContractTable;
 use super::super::state::Types;
 use super::{BOUND_VARIABLES, Carried, OwnedStep, bound, own_bound_variables, owned_parts};
@@ -60,7 +60,7 @@ impl Excess {
 /// for. A set depends only on the type, the program's types and their declared
 /// invariants, so neither the order of the questions nor who asks shows in it.
 #[derive(Debug, Default)]
-pub(crate) struct CarriedSets(Mutex<HashMap<CheckedType, Arc<CarriedSet>>>);
+pub(crate) struct CarriedSets(Mutex<HashMap<Owner, Arc<CarriedSet>>>);
 
 /// A copy of a contract table may be given other invariants, so it starts
 /// with no set formed.
@@ -76,34 +76,42 @@ impl CarriedSets {
         self.0.get_mut().unwrap_or_else(PoisonError::into_inner).clear();
     }
 
-    /// The set of `ty`, whose types' declared invariants `table` holds.
-    pub(crate) fn of(&self, ty: CheckedType, types: Types<'_>, table: &ContractTable) -> Arc<CarriedSet> {
-        let kept = |set: &CarriedSets| set.0.lock().unwrap_or_else(PoisonError::into_inner).get(&ty).cloned();
+    /// The set of `owner`, whose types' declared invariants `table` holds.
+    pub(crate) fn of(&self, owner: Owner, types: Types<'_>, table: &ContractTable) -> Arc<CarriedSet> {
+        let kept = |set: &CarriedSets| set.0.lock().unwrap_or_else(PoisonError::into_inner).get(&owner).cloned();
         if let Some(set) = kept(self) {
             return set;
         }
-        let set = Arc::new(form(ty, types, table));
+        let set = Arc::new(form(owner, types, table));
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(ty, Arc::clone(&set));
+            .insert(owner, Arc::clone(&set));
         set
     }
 }
 
-/// A type a root reaches, or one segment of a `Segments`, which has no type of
-/// its own and whose subscript selects an element of the type named [TYPE-12].
+/// What carries invariants: a type, or a run of elements of the type named,
+/// which has no type of its own and whose subscript selects one of them. A run
+/// is what a `&[T]` or a `&Run<T>` names [INV-2] and one segment of a
+/// `Segments` [TYPE-12].
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(super) enum Owner {
+pub(crate) enum Owner {
     Value(CheckedType),
-    Segment(CheckedType),
+    Run(CheckedType),
+}
+
+impl From<CheckedType> for Owner {
+    fn from(ty: CheckedType) -> Self {
+        Self::Value(ty)
+    }
 }
 
 impl Owner {
     const fn nominal(self) -> Option<NominalId> {
         match self {
             Self::Value(CheckedType::Nominal(nominal)) => Some(nominal),
-            Self::Value(_) | Self::Segment(_) => None,
+            Self::Value(_) | Self::Run(_) => None,
         }
     }
 }
@@ -130,11 +138,12 @@ type Declared = (usize, usize);
 
 /// The types a root reaches, the root first, with their owned-part steps and
 /// the bound variables of each of their declared invariants, both in
-/// declaration order. Two steps of one type to one type stay two steps.
+/// declaration order; an invariant inactive at the type [REL-3] has none and is
+/// carried nowhere, and keeps its ordinal. Two steps of one type to one type stay two steps.
 struct Graph {
     owners: Vec<Owner>,
     edges: Vec<Vec<Edge>>,
-    declared: Vec<Vec<usize>>,
+    declared: Vec<Vec<Option<usize>>>,
     /// For each node, the nodes with a step to it, each once for each step,
     /// and the step's subscripts.
     into: Vec<Vec<(usize, usize)>>,
@@ -196,14 +205,14 @@ struct Found {
 
 impl Graph {
     /// The graph of the types `root` reaches.
-    fn of(root: CheckedType, types: Types<'_>, table: &ContractTable) -> Self {
+    fn of(root: Owner, types: Types<'_>, table: &ContractTable) -> Self {
         let mut graph = Self {
-            owners: vec![Owner::Value(root)],
+            owners: vec![root],
             edges: Vec::new(),
             declared: Vec::new(),
             into: vec![Vec::new()],
         };
-        let mut numbers = HashMap::from([(Owner::Value(root), 0)]);
+        let mut numbers = HashMap::from([(root, 0)]);
         let mut next = 0;
         while let Some(owner) = graph.owners.get(next).copied() {
             let mut edges = Vec::new();
@@ -221,7 +230,7 @@ impl Graph {
             graph.declared.push(
                 owner
                     .nominal()
-                    .map(|nominal| table.invariants(nominal).iter().map(own_bound_variables).collect())
+                    .map(|nominal| table.invariants(nominal).iter().map(|own| (!own.inactive).then(|| own_bound_variables(own))).collect())
                     .unwrap_or_default(),
             );
             next += 1;
@@ -254,7 +263,7 @@ impl Graph {
                 if declared
                     .iter()
                     .enumerate()
-                    .any(|(ordinal, own)| *own <= left && wanted((node, ordinal)))
+                    .any(|(ordinal, own)| own.is_some_and(|own| own <= left) && wanted((node, ordinal)))
                 {
                     *distance = Some(0);
                     reached.push((node, left));
@@ -316,7 +325,7 @@ impl Graph {
     fn at_end(&self, wanted: &dyn Fn(Declared) -> bool, path: &Path, found: &mut Vec<Found>) {
         let node = path.last();
         for (ordinal, own) in self.declared[node].iter().enumerate() {
-            if *own <= path.left && wanted((node, ordinal)) {
+            if own.is_some_and(|own| own <= path.left) && wanted((node, ordinal)) {
                 found.push(Found {
                     path: path.clone(),
                     ordinal,
@@ -372,7 +381,7 @@ impl Graph {
                 OwnedStep::Payload { variant, field } => Step::Payload { variant, field },
                 OwnedStep::Subscript => {
                     subscripts += 1;
-                    Step::Index(Linear::term(bound(subscripts - 1)))
+                    Step::Index(Shared::new(Linear::term(bound(subscripts - 1))))
                 }
             });
         }
@@ -395,10 +404,10 @@ pub(crate) fn carried(ty: CheckedType, types: Types<'_>, table: &ContractTable) 
     }
 }
 
-/// The set of invariants `ty` carries, or the refusal of a type over the
-/// limit, decided without listing the type's paths.
-fn form(ty: CheckedType, types: Types<'_>, table: &ContractTable) -> CarriedSet {
-    let graph = Graph::of(ty, types, table);
+/// The set of invariants `owner` carries, or its refusal where it is over the
+/// limit, decided without listing its paths.
+fn form(owner: Owner, types: Types<'_>, table: &ContractTable) -> CarriedSet {
+    let graph = Graph::of(owner, types, table);
     let mut over: HashMap<Declared, usize> = HashMap::new();
     for declared in graph.below_root() {
         let ways = graph.ways(declared.0);

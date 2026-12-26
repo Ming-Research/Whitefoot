@@ -16,10 +16,10 @@ a reference apart from the model:
 - a join that took one of its cases [STATE-4], evaluated by `joinHolds`;
 - DER-1's sentences that no choice of parameters or order of solving
   changes the theory step's verdict (step 3), that a set stays
-  contradictory when literals are added (step 4), and that the order of
-  splits and probes does not change the outcome (step 4), each checked by
+  contradictory when literals are added (step 4), and that no order
+  changes the outcome (step 4), each checked by
   running every problem under several orders;
-- the three statements of the theory step over sets of literals that the
+- the two statements of the theory step over sets of literals that the
   proof of `DerChoiceFree` takes as premises, over sets with no reads and
   over sets whose reads the theory step makes one value;
 - DER-2's two ceilings at their bounds, and DER-3's basis.
@@ -116,8 +116,7 @@ def theoryChoices : List TheoryChoice := [TheoryChoice.first, TheoryChoice.last,
 
 /-- Orders of the derivation: the first of each list, the last, and a mix. -/
 def strategies : List Strategy :=
-  [Strategy.canon, ⟨TheoryChoice.last, fun l => l.length - 1, fun l => l.length - 1⟩,
-    ⟨chCross, fun l => l.length / 2, fun _ => 1⟩]
+  [Strategy.canon, ⟨TheoryChoice.last, fun _ => 2329089562799⟩, ⟨chCross, fun ls => 5 * ls.length + 1⟩]
 
 /-! ## DER-1 step 3 -/
 
@@ -241,8 +240,7 @@ def fmWrong : List Nat :=
 
 /-! ## The theory step over sets of literals
 
-`DerTheorySetMonotone`, `DerSolvedSetMonotone` and `DerInertLiterals`,
-checked over `theorySets`, which name no read, and over `readSets`, whose
+`DerTheorySetMonotone` and `DerSolvedSetMonotone`, checked over `theorySets`, which name no read, and over `readSets`, whose
 reads the theory step makes one value where their subscripts agree or an
 unchanged atom says so. -/
 
@@ -287,46 +285,10 @@ def loses (sol sol' : Sol) (es : List Affine) : Bool :=
     let a' := sol'.apply e
     (a == 0 && !(a' == 0)) || (a.isConst && !(a'.isConst && a'.const == a.const)))
 
-/-- Whether `sol'` fixes more of the expressions `es` than `sol`: one zero at
-every solution of `sol'` and not of `sol`, or one constant at `sol'` and not
-at `sol`. -/
-def fixesMore (sol sol' : Sol) (es : List Affine) : Bool :=
-  es.any (fun e =>
-    let a := sol.apply e
-    let a' := sol'.apply e
-    (a' == 0 && !(a == 0)) || (a'.isConst && !a.isConst))
-
-/-- Expressions the solutions of `ls` write as they write one of its bounds:
-each bound's expression plus and minus each of its equalities'. -/
-def shifted (ls : List Lit) : List Affine :=
-  ls.flatMap (fun l => match l with
-    | .le f => ls.flatMap (fun l' => match l' with
-      | .eq g => [f + g, f - g]
-      | _ => [])
-    | _ => [])
-
-/-- The literals over `es` that the solutions `sol` of `ls` already decide
-(`Der.Inert`): the equality of an expression zero at every solution, the
-disequality of one that is not and is held apart, and the bound of one the solutions fix at or
-below zero or write as they write a bound of `ls`. -/
-def inertLits (sol : Sol) (ls : List Lit) (es : List Affine) : List Lit :=
-  es.flatMap (fun e =>
-    let a := sol.apply e
-    (if a == 0 then [Lit.eq e] else if heldApart sol ls e then [Lit.ne e] else []) ++
-      (if (a.isConst && decide (a.const ≤ 0)) ||
-          ls.any (fun l => match l with
-            | .le f => sol.apply f == a
-            | _ => false)
-        then [Lit.le e] else []))
-
 -- The detectors see what they look for: the solutions of `x == 1` fix
--- `x - 1` at zero and those of no literal do not, and of `x == 1` the
--- equality and the bound of `x - 1` and the disequality and the bound of
--- `x - 2` are inert, while the disequality of `y` is not.
+-- `x - 1` at zero and those of no literal do not.
 #guard match solve TheoryChoice.first [] [.eq (ax - 1)], solve TheoryChoice.first [] [] with
-  | some s, some s' => loses s s' [ax - 1] && fixesMore s' s [ax - 1] && !loses s' s [ax - 1] &&
-      inertLits s [.eq (ax - 1)] [ax - 1, ax - 2, ay] ==
-        [.eq (ax - 1), .le (ax - 1), .ne (ax - 2), .le (ax - 2)]
+  | some s, some s' => loses s s' [ax - 1] && !loses s' s [ax - 1]
   | _, _ => false
 #guard within [0, 1] (ax - ay) && !within [0] (ax - ay)
 
@@ -357,25 +319,6 @@ def solvedNotKept (reads : List Read) (sets : List (List Lit)) (pool : List Lit)
           | some sol, some sol' => loses sol sol' es
           | _, none => false)))).map (fun m => (c.1, m.1)))
 
-/-- The sets with a solution for which literals over their atoms and the
-reads that their solutions already decide, each added first or last or all
-added last, under some order of the theory step leave no solution, fix more
-of those expressions, or make the set contradictory where it was not
-[DerInertLiterals]. -/
-def inertChanges (reads : List Read) (sets : List (List Lit)) (exprs : List Affine) : List Nat :=
-  ((indexed sets).filter (fun c =>
-    match solve TheoryChoice.first reads c.2 with
-    | none => false
-    | some sol =>
-      let es := (exprs ++ shifted c.2).filter (within (litAtoms c.2 ++ readAtoms reads))
-      let ms := inertLits sol c.2 es
-      let t := theoryCanon reads c.2
-      ((c.2 ++ ms) :: ms.flatMap (fun m => [c.2 ++ [m], m :: c.2])).any (fun ls =>
-        theoryChoices.any (fun ch =>
-          match solve ch reads ls with
-          | none => true
-          | some sol' => fixesMore sol sol' es || (!t && theory ch reads ls))))).map (·.1)
-
 /-- The contradictory sets of `readSets` that one more literal of the pool,
 added first or last, makes not contradictory, the reads passed
 [DerContradictionMonotone]. -/
@@ -397,10 +340,6 @@ def readNotMonotone : List (Nat × Nat) :=
 
 /-- info: [] -/
 #guard_msgs in
-#eval inertChanges [] theorySets exprPool
-
-/-- info: [] -/
-#guard_msgs in
 #eval readNotMonotone
 
 /-- info: [] -/
@@ -410,10 +349,6 @@ def readNotMonotone : List (Nat × Nat) :=
 /-- info: [] -/
 #guard_msgs in
 #eval solvedNotKept poolReads readSets readPool readExprs
-
-/-- info: [] -/
-#guard_msgs in
-#eval inertChanges poolReads readSets readExprs
 
 /-! ## The derivation over integer problems -/
 
@@ -541,6 +476,15 @@ def atomsUpTo (n : Nat) : Problem :=
 
 #guard (elaborate (atomsUpTo 4096) .negated).atomCount == 4096
 #guard (elaborate (atomsUpTo 4096) .negated).ceiling == none
+
+/-- `n` atoms and the exclusion of 1, 2 and 3 for the first of them, which
+adds its expression atom and its three members. -/
+def atomsBesideExclusion (n : Nat) : Problem :=
+  { atomsUpTo n with facts := (atomsUpTo n).facts ++ [([], .excl (v 0) [1, 2, 3])] }
+
+#guard (elaborate (atomsBesideExclusion 4092) .negated).atomCount == 4096
+#guard (elaborate (atomsBesideExclusion 4092) .negated).ceiling == none
+#guard (elaborate (atomsBesideExclusion 4093) .negated).ceiling == some .atoms
 
 /-- `forall (j in 0..): a[j] >= 0`, read at `0` to `n - 1`. -/
 def nonneg : Schema :=

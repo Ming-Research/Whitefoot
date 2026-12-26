@@ -2,8 +2,15 @@ use crate::semantic::check::CheckContext;
 use crate::semantic::check::{DeclarationInventory, TypeContext};
 use std::collections::{HashMap, HashSet};
 
+mod expansion_limit;
 mod finiteness;
 mod operands;
+mod written_uses;
+
+#[cfg(test)]
+pub(in crate::semantic::check) use expansion_limit::count_instance;
+#[cfg(test)]
+pub(crate) use expansion_limit::take_expansion_work;
 
 use crate::syntax::NodeId;
 use crate::{
@@ -17,6 +24,7 @@ use super::super::model::{
     CheckedConst, CheckedGenericRequirement, CheckedNominalKind, CheckedType, IntegerType,
     NominalId,
 };
+use super::super::places::CapturedTerm;
 use super::{
     CheckStop, CheckedFunctionInventory, Checker, FunctionSignature, FunctionTemplate, PreludeType,
 };
@@ -189,6 +197,19 @@ impl GenericSubstitution {
                 GenericArgument::Const(value) => Some(*value),
                 GenericArgument::Type(_) | GenericArgument::Function(_) => None,
             })
+    }
+
+    /// [FN-2, MSR-6] the value a position written as the const generic
+    /// `declaration` has at this instance: the argument's value, or the
+    /// caller's own const parameter where that was the argument. A const
+    /// generic with no argument here, and one whose argument is an operation
+    /// over symbolic consts, stays the declaration, as a read of it does.
+    pub(super) fn captured_const(&self, declaration: DeclarationId) -> CapturedTerm {
+        match self.const_argument(declaration) {
+            Some(CheckedConst::Value(value)) => CapturedTerm::Literal(value),
+            Some(CheckedConst::Parameter(supplied)) => CapturedTerm::Const(supplied),
+            Some(CheckedConst::Derived(_)) | None => CapturedTerm::Const(declaration),
+        }
     }
 
     /// Whether this is the symbolic validation substitution of its own
@@ -1348,6 +1369,7 @@ impl<'unit> Checker<'_, 'unit> {
                     });
             }
         }
+        self.form_generic_invariants(check_context)?;
         self.install_call_requirements(check_context, &mut phase_a)?;
         self.types.form_obligation_records(&mut phase_a)?;
         let callees = self.types.entailment_callees(&phase_a)?;
@@ -2208,6 +2230,8 @@ impl<'unit> TypeContext<'unit> {
         let mut spelling = String::new();
         self.write_substitution_identity(substitution, &mut spelling, false, &mut HashSet::new())
             .ok()?;
+        #[cfg(test)]
+        super::behavior::counted::add(|counts| counts.identity_bytes += spelling.len());
         let digest = crate::spec::sha256::digest(spelling.as_bytes());
         let mut suffix = String::with_capacity(16);
         for byte in &digest[..8] {
@@ -2262,22 +2286,40 @@ impl<'unit> TypeContext<'unit> {
                     reference,
                     ..
                 }) => {
-                    let reference = self.function_reference(*reference)?;
+                    let id = *reference;
+                    if let Some(known) = self.behavior.identities.borrow().get(&id) {
+                        out.push_str(known);
+                        continue;
+                    }
+                    let reference = self.function_reference(id)?;
                     let spelling = self
                         .declarations
                         .declaration_spelling(reference.declaration)?;
-                    out.push_str("fn ");
-                    out.push_str(
+                    let mut text = "fn ".to_owned();
+                    text.push_str(
                         &self
                             .declarations
                             .module_symbol_base(reference.declaration, &spelling),
                     );
-                    self.write_substitution_identity(
-                        &reference.substitution,
-                        out,
-                        false,
-                        visiting,
-                    )?;
+                    // A digest stands for the function's own arguments, so the
+                    // text does not grow with how often they are named below.
+                    if !reference.substitution.entries().is_empty() {
+                        let mut below = String::new();
+                        self.write_substitution_identity(
+                            &reference.substitution,
+                            &mut below,
+                            false,
+                            visiting,
+                        )?;
+                        text.push('#');
+                        for byte in crate::spec::sha256::digest(below.as_bytes()) {
+                            let _ = write!(text, "{byte:02x}");
+                        }
+                        #[cfg(test)]
+                        super::behavior::counted::add(|counts| counts.identity_bytes += below.len());
+                        self.behavior.identities.borrow_mut().insert(id, text.clone());
+                    }
+                    out.push_str(&text);
                 }
                 GenericArgument::Function(super::behavior::FunctionArgument::Parameter(_)) => {
                     return Err(SemanticCompilerFailure::InvalidResolution.into());

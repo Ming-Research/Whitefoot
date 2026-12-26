@@ -184,6 +184,9 @@ pub(crate) struct CheckedRangeClause {
     /// Typed contract reads retained before canonical arithmetic erases
     /// zero-weight or canceled terms. Used only by EFF-5 alias checking.
     pub(crate) contract_reads: Vec<CheckedRangeTerm>,
+    /// Whether it is a type invariant's, read at a value of the type
+    /// [TYPE-11], and no clause the function writes.
+    pub(crate) carried: bool,
 }
 
 /// One `use NAME(arguments);` step of a certificate [RANGE-4].
@@ -408,7 +411,7 @@ impl CheckedRangeClause {
                 _ => {}
             }
         }
-        let mut clause = self.clone();
+        let mut clause = Self { carried: true, ..self.clone() };
         for binder in &mut clause.binders {
             term(&mut binder.start, root, reference);
             term(&mut binder.end, root, reference);

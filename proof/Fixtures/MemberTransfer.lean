@@ -597,7 +597,7 @@ def traceShape (m : M) : Bool :=
 
 theorem covered {m : M} (mem : m.members = members) (shape : traceShape m = true) :
     CoveredIn view den m := by
-  intro i e a s k recorded kind program listed pre
+  intro i e a s k recorded kind program listed _ pre
   have atIndex := List.all_eq_true.mp shape i
     (List.mem_range.mpr (Array.getElem?_eq_some_iff.mp recorded).1)
   simp only [recorded, kind, program, Bool.false_or] at atIndex
@@ -608,7 +608,7 @@ theorem covered {m : M} (mem : m.members = members) (shape : traceShape m = true
   rcases atMember with own | ⟨pair, place⟩
   · exact .inl own
   · cases pair
-    refine .inr ⟨?_, ⟨.write, none, false⟩, List.mem_cons_self, rfl, fun _ => rfl,
+    refine .inr ⟨?_, ⟨.write, none, false, false⟩, List.mem_cons_self, rfl, fun _ => rfl,
       .inl rfl⟩
     intro z l entry _ _
     rw [mem] at entry
@@ -620,8 +620,8 @@ theorem soloCover {m : M} {s : StrandId} (cover : CoveredIn view den m)
     (i : Nat) (e : Event) (a : Access) (seen : m.trace[i]? = some e)
     (origin : s <+: e.origin) (kind : e.kind = .access a) (program : m.objectReleaseAt i = false) :
     EnclosingCover view den m s a := by
-  intro z k mem _ parent
-  apply cover i e a z k seen kind program mem
+  intro z k mem chosen parent
+  apply cover i e a z k seen kind program mem chosen
   obtain ⟨a, rfl⟩ := parent
   obtain ⟨b, eq⟩ := origin
   exact ⟨a ++ b, (List.append_assoc _ _ _).symm.trans eq⟩
@@ -1111,7 +1111,7 @@ theorem site_facts {m : M} (b : MemberSite Point) (launch : b.Occurs code env m)
       rw [start] at path
       exact path
     have facts := all_solo mem alone
-    exact ⟨facts.2.2.1, u, path, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl,
+    exact ⟨⟨facts.2.2.1, facts.2.1.endsNoStatement⟩, u, path, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl,
       by simp [cells], by simp [cells]⟩
 
 /-- No row of the code ends with a self-tail transfer. -/
@@ -1131,9 +1131,8 @@ theorem facts {m : M} (path : Reaches code env launched m) (cover : CoveredIn vi
     inexhaustible := fun _ _ => rfl
     reached := .step _ made _ (.strand []) rfl (.step _ shared _ (.strand []) share_step
       (.step _ launched _ (.strand []) launch_step path))
-    faithful := ⟨cover, sitesFaithful m, locality m, ?_, FirstFrameTailsIn.of_noTail rows_noTail⟩
+    faithful := ⟨cover, sitesFaithful m, locality m, ?_, FirstFrameTailsIn.of_noTail rows_noTail, ?_⟩
     lawful := cellsLawful m
-    names := ?_
     sites := site_facts
     resources := ?_
     soloHandles := fun _ _ _ launch n path => by
