@@ -1183,18 +1183,16 @@ def Env.past (E : Env σ) (d : Cond) : Nat → String → String
       else x
     | _ => x
 
-/-- The version a write to the target of the condition `c` is made over. -/
-def Env.base (E : Env σ) (c : Cond) (other : String) : String := E.past c E.st.nodes.length other
-
-/-- `Env.base`, and where that is a conditional version whose condition `d`
+/-- `Env.past`, and where that is a conditional version whose condition `d`
 includes, the version it holds then. -/
 def Env.along (E : Env σ) (d : Cond) (x : String) : VerKey :=
-  match E.st.node? (E.base d x) with
-  | some ⟨name, .ver (.cond c none chosen other), ty⟩ =>
+  let y := E.past d E.st.nodes.length x
+  match E.st.node? y with
+  | some ⟨_, .ver (.cond c none chosen other), ty⟩ =>
     if E.splits c chosen other ty && c.all d.contains then
-      if (E.chosenPath c chosen other).isSome then .taken name else .node chosen
-    else .node name
-  | _ => .node (E.base d x)
+      if (E.chosenPath c chosen other).isSome then .taken y else .node chosen
+    else .node y
+  | _ => .node y
 
 /-- What a conditional version holds in each way it keeps the old content. -/
 def Env.kept (E : Env σ) (x other : String) : Tr σ (List Nat) :=
@@ -1278,7 +1276,7 @@ def verTr (E : Env σ) (n : SNode σ) : Tr σ (List (Nat × VerDef)) := do
       let os ← E.kept n.name other
       match E.chosenPath c chosen other with
       | some place => do
-        let o ← E.ver (.node (E.base c other))
+        let o ← E.ver (E.along c other)
         let new ← E.ver (.taken n.name)
         let p ← pathTr E place
         return [(self, .joined a ((new :: os).map some)), (new, .write o p .own)]

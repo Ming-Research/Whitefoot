@@ -2143,26 +2143,134 @@ theorem Base.past_mem (B : Base E v entry now hist) {d : Cond} (hd : E.caseHolds
       · rfl
     · rfl
 
-theorem taken_mem (B : Base E v entry now hist) {name chosen other : String} {c : Cond} {choice : Option TargetChoice}
-    {ty : σ.Ty} (hn : (⟨name, .ver (.cond c choice chosen other), ty⟩ : SNode σ) ∈ E.st.nodes) :
-    verMem E v (evalAll σ v E.st) (.taken name) =
-      if v.holds c && choiceHolds (evalAll σ v E.st) choice then E.mem v (evalAll σ v E.st) name
-      else E.mem v (evalAll σ v E.st) (E.base c other) := by
-  show takenMem E v (evalAll σ v E.st) (E.mem v (evalAll σ v E.st)) name = _
+theorem past_older {rest : List (SNode σ)} (hro : readsOlder rest = true)
+    (hat : ∀ k ∈ rest, E.st.node? k.name = some k) (d : Cond) : ∀ (n : Nat) (x : String),
+      (∃ k ∈ rest, k.name = x) → ∃ k ∈ rest, k.name = E.past d n x
+  | 0, _, h => h
+  | n + 1, x, h => by
+    unfold Env.past
+    split
+    · next name c choice chosen other ty hnode =>
+      split
+      · refine past_older hro hat d n other ?_
+        obtain ⟨k, hk, rfl⟩ := h
+        rw [hat k hk] at hnode
+        have he := Option.some.inj hnode
+        exact readsOlder_mem rest hro k hk other (by simp [SNode.reads, he])
+      · exact h
+    · exact h
+
+theorem along_taken {d : Cond} {x y : String} (h : E.along d x = .taken y) : y = E.past d E.st.nodes.length x := by
+  unfold Env.along at h
+  dsimp only at h
+  split at h
+  · split at h
+    · split at h
+      · cases h
+        rfl
+      · cases h
+    · cases h
+  · cases h
+
+theorem takenMem_congr {M : List (String × Option Held)} {g t t' : String → Mem} {n : SNode σ}
+    (h : ∀ c choice chosen other y, n.kind = .ver (.cond c choice chosen other) → E.along c other = .taken y →
+      t y = t' y) : takenMem E v M g t n = takenMem E v M g t' n := by
   unfold takenMem
-  rw [node?_of_mem B.names hn]
+  cases hk : n.kind with
+  | val e => rfl
+  | ver e =>
+    cases e with
+    | cond c choice chosen other =>
+      dsimp only
+      cases hy : E.along c other with
+      | taken y =>
+        dsimp only
+        rw [h c choice chosen other y hk hy]
+      | _ => rfl
+    | _ => rfl
+
+/-- `takenMem` over what it gives the older versions is what it gives over
+all. -/
+theorem takenList_fix {M : List (String × Option Held)} {g : String → Mem} :
+    ∀ (ns : List (SNode σ)), noRepeat (ns.map (·.name)) = true → readsOlder ns = true →
+      (∀ k ∈ ns, E.st.node? k.name = some k) → ∀ n ∈ ns,
+        memIn (takenList E v M g ns) n.name = takenMem E v M g (memIn (takenList E v M g ns)) n
+  | [], _, _, _, n, hn => by cases hn
+  | m :: rest, hnr, hro, hat, n, hn => by
+    obtain ⟨hm, hnr'⟩ := noRepeat_cons hnr
+    obtain ⟨hreads, hro'⟩ := readsOlder_cons hro
+    have hat' : ∀ k ∈ rest, E.st.node? k.name = some k := fun k hk => hat k (List.mem_cons_of_mem _ hk)
+    have hcons : takenList E v M g (m :: rest) =
+        (m.name, takenMem E v M g (memIn (takenList E v M g rest)) m) :: takenList E v M g rest := rfl
+    have hrest : ∀ y, (∃ k ∈ rest, k.name = y) →
+        memIn (takenList E v M g (m :: rest)) y = memIn (takenList E v M g rest) y := by
+      rintro y ⟨k, hk, he⟩
+      rw [hcons]
+      apply memIn_ne
+      rw [← he]
+      exact ne_of_noRepeat hm hk
+    have same : ∀ k : SNode σ, (∀ y ∈ k.reads, ∃ k' ∈ rest, k'.name = y) →
+        takenMem E v M g (memIn (takenList E v M g rest)) k =
+          takenMem E v M g (memIn (takenList E v M g (m :: rest))) k := by
+      intro k hk
+      refine takenMem_congr fun c choice chosen other y hkind hy => (hrest y ?_).symm
+      rw [along_taken hy]
+      exact past_older hro' hat' c _ other (hk other (by simp [SNode.reads, hkind]))
+    rcases List.mem_cons.1 hn with he | hn'
+    · rw [he]
+      have h1 : memIn (takenList E v M g (m :: rest)) m.name =
+          takenMem E v M g (memIn (takenList E v M g rest)) m := by
+        rw [hcons, memIn_self]
+      rw [h1]
+      exact same m hreads
+    · rw [hrest n.name ⟨n, hn', rfl⟩, takenList_fix rest hnr' hro' hat' n hn']
+      exact same n (readsOlder_mem rest hro' n hn')
+
+def VerKey.whole : VerKey → Bool
+  | .node _ | .taken _ => true
+  | _ => false
+
+theorem along_whole (d : Cond) (x : String) : (E.along d x).whole = true := by
+  unfold Env.along
+  dsimp only
+  split
+  · split
+    · split <;> rfl
+    · rfl
+  · rfl
+
+/-- What the version `.taken` of a conditional version holds. -/
+theorem Base.taken_mem (B : Base E v entry now hist) {name chosen other : String} {c : Cond}
+    {choice : Option TargetChoice} {ty : σ.Ty}
+    (hn : (⟨name, .ver (.cond c choice chosen other), ty⟩ : SNode σ) ∈ E.st.nodes) :
+    verMem E v (evalAll σ v E.st) (.taken name) =
+      if (v.holds c && choiceHolds (evalAll σ v E.st) choice) = true then E.mem v (evalAll σ v E.st) name
+      else verMem E v (evalAll σ v E.st) (E.along c other) := by
+  have h := takenList_fix (E := E) (v := v) (M := evalAll σ v E.st) (g := E.mem v (evalAll σ v E.st)) E.st.nodes
+    (wf_parts B.wf).1 (wf_parts B.wf).2.1 (fun k hk => node?_of_mem B.names hk) _ hn
+  refine Eq.trans h ?_
+  unfold takenMem
+  dsimp only
+  have hw := along_whole (E := E) c other
+  cases ha : E.along c other with
+  | node y => rfl
+  | taken y => rfl
+  | _ =>
+    rw [ha] at hw
+    simp [VerKey.whole] at hw
 
 /-- Where a condition holds, the version it leads to has the content. -/
 theorem Base.along_mem (B : Base E v entry now hist) {d : Cond} (hd : E.caseHolds v d = true) (x : String)
     (q : List PathVal) : verMem E v (evalAll σ v E.st) (E.along d x) q = E.mem v (evalAll σ v E.st) x q := by
   refine Eq.trans ?_ (B.past_mem hd q E.st.nodes.length x)
-  show _ = E.mem v (evalAll σ v E.st) (E.base d x) q
   unfold Env.along
+  dsimp only
+  generalize E.past d E.st.nodes.length x = y
   split
   · next name c chosen other ty hnode =>
     obtain ⟨hmem, he⟩ := node?_mem hnode
     dsimp only at he
-    rw [← he]
+    subst he
     split
     · next hyes =>
       rw [Bool.and_eq_true] at hyes
@@ -2176,8 +2284,8 @@ theorem Base.along_mem (B : Base E v entry now hist) {d : Cond} (hd : E.caseHold
         intro t ht
         exact List.all_eq_true.1 hd t (by simpa using List.all_eq_true.1 hyes t ht)
       split
-      · rw [taken_mem B hmem, ht]
-        rfl
+      · refine (congrFun (B.taken_mem hmem) q).trans ?_
+        rw [if_pos (by simp [ht, choiceHolds])]
       · have h1 := B.cond_mem hmem hok.2 q
         rw [ht] at h1
         exact h1.symm
@@ -2273,21 +2381,19 @@ theorem Base.taken_hold (B : Base E v entry now hist) {f : RelFrame σ.toRelSett
     (ht : ([chosen, other].all fun y => (E.st.tyOf y).any (σ.sameTy ty)) = true) {place : SPath}
     (hplace : E.chosenPath c chosen other = some place) {self new o : Nat} {p : List Der.Step}
     (hself : E.ver (.node name) = .ok self) (hnew : E.ver (.taken name) = .ok new) (hp : pathTr E place = .ok p)
-    (ho : E.ver (.node (E.base c other)) = .ok o) (js : List Der.Join) :
+    (ho : E.ver (E.along c other) = .ok o) (js : List Der.Join) :
     ((v.holds c && choiceHolds (evalAll σ v E.st) choice) = true → ∀ q, J.mem self q = J.mem new q) ∧
       Der.VerDef.holds J new js (.write o p .own) := by
   refine ⟨fun hb q => ?_, write_holds (fun q h1 h2 => ?_) (fun ver path rest he => by cases he) fun a he => by cases he⟩
-  · rw [ver_mem hJ hself, ver_mem hJ hnew, taken_mem B hn, hb]
-    rfl
-  · rw [ver_mem hJ hnew, ver_mem hJ ho, taken_mem B hn]
-    show _ = E.mem v (evalAll σ v E.st) (E.base c other) q
+  · rw [ver_mem hJ hself, ver_mem hJ hnew, B.taken_mem hn, if_pos hb]
+  · rw [ver_mem hJ hnew, ver_mem hJ ho, B.taken_mem hn]
     cases hb : v.holds c && choiceHolds (evalAll σ v E.st) choice with
     | false => rfl
     | true =>
       have hcase : E.caseHolds v c = true := by
         rw [← holds_iff hc]
         exact (Bool.and_eq_true_iff.1 hb).1
-      refine Eq.trans ?_ (B.past_mem hcase q E.st.nodes.length other).symm
+      rw [B.along_mem hcase other q]
       have h3 := B.cond_mem hn ht q
       rw [hb] at h3
       refine Eq.trans h3 ?_
