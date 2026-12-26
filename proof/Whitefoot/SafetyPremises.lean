@@ -277,7 +277,7 @@ acceptance (part L8), and what chapter 8 concludes from covered states.
   that each reference the clauses of a loop's header or of an invariant
   statement read through points where the state records (`ReadSources`,
   `ClauseReadsAvailable`, #2001), and each that an exit's clauses read through
-  (`ExitSources`, #1994); that each write leaves a value (`WriteGives`, #1998
+  (`ExitSources`, #1994); that each write leaves a value (`WriteGives`, #2033
   and #2025 for a row's writes, #1994 and #1995 about a call); and that each
   value whose measure a relation of the state reads has its type
   (`MeasuresTyped`, #1967).
