@@ -42,6 +42,8 @@ structure SlotsAlike (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned �
   slot : tc.segmented b = false → ∀ (a : Owned) (n h c : Nat), Fit b a → wordIn a Layout.len = some n →
     wordIn a Layout.head = some h → wordIn a Layout.cap = some c →
     ∀ (z : Int) (k : Nat), σ.slot t a z = some k → ∃ j : Nat, z = (j : Int) ∧ j < n ∧ k = (tc.subscript b).slot h c j
+  found : tc.segmented b = false → ∀ (a : Owned) (n h c : Nat), Fit b a → wordIn a Layout.len = some n →
+    wordIn a Layout.head = some h → wordIn a Layout.cap = some c → ∀ j < n, (σ.slot t a ((j : Nat) : Int)).isSome = true
   page : tc.segmented b = false → ∀ (a : Owned) (n h c : Nat), Fit b a → wordIn a Layout.len = some n →
     wordIn a Layout.head = some h → wordIn a Layout.cap = some c →
     ∀ (x : String) (idx : String → Option Int) (z : Nat) (ks : List Nat), idx x = some (z : Int) →
@@ -54,7 +56,7 @@ structure SlotsAlike (σ : StateSetting) (tc : TypeCells T) (Fit : T → Owned �
   segment : tc.segmented b = true → ∀ (a : Owned) (n h c : Nat), Fit b a → wordIn a Layout.len = some n →
     wordIn a Layout.head = some h → wordIn a Layout.cap = some c →
     ∀ (x : String) (idx : String → Option Int) (z : Nat) (ks : List Nat), idx x = some (z : Int) →
-      σ.rowSlots t a (.segment x) idx = some ks → ks = [] ∨ z < n ∧ ∃ lo hi, tc.segmentExtent b a z = some (lo, hi) ∧
+      σ.rowSlots t a (.segment x) idx = some ks → n ≤ z ∧ ks = [] ∨ z < n ∧ ∃ lo hi, tc.segmentExtent b a z = some (lo, hi) ∧
         lo ≤ hi ∧ hi ≤ c ∧ ks = (offsets lo hi).map ((tc.subscript b).slot h c)
 
 /-- An observation of a value of the state's type and a path of chapter 9's
@@ -236,14 +238,22 @@ def Goes (σ : StateSetting) (tc : TypeCells T) (d : FormalReads) (idx : String 
   | some _ => RunSeen σ tc (Shaped tc) idx val ty o ts ∧ (∃ u, tc.elem t = some u ∧ RunTyped tc u ts) ∧
       ∀ b lo hi, ts = [.range b lo hi] → tc.entryView t = none
 
+/-- An observation and the steps it goes the way of end together, at a place and at no
+measure, and each subscript has the value its symbol has. -/
+def Whole (val : Valuation) (o : ObservationPath) (ts : List (StepR T)) : Prop :=
+  o.length = ts.length ∧ (∀ m, StepR.measure m ∉ ts) ∧ (∀ m, ObservationStep.measure m ∉ o) ∧
+    ∀ (i : Nat) (z : Int) (b : T) (s : Sym), o[i]? = some (.index z) → ts[i]? = some (.index b s) →
+      z = ((val s : Nat) : Int)
+
 /-- The regions of the parameter `d` are the compared paths of `self` at it, where `ty`
 is the state's type for what it refers to and `t` chapter 7's type of the parameter.
 
 - `read`: each region goes the way of a compared path. The length of a range is in no
   place, and a contract's read of it is not compared [REF-4].
 - `written`: each region counted as written goes the way of a written path.
-- `counted`: each written path is the way of a region counted as written, and is that
-  of a measure only where the region is. -/
+- `counted`: each written path is the way of a region counted as written, the whole of
+  it where that is no measure (`Whole`), and is that of a measure where the region
+  is. -/
 structure ParameterListed [ContractReads K] (σ : StateSetting) (tc : TypeCells T) (self : Boundary T K)
     (o : OverlapAt T) (d : FormalReads) (ty : σ.Ty) (t : T) : Prop where
   read : ∀ eval val, CoversRead self o (positionTerms σ d) eval val → ∀ r ∈ d.regions σ eval false,
@@ -256,7 +266,8 @@ structure ParameterListed [ContractReads K] (σ : StateSetting) (tc : TypeCells 
   counted : ∀ eval val, CoversRead self o (positionTerms σ d) eval val →
     ∀ c ts, (true, c) ∈ comparedCovers self → o.resolve c = some (.path ⟨.refParam d.parameter, ts⟩) →
       ∃ row ∈ d.writes, Goes σ tc d (fun x => eval (.name x)) val ty t (row.region eval) ts ∧
-        (row.measured = true → ∃ m, ts.getLast? = some (.measure m))
+        (row.measured = false → Whole val (row.region eval) ts) ∧
+        (row.measured = true → ∃ m, StepR.measure m ∈ ts)
 
 /-- The regions the states of the symbolic code read of each parameter are compared
 paths of chapter 9, at each point, in the state after any of the acts of an edge.

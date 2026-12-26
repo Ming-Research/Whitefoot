@@ -460,7 +460,7 @@ theorem seen_found {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (alik
       · exact word_here he.layout ha (Or.inl rfl) hq hd hp
       · exact mark _ rfl hs hp
       · rcases he.segment runs a n d c fit wn wh wc y idx (val s) ks hy hks with
-          none_ | ⟨below, lo, hi, ext, ord, top, rfl⟩
+          ⟨_, none_⟩ | ⟨below, lo, hi, ext, ord, top, rfl⟩
         · rw [none_] at hk
           cases hk
         · obtain ⟨j, hj, rfl⟩ := List.mem_map.1 hk
