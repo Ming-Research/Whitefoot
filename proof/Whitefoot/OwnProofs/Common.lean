@@ -390,8 +390,12 @@ theorem controlMatches_tail {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgra
     evs.any Ev.isTailCall = true ∧ nodeOf entry = some (fn, 0) ∧ args.map (·.1) = c.body.boundNames ∧
       releasesMatch c.tc val store act (nodeReleases c st0 evs).1 rel = true := by
   unfold controlMatches at h
-  simp only [Bool.and_eq_true, beq_iff_eq] at h
-  exact ⟨h.2.1, h.2.2.1, h.2.2.2, h.1⟩
+  have both := Bool.and_eq_true_iff.mp h
+  have h2 := both.2
+  split at h2
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h2
+    exact ⟨h2.1, h2.2.1, h2.2.2, both.1⟩
+  · cases h2
 
 /-- The releases an admitted control leaves on its node's edge are the node's,
 in order [STOR-3]. -/

@@ -1009,7 +1009,10 @@ private theorem below_level (act : ActId) :
         have le : Le c (o, 0) := h.1
         have eq : c = (o, 0) := Prod.ext le.1 (Nat.le_zero.mp le.2)
         exact absurd (show Root.binding c x = .binding (o, 0) x by rw [eq]) (h.2 x)
-      | _ => trivial
+      | constant _ => trivial
+      | state _ => trivial
+      | frozen _ => exact h.1.elim
+      | word _ => exact h.1.elim
     · rintro r h x rfl
       have le : Le (o, 0) (0 :: o, 0) := h
       have len := congrArg List.length le.1
@@ -1023,7 +1026,10 @@ private theorem below_level (act : ActId) :
         have ne : c.2 ≠ n + 1 := fun eq =>
           h.2 x (show Root.binding c x = .binding (o, n + 1) x by rw [show c = (o, n + 1) from Prod.ext le.1 eq])
         exact ⟨le.1, Nat.le_of_lt_succ (Nat.lt_of_le_of_ne le.2 ne)⟩
-      | _ => trivial
+      | constant _ => trivial
+      | state _ => trivial
+      | frozen _ => exact h.1.elim
+      | word _ => exact h.1.elim
     · rintro r h x rfl
       have le : Le (o, n + 1) (o, n) := h
       exact Nat.not_succ_le_self n le.2
@@ -1295,8 +1301,8 @@ private theorem pushOf {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : 
       have farT := (selected_iff ht).mp (far z hz).1
       refine ⟨fun q hq => ⟨nearT.1 q hq, off _ (farT.1 q hq)⟩, fun q hq => ?_⟩
       rcases List.mem_append.mp hq with hb | hk
-      · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hb
-        have base := Option.mem_toList.mp hb
+      · obtain ⟨b, mem, rfl⟩ := List.mem_map.mp hb
+        have base := Option.mem_toList.mp mem
         exact ⟨nearT.2 b base, off _ (farT.2 b base)⟩
       · exact ⟨(near z hz).2 q hk, off _ ((far z hz).2 q hk)⟩
   case start entry args dest next walk =>
@@ -2208,7 +2214,7 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
     split at hc
     · rename_i m₃ he
       cases hc
-      exact inv_set ((Strands.setStrand_strands _ _).trans (by rw [OwnStep.share_strands he])) hM1s
+      exact inv_set (Strands.setStrand_strands _ _) ((OwnStep.share_strands he).trans hM1s)
         (by simp only [setStrand_store]; exact refs.after (Plain.share .refl he)) old
         (sx'.top hx rfl rfl rfl rfl rfl fun _ h => h) (owed rfl)
     · cases hc
@@ -2219,7 +2225,7 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
     · split at hc
       · rename_i m₃ he
         cases hc
-        exact inv_set ((Strands.setStrand_strands _ _).trans (by rw [OwnStep.begin_strands he])) hM1s
+        exact inv_set (Strands.setStrand_strands _ _) ((OwnStep.begin_strands he).trans hM1s)
           (by simp only [setStrand_store]; rw [begin_store he]; exact refs) old
           (sx'.congr rfl rfl fun _ h => h) (owed rfl)
       · cases hc
@@ -2230,7 +2236,7 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
       cases hc
       have none : ∀ a, Pending.drop a ∈ pend ++ x.pending → Pending.drop a ∈ x.pending := fun a mem =>
         (List.mem_append.mp mem).resolve_left (ReplaySteps.complete_noDrop _ he a)
-      exact inv_set ((Strands.setStrand_strands _ _).trans (by rw [OwnStep.complete_strands _ he])) hM1s
+      exact inv_set (Strands.setStrand_strands _ _) ((OwnStep.complete_strands _ he).trans hM1s)
         (by simp only [setStrand_store]; rw [complete_store _ he]; exact refs) old
         (sx'.top hx rfl rfl rfl rfl rfl none) fun a _ _ mem _ => (idle a (none a mem)).elim
     · cases hc
@@ -2258,7 +2264,7 @@ private theorem idle {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame
     (h : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f) (c : ActId) :
     ¬ Owes m.strands f.act c := by
   rintro ⟨x, hx, g, rest, frames, act, mem⟩
-  obtain ⟨shape, own⟩ := Strands.reached_inv1 h.1 h.2.2.1
+  obtain ⟨shape, own⟩ := reached_inv1 h.1 h.2.2.1
   obtain ⟨_, _, found, empty, _, callers, stack⟩ := run
   have hst : st ∈ m.strands := List.mem_of_find?_eq_some found
   have one := (own x hx g (by rw [frames]; exact List.mem_cons_self)).1
@@ -2363,9 +2369,9 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
               (x : Strand P) (accs : List Access) (eff : List Effect), M1.strands = m.strands ∧
               (∀ o, M1.counts o = m.counts o) ∧ M1.store = t ∧ x.frames = st.frames ∧
               x.result = st.result ∧ x.pending = [] ∧ applyControl R.env M1 x f callers ctl accs eff = .next u e :=
-            ⟨_, _, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
-              fun o => by rw [Strands.noteClaims_counts, StepWalk.counts_emit] <;> rfl,
-              by simp only [Machine.noteClaims_store, Machine.emit_store], by simp [hfr], by rfl, hp, hu⟩
+            ⟨m.afterRow st.id t evs, { st with steps := st.steps + 1, frames := f :: callers }, _, _,
+              Machine.afterRow_strands _ _ _ _, fun o => Machine.afterRow_counts _ _ _ _ o,
+              Machine.afterRow_store _ _ _ _, hfr.symm, rfl, hp, hu⟩
           exact control hu hM1s hM1c (by rw [hM1t]; exact post) inv.2 grow pos (hxf.trans hfr)
             (stk.congr hxf hxr fun a mem => by rw [hxp] at mem; cases mem) pushed
             (HostCalls.supplied_at h.1 run hc res) (fun a mem => by rw [hxp] at mem; cases mem)
@@ -2666,7 +2672,9 @@ theorem arguments (d : RowWhole C P Ty) : Passed d.m.counts d.f.origin d.ctl := 
   case tail =>
     intro z hz ts ht
     have near := (pushed z hz).1
-    have out := ((selected_iff (a := d.f.act) ht).mp near.1).outside orig.symm lt
+    have out : ts.all (outsideAct (d.f.origin, (d.m.counts d.f.origin).acts)) = true ∧
+        z.2.base.all (fun b => outsideAct (d.f.origin, (d.m.counts d.f.origin).acts) b.toPlace) = true :=
+      ((selected_iff (a := d.f.act) ht).mp near.1).outside orig.symm lt
     exact ⟨out.1, places_outside (support := z.2.support) out.2 (near.2.outside orig.symm lt)⟩
   case start => exact fun z hz => pushed z hz
 

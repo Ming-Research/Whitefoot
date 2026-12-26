@@ -443,6 +443,7 @@ def nameTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tra
     obtain rfl : b = b' := Option.some.inj (body.symm.trans hb)
     exact names
 
+omit [DecidableEq Ty] [Code C P] in
 /-- A binding whose activation holds references under such names alone holds
 none where it is no reference variable and no entry copy. -/
 private theorem no_ref {R : Realized C P Ty} {g : Frame P} {u : Store} {fn j : Nat} {b : Body Ty} {x : String}

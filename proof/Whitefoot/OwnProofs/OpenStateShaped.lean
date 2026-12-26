@@ -507,6 +507,7 @@ theorem control_apart (reach : R.Reached m) (S : Hold.RowStep R m st f callers u
   | atomicBegin o' hd n => exact .of_eq (atomicBegin_store hss)
   | atomicEnd n => exact .of_eq (atomicEnd_store hss)
   | call entry args dests resume => exact call_same hss (away _)
+  | tail entry args rel => exact ControlSame.tail_same hss (away _)
   | start entry args dest n walk => exact start_same hss (away _)
   | ret r => exact ret_same hss S.hred (away _) fun d hd => .other (ret r rfl d hd)
   | input dest n => exact input_ctl_same hss S.hred (.other (off dest List.mem_cons_self rfl))

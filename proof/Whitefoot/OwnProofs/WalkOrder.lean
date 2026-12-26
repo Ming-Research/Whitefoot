@@ -217,6 +217,14 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
     simp only [applyControl] at h
     cases h
     simp [Machine.setStrand, Machine.setCounts, emit_walks]
+  case tail =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    split at h
+    · cases h
+    cases h
+    simp [Machine.setStrand, Machine.setCounts, emit_walks]
   case ret =>
     cases callers <;> simp only [applyControl] at h
     all_goals repeat' split at h

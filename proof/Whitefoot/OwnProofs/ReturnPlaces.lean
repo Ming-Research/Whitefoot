@@ -151,7 +151,7 @@ theorem call_apart (d : RowDone C P Ty) {entry resume : P} {args : List (String 
     unfold underRow at h
     simpa using (Bool.and_eq_true_iff.mp h).1
   have kept : CallScope.EntriesFrom d.m.store d.store d.f.act :=
-    CallScope.EntriesFrom.row d.reached d.running (by rw [← ctl]; exact d.ran) _
+    CallScope.EntriesFrom.row d.reached d.running d.ran _
   have entries : ∀ name, l.known.root = .refParam name →
       rootSel d.store d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
     intro name root
@@ -575,6 +575,13 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
     · rw [strand_eq_of_id reach hy S.hmem same, stack]
       exact kept fun _ h => nomatch h
     · exact vacant_same (fun k hk q hq o root => others y hy same o (dest_held reach live hy hk hq root)) (old y hy)
+  | tail entry args rel =>
+    have h2 := tail_strands hss
+    rw [S.hM1s] at h2
+    exact set_vacant_one (st := st) reach live old h2 rfl others
+      (vacant_head (f := f) (f' :=
+        { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := f.dests, origin := f.origin }) rfl
+        (kept fun _ h => nomatch h))
   | _ => exact False.elim S.rf.edge
 
 end Controls

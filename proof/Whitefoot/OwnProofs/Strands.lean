@@ -1612,7 +1612,20 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
           | endExecution name args status dest =>
             unfold StrandsShape; rw [ctlEnd_strands hss, hM1s]
             exact hsh'
-          | _ => exact False.elim stays
+          | tail entry args rel =>
+            unfold StrandsShape; rw [tail_strands hss, hM1s]
+            refine hsh'.step hst hmem rfl rfl rfl rfl rfl hcomp hcomp rfl ?_ ?_ (.inl hmode) ?_
+            · rw [hfr]
+              exact lastFn_head (fst_eq stays hfn)
+            · intro g hg
+              rcases List.mem_cons.mp hg with rfl | hg
+              · show (nodeOf entry).isSome = true
+                simp [show nodeOf entry = some (fn, 0) from stays]
+              · exact atf g (List.mem_cons_of_mem _ hg)
+            · intro g hg i hi
+              rcases List.mem_cons.mp hg with rfl | hg
+              · simp at hi
+              · exact kc g hg i hi
     · obtain ⟨st', h2, hid, hres, hred, hwit, hhold, hcp, hrs, hmd, hfr'⟩ :=
         joining_strands hend hs hcomp hexh hp hmode hfr hss
       obtain ⟨fn, j, b, node, hg, hb, hnd, ⟨k, hn, _⟩, _, _⟩ := hjoin

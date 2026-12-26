@@ -112,7 +112,7 @@ theorem ordinary (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.f
     · refine ⟨fn, r, b, a, waits.point, waits.body, waits.state, ?_⟩
       rw [Machine.afterRow_store, List.append_assoc]
       exact here.agrees left' share nd held
-    · refine waitsAt_kept d.reached d.running d.ran (suffix.subset List.mem_cons_self) here.machine ?_ waiting
+    · refine waitsAt_kept d.reached d.running d.ran here.machine ?_ waiting
       intro fn' r' b' a' waits' z member valid
       have point := waits'.point
       rw [waits.point] at point

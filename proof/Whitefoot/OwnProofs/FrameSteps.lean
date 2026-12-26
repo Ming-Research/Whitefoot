@@ -1139,8 +1139,8 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
         (by exact Or.inl rfl)
       have k := kept_same (StackOrder.complete_store _ hy) (complete_silent hy)
       rw [installed, installed_trace, setStrand_strands, OwnStep.complete_strands _ hy]
-      have none_ : ∀ a, Pending.drop a ∉ st.pending ++ ys := by
-        rw [empty]
+      have none_ : ∀ a, Pending.drop a ∉ ys ++ st.pending := by
+        rw [empty, List.append_nil]
         exact ReplaySteps.complete_noDrop _ hy
       refine (old.keep fun _ _ _ a _ _ => k a).set rfl ⟨Ready.run mode ?_, .none_ none_⟩
       refine ⟨⟨id, origin, T.keep (fun x _ => k x.act) land⟩, ?_⟩

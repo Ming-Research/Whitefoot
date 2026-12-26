@@ -63,6 +63,7 @@ theorem released_refs {d : Root} {a b : Store} (h : ConsumeKeeps.Released d a b)
     rw [h.noRef v root] at targets
     cases targets
 
+omit [Code C P] in
 /-- No reference a frame reads selects a root no frame reads. -/
 theorem named_ne {d : Root} (unread : ConsumeKeeps.RootUnheld R m s d) {t : StrandId} {o : Strand P}
     (ho : m.strand? t = some o) {g : Frame P} (mem : g ∈ o.frames) {r : Root} (named : Named R m.store g r) :

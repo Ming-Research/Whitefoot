@@ -32,7 +32,7 @@ theorem stayed_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: call
     (top : Keeps R (R.val m f) m'.store st.frames f)
     (keeps : ∀ g ∈ callers, Keeps R (R.val m g) m'.store st.frames g) :
     ∀ g ∈ X.frames, Keeps R (R.val m' g) m'.store X.frames g := by
-  obtain ⟨fn, j, _, _, _, atPoint, _⟩ := top
+  obtain ⟨fn, j, _, _, _, atPoint, _⟩ := id top
   have types : R.rootTy X.frames = R.rootTy st.frames := by
     rw [stack, hfr]
     exact rootTy_top act atPoint (by rw [point]; exact atPoint)
@@ -539,14 +539,12 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
     refine allShare_step hfrom strands (xid.trans sid) wf (fun t o ne ho frames r reads => ?_) ?_
     · rw [stored]
       exact lower m.store t o.holding (apart ho frames) r reads
-    · refine moved_lands (G := G) hfrom hfr own stack rfl point body atNode left nextAt edge wf ?_ ?_ ?_ ?_
+    · refine moved_lands (G := G) hfrom hfr own stack rfl point body atNode left nextAt edge wf ?_ ?_ ?_
       · intro z hz valid _
         rw [stored]
         exact holder_of_frame shared hz valid
       · rw [stored]
         exact shared.2.2
-      · rw [stored]
-        exact (below g top).2
       · intro x hx
         rw [stored]
         exact below x (stay x hx)
@@ -600,7 +598,7 @@ theorem joining_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g 
       fun z hz valid => paths z (kept z hz valid)
     obtain ⟨wf, lands⟩ := bound_lands (G := G) hfrom hfr own stack rfl point body atNode left nextAt edge decl
       output outPaths ranges (fun z hz valid _ => holder_of_frame shared (kept z hz valid) valid) shared.2.2
-      (below g top).2 (fun x hx => below x (stay x hx)) named (dropped_outside (StackOrder.passedOutsideAt reach g.act))
+      (fun x hx => below x (stay x hx)) named (dropped_outside (StackOrder.passedOutsideAt reach g.act))
       (by
         rintro z r ⟨held, ts, root, targets, sel⟩
         have before : m.store.root? (.binding g.act z) = some held :=
@@ -741,7 +739,7 @@ theorem atomic_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g :
       rw [stored]
       exact ranges_at live hfrom.2.1 hs top
     refine allShare_step hfrom strands (xid.trans sid) wf (fun _ _ _ _ _ _ _ => by rw [stored]) ?_
-    refine moved_lands (G := G) hfrom hfr own stack rfl point body atNode left nextAt edge wf ?_ ?_ ?_ ?_
+    refine moved_lands (G := G) hfrom hfr own stack rfl point body atNode left nextAt edge wf ?_ ?_ ?_
     · intro z hz valid _
       rw [stored]
       have hz : z ∈ (evStep (ctxAt R.tc (R.pr fn) b j) a (.atomicBegin x p guard)).1.holders := by
@@ -770,8 +768,6 @@ theorem atomic_shares (hfrom : R.StepFrom m s st m') (hp : st.pending = []) {g :
         · exact (named rfl).elim
     · rw [stored]
       exact shared.2.2
-    · rw [stored]
-      exact (below g top).2
     · intro y hy
       rw [stored]
       exact below y (by rw [hfr]; exact List.mem_cons_of_mem _ hy)

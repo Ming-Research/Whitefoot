@@ -307,17 +307,20 @@ theorem writes_narrow {m m' : Machine P} {s waiting : StrandId} {upper lower : A
       rw [same] at one
       rw [fa] at two
       exact ne (one.symm.trans (two.trans hid))
-  have deep : CallScope.Deep w m'.strands := by
+  have deep : CallScope.Stays w m'.strands := by
     intro y hy
     have eq : st₁ = y := Option.some.inj (hs'.symm.trans hy)
     subst eq
     exact .inr ⟨f', by rw [shape']; simp, fa'⟩
-  have post : CallScope.Live w R (· ∈ writeEntryPlaces m.store b upper) b m' := by
+  have there : ∃ y ∈ m'.strands, ∃ z ∈ y.frames, z.act = w.act :=
+    ⟨st₁, List.mem_of_find?_eq_some hs', f', by rw [shape']; simp, fa'⟩
+  have post : CallScope.Within (· ∈ writeEntryPlaces m.store b upper) b w.act m'.store ∧
+      CallScope.Located w R.nodeOf m'.strands := by
     unfold stepBy at step
     simp only [hu] at step
     split at step
     · cases step
-      exact CallScope.strandStep (u := u) reach ⟨within_writes, loc⟩ hu deep
+      exact CallScope.step_kept (u := u) reach body within_writes loc hu deep there
     · cases step
   obtain ⟨within, ⟨y, hy, above, a, rest, stack, _, away, tail, eq, k, here⟩, _⟩ := post
   have same : st₁ = y := Option.some.inj (hs'.symm.trans hy)

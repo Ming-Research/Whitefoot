@@ -209,6 +209,7 @@ theorem step_waits {c : C} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat →
             rw [e, hs] at found
             rw [← Option.some.inj found] at hh
             exact running hmode hh
+          | tail entry args rel => exact .inl (quiet (tail_strands hss) rfl (here rfl) keep)
           | _ => simp [Control.realizable, Control.concurrent] at ok
     · obtain ⟨st', h2, id', _, _, _, _, _, _, hmd, _⟩ := joining_strands hend hs hcomp hexh hp hmode hfr hss
       exact .inl (quiet h2 id' (running hmd) same)

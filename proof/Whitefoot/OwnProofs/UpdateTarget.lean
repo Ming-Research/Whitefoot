@@ -95,7 +95,7 @@ theorem row_source (d : RowWhole C P Ty) {p : RPlace Ty} {fa : Nat} {args : List
       (StateHeld.Opened d.R { d.f with point := resume }) d.m.store q := by
   obtain ⟨_, stack⟩ := d.running.2.2.2.2.2
   refine target_source d last (by rw [ctl]; exact List.mem_singleton_self _)
-    (CallScope.EntriesFrom.row d.reached d.running (by rw [← ctl]; exact d.ran) _) fun o root => ?_
+    (CallScope.EntriesFrom.row d.reached d.running d.ran _) fun o root => ?_
   exact ((StateHeld.row_leaves atomicStackHolds d.reached d.running stack d.ran).calls entry actual [q] resume
     ctl o (.inr ⟨q, List.mem_singleton_self _, root⟩)).imp_left And.right
 

@@ -508,6 +508,15 @@ private theorem control_ok (hm : ReleaseTrace m) (hb : bounded m) {env : Env} {s
     cases h
     let act : ActId := (f.origin, (m.counts f.origin).acts)
     exact emit_quiet (m := {m with store := bindArgs m.store act args}) hm st.id _ (bind_quiet act args)
+  case tail entry args rel =>
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    split at h
+    · cases h
+    cases h
+    let act : ActId := (f.origin, (m.counts f.origin).acts)
+    exact emit_quiet (m := {m with store := bindArgs m.store act args}) hm st.id _ (bind_quiet act args)
   case ret r =>
     have ht := emit_quiet hm st.id (activationEnd m f.act)
       (by

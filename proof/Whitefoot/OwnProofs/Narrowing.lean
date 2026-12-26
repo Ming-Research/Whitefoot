@@ -400,6 +400,10 @@ def Located (w : Call) (nodes : P → Option (Nat × Nat)) (xs : List (Strand P)
 def Deep (w : Call) (xs : List (Strand P)) : Prop :=
   ∀ y, strandAt xs w.strand = some y → w.depth < y.frames.length
 
+/-- The stack still has a frame at the depth, or the activation itself. -/
+def Stays (w : Call) (xs : List (Strand P)) : Prop :=
+  ∀ y, strandAt xs w.strand = some y → w.depth < y.frames.length ∨ ∃ z ∈ y.frames, z.act = w.act
+
 private theorem Located.top (loc : Located w nodes xs) (hs : strandAt xs sid = some st)
     (fr : st.frames = f :: fs) (eq : f.act = w.act) : ∃ j, nodes f.point = some (w.fn, j) := by
   obtain ⟨mem, id⟩ := strandAt_some hs
@@ -460,7 +464,7 @@ private theorem Move.away (move : Move w nodes fs gs) (old : Away w fs) : Away w
   | pop => exact fun z hz => old z (List.mem_cons_of_mem _ hz)
 
 private theorem Move.marked (move : Move w nodes fs gs) (old : Marked w nodes fs)
-    (deep : w.depth < gs.length) : Marked w nodes gs := by
+    (deep : w.depth < gs.length ∨ ∃ z ∈ gs, z.act = w.act) : Marked w nodes gs := by
   induction move with
   | same => exact old
   | @top f g rest act point =>
@@ -495,7 +499,7 @@ private theorem Move.marked (move : Move w nodes fs gs) (old : Marked w nodes fs
       obtain ⟨above, a, below, shape, len, _⟩ := old
       rw [size, shape, List.length_append, List.length_cons, len]
       omega
-    obtain ⟨above, a, below, shape, len, away, older, eq, here⟩ := ih old kept
+    obtain ⟨above, a, below, shape, len, away, older, eq, here⟩ := ih old (.inl kept)
     refine ⟨g :: above, a, below, by simp [shape], len, ?_, older, eq, here⟩
     intro z hz
     rcases List.mem_cons.mp hz with rfl | hz
@@ -506,14 +510,16 @@ private theorem Move.marked (move : Move w nodes fs gs) (old : Marked w nodes fs
     cases above with
     | nil =>
       cases shape
-      omega
+      rcases deep with lt | ⟨z, hz, same⟩
+      · omega
+      · exact (older z hz same).elim
     | cons _ tail =>
       cases shape
       exact ⟨tail, a, below, rfl, len, fun z hz => away z (List.mem_cons_of_mem _ hz), older, eq, here⟩
 
 private theorem Located.set (loc : Located w nodes xs) (hs : strandAt xs sid = some x)
     (id : y.id = x.id) (move : Move w nodes x.frames y.frames)
-    (deep : Deep w (setL xs y)) : Located w nodes (setL xs y) := by
+    (deep : Stays w (setL xs y)) : Located w nodes (setL xs y) := by
   obtain ⟨⟨z, hz, mark⟩, other⟩ := loc
   constructor
   · by_cases same : z.id = y.id
@@ -563,7 +569,7 @@ private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Ac
     (id : x.id = st.id) (xf : x.frames = st.frames)
     (point : nodes f.point = some (g, j)) (stays : ControlStays nodes g node ctl)
     (vals : HostCalls.supplied env m f.origin ctl)
-    (hc : applyControl env m x f fs ctl accs eff = .next u effects) (deep : Deep w u.strands)
+    (hc : applyControl env m x f fs ctl accs eff = .next u effects) (deep : Stays w u.strands)
     (other : ∀ entry args rel, ctl ≠ .tail entry args rel) :
     Within chosen b w.act u.store ∧ Located w nodes u.strands := by
   have replace (y : Strand P) (shape : u.strands = setL m.strands y) (hid : y.id = st.id)
@@ -708,9 +714,10 @@ private theorem transfer {g j : Nat} {env : Env} {accs : List Access} {eff : Lis
     (hs : strandAt m.strands sid = some st) (fr : st.frames = f :: fs) (id : x.id = st.id)
     (point : nodes f.point = some (g, j)) (enters : nodes entry = some (g, 0))
     (hc : applyControl env m x f fs (.tail entry args rel) accs eff = .next u effects)
-    (deep : Deep w u.strands) :
+    (deep : Stays w u.strands) :
     ∃ (a : ActId) (pos : 0 < a.2), Within chosen b a u.store ∧
-      Located { w with act := a, positive := pos } nodes u.strands := by
+      Located { w with act := a, positive := pos } nodes u.strands ∧
+      (a = w.act ∨ ∀ y ∈ u.strands, Away w y.frames) := by
   have strands := tail_strands hc
   have fresh : w.act ≠ (f.origin, (m.counts f.origin).acts) := by
     intro eq
@@ -718,6 +725,7 @@ private theorem transfer {g j : Nat} {env : Env} {accs : List Access} {eff : Lis
     exact Nat.lt_irrefl _ count
   by_cases same : f.act = w.act
   · refine ⟨_, positive, by rw [tail_store hc]; exact bound same, ?_⟩
+    refine And.comm.mp ?_
     obtain ⟨mem, ident⟩ := strandAt_some hs
     have here : sid = w.strand := by
       apply Classical.byContradiction
@@ -725,7 +733,7 @@ private theorem transfer {g j : Nat} {env : Env} {accs : List Access} {eff : Lis
       exact loc.2 st mem (by rwa [ident]) f (by rw [fr]; exact List.mem_cons_self) same
     obtain ⟨k, at'⟩ := loc.top hs fr same
     obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans at'))
-    obtain ⟨z, hz, above, a, below, shape, len, away, _⟩ := loc.1
+    obtain ⟨z, hz, above, a, below, shape, len, away, older, _⟩ := loc.1
     rw [← here, hs] at hz
     obtain rfl := Option.some.inj hz
     rw [fr] at shape
@@ -735,6 +743,17 @@ private theorem transfer {g j : Nat} {env : Env} {accs : List Access} {eff : Lis
       | cons a' tail =>
         rw [← (List.cons.inj shape).1] at away
         exact (away f List.mem_cons_self same).elim
+    refine ⟨.inr ?_, ?_⟩
+    · rw [strands]
+      intro y hy
+      obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hy
+      split
+      · intro z hz
+        rcases List.mem_cons.mp hz with rfl | hz
+        · exact fresh.symm
+        · exact older z (by rw [← rest]; exact hz)
+      · rename_i ne
+        exact loc.2 v hv fun eq => ne (beq_iff_eq.mpr (eq.trans (id.trans (ident.trans here)).symm))
     rw [strands]
     refine ⟨⟨_, strandAt_setL_self (here ▸ hs) id.symm, [], _, fs, rfl, by rw [rest]; exact len,
       (fun _ h => nomatch h), ?_, rfl, 0, enters⟩, ?_⟩
@@ -746,7 +765,7 @@ private theorem transfer {g j : Nat} {env : Env} {accs : List Access} {eff : Lis
       · intro ne
         exact (ne (id.trans (ident.trans here))).elim
       · exact fun _ z hz => newer v hv z hz
-  · refine ⟨w.act, w.positive, by rw [tail_store hc]; exact old.bind fresh args, ?_⟩
+  · refine ⟨w.act, w.positive, by rw [tail_store hc]; exact old.bind fresh args, ?_, .inl rfl⟩
     rw [strands] at deep ⊢
     exact loc.set hs id (by rw [fr]; exact .swap same fresh.symm) deep
 
@@ -762,8 +781,9 @@ def Live (w : Call) (R : Realized C P Ty) (chosen : Place → Prop) (b : Body Ty
 
 private theorem step_at (h : R.Reached m) (hb : R.prog[w.fn]? = some b) (old : Within chosen b w.act m.store)
     (loc : Located w R.nodeOf m.strands) (hu : stepStrand R.code R.env m sid = .next u effects)
-    (deep : Deep w u.strands) : ∃ (a : ActId) (pos : 0 < a.2), Within chosen b a u.store ∧
-      Located { w with act := a, positive := pos } R.nodeOf u.strands := by
+    (deep : Stays w u.strands) : ∃ (a : ActId) (pos : 0 < a.2), Within chosen b a u.store ∧
+      Located { w with act := a, positive := pos } R.nodeOf u.strands ∧
+      (a = w.act ∨ ∀ y ∈ u.strands, Away w y.frames) := by
   have shape := reached_strands h.1 h.2.2.1
   obtain ⟨hend, ⟨st, hs, hc⟩, hex⟩ := stepStrand_next_shape hu
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
@@ -782,7 +802,7 @@ private theorem step_at (h : R.Reached m) (hb : R.prog[w.fn]? = some b) (old : W
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hu
         cases hu
-        refine ⟨w.act, w.positive, old.plain (StackOrder.Plain.release (u := m₃) .refl hr), ?_⟩
+        refine ⟨w.act, w.positive, old.plain (StackOrder.Plain.release (u := m₃) .refl hr), ?_, .inl rfl⟩
         rw [setStrand_strands, release_strands hr] at deep ⊢
         exact loc.set hs rfl .same deep
     | endOfLife o recv =>
@@ -792,7 +812,7 @@ private theorem step_at (h : R.Reached m) (hb : R.prog[w.fn]? = some b) (old : W
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hu
         cases hu
-        refine ⟨w.act, w.positive, old.plain (StackOrder.life_plain (u := m₃) h hr), ?_⟩
+        refine ⟨w.act, w.positive, old.plain (StackOrder.life_plain (u := m₃) h hr), ?_, .inl rfl⟩
         rw [setStrand_strands, endOfLife_strands hr] at deep ⊢
         exact loc.set hs rfl .same deep
     | drop a =>
@@ -800,7 +820,7 @@ private theorem step_at (h : R.Reached m) (hb : R.prog[w.fn]? = some b) (old : W
       split at hu
       · cases hu
       · cases hu
-        refine ⟨w.act, w.positive, ?_, ?_⟩
+        refine ⟨w.act, w.positive, ?_, ?_, .inl rfl⟩
         · simp only [Machine.setStrand, Machine.dropActivation_store, Machine.emit_store]
           exact old.plain (.drop .refl a)
         · rw [setStrand_strands, Machine.dropActivation_strands, Machine.emit_strands] at deep ⊢
@@ -861,34 +881,48 @@ private theorem step_at (h : R.Reached m) (hb : R.prog[w.fn]? = some b) (old : W
               exact Nat.lt_irrefl _ lt
             · rw [hMc]
               exact (FrameStep.inv_reaches h.2.2.1 (FrameStep.inv_start R.code)).first _
-          refine ⟨w.act, w.positive, control (w := w) (b := b) (chosen := chosen) (sid := sid) (st := st)
+          obtain ⟨kept, there⟩ := control (w := w) (b := b) (chosen := chosen) (sid := sid) (st := st)
             (m := M) (x := { st with frames := f :: callers, steps := st.steps + 1 })
             (by rw [hMt]; exact post) (by rw [hMs]; exact loc) (by rw [hMc]; exact loc.counted h)
             (by rw [hMs]; exact hs) hfr rfl hfr.symm point stays
             (HostCalls.supplied_counts (funext hMc) (HostCalls.supplied_at h.1 run hc res)) applyCtl deep
-            (fun entry args rel eq => tail ⟨entry, args, rel, eq⟩)⟩
+            (fun entry args rel eq => tail ⟨entry, args, rel, eq⟩)
+          exact ⟨w.act, w.positive, kept, there, .inl rfl⟩
     · obtain ⟨_, _, _, _, point, _, _, ⟨k, nextAt, _⟩, _⟩ := wait
       obtain ⟨st', h2, id, _, _, _, _, _, _, _, hfr'⟩ :=
         joining_strands hend hs hc hex hp hmode hfr hu
       refine ⟨w.act, w.positive, old.plain (StackOrder.joining_store hend hs hc hex hp hmode .refl
-        (StackOrder.result_plain h) hu), change st' h2 id ?_⟩
+        (StackOrder.result_plain h) hu), change st' h2 id ?_, .inl rfl⟩
       rw [hfr, hfr']
       exact .top rfl (nextPoint point ⟨k, nextAt⟩)
     · obtain ⟨_, _, _, _, point, _, _, ⟨k, nextAt, _⟩, _⟩ := wait
       obtain ⟨st', h2, id, _, _, _, _, _, hcase⟩ := atomic_strands hend hs hc hex hp hmode hfr hu
-      refine ⟨w.act, w.positive, by rw [StackOrder.atomic_store hend hs hc hex hp hmode hu]; exact old, change st' h2 id ?_⟩
+      refine ⟨w.act, w.positive, by rw [StackOrder.atomic_store hend hs hc hex hp hmode hu]; exact old, change st' h2 id ?_, .inl rfl⟩
       rcases hcase with ⟨_, same, _⟩ | ⟨_, _, moved⟩
       · rw [same]; exact .same
       · rw [hfr, moved]; exact .top rfl (nextPoint point ⟨k, nextAt⟩)
     · obtain ⟨vals, given⟩ := HostCalls.supplied_waiting h.1 h.2.2.1 mem hmode
       exact ⟨w.act, w.positive, old.plain (StackOrder.Plain.resume .refl hend hs hc hex hp hmode vals given hu),
-        change _ (resumed_strands hend hs hc hex hp hfr hmode hu) rfl .same⟩
+        change _ (resumed_strands hend hs hc hex hp hfr hmode hu) rfl .same, .inl rfl⟩
+
+/-- While the followed activation is on a stack, no transfer has replaced it. -/
+theorem step_kept (h : R.Reached m) (hb : R.prog[w.fn]? = some b) (old : Within chosen b w.act m.store)
+    (loc : Located w R.nodeOf m.strands) (hu : stepStrand R.code R.env m sid = .next u effects)
+    (stays : Stays w u.strands) (there : ∃ y ∈ u.strands, ∃ z ∈ y.frames, z.act = w.act) :
+    Within chosen b w.act u.store ∧ Located w R.nodeOf u.strands := by
+  obtain ⟨a, pos, kept, at', same | gone⟩ := step_at h hb old loc hu stays
+  · subst same
+    exact ⟨kept, at'⟩
+  · obtain ⟨y, hy, z, hz, eq⟩ := there
+    exact (gone y hy z hz eq).elim
 
 theorem strandStep (h : R.Reached m) (hb : R.prog[w.fn]? = some b) (live : Live w R chosen b m)
     (hu : stepStrand R.code R.env m sid = .next u effects)
     (deep : Deep w u.strands) : Live w R chosen b u := by
   obtain ⟨a, pos, old, loc⟩ := live
-  exact step_at (w := { w with act := a, positive := pos }) h hb old loc hu deep
+  obtain ⟨a', pos', kept, at', _⟩ := step_at (w := { w with act := a, positive := pos }) h hb old loc hu
+    fun y hy => .inl (deep y hy)
+  exact ⟨a', pos', kept, at'⟩
 
 /-- The host's production writes values and leaves every frame where it is. -/
 theorem hostStep (h : R.Reached m) (live : Live w R chosen b m)
@@ -898,7 +932,7 @@ theorem hostStep (h : R.Reached m) (live : Live w R chosen b m)
   refine ⟨a, pos, old.plain (StackOrder.Plain.production .refl step fun x k d ws n hx mode =>
     (HostCalls.supplied_waiting h.1 h.2.2.1 (List.mem_of_find?_eq_some hx) mode).1), ?_⟩
   rw [same] at deep ⊢
-  exact loc.set hs rfl .same deep
+  exact loc.set hs rfl .same fun y hy => .inl (deep y hy)
 
 end CallScope
 end Kernel

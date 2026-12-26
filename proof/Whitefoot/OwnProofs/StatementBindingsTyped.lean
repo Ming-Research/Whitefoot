@@ -250,6 +250,23 @@ theorem entry_args (reach : R.Reached m) (run : RunningFrame R.code R.env m s st
       | cases last
       | simp at last
 
+/-- The arguments a self-tail transfer binds are named as the parameters of
+the function its entry is the first node of. -/
+theorem tail_args (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {entry : P} {args : List (String × Held)} {rs : List (Place × (Owned → List ObjId))}
+    (res : R.result m st f = .ok u es (.tail entry args rs)) :
+    ∃ fn', R.nodeOf entry = some (fn', 0) ∧
+      args.map (·.1) = ((R.prog[fn']?).map Body.boundNames).getD [] := by
+  obtain ⟨fn0, j0, point, hz⟩ := realizes_at reach.1 run
+  have exec := res
+  unfold Realized.result at exec
+  rw [exec] at hz
+  obtain ⟨cx, a0, node0, hat, acts, _⟩ := stepRealizes_ok hz
+  simp only [stepActs, Bool.and_eq_true] at acts
+  obtain ⟨_, to, names, _⟩ := controlMatches_tail acts.2
+  obtain ⟨b0, hb0, _, _, rfl⟩ := nodeAt?_some hat
+  exact ⟨fn0, to, by rw [hb0]; exact names⟩
+
 /-- The binding of an atomic statement is no name a function binds on entry. -/
 theorem binder_not_bound (reach : R.Reached m) {fn : Nat} {b : Body Ty} (hb : R.prog[fn]? = some b)
     {x : String} (hx : x ∈ b.atomicBinders) : x ∉ b.boundNames := by
@@ -645,6 +662,28 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
     · rw [ctlEnd_strands hss, hM1s] at hy
       exact Old.self hy hc
     · rw [← hM1t, ← StackOrder.end_store hss]
+      exact hr
+  | tail entry args rel =>
+    have lp := (rf.tail entry args rel rfl).1
+    have h2 := tail_strands hss
+    rw [hM1s] at h2
+    have hstore : m₂.store = bindArgs u (f.origin, (M1.counts f.origin).acts) args := by
+      rw [← hM1t]
+      exact tail_store hss
+    have hA : (f.origin, (M1.counts f.origin).acts) ∉ m.store.acts := by
+      intro hin
+      have hb := (PlaceFrame.reached reach.2.2.1).2.2.number _ hin
+      rw [hM1c] at hb
+      exact Nat.lt_irrefl _ hb
+    refine back_of (frames_set h2 fun c hc => ?_) fun g bg x q hB hr => rowb lp.1 g bg x q hB ?_
+    · rcases List.mem_cons.mp hc with rfl | hc
+      · exact Or.inr ⟨fresh_entry reach hstore (fresh_root reach hex hA) (tail_args reach run res) rfl rfl, hA⟩
+      · exact Or.inl (Old.self hmem (by rw [hfr]; exact List.mem_cons_of_mem _ hc))
+    · obtain ⟨y0, hy0, hg, _⟩ := hB
+      have kept : m₂.store.root? (.binding g.act x) = M1.store.root? (.binding g.act x) :=
+        ControlSame.tail_same hss fun y heq =>
+          act_ne_called reach hy0 hg f.origin (by rw [(Root.binding.inj heq).1, hM1c])
+      rw [← hM1t, ← kept]
       exact hr
   | _ => exact False.elim rf.edge
 

@@ -451,7 +451,6 @@ theorem tail_split (d : RowWhole C P Ty) {st : AState Ty} {eargs : List (Arg Ty)
   subst same
   refine ⟨pre, ws, dest, post, events, ?_, exits_after (by rw [← events]; exact tail_ends d) rfl⟩
   rw [state, (d.capturePositions pre).2.2.1]
-  rfl
 
 theorem running_label (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers : List (Frame P)}
     (frames : d.st.frames = d.f :: callers) (atomic : d.b.hasAtomic = true) :
@@ -1366,7 +1365,7 @@ theorem snapshot_binding (d : RowRun C P Ty) {pre post : List (Ev Ty)} {e : Ev T
   have src : source ∈ d.node.evs.flatMap Ev.boundRefs := by
     rw [he]
     exact List.mem_flatMap.mpr ⟨e, by simp, hs⟩
-  have written := d.written_lookup bd src
+  have written := d.written_lookup (x := r) bd src
   rw [miss] at written
   have claims := d.cut_claims bd
   obtain ⟨_, _, row, path, _⟩ := bd
@@ -1452,8 +1451,8 @@ theorem earlier_src (d : RowRun C P Ty) {pre : List (Ev Ty)} (h : CapturesKept d
 /-- A reference variable the node has not bound yet has the holder it had on
 entry to the node, and holds what it held as the row started. -/
 theorem unbound_input (d : RowRun C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
-    (he : d.node.evs = pre ++ e :: post) {x : String} (hx : x ∈ e.boundRefs) {p : RPlace Ty}
-    {r : String} (hh : holderOf d.context p = some r) {g' : Holder Ty}
+    (he : d.node.evs = pre ++ e :: post) {x : String} (hx : x ∈ e.boundRefs)
+    {r : String} {g' : Holder Ty}
     (hf : (d.captures pre).input.holders.find? (·.name == r) = some g') (valid' : g'.invalid = none)
     (look : (d.captures pre).refs.lookup r = none) {now : Store}
     (snap : d.snapshot (d.captures pre).accesses = some now) :
@@ -1477,25 +1476,25 @@ theorem unbound_input (d : RowRun C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
 
 /-- A capture's start is a reference variable the node has not bound yet. -/
 theorem unbound_src (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
-    (he : d.node.evs = pre ++ e :: post) {x : String} (hx : x ∈ e.boundRefs) {p : RPlace Ty}
-    {r : String} (hh : holderOf d.context p = some r) {g' : Holder Ty}
+    (he : d.node.evs = pre ++ e :: post) {x : String} (hx : x ∈ e.boundRefs)
+    {r : String} {g' : Holder Ty}
     (hf : (d.captures pre).input.holders.find? (·.name == r) = some g') (valid' : g'.invalid = none)
     (look : (d.captures pre).refs.lookup r = none) {now : Store}
     (snap : d.snapshot (d.captures pre).accesses = some now) {o : ObjId}
     (sst : selectsState now d.f.act r o) : Src d g'.targets g'.dependencies o := by
-  obtain ⟨prev, same⟩ := unbound_input d he hx hh hf valid' look snap
+  obtain ⟨prev, same⟩ := unbound_input d he hx hf valid' look snap
   obtain ⟨held, ts, get, ht, sl⟩ := sst
   exact tin.1 g' prev valid' o ⟨held, ts, same held ts get ht, ht, sl⟩
 
 /-- The same of a state the variable's targets lie in. -/
 theorem unbound_target (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)} {e : Ev Ty}
-    (he : d.node.evs = pre ++ e :: post) {x : String} (hx : x ∈ e.boundRefs) {p : RPlace Ty}
-    {r : String} (hh : holderOf d.context p = some r) {g' : Holder Ty}
+    (he : d.node.evs = pre ++ e :: post) {x : String} (hx : x ∈ e.boundRefs)
+    {r : String} {g' : Holder Ty}
     (hf : (d.captures pre).input.holders.find? (·.name == r) = some g') (valid' : g'.invalid = none)
     (look : (d.captures pre).refs.lookup r = none) {now : Store}
     (snap : d.snapshot (d.captures pre).accesses = some now) {o : ObjId}
     (sst : holdsState now d.f.act r o) : Src d g'.targets [] o := by
-  obtain ⟨prev, same⟩ := unbound_input d he hx hh hf valid' look snap
+  obtain ⟨prev, same⟩ := unbound_input d he hx hf valid' look snap
   obtain ⟨held, ts, get, ht, sl⟩ := sst
   rcases tin.2.2 g' prev valid' o (held_start d ⟨held, ts, same held ts get ht, ht, sl⟩) with
     en | ⟨y, hl, ho, has⟩
@@ -1543,7 +1542,7 @@ theorem start_src (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev T
     subst es
     exact src_through d hh hf ((earlier_src d h hf valid' fb).1 now' s'' rd' fo o u')
   · obtain ⟨g', hf, valid'⟩ := valid r hh
-    exact src_through d hh hf (unbound_target d tin he hx hh hf valid' look snap sst)
+    exact src_through d hh hf (unbound_target d tin he hx hf valid' look snap sst)
   · exact Or.inl (entry_start d he hx snap sst.uses)
   · obtain ⟨q, hq, qr⟩ := named
     exact absurd (qr.trans root) (RowOperands.place_not_state d emem hq z)
@@ -1582,7 +1581,7 @@ theorem inherited_src (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (
       exact lookup_none_of_find _ r fnone
     obtain ⟨ts, ht⟩ := targets_of_selector hk
     exact src_resolve d hh hf
-      (unbound_src d tin he hx hh hf gv miss snap ⟨held, ts, get, ht, .inr ⟨q, hk, root⟩⟩)
+      (unbound_src d tin he hx hf gv miss snap ⟨held, ts, get, ht, .inr ⟨q, hk, root⟩⟩)
   · obtain ⟨ts, ht⟩ := targets_of_selector hk
     exact Or.inl (entry_start d he hx snap ⟨held, ts, get, ht, .inr ⟨q, hk, root⟩⟩)
 
@@ -1716,7 +1715,7 @@ theorem boundary_src (d : RowRun C P Ty) (tin : TrackedIn d) {g : Holder Ty}
     obtain ⟨b, found⟩ := bound_found d bound
     obtain ⟨_, ⟨now, sel, reads⟩, form⟩ :=
       capture_matched d (List.prefix_refl _) (List.mem_of_find?_eq_some found)
-    have look := d.written_lookup d.finalBoundary bound
+    have look := d.written_lookup (x := g.name) d.finalBoundary bound
     unfold CaptureState.refs at look
     rw [lookup_of_find _ g.name b found, form] at look
     have look : (boundSoFar d.f.act d.events).lookup g.name = some (some sel) := look

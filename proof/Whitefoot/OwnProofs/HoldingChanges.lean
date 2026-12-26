@@ -351,7 +351,10 @@ theorem step_holds {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
             exact HoldingStep.same hst h2 rfl rfl
           | endExecution name args status dest =>
             exact HoldingStep.unchanged hst ((ctlEnd_strands hss).trans hM1s)
-          | _ => exact False.elim stays
+          | tail entry args rel =>
+            have h2 := tail_strands hss
+            rw [hM1s] at h2
+            exact HoldingStep.same hst h2 rfl rfl
     · obtain ⟨st', h2, hid, hres, hred, hwit, hhold, hcp, hrs, hmd, hfr'⟩ :=
         joining_strands hend hs hcomp hexh hp hmode hfr hss
       exact HoldingStep.same hst h2 hid hhold

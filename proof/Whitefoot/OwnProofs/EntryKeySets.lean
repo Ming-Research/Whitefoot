@@ -3,6 +3,7 @@ import Whitefoot.OwnProofs.Narrowing
 import Whitefoot.OwnProofs.OtherRoots
 import Whitefoot.OwnProofs.RowBoundary
 import Whitefoot.OwnProofs.StatementBindingsTyped
+import Whitefoot.OwnProofs.TailArguments
 
 /-!
 # The key sets an activation's arguments were passed with stay held (#766)
@@ -371,6 +372,15 @@ theorem passed_live (live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store 
       (RowBoundary.boundary_sound d.toRowContext (entry_sets d.toRowContext live) (RowShape.endShaped d) _ _ before prior rfl cut).selected g hg valid
     exact ⟨w, selected, held.1⟩
 
+/-- So have the references a self-tail transfer passes. -/
+theorem replaced_live (live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store q)
+    {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
+    (ctl : d.ctl = .tail entry args rel) : ∀ n v, (n, v) ∈ args → selectorRootsLive d.store v = true :=
+  d.tailKeys ctl fun pre before prior _ cut g hg valid => by
+    obtain ⟨w, selected, held, _⟩ :=
+      (RowBoundary.boundary_sound d.toRowContext (entry_sets d.toRowContext live) (RowShape.endShaped d) _ _ before prior rfl cut).selected g hg valid
+    exact ⟨w, selected, held.1⟩
+
 end Row
 
 /-! ## The row of a frame -/
@@ -382,8 +392,8 @@ variable {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
 
 /-- What a row leaves for its control: the stack's key sets, held; the frame's
 entry bindings as they were; places to write that cover no live key
-set or are the activation's own; arguments with live key sets for a call and
-without references for a start. -/
+set or are the activation's own; arguments with live key sets for a call or a
+self-tail transfer and without references for a start. -/
 structure RowKeys (R : Realized C P Ty) (m : Machine P) (f : Frame P) (callers : List (Frame P)) (store : Store)
     (ctl : Control P) : Prop where
   held : StackKeys R store (f :: callers)
@@ -391,6 +401,7 @@ structure RowKeys (R : Realized C P Ty) (m : Machine P) (f : Frame P) (callers :
   dests : ∀ dest ∈ ctl.pendingDest, (∃ y, dest = Place.binding f.act y) ∨ ∀ q, Backed store q → dest.covers q = false
   passed : ∀ entry args dests resume, ctl = .call entry args dests resume →
     ∀ n v, (n, v) ∈ args → selectorRootsLive store v = true
+  replaced : ∀ entry args rel, ctl = .tail entry args rel → ∀ n v, (n, v) ∈ args → selectorRootsLive store v = true
   started : ∀ entry args dest n walk, ctl = .start entry args dest n walk → ∀ z ∈ args, z.2.targets = none
 
 theorem row_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m)
@@ -421,8 +432,9 @@ theorem row_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld R m
   have live : ∀ q, Key d.R d.m.store d.f q → Backed d.m.store q := mine.live f List.mem_cons_self
   refine ⟨whole (fun g hg q key back => waiting_kept d stack hg key back) (running_live d live),
     running_entries d, fun dest hd => dest_quiet d hd, fun entry args dests resume eq => ?_,
-    fun entry args dest n walk eq => ?_⟩
+    fun entry args rel eq => ?_, fun entry args dest n walk eq => ?_⟩
   · exact passed_live d live eq
+  · exact replaced_live d live eq
   · have passed := StackOrder.arguments d.toRowWhole
     have eq : d.ctl = .start entry args dest n walk := eq
     rw [eq] at passed
@@ -473,6 +485,9 @@ theorem control_entries (reach : R.Reached m) (S : Hold.RowStep R m st f callers
   | call entry args dests resume =>
     rw [call_store hss, S.hM1]
     exact CallScope.EntriesFrom.bind (by rw [S.hM1c]; exact act_ne_called reach hy hg _) args
+  | tail entry args rel =>
+    rw [tail_store hss, S.hM1]
+    exact CallScope.EntriesFrom.bind (by rw [S.hM1c]; exact act_ne_called reach hy hg _) args
   | start entry args dest n walk =>
     rw [start_store hss, S.hM1]
     exact CallScope.EntriesFrom.bind (by rw [S.hM1c]; exact act_ne_started reach hy hg _) args
@@ -508,6 +523,7 @@ theorem control_root (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ended
   | atomicBegin o hd n => exact .of_eq (atomicBegin_store hss)
   | atomicEnd n => exact .of_eq (atomicEnd_store hss)
   | call entry args dests resume => exact call_same hss fun x => by rw [S.hM1c]; exact (fresh x).1
+  | tail entry args rel => exact ControlSame.tail_same hss fun x => by rw [S.hM1c]; exact (fresh x).1
   | start entry args dest n walk => exact start_same hss fun x => by rw [S.hM1c]; exact (fresh x).2
   | ret r => exact (noRet r rfl).elim
   | share o dest n =>
@@ -891,6 +907,25 @@ theorem control_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
           · exact came g' hg')
         exact key_off_top reach run live S.hmem stack S.hmem mem' before x (ov_covers_iff.mp cover).1
       · exact quiet q (base.held.live g' hg' q there)
+  | tail entry args rel =>
+    have h2 := tail_strands hss
+    rw [S.hM1s] at h2
+    have fresh := StatementBindings.fresh_root (A := (f.origin, (M1.counts f.origin).acts)) reach res
+      fun inside => by
+        have bound := (PlaceFrame.reached reach.2.2.1).2.2.number _ inside
+        rw [S.hM1c] at bound
+        exact Nat.lt_irrefl _ bound
+    have here := stay fun _ h => nomatch h
+    refine set_keys_one (st := st) h2 rfl others
+      (here.tail.push (c := { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := f.dests,
+                              origin := f.origin }) ?_ here.below)
+    rintro q ⟨_, _, _, _, _, p, _, v, saved, hq⟩
+    rw [tail_store hss, S.hM1] at saved
+    have back : Backed u q := List.all_eq_true.mp
+      (base.replaced entry args rel rfl _ v (bound_value (fresh (entryName p.1)) saved)) q hq
+    refine back.same ?_
+    rw [← S.hM1]
+    exact ControlSame.tail_same hss fun x root => back.present (by rw [root]; exact fresh x)
   | ret r =>
     cases callers with
     | nil =>
@@ -982,7 +1017,7 @@ theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
     rcases left with none | ⟨left, owed⟩
     · rw [none] at hg
       cases hg
-    · obtain ⟨_, _, _, _, _, _, _, saved, he⟩ := key
+    · obtain ⟨_, _, _, _, _, _, _, _, saved, he⟩ := key
       obtain ⟨ts, ht⟩ := selectors_targets he
       exact ((StackOrder.replacedBelow reach hy owed left hg saved ht).2 q (List.mem_append.mpr (.inr he))).2 x root
   cases p with
@@ -1055,7 +1090,7 @@ theorem pending_keys (reach : R.Reached m) (run : R.AgreedRun m) (old : KeysHeld
       refine still_keys (st := st) old mem h2 rfl (by rw [after]; exact .drop .refl _) ?_ fun h => h
       intro y hy g hg k key
       rw [after]
-      exact RootKept.dropActivation_same _ _ (gone act (left.imp id fun left => ⟨left, by rw [hp]; exact List.mem_cons_self⟩) y hy g hg k key own)
+      exact RootKept.dropActivation_same _ _ (gone act (left.imp (fun h => h) fun left => ⟨left, by rw [hp]; exact List.mem_cons_self⟩) y hy g hg k key own)
 
 /-- A join writes the joined strands' results to a binding of the waiting
 activation and ends the joined strands' first activations. -/

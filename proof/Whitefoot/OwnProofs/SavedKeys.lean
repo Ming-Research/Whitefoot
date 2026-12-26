@@ -174,6 +174,9 @@ theorem control_refs (reach : R.Reached m) (S : Hold.RowStep R m st f callers u 
   | call entry args dests resume =>
     rw [call_store hss, S.hM1]
     exact RefsFrom.bind (by rw [S.hM1c]; exact act_ne_called reach hy hg _) args
+  | tail entry args rel =>
+    rw [tail_store hss, S.hM1]
+    exact RefsFrom.bind (by rw [S.hM1c]; exact act_ne_called reach hy hg _) args
   | start entry args dest n walk =>
     rw [start_store hss, S.hM1]
     exact RefsFrom.bind (by rw [S.hM1c]; exact act_ne_started reach hy hg _) args
@@ -347,6 +350,11 @@ theorem control_clear (reach : R.Reached m) (run : R.AgreedRun m) (reach' : R.Re
       rw [stack]
       exact low
     · exact others y hy same
+  | tail entry args rel =>
+    have h2 := tail_strands hss
+    rw [S.hM1s] at h2
+    exact set_clear_one (st := st) h2 rfl others (low.head (f' :=
+      { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := f.dests, origin := f.origin }) rfl)
   | _ => exact False.elim S.rf.edge
 
 end Controls

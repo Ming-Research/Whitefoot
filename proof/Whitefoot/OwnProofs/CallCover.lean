@@ -577,6 +577,7 @@ theorem call_selects {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st
   rw [concretize_subst, hsel]
   exact congrArg (rowReach r.path.steps) (concretize_of_resolveFormation hfo)
 
+omit [DecidableEq Ty] in
 /-- Where a call binds its callee's names and pairs its entry copies
 (`entriesPaired`), the reference parameter at position `k` takes a value bound
 under its own name, and its entry binding the same reference. -/

@@ -1665,7 +1665,10 @@ theorem occupiedReleases_of_framesAgree (frames : FramesAgree) : OccupiedRelease
   have live := consumedNotReused_of_framesAgree frames C P Ty R m st f fn j runs a
   have matched : Matched c (R.val m f) m.store (rowStoreBefore R.code m st f) f.act (RowEvent.accesses evs)
       (nodeAccesses (keyWidths (R.val m f)) c a node.evs) [] := by
+    have quiet : ctl.pendingDest = [] := by
+      cases ctl <;> first | rfl | cases hc
     unfold stepActs at acts
+    rw [quiet] at acts
     exact ⟨(Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp acts).1).2,
       nodeAccessesUnderRow atNode rows⟩
   have full := node_full c (R.val m f) m.store store f.act (own_names names bodyMem)

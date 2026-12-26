@@ -211,7 +211,7 @@ theorem above_narrow {u : Store} {es : List RowEvent} {ctl : Control P} (part : 
 leaves its entry copies and what its valid references hold as they were. -/
 theorem waitsAt_kept {u : Store} {es : List RowEvent} {ctl : Control P} {g above : Frame P}
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
-    (mem : above ∈ st.frames) (same : SameMachine m.store u g.act)
+    (same : SameMachine m.store u g.act)
     (holders : ∀ fn r b a, Waits R m g above fn r b a → ∀ z ∈ a.holders, z.invalid = none →
       u.root? (.binding g.act z.name) = m.store.root? (.binding g.act z.name))
     (old : R.WaitsHeldAt m g above) : (R.valuedAt m).WaitsHeldAt (m.afterRow s u es) g above := by

@@ -343,7 +343,7 @@ theorem argument_source (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = 
 theorem call_keeps {entry n : P} {args : List (String × Held)} {dests : List Place}
     (ctl : d.ctl = .call entry args dests n) : CallScope.EntriesFrom d.m.store d.store d.f.act ∧
       ∀ y p g, Ev.atomicBegin y p g ∉ d.node.evs := by
-  refine ⟨CallScope.EntriesFrom.row d.reached d.running (by rw [← ctl]; exact d.ran) _, fun y p g begins => ?_⟩
+  refine ⟨CallScope.EntriesFrom.row d.reached d.running d.ran _, fun y p g begins => ?_⟩
   cases (StateHeld.call_edge d ctl).2 _ begins
 
 /-- The place an update saves for its result lies in a state that the row's

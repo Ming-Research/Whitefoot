@@ -2076,12 +2076,13 @@ private theorem releases_mem {tc : TypeCells Ty} {val : Valuation} {st : Store} 
     · obtain ⟨qw, hqw, hc⟩ := releases_mem ls rs h.2 l t hl
       exact ⟨qw, List.mem_cons_of_mem _ hqw, hc⟩
 
-/-- A step's control owes the node's releases only at a scope exit. -/
+/-- A step's control owes the node's releases only at a scope exit or a
+self-tail transfer. -/
 private theorem rels_empty {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true)
-    (hne : ∀ es rs n, ctl ≠ .scopeExit es rs n) : (nodeReleases c st0 evs).1 = [] := by
+    (hne : ctl.exitReleases = none) : (nodeReleases c st0 evs).1 = [] := by
   unfold controlMatches at hc
   generalize nodeReleases c st0 evs = pair at hc ⊢
   obtain ⟨rels, ends⟩ := pair
@@ -2090,7 +2091,8 @@ private theorem rels_empty {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram
   | cons r rest =>
     exfalso
     cases ctl
-    case scopeExit es rs n => exact hne es rs n rfl
+    case scopeExit es rs n => cases hne
+    case tail entry args rs => cases hne
     all_goals (try cases ‹ObjKind›)
     all_goals simp at hc
 
@@ -2110,8 +2112,11 @@ private theorem released_of_owed {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnP
     obtain ⟨⟨-, hr, -⟩, -⟩ := hc
     obtain ⟨qw, hqw, hcq⟩ := releases_mem rels rs hr l t hl
     exact ⟨qw.1, by simp only [Control.releasedPlaces]; exact List.mem_map.mpr ⟨qw, hqw, rfl⟩, hcq⟩
+  case tail entry args rs =>
+    obtain ⟨qw, hqw, hcq⟩ := releases_mem _ rs (controlMatches_tail hc).2.2.2 l t hl
+    exact ⟨qw.1, by simp only [Control.releasedPlaces]; exact List.mem_map.mpr ⟨qw, hqw, rfl⟩, hcq⟩
   all_goals
-    rw [rels_empty hc (by intro _ _ _ h; cases h)] at hl
+    rw [rels_empty hc rfl] at hl
     simp at hl
 
 /-- The event a pending destination comes from: the binding a call's,
@@ -2602,7 +2607,9 @@ private theorem live {C P : Type} [Code C P] (d : RowDone C P Ty) :
     | range _ _ => rfl
     | owned v =>
       change v.releaseWork = false
-      have hrel := rels_empty hc (fun es rs n he => by rw [he] at hq; simp [Control.pendingDest] at hq)
+      have hrel := rels_empty hc (by
+        generalize d.ctl = ctl at hq
+        cases ctl <;> first | rfl | cases hq)
       rcases pending_shape hc hq with ⟨e, y, hl, hre, rfl⟩ | ⟨p, f, args, ws, hl, hpd, -⟩
       · have he := split_last _ hl
         by_cases hlv : y ∈ (d.node.evs.dropLast.foldl

@@ -204,8 +204,9 @@ private theorem Queues.control (h : Queues R m.strands) {env : Env} {f : Frame P
     (exit : ∀ ends rs next, ctl = .scopeExit ends rs next →
       Due R st.id ({ f with point := next } :: callers) (queued rs))
     (tail : ∀ entry args rs, ctl = .tail entry args rs →
-      Due R st.id ({ point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests,
-        origin := f.origin } :: callers) (queued rs ++ [.drop f.act]))
+      Due R st.id
+        ({ point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests, origin := f.origin } ::
+          callers) (queued rs ++ [.drop f.act]))
     (hc : applyControl env m st f callers ctl accs eff = .next n e) : Queues R n.strands := by
   cases ctl
   case goto => rw [goto_strands hc]; apply h.empty; exact empty
@@ -394,8 +395,8 @@ omit [Code C P] in
 private theorem DueBinding.concrete {f : Frame P} {u : Store} {q : Place}
     (h : DueBinding R f q ps) (tracked : Aligned R u f) :
     ExitFacts.bindingRelease R u f q ps := by
-  obtain ⟨x, eq, entry, arg, later, safe⟩ := h
-  refine ⟨x, eq, entry, arg, later, ?_⟩
+  obtain ⟨x, eq, entry, later, _, safe⟩ := h
+  refine ⟨x, eq, entry, later, ?_⟩
   intro fn j b a pt body state
   obtain ⟨dead, misses⟩ := safe fn j b a pt body state
   refine ⟨dead, ?_⟩

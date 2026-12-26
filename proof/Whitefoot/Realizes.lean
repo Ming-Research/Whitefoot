@@ -2179,7 +2179,10 @@ def controlMatches {P : Type} (c : Ctx Ty) (fn : Nat) (prog : OwnProgram Ty) (no
     rels.isEmpty && ((evs.getLast?.all Ev.goesOn && ends.isEmpty) && next n)
   | .tail entry args rel =>
     releasesMatch c.tc val store act rels rel &&
-      (evs.any Ev.isTailCall && (nodeOf entry == some (fn, 0) && args.map (·.1) == c.body.boundNames))
+    (match evs.getLast? with
+     | some (.scopeExit _) =>
+       evs.any Ev.isTailCall && (nodeOf entry == some (fn, 0) && args.map (·.1) == c.body.boundNames)
+     | _ => false)
   | _ => false
 
 /-- Whether a reference with targets `ts` and range base `base` is one that a
