@@ -179,7 +179,7 @@ def scopedTy (src : Source) (f : SourceFn) (scope : List (String × String)) (x 
 /-- Each invariant the header of the loop at a position writes, its measures
 read by the types of the names in scope there, or none for one that does not
 read [REL-1, STATE-5]. -/
-def headerReads (src : Source) (f : SourceFn) (q : SPos) : List (Option HeaderInvariant) :=
+def writtenInvariants (src : Source) (f : SourceFn) (q : SPos) : List (Option HeaderInvariant) :=
   match stmtAt f.body q with
   | some s => (s.stmt.kids.filter (·.prod == "header_invariant")).map fun n =>
       (RelRead.headerInvariant n).map (·.measures siteRelSetting (scopedTy src f (headerScope f q s)))
@@ -205,7 +205,7 @@ def siteStateParams (src : Source) : SourceStateParams (siteStateSetting src) wh
   exprTy := secondCaseExprTy src
   refOf := firstCaseRefOf
   stateOf := fun _ => none
-  headerInvariants f q := (headerReads src f q).filterMap id
+  headerInvariants f q := (writtenInvariants src f q).filterMap id
   localInvariant := localRead src
   separation _ _ := none
   rowReading := siteRowReading src
@@ -343,7 +343,7 @@ def refusedHeaders (m : SoloMember) (src : Source) (f : SourceFn) (c : SrcCode (
   c.table.filterMap fun (p, i) =>
     match i with
     | .header _ _ h =>
-      if m.holds f.name p && h.invariants.length < (headerReads src f p.pos).length then some p else none
+      if m.holds f.name p && h.invariants.length < (writtenInvariants src f p.pos).length then some p else none
     | _ => none
 
 /-- What keeps a member's obligations from being proved, each by what it is
