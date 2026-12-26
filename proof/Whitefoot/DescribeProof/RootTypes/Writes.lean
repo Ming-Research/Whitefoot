@@ -12,7 +12,8 @@ of the lemmas below says so of one of these.
 
 namespace Kernel.DescribeProof.RootTypes
 
-open StateProof StateProof.Extend StateProof.Growing StateProof.ValueActs
+open StateProof StateProof.Growing StateProof.ValueActs
+open StateProof.Extend hiding Plain
 open _root_.Kernel.DescribeProof.Formed (Rootless rootless_append rootless_nil rootless_cons rootless_one Plain plain_append
   plain_nil plain_cons)
 
@@ -218,7 +219,7 @@ theorem through_step {rd : ActReads σ} {fuel : Nat} {name : String} {pl : Tree}
         cases h
         cases hr
       · split at h
-        · next s rest _ =>
+        · next s rest _ _ =>
           split at h
           · next step =>
             rw [hk]
@@ -252,21 +253,24 @@ theorem run_ends {rd : ActReads σ} {fuel : Nat} {name : String} {run : RunBorro
     obtain ⟨⟨us, hi⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
     obtain ⟨ty, _, h⟩ := Option.bind_eq_some_iff.1 h
     obtain ⟨from_, _, h⟩ := Option.bind_eq_some_iff.1 h
-    obtain ⟨form, made, h⟩ := Option.bind_eq_some_iff.1 h
-    cases h
-    have ends : EndsStill form := by
-      split at made
-      · cases made
-        exact ⟨[], _, rfl, rfl⟩
-      · split at made
-        · cases made
-          exact ⟨[], _, rfl, rfl⟩
-        · obtain ⟨baseTy, _, made⟩ := Option.map_eq_some_iff.1 made
-          cases made
-          exact ⟨[_], _, rfl, rfl⟩
-      · cases made
-    obtain ⟨pre, a, rfl, still⟩ := ends
-    exact ⟨as ++ ls ++ us ++ pre, a, (List.append_assoc _ _ _).symm, still⟩
+    dsimp only at h
+    split at h
+    · obtain ⟨_, made, h⟩ := Option.bind_eq_some_iff.1 h
+      cases made
+      cases h
+      exact ⟨_, _, rfl, rfl⟩
+    · split at h
+      · obtain ⟨_, made, h⟩ := Option.bind_eq_some_iff.1 h
+        cases made
+        cases h
+        exact ⟨_, _, rfl, rfl⟩
+      · obtain ⟨_, made, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨baseTy, _, made⟩ := Option.map_eq_some_iff.1 made
+        cases made
+        cases h
+        exact ⟨as ++ ls ++ us ++ [_], _, List.append_cons _ _ _, rfl⟩
+    · obtain ⟨_, made, _⟩ := Option.bind_eq_some_iff.1 h
+      cases made
 
 theorem measure_ends {rd : ActReads σ} {fuel : Nat} {name : String} {pl b : Tree} {how : MeasureRead}
     {acts : List (Act σ)} (h : measureActs rd name fuel pl b how = some acts) : EndsStill acts := by
@@ -328,14 +332,17 @@ theorem atom_ends {rd : ActReads σ} {fuel : Nat} {name : String} {a : Tree} {x 
         exact run_ends made
       · obtain ⟨⟨_, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-        obtain ⟨form, made, h⟩ := Option.bind_eq_some_iff.1 h
-        cases h
-        refine ⟨_, form, rfl, ?_⟩
-        split at made
-        · cases made
-          rfl
-        · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 made
-          rfl
+        dsimp only at h
+        split at h
+        · obtain ⟨_, made, h⟩ := Option.bind_eq_some_iff.1 h
+          cases made
+          cases h
+          exact ⟨_, _, rfl, rfl⟩
+        · obtain ⟨_, made, h⟩ := Option.bind_eq_some_iff.1 h
+          obtain ⟨_, _, made⟩ := Option.map_eq_some_iff.1 made
+          cases made
+          cases h
+          exact ⟨_, _, rfl, rfl⟩
     · cases h
     · next w pl hk => exact absurd hk (no _ _)
     · split at h
@@ -376,15 +383,16 @@ theorem expr_ends {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {
         exact ⟨_, _, rfl, rfl⟩
     · obtain ⟨⟨one, two⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
       unfold exchangeActs at h
-      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-      obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨⟨as, _⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨⟨bs, _⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨ty, _, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨a, _, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨b, _, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨c, _, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨d, _, h⟩ := Option.bind_eq_some_iff.1 h
       cases h
-      exact ⟨_ ++ [_, _, _, _], _, (List.append_assoc _ _ _).symm, rfl⟩
+      exact ⟨as ++ bs ++ [a, b, c, d], .lit name .unit ty,
+        (List.append_assoc (as ++ bs) [a, b, c, d] [.lit name .unit ty]).symm, rfl⟩
     · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
       cases h
       exact ⟨[], _, rfl, rfl⟩
@@ -402,10 +410,12 @@ theorem cut_last (acts : List (Act σ)) (after : List (Act σ))
     (e : after = (acts.drop (acts.length - 1)).filter writesRoot) :
     (after = [] ∧ acts.take (acts.length - after.length) = acts) ∨
       ∃ pre a, acts = pre ++ [a] ∧ writesRoot a = true ∧ after = [a] ∧ acts.take (acts.length - after.length) = pre := by
-  rcases List.eq_nil_or_concat acts with rfl | ⟨pre, a, rfl⟩
+  rcases List.eq_nil_or_concat acts with rfl | ⟨pre, a, made⟩
   · subst e
     exact .inl ⟨rfl, rfl⟩
-  · have last : (pre ++ [a]).drop ((pre ++ [a]).length - 1) = [a] := by simp
+  · rw [List.concat_eq_append] at made
+    subst made
+    have last : (pre ++ [a]).drop ((pre ++ [a]).length - 1) = [a] := by simp
     rw [last] at e
     cases is : writesRoot a with
     | false =>
