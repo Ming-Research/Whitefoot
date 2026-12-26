@@ -1021,7 +1021,8 @@ theorem append_beside : ActivationPathsKept code takeAll prog real ms 5 ([0], 1)
   exact siblings 4 (.strand [1]) [1] [0] { origin := [], site := 0, index := 1, taken := true }
     { origin := [], site := 0, index := 0, taken := true } ([0], 1) (by decide) (steps (k := 4) (by decide))
     (by decide +kernel) (by decide +kernel) rfl rfl rfl rfl (by decide) (List.prefix_refl _) (List.prefix_refl _)
-    (used (by decide) (Nat.le_refl _)) ((given.before (q := 4) (by decide)).kept _ (used (Nat.le_refl _) (by decide)))
+    (used (by decide) (Nat.le_refl _))
+    ((given.before (q := 4) (by decide)).kept.called _ (used (Nat.le_refl _) (by decide)))
 
 #print axioms CallProof.siblingsKeepArguments
 #print axioms CallProof.argumentsStillSelect
