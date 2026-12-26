@@ -1,5 +1,6 @@
 import Whitefoot.CallProof.RowWalks
 import Whitefoot.CallProof.Covers
+import Whitefoot.WrittenPaths
 
 /-!
 # A callee's row carried to the path its caller's call names [EFF-2, EFF-5]
@@ -66,8 +67,8 @@ theorem plain_named {ss : List (StepR T)} (h : PlainSteps ss) : ss.any StepR.isM
   obtain ⟨a, ha, is⟩ := List.any_eq_true.mp crosses
   have no := h a ha
   cases a <;> first
-    | cases is
-    | cases no
+    | (cases no; done)
+    | (cases is; done)
 
 omit [DecidableEq T] in
 theorem plain_during {ss : List (StepR T)} (h : PlainSteps ss) : stepsDuringCall ss = ss := by
@@ -165,6 +166,7 @@ theorem sel_slice {a b : StepR T} {q : RunBase} {es : List Place} (both : a.both
     | _ => cases both
   | _ => cases b <;> cases both
 
+omit [DecidableEq T] in
 /-- A step of the first list and the one at its place in the second. -/
 theorem step_alike {many : Bool} {a b : StepR T} {z : Sel}
     (here : a.shape = b.shape ∨ many = true ∧ a.bothSlice b = true) (vals : a.syms.map v = b.syms.map w)
@@ -210,6 +212,7 @@ theorem fold_alike {many : Bool} {ts us : List (StepR T)} {z x : Sel} (shapes : 
         exact ih after vals.2 (fun many => many_elems many first) (fun mem => nd (List.mem_cons_of_mem _ mem))
           (step_roots hz ne first) h
 
+omit [DecidableEq T] in
 /-- A walk from a selection is one from each selection it begins. -/
 theorem fold_prefix {ts : List (StepR T)} {z z' x : Sel} (pre : z.IsPrefix z')
     (h : ts.foldl (ovStep tc val st) (some z) = some x) :
@@ -256,7 +259,7 @@ theorem prefix_accessed {x x' : Sel} {write : Bool} (h : x.IsPrefix x') (hit : �
         exact pre.subset hz
 
 omit [DecidableEq T] in
-theorem from_append {many : Bool} {ts us : List (StepR T)} (c : StepR T) (h : SameFrom many ts us) :
+theorem same_append {many : Bool} {ts us : List (StepR T)} (c : StepR T) (h : SameFrom many ts us) :
     SameFrom many (ts ++ [c]) (us ++ [c]) := by
   induction ts generalizing us many with
   | nil =>
@@ -339,7 +342,7 @@ its place in the second reads too. -/
 theorem word_alike {many : Bool} {ts us : List (StepR T)} {z x : Sel} {k m : Nat} {a : StepR T} {last : Bool}
     (shapes : SameFrom many ts us) (elems : many = true → ∃ b es, z = .elems b es) (ha : ts[k]? = some a)
     (hm : m ∈ a.positionWords tc last)
-    (h : (ts.take k ++ [.measure m]).foldl (ovStep tc v s) (some z) = some x) :
+    (h : (ts.take k ++ [StepR.measure m]).foldl (ovStep tc v s) (some z) = some x) :
     ∃ b, us[k]? = some b ∧ m ∈ b.positionWords tc last := by
   induction ts generalizing us z many k with
   | nil => cases ha
@@ -360,14 +363,16 @@ theorem word_alike {many : Bool} {ts us : List (StepR T)} {z x : Sel} {k m : Nat
           have no := word_none hm
           simp [selStep, no] at h
       | succ k =>
-        have h : (ts.take k ++ [.measure m]).foldl (ovStep tc v s) (selStep tc v s z a') = some x := h
+        have h : (ts.take k ++ [StepR.measure m]).foldl (ovStep tc v s) (selStep tc v s z a') = some x := h
         cases first : selStep tc v s z a' with
         | none =>
           rw [first, walk_sees.foldl_none] at h
           cases h
         | some y =>
           rw [first] at h
-          exact ih after (fun many => many_elems many first) ha h
+          have ha : ts[k]? = some a := ha
+          have next := ih (us := us) (k := k) after (fun many => many_elems many first) ha h
+          exact next
 
 /-! ## The path a call substitutes for an entry of the callee's row -/
 
@@ -382,12 +387,13 @@ theorem extend_during (sel : l.select tc val st a tg = some u') (plain : PlainSt
   | path q =>
     have sel : q.steps.foldl (ovStep tc val st) (rootSel st a q.root) = some u' := sel
     show (stepsDuringCall (q.steps ++ bs)).foldl (ovStep tc val st) (rootSel st a q.root) = _
-    rw [plain_append_during plain, List.foldl_append, sel]
+    rw [plain_append_during (show PlainSteps q.steps from plain), List.foldl_append, sel]
   | cover k t suffix measured =>
     have sel : suffix.foldl (ovStep tc val st) (tg t) = some u' := sel
     show (stepsDuringCall (suffix ++ bs)).foldl (ovStep tc val st) (tg t) = _
     rw [plain_append_during (fun b hb => plain b (List.mem_append_right _ hb)), List.foldl_append, sel]
 
+omit [DecidableEq T] in
 /-- The word a step appended to a location reads is one the location reads. -/
 theorem extend_word {k m : Nat} {b : StepR T} (hb : us[k]? = some b) (hm : m ∈ b.positionWords tc (k + 1 == us.length)) :
     l.extend (us.take k ++ [.measure m]) ∈ (l.extend us).positionReads tc := by
@@ -426,14 +432,15 @@ theorem cut_hits (sel : l.select tc val st a tg = some u') (hit : ∃ z ∈ u'.a
       rw [same pre plain]
       exact hy
   | cover c t suffix measured =>
-    have named : (c.steps ++ suffix).any StepR.isMeasure = false := named
-    rw [List.any_append, Bool.or_eq_false_iff] at named
+    have both : c.steps.any StepR.isMeasure = false ∧ suffix.any StepR.isMeasure = false := by
+      have all : (c.steps ++ suffix).any StepR.isMeasure = false := named
+      rwa [List.any_append, Bool.or_eq_false_iff] at all
     have nds : .deref ∉ suffix := fun m => nd (List.mem_append_right _ m)
     have walk : Walks tc val st write d (tg t) suffix := ⟨u', sel, hit⟩
     cases l' with
     | cover c' t' suffix' measured' =>
       obtain ⟨rfl, rfl, pre⟩ : c' = c ∧ t' = t ∧ suffix' <+: suffix := cut
-      obtain ⟨y, hy, over⟩ := walk.cut pre nds named.2
+      obtain ⟨y, hy, over⟩ := walk.cut pre nds both.2
       refine ⟨y, ?_, over⟩
       show (stepsDuringCall suffix').foldl (ovStep tc val st) (tg t') = some y
       rw [same pre fun b hb => plain b (List.mem_append_right _ hb)]
@@ -441,7 +448,7 @@ theorem cut_hits (sel : l.select tc val st a tg = some u') (hit : ∃ z ∈ u'.a
     | path q' =>
       obtain ⟨r', ss'⟩ := q'
       obtain ⟨rfl, pre⟩ : r' = c.root ∧ ss' <+: c.steps := cut
-      obtain ⟨sel₀, target₀, z, hz, cov⟩ := walk.start nds named.2
+      obtain ⟨sel₀, target₀, z, hz, cov⟩ := walk.start nds both.2
       have target₀ : tg t = some sel₀ := target₀
       have whole : Walks tc val st write d (rootSel st a c.root) c.steps := by
         cases write with
@@ -465,7 +472,7 @@ theorem cut_hits (sel : l.select tc val st a tg = some u') (hit : ∃ z ∈ u'.a
           rw [e] at enc
           obtain ⟨y, hy, le⟩ := RowComparison.reach_under enc z hz
           exact ⟨k, e, y, hy, ov_covers_trans le cov⟩
-      obtain ⟨y, hy, over⟩ := whole.cut pre (fun m => nd (List.mem_append_left _ m)) named.1
+      obtain ⟨y, hy, over⟩ := whole.cut pre (fun m => nd (List.mem_append_left _ m)) both.1
       refine ⟨y, ?_, over⟩
       show (stepsDuringCall ss').foldl (ovStep tc val st) (rootSel st a c.root) = some y
       rw [same pre fun b hb => plain b (List.mem_append_left _ hb)]
@@ -573,7 +580,7 @@ theorem hits_call (cells : o.tc = og.tc) (hu : rootSel s a (.refParam x) = some 
         obtain ⟨b', hb', hw'⟩ := word_alike (from_take shapes m) elems hb hw hy
         rw [from_length (from_take shapes m), cells] at hw'
         refine ⟨_, List.mem_cons_of_mem _ (extend_word hb' hw'), ?_⟩
-        obtain ⟨y', hy', hit'⟩ := carry (from_append (.measure word) (from_take (from_take shapes m) k))
+        obtain ⟨y', hy', hit'⟩ := carry (same_append (.measure word) (from_take (from_take shapes m) k))
           (positions_append word (positions_take (positions_take vals m) k)) (fun mem => by
             rcases List.mem_append.mp mem with mem | mem
             · exact ndd m (List.mem_of_mem_take mem)
@@ -600,6 +607,7 @@ theorem covers_alike_at (cells : o.tc = og.tc) (hu : rootSel s a (.refParam x) =
   rw [List.take_nil]
   exact res
 
+omit [DecidableEq T] in
 /-- A shorter beginning of a list of steps asks no more of the stores. -/
 theorem StepsAlike.take {Tch : Place → Prop} {start : Option Sel} {ss : List (StepR T)}
     (h : StepsAlike tc val E S Tch start ss) (n : Nat) : StepsAlike tc val E S Tch start (ss.take n) := by
