@@ -471,10 +471,12 @@ def WritesTakeActs : Prop :=
 
 /-- An expression that moves a binding or exchanges two places writes, and one
 that reads through a reference reads at its target. A read has the type of its
-root's version, which is the source's (`SourceRootsTyped`). -/
+root's version, which is the source's (`SourceRootsTyped`), and where the code
+does not know the root, the type of the reference's referent, which is what the
+store has there (`ReferentsTyped`). -/
 def ExpressionsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    WritesTakeActs → OthersAndAtomic → EveryDescribed ExpressionsTake
+    ReferentsTyped → WritesTakeActs → OthersAndAtomic → EveryDescribed ExpressionsTake
 
 /-! ## The forms of a statement -/
 
@@ -626,7 +628,7 @@ the arrival has the complete values the row can read at a walk
 does not change it (`FollowsAfter`). -/
 def FormsReachEdges : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic → EveryDescribed StepsTakeEdges
+    ReferentsTyped → WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic → EveryDescribed StepsTakeEdges
 
 /-- From the step that executed a row to the strand's next arrival, the
 releases it owes, its wait and the steps of other sources leave what its edge's
@@ -635,12 +637,13 @@ passes the joins, headers and invariant statements between, its arrivals agreein
 with the moment (`Moment`). -/
 def EdgesReachArrivals : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic → FormsReachEdges → EveryDescribed ArrivalsReached
+    ReferentsTyped → WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic → FormsReachEdges →
+      EveryDescribed ArrivalsReached
 
 /-- Each form of a statement's row takes the acts of its edge, to its next
 arrival or its end. `FormsReachEdges` and `EdgesReachArrivals` give it. -/
 def FormsTakeActs : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
-    WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic → EveryDescribed FormsTake
+    ReferentsTyped → WritesTakeActs → ExpressionsTakeActs → OthersAndAtomic → EveryDescribed FormsTake
 
 end Kernel

@@ -1449,6 +1449,7 @@ import Whitefoot.DescribeProof.Expressions.Evaluated
 import Whitefoot.DescribeProof.Expressions.ActsRead
 import Whitefoot.DescribeProof.Expressions.Atoms
 import Whitefoot.DescribeProof.Expressions.GuardWalks
+import Whitefoot.DescribeProof.Expressions.Operands
 import Whitefoot.StateProof.JudgedViews
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.DescribeProof.Operations
