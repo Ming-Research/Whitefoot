@@ -543,8 +543,8 @@ private theorem lifeAdvance {o : ObjId} {r : Option Place} {qs : List Pending}
       cases h
       exact ⟨((a.trans (emit _ _)).trans (storeChange _ _ _)).trans (emit _ _), by simp⟩
 
-private theorem reduceAdvance {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (h : reduceCell m s r acts i cl = .ok n) : Advances s m n := by
+private theorem reduceAdvance {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (h : reduceCell m s r acts cl = .ok n) : Advances s m n := by
   unfold reduceCell at h
   dsimp only at h
   split at h
@@ -556,14 +556,8 @@ private theorem reduceAdvance {r : StrandReach} {acts : List ActId} {i : Nat} {c
     · cases h; exact emit _ _
 
 private theorem reducesAdvance {r : StrandReach} {acts : List ActId} {i : Nat} {cells : List Cell}
-    (h : reduceCells m s r acts i cells = .ok n) : Advances s m n := by
-  induction cells generalizing m i with
-  | nil => rw [reduceCells] at h; cases h; exact .refl _
-  | cons cl cells ih =>
-    rw [reduceCells] at h
-    split at h
-    · next v a => exact (reduceAdvance a).trans (ih h)
-    · contradiction
+    (h : reduceCells m s r acts i cells = .ok n) : Advances s m n :=
+  reduceCells_keeps (R := Advances s m) h (fun _ _ => emit _ _) (fun _ _ _ _ g first => g.trans (reduceAdvance first))
 
 private theorem resultsAdvance {r : StrandReach} {ids : List StrandId}
     (h : joinResults m s r ids = .ok n) : Advances s m n := by

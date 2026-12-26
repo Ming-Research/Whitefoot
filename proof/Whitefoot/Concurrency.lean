@@ -332,8 +332,8 @@ def wordCallsIn {P Q : Type} (J : Judges Q) (V : Views Q) (m : Machine P) : Bool
 site's view, at every site that the execution reaching `m` passes, whatever
 the choice there, at origin `o` after `n` sites of `o`. The view fits the
 launch and the code lists exactly the cells its view accumulates
-(`SiteView.acc`), cell `i` of the list being the place that each of the view's
-uses of cell `i` stands for, with an operation's family where the view
+(`SiteView.acc`), each of the view's uses of cell `i` standing for places cell `i` of the list
+stands for, with an operation's family where the view
 accumulates the cell by an operation and a mark's where by a mark [PAR-4,
 WAIT-2]. A site inside a later member of a taken site whose earlier member
 never returns is reached only when taken (`sitesGap`). -/
@@ -354,7 +354,7 @@ def LaunchesFitIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views Q)
        | _, _ => False) ∧
       ∀ (k : Nat) (u : FootAccess Q), u ∈ ((V f.origin (m₀.counts f.origin).sites).member k).accesses →
         u.use.cell? = some i →
-        ∃ q, u.place = some q ∧ ∀ x, den f.origin (m₀.counts f.origin).sites k q x → x = cl.cell
+        ∃ q, u.place = some q ∧ ∀ x, den f.origin (m₀.counts f.origin).sites k q x → ∃ sub, cl.places.Part x sub
 
 /-- What the rows and the calls below a member give of its waits, at every
 machine that the execution reaching `m` passes. A waiting step requires a view
@@ -444,7 +444,7 @@ def Held.places (h : Held) : List Place :=
 is no binding; a binding of `act`; a place under a member's copy of a cell,
 which `redirect` gives; or a place under one that a reference held by a
 binding of `act` selects, in one of `stores`. -/
-def LocalTo (stores : List Store) (act : ActId) (redirect : List (Place × Place)) (p : Place) : Prop :=
+def LocalTo (stores : List Store) (act : ActId) (redirect : List (CellPlaces × Place)) (p : Place) : Prop :=
   ∀ (a : ActId) (n : String), p.root = .binding a n →
     a = act ∨ (∃ x ∈ redirect, x.2.covers p = true) ∨
       ∃ s ∈ stores, ∃ (name : String) (h : Held), s.root? (.binding act name) = some h ∧
@@ -779,6 +779,12 @@ def Place.outsideCopies (p : Place) : Bool :=
   | .binding _ name => !name.startsWith copyPrefix
   | _ => true
 
+/-- The places a cell stands for are none of the copies' where the place it names is none. -/
+theorem CellPlaces.Part.outside {c : CellPlaces} {q : Place} {sub : Path} (h : c.Part q sub) :
+    q.outsideCopies = c.toPlace.outsideCopies := by
+  unfold Place.outsideCopies
+  rw [h.root]
+
 def Control.outsideCopies {P : Type} (ctl : Control P) : Bool :=
   let namesOk := fun (args : List (String × Held)) => args.all fun a => !a.1.startsWith copyPrefix
   (ctl.places ++ ctl.passes.flatMap Held.places).all Place.outsideCopies &&
@@ -953,14 +959,15 @@ overlaps nothing, member `k` of a site, from before its first event until it
 returns, executed alone once with the cell holding `w₁` and once with it
 holding `w₂`, any two values its copy may start from (`Family.Starts`), makes
 the same events, leaves every place apart from the cell the same, and leaves
-the cell as its family says (`Family.Leaves`). It is a fact of the code, not
+the cell as its family says (`Family.Leaves`). Of a family of cells it varies
+one cell at a time. It is a fact of the code, not
 of one execution: it runs a member apart from the execution that reaches its
 site. For `SiteCode`, `siteCode_cellsAccumulate` proves this because its
 sites list no cells. -/
 def CellsAccumulate {C P : Type} [Code C P] (c : C) (T : Place → Owned → Prop) : Prop :=
   ∀ (env : Env) (m m₀ m₁ m₂ : Machine P) (st st₁ : Strand P) (f g : Frame P)
       (callers rest : List (Frame P)) (s' : Store) (accs : List RowEvent)
-      (members : List (P × List (String × Held))) (cells : List Cell) (next : P) (k i : Nat) (cl : Cell)
+      (members : List (P × List (String × Held))) (cells : List Cell) (next : P) (k : Nat) (x : CellPart)
       (w₁ w₂ : Option Held) (store₁ store₂ : Store),
     Reaches c env.inOrder (Machine.start c) m → m.strand? st.id = some st → st.mode = .run →
     st.pending = [] → st.frames = f :: callers →
@@ -969,17 +976,17 @@ def CellsAccumulate {C P : Type} [Code C P] (c : C) (T : Place → Owned → Pro
     m₁.strand? st.id = some st₁ → st₁.frames = g :: rest →
     g.origin = f.origin ++ [(m.counts f.origin).started + k] → g.act = (g.origin, 0) →
     (∀ e ∈ m₁.trace.toList, ¬ g.origin <+: e.origin) →
-    cells[i]? = some cl → cl.family.Starts (T cl.cell) w₁ → cl.family.Starts (T cl.cell) w₂ →
-    m₁.store.put cl.cell w₁ = some store₁ → m₁.store.put cl.cell w₂ = some store₂ →
-    StepsAlone c env.inOrder st.id (fun x => ∃ y, x.strand? st.id = some y ∧ rest.length < y.frames.length)
+    x.In cells → x.family.Starts (T x.cell) w₁ → x.family.Starts (T x.cell) w₂ →
+    m₁.store.put x.cell w₁ = some store₁ → m₁.store.put x.cell w₂ = some store₂ →
+    StepsAlone c env.inOrder st.id (fun u => ∃ y, u.strand? st.id = some y ∧ rest.length < y.frames.length)
       { m₁ with store := store₁ } m₂ →
     (∃ st₂, m₂.strand? st.id = some st₂ ∧ st₂.frames = rest) →
     ∃ m₂', StepsAlone c env.inOrder st.id
-        (fun x => ∃ y, x.strand? st.id = some y ∧ rest.length < y.frames.length)
+        (fun u => ∃ y, u.strand? st.id = some y ∧ rest.length < y.frames.length)
         { m₁ with store := store₂ } m₂' ∧
       (∃ st₂', m₂'.strand? st.id = some st₂' ∧ st₂'.frames = rest) ∧ m₂'.trace = m₂.trace ∧
-      (∀ q, cl.cell.overlaps q = false → m₂'.store.get? q = m₂.store.get? q) ∧
-      cl.family.Leaves (T cl.cell) w₁ w₂ (m₂.store.get? cl.cell) (m₂'.store.get? cl.cell)
+      (∀ q, x.cell.overlaps q = false → m₂'.store.get? q = m₂.store.get? q) ∧
+      x.family.Leaves (T x.cell) w₁ w₂ (m₂.store.get? x.cell) (m₂'.store.get? x.cell)
 
 -- spec PAR-4 ce48f978ad046b8d
 /-- A row of the operation table with an accumulation identity: its
@@ -1033,28 +1040,32 @@ def Store.takesAt (s : Store) (p : Place) (v : Owned) : Bool :=
 A map entry has type Option<V> [PRE-1, OP-4]. This constrains the values
 of the cell type at a join even for a mark into a vacant place [PAR-4].
 The family laws alone say nothing about the shape of those values. -/
-def Cell.EntryTypeAtJoin {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P)
-    (starter : Strand P) (cells : List Cell) (next : P) (cl : Cell) (T : Owned → Prop) : Prop :=
+def CellPart.EntryTypeAtJoin {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P)
+    (starter : Strand P) (cells : List Cell) (next : P) (x : CellPart) (T : Owned → Prop) : Prop :=
   ∀ (u : Machine P) (st : Strand P) (ids : List StrandId),
     PassesThrough c env m u → u.strand? starter.id = some st →
     st.frames = starter.frames → st.reach = starter.reach → st.mode = .joining ids cells next →
-    ∀ v, T v → u.store.takesAt (st.reached cl.cell) v = true
+    ∀ v, T v → u.store.takesAt (st.reached x.cell) v = true
 
-/-- Every cell a site lists, at each site the execution reaching `m` passes,
-is of a lawful family at its type's values `T cl.cell` and holds, as the
-strand that reaches the site reaches it, a value of that type (part L3).
+/-- Every place the cells of a site stand for, at each site the execution
+reaching `m` passes, is of a lawful family at its type's values and holds, as
+the strand that reaches the site reaches it, a value of that type (part L3). An
+element of a family may hold nothing: the row need not know which elements an
+array has (`MemberSite.Uses`).
 `siteCode_cellsLawfulIn` proves this for every `SiteCode` by the absence
 of listed cells. -/
 def CellsLawfulIn {C P : Type} [Code C P] (c : C) (T : Place → Owned → Prop) (env : Env)
     (m : Machine P) : Prop :=
   ∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
       (accs : List RowEvent) (members : List (P × List (String × Held))) (cells : List Cell) (next : P)
-      (cl : Cell),
+      (x : CellPart),
     PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .run → st.pending = [] →
     st.frames = f :: callers →
     execRow st.reach (Code.rowAt c f.point f.act) m₀.store [] = .ok s' accs (.overlap members cells next) →
-    cl ∈ cells → cl.family.Lawful (T cl.cell) ∧ cl.family.Holds (T cl.cell) (s'.get? (st.reached cl.cell)) ∧
-      cl.EntryTypeAtJoin c env m st cells next (T cl.cell)
+    x.In cells → x.family.Lawful (T x.cell) ∧
+      (x.family.Holds (T x.cell) (s'.get? (st.reached x.cell)) ∨
+        x.sub ≠ [] ∧ s'.get? (st.reached x.cell) = none) ∧
+      x.EntryTypeAtJoin c env m st cells next (T x.cell)
 
 /-! ## The cells of an actual launch -/
 
@@ -1099,32 +1110,64 @@ theorem MemberSite.unbarred {b : MemberSite P} {c : C} {env : Env} {m : Machine 
   rw [taken] at fits
   exact SiteView.unbarred _ J fits (permitted _ _ taken) hi
 
+/-- Some member, run alone from the launch, makes an access under its copy of
+the part. -/
+def MemberSite.Touched (b : MemberSite P) (c : C) (env : Env) (x : CellPart) : Prop :=
+  ∃ y k u, (y, k) ∈ b.start.members ∧ (y, k) ∉ b.before.members ∧
+    StepsAlone c env.solo y (fun _ => True) b.start u ∧
+    ∃ e ∈ u.trace.toList.drop b.start.trace.size, ∃ a, e.kind = .access a ∧
+      (x.copy (y, 0)).covers a.place = true
+
+/-- The parts of its cells that a site's join may combine: a cell that is one
+place, and each element of a family that some member accumulates into. What a
+join needs of a target is asked of these alone. An inner site can so list a
+family of a whole matrix where each member of the site around it works on a
+row, which is all its view covers. -/
+def MemberSite.Uses (b : MemberSite P) (c : C) (env : Env) (x : CellPart) : Prop :=
+  x.In b.cells ∧ (x.sub = [] ∨ b.Touched c env x)
+
+/-- A site that lists no cell combines nothing. -/
+theorem MemberSite.uses_none {b : MemberSite P} (none_ : b.cells = []) {c : C} {env : Env} {x : CellPart} :
+    ¬ b.Uses c env x := fun h => by
+  have in_ := h.1
+  rw [none_] at in_
+  exact (CellPart.in_nil x).mp in_
+
 /-- The join uses the starter's existing copies. It reads even an operation
-cell to which no child contributes. A listed mark may write its constant
-and never needs the old value [WAIT-2, PAR-4]. -/
-def Cell.reductionAccesses (r : StrandReach) (cl : Cell) : List Access :=
-  let p := cl.cell.redirectBy r.redirect
+cell to which no child contributes, where the cell is one place. A listed mark
+may write its constant and never needs the old value [WAIT-2, PAR-4]. -/
+def CellPart.reductionAccesses (r : StrandReach) (x : CellPart) : List Access :=
+  let p := x.cell.redirectBy r.redirect
   let write : Access := { kind := .write, place := p }
-  match cl.family with
+  match x.family with
   | .op _ _ => [{ kind := .read, place := p }, write]
   | .mark _ => [write]
 
+/-- The join's accesses at a cell that is one place. -/
+def Cell.reductionAccesses (r : StrandReach) (cl : Cell) : List Access := (cl.part 0).reductionAccesses r
+
 /-- Locations and rights at launch, before the child redirects. The view
 that permits the enclosing site must include even a potential mark.
-`CellsLawfulIn` supplies the operation value at the post-row store. -/
-def MemberSite.Targets (b : MemberSite P) (V : Views Q) (den : Denotes Q)
+`CellsLawfulIn` supplies the operation value at the post-row store. All of it
+is asked only of the parts the join may combine (`MemberSite.Uses`). -/
+def MemberSite.Targets (b : MemberSite P) (c : C) (env : Env) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) : Prop :=
-  b.cells.Pairwise (fun x z => (b.starter.reached x.cell).overlaps (b.starter.reached z.cell) = false) ∧
-  ∀ cl ∈ b.cells,
-    (match cl.family with
-     | .mark v => T cl.cell v ∧
-       (b.store.get? (b.starter.reached cl.cell) = none ∨
-         ∃ w, b.store.get? (b.starter.reached cl.cell) = some (.owned w) ∧ T cl.cell w)
+  (∀ x z : CellPart, b.Uses c env x → b.Uses c env z → x ≠ z →
+    (b.starter.reached x.cell).overlaps (b.starter.reached z.cell) = false) ∧
+  ∀ x : CellPart, b.Uses c env x →
+    (match x.family with
+     | .mark v => T x.cell v ∧
+       (b.store.get? (b.starter.reached x.cell) = none ∨
+         ∃ w, b.store.get? (b.starter.reached x.cell) = some (.owned w) ∧ T x.cell w)
      | .op _ _ => True) ∧
-    ∀ a ∈ cl.reductionAccesses b.starter.reach,
+    ∀ a ∈ x.reductionAccesses b.starter.reach,
       LocalTo [b.before.store] b.frame.act b.starter.reach.redirect a.place ∧
       a.defined b.store (if a.writes then b.starter.writes else b.starter.reach.holding) = true ∧
       EnclosingCover V den b.before b.frame.origin a
+
+theorem MemberSite.targets_none {b : MemberSite P} (none_ : b.cells = []) {c : C} {env : Env} {V : Views Q}
+    {den : Denotes Q} {T : Place → Owned → Prop} : b.Targets c env V den T :=
+  ⟨fun _ _ h => absurd h (uses_none none_), fun _ h => absurd h (uses_none none_)⟩
 
 /-- Change only the initial copies. Include the actual launch verbatim:
 rewriting an unchanged binding can reorder the store's roots. -/
@@ -1133,21 +1176,24 @@ def MemberSite.CopyStarts (b : MemberSite P) (T : Place → Owned → Prop) (y :
   (s = b.start.store ∨ ∃ init : Nat → Option Held,
     s = (List.range b.cells.length).foldl (fun store i =>
       store.setRoot (copyPlace (y, 0) i).root (init i)) b.start.store) ∧
-  ∀ i cl, b.cells[i]? = some cl →
-    let w := s.get? (copyPlace (y, 0) i)
-    cl.family.Starts (T cl.cell) w ∧ (w = none ∨ ∃ v, w = some (.owned v) ∧ T cl.cell v)
+  ∀ x : CellPart, x.In b.cells →
+    let w := s.get? (x.copy (y, 0))
+    x.family.Starts (T x.cell) w ∧ (w = none ∨ ∃ v, w = some (.owned v) ∧ T x.cell v)
 
 /-- A child leaves the starter's target alone. For an access under its
 own copy, putting the suffix back on the original cell and then reaching
 it on the starter must give the same place as extending the target.
 An enclosing redirection can cover a field without covering its record. -/
-def Cell.copyAccess (cl : Cell) (r : StrandReach) (y : StrandId) (i : Nat)
-    (p : Place) : Bool :=
-  let target := cl.cell.redirectBy r.redirect
+def CellPart.copyAccess (x : CellPart) (r : StrandReach) (y : StrandId) (p : Place) : Bool :=
+  let target := x.cell.redirectBy r.redirect
   !p.overlaps target &&
-    (p.root != (copyPlace (y, 0) i).root ||
-      (Place.mk cl.cell.root (cl.cell.path ++ p.path)).redirectBy r.redirect ==
-        ⟨target.root, target.path ++ p.path⟩)
+    (!(x.copy (y, 0)).covers p ||
+      (Place.mk x.cell.root (x.cell.path ++ p.path.drop x.sub.length)).redirectBy r.redirect ==
+        ⟨target.root, target.path ++ p.path.drop x.sub.length⟩)
+
+/-- `CellPart.copyAccess` at a cell that is one place. -/
+def Cell.copyAccess (cl : Cell) (r : StrandReach) (y : StrandId) (i : Nat) (p : Place) : Bool :=
+  (cl.part i).copyAccess r y p
 
 /-- Dataflow of one child [PAR-4] as a relation on its isolated executions.
 Vary the initial copies together. Old values can flow through private
@@ -1158,13 +1204,13 @@ cell's value, and the two objects would release in different orders
 no row of the child ends an atomic statement: `SoloRow` says it of the run
 from the launch alone, and a member that ran its starter's end would leave
 the record and trace of one that went on (`endsStarters`,
-`Fixtures/SerialShared.lean`). At return each copy has the same contribution
-in both runs, including no mark. Neither run performs a join. -/
+`Fixtures/SerialShared.lean`). An access of the child's copy of a cell lies
+under one of the places the cell stands for. At return each copy has the same
+contribution in both runs, including no mark. Neither run performs a join. -/
 def MemberSite.Contributions (b : MemberSite P) (c : C) (env : Env)
     (T : Place → Owned → Prop) : Prop :=
   ∀ y k, (y, k) ∈ b.start.members → (y, k) ∉ b.before.members →
-    (∀ i cl, b.cells[i]? = some cl →
-      b.start.store.get? (copyPlace (y, 0) i) = cl.family.initialCopy) ∧
+    (∀ x : CellPart, x.In b.cells → b.start.store.get? (x.copy (y, 0)) = x.family.initialCopy) ∧
     b.CopyStarts T y b.start.store ∧
     ∀ s t, b.CopyStarts T y s → b.CopyStarts T y t →
     ∀ u, StepsAlone c env.solo y (fun _ => True) { b.start with store := s } u →
@@ -1175,11 +1221,13 @@ def MemberSite.Contributions (b : MemberSite P) (c : C) (env : Env)
         (∀ p : Place, (∀ a n, p.root = .binding a n → ¬ y <+: a.1) →
           v.store.get? p = u.store.get? p) ∧
         (∀ e ∈ u.trace.toList.drop b.start.trace.size, ∀ a, e.kind = .access a →
-          ∀ i (cl : Cell), b.cells[i]? = some cl → cl.copyAccess b.starter.reach y i a.place = true) ∧
+          (∀ x : CellPart, x.In b.cells → x.copyAccess b.starter.reach y a.place = true) ∧
+          ∀ i, i < b.cells.length → a.place.root = (copyPlace (y, 0) i).root →
+            ∃ x : CellPart, x.In b.cells ∧ x.index = i ∧ (x.copy (y, 0)).covers a.place = true) ∧
         (∀ st, u.strand? y = some st → st.completed = true →
-          ∀ i cl, b.cells[i]? = some cl →
-            let p := copyPlace (y, 0) i
-            cl.family.Leaves (T cl.cell) (s.get? p) (t.get? p) (u.store.get? p) (v.store.get? p))
+          ∀ x : CellPart, x.In b.cells →
+            let p := x.copy (y, 0)
+            x.family.Leaves (T x.cell) (s.get? p) (t.get? p) (u.store.get? p) (v.store.get? p))
 
 /-- Every handle the store holds names a live object [EXEC-2]: no step
 installs a handle of an object whose life has ended. Counting live
@@ -1240,7 +1288,7 @@ structure MemberFacts (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : De
   reached : Reaches c env (Machine.start c) m
   faithful : StepsFaithful c env J V den m
   lawful : CellsLawfulIn c T env m
-  sites : ∀ b : MemberSite P, b.Occurs c env m → b.Targets V den T ∧ b.Contributions c env T
+  sites : ∀ b : MemberSite P, b.Occurs c env m → b.Targets c env V den T ∧ b.Contributions c env T
   resources : ∀ n, PassesThrough c env m n → ∀ st ∈ n.strands, st.member = true →
     MemberResources n st
   /-- Run alone from its actual launch, a member keeps every stored handle

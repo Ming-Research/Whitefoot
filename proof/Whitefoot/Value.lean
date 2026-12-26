@@ -242,6 +242,13 @@ def numbers : Sparse → EntryDefault
 
 end Sparse
 
+/-- The default whose value is `v`, where a default can hold it. -/
+def EntryFill.of : Owned → Option EntryFill
+  | .int bits signed value => some (.int bits signed value)
+  | .agg false 0 .nil => some (.bool false)
+  | .agg false 1 .nil => some (.bool true)
+  | _ => none
+
 /-- The payload of the `Some` that a filled default reads as. -/
 def EntryFill.parts : EntryFill → Parts
   | .hole => .vacant .nil
@@ -327,6 +334,9 @@ def cells : Sparse → Nat → List (Nat × Parts)
   | .nil _, _ => []
   | .cell gap ps rest, start =>
     (start + gap, ps) :: rest.cells (start + gap + 1)
+
+/-- The indices that store an entry, in order. -/
+def keys (s : Sparse) : List Nat := (s.cells 0).map (·.1)
 
 end Sparse
 

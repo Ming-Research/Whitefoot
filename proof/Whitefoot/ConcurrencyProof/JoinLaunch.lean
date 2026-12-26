@@ -835,21 +835,15 @@ private theorem life (h : Keeps m n) {x : ObjId} {dest : Option Place}
 
 private theorem reduce (h : Keeps m n) {r : StrandReach} {acts : List ActId} {i : Nat}
     {cells : List Cell} (ok : reduceCells n s r acts i cells = .ok u) : Keeps m u := by
-  induction cells generalizing n i with
-  | nil => cases ok; exact h
-  | cons cl cells ih =>
-    rw [reduceCells] at ok
-    split at ok <;> try contradiction
-    rename_i v first
-    refine ih ?_ ok
-    simp only [reduceCell] at first
-    split at first
-    · split at first <;> try contradiction
-      split at first <;> try contradiction
-      exact (h.emit _ _).write first
-    · split at first
-      · exact (h.emit _ _).write first
-      · cases first; exact h.emit _ _
+  refine reduceCells_keeps (R := Keeps m) ok (fun _ _ => h.emit _ _) (fun a b x _ h first => ?_)
+  simp only [reduceCell] at first
+  split at first
+  · split at first <;> try contradiction
+    split at first <;> try contradiction
+    exact (h.emit _ _).write first
+  · split at first
+    · exact (h.emit _ _).write first
+    · cases first; exact h.emit _ _
 
 private theorem results (h : Keeps m n) {r : StrandReach} {ids : List StrandId}
     (ok : joinResults n s r ids = .ok u) : Keeps m u := by
@@ -2320,7 +2314,7 @@ theorem childRecord (wait : MemberWaiting c env m y key st b ids n)
     {z : StrandId} (hz : z ∈ ids) {child : Strand P} (look : b.start.strand? z = some child) :
     child.mode = .run ∧ child.pending = [] ∧ child.member = true ∧ child.completed = false ∧
       child.holding = [] ∧ child.within = b.starter.reach.holding ∧
-      ∃ A : List (Place × Place), child.redirect = A ++ b.starter.reach.redirect ∧
+      ∃ A : List (CellPlaces × Place), child.redirect = A ++ b.starter.reach.redirect ∧
         (∀ e ∈ A, ∃ i, e.2 = copyPlace (z, 0) i) ∧
         ∀ cl ∈ b.cells, ∃ i, (cl.cell, copyPlace (z, 0) i) ∈ A := by
   obtain ⟨reached, lookup, mode, empty, ⟨fs, frames⟩, ⟨events, row⟩, choice, step, suffix⟩ :=

@@ -104,7 +104,7 @@ theorem copied {u : Machine P} (reach : Reaches c env (Machine.start c) u) :
     (fun u : Machine P => ∀ t ∈ u.strands, ∀ e ∈ t.redirect, e.2.outsideCopies = false) ?_ ?_ reach
   · intro t ht e he
     cases List.mem_singleton.mp ht
-    exact absurd (show e ∈ ([] : List (Place × Place)) from he) List.not_mem_nil
+    exact absurd (show e ∈ ([] : List (CellPlaces × Place)) from he) List.not_mem_nil
   · intro a n src _ ih step t ht e he
     rcases HeldLive.stepRecords step with ⟨x, X, look, _, _, fol, all⟩ | same
     · have old : ∀ e ∈ X.redirect, e.2.outsideCopies = false := by

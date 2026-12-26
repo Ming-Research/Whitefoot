@@ -630,25 +630,25 @@ private theorem refused {p : Place} {v : Held} (no : ({ kind := .write, place :=
     exact absurd (Bool.and_eq_true_iff.mp defined).2 no
   · exact ⟨_, rfl⟩
 
-theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
+theorem reduce {r : StrandReach} {acts : List ActId} {cl : CellPart}
     (target : Admits Z r.writeHolding (cl.cell.redirectBy r.redirect))
-    (copies : ∀ a ∈ acts, Z (.binding a (copyName i))) :
-    Both Z K G L S (reduceCell m y r acts i cl) (reduceCell n y r acts i cl) := by
-  obtain ⟨p, family⟩ := cl
-  have copy : ∀ a ∈ acts, m.store.get? (copyPlace a i) = n.store.get? (copyPlace a i) :=
-    fun a ha => h.get (p := copyPlace a i) (copies a ha)
-  have reads := SerialJoins.quiet_reads acts i
+    (copies : ∀ a ∈ acts, Z (.binding a (copyName cl.index))) :
+    Both Z K G L S (reduceCell m y r acts cl) (reduceCell n y r acts cl) := by
+  obtain ⟨i, below, p, family⟩ := cl
+  have copy : ∀ a ∈ acts, m.store.get? ⟨.binding a (copyName i), below⟩ = n.store.get? ⟨.binding a (copyName i), below⟩ :=
+    fun a ha => h.get (p := ⟨.binding a (copyName i), below⟩) (copies a ha)
+  have reads := SerialJoins.quiet_reads acts ⟨i, below, p, family⟩
   cases family with
   | op e op =>
     by_cases adm : ({ kind := .write, place := p.redirectBy r.redirect } : Access).admitted r.writeHolding = true
-    · have values : (acts.filterMap fun a => match m.store.get? (copyPlace a i) with
+    · have values : (acts.filterMap fun a => match m.store.get? ⟨.binding a (copyName i), below⟩ with
           | some (.owned w) => some w
-          | _ => none) = acts.filterMap fun a => match n.store.get? (copyPlace a i) with
+          | _ => none) = acts.filterMap fun a => match n.store.get? ⟨.binding a (copyName i), below⟩ with
           | some (.owned w) => some w
           | _ => none :=
         WinFacts.filterMap_congr_mem _ fun a ha => by rw [copy a ha]
       have all : ∀ k ∈ EvKind.access { kind := .read, place := p.redirectBy r.redirect } ::
-          acts.map (fun a => EvKind.access { kind := .read, place := copyPlace a i }), hostKind k = false := by
+          acts.map (fun a => EvKind.access { kind := .read, place := ⟨.binding a (copyName i), below⟩ }), hostKind k = false := by
         intro k hk
         rcases List.mem_cons.mp hk with rfl | hk
         · rfl
@@ -668,7 +668,7 @@ theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
             exact absurd many few
           · exact (h.quiet y all all).write target _
       · exact .error _ _
-    · have bad : ∃ w, reduceCell n y r acts i ⟨p, .op e op⟩ = .error w := by
+    · have bad : ∃ w, reduceCell n y r acts ⟨i, below, p, .op e op⟩ = .error w := by
         simp only [reduceCell]
         split
         · split
@@ -680,27 +680,39 @@ theorem reduce {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
       exact .error _ _
   | mark x =>
     simp only [reduceCell]
-    rw [show (acts.any fun a => (m.store.get? (copyPlace a i)).isSome) =
-      acts.any fun a => (n.store.get? (copyPlace a i)).isSome from
+    rw [show (acts.any fun a => (m.store.get? ⟨.binding a (copyName i), below⟩).isSome) =
+      acts.any fun a => (n.store.get? ⟨.binding a (copyName i), below⟩).isSome from
         SerialJoins.any_like acts fun a ha => by rw [copy a ha]]
     split
     · exact (h.quiet y reads reads).write target _
     · exact .ok (h.quiet y reads reads)
 
-theorem reduces {r : StrandReach} {acts : List ActId} {cells : List Cell} {i : Nat}
+theorem reduceEach {r : StrandReach} {acts : List ActId} {cells : List CellPart}
     (targets : ∀ cl ∈ cells, Admits Z r.writeHolding (cl.cell.redirectBy r.redirect))
     (copies : ∀ a ∈ acts, ∀ name, Z (.binding a name)) :
-    Both Z K G L S (reduceCells m y r acts i cells) (reduceCells n y r acts i cells) := by
-  induction cells generalizing m n i with
+    Both Z K G L S (reduceParts m y r acts cells) (reduceParts n y r acts cells) := by
+  induction cells generalizing m n with
   | nil => exact .ok h
   | cons cl cells ih =>
-    simp only [reduceCells]
-    rcases (h.reduce (y := y) (i := i) (targets _ List.mem_cons_self) fun a ha => copies a ha _).out with
+    simp only [reduceParts]
+    rcases (h.reduce (y := y) (targets _ List.mem_cons_self) fun a ha => copies a ha _).out with
       ⟨_, er⟩ | ⟨_, _, he, hl, hr⟩
     · simp only [er]
       exact .error _ _
     · simp only [hl, hr]
       exact ih he fun c hc => targets c (List.mem_cons_of_mem _ hc)
+
+theorem reduces {r : StrandReach} {acts : List ActId} {cells : List Cell}
+    (targets : ∀ x : CellPart, x.In cells → Admits Z r.writeHolding (x.cell.redirectBy r.redirect))
+    (copies : ∀ a ∈ acts, ∀ name, Z (.binding a name)) :
+    Both Z K G L S (reduceCells m y r acts 0 cells) (reduceCells n y r acts 0 cells) := by
+  have reads : ∀ k ∈ familyReads acts 0 cells, hostKind k = false := by
+    intro k hk
+    obtain ⟨_, _, _, rfl⟩ := familyReads_mem hk
+    rfl
+  unfold reduceCells
+  rw [joinedParts_congr (fun a ha j => h.get (p := copyPlace a j) (copies a ha _)) cells 0]
+  exact (h.quiet y reads reads).reduceEach (fun x hx => targets x (joinedParts_in hx)) copies
 
 theorem results {r : StrandReach} {ids : List StrandId} (known : ∀ i ∈ ids, K i)
     (dests : ∀ i ∈ ids, ∀ x d, n.strand? i = some x → x.resultTo = some d →

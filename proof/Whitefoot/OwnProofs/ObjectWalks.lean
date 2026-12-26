@@ -205,8 +205,8 @@ theorem Keyed.inOrder (o : StrandId) (site : Nat) :
     rw [inOrderMembers_cons]
     exact Keyed.inOrder o site rest _ (k + 1) (h.keep rfl rfl)
 
-theorem Keyed.reduce (h : Keyed m) {r : StrandReach} {acts : List ActId} {i : Nat} {cl : Cell}
-    (ok : reduceCell m y r acts i cl = .ok n) : Keyed n := by
+theorem Keyed.reduce (h : Keyed m) {r : StrandReach} {acts : List ActId} {cl : CellPart}
+    (ok : reduceCell m y r acts cl = .ok n) : Keyed n := by
   simp only [reduceCell] at ok
   repeat' split at ok
   all_goals first
@@ -214,18 +214,9 @@ theorem Keyed.reduce (h : Keyed m) {r : StrandReach} {acts : List ActId} {i : Na
     | exact (h.emit _ _).write ok
     | (cases ok; exact h.emit _ _)
 
-theorem Keyed.reductions {r : StrandReach} {acts : List ActId} :
-    ∀ {cells : List Cell} {m n : Machine P} {i : Nat}, Keyed m →
-      reduceCells m y r acts i cells = .ok n → Keyed n
-  | [], _, _, _, h, ok => by
-    cases ok
-    exact h
-  | cl :: cs, m, n, i, h, ok => by
-    rw [reduceCells] at ok
-    split at ok
-    · rename_i _ first
-      exact Keyed.reductions (h.reduce first) ok
-    · cases ok
+theorem Keyed.reductions {r : StrandReach} {acts : List ActId} {cells : List Cell} {m n : Machine P} {i : Nat}
+    (h : Keyed m) (ok : reduceCells m y r acts i cells = .ok n) : Keyed n :=
+  reduceCells_keeps (R := Keyed) ok (fun _ _ => h.emit _ _) (fun _ _ _ _ g first => g.reduce first)
 
 theorem Keyed.results {r : StrandReach} :
     ∀ {ids : List StrandId} {m n : Machine P}, Keyed m → joinResults m y r ids = .ok n → Keyed n

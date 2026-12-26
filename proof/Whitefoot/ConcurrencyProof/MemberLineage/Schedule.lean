@@ -61,7 +61,7 @@ theorem Turn.joining (d : Turn c env last m n st) (mode : st.mode = .joining ids
     rw [← foundId ht]
     exact (d.state.get ht).result
   have joined := Lineage.join (N := Any) d.state.roots d.ok.safe
-    (fun cl hc => (targets cl hc).redirect d.ok.safe) values reduced results
+    targets values reduced results
   exact d.joined (.resume d.ok d.live pending _) children (d.clear _ _ _ mode pending) joined eq
 
 theorem Turn.atomic (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env last)

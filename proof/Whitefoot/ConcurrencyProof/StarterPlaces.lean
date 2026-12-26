@@ -222,7 +222,7 @@ theorem under (state : Lineage.State c env last u) {t : Strand P} (present : Lin
   rw [ChildWrites.found_origin look] at pre
   exact (state.get look).owner.longest y present pre
 
-theorem redirect_append (cs rs : List (Place × Place)) (p : Place) :
+theorem redirect_append (cs rs : List (CellPlaces × Place)) (p : Place) :
     p.redirectBy (cs ++ rs) = p.redirectBy rs ∨ ∃ d ∈ cs, (p.redirectBy (cs ++ rs)).root = d.2.root := by
   unfold Place.redirectBy
   rw [List.find?_append]

@@ -417,8 +417,8 @@ end
 section
 variable {reach : StrandReach} {acts : List ActId} {i : Nat}
 
-private theorem reduce_index {cell : Cell}
-    (e : reduceCell m s reach acts i cell = .ok n) : index n = index m := by
+private theorem reduce_index {cell : CellPart}
+    (e : reduceCell m s reach acts cell = .ok n) : index n = index m := by
   simp only [reduceCell] at e
   repeat' split at e
   all_goals first
@@ -427,14 +427,9 @@ private theorem reduce_index {cell : Cell}
     | (rw [write_index e, index_emit])
 
 private theorem reductions_index {cells : List Cell}
-    (e : reduceCells m s reach acts i cells = .ok n) : index n = index m := by
-  induction cells generalizing m i with
-  | nil => cases e; rfl
-  | cons cell cells ih =>
-    simp only [reduceCells] at e
-    split at e
-    · exact (ih e).trans (reduce_index (by assumption))
-    · cases e
+    (e : reduceCells m s reach acts i cells = .ok n) : index n = index m :=
+  reduceCells_keeps (R := fun n => index n = index m) e (fun _ _ => index_emit _ _ _)
+    (fun _ _ _ _ g first => (reduce_index first).trans g)
 
 private theorem results_index {children : List StrandId}
     (e : joinResults m s reach children = .ok n) : index n = index m := by

@@ -34,14 +34,23 @@ theorem Local.copy (o : StrandId) (i : Nat) : Local o (copyPlace (o, 0) i) := by
   cases eq
   exact ⟨[], by simp⟩
 
-def Redirects (o : StrandId) (r : List (Place × Place)) : Prop :=
+theorem Local.copyOf (o : StrandId) (x : CellPart) : Local o (x.copy (o, 0)) :=
+  Local.copy o x.index
+
+/-- The places a cell stands for have the root of the place it names. -/
+theorem Local.part {c : CellPlaces} {q : Place} {sub : Path} (h : Local o c.toPlace) (part : c.Part q sub) :
+    Local o q := by
+  intro a name eq
+  exact h a name (part.root.symm.trans eq)
+
+def Redirects (o : StrandId) (r : List (CellPlaces × Place)) : Prop :=
   ∀ d ∈ r, Local o d.2
 
-theorem Redirects.extend {r : List (Place × Place)} (h : Redirects x r)
+theorem Redirects.extend {r : List (CellPlaces × Place)} (h : Redirects x r)
     (sub : x <+: y) : Redirects y r :=
   fun d mem => (h d mem).extend sub
 
-theorem Local.redirect {r : List (Place × Place)} (h : Local o p)
+theorem Local.redirect {r : List (CellPlaces × Place)} (h : Local o p)
     (safe : Redirects o r) : Local o (p.redirectBy r) := by
   unfold Place.redirectBy
   split
@@ -81,7 +90,7 @@ theorem Roots.lookup {r : Root} {v : Held} (h : Roots s) (eq : s.root? r = some 
     rw [← same, ← eq]
     exact h d (List.mem_of_find?_eq_some e)
 
-theorem Roots.localTo {r : List (Place × Place)} (h : Roots s) (safe : Redirects a.1 r)
+theorem Roots.localTo {r : List (CellPlaces × Place)} (h : Roots s) (safe : Redirects a.1 r)
     (loc : LocalTo [s] a r p) : Local a.1 p := by
   intro b name ep
   rcases loc b name ep with rfl | ⟨d, mem, cov⟩ | ⟨u, hu, k, v, hv, q, hq, cov⟩
@@ -334,7 +343,7 @@ structure Operands (env : Env) (m : Machine P) (o : StrandId) (ctl : Control P) 
 
 /-- The pre-row invariant applies once to the source binding and again
 to its exact value, even when the binding and target have different owners. -/
-theorem Roots.passed {r : List (Place × Place)} {reads : List Access} {v : Held}
+theorem Roots.passed {r : List (CellPlaces × Place)} {reads : List Access} {v : Held}
     (roots : Roots s) (safe : Redirects a.1 r)
     (sources : ∀ q ∈ v.sources s reads, LocalTo [s] a r q)
     (hp : p ∈ v.places) : Local a.1 p := by

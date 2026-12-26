@@ -69,13 +69,13 @@ theorem layerCells (b : MemberSite P) (z : StrandId) :
 
 /-! ## A code place on the two stacks -/
 
-theorem redirectBy_hit {A B : List (Place × Place)} {p c copy : Place}
+theorem redirectBy_hit {A B : List (CellPlaces × Place)} {p c copy : Place}
     (h : A.find? (fun (x, _) => x.covers p) = some (c, copy)) :
     p.redirectBy (A ++ B) = ⟨copy.root, copy.path ++ p.path.drop c.path.length⟩ := by
   unfold Place.redirectBy
   (rw [List.find?_append, h]) <;> rfl
 
-theorem redirectBy_miss {A B : List (Place × Place)} {p : Place}
+theorem redirectBy_miss {A B : List (CellPlaces × Place)} {p : Place}
     (h : A.find? (fun (x, _) => x.covers p) = none) : p.redirectBy (A ++ B) = p.redirectBy B := by
   unfold Place.redirectBy
   (rw [List.find?_append, h]) <;> rfl
@@ -121,7 +121,7 @@ theorem onStack_away (b : MemberSite P) (z : StrandId) {p : Place} (plain : p.ou
 
 /-- The place the child reaches for a code place that names no copy stands,
 on the starter's stack, for the place the starter reaches for it. -/
-theorem onStack_reached (b : MemberSite P) (z : StrandId) {L : List (Place × Place)} {t s : Strand P}
+theorem onStack_reached (b : MemberSite P) (z : StrandId) {L : List (CellPlaces × Place)} {t s : Strand P}
     {p : Place} (plain : p.outsideCopies = true) (child : t.redirect = L ++ b.starter.reach.redirect)
     (starter : s.redirect = b.starter.reach.redirect)
     (layer : ∀ x ∈ L, ∃ i, ∃ hi : i < b.cells.length, x = (b.cells[i].cell, copyPlace (z, 0) i))

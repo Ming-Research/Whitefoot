@@ -682,18 +682,20 @@ theorem available : JoinAvailable prog takeEnv anyValue (mach readyS) starterId 
   waiting := ready_mode
   frame := ⟨[], by decide +kernel⟩
   reach := by decide +kernel
-  apart := by show List.Pairwise _ []; exact .nil
-  targets := fun cl hcl => by simp [site] at hcl
-  entries := fun cl hcl => by simp [site] at hcl
+  apart := fun _ _ used => absurd used (MemberSite.uses_none rfl)
+  targets := fun _ used => absurd used (MemberSite.uses_none rfl)
+  entries := fun _ used => absurd used (MemberSite.uses_none rfl)
+  joined := fun x mem => by simp [site, joinedParts] at mem
+  idle := fun x in_ => absurd in_ (by simp [site])
   children := by
     intro z hz
     simp only [List.mem_singleton] at hz
     subst hz
     exact ⟨childAt, childKey, childEnd, by decide +kernel, by decide +kernel,
-      by decide +kernel, child_position, fun i cl hcl => by simp [site] at hcl⟩
+      by decide +kernel, child_position, fun x hcl => by simp [site] at hcl⟩
 
 /-- The committed join is the reduction `memberJoinReduce` describes. -/
-theorem reduced : ∃ t, JoinReduced anyValue (mach readyS) starterId readyAt site [childId] (mach joinedS) t := by
+theorem reduced : ∃ t, JoinReduced prog takeEnv anyValue (mach readyS) starterId readyAt site [childId] (mach joinedS) t := by
   obtain ⟨raw, t, hraw, red⟩ :=
     memberJoinReduce Script Pt prog takeEnv anyValue (mach readyS) starterId readyAt site [childId] available
   have e : stepBy prog takeEnv (mach readyS) starterId = some (commit raw []) := by
@@ -710,7 +712,7 @@ theorem replay_input :
     JoinReplayInput prog takeEnv anyValue site [childId] soloLaunch childId (mach innerS).store
       childEnd soloLaunch launchAt [resumeFrame] where
   child := List.mem_singleton_self _
-  legal := ⟨Or.inl rfl, fun i cl hcl => by simp [site] at hcl⟩
+  legal := ⟨Or.inl rfl, fun x hcl => by simp [site] at hcl⟩
   isolated := child_alone
   complete := ⟨childEndAt, childEndAt_eq, by decide +kernel⟩
   earlier := .refl _
@@ -719,7 +721,7 @@ theorem replay_input :
   frame := ⟨by simp, childBorn, childFrame, childBorn_eq, by decide +kernel, by decide +kernel⟩
   counts := counts_of (by decide +kernel)
   arguments := ⟨by decide +kernel, fun name _ => bindings_of (by decide +kernel) name⟩
-  copies := fun i cl hcl => by simp [site] at hcl
+  copies := fun _ used => absurd used (MemberSite.uses_none rfl)
   places := fun i e a hi he hk _ _ _ => accesses_of (by decide +kernel) hi he hk
 
 theorem replayed :
@@ -735,8 +737,8 @@ theorem replayed :
   observed := fun _ _ hp _ _ _ _ =>
     PlaceFrame.agrees_observe (agree_except (x := (childId, 0)) (by decide +kernel) hp)
   counts := counts_split (by decide +kernel)
-  targets := fun i cl hcl => by simp [site] at hcl
-  present := fun i cl hcl => by simp [site] at hcl
+  targets := fun _ used => absurd used (MemberSite.uses_none rfl)
+  present := fun _ used => absurd used (MemberSite.uses_none rfl)
   other := by
     intro t _ p _ hp _
     refine ⟨fun _ => agree_except (by decide +kernel) hp, ?_⟩

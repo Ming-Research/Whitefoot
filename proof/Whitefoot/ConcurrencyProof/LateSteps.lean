@@ -156,9 +156,9 @@ theorem stillKind {k : EvKind} (h : ReplaySides.Still k) : R k :=
 
 include own
 
-theorem reduceAdds {i : Nat} {cl : Cell} (h : reduceCell m s r acts i cl = .ok n) :
+theorem reduceAdds {cl : CellPart} (h : reduceCell m s r acts cl = .ok n) :
     ReplaySides.Adds R m n := by
-  have reads : ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := copyPlace a i }), R k := by
+  have reads : ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := cl.copy a }), R k := by
     intro k hk
     obtain ⟨a, _, rfl⟩ := List.mem_map.mp hk
     exact readKind idle _
@@ -179,18 +179,12 @@ theorem reduceAdds {i : Nat} {cl : Cell} (h : reduceCell m s r acts i cl = .ok n
       exact (ReplaySides.Adds.refl m).emit reads
 
 theorem reducesAdds {i : Nat} {cells : List Cell} (h : reduceCells m s r acts i cells = .ok n) :
-    ReplaySides.Adds R m n := by
-  induction cells generalizing m i with
-  | nil =>
-    rw [reduceCells] at h
-    cases h
-    exact .refl _
-  | cons cl cells ih =>
-    rw [reduceCells] at h
-    split at h
-    · rename_i first
-      exact (reduceAdds idle own first).trans (ih h)
-    · cases h
+    ReplaySides.Adds R m n :=
+  reduceCells_keeps (R := ReplaySides.Adds R m) h
+    (fun ks reads => (ReplaySides.Adds.refl m).emit fun k hk => by
+      obtain ⟨_, _, _, rfl⟩ := reads k hk
+      exact readKind idle _)
+    (fun _ _ _ _ g first => g.trans (reduceAdds idle own first))
 
 theorem resultsAdds {ids : List StrandId} (h : joinResults m s r ids = .ok n) :
     ReplaySides.Adds R m n := by

@@ -370,7 +370,8 @@ theorem Current.join (cur : Current m u a) {cells : List Cell}
     Move m u (final.setStrand (Strand.goto { a with mode := .run, steps := a.steps + 1 } next)) a.id := by
   obtain ⟨children, targets, family⟩ := cur.ok.joining _ _ _ mode
   have first := cur.base.emit (ids.map EvKind.join) (by simp [Checks])
-  have second := first.reductions (fun cl hc => cur.reached (targets cl hc)) (by
+  have second := first.reductions
+    (fun cl hc _ _ of_ => cur.reached (Local.part (c := cl.places) (targets cl hc) of_.2.2)) (by
     intro reduces act hact
     obtain ⟨id, mem, rfl⟩ := List.mem_map.mp hact
     exact family reduces id mem) reduced

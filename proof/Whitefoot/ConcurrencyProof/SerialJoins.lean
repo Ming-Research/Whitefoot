@@ -714,16 +714,16 @@ theorem changed_write {hs : List ObjId} {p : Place} {v : Held} (ok : lifecycleWr
     exact first.trans (changed_emit _ _ _ (quiet_write _ _ _))
   · cases ok
 
-theorem quiet_reads (acts : List ActId) (i : Nat) :
-    ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := copyPlace a i }),
+theorem quiet_reads (acts : List ActId) (x : CellPart) :
+    ∀ k ∈ acts.map (fun a => EvKind.access { kind := .read, place := x.copy a }),
       hostKind k = false := by
   intro k hk
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp hk
   rfl
 
-theorem changed_cell {i : Nat} {cl : Cell} (ok : reduceCell m y r acts i cl = .ok n) :
+theorem changed_cell {cl : CellPart} (ok : reduceCell m y r acts cl = .ok n) :
     Changed (· = (cl.cell.redirectBy r.redirect).root) m n := by
-  obtain ⟨p, family⟩ := cl
+  obtain ⟨i, below, p, family⟩ := cl
   cases family with
   | op e op =>
     simp only [reduceCell] at ok
@@ -735,31 +735,24 @@ theorem changed_cell {i : Nat} {cl : Cell} (ok : reduceCell m y r acts i cl = .o
         intro k hk
         rcases List.mem_cons.mp hk with rfl | hk
         · rfl
-        · exact quiet_reads acts i k hk
+        · exact quiet_reads acts _ k hk
     · cases ok
   | mark x =>
     simp only [reduceCell] at ok
     split at ok
     · have write := changed_write ok
-      exact (changed_emit _ _ _ (quiet_reads acts i)).trans write
+      exact (changed_emit _ _ _ (quiet_reads acts _)).trans write
     · cases ok
-      exact changed_emit _ _ _ (quiet_reads acts i)
+      exact changed_emit _ _ _ (quiet_reads acts _)
 
 /-- A join's reductions change the roots of the cells alone. -/
-theorem changed_cells : ∀ {cells : List Cell} {m n : Machine P} {i : Nat},
-    reduceCells m y r acts i cells = .ok n →
-      Changed (fun x => ∃ cl ∈ cells, x = (cl.cell.redirectBy r.redirect).root) m n
-  | [], m, n, i, ok => by
-    simp only [reduceCells, Except.ok.injEq] at ok
-    rw [ok]
-    exact .refl _ _
-  | cl :: cs, m, n, i, ok => by
-    cases h : reduceCell m y r acts i cl with
-    | error e => simp [reduceCells, h] at ok
-    | ok u =>
-      simp only [reduceCells, h] at ok
-      exact ((changed_cell h).mono fun x e => ⟨cl, List.mem_cons_self, e⟩).trans
-        ((changed_cells ok).mono fun x ⟨c, hc, e⟩ => ⟨c, List.mem_cons_of_mem _ hc, e⟩)
+theorem changed_cells {cells : List Cell} (ok : reduceCells m y r acts 0 cells = .ok n) :
+    Changed (fun x => ∃ d : CellPart, d.In cells ∧ x = (d.cell.redirectBy r.redirect).root) m n :=
+  reduceCells_each (R := Changed (fun x => ∃ d : CellPart, d.In cells ∧ x = (d.cell.redirectBy r.redirect).root) m) ok
+    (fun ks reads => changed_emit _ _ _ fun k hk => by
+      obtain ⟨_, _, _, rfl⟩ := reads k hk
+      rfl)
+    (fun _ _ x mem h first => h.trans ((changed_cell first).mono fun _ e => ⟨x, mem, e⟩))
 
 /-! ### The same writes in two stores -/
 
@@ -832,24 +825,24 @@ theorem any_like {α : Type} {f g : α → Bool} : ∀ (l : List α), (∀ x ∈
 
 /-- A reduction reads the cell and the copies: where another store holds the
 same at their roots, it is defined there and leaves the same. -/
-theorem same_cell {Z : Root → Prop} (same : SameOn Z m.store m'.store) {i : Nat} {cl : Cell}
-    (target : Z (cl.cell.redirectBy r.redirect).root) (copies : ∀ a ∈ acts, Z (.binding a (copyName i)))
-    (ok : reduceCell m y r acts i cl = .ok n) :
-    ∃ n', reduceCell m' y' r acts i cl = .ok n' ∧ SameOn Z n.store n'.store := by
+theorem same_cell {Z : Root → Prop} (same : SameOn Z m.store m'.store) {cl : CellPart}
+    (target : Z (cl.cell.redirectBy r.redirect).root) (copies : ∀ a ∈ acts, Z (.binding a (copyName cl.index)))
+    (ok : reduceCell m y r acts cl = .ok n) :
+    ∃ n', reduceCell m' y' r acts cl = .ok n' ∧ SameOn Z n.store n'.store := by
   have cell : m'.store.get? (cl.cell.redirectBy r.redirect) = m.store.get? (cl.cell.redirectBy r.redirect) :=
     same.get? _ target
-  have copy : ∀ a ∈ acts, m'.store.get? (copyPlace a i) = m.store.get? (copyPlace a i) :=
-    fun a ha => same.get? (r := .binding a (copyName i)) [] (copies a ha)
+  have copy : ∀ a ∈ acts, m'.store.get? (cl.copy a) = m.store.get? (cl.copy a) :=
+    fun a ha => same.get? (r := .binding a (copyName cl.index)) cl.sub (copies a ha)
   have emits : ∀ ks ks', SameOn Z (m.emit y ks).store (m'.emit y' ks').store := by
     intro ks ks'
     rw [FrameStep.emit_store, FrameStep.emit_store]
     exact same
-  obtain ⟨p, family⟩ := cl
+  obtain ⟨i, below, p, family⟩ := cl
   cases family with
   | op e op =>
-    have values : (acts.filterMap fun a => match m'.store.get? (copyPlace a i) with
+    have values : (acts.filterMap fun a => match m'.store.get? ⟨.binding a (copyName i), below⟩ with
         | some (.owned w) => some w
-        | _ => none) = acts.filterMap fun a => match m.store.get? (copyPlace a i) with
+        | _ => none) = acts.filterMap fun a => match m.store.get? ⟨.binding a (copyName i), below⟩ with
         | some (.owned w) => some w
         | _ => none :=
       WinFacts.filterMap_congr_mem _ fun a ha => by rw [copy a ha]
@@ -861,14 +854,14 @@ theorem same_cell {Z : Root → Prop} (same : SameOn Z m.store m'.store) {i : Na
       · rename_i count
         obtain ⟨n', wrote, done⟩ := same_write (y' := y') (emits _
           (EvKind.access { kind := .read, place := p.redirectBy r.redirect } ::
-            acts.map fun a => EvKind.access { kind := .read, place := copyPlace a i })) target ok
+            acts.map fun a => EvKind.access { kind := .read, place := ⟨.binding a (copyName i), below⟩ })) target ok
         rw [cell, held]
         erw [values]
         exact ⟨n', (ite_eq_right count).trans wrote, done⟩
     · cases ok
   | mark x =>
-    have marks : (acts.any fun a => (m'.store.get? (copyPlace a i)).isSome) =
-        acts.any fun a => (m.store.get? (copyPlace a i)).isSome :=
+    have marks : (acts.any fun a => (m'.store.get? ⟨.binding a (copyName i), below⟩).isSome) =
+        acts.any fun a => (m.store.get? ⟨.binding a (copyName i), below⟩).isSome :=
       any_like _ fun a ha => by rw [copy a ha]
     simp only [reduceCell] at ok ⊢
     rw [marks]

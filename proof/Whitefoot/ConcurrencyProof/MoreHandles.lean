@@ -902,13 +902,13 @@ theorem inOrder (h : Fewer g T V a b) (o : StrandId) (site i : Nat)
     apply ih
     exact ((h.bind _ _).key _).setCounts _ _
 
-theorem copies (h : Fewer g T V a b) (act : ActId) (i : Nat) :
-    a.store.get? (copyPlace act i) = b.store.get? (copyPlace act i) :=
-  h.get (p := copyPlace act i) (h.fits.binding act (copyName i))
+theorem copies (h : Fewer g T V a b) (act : ActId) (c : CellPart) :
+    a.store.get? (c.copy act) = b.store.get? (c.copy act) :=
+  h.get (p := c.copy act) (h.fits.binding act (copyName c.index))
 
 theorem reduce (h : Fewer g T V a b) (s : StrandId) (r : StrandReach)
-    (acts : List ActId) (i : Nat) (c : Cell) :
-    Res True (Fewer g T V) (reduceCell a s r acts i c) (reduceCell b s r acts i c) := by
+    (acts : List ActId) (c : CellPart) :
+    Res True (Fewer g T V) (reduceCell a s r acts c) (reduceCell b s r acts c) := by
   simp only [reduceCell, h.copies]
   split
   · cases gone : g.root (c.cell.redirectBy r.redirect).root with
@@ -934,16 +934,23 @@ theorem reduce (h : Fewer g T V a b) (s : StrandId) (r : StrandReach)
     · exact (h.emit _ _).write _ _ _ _
     · exact .ok (h.emit _ _)
 
+theorem reduceParts (h : Fewer g T V a b) (s : StrandId) (r : StrandReach) (acts : List ActId)
+    (cs : List CellPart) :
+    Res True (Fewer g T V) (Kernel.reduceParts a s r acts cs) (Kernel.reduceParts b s r acts cs) := by
+  induction cs generalizing a b with
+  | nil => exact .ok h
+  | cons c cs ih =>
+    simp only [Kernel.reduceParts]
+    rcases (h.reduce s r acts c).sure with ⟨_, _, ha, hb⟩ | ⟨_, _, he, ha, hb⟩ <;> simp only [ha, hb]
+    · exact .error _ _
+    · apply ih; exact he
+
 theorem reduceAll (h : Fewer g T V a b) (s : StrandId) (r : StrandReach)
     (acts : List ActId) (i : Nat) (cs : List Cell) :
     Res True (Fewer g T V) (reduceCells a s r acts i cs) (reduceCells b s r acts i cs) := by
-  induction cs generalizing a b i with
-  | nil => exact .ok h
-  | cons c cs ih =>
-    simp only [reduceCells]
-    rcases (h.reduce s r acts i c).sure with ⟨_, _, ha, hb⟩ | ⟨_, _, he, ha, hb⟩ <;> simp only [ha, hb]
-    · exact .error _ _
-    · apply ih; exact he
+  unfold reduceCells
+  rw [joinedParts_congr (fun act _ j => h.get (p := copyPlace act j) (h.fits.binding act (copyName j))) cs i]
+  exact (h.emit _ _).reduceParts s r acts _
 
 theorem results (h : Fewer g T V a b) (s : StrandId) (r : StrandReach) (ids : List StrandId) :
     Res True (Fewer g T V) (joinResults a s r ids) (joinResults b s r ids) := by

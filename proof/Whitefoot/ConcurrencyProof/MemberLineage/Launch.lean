@@ -96,8 +96,8 @@ theorem Allocation.cons
     · subst x; simp; omega
     · simp [eq]
 
-def copies (id : StrandId) (cells : List Cell) : List (Place × Place) :=
-  ((List.range cells.length).zip cells).map fun (i, cl) => (cl.cell, copyPlace (id, 0) i)
+def copies (id : StrandId) (cells : List Cell) : List (CellPlaces × Place) :=
+  ((List.range cells.length).zip cells).map fun (i, cl) => (cl.places, copyPlace (id, 0) i)
 
 theorem copies_local (id : StrandId) (cells : List Cell) : Redirects id (copies id cells) := by
   intro d hd
@@ -106,7 +106,7 @@ theorem copies_local (id : StrandId) (cells : List Cell) : Redirects id (copies 
 
 theorem copy_mem {cells : List Cell} {i : Nat} {cl : Cell}
     (id : StrandId) (h : cells[i]? = some cl) :
-    (cl.cell, copyPlace (id, 0) i) ∈ copies id cells := by
+    (cl.places, copyPlace (id, 0) i) ∈ copies id cells := by
   obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp h
   have bound : i < ((List.range cells.length).zip cells).length := by simpa
   have mem := List.getElem_mem bound

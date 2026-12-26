@@ -172,7 +172,7 @@ theorem siteChecks_site {fits : StrandId → Nat → SiteView Q → Nat → Bool
        | _, _ => False) ∧
       ∀ (k : Nat) (u : FootAccess Q), u ∈ ((S.view f.origin (m.counts f.origin).sites).member k).accesses →
         u.use.cell? = some i →
-        ∃ q, u.place = some q ∧ ∀ x, S.denotes f.origin (m.counts f.origin).sites k q x → x = cl.cell := by
+        ∃ q, u.place = some q ∧ ∀ x, S.denotes f.origin (m.counts f.origin).sites k q x → ∃ sub, cl.places.Part x sub := by
   have hx := List.all_eq_true.mp h st hst
   simp only [hmode, hp, hf, hrow, Bool.and_eq_true] at hx
   obtain ⟨⟨⟨⟨hfit, hsome⟩, hnamed⟩, hcells⟩, _⟩ := hx
@@ -219,7 +219,7 @@ theorem siteChecks_site {fits : StrandId → Nat → SiteView Q → Nat → Bool
             refine ⟨q, rfl, fun x hden => ?_⟩
             have hden' : S.place f.origin (m.counts f.origin).sites k q = some x := hden
             simp only [hq, hden'] at hy
-            exact beq_iff_eq.mp hy
+            exact CellPlaces.isPart_part hy
         · have hnone : ms[k]? = none := List.getElem?_eq_none_iff.mpr (by omega)
           have hu' : u ∈ (ms.getD k { accesses := [] }).accesses := hu
           rw [List.getD_eq_getElem?_getD, hnone] at hu'
@@ -261,7 +261,7 @@ theorem firstFrameChecks_tail {S : SitesOf Q} {c : C} {m : Machine P} (h : first
 
 /-! ## The places a step names -/
 
-theorem localTo_of_localB {stores : List Store} {act : ActId} {redirect : List (Place × Place)} {p : Place}
+theorem localTo_of_localB {stores : List Store} {act : ActId} {redirect : List (CellPlaces × Place)} {p : Place}
     (h : localB stores act redirect p = true) : LocalTo stores act redirect p := by
   intro a n hroot
   unfold localB at h
@@ -676,13 +676,13 @@ theorem cellsHoldAt_op {c : C} {m : Machine P} (h : cellsHoldAt c m = true) {st 
     (hp : st.pending = []) (hf : st.frames = f :: callers) {s' : Store} {accs : List RowEvent}
     {members : List (P × List (String × Held))} {cells : List Cell} {next : P}
     (hrow : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s' accs (.overlap members cells next))
-    {cl : Cell} (hcl : cl ∈ cells) {identity : Owned} {combine : Owned → Owned → Owned}
+    {cl : Cell} (hcl : cl ∈ cells) (one : cl.elements = none) {identity : Owned} {combine : Owned → Owned → Owned}
     (hfam : cl.family = .op identity combine) :
     ∃ v, s'.get? (st.reached cl.cell) = some (.owned v) := by
   have hx := List.all_eq_true.mp h st hst
   simp only [hmode, hp, hf, hrow, List.all_eq_true] at hx
   have hc := hx cl hcl
-  rw [hfam] at hc
+  rw [hfam, one, Option.isSome_none, Bool.false_or] at hc
   cases hg : s'.get? (st.reached cl.cell) with
   | none =>
     rw [hg] at hc

@@ -1523,8 +1523,8 @@ theorem Progress.inOrder (h : Progress b m) (o : StrandId) (site k : Nat)
 
 variable {reach : StrandReach} {acts : List ActId}
 
-theorem Progress.reduce (h : Progress b m) {i : Nat} {c : Cell}
-    (ok : reduceCell m id reach acts i c = .ok n) : Progress b n := by
+theorem Progress.reduce (h : Progress b m) {c : CellPart}
+    (ok : reduceCell m id reach acts c = .ok n) : Progress b n := by
   simp only [reduceCell] at ok
   repeat' split at ok
   all_goals first
@@ -1533,14 +1533,8 @@ theorem Progress.reduce (h : Progress b m) {i : Nat} {c : Cell}
     | (cases ok; apply Progress.emit h)
 
 theorem Progress.reductions (h : Progress b m) {i : Nat} {cells : List Cell}
-    (ok : reduceCells m id reach acts i cells = .ok n) : Progress b n := by
-  induction cells generalizing m i with
-  | nil => cases ok; exact h
-  | cons c cs ih =>
-    unfold reduceCells at ok
-    split at ok
-    · rename_i m₁ h₁; exact ih (h.reduce h₁) ok
-    · cases ok
+    (ok : reduceCells m id reach acts i cells = .ok n) : Progress b n :=
+  reduceCells_keeps (R := Progress b) ok (fun _ _ => Progress.emit h) (fun _ _ _ _ g first => g.reduce first)
 
 theorem Progress.results (h : Progress b m) {ids : List StrandId}
     (ok : joinResults m id reach ids = .ok n) : Progress b n := by

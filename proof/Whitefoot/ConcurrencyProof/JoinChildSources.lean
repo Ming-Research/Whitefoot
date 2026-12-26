@@ -227,7 +227,7 @@ theorem walkOf (ctx : JoinOrderInputs c env J V den T m y k st b ids n start aft
     {z : StrandId} (hz : z ∈ ids) {key : MemberKey} {child : Strand P} {u : Machine P}
     (position : MemberPosition c env m z key child b.start u) :
     ∃ ch : Strand P, ch.reach.holding = b.starter.reach.holding ∧
-      (∃ A : List (Place × Place), ch.reach.redirect = A ++ b.starter.reach.redirect ∧
+      (∃ A : List (CellPlaces × Place), ch.reach.redirect = A ++ b.starter.reach.redirect ∧
         (∀ e ∈ A, ∃ i, e.2 = copyPlace (z, 0) i) ∧
         ∀ cl ∈ b.cells, ∃ i, (cl.cell, copyPlace (z, 0) i) ∈ A) ∧
       Ordinary.CopyNames ch.reach ∧

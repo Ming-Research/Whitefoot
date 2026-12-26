@@ -60,19 +60,19 @@ private theorem differentRoots {q : Place} (plain : p.outsideCopies = true)
   rw [e, copy] at plain
   contradiction
 
-private structure Redirects (r : List (Place × Place)) : Prop where
+private structure Redirects (r : List (CellPlaces × Place)) : Prop where
   copies : ∀ x ∈ r, x.2.outsideCopies = false ∧ x.2.path = []
   unique : ∀ x ∈ r, ∀ t ∈ r, x.2.root = t.2.root → x.1 = t.1
 
 /-- The copy roots name the member that owns their activation. This
 property persists when an inner member extends the redirect list. -/
-private def CopyRoots (s : StrandId) (r : List (Place × Place)) : Prop :=
+private def CopyRoots (s : StrandId) (r : List (CellPlaces × Place)) : Prop :=
   ∀ x ∈ r, ∃ z i, z <+: s ∧ x.2 = copyPlace (z, 0) i
 
-private def layer (z : StrandId) (cells : List Cell) : List (Place × Place) :=
+private def layer (z : StrandId) (cells : List Cell) : List (CellPlaces × Place) :=
   ((List.range cells.length).zip cells).map fun (i, cl) => (cl.cell, copyPlace (z, 0) i)
 
-private theorem inLayer {z : StrandId} {cells : List Cell} {x : Place × Place} :
+private theorem inLayer {z : StrandId} {cells : List Cell} {x : CellPlaces × Place} :
     x ∈ layer z cells ↔ ∃ i : Nat, ∃ hi : i < cells.length,
       x = (cells[i].cell, copyPlace (z, 0) i) := by
   unfold layer
@@ -94,15 +94,15 @@ private theorem copyRootEq {x z : StrandId} {i j : Nat}
   obtain ⟨acts, names⟩ := Root.binding.inj h
   exact ⟨(Prod.mk.inj acts).1, Nat.repr_inj.mp ((String.append_right_inj copyPrefix).mp names)⟩
 
-private theorem notAbove {s z : StrandId} {r : List (Place × Place)}
-    (roots : CopyRoots s r) (new : ¬ z <+: s) {x : Place × Place} (hx : x ∈ r) (i : Nat) :
+private theorem notAbove {s z : StrandId} {r : List (CellPlaces × Place)}
+    (roots : CopyRoots s r) (new : ¬ z <+: s) {x : CellPlaces × Place} (hx : x ∈ r) (i : Nat) :
     x.2.root ≠ (copyPlace (z, 0) i).root := by
   obtain ⟨w, j, pre, hw⟩ := roots _ hx
   rw [hw]
   intro eq
   exact new ((copyRootEq eq).1 ▸ pre)
 
-private theorem extendCopies {s z : StrandId} {r : List (Place × Place)}
+private theorem extendCopies {s z : StrandId} {r : List (CellPlaces × Place)}
     (ok : Redirects r) (roots : CopyRoots s r) (below : s <+: z) (new : ¬ z <+: s)
     (cells : List Cell) : Redirects (layer z cells ++ r) ∧ CopyRoots z (layer z cells ++ r) := by
   refine ⟨⟨?_, ?_⟩, ?_⟩
@@ -132,12 +132,12 @@ private theorem extendCopies {s z : StrandId} {r : List (Place × Place)}
 
 /-- A descendant of a direct child has a prefix of redirects owned
 by that child's branch, followed by the starter's redirects. -/
-private def Inherits (z : StrandId) (cells : List Cell) (outer inner : List (Place × Place)) : Prop :=
+private def Inherits (z : StrandId) (cells : List Cell) (outer inner : List (CellPlaces × Place)) : Prop :=
   ∃ front, inner = front ++ outer ∧
     (∀ cl ∈ cells, ∃ dest, (cl.cell, dest) ∈ front) ∧
     ∀ x ∈ front, OwnRoot z x.2.root
 
-private theorem Inherits.first (z : StrandId) (cells : List Cell) (outer : List (Place × Place)) :
+private theorem Inherits.first (z : StrandId) (cells : List Cell) (outer : List (CellPlaces × Place)) :
     Inherits z cells outer (layer z cells ++ outer) := by
   refine ⟨_, rfl, fun _ h => layerMaps h, ?_⟩
   intro x hx
@@ -145,7 +145,7 @@ private theorem Inherits.first (z : StrandId) (cells : List Cell) (outer : List 
   exact List.isPrefixOf_iff_prefix.mpr ⟨[], List.append_nil _⟩
 
 private theorem Inherits.extend {z w : StrandId} {cells : List Cell}
-    {outer inner : List (Place × Place)} (a : Inherits z cells outer inner) (pre : z <+: w)
+    {outer inner : List (CellPlaces × Place)} (a : Inherits z cells outer inner) (pre : z <+: w)
     (more : List Cell) : Inherits z cells outer (layer w more ++ inner) := by
   obtain ⟨front, rfl, maps, roots⟩ := a
   refine ⟨layer w more ++ front, (List.append_assoc ..).symm, ?_, ?_⟩
@@ -165,7 +165,7 @@ private theorem suffix {x q : Place} (h : x.covers q = true) :
 
 /-- Redirection to a given copy retains path order, including below a
 cell which was already redirected by the enclosing launch. -/
-private theorem original {q : Place} {r : List (Place × Place)} (ok : Redirects r)
+private theorem original {q : Place} {r : List (CellPlaces × Place)} (ok : Redirects r)
     (hp : p.outsideCopies = true) (hq : q.outsideCopies = true)
     (cover : (p.redirectBy r).covers (q.redirectBy r) = true) : p.covers q = true := by
   unfold Place.redirectBy at cover
@@ -204,7 +204,7 @@ private theorem original {q : Place} {r : List (Place × Place)} (ok : Redirects
             congrArg (· ++ l) (suffix xp).symm
           _ = q.path := by rw [List.append_assoc, eq, suffix tq]⟩
 
-private theorem awayFromCells {r : List (Place × Place)} {q : Place} {cl : Cell}
+private theorem awayFromCells {r : List (CellPlaces × Place)} {q : Place} {cl : Cell}
     (ok : Redirects r) (here : ∃ dest, (cl.cell, dest) ∈ r)
     (plain : cl.cell.outsideCopies = true) : cl.cell.covers (q.redirectBy r) ≠ true := by
   intro cover
@@ -218,7 +218,7 @@ private theorem awayFromCells {r : List (Place × Place)} {q : Place} {cl : Cell
     have h := List.find?_eq_none.mp miss (cl.cell, dest) mem
     simp [cover] at h
 
-private theorem belowTarget {r front : List (Place × Place)} {q : Place}
+private theorem belowTarget {r front : List (CellPlaces × Place)} {q : Place}
     (ok : Redirects r) (hp : p.outsideCopies = true) (hq : q.outsideCopies = true)
     (here : ∃ dest, (p, dest) ∈ front)
     (fresh : ∀ x ∈ front, x.2.root ≠ (p.redirectBy r).root) :
@@ -559,7 +559,7 @@ private theorem changeOfAccess (facts : MemberFacts c env J V den T m)
     (access : e.kind = .access a) (atOrigin : e.origin = origin)
     (program : m.objectReleaseAt i = false) (write : a.writes = true)
     (overlap : a.place.overlaps (b.starter.reached cl.cell) = true)
-    {q : Place} {front : List (Place × Place)} (name : q.outsideCopies = true)
+    {q : Place} {front : List (CellPlaces × Place)} (name : q.outsideCopies = true)
     (hit : a.place = q.redirectBy (front ++ b.starter.reach.redirect))
     (inner : Redirects (front ++ b.starter.reach.redirect))
     (outer : Redirects b.starter.reach.redirect)
