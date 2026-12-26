@@ -390,6 +390,27 @@ theorem reached_names {m : Machine P} (h : R.Reached m) {b : Body Ty} (hb : b �
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := h.1
   exact of_decide_eq_true (Bool.and_eq_true_iff.mp (List.all_eq_true.mp names b hb)).1
 
+/-- What the entries, or the structural ones, of a frame of the running strand
+select only narrows at the strand's row. -/
+theorem row_narrow {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+    {u : Store} {es : List RowEvent} {ctl : Control P} {above : Frame P} {fa ja : Nat} {b part : Body Ty}
+    (of : CallScope.Part R.tc b part) (reach : R.Reached m)
+    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
+    (mem : above ∈ st.frames) (point : R.nodeOf above.point = some (fa, ja)) (body : R.prog[fa]? = some b) :
+    WritesNarrow (writeEntryPlaces m.store part above.act) (writeEntryPlaces u part above.act) := by
+  have strand : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
+  have top : f ∈ st.frames := by
+    obtain ⟨_, _, _, _, _, callers, stack⟩ := run
+    rw [stack]
+    exact List.mem_cons_self
+  have rows := reached_rows reach
+  have hb := List.mem_of_getElem? body
+  have names := reached_names reach hb
+  refine narrow_of_within of rows hb names ((within_writes of rows hb names).row of body reach run ?_ res)
+  intro act
+  rw [(ExitActs.frames_unique reach strand strand top mem act).2]
+  exact ⟨ja, point⟩
+
 /-- What a waiting frame's callee may write only narrows at a step of any
 strand of a reached machine. -/
 theorem writes_narrow {m m' : Machine P} {s waiting : StrandId} {upper lower : ActId} {d : Place}

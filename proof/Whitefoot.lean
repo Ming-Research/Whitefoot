@@ -757,6 +757,7 @@ import Whitefoot.OwnProofs.CallPosition
 import Whitefoot.OwnProofs.CallProjection
 import Whitefoot.OwnProofs.CallReplay
 import Whitefoot.OwnProofs.CallEntry
+import Whitefoot.OwnProofs.StackCalls
 import Whitefoot.OwnProofs.CallHistory
 import Whitefoot.OwnProofs.CallWaits
 import Whitefoot.OwnProofs.CallReturn
@@ -780,6 +781,7 @@ import Whitefoot.OwnProofs.RowEdits
 import Whitefoot.OwnProofs.RowOuterEntry
 import Whitefoot.OwnProofs.RowShares
 import Whitefoot.OwnProofs.RowInvalidation
+import Whitefoot.OwnProofs.CopiedTarget
 import Whitefoot.OwnProofs.RowHeldFit
 import Whitefoot.OwnProofs.RowFits
 import Whitefoot.OwnProofs.RowDests
@@ -1044,6 +1046,7 @@ import Whitefoot.TypeProof.EntryVisits
 import Whitefoot.TypeProof.EntryReports
 import Whitefoot.TypeProof.ActualCells
 import Whitefoot.TypeProof.Composition
+import Whitefoot.TypeProof.CopiedValues
 import Whitefoot.TypeProof.ScopeCongruence
 import Whitefoot.TypeProof.RequestCoverage
 import Whitefoot.TypeProof.Subscripts
