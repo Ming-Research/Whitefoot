@@ -164,7 +164,7 @@ def shown : List (String × Source × Later) := [
   ("two statements of an iteration, each a member", summing [array "a" 4] [add, "    set a[i] = i;"], .some),
   ("one mark", summing [] ["    if i == 2_u64 {", "      set s = 7_u64;", "    }"], .any),
   ("a call writes its result to its destination",
-    mainWith twice (words ++ ["  set x = twice(k: 3_u64);", "  set y = 1_u64;"]), .outside),
+    mainWith twice ["  let x = twice(k: 3_u64);", "  let y = 1_u64;"], .outside),
   ("a call in each iteration of a sum",
     mainWith twice ("  let s = 10_u64;" :: times 4 ["    let v = twice(k: i);", "    set s = s +wrap v;"]), .some),
   ("calls that write through references",

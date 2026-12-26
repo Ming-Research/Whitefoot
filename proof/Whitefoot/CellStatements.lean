@@ -218,7 +218,7 @@ theorem cellsOf_distinct (prm : RowParams) (src : Source) (f : SourceFn) (outer 
   dsimp only
   split
   · exact List.Pairwise.nil
-  · refine List.Pairwise.sublist (kept _ ?_ _ 0) (nodup_eraseDups _ _ (Nat.le_refl _))
+  · refine List.Pairwise.sublist (kept _ ?_ _ 0) (SelectProof.nodup_eraseDups _ _ (Nat.le_refl _))
     rintro ⟨r, i⟩ c made
     obtain ⟨how, _, made⟩ := Option.bind_eq_some_iff.mp made
     split at made
