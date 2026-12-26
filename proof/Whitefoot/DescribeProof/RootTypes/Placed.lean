@@ -22,10 +22,10 @@ variable {σ : StateSetting}
 /-! ## The counted binder of a header -/
 
 /-- The counted binder of a header is that of the counted loop at its
-position. -/
+position, and takes its lower endpoint from the loop's capture. -/
 def Counts (f : SourceFn) (q : SPos) (h : HeaderInfo) : Prop :=
   ∀ b, h.counted = some b → ∃ s0 x, stmtAt f.body q = some s0 ∧ s0.stmt.prod = "for_stmt" ∧
-    bindsIn s0.stmt 0 = [x] ∧ b.root = binderName x (q ++ [0])
+    bindsIn s0.stmt 0 = [x] ∧ b.root = binderName x (q ++ [0]) ∧ b.lower = "#lower"
 
 /-- Of every header in a list. -/
 def AllCount (f : SourceFn) (hs : List (SPt × HeaderInfo)) : Prop := ∀ x ∈ hs, Counts f x.1.pos x.2
@@ -48,7 +48,7 @@ theorem headerOf_counts {prm : RowParams} {sp : SourceStateParams σ} {src : Sou
           cases h
           intro b hb
           cases hb
-          exact ⟨s0, x, at', by simpa using kind, binds, rfl⟩
+          exact ⟨s0, x, at', by simpa using kind, binds, rfl, rfl⟩
         · cases h
       · cases h
   · cases h

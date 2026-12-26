@@ -1364,6 +1364,7 @@ import Whitefoot.RowActsStatements
 import Whitefoot.CallReadStatements
 import Whitefoot.DescribeProof.ComparedCalls
 import Whitefoot.ClauseReadStatements
+import Whitefoot.HeaderStatements
 import Whitefoot.DescribeProof.History
 import Whitefoot.DescribeProof.Complete
 import Whitefoot.DescribeProof.Rows
@@ -1393,6 +1394,9 @@ import Whitefoot.DescribeProof.ClauseReads.RootsLeft
 import Whitefoot.DescribeProof.ClauseReads.RootsAfter
 import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 import Whitefoot.DescribeProof.ClauseReads.RootsLive
+import Whitefoot.DescribeProof.Headers.Apart
+import Whitefoot.DescribeProof.Headers.Binder
+import Whitefoot.DescribeProof.Headers.Whole
 import Whitefoot.DescribeProof.ReferencesSelect.Leads
 import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
 import Whitefoot.DescribeProof.Walks
