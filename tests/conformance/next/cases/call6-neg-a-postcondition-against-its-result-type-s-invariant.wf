@@ -1,0 +1,15 @@
+struct Span {
+  start: u64;
+  end: u64;
+  invariant ordered(span): span.start <= span.end;
+}
+
+interface Bound {
+  fn bound(x: u64) -> s: Span pure contract {
+    ensures s.end < s.start;
+  };
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

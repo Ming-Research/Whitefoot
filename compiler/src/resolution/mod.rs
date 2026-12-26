@@ -869,7 +869,8 @@ pub(crate) enum PostconditionSelectorClass {
     Variant,
 }
 
-/// One FN-9 result-datum candidate. It is deliberately not a declaration or binding.
+/// One FN-9 result-datum candidate: a result's name or a route's binder. It
+/// is deliberately not a declaration or binding.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct PostconditionCandidateRecord {
     pub(crate) spelling: String,
@@ -1362,8 +1363,9 @@ pub struct ResolvedSyntaxUnit {
     dependent_declarations: Vec<DependentDeclarationRecord>,
     lexical_uses: Vec<LexicalUseRecord>,
     deferred_uses: Vec<DeferredUseRecord>,
-    postconditions: Vec<PostconditionResolutionRecord>,
-    interface_functions: Vec<InterfaceFunction>,
+    postconditions: Box<[PostconditionResolutionRecord]>,
+    result_names: Box<[PostconditionCandidateRecord]>,
+    interface_functions: Box<[InterfaceFunction]>,
     by_node: NodeRecords,
     /// The key of each item, by its ordinal among the root's children;
     /// `None` for `program no_heap`, which heads no declaration.
@@ -1667,6 +1669,11 @@ impl ResolvedSyntaxUnit {
 
     pub(crate) fn postconditions(&self) -> &[PostconditionResolutionRecord] {
         &self.postconditions
+    }
+
+    /// The name of every result a signature declares, in source order.
+    pub(crate) fn result_names(&self) -> &[PostconditionCandidateRecord] {
+        &self.result_names
     }
 
     /// Consumes resolution and returns the underlying canonical syntax.

@@ -10,7 +10,7 @@ use crate::semantic::draft_decisions::{Decision, decisions};
 use crate::{CompilationFailureKind, RuleSet};
 
 #[derive(Clone, Copy, Debug)]
-enum Expected {
+pub(super) enum Expected {
     /// Accepted, `probe` decided by the new checker.
     Accepted,
     /// Rejected under the rule at the source text, wherever it is where the
@@ -40,7 +40,7 @@ fn wrong(items: &str, expected: Expected) -> Option<String> {
     (!right).then(|| format!("expected {expected:?}, {made:?}\n{text}\n{items}"))
 }
 
-fn assert_verdicts(programs: &[(&str, String, Expected)]) {
+pub(super) fn assert_verdicts(programs: &[(&str, String, Expected)]) {
     let found = programs
         .iter()
         .filter_map(|(name, items, expected)| wrong(items, *expected).map(|text| format!("== {name}: {text}")))
@@ -421,25 +421,29 @@ fn a_header_s_nested_read_follows_the_writes_of_its_body() {
 
 /// [ENT-2, MSR-1, INV-1, PRF-1] every shape of a measured place whose offset
 /// is read below a subscript is refused by the active rules at the factor,
-/// in each place a relation is written, and stops under the draft's; none
-/// ends the compiler.
+/// in each place a relation is written, and none ends the compiler. Under
+/// the draft's a local invariant over one is judged, owing that the outer
+/// subscript is in bounds [REL-6], which the types of `x` and `y` show; a
+/// step scaled by a literal or naming a plain invariant is no form of the
+/// draft's [PRF-1] and stops.
 #[test]
 fn no_shape_of_a_nested_measure_offset_ends_the_compiler() {
     let head = "a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], c: &[u64], p: &Paged<u64>, x: Array<Slots<u8, 8>, 9>, y: Array<Slots<u8, 8>, 4>";
     let bounds = "  requires 0_u64 < a^.len;\n  requires 0_u64 < b^.len;\n  requires 0_u64 < c^.len;\n  requires 0_u64 < p^.pages.len;\n";
     let mut found = Vec::new();
-    for read in [
-        "a^[c^[0_u64]].len",
-        "a^[b^[0_u64].len].cap",
-        "a^[b^[a^[0_u64].len].len].len",
-        "a^[p^.pages[0_u64].len].len",
-        "x[y[0_u64].len].len",
+    let unbounded = Rejected("REL-6", "");
+    for (read, judged) in [
+        ("a^[c^[0_u64]].len", unbounded),
+        ("a^[b^[0_u64].len].cap", unbounded),
+        ("a^[b^[a^[0_u64].len].len].len", unbounded),
+        ("a^[p^.pages[0_u64].len].len", unbounded),
+        ("x[y[0_u64].len].len", Accepted),
     ] {
-        for (statement, rule) in [
-            (format!("  invariant low: 0_u64 <= {read};\n"), "INV-1"),
-            (format!("  invariant low: 0_u64 <= 2_u64 * {read} + 1_u64;\n"), "INV-1"),
-            (format!("  invariant low: 0_u64 <= 1_u64 {{\n    use 2 times (0_u64 <= {read});\n  }}\n"), "PRF-1"),
-            (format!("  for (\n    k in 0_u64..4_u64,\n    invariant low: 0_u64 <= {read}\n  ) {{\n    invariant again: 0_u64 <= k {{\n      use low;\n    }}\n  }}\n"), "INV-1"),
+        for (statement, rule, drafted) in [
+            (format!("  invariant low: 0_u64 <= {read};\n"), "INV-1", judged),
+            (format!("  invariant low: 0_u64 <= 2_u64 * {read} + 1_u64;\n"), "INV-1", judged),
+            (format!("  invariant low: 0_u64 <= 1_u64 {{\n    use 2 times (0_u64 <= {read});\n  }}\n"), "PRF-1", Stops),
+            (format!("  for (\n    k in 0_u64..4_u64,\n    invariant low: 0_u64 <= {read}\n  ) {{\n    invariant again: 0_u64 <= k {{\n      use low;\n    }}\n  }}\n"), "INV-1", Stops),
         ] {
             let source = format!("{}{MAIN}", function("probe", head, "u64", "pure", bounds, &format!("{statement}  return 0_u64;\n")));
             for rules in [RuleSet::Active, RuleSet::Draft] {
@@ -448,7 +452,12 @@ fn no_shape_of_a_nested_measure_offset_ends_the_compiler() {
                     (Ok(Err(failure)), RuleSet::Active) => {
                         failure.rule_id() == Some(rule) && source[span(failure)] == *read
                     }
-                    (Ok(Err(failure)), RuleSet::Draft) => failure.kind() == CompilationFailureKind::Unsupported,
+                    (Ok(verdict), RuleSet::Draft) => match (drafted, verdict) {
+                        (Accepted, Ok(())) => true,
+                        (Rejected(rule, _), Err(failure)) => failure.rule_id() == Some(rule),
+                        (Stops, Err(failure)) => failure.kind() == CompilationFailureKind::Unsupported,
+                        _ => false,
+                    },
                     _ => false,
                 };
                 if !right {

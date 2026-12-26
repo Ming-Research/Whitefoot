@@ -156,7 +156,7 @@ variable {pr : Params} {l3 : L3Params} {p : Program} {m : ModId} {f : FileId} {d
 /-- MOD-4: an alias that binds a target in a local's domain does not have the
 local's spelling. -/
 theorem Listed.alias_local (S : Listed pr l3 p m f d) {x : Modules.LocalName} (hx : x ∈ d.localDecls)
-    {dom : Modules.Domain} (own : x.domain = some dom) (sort : x.sort ≠ .result)
+    {dom : Modules.Domain} (own : x.domain = some dom)
     {a : Modules.AliasView} (ha : a ∈ (p.view f).aliases) (name : a.name = x.name) {t : Target}
     (target : Modules.aliasTarget p m f a = .target t) (has : t.domains.contains dom = true) : False := by
   obtain ⟨hf, hdv⟩ := RootFields.record_of S.listed
@@ -165,13 +165,10 @@ theorem Listed.alias_local (S : Listed pr l3 p m f d) {x : Modules.LocalName} (h
   have one := List.filterMap_eq_nil_iff.mp row (i, a) (indexed_iff.mpr hi)
   simp only [target] at one
   have coll := Option.map_eq_none_iff.mp one
-  have sort' : (x.sort == .result) = false := by
-    rw [sort_beq]
-    simpa using sort
   have hloc : (x.name, dom) ∈ (p.view f).locals := by
     unfold Modules.RecordView.locals
     refine List.mem_flatMap.mpr ⟨d, hdv, List.mem_filterMap.mpr ⟨x, hx, ?_⟩⟩
-    simp only [sort', own, Bool.false_eq_true, ↓reduceIte, Option.map_some]
+    simp only [own, Option.map_some]
   have any : ((p.view f).locals.any fun (n, dom) => n == a.name && t.domains.contains dom) = true :=
     List.any_eq_true.mpr ⟨_, hloc, by simp only [name, has, beq_self_eq_true, Bool.and_true]⟩
   unfold Modules.aliasCollision at coll
@@ -193,7 +190,6 @@ theorem Listed.no_local (S : Listed pr l3 p m f d) {x : Modules.LocalName} (hx :
     (cls : c ∈ targetClasses pr l3 t) (here : competes c (localClass x.sort) false = true)
     (back : competes (localClass x.sort) c false = true) : False := by
   have mem : x.decl ∈ localsOf d := List.mem_map.mpr ⟨x, hx, rfl⟩
-  have plain : x.sort ≠ .result := by rcases sort with h | h <;> rw [h] <;> decide
   have named : x.decl.name = x.name := by cases hp : x.pos <;> simp [Modules.LocalName.decl, hp]
   have sorted : x.decl.sort ≠ .result := by
     have e : x.decl.sort = localSort x.sort := by cases hp : x.pos <;> simp [Modules.LocalName.decl, hp]
@@ -209,7 +205,7 @@ theorem Listed.no_local (S : Listed pr l3 p m f d) {x : Modules.LocalName} (hx :
       split at res
       · rename_i has
         cases res
-        exact S.alias_local hx own plain (List.mem_of_find?_eq_some found)
+        exact S.alias_local hx own (List.mem_of_find?_eq_some found)
           (by simpa using List.find?_some found) target has
       · cases res
     · cases res

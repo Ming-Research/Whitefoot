@@ -423,6 +423,7 @@ fn contradictory_relations_on_one_scalar_result_ordinal_still_reject() {
                 "ensures spare == 1_i32;".to_owned(),
                 "ensures zero == 1_i32;".to_owned(),
             ],
+            route: None,
             mechanical_fix: "state one consistent relation set: a contract whose clauses cannot hold together publishes every fact at every caller",
         },
     );

@@ -198,6 +198,7 @@ mod tests {
             routed_requirements: Vec::new(),
             postconditions: Vec::new(),
             moved_clauses: Vec::new(),
+            stopped_definition: None,
             range_facts: Default::default(),
             body: body.then(Vec::new),
             reference_origins: Vec::new(),

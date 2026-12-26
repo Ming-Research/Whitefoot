@@ -36,7 +36,7 @@ all are back.
 | Conclusion section 6 kind | Class used here | Cases |
 | --- | --- | --- |
 | reject to accept: a value moved, copied, exchanged, passed or returned keeps its facts | `transfer-keeps-facts` | 16 existing cases (15 with a target of accept; `ent1-neg-generic-transitive-callee-postconditions` stays a rejection, at REL-6) and 6 new ones (class `new-case`), all in the ledger now (section 4) |
-| reject to accept: a form the old rules could not write | `relation-shape-widened` | the 3 counted-endpoint cases, ready lines; the new `rel2-pos-*` cases (clause constants beyond `i128`) |
+| reject to accept: a form the old rules could not write | `relation-shape-widened` | the 3 counted-endpoint cases, in `t1.jsonl` since #1855; the new `rel2-pos-*` cases (clause constants beyond `i128`) |
 | reject to accept: a stronger derivation | `derivation-stronger` | 3 cases, in the ledger now |
 | accept to reject: a test or certificate that is now provable (kind 1) | `now-redundant` | 2 accept cases and 3 reject cases whose rejection moves to PRF-1, ready lines; 5 accepting pairs |
 | accept to reject: over the ceiling N (kind 2) | none | there is no N (`research/investigations/derivation-ceiling/DESIGN.md`, "What the owner chose") |
@@ -121,7 +121,6 @@ table names the block whose merge makes the draft compiler reach the line.
 
 | Block | Class | Existing cases | New cases |
 | --- | --- | --- | --- |
-| C4 | `relation-shape-widened` | `ent2-neg-counted-subscript-endpoint`<br>`ent2-neg-writable-field-below-subscript-endpoint`<br>`ent2-neg-element-offset-readonly-field-endpoint` | none |
 | C5 | `new-case` | none | `rel2-pos-an-ensures-side-beyond-i128-is-exact` |
 | C13 (item 480), or the draft's rules forming a type invariant before the active checker's MSR-3 judgment | `renumbered` | `msr3-neg-entry-bare-type-invariant`<br>`msr3-neg-entry-ordinary-type-invariant`<br>`msr3-neg-entry-range-type-invariant` | none |
 
@@ -160,6 +159,8 @@ and gives a read below a page selector its value. `ent2-neg-placement-page-writa
 
 #1664 let the new checker decide functions with range clauses. `ent5-neg-grow-nested-old-capacity-range` and
 `ent5-neg-grow-capacity-dependent-range` then reached their targets (run 51233935207) and moved into `t1.jsonl`.
+#1855 let the draft's front end drop the active rules' limit on a counted loop's endpoints [GRAM-13, STATE-5], and the
+three `ent2-neg-*-endpoint` lines moved into `t1.jsonl`.
 
 ### What #796 found
 
@@ -171,7 +172,6 @@ The first two cases have reached their targets since and are in `ledger/t1.jsonl
 | --- | --- | --- |
 | `ent1-neg-generic-transitive-callee-postconditions` | reject [OP-4] at `lookup[bounded]`, the active verdict: `select` keeps it because the walk does not answer its subscript's record | C4: the record's goal at that subscript; the target is [REL-6] |
 | `ent2-neg-placement-entries-writable-payload-field` | the new checker rejects at [OP-17]: the payload field read through `cell` is a value from before a later write | C4: a write through a reference read back at the written path |
-| `ent2-neg-counted-subscript-endpoint`, `ent2-neg-writable-field-below-subscript-endpoint`, `ent2-neg-element-offset-readonly-field-endpoint` | reject [ENT-2] `InvalidCountedEndpoint`, before any checker | the draft's front end dropping the active endpoint restriction [STATE-5] |
 
 `ent5-neg-grow-then-element-write-invariant` reaches REL-6 since item 1103, which judges a type invariant with a range
 clause, and is in `t1.jsonl`.

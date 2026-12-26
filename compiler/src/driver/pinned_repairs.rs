@@ -36,6 +36,7 @@ mod contract_places;
 mod derived_measures;
 mod draft_carried_limit;
 mod draft_certificates;
+mod draft_contradictory_contracts;
 mod draft_expansion;
 mod draft_loop_headers;
 mod draft_relations;
