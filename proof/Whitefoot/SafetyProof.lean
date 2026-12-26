@@ -24,8 +24,8 @@ records (#762). Three things stand between them.
 1. That the construct table's rows meet `RealizesProgram` is proved of one
    program (`firstCase_realizes`) and not of every program (#1225). The
    relation itself admits no overlapped run (#1890), no self-tail transfer
-   (#1889), no start of a host function (#1896), and no closing of a shared
-   handle and no creation of a frozen object or a one-word cell (#1899). The
+   (#1889), and no closing of a shared handle and no creation of a frozen
+   object or a one-word cell (#1899). The
    witness takes only a program within the limit of `ViewPremises` (#1891).
 2. The rows give no step for the forms `StopOwner.unmodeled` lists, with the
    item that owes each. One of them stands at every call of a
