@@ -14,7 +14,7 @@ namespace Kernel
 
 namespace FormsProof
 
-open DescribeProof
+open DescribeProof DescribeProof.Formed
 
 /-! ## Names -/
 

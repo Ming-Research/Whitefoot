@@ -43,7 +43,10 @@ theorem atom_named (rd : ActReads σ) (name : String) : ∀ (fuel : Nat) (a : Tr
       · exact gives_map (gives_any _) fun _ _ => rfl
       · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
         refine gives_bind (gives_any _) fun _ _ => ?_
-        exact gives_bind (gives_any _) fun _ _ => gives_some rfl
+        dsimp only
+        split
+        · exact gives_bind (gives_any _) fun _ _ => gives_some rfl
+        · exact gives_bind (gives_any _) fun _ _ => gives_some rfl
     · exact gives_none
     · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
       dsimp only

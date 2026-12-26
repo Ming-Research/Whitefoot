@@ -1,0 +1,275 @@
+import Whitefoot.DescribeProof.Forms.Returning.Packing
+import Whitefoot.DescribeProof.Forms.Returning.Single
+
+/-!
+# A return of several expressions (part L8, #2124)
+
+Where none of its expressions has a row of its own, a return of several
+evaluates them in one row, and the edges of its point make one value of theirs,
+whose fields are the function's results (`several_edges`). `several_takes` says
+that the row goes on, or ends the activation, as those edges do.
+-/
+
+namespace Kernel
+
+namespace FormsProof
+
+open DescribeProof DescribeProof.Formed
+
+/-- The one value of a result list, with the types `ty` a declared function
+gives it: the act that makes it of the values `parts`. -/
+def packing {σ : StateSetting} (fn : SourceFn) (name : String) (parts : List (List (Act σ) × String)) (ty : σ.Ty) :
+    Act σ :=
+  .construct name 0 ((fn.results.zip parts).map fun (r, _, v) => (.field r, v)) ty
+
+section Edges
+
+variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {fn : SourceFn}
+  {name : String} {pos : SPos} {caller : Option ActId} {s : Tree} {es : List Tree} {rd : ActReads σ} {fuel : Nat}
+
+theorem several_edges (kind : s.prod = "return_stmt") (listed : s.kids.filter (·.prod == "expr") = es)
+    (several : ∀ e, es ≠ [e]) {parts : List (List (Act σ) × String)}
+    (gives : (es.zipIdx.mapM fun (e, i) => exprActs prm sp src rd σ.truth fuel s!"{pos}.{0} {s!"value {i}"}" e) =
+      some parts) :
+    stmtEdges prm sp src fn ⟨name, pos, 0, caller⟩ s rd fuel =
+      returningEdges prm src fn ⟨name, pos, 0, caller⟩ s
+        (((sp.declared fn.name).map (·.resultTy)).map fun _ =>
+          { value := s!"{pos}.0 {"values"}", info := { mayHold := none } })
+        (parts.flatMap (·.1) ++ ((sp.declared fn.name).map (·.resultTy)).toList.map
+          (packing fn s!"{pos}.{0} {"values"}" parts)) := by
+  have test : testKind? s = none := by simp [testKind?, valueForm?, kind]
+  have twelve : (12 == 4) = false := rfl
+  have nine : (9 == 4) = false := rfl
+  have four : (4 == 4) = true := rfl
+  unfold returningEdges packing
+  rcases es with _ | ⟨e1, _ | ⟨e2, rest⟩⟩
+  · by_cases atomic : (atomicAround fn.body pos).isSome = true
+    · simp only [stmtEdges, early0, test, kind, listed, gives, leavesVia, atomic, twelve, Option.getD_none,
+        Option.toList_some, List.map_cons, List.map_nil, List.isEmpty_cons, List.flatMap_cons, List.flatMap_nil,
+        List.append_nil, Bool.false_eq_true, ↓reduceIte]
+      all_goals rfl
+    · by_cases joins : startsWhole fn.body = true
+      · simp only [stmtEdges, early0, test, kind, listed, gives, leavesVia, atomic, joins, nine, Option.getD_none,
+          Option.toList_some, List.map_cons, List.map_nil, List.isEmpty_cons, List.flatMap_cons, List.flatMap_nil,
+          List.append_nil, Bool.false_eq_true, ↓reduceIte]
+        all_goals rfl
+      · by_cases owes : (prm.release ⟨name, pos, 0, caller⟩ ([], 0) (returnScope posInfo fn s pos 0
+            (takenAt prm src fn.name fn.body s pos 0))).isEmpty = true
+        · simp only [stmtEdges, early0, test, kind, listed, gives, leavesVia, atomic, joins, owes, Option.getD_none,
+            Option.toList_none, List.map_nil, List.isEmpty_nil, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
+          all_goals rfl
+        · simp only [stmtEdges, early0, test, kind, listed, gives, leavesVia, atomic, joins, owes, four,
+            Option.getD_none, Option.toList_some, List.map_cons, List.map_nil, List.isEmpty_cons, List.flatMap_cons,
+            List.flatMap_nil, List.append_nil, Bool.false_eq_true, ↓reduceIte]
+          all_goals rfl
+  · exact absurd rfl (several e1)
+  · by_cases atomic : (atomicAround fn.body pos).isSome = true
+    · simp only [stmtEdges, early0, test, kind, listed, gives, leavesVia, atomic, twelve, Option.getD_none,
+        Option.toList_some, List.map_cons, List.map_nil, List.isEmpty_cons, List.flatMap_cons, List.flatMap_nil,
+        List.append_nil, Bool.false_eq_true, ↓reduceIte]
+      all_goals rfl
+    · by_cases joins : startsWhole fn.body = true
+      · simp only [stmtEdges, early0, test, kind, listed, gives, leavesVia, atomic, joins, nine, Option.getD_none,
+          Option.toList_some, List.map_cons, List.map_nil, List.isEmpty_cons, List.flatMap_cons, List.flatMap_nil,
+          List.append_nil, Bool.false_eq_true, ↓reduceIte]
+        all_goals rfl
+      · by_cases owes : (prm.release ⟨name, pos, 0, caller⟩ ([], 0) (returnScope posInfo fn s pos 0
+            (takenAt prm src fn.name fn.body s pos 0))).isEmpty = true
+        · simp only [stmtEdges, early0, test, kind, listed, gives, leavesVia, atomic, joins, owes, Option.getD_none,
+            Option.toList_none, List.map_nil, List.isEmpty_nil, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
+          all_goals rfl
+        · simp only [stmtEdges, early0, test, kind, listed, gives, leavesVia, atomic, joins, owes, four,
+            Option.getD_none, Option.toList_some, List.map_cons, List.map_nil, List.isEmpty_cons, List.flatMap_cons,
+            List.flatMap_nil, List.append_nil, Bool.false_eq_true, ↓reduceIte]
+          all_goals rfl
+
+/-- Without acts for each of its expressions such a return has no edge. -/
+theorem several_none (kind : s.prod = "return_stmt") (listed : s.kids.filter (·.prod == "expr") = es)
+    (several : ∀ e, es ≠ [e])
+    (gives : (es.zipIdx.mapM fun (e, i) => exprActs prm sp src rd σ.truth fuel s!"{pos}.{0} {s!"value {i}"}" e) =
+      none) : stmtEdges prm sp src fn ⟨name, pos, 0, caller⟩ s rd fuel = [] := by
+  have test : testKind? s = none := by simp [testKind?, valueForm?, kind]
+  rcases es with _ | ⟨e1, _ | ⟨e2, rest⟩⟩
+  · simp only [stmtEdges, early0, test, kind, listed, gives, Option.getD_none, ↓reduceIte]
+  · exact absurd rfl (several e1)
+  · simp only [stmtEdges, early0, test, kind, listed, gives, Option.getD_none, ↓reduceIte]
+
+theorem several_row {act : ActId} {pi : PosInfo} (kind : pi.stmt.prod = "return_stmt")
+    (listed : pi.stmt.kids.filter (·.prod == "expr") = es) (several : ∀ e, es ≠ [e]) :
+    stmtRow (fun q _ => q) prm src posInfo ⟨name, pos, 0, caller⟩ act fn pi =
+      withExprs prm src act pi.scope pi.fuel es
+        (returningRow prm src fn ⟨name, pos, 0, caller⟩ act pi.stmt) := by
+  have zero : ((0 == 0) || (0 == 16)) = true := rfl
+  rcases es with _ | ⟨e1, _ | ⟨e2, rest⟩⟩
+  · simp only [stmtRow, early0, kind, listed, zero, Bool.true_or, beq_self_eq_true, ↓reduceIte]
+    all_goals rfl
+  · exact absurd rfl (several e1)
+  · simp only [stmtRow, early0, kind, listed, zero, Bool.true_or, beq_self_eq_true, ↓reduceIte]
+    all_goals rfl
+
+end Edges
+
+variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+  {s : StrandId} {f : Frame SourcePt} {st0 : State (R.setting src)} {inputs held : SValuation → Prop}
+  {a : ArrivalAt (R.setting src)} {strand : Strand SourcePt} {fn : SourceFn} {pi : PosInfo}
+  {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {name : String} {pos : SPos}
+  {acc : List RowEvent} {s0 : Tree}
+
+/-- The values of the parts, read in the order of the fields. -/
+theorem packed_values {σ : StateSetting} (memo : List (String × Option Held)) (canon : String → String) :
+    ∀ (rs : List String) (parts : List (List (Act σ) × String)) (ws : List Owned), rs.length = parts.length →
+      ws.length = parts.length →
+      (∀ (i : Nat) (p : List (Act σ) × String) (w : Owned), parts[i]? = some p → ws[i]? = some w →
+        contentIn memo (canon p.2) = some (.owned w)) →
+      (((rs.zip parts).map fun (r, _, v) => ((SStep.field r, v) : SStep × String)).map fun f => canon f.2).mapM
+        (contentValue memo) = some ws
+  | [], [], [], _, _, _ => rfl
+  | r :: rs, p :: parts, w :: ws, one, two, each => by
+    have here := StateProof.Growing.contentValue_of (each 0 p w rfl rfl)
+    have rest := packed_values memo canon rs parts ws (Nat.succ.inj one) (Nat.succ.inj two)
+      fun i p w atp atw => each (i + 1) p w atp atw
+    rw [List.zip_cons_cons, List.map_cons, List.map_cons, List.mapM_cons]
+    show (contentValue memo (canon p.2)).bind _ = _
+    rw [here, Option.bind_some, rest]
+    rfl
+  | [], _ :: _, _, one, _, _ => by cases one
+  | _ :: _, [], _, one, _, _ => by cases one
+  | _, [], _ :: _, _, two, _ => by cases two
+  | _, _ :: _, [], _, two, _ => by cases two
+
+/-- **A return of several expressions, each evaluated where it stands.**
+
+- `whole`: what the expressions give are values, and one value of them is of
+  the type the function returns. -/
+theorem several_takes (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel name pos 0 s0)
+    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, none⟩ pi rd fuel written)
+    (kind : pi.stmt.prod = "return_stmt") {es : List Tree} (listed : pi.stmt.kids.filter (·.prod == "expr") = es)
+    (several : ∀ e, es ≠ [e]) (inside : ∀ e ∈ es, (f.point.pos, written e) ∈ typedExprs fn)
+    (whole : ∀ (parts : List (List (Act (R.setting src)) × String)) (hs : List Held) (b : ArrivalAt (R.setting src))
+      (out : SValuation → Prop),
+      (es.zipIdx.mapM fun (e, i) => exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth
+        fuel s!"{pos}.{0} {s!"value {i}"}" e) = some parts →
+      hs.length = es.length → hs.length = fn.results.length →
+      Along R src m prior s f st0 inputs (parts.flatMap (·.1)) b out →
+      (∀ v, out v → CoversUnder (R.setting src) (st0.applyAll (parts.flatMap (·.1))) b v →
+        ∀ (i : Nat) (p : List (Act (R.setting src)) × String) (h : Held), parts[i]? = some p → hs[i]? = some h →
+          contentIn (evalAll (R.setting src) v (st0.applyAll (parts.flatMap (·.1))))
+            ((st0.applyAll (parts.flatMap (·.1))).canon p.2) = some h) →
+      ∃ ws : List Owned, hs = ws.map Held.owned ∧
+        ∀ ty, ((R.stateParams src).declared fn.name).map (·.resultTy) = some ty →
+          (R.setting src).typed (.agg false 0 (Parts.ofList (ws.map some))) ty = true)
+    (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, none⟩ pi acc a held) :
+    Does strand.reach
+      (Reached R src m prior s f st0 inputs strand.reach
+        (stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, 0, none⟩ pi.stmt rd fuel))
+      (R.SiteReached src)
+      (stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨name, pos, 0, none⟩ f.readAct fn pi) a.store
+      acc := by
+  cases gives : (es.zipIdx.mapM fun (e, i) => exprActs (R.params src) (R.stateParams src) (R.source src) rd
+      (R.setting src).truth fuel s!"{pos}.{0} {s!"value {i}"}" e) with
+  | none => exact absurd (several_none kind listed several gives) row.some_
+  | some parts =>
+    have edges := several_edges (fn := fn) (name := name) (caller := none) kind listed several gives
+    have flat : Rootless (parts.flatMap (·.1)) := by
+      have all : Gives (es.zipIdx.mapM fun (e, i) => exprActs (R.params src) (R.stateParams src) (R.source src) rd
+          (R.setting src).truth fuel s!"{pos}.{0} {s!"value {i}"}" e) fun ps => ∀ p ∈ ps, Rootless p.1 :=
+        gives_mapM _ fun ⟨_, _⟩ _ y found => expr_rootless (x := y.2) found
+      exact rootless_flat (all _ gives)
+    have count : parts.length = es.length := by
+      have all : ∀ (l : List (Tree × Nat)) (ps : List (List (Act (R.setting src)) × String)),
+          (l.mapM fun (e, i) => exprActs (R.params src) (R.stateParams src) (R.source src) rd
+            (R.setting src).truth fuel s!"{pos}.{0} {s!"value {i}"}" e) = some ps → ps.length = l.length := by
+        intro l
+        induction l with
+        | nil =>
+          intro ps h
+          rw [List.mapM_nil] at h
+          obtain rfl := Option.some.inj h
+          rfl
+        | cons x l ih =>
+          intro ps h
+          rw [List.mapM_cons] at h
+          obtain ⟨y, _, h⟩ := Option.bind_eq_some_iff.1 h
+          obtain ⟨ys, more, h⟩ := Option.bind_eq_some_iff.1 h
+          obtain rfl := Option.some.inj h
+          rw [List.length_cons, List.length_cons, ih ys more]
+      rw [all _ _ gives, List.length_zipIdx]
+    obtain ⟨packed, isPacked⟩ : ∃ packed, (((R.stateParams src).declared fn.name).map (·.resultTy)).toList.map
+        (packing fn s!"{pos}.{0} {"values"}" parts) = packed := ⟨_, rfl⟩
+    rw [isPacked] at edges
+    have rootless : Rootless (parts.flatMap (·.1) ++ packed) := by
+      refine rootless_append flat ?_
+      rw [← isPacked]
+      intro act mem
+      obtain ⟨ty, _, rfl⟩ := List.mem_map.1 mem
+      rfl
+    have edge : OnEdge R src f st0 (parts.flatMap (·.1) ++ packed) :=
+      returning_onEdge (fun e mem => row.listed e (by rw [edges]; exact mem)) (by rw [← edges]; exact row.some_)
+        rootless
+    have formed : st0.actsFormed (parts.flatMap (·.1) ++ packed) = true := by
+      obtain ⟨after, there⟩ := edge
+      exact row.formed _ after there
+    rw [actsFormed_append, Bool.and_eq_true] at formed
+    have firsts : es.zipIdx.map (·.1) = es := List.zipIdx_map_fst 0 es
+    have stood := begun.stood
+    rw [several_row kind listed several, row.scope, row.fuels, ← firsts] at stood
+    rw [several_row kind listed several, row.scope, row.fuels, ← firsts]
+    refine does_exprs row.expressions row.laws row.wellFormed row.formed row.ready row.at_ row.fn_ row.reads
+      (fun i => s!"{pos}.{0} {s!"value {i}"}") es.zipIdx (fun x mem => ?_) gives begun.along edge.before stood ?_
+    · refine inside x.1 ?_
+      rw [← firsts]
+      exact List.mem_map_of_mem mem
+    intro hs b out acc len along _ stood says
+    rw [List.length_zipIdx] at len
+    by_cases results : hs.length = fn.results.length
+    case neg =>
+      unfold returningRow
+      rw [ite_eq_left (by rw [List.length_map, List.length_range]; exact bne_iff_ne.2 results)]
+      exact does_outside fun owner => absurd owner count_apart
+    obtain ⟨ws, values, typed⟩ := whole parts hs b out gives len results along says
+    have sizes : ws.length = hs.length := by rw [values, List.length_map]
+    cases declared : ((R.stateParams src).declared fn.name).map (·.resultTy) with
+    | none =>
+      rw [declared] at isPacked edges
+      obtain rfl : [] = packed := isPacked
+      rw [List.append_nil] at edges
+      exact h.does row (.inl rfl) edges flat along stood fun _ _ is => by cases is
+    | some ty =>
+      rw [declared] at isPacked edges
+      obtain rfl : [packing fn s!"{pos}.{0} {"values"}" parts ty] = packed := isPacked
+      have wf := (StateProof.Identities.acts_ok row.laws _ st0 row.wellFormed formed.1).2
+      have one := formed.2
+      simp only [State.actsFormed, Bool.and_true] at one
+      obtain ⟨taken, content⟩ := construct_taken (a := b) (prior := out) row.laws wf one (typed ty declared)
+        fun v holds covers => packed_values _ _ fn.results parts ws (by omega) (by omega) fun i p w atp atw =>
+          says v holds covers i p (.owned w) atp (by rw [values, List.getElem?_map, atw]; rfl)
+      have roots : (st0.applyAll (parts.flatMap (·.1) ++ [packing fn s!"{pos}.{0} {"values"}" parts ty])).roots =
+          (st0.applyAll (parts.flatMap (·.1))).roots := by
+        rw [State.applyAll_append]
+        exact StateProof.addValue_roots _ _ _ _
+      refine h.does row (.inl rfl) edges rootless (along.step taken)
+        ⟨stood.path, fun r mem => stood.valid r (by rw [← roots]; exact mem),
+          fun r mem => stood.entries r (by rw [← roots]; exact mem)⟩ fun x rs is same v holds _ => ?_
+      obtain rfl := Option.some.inj is
+      have got := content v holds
+      have back : rs = ws := by
+        have eq : rs.map Held.owned = ws.map Held.owned := same.symm.trans values
+        exact (List.map_inj_right (fun _ _ is => Held.owned.inj is)).1 eq
+      have pack : packResults rs = .agg false 0 (Parts.ofList (ws.map some)) := by
+        rw [back]
+        match ws, sizes with
+        | [], _ => rfl
+        | [y], sizes =>
+          exfalso
+          have single : [y].length = 1 := rfl
+          obtain ⟨e, is⟩ := List.length_eq_one_iff.1 (show es.length = 1 by omega)
+          exact several e is
+        | _ :: _ :: _, _ => rfl
+      rw [pack, State.applyAll_append]
+      show contentIn _ (State.canon _ s!"{pos}.0 {"values"}") = _
+      rw [← zero_name]
+      exact got
+
+end FormsProof
+
+end Kernel
