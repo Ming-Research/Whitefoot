@@ -315,7 +315,7 @@ def attributedWrite {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
     | some h, some ty =>
       let eval := frozenIndex st a.entry (a.inputs d) d
       d.writes.any fun row => !(step && row.measured) &&
-        (row.places σ (fun x => eval (.name x)) ty h (captureContents a.store h)).any fun ps =>
+        ((if step then row else row.reached).places σ (fun x => eval (.name x)) ty h (captureContents a.store h)).any fun ps =>
           ps.any fun q => q.covers p
     | _, _ => false
 

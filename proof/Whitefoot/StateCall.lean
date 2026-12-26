@@ -42,6 +42,17 @@ structure CallInfo (σ : StateSetting) where
   ctx : PlaceCtx σ.toRelSetting := {}
   site : String
 
+/-- The part of a window that a function's successive removals or appends can
+reach where its row names `last` or `next` [WIN-2, EFF-2]. -/
+def reachedPart (p : String) : String :=
+  if p == "last" then "filled" else if p == "next" then "free" else p
+
+/-- An entry with the part its function reaches. -/
+def RowRegion.reached (r : RowRegion) : RowRegion :=
+  match r.selection with
+  | .window p => { r with selection := .window (reachedPart p) }
+  | _ => r
+
 /-- Resolve each position exactly once, in the caller before the call.
 A formal absent from the value arguments cannot identify a write. -/
 def CallInfo.actualWrite {σ : StateSetting} (info : CallInfo σ) (canon : String → String)
@@ -57,6 +68,7 @@ def CallInfo.actualWrite {σ : StateSetting} (info : CallInfo σ) (canon : Strin
     | .interval lo hi => do pure (SRowSelection.interval (← pos lo) (← pos hi))
     | .page i => (pos i).map SRowSelection.page
     | .segment i => (pos i).map SRowSelection.segment
+    | .window p => some (.window (if (σ.rowOp info.callee).isSome then p else reachedPart p))
     | s => some s
   return (canon r, { path, selection, suffix })
 
