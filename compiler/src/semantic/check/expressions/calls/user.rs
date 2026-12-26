@@ -35,7 +35,7 @@ use super::super::super::generics::{
 use super::super::super::references::InvalidationEvent;
 use super::super::super::write_admission::WriteAdmission;
 use super::super::super::{
-    CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, ParameterSignature,
+    AccessRole, CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, ParameterSignature,
     TypedExpression,
 };
 use super::super::super::super::SemanticUnsupported;
@@ -75,6 +75,9 @@ struct SubstitutedEntry {
     stated: CheckedCallAccess,
     /// A proof-only contract observation; compared only across arguments.
     contract_read: bool,
+    /// Key bytes named by a reference that [REF-2] judges after an update's
+    /// take of its target [OP-12]: not compared with that take again.
+    after_take: bool,
     /// The stop of a contract read whose place ends above a position the
     /// footprint cannot state.
     stop: Option<SemanticUnsupported>,
@@ -96,6 +99,20 @@ struct SubstitutedEntry {
     /// actual argument, and the places one entry may name are alternatives
     /// that never conflict with each other [EFF-5].
     origin: usize,
+}
+
+impl SubstitutedEntry {
+    /// Whether this is compared only with what other arguments supply [EFF-5]:
+    /// a contract read, or the key bytes a by-value argument reads.
+    fn across_arguments(&self) -> bool {
+        self.contract_read || matches!(self.stated, CheckedCallAccess::KeyBytes { .. })
+    }
+
+    /// Whether this is the first argument's move out of its own place, which
+    /// takes the target of an in-place update [OP-12].
+    fn takes_the_target(&self) -> bool {
+        self.argument == 0 && matches!(self.access, EntryAccess::Consume)
+    }
 }
 
 /// An argument's position in its call.
@@ -334,6 +351,7 @@ impl<'unit> Checker<'_, 'unit> {
         // or takes by value.
         let mut actual_admissions: Vec<Option<WriteAdmission>> = Vec::with_capacity(fields.len());
         let mut actual_captures = Vec::with_capacity(fields.len());
+        let mut actual_keys = Vec::with_capacity(fields.len());
         let mut actual_modes = Vec::with_capacity(fields.len());
         let call = self.types.declarations.tree.path(node)?.clone();
         self.prepare_atomic_update_call(&call, signature)?;
@@ -490,8 +508,31 @@ impl<'unit> Checker<'_, 'unit> {
                 .as_ref()
                 .map(|reference| reference.paths.clone())
                 .unwrap_or_else(|| {
-                    Places::join(argument.accesses.iter().map(|access| access.place.clone()))
+                    Places::join(
+                        argument
+                            .accesses
+                            .iter()
+                            .filter(|access| access.role != AccessRole::KeyBytes)
+                            .map(|access| access.place.clone()),
+                    )
                 });
+            // [EFF-5] clause 2: a by-value argument also reads every place
+            // its offsets read, and a map's subscript reads its key's bytes
+            // [OP-4, SHARE-2].
+            actual_keys.push(Places::join(
+                argument
+                    .accesses
+                    .iter()
+                    .filter(|access| {
+                        parameter.mode == CheckedMode::Own && access.role == AccessRole::KeyBytes
+                    })
+                    .map(|access| access.place.clone()),
+            ));
+            if ordinal == 0 {
+                self.note_update_take(&call, &argument.accesses, bindings)?;
+            } else {
+                self.note_update_formed_references(parameter_position(ordinal)?, atom, &argument)?;
+            }
             let ordinal_index =
                 u32::try_from(ordinal).map_err(|_| SemanticCompilerFailure::CounterOverflow)?;
             goal_arguments.push(self.types.call_goal_argument(
@@ -588,6 +629,7 @@ impl<'unit> Checker<'_, 'unit> {
         // [EFF-5] would otherwise report against that row.
         let atomic_target =
             self.check_atomic_update_row(node, &actual_paths, &substituted, bindings)?;
+        let after_take = self.judge_update_reference_uses(&call, bindings)?;
         // [OP-11] an exchange's two arguments may name one place and it has no
         // body that relies on what its contract reads, so it compares none.
         let contract_reads = if Checker::is_swap_row(signature) {
@@ -724,6 +766,7 @@ impl<'unit> Checker<'_, 'unit> {
                         steps: self.types.contract_call_steps(read, signature, node),
                     },
                     contract_read: true,
+                    after_take: false,
                     stop: read.stop.clone(),
                     key_set: false,
                     contract_indices,
@@ -736,11 +779,30 @@ impl<'unit> Checker<'_, 'unit> {
                 });
             }
         }
-        // [EFF-5, SHARE-2] each key set a reference argument depends on is a
-        // read the argument supplies.
-        let key_set_origin = origin_start
+        let proof_origin = origin_start
             .checked_add(contract_reads.len())
             .ok_or(SemanticCompilerFailure::CounterOverflow)?;
+        for (argument, keys) in actual_keys.into_iter().enumerate() {
+            if keys.is_empty() {
+                continue;
+            }
+            compared.push(SubstitutedEntry {
+                stated: CheckedCallAccess::KeyBytes {
+                    argument: parameter_position(argument)?,
+                },
+                after_take: after_take.contains(&keys),
+                contract_read: false,
+                stop: None,
+                key_set: false,
+                contract_indices: Vec::new(),
+                place: keys,
+                access: EntryAccess::Read,
+                argument,
+                origin: proof_origin,
+            });
+        }
+        // [EFF-5, SHARE-2] each key set a reference argument depends on is a
+        // read the argument supplies.
         for (argument, anchors) in actual_anchors.iter().enumerate() {
             if anchors.is_empty() {
                 continue;
@@ -750,13 +812,14 @@ impl<'unit> Checker<'_, 'unit> {
                     argument: parameter_position(argument)?,
                 },
                 contract_read: false,
+                after_take: false,
                 stop: None,
                 key_set: true,
                 contract_indices: Vec::new(),
                 place: anchors.above_last_index(),
                 access: EntryAccess::Read,
                 argument,
-                origin: key_set_origin,
+                origin: proof_origin,
             });
         }
         self.check_call_pairwise_disjointness(node, signature, &compared, bindings)?;
@@ -1065,7 +1128,14 @@ impl<'unit> Checker<'_, 'unit> {
                     // entries after its writes, so it compares no key set.
                     continue;
                 }
-                if (left.contract_read || right.contract_read) && left.argument == right.argument {
+                if (left.across_arguments() || right.across_arguments())
+                    && left.argument == right.argument
+                {
+                    continue;
+                }
+                if (left.after_take && right.takes_the_target())
+                    || (right.after_take && left.takes_the_target())
+                {
                     continue;
                 }
                 if !(left.access.writes() || right.access.writes()) {
@@ -1488,6 +1558,7 @@ impl<'unit> TypeContext<'unit> {
                         steps: row_call_steps(signature, &formal.steps),
                     },
                     contract_read: false,
+                    after_take: false,
                     stop: None,
                     key_set: false,
                     contract_indices: Vec::new(),
@@ -1517,6 +1588,7 @@ impl<'unit> TypeContext<'unit> {
                         argument: parameter_position(index)?,
                     },
                     contract_read: false,
+                    after_take: false,
                     stop: None,
                     key_set: false,
                     contract_indices: Vec::new(),
