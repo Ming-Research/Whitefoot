@@ -541,7 +541,8 @@ def owesNothing : Bool :=
     !(isProofNode n.prod || ["psuffix", "infix_tail", "truth_apply", "propagate_let_rhs"].contains n.prod) &&
       (n.prod != "call" ||
         match resolveCall c.prm c.src n with
-        | .function g => (c.src.fnDecl? g).any fun d => !hasNode d.kids "requires_clause"
+        | .function g => (c.src.fnDecl? g).any fun d =>
+          !(d.kids.any fun k => k.prod == "contract_block" && hasNode k.kids "requires_clause")
         | _ => false)
 
 /-- Whether every obligation of the member is proved: it owes none, or the one
