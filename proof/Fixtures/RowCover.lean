@@ -363,11 +363,11 @@ def takesThenReads : Case :=
     [into "w" fun w => takeFrom w (goTo (1, 1)), readSlot 0 (1, 2), leave]
     (some ("zero", 0))
 
-/-- `f(w)` appends, then reads the element it appended, whose position is the
-length `f` began with, by the row's `w[j]`. The read's slot is the entry's in
-the store `f` began in too, though no element is there. -/
+/-- `f(w)` appends, then reads `w[j]`, the element it appended, whose position is
+the length `f` began with. The row's `w` states the read: EFF-5 refuses a call
+whose row reads `w[j]` and writes `w[next]`, since `j` is not below the length. -/
 def appendsThenReads (a : Shown) (slot : Nat) : Case :=
-  oneArg a.ty a.held (readsAt "j" :: appendRow)
+  oneArg a.ty a.held (ent .reads "w" [] :: appendRow)
     [node [1] (appends (par "w")), node [2] [rd (elem "j")], finished]
     [into "w" fun w => appendTo w (goTo (1, 1)), readSlot slot (1, 2), leave] (some ("j", 4))
 
