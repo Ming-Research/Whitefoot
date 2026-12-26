@@ -388,6 +388,7 @@ theorem Ongoing.At.row (at' : w.At m) (reach : R.Reached m) (history : R.AgreedR
         cases eq
         exact kept
       ends := fun rs eq => by rw [kind] at eq; cases eq
+      completes := fun o eq => by rw [kind] at eq; cases eq
       changes := fun x eq => by rw [kind] at eq; cases eq }
 
 /-! ## The stack a step of the strand leaves -/
