@@ -789,7 +789,7 @@ theorem positions_kept (twice : Bool) (n : Machine Pt) : CoverPositionsKeptAt (c
       obtain rfl := List.append_cancel_left both
       subst eq
       exact Entry.positions e mem
-    | read k _ _ mem _ _ _ => cases (show k ∈ ([] : List Clause) from mem)
+    | read rd _ mem _ _ => exact absurd mem (no_contract_read rd)
   · intro m₀ s₀ st₀ g m₁ k w cv x ts us begins _ at₀ node
     obtain ⟨_, _, _, rfl⟩ := begins_at begins
     cases (calls at₀ (head_call twice)).symm.trans node
