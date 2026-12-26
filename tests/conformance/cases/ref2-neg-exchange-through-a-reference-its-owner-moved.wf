@@ -1,0 +1,21 @@
+nocopy struct Piece {
+  x: u64;
+}
+
+nocopy struct Hold {
+  p: Piece;
+}
+
+fn probe(start: Hold, other: Piece) -> result: u64 pure {
+  doc "REF-2, OP-11: The owner is moved and the ended reference is then an operand of an exchange.";
+  let w = move start;
+  let t = move other;
+  let r = &w.p;
+  let gone = move w;
+  swap(first: r, second: &t);
+  return t.x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

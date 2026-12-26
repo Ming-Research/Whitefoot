@@ -120,6 +120,15 @@ def resliced (hi : Nat) : String :=
     ["let part = &v^[0_u64..1_u64];", "set part = &v^[1_u64..3_u64];", s!"let sub = &part^[0_u64..{hi}_u64];",
      "return 0_u64;"]
 
+/-- A subscript through the reference of a run, whose length the judgment
+asks as the value the reference carries. `between` stands between the run and
+the subscript. -/
+def throughRun (sig : String) (between : List String) (i : Nat) : String :=
+  fnProgram sig [] (["let part = &v^[1_u64..3_u64];"] ++ between ++ [s!"return part^[{i}_u64];"])
+
+def runPart : String := "pick(v: &Array<u64, 4>) -> r: u64 reads(v)"
+def runPartWritten : String := "pick(v: &Array<u64, 4>) -> r: u64 reads(v), writes(v)"
+
 #guard (treeOf (resliced 2)).any fun tree =>
   ((symOf tree).transfers srcDerives).any fun (_, _, acts) => acts.any fun
     | .slice .. => true
@@ -147,7 +156,17 @@ def functions : List Judged :=
     ["requires hi >= 1_u64"] ["let part = &v^[1_u64..hi];", "return 0_u64;"] { range := 1 }
     (always := ["requires hi <= 4_u64"]) ++
   [{ what := "a run past a run bound again", text := resliced 3, refused := { range := 1 } },
-   { what := "a run in a run bound again", text := resliced 2 }] ++
+   { what := "a run in a run bound again", text := resliced 2 },
+   { what := "a subscript past a local run", text := throughRun runPart [] 2, refused := { subscript := 1 } },
+   { what := "a subscript in a local run", text := throughRun runPart [] 1 },
+   { what := "a subscript past a local run after a write",
+     text := throughRun runPartWritten ["set v^[0_u64] = 1_u64;"] 2, refused := { subscript := 1 } },
+   { what := "a subscript in a local run after a write",
+     text := throughRun runPartWritten ["set v^[0_u64] = 1_u64;"] 1 }] ++
+  withAndWithout "a subscript through a parameter of a run" "pick(v: &[u64], i: u64) -> r: u64 reads(v)"
+    ["requires i <= 1_u64"] ["return v^[i];"] { subscript := 1 } (always := ["requires v^.len >= 2_u64"]) ++
+  withAndWithout "a subscript below the length of a parameter of a run" "pick(v: &[u64], i: u64) -> r: u64 reads(v)"
+    ["requires i < v^.len"] ["return v^[i];"] { subscript := 1 } ++
   withAndWithout "a postcondition" "same(a: u64) -> r: u64 pure" ["requires a <= 3_u64"] ["return a;"] { exit := 1 }
     (always := ["ensures r <= 3_u64"]) ++
   withAndWithout "an invariant statement" "same(a: u64) -> r: u64 pure" ["requires a <= 3_u64"]

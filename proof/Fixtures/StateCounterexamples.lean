@@ -5735,7 +5735,7 @@ def qTarget : RefTarget := { cond := [], root := "q^", ver := "entry q^", path :
 example (r : Bool) :
     CallReturned stSetting (before r) nested (v r) (a r) (left r) (nestedArgs r)
       (entryOf "result" u64 (o 0)) := by
-  refine ⟨frame_kept r, ?_, ?_, ?_, ?_, ?_, ?_, fun _ _ _ _ => ?_, rfl, rfl⟩
+  refine ⟨frame_kept r, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun _ _ _ _ => ?_, rfl, rfl⟩
   · cases r <;> rfl
   · intro p hp
     apply StateProof.get?_put_apart (put_second r)
@@ -5755,6 +5755,7 @@ example (r : Bool) :
     · intro q hq
       obtain rfl := List.mem_singleton.mp hq
       cases r <;> exact ⟨rfl, rfl, rfl, rfl⟩
+  · cases r <;> rfl
   · cases r <;> rfl
   · intro s tag h
     exact False.elim (List.not_mem_nil h)
@@ -6122,7 +6123,7 @@ def frame : RelFrame cx.toRelSetting := returnFrame cx [] (entryOf "out" u64 (o 
 theorem not_returned :
     ¬ CallReturned cx ({} : Cx) info (val a []) a a [] (entryOf "out" u64 (o 0)) := by
   intro h
-  have hk : ConstantsKept cx.toRelSetting a.entry a.store := h.2.2.2.2.2.2.2.1
+  have hk : ConstantsKept cx.toRelSetting a.entry a.store := h.2.2.2.2.2.2.2.2.1
   have hn := hk "N" _ _ rfl
   have hn' : (none : Option Held) = some (.owned (u 8)) := hn
   cases hn'
@@ -10399,8 +10400,8 @@ def entryReturned {σ : StateSetting} (st : State σ) (v : SValuation) (a a' : A
     (w : String × RowRegion) : Bool :=
   match (st.targetsOf st.nodes.length w.1).filter (RefTarget.selected v (evalAll σ v st)) with
   | [t] => (rowPlaces σ st v a.store w.1 t w.2).any fun qs => qs.all fun q =>
-      attributedWrite st a t.root q && placeApart st a t.root q && (!later || placeApart st a' t.root q) &&
-        ancestorsKept a.store a'.store q
+      attributedWrite st a t.root q && placeApart st a t.root q (atCall := true) &&
+        (!later || placeApart st a' t.root q (atCall := true)) && ancestorsKept a.store a'.store q
   | _ => false
 
 /-- The premises of `CallReturned` for a call with no clauses, but for the
@@ -10412,8 +10413,8 @@ def returned {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValu
     (later : Bool := true) : Bool :=
   info.formedIn st && st.WellFormed && WriteGaps.coveredBy st a v &&
     (callWrites σ info st.canon).all (entryReturned st v a a' later) &&
-    shownAlike σ st v a a' (callPlaces σ st info v a.store) && info.returnClauses.isEmpty &&
-    storeTyped σ st a' && constantsKept σ.toRelSetting a.entry a.store
+    shownAlike σ st v a a' (callPlaces σ st info v a.store) && lookupsKept st a a' (callPlaces σ st info v a.store) &&
+    info.returnClauses.isEmpty && storeTyped σ st a' && constantsKept σ.toRelSetting a.entry a.store
 
 /-- The places of a call's row, in its order. -/
 def placesOf {σ : StateSetting} (st : State σ) (info : CallInfo σ) (v : SValuation) (a : ArrivalAt σ) :
