@@ -1439,7 +1439,7 @@ theorem Base.read_taken (B : Base E v entry now hist) {name : String} {reads : L
 
 /-- The one element a filter keeps is the first one. -/
 theorem findIdx_of_filter {α : Type} {p : α → Bool} {x : α} : ∀ {l : List α}, l.filter p = [x] → l[l.findIdx p]? = some x
-  | [], h => by cases h
+  | [], h => by simp at h
   | y :: l, h => by
     rw [List.findIdx_cons]
     cases hy : p y with
