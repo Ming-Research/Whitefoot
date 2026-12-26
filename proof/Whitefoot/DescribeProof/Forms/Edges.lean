@@ -207,7 +207,9 @@ row once the releases the strand owes of owners the state after the edge still
 has are done (`RowLeaves`, `leftOwed`): the acts `made` have these releases. With
 the roots the row ends the bindings `own`. The state has none of a statement's
 hidden bindings as a root, and keeps to its end the owners a return releases,
-which its postcondition can read [REL-3].
+which its postcondition can read [REL-3]. Such an owner is a root of the state
+at the next point too, whose other ways in have it as well: a join keeps the
+roots its inputs share.
 
 A root can leave among `made`: a failed propagation ends the root that holds its
 outcome before it constructs what it returns, and the completion of an atomic
@@ -220,7 +222,9 @@ structure Going (r : StrandReach) (e : SymEdge (R.setting src)) (t : Store) (eve
   last : ∀ root, made.getLast? = some (.leave root) → ∃ o, a.place root = some { root := .state o, path := [] }
   bound : ∀ root ∈ extra ++ roots, referentBinding root = none
   leads : Leads own roots e.dst c
-  hidden : ∀ x ∈ own, (∀ y ∈ (st0.applyAll made).roots, y.1 ≠ x) ∨ ∃ y ∈ (st0.applyAll e.acts).roots, y.1 = x
+  hidden : ∀ x ∈ own, (∀ y ∈ (st0.applyAll made).roots, y.1 ≠ x) ∨
+    (∃ y ∈ (st0.applyAll e.acts).roots, y.1 = x) ∧
+      ∀ next, R.stateAt src (SPt.of e.dst) = some next → (next.rootVer x).isSome = true
   along : Along R src m prior s f st0 inputs made a out
   places : ∀ r, a.place r = (R.reading src m prior s f).place r
   left : RowLeaves m s f.readAct events t (st0.applyAll made) a extra aside
