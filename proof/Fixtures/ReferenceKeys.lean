@@ -22,7 +22,7 @@ namespace Rows
 open ArrayLayoutProbe Fixture
 
 def text : String :=
-  "fn pick(p: &Array<u64, 2>, v: &[u64], i: u64) -> result: u64 reads(p, v) {\n" ++
+  "fn pick(p: &Array<u64, 2>, v: &[u64], i: u64) -> result: u64 reads(p), reads(v) {\n" ++
     "  let a = &p^;\n  let b = &p^[i];\n  let c = &p^[0_u64..i];\n  let d = &v^[i];\n  let e = &v^[0_u64..i];\n" ++
     "  let f = &p^[0_u64..i][0_u64];\n  let g = &v^[0_u64..i][0_u64];\n  let h = &i;\n  return i;\n}\n"
 
@@ -74,7 +74,8 @@ def pairs : Owned := .fullArray [pairV 1 2 3, pairV 4 5 6]
 /-- `f(p: &Pair)`, where `p` refers to `d` under the key `k`. -/
 def entry : Cx := entryRoots cx (sigOf [("p", .ref .pair, true)])
 def arrival : ArrivalAt cx :=
-  arriveCx [("p", .ref (pl "d") keys), ("d", .owned (pairV 3 7 9))] (places := [(referentName "p", "d")])
+  { arriveCx [("p", .ref (pl "d") keys), ("d", .owned (pairV 3 7 9))] (places := [(referentName "p", "d")]) with
+    history := [rootOf "p"] }
 def valuation (own : List (String × Held) := []) : SValuation :=
   val arrival [(entryVerName (referentName "p"), pairV 3 7 9)] (("&p", .ref (pl "d") keys) :: own)
 

@@ -30,7 +30,7 @@ theorem nameNodes_closed : ∀ p ∈ grammar, p.name ∈ nameNodes → ∀ r ∈
   decide +kernel
 
 theorem no_atom_below {u t : Tree} (h : Desc u t) :
-    Each Derived t → (t.prod ∈ nameNodes ∨ ∃ w, t = .leaf w) → u.prod ≠ "atom" := by
+    Each RootTypes.Derived t → (t.prod ∈ nameNodes ∨ ∃ w, t = .leaf w) → u.prod ≠ "atom" := by
   induction h with
   | refl =>
     intro _ is e
@@ -39,7 +39,7 @@ theorem no_atom_below {u t : Tree} (h : Desc u t) :
       exact absurd is (by decide)
     · exact absurd e (by simp [Tree.prod])
   | kid hk _ ih =>
-    rename_i k p ks
+    rename_i k p ks _
     intro derived is
     rcases is with is | ⟨w, e⟩
     · refine ih (Each.kid (t := .node p ks) derived hk) ?_
@@ -67,7 +67,7 @@ theorem written_atomless : ∀ t : Tree, (∀ u, Desc u (m.written t) → u.prod
       by_cases callee : p = "callee"
       · rw [callee]
         exact written_callee ks
-      · have kept := written_kept whole callee
+      · have kept := written_kept (m := m) whole callee
         rw [kept] at no ⊢
         rw [written_all_atomless ks fun k hk u hu => no u (.kid (List.mem_map.2 ⟨k, hk, rfl⟩) hu)]
 
@@ -79,7 +79,8 @@ theorem written_all_atomless : ∀ ks : List Tree,
       written_all_atomless ks fun x hx => no x (List.mem_cons_of_mem _ hx)]
 end
 
-theorem written_name {t : Tree} (derived : Each Derived (m.written t)) (is : t.prod ∈ nameNodes) : m.written t = t :=
+theorem written_name {t : Tree} (derived : Each RootTypes.Derived (m.written t))
+    (is : t.prod ∈ nameNodes) : m.written t = t :=
   written_atomless atoms t fun _ below => no_atom_below below derived (.inl (by rw [written_prod atoms]; exact is))
 
 /-! ## The operands a call writes -/
@@ -167,7 +168,7 @@ theorem args_back (ck : List Tree) :
       rw [args_inits h, args_inits found, filter_back atoms]
       exact inits_back atoms _ fun f hf => eq_of_beq (List.mem_filter.1 hf).2
 
-theorem targs_back {ck : List Tree} (derived : ∀ k ∈ ck.map m.written, Each Derived k) :
+theorem targs_back {ck : List Tree} (derived : ∀ k ∈ ck.map m.written, Each RootTypes.Derived k) :
     callTargs (ck.map m.written) = callTargs ck := by
   unfold callTargs
   rw [find_back atoms]
@@ -182,7 +183,7 @@ theorem targs_back {ck : List Tree} (derived : ∀ k ∈ ck.map m.written, Each 
 /-! ## The row an expression applies -/
 
 omit atoms in
-theorem infix_operator {o b : Tree} (h : Derived (.node "infix_tail" [o, b])) :
+theorem infix_operator {o b : Tree} (h : RootTypes.Derived (.node "infix_tail" [o, b])) :
     ∃ q ks, (q = "infix_op" ∨ q = "compare_op") ∧ o = .node q ks := by
   obtain ⟨pr, hp, shape⟩ := h
   have rhs : pr.rhs = .seq [.alt [.r "infix_op", .r "compare_op"], .r "atom"] :=
@@ -199,7 +200,7 @@ theorem infix_operator {o b : Tree} (h : Derived (.node "infix_tail" [o, b])) :
       exact ⟨_, ks, .inr rfl, (List.cons.inj e).1⟩
 
 omit atoms in
-theorem truth_operator {o : Tree} {rest : List Tree} (h : Derived (.node "truth_apply" (o :: rest))) :
+theorem truth_operator {o : Tree} {rest : List Tree} (h : RootTypes.Derived (.node "truth_apply" (o :: rest))) :
     ∃ ks, o = .node "truth_row" ks := by
   obtain ⟨pr, hp, shape⟩ := h
   have rhs : pr.rhs = .seq [.r "truth_row", .k "(", .r "atom", .opt (.seq [.k ",", .r "atom"]), .k ")"] :=
@@ -221,7 +222,7 @@ theorem spellings_read : ∀ ws ∈ rowSpellings, ∀ w ∈ ws, rowKeyParts w = 
 omit atoms in
 /-- The key of a row an operator or a truth row names reads back as the name. -/
 theorem spelled_key {n : String} {ws : List String} (listed : ws ∈ rowSpellings)
-    (is : DeliveryProof.rhsIs n (.alt (ws.map Ebnf.k)) = true) {l : List Tree} (h : Derived (.node n l)) :
+    (is : DeliveryProof.rhsIs n (.alt (ws.map Ebnf.k)) = true) {l : List Tree} (h : RootTypes.Derived (.node n l)) :
     rowKeyParts (rowKeyOf (String.join ((Tree.node n l).tokens.map (·.text))) []) =
       (rowKeyOf (String.join ((Tree.node n l).tokens.map (·.text))) [], []) := by
   obtain ⟨pr, hp, shape⟩ := h
@@ -243,7 +244,7 @@ theorem spelled_key {n : String} {ws : List String} (listed : ws ∈ rowSpelling
 omit atoms in
 /-- The key of a row an expression applies without a call reads back. -/
 theorem applied_key {prm : RowParams} {src : Source} {ks : List Tree}
-    (derived : ∀ k ∈ ks, k.prod ∈ exprNames → Each Derived k) {r : String} {args : List Tree}
+    (derived : ∀ k ∈ ks, k.prod ∈ exprNames → Each RootTypes.Derived k) {r : String} {args : List Tree}
     (h : rowApplied prm src (.node "expr" ks) = some (r, args)) :
     (∃ ck, ks = [.node "call" ck]) ∨ rowKeyParts r = (r, []) := by
   unfold rowApplied at h
@@ -255,7 +256,7 @@ theorem applied_key {prm : RowParams} {src : Source} {ks : List Tree}
     cases h
     have tail := derived (.node "infix_tail" [op, b]) (List.mem_cons_of_mem _ List.mem_cons_self)
       (show "infix_tail" ∈ exprNames by decide)
-    have here : Derived op := (tail.kid List.mem_cons_self).self
+    have here : RootTypes.Derived op := (tail.kid List.mem_cons_self).self
     obtain ⟨q, l, named, rfl⟩ := infix_operator tail.self
     rcases named with rfl | rfl
     · exact .inr (spelled_key (ws := rowSpellings[0]) List.mem_cons_self (by decide +kernel) here)
@@ -267,7 +268,7 @@ theorem applied_key {prm : RowParams} {src : Source} {ks : List Tree}
     cases h
     have node := derived (.node "truth_apply" (row :: rest)) List.mem_cons_self
       (show "truth_apply" ∈ exprNames by decide)
-    have here : Derived row := (node.kid List.mem_cons_self).self
+    have here : RootTypes.Derived row := (node.kid List.mem_cons_self).self
     obtain ⟨l, rfl⟩ := truth_operator node.self
     exact .inr (spelled_key (ws := rowSpellings[2])
       (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)) (by decide +kernel) here)
@@ -277,7 +278,7 @@ theorem applied_key {prm : RowParams} {src : Source} {ks : List Tree}
 /-- The tree the source wrote for an expression applies the row the expression
 applies, at the trees it wrote for the operands. -/
 theorem applied_back {prm : RowParams} {src : Source} {e : Tree} (is : e.prod = "expr")
-    (derived : ∀ k ∈ (m.written e).kids, k.prod ∈ exprNames → Each Derived k) {r : String} {args : List Tree}
+    (derived : ∀ k ∈ (m.written e).kids, k.prod ∈ exprNames → Each RootTypes.Derived k) {r : String} {args : List Tree}
     (h : rowApplied prm src e = some (r, args)) : rowApplied prm src (m.written e) = some (r, args.map m.written) := by
   obtain ⟨ks, rfl⟩ := node_of is (by decide)
   have whole : m.written (.node "expr" ks) = .node "expr" (ks.map m.written) := written_node (by decide) (by decide)
