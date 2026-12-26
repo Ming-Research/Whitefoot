@@ -56,7 +56,7 @@ def main : Body String where
   locals := [(cell, "Shared<u64>", .own), (lower, "u64", .own), (upper, "u64", .own), (index, "u64", .own),
     (handle, "Shared<u64>", .own), (pending, "unit", .own), (value, "u64", .ref),
     (status, "std::process::ExitStatus", .own)]
-  result := some "std::process::ExitStatus"
+  results := ["std::process::ExitStatus"]
   nodes := [
     { evs := [.share cell (literal (u64 0)) "u64"], succ := [1] },
     { evs := [.init lower (literal (u64 0)), .init upper (literal (u64 1)), .init index (copied lower)], succ := [2] },
@@ -72,21 +72,21 @@ def main : Body String where
     { evs := [scopes [index, upper, lower]], succ := [12] },
     { evs := [.init status (literal (exitStatusValue 0)), scopes [cell]], succ := [14] },
     { evs := [.assign (whole index) (.op "u64" [.use (whole index) .bare]), scopes []], back := some 2 },
-    { evs := [.ret (some (copied status)) none] }]
+    { evs := [.ret [copied status] none] }]
 
 /-- `wait_until_set`: 0 to 3 are its atomic statement, whose guard reads the
 state; 4 keeps the result and ends `cell`, and 5 returns it. -/
 def waitUntilSet : Body String where
   params := [("cell", "Shared<u64>", .own)]
   locals := [(waitValue, "u64", .ref), (waitResult, "unit", .own)]
-  result := some "unit"
+  results := ["unit"]
   nodes := [
     { evs := [.atomicBegin waitValue (whole "cell") [through waitValue]], succ := [1] },
     { evs := [.assign (through waitValue) (literal (u64 2)), scopes []], succ := [2] },
     { evs := [.atomicEnd waitValue], succ := [3] },
     { evs := [scopes [waitValue]], succ := [4] },
     { evs := [.init waitResult (literal .unit), scopes ["cell"]], succ := [5] },
-    { evs := [.ret (some (copied waitResult)) none] }]
+    { evs := [.ret [copied waitResult] none] }]
 
 end FirstCaseBody
 

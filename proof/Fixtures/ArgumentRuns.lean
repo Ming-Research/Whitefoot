@@ -623,7 +623,8 @@ def Case.suppliedConfined (x : Case) (t : Taken) : Bool :=
       | ctl => kindless ctl && ctl.memberEntries.isEmpty && ctl.continuations.all fun n => x.real.supplied n == some fn
   | _, _ => true
 
-/-- `Boundary.NamesNoSummary` of every function. -/
+/-- `Boundary.NamesNoSummary` of every function, over types that carry no
+invariant. -/
 def Case.namesNoSummary (x : Case) : Bool :=
   x.prog.all fun f => (f.boundary.row.all fun e => !e.steps.any RStep.isBelow) &&
     (f.boundary.requires ++ f.boundary.ensures).all fun k => (ContractReads.reads k).all fun rd =>

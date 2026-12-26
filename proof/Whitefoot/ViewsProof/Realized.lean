@@ -44,11 +44,11 @@ theorem viewsRealize : ViewsRealize := by
   exact ⟨b, hb, apartGround_of_views h.agree h.rows hb hn hg hv answer one two⟩
 
 theorem viewsCoverWrites : ViewsCoverWrites := by
-  intro C P T K _ _ _ R prog r vm agree runs real
+  intro C P T K _ _ _ _ R prog r vm agree runs real
   exact rowKind_of_views true agree runs real
 
 theorem viewsCoverReads : ViewsCoverReads := by
-  intro C P T K _ _ _ R prog r vm agree runs real
+  intro C P T K _ _ _ _ R prog r vm agree runs real
   exact rowKind_of_views false agree runs real
 
 theorem viewsOverlapSound : ViewsOverlapSound := by
