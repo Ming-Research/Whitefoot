@@ -127,12 +127,14 @@ def guardedCapacity : ViewsFixture.Both :=
 
 /-! ## Reads by name where the reading differs in form -/
 
-/- The guard's own read, named as it is, is accepted. -/
-#eval expectEq "a guard reads a ring's capacity, a view that says so"
-  (let right : PathAccess := rd (par "r" [.measure "cap"])
-   { guardedCapacity with prog := guardedCapacity.prog.map fun f =>
-      { f with body := f.body.map fun b => { b with contributes := fun i => (b.contributes i).map fun _ => right } } }).refusedBy
-  []
+/-- `guardedCapacity` whose view says that the guard reads `r.cap`. -/
+def guardedCapacityNamed : ViewsFixture.Both :=
+  let named : Fn T Clause → Fn T Clause := fun f =>
+    { f with body := f.body.map fun b =>
+        { b with contributes := fun i => (b.contributes i).map fun _ => rd (par "r" [.measure "cap"]) } }
+  { guardedCapacity with prog := guardedCapacity.prog.map named }
+
+#eval expectEq "a guard reads a ring's capacity, a view that says so" guardedCapacityNamed.refusedBy []
 
 /-- `f2(r^.cap)`, a copied argument, in a node that contributes `seen`. -/
 def capacityCopied (seen : List PathAccess) : ViewsFixture.Both :=
