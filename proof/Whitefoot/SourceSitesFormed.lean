@@ -72,7 +72,8 @@ private theorem loopSite_derived {prm : RowParams} {src : Source} {f : SourceFn}
       simp only [Bool.and_eq_true, beq_iff_eq] at holds
       obtain rfl := List.mem_singleton.mp h
       refine ⟨holds.2, .inr ⟨?_, f, found, rfl, pi, info, holds.1.1.1, holds.1.1.2⟩⟩
-      dsimp only
+      show loopForm pi.stmt ≠ .run
+      unfold loopForm
       split <;> intro e <;> cases e
     · simp at h
   · simp at h

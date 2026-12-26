@@ -125,15 +125,17 @@ def blockSites (prm : RowParams) (src : Source) (f : SourceFn) (outer : List Sol
 /-- The name on the machine of the binder of the counted loop at `q`. -/
 def loopBinder (s : Tree) (q : SPos) : String := binderName ((bindsIn s 0).headD "") (q ++ [0])
 
+/-- The form of a counted loop's site: certified where its header writes a
+certificate [PAR-3]. -/
+def loopForm (s : Tree) : SiteForm :=
+  if (s.kids.find? (·.prod == "apart_clause")).isSome then .certified else .loop
+
 /-- The site the statement at a position is, when it is a counted loop over a
-`u64`, with a body to enter, whose iterations the judgment permits to overlap:
-a certified one where its header writes a certificate. -/
+`u64`, with a body to enter, whose iterations the judgment permits to overlap. -/
 def loopSite (prm : RowParams) (src : Source) (f : SourceFn) (outer : List SoloMember) (q : SPos) : List SourceSite :=
   match posInfo f q with
   | some pi =>
-    let certified := (pi.stmt.kids.find? (·.prod == "apart_clause")).isSome
-    let site : SourceSite :=
-      { fn := f.name, first := q, form := if certified then .certified else .loop, outer }
+    let site : SourceSite := { fn := f.name, first := q, form := loopForm pi.stmt, outer }
     if pi.stmt.prod == "for_stmt" && (enterWith f.body q 0).isSome &&
         ((secondCaseBindings src f).lookup (loopBinder pi.stmt q)).any (·.isInt 64 false) &&
         sitePermitted prm src site then [site] else []

@@ -55,4 +55,5 @@ jobs:
           code=$?
           grep -vE '^(== RUNNING|ℹ|✔|trace:|info: |real |user |sys )' "$RUNNER_TEMP/build.txt" | head -c 30000
           grep -E '^✔.*(Site|Overlap|DerivedSites)' "$RUNNER_TEMP/build.txt" | grep -v ':c.o\|:dynlib' | head -40
+          if [ -f Focus.lean ]; then lake env lean Focus.lean 2>&1 | head -c 25000; fi
           exit $code
