@@ -123,9 +123,10 @@ theorem created_taken {w : Witness R} {permits : HostPermits} (h : DescribePremi
   obtain ⟨run, callers, frames⟩ := ready_running reach ready at_
   obtain ⟨x, after, rfl, put, kept, trace, found⟩ := create_leaves hfrom run frames row
   rw [afterRow_events] at trace
-  have unnamed := fun r v ts there targets =>
-    StackOrder.unmade_after hfrom.1 (made_absent hfrom) run row (fun _ _ e => nomatch e) (r := r) (v := v) (ts := ts)
-      there targets
+  have unnamed : ∀ r v ts, a.store.root? r = some v → v.targets = some ts →
+      ExitFacts.rootsOf ts v.support (· ≠ .state (f.origin, (m.counts f.origin).creations)) :=
+    fun _ _ _ there targets => StackOrder.unmade_after hfrom.1 (made_absent (f := f) hfrom) run row
+      (fun _ _ e => nomatch e) there targets
   obtain ⟨a1, out, along1, same, history, stored⟩ := arrives_created writes ready at_ along edge formed reads (typed _)
     valid refs unnamed place put trace
   have apart := apart_placed (others.apart s f strand callers _ at_ frames (Hold.unheld hfrom.1 at_ f.origin) st0
