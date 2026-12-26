@@ -263,7 +263,7 @@ fn an_unrelated_write_keeps_the_header_explanation() {
         .expect("source is text")
         .replace(
             "    set stack^.inner[fp]",
-            "    set c = 0_u64;\n    set stack^.inner[fp]",
+            "    set c = fp;\n    set stack^.inner[fp]",
         );
     let failure = compile(
         &[SourceInput::new("unrelated-write.wf", source.as_bytes())],
