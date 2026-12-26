@@ -273,3 +273,73 @@ fn item_2036_verdicts() {
     }
     panic!("\n{table}");
 }
+
+/// A loop whose certificate holds without steps, and `step` in it, after
+/// `boxed` moved or, with `live`, before.
+fn certified(step: &str, live: bool) -> String {
+    let release = "  release::<Box<Array<u64>>>(value: move boxed);\n";
+    let (before, after) = if live { ("", release) } else { (release, "") };
+    format!("fn probe(order: &[u64], out: &[u64]) -> result: unit writes(out) contract {{
+  requires forall inv(k in 0_u64..order^.len): 0_u64 <= order^[k];
+}} {{
+  let boxed = box_array_filled::<u64>(count: 2_u64, value: 1_u64);
+  let old = &boxed.inner;
+{before}  let count = out^.len;
+  for (
+    k in 0_u64..count,
+    apart(i, j) {{
+      use {step};
+    }}
+  ) {{
+    set out^[k] = k;
+  }}
+{after}  return unit;
+}}
+")
+}
+
+/// The same step in the proof block of an invariant of the body.
+fn stepped(step: &str, live: bool) -> String {
+    let release = "  release::<Box<Array<u64>>>(value: move boxed);\n";
+    let (before, after) = if live { ("", release) } else { (release, "") };
+    format!("fn probe(order: &[u64], n: u64) -> result: unit pure contract {{
+  requires forall inv(k in 0_u64..order^.len): 0_u64 <= order^[k];
+}} {{
+  let boxed = box_array_filled::<u64>(count: 2_u64, value: 1_u64);
+  let old = &boxed.inner;
+{before}  invariant last: n <= n {{
+    use {step};
+  }}
+{after}  return unit;
+}}
+")
+}
+
+#[test]
+fn item_2036_certificates() {
+    let mut table = String::new();
+    for (what, place) in [("moved variable", "boxed.inner"), ("dead reference", "old^")] {
+        for (form, step) in [
+            ("named", format!("inv({place}[0_u64])")),
+            ("named, length", format!("inv({place}.len)")),
+            ("comparison", format!("({place}[0_u64] <= {place}[0_u64])")),
+            ("comparison, length", format!("({place}.len <= {place}.len)")),
+        ] {
+            for live in [false, true] {
+                for (kind, items) in [("apart", certified(&step, live)), ("invariant", stepped(&step, live))] {
+                    let source = format!("{items}{MAIN}");
+                    for rules in [RuleSet::Active, RuleSet::Draft] {
+                        let (verdict, made) = decisions(|| judge(&source, rules));
+                        let text = verdict.err().map_or_else(
+                            || "accepted".to_owned(),
+                            |failure| failure.to_string().lines().take(3).collect::<Vec<_>>().join(" / ").chars().take(330).collect(),
+                        );
+                        let made = made.iter().filter(|(function, _)| function.starts_with("probe")).map(|(_, made)| made).collect::<Vec<_>>();
+                        table.push_str(&format!("== {kind} | {what} | {form} | {} | {rules:?} | {text} | {made:?}\n", if live { "still valid" } else { "after the move" }));
+                    }
+                }
+            }
+        }
+    }
+    panic!("\n{table}");
+}
