@@ -578,7 +578,7 @@ theorem blocks_ok : ∀ fuel : Nat,
         · simp only [hp, String.reduceBEq, Bool.false_eq_true, ↓reduceIte]
           exact mat w scope k n good (.inl hp) (by omega)
         · simp only [hp, String.reduceBEq, Bool.false_eq_true, ↓reduceIte]
-          exact block_met k (fine_report trivial)
+          exact block_met k (fine_report (by exact trivial))
     · -- a conditional
       have e : GivesExpr w.file (exprOf w n) := by
         rcases hq with hq | hq <;> exact exprOf_ok h hq (by decide +kernel)

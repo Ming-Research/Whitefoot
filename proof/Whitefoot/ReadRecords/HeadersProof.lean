@@ -397,7 +397,7 @@ theorem readGeneric_ok {w : Where} {outer : Binders} {n : Tree} (h : Good n) (hq
         token_of (h.wordIn (x := .typeid) (by rw [first]; exact List.mem_cons_of_mem _ hu)) (by simp)
       rw [first]
       dsimp only
-      refine ⟨_, rfl, fine_empty _, ?_, fun r _ => ⟨rfl, rfl, fun s hs => by cases hs, fun e => by simp at e⟩⟩
+      refine ⟨_, rfl, fine_empty _, ?_, fun r _ => ⟨rfl, rfl, fun s hs => (by cases hs), fun e => by simp at e⟩⟩
       have name : token [.typeid] t.text = true := token_of wt (by simp)
       have bound : ∀ b : Option Tok, (∀ u ∈ b, (token [.typeid] u.text ||
           (production? "capability_bound").any (fun p => p.rhs.atoms.contains u.text)) = true) →
@@ -446,7 +446,7 @@ theorem readGeneric_ok {w : Where} {outer : Binders} {n : Tree} (h : Good n) (hq
       have type := typeOf_ok (w := w) h (.inl rfl) ty
       rw [lx]
       dsimp only
-      refine ⟨_, rfl, type.fine.append (fine_roots _ _), ?_, fun r hr => ⟨rfl, rfl, fun s hs => by cases hs,
+      refine ⟨_, rfl, type.fine.append (fine_roots _ _), ?_, fun r hr => ⟨rfl, rfl, fun s hs => (by cases hs),
         fun _ => type.covers r (within_append.mp hr).1⟩⟩
       have name : token [.ident] x.text = true := token_of wx (by simp)
       simp [genericParam, name, type.complete]

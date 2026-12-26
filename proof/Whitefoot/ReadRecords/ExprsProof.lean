@@ -174,7 +174,7 @@ theorem atoms_ok : ∀ fuel : Nat,
       rw [hx]
       dsimp only
       split
-      · refine ⟨place_ok fun s hs => ?_, ((fine_report trivial).append inner.1).append outer.1⟩
+      · refine ⟨place_ok fun s hs => ?_, ((fine_report (by exact trivial)).append inner.1).append outer.1⟩
         rcases List.mem_append.mp hs with hs | hs
         · exact inner.2 s hs
         · exact outer.2 s hs
@@ -259,7 +259,7 @@ theorem Parts.call {c : CalleeParts} (p : Parts c) :
   | @group k x pk _ _ name word front member =>
     have hp : c.path = c.names ++ [x] := by simp [CalleeParts.path, pk, name]
     rw [hp]
-    refine ⟨fun no => by rw [pk] at no; cases no, fun _ => front_type front word, ?_, .inr ?_⟩
+    refine ⟨fun no => (by rw [pk] at no; cases no), fun _ => front_type front word, ?_, .inr ?_⟩
     · cases hm : c.member with
       | none => rfl
       | some m => rcases member m (by simp [hm]) with w | w <;> exact token_of w (by simp)
@@ -328,7 +328,7 @@ theorem readCall_ok {w : Where} {n : Tree} (h : Good n) (hq : n.prod = "call") :
   have start : Fine w.file (if writes n "spawn" then
       { unread := [{ site := nodeSpan w.file n, form := .spawnCall }] } else {} : Met) := by
     split
-    · exact fine_report trivial
+    · exact fine_report (by exact trivial)
     · exact fine_empty _
   obtain ⟨plain, grouped, member, dom⟩ := ok.parts.call
   unfold readCall
