@@ -179,7 +179,8 @@ theorem history_chosen (reads : ReadsTrace σ hist) (st : State σ) (a : Arrival
         rw [(reads t p.root).1, valid p.root (by simp)]
         unfold validThere
         rw [ite_eq_left whole]
-        simp [value, refers]
+        rw [value, Option.any_some, refers]
+        rfl
 
 end History
 
@@ -243,11 +244,11 @@ theorem validOn_of_change (recording : m.record = true) {act : ActId} {acc : Lis
           obtain ⟨u, old⟩ := older r mem here
           refine ⟨fun both => ?_, fun as => ?_⟩
           rotate_left
-          · have same : σ.refValid a.history (.binding act r.1) = _ := as _ old
+          · have same : σ.refValid a.history (.binding act r.1) = _ := as (r.1, u) old
             rw [same]
           rw [Bool.and_eq_true] at both ⊢
           have kept : (!Kernel.refValid (m.emit s (acc.map RowEvent.toEvKind)).trace (.binding act r.1) ||
-              σ.refValid a.history (.binding act r.1)) = true := List.all_eq_true.mp valid _ old
+              σ.refValid a.history (.binding act r.1)) = true := List.all_eq_true.mp valid (r.1, u) old
           rw [Bool.or_eq_true, Bool.not_eq_true'] at kept
           refine ⟨kept.resolve_left fun ended => ?_, both.2⟩
           rw [both.1] at ended
@@ -313,9 +314,9 @@ theorem makes_recorded (K : DescribePremises w permits src env) (free : RaceFree
     rw [trace, List.append_assoc, List.map_append, Creation.append_more, last_quiet]
     · exact last
     · intro k mem q us b e
-      obtain ⟨ev, mem, rfl⟩ := List.mem_map.mp mem
+      obtain ⟨ev, inside, rfl⟩ := List.mem_map.mp mem
       have owed_ : ev ∈ owedConsumes strand.reach [] rel ∨ ev = .access { kind := .consume, place := p } none := by
-        rcases List.mem_append.mp mem with mem | mem
+        rcases List.mem_append.mp inside with mem | mem
         · exact .inl (by rw [owed]; exact List.mem_append_left _ mem)
         · exact .inr (List.mem_singleton.mp (show ev ∈ [.access { kind := .consume, place := p } none] from mem))
       rcases owed_ with mem | rfl

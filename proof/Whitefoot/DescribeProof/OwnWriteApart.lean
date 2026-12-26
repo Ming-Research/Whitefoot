@@ -339,7 +339,7 @@ theorem written_wrote (laws : StateLaws σ) (wf : S.WellFormed = true) {v : SVal
     have cover' := coversUnder_supply [(ver, c)] (Writes.supply_fresh hn c) cover
     obtain ⟨old, ty, p0, q, W⟩ := Writes.write_wrote laws wf cover' formed same rfl at_.1 at_.2
       (fun _ => Writes.supply_own v ver c) put
-    exact ⟨_, old, ty, p0, q, rfl, same, cover', W⟩
+    exact ⟨v.supply [(ver, c)], old, ty, p0, q, rfl, same, cover', W⟩
   | through ref place wk ver =>
     obtain ⟨⟨x, one, goes⟩, gives⟩ := at_
     obtain ⟨y, one', eq⟩ := into
@@ -359,7 +359,7 @@ theorem written_wrote (laws : StateLaws σ) (wf : S.WellFormed = true) {v : SVal
     have cover' := coversUnder_supply [(State.writtenVersion ver pre.length, c)] (Writes.supply_fresh hn c) cover
     obtain ⟨old, ty, p0, q, W⟩ := Writes.through_wrote wf cover' formed listed sel no same rfl rfl goes gives
       (fun _ => Writes.supply_own v (State.writtenVersion ver pre.length) c) put
-    exact ⟨_, old, ty, p0, q, rfl, same, cover', W⟩
+    exact ⟨v.supply [(State.writtenVersion ver pre.length, c)], old, ty, p0, q, rfl, same, cover', W⟩
   | _ => exact False.elim into
 
 /-- A write of the function's own goes to a root of the state, under the root of the
