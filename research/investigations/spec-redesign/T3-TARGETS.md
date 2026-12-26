@@ -176,8 +176,8 @@ declared a read only a contract makes [EFF-2], or a guard the facts decide [OP-5
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
-| `inv1-neg-forward-proof-name` | `tightened` | removed, replaced by `inv1-neg-loop-range-invariant-name-before-loop` | C8 redundancy and certificate steps (PRF-2 lookup) |
-| `inv1-neg-header-name-after-loop` | `tightened` | removed, replaced by `inv1-neg-loop-range-invariant-name-after-loop` | C8 redundancy and certificate steps (PRF-2 lookup) |
+| `inv1-neg-forward-proof-name` | `tightened` | removed, replaced by `inv1-neg-loop-range-invariant-name-before-loop` | in the ledger since item 2079 |
+| `inv1-neg-header-name-after-loop` | `tightened` | removed, replaced by `inv1-neg-loop-range-invariant-name-after-loop` | in the ledger since item 2079 |
 | `prf1-neg-explicit-factor-one` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
 | `prf1-neg-literal-factor-zero` | `tightened` | reject GRAM-4 | S2 grammar (the parser) |
 | `prf1-pos-active-scaled-header-reference` | `now-redundant` | removed, replaced by `prf1-pos-scaled-invariant-in-header-body` | C8 redundancy (the basis of C3) |
@@ -188,15 +188,15 @@ declared a read only a contract makes [EFF-2], or a guard the facts decide [OP-5
 | `prf1-pos-scaled-certificate-after-exhaustion` | `now-redundant` | removed, replaced by `prf1-pos-scaled-invariant-after-exhaustion` | C8 redundancy (the basis of C3) |
 | `prf1-pos-three-weighted-premises` | `now-redundant` | removed, replaced by `prf1-pos-three-weighted-premises-without-certificate` | C8 redundancy (the basis of C3) |
 | `prf1-pos-write-after-certificate` | `now-redundant` | removed, replaced by `prf1-pos-write-after-scaled-invariant` | C8 redundancy (the basis of C3) |
-| `type5-neg-index-offset-type` | `renumbered` | reject OP-4 | the draft front end gives the offset's type to TYPE-5; waits for the new checker's typing (item 1043) |
+| `type5-neg-index-offset-type` | `renumbered` | reject OP-4 | in the ledger since item 2079 |
 
-### 4.2 New cases (15)
+### 4.2 New cases (14)
 
 | Case | Class | Target | Reached by |
 | --- | --- | --- | --- |
-| `inv1-neg-arena-invariant-step-names-no-first-value` | `new-case` | reject PRF-2 | the active front end refuses the form at [INV-1]; waits for the switch (#480) |
-| `inv1-neg-loop-range-invariant-name-after-loop` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
-| `inv1-neg-loop-range-invariant-name-before-loop` | `new-case` | reject PRF-2 | C8 redundancy and certificate steps (PRF-2 lookup) |
+| `inv1-neg-arena-invariant-step-names-no-first-value` | `new-case` | reject PRF-2 | in the ledger since item 2079 |
+| `inv1-neg-loop-range-invariant-name-after-loop` | `new-case` | reject PRF-2 | in the ledger since item 2079 |
+| `inv1-neg-loop-range-invariant-name-before-loop` | `new-case` | reject PRF-2 | in the ledger since item 2079 |
 | `inv1-pos-concrete-arena-invariant-written-instance` | `new-case` | accept | the active front end refuses the form at [INV-1]; waits for the switch (#480) |
 | `inv1-pos-generic-arena-invariant-written-instance` | `new-case` | accept | the active front end refuses the form at [INV-1]; waits for the switch (#480) |
 | `prf1-pos-a-step-naming-an-inactive-type-invariant` | `new-case` | accept | the active front end refuses the form at [INV-1]; waits for the switch (#480) |
@@ -205,9 +205,9 @@ declared a read only a contract makes [EFF-2], or a guard the facts decide [OP-5
 | `rel1-pos-a-variant-requirement` | `new-case` | accept | the active grammar refuses `p is Some` in a requirement at [GRAM-2]; waits for the switch (item 480) |
 | `rel2-neg-a-routed-postcondition-reads-one-element-unguarded` | `new-case` | reject REL-6 | the active grammar takes only atoms as range bounds and refuses `index + 1_u64` at [GRAM-5]; waits for the switch (item 480) |
 | `rel2-pos-a-routed-postcondition-reads-one-element` | `new-case` | accept | the active grammar refuses the affine range bound at [GRAM-5]; waits for the switch (item 480) |
-| `type2-neg-a-range-length-assigned` | `new-case` | reject TYPE-2 | the draft front end reports TYPE-5 at the assigned value; waits for the new checker's typing (item 1043) |
-| `type7-neg-a-reference-as-a-range-endpoint` | `new-case` | reject TYPE-7 | the draft front end reports TYPE-5 at the endpoint; waits for the new checker's typing (item 1043) |
-| `type7-neg-a-reference-as-a-subscript-offset` | `new-case` | reject TYPE-7 | the draft front end reports TYPE-5 at the offset; waits for the new checker's typing (item 1043) |
+| `type2-neg-a-range-length-assigned` | `new-case` | reject TYPE-2 | in the ledger since item 2079 |
+| `type7-neg-a-reference-as-a-range-endpoint` | `new-case` | reject TYPE-7 | in the ledger since item 2079 |
+| `type7-neg-a-reference-as-a-subscript-offset` | `new-case` | reject TYPE-7 | in the ledger since item 2079 |
 
 ## 5. The cases of PR #484, PR #540 and PR #481 on the redesigned rules
 
@@ -303,8 +303,8 @@ replacement after a certificate) without a case, so each case was decided by wha
 | Case | What it asks | Decision | Entry | Replacement |
 | --- | --- | --- | --- | --- |
 | `fn8-neg-grow-vector-free-after-push` | the wrapper's published postcondition at the free operation's requirement | (a) | removed, `tightened`, ledger | `fn8-neg-grow-vector-free-after-wrapped-push`: the same module without `fill`, whose steps are the only retired spellings and which nothing calls (ledger, reject REL-6, reached through FN-8's map) |
-| `inv1-neg-forward-proof-name` | a name used before its declaration | (a) | removed, `tightened`, ready | `inv1-neg-loop-range-invariant-name-before-loop`: a loop range invariant's name is in its header's scope, so a step before the loop finds no `kept` (ready, reject PRF-2) |
-| `inv1-neg-header-name-after-loop` | a header invariant's name used after its loop | (a) | removed, `tightened`, ready | `inv1-neg-loop-range-invariant-name-after-loop` (ready, reject PRF-2) |
+| `inv1-neg-forward-proof-name` | a name used before its declaration | (a) | removed, `tightened`, ledger | `inv1-neg-loop-range-invariant-name-before-loop`: a loop range invariant's name is in its header's scope, so a step before the loop finds no `kept` (ledger, reject PRF-2) |
+| `inv1-neg-header-name-after-loop` | a header invariant's name used after its loop | (a) | removed, `tightened`, ledger | `inv1-neg-loop-range-invariant-name-after-loop` (ledger, reject PRF-2) |
 | `prf1-neg-certificate-redundant-after-l0-header` | a certificate over a target the header decides | (a) | removed, `tightened`, ledger | `prf1-neg-certificate-redundant-after-header-bound` (ledger, reject PRF-1; the ground is the basis, DER-3) |
 | `prf1-neg-certificate-redundant-after-l0-exhaustion` | the same after exact exhaustion | (a) | removed, `tightened`, ledger | `prf1-neg-certificate-redundant-after-exhaustion` (ledger, reject PRF-1) |
 | `prf1-neg-redundant-mixed-bound` | a mixed named and relation block the entering bound decides | (a) | removed, `tightened`, ledger | `prf1-neg-redundant-mixed-bound-comparison-steps` (ledger, reject PRF-1) |
@@ -330,8 +330,8 @@ Fourteen more cases of other families write a retired step; item 1944 gave them 
 
 | Case | Line | What it asks | Reading and handling |
 | --- | --- | --- | --- |
-| `inv1-neg-operation-is-not-a-proof-name` | t5: reject REL-6, the verdict reached today, with an obligation pair; ready t5: removed | an operation family name is not a proof name | (a): no step names a local invariant now; the question is PRF-2's lookups finding nothing, which `inv1-neg-arena-invariant-step-names-no-first-value` and this item's `inv1-neg-loop-range-invariant-name-*` ask, so the ready line removes the case with `inv1-neg-loop-range-invariant-name-after-loop` as `replaced_by`; the entry goes when that PRF-2 case is reached |
-| `inv1-neg-expired-operation-proof-name` | ready t4: removed | an expired header name cannot be cited | (a): `inv1-neg-loop-range-invariant-name-after-loop` asks it and is its `replaced_by` |
+| `inv1-neg-operation-is-not-a-proof-name` | t5: reject REL-6, the verdict reached today, with an obligation pair; ledger t5 since item 2079: removed | an operation family name is not a proof name | (a): no step names a local invariant now; the question is PRF-2's lookups finding nothing, which `inv1-neg-arena-invariant-step-names-no-first-value` and this item's `inv1-neg-loop-range-invariant-name-*` ask, so the ledger line removes the case with `inv1-neg-loop-range-invariant-name-after-loop` as `replaced_by`; the entry goes when that PRF-2 case is reached |
+| `inv1-neg-expired-operation-proof-name` | ledger t4: removed | an expired header name cannot be cited | (a): `inv1-neg-loop-range-invariant-name-after-loop` asks it and is its `replaced_by` |
 | `inv1-neg-proof-names-redundant-after-l0-header` | t5: removed | a certificate the header and the exhaustion decide | (a): `prf1-neg-certificate-redundant-after-header-bound` and `-after-exhaustion` ask it and replace it |
 | `inv1-pos-scaled-operation-and-mode-proof-names` | t5: removed | proof-only names `cvt` and `checked` beside a `cvt` call, with scaled certificates | (c): the scaled targets are linear (certificate-free they are accepted), and I found no rule of the new specification that reserves an operation name against an invariant's label (REL-5 asks only that names in one header be distinct), so no name is at stake in the new spelling; what stands is that the scaled bounds hold beside the `cvt` call, which `inv1-pos-scaled-operation-and-mode-proof-names-without-steps` asks (run 0) |
 | `op5-neg-redundant-explicit-use-published` | t5: removed | the test after a certificate that states its comparison is redundant | (a): the target, once derived, is a fact [STATE-2] that decides the test [OP-5]; the case's own target is linear in facts the state holds, so the basis decides it and its steps in the new spelling would be redundant [PRF-1] before the test is judged. `op5-neg-test-after-a-needed-certificate` asks the question with a target the basis does not decide (reject OP-5) |

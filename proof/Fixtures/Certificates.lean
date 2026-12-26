@@ -312,7 +312,7 @@ def overCapacity : Case :=
   { capacity with steps := capacitySteps ++ [.cmp .lt (v "j") (.add (v "n") (l64 4095))] }
 #guard failsAt (run overCapacity) "PRF-1" (.step 4096) "count"
 
-/-- `inv1-neg-arena-invariant-step-names-no-first-value`, T3 ready line:
+/-- `inv1-neg-arena-invariant-step-names-no-first-value`, T3 ledger line:
 reject PRF-2. PRF-2: a name "that both lookups find or neither finds" is
 judged in the semantic stage. `left_before` is no lexical fact, and the
 type of `at`, the first value, declares no invariant. -/
@@ -323,7 +323,7 @@ def arenaNoFirstValue : Case :=
 #guard namedOf (run arenaNoFirstValue) == some ([], none)
 
 /-- `inv1-neg-loop-range-invariant-name-after-loop` and `-before-loop`, T3
-ready lines: reject PRF-2. PRF-2: the lexical lookup reads "the range
+ledger lines: reject PRF-2. PRF-2: the lexical lookup reads "the range
 invariants of each loop whose body encloses the step", which a step after
 or before the loop is not enclosed by; `i`'s type declares no invariant. -/
 def keptOutsideLoop : Case :=

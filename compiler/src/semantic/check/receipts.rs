@@ -502,6 +502,8 @@ fn analyzed_rendering(function: &CheckedFunction) -> String {
         range_facts,
         body,
         reference_origins,
+        // Each set above is rendered by its own nodes.
+        place_sets: _,
         // Empty under the active rules, the only ones a receipt is kept for.
         entry_reference_statements: _,
         reference_key_sets,

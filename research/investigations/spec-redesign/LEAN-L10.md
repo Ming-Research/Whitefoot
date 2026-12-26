@@ -258,9 +258,9 @@ model end to end.
 | `prf1-neg-duplicate-step-two-multiplicities` | ledger: reject PRF-1 | i | "whatever their multiplicities" |
 | `prf1-neg-signed-multiplicity` | no T3 line: reject PRF-1 | i | a multiplicity of an unsigned integer type |
 | `prf1-pos-full-use-capacity-nonredundant`, count | ledger: accept | i | at most 4096 steps |
-| `inv1-neg-arena-invariant-step-names-no-first-value` | ready line: reject PRF-2 | i | neither lookup finds the name |
-| `inv1-neg-loop-range-invariant-name-after-loop` | ready line: reject PRF-2 | i | the lexical lookup reads enclosing headers |
-| `inv1-neg-loop-range-invariant-name-before-loop` | ready line: reject PRF-2 | i | the lexical lookup reads enclosing headers |
+| `inv1-neg-arena-invariant-step-names-no-first-value` | ledger: reject PRF-2 | i | neither lookup finds the name |
+| `inv1-neg-loop-range-invariant-name-after-loop` | ledger: reject PRF-2 | i | the lexical lookup reads enclosing headers |
+| `inv1-neg-loop-range-invariant-name-before-loop` | ledger: reject PRF-2 | i | the lexical lookup reads enclosing headers |
 | `inv1-pos-concrete-arena-invariant-written-instance`, lookup | ready line: accept | i | the type lookup, first value |
 | `inv1-pos-generic-arena-invariant-written-instance`, lookup | ready line: accept | i | the type lookup, first value |
 | `prf1-pos-term-multiplicity` | no T3 line: run | ii | the fold of `n*p` and `n*k` |

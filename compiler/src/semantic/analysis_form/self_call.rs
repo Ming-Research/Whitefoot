@@ -209,6 +209,7 @@ fn calling(function: &CheckedFunction, called: FunctionId, site: &NodePath) -> C
             drops: Vec::new(),
         }]),
         reference_origins,
+        place_sets: sets,
         ..CheckedFunction::declared(function.id, function.declaration, function.module, &function.name, function.result)
     }
 }

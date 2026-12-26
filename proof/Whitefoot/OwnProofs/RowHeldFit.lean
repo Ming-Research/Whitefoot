@@ -1624,6 +1624,10 @@ theorem open_target (d : RowDone C P Ty) (openTyped : OpenStateRootTyped) {x : P
             intro hz
             rw [mem_ite_nil hz, heq]
             exact List.mem_singleton_self _
+          · rename_i heq
+            intro hz
+            rw [mem_ite_nil hz, heq]
+            exact List.mem_singleton_self _
           · intro hz
             simp at hz
 

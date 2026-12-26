@@ -1,6 +1,7 @@
 import Whitefoot.ConcurrencyProof.HeldApart
 import Whitefoot.OwnProofs.Strands
 import Whitefoot.OwnProofs.Interface
+import Whitefoot.OwnProofs.HostCalls
 
 /-!
 # The objects strands hold are disjoint (#1584)
@@ -184,7 +185,8 @@ theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → N
         exact hinv.set (st := st) rfl hF
   | nil =>
     rcases hshape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
-        ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩
+        ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩ |
+        ⟨g, rest, k, dest, writes, produced, hfr, hmode⟩
     · rw [stepStrand_row hend hs hcomp hexh hp hmode] at hss
       have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
       unfold rowStep at hss
@@ -290,6 +292,16 @@ theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → N
             obtain ⟨ps, h2⟩ := ctlAtomicEnd_strands hss
             rw [h2, hM1s]
             exact hinv.set (st := st) rfl (own_head hFf rfl rfl)
+          | input dest n =>
+            rw [ctlInput_strands hss, hM1s]
+            exact hinv.set (st := st) rfl (own_head hFf rfl rfl)
+          | host name args waits dest writes n =>
+            obtain ⟨mode, h2, _⟩ := ctlHost_strands hss
+            rw [h2, hM1s]
+            exact hinv.set (st := st) rfl (own_head hFf rfl rfl)
+          | endExecution name args status dest =>
+            rw [ctlEnd_strands hss, hM1s]
+            exact hinv
           | _ => exact False.elim stays
     · obtain ⟨st', h2, hid, hres, hred, hwit, hhold, hcp, hrs, hmd, hfr'⟩ :=
         joining_strands hend hs hcomp hexh hp hmode hfr hss
@@ -302,6 +314,8 @@ theorem step_framesOwn {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → N
       rcases hcase with hf' | hf'
       · exact hinv.set hid (by rw [hf']; exact hF)
       · exact hinv.set hid (by rw [hf']; exact own_head hFg rfl rfl)
+    · rw [resumed_strands hend hs hcomp hexh hp hfr hmode hss]
+      exact hinv.set (st := st) rfl hF
 
 end Strands
 
@@ -321,7 +335,11 @@ theorem reached_inv1 {Ty : Type} [DecidableEq Ty] {C P : Type} [Code C P] {c : C
   | strand s =>
     have hs : stepBy c env m₁ s = some m₂ := hstep
     exact ⟨step_shape hreal hrm hq.1 hs, step_framesOwn hreal hrm hq.1 hq.2 hs⟩
-  | host s => exact (StrandsShape.no_production hq.1 hstep).elim
+  | host s =>
+    obtain ⟨st, k, dest, writes, next, _, _, mem, _, _, _, eq⟩ := HostCalls.produced_strands hstep
+    refine ⟨StrandsShape.produce hq.1 hstep, ?_⟩
+    rw [eq]
+    exact hq.2.set (st := st) rfl (hq.2 st mem)
   | terminate =>
     obtain ⟨_, _, _, hs, _⟩ := stepAt_terminate hstep
     exact ⟨StrandsShape.of_strands hs hq.1, by rw [hs]; exact hq.2⟩
@@ -336,12 +354,14 @@ theorem atomicModeHoldsNothing {m : Machine P} {K : Machine P → Prop} (hr : R.
     (hm : st.mode = .atomic o h seen next) : st.holding = [] := by
   have hshape := ((reached_inv1 hr.1 hr.2.2.1).1.2.2 st hst).mode
   rcases hshape with h0 | ⟨g, rest, ids, next', hfr, h0, _⟩ |
-      ⟨g, rest, o', hd, seen', next', hfr, h0, hh0, _⟩
+      ⟨g, rest, o', hd, seen', next', hfr, h0, hh0, _⟩ | ⟨_, _, _, _, _, _, _, h0⟩
   · rw [hm] at h0
     cases h0
   · rw [hm] at h0
     cases h0
   · exact hh0
+  · rw [hm] at h0
+    cases h0
 
 open Strands in
 /-- The objects held by two strands of different identities are disjoint. -/

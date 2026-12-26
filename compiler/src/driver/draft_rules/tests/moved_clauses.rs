@@ -214,7 +214,7 @@ fn a_moved_clause_reads_only_live_values_and_valid_references() {
     let step = |read: &str| format!("  invariant low: n <= n {{\n    use ({read});\n  }}\n");
     let mut wrong = Vec::new();
     for (rule, read, items) in [
-        ("OWN-1", "b.inner", &moved as &dyn Fn(&str) -> String),
+        ("OWN-17", "b.inner", &moved as &dyn Fn(&str) -> String),
         ("REF-2", "at^", &ended),
     ] {
         for clause in [
@@ -553,7 +553,7 @@ fn a_step_naming_a_moved_range_clause_reads_only_what_it_may() {
     }
     let ended = "  let spare = slots_new::<u64, 4>();\n  place_back(window: &spare, value: 1_u64);\n  let at = &spare[0_u64];\n  clear(window: &spare);\n";
     for (parameters, before, value, rule) in [
-        ("b: Box<u64>", "  let c = move b;\n", "b.inner", Some("OWN-1")),
+        ("b: Box<u64>", "  let c = move b;\n", "b.inner", Some("OWN-17")),
         ("n: u64", ended, "at^", Some("REF-2")),
         ("n: u64", "", "n", None),
     ] {
@@ -751,5 +751,384 @@ fn a_longer_chain_of_definitions_does_not_multiply_the_work_per_level() {
         let counts = [4, 8, 16].map(|length| work(form, length));
         assert!(counts[0] > 0, "{form}: {counts:?}");
         assert!(counts[1] <= 5 * counts[0] && counts[2] <= 5 * counts[1], "{form}: {counts:?}");
+    }
+}
+
+/// [PROG-4] A heap declaration that is not the first item of a source bundle,
+/// and a second one, cite the rule that admits it, at the declaration; the
+/// active rules cite GRAM-2 there.
+#[test]
+fn a_misplaced_heap_declaration_cites_the_rule_that_admits_it() {
+    let declaration = "program no_heap;";
+    let later = format!("{}\n{declaration}\n", MAIN.trim_start());
+    let second = format!("{declaration}\n\n{declaration}\n{MAIN}");
+    for source in [later, second] {
+        let at = source.rfind(declaration).expect("the source declares it");
+        for (rules, rule) in [(RuleSet::Active, "GRAM-2"), (RuleSet::Draft, "PROG-4")] {
+            let failure = judge(&source, rules).expect_err("a misplaced declaration rejects");
+            assert_eq!(failure.rule_id(), Some(rule), "{failure}");
+            assert_eq!(super::span(&failure), at..at + declaration.len(), "{failure}");
+        }
+    }
+}
+
+/// [TYPE-5, FN-2] An argument whose count or kind differs from its parameter's
+/// is FN-2's at the type or the call that writes the list, and TYPE-5's at a
+/// construction; one its parameter's built-in bound does not admit is FN-2's,
+/// and an operation row's absent type arguments are OP-7's.
+#[test]
+fn a_mismatched_argument_list_is_cited_by_what_writes_it() {
+    const ROW: &str = "struct Row<const n: u64> {\n  width: u64;\n}\n\n";
+    const CELL: &str = "struct Cell<T: Int> {\n  value: T;\n}\n\n";
+    const TAKE: &str = "fn take<T: Int>(value: T) -> r: unit pure {\n  return unit;\n}\n\n";
+    let typed = |items: &str, ty: &str| format!("{items}{}", unit_fn("probe", &format!("p: &{ty}"), "", ""));
+    let built = |items: &str, made: &str| {
+        format!("{items}{}", unit_fn("probe", "", "", &format!("  let flag = True();\n  let kept = {made};\n")))
+    };
+    let cases = [
+        ("a type's const argument is a type", ROW, "Row<u8>", "FN-2"),
+        ("a prelude enum has one argument too many", "", "Option<u8, u8>", "FN-2"),
+        ("an array's capacity is a type", "", "Array<u8, u8>", "FN-2"),
+        ("a type's argument is outside its bound", CELL, "Cell<Bool>", "FN-2"),
+    ]
+    .map(|(name, items, ty, rule)| (name, typed(items, ty), Some((rule, ty))));
+    let made = [
+        ("a construction's const argument is a type", ROW, "Row<u8>(width: 1_u64)", "TYPE-5"),
+        ("a variant has one argument too many", "", "Some<u8, u8>(value: 1_u8)", "TYPE-5"),
+        ("a call's type argument is a const", TAKE, "take::<3>(value: 1_u64)", "FN-2"),
+        ("a call's argument is outside its bound", TAKE, "take::<Bool>(value: flag)", "FN-2"),
+        ("a conversion without its types", "", "cvt.wrap(1_u64)", "OP-7"),
+        ("a retained type argument left out", "", "finf()", "OP-7"),
+    ]
+    .map(|(name, items, form, rule)| (name, built(items, form), Some((rule, form))));
+    hold(&[cases.as_slice(), made.as_slice()].concat());
+}
+
+/// [TYPE-7] A reference written where a value of its referent type is required
+/// is condition 1's rejection at the reference, as an operand of each family
+/// and as the operand of a destructuring, whether or not its type has copy.
+#[test]
+fn a_reference_operand_is_an_implicit_read() {
+    const PAIR: &str = "struct Pair {\n  left: u64;\n}\n\n";
+    let probe = |items: &str, ty: &str, statement: &str| {
+        format!("{items}{}", unit_fn("probe", &format!("p: &{ty}"), "", &format!("  {statement}\n")))
+    };
+    let expected = Some(("TYPE-7", "p"));
+    hold(&[
+        ("integer", probe("", "u64", "let kept = p +wrap 1_u64;"), expected),
+        ("integer, second operand", probe("", "u64", "let kept = 1_u64 +wrap p;"), expected),
+        ("equality", probe("", "u64", "let kept = p == 1_u64;"), expected),
+        ("equality, second operand", probe("", "Bool", "let flag = True();\n  let kept = flag == p;"), expected),
+        ("Boolean", probe("", "Bool", "let kept = bnot(p);"), expected),
+        ("float", probe("", "f64", "let kept = fadd.strict(p, 1.0_f64);"), expected),
+        ("conversion", probe("", "u64", "let kept = cvt.wrap::<u64, u8>(p);"), expected),
+        ("reinterpretation", probe("", "u64", "let kept = reinterpret::<u64, f64>(p);"), expected),
+        ("destructuring", probe(PAIR, "Pair", "let Pair(left: kept) = p;"), expected),
+        ("affine destructuring", probe(&format!("nocopy {PAIR}"), "Pair", "let Pair(left: kept) = p;"), expected),
+        ("another type", probe("", "u32", "let kept = 1_u64 +wrap p;"), Some(("TYPE-5", "p"))),
+        ("a run", probe("", "[u64]", "let kept = p +wrap 1_u64;"), Some(("TYPE-5", "p"))),
+    ]);
+    // A borrow formed there is no reference binding: the operand's own rule.
+    let borrowed = |statement: &str| unit_fn("probe", "", "", &format!("  let total = 7_u64;\n  let flag = True();\n  {statement}\n"));
+    let field = "nocopy struct Pair {\n  left: u64;\n}\n\nfn take(value: u64) -> r: unit pure {\n  return unit;\n}\n\n";
+    hold(&[
+        ("a borrowed operand", borrowed("let kept = &total +wrap 1_u64;"), Some(("TYPE-5", "&total"))),
+        ("a borrowed Boolean", borrowed("let kept = bnot(&flag);"), Some(("TYPE-5", "&flag"))),
+        ("a borrowed conversion", borrowed("let kept = cvt.wrap::<u64, u8>(&total);"), Some(("TYPE-5", "&total"))),
+        ("a borrowed argument", format!("{field}{}", borrowed("take(value: &total);")), Some(("TYPE-5", "&total"))),
+        ("a borrowed field", format!("{field}{}", borrowed("let kept = Pair(left: &total);")), Some(("TYPE-5", "&total"))),
+        ("a borrowed new value", borrowed("let kept = 1_u64;\n  set kept = &total;"), Some(("TYPE-5", "&total"))),
+        ("a borrowed condition", borrowed("if &flag {\n  }"), Some(("GRAM-6", "&flag"))),
+        ("a borrowed endpoint", borrowed("for (i in 0_u64..&total) {\n  }"), Some(("TYPE-5", "&total"))),
+    ]);
+    // Each repair names the variable as the source writes it.
+    let repaired = |items: &str, ty: &str, statement: &str, repair: &str| {
+        let source = program(&format!("{items}{}", unit_fn("probe", &format!("total: &{ty}"), "", &format!("  {statement}\n"))));
+        let (failure, _) = rejected(&source, RuleSet::Draft);
+        assert!(failure.to_string().contains(repair), "{statement}: {failure}");
+    };
+    repaired("", "u64", "let kept = total +wrap 1_u64;", "write `total^`");
+    repaired("", "Bool", "let kept = bnot(total);", "write `total^`");
+    repaired(PAIR, "Pair", "let Pair(left: kept) = total;", "write `total^`");
+    let through = "read the fields the program needs through `total^`, each as `total^.field`, in place of this statement";
+    repaired(&format!("nocopy {PAIR}"), "Pair", "let Pair(left: kept) = total;", through);
+    // Each repair, written out.
+    assert_accepted(&program("fn probe(total: &u64) -> r: unit reads(total) {\n  let kept = total^ +wrap 1_u64;\n  return unit;\n}\n"), RuleSet::Draft);
+    let read = |statement: &str| probe(PAIR, "Pair", statement).replace("unit pure", "unit reads(p)");
+    let affine = |statement: &str| format!("nocopy {}", read(statement)).replace("reads(p)", "reads(p.left)");
+    assert_accepted(&program(&read("let Pair(left: kept) = p^;")), RuleSet::Draft);
+    assert_accepted(&program(&affine("let kept = p^.left;")), RuleSet::Draft);
+}
+
+/// [TYPE-5, TYPE-6, FN-2, OP-7] The same fault is cited by the role it is
+/// written in: a name that is a type argument or a type name, a list that is
+/// absent or too long on a type, a call or a construction, and the arguments
+/// of an operation, whose row judges their count, kind and types itself.
+#[test]
+fn a_failed_name_and_a_wrong_list_are_cited_by_the_role_they_are_written_in() {
+    const PAIR: &str = "struct Pair {\n  left: u64;\n}\n\n";
+    const CELL: &str = "struct Cell<T: copy> {\n  value: T;\n}\n\n";
+    const SAME: &str = "fn same<T: copy>(value: T) -> r: unit pure {\n  return unit;\n}\n\n";
+    let typed = |items: &str, ty: &str| format!("{items}{}", unit_fn("probe", &format!("p: &{ty}"), "", ""));
+    let body = |items: &str, statements: &str| format!("{items}{}", unit_fn("probe", "", "", statements));
+    let made = |items: &str, form: &str| body(items, &format!("  let flag = True();\n  let kept = {form};\n"));
+    let whole = |name, items: &str, form: &'static str, rule| (name, made(items, form), Some((rule, form)));
+    hold(&[
+        ("a type name", typed("", "Missing"), Some(("TYPE-5", "Missing"))),
+        ("a type's argument", typed("", "Option<Missing>"), Some(("TYPE-6", "Missing"))),
+        ("an argument's argument", typed("", "Option<Option<Missing>>"), Some(("TYPE-6", "Missing"))),
+        ("a construction's argument", made(CELL, "Cell<Missing>(value: 1_u64)"), Some(("TYPE-6", "Missing"))),
+        ("a conversion's argument", made("", "cvt.wrap::<Missing, u8>(1_u64)"), Some(("TYPE-6", "Missing"))),
+        ("a field of a target", body("", "  set missing.left = 1_u64;\n"), Some(("TYPE-5", "missing"))),
+        (
+            "a target out of scope",
+            body("", "  if True() {\n    let inner = 1_u64;\n  }\n  set inner = 2_u64;\n"),
+            Some(("TYPE-5", "inner")),
+        ),
+        ("a type without its list", typed(CELL, "Cell"), Some(("FN-2", "Cell"))),
+        ("a list on a plain type", typed(PAIR, "Pair<u64>"), Some(("FN-2", "Pair<u64>"))),
+        whole("a call without its list", SAME, "same(value: 1_u64)", "FN-2"),
+        whole("a call's list too long", SAME, "same::<u64, u64>(value: 1_u64)", "FN-2"),
+        whole("a construction without its list", CELL, "Cell(value: 1_u64)", "TYPE-5"),
+        whole("a list on a plain construction", PAIR, "Pair<u64>(left: 1_u64)", "TYPE-5"),
+        whole("a conversion with one type", "", "cvt.wrap::<u64>(1_u64)", "OP-7"),
+        whole("a conversion with a const", "", "cvt.wrap::<u64, 3>(1_u64)", "OP-7"),
+        whole("a conversion of a type no row takes", "", "cvt.wrap::<Bool, u8>(flag)", "OP-7"),
+        whole("a reinterpretation with one type", "", "reinterpret::<u64>(1_u64)", "OP-7"),
+        whole("an infinity of an integer type", "", "finf::<u64>()", "OP-7"),
+    ]);
+}
+
+/// [TYPE-7] Condition 1 where no operation reads the operand: a reference
+/// written as a call's argument, a field's value, a target's new value, a
+/// condition, a scrutinee, a loop's endpoint, a returned value and a
+/// destructuring's operand written as a consumption.
+#[test]
+fn a_reference_in_a_value_s_place_is_an_implicit_read() {
+    const PAIR: &str = "nocopy struct Pair {\n  left: u64;\n}\n\n";
+    let probe = |ty: &str, statements: &str| {
+        (format!("{PAIR}{}", unit_fn("probe", &format!("p: &{ty}"), "", statements)), Some(("TYPE-7", "p")))
+    };
+    let cases = [
+        ("a prelude call", probe("u64", "  let kept = array_filled::<u64, 2>(value: p);\n")),
+        ("a field", probe("u64", "  let kept = Pair(left: p);\n")),
+        ("a new value", probe("u64", "  let kept = 1_u64;\n  set kept = p;\n")),
+        ("a condition", probe("Bool", "  if p {\n  }\n")),
+        ("a scrutinee", probe("Option<u64>", "  match p {\n    Some(value: kept) => {\n    }\n    None() => {\n    }\n  }\n")),
+        ("an endpoint", probe("u64", "  for (i in 0_u64..p) {\n  }\n")),
+        ("a consumed destructuring", probe("Pair", "  let Pair(left: kept) = move p;\n")),
+        ("a returned value", ("fn probe(p: &u64) -> r: u64 pure {\n  return p;\n}\n".to_owned(), Some(("TYPE-7", "p")))),
+        ("a result of a list", ("fn probe(p: &u64) -> (one: u64, other: u64) pure {\n  return 1_u64, p;\n}\n".to_owned(), Some(("TYPE-7", "p")))),
+    ]
+    .map(|(name, (items, expected))| (name, items, expected));
+    hold(&cases);
+}
+
+/// [TYPE-7] A reference to a run names no one value of its element type, so
+/// condition 1 does not hold where such a value is required: the position's
+/// own rule rejects it, bare or consumed, and no repair proposes `^`. A
+/// returned `move p` is [OWN-1]'s, defined before [REF-3] [DIAG-4].
+#[test]
+fn a_reference_to_a_run_in_a_value_s_place_is_no_implicit_read() {
+    const ITEMS: &str = "nocopy struct Pair {\n  left: u64;\n}\n\nstruct Cell<T: copy> {\n  item: T;\n}\n\n";
+    let in_unit = |element: &str, statement: &str| {
+        format!("{ITEMS}{}", unit_fn("probe", &format!("p: &[{element}]"), "", &format!("  {statement}\n")))
+    };
+    let returned = |parameter: &str, results: &str, value: &str| {
+        format!("fn probe(p: {parameter}) -> {results} pure {{\n  return {value};\n}}\n")
+    };
+    let list = "(one: u64, other: u64)";
+    let scrutinee = "match @ {\n    Some(value: kept) => {\n    }\n    None() => {\n    }\n  }";
+    let propagated = "fn probe(p: &[Result<u64, u64>]) -> r: Result<u64, u64> pure {\n  let kept = propagate @;\n  return Ok<u64, u64>(value: kept);\n}\n";
+    // Each source with `@` for the operand, its rule, and the marked text.
+    let cases = [
+        ("a field", in_unit("u64", "let kept = Pair(left: @);"), "TYPE-5", "@"),
+        ("a generic field", in_unit("u64", "let kept = Cell<u64>(item: @);"), "TYPE-5", "@"),
+        ("a new value", in_unit("u64", "let kept = 1_u64;\n  set kept = @;"), "TYPE-5", "@"),
+        ("a condition", in_unit("Bool", "if @ {\n  }"), "GRAM-6", "@"),
+        ("a scrutinee", in_unit("Option<u64>", scrutinee), "TYPE-5", "@"),
+        ("an integer scrutinee", in_unit("u64", "match @ {\n    0_u64 => {\n    }\n    else => {\n    }\n  }"), "TYPE-5", "@"),
+        ("an endpoint", in_unit("u64", "for (i in 0_u64..@) {\n  }"), "TYPE-5", "@"),
+        ("a returned value", returned("&[u64]", "r: u64", "@"), "REF-3", "@"),
+        ("a result of a list", returned("&[u64]", list, "1_u64, @"), "REF-3", "@"),
+        ("a reference to another type in a list", returned("&u32", list, "1_u64, @"), "REF-3", "@"),
+        ("a propagated value", propagated.to_owned(), "ERR-3", "propagate @"),
+        ("a destructuring", in_unit("Pair", "let Pair(left: kept) = @;"), "TYPE-5", "let Pair(left: kept) = @;"),
+    ];
+    let mut wrong = Vec::new();
+    for (name, items, rule, at) in &cases {
+        for operand in ["p", "move p"] {
+            let source = program(&items.replace('@', operand));
+            let (rule, at) = if *rule == "REF-3" && operand == "move p" { (&"OWN-1", &"p") } else { (rule, at) };
+            let (failure, marked) = rejected(&source, RuleSet::Draft);
+            let text = failure.to_string();
+            let right = failure.rule_id() == Some(*rule) && marked.trim_end_matches(';') == at.replace('@', operand).trim_end_matches(';');
+            if !right || text.contains("p^") || text.contains("holder^") {
+                wrong.push(format!("== {name}, `{operand}`: expected {rule} at {at:?}, got {text}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// [TYPE-7, OWN-1, DIAG-4] A consumption written on a reference variable is
+/// TYPE-7's implicit read where a value of its referent type is required, and
+/// OWN-1's rejection where none is, each at the variable; the active rules
+/// give OWN-1 at the complete use, or TYPE-7 there in two positions.
+#[test]
+fn a_consumed_reference_is_cited_by_what_its_position_requires() {
+    const ITEMS: &str = "struct Copied {\n  left: u64;\n}\n\nnocopy struct Pair {\n  left: u64;\n}\n\nfn take(value: u64) -> r: unit pure {\n  return unit;\n}\n\nfn keep(value: Pair) -> r: unit pure {\n  return unit;\n}\n\nfn look(value: &u64) -> r: unit pure {\n  return unit;\n}\n\n";
+    let probe = |parameter: &str, statements: &str| {
+        format!("{ITEMS}{}", unit_fn("probe", parameter, "", &format!("  {statements}\n")))
+    };
+    let whole = "let Copied(left: kept) = move p;";
+    let rows = [
+        ("an argument", "p: &u64", "take(value: move p);", "TYPE-7", "move p"),
+        ("an affine argument", "p: &Pair", "keep(value: move p);", "TYPE-7", "move p"),
+        ("a field", "p: &u64", "let kept = Copied(left: move p);", "TYPE-7", "move p"),
+        ("an operand", "p: &u64", "let kept = move p +wrap 1_u64;", "TYPE-7", "move p"),
+        ("a new value", "p: &u64", "let kept = 1_u64;\n  set kept = move p;", "TYPE-7", "move p"),
+        ("a condition", "p: &Bool", "if move p {\n  }", "TYPE-7", "move p"),
+        ("a scrutinee", "p: &Option<u64>", "match move p {\n    Some(value: kept) => {\n    }\n    None() => {\n    }\n  }", "TYPE-7", "move p"),
+        ("a destructuring", "p: &Copied", whole, "TYPE-7", whole),
+        ("an initializer", "p: &u64", "let kept = move p;", "OWN-1", "move p"),
+        ("a reference argument", "p: &u64", "look(value: move p);", "OWN-1", "move p"),
+        ("an initializer in a loop", "p: &u64", "for (i in 0_u64..2_u64) {\n    let kept = move p;\n  }", "OWN-1", "move p"),
+    ];
+    hold(&rows.map(|(name, parameter, statements, rule, _)| (name, probe(parameter, statements), Some((rule, "p")))));
+    for (name, parameter, statements, _, at) in rows {
+        let source = program(&probe(parameter, statements));
+        let (failure, _) = rejected(&source, RuleSet::Active);
+        assert_eq!((failure.rule_id(), &source[super::span(&failure)]), (Some("OWN-1"), at), "{name}: {failure}");
+    }
+    // Judged before the operand is checked: under the active rules an endpoint
+    // and a single result are TYPE-7 there, and a result of a list is OWN-1.
+    let read = "write `p^` in place of `move p`";
+    let returned = |results: &str, row: &str, value: &str| format!("fn probe(p: &u64) -> {results} {row} {{\n  return {value};\n}}\n");
+    let list = "(one: u64, other: u64)";
+    let endpoint = "for (i in 0_u64..move p) {\n  }";
+    let early = [
+        ("an endpoint", probe("p: &u64", endpoint), "TYPE-7"),
+        ("a returned value", returned("r: u64", "pure", "move p"), "TYPE-7"),
+        ("a result of a list", returned(list, "pure", "1_u64, move p"), "OWN-1"),
+    ];
+    hold(&early.clone().map(|(name, items, _)| (name, items, Some(("TYPE-7", "p")))));
+    for (name, items, active) in early {
+        let (failure, _) = rejected(&program(&items), RuleSet::Draft);
+        assert!(failure.to_string().contains(read), "{name}: {failure}");
+        let source = program(&items);
+        let (failure, at) = rejected(&source, RuleSet::Active);
+        assert_eq!((failure.rule_id(), at), (Some(active), "move p"), "{name}: {failure}");
+    }
+    assert_accepted(&program(&returned("r: u64", "reads(p)", "p^")), RuleSet::Draft);
+    assert_accepted(&program(&returned(list, "reads(p)", "1_u64, p^")), RuleSet::Draft);
+    // Each repair, as the rejection words it and written out.
+    let fixed = |parameter: &str, statements: &str, from: &str, to: &str, repair: &str| {
+        let (failure, _) = rejected(&program(&probe(parameter, statements)), RuleSet::Draft);
+        assert!(failure.to_string().contains(repair), "{failure}");
+        let written = probe(parameter, &statements.replace(from, to));
+        // Only a written dereference reads `p`.
+        let row = if to == "p^" { " reads(p) {" } else { " pure {" };
+        let head = format!("fn probe({parameter}) -> r: unit");
+        let reads = written.replace(&format!("{head} pure {{"), &format!("{head}{row}"));
+        assert!(reads.contains(&format!("{head}{row}")), "{reads}");
+        assert_accepted(&program(&reads), RuleSet::Draft);
+    };
+    fixed("p: &u64", "take(value: move p);", "move p", "p^", read);
+    fixed("p: &u64", endpoint, "move p", "p^", read);
+    fixed("p: &Copied", whole, "move p", "p^", read);
+    fixed("p: &Pair, q: Pair", "keep(value: move p);", "move p", "move q", "write an owned value of type `Pair` in place of `move p`");
+    let named = "write `p` without `move`";
+    fixed("p: &u64", "look(value: move p);", "move p", "p", named);
+}
+
+/// [TYPE-7, DIAG-4] Condition 1 at the value positions the tests above do not
+/// write: a propagation, a subscript's offset, a range's endpoint, an integer
+/// scrutinee, a prelude's and a generic's owned argument, a prelude enum's
+/// field, an update's later argument, a spawned call's argument and an operand
+/// of a type parameter's type, each at the variable, bare and consumed.
+#[test]
+fn a_reference_in_every_other_value_s_place_is_an_implicit_read() {
+    const ITEMS: &str = "fn same<T: copy>(value: T) -> r: unit pure {\n  return unit;\n}\n\nfn sum(first: u64, second: u64) -> r: u64 pure {\n  return first;\n}\n\n";
+    let unit = |statement: &str| format!("{ITEMS}{}", unit_fn("probe", "p: &u64", "", &format!("  let rows = array_filled::<u64, 4>(value: 1_u64);\n  {statement}\n")));
+    let cases = [
+        ("a propagation", "fn probe(p: &Result<u64, u64>) -> r: Result<u64, u64> pure {\n  let kept = propagate @;\n  return Ok<u64, u64>(value: kept);\n}\n".to_owned()),
+        ("an offset", unit("let kept = rows[@];")),
+        ("a target's offset", unit("set rows[@] = 2_u64;")),
+        ("a borrow's offset", unit("let part = &rows[@];")),
+        ("a range's endpoint", unit("let part = &rows[0_u64..@];")),
+        ("an integer scrutinee", unit("match @ {\n    0_u64 => {\n    }\n    else => {\n    }\n  }")),
+        ("a prelude's argument", unit("let kept = box_new::<u64>(value: @);")),
+        ("a generic's argument", unit("same::<u64>(value: @);")),
+        ("a prelude enum's field", unit("let kept = Some<u64>(value: @);")),
+        ("an update's later argument", unit("let kept = 1_u64;\n  set kept = sum(first: kept, second: @);")),
+        ("a spawned call's argument", unit("let kept = spawn sum(first: 1_u64, second: @);").replace("fn probe(p: &u64) -> r: unit pure", "fn probe(p: &u64) -> r: unit pure waits")),
+        ("an operand of a parameter's type", "fn probe<T: Int>(p: &T, q: T) -> r: unit pure {\n  let kept = q +wrap @;\n  return unit;\n}\n".to_owned()),
+    ];
+    for operand in ["p", "move p"] {
+        hold(&cases.clone().map(|(name, items)| (name, items.replace('@', operand), Some(("TYPE-7", "p")))));
+    }
+}
+
+/// [TYPE-7, OWN-1, REF-2, DIAG-4] A reference whose storage was moved away is
+/// refused at one place by several rules, and the one defined first is cited:
+/// TYPE-7 where a value is required, OWN-1 where its consumption is written
+/// elsewhere, and REF-2 only where the reference itself is wanted.
+#[test]
+fn an_ended_reference_is_cited_by_the_first_rule_that_refuses_it() {
+    const ITEMS: &str = "struct Pair {\n  left: u64;\n}\n\nfn narrow(value: u32) -> r: unit pure {\n  return unit;\n}\n\nfn take(value: u64) -> r: unit pure {\n  return unit;\n}\n\nfn look(value: &u64) -> r: unit pure {\n  return unit;\n}\n\n";
+    let ended_of = |ty: &str, value: &str, statement: &str| {
+        let body = format!("  let first = {value};\n  let made = box_new::<{ty}>(value: first);\n  let p = &made.inner;\n  let gone = move made;\n  {statement}\n");
+        format!("{ITEMS}{}", unit_fn("probe", "", "", &body))
+    };
+    let ended = |statement: &str| ended_of("u64", "1_u64", statement);
+    hold(&[
+        ("a consumed argument", ended("take(value: move p);"), Some(("TYPE-7", "p"))),
+        ("a consumed operand", ended("let kept = move p +wrap 1_u64;"), Some(("TYPE-7", "p"))),
+        ("a bare argument", ended("take(value: p);"), Some(("TYPE-7", "p"))),
+        ("a bare operand", ended("let kept = p +wrap 1_u64;"), Some(("TYPE-7", "p"))),
+        ("a consumed initializer", ended("let kept = move p;"), Some(("OWN-1", "p"))),
+        ("a consumed reference argument", ended("look(value: move p);"), Some(("OWN-1", "p"))),
+        ("a reference argument", ended("look(value: p);"), Some(("REF-2", "p"))),
+        ("a copied reference", ended("let kept = p;"), Some(("REF-2", "p"))),
+        ("an argument of another type", ended("narrow(value: p);"), Some(("TYPE-5", "p"))),
+        ("a field", ended("let kept = Pair(left: p);"), Some(("TYPE-7", "p"))),
+        ("a new value", ended("let kept = 1_u64;\n  set kept = p;"), Some(("TYPE-7", "p"))),
+        ("a scrutinee", ended("match p {\n    0_u64 => {\n    }\n    else => {\n    }\n  }"), Some(("TYPE-7", "p"))),
+        ("an endpoint", ended("for (i in 0_u64..p) {\n  }"), Some(("TYPE-7", "p"))),
+        ("an offset", ended("let cells = array_filled::<u64, 2>(value: 0_u64);\n  let kept = cells[p];"), Some(("TYPE-7", "p"))),
+        ("a condition", ended_of("Bool", "True()", "if p {\n  }"), Some(("TYPE-7", "p"))),
+        ("a destructuring", ended_of("Pair", "Pair(left: 1_u64)", "let Pair(left: kept) = p;"), Some(("TYPE-7", "p"))),
+    ]);
+}
+
+/// [REF-2] A use of an ended reference is refused wherever control brings the
+/// end to it: over a loop's back edge, from one arm, in a nested statement and
+/// at a delivery. The same programs without the end, or with the reference
+/// formed again, are accepted.
+#[test]
+fn an_ended_reference_is_refused_wherever_control_reaches_its_use() {
+    const LOOK: &str = "fn look(value: &u64) -> r: unit pure {\n  return unit;\n}\n\n";
+    const ENDS: &str = "set made = box_new::<u64>(value: 2_u64);";
+    let probe = |statements: &str| {
+        let body = format!("  let made = box_new::<u64>(value: 1_u64);\n  let p = &made.inner;\n{statements}");
+        format!("{LOOK}{}", unit_fn("probe", "flag: Bool", "", &body))
+    };
+    let shapes = [
+        ("over a back edge", "  for (i in 0_u64..2_u64) {\n    look(value: p);\n    @\n  }\n"),
+        ("before a use in the body", "  for (i in 0_u64..2_u64) {\n    @\n    look(value: p);\n  }\n"),
+        ("over an outer back edge", "  for (i in 0_u64..2_u64) {\n    for (j in 0_u64..2_u64) {\n      look(value: p);\n    }\n    @\n  }\n"),
+        ("copied over a back edge", "  for (i in 0_u64..2_u64) {\n    let kept = p;\n    @\n  }\n"),
+        ("from one arm", "  if flag {\n    @\n  }\n  look(value: p);\n"),
+        ("in a nested statement", "  @\n  if flag {\n    look(value: p);\n  }\n"),
+        ("at a delivery", "  @\n  let kept = if flag {\n    give p;\n  } else {\n    give p;\n  }\n"),
+    ];
+    hold(&shapes.map(|(name, shape)| (name, probe(&shape.replace('@', ENDS)), Some(("REF-2", "p")))));
+    let again = format!("{ENDS}@set p = &made.inner;");
+    for end in ["let other = 2_u64;", again.as_str()] {
+        hold(&shapes.map(|(name, shape)| {
+            let indent = if shape.starts_with("  @") { "\n  " } else { "\n    " };
+            (name, probe(&shape.replace('@', end).replace('@', indent)), None)
+        }));
     }
 }

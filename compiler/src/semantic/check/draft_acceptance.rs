@@ -812,13 +812,12 @@ impl TypeContext<'_> {
     }
 
     /// The rejection of the separation certificate at `at`, which leaves
-    /// `overlapping` [PAR-3]. The draft's PAR-3 is the active RANGE-5
-    /// renumbered, so it is cited by that id until the switch.
+    /// `overlapping` [PAR-3].
     fn overlapping_issue(&self, at: &NodePath, overlapping: &Overlapping) -> Result<SemanticIssue, CheckStop> {
         let permission::apart::Payload { pair, repair } =
             permission::apart::payload(overlapping, |node| self.declarations.quoted(node));
         Ok(SemanticIssue {
-            rule: SemanticRule::Range5,
+            rule: SemanticRule::Par3,
             location: self.declarations.node_location(at)?,
             kind: SemanticIssueKind::UndischargedApart {
                 pair,
@@ -1362,13 +1361,11 @@ fn rejected_certificate<'s>(sources: &'s Sources, record: &ObligationRecord) -> 
         })
 }
 
-/// The rule a certificate's rejection cites and the node it stands at. The
-/// draft's PRF-2 is the active RANGE-4 renumbered, so it is cited by that id
-/// until the switch.
+/// The rule a certificate's rejection cites and the node it stands at.
 const fn certificate_rule(rejection: &Rejection) -> (SemanticRule, &NodePath) {
     match rejection {
         Rejection::Prf1(payload) => (SemanticRule::Prf1, &payload.node),
-        Rejection::Prf2(payload) => (SemanticRule::Range4, &payload.node),
+        Rejection::Prf2(payload) => (SemanticRule::Prf2, &payload.node),
     }
 }
 
@@ -1569,7 +1566,7 @@ mod tests {
             takes: None,
             repair: Vec::new(),
         });
-        assert_eq!(certificate_rule(&rejection), (SemanticRule::Range4, &node));
+        assert_eq!(certificate_rule(&rejection), (SemanticRule::Prf2, &node));
         assert_eq!(certificate_disposition(&rejection), None);
     }
 }

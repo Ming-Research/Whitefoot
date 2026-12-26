@@ -364,10 +364,13 @@ impl<'unit> Checker<'_, 'unit> {
         }
     }
 
+    /// The function that `argument` supplies; `mismatch` is the rule and the
+    /// site of an argument of another kind.
     pub(super) fn parse_function_argument(
         &mut self,
         check_context: &CheckContext<'_>,
         argument: NodeId,
+        mismatch: (SemanticRule, NodeId),
         caller: &GenericSubstitution,
     ) -> Result<FunctionArgument, CheckStop> {
         let Some(reference) = self
@@ -377,8 +380,8 @@ impl<'unit> Checker<'_, 'unit> {
             .first_child_with(argument, Production::FunctionArg)?
         else {
             return self.types.declarations.behavior_mismatch(
-                SemanticRule::Fn2,
-                argument,
+                mismatch.0,
+                mismatch.1,
                 "a function argument writes `fn` and an explicit source function",
             );
         };
@@ -393,6 +396,12 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<FunctionArgument, CheckStop> {
         #[cfg(test)]
         counted::add(|counts| counts.expansions += 1);
+        // The draft states what a function argument or a binding entry may
+        // supply in [FN-3], and keeps [FN-2] for the arguments of a call.
+        let argument_rule = self
+            .types
+            .declarations
+            .cited(SemanticRule::Fn2, SemanticRule::Fn3);
         let callee = self
             .types
             .declarations
@@ -402,7 +411,7 @@ impl<'unit> Checker<'_, 'unit> {
         if let Some(application) = self.types.declarations.tree.callee_application(callee)? {
             if self.types.declarations.tree.argument_list(node)?.is_some() {
                 return self.types.declarations.behavior_mismatch(
-                    SemanticRule::Fn2,
+                    argument_rule,
                     node,
                     "a group member has an already instantiated signature",
                 );
@@ -426,7 +435,7 @@ impl<'unit> Checker<'_, 'unit> {
             } => {
                 if self.types.declarations.tree.argument_list(node)?.is_some() {
                     return self.types.declarations.behavior_mismatch(
-                        SemanticRule::Fn2,
+                        argument_rule,
                         node,
                         "a function parameter has an already instantiated signature",
                     );
@@ -452,12 +461,22 @@ impl<'unit> Checker<'_, 'unit> {
                     .node_with_path(written.origin().node())
                     .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                 let parameters = self.types.parse_generic_parameters(check_context, source)?;
+                if parameters.is_empty()
+                    && self.types.declarations.rule_set() == crate::RuleSet::Draft
+                    && self.types.declarations.tree.argument_list(node)?.is_some()
+                {
+                    return self.types.declarations.behavior_mismatch(
+                        argument_rule,
+                        node,
+                        "a function without generic parameters takes no written arguments, a list that expands to none included",
+                    );
+                }
                 let substitution = self.generic_substitution(
                     check_context,
                     node,
                     &parameters,
                     caller,
-                    SemanticRule::Fn2,
+                    argument_rule,
                     0,
                 )?;
                 if self.is_snapshot_export(declaration)? {
@@ -669,7 +688,7 @@ impl<'unit> Checker<'_, 'unit> {
         };
         if !written.is_empty() {
             return self.types.declarations.behavior_mismatch(
-                SemanticRule::Fn2,
+                self.types.declarations.cited(SemanticRule::Fn2, SemanticRule::Fn3),
                 use_node,
                 "a binding group's written application carries type, const and function arguments only",
             );
@@ -1570,7 +1589,7 @@ impl<'unit> TypeContext<'unit> {
                 .is_some_and(|group| !group.parameters.is_empty())
         {
             return self.declarations.behavior_mismatch(
-                SemanticRule::Fn2,
+                self.declarations.cited(SemanticRule::Fn2, SemanticRule::Fn3),
                 node,
                 "a forwarded group writes its complete type and const application",
             );

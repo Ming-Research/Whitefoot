@@ -1,0 +1,11 @@
+fn same<T: copy>(value: T) -> result: T pure {
+  return value;
+}
+
+fn call() -> result: u64 pure {
+  return same::<Missing>(value: 1_u64);
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

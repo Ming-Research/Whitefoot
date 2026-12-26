@@ -13,7 +13,7 @@ use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use super::compare::{Comparison, Containment, KeptRoot, KeptStep, Meeting};
+use super::compare::{Comparison, Containment, KeptRoot, KeptStep, Meeting, Reached};
 use super::{
     CaptureId, CapturedRange, CapturedTerm, CapturedValue, PlaceRoot, PlaceStep, ResolvedPlace,
 };
@@ -161,6 +161,16 @@ pub(crate) struct OrderedPath {
 pub(crate) struct PlaceSets {
     kept: Mutex<Kept>,
 }
+
+/// A set is told by its node ([`Places`]), so the graph that holds it tells
+/// two functions no more apart.
+impl PartialEq for PlaceSets {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for PlaceSets {}
 
 impl std::fmt::Debug for PlaceSets {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -524,6 +534,19 @@ impl Places {
         })
     }
 
+    /// What the reading of each place from its root down ends in, each value
+    /// once: `root` reads the root and `step` one step below a value.
+    pub(crate) fn endings<T: Copy + Eq + std::hash::Hash>(
+        &self,
+        root: &dyn Fn(PlaceRoot) -> T,
+        step: &dyn Fn(T, PlaceStep) -> T,
+    ) -> Vec<T> {
+        self.read(Vec::new(), |kept, id| {
+            kept.graph
+                .ends(id, &|kept| root(kept.root), &|above, kept| step(above, kept.step))
+        })
+    }
+
     /// The first place in the set's order, and where it stands there, whose
     /// reading from its root down ends in a value `asked` holds of: `root`
     /// reads the root and `step` one step below a value. No place is listed.
@@ -713,6 +736,26 @@ impl Places {
     /// Whether some place of this set may overlap one of `other` [OWN-7].
     pub(crate) fn overlaps(&self, other: &Self, comparison: &Comparison<'_>) -> bool {
         self.any(other, comparison, |_| true)
+    }
+
+    /// Whether each place of this set below a root `asked` holds of overlaps
+    /// some place of `other` [OWN-7], both sets of one state. No place is
+    /// listed; [`PlaceGraph::each_meets`] says what it costs.
+    pub(crate) fn each_overlaps(&self, other: &Self, asked: &dyn Fn(PlaceRoot) -> bool) -> bool {
+        let Some((sets, left)) = &self.0 else {
+            return true;
+        };
+        let Some((_, right)) = &other.0 else {
+            return !self.roots().into_iter().any(asked);
+        };
+        let kept = sets.kept();
+        let reached = Reached {
+            asked,
+            aliases: &kept.aliases,
+        };
+        let (each, compared) = kept.graph.each_meets(&reached, *left, *right);
+        counted::pairs(compared);
+        each
     }
 
     /// Whether some place of this set contains one of `other`
