@@ -87,6 +87,7 @@ def formals : StateSetting :=
     rowSlots := fun _ w sel _ => (natAt? w [Layout.len]).bind fun n => match sel with
       | .window "append" => some [n]
       | .window "last" => if n == 0 then none else some [n - 1]
+      | .window "filled" => some (List.range n)
       | _ => none }
 
 /-- The state of the function `in op` at its first call. It observes what it

@@ -462,10 +462,7 @@ theorem reached_whole {r : RowRegion} {ev : Term → Option Int} (h : r.reached.
   unfold RowRegion.reached at h ⊢
   split at h
   · simp [RowRegion.region] at h
-  · next hne =>
-    split
-    · next p hp => exact absurd hp (hne p)
-    · rfl
+  · rfl
 
 /-- A referent the row writes whole holds a value of its type's range after
 the call: the declared write above it is of contents, since no measure is a
@@ -499,7 +496,7 @@ theorem whole_range (laws : StateLaws σ) {st : State σ} {a a' : ArrivalAt σ} 
       have ht1 : st.tyOf o1 = some ty := by
         rw [← hty1]
         exact F1.verTy
-      simp only [hf, hcap, hrv, Option.bind_some, ht1, hidx, Bool.false_eq_true, if_false] at hat
+      simp only [hf, hcap, hrv, Option.bind_some, ht1, hidx, Bool.false_eq_true, ite_false] at hat
       obtain ⟨row, hrow, h1⟩ := List.any_eq_true.1 hat
       rw [Bool.and_eq_true] at h1
       have h2 := h1.2
