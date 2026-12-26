@@ -589,7 +589,8 @@ end Forwarded
 
 `setAt(p: &xs, i: vi)`, whose row is `writes(p[i])`. The place a call changes
 ends before a subscript of the row's own (`Env.rowPlace`), so nothing of `xs` is
-known after it, though every other element and the length are kept [STATE-3]. -/
+known after it, though every other element and the length are kept [STATE-3]
+(#2093). -/
 
 namespace RowElement
 
