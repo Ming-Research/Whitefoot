@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.SiteResume
 import Whitefoot.DescribeProof.SitePlaces
+import Whitefoot.DescribeProof.SiteReturn
 
 /-!
 # Where a site's activation stands after a member's return (part L8, #2024)
@@ -103,8 +104,8 @@ theorem leads_next {s : SourceSite} {f : SourceFn} {before after : List SPos} {p
     rw [split, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
     rfl)
   obtain ⟨more, there⟩ := at_ (k := before.length + 1) (r := q) (by
-    rw [split, List.getElem?_append_right (Nat.le_succ _), Nat.add_sub_cancel_left]
-    rfl)
+    rw [split, List.getElem?_append_right (Nat.le_succ _)]
+    simp)
   refine ⟨_, _, here, by rw [there, Nat.add_assoc], ?_⟩
   simp only [SourceSite.leadsOn, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at leads
   rcases leads with last | next
@@ -132,7 +133,7 @@ statement (`GoesOn`), whose row lists no hidden slot. -/
 structure Resumed (R : Reader) (src : SourceProgram) (p : SourcePt) (f : Frame SourcePt) : Prop where
   point : SPt.of f.point = SPt.of (PointReading.statement f.point)
   goes : ∀ st, R.stateAt src (SPt.of p) = some st →
-    GoesOn (R.symbolic src) (R.derives src) (SPt.of p) (PointReading.statement p) (PointReading.statement f.point)
+    Formed.GoesOn (R.symbolic src) (R.derives src) (SPt.of p) (PointReading.statement p) (PointReading.statement f.point)
   closed : (R.symbolic src).opens (PointReading.statement p) = []
   slots : hiddenSlots (R.params src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) f.point f.act) f.point
     f.readAct = []
