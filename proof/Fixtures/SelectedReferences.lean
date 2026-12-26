@@ -160,11 +160,12 @@ def Followed.edges (r : Followed) : Except String (List (Passed (tracedOf r.d)))
                 let run := (tracedOf r.d).rangeCells.bind fun tc =>
                   runPartOf tc b.store ((now.tyOf (now.canon ref)).bind (tracedOf r.d).referent) mode (contentIn memo)
                     (now.canon ref) (now.canon lo) (now.canon hi)
+                let new := ((now.perform act).nodes.map (·.name)).filter fun x => !now.has x
                 s!"the slice {name} of {ref}, {now.canon ref}: nodes {newNodesB now u act}, valid {referenceValid now b u ref}, " ++
                 s!"content {isRun (contentIn memo (now.canon ref))}, run {isRun run}, own {isRun (u.own name)}, same {sameHeld (u.own name) run}, " ++
                 s!"later {isRun ((r.value k' g).own name)}, has {now.has name}, " ++
                 s!"lo {(contentIn memo (now.canon lo)).isSome}, hi {(contentIn memo (now.canon hi)).isSome}, " ++
-                s!"new {((now.perform act).nodes.filter fun n : SNode _ => !now.has n.name).map fun n : SNode _ => (n.name, (contentIn memo' n.name).isSome)}, " ++
+                s!"new {new.map fun x => (x, (contentIn memo' x).isSome)}, " ++
                 s!"at {sliceAt _ now u b name ref mode lo hi ty (now.canonTerm x)}"
               | none => "a slice after an act not taken"
             | _ => "an act of another kind"
