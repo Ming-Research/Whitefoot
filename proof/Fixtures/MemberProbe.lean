@@ -105,9 +105,9 @@ def twoLoops := mainOf ["  let x = 0_u64;", "  let y = 0_u64;",
 def sameCell := mainOf ["  let a = 0_u64;", "  for (i in 0_u64..2_u64) {", "    set a[0_u64] = i;", "  }"]
 def sameSet := mainOf ["  let x = 0_u64;", "  set x = 1_u64;", "  set x = 2_u64;"]
 def fill := mainOf ["  let a = 0_u64;", "  for (i in 0_u64..2_u64) {", "    set a[i] = 7_u64;", "  }"]
-def scoped := mainOf ["  let x = 0_u64;", "  let y = 0_u64;", "  if 0_u64 == 0_u64 {", "    let k = 5_u64;",
+def twoInScope := mainOf ["  let x = 0_u64;", "  let y = 0_u64;", "  if 0_u64 == 0_u64 {", "    let k = 5_u64;",
   "    set x = k;", "    set y = k;", "  }"]
-def within := mainOf ["  let a = 0_u64;", "  let x = 0_u64;", "  for (i in 0_u64..2_u64) {", "    set a[i] = 7_u64;", "  }",
+def nested := mainOf ["  let a = 0_u64;", "  let x = 0_u64;", "  for (i in 0_u64..2_u64) {", "    set a[i] = 7_u64;", "  }",
   "  set x = 3_u64;"]
 def empty := mainOf ["  let x = 4_u64;", "  for (i in 2_u64..2_u64) {", "    set x = i;", "  }"]
 def computed := mainOf ["  let a = 0_u64;", "  for (i in 0_u64..2_u64) {", "    let k = i + 1_u64;",
@@ -120,9 +120,9 @@ def computed := mainOf ["  let a = 0_u64;", "  for (i in 0_u64..2_u64) {", "    
     ← check "two conditionals" twoIfs [run [2] 2] none 60 [main "x" [0], main "y" [1]] [u64V 5, u64V 6],
     ← check "two loops" twoLoops [run [2] 2] none 80 [main "x" [0], main "y" [1]] [u64V 1, u64V 1],
     -- The run's last statement ends the block's scope.
-    ← check "a run that ends a scope" scoped [run [2, 0, 1] 2] none 60 [main "x" [0], main "y" [1]] [u64V 5, u64V 5],
+    ← check "a run that ends a scope" twoInScope [run [2, 0, 1] 2] none 60 [main "x" [0], main "y" [1]] [u64V 5, u64V 5],
     -- A loop that is a site and itself a member of a run.
-    ← check "a site inside a member" within [run [2] 2, loop [2]] (some [0, 0]) 80 [main "a" [0], main "x" [1]]
+    ← check "a site inside a member" nested [run [2] 2, loop [2]] (some [0, 0]) 80 [main "a" [0], main "x" [1]]
       [cells [7, 7], u64V 3],
     ← check "a loop over an empty range" empty [loop [1]] none 40 [main "x" [0]] [u64V 4],
     ← check "a loop over the binder" fill [loop [1]] (some [0, 0]) 60 [main "a" [0]] [cells [7, 7]],

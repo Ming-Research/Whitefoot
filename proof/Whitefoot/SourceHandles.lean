@@ -453,10 +453,6 @@ theorem siteCode_launchValuesCovered {Q : Type} (c : SiteCode) (env : Env) (J : 
     · obtain ⟨_, isRef⟩ := refs arg given
       rw [isRef] at shared
       simp [Machine.holdsShared, Held.handleList] at shared
-  have iteration : (∃ pi, posInfo _ s.first = some pi ∧ ∀ e ∈ _, _) → False := fun ⟨pi, _, each⟩ =>
-    loop ⟨pi.stmt, _, fun a ha => by
-      obtain ⟨_, _, rfl⟩ := List.mem_map.mp ha
-      exact ⟨_, rfl⟩, each entry mem⟩
   cases form : s.form with
   | run =>
     simp only [form] at made
@@ -466,7 +462,11 @@ theorem siteCode_launchValuesCovered {Q : Type} (c : SiteCode) (env : Env) (J : 
     simp [Machine.holdsShared, Held.handleList] at shared
   | loop | certified =>
     simp only [form] at made
-    exact iteration made
+    obtain ⟨pi, _, each⟩ := made
+    refine loop ⟨pi.stmt, _, ?_, each entry mem⟩
+    intro a ha
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp ha
+    exact ⟨_, rfl⟩
 
 section Source
 variable {Q Ty : Type} {c : SiteCode} {env : Env} {J : Judges Q} {views : SourcePt → SiteView Q}

@@ -747,6 +747,7 @@ private theorem siteAt_inside {pt : SourcePt} {lower upper : Int} {inside inside
   congr 1
   funext s
   rw [role]
+  cases s.form <;> rfl
 
 private theorem next_placed {w : MemberAt} (hw : c.hasMember w = true) {q : SourcePt} (h : Bare c q) :
     c.Placed (w.next q) := by
@@ -901,8 +902,8 @@ private theorem siteRow_ends (formed : SitesFormed c) {s : SourceSite} {pt : Sou
       · rw [entry]
         refine ⟨rfl, ?_⟩
         show (c.inRun s.fn p && _) = true
-        rw [run, fn]
-        simp only [Option.bind_some, info, Option.any_some, called, Bool.and_self]
+        rw [run]
+        simp only [SourceSite.entry, fn, Option.bind_some, info, Option.any_some, called, Bool.and_self]
       · rw [entry]
         refine next_placed ?_ (.inl rfl)
         show (c.inRun s.fn p || _) = true
