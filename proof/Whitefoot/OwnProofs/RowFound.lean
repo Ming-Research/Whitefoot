@@ -50,7 +50,7 @@ theorem root_decl {R : Realized C P Ty} {gs : List (Frame P)} {a : ActId} {x : S
     · cases h
   · cases h
 
-omit [Code C P] [DecidableEq Ty] in
+omit [Code C P] in
 /-- A root with a type on a strand's stack has that type in the machine, but a
 constant's. -/
 theorem root_known {R : Realized C P Ty} {m : Machine P} {st : Strand P} (mem : st ∈ m.strands) (typed : Typed R H m)

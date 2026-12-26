@@ -99,10 +99,10 @@ theorem says_root {r : Root} {v : Held}
 /-- An end of life the strand owes delivers to a binding of its first frame,
 declared with the type of a close's result for the type the list has of the
 object. -/
-def Delivers (R : Realized C P Ty) (H : List (ObjId × Ty)) (y : Strand P) : Prop :=
+def Delivers (R : Realized C P Ty) (H : List (ObjId × ObjKind × Ty)) (y : Strand P) : Prop :=
   ∀ o d, Pending.endOfLife o (some d) ∈ y.pending → ∃ f callers x fn k b tx t, y.frames = f :: callers ∧
     d = Place.binding f.act x ∧ R.nodeOf f.point = some (fn, k) ∧ R.prog[fn]? = some b ∧
-    b.decl? x = some (tx, .own) ∧ closeResult R.tc tx t = true ∧ (o, t) ∈ H
+    b.decl? x = some (tx, .own) ∧ closeResult R.tc tx t = true ∧ (o, .shared, t) ∈ H
 
 omit [Code C P] in
 theorem Delivers.mono {y : Strand P} (h : Delivers R H y) (sub : ∀ p ∈ H, p ∈ H') : Delivers R H' y := by

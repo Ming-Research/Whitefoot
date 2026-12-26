@@ -185,7 +185,7 @@ theorem release_visits (count : Count R (fun _ => 0) m hist) (mem : st ∈ m.str
 omit [Code C P] in
 /-- The value a close delivers holds what the state holds, at the state's type
 in the type of the close's result. -/
-theorem received_good {H : List (ObjId × Ty)} {tc : TypeCells Ty} {tx t : Ty} {v : Held}
+theorem received_good {H : List (ObjId × ObjKind × Ty)} {tc : TypeCells Ty} {tx t : Ty} {v : Held}
     (result : closeResult tc tx t = true) (good : GoodHeld tc H t v) : GoodHeld tc H tx v.received := by
   cases v with
   | owned w =>

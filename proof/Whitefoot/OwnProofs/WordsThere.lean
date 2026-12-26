@@ -75,6 +75,7 @@ theorem created_kind {st : Strand P} {f : Frame P} {store : Store} {es : List Ro
       (RootChanges.added_self fresh)
   · cases taken
 
+omit [DecidableEq Ty] in
 /-- Each object of the list is recorded with its kind. -/
 theorem listed_kind (trail : Trail R m H) : ∀ o t, (o, t) ∈ H → KindIs m o t.1 := by
   induction trail with

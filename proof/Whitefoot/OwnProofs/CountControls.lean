@@ -711,9 +711,9 @@ theorem close {handle dest : Place} {n : P}
         _, List.mem_cons_self, rfl, fn, k, next, .inl ⟨b, T.row.rf.body, handle_⟩⟩
       rw [strands]
       exact List.mem_map.mpr ⟨st, T.row.hmem, by simp⟩
-    exact (T.moves.typed back.before H listed _ _ root).root here _ t
-      (show (_, t) ∈ typedHandles R.tc th (.handle _) from
-        mem_typed.mpr ⟨[], th, by simp [Owned.at?], by simp [typeAtPath], names, state⟩)
+    exact (T.moves.typed back.before H listed _ _ root).root here _ (.shared, t)
+      (show (_, .shared, t) ∈ typedHandles R.tc th (.handle _) from
+        mem_typed.mpr ⟨[], th, by simp [Owned.at?], by simp [typeAtPath], names, TypeCells.object_of_state state⟩)
 
 theorem scopeExit {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     (exits : ExitsWalkTheirType R) (T : Taken R m st f callers u evs (.scopeExit es rs n) M1 fn j b node hist hist' m₂)
