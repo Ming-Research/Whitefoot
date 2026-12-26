@@ -221,4 +221,19 @@ private def stops (what text : String) (sites : List SourceSite) (want : String)
   stops "a started operation" startedOperation [] "[a join of a binding that no context this activation started writes]" ++
   problem (((sourceOf joinBetween).map (sitesOf prm)) == some []) "the judgment derives a site across the join"
 
+/-- The payloads of what chapter 12's judgments refuse of a program, whose
+shared state is a `u64` as the first case's is. -/
+private def refused (text : String) : List String :=
+  match sourceOf text with
+  | none => ["the text derives no tree"]
+  | some src => (sourceRejections prm src firstCaseTyping).map (·.payload)
+
+-- Acceptance refuses the started operation [WAIT-3]. SHARE-2's judgment does
+-- not yet count a guard's `move` among the paths it writes, though a
+-- consumption is a write [EXEC-3]; #1923 adds it.
+#eval expectNone "what acceptance says of the codes that stop" <|
+  problem (refused startedOperation == ["its callee does not wait; call it without starting a strand"])
+    s!"a started operation: {refused startedOperation}" ++
+  problem (refused movingGuard == []) s!"a guard that moves: {refused movingGuard}"
+
 end JoinsDefined
