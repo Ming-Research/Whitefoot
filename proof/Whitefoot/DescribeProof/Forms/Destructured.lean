@@ -136,7 +136,8 @@ theorem apart_edges {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
     (kind : stmt.prod = "let_stmt") (test : testKind? stmt = none) (form : formOf stmt = some (k, "destructure"))
     {p : Tree} (target : stmt.kids.find? (·.prod == "place") = some p) :
     stmtEdges prm sp src fn ⟨name, pos, 0, caller⟩ stmt rd fuel = [] ∨
-      ∃ acts q value zs ends, placeActs rd (firstName pos "value") fuel p = some (acts, q) ∧
+      ∃ (acts : List (Act σ)) (q : PlaceAt) (value : Act σ) (zs : List ((String × String) × Act σ × Act σ))
+        (ends : List (Act σ)), placeActs rd (firstName pos "value") fuel p = some (acts, q) ∧
         q.reading (firstName pos "value") = some value ∧ fieldsBound stmt.kids = zs.map Prod.fst ∧
         (∀ z ∈ zs, BindsPart pos q z) ∧ EndsWhole (hasLeaf stmt.kids "move") q ends ∧
         stmtEdges prm sp src fn ⟨name, pos, 0, caller⟩ stmt rd fuel =
@@ -223,10 +224,12 @@ theorem apart_row {prm : RowParams} {src : Source} {act : ActId} {fn : SourceFn}
           onward h = writeAll (fieldWrites act pos fields v (fieldsBound pi.stmt.kids))
             (edge (fun q _ => q) prm posInfo fn act pos 0 [] pi.next)) ∨
         ∃ why, onward h = .outside why ∧ stuckOwner why ≠ some .operations := by
-  refine ⟨_, ?_, fun h => ?_⟩
+  apply Exists.intro
+  constructor
   · cases moved : hasLeaf pi.stmt.kids "move" <;>
       simp only [stmtRow, early0, kind, form, target, moved, Bool.false_eq_true, ↓reduceIte] <;> rfl
-  · dsimp only
+  · intro h
+    dsimp only
     split
     · rename_i v tag fields is
       refine .inl ⟨v, tag, fields, rfl, ?_, ?_⟩
