@@ -1,0 +1,7 @@
+public fn bound(x: u64) -> r: u64 pure contract {
+  requires 5_u64 <= x;
+  ensures r <= 3_u64;
+  ensures x <= r;
+} doc "Gives a bound.";
+
+public fn main() -> status: std::process::ExitStatus pure doc "Runs the case.";

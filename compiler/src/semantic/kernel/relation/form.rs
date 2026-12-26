@@ -101,9 +101,28 @@ pub(crate) enum Unanswered {
     /// A rule the draft defines before REL-5 rejects the form at this node
     /// [DIAG-4].
     Preceded(&'static str),
+    /// An operation's operands or written type arguments meet no row of its
+    /// family [OP-7].
+    Untyped(Untyped),
     /// The environment's own state broke an invariant: a compiler failure,
     /// never a source verdict.
     Malformed,
+}
+
+/// How an operation as written meets no row of its family [OP-7].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Untyped {
+    /// Too few operands, or types no row takes.
+    Row,
+    /// An operand beyond the row's, at this position.
+    Extra(usize),
+    /// The operand at `position` has the type `found` where the row takes
+    /// `expected`.
+    Operand {
+        position: usize,
+        expected: CheckedType,
+        found: CheckedType,
+    },
 }
 
 impl From<Refusal> for Unanswered {
@@ -166,8 +185,11 @@ pub(crate) enum StepForm {
 
 /// What a call or an infix operation denotes in a relation.
 pub(crate) enum CallForm {
-    /// A conversion every value survives unchanged, which stands for its
-    /// operand at the destination type.
+    /// A conversion every value survives unchanged, within one type or into a
+    /// wider one. An integer's stands for its operand at the destination type
+    /// everywhere but in a row's operand, where it is a row like any other
+    /// [REL-2]. A float's is that row everywhere, since no result fact makes
+    /// it its operand [OP-17].
     Widening(CheckedType),
     /// A domain query's row, whose atom states its operands' domain.
     Domain(SelectedRow),
@@ -234,6 +256,9 @@ pub(crate) fn form_with_text(
     if former.binder.is_some() && !former.binder_read {
         return Err(Failure::refused(node, Refusal::BinderUnread).at(env.tree(), node));
     }
+    if let Formed::Plain(relation) = &formed {
+        former.note_applications(relation).map_err(|failure| failure.at(env.tree(), node))?;
+    }
     *text = WrittenText {
         type_bound: former.written_bound.map(Box::new),
         reads: former.reads,
@@ -293,6 +318,12 @@ pub(crate) fn form_atoms(atoms: &[NodeId], env: &dyn Env) -> Result<Arguments, F
     })
 }
 
+/// Why the `define` expression at `node` has no value a relation can name;
+/// `None` where it has one.
+pub(crate) fn value_failure(node: NodeId, env: &dyn Env) -> Option<FormationFailure> {
+    Former::new(env).define(node, &[]).err().map(|failure| failure.at(env.tree(), node))
+}
+
 /// The comparison a step writes at `node`, `affine_expr compare_op
 /// affine_expr`: its operator as written and, where both sides form as
 /// integers, the comparison as DER-1 writes it, which a multiplied step
@@ -313,6 +344,7 @@ enum FailureKind {
     Pending(Box<super::PendingRead>),
     Refused(Refusal),
     Preceded(&'static str),
+    Untyped(Option<(CheckedType, CheckedType)>),
     Unsupported(Limit),
     Malformed,
 }
@@ -349,9 +381,23 @@ impl Failure {
             kind: match answer {
                 Unanswered::Refused(reason) => FailureKind::Refused(reason),
                 Unanswered::Preceded(rule) => FailureKind::Preceded(rule),
+                Unanswered::Untyped(Untyped::Operand { expected, found, .. }) => {
+                    FailureKind::Untyped(Some((expected, found)))
+                }
+                Unanswered::Untyped(Untyped::Row | Untyped::Extra(_)) => FailureKind::Untyped(None),
                 Unanswered::Malformed => FailureKind::Malformed,
             },
         }
+    }
+    /// The environment's answer for the operation at `node` over the
+    /// operands `written`, at the operand it is about where it is about one.
+    fn unselected(node: NodeId, written: &[NodeId], answer: Unanswered) -> Self {
+        let position = match answer {
+            Unanswered::Untyped(Untyped::Extra(position) | Untyped::Operand { position, .. }) => Some(position),
+            _ => None,
+        };
+        let at = position.and_then(|position| written.get(position)).copied().unwrap_or(node);
+        Self::unanswered(at, answer)
     }
     fn at(self, tree: &SyntaxView<'_>, fallback: NodeId) -> FormationFailure {
         let node = tree
@@ -365,6 +411,7 @@ impl Failure {
             FailureKind::Pending(read) => FormationFailure::Pending(read),
             FailureKind::Refused(reason) => FormationFailure::Refused { node, reason },
             FailureKind::Preceded(rule) => FormationFailure::Preceded { node, rule },
+            FailureKind::Untyped(operand) => FormationFailure::Untyped { node, operand },
             FailureKind::Unsupported(limit) => FormationFailure::Unsupported { node, limit },
             FailureKind::Malformed => FormationFailure::Malformed { node },
         }
@@ -445,18 +492,29 @@ impl Variants {
 
 struct Former<'env> {
     env: &'env dyn Env,
+    /// Each operation applied so far, by [`Shared::address`], with the call or
+    /// infix expression that writes it.
+    applications: HashMap<usize, (Shared<Application>, NodeId)>,
     /// Each range binder's position, and the integer type its range gives it.
     binders: HashMap<DeclarationId, (u32, CheckedType)>,
     domain: DomainSide,
     /// The `define`s being expanded, innermost last.
     defines: Vec<NodeId>,
     /// The value of each `define` formed so far with the suffixes its use
-    /// wrote, so that each is formed once however often it is named. What
-    /// forming one records, the reads, names and subscripts it meets, is
-    /// recorded once by the first use. Emptied where a range endpoint or a
-    /// range relation begins, which record their own. Beside each value are
-    /// the nodes it stands for, which every use counts [REL-2].
-    defined: HashMap<(NodeId, Vec<NodeId>), (Value, usize)>,
+    /// wrote, and whether that use is in a row's operand, whose value is
+    /// another than the relation's: so each is formed at most twice however
+    /// often it is named. What forming one records, the reads, names and
+    /// subscripts it meets, is recorded once by the first use. Emptied where
+    /// a range endpoint or a range relation begins, which record their own.
+    /// Beside each value are the nodes it stands for, which every use outside
+    /// an operand counts [REL-2].
+    defined: HashMap<(NodeId, Vec<NodeId>, bool), (Value, usize)>,
+    /// Whether a row's operand is being formed: the value the program has
+    /// where it computes what is written, each `+`, `-`, `*` and conversion a
+    /// row of its own and each subscript below it such a value too, since two
+    /// applications of a row are one value where their operands are one
+    /// [STATE-3]. Elsewhere those are the integers of the relation [REL-2].
+    in_operand: bool,
     /// Whether a range clause's guard or conclusion is being formed.
     in_range_relation: bool,
     /// Whether that is a conclusion.
@@ -488,10 +546,12 @@ impl<'env> Former<'env> {
     fn new(env: &'env dyn Env) -> Self {
         Self {
             env,
+            applications: HashMap::new(),
             binders: HashMap::new(),
             domain: env.domain_side(),
             defines: Vec::new(),
             defined: HashMap::new(),
+            in_operand: false,
             in_range_relation: false,
             in_conclusion: false,
             range_reads: Vec::new(),
@@ -1091,9 +1151,29 @@ impl Former<'_> {
             let term = self.term(pair[1])?;
             let (term, _) = self.integer_value(pair[1], term)?;
             self.count(node)?;
-            sum.add_scaled(&term, &sign);
+            sum = self.added(sum, &term, &sign, ty);
         }
         Ok(Value::Integer(sum, ty))
+    }
+
+    /// `left + sign * right` at the type `ty`.
+    fn added(&self, mut left: Sum<Read>, right: &Sum<Read>, sign: &Num, ty: CheckedType) -> Sum<Read> {
+        if self.in_operand {
+            let family = if sign.is_negative() { "-" } else { "+" };
+            return applied_row(family, vec![ty], &[&left, right]);
+        }
+        left.add_scaled(right, sign);
+        left
+    }
+
+    /// `left * right` at the type `ty`, as [`product`] admits it; an
+    /// operand's was admitted when the relation's own value was formed, where
+    /// a constant a `define` computes is still one.
+    fn multiplied(&self, node: NodeId, left: &Sum<Read>, right: &Sum<Read>, ty: CheckedType) -> Formation<Sum<Read>> {
+        if self.in_operand {
+            return Ok(applied_row("*", vec![ty], &[left, right]));
+        }
+        product(node, left, right)
     }
 
     fn integer_value(
@@ -1119,7 +1199,7 @@ impl Former<'_> {
                 let right = self.factor(*right)?;
                 let (right, _) = self.integer_value(node, right)?;
                 self.count(node)?;
-                Ok(Value::Integer(product(node, &left, &right)?, ty))
+                Ok(Value::Integer(self.multiplied(node, &left, &right, ty)?, ty))
             }
             _ => Err(SyntaxViewFailure::InvalidCanonicalTree.into()),
         }
@@ -1187,7 +1267,8 @@ impl Former<'_> {
         let form = self
             .env
             .call(node, &types)
-            .map_err(|answer| Failure::unanswered(node, answer))?;
+            .map_err(|answer| Failure::unselected(node, &atoms, answer))?;
+        let operands = self.row_operands(&form, &atoms, operands)?;
         self.applied(node, form, &atoms, operands)
     }
 
@@ -1204,8 +1285,39 @@ impl Former<'_> {
         let form = self
             .env
             .infix(operator, &types)
-            .map_err(|answer| Failure::unanswered(node, answer))?;
+            .map_err(|answer| Failure::unselected(node, written, answer))?;
+        let operands = self.row_operands(&form, written, operands)?;
         self.applied(node, form, written, operands)
+    }
+
+    /// The operands `form` takes: `operands`, or for a row's application, a
+    /// float's conversion within its type among them, the values of the atoms
+    /// `written` as operands. What their formation owes and selects was
+    /// recorded, and their nodes counted, when `operands` were formed; only the
+    /// texts of their reads are kept again, an operand's being its own.
+    fn row_operands(&mut self, form: &CallForm, written: &[NodeId], operands: Vec<Value>) -> Formation<Vec<Value>> {
+        let applies = match form {
+            CallForm::Apply { .. } => true,
+            CallForm::Widening(_) => !operands.iter().all(|operand| matches!(operand, Value::Integer(..))),
+            CallForm::Domain(_) | CallForm::Connective(_) => false,
+        };
+        if self.in_operand || !applies {
+            return Ok(operands);
+        }
+        let range_reads = std::mem::take(&mut self.range_reads);
+        let read_checks = std::mem::take(&mut self.read_checks);
+        let variants = std::mem::take(&mut self.variants);
+        let subscripts = std::mem::take(&mut self.subscripts);
+        let nodes = self.nodes.take();
+        self.in_operand = true;
+        let formed = written.iter().map(|atom| self.atom(*atom)).collect();
+        self.in_operand = false;
+        self.range_reads = range_reads;
+        self.read_checks = read_checks;
+        self.variants = variants;
+        self.subscripts = subscripts;
+        self.nodes = nodes;
+        formed
     }
 
     /// The value `form` denotes over `operands`, written at `written`.
@@ -1219,8 +1331,11 @@ impl Former<'_> {
         self.count(node)?;
         match form {
             CallForm::Widening(ty) => match <[Value; 1]>::try_from(operands) {
-                Ok([Value::Integer(sum, _)]) => Ok(Value::Integer(sum, ty)),
-                Ok([operand]) => Ok(operand),
+                Ok([Value::Integer(sum, _)]) if !self.in_operand => Ok(Value::Integer(sum, ty)),
+                Ok([operand]) => {
+                    let row = SelectedRow { family: "cvt", types: vec![operand.ty(), ty] };
+                    self.application(node, row, vec![operand], ty)
+                }
                 Err(_) => Err(Failure::malformed(node)),
             },
             CallForm::Domain(row) => Ok(Value::Relation(Relation::Atom(Atom::Domain(DomainAtom {
@@ -1228,18 +1343,7 @@ impl Former<'_> {
                 operands: self.operands(node, operands)?,
                 positive: true,
             })))),
-            CallForm::Apply { row, result } => {
-                #[cfg(test)]
-                tallies::add(Tally::Application);
-                let read = computed(Root::Apply(Shared::new(Application {
-                    row,
-                    operands: self.operands(node, operands)?,
-                })));
-                Ok(match self.env.parts(result) {
-                    Parts::Integer => Value::Integer(Sum::term(read), result),
-                    _ => Value::Place(read, result),
-                })
-            }
+            CallForm::Apply { row, result } => self.application(node, row, operands, result),
             CallForm::Connective(connective) => {
                 let mut formed = Vec::with_capacity(operands.len());
                 for (operand, at) in operands.into_iter().zip(written) {
@@ -1257,6 +1361,22 @@ impl Former<'_> {
                 Ok(Value::Relation(relation))
             }
         }
+    }
+
+    /// The result, of type `result`, of `row` applied at `node` to `operands`.
+    fn application(&mut self, node: NodeId, row: SelectedRow, operands: Vec<Value>, result: CheckedType) -> Formation<Value> {
+        #[cfg(test)]
+        tallies::add(Tally::Application);
+        let application = Shared::new(Application {
+            row,
+            operands: self.operands(node, operands)?,
+        });
+        self.applications.insert(application.address(), (application.clone(), node));
+        let read = computed(Root::Apply(application));
+        Ok(match self.env.parts(result) {
+            Parts::Integer => Value::Integer(Sum::term(read), result),
+            _ => Value::Place(read, result),
+        })
     }
 
     fn operands(&self, node: NodeId, operands: Vec<Value>) -> Formation<Vec<Linear<Read>>> {
@@ -1367,7 +1487,7 @@ impl Former<'_> {
                 if self.defines.contains(&expression) {
                     return Err(SyntaxViewFailure::InvalidCanonicalTree.into());
                 }
-                let named = (expression, suffixes);
+                let named = (expression, suffixes, self.in_operand);
                 if let Some((value, nodes)) = self.defined.get(&named) {
                     let (value, nodes) = (value.clone(), *nodes);
                     self.count_all(place, nodes)?;
@@ -1427,6 +1547,24 @@ impl Former<'_> {
         {
             let text = self.tree().source_spelling(place)?;
             self.reads.push((read, text));
+        }
+        Ok(())
+    }
+
+    /// Keeps the text of each operation whose result a term of `relation` is,
+    /// as the clause or its `define` applies it.
+    fn note_applications(&mut self, relation: &Relation<Read>) -> Formation<()> {
+        let mut terms = Vec::new();
+        relation_terms(relation, &mut terms);
+        for read in terms {
+            if let Root::Apply(application) = &read.root
+                && read.steps.is_empty()
+                && let Some((_, node)) = self.applications.get(&application.address())
+                && !self.reads.iter().any(|(noted, _)| noted == read)
+            {
+                let text = self.env.tree().source_spelling(*node)?;
+                self.reads.push((read.clone(), text));
+            }
         }
         Ok(())
     }
@@ -1522,12 +1660,8 @@ impl Former<'_> {
         let (right, _) = self.integer_value(expression, right)?;
         self.count(expression)?;
         let sum = match sign {
-            Some(sign) => {
-                let mut sum = left;
-                sum.add_scaled(&right, &sign);
-                sum
-            }
-            None => product(expression, &left, &right)?,
+            Some(sign) => self.added(left, &right, &sign, ty),
+            None => self.multiplied(expression, &left, &right, ty)?,
         };
         Ok(Value::Integer(sum, ty))
     }
@@ -1735,6 +1869,39 @@ impl Former<'_> {
             self.range_reads.push(read.clone());
         }
     }
+}
+
+/// The reads the atoms of `relation` are over, those below a read's
+/// subscripts and operands left out.
+fn relation_terms<'r>(relation: &'r Relation<Read>, terms: &mut Vec<&'r Read>) {
+    match relation {
+        Relation::True | Relation::False => {}
+        Relation::Atom(Atom::Compare(compare)) => terms.extend(compare.terms().iter().map(|(read, _)| read)),
+        Relation::Atom(Atom::Domain(domain)) => {
+            terms.extend(domain.operands.iter().flat_map(|operand| &operand.terms).map(|(read, _)| read));
+        }
+        Relation::Not(inner) => relation_terms(inner, terms),
+        Relation::And(parts) | Relation::Or(parts) => {
+            for part in parts {
+                relation_terms(part, terms);
+            }
+        }
+        Relation::Xor(sides) => {
+            for side in sides.iter() {
+                relation_terms(side, terms);
+            }
+        }
+    }
+}
+
+/// The result of the row `family` of `types` applied to `operands`.
+fn applied_row(family: &'static str, types: Vec<CheckedType>, operands: &[&Sum<Read>]) -> Sum<Read> {
+    #[cfg(test)]
+    tallies::add(Tally::Application);
+    Sum::term(computed(Root::Apply(Shared::new(Application {
+        row: SelectedRow { family, types },
+        operands: operands.iter().map(|operand| operand.linear()).collect(),
+    }))))
 }
 
 /// `left * right` at `node` [REL-2]: a factor that is a constant scales the

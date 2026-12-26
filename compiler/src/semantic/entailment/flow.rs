@@ -2616,6 +2616,7 @@ mod indexed_goal_kill_tests {
             routed_requirements: Vec::new(),
             postconditions: Vec::new(),
             moved_clauses: Vec::new(),
+            stopped_definition: None,
             range_facts: Default::default(),
             body: None,
             reference_origins: Vec::new(),
@@ -2874,6 +2875,7 @@ mod range_argument_kill_tests {
             routed_requirements: Vec::new(),
             postconditions: Vec::new(),
             moved_clauses: Vec::new(),
+            stopped_definition: None,
             range_facts: Default::default(),
             body: None,
             reference_origins: reference_origins

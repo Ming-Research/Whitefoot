@@ -1824,13 +1824,12 @@ def localShadowsAlias (p : Program) : Bool :=
 -- A named const's alias beside a generic list's function parameter of its
 -- spelling: a value and a callable.
 #guard runProbe (aliasBeside true [unitFn "apply" { generics := [{ name := "limit", kind := "fn" }] }]) == .accept
--- A named const's alias beside a result binder of its spelling: a result
--- binder is a reservation, which shadows nothing.
-#guard runProbe (aliasBeside true
+-- A named const's alias beside a result binder, a local binding, a contract
+-- definition or a group introduction's const binder of its spelling: each is a
+-- value.
+#guard localShadowsAlias (aliasBeside true
   [.decl (fnView "give" { results := [{ name := "limit", ty := tyP "u64" }], row := [.lit "pure"] }
-    [stmt (.ret [.atom (lit "1" "u64" (cat 30 35))]) (cat 25 36)] (cat 20 24))]) == .accept
--- A named const's alias beside a local binding, a contract definition or a
--- group introduction's const binder of its spelling: each is a value.
+    [stmt (.ret [.atom (lit "1" "u64" (cat 30 35))]) (cat 25 36)] (cat 20 24))])
 #guard localShadowsAlias (aliasBeside true []
   [stmt (.letE "limit" (.atom (lit "1" "u64" (cat 40 45)))) (cat 36 46)])
 #guard localShadowsAlias (aliasBeside true

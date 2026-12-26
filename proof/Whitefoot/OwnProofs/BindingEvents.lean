@@ -111,7 +111,7 @@ theorem resolve_split (I : Inside d pre post e) {p : RPlace Ty} (ready : FirstEv
       · exact reads s hs
       · exact resolveAccesses_read (inside ▸ List.mem_append_left _ hs)
     exact .inl ((bare_usable I eq count quiet ready parts named).resolves (by rw [inside]; simp) (by rw [eq]; simp) T
-      fun _ => by simp)
+      (fun _ => by simp) (by simp))
   · exact .inr after
 
 /-- The same with the read or the consumption of the place itself. -/
