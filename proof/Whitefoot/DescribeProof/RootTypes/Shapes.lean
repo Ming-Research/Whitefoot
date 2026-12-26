@@ -1,3 +1,4 @@
+import Whitefoot.BodyPositions
 import Whitefoot.DescribeProof.RootTypes.Backed
 
 /-!
@@ -173,7 +174,7 @@ theorem init_root {src : Source} {prm : RowParams} {σ : StateSetting} {sp : Sou
         cases e
         rfl
       subst same
-      refine introduced_root (e := (y'.text, binderName y'.text at_)) (mem_bodyPositions hs) hs (.inl ⟨?_, rfl⟩)
+      refine introduced_root (e := (y'.text, binderName y'.text q)) (mem_bodyPositions hs) hs (.inl ⟨?_, rfl⟩)
       rw [binds]
       exact List.mem_cons_self
     · cases found
