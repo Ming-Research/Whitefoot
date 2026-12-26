@@ -46,7 +46,7 @@ theorem known {r ver : String} {d : FormalReads} {ty : fields.Ty} (root : (r, ve
   have all : (entered.roots.all fun x => (entered.formal? x.1).all fun d =>
       decide (d.parameter = "b") && (d.mode.isNone && (decide (d.reads = []) && (decide (d.writes = [hi]) &&
         (d.requirements.isEmpty && (d.postconditions.isEmpty &&
-          decide (entered.tyOf x.2 = some T.pair))))))) = true := by decide +kernel
+          decide (@Eq (Option T) (entered.tyOf x.2) (some T.pair)))))))) = true := by decide +kernel
   have at_ := List.all_eq_true.mp all _ root
   simp only [formal, type, Option.all_some, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff,
     Option.isNone_iff_eq_none] at at_
@@ -92,11 +92,13 @@ theorem resolved_hi : answers.resolve (path "hi") = some (.path ⟨.refParam "b"
 theorem resolved_lo : answers.resolve (path "lo") = some (.path ⟨.refParam "b", [.field 0]⟩) := by
   simp [answers, path, placeOf]
 
-theorem field_hi : fields.field T.pair "hi" = some (1, u64) := by decide +kernel
+theorem field_hi : fields.field T.pair "hi" = some (1, u64) := by
+  show @Eq (Option (Nat × T)) _ _
+  decide +kernel
 
 theorem goes {d : FormalReads} (mode : d.mode = none) (idx : String → Option Int) (val : Valuation) :
     Goes fields cells d idx val T.pair .record [.field "hi"] [.field 1] := by
-  unfold Goes
+  unfold RegionReads.Goes
   rw [mode]
   exact And.intro (.field field_hi (.cut _ _)) (.field rfl rfl rfl rfl (.nil .u64))
 
@@ -146,7 +148,9 @@ theorem refused : ¬ Listed "lo" := by
   intro h
   obtain ⟨d, formal⟩ : ∃ d, entered.formal? "b^" = some d := Option.isSome_iff_exists.mp (by decide +kernel)
   have root : ("b^", entryVerName "b^") ∈ entered.roots := by decide +kernel
-  have type : entered.tyOf (entryVerName "b^") = some T.pair := by decide +kernel
+  have type : entered.tyOf (entryVerName "b^") = some T.pair := by
+    show @Eq (Option T) _ _
+    decide +kernel
   obtain ⟨_, mode, reads, writes, _, _, _⟩ := known root formal type
   obtain ⟨_, _, listed⟩ := h (SPt.of point) entered [] [] (List.mem_singleton_self _) point rfl 0 0 rfl owned
     (grow "lo") (oneNode []) 0 answers rfl (viewed "lo") "b^" (entryVerName "b^") d T.pair root formal type
@@ -168,7 +172,7 @@ theorem refused : ¬ Listed "lo" := by
   obtain rfl : c = path "lo" := by simpa using mem
   rw [resolved_lo] at way
   obtain ⟨_, rfl⟩ : "b" = d.parameter ∧ [StepR.field 0] = ts := by simpa using way
-  unfold Goes at goes
+  unfold RegionReads.Goes at goes
   rw [mode] at goes
   have seen : Seen fields cells (Shaped cells) (fun _ => none) (fun _ => 0) T.pair [.field "hi"] [.field 0] :=
     goes.1
@@ -264,16 +268,24 @@ def gives (w : Owned) : SValuation :=
 theorem value_typed : ValueTyped st (gives (u 9)) "x" := by
   intro h t content type
   have holds : contentIn (evalAll onRing (gives (u 9)) st) (st.canon "x") = some (.owned (u 9)) := by decide +kernel
-  have typed : st.tyOf (st.canon "x") = some u64 := by decide +kernel
+  have typed : st.tyOf (st.canon "x") = some u64 := by
+    show @Eq (Option T) _ _
+    decide +kernel
   rw [holds] at content
   rw [typed] at type
   cases content
   cases type
   decide +kernel
 
-theorem value_refused : ¬ ValueTyped st (gives (Owned.bool true)) "x" := by
+/-- A state in which `x` names a value of the type of a pair. -/
+def other : State onRing := ({} : State onRing).addValue "x" .own T.pair
+
+theorem value_refused : ¬ ValueTyped other (gives (u 9)) "x" := by
   intro h
-  exact absurd (h (.owned (Owned.bool true)) u64 (by decide +kernel) (by decide +kernel)) (by decide +kernel)
+  have type : other.tyOf (other.canon "x") = some T.pair := by
+    show @Eq (Option T) _ _
+    decide +kernel
+  exact absurd (h (.owned (u 9)) T.pair (by decide +kernel) type) (by decide +kernel)
 
 variable (a : ArrivalAt onRing)
 
@@ -291,7 +303,7 @@ theorem referent_refused : ¬ WriteStands st (gives (u 9)) a (.write "c^" [] (.v
 theorem part_refused : ¬ WriteStands st (gives (u 9)) a (.write "c" [.field "lo"] .consumed "c1") :=
   fun h => nomatch h.2.1 rfl
 
-theorem other_type_refused : ¬ WriteStands st (gives (Owned.bool true)) a (.write "c" [] (.value "x") "c1") :=
+theorem other_type_refused : ¬ WriteStands other (gives (u 9)) a (.write "c" [] (.value "x") "c1") :=
   fun h => value_refused (h.2.2 "x" rfl)
 
 /-- What a reference refers to is not taken through it. -/
@@ -326,11 +338,11 @@ theorem written_only {p : Place} {h : Option Held} {t : Store} (makes : RowMakes
   · generalize records : ([] : List RowEvent) = acc at before
     cases before with
     | entry =>
-      generalize made : changeRecords p h = added at step
+      generalize changeRecords p h = added at step ⊢
       unfold after_ at step
       cases step with
       | write ha _ _ =>
-        rw [made, ha]
+        rw [ha]
         decide +kernel
     | step _ last => exact absurd (List.append_eq_nil_iff.mp records.symm).2 (adds last)
   · have stops : (match execRow {} after_ firstStore [] with | .ok .. => false | .stuck _ => true) = true := by
@@ -419,8 +431,11 @@ theorem typed : SlotsTyped checked := by
 /-- `layout` asks of a window its tag alone. -/
 theorem refused : ¬ SlotsTyped layout := by
   intro h
+  have element : layout.element (T.arr u64) = some u64 := by
+    show @Eq (Option T) _ _
+    decide +kernel
   have typed := h (T.arr u64) u64 (.agg false 0 (Parts.ofList [some (Owned.bool true)])) (Owned.bool true) 0
-    (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) element (by decide +kernel)
   exact absurd typed (by decide +kernel)
 
 end Slots

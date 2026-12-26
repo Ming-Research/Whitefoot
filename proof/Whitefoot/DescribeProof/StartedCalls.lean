@@ -426,7 +426,8 @@ structure CodeKnown (R : Reader) (src : SourceProgram) : Prop where
     CoversUnder (R.setting src) st a v
 
 theorem codeKnown (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (started : StartedCallsPrecede)
-    {w : Witness R} {permits : HostPermits} {env : Env} (h : DescribePremises w permits src env) : CodeKnown R src where
+    {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
+    (h : DescribePremises w permits src env start received) : CodeKnown R src where
   laws := h.laws
   formed := formed R src h.accepts h.reads
   states := Formed.accepted_wellFormed R src h.accepts h.reads h.laws

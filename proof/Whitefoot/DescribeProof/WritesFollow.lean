@@ -18,11 +18,12 @@ namespace DescribeProof
 
 open StateProof StateProof.FollowsProof FormalsApart
 
-variable {R : Reader} {src : SourceProgram} {env : Env}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+  {received : start.Formed}
 
 theorem writes_follow (covered : StepStaysCovered) (codeFormed : AcceptedCodeFormed) {w : Witness R}
-    {permits : HostPermits} (h : DescribePremises w permits src env) (free : RaceFreeRuns (R.code src) env)
-    {m : Machine SourcePt} {prior : List (Machine SourcePt)} (ex : Execution (R.code src) env (m :: prior))
+    {permits : HostPermits} (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) {act : Act (R.setting src)}
     (changes : act.changesStore = true) : FollowsAfter R src m prior s f act := by
   intro st a held on a1 out taken before v hv covers
