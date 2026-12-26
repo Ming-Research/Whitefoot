@@ -2328,14 +2328,12 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
       | some b =>
         match b.kids.filter (·.prod == "atom") with
         | [lo, hi] =>
-          withAtom prm src act scope fuel lo fun l =>
-            match l with
-            | .owned (.int 64 false _) => .write lower l (withAtom prm src act scope fuel hi fun u =>
-                match u with
-                | .owned (.int 64 false _) =>
-                  .write upper u (.read lower fun b => .write binder b (.finish (.goto header)))
-                | _ => .outside "a counted loop endpoint that is no u64")
-            | _ => .outside "a counted loop endpoint that is no u64"
+          -- Both endpoints are evaluated before a value is written [GRAM-13].
+          withAtom prm src act scope fuel lo fun l => withAtom prm src act scope fuel hi fun u =>
+            match l, u with
+            | .owned (.int 64 false _), .owned (.int 64 false _) =>
+              .write lower l (.write upper u (.read lower fun b => .write binder b (.finish (.goto header))))
+            | _, _ => .outside "a counted loop endpoint that is no u64"
         | _ => .outside "a counted loop without two endpoints"
       | none => .outside "a counted loop without a binding"
     else if ph == 2 then

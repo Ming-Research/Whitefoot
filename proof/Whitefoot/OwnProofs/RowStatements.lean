@@ -61,8 +61,8 @@ private theorem completed_valid {n : Machine P} (logged : ExitHistory.Logged n.s
   rcases List.mem_append.mp hq with target | support
   · exact .inl (.inl ⟨q, target, same⟩)
   · rcases List.mem_append.mp support with base | selector
-    · obtain ⟨b, isBase, rfl⟩ := List.mem_map.mp base
-      exact .inl (.inr ⟨b, Option.mem_toList.mp isBase, same⟩)
+    · obtain ⟨b, mem, rfl⟩ := List.mem_map.mp base
+      exact .inl (.inr ⟨b, Option.mem_toList.mp mem, same⟩)
     · exact .inr ⟨q, selector, same⟩
 
 theorem atomicEnd_agrees (row : RowEventsAgreeShared) (others : OtherStrandsAgree)
