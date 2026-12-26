@@ -275,7 +275,7 @@ theorem does_displaced (row : AtRow R src env m prior s f st0 strand fn pt pi rd
             have kept := spare.apart p o
             obtain ⟨b, out, taken, eqs, places, left⟩ := row.writes.takes s f strand row.ready row.at_ act
               (st0.applyAll done) a held _ (along.inRow kept.validWith edge) typed p (some h) u1 (written exists_)
-              (fun _ => .inl ⟨_, _, _, _, _, _, path, move, by simp, rfl⟩) one
+              (fun _ => ⟨_, .inl ⟨_, _, _, _, path, move⟩⟩) one
             have two : some (u1.setRoot (.binding f.readAct displacedName) (some o)) = some u2 := two
             cases two
             have beside : Beside f.readAct b.store t2 := by

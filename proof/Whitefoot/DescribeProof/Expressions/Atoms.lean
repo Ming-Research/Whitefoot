@@ -271,6 +271,8 @@ theorem move_evaluated (h : DescribePremises w permits src env) (free : RaceFree
     rw [kept.roots]
     exact valid
   -- the consumption
+  have changed := step
+  rw [stays] at changed
   have written : ∀ v, FromAct st (.read x r []) a a held v →
       CoversUnder (R.setting src) (st.perform (.read x r [])) a v →
       WrittenAt (st.perform (.read x r [])) v a (Place.binding f.readAct r) none
@@ -291,9 +293,7 @@ theorem move_evaluated (h : DescribePremises w permits src env) (free : RaceFree
     unfold placeAtPath
     simp [covers.2.1, place, version, direct]
   obtain ⟨b, out, taken', store, _, left⟩ := writes.takes s f strand ready found _ _ a _ acc ⟨edge', valid', fun _ _ _ => placed⟩ trivial
-    (Place.binding f.readAct r) none t' written (fun _ => .inl ⟨_, u, _, _, _, u', path, step, by simp, stays⟩) gone
-  have changed := step
-  rw [stays] at changed
+    (Place.binding f.readAct r) none t' written (fun _ => ⟨u', .inl ⟨_, u, _, _, path, changed⟩⟩) gone
   have left : ValidOn m s f.readAct acc
       [.access { kind := .consume, place := (Place.binding f.readAct r).redirectBy strand.reach.redirect } none]
       (st.perform (.read x r [])) a ((st.perform (.read x r [])).perform (.write r [] .consumed (x ++ " consumed"))) b := by

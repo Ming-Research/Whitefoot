@@ -469,9 +469,9 @@ def KeepsReferences {σ : StateSetting} (st : State σ) (act : ActId) (s t : Sto
 
 /-- The writes of a row.
 
-- `takes`: where the row, after the records `acc`, writes or consumes at the
-  place `p` the act names (`RowWrites`), or completed and left its release to
-  the strand (`RowReleases`), and the act leaves `h` there, the act
+- `takes`: where the act names the place `p` and leaves `h` there, and the row,
+  after the records `acc`, makes that change next or completed and left the
+  release to its strand (`RowMakes`), the act
   is taken into the store with that change and every root's place as before it,
   the one a declaration makes among them, so the bindings after it are still
   where the row writes them. So the write is attributed to the
@@ -490,9 +490,7 @@ structure WritesTake (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine S
     ∀ act st a held acc, InRow R src m prior s f acc [act] st a held → act.WritesTyped st →
     ∀ p h store, (∀ v, held v → CoversUnder (R.setting src) st a v →
         WrittenAt st v a p h act ∧ WriteStands st v a act) →
-      (act.writes = true →
-        RowWrites strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p ∨
-          RowReleases strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p) →
+      (act.writes = true → ∃ t, RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p h t) →
       a.store.put p h = some store →
       ∃ a1 out, ActsTaken (R.setting src) st [act] a a1 held out ∧ a1.store = store ∧ a1.place = a.place ∧
         ∀ t, RowMakes strand.reach (Code.rowAt (R.code src) f.point f.act) m.store acc p h t →

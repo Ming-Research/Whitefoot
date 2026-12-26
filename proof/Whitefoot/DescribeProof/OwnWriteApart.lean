@@ -321,12 +321,13 @@ theorem wrote_root (laws : StateLaws σ) {T : State σ} {u : SValuation} {root o
       rw [eq]
       exact (covers_iff.1 (held_covered F.held e (List.mem_of_getElem? at_))).1
 
-/-- A write of the function's own goes to a root of the state, under the root of the
-store that root's place has. -/
-theorem written_root (laws : StateLaws σ) (wf : S.WellFormed = true) {v : SValuation} (cover : CoversUnder σ S a v)
+/-- What a write of the function's own makes of the state it is taken in (`Writes.Wrote`),
+at the root it goes to. -/
+theorem written_wrote (laws : StateLaws σ) (wf : S.WellFormed = true) {v : SValuation} (cover : CoversUnder σ S a v)
     {act : Act σ} (formed : act.formedIn S = true) {p : Place} {c : Option Held} (at_ : WrittenAt S v a p c act)
     {r : String} (into : Into S v r act) {t : Store} (put : a.store.put p c = some t) :
-    ∃ ver p0, (r, ver) ∈ S.roots ∧ S.rootVer r = some ver ∧ a.place r = some p0 ∧ p.root = p0.root := by
+    ∃ u old ty p0 q, u.place = v.place ∧ evalAll σ u S = evalAll σ v S ∧ CoversUnder σ S a u ∧
+      Writes.Wrote S (S.perform act) a u r old ty p0 p q c := by
   cases act with
   | write root place wk ver =>
     have into : r = root := into
@@ -336,9 +337,9 @@ theorem written_root (laws : StateLaws σ) (wf : S.WellFormed = true) {v : SValu
     have hn := (fresh_name formed'.1.1.1.1.1).new
     have same := evalAll_supply (σ := σ) v S [(ver, c)] (Writes.supply_fresh hn c)
     have cover' := coversUnder_supply [(ver, c)] (Writes.supply_fresh hn c) cover
-    obtain ⟨old, _, p0, _, W⟩ := Writes.write_wrote laws wf cover' formed same rfl at_.1 at_.2
+    obtain ⟨old, ty, p0, q, W⟩ := Writes.write_wrote laws wf cover' formed same rfl at_.1 at_.2
       (fun _ => Writes.supply_own v ver c) put
-    exact ⟨old, p0, mem_of_lookup _ W.rootVer, W.rootVer, W.place, wrote_root laws W cover'⟩
+    exact ⟨_, old, ty, p0, q, rfl, same, cover', W⟩
   | through ref place wk ver =>
     obtain ⟨⟨x, one, goes⟩, gives⟩ := at_
     obtain ⟨y, one', eq⟩ := into
@@ -356,10 +357,19 @@ theorem written_root (laws : StateLaws σ) (wf : S.WellFormed = true) {v : SValu
     have hn := ((Writes.through_formed (wellFormed_iff.1 wf) formed).names pre.length lt).1.new
     have same := evalAll_supply (σ := σ) v S [(State.writtenVersion ver pre.length, c)] (Writes.supply_fresh hn c)
     have cover' := coversUnder_supply [(State.writtenVersion ver pre.length, c)] (Writes.supply_fresh hn c) cover
-    obtain ⟨old, _, p0, _, W⟩ := Writes.through_wrote wf cover' formed listed sel no same rfl rfl goes gives
+    obtain ⟨old, ty, p0, q, W⟩ := Writes.through_wrote wf cover' formed listed sel no same rfl rfl goes gives
       (fun _ => Writes.supply_own v (State.writtenVersion ver pre.length) c) put
-    exact ⟨old, p0, mem_of_lookup _ W.rootVer, W.rootVer, W.place, wrote_root laws W cover'⟩
+    exact ⟨_, old, ty, p0, q, rfl, same, cover', W⟩
   | _ => exact False.elim into
+
+/-- A write of the function's own goes to a root of the state, under the root of the
+store that root's place has. -/
+theorem written_root (laws : StateLaws σ) (wf : S.WellFormed = true) {v : SValuation} (cover : CoversUnder σ S a v)
+    {act : Act σ} (formed : act.formedIn S = true) {p : Place} {c : Option Held} (at_ : WrittenAt S v a p c act)
+    {r : String} (into : Into S v r act) {t : Store} (put : a.store.put p c = some t) :
+    ∃ ver p0, (r, ver) ∈ S.roots ∧ S.rootVer r = some ver ∧ a.place r = some p0 ∧ p.root = p0.root := by
+  obtain ⟨u, old, _, p0, _, _, _, cover', W⟩ := written_wrote laws wf cover formed at_ into put
+  exact ⟨old, p0, mem_of_lookup _ W.rootVer, W.rootVer, W.place, wrote_root laws W cover'⟩
 
 theorem selected_val {u v : SValuation} (holds : u.holds = v.holds) (memo : List (String × Option Held)) (t : RefTarget) :
     t.selected u memo = t.selected v memo := by

@@ -429,7 +429,7 @@ theorem does_write (writes : WritesTake R src env m prior) (ready : Ready m s f)
         .write (by rw [same]) hd hp
       obtain ⟨b, out, taken, eqs, places, left⟩ := writes.takes s f strand ready at_ act (st0.applyAll done) a held acc
         (along.inRow stood.valid.validWith edge) typed p (some h) store (written exists_)
-        (fun _ => .inl ⟨_, _, _, _, _, _, stood.path, move, by simp, rfl⟩) hp
+        (fun _ => ⟨_, .inl ⟨_, _, _, _, stood.path, move⟩⟩) hp
       have valid := left store (Or.inl ⟨_, _, _, _, stood.path, move⟩) (keepsReferences_refl _ _ _)
       have rest := rest b out (acc ++ RowEvent.ofWrite { kind := .write, place := p } p h) (along.step taken fun _ => places)
         ⟨by rw [eqs]; exact .step stood.path move, by rw [State.applyAll_append]; exact valid.2 stood.valid⟩
