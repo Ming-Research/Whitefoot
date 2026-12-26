@@ -160,6 +160,7 @@ theorem says_bare {t t' : Store} {q : Place} {v : Held} (bare : v.handleList = [
     exact bare_of_handles bare
   · exact (h H eq _ _ root).apart put same
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A write of a value without a handle over a place that has none. -/
 theorem write_none {M M' : Machine P} {hs held : List ObjId} {d : Place} {v : Held} (unique : Unique M.store)
     (ok : lifecycleWrite M s held d v = .ok M') (out : StatesHeld M hs) (sub : ∀ o ∈ held, o ∈ hs)
@@ -536,7 +537,7 @@ theorem host_mine (reach : R.Reached m) {x : Strand P} (hx : x ∈ m.strands) {k
 /-- The host's production of an outcome keeps the count of handles, and their
 types where the machine it leaves has a list. -/
 theorem production (premise : HostValuesHoldNoHandle R) (reach : R.Reached m) (run : R.AgreedRun m)
-    (count : Count R (fun _ => 0) m hist) (typed : ∀ H, hist' = some H → Passed R H m m')
+    (count : Count R (fun _ => 0) m hist) (typed : ∀ H, hist' = some H → HandleTypes.Passed R H m m')
     (step : stepAt R.code R.env m (.host s) = some m') : Count R (fun _ => 0) m' hist' := by
   obtain ⟨st, k, dest, writes, next, live, _, mem, sid, open_, mode, strands⟩ := HostCalls.produced_strands step
   subst sid
