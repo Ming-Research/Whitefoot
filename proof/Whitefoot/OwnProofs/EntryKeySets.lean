@@ -329,7 +329,8 @@ theorem source_keys (stack : d.st.frames = d.f :: callers) {live : List String} 
       ⟨[], stack.symm⟩ (HostPlaces.source_apart d stack src) suf
     obtain ⟨fn, r, b, a, here, ⟨G, shared⟩, _⟩ := Suspended.here_at d stack callers [] d.f ⟨[], stack.symm⟩
       (fun _ entry => .inl (WaitingWrites.entry_writes (view := id) entry))
-      (fun _ entry => .inl (WaitingWrites.entry_writes (view := WaitingWrites.parts d.R) entry)) waiting suf
+      (fun _ entry => .inl (WaitingWrites.entry_writes (view := WaitingWrites.parts d.R) entry))
+      (WaitingWrites.entry_not_constant d stack waiting) waiting suf
     obtain ⟨_, _, passed⟩ := shared
     have foot : WaitingWrites.Foot d.R (g :: rest) q.root := .accessible near fun o root => by
       obtain ⟨x, hx, opened⟩ := WaitingWrites.named_open d.reached d.running here.suf (names o root)
