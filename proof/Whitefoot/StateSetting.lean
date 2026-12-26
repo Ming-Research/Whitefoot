@@ -9,10 +9,10 @@ each value and version a node the state names. This file gives the nodes'
 forms, which no other chapter reads, and `StateSetting`: what the state reads
 from other chapters beyond what the relation language reads (`RelSetting`,
 part L7). Each field names the rule that states it and the part of the model
-that defines it. Until a setting is built from those parts' definitions,
-every statement of part L8 quantifies over all settings, and a fixture gives
-a setting of its own; `research/investigations/spec-redesign/LEAN-L8.md`
-names the part that fills each field.
+that defines it. Every statement of part L8 quantifies over all settings. A
+program's is `ChapterInput.chapterSetting` (`ChapterSetting.lean`), built from
+those parts' definitions; `research/investigations/spec-redesign/LEAN-L8/1880.md`
+says where each field comes from. A fixture may give a setting of its own.
 -/
 
 namespace Kernel
@@ -683,6 +683,12 @@ structure StateSetting extends RelSetting where
   /-- How many of the integers and measures of a joined value's type a join
   bounds [STATE-4]. A fixture lowers it. -/
   partCeiling : Nat := 512
+
+/-- Whether a subscript of a type selects one element: it does unless the type
+is a run of segments, where it selects a segment [TYPE-12, REF-4]. A setting
+that gives no cells has no such type. -/
+def StateSetting.selectsElement (σ : StateSetting) (ty : σ.Ty) : Bool :=
+  σ.rangeCells.all fun tc => !tc.segmented ty
 
 -- spec STATE-3 615ddf22e2e33a95
 /-- Whether the results of row `r` at two lists of operands are one value:

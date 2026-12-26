@@ -29,7 +29,8 @@ def NamesPlain (names : List String) : Prop := ∀ x ∈ names, PlainName x
 
 namespace SourceNames
 
-theorem lookup_mem {x r : String} : ∀ {l : List (String × String)}, List.lookup x l = some r → ∃ e ∈ l, e.2 = r
+theorem lookup_mem {B : Type} {x : String} {r : B} :
+    ∀ {l : List (String × B)}, List.lookup x l = some r → ∃ e ∈ l, e.2 = r
   | [], h => by simp [List.lookup] at h
   | (a, b) :: l, h => by
     simp only [List.lookup] at h
@@ -93,11 +94,6 @@ private theorem orElse {o : Option Tree} {k : Tree} (hk : k.Clean) (ho : ∀ y, 
   cases o with
   | none => exact hk
   | some y => exact ho y rfl
-
-private theorem headOr {l : List Tree} {k : Tree} (hk : k.Clean) (hl : ∀ y ∈ l, y.Clean) : (l.headD k).Clean := by
-  cases l with
-  | nil => exact hk
-  | cons y ys => exact hl y List.mem_cons_self
 
 theorem filtered {n k : Tree} {q : Tree → Bool} {r : List Tree} (h : n.Clean) (e : n.kids.filter q = k :: r) :
     k.Clean :=
@@ -584,11 +580,10 @@ theorem update (hs : Fns src) {s : Tree} (h : s.Clean) {u : UpdateCall} (eq : up
     have names := call hs called (found h at_)
     have both : PlainName x ∧ ∀ a ∈ rest, PlainName a.1 :=
       ⟨names (x, a) List.mem_cons_self, fun a ha => names a (List.mem_cons_of_mem _ ha)⟩
-    repeat' split at eq
-    all_goals first
-      | (cases eq; done)
-      | (cases eq
-         exact both)
+    split at eq
+    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp eq
+      exact both
+    · cases eq
   · cases eq
 
 /-! ## Moves of a part -/
@@ -689,9 +684,9 @@ private theorem word {w : String} (h : PlainName w) : (wordLeaf w).Clean := of_l
 
 private theorem moveWord : PlainName "move" := plainName_of (by decide +kernel)
 
-private theorem rowExprs {s : Tree} (h : s.Clean) : ∀ e ∈ Kernel.rowExprs s, e.Clean := by
+theorem rowExprs_clean {s : Tree} (h : s.Clean) : ∀ e ∈ rowExprs s, e.Clean := by
   intro e he
-  unfold Kernel.rowExprs at he
+  unfold rowExprs at he
   split at he
   all_goals first
     | (cases he; done)
@@ -730,7 +725,7 @@ private theorem withRowExprs {s : Tree} {es : List Tree} (h : s.Clean) (hes : �
     obtain ⟨k, hk, rfl⟩ := List.mem_map.mp hx
     have kc := kid h hk
     split
-    · exact headOr kc (flattened hes)
+    · exact orElse kc fun y e => flattened hes y (List.mem_of_find?_eq_some e)
     · split
       · exact node (refilled _ _ (fun z hz => kid kc hz) hes)
       · split
@@ -875,7 +870,7 @@ theorem partMove_plain {scope : List (String × String)} {s : Tree} {m : PartMov
   | cons owner owners =>
     have e := Option.some.inj e
     subst e
-    have kept := folded (I := Kept) (Kernel.rowExprs s) ([], [])
+    have kept := folded (I := Kept) (rowExprs s) ([], [])
       (f := fun (done, held) e =>
         let ops := operandsOf e
         let (ops', held) := (ops.drop (updateOperands s)).foldl (init := (ops.take (updateOperands s), held))
@@ -885,7 +880,7 @@ theorem partMove_plain {scope : List (String × String)} {s : Tree} {m : PartMov
         (done ++ [Kernel.withOperands e ops'], held))
       ⟨fun _ h => (by cases h), fun _ h => (by cases h)⟩ fun st e he h' => by
         obtain ⟨done, held⟩ := st
-        have ec := rowExprs h e he
+        have ec := rowExprs_clean h e he
         have inner := folded (I := Kept) ((operandsOf e).drop (updateOperands s))
           ((operandsOf e).take (updateOperands s), held)
           (f := fun (done, held) a =>
