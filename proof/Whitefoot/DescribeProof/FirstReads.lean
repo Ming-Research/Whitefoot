@@ -134,7 +134,7 @@ private theorem ref_at {q : Place} (h : N q.root) : At N (.ref q) := by
 private theorem at_ref {q : Place} {ks : List Place} (h : At N (.ref q ks)) : N q.root :=
   h q (ref_places.mpr (.inl rfl))
 
-private theorem cut_at {b : Place} {es ks : List Place} (h : At N (.range b es ks)) (i j : Nat) :
+private theorem cut_at {b : RunBase} {es ks : List Place} (h : At N (.range b es ks)) (i j : Nat) :
     At N (.range b ((es.drop i).take j) ks) := by
   intro p hp
   rcases range_places.mp hp with hp | hp
@@ -142,7 +142,7 @@ private theorem cut_at {b : Place} {es ks : List Place} (h : At N (.range b es k
   · exact h p (range_places.mpr (.inr hp))
 
 private theorem slots_at {q : Place} (h : N q.root) (sub : Subscript) (hd cap : Nat) (offs : List Nat) :
-    At N (.range q (slotPlaces sub q hd cap offs)) := by
+    At N (.range q.run (slotPlaces sub q hd cap offs)) := by
   intro p hp
   rcases range_places.mp hp with hp | rfl | hp
   · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hp
@@ -234,7 +234,13 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
       · exact place _ _ fun q hq => hq
       · rename_i p _
         cases runBorrow? p with
-        | none => exact place _ _ fun q hq => hk _ (ref_at hq)
+        | none =>
+          dsimp only
+          repeat' first
+            | exact begins_outside _
+            | exact place _ _ fun q hq => hk _ (ref_at hq)
+            | exact place _ _ fun q hq => hq
+            | split
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact begins_outside _
