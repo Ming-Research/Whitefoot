@@ -56,7 +56,7 @@ def positionB (n u : Machine P) (z : Strand P) : Bool :=
   match u.strand? z.id with
   | some t =>
     Probe.Determinism.listSame Probe.Determinism.frameSame z.frames t.frames &&
-      z.completed == t.completed && Probe.Determinism.redirectSame z.redirect t.redirect &&
+      z.completed == t.completed && Probe.Determinism.listSame Probe.Determinism.redirectSame z.redirect t.redirect &&
       Probe.Determinism.listSame Probe.Determinism.pendingSame
         (z.pending.filter (Pending.programPlace n)) (t.pending.filter (Pending.programPlace u)) &&
       t.pending.head?.all (Pending.programPlace u) &&
