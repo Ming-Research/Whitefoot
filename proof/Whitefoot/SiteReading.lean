@@ -128,20 +128,9 @@ def fieldIndex (src : Source) (x : String) : Option Nat :=
     | [(_, fields)] => fields.findIdx? (· == x)
     | _ => none
 
-/-- Whether an assignment of the function rebinds a reference variable. -/
-def rebinds (f : SourceFn) (r : String) : Bool :=
-  (fnPositions f).any fun p =>
-    match stmtAt f.body p with
-    | some s =>
-      s.stmt.prod == "set_stmt" &&
-        match (s.stmt.kids.find? (·.prod == "place")).map Tree.kids with
-        | some [.node "pbase" [.leaf x]] => (scopeAt f p).lookup x.text == some r
-        | _ => false
-    | none => false
-
 /-- Where a `let` forms the reference the binding `r` holds, and the place it
 borrows. -/
-def borrowOf (f : SourceFn) (r : String) : Option (SPos × Tree) :=
+def formedFrom (f : SourceFn) (r : String) : Option (SPos × Tree) :=
   (fnPositions f).findSome? fun p =>
     if !(declaredBy f p).contains r then none
     else
@@ -210,13 +199,13 @@ def readPlace : Nat → SPos → Tree → Option ResolvedPlace
         | [] => some { place := ⟨.binding r, []⟩, ty := c.tys.lookup r }
         | s :: rest =>
           if isReferentStep s then
-            if rebinds c.f r then none
+            if rebindsRoot c.f (fnPositions c.f) r then none
             else if c.f.refParams.contains r then
               c.selectSteps p { place := ⟨.refParam r, []⟩, ty := (c.tys.lookup r).bind fun
                 | .ref (.one u) => some (.owned u)
                 | _ => none } rest
             else if c.inner.contains r then
-              (borrowOf c.f r).bind fun (q, borrowed) =>
+              (formedFrom c.f r).bind fun (q, borrowed) =>
                 (readPlace fuel q borrowed).bind fun from_ => c.selectSteps p from_ rest
             else none
           else

@@ -389,8 +389,8 @@ the window's length. -/
 theorem beyondLength_refused : ¬WidenedApartHoldsAt paramJudges (paramReading 2) beyondLength paramFrame := by
   intro h
   have apart := h aNext bAt none (.path aNext) (.path bAt) (paramVal 2) (paramVal 2)
-    ⟨0, 1, ⟨by decide, ⟨_, List.mem_cons_self, rfl⟩, ⟨_, List.mem_cons_self, rfl⟩, by decide +kernel,
-      rfl, rfl⟩, rfl, rfl⟩
+    ⟨0, 1, ⟨by decide, ⟨_, List.mem_cons_self, rfl⟩, ⟨_, List.mem_cons_self, rfl⟩,
+      show paramJudges.separate aNext bAt = .proved by decide +kernel, rfl, rfl⟩, rfl, rfl⟩
     ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩ (by decide +kernel) ⟨by decide +kernel, rfl⟩
     ⟨by decide +kernel, rfl⟩
   unfold LaunchReading.Holds at apart

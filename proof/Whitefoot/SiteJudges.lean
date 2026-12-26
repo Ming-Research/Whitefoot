@@ -9,7 +9,7 @@ import Whitefoot.RelRead
 [PAR-1] asks whether two places of two members are disjoint wherever both
 accesses are made, from what holds at the launch and what each member
 establishes by itself up to its access. This file forms the state that says so
-(`Sides.state`) and answers from it, by the one derivation, the questions
+(`SitePair.state`) and answers from it, by the one derivation, the questions
 OWN-7's judgment asks (`siteAnswers`).
 
 The state is the launch's, with the integer values each of the two members has
@@ -76,14 +76,14 @@ def addSide {σ : StateSetting} (shared : String → Bool) (tag : String) (st he
 
 /-- The two members two places are compared for: whose they are, the members
 each lies in with itself last, and the state they are launched in. -/
-structure Sides where
+structure SitePair where
   f : SourceFn
   first : List SoloMember
   second : List SoloMember
 
-namespace Sides
+namespace SitePair
 
-variable (prm : RowParams) (src : Source) (s : Sides)
+variable (prm : RowParams) (src : Source) (s : SitePair)
 
 /-- The path of one of the two. -/
 def path (second : Bool) : List SoloMember := if second then s.second else s.first
@@ -131,7 +131,7 @@ def state (points : Bool → List SPt) (lower : Bool) : Option (State (siteState
     let (a, b) := if lower then (true, false) else (false, true)
     return st.addFact "%order" [] (.rel (.cmp .lt (.name (sideTag a ++ v)) (.name (sideTag b ++ v)))) .header
 
-end Sides
+end SitePair
 
 /-! ## What a certificate names -/
 
@@ -171,7 +171,7 @@ variable (prm : RowParams) (src : Source)
 the domain derived where the body begins [PRF-1]: each as the row's name and
 its operands, true for the binder. -/
 def products : List (String × List (String × Bool)) :=
-  let s : Sides := { f := l.f, first := l.path, second := l.path }
+  let s : SitePair := { f := l.f, first := l.path, second := l.path }
   match s.launch prm src with
   | some (st, some (binder, ver)) =>
     let states := s.states prm src false
@@ -228,15 +228,15 @@ def SitePlace.points (p : SitePlace) : List SPt :=
 
 /-- The members two places are of: the two sides, where each has offsets, and
 otherwise the one that has any on both, since the other's are none. -/
-def sidesOf (src : Source) (p q : SitePlace) : Option Sides :=
+def sitePairOf (src : Source) (p q : SitePlace) : Option SitePair :=
   let of := fun (x : SitePlace) (first second : List SoloMember) =>
-    (src.fn? x.fn).map fun f => { f, first, second : Sides }
+    (src.fn? x.fn).map fun f => { f, first, second : SitePair }
   if p.offsets.isEmpty then of q q.path q.path
   else if q.offsets.isEmpty then of p p.path p.path
   else if p.fn == q.fn then of p p.path q.path
   else none
 
-/-- A state with each offset of a place named (`Sides.offsetName`), or none
+/-- A state with each offset of a place named (`SitePair.offsetName`), or none
 where one has no value. A literal needs no name. -/
 def nameOffsets {σ : StateSetting} (shared : String → Bool) (second : Bool) (states : List (SPt × State σ))
     (p : SitePlace) (st : State σ) : Option (State σ) :=
@@ -245,15 +245,15 @@ def nameOffsets {σ : StateSetting} (shared : String → Bool) (second : Bool) (
     | .lit _ => some st
     | _ => (o.value? p.fn states).bind fun v =>
       let v := if shared v then v else sideTag second ++ v
-      if st.isVal v then some (boundTo st (Sides.offsetName second i) v) else none
+      if st.isVal v then some (boundTo st (SitePair.offsetName second i) v) else none
 
 /-- The term of a symbol of one of two places. -/
-def symTerm (p q : SitePlace) : Sym → Option Term
+def offsetTerm (p q : SitePlace) : Sym → Option Term
   | .at n =>
     let second := n % 2 == 1
     ((if second then q else p).offsets[n / 2]?).map fun
       | .lit k => .lit 64 false k
-      | .value .. => .name (Sides.offsetName second (n / 2))
+      | .value .. => .name (SitePair.offsetName second (n / 2))
   | .header .. => none
 
 /-- The relation a question about captured values asks. A question about a
@@ -266,7 +266,7 @@ def questionRel (p q : SitePlace) : Query String → Option Rel
   | _ => none
 where
   pair (op : Cmp) (a b : Sym) : Option Rel :=
-    match symTerm p q a, symTerm p q b with
+    match offsetTerm p q a, offsetTerm p q b with
     | some s, some t => some (.cmp op s t)
     | _, _ => none
 
@@ -274,7 +274,7 @@ where
 and, under a certificate, what it names (`CertifiedAt.named`). -/
 def pairState (prm : RowParams) (src : Source) (certified : Bool) (p q : SitePlace) (lower : Bool) :
     Option (State (siteStateSetting src)) := do
-  let s ← sidesOf src p q
+  let s ← sitePairOf src p q
   let (launch, binder) ← s.launch prm src
   let own := match binder with
     | some (v, ver) => [v, ver]
@@ -367,7 +367,7 @@ variable (l : CertifiedAt) (prm : RowParams) (src : Source)
 endpoints, at two iterations, the first the lower, with what the certificate
 names (`named`) [PAR-3, PRF-1]. -/
 def state : Option (State (siteStateSetting src)) := do
-  let s : Sides := { f := l.f, first := l.path, second := l.path }
+  let s : SitePair := { f := l.f, first := l.path, second := l.path }
   let (_, binder) ← s.launch prm src
   let (binder, _) ← binder
   let st ← s.state prm src (fun _ => [{ fn := l.f.name, pos := l.loop, tag := "header" }]) false

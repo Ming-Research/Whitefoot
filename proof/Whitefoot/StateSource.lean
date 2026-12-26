@@ -627,7 +627,7 @@ private def referenceSource (f : SourceFn) (positions : List SPos) (r : String) 
 
 /-- An assignment to a reference variable can change its target.
 A write through it changes only the contents [REF-1, STATE-3]. -/
-private def rebindsRoot (f : SourceFn) (positions : List SPos) (r : String) : Bool :=
+def rebindsRoot (f : SourceFn) (positions : List SPos) (r : String) : Bool :=
   positions.any fun pos =>
     match stmtAt f.body pos with
     | some s =>
