@@ -41,7 +41,7 @@ theorem held_at {σ : StateSetting} {source : Source} {prm : RowParams} {sp : So
     {bound : List (String × Owned)} (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns)
     {rootTy : String → Option σ.Ty} {pageTy : σ.Ty → Option σ.Ty} (map : MapRead prm sp source fn rootTy pageTy)
     {pos : SPos} {phase : Nat} {st : State σ} (wf : WF st) (typed : Typed (Want prm sp source fn pos phase) st)
-    {mv : PartMove} (mem : mv ∈ heldMoves prm source fn pos phase) : HeldAt prm sp source fn pos mv st := by
+    {mv : PartMove} (mem : mv ∈ heldMoves prm source fn pos phase) : RootTypes.HeldAt prm sp source fn pos mv st := by
   obtain ⟨s0, hs⟩ : ∃ s0, stmtAt fn.body pos = some s0 := by
     cases h : stmtAt fn.body pos with
     | some s0 => exact ⟨s0, rfl⟩
@@ -80,7 +80,7 @@ theorem _root_.Kernel.OnEdge.typed (accepts : R.Accepts src) (reads : R.Reads sr
   have named : (SPt.of f.point).fn = fn.name := (eq_of_beq (by have is := List.find?_some found; exact is)).symm
   obtain ⟨wf, wanted⟩ := (coded R src accepts reads laws hf).along _ st0 _ before (acts ++ after) transfer named
     (List.append_assoc _ _ _)
-  obtain ⟨_, _, map⟩ := map_read reads hf
+  obtain ⟨_, _, map⟩ := RootTypes.map_read reads hf
   exact row_typed reads laws hf map listed (fun _ mem => held_at reads hf map wf wanted mem)
     (roots_typed reads hf map.toMapGiven wf wanted) wf typed gives formed
 

@@ -98,7 +98,7 @@ theorem join_known {j : String} {fork : State σ} {inputs : List (State σ)} (so
   obtain ⟨k, first, _, stages⟩ := JoinStages.join_stages (j := j) (fork := fork) (inputs := inputs) some_
   have versions : (JoinStages.versionsOf j fork inputs first).known = fork.known := by
     unfold JoinStages.versionsOf joinVersions
-    refine Extend.foldl_inv (fun t => t.known = fork.known) _ (fun t e _ h => ?_) _ rfl
+    refine Extend.foldl_inv (fun t : State σ => t.known = fork.known) _ (fun t e _ h => ?_) _ rfl
     unfold joinVersion
     split
     · exact (Extend.addNode_known t _ _ _).trans h
@@ -122,7 +122,7 @@ theorem referents_known (R : Reader) (src : SourceProgram) (accepts : R.Accepts 
       s.actsFormed acts = true → (s.applyAll acts).WellFormed = true :=
     fun at_ formed => (Identities.acts_ok laws _ _ (wellFormed _ _ at_) formed).2
   refine Formed.states_induction (acceptedCodeFormed R src accepts reads) (fun _ st => Referents st)
-    (fun _ st h => Referents.of_known h (readMeasures_kept st).known) ?_ ?_ ?_ ?_ ?_ ?_
+    (fun _ st h => Referents.of_known h (FormsProof.readMeasures_kept st).known) ?_ ?_ ?_ ?_ ?_ ?_
   · exact fun _ _ sig _ formed => entry_referents laws formed
   · exact fun _ _ _ acts _ _ at_ h formed => applyAll_referents laws acts (wellFormed _ _ at_) formed h
   · intro _ _ _ _ _ _ _ _ _ h formed _
@@ -130,8 +130,8 @@ theorem referents_known (R : Reader) (src : SourceProgram) (accepts : R.Accepts 
     rw [none_] at formed
     simp [joinFormed] at formed
   · intro _ _ _ acts h _ s _ at_ known formed header
-    have made := header_made laws (R.derives src) (after at_ formed) header
-    have same := (readMeasures_kept (Kernel.header (R.setting src) (R.derives src) (s.applyAll acts) h)).known
+    have made := FormsProof.header_made laws (R.derives src) (after at_ formed) header
+    have same := (FormsProof.readMeasures_kept (Kernel.header (R.setting src) (R.derives src) (s.applyAll acts) h)).known
     exact (applyAll_referents laws acts (wellFormed _ _ at_) formed known).of_known (same.symm.trans made.known)
   · intro _ _ _ before info afters s _ at_ known formed call rest
     have returned := after at_ formed
@@ -197,7 +197,7 @@ theorem reading_root (reads : StateReading source prm sp bound) (hf : fn ∈ sou
     {rd : ActReads σ} {fuel : Nat} {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp source fn pt) {x r : String}
     (scope : List.lookup x rd.names = some r) : BindingRoot fn r := by
-  have scoped : ∀ {pos : SPos}, pos ∈ fnPositions fn → (x, r) ∈ scopeAt fn pos → BindingRoot fn r := by
+  have in_scope : ∀ {pos : SPos}, pos ∈ fnPositions fn → (x, r) ∈ scopeAt fn pos → BindingRoot fn r := by
     intro pos here mem
     unfold scopeAt at mem
     have bound : r ∈ bindingRoots fn := by
@@ -218,7 +218,7 @@ theorem reading_root (reads : StateReading source prm sp bound) (hf : fn ∈ sou
     dsimp only at listed
     rcases List.mem_cons.1 listed with is | listed
     · cases is
-      exact scoped here mem
+      exact in_scope here mem
     · rcases List.mem_append.1 listed with listed | listed
       · obtain ⟨mv, _, is⟩ := List.mem_map.1 listed
         cases is
@@ -228,13 +228,13 @@ theorem reading_root (reads : StateReading source prm sp bound) (hf : fn ∈ sou
           obtain ⟨⟨y, _⟩, _, is⟩ := List.mem_map.1 held
           cases is
           exact .inr ⟨_, _, rfl⟩
-        · exact scoped here mem
+        · exact in_scope here mem
       · split at listed
         · cases List.mem_singleton.1 listed
           rcases List.mem_cons.1 mem with is | mem
           · cases is
             exact .inr ⟨_, _, rfl⟩
-          · exact scoped here mem
+          · exact in_scope here mem
         · cases listed
 
 end Names
