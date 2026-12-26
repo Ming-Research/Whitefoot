@@ -299,12 +299,13 @@ def Program.failures (x : Program) (bodies : OwnProgram T) : List String :=
     ("typed", callsTyped tc bodies), ("rows", rowsCover tc noAnswers bodies && writesFromRows bodies),
     ("names", namesFormed bodies), ("all of the program alone", staticPremises tc noAnswers bodies),
     ("rebound", noReboundHolders tc noAnswers bodies), ("read-only states", readOnlyStatesKept tc noAnswers bodies)]
+  let refused := (alone.filter (!·.2)).map (·.1)
   let rules := (checkOwnership tc noAnswers bodies).map fun r => s!"{r.rule} at {r.node}: {r.payload}"
   let steps := match x.machines with
     | none => ["the machines are not gathered"]
     | some S => (S.flatMap fun m => m.strands.flatMap fun st =>
         x.stepFailures bodies (fun fn _ => (ins[fn]?).getD []) m st).eraseDups
-  (alone.filter (!·.2)).map (·.1) ++ rules ++ steps
+  refused ++ rules ++ steps
 
 def check (x : Option Program) (bodies : OwnProgram T) : List String :=
   match x with
