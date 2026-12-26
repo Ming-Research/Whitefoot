@@ -1813,6 +1813,29 @@ class Tests(unittest.TestCase):
                    "-- an instance with no name\n"
                    "instance : Inhabited Nat := y\n")
 
+    def test_a_line_of_another_command_is_given_no_declaration(self):
+        source = ("theorem first : True := trivial\n\n"
+                  "open Missing\n"
+                  "variable {a : Missing}\n"
+                  "set_option maxHeartbeats 0\n"
+                  "kernel_rfl second : True\n"
+                  "/-- Missing. -/\n"
+                  "@[simp]\n"
+                  "def third : Nat → Nat\n"
+                  "| 0 => missing\n"
+                  "| n+1 => third n\n"
+                  "termination_by n => n\n"
+                  "decreasing_by missing\n"
+                  "where\n"
+                  "  helper := missing\n")
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory)
+        path = os.path.join(directory, "Value.lean")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(source)
+        self.assertEqual([lean_declaration(path, line) for line in (1, 3, 4, 5, 6, 7, 8)], ["first"] + [None] * 6)
+        self.assertEqual([lean_declaration(path, line) for line in (10, 12, 13, 15)], ["third"] * 4)
+
     def lean_part(self, log, out=None):
         directory = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, directory)
