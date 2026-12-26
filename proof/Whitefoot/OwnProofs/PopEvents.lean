@@ -26,16 +26,17 @@ variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {b : RPlace T
 wherever it has a referent step, and so does a word of it. -/
 theorem named_word (named : Named c a b) (typed : stepsTyped c.tc c.body (b.extend [.part t .last]) = true) :
     Named c a (b.extend [.measure w]) := by
-  refine ⟨fun _ through mem => ?_, named.root, fun s hs i hi => ?_⟩
+  refine ⟨fun _ through mem => ?_, named.root, fun s hs i hi => ?_, fun i hi => named.keyed i ?_⟩
   · have direct := no_deref typed ⟨.part t .last, by simp [RPlace.extend], rfl⟩
       ((FirstEvent.holder_extend _ _ _ (by simp)).trans
         ((FirstEvent.holder_extend _ _ _ (by simp)).symm.trans through))
     refine direct (List.mem_append_left _ ((List.mem_append.mp mem).resolve_right ?_))
     simp
-  rcases List.mem_append.mp hs with hs | hs
-  · exact named.syms s hs i hi
-  · rw [List.mem_singleton.mp hs] at hi
-    cases hi
+  · rcases List.mem_append.mp hs with hs | hs
+    · exact named.syms s hs i hi
+    · rw [List.mem_singleton.mp hs] at hi
+      cases hi
+  · exact (List.mem_append.mp hi).resolve_right (by simp)
 
 theorem ready_word (ready : FirstEvent.Ready c a b) : FirstEvent.Ready c a (b.extend [.measure w]) :=
   ⟨fun x hx => ready.1 x ((FirstEvent.holder_extend c b [.measure w] (by simp)).symm.trans hx),
@@ -258,7 +259,8 @@ theorem length_goes (eq : accs d pre (.pop b x) =
     rw [at_] at c
     simp [Place.overlaps, c] at apart
   have U : Usable I (d.after pre) [] [] [a.place] (b.extend [.measure Layout.len]) :=
-    ⟨.start I.inv I.good.liveNodup, by simp, E.carries, ready_word ready, named_word named typed,
+    ⟨.start I.inv I.good.liveNodup, by simp, E.carries, ready_word ready, named_keys I.inv (named_word named typed),
+      named_word named typed,
       parts_word parts, by
       rintro y ⟨s, hs, i, hi, z, found, rfl⟩
       refine ⟨(named_word named typed (w := Layout.len)).syms s hs i hi z found, by simp, ?_⟩
