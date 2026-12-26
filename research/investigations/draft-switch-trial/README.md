@@ -104,12 +104,9 @@ CALL-4 to a REL rule, come from the active formation judging a clause first,
 which #1946 changed; the other 196 are citations alone, which #2079 changed.
 
 Item 2146 had the draft's rules cite REL-5 for a relation the active code finds
-not formed, with the relation's place and the condition it fails. Four
-rejections still meet their target only through the map, and #1955 answers
-them: `fn9-neg-recursive-cross-module-member-return`,
-`fn9-neg-recursive-formal-stronger-actual`,
-`type11-neg-formal-written-length-strengthening` and
-`type11-neg-interface-bound-call`.
+not formed, with the relation's place and the condition it fails. With #1955's
+judgment of function parameters, no rejection meets its target only through the
+map any more.
 
 22 ready lines wait for a front end that reads the draft's grammar. Under
 `RuleSet::Draft` the compiler still parses with the active grammar. #2101 changes
