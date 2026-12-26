@@ -155,6 +155,7 @@ import Fixtures.WrittenValuesTesting
 import Fixtures.OwnershipState
 import Fixtures.OwnershipStateEdges
 import Fixtures.OwnershipHandleCycle
+import Fixtures.ObjectContents
 import Fixtures.CountedRuns
 import Fixtures.ReleaseWalkCells
 import Fixtures.OwnershipTesting
