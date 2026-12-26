@@ -166,8 +166,8 @@ def matrix (xs : List (List Int)) : Owned := slots (xs.map fun x => some (arr x)
 /-- A member that reaches a site over what its `h` names, with members that add
 to the elements `ks` gives for its `k`. -/
 def launches (cells : Place → List Cell) (ks : Nat → List Nat) : List (ActId → Row Pt) := [
-  fun a => through a "h" fun h => index (v a "k") fun k => .finish (.overlap ((ks k).map fun j =>
-    ((1, 0), [("h", .ref h), ("k", .owned (u8 j)), ("x", .owned (u8 1))])) (cells h) (2, 1)),
+  fun a => through a "h" fun h => index (v a "k") fun k => .finish (.overlap ((ks k).map fun (j : Nat) =>
+    ((1, 0), [("h", .ref h), ("k", .owned (u8 (j : Int))), ("x", .owned (u8 1))])) (cells h) (2, 1)),
   fun _ => done]
 
 def family (h : Place) : Cell := { cell := h, family := .op (u8 0) add, elements := some { steps := [none] } }

@@ -746,7 +746,7 @@ theorem changed_cell {cl : CellPart} (ok : reduceCell m y r acts cl = .ok n) :
       exact changed_emit _ _ _ (quiet_reads acts _)
 
 theorem changed_parts : ∀ {parts : List CellPart} {m n : Machine P}, reduceParts m y r acts parts = .ok n →
-    Changed (fun x => ∃ d ∈ parts, x = (d.cell.redirectBy r.redirect).root) m n := fun {parts m n} ok =>
+    Changed (fun x => ∃ d ∈ parts, x = (d.cell.redirectBy r.redirect).root) m n := fun {_ m _} ok =>
   reduceParts_keeps (R := Changed (fun x => ∃ d ∈ parts, x = (d.cell.redirectBy r.redirect).root) m) ok
     (.refl _ _) fun _ _ x mem h first => h.trans ((changed_cell first).mono fun _ e => ⟨x, mem, e⟩)
 
@@ -847,9 +847,9 @@ theorem same_cell {Z : Root → Prop} (same : SameOn Z m.store m'.store) {cl : C
   obtain ⟨i, below, p, family⟩ := cl
   cases family with
   | op e op =>
-    have values : (acts.filterMap fun a => match m'.store.get? ⟨.binding a (copyName i), below⟩ with
+    have values : (acts.filterMap fun a => match m'.store.get? ((CellPart.mk i below p (.op e op)).copy a) with
         | some (.owned w) => some w
-        | _ => none) = acts.filterMap fun a => match m.store.get? ⟨.binding a (copyName i), below⟩ with
+        | _ => none) = acts.filterMap fun a => match m.store.get? ((CellPart.mk i below p (.op e op)).copy a) with
         | some (.owned w) => some w
         | _ => none :=
       WinFacts.filterMap_congr_mem _ fun a ha => by rw [copy a ha]
@@ -861,14 +861,14 @@ theorem same_cell {Z : Root → Prop} (same : SameOn Z m.store m'.store) {cl : C
       · rename_i count
         obtain ⟨n', wrote, done⟩ := same_write (y' := y') (emits _
           (EvKind.access { kind := .read, place := p.redirectBy r.redirect } ::
-            acts.map fun a => EvKind.access { kind := .read, place := ⟨.binding a (copyName i), below⟩ })) target ok
+            acts.map fun a => EvKind.access { kind := .read, place := ((CellPart.mk i below p (.op e op)).copy a) })) target ok
         rw [cell, held]
-        erw [values]
+        rw [values]
         exact ⟨n', (ite_eq_right count).trans wrote, done⟩
     · cases ok
   | mark x =>
-    have marks : (acts.any fun a => (m'.store.get? ⟨.binding a (copyName i), below⟩).isSome) =
-        acts.any fun a => (m.store.get? ⟨.binding a (copyName i), below⟩).isSome :=
+    have marks : (acts.any fun a => (m'.store.get? ((CellPart.mk i below p (.mark x)).copy a)).isSome) =
+        acts.any fun a => (m.store.get? ((CellPart.mk i below p (.mark x)).copy a)).isSome :=
       any_like _ fun a ha => by rw [copy a ha]
     simp only [reduceCell] at ok ⊢
     rw [marks]

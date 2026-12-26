@@ -352,7 +352,8 @@ theorem vary {s : Store} {cells : List Cell} {z : StrandId}
         (copyStore s z init cells.length).placeExists (x.copy (z, 0)) = true)) := by
   obtain ⟨init, h⟩ := Classical.axiomOfChoice (oneCopy root initial inside owned)
   refine ⟨init, fun x hx => ?_⟩
-  have all := h x.index _ (copyStore_get_copy hx.bound) x hx rfl
+  have all := h x.index (copyStore s z init cells.length)
+    (copyStore_get_copy (s := s) (z := z) (init := init) hx.bound) x hx rfl
   rwa [copyStore_rootExists] at all
 
 /-! ## The parts a join may combine are finitely many -/
