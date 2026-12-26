@@ -290,6 +290,11 @@ L4 checks each re-slice against the elements available at formation after earlie
 L4's realization judges each access of a step in the store the step's earlier accesses leave, a reference parameter's root naming the target the step started with.
 - rejected: an agent proposed a program-form premise excluding nodes whose accesses read a binding or measure an earlier event of the node writes; the architect rejected it for the owner, because the theorems would leave such nodes out, and a construct row making them would bring the gap back.
 
+### decision row-cover-is-judged-at-each-access
+The Lean model's effect cover reads a path's places in the store before each access and counts, for a read, the words `head`, `cap` and segment boundaries that say which places the path selects.
+- rejected: an agent proposed a condition that no later event of a node depends on a length an earlier one changed; the architect rejected it for the owner, because it is the smaller change but leaves programs with several operations in one step out of the proof.
+- rejected: an agent proposed that effect rows name `reads(r.head)` for an element of a ring; the architect rejected it for the owner, because every function that reads a ring's element would write one more entry, which shows how the ring is stored.
+
 ### decision captured-symbols-are-kept-by-a-premise
 The Lean model's run statements take as a premise that a step keeps the symbols valid references and waiting frames name, and gives a loop head's identities values selecting what rebound ones hold.
 - rejected: an agent proposed that the machine record each captured value in its trace and the valuation be read from it; the owner rejected it, because the machine and its record change, every block's proofs follow, and a symbol read again still needs a rule.
@@ -832,6 +837,12 @@ The Lean model states SAFE-1 to SAFE-3 over a `Reader` that holds only what acce
 - rejected: an agent proposed one parameter for the reading and the proofs' data; the architect rejected it for the owner, because whoever checks the guarantees would check that data too, and changing it would change the three statements and the items that depend on them.
 - rejected: an agent proposed taking the reading's faithfulness as a hypothesis; the architect rejected it for the owner, because a loose one makes the statements false of a bad reading, and a tight one hides what the construct table still owes, so it would look guaranteed.
 - rejected: an agent proposed waiting for the concrete reading of any source; the architect rejected it for the owner, because about 20 dependent items would wait with it, and whether the chapters' premises fit together would show only then.
+
+### decision a-sites-view-is-read-at-its-launch
+The Lean model gives an overlap site's view by its place in the program, and reads it for an execution through the machine's record of where each site was launched.
+- replaced: giving a view by the origin and how many sites it reached before was on main; the architect changed it for the owner, because calls, branches and loops decide which site a count names, so the premise was false of ordinary programs.
+- rejected: an agent proposed the place in the program as the key throughout chapter 12; the architect rejected it for the owner, because nearly every merged statement and proof of the chapter would change, and other concurrency proofs would have to stop and wait.
+- rejected: an agent proposed recording every step in place of every launch; the architect rejected it for the owner, because each statement about a machine after a step, here and in later proofs, would have to carry the record.
 
 ### decision derivation-soundness-takes-where-references-point
 The Lean statement that the derivation is sound in a state takes that each reference an obligation reads points where the state records it, and that the stores hold named constants as folded.

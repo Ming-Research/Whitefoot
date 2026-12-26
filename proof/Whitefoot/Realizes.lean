@@ -100,10 +100,12 @@ below a further subscript, and it then reads what determines the length the
 reference captures [REF-4]. `all` reads the element total, and a segment index
 the run's boundaries (`Layout.bounds`), which are one part of the storage: the
 model has no separate word for `s[i].len`, so this part stands for it. Only a
-write of the whole run changes either, as in the draft. A row entry
-`s[i]` or `s[i].len`, which covers the read of `s[i].len` [EFF-2], does not
-cover the boundaries here, just as an entry at a ring's element does not cover
-the ring's `head`: #762 must relate the two views (`rowsCover`). -/
+write of the whole run changes either, as in the draft. No row names these
+words, a ring's `head` or a segment's boundaries: each is one of
+`Loc.positionReads` of a location the place resolves to
+(`resolveAccesses_position`), so a row that covers a read of the location
+covers them. The `len` a page or a window part reads is not, and a path names
+it. -/
 def resolveAccesses (kw : KeyWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
   let head : List (SAccess Ty) :=
     match holderOf c p, p.root with
@@ -1256,10 +1258,12 @@ written calls (`CallsRead`): GRAM-8 (L2's `namesFailures`) gives one argument
 per parameter, L3's typing [TYPE-5] the arguments' modes and types and the
 destinations' types, L5's `judgeOp12` that an update's first argument is also
 its destination [OP-12], and L6's `returnCheck` and `fn10Check` the return and
-self-transfer conditions [FN-1, FN-10]. The rest is `otherEventsTyped`
-(`ViewsTyped.lean`), of L3's typing [TYPE-8]: the types and layouts along slot
-paths and the types of formations, selection and destructuring binders and
-created handles, and the variant an owned selection names or the struct a
+self-transfer conditions [FN-1, FN-10]. The written formations and selections
+through a reference (`FormationsRead`) give the types of the references they
+bind [TYPE-8, OWN-13]. The rest is `otherEventsTyped`
+(`ViewsTyped.lean`), of L3's typing: the types and layouts along slot
+paths and the types of an owned selection's and a destructuring's binders and
+of created handles, and the variant an owned selection names or the struct a
 destructuring reads with the fields its binders and `..` name [OWN-13]. A formation or a selection at a parameter's target, as a slot
 path there, names a parameter its row reaches [EFF-1]. -/
 def callsTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) : Bool :=
@@ -1580,9 +1584,19 @@ def entryCovers (tc : TypeCells Ty) (pr : Query Ty → Bool) (x : String) (write
   e.path.param == x && (!write || e.cat == .writes) && decide (w.steps.length ≤ p.steps.length) &&
     judge tc pr w (p.take w.steps.length) == .same
 
+/-- For the word `cap` of a storage, the storage's `len`. -/
+def RPlace.lengthBeside (p : RPlace Ty) : Option (RPlace Ty) :=
+  match p.steps.getLast? with
+  | some (.measure w) =>
+    if w == Layout.cap then some { p with steps := p.steps.dropLast ++ [.measure Layout.len] } else none
+  | _ => none
+
 /-- Whether the path or cover anchor used for attribution is resolved
 [REF-1, OWN-7] and, for a reference parameter, lies under an entry of that
-parameter in the row, a `writes` entry where `write`. A remaining referent
+parameter in the row, a `writes` entry where `write`. A read of the word `cap`
+also lies under an entry over the `len` of the same storage: a run's length is
+the element total it holds there, which forming `&s^.all` reads
+(`StepR.positionWords`), and a row that states it states `s.len` [EFF-2]. A remaining referent
 step could select a different root from the one the row judges [EFF-2]. A
 location rooted at a named constant is only read: no row writes a path rooted
 at a const item [CONST-2], and such a place is never writable [SET-1], so a
@@ -1592,9 +1606,51 @@ def underRow (tc : TypeCells Ty) (pr : Query Ty → Bool) (row : List RowEntry) 
     Bool :=
   !l.known.hasDeref &&
     match l.root with
-    | .refParam x => row.any (entryCovers tc pr x write l.known)
+    | .refParam x =>
+      (!write && l.known.lengthBeside.any fun p => row.any (entryCovers tc pr x false p)) ||
+        row.any (entryCovers tc pr x write l.known)
     | .constant _ => !write
     | _ => true
+
+/-- An entry over a location at a reference parameter, or over the length
+beside the word it reads. -/
+theorem underRow_param {tc : TypeCells Ty} {pr : Query Ty → Bool} {row : List RowEntry} {write : Bool} {l : Loc Ty}
+    {x : String} (h : underRow tc pr row write l = true) (root : l.root = .refParam x) :
+    (∃ e ∈ row, entryCovers tc pr x write l.known e = true) ∨
+      write = false ∧ ∃ p, l.known.lengthBeside = some p ∧ ∃ e ∈ row, entryCovers tc pr x false p e = true := by
+  unfold underRow at h
+  have h := (Bool.and_eq_true_iff.mp h).2
+  rw [root] at h
+  rcases Bool.or_eq_true_iff.mp h with beside | own
+  · obtain ⟨read, beside⟩ := Bool.and_eq_true_iff.mp beside
+    cases hp : l.known.lengthBeside with
+    | none => rw [hp] at beside; cases beside
+    | some p =>
+      rw [hp] at beside
+      exact .inr ⟨(Bool.not_eq_true' _).mp read, p, rfl, List.any_eq_true.mp beside⟩
+  · exact .inl (List.any_eq_true.mp own)
+
+/-- An entry over a written location at a reference parameter. -/
+theorem underRow_write {tc : TypeCells Ty} {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc Ty} {x : String}
+    (h : underRow tc pr row true l = true) (root : l.root = .refParam x) :
+    ∃ e ∈ row, entryCovers tc pr x true l.known e = true :=
+  (underRow_param h root).resolve_right fun read => Bool.noConfusion read.1
+
+/-- A resolved location at a reference parameter is under the row where an
+entry covers it, or, for a read, covers the length beside it. -/
+theorem underRow_of {tc : TypeCells Ty} {pr : Query Ty → Bool} {row : List RowEntry} {write : Bool} {l : Loc Ty}
+    {x : String} (resolved : l.known.hasDeref = false) (root : l.root = .refParam x)
+    (h : (∃ e ∈ row, entryCovers tc pr x write l.known e = true) ∨
+      write = false ∧ ∃ p, l.known.lengthBeside = some p ∧ ∃ e ∈ row, entryCovers tc pr x false p e = true) :
+    underRow tc pr row write l = true := by
+  unfold underRow
+  rw [resolved, root, Bool.not_false, Bool.true_and]
+  refine Bool.or_eq_true_iff.mpr ?_
+  rcases h with own | ⟨rfl, p, hp, beside⟩
+  · exact .inr (List.any_eq_true.mpr own)
+  · refine .inl (Bool.and_eq_true_iff.mpr ⟨rfl, ?_⟩)
+    rw [hp]
+    exact List.any_eq_true.mpr beside
 
 /-- The paths behind an answer must themselves select, including a
 range's base when its element list is empty. -/

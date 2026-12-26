@@ -58,10 +58,16 @@ def stepsIn (tc : TypeCells T) : T → List RStep → Option (List (StepR T))
   | t, s :: rest =>
     (stepIn t s).bind fun x => (stepTy tc t x).bind fun u => (stepsIn tc u rest).map (x :: ·)
 
+/-- The type of a path's root, an open state's the one its statement's binding
+declares [SHARE-2]. -/
+def rootIn (tc : TypeCells T) (b : Body T) : SRoot → Option T
+  | .state x => (b.decl? x).map (·.1)
+  | root => b.placeTy tc ⟨root, []⟩
+
 /-- The location a path of a body names. `crossed` lists the loop-header
 summaries that stand for a reference to a measure (`Loc.cover`). -/
 def resolveIn (tc : TypeCells T) (b : Body T) (crossed : List (Nat × String)) (p : CodePath) : Option (Loc T) :=
-  (b.placeTy tc ⟨p.root, []⟩).bind fun t =>
+  (rootIn tc b p.root).bind fun t =>
     match p.steps.span (!·.isBelow) with
     | (anchor, .below h x :: suffix) =>
       (stepsIn tc t anchor).bind fun a => (b.decl? x).bind fun d => (stepsIn tc d.1 suffix).map fun s =>
@@ -111,7 +117,8 @@ def Both.clauses (x : Both) : List (String × Bool) :=
     ("nodes", nodesAgree x.low.prog x.prog x.map),
     ("accesses", accessesAgree x.tc x.pr x.low.prog x.prog x.states x.map),
     ("arguments", argumentsAgree x.tc x.pr x.low.prog x.prog x.states x.map),
-    ("writes", writesFromRows x.low.prog)]
+    ("writes", writesFromRows x.low.prog),
+    ("formations", formationsAgree x.tc x.pr x.low.prog x.prog x.states x.map)]
 
 /-- The clauses that refuse a program. -/
 def Both.refusedBy (x : Both) : List String := (x.clauses.filter (!·.2)).map (·.1)

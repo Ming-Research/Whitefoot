@@ -2,6 +2,7 @@ import Whitefoot.StateJudgments
 import Whitefoot.StateStatements
 import Whitefoot.StatementsL3
 import Whitefoot.SourceSites
+import Whitefoot.LaunchViews
 import Whitefoot.SourceViews
 import Whitefoot.Realize
 import Whitefoot.Modules.Composition
@@ -101,12 +102,13 @@ structure Reader where
   Request : Type
   instances : Modules.InstanceChecks Request
   suppliedDecl : Modules.DeclRef → Bool
-  /-- Chapter 12: the typing its views read, and the judges and views of the
-  overlap sites. -/
+  /-- Chapter 12: the typing its views read, the judges of the overlap sites,
+  and the view of the site launched at each point of the code. An execution
+  reads a launch's view at the point it is made from (`viewsAt`). -/
   typing : SourceProgram → SourceTyping
   OverlapPlace : Type
   judges : SourceProgram → Judges OverlapPlace
-  views : SourceProgram → Views OverlapPlace
+  views : SourceProgram → SourcePt → SiteView OverlapPlace
   certified : SourceProgram → List (CertifiedLoop OverlapPlace)
   /-- Chapters 8, 10 and 11: the setting of the states, what the symbolic
   code and the judgments of its states read of typing, calls, relations and
@@ -334,8 +336,9 @@ def SuppliedConfined {T K : Type} (c : C) (prog : Prog T K) (l : PointLayout P) 
 /-- A definition the build supplies does what its declaration says, as a body
 of the language would [SCOPE-3]: in an activation entered with the
 declaration's conditions met (`EntryMeets`), each step is defined, each
-access outside the activation lies at a place its row names, a write at a
-place its row writes, and the value it returns meets the declaration
+access at a place the activation was passed (`PassedIn`; it opens no state of
+an object itself) lies at a place its row names, a write at a place its row
+writes, and the value it returns meets the declaration
 (`ResultMeets`). -/
 def SuppliedMeets (σ : StateSetting) (hist : Array Event → σ.History)
     (declaration : String → Option (EntrySig σ × σ.Ty × List σ.Ty)) (l : PointLayout P) (c : C) (env : Env)
@@ -350,7 +353,7 @@ def SuppliedMeets (σ : StateSetting) (hist : Array Event → σ.History)
     (∀ why, stepStrand c env m s ≠ .stop (.stuck why)) ∧
     ∀ (store : Store) (evs : List RowEvent) (ctl : Control P),
       execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
-      (∀ a ∈ RowEvent.accesses evs, OutsideActivation f.act a.place →
+      (∀ a ∈ RowEvent.accesses evs, PassedIn [] m.store f.act a.place →
         ∃ parts, comparisonParts σ sig m₀.store params = some parts ∧
           ∃ p ∈ parts, (a.writes = true → p.writes = true) ∧ p.place.covers a.place = true) ∧
       ∀ rs, ctl = .ret rs → ∃ v, rs = [v] ∧
@@ -434,7 +437,8 @@ one.
   its declaration [HOST-3, SCOPE-3]. The code links none of the definitions
   of `Prelude/Supplied.lean` yet: a call of one stops at a reason of
   `StopOwner.unmodeled`.
-- `choice`: the compiler overlaps only what the judgment permits [PAR-1].
+- `choice`: at each launch an execution reaches, the compiler overlaps only
+  what the judgment permits of the place it is made from [PAR-1].
 
 What else the trusted base holds correct, the rest of the compiler and the
 runtime, the allocator, the operating system and the target machine, is that
@@ -453,7 +457,7 @@ structure TrustedBase (permits : HostPermits) (src : SourceProgram) (env : Env) 
   supplied : SuppliedConfined (R.code src) (R.functions src) (R.layout src)
   definitions : SuppliedMeets (R.setting src) (R.history src) (R.declaration src) (R.layout src) (R.code src) env
     (R.startOf src start)
-  choice : PermittedChoice (R.judges src) (R.views src) env
+  choice : PermittedLaunches (R.code src) env (R.judges src) (R.views src) (R.startOf src start)
 
 /-! ## The three statements -/
 

@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.ViewsProof.Arguments
+import Whitefoot.ViewsProof.Positions
 
 /-!
 # A body stays within its row, from chapter 9's judgment
@@ -97,22 +98,25 @@ row. -/
 theorem structural_row {pr : Query T → Bool} {b : Body T} {l : Loc T} (h : underRow tc pr b.row true l = true)
     (parts : ∀ k ≤ l.known.steps.length, b.structural tc (l.known.take k) = true) :
     underRow tc pr (b.structuralRow tc).row true l = true := by
-  unfold underRow at h ⊢
-  obtain ⟨resolved, entry⟩ := Bool.and_eq_true_iff.mp h
-  refine Bool.and_eq_true_iff.mpr ⟨resolved, ?_⟩
+  have checked := h
+  unfold underRow at checked
+  obtain ⟨resolved, entry⟩ := Bool.and_eq_true_iff.mp checked
   cases hr : l.root with
   | refParam x =>
-    rw [hr] at entry
-    dsimp only at entry ⊢
-    obtain ⟨e, he, covers⟩ := List.any_eq_true.mp entry
-    refine List.any_eq_true.mpr ⟨e, List.mem_filter.mpr ⟨he, ?_⟩, covers⟩
+    obtain ⟨e, he, covers⟩ := underRow_write h hr
+    refine underRow_of ((Bool.not_eq_true' _).mp resolved) hr (.inl ⟨e, List.mem_filter.mpr ⟨he, ?_⟩, covers⟩)
     unfold entryCovers at covers
     simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at covers
     have eq := ov_judge_same covers.2
     rw [eq]
     exact parts _ covers.1.2
-  | constant c => rw [hr] at entry; exact entry
-  | _ => rfl
+  | constant c =>
+    rw [hr] at entry
+    unfold underRow
+    rw [resolved, hr]
+    exact entry
+  | binding y => unfold underRow; rw [resolved, hr]; rfl
+  | state y => unfold underRow; rw [resolved, hr]; rfl
 
 variable [ContractReads K] {prog : Prog T K} {states : String → Nat → OverlapAt T} {vm : ViewMap}
 
@@ -196,12 +200,61 @@ theorem under_of {pr : Query T → Bool} {b : Body T} {e : RowEntry} (he : e ∈
     (param : e.path.param = x) {w : Bool} (cat : w = true → e.cat = .writes) {l : Loc T}
     (root : l.root = .refParam x) (resolved : l.known.hasDeref = false) {k : Nat}
     (place : e.path.place (Ty := T) = l.known.take k) : underRow tc pr b.row w l = true := by
-  unfold underRow
-  rw [resolved, root, Bool.not_false, Bool.true_and]
-  refine List.any_eq_true.mpr ⟨e, he, entry_covers param cat ?_ ?_⟩
+  refine underRow_of resolved root (.inl ⟨e, he, entry_covers param cat ?_ ?_⟩)
   · cases l <;> exact root
   · rw [place]
     exact List.take_prefix _ _
+
+omit [DecidableEq T] in
+theorem lengthBeside_cap (r : SRoot) (s : List (StepR T)) :
+    RPlace.lengthBeside (⟨r, s ++ [.measure Layout.cap]⟩ : RPlace T) = some ⟨r, s ++ [.measure Layout.len]⟩ := by
+  simp [RPlace.lengthBeside]
+
+/-- A word that a position of a location reads is under the row, given an entry
+over the location: a row's entry ends before a position, so it is over the
+storage the word is of, or, at a length, it is over the length beside the
+word. -/
+theorem position_under {pr : Query T → Bool} {b : Body T} {e : RowEntry} (he : e ∈ b.row) {x : String}
+    (param : e.path.param = x) {l w : Loc T} {tc' : TypeCells T} (mem : l ∈ w.positionReads tc')
+    (root : l.root = .refParam x) (resolved : l.known.hasDeref = false) {k : Nat}
+    (place : e.path.place (Ty := T) = w.known.take k) : underRow tc pr b.row false l = true := by
+  have reads : false = true → e.cat = .writes := fun h => Bool.noConfusion h
+  rcases positionReads_known mem with same | ⟨i, y, d, hy, hd, rfl⟩
+  · exact under_of he param reads root resolved (place.trans (by rw [same]))
+  · obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hy
+    by_cases le : k ≤ i
+    · exact under_of he param reads root resolved (place.trans (take_word w.known le (Nat.le_of_lt lt) _))
+    · have at' : (e.path.steps.map (RowStep.toStepR (Ty := T)))[i]? = some y := by
+        have steps : e.path.steps.map (RowStep.toStepR (Ty := T)) = w.known.steps.take k := congrArg RPlace.steps place
+        rw [steps, List.getElem?_take_of_lt (by omega)]
+        exact hy
+      rw [List.getElem?_map] at at'
+      obtain ⟨s, _, rfl⟩ := Option.map_eq_some_iff.mp at'
+      cases s with
+      | field _ => simp [RowStep.toStepR, StepR.positionWords] at hd
+      | payload _ _ => simp [RowStep.toStepR, StepR.positionWords] at hd
+      | measure v =>
+        have hd : d ∈ (if (i + 1 == w.known.steps.length) && v == Layout.len then [Layout.cap] else []) := hd
+        split at hd
+        · rename_i both
+          obtain ⟨last, isLen⟩ := Bool.and_eq_true_iff.mp both
+          have last := beq_iff_eq.mp last
+          have isLen : v = Layout.len := beq_iff_eq.mp isLen
+          have isCap := List.mem_singleton.mp hd
+          have whole : w.known.steps.take i ++ [.measure Layout.len] = w.known.steps := by
+            have cut := List.take_add_one (l := w.known.steps) (i := i)
+            rw [hy, List.take_of_length_le (by omega), isLen] at cut
+            exact cut.symm
+          have beside : (Loc.path { w.known with steps := w.known.steps.take i ++ [.measure d] }).known.lengthBeside =
+              some w.known := by
+            rw [isCap]
+            show RPlace.lengthBeside ⟨w.known.root, w.known.steps.take i ++ [.measure Layout.cap]⟩ = some w.known
+            rw [lengthBeside_cap, whole]
+          refine underRow_of resolved root (.inr ⟨rfl, w.known, beside, e, he, entry_covers param reads ?_ ?_⟩)
+          · exact root
+          · rw [place]
+            exact List.take_prefix _ _
+        · cases hd
 
 /-! ## The premise -/
 
@@ -287,47 +340,28 @@ theorem under_at [TypeSys T] (va : ViewsAgree tc pr bodies prog states vm) (acce
         obtain ⟨one, how⟩ := Bool.and_eq_true_iff.mp one
         obtain ⟨write, uroot⟩ := Bool.and_eq_true_iff.mp one
         have uroot : u.path.root = .refParam x := beq_iff_eq.mp uroot
-        rcases Bool.or_eq_true_iff.mp how with same | word
-        · refine direct u hu _ ?_ l x uroot (beq_iff_eq.mp same)
-          intro isWrite
-          rw [isWrite] at write
-          exact write
-        · obtain ⟨read, below⟩ := Bool.and_eq_true_iff.mp word
-          obtain ⟨read, _⟩ := Bool.and_eq_true_iff.mp read
-          have isRead : (a.kind != .read) = false := by simpa using read
-          rw [isRead]
-          obtain ⟨e', he', param, _, k, len, place⟩ := entry_of cl.rows hb hn at' hv eff2 hu uroot
-          cases hw : o.resolve { u.path with steps := staticSteps u.path.steps } with
-          | none => rw [hw] at below; cases below
-          | some w =>
-            rw [hw] at below
-            cases w with
-            | cover a t s _ => cases below
-            | path w =>
-              dsimp only at below
-              obtain ⟨_, pre⟩ := Bool.and_eq_true_iff.mp below
-              have pre := List.isPrefixOf_iff_prefix.mp pre
-              -- both are prefixes of what the access's path resolves to
-              have step := stepwise u hu x uroot
-              cases hm : o.resolve u.path with
-              | none =>
-                unfold OverlapAt.stepwise at step
-                rw [hm] at step
-                cases step
-              | some m =>
-                obtain ⟨_, _, known⟩ := stepwise_at step hm
-                have whole := known _ (static_anchor u.path.steps)
-                rw [static_take, hw] at whole
-                have whole : w = m.known.take (staticSteps u.path.steps).length := Loc.path.inj (Option.some.inj whole)
-                have part := (known k (Nat.le_trans len (static_anchor _))).symm.trans place
-                have part : m.known.take k = e'.path.place := Loc.path.inj (Option.some.inj part)
-                have shorter : (e'.path.place (Ty := T)).steps <+: w.steps := by
-                  rw [← part, whole]
-                  exact List.take_prefix_take_left len
-                unfold underRow
-                rw [resolved, root, Bool.true_and]
-                refine List.any_eq_true.mpr ⟨e', he', entry_covers param (fun h => by cases h) ?_ (shorter.trans pre)⟩
-                cases l <;> exact root
+        have how := List.contains_iff_mem.mp how
+        unfold OverlapAt.reached at how
+        cases hw : o.resolve u.path with
+        | none => simp [hw] at how
+        | some w =>
+          rw [hw] at how
+          rcases List.mem_cons.mp how with same | word
+          · rw [← same] at hw
+            refine direct u hu _ ?_ l x uroot hw
+            intro isWrite
+            rw [isWrite] at write
+            exact write
+          · cases isRead : (a.kind != .read) with
+            | true => simp [isRead] at word
+            | false =>
+              have word : l ∈ w.positionReads o.tc := by simpa [isRead] using word
+              obtain ⟨e', he', param, _, k, len, place⟩ := entry_of cl.rows hb hn at' hv eff2 hu uroot
+              obtain ⟨_, _, known⟩ := stepwise_at (stepwise u hu x uroot) hw
+              have same := (known k (Nat.le_trans len (static_anchor _))).symm.trans place
+              have same : w.known.take k = e'.path.place := Loc.path.inj (Option.some.inj same)
+              have resolved : l.known.hasDeref = false := (Bool.not_eq_true' _).mp resolved
+              exact position_under he' param word root resolved same.symm
       | binding y => unfold underRow; rw [resolved, root]; rfl
       | state y => unfold underRow; rw [resolved, root]; rfl
     refine ⟨?_, ?_, ?_, ?_⟩

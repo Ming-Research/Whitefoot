@@ -1,0 +1,142 @@
+import Whitefoot.OwnProofs.GuardReads
+import Whitefoot.ViewsProof.Written
+
+/-!
+# A guard's reads lie under what its body exhibits
+
+An atomic statement's guard is evaluated after the row that begins the
+statement, so no statement about a row's accesses speaks of its reads. Each is
+one of the statement's guard (`HeadersMatchTheirStatements`), which the two
+views' agreement judges with the accesses of the node (`accessesAt`).
+-/
+
+namespace Kernel
+
+/-- Whether an evaluation of a guard's test in store `s` attempts a read of
+place `q`, completed or stuck. The evaluation goes on as `Test.attemptsAll`
+does. -/
+def Test.Attempts (holding : List ObjId) (s : Store) (q : Place) : Test → Prop
+  | .read p k => p = q ∨ (∀ w, p.root ≠ .word w) ∧ ({ kind := .read, place := p } : Access).defined s holding = true ∧
+      ∃ h, s.get? p = some h ∧ Attempts holding s q (k h)
+  | .result _ => False
+  | .outside _ => False
+
+/-- EFF-2 and SHARE-2: where an atomic statement's guard is evaluated, each
+place the activation was passed (`PassedIn`) that it attempts to read lies under a place that a path
+the body exhibits reaches in the store of the statement's point. `RowCoverHyp`
+says nothing of these reads, which no row makes. The setting is
+`GuardReadsDefined`'s. -/
+def GuardReadsCovered : Prop :=
+  ∀ (C P T K : Type) [Code C P] [DecidableEq T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
+    (r : Realization T P) (vm : ViewMap) (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P)
+    (callers : List (Frame P)) (o : ObjId) (h : Atomic) (seen : List (Held × Nat)) (next : P) (fn : String)
+    (i : Nat) (g : Fn T K) (v : BodyView T) (q : Place),
+    ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val → R.Reached m →
+    HeadersMatchTheirStatements R → m.ended = none → m.strand? s = some st → st.pending = [] →
+    st.mode = .atomic o h seen next → h.words[seen.length]? = none →
+    m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false → st.frames = f :: callers →
+    r.site f.point = some (fn, i) → prog.fn? fn = some g → g.body = some v →
+    (h.test (seen.map (·.1))).Attempts [o] m.store q → PassedIn (r.states fn i).opened m.store f.act q →
+    ∃ e ∈ exhibited prog g.boundary v, ∃ p ∈ r.reachedAt m m.store f fn i false e.path, p.covers q = true
+
+namespace ViewsProof
+
+/-- What a check says of each read a test attempts, it says of one it attempts
+at a place. -/
+theorem attempt_checked {holding : List ObjId} {s : Store} {check : Test → List Access → Bool} {q : Place} :
+    ∀ (t : Test) (acc : List Access), t.attemptsAll holding check s acc = true → t.Attempts holding s q →
+      ∃ k acc', check (.read q k) acc' = true := by
+  intro t
+  induction t with
+  | read p k ih =>
+    intro acc all attempts
+    rcases attempts with rfl | ⟨noWord, defined, h, get, later⟩
+    · simp only [Test.attemptsAll, Bool.and_eq_true] at all
+      exact ⟨k, acc, all.1⟩
+    · cases root : p.root with
+      | word w => exact absurd root (noWord w)
+      | _ =>
+        simp only [Test.attemptsAll, root, defined, get, Bool.and_eq_true] at all
+        exact ih h _ all.2 later
+  | result b => exact fun _ _ none => False.elim none
+  | outside why => exact fun _ _ none => False.elim none
+
+variable {Ty : Type} [DecidableEq Ty]
+
+theorem guardAccesses_listed {kw : KeyWidths} (c : Ctx Ty) (st : AState Ty) (e : Ev Ty) :
+    Listed (e.guardAccesses kw c st) (e.guardAccesses oneRead c st) := by
+  cases e with
+  | atomicBegin x p g =>
+    simp only [Ev.guardAccesses]
+    exact Listed.flatMap fun q => Listed.append (resolveAccesses_listed c _ q) (Listed.refl _)
+  | _ =>
+    simp only [Ev.guardAccesses]
+    exact Listed.refl _
+
+end ViewsProof
+
+open ViewsProof in
+/-- EFF-2 and SHARE-2: the reads of a waiting guard are covered. -/
+theorem guardReadsCovered : GuardReadsCovered := by
+  intro C P T K _ _ _ R prog r vm m s st f callers o h seen next fn i g v q va runs reach headers live hs hp hm words
+    others hf site hg hv attempts passed
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
+  have agreed := allAgree_of_agreeing returnAgrees R m reach
+  have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
+  -- the node the strand waits at begins the statement, and nothing else
+  have wait : Strands.AtomicWait R.prog R.nodeOf f next := by
+    rcases shape.mode with hm' | ⟨_, _, _, _, _, hm', _⟩ | ⟨_, _, _, _, _, _, hf', hm', _, wait⟩
+    · rw [hm] at hm'
+      cases hm'
+    · rw [hm] at hm'
+      cases hm'
+    · rw [hm] at hm'
+      cases hm'
+      rw [hf] at hf'
+      cases hf'
+      exact wait
+  have stack := agreed.agree.2 live s st hs
+  rw [hf] at stack
+  obtain ⟨⟨k, j, b, a, point, body, state, _⟩, _⟩ := stack
+  obtain ⟨k', j', b', node, point', body', atNode, _, x, p, guard, last⟩ := wait
+  rw [point] at point'
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
+  rw [body] at body'
+  obtain rfl := Option.some.inj body'
+  obtain ⟨_, formed⟩ := StepShares.out_of reach body atNode state
+  have only := StepShares.single_of formed last rfl
+  have input := Realized.ins_of_stateAt body state
+  have named := runs.1 f.point k j point
+  rw [site] at named
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj named)
+  -- the read is the next one the statement's guard makes
+  have header := headers m s st f callers o h seen next k j (ctxAt R.tc (R.pr k) b j) a node reach.2.2.1
+    live hs hp hm words others hf point (by simp [nodeAt?, body, input, atNode, ctxAt])
+  obtain ⟨_, acc, ok⟩ := attempt_checked _ [] header.2 attempts
+  simp only [guardRealizes] at ok
+  obtain ⟨w, index, ok⟩ := any_witness ok
+  have matched := (Bool.and_eq_true_iff.mp ok).1
+  have member := List.mem_of_getElem? index
+  simp only [guardReads, only] at member
+  simp only [accessMatches, Bool.and_eq_true] at matched
+  obtain ⟨l, hl, selects⟩ := List.any_eq_true.mp matched.2
+  have selects := (Bool.and_eq_true_iff.mp selects).1
+  -- and one chapter 9's node contributes
+  have event := RowOwners.evs_check _ (clauses va.program).accesses body atNode input (pre := []) (post := []) only
+  obtain ⟨judged, steps⟩ := event_contributed (tc := R.tc) (pr := R.pr) (b := b) (j := j) hg hv event
+  obtain ⟨u, hu, ukind, ulocs, _⟩ := guardAccesses_listed _ _ _ w member
+  have mine := judged u (List.mem_append_right _ hu) l (by rw [ulocs]; exact hl)
+  have read : (u.kind != .read) = false := by simp [guardAccesses_read hu]
+  rw [read] at mine
+  have bound : vm.node k j < v.nodes.length := by
+    have view : viewAt prog r.states vm k j = some (g, v, vm.node k j, r.states (vm.name k) (vm.node k j)) := by
+      unfold viewAt
+      rw [hg, Option.bind_some, hv]
+      rfl
+    exact (node_at va body atNode view).bound
+  obtain ⟨y, hy, _, z, root, covers⟩ := contributed_covers va mine steps (m := m) (now := m.store) (fr := f)
+    (by rw [runs.2.2 m f]; exact selects) passed
+  obtain ⟨n, len, exhibits⟩ := exhibited_cut (self := g.boundary) bound hy root
+  exact ⟨_, exhibits, covers n len⟩
+
+end Kernel
