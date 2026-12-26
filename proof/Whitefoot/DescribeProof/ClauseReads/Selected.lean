@@ -1,0 +1,179 @@
+import Whitefoot.StateProof.Header.Invariants
+import Whitefoot.StateProof.Selections
+
+/-!
+# The target a reference selects in two states that share it (part L8)
+
+A loop's header, the batches of its invariants and a next-header input all
+have the nodes of the state the loop is entered from. A reference none of them
+binds again has there the version it has in that state, so the paths of that
+version are the same in each (`targets_in`), and where each path's root has a
+version of one type in two of them, the reference selects one target in both
+(`selected_move`): `targetAt` reads of a state the type of that version, the
+captures of its formals and what the nodes on the path hold.
+-/
+
+namespace Kernel
+namespace ClauseReads
+
+open StateProof StateProof.Growing StateProof.Extend
+
+variable {σ : StateSetting}
+
+/-- A list without repetition is no longer than one that has its members. -/
+theorem length_le_of_nodup {α : Type} : ∀ {l m : List α}, l.Nodup → (∀ x ∈ l, x ∈ m) → l.length ≤ m.length
+  | [], _, _, _ => Nat.zero_le _
+  | x :: l, m, hn, hs => by
+    obtain ⟨a, b, hm⟩ := List.append_of_mem (hs x List.mem_cons_self)
+    obtain ⟨hx, hn⟩ := List.nodup_cons.1 hn
+    have h := length_le_of_nodup (m := a ++ b) hn fun y hy => by
+      have h1 := hs y (List.mem_cons_of_mem _ hy)
+      rw [hm] at h1
+      rcases List.mem_append.1 h1 with h1 | h1
+      · exact List.mem_append_left _ h1
+      · rcases List.mem_cons.1 h1 with h1 | h1
+        · rw [h1] at hy
+          exact absurd hy hx
+        · exact List.mem_append_right _ h1
+    rw [hm]
+    simp only [List.length_append, List.length_cons] at h ⊢
+    omega
+
+/-- A version of a state has the paths it has there in every state that has
+the state's nodes. -/
+theorem targets_in {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFormed = true)
+    (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) {x : String} (hx : S.has x = true) :
+    T.targetsOf T.nodes.length x = S.targetsOf S.nodes.length x := by
+  have cS : S.canon x = x := canon_of_has wS hx
+  have cT : ∀ y, S.has y = true → T.canon y = y := fun y hy => canon_of_has wT (has_of_sub sub hy)
+  refine targets_grow wS (fun y hy => node?_cases wS wT sub (Or.inl hy)) cT ?_ (by rw [cS]; exact hx)
+    ((cT x hx).trans cS.symm)
+  have h := length_le_of_nodup (l := S.nodes.map (·.name)) (m := T.nodes.map (·.name))
+    (noRepeat_iff.1 (wellFormed_iff.1 wS).nodup) fun y hy => by
+      obtain ⟨n, hn, e⟩ := List.mem_map.1 hy
+      exact List.mem_map.2 ⟨n, sub n hn, e⟩
+  simpa only [List.length_map] using h
+
+theorem readsTarget_in {S T : State σ} (wS : S.WellFormed = true) (wT : T.WellFormed = true)
+    (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) {x : String} (hx : S.has x = true) : T.readsTarget x = S.readsTarget x := by
+  unfold State.readsTarget State.singleTarget State.hasAlternatives
+  rw [targets_in wS wT sub hx]
+
+set_option linter.unusedSimpArgs false in
+/-- What `targetAt` reads of a state and a valuation. -/
+theorem targetAt_same {A B : State σ} {u w : SValuation} {s : Store} {t : RefTarget} {h : Held} {ty b : σ.Ty}
+    {k k' : String} (place : w.place t.root = u.place t.root) (hk : A.rootVer t.root = some k)
+    (hk' : B.rootVer t.root = some k') (vk : A.isVer k = true) (vk' : B.isVer k' = true) (tk : A.tyOf k = some b)
+    (tk' : B.tyOf k' = some b) (proj : B.projectionOf t.root = A.projectionOf t.root)
+    (parent : ∀ c, A.projectionOf t.root = some c → contentIn (evalAll σ w B) c = contentIn (evalAll σ u A) c)
+    (path : ∀ y ∈ t.path.subscripts, contentIn (evalAll σ w B) y = contentIn (evalAll σ u A) y)
+    (taken : ∀ y ∈ t.capture.operands,
+      contentIn (evalAll σ w B) y = contentIn (evalAll σ u A) y ∧ B.tyOf y = A.tyOf y) :
+    targetAt σ B w s t h ty = targetAt σ A u s t h ty := by
+  have idx : ∀ y, contentIn (evalAll σ w B) y = contentIn (evalAll σ u A) y →
+      contentIndex (evalAll σ w B) y = contentIndex (evalAll σ u A) y := by
+    intro y e
+    unfold contentIndex contentValue
+    rw [e]
+  have hpar : ∀ p, parentIn (evalAll σ w B) (A.projectionOf t.root) p =
+      parentIn (evalAll σ u A) (A.projectionOf t.root) p := by
+    intro p
+    cases hc : A.projectionOf t.root with
+    | none => rfl
+    | some c => exact parent c hc
+  have hsel : ∀ (ty : σ.Ty) (g : Held), selectedPlace σ s (contentIndex (evalAll σ w B)) ty g t.path =
+      selectedPlace σ s (contentIndex (evalAll σ u A)) ty g t.path :=
+    fun _ _ => selectedPlace_congr fun y hy => idx y (path y hy)
+  have hrel : ∀ x g q, (B.rangeSource t.root "").relative x g q = (A.rangeSource t.root "").relative x g q := by
+    intro x g q
+    simp only [RangeSource.relative, State.rangeSource, proj]
+  have hver : ∀ x g q, (B.rangeSource t.root "").versionPath x g q =
+      (A.rangeSource t.root "").versionPath x g q := by
+    intro x g q
+    simp only [RangeSource.versionPath, RangeSource.relative, State.rangeSource, proj]
+  unfold targetAt
+  dsimp only [Id.run, pure, bind]
+  cases hc : t.capture with
+  | element source below =>
+    rw [hc] at taken
+    have h1 := taken source (List.mem_append_right _ List.mem_cons_self)
+    have h2 : ∀ (ty : σ.Ty) (g : Held), selectedPlace σ s (contentIndex (evalAll σ w B)) ty g below =
+        selectedPlace σ s (contentIndex (evalAll σ u A)) ty g below :=
+      fun _ _ => selectedPlace_congr fun y hy => idx y (taken y (List.mem_append_left _ hy)).1
+    simp only [place, hk, hk', vk, vk', tk, tk', proj, hpar, hsel, hrel, hver, h1.1, h1.2, h2]
+  | _ => simp only [place, hk, hk', vk, vk', tk, tk', proj, hpar, hsel, hrel, hver]
+
+/-- A reference selects one target in two states that have the nodes of a third,
+its version there among them, where each of its paths' roots has a version of
+one type in both, and the valuations hold the third's values alike. -/
+theorem selected_move {S A B : State σ} (wS : S.WellFormed = true) (wA : A.WellFormed = true)
+    (wB : B.WellFormed = true) (sA : ∀ n ∈ S.nodes, n ∈ A.nodes) (sB : ∀ n ∈ S.nodes, n ∈ B.nodes)
+    (kA : A.known = S.known) (kB : B.known = S.known) {u w : SValuation} (keeps : KeepsInputs S u w)
+    (took : w.took = u.took) (place : w.place = u.place) {ver : String} (hv : S.has ver = true)
+    (roots : ∀ t ∈ S.targetsOf S.nodes.length ver, ∀ k ty, A.rootVer t.root = some k → A.tyOf k = some ty →
+      ∃ k', B.rootVer t.root = some k' ∧ B.tyOf k' = some ty) {s : Store} {h : Held} {ty : σ.Ty}
+    (selected : SelectedSource σ A u s ver h ty) : SelectedSource σ B w s ver h ty := by
+  have tA := targets_in wS wA sA hv
+  have tB := targets_in wS wB sB hv
+  have cont : ∀ y, S.has y = true → contentIn (evalAll σ w B) y = contentIn (evalAll σ u A) y := by
+    intro y hy
+    obtain ⟨n, hn, e⟩ := node_of_has hy
+    rw [← e, content_sub w wS wB sB n hn, content_sub u wS wA sA n hn]
+    exact (keeps n hn).symm
+  have types : ∀ y, S.has y = true → B.tyOf y = A.tyOf y := fun y hy =>
+    (tyOf_cases wS wB sB (Or.inl hy)).trans (tyOf_cases wS wA sA (Or.inl hy)).symm
+  obtain ⟨t, hf, hat⟩ := selected
+  rw [tA] at hf
+  have ok := targetsOf_ok (wellFormed_iff.1 wS) S.nodes.length ver
+  have h0 : t ∈ (S.targetsOf S.nodes.length ver).filter (RefTarget.selected u (evalAll σ u A)) := by
+    rw [hf]
+    exact List.mem_singleton.2 rfl
+  have ht := (List.mem_filter.1 h0).1
+  have okt := ok t ht
+  refine ⟨t, ?_, ?_⟩
+  · rw [tB]
+    refine Eq.trans (List.filter_congr fun x hx => ?_) hf
+    have e1 : w.holds x.cond = u.holds x.cond := holds_of_took x.cond fun c _ => by rw [took]
+    have e2 : choiceHolds (evalAll σ w B) x.choice = choiceHolds (evalAll σ u A) x.choice := by
+      cases hc : x.choice with
+      | none => rfl
+      | some c =>
+        have hm : S.has c = true := (ok x hx).operands c (List.mem_append_right _ (by
+          rw [hc]
+          exact List.mem_singleton.2 rfl))
+        show (contentIn (evalAll σ w B) c).isSome = (contentIn (evalAll σ u A) c).isSome
+        rw [cont c hm]
+    unfold RefTarget.selected
+    rw [e1, e2]
+  · obtain ⟨p, k, b, _, hk, vk, tk, _⟩ := sourceAt_of_targetAt (v' := u) (memo := evalAll σ u A) (tyOf := A.tyOf)
+      hat (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl⟩) (fun _ _ => rfl) rfl
+    obtain ⟨k', hk', tk'⟩ := roots t ht k b hk tk
+    have formals : ∀ r, B.formal? r = A.formal? r := by
+      intro r
+      rw [Iterations.formal?_known wB, Iterations.formal?_known wA, kA, kB]
+    have proj : ∀ r, B.projectionOf r = A.projectionOf r := by
+      intro r
+      unfold State.projectionOf
+      rw [formals]
+    rw [← hat]
+    refine targetAt_same (by rw [place]) hk hk' vk (wf_rootVer wB _ (mem_of_lookup _ hk')) tk tk' (proj _)
+      (fun c hc => cont c ?_) (fun y hy => cont y (okt.path y hy)) fun y hy => ?_
+    · unfold State.projectionOf at hc
+      cases hd : A.formal? t.root with
+      | none => simp [hd] at hc
+      | some d =>
+        have hm := known_of_formal hd
+        rw [kA] at hm
+        have hvl := (wf_known wS _ hm).2
+        rw [hd] at hc
+        have hdc : d.capture = c := by
+          cases hmo : d.mode with
+          | none => simp [hmo, guard] at hc
+          | some _ => simpa [hmo, guard] using hc
+        rw [← hdc]
+        exact has_of_isVal hvl
+    · have hy' := okt.operands y (List.mem_append_left _ (List.mem_append_left _ hy))
+      exact ⟨cont y hy', types y hy'⟩
+
+end ClauseReads
+end Kernel
