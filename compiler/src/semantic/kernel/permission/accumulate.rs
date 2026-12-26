@@ -398,6 +398,7 @@ fn storage_free(
             .iter()
             .all(|field| storage_free(state, *field, seen)),
         Node::Sum { terms, .. } => terms.iter().all(|(value, _)| storage_free(state, *value, seen)),
+        Node::Product(factors) => factors.iter().all(|factor| storage_free(state, *factor, seen)),
         Node::Opaque(defined) => literal(state, *defined).is_some(),
         _ => false,
     };
@@ -526,6 +527,7 @@ fn names(state: &State<'_>, value: ValueId, target: ValueId, seen: &mut HashMap<
         }
         Node::Select { arms, .. } => operands.extend(arms.iter().copied()),
         Node::Sum { terms, .. } => operands.extend(terms.iter().map(|(value, _)| *value)),
+        Node::Product(factors) => operands.extend(factors.iter().copied()),
         Node::InIteration { value, .. } => operands.push(*value),
         Node::ReadBack { read, written } => {
             operands.extend([*written, read.reference]);
