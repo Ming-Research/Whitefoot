@@ -516,6 +516,8 @@ import Whitefoot.ConcurrencyProof.JoinSegments
 import Whitefoot.ConcurrencyProof.JoinStorage
 import Whitefoot.ConcurrencyProof.JoinCopies
 import Whitefoot.ConcurrencyProof.CopyEntries
+import Whitefoot.ConcurrencyProof.OneCell
+import Whitefoot.ConcurrencyProof.ElementJoin
 import Whitefoot.ConcurrencyProof.JoinOrder
 import Whitefoot.ConcurrencyProof.MemberJoin
 import Whitefoot.ConcurrencyProof.StepWalk
