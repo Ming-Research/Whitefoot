@@ -267,7 +267,7 @@ theorem begun_not_first (run : RunTo c env ms p) {j : Nat} {s : StrandId} {st : 
   exact (begun_fresh begins).1 (start_allocated run (Nat.le_of_lt lt))
 
 /-- The activation of the entry's caller is not one the execution began. -/
-theorem lends_not_begun (run : RunTo c env ms p) {d : ActId} (lent : FrameReach.Lends (P := P) c d)
+theorem lends_not_begun {d : ActId} (lent : FrameReach.Lends (P := P) c d)
     (h : BegunFrom c env ms p (startFrame (P := P) c).act d) : False := by
   cases h with
   | self => exact lent.act_ne rfl

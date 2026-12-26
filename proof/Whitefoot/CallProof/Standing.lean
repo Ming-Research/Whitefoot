@@ -290,9 +290,9 @@ starts with, and number 0 on one a step started. Number 0 of the first strand
 is the caller's where the entry borrows storage of it. -/
 def firstAct (c : C) (t : StrandId) : ActId := if t = [] then (Code.entryStart (P := P) c).act else (t, 0)
 
-theorem firstAct_root : firstAct (P := P) c [] = (Code.entryStart (P := P) c).act := if_pos rfl
+theorem firstAct_root : firstAct (P := P) c [] = (Code.entryStart (P := P) c).act := ite_eq_left rfl
 
-theorem firstAct_of_ne {t : StrandId} (ne : t ≠ []) : firstAct (P := P) c t = (t, 0) := if_neg ne
+theorem firstAct_of_ne {t : StrandId} (ne : t ≠ []) : firstAct (P := P) c t = (t, 0) := ite_eq_right ne
 
 theorem firstAct_fst (t : StrandId) : (firstAct (P := P) c t).1 = t := by
   unfold firstAct
@@ -410,9 +410,9 @@ theorem placed (run : RunTo c env ms p) : ∀ n, n ≤ p → ∀ y ∈ (ms n).st
     obtain rfl := List.mem_singleton.mp mem
     refine ⟨fun a ha => ?_, List.pairwise_singleton _ _, fun ne => absurd rfl ne, fun is => by cases is⟩
     obtain rfl := List.mem_singleton.mp ha
-    have first : Ran c env ms 0 [] (firstAct (P := P) c []) := .first
-    rw [firstAct_root] at first
-    exact first
+    have ran : Ran c env ms 0 [] (firstAct (P := P) c []) := .first
+    rw [firstAct_root] at ran
+    exact ran
   | succ n ih =>
     intro upto y mem
     have less : n < p := upto
@@ -620,9 +620,9 @@ theorem placed (run : RunTo c env ms p) : ∀ n, n ≤ p → ∀ y ∈ (ms n).st
           refine bn.fresh ?_
           rw [none']
           exact FrameStep.reservedNil _
-        have first : Ran c env ms (n + 1) y.id (firstAct (P := P) c y.id) := .first
-        rw [firstAct_of_ne ne] at first
-        exact first
+        have ran : Ran c env ms (n + 1) y.id (firstAct (P := P) c y.id) := .first
+        rw [firstAct_of_ne ne] at ran
+        exact ran
       · refine ⟨n, _, x, f, A.length, Nat.lt_succ_self n, b, X, ks', A, mv.here, ?_, rfl, fun _ => ?_, ?_⟩
         · rw [e, hK]
           exact List.suffix_refl _
