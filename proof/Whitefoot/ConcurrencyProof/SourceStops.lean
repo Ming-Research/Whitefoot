@@ -160,21 +160,21 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
   | join next =>
     simp only [applyControl] at h
     cases h
-    exact set hm ⟨cons hf hc, rfl, hk⟩
+    exact set hm ⟨cons hf hc, hk⟩
   | joinOne dest next =>
     simp only [applyControl] at h
     split at h
     · cases h
-      exact set hm ⟨cons hf hc, rfl, hk⟩
+      exact set hm ⟨cons hf hc, hk⟩
     · cases h
   | overlap members cells next =>
-    obtain ⟨entries, none, hn⟩ := hk
+    obtain ⟨entries, hn⟩ := hk
     simp only [applyControl] at h
     have counted : (m.setCounts f.origin
         { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }).SettledIn G := keep hm rfl
     split at h
     · cases h
-      exact set (keep (launch _ _ _ _ _ members 0 _ counted entries) rfl) ⟨hs, none, hn⟩
+      exact set (keep (launch _ _ _ _ _ members 0 _ counted entries) rfl) ⟨hs, hn⟩
     · cases h
       obtain ⟨settled, frames⟩ := inOrder f.origin (m.counts f.origin).sites members 0 _ counted entries
       refine set (keep settled (Machine.emit_strands _ _ _)) ⟨?_, mode⟩

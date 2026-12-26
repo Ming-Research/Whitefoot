@@ -326,8 +326,8 @@ private theorem orderedPoints {P : Type} (m : Machine P) (o : StrandId) (site k 
     simp only [inOrderMembers, List.map_cons, ih]
 
 private theorem startedPoints {P : Type} (m : Machine P) (st o : StrandId) (site : Nat)
-    (r : StrandReach) (k : Nat) (es : List (P × List (String × Held))) :
-    (startMembers m st o site [] r k es).1.strands.map (fun t => t.frames.map Frame.point) =
+    (cells : List Cell) (r : StrandReach) (k : Nat) (es : List (P × List (String × Held))) :
+    (startMembers m st o site cells r k es).1.strands.map (fun t => t.frames.map Frame.point) =
       m.strands.map (fun t => t.frames.map Frame.point) ++ (es.map Prod.fst).map (fun pt => [pt]) := by
   induction es generalizing m k with
   | nil => simp [startMembers]
@@ -383,6 +383,6 @@ theorem sourceSiteArguments : SourceSiteArguments := by
   cases run
   refine ⟨rfl, rfl, rfl, rfl, ⟨f, hf, SiteCode.allMembers mem form hf (fun _ h => h) ok⟩, ?_⟩
   intro m st o site
-  exact ⟨orderedPoints m o site 0 _, startedPoints m st o site r 0 _⟩
+  exact ⟨orderedPoints m o site 0 _, startedPoints m st o site _ r 0 _⟩
 
 end Kernel

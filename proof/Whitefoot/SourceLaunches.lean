@@ -430,10 +430,12 @@ theorem siteCode_launchesFit {Q : Type} {c : SiteCode} {env : Env} {J : Judges Q
           (⟨Place.binding ((f.point.inside.map fun w => w.home f.act x.root).getD f.act) x.root, x.family⟩ : Cell) = cl := by
         simpa [SourceSite.launchCells, List.getElem?_map, Option.map_eq_some_iff] using h
       obtain ⟨a, acc, same⟩ := agree i x at'
-      have kind := CellBy.family_kind (SourceSite.cells_family (List.mem_of_getElem? at'))
+      have family := SourceSite.cells_family (List.mem_of_getElem? at')
       rw [acc]
-      revert same kind
-      cases x.how <;> cases a <;> cases x.family <;> simp [CellBy.Agrees]
+      obtain ⟨root, how, fam⟩ := x
+      have kind := CellBy.family_kind (h := how) (fam := fam) family
+      have same : how.Agrees a := same
+      cases how <;> cases a <;> cases fam <;> first | exact True.intro | exact kind | exact same
     · exact denoted w m src reach free step m₀ st f members _ next ⟨start, rest⟩ site i cl h k u hu cell
 
 end Kernel

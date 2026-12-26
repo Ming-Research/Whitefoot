@@ -94,6 +94,12 @@ def SiteCode.headerAt (c : SiteCode) (pt : SourcePt) (act : ActId) : Atomic :=
   | some (.member w) => w.atomic act (atomicHeaderAt c.base.params c.base.source { pt with caller := none } act)
   | _ => atomicHeaderAt c.base.params c.base.source pt act
 
+/-- The header reads nothing of what an assignment displaces. -/
+theorem SiteCode.marking_header (c : SiteCode) :
+    atomicHeaderBy posInfo c.marking.base.params c.marking.base.source =
+      atomicHeaderAt c.base.params c.base.source := by
+  with_unfolding_all rfl
+
 /-- The launch of a site, a member's call and its return carry no function: a
 code with sites takes each from its source's rows. -/
 theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.params.Walks c.base.source W) :
@@ -115,7 +121,7 @@ theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.par
     · exact hw.displaced pt act w eq
   have marked : ∀ q, RowFinishes (FixedControl (atomicHeaderAt c.base.params c.base.source) W q act)
       (c.marking.plainRow q act) := fun q =>
-    c.marking.plainRow_finishes q act (sourceRowOf_fixed walks posInfo q act) (fun _ => True.intro)
+    c.marking.plainRow_finishes q act (c.marking_header ▸ sourceRowOf_fixed walks posInfo q act) (fun _ => True.intro)
       fun _ _ _ owed e he => by
         obtain ⟨p, gone, mem⟩ := owed e he
         exact hw.release p act gone e mem
