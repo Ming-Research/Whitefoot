@@ -14,29 +14,33 @@ namespace NestedSites
 
 open Kernel DerivedSites
 
-/-- Each iteration writes the first of its own four elements, and one reads the
-element `at` after that of its own four, in a loop inside it. That `at` is below
-four its test says where `limit` is four, and else only the inner loop's
-invariant, which the inner iterations before it establish. -/
-def spread (clause : List String) (limit : Nat) : Source :=
-  programOf (["fn spread(count: u64, steps: u64, seen: &Array<u64, 8>, out: &Array<u64, 64>) -> result: unit " ++
-      "reads(seen), writes(out) contract {",
-    "  requires count <= 1000000_u64;", "  requires steps <= 8_u64;", "} {"] ++ clause ++ ["    let base = k * 4_u64;",
-    "    if base < 64_u64 {", "      set out^[base] = k;", "    }", "    if k < 1_u64 {", "      for (",
-    "        j in 0_u64..steps,", "        invariant forall low(x in 0_u64..j): seen^[x] < 4_u64", "      ) {",
-    "        if 0_u64 < j {", "          let before = j - 1_u64;", "          let at = seen^[before];",
-    s!"          if at < {limit}_u64 \{", "            let p = base + at;", "            if p < 64_u64 {",
-    "              let v = out^[p];", "            }", "          }", "        }", "        let near = seen^[j];",
-    "        if near >= 4_u64 {", "          loop @spin {", "            let idle = 0_u64;", "          }", "        }",
-    "      }", "    }", "  }", "  return unit;", "}"])
-
-def counted : List String := ["  for (k in 0_u64..count) {"]
-def certified : List String := ["  for (", "    k in 0_u64..count,", "    apart(a, b) {", "    }", "  ) {"]
-
 /-- `name` returns its argument, where `test` holds of it. -/
 def returning (name test : String) (states : List String) : List String :=
   [s!"fn {name}(value: u64) -> result: u64 pure contract \{"] ++ states.map ("  ensures " ++ · ++ ";") ++
     ["} {", "  loop {", s!"    if {test} \{", "      return value;", "    }", "  }", "}"]
+
+/-- Each iteration writes the first of its own four elements, and reads, in a
+loop inside it, the element `at` after that of its own four. That `at` is below
+four its call says where `limit` is four, and else only the inner loop's invariant,
+which the inner iterations before it establish. The bounds come from calls and
+from requirements, not from branches: the inner loop's invariant is derived for
+each member that holds the loop, and of the facts that hold in one branch only the
+derivation tries each case. -/
+def spread (clause : List String) (limit : Nat) : Source :=
+  programOf (returning "small" "value < 4_u64" ["result == value", "result < 4_u64"] ++
+    returning "capped" s!"value < {limit}_u64" ["result == value", s!"result < {limit}_u64"] ++
+    ["fn spread(count: u64, steps: u64, seen: &Array<u64, 8>, out: &Array<u64, 68>) -> result: unit " ++
+      "reads(seen), writes(out) contract {",
+    "  requires count <= 16_u64;", "  requires steps <= 8_u64;", "  requires 1_u64 <= steps;",
+    "  requires seen^[0_u64] < 4_u64;", "} {"] ++ clause ++ ["    let base = k * 4_u64;",
+    "    set out^[base] = k;", "    for (", "      j in 1_u64..steps,",
+    "      invariant forall low(x in 0_u64..j): seen^[x] < 4_u64", "    ) {", "      let before = j - 1_u64;",
+    "      let seat = seen^[before];", "      let at = capped(value: seat);", "      let p = base + at;",
+    "      let v = out^[p];", "      let next = seen^[j];", "      let near = small(value: next);", "    }", "  }",
+    "  return unit;", "}"])
+
+def counted : List String := ["  for (k in 0_u64..count) {"]
+def certified : List String := ["  for (", "    k in 0_u64..count,", "    apart(a, b) {", "    }", "  ) {"]
 
 /-- Two conditionals write the elements `x` and `y`, each after a call. Either
 call separates the two writes, and without both nothing does but `clause`. -/
@@ -65,16 +69,16 @@ def writeFirst : List String :=
 def bound : List String := ["  requires 8_u64 <= x;"]
 
 /-- The run inside the inner loop, which takes nothing from either. -/
-def inside : Listed := ([0, 0, 2, 0, 0, 0, 0], 2, .run)
+def inside : Listed := ([0, 0, 2, 0, 4], 2, .run)
 
 def expected : List (String × Source × List Listed) := [
-  ("an outer loop that rests on its inner loop's invariant", spread counted 1000000, [([0], 1, .loop), inside]),
-  ("one that a test in the inner loop separates", spread counted 4,
-    [([0], 1, .loop), ([0, 0, 2, 0, 0], 1, .loop), inside]),
-  ("a certified loop that rests on its inner loop's invariant", spread certified 1000000,
+  ("an outer loop that rests on its inner loop's invariant", spread counted 8, [([0], 1, .loop), inside]),
+  ("one that a call in the inner loop separates", spread counted 4,
+    [([0], 1, .loop), ([0, 0, 2], 1, .loop), inside]),
+  ("a certified loop that rests on its inner loop's invariant", spread certified 8,
     [([0], 1, .certified), inside]),
-  ("one that a test in the inner loop separates", spread certified 4,
-    [([0], 1, .certified), ([0, 0, 2, 0, 0], 1, .loop), inside]),
+  ("one that a call in the inner loop separates", spread certified 4,
+    [([0], 1, .certified), ([0, 0, 2], 1, .loop), inside]),
   ("two runs that together take the separation of the run around them", belowAbove [],
     [([0], 2, .run), ([0, 0, 0], 2, .run)]),
   ("the same where a requirement separates it", belowAbove ["  requires x < y;"],
