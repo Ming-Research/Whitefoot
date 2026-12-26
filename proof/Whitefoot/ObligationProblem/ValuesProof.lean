@@ -373,7 +373,8 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
       (show jn ∈ E.keys.zipIdx.filterMap (fun (k, i) =>
         ((joinTr E (namedUnder (E.facts (E.ranges (E.typeLits facts asked more)) facts more)
           (((facts.filterMap fun f => (schemaTr E f).toOption) ++
-            held.filterMap fun s => (heldTr E s).toOption).map (originSchema E.defs))) E.links i k).toOption).join) from hj)
+            held.filterMap fun s => (heldTr E s).toOption).map (originSchema E.defs)))
+          (E.facts (E.ranges (E.typeLits facts asked more)) facts more) i k).toOption).join) from hj)
     exact joinTr_id (ok_of_join h1)
   truths := by
     intro t ht
@@ -387,8 +388,9 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
       (show jn ∈ E.keys.zipIdx.filterMap (fun (k, i) =>
         ((joinTr E (namedUnder (E.facts (E.ranges (E.typeLits facts asked more)) facts more)
           (((facts.filterMap fun f => (schemaTr E f).toOption) ++
-            held.filterMap fun s => (heldTr E s).toOption).map (originSchema E.defs))) E.links i k).toOption).join) from hj)
-    exact B.join_holds hJ (B.link_holds hJ fun _ => reached_mem) (List.mk_mem_zipIdx_iff_getElem?.1 hm) (ok_of_join h1)
+            held.filterMap fun s => (heldTr E s).toOption).map (originSchema E.defs)))
+          (E.facts (E.ranges (E.typeLits facts asked more)) facts more) i k).toOption).join) from hj)
+    exact B.join_holds hJ (B.problem_facts hJ hfacts hmore) (List.mk_mem_zipIdx_iff_getElem?.1 hm) (ok_of_join h1)
 
 /-! ## The goal -/
 
