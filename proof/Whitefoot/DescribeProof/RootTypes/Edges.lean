@@ -415,7 +415,7 @@ theorem arm_place (laws : StateLaws σ) (w : WF s) {first more after : List (Act
     (still : ∀ name tag field take, m.payload name tag field = some take → Formed.rooting take = false)
     (made : ArmStep t pos v (some m) steps)
     (wanted : ∀ S, WF S → Typed W S → Keeps (s.applyAll first) S → s.actsFormed first = true →
-      ∀ (k : Nat) (a : Tree), (armsOf t)[k]? = some a → ∀ tk rest, a.kids = .leaf tk :: rest → ∀ takes,
+      ∀ (k : Nat) (a : Tree), (armsOf t)[k]? = some a → ∀ tk rest, a.kids = .leaf tk :: rest → ∀ takes : List (List (Act σ)),
         (∀ l ∈ takes, ∃ b ∈ armBinders a, ∃ name take ver, m.payload name tk.text b.1 = some take ∧
           l = [take, .declare b.2 (binderName b.2 (pos ++ [k])) name ver]) →
         S.actsFormed takes.flatten = true → AllWanted C S takes.flatten) :
