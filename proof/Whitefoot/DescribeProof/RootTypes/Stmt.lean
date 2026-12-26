@@ -141,8 +141,8 @@ theorem result_arm (types : RowTypes prm sp src f rootTy pt.pos P rd B s)
     unfold scrutineeThrough?
     rw [hk']
     split
-    · next e => cases e
-    · next e => cases e
+    · next e => simp at e
+    · next e => simp at e
     · rfl
   have same : dispatchedExpr c = c := by
     unfold dispatchedExpr
@@ -184,7 +184,7 @@ theorem evaluated_arm (X : RowAt prm sp src f rootTy pt P rd B W s st) (now : P)
         rcases cut_last acts after last with ⟨e, _⟩ | ⟨pre', a, e, is, _⟩
         · exact e
         · obtain ⟨pre'', a', e', still⟩ := expr_ends h no
-          rw [last_node (e.symm.trans e')] at is
+          rw [(List.cons.inj (List.append_inj' (e.symm.trans e') rfl).2).1] at is
           rw [still] at is
           cases is
       rw [none_, List.append_nil] at whole
