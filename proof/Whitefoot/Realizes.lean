@@ -4504,7 +4504,7 @@ theorem LawfulCells.word_scalar {tc : TypeCells Ty} (h : LawfulCells tc) (v : Ow
     tc.scalar tc.word v = v.isInt 64 false := h.2.2.2.2.2.2.2.2 v
 
 /-- At one machine, every object a strand's atomic statement holds or has
-begun on lives: the statement counts as one of its object's handles until it
+begun on lives: the statement counts as one handle of each until it
 completes, so the object stays live until then [SHARE-2, EXEC-2]. -/
 def Machine.statementsLive {P : Type} (m : Machine P) : Prop :=
   ∀ st ∈ m.strands, ∀ (o : ObjId), (o ∈ st.holding ∨ st.mode.begun o = true) →

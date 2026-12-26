@@ -1016,13 +1016,13 @@ gives the source, a strand or one of the host's steps, that tries to step, is
 fair when each source that can step at some turn either steps or stops being
 able to at some later turn: weak fairness. A strand that does not wait, or
 whose host outcome has been produced or whose joined strand has completed,
-eventually takes its next step, and a begun atomic statement whose object
-stays free and whose guard stays true eventually takes effect: its strand can
+eventually takes its next step, and a begun atomic statement whose objects
+stay free and whose guard stays true eventually takes effect: its strand can
 then step (`atomicStep`).
 
 Weak fairness admits starvation. A begun statement that can take effect only
-while no other strand holds its object may lose that ability before each of
-its turns and never take effect: the contention case of
+while no other strand holds any of its objects may lose that ability before
+each of its turns and never take effect: the contention case of
 `Fixtures/Starvation.lean` has such an execution, which is fair
 (`contention_fair_not_starvationFree`). WAIT-2 promises that such a statement
 takes effect, and `StarvationFree` states that part of its promise.
@@ -1134,9 +1134,9 @@ def AtStatement (m : Machine P) (s : StrandId) (o : ObjId) (h : Atomic) (next : 
   ∃ st seen, m.strand? s = some st ∧ st.mode = .atomic o h seen next
 
 /-- The value at `m` of the guard of a statement on `o` with the header `h`:
-its test on the object's state and on the values the one-word cells it reads
-hold then; false where such a cell holds no value or the test is
-not defined. A header with no guard has the test that is true. -/
+its test on the states of all the objects the statement names (`h.held o`)
+and on the values the one-word cells it reads hold then; false where such a
+cell holds no value or the test is not defined. A header with no guard has the test that is true. -/
 def guardNow (m : Machine P) (o : ObjId) (h : Atomic) : Bool :=
   match h.words.mapM m.store.get? with
   | some vs =>
@@ -1149,9 +1149,9 @@ def guardNow (m : Machine P) (o : ObjId) (h : Atomic) : Bool :=
 /-- An unbounded execution `ms` is free of starvation under `drivers` drivers
 when, while at most that many contexts compute for ever (`BoundedComputing`)
 and every statement's block ends (`BlocksEnd`), each atomic statement that has
-begun, and that has no guard or whose guard is true in its object's state and
-in the words its header names, none for a source's statement [SHARE-2], at
-every turn from some turn on, takes effect: at some later turn its strand is no
+begun, and that has no guard or whose guard is true in the states of the
+objects it names and in the words its header names, none for a source's
+statement [SHARE-2], at every turn from some turn on, takes effect: at some later turn its strand is no
 longer at that statement, unless the execution has ended [EXEC-8] or met
 exhaustion [SCOPE-3] by then.
 

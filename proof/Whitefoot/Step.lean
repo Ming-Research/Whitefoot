@@ -47,11 +47,11 @@ inductive Test where
 
 -- spec SHARE-1 00eb04b496506146
 -- spec SHARE-3 8a040f393bd3b2a1
-/-- What an atomic statement's header gives the machine: whether its handle
-is read-only [SHARE-1], one-word cells to read before the statement's point,
-each read a step of its own, and the test the point evaluates with the values
-those reads observed. SHARE-2 admits no guard that reaches a one-word cell, so
-the header of a source's statement names none (`atomicHeaderBy_words`): the
+/-- What an atomic statement's header gives the machine: whether its target's
+handle is read-only [SHARE-1], the objects it names beside its target,
+one-word cells to read before the statement's point, each read a step of its
+own, and the test the point evaluates with the values those reads observed.
+SHARE-2 admits no guard that reaches a one-word cell, so the header of a source's statement names none (`atomicHeaderBy_words`): the
 machine runs headers wider than the language's. A statement with no guard
 reads no word and tests `true`. -/
 structure Atomic where
@@ -157,10 +157,11 @@ inductive Control (P : Type) where
   releases a frozen value [SHARE-1] but its end of life. -/
   | scopeExit (ends : List String) (rel : List (Place × (Owned → List ObjId))) (next : P)
   /-- Begin an atomic statement on the object `target`, whose handle the row
-  read: from this step the statement counts as one handle of the object
-  until it completes [EXEC-2]; its guard's reads of one-word cells are steps
-  of their own, and it takes effect at a later step, when no other statement
-  holds the object and its guard is true [SHARE-3]. -/
+  read, and on each object the header names beside it: from this step the
+  statement counts as one handle of each until it completes [EXEC-2]; its
+  guard's reads of one-word cells are steps of their own, and it takes effect
+  at a later step, when no other statement holds any of these objects and its
+  guard is true [SHARE-3]. -/
   | atomicBegin (target : ObjId) (header : Atomic) (next : P)
   /-- Complete the executing atomic statement. -/
   | atomicEnd (next : P)
@@ -262,18 +263,20 @@ inductive RowResult (P : Type) where
   | ok (s : Store) (events : List RowEvent) (c : Control P)
   | stuck (why : String)
 
-/-- What a strand's step reaches besides its own bindings: the object its
-executing atomic statement holds, whether that statement's handle is
-read-only, and, for an overlapped member, each cell it accumulates with the
-copy that stands for it [WAIT-2]. -/
+/-- What a strand's step reaches besides its own bindings: the objects its
+executing atomic statement holds, the statement's target first; whether the
+target's handle is read-only; and, for an overlapped member, each cell it
+accumulates with the copy that stands for it [WAIT-2]. -/
 structure StrandReach where
   holding : List ObjId := []
   readOnly : Bool := false
   redirect : List (Place × Place) := []
 
 -- spec SHARE-2 18ef00b7a68701b6
-/-- The objects a write, consumption or claim is admitted under: a statement
-whose handle is read-only holds its object's state for reads only. -/
+/-- The objects a write, consumption or claim is admitted under: the target of
+the statement, the first object it holds, where the target's handle is not
+read-only. A statement holds the state of each object beside its target for
+reads only, and that of a target named through a read-only handle too. -/
 def StrandReach.writeHolding (r : StrandReach) : List ObjId :=
   if r.readOnly then [] else r.holding.take 1
 

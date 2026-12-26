@@ -1769,10 +1769,10 @@ holds: its target and the objects it names beside the target [SHARE-2]. -/
 -- spec SHARE-3 e21f139e01feccd2
 -- spec SHARE-3 58ab9b2c85edb0e3
 /-- [SHARE-3]: no two strands hold one object at once, so a statement's guard
-and block execute with exclusive access to its object's state; and two
-strands that have not completed reach that state only within one statement:
-the strand that holds the object and the members of sites in its block that
-it started, whose ids it prefixes (`Strand.within`). The machine holds the
+and block execute with exclusive access to the state of every object it holds;
+and two strands that have not completed reach such a state only within one
+statement: the strand that holds the object and the members of sites in its
+block that it started, whose ids it prefixes (`Strand.within`). The machine holds the
 whole state; an implementation that holds less gives these outcomes. -/
 def AtomicExclusive : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m : Machine P) (o : ObjId) (x y : Strand P),
@@ -1787,9 +1787,11 @@ def stepEvents {P : Type} (m m' : Machine P) : List Event :=
 
 -- spec SHARE-3 e21f139e01feccd2
 /-- [SHARE-3]: a statement takes effect at a step at which its guard is true,
-on its object's state then and on the value each of its reads of a one-word
-cell observed, every read made before; a source's guard reads no such cell
-[SHARE-2], so its test depends on the state alone. -/
+on the states then of all the objects it holds and on the value each of its
+reads of a one-word cell observed, every read made before; a source's guard
+reads no such cell [SHARE-2], so its test depends on those states alone. The
+step has an effect event for each object the statement holds, and this is said
+of each of them, the target's or another's. -/
 def GuardHoldsAtEffect : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId) (o : ObjId) (point : Bool),
     Reaches c env (Machine.start c) m → stepBy c env m s = some m' →
@@ -1827,11 +1829,13 @@ def GuardChangesOnlyByWrites : Prop :=
 
 -- spec SHARE-1 00eb04b496506146
 -- spec SHARE-2 18ef00b7a68701b6
-/-- [SHARE-1, SHARE-2]: a strand executing a statement on a read-only handle,
-or a member of a site in such a statement's block, makes no step that writes,
-replaces, exchanges or consumes its object's state while the object lives: a
-statement counts as one handle of its object until it completes [EXEC-2],
-and a release its end of life owes consumes the state (`readOnlyRelease`). -/
+/-- [SHARE-1, SHARE-2]: a strand executing a statement, or a member of a site
+in the statement's block, makes no step that writes, replaces, exchanges or
+consumes the state of an object the statement holds beside its target, whatever
+the target's handle is, nor that of the target where its handle is read-only,
+while the object lives. The target is the first object held. A statement counts
+as one handle of each object it holds until it completes [EXEC-2], and a
+release an object's end of life owes consumes its state (`readOnlyRelease`). -/
 def ReadOnlyNeverWrites : Prop :=
   ∀ (C P : Type) [Code C P] (c : C) (env : Env) (m m' : Machine P) (s : StrandId) (st : Strand P)
     (o : ObjId),

@@ -261,10 +261,10 @@ def StepCountsFromEvents : Prop :=
       m'.hostDone = m.hostDone + (stepEvents m m').countP Event.host ∧
       m'.ends = m.ends + (stepEvents m m').countP Event.ending
 
-/-- What the test of a begun atomic statement's guard reads: the statement's
-object, which no other strand may hold; the one-word cells whose words the
-guard has read, whose counts of claims say whether it reads them again; and
-the places the test reads [SHARE-3]. -/
+/-- What the test of a begun atomic statement's guard reads: the objects the
+statement names, none of which another strand may hold; the one-word cells
+whose words the guard has read, whose counts of claims say whether it reads
+them again; and the places the test reads [SHARE-3]. -/
 structure GuardReads where
   objects : List ObjId
   words : List Place
@@ -327,9 +327,9 @@ left scope [REF-2]; of each object its events name, what the event reads of
 its record: the count of claims at an access of its word, whether it has a
 handle left where the event only adds one, and its kind, life, handles and
 release walk at every other use; what the test of a guard reads
-(`Machine.guardReads`): whether another strand holds the statement's object,
-the counts of claims of the guard's words and the places the test reads; and,
-at each place of the order of host effects that the step's host effects take,
+(`Machine.guardReads`): whether another strand holds each of the statement's
+objects, the counts of claims of the guard's words and the places the test
+reads; and, at each place of the order of host effects that the step's host effects take,
 one for each of its host events, whether the host's termination has come
 [HOST-2] (`terminatesBy`), which a host effect reads and the termination
 takes. -/
@@ -474,9 +474,9 @@ def HeldObjectsLive : Prop :=
       ∃ ob, m.obj? o = some ob ∧ ob.live = true
 
 /-- #1629. Run alone from its actual launch, a member that has not completed
-reaches only live objects through a statement: the object its own atomic
-statement holds, or the one its starter's statement holds, which counts as
-one of the object's handles until it completes [SHARE-2, SHARE-3, EXEC-2]. -/
+reaches only live objects through a statement: those its own atomic statement
+holds, or those its starter's statement holds, which counts as one handle of
+each until it completes [SHARE-2, SHARE-3, EXEC-2]. -/
 def SoloHeldObjectsLive : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m → m.ended = none →
@@ -880,9 +880,9 @@ theorem StepLabel.Alike.trans {x y z : StepLabel} (h₁ : x.Alike y) (h₂ : y.A
 
 /-- Whether an event leaves what a guard's test read as it was: it claims none
 of the guard's words, is neither the point nor the completion of a statement
-on the guard's object, and writes or consumes no place that overlaps one the
-test read. A handle of the object may be added or end: the test reads neither
-count. -/
+on any of the guard's objects, and writes or consumes no place that overlaps
+one the test read. A handle of such an object may be added or end: the test
+reads neither count. -/
 def GuardReads.Keeps (g : GuardReads) (e : Event) : Prop :=
   (∀ i ∈ g.objects, (∀ point, e.kind ≠ .atomicEffect i point) ∧ e.kind ≠ .atomicEnd i) ∧
     ∀ a, e.kind = .access a →
@@ -2288,8 +2288,8 @@ def Pending.onStack (b : MemberSite P) (z : StrandId) : Pending → Pending
 
 /-- The child still runs, as strand `t` at `u`. Its frames sit above the
 suffix on the starter, which keeps every other part of its record but the
-mode, the queue, the object its own statement holds and the steps. The two
-reach the same object and the same places but the child's copies, and their
+mode, the queue, the objects its own statement holds and the steps. The two
+reach the same objects and the same places but the child's copies, and their
 queues agree but for the cleanup of objects older than the replay, each step
 the child owes standing for one the starter owes (`Pending.onStack`). The
 child's activations are the starter's above the suffix, every other
