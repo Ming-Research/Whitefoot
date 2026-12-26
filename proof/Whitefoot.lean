@@ -1,5 +1,6 @@
 import Whitefoot.Value
 import Whitefoot.Sparse
+import Whitefoot.ElementKeys
 import Whitefoot.Prelude.Maps
 import Whitefoot.Prelude.MapRows
 import Whitefoot.Store
