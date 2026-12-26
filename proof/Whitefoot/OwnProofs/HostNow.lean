@@ -10,14 +10,15 @@ writes keep every frame of the strand at the state the calling node leaves
 (`now_level`), so the edge takes the calling frame on (`now_agrees`,
 `now_shares`), and the states the strand holds keep their shape (`now_fits`).
 A call that waits writes nothing, and `waiting_fits` gives the same of it with
-the place of its outcome open.
+the place of its outcome open. The storage of the entry's caller keeps its types
+in the same way (`call_lent`).
 -/
 
 namespace Kernel
 namespace HostSites
 
 open HostPlaces HostWrites RowKept WaitingWrites WaitingKept
-open Realized (OpenAs StackStatesFit HeaderFit OpenFit)
+open Realized (OpenAs StackStatesFit HeaderFit OpenFit CallerFit)
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
@@ -246,6 +247,65 @@ theorem call_fits {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : 
   cases waits with
   | true => exact waiting_fits h frames ctl
   | false => exact now_fits h frames below ctl
+
+/-! ## The storage of the entry's caller -/
+
+/-- The bindings of the entry's caller are as they were where the strand that
+steps is not the entry's. -/
+theorem others_lent {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} (from_ : R.StepFrom m s st m')
+    (owes : st.pending = []) : ∀ y ∈ m.strands, y.id ≠ st.id → y.frames ≠ [] → y.id = [] → ∀ x t,
+      R.nodeOf.callerTy (callerRoot x) = some t → RootKept.Same (callerRoot x) m.store m'.store := by
+  intro y hy ne busy root x _ _
+  rw [ExitOthers.strand_id from_.2.2.1] at ne
+  exact (OtherStrands.same_of_quiet (src := .strand s) from_.1.2.2.1 from_.2.2.2.1
+    (OtherStrands.step_quiet from_ owes ne (OtherRoots.strand_of from_.1 hy) busy)).root (callerRoot x) root.symm
+
+theorem now_lent (from_ : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frames = d.f :: callers)
+    (below : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) (ctl : d.ctl = .host name args false dest writes n) :
+    CallerFit d.R m' := by
+  obtain ⟨N, e, level, strands, eq⟩ := now_level from_ stack below ctl
+  have stored : m'.store = N.store := by rw [eq]; rfl
+  have replaced : m'.strands = Strands.setL d.m.strands (wentOn d callers n) := by
+    rw [eq, ← strands]
+    rfl
+  exact ReturnPlaces.set_kept_one (st := d.st) (ReturnPlaces.callerFit d.reached d.history) replaced rfl
+    (Strand.awaited_run d.running.2.2.2.2.1) (others_lent from_ d.running.2.2.2.1)
+    (ReturnPlaces.callerKept_head (f := d.f) (f' := { d.f with point := n }) rfl (level.lends stored fun h => h))
+
+theorem waiting_lent (from_ : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frames = d.f :: callers)
+    (below : d.R.SuspendedAgree d.m d.st.frames [] d.f callers) (ctl : d.ctl = .host name args true dest writes n) :
+    CallerFit d.R m' := by
+  obtain ⟨h⟩ := host_call d ctl
+  have level := level_row stack below h
+  have res := d.ran
+  rw [ctl] at res
+  obtain ⟨m2, e, control, eq⟩ := rowStep_of_stepFrom from_ d.running.2.2.2.1 d.running.2.2.2.2.1 stack res
+  simp only [applyControl, ↓reduceIte] at control
+  split at control
+  · cases control
+  cases control
+  have stored : m'.store = (RowControl.rowMachine d).store := by
+    rw [eq]
+    exact Machine.emit_store _ _ _
+  refine ReturnPlaces.set_lent_one (st := d.st) (ReturnPlaces.callerFit d.reached d.history) (st' :=
+    { wentOn d callers n with mode := .host (d.m.counts d.f.origin).hostCalls dest writes n none }) ?_ rfl
+    (others_lent from_ d.running.2.2.2.1)
+    (ReturnPlaces.callerKept_head (f := d.f) (f' := { d.f with point := n }) rfl (level.lends stored fun h => h))
+  rw [eq]
+  show Strands.setL (Machine.emit _ _ _).strands _ = _
+  rw [Machine.emit_strands, Strands.setCounts_strands, Machine.afterRow_strands]
+  simp only [Machine.afterRow_counts]
+
+/-- A host call keeps the storage of the entry's caller. -/
+theorem call_lent {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+    {callers : List (Frame P)} {store : Store} {evs : List RowEvent} (from_ : R.StepFrom m s st m')
+    (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    (res : R.result m st f = .ok store evs (.host name args waits dest writes n)) : CallerFit R m' := by
+  refine of_row (Goal := fun R => CallerFit R m') from_ run.2.2.2.1 run.2.2.2.2.1 stack res (fun _ e => by cases e)
+    fun d h frames below ctl => ?_
+  cases waits with
+  | true => exact waiting_lent h frames below ctl
+  | false => exact now_lent h frames below ctl
 
 end HostSites
 end Kernel
