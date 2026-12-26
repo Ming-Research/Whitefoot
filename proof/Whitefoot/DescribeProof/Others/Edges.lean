@@ -20,7 +20,7 @@ over the acts `symEdgesOf` gives.
 namespace Kernel.DescribeProof.AtomicPoints
 
 open _root_.Kernel.DescribeProof.Formed hiding Plain Goes
-open Opening (opening Closed HoldsClosed opening_binder closed_append closed_nil closed_cons closed_map closed_flat
+open Opening (opening HoldsClosed opening_binder closed_append closed_nil closed_cons closed_map closed_flat
   closed_rootless value_holds matched_holds bind_closed openedAt)
 
 variable {σ : StateSetting} {f : SourceFn} {pt : SourcePt} {a : SPos}
@@ -68,7 +68,7 @@ theorem aims_open (flat : Flat f.body) (l : Live f pt a) {r : Arrival} (h : Fits
 point is open, and the acts that take a call's result open none. -/
 def Inner (f : SourceFn) (pt : SourcePt) (es : List (SymEdge σ)) : Prop :=
   ∀ e ∈ es, (e.exit = none → ∀ a, Live f pt a → Open f.body a e.dst.pos e.dst.phase) ∧
-    ∀ c, e.call = some c → Closed c.after
+    ∀ c, e.call = some c → Opening.Closed c.after
 
 theorem inner_nil : Inner (σ := σ) f pt [] := fun _ h => by cases h
 
@@ -103,24 +103,30 @@ theorem mkEdge_is {established : List String} {k : Nat} {q : Option Arrival} {ac
         (call = none → e.call = none ∧ e.acts = acts ++ RootTypes.leaving left) ∧
         ∀ c, call = some c → e.call = some { c with after := c.after ++ RootTypes.leaving left } := by
   unfold mkEdge at he
-  obtain ⟨t, at_, he⟩ := List.mem_map.1 he
+  obtain ⟨⟨⟨pos, phase⟩, passed⟩, at_, he⟩ := List.mem_map.1 he
   obtain ⟨r, found, goes⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 at_)
-  subst goes
+  refine ⟨r, found, ?_⟩
+  rw [goes]
+  dsimp only at he ⊢
   cases call with
   | none =>
     subst he
-    exact ⟨r, found, rfl, rfl, rfl, _, fun _ => ⟨rfl, rfl⟩, fun _ h => by cases h⟩
+    exact ⟨rfl, rfl, rfl, leavingRootsBy posInfo f pt.pos pt.phase pos phase established, fun _ => ⟨rfl, rfl⟩,
+      fun _ h => by cases h⟩
   | some c =>
     subst he
-    exact ⟨r, found, rfl, rfl, rfl, _, fun h => by cases h, fun _ h => by cases h; rfl⟩
+    refine ⟨rfl, rfl, rfl, leavingRootsBy posInfo f pt.pos pt.phase pos phase established, fun h => ?_, fun c' h => ?_⟩
+    · cases h
+    · cases h
+      rfl
 
-theorem closed_leaving (left : List String) : Closed (RootTypes.leaving (σ := σ) left) := closed_map fun _ => rfl
+theorem closed_leaving (left : List String) : Opening.Closed (RootTypes.leaving (σ := σ) left) := closed_map fun _ => rfl
 
-theorem no_call {c : SymCall σ} (h : (none : Option (SymCall σ)) = some c) : Closed c.after := by cases h
+theorem no_call {c : SymCall σ} (h : (none : Option (SymCall σ)) = some c) : Opening.Closed c.after := by cases h
 
 theorem mkEdge_inner (flat : Flat f.body)
     {established : List String} {k : Nat} {q : Option Arrival} {acts : List (Act σ)} {call : Option (SymCall σ)}
-    {owns : List (String × String)} (goes : Aims f pt q) (after : ∀ c, call = some c → Closed c.after) :
+    {owns : List (String × String)} (goes : Aims f pt q) (after : ∀ c, call = some c → Opening.Closed c.after) :
     Inner f pt (mkEdge f pt established k q acts call owns) := by
   intro e he
   obtain ⟨r, found, pos, phase, _, left, none_, some_⟩ := mkEdge_is he
@@ -233,16 +239,16 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
   have hNext : Aims f pt next := aims_follow _
   have hResume : Aims f pt resume := aims_resume hNext
   have hAgain : Aims f pt again := aims_own rfl
-  have hEdge : ∀ (k : Nat) q acts call owns, Aims f pt q → (∀ c, call = some c → Closed c.after) →
+  have hEdge : ∀ (k : Nat) q acts call owns, Aims f pt q → (∀ c, call = some c → Opening.Closed c.after) →
       Inner f pt (edge k q acts call owns) := fun _ _ _ _ _ h h' => mkEdge_inner flat h h'
-  have hWith : ∀ est (k : Nat) q dc after holder, Aims f pt q → Closed after →
+  have hWith : ∀ est (k : Nat) q dc after holder, Aims f pt q → Opening.Closed after →
       Inner f pt (callEdgeWith est k q dc after holder) := by
     intro est k q dc after holder h h'
     simp only [callEdgeWith]
     split
     · exact mkEdge_inner flat h fun _ e => by cases e; exact h'
     · exact inner_nil
-  have hCall : ∀ (k : Nat) q dc after holder, Aims f pt q → Closed after →
+  have hCall : ∀ (k : Nat) q dc after holder, Aims f pt q → Opening.Closed after →
       Inner f pt (callEdge k q dc after holder) := fun k q dc after holder h h' => hWith [] k q dc after holder h h'
   have hOnEdge : ∀ est (k : Nat), Aims f pt (onEdge est k) := by
     intro est k
@@ -250,11 +256,11 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
     exact aims_target aims_test
   have hBranches : ∀ acts c, Inner f pt (branches acts c) := fun acts c =>
     inner_append (hEdge _ _ _ _ _ (hOnEdge _ _) fun _ => no_call) (hEdge _ _ _ _ _ (hOnEdge _ _) fun _ => no_call)
-  have hSteps : ∀ after v m, Closed after → HoldsClosed m → ∀ y ∈ armSteps after v m, Closed y.1 := by
+  have hSteps : ∀ after v m, Opening.Closed after → HoldsClosed m → ∀ y ∈ armSteps after v m, Opening.Closed y.1 := by
     intro after v m ha hm
     simp only [armSteps]
-    have getD_all : ∀ {o : Option (List (List (Act σ) × List String))}, (Gives o fun ys => ∀ y ∈ ys, Closed y.1) →
-        ∀ y ∈ o.getD [], Closed y.1 := by
+    have getD_all : ∀ {o : Option (List (List (Act σ) × List String))}, (Gives o fun ys => ∀ y ∈ ys, Opening.Closed y.1) →
+        ∀ y ∈ o.getD [], Opening.Closed y.1 := by
       intro o h
       cases o with
       | none => exact fun _ no => absurd no List.not_mem_nil
@@ -271,7 +277,7 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
     intro acts after v m
     simp only [armEdges]
     exact inner_zip fun ⟨steps, est⟩ _ k => mkEdge_inner flat (hOnEdge _ _) fun _ => no_call
-  have hReturned : ∀ x ∈ returned, Aims f pt (some x.1) ∧ Closed x.2 := by
+  have hReturned : ∀ x ∈ returned, Aims f pt (some x.1) ∧ Opening.Closed x.2 := by
     intro x hx
     simp only [returned, List.mem_map, Option.mem_toList] at hx
     obtain ⟨p, via, rfl⟩ := hx
@@ -282,10 +288,10 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
       split
       · exact closed_map fun _ => rfl
       · exact closed_nil
-  have hSucceeded : ∀ v, Closed (succeeded v) := fun v => closed_flat fun x _ =>
+  have hSucceeded : ∀ v, Opening.Closed (succeeded v) := fun v => closed_flat fun x _ =>
     closed_cons rfl (closed_cons (opening_binder _ _ _ _ _) (closed_cons rfl
       (closed_cons (opening_binder _ _ _ _ _) (closed_cons rfl closed_nil))))
-  have hFailed : ∀ v, Closed (failed v) := by
+  have hFailed : ∀ v, Opening.Closed (failed v) := by
     intro v
     simp only [failed]
     refine closed_cons rfl ?_
@@ -294,7 +300,7 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
     | some p =>
       obtain ⟨ty, k⟩ := p
       exact closed_cons (opening_binder _ _ _ _ _) (closed_cons rfl (closed_cons rfl (closed_cons rfl closed_nil)))
-  have hEnding : ∀ (k : Nat) acts call, (∀ c, call = some c → Closed c.after) → Inner f pt (ending k acts call) := by
+  have hEnding : ∀ (k : Nat) acts call, (∀ c, call = some c → Opening.Closed c.after) → Inner f pt (ending k acts call) := by
     intro k acts call h e he
     simp only [ending] at he
     obtain ⟨x, _, rfl⟩ := List.mem_map.1 he
@@ -305,7 +311,7 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
     split
     · exact hEnding _ _ _ fun _ => no_call
     · exact inner_flat fun x hx => hEdge _ _ _ _ _ (hReturned x hx).1 fun _ => no_call
-  have hReturningCall : ∀ (k : Nat) dc after holder, Closed after → Inner f pt (returningCall k dc after holder) := by
+  have hReturningCall : ∀ (k : Nat) dc after holder, Opening.Closed after → Inner f pt (returningCall k dc after holder) := by
     intro k dc after holder h
     simp only [returningCall]
     split
@@ -327,9 +333,9 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
     split
     · exact inner_map (fun _ => ⟨rfl, rfl, rfl⟩) (hEdge _ _ _ _ _ h fun _ => no_call)
     · exact inner_nil
-  have hListed : ∀ acts, listed = some acts → Closed acts := by
+  have hListed : ∀ acts, listed = some acts → Opening.Closed acts := by
     intro acts h
-    suffices Gives listed Closed from this _ h
+    suffices Gives listed Opening.Closed from this _ h
     simp only [listed]
     refine gives_bind (gives_any _) fun _ _ => gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
     refine gives_bind (gives_any _) fun _ _ => gives_some ?_
@@ -338,7 +344,7 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
     exact closed_cons rfl (closed_cons (opening_binder _ _ _ _ _) closed_nil)
   have hUpdate : ∀ {dc : DeclaredCall σ} {u : UpdateCall} {ver : String} {acts : List (Act σ)} {info : CallInfo σ}
       {put : Act σ}, updateActs rd fuel dc u nm (nm0 "result") (nm0 "call") ver = some (acts, info, put) →
-      ∀ c : SymCall σ, some { info, after := [put] } = some c → Closed c.after := by
+      ∀ c : SymCall σ, some { info, after := [put] } = some c → Opening.Closed c.after := by
     intro dc u ver acts info put h c e
     cases e
     exact closed_rootless (rootless_one (RootTypes.update_rootless h).2)
@@ -431,7 +437,8 @@ theorem stmtEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
       | exact fun _ l => absurd at_ l.twelve
 
 theorem listEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ)
-    (fuel : Nat) (es : List Tree) (i : Nat) (second : Bool) (flat : Flat f.body) : Inner f pt (listEdges prm sp src f pt rd fuel es i second) := by
+    (fuel : Nat) (es : List Tree) (i : Nat) (second : Bool) (flat : Flat f.body) :
+    Inner f pt (listEdges prm sp src f pt rd fuel es i second) := by
   unfold listEdges
   extract_lets nm value
   have hValue : ∀ rd e leaves, Inner f pt (value rd e leaves) := by
@@ -459,7 +466,8 @@ theorem listEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : So
     · split
       · exact hValue _ _ _
       · split
-        · exact mkEdge_inner flat (aims_own (by simp only [closedPhase, Bool.or_eq_false_iff, beq_eq_false_iff_ne]; omega)) fun _ => no_call
+        · exact mkEdge_inner flat (aims_own (by simp only [closedPhase, Bool.or_eq_false_iff, beq_eq_false_iff_ne]; omega))
+            fun _ => no_call
         · exact inner_nil
 
 /-! ## The edges of a point -/
@@ -495,11 +503,13 @@ theorem symEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
               (s0.stmt.tokens.length * 4 + 8) flat at' e0 mem
             split
             · rename_i c called
-              refine ⟨fun no a l => inner.1 no a ⟨l.around, rfl, by decide⟩, fun c' e => ?_⟩
+              refine ⟨fun no a l => inner.1 no a ⟨l.around, rfl, show (0 : Nat) ≠ 12 by decide⟩, fun c' e => ?_⟩
               cases e
               exact closed_append (inner.2 c called) (closed_map fun _ => rfl)
             · rename_i called
-              exact ⟨fun no a l => inner.1 no a ⟨l.around, rfl, by decide⟩, fun c e => by rw [show e0.call = some c from e] at called; cases called⟩
+              exact ⟨fun no a l => inner.1 no a ⟨l.around, rfl, show (0 : Nat) ≠ 12 by decide⟩, fun c e => by
+                rw [show e0.call = some c from e] at called
+                cases called⟩
           · exact stmtEdges_inside _ _ _ _ _ _ flat at'
 
 /-! ## The edges that complete an atomic statement -/
@@ -533,18 +543,12 @@ theorem stmtEdges_twelve {prm : RowParams} {sp : SourceStateParams σ} {src : So
   have early : (leavePhase 0 ≤ 12) = False := eq_false (by decide)
   simp only [stmtEdges, early, ↓reduceIte] at he
   split at he
-  all_goals first
-    | contradiction
-    | skip
-  all_goals first
-    | (split at he
-       · rename_i b x target found
-         obtain ⟨c, around, found⟩ := Option.bind_eq_some_iff.1 found
-         obtain ⟨t, stands, same⟩ := Option.map_eq_some_iff.1 found
-         obtain ⟨rfl, targets⟩ := Prod.mk.inj same
-         exact ⟨c, t, x, target, around, stands, targets, mkEdge_lets e he⟩
-       · cases he)
-    | (exfalso; simp_all; done)
+  · rename_i b x target found
+    obtain ⟨c, around, found⟩ := Option.bind_eq_some_iff.1 found
+    obtain ⟨t, stands, same⟩ := Option.map_eq_some_iff.1 found
+    obtain ⟨rfl, targets⟩ := Prod.mk.inj same
+    exact ⟨c, t, x, target, around, stands, targets, mkEdge_lets e he⟩
+  · cases he
 
 theorem symEdges_twelve {prm : RowParams} {sp : SourceStateParams σ} {src : Source} (twelve : pt.phase = 12) :
     ∀ e ∈ symEdgesOf prm sp src f pt, ∃ b t x target,
@@ -625,7 +629,7 @@ theorem symEdges_first {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
         · rw [at1, at2]
           exact enter_inside stands (around.imp_right fun e => ⟨e, e ▸ atomic⟩) enters
         · rw [(none_ rfl).2] at mem
-          have quiet : ∀ {l : List (Act σ)}, Closed l → act ∈ l → opening act = false := fun h m => h act m
+          have quiet : ∀ {l : List (Act σ)}, Opening.Closed l → act ∈ l → opening act = false := fun h m => h act m
           simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at mem
           rcases mem with ((mem | mem | mem | mem | mem) | mem) | mem
           · exact .inl (quiet (closed_rootless (place_rootless (by assumption))) mem)
@@ -636,9 +640,9 @@ theorem symEdges_first {prm : RowParams} {sp : SourceStateParams σ} {src : Sour
             exact .inl rfl
           · subst mem
             exact .inl (opening_binder _ _ _ _ _)
-          · refine .inl (quiet (Opening.gives_use (Q := Closed) (by assumption) ?_) mem)
+          · refine .inl (quiet (Opening.gives_use (Q := Opening.Closed) (by assumption) ?_) mem)
             split
-            · exact gives_map (Q := fun x => Closed x.1) (fun ⟨_, _⟩ found => closed_rootless (expr_rootless found))
+            · exact gives_map (Q := fun x => Opening.Closed x.1) (fun ⟨_, _⟩ found => closed_rootless (expr_rootless found))
                 fun ⟨_, _⟩ h => closed_append h (closed_cons rfl closed_nil)
             · exact gives_some closed_nil
           · exact .inl (quiet (closed_leaving left) mem)
