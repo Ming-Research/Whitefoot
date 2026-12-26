@@ -11,8 +11,8 @@ A counted loop may overlap when the derivation proves the accesses of any two of
 - replaced: admitting only elements under one affine map per root, or subranges of one stride partition, was on main; the owner changed it, because what separates two accesses is a proof about their positions, not the form in which they are written.
 
 ### decision element-loops-read-root-measures
-A counted loop in the affine-element or proved-range family may read the measures of the root or origin it writes, also through a helper's declared row.
-- replaced: Refusing reads of a written root's measures in these families was on main; the owner changed it, because the reads touch descriptor words that no admitted iteration writes, and making the writer hoist the read withheld permission from the same independent work.
+A counted loop that writes elements may read the measures of the root it writes, also through a helper's declared row.
+- replaced: Refusing reads of a written root's measures was on main; the owner changed it, because the reads touch descriptor words that no admitted iteration writes, and making the writer hoist the read withheld permission from the same independent work.
 
 ### decision apart-certificates-prove-scatter
 A counted loop may carry an `apart(i, j) { use ...; }` certificate, an obligation of the one derivation, whose steps take part in proving its iterations' accesses disjoint.

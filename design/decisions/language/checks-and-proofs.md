@@ -139,7 +139,7 @@ A map's entries carry no type invariant, a key being no integer offset, so a val
 
 ### decision range-references-carry-element-invariants
 The run a `&[T]` or a `&Run<T>` names carries its elements' type invariants: a call owes them, the callee may use them, and an exit owes them again once the run is written.
-- replaced: a range reference carrying nothing, in the draft, was on main; the owner changed it, because a caller could not hand its container on after a callee wrote part of it, and a generic function could not state the clause it needed.
+- replaced: a range reference carrying nothing was on main; the owner changed it, because a caller could not hand its container on after a callee wrote part of it, and a generic function could not state the clause it needed.
 
 ### decision constructions-hold-what-they-are-given
 The result of a construction holds what it was given: a box's or frozen object's content, each converted element at its index, and the value at every index of filled storage.

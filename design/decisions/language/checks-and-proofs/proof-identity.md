@@ -14,7 +14,7 @@ A borrowed page keeps the length it had at its formation, and a direct page sele
 
 ### decision both-orders-of-a-product-are-one-value
 An exact multiplication of the same two values in either order is one value, and no other operation's operands may change places.
-- replaced: counting the two orders as two values in the draft was on main; the owner changed it, because a proof may then name either product, and arms that compute one order each still give the step its product.
+- replaced: counting the two orders as two values was on main; the owner changed it, because a proof may then name either product, and arms that compute one order each still give the step its product.
 - rejected: an agent proposed that only a scaled step know the two results equal; the owner rejected it, because the step would hold a fact nobody wrote and arms that compute one order each would still prove nothing.
 - rejected: an agent proposed that a scaled step use the product with the multiplicity first; the owner rejected it, because an unrelated multiplication elsewhere could make a proof that names the other product fail.
 

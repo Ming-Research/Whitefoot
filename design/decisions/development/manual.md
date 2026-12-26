@@ -1,6 +1,6 @@
 # The language manual
 
-What `docs/manual/` is, how it is arranged, what it states while the compiler still judges by the active specification, and the language it is written in.
+What `docs/manual/` is, how it is arranged, and the language it is written in.
 
 ### decision manual-follows-the-entry-shape
 The manual has 15 chapters by what a writer does; each entry is one boundary with an accepted and a one-place rejected example, except chapter 15, which states what acceptance does not judge.
@@ -15,7 +15,3 @@ The manual has 15 chapters by what a writer does; each entry is one boundary wit
 ### decision manual-is-in-chinese
 The manual's text is Chinese under ASCII file names, and the English check passes Han characters only in the text of its Markdown files.
 - replaced: The English check rejecting Han characters in every tracked file outside the archive and the README translation was on main; the owner changed it, because the manual is written in Chinese for the owner who reviews each change.
-
-### decision manual-reserved-word-table-follows-the-active-specification
-The manual's reserved-word table lists every word the active specification reserves, and a gate test checks each word against the compiler and each class against the specification.
-- rejected: an agent proposed leaving out `held`, which the redesigned specification no longer reserves, until the switch; the owner rejected it, because writers meet the current compiler, which refuses `held` as a name, and a table without it would let them try it.

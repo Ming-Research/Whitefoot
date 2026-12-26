@@ -82,7 +82,7 @@ A step changes the places it writes, except those whose value an operation table
 
 ### decision table-calls-give-their-rows-values
 A table row's call gives its written places and result what its cells give, an exchange gives each place the other's old value, and the rest is unknown unless a construction gives it.
-- replaced: giving every place a table call writes, and its result, an unknown value, in the draft, was on main; the overseer changed it for the owner, because programs whose moved value keeps its known facts would be refused, against the draft's expected verdicts.
+- replaced: giving every place a table call writes, and its result, an unknown value was on main; the overseer changed it for the owner, because programs whose moved value keeps its known facts would be refused, against the draft's expected verdicts.
 - rejected: an agent proposed naming only whole moved values: an exchange's two, a placed argument and a taken element; the overseer rejected it for the owner, because shifted and appended elements would stay unknown and the rule would read as special cases for a few operations.
 
 ### decision a-type-with-no-variant-gives-no-range-fact
