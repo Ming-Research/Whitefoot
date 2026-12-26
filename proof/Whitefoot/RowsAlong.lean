@@ -784,6 +784,16 @@ private theorem zip_value {α : Type} (l : List α) (g : α → Place) (v : Owne
     (l.map fun x => (g x).renamed f).zip [Held.owned v] =
       ((l.map g).zip [Held.owned v]).map fun w => (w.1.renamed f, w.2.renamed f) := zip_held l g [.owned v]
 
+private theorem zip_ref {α : Type} (l : List α) (g : α → Place) (q : Place) (ks : List Place) :
+    (l.map fun x => (g x).renamed f).zip [Held.ref (q.renamed f) (ks.map (Place.renamed f))] =
+      ((l.map g).zip [Held.ref q ks]).map fun w => (w.1.renamed f, w.2.renamed f) := zip_held l g [.ref q ks]
+
+private theorem zip_range {α : Type} (l : List α) (g : α → Place) (b : RunBase) (es ks : List Place) :
+    (l.map fun x => (g x).renamed f).zip
+        [Held.range ⟨b.toPlace.renamed f, b.keyed⟩ (es.map (Place.renamed f)) (ks.map (Place.renamed f))] =
+      ((l.map g).zip [Held.range b es ks]).map fun w => (w.1.renamed f, w.2.renamed f) :=
+  zip_held l g [.range b es ks]
+
 private theorem zip_values {α : Type} (l : List α) (g : α → Place) (vs : List Owned) :
     (l.map fun x => (g x).renamed f).zip (vs.map Held.owned) =
       ((l.map g).zip (vs.map Held.owned)).map fun w => (w.1.renamed f, w.2.renamed f) := by
@@ -858,6 +868,8 @@ local macro "listed" : tactic => `(tactic|
     | exact zip_held _ _ _
     | exact zip_one _ _ _
     | exact zip_value _ _ _
+    | exact zip_ref _ _ _ _
+    | exact zip_range _ _ _ _ _
     | exact zip_values _ _ _
     | exact zip_taken _ _ _ _
     | exact zip_walks _ _ _
@@ -925,8 +937,64 @@ theorem stmt_along (map : RootMap f) (pt : SourcePt) (fn : SourceFn) (pi : PosIn
     | with_reducible refine exprs_along names _ fun hs => ?_
     | with_reducible refine ite_along ?_ ?_
     | with_reducible refine iteTo_along ?_ ?_
-    | simp only [ownedAll_one, ownedAll_renamed, ownedAll_pairs, List.length_map, List.length_cons, List.length_nil]
+    | simp only [ownedAll_one, ownedAll_renamed, ownedAll_pairs, List.length_map, List.length_cons, List.length_nil,
+        Option.isNone_some, Option.isNone_none, Bool.false_eq_true, ite_true, ite_false]
     | (cases ‹Held› <;> simp only [Held.renamed])
+    | split
+
+include names rd in
+private theorem holdRow_along (pt : SourcePt) (pi : PosInfo) (m : PartMove) (second : Nat) :
+    Follows f (holdRow mk prm src pt act pi m second) (holdRow mk prm src pt act' pi m second) := by
+  unfold holdRow
+  rw [rd.remaining names]
+  cases prm.remaining pt act m.ended with
+  | none => exact .outside _
+  | some rest =>
+    simp only [Option.map_some]
+    generalize m.held = held
+    induction held with
+    | nil => exact .finish (.scopeExit [] rest _)
+    | cons entry held ih =>
+      obtain ⟨x, a⟩ := entry
+      simp only [holdAll]
+      refine (operands_along names _ _ _ _).1 _ _ _ fun v => ?_
+      have at_ : ∀ n, Place.binding act' n = (Place.binding act n).renamed f := fun n => by
+        simp only [Place.binding, Place.renamed, names]
+      rw [at_]
+      exact .write _ v trivial ih
+
+set_option maxHeartbeats 1000000 in
+include names rd in
+private theorem listRow_along (pt : SourcePt) (pi : PosInfo) (es : List Tree) (i : Nat) (second : Bool) :
+    Follows f (listRow mk prm src pt act pi es i second) (listRow mk prm src pt act' pi es i second) := by
+  have slot : ∀ i, listSlot act' i = (listSlot act i).renamed f := by
+    intro i
+    simp only [listSlot, Place.binding, Place.renamed, names]
+  simp only [listRow, slot]
+  repeat' first
+    | with_reducible exact .outside _
+    | (with_reducible refine call_along names _ _ _ ?_
+       rfl)
+    | with_reducible exact target_along names _ _ _ _
+    | with_reducible exact holdRow_along names rd _ _ _ _
+    | with_reducible exact apply_along _ _ _ _
+    | with_reducible exact .write _ _ trivial (.finish (.goto _))
+    | with_reducible refine (operands_along names _ _ _ _).1 _ _ _ fun h => ?_
+    | with_reducible refine expr_along names _ fun h => ?_
+    | with_reducible refine ite_along ?_ ?_
+    | split
+
+include names rd in
+/-- The row at each point of a source, in two activations [GRAM-13]. -/
+theorem sourceRow_along (map : RootMap f) (pt : SourcePt) :
+    Follows f (sourceRowWith mk prm src info pt act) (sourceRowWith mk prm src info pt act') := by
+  simp only [sourceRowWith]
+  repeat' first
+    | with_reducible exact .outside _
+    | with_reducible exact listRow_along names rd _ _ _ _ _
+    | with_reducible exact stmt_along names rd map _ _ _
+    | with_reducible exact holdRow_along names rd _ _ _ _
+    | with_reducible refine ite_along ?_ ?_
     | split
 
 end Statements
@@ -1048,6 +1116,17 @@ theorem row_along {C : Control SourcePt → Control SourcePt → Prop} {r r' : R
       | exact .refused ⟨rfl, _, _, _, h⟩
       | exact .finish ⟨_, rfl, h⟩
 
+theorem inBase_rootMap : RootMap (w.inBase own base) where
+  binding a n := by
+    simp only [inBase]
+    split
+    · exact ⟨_, rfl⟩
+    · split <;> exact ⟨_, rfl⟩
+  state _ := rfl
+  constant _ := rfl
+  frozen _ := rfl
+  word _ := rfl
+
 /-- The step of a member is the step of the source's row in the activation
 that reached the site, from the exchanged store. -/
 theorem row_run {C : Control SourcePt → Control SourcePt → Prop} {r r' : Row SourcePt}
@@ -1058,6 +1137,35 @@ theorem row_run {C : Control SourcePt → Control SourcePt → Prop} {r r' : Row
   (w.row_along own base along).run (swapOwner_rootMap _ _) (fun _ _ => swapOwner_injective _ _) (fun _ => rfl)
     inOrder acc seen
 
+/-- The step a member's own row makes at a point is, from the exchanged
+store, the step the source's row makes there in the activation that reached
+the site: the same accesses and records, the same store and the same control,
+under that activation's names. This holds of every construct of the table. A
+transfer out of the member's region and the end of a scope declared outside it
+are left to the starter by `control` alone, and a self-tail transfer has no
+step [PAR-1, PAR-2, FN-10]. -/
+theorem sourceRow_run {prm : RowParams} (rd : RowsAlong.ReaderFollows prm) (src : Source) (info : PosLookup)
+    (pt : SourcePt) {R : StrandReach} (inOrder : R.redirect = []) {s t : Store} (acc : List RowEvent)
+    (seen : NamedAs (w.exchange own base) (w.Sound own base) s t) :
+    ResultAlong (w.exchange own base) (w.Sound own base) (Refused (RowsAlong.ControlAlong (w.inBase own base)))
+      (w.Ends own (RowsAlong.ControlAlong (w.inBase own base)))
+      (execRow R (w.row own (sourceRowOf prm src info pt own)) s acc)
+      (execRow R (sourceRowOf prm src info pt base) t (acc.map (RowEvent.renamed (w.exchange own base)))) :=
+  w.row_run own base
+    (RowsAlong.sourceRow_along (w.inBase_own own base) rd (w.inBase_rootMap own base) pt) inOrder acc seen
+
 end MemberAt
+
+/-- The step a callee's row makes, whose activation is neither the member's
+nor one that holds a binding the member names, is the same row's step from the
+exchanged store. -/
+theorem RowsAlong.callee_run {g : Root → Root} (m : RootMap g) (inj : ∀ a b, g a = g b → a = b) {act : ActId}
+    (apart : ∀ n, g (.binding act n) = .binding act n) {prm : RowParams} (rd : RowsAlong.ReaderFollows prm)
+    (src : Source) (info : PosLookup) (pt : SourcePt) {R : StrandReach} (inOrder : R.redirect = []) {s t : Store}
+    (acc : List RowEvent) (seen : NamedAs g (fun _ => True) s t) :
+    ResultAlong g (fun _ => True) (fun _ _ => False) (RowsAlong.ControlAlong g)
+      (execRow R (sourceRowOf prm src info pt act) s acc)
+      (execRow R (sourceRowOf prm src info pt act) t (acc.map (RowEvent.renamed g))) :=
+  (RowsAlong.sourceRow_along apart rd m pt).run m inj (fun _ => trivial) inOrder acc seen
 
 end Kernel
