@@ -182,7 +182,7 @@ theorem taken_goes (making : Making R src f fn s0 pi rd fuel written ak op tag x
     R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
   refine object_edge (e := handleEdge f.point q (acts ++ [.own name ty] ++ after) owns (some (acts, x))) taken H.at_ ran
     quiet H.fn_ making.mem rfl rfl rfl H.started (fun root mem => ?_) ?_ rfl
-    (((SourcePt.reading_plain rfl).1 f.act).trans H.own.symm) slots found on
+    (((SourcePt.reading_plain rfl).1 f.act).trans H.own.symm) (by simpa only [handleEdge] using slots) found on
   · exact nomatch making.quiet _ mem
   · refine along_follows h.laws writes H.ready H.wellFormed H.formed H.follows taken.along (making.onEdge h H)
       (fun act mem crossed => ?_) fun pre root post eq => nomatch making.quiet (.leave root) (by
@@ -379,20 +379,18 @@ theorem handle_typed {σ : StateSetting} (laws : StateLaws σ) {ty : σ.Ty} (typ
   exact typed o
 
 /-- No root leaves scope on the way from a statement's first row to its second. -/
-theorem first_quiet {fn : SourceFn} {pos : SPos} (info : (posInfo fn pos).isSome = true) :
-    leavingRootsBy posInfo fn pos 0 pos 1 [] = [] := by
-  obtain ⟨i, info⟩ := Option.isSome_iff_exists.1 info
+theorem first_quiet {fn : SourceFn} {pos : SPos} : leavingRootsBy posInfo fn pos 0 pos 1 [] = [] := by
   unfold leavingRootsBy
-  simp [info]
+  simp
 
 /-- Nor on the way to its continuation. -/
-theorem continuation_quiet {fn : SourceFn} {pos : SPos} (info : (posInfo fn pos).isSome = true) (target : Arrival) :
+theorem continuation_quiet {fn : SourceFn} {pos : SPos} (target : Arrival) :
     leavingRootsBy posInfo fn pos 0 (stmtContinuation posInfo fn pos target).1.1
       (stmtContinuation posInfo fn pos target).1.2 [] = [] := by
   unfold stmtContinuation
   split
   · next empty => exact List.isEmpty_iff.1 empty
-  · exact first_quiet info
+  · exact first_quiet
 
 /-- A form that makes an object has all its row and its edge ask for. -/
 theorem making_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
@@ -405,7 +403,7 @@ theorem making_of {w : Witness R} {permits : HostPermits} (h : DescribePremises 
     (makes : Makes (R.params src) (R.stateParams src) (R.source src) fn f.point pi
       (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) fuel e op target name root after)
     (mem : e ∈ rowExprs s0.stmt) (object : objectOf (R.params src) (R.source src) e = some (op, as))
-    (named : s0.stmt.prod ≠ "") (free : s0.stmt.prod ∉ guardNames) (plain : Plain after)
+    (named : s0.stmt.prod ≠ "") (free : s0.stmt.prod ∉ RootTypes.guardNames) (plain : Plain after)
     (goes : ∀ q, target = some q → throughCompletion fn.body f.point.pos f.point.phase q = q ∧
       leavingRootsBy posInfo fn f.point.pos f.point.phase q.1.1 q.1.2 [] = []) :
     ∃ ak acts x ty q, target = some q ∧
@@ -415,7 +413,7 @@ theorem making_of {w : Witness R} {permits : HostPermits} (h : DescribePremises 
   obtain ⟨some_, _, here⟩ := H.listed h.accepts h.reads
   rw [read.edges, makes.edges] at some_
   obtain ⟨a, acts, x, ty, q, rfl, gives, typed, there, edges⟩ := objectEdges_some object some_
-  obtain ⟨inside, operands⟩ := object_argument h.reads.stateReading H.mem here H.stands named free mem object
+  obtain ⟨inside, operands⟩ := object_argument h.reads H.mem here H.stands named free mem object
   obtain ⟨⟨ak, rfl⟩, argued⟩ := operands a List.mem_cons_self
   obtain ⟨stays, quiet⟩ := goes q there
   refine ⟨ak, acts, x, ty, q, there, source, read, ?_, argued, gives, handle_typed h.laws ?_, ?_, plain⟩
@@ -449,9 +447,12 @@ theorem continuation_slots (h : R.Reads src) (H : Here R src m prior s f strand 
     (moved : partMove? (scopeAt fn f.point.pos) s0.stmt = none) {t : Arrival} (came : SiteTargets.Came fn.body t.1)
     (unread : Unread (Code.rowAt (R.code src) { fn := f.point.fn, pos := f.point.pos, phase := 1 } f.act)) :
     hiddenSlots (R.params src) (R.source src) (R.symbolic src)
-      (Code.rowAt (R.code src) { fn := f.point.fn, pos := (stmtContinuation posInfo fn f.point.pos t).1.1,
-        phase := (stmtContinuation posInfo fn f.point.pos t).1.2 } f.act)
-      { fn := f.point.fn, pos := (stmtContinuation posInfo fn f.point.pos t).1.1,
+      (Code.rowAt (R.code src)
+        { fn := f.point.fn
+          pos := (stmtContinuation posInfo fn f.point.pos t).1.1
+          phase := (stmtContinuation posInfo fn f.point.pos t).1.2 } f.act)
+      { fn := f.point.fn
+        pos := (stmtContinuation posInfo fn f.point.pos t).1.1
         phase := (stmtContinuation posInfo fn f.point.pos t).1.2 } f.readAct = [] := by
   rw [H.own]
   unfold stmtContinuation
@@ -476,7 +477,7 @@ theorem binding_goes (h : DescribePremises w permits src env) (H : Here R src m 
       ((followingWith fn.body at_).map (stmtContinuation posInfo fn f.point.pos)) name (binderName x at_)
       [.declare x (binderName x at_) name ver])
     (mem : e ∈ rowExprs s0.stmt) (object : objectOf (R.params src) (R.source src) e = some (op, as))
-    (named : s0.stmt.prod ≠ "") (other : s0.stmt.prod ∉ guardNames) (ret : s0.stmt.prod ≠ "return_stmt")
+    (named : s0.stmt.prod ≠ "") (other : s0.stmt.prod ∉ RootTypes.guardNames) (ret : s0.stmt.prod ≠ "return_stmt")
     (passed : propagated? s0.stmt = none) (moved : partMove? (scopeAt fn f.point.pos) s0.stmt = none)
     (unread : Unread (Code.rowAt (R.code src) { fn := f.point.fn, pos := f.point.pos, phase := 1 } f.act))
     (stays : ∀ q, followingWith fn.body at_ = some q →
@@ -488,15 +489,11 @@ theorem binding_goes (h : DescribePremises w permits src env) (H : Here R src m 
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
     (step : stepBy (R.code src) env m s = some m1) (found : m1.strand? s = some st1) (on : st1.goesOn = some g) :
     (∀ names rel n, c ≠ .scopeExit names rel n) ∧ R.EdgeTaken src m prior s f g m1 st1 m1.view [] := by
-  have info : (posInfo fn f.point.pos).isSome = true := by
-    obtain ⟨_, info, _⟩ := position_info H.stands
-    rw [info]
-    rfl
   obtain ⟨ak, acts, v, ty, q, there, making⟩ := making_of h H source read makes mem object named other
     (plain_cons rfl plain_nil) fun q there => by
       obtain ⟨t, on, rfl⟩ := Option.map_eq_some_iff.1 there
       rw [first]
-      exact ⟨stays t on, continuation_quiet info t⟩
+      exact ⟨stays t on, continuation_quiet t⟩
   obtain ⟨t, on', rfl⟩ := Option.map_eq_some_iff.1 there
   exact bound_goes h H making free reach others expressions writes (binder_own _ _)
     (continuation_slots h.reads H ret passed moved (following_came on') unread) ran step found on
@@ -511,7 +508,7 @@ theorem keeping_goes (h : DescribePremises w permits src env) (H : Here R src m 
       (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) fuel e op
       (some ((f.point.pos, phase), [])) s!"{f.point.pos}.0 {"result"}" (hiddenName "result" f.point.pos) [])
     (mem : e ∈ rowExprs s0.stmt) (object : objectOf (R.params src) (R.source src) e = some (op, as))
-    (named : s0.stmt.prod ≠ "") (other : s0.stmt.prod ∉ guardNames) (late : phase = 1 ∨ phase = 15)
+    (named : s0.stmt.prod ≠ "") (other : s0.stmt.prod ∉ RootTypes.guardNames) (late : phase = 1 ∨ phase = 15)
     (quiet : leavingRootsBy posInfo fn f.point.pos 0 f.point.pos phase [] = []) (plain : m.Plain)
     (unnamed : SlotsApart st0) (free : RaceFreeRuns (R.code src) env)
     (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)

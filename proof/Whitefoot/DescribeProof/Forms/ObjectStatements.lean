@@ -266,14 +266,10 @@ theorem object_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
     have other : s0.stmt.prod ∉ RootTypes.guardNames := fun guard => by
       simp only [RootTypes.guardNames, List.mem_cons, List.not_mem_nil, or_false] at guard
       rcases guard with guard | guard | guard <;> simp [rowExprs, guard] at mem
-    have info : (posInfo fn f.point.pos).isSome = true := by
-      obtain ⟨_, info, _⟩ := position_info H.stands
-      rw [info]
-      rfl
     refine keeping_goes h H first source read makes mem object named other (late.imp_right And.left) ?_ plain
       (slots_apart H h.accepts h.reads h.laws) free reach others expressions writes ran step found on
     rcases late with rfl | ⟨rfl, kind⟩
-    · exact first_quiet info
+    · exact first_quiet
     · exact released_quiet H.stands (by rw [← stmt]; exact kind)
 
 end Statements
