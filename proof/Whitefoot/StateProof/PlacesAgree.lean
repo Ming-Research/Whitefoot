@@ -773,7 +773,8 @@ theorem run_places [DecidableEq T] (laws : StateLaws σ)
     have listed : ListsParts (observePath σ idx [] [] t (some (projectRange st es)) true)
         ((List.range' 0 es.length).map fun k => [k]) := by
       rw [observePath]
-      simp only [↓reduceIte, hu, projectRange_count, List.range_eq_range', List.nil_append]
+      case heq => exact hu
+      simp only [↓reduceIte, projectRange_count, List.range_eq_range', List.nil_append]
       refine ListsParts.map fun k _ => ⟨rfl, ?_, rfl, rfl⟩
       cases hv : (projectRange st es).at? [k] with
       | none => rfl
@@ -802,7 +803,7 @@ theorem run_places [DecidableEq T] (laws : StateLaws σ)
         rw [observe_run st es hu [] [] below]
         exact ListsParts.cons (supports_marked [] _) (lists_whole laws idx [k] u _ (typed k))
       exact places_listed (ranged := true) rfl listed (placed_run b es ks (val h - val l) (val l) (by omega))
-  | @element x rest c s u' v front back split_ ends hu' hs walk last =>
+  | @element _ x rest c s u' v front back split_ ends hu' hs walk last =>
     cases hu.symm.trans hu'
     simp only [stepsHeld, Bool.and_eq_true] at held
     obtain ⟨⟨bound, _⟩, held⟩ := held
