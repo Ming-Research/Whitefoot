@@ -221,7 +221,7 @@ theorem Taken.further {o : ObjId} {dest : Place} {n : P}
     simp only [Bool.and_eq_true, beq_iff_eq] at hk
     refine ⟨x, hk.1.1, fun H eq t named => ?_⟩
     have typed := T.lastTyped last
-    unfold evTyped at typed
+    simp only [evTyped] at typed
     split at typed
     · rename_i tx th decl place
       simp only [Bool.and_eq_true, beq_iff_eq] at typed
@@ -249,7 +249,7 @@ theorem create {w : Owned → List ObjId} {v : Owned} {dest : Place} {n : P}
   obtain ⟨x, src, ty, last, dest_, made_⟩ := T.creation
   have typed := T.lastTyped last
   have state : ∀ t, Named R fn x t → R.tc.state t = some ty := fun t named => by
-    unfold evTyped at typed
+    simp only [evTyped] at typed
     split at typed
     · rename_i tx mode decl
       simp only [Bool.and_eq_true, beq_iff_eq] at typed
@@ -268,16 +268,15 @@ theorem create {w : Owned → List ObjId} {v : Owned} {dest : Place} {n : P}
         (.owned (.handle (f.origin, (m.counts f.origin).creations))) = .ok M2 := ⟨_, made⟩
     have fresh : ∀ ob, ((f.origin, (m.counts f.origin).creations), ob) ∉ M1.objects := fun ob mem =>
       Nat.lt_irrefl _ (T.objects _ ob mem)
-    have new := Moves.create (s := st.id) (hs := st.holding) (T.moves.unique T.unique)
-      (T.moves.registry T.count.registry) fresh (creation_visits T.reach T.running T.res)
-      (says_root (xs := m₂.strands) fun H eq t mem => by
+    have new := T.moves.trans (Moves.create (T.moves.unique T.unique) (T.moves.registry T.count.registry) fresh
+      (creation_visits T.reach T.running T.res) (says_root fun H eq t mem => by
         obtain ⟨_, grows⟩ := T.grows H eq
         obtain rfl := grows.once _ _ _ mem (grows.made _ _ made_)
-        exact fun o u held => T.handed H eq _ last (o, u) held)
+        exact fun o u held => T.handed H eq _ last (o, u) held))
     have before : Moves st.id st.holding [] [] [] (fun _ => 0)
         (fun q => [((f.origin, (m.counts f.origin).creations) : ObjId)].count q) m
         ((created M1 (f.origin, (m.counts f.origin).creations) w v).emit st.id ks) (says R hist' _) :=
-      ((T.moves.trans new).trans (.emit _ _ _)).weaken (fun _ h => h) (fun _ h => h) fun q => by
+      (new.trans (.emit _ _ _)).weaken (fun _ h => h) (fun _ h => h) fun q => by
         show 0 + v.handles.count q + 0 + _ = 0 + (v.handles.count q + _ + 0)
         omega
     have after := T.write before wrote (fun a x eq => T.act_of root eq) (by
@@ -534,8 +533,10 @@ theorem atomicEnd {n : P} (T : Taken R m st f callers u evs (.atomicEnd n) M1 fn
   have holding : st'.holding = [] := by rw [def_]
   have id : st'.id = st.id := by rw [def_]
   have mv : Moves st.id st.holding [] [] pend (fun q => [o].count q) (fun _ => 0) m m₂ (says R hist' m₂.strands) := by
+    have row := T.moves
+    generalize says R hist' m₂.strands = Θ at row ⊢
     rw [eq]
-    exact (((T.moves.trans (.emit _ _ _)).trans (.ends ends)).trans (.setStrand _ _)).weaken (fun _ h => h)
+    exact (((row.trans (.emit _ _ _)).trans (.ends ends)).trans (.setStrand _ _)).weaken (fun _ h => h)
       (fun _ h => by simpa using h) fun q => by simp [Control.carriedHandles]
   refine T.count.one T.live T.nodup mv T.row.hmem rfl id
     (by rw [eq, setStrand_strands, ends.strands, Machine.emit_strands, T.row.hM1s]) (by rw [def_]) (fun q => ?_)
@@ -658,7 +659,7 @@ theorem scopeExit {es : List String} {rs : List (Place × (Owned → List ObjId)
 /-- The arguments a call or a start binds in its new activation `a` hold only
 passed handles, at the types the callee's function gives its bindings. -/
 theorem Taken.arguments {entry : P} {args : List (String × Held)} {a : ActId}
-    (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂) (back : Whole R st.id m m₂ hist')
+    (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂)
     (is : (∃ dests n, ctl = .call entry args dests n) ∨ ∃ dest n w, ctl = .start entry args dest n w)
     (fresh : a ∉ m.store.acts)
     (frames : ∀ y ∈ m₂.strands, ∀ g ∈ y.frames, g.act = a →
@@ -716,7 +717,7 @@ theorem call {entry resume : P} {args : List (String × Held)} {dests : List Pla
       rw [T.row.hM1c] at less
       exact Nat.lt_irrefl _ less
     · cases mem
-  have good := T.arguments back (args := args) (entry := entry) (a := (f.origin, (M1.counts f.origin).acts))
+  have good := T.arguments (args := args) (entry := entry) (a := (f.origin, (M1.counts f.origin).acts))
     (.inl ⟨_, _, rfl⟩) (fun mem => fresh (by rw [T.row.hM1, T.kept.acts]; exact mem)) (fun y hy g hg act => by
       rw [strands] at hy
       rcases mem_setL hy with ⟨rfl, _⟩ | ⟨hy, _⟩
@@ -730,6 +731,7 @@ theorem call {entry resume : P} {args : List (String × Held)} {dests : List Pla
       (fun o => (args.flatMap fun x => x.2.handleList).count o) (fun _ => 0) M1 m₂ (says R hist' m₂.strands) := by
     have bound := Moves.args (s := st.id) (args := args) (T.moves.unique T.unique) (T.moves.active T.count.active) fresh
       names (T.count.out T.row.hmem T.moves) (says_args (T.moves.active T.count.active) fresh names good)
+    generalize says R hist' m₂.strands = Θ at bound ⊢
     simp only [applyControl] at hss
     cases hss
     exact (((bound.trans (.emit _ _ _)).trans (.setCounts _ _ _)).trans (.setStrand _ _)).weaken
@@ -741,7 +743,7 @@ theorem call {entry resume : P} {args : List (String × Held)} {dests : List Pla
     (by rw [nil]; exact T.nodup) rfl (fun _ h => by cases h) (fun q => ?_) (fun _ h no => (no h).elim)
     (.empty T.row.hpend0) (fun _ h => by cases h) (fun q _ owes => (owes.not_empty T.row.hpend0).elim)
     (fun x hx => ?_) (fun x hx ne => ?_) (fun x _ _ c => ?_) (fun i hi => ?_) (.empty T.row.hpend0) back
-    ⟨fun _ h => by cases h, fun a i link => .inl (T.linked (congrArg awaited T.row.hmode)
+    ⟨fun _ h => (nomatch h), fun a i link => .inl (T.linked (congrArg awaited T.row.hmode)
       (fun g hg => by
         rcases List.mem_cons.mp hg with rfl | hg
         · exact .inr (.inl rfl)
@@ -786,7 +788,7 @@ theorem start {entry n : P} {args : List (String × Held)} {dest : Option Place}
     rcases T.moves.acts _ mem with mem | mem
     · exact Nat.lt_irrefl _ ((PlaceFrame.reached T.reach.2.2.1).2.2.child _ _ mem)
     · cases mem
-  have good := T.arguments back (args := args) (entry := entry) (a := (f.origin ++ [(m.counts f.origin).started], 0))
+  have good := T.arguments (args := args) (entry := entry) (a := (f.origin ++ [(m.counts f.origin).started], 0))
     (.inr ⟨_, _, _, rfl⟩) (fun mem => fresh (by rw [T.row.hM1, T.kept.acts]; exact mem)) (fun y hy g hg act => by
       rw [strands] at hy
       rcases mem_setL hy with ⟨rfl, _⟩ | ⟨hy, _⟩
@@ -801,6 +803,7 @@ theorem start {entry n : P} {args : List (String × Held)} {dest : Option Place}
       (fun o => (args.flatMap fun x => x.2.handleList).count o) (fun _ => 0) M1 m₂ (says R hist' m₂.strands) := by
     have bound := Moves.args (s := st.id) (args := args) (T.moves.unique T.unique) (T.moves.active T.count.active) fresh
       names (T.count.out T.row.hmem T.moves) (says_args (T.moves.active T.count.active) fresh names good)
+    generalize says R hist' m₂.strands = Θ at bound ⊢
     simp only [applyControl] at hss
     cases hss
     rw [T.row.hM1c]

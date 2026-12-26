@@ -373,6 +373,7 @@ theorem caller {g : Frame P} {rest : List (Frame P)}
         · cases wrote
   have mv : Moves st.id st.holding [] [] [] (fun o => (r.flatMap Owned.handles).count o)
       (fun o => (r.flatMap Owned.handles).count o) m m₂ (says R hist' m₂.strands) := by
+    generalize says R hist' m₂.strands = Θ at moved ⊢
     rw [eq]
     exact (moved.trans (.setStrand _ _)).weaken (fun _ h => h) (fun _ h => h) fun o => by simp
   refine T.count.one T.live T.nodup mv T.row.hmem rfl (by exact rfl) strands rfl (fun q => ?_) (fun _ h no => (no h).elim)
@@ -454,6 +455,7 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
     rw [setStrand_strands, Machine.lastReturn_strands, T.row.hM1s] at strands
     have mv : Moves st.id st.holding [] [] [] (fun _ => 0) (fun o => (r.flatMap Owned.handles).count o) m m₂
         (says R hist' m₂.strands) := by
+      generalize says R hist' m₂.strands = Θ at mv ⊢
       rw [eq]
       exact (mv.trans (.setStrand _ _)).weaken (fun _ h => h) (fun _ h => h) fun o => by simp
     refine T.count.one T.live T.nodup mv T.row.hmem rfl (by exact rfl) strands rfl (fun q => ?_) (fun _ h no => (no h).elim)
@@ -543,6 +545,7 @@ theorem last (T : Taken R m st f [] u evs (.ret r) M1 fn j b node hist hist' m�
       · cases wrote
     have mv : Moves st.id st.holding [] [] [] (fun o => v.handles.count o) (fun o => v.handles.count o) m m₂
         (says R hist' m₂.strands) := by
+      generalize says R hist' m₂.strands = Θ at put ⊢
       rw [eq]
       exact (put.trans (.setStrand _ _)).weaken (fun _ h => h) (fun _ h => h) fun o => by
         simp [Control.carriedHandles, Held.handleList]

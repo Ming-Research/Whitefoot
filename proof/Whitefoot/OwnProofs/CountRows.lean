@@ -354,7 +354,8 @@ theorem return_dest_quiet (reach : R.Reached m) (run : R.AgreedRun m)
   · exact return_quiet reach run running stack res hq root
 
 /-- A row takes the handles its control carries from the store. -/
-theorem row_moves {Θ : Says} {hist : Option (List (ObjId × Ty))} (reach : R.Reached m) (run : R.AgreedRun m) (keeps : RowsKeepHandles R)
+theorem row_moves {Θ : Says} {hist : Option (List (ObjId × Ty))} (reach : R.Reached m) (run : R.AgreedRun m)
+    (keeps : RowsKeepHandles R)
     (count : Count R (fun _ => 0) m hist) (running : RunningFrame R.code R.env m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok store evs ctl)
     (typed : Θ.holds m.store → Θ.holds store) :

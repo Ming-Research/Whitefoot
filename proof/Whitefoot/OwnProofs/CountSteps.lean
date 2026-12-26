@@ -108,7 +108,8 @@ theorem due_runs (reach : R.Reached m) (live : m.ended = none) (mem : st ∈ m.s
 theorem owed_step (reach : R.Reached m) (count : Count R (fun _ => 0) m hist) (live : m.ended = none)
     (mem : st ∈ m.strands) (open_ : st.completed = false) {p : Pending} {rest qs ps : List Pending}
     {lost : List ObjId} (due : st.pending = p :: rest) {st' : Strand P}
-    (mv : Moves st.id st.holding lost [] ps (fun _ => 0) (fun _ => 0) m m₂ (says R hist' m₂.strands)) (strands : m₂.strands = setL m.strands st')
+    (mv : Moves st.id st.holding lost [] ps (fun _ => 0) (fun _ => 0) m m₂ (says R hist' m₂.strands))
+    (strands : m₂.strands = setL m.strands st')
     (id : st'.id = st.id) (target : st'.resultTo = st.resultTo) (result : st'.result = st.result)
     (frames : st'.frames = st.frames) (mode : st'.mode = st.mode) (holding : st'.holding = st.holding)
     (pending : st'.pending = qs ++ rest) (owing : ∀ q ∈ ps, q ∈ qs)
@@ -463,6 +464,7 @@ theorem joining (reach : R.Reached m) (joins : Joins R m.strands) (count : Count
           cases c
         · exact clean n v root))
     have mv : Moves st.id st.holding [] [] [] a (fun _ => 0) m m₂ (says R hist' m₂.strands) := by
+      generalize says R hist' m₂.strands = Θ at dropped ⊢
       rw [← eq]
       exact (dropped.trans (.setStrand _ _)).weaken (fun _ h => h) (fun _ h => h) fun o => by simp
     obtain ⟨st', def_⟩ : ∃ y : Strand P, y = { st with
