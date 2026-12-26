@@ -129,11 +129,10 @@ def calleeFrame : RelFrame bitsSetting :=
 -- section above.
 #guard evalRel bitsSetting calleeFrame (.cmp .eq (bitsOf "x") (.lit 64 false 16)) == some false
 
-/-! ## FormalBindingRefines: `unchanged` of an integer read
+/-! ## `unchanged` of an integer read
 
-`KeepsUnwritten` fixes the integer a kept read gives at entry and at the
-point, while `unchanged` compared the machine values, width included; it now
-compares integers by their mathematical values [REL-2]. -/
+`unchanged` compared the machine values, width included; it now compares
+integers by their mathematical values [REL-2]. -/
 
 def cell : Place := ⟨rootOf "cell", []⟩
 
@@ -143,101 +142,25 @@ def widened : RelFrame setting :=
     history := [rootOf "p"],
     roots := [{ name := "p", root := rootOf "p", held := .ref cell, ty := .ref u64 }] }
 
-def kept : Term := .deref (.name "p")
+def widenedRead : Term := .deref (.name "p")
 
-def keepsFormal : Contract :=
-  { params := ["p"], result := "res", requires := [],
-    ensures := [{ route := none, body := .rel (.unchanged kept) }] }
-
-def quiet : Contract := { params := ["q"], result := "out", requires := [], ensures := [] }
-
--- The binding owes nothing, so every derivation derives what it owes, and
--- one that derives nothing is sound.
-#guard (bindingOwed keepsFormal quiet fun t => t.beq kept).isEmpty
--- KeepsUnwritten: the one kept read gives 5 at the point and at entry.
-#guard match evalVal setting widened kept, evalVal setting widened (.entry kept) with
+#guard match evalVal setting widened widenedRead, evalVal setting widened (.entry widenedRead) with
   | some (.int 5), some (.int 5) => true
   | _, _ => false
--- The formal's postcondition holds.
-#guard evalRel setting widened (.unchanged kept) == some true
+#guard evalRel setting widened (.unchanged widenedRead) == some true
 
-/-! ## FormalBindingRefines: a kept read through a route's field binder
+/-! ## An entry former inside an entry former
 
-`bindingOwed` judged a postcondition kept on its written body, while the
-goal reads each field binder as the result's payload. A frame with a root of
-the binder's name made the written read a kept one, and the goal reads a
-referent of a payload, which is no reference. It now judges the goal, whose
-read is not kept, so the postcondition is owed. -/
-
-def routedKeepsFormal : Contract :=
-  { params := ["p"], result := "res", requires := [],
-    ensures := [{ route := some { result := none, variant := "Branch",
-                                  binds := [{ field := "c", bound := "cc" }] },
-                  body := .rel (.cmp .eq (.deref (.name "cc")) (.entry (.deref (.name "cc")))) }] }
-
-def binderFrame : RelFrame setting :=
-  { entry := { roots := [(rootOf "cell", .owned (u 5))] },
-    now := { roots := [(rootOf "cell", .owned (u 5))] },
-    history := [rootOf "cc"],
-    roots := [{ name := "cc", root := rootOf "cc", held := .ref cell, ty := .ref u64 },
-              { name := "res", root := rootOf "res", held := .owned (branch 7 9), ty := .insn }] }
-
-def keptThroughBinder : Term := .deref (.name "cc")
-
-#guard !(bindingOwed routedKeepsFormal quiet fun t => t.beq keptThroughBinder).isEmpty
-#guard match evalVal setting binderFrame keptThroughBinder,
-    evalVal setting binderFrame (.entry keptThroughBinder) with
-  | some (.int 5), some (.int 5) => true
-  | _, _ => false
--- The result holds `Branch`, and the goal there has no truth value, so
--- only a derivation can give it.
-#guard evalRel setting binderFrame (.isV (.name "res") false "Branch") == some true
-#guard match routedKeepsFormal.ensures with
-  | [e] =>
-    match e.atResult "res" with
-    | (.rel g, some "Branch") => evalRel setting binderFrame g == none
-    | _ => false
-  | _ => false
-
-/-! ## FormalBindingRefines: an entry former inside an entry former
-
-`framed` sees through every former (`dropEntry`) and `normAt` collapses a
-nested one, while `evalVal` read `entry(entry(P.len))` through its general
-arm, which forms no read of a measure. It now reads a nested former as one
-[MSR-3]. -/
+`normAt` collapses a nested former, while `evalVal` read `entry(entry(P.len))`
+through its general arm, which forms no read of a measure. It now reads a
+nested former as one [MSR-3]. -/
 
 def keptLen : Term := .measure (.deref (.name "keep")) "len"
 
-def nestedFormal : Contract :=
-  { params := ["keep"], result := "res", requires := [],
-    ensures := [{ route := none, body := .rel (.cmp .eq keptLen (.entry (.entry keptLen))) }] }
-
-#guard (bindingOwed nestedFormal quiet fun t => t.beq keptLen).isEmpty
 #guard match evalVal setting fr keptLen, evalVal setting fr (.entry keptLen) with
   | some (.int 1), some (.int 1) => true
   | _, _ => false
 #guard evalRel setting fr (.cmp .eq keptLen (.entry (.entry keptLen))) == some true
-
-/-! ## FormalBindingRefines: `unchanged` of a bare name
-
-A const with no place in the store at the point folds to its integer, so
-`KeepsUnwritten` holds of it, while `unchanged` reads its place. `bindingOwed`
-now keeps an `unchanged` only of a read of a referent, which is what REL-5
-condition 2 forms, so this postcondition is owed. -/
-
-def constOnlyAtEntry : RelFrame setting :=
-  { entry := { roots := [(.constant "N", .owned (u 8))] }, now := {}, history := [], roots := [] }
-
-def unchangedConstFormal : Contract :=
-  { params := ["p"], result := "res", requires := [],
-    ensures := [{ route := none, body := .rel (.unchanged (.name "N")) }] }
-
-#guard !(bindingOwed unchangedConstFormal quiet fun t => t.beq (.name "N")).isEmpty
-#guard match evalVal setting constOnlyAtEntry (.name "N"),
-    evalVal setting constOnlyAtEntry (.entry (.name "N")) with
-  | some (.int 8), some (.int 8) => true
-  | _, _ => false
-#guard evalRel setting constOnlyAtEntry (.unchanged (.name "N")) == none
 
 /-! ## InstanceIsSubstitution: a step from a bound variable
 

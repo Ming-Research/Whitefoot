@@ -1,4 +1,5 @@
 import Whitefoot.Statements
+import Whitefoot.Scalars
 
 /-!
 # The cells of the type property table that chapter 7 reads (TYPE-12)
@@ -78,6 +79,10 @@ structure TypeCells (Ty : Type) where
   segmented : Ty → Bool
   handle : Ty → Bool
   primitive : Ty → Bool
+  /-- Whether a scalar is a value of a primitive type: an integer of its
+  width, signedness and range, a float of its format, or `unit` [TYPE-1]. It
+  has no default, so a table cannot leave the check out. -/
+  scalar : Ty → Owned → Bool
   releaseAction : Ty → Bool
   word : Ty
   object : Ty → Option (ObjKind × Ty) := fun _ => none

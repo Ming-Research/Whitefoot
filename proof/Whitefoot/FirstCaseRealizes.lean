@@ -31,7 +31,8 @@ namespace Kernel
 /-- The first case's type property table is lawful [TYPE-12]. -/
 theorem firstCaseCells_lawful : LawfulCells firstCaseCells := by
   refine ⟨fun _ _ _ _ _ _ _ _ _ _ h => h, fun _ _ _ _ => ⟨fun _ h => h, fun _ _ _ _ h => h⟩, fun _ _ => rfl,
-    fun _ _ => rfl, fun _ h => False.elim (Bool.false_ne_true h), ?_, by decide, fun _ _ => ⟨rfl, rfl⟩⟩
+    fun _ _ => rfl, fun _ h => False.elim (Bool.false_ne_true h), ?_, by decide, fun _ _ => ⟨rfl, rfl⟩,
+    fun v => by simp [firstCaseCells]⟩
   intro t h
   refine ⟨?_, rfl⟩
   simp only [firstCaseCells, Bool.or_eq_true, beq_iff_eq] at h ⊢
