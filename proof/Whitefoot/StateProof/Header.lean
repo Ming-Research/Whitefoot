@@ -443,7 +443,10 @@ theorem summaryAgreement_of_values {entering : State σ} {h : HeaderInfo} {w w' 
   have hnode : ∀ memo tyOf t ty, nodeContent σ w' memo tyOf ⟨h.summaryName r, .val (.ref [t]), ty⟩ =
       nodeContent σ w memo tyOf ⟨h.summaryName r, .val (.ref [t]), ty⟩ := by
     intro memo tyOf t ty
-    simp only [nodeContent, hsel, hown, hp]
+    have hg : ∀ t' : RefTarget, t'.given σ w' memo tyOf (h.summaryName r) =
+        t'.given σ w memo tyOf (h.summaryName r) := fun t' =>
+      given_congr t' (by rw [hp]) hown (fun _ _ => rfl) (fun _ _ => rfl)
+    simp only [nodeContent, hsel, hg]
   simp only [hs, hsel, htarget, hnode]
 
 /-- A valuation that keeps the header's versions and summaries keeps what the
@@ -619,7 +622,7 @@ theorem headerSummaries_covered (hextends : HeaderExtends) (hkept : HeaderIterat
 theorem headerCoversEveryIteration_of (hextends : HeaderExtends) (hkept : HeaderIterationsKept)
     (hsummaries : HeaderSummariesAgree) (hbinder : HeaderBinderCovered) (hinvariants : HeaderInvariantsCovered) :
     HeaderCoversEveryIteration := by
-  intro σ derives entering h formed nexts a hd hl hw hnexts hf hapart hrejection input v out hout harr havail
+  intro σ derives entering h nexts a hd hl hw hnexts hf hapart hrejection input v out hout harr havail
   have ha : ArrivesAtHeader σ entering h nexts input a v := ⟨hl, hw, hnexts, hf, harr⟩
   obtain ⟨_, hws, _, hwv, hx, hwh⟩ := hextends σ derives hl entering h nexts hw hf
   have hin := (hsummaries σ entering h nexts input a v ha).1
@@ -631,7 +634,7 @@ theorem headerCoversEveryIteration_of (hextends : HeaderExtends) (hkept : Header
   have hs2 := summaryFrom_of_values (hc2.1.trans hc1.1.symm) (hc2.2.1.trans hc1.2.1.symm) hv2 hin hs1
   have ho2 : ∀ x ∈ h.rootValues entering a, w2.own x.1 = x.2 := fun x hx =>
     (hv2.2.2 x.1 (rootValues_has hw x hx)).trans (ho1 x hx)
-  obtain ⟨w3, hc3, hv3⟩ := hinvariants σ derives entering h formed nexts input a v w2 out hd ha hapart hrejection
+  obtain ⟨w3, hc3, hv3⟩ := hinvariants σ derives entering h nexts input a v w2 out hd ha hapart hrejection
     havail ⟨v, hout, headerArrival_covers harr, hk2, hs2, ho2⟩ hc2
   have hk3 : KeepsInputs entering v w3 := fun n hn => by
     rw [hv3.1]
