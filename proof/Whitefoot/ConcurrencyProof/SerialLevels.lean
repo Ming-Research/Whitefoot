@@ -287,6 +287,23 @@ theorem LevelSite.Holds.mono {o : LevelSite P} {c : C} {env : Env} {ps qs : List
     (sub : ∀ p ∈ qs, p ∈ ps) : o.Holds c env qs :=
   fun x used z hz p hp cover => h x used z hz p (sub p hp) cover
 
+/-- Machines related for a list of places are for any part of it. -/
+theorem LevelRelatedAt.mono {c : C} {env : Env} {T : Place → Owned → Prop} {L : Nat} {ps qs : List Place}
+    {m n : Machine P} (h : LevelRelatedAt c env T L ps m n) (sub : ∀ p ∈ qs, p ∈ ps) :
+    LevelRelatedAt c env T L qs m n := by
+  obtain ⟨shared, os, distinct, opens, covers, defined, together, held⟩ := h
+  exact ⟨shared, os, distinct, opens, covers, defined, together, fun o ho => (held o ho).mono sub⟩
+
+/-- `LevelRelated.of_each`, where the places `qs` are among those listed: the
+ones a step reaches are known from the machine it leaves. -/
+theorem LevelRelated.of_each_over {c : C} {env : Env} {T : Place → Owned → Prop} {L : Nat} {n : Machine P}
+    {next : Option (Machine P)} {A : Prop} (qs : List Place)
+    (h : ∀ ps : List Place, (∀ p ∈ qs, p ∈ ps) → A ∧ ∃ m, next = some m ∧ LevelRelatedAt c env T L ps m n) :
+    A ∧ ∃ m, next = some m ∧ LevelRelated c env T L m n := by
+  refine ⟨(h qs fun _ hp => hp).1, .of_each fun ps => ?_⟩
+  obtain ⟨_, m, eq, related⟩ := h (ps ++ qs) fun _ hp => List.mem_append_right _ hp
+  exact ⟨m, eq, related.mono fun _ hp => List.mem_append_left _ hp⟩
+
 /-- Two serial executions from the start, one at each of two adjacent levels,
 that reached related machines. -/
 structure LevelPair (c : C) (env : Env) (T : Place → Owned → Prop) (L : Nat) (m n : Machine P) : Prop where
