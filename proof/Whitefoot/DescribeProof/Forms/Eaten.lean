@@ -79,7 +79,7 @@ theorem write_roots {st : State σ} {root : String} {path : SPath} {wk : WriteKi
   · rename_i old here
     split at mem
     · rcases Iterations.setRoot_mem mem with rfl | ⟨mem, _⟩
-      · exact ⟨(root, old), DescribeProof.Formed.mem_of_lookup _ _ here, rfl⟩
+      · exact ⟨(root, old), DescribeProof.Formed.mem_of_lookup _ _ _ here, rfl⟩
       · rw [addNode_roots] at mem
         exact ⟨r, mem, rfl⟩
     · exact ⟨r, mem, rfl⟩

@@ -98,7 +98,7 @@ theorem read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
     ActTaken σ st v a a (.read name root path) ∧
       contentIn (evalAll σ v (st.perform (.read name root path)))
         ((st.perform (.read name root path)).canon name) = some (.owned u) := by
-  have next : (st.perform (.read name root path)).WellFormed = true :=
+  have next : (st.readPlace name root path).WellFormed = true :=
     wellFormed_iff.2 (perform_addsWF laws (wellFormed_iff.1 well) _ formed).2
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨fresh, capture⟩, _⟩ := formed
@@ -144,10 +144,10 @@ theorem read_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
           · rw [projection] at some_
             cases some_
         have subs : ∀ y ∈ SPath.subscripts (path.canonical st.canon), st.has y = true := by
-          intro y mem
-          rw [subscripts_canonical] at mem
-          obtain ⟨z, mem, rfl⟩ := List.mem_map.1 mem
-          exact StateProof.has_of_isVal (List.all_eq_true.1 subscripts z mem)
+          intro y inside
+          rw [subscripts_canonical] at inside
+          obtain ⟨z, written, rfl⟩ := List.mem_map.1 inside
+          exact StateProof.has_of_isVal (List.all_eq_true.1 subscripts z written)
         have content' : readContent σ (evalAll σ v (st.readPlace name root path)) (st.readPlace name root path).tyOf ver
             (path.canonical st.canon) = some (.owned u) := by
           rw [readContent_sub v well next named.spec.sub (has_of_node? node) subs]
