@@ -74,6 +74,11 @@ def redirectBy (redirect : List (Place × Place)) (p : Place) : Place :=
 
 end Place
 
+/-- Whether no place of a list is another's or lies within another. -/
+def placesApart : List Place → Bool
+  | [] => true
+  | p :: ps => ps.all (fun q => !p.overlaps q) && placesApart ps
+
 -- spec REF-4 24d878c64e78a798
 /-- The base of selected elements, the place the selecting step applies to, and
 whether that step selected entries of a map by their keys. Such entries lie in

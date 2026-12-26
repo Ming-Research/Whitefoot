@@ -1,3 +1,4 @@
+import Whitefoot.CallReadStatements
 import Whitefoot.DescribeStatements
 
 /-!
@@ -5,7 +6,8 @@ import Whitefoot.DescribeStatements
 
 What a contract or an invariant reads is there where it is judged
 (`ReadsThere`). `DescribeProof/ClauseReads/Entry.lean` proves it of an entry.
-Three parts give the rest, each a statement of its own;
+Three parts give the rest, each a statement of its own, the first of them
+proved (`DescribeProof/ClauseReads/RootsLive.lean`);
 `DescribeProof/Rows.lean` proves that they do, and
 `research/investigations/spec-redesign/LEAN-L8/1911.md` says how each is to be
 proved and at which machines it may use the answers of chapter 7's derivation.
@@ -89,10 +91,11 @@ structure InvariantRoots (R : Reader) (src : SourceProgram) (m : Machine SourceP
 at (`clauseRejections`, `InvariantReadsListed`), and the judgment's answers are
 true of the machine there (`OwnershipPremises.holds`). That what a reference
 refers to is of the type the state gives it is `ReferencesSelect`'s: chapter 7
-has types of its own for the bindings of a body. -/
+has types of its own for the bindings of a body. Of a read judged after a call,
+that it stands when the callee has returned is `CallsKeepReads`. -/
 def InvariantRootsLive : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → ReferencesSelect →
-    EveryDescribed fun R src _ m prior => InvariantRoots R src m prior
+    CallsKeepReads → EveryDescribed fun R src _ m prior => InvariantRoots R src m prior
 
 /-! ## The reads of the invariants -/
 
@@ -102,7 +105,8 @@ summaries give the targets of the references its body rebinds
 (`JoinsAndHeaders`). -/
 def InvariantsReadThere : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → OthersAndAtomic → RowTakesActs → JoinsAndHeaders →
-    ReferencesSelect → InvariantRootsLive → EveryDescribed fun R src _ m prior => InvariantReads R src m prior
+    ReferencesSelect → CallsKeepReads → InvariantRootsLive →
+      EveryDescribed fun R src _ m prior => InvariantReads R src m prior
 
 /-! ## The reads of a return -/
 

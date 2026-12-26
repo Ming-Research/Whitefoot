@@ -211,7 +211,7 @@ activation started, and the end of the execution, a waiting host call
 [WAIT-1, WAIT-2, WAIT-3, SHARE-2, HOST-2]. -/
 def Control.waits {P : Type} : Control P → Bool
   | .host _ _ waits _ _ _ => waits
-  | .endExecution _ _ _ => true
+  | .endExecution _ _ _ _ => true
   | .atomicBegin _ _ _ => true
   | .close _ _ _ => true
   | .start _ _ _ _ _ => true
@@ -422,7 +422,7 @@ def Control.places {P : Type} : Control P → List Place
   | .atomicEnd _ => []
   | .host _ _ _ dest writes _ => dest :: writes
   | .input dest _ => [dest]
-  | .endExecution _ _ _ => []
+  | .endExecution _ _ _ _ => []
 
 /-- The values a control passes on: the arguments of a call, a tail
 transfer, a start and a site's members, and a return's results. A host call's

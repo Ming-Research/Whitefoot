@@ -609,7 +609,7 @@ private def binds : Ev Ty → List String
   | .assign p _ => p.wholeBinding.toList
   | .select _ _ bs _ | .destructure _ bs _ => bs.map Prod.fst
   | .call _ _ _ dest _ => dest.toList
-  | .joinOne x | .handle x _ => [x]
+  | .joinOne x | .input x _ | .handle x _ => [x]
   | _ => []
 
 private def LiveStep (c : Ctx Ty) (a : AState Ty) (e : Ev Ty)
@@ -771,6 +771,15 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e :
   | joinOne x =>
     have hb := bind_live a x ha
     have hp : LiveStep c a (.joinOne x) (a.bind x).live [] := by
+      refine ⟨hb.1, fun _ => ⟨by simp [Ev.operands], ?_⟩⟩
+      intro y hy
+      exact (hb.2 y hy).elim (fun h => .inr ⟨h, by simp [Ev.operands]⟩)
+        (fun h => .inl (by simp [binds, h]))
+    simp only [evStep, AState.bind, write_live]
+    exact hp
+  | input x t =>
+    have hb := bind_live a x ha
+    have hp : LiveStep c a (.input x t) (a.bind x).live [] := by
       refine ⟨hb.1, fun _ => ⟨by simp [Ev.operands], ?_⟩⟩
       intro y hy
       exact (hb.2 y hy).elim (fun h => .inr ⟨h, by simp [Ev.operands]⟩)
