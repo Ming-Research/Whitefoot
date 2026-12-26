@@ -340,34 +340,49 @@ UTC unless said:
 - Jobs of other projects: 1.5 on average, 21 at most, over 10 for 465 s.
 - Checks before a work's turn: 3 at most.
 
-F below is the most jobs `fast.yml` may hold for a check to divide. Of 120,
-66 leaves 54: 31 for a check before a merge, 3 for checks before a turn and 20
-for other projects.
+F below is the most jobs `fast.yml` may hold, the check's own parts
+included, for it to divide.
 
 ### The rule replayed
 
-An estimate, not a reading. The 152 large checks of 00:00 to 04:15 on 12-26 are
-placed at their recorded starts over the recorded other jobs of `fast.yml`. A
-build is the job `proof`'s seconds less 110, or for a divided one its longest
-part less 65 over 0.504. N machines take 25 s to start, then N jobs of 65 s plus
-the build times 0.504 (six) or 0.649 (three, `lean-split-build.md`), then one job
-of 162 s; one machine takes the build plus 133 s. A check takes six machines
-where the jobs of `fast.yml` running then, and six, are at most F, else three by
-the same rule, else one.
+An estimate, not a reading. The rule counts the unfinished jobs of every
+unfinished run of `fast.yml`, and 6 more for a run whose `proof-start` has not
+ended. The 152 large checks of 00:00 to 04:15 on 12-26 are placed at their
+recorded starts over the recorded other jobs of `fast.yml`; each counts 6 more
+for its first 25 s. A build is the job `proof`'s seconds less 110, or for a
+divided one its longest part less 65 over 0.504. N machines take 25 s to start,
+then N jobs of 65 s plus the build times 0.504 (six) or 0.649 (three,
+`lean-split-build.md`), then one job of 162 s; one machine takes the build plus
+133 s. A check takes six machines where the count and six are at most F, else
+three by the same rule, else one.
 
 | F | On 6 / 3 / 1 | Mean large check (s) | Jobs of `fast.yml`: mean, p99, most |
 | --- | --- | ---: | --- |
-| no division | 0 / 0 / 152 | 1,513 | 20, 38, 41 |
-| the limit of eight runs | 83 / 0 / 69 | 1,192 | 39, 67, 70 |
-| 60 | 79 / 22 / 51 | 1,148 | 40, 68, 72 |
-| **66** | **96 / 15 / 41** | **1,109** | **43, 81, 88** |
-| 70 | 107 / 11 / 34 | 1,084 | 45, 84, 91 |
-| 75 | 115 / 9 / 28 | 1,062 | 46, 85, 91 |
-| no limit | 150 / 0 / 2 | 948 | 53, 119, 126 |
+| 60 | 77 / 20 / 55 | 1,168 | 39, 68, 70 |
+| 66 | 93 / 13 / 46 | 1,124 | 42, 72, 77 |
+| 70 | 99 / 16 / 37 | 1,098 | 44, 76, 80 |
+| **72** | **103 / 13 / 36** | **1,088** | **44, 76, 82** |
+| 75 | 110 / 10 / 32 | 1,072 | 45, 81, 85 |
 
-The replay of the limit of eight gives 83 divided against 76 recorded, as it
-leaves out the runs of tests only that the script counted. The jobs can pass F
+With no division the mean is 1,513 s. With the limit of eight runs, replayed
+without the runs of tests only that the script counted, it is 1,192 s with 83
+divided and at most 70 jobs; 76 were divided as recorded. The jobs can pass F
 because a check on one machine, and every other job, start regardless.
 
-66 is taken: the most `fast.yml` held in the replay, 88, and one check before a
-merge, 31, are 119. At 70 they are 122.
+72 is taken: the most `fast.yml` held in the replay, 82, one check before a
+merge, 31, and the checks before a turn, 3, are 116 of the 120, which leaves 4
+for other projects (1.5 on average). At 75 the three are 119.
+
+### Requests of the rule
+
+Estimates. A large check asks for its own jobs, the queued and the running
+runs, and the jobs of each other unfinished run: 19 runs on average and 33 at
+most at once from 00:00 to 04:15 on 12-26 (1 + 2 + 19 = 22). Today it asks for
+about 13 (its jobs, 7 pages of runs, 5 of marks), so about 9 more, and at most
+80 large checks an hour make 720 more. "Requests" above puts the busiest hour
+at 3,920 of 5,000, counting up to twice the real number; with 720 and the few
+more divided checks it is about 4,800, and about 5,200 if the new requests are
+counted twice too. The room is not sure in the busiest hour, so a check that
+finds under 1,500 requests left (`gh api rate_limit`, which costs none) builds
+on one machine: the joining and the results of every workflow use the same
+allowance.
