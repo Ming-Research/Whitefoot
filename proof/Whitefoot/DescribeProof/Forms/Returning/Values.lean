@@ -161,7 +161,7 @@ theorem takes_held (plain : r.redirect = []) : ∀ (ps : List (Place × Option B
     {t : Store} {acc : List RowEvent}, (∀ p ∈ ps, p.1.path = []) →
     execRow r (takeHeld ps k) t acc = .ok t' events c →
     ∃ hs t1 more, execRow r (k hs) t1 (acc ++ more) = .ok t' events c ∧ hs.length = ps.length ∧
-      (∀ i p h, ps[i]? = some p → hs[i]? = some h → t.get? p.1 = some h) ∧
+      (∀ (i : Nat) (p : Place × Option Bool) (h : Held), ps[i]? = some p → hs[i]? = some h → t.get? p.1 = some h) ∧
       (∀ q : Place, (∀ p ∈ ps, q.root ≠ p.1.root) → t1.get? q = t.get? q) ∧
       ∀ ev ∈ more, ∃ a : Access, ev = .access a none ∧ ∃ p ∈ ps, a.place = p.1
   | [], _, t, acc, _, ran =>
@@ -259,7 +259,7 @@ theorem slot_listed {σ : StateSetting} {prm : RowParams} {source : Source} {c :
   unfold hiddenSlots
   dsimp only
   refine List.mem_append_left _ (List.mem_append_right _ ?_)
-  rw [if_pos holds, fn_]
+  rw [ite_eq_left holds, fn_]
   refine List.mem_flatMap.2 ⟨y, List.mem_filter.2 ⟨there, ?_⟩, List.mem_map.2 ⟨i, List.mem_range.2 lt, rfl⟩⟩
   rw [name, pos]
   simp
