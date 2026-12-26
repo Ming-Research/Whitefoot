@@ -354,7 +354,7 @@ theorem armed_at {s : Tree} {pos : SPos} {nm : String → String} {after : List 
     | some l' =>
       rw [all_, Option.getD_some] at is
       subst is
-      have index : ∀ k, (armsOf s).zipIdx[k]? = ((armsOf s)[k]?).map fun a => (a, k) := by simp
+      have index : ∀ k : Nat, (armsOf s).zipIdx[k]? = ((armsOf s)[k]?).map fun a => (a, k) := by simp
       refine ⟨pats, rfl, fun k a at_ => ?_, fun k x at_ => ?_⟩
       · obtain ⟨y, there, _⟩ := (mapM_at all_ k).1 (a, k) (by rw [index, at_]; rfl)
         exact ⟨y, there⟩
