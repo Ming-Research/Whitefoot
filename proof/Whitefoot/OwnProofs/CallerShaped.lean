@@ -440,7 +440,7 @@ theorem control_kept {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m
         rw [List.getLast?_cons_cons] at last ⊢
         exact last
     · exact fit_same (kept (fun _ h => nomatch h) x t typed)
-        (by simpa only [Control.pendingDest, List.flatMap_cons] using filled top x t typed)
+        (by simpa only [Control.pendingDest, List.flatMap_cons, List.nil_append] using filled top x t typed)
   | ret r =>
     cases callers with
     | nil =>
