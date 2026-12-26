@@ -11,7 +11,7 @@ proved.
 
 - `ExpressionsTakeActs` (#2033): one walk, from an arrival part of the way
   along an edge, and the walk of a call's arguments.
-- `ReferencesSelect` (`DescribeStatements.lean`, #2096): one reference.
+- `ReferencesSelect` (`DescribeStatements.lean`, #2161): one reference.
 - `WritesTakeActs` (#2010): one write of the function's own, and that the
   versions still follow the store after an act that changes it.
 - `FormsTakeActs`: each form of a statement, from those before it. It is cut

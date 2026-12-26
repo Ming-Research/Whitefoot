@@ -923,6 +923,21 @@ In the Lean model `refValid` ends a reference into an atomic statement's state w
 In the Lean model a symbolic step that reads a reference out of a variable asks that the variable's binding is valid there.
 - rejected: an agent proposed leaving the step as it was and taking the validity from the checker's conclusions in the proof of `ReferencesSelect`; the architect rejected it for the owner, because steps through references would differ and each proof would show it again.
 
+### decision lean-unheld-references-are-checked-where-bound-or-divided
+The Lean model's acceptance refuses to bind or divide a reference no variable holds after an act that may end it; that a write through one still has its target is a condition of the step taken.
+- rejected: an agent proposed conditions of the steps for every such use; the architect rejected it for the owner, because the two proofs that steps are taken would each have one more fact to show.
+- rejected: the architect proposed judging the write by acceptance too, by the state's own judgment of apart places; the architect rejected it for the owner, because the state has none for computed offsets, and exchanges the language accepts would get no verdict.
+
+### decision lean-ways-to-references-are-kept-by-a-premise-on-the-machine
+The Lean proof that a live reference selects one target takes as a premise that an activation's entry and its calls keep the ways to such targets, which chapter 7's typing of the store is to give.
+- rejected: an agent proposed proving that fact in the same work; the architect rejected it for the owner, because the results on ownership would first have to be connected to the layouts, which makes the work much larger.
+- rejected: an agent proposed that each write a step takes assert that it keeps every such way; the architect rejected it for the owner, because two other proofs would owe it, and the assertion does not say which references are live.
+
+### decision lean-a-replaced-part-keeps-the-type
+The Lean model's type laws include that a value with a part replaced by a value of the part's type keeps its type, which each setting proves of its own types.
+- rejected: an agent proposed saying the type only of the parts a function's row observes; the architect rejected it for the owner, because an invariant's read needs the whole value typed.
+- rejected: an agent proposed saying it only at the points used today; the architect rejected it for the owner, because a later use at another point would have no ground.
+
 ### decision lean-ownership-check-judges-invariant-reads
 The Lean model's ownership check judges what an invariant or a separation certificate's step reads by the rule for any other access: each node lists the places read and where among its events.
 - rejected: an agent proposed a separate judgment in the definition of acceptance, the ownership check unchanged; the architect rejected it for the owner, because whether a reference is valid would be judged in two places, which could come to disagree.

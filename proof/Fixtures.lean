@@ -352,4 +352,5 @@ import Fixtures.HandleTypes
 import Fixtures.ReferentTypes
 import Fixtures.WordReferents
 import Fixtures.StoreWays
+import Fixtures.TemporaryReferences
 import Fixtures.KeptWays

@@ -25,7 +25,7 @@ what an overlap site adds and `S5-PREMISES/2000.md` for the parts of
    that is undefined, which acceptance excludes, an activation's beginning and
    its calls keep the ways to what its references select, each live reference has
    one selected target, and what the clauses read is there. `RowActsStatements.lean`
-   divides the first into parts (#2096, #2010, #2025, #2026 and #2033),
+   divides the first into parts (#2161, #2010, #2025, #2026 and #2033),
    `ClauseReadStatements.lean` the third (#2028 to #2030), and the last is
    #2002, proved in `DescribeProof/Operations.lean`.
 3. `EntriesAndReturns`: an activation begins, and goes on after a call, as
@@ -1478,7 +1478,7 @@ def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine 
       (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
       SelectedSource (R.setting src) (st.applyAll pre) v a1.store ver h ty
 
-/-- #2096. It is to be proved from what an act leaves of the history
+/-- #2161. It is to be proved from what an act leaves of the history
 (`historyAfter`) and `DescribePremises.validity`. What other activations leave
 of the ways to the targets is `KeepsWays`, which `WaysKept` gives. -/
 def ReferencesSelect : Prop :=
@@ -1503,7 +1503,7 @@ def TypesReferents (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine Sou
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
       (st.applyAll pre).placesKnown ver = true → ReferentThere (R.setting src) a1.store ty h
 
-/-- #2096. It takes from `ReferencesSelect` where a reference refers to, and from
+/-- #2161. It takes from `ReferencesSelect` where a reference refers to, and from
 `SourceRootsTyped` that an argument is of the type of the part it refers to. -/
 def ReferentsTyped : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
