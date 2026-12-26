@@ -349,7 +349,7 @@ def rowOffsets (t : Ty) (w : Owned) (c : Nat) (idx : String → Option Int) : SR
         (offsetAt idx i).map fun k => offsets (k * I.cells.pageSize t) (min ((k + 1) * I.cells.pageSize t) n)
   | .segment i =>
     if I.cells.segmented t then
-      (offsetAt idx i).map fun k =>
+      (offsetAt idx i).map fun (k : Nat) =>
         if lengthAdmits (w.at? [Layout.len]) k then
           ((I.cells.segmentExtent t w k).map fun (a, b) => offsets a b).getD []
         else []
