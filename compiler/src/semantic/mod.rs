@@ -2063,6 +2063,9 @@ pub enum UnsupportedSemanticFeature {
     RecursiveNominalLayout,
     /// An ownership-state join not yet covered by the selected finite rule.
     OwnershipJoin,
+    /// A relation or a route of the draft's rules that the active formation
+    /// has no form of.
+    RelationForm,
     /// An OP-1 family outside the implemented scalar and nominal-tag families.
     OperationFamily,
     /// A range derivation whose exact arithmetic [RANGE-3] leaves the

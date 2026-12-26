@@ -50,13 +50,12 @@ use crate::backend::emitter::{LlvmModule, emit_prepared_llvm, prepare_dispatch_l
 use crate::semantic::ProofReceipts;
 use crate::target::TargetLayout;
 use crate::{
-    ACTIVE_KERNEL_SPEC_HASH, BackendFailure, CanonicalLimits, CanonicalOutcome,
-    CanonicalSyntaxUnit, CheckedProgram, EntryRejection, EntryRequest, FinalizeLimits,
-    FinalizeOutcome, LexLimits, LexOutcome, LoweringFailure, ParseLimits, ParseOutcome,
-    RenderOutcome, RenderedSource, ResolutionOutcome, ResolvedSyntaxUnit, SemanticOutcome,
-    SourceBundle, SourceInput, SourceLimits, TerminalLimits, TerminalOutcome, audit_canonical,
-    check_semantics, classify_terminals, finalize, lex, parse, parse_graph, render_canonical,
-    resolve,
+    BackendFailure, CanonicalLimits, CanonicalOutcome, CanonicalSyntaxUnit, CheckedProgram,
+    EntryRejection, EntryRequest, FinalizeLimits, FinalizeOutcome, LexLimits, LexOutcome,
+    LoweringFailure, ParseLimits, ParseOutcome, RenderOutcome, RenderedSource, ResolutionOutcome,
+    ResolvedSyntaxUnit, SemanticOutcome, SourceBundle, SourceInput, SourceLimits, TerminalLimits,
+    TerminalOutcome, audit_canonical, check_semantics, classify_terminals, finalize, lex, parse,
+    parse_graph, render_canonical, resolve,
 };
 
 /// Host-compiler optimization arguments for every Whitefoot executable.
@@ -3370,41 +3369,42 @@ fn derive_syntax(
             ));
         }
     };
-    let classified = match classify_terminals(&lexed, ACTIVE_KERNEL_SPEC_HASH, limits.terminals) {
-        TerminalOutcome::Complete(complete) => complete,
-        TerminalOutcome::SourceIssue(issue) => {
-            let token = issue.token();
-            return Err(CompilationFailure::at_source(
-                CompilationStage::TerminalClassification,
-                issue.owner().id(),
-                &issue,
-                bundle,
-                crate::SyntaxCoordinate::new(token.source(), token.start(), token.end()),
-                Anchor::Start,
-            ));
-        }
-        TerminalOutcome::ResourceFailure(failure) => {
-            return Err(CompilationFailure::new(
-                CompilationStage::TerminalClassification,
-                CompilationFailureKind::Resource,
-                failure,
-            ));
-        }
-        TerminalOutcome::InvocationFailure(failure) => {
-            return Err(CompilationFailure::new(
-                CompilationStage::TerminalClassification,
-                CompilationFailureKind::Invocation,
-                failure,
-            ));
-        }
-        TerminalOutcome::CompilerFailure(failure) => {
-            return Err(CompilationFailure::new(
-                CompilationStage::TerminalClassification,
-                CompilationFailureKind::Compiler,
-                failure,
-            ));
-        }
-    };
+    let classified =
+        match classify_terminals(&lexed, bundle.rule_set().grammar_hash(), limits.terminals) {
+            TerminalOutcome::Complete(complete) => complete,
+            TerminalOutcome::SourceIssue(issue) => {
+                let token = issue.token();
+                return Err(CompilationFailure::at_source(
+                    CompilationStage::TerminalClassification,
+                    issue.owner().id(),
+                    &issue,
+                    bundle,
+                    crate::SyntaxCoordinate::new(token.source(), token.start(), token.end()),
+                    Anchor::Start,
+                ));
+            }
+            TerminalOutcome::ResourceFailure(failure) => {
+                return Err(CompilationFailure::new(
+                    CompilationStage::TerminalClassification,
+                    CompilationFailureKind::Resource,
+                    failure,
+                ));
+            }
+            TerminalOutcome::InvocationFailure(failure) => {
+                return Err(CompilationFailure::new(
+                    CompilationStage::TerminalClassification,
+                    CompilationFailureKind::Invocation,
+                    failure,
+                ));
+            }
+            TerminalOutcome::CompilerFailure(failure) => {
+                return Err(CompilationFailure::new(
+                    CompilationStage::TerminalClassification,
+                    CompilationFailureKind::Compiler,
+                    failure,
+                ));
+            }
+        };
     let parsed = match if graph_segment {
         crate::syntax::parse_graph_segment(classified, limits.parser)
     } else if graph {

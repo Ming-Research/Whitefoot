@@ -104,6 +104,7 @@ pub(super) fn check_declaration_inventory(
         prelude_origins,
         alias_issues,
         modules,
+        rules,
         |_| true,
     )
 }
@@ -168,7 +169,7 @@ fn check_inventory(
         if let Some((reserved_role, checked_spelling)) = reserved_role(topology, role)
             && let Some((class, inventory_ordinal)) = reserved_name(checked_spelling)
         {
-            let mechanical_fix = reserved_name_fix(checked_spelling, modules.rules, |candidate| {
+            let mechanical_fix = reserved_name_fix(modules.rules, checked_spelling, |candidate| {
                 !index.with_spelling(candidate).is_empty()
             });
             return Ok(Some(ResolutionIssue {

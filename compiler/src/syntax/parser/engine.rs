@@ -1,6 +1,5 @@
 use crate::syntax::grammar::{
-    DecisionKind, GrammarNodeId, GrammarNodeKind, LookaheadPredicate, Production,
-    SYNTAX_DATA_SPEC_HASH, grammar_node,
+    DecisionKind, GrammarNodeId, GrammarNodeKind, LookaheadPredicate, Production, grammar_node,
 };
 use crate::syntax::terminal::{FixedTerminal, TerminalPredicate};
 use crate::{ByteOffset, SourceId};
@@ -421,8 +420,17 @@ impl<'classified> Parser<'classified> {
         }
         self.push_frame(production, atom_only)?;
         self.push_task(Task::Finish(production))?;
-        self.push_task(Task::Execute(production.root()))?;
+        self.push_root(production)?;
         Ok(())
+    }
+
+    /// Schedules `production`'s right-hand side in the grammar the bundle's
+    /// rules read.
+    fn push_root(&mut self, production: Production) -> Result<(), Stop> {
+        let root = production
+            .root(self.classified.source_bundle().rule_set())
+            .ok_or(Stop::Compiler(ParseCompilerFailure::InvalidGrammarData))?;
+        self.push_task(Task::Execute(root))
     }
 
     fn schedule_selected(
@@ -572,8 +580,10 @@ impl<'classified> Parser<'classified> {
     /// The generated child sequence is stated at
     /// `grammar::prelude_signature_children`.
     fn begin_prelude_signature(&mut self) -> Result<(), Stop> {
-        let children = crate::syntax::grammar::prelude_signature_children()
-            .ok_or(Stop::Compiler(ParseCompilerFailure::InvalidGrammarData))?;
+        let children = crate::syntax::grammar::prelude_signature_children(
+            self.classified.source_bundle().rule_set(),
+        )
+        .ok_or(Stop::Compiler(ParseCompilerFailure::InvalidGrammarData))?;
         self.push_frame(Production::FnSig, false)?;
         self.push_task(Task::Finish(Production::FnSig))?;
         for child in children.iter().rev() {
@@ -597,7 +607,7 @@ impl<'classified> Parser<'classified> {
             )))?;
             self.begin_prelude_signature()?;
         } else {
-            self.push_task(Task::Execute(self.start.root()))?;
+            self.push_root(self.start)?;
         }
         let mut cursor = 0_usize;
         while let Some(task) = self.tasks.pop() {
@@ -750,7 +760,8 @@ impl<'classified> Parser<'classified> {
     }
 }
 
-/// Derives the complete active-specification grammar with an iterative typed LL(2) parser.
+/// Derives the complete grammar the bundle's rules read with an iterative typed
+/// LL(2) parser.
 ///
 /// The parser consumes retained predicate sets, never priority-selected token
 /// kinds. It performs no recovery, backtracking, semantic lookup, canonical
@@ -758,7 +769,7 @@ impl<'classified> Parser<'classified> {
 /// failure outcome.
 #[must_use]
 pub fn parse(classified: ClassifiedBundle, limits: ParseLimits) -> ParseOutcome {
-    if classified.spec_hash() != SYNTAX_DATA_SPEC_HASH {
+    if classified.spec_hash() != classified.source_bundle().rule_set().grammar_hash() {
         return ParseOutcome::InvocationFailure(ParseInvocationFailure::SpecificationMismatch);
     }
     if classified.source_bundle().is_empty() {
@@ -774,7 +785,7 @@ pub fn parse(classified: ClassifiedBundle, limits: ParseLimits) -> ParseOutcome 
 /// diagnostics apply as for `program` sources.
 #[must_use]
 pub fn parse_graph(classified: ClassifiedBundle, limits: ParseLimits) -> ParseOutcome {
-    if classified.spec_hash() != SYNTAX_DATA_SPEC_HASH {
+    if classified.spec_hash() != classified.source_bundle().rule_set().grammar_hash() {
         return ParseOutcome::InvocationFailure(ParseInvocationFailure::SpecificationMismatch);
     }
     if classified.source_bundle().is_empty() {

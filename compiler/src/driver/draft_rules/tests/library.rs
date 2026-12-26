@@ -3,14 +3,19 @@
 use crate::{CompilerLimits, RuleSet, SourceInput};
 
 /// Every module of `lib/std` is accepted under the draft's rules: no body or
-/// contract of it stops as unsupported or is rejected. Three host functions'
-/// rows are first put in the draft's order, which is the parameters' [EFF-1]
-/// and which the draft's own records of them write.
+/// contract of it stops as unsupported or is rejected. `std::snapshot` is left
+/// out, since the draft's library has no such module [PRE-2]. Three host
+/// functions' rows are first put in the draft's order, which is the
+/// parameters' [EFF-1] and which the draft's own records of them write.
 #[test]
 fn the_standard_library_is_accepted() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../lib/std");
     let limits = CompilerLimits::default();
-    let graph = crate::form_module_program_graph(&root.join("modules.wfg"), limits).expect("the graph forms");
+    let rows = std::fs::read_to_string(root.join("modules.wfg")).expect("the library's graph");
+    let written = rows.replace("pkg::snapshot: [pkg::time];\n", "");
+    assert_ne!(written, rows, "the active library's graph has the snapshot module");
+    let graph = crate::form_module_graph(SourceInput::new("modules.wfg", written.as_bytes()), limits)
+        .expect("the graph forms");
     let sources = crate::discover_module_sources(&root, &graph).expect("its sources");
     let mut reordered = 0;
     let texts = sources

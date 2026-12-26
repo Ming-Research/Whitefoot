@@ -869,6 +869,17 @@ impl SourceBundle {
         Ok(bundle.into())
     }
 
+    /// [`Self::with_limits`] formed under `rule_set`.
+    pub(crate) fn with_limits_under(
+        inputs: &[SourceInput<'_>],
+        limits: SourceLimits,
+        rule_set: crate::RuleSet,
+    ) -> Result<Self, SourceBundleError> {
+        let mut bundle = Self::from_inputs(inputs, limits, inputs.len())?;
+        bundle.rule_set = rule_set;
+        Ok(bundle.into())
+    }
+
     fn from_inputs(
         inputs: &[SourceInput<'_>],
         limits: SourceLimits,
