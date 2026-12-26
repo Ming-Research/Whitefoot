@@ -1,7 +1,7 @@
 import Whitefoot.OwnProofs.StackLocal
 import Whitefoot.OwnProofs.ExitSeparate
 import Whitefoot.Reachability
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 
 /-!
 # A stack no root of which a step changes (#1586)
@@ -191,7 +191,7 @@ theorem pendingPosition_same {Z : Root → Prop} {s s' : Store} (h : SameOn Z s 
     {rt : Root → Option Ty} {t : Ty} {d : Place} (hz : Z d.root) :
     pendingPosition tc s' rt t d = pendingPosition tc s rt t d := by
   have hst : ∀ path, RowEdit.storageAt tc s' rt ⟨d.root, path⟩ = RowEdit.storageAt tc s rt ⟨d.root, path⟩ :=
-    fun _ => RowTail.storageAt_congr (h.root _ hz) rfl
+    fun _ => RowOperands.storageAt_congr (h.root _ hz) rfl
   have hde : ∀ path, descriptor s' ⟨d.root, path⟩ = descriptor s ⟨d.root, path⟩ :=
     fun _ => descriptor_same h (q := ⟨d.root, _⟩) hz
   have hla : lastPart s' d = lastPart s d := by

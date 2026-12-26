@@ -562,13 +562,8 @@ theorem noReferenceInValues : NoReferenceInValues := by
   unfold refBindsMatch at hrb
   rcases matchRefRecords_origin (Bool.and_eq_true_iff.mp hrb).2 hmem with ⟨b, _, he, _⟩ | hx
   · exact ⟨b.name, he⟩
-  · rcases Bool.or_eq_true_iff.mp hx with ht | ha
-    · cases r <;> simp only [transferBindMatches, Bool.false_eq_true] at ht
-      rename_i a x
-      have he := beq_iff_eq.mp (Bool.and_eq_true_iff.mp ht).1
-      exact ⟨x, by rw [he]⟩
-    · obtain ⟨x, _, _, _, he⟩ := atomicBindMatches_root ha
-      exact ⟨x, he⟩
+  · obtain ⟨x, _, _, _, he⟩ := atomicBindMatches_root hx
+    exact ⟨x, he⟩
 
 end
 

@@ -30,7 +30,7 @@ theorem held_sibs {s : Store} (ranges : rangesWellFormed s = true) {r : Root} {h
   | ref q ks => cases sel; trivial
   | range b es ks => cases sel; exact (ov_root_range ranges stored).1
 
-theorem sibs_under {z : Sel} (sibs : SibsO (some z)) : RowTail.under (RowTail.anchor z).root z := by
+theorem sibs_under {z : Sel} (sibs : SibsO (some z)) : RowOperands.under (RowOperands.anchor z).root z := by
   cases z with
   | one q => rfl
   | elems b es =>
@@ -180,8 +180,8 @@ theorem Begins.same {I : Inside d pre post e} {p : RPlace Ty} {z z' : Sel} (h : 
 /-- A range a place starts from selects slots of its base. -/
 theorem Begins.sibs {I : Inside d pre post e} {p : RPlace Ty} {z : Sel} (h : Begins I p z) : SibsO (some z) := by
   rcases h with ⟨r, held, through, root, sel⟩ | ⟨_, R, rfl, _⟩
-  · obtain ⟨t, decl⟩ := RowTail.isRef_decl (RowTail.holder_some through).1
-    have user : machineName r = false := RowTail.decl_not_machine I.S.row.toRowRun decl
+  · obtain ⟨t, decl⟩ := RowOperands.isRef_decl (RowOperands.holder_some through).1
+    have user : machineName r = false := RowOperands.decl_not_machine I.S.row.toRowRun decl
     have ranges : rangesWellFormed I.S.store = true := (Bool.and_eq_true_iff.mp (standing_ranges I).2).2
     exact held_sibs ranges ((I.S.kept.stores.root _ (CutRow.Standing.named_lasting d user)).trans root) sel
   · trivial
@@ -192,7 +192,7 @@ theorem begins (I : Inside d pre post e) {p : RPlace Ty}
     (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
     (valid : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x)
     (refs : ∀ x, d.b.isRef x = true → d.store.root? (.binding d.f.act x) = I.s₁.root? (.binding d.f.act x)) {z : Sel}
-    (start : RowTail.startSel d.context (formationStore d.m.store d.store d.f.act p.root) d.f.act
+    (start : RowOperands.startSel d.context (formationStore d.m.store d.store d.f.act p.root) d.f.act
       (boundSoFar d.f.act d.events) p = some z) : Begins I p z := by
   cases through : holderOf d.context p with
   | none =>
@@ -212,7 +212,7 @@ theorem begins (I : Inside d pre post e) {p : RPlace Ty}
     obtain ⟨w, selected, _⟩ := I.B.held g (List.mem_of_find?_eq_some found) live
     obtain ⟨stored, places, _⟩ := selectedIn_iff.mp selected
     have stored : I.s₁.root? (.binding d.f.act g.name) = some w.held := stored
-    obtain ⟨ref, at_, _⟩ := RowTail.holder_some through
+    obtain ⟨ref, at_, _⟩ := RowOperands.holder_some through
     obtain ⟨z0, sel⟩ : ∃ z0, w.held.sel? = some z0 := by
       cases h : w.held with
       | owned v => rw [h] at places; cases places
@@ -221,7 +221,7 @@ theorem begins (I : Inside d pre post e) {p : RPlace Ty}
     have held : heldSel d.store d.f.act (boundSoFar d.f.act d.events) g.name = some z := by
       have s := start
       rw [at_] at s
-      simp only [RowTail.startSel, through] at s
+      simp only [RowOperands.startSel, through] at s
       exact s
     obtain rfl := held_chosen d ((refs _ ref).trans stored) sel held
     exact .inl ⟨_, _, through, stored, sel⟩
@@ -246,10 +246,10 @@ theorem reaches_of_fresh (I : Inside d pre post e) (same : ∀ R, d.store.root? 
     (valid : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x) {rt : Root → Option Ty}
     {x : Sel} (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store rt d.f.act
       (boundSoFar d.f.act d.events) p = some x) : Reaches I p x := by
-  have plain := RowTail.fresh_noDeref fresh
+  have plain := RowOperands.fresh_noDeref fresh
   unfold RowEdit.fresh at fresh
-  rw [RowTail.resolve_split] at fresh
-  cases start : RowTail.startSel d.context (formationStore d.m.store d.store d.f.act p.root) d.f.act
+  rw [RowOperands.resolve_split] at fresh
+  cases start : RowOperands.startSel d.context (formationStore d.m.store d.store d.f.act p.root) d.f.act
       (boundSoFar d.f.act d.events) p with
   | none =>
     rw [start, FormedFit.fold_none] at fresh
@@ -258,7 +258,7 @@ theorem reaches_of_fresh (I : Inside d pre post e) (same : ∀ R, d.store.root? 
     rw [start] at fresh
     refine ⟨plain, z, begins I root valid (fun x _ => same _) start, ?_⟩
     unfold stepsFrom
-    exact RowTail.fold_congr _ _ _ plain (RowEdit.fresh_fold _ _ fresh) (same _)
+    exact RowOperands.fold_congr _ _ _ plain (RowEdit.fresh_fold _ _ fresh) (same _)
 
 /-- What a place reaches at the boundary, one of its locations selects in the
 row that stands for it. -/
@@ -276,9 +276,9 @@ theorem Reaches.chosen {I : Inside d pre post e} {G : TargetMap}
     exact h
   have walk : stepsFrom d.R.tc (d.R.val d.m d.f) I.S.store z (writtenSteps d.context p).2 = some x := by
     unfold stepsFrom at walk ⊢
-    have under := RowTail.fold_under _ _ _ (sibs_under sibs) plain walk
-    refine RowTail.fold_congr _ _ _ plain walk ?_
-    rw [RowTail.under_anchor under, ← RowTail.under_places under hW]
+    have under := RowOperands.fold_under _ _ _ (sibs_under sibs) plain walk
+    refine RowOperands.fold_congr _ _ _ plain walk ?_
+    rw [RowOperands.under_anchor under, ← RowOperands.under_places under hW]
     exact (I.S.typed_same typed).symm
   unfold Chosen
   rcases start with ⟨r, held, through, root, sel⟩ | ⟨none_, R, rfl, hR⟩
@@ -290,9 +290,9 @@ theorem Reaches.chosen {I : Inside d pre post e} {G : TargetMap}
       obtain ⟨w, hw⟩ := RowShares.rowBoundaryWitnesses C P Ty I.S.row G entry pre I.S.store I.S.events
         I.S.row.finalBoundary h (by rw [I.S.state]; exact mem) live
       obtain ⟨old, ks, stored, oldSel, selected, _⟩ := RowShares.holder_selected good mem hw
-      obtain ⟨ref, at_, steps, shape⟩ := RowTail.holder_some through
-      obtain ⟨t, decl⟩ := RowTail.isRef_decl ref
-      have user : machineName h.name = false := RowTail.decl_not_machine I.S.row.toRowRun decl
+      obtain ⟨ref, at_, steps, shape⟩ := RowOperands.holder_some through
+      obtain ⟨t, decl⟩ := RowOperands.isRef_decl ref
+      have user : machineName h.name = false := RowOperands.decl_not_machine I.S.row.toRowRun decl
       have here : I.s₁.root? (.binding d.f.act h.name) = some (old.capture ks) :=
         (I.S.kept.stores.root _ (CutRow.Standing.named_lasting d user)).symm.trans stored
       obtain rfl := Option.some.inj (here.symm.trans root)

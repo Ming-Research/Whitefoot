@@ -457,7 +457,7 @@ theorem event_ready {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty}
     obtain rfl := List.mem_singleton.mp hp
     simp only [evStep, List.append_eq_nil_iff] at h
     exact (access (by simpa using h.1)).place
-  | storeRef | scopeExit | transfer | join | joinOne | input | atomicEnd => simp [Ev.places] at hp
+  | storeRef | scopeExit | join | joinOne | input | atomicEnd => simp [Ev.places] at hp
 
 end FirstEvent
 
@@ -602,7 +602,7 @@ theorem Declared.event {prog : OwnProgram Ty} {fn : Nat} {c : Ctx Ty} (h : Decla
   | swap p q =>
     simp only [evStep]
     split <;> first | exact h | exact (h.write c p).write c q
-  | read | test | storeRef | branch | transfer | join => exact h
+  | read | test | storeRef | branch | join => exact h
   | start _ args _ => exact h.restrict (leaves c a args).1
   | joinOne x | input x _ => exact h.write c (wholeOf x)
   | handle x _ => exact h.write c (wholeOf x)

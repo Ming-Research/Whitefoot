@@ -24,7 +24,7 @@ activation that an event of the node writes whole, or of a root the stack
 types. -/
 theorem root_class {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read) :
     (∃ e ∈ d.node.evs, ∃ y, x.access.place = Place.binding d.f.act y ∧
-      WholeNames.Ev.WholeName d.b e y) ∨
+      WholeNames.Ev.WholeName e y) ∨
     d.R.rootTy d.st.frames x.before x.access.place.root ≠ none := by
   obtain ⟨pre, e, post, left, sa, right, hevs, hacc, _, hmatch, hheld⟩ := x.matched
   have hee : e ∈ d.node.evs := by simp [hevs]
@@ -83,7 +83,7 @@ theorem root_class {d : RowWhole C P Ty} (x : RowAccess d.toRowRun) (nr : x.acce
 /-- A row keeps a root that no event of its node writes whole and that the
 stack gives no type. -/
 theorem root_same (d : RowWhole C P Ty) (r0 : Root)
-    (hwhole : ∀ e ∈ d.node.evs, ∀ y, WholeNames.Ev.WholeName d.b e y →
+    (hwhole : ∀ e ∈ d.node.evs, ∀ y, WholeNames.Ev.WholeName e y →
       r0 ≠ Root.binding d.f.act y)
     (hty : ∀ s, d.R.rootTy d.st.frames s r0 = none) : RootKept.Same r0 d.m.store d.store := by
   refine execRow_induction d.st.reach d.start d.m.store

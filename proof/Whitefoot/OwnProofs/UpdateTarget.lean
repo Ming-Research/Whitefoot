@@ -76,7 +76,7 @@ theorem target_source (d : RowWhole C P Ty) {p : RPlace Ty} {fa : Nat} {args : L
     have good := RowBinding.state_good (d := d.toRowRun) (pre := d.node.evs.dropLast) (List.dropLast_prefix _)
     rw [(d.capturePositions d.node.evs.dropLast).2.2.1] at good
     have state : RowBinding.StateRoot d.b l.root := good.resolve_root (p := p)
-      (fun name eq => (RowTail.place_not_state d.toRowRun mem (p := p) (by simp [Ev.places]) name eq).elim) hl
+      (fun name eq => (RowOperands.place_not_state d.toRowRun mem (p := p) (by simp [Ev.places]) name eq).elim) hl
     have binder : y ∈ d.b.atomicBinders := state y ((Joins.known_root l).symm.trans known)
     have start := WriteSource.binder_start d.toRowRun binder (fun z g begins => by
       rw [d.atomic_only begins] at last

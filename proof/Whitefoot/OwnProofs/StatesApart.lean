@@ -91,16 +91,7 @@ theorem binder_kept (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = fal
   · exact old
   exfalso
   rw [← same] at record
-  rcases (rowPrefixBindings C P Ty d).1.2 x _ _ _ record with transfer | atomic | source
-  · have outside : passedRefsOutside d.m.store d.f.act = true := by
-      have agree := d.agrees
-      simp only [frameAgrees, Bool.and_eq_true] at agree
-      exact (Bool.and_eq_true_iff.mp agree.1.2.2).1
-    obtain ⟨i, _, _, root, _⟩ := RowPrefixReferencesProof.tail_record d.toRowRun outside transfer
-    have name : y = tempName "arg" i := (Root.binding.inj root).2
-    have user := binder_name d.toRowRun hy
-    rw [name, Creation.argument_machine] at user
-    cases user
+  rcases (rowPrefixBindings C P Ty d).1.2 x _ _ _ record with atomic | source
   · unfold atomicBindMatches at atomic
     split at atomic
     · rename_i z p guard last

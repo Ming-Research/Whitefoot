@@ -419,7 +419,7 @@ private theorem owners (h : EntryBindings b store act args) :
   obtain ⟨x, v, rfl, hv, hx⟩ := h.root hr
   rw [h.lookup hv]
   rcases bound_name_cases hx with ⟨t, hp⟩ | ⟨y, t, hp, he⟩
-  · have hl := (SelfTransfer.entry_live b x).mpr ⟨t, hp⟩
+  · have hl := (NodeEntry.entry_live b x).mpr ⟨t, hp⟩
     simp [param_decl h.distinct hp, hl]
   · obtain ⟨w, hw, hc, ht⟩ := entry_pair h.names h.copies hp
     have hm : (x, w) ∈ args := he.elim (fun e => e.symm ▸ hw) (fun e => e.symm ▸ hc)
@@ -769,7 +769,7 @@ private theorem EntryBindings.fits (h : EntryBindings b store act args)
   simp only [fitsIn, liveFit, entryTargetsFit, temporariesFit, Bool.and_eq_true, List.all_eq_true]
   refine ⟨⟨?_, ?_⟩, ?_⟩
   · intro x hx
-    obtain ⟨t, hp⟩ := (SelfTransfer.entry_live b x).mp hx
+    obtain ⟨t, hp⟩ := (NodeEntry.entry_live b x).mp hx
     obtain ⟨v, hm, hf⟩ := hv.owned x t hp
     simpa [param_decl h.distinct hp, holdsFitExcept, exemptUnder,
       Place.binding, Store.get?_root, h.lookup hm, fitsTyExcept, fitsTy] using hf

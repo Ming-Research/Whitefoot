@@ -5,9 +5,8 @@ import Whitefoot.OwnProofs.ExitTrace
 # Where a successful row leaves the references of each activation
 
 A call or a start binds the bindings of a new activation and no other. Its
-parameters select no binding of that activation, and a transfer achieves
-the same bound with its prepared arguments. Other edges transport roots
-through the settled pass.
+parameters select no binding of that activation. Other edges transport
+roots through the settled pass.
 -/
 
 namespace Kernel.ExitHistory
@@ -97,7 +96,7 @@ private theorem aligned_entry {fn : Nat} {K : Machine P → Prop} (reach : R.Rea
     exact Nat.lt_of_lt_of_le lt (Nat.le_of_eq sizes.1)
   refine RootTracks.transfer (o := entryState b) ?_ (Joins.entry_transfer ne ins)
   intro h hh _ r p
-  obtain ⟨t, ref, targets⟩ := SelfTransfer.entry_holder b h hh
+  obtain ⟨t, ref, targets⟩ := NodeEntry.entry_holder b h hh
   rw [targets]
   refine .inl ⟨_, List.mem_singleton_self _, ?_⟩
   intro y eq
@@ -143,7 +142,7 @@ private theorem edge (d : RowWhole C P Ty) (input : RootAligned d.R d.m.store d.
   exact post.transfer (Joins.edge_transfer pass d.reached.1.2.1 d.body d.atNode follows out
     (Realized.ins_of_stateAt d.body ha))
 
-private theorem ordinary (d : RowWhole C P Ty) (input : RootAligned d.R d.m.store d.f) :
+private theorem landed (d : RowWhole C P Ty) (input : RootAligned d.R d.m.store d.f) :
     Landing d.R d.store d.f d.ctl := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
@@ -158,13 +157,9 @@ private theorem ordinary (d : RowWhole C P Ty) (input : RootAligned d.R d.m.stor
   case goto n =>
     have matchGoto := acts.2
     rw [ctl] at matchGoto
-    obtain ⟨k, target, kind⟩ := SelfTransfer.target d.atNode matchGoto
-      (fun tr => by rw [d.ordinary] at tr; contradiction)
-    rcases kind with ⟨_, step⟩ | ⟨tr, _⟩
-    · apply follow n
-      simp [target, step]
-    · rw [d.ordinary] at tr
-      contradiction
+    obtain ⟨k, target, step⟩ := NodeEntry.target d.atNode matchGoto
+    apply follow n
+    simp [target, step]
   case scopeExit =>
     exact follow _ (Bool.and_eq_true_iff.mp control).2
   case ret => trivial
@@ -233,10 +228,8 @@ theorem other_row {es : List RowEvent} {ctl : Control P}
   · exact ih name r ⟨held, ts, prior, ht, sel⟩
   rcases matchRefRecords_origin recs.2 (mem _ record) with ⟨_, _, eq, _⟩ | extra
   · exact (ne (Root.binding.inj eq).1).elim
-  rcases Bool.or_eq_true_iff.mp extra with tr | atomic
-  · simp [transferBindMatches, ne] at tr
-  · obtain ⟨_, _, _, _, eq⟩ := atomicBindMatches_root atomic
-    exact (ne (Root.binding.inj eq).1).elim
+  obtain ⟨_, _, _, _, eq⟩ := atomicBindMatches_root extra
+  exact (ne (Root.binding.inj eq).1).elim
 
 theorem row_landing {es : List RowEvent} {ctl : Control P}
     {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
@@ -247,50 +240,14 @@ theorem row_landing {es : List RowEvent} {ctl : Control P}
   unfold Realized.result at exec
   rw [exec] at hz
   obtain ⟨c, a, node, hat, acts, leaves⟩ := stepRealizes_ok hz
-  have formed := nodeFormed_of_programFormed reach.1.2.1 hat
   obtain ⟨b, body, hi, hn, rfl⟩ := nodeAt?_some hat
-  cases tr : node.transfers with
-  | false =>
-    obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
-    have lt := (List.getElem?_eq_some_iff.mp hn).1
-    let d : RowWhole C P Ty := StepRow.whole
-      { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
-        store := u, events := es, ctl, runs := reach.bare, running := run, point, body
-        atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
-        out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
-    exact ⟨ordinary d input, StackOrder.arguments d⟩
-  | true =>
-    have single := SelfTransfer.singleton reach.1.2.2.2.1 body hn formed tr
-    have checked := acts
-    simp only [stepActs, Bool.and_eq_true] at checked
-    have control := checked.2
-    unfold controlMatches at control
-    generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs = pair at control
-    obtain ⟨_, _⟩ := pair
-    cases ctl <;> try simp [single] at control
-    case create kind walk value dest n => cases kind <;> simp at control
-    case scopeExit => simp [Ev.goesOn, Ev.endsStep] at control
-    case goto n =>
-      obtain ⟨k, target, kind⟩ := SelfTransfer.target hn checked.2 (fun _ => single)
-      have zero : k = 0 := kind.elim (fun h => by simp [tr] at h) And.right
-      subst k
-      refine ⟨?_, True.intro⟩
-      change RootAligned R u {f with point := n}
-      apply aligned_entry reach target
-      intro b' hb x t member y p
-      rw [body] at hb
-      cases hb
-      let d := SelfTransfer.TransferRow.ofStep R s j reach.1 (recording reach) body tr single res acts leaves
-      obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp member
-      obtain ⟨v, arg, bound, _, _⟩ := d.reference hk
-      obtain ⟨held, ts, get, ht, sel⟩ := p
-      have eq : v = held := Option.some.inj (bound.symm.trans get)
-      subst held
-      have roots := StackOrder.parameterRoots reach f.act b k x t hk (tempName "arg" k)
-        (by simp) v ts arg ht
-      rcases sel with (⟨q, hq, he⟩ | ⟨q, hq, he⟩) | ⟨q, hq, he⟩
-      · exact (roots.1 q hq).2 y he
-      · exact (roots.2 q (by simp [Held.support, RefSupport.places, hq])).2 y he
-      · exact (roots.2 q (by simp [Held.support, RefSupport.places, hq])).2 y he
+  obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
+  have lt := (List.getElem?_eq_some_iff.mp hn).1
+  let d : RowWhole C P Ty := StepRow.whole
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
+      store := u, events := es, ctl, runs := reach.bare, running := run, point, body
+      atNode := hn, state := Realized.stateAt_of body hi
+      out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
+  exact ⟨landed d input, StackOrder.arguments d⟩
 
 end Kernel.ExitHistory

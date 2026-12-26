@@ -95,49 +95,4 @@ theorem rowApartFrom_protected {w edit z : Place} {v : Held} {path : RowPath}
           simp [above] at safe
         exact Nat.le_trans len (ov_covers_iff.mp below).2.length_le
 
-section
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
-    {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)}
-    {dest : Option String} {s : Store} {prior : List RowEvent}
-
-/-- The address type and shape refer to the same final store. The fit
-checks every temporary with no hole for a pending destination. -/
-theorem RowDone.tailTypingInput (tails : RowTailSelections)
-    (call : d.node.evs = pre ++ .call fn args writes dest true :: post)
-    (cut : d.boundary pre s prior) :
-    temporariesFit d.R.tc d.store d.b d.f.act [] = true ∧
-    ∀ (i : Nat) name t, d.b.params[i]? = some (name, t, .ref) →
-      ∃ (v : Held) (x : Sel), d.store.root? (.binding d.f.act (tempName "arg" i)) = some v ∧
-        v.sel? = some x ∧
-        RowEdit.selectionPlaced d.R.tc d.store (d.R.rootTy d.st.frames d.store) t x = true := by
-  obtain ⟨empty, selected⟩ := tails C P Ty d pre fn args writes dest post s prior call cut
-  refine ⟨by simpa only [empty] using rowTemporariesFit C P Ty d, ?_⟩
-  intro i name t param
-  obtain ⟨_, v, x, _, stored, held, _, _, _, typed, _⟩ := selected i name t param
-  exact ⟨v, x, stored, held, typed⟩
-
-/-- Pick the map before picking either argument. Keep the resolved suffix
-of the same path used for substitution, even for a projected range. -/
-theorem RowDone.tailComparisonInput (tails : RowTailSelections) (boundaries : RowBoundaryWitnesses)
-    (call : d.node.evs = pre ++ .call fn args writes dest true :: post)
-    (cut : d.boundary pre s prior) :
-    ∃ G : TargetMap, ∀ (i : Nat) (e : RowEntry) t, e ∈ d.b.row →
-      d.b.params[i]? = some (e.path.param, t, .ref) →
-      ∃ (p : RPlace Ty) (v : Held) (x : Sel), args[i]? = some (.ref p) ∧
-        d.store.root? (.binding d.f.act (tempName "arg" i)) = some v ∧ v.sel? = some x ∧
-        (i, e.cat, e.path.subst p) ∈ substRow d.b args 0 ∧
-        .deref ∉ (writtenSteps d.context p).2 ∧
-        ∃ l ∈ resolve (d.captures pre).input p,
-          RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l x := by
-  obtain ⟨G, entry⟩ := d.shares
-  have shared := d.sharedAtBoundary boundaries entry cut
-  have good := RowEdit.prefix_good (d := d.toRowRun) cut.1
-  refine ⟨G, ?_⟩
-  intro i e t mem param
-  obtain ⟨_, selected⟩ := tails C P Ty d pre fn args writes dest post s prior call cut
-  obtain ⟨p, v, x, actual, stored, held, formed, nd, valid, _⟩ := selected i _ t param
-  refine ⟨p, v, x, actual, stored, held, substRow_mem (off := 0) actual param mem rfl, nd, ?_⟩
-  exact RowComparison.operand (c := d.context) (p := p) good shared nd valid formed
-
-end
 end Kernel

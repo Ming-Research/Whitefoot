@@ -100,7 +100,7 @@ theorem last_itself (I : Inside d pre post e) (U : Usable I (d.after pre) [] [] 
   rename_i sel fresh
   obtain ⟨q, n, first, base, ⟨k, at_⟩, parent, bound, shape, one⟩ :=
     last_base fresh (List.contains_iff_mem.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp held).1).1)
-  have direct := RowTail.fresh_noDeref first
+  have direct := RowOperands.fresh_noDeref first
   -- no typed place holds the length of selected entries
   have typed : ∀ {Z : Place} {U : Ty}, RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) Z = some U →
       RowEdit.lengthPlace d.R.tc d.store (d.R.rootTy d.st.frames d.store) Z = false := by
@@ -114,8 +114,8 @@ theorem last_itself (I : Inside d pre post e) (U : Usable I (d.after pre) [] [] 
     rw [U.parts] at this
     cases this
   unfold RowEdit.fresh at first
-  rw [RowTail.resolve_split] at first
-  cases begin_ : RowTail.startSel d.context (formationStore d.m.store d.store d.f.act b.root) d.f.act
+  rw [RowOperands.resolve_split] at first
+  cases begin_ : RowOperands.startSel d.context (formationStore d.m.store d.store d.f.act b.root) d.f.act
       (boundSoFar d.f.act d.events) b with
   | none =>
     rw [begin_, FormedFit.fold_none] at first
@@ -248,7 +248,7 @@ theorem length_goes (eq : accs d pre (.pop b x) =
   rotate_left
   · -- the element taken was in one window, not in a range
     cases reach₂.same (E.reaches_under named.root valid first (R := base.root)
-      (fun _ h => (RowTail.under_anchor h).symm) (off _))
+      (fun _ h => (RowOperands.under_anchor h).symm) (off _))
   obtain rfl : q = q₁ := Sel.one.inj
     (reach₂.same (E.reaches named.root valid first (List.mem_singleton_self _) (off _)))
   have beside : a.place.covers acc.place = false := by
@@ -303,7 +303,7 @@ theorem length_goes (eq : accs d pre (.pop b x) =
     rw [at_]
     simp [Place.below]
   rw [up] at parent
-  have after : E.after.get? q = some (.owned (.keyed m)) := (RowTail.get_congr (E.rest _ (off _))).symm.trans parent
+  have after : E.after.get? q = some (.owned (.keyed m)) := (RowOperands.get_congr (E.rest _ (off _))).symm.trans parent
   have head := RowKept.Edit.head (q := q) (.inr ⟨_, E.put⟩ : RowKept.Edit E.before E.after a.place) (by
     intro c
     rw [taken] at c
@@ -315,7 +315,7 @@ theorem length_goes (eq : accs d pre (.pop b x) =
     generalize E.before.get? q = held at head ⊢
     cases head <;> exact ⟨_, rfl⟩
   have before : s₂.get? q = some (.owned (.keyed m')) :=
-    (RowTail.get_congr ((same _).trans (E.same _).symm)).trans before
+    (RowOperands.get_congr ((same _).trans (E.same _).symm)).trans before
   simp only [Sel.stepBound, Sel.len?] at bound
   obtain ⟨len, word, lt⟩ := any_witness bound
   obtain rfl := keyed_empty before word

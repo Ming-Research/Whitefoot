@@ -2498,7 +2498,7 @@ theorem CheckedCall.argumentPlaced {G : TargetMap}
     · have covers : ∀ q : Place, a.access.place.root = q.root → a.access.place.covers q = true := by
         intro q eq
         exact ov_covers_iff.mpr ⟨eq.symm, by rw [whole]; exact ⟨q.path, rfl⟩⟩
-      have other : (RowTail.anchor z).root ≠ a.access.place.root := by
+      have other : (RowOperands.anchor z).root ≠ a.access.place.root := by
         intro eq
         cases z with
         | one q =>
@@ -2512,11 +2512,11 @@ theorem CheckedCall.argumentPlaced {G : TargetMap}
           rw [covers b eq.symm] at under
           cases under
       obtain ⟨_, set, _⟩ := FrameStep.put_root put
-      have same : a.after.root? (RowTail.anchor z).root = a.before.root? (RowTail.anchor z).root := by
+      have same : a.after.root? (RowOperands.anchor z).root = a.before.root? (RowOperands.anchor z).root := by
         rw [set, Store.root?_setRoot_other _ _ other]
       show argPlaced d.R.tc a.after (d.R.rootTy d.st.frames now) cb name t z = true
       unfold argPlaced
-      rw [RowTail.typed_congr same, RowTail.placed_congr same]
+      rw [RowOperands.typed_congr same, RowOperands.placed_congr same]
       exact placedNow
 
 /-- Start the full-fit walk before any argument is evaluated and
@@ -2924,7 +2924,7 @@ private theorem RowDone.callWrites (d : RowDone C P Ty) {e : Ev Ty} {fa : Nat}
   · have places := called_place callee named
     have binder : b ∈ d.b.atomicBinders :=
       RowKeySets.resolved_state (d := d.toRowContext) (List.dropLast_prefix _)
-        (RowTail.place_not_state d.toRowRun (Ev.mem_of_getLast? last) places)
+        (RowOperands.place_not_state d.toRowRun (Ev.mem_of_getLast? last) places)
         (by rw [(d.toRowRun.capturePositions _).2.2.1]; exact loc) b lroot
     have start := WriteSource.binder_start d.toRowRun binder
       (fun z g begins => RowDone.callNoBegin (d := d) last callee _ begins b z g rfl) d.finalBoundary bound
@@ -3149,7 +3149,7 @@ theorem RowDone.calleeKeysApart (d : RowDone C P Ty) {entry resume : P} {binding
         (Ev.mem_of_getLast? last) sub written'
       exact KeySetCalls.entry_missed shared.2.2 (RowDone.callNoBegin (d := d) last callee) under
         (RowKeySets.resolved_state (d := d.toRowContext) (List.dropLast_prefix _)
-          (RowTail.place_not_state d.toRowRun (Ev.mem_of_getLast? last) (called_place callee named))
+          (RowOperands.place_not_state d.toRowRun (Ev.mem_of_getLast? last) (called_place callee named))
           (by rw [stEq]; exact loc')) stored entry
     exact KeySetCalls.argument_missed shared (RowDone.callNoBegin (d := d) last callee) events cut
       passed (KeySetCalls.typed_direct typed.referent) nd (by rw [stEq]; exact valid) (final := d.store)

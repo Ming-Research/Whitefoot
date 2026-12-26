@@ -215,7 +215,7 @@ theorem dest_origin (d : RowDone C P Ty) {q : Place} (hq : q ∈ d.ctl.pendingDe
     have good := RowBinding.state_good (d := d.toRowRun) (pre := d.node.evs.dropLast) (List.dropLast_prefix _)
     rw [(d.toRowRun.capturePositions d.node.evs.dropLast).2.2.1] at good
     have state : RowBinding.StateRoot d.b l.root := good.resolve_root (p := p)
-      (fun name eq => (RowTail.place_not_state d.toRowRun mem (p := p) (by simp [Ev.places]) name eq).elim) hl
+      (fun name eq => (RowOperands.place_not_state d.toRowRun mem (p := p) (by simp [Ev.places]) name eq).elim) hl
     have binder : y ∈ d.b.atomicBinders := state y ((Joins.known_root l).symm.trans root)
     obtain ⟨ks, bound⟩ := bound
     refine .statement y binder o proot ⟨ks, WriteSource.binder_start d.toRowRun binder ?_ d.finalBoundary bound⟩

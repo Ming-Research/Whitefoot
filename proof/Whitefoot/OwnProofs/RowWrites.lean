@@ -146,7 +146,6 @@ theorem evWrites_length (c : Ctx Ty) (st : AState Ty) (before : Nat → Option S
         rw [List.append_nil]
         exact args as
       exact (congrArg List.length none).symm
-  | transfer f m => exact transfer_length c before accs (List.range m) n
   | formRef r p => simp [evWrites, evAccesses, resolve]
   | formEntries r m ks i => simp [evWrites, evAccesses, resolve]
   | formRange r b lo hi =>

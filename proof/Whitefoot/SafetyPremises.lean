@@ -138,8 +138,8 @@ variable {R : Reader} (w : Witness R) (src : SourceProgram) (env : Env)
 - `headers`: an atomic statement's header is read-only as its handle is, and
   each read its guard attempts is its statement's next
   (`HeadersMatchTheirStatements`; part L2, #1225).
-- `transfers`, `named`, `states`, `results` and `owners`: the bodies'
-  transfers follow self-tail calls, their places and their guards' name
+- `named`, `states`, `results` and `owners`: the bodies'
+  places and their guards' name
   bindings the state holds, their statements on a read-only handle write
   nothing of its state, a result no binding receives owns nothing, and their
   edges leave no owner to a return or a scope's end. Each is decided on
@@ -179,7 +179,6 @@ structure OwnershipPremises : Prop where
     (Machine.start (R.code src) : Machine SourcePt).store = true
   attempts : RaceFreeRuns (R.code src) env → RowsAttemptTheirNode (w.realized src env)
   headers : RaceFreeRuns (R.code src) env → HeadersMatchTheirStatements (w.realized src env)
-  transfers : transfersFollowTailCalls (R.bodies src) = true
   named : programPlacesNamed (R.cells src) (R.answers src) (R.bodies src) = true
   states : readOnlyStatesKept (R.cells src) (R.answers src) (R.bodies src) = true
   results : resultsReceived (R.cells src) (R.bodies src) = true

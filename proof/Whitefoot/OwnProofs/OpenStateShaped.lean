@@ -309,7 +309,7 @@ theorem row_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
     let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
-        atNode := rf.hn, ordinary := kind, state
+        atNode := rf.hn, state
         out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
         agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
         history := run }
@@ -813,7 +813,7 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
     have closed : ∀ x, ¬ OpenAt R f x := by
       intro x opened
       obtain ⟨_, label⟩ := openAt_node S.rf.point S.rf.body opened
-      exact (S.rf.quiet x label (Ev.ret s0 r0) (Ev.mem_of_getLast? last)).2.2 s0 r0 rfl
+      exact (S.rf.quiet x label (Ev.ret s0 r0) (Ev.mem_of_getLast? last)).2 s0 r0 rfl
     cases callers with
     | nil =>
       have holds := hinv.sh st S.hmem

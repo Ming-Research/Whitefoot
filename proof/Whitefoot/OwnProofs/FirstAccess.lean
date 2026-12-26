@@ -704,7 +704,6 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty} (move : e
     exact source (fun p sp mem => inSource mem) clean h
   | start f args x =>
     exact source (fun p sp mem => List.mem_filterMap.mpr ⟨_, mem, rfl⟩) clean h
-  | transfer => cases move
   | storeRef | scopeExit | join | joinOne | input | atomicEnd => cases h
 
 /-! ### The first access of a node -/
@@ -741,7 +740,7 @@ theorem quiet_step {k : Nat} {e : Ev Ty} (h : evAccesses kw c a k e = []) (goes 
 
 omit [DecidableEq Ty] in
 theorem ends_rest {e : Ev Ty} {es : List (Ev Ty)} (h : tailCallEnds (e :: es) = true) (no : e.isTailCall = false) :
-    tailCallEnds es = true := (RowTail.tailCallEnds_cons no es).symm.trans h
+    tailCallEnds es = true := (RowOperands.tailCallEnds_cons no es).symm.trans h
 
 theorem exits_quiet : ∀ (es : List (Ev Ty)) (a : AState Ty) (k : Nat), (∀ e ∈ es, e.isScopeExit = true) →
     nodeAccessesFrom kw c k a es = []
@@ -769,7 +768,7 @@ theorem first_event : ∀ (es : List (Ev Ty)) (k : Nat), (nodeAccessesFrom kw c 
       simp only [List.dropLast_cons_cons, List.all_cons, Bool.and_eq_true, Bool.not_eq_true'] at goes
       cases tail : e.isTailCall with
       | true =>
-        rw [exits_quiet (x :: es) _ _ (RowTail.tail_split tail [] ends).2] at h
+        rw [exits_quiet (x :: es) _ _ (RowOperands.tail_split tail [] ends).2] at h
         cases h
       | false =>
         have same := quiet_step quiet goes.1 tail

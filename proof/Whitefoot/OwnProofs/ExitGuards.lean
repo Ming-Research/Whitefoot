@@ -6,9 +6,9 @@ import Whitefoot.OwnProofs.ExitLabels
 
 The binding of an atomic statement is a reference variable the begin alone
 binds, no parameter and no machine name (`Body.atomicsFormed`,
-`namesFormed`), and no node where a statement is open begins one, returns or
-transfers (`Body.atomicsClosed`). A node's events but the last end no step
-(`nodeFormed`), so only the last can begin, end, return or transfer.
+`namesFormed`), and no node where a statement is open begins one or returns
+(`Body.atomicsClosed`). A node's events but the last end no step
+(`nodeFormed`), so only the last can begin, end or return.
 -/
 
 namespace Kernel
@@ -111,8 +111,8 @@ theorem wholeName_binder {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} {
     (fm : b.atomicsFormed = true) (hnames : namesFormed prog = true) (ht : callsTyped tc prog = true)
     (hb : prog[fn]? = some b) (own : ∀ z ∈ e.valueWrites, b.isOwn z = true)
     (hn : node ∈ b.nodes) (he : e ∈ node.evs) (hx : x ∈ b.atomicBinders)
-    (w : WholeNames.Ev.WholeName b e x) : ∃ h g, e = Ev.atomicBegin x h g := by
-  rcases w with hv | hr | ⟨h, g, heq⟩ | hm | ⟨f, n, i, t, m, _, hp⟩
+    (w : WholeNames.Ev.WholeName e x) : ∃ h g, e = Ev.atomicBegin x h g := by
+  rcases w with hv | hr | ⟨h, g, heq⟩ | hm
   · obtain ⟨t, hd⟩ := binder_ref ht hb hx
     have := own x hv
     simp [not_own_of_ref hd] at this
@@ -120,18 +120,16 @@ theorem wholeName_binder {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} {
   · exact ⟨h, g, heq⟩
   · rw [binder_not_machine hnames hb hx] at hm
     cases hm
-  · exact (binder_not_param fm hx i t m hp).elim
 
 /-! ## Where a statement is open -/
 
-/-- An event that begins no statement, transfers nor returns. -/
+/-- An event that neither begins a statement nor returns. -/
 abbrev Quiet (e : Ev Ty) : Prop :=
-  (∀ y (h : RPlace Ty) (g : List (RPlace Ty)), e ≠ Ev.atomicBegin y h g) ∧
-    (∀ f n, e ≠ Ev.transfer f n) ∧ ∀ s r, e ≠ Ev.ret s r
+  (∀ y (h : RPlace Ty) (g : List (RPlace Ty)), e ≠ Ev.atomicBegin y h g) ∧ ∀ s r, e ≠ Ev.ret s r
 
 omit [DecidableEq Ty] in
 theorem quiet_of_not_ends {e : Ev Ty} (h : e.endsStep = false) : Quiet e := by
-  refine ⟨fun y hh g he => ?_, fun f n he => ?_, fun s r he => ?_⟩ <;> subst he <;>
+  refine ⟨fun y hh g he => ?_, fun s r he => ?_⟩ <;> subst he <;>
     simp [Ev.endsStep] at h
 
 omit [DecidableEq Ty] in
@@ -143,7 +141,7 @@ theorem plain_of_not_ends {e : Ev Ty} (h : e.endsStep = false) :
 omit [DecidableEq Ty] in
 theorem quiet_of_open {x : String} {e : Ev Ty} {out : Option String}
     (h : Ev.openAfter (some x) e = some out) : Quiet e := by
-  refine ⟨fun y hh g he => ?_, fun f n he => ?_, fun s r he => ?_⟩ <;> subst he <;>
+  refine ⟨fun y hh g he => ?_, fun s r he => ?_⟩ <;> subst he <;>
     simp [Ev.openAfter] at h
 
 theorem split_last {α : Type} : ∀ (l : List α), l = [] ∨ ∃ (pre : List α) (a : α), l = pre ++ [a]
@@ -180,7 +178,7 @@ theorem last_of_fold : ∀ (pre : List (Ev Ty)) (l : Ev Ty) (o out : Option Stri
 
 omit [DecidableEq Ty] in
 /-- Where a statement is open on entry to a node, no event of the node
-begins one, transfers or returns. -/
+begins one or returns. -/
 theorem open_node {node : Node Ty} {x : String} {out : Option String}
     (steps : ∀ e ∈ node.evs.dropLast, e.endsStep = false)
     (h : node.openAfter (some x) = some out) : ∀ e ∈ node.evs, Quiet e := by
@@ -198,8 +196,8 @@ theorem open_node {node : Node Ty} {x : String} {out : Option String}
       subst this
       exact quiet_of_open hlast
 
-/-- A node a label names as open is formed, so its events neither begin,
-transfer nor return. -/
+/-- A node a label names as open is formed, so its events neither begin
+a statement nor return. -/
 theorem open_label {b : Body Ty} {j : Nat} {node : Node Ty} {x : String}
     (closed : b.atomicsClosed = true) (atNode : b.nodes[j]? = some node)
     (label : (b.opensOnEntry[j]?).bind id = some (some x))

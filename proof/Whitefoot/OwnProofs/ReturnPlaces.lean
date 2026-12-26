@@ -179,7 +179,7 @@ theorem call_apart (d : RowDone C P Ty) {entry resume : P} {args : List (String 
     rw [(d.toRowRun.capturePositions d.node.evs.dropLast).2.2.1] at good
     have binder : y ∈ d.b.atomicBinders :=
       good.resolve_root (p := p) (fun z eq =>
-        (RowTail.place_not_state d.toRowRun (Ev.mem_of_getLast? last) (by simp [Ev.places]) z eq).elim) hl y
+        (RowOperands.place_not_state d.toRowRun (Ev.mem_of_getLast? last) (by simp [Ev.places]) z eq).elim) hl y
         ((Joins.known_root l).symm.trans known)
     have noBegin : ∀ (p : RPlace Ty) (g : List (RPlace Ty)), Ev.atomicBegin y p g ∉ d.node.evs := by
       intro p' g mem
@@ -229,7 +229,7 @@ theorem row_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : Vacant m.s
     let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
-        atNode := rf.hn, ordinary := kind, state
+        atNode := rf.hn, state
         out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
         agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
         history := run }

@@ -755,7 +755,7 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e :
   | swap =>
     simp only [evStep]
     split <;> simp only [write_live] <;> exact same_live ha rfl
-  | read | test | branch | storeRef | transfer | join | atomicBegin | atomicEnd => exact same_live ha rfl
+  | read | test | branch | storeRef | join | atomicBegin | atomicEnd => exact same_live ha rfl
   | handle x q =>
     have hb := bind_live a x ha
     have hp : LiveStep c a (.handle x q) (a.bind x).live (accessRejection c a q).toList := by
@@ -927,12 +927,6 @@ private theorem event_takes (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
     split
     · exact static_map _ _ (by intros; simp)
     · rfl
-  have tail (args : List (Arg Ty)) (b : Bool) :
-      staticTakes (if b then (List.range args.length).map fun i =>
-        (⟨.write, [bindingLoc (tempName "arg" i)], false, none, none⟩ : SAccess Ty) else []) = [] := by
-    split
-    · exact static_map _ _ (by intros; simp)
-    · rfl
   have eq (ls : List (Leaf Ty)) :
       (ls.filterMap fun
         | .use p .move => some (some p)
@@ -949,7 +943,7 @@ private theorem event_takes (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
   all_goals
     refine ⟨?_, by exact eq _⟩
     simp only [evAccesses, Ev.operands, static_append, resolve_reads, leaves_take, leaf_takes,
-      binder, covered, tail, List.append_nil, List.nil_append]
+      binder, covered, List.append_nil, List.nil_append]
     <;> try rfl
   case init => simp [staticTakes]
   case call => exact args_take _ _ _
@@ -1416,8 +1410,7 @@ private theorem call_present {a : AState Ty} {k : Nat} {fn : Nat} {args : List (
     intro z hz eq
     have takes : staticTakes (nodeAccessesFrom kw c k a ([] ++ [.call fn args ws dest false])) =
         (moves (ownOperands args)).map (take a) := by
-      simp only [List.nil_append, nodeAccessesFrom, evAccesses, Bool.false_eq_true, ↓reduceIte,
-        List.append_nil]
+      simp only [List.nil_append, nodeAccessesFrom, evAccesses, List.append_nil]
       exact args_take c a args
     obtain ⟨_, p, hp, root⟩ := hm.moved takes ok hz eq
     obtain ⟨arg, ha, leaf⟩ := List.mem_filterMap.mp hp
@@ -1491,7 +1484,7 @@ theorem present_at_call {C : Type} [Code C P] (d : RowDone C P Ty)
       (nodeFormed_of_programFormed formed atNode)).2 y hy
     have fit := d.agrees
     simp only [frameAgrees, fitsIn, liveFit, Bool.and_eq_true, List.all_eq_true] at fit
-    have atY := fit.1.1.1.1.1 y hy
+    have atY := fit.1.1.1.1 y hy
     cases hd : d.b.decl? y with
     | none => simp [RowRun.context, ctxAt, Body.isOwn, hd] at own
     | some pair =>
@@ -1522,65 +1515,6 @@ theorem present_at_call {C : Type} [Code C P] (d : RowDone C P Ty)
   cases eq : e.isTailCall with
   | false => rfl
   | true => exact Bool.noConfusion (tail.symm.trans (List.any_eq_true.mpr ⟨e, mem, eq⟩))
-
-private theorem exits_take_nothing (c : Ctx Ty) (es : List (Ev Ty)) (exits : ∀ e ∈ es, e.isScopeExit = true) :
-    ∀ k a, staticTakes (nodeAccessesFrom kw c k a es) = [] := by
-  induction es with
-  | nil => exact fun _ _ => rfl
-  | cons e es ih =>
-    intro k a
-    have rest := ih (fun x hx => exits x (List.mem_cons_of_mem _ hx)) (k + 1) (evStep c a e).1
-    have here := exits e List.mem_cons_self
-    cases e <;> simp only [Ev.isScopeExit, Bool.false_eq_true] at here
-    simpa only [nodeAccessesFrom, evAccesses, List.nil_append] using rest
-
-private theorem tail_filled (c : Ctx Ty) {fn : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
-    {dest : Option String} {post : List (Ev Ty)} (exits : ∀ e ∈ post, e.isScopeExit = true) {i : Nat}
-    (lt : i < args.length) (pre : List (Ev Ty)) :
-    ∀ k a, FilledBy (nodeAccessesFrom kw c k a (pre ++ .call fn args ws dest true :: post)) (tempName "arg" i) := by
-  induction pre with
-  | nil =>
-    intro k a
-    simp only [List.nil_append, nodeAccessesFrom, evAccesses, ↓reduceIte]
-    refine ⟨_, _, List.append_assoc .., ⟨none, List.mem_append_left _
-      (List.mem_map.mpr ⟨i, List.mem_range.mpr lt, rfl⟩)⟩, ?_⟩
-    rw [static_append, static_map _ _ (by intros; simp), exits_take_nothing c post exits]
-    rfl
-  | cons e pre ih =>
-    intro k a
-    obtain ⟨before, after, eq, fills, takes⟩ := ih (k + 1) (evStep c a e).1
-    exact ⟨evAccesses kw c a k e ++ before, after,
-      by rw [List.cons_append, nodeAccessesFrom, eq, List.append_assoc], fills, takes⟩
-
-/-- The row of a node with a self-tail call leaves a value in the argument
-temporary of each argument [FN-10]: only scope exits come after the call, and
-they consume nothing. -/
-theorem present_after_tail {C : Type} [Code C P] {R : Realized C P Ty} {m : Machine P} {s : StrandId}
-    {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok store evs ctl)
-    {fn j : Nat} {b : Body Ty} {node : Node Ty} (point : R.nodeOf f.point = some (fn, j))
-    (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) {pre post : List (Ev Ty)} {callee : Nat}
-    {args : List (Arg Ty)} {ws : List (RPlace Ty)} {dest : Option String}
-    (events : node.evs = pre ++ .call callee args ws dest true :: post)
-    (exits : ∀ e ∈ post, e.isScopeExit = true) {i : Nat} (lt : i < args.length) :
-    (store.root? (.binding f.act (tempName "arg" i))).isSome = true := by
-  obtain ⟨fn', j', point', realized⟩ := realizes_at reach.1 run
-  have exec := res
-  unfold Realized.result at exec
-  rw [exec] at realized
-  obtain ⟨c, a, node', at_, acts, _⟩ := stepRealizes_ok realized
-  obtain ⟨b', body', _, atNode', _⟩ := nodeAt?_some at_
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
-  obtain rfl : b = b' := Option.some.inj (body.symm.trans body')
-  obtain rfl : node = node' := Option.some.inj (atNode.symm.trans atNode')
-  obtain ⟨_, _, _, _, _, rows, _⟩ := reach.1
-  simp only [stepActs, Bool.and_eq_true] at acts
-  have matched : Matched c (R.val m f) m.store _ f.act (RowEvent.accesses evs) (nodeAccesses (keyWidths (R.val m f)) c a node.evs)
-      ctl.pendingDest := ⟨acts.1.2, nodeAccessesUnderRow at_ rows⟩
-  have filled : FilledBy (nodeAccesses (keyWidths (R.val m f)) c a node.evs) (tempName "arg" i) := by
-    rw [events]
-    exact tail_filled c exits lt pre 0 a
-  exact run_present f.act res _ (matched.fills filled _)
 
 /-! ## Induction over events of a successful cleanup row -/
 

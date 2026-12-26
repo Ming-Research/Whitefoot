@@ -2,7 +2,7 @@ import Whitefoot.OwnProofs.RowEntries
 import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 import Whitefoot.OwnProofs.WrittenRoots
 import Whitefoot.OwnProofs.ArgumentWords
 
@@ -428,7 +428,7 @@ theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x 
         (List.all_eq_true.mp (d.toRowRun.accessesUnderRow rowsCovered) sa static) l loc
       rw [show (sa.kind != .read) = true by simpa using nonread] at under
       rcases WriteSource.location_source d.toRowRun under stored
-          (fun name eq => by rw [eq]; exact RowTail.rootSel_formationStore _ _ _ _) with
+          (fun name eq => by rw [eq]; exact RowOperands.rootSel_formationStore _ _ _ _) with
         ⟨e, he, hcat, r, hrr, cover⟩ | ⟨y, _, own⟩ | ⟨y, o', root, proot, ks, bound⟩
       · exact covered_protected d row saved hz he hcat hrr cover
       · rw [same, hr] at own

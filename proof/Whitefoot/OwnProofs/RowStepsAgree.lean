@@ -6,7 +6,7 @@ import Whitefoot.OwnProofs.ShareStep
 # The row steps that keep the invariant (#1514)
 
 The statements of `OwnProofs/Interface.lean` about one kind of row step each: a
-step to the next node, a self transfer, a creation, a step that leaves scopes
+step to the next node, a creation, a step that leaves scopes
 and a call (`callEntryAgrees_of_obligations`, `CallSteps.lean`).
 `otherStrandsAgree` gives the frames of every strand but the stepping one, and
 `RowControl.allAgree_of_others` joins them with the stepping strand's. Its
@@ -52,38 +52,11 @@ private theorem next_agrees {R : Realized C P Ty} {m m' : Machine P} {s : Strand
   rw [Strand.awaited_run mode, pend]
   exact now
 
-/-- While a transfer binds the parameters, its old state has no live
-own-mode binding beyond primitives. This follows from scope closure
-because the abstract transfer event leaves that state unchanged. -/
-private theorem transfer_live {R : Realized C P Ty} {fn j : Nat} {b : Body Ty}
-    {node : Node Ty} {a : AState Ty}
-    (hc : accepted R.tc R.pr R.prog = true) (hf : programFormed R.tc R.pr R.prog = true)
-    (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
-    (he : node.evs = [.transfer fn b.params.length]) :
-    ∀ x ∈ a.live, ∀ t, b.decl? x = some (t, .own) → R.tc.primitive t = true := by
-  obtain ⟨hj, _⟩ := List.getElem?_eq_some_iff.mp hn
-  obtain ⟨hfn, _⟩ := List.getElem?_eq_some_iff.mp hb
-  obtain ⟨extra, pass⟩ := Joins.final_pass hc hf hb
-  have recd := pass.atNode hj
-  have hi := Realized.ins_of_stateAt hb ha
-  rw [recd.before] at hi
-  have ho := recd.after
-  simp only [Joins.output, hn, Option.getD_some, he, passEvents, List.foldl_cons, List.foldl_nil,
-    evStep, Option.some.inj (Option.some.inj hi)] at ho
-  simp only [programFormed, Bool.and_eq_true] at hf
-  have h := List.all_eq_true.mp hf.1.1.2 fn (List.mem_range.mpr hfn)
-  simp only [hb, List.all_eq_true, List.mem_range] at h
-  have tx := h j hj
-  simp only [hn, ho, Option.bind_some, id, Node.transfers, he, List.any_cons, Ev.isTransfer,
-    Bool.true_or, Bool.not_true, Bool.false_or, Bool.and_eq_true] at tx
-  intro x hx t hdecl
-  simpa [hdecl] using List.all_eq_true.mp tx.2 x hx
-
 end RowStepsAgree
 
 open RowStepsAgree in
-/-- Block D (#1514): the step to the next node of the same function, including
-a self transfer to its entry [FN-10], keeps the invariant in every program. -/
+/-- Block D (#1514): the step to the next node of the same function keeps the
+invariant in every program. -/
 theorem gotoStepAgrees : GotoStepAgrees := by
   intro C P Ty _ _ R m m' s st f callers store evs n hfrom hp hm hfr hres
   obtain ⟨e, left⟩ := goto_machine hfrom hp hm hfr hres
@@ -105,23 +78,17 @@ theorem gotoStepAgrees : GotoStepAgrees := by
   have res := hres
   unfold Realized.result at res
   rw [res] at hz
-  obtain ⟨c, input, node, hat, acts, leaves⟩ := stepRealizes_ok hz
-  have formed := nodeFormed_of_programFormed real.2.1 hat
+  obtain ⟨c, input, node, hat, acts, _⟩ := stepRealizes_ok hz
   obtain ⟨b', hb', hi, hn, rfl⟩ := nodeAt?_some hat
   rw [hb] at hb'
   cases hb'
   rw [Realized.ins_of_stateAt hb ha] at hi
   cases hi
-  have single := SelfTransfer.singleton real.2.2.2.1 hb hn formed
-  have checked := acts
   simp only [stepActs, Bool.and_eq_true] at acts
-  obtain ⟨k, hk, kind⟩ := SelfTransfer.target (tc := R.tc) (pr := R.pr fn) hn acts.2 single
+  obtain ⟨k, hk, edge⟩ := NodeEntry.target (tc := R.tc) (pr := R.pr fn) hn acts.2
   have lt := (List.getElem?_eq_some_iff.mp hn).1
   obtain ⟨_, pass⟩ := Joins.final_pass real.1 real.2.1 hb
-  have reaches : k < b.nodes.length := by
-    rcases kind with ⟨_, edge⟩ | ⟨_, rfl⟩
-    · exact ExitHistory.edge_lt (R := R) real.2.1 hb hn edge
-    · exact Nat.lt_of_le_of_lt (Nat.zero_le j) lt
+  have reaches : k < b.nodes.length := ExitHistory.edge_lt (R := R) real.2.1 hb hn edge
   obtain ⟨a', ha'⟩ : ∃ a', R.stateAt fn k = some a' :=
     ⟨_, Realized.stateAt_of (R := R) hb (pass.atNode reaches).before⟩
   refine next_agrees hfrom hp hm left (Machine.afterRow_strands m s store evs) fun X found now =>
@@ -129,40 +96,10 @@ theorem gotoStepAgrees : GotoStepAgrees := by
   · intro carried
     rw [hs] at carried ⊢
     rw [ht]
-    rcases kind with ⟨ordinary, edge⟩ | ⟨transfers, rfl⟩
-    · have ho := Realized.outAt_of (R := R) hb (pass.atNode lt).after
-      exact edgeKeepsAgreement C P Ty R fn j k b node _ a' _ _ _ _ _ _ [] [] real.1 real.2.1 hb hn edge ho ha'
-        carried (rowEventsAgreeShared C P Ty R m s st f fn j b node a _ store evs (.goto n) hfrom.1 run hj hb hn
-          ordinary ha ho before (Realized.shares_of_running hfrom.2.2.2.2.1 run hj hb ha) hfrom.2.2.2.2.2.1 hres)
-    · have event := single transfers
-      have live := transfer_live (R := R) real.1 real.2.1 hb hn ha event
-      have fit := (stepLeaves_parts leaves).fitsAfter
-      rw [event] at fit
-      have wf := real.2.1
-      simp only [programFormed, Bool.and_eq_true] at wf
-      have roots : RootsExist store := by
-        rw [← hs]
-        exact (PlaceFrame.reached (hfrom.1.2.2.1.tail (s := .strand s) hfrom.2.2.2.1)).2.1
-      have types : R.rootTy st.frames store = R.rootTy st.frames m.store :=
-        WaitingKept.types_kept hfrom.1 run hres hj hb hn (fun _ h => h) (by
-          intro _ _ _ y p q mem
-          rw [event] at mem
-          simp at mem)
-      have enter := Joins.entry_transfer (Nat.lt_of_le_of_lt (Nat.zero_le j) lt)
-        (Realized.ins_of_stateAt hb ha')
-      apply enter.agrees (Joins.entry_good (allow := fun _ => True) b (fun _ => trivial)) carried
-      rw [types]
-      refine SelfTransfer.Handoff.agrees (P := P) (Ty := Ty) {
-        toTransferRow := SelfTransfer.TransferRow.ofStep R s j real hfrom.2.1.1 hb transfers event hres
-          checked leaves
-        rt := R.rootTy st.frames m.store, roots, cells := ?_, rows := ?_, oldLive := live, before, fit }
-      · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, cells⟩ := real
-        exact cells
-      · intro e' hmemb
-        have hrow := List.all_eq_true.mp wf.2.1 b (List.mem_of_getElem? hb)
-        obtain ⟨⟨x, ty, mode⟩, mem, eq⟩ := List.any_eq_true.mp (List.all_eq_true.mp hrow e' hmemb)
-        simp only [Bool.and_eq_true, beq_iff_eq] at eq
-        exact ⟨ty, by rw [← eq.1, ← eq.2]; exact mem⟩
+    have ho := Realized.outAt_of (R := R) hb (pass.atNode lt).after
+    exact edgeKeepsAgreement C P Ty R fn j k b node _ a' _ _ _ _ _ _ [] [] real.1 real.2.1 hb hn edge ho ha'
+      carried (rowEventsAgreeShared C P Ty R m s st f fn j b node a _ store evs (.goto n) hfrom.1 run hj hb hn
+        ha ho before (Realized.shares_of_running hfrom.2.2.2.2.1 run hj hb ha) hfrom.2.2.2.2.2.1 hres)
   · exact (Realized.suspendedAgree_valuedAt (R := R.valuedAt m) (m := m)
       (x := m.afterRow s store evs) (y := m') (frames := st.frames)
       (hs.trans (Machine.afterRow_store m s store evs).symm) ht [] f callers (fun _ _ => rfl)).mp hw
@@ -214,7 +151,7 @@ private theorem created_frame (d : RowDone C P Ty) {callers : List (Frame P)} {m
   obtain ⟨ty, decl, handle⟩ := created_handle real.2.2.2.1 d.body d.atNode last own
   obtain ⟨receives, whole⟩ := RowControl.handle_receiver d frames decl handle
     (share_output last (d.output_after.trans (Joins.passEvents_fst _ _ _).symm)) m'.store
-  have middle := WaitingCreate.running_state d.reached d.running frames res fresh d.point d.body d.atNode d.ordinary
+  have middle := WaitingCreate.running_state d.reached d.running frames res fresh d.point d.body d.atNode
     last d.state d.out ((d.m.afterRow d.strand d.store d.events).originOf d.strand) after
   have types := WaitingCreate.landed_types d.reached (List.mem_of_find?_eq_some d.running.2.2.1) frames target
     d.point d.body own written.stored

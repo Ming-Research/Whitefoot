@@ -2,7 +2,7 @@ import Whitefoot.OwnProofs.Narrowing
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.RowKeySets
 import Whitefoot.OwnProofs.RowOwners
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 import Whitefoot.OwnProofs.WriteSource
 
 /-!
@@ -212,10 +212,10 @@ theorem tail_keys_apart (d : RowDone C P Ty) (tail : d.node.evs.any Ev.isTailCal
   have targets := d.sharedAtBoundary RowShares.rowBoundaryWitnesses shared.1 cut
   have good := RowEdit.prefix_good (d := d.toRowRun) cut.1
   obtain ⟨_, selected⟩ := rowTailSelections C P Ty d pre d.fn args writes dest post s prior events cut
-  have exits := (RowTail.tail_split (post := post) (e := .call d.fn args writes dest true) rfl pre
+  have exits := (RowOperands.tail_split (post := post) (e := .call d.fn args writes dest true) rfl pre
     (by rw [← events]; exact StateLanding.tail_ends d.toRowWhole)).2
-  have total := RowTail.tail_total d.toRowContext events exits
-  have agree := RowTail.agree_between d.toRowContext events total (Nat.le_refl _) (by omega) (Nat.le_refl _)
+  have total := RowOperands.tail_total d.toRowContext events exits
+  have agree := RowOperands.agree_between d.toRowContext events total (Nat.le_refl _) (by omega) (Nat.le_refl _)
     (d.toRowRun.position_of_boundary pre s prior cut).2.2.2.1 (RowPrefixReferencesProof.final_snapshot d.toRowContext)
   have called : (Ev.call d.fn args writes dest true).calledRow d.R.prog = some (substRow d.b args 0, writes) := by
     simp [Ev.calledRow, d.body]
@@ -266,10 +266,10 @@ theorem tail_keys_apart (d : RowDone C P Ty) (tail : d.node.evs.any Ev.isTailCal
         (final := d.store) ?_ called written within left inside clear (keys ▸ hz)
       intro r isRef held get _
       refine (agree _ ?_).trans get
-      obtain ⟨_, declared⟩ := RowTail.isRef_decl isRef
+      obtain ⟨_, declared⟩ := RowOperands.isRef_decl isRef
       intro x written eq
       obtain ⟨_, rfl⟩ := Root.binding.inj eq
-      exact RowTail.ref_not_written d.toRowRun declared written
+      exact RowOperands.ref_not_written d.toRowRun declared written
 
 end
 

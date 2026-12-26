@@ -509,14 +509,8 @@ theorem inherited_held (d : RowRun C P Ty) {a : ActId} {name : String}
     exact List.mem_append_left _ (List.mem_append_right acc mem)
   rcases step.reference_origin claims hv ht with prior | record
   · exact ih held ts prior ht
-  rcases d.source_records.2 w _ _ _ record with tr | atomic |
+  rcases d.source_records.2 w _ _ _ record with atomic |
       ⟨pre, e, post, i, y, split, binder, eq, _⟩
-  · obtain ⟨i, _, _, eq, _⟩ :=
-      RowPrefixReferencesProof.tail_record d (StackOrder.passedOutsideAt d.reached d.f.act) tr
-    obtain ⟨ea, en⟩ := Root.binding.inj eq
-    have user := (free ea).2
-    rw [en, Creation.argument_machine i] at user
-    exact absurd user (by decide)
   · obtain ⟨y, p, guards, last, eq⟩ := atomicBindMatches_root atomic
     obtain ⟨ea, en⟩ := Root.binding.inj eq
     subst y

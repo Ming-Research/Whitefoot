@@ -56,7 +56,7 @@ def pointTracking (R : Realized C P Ty) (K : Machine P → Prop) (F : P → List
   At _ _ _ g rest := F g.point rest
   Wait _ _ _ _ _ := True
   Closed _ := True
-  keep _ _ k := k
+  keep _ k := k
   keepWait _ _ := trivial
   children _ k := k
   childrenWait _ _ := trivial

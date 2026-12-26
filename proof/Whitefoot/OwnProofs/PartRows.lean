@@ -176,7 +176,7 @@ theorem ready_after {e : Ev Ty} {rest : List (Ev Ty)} (transfers : transfersFoll
           · rcases (changed n mem).2 with wrote | ⟨p, moved, root⟩
             · exact new n wrote t decl
             · exact absurd root (still p moved)
-          · refine FitEdit.fit_of_same (RowTail.get_congr (kept _ fun k hk eq => mem ?_)) (live_fit d.start_live old decl)
+          · refine FitEdit.fit_of_same (RowOperands.get_congr (kept _ fun k hk eq => mem ?_)) (live_fit d.start_live old decl)
             exact (Root.binding.inj eq).2 ▸ hk
   held := fun n ok => by
     have before := valid n ok
@@ -223,7 +223,7 @@ theorem ready_after_init {x : String} {src : Src Ty} {rest : List (Ev Ty)}
   rw [there] at put
   have holds := StateProof.get?_put_self put
   refine d.ready_after transfers ordinary form [x] (fun R other => ?_) (fun n hn => ?_) ?_ (fun n hn t decl => ?_)
-  · rw [RowTail.advance_root move R fun _ eq => ?_, first]
+  · rw [RowOperands.advance_root move R fun _ eq => ?_, first]
     exact other x (List.mem_singleton_self x) (by rw [← eq, there]; rfl)
   · obtain rfl := List.mem_singleton.mp hn
     refine ⟨?_, .inl (List.mem_singleton_self _)⟩
@@ -368,7 +368,7 @@ theorem ready_after_select {y x : String} {v i : Nat} {rest : List (Ev Ty)}
   obtain ⟨t, declX, part⟩ := FitEdit.arm_fit typed tyY ⟨_, fitO⟩ (fun n eq => by cases eq; exact variant)
     (List.mem_singleton_self (x, i))
   refine d.ready_after transfers ordinary form [y, x] (fun R other => ?_) (fun n hn => ?_) ?_ (fun n hn t' decl => ?_)
-  · rw [RowTail.advance_root move₂ R fun _ eq => ?_, RowTail.advance_root move₁ R fun _ eq => ?_, start]
+  · rw [RowOperands.advance_root move₂ R fun _ eq => ?_, RowOperands.advance_root move₁ R fun _ eq => ?_, start]
     · exact other y (by simp) (by rw [← eq, thereY]; rfl)
     · exact other x (by simp) (by rw [← eq, thereX]; rfl)
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at hn

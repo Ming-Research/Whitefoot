@@ -207,25 +207,6 @@ theorem formed_at {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {
   have he := h j lj
   simpa only [hi, hn, Option.bind_some, id, ctxAt] using he
 
-theorem ordinary {c : Ctx Ty} {input : AState Ty} {node : Node Ty}
-    {x : String} {src : Src Ty} {ty : Ty}
-    (hf : nodeFormed c input node.evs = true)
-    (hl : node.evs.getLast? = some (.share x src ty)) : node.transfers = false := by
-  simp only [nodeFormed, Bool.and_eq_true] at hf
-  unfold Node.transfers
-  cases he : node.evs.any Ev.isTransfer with
-  | false => rfl
-  | true =>
-    have alone : node.evs.any Ev.standsAlone = true := by
-      obtain ⟨e, hm, hi⟩ := List.any_eq_true.mp he
-      exact List.any_eq_true.mpr ⟨e, hm, by cases e <;> first | rfl | cases hi⟩
-    have h := hf.1.1.2
-    simp [alone] at h
-    obtain ⟨e, eq⟩ := List.length_eq_one_iff.mp h
-    simp [eq] at hl
-    subst e
-    simp [eq, Ev.isTransfer] at he
-
 omit [Code C P] in
 theorem stack_types {R : Realized C P Ty} {m : Machine P} {fs gs : List (Frame P)}
     (ht : R.rootTy gs = R.rootTy fs) (holes : List Place) (f : Frame P) (callers : List (Frame P))
@@ -336,28 +317,12 @@ theorem last_event {e : Ev Ty} (he : evs.getLast? = some e) : evs = evs.dropLast
 
 variable {name : String} {ty : Ty} {out : AState Ty} {rootTy : Root → Option Ty}
 
-theorem argument_name (i : Nat) : isArgName (tempName "arg" i) = true := by
-  have eq : tempName "arg" i = "$arg" ++ toString i := by rfl
-  rw [isArgName, eq, String.startsWith_string_iff, String.toList_append]
-  exact ⟨_, rfl⟩
-
 theorem entry_machine (x : String) : machineName (entryName x) = true := by
   have eq : entryName x = "$in" ++ x := by rfl
   apply Bool.or_eq_true_iff.mpr
   left
   rw [eq, String.startsWith_string_iff, String.toList_append]
   exact ⟨['i', 'n'] ++ x.toList, rfl⟩
-
-theorem arg_reserved {n : String} (hn : isArgName n = true) : machineName n = true := by
-  rw [isArgName, String.startsWith_string_iff] at hn
-  obtain ⟨rest, eq⟩ := hn
-  apply Bool.or_eq_true_iff.mpr
-  left
-  rw [String.startsWith_string_iff]
-  exact ⟨['a', 'r', 'g'] ++ rest, eq⟩
-
-theorem argument_machine (i : Nat) : machineName (tempName "arg" i) = true :=
-  arg_reserved (argument_name i)
 
 omit [DecidableEq Ty] in
 theorem declared_name (hn : namesFormed prog = true) (hb : prog[fn]? = some b)
@@ -568,9 +533,8 @@ theorem existing {p : Place} (hp : Untouched o act name p.root ∨ p = Place.bin
   · simp only [Store.placeExists, existsRoot, Store.holds, Store.get?, h.root hp]
   · simpa [Store.placeExists, Place.binding] using existsRoot
 
-/-- What an entry or argument temporary was passed cannot have either
-written root. The test on the base does not require an element. -/
-theorem passed {n : String} {x : Held} (hn : (isEntryName n || isArgName n) = true)
+/-- What an entry binding was passed cannot have either written root. The test on the base does not require an element. -/
+theorem passed {n : String} {x : Held} (hn : isEntryName n = true)
     (hx : u.root? (.binding act n) = some x) (ht : x.targets = some ts) :
     Apart o act name ts x.base := by
   have ha := (h.tracked.refs _ _ ts hx ht).1
@@ -609,8 +573,7 @@ theorem start {r : SRoot} (hs : r ≠ .state name) (hn : r ≠ .binding name) :
     exact ⟨rfl, RootsAt.one ⟨by simp [Place.binding], by simp [Place.binding, hx]⟩⟩
   | refParam x =>
     simp only [rootSel, h.machine (entry_machine x), true_and]
-    have hn' : (isEntryName (entryName x) || isArgName (entryName x)) = true := by
-      simp [ov_isEntryName]
+    have hn' : isEntryName (entryName x) = true := ov_isEntryName x
     split
     · rename_i p ks hp
       exact RootsAt.one ((h.passed (ts := [p]) hn' hp rfl).1 p List.mem_cons_self)
@@ -816,14 +779,14 @@ theorem binding_word {n : String} {x : Held} (hn : n ≠ name) (hr : u.root? (.b
     rintro p ks rfl
     exact ⟨rfl, h.get (p := ⟨p.root, []⟩) (ha p List.mem_cons_self)⟩)
 
-theorem passed_targets {n : String} {x : Held} (hn : (isEntryName n || isArgName n) = true)
+theorem passed_targets {n : String} {x : Held} (hn : isEntryName n = true)
     (hx : u.root? (.binding act n) = some x) :
     ∀ q ∈ x.targets.getD [], Untouched o act name q.root := by
   cases ht : x.targets with
   | none => simp
   | some ts => exact (h.passed hn hx ht).1
 
-theorem passed_type {n : String} (hn : (isEntryName n || isArgName n) = true)
+theorem passed_type {n : String} (hn : isEntryName n = true)
     (hm : machineName n = true) (tc : TypeCells Ty) (rt : Root → Option Ty) (ty : Ty) :
     bindingTyped tc v rt act ty n = bindingTyped tc u rt act ty n := by
   cases hx : u.root? (.binding act n) with
@@ -834,7 +797,7 @@ theorem passed_type {n : String} (hn : (isEntryName n || isArgName n) = true)
     rw [eq, h.user] at hm
     cases hm
 
-theorem passed_word {n : String} (hn : (isEntryName n || isArgName n) = true)
+theorem passed_word {n : String} (hn : isEntryName n = true)
     (hm : machineName n = true) (tc : TypeCells Ty) (rt : Root → Option Ty) (ty : Ty) :
     bindingWord tc v rt act ty n = bindingWord tc u rt act ty n := by
   cases hx : u.root? (.binding act n) with
@@ -851,14 +814,12 @@ theorem entries_typed (tc : TypeCells Ty) (rt : Root → Option Ty) (b : Body Ty
   apply own_all_congr
   intro k _
   have he (x : String) := h.passed_type (by simp [ov_isEntryName]) (entry_machine x) tc rt
-  have ha := h.passed_type (by simp [argument_name]) (argument_machine k) tc rt
   have hew (x : String) := h.passed_word (by simp [ov_isEntryName]) (entry_machine x) tc rt
-  have haw := h.passed_word (by simp [argument_name]) (argument_machine k) tc rt
   cases b.params[k]? with
   | none => rfl
   | some param =>
     obtain ⟨x, ty, mode⟩ := param
-    cases mode <;> first | rfl | simp only [argTyped, he, ha, hew, haw]
+    cases mode <;> first | rfl | simp only [argTyped, he, hew]
 
 omit [DecidableEq Ty] in
 theorem entry_fit (tc : TypeCells Ty) (b : Body Ty) :
@@ -1071,65 +1032,14 @@ theorem selector_roots {x : Held}
   exact List.all_eq_true.mp live q hq
 
 omit [DecidableEq Ty] in
-theorem temporaries (own : ownersLive u b act [Place.binding act name] [] out = true)
-    (hold : temporariesFit tc u b act [Place.binding act name] = true) :
-    temporariesFit tc v b act [] = true := by
-  apply List.all_eq_true.mpr
-  intro r hr
-  obtain ⟨n, rfl, hx⟩ := h.activation hr
-  cases arg : isArgName n with
-  | false => simp only [arg, Bool.not_false, Bool.true_or]
-  | true =>
-    have ne : n ≠ name := by
-      intro e
-      have hm := arg_reserved arg
-      rw [e, h.user] at hm
-      cases hm
-    have old := List.all_eq_true.mp hold _ (hx.resolve_left ne)
-    have hp : Untouched o act name (Place.binding act n).root :=
-      ⟨by simp [Place.binding], by simp [Place.binding, ne]⟩
-    simp only [arg, Bool.not_true, Bool.false_or] at old
-    simp only [h.binding ne, arg, Bool.not_true, Bool.false_or]
-    cases hx' : u.root? (.binding act n) with
-    | none => cases (List.range b.params.length).find? (tempName "arg" · == n) <;> rfl
-    | some held =>
-      have eq := h.selected (h.passed_targets (by simp [arg]) hx') tc
-      cases hi : (List.range b.params.length).find? (tempName "arg" · == n) with
-      | none => simpa only [hx', hi] using old
-      | some i =>
-        have keep (live : selectorRootsLive u held = true) := (h.selector_roots own live).2
-        cases he : b.params[i]? with
-        | none => cases held <;> simpa only [hx', hi, he] using old
-        | some param =>
-          obtain ⟨x, ty, mode⟩ := param
-          cases mode <;> cases held <;>
-            simp only [hx', hi, he, h.fit (p := Place.binding act n) hp, eq, Bool.and_eq_true] at old ⊢
-          all_goals first | exact old | exact ⟨old.1, keep old.2⟩
-
-omit [DecidableEq Ty] in
 theorem apart (b : Body Ty) : rowsApartHeld v b act = rowsApartHeld u b act := by
-  have same (x n : String)
-      (hn : n ∈ entryName x :: ((b.params.findIdx? (·.1 == x)).map (tempName "arg")).toList) :
-      v.root? (.binding act n) = u.root? (.binding act n) := by
-    rcases List.mem_cons.mp hn with rfl | hn
-    · exact h.machine (entry_machine x)
-    cases hi : b.params.findIdx? (·.1 == x) with
-    | none => simp [hi] at hn
-    | some i =>
-      have he : n = tempName "arg" i := by simpa [hi] using hn
-      subst n
-      exact h.machine (argument_machine i)
   unfold rowsApartHeld
   apply own_all_congr
   intro e _
   apply congrArg (fun x => (e.cat != .writes) || x)
   apply own_all_congr
   intro e' _
-  apply congrArg (fun x => (e'.path.param == e.path.param) || x)
-  apply own_all_congr
-  rintro ⟨n, m⟩ hm
-  obtain ⟨ha, hb⟩ := List.of_mem_zip hm
-  simp only [same e.path.param n ha, same e'.path.param m hb]
+  simp only [h.machine (entry_machine e.path.param), h.machine (entry_machine e'.path.param)]
 
 /-- Use the same selection for the holder's type, fit and trace validity.
 The trace test also examines the base when the list of targets is empty. -/
@@ -1186,9 +1096,9 @@ theorem agrees {after : History} (dest : Receiver rootTy b out act name ty)
     frameAgrees tc val v after rootTy b act [] [] out = true := by
   have kept := h.holder dest resultFit paths before s a trace
   simp only [frameAgrees, refsTyped, fitsIn, Bool.and_eq_true] at before ⊢
-  obtain ⟨⟨⟨⟨⟨live, entry⟩, temps⟩, owners⟩, ⟨⟨apart, entries, _⟩, wf⟩⟩, _⟩ := before
+  obtain ⟨⟨⟨⟨live, entry⟩, owners⟩, ⟨⟨apart, entries, _⟩, wf⟩⟩, _⟩ := before
   rw [h.entry_fit, h.apart, h.entries_typed]
-  refine ⟨⟨⟨⟨⟨h.live_fit dest resultFit live, entry⟩, h.temporaries owners temps⟩, h.owners dest owners⟩,
+  refine ⟨⟨⟨⟨h.live_fit dest resultFit live, entry⟩, h.owners dest owners⟩,
     ⟨⟨apart, entries, List.all_eq_true.mpr ?_⟩, ?_⟩⟩, List.all_eq_true.mpr ?_⟩
   · intro z hz
     cases hv : z.invalid with

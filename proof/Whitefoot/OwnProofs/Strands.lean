@@ -468,7 +468,6 @@ def ControlStays (nodeOf : P → Option (Nat × Nat)) (fn : Nat) (node : Node Ty
 theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : AState Ty} {node : Node Ty}
     {store : Store} {act : ActId} {ctl : Control P}
     (hnd : cx.body.nodes[cx.node]? = some node)
-    (typed : ∀ f k, node.evs.getLast? = some (.transfer f k) → f = fn)
     (h : controlMatches cx fn prog nodeOf val st0 node.evs store act ctl = true) :
     ControlStays nodeOf fn node ctl := by
   have h0 := h
@@ -487,27 +486,11 @@ theorem controlMatches_stays {cx : Ctx Ty} {fn : Nat} {val : Valuation} {st0 : A
   case goto n =>
     show ∃ k, nodeOf n = some (fn, k)
     simp only [Bool.and_eq_true] at h
-    obtain ⟨_, h2⟩ := h
-    cases hl : node.evs.getLast? with
-    | none =>
-      simp only [hl] at h2
-      replace h2 := (Bool.and_eq_true_iff.mp h2).2
-      rcases hn : nodeOf n with _ | ⟨f', k⟩
-      · simp [hn] at h2
-      · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h2
-        exact ⟨k, by simp [h2.1]⟩
-    | some e =>
-      cases e
-      case transfer f k =>
-        simp only [hl, beq_iff_eq] at h2
-        exact ⟨0, by rw [h2, typed f k hl]⟩
-      all_goals
-        simp only [hl] at h2
-        replace h2 := (Bool.and_eq_true_iff.mp h2).2
-        rcases hn : nodeOf n with _ | ⟨f', k⟩
-        · simp [hn] at h2
-        · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h2
-          exact ⟨k, by simp [h2.1]⟩
+    obtain ⟨_, _, h2⟩ := h
+    rcases hn : nodeOf n with _ | ⟨f', k⟩
+    · simp [hn] at h2
+    · simp only [hn, Bool.and_eq_true, beq_iff_eq] at h2
+      exact ⟨k, by simp [h2.1]⟩
   case scopeExit es rs n =>
     show ∃ k, nodeOf n = some (fn, k)
     simp only [Bool.and_eq_true] at h
@@ -1337,13 +1320,7 @@ theorem step_shape {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
           unfold stepActs at hacts
           simp only [Bool.and_eq_true] at hacts
           have hcm := hacts.2
-          have hct : callsTyped tc prog = true := hreal.2.2.2.1
-          have typed : ∀ f' k, node.evs.getLast? = some (.transfer f' k) → f' = fn := by
-            intro f' k hl
-            have hty := (callsTyped_at hct hb (List.mem_of_getElem? hnd) (Ev.mem_of_getLast? hl)).1
-            simp only [evTyped, Bool.and_eq_true, beq_iff_eq] at hty
-            exact hty.1
-          have stays := controlMatches_stays hnd typed hcm
+          have stays := controlMatches_stays hnd hcm
           -- the running frame re-pointed at `n`, in its own function
           have here : ∀ (n : P) (k : Nat), nodeOf n = some (fn, k) →
               AtNodes nodeOf ({ f with point := n } :: callers) ∧

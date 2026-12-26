@@ -143,11 +143,12 @@ private def Bounded (a : ActId) (v : Held) : Prop := Selected a v.sel? ∧ Keys 
 private theorem Bounded.owned {a : ActId} (v : Owned) : Bounded a (.owned v) :=
   ⟨trivial, fun q hq => by simp [Held.selectors] at hq⟩
 
-/-- Only parameter copies and argument temporaries have the strict bound.
-Both are copied across a self transfer, including empty ranges and the key
-sets a reference depends on. -/
+/-- Only parameters' entry copies have the strict bound, which covers empty
+ranges and the key sets a reference depends on. A self-tail call passes
+references formed from them alone, so what it passes outlives the activation
+it replaces. -/
 private def Limits (a : ActId) (x : String) (ts : List Place) (support : RefSupport) : Prop :=
-  Targets a ts support.base ∧ Keys a support.selectors ∧ ((isEntryName x || isArgName x) = true →
+  Targets a ts support.base ∧ Keys a support.selectors ∧ (isEntryName x = true →
     ts.all (outsideAct a) = true ∧ support.places.all (outsideAct a) = true)
 
 private theorem Targets.outside {a b : ActId} {ts : List Place} {base : Option RunBase}
@@ -193,7 +194,7 @@ private theorem Refs.passed {s : Store} (h : Refs s) (act : ActId) :
     obtain ⟨a, x, rfl, _, _, strict⟩ := h r v hv ts ht
     by_cases he : a = act
     · subst a
-      cases hn : (isEntryName x || isArgName x) with
+      cases hn : isEntryName x with
       | false => simp [passedOutside, hn]
       | true =>
         obtain ⟨places, sup⟩ := strict hn
@@ -403,9 +404,9 @@ private theorem argLoc_parts {act : ActId} {l : Loc Ty} {ts : List Place} {base 
   simp only [Bool.and_eq_true] at h
   exact ⟨by simpa using h.1.1.1, h.2⟩
 
-/-- A self-tail temporary has no referent step, so only its root reads a
-store: the store on entry for a reference parameter's. -/
-private theorem tail_targets {entry now : Store} {act : ActId} {l : Loc Ty} {ts : List Place}
+/-- A path with no referent step reads the store only at its root: the store
+on entry for a reference parameter's. -/
+private theorem plain_targets {entry now : Store} {act : ActId} {l : Loc Ty} {ts : List Place}
     {base : Option RunBase} (hc : Closed a entry) (ha : Le act a)
     (hl : argLocHolds tc val (formationStore entry now act l.known.root) act l ts base = true) :
     Targets a ts base := by
@@ -438,7 +439,7 @@ private theorem argSelectors_keys {entry now : Store} (hc : Closed a entry) (hk 
   obtain ⟨dep, _, found⟩ := List.any_eq_true.mp dependency
   rcases Bool.or_eq_true_iff.mp found with inherited | direct
   · exact inherited_keys hk ha inherited
-  · exact (tail_targets hc ha direct).1 q List.mem_cons_self
+  · exact (plain_targets hc ha direct).1 q List.mem_cons_self
 
 omit [DecidableEq Ty] in
 /-- The key sets a path inherits come from an earlier capture of the row or
@@ -751,22 +752,6 @@ private theorem advance_refs {r : StrandReach} {row next : Row P} {s t : Store} 
       cases eqv
       exact claim _ List.mem_cons_self (by rw [he])
 
-/-- A row keeps `Refs` when every reference a claim of it writes is none
-and every record it makes is bounded. -/
-private theorem simple_row {r : StrandReach} {start : Row P} {s0 t : Store} {evs : List RowEvent}
-    {ctl : Control P} (ok : execRow r start s0 [] = .ok t evs ctl) (h : Refs s0)
-    (claim : ∀ a w, RowEvent.access a (some w) ∈ evs → a.claim = true → w.targets = none)
-    (bind : ∀ root ts base, RowEvent.refBind root ts base ∈ evs →
-      ∃ b x, root = .binding b x ∧ Limits b x ts base) : Refs t := by
-  refine execRow_induction r start s0 t evs ctl ok (fun s _ => Refs s) h ?_
-  intro row s acc a added next u _ step rest hs
-  obtain ⟨more, ev⟩ := own_execRow_extends _ _ _ _ _ _ _ rest
-  have inEvents : ∀ e ∈ added, e ∈ evs := fun e he => by
-    rw [ev]
-    exact List.mem_append_left _ (List.mem_append_right _ he)
-  exact advance_refs step hs (fun w hm hc => claim a w (inEvents _ hm) hc)
-    (fun root ts base hm => bind root ts base (inEvents _ hm))
-
 section
 variable [DecidableEq Ty]
 
@@ -784,78 +769,7 @@ theorem claims_plain {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
   | none => rfl
   | some ts => simp [hc, ht] at check
 
-/-- In a transfer row there is no call preparing temporaries. Every
-reference binding is a copy of a reference read at a non-write access. -/
-private theorem copied {c : Ctx Ty} {val : Valuation} {entry store : Store} {act : ActId}
-    {st0 : AState Ty} {f n : Nat} {accs : List Access} {r : Root} {ts : List Place}
-    {base : RefSupport}
-    (hm : transferBindMatches c val entry store act st0 [.transfer f n] accs r ts base = true) :
-    ∃ x, r = .binding act x ∧ ∃ acc ∈ accs, acc.kind ≠ .write ∧
-      ∃ v, entry.get? acc.place = some v ∧ v.targets = some ts ∧ v.support = base := by
-  cases r <;> try contradiction
-  case binding b x =>
-    simp only [transferBindMatches, tailCallArgs, Bool.false_or, Bool.and_eq_true, beq_iff_eq] at hm
-    obtain ⟨rfl, _, hc⟩ := hm
-    obtain ⟨acc, hacc, hw⟩ := List.any_eq_true.mp hc
-    obtain ⟨kind, hv⟩ := Bool.and_eq_true_iff.mp hw
-    have ne : acc.kind ≠ .write := by simpa using kind
-    cases hg : entry.get? acc.place with
-    | none => simp [hg] at hv
-    | some v =>
-      simp only [hg, Bool.and_eq_true, beq_iff_eq] at hv
-      exact ⟨x, rfl, acc, hacc, ne, v, hg, hv.1, hv.2⟩
-
-omit [DecidableEq Ty] in
-/-- An access of a step is at a place one of its node's locations selects. -/
-private theorem matched_static {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
-    {dests : List Place} :
-    ∀ {accs : List Access} {statics : List (SAccess Ty)} {before : Nat → Option Store},
-      accessesMatch tc val entry before act dests accs statics = true → ∀ acc ∈ accs,
-        ∃ sa ∈ statics, ∃ now, accessMatches tc val entry now act dests acc sa = true := by
-  intro accs
-  induction accs with
-  | nil => intro _ _ _ acc hm; cases hm
-  | cons x xs ih =>
-    intro statics before h acc hm
-    cases statics with
-    | nil => simp [accessesMatch] at h
-    | cons y ys =>
-      simp only [accessesMatch, Bool.and_eq_true] at h
-      rcases List.mem_cons.mp hm with rfl | hm
-      · obtain ⟨now, _, hn⟩ := any_witness h.1
-        exact ⟨y, List.mem_cons_self, now, hn⟩
-      · obtain ⟨sa, hs, now, hn⟩ := ih h.2 acc hm
-        exact ⟨sa, List.mem_cons_of_mem _ hs, now, hn⟩
-
-/-- Only consumption of a prepared argument can supply a copy. -/
-private theorem transfer_source {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId}
-    {dests : List Place} {c : Ctx Ty} {st0 : AState Ty} {f n : Nat} {sa : SAccess Ty} {acc : Access}
-    (hs : sa ∈ nodeAccesses kw c st0 [Ev.transfer f n])
-    (hm : accessMatches tc val entry now act dests acc sa = true) (read : acc.kind ≠ .write) :
-    ∃ i, acc.place = Place.binding act (tempName "arg" i) := by
-  simp only [accessMatches, Bool.and_eq_true] at hm
-  have kind : acc.kind = sa.kind := beq_iff_eq.mp hm.1.1.1
-  simp only [nodeAccesses, nodeAccessesFrom, List.append_nil, evAccesses, List.mem_flatMap] at hs
-  obtain ⟨i, _, hs⟩ := hs
-  rcases List.mem_cons.mp hs with rfl | hs
-  · refine ⟨i, ?_⟩
-    obtain ⟨l, hl, hc⟩ := List.any_eq_true.mp hm.2
-    rw [List.mem_singleton.mp hl] at hc
-    simpa [bindingLoc, concretizesB, concretize, rootSel, Sel.places] using
-      (Bool.and_eq_true_iff.mp hc).1
-  · split at hs <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
-    all_goals first
-      | (rcases hs with rfl | rfl <;> exact (read kind).elim)
-      | (subst sa; exact (read kind).elim)
-
-private theorem transfer_captures {c : Ctx Ty} {val : Valuation} {act : ActId}
-    {before : Nat → Option Store} {st0 : AState Ty} (f n : Nat) :
-    nodeCaptures c val act before st0 [Ev.transfer f n] = [] := by
-  first
-    | rfl
-    | simp [nodeCaptures, capturesThrough, captureEvent, Ev.boundRefs]
-
-/-- The row of an ordinary node: each reference it writes was formed in a
+/-- A row's references: each reference it writes was formed in a
 snapshot of the row before the write, which is closed by induction on the
 number of accesses (`RowRun.source_records`). -/
 private theorem runRefs [Code C P] (d : RowWhole C P Ty) (h : Refs d.m.store) : Refs d.store := by
@@ -886,17 +800,12 @@ private theorem runRefs [Code C P] (d : RowWhole C P Ty) (h : Refs d.m.store) : 
     have ht : Refs t := by
       refine advance_refs step q.2 (fun w hm hc => claims a w (inEvents _ hm) hc) ?_
       intro root ts base hm
-      rcases records.2 x root ts base hm with tr | atm | ⟨pre, e, post, i, name, events, binder, hr, src⟩
-      · obtain ⟨k, _, _, hr, _, outside, baseOut, keysOut, ⟨l, hl⟩, sa, p, sels⟩ :=
-          RowPrefixReferencesProof.tail_record d.toRowRun (h.passed d.f.act) tr
-        exact ⟨d.f.act, tempName "arg" k, hr, tail_targets (h.closed d.f.act) (Le.refl _) hl,
-          argSelectors_keys (h.closed d.f.act) (h.keys d.f.act) (Le.refl _) sels,
-          fun _ => ⟨outside, places_outside baseOut keysOut⟩⟩
+      rcases records.2 x root ts base hm with atm | ⟨pre, e, post, i, name, events, binder, hr, src⟩
       · obtain ⟨y, _, _, _, hr⟩ := atomicBindMatches_root atm
         exact ⟨d.f.act, y, hr, atomic_targets atm⟩
       · have written := d.source_name_written (x := name)
           (List.mem_flatMap.mpr ⟨e, by simp [events], List.mem_of_getElem? binder⟩)
-        obtain ⟨entry, arg⟩ := RowPrefixReferencesProof.name_not_special written
+        have entry := RowPrefixReferencesProof.name_not_special written
         obtain ⟨le, hpos, _, s0, sel, reads, hsnap, hcap, hrec, hsel⟩ := src
         have hle' : (d.captures pre).accesses ≤ (RowEvent.accesses x.prior).length := by omega
         have hle : (d.captures pre).accesses ≤ (RowEvent.accesses acc).length := hle'
@@ -911,7 +820,7 @@ private theorem runRefs [Code C P] (d : RowWhole C P Ty) (h : Refs d.m.store) : 
             (q.1 k now (Nat.le_trans hk hle) hn).keys d.f.act⟩)
         have snapRefs := q.1 _ _ hle hsnap
         refine ⟨d.f.act, name, hr, recordSel_targets hrec (formed_selected (Le.refl _) caps
-          (fun n hn => by cases hn; exact snapRefs.closed _) hcap), ?_, by simp [entry, arg]⟩
+          (fun n hn => by cases hn; exact snapRefs.closed _) hcap), ?_, by simp [entry]⟩
         rw [hsel]
         exact captureSelectors_keys (Le.refl _) caps keyCaps
           (fun n hn => by cases hn; exact ⟨snapRefs.closed _, snapRefs.keys _⟩)
@@ -926,9 +835,7 @@ private theorem runRefs [Code C P] (d : RowWhole C P Ty) (h : Refs d.m.store) : 
       cases same
       exact ht
 
-/-- A running row installs only references its store admits. A self
-transfer's node forms none and copies what its argument temporaries held on
-entry. -/
+/-- A running row installs only references its store admits. -/
 private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : StrandId}
     {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent} {ctl : Control P}
     {K : Machine P → Prop} (h : R.ReachedWith K m) (run : RunningFrame R.code R.env m sid st f) (refs : Refs m.store)
@@ -939,45 +846,15 @@ private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : 
   rw [res'] at hz
   obtain ⟨c, st0, node, hat, hx, hl⟩ := stepRealizes_ok hz
   obtain ⟨b, hb, hi, hnd, rfl⟩ := nodeAt?_some hat
-  cases htr : node.transfers with
-  | false =>
-    obtain ⟨_, pass⟩ := Joins.final_pass h.1.1 h.1.2.1 hb
-    obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hnd
-    exact runRefs (StepRow.whole
-      { R := R, m := m, strand := sid, st := st, f := f, fn := fn, j := j, b := b
-        node := node, input := st0, output := _, store := t, events := evs, ctl := ctl
-        runs := h.bare, running := run, point := hn, body := hb, atNode := hnd, ordinary := htr
-        state := Realized.stateAt_of hb hi
-        out := Realized.outAt_of (R := R) hb (pass.atNode lt).after
-        result := res }) refs
-  | true =>
-    have formed := nodeFormed_of_programFormed h.1.2.1 hat
-    have single := SelfTransfer.singleton h.1.2.2.2.1 hb hnd formed htr
-    have acts := hx
-    simp only [stepActs, Bool.and_eq_true] at acts
-    have matched := acts.1.2
-    rw [single] at matched
-    have recs := (stepLeaves_parts hl).refBindsMatch
-    unfold refBindsMatch at recs
-    simp only [Bool.and_eq_true] at recs
-    have matchRec := recs.2
-    rw [single, transfer_captures] at matchRec
-    refine simple_row res' refs (claims_plain hx) ?_
-    intro root ts base hm
-    rcases matchRefRecords_origin matchRec hm with ⟨_, hb', _⟩ | ht
-    · cases hb'
-    · rcases Bool.or_eq_true_iff.mp ht with tr | atm
-      · obtain ⟨y, hr, acc, hacc, read, v, hg, hv, hbase⟩ := copied tr
-        obtain ⟨sa, hsa, now, hmt⟩ := matched_static matched acc hacc
-        obtain ⟨i, hi⟩ := transfer_source hsa hmt read
-        rw [hi] at hg
-        have lookup : m.store.root? (.binding f.act (tempName "arg" i)) = some v := hg
-        obtain ⟨a, x, eq, tg, keys, strict⟩ := refs _ _ (ov_root?_mem lookup) ts hv
-        obtain ⟨rfl, rfl⟩ := Root.binding.inj eq
-        rw [← hbase]
-        exact ⟨f.act, y, hr, tg, keys, fun _ => strict (by simp [Creation.argument_name])⟩
-      · obtain ⟨y, _, _, _, hr⟩ := atomicBindMatches_root atm
-        exact ⟨f.act, y, hr, atomic_targets atm⟩
+  obtain ⟨_, pass⟩ := Joins.final_pass h.1.1 h.1.2.1 hb
+  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hnd
+  exact runRefs (StepRow.whole
+    { R := R, m := m, strand := sid, st := st, f := f, fn := fn, j := j, b := b
+      node := node, input := st0, output := _, store := t, events := evs, ctl := ctl
+      runs := h.bare, running := run, point := hn, body := hb, atNode := hnd
+      state := Realized.stateAt_of hb hi
+      out := Realized.outAt_of (R := R) hb (pass.atNode lt).after
+      result := res }) refs
 
 /-! ## What a call or a start passes -/
 
@@ -2219,20 +2096,15 @@ parameter's position, reads a selection outside this activation. -/
 theorem passedOutsideAt {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) (act : ActId) :
     passedRefsOutside m.store act = true := (reached h).1.passed act
 
-/-- The entry and preparation copies cannot point into their activation.
-This holds independently of the body, even between the prepare and transfer
-rows and while another strand is running. -/
+/-- The entry copies cannot point into their activation. This holds
+independently of the body, also while another strand is running. -/
 theorem parameterRoots {m : Machine P} {K : Machine P → Prop} (h : R.ReachedWith K m) (act : ActId) (b : Body Ty) :
     ExitFacts.parameterRoots m.store act b := by
-  intro i x t _ name hn v ts hv ht
+  intro x t _ v ts hv ht
   obtain ⟨a, y, eq, lim⟩ := (reached h).1 _ _ (ov_root?_mem hv) ts ht
   obtain ⟨ea, ey⟩ := Root.binding.inj eq
   subst a y
-  have special : (isEntryName name || isArgName name) = true := by
-    rcases List.mem_cons.mp hn with rfl | hn
-    · simp [ov_isEntryName]
-    · rw [List.mem_singleton.mp hn, Creation.argument_name, Bool.or_true]
-  obtain ⟨places, sup⟩ := lim.2.2 special
+  obtain ⟨places, sup⟩ := lim.2.2 (ov_isEntryName x)
   have roots := lim.roots
   have apart : ∀ q, outsideAct act q = true → ∀ z, q.root ≠ .binding act z := by
     intro q out z same

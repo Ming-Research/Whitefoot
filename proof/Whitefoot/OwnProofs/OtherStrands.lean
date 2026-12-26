@@ -672,7 +672,7 @@ private theorem row_keeps (hfrom : R.StepFrom m s st m') (run : RunningFrame R.c
     obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp atNode
     let d : RowDone C P Ty := StepRowContext.done
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs, ctl
-        reached := reach, running := run, point, body, atNode, ordinary := kind, state
+        reached := reach, running := run, point, body, atNode, state
         out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res
         agrees, shared := Realized.shares_of_running share run point body state, history }
     have ranges : rangesWellFormed store = true :=

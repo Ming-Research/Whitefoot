@@ -59,12 +59,12 @@ theorem writes_go (I : Inside d pre post e) (T : Tries d acc value sa) {tail l :
 /-- The operands an event passes, and what it does after them. -/
 theorem args_split (I : Inside d pre post e) (xs : List (Arg Ty)) (rest : KeyWidths → Nat → List (SAccess Ty))
     (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
-      xs.flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++ rest kw k)
+      xs.flatMap (RowOperands.argAccesses kw d.context (d.after pre)) ++ rest kw k)
     (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
     (places : ∀ x ∈ xs, ∀ p, FirstEvent.argPlace x = some p → p ∈ e.places)
     (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa) :
-    GoesOn d acc ∨ ∃ l, left = xs.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ l ∧
+    GoesOn d acc ∨ ∃ l, left = xs.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ l ∧
       rest d.widths pre.length = l ++ sa :: right := by
   have whole := eq
   rw [show accs d pre e = _ from made d.widths pre.length] at whole
@@ -308,7 +308,6 @@ theorem binding_event_goes (I : Inside d pre post e) (assign : ∀ p s, e ≠ .a
       · exact n.syms s hs i hi'
       · rw [List.mem_singleton.mp hs] at hi'
         exact (RowPart.named_at I.named I.split).2 i (List.mem_append_right _ hi')
-  | transfer f n => exact absurd rfl (List.any_eq_false.mp I.ordinary _ I.mem)
   | storeRef | scopeExit | join | joinOne | input | atomicEnd => exact absurd whole (by simp [accs, evAccesses])
 
 end EventCut

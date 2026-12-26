@@ -311,8 +311,8 @@ def rowsAgree : Bool :=
 
 /-- Whether node `n` of chapter 9 is one an event of function `fn` makes: a
 call of the same function, begun as a start where the event starts it, with
-the same destination; a marked transfer to the enclosing function; or a
-return that gives a value where chapter 9's writes one. -/
+the same destination, a marked call to the enclosing function ending in a
+transfer; or a return that gives a value where chapter 9's writes one. -/
 def sameNode (fn : Nat) (n : NodeView T) : Ev T → Bool
   | .call f _ _ dest tail =>
     match n with
@@ -328,11 +328,6 @@ def sameNode (fn : Nat) (n : NodeView T) : Ev T → Bool
     match n with
     | .call site dests => site.callee == vm.name f && site.starts && dests == dest.toList.length
     | _ => false
-  | .transfer f k =>
-    match n with
-    | .tail site facts =>
-      site.callee == vm.name f && (!facts.directSelf || site.callee == vm.name fn) && k == site.args.length
-    | _ => false
   | .ret s _ =>
     match n with
     | .ret written => written.isEmpty || s.isSome
@@ -342,7 +337,7 @@ def sameNode (fn : Nat) (n : NodeView T) : Ev T → Bool
 
 /-- The function an event passes control or arguments to. -/
 def Ev.callee? : Ev T → Option Nat
-  | .call f .. | .update _ f .. | .start f .. | .transfer f _ => some f
+  | .call f .. | .update _ f .. | .start f .. => some f
   | _ => none
 
 /-- Each event stands at the node it is one of (`sameNode`), and its callee is

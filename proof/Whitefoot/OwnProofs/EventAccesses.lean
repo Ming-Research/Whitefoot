@@ -213,7 +213,7 @@ before the event, so it is valid there. -/
 theorem named_keys {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} (inv : RowOwners.RInv c a) (named : Named c a p) :
     ∀ x, KeyRef c p x → FirstEvent.Valid a.holders x := by
   rintro x ⟨i, hi, var, holder⟩
-  have ref := (RowTail.holder_some holder).1
+  have ref := (RowOperands.holder_some holder).1
   obtain ⟨y, found, rfl⟩ := Option.map_eq_some_iff.mp var
   have readable := named.syms _ (written_sub hi) i (by simp [StepR.syms]) y found
   unfold AState.readable at readable
@@ -315,7 +315,7 @@ theorem plain {kind : AccessKind} {locs : List (Loc Ty)} {mark : Bool} {key : Op
   simp only [accessHeld] at held
   split at held
   · rename_i sel fresh
-    have := RowTail.fresh_noDeref fresh
+    have := RowOperands.fresh_noDeref fresh
     rwa [written_none through] at this
   · cases held
 
@@ -422,7 +422,7 @@ variable {kw : KeyWidths} {c : Ctx Ty} {a : AState Ty}
 omit [DecidableEq Ty] in
 /-- An operand's own access comes after the reads of its resolution. -/
 theorem operand_access {x : Arg Ty} {left right : List (SAccess Ty)} {sa : SAccess Ty}
-    (eq : RowTail.argAccesses kw c a x = left ++ sa :: right) : (∀ s ∈ left, s.kind = .read) ∧
+    (eq : RowOperands.argAccesses kw c a x = left ++ sa :: right) : (∀ s ∈ left, s.kind = .read) ∧
       ∃ p, FirstEvent.argPlace x = some p ∧ (sa ∈ resolveAccesses kw c a p ∨
         ∃ kind, kind ≠ .write ∧ sa = ⟨kind, resolve a p, false, some p, none⟩) := by
   have one : ∀ {p : RPlace Ty} {kind : AccessKind}, kind ≠ .write →
@@ -444,7 +444,7 @@ theorem operand_access {x : Arg Ty} {left right : List (SAccess Ty)} {sa : SAcce
     exact ⟨fun s hs => resolveAccesses_read (eq ▸ List.mem_append_left _ hs), p, rfl, .inl (by rw [eq]; simp)⟩
   | own l =>
     cases l with
-    | lit v => simp [RowTail.argAccesses, leafAccesses] at eq
+    | lit v => simp [RowOperands.argAccesses, leafAccesses] at eq
     | use p m =>
       cases m with
       | bare =>
@@ -457,7 +457,7 @@ theorem operand_access {x : Arg Ty} {left right : List (SAccess Ty)} {sa : SAcce
 omit [DecidableEq Ty] in
 /-- An operand makes the reads of its place's resolution. -/
 theorem argument_reads {x : Arg Ty} {p : RPlace Ty} (hp : FirstEvent.argPlace x = some p) {sa : SAccess Ty}
-    (mem : sa ∈ resolveAccesses kw c a p) : sa ∈ RowTail.argAccesses kw c a x := by
+    (mem : sa ∈ resolveAccesses kw c a p) : sa ∈ RowOperands.argAccesses kw c a x := by
   cases x with
   | ref q =>
     obtain rfl := Option.some.inj hp
@@ -521,7 +521,7 @@ end Operand
 
 /-- What an operand takes, one of its accesses consumes. -/
 theorem taken_access {kw : KeyWidths} {c : Ctx Ty} {a : AState Ty} {l : List (Arg Ty)} {y : String}
-    (taken : y ∈ l.flatMap (takes c)) : ∃ sa ∈ l.flatMap (RowTail.argAccesses kw c a), sa.kind = .consume ∧
+    (taken : y ∈ l.flatMap (takes c)) : ∃ sa ∈ l.flatMap (RowOperands.argAccesses kw c a), sa.kind = .consume ∧
       Strikes sa y := by
   obtain ⟨z, hz, taken⟩ := List.mem_flatMap.mp taken
   cases z with
@@ -534,7 +534,7 @@ theorem taken_access {kw : KeyWidths} {c : Ctx Ty} {a : AState Ty} {l : List (Ar
       | bare => cases taken
       | move =>
         have own : ownRoot c q = some y := by simpa [takes] using taken
-        obtain ⟨root, _, plain⟩ := RowTail.ownRoot_some own
+        obtain ⟨root, _, plain⟩ := RowOperands.ownRoot_some own
         exact ⟨⟨.consume, resolve a q, false, some q, none⟩, List.mem_flatMap.mpr ⟨_, hz,
           List.mem_append_right _ (List.mem_singleton_self _)⟩, rfl, q, RowEditEvents.resolve_own own, root, plain⟩
 
@@ -542,13 +542,13 @@ theorem taken_access {kw : KeyWidths} {c : Ctx Ty} {a : AState Ty} {l : List (Ar
 bindings those took. -/
 theorem operand_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : KeyWidths → Nat → List (SAccess Ty)}
     (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
-      xs.flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++ rest kw k)
+      xs.flatMap (RowOperands.argAccesses kw d.context (d.after pre)) ++ rest kw k)
     (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
     (places : ∀ x ∈ xs, ∀ p, FirstEvent.argPlace x = some p → p ∈ e.places) {left right : List (SAccess Ty)}
     {sa : SAccess Ty} (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {l r : List (Arg Ty)}
     {x : Arg Ty} (hx : xs = l ++ x :: r) {left' : List (SAccess Ty)}
-    (before : left = l.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ left')
+    (before : left = l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left')
     (reads : ∀ s ∈ left', s.kind = .read) {p : RPlace Ty} (hp : FirstEvent.argPlace x = some p) :
     ∃ b, Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) [] p := by
   have rooted : ∀ y ∈ xs, Rooted y := by
@@ -584,11 +584,11 @@ theorem operand_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Ke
   · obtain ⟨s, hs, i, hi, z, found, rfl⟩ := cap
     exact named.syms s hs i hi z found
   · have one : (evAccesses oneRead d.context (d.after pre) 0 e) =
-        l.flatMap (RowTail.argAccesses oneRead d.context (d.after pre)) ++
-          ((x :: r).flatMap (RowTail.argAccesses oneRead d.context (d.after pre)) ++ rest oneRead 0) := by
+        l.flatMap (RowOperands.argAccesses oneRead d.context (d.after pre)) ++
+          ((x :: r).flatMap (RowOperands.argAccesses oneRead d.context (d.after pre)) ++ rest oneRead 0) := by
       rw [made, hx, List.flatMap_append, List.append_assoc]
     have later : ∀ sb ∈ resolveAccesses oneRead d.context (d.after pre) p, sb ∈
-        (x :: r).flatMap (RowTail.argAccesses oneRead d.context (d.after pre)) ++ rest oneRead 0 := by
+        (x :: r).flatMap (RowOperands.argAccesses oneRead d.context (d.after pre)) ++ rest oneRead 0 := by
       intro sb hsb
       exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨x, List.mem_cons_self, argument_reads hp hsb⟩)
     obtain ⟨sb, sits, consumes, strikes⟩ := taken_access (kw := oneRead) (a := d.after pre) taken
@@ -597,17 +597,17 @@ theorem operand_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Ke
 /-- Each access of an event's operands goes on. -/
 theorem operands_go (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : KeyWidths → Nat → List (SAccess Ty)}
     (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
-      xs.flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++ rest kw k)
+      xs.flatMap (RowOperands.argAccesses kw d.context (d.after pre)) ++ rest kw k)
     (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
     (places : ∀ x ∈ xs, ∀ p, FirstEvent.argPlace x = some p → p ∈ e.places) {left right right' : List (SAccess Ty)}
     {sa : SAccess Ty} (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length)
-    (inside : xs.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right')
+    (inside : xs.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right')
     {acc : Access} {value : Option Held} (T : Tries d acc value sa) : GoesOn d acc := by
   obtain ⟨l, x, r, left', right'', hx, one, len⟩ := flatMap_at _ xs left.length sa (by
     rw [inside, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
     rfl)
-  have before : left = l.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ left' := by
+  have before : left = l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left' := by
     have whole := inside
     rw [hx, List.flatMap_append, List.flatMap_cons, one, List.append_assoc, ← List.append_assoc] at whole
     exact (List.append_inj_left whole (by rw [List.length_append]; omega)).symm

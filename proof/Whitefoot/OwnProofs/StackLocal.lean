@@ -175,19 +175,9 @@ theorem frameAgreesAt_roots {R : Realized C P Ty} {m m' : Machine P} {frames : L
   have hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true →
       NamedIn Z m.store g.act (entryName x) := by
     intro x t mem hrow
-    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
     exact namedIn_of hz
-      (fun held ts hr ht => rootsOf_mono
-        (hpar i x t hi (entryName x) (List.mem_cons_self ..) held ts hr ht) (fun r hr' => hr'.1))
-      ((hpass i x t hi).1 hrow)
-  have htemp : ∀ i x t, b.params[i]? = some (x, t, BindMode.ref) →
-      NamedIn Z m.store g.act (tempName "arg" i) := by
-    intro i x t hi
-    exact namedIn_of hz
-      (fun held ts hr ht => rootsOf_mono
-        (hpar i x t hi (tempName "arg" i) (List.mem_cons_of_mem _ (List.mem_singleton_self _)) held ts hr ht)
-        (fun r hr' => hr'.1))
-      (hpass i x t hi).2
+      (fun held ts hr ht => rootsOf_mono (hpar x t mem held ts hr ht) (fun r hr' => hr'.1))
+      (hpass x t mem hrow)
   have hholder : ∀ gg ∈ a.holders, gg.invalid = none → NamedIn Z m.store g.act gg.name := by
     intro gg hgg hinv
     obtain ⟨_, hr2⟩ := hrec gg hgg hinv
@@ -214,7 +204,7 @@ theorem frameAgreesAt_roots {R : Realized C P Ty} {m m' : Machine P} {frames : L
     obtain ⟨_, hv2⟩ := valid_extend hroots.1 hroots.2 (hact gg.name) new1 hl1 hv1 h1
     rw [heq]
     exact hv2
-  have key := frameAgrees_local (val' := R.val m' g) (trace' := m'.trace) h nd nd' hact hent htemp
+  have key := frameAgrees_local (val' := R.val m' g) (trace' := m'.trace) h nd nd' hact hent
     hholder hrange hloc htrace hag
   refine ⟨fn, j, b, a, hn, hb, hs, ?_⟩
   rw [hrt]
@@ -253,7 +243,7 @@ theorem waitsHeldAt_local {R : Realized C P Ty} {m m' : Machine P} {g above : Fr
     R.WaitsHeldAt m' g above := by
   obtain ⟨fn, r, fa, ja, h1, h2, h3⟩ := hw
   refine ⟨fn, r, fa, ja, h1, h2, ?_⟩
-  rw [waitsHeld_congr h nd nd' hg ha]
+  rw [waitsHeld_congr h hg ha]
   exact h3
 
 /-! ## The stack -/

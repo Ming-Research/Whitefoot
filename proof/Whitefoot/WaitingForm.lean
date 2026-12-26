@@ -19,11 +19,11 @@ namespace Kernel
 
 variable {Ty : Type}
 
-/-- The function an event runs on its own strand, by a call, a tail transfer
-or an in-place update [OP-12]. A start is none, unlike in `Ev.callee?`: the
+/-- The function an event runs on its own strand, by a call, a self-tail call's
+transfer included, or an in-place update [OP-12]. A start is none, unlike in `Ev.callee?`: the
 call it starts runs on a strand of its own [WAIT-3]. -/
 def Ev.strandCallee? : Ev Ty → Option Nat
-  | .update _ f .. | .call f .. | .transfer f _ => some f
+  | .update _ f .. | .call f .. => some f
   | _ => none
 
 /-- Whether an event begins an atomic statement. -/

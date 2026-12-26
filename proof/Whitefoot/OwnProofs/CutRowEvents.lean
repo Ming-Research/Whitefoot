@@ -113,7 +113,6 @@ theorem unmarked_event {st : AState Ty} {k : Nat} {e : Ev Ty} (goes : e.endsStep
   | formRange x b lo hi =>
     simp only [evAccesses]
     split <;> simp
-  | transfer f m => simp [Ev.endsStep] at goes
   | update => simp [Ev.endsStep] at goes
   | _ => simp [evAccesses, wordRead]
 
@@ -322,7 +321,6 @@ theorem event_owned {k n : Nat} {e : Ev Ty} {w : Written Ty} (plain : e.isTransf
     | true =>
       rw [call_accesses] at found
       exact args_owned args n found.left (by simpa [evWrites] using mem)
-  | transfer => cases plain
   | formRef x p => exact .inl ⟨_, by simpa [evWrites] using mem⟩
   | formEntries x m keys i => exact .inl ⟨_, by simpa [evWrites] using mem⟩
   | formRange x b lo hi =>

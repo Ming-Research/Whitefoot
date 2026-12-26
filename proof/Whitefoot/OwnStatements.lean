@@ -91,25 +91,23 @@ def outsideAct (act : ActId) (q : Place) : Bool :=
   | .binding a _ => a != act
   | _ => true
 
-/-- Whether a root's entry is no binding of activation `act` that holds a
-reference passed to an activation, the target a reference parameter was
-passed on entry or what an argument temporary passes the next one, or holds
-targets, range base and selector dependencies outside `act`. -/
+/-- Whether a root's entry is no binding of activation `act` that holds the
+target a reference parameter was passed on entry, or holds targets, range base
+and selector dependencies outside `act`. -/
 def passedOutside (act : ActId) : Root × Held → Bool
   | (.binding a n, h) =>
-    a != act || !(isEntryName n || isArgName n) ||
+    a != act || !isEntryName n ||
       ((h.targets.getD []).all (outsideAct act) &&
         h.support.places.all (outsideAct act))
   | _ => true
 
 /-- Whether each binding of activation `act` that holds a reference passed to
-an activation holds its targets, base and selector dependencies outside `act`: the binding
+it on entry holds its targets, base and selector dependencies outside `act`: the binding
 that keeps the target a reference parameter was passed on entry, since a
 caller passes places of its own storage, a constant's or an object's state,
-never a binding of the activation it begins [REF-1]; and an argument
-temporary of a self-tail call, whose reference the transfer makes that
-target at the function's entry, after its releases have ended the storage
-the activation owned [FN-10]. A range's base is read by the trace
+never a binding of the activation it begins [REF-1], and a self-tail call
+passes no reference to storage of the activation it replaces [FN-10]. A
+range's base is read by the trace
 (`rangePathEnds`) even where the range has no element. -/
 def passedRefsOutside (store : Store) (act : ActId) : Bool :=
   store.roots.all (passedOutside act)
@@ -467,30 +465,9 @@ def StartsWalkTheirType (R : Realized C P Ty) : Prop :=
 
 end
 
-/-- Whether each self-tail call of a program's bodies is followed by its
-transfer, which consumes the argument temporaries the call writes: in its node
-only scope exits come after it (`tailCallEnds`, which the node's form also
-asks), the node has no backedge, and every node its step goes on at is the
-transfer alone. -/
-def tailCallsTransfer {Ty : Type} (prog : OwnProgram Ty) : Bool :=
-  prog.all fun b =>
-    b.nodes.all fun node =>
-      tailCallEnds node.evs &&
-        match node.evs.findIdx? Ev.isTailCall with
-        | none => true
-        | some _ =>
-          node.back.isNone && !node.succ.isEmpty &&
-            node.succ.all fun k =>
-              match b.nodes[k]? with
-              | some n =>
-                (match n.evs with
-                 | [.transfer ..] => true
-                 | _ => false)
-              | none => false
-
 /-- Whether every binding a scope exit of a program's bodies lists is one its
-body declares, so that no scope exit ends a temporary, which a release, a
-transfer or no step consumes. -/
+body declares, so that no scope exit ends a temporary, which a release or no
+step consumes. -/
 def scopesNameDeclared {Ty : Type} (prog : OwnProgram Ty) : Bool :=
   prog.all fun b =>
     b.nodes.all fun node =>
@@ -503,9 +480,7 @@ def scopesNameDeclared {Ty : Type} (prog : OwnProgram Ty) : Bool :=
 exit's end, which part L2's construct table owes, putting the scope exits
 before the return: after a return's events every own-mode binding the
 judgment holds live is of a primitive type, whose values own no allocation
-and no handle; every self-tail call is followed by its transfer
-(`tailCallsTransfer`), so that no argument temporary holds a value at a
-return; and a scope exit lists only declared bindings
+and no handle; and a scope exit lists only declared bindings
 (`scopesNameDeclared`). That a control's result lands on a place that owns
 nothing is the program's form (`resultsLandDead`), which the frame invariant
 reads too. -/
@@ -519,7 +494,7 @@ def programReleasesOwners {Ty : Type} [DecidableEq Ty] (tc : TypeCells Ty) (pr :
         | some (t, .own) => tc.primitive t
         | _ => true
     | _ => true) &&
-  tailCallsTransfer prog && scopesNameDeclared prog
+  scopesNameDeclared prog
 
 /-- The host ended the execution: by a termination of its own [HOST-2], or by
 a host call that ends it, whose call the strand that makes it records just

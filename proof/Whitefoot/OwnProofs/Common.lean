@@ -762,19 +762,15 @@ structure StepLeavesFacts {P : Type} (c : Ctx Ty) (prog : OwnProgram Ty) (val : 
     (evs : List RowEvent) (ctl : Control P) : Prop where
   eventSelections :
     (!node.evs.any Ev.checksSavedSelections ||
-      eventSelectionsMatch c val act before (RowEvent.accesses evs) st0 0 0 node.evs) = true
+      eventSelectionsMatch c val (RowEvent.accesses evs) st0 0 0 node.evs) = true
   refBindsMatch : refBindsMatch c val st store act st0 node.evs evs
     (nodeCaptures c val act before st0 node.evs) = true
   boundRefsHeld : boundRefsHeld c.tc val st act store (nodeCaptures c val act before st0 node.evs) = true
   boundSelectorsCovered : boundSelectorsCovered c.tc val st store act
     (capturesThrough c val act before st0 node.evs).input (nodeCaptures c val act before st0 node.evs) = true
   callArgsMatch : callArgsMatch c prog val store act st0 node.evs evs ctl = true
-  entryHeld : entryHeld c store act node.evs = true
-  transferLeaves : transferLeaves c st store act node.evs = true
   fitsAfter : fitsAfter c store act st0 node.evs ctl.pendingDest = true
   retFits : retFits c ctl = true
-  tailArgsHeld : tailArgsHeld c val store act st0 node.evs = true
-  noPreparedRefs : (node.evs.any Ev.isTailCall || noPreparedRefs store act) = true
   pendingFit : pendingFit c store st0 node.evs ctl.pendingDest = true
   writesMatchSources : writesMatchSources (keyWidths val) c before (RowEvent.accesses evs) st0 node.evs ctl = true
 
@@ -816,14 +812,14 @@ theorem atomicBindMatches_root {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts
 
 omit [DecidableEq Ty] in
 /-- Each binding record of a successful match came from a source
-formation in this row or from a checked transfer. -/
+formation in this row or from an atomic statement's begin. -/
 theorem matchRefRecords_origin {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
-    {transfer : Root → List Place → RefSupport → Bool} {bs : List (RefCapture Ty)}
+    {begun : Root → List Place → RefSupport → Bool} {bs : List (RefCapture Ty)}
     {rows : List RowEvent} {r : Root} {ts : List Place} {base : RefSupport}
-    (h : matchRefRecords tc val st act transfer bs rows = true)
+    (h : matchRefRecords tc val st act begun bs rows = true)
     (hm : RowEvent.refBind r ts base ∈ rows) :
     (∃ b ∈ bs, r = .binding act b.name ∧ b.matchesRecord tc val st act ts base = true) ∨
-      transfer r ts base = true := by
+      begun r ts base = true := by
   induction rows generalizing bs with
   | nil => cases hm
   | cons row rows ih =>

@@ -43,13 +43,11 @@ def accessible (act : ActId) : Root → Prop
   | .constant _ | .state _ => True
   | _ => False
 
-/-- A reference parameter's entry target and its next argument at a self
-transfer can reach only older bindings, constants or shared state [FN-10].
-This includes each key set the reference depends on [PRE-1]. -/
+/-- A reference parameter's entry target can reach only older bindings,
+constants or shared state [REF-1]. This includes each key set the reference depends on [PRE-1]. -/
 def parameterRoots {Ty : Type} (store : Store) (act : ActId) (b : Body Ty) : Prop :=
-  ∀ (i : Nat) x t, b.params[i]? = some (x, t, .ref) →
-    ∀ name ∈ [entryName x, tempName "arg" i], ∀ held ts,
-      store.root? (.binding act name) = some held → held.targets = some ts →
+  ∀ x t, (x, t, BindMode.ref) ∈ b.params →
+    ∀ held ts, store.root? (.binding act (entryName x)) = some held → held.targets = some ts →
       rootsOf ts held.support (fun r => accessible act r ∧ ∀ y, r ≠ .binding act y)
 
 /-- Read the analysis at a frame's current node, including the resume node
@@ -60,13 +58,13 @@ def atFrame {C P Ty : Type} [DecidableEq Ty] (R : Realized C P Ty) (f : Frame P)
     R.stateAt fn j = some a → fact b a
 
 /-- A pending binding release leaves the frame's live values, reference
-bindings and selections, entry targets and argument temporaries alone.
+bindings and selections, and entry targets alone.
 When it consumes only a part, another release still covers that root for
 `ownersLive`. -/
 def bindingRelease {C P Ty : Type} [DecidableEq Ty] (R : Realized C P Ty) (store : Store)
     (f : Frame P) (p : Place) (tail : List Pending) : Prop :=
   ∃ x, p.root = .binding f.act x ∧
-    (∀ y, x ≠ entryName y) ∧ (∀ i, x ≠ tempName "arg" i) ∧
+    (∀ y, x ≠ entryName y) ∧
     (p.path ≠ [] → ∃ q ∈ pendingPlaces tail, q.root = p.root) ∧
     atFrame R f fun _ a =>
       x ∉ a.live ∧ ∀ h ∈ a.holders, h.invalid = none → h.name ≠ x ∧
@@ -102,27 +100,11 @@ def ScopeExitRecords : Prop :=
       ∀ g ∈ callers, ExitFacts.atFrame R g fun _ a =>
         ExitFacts.records store trace g.act a (· ∉ ends.map (Root.binding f.act))
 
-/-- A self transfer binds each reference parameter again in this row.
-Every earlier scope end precedes this binding, even for an unchanged target. -/
-def TransferRecords : Prop :=
-  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
-    (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat)
-    (b : Body Ty) (node : Node Ty) (store : Store) (evs : List RowEvent) (n : P),
-    R.Reached m → RunningFrame R.code R.env m s st f → R.nodeOf f.point = some (fn, j) →
-    R.prog[fn]? = some b → b.nodes[j]? = some node → node.transfers = true →
-    R.result m st f = .ok store evs (.goto n) →
-    let trace := (m.afterRow s store evs).trace
-    ∀ (x : String) (t : Ty), (x, t, BindMode.ref) ∈ b.params →
-      let r := Root.binding f.act x
-      ∃ held ts, store.root? r = some held ∧ held.targets = some ts ∧
-        ExitFacts.recorded trace m.trace.size r ts held.support ∧ refValid trace r = true
-
 /-- Only the head of the work due matters for this step. Ends of life owe
 no write to a receiver. Object releases consume whole object roots. A
 context a whole statement started, returning a result no binding receives,
 has no frame left: it releases that result, and the retirement of its last
-activation is the last work it owes [WAIT-3]. A realized transfer is a jump,
-so no other step queues a retirement. -/
+activation is the last work it owes [WAIT-3]. -/
 def PendingHeadOrigin : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
     (m : Machine P) (s : StrandId) (st : Strand P) (head : Pending) (tail : List Pending),

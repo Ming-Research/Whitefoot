@@ -229,7 +229,7 @@ theorem row_names {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedW
     let d : RowWhole C P Ty := StepRow.whole
       { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
         store := u, events := es, ctl, runs := reach.bare, running := run, point, body
-        atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
+        atNode := hn, state := Realized.stateAt_of body hi
         out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
     exact ordinary_names d before
   | true =>
@@ -316,7 +316,7 @@ theorem call_names {entry n : P} {args : List (String × Held)} {dests : List Pl
     cases get
     rcases refs y w hw (by rw [ht]; rfl) with ⟨t, par⟩ | entry
     · unfold Body.boundNames at bound
-      have look := (SelfTransfer.lookup_param _ cb.locals (List.nodup_append.mp bound).1 par).1
+      have look := (NodeEntry.lookup_param _ cb.locals (List.nodup_append.mp bound).1 par).1
       exact .inl ⟨t, by rw [Body.decl?, look]; rfl⟩
     · exact .inr (.inl entry)
   · exact (StateRuns.unbound reach run res ne (StateRuns.fresh_call reach f.origin) hx point).elim
@@ -365,7 +365,7 @@ def nameTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tra
   At u _ _ g _ := NamesAt R u g
   Wait _ _ _ _ _ := True
   Closed _ := True
-  keep hk _ k := fun fn j b pt hb x r p => k fn j b pt hb x r ((hk _ List.mem_cons_self).1 x r p)
+  keep hk k := fun fn j b pt hb x r p => k fn j b pt hb x r ((hk _ List.mem_cons_self).1 x r p)
   keepWait _ _ := trivial
   children _ k := k
   childrenWait _ _ := trivial

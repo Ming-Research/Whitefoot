@@ -67,7 +67,7 @@ theorem written_sub {x : StepR Ty} (h : x ∈ (writtenSteps c p).2) : x ∈ p.st
     rw [written_none through] at h
     exact h
   | some r =>
-    obtain ⟨_, _, rest, hr⟩ := RowTail.holder_some through
+    obtain ⟨_, _, rest, hr⟩ := RowOperands.holder_some through
     simp only [writtenSteps, through, hr] at h
     rw [hr]
     exact List.mem_cons_of_mem _ h
@@ -78,7 +78,7 @@ theorem written_at (n : Nat) : p.steps[(writtenSteps c p).1 + n]? = (writtenStep
   cases through : holderOf c p with
   | none => simp [written_none through]
   | some r =>
-    obtain ⟨_, _, rest, hr⟩ := RowTail.holder_some through
+    obtain ⟨_, _, rest, hr⟩ := RowOperands.holder_some through
     simp [writtenSteps, through, hr, Nat.add_comm 1 n]
 
 omit [DecidableEq Ty] in
@@ -92,7 +92,7 @@ theorem cut_holder {d : Nat} (cut : d = (writtenSteps c p).1) (n w : Nat) :
     rw [written_none through]
     exact word_holder through _ w
   | some r =>
-    obtain ⟨ref, root, rest, steps⟩ := RowTail.holder_some through
+    obtain ⟨ref, root, rest, steps⟩ := RowOperands.holder_some through
     have one : (writtenSteps c p).1 = 1 := by simp [writtenSteps, through, steps]
     rw [one, Nat.add_comm]
     rcases p with ⟨pr, ps⟩
@@ -104,16 +104,16 @@ omit [DecidableEq Ty] in
 /-- The resolution of such a base starts where the place's does. -/
 theorem cut_start {d : Nat} (cut : d = (writtenSteps c p).1) (st : Store) (act : ActId)
     (refs : List (String × Option Sel)) (n w : Nat) :
-    RowTail.startSel c st act refs ((p.take (d + n)).extend [.measure w]) = RowTail.startSel c st act refs p := by
-  unfold RowTail.startSel
+    RowOperands.startSel c st act refs ((p.take (d + n)).extend [.measure w]) = RowOperands.startSel c st act refs p := by
+  unfold RowOperands.startSel
   rw [cut_holder cut n w] <;> rfl
 
 omit [DecidableEq Ty] in
 /-- The resolution of a place that goes through no reference variable starts at
 its root. -/
 theorem start_root (through : holderOf c p = none) {st : Store} {act : ActId} {refs : List (String × Option Sel)}
-    {z : Sel} (start : RowTail.startSel c st act refs p = some z) : rootSel st act p.root = some z := by
-  simpa only [RowTail.startSel, through] using start
+    {z : Sel} (start : RowOperands.startSel c st act refs p = some z) : rootSel st act p.root = some z := by
+  simpa only [RowOperands.startSel, through] using start
 
 omit [DecidableEq Ty] in
 /-- The place of a map's key has no step below the reference it is read
@@ -325,7 +325,7 @@ theorem Sound.congr {u : Store} {rt' : Root → Option Ty} {gone : List Place} {
     (acts : u.rootExists q.root = s.rootExists q.root) (root : u.root? q.root = s.root? q.root)
     (types : rt' q.root = rt q.root) (good : Sound tc s rt gone q) : Sound tc u rt' gone q := by
   have same : ∀ p : Place, p.root = q.root → u.get? p = s.get? p := fun p hp =>
-    RowTail.get_congr (by rw [hp]; exact root)
+    RowOperands.get_congr (by rw [hp]; exact root)
   have here := same q rfl
   have address : RowEdit.addressTy tc u rt' q = RowEdit.addressTy tc s rt q := by
     unfold RowEdit.addressTy
@@ -542,7 +542,7 @@ there may be none, so that it exists is asked of the store (`exist`). -/
 theorem place_there (law : LawfulCells tc) {c : Ctx Ty} (cells : c.tc = tc) {act : ActId} {p : RPlace Ty}
     {W : Place} {sel : Sel} {acc : Access} {entry : Store} {refs : List (String × Option Sel)} {K : Root → Prop}
     {gone : List Place} (beside : ∀ g ∈ gone, g.covers W = false) (at_ : acc.place = W) (parts : namesPart p = false)
-    (start : ∀ z, RowTail.startSel c (formationStore entry s act p.root) act refs p = some z →
+    (start : ∀ z, RowOperands.startSel c (formationStore entry s act p.root) act refs p = some z →
       .deref ∉ (writtenSteps c p).2 →
         (∀ d ∈ z.reach, K d.root) ∧ ∀ d ∈ z.places, d.covers W = true →
           RowEdit.lengthPlace tc s rt W = false → OnWay tc s rt gone W d)
@@ -553,7 +553,7 @@ theorem place_there (law : LawfulCells tc) {c : Ctx Ty} (cells : c.tc = tc) {act
       ((∀ i, p.steps.getLast? ≠ some (.measure i)) → ∀ t, c.body.placeTy c.tc p = some t →
         holdsFitExcept c.tc s t W gone = true) := by
   subst cells
-  have plain := RowTail.fresh_noDeref fresh
+  have plain := RowOperands.fresh_noDeref fresh
   have free : ∀ {q : Place}, q.covers W = true → (exemptUnder q gone).contains [] = false := by
     intro q hq
     refine Bool.eq_false_iff.mpr fun bad => ?_
@@ -562,8 +562,8 @@ theorem place_there (law : LawfulCells tc) {c : Ctx Ty} (cells : c.tc = tc) {act
     rw [beside g hg] at bad
     cases bad
   unfold RowEdit.fresh at fresh
-  rw [RowTail.resolve_split] at fresh
-  cases begin_ : RowTail.startSel c (formationStore entry s act p.root) act refs p with
+  rw [RowOperands.resolve_split] at fresh
+  cases begin_ : RowOperands.startSel c (formationStore entry s act p.root) act refs p with
   | none =>
     rw [begin_, FormedFit.fold_none] at fresh
     cases fresh
@@ -693,7 +693,7 @@ theorem at_binding {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valua
   have located := matched.2
   rw [locs] at located
   simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.and_eq_true] at located
-  exact RowTail.bindingLoc_place located.1
+  exact RowOperands.bindingLoc_place located.1
 
 /-- The root of a binding of the activation on top of the stack `f :: rest` has
 a type only where the body declares it own. -/
@@ -839,15 +839,15 @@ and its places above `W` are on the way there. -/
 theorem start_good {refs : List (String × Option Sel)} (ground : Ground c s rt act refs gone W p)
     (plain : holderOf c p = none → .deref ∉ p.steps)
     (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x) {entry : Store} {z : Sel}
-    (start : RowTail.startSel c (formationStore entry s act p.root) act refs p = some z) :
+    (start : RowOperands.startSel c (formationStore entry s act p.root) act refs p = some z) :
     (∀ d ∈ z.reach, OwnOrigin c s act refs p d.root) ∧
       ∀ d ∈ z.places, d.covers W = true → RowEdit.lengthPlace c.tc s rt W = false → OnWay c.tc s rt gone W d := by
   cases through : holderOf c p with
   | some x =>
-    obtain ⟨_, hroot, _⟩ := RowTail.holder_some through
+    obtain ⟨_, hroot, _⟩ := RowOperands.holder_some through
     have held : heldSel s act refs x = some z := by
       rw [hroot] at start
-      simp only [RowTail.startSel, through] at start
+      simp only [RowOperands.startSel, through] at start
       exact start
     exact ⟨fun d hd => .inr (.inr ⟨x, z, through, held, d, hd, rfl⟩),
       ground.selected x through z held⟩
@@ -891,20 +891,20 @@ theorem key_there {val : Valuation} {entry : Store} {acc : Access} {prior : List
       simp only [fresh] at held
       obtain ⟨w, _, held⟩ := any_witness held
       have mem : acc.place ∈ es := List.mem_of_getElem? (beq_iff_eq.mp (Bool.and_eq_true_iff.mp held).1)
-      have plain := RowTail.fresh_noDeref fresh
+      have plain := RowOperands.fresh_noDeref fresh
       have through : holderOf c (keyPlace k) = some k := by
         cases h : holderOf c (keyPlace k) with
         | none =>
           rw [written_none h] at plain
           exact absurd (List.mem_singleton_self _) plain
         | some r =>
-          have root : SRoot.binding k = SRoot.binding r := (RowTail.holder_some h).2.1
+          have root : SRoot.binding k = SRoot.binding r := (RowOperands.holder_some h).2.1
           cases root
           rfl
       have chosen := fresh
       unfold RowEdit.fresh at chosen
-      rw [RowTail.resolve_split, key_below through, List.foldl_nil] at chosen
-      simp only [RowTail.startSel, through] at chosen
+      rw [RowOperands.resolve_split, key_below through, List.foldl_nil] at chosen
+      simp only [RowOperands.startSel, through] at chosen
       exact ⟨b, es, ⟨i, step, var, through⟩, rfl, chosen, mem⟩
 
 /-- Each read of a place's resolution is at a place that exists and holds a

@@ -173,7 +173,7 @@ theorem ret_inv {r : List Owned} {K : Machine P → Prop} (reach : R.ReachedWith
   have hnoopen : ∀ x, ¬ OpenAt R f x := by
     intro x ho
     obtain ⟨_, hl⟩ := openAt_node S.rf.point S.rf.body ho
-    exact (S.rf.quiet x hl (Ev.ret s0 r0) (Ev.mem_of_getLast? hlast)).2.2 s0 r0 rfl
+    exact (S.rf.quiet x hl (Ev.ret s0 r0) (Ev.mem_of_getLast? hlast)).2 s0 r0 rfl
   have hne : ∀ a x, Pr R m a x → a ≠ f.act := by
     intro a x hp ha
     have hop := pr_frame reach hp S.hmem hfm ha.symm

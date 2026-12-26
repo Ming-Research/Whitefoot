@@ -150,11 +150,11 @@ theorem target_entry (S : CutRow.Standing d pre) {l z : Place} (hole : l ∈ row
       exact ⟨typed, Option.some.inj ((CallFill.address_of_typed fixed now).symm.trans address)⟩
     · have now : wordTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) t ⟨r, q ++ [i]⟩ = true := by
         rw [rooted]
-        exact (wordTyped_congr rfl (RowTail.get_congr (p := ⟨r, []⟩) same)).symm.trans (words word)
+        exact (wordTyped_congr rfl (RowOperands.get_congr (p := ⟨r, []⟩) same)).symm.trans (words word)
       exact (RowKept.word_apart fixed now part (ov_covers_refl _)).elim
   obtain ⟨typed, rfl⟩ := typed
   -- the value of a caller it is a part of
-  obtain ⟨m0, keyed, num⟩ := back ⟨m, (RowTail.get_congr (p := ⟨r, q⟩) same).trans parent, rfl⟩
+  obtain ⟨m0, keyed, num⟩ := back ⟨m, (RowOperands.get_congr (p := ⟨r, q⟩) same).trans parent, rfl⟩
   obtain ⟨T, top, walk⟩ := RowKept.typed_walk typed fixed
   have parts : d.R.tc.primitive T = false := by
     cases prim : d.R.tc.primitive T with
@@ -218,7 +218,7 @@ theorem entry_write (S : CutRow.Standing d pre) (B : d.Boundary pre) {now : Stor
   have part := EntriesTyped.typed_of_address address full
   rcases WriteSource.location_source S.row.toRowRun
     (st := formationStore d.m.store now d.f.act l.known.root) under stores
-    (fun name eq => by rw [eq]; exact RowTail.rootSel_formationStore _ _ _ _) with
+    (fun name eq => by rw [eq]; exact RowOperands.rootSel_formationStore _ _ _ _) with
     ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, _, root⟩ | ⟨y, o, known, root, ks, bound⟩
   · have write := WriteSource.entry_place mem writes hz
     have fixed : ∀ c, W.root ≠ .constant c :=

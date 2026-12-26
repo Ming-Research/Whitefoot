@@ -286,10 +286,10 @@ theorem place_goes (U : Usable I b gone left' [] p) (plain : ∀ y ∈ left', d.
     (fun y hy => U.operands.restricts.live y (U.ready.2 y hy)) hl (U.located hl direct).2 direct (under l hl) stores origin
     ?_ ?_ deep ?_
   · rw [← address]
-    exact RowTail.addressTy_congr root.symm (congrFun types.symm _)
+    exact RowOperands.addressTy_congr root.symm (congrFun types.symm _)
   · obtain ⟨w, get⟩ := full
-    exact ⟨w, (RowTail.get_congr root.symm).trans get⟩
-  · exact (RowTail.get_congr (p := ⟨acc.place.root, acc.place.path.dropLast⟩) root.symm).trans parent
+    exact ⟨w, (RowOperands.get_congr root.symm).trans get⟩
+  · exact (RowOperands.get_congr (p := ⟨acc.place.root, acc.place.path.dropLast⟩) root.symm).trans parent
 
 end Usable
 
@@ -300,7 +300,7 @@ theorem temp_undeclared (I : Inside d pre post e) (kind : String) (k : Nat) : d.
   cases found : d.b.decl? (tempName kind k) with
   | none => rfl
   | some m =>
-    have no := RowTail.decl_not_machine I.S.row.toRowRun found
+    have no := RowOperands.decl_not_machine I.S.row.toRowRun found
     rw [RowEditEvents.machine_tempName] at no
     cases no
 
@@ -308,12 +308,12 @@ theorem temp_undeclared (I : Inside d pre post e) (kind : String) (k : Nat) : d.
 but for the bindings those took and the undeclared ones written since. -/
 theorem after_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : KeyWidths → Nat → List (SAccess Ty)}
     (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
-      xs.flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++ rest kw k)
+      xs.flatMap (RowOperands.argAccesses kw d.context (d.after pre)) ++ rest kw k)
     (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
     (places : ∀ x ∈ xs, ∀ p, FirstEvent.argPlace x = some p → p ∈ e.places)
     (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {left' : List (SAccess Ty)}
-    (before : left = xs.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ left') {more : List String}
+    (before : left = xs.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left') {more : List String}
     (writes : ∀ s ∈ left', s.kind ≠ .read → ∃ y ∈ more, Strikes s y) (undeclared : ∀ y ∈ more, d.b.decl? y = none)
     {p : RPlace Ty} (mem : p ∈ e.places)
     (ready : FirstEvent.Ready d.context (RowEditEvents.argsFrom d.context xs (d.after pre) []).1 p)
@@ -462,7 +462,7 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
     rcases leaves_split I s.leaves _ made ok places eq count T with go | ⟨l, before, tail⟩
     · exact go
     have made' : ∀ kw k, evAccesses kw d.context (d.after pre) k (.assign p s) =
-        (s.leaves.map Arg.own).flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++
+        (s.leaves.map Arg.own).flatMap (RowOperands.argAccesses kw d.context (d.after pre)) ++
           (resolveAccesses kw d.context (d.after pre) p ++
             [⟨.read, resolve (d.after pre) p, false, some p, none⟩,
               ⟨.write, [bindingLoc (tempName "old" k)], false, none, none⟩,

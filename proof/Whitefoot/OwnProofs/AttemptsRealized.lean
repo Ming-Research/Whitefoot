@@ -6,7 +6,7 @@ import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowPrefixBindings
 import Whitefoot.OwnProofs.RowPrefixReferences
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 
 /-!
 # A completed row attempts its node's accesses (part L4)
@@ -375,7 +375,6 @@ theorem evWrites_prefix {k n m : Nat} {e : Ev Ty} {sa : SAccess Ty} (plain : e.i
       have b := after_quiet (quiet_args as) hi hk
       simp only [evWrites, ↓reduceIte]
       exact args_prefix as n (by omega)
-  | transfer f n => simp [Ev.isTransfer] at plain
   | _ => rfl
 
 /-- The selections a completed row's values are compared with hold their
@@ -448,7 +447,6 @@ theorem entry_prefix {k n m : Nat} {e : Ev Ty} {sa : SAccess Ty}
   | false => rw [evWrites_prefix plain hi hk len]
   | true =>
     cases e with
-    | transfer f j => exact transfer_prefix (List.range j) n m sa hi len
     | _ => simp [Ev.isTransfer] at plain
 
 /-! ## The entry of a write that was made -/
@@ -613,7 +611,7 @@ theorem binding_place {tc : TypeCells Ty} {val : Valuation} {entry now : Store} 
     {u : Access} {sa : SAccess Ty} {y : String} (locs : sa.locs = [bindingLoc y])
     (h : accessMatches tc val entry now act dests u sa = true) : u.place = Place.binding act y := by
   simp only [accessMatches, Bool.and_eq_true, locs, List.any_cons, List.any_nil, Bool.or_false] at h
-  exact RowTail.bindingLoc_place h.2.1
+  exact RowOperands.bindingLoc_place h.2.1
 
 /-- A write's entry comes after the accesses that do not write. -/
 theorem entry_after {w : Written Ty} {rest : List (SAccess Ty)} :
@@ -788,7 +786,6 @@ theorem reference_event {st : AState Ty} {k n i : Nat} {e : Ev Ty} {chk : RefChe
       refine ⟨f, args, ws, dest, j, p, rfl, arg, ?_⟩
       rw [List.length_append, List.length_map, List.length_range]
       omega
-  | transfer f m => exact .inr (.inr (.inr rfl))
   | assign p s =>
     simp only [evWrites, List.mem_append, List.mem_singleton] at mem
     rcases mem with mem | mem
@@ -1316,7 +1313,7 @@ theorem attempts_of_realized {C P Ty : Type} [Code C P] [DecidableEq Ty] (R : Re
           obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp atNode
           let d : RowWhole C P Ty := StepRow.whole
             { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs, ctl
-              runs := reached.bare, running := run, point, body, atNode, ordinary := moves
+              runs := reached.bare, running := run, point, body, atNode
               state := Realized.stateAt_of body input
               out := Realized.outAt_of (R := R) body (pass.atNode lt).after
               result := ok }

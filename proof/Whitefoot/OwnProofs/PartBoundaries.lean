@@ -51,12 +51,12 @@ theorem ends_first : ∀ (pre post : List (Ev Ty)), tailCallEnds (pre ++ post) =
   | x :: pre, post, h => by
     cases tail : x.isTailCall with
     | false =>
-      rw [RowTail.tailCallEnds_cons tail]
+      rw [RowOperands.tailCallEnds_cons tail]
       rw [List.cons_append] at h
       exact ends_first pre post (FirstAccess.ends_rest h tail)
     | true =>
-      rw [RowTail.tailCallEnds_tail tail]
-      rw [List.cons_append, RowTail.tailCallEnds_tail tail, List.all_append, Bool.and_eq_true] at h
+      rw [RowOperands.tailCallEnds_tail tail]
+      rw [List.cons_append, RowOperands.tailCallEnds_tail tail, List.all_append, Bool.and_eq_true] at h
       exact h.1
 
 end Captures
@@ -344,7 +344,7 @@ theorem entry_lasting (act : ActId) (x : String) : Lasting act (.binding act (en
 value. -/
 theorem backed {q : Place} (live : selectorBacked (h.store.get? q) = true) : h.store.get? q = d.store.get? q := by
   rcases h.kept.units q.root with same | unit
-  · exact RowTail.get_congr same
+  · exact RowOperands.get_congr same
   · obtain ⟨r, path⟩ := q
     dsimp only at unit
     exfalso
@@ -359,7 +359,7 @@ theorem keys {held : Held} (live : selectorRootsLive h.store held = true) :
 
 /-- The declared types of the roots are the same. -/
 theorem types : d.R.rootTy d.st.frames h.store = d.R.rootTy d.st.frames d.store := by
-  refine RowTail.rootTy_agree h.row fun r off => h.kept.stores.root r fun j eq => ?_
+  refine RowOperands.rootTy_agree h.row fun r off => h.kept.stores.root r fun j eq => ?_
   exact off (tempName "arg" j) (.inr ⟨j, rfl⟩) eq
 
 theorem typed_same {r : Root} (ty : (d.R.rootTy d.st.frames d.store r).isSome = true) :
@@ -490,19 +490,19 @@ theorem boundary (ordinary : d.node.transfers = false) : d.Boundary pre := by
     have roots : ∀ q ∈ w.targets, h.store.root? q.root = d.store.root? q.root :=
       fun q hq => h.typed_same (placed_root (targetsTyped q hq))
     obtain ⟨t, decl⟩ := RowEditClass.qualified_ref qualified
-    have user : machineName g.name = false := RowTail.decl_not_machine h.row.toRowRun decl
+    have user : machineName g.name = false := RowOperands.decl_not_machine h.row.toRowRun decl
     have own : Lasting d.f.act (.binding d.f.act g.name) := named_lasting d user
     have stored : d.store.root? (.binding d.f.act g.name) = some w.held :=
       (same.root _ own).symm.trans selected.root
     have resolved := (RowEdit.witness_resolved (d := h.row.toRowRun) (List.prefix_refl pre)
       (by rw [state]; exact mem) selected.member).1
     have start : rootSel d.store d.f.act w.loc.known.root = rootSel h.store d.f.act w.loc.known.root := by
-      have agree : RowTail.Agree d.b d.f.act d.store h.store :=
+      have agree : RowOperands.Agree d.b d.f.act d.store h.store :=
         fun r off => (same.root r fun j eq => off (tempName "arg" j) (.inr ⟨j, rfl⟩) eq).symm
       cases at_ : w.loc.known.root with
       | binding y => rfl
       | constant y => rfl
-      | refParam y => exact RowTail.rootSel_agree h.row.toRowRun agree (fun z eq => by cases eq)
+      | refParam y => exact RowOperands.rootSel_agree h.row.toRowRun agree (fun z eq => by cases eq)
       | state y =>
         rcases h.kept.units (.binding d.f.act y) with root | unit
         · simp only [rootSel, root]
@@ -514,7 +514,7 @@ theorem boundary (ordinary : d.node.transfers = false) : d.Boundary pre := by
           have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
           rw [← places, ← base] at encl
           obtain ⟨z, some_⟩ := RowComparison.present encl
-          rw [concretize, none_, RowTail.foldl_none] at some_
+          rw [concretize, none_, RowOperands.foldl_none] at some_
           cases some_
     obtain ⟨known', holds'⟩ := RowBinding.known_eq (u := d.store) (s := h.store)
       (fun r ty => (h.typed_same ty).symm) start resolved known holds
@@ -558,7 +558,7 @@ theorem boundary (ordinary : d.node.transfers = false) : d.Boundary pre := by
           bindingWord d.R.tc h.store (d.R.rootTy d.st.frames d.store) d.f.act t g.name := by
         refine bindingWord_congr (stored.trans before.symm) fun p ks ref => ⟨rfl, ?_⟩
         rw [Option.some.inj (before.symm.trans ref)] at places
-        exact (RowTail.get_congr (p := ⟨p.root, []⟩)
+        exact (RowOperands.get_congr (p := ⟨p.root, []⟩)
           (roots p (by rw [← Option.some.inj places]; exact List.mem_singleton.mpr rfl))).symm
       unfold holderTyped at typed ⊢
       rw [decl] at typed ⊢
@@ -568,7 +568,7 @@ theorem boundary (ordinary : d.node.transfers = false) : d.Boundary pre := by
     · intro out
       rw [← fit h.begins_nothing out]
       refine (heldFits_same (fun sel some_ q hq => ?_) (h.keys keysLive)).symm
-      refine RowTail.get_congr (roots q ?_)
+      refine RowOperands.get_congr (roots q ?_)
       have places := selected.places
       cases held : w.held with
       | owned v => rw [held] at some_; cases some_
@@ -584,8 +584,8 @@ theorem boundary (ordinary : d.node.transfers = false) : d.Boundary pre := by
         exact hq
     · rw [← qualified]
       refine (RowShares.qualified_congr fun t z some_ => ?_).symm
-      suffices same : h.store.root? (RowTail.anchor z).root = d.store.root? (RowTail.anchor z).root from
-        ⟨RowTail.typed_congr same, RowTail.placed_congr same⟩
+      suffices same : h.store.root? (RowOperands.anchor z).root = d.store.root? (RowOperands.anchor z).root from
+        ⟨RowOperands.typed_congr same, RowOperands.placed_congr same⟩
       refine h.typed_same ?_
       obtain ⟨_, z', _, some', placed⟩ := qualified_placed qualified
       obtain rfl := Option.some.inj (some'.symm.trans some_)
@@ -657,7 +657,7 @@ theorem entry_at {l : Place}
   refine ⟨t, (holdsFitExcept_congr h.kept.stores lasting).symm.trans fit, ?_⟩
   rcases Bool.or_eq_true_iff.mp typed with part | word
   · exact placeTyped_of_typed ((CallFill.typed_root root).symm.trans part)
-  · exact placeTyped_of_word ((wordTyped_congr rfl (RowTail.get_congr (p := ⟨l.root, []⟩) root)).symm.trans word)
+  · exact placeTyped_of_word ((wordTyped_congr rfl (RowOperands.get_congr (p := ⟨l.root, []⟩) root)).symm.trans word)
 
 include h in
 /-- The state of the statement open on entry has at the cut the type its fit
@@ -762,7 +762,7 @@ theorem holder_fit (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after pr
     obtain ⟨w', selected', _⟩ := h.sound.selected g mem' valid
     have user : machineName g.name = false := by
       obtain ⟨t, decl⟩ := RowEditClass.qualified_ref qualified
-      exact RowTail.decl_not_machine h.row.toRowRun decl
+      exact RowOperands.decl_not_machine h.row.toRowRun decl
     have same : w'.held = w.held := by
       have here := (h.kept.stores.root _ (named_lasting d user)).symm.trans selected'.root
       exact Option.some.inj (here.symm.trans root)

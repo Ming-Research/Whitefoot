@@ -196,7 +196,7 @@ theorem empty_agrees (tc : TypeCells Ty) (val : Valuation) (rt : Root → Option
     rfl
   have hr : rowsApartHeld s b ([], 0) = true := by
     simp [rowsApartHeld, List.all_eq_true, hp, hb]
-  simp [frameAgrees, hr, fitsIn, liveFit, entryTargetsFit, temporariesFit, ownersLive,
+  simp [frameAgrees, hr, fitsIn, liveFit, entryTargetsFit, ownersLive,
     refsTyped, entriesTyped, heldWellFormed, hpo, hrw, hacts, hp]
 
 end Joins
@@ -1057,7 +1057,7 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
     · exact ha
     · split <;> first | exact h | exact h.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact ((ha.write _ _).write _ _).withBoundWrites _
-  | read | test | storeRef | branch | transfer | join => exact ha
+  | read | test | storeRef | branch | join => exact ha
   | start _ args _ => exact ha.leaves c args
   | joinOne | input => exact (ha.write _ _).bind _
   | handle => exact (ha.write _ _).bind _

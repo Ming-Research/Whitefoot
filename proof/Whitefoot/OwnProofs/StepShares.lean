@@ -67,7 +67,7 @@ theorem transfer_step (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm 
   have top : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
   have old := ranges_at live hfrom.2.1 hs top
   obtain ⟨ranges, single⟩ := Suspended.transfer_ranges reach run hres at'.point at'.body at'.atNode transfers old
-  obtain ⟨k, next, kind⟩ := SelfTransfer.target at'.atNode at'.control (fun _ => single)
+  obtain ⟨k, next, kind⟩ := NodeEntry.target at'.atNode at'.control (fun _ => single)
   have zero : k = 0 := kind.elim (fun h => by simp [transfers] at h) And.right
   subst zero
   obtain ⟨whole, _⟩ := BinderSet.transfer_whole reach run hres at'.point at'.body at'.atNode transfers
@@ -182,7 +182,7 @@ theorem _root_.Kernel.gotoStepShares : GotoStepShares := by
   cases kind : node.transfers with
   | true => exact transfer_step hfrom hp hm hfr hres at' kind stored strands id rfl
   | false =>
-    obtain ⟨k, next, edge⟩ := SelfTransfer.target at'.atNode at'.control (fun h => by rw [kind] at h; cases h)
+    obtain ⟨k, next, edge⟩ := NodeEntry.target at'.atNode at'.control (fun h => by rw [kind] at h; cases h)
     have edge : k ∈ node.succ ∨ node.back = some k := by
       rcases edge with ⟨_, edge⟩ | ⟨no, _⟩
       · exact edge

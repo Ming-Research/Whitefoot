@@ -280,7 +280,7 @@ theorem bound_lands (hfrom : R.StepFrom m s st m') (hfr : st.frames = f :: calle
       have name : tempName "arg" i = x := (Root.binding.inj eq).2
       rw [← name, Creation.argument_machine] at user
       cases user
-    have away := RowTail.anchor_outside outside before sel x
+    have away := RowOperands.anchor_outside outside before sel x
     rw [types, arg_moved (u := m'.store) (s := u) rfl (by
       rw [set]
       exact Store.root?_setRoot_other _ _ (by cases z <;> exact away))]

@@ -442,7 +442,7 @@ theorem TrackedLive.event {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty
     · exact ha
     · split <;> first | exact h | exact h.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
-  | read | test | storeRef | branch | transfer => exact ha
+  | read | test | storeRef | branch => exact ha
   | formRef x p =>
     apply ha.form x hf.1
     intro y hy ht

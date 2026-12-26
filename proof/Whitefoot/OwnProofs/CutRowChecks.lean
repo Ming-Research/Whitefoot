@@ -214,7 +214,7 @@ theorem local_of : ∀ (es : List (Ev Ty)) (k n : Nat) (st : AState Ty), (∀ e 
         cases es with
         | nil => rfl
         | cons x es =>
-          have exits := (RowTail.tail_split tail [] ends).2 x List.mem_cons_self
+          have exits := (RowOperands.tail_split tail [] ends).2 x List.mem_cons_self
           have goesx := goes x (List.mem_cons_of_mem _ List.mem_cons_self)
           cases x <;> first
             | (simp [Ev.endsStep] at goesx; done)
@@ -330,7 +330,6 @@ theorem evWrites_agree {accs : List Access} (h : foundAt b1 accs = foundAt b2 ac
     | nil => intro n; rfl
     | cons a as ih => intro n; cases a <;> simp only [argWrites, leaf, ih]
   cases e with
-  | transfer => cases plain
   | _ => simp only [evWrites, leaf, leaves, args, h]
 
 /-- A row's first events leave what they write, and select the variants they

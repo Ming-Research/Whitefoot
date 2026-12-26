@@ -26,7 +26,7 @@ due. The binding is no reference variable of the frame's function. -/
 def DueBinding [DecidableEq Ty] (R : Realized C P Ty) (f : Frame P)
     (p : Place) (tail : List Pending) : Prop :=
   ∃ x, p.root = .binding f.act x ∧
-    (∀ y, x ≠ entryName y) ∧ (∀ i, x ≠ tempName "arg" i) ∧
+    (∀ y, x ≠ entryName y) ∧
     (p.path ≠ [] → ∃ q ∈ pendingPlaces tail, q.root = p.root) ∧
     (∃ fn j b, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ ∀ t, b.decl? x ≠ some (t, .ref)) ∧
     atFrame R f fun _ a =>
@@ -60,7 +60,7 @@ private theorem Eligible.declared (names : ExitPlaces.SourceNames b) {x : String
   · exact False.elim (Bool.false_ne_true ((names x hx).symm.trans temp.reserved))
 
 private theorem Eligible.apart (names : ExitPlaces.SourceNames b) {x : String}
-    (h : Eligible b a x) : (∀ y, x ≠ entryName y) ∧ ∀ i, x ≠ tempName "arg" i := by
+    (h : Eligible b a x) : ∀ y, x ≠ entryName y := by
   apply apart_from_parameters
   rcases h with ⟨own, _⟩ | ⟨k, rfl | ⟨i, rfl⟩⟩
   · left
@@ -273,8 +273,8 @@ private theorem scope_both {s : StrandId} {st : Strand P} {f : Frame P} {store :
         cases hd
         obtain ⟨x, eligible, root, whole⟩ :=
           groups.concrete matched i p (by rw [rest]; exact List.mem_cons_self)
-        obtain ⟨entry, arg⟩ := Eligible.apart written eligible
-        refine Or.inr (Or.inl ⟨_, _, rfl, x, root, entry, arg, ?_, ⟨_, _, _, point, hb, ?_⟩, ?_⟩)
+        have entry := Eligible.apart written eligible
+        refine Or.inr (Or.inl ⟨_, _, rfl, x, root, entry, ?_, ⟨_, _, _, point, hb, ?_⟩, ?_⟩)
         · intro proper
           rw [rest, List.map_cons, List.mem_cons] at whole
           refine ⟨⟨p.root, []⟩, ?_, rfl⟩

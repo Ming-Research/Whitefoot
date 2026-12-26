@@ -9,7 +9,7 @@ import Whitefoot.OwnProofs.RowHeldFit
 import Whitefoot.OwnProofs.RowKeySets
 import Whitefoot.OwnProofs.RowPrefixPositions
 import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 import Whitefoot.OwnProofs.StateHeld
 import Whitefoot.OwnProofs.StructuralRow
 import Whitefoot.OwnProofs.Suspended
@@ -165,8 +165,8 @@ theorem arg_moved {x : String} {t : Ty} {z : Sel} (agree : rt' (selRoot z) = rt 
     argPlaced tc u rt' b x t z = argPlaced tc s rt b x t z := by
   unfold argPlaced
   rw [selectionTyped_rt agree t, selectionPlaced_rt agree t,
-    RowTail.typed_congr (s := u) (u := s) (by cases z <;> exact same),
-    RowTail.placed_congr (s := u) (u := s) (by cases z <;> exact same)]
+    RowOperands.typed_congr (s := u) (u := s) (by cases z <;> exact same),
+    RowOperands.placed_congr (s := u) (u := s) (by cases z <;> exact same)]
 
 /-- A witness selects a place or, where its range is empty, has a base. -/
 theorem some_target (hw : w.Witness tc val act G s rt b h) : ∃ q, q ∈ w.targets ∨ w.held.basePlace = some q := by
@@ -863,7 +863,7 @@ theorem entry_shares (reach : R.Reached m) {fn : Nat} {b : Body Ty} (body : R.pr
       y.targets = [.path ⟨.refParam y.name, []⟩] ∧
       locHolds R.tc v u act (.path ⟨.refParam y.name, []⟩) ts held.base = true := by
     intro y mem
-    obtain ⟨t, param, targets⟩ := SelfTransfer.entry_holder b y mem
+    obtain ⟨t, param, targets⟩ := NodeEntry.entry_holder b y mem
     obtain ⟨held, z, root, entry, sel, typed⟩ := refs y.name t param
     obtain ⟨ts, ht⟩ := sel_targets sel
     refine ⟨held, ts, root, ht, ?_, targets, ?_⟩
@@ -929,7 +929,7 @@ theorem entry_shares (reach : R.Reached m) {fn : Nat} {b : Body Ty} (body : R.pr
     obtain ⟨y', hy', name, _, _⟩ := tr.refs x hx valid
     obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hy'
     rw [Holder.atHeader_name] at name
-    obtain ⟨t, param, _⟩ := SelfTransfer.entry_holder b y hy
+    obtain ⟨t, param, _⟩ := NodeEntry.entry_holder b y hy
     obtain ⟨held', _, root', entry, _⟩ := refs y.name t param
     rw [← name, root'] at root
     rw [← Option.some.inj root] at hq

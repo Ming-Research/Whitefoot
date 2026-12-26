@@ -51,7 +51,7 @@ theorem holder_src (S : CutRow.Standing d pre) (ordinary : d.node.transfers = fa
     unfold Body.isRef at ref
     cases found : d.b.decl? g.name with
     | none => simp [found] at ref
-    | some m => exact RowTail.decl_not_machine S.row.toRowRun found
+    | some m => exact RowOperands.decl_not_machine S.row.toRowRun found
   obtain ⟨callers, stack⟩ := d.running.2.2.2.2.2
   have tin : StateLanding.TrackedIn S.row.toRowRun :=
     StateHeld.tracked_in atomicStackHolds d.reached d.running stack d.fn d.j d.b d.input d.point d.body d.state
@@ -168,7 +168,7 @@ theorem write_admitted (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = t
   have strand : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
   -- where the matched location comes from
   have source := WriteSource.location_source S.row.toRowRun (st := formationStore d.m.store d.store d.f.act l.known.root)
-    under stored (fun name eq => by rw [eq]; exact RowTail.rootSel_formationStore _ _ _ _)
+    under stored (fun name eq => by rw [eq]; exact RowOperands.rootSel_formationStore _ _ _ _)
   unfold Access.admitted
   cases at_ : a.place.root with
   | binding => rfl

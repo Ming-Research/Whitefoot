@@ -81,7 +81,7 @@ theorem Operands.next (h : Operands c a b gone) {x : Arg Ty} (rooted : Rooted x)
         · rcases List.mem_append.mp hz with hz | hz
           · exact ⟨(h.dead z hz).1, fun live => (h.dead z hz).2 (narrow.live z live)⟩
           · obtain rfl : z = y := by simpa [takes, hy, eq_comm] using hz
-            exact ⟨(RowTail.ownRoot_some hy).2.1, off⟩
+            exact ⟨(RowOperands.ownRoot_some hy).2.1, off⟩
         · intro q e
           cases e
           exact ⟨y, hy⟩
@@ -155,7 +155,7 @@ theorem leaves_args : ∀ (ls : List (Leaf Ty)) (b : AState Ty) (rs : List OwnRe
 
 omit [DecidableEq Ty] in
 theorem leaves_accesses (ls : List (Leaf Ty)) : ls.flatMap (leafAccesses kw c a) =
-    (ls.map Arg.own).flatMap (RowTail.argAccesses kw c a) := by
+    (ls.map Arg.own).flatMap (RowOperands.argAccesses kw c a) := by
   rw [List.flatMap_map]
   rfl
 
@@ -189,7 +189,7 @@ theorem strikes_binding (y : String) (kind : AccessKind) (mark : Bool) (key : Op
 
 /-- An operand's one access that is no read consumes a place of the binding it
 takes. -/
-theorem operand_strikes {x : Arg Ty} {sa : SAccess Ty} (mem : sa ∈ RowTail.argAccesses kw c a x)
+theorem operand_strikes {x : Arg Ty} {sa : SAccess Ty} (mem : sa ∈ RowOperands.argAccesses kw c a x)
     (nonread : sa.kind ≠ .read) (own : ∀ p, x = .own (.use p .move) → ∃ y, ownRoot c p = some y) :
     ∃ y ∈ takes c x, Strikes sa y := by
   cases x with
@@ -207,7 +207,7 @@ theorem operand_strikes {x : Arg Ty} {sa : SAccess Ty} (mem : sa ∈ RowTail.arg
         rcases List.mem_append.mp mem with h | h
         · exact absurd (resolveAccesses_read h) nonread
         · obtain ⟨y, hy⟩ := own p rfl
-          obtain ⟨root, _, plain⟩ := RowTail.ownRoot_some hy
+          obtain ⟨root, _, plain⟩ := RowOperands.ownRoot_some hy
           refine ⟨y, by simp [takes, hy], p, ?_, root, plain⟩
           rw [List.mem_singleton.mp h]
           exact RowEditEvents.resolve_own hy
@@ -253,7 +253,7 @@ theorem symbol_read {p : RPlace Ty} {s : StepR Ty} (hs : s ∈ p.steps) (written
       rw [written_none through]
       exact hs
     | some r =>
-      obtain ⟨_, _, rest, steps⟩ := RowTail.holder_some through
+      obtain ⟨_, _, rest, steps⟩ := RowOperands.holder_some through
       simp only [writtenSteps, through, steps]
       rw [steps] at hs
       rcases List.mem_cons.mp hs with rfl | hs
@@ -462,7 +462,7 @@ theorem Operands.reads_placed {a b : AState Ty} {gone left : List String} (O : O
     refine ⟨fun y hy own gone => ?_, fun y hy => by cases hy⟩
     obtain rfl : x = y := SRoot.binding.inj hy
     rcases why with holder | cap | state
-    · obtain ⟨ref, _⟩ := RowTail.holder_some holder
+    · obtain ⟨ref, _⟩ := RowOperands.holder_some holder
       unfold Body.isOwn at own
       unfold Body.isRef at ref
       cases hd : c.body.decl? x with
@@ -504,7 +504,7 @@ theorem roots_since {gone : List String} {N : Nat} {row₁ : Row P} {s₁ : Stor
     by_cases here : (RowEvent.accesses (acc ++ added)).length = (RowEvent.accesses acc₁).length
     · rw [(RowPrefix.same_cut d.f.point (.step path move) path₁ here).1]
     rw [AttemptsRealized.count_step acc move] at le small here
-    refine (RowTail.advance_root move R fun nonread eq => ?_).trans (ih (by omega) (by omega) R off)
+    refine (RowOperands.advance_root move R fun nonread eq => ?_).trans (ih (by omega) (by omega) R off)
     obtain ⟨_, sa, index, matched, _, kind, _⟩ := CutRow.access_at d path move
     obtain ⟨y, mem, q, locs, root, plain⟩ := strikes _ sa (by omega) (by omega) index (kind ▸ nonread)
     exact off y mem (eq.symm.trans (RowShape.path_root matched locs root plain))
@@ -534,7 +534,7 @@ theorem types_since {gone : List String} {s u : Store} (plain : ∀ y ∈ gone, 
   cases r <;> try rfl
   case state o =>
     unfold Realized.rootTy stackRootTy
-    apply RowTail.findSome_congr
+    apply RowOperands.findSome_congr
     intro g hg
     cases hb : (d.R.nodeOf g.point).bind (fun (fn, _) => d.R.prog[fn]?) with
     | none => rfl
@@ -542,7 +542,7 @@ theorem types_since {gone : List String} {s u : Store} (plain : ∀ y ∈ gone, 
       simp only [Option.bind_some]
       have eq : b.atomicBinders.find? (fun x => u.root? (.binding g.act x) == some (.ref ⟨.state o, []⟩)) =
           b.atomicBinders.find? (fun x => s.root? (.binding g.act x) == some (.ref ⟨.state o, []⟩)) := by
-        apply RowTail.find_congr
+        apply RowOperands.find_congr
         intro x atomic
         rw [same (.binding g.act x)]
         intro y mem eq
@@ -561,9 +561,9 @@ theorem placeAt_congr {tc : TypeCells Ty} {s u : Store} {rt rt' : Root → Optio
     (root : u.root? q.root = s.root? q.root) (types : rt' q.root = rt q.root)
     (h : RowFormedStep.PlaceAt tc s rt v q) : RowFormedStep.PlaceAt tc u rt' v q := by
   rcases h with ty | ⟨eq, word⟩
-  · exact .inl ((RowTail.addressTy_congr root types).trans ty)
+  · exact .inl ((RowOperands.addressTy_congr root types).trans ty)
   · refine .inr ⟨eq, (wordPos_congr fun z hz => ?_).trans word⟩
-    exact RowTail.addressTy_congr (by rw [hz]; exact root) (by rw [hz]; exact types)
+    exact RowOperands.addressTy_congr (by rw [hz]; exact root) (by rw [hz]; exact types)
 
 /-- What the store `u` still holds of what the store `s` held: each reference
 variable of the activation its reference, and at a root that is none of the
@@ -683,7 +683,7 @@ theorem holder_way (S : CutRow.Standing d pre) (B : d.Boundary pre) {u : Store}
     exact absurd qr (free c)
   | refParam n =>
     have inRow : d.b.inRow n = true := RowShape.inRow_of (c := d.context) under kroot
-    rw [kroot, RowTail.rootSel_formationStore] at hr
+    rw [kroot, RowOperands.rootSel_formationStore] at hr
     cases hx : rootSel d.m.store d.f.act (.refParam n) with
     | none =>
       rw [hx] at hr
@@ -786,7 +786,7 @@ theorem known_root (d : RowPart C P Ty) {u : Store} {l : Loc Ty} {W : Place}
     obtain rfl : r = ⟨.constant c, []⟩ := ov_reach_one.mp hr
     cases rootR
   | refParam n =>
-    rw [kroot, RowTail.rootSel_formationStore] at hr
+    rw [kroot, RowOperands.rootSel_formationStore] at hr
     have ok := ov_root_ok (StackOrder.passedOutsideAt d.reached d.f.act) (.refParam n) r hr
     exact absurd rootR (ok y)
   | state z =>
@@ -947,9 +947,9 @@ theorem ground_of (transfers : transfersFollowTailCalls d.R.prog = true) (ordina
     exact live x (O.restricts.live x now) fun mem => dead x mem now
   · refine whole _ rfl (fun y _ eq => by cases eq) (root_good rfl fun u ty => ?_)
     exact ⟨rfl, (d.cut path₁).constant_fit ty⟩
-  · exact ⟨there x, held x (RowTail.holder_some through).1 (O.restricts.valid x (ready.1 x through))⟩
+  · exact ⟨there x, held x (RowOperands.holder_some through).1 (O.restricts.valid x (ready.1 x through))⟩
   · obtain ⟨l, placed, write, under, stores⟩ := locs.resolve_left (Bool.eq_false_iff.mp nl)
-    obtain ⟨g, mem, valid, name, w, root, sel, _⟩ := holder_at path₁ B (refs x (RowTail.holder_some through).1)
+    obtain ⟨g, mem, valid, name, w, root, sel, _⟩ := holder_at path₁ B (refs x (RowOperands.holder_some through).1)
       (O.restricts.valid x (ready.1 x through)) hz
     subst name
     have targets := (RowFormedStep.held_parts sel).1

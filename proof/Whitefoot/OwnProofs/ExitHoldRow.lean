@@ -107,13 +107,7 @@ theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
   obtain ⟨b, hb, _, hnd, rfl⟩ := nodeAt?_some hat
   simp only [stepActs, Bool.and_eq_true] at acts
   have hcm := acts.2
-  have ct : callsTyped R.tc R.prog = true := reach.1.2.2.2.1
-  have typed : ∀ f' k, node.evs.getLast? = some (.transfer f' k) → f' = fn := by
-    intro f' k hl
-    have hty := (callsTyped_at ct hb (List.mem_of_getElem? hnd) (Ev.mem_of_getLast? hl)).1
-    simp only [evTyped, Bool.and_eq_true, beq_iff_eq] at hty
-    exact hty.1
-  have edge := controlMatches_edge hnd typed hcm
+  have edge := controlMatches_edge hnd hcm
   have closed := closed_of_form reach.1.2.1 hb
   refine ⟨fn, j, b, node, ⟨point, hb, hnd, Guards.steps_of_formed formed, edge,
     fun lp => plain_of_formed formed lp,
@@ -500,21 +494,12 @@ theorem goto_inv {n : P} (hinv : HoldInv R m)
     (S.roots a x hp).1.trans (RootKept.Same.of_eq ((goto_store hss).trans S.hM1))
   have sh0 := hinv.sh st S.hmem
   rw [S.hfr] at sh0
-  obtain ⟨lp, hedge⟩ := S.rf.edge
+  obtain ⟨lp, k, hk, hedge⟩ := S.rf.edge
   have hpend : ∀ it ∈ st'.pending, it ∈ st.pending ∨
       ∀ q w, it = Pending.release q w → ∀ x, q.root = .binding f.act x → x ∉ b.atomicBinders :=
     fun it hit => Or.inl (by rw [hp'] at hit; exact hit)
-  rcases hedge with ⟨f', k', hlast, hn0⟩ | ⟨k, hk, hedge⟩
-  · refine run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' S.rf.point hn0 S.rf.body ?_
-      hmode' hpend same
-    intro ha
-    obtain ⟨l, hl⟩ := label_of_sh sh0 S.rf.point S.rf.body ha
-    cases l with
-    | none => exact (Body.label_zero b (hasAtomic_pos ha)).trans hl.symm
-    | some y =>
-      exact ((S.rf.quiet y hl (Ev.transfer f' k') (Ev.mem_of_getLast? hlast)).2.1 f' k' rfl).elim
-  · exact run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' S.rf.point hk S.rf.body
-      (lab_edge hinv S.hmem S.hfr S.rf lp hedge) hmode' hpend same
+  exact run_head_inv hinv S.hmem hs hid S.hfr hfr' rfl rfl hh' S.rf.point hk S.rf.body
+    (lab_edge hinv S.hmem S.hfr S.rf lp hedge) hmode' hpend same
 
 theorem scopeExit_out {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     (h : applyControl env M1 st f callers (.scopeExit es rs n) accs eff = .next m₂ e) :

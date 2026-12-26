@@ -68,7 +68,7 @@ theorem write_fixed (I : Inside d pre post e) {l : Loc Ty}
       W = true) (c : String) : W.root ≠ .constant c := by
   intro at_
   rcases WriteSource.location_source I.S.row.toRowRun (st := formationStore d.m.store d.store d.f.act l.known.root)
-    under stores (fun name eq => by rw [eq]; exact RowTail.rootSel_formationStore _ _ _ _) with
+    under stores (fun name eq => by rw [eq]; exact RowOperands.rootSel_formationStore _ _ _ _) with
     ⟨e, mem, writes, z, hz, cover⟩ | ⟨y, _, root⟩ | ⟨y, o, _, root, _⟩
   · exact not_constant d (WriteSource.entry_place mem writes hz) c ((ov_covers_iff.mp cover).1.symm.trans at_)
   · cases at_.symm.trans root
@@ -270,7 +270,7 @@ theorem second_goes (I : Inside d pre post (.swap p q))
       d.store.root? (.binding d.f.act x) = I.s₁.root? (.binding d.f.act x) := by
     intro x ref
     rw [last]
-    refine (RowTail.advance_root move _ fun _ root => ?_).trans (same₂ _)
+    refine (RowOperands.advance_root move _ fun _ root => ?_).trans (same₂ _)
     obtain ⟨T, top, _⟩ := Option.bind_eq_some_iff.mp address₂
     rw [root] at top
     have decl := CutRow.own_of_type (d := d) top
@@ -312,7 +312,7 @@ theorem second_goes (I : Inside d pre post (.swap p q))
       -- the row of slots of a storage has no type, and the first place has one
       obtain ⟨_, storage⟩ := held_storage I (validq x through) root' (eq ▸ sel)
       have none_ := RowEdit.part_untyped Layout.slots
-        ((RowTail.storageAt_congr (same₂ _) (congrFun types₁ _)).trans storage)
+        ((RowOperands.storageAt_congr (same₂ _) (congrFun types₁ _)).trans storage)
       rw [← bad, address₂] at none_
       cases none_) (.inr ⟨l, placed, _, under, stores⟩)
   obtain ⟨⟨origin, there, _⟩, ⟨w', get⟩, _⟩ := place_itself (c := d.context) (rt := d.R.rootTy d.st.frames d.store)
@@ -372,10 +372,10 @@ theorem second_goes (I : Inside d pre post (.swap p q))
   refine And.imp_left num.symm.trans (part_entry (m := m') I refs validq (fun y own => readyq.2 y own) hl placed.2 plainq
     under stores origin ?_ ?_ deep ?_)
   · rw [← address₁]
-    exact RowTail.addressTy_congr (same₂ _).symm (congrFun types₁.symm _)
+    exact RowOperands.addressTy_congr (same₂ _).symm (congrFun types₁.symm _)
   · obtain ⟨w, get⟩ := full₂
-    exact ⟨w, (RowTail.get_congr (same₂ _).symm).trans get⟩
-  · exact (RowTail.get_congr (p := ⟨acc.place.root, acc.place.path.dropLast⟩) (same₂ _).symm).trans parent₂
+    exact ⟨w, (RowOperands.get_congr (same₂ _).symm).trans get⟩
+  · exact (RowOperands.get_congr (p := ⟨acc.place.root, acc.place.path.dropLast⟩) (same₂ _).symm).trans parent₂
 
 /-- Each access of an exchange goes on. -/
 theorem swap_goes (I : Inside d pre post (.swap p q)) (eq : accs d pre (.swap p q) = left ++ sa :: right)

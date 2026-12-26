@@ -234,15 +234,13 @@ def StopsAt {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (s : Str
 rows and guards attempt what their nodes and statements do, each access of a
 row and each read of a guard is of a place that exists, holds a value where
 it is read or consumed, and admits it, and no row gives a reason of chapter
-7's itself. The analysis judges a transfer where a self-tail call leaves its
-arguments (`transfersFollowTailCalls`), a place by its root and not its
+7's itself. The analysis judges a place by its root and not its
 captured subscripts (`programPlacesNamed`), and no write under a read-only
 handle (`readOnlyStatesKept`), which the machine does not admit. -/
 def RowStopsExcluded : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (why : String),
     R.premises m → RowsAttemptTheirNode R → HeadersMatchTheirStatements R →
-    transfersFollowTailCalls R.prog = true →
     programPlacesNamed R.tc R.pr R.prog = true → readOnlyStatesKept R.tc R.pr R.prog = true →
     ¬ StopsAt R.code R.env m s why .rows
 
@@ -329,7 +327,7 @@ def OwnershipStepsProgress : Prop :=
     ProvesHolds R.code R.env R.tc R.pr R.nodeOf R.val →
     constantsHeld R.tc R.prog (Machine.start R.code : Machine P).store = true →
     RaceFreeRuns R.code R.env →
-    RowsAttemptTheirNode R → HeadersMatchTheirStatements R → transfersFollowTailCalls R.prog = true →
+    RowsAttemptTheirNode R → HeadersMatchTheirStatements R →
     programPlacesNamed R.tc R.pr R.prog = true → readOnlyStatesKept R.tc R.pr R.prog = true →
     resultsReceived R.tc R.prog = true → RowsKeepHandles R → HostValuesHoldNoHandle R →
     ExitsWalkTheirType R → StartsWalkTheirType R → EdgeInputs R →

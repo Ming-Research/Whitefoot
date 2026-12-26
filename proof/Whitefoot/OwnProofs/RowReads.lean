@@ -2,7 +2,7 @@ import Whitefoot.OwnProofs.FitEdit
 import Whitefoot.OwnProofs.RowFormedStep
 import Whitefoot.OwnProofs.RowOwners
 import Whitefoot.OwnProofs.RowWrites
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 import Whitefoot.OwnProofs.RowOuterEntry
 
 /-!
@@ -139,7 +139,7 @@ theorem measure_written {c : Ctx Ty} {p : RPlace Ty} {i : Nat} (last : p.steps.g
   cases hh : holderOf c p with
   | none => simpa [writtenSteps, hh] using last
   | some r =>
-    obtain ⟨_, _, rest, hr⟩ := RowTail.holder_some hh
+    obtain ⟨_, _, rest, hr⟩ := RowOperands.holder_some hh
     rw [hr] at last
     simp only [writtenSteps, hh, hr]
     cases rest with
@@ -156,7 +156,7 @@ theorem fresh_measure {c : Ctx Ty} {val : Valuation} {entry now : Store} {rt : R
     ∃ q ws S, W = q.below ws ∧ RowEdit.addressTy c.tc now rt q = some S ∧
       (i < Layout.slots → wordPath c.tc S ws = true) := by
   unfold RowEdit.fresh at fresh
-  rw [RowTail.resolve_split] at fresh
+  rw [RowOperands.resolve_split] at fresh
   obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp (measure_written (c := c) last)
   rw [hys, List.foldl_append] at fresh
   simp only [List.foldl_cons, List.foldl_nil] at fresh
@@ -293,11 +293,11 @@ variable {d : RowContext C P Ty}
 theorem Whole.same {s u : Store} {T : Ty} {Z : Place} (r : u.root? Z.root = s.root? Z.root) (h : Whole d s T Z) :
     Whole d u T Z := by
   obtain ⟨f, ty⟩ := h
-  have g : ∀ p, u.get? ⟨Z.root, p⟩ = s.get? ⟨Z.root, p⟩ := fun p => RowTail.get_congr (p := ⟨Z.root, p⟩) r
+  have g : ∀ p, u.get? ⟨Z.root, p⟩ = s.get? ⟨Z.root, p⟩ := fun p => RowOperands.get_congr (p := ⟨Z.root, p⟩) r
   refine ⟨FitEdit.fit_of_same (g Z.path) f, ?_⟩
   rcases ty with ty | ⟨eq, word⟩
   · left
-    rw [RowTail.addressTy_congr r rfl]
+    rw [RowOperands.addressTy_congr r rfl]
     exact ty
   · refine .inr ⟨eq, ?_⟩
     rw [wordPos_root r]
@@ -539,7 +539,7 @@ theorem Here.through_of (H : Here d pre e post s prior)
       ∀ q ∈ sel.places, ((∃ y ∈ x0.places, y.covers q = true) ∨
           RowEdit.lengthPlace d.R.tc x.before (d.R.rootTy d.st.frames x.before) q = true) ∧
         (slotFilled d.R.tc x.before (RowKept.startTy d) q = true ∨ q ∈ x0.places) := by
-  obtain ⟨_, hroot, rest, hsteps⟩ := RowTail.holder_some hh
+  obtain ⟨_, hroot, rest, hsteps⟩ := RowOperands.holder_some hh
   obtain ⟨ss, x0, part, fold, origin⟩ := RowFormedStep.start d (s := x.before) (prior := x.prior)
     (a := (d.captures pre).input) (fun _ _ => access_lookup x)
     (fun g gm valid => by
@@ -714,7 +714,7 @@ theorem Here.cover_near (H : Here d pre e post s prior) {a : AState Ty}
       simpa only [decl] using f
   | refParam n =>
     have inRow : d.b.inRow n = true := inRow_of under kroot
-    rw [kroot, RowTail.rootSel_formationStore] at hr
+    rw [kroot, RowOperands.rootSel_formationStore] at hr
     cases hx : rootSel d.m.store d.f.act (.refParam n) with
     | none =>
       rw [hx] at hr
@@ -941,9 +941,9 @@ theorem move_after {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} (inv : RowOwners
     | some r => simp [useLeaf, h] at clean
   obtain ⟨evs, steps, _⟩ := RowEditEvents.useLeaf_steps c a _ clean
   have after := inv.leaves [.use p .move]
-  have consume := RowTail.useLeaf_move_clean clean
+  have consume := RowOperands.useLeaf_move_clean clean
   obtain ⟨y, hy⟩ : ∃ y, ownRoot c p = some y := by
-    rcases RowTail.consume_none consume with h | ⟨z, hz⟩
+    rcases RowOperands.consume_none consume with h | ⟨z, hz⟩
     · exact h
     · exact absurd hz (noState z)
   have state : (useLeaf c a (.use p .move)).1 = consumeEffect c a p := by
@@ -998,7 +998,7 @@ theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store
   cases l with
   | lit v => exact ⟨u, M, by simpa [leafAccesses] using at', lit_good v⟩
   | use p m =>
-    have noState := RowTail.place_not_state d.toRowRun H.mem (places p m rfl)
+    have noState := RowOperands.place_not_state d.toRowRun H.mem (places p m rfl)
     obtain ⟨sa, eq, hplace, hlocs, hkind⟩ := leaf_snoc d.context (d.captures pre).input p m
     have accept : accessRejection d.context a p = none := by
       cases h : accessRejection d.context a p with
@@ -1045,7 +1045,7 @@ theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store
     | move =>
       obtain ⟨y, hy, narrow, inv, nodup, gone, res⟩ := move_after M.inv M.nodup noState clean
       refine ⟨M.restricts.trans narrow, inv, nodup, fun q => (res q).trans (M.res q), fun R hR => ?_⟩
-      obtain ⟨proot, pown, plain⟩ := RowTail.ownRoot_some hy
+      obtain ⟨proot, pown, plain⟩ := RowOperands.ownRoot_some hy
       obtain ⟨_, matched, _⟩ := x.positions.2 _ _ _ ev
       have wroot : x.access.place.root = .binding d.f.act y :=
         path_root matched (hlocs.trans (RowEditEvents.resolve_own hy)) proot plain
@@ -1053,7 +1053,7 @@ theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store
         intro eq'
         rw [wroot] at eq'
         exact gone ((hR y eq'.symm).2 pown)
-      rw [RowTail.advance_root x.advance R fun _ => ne, bef]
+      rw [RowOperands.advance_root x.advance R fun _ => ne, bef]
       exact M.same R fun n eq' => ⟨(hR n eq').1, fun own => narrow.live n ((hR n eq').2 own)⟩
 
 theorem useFrom_rs (c : Ctx Ty) : ∀ (ls : List (Leaf Ty)) (a : AState Ty) (rs : List OwnRejection),
@@ -1113,31 +1113,31 @@ theorem Here.args_step (H : Here d pre e post s prior) :
     ∀ (args : List (Arg Ty)) {a : AState Ty} {u : Store} (_ : Mid d pre s a u) {left right : List (SAccess Ty)}
       {rs : List OwnRejection}, (∀ l, Arg.own l ∈ args → ∀ p m, l = .use p m → p ∈ e.places) →
       evAccesses d.widths d.context (d.captures pre).input pre.length e =
-        left ++ (args.flatMap (RowTail.argAccesses d.widths d.context (d.captures pre).input) ++ right) →
+        left ++ (args.flatMap (RowOperands.argAccesses d.widths d.context (d.captures pre).input) ++ right) →
       d.snapshot ((d.captures pre).accesses + left.length) = some u →
       (RowEditEvents.argsFrom d.context args a rs).2 = [] →
       ∃ u', Mid d pre s (RowEditEvents.argsFrom d.context args a rs).1 u' ∧
         d.snapshot ((d.captures pre).accesses +
-          (left ++ args.flatMap (RowTail.argAccesses d.widths d.context (d.captures pre).input)).length) = some u'
+          (left ++ args.flatMap (RowOperands.argAccesses d.widths d.context (d.captures pre).input)).length) = some u'
   | [], a, u, M, left, right, rs, _, _, at', _ => ⟨u, M, by simpa using at'⟩
   | .own l :: args, a, u, M, left, right, rs, places, inside, at', clean => by
     rw [RowEditEvents.argsFrom_own] at clean ⊢
     have one := (List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs d.context args _ _ clean)).2
     obtain ⟨u1, M1, at1, _⟩ := H.use_step M (left := left)
-      (right := args.flatMap (RowTail.argAccesses d.widths d.context (d.captures pre).input) ++ right) l
-      (places l (List.mem_cons_self ..)) (by simpa [RowTail.argAccesses] using inside) at' one
+      (right := args.flatMap (RowOperands.argAccesses d.widths d.context (d.captures pre).input) ++ right) l
+      (places l (List.mem_cons_self ..)) (by simpa [RowOperands.argAccesses] using inside) at' one
     obtain ⟨u2, M2, at2⟩ := H.args_step args M1
       (left := left ++ leafAccesses d.widths d.context (d.captures pre).input l) (right := right)
-      (fun z hz => places z (List.mem_cons_of_mem _ hz)) (by simpa [RowTail.argAccesses] using inside) at1 clean
-    exact ⟨u2, M2, by simpa [RowTail.argAccesses] using at2⟩
+      (fun z hz => places z (List.mem_cons_of_mem _ hz)) (by simpa [RowOperands.argAccesses] using inside) at1 clean
+    exact ⟨u2, M2, by simpa [RowOperands.argAccesses] using at2⟩
   | .ref p :: args, a, u, M, left, right, rs, places, inside, at', clean => by
     rw [RowEditEvents.argsFrom_ref] at clean ⊢
-    have at1 := H.reads_keep _ left (args.flatMap (RowTail.argAccesses d.widths d.context (d.captures pre).input) ++ right)
-      (RowEditEvents.allRead_resolveAccesses _ _ p) (by simpa [RowTail.argAccesses] using inside) at'
+    have at1 := H.reads_keep _ left (args.flatMap (RowOperands.argAccesses d.widths d.context (d.captures pre).input) ++ right)
+      (RowEditEvents.allRead_resolveAccesses _ _ p) (by simpa [RowOperands.argAccesses] using inside) at'
     obtain ⟨u2, M2, at2⟩ := H.args_step args M
       (left := left ++ resolveAccesses d.widths d.context (d.captures pre).input p) (right := right)
-      (fun z hz => places z (List.mem_cons_of_mem _ hz)) (by simpa [RowTail.argAccesses] using inside) at1 clean
-    exact ⟨u2, M2, by simpa [RowTail.argAccesses] using at2⟩
+      (fun z hz => places z (List.mem_cons_of_mem _ hz)) (by simpa [RowOperands.argAccesses] using inside) at1 clean
+    exact ⟨u2, M2, by simpa [RowOperands.argAccesses] using at2⟩
 
 end Row
 

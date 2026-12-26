@@ -113,7 +113,6 @@ def Ev.readCall (ty : Ty → T) (tc : TypeCells T) (bodies : OwnProgram T) (b : 
     | .start _ args dest =>
       TypedCall ty tc b cb.params (args.map .own) ∧ (∀ d, dest = some d → BoundResult ty b d cb.result) ∧
         StartsStrand tc dest cb.result
-    | .transfer _ n => NamedCall (cb.params.map (·.1)) n
     | _ => True
 
 /-- Each call of chapter 7's program is a written call [GRAM-8], [TYPE-5],
@@ -136,7 +135,7 @@ def otherTyped (tc : TypeCells T) (bodies : OwnProgram T) (fn : Nat) (b : Body T
   match e with
   | .call _ args .. => args.all (Arg.formed tc b)
   | .update p _ args _ => argumentLayoutTyped tc b p && args.all (Arg.formed tc b)
-  | .start .. | .ret .. | .transfer .. => true
+  | .start .. | .ret .. => true
   | e => evTyped tc bodies fn b e
 
 /-- What `callsTyped` says beyond the callees' signatures and the returns:

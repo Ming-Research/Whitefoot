@@ -32,34 +32,34 @@ variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {s u
 omit [DecidableEq Ty] in
 /-- A step from a selection under the root `R` reads the store at `R` alone. -/
 theorem projection_congr (root : u.root? R = s.root? R) (types : rt' R = rt R) {x y : Sel} {a : StepR Ty}
-    (hx : RowTail.under R x) (h : CallReplay.Projection tc val s rt x a y) :
-    CallReplay.Projection tc val u rt' x a y ∧ RowTail.under R y := by
+    (hx : RowOperands.under R x) (h : CallReplay.Projection tc val s rt x a y) :
+    CallReplay.Projection tc val u rt' x a y ∧ RowOperands.under R y := by
   have plain : (.deref : StepR Ty) ∉ [a] := fun m => h.direct (List.mem_singleton.mp m).symm
   have formed : [a].foldl (fun (acc : Option Sel) a => acc.bind fun sel => formationStep tc val s sel a) (some x) =
       some y := h.formed
-  have below := RowTail.fold_under [a] x y hx plain formed
+  have below := RowOperands.fold_under [a] x y hx plain formed
   refine ⟨⟨?_, h.direct, ?_, ?_, ?_⟩, below⟩
-  · exact RowTail.fold_congr [a] x y plain formed (by rw [RowTail.under_anchor below]; exact root.symm)
+  · exact RowOperands.fold_congr [a] x y plain formed (by rw [RowOperands.under_anchor below]; exact root.symm)
   · rintro q rfl slot
     obtain ⟨t, at_⟩ := h.storage q rfl slot
     have hq : q.root = R := hx
-    exact ⟨t, (RowTail.storageAt_congr (by rw [hq]; exact root) (by rw [hq]; exact types)).trans at_⟩
+    exact ⟨t, (RowOperands.storageAt_congr (by rw [hq]; exact root) (by rw [hq]; exact types)).trans at_⟩
   · intro tag i eq
     obtain ⟨q, hp, ps, rfl, get⟩ := h.variant tag i eq
     have hq : q.root = R := hx
-    exact ⟨q, hp, ps, rfl, (RowTail.get_congr (by rw [hq]; exact root)).trans get⟩
+    exact ⟨q, hp, ps, rfl, (RowOperands.get_congr (by rw [hq]; exact root)).trans get⟩
   · rintro i b es ha rfl
     obtain ⟨z, n, t, eq, storage, keyed, value⟩ := lengthPlace_iff.mp (h.length i b es ha rfl)
     have hb : b.root = R := hx.1
     have hz : z.root = R := (congrArg Place.root eq).symm.trans hb
     exact lengthPlace_iff.mpr ⟨z, n, t, eq,
-      (RowTail.storageAt_congr (by rw [hz]; exact root) (by rw [hz]; exact types)).trans storage, keyed,
-      (RowTail.get_congr (p := b.below [Layout.lengths, es.length])
+      (RowOperands.storageAt_congr (by rw [hz]; exact root) (by rw [hz]; exact types)).trans storage, keyed,
+      (RowOperands.get_congr (p := b.below [Layout.lengths, es.length])
         (show u.root? b.root = s.root? b.root by rw [hb]; exact root)).trans value⟩
 
 omit [DecidableEq Ty] in
 theorem walk_congr (root : u.root? R = s.root? R) (types : rt' R = rt R) {x y : Sel} {ss : List (StepR Ty)}
-    (h : CallReplay.Walk tc val s rt x ss y) : RowTail.under R x → CallReplay.Walk tc val u rt' x ss y := by
+    (h : CallReplay.Walk tc val s rt x ss y) : RowOperands.under R x → CallReplay.Walk tc val u rt' x ss y := by
   induction h with
   | nil => exact fun _ => .nil _
   | cons head _ ih =>
@@ -298,12 +298,12 @@ under is none of the bindings changed since. -/
 theorem reaches_under {p : RPlace Ty} (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
     (valid : ∀ x, holderOf d.context p = some x → FirstEvent.Valid (d.after pre).holders x) {x : Sel}
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
-      (boundSoFar d.f.act d.events) p = some x) {R : Root} (at_ : ∀ S, RowTail.under S x → S = R) (off : Off d gone R) :
+      (boundSoFar d.f.act d.events) p = some x) {R : Root} (at_ : ∀ S, RowOperands.under S x → S = R) (off : Off d gone R) :
     Reaches I p x := by
-  have plain := RowTail.fresh_noDeref fresh
+  have plain := RowOperands.fresh_noDeref fresh
   unfold RowEdit.fresh at fresh
-  rw [RowTail.resolve_split] at fresh
-  cases start : RowTail.startSel d.context (formationStore d.m.store d.store d.f.act p.root) d.f.act
+  rw [RowOperands.resolve_split] at fresh
+  cases start : RowOperands.startSel d.context (formationStore d.m.store d.store d.f.act p.root) d.f.act
       (boundSoFar d.f.act d.events) p with
   | none =>
     rw [start, FormedFit.fold_none] at fresh
@@ -312,7 +312,7 @@ theorem reaches_under {p : RPlace Ty} (root : (∃ x, p.root = .binding x) ∨ �
     rw [start] at fresh
     have from_ := begins I root valid E.refs start
     have here := sibs_under from_.sibs
-    have whole := RowTail.fold_under _ _ _ here plain (RowEdit.fresh_fold _ _ fresh)
+    have whole := RowOperands.fold_under _ _ _ here plain (RowEdit.fresh_fold _ _ fresh)
     rw [at_ _ whole] at here
     have back := walk_congr (u := E.after) (rt' := d.R.rootTy d.st.frames E.before) (E.rest _ off).symm
       (by rw [E.types₃, E.types₂]) (CallReplay.Walk.of_fresh fresh) here
@@ -320,7 +320,7 @@ theorem reaches_under {p : RPlace Ty} (root : (∃ x, p.root = .binding x) ∨ �
     have walk := (back.before (law d) ⟨E.put, .inr ⟨w, _, get, E.typed⟩⟩).steps
     refine ⟨plain, z, from_, ?_⟩
     unfold stepsFrom at walk ⊢
-    exact RowTail.fold_congr _ _ _ plain walk (E.same _)
+    exact RowOperands.fold_congr _ _ _ plain walk (E.same _)
 
 /-- The same from a place it selects. -/
 theorem reaches {p : RPlace Ty} (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
@@ -328,7 +328,7 @@ theorem reaches {p : RPlace Ty} (root : (∃ x, p.root = .binding x) ∨ ∃ x, 
     (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store d.store (d.R.rootTy d.st.frames d.store) d.f.act
       (boundSoFar d.f.act d.events) p = some x) {W : Place} (hW : W ∈ x.places) (off : Off d gone W.root) :
     Reaches I p x :=
-  E.reaches_under root valid fresh (fun _ h => (RowTail.under_places h hW).symm) off
+  E.reaches_under root valid fresh (fun _ h => (RowOperands.under_places h hW).symm) off
 
 /-- A place under the one taken is in no binding emptied since. -/
 theorem off {l : Loc Ty} (placed : Placed d.context gone l) {write : Bool}
@@ -415,7 +415,7 @@ theorem word_beside {b : RPlace Ty} (root : (∃ x, b.root = .binding x) ∨ ∃
     rotate_left
     · -- the length is still there, so it was not taken
       obtain ⟨_, _, _, _, _, _, value⟩ := lengthPlace_iff.mp len
-      have bad := CallReplay.uncovered E.put ((RowTail.get_congr (E.rest _ off)).symm.trans value)
+      have bad := CallReplay.uncovered E.put ((RowOperands.get_congr (E.rest _ off)).symm.trans value)
       rw [cover] at bad
       cases bad
     rw [at_] at cover off
@@ -435,7 +435,7 @@ theorem word_beside {b : RPlace Ty} (root : (∃ x, b.root = .binding x) ∨ ∃
           rw [← rootT]
           exact off
         rw [← E.typed, ← RowEdit.addressTy_put (q := T) E.put fun _ => Nat.le_refl _]
-        exact RowTail.addressTy_congr (E.rest _ offT) (by rw [E.types₃, E.types₂])
+        exact RowOperands.addressTy_congr (E.rest _ offT) (by rw [E.types₃, E.types₂])
       rw [show RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) T = none from none_] at now
       cases now
   · cases held

@@ -53,7 +53,7 @@ theorem RowRun.prefix_ref (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+:
         (callsTyped_at typed d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole (hp.subset he))).1
   exact declared g mem
 
-/-- So its name is no machine name and no argument temporary. -/
+/-- So its name is no machine name. -/
 theorem RowRun.prefix_user (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+: d.node.evs)
     {g : Holder Ty} (mem : g ∈ (d.captures pre).input.holders) : machineName g.name = false := by
   obtain ⟨_, _, _, _, _, _, _, _, names, _⟩ := d.reached.1
@@ -63,7 +63,7 @@ theorem RowRun.prefix_user (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+
   exact declared_user names (List.mem_of_getElem? d.body) decl
 
 /-- A holder of the state a node leaves is a reference variable the program
-declares, so its name is no machine name and no argument temporary. -/
+declares, so its name is no machine name. -/
 theorem RowRun.output_user (d : RowRun C P Ty) {g : Holder Ty} (mem : g ∈ d.output.holders) :
     machineName g.name = false :=
   d.prefix_user (List.prefix_refl d.node.evs) (by
@@ -646,12 +646,7 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
     rw [(d.capturePositions pre').2.1]
     exact cut'.2.1
   have records := d.toRowRun.source_records
-  rcases records.2 x _ ts base record with transfer | atomic | ⟨pre, e, post, i, name, split, slot, root, source⟩
-  · exfalso
-    have no := d.toRowRun.nonargument_not_transfer (x := h.name) (fun i he => by
-      rw [he, Creation.argument_machine] at user
-      contradiction) ts base
-    simp [no] at transfer
+  rcases records.2 x _ ts base record with atomic | ⟨pre, e, post, i, name, split, slot, root, source⟩
   · obtain ⟨z, q, g, last, rootEq⟩ := atomicBindMatches_root atomic
     have hname : h.name = z := by simpa using rootEq
     subst hname

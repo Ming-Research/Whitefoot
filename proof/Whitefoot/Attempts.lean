@@ -16,9 +16,7 @@ adds nothing about the rows `RealizesProgram` already judges.
 The other premises here are read of what no row shows: whether an atomic
 statement's header is read-only as its handle is, and which place each read of
 its guard names (`HeadersMatchTheirStatements`); that a statement on a
-read-only handle writes nothing of its state (`readOnlyStatesKept`); that a
-transfer is reached only from a self-tail call (`transfersFollowTailCalls`);
-that the roots and subscripts of a program's places, a guard's included, name
+read-only handle writes nothing of its state (`readOnlyStatesKept`); that the roots and subscripts of a program's places, a guard's included, name
 bindings the state holds (`programPlacesNamed`); and that a result no binding
 receives owns nothing (`resultsReceived`).
 -/
@@ -110,10 +108,10 @@ def nodeWriteAt (kw : KeyWidths) (c : Ctx Ty) (before : Nat → Option Store) (a
 
 /-- Whether a write of `v` leaves what `Written` says: a reference where the
 node's event writes one. `Written.leaves` leaves that to the checks on a
-completed row that compare the reference itself (`RefCheck`), which read the
-row's records to its end or its final store. -/
+completed row that compare the reference itself, which read the row's records
+to its end. -/
 def Written.stores (tc : TypeCells Ty) (v : Held) : Written Ty → Bool
-  | .reference _ => v.targets.isSome
+  | .reference => v.targets.isSome
   | w => w.leaves tc (some v)
 
 /-- Whether each reference recorded so far for a binding the node forms is
@@ -286,23 +284,10 @@ theorem HeadersMatchTheirStatements.readOnly {R : Realized C P Ty} (h : HeadersM
 
 end
 
-/-! ## The form of a program's transfers, places, states and results -/
+/-! ## The form of a program's places, states and results -/
 
 section
 variable {Ty : Type}
-
-/-- Whether every edge to a node that transfers leaves a node that ends with a
-self-tail call and the scope exits after it (`tailCallEnds`), and no function
-begins at one: a transfer takes the arguments such a call captured [FN-10].
-`tailCallsTransfer` says that each such call is followed by its transfer, not
-the converse. -/
-def transfersFollowTailCalls (prog : OwnProgram Ty) : Bool :=
-  prog.all fun b =>
-    ((b.nodes[0]?).all fun node => !node.evs.any Ev.isTransfer) &&
-      b.nodes.all fun node =>
-        (node.succ ++ node.back.toList).all fun k =>
-          ((b.nodes[k]?).all fun n => !n.evs.any Ev.isTransfer) ||
-            (node.evs.any Ev.isTailCall && tailCallEnds node.evs)
 
 /-- The captured values an event's places are resolved with, those its guard
 reads included. -/

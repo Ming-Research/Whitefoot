@@ -63,14 +63,12 @@ def selectionHeld (store : Store) (objects : List ObjId) (act : ActId) (x : Stri
     rootsOf ts held.support (stateHeld objects)
 
 /-- The selections read by frame agreement at a node. Entry copies are
-read for parameters reached by the row. A prepared argument can be present
-between a self-tail call and the transfer [FN-10]. -/
+read for parameters reached by the row. -/
 def frameStatesHeld {Ty : Type} (store : Store) (objects : List ObjId) (act : ActId)
     (b : Body Ty) (a : AState Ty) : Prop :=
   let held := selectionHeld store objects act
   (∀ h ∈ a.holders, h.invalid = none → held h.name) ∧
-  ∀ (i : Nat) x t, b.params[i]? = some (x, t, .ref) →
-    (b.inRow x = true → held (entryName x)) ∧ held (tempName "arg" i)
+  ∀ x t, (x, t, .ref) ∈ b.params → b.inRow x = true → held (entryName x)
 
 end ExitFacts
 

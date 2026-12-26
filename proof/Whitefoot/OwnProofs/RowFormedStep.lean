@@ -784,8 +784,7 @@ theorem record_event (d : RowContext C P Ty) {name : String} (mem : name ∈ d.n
     ∃ pre e post i, d.node.evs = pre ++ e :: post ∧ e.boundRefs[i]? = some name ∧
       x.sourceAt pre e i name ts support := by
   rcases (rowPrefixBindings C P Ty d).1.2 x _ ts support record with
-    transfer | atomic | ⟨pre, e, post, i, name', split, slot, hroot, source⟩
-  · simp [d.source_not_transfer (RowFormed.bound_user d.toRowRun mem) ts support] at transfer
+    atomic | ⟨pre, e, post, i, name', split, slot, hroot, source⟩
   · obtain ⟨z, q, g, last, _⟩ := atomicBindMatches_root atomic
     have only := d.toRowRun.atomic_only (Ev.mem_of_getLast? last)
     rw [only] at mem

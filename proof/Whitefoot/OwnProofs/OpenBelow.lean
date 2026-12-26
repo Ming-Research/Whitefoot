@@ -81,7 +81,7 @@ def belowTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tr
   At u _ _ g rest := Below R u g rest
   Wait _ _ _ _ _ := True
   Closed _ := True
-  keep hk _ k := fun fn j b pt hb y hy ⟨r, p⟩ => k fn j b pt hb y hy ⟨r, (hk _ List.mem_cons_self).1 y r p⟩
+  keep hk k := fun fn j b pt hb y hy ⟨r, p⟩ => k fn j b pt hb y hy ⟨r, (hk _ List.mem_cons_self).1 y r p⟩
   keepWait _ _ := trivial
   children _ k := k
   childrenWait _ _ := trivial

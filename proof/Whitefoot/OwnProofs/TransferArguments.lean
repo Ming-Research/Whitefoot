@@ -4,7 +4,7 @@ import Whitefoot.OwnProofs.ExitHoldRow
 import Whitefoot.OwnProofs.ExitSeparate
 import Whitefoot.OwnProofs.FrameSteps
 import Whitefoot.OwnProofs.RowFormedStep
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 
 /-!
 # A frame's activation, and its argument temporaries at a transfer
@@ -70,7 +70,7 @@ theorem split {node : Node Ty} (ends : tailCallEnds node.evs = true) (tail : nod
   obtain ⟨e, mem, call⟩ := List.any_eq_true.mp tail
   obtain ⟨pre, post, eq⟩ := List.append_of_mem mem
   rw [eq] at ends
-  have after := (RowTail.tail_split call pre ends).2
+  have after := (RowOperands.tail_split call pre ends).2
   cases e <;> try contradiction
   rename_i callee args ws dest again
   cases again

@@ -6,16 +6,16 @@ import Whitefoot.OwnProofs.Common
 import Whitefoot.OwnProofs.Joins
 
 /-!
-# What an ordinary row leaves of an atomic binding's root (#1584)
+# What a row leaves of an atomic binding's root (#1584)
 
-The row of a running frame at a node that is no self transfer keeps the root of
+The row of a running frame keeps the root of
 a binding `x` of an activation `a` where no event of the node writes `x` whole
 and the stack gives the root no type (`RowRoots.root_same`).
 
 * Another activation than the running frame's has no binding of the node's
   events, so the row keeps its roots that the stack types no root of.
-* At a node where a statement is open on entry, no event begins one, returns or
-  transfers (`Guards.open_label`), and no other event names the statement's
+* At a node where a statement is open on entry, no event begins one or
+  returns (`Guards.open_label`), and no other event names the statement's
   binding whole (`Guards.wholeName_binder`): the row keeps the open binding.
 -/
 
@@ -25,19 +25,19 @@ namespace BinderRows
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
   {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
 
-/-- The row of a running frame at an ordinary node keeps the root of binding
+/-- The row of a running frame keeps the root of binding
 `x` of activation `a` where the stack gives the root no type and no event of
 the node writes the binding whole when `a` is the frame's activation. -/
-theorem ordinary_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
+theorem row_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat} {b : Body Ty}
     {node : Node Ty} {a : ActId} {x : String}
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
-    (hn : b.nodes[j]? = some node) (tr : node.transfers = false)
+    (hn : b.nodes[j]? = some node)
     (hnone : ∀ s', R.rootTy st.frames s' (Root.binding a x) = none)
     (hw : ∀ (c0 : Ctx Ty) (a0 : AState Ty), c0.body = b →
       nodeFormed c0 a0 node.evs = true →
-      ∀ e ∈ node.evs, ∀ y, WholeNames.Ev.WholeName b e y →
+      ∀ e ∈ node.evs, ∀ y, WholeNames.Ev.WholeName e y →
         Root.binding a x ≠ Root.binding f.act y) :
     RootKept.Same (Root.binding a x) m.store u := by
   obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
@@ -62,36 +62,36 @@ theorem ordinary_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
   let d : RowWhole C P Ty := StepRow.whole
     { R, m, strand := s, st, f, fn, j, b, node, input := a0, output := _
       store := u, events := es, ctl, runs := reach.bare, running := run, point, body
-      atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
+      atNode := hn, state := Realized.stateAt_of body hi
       out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
   exact RowRoots.root_same d (Root.binding a x) (fun e he y hy => hw c a0 hcb formed e he y hy) hnone
 
 /-- The row of a running frame keeps the root of a binding of another
 activation that the stack gives no type. -/
-theorem ordinary_keeps_other {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat}
+theorem row_keeps_other {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat}
     {b : Body Ty} {node : Node Ty} {a : ActId} {x : String}
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
-    (hn : b.nodes[j]? = some node) (tr : node.transfers = false) (ne : a ≠ f.act)
+    (hn : b.nodes[j]? = some node) (ne : a ≠ f.act)
     (hnone : ∀ s', R.rootTy st.frames s' (Root.binding a x) = none) :
     RootKept.Same (Root.binding a x) m.store u :=
-  ordinary_keeps reach run res point body hn tr hnone
+  row_keeps reach run res point body hn hnone
     (fun _ _ _ _ _ _ _ _ h => ne (Root.binding.inj h).1)
 
-/-- The row of a running frame at an ordinary node where a statement is open
+/-- The row of a running frame at a node where a statement is open
 on entry keeps the root of that statement's binding in the frame's activation,
 where the stack gives the root no type. -/
-theorem ordinary_keeps_open {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat}
+theorem row_keeps_open {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Nat}
     {b : Body Ty} {node : Node Ty} {x : String}
     (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (res : R.result m st f = .ok u es ctl)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
-    (hn : b.nodes[j]? = some node) (tr : node.transfers = false)
+    (hn : b.nodes[j]? = some node)
     (label : (b.opensOnEntry[j]?).bind id = some (some x)) (hx : x ∈ b.atomicBinders)
     (hnone : ∀ s', R.rootTy st.frames s' (Root.binding f.act x) = none) :
     RootKept.Same (Root.binding f.act x) m.store u := by
-  refine ordinary_keeps reach run res point body hn tr hnone ?_
+  refine row_keeps reach run res point body hn hnone ?_
   intro c0 a0 hcb formed e he y hy h
   have fm := Guards.atomicsFormed_of_form reach.1.2.1 body
   have closed : b.atomicsClosed = true := by

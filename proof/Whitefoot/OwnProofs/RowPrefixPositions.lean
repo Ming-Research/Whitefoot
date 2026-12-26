@@ -196,9 +196,9 @@ the event we are looking for is the last one. -/
 private theorem selections_suffix (c : Ctx Ty) (val : Valuation) (act : ActId)
     (before : Nat → Option Store) (accs : List Access) (s : CaptureState Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty))
-    (h : eventSelectionsMatch c val act before accs s.input s.index s.accesses (pre ++ e :: post) = true) :
+    (h : eventSelectionsMatch c val accs s.input s.index s.accesses (pre ++ e :: post) = true) :
     let a := pre.foldl (captureEvent c val act before) s
-    eventSelectionsMatch c val act before accs a.input a.index a.accesses (e :: post) = true := by
+    eventSelectionsMatch c val accs a.input a.index a.accesses (e :: post) = true := by
   induction pre generalizing s with
   | nil => exact h
   | cons first pre ih =>
@@ -212,56 +212,16 @@ private theorem selections_at (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev T
     (post : List (Ev Ty)) (events : d.node.evs = pre ++ e :: post)
     (kind : e.checksSavedSelections = true)
     (checked : (!d.node.evs.any Ev.checksSavedSelections ||
-      eventSelectionsMatch d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
+      eventSelectionsMatch d.context (d.R.val d.m d.f) (RowEvent.accesses d.events)
         d.input 0 0 d.node.evs) = true) :
     let a := d.captures pre
-    eventSelectionsMatch d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
+    eventSelectionsMatch d.context (d.R.val d.m d.f) (RowEvent.accesses d.events)
       a.input a.index a.accesses (e :: post) = true := by
   refine selections_suffix d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
     ⟨d.input, 0, 0, []⟩ pre e post ?_
   rw [← events]
   have mem : e ∈ d.node.evs := by rw [events]; simp
   exact enabled_check checked mem kind
-
-/-- A self-tail call's preparation, where the selections the node's events were
-given are checked: in a completed row (`RowWhole.savedSelections`), and in any
-row that gave a temporary a reference (`RowRun.prepared`). -/
-theorem RowRun.preparation_positions (d : RowRun C P Ty)
-    (checked : (!d.node.evs.any Ev.checksSavedSelections ||
-      eventSelectionsMatch d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
-        d.input 0 0 d.node.evs) = true) (pre : List (Ev Ty))
-    (fn : Nat) (args : List (Arg Ty)) (writes : List (RPlace Ty)) (dest : Option String)
-    (post : List (Ev Ty)) (events : d.node.evs = pre ++ .call fn args writes dest true :: post) :
-    d.preparedAt pre fn args writes dest := by
-  let a := d.captures pre
-  let e := Ev.call fn args writes dest true
-  let operands := args.flatMap fun
-    | .own l => leafAccesses d.widths d.context a.input l
-    | .ref p => resolveAccesses d.widths d.context a.input p
-  let start := a.accesses + operands.length
-  let stop := a.accesses + (evAccesses d.widths d.context a.input a.index e).length
-  have finish : (d.captures (pre ++ [e])).accesses = stop := by
-    unfold RowRun.captures capturesThrough
-    rw [List.foldl_append]
-    rfl
-  have count : stop = start + args.length := by
-    have suffix : evAccesses d.widths d.context a.input a.index e = operands ++
-        (List.range args.length).map (fun i => ⟨.write, [bindingLoc (tempName "arg" i)], false, none, none⟩) :=
-      rfl
-    unfold stop start
-    rw [suffix, List.length_append, List.length_map, List.length_range, Nat.add_assoc]
-  have check := selections_at d pre e post events rfl checked
-  dsimp only at check
-  rw [eventSelectionsMatch] at check
-  have ok := (Bool.and_eq_true_iff.mp check).1
-  change (match d.snapshot (stop - args.length), d.snapshot stop with
-    | some source, some prepared => preparedRefsMatch d.context (d.R.val d.m d.f) d.f.act args source prepared
-    | _, _ => false) = true at ok
-  rw [show stop - args.length = start by rw [count, Nat.add_sub_cancel]] at ok
-  refine ⟨finish.trans count, ?_⟩
-  split at ok <;> try contradiction
-  rename_i source prepared hs hp
-  exact ⟨source, prepared, hs, (congrArg d.snapshot finish).trans hp, ok⟩
 
 theorem rowPrefixPositions : RowPrefixPositions := by
   intro C P Ty _ _ d

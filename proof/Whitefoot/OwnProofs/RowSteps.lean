@@ -949,7 +949,7 @@ theorem RowWhole.stepChecks (d : RowWhole C P Ty) :
 /-- The check of the selections the node's events were given. -/
 theorem RowWhole.savedSelections (d : RowWhole C P Ty) :
     (!d.node.evs.any Ev.checksSavedSelections ||
-      eventSelectionsMatch d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
+      eventSelectionsMatch d.context (d.R.val d.m d.f) (RowEvent.accesses d.events)
         d.input 0 0 d.node.evs) = true :=
   (stepLeaves_parts d.stepChecks.2).eventSelections
 
@@ -1059,10 +1059,7 @@ private theorem StepRow.compared :
 private theorem StepRow.records :
     atomicBindingRecorded s.f.act s.node.evs s.events = true ∧
     matchRefRecords s.R.tc (s.R.val s.m s.f) s.m.store s.f.act
-      (fun r ts support =>
-        transferBindMatches (ctxAt s.R.tc (s.R.pr s.fn) s.b s.j) (s.R.val s.m s.f) s.m.store s.store s.f.act s.input
-          s.node.evs (RowEvent.accesses s.events) r ts support ||
-        atomicBindMatches s.f.act s.node.evs r ts support)
+      (atomicBindMatches s.f.act s.node.evs)
       (nodeCaptures (ctxAt s.R.tc (s.R.pr s.fn) s.b s.j) (s.R.val s.m s.f) s.f.act
         (rowStoreBefore s.R.code s.m s.st s.f) s.input s.node.evs) s.events = true := by
   have h := (stepLeaves_parts s.checks.2).refBindsMatch
@@ -1101,14 +1098,12 @@ private theorem StepRow.claims (a : Access) (value : Option Held) (mem : RowEven
   body := s.body
   atWhole := s.atNode
   within := List.prefix_refl _
-  ordinary := s.ordinary
   state := s.state
   leaves := s.output_after
   result := s.result
   compared := s.compared
   records := s.records
   claims := s.claims
-  prepared := fun _ _ _ _ => (stepLeaves_parts s.checks.2).eventSelections
   begun := fun _ => ⟨rfl, rfl⟩
   full := rfl
   starts := rfl
@@ -1291,7 +1286,7 @@ theorem rowSelected_at_finish (entry : RowEntryHolder) (bound : RowLastBinding)
 
 end
 
-/-- The complete row conclusion, from the thirteen statements of block D
+/-- The complete row conclusion, from the twelve statements of block D
 it takes, some of them still to prove. In particular, no invariant of all reached machines
 is assumed: the running frame's map of its target identities is a
 hypothesis of the statement, as are both invariants at the machines before
@@ -1299,21 +1294,21 @@ the row, and `Realized.StepFrom` supplies them. The typed
 position of each valid holder at the row's end is `RowSelected`'s, and the
 shape of what it selects `RowHeldFit`'s. -/
 theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTargetsFit)
-    (temps : RowTemporariesFit) (owners : RowOwnersLive) (apart : RowEntriesApart)
+    (owners : RowOwnersLive) (apart : RowEntriesApart)
     (typed : RowEntriesTyped) (wellFormed : RowHeldWellFormed)
     (entry : RowEntryHolder) (bound : RowLastBinding)
     (sound : RowInvalidationSound) (keysApart : RowSelectorsApart) (kept : RowSelectionKept)
     (heldFit : RowHeldFit) :
     RowEventsAgreeShared := by
   intro C P Ty _ _ R m s st f fn j b node a o store evs ctl
-    hr hrun hp hb hn ht ha ho hag hsh hist hok
+    hr hrun hp hb hn ha ho hag hsh hist hok
   let given : StepRowContext C P Ty :=
-    ⟨⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr.bare, hrun, hp, hb, hn, ht, ha, ho, hok⟩, hr,
+    ⟨⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr.bare, hrun, hp, hb, hn, ha, ho, hok⟩, hr,
       hag, hsh, hist⟩
   let d : RowDone C P Ty := given.done
   have fit : fitsIn R.tc store b f.act ctl.pendingDest o = true := by
     simp only [fitsIn, Bool.and_eq_true]
-    exact ⟨⟨live C P Ty d, entries C P Ty d⟩, temps C P Ty d⟩
+    exact ⟨live C P Ty d, entries C P Ty d⟩
   have selected := rowSelected_at_finish entry bound sound keysApart kept d
   unfold frameAgrees refsTyped
   simp only [Bool.and_eq_true, List.all_eq_true]
