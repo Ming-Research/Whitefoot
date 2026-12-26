@@ -5,8 +5,8 @@ import Whitefoot.SourceSites
 Each program is read from its lines, and the sites the judgments of [PAR-1] and
 [PAR-2] derive for it (`sitesOf`) are compared with the ones listed. Most come
 in pairs that differ in one line, on which the permission rests. A line marked
-#2148 or #2149 is a limit of the model, not the draft's answer: [PAR-1] permits the
-site, and the model does not derive it yet. -/
+#2148, #2149, #2167 or #2190 is a limit of the model, not the draft's answer:
+[PAR-1] permits the site, and the model does not derive it yet. -/
 
 namespace DerivedSites
 
@@ -123,7 +123,7 @@ def expected : List (String × Source × List Listed) := [
     [([1], 1, .loop)]),
   ("the same by a wrapping sum that does not wrap [OP-17]", mainOf (array "a" 4 ::
     times 3 ["    let k = i +wrap 1_u64;", "    if k < 4_u64 {", "      set a[k] = i;", "    }"]), [([1], 1, .loop)]),
-  ("the same bounded by the sum's own facts alone (#2148)",
+  ("the same bounded by the sum's own facts alone (#2190)",
     mainOf (array "a" 4 :: times 3 ["    let k = i +wrap 1_u64;", "    set a[k] = i;"]), []),
   ("a multiple of the binder's",
     mainOf (array "a" 6 :: times 3 ["    let k = i * 2_u64;", "    set a[k] = i;"]), [([1], 1, .loop)]),
@@ -269,11 +269,11 @@ def expected : List (String × Source × List Listed) := [
     six (partOfRun ++ ["  set q^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"]), []),
   ("a call of a function with no source body (#2149)", taking "host_one", [lets]),
   ("a call of a function with one", taking "one", [lets, ([2], 2, .run)]),
-  ("the binder's element, written by a call (#2149)",
+  ("the binder's element, written by a call (#2167)",
     programOf (["fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}",
       "fn main() -> result: u64 pure {", array "a" 3] ++ times 3 ["    put(s: &a[i], v: i);"] ++
       ["  let x = a[0_u64];", "  return x;", "}"]), []),
-  ("a declaration by a conditional (#2149)",
+  ("a declaration by a conditional (#2167)",
     mainOf (words ++ ["  let z = if x == 1_u64 {", "    give 3_u64;", "  } else {", "    give 4_u64;", "  }",
       "  set y = 1_u64;"]), [lets]),
   ("the same without the reference", mainOf (words ++ ["  let z = 1_u64;", "  set y = 1_u64;"]),

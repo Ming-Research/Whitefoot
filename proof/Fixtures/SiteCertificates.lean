@@ -9,7 +9,7 @@ this reading does not form what [PAR-3] judges. "Left out" is listed where it
 forms all of that and withholds the verdict for what it leaves out
 (`onlyLeftOut`). A holding certificate makes its loop a site unless another of
 [PAR-1]'s conditions refuses it, an obligation of the iteration that rests on what
-an earlier one establishes among them. An entry marked #2115, #2138 or #2149 is a limit
+an earlier one establishes among them. An entry marked #2115, #2149 or #2190 is a limit
 of the model: the draft judges its certificate, and this reading gives no verdict.
 `SiteComparisons.lean` lists those whose verdict rests on the branches taken.
 
@@ -182,7 +182,7 @@ def expected : List (String × Source × List (String × Bool)) := [
     [("holds", true)]),
   ("the next iteration's element by a wrapping sum that does not wrap [OP-17]",
     fill [] ("let k = i +wrap 1_u64;" :: guarded "k"), [("holds", true)]),
-  ("one element for each two iterations, by a quotient, a limit of the model (#2148)",
+  ("one element for each two iterations, by a quotient, a limit of the model (#2190)",
     fill [] ("let k = i / 2_u64;" :: guarded "k"), [("left out", false)]),
   ("one element, where a quotient of the binder is not used",
     fill [] ["let k = i / 2_u64;", "set a^[0_u64] = i;"], [("PAR-3: write a[0], write a[0]", false)]),

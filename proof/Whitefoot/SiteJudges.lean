@@ -697,7 +697,7 @@ def judgesOf (prm : RowParams) (src : Source) (ms : List (Member SitePlace × Bo
 
 /-- Whether a row's result that bears on the comparison of a place is one of
 which this reading does not have all the operation table says (`resultRels`,
-#2138), in the state `here`, of `states`, where the access is made. A value bears
+#2190), in the state `here`, of `states`, where the access is made. A value bears
 on it where it is one of the values `offsets`, where a fact names it, since facts
 that contradict each other separate any two places [DER-1], or where the result
 of a row that bears on it has it as its operand. The facts of a value's type do
@@ -855,7 +855,7 @@ gives is one the draft gives:
 - a step that may name a type's invariant (#2149);
 - two accesses left overlapping that may accumulate one cell (#2115), or whose
   comparison is not formed or lacks something the operation table says of a row's
-  result (`pairPartial`, #2138).
+  result (`pairPartial`, #2190).
 
 A program with a certificate that has no verdict is neither accepted nor rejected
 under [PAR-3]: the reader's list of certified loops must not leave it out
