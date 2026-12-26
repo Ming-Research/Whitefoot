@@ -177,6 +177,7 @@ theorem write_none {M M' : Machine P} {hs held : List ObjId} {d : Place} {v : He
   rw [before, after] at moved
   exact moved
 
+omit [Code C P] [DecidableEq Ty] in
 /-- Writes of values without a handle over places that have none. -/
 theorem writes_none {hs held : List ObjId} (sub : ∀ o ∈ held, o ∈ hs) :
     ∀ (ws : List (Place × Held)) {M M' : Machine P}, Unique M.store → writePairs M s held ws = .ok M' →
