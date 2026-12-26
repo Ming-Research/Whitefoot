@@ -160,6 +160,23 @@ theorem measuresUnwritten_of_accepted {tc : TypeCells Ty} {pr : Nat → Nat → 
   | false => rfl
   | true => simp [w] at here
 
+/-- No in-place update of a reached node of an accepted program has a later
+argument that is refused in the state the take of its target leaves
+[OP-12, REF-2]. -/
+theorem laterArguments_of_accepted {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
+    {prog : OwnProgram Ty} {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
+    (ha : accepted tc pr prog = true) (hb : prog[fn]? = some b) (hj : b.nodes[j]? = some node)
+    (hi : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a))
+    {pre post : List (Ev Ty)} {e : Ev Ty} (h : node.evs = pre ++ e :: post) :
+    laterArgumentRejections (ctxAt tc (pr fn) b j)
+      (pre.foldl (fun s e => (evStep (ctxAt tc (pr fn) b j) s e).1) a) e = [] := by
+  have clean := (body_clean ha hb).2.2
+  unfold updateArgumentRejections at clean
+  have lj := (List.getElem?_eq_some_iff.mp hj).1
+  have node := List.flatMap_eq_nil_iff.mp clean j (List.mem_range.mpr lj)
+  simp only [hi, hj, Option.bind_some, id] at node
+  exact (collected_nil (ctxAt tc (pr fn) b j) (laterArgumentRejections (ctxAt tc (pr fn) b j)) _ _ node).2 pre e post h
+
 /-- What `nodeAt?` gives: the body, the analysis's state on entry to the node,
 the node, and the node's context. -/
 theorem nodeAt?_some {tc : TypeCells Ty} {prog : OwnProgram Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat}
