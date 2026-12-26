@@ -163,7 +163,8 @@ private def throughReference (rest : List (Node T)) : Lowered :=
           nd [.init "e" (.agg false 1 [mv (B "g")])] [3],
           nd [.test (B "e") 0] [4, 5],
           nd [.formRef "r" (at_ "e" [.payload 0 0])] [6],
-          nd [.formRef "r" (B "a")] [6]] ++ rest }] }
+          nd [.formRef "r" (B "a")] [6]] ++ rest }]
+    nodeFacts := [((0, 4), .variant (B "e") 0)] }
 
 /-- A statement begins on the handle `r` names. The patched code reads that
 handle and begins on the object of the handle in `e`. -/
