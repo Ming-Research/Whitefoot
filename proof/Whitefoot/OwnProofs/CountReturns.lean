@@ -692,7 +692,7 @@ theorem control {ctl : Control P} (exits : R.ExitsWalkTheirType)
     (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m₂)
     (bare : ctl.hostHandles R.env f.origin (m.counts f.origin) u = [])
     (stays : ∀ name args status dest, ctl ≠ .endExecution name args status dest)
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
+    (hss : applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') : Count R (fun _ => 0) m₂ hist' := by
   cases ctl with
   | goto n => exact goto T hss back
