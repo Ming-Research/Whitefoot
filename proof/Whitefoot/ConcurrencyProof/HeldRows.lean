@@ -27,13 +27,14 @@ variable {Q : Type} {V W : Root → Bool} {r : StrandReach} {s s' : Store} {t : 
 
 /-- The row `whole` goes on as `k` with the value `b` from the store `s` and with
 `v i` from the store `t i`: the stores it reaches agree but at `V`, where each
-holds what it held. -/
+holds what it held. Where the rest of the row ends as the base's does, with the
+same records, the whole row does. -/
 def Gives (r : StrandReach) (V : Root → Bool) (s : Store) (t : ι → Store) (whole : Row Q) (k : Held → Row Q)
     (b : Owned) (v : ι → Owned) (s' : Store) (evs : List RowEvent) (ctl : Control Q) : Prop :=
   ∀ i, ∃ (s₁ t₁ : Store) (before : List RowEvent), s₁.without V = t₁.without V ∧ order t₁ = order s₁ ∧
     (∀ q, V q = true → s₁.root? q = s.root? q) ∧ (∀ q, V q = true → t₁.root? q = (t i).root? q) ∧
     execRow r (k (.owned b)) s₁ before = .ok s' evs ctl ∧
-    execRow r whole (t i) [] = execRow r (k (.owned (v i))) t₁ before
+    ∀ z, execRow r (k (.owned (v i))) t₁ before = .ok z evs ctl → execRow r whole (t i) [] = .ok z evs ctl
 
 /-- The value of one binding. -/
 theorem gives_copy (alike : ∀ i, ∃ ks ls, Alike V ks ls s (t i)) (at_ : T.redirectBy r.redirect = .binding act x)
@@ -44,7 +45,7 @@ theorem gives_copy (alike : ∀ i, ∃ ks ls, Alike V ks ls s (t i)) (at_ : T.re
   obtain ⟨begun, h, held, rest⟩ := of_read at_ ok
   cases here.symm.trans held
   exact ⟨s, t i, _, al.same, al.ordered, fun _ _ => rfl, fun _ _ => rfl, rest,
-    run_read at_ (by rw [al.acts]; exact begun) (each i)⟩
+    fun _ go => (run_read at_ (by rw [al.acts]; exact begun) (each i)).trans go⟩
 
 /-- The value of one operation over a binding's value and an operand. -/
 theorem gives_over (base : ι) (alike : ∀ i, ∃ ks ls, Alike V ks ls s (t i)) {left : Bool}
@@ -68,7 +69,7 @@ theorem gives_over (base : ι) (alike : ∀ i, ∃ ks ls, Alike V ks ls s (t i))
   rw [combines.value _ _ typed typed'] at got
   cases got
   exact ⟨s₁, t₁, _, al₁.same, al₁.ordered, fun q hq => kept_left al al₁ hq, fun q hq => kept_right al al₁ hq, rest,
-    goes _ _ (each i).2 (combines.value _ _ (each i).1 typed')⟩
+    fun _ go => (goes _ _ (each i).2 (combines.value _ _ (each i).1 typed')).trans go⟩
 
 /-- The value of an operand alone, one in every run. -/
 theorem gives_operand (alike : ∀ i, ∃ ks ls, Alike V ks ls s (t i)) {E : Row Held}
@@ -82,14 +83,15 @@ theorem gives_operand (alike : ∀ i, ∃ ks ls, Alike V ks ls s (t i)) {E : Row
   obtain ⟨ks, ls, al⟩ := alike i
   obtain ⟨t₁, run', al₁⟩ := al.row E run (still _ _ _ run)
   exact ⟨s₁, t₁, mid, al₁.same, al₁.ordered, fun q hq => kept_left al al₁ hq, fun q hq => kept_right al al₁ hq, rest,
-    execRow_graft run'⟩
+    fun _ go => (execRow_graft run').trans go⟩
 
 /-- Two continuations alike at every value take a value alike. -/
 theorem Gives.congr {whole : Row Q} {k' : Held → Row Q} (h : Gives r V s t whole k b v s' evs ctl)
     (same : ∀ u, k (.owned u) = k' (.owned u)) : Gives r V s t whole k' b v s' evs ctl := by
   intro i
   obtain ⟨s₁, t₁, before, alike, ordered, left, right, ok, run⟩ := h i
-  exact ⟨s₁, t₁, before, alike, ordered, left, right, by rw [← same]; exact ok, by rw [← same]; exact run⟩
+  exact ⟨s₁, t₁, before, alike, ordered, left, right, by rw [← same]; exact ok,
+    fun z go => run z (by rw [same]; exact go)⟩
 
 theorem run_write_held {n : Row Q} {h : Held} {before : List RowEvent} (at_ : T.redirectBy r.redirect = .binding act x)
     (begun : s.acts.contains act = true) :
@@ -111,14 +113,18 @@ theorem Gives.beside {whole : Row Q} {hold : Held → Held} (gives : Gives r V s
   obtain ⟨s₁, t₁, before, same, ordered, left, right, ok, run⟩ := gives i
   have al := alikeOf same ordered
   have acts : t₁.acts = s₁.acts := al.acts
-  unfold displace at ok run
+  unfold displace at ok
   obtain ⟨begun, h, held, rest⟩ := of_read at_ ok
   have begunOld := of_write old rest
   rw [run_write_held old begunOld] at rest
-  rw [run_read at_ (by rw [acts]; exact begun) ((al.root one).trans held),
-    run_write_held old (by rw [acts]; exact begunOld)] at run
   have next := al.setRoot free (some (hold h))
-  refine ⟨_, _, _, next.same, next.ordered, fun q hq => ?_, fun q hq => ?_, rest, run⟩
+  refine ⟨_, _, _, next.same, next.ordered, fun q hq => ?_, fun q hq => ?_, rest,
+    fun z go => run z ?_⟩
+  rotate_left 2
+  · unfold displace
+    rw [run_read at_ (by rw [acts]; exact begun) ((al.root one).trans held),
+      run_write_held old (by rw [acts]; exact begunOld)]
+    exact go
   all_goals
     have other : q ≠ .binding own y := by
       intro e
@@ -146,7 +152,7 @@ theorem Gives.write {whole : Row Q} (gives : Gives r V s t whole (fun h => .writ
     intro i
     obtain ⟨s₁, t₁, before, same, ordered, _, kept, ok, run⟩ := gives i
     obtain ⟨rfl, rfl, goes⟩ := written at_ ok
-    refine ⟨rfl, _, run.trans (goes t₁ (v i) (congrArg Store.acts same).symm), ?_,
+    refine ⟨rfl, _, run _ (goes t₁ (v i) (congrArg Store.acts same).symm), ?_,
       by simp only [order_setRoot, ordered, Option.isSome_some], Store.root?_setRoot_self _ _ _,
       fun q hq ne => (Store.root?_setRoot_other _ _ ne).trans (kept q hq)⟩
     rcases apart with varied | ⟨free, one⟩
@@ -182,7 +188,7 @@ theorem Gives.displace {whole : Row Q} {hold : Held → Held} (owned : ∀ w, ho
     intro i
     obtain ⟨s₁, t₁, before, same, ordered, left, right, ok, run⟩ := gives i
     obtain ⟨rfl, rfl, goes⟩ := displaced owned at_ old ((left _ varied).trans here) ok
-    refine ⟨rfl, _, run.trans (goes t₁ (u i) (v i) (congrArg Store.acts same).symm ((right _ varied).trans (each i))),
+    refine ⟨rfl, _, run _ (goes t₁ (u i) (v i) (congrArg Store.acts same).symm ((right _ varied).trans (each i))),
       ?_, by simp only [order_setRoot, ordered, Option.isSome_some], Store.root?_setRoot_self _ _ _, ?_,
       fun q hq other => ?_⟩
     · have kept := setRoot_apart (X := .binding own y) (W := withOld V (.binding own y)) same

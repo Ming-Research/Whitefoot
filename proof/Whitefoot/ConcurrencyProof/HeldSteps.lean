@@ -1,4 +1,4 @@
-import Whitefoot.ConcurrencyProof.HeldRows
+import Whitefoot.ConcurrencyProof.SettledRows
 import Whitefoot.ConcurrencyProof.HeldEnds
 import Whitefoot.OwnProofs.HandleCount
 
@@ -7,7 +7,9 @@ import Whitefoot.OwnProofs.HandleCount
 The value an assignment takes is of one of the kinds temporaries hold: the value of
 a cell or a temporary, one operation over a cell's present value and an operand
 that touches no place at which the runs differ, or such an operand alone
-(`Yields`). A step of a member touches none of these places, or is the row of an
+(`Yields`). A function a member calls reaches the cell through a reference
+parameter: its row reads the parameter first, where the runs agree, and goes on
+from the place it leads to (`settle`). A step of a member touches none of these places, or is the row of an
 assignment to one of them, the release of a temporary, or the end of an activation
 that has some (`HeldStep`). Each such step of the base is one step of every run,
 and says what temporaries there are after it (`held_step`), and so the runs go on
@@ -32,12 +34,12 @@ def Tracks (cells : CellMap) (temps : Temps) (q : Root) (t : Temp) : Prop :=
   temps q = some t ∨ t = ⟨q, .old⟩ ∧ ∃ identity combine T, cells q = some (.op identity combine, T)
 
 /-- The row `whole` takes a value of the kind told and goes on with it as `k`. -/
-inductive Yields {Q : Type} (r : StrandReach) (cells : CellMap) (temps : Temps) (s : Store) (whole : Row Q)
-    (k : Held → Row Q) : Option Temp → Prop
-  | copy {T : Place} {act : ActId} {x : String} {t : Temp} : whole = .read T k →
+inductive Yields {Q : Type} (r : StrandReach) (cells : CellMap) (temps : Temps) (s : Store) :
+    Row Q → (Held → Row Q) → Option Temp → Prop
+  | copy {whole : Row Q} {k : Held → Row Q} {T : Place} {act : ActId} {x : String} {t : Temp} : whole = .read T k →
       T.redirectBy r.redirect = .binding act x → Tracks cells temps (.binding act x) t →
       Yields r cells temps s whole k (some t)
-  | over {left : Bool} {eval : List Owned → Except String Owned} {T : Place} {E : Row Held} {act : ActId} {x : String}
+  | over {whole : Row Q} {k : Held → Row Q} {left : Bool} {eval : List Owned → Except String Owned} {T : Place} {E : Row Held} {act : ActId} {x : String}
       {c : Root} {identity : Owned} {combine : Owned → Owned → Owned} {Ty : Owned → Prop} :
       whole = accRow left eval T E k → T.redirectBy r.redirect = .binding act x →
       Tracks cells temps (.binding act x) ⟨c, .old⟩ → cells c = some (.op identity combine, Ty) →
@@ -45,11 +47,26 @@ inductive Yields {Q : Type} (r : StrandReach) (cells : CellMap) (temps : Temps) 
       (∀ s' evs ctl, execRow r E s [] = .ok s' evs ctl →
         ∀ a ∈ RowEvent.accesses evs, differs cells temps a.place.root = false) →
       Yields r cells temps s whole k (some ⟨c, .result⟩)
-  | operand {E : Row Held} : whole = graft k E →
+  | operand {whole : Row Q} {k : Held → Row Q} {E : Row Held} : whole = graft k E →
       (∀ s' evs h, execRow r E s [] = .ok s' evs (.goto h) → ∃ d, h = .owned d) →
       (∀ s' evs ctl, execRow r E s [] = .ok s' evs ctl →
         ∀ a ∈ RowEvent.accesses evs, differs cells temps a.place.root = false) →
       Yields r cells temps s whole k none
+  /-- It first reads a binding at which the runs agree. -/
+  | led {P : Place} {act : ActId} {x : String} {whole : Row Q} {k : Held → Row Q} {kind : Option Temp} :
+      P.redirectBy r.redirect = .binding act x → differs cells temps (.binding act x) = false →
+      Yields r cells temps s whole k kind → Yields r cells temps s (.read P fun _ => whole) k kind
+  /-- It reads one once it has the value. -/
+  | after {P : Place} {act : ActId} {x : String} {whole : Row Q} {k k' : Held → Row Q} {kind : Option Temp} :
+      P.redirectBy r.redirect = .binding act x → differs cells temps (.binding act x) = false →
+      (∀ u, k (.owned u) = .read P fun _ => k' (.owned u)) →
+      Yields r cells temps s whole k kind → Yields r cells temps s whole k' kind
+  /-- It goes on from what such a binding, which it leaves, holds. -/
+  | known {P : Place} {act : ActId} {x : String} {w : Held} {whole : Row Q} {k : Held → Row Q} {kind : Option Temp} :
+      P.redirectBy r.redirect = .binding act x → differs cells temps (.binding act x) = false →
+      s.root? (.binding act x) = some w →
+      (∀ s' evs ctl, execRow r whole s [] = .ok s' evs ctl → Leaves (.binding act x) evs) →
+      Yields r cells temps s (settle P w whole) k kind → Yields r cells temps s whole k kind
 
 section Tracks
 
@@ -90,7 +107,7 @@ theorem Yields.gives {Q : Type} {r : StrandReach} {whole : Row Q} {k : Held → 
     (ok : execRow r whole m.store [] = .ok s' evs ctl) :
     ∃ v : ι → Owned, Gives r (differs cells temps) m.store (fun i => (n i).store) whole k (v base) v s' evs ctl ∧
       Computes cells (fun i r => (n i).store.root? r) kind v := by
-  cases yields with
+  induction yields generalizing s' evs ctl with
   | copy row at_ tracks =>
     obtain ⟨v, now, computes⟩ := tracks.holds h.holds laws
     refine ⟨v, ?_, computes⟩
@@ -119,6 +136,18 @@ theorem Yields.gives {Q : Type} {r : StrandReach} {whole : Row Q} {k : Held → 
     refine ⟨fun _ => d, ?_, fun _ _ => rfl⟩
     rw [row]
     exact gives
+  | led at_ free _ ih =>
+    obtain ⟨begun, w, held, rest⟩ := of_read at_ ok
+    obtain ⟨more, rfl, all⟩ := execRow_after _ rest
+    obtain ⟨v, gives, value⟩ := ih (all [])
+    exact ⟨v, gives.led at_ free begun held h.stores, value⟩
+  | after at_ free same _ ih =>
+    obtain ⟨v, gives, value⟩ := ih ok
+    exact ⟨v, gives.after same at_ free, value⟩
+  | known at_ free holds leaves _ ih =>
+    have leaves := leaves _ _ _ ok
+    obtain ⟨v, gives, value⟩ := ih ((settle_run at_ _ holds leaves).2 ok)
+    exact ⟨v, gives.settled at_ free holds leaves h.stores, value⟩
 
 /-! ## Steps -/
 
