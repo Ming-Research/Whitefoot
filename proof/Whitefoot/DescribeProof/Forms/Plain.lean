@@ -135,7 +135,12 @@ theorem plain_row (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn) (s
             whole := fun e => absurd e first }⟩
           · unfold sourceRowOf sourceRowWith
             simp only [caller, fn_, info, stmt, scope, listed, moved, first, second, ↓reduceIte]
-            rfl
+            have plain : ({ fn := pt.fn, pos := pt.pos, phase := pt.phase } : SourcePt) = pt := by
+              cases pt with
+              | mk name pos phase from_ =>
+                obtain rfl : from_ = none := caller
+                rfl
+            rw [plain]
           · unfold symEdgesOf
             simp only [stands, listed, moved, zero, after, Bool.false_eq_true, ↓reduceIte]
             rfl
