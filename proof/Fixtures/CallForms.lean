@@ -46,9 +46,9 @@ private def hostFn (name : String) (params : List (BoundaryParam Ty)) (results :
 
 /-- The boundaries of appendix B's functions the programs call, and five
 functions of no module: one whose three results and write no other has, one
-that writes through one of its two references and does not wait, one
-that gives the value `exit_now` takes, and two that return their first argument's type, as an in-place update's callee does
-[OP-12]. -/
+that writes through one of its two references and does not wait, one that
+gives the value `exit_now` takes, and two that return their first argument's
+type, as an in-place update's callee does [OP-12]. -/
 def hostFns : List (Fn Ty RelClause) := [
   hostFn "std::process::exit_status" [⟨"code", .owned, u8⟩] [statusTy],
   hostFn "std::process::exit_share" [⟨"exit", .ref, exitTy⟩] [exitTy] (reads := ["exit"]),

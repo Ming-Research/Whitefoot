@@ -181,7 +181,7 @@ private def windowPlace : Place := Place.binding ([], 0) (binderName "w" [0])
 #guard rowFollowed (placing 1) 1 "place_back#1" == some [true]
 -- A definition that places another value, and one that places none.
 #guard rowFollowed (placing 1) 1 "place_back#1" (fun s =>
-  (s.set? (windowPlace.below (Layout.slotPath 0)) (.owned (codeV 8))).getD s) == some [false]
+  (s.put (windowPlace.below (Layout.slotPath 0)) (some (.owned (codeV 8)))).getD s) == some [false]
 #guard ((placing 1).linked.bind fun l => ((placing 1).run l).head?).any fun m =>
   rowFollowed (placing 1) 1 "place_back#1" (fun _ => m.store) == some [false]
 -- The row gives a value at those operands, so the condition asks something.
