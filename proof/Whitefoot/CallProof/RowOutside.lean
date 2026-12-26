@@ -125,8 +125,8 @@ theorem retiring (run : RunTo c env ms p) : ∀ t, t ≤ p → ∀ y ∈ (ms t).
       | push _ _ _ _ _ _ _ hP _ => exact none_ hP
       | pop _ _ _ _ _ hP _ => exact none_ hP
       | link _ _ _ _ hP _ _ _ _ _ => exact none_ hP
-      | discard _ _ hk hK hd _ =>
-        have ex : framed x = [_] := by unfold framed; rw [hk]; rfl
+      | @discard a _ _ hk hK hd _ =>
+        have ex : framed x = [a] := by unfold framed; rw [hk]; rfl
         have eX : framed y = [] := by rw [eq]; unfold framed; rw [hK]; rfl
         refine ⟨fun d mem => ?_, fun d _ has => absurd eX has⟩
         rw [eq, hd] at mem
@@ -393,10 +393,10 @@ theorem sorted_step (run : RunTo c env ms p) {t : Nat} (lt : t < p) (al : FrameS
 theorem only_first (run : RunTo c env ms p) {j e : Nat} {s : StrandId} {st : Strand P} {g : Frame P}
     (begins : BeginsAt c env (ms j) s st g (ms (j + 1)) A) (le : e ≤ p) (first : FirstRuns c env ms j A e) {b : ActId}
     (al : FrameStep.Allocated (ms e) b) (from_ : BegunFrom c env ms p A b) : b = A := by
-  have from_ := begun_at run le from_ al
+  have from' := begun_at run le from_ al
   have after := first.after
-  clear al
-  induction from_ with
+  clear al from_
+  induction from' with
   | self => rfl
   | @step i s₁ st₁ g₁ next before begins₁ lt₁ ih =>
     refine (first.first i s₁ st₁ g₁ ?_ lt₁ begins₁.running ih).elim
@@ -443,6 +443,7 @@ theorem sorted (run : RunTo c env ms p) {j e : Nat} {s : StrandId} {st : Strand 
     intro upto
     obtain ⟨_, _, _, running, is⟩ := first.runs
     have less : t < p := upto
+    have le : e ≤ t := le
     exact sorted_step run less (allocated_along (run.started (by omega)) (run.reaches le (by omega))
       (is ▸ running_allocated running)) (ih (by omega))
 
@@ -455,6 +456,7 @@ theorem used_down (run : RunTo c env ms p) {t' t : Nat} (le : t' ≤ t) (al : Fr
   | @step t le ih =>
     intro upto used
     have less : t < p := upto
+    have le : t' ≤ t := le
     exact ih (by omega) (used_back (run.before upto) used
       (allocated_along (run.started (by omega)) (run.reaches le (by omega)) al))
 
@@ -553,7 +555,8 @@ theorem used_here (run : RunTo c env ms p) {t n : Nat} (lt : t < p) {s : StrandI
   have from' := begun_at run le from_ (actor_allocated reach hy act)
   by_cases nil : y.frames = []
   · exfalso
-    have S := spent run t le y hy nil
+    have S : ∀ {o : Pending} {rest : List Pending}, y.pending = o :: rest → Spent (ms t) y.actor o := fun owes =>
+      spent run t le y hy nil _ (by rw [owes]; exact List.mem_cons_self)
     have quiet : y.pending = [] → False := fun owes => by
       obtain ⟨f, rest, frames, _⟩ := actor_frame owes act
       rw [nil] at frames
@@ -564,12 +567,12 @@ theorem used_here (run : RunTo c env ms p) {t n : Nat} (lt : t < p) {s : StrandI
     | late made =>
       cases made with
       | release owes =>
-        rcases S _ (by rw [owes]; exact List.mem_cons_self) with ended | ⟨b, is, rfl⟩
+        rcases S owes with ended | ⟨b, is, rfl⟩
         · exact no (.inr ⟨rfl, ended, y, look, by rw [owes]; exact List.cons_ne_nil _ _⟩)
         · obtain rfl := Option.some.inj (act.symm.trans is)
           exact passed.not_own rfl from_
-      | emptied owes _ => exact nomatch S _ (by rw [owes]; exact List.mem_cons_self)
-      | given owes => exact nomatch S _ (by rw [owes]; exact List.mem_cons_self)
+      | emptied owes _ => exact nomatch (S owes : some _ = none)
+      | given owes => exact nomatch (S owes : some _ = none)
       | copied _ _ owes _ => exact quiet owes
       | reduced owes _ _ _ _ => exact quiet owes
       | joined owes _ _ _ _ _ => exact quiet owes
