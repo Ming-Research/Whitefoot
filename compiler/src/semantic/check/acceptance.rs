@@ -634,6 +634,7 @@ impl<'unit> TypeContext<'unit> {
                 | SemanticRule::Hold1
                 | SemanticRule::Op11
                 | SemanticRule::Own1
+                | SemanticRule::Own17
                 | SemanticRule::Ref2
                 | SemanticRule::Ref4
                 | SemanticRule::Share2,
@@ -930,7 +931,8 @@ impl<'unit> TypeContext<'unit> {
                 | SemanticRule::Op11
                 | SemanticRule::Share2
                 | SemanticRule::Ref2
-                | SemanticRule::Own1,
+                | SemanticRule::Own1
+                | SemanticRule::Own17,
                 family,
             ) => separation_kind(function, rule, family, residual)?,
             (SemanticRule::Ref4, ObligationFamily::RangeFormation) => {
@@ -1308,7 +1310,7 @@ fn separation_kind(
                 mechanical_fix: SHARE2_PROVE_THE_HANDLE_PLACES_APART.to_owned(),
             }
         }
-        (SemanticRule::Ref2 | SemanticRule::Own1, ObligationFamily::ReferencePreservation(query)) => {
+        (SemanticRule::Ref2 | SemanticRule::Own1 | SemanticRule::Own17, ObligationFamily::ReferencePreservation(query)) => {
             let use_site = function
                 .call_separations
                 .get(query as usize)
