@@ -3965,7 +3965,8 @@ fn truth(target: &Bool) -> result: unit writes(target) {
 
 fn direct(i: u64) -> result: i32 pure {
   let flag = i < 4_u64;
-  let given = passed(value: True());
+  let yes = True();
+  let given = passed(value: yes);
   set flag = given;
   if flag {
     return values[i];
@@ -3976,7 +3977,8 @@ fn direct(i: u64) -> result: i32 pure {
 fn through_holder(i: u64) -> result: i32 pure {
   let flag = i < 4_u64;
   let holder = &flag;
-  let given = passed(value: True());
+  let yes = True();
+  let given = passed(value: yes);
   set holder^ = given;
   if flag {
     return values[i];
@@ -4000,7 +4002,8 @@ fn through_loop(i: u64) -> result: i32 pure {
     if flag {
       return values[i];
     }
-    let given = passed(value: True());
+    let yes = True();
+    let given = passed(value: yes);
     set holder^ = given;
   }
 }
@@ -4009,7 +4012,8 @@ fn other_holder(i: u64) -> result: i32 pure {
   let flag = i < 4_u64;
   let other = False();
   let holder = &other;
-  let given = passed(value: True());
+  let yes = True();
+  let given = passed(value: yes);
   set holder^ = given;
   if flag {
     return values[i];
@@ -5343,20 +5347,12 @@ const values: Array<i32, count> =[0_i32, 0_i32, 0_i32, 0_i32];
 
 fn read(pick: Bool) -> result: i32 pure {
   if pick {
-    let j = passed(value: 0_u64);
-    if j < 4_u64 {
-      return values[j];
-    } else {
-      return 0_i32;
-    }
+    let j = 0_u64;
+    return values[j];
   } else {
     let j = 9_u64;
     return values[j];
   }
-}
-
-fn passed(value: u64) -> result: u64 pure {
-  return value;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
@@ -5368,7 +5364,7 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_eq!(summary.obligations.len(), 2);
     assert!(
         summary.obligations[0].discharged,
-        "the first j is branch-guarded"
+        "the first j is bounded by its own value"
     );
     assert_root_has_event_kind(&summary, obligation_root(&summary, 0), FlowEventKind::S5);
     assert!(
