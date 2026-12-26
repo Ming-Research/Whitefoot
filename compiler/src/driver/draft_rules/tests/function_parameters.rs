@@ -233,17 +233,19 @@ fn a_binding_over_a_conclusion_the_derivation_lacks_is_not_accepted() {
     // The layout is made by the active grammar, which has neither conclusion.
     let place = "a^[k] <= 7_u64";
     let verdict = |items: String, conclusion: &str| judge(&format!("{}{MAIN}", laid_out(&items).replace(place, conclusion)), RuleSet::Draft);
-    // A member's own clause stops at its declaration, bound or not, and the
-    // supplied function's at the binding.
+    // A member's own clause stops where the member is bound, and the supplied
+    // function's at the binding. Nothing owes the promise of a member that is
+    // never bound, and nothing uses it.
     let mut stops = Vec::new();
     for conclusion in ["a^[k] +defined 1_u64", "bor(a^[k] <= 9_u64, a^[k] >= 9_u64)"] {
-        for (side, items) in [("unbound", unbound(place)), ("promised", promised(place)), ("required", required(place))] {
+        verdict(unbound(place), conclusion).expect("a member never bound");
+        for (side, items) in [("promised", promised(place)), ("required", required(place))] {
             let failure = verdict(items, conclusion).expect_err(side);
             assert_eq!(failure.kind(), CompilationFailureKind::Unsupported, "{side}: {conclusion}: {failure}");
             stops.push((side, failure.kind_name().map(str::to_owned)));
         }
     }
-    let expected = [("unbound", "RelationForm"), ("promised", "RelationForm"), ("required", "UnjudgedBinding")].map(|(side, kind)| (side, Some(kind.to_owned())));
+    let expected = [("promised", "RelationForm"), ("required", "UnjudgedBinding")].map(|(side, kind)| (side, Some(kind.to_owned())));
     assert_eq!(stops, [expected.clone(), expected].concat());
     assert_programs(vec![
         ("a comparison promised, unbound", format!("{}\nfn probe() -> r: unit pure {{ return unit; }}\n", unbound("a^[k] <= 9_u64")), Accepted),

@@ -186,7 +186,8 @@ the three limits above. All of these are done (`../formal-contracts/README.md`).
 
 **Item 2126**: a range clause whose guard or conclusion is a disjunction or a
 domain query, which the derivation has no form for. It stops as unsupported
-wherever it stands, a binding's two contracts included.
+what has to prove or use it, a binding's two contracts included; a promise of
+an interface member that is never bound stops nothing.
 
 ## A read of an enum constant by its name
 
