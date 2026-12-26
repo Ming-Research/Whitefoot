@@ -714,7 +714,7 @@ impl super::TypeContext<'_> {
 /// The source text of a node, a function's name and a module's source, which
 /// the new checker's keys and payloads a compiler test forms name them by.
 pub(super) struct CheckerNames<'t> {
-    tree: &'t TreeView<'t>,
+    pub(super) tree: &'t TreeView<'t>,
     bundle: &'t crate::source::SourceBundle,
     functions: &'t [CheckedFunctionInventory],
     /// Whether the build supplies each function instance's definition, by

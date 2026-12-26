@@ -13,6 +13,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          show-progress: false
       - run: cargo fetch --quiet --locked --manifest-path compiler/Cargo.toml
       - name: Clippy
         env:
@@ -24,6 +26,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          show-progress: false
       - run: cargo fetch --quiet --locked --manifest-path compiler/Cargo.toml
       - name: Forms
         env:
@@ -43,6 +47,8 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
+        with:
+          show-progress: false
       - run: cargo fetch --quiet --locked --manifest-path compiler/Cargo.toml
       - name: Ledger and ready lines
         env:

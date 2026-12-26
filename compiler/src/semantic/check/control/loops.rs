@@ -568,10 +568,9 @@ impl<'unit> Checker<'_, 'unit> {
         &mut self,
         context: FunctionContext<'_, '_>,
         nodes: Vec<NodeId>,
-        loop_id: CheckedLoopId,
+        (loop_id, loop_depth): (CheckedLoopId, usize),
         bindings: &HashMap<DeclarationId, LocalBinding>,
         allowed_values: &HashSet<DeclarationId>,
-        loop_depth: usize,
         ranges: &mut crate::semantic::range_facts::CheckedRangeLoop,
     ) -> Result<Vec<CheckedLoopInvariant>, CheckStop> {
         let mut names = HashSet::new();
@@ -742,10 +741,9 @@ impl<'unit> Checker<'_, 'unit> {
         let invariants = self.form_loop_invariants(
             context,
             affine_nodes,
-            id,
+            (id, scope.loops.len()),
             &body_bindings,
             &allowed_invariant_values,
-            scope.loops.len(),
             &mut ranges,
         )?;
         // [RANGE-4] the certificate may use this function's range
@@ -1107,10 +1105,9 @@ impl<'unit> Checker<'_, 'unit> {
         let invariants = self.form_loop_invariants(
             context,
             affine_nodes,
-            id,
+            (id, scope.loops.len()),
             &body_bindings,
             &allowed_invariant_values,
-            scope.loops.len(),
             &mut ranges,
         )?;
         if ranges.states_something() {

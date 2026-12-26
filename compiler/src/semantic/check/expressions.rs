@@ -25,6 +25,7 @@ use super::super::model::{
     FloatType, IntegerType,
 };
 use super::super::places::{PlaceRoot, PlaceSets, Places, ResolvedPlace};
+use super::generics::GenericSubstitution;
 use super::write_admission::WriteAdmission;
 use super::{
     CheckStop, Checker, Constructor, EffectSet, FunctionSignature, LocalBinding, TypedExpression,

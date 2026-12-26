@@ -175,11 +175,6 @@ struct Recorded {
 }
 
 impl Shadow {
-    /// Whether the new formation formed the relation.
-    pub(super) fn formed(&self) -> bool {
-        self.formed
-    }
-
     /// This formation, which no test's recording keeps.
     pub(super) fn unrecorded(self) -> Self {
         Self { record: None, ..self }
