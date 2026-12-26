@@ -611,7 +611,7 @@ theorem resumed {dest : Place} {next : P} {v : Held} {j : Nat} (h : Like Z K G L
 /-- A join is taken alike where it waits for no member of an open site. -/
 theorem joined {ids : List StrandId} {cells : List Cell} {next : P} {n₁ n₂ : Machine P}
     (h : Like Z K G L b.id m n) (same : a.bare = b.bare) (k : K b.id) (known : ∀ i ∈ ids, K i)
-    (targets : ∀ cl ∈ cells, Admits Z b.reach.writeHolding (cl.cell.redirectBy b.reach.redirect))
+    (targets : ∀ cl ∈ joinedParts n.store (ids.map fun i => (i, 0)) 0 cells, Admits Z b.reach.writeHolding (cl.cell.redirectBy b.reach.redirect))
     (copies : cells ≠ [] → ∀ i ∈ ids, ∀ name, Z (.binding (i, 0) name))
     (dests : ∀ i ∈ ids, ∀ x d, n.strand? i = some x → x.resultTo = some d →
       Admits Z b.reach.writeHolding (d.redirectBy b.reach.redirect))
@@ -635,10 +635,11 @@ theorem joined {ids : List StrandId} {cells : List Cell} {next : P} {n₁ n₂ :
       (ids.map fun i => (i, 0)) 0 cells = .ok m₁ ∧ Like Z K G L b.id m₁ n₁ := by
     cases cells with
     | nil =>
+      rw [reduceCells_nil] at reduces
       cases reduces
-      exact ⟨_, rfl, first⟩
+      exact ⟨_, reduceCells_nil _ _ _ _ _, first⟩
     | cons cl cells =>
-      refine (first.reduces (y := b.id) targets fun act ha name => ?_).lower reduces
+      refine (first.reduces (y := b.id) (by rw [FrameStep.emit_store]; exact targets) fun act ha name => ?_).lower reduces
       obtain ⟨i, hi, rfl⟩ := List.mem_map.mp ha
       exact copies (by simp) i hi name
   have strands : n₁.strands = n.strands :=

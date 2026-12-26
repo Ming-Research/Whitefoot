@@ -8,7 +8,7 @@ Symbolic validation, selector preflight and concrete checking use views over one
 - rejected: an agent proposed reusing an analysis because its function id is unchanged; the owner rejected it, because the symbolic context and the consumed callee claims can differ even for a shared declaration or instance.
 
 ### decision symbolic-entailment-covers-postcondition-components
-Symbolic entailment analyzes only the postcondition components of canonical generic bodies and, transitively, the callee components that contain a postcondition.
+Symbolic entailment judges canonical generic bodies: under the active rules only their postcondition components and those of their callees, under the draft each canonical instance by itself.
 - replaced: analyzing every body in symbolic validation was on main; the owner changed it, because judged bodies read other analyses only through callee summaries, and the concrete phase analyzes the rest again (data: `research/investigations/proof-certificate-architecture/CHECKING-COST.md`).
 - replaced: analyzing every component the canonical bodies reach was on main; the owner changed it, because a component without a postcondition publishes no summary, and leaving them out removed 315 of 1227 analyses of Halo's `pkg::vm` (data: `research/investigations/compile-speed/DESIGN.md`).
 - rejected: an agent proposed leaving every nongeneric function out of validation; the owner rejected it, because a judged generic body can discharge an obligation only through a reachable callee's published postcondition.
