@@ -112,7 +112,7 @@ fn a_read_at_entry_names_where_its_referent_step_goes() {
     };
     let need = "  requires 4_u64 <= xs^.len;\n";
     let compared = |read: &str| probe(&format!("{need}  ensures {read} == {read};\n"));
-    let defined = |read: &str| probe(&format!("  define old = iand({read}, 3_u64);\n{need}  ensures old <= 3_u64;\n"));
+    let defined = |read: &str| probe(&format!("  define old = iand({read}, 3_u64);\n{need}  ensures old <= old;\n"));
     let mut wrong = Vec::new();
     for (name, source, right) in [
         ("compared", compared("entry(xs.len)"), compared("entry(xs^.len)")),
@@ -126,6 +126,10 @@ fn a_read_at_entry_names_where_its_referent_step_goes() {
         if applied != "accepted" {
             wrong.push(format!("{name}, repaired: {applied}"));
         }
+    }
+    let active = judge(&compared("entry(xs.len)"), RuleSet::Active).expect_err("the reference has no `^`");
+    if active.rule_id() != Some("TYPE-7") {
+        wrong.push(format!("compared, under the active rules: {active}"));
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

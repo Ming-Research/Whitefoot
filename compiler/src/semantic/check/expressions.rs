@@ -993,7 +993,15 @@ impl<'unit> Checker<'_, 'unit> {
                 options,
             );
         }
-        if !self.types.declarations.tree.children(pbase)?.is_empty() {
+        // [MSR-3] an entry former's steps are the place's own, so a reference
+        // read without `^` inside it is refused below as one outside it is.
+        let projected_entry = check_context.active_postcondition.is_some()
+            && self
+                .types
+                .declarations
+                .tree
+                .has_fixed(pbase, crate::FixedTerminal::Entry)?;
+        if !self.types.declarations.tree.children(pbase)?.is_empty() && !projected_entry {
             return Err(SemanticCompilerFailure::InvalidCanonicalTree.into());
         }
         let usage =
