@@ -259,7 +259,7 @@ def formedB (c : SiteCode) : Bool :=
   c.sites.all fun s =>
     match c.base.source.fn? s.fn, s.form with
     | some f, .run => decide (2 ≤ s.count) &&
-      s.positions.all fun p => (siteMember c.base.params c.base.source s f none ([], 0) p).isOk
+      s.positions.all fun p => (siteMember c.base.params c.base.source s f none ([], 0) [] p).isOk
     | some f, _ => (posInfo f s.first).any (·.stmt.prod == "for_stmt") && (enterWith f.body s.first 0).isSome
     | none, _ => false
 

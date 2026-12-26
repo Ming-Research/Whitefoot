@@ -817,11 +817,11 @@ theorem ends_mono {K K' : Control P → Prop} {out : String → Prop} (h : ∀ c
 /-- What the launch makes an entry of: a call launched outside any member, and
 otherwise a member that runs the statement's rows. -/
 private theorem siteMember_entry {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn}
-    {inside : Option MemberAt} {act : ActId} {p : SPos} {e : SourcePt × List (String × Held)}
-    (h : siteMember prm src s f inside act p = .ok e) :
+    {inside : Option MemberAt} {act : ActId} {refs : List (String × Held)} {p : SPos}
+    {e : SourcePt × List (String × Held)} (h : siteMember prm src s f inside act refs p = .ok e) :
     ∃ pi, posInfo f p = some pi ∧
       ((callStatement prm src pi.stmt = true ∧ partMove? pi.scope pi.stmt = none ∧ e.1 = s.entry act p) ∨
-        e.1 = (runMember s.fn inside act p pi).next { fn := s.fn, pos := p }) := by
+        e.1 = (runMember s.fn inside act p pi (refs.map (·.1))).next { fn := s.fn, pos := p }) := by
   unfold siteMember at h
   split at h
   · cases h
@@ -863,7 +863,8 @@ def SiteCode.callHeld (c : SiteCode) (fn : String) (p : SPos) : Bool :=
 
 /-- A point of an execution of a code with sites: one of the source, the entry
 or the return of a call that is a member, a point of another member of a site
-of the code, or the point that launches a counted loop's iterations. -/
+of the code, or a point that launches a site with what its members are given.
+-/
 def SiteCode.Placed (c : SiteCode) (pt : SourcePt) : Prop :=
   match pt.caller with
   | none => True
@@ -883,7 +884,7 @@ private theorem placed_source {pt : SourcePt} (h : pt.caller = none) : c.Placed 
 /-- A point of the source, or the launch of a counted loop outside any member:
 what the rows of a member are made from. -/
 def Bare (c : SiteCode) (pt : SourcePt) : Prop :=
-  pt.caller = none ∨ ∃ lower upper, pt.caller = some (.launch lower upper none) ∧ (c.siteAt pt).isSome = true
+  pt.caller = none ∨ ∃ range refs, pt.caller = some (.launch range refs none) ∧ (c.siteAt pt).isSome = true
 
 private theorem Bare.placed {pt : SourcePt} (h : Bare c pt) : c.Placed pt := by
   rcases h with none | ⟨_, _, role, site⟩
@@ -893,20 +894,20 @@ private theorem Bare.placed {pt : SourcePt} (h : Bare c pt) : c.Placed pt := by
     exact ⟨site, fun _ no => nomatch no⟩
 
 /-- A launch's site does not depend on the member the loop stands in. -/
-private theorem siteAt_inside {pt : SourcePt} {lower upper : Int} {inside inside' : Option MemberAt}
-    (role : pt.caller = some (.launch lower upper inside)) :
-    c.siteAt { pt with caller := some (.launch lower upper inside') } = c.siteAt pt := by
+private theorem siteAt_inside {pt : SourcePt} {range : Option (Int × Int)} {refs : List (String × Held)}
+    {inside inside' : Option MemberAt} (role : pt.caller = some (.launch range refs inside)) :
+    c.siteAt { pt with caller := some (.launch range refs inside') } = c.siteAt pt := by
   unfold SiteCode.siteAt
   congr 1
   funext s
   rw [role]
-  cases s.form <;> rfl
+  cases s.form <;> cases range <;> rfl
 
 private theorem next_placed {w : MemberAt} (hw : c.hasMember w = true) {q : SourcePt} (h : Bare c q) :
     c.Placed (w.next q) := by
   unfold MemberAt.next
   split
-  · rcases h with none | ⟨lower, upper, role, site⟩
+  · rcases h with none | ⟨range, refs, role, site⟩
     · simp only [none]
       exact hw
     · simp only [role]
@@ -946,9 +947,9 @@ private theorem control_placed {w : MemberAt} (hw : c.hasMember w = true) (own :
   | endExecution _ _ _ => exact True.intro
   | close _ _ _ | input _ _ => exact h.elim
 
-private theorem isLoop_site {fn : String} {q : SPos} (h : c.isLoop fn q = true) (phase : Nat) (lower upper : Int)
-    (inside : Option MemberAt) :
-    (c.siteAt { fn, pos := q, phase, caller := some (.launch lower upper inside) }).isSome = true := by
+private theorem isLoop_site {fn : String} {q : SPos} (h : c.isLoop fn q = true) (phase : Nat) (range : Int × Int)
+    (refs : List (String × Held)) (inside : Option MemberAt) :
+    (c.siteAt { fn, pos := q, phase, caller := some (.launch (some range) refs inside) }).isSome = true := by
   unfold SiteCode.isLoop at h
   obtain ⟨s, hs, at_⟩ := List.any_eq_true.mp h
   simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at at_
@@ -959,6 +960,12 @@ private theorem isLoop_site {fn : String} {q : SPos} (h : c.isLoop fn q = true) 
   cases kind : s.form with
   | run => exact absurd kind form
   | loop | certified => simp [fnEq, first]
+
+private theorem readRefs_ends {K : Control SourcePt → Prop} {out : String → Prop} (home : String → ActId)
+    {k : List (String × Held) → Row SourcePt} (rest : ∀ refs, RowEnds K out (k refs)) :
+    ∀ (names : List String) (read : List (String × Held)), RowEnds K out (readRefs home names read k)
+  | [], read => rest read
+  | _ :: names, _ => .read _ _ fun _ => readRefs_ends home rest names _
 
 theorem plainRow_ends (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt}
     (plain : pt.caller = none) (act : ActId) :
@@ -978,7 +985,7 @@ theorem plainRow_ends (texts : ReaderTexts c.base.params c.base.source) {pt : So
       · refine .read _ _ fun _ => .read _ _ fun _ => ?_
         split
         · split
-          · exact .finish _ (.inr ⟨_, _, rfl, isLoop_site loop _ _ _ _⟩)
+          · exact readRefs_ends _ (fun _ => .finish _ (.inr ⟨_, _, rfl, isLoop_site loop _ _ _ _⟩)) _ _
           · exact .finish _ (.inl plain)
         · exact .outside _ (by decide +kernel)
     · split
@@ -1018,7 +1025,7 @@ private theorem siteRow_ends (formed : SitesFormed c) {s : SourceSite} {pt : Sou
   obtain ⟨f, fn, sound⟩ := formed s hs
   have loop : s.form ≠ .run → RowEnds (Control.Settled c.Placed) Fine (siteRow c.base.params c.base.source s pt act) := by
     intro form
-    have region : ∀ pi, c.hasMember (loopMember s.fn pt.inside act s.first pi) = true := by
+    have region : ∀ pi, c.hasMember (loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))) = true := by
       intro pi
       unfold SiteCode.hasMember loopMember
       rw [Bool.or_eq_true]
@@ -1028,11 +1035,11 @@ private theorem siteRow_ends (formed : SitesFormed c) {s : SourceSite} {pt : Sou
       exact List.any_eq_true.mpr ⟨s, hs, by simp [form]⟩
     have row : RowEnds (Control.Settled c.Placed) Fine
         (match posInfo f s.first, enterWith f.body s.first 0, pt.caller with
-          | some pi, some (first, _), some (.launch lower upper _) =>
-            let w := loopMember s.fn pt.inside act s.first pi
+          | some pi, some (first, _), some (.launch (some (lower, upper)) _ _) =>
+            let w := loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))
             .finish (.overlap ((List.range (upper - lower).toNat).map fun (k : Nat) =>
                 (w.next { fn := s.fn, pos := first.1, phase := first.2 },
-                  (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: w.inputs)) []
+                  (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) :: (w.inputs ++ pt.refs))) []
               (backTo pt.inside { fn := s.fn, pos := s.first, phase := leavePhase 1 }))
           | _, _, _ => .outside whyNormalExit) := by
       split
@@ -1047,8 +1054,19 @@ private theorem siteRow_ends (formed : SitesFormed c) {s : SourceSite} {pt : Sou
       exact row
   by_cases form : s.form = .run
   · simp only [form] at sound
-    obtain ⟨ms, launch, each⟩ := mapM_ok_each (sound.2 pt.inside act)
+    obtain ⟨ms, launch, each⟩ := mapM_ok_each (sound.2 pt.inside act pt.refs)
     simp only [siteRow, fn, form, launch]
+    split
+    rotate_left
+    · refine readRefs_ends _ (fun refs => .finish _ ?_) _ _
+      show (c.siteAt { pt with caller := some (.launch none refs pt.inside) }).isSome = true ∧
+        ∀ w, pt.inside = some w → c.hasMember w = true
+      refine ⟨?_, held⟩
+      unfold SiteCode.siteAt
+      rw [List.find?_isSome]
+      have at_ := List.find?_some site
+      simp only [Bool.and_eq_true] at at_
+      exact ⟨s, hs, by simp [form, at_.1.1, at_.1.2]⟩
     split
     · exact .outside _ (by decide +kernel)
     · refine .finish _ ⟨fun e he => ?_, rfl, backTo_placed held rfl⟩

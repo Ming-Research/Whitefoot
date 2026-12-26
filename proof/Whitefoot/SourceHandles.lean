@@ -416,20 +416,40 @@ end Composition
 
 /-! ## A source's code with sites -/
 
+/-- A launching point holds references alone. -/
+theorem SourcePt.refs_isRef (pt : SourcePt) : ∀ x ∈ pt.refs, x.2.targets.isSome = true := by
+  intro x hx
+  unfold SourcePt.refs at hx
+  split at hx
+  · have ok := (List.mem_filter.mp hx).2
+    simp only [Bool.and_eq_true] at ok
+    exact ok.1.1
+  · cases hx
+
+/-- A reference carries no handle. -/
+private theorem ref_noHandle {P : Type} {m : Machine P} {h : Held} (isRef : h.targets.isSome = true)
+    (shared : m.holdsShared h = true) : False := by
+  cases h with
+  | owned _ => simp [Held.targets] at isRef
+  | ref _ _ | range _ _ _ => simp [Machine.holdsShared, Held.handleList] at shared
+
 /-- A site's entry gives its member references alone. -/
 theorem siteMember_refs {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn}
-    {inside : Option MemberAt} {act : ActId} {p : SPos} {entry : SourcePt × List (String × Held)}
-    (h : siteMember prm src s f inside act p = .ok entry) :
-    ∀ arg ∈ entry.2, ∃ q, arg.2 = Held.ref q := by
+    {inside : Option MemberAt} {act : ActId} {refs : List (String × Held)} {p : SPos}
+    {entry : SourcePt × List (String × Held)} (given : ∀ x ∈ refs, x.2.targets.isSome = true)
+    (h : siteMember prm src s f inside act refs p = .ok entry) :
+    ∀ arg ∈ entry.2, arg.2.targets.isSome = true := by
   unfold siteMember at h
   repeat' split at h
   all_goals first
     | (cases h; done)
     | (cases h
        intro arg listed
-       simp only [memberBindings, MemberAt.inputs, List.mem_map] at listed
-       obtain ⟨_, _, rfl⟩ := listed
-       exact ⟨_, rfl⟩)
+       rcases List.mem_append.mp listed with listed | listed
+       · simp only [memberBindings, MemberAt.inputs, List.mem_map] at listed
+         obtain ⟨_, _, rfl⟩ := listed
+         rfl
+       · exact given arg listed)
 
 /-- A launch of a source's code hands its members no handle, whatever the
 views: it gives them references and, in a counted loop, a value of the binder,
@@ -439,29 +459,27 @@ theorem siteCode_launchValuesCovered {Q : Type} (c : SiteCode) (env : Env) (J : 
   intro _ _ _ _ _ _ _ _ _ _ entry arg _ _ _ _ _ row _ at_ given shared
   obtain ⟨s, _, ⟨_, _, made⟩, _⟩ := SiteCode.launch_row row
   have mem := List.mem_of_getElem? at_
-  have loop : (∃ pi, ∃ inputs : List (String × Held), (∀ a ∈ inputs, ∃ q, a.2 = Held.ref q) ∧
+  have loop : (∃ pi, ∃ inputs : List (String × Held), (∀ a ∈ inputs, a.2.targets.isSome = true) ∧
       ∃ v : Int, entry.2 = (loopBinder pi s.first, Held.owned (.int 64 false v)) :: inputs) → False := by
     rintro ⟨_, inputs, refs, v, eq⟩
     rw [eq] at given
     rcases List.mem_cons.mp given with rfl | given
     · simp [Machine.holdsShared, Held.handleList, Owned.handles] at shared
-    · obtain ⟨_, isRef⟩ := refs arg given
-      rw [isRef] at shared
-      simp [Machine.holdsShared, Held.handleList] at shared
+    · exact ref_noHandle (refs arg given) shared
   cases form : s.form with
   | run =>
     simp only [form] at made
     obtain ⟨_, _, made⟩ := SourceCopies.mapM_ok_mem made entry mem
-    obtain ⟨_, isRef⟩ := siteMember_refs made arg given
-    rw [isRef] at shared
-    simp [Machine.holdsShared, Held.handleList] at shared
+    exact (ref_noHandle (siteMember_refs (SourcePt.refs_isRef _) made arg given) shared).elim
   | loop | certified =>
     simp only [form] at made
     obtain ⟨pi, _, each⟩ := made
     refine (loop ⟨pi.stmt, _, ?_, each entry mem⟩).elim
     intro a ha
-    obtain ⟨_, _, rfl⟩ := List.mem_map.mp ha
-    exact ⟨_, rfl⟩
+    rcases List.mem_append.mp ha with ha | ha
+    · obtain ⟨_, _, rfl⟩ := List.mem_map.mp ha
+      rfl
+    · exact SourcePt.refs_isRef _ a ha
 
 section Source
 variable {Q Ty : Type} {c : SiteCode} {env : Env} {J : Judges Q} {views : SourcePt → SiteView Q}

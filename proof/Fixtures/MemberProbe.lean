@@ -16,20 +16,34 @@ turn. At each machine the rows a member runs name places of its own frame or
 that it was given (`rowsStayLocalAt`, `soloRowsAt`), and no two accesses race.
 
 The controls make members that write one place overlap by a site written by
-hand, which the judgment refuses, and end otherwise on some schedule. -/
+hand, which the judgment refuses, and end otherwise on some schedule.
+
+A member is given the reference variables it names by their values, read before
+the launch. That asks nothing of what they refer to (`moved`): a member that
+does not use one runs, whatever became of its referent, and one that does stops
+where the source stops. -/
 
 namespace MemberProbe
 
 open Kernel DerivedSites
 
+/-- The bindings of a function whose whole value some statement moves. -/
+def movedOut (f : SourceFn) : List String :=
+  (fnPositions f).flatMap fun p =>
+    ((stmtAt f.body p).toList.flatMap fun s => s.stmt.subtrees).filterMap fun
+      | .node "atom" [.leaf _, .node "place" [.node "pbase" [.leaf x]]] => (scopeAt f p).lookup x.text
+      | _ => none
+
 /-- A source's rows with the second case's parameters, where every edge
-releases each binding it leaves but the reference parameters: none of a
-program here holds a handle. -/
+releases each binding it leaves but the reference variables and those moved
+out: none of a program here holds a handle. -/
 def codeOf (source : Source) : SourceCodeK :=
   { source, params := { secondCaseParams with
       release := fun pt act gone =>
-        let refs := ((source.fn? pt.fn).map (·.refParams)).getD []
-        let owned := gone.filter fun x => !(refs ++ refs.map entryName).contains x
+        let kept := match source.fn? pt.fn with
+          | some f => gone.filter (isReference f 8) ++ f.refParams.map entryName ++ movedOut f
+          | none => []
+        let owned := gone.filter fun x => !kept.contains x
         owned.map fun x => (Place.binding act x, secondCaseWalk) } }
 
 def taking : Env := { overlap := fun _ _ => true }
@@ -72,6 +86,13 @@ structure Program where
   watch : List Watched
   /-- Whether every schedule is walked. -/
   every : Bool := false
+  /-- The sites, where they are not the derived ones. -/
+  sites : Option (List SourceSite) := none
+
+def Program.code (p : Program) : SiteCode :=
+  match p.sites with
+  | some sites => ⟨codeOf p.source, sites⟩
+  | none => siteCodeOf (codeOf p.source)
 
 def fuel : Nat := 400
 
@@ -84,7 +105,7 @@ def reference (p : Program) : Option (List (Option Held) × Machine SourcePt) :=
 
 /-- What is wrong with a program's executions. -/
 def wrong (p : Program) : List String :=
-  let c := siteCodeOf (codeOf p.source)
+  let c := p.code
   let ps := placesOf p.watch
   let expected := p.watch.map fun (_, _, v) => some v
   match reference p with
@@ -114,6 +135,24 @@ def rows : Source :=
     ["alias exit_status = std::process::exit_status;"]
     ["fn main() -> status: std::process::ExitStatus pure {", array "a" 64,
       "  fill(a: &a, words: 4_u64, count: 3_u64);", "  return exit_status(code: 0_u8);", "}"]
+
+/-- A program whose `main` calls `f` with a reference `r` to its local, which
+the line `local_` declares. `row` is the rest of the header of `f` and `body`
+its statements; `others` are the other functions. -/
+def given (local_ row : String) (body others : List String) : Source :=
+  programOf (["alias exit_status = std::process::exit_status;"] ++ others ++
+    [s!"fn f(r: {row} \{"] ++ body ++ ["  return unit;", "}",
+      "fn main() -> status: std::process::ExitStatus pure {", local_, "  f(r: &a);",
+      "  return exit_status(code: 0_u8);", "}"])
+
+/-- Two statements after `r`'s referent is moved away. The first uses `r` only
+where `y` is `n`. -/
+def moved (n : Nat) : Program :=
+  { name := s!"a reference to a moved value, used where y is {n}",
+    source := mainOf [array "a" 3, "  let y = 0_u64;", "  let z = 0_u64;", "  let r = &a;", "  let b = move a;",
+      s!"  if y == {n}_u64 \{", "    let v = r^[0_u64];", "  }", "  set z = 3_u64;"],
+    watch := [("z", [2], u64V 3), ("b", [4], cells [0, 0, 0])],
+    sites := some [{ fn := "main", first := [5], count := 2 }] }
 
 def programs : List Program := [
   { name := "two declarations", source := mainOf ["  let x = 1_u64;", "  let y = 2_u64;"],
@@ -146,7 +185,29 @@ def programs : List Program := [
       "  let x = 1_u64;", "  let y = 2_u64;"]),
     watch := [("a", [0], cells [0, 0, 0]), ("x", [2], u64V 1)] },
   { name := "rows of a width the caller gives", source := rows,
-    watch := [("a", [0], cells ((List.range 64).map fun k => if k == 4 then 1 else if k == 8 then 2 else 0))] }]
+    watch := [("a", [0], cells ((List.range 64).map fun k => if k == 4 then 1 else if k == 8 then 2 else 0))] },
+  { name := "two elements through a reference",
+    source := given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
+      ["  set r^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"] [],
+    watch := [("a", [0], cells [1, 2, 0])], every := true },
+  { name := "a loop through a reference beside another, each a site inside a member",
+    source := given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)"
+      ([array "b" 3] ++ times 3 ["    set r^[i] = i;"] ++ times 3 ["    set b[i] = i;"]) [],
+    watch := [("a", [0], cells [0, 1, 2])] },
+  { name := "two calls that read through a reference",
+    source := given "  let a = 7_u64;" "&u64) -> result: unit reads(r)"
+      ["  let b = 0_u64;", "  let c = 0_u64;", "  put(s: &b, v: r^);", "  put(s: &c, v: r^);"]
+      ["fn put(s: &u64, v: u64) -> result: unit writes(s) {", "  set s^ = v;", "  return unit;", "}"],
+    watch := [("a", [0], u64V 7)] },
+  moved 1]
+
+/-- Whether a program stops before its end, in order and with its site taken,
+in a member. -/
+def stops (p : Program) : Bool :=
+  [({} : Env), taking].all fun env => picks.all fun pick =>
+    match along p.code env.unordered pick (fun _ => true) [] fuel true [] (Machine.start p.code) with
+    | some (_, _, m) => m.ended.isNone && !m.members.isEmpty && (reference p).any (·.2.ended.isNone)
+    | none => false
 
 /-- Whether some schedule of a program with a site written by hand ends with
 other values than the source: its members write one place. -/
@@ -171,6 +232,7 @@ def controls : List (Program × SourceSite) := [
 
 #eval show IO Unit from do
   let problems := programs.flatMap wrong ++
+    (if stops (moved 0) then [] else ["a use of a reference to a moved value does not stop"]) ++
     (controls.filter fun (p, s) => !differs p s).map fun (p, _) => s!"{p.name}: no schedule ends otherwise"
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 

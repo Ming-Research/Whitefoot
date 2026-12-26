@@ -1209,6 +1209,37 @@ private theorem outerNames_plain {inside : Option MemberAt} {act : ActId} {names
   obtain ⟨n, hn, rfl⟩ := List.mem_map.mp hx
   exact h n hn
 
+/-- The references a launching point holds name no copy. -/
+private theorem refs_plain (pt : SourcePt) : ArgsPlain pt.refs := by
+  intro x hx
+  unfold SourcePt.refs at hx
+  split at hx
+  · have ok := (List.mem_filter.mp hx).2
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at ok
+    exact ⟨ok.1.2, fun p hp => List.all_eq_true.mp ok.2 p hp⟩
+  · cases hx
+
+private theorem args_append {as bs : List (String × Held)} (h : ArgsPlain as) (h' : ArgsPlain bs) :
+    ArgsPlain (as ++ bs) := fun a ha => (List.mem_append.mp ha).elim (h a) (h' a)
+
+private theorem usedRefs_plain {f : SourceFn} (hf : FnNames f) (ps : List SPos) : NamesPlain (usedRefs f ps) := by
+  unfold usedRefs
+  split
+  · exact fun _ no => nomatch no
+  · intro n hn
+    obtain ⟨t, _, e⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp (List.mem_filter.mp hn).1)
+    try dsimp only at e
+    split at e
+    · exact (SourceNames.scopeAt hf _).lookup e
+    · cases e
+
+private theorem readRefs_plain (home : String → ActId) {k : List (String × Held) → Row SourcePt}
+    (rest : ∀ refs, RowPlain (k refs)) :
+    ∀ (names : List String) (read : List (String × Held)), NamesPlain names → RowPlain (readRefs home names read k)
+  | [], read, _ => rest read
+  | n :: names, _, plain => .read (binding_plain (plain n List.mem_cons_self)) fun _ _ =>
+      readRefs_plain home rest names _ fun x hx => plain x (List.mem_cons_of_mem _ hx)
+
 private theorem siteRow_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : SourcePt) (act : ActId) :
     RowPlain (siteRow prm src s pt act) := by
   unfold siteRow
@@ -1218,29 +1249,33 @@ private theorem siteRow_plain (rd : ReaderNames prm src) (s : SourceSite) (pt : 
     have hf := fnOf rd.source fn
     split
     · split
-      · exact .outside _
-      · rename_i ms launch
-        split
+      · split
         · exact .outside _
-        · refine finishOverlap fun e he => ?_
-          obtain ⟨p, _, eq⟩ := mapM_ok_mem launch e he
-          unfold siteMember at eq
-          repeat' split at eq
-          all_goals first
-            | (cases eq; done)
-            | (cases eq
-               exact memberArgs (posInfo_plain hf (by assumption)).scope act)
-            | (cases eq
-               exact inputs_plain (outerNames_plain (posInfo_plain hf (by assumption)).here))
+        · rename_i ms launch
+          split
+          · exact .outside _
+          · refine finishOverlap fun e he => ?_
+            obtain ⟨p, _, eq⟩ := mapM_ok_mem launch e he
+            unfold siteMember at eq
+            repeat' split at eq
+            all_goals first
+              | (cases eq; done)
+              | (cases eq
+                 exact args_append (memberArgs (posInfo_plain hf (by assumption)).scope act) (refs_plain pt))
+              | (cases eq
+                 exact args_append (inputs_plain (outerNames_plain (posInfo_plain hf (by assumption)).here))
+                   (refs_plain pt))
+      · exact readRefs_plain _ (fun _ => .finish rfl rfl) _ _ (usedRefs_plain hf _)
     · split
-      · rename_i pi _ _ _ _ info _ _
+      · rename_i info _ _
         have hp := posInfo_plain hf info
         refine finishOverlap fun e he => ?_
         obtain ⟨_, _, rfl⟩ := List.mem_map.mp he
         intro a ha
         rcases List.mem_cons.mp ha with rfl | ha
         · exact ⟨binder_plain (binder hp.stmt 0) _, owned_plain _⟩
-        · exact inputs_plain (outerNames_plain fun x hx => hp.header x (List.mem_filter.mp hx).1) a ha
+        · exact args_append
+            (inputs_plain (outerNames_plain fun x hx => hp.header x (List.mem_filter.mp hx).1)) (refs_plain pt) a ha
       · exact .outside _
 
 /-- The rows of a source's points outside any member are plain. -/
@@ -1260,7 +1295,9 @@ private theorem plainRow_plain {c : SiteCode} (rd : ReaderNames c.base.params c.
         refine .read (binding_plain (binder_plain (binder hp.stmt 0) _)) fun _ _ =>
           .read (binding_plain (hidden _ _)) fun _ _ => ?_
         split
-        · split <;> exact .finish rfl rfl
+        · split
+          · exact readRefs_plain _ (fun _ => .finish rfl rfl) _ _ (usedRefs_plain hf _)
+          · exact .finish rfl rfl
         · exact .outside _
     · split
       · exact plain_edge hf rd noNames fun _ no => nomatch no

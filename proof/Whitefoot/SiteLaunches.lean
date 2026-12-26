@@ -79,11 +79,12 @@ theorem Place.renamed_overlaps {g : Root → Root} (inverse : ∀ r, g (g r) = r
 
 /-- The activation that holds the binding `n`, as a frame of activation `act`
 names it: that of the member it stands in, for one declared outside, or for the
-reference a parameter declared outside was given (`entryName`). -/
+reference a parameter declared outside was given (`entryName`), but its own for
+a reference variable the member was given the value of. -/
 def ownerOf (inside : Option MemberAt) (act : ActId) (n : String) : ActId :=
   match inside with
   | none => act
-  | some w => ((w.outer.find? fun e => e.1 == n || entryName e.1 == n).map (·.2)).getD act
+  | some w => if w.given.contains n then act else ((w.outer.find? fun e => e.1 == n || entryName e.1 == n).map (·.2)).getD act
 
 /-! ## The values of a member's offsets -/
 

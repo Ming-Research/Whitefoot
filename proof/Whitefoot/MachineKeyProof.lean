@@ -129,6 +129,7 @@ theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.par
       repeat' first
         | exact .outside _
         | exact .finish _ True.intro
+        | exact readRefs_finishes _ (fun _ => .finish _ True.intro) _ _
         | split
     · unfold sourceRowOf sourceRowWith
       rw [role]
@@ -159,13 +160,14 @@ theorem siteRowsFixed (c : SiteCode) {W : Owned → List ObjId} (hw : c.base.par
   · have none : ∀ w, pt.caller ≠ some (.member w) := fun w role => member ⟨w, role⟩
     refine c.rowAt_cases pt act (fun s _ => ?_) ((sourceRowOf_fixed hw posInfo pt act).mono (outside none))
       (fun _ => (plain pt).mono (outside none)) (.finish _ True.intro)
-      (fun _ _ _ _ => memberCallRow_finishes (fun _ _ _ _ => True.intro) _ _ _ _)
+      (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
       fun w role _ => absurd role (none w)
     unfold siteRow
     dsimp only
     repeat' first
       | exact .outside _
       | exact .finish _ True.intro
+      | exact readRefs_finishes _ (fun _ => .finish _ True.intro) _ _
       | split
 
 namespace MachineKey

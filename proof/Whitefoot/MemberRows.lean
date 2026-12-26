@@ -9,7 +9,9 @@ a point names every binding in the activation that runs it, so a binding
 declared outside the member would be looked for in the wrong one. This file
 moves each such name to the activation it belongs to (`MemberAt.row`) and
 changes nothing else: the reads, their order, the values computed and the
-controls are the source row's.
+controls are the source row's. A reference variable declared outside is read in
+the member's own activation, where the launch put its value: what the member
+reaches through it is then a place of a reference its own frame holds.
 
 A transfer that leaves the member's region ends the member, whatever it goes
 to (`MemberAt.next`); where control goes after the site is the launching
@@ -27,7 +29,11 @@ variable (w : MemberAt) (own : ActId)
 def isOuter (n : String) : Bool := (w.outer.lookup n).isSome
 
 /-- The activation a binding named by a row of the member belongs to. -/
-def home (n : String) : ActId := (w.outer.lookup n).getD own
+def owner (n : String) : ActId := (w.outer.lookup n).getD own
+
+/-- The activation whose binding a row of the member reads under a name: its
+own for a reference variable the launch gave it the value of. -/
+def home (n : String) : ActId := if w.given.contains n then own else w.owner own n
 
 /-- The place a row of the member names. -/
 def place (p : Place) : Place :=
@@ -59,7 +65,7 @@ transfer out of it, the member's end. -/
 def next (q : SourcePt) : SourcePt :=
   if w.region.isPrefixOf q.pos then
     match q.caller with
-    | some (.launch lower upper _) => { q with caller := some (.launch lower upper (some w)) }
+    | some (.launch range refs _) => { q with caller := some (.launch range refs (some w)) }
     | _ => { q with fn := w.fn, caller := some (.member w) }
   else { fn := w.fn, pos := w.region, phase := memberReturnPhase, caller := some (.member w) }
 
@@ -120,7 +126,7 @@ end MemberAt
 /-- The activation each binding belongs to that the running activation `act`
 names in the member it runs in, or outside any. -/
 def outerNames (inside : Option MemberAt) (act : ActId) (names : List String) : List (String × ActId) :=
-  names.map fun n => (n, (inside.map fun w => w.home act n).getD act)
+  names.map fun n => (n, (inside.map fun w => w.owner act n).getD act)
 
 /-- A point of the member a launch stands in, or of no member. -/
 def backTo (inside : Option MemberAt) (q : SourcePt) : SourcePt :=

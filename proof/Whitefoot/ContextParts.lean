@@ -104,8 +104,8 @@ loop is one, with a body to enter. -/
 def SitesFormed (c : SiteCode) : Prop :=
   ∀ s ∈ c.sites, ∃ f, c.base.source.fn? s.fn = some f ∧
     match s.form with
-    | .run => 2 ≤ s.count ∧ ∀ (inside : Option MemberAt) (act : ActId), ∀ p ∈ s.positions,
-        ∃ e, siteMember c.base.params c.base.source s f inside act p = .ok e
+    | .run => 2 ≤ s.count ∧ ∀ (inside : Option MemberAt) (act : ActId) (refs : List (String × Held)), ∀ p ∈ s.positions,
+        ∃ e, siteMember c.base.params c.base.source s f inside act refs p = .ok e
     | _ => ∃ pi, posInfo f s.first = some pi ∧ pi.stmt.prod = "for_stmt" ∧
         (enterWith f.body s.first 0).isSome = true
 

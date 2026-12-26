@@ -81,6 +81,12 @@ def expected : List (String × Source × List Listed) := [
     mainOf (words ++ ["  let r = &x;", "  set y = 1_u64;"]), [lets]),
   ("nor is one that rebinds a reference (#2116)",
     mainOf (words ++ ["  let r = &x;", "  set r = &y;", "  let z = 1_u64;"]), [lets]),
+  ("nor one that rebinds it in a branch (#2116)",
+    mainOf (words ++ ["  let r = &x;", "  if x == 0_u64 {", "    set r = &y;", "  }", "  let z = 1_u64;"]), [lets]),
+  ("an iteration that rebinds an outer reference is no member (#2116)",
+    mainOf (words ++ ["  let r = &x;"] ++ times 2 ["    set r = &y;"]), [lets]),
+  ("one that leaves the reference as it is", mainOf (words ++ ["  let r = &x;"] ++ times 2 ["    let z = i;"]),
+    [lets, ([3], 1, .loop)]),
   ("the same without the reference", mainOf (words ++ ["  let z = 1_u64;", "  set y = 1_u64;"]),
     [([0], 3, .run)])]
 

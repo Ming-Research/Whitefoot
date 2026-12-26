@@ -8,7 +8,8 @@ import Whitefoot.ConcurrencyProof.FirstFrames
 
 What the rows of a source's code with sites (`SiteCode`) give the statements
 about its launches. Only the row of a site launches one, and it reads no
-store (`siteCode_sitesAnyStore`), so a site has the view of its place at every
+store: the step before it reads what the members are given, and the launching
+point holds it (`siteCode_sitesAnyStore`). So a site has the view of its place at every
 machine from the one a frame stands at it. A member's first frame stands at a
 point of a member (`SourcePt.OfMember`), whose row makes no self-tail transfer
 (`firstFramesMakeNoTail`): the transfers of the program are made in the
@@ -57,20 +58,21 @@ theorem SiteCode.rowAt_straight (c : SiteCode) (pt : SourcePt) (act : ActId) :
 
 /-- The members a site launches from a point: the entries `siteMember` gives a
 run's statements, or iterations of a counted loop, each with a value of its
-binder. -/
+binder and the references the point holds. -/
 def SourceSite.Launches (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (act : ActId)
     (ms : List (SourcePt × List (String × Held))) : Prop :=
   ∃ f, src.fn? s.fn = some f ∧
     match s.form with
-    | .run => s.positions.mapM (siteMember prm src s f pt.inside act) = .ok ms
+    | .run => s.positions.mapM (siteMember prm src s f pt.inside act pt.refs) = .ok ms
     | _ => ∃ pi, posInfo f s.first = some pi ∧ ∀ e ∈ ms, ∃ v : Int,
         e.2 = (loopBinder pi.stmt s.first, Held.owned (.int 64 false v)) ::
-          (loopMember s.fn pt.inside act s.first pi).inputs
+          ((loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))).inputs ++ pt.refs)
 
-/-- The row of a site stops for a reason of its own or launches the site's
-members, with no cell. -/
+/-- The row of a site stops for a reason of its own, goes on to the point that
+holds what the members are given, or launches the site's members, with no
+cell. -/
 theorem siteRow_launches (prm : RowParams) (src : Source) (s : SourceSite) (pt : SourcePt) (act : ActId) :
-    (∃ why, siteRow prm src s pt act = .outside why) ∨
+    (∃ why, siteRow prm src s pt act = .outside why) ∨ RowFinishes Control.Straight (siteRow prm src s pt act) ∨
       ∃ ms next, s.Launches prm src pt act ms ∧ siteRow prm src s pt act = .finish (.overlap ms [] next) := by
   have loop : ∀ f, src.fn? s.fn = some f → s.form ≠ .run →
       (∃ why, siteRow prm src s pt act = .outside why) ∨
@@ -92,13 +94,13 @@ theorem siteRow_launches (prm : RowParams) (src : Source) (s : SourceSite) (pt :
         | loop | certified => simp only [siteRow, fn, kind, info, into] <;>
         (first | rfl | (split <;> first | rfl | (exfalso; simp_all)))
       | some first =>
-        by_cases launch : ∃ lower upper inside, pt.caller = some (.launch lower upper inside)
-        · obtain ⟨lower, upper, inside, role⟩ := launch
+        by_cases launch : ∃ lower upper refs inside, pt.caller = some (.launch (some (lower, upper)) refs inside)
+        · obtain ⟨lower, upper, refs, inside, role⟩ := launch
           right
           refine ⟨(List.range (upper - lower).toNat).map fun (k : Nat) =>
-            ((loopMember s.fn pt.inside act s.first pi).next { fn := s.fn, pos := first.1.1, phase := first.1.2 },
+            ((loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))).next { fn := s.fn, pos := first.1.1, phase := first.1.2 },
               (loopBinder pi.stmt s.first, Held.owned (.int 64 false (lower + k))) ::
-                (loopMember s.fn pt.inside act s.first pi).inputs),
+                ((loopMember s.fn pt.inside act s.first pi (pt.refs.map (·.1))).inputs ++ pt.refs)),
             backTo pt.inside { fn := s.fn, pos := s.first, phase := leavePhase 1 }, ⟨f, fn, ?_⟩, ?_⟩
           · cases kind : s.form with
             | run => exact absurd kind form
@@ -118,25 +120,32 @@ theorem siteRow_launches (prm : RowParams) (src : Source) (s : SourceSite) (pt :
             simp only [siteRow, fn, kind, info, into]
             split
             · rename_i role
-              exact absurd ⟨_, _, _, role⟩ launch
+              exact absurd ⟨_, _, _, _, role⟩ launch
             · rfl
   cases fn : src.fn? s.fn with
   | none => exact .inl ⟨"a site in no function of the source", by simp only [siteRow, fn]⟩
   | some f =>
     by_cases form : s.form = .run
-    · cases entries : s.positions.mapM (siteMember prm src s f pt.inside act) with
-      | error why => exact .inl ⟨why, by simp only [siteRow, fn, form, entries]⟩
-      | ok ms =>
-        cases last : s.positions.getLast?.bind (fun p => (followingWith f.body p).map (p, ·)) with
-        | none => exact .inl ⟨whyNormalExit, by simp only [siteRow, fn, form, entries, last]⟩
-        | some x =>
-          refine .inr ⟨ms, _, ⟨f, fn, ?_⟩, by simp only [siteRow, fn, form, entries, last]; rfl⟩
-          simp only [form]
-          exact entries
-    · exact loop f fn form
+    · cases ready : s.ready f pt with
+      | false =>
+        refine .inr (.inl ?_)
+        simp only [siteRow, fn, form, ready, Bool.false_eq_true, ↓reduceIte]
+        exact readRefs_finishes _ (fun _ => .finish _ True.intro) _ _
+      | true =>
+        cases entries : s.positions.mapM (siteMember prm src s f pt.inside act pt.refs) with
+        | error why => exact .inl ⟨why, by simp only [siteRow, fn, form, ready, ↓reduceIte, entries]⟩
+        | ok ms =>
+          cases last : s.positions.getLast?.bind (fun p => (followingWith f.body p).map (p, ·)) with
+          | none => exact .inl ⟨whyNormalExit, by simp only [siteRow, fn, form, ready, ↓reduceIte, entries, last]⟩
+          | some x =>
+            refine .inr (.inr ⟨ms, _, ⟨f, fn, ?_⟩,
+              by simp only [siteRow, fn, form, ready, ↓reduceIte, entries, last]; rfl⟩)
+            simp only [form]
+            exact entries
+    · exact (loop f fn form).imp_right .inr
 
 /-- A row of a source's code that launches a site is the site's, and gives the
-launch whatever the store holds: a loop's header read its range one step
+launch whatever the store holds: what it gives its members was read one step
 before. -/
 theorem SiteCode.launch_row {c : SiteCode} {r : StrandReach} {pt : SourcePt} {act : ActId} {t t' : Store}
     {evs : List RowEvent} {members : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt}
@@ -145,9 +154,11 @@ theorem SiteCode.launch_row {c : SiteCode} {r : StrandReach} {pt : SourcePt} {ac
       (Code.rowAt c pt act : Row SourcePt) = .finish (.overlap members cells next) := by
   rcases c.rowAt_straight pt act with straight | ⟨s, site, row⟩
   · exact (own_execRow_finishes r straight h).elim
-  · rcases siteRow_launches c.base.params c.base.source s pt act with ⟨why, stop⟩ | ⟨ms, next', made, launch⟩
+  · rcases siteRow_launches c.base.params c.base.source s pt act with ⟨why, stop⟩ | straight | ⟨ms, next', made, launch⟩
     · rw [row, stop] at h
       cases h
+    · rw [row] at h
+      exact (own_execRow_finishes r straight h).elim
     · rw [row, launch] at h
       cases h
       exact ⟨s, site, made, rfl, row.trans launch⟩
@@ -161,7 +172,7 @@ theorem siteCode_sitesAnyStore (c : SiteCode) : SitesAnyStore (P := SourcePt) c 
 /-! ## A member's first frame -/
 
 /-- A point of a member's own: the entry of one that is a call, or the point
-the call comes back to, a point of any other member, or the launch of a loop
+the call comes back to, a point of any other member, or the launch of a site
 that stands in one. -/
 def SourcePt.OfMember (pt : SourcePt) : Prop :=
   match pt.caller with
@@ -222,8 +233,8 @@ private theorem mapM_ok_from {A B E : Type} {f : A → Except E B} :
           exact ⟨w, List.mem_cons_of_mem _ hw, eq⟩
 
 private theorem siteMember_ofMember {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn}
-    {inside : Option MemberAt} {act : ActId} {p : SPos} {e : SourcePt × List (String × Held)}
-    (h : siteMember prm src s f inside act p = .ok e) : e.1.OfMember := by
+    {inside : Option MemberAt} {act : ActId} {refs : List (String × Held)} {p : SPos}
+    {e : SourcePt × List (String × Held)} (h : siteMember prm src s f inside act refs p = .ok e) : e.1.OfMember := by
   unfold siteMember at h
   repeat' split at h
   all_goals first
@@ -241,13 +252,20 @@ private theorem siteRow_first (prm : RowParams) (src : Source) (s : SourceSite) 
   · exact .outside _
   · split
     · split
-      · exact .outside _
-      · rename_i ms launch
-        split
+      · split
         · exact .outside _
-        · refine .finish _ ⟨fun e he => ?_, fun here => backTo_ofMember here _⟩
-          obtain ⟨_, _, made⟩ := mapM_ok_from launch e he
-          exact siteMember_ofMember made
+        · rename_i ms launch
+          split
+          · exact .outside _
+          · refine .finish _ ⟨fun e he => ?_, fun here => backTo_ofMember here _⟩
+            obtain ⟨_, _, made⟩ := mapM_ok_from launch e he
+            exact siteMember_ofMember made
+      · refine readRefs_finishes _ (fun refs => .finish _ ⟨True.intro, fun here => ?_⟩) _ _
+        show SourcePt.OfMember { pt with caller := some (.launch none refs pt.inside) }
+        unfold SourcePt.OfMember
+        cases inside : pt.inside with
+        | none => exact absurd inside here
+        | some _ => exact True.intro
     · split
       · refine .finish _ ⟨fun e he => ?_, fun here => backTo_ofMember here _⟩
         obtain ⟨_, _, rfl⟩ := List.mem_map.mp he
@@ -278,7 +296,7 @@ theorem siteCode_rowsKeepFirst (c : SiteCode) : RowsKeepFirst c SourcePt.OfMembe
           have at_ := List.find?_some site
           cases form : s.form <;> simp [role, form] at at_
         | member w => simp [SourcePt.inside, role]
-        | launch lower upper inside =>
+        | launch range refs inside =>
           cases inside with
           | none =>
             rw [role] at own

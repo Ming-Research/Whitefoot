@@ -771,6 +771,12 @@ theorem sourceRowWith_namesNoWord (mk : SourcePt → List Passed → P) (prm : R
     exact atomicHeaderBy_words info prm src pt act
   all_goals exact True.intro
 
+theorem readRefs_finishes {Q : Control SourcePt → Prop} (home : String → ActId)
+    {k : List (String × Held) → Row SourcePt} (rest : ∀ refs, RowFinishes Q (k refs)) :
+    ∀ (names : List String) (read : List (String × Held)), RowFinishes Q (readRefs home names read k)
+  | [], read => rest read
+  | _ :: names, _ => .read _ _ fun _ => readRefs_finishes home rest names _
+
 /-- The header of a counted loop that is a site only goes on. -/
 theorem loopHeaderRow_finishes {Q : Control SourcePt → Prop} (goes : ∀ q, Q (.goto q)) (f : SourceFn)
     (pt : SourcePt) (act : ActId) : RowFinishes Q (loopHeaderRow f pt act) := by
@@ -779,7 +785,9 @@ theorem loopHeaderRow_finishes {Q : Control SourcePt → Prop} (goes : ∀ q, Q 
   · exact .outside _
   · refine .read _ _ fun _ => .read _ _ fun _ => ?_
     split
-    · split <;> exact .finish _ (goes _)
+    · split
+      · exact readRefs_finishes _ (fun _ => .finish _ (goes _)) _ _
+      · exact .finish _ (goes _)
     · exact .outside _
 
 /-- An edge that owes nothing of its own goes on, or ends scopes with the
@@ -819,6 +827,7 @@ theorem siteRow_finishes (prm : RowParams) (src : Source) (s : SourceSite) (pt :
   repeat' first
     | exact .outside _
     | exact .finish _ rfl
+    | exact readRefs_finishes _ (fun _ => .finish _ True.intro) _ _
     | split
 
 theorem memberCallRow_finishes {Q : Control SourcePt → Prop} (prm : RowParams) (src : Source) (pt : SourcePt)
@@ -893,6 +902,7 @@ theorem SiteCode.rowAt_namesNoWord (c : SiteCode) (pt : SourcePt) (act : ActId) 
   repeat' first
     | exact .outside _
     | exact .finish _ True.intro
+    | exact readRefs_finishes _ (fun _ => .finish _ True.intro) _ _
     | split
 
 /-! ## The premises about the code: of part L12, and of `InputsDetermineContexts` -/

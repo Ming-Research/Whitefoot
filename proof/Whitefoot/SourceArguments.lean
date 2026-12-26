@@ -151,18 +151,19 @@ theorem member_runs (hs : s ∈ c.sites) (form : s.form = .run) (hp : p ∈ s.po
 point inside `inside`. A call launched outside every member evaluates its
 operands as the source's call does; every other statement runs its own rows.
 Its inputs are references to bindings of the launching activation, or of those
-its member names. -/
+its member names, and the references `refs` that the launching point holds. -/
 structure Entered (c : SiteCode) (s : SourceSite) (f : SourceFn) (inside : Option MemberAt) (act : ActId)
-    (p : SPos) (e : SourcePt × List (String × Held)) : Prop where
+    (refs : List (String × Held)) (p : SPos) (e : SourcePt × List (String × Held)) : Prop where
   member : (inside = none ∧ e.1 = s.entry act p ∧ MemberAgrees c s act p) ∨
-    ∃ pi, posInfo f p = some pi ∧ e.1 = (runMember s.fn inside act p pi).next { fn := s.fn, pos := p } ∧
-      MemberRuns c (runMember s.fn inside act p pi)
-  inputs : ∀ b ∈ e.2, ∃ n, b = ("%arg." ++ n, Held.ref (Place.binding ((inside.map fun w => w.home act n).getD act) n))
+    ∃ pi, posInfo f p = some pi ∧ e.1 = (runMember s.fn inside act p pi (refs.map (·.1))).next { fn := s.fn, pos := p } ∧
+      MemberRuns c (runMember s.fn inside act p pi (refs.map (·.1)))
+  inputs : ∀ b ∈ e.2, b ∈ refs ∨
+    ∃ n, b = ("%arg." ++ n, Held.ref (Place.binding ((inside.map fun w => w.owner act n).getD act) n))
 
-private theorem oneMember {inside : Option MemberAt} (hs : s ∈ c.sites) (form : s.form = .run) (hp : p ∈ s.positions)
+private theorem oneMember {inside : Option MemberAt} {refs : List (String × Held)} (hs : s ∈ c.sites) (form : s.form = .run) (hp : p ∈ s.positions)
     (hf : c.base.source.fn? s.fn = some f) {e : SourcePt × List (String × Held)}
-    (ok : siteMember c.base.params c.base.source s f inside caller p = .ok e) :
-    Entered c s f inside caller p e := by
+    (ok : siteMember c.base.params c.base.source s f inside caller refs p = .ok e) :
+    Entered c s f inside caller refs p e := by
   unfold siteMember at ok
   split at ok
   · cases ok
@@ -185,16 +186,21 @@ private theorem oneMember {inside : Option MemberAt} (hs : s ∈ c.sites) (form 
         obtain ⟨⟨g, args⟩, hc⟩ := Option.isSome_iff_exists.mp (by simpa [kids] using resolved)
         exact agrees hs form hp hf hi (beq_iff_eq.mp kind) kids moves hc
     · intro b hb
+      rcases List.mem_append.mp hb with hb | hb
+      rotate_left
+      · exact .inl hb
       change b ∈ memberBindings caller pi at hb
       unfold memberBindings at hb
       obtain ⟨n, _, eq⟩ := List.mem_map.mp hb
-      exact ⟨n, eq.symm⟩
+      exact .inr ⟨n, eq.symm⟩
   · cases ok
     refine ⟨.inr ⟨pi, hi, rfl, member_runs hs form hp rfl rfl⟩, ?_⟩
     intro b hb
-    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hb
-    obtain ⟨n, _, rfl⟩ := List.mem_map.mp hx
-    exact ⟨n, rfl⟩
+    rcases List.mem_append.mp hb with hb | hb
+    · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hb
+      obtain ⟨n, _, rfl⟩ := List.mem_map.mp hx
+      exact .inr ⟨n, rfl⟩
+    · exact .inl hb
 
 private theorem bind_ok {α β : Type} {x : Except String α} {k : α → Except String β} {b : β}
     (h : (x >>= k) = .ok b) : ∃ a, x = .ok a ∧ k a = .ok b := by
@@ -202,12 +208,12 @@ private theorem bind_ok {α β : Type} {x : Except String α} {k : α → Except
   | error e => cases h
   | ok a => exact ⟨a, rfl, h⟩
 
-private theorem allMembers {inside : Option MemberAt} (hs : s ∈ c.sites) (form : s.form = .run)
+private theorem allMembers {inside : Option MemberAt} {refs : List (String × Held)} (hs : s ∈ c.sites) (form : s.form = .run)
     (hf : c.base.source.fn? s.fn = some f)
     {ps : List SPos} {ms : List (SourcePt × List (String × Held))} (sub : ps ⊆ s.positions)
-    (ok : ps.mapM (siteMember c.base.params c.base.source s f inside caller) = .ok ms) :
+    (ok : ps.mapM (siteMember c.base.params c.base.source s f inside caller refs) = .ok ms) :
     ms.length = ps.length ∧ ∀ (k : Nat) (h : k < ms.length) (h' : k < ps.length),
-      Entered c s f inside caller ps[k] ms[k] := by
+      Entered c s f inside caller refs ps[k] ms[k] := by
   induction ps generalizing ms with
   | nil =>
     simp only [List.mapM_nil] at ok
@@ -345,7 +351,7 @@ def SourceSiteArguments : Prop :=
     after = before ∧ events = acc ∧ cells = [] ∧
     (∃ f, c.base.source.fn? s.fn = some f ∧ ms.length = s.positions.length ∧
       ∀ (k : Nat) (h : k < ms.length) (h' : k < s.positions.length),
-        SiteCode.Entered c s f pt.inside caller s.positions[k] ms[k]) ∧
+        SiteCode.Entered c s f pt.inside caller pt.refs s.positions[k] ms[k]) ∧
     ∀ (m : Machine SourcePt) (st o : StrandId) (site : Nat),
       (inOrderMembers m o site 0 ms).2.map Frame.point = ms.map Prod.fst ∧
       (startMembers m st o site [] r 0 ms).1.strands.map (fun t => t.frames.map Frame.point) =
@@ -363,6 +369,12 @@ theorem sourceSiteArguments : SourceSiteArguments := by
   · cases run
   rename_i f hf
   simp only [form] at run ⊢
+  split at run
+  rotate_left
+  · exact (own_execRow_finishes (Q := fun ctl => ∀ ms cells next, ctl ≠ .overlap ms cells next) r
+      (readRefs_finishes _ (fun _ => .finish _ (by intro _ _ _ no; cases no)) _ _) run _ _ _ rfl).elim
+  rename_i ready
+  rw [ite_eq_left ready]
   split at run
   · cases run
   rename_i entries ok

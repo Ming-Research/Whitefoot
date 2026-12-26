@@ -212,23 +212,33 @@ abbrev SPos := List Nat
 
 /-- Where a member of an overlap site stands that runs its own rows: the
 function, the statement it is or the loop body it is one iteration of, and the
-activation each binding declared outside it belongs to. -/
+activation each binding declared outside it belongs to, and those of them that
+are reference variables whose value the launch gave the member, which it reads
+in its own activation. -/
 structure MemberAt where
   fn : String
   region : SPos
   outer : List (String × ActId)
+  given : List String
   deriving DecidableEq, Repr, Inhabited
+
+/-- For messages: the places a held reference names, or that it is a value. -/
+instance : Repr Held where
+  reprPrec h _ := match h.targets with
+    | some places => repr places
+    | none => "a value"
 
 /-- What ties a point to the activation that reached an overlap site. A call
 that is a member evaluates its operands in that activation (`call`). Any other
-member runs the rows of its region in an activation of its own (`member`). A
-counted loop's header, once it has read the range the loop runs over, goes to
-the point that launches the iterations (`launch`); `inside` is the member the
-loop itself stands in, if any. -/
+member runs the rows of its region in an activation of its own (`member`). The
+point that launches members (`launch`) holds what the launch gives them: for a
+counted loop the range its header read, none for a run, and the values read of
+the reference variables declared outside the site that its members name.
+`inside` is the member the site itself stands in, if any. -/
 inductive SiteCaller where
   | call (act : ActId)
   | member (w : MemberAt)
-  | launch (lower upper : Int) (inside : Option MemberAt)
+  | launch (range : Option (Int × Int)) (refs : List (String × Held)) (inside : Option MemberAt)
   deriving DecidableEq, Repr, Inhabited
 
 /-- A point of a source's code: a function, a statement's position and a

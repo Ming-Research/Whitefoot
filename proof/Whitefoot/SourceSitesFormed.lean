@@ -173,7 +173,7 @@ theorem mapM_some_of {A B : Type} {f : A → Option B} :
 private theorem member_entry {prm : RowParams} {src : Source} {s : SourceSite} {f : SourceFn} {first p : SPos}
     {outer : List SoloMember} {m : Member SitePlace × Bool}
     (h : memberOf prm src f outer (.statement first p) = some m) (inside : Option MemberAt)
-    (caller : ActId) : ∃ e, siteMember prm src s f inside caller p = .ok e := by
+    (caller : ActId) (refs : List (String × Held)) : ∃ e, siteMember prm src s f inside caller refs p = .ok e := by
   unfold memberOf at h
   dsimp only at h
   cases info : posInfo f p with
@@ -215,12 +215,12 @@ theorem sitesFormed_of_sitesOf (base : SourceCodeK) : SitesFormed (siteCodeOf ba
       | some ms =>
         refine ⟨f, fn, ?_⟩
         simp only [form]
-        refine ⟨two, fun inside act p hp => ?_⟩
+        refine ⟨two, fun inside act refs p hp => ?_⟩
         obtain ⟨m, _, view⟩ := (mapM_some_each views).2 (.statement s.first p) (by
           unfold SourceSite.solo
           rw [form]
           exact List.mem_map.mpr ⟨p, hp, rfl⟩)
-        exact member_entry view inside act
+        exact member_entry view inside act refs
   · refine ⟨f, by rw [name]; exact found, ?_⟩
     cases kind' : s.form with
     | run => exact absurd kind' form
