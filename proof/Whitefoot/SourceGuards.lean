@@ -545,24 +545,39 @@ def Control.GuardReads {P : Type} : Control P → Prop
   | .atomicBegin _ h _ => ∀ vs, (h.test vs).OnlyReads
   | _ => True
 
+private theorem test_onlyReads (w : MemberAt) (own : ActId) : ∀ {t : Test}, t.OnlyReads → (w.test own t).OnlyReads
+  | .read _ _, h => fun v => test_onlyReads w own (h v)
+  | .result _, _ => True.intro
+  | .outside _, h => h
+
+/-- A member's guard reads what the source's does, in the activations its names
+belong to. -/
+theorem MemberAt.control_guardReads (w : MemberAt) (own : ActId) {ctl : Control SourcePt} (h : ctl.GuardReads) :
+    (w.control own ctl).GuardReads := by
+  cases ctl with
+  | atomicBegin _ header _ => exact fun vs => test_onlyReads w own (h vs)
+  | _ => exact True.intro
+
 /-- Each row of an accepted source's code begins atomic statements whose
 guards only read. -/
 theorem SiteCode.rowAt_guardReads {c : SiteCode} {ty : SourceTyping}
     (accepted : sourceRejections c.base.params c.base.source ty = [])
     (texts : ReaderTexts c.base.params c.base.source) (pt : SourcePt) (act : ActId) :
     RowFinishes Control.GuardReads (Code.rowAt c pt act) := by
-  change RowFinishes Control.GuardReads (c.rowAt pt act)
-  unfold SiteCode.rowAt siteRow memberCallRow
-  repeat' first
-    | exact .outside _
-    | exact .finish _ True.intro
-    | (refine (sourceRowWith_fromSource _ _ _ _ _ _).mono fun ctl h => ?_
-       cases ctl
-       case atomicBegin =>
-         obtain ⟨rfl, stands⟩ := h
-         exact atomicHeaderBy_onlyReads accepted texts stands
-       all_goals exact True.intro)
-    | (unfold callRow; apply RowFinishes.of_withArgs; intro)
-    | split
+  have source : ∀ q, RowFinishes Control.GuardReads (sourceRowOf c.base.params c.base.source posInfo q act) := by
+    intro q
+    refine (sourceRowWith_fromSource _ _ _ _ _ _).mono fun ctl h => ?_
+    cases ctl
+    case atomicBegin =>
+      obtain ⟨rfl, stands⟩ := h
+      exact atomicHeaderBy_onlyReads accepted texts stands
+    all_goals exact True.intro
+  have plain : ∀ q, RowFinishes Control.GuardReads (c.plainRow q act) := fun q =>
+    c.plainRow_finishes q act (source q) (fun _ => True.intro) fun _ _ _ _ => True.intro
+  refine c.rowAt_cases pt act (fun s site => ?_) (source pt) (fun _ => plain pt) (.finish _ True.intro)
+    (fun _ _ _ _ => memberCallRow_finishes _ _ _ _ fun _ _ _ _ _ => True.intro)
+    fun w _ _ => w.row_finishes act (fun _ => w.control_guardReads act) (plain _)
+  refine (RowReasons.siteRow_controls site act).mono fun ctl h => ?_
+  rcases h with ⟨_, _, _, rfl⟩ | ⟨_, rfl, _⟩ <;> exact True.intro
 
 end Kernel

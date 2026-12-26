@@ -6,10 +6,10 @@ import Whitefoot.ConcurrencyProof.RunningFrames
 
 An overlap site begins each member in the member's own first activation
 [PAR-1, WAIT-2]. Where every member's entry satisfies `G`, and the row at a
-point of `G` only makes a call that comes back to a point of `G` or returns,
-the frame of that activation stands at a point of `G` as long as it lasts, and
-its strand waits for nothing while it runs (`firstFrames`). So the frame never
-makes the self-tail transfer that would end the member's activation.
+point of `G` makes no self-tail transfer and goes on at points of `G`, the
+frame of that activation stands at a point of `G` as long as it lasts
+(`firstFrames`). So the frame never makes the transfer that would end the
+member's activation.
 
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
@@ -22,12 +22,20 @@ variable {C P : Type}
 /-- Frame `f` runs in the first activation of one of the members `ms`. -/
 def FirstOf (ms : List (StrandId × MemberKey)) (f : Frame P) : Prop := f.act.2 = 0 ∧ ∃ k, (f.act.1, k) ∈ ms
 
-/-- A control a member's first frame may end a row in: a call that comes back
-to a point of `G`, or the member's return. -/
+/-- A control a member's first frame may end a row in: one that leaves the
+frame at a point of `G`, or ends the member or the execution. A self-tail
+transfer is none. -/
 def Control.StaysFirst (G : P → Prop) : Control P → Prop
-  | .call _ _ _ resume => G resume
-  | .ret _ => True
-  | _ => False
+  | .goto n | .call _ _ _ n | .start _ _ _ n _ | .join n | .joinOne _ n | .overlap _ _ n | .create _ _ _ _ n
+  | .share _ _ n | .close _ _ n | .scopeExit _ _ n | .atomicBegin _ _ n | .atomicEnd n | .host _ _ _ _ _ n
+  | .input _ n => G n
+  | .ret _ | .endExecution .. => True
+  | .tail _ _ _ => False
+
+/-- The point a waiting strand goes on at satisfies `G`. -/
+def Mode.Onward (G : P → Prop) : Mode P → Prop
+  | .run => True
+  | .joining _ _ n | .host _ _ _ n _ | .atomic _ _ _ n => G n
 
 /-- A control that begins members only at points of `G`. -/
 def Control.BeginsAt (G : P → Prop) : Control P → Prop
@@ -38,11 +46,11 @@ structure RowsKeepFirst [Code C P] (c : C) (G : P → Prop) : Prop where
   begins : ∀ pt act, RowFinishes (Control.BeginsAt G) (Code.rowAt c pt act)
   stays : ∀ pt act, G pt → RowFinishes (Control.StaysFirst G) (Code.rowAt c pt act)
 
-/-- Each first frame of a member stands at a point of `G`, and a strand that
-waits runs none. -/
+/-- Each first frame of a member stands at a point of `G`, and one that runs a
+strand that waits goes on at one. -/
 structure Strand.FirstAt (G : P → Prop) (ms : List (StrandId × MemberKey)) (st : Strand P) : Prop where
   frames : ∀ f ∈ st.frames, FirstOf ms f → G f.point
-  mode : st.mode ≠ .run → ∀ f callers, st.frames = f :: callers → ¬ FirstOf ms f
+  mode : ∀ f callers, st.frames = f :: callers → FirstOf ms f → st.mode.Onward G
 
 /-- The host's production of an outcome writes the values it gives through the
 call's arguments, and marks what it records as its own. -/
@@ -159,21 +167,29 @@ private structure Good (G : P → Prop) (m : Machine P) : Prop where
   strands : All (Strand.FirstAt G m.members) m
   numbered : ∀ x ∈ m.members, ∀ o i, x.1 = o ++ [i] → i < (m.counts o).started
 
-private theorem goto {st y : Strand P} {next : P} (h : st.FirstAt G ms) (waits : st.mode ≠ .run)
+private theorem runs {md : Mode P} (run : md = .run) {K : Frame P → List (Frame P) → Prop} :
+    ∀ f callers, K f callers → FirstOf ms f → md.Onward G := by
+  intro _ _ _ _
+  rw [run]
+  exact True.intro
+
+private theorem onward {md md' : Mode P} (eq : md = md') (on : md.Onward G) : md'.Onward G := eq ▸ on
+
+private theorem goto {st y : Strand P} {next : P} (h : st.FirstAt G ms) (on : st.mode.Onward G → G next)
     (same : y.frames = st.frames) (run : y.mode = .run) : (y.goto next).FirstAt G ms := by
   unfold Strand.goto
   split
   · rename_i f rest eq
     rw [same] at eq
-    refine ⟨cons (Q := fun g => FirstOf ms g → G g.point) (fun first => (h.mode waits f rest eq first).elim) ?_,
-      fun ne => absurd run ne⟩
+    refine ⟨cons (Q := fun g => FirstOf ms g → G g.point) (fun first => on (h.mode f rest eq first)) ?_,
+      runs run⟩
     intro g hg
     exact h.frames g (by rw [eq]; exact List.mem_cons_of_mem _ hg)
-  · exact ⟨fun f hf => h.frames f (same ▸ hf), fun ne => absurd run ne⟩
+  · exact ⟨fun f hf => h.frames f (same ▸ hf), runs run⟩
 
 private theorem alike {st y : Strand P} (h : st.FirstAt G ms) (same : y.frames = st.frames) (mode : y.mode = st.mode) :
     y.FirstAt G ms :=
-  ⟨fun f hf => h.frames f (same ▸ hf), fun ne f callers eq => h.mode (mode ▸ ne) f callers (same ▸ eq)⟩
+  ⟨fun f hf => h.frames f (same ▸ hf), fun f callers eq first => onward mode.symm (h.mode f callers (same ▸ eq) first)⟩
 
 /-- A control that launches no site. -/
 private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {ctl : Control P}
@@ -191,16 +207,17 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
   have later : ∀ g : Frame P, g.act.2 = (m.counts f.origin).acts → FirstOf ms g → G g.point := fun g eq first => by
     have zero := first.1
     omega
+  have stay : FirstOf ms f → G f.point := hst.frames f (by rw [frames]; exact List.mem_cons_self)
   cases ctl with
   | goto next =>
     simp only [applyControl] at h
     cases h
-    exact set hm ⟨moved _ rfl fun first => (hk first).elim, fun ne => absurd run ne⟩
+    exact set hm ⟨moved _ rfl hk, runs run⟩
   | call entry args dests resume =>
     simp only [applyControl] at h
     cases h
     refine set (keep hm ?_) ⟨cons (Q := fun g => FirstOf ms g → G g.point) (later _ rfl) (moved _ rfl hk),
-      fun ne => absurd run ne⟩
+      runs run⟩
     exact (OwnStep.setCounts_strands _ _ _).trans (Machine.emit_strands _ _ _)
   | ret results =>
     cases callers <;> simp only [applyControl] at h
@@ -210,13 +227,13 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
       | (cases h
          exact keep hm (Machine.emit_strands _ _ _))
       | (cases h
-         exact set (keep hm (lifecycleWrite_strands (by assumption))) ⟨none, fun ne => absurd run ne⟩)
+         exact set (keep hm (lifecycleWrite_strands (by assumption))) ⟨none, runs run⟩)
       | (cases h
          exact set (keep hm ((writePairs_strands (by assumption)).trans
            (show ((m.emit st.id (activationEnd m f.act)).dropActivation f.act).strands = m.strands from
-             Machine.emit_strands _ _ _))) ⟨below, fun ne => absurd run ne⟩)
+             Machine.emit_strands _ _ _))) ⟨below, runs run⟩)
       | (cases h
-         exact set (keep hm (Machine.lastReturn_strands _ _ _)) ⟨none, fun ne => absurd run ne⟩)
+         exact set (keep hm (Machine.lastReturn_strands _ _ _)) ⟨none, runs run⟩)
   | tail entry args rel =>
     simp only [applyControl] at h
     repeat' split at h
@@ -224,29 +241,29 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
       | (cases h; done)
       | (cases h
          refine set (keep hm ?_) ⟨cons (Q := fun g => FirstOf ms g → G g.point) (later _ rfl) below,
-           fun ne => absurd run ne⟩
+           runs run⟩
          exact (OwnStep.setCounts_strands _ _ _).trans (Machine.emit_strands _ _ _))
   | start entry args dest next walk =>
     simp only [applyControl] at h
     cases h
-    refine set ?_ ⟨moved _ rfl fun first => (hk first).elim, fun ne => absurd run ne⟩
+    refine set ?_ ⟨moved _ rfl hk, runs run⟩
     refine append (y := { id := f.origin ++ [(m.counts f.origin).started],
                           frames := [{ point := entry, act := (f.origin ++ [(m.counts f.origin).started], 0),
                                        origin := f.origin ++ [(m.counts f.origin).started] }],
                           resultTo := dest, resultRelease := walk }) hm ?_
-      ⟨cons (Q := fun g => FirstOf ms g → G g.point) (fun first => absurd first.2 fresh) none, fun ne => absurd rfl ne⟩
+      ⟨cons (Q := fun g => FirstOf ms g → G g.point) (fun first => absurd first.2 fresh) none, runs rfl⟩
     exact Machine.emit_strands _ _ _
   | join next =>
     simp only [applyControl] at h
     cases h
-    refine set hm ⟨moved _ rfl fun first => (hk first).elim, fun _ g rest eq first => ?_⟩
+    refine set hm ⟨moved _ rfl stay, fun g rest eq first => ?_⟩
     cases eq
     exact hk first
   | joinOne dest next =>
     simp only [applyControl] at h
     split at h
     · cases h
-      refine set hm ⟨moved _ rfl fun first => (hk first).elim, fun _ g rest eq first => ?_⟩
+      refine set hm ⟨moved _ rfl stay, fun g rest eq first => ?_⟩
       cases eq
       exact hk first
     · cases h
@@ -256,27 +273,27 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     split at h
     · cases h
       exact set (keep hm ((OwnStep.setCounts_strands _ _ _).trans (create_strands (by assumption))))
-        ⟨moved _ rfl fun first => (hk first).elim, fun ne => absurd run ne⟩
+        ⟨moved _ rfl hk, runs run⟩
     · cases h
   | share o dest next =>
     simp only [applyControl] at h
     split at h
     · cases h
       exact set (keep hm (OwnStep.share_strands (by assumption)))
-        ⟨moved _ rfl fun first => (hk first).elim, fun ne => absurd run ne⟩
+        ⟨moved _ rfl hk, runs run⟩
     · cases h
   | close handle dest next =>
     simp only [applyControl] at h
     split at h
     · cases h
       exact set (keep hm (OwnStep.close_strands (by assumption)))
-        ⟨moved _ rfl fun first => (hk first).elim, fun ne => absurd run ne⟩
+        ⟨moved _ rfl hk, runs run⟩
     · cases h
   | scopeExit ends rel next =>
     simp only [applyControl] at h
     split at h
     · cases h
-      refine set (keep hm ?_) ⟨moved _ rfl fun first => (hk first).elim, fun ne => absurd run ne⟩
+      refine set (keep hm ?_) ⟨moved _ rfl hk, runs run⟩
       split
       · rfl
       · exact Machine.emit_strands _ _ _
@@ -287,7 +304,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     all_goals first
       | (cases h; done)
       | (cases h
-         refine set (keep hm (OwnStep.begin_strands (by assumption))) ⟨hst.frames, fun _ g rest eq first => ?_⟩
+         refine set (keep hm (OwnStep.begin_strands (by assumption))) ⟨hst.frames, fun g rest eq first => ?_⟩
          have eq : st.frames = g :: rest := eq
          rw [frames] at eq
          cases eq
@@ -297,7 +314,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     split at h
     · cases h
       exact set (keep hm (OwnStep.complete_strands _ (by assumption)))
-        ⟨moved _ rfl fun first => (hk first).elim, fun ne => absurd run ne⟩
+        ⟨moved _ rfl hk, runs run⟩
     · cases h
   | host fn args waits dest writes next =>
     simp only [applyControl] at h
@@ -305,7 +322,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     · split at h
       · cases h
       · cases h
-        refine set (keep hm ?_) ⟨moved _ rfl fun first => (hk first).elim, fun _ g rest eq first => ?_⟩
+        refine set (keep hm ?_) ⟨moved _ rfl hk, fun g rest eq first => ?_⟩
         · exact (Machine.emit_strands _ _ _).trans rfl
         cases eq
         exact hk first
@@ -317,14 +334,14 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
           cases h
           exact set (keep hm ((lifecycleWrite_strands stored).trans ((writePairs_strands wrote).trans
             ((Machine.emit_strands _ _ _).trans rfl))))
-            ⟨moved _ rfl fun first => (hk first).elim, fun ne => absurd run ne⟩
+            ⟨moved _ rfl hk, runs run⟩
         · cases h
   | input dest next =>
     simp only [applyControl] at h
     split at h
     · cases h
       exact set (keep hm ((OwnStep.setCounts_strands _ _ _).trans (lifecycleWrite_strands (by assumption))))
-        ⟨moved _ rfl fun first => (hk first).elim, fun ne => absurd run ne⟩
+        ⟨moved _ rfl hk, runs run⟩
     · cases h
   | endExecution fn args status dest =>
     simp only [applyControl] at h
@@ -342,7 +359,7 @@ private theorem site {env : Env} {st : Strand P} {f : Frame P} {callers : List (
     (used : ∀ y ∈ m.strands, ∀ g ∈ y.frames, ∀ i, g.act.1 = f.origin ++ [i] → i < (m.counts f.origin).started)
     (own : ∀ g ∈ st.frames, ∀ i, g.act.1 = f.origin ++ [i] → i < (m.counts f.origin).started)
     (grow : ∀ o, (m.counts o).started ≤ (n.counts o).started) (entries : ∀ e ∈ members, G e.1)
-    (hk : ¬ FirstOf m.members f) : Good G n := by
+    (hk : FirstOf m.members f → G next) : Good G n := by
   -- An activation that was there is no new member's.
   have old : ∀ {ms' : List (StrandId × MemberKey)} {b : Nat} {g : Frame P},
       (∀ x ∈ ms', x ∈ m.members ∨ ∃ j, (m.counts f.origin).started ≤ j ∧ j < b ∧ x.1 = f.origin ++ [j]) →
@@ -357,8 +374,8 @@ private theorem site {env : Env} {st : Strand P} {f : Frame P} {callers : List (
       (∀ g ∈ y.frames, ∀ i, g.act.1 = f.origin ++ [i] → i < (m.counts f.origin).started) →
       y.FirstAt G m.members → y.FirstAt G ms' := by
     intro ms' b y new there first
-    refine ⟨fun g hg one => first.frames g hg (old new (there g hg) one), fun waits g rest eq one => ?_⟩
-    exact first.mode waits g rest eq (old new (there g (by rw [eq]; exact List.mem_cons_self)) one)
+    refine ⟨fun g hg one => first.frames g hg (old new (there g hg) one), fun g rest eq one => ?_⟩
+    exact first.mode g rest eq (old new (there g (by rw [eq]; exact List.mem_cons_self)) one)
   have number : ∀ {v : Machine P},
       Adds f.origin (m.setCounts f.origin
         { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }) v →
@@ -395,9 +412,9 @@ private theorem site {env : Env} {st : Strand P} {f : Frame P} {callers : List (
       members 0 (m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 })
       (fun y hy => raise new (used y hy) (hm.strands y hy))
       (fun e he y mode points => ⟨fun g hg _ => by rw [points g hg]; exact entries e he,
-        fun ne => absurd mode ne⟩)).1
+        runs mode⟩)).1
     refine finish _ _ _ adds all rfl rfl (fun _ => rfl) grow
-      ⟨(raise new own hst).frames, fun _ g rest eq one => ?_⟩
+      ⟨(raise new own hst).frames, fun g rest eq one => ?_⟩
     have eq : st.frames = g :: rest := eq
     have there := own g (by rw [eq]; exact List.mem_cons_self)
     rw [frames] at eq
@@ -411,11 +428,11 @@ private theorem site {env : Env} {st : Strand P} {f : Frame P} {callers : List (
     refine finish _ _ _ adds all (Machine.emit_strands _ _ _) (FrameSample.emit_members _ _ _)
       (fun o => counts_emit _ _ _ o)
       (fun o => Nat.le_trans (grow o) (Nat.le_of_eq (congrArg Counts.started (counts_emit _ _ _ o))))
-      ⟨fun g hg one => ?_, fun ne => absurd run ne⟩
+      ⟨fun g hg one => ?_, runs run⟩
     rcases List.mem_append.mp hg with hg | hg
     · exact points g hg
     · rcases List.mem_cons.mp hg with rfl | hg
-      · exact (hk (old new (own f (by rw [frames]; exact List.mem_cons_self)) one)).elim
+      · exact hk (old new (own f (by rw [frames]; exact List.mem_cons_self)) one)
       · exact (raise new own hst).frames g (by rw [frames]; exact List.mem_cons_of_mem _ hg) one
 
 private theorem owed {st : Strand P} {p : Pending} {e : List Effect} (h : pendingStep m st p = .next n e)
@@ -505,37 +522,39 @@ private theorem own (rows : RowsKeepFirst c G) (reach : Reaches c env (Machine.s
           · rename_i joined
             cases h
             refine same (Machine.members_of_kept ?_) (set (keep hm.strands ?_)
-              (goto hst (fun run => by cases eq.symm.trans run) rfl rfl))
+              (goto hst (fun on => by have := onward (G := G) eq on; exact this) rfl rfl))
             · rw [setStrand_kept, dropActivations_kept, emit_kept, joinResults_kept joined, reduceCells_kept reduced,
                 emit_kept]
             · exact (Machine.emit_strands _ _ _).trans ((OwnStep.joinResults_strands _ joined).trans
                 ((OwnStep.reduceCells_strands _ reduced).trans (Machine.emit_strands _ _ _)))
           · cases h
         · cases h
-    · rename_i eq
+    · rename_i k dest writes next made eq
       split at h
       · cases h
       · split at h
         · rename_i written
           cases h
           refine same (Machine.members_of_kept ?_) (set (keep hm.strands ?_)
-            (goto hst (fun run => by cases eq.symm.trans run) rfl rfl))
+            (goto hst (fun on => by have := onward (G := G) eq on; exact this) rfl rfl))
           · rw [setStrand_kept, lifecycleWrite_kept written, emit_kept]
           · exact (lifecycleWrite_strands written).trans (Machine.emit_strands _ _ _)
         · cases h
-    · rename_i eq
-      have waits : st.mode ≠ .run := fun run => by cases eq.symm.trans run
+    · rename_i o hd seen next eq
+      have on : st.mode.Onward G → G next := fun on => by
+        have := onward (G := G) eq on
+        exact this
       refine same (Machine.members_of_kept (atomicStep_kept h)) ?_
       simp only [atomicStep] at h
       repeat' split at h
       all_goals first
         | (cases h; done)
         | (cases h
-           exact set (keep hm.strands (Machine.emit_strands _ _ _)) (goto hst waits rfl rfl))
+           exact set (keep hm.strands (Machine.emit_strands _ _ _)) (goto hst on rfl rfl))
         | (cases h
-           exact set (keep hm.strands (Machine.emit_strands _ _ _)) ⟨hst.frames, fun _ => hst.mode waits⟩)
+           exact set (keep hm.strands (Machine.emit_strands _ _ _)) ⟨hst.frames, fun f callers there first => on (hst.mode f callers there first)⟩)
         | (cases h
-           exact set hm.strands ⟨hst.frames, fun _ => hst.mode waits⟩)
+           exact set hm.strands ⟨hst.frames, fun f callers there first => on (hst.mode f callers there first)⟩)
 
 omit [Code C P] in
 private theorem produced {s : StrandId} (h : produceStep env m s = some n)
@@ -557,7 +576,9 @@ private theorem produced {s : StrandId} (h : produceStep env m s = some n)
             { st with mode := .host k dest writes next (some (env.inputs.hostOutcome st.origin k)) })
             (set (keep hm ?_) ?_) rfl
           · exact (writePairs_strands wrote).trans (Machine.emit_strands _ _ _)
-          · exact ⟨hst.frames, fun _ => hst.mode fun run => by cases eq.symm.trans run⟩
+          · exact ⟨hst.frames, fun f callers there first => by
+              have := onward (G := G) eq (hst.mode f callers there first)
+              exact this⟩
         · cases h
       · cases h
     · cases h
@@ -565,7 +586,7 @@ private theorem produced {s : StrandId} (h : produceStep env m s = some n)
 private theorem good (rows : RowsKeepFirst c G) (reach : Reaches c env (Machine.start c) m) : Good G m := by
   refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c) (Good G) ?_ ?_ reach
   · exact ⟨fun st _ => ⟨fun f _ first => absurd first.2 fun ⟨_, mem⟩ => List.not_mem_nil mem,
-      fun _ f _ _ first => absurd first.2 fun ⟨_, mem⟩ => List.not_mem_nil mem⟩,
+      fun f _ _ first => absurd first.2 fun ⟨_, mem⟩ => List.not_mem_nil mem⟩,
       fun x hx => absurd hx List.not_mem_nil⟩
   intro m n src here hm step
   have grow : ∀ o, (m.counts o).started ≤ (n.counts o).started := fun o =>
@@ -598,7 +619,7 @@ private theorem good (rows : RowsKeepFirst c G) (reach : Reaches c env (Machine.
 end FirstFrames
 
 /-- At a reached machine every member's first frame stands at a point of `G`,
-and its strand waits for nothing while it runs. -/
+and goes on at one when its strand has waited. -/
 theorem firstFrames [Code C P] {c : C} {env : Env} {G : P → Prop} {m : Machine P} (rows : RowsKeepFirst c G)
     (reach : Reaches c env (Machine.start c) m) : ∀ st ∈ m.strands, st.FirstAt G m.members :=
   (FirstFrames.good rows reach).strands
