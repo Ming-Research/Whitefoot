@@ -208,14 +208,21 @@ theorem after_range {prm : RowParams} {src : Source} {pageTy : σ.Ty → Option 
       rw [ite_eq_left hp] at h
       rw [List.cons_append, StepsSelect, ite_eq_left (page.trans hp)] at sel
       have sel := sel.2.2
-      cases above with
-      | nil =>
+      have cut : above = [] ∨ ∃ b above', above = b :: above' := by
+        cases above with
+        | nil => exact .inl rfl
+        | cons b l => exact .inr ⟨b, l, rfl⟩
+      rcases cut with cut | ⟨b, above', cut⟩
+      · rw [cut] at steps
         cases path with
         | nil =>
           have h : (none : Option σ.Ty) = some base := h
           cases h
         | cons _ _ => exact False.elim steps
-      | cons b above =>
+      · have shorter : above'.length < above.length := by
+          rw [cut]
+          exact Nat.lt_succ_self _
+        rw [cut] at steps sel
         cases path with
         | nil => exact False.elim steps
         | cons st2 path =>
@@ -244,7 +251,7 @@ theorem after_range {prm : RowParams} {src : Source} {pageTy : σ.Ty → Option 
               cases path <;> exact h
             obtain ⟨u, hu, h'⟩ := Option.bind_eq_some_iff.1 h'
             obtain ⟨el, h1, h2⟩ := pages t u hu
-            exact after_page pages range sub above path t u base (h1.trans h2.symm) sel.2.2 steps h'
+            exact after_page pages range sub above' path t u base (h1.trans h2.symm) sel.2.2 steps h'
   | [], _ :: _, _, _, _, h, _ => False.elim h
   | _ :: _, [], _, _, _, h, _ => False.elim h
 termination_by above => above.length
