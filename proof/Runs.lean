@@ -519,6 +519,9 @@ structure Case (σ : StateSetting) where
   (`edgesTogether`), each input a header's summary does not describe,
   and the number of points decided. -/
   premises : Unit → List String × Nat
+  /-- The loop headers of the symbolic code whose formation the premises judge,
+  and those of them with a summary of a rebound reference. -/
+  headers : Nat × Nat
   /-- Each invariant's relation that acceptance refuses as not formed in the
   state it is read in (`formationRejections`), and how many it judged. -/
   formation : Unit → List String × Nat
@@ -558,6 +561,11 @@ def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
     premises := fun _ =>
       let (ps, points) := sym.premiseProblems derives fun q => states[q]?
       (edgesTogether sym ++ ps ++ Fixture.summaryGaps sym (fun q => states[q]?), points)
+    headers :=
+      let each := sym.table.filterMap fun (q, i) => match i with
+        | .header e _ h => if sym.order.contains q && states.contains e then some h else none
+        | _ => none
+      (each.length, (each.filter (!·.summaries.isEmpty)).length)
     formation := fun _ =>
       let sites := sym.invariantSites derives fun q => states[q]?
       ((unformedAt sites code.source.namesAt).map fun r =>
@@ -2029,6 +2037,8 @@ def main : IO UInt32 := do
   -- and how long deciding them took.
   let mut premisePoints := 0
   let mut premiseMs := 0
+  let mut headers := 0
+  let mut summarized := 0
   let mut formationJudged := 0
   let mut formationMs := 0
   for line in manifest.splitOn "\n" do
@@ -2049,6 +2059,8 @@ def main : IO UInt32 := do
       let premisesStarted ← IO.monoMsNow
       let (premiseFails, points) := c.premises ()
       premisePoints := premisePoints + points
+      headers := headers + c.headers.1
+      summarized := summarized + c.headers.2
       for f in premiseFails do
         problems := problems.push s!"{id} ({kind}): a premise of StepStaysCovered does not hold: {f}"
       premiseMs := premiseMs + ((← IO.monoMsNow) - premisesStarted)
@@ -2163,6 +2175,10 @@ def main : IO UInt32 := do
   IO.println (s!"states: the premises of StepStaysCovered decided at {premisePoints} points of the " ++
     s!"{runCases + acceptCases} cases' symbolic codes in {premiseMs} ms: each code's order, each point's " ++
     "transfer formed in the states before it, and each point's state well formed")
+  IO.println (s!"states: of those, {headers} are loop headers, {summarized} of them with a summary of a rebound " ++
+    "reference, which describes what each input brings")
+  if headers == 0 then
+    problems := problems.push "no loop header's formation was judged"
   IO.println (s!"states: the formation of {formationJudged} invariants' relations judged in the states they " ++
     s!"are read in, in {formationMs} ms")
   if formationJudged == 0 then

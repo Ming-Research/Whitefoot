@@ -1463,6 +1463,15 @@ of the store, and so takes no statement of what a row's acts are: those rest on
 def WaysKept : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays
 
+/-- Each element of the run a reference holds lies in a slot of the storage that
+the path of a target the reference selects names, where that storage has
+elements. -/
+def RunInSlots (σ : StateSetting) (st : State σ) (v : SValuation) (ref : String) (h : Held) : Prop :=
+  ∀ b es ks, h = .range b es ks →
+    ∀ t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)), ∀ q ∈ es,
+      t.inSlot σ (contentIndex (evalAll σ v st)) (v.place t.root) (t.projection.bind (contentIn (evalAll σ v st)))
+        (st.tyOf t.ver) q = true
+
 /-- Along a run of an activation, each live reference whose target the state
 reads has exactly one selected target, and it resolves to the place the
 reference holds (`SelectedSource`): at a point, and after some of the acts of
@@ -1476,6 +1485,11 @@ reference asks this of it already.
 - The second is of the version a root has there, which no binding holds as a
   value, so `referenceValid` never counts it: where the root's binding is
   valid.
+- The third is of such a version that holds a run of slots: each element of the
+  run lies in a slot of the storage the selected target's path names, where that
+  storage has elements (`RefTarget.inSlot`). The selected target does not say it:
+  `targetAt` asks only that each element lies below that place. A loop's header
+  that saves the run takes it from here (`SummaryInputs`).
 
 What the store has at that place is `TypesReferents`'. -/
 def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine SourcePt)
@@ -1490,12 +1504,18 @@ def SelectsReferences (R : Reader) (src : SourceProgram) (_ : Env) (m : Machine 
       (st.applyAll pre).readsTarget ref = true → (st.applyAll pre).placesKnown ref = true →
       LiveReference st a inputs pre a1 out v ref →
       SelectedSource (R.setting src) (st.applyAll pre) v a1.store ref h ty) ∧
+    (∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
+      (R.setting src).refValid a1.history p.root = true →
+      contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
+      (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
+      (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
+      SelectedSource (R.setting src) (st.applyAll pre) v a1.store ver h ty) ∧
     ∀ root ver p h t ty, (root, ver) ∈ (st.applyAll pre).roots → a1.place root = some p →
       (R.setting src).refValid a1.history p.root = true →
       contentIn (evalAll (R.setting src) v (st.applyAll pre)) ver = some h →
       (st.applyAll pre).tyOf ver = some t → (R.setting src).referent t = some ty →
       (st.applyAll pre).placesKnown ver = true → (st.applyAll pre).readsTarget ver = true →
-      SelectedSource (R.setting src) (st.applyAll pre) v a1.store ver h ty
+      RunInSlots (R.setting src) (st.applyAll pre) v ver h
 
 /-- #2161. It is to be proved from what an act leaves of the history
 (`historyAfter`) and `DescribePremises.validity`. What other activations leave
@@ -1687,7 +1707,10 @@ def EntriesAndReturns : Prop :=
 
 - `took`: the machine's record keeps the edge each join took, which the last
   arrival of the step's way gives, where the way starts at the activation's
-  last point from what was recorded there.
+  last point from what was recorded there and its last arrival is a run's. A
+  transfer whose run admits no valuation leaves the next arrival's record free
+  (`ActsTaken`); at a run's arrival one is admitted (`StepStaysCovered`), and
+  so at each arrival of the way before it.
 - `enters`: on entering a loop its binder holds the lower endpoint, and the
   summaries of the references the loop rebinds describe what each holds.
 - `goesOn`: a further iteration comes from an arrival at the header before it,
@@ -1698,7 +1721,7 @@ structure JoinsTake (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
   took : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f → ∀ start, R.StartsFrom src prior s f start →
     ∀ a0 from0 last to_, R.Traced src s f.readAct (m :: prior) start a0 from0 →
     a0.took = R.tookBefore src prior s f.readAct →
-    R.StepWay src (fun _ _ => True) start a0 from0 (SPt.of f.point) last to_ →
+    R.StepWay src (fun _ _ => True) start a0 from0 (SPt.of f.point) last to_ → R.Run src (SPt.of f.point) last to_ →
     Settles (R.symbolic src) (R.derives src) (SPt.of f.point) to_ last (R.reading src m prior s f) →
     (R.reading src m prior s f).took = last.took
   enters : ∀ s f, Ready m s f → Reader.Arrives (m :: prior) s f →

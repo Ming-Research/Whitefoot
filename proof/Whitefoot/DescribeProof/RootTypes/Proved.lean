@@ -144,7 +144,7 @@ theorem walk_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (h
     | some c => exact R.before c called
   · have mem := (exit_edge he).1
     exact (row e mem st h).exit (exit_edge he).2 c called s
-  · obtain ⟨s0, x, hs, is, one, root⟩ := headerInfo_counts counts opened b counted
+  · obtain ⟨s0, x, hs, is, one, root, _⟩ := headerInfo_counts counts opened b counted
     unfold entersOwn at own
     rw [Bool.and_eq_true] at own
     have here : e.src.pos = q := eq_of_beq own.1

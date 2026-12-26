@@ -1,0 +1,137 @@
+import Fixtures.SelectedReferences
+import Fixtures.HeaderFactsTesting
+
+/-!
+# Where the elements of a run a reference variable holds lie
+
+The third clause of `SelectsReferences` (`Whitefoot/DescribeStatements.lean`)
+says that each element of a run a root's version holds lies in a slot of the
+storage the selected target's path names (`RunInSlots`). Here it is decided at
+each point of real runs, of runs taken of another reference, saved by a loop's
+header and by the header of a loop after it, and empty.
+
+A ring has no range step [REF-4], so no reference holds a run of one. What the
+clause asks does not depend on which offset a slot has, and so not on where a
+ring's elements begin.
+-/
+
+namespace RunSlots
+
+open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments SelectedReferences
+
+/-- A run a reference variable holds at a point of a run. -/
+structure HeldRun where
+  size : Nat
+  /-- Whether the selected target is one a header saved. -/
+  saved : Bool
+  /-- Whether it is an interval taken of another reference. -/
+  ofReference : Bool
+  /-- Whether its path starts at the elements a range parameter captured. -/
+  ofParameter : Bool
+  /-- Whether the target's path leads to storage that has slots beside its
+  measures. The run a parameter was given is of a type that has none: each
+  place below it counts as a slot. -/
+  placed : Bool
+  inSlots : Bool
+  /-- Whether the path would lead to the words of the length in place of the
+  elements, and they would lie so. -/
+  words : Bool
+  deriving BEq, Repr
+
+/-- The word beside the slot a place is. -/
+def wordBeside (q : Place) : Place := ⟨q.root, q.path.dropLast.dropLast ++ [Layout.len]⟩
+
+/-- The runs the third clause speaks of at an arrival. -/
+def heldRuns {σ : StateSetting} [DecidableEq σ.Ty] (st : State σ) (a : ArrivalAt σ) (v : SValuation) : List HeldRun :=
+  let memo := evalAll σ v st
+  st.roots.flatMap fun (root, ver) =>
+    let found : Option (List HeldRun) := do
+      let _ ← (st.tyOf ver).bind σ.referent
+      guard (st.readsTarget ver && st.placesKnown ver)
+      let p ← a.place root
+      guard (σ.refValid a.history p.root)
+      let .range _ es _ ← contentIn memo ver | none
+      let selected : List RefTarget := (st.targetsOf st.nodes.length ver).filter (RefTarget.selected v memo)
+      return selected.map fun (t : RefTarget) =>
+        let past := t.past σ (contentIndex memo) (v.place t.root) (t.projection.bind (contentIn memo)) (st.tyOf t.ver)
+        let slotted := fun (es : List Place) => es.all fun q =>
+          t.inSlot σ (contentIndex memo) (v.place t.root) (t.projection.bind (contentIn memo)) (st.tyOf t.ver) q
+        { size := es.length, saved := t.capture.isSaved
+          ofReference := match t.capture with
+            | .interval _ _ _ (some _) => true
+            | _ => false
+          ofParameter := t.projection.isSome && t.path.isEmpty
+          placed := es.any fun q => (past q).any fun (el, _) => (σ.element el).isSome && !(σ.slotsPath el).isEmpty
+          inSlots := slotted es, words := slotted (es.map wordBeside) && es.all fun q => (past (wordBeside q)).isSome }
+    found.getD []
+
+/-- `heldRuns` at each point where an activation executes a row next. -/
+def runsAlong (text : String) : Except String (List HeldRun) := do
+  let r ← followRun DeclaredPlaces.params text
+  let found ← r.carries.mapM fun (k : FactsCarry) => do
+    let some f := atPoint k.prev | return []
+    let st ← r.stateOf f
+    return heldRuns st (r.read k f) (r.value k f)
+  return found.flatten
+
+def lines (body : List String) : List String := body.map ("  " ++ ·)
+def twice (i : String) (body : List String) : List String := [s!"for ({i} in 0_u64..2_u64) \{"] ++ lines body ++ ["}"]
+def four := "let v = array_filled::<u64, 4>(value: 1_u64);"
+def reads := ["let e = v[0_u64];", "let g = e;"]
+
+/-- A run taken of another reference to a run. -/
+def resliced := program "" (lines ([four, "let s = &v[0_u64..3_u64];", "let r = &s^[1_u64..3_u64];", "set r^[0_u64] = 9_u64;"] ++ reads))
+
+/-- A run a loop's header saves, taken of itself in the loop, which a second loop
+does again. -/
+def savedTwice := program "" (lines ([four, "let r = &v[0_u64..4_u64];"] ++
+  twice "i" ["set r^[0_u64] = 9_u64;", "set r = &r^[0_u64..3_u64];"] ++
+  twice "j" ["set r^[0_u64] = 8_u64;", "set r = &r^[0_u64..2_u64];"] ++ reads))
+
+/-- An empty run, taken of one that a header saved, and saved by the next. -/
+def emptied := program "" (lines ([four, "let r = &v[0_u64..2_u64];"] ++
+  twice "i" ["set r = &r^[1_u64..1_u64];", "set r = &v[2_u64..4_u64];"] ++ ["set r = &r^[1_u64..1_u64];"] ++
+  twice "j" ["let n = r^.len;", "set r = &v[0_u64..0_u64];"] ++ reads))
+
+/-- A run of a parameter, sliced in a loop. -/
+def ofParameter := program ("fn work(part: &[u64]) -> made: u64 writes(part) {\n" ++
+    "".intercalate (lines (["let r = part;"] ++ twice "i" ["set r^[0_u64] = 9_u64;", "set r = &r^[1_u64..r^.len];"]) |>.map (· ++ "\n")) ++
+    "  return 3_u64;\n}\n\n")
+  (lines ([four, "work(part: &v[0_u64..4_u64]);"] ++ reads))
+
+/-- Each run lies in slots, and some run is as `seen` asks. Where the path
+leads to such storage, words of the length in their place would not lie so.
+`called` says that the run also has the runs a parameter was given. -/
+def expectSlots (what text : String) (seen : List (HeldRun → Bool)) (called : Bool := false) : IO Unit :=
+  expectRun what (fun rs => rs.all (fun r => r.inSlots && (r.size == 0 || (if r.placed then !r.words else called))) &&
+    seen.all fun f => rs.any f) (runsAlong text)
+
+#eval expectSlots "resliced" resliced [fun r => r.ofReference && r.size == 2]
+#eval expectSlots "savedTwice" savedTwice
+  [fun r => r.saved && r.size == 4, fun r => r.saved && r.size == 3, fun r => r.saved && r.size == 2]
+#eval expectSlots "emptied" emptied [fun r => r.saved && r.size == 0, fun r => r.ofReference && r.size == 0]
+#eval expectSlots "ofParameter" ofParameter [fun r => r.ofParameter && r.saved] (called := true)
+
+end RunSlots
+
+/-! ## A ring whose elements begin past the first slot -/
+
+namespace RunSlots.Ring
+
+open Kernel RelProbe StateProbe HeaderFactsTesting
+
+abbrev ring : StateSetting := Windows.setting .ring (Windows.readsOf .ring)
+
+/-- What a header saved of the whole of `w`. -/
+def target : RefTarget := { cond := [], root := "w", ver := "w0", path := [], capture := .saved (some .contiguous) }
+def slot (k : Nat) : Place := (pl "w").below [Layout.slots, k]
+def within (q : Place) : Bool :=
+  target.inSlot ring (fun _ => none) (some (pl "w")) none (some (T.arr u64)) q
+
+-- Of a ring of capacity four that begins at slot 3, the offsets 0, 1
+-- and 2 are the slots 3, 0 and 1.
+#guard ([0, 1, 2].map fun z => ring.slot (T.arr u64) (Windows.window [5, 6, 7] 4 3) z) == [some 3, some 0, some 1]
+#guard [3, 0, 1].all fun k => within (slot k)
+#guard !within ((pl "w").below [Layout.head]) && !within (pl "w")
+
+end RunSlots.Ring

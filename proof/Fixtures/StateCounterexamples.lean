@@ -2134,7 +2134,7 @@ theorem keeps (o0 : Owned) (h0 : headerOverlay cx false o0 p1 ty pats = p1) :
 /-- An honest iteration passes the corrected premise. -/
 theorem honestRound : UnwrittenKept cx entering h (at_ p1) (at_ p2) := by
   unfold UnwrittenKept
-  refine ⟨rfl, rfl, fun x _ _ _ => rfl, ?_⟩
+  refine ⟨fun _ _ => rfl, rfl, fun x _ _ _ => rfl, ?_⟩
   intro r hr p hp
   rw [roots_eq, List.mem_singleton] at hr
   subst hr
@@ -2220,7 +2220,7 @@ def hWhole : HeaderInfo := { name := "L", writes := [("x", { path := [] })] }
 
 theorem wholeStep : UnwrittenKept cx entering hWhole a0 a1 := by
   unfold UnwrittenKept
-  refine ⟨rfl, rfl, fun x _ _ _ => rfl, ?_⟩
+  refine ⟨fun _ _ => rfl, rfl, fun x _ _ _ => rfl, ?_⟩
   intro r hr p hp
   rw [roots_eq, List.mem_singleton] at hr
   subst hr

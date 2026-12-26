@@ -345,6 +345,13 @@ def HeaderLoc.plain (l : HeaderLoc) : Bool :=
     | .place _ => true
     | .run _ => false
 
+/-- A storage path's steps in a shape, each subscript standing for any
+value. -/
+def SPath.shape (p : SPath) : List ShapeStep :=
+  p.map fun
+    | .index _ => .place (.index "*")
+    | s => .place s
+
 def choiceReads (choice : Option TargetChoice) := choice.toList
 
 /-- One path of a reference's symbolic value [REF-1]: under its condition, a
@@ -364,6 +371,14 @@ structure RefTarget where
   projection : Option String := none
   choice : Option TargetChoice := none
   deriving DecidableEq, Repr
+
+/-- Whether a header's location of a target's root describes the target: one
+shape where the location is plain, and otherwise a known prefix of the
+target's path and a reference of the same kind [REF-1]. -/
+def HeaderLoc.describes (l : HeaderLoc) (t : RefTarget) : Bool :=
+  l.root == t.root &&
+    if l.plain then t.capture == .plain && t.path.shape == l.path.shape
+    else t.capture.mode? == l.mode && l.path.shape.isPrefixOf t.path.shape
 
 def RefTarget.operands (t : RefTarget) : List String :=
   t.capture.operands ++ t.projection.toList ++ choiceReads t.choice
