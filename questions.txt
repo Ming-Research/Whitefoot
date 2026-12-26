@@ -1,0 +1,44 @@
+33	derived (beside 1 (base [inside, inverse])) inverse
+34	derived (beside 2 (base [inside, inverse])) inverse
+35	derived (beside 1 (base [inside, inverse])) (back)
+36	derived (beside 2 (base [inside, inverse])) (back)
+83	derived (loop' "L" "lo" [] (beside 2 (base [bound]))) bound
+84	derived (beside 2 (loop' "L" "lo" [] (beside 1 (base [bound]))) 3) bound
+85	!derived (beside 2 (loop' "L" "hi" [] (beside 1 (base [bound]))) 3) bound
+86	derived (beside 2 (loop' "L" "hi" [Elements.every hi 7] (beside 1 (base [bound]))) 3) (Elements.every hi 7)
+87	!derived (beside 2 (loop' "L" "hi" [Elements.every hi 7] (beside 1 (base [bound]))) 3) bound
+88	derived (loop' "L" "lo" [] (beside 2 (base [inside, inverse]))) inverse
+96	derived (times 2 "t" [.index "vi", .field "lo"] (copyOf "ws" "t" (beside 1 (base [bound]))) 3) (hU "t" 5)
+97	!derived (times 2 "t" [.index "vi", .field "hi"] (copyOf "ws" "t" (beside 1 (base [bound]))) 3) (hU "t" 5)
+98	derived (times 2 "t" [.index "vi", .field "hi"] (copyOf "ws" "t" (beside 1 (base [bound]))) 3) bound
+104	derived (copyOf "ws" "t" (beside 2 (base [inside, inverse]))) (mixed "t" "t")
+105	derived (copyOf "ws" "t" (beside 2 (base [inside, inverse]))) (.rel (eq (hi (.index (n "t") (hi (at_ "t" "i")))) (n "i")))
+112	derived (times 2 "t" [.index "vi", .field "lo"] (copyOf "ws" "t" (beside 2 (base []))) 3) (pair_ .eq)
+135	derived (paid 2 "c") (pays 9)
+143	derived (beside 2 (either [bound, hU "us" 5])) (viaR 5)
+145	derived (beside 2 (either [bound, hU "us" 6])) (viaR 6)
+181	derived (base [inside, inverse]) inverse
+182	derived (base [inside, inverse]) (back)
+183	derived (base [inside, inverse]) distinct
+184	ObligationProblem.derives (base [inside]) (owed (h (h (n "k"))))
+185	derived (base [ifLo 3]) (ifLo 3)
+186	derived (base [ifHigh]) ifHigh
+187	derived (hiOnce (base [bound])) (except h 5)
+188	derived (base [shifted]) shifted
+189	derived (base inG) (cellHi 5)
+190	derived (base inG) (all "k" (len (at_ "g" "i")) (le (hi (.index (at_ "g" "i") (n "k"))) (lit 5)))
+193	derived (beside 2 (eitherI 5)) (viaRi 5)
+194	derived (beside 2 (eitherI 6)) (viaRi 6)
+195	!derived (beside 2 (eitherI 6)) (viaRi 5)
+196	derived (beside 1 (eitherI 6)) (viaR 6)
+197	derived (beside 3 (eitherI 5)) (viaRi 5)
+198	derived (secret 2 (either [bound, hU "us" 5])) (viaR 5)
+200	derived (thru 1 (eitherI 5)) (viaR 5)
+201	derived (thru 2 (eitherI 5)) (viaR 5)
+202	derived (thru 2 (eitherI 5)) (viaRi 5)
+203	derived (thru 2 (eitherI 5)) bound
+204	!derived (thru 2 (eitherI 5)) (viaR 4)
+205	!derived (thru 2 (eitherI 5)) (viaRi 4)
+206	derived ((eitherI 5).applyAll [.through "vr" [.index "vi", .field "lo"] (.value "one") "g0"]) (viaR 5)
+207	derived ((eitherI 5).applyAll [.through "vr" [.index "vi", .field "lo"] (.value "one") "g0", .through "vr" [.index "vi", .field "lo"] (.value "one") "g1"]) (viaR 5)
+208	derived (loop' "L" "lo" [] (eitherI 5)) (viaR 5)
