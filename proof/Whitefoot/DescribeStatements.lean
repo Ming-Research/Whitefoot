@@ -1315,9 +1315,9 @@ def Act.givesReference : Act σ → Bool
   | .form .. | .formRange .. | .refPart .. | .slice .. | .atomic .. | .read .. => true
   | _ => false
 
-/-- The reference to a run that an act takes another run of. -/
-def Act.parentRun? : Act σ → Option String
-  | .slice _ _ ref .. => some ref
+/-- The reference that an act takes a part of, or another run of. -/
+def Act.parent? : Act σ → Option String
+  | .slice _ _ ref .. | .refPart _ ref .. => some ref
   | .formRange _ _ _ _ _ (.interval _ _ _ parent) _ => parent
   | _ => none
 
@@ -1334,10 +1334,10 @@ inductive TakenSparing (h : Held) :
 /-- The reference value `ref` is live after some acts of an edge, which lead from
 the arrival `a0` in the state `st` to `a`, under a valuation they admit.
 
-- `held`: a valid binding holds it (`referenceValid`).
+- `held`: a valid binding of the state holds it (`referenceValid`, `State.holdersOf`).
 - `made`: one of the acts gave it its name (`Act.givesReference`), and no act
-  since ends it. An act that takes a run of a reference takes it of one that is
-  live there. That is asked here because `sliceAt` and `rangeAt` read an unheld
+  since ends it. An act that takes a part or a run of a reference takes it of one
+  that is live there. That is asked here because an act reads an unheld
   reference's validity of the history alone, which no act constrains for it.
 
 A reference that an act of the edge made and a later one ended is not live: a
@@ -1346,14 +1346,15 @@ makes it and ends it on one edge. -/
 inductive LiveReference (st : State σ) (a0 : ArrivalAt σ) (inputs : SValuation → Prop) :
     List (Act σ) → ArrivalAt σ → (SValuation → Prop) → SValuation → String → Prop
   | held (acts : List (Act σ)) (a : ArrivalAt σ) (out : SValuation → Prop) (v : SValuation) (ref : String) :
-      referenceValid (st.applyAll acts) a v ref = true → LiveReference st a0 inputs acts a out v ref
+      referenceValid (st.applyAll acts) a v ref = true →
+      (st.applyAll acts).holdersOf ref ≠ [] → LiveReference st a0 inputs acts a out v ref
   | made (before since : List (Act σ)) (act : Act σ) (b c a : ArrivalAt σ) (there after out : SValuation → Prop)
       (v : SValuation) (ref : String) (h : Held) :
       ActsTaken σ st before a0 b inputs there → ActsTaken σ (st.applyAll before) [act] b c there after →
       act.givesReference = true →
       (st.applyAll before).has ((st.applyAll (before ++ act :: since)).canon ref) = false →
       ((st.applyAll before).perform act).has ((st.applyAll (before ++ act :: since)).canon ref) = true →
-      (∀ parent, act.parentRun? = some parent → ∀ u, there u → CoversUnder σ (st.applyAll before) b u →
+      (∀ parent, act.parent? = some parent → ∀ u, there u → CoversUnder σ (st.applyAll before) b u →
         LiveReference st a0 inputs before b there u parent) →
       contentIn (evalAll σ v (st.applyAll (before ++ act :: since)))
         ((st.applyAll (before ++ act :: since)).canon ref) = some h →
