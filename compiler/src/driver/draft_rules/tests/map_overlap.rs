@@ -334,47 +334,35 @@ fn splitting(source: &str, rules: RuleSet) -> Vec<String> {
     names
 }
 
-/// Each iteration adds to one cell of `hist` through two calls: the new
-/// permission reads in the callees' bodies that the updates accumulate
-/// [PAR-4], and the active one permits no such loop.
-const ADDS_THROUGH_CALLS: &str = "fn bump(cell: &u64, by: u64) -> result: unit writes(cell) {
-  set cell^ = cell^ +wrap by;
-  return unit;
-}
-
-fn step(cell: &u64, by: u64) -> result: unit writes(cell) {
-  bump(cell: cell, by: by);
-  return unit;
-}
-
-fn count(a: &[u64]) -> result: u64 reads(a) {
-  let hist = array_filled::<u64, 8>(value: 0_u64);
-  for (k in 0_u64..a^.len) {
-    let x = a^[k];
-    if x < 8_u64 {
-      step(cell: &hist[x], by: k);
-    }
+/// Every iteration reads the element at `last`, which no iteration writes: the
+/// new checker proves `at` and `last` apart, and the active one does not relate
+/// them.
+const READS_PAST_THE_RANGE: &str = "fn spread(cells: &[u64], last: u64) -> result: unit writes(cells) contract {
+  requires last < cells^.len;
+} {
+  for (at in 0_u64..last) {
+    set cells^[at] = cells^[last];
   }
-  return hist[0_u64];
+  return unit;
 }
 
 fn main() -> status: std::process::ExitStatus pure {
   let numbers = array_filled::<u64, 64>(value: 3_u64);
-  let first = count(a: &numbers[0_u64..64_u64]);
-  if first != 0_u64 {
+  spread(cells: &numbers[0_u64..64_u64], last: 63_u64);
+  if numbers[0_u64] != 3_u64 {
     return std::process::exit_status(code: 1_u8);
   }
   return std::process::exit_status(code: 0_u8);
 }
 ";
 
-/// [PAR-2, PAR-4] a build under the draft's rules is lowered by the new
-/// checker's permissions and one under the active rules by the active
-/// checker's: they split different loops of one program.
+/// [PAR-2] a build under the draft's rules is lowered by the new checker's
+/// permissions and one under the active rules by the active checker's: they
+/// split different loops of one program.
 #[test]
 fn each_rule_set_lowers_by_its_own_permissions() {
-    assert_eq!(splitting(ADDS_THROUGH_CALLS, RuleSet::Draft), ["count"]);
-    assert_eq!(splitting(ADDS_THROUGH_CALLS, RuleSet::Active), Vec::<String>::new());
+    assert_eq!(splitting(READS_PAST_THE_RANGE, RuleSet::Draft), ["spread"]);
+    assert_eq!(splitting(READS_PAST_THE_RANGE, RuleSet::Active), Vec::<String>::new());
 }
 
 /// [PAR-2] the runtime makes a map's entries with no lock, and under a whole
