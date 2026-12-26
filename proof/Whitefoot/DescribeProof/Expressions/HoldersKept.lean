@@ -360,6 +360,36 @@ theorem bare_valid (I : Inside d pre post e) {left right : List (SAccess Ty)} {s
   rw [I.count₁, count]
   exact Nat.le_add_right _ _
 
+/-- The accesses made before an operand's own, but for reads, take values from
+the bindings the operands before it take. -/
+theorem operands_strike (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : ReadWidths → Nat → List (SAccess Ty)}
+    (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
+      xs.flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++ rest kw k)
+    (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
+    (places : ∀ x ∈ xs, ∀ p, FirstEvent.argPlace x = some p → p ∈ e.places) {left right : List (SAccess Ty)}
+    {sa : SAccess Ty} (eq : accs d pre e = left ++ sa :: right)
+    (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {l r : List (Arg Ty)}
+    {x : Arg Ty} (hx : xs = l ++ x :: r) {left' : List (SAccess Ty)}
+    (before : left = l.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ left')
+    (reads : ∀ s ∈ left', s.kind = .read) (i : Nat) (s : SAccess Ty) (low : (RowEvent.accesses I.acc₁).length ≤ i)
+    (high : i < d.made) (at_ : (nodeAccesses d.widths d.context d.input d.node.evs)[i]? = some s)
+    (nonread : s.kind ≠ .read) :
+    s.kind = .consume ∧ s.updateTarget = false ∧ ∃ y ∈ l.flatMap (takes d.context), Strikes s y := by
+  have rooted : ∀ y ∈ xs, Rooted y := by
+    rintro y hy q m rfl z hz
+    rcases (I.typed.2 q (places _ hy q rfl)).root with ⟨w, hw⟩ | ⟨w, hw⟩ <;> rw [hw] at hz <;> cases hz
+  rw [hx] at clean rooted
+  obtain ⟨_, _, _, owns⟩ := operands_at l (.start I.inv I.good.liveNodup)
+    (fun y hy => rooted y (List.mem_append_left _ hy)) clean
+  have hs := I.since eq count low high at_
+  rw [before] at hs
+  rcases List.mem_append.mp hs with hs | hs
+  · obtain ⟨u, hu, hs⟩ := List.mem_flatMap.mp hs
+    obtain ⟨takes_, plain⟩ := operand_takes hs nonread
+    obtain ⟨z, taken, strikes⟩ := operand_strikes hs nonread (owns u hu)
+    exact ⟨takes_, plain, z, List.mem_flatMap.mpr ⟨u, hu, taken⟩, strikes⟩
+  · exact absurd (reads s hs) nonread
+
 /-- Each reference that an operand after others goes through is valid in the
 trace while its accesses are made. -/
 theorem operand_valid (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : ReadWidths → Nat → List (SAccess Ty)}
@@ -374,13 +404,14 @@ theorem operand_valid (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Rea
     (reads : ∀ s ∈ left', s.kind = .read) {p : RPlace Ty} (hp : FirstEvent.argPlace x = some p) {y : String}
     (through : Through d.context p y) :
     refValid (CutRow.logged d d.events) (.binding d.f.act y) = true := by
+  have strikes := operands_strike I made clean places eq count hx before reads
   have rooted : ∀ y ∈ xs, Rooted y := by
     rintro y hy q m rfl z hz
     rcases (I.typed.2 q (places _ hy q rfl)).root with ⟨w, hw⟩ | ⟨w, hw⟩ <;> rw [hw] at hz <;> cases hz
   have within : ∀ y ∈ l, y ∈ xs := fun y hy => by rw [hx]; exact List.mem_append_left _ hy
   rw [hx, argsFrom_append] at clean
   have accepted := first_accepted clean
-  obtain ⟨O, owns⟩ := operands_all l (.start I.inv I.good.liveNodup) (fun y hy => rooted y (within y hy))
+  obtain ⟨O, _⟩ := operands_all l (.start I.inv I.good.liveNodup) (fun y hy => rooted y (within y hy))
     (rs := []) (RowEditEvents.argsFrom_rs d.context _ _ _ clean)
   rw [List.nil_append] at O
   obtain ⟨keys, same⟩ := args_keep (c := d.context) l (d.after pre) [] (selectors_live d I.ordinary I.inside)
@@ -392,17 +423,9 @@ theorem operand_valid (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Rea
   obtain ⟨g, found, ok⟩ := valid
   obtain rfl : g.name = y := by simpa using List.find?_some found
   have mem := List.mem_of_find?_eq_some found
-  refine valid_since I (same g mem ok) ok (apart_from O keys mem ok) (fun i s low high at_ nonread => ?_) ?_
-  · have hs := I.since eq count low high at_
-    rw [before] at hs
-    rcases List.mem_append.mp hs with hs | hs
-    · obtain ⟨u, hu, hs⟩ := List.mem_flatMap.mp hs
-      obtain ⟨takes_, plain⟩ := operand_takes hs nonread
-      obtain ⟨z, taken, strikes⟩ := operand_strikes hs nonread (owns u hu)
-      exact ⟨takes_, plain, z, List.mem_flatMap.mpr ⟨u, hu, taken⟩, strikes⟩
-    · exact absurd (reads s hs) nonread
-  · rw [I.count₁, count]
-    exact Nat.le_add_right _ _
+  refine valid_since I (same g mem ok) ok (apart_from O keys mem ok) strikes ?_
+  rw [I.count₁, count]
+  exact Nat.le_add_right _ _
 
 end EventCut
 end Kernel
