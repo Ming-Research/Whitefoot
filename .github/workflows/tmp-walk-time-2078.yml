@@ -48,19 +48,6 @@ jobs:
             cargo test --manifest-path ../$side/compiler/Cargo.toml --profile gate --locked --test corpus --no-run
           done
           sh .github/host-toolchain.sh wait
-      - name: old and new compiler over the old cases
-        env:
-          CARGO_PROFILE_GATE_LTO: 'off'
-          CARGO_INCREMENTAL: '0'
-        run: |
-          walk=conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path
-          receipts=conformance::adapter::a_shared_proof_receipt_cache_reaches_every_declared_source_verdict
-          for test in $walk $receipts; do
-            for side in old new; do
-              echo "== $side $test"
-              (cd ../$side && /usr/bin/time -f "seconds wall %e user %U sys %S" cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --test corpus -- --exact $test 2>&1 | grep -E '^seconds|^test result|panicked|missed|mismatch| want ' | head -30) || true
-            done
-          done
       - name: one walk part, cases one at a time and on every processor
         env:
           CARGO_PROFILE_GATE_LTO: 'off'
@@ -72,6 +59,6 @@ jobs:
               # The first tree holds today's cases again for this measurement.
               if test $tree = new; then (cd ../new && git checkout -q -- tests/conformance); fi
               echo "== ${side#*:} walk part 2 of 3, round $round"
-              (cd ../$tree && /usr/bin/time -f "seconds wall %e user %U sys %S" perl .github/shard-tests.pl corpus walk-2/3 cargo 2>&1 | grep -E '^seconds|^test result|panicked|Running|finished' | head -30) || true
+              (cd ../$tree/compiler && /usr/bin/time -f "seconds wall %e user %U sys %S" perl ../.github/shard-tests.pl corpus walk-2/3 cargo 2>&1 | grep -E '^seconds|^test result|panicked|test shards|^error' | head -30) || true
             done
           done
