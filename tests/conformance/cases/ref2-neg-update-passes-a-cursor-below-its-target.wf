@@ -1,0 +1,29 @@
+const names: Array<u8, 2> =[97_u8, 98_u8];
+
+nocopy struct Node {
+  bytes: Box<Array<u8, 2>>;
+  next: Option<Box<Node>>;
+}
+
+fn swapn(old: Option<Box<Node>>, seen: &Node) -> result: Option<Box<Node>> pure {
+  return move old;
+}
+
+fn turn(root: &Node) -> result: unit writes(root) {
+  let r = &root^;
+  for (round in 0_u64..3_u64) {
+    match &r^.next {
+      None() => {
+      }
+      Some(value: below) => {
+        set r = &below^.inner;
+      }
+    }
+  }
+  set root^.next = swapn(old: move root^.next, seen: r);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
