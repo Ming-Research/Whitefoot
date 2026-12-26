@@ -983,7 +983,7 @@ impl FieldValue for SyntaxRepair {
             Some(source) => bundle.file(source)?.bytes(),
             None => &[],
         };
-        self.sentence(bytes).map(Value::Text)
+        self.sentence(bundle.rule_set(), bytes).map(Value::Text)
     }
 }
 

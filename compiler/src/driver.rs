@@ -3369,7 +3369,11 @@ fn derive_syntax(
             ));
         }
     };
-    let classified = match classify_terminals(&lexed, ACTIVE_KERNEL_SPEC_HASH, limits.terminals) {
+    let classified = match classify_terminals(
+        &lexed,
+        bundle.rule_set().grammar_hash(),
+        limits.terminals,
+    ) {
         TerminalOutcome::Complete(complete) => complete,
         TerminalOutcome::SourceIssue(issue) => {
             let token = issue.token();

@@ -13,6 +13,7 @@
 //! fixed lowercase word occurs in; a test fails when such a production has
 //! none.
 
+use crate::RuleSet;
 use crate::resolution::{OPERATION_FAMILIES, ReservedNameClass, reserved_name};
 use crate::syntax::SyntaxRule;
 use crate::syntax::grammar::{
@@ -29,15 +30,19 @@ enum Reservation {
     LowerName(ReservedNameClass),
 }
 
-/// The repair for a name written with a reserved spelling: what reserves it,
-/// and a fresh spelling to write at the declaration and every use instead.
+/// The repair for a name written with a spelling `rules` reserve: what reserves
+/// it, and a fresh spelling to write at the declaration and every use instead.
 ///
 /// `taken` says whether a candidate spelling is already used where the
 /// rejection can see, so the suggested name never collides with one the
 /// program writes. `None` when `spelling` is not reserved.
-pub(crate) fn reserved_name_fix(spelling: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
-    let reason = description(spelling, reservation(spelling)?)?;
-    let fresh = fresh_name(spelling, &taken);
+pub(crate) fn reserved_name_fix(
+    rules: RuleSet,
+    spelling: &str,
+    taken: impl Fn(&str) -> bool,
+) -> Option<String> {
+    let reason = description(rules, spelling, reservation(rules, spelling)?)?;
+    let fresh = fresh_name(rules, spelling, &taken);
     Some(format!(
         "`{spelling}` is reserved: {reason}; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `{fresh}`"
     ))
@@ -51,9 +56,9 @@ pub(crate) fn source_word(source: &[u8], word: &str) -> bool {
         .any(|candidate| candidate == word.as_bytes())
 }
 
-fn reservation(spelling: &str) -> Option<Reservation> {
+fn reservation(rules: RuleSet, spelling: &str) -> Option<Reservation> {
     if is_lower_word(spelling)
-        && let Some(terminal) = FixedTerminal::from_spelling(spelling.as_bytes())
+        && let Some(terminal) = FixedTerminal::from_spelling(rules, spelling.as_bytes())
     {
         return Some(Reservation::GrammarWord(terminal));
     }
@@ -71,13 +76,13 @@ fn is_lower_word(spelling: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
 }
 
-fn description(spelling: &str, reservation: Reservation) -> Option<String> {
+fn description(rules: RuleSet, spelling: &str, reservation: Reservation) -> Option<String> {
     match reservation {
         Reservation::GrammarWord(terminal) => {
-            let places = occupants(terminal)
+            let places = occupants(rules, terminal)
                 .into_iter()
                 .map(|production| {
-                    let rule = SyntaxRule::from(production.owner()).id();
+                    let rule = SyntaxRule::from(production.owner(rules)?).id();
                     phrase(production).map(|phrase| format!("{phrase} [{rule}]"))
                 })
                 .collect::<Option<Vec<_>>>()?;
@@ -106,13 +111,18 @@ fn description(spelling: &str, reservation: Reservation) -> Option<String> {
     }
 }
 
-/// Every production, in specification order, whose own right-hand side
-/// writes `terminal`; a referenced production is its own occupant.
-fn occupants(terminal: FixedTerminal) -> Vec<Production> {
-    productions()
+/// Every production of the grammar `rules` read, in specification order,
+/// whose own right-hand side writes `terminal`; a referenced production is its
+/// own occupant.
+fn occupants(rules: RuleSet, terminal: FixedTerminal) -> Vec<Production> {
+    productions(rules)
         .iter()
         .copied()
-        .filter(|production| writes(production.root(), terminal))
+        .filter(|production| {
+            production
+                .root(rules)
+                .is_some_and(|root| writes(root, terminal))
+        })
         .collect()
 }
 
@@ -164,10 +174,12 @@ fn series(items: &[String]) -> String {
 
 /// `spelling` with `_value`, or with `_value2`, `_value3` and on when that
 /// is taken: an IDENT that no set reserves and the program does not write.
-fn fresh_name(spelling: &str, taken: &impl Fn(&str) -> bool) -> String {
+fn fresh_name(rules: RuleSet, spelling: &str, taken: &impl Fn(&str) -> bool) -> String {
     let base = format!("{spelling}_value");
     let free = |candidate: &str| {
-        is_identifier(candidate.as_bytes()) && reservation(candidate).is_none() && !taken(candidate)
+        is_identifier(rules, candidate.as_bytes())
+            && reservation(rules, candidate).is_none()
+            && !taken(candidate)
     };
     if free(&base) {
         return base;
@@ -242,6 +254,8 @@ const fn phrase(production: Production) -> Option<&'static str> {
         Production::RangeBinder => "a range clause's binder",
         Production::RangeRelation => "a range relation",
         Production::RangeVariant => "a range variant relation",
+        Production::Relation => "a relation",
+        Production::TruthRow => "a truth operation",
         Production::Effects => "an effect row",
         Production::Effect => "an effect row entry",
         _ => return None,
@@ -251,6 +265,7 @@ const fn phrase(production: Production) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::{description, occupants, phrase, reservation, reserved_name_fix, writes};
+    use crate::RuleSet;
     use crate::resolution::{MODE_WORDS, OPERATION_FAMILIES};
     use crate::syntax::grammar::productions;
     use crate::syntax::terminal::ALL_FIXED_TERMINALS;
@@ -282,9 +297,9 @@ mod tests {
             assert!(spellings.contains(&sample), "{sample} is reserved");
         }
         for spelling in spellings {
-            let class = reservation(spelling)
+            let class = reservation(RuleSet::Active, spelling)
                 .unwrap_or_else(|| panic!("`{spelling}` has no reservation class"));
-            let sentence = description(spelling, class).unwrap_or_else(|| {
+            let sentence = description(RuleSet::Active, spelling, class).unwrap_or_else(|| {
                 panic!("`{spelling}` has no description of the grammar or operations that take it")
             });
             assert!(!sentence.is_empty(), "{spelling}");
@@ -296,20 +311,27 @@ mod tests {
     /// one, fails here until its phrase is written or removed.
     #[test]
     fn phrases_name_exactly_the_productions_that_hold_a_lowercase_word() {
-        for production in productions() {
-            let holds = ALL_FIXED_TERMINALS
-                .iter()
-                .filter(|terminal| super::is_lower_word(terminal.spelling()))
-                .any(|terminal| writes(production.root(), *terminal));
-            assert_eq!(
-                phrase(*production).is_some(),
-                holds,
-                "{production:?}: a phrase exactly when its right-hand side writes a fixed lowercase word"
-            );
-        }
-        for terminal in ALL_FIXED_TERMINALS {
-            if super::is_lower_word(terminal.spelling()) {
-                assert!(!occupants(terminal).is_empty(), "{terminal:?}");
+        for rules in [RuleSet::Active, RuleSet::Draft] {
+            for production in productions(rules) {
+                let root = production.root(rules).expect("a production of its grammar");
+                let holds = ALL_FIXED_TERMINALS
+                    .iter()
+                    .filter(|terminal| super::is_lower_word(terminal.spelling()))
+                    .any(|terminal| writes(root, *terminal));
+                assert_eq!(
+                    phrase(*production).is_some(),
+                    holds,
+                    "{production:?}: a phrase exactly when its right-hand side writes a fixed lowercase word"
+                );
+            }
+            for terminal in ALL_FIXED_TERMINALS {
+                if super::is_lower_word(terminal.spelling()) {
+                    assert_eq!(
+                        occupants(rules, terminal).is_empty(),
+                        !terminal.in_grammar(rules),
+                        "{terminal:?} under {rules:?}"
+                    );
+                }
             }
         }
     }
@@ -317,29 +339,43 @@ mod tests {
     #[test]
     fn the_sentence_names_the_occupant_and_a_fresh_name() {
         assert_eq!(
-            reserved_name_fix("is", |_| false).as_deref(),
+            reserved_name_fix(RuleSet::Active, "is", |_| false).as_deref(),
             Some(
                 "`is` is reserved: it is a fixed word of the grammar of a routed postcondition's result route [GRAM-2] and a range variant relation [GRAM-5], and IDENT excludes every fixed grammar word [FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `is_value`"
             )
         );
         assert_eq!(
-            reserved_name_fix("strict", |_| false).as_deref(),
+            reserved_name_fix(RuleSet::Active, "strict", |_| false).as_deref(),
             Some(
                 "`strict` is reserved: it is a mode word, the mode suffix of the operation spellings `fadd.strict`, `fsub.strict`, `fmul.strict`, `fdiv.strict`, `fsqrt.strict` and `ffma.strict`, and no declaration may use a mode word [OP-1, FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `strict_value`"
             )
         );
         assert_eq!(
-            reserved_name_fix("band", |_| false).as_deref(),
+            reserved_name_fix(RuleSet::Active, "band", |_| false).as_deref(),
             Some(
                 "`band` is reserved: it is the name of the operation family `band`, which an IDENT callee spelled `band` resolves to, and no declaration may use a dotless operation name [OP-1, FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `band_value`"
             )
         );
     }
 
+    /// A word only one grammar fixes is described by that grammar: `band` is a
+    /// truth operation of the draft's, and `held` is free there.
+    #[test]
+    fn a_word_of_one_grammar_is_reserved_under_its_rules_alone() {
+        assert_eq!(
+            reserved_name_fix(RuleSet::Draft, "band", |_| false).as_deref(),
+            Some(
+                "`band` is reserved: it is a fixed word of the grammar of a truth operation [REL-1], and IDENT excludes every fixed grammar word [FORM-3]; rename this name, at its declaration and at every use, to a spelling that is not reserved, such as `band_value`"
+            )
+        );
+        assert_eq!(reserved_name_fix(RuleSet::Draft, "held", |_| false), None);
+        assert!(reserved_name_fix(RuleSet::Active, "held", |_| false).is_some());
+    }
+
     /// The suggested name never collides with one the program writes.
     #[test]
     fn a_taken_fresh_name_moves_to_the_next_ordinal() {
-        let sentence = reserved_name_fix("copy", |candidate| {
+        let sentence = reserved_name_fix(RuleSet::Active, "copy", |candidate| {
             matches!(candidate, "copy_value" | "copy_value2")
         })
         .expect("`copy` is reserved");
@@ -355,7 +391,7 @@ mod tests {
     #[test]
     fn a_free_spelling_has_no_repair() {
         for free in ["value", "len", "box_new", "Copy"] {
-            assert_eq!(reserved_name_fix(free, |_| false), None, "{free}");
+            assert_eq!(reserved_name_fix(RuleSet::Active, free, |_| false), None, "{free}");
         }
     }
 }

@@ -495,6 +495,7 @@ impl<'parsed> Finalizer<'parsed> {
                 }
             } else {
                 verify_production_shape(
+                    self.parsed.classified.source_bundle().rule_set(),
                     production,
                     prelude_record && production == Production::FnSig,
                     &self.roots[root_start..],

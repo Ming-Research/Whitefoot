@@ -601,9 +601,9 @@ fn active_contract_reserves_fixed_spellings_and_frees_retired_effect_words() {
     for (token, spelling) in classified.tokens().iter().zip(expected) {
         if matches!(spelling, b"as" | b"external" | b"blocks") {
             assert!(token.terminals().contains(TerminalPredicate::Identifier));
-            assert!(FixedTerminal::from_spelling(spelling).is_none());
+            assert!(FixedTerminal::from_spelling(crate::RuleSet::Active, spelling).is_none());
         } else {
-            let terminal = FixedTerminal::from_spelling(spelling)
+            let terminal = FixedTerminal::from_spelling(crate::RuleSet::Active, spelling)
                 .unwrap_or_else(|| panic!("missing fixed terminal for {spelling:?}"));
             assert!(
                 token

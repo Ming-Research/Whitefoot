@@ -4,7 +4,7 @@ use crate::syntax::grammar::{
 };
 use crate::syntax::terminal::TerminalPredicate;
 
-use crate::ClassifiedToken;
+use crate::{ClassifiedToken, RuleSet};
 
 use super::outcome::{
     FinalizeCompilerFailure, FinalizeLimit, FinalizeLimits, FinalizeResourceFailure,
@@ -205,6 +205,7 @@ pub(crate) enum ShapeResult {
 }
 
 fn verify(
+    rules: RuleSet,
     production: Production,
     prelude_signature: bool,
     children: &[Completed],
@@ -225,13 +226,16 @@ fn verify(
     // A [PRE-1] declaration head uses an internal `fn_sig` node with the
     // `fn_decl` header; see `grammar::prelude_signature_children`.
     if prelude_signature {
-        let spliced = crate::syntax::grammar::prelude_signature_children()
+        let spliced = crate::syntax::grammar::prelude_signature_children(rules)
             .ok_or(FinalizeCompilerFailure::InvalidGrammarData)?;
         for child in spliced.iter().rev() {
             push_task(tasks, ShapeTask::Execute(*child), limits)?;
         }
     } else {
-        push_task(tasks, ShapeTask::Execute(production.root()), limits)?;
+        let root = production
+            .root(rules)
+            .ok_or(FinalizeCompilerFailure::InvalidGrammarData)?;
+        push_task(tasks, ShapeTask::Execute(root), limits)?;
     }
     while let Some(task) = tasks.pop() {
         work.spend(1)?;
@@ -366,6 +370,7 @@ fn verify(
 }
 
 pub(crate) fn verify_production_shape(
+    rules: RuleSet,
     production: Production,
     prelude_signature: bool,
     children: &[Completed],
@@ -375,6 +380,7 @@ pub(crate) fn verify_production_shape(
     work: &mut FinalizeWork,
 ) -> ShapeResult {
     match verify(
+        rules,
         production,
         prelude_signature,
         children,

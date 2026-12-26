@@ -352,7 +352,7 @@ impl<'unit> SyntaxView<'unit> {
     fn build_descendants(&self) -> Result<DescendantIndex, SyntaxViewFailure> {
         let mut index = DescendantIndex {
             intervals: vec![0..0; self.topology().nodes.len()],
-            by_production: vec![Vec::new(); crate::syntax::grammar::productions().len()],
+            by_production: vec![Vec::new(); Production::COUNT],
         };
         let mut position = 0;
         let mut pending = vec![(self.root(), false)];
@@ -1187,7 +1187,7 @@ mod tests {
                 assert!(view.descendants.get().is_some());
                 assert!(view.paths.get().is_none());
                 assert!(view.by_path.get().is_none());
-                for &production in crate::syntax::grammar::productions() {
+                for &production in crate::syntax::grammar::productions(crate::RuleSet::Active) {
                     let mut expected = Vec::new();
                     walked_descendants(topology, node, production, &mut expected);
                     saw_empty |= expected.is_empty();
