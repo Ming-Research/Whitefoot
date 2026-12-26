@@ -105,10 +105,11 @@ def MembersCallAt [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realizat
     MemberBegins c env ms n j s₀ st₀ g y key → t < n → BeginsAt c env (ms t) s st fr (ms (t + 1)) act →
     fr.act = (y, 0) → AtNode prog r fr.point fn i f b → (b.node i).callSite? ≠ none
 
-/-- Owed by #1920 [SHARE-2, PAR-1]: no activation under a member of a run whose
-permission was taken runs a node at which its function has a state open. An
-atomic statement needs a shared object, whose access PAR-1 permits no member
-to make beside another that may make it. -/
+/-- Owed by #1920 [SHARE-2, WAIT-1, PAR-1]: no activation under a member of a
+run whose permission was taken runs a node at which its function has a state
+open. An atomic statement is a waiting step [WAIT-1], and a member that
+contains one has no permission, whatever the others do [PAR-1]
+(`Member.barred`). -/
 def MembersOpenNoStateAt [Code C P] (c : C) (env : Env) (r : Realization T P) (ms : Nat → Machine P) (n : Nat) :
     Prop :=
   ∀ (j t : Nat) (s₀ s : StrandId) (st₀ st : Strand P) (g fr : Frame P) (y : StrandId) (key : MemberKey)
