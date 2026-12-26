@@ -89,18 +89,26 @@ def SiteCode.ctxOf? (c : SiteCode) (m : Machine SourcePt) (y : StrandId) : Optio
     | some w => c.memberCtx? w.fn w.region
     | none => c.memberCtx? f.point.fn f.point.pos
 
-/-- The point of member `y`'s own statements whose row strand `s` runs next, if
-it runs one: the strand owes nothing first, and every frame above that of `y`
-stands in a member of a site inside `y`, so none is of a function `y` calls. -/
-def Machine.ownRow? (m : Machine SourcePt) (y s : StrandId) : Option SourcePt :=
+/-- The point whose row strand `s` runs next, where it is one of the statements
+of activation `a`, which member `y` or a function it calls began: the strand owes
+nothing first, and every frame above that of `a` stands in a member of a site
+inside it, so none is of a function `a` calls. The member's own activation,
+whose statements are the member's, is the one meant where none is given. -/
+def Machine.ownRow? (m : Machine SourcePt) (y s : StrandId) (a : ActId := (y, 0)) : Option SourcePt :=
   (m.strand? s).bind fun st =>
     match st.mode, st.pending, st.frames with
     | .run, [], f :: _ =>
       let line := m.memberLine y s
-      if y.isPrefixOf f.origin && line.any (·.act == (y, 0)) &&
-          line.all (fun g => g.act == (y, 0) || g.point.inside.isSome) then some f.point
+      if y.isPrefixOf f.origin && line.any (·.act == a) &&
+          (line.takeWhile (·.act != a)).all (·.point.inside.isSome) then some f.point
       else none
     | _, _, _ => none
+
+/-- What each strand executes, after a step of strand `s` that was of `next`: a
+strand the step started executes the same. -/
+def carried {X : Type} (now : StrandId → Option X) (next : Option X) (m : Machine SourcePt) (s : StrandId) :
+    StrandId → Option X := fun x =>
+  if x = s ∨ (m.strand? x).isNone then next else now x
 
 /-- The statement of member `y` each strand executes, by the point of its row. -/
 abbrev Executing := StrandId → Option SourcePt
@@ -111,20 +119,27 @@ def Executing.next (now : Executing) (y : StrandId) (m : Machine SourcePt) (s : 
   (m.ownRow? y s).or (now s)
 
 /-- After that step, a strand the step started executes the same statement. -/
-def Executing.after (now : Executing) (y : StrandId) (m : Machine SourcePt) (s : StrandId) : Executing := fun x =>
-  if x = s ∨ (m.strand? x).isNone then now.next y m s else now x
+def Executing.after (now : Executing) (y : StrandId) (m : Machine SourcePt) (s : StrandId) : Executing :=
+  carried now (now.next y m s) m s
+
+/-- An execution by the strands `who`, or by the host, with what each strand
+executes: what `row` says of the row a strand runs, until it runs another. -/
+inductive FollowedRuns {X : Type} (c : SiteCode) (env : Env) (row : Machine SourcePt → StrandId → Option X)
+    (who : StrandId → Prop) (m : Machine SourcePt) (now : StrandId → Option X) :
+    Machine SourcePt → (StrandId → Option X) → Prop
+  | refl : FollowedRuns c env row who m now m now
+  | step {n n' : Machine SourcePt} {at_ : StrandId → Option X} (s : StrandId) :
+      FollowedRuns c env row who m now n at_ → who s → stepBy c env n s = some n' →
+      FollowedRuns c env row who m now n' (carried at_ ((row n s).or (at_ s)) n s)
+  | host {n n' : Machine SourcePt} {at_ : StrandId → Option X} (src : StepSource) :
+      FollowedRuns c env row who m now n at_ → (∀ s, src ≠ .strand s) → stepAt c env n src = some n' →
+      FollowedRuns c env row who m now n' at_
 
 /-- An execution by the strands `who`, or by the host, with the statement of
 member `y` that each strand executes. -/
-inductive MemberRuns (c : SiteCode) (env : Env) (y : StrandId) (who : StrandId → Prop) (m : Machine SourcePt)
-    (now : Executing) : Machine SourcePt → Executing → Prop
-  | refl : MemberRuns c env y who m now m now
-  | step {n n' : Machine SourcePt} {at_ : Executing} (s : StrandId) :
-      MemberRuns c env y who m now n at_ → who s → stepBy c env n s = some n' →
-      MemberRuns c env y who m now n' (at_.after y n s)
-  | host {n n' : Machine SourcePt} {at_ : Executing} (src : StepSource) :
-      MemberRuns c env y who m now n at_ → (∀ s, src ≠ .strand s) → stepAt c env n src = some n' →
-      MemberRuns c env y who m now n' at_
+abbrev MemberRuns (c : SiteCode) (env : Env) (y : StrandId) (who : StrandId → Prop) (m : Machine SourcePt)
+    (now : Executing) : Machine SourcePt → Executing → Prop :=
+  FollowedRuns c env (fun n s => n.ownRow? y s) who m now
 
 /-! ## The cover of a step -/
 
