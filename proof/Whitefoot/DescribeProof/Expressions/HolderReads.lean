@@ -84,7 +84,7 @@ theorem row_reads_valid (h : DescribePremises w permits src env) (free : RaceFre
   have trace : (m.emit s (acc.map RowEvent.toEvKind)).trace =
       Creation.appendEvents m.trace s (m.originOf s) (acc.map RowEvent.toEvKind) := by
     unfold Machine.emit
-    rw [if_pos record]
+    rw [ite_eq_left record]
     rfl
   rw [trace]
   exact now
