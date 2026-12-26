@@ -385,3 +385,4 @@ import Fixtures.LedAlike
 import Fixtures.EndedTemporaries
 import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
+import Fixtures.KnownReferents
