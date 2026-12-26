@@ -105,12 +105,22 @@ structure Judged : Prop where
 
 end RowSite
 
-/-- Each reference variable of a body that a store holds a reference in holds
-a run of elements exactly where the declaration says so, and selected entries
-of a map exactly where it says these [REF-4]. -/
+/-- What a reference variable of a body, or the temporary of an argument passed
+to one, holds in a store is a run of elements exactly where the declaration
+says so, and selected entries of a map exactly where it says these [REF-4].
+Nothing is said of one that holds no reference. -/
+def RefKinded (tc : TypeCells T) (b : Body T) (runs : String → Option Bool) (s : Store) (act : ActId)
+    (x : String) : Prop :=
+  ∀ (κ : Kind T) (h : Held) (sel : Sel), bindingKind b runs x = some κ → κ = .ref ∨ (∃ entries, κ = .run entries) →
+    s.root? (.binding act x) = some h → h.sel? = some sel → κ.admits tc h
+
+/-- `RefKinded` of every variable and argument temporary. -/
 def RefsKinded (tc : TypeCells T) (b : Body T) (runs : String → Option Bool) (s : Store) (act : ActId) : Prop :=
-  ∀ (x : String) (κ : Kind T) (h : Held), bindingKind b runs x = some κ → κ = .ref ∨ (∃ entries, κ = .run entries) →
-    s.root? (.binding act x) = some h → κ.admits tc h
+  ∀ x, RefKinded tc b runs s act x
+
+/-- `RefKinded` of every declared variable. -/
+def DeclaredRefsKinded (tc : TypeCells T) (b : Body T) (runs : String → Option Bool) (s : Store) (act : ActId) : Prop :=
+  ∀ x, isArgName x = false → RefKinded tc b runs s act x
 
 /-- What the store `s` holds before an event, after the events `pre` of the
 node, whose records are `prior`; `trace` is the trace then.
@@ -127,7 +137,8 @@ node, whose records are `prior`; `trace` is the trace then.
 - `wellFormed`, `apart`: the places a parameter was passed lie outside the
   activation, and in no state a statement of the body opens.
 - `newest`: the newest record of a binding is of the reference it holds.
-- `refs`: a reference variable holds a run exactly where it is declared to. -/
+- `refs`: a declared variable that holds a reference holds a run exactly where
+  it is declared to. -/
 structure BoundaryFacts (d : RowSite P T) (pre : List (Ev T)) (s : Store) (trace : History)
     (prior : List RowEvent) : Prop where
   constants : constantsHeld d.tc d.prog s = true
@@ -147,7 +158,7 @@ structure BoundaryFacts (d : RowSite P T) (pre : List (Ev T)) (s : Store) (trace
   newest : ∀ (x : String) (sel : Sel) (ks : List Place),
     s.root? (.binding d.f.act x) = some (sel.capture ks) →
       (boundSoFar d.f.act prior).lookup x = none ∨ (boundSoFar d.f.act prior).lookup x = some (some sel)
-  refs : RefsKinded d.tc d.b d.runs s d.f.act
+  refs : DeclaredRefsKinded d.tc d.b d.runs s d.f.act
 
 /-- An access a row makes in the store `u` after the records `prior` is the
 node's access `sa`: at a place one of its locations selects, its written place
@@ -195,19 +206,25 @@ section
 variable {C P T : Type} [Code C P] [DecidableEq T]
 
 /-- At each machine an execution reaches, a strand that owes nothing holds in
-the reference variables of its running frame runs exactly where they are
-declared to hold them (`RefsKinded`), and so does the store at each cut of the
-row it runs. The frame invariant judges what a reference selects by its
-declared type, which a run of one element and a reference to one place may
+the reference variables of its running frame, and in the temporaries of a
+self-tail call's arguments, runs exactly where they are declared to hold them
+(`RefsKinded`). So do the declared variables before each event of the row it
+runs, where the row's node is no transfer: these are the stores the event's
+reads are judged from. The frame invariant judges what a reference selects by
+its declared type, which a run of one element and a reference to one place may
 share, so it does not say which of the two a variable holds. -/
 def ReferencesKinded (R : Realized C P T) (runs : Nat → String → Option Bool) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (fn j : Nat) (b : Body T),
     Reaches R.code R.env (Machine.start R.code) m → m.ended = none → m.strand? s = some st → st.pending = [] →
     st.frames = f :: callers → R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
     RefsKinded R.tc b (runs fn) m.store f.act ∧
-      (st.mode = .run → ∀ (row : Row P) (u : Store) (acc : List RowEvent),
-        RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row u acc →
-          RefsKinded R.tc b (runs fn) u f.act)
+      (st.mode = .run → ∀ (input : AState T) (node : Node T) (pre post : List (Ev T)) (e : Ev T) (row : Row P)
+        (u : Store) (acc : List RowEvent),
+        nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b j, input, node) → node.transfers = false →
+        node.evs = pre ++ e :: post → RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row u acc →
+        (RowEvent.accesses acc).length =
+          (nodeAccesses (keyWidths (R.val m f)) (ctxAt R.tc (R.pr fn) b j) input pre).length →
+        DeclaredRefsKinded R.tc b (runs fn) u f.act)
 
 end
 

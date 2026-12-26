@@ -40,7 +40,8 @@ no parameter was passed such a state, and what a reference variable holds. -/
 theorem boundaryFacts_start (d : RowSite P T) (h : d.Entered)
     (opened : ∀ l ∈ (d.b.openState d.j d.entry d.f.act).toList, ∃ t o, l = ⟨.state o, []⟩ ∧
       d.types d.entry l.root = some t ∧ holdsFitExcept d.tc d.entry t l [] = true)
-    (apart : StatesOpened d.b d.entry d.entry d.f.act) (refs : RefsKinded d.tc d.b d.runs d.entry d.f.act) :
+    (apart : StatesOpened d.b d.entry d.entry d.f.act)
+    (refs : DeclaredRefsKinded d.tc d.b d.runs d.entry d.f.act) :
     BoundaryFacts d [] d.entry d.history [] := by
   obtain ⟨G, shared⟩ := h.shared
   have agree := h.agrees
@@ -220,7 +221,7 @@ theorem standing_exact {d : RowPart C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty
 theorem facts_at {d : RowPart C P Ty} {runs : String → Option Bool} {pre post : List (Ev Ty)} {e : Ev Ty}
     (split : d.node.evs = pre ++ e :: post) (at_ : d.At pre)
     (some_ : evAccesses d.widths d.context (d.after pre) pre.length e ≠ []) (boundary : d.Boundary pre)
-    (refs : RefsKinded d.R.tc d.b runs d.store d.f.act) :
+    (refs : DeclaredRefsKinded d.R.tc d.b runs d.store d.f.act) :
     BoundaryFacts (site d runs) pre d.store (d.m.afterRow d.strand d.store d.events).trace d.events := by
   obtain ⟨h, store, events⟩ := standing_exact split at_ some_
   have compared := h.row.comparisonAt h.row.finalBoundary
@@ -372,7 +373,7 @@ theorem argument_kept (d : RowPart C P Ty) (moves : d.node.transfers = true) {ro
 
 /-- What a transfer's row takes is of the kind its parameter is passed. -/
 theorem transfer_typed (d : RowPart C P Ty) {runs : String → Option Bool} (moves : d.node.transfers = true)
-    (refs : RefsKinded d.R.tc d.b runs d.store d.f.act) {a : Access} {sa : SAccess Ty} {h : Held}
+    (refs : RefsKinded d.R.tc d.b runs d.m.store d.f.act) {a : Access} {sa : SAccess Ty} {h : Held}
     (index : (nodeAccesses d.widths d.context d.input d.node.evs)[d.made]? = some sa)
     (matched : accessMatches d.R.tc (d.R.val d.m d.f) d.m.store d.store d.f.act [a.place] a sa = true)
     (reads : sa.kind ≠ .write) (got : d.store.get? a.place = some h) :
@@ -390,53 +391,70 @@ theorem transfer_typed (d : RowPart C P Ty) {runs : String → Option Bool} (mov
   cases is : bindingKind d.b runs (tempName "arg" i) with
   | none => trivial
   | some κ =>
-    cases κ with
-    | ref => exact refs _ _ _ is (.inl rfl) stored
-    | run _ => exact refs _ _ _ is (.inr ⟨_, rfl⟩) stored
-    | value t =>
-      have param : d.b.params[i]? = some d.b.params[i] := List.getElem?_eq_getElem lt
-      unfold bindingKind at is
-      simp only [Creation.argument_name, ↓reduceIte, EntriesTyped.find_arg lt, Option.bind_some, param,
-        Option.map_some, Option.some.injEq] at is
-      have before := (argument_kept d moves d.path i d.made (Nat.le_refl _) index).symm.trans stored
-      have agree := d.agrees
-      unfold frameAgrees fitsIn at agree
-      simp only [Bool.and_eq_true] at agree
-      have fit := agree.1.1.1.2
-      have mem : Root.binding d.f.act (tempName "arg" i) ∈ d.m.store.activationRoots d.f.act :=
-        List.mem_filterMap.mpr ⟨_, ov_root?_mem before, by simp⟩
-      have ok := List.all_eq_true.mp fit _ mem
-      simp only [Creation.argument_name, Bool.not_true, Bool.false_or, EntriesTyped.find_arg lt, before] at ok
-      generalize d.b.params[i] = p at is param
-      obtain ⟨x, u, mode⟩ := p
-      cases mode with
-      | ref =>
+    have param : d.b.params[i]? = some d.b.params[i] := List.getElem?_eq_getElem lt
+    have before := (argument_kept d moves d.path i d.made (Nat.le_refl _) index).symm.trans stored
+    have agree := d.agrees
+    unfold frameAgrees fitsIn at agree
+    simp only [Bool.and_eq_true] at agree
+    have fit := agree.1.1.1.2
+    have mem : Root.binding d.f.act (tempName "arg" i) ∈ d.m.store.activationRoots d.f.act :=
+      List.mem_filterMap.mpr ⟨_, ov_root?_mem before, by simp⟩
+    have ok := List.all_eq_true.mp fit _ mem
+    simp only [Creation.argument_name, Bool.not_true, Bool.false_or, EntriesTyped.find_arg lt, before] at ok
+    have known := is
+    unfold bindingKind at is
+    simp only [Creation.argument_name, ↓reduceIte, EntriesTyped.find_arg lt, Option.bind_some, param,
+      Option.map_some, Option.some.injEq] at is
+    generalize d.b.params[i] = p at is param
+    obtain ⟨x, u, mode⟩ := p
+    cases mode with
+    | ref =>
+      have reference : κ = .ref ∨ ∃ entries, κ = .run entries := by
         dsimp only at is
-        split at is <;> cases is
-      | own =>
-        have is : Kind.value u = Kind.value t := is
-        cases is
-        cases h with
-        | owned v =>
-          dsimp only at ok
-          rw [param] at ok
-          have ok : holdsFitExcept d.R.tc d.m.store t (Place.binding d.f.act (tempName "arg" i)) [] = true := ok
-          have here : d.m.store.get? (Place.binding d.f.act (tempName "arg" i)) = some (.owned v) := before
-          have fits : fitsTy d.R.tc t v = true := by
-            simpa [holdsFitExcept, exemptUnder, here, fitsTyExcept, fitsTy] using ok
-          exact fits
-        | ref _ _ =>
-          dsimp only at ok
-          rw [param] at ok
-          have no : false = true := ok
-          cases no
-        | range _ _ _ =>
-          dsimp only at ok
-          rw [param] at ok
-          have no : false = true := ok
-          cases no
+        split at is
+        · exact .inr ⟨_, is.symm⟩
+        · exact .inl is.symm
+      cases h with
+      | owned v =>
+        dsimp only at ok
+        rw [param] at ok
+        have no : false = true := ok
+        cases no
+      | ref _ _ => exact refs _ _ _ _ known reference before rfl
+      | range _ _ _ => exact refs _ _ _ _ known reference before rfl
+    | own =>
+      have is : Kind.value u = κ := is
+      subst is
+      cases h with
+      | owned v =>
+        dsimp only at ok
+        rw [param] at ok
+        have ok : holdsFitExcept d.R.tc d.m.store u (Place.binding d.f.act (tempName "arg" i)) [] = true := ok
+        have here : d.m.store.get? (Place.binding d.f.act (tempName "arg" i)) = some (.owned v) := before
+        have fits : fitsTy d.R.tc u v = true := by
+          simpa [holdsFitExcept, exemptUnder, here, fitsTyExcept, fitsTy] using ok
+        exact fits
+      | ref _ _ =>
+        dsimp only at ok
+        rw [param] at ok
+        have no : false = true := ok
+        cases no
+      | range _ _ _ =>
+        dsimp only at ok
+        rw [param] at ok
+        have no : false = true := ok
+        cases no
 
 /-! ## Rows -/
+
+/-- What `ReferencesKinded` says of the row: its declared variables before each
+event. -/
+def RowKinded (d : RowPart C P Ty) (runs : String → Option Bool) : Prop :=
+  ∀ (pre post : List (Ev Ty)) (e : Ev Ty) (row : Row P) (u : Store) (acc : List RowEvent),
+    d.node.evs = pre ++ e :: post →
+    RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u acc →
+    (RowEvent.accesses acc).length = (nodeAccesses d.widths d.context d.input pre).length →
+    DeclaredRefsKinded d.R.tc d.b runs u d.f.act
 
 /-- An access an ordinary row is about to make belongs to an event of its node,
 and what `EventReadsTyped` asks before that event holds of the run: what the
@@ -444,9 +462,7 @@ store held there, and that the row has made the event's earlier accesses since. 
 theorem event_stands (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     (transfers : transfersFollowTailCalls d.R.prog = true)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : String → Option Bool}
-    (refs : ∀ (row : Row P) (u : Store) (acc : List RowEvent),
-      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u acc →
-        RefsKinded d.R.tc d.b runs u d.f.act)
+    (refs : RowKinded d runs)
     (ordinary : d.node.transfers = false) {sa : SAccess Ty}
     (index : (nodeAccesses d.widths d.context d.input d.node.evs)[d.made]? = some sa) :
     ∃ (pre : List (Ev Ty)) (e : Ev Ty) (post : List (Ev Ty)) (left right : List (SAccess Ty)) (row₀ : Row P)
@@ -466,7 +482,7 @@ theorem event_stands (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     (fun none_ => by
       have none_ : evAccesses d.widths d.context (d.after pre) pre.length e = [] := none_
       rw [inside] at none_
-      simp at none_) boundary (refs _ _ _ path₀)
+      simp at none_) boundary (refs _ _ _ _ _ _ split path₀ at_.2)
   exact ⟨pre, e, post, left, right, row₀, s₀, acc₀, _, split, count, facts, inside, moves⟩
 
 /-- Whatever a row does next, it is its node's next access, and what it reads
@@ -474,9 +490,7 @@ is of that access's kind. -/
 theorem read_typed (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     (transfers : transfersFollowTailCalls d.R.prog = true)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : String → Option Bool}
-    (refs : ∀ (row : Row P) (u : Store) (acc : List RowEvent),
-      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u acc →
-        RefsKinded d.R.tc d.b runs u d.f.act)
+    (start : RefsKinded d.R.tc d.b runs d.m.store d.f.act) (refs : d.node.transfers = false → RowKinded d runs)
     {a : Access} {value : Option Held} (starts : d.row.attempt d.st.reach = .access a value) :
     a.claim = false ∧ ∃ sa, (nodeAccesses d.widths d.context d.input d.node.evs)[d.made]? = some sa ∧
       a.kind = sa.kind ∧ (sa.kind ≠ .write → ∀ (holding : List ObjId) (h : Held), a.defined d.store holding = true →
@@ -488,10 +502,10 @@ theorem read_typed (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : P
     exact parts.1.1.1
   refine ⟨plain, sa, index, kind, fun reads holding h defined got => ?_⟩
   cases ordinary : d.node.transfers with
-  | true => exact transfer_typed d ordinary (refs _ _ _ d.path) index matched reads got
+  | true => exact transfer_typed d ordinary start index matched reads got
   | false =>
     obtain ⟨pre, e, post, left, right, _, _, _, _, split, _, facts, inside, moves⟩ :=
-      event_stands d boundaries transfers named refs ordinary index
+      event_stands d boundaries transfers named (refs ordinary) ordinary index
     exact (core P Ty (site d runs) (entered d runs transfers named)).1 (answered d runs) ordinary pre post e left right
       sa d.st.reach _ d.row _ d.store _ _ d.events a holding h split facts inside reads moves
       ⟨plain, matched, held⟩ defined got
@@ -512,9 +526,7 @@ accesses from there on. -/
 theorem row_answers (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : PartBoundariesHold)
     (transfers : transfersFollowTailCalls d.R.prog = true)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {runs : String → Option Bool}
-    (refs : ∀ (row : Row P) (u : Store) (acc : List RowEvent),
-      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u acc →
-        RefsKinded d.R.tc d.b runs u d.f.act) :
+    (start : RefsKinded d.R.tc d.b runs d.m.store d.f.act) (refs : d.node.transfers = false → RowKinded d runs) :
     ∀ (row : Row P) (s : Store) (acc : List RowEvent),
       RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc →
       RowAnswers d.R.tc d.st.reach row (tapeOf d.context runs
@@ -526,7 +538,7 @@ theorem row_answers (core : EventReadsTyped) (d : RowPart C P Ty) (boundaries : 
         ∃ sa, (nodeAccesses d.widths d.context d.input d.node.evs)[(RowEvent.accesses acc).length]? = some sa ∧
         a.kind = sa.kind ∧ (sa.kind ≠ .write → ∀ (holding : List ObjId) (h : Held), a.defined s holding = true →
           s.get? a.place = some h → Kind.admitsAt d.R.tc (accessKind d.context runs sa) h) :=
-    fun path => read_typed core (d.cut path) boundaries transfers named refs
+    fun path => read_typed core (d.cut path) boundaries transfers named start refs
   intro row
   induction row with
   | read p k ih =>
@@ -635,8 +647,10 @@ theorem readsTyped_of (core : EventReadsTyped) (boundaries : PartBoundariesHold)
   · have running : RunningFrame R.code R.env m s x f := ⟨reach, live, look, none_, run, fs, frames⟩
     obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of (reached m reach) running
     let d := RowPart.ofPrefix (reached m reach) attempts running point body atNode state .entry
+    obtain ⟨start, along⟩ := refs m s x f fs fn j b reach live look none_ frames point body
     exact ⟨fn, j, d.context, input, node, d.widths.key, point, d.nodeAtRow, row_answers core d boundaries transfers named
-      ((refs m s x f fs fn j b reach live look none_ frames point body).2 run) _ _ _ .entry⟩
+      start (fun ordinary pre post e row u acc split path count =>
+        along run input node pre post e row u acc d.nodeAtRow ordinary split path count) _ _ _ .entry⟩
   · have here := reached m reach
     have words : h.words[seen.length]? = none := List.getElem?_eq_none_iff.mpr all
     obtain ⟨fn, j, b, node, a, G, y, p, guard, t, _, point, body, atNode, state, only, agree, shared, saved, decl,
