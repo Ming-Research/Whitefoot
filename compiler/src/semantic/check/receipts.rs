@@ -1214,7 +1214,7 @@ impl<'unit> DeclarationInventory<'unit> {
             operation_intervals,
             body_disposition: if *uninhabited {
                 CheckedBodyDisposition::Uninhabited {
-                    contradiction: DerivationId(0),
+                    contradiction: Some(DerivationId(0)),
                 }
             } else {
                 CheckedBodyDisposition::Inhabited

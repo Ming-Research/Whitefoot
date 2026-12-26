@@ -135,7 +135,6 @@ fn with_forms_of(
         let inputs = AnalysisInputs {
             callees: &callees,
             contracts: &contracts,
-            rule_set: crate::RuleSet::Active,
             constants: &program.data.constants,
             cancel_state: None,
             nominals: &program.data.nominals,

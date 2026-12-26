@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::sync::PoisonError;
 
-use super::schedule::CheckerNames;
+use super::analysis_inputs::CheckerNames;
 use super::{CheckStop, CheckedFunctionInventory, FunctionSignature, TypeContext};
 use crate::syntax::NodeId;
 use crate::semantic::analysis_form::self_call::{ContractInputs, judge_contract, judge_entry};
@@ -44,8 +44,7 @@ pub(super) struct MemberContract {
 }
 
 impl TypeContext<'_> {
-    /// Judges the contract of each of `functions` that `judged` marks, under
-    /// the draft's rules.
+    /// Judges the contract of each of `functions` that `judged` marks.
     pub(super) fn judge_contracts(
         &mut self,
         functions: &[CheckedFunctionInventory],
@@ -55,9 +54,6 @@ impl TypeContext<'_> {
         judged: impl Fn(usize) -> bool,
     ) -> Result<(), CheckStop> {
         self.contract_runs.clear();
-        if self.declarations.rule_set() != RuleSet::Draft {
-            return Ok(());
-        }
         let mut declared = Vec::new();
         for (index, checked) in functions.iter().enumerate() {
             if judged(index) && !contracts.postconditions(checked.function.id).is_empty() {
@@ -300,7 +296,6 @@ impl TypeContext<'_> {
         let inputs = AnalysisInputs {
             callees,
             contracts,
-            rule_set: RuleSet::Draft,
             constants: &self.checked_constants,
             #[cfg(test)]
             cancel_state: None,

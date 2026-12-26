@@ -807,7 +807,7 @@ fn check_with_proof_receipts(
         inputs,
         None,
         limits,
-        (crate::RuleSet::Active, crate::VerdictScope::BUNDLE),
+        (crate::RuleSet::Active, crate::VerdictScope::Bundle),
         Some(receipts),
         |_, _| Ok(()),
     )
@@ -3150,7 +3150,7 @@ fn compile_selected(
     // source bundle is one module.
     let scope = match modules {
         Some(_) => crate::VerdictScope::Composition,
-        None => crate::VerdictScope::BUNDLE,
+        None => crate::VerdictScope::Bundle,
     };
     with_checked_program_using(
         inputs,

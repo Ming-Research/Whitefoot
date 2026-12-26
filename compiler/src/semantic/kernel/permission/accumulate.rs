@@ -42,6 +42,7 @@
 
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use super::super::state::accesses::{Access, AccessKind, Accessed};
 use super::super::state::values::{Node, ValueId};
@@ -114,18 +115,31 @@ struct Summary {
     reads_measure: bool,
 }
 
-/// The summaries of the calls of one inventory, kept across its functions.
+/// The summaries found of one inventory's calls, by callee and parameter,
+/// which its functions share. An answer does not depend on the order they are
+/// asked in: a callee met while it is visited lies on a cycle of calls, and
+/// every callee on that cycle has none.
+#[derive(Default)]
+pub(crate) struct Answers(Mutex<HashMap<(u32, usize), Option<Summary>>>);
+
+impl Answers {
+    fn known(&self) -> MutexGuard<'_, HashMap<(u32, usize), Option<Summary>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The summaries of the calls of one inventory, as one function asks them.
 pub(crate) struct Summaries<'a, 'p> {
     program: &'a Program<'p>,
-    known: HashMap<(u32, usize), Option<Summary>>,
+    answers: &'a Answers,
     visiting: HashSet<(u32, usize)>,
 }
 
 impl<'a, 'p> Summaries<'a, 'p> {
-    pub(crate) fn new(program: &'a Program<'p>) -> Self {
+    pub(crate) fn new(program: &'a Program<'p>, answers: &'a Answers) -> Self {
         Self {
             program,
-            known: HashMap::new(),
+            answers,
             visiting: HashSet::new(),
         }
     }
@@ -134,8 +148,9 @@ impl<'a, 'p> Summaries<'a, 'p> {
     /// `position`, if it does.
     fn summary(&mut self, callee: u32, position: usize) -> Result<Option<Summary>, StateFailure> {
         let key = (callee, position);
-        if let Some(known) = self.known.get(&key) {
-            return Ok(known.clone());
+        let known = self.answers.known().get(&key).cloned();
+        if let Some(known) = known {
+            return Ok(known);
         }
         if !self.visiting.insert(key) {
             return Ok(None);
@@ -143,19 +158,19 @@ impl<'a, 'p> Summaries<'a, 'p> {
         let summary = self.read(callee, position);
         self.visiting.remove(&key);
         let summary = summary?;
-        self.known.insert(key, summary.clone());
+        self.answers.known().insert(key, summary.clone());
         Ok(summary)
     }
 
     fn read(&mut self, callee: u32, position: usize) -> Result<Option<Summary>, StateFailure> {
         let program = self.program;
-        let Some(body) = program.bodies.get(&callee) else {
+        let Some((function, form)) = program.bodies.body(callee)? else {
             return Ok(None);
         };
-        let Some(parameter) = body.function.parameters.get(position) else {
+        let Some(parameter) = function.parameters.get(position) else {
             return Ok(None);
         };
-        let form = &body.form;
+        let form = form.as_ref();
         let key = IrRootKey::Storage(CheckedPlaceRoot::Binding(parameter.binding));
         let Some(root) = form
             .analysis
@@ -166,7 +181,7 @@ impl<'a, 'p> Summaries<'a, 'p> {
         else {
             return Ok(None);
         };
-        let mut state = State::new(form, body.function.id, program.callees, program.types)?;
+        let mut state = State::new(form, function.id, program.callees, program.types)?;
         let (mut points, mut member) = (Vec::new(), Vec::new());
         for (block, instructions) in form.blocks.iter().enumerate() {
             let block = IrBlockId(u32::try_from(block).map_err(|_| StateFailure("too many blocks".to_owned()))?);

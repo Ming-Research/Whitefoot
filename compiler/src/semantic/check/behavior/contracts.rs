@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use crate::syntax::NodeId;
 use crate::{DeclarationId, NodePath, Production, SemanticCompilerFailure, SemanticRule};
 
+use super::super::super::active_rules::ActiveRules;
 use super::super::super::entailment::{
     CallGoalDisposition, EntailmentContext, FunctionEntailment, analyze_function, contract_implies,
     finalize_function_entailment,
@@ -67,6 +68,13 @@ pub(super) struct InterfaceEnsures {
     relation: super::super::super::postcondition::RelationTemplate,
 }
 
+/// What a formal's contract gives through the active checker's queries.
+#[derive(Default)]
+struct Implied {
+    requirements: Vec<ContractQueryId>,
+    postconditions: Vec<CheckedBoundPostcondition>,
+}
+
 #[derive(Clone, Copy)]
 struct ContractVariable {
     mode: super::super::super::model::CheckedMode,
@@ -95,11 +103,12 @@ impl<'unit> Checker<'_, 'unit> {
         self.types.keep_member_contract(signature, requirements);
         // [REL-3, REL-4] under the draft's rules the new checker judges what
         // the requirements read, with the member's contract.
-        if self.types.declarations.rule_set() == crate::RuleSet::Draft {
-            return Ok(());
+        match ActiveRules::of(self.types.declarations.rule_set()) {
+            Some(active) => self
+                .types
+                .judge_formal_requirement_places(active, signature, &contracts.requires),
+            None => Ok(()),
         }
-        self.types
-            .judge_formal_requirement_places(signature, &contracts.requires)
     }
 
     pub(super) fn check_behavior_contracts(
@@ -127,9 +136,53 @@ impl<'unit> Checker<'_, 'unit> {
         let (formal_contracts, formed) =
             self.formed_apart(&normalized, |checker, formal| checker.behavior_contracts(check_context, formal))?;
         let actual_contracts = self.behavior_contracts(check_context, actual)?;
-        // [REL-6] Under the draft's rules the binding is judged as one call,
-        // and the implications below decide nothing.
-        let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
+        let implied = match ActiveRules::of(self.types.declarations.rule_set()) {
+            Some(active) => {
+                self.implied_contracts(active, node, instance, &normalized, actual, (&formal_contracts, &actual_contracts))?
+            }
+            // [REL-6] the binding is judged as one call, below.
+            None => Implied::default(),
+        };
+        let held = formal.checked_held_parameters()?;
+        let kept = if self.keeps_contracts() {
+            let bound = Bound::of(formal, actual)?;
+            Some(match self.types.bound_contracts.get(&bound).and_then(|kept| kept.formal) {
+                Some(kept) => kept,
+                None => self.types.bound_contract(&normalized, actual, node, formed, &formal_contracts)?,
+            })
+        } else {
+            None
+        };
+        Ok(CheckedCallContract {
+            formal: kept,
+            held_parameters: held,
+            requirements: formal_contracts
+                .requires
+                .into_iter()
+                .map(|requirement| CheckedRequirement {
+                    template: requirement.template,
+                    clause: requirement.clause,
+                    subject: requirement.subject,
+                })
+                .collect(),
+            requirement_queries: implied.requirements,
+            postconditions: implied.postconditions,
+        })
+    }
+
+    /// [FN-4] The implications between the contracts of `normalized`, a formal
+    /// at the types of `actual`, and of `actual`, which the active checker
+    /// proves each by a query of its own: the queries of the requirements and
+    /// the postconditions they give a caller of the formal.
+    fn implied_contracts(
+        &mut self,
+        active: ActiveRules,
+        node: NodeId,
+        instance: Option<FunctionId>,
+        normalized: &FunctionSignature,
+        actual: &FunctionSignature,
+        (formal_contracts, actual_contracts): (&InterfaceContracts, &InterfaceContracts),
+    ) -> Result<Implied, CheckStop> {
         let site = self.types.declarations.tree.path(node)?.clone();
         let mut accepted_queries = Vec::new();
         let requirement_variables = normalized
@@ -154,13 +207,14 @@ impl<'unit> Checker<'_, 'unit> {
             .collect::<Vec<_>>();
         for required in &actual_contracts.requires {
             let mut proof = self.types.contract_implication(
-                &normalized,
+                active,
+                normalized,
                 &requirement_variables,
                 &formal_requirement_paths,
                 &formal_requirements,
                 &required.template.root,
             )?;
-            if !draft && !contract_query_discharged(&proof) {
+            if !contract_query_discharged(&proof) {
                 return self.types.declarations.behavior_mismatch(
                     SemanticRule::Fn4,
                     node,
@@ -207,15 +261,16 @@ impl<'unit> Checker<'_, 'unit> {
             // zero-premise reflexivity query, never a fabricated FN-9 clause.
             let goal =
                 expanded_contract_goal(&promised.expression, parameter_count, frame.is_some())?;
-            let postcondition_variables = contract_postcondition_variables(&normalized, promised);
+            let postcondition_variables = contract_postcondition_variables(normalized, promised);
             let mut proof = self.types.contract_implication(
-                &normalized,
+                active,
+                normalized,
                 &postcondition_variables,
                 &premise_paths,
                 &premises,
                 &goal,
             )?;
-            if !draft && !contract_query_discharged(&proof) {
+            if !contract_query_discharged(&proof) {
                 return self.types.declarations.behavior_mismatch(
                     SemanticRule::Fn4,
                     node,
@@ -269,31 +324,7 @@ impl<'unit> Checker<'_, 'unit> {
                 },
             )
             .collect();
-        let held = formal.checked_held_parameters()?;
-        let kept = if self.keeps_contracts() {
-            let bound = Bound::of(formal, actual)?;
-            Some(match self.types.bound_contracts.get(&bound).and_then(|kept| kept.formal) {
-                Some(kept) => kept,
-                None => self.types.bound_contract(&normalized, actual, node, formed, &formal_contracts)?,
-            })
-        } else {
-            None
-        };
-        Ok(CheckedCallContract {
-            formal: kept,
-            held_parameters: held,
-            requirements: formal_contracts
-                .requires
-                .into_iter()
-                .map(|requirement| CheckedRequirement {
-                    template: requirement.template,
-                    clause: requirement.clause,
-                    subject: requirement.subject,
-                })
-                .collect(),
-            requirement_queries: query_ids,
-            postconditions,
-        })
+        Ok(Implied { requirements: query_ids, postconditions })
     }
 
     /// Runs `form`, which forms clauses of the contract of `signature`, a
@@ -943,6 +974,7 @@ impl<'unit> TypeContext<'unit> {
     /// subscripts nothing judged.
     fn judge_formal_requirement_places(
         &self,
+        active: ActiveRules,
         signature: &FunctionSignature,
         requires: &[InterfaceRequirement],
     ) -> Result<(), CheckStop> {
@@ -980,7 +1012,7 @@ impl<'unit> TypeContext<'unit> {
         }
         self.form_function_obligation_records(&mut function)?;
         let entailment =
-            self.with_contract_context(&function, |context| analyze_function(&function, context));
+            self.with_contract_context(&function, |context| analyze_function(active, &function, context));
         function.entailment = entailment;
         self.entailment_rejection(&function)
     }
@@ -992,6 +1024,7 @@ impl<'unit> TypeContext<'unit> {
     /// [`Checker::judge_formal_requirement_places`], so the query forms none.
     fn contract_implication(
         &self,
+        active: ActiveRules,
         signature: &FunctionSignature,
         variables: &[ContractVariable],
         premise_paths: &[NodePath],
@@ -1010,7 +1043,7 @@ impl<'unit> TypeContext<'unit> {
             .declarations
             .contract_hypothesis(signature, variables, premises)?;
         Ok(self.with_contract_context(&function, |context| {
-            contract_implies(&function, context, goal)
+            contract_implies(active, &function, context, goal)
         }))
     }
     /// Runs `query` in the declaration-only proof context of one contract

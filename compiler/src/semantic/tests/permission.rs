@@ -23,6 +23,7 @@
 
 use crate::{SemanticOutcome, SemanticRule};
 
+use super::super::active_rules::ActiveRules;
 use super::super::entailment::{DerivationNode, RangeSeparationOrdering};
 use super::super::permission::{
     ConflictKind, Denial, ExitKind, FootprintHalf, FunctionPermissions,
@@ -406,6 +407,7 @@ fn main() -> status: std::process::ExitStatus pure {
             let signatures = signatures_of(functions);
             // No loop here is certified, so nothing is asked.
             let (table, _) = analyze_permission(
+                ActiveRules::of(crate::RuleSet::Active).expect("the active rules"),
                 functions,
                 &signatures,
                 &NoHandles,

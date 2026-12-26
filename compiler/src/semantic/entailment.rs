@@ -54,6 +54,7 @@ pub(crate) use term::{
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use super::active_rules::ActiveRules;
 use super::calls::{
     CallTransport, ConcreteCallOccurrence, EntailmentCallee, collect_statement_calls,
     strongly_connected_components,
@@ -1631,6 +1632,7 @@ impl FunctionEntailment {
 /// never fails compilation. A body shape outside the engine's current
 /// vocabulary contributes no facts, which only under-derives.
 pub(crate) fn analyze_function(
+    _: ActiveRules,
     function: &CheckedFunction,
     context: &EntailmentContext<'_>,
 ) -> FunctionEntailment {
@@ -1640,6 +1642,7 @@ pub(crate) fn analyze_function(
 /// Computes one optimistic FN-9 function batch without pruning its shared
 /// derivation ledger. The caller finalizes it after component publication.
 pub(crate) fn analyze_function_candidate(
+    _: ActiveRules,
     function: &CheckedFunction,
     context: &EntailmentContext<'_>,
 ) -> FunctionEntailment {
@@ -1650,6 +1653,7 @@ pub(crate) fn analyze_function_candidate(
 /// call must discharge this exact obligation record without a contradictory state.
 /// The private walk's facts, derivations and summaries are discarded.
 pub(crate) fn unavailable_summary_discharges_record(
+    _: ActiveRules,
     function: &CheckedFunction,
     context: &EntailmentContext<'_>,
     call: &ConcreteCallOccurrence,
@@ -1667,6 +1671,7 @@ pub(crate) fn unavailable_summary_discharges_record(
 /// premises and goal through the ordinary S4/AUTO path. The caller finalizes
 /// the returned ledger only after the query discharges.
 pub(crate) fn contract_implies(
+    _: ActiveRules,
     function: &CheckedFunction,
     context: &EntailmentContext<'_>,
     goal: &super::goal::GoalExpression,

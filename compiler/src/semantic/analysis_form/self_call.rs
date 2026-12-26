@@ -93,7 +93,6 @@ fn unnamed<T>(inputs: &ContractInputs<'_>, judge: impl FnOnce(&AnalysisInputs<'_
     judge(&AnalysisInputs {
         callees: inputs.callees,
         contracts: inputs.contracts,
-        rule_set: crate::RuleSet::Draft,
         constants: inputs.constants,
         #[cfg(test)]
         cancel_state: None,

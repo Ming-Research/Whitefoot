@@ -1,4 +1,5 @@
 mod acceptance;
+mod analysis_inputs;
 mod behavior;
 #[cfg(test)]
 pub(crate) use behavior::counted as instance_work;
@@ -697,7 +698,7 @@ struct TypeContext<'unit> {
     taken_names: std::sync::OnceLock<taken_names::TakenNames>,
     /// Under the draft's rules, what the new checker gave of each function
     /// its analysis ran for, a copy's its representative's [`crate::RuleSet::Draft`].
-    draft_runs: HashMap<FunctionId, std::sync::Arc<super::analysis_form::DraftRun>>,
+    draft_runs: HashMap<FunctionId, super::analysis_form::DraftRun>,
     /// Under the draft's rules, what the new checker's judgment of each
     /// contract with a postcondition gave [CALL-6].
     contract_runs: HashMap<FunctionId, Result<super::kernel::sources::contradiction::Judged, super::analysis_form::DraftStop>>,
@@ -909,7 +910,7 @@ pub(crate) fn check_semantics_with_receipts(
 #[cfg(test)]
 #[must_use]
 pub(crate) fn check_semantics_dark(resolved: &ResolvedSyntaxUnit) -> SemanticOutcome {
-    check_semantics_with(resolved, VerdictScope::BUNDLE, false, None)
+    check_semantics_with(resolved, VerdictScope::Bundle, false, None)
 }
 
 /// Legacy test helper selecting the one shipped semantic judgment. It remains
@@ -919,7 +920,7 @@ pub(crate) fn check_semantics_dark(resolved: &ResolvedSyntaxUnit) -> SemanticOut
 pub(crate) fn check_semantics_arithmetic_obligations(
     resolved: &ResolvedSyntaxUnit,
 ) -> SemanticOutcome {
-    check_semantics_with(resolved, VerdictScope::BUNDLE, true, None)
+    check_semantics_with(resolved, VerdictScope::Bundle, true, None)
 }
 
 /// Legacy test helper selecting the one shipped semantic judgment. It remains
@@ -929,7 +930,7 @@ pub(crate) fn check_semantics_arithmetic_obligations(
 pub(crate) fn check_semantics_division_obligations(
     resolved: &ResolvedSyntaxUnit,
 ) -> SemanticOutcome {
-    check_semantics_with(resolved, VerdictScope::BUNDLE, true, None)
+    check_semantics_with(resolved, VerdictScope::Bundle, true, None)
 }
 
 fn check_semantics_with(
@@ -3546,32 +3547,6 @@ impl<'unit> TypeContext<'unit> {
         }
         Ok(false)
     }
-    /// Keeps what the new checker gave of `function`, or that it gave
-    /// nothing, as for a function settled from a receipt.
-    fn keep_draft_run(&mut self, function: FunctionId, run: Option<super::analysis_form::DraftRun>) {
-        match run {
-            Some(run) => {
-                self.draft_runs.insert(function, std::sync::Arc::new(run));
-            }
-            None => {
-                self.draft_runs.remove(&function);
-            }
-        }
-    }
-
-    /// Gives `copy`, whose analysis is `source`'s, what the new checker gave
-    /// of `source`.
-    fn copy_draft_run(&mut self, copy: FunctionId, source: FunctionId) {
-        match self.draft_runs.get(&source).cloned() {
-            Some(run) => {
-                self.draft_runs.insert(copy, run);
-            }
-            None => {
-                self.draft_runs.remove(&copy);
-            }
-        }
-    }
-
     fn new(declarations: &'unit DeclarationInventory<'unit>, verdict_scope: VerdictScope) -> Self {
         Self {
             declarations,

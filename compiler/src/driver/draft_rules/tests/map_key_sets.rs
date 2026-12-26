@@ -1,8 +1,8 @@
 //! [PAR-1, PRE-1] the draft places a map as a local or in a field, and an
 //! entries reference depends on its key set there as it does below a shared
 //! map: a call that uses the reference has no permission to overlap a write
-//! of the set, under the checker whose permission the lowering takes and
-//! under the new one.
+//! of the set, in what the new checker permits and in the table lowering
+//! reads.
 
 use super::super::FrontEnd;
 use super::super::with_checked_program_using;
@@ -182,13 +182,13 @@ const PAIRS: [(&str, &str, &str, bool); 11] = [
 #[test]
 fn a_call_that_uses_a_nested_maps_entries_keeps_its_order_with_a_write_of_their_key_set() {
     let recording = Recording::start();
-    let active = with_checked_program_using(
+    let lowered = with_checked_program_using(
         &[SourceInput::new("draft.wf", SOURCE.as_bytes())],
         None,
         CompilerLimits::default(),
         FrontEnd::under(RuleSet::Draft),
-        crate::VerdictScope::BUNDLE,
-        |checked, _| Ok(checked.data.permission.clone()),
+        crate::VerdictScope::Bundle,
+        |checked, _| Ok(super::overlap_by_name(&checked)),
     )
     .unwrap_or_else(|failure| panic!("the draft's rules accept the program: {failure}"));
     let functions = recording
@@ -198,19 +198,10 @@ fn a_call_that_uses_a_nested_maps_entries_keeps_its_order_with_a_write_of_their_
         .flat_map(|group| group.functions)
         .collect::<Vec<_>>();
     let verdicts = PAIRS.map(|(name, first, second, _)| {
-        let lowered = active
-            .named(name)
-            .and_then(|function| {
-                function
-                    .pairs
-                    .iter()
-                    .find(|pair| {
-                        // In an atomic statement the call is the right side of a `set`.
-                        [first, "a set statement"].contains(&pair.first.callee_name.as_str())
-                            && pair.second.callee_name == second
-                    })
-            })
-            .unwrap_or_else(|| panic!("{name}: the two calls are a pair"));
+        let overlapped = lowered[name].pairs.iter().any(|[one, other]| {
+            // In an atomic statement the call is the right side of a `set`.
+            [first, "a set statement"].contains(&one.callee_name.as_str()) && other.callee_name == second
+        });
         let record = functions
             .iter()
             .find(|record| record.function == name)
@@ -226,7 +217,7 @@ fn a_call_that_uses_a_nested_maps_entries_keeps_its_order_with_a_write_of_their_
                     && record.spell(&pair.second).contains(&format!("{second}("))
             })
             .unwrap_or_else(|| panic!("{name}: the new checker judges the two calls"));
-        (name, lowered.verdict.is_eligible(), matches!(new.verdict, Verdict::Granted))
+        (name, overlapped, matches!(new.verdict, Verdict::Granted))
     });
     assert_eq!(verdicts, PAIRS.map(|(name, _, _, overlaps)| (name, overlaps, overlaps)));
 }

@@ -1575,7 +1575,7 @@ fn run_analyzer(mut analyzer: Analyzer<'_, '_>) -> AnalysisRun {
                     .vocabulary
                     .derivations
                     .add_root(DerivationRootKind::BodyEntryContradiction, contradiction);
-                super::super::model::CheckedBodyDisposition::Uninhabited { contradiction }
+                super::super::model::CheckedBodyDisposition::Uninhabited { contradiction: Some(contradiction) }
             }
             None => super::super::model::CheckedBodyDisposition::Inhabited,
         }
@@ -1748,7 +1748,7 @@ pub(super) fn finish(entailment: &mut FunctionEntailment) {
         .filter_map(|image| image.invalidation)
         .collect::<Vec<_>>();
     let remap = entailment.derivations.finish_with_event_roots(&event_roots);
-    if let super::super::model::CheckedBodyDisposition::Uninhabited { contradiction } =
+    if let super::super::model::CheckedBodyDisposition::Uninhabited { contradiction: Some(contradiction) } =
         &mut entailment.body_disposition
     {
         *contradiction = remap

@@ -53,8 +53,9 @@ use super::references::InvalidationEvent;
 use super::{CheckStop, TypeContext, repairs};
 use crate::diagnostic_repairs::redundant::condition_fix;
 use crate::syntax::{NodeId, SyntaxCoordinate, kept_branch};
-use crate::{NodePath, Production};
+use crate::{DeclarationRecord, DeclarationRole, NodePath, Production};
 use crate::semantic::analysis_form::DraftStop;
+use crate::semantic::entailment::CountedElementRelation;
 use crate::semantic::obligations::ObligationFamily;
 use crate::semantic::kernel::certificate::Outcome as Certificate;
 use crate::semantic::kernel::certificate::rejection::{Disposition as CertificateDisposition, Rejection};
@@ -62,18 +63,19 @@ use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::instances::Ceiling;
 use crate::semantic::kernel::permission::{self, Apart, Overlapping};
 use crate::semantic::kernel::redundancy::{Deletion, Repair};
-use crate::semantic::kernel::sources::contracts::{Contract, is_local, length_text, reads_local};
+use crate::semantic::kernel::relation::{Root, Subscript};
+use crate::semantic::kernel::sources::contracts::{Contract, is_local, length_text, read_reads, reads_local};
 use crate::semantic::kernel::sources::obligations::{self, OwnKind, RecordKind};
 use crate::semantic::kernel::sources::own;
 use crate::semantic::kernel::sources::payloads::{Disposition, Payload};
+use crate::semantic::kernel::sources::range_text;
 use crate::semantic::kernel::sources::{Answer, Claim, DecidedCondition, ExitAnswer, OwedBy, Slot, Sources, Unsupported, separations};
 use crate::semantic::model::{CheckedFunction, CheckedLoopId, CheckedSeparationJudgment};
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
 use crate::semantic::range_facts::CheckedRangeLoop;
-use crate::semantic::range_judgment::RangeJudgment;
 use crate::semantic::{
     DerivedDisposition, RelationPlace, SemanticCompilerFailure, SemanticIssue, SemanticIssueKind, SemanticLocation,
-    SemanticRule, StaticObligationDisposition, UnsupportedSemanticFeature,
+    SemanticRule, UnsupportedSemanticFeature,
 };
 
 /// What owes a goal the new checker judges.
@@ -193,15 +195,13 @@ const fn unjudged(kind: RecordKind) -> UnsupportedSemanticFeature {
 
 impl TypeContext<'_> {
     /// Under the draft's rules, the verdict of `function`, which the new
-    /// checker's answers alone give; `None` under the active rules.
-    pub(super) fn draft_verdict(&self, function: &CheckedFunction) -> Option<Result<(), CheckStop>> {
-        (self.declarations.rule_set() == crate::RuleSet::Draft).then(|| {
-            if function.body.is_some() {
-                self.body_verdict(function)
-            } else {
-                self.declaration_verdict(function)
-            }
-        })
+    /// checker's answers alone give.
+    pub(super) fn draft_verdict(&self, function: &CheckedFunction) -> Result<(), CheckStop> {
+        if function.body.is_some() {
+            self.body_verdict(function)
+        } else {
+            self.declaration_verdict(function)
+        }
     }
 
     /// The verdict of `function`, which has no body: its contract is not
@@ -381,16 +381,6 @@ impl TypeContext<'_> {
         }
     }
 
-    /// Under the draft's rules, drops the active range issues from `ranges`:
-    /// the new checker's answers give every verdict.
-    pub(super) fn drop_draft_range_issues(&self, ranges: &mut [RangeJudgment]) {
-        if self.declarations.rule_set() == crate::RuleSet::Draft {
-            for range in ranges {
-                range.issues.clear();
-            }
-        }
-    }
-
     /// [REL-5] the rejection of the postcondition of `record`, which no exit
     /// selects.
     fn unselected(&self, function: &CheckedFunction, record: u32) -> CheckStop {
@@ -512,7 +502,7 @@ impl TypeContext<'_> {
         let disposition = derived(payload);
         let mechanical_fix = match (failure.kind, failure.owed) {
             (RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant), Owed::Record(record)) => {
-                self.header_read_repair(function, record, payload)
+                self.header_read_repair(function, record, payload)?
             }
             _ => payload.repairs.join("; or "),
         };
@@ -613,73 +603,108 @@ impl TypeContext<'_> {
     /// range (decision `counted-loop-binder-bound-gets-range-forms`); at any
     /// other subscript the bound is to be proved at each input, beside the
     /// payload's own routes. No guard reaches a header.
-    fn header_read_repair(&self, function: &CheckedFunction, record: &ObligationRecord, payload: &Payload) -> String {
-        let Some((_, clause)) = relation_of(record) else {
-            return payload.repairs.join("; or ");
-        };
+    fn header_read_repair(
+        &self,
+        function: &CheckedFunction,
+        record: &ObligationRecord,
+        payload: &Payload,
+    ) -> Result<String, CheckStop> {
+        let missing = SemanticCompilerFailure::ObligationContract;
+        let (_, clause) = relation_of(record).ok_or(missing)?;
         let contracts = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
-        let contract = contracts.header_invariant(function.id, &clause);
-        let subscript = contract
-            .and_then(|contract| contract.subscripts.iter().find(|subscript| subscript.node == record.site));
-        let outcome = function
-            .entailment
-            .loop_invariants
-            .iter()
-            .find(|outcome| outcome.node_path == clause);
-        if let (Some(outcome), Some(subscript)) = (outcome, subscript)
-            && let Some(element) = &outcome.element
-            && is_local(&subscript.offset, element.binder)
-        {
+        let contract = contracts.header_invariant(function.id, &clause).ok_or(missing)?;
+        let subscript = contract.subscripts.iter().find(|subscript| subscript.node == record.site);
+        let tree = &self.declarations.tree;
+        let mut header = tree.node_with_path(&clause).ok_or(missing)?;
+        while tree.production(header)? != Production::HeaderInvariant {
+            header = tree.parent(header)?.ok_or(missing)?;
+        }
+        // A range clause already states its relation over a range.
+        let named = self.declarations.optional_declaration_at(header, DeclarationRole::Invariant)?;
+        let element = match (subscript, named) {
+            (Some(subscript), Some(named)) => {
+                self.counted_element(function, header, contract, subscript, named.spelling())?
+            }
+            _ => None,
+        };
+        if let (Some(element), Some(subscript), Some(named)) = (element, subscript, named) {
             // The requirement names the run's length, so the run must not be
             // one the binder selects.
             let extent = (!reads_local(&subscript.base, element.binder)).then(|| length_text(subscript));
-            return repairs::counted_element_invariant(&outcome.name, element, extent.as_deref());
+            return Ok(repairs::counted_element_invariant(named.spelling(), &element, extent.as_deref()));
         }
-        let name = outcome.map_or_else(
-            || contract.map_or_else(String::new, |contract| contract.spelling.clone()),
-            |outcome| outcome.name.clone(),
-        );
-        std::iter::once(repairs::loop_invariant_formation(&name))
+        let name = named.map_or(contract.spelling.as_str(), DeclarationRecord::spelling);
+        Ok(std::iter::once(repairs::loop_invariant_formation(name))
             .chain(payload.repairs.iter().cloned())
             .collect::<Vec<_>>()
-            .join("; or ")
+            .join("; or "))
     }
 
-    /// The active rejection `issue` of `record`, as the draft's rules cite
-    /// it: a subscript a relation reads whose bound is not derived is owed
-    /// under REL-6 in the relation's place, and OP-4 judges the subscripts
-    /// the body evaluates.
-    pub(super) fn cited(&self, record: &ObligationRecord, issue: SemanticIssue) -> Result<SemanticIssue, CheckStop> {
-        if self.declarations.rule_set() != crate::RuleSet::Draft {
-            return Ok(issue);
-        }
-        let Some((place, clause)) = relation_of(record) else {
-            return Ok(issue);
+    /// The relation of the header invariant `name` at one element, where
+    /// `subscript` is at the binder of the counted loop that writes it at
+    /// `header`; `None` at any other subscript. No binding of a function
+    /// shadows another [TYPE-6], so the binder's spelling names it alone.
+    fn counted_element(
+        &self,
+        function: &CheckedFunction,
+        header: NodeId,
+        contract: &Contract,
+        subscript: &Subscript,
+        name: &str,
+    ) -> Result<Option<CountedElementRelation>, CheckStop> {
+        let missing = SemanticCompilerFailure::InvalidResolution;
+        let tree = &self.declarations.tree;
+        let header_loop = tree.parent(header)?.ok_or(missing)?;
+        let Some(range) = tree.first_child_with(header_loop, Production::ForBinding)? else {
+            return Ok(None);
         };
-        let SemanticIssue { rule, location, kind, request } = issue;
-        Ok(match kind {
-            SemanticIssueKind::UndischargedBoundsObligation {
-                residual,
-                disposition,
-                mechanical_fix,
-            } => SemanticIssue {
-                rule: SemanticRule::Rel6,
-                location,
-                kind: SemanticIssueKind::UndischargedRelation {
-                    place,
-                    clause: self.declarations.node_location(&clause)?,
-                    instance: residual.clone(),
-                    atom: residual,
-                    disposition: match disposition {
-                        StaticObligationDisposition::Refuted => DerivedDisposition::Refuted,
-                        StaticObligationDisposition::Unproved => DerivedDisposition::Unproved,
-                    },
-                    mechanical_fix,
-                },
-                request,
-            },
-            kind => SemanticIssue { rule, location, kind, request },
-        })
+        let binder_name = self.declarations.declaration_at(range, DeclarationRole::CountedBinder)?.spelling();
+        let [(read, _)] = subscript.offset.terms.as_slice() else {
+            return Ok(None);
+        };
+        let Root::Local(binder) = read.root else {
+            return Ok(None);
+        };
+        if subscript.offset_text != binder_name || !is_local(&subscript.offset, binder) {
+            return Ok(None);
+        }
+        let lower = tree.first_child_with(range, Production::Atom)?.ok_or(missing)?;
+        let mut declared = header_loop;
+        while tree.production(declared)? != Production::FnDecl {
+            declared = tree.parent(declared)?.ok_or(missing)?;
+        }
+        let written = tree.source_spelling(declared)?;
+        let taken = |name: &str| {
+            written
+                .split(|character: char| !character.is_ascii_alphanumeric() && character != '_')
+                .any(|word| word == name)
+                || self
+                    .declarations
+                    .resolved
+                    .declarations()
+                    .iter()
+                    .any(|record| record.spelling() == name && repairs::keeps_its_name(record.role()))
+        };
+        let variable = repairs::fresh_repair_name("k", taken);
+        let mut reads = Vec::new();
+        for (read, _) in &contract.reads {
+            read_reads(read, &mut reads);
+        }
+        let requirement_in_scope = reads.iter().all(|read| match read.root {
+            Root::Local(binding) => {
+                binding == binder || function.parameters.iter().any(|parameter| parameter.binding == binding)
+            }
+            _ => true,
+        });
+        Ok(Some(CountedElementRelation {
+            binder,
+            binder_name: binder_name.to_owned(),
+            lower: tree.source_spelling(lower)?,
+            relation: range_text::at_element(&contract.spelling, binder_name, &variable),
+            requirement: repairs::fresh_repair_name(&format!("{name}_all"), taken),
+            requirement_in_scope,
+            variable,
+        }))
     }
 
     /// The rejection of the separation certificate at `at`, which leaves

@@ -5,6 +5,7 @@
 //! language feature not implemented yet is reported as an unsupported compiler
 //! capability, never as a source-language rejection.
 
+mod active_rules;
 mod analysis_form;
 mod calls;
 mod cell_content;
@@ -696,6 +697,8 @@ pub struct NonExhaustiveMatchSite {
 /// Whose verdict a check of a unit is [MOD-8].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum VerdictScope {
+    /// A source bundle's, which is its root module's [PROG-2].
+    Bundle,
     /// One module's, on its own records and the interfaces it reads.
     Module(crate::ModuleId),
     /// A program entry's composition, after every selected module's verdict.
@@ -703,8 +706,23 @@ pub enum VerdictScope {
 }
 
 impl VerdictScope {
-    /// A source bundle's verdict is its root module's [PROG-2].
-    pub const BUNDLE: Self = Self::Module(crate::ModuleId::BUNDLE_ROOT);
+    /// The module whose verdict it is; none for a composition, which has every
+    /// selected module's.
+    pub(crate) const fn module(self) -> Option<crate::ModuleId> {
+        match self {
+            Self::Bundle => Some(crate::ModuleId::BUNDLE_ROOT),
+            Self::Module(module) => Some(module),
+            Self::Composition => None,
+        }
+    }
+
+    /// Whether the checked unit is lowered: a module's own check is not.
+    pub(crate) const fn lowers(self) -> bool {
+        match self {
+            Self::Bundle | Self::Composition => true,
+            Self::Module(_) => false,
+        }
+    }
 }
 
 /// One open application on the way to a declaration that too many argument

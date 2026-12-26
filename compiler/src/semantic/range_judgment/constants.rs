@@ -1,4 +1,5 @@
 //! Constant constructions use the same range derivation as body constructions.
+use super::super::active_rules::ActiveRules;
 use super::super::model::{CheckedMeasure, CheckedValue};
 use super::super::range_facts::{CheckedRangeClause, CheckedRangeStep};
 use super::RangeIssue;
@@ -54,6 +55,7 @@ pub(super) fn value(world: &mut World, state: &mut State, value: &CheckedValue) 
 }
 
 pub(crate) fn judge(
+    _: ActiveRules,
     clause: &CheckedRangeClause,
     constant: &CheckedValue,
     node: &crate::NodePath,

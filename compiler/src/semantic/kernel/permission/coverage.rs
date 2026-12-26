@@ -30,7 +30,7 @@ use std::collections::{HashMap, HashSet};
 use super::super::state::accesses::{Access, Accessed};
 use super::super::state::values::Step;
 use super::super::state::{Point, State, StateFailure};
-use super::{Body, Program};
+use super::Read;
 use crate::NodePath;
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrRootId, IrRootKey};
 use crate::semantic::CheckedPlaceRoot;
@@ -61,16 +61,16 @@ pub(crate) struct Missing {
     pub(crate) access: String,
 }
 
-/// How `body`'s access list covers `footprints`, those of its statements.
+/// How the access list of the function `read` is of covers `footprints`,
+/// those of its statements.
 /// A statement no reached instruction belongs to, or whose accesses the
 /// active checker does not resolve, is only counted.
 pub(crate) fn coverage(
-    program: &Program<'_>,
-    body: &Body,
+    read: Read<'_>,
     footprints: &[OwnFootprint],
 ) -> Result<Coverage, StateFailure> {
-    let form = &body.form;
-    let mut state = State::new(form, body.function.id, program.callees, program.types)?;
+    let form = read.form;
+    let mut state = read.state()?;
     let owners = footprints
         .iter()
         .enumerate()

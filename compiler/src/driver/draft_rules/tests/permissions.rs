@@ -5,7 +5,7 @@ use super::super::FrontEnd;
 use super::super::with_checked_program_using;
 use super::{MAIN, judge};
 use crate::semantic::kernel::permission::recording::{FunctionRecord, Recording};
-use crate::semantic::kernel::permission::report::lines;
+use crate::semantic::kernel::permission::report::texts;
 use crate::semantic::kernel::permission::{Apart, LoopPermission, Verdict};
 use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::tallies::{Counting, Tally};
@@ -22,7 +22,7 @@ fn judged(items: &str, name: &str) -> FunctionRecord {
         None,
         CompilerLimits::default(),
         FrontEnd::under(RuleSet::Draft),
-        crate::VerdictScope::BUNDLE,
+        crate::VerdictScope::Bundle,
         |_, _| Ok(()),
     );
     recording
@@ -35,7 +35,7 @@ fn judged(items: &str, name: &str) -> FunctionRecord {
 
 fn report(record: &FunctionRecord) -> String {
     match &record.permissions {
-        Ok(permissions) => lines(permissions, |node| record.spell(node)).join("\n"),
+        Ok(permissions) => texts(permissions, |node| record.spell(node)).join("\n"),
         Err(failure) => failure.0.clone(),
     }
 }

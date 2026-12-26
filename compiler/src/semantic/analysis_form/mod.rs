@@ -39,9 +39,6 @@ pub(crate) struct AnalysisInputs<'a> {
     /// The relations the new formation formed for each function's contract,
     /// which the new checker's sources read.
     pub(crate) contracts: &'a super::kernel::sources::contracts::ContractTable,
-    /// The rules the unit is judged under: under the draft's, the new
-    /// checker judges each function's records [`crate::RuleSet::Draft`].
-    pub(crate) rule_set: crate::RuleSet,
     /// The program's named constants, by constant id.
     pub(crate) constants: &'a [CheckedConstant],
     /// The resolved state of the standard cancellation source, for the
@@ -167,38 +164,39 @@ fn within_limit(function: &CheckedFunction, form: &IrFunction, inputs: &Analysis
     }
 }
 
-/// Builds `function`'s analysis phase and, in a build with debug assertions,
-/// checks it against the phase's invariants; under the draft's rules the new
-/// checker judges its records over it, and where a compiler test records,
-/// its state is formed and kept for the overlap permission. The form is
-/// dropped here.
+/// Builds the analysis phase of `function`, which has a body, and, in a
+/// build with debug assertions, checks it against the phase's invariants.
+/// Where a compiler test records, its state is formed and kept for the
+/// overlap permission.
 pub(crate) fn check_form(
     function: &CheckedFunction,
     inputs: &AnalysisInputs<'_>,
-) -> Result<Option<DraftRun>, SemanticCompilerFailure> {
-    if function.body.is_none() {
-        return Ok(None);
-    }
+) -> Result<IrFunction, SemanticCompilerFailure> {
     let form = build(function, inputs)?;
     validated(function, &form)?;
     #[cfg(test)]
     super::kernel::state::recording::observe(function, &form, inputs);
     #[cfg(test)]
     super::kernel::permission::recording::observe(function, &form, inputs);
-    Ok((inputs.rule_set == crate::RuleSet::Draft).then(|| {
-        if let Err(over) = within_limit(function, &form, inputs) {
-            return DraftRun {
-                sources: Err(over),
-                certificates: std::collections::BTreeMap::new(),
-            };
-        }
-        let judged =
-            super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On, DRAFT_VACUITY);
-        DraftRun {
-            sources: judged.map(|(sources, _)| sources).map_err(|why| DraftStop::State(SemanticCompilerFailure::state(function.id, why))),
-            certificates: certificates(function, &form, inputs),
-        }
-    }))
+    Ok(form)
+}
+
+/// What the new checker gives of `function`, which has a body, over its
+/// analysis phase, which is dropped here.
+pub(crate) fn judge_form(function: &CheckedFunction, inputs: &AnalysisInputs<'_>) -> Result<DraftRun, SemanticCompilerFailure> {
+    let form = check_form(function, inputs)?;
+    if let Err(over) = within_limit(function, &form, inputs) {
+        return Ok(DraftRun {
+            sources: Err(over),
+            certificates: std::collections::BTreeMap::new(),
+        });
+    }
+    let judged =
+        super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On, DRAFT_VACUITY);
+    Ok(DraftRun {
+        sources: judged.map(|(sources, _)| sources).map_err(|why| DraftStop::State(SemanticCompilerFailure::state(function.id, why))),
+        certificates: certificates(function, &form, inputs),
+    })
 }
 
 /// In a build with debug assertions, checks `form`, the analysis phase of
@@ -262,15 +260,14 @@ impl<'a> ProgramAnalysis<'a> {
 
     /// Builds `function`'s analysis phase, as the checker built it before
     /// its proof analysis. The build names no source text, no supplied
-    /// definition, no contract and no rule set: only the new checker's keys,
-    /// payloads, recorded states and judgments read them, so none is given.
+    /// definition and no contract: only the new checker's keys, payloads,
+    /// recorded states and judgments read them, so none is given.
     pub(crate) fn build(&self, function: &CheckedFunction) -> Result<IrFunction, SemanticCompilerFailure> {
         build(
             function,
             &AnalysisInputs {
                 callees: &self.callees,
                 contracts: &super::kernel::sources::contracts::ContractTable::default(),
-                rule_set: crate::RuleSet::Active,
                 constants: self.constants,
                 #[cfg(test)]
                 cancel_state: None,

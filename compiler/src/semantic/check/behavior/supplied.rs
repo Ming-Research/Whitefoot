@@ -25,7 +25,7 @@ use crate::semantic::analysis_form::self_call::judge_supplied;
 use crate::semantic::analysis_form::{AnalysisInputs, SourceNames, Taken};
 use crate::semantic::check::contradictory_contracts::declared_parameters;
 use crate::semantic::check::generics::{GenericParameterKey, GenericSubstitution};
-use crate::semantic::check::schedule::CheckerNames;
+use crate::semantic::check::analysis_inputs::CheckerNames;
 use crate::semantic::check::{CheckStop, FunctionSignature, TypeContext, repairs};
 use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::kernel::derive::Outcome;
@@ -132,7 +132,6 @@ impl TypeContext<'_> {
         let inputs = AnalysisInputs {
             callees: &callees,
             contracts: &contracts,
-            rule_set: RuleSet::Draft,
             constants: &self.checked_constants,
             #[cfg(test)]
             cancel_state: None,

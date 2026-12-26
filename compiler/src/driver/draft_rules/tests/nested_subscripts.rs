@@ -10,7 +10,7 @@ use super::requirement_subscripts::{decided, decided_of, field};
 use super::{MAIN, judge, span};
 use crate::semantic::ProofReceipts;
 use crate::semantic::kernel::permission::recording::Recording;
-use crate::semantic::kernel::permission::report::lines;
+use crate::semantic::kernel::permission::report::texts;
 use crate::semantic::kernel::permission::{Resting, Verdict};
 use crate::{CompilationFailure, CompilationFailureKind, CompilerLimits, RuleSet, SourceInput};
 
@@ -264,7 +264,7 @@ fn a_nested_requirement_resting_on_the_iterations_before_denies_the_loop_its_per
             }
             _ => false,
         };
-        assert!(as_expected, "{source}{}", lines(permissions, |node| record.spell(node)).join("\n"));
+        assert!(as_expected, "{source}{}", texts(permissions, |node| record.spell(node)).join("\n"));
     }
 }
 
@@ -297,7 +297,7 @@ impl Kept {
             &[SourceInput::new("draft.wf", source.as_bytes())],
             None,
             CompilerLimits::default(),
-            (RuleSet::Draft, crate::VerdictScope::BUNDLE),
+            (RuleSet::Draft, crate::VerdictScope::Bundle),
             Some(self),
             |_, _| Ok(()),
         );

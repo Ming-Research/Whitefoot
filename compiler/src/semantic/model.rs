@@ -3640,7 +3640,9 @@ pub(crate) enum CheckedBodyDisposition {
     #[default]
     Inhabited,
     Uninhabited {
-        contradiction: super::entailment::DerivationId,
+        /// The derivation of it, in the retained derivations of the active
+        /// checker's analysis; the new checker keeps none.
+        contradiction: Option<super::entailment::DerivationId>,
     },
 }
 

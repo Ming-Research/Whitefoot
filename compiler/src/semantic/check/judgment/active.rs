@@ -6,6 +6,7 @@
 use super::{Concrete, Judged};
 use crate::DeclarationId;
 use crate::semantic::SemanticCompilerFailure;
+use crate::semantic::active_rules::ActiveRules;
 use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::check::{
     CheckStop, CheckedFunctionInventory, Checker, PermissionLedgerSource, shared_handles,
@@ -20,6 +21,7 @@ impl Checker<'_, '_> {
     /// Judges the completed concrete inventory.
     pub(super) fn judge_concrete_active(
         &mut self,
+        active: ActiveRules,
         mut functions: Vec<CheckedFunctionInventory>,
         scope: Concrete<'_>,
     ) -> Result<Judged, CheckStop> {
@@ -29,7 +31,7 @@ impl Checker<'_, '_> {
                 continue;
             }
             checked.function.permission_separation_queries =
-                plan_permission_separations(&checked.function, boundaries);
+                plan_permission_separations(active, &checked.function, boundaries);
         }
         let optimistic_batch = functions.iter().any(|checked| {
             ordinary[checked.function.id.0 as usize]
@@ -41,6 +43,7 @@ impl Checker<'_, '_> {
         });
 
         let postcondition_schedule = self.analyze_function_inventory(
+            active,
             &mut functions,
             callees,
             optimistic_batch,
@@ -56,7 +59,8 @@ impl Checker<'_, '_> {
             function.body_disposition = function.entailment.body_disposition;
         }
         let baseline_functions = functions.iter().collect::<Vec<_>>();
-        let mut ranges = crate::semantic::range_judgment::judge_program(
+        let ranges = crate::semantic::range_judgment::judge_program(
+            active,
             &baseline_functions,
             &self.types.nominals,
             &self.types.elements,
@@ -67,7 +71,6 @@ impl Checker<'_, '_> {
         );
         #[cfg(test)]
         self.record_apart_verdicts(&functions, &ranges);
-        self.types.drop_draft_range_issues(&mut ranges);
         if self.reject_entailment {
             let mut rejections = Vec::new();
             let mut rejected = vec![false; baseline_functions.len()];
@@ -82,12 +85,10 @@ impl Checker<'_, '_> {
                 }
                 match self
                     .types
-                    .entailment_rejection_after_range(
-                        function,
-                        &ranges[index],
-                    )
+                    .active_rejection(function, &ranges[index].discharged, &ranges[index].inconclusive)
                     .map_err(|stop| {
                         self.explain_summary_stop(
+                            active,
                             stop,
                             function,
                             &baseline_functions,
@@ -172,6 +173,7 @@ impl Checker<'_, '_> {
             function.range_facts.certified = judged.certified;
         }
         let certificates = crate::semantic::range_judgment::Certificates::new(
+            active,
             &functions,
             &self.types.nominals,
             &self.types.elements,
@@ -179,6 +181,7 @@ impl Checker<'_, '_> {
             self.types.declarations.resolved,
         );
         let (permission, permitted) = analyze_permission(
+            active,
             &functions,
             boundaries,
             &shared_handles::HandleTypes::new(self.types),
@@ -237,6 +240,7 @@ impl Checker<'_, '_> {
     /// exception.
     pub(super) fn judge_symbolic_active(
         &mut self,
+        active: ActiveRules,
         functions: &mut [CheckedFunctionInventory],
         canonical: &[(usize, DeclarationId)],
         callees: &[EntailmentCallee],
@@ -261,6 +265,7 @@ impl Checker<'_, '_> {
             judged[*index] = true;
         }
         self.analyze_function_inventory(
+            active,
             functions,
             callees,
             optimistic_batch,
@@ -285,7 +290,8 @@ impl Checker<'_, '_> {
             .iter()
             .map(|checked| &checked.function)
             .collect::<Vec<_>>();
-        let mut ranges = crate::semantic::range_judgment::judge_program(
+        let ranges = crate::semantic::range_judgment::judge_program(
+            active,
             &range_functions,
             &self.types.nominals,
             &self.types.elements,
@@ -294,23 +300,20 @@ impl Checker<'_, '_> {
             crate::semantic::range_judgment::JudgmentScope::Symbolic,
             self.types.declarations.resolved,
         );
-        self.types.drop_draft_range_issues(&mut ranges);
         for (index, declaration) in canonical {
             let checked = functions
                 .get(*index)
                 .filter(|checked| checked.function.declaration == *declaration)
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             self.types
-                .entailment_rejection_after_range(
-                    &checked.function,
-                    &ranges[*index],
-                )
+                .active_rejection(&checked.function, &ranges[*index].discharged, &ranges[*index].inconclusive)
                 .map_err(|stop| {
                     self.types.explain_unavailable_summary(
                         stop,
                         &checked.function,
                         &range_functions,
                         &crate::semantic::check::summary_repairs::SummaryRepairInputs {
+                            active,
                             callees,
                             contract_queries: &self.analysis.contract_queries,
                             binding_names: &checked.binding_names,

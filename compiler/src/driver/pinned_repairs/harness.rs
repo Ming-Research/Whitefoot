@@ -47,7 +47,7 @@ pub(super) fn contradictory_successes_under(
         None,
         CompilerLimits::default(),
         FrontEnd::under(rule_set),
-        crate::VerdictScope::BUNDLE,
+        crate::VerdictScope::Bundle,
         |program, _| Ok(program.contradictory_successes(&functions)),
     )
     .map_err(|failure| failure.to_string())

@@ -378,7 +378,7 @@ mod tests {
         let function = function(vec![relation(&[5])], true);
         let uninhabited = FunctionEntailment {
             body_disposition: CheckedBodyDisposition::Uninhabited {
-                contradiction: DerivationId(0),
+                contradiction: Some(DerivationId(0)),
             },
             ..FunctionEntailment::default()
         };

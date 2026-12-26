@@ -66,7 +66,6 @@ impl TypeContext<'_> {
     /// [TYPE-12] and visited once, a type it cannot answer counted as reaching
     /// one: the new checker's exclusion, which its permission reads beside
     /// the active one.
-    #[cfg(test)]
     pub(super) fn one_word_boundary(&self, root: FunctionId) -> Result<bool, CheckStop> {
         let view = super::property_shadow::PropertyView(self);
         let resolver = super::super::kernel::property::Resolver {

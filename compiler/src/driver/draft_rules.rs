@@ -61,7 +61,7 @@ pub fn check_under(
         None,
         limits,
         FrontEnd::under(rule_set),
-        VerdictScope::BUNDLE,
+        VerdictScope::Bundle,
         |_, _| Ok(()),
     )
 }

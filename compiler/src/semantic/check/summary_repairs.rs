@@ -1,6 +1,7 @@
 //! Explanation of unavailable callee summaries, read only after rejection.
 
 use super::{CheckStop, Checker, TypeContext, repairs};
+use crate::semantic::active_rules::ActiveRules;
 use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::entailment::{
     ComponentPostconditions, EntailmentContext, VerifiedPostconditionSummary,
@@ -10,6 +11,7 @@ use crate::semantic::model::{CheckedContractQuery, CheckedFunction};
 use crate::{SemanticCompilerFailure, SemanticIssue, SemanticIssueKind, SemanticLocation};
 
 pub(super) struct SummaryRepairInputs<'a> {
+    pub(super) active: ActiveRules,
     pub(super) callees: &'a [EntailmentCallee],
     pub(super) contract_queries: &'a [CheckedContractQuery],
     pub(super) binding_names: &'a [String],
@@ -22,6 +24,7 @@ impl Checker<'_, '_> {
     /// Explains a rejection whose proof needed a withheld callee summary.
     pub(super) fn explain_summary_stop(
         &self,
+        active: ActiveRules,
         stop: CheckStop,
         caller: &CheckedFunction,
         functions: &[&CheckedFunction],
@@ -29,6 +32,7 @@ impl Checker<'_, '_> {
         binding_names: &[String],
     ) -> CheckStop {
         let inputs = SummaryRepairInputs {
+            active,
             callees,
             contract_queries: &self.analysis.contract_queries,
             binding_names,
@@ -211,7 +215,7 @@ impl TypeContext<'_> {
                 .collect::<Result<Vec<_>, CheckStop>>()?;
             if postconditions.is_empty()
                 || !unavailable_summary_discharges_record(
-                    caller, &context, occurrence, &postconditions, target,
+                    inputs.active, caller, &context, occurrence, &postconditions, target,
                 )
             {
                 continue;

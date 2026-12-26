@@ -27,6 +27,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::NodePath;
 
+use super::active_rules::ActiveRules;
 use super::calls::for_each_call;
 use super::model::{CheckedFunction, CheckedLoopId, CheckedNominal};
 
@@ -143,6 +144,7 @@ pub(crate) fn takes_part(
 
 /// Judges every selected function of a checked program, dense by function.
 pub(crate) fn judge_program(
+    _: ActiveRules,
     functions: &[&CheckedFunction],
     nominals: &[CheckedNominal],
     elements: &[super::model::CheckedType],
@@ -245,6 +247,7 @@ pub(crate) struct Certificates<'program> {
 
 impl<'program> Certificates<'program> {
     pub(crate) fn new(
+        _: ActiveRules,
         functions: &'program [CheckedFunction],
         nominals: &'program [CheckedNominal],
         elements: &'program [super::model::CheckedType],

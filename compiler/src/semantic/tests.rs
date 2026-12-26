@@ -335,7 +335,7 @@ fn run_resolved_semantics(
         panic!("semantic test source must resolve: {outcome:?}");
     };
     let checked = crate::native_test_support::timed("semantic-check", || {
-        check_semantics(&resolved, crate::VerdictScope::BUNDLE)
+        check_semantics(&resolved, crate::VerdictScope::Bundle)
     });
     crate::native_test_support::timed("semantic-test-assertions", || run(&resolved, checked))
 }

@@ -3,6 +3,7 @@
 //! ones: each source is judged under both, and the draft's verdict is the one
 //! its rules give.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 mod boxed_contents;
@@ -70,6 +71,7 @@ mod window_measures;
 mod withheld_answers;
 
 use super::{check_under, compile_under};
+use crate::semantic::overlap::FunctionOverlap;
 use crate::{
     CompilationFailure, CompilationStage, CompilerLimits, RuleSet,
     SourceInput,
@@ -91,6 +93,16 @@ fn judge(source: &str, rule_set: RuleSet) -> Result<(), CompilationFailure> {
         CompilerLimits::default(),
         rule_set,
     )
+}
+
+/// The table lowering reads for each function of `checked`, by its name.
+fn overlap_by_name(checked: &crate::CheckedProgram) -> HashMap<String, FunctionOverlap> {
+    let data = &checked.data;
+    data.functions
+        .iter()
+        .zip(&data.overlap.functions)
+        .map(|(function, overlap)| (function.name.clone(), overlap.clone()))
+        .collect()
 }
 
 /// The bytes `failure` cites of the one source it was checked from.

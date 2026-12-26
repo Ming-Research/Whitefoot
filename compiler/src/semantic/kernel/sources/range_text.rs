@@ -249,6 +249,12 @@ pub(in crate::semantic::kernel) fn is_path(text: &str) -> bool {
     text.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_') && !text.contains([' ', '(', '{', '"'])
 }
 
+/// `text`, a relation written in a loop's header, with `element` written
+/// wherever it reads the loop's binder.
+pub(crate) fn at_element(text: &str, binder: &str, element: &str) -> String {
+    at_call(text, &[], &[(binder, element)]).0
+}
+
 /// What `text`, a relation of a callee's contract, reads at a call that
 /// passes `arguments`: `meanings` are the names of the contract's own scope,
 /// each with what it stands for. A bound variable an argument also names

@@ -4,9 +4,11 @@
 //! says. Each rule set has one implementation, chosen here once.
 
 mod active;
+mod draft;
 
 use super::{CheckStop, CheckedFunctionInventory, Checker};
 use crate::DeclarationId;
+use crate::semantic::active_rules::ActiveRules;
 use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::entailment::PostconditionSchedule;
 use crate::semantic::model::{CheckedFunction, FunctionId};
@@ -45,7 +47,10 @@ impl Checker<'_, '_> {
         functions: Vec<CheckedFunctionInventory>,
         scope: Concrete<'_>,
     ) -> Result<Judged, CheckStop> {
-        self.judge_concrete_active(functions, scope)
+        match ActiveRules::of(self.types.declarations.rule_set()) {
+            Some(active) => self.judge_concrete_active(active, functions, scope),
+            None => self.judge_concrete_draft(functions, scope),
+        }
     }
 
     /// Judges the `canonical` instance of each generic declaration, and gives
@@ -56,6 +61,9 @@ impl Checker<'_, '_> {
         canonical: &[(usize, DeclarationId)],
         callees: &[EntailmentCallee],
     ) -> Result<Option<CheckStop>, CheckStop> {
-        self.judge_symbolic_active(functions, canonical, callees)
+        match ActiveRules::of(self.types.declarations.rule_set()) {
+            Some(active) => self.judge_symbolic_active(active, functions, canonical, callees),
+            None => self.judge_symbolic_draft(functions, canonical, callees),
+        }
     }
 }

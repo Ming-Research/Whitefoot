@@ -127,6 +127,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use super::active_rules::ActiveRules;
 use super::entailment::Reliance;
 use super::loop_permission::{LoopPermission, encloses};
 use super::model::{
@@ -499,6 +500,7 @@ impl SharedHandles for NoHandles {
 /// permission away. Beside the table it hands in what lowering's own table
 /// needs a checker for.
 pub(crate) fn analyze_permission(
+    _: ActiveRules,
     functions: &[CheckedFunction],
     signatures: &[CalleeBoundary],
     handles: &dyn SharedHandles,
@@ -525,6 +527,7 @@ pub(crate) fn analyze_permission(
 /// permission judgment and preserves every resolved alternative. It merely
 /// identifies questions; absence of a later proof remains ordinary overlap.
 pub(crate) fn plan_permission_separations(
+    _: ActiveRules,
     function: &CheckedFunction,
     signatures: &[CalleeBoundary],
 ) -> Vec<PermissionSeparationQuery> {

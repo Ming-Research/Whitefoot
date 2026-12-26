@@ -3333,7 +3333,7 @@ mod tests {
                 no_heap: false,
                 tree: TreeView::new(resolved.syntax()).unwrap(),
             };
-            let mut types = TypeContext::new(&declarations, crate::VerdictScope::BUNDLE);
+            let mut types = TypeContext::new(&declarations, crate::VerdictScope::Bundle);
             let mut body = BodyChecker::default();
             let mut analysis = AnalysisState::default();
             let checker = Checker::new(&mut types, &mut body, &mut analysis, true, None);
@@ -3879,7 +3879,7 @@ mod tests {
                 no_heap: false,
                 tree: TreeView::new(resolved.syntax()).unwrap(),
             };
-            let types = TypeContext::new(&declarations, crate::VerdictScope::BUNDLE);
+            let types = TypeContext::new(&declarations, crate::VerdictScope::Bundle);
             // `let r = &t[s.k].Some.value;`: t is BindingId(0), s BindingId(1).
             let field = |ordinal: u32| {
                 let mut place = ResolvedPlace::binding(BindingId(1));

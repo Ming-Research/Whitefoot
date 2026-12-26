@@ -474,20 +474,6 @@ impl<'unit> TypeContext<'unit> {
         self.active_rejection(function, &[], &[])
     }
 
-    /// The verdict of a function the analysis judged, after the range walk
-    /// gave `range`: under the draft's rules the new checker's, and otherwise
-    /// the active checker's [`Self::entailment_rejection`].
-    pub(super) fn entailment_rejection_after_range(
-        &self,
-        function: &CheckedFunction,
-        range: &crate::semantic::range_judgment::RangeJudgment,
-    ) -> Result<(), CheckStop> {
-        if let Some(verdict) = self.draft_verdict(function) {
-            return verdict;
-        }
-        self.active_rejection(function, &range.discharged, &range.inconclusive)
-    }
-
     /// [`Self::entailment_rejection`], with the records the range walk judged
     /// left out.
     pub(super) fn active_rejection(
@@ -588,17 +574,6 @@ impl<'unit> TypeContext<'unit> {
     /// The issue one undischarged record reports: its rule selects the kind,
     /// and the record with the judgment that answered it fill it in.
     pub(super) fn undischarged_issue(
-        &self,
-        function: &CheckedFunction,
-        record: &ObligationRecord,
-        answer: RecordAnswer,
-    ) -> Result<SemanticIssue, CheckStop> {
-        let issue = self.answered_issue(function, record, answer)?;
-        self.cited(record, issue)
-    }
-
-    /// [`Self::undischarged_issue`] as the active rules cite it.
-    fn answered_issue(
         &self,
         function: &CheckedFunction,
         record: &ObligationRecord,

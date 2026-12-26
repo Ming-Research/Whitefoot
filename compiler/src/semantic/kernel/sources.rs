@@ -341,6 +341,9 @@ pub(crate) struct Sources {
     /// type invariant postcondition without one, that no exit selects, where
     /// the entry state is not contradictory, for which condition 7 fails too.
     pub(crate) unselected_clauses: Vec<NodePath>,
+    /// Whether the state at the entry of the body, every requirement added,
+    /// is contradictory: no call runs it [STATE-1].
+    pub(crate) uninhabited: bool,
     /// Each fact a source could not form, a weaker state, and each goal
     /// owed with no record that the walk could not form or does not judge
     /// yet.
@@ -1697,8 +1700,8 @@ impl<'c> Walk<'c> {
             let carried = invariant::boundary::unrouted_postconditions(&self, state)?;
             self.sources.unselected_clauses.extend(carried);
         }
-        let unselected = !self.sources.unselected.is_empty() || !self.sources.unselected_clauses.is_empty();
-        if unselected && Self::uninhabited(state, derivation)? {
+        self.sources.uninhabited = Self::uninhabited(state, derivation)?;
+        if self.sources.uninhabited {
             self.sources.unselected.clear();
             self.sources.unselected_clauses.clear();
         }
