@@ -348,6 +348,13 @@ def nextLoop : String := program (pairDecl ++ "fn four() -> made: u64 pure {\n  
    "      set q = &s.left;", "    }", "    let b = q^;", "  }", "  for (j in 0_u64..2_u64) {", "    let c = q^;", "  }",
    "  let e = q^;"]
 
+/-- A loop with three ways out, of which the last is never taken: the state at its
+end has a condition that contradicts the loop's range. -/
+def leftOut : String := program (pairDecl ++ "fn four() -> made: u64 pure {\n  return 4_u64;\n}\n\n")
+  ["  let s = Pair(left: 1_u64, right: 2_u64);", "  let k = 7_u64;", "  let q = &k;", "  let z = four();",
+   "  for (i in 0_u64..2_u64) {", "    if z == 4_u64 {", "      set q = &s.right;", "      break;", "    }",
+   "    if i == 5_u64 {", "      set q = &s.left;", "      break;", "    }", "  }", "  let a = q^;", "  let e = a;"]
+
 /-- Fails the build unless what `found` is of a program is as expected. -/
 def expect (what : String) (ok : List Failure → Bool) (found : Except String (List Failure)) : IO Unit :=
   match found with
@@ -429,7 +436,7 @@ def expectRun {α : Type} [Repr α] (what : String) (ok : α → Bool) (found : 
 
 `State.readTargets` passes over a join's input that no record of the join has. Along
 these runs the records have each input the current version of a reference variable was
-given by, and the check fails where that input is taken out of them. In `rebound` a
+given by, and the check fails where that input is taken out of them. In `leftOut` a
 condition known at the join leaves an input out of its record, in `returned` an arm
 returns, in `nestedJoin` the record of the inner join is under an input of the outer
 one, and in `nextLoop` a version a loop's join made goes on to another loop. -/
@@ -437,11 +444,12 @@ one, and in `nextLoop` a version a loop's join made goes on to another loop. -/
 #eval expect "returned" (·.isEmpty) (failures DeclaredPlaces.params returned)
 #eval expect "nestedJoin" (·.isEmpty) (failures DeclaredPlaces.params nestedJoin)
 #eval expect "nextLoop" (·.isEmpty) (failures DeclaredPlaces.params nextLoop)
+#eval expect "leftOut" (·.isEmpty) (failures DeclaredPlaces.params leftOut)
 
 def keptWhereRecorded (es : List Entered) : Bool := !es.isEmpty && es.all fun e => e.kept && !e.without
 
-#eval expectRun "entered rebound" (fun es => keptWhereRecorded es && es.any (·.fewer))
-  (enteredAlong DeclaredPlaces.params rebound)
+#eval expectRun "entered leftOut" (fun es => keptWhereRecorded es && es.any (·.fewer))
+  (enteredAlong DeclaredPlaces.params leftOut)
 #eval expectRun "entered returned" keptWhereRecorded (enteredAlong DeclaredPlaces.params returned)
 #eval expectRun "entered nestedJoin" (fun es => keptWhereRecorded es && es.any (·.under))
   (enteredAlong DeclaredPlaces.params nestedJoin)
