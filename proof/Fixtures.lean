@@ -380,4 +380,5 @@ import Fixtures.ReferentTypes
 import Fixtures.WordReferents
 import Fixtures.StoreWays
 import Fixtures.EndedTemporaries
+import Fixtures.EndedTemporariesTesting
 import Fixtures.KeptWays
