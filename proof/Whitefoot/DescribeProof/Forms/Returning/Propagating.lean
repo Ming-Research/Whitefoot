@@ -647,7 +647,7 @@ theorem settles (h : Returns R src m prior s f st0 inputs strand fn pi rd fuel n
       (fun z mem => (among' z mem).reserved)
       (fun z mem => (roots z).2 ⟨fun is => unset (is ▸ h.scope row edge rootless z mem), h.scope row edge rootless z mem⟩)
       (h.outer _ fun z mem => among' z (List.mem_append_left _ mem)) h.names
-      (fun z mem has => h.stays done edge rootless z mem ((roots z).1 has).2) h.owned along2 path ?_ back.1 back.2
+      (fun outside z mem has => h.stays outside done edge rootless z mem ((roots z).1 has).2) h.owned along2 path ?_ back.1 back.2
       fun z rs isExit same u holds _ => ?_
     · rw [(stayed _ mem).1 root rfl]
       exact late fn' pos'

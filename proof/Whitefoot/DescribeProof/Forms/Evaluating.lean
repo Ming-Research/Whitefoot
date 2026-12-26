@@ -44,7 +44,8 @@ theorem Rootless.within {acts : List (Act σ)} (h : Rootless acts) : Within acts
 root's value and leaves the root empty. -/
 def eats : Act σ → Bool
   | .write _ _ .consumed _ => true
-  | .write .. | .through .. | .declare .. | .atomic .. | .leave _ | .binder .. | .branch .. | .arm .. => false
+  | .write .. | .through .. | .declare .. | .atomic .. | .leave _ | .binder .. | .branch .. | .arm .. | .constant .. =>
+    false
   | _ => true
 
 /-- The acts are ones an operand has. -/

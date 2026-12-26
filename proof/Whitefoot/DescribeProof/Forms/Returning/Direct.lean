@@ -294,8 +294,8 @@ activation returns.
 - `inScope`: each binding of the scope is a root of the state.
 - `beside`, `outer`: the row's store `t` differs from the arrival's at bindings
   `aside`, to which no reference given on entry refers.
-- `stays`: the state where the row goes on once it has released what is in
-  scope has the bindings of the scope that the state here has.
+- `stays`: outside an atomic statement, the state where the row goes on once
+  it has released what is in scope has the bindings of the scope that the state here has.
 - `owned`: what the row releases holds no reference. -/
 theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, none⟩ pi rd fuel written)
@@ -316,7 +316,8 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
     (inScope : ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], HasRoot (st0.applyAll done) x)
     (outer : GivenApart R src m prior s f aside)
     (names : ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], referentBinding x = none)
-    (stays : ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [], HasRoot (st0.applyAll done) x → ∀ next,
+    (stays : (atomicAround fn.body pos).isSome = false → ∀ x ∈ returnScope posInfo fn pi.stmt pos phase [],
+      HasRoot (st0.applyAll done) x → ∀ next,
       R.stateAt src (SPt.of { fn := name, pos, phase := 4 }) = some next → (next.rootVer x).isSome = true)
     (owned : ∀ t events gone rel next, execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
       .ok t events (.scopeExit gone rel next) → ∀ x ∈ rel, ∀ h, t.root? x.1.root = some h → h.targets = none)
@@ -519,6 +520,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
       split at mem
       · exact mem
       · cases mem
+    replace stays := stays (Bool.eq_false_iff.2 atomic)
     rw [isScope] at names stays inScope
     obtain ⟨e, isE⟩ : ∃ e : SymEdge (R.setting src), e = {
         src := ⟨name, pos, phase, none⟩

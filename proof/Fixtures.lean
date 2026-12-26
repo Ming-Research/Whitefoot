@@ -354,6 +354,7 @@ import Fixtures.UnreachedReads
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
 import Fixtures.RootTypes
+import Fixtures.ReturnScopes
 import Fixtures.MovedMeasures
 import Fixtures.RangeElements
 import Fixtures.HiddenSlots
