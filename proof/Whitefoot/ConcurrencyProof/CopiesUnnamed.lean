@@ -510,23 +510,23 @@ private theorem produced {s : StrandId}
     · cases h
 
 /-- An execution starts from such a machine. -/
-theorem start : (Machine.start c : Machine P).Plain := by
+theorem start (caller : (Code.entryStart (P := P) c).CallerPlain) : (Machine.start c : Machine P).Plain := by
   refine ⟨fun r h found => ?_, fun st hst => ?_, fun e he => absurd he List.not_mem_nil⟩
   · unfold Store.root? at found
     obtain ⟨⟨r', h'⟩, e, rfl⟩ := Option.map_eq_some_iff.mp found
-    obtain ⟨_, v, _, _, eq⟩ := Machine.start_root_mem (List.mem_of_find?_eq_some e)
-    show Held.Plain h'
-    rw [eq]
-    exact owned_plain v
+    intro p hp
+    obtain ⟨_, _, _, admits⟩ := Machine.start_selects (List.mem_of_find?_eq_some e) hp
+    exact caller.admits admits
   · obtain rfl := List.mem_singleton.mp hst
     exact new rfl rfl
 
 /-- Every machine an execution whose steps stay local passes through is
 plain. -/
-theorem plain {z : Machine P} (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) (stays : RowsStayLocalIn c env z)
+theorem plain {z : Machine P} (caller : (Code.entryStart (P := P) c).CallerPlain)
+    (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) (stays : RowsStayLocalIn c env z)
     (passed : PassesThrough c env z m) : m.Plain := by
   refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c)
-    (fun m : Machine P => Reaches c env m z → m.Plain) (fun _ => start) ?_ passed.1 passed.2
+    (fun m : Machine P => Reaches c env m z → m.Plain) (fun _ => start caller) ?_ passed.1 passed.2
   intro m n src here hm step rest
   have hm := hm (.step _ _ _ src step rest)
   cases src with
@@ -565,13 +565,15 @@ theorem plain {z : Machine P} (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)
 
 end CopiesUnnamed
 
-/-- Where every row of a code is plain, and the steps of an execution stay
-local, no row a strand runs on its way names a member's copy. -/
+/-- Where every row of a code is plain, and so is each name the entry's caller
+gives a binding, and the steps of an execution stay local, no row a strand
+runs on its way names a member's copy. -/
 theorem copyNamesApart_of_plainRows [Code C P] {c : C} {env : Env} {z m : Machine P}
+    (caller : (Code.entryStart (P := P) c).CallerPlain)
     (rows : ∀ pt act, RowPlain (Code.rowAt c pt act)) (stays : RowsStayLocalIn c env z)
     (passed : PassesThrough c env z m) (y : StrandId) : CopyNamesApart c m y := by
   intro st f fs store evs ctl _ _ _ _ run
-  exact ((rows f.point f.act).checked _ _ _ _ _ (CopiesUnnamed.plain rows stays passed).store
+  exact ((rows f.point f.act).checked _ _ _ _ _ (CopiesUnnamed.plain caller rows stays passed).store
     (fun _ none_ => by cases none_) run).1
 
 end Kernel

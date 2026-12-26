@@ -198,20 +198,23 @@ namespace FormsProof
 
 open DescribeProof
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt}
 
 /-- No row of an execution begins an overlap site where the program realizes its
 node view: the view has no control for one (`PlainPoints.overlap_unrealized`). -/
-theorem never_launches {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (free : RaceFreeRuns (R.code src) env) (reach : Reaches (R.code src) env (Machine.start (R.code src)) m)
+theorem never_launches {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
     {st : Strand SourcePt} {callers : List (Frame SourcePt)} (live : m.ended = none) (found : m.strand? s = some st)
     (owes : st.pending = []) (runs : st.mode = .run) (frames : st.frames = f :: callers) {store : Store}
     {events : List RowEvent} {ms : List (SourcePt × List (String × Held))} {cells : List Cell} {next : SourcePt} :
     execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] ≠ .ok store events (.overlap ms cells next) := by
   intro row
   obtain ⟨fn, j, _, real⟩ := realizes_at (codeRealizes h.accepts h.ownership free)
-    (show RunningFrame (R.code src) env m s st f from ⟨reach, live, found, owes, runs, callers, frames⟩)
+    (show RunningFrame (R.started src entryStart received) env m s st f from ⟨reach, live, found, owes, runs, callers, frames⟩)
   rw [row] at real
   exact PlainPoints.overlap_unrealized real
 
@@ -243,9 +246,10 @@ structure Here (strand : Strand SourcePt) (fn : SourceFn) (s0 : Tree) (st0 : Sta
       sourceRowOf (R.params src) (R.source src) posInfo f.point f.act ∨
     Code.rowAt (R.code src) f.point f.act = .outside whyNormalExit
 
-theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env)
-    (covered : StepStaysCovered) (free : RaceFreeRuns (R.code src) env)
-    (so : DescribedSoFar (R := R) src env m prior) (described : R.Described src env (m :: prior)) (ready : Ready m s f) :
+theorem here_of {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env entryStart received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src entryStart received) env)
+    (so : DescribedSoFar (R := R) src env entryStart received m prior)
+    (described : R.Described src env entryStart (m :: prior)) (ready : Ready m s f) :
     ∃ strand fn s0 st0 inputs, Here R src m prior s f strand fn s0 st0 inputs := by
   have reach := newest_reached so.execution
   have caller := Others.ready_plain h free reach ready

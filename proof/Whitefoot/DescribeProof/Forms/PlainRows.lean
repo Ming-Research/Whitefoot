@@ -87,7 +87,8 @@ end First
 
 section Rows
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {fn : SourceFn} {s0 : Tree}
   {st0 : State (R.setting src)} {inputs held : SValuation → Prop} {a : ArrivalAt (R.setting src)} {pt : SourcePt}
   {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {acc : List RowEvent}
@@ -98,7 +99,8 @@ def SlotsApart {σ : StateSetting} (st : State σ) : Prop :=
   ∀ r ∈ st.roots, r.1 ≠ displacedName ∧ ∀ pos, r.1 ≠ hiddenName "result" pos
 
 /-- Phase 0 of a statement of the plain group, by its form. -/
-theorem opening_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel id) (first : pt.phase = 0)
+theorem opening_takes (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel id)
+    (first : pt.phase = 0)
     (stmt : pi.stmt = s0.stmt) (grown : Grown s0.stmt) (here : f.point.pos ∈ fnPositions fn)
     (stands : stmtAt fn.body f.point.pos = some s0) (types : TypesRead (R.source src) (R.params src) (R.stateParams src))
     (mem : fn ∈ (R.source src).fns) (typed : rd.exprTy = (R.stateParams src).exprTy fn f.point.pos)
@@ -220,7 +222,8 @@ theorem opening_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd 
       exact condition_typed here stands types mem test (by rw [← stmt, tests]; exact expr)
 
 /-- A later phase of the plain group: a jump. -/
-theorem onward_takes (row : AtRow R src env m prior s f st0 strand fn pt pi rd fuel written) (later : pt.phase ≠ 0)
+theorem onward_takes (row : AtRow R src env entryStart m prior s f st0 strand fn pt pi rd fuel written)
+    (later : pt.phase ≠ 0)
     (group : stmtGroup (R.params src) (R.stateParams src) (R.source src) pi.stmt pt.phase = .plain)
     (unnamed : SlotsApart st0) (begun : Begun R src m prior s f st0 inputs strand fn pt pi acc a held) :
     Takes R src m prior s f st0 inputs strand fn pt pi rd fuel a.store acc := by
@@ -266,8 +269,9 @@ theorem assigns_typed (h : Here R src m prior s f strand fn s0 st0 inputs) (acce
 /-- A row of the plain group goes on by an edge of its point, or reached an
 undefined site. -/
 theorem plain_takes (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
-    (premises : DescribePremises w permits src env) (expressions : ExpressionsTake R src env m prior)
-    (writes : WritesTake R src env m prior)
+    (premises : DescribePremises w permits src env entryStart received)
+    (expressions : ExpressionsTake R src env entryStart m prior)
+    (writes : WritesTake R src env entryStart m prior)
     (source : Code.rowAt (R.code src) f.point f.act =
       sourceRowOf (R.params src) (R.source src) posInfo f.point f.act)
     (group : pointGroup (R.params src) (R.stateParams src) (R.source src) f.point = .plain)
