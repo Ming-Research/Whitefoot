@@ -352,5 +352,8 @@ import Fixtures.ReadCover
 import Fixtures.CallRowCover
 import Fixtures.ArgumentRuns
 import Fixtures.ReadCoverTesting
+import Fixtures.RowCuts
+import Fixtures.WrittenBack
+import Fixtures.HostWritesPassed
 import Fixtures.FormedTypes
 import Fixtures.HandleTypes
