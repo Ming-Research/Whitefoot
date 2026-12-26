@@ -19,7 +19,9 @@ and the record; the claim here adds the heads. -/
 
 namespace Kernel
 
-theorem SameHead.trans {x y z : Option Held} (h : SameHead x y) (k : SameHead y z) : SameHead x z := by
+open RowKept (Edit SameHead)
+
+theorem RowKept.SameHead.trans {x y z : Option Held} (h : SameHead x y) (k : SameHead y z) : SameHead x z := by
   cases h with
   | same => exact k
   | agg len =>
@@ -653,6 +655,7 @@ theorem covered_ends {e : Event} {x : Access} {q z : Place} (kind : e.kind = .ac
   have eaten : invalidates machineRel (.consume x.place) z = true := over
   unfold invEvOf
   rw [kind]
+  dsimp only
   cases hk : x.kind with
   | read => simp [Access.writes, hk] at writes
   | write => exact ⟨_, rfl, proper⟩

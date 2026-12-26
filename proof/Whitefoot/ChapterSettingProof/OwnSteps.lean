@@ -198,8 +198,8 @@ theorem payload_step (L : I.Lawful) (plain : StructsPlain I) {s v : Ty} {i tag :
           simpa using this
         have distinct := (L.fieldNames id d found).2 var (Decl.mem_variantsByTag (List.mem_of_getElem? held))
         have fieldIdx := StateProof.indexIn_getElem _ distinct i inside
-        refine .payload _ ((var.fields.map (·.name))[i]'inside) _ i _ names ?_ rfl idx
-        show I.payloadField _ _ _ = _
+        suffices look : I.payloadField (.owned (.named id ts cs fs)) (((d.variantsByTag id).map (·.name))[tag]'lt)
+            ((var.fields.map (·.name))[i]'inside) = some (i, .owned v) from .payload _ _ _ i _ names look rfl idx
         unfold payloadField
         rw [tagged_]
         simp only [Option.bind_some, idx, held, fieldIdx, variant, at_, mode, Option.map_some]
