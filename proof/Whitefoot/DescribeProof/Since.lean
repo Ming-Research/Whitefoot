@@ -334,7 +334,12 @@ theorem runs_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
           · exact .inl due
           · exact .inr ⟨e, List.mem_append_right _ he, kind⟩
         · exact .inr ⟨e, List.mem_append_left _ he, kind⟩
-    · obtain ⟨more, trace', quiet'⟩ := source_elsewhere reach run next step live mine found busy
+    · have unhosted : from_ ≠ .host s := by
+        rintro rfl
+        obtain ⟨z, _, _, _, _, _, hz, _, _, _, waiting, _⟩ := HostCalls.produced_strands step
+        cases found.symm.trans hz
+        cases mode.symm.trans waiting
+      obtain ⟨more, trace', quiet'⟩ := source_elsewhere reach run next step live mine found busy
       have same : y.strand? s = y0.strand? s := by
         apply Classical.byContradiction
         intro changed
@@ -342,11 +347,7 @@ theorem runs_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
           intro eq
           cases from_ with
           | strand t => exact mine (by rw [show s = t from eq])
-          | host t =>
-            obtain ⟨z, _, _, _, _, _, hz, _, _, _, waiting, _⟩ := HostCalls.produced_strands step
-            rw [show s = t from eq] at found
-            cases found.symm.trans hz
-            cases mode.symm.trans waiting
+          | host t => exact unhosted (by rw [show s = t from eq])
           | terminate =>
             have ended := terminate_ended step
             rw [live] at ended
@@ -354,7 +355,7 @@ theorem runs_since (good : ∀ n, Reaches R.code R.env (Machine.start R.code) n 
         have gone := ((frameRecords C P R.code R.env y0 y from_ reach.2.2.1 step).1 s ne changed).1
         rw [found] at gone
         cases gone
-      have kept := source_keeps reach run next step mine found busy
+      have kept := source_keeps reach run next step mine unhosted found busy
       refine ⟨st1, same.trans found, mode, frames, fun b => (since b).trans (.kept (kept.root _ strand)),
         new ++ more, ?_, fun e he => ?_, fun p walk mem => ?_⟩
       · rw [trace', trace, Array.append_assoc]
