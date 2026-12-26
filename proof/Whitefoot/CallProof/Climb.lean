@@ -328,7 +328,7 @@ structure Passing (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (m
   old : ∀ d i, w.root = .binding d i → ¬ BegunFrom c env ms n act d
   const : ∀ k, w.root ≠ .constant k
 
-omit [DecidableEq T] [TypeSys T] in
+omit [DecidableEq T] in
 /-- The activation a step at a call node at turn `j` began, where the storage
 is of an activation that had a number by then. -/
 theorem Passing.called {n j : Nat} (run : RunTo c env ms n) {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId}

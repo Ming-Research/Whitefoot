@@ -236,7 +236,7 @@ variable [DecidableEq Ty] {R : Realized C P Ty}
 
 /-- What a realized run establishes of its entry's call. -/
 theorem realized (h : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) :
-    EntryRealized (P := P) R.code R.tc R.prog R.nodeOf := h.2.2.2.2.2.2.2.2.2.2.1
+    EntryRealized (P := P) R.code R.tc R.prog R.nodeOf := h.2.2.2.2.2.2.2.2.2.2.1.1
 
 /-- The entry's function has a body with a first node. -/
 theorem entry_body (h : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val) :

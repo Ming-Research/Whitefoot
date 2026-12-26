@@ -56,11 +56,11 @@ namespace Kernel
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The decidable premises of `RealizesProgram` that judge the program
-alone. -/
+alone, with `entryReturnsOne`. -/
 def staticPremises (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   accepted tc pr prog && programFormed tc pr prog && programArgsApart tc pr prog && callsTyped tc prog &&
     tailArgsFromParams tc pr prog && rowsCover tc pr prog && writesFromRows prog && refArgsApart tc pr prog &&
-    namesFormed prog
+    namesFormed prog && entryReturnsOne prog
 
 /-- `nodeAt?` with the states on entry to a function's nodes read from
 `ins` in place of the analysis: where `ins` gives the analysis's states
@@ -622,8 +622,8 @@ theorem realizes_of_tested {env : Env}
     RealizesProgram c env tc pr prog nodeOf (fun _ _ => v) := by
   unfold staticPremises at hstatic
   simp only [Bool.and_eq_true] at hstatic
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := hstatic
-  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, hentry, hreceived, ?_, ⟨hcreate, hvalues⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩ := hstatic
+  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, hentry, ⟨hreceived, h10⟩, ?_, ⟨hcreate, hvalues⟩,
     capturesKept_const hcap, hcells⟩
   intro m s st f hrun
   obtain ⟨fn, j, hp, hstep, hjoin⟩ := realizedAt_running hins (tested m hrun.1 hrun.2.1) hrun

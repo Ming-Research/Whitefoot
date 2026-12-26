@@ -192,10 +192,10 @@ def callsBodyless (writes : List (RPlace T)) : Lowered := { prog := [
   { locals := [("out", "u64", .own), ("got", "u64", .own)],
     nodes := [
       nd [.init "out" (.leaf (lit (u 0)))] [1],
-      nd [.call 1 [.ref (B "out")] writes (some "got") false] [2],
+      nd [.call 1 [.ref (B "out")] writes ["got"] false] [2],
       nd [.scopeExit [["out", "got"]]] [3],
-      nd [.ret (some (.agg false 0 [lit (.int 8 false 0)])) none] []] },
-  { params := [("target", "u64", .ref)], row := [rowWrites "target"], result := some "u64" }] }
+      nd [.ret [.agg false 0 [lit (.int 8 false 0)]] none] []] },
+  { params := [("target", "u64", .ref)], row := [rowWrites "target"], results := ["u64"] }] }
 
 -- Chapter 7's judgments of the program alone take such a callee as they take
 -- any other: its signature is all they read. They still refuse the call when

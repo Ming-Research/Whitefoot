@@ -3,8 +3,8 @@ import Whitefoot.ViewsProof.Program
 /-!
 # What EFF-5 compared of a call
 
-`eff5Check` rejects nothing exactly when each compared pair with a write is
-disjoint. `effects_apart` and `selector_apart` read that off for two effects
+`firstOverlap` finds nothing exactly when each compared pair with a write is
+disjoint, and `eff5Check` is that of a call's own pairs. `effects_apart` and `selector_apart` read that off for two effects
 of different arguments and for a key set beside a write, in the order the
 reader asks; the rest says which effects a call has.
 -/
@@ -30,14 +30,13 @@ theorem set_pair {effects feet sets : List CallEffect} {f a : CallEffect} (hf : 
   dsimp only
   exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨f, hf, List.mem_map.mpr ⟨a, ha, rfl⟩⟩)
 
-variable [DecidableEq T] [ContractReads K]
+variable [DecidableEq T] [TypeSys T] [ContractReads K]
 
-theorem compared_apart {o : OverlapAt T} {callee : Boundary T K} {site : CallSite}
-    (h : (eff5Check o callee site).isNone = true) {a b : CallEffect}
-    (mem : (a, b) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site))
+omit [TypeSys T] [ContractReads K] in
+theorem compared_apart {o : OverlapAt T} {pairs : List (CallEffect × CallEffect)}
+    (h : (firstOverlap o pairs).isNone = true) {a b : CallEffect} (mem : (a, b) ∈ pairs)
     (writes : (a.access.write || b.access.write) = true) : o.disjoint a.access.path b.access.path = true := by
-  unfold eff5Check at h
-  dsimp only at h
+  unfold firstOverlap at h
   split at h
   · cases h
   · rename_i none
@@ -50,9 +49,10 @@ theorem compared_apart {o : OverlapAt T} {callee : Boundary T K} {site : CallSit
 
 /-- Two effects of different arguments, one a write, are disjoint in the
 order asked. -/
-theorem effects_apart {self callee : Boundary T K} {o : OverlapAt T} {site : CallSite}
-    (h : (eff5Check (o.withRow self) callee site).isNone = true) {a b : CallEffect}
-    (ha : a ∈ callAccesses callee site.args) (hb : b ∈ callAccesses callee site.args) (ne : a.arg ≠ b.arg)
+theorem effects_apart {self callee : Boundary T K} {o : OverlapAt T} {args : List CallArg} {feet sets : List CallEffect}
+    (h : (firstOverlap (o.withRow self) (comparedPairs (callAccesses callee args) feet sets)).isNone = true)
+    {a b : CallEffect}
+    (ha : a ∈ callAccesses callee args) (hb : b ∈ callAccesses callee args) (ne : a.arg ≠ b.arg)
     (writes : (a.access.write || b.access.write) = true)
     (pa : (o.resolve a.access.path).any (Loc.plain o.tc) = true)
     (pb : (o.resolve b.access.path).any (Loc.plain o.tc) = true) :
@@ -69,9 +69,12 @@ theorem effects_apart {self callee : Boundary T K} {o : OverlapAt T} {site : Cal
     exact compared_apart h (own_pair hj hi gt (Ne.symm ne)) (by rw [Bool.or_comm]; exact writes)
 
 /-- A written effect is disjoint from each key set an argument depends on. -/
-theorem selector_apart {self callee : Boundary T K} {o : OverlapAt T} {site : CallSite}
-    (h : (eff5Check (o.withRow self) callee site).isNone = true) {a : CallEffect} {s : Nat × CodePath}
-    (ha : a ∈ callAccesses callee site.args) (hs : s ∈ site.selectors) (writes : a.access.write = true)
+theorem selector_apart {self callee : Boundary T K} {o : OverlapAt T} {args : List CallArg}
+    {site : CallSite} {feet : List CallEffect}
+    (h : (firstOverlap (o.withRow self)
+      (comparedPairs (callAccesses callee args) feet (keySetReads site))).isNone = true)
+    {a : CallEffect} {s : Nat × CodePath}
+    (ha : a ∈ callAccesses callee args) (hs : s ∈ site.selectors) (writes : a.access.write = true)
     (pa : (o.resolve a.access.path).any (Loc.plain o.tc) = true)
     (ps : (o.resolve s.2).any (Loc.plain o.tc) = true) :
     (o.withRow self).disjoint a.access.path s.2 = true := by
@@ -80,7 +83,7 @@ theorem selector_apart {self callee : Boundary T K} {o : OverlapAt T} {site : Ca
     (set_pair (List.mem_map.mpr ⟨s, hs, rfl⟩) ha) ?_
   rw [writes, Bool.or_true]
 
-omit [ContractReads K] in
+omit [TypeSys T] [ContractReads K] in
 /-- Disjoint paths of a node resolve to locations OWN-7 separates. -/
 theorem locations_apart {o : OverlapAt T} {a b : CodePath} {l m : Loc T} (h : o.disjoint a b = true)
     (hl : o.resolve a = some l) (hm : o.resolve b = some m) : overlapsLoc o.tc o.pr l m = false := by
@@ -93,7 +96,7 @@ theorem locations_apart {o : OverlapAt T} {a b : CodePath} {l m : Loc T} (h : o.
 
 /-! ## The effects of a call -/
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem mem_substRow {callee : Boundary T K} {args : List CallArg} {x : CallEffect} :
     x ∈ callee.substRow args ↔ ∃ e ∈ callee.row, ∃ i, callee.params.findIdx? (·.name == e.root) = some i ∧
       ∃ paths, args[i]? = some (.ref paths) ∧ ∃ p ∈ paths,
@@ -118,7 +121,7 @@ theorem mem_substRow {callee : Boundary T K} {args : List CallArg} {x : CallEffe
     simp only [hi, hp]
     exact List.mem_map.mpr ⟨p, mem, eq.symm⟩
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- The steps a cut row keeps hold no position to substitute. -/
 theorem substStep_static (callee : Boundary T K) (args : List CallArg) (steps : List RStep) :
     (staticSteps steps).map (substStep callee args) = staticSteps steps := by
@@ -133,7 +136,7 @@ theorem substStep_static (callee : Boundary T K) (args : List CallArg) (steps : 
       cases s <;> first | rfl | cases static
     · rfl
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- An effect of the cut row is one of the call that spares copied
 arguments. -/
 theorem substRow_sparing {callee : Boundary T K} {args : List CallArg} (kept : List CodePath) {x : CallEffect}
@@ -147,11 +150,11 @@ theorem substRow_sparing {callee : Boundary T K} {args : List CallArg} (kept : L
     dsimp only
     rw [substStep_static, substStep_static]
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem row_accesses {callee : Boundary T K} {args : List CallArg} {x : CallEffect} (h : x ∈ callee.substRow args) :
     x ∈ callAccesses callee args := List.mem_append_left _ h
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem place_accesses {callee : Boundary T K} {args : List CallArg} {i : Nat} {move : Bool} {place : Option CodePath}
     {offsets : List CodePath} {v : String} {a : CodePath} (h : args[i]? = some (.byValue move place offsets v))
     (ha : a ∈ place.toList) :
@@ -162,7 +165,7 @@ theorem place_accesses {callee : Boundary T K} {args : List CallArg} {i : Nat} {
   simp only [h]
   exact List.mem_append_left _ (List.mem_map.mpr ⟨a, ha, rfl⟩)
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem offset_accesses {callee : Boundary T K} {args : List CallArg} {i : Nat} {move : Bool} {place : Option CodePath}
     {offsets : List CodePath} {v : String} {a : CodePath} (h : args[i]? = some (.byValue move place offsets v))
     (ha : a ∈ offsets) :
@@ -173,7 +176,7 @@ theorem offset_accesses {callee : Boundary T K} {args : List CallArg} {i : Nat} 
   simp only [h]
   exact List.mem_append_right _ (List.mem_map.mpr ⟨a, ha, rfl⟩)
 
-omit [DecidableEq T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- A reference argument at a reference parameter is read whole by
 `Boundary.wholeRefs`. -/
 theorem whole_accesses {callee : Boundary T K} {args : List CallArg} {i : Nat} {paths : List CodePath} {a : CodePath}

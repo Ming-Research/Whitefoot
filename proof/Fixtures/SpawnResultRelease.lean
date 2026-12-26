@@ -263,8 +263,8 @@ private def discardedRing : Lowered :=
   let ring := ((ringRelease false).low.prog[0]?).getD { nodes := [] }
   let child : Body T := {
     ring with
-    result := some "Ring<Shared>"
-    nodes := ring.nodes.take 4 ++ [nd [.ret (some (.leaf (mv (B "r")))) none] []]
+    results := ["Ring<Shared>"]
+    nodes := ring.nodes.take 4 ++ [nd [.ret [.leaf (mv (B "r"))] none] []]
   }
   { prog := [
       { nodes := [nd [.start 1 [] none] [1], nd [.join] [2], nd [retStatus 0] []] },
@@ -306,9 +306,9 @@ open OwnFixture in
 private def discardedHandle (empty : Bool) : Lowered :=
   { prog := [
       { nodes := [nd [.start 1 [] none] [1], nd [.join] [2], nd [retStatus 0] []] },
-      { locals := [("h", "Shared", .own)], result := some "Shared",
+      { locals := [("h", "Shared", .own)], results := ["Shared"],
         nodes := [nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-          nd [.ret (some (.leaf (mv (B "h")))) none] []] }]
+          nd [.ret [.leaf (mv (B "h"))] none] []] }]
     patch := if empty then [((0, 0), patchRow (fun _ h => h) fun
       | .start entry args dest next _ => .start entry args dest next (some fun _ => [])
       | ctl => ctl)] else [] }
