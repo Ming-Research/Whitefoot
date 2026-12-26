@@ -505,35 +505,6 @@ fn run_under_draft(directory: &Path, id: &str) -> Verdict {
 /// a one-record case through the source check, a module-form case through
 /// the program check and then each named entry's.
 pub(super) fn check_under_draft(directory: &Path, id: &str) -> Result<(), CompilationFailure> {
-    check_with(directory, id, RuleSet::Draft)
-}
-
-/// Judges each program of `probe2146/` under both rule sets and prints what each says.
-#[test]
-fn probe_2146() {
-    let directory = repository().join("probe2146");
-    let mut names: Vec<String> = std::fs::read_dir(&directory)
-        .expect("probe directory")
-        .map(|entry| entry.expect("entry").file_name().into_string().expect("name"))
-        .map(|name| name.strip_suffix(".wf").map(str::to_owned).unwrap_or(name))
-        .collect();
-    names.sort();
-    for name in &names {
-        for (label, rules) in [("active", RuleSet::Active), ("draft", RuleSet::Draft)] {
-            match check_with(&directory, name, rules) {
-                Ok(()) => println!("PROBE {name} {label}: accept"),
-                Err(failure) => {
-                    let text = failure.to_string();
-                    let keep = if name.starts_with("R-") { 260 } else { 1500 };
-                    let text: String = text.chars().take(keep).collect();
-                    println!("PROBE {name} {label}: {}", text.replace('\n', " | "));
-                }
-            }
-        }
-    }
-}
-
-fn check_with(directory: &Path, id: &str, rules: RuleSet) -> Result<(), CompilationFailure> {
     let limits = CompilerLimits::default();
     let root = directory.join(id);
     if !root.join("modules.wfg").is_file() {
@@ -544,10 +515,10 @@ fn check_with(directory: &Path, id: &str, rules: RuleSet) -> Result<(), Compilat
         return check_under(
             &[SourceInput::new(&logical, &source)],
             limits,
-            rules,
+            RuleSet::Draft,
         );
     }
-    let graph = match form_module_program_graph_under(&root.join("modules.wfg"), limits, rules) {
+    let graph = match form_module_program_graph_under(&root.join("modules.wfg"), limits, RuleSet::Draft) {
         Ok(graph) => graph,
         Err(ModuleProgramFailure::Compilation(failure)) => return Err(failure),
         Err(ModuleProgramFailure::Discovery(failure)) => panic!("{id}: {failure}"),
@@ -561,14 +532,14 @@ fn check_with(directory: &Path, id: &str, rules: RuleSet) -> Result<(), Compilat
                 .in_module(source.module, source.role)
         })
         .collect();
-    check_module_program_under(&graph, &inputs, limits, rules)?;
+    check_module_program_under(&graph, &inputs, limits, RuleSet::Draft)?;
     graph.entries().iter().try_for_each(|named| {
         check_module_entry_under(
             &graph,
             &inputs,
             ModuleEntry::Named(named.name()),
             limits,
-            rules,
+            RuleSet::Draft,
         )
     })
 }
