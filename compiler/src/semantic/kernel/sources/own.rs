@@ -494,7 +494,7 @@ pub(crate) const fn stands_for(kind: OwnKind, carried: Option<Position>) -> Opti
 pub(crate) mod withheld {
     use std::cell::Cell;
 
-    pub(crate) use super::OwnKind;
+    pub(crate) use crate::semantic::kernel::sources::obligations::OwnKind;
 
     thread_local! {
         static KIND: Cell<Option<OwnKind>> = const { Cell::new(None) };

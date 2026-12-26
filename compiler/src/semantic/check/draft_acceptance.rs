@@ -220,7 +220,7 @@ impl TypeContext<'_> {
         if let Err(stop) = self.contract_verdict(function) {
             return Some(Err(stop));
         }
-        let deciding = self.deciding(function, functions, range);
+        let deciding = self.deciding(function, range);
         #[cfg(test)]
         if let Err(kept) = &deciding {
             log::kept(self, function, kept);
@@ -429,7 +429,7 @@ impl TypeContext<'_> {
             return;
         }
         for (function, range) in functions.iter().zip(ranges) {
-            if !range.issues.is_empty() && self.deciding(function, functions, range).is_ok() {
+            if !range.issues.is_empty() && self.deciding(function, range).is_ok() {
                 range.issues.clear();
             }
         }
@@ -466,7 +466,6 @@ impl TypeContext<'_> {
     fn deciding(
         &self,
         function: &CheckedFunction,
-        functions: &[&CheckedFunction],
         range: &RangeJudgment,
     ) -> Result<&Sources, Kept> {
         let Ok(sources) = &self.draft_runs.get(&function.id).ok_or(Kept::NoRun)?.sources else {

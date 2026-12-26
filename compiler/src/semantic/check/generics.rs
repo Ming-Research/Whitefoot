@@ -25,7 +25,7 @@ use super::super::model::{
 };
 use super::super::places::CapturedTerm;
 use super::{
-    CheckStop, CheckedFunctionInventory, Checker, FunctionSignature, FunctionTemplate, PreludeType,
+    CheckStop, Checker, FunctionSignature, FunctionTemplate, PreludeType,
 };
 
 /// [FN-2, PROV-6] the at most one bound a type parameter carries.
