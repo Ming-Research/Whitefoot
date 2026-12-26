@@ -202,7 +202,7 @@ theorem value_dispatched
   obtain ⟨t1, rest1, tag', fields, kids, upper, arm_, variant, names⟩ := arms.binds arm (List.mem_of_getElem? atArm)
     (by rw [add.binders]; intro nil; exact bare (List.map_eq_nil_iff.1 nil))
   cases kids.symm.trans kids'
-  have isVariant : pat = .variant t1.text := by
+  have isVariant : pat = .variant t'.text := by
     unfold patternOf at patOf
     rw [kids] at patOf
     simp only [upper, BEq.rfl, ↓reduceIte, Option.some.injEq] at patOf
@@ -229,7 +229,7 @@ theorem value_dispatched
       payName = fun z => nm s!"arm {k} {s!"payload {z.1.2}"}" := ⟨_, rfl⟩
   obtain ⟨verName, isVer⟩ : ∃ verName : (String × String) × Act (R.setting src) × Act (R.setting src) → String,
       verName = fun z => nm s!"arm {k} {s!"version {z.1.2}"}" := ⟨_, rfl⟩
-  have readOf : ∀ z ∈ zs, z.2.1 = .read (payName z) (scrutineeName pos) [.payload t1.text z.1.1] ∧
+  have readOf : ∀ z ∈ zs, z.2.1 = .read (payName z) (scrutineeName pos) [.payload t'.text z.1.1] ∧
       z.2.2 = .declare z.1.2 (binderName z.1.2 (pos ++ [k])) (payName z) (verName z) := by
     intro z mem
     obtain ⟨read, decl⟩ := each z mem
@@ -237,7 +237,7 @@ theorem value_dispatched
     exact ⟨(Option.some.inj read).symm, decl⟩
   obtain ⟨part, isPart⟩ : ∃ part : (String × String) × Act (R.setting src) × Act (R.setting src) →
       PartTaken (R.setting src), part = fun z =>
-        ⟨.payload t1.text z.1.1, (fields.findIdx? (· == z.1.1)).getD 0, payName z, z.2.1⟩ := ⟨_, rfl⟩
+        ⟨.payload t'.text z.1.1, (fields.findIdx? (· == z.1.1)).getD 0, payName z, z.2.1⟩ := ⟨_, rfl⟩
   obtain ⟨binder, isBinder⟩ : ∃ binder : (String × String) × Act (R.setting src) × Act (R.setting src) → Binds,
       binder = fun z => ⟨z.1.2, binderName z.1.2 (pos ++ [k]), payName z, verName z,
         (((partsOf (.agg heap tg parts))[(fields.findIdx? (· == z.1.1)).getD 0]?).bind id).getD (.agg heap tg parts)⟩ :=
@@ -381,6 +381,103 @@ theorem value_dispatched
       rw [kept _ List.mem_cons_self, aside2.root] at got
       cases got
       rfl
+
+/-- The acts before what the arms add are on an edge of the match's point. -/
+theorem armed_onEdge (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, phase, caller⟩ pi rd fuel written)
+    {taken : List String} {next : Option Arrival} {steps : List (List (Act (R.setting src)) × List String)}
+    (edges : stmtEdges (R.params src) (R.stateParams src) (R.source src) fn ⟨name, pos, phase, caller⟩ pi.stmt rd fuel =
+      armedEdges fn ⟨name, pos, phase, caller⟩ pi.stmt taken next done steps)
+    (plain : DescribeProof.Formed.Plain done) : OnEdge R src f st0 done := by
+  obtain ⟨e, he⟩ := List.exists_mem_of_ne_nil _ row.some_
+  have listed := row.listed
+  rw [edges] at he listed
+  obtain ⟨⟨x, k⟩, inIdx, he⟩ := List.mem_flatMap.1 he
+  exact onEdge_upto (fun e mem => listed e (List.mem_flatMap.2 ⟨_, inIdx, mem⟩)) (List.ne_nil_of_mem he) plain
+
+/-- A match on an expression that is no place goes on by the edge of its arm. So
+does one on any expression whose arms bind nothing.
+
+- `noMove`, `noPlace`: the scrutinee moves no binding, and a place only where no
+  arm binds, as a measure's.
+- `spares`, `vacant`: as for `value_dispatched`, of the store before the row. -/
+theorem value_match_takes
+    (row : AtRow R src env m prior s f st0 strand fn ⟨name, pos, 0, caller⟩ pi rd fuel written)
+    (history : ReadsTrace (R.setting src) (R.history src))
+    (self : pi.stmt.stmt = pi.stmt) (loops : pi.stmt.prod ≠ "for_stmt") (holds : pi.stmt.prod ≠ "atomic_stmt")
+    (test : (testKind? pi.stmt).getD pi.stmt.prod = "match_stmt") {c : Tree}
+    (expr : ((valueForm? pi.stmt).getD pi.stmt).kids.find? (·.prod == "expr") = some c)
+    (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) c = none)
+    (direct : scrutineeThrough? c = none)
+    (steps : stmtRow (fun q _ => q) (R.params src) (R.source src) posInfo ⟨name, pos, 0, caller⟩ f.readAct fn pi =
+      withExpr (R.params src) (R.source src) f.readAct pi.scope pi.fuel c
+        (dispatched (R.params src) (R.source src) f.readAct fn ⟨name, pos, 0, caller⟩ pi.stmt [] pi.next none))
+    (noMove : ∀ w pl, c.kids ≠ [.node "atom" [.leaf w, pl]])
+    (noPlace : (∀ pl, c.kids = [.node "atom" [pl]] → pl.prod ≠ "place") ∨ ∀ a ∈ armsOf pi.stmt, armBinders a = [])
+    (inside : (f.point.pos, written c) ∈ typedExprs fn) {ty : (R.setting src).Ty} (type : rd.exprTy c = some ty)
+    (fits : ∀ v, (R.setting src).typed v ty = true →
+      SelectsArm (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty v)
+    (arms : ArmsRead (R.setting src) (R.params src) (R.source src) (armsOf pi.stmt) ty)
+    (full : ∀ v, (R.setting src).typed v ty = true → ∀ step i, StepsTo (R.setting src) ty v step i →
+      ∃ u, (partsOf v)[i]? = some (some u))
+    (spares : ∀ acts b out, OnEdge R src f st0 acts → Rootless acts → Along R src m prior s f st0 inputs acts b out →
+      Spares (st0.applyAll acts) f.readAct b (scrutineeName pos))
+    (vacant : ∀ row t acc, RowPrefix strand.reach (Code.rowAt (R.code src) f.point f.act) m.store row t acc →
+      ∀ h, t.root? (.binding f.readAct (scrutineeName pos)) = some h → h.targets.isNone = true)
+    (fresh : ∀ (k : Nat) (a : Tree), (armsOf pi.stmt)[k]? = some a →
+      ∀ x ∈ armBinders a, binderName x.2 (pos ++ [k]) ≠ scrutineeName pos)
+    (stays : ∀ k, leavesAtomic fn.body pos pos (leavePhase k) = false)
+    (quiet : ∀ k, leavingRootsBy posInfo fn pos 0 pos (leavePhase k)
+      ((boundIn pi.stmt k (pos ++ [k])).map (·.2)) = [])
+    (begun : Begun R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi acc a held) :
+    Takes R src m prior s f st0 inputs strand fn ⟨name, pos, 0, caller⟩ pi rd fuel a.store acc := by
+  rcases matched_edges (prm := R.params src) (sp := R.stateParams src) (src := R.source src) (fn := fn) (name := name)
+    (pos := pos) (caller := caller) (rd := rd) (fuel := fuel) test expr declared with none_ | ⟨acts, v, gives, all_⟩
+  · exact absurd none_ row.some_
+  have next : pi.next = followingWith fn.body pos := row.next
+  have same : dispatchedExpr c = c := by
+    unfold dispatchedExpr
+    rw [direct]
+  rw [same] at gives
+  obtain ⟨pre, act, shape, still⟩ := RootTypes.expr_ends gives noMove
+  have last : [] = (acts.drop (acts.length - 1)).filter RootTypes.writesRoot := by
+    have one : (pre ++ [act]).drop ((pre ++ [act]).length - 1) = [act] := by simp
+    rw [shape, one]
+    simp [still]
+  have edges := all_ [] last
+  rw [show acts.take (acts.length - ([] : List (Act (R.setting src))).length) = acts from List.take_length,
+    ← next] at edges
+  have rootless := expr_rootless gives
+  have edge := armed_onEdge row edges rootless.plain
+  have stood := begun.stood
+  unfold Takes
+  rw [steps, row.scope, row.fuels] at stood ⊢
+  refine does_expr_typed row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge stood
+    fun h b out acc' along _ stood' says => ?_
+  have typed := (row.expressions.values s f strand row.ready row.at_ fn row.fn_ _ _ _ _ _ row.reads c inside _ acts v
+    gives _ _ _ _ (begun.along.inRow begun.stood.valid.validWith edge)).1 ty type
+  have edge' : OnEdge R src f st0 ([] ++ acts) := edge
+  cases h with
+  | ref target => exact does_outside fun owner => absurd owner (by decide +kernel)
+  | range base elems selectors => exact does_outside fun owner => absurd owner (by decide +kernel)
+  | owned w =>
+    have fitting : (R.setting src).typed w ty = true := by
+      obtain ⟨after, mem⟩ := edge
+      have formed := row.formed _ after mem
+      obtain ⟨_, u, there, covers⟩ := acts_covered row.laws along.taken row.wellFormed formed along.admits
+      exact (says u there covers).2 ty type
+    refine value_dispatched row history self loops holds edges (fun m' from_ => ?_) rootless edge along (aside := [])
+      stood'.path (.refl _) stood'.valid typed (fun u there covers => (says u there covers).1) (fits w fitting) arms
+      (full w fitting) (spares acts b out edge rootless along)
+      (fun z mem => by rw [List.mem_singleton.1 mem]; exact vacant _ _ _ stood'.path) (fun _ mem => nomatch mem)
+      (fun z mem => by rw [List.mem_singleton.1 mem]; exact fresh) stays quiet
+    rcases noPlace with noPlace | none_
+    · rcases RootTypes.matched_from from_ with ⟨is, _, _⟩ | ⟨pl, _, _, ⟨w, kids⟩ | ⟨kids, place⟩, _⟩
+      · exact .inl is
+      · rw [same] at kids
+        exact absurd kids (noMove w pl)
+      · rw [same] at kids
+        exact absurd place (noPlace pl kids)
+    · exact .inr none_
 
 end Dispatch
 
