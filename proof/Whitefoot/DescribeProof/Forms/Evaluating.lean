@@ -95,9 +95,10 @@ theorem writing_rootless (q : PlaceAt) (v ver : String) :
   · exact gives_map (gives_any _) fun _ _ => rfl
 
 /-- Whether an act is one of an atom's, a place's or a run's evaluation. Of
-these the move of a whole binding alone changes the store [OWN-1]. -/
+these the move of a whole binding alone changes the store [OWN-1]. An
+evaluation forms a reference to a place without asking its extent. -/
 def operandAct : Act σ → Bool
-  | .lit .. | .read .. | .readThrough .. | .measureAt .. | .measureThrough .. | .lengthOf .. | .form ..
+  | .lit .. | .read .. | .readThrough .. | .measureAt .. | .measureThrough .. | .lengthOf .. | .form _ _ _ _ none
   | .formRange .. | .refPart .. | .slice .. | .write _ [] .consumed _ => true
   | _ => false
 

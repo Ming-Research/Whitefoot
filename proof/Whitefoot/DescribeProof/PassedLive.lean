@@ -52,7 +52,8 @@ theorem move_taken {st : State σ} {v : SValuation} {a b : ArrivalAt σ} {root v
   obtain rfl : h = none := gives
   have plain : st.projectionOf root = none := by
     simp only [Act.formedIn, Bool.and_eq_true] at formed
-    simpa using formed.1.2
+    have both : st.projectionOf root = none ∧ st.passedKept root = true := by simpa using formed.1.2
+    exact both.1
   have at_ : placeAtPath σ st v root [] = some p := at_
   unfold placeAtPath at at_
   split at at_
@@ -69,7 +70,8 @@ theorem move_ends {st : State σ} {v : SValuation} {a : ArrivalAt σ} {root ver 
     ∃ p, v.place root = some p ∧ ev = .consume p := by
   have plain : st.projectionOf root = none := by
     simp only [Act.formedIn, Bool.and_eq_true] at formed
-    simpa using formed.1.2
+    have both : st.projectionOf root = none ∧ st.passedKept root = true := by simpa using formed.1.2
+    exact both.1
   obtain ⟨p, at_, rfl⟩ := Option.map_eq_some_iff.1
     (show (placeUnder σ st v root []).map (WriteKind.consumed.event ·) = some ev from ends)
   have at_ : placeAtPath σ st v root [] = some p := at_
@@ -383,32 +385,74 @@ theorem HeldBy.content {st : State σ} (wf : st.WellFormed = true) {v : SValuati
     cases kind
     exact value
 
+/-- The read of a whole version names what the version holds. -/
+theorem readVer_heldBy (laws : StateLaws σ) {st : State σ} (w : WF st) {name ver : String} {k : SNode σ}
+    (fresh : st.fresh name = true) (found : st.node? ver = some k) :
+    HeldBy (st.readVer name ver []) ver ((st.readVer name ver []).canon name) := by
+  obtain ⟨new, alias_, _⟩ := fresh_parts fresh
+  have type : st.tyOf ver = some k.ty := by simp [State.tyOf, found]
+  obtain ⟨n, mem, is, _, _, holds⟩ := readVer_found (name := name) (path := []) (ver := ver) (ty := k.ty) laws
+    (readable_of_wf w.wellFormed) new (Option.isNone_iff_eq_none.mp alias_) (by rw [type]; rfl)
+  rw [← is]
+  exact ⟨n, mem, rfl, holds.whole_cases rfl⟩
+
+/-- A binding that is read whole has a version of the state. -/
+theorem read_version {st : State σ} {name r : String} (formed : (Act.read (σ := σ) name r []).formedIn st = true) :
+    ∃ ver k, st.rootVer r = some ver ∧ st.node? ver = some k := by
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  have typed := (Bool.and_eq_true_iff.1 formed.1.2).1
+  unfold State.versionType at typed
+  cases is : st.rootVer r with
+  | none =>
+    rw [is] at typed
+    cases typed
+  | some ver =>
+    rw [is, Option.bind_some] at typed
+    cases found : st.node? ver with
+    | none =>
+      rw [found] at typed
+      cases typed
+    | some k => exact ⟨ver, k, rfl, found⟩
+
 /-- A read of a whole binding of the function's own names what its version
 holds. -/
 theorem read_heldBy (laws : StateLaws σ) {st : State σ} (w : WF st) {name r ver : String}
     (formed : (Act.read (σ := σ) name r []).formedIn st = true) (plain : st.formal? r = none)
     (at_ : st.rootVer r = some ver) :
     HeldBy (st.perform (.read name r [])) ver ((st.perform (.read name r [])).canon name) := by
-  simp only [Act.formedIn, Bool.and_eq_true] at formed
-  obtain ⟨new, alias_, _⟩ := fresh_parts formed.1.1
-  have typed := (Bool.and_eq_true_iff.1 formed.1.2).1
-  unfold State.versionType at typed
-  rw [at_, Option.bind_some] at typed
-  have performed : st.perform (.read name r []) = st.readVer name ver [] := by
+  obtain ⟨ver', k, is, found⟩ := read_version formed
+  obtain rfl : ver' = ver := Option.some.inj (is.symm.trans at_)
+  have performed : st.perform (.read name r []) = st.readVer name ver' [] := by
     show st.readPlace name r [] = _
     unfold State.readPlace State.readInto State.projectionOf
     rw [ite_eq_left (versionRead_none [] plain), at_, plain]
     rfl
-  cases found : st.node? ver with
-  | none =>
-    rw [found] at typed
-    cases typed
-  | some k =>
-    have type : st.tyOf ver = some k.ty := by simp [State.tyOf, found]
-    obtain ⟨n, mem, is, _, _, holds⟩ := readVer_found (name := name) (path := []) (ver := ver) (ty := k.ty) laws
-      (readable_of_wf w.wellFormed) new (Option.isNone_iff_eq_none.mp alias_) (by rw [type]; rfl)
-    rw [performed, ← is]
-    exact ⟨n, mem, rfl, holds.whole_cases rfl⟩
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  rw [performed]
+  exact readVer_heldBy laws w formed.1.1 found
+
+/-- A read of a whole root gives a value a name of its own, or names what the
+root's version holds. -/
+theorem read_names (laws : StateLaws σ) {st : State σ} (w : WF st) {name r : String}
+    (formed : (Act.read (σ := σ) name r []).formedIn st = true) :
+    (st.perform (.read name r [])).has name = true ∨ ∃ ver, st.rootVer r = some ver ∧
+      HeldBy (st.perform (.read name r [])) ver ((st.perform (.read name r [])).canon name) := by
+  obtain ⟨ver, k, is, found⟩ := read_version formed
+  have type : st.tyOf ver = some k.ty := by simp [State.tyOf, found]
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  change (st.readPlace name r []).has name = true ∨ ∃ ver, st.rootVer r = some ver ∧
+    HeldBy (st.readPlace name r []) ver ((st.readPlace name r []).canon name)
+  unfold State.readPlace
+  split
+  · unfold State.readInto
+    rw [is]
+    dsimp only
+    split
+    · exact .inr ⟨ver, rfl, readVer_heldBy laws w formed.1.1 found⟩
+    · rw [type, Option.bind_some]
+      exact .inl (addValue_has_name _ _ _ _)
+  · rw [is, Option.bind_some, type, Option.bind_some]
+    exact .inl (addValue_has_name _ _ _ _)
 
 /-- A root whose version holds a value is one of the value's holders. -/
 theorem heldBy_holder {st : State σ} (wf : st.WellFormed = true) {ref r ver : String}
@@ -471,18 +515,7 @@ theorem live_held (laws : StateLaws σ) {st : State σ} (w : WF st) {before sinc
   generalize st.applyAll before = s at *
   have ws := RootTypes.perform_wf laws wb one
   have wf := applyAll_wf laws ws later
-  -- the version the binding has where it is read
-  have versioned : ∃ ver, s.rootVer r = some ver := by
-    have parts := one
-    simp only [Act.formedIn, Bool.and_eq_true] at parts
-    have typed := (Bool.and_eq_true_iff.1 parts.1.2).1
-    unfold State.versionType at typed
-    cases is : s.rootVer r with
-    | some ver => exact ⟨ver, rfl⟩
-    | none =>
-      rw [is] at typed
-      cases typed
-  obtain ⟨ver, isVer⟩ := versioned
+  obtain ⟨ver, k, isVer, foundVer⟩ := read_version one
   have held := read_heldBy laws wb one plain isVer
   -- what the binding's place holds there
   cases read with
@@ -500,17 +533,7 @@ theorem live_held (laws : StateLaws σ) {st : State σ} (w : WF st) {before sinc
       unfold RootAgreement at agrees
       rw [plain] at agrees
       have inside := held.content ws.wellFormed content'
-      obtain ⟨k, memk, called⟩ := has_iff.1 (show s.has ver = true from by
-        have parts := one
-        simp only [Act.formedIn, Bool.and_eq_true] at parts
-        have typed := (Bool.and_eq_true_iff.1 parts.1.2).1
-        unfold State.versionType at typed
-        rw [isVer, Option.bind_some] at typed
-        cases found : s.node? ver with
-        | none =>
-          rw [found] at typed
-          cases typed
-        | some k => simp [State.has, found])
+      obtain ⟨memk, called⟩ := node_of_node? foundVer
       rw [agrees.1, ← called, ← content_sub (u0.supply batch) wb.wellFormed ws.wellFormed quiet.adds.nodes k memk, called]
       exact inside
     -- every valuation gives the name that value, there and at the call
@@ -537,7 +560,9 @@ theorem live_held (laws : StateLaws σ) {st : State σ} (w : WF st) {before sinc
       | none =>
         obtain ⟨n, mem, called, _⟩ := held
         rw [canon_unaliased alias_] at called
-        exact .inl (by rw [← called]; exact has_of_mem mem)
+        have has := has_of_mem mem
+        rw [called] at has
+        exact .inl has
     have holder := heldBy_holder wf.wellFormed (ref := name) (by rw [canon name known]; exact held.later nodes)
       (StateProof.mem_of_lookup _ (version.trans ((quiet.rootVer r).trans isVer)))
     exact ⟨holder_valid holder (by rw [places]; exact at_) still stored content, fun none_ => by
