@@ -129,9 +129,9 @@ theorem start_decl {caller : String} {fuel : Nat} {e : Tree} {nm : String → St
   cases h
   obtain ⟨r1, r2⟩ := info_result made
   refine ⟨r1, info_rootless (fun _ _ _ h => Formed.atom_rootless h) made, ?_⟩
-  rcases started_cases called with ⟨g, called, rfl⟩ | ⟨t, as, _, inst, rfl, _⟩
-  · unfold spawnOf at called
-    split at called
+  rcases started_cases called with ⟨g, spawns, rfl⟩ | ⟨t, as, _, inst, rfl, _⟩
+  · unfold spawnOf at spawns
+    split at spawns
     · next ck spawned =>
       have hk : e.kids = [.node "call" ck] := by
         unfold spawnCall? at spawned
@@ -142,16 +142,16 @@ theorem start_decl {caller : String} {fuel : Nat} {e : Tree} {nm : String → St
             exact hk
           · cases spawned
         · cases spawned
-      split at called
+      split at spawns
       · next name res =>
-        obtain ⟨g', fn, e'⟩ := Option.map_eq_some_iff.1 called
+        obtain ⟨g', fn, e'⟩ := Option.map_eq_some_iff.1 spawns
         cases e'
         refine ⟨ck, d, hk, ?_, r2⟩
         unfold calledDecl
         rw [res, ← named_fn fn]
         exact found
-      · cases called
-    · cases called
+      · cases spawns
+    · cases spawns
   · obtain ⟨ck, n, hk, _, res, at_⟩ := startInstance_shape inst
     refine ⟨ck, d, hk, ?_, r2⟩
     unfold calledDecl

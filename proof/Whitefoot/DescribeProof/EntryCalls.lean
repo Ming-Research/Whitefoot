@@ -301,7 +301,9 @@ theorem sourceRow_fired {act : ActId} (caller : p.caller = none) (fn_ : src.fn? 
         show laterAt m.stmt.prod (if p.phase = afterPartMove then 0 else p.phase) = true
         rw [ite_eq_right other, Formed.partMove_prod moved']
         exact later
-      · exact (called rfl).mono (fired_called (.inr ⟨eleven, m, moved', rfl⟩) moved_five)
+      · refine (called ?_).mono ?_
+        · rfl
+        · exact fired_called (.inr ⟨eleven, m, moved', rfl⟩) moved_five
 
 /-- What the row at a point evaluates, a call, stands in the statement. -/
 theorem Placed.own {e : Tree} {ck : List Tree} (h : Placed prm src f p s0 e) (kids : e.kids = [.node "call" ck]) :
@@ -398,9 +400,10 @@ theorem names_declared (names : Names prm src caller marked e name) {dc : Declar
   · unfold callOf at call
     rw [kids] at call
     dsimp only at call
-    split at call
-    · cases call
-    · rename_i marks
+    by_cases marks : (hasLeaf ck "musttail" || hasLeaf ck "spawn") = true
+    · rw [ite_eq_left marks] at call
+      cases call
+    · rw [ite_eq_right marks] at call
       obtain ⟨_, plain⟩ : hasLeaf ck "musttail" = false ∧ hasLeaf ck "spawn" = false := by simpa using marks
       rcases resolved with callee | ⟨_, _, callee, _⟩
       · simp only [callee] at call
@@ -507,6 +510,7 @@ theorem staged_given (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
       | (cases stage; done)
       | exact .inl (by assumption)
       | exact .inr (by assumption)
+      | (simp at stage; done)
   rw [SPt.of_plain caller]
   show (e0.src.phase != 5) = true
   refine bne_iff_ne.2 fun five => ?_
