@@ -1,7 +1,7 @@
 import Whitefoot.ReadRecords.Program
 import Fixtures.Probes
 import Fixtures.GraphReader
-import RunChecks.Records
+import Fixtures.RecordSites
 open Kernel Kernel.Modules
 open Kernel.ReadRecords (readItem unreadIn readGraph unreadGraph treeOf)
 
