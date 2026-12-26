@@ -141,6 +141,9 @@ theorem selfCongr (s : StrandId) (a : Machine P) :
   setCounts {m n} h x k := by
     obtain ⟨rfl, g⟩ := h
     exact ⟨rfl, { g with }⟩
+  note {m n} h _ _ _ := by
+    obtain ⟨rfl, g⟩ := h
+    exact ⟨rfl, { g with }⟩
   push {m n} h st := by
     obtain ⟨rfl, g⟩ := h
     exact ⟨rfl, g.push st⟩

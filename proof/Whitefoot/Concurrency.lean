@@ -328,21 +328,18 @@ def wordCallsIn {P Q : Type} (J : Judges Q) (V : Views Q) (m : Machine P) : Bool
     | .access a => !a.shared || visible a.place.root
     | _ => true
 
-/-- What part L2 gives of each site besides the effect cover (`CoveredIn`),
-from the construct table that gives the site's view, at every site that the
-execution reaching `m` passes, whatever the choice there, at origin `o` after
-`n` sites of `o`. The view fits the launch and the code lists exactly the cells its
-view accumulates (`SiteView.acc`), cell `i` of the list being the place that
-each of the view's uses of cell `i` stands for, with an operation's family
-where the view accumulates the cell by an operation and a mark's where by a
-mark [PAR-4, WAIT-2]. A waiting step requires a view that contains one [PAR-1,
-WAIT-1], and each external word read or claim requires a call boundary
-reaching a one-word cell. These are facts of the code's rows. A site
-inside a later member of a taken site whose earlier member never returns is
-reached only when taken (`sitesGap`). -/
-def SitesFaithfulIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+/-- What part L2 gives of each launch, from the construct table that gives the
+site's view, at every site that the execution reaching `m` passes, whatever
+the choice there, at origin `o` after `n` sites of `o`. The view fits the
+launch and the code lists exactly the cells its view accumulates
+(`SiteView.acc`), cell `i` of the list being the place that each of the view's
+uses of cell `i` stands for, with an operation's family where the view
+accumulates the cell by an operation and a mark's where by a mark [PAR-4,
+WAIT-2]. A site inside a later member of a taken site whose earlier member
+never returns is reached only when taken (`sitesGap`). -/
+def LaunchesFitIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (env : Env) (m : Machine P) : Prop :=
-  (∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
+  ∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
       (accs : List RowEvent) (members : List (P × List (String × Held))) (cells : List Cell) (next : P),
     PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .run → st.pending = [] →
     st.frames = f :: callers →
@@ -357,7 +354,14 @@ def SitesFaithfulIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views 
        | _, _ => False) ∧
       ∀ (k : Nat) (u : FootAccess Q), u ∈ ((V f.origin (m₀.counts f.origin).sites).member k).accesses →
         u.use.cell? = some i →
-        ∃ q, u.place = some q ∧ ∀ x, den f.origin (m₀.counts f.origin).sites k q x → x = cl.cell) ∧
+        ∃ q, u.place = some q ∧ ∀ x, den f.origin (m₀.counts f.origin).sites k q x → x = cl.cell
+
+/-- What the rows and the calls below a member give of its waits, at every
+machine that the execution reaching `m` passes. A waiting step requires a view
+that contains one [PAR-1, WAIT-1], and each external word read or claim requires a
+call boundary reaching a one-word cell. -/
+def WaitsInViewIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views Q) (env : Env)
+    (m : Machine P) : Prop :=
   (∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
       (accs : List RowEvent) (ctl : Control P) (y : StrandId) (k : MemberKey),
     PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .run → st.pending = [] →
@@ -365,6 +369,12 @@ def SitesFaithfulIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views 
     execRow st.reach (Code.rowAt c f.point f.act) m₀.store [] = .ok s' accs ctl → ctl.waits = true →
     (y, k) ∈ m₀.members → y <+: f.origin → ((V k.origin k.site).member k.index).mayWait = true) ∧
   ∀ n, PassesThrough c env m n → wordCallsIn J V n = true
+
+/-- What chapter 12's statements take of the sites besides the effect cover
+(`CoveredIn`). These are facts of the code's rows. -/
+def SitesFaithfulIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (env : Env) (m : Machine P) : Prop :=
+  LaunchesFitIn c J V den env m ∧ WaitsInViewIn c J V env m
 
 /-- An unbarred member's read or claim, including one made by a nested
 member, can only be of a cell private to that enclosing member. -/

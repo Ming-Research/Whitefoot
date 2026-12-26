@@ -1,4 +1,7 @@
 import Whitefoot.Safety
+import Whitefoot.ContextParts
+import Whitefoot.SourceCopies
+import Whitefoot.RowReasons
 import Whitefoot.StuckOwners
 import Whitefoot.CallStatements
 import Whitefoot.StopStatements
@@ -19,9 +22,10 @@ from them for one program.
 
 Each field also names the item that owes it.
 `research/investigations/spec-redesign/S5-PREMISES.md` lists them conjunct by
-conjunct, with the statement that gives each where there is one, and
-`S5-PREMISES/1205.md` beside it the rows #1205 changed. #762 owes every view
-the reader gives.
+conjunct, with the statement that gives each where there is one. Beside it,
+`S5-PREMISES/1882.md` lists those of `ContextPremises`, and
+`S5-PREMISES/1205.md` the rows #1205 changed. #762 owes every view the reader
+gives.
 
 These are conditions of the proof and none of acceptance: a program that
 meets no premise here is accepted all the same, and its safety is then not
@@ -44,8 +48,9 @@ nodes each of chapter 7's is (`ViewMap`); the function whose overlapped
 members execute at each point and the one whose member ends there [WAIT-2];
 the values of the symbols each of the two judgments captured, at each frame;
 what the target of each loop-header summary is at each frame, in both views
-(`Loc.cover`); how a value of a type shows its variant; and the places each
-view of an overlap site stands for. -/
+(`Loc.cover`); how a value of a type shows its variant; and the places that
+a view of an overlap site stands for, read at the machine that launches the
+site and the frame that launches it. -/
 structure Witness (R : Reader) where
   nodeOf : SourcePt → Option (Nat × Nat)
   views : ViewMap
@@ -57,7 +62,7 @@ structure Witness (R : Reader) where
   variantOf : R.BodyTy → Owned → Option String
   okTag : Nat
   errTag : Nat
-  denotes : Denotes R.OverlapPlace
+  denotes : Machine SourcePt → Frame SourcePt → Nat → R.OverlapPlace → Place → Prop
 
 /-- Chapter 9's realization of the reader's layout under a witness. -/
 def Witness.realization {R : Reader} (w : Witness R) (src : SourceProgram) : Realization R.BodyTy SourcePt where
@@ -295,38 +300,46 @@ structure StatePremises : Prop where
 
 /-! ## Chapter 12 -/
 
-/-- What `ChapterTwelveRaceFree` takes beside the trusted base (part L12).
+/-- What `ChapterTwelveRaceFree` takes beside the trusted base, part by part
+(`ContextParts.lean`, part L12).
 
 - `separation`: what the judges separate is apart (part L9 for the
   derivation, part L10 for a certificate's steps, #508).
-- `faithful`: a step from a machine whose trace has no race reaches one
-  whose execution is faithful to the sites and views: the effect cover of
-  its trace (parts L4 and L6), the sites and the places its frames name,
-  none of them a member's copy of a cell (parts L2 and L4, #1882), and the
-  count of handles on the store
-  (`HandlesCountedIn`), which part L4 gives (`reached_of_realizes`) where
-  the frames agree (#814), the rows keep handles (#1225), the source says
-  which functions wait (`WaitsFormed`, #762) and the states' contents fit
-  (`StateContentsFit`, #1952 and #1953); #827 proves the liveness of held
-  objects from that count.
-- `stops`: a strand stuck for a reason of chapter 12's is an overlapped
-  member whose next step waits (`MemberWaits`), which `MembersNeverWait`
-  excludes. So this says that contexts are joined, that statements are begun
-  on live objects, and that no row gives a text of chapter 12's of its own
-  (#1882).
+- `covered`: the views list what their members access (#1920).
+- `places`: rows name places of their frames (#1921).
+- `waits`: a member waits, or reads a one-word cell of others, only where its
+  view says so (#1922).
+- `counted`: the count of handles on the store, which part L4 gives
+  (`reached_of_realizes`) where the frames agree (#814), the rows keep handles
+  (#1225), the source says which functions wait (`WaitsFormed`, #762) and the
+  states' contents fit (`StateContentsFit`, #1952 and #1953); #827 proves the
+  liveness of held objects from that count.
+- `sites` and `views`: the reader's sites are of call statements, and the view
+  it gives of each has their members (#762). With them the launches fit their
+  views (`siteCode_launchesFit`). No row makes a self-tail transfer yet
+  (`firstFramesMakeNoTail`).
+- `names`: no name of the source is one the machine keeps for a member's copy
+  of a cell, and the reader releases no such place (#762). With it no step
+  names a copy (`siteCode_copiesUnnamed`).
+- `joins`, `statements` and `guards`: contexts are joined, statements begin on
+  live objects outside every other, and guards only read (#1923). No execution
+  of a source's code gives any other reason of chapter 12's, where the
+  reader's parameters give none (`RowPremises.texts`, `siteCode_contextStops`).
 
 That every start passes only values is proved of the code itself
 (`siteCode_startArgsAreValues`), so it is no premise. -/
 structure ContextPremises : Prop where
-  separation : SeparationSound (R.judges src) (R.views src) w.denotes
-  faithful : ∀ (m m' : Machine SourcePt) (from_ : StepSource),
-    Reaches (R.code src) env (Machine.start (R.code src)) m → ¬ Race m.trace →
-    stepAt (R.code src) env m from_ = some m' →
-    StepsFaithful (R.code src) env (R.judges src) (R.views src) w.denotes m'
-  stops : RaceFreeRuns (R.code src) env → ∀ (m : Machine SourcePt) (s : StrandId) (why : String),
-    Reaches (R.code src) env (Machine.start (R.code src)) m →
-    stepStrand (R.code src) env m s = .stop (.stuck why) → stuckOwner why = some .contexts →
-    MemberWaits (R.code src) m s
+  separation : LaunchesSeparate (R.code src) env (R.judges src) (R.views src) w.denotes
+  covered : MemberAccessesCovered (R.code src) env (R.views src) w.denotes
+  places : RowsNameTheirPlaces (P := SourcePt) (R.code src) env
+  waits : WaitsAreInTheView (R.code src) env (R.judges src) (R.views src)
+  counted : HandlesAreCounted (P := SourcePt) (R.code src) env
+  sites : SitesFormed (R.code src)
+  views : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src)
+  names : ReaderNames (R.code src).base.params (R.code src).base.source
+  joins : JoinsAreDefined (P := SourcePt) (R.code src) env
+  statements : StatementsAreDefined (P := SourcePt) (R.code src) env
+  guards : GuardsAreDefined (P := SourcePt) (R.code src) env
 
 /-! ## The other reasons a row gives -/
 
@@ -340,16 +353,15 @@ structure ContextPremises : Prop where
   one of those forms, and goes away as each row is written; no part excludes
   such a reason. `stopTable` lists them, each with the item that owes its
   row.
-- `named`: no other reason is reached. The rows' own reasons are all in the
-  table (`Fixtures/StuckOwners.lean`); an operation or a forwarding outcome
-  the reader supplies may give a text of its own (`RowParams`, #762). -/
+- `texts`: the operation table, name resolution and forwarding outcome the
+  reader supplies give only reasons that have an owner, and none of chapter
+  12's (#762). The machine's and the rows' own reasons all have one, so no
+  strand is stuck for a reason of no part (`siteCode_stops`). -/
 structure RowPremises : Prop where
   form : StopsExcluded (R.code src) env .form
   typing : RaceFreeRuns (R.code src) env → StopsExcluded (R.code src) env .typing
   modeled : StopsExcluded (R.code src) env .unmodeled
-  named : ∀ (m : Machine SourcePt) (s : StrandId) (why : String),
-    Reaches (R.code src) env (Machine.start (R.code src)) m →
-    stepStrand (R.code src) env m s = .stop (.stuck why) → stuckOwner why ≠ none
+  texts : ReaderTexts (R.code src).base.params (R.code src).base.source
 
 /-- What each chapter's statements take of one program under one
 environment. -/
