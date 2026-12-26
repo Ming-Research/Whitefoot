@@ -43,7 +43,6 @@ use crate::semantic::model::{
     BindingId, CheckedFunction, CheckedMeasure, FunctionId, MeasureCell, NominalId,
 };
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
-use crate::semantic::postcondition::PayloadRoute;
 use crate::{DeclarationId, NodePath};
 
 use super::derivation::Derivation;
@@ -55,7 +54,8 @@ pub(crate) struct Contract {
     /// The node it is formed from: a requirement's expression or range
     /// clause, or a postcondition's block.
     pub(crate) node: NodePath,
-    pub(crate) route: Option<PayloadRoute>,
+    /// The number of the variant a routed postcondition selects.
+    pub(crate) route: Option<u32>,
     /// The result ordinal the route restricts.
     pub(crate) ordinal: u32,
     /// Whether the function writes an ordered result list [CALL-4].
@@ -479,13 +479,11 @@ fn at_site<'c>(contracts: &'c [Contract], site: &NodePath) -> Option<&'c Contrac
 }
 
 /// What a contract's result reads name: the value a function returns or a
-/// call gives, a result list's result at each ordinal [CALL-4], and a routed
-/// clause's variant field of the result at its ordinal [FN-9].
+/// call gives, and a result list's result at each ordinal [CALL-4].
 #[derive(Clone, Copy)]
 pub(crate) struct Results {
     pub(crate) value: ValueId,
     pub(crate) list: bool,
-    pub(crate) route: Option<(u32, PayloadRoute)>,
 }
 
 impl Results {
@@ -494,12 +492,10 @@ impl Results {
         Self {
             value,
             list: contract.result_list,
-            route: contract.route.map(|route| (contract.ordinal, route)),
         }
     }
 
-    /// The result at `ordinal`, before any route; none past a single
-    /// result.
+    /// The result at `ordinal`; none past a single result.
     pub(crate) fn result(&self, state: &mut State<'_>, ordinal: u32) -> Result<Option<ValueId>, StateFailure> {
         if self.list {
             return state.sub(self.value, vec![Step::Field(ordinal)]).map(Some);
@@ -507,24 +503,21 @@ impl Results {
         Ok((ordinal == 0).then_some(self.value))
     }
 
-    /// What a result read at `ordinal` names: the result there, and its
-    /// routed field where the route restricts that ordinal.
-    pub(crate) fn datum(&self, state: &mut State<'_>, ordinal: u32) -> Result<Option<ValueId>, StateFailure> {
+    /// The payload field `field` of the variant `variant` of the result at
+    /// `ordinal`, which a route binds.
+    fn routed(
+        &self,
+        state: &mut State<'_>,
+        ordinal: u32,
+        variant: u32,
+        field: u32,
+    ) -> Result<Option<ValueId>, StateFailure> {
         let Some(result) = self.result(state, ordinal)? else {
             return Ok(None);
         };
-        match self.route {
-            Some((routed, route)) if routed == ordinal => state
-                .sub(
-                    result,
-                    vec![Step::Payload {
-                        variant: route.tag,
-                        field: route.field,
-                    }],
-                )
-                .map(Some),
-            _ => Ok(Some(result)),
-        }
+        state
+            .sub(result, vec![Step::Payload { variant, field }])
+            .map(Some)
     }
 }
 
@@ -625,11 +618,20 @@ impl Binder<'_> {
             // symbolic constant, the value its body's reads are too.
             (Root::ConstGeneric(declaration, ty), _) => state.const_generic(*declaration, *ty).map(Some),
             (Root::DerivedConst(id, ty), _) => state.derived_const(*id, *ty).map(Some),
-            (Root::Result(ordinal), _) => {
+            (Root::Float { ty, bits }, _) => state.float_constant(*ty, *bits),
+            (Root::Result(_) | Root::Routed { .. }, _) => {
                 let Some(results) = self.results() else {
                     return Ok(None);
                 };
-                let datum = results.datum(state, *ordinal)?;
+                let datum = match &read.root {
+                    Root::Routed {
+                        ordinal,
+                        variant,
+                        field,
+                    } => results.routed(state, *ordinal, *variant, *field)?,
+                    Root::Result(ordinal) => results.result(state, *ordinal)?,
+                    _ => None,
+                };
                 let (Some(datum), Some(subscripts)) =
                     (datum, self.subscripts(state, read, evaluated)?)
                 else {
@@ -680,27 +682,28 @@ impl Binder<'_> {
     /// The point `read` is read at: a call's exit and result reads after it.
     fn read_at(&self, read: &Read) -> Point {
         match self {
-            Self::Call { after, .. } if read.version == Version::Exit || matches!(read.root, Root::Result(_)) => *after,
+            Self::Call { after, .. }
+                if read.version == Version::Exit
+                    || matches!(read.root, Root::Result(_) | Root::Routed { .. }) =>
+            {
+                *after
+            }
             _ => self.at(),
         }
     }
 
     /// [STATE-2] adds what a measure's cell states at each measure among
-    /// `reads`, read under the binder. A read below a payload, one a route
-    /// names among them, states its bound where the variant is held.
-    pub(crate) fn state_measures(&self, state: &mut State<'_>, reads: Vec<Read>) -> Result<(), StateFailure> {
-        let routed = match self.results() {
-            Some(results) => match results.route {
-                Some((ordinal, route)) => results.result(state, ordinal)?.map(|value| (ordinal, value, route.tag)),
-                None => None,
-            },
-            None => None,
-        };
+    /// `reads`, read under the binder. A read below a payload, a route's
+    /// field among them, states its bound where the variant is held.
+    pub(crate) fn state_measures(
+        &self,
+        state: &mut State<'_>,
+        reads: Vec<Read>,
+    ) -> Result<(), StateFailure> {
         let mut evaluated = Evaluated::new();
         super::measures::relation_reads(
             state,
             &reads,
-            routed,
             |read| self.read_at(read),
             |state, read| self.resolve_in(state, read, &mut evaluated),
         )
@@ -1535,7 +1538,7 @@ pub(crate) fn deliver(
                 Fact::When {
                     guard: Box::new(Fact::Selection {
                         value: routed,
-                        selected: Selected::Tag(route.tag),
+                        selected: Selected::Tag(route),
                     }),
                     fact: Box::new(fact),
                 }
@@ -1561,7 +1564,7 @@ pub(crate) fn clause_roots(
     for read in clause_reads(clause) {
         let named = matches!(
             (&read.root, binder),
-            (Root::Parameter(_), Binder::Call { .. }) | (Root::Result(_), _)
+            (Root::Parameter(_), Binder::Call { .. }) | (Root::Result(_) | Root::Routed { .. }, _)
         ) || matches!((&read.root, binder), (Root::Local(id), Binder::Next { binder, .. }) if id == binder);
         if !named || roots.iter().any(|(root, version, _)| *root == read.root && *version == read.version) {
             continue;
@@ -1808,14 +1811,14 @@ fn contract_at_exit(
     };
     let assuming = match contract.route {
         Some(route) => {
-            if !may_hold(state, point, result, route.tag)? {
+            if !may_hold(state, point, result, route)? {
                 return Ok(Ok(None));
             }
             let mut assuming = vec![Fact::Selection {
                 value: result,
-                selected: Selected::Tag(route.tag),
+                selected: Selected::Tag(route),
             }];
-            assuming.extend(super::branches::where_variant(state, point, result, route.tag)?);
+            assuming.extend(super::branches::where_variant(state, point, result, route)?);
             assuming
         }
         None => Vec::new(),

@@ -799,7 +799,7 @@ fn named(
             Formed::Plain(relation) => relation_measures(relation),
             Formed::Forall(clause) => clause_measures(clause),
         };
-        measures::relation_reads(state, &reads, None, |_| point, |state, read| state.clause_value(point, &roots, &[], read))?;
+        measures::relation_reads(state, &reads, |_| point, |state, read| state.clause_value(point, &roots, &[], read))?;
         if let Some(written) = type_bound {
             bound = Some(bound_values(written, |read| state.clause_value(point, &roots, &[], read))?);
         }
@@ -929,8 +929,8 @@ fn formation<'r, T>(step: &Step, formed: Result<&'r T, &FormationFailure>) -> Re
         Ok(formed) => Ok(formed),
         Err(FormationFailure::Pending(read)) => Err(pending(step, read)),
         Err(FormationFailure::Refused { node, reason }) => {
-            // These three have no repair of their own yet.
-            let form = (!matches!(reason, Refusal::BareTruth | Refusal::RelationAsValue | Refusal::TooManyNodes)).then(|| Alternative::FormStep {
+            // This one has no repair of its own yet.
+            let form = (!matches!(reason, Refusal::TooManyNodes)).then(|| Alternative::FormStep {
                 step: step.spelling.clone(),
                 reason: *reason,
             });

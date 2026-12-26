@@ -62,14 +62,12 @@ pub(crate) fn read(
 
 /// [STATE-2] what its cell states of each measure among `reads`, those a
 /// relation makes, each from the point `at` gives it: what [`read`] gives of
-/// a program's read. `value` gives what a read names. `routed` is the result a
-/// route restricts, by its ordinal, with its value and the variant the route
-/// names. A read below a payload, that one or one its steps enter, states its
-/// bound where the value holds the innermost variant.
+/// a program's read. `value` gives what a read names. A read below a payload,
+/// a route's field or one its steps enter, states its bound where the value
+/// holds the innermost variant.
 pub(crate) fn relation_reads(
     state: &mut State<'_>,
     reads: &[Read],
-    routed: Option<(u32, ValueId, u32)>,
     at: impl Fn(&Read) -> Point,
     mut value: impl FnMut(&mut State<'_>, &Read) -> Result<Option<ValueId>, StateFailure>,
 ) -> Result<(), StateFailure> {
@@ -99,24 +97,14 @@ pub(crate) fn relation_reads(
         };
         let mut below = Vec::new();
         super::contracts::read_reads(read, &mut below);
-        let entered = below.iter().find_map(|part| {
-            let last = part.steps.iter().rposition(|step| matches!(step, ReadStep::Payload { .. }))?;
-            Some((part, last))
-        });
-        let guard = match entered {
-            Some((part, last)) => {
-                let holder = Read {
-                    steps: part.steps[..last].to_vec(),
-                    ..part.clone()
-                };
-                let (Some(holder), ReadStep::Payload { variant, .. }) = (value(state, &holder)?, &part.steps[last]) else {
+        let guard = match below.iter().find_map(entered) {
+            Some((holder, variant)) => {
+                let Some(holder) = value(state, &holder)? else {
                     continue;
                 };
-                Some((holder, *variant))
+                Some((holder, variant))
             }
-            None => routed
-                .filter(|(ordinal, ..)| below.iter().any(|part| part.root == Root::Result(*ordinal)))
-                .map(|(_, result, variant)| (result, variant)),
+            None => None,
         };
         let point = at(read);
         if state.first_bounded(point, measured, bound, guard) {
@@ -137,6 +125,31 @@ pub(crate) fn relation_reads(
         }
     }
     Ok(())
+}
+
+/// The value whose payload `read` enters last, and the variant it must hold.
+fn entered(read: &Read) -> Option<(Read, u32)> {
+    for (position, step) in read.steps.iter().enumerate().rev() {
+        if let ReadStep::Payload { variant, .. } = step {
+            let holder = Read {
+                steps: read.steps[..position].to_vec(),
+                ..read.clone()
+            };
+            return Some((holder, *variant));
+        }
+    }
+    let Root::Routed {
+        ordinal, variant, ..
+    } = read.root
+    else {
+        return None;
+    };
+    let holder = Read {
+        root: Root::Result(ordinal),
+        steps: Vec::new(),
+        ..read.clone()
+    };
+    Some((holder, variant))
 }
 
 /// [STATE-2] a read of a named constant lies between the least and greatest
