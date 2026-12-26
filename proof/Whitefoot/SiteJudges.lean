@@ -266,7 +266,8 @@ def valueKey {σ : StateSetting} (shared : String → Bool) (here : State σ) : 
   | fuel + 1, x =>
     let x := here.canon x
     let known := if shared x then some ["launch", x] else none
-    match (here.node? x).map (·.kind) with
+    let kind : Option NodeKind := (here.node? x).map fun n => n.kind
+    match kind with
     | some (.val (.lit (.int bits signed n))) => some ["literal", toString bits, toString signed, toString n]
     | some (.val (.row r args)) =>
       (args.mapM (valueKey shared here fuel)).map fun ks =>
@@ -289,8 +290,9 @@ def unfollowed {σ : StateSetting} (shared : String → Bool) (here : State σ) 
   | 0, _ => true
   | fuel + 1, x =>
     let x := here.canon x
+    let kind : Option NodeKind := (here.node? x).map fun n => n.kind
     !shared x &&
-      match (here.node? x).map (·.kind) with
+      match kind with
       | some (.val (.lit (.int ..))) | some (.val .own) => false
       | some (.val (.row _ args)) => args.any (unfollowed shared here fuel)
       | _ => true

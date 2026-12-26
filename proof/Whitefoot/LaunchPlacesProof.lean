@@ -37,6 +37,7 @@ theorem Loc.duringCall_syms (l : Loc T) : l.duringCall.syms = l.syms := by
 variable [DecidableEq T] {tc : TypeCells T} {v w : Valuation} {st : Store} {act : ActId}
   {targets : Nat × String → Option Sel}
 
+omit [DecidableEq T] in
 theorem stepBound_congr (sel : Sel) (s : StepR T) (h : ∀ i ∈ s.syms, v i = w i) :
     sel.stepBound tc v st s = sel.stepBound tc w st s := by
   cases s with
@@ -71,7 +72,9 @@ theorem Loc.heldAt_congr (l : Loc T) (h : ∀ i ∈ l.syms, v i = w i) :
       a.heldAt_congr fun i hi => h i (List.mem_append.mpr (.inl hi))
     have below : (fun sel => stepsHeld tc v st sel suffix) = fun sel => stepsHeld tc w st sel suffix :=
       funext fun sel => stepsHeld_congr suffix sel fun i hi => h i (List.mem_append.mpr (.inr hi))
-    unfold Loc.heldAt
+    show (a.heldAt tc v st act && !suffix.contains .deref &&
+        (targets t).all fun sel => stepsHeld tc v st sel suffix) =
+      (a.heldAt tc w st act && !suffix.contains .deref && (targets t).all fun sel => stepsHeld tc w st sel suffix)
     rw [anchor, below]
 
 theorem Loc.targetHeld_congr (l : Loc T) (h : ∀ i ∈ l.syms, v i = w i) :
