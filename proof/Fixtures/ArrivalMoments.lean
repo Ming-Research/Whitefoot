@@ -535,7 +535,7 @@ and whether the run steps from the points asked for. -/
 def problemsOf (steps : List (Except String Step)) (points : List String) : List String :=
   failing (fun x => x.moment && x.held && x.placed) steps ++
     (steps.flatMap fun
-      | .ok s => if s.made && s.back then [] else [s!"{s.text}: what the edge makes"]
+      | .ok s => if s.made && s.remain.all id then [] else [s!"{s.text}: what the edge makes"]
       | .error _ => []) ++
     points.filter fun p => !steps.any fun
       | .ok s => s.text == p
