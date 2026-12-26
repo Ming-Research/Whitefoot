@@ -368,7 +368,7 @@ theorem fixed {live : List String}
   rcases src with ⟨e, he, cat, z, hz, cover⟩ | ⟨x, root', _⟩ | ⟨o, root', _⟩
   · have whole := d.reached.stack d.running.2.1 d.running.2.2.1
     rw [stack] at whole
-    exact writesNotConstant d.reached callers [] d.f _ below whole d.fn d.j d.b d.point d.body z
+    exact writesNotConstant callers [] d.f _ below whole d.fn d.j d.b d.point d.body z
       (WriteSource.entry_place he cat hz) c ((ov_covers_iff.mp cover).1.symm.trans root)
   · rw [root] at root'
     cases root'
@@ -629,7 +629,7 @@ theorem filled {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc h.c
       have whole := d.reached.stack d.running.2.1 d.running.2.2.1
       rw [stack] at whole
       rw [KeySetCalls.entries_same d] at hz
-      exact writesNotConstant d.reached callers [] d.f _ all.2 whole d.fn d.j d.b d.point d.body z
+      exact writesNotConstant callers [] d.f _ all.2 whole d.fn d.j d.b d.point d.body z
         (WriteSource.entry_place he cat hz) c ((ov_covers_iff.mp cover).1.symm.trans root)
     · rw [root] at root'
       cases root'
