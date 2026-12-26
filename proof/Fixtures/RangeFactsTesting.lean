@@ -205,8 +205,10 @@ def sliced (reqs : List Rel) : Runs := fill ((entry (le (lit 3) (len (deref "v")
 #guard defined (entry bound .pair) (lo (item "i")) && !defined (entry [] .pair) (lo (item "i"))
 #guard derived (entry bound .pair) (.rel (ge (hi (item "i")) (lit 0)))
 #guard !derived (entry bound .pair) (.rel (ge (hi (item "i")) (lit 1)))
--- The subscript is an element itself.
-#guard defined (entry (lt (item "i") (len (deref "v")) :: bound)) (.index (deref "v") (item "i"))
+-- The subscript is an element itself. That it is inside is a requirement on an
+-- element, which is not known of a later read (LEAN-L9/1205.md).
+#guard (entry (lt (item "i") (len (deref "v")) :: bound)).WellFormed &&
+  !defined (entry (lt (item "i") (len (deref "v")) :: bound)) (.index (deref "v") (item "i"))
 #guard !defined (entry) (.index (deref "v") (item "i"))
 
 end Parameter
@@ -232,7 +234,8 @@ def element : Runs := looped { root := "ws", steps := [.place (.index "*")] } []
 def bumped (st : Runs) (ref site : String) : Runs := call st "bump" "p" ref .pair site
 def again : Runs := bumped ((bumped (bumped element "vr" "one") "vr" "two").applyAll
   [.read "vm" "m" [], .form "rm" "ws" [.index "vm"] (.ref .pair) none]) "rm" "three"
-#guard derived again every && derived again length
+#guard derived again (.rel (le (hi (at_ "ws" "i")) (lit 5))) && derived again length
+#guard !derived again (.rel (le (lo (at_ "ws" "i")) (lit 5)))
 #guard !derived (call element "setSecond" "q" "vr" .pair) every
 #guard derived (call element "setSecond" "q" "vr" .pair) length
 /-- `set r^.lo = 9;`, which writes that field alone. -/
