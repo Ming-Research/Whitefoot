@@ -9,7 +9,7 @@ import Whitefoot.DescribeProof.StartedCalls
 `entriesAndReturns` proves `EntriesAndReturns` from the four parts
 `EntryReturnStatements.lean` states, `CallWritesApart`, which three of them
 take, `ReferencesSelect`, `RowsPassArguments`, `EntryArgumentsApart`,
-`SuppliedEntriesMeet`, `SuppliedReturnsReadThere`, `ClosedStatesHold`,
+`SuppliedReturnsReadThere`, `ClosedStatesHold`,
 `ReturnedReferencesValid` and `StartedCallsPrecede`. The first arrival of an
 activation reads the machine it arrives in (`first_reading`). An activation
 that arrives again after a point that makes a call left that point by a row
@@ -268,8 +268,8 @@ passes the function it enters and that those arguments are apart, the
 references valid at a return, what the definitions the build supplies are given
 and give back, and what the code has of the calls that are started. -/
 theorem entriesAndReturns (references : ReferencesSelect) (passed : RowsPassArguments)
-    (apart : EntryArgumentsApart) (supplied : SuppliedEntriesMeet) (suppliedReads : SuppliedReturnsReadThere)
-    (closed : ClosedStatesHold) (entries : EntriesDescribed) (writes : CallWritesApart)
+    (apart : EntryArgumentsApart) (suppliedReads : SuppliedReturnsReadThere) (closed : ClosedStatesHold)
+    (entries : EntriesDescribed) (writes : CallWritesApart)
     (store : ReturnsKeepStore) (returned : ReturnedReferencesValid)
     (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed) (started : StartedCallsPrecede) :
     EntriesAndReturns := by
