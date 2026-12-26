@@ -133,8 +133,9 @@ private theorem selected_apart {r : LaunchReading P Q T} {m₀ : Machine P} {f :
   refine ViewsProof.locationsApart_duringCall (val := r.joined p q v v') (targets := r.targets m₀ f) F.cells
     (F.answers _ _ _ _ _ _ _ compared) F.references judged (fun answered => ?_) ?_ ?_ ?_ ?_
     (x := x) (y := y) ?_ ?_
-  · by_cases same : comparedPaths (l.mapSyms (r.side p q false)).duringCall (l'.mapSyms (r.side p q true)).duringCall =
-        comparedPaths (l.mapSyms (r.side p q false)) (l'.mapSyms (r.side p q true))
+  · by_cases same :
+        comparedPaths (l.mapSyms (r.side p q false)).duringCall (l'.mapSyms (r.side p q true)).duringCall =
+          comparedPaths (l.mapSyms (r.side p q false)) (l'.mapSyms (r.side p q true))
     · rw [same]
       exact F.apart _ _ _ _ _ _ _ compared answered sl sl'
     · exact widened _ _ _ _ _ _ _ compared answered same sl sl'

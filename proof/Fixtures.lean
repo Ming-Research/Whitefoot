@@ -387,3 +387,9 @@ import Fixtures.WrittenBack
 import Fixtures.HostWritesPassed
 import Fixtures.FormedTypes
 import Fixtures.HandleTypes
+import Fixtures.ReferentTypes
+import Fixtures.WordReferents
+import Fixtures.StoreWays
+import Fixtures.EndedTemporaries
+import Fixtures.EndedTemporariesTesting
+import Fixtures.KeptWays

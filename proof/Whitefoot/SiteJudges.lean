@@ -199,7 +199,7 @@ looks them up in: the invariants of each loop whose body encloses the certified
 one, the innermost first, and then the function's requirements, each with the name
 of the fact the state has of it. The certified loop's own are not among them. -/
 def ranges : List (RangeClause × String) :=
-  ((enclosing l.loop).flatMap fun q => ((writtenInvariants src l.f q).filterMap id).zipIdx.filterMap fun
+  ((enclosing l.loop).flatMap fun q => ((siteHeaderInvariants src l.f q).filterMap id).zipIdx.filterMap fun
     | (.range c, k) => some (c, s!"L{q} invariant {k}")
     | _ => none) ++
   ((((siteStateParams src).entry l.f).map (·.contract.requires)).getD []).zipIdx.filterMap fun
@@ -568,7 +568,7 @@ def scope : Scope (siteStateSetting src).toRelSetting :=
     | _, _ => []
   { ctx := { live := named ++ live, pending := pendingAt l.f l.loop }
     requires := (((siteStateParams src).entry l.f).map (·.contract.requires)).getD []
-    headers := (enclosing l.loop).flatMap fun q => (writtenInvariants src l.f q).filterMap id }
+    headers := (enclosing l.loop).flatMap fun q => (siteHeaderInvariants src l.f q).filterMap id }
 
 /-- The judgment of the certificate's steps; none where its state is not
 formed. -/
@@ -704,7 +704,7 @@ def unfollowed : List String :=
     | _ => true
   let written := (fnPositions l.f).filterMap fun p => (stmtAt l.f.body p).bind fun s =>
     if s.stmt.prod == "invariant_stmt" then some (p, localRead src l.f p) else none
-  let headers := (fnPositions l.f).filter fun q => q != l.loop && !(writtenInvariants src l.f q).isEmpty
+  let headers := (fnPositions l.f).filter fun q => q != l.loop && !(siteHeaderInvariants src l.f q).isEmpty
   let inside := fun (p : SPos) => m.region.isPrefixOf p
   let refused := fun (c : SrcCode (siteStateSetting src)) (states : List (SPt × State (siteStateSetting src)))
       (p : SPos) => c.table.any fun (_, i) =>
@@ -729,7 +729,7 @@ def unfollowed : List String :=
       | _ => none
   m.gaps prm src l.f c states ++ unreadRows.map (fun x => s!"an operation at {x.point.pos}") ++
     ((rangeRejections c derives).filter fun x => mine x.point).map (fun x => s!"a run of elements at {x.point.pos}") ++
-    (headers.filter fun q => (writtenInvariants src l.f q).any (·.isNone)).map (s!"an invariant of the header at {·}") ++
+    (headers.filter fun q => (siteHeaderInvariants src l.f q).any (·.isNone)).map (s!"an invariant of the header at {·}") ++
     failed ++
     (written.filter fun (p, i) => match i with
       | none => true

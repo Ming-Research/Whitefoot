@@ -22,15 +22,16 @@ those bindings and the launching activation's of the same names exchanged
 so are apart in the machine.
 
 Of the three conditions `launchesSeparate` takes, the judges of a source's
-sites meet two for every source: that they separate as OWN-7's judgment does,
-or where the two accesses are never both made (`siteCode_separatesAsOwn7`), and the one about the parts of a window that a
-call moves (`siteCode_widenedApart`), since the places below two parameters
-that this reading answers apart (`rowSeparates`) name no such part. Of the
-third, `LaunchFactsHold`, what is left is that the derivation's answers are true, that two accesses answered never both
-made are not both made and that two offsets of one key are one number
-(`SiteAnswersHold`), that the places the row keeps apart are apart
-(`SiteParametersApart`) and that the references are well formed
-(`SiteReferencesHold`).
+sites meet two for every source: that they separate as OWN-7's judgment does, or
+where the two accesses are never both made (`siteCode_separatesAsOwn7`), and the
+one about the parts of a window that a call moves (`siteCode_widenedApart`),
+since the places below two parameters that this reading answers apart
+(`rowSeparates`) name no such part. Of the
+third, `LaunchFactsHold`, what is left is that the derivation's answers are true,
+that two accesses answered never both made are not both made and that two
+offsets of one key are one number (`SiteAnswersHold`), that the places the row
+keeps apart are apart (`SiteParametersApart`) and that the references are well
+formed (`SiteReferencesHold`).
 
 A place of this reading selects by its root and its offsets alone
 (`concretize_plain`): a container the member itself writes keeps the slots its

@@ -13,14 +13,16 @@
 //! equal are one value.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use super::super::number::Num;
 use super::super::relation::{DomainAtom, Linear, RangeClause, Read, Relation, SelectedRow, Shared, WholeAtom};
+use super::super::sources::operations::{constant_domain_value, constant_operand};
 use super::super::state::conditions::ConditionId;
 use super::super::state::facts::{ClauseRoots, Fact, FamilySum, Instance, Selected};
 use super::super::state::loops::CountedLoop;
 use super::super::state::values::{Condition, Node, Step, ValueId};
-use super::super::state::{Point, State, StateFailure};
+use super::super::state::{Evaluated, Point, State, StateFailure};
 use super::super::truth::{self, Stated};
 use super::instances::INSTANCES;
 use super::literal::{AtomId, Lin, Literal, Rel};
@@ -164,8 +166,12 @@ pub(crate) struct Forming<S> {
     /// read one version along one path at one subscript are one atom.
     read_atoms: HashMap<(u32, Vec<Lin>), AtomId>,
     /// Each read the problem names, in the order it came to name them, with
-    /// its base.
+    /// its base: a read an applied row's operands come down to is one, though
+    /// it is no atom.
     named_reads: Vec<(u32, Key)>,
+    /// The operands of the rows the problem's atoms are values of, those of
+    /// their operands included.
+    row_operands: HashSet<Key>,
     /// The reads of the versions among the problem's first `surveyed` atoms:
     /// by version, each read's path, its iteration and its value
     /// ([`super::instances::Reads::survey`]).
@@ -179,6 +185,14 @@ pub(crate) struct Forming<S> {
     /// What each subscript of the clause being formed is over the problem's
     /// atoms, by its address in that clause.
     clause_offsets: HashMap<usize, Option<Shared<super::instances::Template>>>,
+    /// The same of the operands of each application it is over.
+    clause_operands: HashMap<usize, Option<Vec<Shared<super::instances::Template>>>>,
+    /// The value of each application of the clause being formed at arbitrary
+    /// bound variables.
+    clause_applications: Evaluated,
+    /// The clauses' reads of a row's result over a bound variable, by the
+    /// number a clause's [`super::instances::Key::Apply`] gives one.
+    applied_reads: Vec<Arc<clauses::AppliedRead>>,
     /// The number of each row a domain atom names.
     domain_rows: HashMap<SelectedRow, u32>,
     /// The atoms each join's guarded facts name, and the atom of each value
@@ -244,11 +258,15 @@ impl<S> Forming<S> {
             bases: self.bases,
             read_atoms: self.read_atoms,
             named_reads: self.named_reads,
+            row_operands: self.row_operands,
             version_reads: self.version_reads,
             surveyed: self.surveyed,
             clause_reads: self.clause_reads,
             clause_read_places: self.clause_read_places,
             clause_offsets: self.clause_offsets,
+            clause_operands: self.clause_operands,
+            clause_applications: self.clause_applications,
+            applied_reads: self.applied_reads,
             domain_rows: self.domain_rows,
             join_names: self.join_names,
             joins: self.joins,
@@ -287,11 +305,15 @@ impl<'s, 'f> Former<'s, 'f> {
             bases: HashMap::new(),
             read_atoms: HashMap::new(),
             named_reads: Vec::new(),
+            row_operands: HashSet::new(),
             version_reads: HashMap::new(),
             surveyed: 0,
             clause_reads: Vec::new(),
             clause_read_places: HashMap::new(),
             clause_offsets: HashMap::new(),
+            clause_operands: HashMap::new(),
+            clause_applications: Evaluated::default(),
+            applied_reads: Vec::new(),
             domain_rows: HashMap::new(),
             join_names: HashMap::new(),
             joins: BTreeMap::new(),
@@ -424,8 +446,71 @@ impl<'s, 'f> Former<'s, 'f> {
         self.keys.insert(keyed, atom);
         if let Some(read) = read {
             self.read_atoms.insert(read, atom);
+        } else if let AtomKey::Value(value) = key {
+            self.name_operands(copy, value)?;
         }
         Ok(atom)
+    }
+
+    /// Names the reads the operands of the row `value` is an application of,
+    /// or a part of one, come down to: those the problem would name with each
+    /// operand an atom and its definition open. A row's value is that row of
+    /// its operands' values [STATE-3], so a clause about the row at a read is
+    /// about this value whether or not a result fact names the read.
+    fn name_operands(&mut self, copy: u8, value: ValueId) -> Result<(), StateFailure> {
+        // A truth value's atom is the number of its variant.
+        let row = match self.state.node(value) {
+            Node::Sub { value: whole, .. } => *whole,
+            _ => value,
+        };
+        let mut open = self.state.operands(row).iter().map(|operand| (copy, *operand)).collect::<Vec<_>>();
+        while let Some((copy, operand)) = open.pop() {
+            let key = AtomKey::Value(operand);
+            let keyed = (self.copy_of(copy, key), key);
+            if !self.row_operands.insert(keyed) {
+                continue;
+            }
+            let parts = match self.state.node(operand).clone() {
+                Node::InIteration { copy, value } => {
+                    open.push((copy, value));
+                    continue;
+                }
+                Node::Operation { operands, .. } | Node::Product(operands) => operands,
+                Node::Sum { terms, .. } => terms.into_iter().map(|(term, _)| term).collect(),
+                Node::Cond { conditions, then, otherwise } => {
+                    conditions.iter().flat_map(Condition::operands).chain([then, otherwise]).collect()
+                }
+                Node::Select { arms, .. } => arms,
+                Node::ReadBack { written, .. } => vec![written],
+                node => {
+                    let Some((base, mut parts)) = self.read_base(copy, operand)? else {
+                        continue;
+                    };
+                    let base = self.base_id(base);
+                    self.named_reads.push((base, keyed));
+                    if let Node::Header { content, path } = node
+                        && let Some(before) = self.entered(copy, content, path)?
+                    {
+                        parts.push(before);
+                    }
+                    parts
+                }
+            };
+            open.extend(parts.into_iter().map(|part| (copy, part)));
+        }
+        Ok(())
+    }
+
+    /// In a problem over two iterations, what a header value but the
+    /// binder's, the value of `content` along `path`, entered the loop with
+    /// [PAR-2].
+    fn entered(&mut self, copy: u8, content: IrValueId, path: Vec<Step>) -> Result<Option<ValueId>, StateFailure> {
+        let entered = self
+            .iterations
+            .as_ref()
+            .filter(|_| copy != 0)
+            .and_then(|iterations| iterations.entered.get(&content).copied());
+        entered.map(|entered| self.state.leaf(entered, path)).transpose()
     }
 
     fn kind(&mut self, (copy, key): Key) -> Result<AtomKind, StateFailure> {
@@ -587,6 +672,23 @@ impl<'s, 'f> Former<'s, 'f> {
 
     fn lin_of(&mut self, linear: &Linear<ValueId>) -> Result<Lin, StateFailure> {
         self.sum(&linear.terms, &linear.constant)
+    }
+
+    /// The value of `atom` where each of its operands is one literal's value
+    /// [REL-2, OP-17].
+    fn domain_value(&mut self, atom: &DomainAtom<ValueId>) -> Result<Option<bool>, StateFailure> {
+        let mut values = Vec::with_capacity(atom.operands.len());
+        for (position, operand) in atom.operands.iter().enumerate() {
+            let lin = self.lin_of(operand)?;
+            let value = match operand.terms.as_slice() {
+                _ if lin.is_constant() => constant_operand(&atom.row, position, &lin.constant),
+                [(value, Num::Small(1))] if operand.constant.is_zero() => self.state.constant_value(*value),
+                _ => None,
+            };
+            let Some(value) = value else { return Ok(None) };
+            values.push(value);
+        }
+        Ok(constant_domain_value(&atom.row, &values).map(|holds| holds == atom.positive))
     }
 
     fn domain(&mut self, atom: &DomainAtom<ValueId>, positive: bool) -> Result<Literal, StateFailure> {
@@ -1241,15 +1343,8 @@ impl<'s, 'f> Former<'s, 'f> {
                 });
             }
             Node::OverCeiling(_) if cases => self.over_atoms = true,
-            // In a problem over two iterations, every header value but the
-            // binder's is the value its root entered the loop with [PAR-2].
-            Node::Header { content, path } if copy != 0 => {
-                let entered = self
-                    .iterations
-                    .as_ref()
-                    .and_then(|iterations| iterations.entered.get(&content).copied());
-                if let Some(entered) = entered {
-                    let before = self.state.leaf(entered, path)?;
+            Node::Header { content, path } => {
+                if let Some(before) = self.entered(copy, content, path)? {
                     let before = self.lin_at(copy, AtomKey::Value(before))?;
                     self.give(Literal::equal(&this, &before), true);
                 }
