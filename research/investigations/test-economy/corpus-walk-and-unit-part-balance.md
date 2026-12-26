@@ -116,16 +116,67 @@ same time `compiler/src` grew from 21.49 MB (`2ab15dd34`) to 26.28 MB
 
 | Step | Cause | From |
 |---|---|---|
-| `compiler/test-unit-shard` (+38%) | new unit tests: tests present in both periods summed 1,213 then 1,252 s, later tests add about 706 s (engine per-test times) | rising over 12-23, no single commit |
+| `compiler/test-unit-shard` (+38%) | new unit tests: the 3,983 tests in both periods summed 1,251 then 1,211 s, the 1,395 later tests add 696 s ([per-test sums](#the-per-test-sums)) | rising over 12-23, no single commit |
 | `check/unit-shard` (+30%) | the step above and the one below | as above |
 | `compiler/test-build-unit` (+24%) | more code to compile (the two compiler builds above) | 12-23 12:00 to 12-24 06:00 |
-| `compiler/test-corpus-rest` (+27%) | new tests add 72 s (draft maps 28.5, busy driver 24.5, parallel 13.2, other programs 1.8, conformance 4.2); tests in both periods 220 then 230 s | 12-23 evening: `ac5a5be0b` (PR1255), `c56283a93` (PR1272) |
+| `compiler/test-corpus-rest` (+27%) | mostly new tests: 68 of them add 76 s (draft maps 30.6, busy driver 25.0, parallel 14.2, others 6.3); the 273 in both periods summed 233 then 260 s ([per-test sums](#the-per-test-sums)) | 12-23 evening: `ac5a5be0b` (PR1255), `c56283a93` (PR1272) |
 | `compiler/test-corpus-walk` (+21%) | the walk began to generate code for every accept case, a check added on purpose: on one runner, two rounds, 164.31 and 164.93 s before against 222.44 and 215.59 s after, 3,321 then 3,342 cases ([51884277065](https://github.com/Ming-Research/Whitefoot/actions/runs/51884277065)); cases and ledger entries then grew | `38a552b40` (PR1164), 12-22 |
 | `compiler/test-corpus-receipts` (+20%) | more and dearer accept cases; the old cases cost the same (above) | accumulating from 12-23, for example `e0ff08a2d`, `7456ff307`, `1aa6f7789` |
 
 The dates of the gradual steps are those of passed Linux gate jobs, as a
 ratio to each CPU model's mean before 12-24 in six-hour bins. Those steps are
 attributed by the added tests and cases, not by bisection.
+
+### The per-test sums
+
+The sums compare the engine's per-test times of two sets of eight full gate
+readings. Before: 25729, 25787, 25815, 25868, 25913, 25941, 26053 and 26109,
+the latest with per-test times up to 2026-12-22 17:45 UTC. After: 34972,
+35064, 35096, 35151, 35193, 35242, 35467 and 35529, of 2026-12-26 02:15 to
+05:50 UTC. A test's time is its mean in a set. The unit group is the
+library's tests; the corpus rest is the corpus target and `whitefootc` tests
+without the walk, ledger, receipt walk and path coverage tests.
+
+```sql
+WITH runs AS MATERIALIZED (
+  SELECT work, at, CASE WHEN reading <= 26109 THEN 'b' ELSE 'a' END p
+  FROM timed
+  WHERE source = 'full' AND workflow = 'gate.yml' AND reading IN
+    (25729,25787,25815,25868,25913,25941,26053,26109,
+     34972,35064,35096,35151,35193,35242,35467,35529)),
+m AS MATERIALIZED (
+  SELECT x.test, r.p, avg(x.millis) a
+  FROM runs r CROSS JOIN timed_tests x ON x.work = r.work AND x.at = r.at
+  WHERE x.millis IS NOT NULL GROUP BY x.test, r.p),
+k AS MATERIALIZED (
+  SELECT test, max(CASE WHEN p = 'b' THEN a END) b,
+    max(CASE WHEN p = 'a' THEN a END) a
+  FROM m GROUP BY test)
+SELECT CASE WHEN e.unit = 'unittests src/lib.rs' THEN 'unit' ELSE 'rest' END g,
+  sum(k.b IS NOT NULL AND k.a IS NOT NULL) n_both,
+  sum(CASE WHEN k.a IS NOT NULL THEN k.b END) both_before_ms,
+  sum(CASE WHEN k.b IS NOT NULL THEN k.a END) both_after_ms,
+  sum(k.b IS NULL) n_new, sum(CASE WHEN k.b IS NULL THEN k.a END) new_ms
+FROM k CROSS JOIN tests_ever_reported e ON e.test = k.test
+WHERE e.unit = 'unittests src/lib.rs'
+  OR (e.unit IN ('tests/corpus.rs', 'unittests src/bin/whitefootc.rs')
+    AND e.name NOT IN (
+      'conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path',
+      'conformance::adapter::a_shared_proof_receipt_cache_reaches_every_declared_source_verdict',
+      'conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules',
+      'receipt_coverage::every_accepted_analysis_is_taken_from_its_receipt_under_other_paths'))
+GROUP BY g;
+```
+
+The corpus rest tests in both periods rose 26 s, and these readings do not
+separate why. Times are elapsed times of tests that run together, so more
+tests lengthen each. Some of the largest rises are in tests whose input grew:
+the documentation examples (10.8 to 13.0 s) and the canonical corpus
+re-rendering (4.4 to 6.3 s). Others are container programs (13.8 to 16.7 s
+for the indexed memberships). The `compiler/test-corpus-rest` stage of the
+same readings rose on each CPU model in both sets: 79.8 to 106.6 s on EPYC
+7763, 56.7 to 78.3 s on EPYC 9V45 and 51.3 to 72.9 s on Xeon 6975P-C, from one
+to three runs in each cell.
 
 ### What changed
 
@@ -175,8 +226,9 @@ slower. One EPYC 9V45 runner, two rounds, seconds
 
 The build took 180.5 s at 3 and 158.7 s at `s`. The largest build plus run
 was 271.1 and 270.9 s with only part 1 at `s`, and 259.1 and 264.4 s with all
-at `s`: 12.0 and 6.5 s lower, 8.6 s on the mean. That is under 10 s, so parts
-2 to 5 stay at level 3. Part 1 keeps `s`, which its own build plus run favours
+at `s`: 12.0 s lower in the first round and 6.5 s in the second, 9.3 s on the
+mean. That is under 10 s and the two rounds fall on both sides of it, so the
+difference does not clear the repeat spread and parts 2 to 5 stay at level 3. Part 1 keeps `s`, which its own build plus run favours
 (243.9 and 244.1 s against 252.8 and 258.8 s).
 
 ### Before and after
