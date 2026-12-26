@@ -333,7 +333,8 @@ certificates they are given. -/
 theorem SiteView.acc_siteJudges {prm : RowParams} {src : Source} {u u' : List (Member SitePlace)}
     {l l' : List CertifiedAt} (v : SiteView SitePlace) (i : Nat) :
     v.acc (siteJudges prm src u l) i = v.acc (siteJudges prm src u' l') i := by
-  cases v <;> exact cellAcc_congr rfl rfl rfl _ _ _
+  cases v <;>
+    exact cellAcc_congr (J := siteJudges prm src u l) (J' := siteJudges prm src u' l') rfl rfl rfl _ _ _
 
 /-- How a cell is accumulated is told as it is. -/
 theorem CellBy.agrees_told (h : CellBy) : h.Agrees h.told := by cases h <;> exact True.intro

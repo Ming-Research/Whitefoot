@@ -42,7 +42,7 @@ def Table.next (t : Table) (y : StrandId) (a : ActId) (m : Machine SourcePt) (s 
 
 def Table.after (t : Table) (m m' : Machine SourcePt) (s : StrandId) : Table :=
   ((called m').map fun (y, f, _) => (y, f.act)).eraseDups.map fun (y, a) =>
-    let now := carried (t.now y a) (t.next y a m s) m s
+    let now := stillExecuting (t.now y a) (t.next y a m s) m s
     ((y, a), m'.strands.filterMap fun st => (now st.id).map (st.id, ·))
 
 /-- When the places of a statement are read: before the step that ran its row, as
