@@ -1585,7 +1585,7 @@ structure RowRun (C P Ty : Type) [Code C P] [DecidableEq Ty] where
   result : execRow st.reach start m.store [] = .ok store events ctl
   compared : rowCompared (ctxAt R.tc (R.pr fn) b j) R.prog R.nodeOf st.frames (R.val m f) m.store f.act
     (start.storeBefore st.reach f.point m.store) input node.evs events ctl = true
-  records : atomicBindingRecorded f.act node.evs events = true ∧
+  records : atomicBindingRecorded f.act node.evs store events = true ∧
     matchRefRecords R.tc (R.val m f) m.store f.act
       (fun r ts support =>
         transferBindMatches (ctxAt R.tc (R.pr fn) b j) (R.val m f) m.store store f.act input node.evs
@@ -2220,11 +2220,20 @@ def RootsBeside (entry now : Store) (act : ActId) (p q : SRoot) : Prop :=
 
 /-- No reference parameter of the body was passed a place in a state that a
 statement binding of the activation names in the store `now` [WAIT-1]. -/
-def StatesOpened (b : Body Ty) (entry now : Store) (act : ActId) : Prop :=
+def ParametersOpened (b : Body Ty) (entry now : Store) (act : ActId) : Prop :=
   ∀ name t binder o ks v z, (name, t, .ref) ∈ b.params → binder ∈ b.atomicBinders →
     now.root? (.binding act binder) = some (.ref ⟨.state o, []⟩ ks) →
     entry.root? (.binding act (entryName name)) = some v →
     (z ∈ v.targets.getD [] ∨ v.basePlace = some z) → z.root ≠ .state o
+
+/-- What the statement bindings of the activation name in the store `now`: no
+state a reference parameter was passed a place in (`ParametersOpened`), and one
+object only by bindings declared alike [SHARE-1]. -/
+def StatesOpened (b : Body Ty) (entry now : Store) (act : ActId) : Prop :=
+  ParametersOpened b entry now act ∧
+    ∀ x ∈ b.atomicBinders, ∀ y ∈ b.atomicBinders, ∀ o kx ky,
+      now.root? (.binding act x) = some (.ref ⟨.state o, []⟩ kx) →
+      now.root? (.binding act y) = some (.ref ⟨.state o, []⟩ ky) → b.decl? x = b.decl? y
 
 /-- Part 5c4c supplies the two entries for the actual question, in the
 order asked by `judge`, including `separatedBefore`'s cuts. A reference

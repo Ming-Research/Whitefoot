@@ -1054,7 +1054,7 @@ private theorem StepRow.compared :
     (stepLeaves_parts s.checks.2).writesMatchSources⟩
 
 private theorem StepRow.records :
-    atomicBindingRecorded s.f.act s.node.evs s.events = true ∧
+    atomicBindingRecorded s.f.act s.node.evs s.store s.events = true ∧
     matchRefRecords s.R.tc (s.R.val s.m s.f) s.m.store s.f.act
       (fun r ts support =>
         transferBindMatches (ctxAt s.R.tc (s.R.pr s.fn) s.b s.j) (s.R.val s.m s.f) s.m.store s.store s.f.act s.input

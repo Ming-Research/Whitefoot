@@ -4113,17 +4113,17 @@ def Body.statesNamed (b : Body Ty) (s : Store) (act : ActId) (ys : List String) 
 /-- Whether the statement bindings of a running frame that name one object
 are declared alike, those a begin writes among them: an object keeps the type
 it was created with [SHARE-1], so states of different types that a statement
-opens are of different objects. A row without a result makes no claim. -/
+opens are of different objects. A row that begins no statement writes none. -/
 def rowNamesAlike {P : Type} (at? : Option (Ctx Ty × AState Ty × Node Ty)) (st : Store) (act : ActId)
     (res : RowResult P) : Bool :=
-  match at?, res with
-  | some (c, _, node), .ok store _ ctl =>
+  match at? with
+  | some (c, _, node) =>
     let named := c.body.statesNamed st act c.body.atomicBinders ++
-      match ctl with
-      | .atomicBegin .. => c.body.statesNamed store act (node.evs.flatMap Ev.begun)
+      match res with
+      | .ok store _ (.atomicBegin ..) => c.body.statesNamed store act (node.evs.flatMap Ev.begun)
       | _ => []
     named.all fun p => named.all fun q => p.1 != q.1 || p.2 == q.2
-  | _, _ => true
+  | none => true
 
 /-- `stepRealizes` with the node and the state on entry to it given: what
 `stepRealizes` asks once `nodeAt?` has given them. -/

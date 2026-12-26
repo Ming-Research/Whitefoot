@@ -176,7 +176,9 @@ private theorem Earlier.event (ha : Earlier h input a) (c : Ctx Ty) (e : Ev Ty)
   | scopeExit => exact (ha.invalidate _ _ _).exit _
   | start => exact ha.leaves _ _
   | joinOne | input | handle => exact (ha.write _ _).bind _
-  | atomicBegin x _ _ => exact ha.bindRef (x := x) (by simpa [refWrites, Ev.boundRefs] using free) _ _
+  | atomicBegin x p g =>
+    refine AState.bindStates_keeps ha fun s hs y hy => hs.bindRef (x := y.1) (fun eq => free ?_) _ _
+    exact List.mem_append_right _ (List.mem_map.mpr ⟨y, hy, eq.symm⟩)
   | atomicEnd => exact ha.invalidate _ _ _
 
 theorem earlier_of_unbound (c : Ctx Ty) (es : List (Ev Ty)) (free : h.name ∉ es.flatMap refWrites)

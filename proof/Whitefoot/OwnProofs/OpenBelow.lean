@@ -236,7 +236,7 @@ theorem parameterStateApart : ParameterStateApart := by
     unfold Body.isRefParam
     exact List.any_eq_true.mpr ⟨_, param, by simp⟩
   have isBinder : d.b.atomicBinders.contains binder = true := by simpa using bound
-  have opened : StatesOpened d.b d.m.store d.m.store d.f.act := by
+  have opened : ParametersOpened d.b d.m.store d.m.store d.f.act := by
     intro name t binder o ks v z param hb here saved target root
     have apart := OpenBelow.entry_apart d.runs d.running d.point d.body saved (.inl target) root
     unfold Body.stateApart at apart

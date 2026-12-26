@@ -791,7 +791,7 @@ theorem Here.cover_near (H : Here d pre e post s prior) {a : AState Ty}
         have hz' : z ∈ rowHoles d.m.store d.b d.f.act [] ++ d.b.openState d.j d.m.store d.f.act := hz
         rcases List.mem_append.mp hz' with hz' | hz'
         · obtain ⟨name, u, v, param, _, saved, target⟩ := EntryOccupancy.entry_parts d hz'
-          exact StatesApart.at_access d x name u y o ks v z param binder bound saved (.inl target) eq
+          exact (StatesApart.at_access d x).1 name u y o ks v z param binder bound saved (.inl target) eq
         · obtain ⟨_, o', rfl, _⟩ := RowFormedStep.open_at H.before hz'
           obtain rfl : o' = o := Root.state.inj eq
           exact opened hz'
