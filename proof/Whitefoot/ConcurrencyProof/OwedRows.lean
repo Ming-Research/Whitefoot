@@ -31,7 +31,8 @@ started before the point and joined past it. A return joins the calls that
 stand as whole statements at phase 14 or before phase 9, and a self-tail
 transfer before phase 16, so no context of one is left at the phases 9 and 4
 and at 16. A binding statement's start is made at its first phase, or past the
-move of its part, and the points of an activation are of one function. -/
+move of its part, and its context is joined at its phase 5; and the points of an
+activation are of one function. -/
 def sourceOwing (src : Source) : Owing SourcePt (SPos × String) where
   owes pt k := pt.caller = none ∧ pt.phase ≠ memberReturnPhase ∧ ∃ f, src.fn? pt.fn = some f ∧
     Owed f.body pt.pos pt.phase k.1 ∧ BindsStart f.body k
@@ -39,7 +40,9 @@ def sourceOwing (src : Source) : Owing SourcePt (SPos × String) where
     pt.phase ≠ 16 ∧ ∃ f, src.fn? pt.fn = some f ∧ startsWhole f.body = true
   place act k := Place.binding act (binderName k.2 k.1)
   starts pt k := k.1 = pt.pos ∧ (pt.phase = 0 ∨ pt.phase = afterPartMove) ∧ ∃ f, src.fn? pt.fn = some f ∧
-    BindsStart f.body k
+    BindsStart f.body k ∧ (followingWith f.body pt.pos).isSome = true ∧
+    (pt.phase = 0 → ∀ t, stmtAt f.body pt.pos = some t → partMove? (scopeAt f pt.pos) t.stmt = none)
+  joins pt k := k.1 = pt.pos ∧ pt.phase = 5
   stays p n := n.fn = p.fn
 
 /-- A point of the source's own rows, whose phase fits its statement. -/
@@ -862,6 +865,7 @@ theorem binds_iff {x : String} {ck : List Tree} {pos : SPos} {k : SPos × String
 here on. -/
 theorem starts_binding {x : String} {ck : List Tree} (C : Stands src scope pt0 pt f t s)
     (zero : pt.phase = 0 ∨ pt.phase = 11)
+    (unmoved : pt0.phase = 0 → partMove? (scopeAt f pt.pos) t.stmt = none)
     (start : spawnBinding? t = some (x, ck)) {e r : SourcePt} (clear : (sourceOwing src).Clear e)
     (steady : Steady src e) (resume : (followingWith f.body pt.pos).map (fun q : Arrival =>
       ({ fn := pt.fn, pos := q.1.1, phase := q.1.2 } : SourcePt)) = some r) {args : List (String × Held)}
@@ -874,9 +878,16 @@ theorem starts_binding {x : String} {ck : List Tree} (C : Stands src scope pt0 p
     rcases C.phase with eq | ⟨_, eq⟩ <;> rw [eq]
     · exact zero
     · exact .inr rfl
+  have still : (followingWith f.body pt0.pos).isSome = true ∧
+      (pt0.phase = 0 → ∀ t', stmtAt f.body pt0.pos = some t' → partMove? (scopeAt f pt0.pos) t'.stmt = none) := by
+    rw [C.samePos]
+    refine ⟨by rw [next]; rfl, fun zero0 t' there => ?_⟩
+    rw [C.at'] at there
+    cases there
+    exact unmoved zero0
   refine ⟨⟨clear, (pt.pos, x), rfl, ?_, fun k => ?_, fun whole =>
     ⟨rfl, lands.2.2.2.1, lands.2.1, lands.2.2.1, lands.2.2.2.2, f, C.fn, C.starts_whole whole⟩,
-    ⟨C.samePos.symm, begins, f, C.fn0, binds⟩, C.sameFn.symm⟩, steady, rfl,
+    ⟨C.samePos.symm, begins, f, C.fn0, binds, still⟩, C.sameFn.symm⟩, steady, rfl,
       lands.2.2.2.1, fun f' fn' => ?_⟩
   · rw [C.owes (by omega) (by omega)]
     exact fun h => not_own C.at' h.1
@@ -913,7 +924,7 @@ theorem joins_binding {x : String} {ck : List Tree} (C : Stands src scope pt0 pt
   have owes0 : ∀ k, (sourceOwing src).owes pt0 k ↔ Owed f.body pt.pos 5 k.1 ∧ BindsStart f.body k := fun k => by
     rw [owes_point C.fn0 C.samePlain C.ten0, C.samePos, five0]
   refine ⟨⟨(pt.pos, x), rfl, (owes0 _).2 ⟨own_owed C.at' start, t, ck, C.at', start⟩, fun k => ?_, fun whole =>
-    ⟨plain, ten, by omega, by omega, by omega, f, fn, C.starts_whole whole⟩, stays⟩, plain, ten, fun f' fn' => ?_⟩
+    ⟨plain, ten, by omega, by omega, by omega, f, fn, C.starts_whole whole⟩, stays, C.samePos.symm, five0⟩, plain, ten, fun f' fn' => ?_⟩
   · rw [owes0, owes_point fn plain ten, owed]
     constructor
     · rintro ⟨⟨owes, ne⟩, binds⟩
@@ -929,7 +940,8 @@ set_option maxHeartbeats 2000000 in
 /-- The rows of a binding statement of a starting call. -/
 theorem binding_onward (accepts : sourceRejections prm src ty = []) (texts : ReaderTexts prm src)
     (C : Stands src scope pt0 pt f t pi.stmt)
-    (next_ : pi.next = followingWith f.body pt.pos) {x : String} {ck0 : List Tree}
+    (next_ : pi.next = followingWith f.body pt.pos)
+    (unmoved : pt0.phase = 0 → partMove? (scopeAt f pt.pos) t.stmt = none) {x : String} {ck0 : List Tree}
     (start : spawnBinding? t = some (x, ck0)) :
     RowFinishes (Onward src pt0 act) (stmtRow (fun q _ => q) prm src info pt act f pi) := by
   obtain ⟨a, y, b, c, ck, shape, name, form, same, marked⟩ := carried_binding C.carried start
@@ -984,7 +996,7 @@ theorem binding_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
           RowFinishes (Onward src pt0 act)
             (.finish (.start (entryWith g).1 args (some (Place.binding act (binderName x pt.pos))) r none)) :=
         fun _ _ resume =>
-          .finish _ (starts_binding C begins start (entry_clear (ps := (entryWith g).2) (spawnOf_fn spawn) rfl)
+          .finish _ (starts_binding C begins unmoved start (entry_clear (ps := (entryWith g).2) (spawnOf_fn spawn) rfl)
             (entry_steady (g := g) (ps := (entryWith g).2) rfl) resume)
       rcases begins with h | h <;>
         simp only [stmtRow, h, early0, early11, kind, form, noValue, kids, right, expr, plainCall, spawn,
@@ -1005,7 +1017,7 @@ theorem binding_onward (accepts : sourceRejections prm src ty = []) (texts : Rea
             target as (some (Place.binding act (binderName x pt.pos))) ((followingWith f.body pt.pos).map
               (fun q : Arrival => ({ fn := pt.fn, pos := q.1.1, phase := q.1.2 } : SourcePt)))) :=
           of_startTargetRow fun _ _ _ _ entry resume =>
-            starts_binding C begins start (supplied_clear supplies entry) (supplied_steady supplies entry) resume
+            starts_binding C begins unmoved start (supplied_clear supplies entry) (supplied_steady supplies entry) resume
         rcases begins with h | h <;>
           (simp only [stmtRow, h, early0, early11, kind, form, noValue, kids, right, expr, plainCall, spawn, noObject,
             unmarked, given, no0, no11, name, next_, Bool.false_eq_true, ↓reduceIte]
@@ -1123,10 +1135,10 @@ theorem sourceRow_onward (accepts : sourceRejections prm src ty = []) (texts : R
       simp only [sourceRowWith, plain, hf, hi]
       exact .outside _
     | some t =>
-      obtain ⟨pi, hi, stmt, next_⟩ : ∃ pi, posInfo f pt.pos = some pi ∧ pi.stmt = t.stmt ∧
-          pi.next = followingWith f.body pt.pos := by
+      obtain ⟨pi, hi, stmt, next_, scoped⟩ : ∃ pi, posInfo f pt.pos = some pi ∧ pi.stmt = t.stmt ∧
+          pi.next = followingWith f.body pt.pos ∧ pi.scope = scopeAt f pt.pos := by
         simp only [posInfo, at', Option.map_some]
-        exact ⟨_, rfl, rfl, rfl⟩
+        exact ⟨_, rfl, rfl, rfl, rfl⟩
       have fits := fits f hf
       have here : Stands src pi.scope pt pt f t pi.stmt :=
         ⟨hf, plain, rfl, rfl, plain, .inl rfl, ten, at', .inl stmt, fits⟩
@@ -1149,7 +1161,7 @@ theorem sourceRow_onward (accepts : sourceRejections prm src ty = []) (texts : R
         simp only [sourceRowWith, plain, hf, hi, stage, moves]
         cases start : spawnBinding? t with
         | none => exact stmtRow_onward accepts texts here next_ start
-        | some r => exact binding_onward accepts texts here next_ start
+        | some r => exact binding_onward accepts texts here next_ (fun _ => by rw [← scoped, ← stmt]; exact moves) start
       | some m =>
         by_cases zero : pt.phase = 0
         · simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_left zero]
@@ -1177,7 +1189,7 @@ theorem sourceRow_onward (accepts : sourceRejections prm src ty = []) (texts : R
               { pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }) := by
             cases start : spawnBinding? t with
             | none => exact stmtRow_onward accepts texts there next_ start
-            | some r => exact binding_onward accepts texts there next_ start
+            | some r => exact binding_onward accepts texts there next_ (fun none_ => absurd none_ zero) start
           simp only [sourceRowWith, plain, hf, hi, stage, moves, ite_eq_right zero]
           simpa only [plain] using row
 

@@ -1465,6 +1465,7 @@ import Whitefoot.DescribeProof.Formed.Inputs
 import Whitefoot.DescribeProof.StartEdges
 import Whitefoot.DescribeProof.TakenFrom
 import Whitefoot.DescribeProof.StartsPrecede
+import Whitefoot.DescribeProof.JoinEdges
 import Whitefoot.DescribeProof.RootTypes.Kept
 import Whitefoot.DescribeProof.RootTypes.Headers
 import Whitefoot.DescribeProof.RootTypes.Code

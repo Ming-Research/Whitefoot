@@ -387,7 +387,7 @@ theorem startedCallsPrecede : StartedCallsPrecede := by
     subst one
     rw [of_inj caller caller0 named same, S.alone] at here
     cases List.mem_singleton.1 here
-    rcases which with call | exit_
+    rcases which with ⟨_, call, _⟩ | exit_
     · rw [S.call] at call
       cases call
     · rw [(live_edge he0).2] at exit_

@@ -39,13 +39,14 @@ def Strand.facing (st : Strand P) : List (Frame P) := facingOf st.mode.onward st
 /-- What a code's points owe: the starts a point owes a join, each by a key;
 whether the activation at a point may have contexts whose results no binding
 receives; the place that receives the result of the start with a key; which
-start the row at a point can make; and what the points of one activation
-share. -/
+start the row at a point can make and which it can join; and what the points of
+one activation share. -/
 structure Owing (P K : Type) where
   owes : P → K → Prop
   whole : P → Prop
   place : ActId → K → Place
   starts : P → K → Prop
+  joins : P → K → Prop
   stays : P → P → Prop
 
 namespace Owing
@@ -70,7 +71,7 @@ def Keeps (p : P) (act : ActId) : Control P → Prop
   | .start e _ none n _ => w.Clear e ∧ w.Same p n ∧ w.whole n
   | .join n => w.Clear n ∧ w.stays p n
   | .joinOne d n => ∃ k, d = w.place act k ∧ w.owes p k ∧
-      (∀ k', w.owes n k' ↔ w.owes p k' ∧ k' ≠ k) ∧ (w.whole p → w.whole n) ∧ w.stays p n
+      (∀ k', w.owes n k' ↔ w.owes p k' ∧ k' ≠ k) ∧ (w.whole p → w.whole n) ∧ w.stays p n ∧ w.joins p k
   | .overlap ms _ n => (∀ e ∈ ms, w.Clear e.1) ∧ w.Same p n
   | .create _ _ _ _ n => w.Same p n
   | .share _ _ n => w.Same p n
@@ -105,7 +106,7 @@ theorem Keeps.on {w : Owing P K} {p : P} {act : ActId} {ctl : Control P} (h : w.
     exact h.2
   | joinOne _ _ =>
     obtain rfl := List.mem_singleton.1 mem
-    obtain ⟨_, _, _, _, _, on⟩ := h
+    obtain ⟨_, _, _, _, _, on, _⟩ := h
     exact on
   | close _ _ _ | input _ _ => exact h.elim
   | ret _ | tail _ _ _ | endExecution _ _ _ _ => exact absurd mem List.not_mem_nil
