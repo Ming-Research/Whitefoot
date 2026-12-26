@@ -898,7 +898,7 @@ theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
         cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, res] at hu
         | ok t evs ctl =>
-          have run : R.Running m sid st f := ⟨⟨h.2.2.1, h.2.2.1.busy_row res⟩, hend, hs, hp, hmode, callers, hfr⟩
+          have run : R.Running m sid st f := ⟨⟨h.2.2.1, h.2.2.1.busy_row res, h.2.2.1.calm hex⟩, hend, hs, hp, hmode, callers, hfr⟩
           have post := old.row .whole hb h run (loc.top hs hfr) res
           obtain ⟨fn, j, point, hrz⟩ := realizes_at h.1 run
           rw [res] at hrz

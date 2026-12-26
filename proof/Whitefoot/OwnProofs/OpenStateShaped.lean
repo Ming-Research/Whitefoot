@@ -1038,7 +1038,7 @@ the handle of its statement, and no frame below is inside a statement: the
 strand held no object. -/
 theorem atomic_header (reach : R.Reached m) (run : R.AgreedRun m) {o : ObjId} {hd : Atomic}
     {seen : List (Held × Nat)} {next : P} {g : Frame P} {rest : List (Frame P)} (hend : m.ended = none)
-    (hs : m.strand? s = some st) (hp : st.pending = []) (hm : st.mode = .atomic o hd seen next)
+    (calm : R.Calm m) (hs : m.strand? s = some st) (hp : st.pending = []) (hm : st.mode = .atomic o hd seen next)
     (hfr : st.frames = g :: rest) (hh0 : st.holding = []) (hwait : AtomicWait R.prog R.nodeOf g next)
     (words : hd.words[seen.length]? = none)
     (free : m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false) :
@@ -1068,7 +1068,7 @@ theorem atomic_header (reach : R.Reached m) (run : R.AgreedRun m) {o : ObjId} {h
     have only := StepShares.single_of (StepShares.out_of reach hb hnode state).2 last rfl
     have lookup : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b' j, a, node) := by
       simp [nodeAt?, hb, Realized.ins_of_stateAt hb state, hnode, ctxAt]
-    have same := headers m s st g rest o hd seen next fn j _ a node reach.2.2.1 hend hs hp hm words free hfr hn1
+    have same := headers m s st g rest o hd seen next fn j _ a node reach.2.2.1 calm hend hs hp hm words free hfr hn1
       lookup
     rw [set] at same
     simp only [readOnlyStatement, only] at same
@@ -1101,7 +1101,7 @@ theorem atomic_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R 
       fun _ _ _ _ => .of_eq store
   refine set_fit_one old hstr hid (Strand.awaited_run hrun) (fun _ _ _ _ _ => .of_eq store) ?_
   rw [hfr', hhold, store, readOnly]
-  refine ⟨?_, atomic_header reach run hend hs hp hm hfr hh0 hwait words free⟩
+  refine ⟨?_, atomic_header reach run hend (reach.2.2.1.calm hx) hs hp hm hfr hh0 hwait words free⟩
   intro younger k older split t opened o' ho
   obtain rfl := List.mem_singleton.mp ho
   cases younger with
@@ -1126,7 +1126,7 @@ theorem atomic_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R 
     rw [hb] at body
     obtain rfl := Option.some.inj body
     obtain rfl : x = x' := Option.some.inj (Option.some.inj (label.symm.trans label'))
-    have fit := reach.known.contents.guardFit hend st mem
+    have fit := reach.known.contents.guardFit hend (reach.2.2.1.calm hx) st mem
     have statement : statementAt R.prog R.nodeOf g = some (b, x, hh') := by
       simp [statementAt, hn1, hb, hnode, last]
     unfold guardStateFit at fit
@@ -1169,7 +1169,7 @@ theorem step_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
           have running : R.Running m s st f :=
-            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex⟩, hend, hs, hp, hmode, callers, hfr⟩
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex, reach.2.2.1.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
           have res : R.result m st f = .ok store evs ctl := hex
           simp only [hfr, hex] at hss
           obtain ⟨M1, accs, eff, hM1s, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
@@ -1265,8 +1265,8 @@ theorem steps_fit (reach : R.Reached m) {m' : Machine P} (after : R.Reached m') 
 theorem openReadOnly (headers : R.HeadersMatchTheirStatements) (run : R.AgreedRun m)
     {st : Strand P} (mem : st ∈ m.strands) (set : st.readOnly = true) {g : Frame P} (hg : g ∈ st.frames)
     {b : Body Ty} {x : String} (opened : OpenIn R g b x) : b.readsOnly R.tc x = true :=
-  (run.fits st mem).2 (fun m s st f callers o hd seen next fn j c a node path live found due mode words free
-    frames point at' => (headers m s st f callers o hd seen next fn j c a node path live found due mode words
+  (run.fits st mem).2 (fun m s st f callers o hd seen next fn j c a node path calm live found due mode words free
+    frames point at' => (headers m s st f callers o hd seen next fn j c a node path calm live found due mode words
       free frames point at').1) set g hg b x opened
 
 end OpenStates

@@ -1419,7 +1419,7 @@ private theorem step_quiet (reach : R.ReachedWith K m) (step : stepStrand R.code
         | stuck why => simp [hfr, res] at step
         | ok store es ctl =>
           have run : R.Running m s st f :=
-            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res⟩, hend, hs, hp, mode, callers, hfr⟩
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm hex⟩, hend, hs, hp, mode, callers, hfr⟩
           simp only [hfr, res] at step
           by_cases same : a = f.act
           · have hf : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
@@ -1604,7 +1604,7 @@ private theorem strand (k : All T m.store m.trace m.strands) (reach : R.ReachedW
         | stuck why => simp [hfr, res] at step
         | ok store es ctl =>
           have run : R.Running m s st f :=
-            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res⟩, hend, hs, hp, mode, callers, hfr⟩
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm hex⟩, hend, hs, hp, mode, callers, hfr⟩
           simp only [hfr, res] at step
           exact row k reach run hfr hc res step after live
     · have steps := StackOrder.joining_filled hend hs hc hex hp mode

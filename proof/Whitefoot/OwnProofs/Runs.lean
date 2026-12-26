@@ -53,6 +53,10 @@ structure SeqRun (C P Ty : Type) extends Realized C P Ty where
   /-- Whether a frame at a point waits for the run to move it on: it is at the
   node whose statement follows, whose row runs at another point. -/
   idle : P → Bool
+  /-- Whether a frame at a point is between two machines of the execution: the
+  run puts several steps where the machine takes one, and its machines between
+  them are none of the execution's. -/
+  moving : P → Bool
   /-- The run goes from a machine to the next by a step of a source. -/
   Goes : Machine P → StepSource → Machine P → Prop
 
@@ -91,6 +95,10 @@ def PassesAbove (R : SeqRun C P Ty) (s : StrandId) (d : Nat) : Machine P → Mac
 
 variable [Code C P]
 
+/-- No strand is between two machines of the execution. -/
+def Calm (R : SeqRun C P Ty) (m : Machine P) : Prop :=
+  ∀ x ∈ m.strands, ∀ (f : Frame P) (rest : List (Frame P)), x.frames = f :: rest → R.moving f.point = false
+
 /-- The reason the row of a point at which a run executes none is not defined. -/
 def whyIdle : String := "a point at which a run executes no row"
 
@@ -102,6 +110,7 @@ structure Idles (R : SeqRun C P Ty) : Prop where
   node : ∀ pt : P, R.idle pt = true →
     ∃ fn j b, R.nodeOf pt = some (fn, j) ∧ R.prog[fn]? = some b ∧ j < b.nodes.length
   entry : R.idle (Code.entry R.code) = false
+  moves : ∀ pt : P, R.moving pt = true → R.idle pt = true
 
 /-- What a step of the run that is no step of the machine does, for the
 running frame `f` of strand `s`, above the frames `rest`: the frame goes on in
@@ -142,8 +151,7 @@ inductive Shifts (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (f : Frame P
 
 /-- A step of the run that is no step of the machine: the running frame of a
 strand, at a point at which the run executes no row, goes on at a point of the
-same node, and what else changes is what `Shifts` says. No valuation of a frame
-changes. -/
+same node, and what else changes is what `Shifts` says. -/
 structure Shift (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (m' : Machine P) where
   st : Strand P
   f : Frame P
@@ -162,8 +170,6 @@ structure Shift (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (m' : Machine
   shifts : R.Shifts m s f rest origin base
   after : m' = base.setStrand { st with frames := { f with point := pt, origin } :: rest, pending := [],
                                         steps := st.steps + 1 }
-  vals : ∀ (t : StrandId) (y y' : Strand P) (g g' : Frame P), m.strand? t = some y → m'.strand? t = some y' →
-    g ∈ y.frames → g' ∈ y'.frames → g'.act = g.act → R.val m' g' = R.val m g
 
 /-- A step of a run: the machine's, or a shift of a strand. -/
 inductive Steps (R : SeqRun C P Ty) (m : Machine P) : StepSource → Machine P → Prop where
@@ -171,11 +177,13 @@ inductive Steps (R : SeqRun C P Ty) (m : Machine P) : StepSource → Machine P �
   | shift {s : StrandId} {m' : Machine P} (shift : R.Shift m s m') : Steps R m (.strand s) m'
 
 /-- What the run's machines and steps are to the machine's own: each strand
-there runs the activations of its own origin, and every step the run takes from
-there is the machine's or a shift. -/
+there runs the activations of its own origin, every step the run takes from
+there is the machine's or a shift, and the machine's own step is one of a
+machine of the execution. -/
 def Sound (R : SeqRun C P Ty) : Prop :=
   (R.order.Lawful ∧ R.Idles) ∧ ∀ m : Machine P, R.Passes (Machine.start R.code) m →
-    (∀ x ∈ m.strands, R.order.home x.id = x.id) ∧ ∀ src m', R.Goes m src m' → R.Steps m src m'
+    ((∀ x ∈ m.strands, R.order.home x.id = x.id) ∧ (R.Calm m ∨ m.exhausted R.env = true)) ∧
+      ∀ src m', R.Goes m src m' → R.Steps m src m'
 
 /-- `m` is a machine of the run. -/
 def At (R : SeqRun C P Ty) (m : Machine P) : Prop := R.Sound ∧ R.Passes (Machine.start R.code) m
@@ -229,7 +237,32 @@ theorem At.busy {R : SeqRun C P Ty} {m m' : Machine P} (h : R.At m) {s : StrandI
 /-- A strand of a machine of the run runs the activations of its own origin. -/
 theorem At.home {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) {x : Strand P} (mem : x ∈ m.strands) :
     R.order.home x.id = x.id :=
-  (h.1.2 m h.2).1 x mem
+  (h.1.2 m h.2).1.1 x mem
+
+/-- A machine of the run that has met no exhaustion is one of the execution. -/
+theorem At.calm {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) (room : m.exhausted R.env = false) : R.Calm m := by
+  rcases (h.1.2 m h.2).1.2 with calm | full
+  · exact calm
+  · rw [room] at full
+    cases full
+
+/-- The run starts at a machine of the execution. -/
+theorem At.calm_start {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) : R.Calm (Machine.start R.code) := by
+  intro x mem f rest frames
+  simp only [Machine.start, List.mem_singleton] at mem
+  subst mem
+  cases frames
+  cases moves : R.moving (Code.entry R.code) with
+  | false => rfl
+  | true => exact absurd (h.idles.moves _ moves) (by rw [h.idles.entry]; exact Bool.false_ne_true)
+
+/-- `busy`, and the machine is one of the execution. -/
+theorem At.still {R : SeqRun C P Ty} {m m' : Machine P} (h : R.At m) {s : StrandId} {st : Strand P} {f : Frame P}
+    {rest : List (Frame P)} (step : stepBy R.code R.env m s = some m') (found : m.strand? s = some st)
+    (pending : st.pending = []) (mode : st.mode = .run) (frames : st.frames = f :: rest) :
+    R.idle f.point = false ∧ R.Calm m := by
+  obtain ⟨_, _, next⟩ := stepBy_next step
+  exact ⟨h.busy step found pending mode frames, h.calm (stepStrand_next_shape next).2.2⟩
 
 /-- A step of the run is the machine's or a shift. -/
 theorem At.steps {R : SeqRun C P Ty} {m m' : Machine P} {src : StepSource} (h : R.At m) (goes : R.Goes m src m') :
@@ -258,9 +291,10 @@ theorem At.last {R : SeqRun C P Ty} {m : Machine P} (h : R.At m) :
   refine h.invariant (fun m => m = Machine.start R.code ∨ ∃ u src, R.At u ∧ R.Goes u src m) (.inl rfl) ?_
   exact fun u _ src here _ goes => .inr ⟨u, src, here, goes⟩
 
-/-- `RunningFrame` at a machine of the run, for a frame that runs a row. -/
+/-- `RunningFrame` at a machine of the execution the run is of, for a frame
+that runs a row. -/
 def Running (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) : Prop :=
-  (R.At m ∧ R.idle f.point = false) ∧ m.ended = none ∧ m.strand? s = some st ∧ st.pending = [] ∧ st.mode = .run ∧ ∃ rest, st.frames = f :: rest
+  (R.At m ∧ R.idle f.point = false ∧ R.Calm m) ∧ m.ended = none ∧ m.strand? s = some st ∧ st.pending = [] ∧ st.mode = .run ∧ ∃ rest, st.frames = f :: rest
 
 /-- The host's steps of a run are the machine's. -/
 theorem At.host {R : SeqRun C P Ty} {m m' : Machine P} (h : R.At m) {s : StrandId} (goes : R.Goes m (.host s) m') :
@@ -291,7 +325,7 @@ theorem At.own {R : SeqRun C P Ty} {m m' : Machine P} (h : R.At m) {s : StrandId
 /-- The step of a strand whose frame runs a row is the machine's. -/
 theorem At.ran {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     (run : R.Running m s st f) (goes : R.Goes m (.strand s) m') : stepBy R.code R.env m s = some m' := by
-  obtain ⟨⟨here, busy⟩, _, found, _, _, _, frames⟩ := run
+  obtain ⟨⟨here, busy, _⟩, _, found, _, _, _, frames⟩ := run
   refine here.own goes found fun _ _ g rest stack => ?_
   rw [← (List.cons.inj (frames.symm.trans stack)).1]
   exact busy
@@ -330,12 +364,32 @@ def CreatedAs (R : SeqRun C P Ty) (m : Machine P) (o : ObjId) (t : Ty) : Prop :=
     o = (f.origin, (before.counts f.origin).creations) ∧ R.Goes before (.strand s) next ∧
     R.Passes next m
 
-/-- `CapturesKept` of the steps of the run. -/
+/-- A step of the run that goes from or to a machine that is none of the
+execution's, and leaves the frames of strand `t`, which is `st`, at their nodes:
+it is a step of another strand, or a shift. -/
+def Stays (R : SeqRun C P Ty) (m m' : Machine P) (src : StepSource) (t : StrandId) (st : Strand P) : Prop :=
+  ¬ (R.Calm m ∧ R.Calm m') ∧
+    (src ≠ .strand t ∨
+      (st.pending = [] ∧ st.mode = .run ∧ ∃ f rest, st.frames = f :: rest ∧ R.idle f.point = true))
+
+/-- The machine's own step of a strand moves its frame on. -/
+theorem At.goes_on {R : SeqRun C P Ty} {m m' : Machine P} (h : R.At m) {s : StrandId} {st : Strand P}
+    (step : stepBy R.code R.env m s = some m') (found : m.strand? s = some st) :
+    ¬ R.Stays m m' (.strand s) s st := by
+  rintro ⟨_, other | ⟨pending, mode, f, rest, frames, idle⟩⟩
+  · exact other rfl
+  · rw [h.busy step found pending mode frames] at idle
+    cases idle
+
+/-- `CapturesKept` of the steps of the run. A step that leaves a frame at its
+node, beside a machine that is none of the execution's (`Stays`), may leave the
+frame its valuation. -/
 def capturesKept (R : SeqRun C P Ty) : Prop :=
   ∀ (m m' : Machine P) (src : StepSource) (t t' : StrandId) (st st' : Strand P) (g g' : Frame P),
     R.At m → src ≠ .terminate → R.Goes m src m' →
     m.strand? t = some st → g ∈ st.frames → m'.strand? t' = some st' → g'.act = g.act →
-    (∀ rest, st'.frames = g' :: rest → ∀ fn j b a, R.nodeOf g'.point = some (fn, j) → R.prog[fn]? = some b →
+    (∀ rest, st'.frames = g' :: rest → (R.Stays m m' src t st ∧ R.val m' g' = R.val m g) ∨
+      ∀ fn j b a, R.nodeOf g'.point = some (fn, j) → R.prog[fn]? = some b →
       (analyzeBody R.tc (R.pr fn) b).pass.ins[j]? = some (some a) →
       CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g') m'.store g'.act ∧
       HeaderLayouts R.tc (reboundAt b j) a (R.val m' g') m'.store (stackRootTy R.prog R.nodeOf st'.frames m'.store) g'.act) ∧
@@ -358,7 +412,7 @@ def outsideState (R : SeqRun C P Ty) (m : Machine P) : Prop :=
 structure StatesFitAt (R : SeqRun C P Ty) (m : Machine P) : Prop where
   /-- A guard about to be tested reads a whole state of its statement's type
   (`guardStateFit`). -/
-  guardFit : m.ended = none → ∀ st ∈ m.strands, guardStateFit R.tc R.prog R.nodeOf m st = true
+  guardFit : m.ended = none → R.Calm m → ∀ st ∈ m.strands, guardStateFit R.tc R.prog R.nodeOf m st = true
   /-- A row leaves the state its frame's statement has open whole, but for the
   pending result of a consuming update (`openStateFit`). -/
   openFit : ∀ (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat), R.Running m s st f →
@@ -371,7 +425,7 @@ structure ContentsFit (R : SeqRun C P Ty) (m : Machine P) : Prop extends R.State
   /-- A begin names an object some creation made, at each type a creation on a
   path to `m` made it with (`beginAtType`). Key membership is required even
   before recovering a creation from realization. -/
-  beginType : m.ended = none → ∀ st ∈ m.strands, ∀ f after o, beginCapture R.code m st = some (f, after, o) →
+  beginType : m.ended = none → R.Calm m → ∀ st ∈ m.strands, ∀ f after o, beginCapture R.code m st = some (f, after, o) →
     m.walks.any (·.1 == o) = true ∧
       ∀ t, R.CreatedAs m o t → beginAtType R.tc R.prog R.nodeOf st.frames f after o t = true
 
@@ -492,7 +546,7 @@ def HeadersReadOnly (R : SeqRun C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (o : ObjId)
     (h : Atomic) (seen : List (Held × Nat)) (next : P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
     (node : Node Ty),
-    R.At m → m.ended = none → m.strand? s = some st →
+    R.At m → R.Calm m → m.ended = none → m.strand? s = some st →
     st.pending = [] → st.mode = .atomic o h seen next → h.words[seen.length]? = none →
     m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false → st.frames = f :: callers →
     R.nodeOf f.point = some (fn, j) → nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →

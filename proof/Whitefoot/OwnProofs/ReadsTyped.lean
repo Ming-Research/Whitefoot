@@ -644,7 +644,7 @@ theorem readsTyped_of (core : EventReadsTyped) (boundaries : PartBoundariesHold)
   · have here := reached m reach
     have words : h.words[seen.length]? = none := List.getElem?_eq_none_iff.mpr all
     obtain ⟨fn, j, b, node, a, G, y, p, guard, t, _, point, body, atNode, state, only, agree, shared, saved, decl,
-      stateTy, fit⟩ := GuardReads.waiting_at here live look none_ waits words others frames
+      stateTy, fit⟩ := GuardReads.waiting_at here live Realized.run_calm look none_ waits words others frames
     change R.nodeOf f.point = some (fn, j) at point
     change R.prog[fn]? = some b at body
     change R.stateAt fn j = some a at state

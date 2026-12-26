@@ -233,7 +233,7 @@ handle is, and no frame below is inside a statement: the strand held no
 object. -/
 theorem atomic_closed (headers : R.HeadersMatchTheirStatements) (reach : R.Reached m) {s : StrandId} {st : Strand P}
     {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} {g : Frame P} {rest : List (Frame P)}
-    (hend : m.ended = none) (hs : m.strand? s = some st) (hp : st.pending = [])
+    (hend : m.ended = none) (calm : R.Calm m) (hs : m.strand? s = some st) (hp : st.pending = [])
     (hm : st.mode = .atomic o hd seen next) (hfr : st.frames = g :: rest) (hh0 : st.holding = [])
     (hwait : AtomicWait R.prog R.nodeOf g next) (words : hd.words[seen.length]? = none)
     (free : m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false)
@@ -264,7 +264,7 @@ theorem atomic_closed (headers : R.HeadersMatchTheirStatements) (reach : R.Reach
     have only := StepShares.single_of (StepShares.out_of reach hb hnode state).2 last rfl
     have lookup : nodeAt? R.tc R.prog R.pr fn j = some (ctxAt R.tc (R.pr fn) b' j, a, node) := by
       simp [nodeAt?, hb, Realized.ins_of_stateAt hb state, hnode, ctxAt]
-    have same := (headers m s st g rest o hd seen next fn j _ a node reach.2.2.1 hend hs hp hm words free hfr hn1
+    have same := (headers m s st g rest o hd seen next fn j _ a node reach.2.2.1 calm hend hs hp hm words free hfr hn1
       lookup).1
     rw [read] at same
     simp only [readOnlyStatement, only] at same
@@ -307,7 +307,7 @@ theorem strand_closed (headers : R.HeadersMatchTheirStatements) (reach : R.Reach
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
           have running : R.Running m s st f :=
-            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex⟩, hend, hs, hp, hmode, callers, hfr⟩
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex, reach.2.2.1.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
           have res : R.result m st f = .ok store evs ctl := hex
           simp only [hfr, hex] at hss
           obtain ⟨M1, accs, eff, hM1s, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
@@ -333,7 +333,7 @@ theorem strand_closed (headers : R.HeadersMatchTheirStatements) (reach : R.Reach
       · refine closed_set hstr old fun read => ?_
         rw [frames]
         rw [only] at read
-        exact atomic_closed headers reach hend hs hp hmode hfr hh0 hwait words free read
+        exact atomic_closed headers reach hend (reach.2.2.1.calm hexh) hs hp hmode hfr hh0 hwait words free read
     · exact closed_set (resumed_strands hend hs hcomp hexh hp hfr hmode hss) old
         (closed_sub own (fun _ hg => hg) rfl)
 

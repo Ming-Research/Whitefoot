@@ -260,10 +260,14 @@ theorem _root_.Kernel.HostWrites.Level.arrives {N : Machine P} {L : List Place} 
     capturesKept_of_realizes reach.1 m m' src s s x X g g reach.2.2.1 goes step found hg found' rfl
   constructor
   · rw [after]
-    refine ⟨⟨fn, j, b, a, point, body, state, frameAgrees_of_carried
-      ((kept f (by rw [before]; exact List.mem_cons_self)).1 callers after fn j b a point body
-        (Realized.ins_of_stateAt body state)).1 ?_⟩, ?_⟩
-    · rw [store]
+    refine ⟨⟨fn, j, b, a, point, body, state, ?_⟩, ?_⟩
+    · suffices old : frameAgrees R.tc (R.val m f) m'.store m'.trace (R.rootTy (f :: callers) m'.store) b f.act L []
+          a = true by
+        rcases (kept f (by rw [before]; exact List.mem_cons_self)).1 callers after with ⟨_, same⟩ | carried
+        · rw [same]
+          exact old
+        · exact frameAgrees_of_carried (carried fn j b a point body (Realized.ins_of_stateAt body state)).1 old
+      rw [store]
       exact ConsumeKeeps.frameAgrees_valid (fun _ h => h) trace level.top
     · refine (SeqRun.suspendedAgree_valuedAt (R := R) (m := m) (x := m') (y := m') rfl rfl L f callers
         fun g hg => ?_).mp ?_

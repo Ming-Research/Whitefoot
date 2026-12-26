@@ -287,7 +287,7 @@ private theorem Dead.strand [DecidableEq Ty] {R : SeqRun C P Ty} (h : Dead D m.s
         | stuck why => simp [hfr, res] at step
         | ok store es ctl =>
           have run : R.Running m s st f :=
-            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res⟩, hend, hs, hp, mode, callers, hfr⟩
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm hex⟩, hend, hs, hp, mode, callers, hfr⟩
           simp only [hfr, res] at step
           obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
           rw [res] at hz

@@ -3290,7 +3290,7 @@ private theorem valid_waits (row : RowEventsAgree) (frames : R.ReachableFrames)
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) y.store [] with
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
-          have run : R.Running y s st f := ⟨⟨hy, hy.busy_row hex⟩, hend, hs, hp, mode, callers, hfr⟩
+          have run : R.Running y s st f := ⟨⟨hy, hy.busy_row hex, hy.calm hexh⟩, hend, hs, hp, mode, callers, hfr⟩
           obtain ⟨fn, j, hn, _⟩ := realizes_at hr.1 run
           simp only [hfr, hex] at hss
           obtain ⟨b, node, a, facts⟩ := row_facts row frames hg reached run hn mine.stack hex

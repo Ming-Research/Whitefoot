@@ -205,7 +205,7 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
           have running : R.Running m s st f :=
-            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex⟩, hend, hs, hp, hmode, callers, hfr⟩
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex, reach.2.2.1.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
           have top : f ∈ st.frames := by
             rw [hfr]
             exact List.mem_cons_self

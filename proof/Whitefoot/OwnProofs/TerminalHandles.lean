@@ -1237,7 +1237,7 @@ private theorem reached {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C 
           have premx : R.premises x := ⟨real, proves, pathx,
             (ReleaseTrace.of_reaches (R := R) wf real pathx).1, h.no_race, consts, here.2.2.2.2⟩
           rw [hp, hf] at h
-          exact row hseq hr bare owners premx hc hp hf ⟨⟨pathx, busy f.point⟩, hend, hst, hp, mode, fs, hf⟩ h hs
+          exact row hseq hr bare owners premx hc hp hf ⟨⟨pathx, busy f.point, pathx.calm exh⟩, hend, hst, hp, mode, fs, hf⟩ h hs
     · simp [hend] at finished
 
 end Terminal

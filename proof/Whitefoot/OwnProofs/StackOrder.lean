@@ -2123,7 +2123,7 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
         cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, res] at hu
         | ok t evs ctl =>
-          have run : R.Running m sid st f := ⟨⟨h.2.2.1, h.2.2.1.busy_row res⟩, hend, hs, hp, hmode, callers, hfr⟩
+          have run : R.Running m sid st f := ⟨⟨h.2.2.1, h.2.2.1.busy_row res, h.2.2.1.calm hex⟩, hend, hs, hp, hmode, callers, hfr⟩
           have post : Refs R.order t := rowRefs h run inv.1 res
           obtain ⟨fn, j, _, hrz⟩ := realizes_at h.1 run
           rw [res] at hrz

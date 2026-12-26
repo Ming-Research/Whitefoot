@@ -164,7 +164,7 @@ theorem guardStops_never (headers : HeadersMatchTheirStatements R)
         StepHistory.beganAt reach s st o hd seen next found mode
       have only : ∀ vs, (hd.test vs).OnlyReads := own_execRow_finishes _ (guards f.point f.act) ran.row
       exact reads_only _ (only _) (guardReadsDefined C P Ty R.run m s st f callers o hd seen next here
-        (run_headers.mpr headers) transfers named live found due mode (by simp [words]) alone frames) test
+        (run_headers.mpr headers) transfers named live run_calm found due mode (by simp [words]) alone frames) test
 
 end Runs
 

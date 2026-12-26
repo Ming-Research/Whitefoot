@@ -214,7 +214,7 @@ theorem UpdatePush.selected (u : UpdatePush R) :
       some (.one u.dest) := by
   obtain ⟨_, _, hs⟩ := stepBy_next u.step.2.2.2.1
   have run : R.Running u.before u.strand u.st u.caller :=
-    ⟨⟨u.step.1.2.2.1, u.step.1.2.2.1.busy u.step.2.2.2.1 u.step.2.2.1 u.pending u.mode u.frames⟩,
+    ⟨⟨u.step.1.2.2.1, u.step.1.2.2.1.still u.step.2.2.2.1 u.step.2.2.1 u.pending u.mode u.frames⟩,
       (stepStrand_next_shape hs).1, u.step.2.2.1, u.pending, u.mode, u.callers, u.frames⟩
   obtain ⟨fn, j, point, rz⟩ := realizes_at u.step.1.1 run
   rw [u.point] at point

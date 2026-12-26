@@ -61,7 +61,7 @@ private theorem begins (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHa
     (keeps : R.RowsKeepHandles) (quiet : R.HostValuesHoldNoHandle) (exits : R.ExitsWalkTheirType)
     (starts : R.StartsWalkTheirType) {m : Machine P} (bare : R.ReachedWith (fun _ => True) m)
     (passed : ∀ u src, R.At u → R.Goes u src m →
-      R.Reached u) (live : m.ended = none) (st : Strand P) (mem : st ∈ m.strands) (f : Frame P) (after : Store)
+      R.Reached u) (live : m.ended = none) (calm : R.Calm m) (st : Strand P) (mem : st ∈ m.strands) (f : Frame P) (after : Store)
     (o : ObjId) (cap : beginCapture R.code m st = some (f, after, o)) :
     m.walks.any (·.1 == o) = true ∧ ∀ t, R.CreatedAs m o t →
       beginAtType R.tc R.prog R.nodeOf st.frames f after o t = true := by
@@ -69,7 +69,7 @@ private theorem begins (rows : R.RowsKeepHandleTypes) (plain : literalsWithoutHa
       ∃ u, (o, u) ∈ H ∧ beginAtType R.tc R.prog R.nodeOf st.frames f after o u = true := fun trail =>
     have count := CountSteps.trailed rows plain keeps quiet exits starts (allAgree_of_agreeing returnAgrees R) trail
       passed live
-    HandleTypes.begin_typed rows bare count.registry (trail.once bare.1) (count.typed _ rfl) mem live cap
+    HandleTypes.begin_typed rows bare count.registry (trail.once bare.1) (count.typed _ rfl) mem live calm cap
   refine ⟨?_, fun t created => ?_⟩
   · obtain ⟨H, trail⟩ := HandleTypes.Trail.of_reaches bare.2.2.1
     obtain ⟨u, listed, _⟩ := typed trail

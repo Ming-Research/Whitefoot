@@ -973,7 +973,8 @@ theorem capturesKept_step {C P : Type} [Code C P] {R : SeqRun C P Ty} (h : R.rea
     (m m' : Machine P) (s t t' : StrandId) (st st' : Strand P) (g g' : Frame P)
     (reach : R.At m) (step : R.Goes m (.strand s) m')
     (hst : m.strand? t = some st) (hg : g ∈ st.frames) (hst' : m'.strand? t' = some st') (act : g'.act = g.act) :
-    (∀ rest, st'.frames = g' :: rest → ∀ fn j b a, R.nodeOf g'.point = some (fn, j) → R.prog[fn]? = some b →
+    (∀ rest, st'.frames = g' :: rest → (R.Stays m m' (.strand s) t st ∧ R.val m' g' = R.val m g) ∨
+      ∀ fn j b a, R.nodeOf g'.point = some (fn, j) → R.prog[fn]? = some b →
       (analyzeBody R.tc (R.pr fn) b).pass.ins[j]? = some (some a) →
       CapturesCarried R.tc (reboundAt b j) a (R.val m g) (R.val m' g') m'.store g'.act ∧
       HeaderLayouts R.tc (reboundAt b j) a (R.val m' g') m'.store (stackRootTy R.prog R.nodeOf st'.frames m'.store) g'.act) ∧

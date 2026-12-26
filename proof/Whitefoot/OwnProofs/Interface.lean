@@ -1281,6 +1281,11 @@ def StepFrom (R : SeqRun C P Ty) (m : Machine P) (s : StrandId) (st : Strand P) 
   R.Reached m ∧ R.AllAgree m ∧ m.strand? s = some st ∧ stepBy R.code R.env m s = some m' ∧ R.AllShare m ∧
     R.AgreedRun m ∧ R.passedFacts m' ∧ R.Goes m (.strand s) m'
 
+/-- Such a step moves the frame of its strand on. -/
+theorem StepFrom.goes_on {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
+    (h : R.StepFrom m s st m') : ¬ R.Stays m m' (.strand s) s st :=
+  h.1.2.2.1.goes_on h.2.2.2.1 h.2.2.1
+
 /-- A step leads to a reached machine. -/
 theorem StepFrom.next_reached {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
     (h : R.StepFrom m s st m') : R.Reached m' :=
@@ -1393,10 +1398,12 @@ theorem frameAgrees_of_capturesKept {R : SeqRun C P Ty}
     (hn : R.nodeOf g'.point = some (fn, j)) (hb : R.prog[fn]? = some b) (ha : R.stateAt fn j = some a)
     {trace : History} {rootTy : Root → Option Ty} {holes releasing : List Place}
     (h : frameAgrees R.tc (R.val m g) m'.store trace rootTy b g'.act holes releasing a = true) :
-    frameAgrees R.tc (R.val m' g') m'.store trace rootTy b g'.act holes releasing a = true :=
-  frameAgrees_of_carried
-    ((capturesKept_step hreal m m' s t t' st st' g g' hreach hstep hst hg hst' hact).1 rest hfr
-      fn j b a hn hb (Realized.ins_of_stateAt hb ha)).1 h
+    frameAgrees R.tc (R.val m' g') m'.store trace rootTy b g'.act holes releasing a = true := by
+  rcases (capturesKept_step hreal m m' s t t' st st' g g' hreach hstep hst hg hst' hact).1 rest hfr with
+    ⟨_, same⟩ | carried
+  · rw [same]
+    exact h
+  · exact frameAgrees_of_carried (carried fn j b a hn hb (Realized.ins_of_stateAt hb ha)).1 h
 
 namespace SeqRun
 
@@ -3556,12 +3563,12 @@ def AtomicEndStepShares : Prop :=
 /-- A shift (`SeqRun.Shift`) keeps the frame invariant. -/
 def ShiftsAgree : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId),
-    R.Reached m → R.AgreedRun m → R.At m' → R.Shift m s m' → R.AllAgree m'
+    R.Reached m → R.AgreedRun m → R.At m' → R.Goes m (.strand s) m' → R.Shift m s m' → R.AllAgree m'
 
 /-- A shift (`SeqRun.Shift`) keeps the second invariant. -/
 def ShiftsShare : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty) (m m' : Machine P) (s : StrandId),
-    R.Reached m → R.AgreedRun m → R.Shift m s m' → R.AllShare m'
+    R.Reached m → R.AgreedRun m → R.Goes m (.strand s) m' → R.Shift m s m' → R.AllShare m'
 
 /-! ## The induction -/
 
@@ -3609,7 +3616,9 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
     have goes := hstep
     have went := hr.steps goes
     cases went with
-    | shift sh => exact ⟨hShift C P Ty R m₁ m₂ s hreached history hafter.2.2.1 sh, sShift C P Ty R m₁ m₂ s hreached history sh⟩
+    | shift sh =>
+      exact ⟨hShift C P Ty R m₁ m₂ s hreached history hafter.2.2.1 goes sh,
+        sShift C P Ty R m₁ m₂ s hreached history goes sh⟩
     | honest hstep =>
     have hstep : stepBy R.code R.env m₁ s = some m₂ := hstep
     obtain ⟨_, _, hn⟩ := stepBy_next hstep
@@ -3623,7 +3632,7 @@ theorem allAgree_of_reached (hStart : StartAgrees) (hOwed : OwedStepAgrees)
       · obtain ⟨hmode, f, callers, store, evs, ctl, hfr, hres⟩ := hrow
         have hrun : R.Running m₁ s st f := by
           unfold SeqRun.Running
-          exact ⟨⟨hr, hr.busy hstep hs hpend hmode hfr⟩, hend, hs, hpend, hmode, callers, hfr⟩
+          exact ⟨⟨hr, hr.still hstep hs hpend hmode hfr⟩, hend, hs, hpend, hmode, callers, hfr⟩
         obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
         have hres' := hres
         unfold Realized.result at hres'

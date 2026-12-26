@@ -197,7 +197,7 @@ theorem SeqRun.handleStopsExcluded : SeqRun.HandleStopsExcluded := by
         | ok store evs ctl =>
           simp only [ran] at hsite
           have running : R.Running m st.id st f :=
-            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row ran⟩, live, found, due, mode, callers, frames⟩
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row ran, reach.2.2.1.calm more⟩, live, found, due, mode, callers, frames⟩
           have same : StatementBindings.Back R m m :=
             ⟨fun y hy c hc => .inl (.self hy hc), none, fun _ _ h => .inl h⟩
           obtain ⟨fn, j, b, node, T⟩ := CountSteps.row_taken (hist' := none) keeps starts reach run count

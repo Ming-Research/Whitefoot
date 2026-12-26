@@ -117,7 +117,7 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
             simp only [reach.2.2.1.idles.row f.point f.act idle, execRow] at step
             cases step
             exact absurd owned (by decide +kernel)
-        have run : R.Running m s st f := ⟨⟨reach.2.2.1, busy⟩, live, hs, hp, hm, callers, hf⟩
+        have run : R.Running m s st f := ⟨⟨reach.2.2.1, busy, reach.2.2.1.calm hx⟩, live, hs, hp, hm, callers, hf⟩
         obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of reach run
         have goes : ∀ row u acc, RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row u acc →
             row.StartsDefined st.reach u := fun row u acc path =>
@@ -169,10 +169,10 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
             obtain rfl := Option.some.inj body'
             exact ⟨fn, j, b, node, a, point, body, atNode, state⟩
           have header := headers m s st g callers o h seen next fn j (ctxAt R.tc (R.pr fn) b j) input node reach.2.2.1
-            live hs hp hm words others hf point
+            (reach.2.2.1.calm hx) live hs hp hm words others hf point
             (by simp [nodeAt?, body, Realized.ins_of_stateAt body state, atNode, ctxAt])
-          have reads := guard C P Ty R m s st g callers o h seen next reach headers transfers named live hs hp hm words
-            others hf
+          have reads := guard C P Ty R m s st g callers o h seen next reach headers transfers named live
+            (reach.2.2.1.calm hx) hs hp hm words others hf
           split at step
           · rename_i why' bad
             cases step

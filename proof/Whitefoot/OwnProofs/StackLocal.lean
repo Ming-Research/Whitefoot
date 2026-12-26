@@ -346,7 +346,8 @@ theorem val_of_kept {R : SeqRun C P Ty} {m m' : Machine P} {src : StepSource} {t
   | cons g0 rest =>
     rw [hfs] at hg
     rcases List.mem_cons.mp hg with rfl | hmem
-    · exact Or.inr ((hk.1 rest (hfr.trans hfs) fn j b a hn hb (Realized.ins_of_stateAt hb ha)).1)
+    · exact (hk.1 rest (hfr.trans hfs)).elim (fun stays => .inl stays.2) fun carried =>
+        .inr (carried fn j b a hn hb (Realized.ins_of_stateAt hb ha)).1
     · exact Or.inl (hk.2.2 g0 rest g0 rest hfs hmem (hfr.trans hfs) hmem)
 
 end StrandLocal

@@ -58,7 +58,7 @@ theorem SeqRun.StepFrom.disjoint [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
   obtain ⟨⟨hreal, hprov, hreach, _⟩, hagree, hst, hstep, _⟩ := h
   obtain ⟨_, _, hnext⟩ := stepBy_next hstep
   have hend := (stepStrand_next_shape hnext).1
-  have hrun : R.Running m s st f := ⟨⟨hreach, hreach.busy hstep hst hp hm hs⟩, hend, hst, hp, hm, rest, hs⟩
+  have hrun : R.Running m s st f := ⟨⟨hreach, hreach.still hstep hst hp hm hs⟩, hend, hst, hp, hm, rest, hs⟩
   have hstack := hagree.2 hend s st hst
   rw [Strand.awaited_run hm, hs] at hstack
   obtain ⟨_, _, _, _, _, _, _, hf⟩ := hstack.1
@@ -4045,7 +4045,7 @@ theorem SeqRun.StepFrom.running {rest : List (Frame P)}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: rest) : R.Running m s st f := by
   obtain ⟨_, _, hnext⟩ := stepBy_next h.2.2.2.1
-  exact ⟨⟨h.1.2.2.1, h.1.2.2.1.busy h.2.2.2.1 h.2.2.1 hp hm hs⟩, (stepStrand_next_shape hnext).1, h.2.2.1, hp, hm, rest, hs⟩
+  exact ⟨⟨h.1.2.2.1, h.1.2.2.1.still h.2.2.2.1 h.2.2.1 hp hm hs⟩, (stepStrand_next_shape hnext).1, h.2.2.1, hp, hm, rest, hs⟩
 
 theorem SeqRun.StepFrom.strandId (h : R.StepFrom m s st m') : st.id = s := by
   have hst := h.2.2.1

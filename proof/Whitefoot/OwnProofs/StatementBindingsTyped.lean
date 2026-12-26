@@ -568,7 +568,7 @@ theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {
       unfold beginCapture
       rw [run.2.2.2.1, run.2.2.2.2.1, hfr]
       simp only [hex]
-    obtain ⟨walks, typed⟩ := reach.known.contents.beginType run.2.1 st hmem f u ob capture
+    obtain ⟨walks, typed⟩ := reach.known.contents.beginType run.2.1 run.1.2.2 st hmem f u ob capture
     have pick : ∃ t, R.CreatedAs m ob t ∧
         ∀ d', BinderNames R m ob d' → d' = some (t, .ref) := by
       by_cases ex : ∃ d0, BinderNames R m ob d0
@@ -675,7 +675,7 @@ theorem step_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} 
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
           have hrun : R.Running m s st f :=
-            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex⟩, hend, hs, hp, hmode, callers, hfr⟩
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex, reach.2.2.1.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
           have res : R.result m st f = .ok store evs ctl := hex
           simp only [hfr, hex] at hss
           obtain ⟨M1, accs, eff, hM1s, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)

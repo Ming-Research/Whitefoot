@@ -117,8 +117,8 @@ agrees with the state on entry to the node, and the statement's binding names
 the state of the object, of the type it declares, which holds a value. -/
 theorem GuardReads.waiting_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
     {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {o : ObjId} {h : Atomic}
-    {seen : List (Held × Nat)} {next : P} (reach : R.Reached m) (live : m.ended = none) (hs : m.strand? s = some st)
-    (hp : st.pending = []) (hm : st.mode = .atomic o h seen next) (words : h.words[seen.length]? = none)
+    {seen : List (Held × Nat)} {next : P} (reach : R.Reached m) (live : m.ended = none) (calm : R.Calm m)
+    (hs : m.strand? s = some st) (hp : st.pending = []) (hm : st.mode = .atomic o h seen next) (words : h.words[seen.length]? = none)
     (others : m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false) (hf : st.frames = f :: callers) :
     ∃ fn j b node a G x p guard t, st.holding = [] ∧ R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
       b.nodes[j]? = some node ∧ R.stateAt fn j = some a ∧ node.evs = [.atomicBegin x p guard] ∧
@@ -172,7 +172,7 @@ theorem GuardReads.waiting_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : S
   have saved := (Hold.hold_inv reach).wr st mem o h seen next f callers hm hf x begins
   obtain ⟨t, decl, stateTy⟩ := StepShares.binder_type reach mem hf point body binder saved
   have fit : holdsFitExcept R.tc m.store t ⟨.state o, []⟩ [] = true := by
-    have fit := reach.known.contents.guardFit live st mem
+    have fit := reach.known.contents.guardFit live calm st mem
     have statement : statementAt R.prog R.nodeOf f = some (b, x, p) := by
       simp [statementAt, point, body, atNode, last]
     unfold guardStateFit at fit
@@ -189,10 +189,10 @@ check at each point it reaches, and a read that passes is defined and of no
 one-word cell. Where it reads a whole binding of the activation that holds a
 reference, the reference is valid in the trace or the binding is the
 statement's own, which `atomicBindingValid` gives. -/
-theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
     {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {o : ObjId} {h : Atomic}
-    {seen : List (Held × Nat)} {next : P} (reach : R.Reached m) (headers : HeadersMatchTheirStatements R)
-    (named : programPlacesNamed R.tc R.pr R.prog = true) (live : m.ended = none) (hs : m.strand? s = some st)
+    {seen : List (Held × Nat)} {next : P} (reach : R.Reached m) (headers : R.HeadersMatchTheirStatements)
+    (named : programPlacesNamed R.tc R.pr R.prog = true) (live : m.ended = none) (calm : R.Calm m) (hs : m.strand? s = some st)
     (hp : st.pending = []) (hm : st.mode = .atomic o h seen next) (words : h.words[seen.length]? = none)
     (others : m.strands.any (fun x => x.id != st.id && x.holding.contains o) = false) (hf : st.frames = f :: callers) :
     ∃ check : Test → List Access → Bool, (h.test (seen.map (·.1))).attemptsAll [o] check m.store [] = true ∧
@@ -204,7 +204,7 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
   have law : LawfulCells R.tc := reach.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   have roots : RootsExist m.store := reach.2.2.1.placed.2.1
   obtain ⟨fn, j, b, node, a, G, x, p, guard, t, free, point, body, atNode, state, only, agree, shared, saved, decl,
-    stateTy, fit⟩ := waiting_at reach live hs hp hm words others hf
+    stateTy, fit⟩ := waiting_at reach live calm hs hp hm words others hf
   obtain ⟨_, formed⟩ := StepShares.out_of reach body atNode state
   have input := Realized.ins_of_stateAt body state
   have present : m.store.placeExists ⟨.state o, []⟩ = true := by
@@ -363,7 +363,7 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
       · cases root
   -- each read of the guard is one of its places' reads
   have header := headers m s st f callers o h seen next fn j (ctxAt R.tc (R.pr fn) b j) a node reach.2.2.1
-    live hs hp hm words others hf point (by simp [nodeAt?, body, input, atNode, ctxAt])
+    calm live hs hp hm words others hf point (by simp [nodeAt?, body, input, atNode, ctxAt])
   refine ⟨_, header.2, fun q k acc ok => ?_⟩
   simp only [guardRealizes] at ok
   obtain ⟨sa, index, ok⟩ := any_witness ok
@@ -493,8 +493,8 @@ read. None is of a one-word cell: a guard reads bindings, constants and what
 its reference variables select, and a selected place lies at a root of a type,
 which a cell's word is not. -/
 theorem guardReadsDefined : GuardReadsDefined := by
-  intro C P Ty _ _ R m s st f callers o h seen next reach headers _ named live hs hp hm words others hf
-  obtain ⟨_, all, each⟩ := GuardReads.attempts_checked reach headers named live hs hp hm words others hf
+  intro C P Ty _ _ R m s st f callers o h seen next reach headers _ named live calm hs hp hm words others hf
+  obtain ⟨_, all, each⟩ := GuardReads.attempts_checked reach headers named live calm hs hp hm words others hf
   exact GuardReads.reads_of_attempts (fun q k acc ok => ⟨(each q k acc ok).1, (each q k acc ok).2.1⟩) _ [] all
 
 end Kernel

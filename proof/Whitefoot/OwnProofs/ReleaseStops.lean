@@ -668,7 +668,7 @@ theorem SeqRun.releaseStopsExcluded : SeqRun.ReleaseStopsExcluded := by
         | ok store evs ctl =>
           simp only [ran] at hsite
           have running : R.Running m st.id st f :=
-            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row ran⟩, live, found, due, mode, callers, frames⟩
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row ran, reach.2.2.1.calm more⟩, live, found, due, mode, callers, frames⟩
           have reach_ : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
           unfold rowStep at step
           rw [reach_] at step

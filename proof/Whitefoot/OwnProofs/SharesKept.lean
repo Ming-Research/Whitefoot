@@ -734,7 +734,7 @@ theorem carried_at (reach : R.Reached m) {src : StepSource} (goes : src ≠ .ter
     · exact List.mem_cons_of_mem _ mem
   have kept := capturesKept_of_realizes reach.1 m m' src t t' o o' g g' reach.2.2.1 goes step ho mem ho' act
   rcases place with ⟨rfl, rfl⟩ | ⟨mem, mem'⟩
-  · exact .inl (kept.1 rest' after)
+  · exact (kept.1 rest' after).elim (fun stays => .inr stays.2) .inl
   · exact .inr (kept.2.2 f0 rest f1 rest' before mem after mem')
 
 /-- `carried_at` at a step of a strand. -/
@@ -799,7 +799,8 @@ theorem others_keep (reach : R.Reached m) (step : R.Goes m (.strand s) m') (live
 left waiting there by a call, has its targets shared, where those of the
 node's output state that stay valid across it are. -/
 theorem edge_lands (reach : R.Reached m) (step : R.Goes m (.strand s) m') {t t' : StrandId}
-    {o o' : Strand P} {f' : Frame P} {callers : List (Frame P)} (ho : m.strand? t = some o)
+    {o o' : Strand P} (moves : ¬ R.Stays m m' (.strand s) t o) {f' : Frame P} {callers : List (Frame P)}
+    (ho : m.strand? t = some o)
     (ho' : m'.strand? t' = some o') (before : o.frames = f :: callers)
     (after : (∃ rest, o'.frames = f' :: rest) ∨ ∃ g0 rest, o'.frames = g0 :: rest ∧ f' ∈ rest)
     (act : f'.act = f.act) {fn j k : Nat} {b : Body Ty} {node : Node Ty} {out : AState Ty} {G : TargetMap}
@@ -822,7 +823,7 @@ theorem edge_lands (reach : R.Reached m) (step : R.Goes m (.strand s) m') {t t' 
         HeaderLayouts R.tc (reboundAt b k) a (R.val m' f') m'.store
           (stackRootTy R.prog R.nodeOf o'.frames m'.store) f'.act := by
     rcases after with ⟨rest, after⟩ | ⟨g0, rest, after, waits⟩
-    · exact kept.1 rest after fn k b a next body ins
+    · exact (kept.1 rest after).resolve_left (fun stays => moves stays.1) fn k b a next body ins
     · exact kept.2.1 callers g0 rest before after waits fn k b a next body ins
   rw [← act] at shared apart
   refine ⟨fn, k, b, a, TargetIdentities.renew k m'.store f'.act G, next, body, state, ?_, ?_, apart⟩
@@ -1093,7 +1094,7 @@ theorem live_of (hfrom : R.StepFrom m s st m') : m.ended = none := by
 
 theorem running_of (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hfr : st.frames = f :: callers) : R.Running m s st f :=
-  ⟨⟨hfrom.1.2.2.1, hfrom.1.2.2.1.busy hfrom.2.2.2.1 hfrom.2.2.1 hp hm hfr⟩, live_of hfrom, hfrom.2.2.1, hp, hm, callers, hfr⟩
+  ⟨⟨hfrom.1.2.2.1, hfrom.1.2.2.1.still hfrom.2.2.2.1 hfrom.2.2.1 hp hm hfr⟩, live_of hfrom, hfrom.2.2.1, hp, hm, callers, hfr⟩
 
 /-- The node a realized row runs, its states and what the step's checks say of
 it. -/
@@ -1360,7 +1361,7 @@ theorem allShare_moved (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm
     rw [stack] at mem'
     rcases List.mem_cons.mp mem' with rfl | hg
     · obtain ⟨G, shared⟩ := after.frame (at'.no_begin other)
-      refine ⟨edge_lands (G := G) reach hfrom.2.2.2.2.2.2.2 hfrom.2.2.1 own hfr (.inl ⟨callers, stack⟩) rfl at'.body
+      refine ⟨edge_lands (G := G) reach hfrom.2.2.2.2.2.2.2 hfrom.goes_on hfrom.2.2.1 own hfr (.inl ⟨callers, stack⟩) rfl at'.body
         at'.atNode at'.left next edge wf (fun _ _ y hy valid _ => ?_) ?_, ?_⟩
       · rw [stored, types]
         exact holder_of_frame shared hy valid

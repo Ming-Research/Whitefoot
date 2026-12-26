@@ -6,11 +6,12 @@ import Whitefoot.OwnProofs.Suspended
 /-!
 # A shift keeps both invariants
 
-A shift (`SeqRun.Shift`) leaves its frame at the node it was at, under the
-valuation it had, and changes nothing but the bindings of the activation it may
-begin or end, which is above every frame of its strand. So no frame reads what it
-writes (`Near`), and the two invariants hold of the machine after it
-(`shiftsAgree`, `shiftsShare`).
+A shift (`SeqRun.Shift`) leaves its frame at the node it was at, and changes
+nothing but the bindings of the activation it may begin or end, which is above
+every frame of its strand. So no frame reads what it writes (`Near`): what the
+invariants say holds after it under the valuations the frames had, and so under
+those they have (`SeqRun.capturesKept`). The two invariants hold of the machine
+after it (`shiftsAgree`, `shiftsShare`).
 -/
 
 namespace Kernel
@@ -158,33 +159,29 @@ theorem shares (reach : R.Reached m) (run : R.AgreedRun m) (sh : R.Shift m s m')
       exact same.root r (near_reach reach sh found mem r reached held))
     (fun r _ _ => congrFun (rootTy_same bindings) r) (run.share sh.live t o found g mem)
 
-omit [Code C P] [DecidableEq Ty] in
-/-- The frame a shift moves on has the valuation it had. -/
-theorem head_val (sh : R.Shift m s m') :
-    R.val m' { sh.f with point := sh.pt, origin := sh.origin } = R.val m sh.f :=
-  sh.vals s _ _ _ _ sh.found sh.now (by rw [sh.frames]; exact List.mem_cons_self) List.mem_cons_self rfl
-
-omit [Code C P] [DecidableEq Ty] in
-/-- The frames below it have theirs. -/
-theorem rest_val (sh : R.Shift m s m') : ∀ g ∈ sh.rest, R.val m' g = R.val m g := fun g hg =>
-  sh.vals s _ _ g g sh.found sh.now (by rw [sh.frames]; exact List.mem_cons_of_mem _ hg)
-    (List.mem_cons_of_mem _ hg) rfl
-
-/-- The stack a shift leaves its strand agrees where the one it had does. -/
-theorem moved (sh : R.Shift m s m') (kept : (R.valuedAt m).StackAgrees m' holes releasing (sh.f :: sh.rest)) :
-    R.StackAgrees m' holes releasing ({ sh.f with point := sh.pt, origin := sh.origin } :: sh.rest) := by
+/-- A stack whose first frame a shift leaves at its node, at another point of
+it or as it is, agrees where it does under the valuations it had. -/
+theorem landed (reach : R.Reached m) (goes : R.Goes m (.strand s) m') {o' : Strand P} {f : Frame P} {pt : P}
+    {origin : StrandId} {rest : List (Frame P)} (found : m.strand? t = some o) (found' : m'.strand? t = some o')
+    (before : o.frames = f :: rest) (after : o'.frames = { f with point := pt, origin } :: rest)
+    (node : R.nodeOf pt = R.nodeOf f.point)
+    (kept : (R.valuedAt m).StackAgrees m' holes releasing (f :: rest)) :
+    R.StackAgrees m' holes releasing ({ f with point := pt, origin } :: rest) := by
   simp only [SeqRun.StackAgrees] at kept ⊢
   obtain ⟨⟨fn, j, b, a, point, body, state, agree⟩, older⟩ := kept
-  have point : R.nodeOf sh.f.point = some (fn, j) := point
-  have point' : R.nodeOf sh.pt = some (fn, j) := sh.node.trans point
+  have point : R.nodeOf f.point = some (fn, j) := point
+  have point' : R.nodeOf pt = some (fn, j) := node.trans point
+  have mem : ∀ g ∈ f :: rest, g ∈ o.frames := fun g hg => by rw [before]; exact hg
   refine ⟨⟨fn, j, b, a, point', body, state, ?_⟩, ?_⟩
-  · rw [rootTy_head sh.node, head_val sh]
-    exact agree
-  · have older := (SeqRun.suspendedAgree_valuedAt (R := R) (m := m) (x := m') (y := m') rfl rfl _ sh.f sh.rest
-      (rest_val sh)).mp older
-    have older := (suspendedAgree_point point point' _ sh.rest).mpr older
-    exact suspended_move (rootTy_head sh.node _) sh.rest _
-      { sh.f with point := sh.pt } { sh.f with point := sh.pt, origin := sh.origin } rfl rfl rfl older
+  · rw [rootTy_head node]
+    exact frameAgrees_of_capturesKept reach.1 (g := f) (g' := { f with point := pt, origin }) reach.2.2.1 goes found
+      (mem f List.mem_cons_self) found' after rfl point' body state agree
+  · have older := (SeqRun.suspendedAgree_valuedAt (R := R) (m := m) (x := m') (y := m') rfl rfl _ f rest
+      fun g hg => (capturesKept_step reach.1 m m' s t t o o' g g reach.2.2.1 goes found
+        (mem g (List.mem_cons_of_mem _ hg)) found' rfl).2.2 f rest _ rest before hg after hg).mp older
+    have older := (suspendedAgree_point point point' _ rest).mpr older
+    exact suspended_move (rootTy_head node _) rest _
+      { f with point := pt } { f with point := pt, origin } rfl rfl rfl older
 
 end
 end ShiftsKeep
@@ -192,7 +189,7 @@ end ShiftsKeep
 open ShiftsKeep
 
 theorem shiftsAgree : ShiftsAgree := by
-  intro C P Ty _ _ R m m' s reach run after sh
+  intro C P Ty _ _ R m m' s reach run after goes sh
   refine ⟨sh.same.2.2.1.trans run.agree.1, fun _ t y found => ?_⟩
   by_cases same : t = s
   · subst same
@@ -202,12 +199,22 @@ theorem shiftsAgree : ShiftsAgree := by
     have awaits : (SeqRun.shiftedTo sh.st sh.f sh.rest sh.pt sh.origin).awaited = [] :=
       Strand.awaited_run sh.mode
     rw [awaits]
-    exact moved sh kept
+    exact landed reach goes sh.found sh.now sh.frames rfl sh.node kept
   · have before : m.strand? t = some y := (sh.others same).symm.trans found
-    exact (stack_valued fun g hg => sh.vals t y y g g before found hg hg rfl).mp (stack reach run after sh before)
+    have kept := stack reach run after sh before
+    cases frames : y.frames with
+    | nil => simp [SeqRun.StackAgrees]
+    | cons f rest =>
+      rw [frames] at kept
+      exact landed reach goes (pt := f.point) (origin := f.origin) before found frames frames rfl kept
 
 theorem shiftsShare : ShiftsShare := by
-  intro C P Ty _ _ R m m' s reach run sh _ t y found g mem
+  intro C P Ty _ _ R m m' s reach run goes sh _ t y found g mem
+  have wf : rangesWellFormed m'.store = true := by
+    obtain ⟨o, g', before, inside⟩ : ∃ (o : Strand P) (g' : Frame P), m.strand? s = some o ∧ g' ∈ o.frames :=
+      ⟨sh.st, sh.f, sh.found, by rw [sh.frames]; exact List.mem_cons_self⟩
+    have ranges := ranges_at sh.live run.agree before inside
+    exact (near_quiet (t := s) reach.2.2.1 sh o.holding).ranges ranges
   by_cases same : t = s
   · subst same
     obtain rfl := Option.some.inj (sh.now.symm.trans found)
@@ -221,16 +228,23 @@ theorem shiftsShare : ShiftsShare := by
     rcases List.mem_cons.mp mem with rfl | hg
     · obtain ⟨⟨fn, j, b, a, G, point, held⟩, prepared⟩ :=
         (shares reach run sh sh.found (there _ List.mem_cons_self)).types types
-      refine ⟨⟨fn, j, b, a, G, sh.node.trans point, ?_⟩, fun fn j b point body =>
-        prepared fn j b (sh.node.symm.trans point) body⟩
-      rw [head_val sh]
-      exact held
-    · have kept := (shares reach run sh sh.found (there _ (List.mem_cons_of_mem _ hg))).types types
-      rw [← rest_val sh g hg] at kept
-      exact kept
+      have keeps : Keeps R (R.val m sh.f) m'.store ({ sh.f with point := sh.pt, origin := sh.origin } :: sh.rest)
+          { sh.f with point := sh.pt, origin := sh.origin } :=
+        ⟨⟨fn, j, b, a, G, sh.node.trans point, held⟩, fun fn j b point body =>
+          prepared fn j b (sh.node.symm.trans point) body⟩
+      exact keeps.land reach wf (carried (g := sh.f) reach goes sh.found sh.now sh.frames rfl rfl (.inl ⟨rfl, rfl⟩))
+    · exact ((shares reach run sh sh.found (there _ (List.mem_cons_of_mem _ hg))).types types).land reach wf
+        (carried reach goes sh.found sh.now sh.frames rfl rfl (.inr ⟨hg, hg⟩))
   · have before : m.strand? t = some y := (sh.others same).symm.trans found
-    have kept := shares reach run sh before mem
-    rw [← sh.vals t y y g g before found mem mem rfl] at kept
-    exact kept
+    refine (shares reach run sh before mem).land reach wf ?_
+    cases frames : y.frames with
+    | nil => rw [frames] at mem; cases mem
+    | cons f rest =>
+      rw [← frames]
+      refine carried reach goes before found frames frames rfl ?_
+      rw [frames] at mem
+      rcases List.mem_cons.mp mem with rfl | hg
+      · exact .inl ⟨rfl, rfl⟩
+      · exact .inr ⟨hg, hg⟩
 
 end Kernel

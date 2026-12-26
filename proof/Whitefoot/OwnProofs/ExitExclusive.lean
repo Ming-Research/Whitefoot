@@ -263,7 +263,7 @@ theorem step_framesKept {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : 
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
-          have hrun : R.Running m s st f := ⟨⟨hrm, hrm.busy_row hex⟩, hend, hs, hp, hmode, callers, hfr⟩
+          have hrun : R.Running m s st f := ⟨⟨hrm, hrm.busy_row hex, hrm.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
           obtain ⟨fn, j, hfn, hrz⟩ := realizes_at hreal hrun
           have hFf : Own ord st.id (f :: callers) := by rw [← hfr]; exact hF
           have hf := hFf.1 f List.mem_cons_self

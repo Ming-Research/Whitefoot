@@ -203,7 +203,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
   rcases List.mem_cons.mp mem with eq | hg
   · -- the caller, at the node it resumes at
     rw [eq]
-    refine ⟨edge_lands (G := G) reach hfrom.2.2.2.2.2.2.2 hs own hfr
+    refine ⟨edge_lands (G := G) reach hfrom.2.2.2.2.2.2.2 hfrom.goes_on hs own hfr
       (.inr ⟨callee, _, stack, List.mem_cons_self⟩) callerAct at'.body at'.atNode at'.left callerPoint edge wf
       (fun a' state y hy valid kept => ?_) apart, ?_⟩
     · exact (tops y hy valid ⟨a', state, kept⟩).kept (output_paths row at'.output y hy) wf (.of_same fun _ => rfl)

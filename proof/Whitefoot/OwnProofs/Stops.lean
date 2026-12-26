@@ -237,12 +237,12 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Ma
   {st : Strand P} {why : String}
 
 /-- The control of a realized row is one the relation admits. -/
-theorem row_control (reach : R.Reached m) (live : m.ended = none) (hs : m.strand? s = some st)
-    (hp : st.pending = []) (hm : st.mode = .run) {f : Frame P} {callers : List (Frame P)}
+theorem row_control (reach : R.Reached m) (live : m.ended = none) (room : m.exhausted R.env = false)
+    (hs : m.strand? s = some st) (hp : st.pending = []) (hm : st.mode = .run) {f : Frame P} {callers : List (Frame P)}
     (hf : st.frames = f :: callers) {store : Store} {evs : List RowEvent} {ctl : Control P}
     (hr : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl) :
     (ctl.realizable || ctl.concurrent) = true := by
-  have run : R.Running m s st f := ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hr⟩, live, hs, hp, hm, callers, hf⟩
+  have run : R.Running m s st f := ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hr, reach.2.2.1.calm room⟩, live, hs, hp, hm, callers, hf⟩
   obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
   rw [hr] at hz
   exact stepRealizes_controls hz
@@ -312,7 +312,7 @@ theorem SeqRun.unadmittedStopsExcluded : SeqRun.UnadmittedStopsExcluded := by
           cases hgroup
         | ok store evs ctl =>
           simp only [hr] at hsite
-          exact control_admitted (row_control reach live hs hp hm hf hr) hsite hgroup
+          exact control_admitted (row_control reach live hx hs hp hm hf hr) hsite hgroup
     · simp only [hm, List.isEmpty_nil, ↓reduceIte] at hsite
       cases hsite
       cases hgroup

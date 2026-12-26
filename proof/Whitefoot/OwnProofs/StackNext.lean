@@ -57,7 +57,7 @@ theorem before (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode =
       R.FrameAgreesAt m st.frames f [] [] ∧ R.SuspendedAgree m st.frames [] f callers := by
   obtain ⟨_, _, hss⟩ := stepBy_next h.2.2.2.1
   have live := (stepStrand_next_shape hss).1
-  refine ⟨⟨⟨h.1.2.2.1, h.1.2.2.1.busy h.2.2.2.1 h.2.2.1 hp hm hfr⟩, live, h.2.2.1, hp, hm, callers, hfr⟩, ?_⟩
+  refine ⟨⟨⟨h.1.2.2.1, h.1.2.2.1.still h.2.2.2.1 h.2.2.1 hp hm hfr⟩, live, h.2.2.1, hp, hm, callers, hfr⟩, ?_⟩
   have stack := h.2.1.2 live s st h.2.2.1
   rw [Strand.awaited_run hm, hp] at stack
   rw [hfr] at stack ⊢
@@ -85,9 +85,9 @@ theorem moved (h : R.StepFrom m s st m') (frames : st.frames = f :: callers)
     exact List.mem_cons_self
   have carried : CapturesCarried R.tc (reboundAt b k) a (R.val m f)
       (R.val m' { f with point := n, children := cs }) m'.store f.act :=
-    ((capturesKept_step real m m' s s s st X f
-      { f with point := n, children := cs } reach step h.2.2.1 mem found rfl).1 callers now fn k b a there
-      body (Realized.ins_of_stateAt body state)).1
+    (((capturesKept_step real m m' s s s st X f
+      { f with point := n, children := cs } reach step h.2.2.1 mem found rfl).1 callers now).resolve_left
+        (fun stays => h.goes_on stays.1) fn k b a there body (Realized.ins_of_stateAt body state)).1
   have types : R.rootTy ({ f with point := n, children := cs } :: callers) = R.rootTy st.frames := by
     rw [frames]
     exact (stackRootTy_point (f := { f with children := cs }) here there).trans rootTy_children

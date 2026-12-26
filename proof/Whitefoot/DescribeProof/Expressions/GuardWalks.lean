@@ -269,8 +269,8 @@ theorem guard_checked (h : DescribePremises w permits src env) (free : RaceFreeR
   have words : header.words[seen.length]? = none := by
     rw [same, atomicHeaderBy_words]
     rfl
-  obtain ⟨check, all, each⟩ := GuardReads.attempts_checked good (h.ownership.headers free) h.ownership.named live found
-    idle mode words alone frames
+  obtain ⟨check, all, each⟩ := GuardReads.attempts_checked good (Realized.run_headers.mpr (h.ownership.headers free))
+    h.ownership.named live Realized.run_calm found idle mode words alone frames
   refine ⟨same, check, fun q k acc ok => ?_, by rw [← same]; exact all⟩
   obtain ⟨cell, defined, valid⟩ := each q k acc ok
   refine ⟨cell, defined, fun y held at_ get => ?_⟩

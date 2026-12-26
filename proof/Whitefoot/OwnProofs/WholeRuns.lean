@@ -30,7 +30,7 @@ variable {C P Ty : Type} [Code C P]
 
 /-- The execution as a run whose steps are the machine's. -/
 def run (R : Realized C P Ty) : SeqRun C P Ty :=
-  { R with order := .machine, idle := fun _ => false, Goes := fun m src m' => stepAt R.code R.env m src = some m' }
+  { R with order := .machine, idle := fun _ => false, moving := fun _ => false, Goes := fun m src m' => stepAt R.code R.env m src = some m' }
 
 theorem run_passes {R : Realized C P Ty} {a b : Machine P} : R.run.Passes a b ↔ Reaches R.code R.env a b := by
   constructor
@@ -59,10 +59,13 @@ theorem run_passesAbove {R : Realized C P Ty} {s : StrandId} {d : Nat} {a b : Ma
     | refl => exact .refl _
     | step _ _ _ src first deep _ ih => exact .step _ _ _ src first deep ih
 
+/-- Each machine of an execution is one of its own. -/
+theorem run_calm {R : Realized C P Ty} {m : Machine P} : R.run.Calm m := fun _ _ _ _ _ => rfl
+
 theorem run_at {R : Realized C P Ty} {m : Machine P} :
     R.run.At m ↔ Reaches R.code R.env (Machine.start R.code) m :=
-  ⟨fun h => run_passes.mp h.2, fun h => ⟨⟨⟨⟨fun _ _ _ lt => lt⟩, ⟨fun _ _ no => (by cases no), fun _ no => (by cases no), rfl⟩⟩,
-    fun _ _ => ⟨fun _ _ => rfl, fun _ _ goes => .honest goes⟩⟩, run_passes.mpr h⟩⟩
+  ⟨fun h => run_passes.mp h.2, fun h => ⟨⟨⟨⟨fun _ _ _ lt => lt⟩, ⟨fun _ _ no => (by cases no), fun _ no => (by cases no), rfl,
+      fun _ no => (by cases no)⟩⟩, fun _ _ => ⟨⟨fun _ _ => rfl, .inl run_calm⟩, fun _ _ goes => .honest goes⟩⟩, run_passes.mpr h⟩⟩
 
 private theorem at_eq (R : Realized C P Ty) : R.run.At = Reaches R.code R.env (Machine.start R.code) :=
   funext fun _ => propext run_at
@@ -72,16 +75,25 @@ private theorem passes_eq (R : Realized C P Ty) : R.run.Passes = Reaches R.code 
 
 theorem run_running {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} :
     R.run.Running m s st f ↔ RunningFrame R.code R.env m s st f :=
-  and_congr ((and_iff_left rfl).trans run_at) Iff.rfl
+  and_congr ((and_iff_left ⟨rfl, run_calm⟩).trans run_at) Iff.rfl
 
 private theorem running_eq (R : Realized C P Ty) : R.run.Running = RunningFrame R.code R.env :=
   funext fun _ => funext fun _ => funext fun _ => funext fun _ => propext run_running
 
 variable [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
 
+/-- A step of the execution goes from a machine of its own to another. -/
+theorem run_capturesKept : R.run.capturesKept ↔ CapturesKept R.code R.env R.tc R.pr R.prog R.nodeOf R.val := by
+  unfold SeqRun.capturesKept
+  rw [at_eq]
+  have moves : ∀ (n n' : Machine P) src t st, ¬ R.run.Stays n n' src t st := fun _ _ _ _ _ stays =>
+    stays.1 ⟨run_calm, run_calm⟩
+  simp only [moves, false_and, false_or]
+  exact Iff.rfl
+
 theorem run_realizes : R.run.realizes ↔ RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val := by
-  unfold SeqRun.realizes SeqRun.creationsWalk SeqRun.hostValuesFit SeqRun.capturesKept
-  rw [running_eq, at_eq]
+  unfold SeqRun.realizes SeqRun.creationsWalk SeqRun.hostValuesFit
+  rw [running_eq, run_capturesKept]
   exact Iff.rfl
 
 omit [DecidableEq Ty] in
@@ -99,18 +111,18 @@ theorem run_createdAs {o : ObjId} {t : Ty} :
 
 theorem run_statesFit :
     R.run.StatesFitAt m ↔ Kernel.StatesFit R.code R.env R.tc R.pr R.prog R.nodeOf m :=
-  ⟨fun h => ⟨h.guardFit, fun s st f fn j run => h.openFit s st f fn j (run_running.mpr run)⟩,
-    fun h => ⟨h.guardFit, fun s st f fn j run => h.openFit s st f fn j (run_running.mp run)⟩⟩
+  ⟨fun h => ⟨fun live => h.guardFit live run_calm, fun s st f fn j run => h.openFit s st f fn j (run_running.mpr run)⟩,
+    fun h => ⟨fun live _ => h.guardFit live, fun s st f fn j run => h.openFit s st f fn j (run_running.mp run)⟩⟩
 
 theorem run_contentsFit :
     R.run.ContentsFit m ↔ Kernel.ContentsFit R.code R.env R.tc R.pr R.prog R.nodeOf m := by
   constructor
   · intro h
     refine ⟨run_statesFit.mp h.toStatesFitAt, fun live st mem f after o begins => ?_⟩
-    have here := h.beginType live st mem f after o begins
+    have here := h.beginType live run_calm st mem f after o begins
     exact ⟨here.1, fun t made => here.2 t (run_createdAs.mpr made)⟩
   · intro h
-    refine ⟨run_statesFit.mpr h.toStatesFit, fun live st mem f after o begins => ?_⟩
+    refine ⟨run_statesFit.mpr h.toStatesFit, fun live _ st mem f after o begins => ?_⟩
     have here := h.beginType live st mem f after o begins
     exact ⟨here.1, fun t made => here.2 t (run_createdAs.mp made)⟩
 
@@ -183,7 +195,10 @@ theorem run_attempts : R.run.RowsAttemptTheirNode ↔ Kernel.RowsAttemptTheirNod
 theorem run_headers : R.run.HeadersMatchTheirStatements ↔ Kernel.HeadersMatchTheirStatements R := by
   unfold SeqRun.HeadersMatchTheirStatements
   rw [at_eq]
-  exact Iff.rfl
+  exact ⟨fun h m s st f callers o hd seen next fn j c a node reach => h m s st f callers o hd seen next fn j c a node
+      reach run_calm,
+    fun h m s st f callers o hd seen next fn j c a node reach _ => h m s st f callers o hd seen next fn j c a node
+      reach⟩
 
 theorem run_stateContents : R.run.StateContentsFit ↔ Kernel.StateContentsFit R :=
   ⟨fun h m reach => run_statesFit.mp (h m (run_at.mpr reach)),

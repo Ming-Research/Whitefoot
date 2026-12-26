@@ -388,7 +388,7 @@ theorem createKeepsSuspended : CreateKeepsSuspended := by
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hfrom.2.2.1
   obtain ⟨_, _, hss⟩ := stepBy_next hfrom.2.2.2.1
   have run : R.Running m s st f :=
-    ⟨⟨reach.2.2.1, reach.2.2.1.busy hfrom.2.2.2.1 hfrom.2.2.1 hp hm hfr⟩, (stepStrand_next_shape hss).1, hfrom.2.2.1, hp, hm, callers, hfr⟩
+    ⟨⟨reach.2.2.1, reach.2.2.1.still hfrom.2.2.2.1 hfrom.2.2.1 hp hm hfr⟩, (stepStrand_next_shape hss).1, hfrom.2.2.1, hp, hm, callers, hfr⟩
   -- with no frame waiting there is nothing to keep, and a waiting frame gives the ranges
   by_cases empty : callers = []
   · subst empty

@@ -455,7 +455,7 @@ theorem step_joins (starts : R.StartsWalkTheirType) (reach : R.Reached m) (old :
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
           have running : R.Running m s st f :=
-            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex⟩, hend, hs, hp, hmode, callers, hfr⟩
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex, reach.2.2.1.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
           have res : R.result m st f = .ok store evs ctl := hex
           simp only [hfr, hex] at hss
           obtain ⟨M1, accs, eff, hM1s, hM1c, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
