@@ -323,7 +323,7 @@ def Near (e : Event) : Prop :=
   ∀ acc, e.kind = .access acc → ∃ q, Lineage.Local (e.origin ++ [q]) acc.place
 
 theorem near_of_trace {src : StepSource} {ids : List StrandId}
-    (step : stepAt c env u src = some n) (made : Trace (u.originOf src.concerns) ids u n)
+    (step : stepAt c env u src = some n) (made : Trace Any (u.originOf src.concerns) ids u n)
     (kids : ∀ x ∈ ids, Child u (u.originOf src.concerns) x) : ∀ e ∈ stepEvents u n, Near e := by
   intro e he acc kind
   have reached := made.events he
@@ -365,7 +365,7 @@ activation. -/
 theorem trace_end {src : StepSource} (reach : Reaches c env (Machine.start c) u)
     (step : stepAt c env u src = some n) (running : u.ended = none) (ended : n.ended ≠ none)
     (state : Lineage.State c env u u) (rows : RowsStayLocalIn c env n) :
-    Trace (u.originOf src.concerns) [] u n ∧ n.store.acts = u.store.acts := by
+    Trace Any (u.originOf src.concerns) [] u n ∧ n.store.acts = u.store.acts := by
   rcases endsOnlyByItsSource C P c env u n src step running ended with
     rfl | ⟨s, fs, ctl, rfl, ⟨st, f, store, evs, look, pending, mode, frames, exec⟩, how⟩
   · simp only [stepAt] at step
@@ -391,13 +391,13 @@ theorem trace_end {src : StepSource} (reach : Reaches c env (Machine.start c) u)
     have taken : StepTaken c env n u st.id := ⟨reach, n, by rw [id]; exact step, .refl _⟩
     have sources := rows.1 u st f fs store evs ctl taken (List.mem_of_find?_eq_some look) mode pending
       frames exec
-    have quietRow := (rowQuiet state.roots act safe exec sources).2
+    have quietRow := (rowQuiet (N := Any) state.roots act safe exec sources).2
     have row := quietRow.trace
     obtain ⟨store', evs', ctl', m₂, effs, exec', control, eq⟩ :=
       ReplaySteps.rowNext (show stepBy c env u s = some n from step) look pending mode frames
     rw [exec] at exec'
     cases exec'
-    show Trace (u.originOf s) [] u n ∧ n.store.acts = u.store.acts
+    show Trace Any (u.originOf s) [] u n ∧ n.store.acts = u.store.acts
     rw [here, eq]
     have kept (v : Held) (y : StrandId) (ks : List EvKind) :
         (({ ReplaySteps.rowMachine u st.id store evs with ended := some v } : Machine P).emit y ks).store.acts =
@@ -405,7 +405,7 @@ theorem trace_end {src : StepSource} (reach : Reaches c env (Machine.start c) u)
       rw [Machine.emit_store]
       exact (quietRow.store state.roots).2
     have more (v : Held) (y : StrandId) (ks : List EvKind)
-        (quiet : ∀ k ∈ ks, Lineage.Kind f.origin [] k) : Trace f.origin [] u
+        (quiet : ∀ k ∈ ks, Lineage.Kind Any f.origin [] k) : Trace Any f.origin [] u
           (({ ReplaySteps.rowMachine u st.id store evs with ended := some v } : Machine P).emit y ks) :=
       (row.trans (.same rfl)).trans (Quiet.emit _ y ks quiet).trace
     rcases how with ⟨root, rfl, results, rfl⟩ | ⟨fn, args, status, dest, rfl⟩

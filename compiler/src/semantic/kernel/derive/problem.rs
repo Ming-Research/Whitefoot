@@ -704,7 +704,7 @@ impl<'s, 'f> Former<'s, 'f> {
                 };
                 (vec![literal], true)
             }
-            Fact::Relation(relation) => (self.literals(relation, true)?, true),
+            Fact::Relation(relation) | Fact::Measured { relation } => (self.literals(relation, true)?, true),
             Fact::Bound { relation, .. } => (self.literals(relation, true)?, false),
             Fact::Guarded { .. }
             | Fact::When { .. }
@@ -998,7 +998,8 @@ impl<'s, 'f> Former<'s, 'f> {
 
     /// [STATE-2, TYPE-12] what a measure's cell states of it in every state,
     /// against the measure beside it at the same version, wherever it is read:
-    /// a program's read, a requirement's, a call's or an exit's. A window's
+    /// a program's read, a requirement's, a call's or an exit's. It is no
+    /// join's bound and no type's range, so it connects the two. A window's
     /// length and head are at most its capacity. A page count is at most the
     /// length, and with `cases` it is zero where the length is zero and above
     /// zero where the length is, which no judgment without cases reads. The
@@ -1012,7 +1013,7 @@ impl<'s, 'f> Former<'s, 'f> {
             return Ok(());
         };
         let (read, beside) = (Lin::atom(atom), self.defining(copy, value, beside)?);
-        self.give(Literal::at_most(&read, &beside), false);
+        self.give(Literal::at_most(&read, &beside), true);
         if cases && measure == CheckedMeasure::Pages {
             let (none, one) = (Lin::default(), Lin::constant(Num::ONE));
             self.problem.choices.push(Choice {

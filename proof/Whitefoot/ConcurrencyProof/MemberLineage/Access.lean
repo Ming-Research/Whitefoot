@@ -12,7 +12,7 @@ finished. A launch adds only fresh activations.
 namespace Kernel.Lineage
 
 variable {P : Type} {m n : Machine P} {o x y s : StrandId} {ids : List StrandId}
-  {st : Strand P} {a : ActId} {p : Place}
+  {N : StrandId → Prop} {st : Strand P} {a : ActId} {p : Place}
 
 theorem clear (h : waitingAtJoin m ids = none) : Clear m ids := by
   rintro x hx ⟨t, ht, active⟩
@@ -38,7 +38,7 @@ def Changes (m n : Machine P) (o : StrandId) (ids : List StrandId) : Prop :=
   ∀ a : ActId, (a ∈ m.store.acts ↔ a ∈ n.store.acts) ∨ a.1 = o ∨
     a.1 ∈ ids ∨ ∃ len, Fresh o (m.counts o).started len a.1
 
-theorem protect (trace : Trace o ids m n) (changes : Changes m n o ids)
+theorem protect (trace : Trace N o ids m n) (changes : Changes m n o ids)
     (children : ∀ x ∈ ids, Child m o x) (done : Clear m ids)
     (live : Active m y) (used : Reserved m y) (outside : ¬ y <+: o) :
     Protected m n y := by
@@ -113,7 +113,7 @@ theorem survivesJoin (present : ∀ x ∈ ids, Present m x) (done : Clear m ids)
   exact (keep _ ne).mp mem
 
 theorem scopeKinds (m : Machine P) (a : ActId) (near : a.1 = o ∨ a.1 ∈ ids) :
-    ∀ k ∈ activationEnd m a, Kind o ids k := by
+    ∀ k ∈ activationEnd m a, Kind N o ids k := by
   intro k hk
   have named : ∀ r ∈ (m.store.activationRoots a).filter (fun r => !m.endedBindings.contains r),
       ∃ name, r = .binding a name := by
@@ -145,8 +145,8 @@ theorem dropMany (acts : List ActId) (store : Store) (h : Roots store) :
     rw [List.foldl_cons, ← keep a ha.2]
     simp [Store.dropActivation, ha.1]
 
-def Joined (m n : Machine P) (o : StrandId) (ids : List StrandId) : Prop :=
-  Roots n.store ∧ Trace o ids m n ∧ n.strands = m.strands ∧ n.origins = m.origins ∧
+def Joined (N : StrandId → Prop) (m n : Machine P) (o : StrandId) (ids : List StrandId) : Prop :=
+  Roots n.store ∧ Trace N o ids m n ∧ n.strands = m.strands ∧ n.origins = m.origins ∧
     n.members = m.members ∧
     ∀ a : ActId, a.1 ∉ ids → (a ∈ m.store.acts ↔ a ∈ n.store.acts)
 
@@ -158,17 +158,17 @@ theorem join {r : StrandReach} {cells : List Cell} {u v : Machine P}
       0 cells = .ok u) (deliver : joinResults u s r ids = .ok v) :
     let acts := ids.map fun j => ((j, 0) : ActId)
     let w := v.emit s (acts.flatMap (activationEnd v))
-    Joined m (w.dropActivations acts) o ids := by
+    Joined N m (w.dropActivations acts) o ids := by
   let acts := ids.map fun j => ((j, 0) : ActId)
   let w := v.emit s (acts.flatMap (activationEnd v))
-  have red : Quiet o ids m u := by
+  have red : Quiet N o ids m u := by
     refine .trans (.emit _ _ _ ?_) (.reductions targets reduce)
     intro k hk
     obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hk
     exact hj
-  have results : Quiet o ids u v := .results safe (fun _ h => h)
+  have results : Quiet N o ids u v := .results safe (fun _ h => h)
     (fun j hj t ht => children j hj t ((red.lookup j).symm.trans ht)) deliver
-  have q : Quiet o ids m w := by
+  have q : Quiet N o ids m w := by
     refine (red.trans results).trans (.emit _ _ _ ?_)
     intro k hk
     obtain ⟨a, mem, ha⟩ := List.mem_flatMap.mp hk

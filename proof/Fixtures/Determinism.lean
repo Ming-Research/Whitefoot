@@ -1,4 +1,5 @@
 import Whitefoot.Determinism
+import Whitefoot.PremiseForms
 import Fixtures.Orders
 
 /-!
@@ -19,8 +20,10 @@ statements it rests on that are hardest to prove, `StepsCommute` and
 `EndIsKept`, at every state of every interleaving; its controls fail them.
 Section 7 tests `SameRespectsSteps` on two pairs of machines that a comparison
 of list orders, or one that leaves an object's walk out, would get wrong, and
-section 8 shows a script of which the statement does not hold yet. A
-change of the machine that breaks one of them fails the build here.
+section 8 shows that the first two premises on what a strand may touch
+(`StrandsKeepApart`) are needed. Section 9 shows that safety has to be asked
+of the executions the host does not terminate. A change of the machine that
+breaks one of them fails the build here.
 
 Each test below is a `Bool` and says in its comment which `Prop` of the
 library it tests. The tests read any code whose points have an equality;
@@ -761,14 +764,42 @@ def walkMachines : Option (Machine Pt × Machine Pt) := do
 #guard walkMachines.any fun (m, m') =>
   respectsAlong walkByWord (Env.unordered {}) [[], [], [], []] m m'
 
-/-! ## 8. Two executions whose events part by more than an order of roots
+/-! ## 8. The premises on what a strand may touch
 
 Under the same inputs, which cover both, two final executions of safe code
-differ here even where the roots of a scope end are compared in any order, so
-`InputsDetermineContexts` does not hold of the script: a guard that tested
-false reads its words again, by a step that no input orders. The guards below
-state what the machine does now; #779, which proves `StepsCommute`, has it to
-correct. -/
+differ here even where the roots of a scope end are compared in any order.
+Each of the first two scripts fails one of the two premises on the code in
+`StrandsKeepApart` and meets the other, and meets the two on the count of
+handles (`rules`). In the first a guard names a one-word cell, tests false and
+reads the cell again, by a step that no input orders. In the second a context
+is started with a reference, and writes a binding beside the end of its scope.
+The last script meets all four, and its steps commute. -/
+
+/-- The control each row ends with that a strand may execute at some machine
+of `ms`. -/
+def controlsAt (c : C) (ms : List (Machine P)) : List (Control P) :=
+  ms.flatMap fun m => m.strands.filterMap fun st =>
+    match st.mode, st.pending, st.frames with
+    | .run, [], f :: _ =>
+      match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+      | .ok _ _ ctl => some ctl
+      | .stuck _ => none
+    | _, _, _ => none
+
+/-- Tests four premises of `StrandsKeepApart` at the machines of the script's
+interleavings, with every order open and no termination by the host:
+`StartArgsAreValues` and `GuardsNameNoWord` on the rows a strand may execute
+there, then `HandlesCountedIn` and `StoredHandlesLive`. -/
+def rules (c : C) (env : Env) (fuel : Nat) : Option (List Bool) :=
+  (allStates c env.unterminated.unordered fuel).map fun ms =>
+    let ctls := controlsAt c ms
+    [ ctls.all fun ctl => match ctl with
+        | .start _ args _ _ _ => args.all fun a => match a.2 with | .owned _ => true | _ => false
+        | _ => true,
+      ctls.all fun ctl => match ctl with
+        | .atomicBegin _ h _ => h.words.isEmpty
+        | _ => true,
+      ms.all handlesCountedAt, ms.all storedHandlesLiveB ]
 
 /-- The machine after `sched` and then, `fuel` times at most, a step of the
 first source that has one. -/
@@ -826,4 +857,96 @@ def guardOrder : Env :=
 #guard part guardReadsAgain guardOrder
   (finishedAfter guardReadsAgain guardOrder (List.replicate 7 [] ++ [[0], []]) 24)
   (finishedAfter guardReadsAgain guardOrder (List.replicate 7 [] ++ [[0], [0], [0], [0]]) 24)
+#guard rules guardReadsAgain guardOrder 40 == some [true, false, true, true]
+
+/-- The root calls a function that writes `x`, starts a context with a
+reference to `x` and ends the scope of `x`, its own binding, while the context
+writes `x`. A scope's end is no access, so the two make no race. -/
+def writeBesideScopeEnd : Script := ⟨[
+  [ fun _ => .finish (.call (1, 0) [] [] (0, 1)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .write (v a "x") (.owned (u8 0)) (.finish (.goto (1, 1))),
+    fun a => .finish (.start (2, 0) [("r", .ref (v a "x"))] none (1, 2)),
+    fun _ => .finish (.scopeExit ["x"] [] (1, 3)),
+    fun _ => .finish (.join (1, 4)),
+    fun _ => .finish (.ret []) ],
+  [ fun a => .read (v a "r") fun r =>
+      match r with
+      | .ref p _ => .write p (.owned (u8 1)) (.finish (.goto (2, 1)))
+      | _ => .outside "not a reference",
+    fun _ => .finish (.ret []) ]
+]⟩
+
+#guard safe writeBesideScopeEnd rootReturns.unordered 16
+-- The function's exit comes before the context's write, or after it: the
+-- write makes `x` a binding the function's return ends once more.
+#guard part writeBesideScopeEnd rootReturns
+  (finishedAfter writeBesideScopeEnd rootReturns [[], [], [], [], [0]] 16)
+  (finishedAfter writeBesideScopeEnd rootReturns [[], [], [], [0], []] 16)
+#guard rules writeBesideScopeEnd rootReturns 16 == some [false, true, true, true]
+
+/-- The root shares an object while a context ends another handle of it: both
+steps change the object's count of handles. -/
+def shareBesideHandleEnd : Script := ⟨[
+  [ fun a => .finish (.create .frozen Owned.handles (u8 3) (v a "a") (0, 1)),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
+    fun a => .consume (v a "b") fun h => .finish (.start (1, 0) [("h", h)] none (0, 3)),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "c") (0, 4))),
+    fun _ => .finish (.join (0, 5)),
+    fun a => .finish (.scopeExit [] [(v a "a", Owned.handles), (v a "c", Owned.handles)] (0, 6)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (1, 1)),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+-- The two steps are not independent (`StepLabel.Independent`), since one ends
+-- a handle of the object the other shares, and still commute.
+#guard safe shareBesideHandleEnd (Env.unordered {}) 24
+#guard locally shareBesideHandleEnd 24
+#guard pairs shareBesideHandleEnd 24 != 0
+#guard rules shareBesideHandleEnd {} 24 == some [true, true, true, true]
+
+/-! ## 9. A race that the host's termination hides
+
+The host terminates the execution before any host effect of a strand, so no
+strand's host effect ever has a turn. The root reaches a site whose two
+members each read the binding the other writes, write their own, and go on by
+an inner step where they read 0 and by a host call where they read 1. The
+member that steps second reads 1, and its host call has no turn: its step is
+none, no event shows its accesses, and no execution has a race. -/
+
+/-- Read the target of `other`, write 1 to the target of `mine`, and go on: by
+an inner step when the read gave 0, by a host call that does not wait
+otherwise. -/
+def membersCross : Script := ⟨[
+  [ fun a => .write (v a "x") (.owned (u8 0)) (.write (v a "y") (.owned (u8 0)) (.finish (.goto (0, 1)))),
+    fun a => .finish (.overlap
+      [((1, 0), [("mine", .ref (v a "x")), ("other", .ref (v a "y"))]),
+       ((1, 0), [("mine", .ref (v a "y")), ("other", .ref (v a "x"))])] [] (0, 2)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .read (v a "mine") fun q => .read (v a "other") fun r =>
+      match q, r with
+      | .ref q _, .ref r _ => .read r fun x => .write q (.owned (u8 1))
+          (match x with
+           | .owned (.int _ _ 0) => .finish (.goto (1, 1))
+           | _ => .finish (.host "now" [] false (v a "t") [] (1, 1)))
+      | _, _ => .outside "not a reference",
+    fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The host terminates the execution at the first place of the order of host
+effects, and every site is taken. -/
+def terminatesFirst : Env :=
+  { inputs := { termination := some (0, status 7), hostOrder := [[]], firstEnd := [[]] },
+    overlap := fun _ _ => true }
+
+#guard safe membersCross terminatesFirst.unordered 12
+#guard rules membersCross terminatesFirst 12 == some [true, true, true, true]
+-- The two members' steps are both allowed and neither is after the other.
+#guard (allStates membersCross terminatesFirst 12).any fun ms =>
+  ms.any fun m => !commutesAt membersCross terminatesFirst m
+-- Where the host does not terminate the execution, the race shows.
+#guard !safe membersCross { terminatesFirst with
+  inputs := { terminatesFirst.inputs with termination := none } }.unordered 12
+
 end Probe.Determinism

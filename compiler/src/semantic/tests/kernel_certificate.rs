@@ -788,7 +788,7 @@ fn a_repeated_step_rejects_at_the_later() {
 fn a_product_folds_only_to_a_multiplication_on_every_path() {
     // No multiplication of n by j.
     let outcome = verdict(&scaled("    use n times (j < n);\n    use n times (p < k);\n"));
-    assert_eq!(prf1(&outcome).condition, Condition::Fold { term: 1 });
+    assert_eq!(prf1(&outcome).condition, Condition::Fold { term: 1, iteration: false });
     assert_eq!(prf1(&outcome).repair.first().map(Alternative::kind), Some("bind-product"));
     // The multiplication of n by p in one arm only.
     assert!(matches!(prf1(&verdict(ONE_ARM)).condition, Condition::Fold { .. }));
@@ -936,7 +936,7 @@ fn a_multiplied_comparison_of_non_integers_fails_at_its_fold() {
     let open = fixture(&scaled("    use n times (p < k);\n    use (j < n);\n"), "inner");
     let (outcome, _) = open.judge("fits", non_integers);
     let payload = prf1(&outcome);
-    assert_eq!(payload.condition, Condition::Fold { term: 1 }, "{outcome:?}");
+    assert_eq!(payload.condition, Condition::Fold { term: 1, iteration: false }, "{outcome:?}");
     assert_eq!(payload.step.as_deref(), Some("use n times (p < k);"));
     assert_eq!(
         payload.repair,

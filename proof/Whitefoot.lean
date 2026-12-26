@@ -8,6 +8,7 @@ import Whitefoot.Strand
 import Whitefoot.Execution
 import Whitefoot.Heap
 import Whitefoot.Objects
+import Whitefoot.RowPrefix
 import Whitefoot.Interpreter
 import Whitefoot.Statements
 import Whitefoot.HappensBefore
@@ -300,6 +301,7 @@ import Whitefoot.ConcurrencyProof.StateOrder
 import Whitefoot.ConcurrencyProof.HandleWitness
 import Whitefoot.ConcurrencyProof.RaceFree
 import Whitefoot.ConcurrencyProof.Exchange
+import Whitefoot.ConcurrencyProof.PlacesAbove
 import Whitefoot.ConcurrencyProof.SerialLevels
 import Whitefoot.ConcurrencyProof.SerialShared
 import Whitefoot.ConcurrencyProof.SerialJoins
@@ -584,6 +586,16 @@ import Whitefoot.ConcurrencyProof.MemberOtherSteps
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberPrefixInduction
 import Whitefoot.ConcurrencyProof.MemberDefined
+import Whitefoot.ConcurrencyProof.AdjacentRace
+import Whitefoot.ConcurrencyProof.TakenTurns
+import Whitefoot.ConcurrencyProof.ForeignNames
+import Whitefoot.ConcurrencyProof.GuardPoints
+import Whitefoot.ConcurrencyProof.StepAfter
+import Whitefoot.ConcurrencyProof.UseSources
+import Whitefoot.ConcurrencyProof.StepsPass
+import Whitefoot.ConcurrencyProof.RowSplits
+import Whitefoot.ConcurrencyProof.CommutingSteps
+import Whitefoot.ConcurrencyProof.KeptEnds
 import Whitefoot.ConcurrencyProof.Theorems
 import Whitefoot.ConcurrencyProof.HandleLeaves
 import Whitefoot.ConcurrencyProof.HandleSources
@@ -1229,6 +1241,8 @@ import Whitefoot.ViewsStatements
 import Whitefoot.ViewsProof.Realized
 import Whitefoot.DescribeStatements
 import Whitefoot.RowActsStatements
+import Whitefoot.DescribeProof.History
+import Whitefoot.DescribeProof.Complete
 import Whitefoot.DescribeProof.Rows
 import Whitefoot.EntryReturnStatements
 import Whitefoot.DescribeProof.Compose
