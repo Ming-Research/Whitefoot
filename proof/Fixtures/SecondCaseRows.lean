@@ -112,7 +112,7 @@ def offsets (m : Machine SourcePt) (f : Frame SourcePt) : Valuation := fun s =>
 def rowNodes : RowNodes where
   cells := secondCaseCells
   prog := bodies
-  nodeOf p := (nodes.find? (·.1 == p)).map (·.2)
+  nodeOf := { node := fun p => (nodes.find? (·.1 == p)).map (·.2) }
   answers := inBounds
   values := offsets
 
