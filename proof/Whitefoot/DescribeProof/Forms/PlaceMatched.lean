@@ -1,4 +1,5 @@
 import Whitefoot.DescribeProof.Forms.ArmEdges
+import Whitefoot.DescribeProof.Forms.Holding
 
 /-!
 # A match on a place of its own (part L8, #2122)
@@ -48,7 +49,7 @@ theorem place_scrutinee (is : ScrutineeOf c moved (.node "place" ps)) (measure :
         · next empty =>
           cases atom
           have empty := List.isEmpty_iff.1 empty
-          exact ⟨rfl, n, as, q, .read v root [], [.write root [] .consumed (v ++ " consumed")], rfl, place,
+          exact ⟨rfl, n, as, q, .read tag root [], [.write root [] .consumed (tag ++ " consumed")], rfl, place,
             by simp [PlaceAt.reading, atRoot, empty], rfl, .inr ⟨rfl, root, _, atRoot, direct, empty, rfl⟩⟩
         · cases atom
       · cases atom
@@ -77,12 +78,13 @@ theorem cut_ends {as ends : List (Act σ)} {q : PlaceAt} {value : Act σ} (whole
     · have last : (as ++ [value]).drop ((as ++ [value]).length - 1) = [value] := by simp
       rw [last]
       simp [still]
-    · simp
-  · have shape : as ++ [value, .write root [] .consumed ver] =
+    · show ((as ++ [value]).take (as ++ [value]).length) = _
+      exact List.take_length
+  · have shape : as ++ [value, (Act.write root [] .consumed ver : Act σ)] =
         as ++ [value] ++ [.write root [] .consumed ver] := by simp
     rw [shape]
     constructor
-    · have last : (as ++ [value] ++ [.write root [] .consumed ver]).drop
+    · have last : (as ++ [value] ++ [(Act.write root [] .consumed ver : Act σ)]).drop
           ((as ++ [value] ++ [Act.write root [] .consumed ver]).length - 1) =
             [(Act.write root [] .consumed ver : Act σ)] := by simp
       rw [last]
@@ -268,7 +270,7 @@ theorem place_match_takes
       obtain ⟨_, _, _, read, _⟩ := each z there
       rw [← eq]
       exact partRead_rootless read
-    have decls : Within (zs.map (·.2.2)) ∧ Plain (zs.map (·.2.2)) := by
+    have decls : Within (zs.map (·.2.2)) ∧ Formed.Plain (zs.map (·.2.2)) := by
       constructor <;>
       · intro act mem
         obtain ⟨z, there, eq⟩ := List.mem_map.1 mem
@@ -317,6 +319,7 @@ theorem place_match_takes
   refine does_taking_known row.plain fun content got exists_ => ?_
   cases content with
   | ref target => exact does_taking_outside row.plain got rfl (by decide +kernel)
+  | range base elems selectors => exact does_taking_outside row.plain got rfl (by decide +kernel)
   | owned v =>
   cases sel : selectArm (R.params src) (R.source src) (armsOf pi.stmt) v with
   | error why =>
@@ -479,9 +482,12 @@ theorem place_match_takes
       exact binder_own _ _
     · obtain ⟨z, there, eq⟩ := List.mem_map.1 mem
       obtain ⟨u, has, says⟩ := values _ (List.mem_map_of_mem there)
+      have index_ : (part z).index = (fields.findIdx? (· == z.1.1)).getD 0 := by rw [isPart]
+      have name_ : (part z).name = armName pos k s!"payload {z.1.2}" := by rw [isPart]
+      rw [index_] at has
+      rw [name_] at says
       rw [← eq, isBinder]
-      rw [isPart] at has says
-      dsimp only at has says ⊢
+      dsimp only
       rw [has]
       exact says
     · rw [declares, ← regroup] at along3 stood3
@@ -489,7 +495,7 @@ theorem place_match_takes
       refine does_goOn_with (P := ⟨name, pos, 0, caller⟩) (extra := []) (aside := []) (k := k) (owns := []) (stays k)
         (by rw [est]; exact quiet k) wholly places3 along3 (fun _ h => nomatch h) (fun _ h => nomatch h)
         (.same stood3.valid _) fun e mem => member k _ atAdded e ?_
-      rw [List.map_nil, List.append_nil] at mem
+      rw [List.map_nil, List.append_nil (as ++ [value] ++ added)] at mem
       exact mem
 
 end Step
