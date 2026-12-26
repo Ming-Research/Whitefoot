@@ -1430,9 +1430,6 @@ import Whitefoot.DescribeProof.Forms.Routes
 import Whitefoot.DescribeProof.Forms.Chain
 import Whitefoot.DescribeProof.Forms.Narrowing
 import Whitefoot.DescribeProof.Forms.Carrying
-import Whitefoot.DescribeProof.Forms.AtomicPhases
-import Whitefoot.DescribeProof.Forms.Opening
-import Whitefoot.DescribeProof.Forms.Began
 import Whitefoot.DescribeProof.Arrivals
 import Whitefoot.DescribeProof.Moments
 import Whitefoot.DescribeProof.ArrivalReads
@@ -1444,6 +1441,7 @@ import Whitefoot.DescribeProof.Forms.Owned
 import Whitefoot.DescribeProof.Forms.Placed
 import Whitefoot.DescribeProof.Forms.Made
 import Whitefoot.DescribeProof.Forms.HandleSlot
+import Whitefoot.DescribeProof.Forms.ObjectRows
 import Whitefoot.DescribeProof.Forms.ObjectEnd
 import Whitefoot.DescribeProof.Forms.ObjectEdge
 import Whitefoot.DescribeProof.Forms.Shared
