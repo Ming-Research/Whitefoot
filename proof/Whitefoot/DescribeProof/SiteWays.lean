@@ -317,7 +317,8 @@ theorem join_listed (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source s
   obtain ⟨sig, entry, _⟩ := reads.entry f hf
   obtain ⟨good, dfn, _, later⟩ := live_arrives _ _ _ f e he
   have notFirst : e.dst ≠ entryOf f := entry_later (g := f) rfl good.2 later
-  have inputs : r.2.1 = (e.dst, r.2.1.2) := Prod.ext (congrArg Prod.fst (joined_inputs _ _ _ _ is).1) rfl
+  have first := congrArg Prod.fst (joined_inputs _ _ _ _ is).1
+  have inputs : r.2.1 = (e.dst, r.2.1.2) := Prod.ext first rfl
   have hr := joined_mem _ _ _ f he headed notFirst is
   have joinIn : (e.dst, j) ∈ (R.symbolic src).joins := by
     have joins : (R.symbolic src).joins = (R.source src).fns.flatMap fun f => (partOf R src f).joins := by
