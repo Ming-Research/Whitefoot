@@ -436,7 +436,7 @@ def Parts.handlePaths : Nat → Parts → List Path
 
 /-- The paths of the handles a map's entries hold, counted from index `i`. -/
 def Sparse.handlePaths : Nat → Sparse → List Path
-  | _, .nil => []
+  | _, .nil _ => []
   | i, .cell gap ps r => (Parts.handlePaths 0 ps).map ((i + gap) :: ·) ++ Sparse.handlePaths (i + gap + 1) r
 end
 

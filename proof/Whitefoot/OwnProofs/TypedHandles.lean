@@ -43,7 +43,7 @@ theorem parts_path {w : Owned} {l : Path} (mem : l ∈ w.handlePaths) :
 /-- A path of an entry is a path of the map's entries, under the entry's index. -/
 theorem sparse_path {ps : Parts} {l : Path} (mem : l ∈ Parts.handlePaths 0 ps) :
     ∀ (s : Sparse) (k i : Nat), s.find? i = some ps → (k + i) :: l ∈ Sparse.handlePaths k s
-  | .nil, _, _, h => by simp [Sparse.find?] at h
+  | .nil _, _, _, h => by simp [Sparse.find?] at h
   | .cell gap qs r, k, i, h => by
     simp only [Sparse.find?] at h
     simp only [Sparse.handlePaths]
@@ -85,7 +85,7 @@ theorem mem_paths {o : ObjId} : ∀ (l : Path) (v : Owned), v.at? l = some (.han
         | none =>
           rw [found] at hw
           obtain rfl := Option.some.inj hw
-          simp [Owned.handlePaths, Parts.handlePaths] at rest
+          cases kind : s.numbers <;> simp [kind, Sparse.absent, Owned.handlePaths, Parts.handlePaths] at rest
         | some ps =>
           rw [found] at hw
           cases ps with
