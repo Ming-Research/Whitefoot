@@ -11,8 +11,8 @@
 //! No pair of the call's effects is compared here: each call through the
 //! formal compares every path the formal names [EFF-5], which cover those the
 //! supplied function's contract reads [FN-4]. What the formal's requirements
-//! read is judged at the formal's declaration, which has their entry state and
-//! no exit.
+//! read is owed at the formal's declaration, which has their entry state and
+//! no exit, so no record of it is formed here.
 //!
 //! The active rules judge the binding by [`super::contracts`] instead.
 
@@ -31,7 +31,7 @@ use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::sources::Sources;
 use crate::semantic::kernel::sources::contracts::{ContractTable, DeclaredContract, FormalContractId};
-use crate::semantic::kernel::sources::obligations::DraftKind;
+use crate::semantic::kernel::sources::obligations::OwnKind;
 use crate::semantic::model::{CheckedFunction, FunctionId};
 use crate::semantic::{
     RelationPlace, SemanticCompilerFailure, SemanticIssueKind, SemanticRule, UnsupportedSemanticFeature,
@@ -102,7 +102,7 @@ impl TypeContext<'_> {
     ) -> Result<(), CheckStop> {
         let contracts = {
             let unit = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
-            ContractTable::of_declarations([
+            ContractTable::of_binding([
                 (SUPPLIED, unrecorded(unit.declared(actual.id))),
                 (DECLARED, unrecorded(contract)),
             ])
@@ -185,18 +185,15 @@ impl TypeContext<'_> {
         sources: &Sources,
     ) -> Result<(), CheckStop> {
         let failed = sources
-            .draft_only
-            .iter()
-            .chain(&sources.unrecorded)
+            .drafted()
             .filter(|drafted| drafted.answer.outcome != Outcome::Proved)
-            // What a requirement reads is judged at its declaration, the
-            // formal's or the supplied function's, where the requirements
-            // written before it hold, each of which is owed here.
-            .filter(|drafted| !matches!(drafted.kind, DraftKind::MovedRequirementReads | DraftKind::RangeEndpoints))
             .min_by_key(|drafted| drafted.answer.order);
         let unjudged = || self.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedBinding, node);
         if !sources.unformed.is_empty() {
             return unjudged();
+        }
+        if sources.unanswered_own().next().is_some() {
+            return Err(SemanticCompilerFailure::ObligationContract.into());
         }
         let Some(failed) = failed else {
             return Ok(());
@@ -214,7 +211,7 @@ impl TypeContext<'_> {
             }
         };
         let (place, clause, instance, mechanical_fix) = match failed.kind {
-            DraftKind::MovedRequirement | DraftKind::RangeRequirement => {
+            OwnKind::MovedRequirement | OwnKind::RangeRequirement => {
                 let clause = self.requires_clause(&by.clause)?;
                 let instance = named(&payload.obligation, &clause);
                 let repair = repairs::unmet_supplied_requirement(
@@ -226,7 +223,7 @@ impl TypeContext<'_> {
                 (RelationPlace::Requirement, clause, instance, repair)
             }
             // A read in the clause's ranges is owed before what it concludes.
-            DraftKind::RangePostcondition if let Some(read) = &payload.range_read => (
+            OwnKind::RangePostcondition if let Some(read) = &payload.range_read => (
                 RelationPlace::Postcondition,
                 by.clause.clone(),
                 read.bound.clone(),
@@ -236,13 +233,13 @@ impl TypeContext<'_> {
                     repairs::unbounded_bound_read(&read.bound, &formal.name, &actual.name, &self.declarations.quoted(&by.clause))
                 },
             ),
-            DraftKind::MovedPostcondition | DraftKind::RangePostcondition => (
+            OwnKind::MovedPostcondition | OwnKind::RangePostcondition => (
                 RelationPlace::Postcondition,
                 by.clause.clone(),
                 self.stated(&by.clause),
                 repairs::unmet_formal_promise(&formal.name, &actual.name, &self.declarations.quoted(&by.clause)),
             ),
-            DraftKind::MovedPostconditionReads => (
+            OwnKind::MovedPostconditionReads => (
                 RelationPlace::Postcondition,
                 by.clause.clone(),
                 payload.obligation.clone(),

@@ -42,10 +42,12 @@
 use std::cell::OnceCell;
 use std::collections::HashSet;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use super::super::derive::{Outcome, Shortcuts};
 use super::super::sources::derivation::One;
-use super::super::sources::obligations::{self, DraftKind, RecordKind};
+use super::super::sources::obligations::{self, OwnKind, RecordKind};
+use super::super::sources::own::Own;
 use super::super::sources::{self, Context, Slot, Unsupported, Vacuity, Walk};
 use super::super::state::{Contradicted, Point, State, StateFailure};
 use super::members::{Extent, Tree};
@@ -138,26 +140,43 @@ pub(super) struct Pause {
 pub(super) struct Alone<'a, 'f> {
     pub(super) read: Read<'f>,
     pub(super) tree: &'a Tree<'f>,
+    pub(super) found: &'a Found,
+}
+
+/// What the walks of one function's members share, each found once.
+#[derive(Default)]
+pub(super) struct Found {
     /// Where the walk of the whole function in order found the facts
     /// contradictory, where it was walked for that.
-    pub(super) contradicted: &'a OnceCell<Rc<Contradicted>>,
+    pub(super) contradicted: OnceCell<Rc<Contradicted>>,
+    /// The checker's own records of the function.
+    own: OnceCell<Arc<Own>>,
 }
 
 impl<'f> Alone<'_, 'f> {
     /// A state no walk went over.
     pub(super) fn fresh(&self) -> Result<Start<'f>, StateFailure> {
         let mut state = self.read.state()?;
-        if let Some(known) = self.contradicted.get() {
+        if let Some(known) = self.found.contradicted.get() {
             state.contradictory_only_in(Rc::clone(known));
         }
         Ok(Start { state, unformed: Vec::new() })
+    }
+
+    /// The checker's own records of the function.
+    fn own(&self, state: &State<'_>) -> Result<Arc<Own>, StateFailure> {
+        if let Some(own) = self.found.own.get() {
+            return Ok(Arc::clone(own));
+        }
+        let own = Own::of(state, &self.context_of(sources::Alone::default()))?;
+        Ok(Arc::clone(self.found.own.get_or_init(|| own)))
     }
 
     /// Walks the whole function in order, for where its facts are
     /// contradictory.
     pub(super) fn in_order(&self) -> Result<Contradicted, StateFailure> {
         let mut state = self.read.state()?;
-        let context = self.context_of(sources::Alone::default());
+        let context = self.context_of(sources::Alone { own: self.own(&state)?, ..sources::Alone::default() });
         if let Some(extent) = self.tree.whole(&state) {
             let mut walk = Walk::partial(&mut state, &context);
             go_over(&mut walk, &mut state, &mut One::new(Shortcuts::On), (&extent, &[]), &mut |_, _, _| Ok(()))?;
@@ -167,7 +186,7 @@ impl<'f> Alone<'_, 'f> {
 
     /// What the walk of `walked` reads.
     fn context(&self, state: &State<'_>, walked: &Walked<'_, 'f>, withheld: &[NodePath]) -> Result<Context<'f>, StateFailure> {
-        let mut alone = sources::Alone { withheld: withheld.to_vec(), ..sources::Alone::default() };
+        let mut alone = sources::Alone { withheld: withheld.to_vec(), own: self.own(state)?, ..sources::Alone::default() };
         for cut in walked.around.iter().chain(walked.cuts) {
             match &cut.layer {
                 Layer::Loop(counted) => alone.headers.extend(state.counted_header(counted.region)?),
@@ -380,13 +399,13 @@ impl<'f> Alone<'_, 'f> {
                     && !self.inside(self.tree.body(region), &record.site)
             })
             .map(|record| record.site.clone());
-        let ranges = function
+        let own = function
             .range_facts
             .loops
             .get(&id)
             .into_iter()
-            .flat_map(|range| range.invariants.iter().map(|clause| clause.node.clone()));
-        recorded.chain(ranges).collect()
+            .flat_map(|counted| counted.invariants.iter().map(|clause| &clause.node).chain(&counted.moved).cloned());
+        recorded.chain(own).collect()
     }
 
     /// The first obligation of the member whose statements are `statements`
@@ -461,7 +480,7 @@ impl<'f> Alone<'_, 'f> {
                 return Ok(Some(Resting::Obligation { at: record.site.clone(), what: record_name(kind) }));
             }
         }
-        for drafted in walk.sources.draft_only.iter().chain(&walk.sources.unrecorded) {
+        for drafted in walk.sources.drafted() {
             if drafted.answer.outcome == Outcome::Proved {
                 continue;
             }
@@ -476,7 +495,7 @@ impl<'f> Alone<'_, 'f> {
                     Some(owed)
                         if !matches!(
                             drafted.kind,
-                            DraftKind::RangeRequirement | DraftKind::MovedRequirement | DraftKind::CarriedInvariant
+                            OwnKind::RangeRequirement | OwnKind::MovedRequirement | OwnKind::CarriedInvariant
                         ) =>
                     {
                         owed.clause.clone()
@@ -485,6 +504,19 @@ impl<'f> Alone<'_, 'f> {
                 };
                 return Ok(Some(Resting::Obligation { at, what: draft_name(drafted.kind) }));
             }
+        }
+        // One the walk went over and did not answer is not derived either. A
+        // local invariant's reads are of its proof, and a member that owes
+        // what an atomic statement does is never judged alone.
+        let unanswered = walk.sources.unanswered_own().find(|(record, _)| {
+            extent.holds(record.key.point)
+                && self.inside(statements, &record.site)
+                && !settled.contains(&record.key.clause)
+                && record.kind != OwnKind::MovedLocalReads
+                && record.key.carried.as_ref().is_none_or(|(_, atomic)| atomic.is_none())
+        });
+        if let Some((record, _)) = unanswered {
+            return Ok(Some(Resting::Obligation { at: self.tree.origin(record.key.point), what: draft_name(record.kind) }));
         }
         if let Some(site) = judged.withheld.iter().find(|site| self.inside(statements, site)) {
             return Ok(Some(Resting::Obligation {
@@ -607,22 +639,22 @@ const fn record_name(kind: RecordKind) -> &'static str {
     }
 }
 
-/// What the obligation of a goal with no record is.
-const fn draft_name(kind: DraftKind) -> &'static str {
+/// What the obligation of one of the checker's own records is.
+const fn draft_name(kind: OwnKind) -> &'static str {
     match kind {
-        DraftKind::PostconditionReads
-        | DraftKind::MovedRequirementReads
-        | DraftKind::MovedPostconditionReads
-        | DraftKind::MovedHeaderReads
-        | DraftKind::MovedLocalReads => record_name(RecordKind::Bounds),
-        DraftKind::IntegerDomain | DraftKind::ConversionDomain => record_name(RecordKind::IntegerDomain),
-        DraftKind::CallRequirement | DraftKind::RangeRequirement | DraftKind::MovedRequirement => {
+        OwnKind::PostconditionReads
+        | OwnKind::MovedRequirementReads
+        | OwnKind::MovedPostconditionReads
+        | OwnKind::MovedHeaderReads
+        | OwnKind::MovedLocalReads => record_name(RecordKind::Bounds),
+        OwnKind::IntegerDomain | OwnKind::ConversionDomain => record_name(RecordKind::IntegerDomain),
+        OwnKind::CallRequirement | OwnKind::RangeRequirement | OwnKind::MovedRequirement => {
             record_name(RecordKind::CallRequirement)
         }
-        DraftKind::CarriedInvariant => record_name(RecordKind::Construction),
-        DraftKind::RangeEndpoints => record_name(RecordKind::RangeEndpoints),
-        DraftKind::RangeHeaderInvariant | DraftKind::MovedHeaderInvariant => record_name(RecordKind::HeaderInvariant),
-        DraftKind::RangePostcondition | DraftKind::MovedPostcondition => record_name(RecordKind::Postcondition),
+        OwnKind::CarriedInvariant => record_name(RecordKind::Construction),
+        OwnKind::RangeEndpoints => record_name(RecordKind::RangeEndpoints),
+        OwnKind::RangeHeaderInvariant | OwnKind::MovedHeaderInvariant => record_name(RecordKind::HeaderInvariant),
+        OwnKind::RangePostcondition | OwnKind::MovedPostcondition => record_name(RecordKind::Postcondition),
     }
 }
 

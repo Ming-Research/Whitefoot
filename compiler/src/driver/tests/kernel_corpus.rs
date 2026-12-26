@@ -1002,7 +1002,7 @@ fn the_sources_answer_every_record_of_the_corpus() {
     let mut runs = 0_usize;
     let mut answered = 0_usize;
     let mut invariants = 0_usize;
-    let mut draft_only = 0_usize;
+    let mut own = 0_usize;
     let mut carried = 0_usize;
     let mut unformed = 0_usize;
     let mut unsupported = std::collections::BTreeMap::<String, usize>::new();
@@ -1041,7 +1041,7 @@ fn the_sources_answer_every_record_of_the_corpus() {
                     Ok(audit) => {
                         answered += audit.answered;
                         invariants += audit.invariants;
-                        draft_only += audit.draft_only;
+                        own += audit.own;
                         carried += audit.carried;
                         unformed += audit.unformed;
                         for why in &audit.unsupported {
@@ -1076,7 +1076,7 @@ fn the_sources_answer_every_record_of_the_corpus() {
     }
     assert!(
         defects.is_empty(),
-        "{} defects in {runs} runs ({answered} records answered, unsupported stops {unsupported:?}, {unformed} facts and unrecorded goals not formed), in {} kinds, the first 40 each with its count and first case:\n{}",
+        "{} defects in {runs} runs ({answered} records answered, unsupported stops {unsupported:?}, {unformed} facts and own goals not formed), in {} kinds, the first 40 each with its count and first case:\n{}",
         defects.len(),
         kinds.len(),
         kinds
@@ -1087,7 +1087,7 @@ fn the_sources_answer_every_record_of_the_corpus() {
             .join("\n")
     );
     assert!(runs > 9000, "the corpus reaches functions: {runs} runs");
-    assert!(answered > 0 && draft_only > 0, "{answered} records answered, {draft_only} draft-only goals");
+    assert!(answered > 0 && own > 0, "{answered} shared records answered, {own} of the checker's own");
     assert!(
         invariants > 0 && carried > 0,
         "{invariants} invariant records answered, {carried} carried invariants owed with no record"

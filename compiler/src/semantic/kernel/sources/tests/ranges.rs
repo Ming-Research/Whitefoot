@@ -5,7 +5,7 @@
 
 use super::super::contracts::{ClauseKind, Contract, ContractTable};
 use super::super::derivation::One;
-use super::super::obligations::{DraftKind, RecordKind};
+use super::super::obligations::{OwnKind, RecordKind};
 use super::super::{Claim, Drafted, Sources, Unsupported};
 use super::{answer_of, forms_of, instructions, kept, with_sources_of};
 use crate::ir::{IrAnalysisInstruction, IrInstruction};
@@ -18,7 +18,7 @@ fn one() -> One {
 
 /// The range requirements judged, in the order of the calls that owe them.
 fn required(sources: &Sources) -> Vec<&Drafted> {
-    let found = sources.draft_only.iter().filter(|goal| goal.kind == DraftKind::RangeRequirement);
+    let found = sources.drafted().filter(|goal| goal.kind == OwnKind::RangeRequirement);
     found.collect()
 }
 
@@ -213,7 +213,7 @@ fn a_range_requirement_that_is_not_formed_is_reported() {
     let mut state = form.state().expect("the state forms");
     let sources = form.sources(&mut state, &mut one()).expect("the sources form");
     assert_eq!(sources.unformed, [Unsupported::Unformed("over a limit".to_owned())]);
-    assert!(required(&sources).is_empty(), "{:?}", sources.draft_only);
+    assert!(required(&sources).is_empty(), "{:?}", sources.own_answers);
 }
 
 /// [REL-3, REL-6] A range clause of the function's own contract whose

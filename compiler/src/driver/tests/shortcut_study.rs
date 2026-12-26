@@ -228,8 +228,7 @@ fn differences(on: &Sources, off: &Sources) -> Vec<String> {
             "{:?}",
             (
                 &sources.unanswered,
-                &sources.unrecorded,
-                &sources.draft_only,
+                &sources.own_answers,
                 &sources.unselected,
                 &sources.unformed,
                 &sources.certificates

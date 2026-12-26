@@ -23,8 +23,7 @@ fn keys_of(kept: &KeptForm, sources: &Sources, kinds: &[RecordKind]) -> Vec<Obli
         .flat_map(|kind| records_of(kept, *kind))
         .map(|record| sources.keys[record as usize].clone());
     let drafted = sources
-        .draft_only
-        .iter()
+        .drafted()
         .filter_map(|goal| goal.carried.as_ref())
         .map(|carried| carried.key.clone());
     let mut keys: Vec<ObligationKey> = Vec::new();

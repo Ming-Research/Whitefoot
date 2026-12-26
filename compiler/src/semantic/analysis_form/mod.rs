@@ -108,15 +108,10 @@ pub(crate) struct SourceNames<'a> {
 pub(crate) type ConstGenericNames = std::sync::Arc<std::collections::HashMap<crate::DeclarationId, String>>;
 
 /// What the new checker gave of one function under the draft's rules: its
-/// fact sources judged by the one derivation, or what stopped them, and the
-/// invariants it owes that only the new checker judges.
+/// fact sources judged by the one derivation, or what stopped them.
 #[derive(Clone, Debug)]
 pub(crate) struct DraftRun {
     pub(crate) sources: Result<super::kernel::sources::Sources, DraftStop>,
-    /// Each carried invariant the function owes with no record of the active
-    /// checker's: where the function keeps the active verdict, nothing else
-    /// judged them.
-    pub(crate) unrecorded: Vec<super::kernel::invariant::positions::Unrecorded>,
     /// The verdict of each separation certificate, by its loop [PAR-3].
     pub(crate) certificates: std::collections::BTreeMap<super::model::CheckedLoopId, super::kernel::permission::Apart>,
 }
@@ -178,7 +173,6 @@ pub(crate) fn check_form(
         if let Some(over) = super::kernel::invariant::positions::over_limit(function, &form, inputs) {
             return DraftRun {
                 sources: Err(DraftStop::OverLimit(Box::new(over))),
-                unrecorded: Vec::new(),
                 certificates: std::collections::BTreeMap::new(),
             };
         }
@@ -186,7 +180,6 @@ pub(crate) fn check_form(
             super::kernel::sources::judged(function, &form, inputs, super::kernel::derive::Shortcuts::On, DRAFT_VACUITY);
         DraftRun {
             sources: judged.map(|(sources, _)| sources).map_err(|_| DraftStop::State),
-            unrecorded: super::kernel::invariant::positions::unrecorded(function, &form, inputs),
             certificates: certificates(function, &form, inputs),
         }
     }))

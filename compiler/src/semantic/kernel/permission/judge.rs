@@ -29,7 +29,6 @@
 //! adjacent statements that both name: that statement's accesses are every
 //! iteration's, and the other statement reads the last one's.
 
-use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use super::super::derive::instances::Ceiling;
@@ -43,6 +42,7 @@ use super::super::state::{Point, State, StateFailure};
 use super::super::state::accesses::Accessed;
 use super::super::state::facts::Fact;
 use super::accumulate::{Met, Summaries, Tags, accumulating};
+use super::alone::Found;
 use super::layers::Layers;
 use super::members::Tree;
 use super::{
@@ -68,8 +68,8 @@ pub(crate) fn permissions(
     let mut state = read.state()?;
     let tree = Tree::new(form, &body.function, &state);
     let mut permissions = Permissions::default();
-    let contradicted = OnceCell::new();
-    let mut layers = Layers::new(read, &tree, &contradicted);
+    let found = Found::default();
+    let mut layers = Layers::new(read, &tree, &found);
     for (first, second) in tree.adjacent() {
         let (Some(first_node), Some(second_node)) = (tree.node(first), tree.node(second)) else {
             return Err(StateFailure(format!(

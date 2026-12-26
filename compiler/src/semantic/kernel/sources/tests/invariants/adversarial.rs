@@ -13,7 +13,7 @@ use crate::ir::{IrAnalysisInstruction, IrInstruction, IrTerminator};
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::invariant::limit::carried;
 use crate::semantic::kernel::relation::{Formed, Root, Step as ReadStep};
-use crate::semantic::kernel::sources::obligations::{DraftKind, RecordKind};
+use crate::semantic::kernel::sources::obligations::{OwnKind, RecordKind};
 use crate::semantic::kernel::sources::{Claim, ExitAnswer, Slot};
 use crate::semantic::kernel::state::facts::{ClauseRoot, Fact, Selected};
 use crate::semantic::kernel::state::values::{Step, ValueId};
@@ -266,7 +266,7 @@ fn a_written_references_invariant_is_owed_at_every_exit_and_given_after_the_call
             records_of(kept, RecordKind::CarriedPostcondition).is_empty()
                 && carried_drafts(sources, return_point(&kept.form)).is_empty(),
             "a reference only read owes nothing at the exit: {:?}",
-            sources.draft_only
+            sources.own_answers
         );
     });
 }
@@ -294,11 +294,10 @@ fn a_range_type_invariant_holds_from_the_entry_as_a_clause() {
         assert!(sources.unformed.is_empty(), "{:?}", sources.unformed);
         assert!(
             sources
-                .draft_only
-                .iter()
-                .all(|drafted| drafted.kind != DraftKind::CarriedInvariant),
+                .drafted()
+                .all(|drafted| drafted.kind != OwnKind::CarriedInvariant),
             "the entry owes nothing: {:?}",
-            sources.draft_only
+            sources.own_answers
         );
     });
 }

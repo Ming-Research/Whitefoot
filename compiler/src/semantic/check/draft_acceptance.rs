@@ -57,7 +57,7 @@
 //! is judged under REL-6 when the new checker decides the function. Otherwise
 //! the active rejection stands.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::PoisonError;
 
 use super::acceptance::unpreserved_use;
@@ -74,10 +74,11 @@ use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::derive::instances::Ceiling;
 use crate::semantic::kernel::permission::{self, Apart, Overlapping};
 use crate::semantic::kernel::redundancy::{Deletion, Repair};
-use crate::semantic::kernel::sources::contracts::{Contract, ContractOf, is_local, length_text, reads_local};
-use crate::semantic::kernel::sources::obligations::{self, DraftKind, RecordKind};
+use crate::semantic::kernel::sources::contracts::{Contract, is_local, length_text, reads_local};
+use crate::semantic::kernel::sources::obligations::{self, OwnKind, RecordKind};
+use crate::semantic::kernel::sources::own::{self, OwnSlot};
 use crate::semantic::kernel::sources::payloads::{Disposition, Payload};
-use crate::semantic::kernel::sources::{Answer, Claim, DecidedCondition, Drafted, ExitAnswer, OwedBy, Slot, Sources, separations};
+use crate::semantic::kernel::sources::{Answer, Claim, DecidedCondition, ExitAnswer, OwedBy, Slot, Sources, separations};
 use crate::semantic::model::{CheckedFunction, CheckedLoopId, CheckedSeparationJudgment, MovedClause};
 use crate::semantic::obligations::{ObligationRecord, ObligationSubject, OwedIn};
 use crate::semantic::range_facts::CheckedRangeLoop;
@@ -159,10 +160,6 @@ pub(crate) enum Kept {
     /// A postcondition without a record or a carried invariant no exit of the
     /// body selects, by its clause, and so rejected as the one before.
     UnselectedClause(NodePath),
-    /// Fewer requirements without a record posed than the function's calls
-    /// owe, or such a clause of its own contract the contract table does not
-    /// hold.
-    Unposed,
     /// A record outside the draft verdict's selection.
     NotJudged(usize),
     /// A record the active checker left unanswered or did not discharge.
@@ -214,6 +211,11 @@ impl TypeContext<'_> {
         {
             return Some(Err(SemanticCompilerFailure::ObligationContract.into()));
         }
+        // What a clause owes is formed from the contract table, so one missing
+        // there would be owed by nothing.
+        if !self.holds_unrecorded_clauses(function) {
+            return Some(Err(SemanticCompilerFailure::ObligationContract.into()));
+        }
         // [CALL-6] the contract is judged before anything its body owes.
         if let Err(stop) = self.contract_verdict(function) {
             return Some(Err(stop));
@@ -225,6 +227,9 @@ impl TypeContext<'_> {
         }
         let sources = match deciding {
             Ok(sources) => sources,
+            // No answer of another checker stands in for a state that did not
+            // form.
+            Err(Kept::StateFailure) => return Some(Err(SemanticCompilerFailure::ObligationContract.into())),
             Err(kept) => {
                 let unselected = match kept {
                     Kept::Unselected(record) => Some(self.unselected(function, record)),
@@ -248,9 +253,7 @@ impl TypeContext<'_> {
                 );
             }
         };
-        if !sources.unrecorded.is_empty()
-            || !separations::unrecorded(function).is_empty()
-            || sources.answers.len() != function.obligations.len() {
+        if !separations::unrecorded(function).is_empty() || sources.answers.len() != function.obligations.len() {
             return Some(Err(SemanticCompilerFailure::ObligationContract.into()));
         }
         let mut untaken = Vec::new();
@@ -307,16 +310,16 @@ impl TypeContext<'_> {
         place: RelationPlace,
         sources: &Sources,
     ) -> Result<(), CheckStop> {
+        let read = |kind| matches!(kind, OwnKind::MovedRequirementReads | OwnKind::RangeEndpoints);
         let failed = sources
-            .draft_only
-            .iter()
-            .filter(|drafted| matches!(drafted.kind, DraftKind::MovedRequirementReads | DraftKind::RangeEndpoints))
+            .drafted()
+            .filter(|drafted| read(drafted.kind))
             .filter(|drafted| drafted.answer.outcome != Outcome::Proved)
             .min_by_key(|drafted| drafted.answer.order);
         if let Some(drafted) = failed {
             let missing = SemanticCompilerFailure::ObligationContract;
             let kind = match drafted.kind {
-                DraftKind::RangeEndpoints => RecordKind::RangeEndpoints,
+                OwnKind::RangeEndpoints => RecordKind::RangeEndpoints,
                 _ => RecordKind::RelationBounds(place),
             };
             let by = drafted.owed.as_ref().ok_or(missing)?;
@@ -330,6 +333,9 @@ impl TypeContext<'_> {
                 None => self.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedClause, declaration),
             };
         }
+        if sources.unanswered_own().any(|(record, _)| read(record.kind)) {
+            return Err(SemanticCompilerFailure::ObligationContract.into());
+        }
         Ok(())
     }
 
@@ -339,10 +345,22 @@ impl TypeContext<'_> {
     /// judgment judges a struct's own range invariants, with no record
     /// [TYPE-11, RANGE-2].
     fn unjudged_invariant(&self, function: &CheckedFunction, range: &RangeJudgment) -> Option<Result<(), CheckStop>> {
-        let run = self.draft_runs.get(&function.id)?;
-        let unjudged = run.unrecorded.iter().find(|owed| {
-            let judged = owed.own && self.range_type_invariants.values().flatten().any(|clause| clause.node == owed.clause);
-            !judged
+        let sources = self.draft_runs.get(&function.id)?.sources.as_ref().ok()?;
+        // A shared record has the answer of the member of its identity.
+        let mut shared = HashSet::new();
+        for (record, slot) in function.obligations.iter().zip(&sources.answers) {
+            if obligations::kind(function, record).carried() {
+                shared.extend(slot.answers().into_iter().map(|answer| answer.order));
+            }
+        }
+        let (unjudged, _) = sources.own_slots().find(|(record, slot)| {
+            let Some((identity, _)) = &record.key.carried else {
+                return false;
+            };
+            let ranged = identity.path.is_empty()
+                && self.range_type_invariants.values().flatten().any(|clause| clause.node == record.key.clause);
+            let recorded = matches!(slot, OwnSlot::Judged(drafted) if shared.contains(&drafted.answer.order));
+            !ranged && !recorded
         })?;
         if !range.issues.is_empty() {
             return None;
@@ -370,21 +388,9 @@ impl TypeContext<'_> {
             if obligations::kind(function, record).carried() {
                 continue;
             }
-            let answers = match slot {
-                Slot::One(answer) => vec![answer.as_ref()],
-                Slot::Exits(exits) => exits
-                    .iter()
-                    .filter_map(|exit| match exit {
-                        ExitAnswer::Judged { answer, .. } => Some(answer.as_ref()),
-                        ExitAnswer::NotSelected { .. } => None,
-                    })
-                    .collect(),
-                Slot::Inputs(inputs) => inputs.iter().map(|(_, answer)| answer).collect(),
-                Slot::Unanswered | Slot::Condition(_) | Slot::Certified | Slot::Unowed => Vec::new(),
-            };
             let kind = obligations::kind(function, record);
             found.extend(
-                answers
+                slot.answers()
                     .into_iter()
                     .filter(|answer| answer.outcome == Outcome::Proved && answer.contradictory == Some(true))
                     .map(|_| format!("a {kind:?} goal of the {} record", record.rule.id())),
@@ -392,8 +398,7 @@ impl TypeContext<'_> {
         }
         found.extend(
             sources
-                .draft_only
-                .iter()
+                .drafted()
                 .filter(|drafted| drafted.answer.outcome == Outcome::Proved && drafted.answer.contradictory == Some(true))
                 .map(|drafted| format!("a {:?} goal", drafted.kind)),
         );
@@ -486,37 +491,6 @@ impl TypeContext<'_> {
         if let Some(clause) = sources.unselected_clauses.first() {
             return Err(Kept::UnselectedClause(clause.clone()));
         }
-        if !self.holds_unrecorded_clauses(function) {
-            return Err(Kept::Unposed);
-        }
-        let mut owed = 0;
-        let contracts = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
-        for_each_call(function.body.as_deref().unwrap_or_default(), &mut |callee, _, bound| {
-            // [FN-5] a call through a function parameter owes the formal's.
-            if let Some(bound) = bound {
-                owed += bound.formal.map_or(0, |formal| {
-                    contracts
-                        .requirements(ContractOf::Formal(formal))
-                        .iter()
-                        .filter(|contract| !contract.recorded())
-                        .count()
-                });
-                return;
-            }
-            owed += functions.get(callee.0 as usize).map_or(0, |callee| {
-                callee.range_facts.requirements.iter().filter(|clause| !clause.carried).count()
-                    + moved(callee, RelationPlace::Requirement)
-            });
-        });
-        drop(contracts);
-        let posed = sources
-            .draft_only
-            .iter()
-            .filter(|drafted| matches!(drafted.kind, DraftKind::RangeRequirement | DraftKind::MovedRequirement))
-            .count();
-        if posed < owed {
-            return Err(Kept::Unposed);
-        }
         let entailment = &function.entailment;
         for (index, record) in function.obligations.iter().enumerate() {
             match obligations::kind(function, record) {
@@ -552,7 +526,7 @@ impl TypeContext<'_> {
     /// it stopped at. The walk poses, selects or reports only what the table
     /// holds, so a clause missing there would be owed by nothing.
     fn holds_unrecorded_clauses(&self, function: &CheckedFunction) -> bool {
-        let contracts = self.contracts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let contracts = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
         let unrecorded = |kept: &[Contract]| kept.iter().filter(|contract| !contract.recorded()).count();
         let facts = &function.range_facts;
         let requirements = facts.requirements.iter().filter(|clause| !clause.carried).count()
@@ -1172,13 +1146,17 @@ enum Reported<'s, Goal> {
 /// certificate at a site `never` names, in the branch that condition never
 /// takes, is not reported: the condition's repair deletes it.
 /// `Some(None)` where every goal is proved, no condition is decided and every
-/// certificate holds, and `None` where a record of these kinds has no answer.
+/// certificate holds, and `None` where a record of these kinds or one of the
+/// checker's own has no answer.
 fn first_reported<'s>(
     function: &'s CheckedFunction,
     sources: &'s Sources,
     certificates: Certificates<'s>,
     never: &dyn Fn(&NodePath) -> bool,
 ) -> Option<Option<Reported<'s, Rejected<'s>>>> {
+    if sources.unanswered_own().next().is_some() {
+        return None;
+    }
     let mut body = Vec::new();
     let mut exits = Vec::new();
     let mut carried_exits = Vec::new();
@@ -1225,10 +1203,10 @@ fn first_reported<'s>(
             None => body.push(failure),
         }
     }
-    for drafted in &sources.draft_only {
-        let Some((kind, place)) = clause_kind(drafted) else {
-            continue;
-        };
+    for drafted in sources.drafted() {
+        // The shared list has a record of every obligation of the other
+        // kinds, so one here is a fault of that list.
+        let (kind, place) = own::stands_for(drafted.kind, drafted.carried.as_ref().map(|carried| carried.position))?;
         if drafted.answer.outcome == Outcome::Proved {
             continue;
         }
@@ -1310,41 +1288,6 @@ fn postcondition_block<'s>(function: &'s CheckedFunction, record: &ObligationRec
         .postconditions
         .get(*relation_ordinal as usize)
         .map(|postcondition| &postcondition.selector.block)
-}
-
-/// The kind of record the goal of a clause without one or of a carried
-/// invariant stands for and the place the clause is written in; `None` for a
-/// goal that decides no verdict.
-fn clause_kind(drafted: &Drafted) -> Option<(RecordKind, RelationPlace)> {
-    match drafted.kind {
-        DraftKind::CarriedInvariant => {
-            let carried = drafted.carried.as_ref()?;
-            Some((carried.position.kind(), RelationPlace::TypeInvariant))
-        }
-        DraftKind::RangeRequirement => Some((RecordKind::CallRequirement, RelationPlace::Requirement)),
-        DraftKind::RangeEndpoints => Some((RecordKind::RangeEndpoints, RelationPlace::Requirement)),
-        DraftKind::RangeHeaderInvariant | DraftKind::MovedHeaderInvariant => Some((RecordKind::HeaderInvariant, RelationPlace::LoopHeaderInvariant)),
-        DraftKind::RangePostcondition => Some((RecordKind::Postcondition, RelationPlace::Postcondition)),
-        DraftKind::MovedRequirement => Some((RecordKind::CallRequirement, RelationPlace::Requirement)),
-        DraftKind::MovedRequirementReads => {
-            Some((RecordKind::RelationBounds(RelationPlace::Requirement), RelationPlace::Requirement))
-        }
-        DraftKind::MovedHeaderReads => Some((
-            RecordKind::RelationBounds(RelationPlace::LoopHeaderInvariant),
-            RelationPlace::LoopHeaderInvariant,
-        )),
-        DraftKind::MovedLocalReads => {
-            Some((RecordKind::RelationBounds(RelationPlace::LocalInvariant), RelationPlace::LocalInvariant))
-        }
-        DraftKind::MovedPostcondition => Some((RecordKind::Postcondition, RelationPlace::Postcondition)),
-        DraftKind::MovedPostconditionReads => {
-            Some((RecordKind::RelationBounds(RelationPlace::Postcondition), RelationPlace::Postcondition))
-        }
-        DraftKind::PostconditionReads
-        | DraftKind::IntegerDomain
-        | DraftKind::ConversionDomain
-        | DraftKind::CallRequirement => None,
-    }
 }
 
 /// The rejection of the certificate of the local invariant `record` owes,
@@ -1435,8 +1378,7 @@ pub(crate) mod log {
             Kept::NoRun
             | Kept::StateFailure
             | Kept::Unformed
-            | Kept::UnselectedClause(_)
-            | Kept::Unposed => None,
+            | Kept::UnselectedClause(_) => None,
         };
         let record = index.and_then(|index| function.obligations.get(index)).map(|record| {
             format!(
