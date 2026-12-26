@@ -76,7 +76,7 @@ structure TRow where
   handle : Bool := false
   primitive : Bool := false
   releaseAction : Bool := false
-  state : Option String := none
+  object : Option (ObjKind × String) := none
   keyed : Bool := false
   keySet : Bool := false
   entryView : Option String := none
@@ -89,18 +89,18 @@ def rows : List TRow := [
   { name := "unit", copy := true, primitive := true },
   { name := "bool", copy := true, variants := [[], []] },
   { name := "Status", copy := true, fields := ["u8"] },
-  { name := "Shared", handle := true, releaseAction := true, state := some "u64" },
-  { name := "SharedRead", handle := true, releaseAction := true, state := some "u64", readOnly := true },
-  { name := "Shared<u8>", handle := true, releaseAction := true, state := some "u8" },
-  { name := "Shared<bool>", handle := true, releaseAction := true, state := some "bool" },
-  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
-  { name := "Shared<Outer>", handle := true, releaseAction := true, state := some "Outer" },
-  { name := "Shared<Deep>", handle := true, releaseAction := true, state := some "Deep" },
+  { name := "Shared", handle := true, releaseAction := true, object := some (.shared, "u64") },
+  { name := "SharedRead", handle := true, releaseAction := true, object := some (.shared, "u64"), readOnly := true },
+  { name := "Shared<u8>", handle := true, releaseAction := true, object := some (.shared, "u8") },
+  { name := "Shared<bool>", handle := true, releaseAction := true, object := some (.shared, "bool") },
+  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, object := some (.shared, "Slots<u64>") },
+  { name := "Shared<Outer>", handle := true, releaseAction := true, object := some (.shared, "Outer") },
+  { name := "Shared<Deep>", handle := true, releaseAction := true, object := some (.shared, "Deep") },
   { name := "Shared<Slots<Box<u64>>>", handle := true, releaseAction := true,
-    state := some "Slots<Box<u64>>" },
-  { name := "Shared<Shelves>", handle := true, releaseAction := true, state := some "Shelves" },
-  { name := "Shared<Ring<Shared>>", handle := true, releaseAction := true, state := some "Ring<Shared>" },
-  { name := "Shared<Link>", handle := true, releaseAction := true, state := some "Link" },
+    object := some (.shared, "Slots<Box<u64>>") },
+  { name := "Shared<Shelves>", handle := true, releaseAction := true, object := some (.shared, "Shelves") },
+  { name := "Shared<Ring<Shared>>", handle := true, releaseAction := true, object := some (.shared, "Ring<Shared>") },
+  { name := "Shared<Link>", handle := true, releaseAction := true, object := some (.shared, "Link") },
   { name := "Link", variants := [[], ["Shared<Link>"]] },
   { name := "Box<u64>", fields := ["u64"], releaseAction := true },
   { name := "Slots<u8>", elem := some "u8", window := true, rangeKind := some .contiguous },
@@ -160,8 +160,8 @@ def rows : List TRow := [
   { name := "EB", variants := [["Box<u64>"], ["u64"]] },
   { name := "PairEB", fields := ["EB", "EB"] },
   { name := "WindowRecord", fields := ["u64", "u64", "u64", "Cell"] },
-  { name := "Shared<WindowRecord>", handle := true, releaseAction := true, state := some "WindowRecord" },
-  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" },
+  { name := "Shared<WindowRecord>", handle := true, releaseAction := true, object := some (.shared, "WindowRecord") },
+  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, object := some (.shared, "Slots<u64>") },
   { name := "Opt<u64>", variants := [[], ["u64"]] },
   { name := "Opt<Three>", variants := [[], ["u64"], ["u64"]] },
   { name := "Map<Three>", elem := some "Opt<Three>", releaseAction := true, keyed := true },
@@ -173,7 +173,7 @@ def rows : List TRow := [
   { name := "MapPair", fields := ["Map<u8>", "Map<u8>"] },
   { name := "Option<Three>", variants := [[], ["Box<u64>"], ["Box<u64>"]] },
   { name := "Map<Three>", elem := some "Option<Three>", keyed := true, releaseAction := true },
-  { name := "Shared<Map<u8>>", handle := true, releaseAction := true, state := some "Map<u8>" },
+  { name := "Shared<Map<u8>>", handle := true, releaseAction := true, object := some (.shared, "Map<u8>") },
   { name := "Option<Box<u64>>", variants := [[], ["Box<u64>"]] },
   { name := "Map<Box<u64>>", elem := some "Option<Box<u64>>", keyed := true, releaseAction := true },
   { name := "Option<Map<u8>>", variants := [[], ["Map<u8>"]] },
@@ -211,7 +211,7 @@ def cells : TypeCells T where
   primitive t := (row t).primitive
   releaseAction t := (row t).releaseAction
   word := "u64"
-  state t := (row t).state
+  object t := (row t).object
   keyed t := (row t).keyed
   keySet t := (row t).keySet
   entryView t := (row t).entryView
