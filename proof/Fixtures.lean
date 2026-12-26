@@ -328,6 +328,8 @@ import Fixtures.ArrivalMoments
 import Fixtures.AtomicArrivals
 import Fixtures.SelectedReferencesTesting
 import Fixtures.SelectedReferences
+import Fixtures.TemporaryBases
+import Fixtures.TemporaryReferences
 import Fixtures.RowActsInstances
 import Fixtures.ClauseReadCounterexamples
 import Fixtures.ClauseReadInstances
@@ -339,6 +341,7 @@ import Fixtures.ArrivalFormsTesting
 import Fixtures.UnreachedReads
 import Fixtures.OperationSites
 import Fixtures.TypedWalks
+import Fixtures.MovedMeasures
 import Fixtures.RangeElements
 import Fixtures.HiddenSlots
 import Fixtures.EdgesTaken
