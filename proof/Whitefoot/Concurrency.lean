@@ -1700,10 +1700,8 @@ def StartedStrandIsolated : Prop :=
       a.place.root = .binding (y, n) name → (x <+: e.strand ↔ x <+: y)
 
 /-! `AtomicExclusive`, `GuardHoldsAtEffect`, `GuardChangesOnlyByWrites` and
-`ReadOnlyNeverWrites` speak of the machine's atomic statement, which holds one
-object. A statement that also names states that settle once [SHARE-2] has no
-row, so a program that runs one meets a reason of `StopOwner.unmodeled` and
-none of the four covers it. -/
+`ReadOnlyNeverWrites` speak of every object the machine's atomic statement
+holds: its target and the objects it names beside the target [SHARE-2]. -/
 
 -- spec SHARE-3 e21f139e01feccd2
 -- spec SHARE-3 58ab9b2c85edb0e3
