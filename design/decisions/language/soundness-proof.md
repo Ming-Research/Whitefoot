@@ -549,7 +549,7 @@ Part L4 records a field move's remaining owner last with its original type, and 
 - rejected: an agent proposed recording the end of the remaining owner separately from releases; the architect rejected it for the owner, because keeping one record preserves release order and the proof interfaces while still excluding every declared `nodrop` type.
 
 ### decision l4-release-premises-belong-to-the-release-statement
-Outside `RealizesProgram`, statements on releases, counts and ownership stops take L2's row and walk facts and handle-free host values; `programReleasesOwners` goes with ownerless returned copies.
+Outside `RealizesProgram`, release, count and stop statements take L2's row and walk facts and handle-free host values; with `programReleasesOwners`, that copies left at a return own nothing.
 - rejected: an agent proposed putting them in the realization relation every block shares, with the graph facts as rejections of the checker; the owner rejected it, because the blocks proving in parallel would have to change, and changing the checker changes the specification.
 - rejected: an agent proposed dropping the clauses that every handle has ended at the end and no owner is left at a return, keeping "at most once"; the owner rejected it, because the statement would no longer promise that nothing leaks.
 - rejected: an agent proposed putting the fixes for a walk missing a handle, a tail call without its transfer and a scope exit listing a temporary in the shared program form; the owner rejected it, because only this statement uses them and the blocks in progress would take a premise for nothing.

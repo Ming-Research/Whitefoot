@@ -87,7 +87,7 @@ theorem guardReadsCovered : GuardReadsCovered := by
   -- the node the strand waits at begins the statement, and nothing else
   have wait : Strands.AtomicWait R.prog R.nodeOf f next := by
     rcases shape.mode with hm' | ⟨_, _, _, _, _, hm', _⟩ | ⟨_, _, _, _, _, _, hf', hm', _, wait⟩ |
-        ⟨_, _, _, _, _, _, _, hm'⟩
+      ⟨_, _, _, _, _, _, _, hm'⟩
     · rw [hm] at hm'
       cases hm'
     · rw [hm] at hm'

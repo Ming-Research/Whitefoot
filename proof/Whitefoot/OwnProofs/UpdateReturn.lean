@@ -22,7 +22,6 @@ namespace UpdateReturn
 
 open StoreEdits RowKept WaitingWrites WaitingKept
 
-
 /-! ## The frames of the caller's stack -/
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowDone C P Ty}

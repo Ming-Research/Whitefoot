@@ -690,14 +690,14 @@ private theorem place_root {prog : OwnProgram Ty} {nodeOf : P → Option (Nat ×
 the row reaches. -/
 private theorem under_reached {tc : TypeCells Ty} {pr : Query Ty → Bool} {b : Body Ty} {l : Loc Ty} {write : Bool}
     (hu : underRow tc pr b.row write l = true) (x : String) (h : l.root = .refParam x) : b.inRow x = true := by
-  have named : ∀ {write : Bool} {p : RPlace Ty}, (∃ e ∈ b.row, entryCovers tc pr x write p e = true) →
-      b.inRow x = true := by
-    rintro _ p ⟨e, he, hw⟩
-    exact List.any_eq_true.mpr ⟨e, he,
-      (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hw).1).1).1⟩
-  rcases underRow_param hu h with own | ⟨_, _, _, beside⟩
-  · exact named own
-  · exact named beside
+  have param : ∀ {w : Bool} {p : RPlace Ty} {e : RowEntry}, entryCovers tc pr x w p e = true →
+      (e.path.param == x) = true := by
+    intro w p e hw
+    unfold entryCovers at hw
+    exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp hw).1).1).1
+  rcases underRow_param hu h with ⟨e, he, hw⟩ | ⟨_, _, _, e, he, hw⟩
+  · exact List.any_eq_true.mpr ⟨e, he, param hw⟩
+  · exact List.any_eq_true.mpr ⟨e, he, param hw⟩
 
 private theorem selected_root {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {frames : List (Frame P)} (hn : namesFormed prog = true) (entries : Entries b store act)

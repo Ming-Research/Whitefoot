@@ -32,25 +32,22 @@ open SeqRun (OpenAs StackStatesFit)
 
 /-! ## The trace -/
 
-theorem read_at {α : Type} {read : Event → α} {t t' : History} (h : t'.toList.map read = t.toList.map read) :
-    t'.size = t.size ∧ ∀ i : Nat, (t'[i]?).map read = (t[i]?).map read := by
+theorem read_at {α : Type} {f : Event → α} {t t' : History} (h : t'.toList.map f = t.toList.map f) :
+    t'.size = t.size ∧ ∀ i : Nat, (t'[i]?).map f = (t[i]?).map f := by
   refine ⟨?_, fun i => ?_⟩
   · have := congrArg List.length h
     rwa [List.length_map, List.length_map, Array.length_toList, Array.length_toList] at this
   · have := congrArg (fun l : List α => l[i]?) h
     simpa only [List.getElem?_map, Array.getElem?_toList] using this
 
-/-- What a reference's validity reads of the trace is the kinds and the strands
-of its events [REF-2]. -/
-theorem refValid_read {t t' : History}
-    (h : t'.toList.map (fun e => (e.kind, e.strand)) = t.toList.map fun e => (e.kind, e.strand)) (r : Root) :
-    refValid t' r = refValid t r := by
-  obtain ⟨size, read⟩ := read_at h
-  have kinds : t'.toList.map Event.kind = t.toList.map Event.kind := by
-    have first := congrArg (List.map Prod.fst) h
-    simpa only [List.map_map, Function.comp_def] using first
+/-- What a reference's validity reads of the trace is the kinds of its events
+and, for the completion of an atomic statement, their strands [REF-2]. -/
+theorem refValid_kinds {t t' : History} (h : t'.toList.map Event.kind = t.toList.map Event.kind)
+    (own : t'.toList.map Event.strand = t.toList.map Event.strand) (r : Root) : refValid t' r = refValid t r := by
+  obtain ⟨size, kinds⟩ := read_at h
+  have strands := (read_at own).2
   unfold refValid refValidWith
-  rw [HostCalls.lastBind_kinds kinds r, size]
+  rw [HostCalls.lastBind_kinds h r, size]
   cases lastBind t r with
   | none => rfl
   | some x =>
@@ -58,7 +55,8 @@ theorem refValid_read {t t' : History}
     dsimp only
     congr 1
     funext k
-    have k' := read k
+    have k' := kinds k
+    have s' := strands k
     cases h1 : t'[k]? with
     | none =>
       cases h2 : t[k]? with
@@ -72,17 +70,17 @@ theorem refValid_read {t t' : History}
         rw [h1, h2] at k'
         cases k'
       | some b =>
-        rw [h1, h2] at k'
-        have k' : (a.kind, a.strand) = (b.kind, b.strand) := Option.some.inj k'
-        obtain ⟨kind, strand⟩ := Prod.mk.inj k'
+        rw [h1, h2] at k' s'
+        have k' : a.kind = b.kind := Option.some.inj k'
+        have s' : a.strand = b.strand := Option.some.inj s'
+        have calm : completesState r ts base a = completesState r ts base b := by
+          unfold completesState
+          rw [k', s']
         have same : invEvOf (fun _ => none) a = invEvOf (fun _ => none) b := by
           unfold invEvOf
-          rw [kind]
-        have completes : completesState r ts base a = completesState r ts base b := by
-          unfold completesState
-          rw [kind, strand]
+          rw [k']
         dsimp only
-        rw [same, completes]
+        rw [calm, same]
 
 theorem lastBind_inert (r : Root) : ∀ (evs : List Event) (t : History), (∀ e ∈ evs, ConsumeKeeps.InertKind e.kind) →
     lastBind (t ++ evs.toArray) r = lastBind t r
@@ -208,7 +206,7 @@ theorem Level.emit (old : Level R T N L) (s : StrandId) {k : EvKind} (inert : Co
 omit [Code C P] in
 theorem Level.mark (old : Level R T N L) (n : Nat) : Level R T (N.markHost n) L :=
   old.still rfl old.record (HostCalls.lastBind_kinds (HostCalls.mark_kinds N n)) fun r ref => by
-    rw [refValid_read (HostCalls.mark_map (fun e => (e.kind, e.strand)) (fun _ => rfl) N n) r]
+    rw [refValid_kinds (HostCalls.mark_kinds N n) (HostCalls.mark_strand N n) r]
     exact ref
 
 /-! ## One write -/

@@ -2535,12 +2535,12 @@ none, so a transfer's entry agrees on every row entry only with it.
 The construct table owes `ReleasedExactlyOnce` five premises outside
 `RealizesProgram` (item 821's `handle-premise` and `release-premises-more`,
 both option 1, `StartsWalkTheirType` since item 1798, and
-`ReturnedCopiesOwnNothing` since item 1918). A further one,
+`ReturnedCopiesOwnNothing` since item 1918). A sixth,
 `HostValuesHoldNoHandle`, says that no value passed to or from the host holds a
 handle ([#1876](LEAN-L4/1876.md)); the declarations of the host functions a
-program calls owe it. The independent count `Realized.CountHandles` takes all
-but `programReleasesOwners` and `ReturnedCopiesOwnNothing`, and what it takes
-must be supplied before race freedom is available.
+program calls owe it. The independent count `Realized.CountHandles` also takes
+the first three and this one, which must be supplied before race freedom is
+available.
 The `droppedHandle` and `misfitAtExit` instances below lose a handle in a
 row and in an exit walk respectively.
 
@@ -10890,11 +10890,10 @@ whole run before the other.
   reaches, from the realization, `ProvesHolds`, the constants, the three
   facts of the rows `countHandles` takes, that no value passed to or from the
   host holds a handle (`HostValuesHoldNoHandle`) and, since #1943, which
-  functions wait and the fit of the states' contents. Since #1952 it also takes
-  that the rows keep the types of the handles they hand on
-  (`RowsKeepHandleTypes`) and that no literal holds a handle
-  (`literalsWithoutHandles`), which the count alone does not
-  ([its record](LEAN-L4/1952.md)). `statementObjectsLive_of_realizes`
+  functions wait and the fit of the states' contents. Since #1952 it also takes that the rows
+  keep the types of the handles they hand on (`RowsKeepHandleTypes`) and that no
+  literal holds a handle (`literalsWithoutHandles`), which the count alone does
+  not ([its record](LEAN-L4/1952.md)). `statementObjectsLive_of_realizes`
   and `premises_of_realizes` follow, the latter where the trace has no race.
   `ownershipStepsProgress_of` (`ReleaseStops.lean`) takes `RunPremises` from it.
 - **Why the induction is on a measure.** `PassedFacts` speaks of
@@ -11617,12 +11616,12 @@ the strand clears its holding. The chosen premise leaves these
 transitions unchanged, and a provider of a lowering owes no separate proof
 of it: it follows from the realization, `ProvesHolds`, the constants, the three
 facts of the rows' handles, `HostValuesHoldNoHandle` and, since #1943, which
-functions wait (`WaitsFormed`) and the fit of the states' contents
-(`StateContentsFit`). Since #1952 ([its record](LEAN-L4/1952.md)) the provider
-also owes that its rows keep the types of the handles they hand on
-(`RowsKeepHandleTypes`), and the program that no literal holds a handle
-(`literalsWithoutHandles`). It only protects the objects of unfinished
-statements. The release and counting statements still need their own
+functions wait
+(`WaitsFormed`) and the fit of the states' contents (`StateContentsFit`).
+Since #1952 ([its record](LEAN-L4/1952.md)) the provider also owes that its
+rows keep the types of the handles they hand on (`RowsKeepHandleTypes`), and the
+program that no literal holds a handle (`literalsWithoutHandles`). It
+only protects the objects of unfinished statements. The release and counting statements still need their own
 stronger inputs.
 
 ### The premise on the objects of statements

@@ -340,7 +340,7 @@ theorem linked_fits {K : Machine P → Prop} (reach : R.ReachedWith K m) (nd : (
     exact ⟨g, hg, act, child x (by rw [to, act])⟩
   rcases link with ⟨g, rest, frames, act, mem⟩ | ⟨g, hg, act, mem⟩
   · rcases shape.mode with mode | ⟨g', rest', ids, next, frames', mode, waits⟩ | ⟨_, _, _, _, _, _, _, mode, _⟩ |
-        ⟨_, _, _, _, _, _, _, mode⟩
+      ⟨_, _, _, _, _, _, _, mode⟩
     · rw [mode] at mem
       cases mem
     · rw [mode] at mem
