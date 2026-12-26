@@ -224,6 +224,52 @@ theorem star_parts {x : Ebnf} {ns : List Tree} (h : Shapes (.star x) ns) :
   | optSome => cases he
   | plus => cases he
 
+/-! ## A sequence, part by part -/
+
+theorem seq_term {t : Terminal} {xs : List Ebnf} {ns : List Tree} (h : Shapes (.seq (.term t :: xs)) ns) :
+    ∃ tok b, ns = .leaf tok :: b ∧ satisfies tok t = true ∧ Shapes (.seq xs) b := by
+  obtain ⟨a, b, rfl, ha, hb⟩ := inv_seqCons h
+  obtain ⟨tok, rfl, s⟩ := inv_term ha
+  exact ⟨tok, b, rfl, s, hb⟩
+
+theorem seq_ref {q : String} {xs : List Ebnf} {ns : List Tree} (h : Shapes (.seq (.ref q :: xs)) ns) :
+    ∃ ks b, ns = .node q ks :: b ∧ Shapes (.seq xs) b := by
+  obtain ⟨a, b, rfl, ha, hb⟩ := inv_seqCons h
+  obtain ⟨_, ks, rfl, _, _⟩ := inv_ref ha
+  exact ⟨ks, b, rfl, hb⟩
+
+theorem seq_opt {x : Ebnf} {xs : List Ebnf} {ns : List Tree} (h : Shapes (.seq (.opt x :: xs)) ns) :
+    Shapes (.seq xs) ns ∨ ∃ a b, ns = a ++ b ∧ Shapes x a ∧ Shapes (.seq xs) b := by
+  obtain ⟨a, b, rfl, ha, hb⟩ := inv_seqCons h
+  rcases inv_opt ha with rfl | ha
+  · exact .inl hb
+  · exact .inr ⟨a, b, rfl, ha, hb⟩
+
+/-- The tokens among some trees, those of their nodes left out. -/
+def toksOf (ks : List Tree) : List Tok :=
+  ks.filterMap fun
+    | .leaf t => some t
+    | .node .. => none
+
+theorem leaves_node (p : String) (ks : List Tree) : leaves (.node p ks) = toksOf ks := rfl
+
+@[simp] theorem toksOf_nil : toksOf [] = [] := rfl
+@[simp] theorem toksOf_leaf (t : Tok) (ks : List Tree) : toksOf (.leaf t :: ks) = t :: toksOf ks := rfl
+@[simp] theorem toksOf_tree (p : String) (ls ks : List Tree) : toksOf (.node p ls :: ks) = toksOf ks := rfl
+@[simp] theorem toksOf_append (a b : List Tree) : toksOf (a ++ b) = toksOf a ++ toksOf b := by
+  simp [toksOf]
+
+theorem mem_toksOf {ks : List Tree} {t : Tok} : t ∈ toksOf ks ↔ Tree.leaf t ∈ ks := by
+  unfold toksOf
+  rw [List.mem_filterMap]
+  constructor
+  · rintro ⟨k, hk, e⟩
+    cases k with
+    | leaf u => cases e; exact hk
+    | node => cases e
+  · intro h
+    exact ⟨_, h, rfl⟩
+
 /-! ## Nodes of a derivation -/
 
 /-- A node a derivation gives, over formed tokens. -/
@@ -275,16 +321,7 @@ theorem kid_size {n k : Tree} (hk : k ∈ n.kids) : k.size + 1 ≤ n.size := by
     show k.size + 1 ≤ Tree.sizeList kids + 1
     omega
 
-theorem mem_leaves {n : Tree} {t : Tok} : t ∈ leaves n ↔ Tree.leaf t ∈ n.kids := by
-  unfold leaves
-  rw [List.mem_filterMap]
-  constructor
-  · rintro ⟨k, hk, e⟩
-    cases k with
-    | leaf u => cases e; exact hk
-    | node => cases e
-  · intro h
-    exact ⟨_, h, rfl⟩
+theorem mem_leaves {n : Tree} {t : Tok} : t ∈ leaves n ↔ Tree.leaf t ∈ n.kids := mem_toksOf
 
 /-- A child found by its production. -/
 structure Found (n : Tree) (p : String) (k : Tree) : Prop where
@@ -352,7 +389,9 @@ theorem Good.among {n k : Tree} (h : Good n) {q : String} (hq : n.prod = q) (hk 
   rw [hq] at hr
   rcases kid_of hs k hk with ⟨_, _, rfl, _⟩ | ⟨p, ks, rfl, m, _⟩
   · exact absurd rfl hp
-  · simpa using List.all_eq_true.mp (onRhs_of t hr) p m
+  · have mem := List.all_eq_true.mp (onRhs_of t hr) p m
+    show p ∈ l
+    simpa using mem
 
 theorem Good.lacks {n : Tree} (h : Good n) {q : String} (hq : n.prod = q) (p : String)
     (t : onRhs q (fun e => !(refsE e).contains p) = true) (hp : p ≠ "" := by decide) : child? n p = none := by
@@ -382,5 +421,20 @@ theorem Good.silent {n : Tree} (h : Good n) {q : String} (hq : n.prod = q) (s : 
       have no := List.all_eq_true.mp (onRhs_of t hr) y my
       exact absurd (by simpa using e) (Word.ne ⟨h.leaf (mem_leaves.mp m), s'⟩ (by simpa using no))
     · cases no
+
+/-- A node with its children in view. -/
+theorem Good.open {n : Tree} (h : Good n) {q : String} (hq : n.prod = q) {e : Ebnf} (is : rhsIs q e = true) :
+    ∃ ks, n = .node q ks ∧ Shapes e ks := by
+  have s := h.rhs hq is
+  cases n with
+  | leaf t =>
+    obtain ⟨_, _, no, _, _⟩ := inv_ref h.shapes
+    cases no
+  | node p ks =>
+    cases hq
+    exact ⟨ks, rfl, s⟩
+
+theorem size_pos' (n : Tree) : 1 ≤ n.size := by
+  cases n <;> simp [Tree.size]
 
 end Kernel.ReadRecords
