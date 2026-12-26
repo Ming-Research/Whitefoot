@@ -1,0 +1,49 @@
+# Temporary: read the live runs of fast.yml with .github/proof-room.sh (item 2110).
+name: tmp-proof-room-live
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run the script against the live runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/show.jq" <<'JQ'
+          .[].jobs[] | "    \(.name) | \(.status) \(.conclusion) | \([.steps[]? | select(.name == "Give the parts") | "Give the parts: \(.status) \(.conclusion)"] | join(""))"
+          JQ
+          mkdir "$RUNNER_TEMP/bin"
+          printf '#!/usr/bin/env bash\necho "${!#}" >> "$RUNNER_TEMP/asked"\nexec %s "$@"\n' "$(command -v gh)" > "$RUNNER_TEMP/bin/gh"
+          chmod +x "$RUNNER_TEMP/bin/gh"
+          sed '/^    held=\$((held + holds))$/a\    echo "run $run holds $holds (held $held):"; jq -r -f "$RUNNER_TEMP/show.jq" "$scratch/run"' \
+            .github/proof-room.sh > "$RUNNER_TEMP/room.sh"
+          api=repos/$GITHUB_REPOSITORY/actions
+          own=$(gh api "$api/workflows/fast.yml/runs?per_page=100" \
+            --jq '[.workflow_runs[] | select(.status == "completed" and .conclusion != "cancelled")][0].id')
+          echo "own run, stood in for: $own"
+          gh api "$api/runs/$own/jobs?filter=latest&per_page=100" --jq '.jobs[] | "    \(.name) | \(.status) \(.conclusion)"'
+          : > "$RUNNER_TEMP/output"
+          : > "$RUNNER_TEMP/asked"
+          status=0
+          PATH=$RUNNER_TEMP/bin:$PATH GITHUB_RUN_ID=$own GITHUB_JOB=proof-start GITHUB_OUTPUT=$RUNNER_TEMP/output \
+            GITHUB_WORKFLOW_REF=$GITHUB_REPOSITORY/.github/workflows/fast.yml@refs/heads/main \
+            bash "$RUNNER_TEMP/room.sh" 1000 1000000 6 3 || status=$?
+          echo "status $status, output: $(cat "$RUNNER_TEMP/output")"
+          echo "requests made: $(wc -l < "$RUNNER_TEMP/asked")"
+          cat "$RUNNER_TEMP/asked"
+          echo "--- a recent divided run, completed"
+          shown=0
+          for run in $(gh api "$api/workflows/fast.yml/runs?status=completed&per_page=60" --jq '.workflow_runs[].id'); do
+            gh api --paginate --slurp "$api/runs/$run/jobs?filter=latest&per_page=100" > "$RUNNER_TEMP/past"
+            if jq -e 'any(.[].jobs[]; .name | test("^Lean part \\([0-9]+\\)$"))' "$RUNNER_TEMP/past" > /dev/null; then
+              echo "run $run:"; jq -r -f "$RUNNER_TEMP/show.jq" "$RUNNER_TEMP/past"; shown=$((shown+1))
+            fi
+            [ "$shown" -lt 1 ] || break
+          done
